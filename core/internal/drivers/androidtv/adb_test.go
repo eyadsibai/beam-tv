@@ -1068,3 +1068,44 @@ func TestStatusOverAdb(t *testing.T) {
 		s.Close()
 	}
 }
+
+// What plays, left out of status because adb couldn't say, is in the log with the reason, in
+// Beam's own words: nothing on the bar tells it from nothing playing.
+func TestStatusSaysWhyItLeavesOutWhatPlays(t *testing.T) {
+	t.Setenv("BEAM_LOG_DEBUG", "1")
+	old := statusPlayingWait
+	t.Cleanup(func() { statusPlayingWait = old })
+	statusPlayingWait = 300 * time.Millisecond
+	a := withAdb(t, nil)
+	on := []adbSays{{Out: tvSerial + "\tdevice\n"}}
+	script := sh(nowPlayingScript)
+	for name, c := range map[string]struct {
+		says map[string][]adbSays
+		want string
+	}{
+		"slow":         {map[string][]adbSays{"devices": on, script: {{Out: "late", Wait: 5 * time.Second}}}, "no answer over adb in time"},
+		"unauthorized": {map[string][]adbSays{"devices": {{Out: tvSerial + "\tunauthorized\n"}}}, "the TV hasn't allowed this computer"},
+		"offline":      {map[string][]adbSays{"devices": {{Out: tvSerial + "\toffline\n"}}}, "the TV is offline to adb"},
+		"what":         {map[string][]adbSays{"devices": on, script: {{Err: "error: s3cr3t\n", Code: 1}}}, "adb failed"},
+		"nothing":      {map[string][]adbSays{"devices": on, script: {{Out: "1.0 1.0\n"}}}, ""},
+	} {
+		log := filepath.Join(config.StateDir(), "beam.log")
+		os.Remove(log)
+		a.set(c.says)
+		if p := adbDriver(nil).statusPlaying(bg); p != nil {
+			t.Errorf("%s: %+v", name, p)
+		}
+		b, _ := os.ReadFile(log)
+		_, why, left := strings.Cut(strings.TrimSpace(string(b)), "status leaves out what plays: ")
+		if why, _, _ = strings.Cut(why, "\n"); why != c.want || left != (c.want != "") || strings.Contains(string(b), "s3cr3t") {
+			t.Errorf("%s: log %q", name, b)
+		}
+	}
+	os.Remove(filepath.Join(config.StateDir(), "beam.log"))
+	ctx, stop := context.WithCancel(bg)
+	stop() // the command's own end is no news
+	adbDriver(nil).statusPlaying(ctx)
+	if b, _ := os.ReadFile(filepath.Join(config.StateDir(), "beam.log")); strings.Contains(string(b), "leaves out") {
+		t.Errorf("stopped: log %q", b)
+	}
+}

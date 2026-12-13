@@ -13,6 +13,7 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/drivers/androidtv/remotev2"
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/apps"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/image"
 )
@@ -299,20 +300,43 @@ func (d *Driver) Seek(ctx context.Context, to time.Duration, relative bool) (tim
 }
 
 // status's adb calls have less time: the bar and beam screen wait on status, and it never
-// fails over them.
+// fails over them. What plays gets longer (androidtv gave it 4 s): adb has the TV by then,
+// and a busy one left out makes the title in the bar come and go.
 var (
 	statusAdbWait     = 3 * time.Second
-	statusPlayingWait = 4 * time.Second
+	statusPlayingWait = 8 * time.Second
 )
 
-// statusPlaying is what plays, for status: nil when adb can't say.
+// statusPlaying is what plays, for status: nil when nothing does, or adb can't say, which
+// only the log tells apart.
 func (d *Driver) statusPlaying(ctx context.Context) *device.Playing {
 	t, err := d.adbDevice(ctx, "", statusAdbWait)
-	if err != nil {
-		return nil
+	if err == nil {
+		var p *device.Playing
+		if p, err = t.nowPlaying(ctx, statusPlayingWait); err == nil {
+			return p
+		}
 	}
-	p, _ := t.nowPlaying(ctx, statusPlayingWait)
-	return p
+	if ctx.Err() == nil {
+		beamlog.LogSafe("beam-core", "DEBUG", "androidtv: status leaves out what plays: "+adbWhy(err), "")
+	}
+	return nil
+}
+
+// adbWhy is why adb couldn't, in words of Beam's own (adb's may name the TV's address, or
+// what's on it).
+func adbWhy(err error) string {
+	switch {
+	case errors.Is(err, device.ErrNotPaired):
+		return "the TV hasn't allowed this computer"
+	case errors.Is(err, device.ErrRefused):
+		return "the TV is offline to adb"
+	case errors.Is(err, device.ErrUnreachable):
+		return "no answer over adb in time"
+	case errors.Is(err, device.ErrCantDo):
+		return "adb can't run"
+	}
+	return "adb failed"
 }
 
 // ---------- typing ----------

@@ -926,6 +926,7 @@ class BeamStatusJson(unittest.TestCase):
             env = {**os.environ, "HOME": tmp, "XDG_CONFIG_HOME": str(root / "config"),
                    "XDG_STATE_HOME": str(root / "state"), "PATH": f"{root / 'bin'}{os.pathsep}{os.environ['PATH']}"}
             env.pop("BEAM_TV", None)
+            env["BEAM_NO_CORE"] = "1"   # the bash beam's way: beam-core, built beside it in CI, asks no androidtv
 
             def status_json():
                 r = subprocess.run([str(BIN_DIR / "beam"), "status", "--json"], capture_output=True, text=True,

@@ -199,6 +199,11 @@ class Status(AdbMixin, BeamTestCase):
         self.with_adb(dump=fixture("adb", "uptime.txt"))
         self.ok("status", out=STATUS)
 
+    def test_with_adb_on_a_slow_tv(self):
+        # A title left out now and then would come and go in the bar. androidtv gave it 4 s
+        self.with_adb(dump=fixture("adb", "uptime.txt") + fixture("adb", "dumpsys-media_session-13.txt"), slow="5")
+        self.ok("status", out=STATUS + (PLAYING_13 if GO else b""))
+
     def test_with_adb_that_cant_reach_the_tv(self):
         # adb never fails status
         self.with_adb(connect="failed to connect to '127.0.0.1:5555': Connection refused")
