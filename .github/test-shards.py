@@ -44,6 +44,7 @@ UNIT_LINUX = {
     "contract.test_beam_lg_pipe": 22,
     "contract.test_beam_lg_screen": 73,
     "contract.test_beam_lg_youtube": 83,
+    "contract.test_beam_library": 42,
     "contract.test_beam_logs": 3,
     "contract.test_beam_scenes": 18,
     "contract.test_beam_settings": 19,
@@ -84,6 +85,7 @@ UNIT_LINUX = {
 # (test_cast_pipe against beam-core: 49119684366 only, the one that ran it). test_caster and
 # test_caster_media are estimates, from Linux's: no macOS run has finished with them yet
 UNIT_MACOS = {
+    "contract.test_beam_library": 60,
     "contract.test_beam_logs": 8,
     "contract.test_beam_samsung": 3,
     "contract.test_beam_settings": 42,
@@ -126,6 +128,7 @@ CONTRACT_GO_MACOS = {
     "test_beam_lg_pipe": 22,
     "test_beam_lg_screen": 37,
     "test_beam_lg_youtube": 128,
+    "test_beam_library": 10,
     "test_beam_logs": 10,
     "test_beam_samsung": 244,
     "test_beam_settings": 30,

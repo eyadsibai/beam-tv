@@ -425,6 +425,13 @@ class CasterTestCase(unittest.TestCase):
         self.ok("play", *args)
         return self.until(**{"state": "playing", **want})
 
+    def clock_stands(self):
+        """The TV stays at the second it starts at, or is sought to, so that a place is exactly
+        what it should be however slow the computer is."""
+        avt = self.tv.avt
+        avt.position = lambda: avt.pos_base
+        self.addCleanup(delattr, avt, "position")   # back to the simulator's own
+
     def actions(self, tv=None):
         """What the TV's player was told, without the questions."""
         return [a for a in (tv or self.tv).state()["actions"] if not a.startswith("Get")]
