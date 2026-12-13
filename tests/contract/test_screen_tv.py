@@ -5,7 +5,7 @@ screen_harness.py says how both are kept off this computer's own desktop.
 The TVs are the simulators beam's other contract tests use, and what's checked is what they
 got, not how tv-screen asked: an LG TV's (tests/sim/lgtv_sim.py, here with Moonlight on it)
 through beam-core, so with BEAM_IMPL=go only, and an Android TV's (core/cmd/atv-sim, and the
-stub adb) through the Python androidtv, so without it until beam-core has that too.
+stub adb) through the Python androidtv, which tv-screen still runs.
 """
 import os
 import shutil
@@ -244,8 +244,6 @@ class AndroidTV(TVTestCase):
 
     @classmethod
     def setUpClass(cls):
-        if sh.GO and not atv.ANDROIDTV_DRIVER:
-            raise unittest.SkipTest("beam-core has no androidtv driver yet (#100)")
         cls.ready()
         atv.python_androidtv()
         cls.sim = atv.sim()
