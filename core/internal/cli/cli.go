@@ -440,7 +440,9 @@ func (b *beam) run(ctx context.Context, args []string) int {
 		}
 		o, rest = parseTool(kind, words[1:])
 	}
-	if spk != nil && speakerless(o) {
+	// beam tv vol on a Google Cast device was chromecast_tv's, the device's own volume
+	// whatever speaker is linked: Go does it too (wrapper)
+	if spk != nil && speakerless(o) && !(toolCmd && voiceOf(kind).wrapper != "") {
 		return b.declined()
 	}
 	// The TV's tool's refusals by name come first, whatever the arguments (cectv's "app
