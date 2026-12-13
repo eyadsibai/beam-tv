@@ -349,6 +349,11 @@ class ScreenTestCase(unittest.TestCase):
         """tv-screen <args> exits 0 and prints exactly out and err."""
         return self.check(self.screen(*args, **kw), 0, out, err, args)
 
+    def in_its_turn(self, err):
+        """err without the line of a command that waited for another for over two seconds: on a busy computer a
+        shorter wait becomes one, and that's right to say (once: a second one stays)."""
+        return err.replace(WAITS, "", 1)
+
     def fails(self, *args, err, out="", code=1, **kw):
         """tv-screen <args> exits code (1), prints exactly out and says exactly err."""
         return self.check(self.screen(*args, **kw), code, out, err, args)
@@ -387,6 +392,9 @@ class ScreenTestCase(unittest.TestCase):
         finally:
             harness.stop_group(p)
         return subprocess.CompletedProcess(args, p.returncode if p.returncode >= 0 else 128 - p.returncode, out, err)
+
+
+WAITS = "tv-screen: waiting for another beam screen command to finish\n"
 
 
 class Moonlight:

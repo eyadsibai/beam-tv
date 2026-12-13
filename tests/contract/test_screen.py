@@ -884,7 +884,7 @@ class Partway(ScreenTestCase):
         self.assertIsNone(p.poll())
         q = self.screen(*args)
         out, err = p.communicate(timeout=60)
-        return (p.returncode, out, err), (q.returncode, q.stdout, q.stderr)
+        return (p.returncode, out, err), (q.returncode, q.stdout, self.in_its_turn(q.stderr))
 
     def test_off_while_an_on_is_under_way(self):
         # It waits until that's done, then undoes it
@@ -916,7 +916,7 @@ class Partway(ScreenTestCase):
         p = self.home.popen("tv-screen", "on")
         self.addCleanup(harness.stop_group, p)
         lg.wait_for((self.home.desktop_dir / "hanging").exists, 60, "the monitor")
-        self.ok("off", out=OFF, err="tv-screen: waiting for another beam screen command to finish\n")
+        self.ok("off", out=OFF, err=sh.WAITS)
         self.assertEqual((p.communicate(timeout=60), p.returncode), ((EXTENDED, ""), 0))
 
     def test_stopped_while_it_waits_its_turn(self):
@@ -929,7 +929,8 @@ class Partway(ScreenTestCase):
         with self.assertRaises(sh.subprocess.TimeoutExpired):
             q.wait(0.5)
         q.terminate()
-        self.assertEqual((q.communicate(timeout=30), q.returncode), (("", ""), -signal.SIGTERM))
+        out, err = q.communicate(timeout=30)
+        self.assertEqual((out, self.in_its_turn(err), q.returncode), ("", "", -signal.SIGTERM))
         self.assertEqual((p.communicate(timeout=60), p.returncode), ((EXTENDED, ""), 0))   # the other isn't touched
 
     def stopped(self, sig, code, call, *args, when="after", left=None):

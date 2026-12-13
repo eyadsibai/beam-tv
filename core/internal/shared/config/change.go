@@ -196,8 +196,12 @@ func (c *change) commit() error {
 		}
 		todo, temps = append(todo, f), append(temps, tmp)
 	}
-	for i, f := range todo {
-		if err := f.check(temps[i]); err != nil {
+	for i := range todo {
+		err := todo[i].check(temps[i])
+		if err == nil && i == len(todo)-1 {
+			err = c.usedUnseen(todo, temps)
+		}
+		if err != nil {
 			if sig := interrupted(0); errors.As(err, &sig) {
 				for _, t := range temps {
 					os.Remove(t)
@@ -213,13 +217,24 @@ func (c *change) commit() error {
 			return Unsafe{Path: f.path, Why: "something else changed it meanwhile; try again"}
 		}
 	}
+	// The config first: when it can't be moved into place, nothing has changed; when the learned
+	// file then can't, what's still in it is there for the same command to take out again
+	if i := slices.IndexFunc(todo, func(f *changed) bool { return f.path == resolve(ConfigFile()) }); i > 0 {
+		todo[0], todo[i], temps[0], temps[i] = todo[i], todo[0], temps[i], temps[0]
+	}
 	for i, f := range todo {
-		if err := os.Rename(temps[i], f.path); err != nil {
+		if err := rename(temps[i], f.path); err != nil {
+			if i > 0 {
+				return fmt.Errorf("%s is changed, but %s isn't; do it again to finish it: %w", todo[0].path, f.path, err)
+			}
 			return err
 		}
 	}
 	return nil
 }
+
+// rename is os.Rename, but in the tests of one that fails.
+var rename = os.Rename
 
 // usedBelow is an Unsafe when f is the learned file and a line of the config, which is read
 // after it, uses a setting that changes in it: but for one that follows the current TV.

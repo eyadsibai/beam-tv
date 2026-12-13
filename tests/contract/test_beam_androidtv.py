@@ -1983,6 +1983,7 @@ class Setup(BeamTestCase):
         self.assertEqual(p.returncode, 0, p.stderr)
         self.assertEqual((self.saved(), self.other.state()["pair_connections"]), (config, before))
 
+    @unittest.skipUnless(sys.platform.startswith("linux"), "two TVs need an address each")
     def test_network_debugging_is_set_up_on_the_tv_found(self):
         # ...and not on the current one, another Android TV
         self.home.tvs(("living", self.home.line()), ("den", f"androidtv {self.other.host}"), current="den")

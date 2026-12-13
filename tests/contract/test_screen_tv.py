@@ -6,11 +6,13 @@ The TVs are the simulators beam's other contract tests use, and what's checked i
 got, not how beam screen asked: an LG TV's (tests/sim/lgtv_sim.py, here with Moonlight on it)
 and an Android TV's (core/cmd/atv-sim, and the stub adb), both through their drivers.
 """
+import contextlib
 import os
 import shutil
 import signal
 import subprocess
 import sys
+import threading
 import time
 import unittest
 from unittest import mock
@@ -26,6 +28,7 @@ from screen_harness import APP_ID, UUID, Moonlight, ScreenHome, ScreenTestCase  
 EXTENDED = "TV is an extra screen: TV (3840x2160, scale 2) beside your display, audio: tv\n"
 MIRRORED = "mirroring eDP-1 (2560x1600) to the TV, audio: tv\n"
 OFF = "wireless screen off\n"
+UNANSWERED = "tv-screen: couldn't put back what the TV showed: no answer in time (beam screen off tries again)\n"
 STREAMING = "streaming to the TV\n"
 NOT_CONNECTED = ("Moonlight opened on the TV but hasn't connected yet; if it shows Offline, check the firewall "
                  "(beam firewall)\n")
@@ -37,6 +40,20 @@ class TVTestCase(ScreenTestCase):
     def paired(self):
         """Sunshine has an ID, which it makes as it first runs: Moonlight can be told which computer."""
         (self.home.sunshine_dir / "sunshine_state.json").write_text(f'{{"root": {{"uniqueid": "{UUID}"}}}}')
+
+
+    def wont(self, app):
+        return f"tv-screen: couldn't put back what the TV showed: it won't open {app}, so it's on its Home screen\n"
+
+    def off_that_isnt_answered(self, again=""):
+        """off, with a TV that stops answering once it has said what it shows: the computer's part is done, what it
+        showed stays noted, and it's said. Then what the next off prints, with a TV that answers."""
+        with self.frozen():
+            self.ok("off", out=OFF, err=UNANSWERED)
+        self.untouched()
+        self.assertEqual(sorted(self.home.files()), ["tv-app", "tv-closed"])
+        self.ok("off", out=OFF, err=again)
+        self.assertEqual(self.home.files(), {})
 
 
 class LG(TVTestCase):
@@ -153,15 +170,38 @@ class LG(TVTestCase):
         self.assertEqual(self.sim.state()["app"], "netflix")
         self.assertEqual(self.home.files(), {})
 
+    @contextlib.contextmanager
+    def frozen(self):
+        self.sim.set(unanswered=["ssap://system.launcher/close", "ssap://system.launcher/launch"])
+        yield
+        self.sim.set(unanswered=[])
+
+    def test_off_with_a_tv_that_stops_answering(self):
+        self.paired()
+        with self.moonlight():
+            self.ok("on", out=EXTENDED + STREAMING)
+            self.off_that_isnt_answered()
+        self.assertEqual(self.sim.state()["app"], "netflix")
+
+    def test_off_with_an_app_the_tv_wont_open(self):
+        self.paired()
+        with self.moonlight():
+            self.ok("on", out=EXTENDED + STREAMING)
+            self.sim.set(errors={"ssap://system.launcher/launch": "404 no such app"})
+            self.ok("off", out=OFF, err=self.wont("netflix"))
+            self.untouched()
+            self.assertEqual((self.sim.state()["app"], self.home.files()), (lg.HOME_APP, {}))
+            self.ok("off", out=OFF)   # it isn't tried again
+
     def test_off_while_it_waits_for_moonlight(self):
         # The desktop's part is done by then, so off doesn't wait; the on ends without a word
         self.paired()
         self.sim.set(power="off")
         p = self.home.popen("tv-screen", "on", env={"BEAM_TEST_SCREEN_PACE": "1"})   # it waits 35 s for the TV
         self.addCleanup(harness.stop_group, p)
-        lg.wait_for(lambda: "stream-output" in self.home.files() and self.home.sunshine_runs(), 60, "Sunshine")
+        self.assertEqual([p.stdout.readline(), p.stdout.readline()], [EXTENDED, "waiting for the TV...\n"])
         self.ok("off", out=OFF)
-        self.assertEqual((p.communicate(timeout=60), p.returncode), ((EXTENDED + "waiting for the TV...\n", ""), 0))
+        self.assertEqual((p.communicate(timeout=60), p.returncode), (("", ""), 0))
         self.assertNotEqual(self.sim.state()["app"], self.APP)   # nothing is left open on the TV
         self.untouched()
 
@@ -169,10 +209,9 @@ class LG(TVTestCase):
         self.paired()
         self.sim.set(power="off")
         self.screen("on", "--no-audio")
-        conf = self.home.files()["sunshine.conf.running"]
         p = self.home.popen("tv-screen", "audio", "tv", env={"BEAM_TEST_SCREEN_PACE": "1"})
         self.addCleanup(harness.stop_group, p)
-        lg.wait_for(lambda: self.home.files().get("sunshine.conf.running", conf) != conf, 60, "Sunshine")
+        self.assertEqual(p.stdout.readline(), "waiting for the TV...\n")
         self.ok("off", out=OFF)   # (it would say that it waits)
         p.communicate(timeout=60)
         self.assertEqual(p.returncode, 0)
@@ -474,6 +513,50 @@ class AndroidTV(TVTestCase):
         self.ok("off", out=OFF)
         self.assertEqual((self.sim.state()["app"], self.home.files()), (self.PREV, {}))
 
+    @contextlib.contextmanager
+    def frozen(self):
+        """The TV answers one more connection, and takes the next ones without a word."""
+        before, over = self.sim.state()["connections"], threading.Event()
+
+        def freeze():
+            while self.sim.state()["connections"] == before and not over.wait(0.01):
+                pass
+            self.sim.set(silent=["api"])   # (that connection goes on)
+        t = threading.Thread(target=freeze, daemon=True)
+        t.start()
+        try:
+            yield
+        finally:
+            over.set()
+            t.join(20)
+            self.sim.set(silent=[])
+
+    def on(self, adb):
+        self.tv(adb)
+        self.paired()
+        self.ok("on", out=EXTENDED + (STREAMING if adb else self.PICK + self.SET_UP))
+        self.assertEqual(self.sim.state()["app"], self.APP)
+
+    def test_off_with_a_tv_that_stops_answering(self):
+        for adb in (False, True):
+            with self.subTest(adb=adb), self.moonlight() if adb else contextlib.nullcontext():
+                self.on(adb)
+                self.off_that_isnt_answered()
+                self.assertEqual(self.sim.state()["app"], self.PREV)
+
+    def test_off_with_an_app_the_tv_wont_open(self):
+        for adb in (False, True):
+            with self.subTest(adb=adb), self.moonlight() if adb else contextlib.nullcontext():
+                self.on(adb)
+                self.home.adb(monkey="** No activities found to run, monkey aborted.")
+                self.sim.set(refuse_link=1, clear=True)
+                self.ok("off", out=OFF, err=self.wont(self.PREV))
+                self.untouched()
+                self.assertEqual((self.sim.keys(), self.home.files()), (["HOME"], {}))
+                self.sim.set(app=atv.LAUNCHER, clear=True)
+                self.ok("off", out=OFF)   # it isn't tried again
+                self.assertEqual((self.sim.keys(), self.sim.state()["launches"]), ([], []))
+
     def test_off_while_it_waits_for_moonlight(self):
         self.tv(adb=True)
         self.paired()
@@ -481,7 +564,8 @@ class AndroidTV(TVTestCase):
         self.addCleanup(harness.stop_group, p)
         lg.wait_for(lambda: self.INTO in self.shell(), 60, "Moonlight")
         self.sim.set(app=self.APP)
-        self.ok("off", out=OFF)
+        q = self.screen("off")   # (the on may not have let go yet)
+        self.assertEqual((q.returncode, q.stdout, self.in_its_turn(q.stderr)), (0, OFF, ""))
         self.assertEqual((p.communicate(timeout=60), p.returncode), ((EXTENDED, ""), 0))
         self.assertEqual((self.sim.state()["app"], self.home.files()), (self.PREV, {}))
         self.untouched()

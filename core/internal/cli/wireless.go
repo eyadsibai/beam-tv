@@ -196,14 +196,30 @@ func asked[T any](ctx context.Context, t drivenTV, ask func(c *command) T) (answ
 	return answer
 }
 
-func (t drivenTV) with(ctx context.Context, do func(s device.Session) error) bool {
-	return asked(ctx, t, func(c *command) bool {
-		s, code := c.connect(ctx, io.Discard)
-		if code != 0 {
-			return false
+// done is asked for what the TV says it did: no answer too when it's let be, and when it
+// can't be asked.
+func (t drivenTV) done(ctx context.Context, do func(c *command) error) error {
+	type said struct {
+		any bool
+		err error
+	}
+	if r := asked(ctx, t, func(c *command) said { return said{true, do(c)} }); r.any {
+		return r.err
+	}
+	return device.ErrNoAnswer
+}
+
+func (t drivenTV) with(ctx context.Context, do func(s device.Session) error) error {
+	return t.done(ctx, func(c *command) error {
+		s, err := c.drv.Connect(ctx, device.PairIfNeeded)
+		if err != nil { // whatever it is, it isn't about what's asked
+			return fmt.Errorf("%w: %v", device.ErrNoAnswer, err)
 		}
 		defer s.Close()
-		return ctx.Err() == nil && do(s) == nil // not once it's let be
+		if ctx.Err() != nil { // not once it's let be
+			return ctx.Err()
+		}
+		return do(s)
 	})
 }
 
@@ -234,9 +250,9 @@ type lgScreen struct{ drivenTV }
 
 func (lgScreen) App() string { return "com.limelight.webos" }
 
-func (t lgScreen) Close(ctx context.Context) {
+func (t lgScreen) Close(ctx context.Context) error {
 	a := device.App{ID: t.App(), Name: "Moonlight"}
-	t.with(ctx, func(s device.Session) error {
+	return t.with(ctx, func(s device.Session) error {
 		err := s.Quit(ctx, a)
 		if r, ok := s.(device.Recaller); ok {
 			r.Recall(a) // what it was opened over, beam screen keeps itself
@@ -245,11 +261,11 @@ func (t lgScreen) Close(ctx context.Context) {
 	})
 }
 
-func (t lgScreen) Launch(ctx context.Context, app string) {
-	t.with(ctx, func(s device.Session) error { return s.Launch(ctx, device.App{ID: app}, nil) })
+func (t lgScreen) Launch(ctx context.Context, app string) error {
+	return t.with(ctx, func(s device.Session) error { return s.Launch(ctx, device.App{ID: app}, nil) })
 }
 
-func (lgScreen) Home(context.Context) {} // where the TV goes by itself as an app closes
+func (lgScreen) Home(context.Context) error { return nil } // where the TV goes by itself as an app closes
 
 func (lgScreen) OpensAfresh() bool { return false }
 
@@ -258,10 +274,10 @@ func (t lgScreen) Open(ctx context.Context, host string, app int) (bool, []strin
 	if host != "" {
 		params = device.Params{"host_uuid": host, "host_app_id": app}
 	}
-	ok := t.with(ctx, func(s device.Session) error {
+	err := t.with(ctx, func(s device.Session) error {
 		return s.Launch(ctx, device.App{ID: t.App(), Name: "Moonlight"}, params)
 	})
-	if !ok {
+	if err != nil {
 		return false, []string{"Install Moonlight on the TV with 'beam devmode gui', then pair once: beam screen pair " +
 			"(beam screen setup checks it all)"}
 	}
@@ -281,7 +297,8 @@ func (androidScreen) App() string { return "com.limelight" }
 
 // Close needs network debugging. Without it Moonlight stays, behind the app or the Home
 // screen that's opened next (Open says how to set it up); one that's set up and fails is told.
-func (t androidScreen) Close(ctx context.Context) {
+// The TV's remote is another way to it, so that one says nothing of what's asked next.
+func (t androidScreen) Close(ctx context.Context) error {
 	t.adbFailed(asked(ctx, t.drivenTV, func(c *command) error {
 		a, adb := c.drv.(interface{ UsesADB() bool })
 		if !adb || !a.UsesADB() {
@@ -290,6 +307,7 @@ func (t androidScreen) Close(ctx context.Context) {
 		_, err := c.drv.(device.AppCloser).CloseApp(ctx, []string{t.App()})
 		return err
 	}))
+	return nil
 }
 
 func (t androidScreen) adbFailed(err error) {
@@ -298,12 +316,12 @@ func (t androidScreen) adbFailed(err error) {
 	}
 }
 
-func (t androidScreen) Launch(ctx context.Context, app string) {
-	asked(ctx, t.drivenTV, func(c *command) error { return c.drv.(device.AppOpener).OpenApp(ctx, []string{app}) })
+func (t androidScreen) Launch(ctx context.Context, app string) error {
+	return t.done(ctx, func(c *command) error { return c.drv.(device.AppOpener).OpenApp(ctx, []string{app}) })
 }
 
-func (t androidScreen) Home(ctx context.Context) {
-	t.with(ctx, func(s device.Session) error { return s.Key(ctx, "HOME") })
+func (t androidScreen) Home(ctx context.Context) error {
+	return t.with(ctx, func(s device.Session) error { return s.Key(ctx, "HOME") })
 }
 
 func (androidScreen) OpensAfresh() bool { return true }
