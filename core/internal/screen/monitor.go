@@ -1,0 +1,228 @@
+package screen
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+)
+
+var (
+	ruleWord  = regexp.MustCompile(`^[A-Za-z0-9x@.,-]+$`)
+	scaleWord = regexp.MustCompile(`^[0-9]+(\.[0-9]+)?$`)
+)
+
+// extend makes sure the virtual monitor is there, with the mode, position and scale asked
+// for, and returns its name.
+func (s *Screen) extend(ctx context.Context, o Options, undo *undoList) (string, error) {
+	if err := s.reach(ctx); err != nil {
+		return "", err
+	}
+	out := s.output(ctx)
+	if out != "" {
+		if was, ok := s.find(ctx, out); ok {
+			undo.add(func(ctx context.Context) { s.resetRule(ctx, was) })
+		}
+	} else {
+		var err error
+		if out, err = s.create(ctx, undo); err != nil {
+			return "", err
+		}
+	}
+	if err := note(s.outFile(), out); err != nil {
+		return "", err
+	}
+	// hyprmoncfg may set the new monitor up itself: let it, and leave one the user has saved
+	// a profile for alone
+	if !s.pause(ctx, 350*time.Millisecond) {
+		return "", ctx.Err()
+	}
+	if s.hasProfile(out) {
+		return out, nil
+	}
+	return out, s.setRule(ctx, out, o)
+}
+
+// create has Hyprland make the virtual monitor, and finds what it's called: an older
+// Hyprland picks a name itself.
+func (s *Screen) create(ctx context.Context, undo *undoList) (string, error) {
+	before := names(s.Hypr.Monitors(ctx, true))
+	added := func(ctx context.Context) string {
+		for _, n := range names(s.Hypr.Monitors(ctx, true)) {
+			if !slices.Contains(before, n) {
+				return n
+			}
+		}
+		return ""
+	}
+	if ctx.Err() != nil { // before is no answer to go by
+		return "", ctx.Err()
+	}
+	out, done := "", false
+	undo.add(func(ctx context.Context) {
+		for i := 0; out == "" && i < 10; i++ { // stopped as it was made: it may be a moment
+			if out = added(ctx); out != "" || done {
+				break
+			}
+			s.pause(ctx, 100*time.Millisecond)
+		}
+		if out != "" {
+			s.Hypr.Remove(ctx, out)
+		}
+	})
+	s.Hypr.Create(ctx, monitor)
+	for range 25 {
+		if out = added(ctx); out != "" {
+			return out, nil
+		}
+		if !s.pause(ctx, 100*time.Millisecond) {
+			return "", ctx.Err()
+		}
+	}
+	done = true
+	return "", failure("Hyprland didn't create a headless output")
+}
+
+// hasProfile says whether hyprmoncfg has a layout saved for the monitor.
+func (s *Screen) hasProfile(out string) bool {
+	profiles, _ := filepath.Glob(filepath.Join(globbed(s.ConfDir), "hyprmoncfg", "profiles", "*.json"))
+	for _, p := range profiles {
+		if b, err := os.ReadFile(p); err == nil && strings.Contains(string(b), `"`+out+`"`) {
+			return true
+		}
+	}
+	return false
+}
+
+// globbed is a path with nothing in it that Glob takes for a pattern.
+func globbed(path string) string {
+	return regexp.MustCompile(`[*?\[\\]`).ReplaceAllString(path, `\$0`)
+}
+
+// setRule sets the monitor's mode, position and scale. A monitor daemon can put back a
+// layout of its own just after the monitor appears, so it's looked at and set once more.
+func (s *Screen) setRule(ctx context.Context, out string, o Options) error {
+	want, _, _ := strings.Cut(o.Mode, "@")
+	for range 2 {
+		took, err := s.rule(ctx, out, o.Mode, o.Pos, o.Scale)
+		if err != nil {
+			return err
+		}
+		if !took {
+			if ctx.Err() == nil {
+				s.warn("Hyprland refused the mode %s for %s", o.Mode, out)
+			}
+			return ctx.Err()
+		}
+		if !s.pause(ctx, 600*time.Millisecond) {
+			return ctx.Err()
+		}
+		if s.sizeOf(ctx, out) == want {
+			return nil
+		}
+	}
+	if ctx.Err() == nil {
+		s.warn("%s runs at %s, not %s; something else (a monitor profile?) sets it", out, s.sizeOf(ctx, out), want)
+	}
+	return ctx.Err()
+}
+
+// rule gives Hyprland a monitor rule: as a hyprlang config has it, or, when Hyprland runs
+// from a Lua one, as that does (Omarchy's default since Hyprland 0.55).
+func (s *Screen) rule(ctx context.Context, out, mode, pos, scale string) (bool, error) {
+	for _, w := range []string{out, mode, pos} { // these go into a line of Lua, or of hyprlang
+		if !ruleWord.MatchString(w) {
+			return false, failf("not a valid monitor name, mode or position: '%s'", w)
+		}
+	}
+	if s.Hypr.Rule(ctx, out, mode, pos, scale) == "ok" {
+		return true, nil
+	}
+	if ctx.Err() != nil {
+		return false, ctx.Err()
+	}
+	if !scaleWord.MatchString(scale) {
+		return false, failf("--scale must be a number (like 2 or 1.5) with a Lua Hyprland config, not '%s'", scale)
+	}
+	return s.Hypr.RuleLua(ctx, out, mode, pos, scale) == "ok", nil
+}
+
+// resetRule gives a monitor that was there before the mode, position and scale it had.
+func (s *Screen) resetRule(ctx context.Context, was Monitor) {
+	now, ok := s.find(ctx, was.Name)
+	now.Focused = was.Focused
+	if !ok || now == was || was.Scale <= 0 {
+		return
+	}
+	num := func(f float64) string { return strconv.FormatFloat(f, 'f', -1, 64) }
+	mode, pos := was.size(), strconv.Itoa(was.X)+"x"+strconv.Itoa(was.Y)
+	if was.Refresh > 0 {
+		mode += "@" + num(was.Refresh)
+	}
+	s.rule(ctx, was.Name, mode, pos, num(was.Scale))
+}
+
+// mirrored is the monitor to mirror: the one in use, else the first. Never the virtual one.
+func (s *Screen) mirrored(ctx context.Context) (string, error) {
+	if err := s.reach(ctx); err != nil {
+		return "", err
+	}
+	own, first := s.output(ctx), ""
+	for _, m := range s.Hypr.Monitors(ctx, false) {
+		switch {
+		case m.Name == monitor || m.Name == own:
+		case m.Focused:
+			return m.Name, nil
+		case first == "":
+			first = m.Name
+		}
+	}
+	if first == "" {
+		return "", failure("no monitor to mirror")
+	}
+	return first, nil
+}
+
+// dropMonitor removes the virtual monitor.
+func (s *Screen) dropMonitor(ctx context.Context) {
+	if out := s.output(ctx); out != "" {
+		s.Hypr.Remove(ctx, out)
+		if s.output(ctx) != "" { // it's still there: off can try again
+			return
+		}
+	}
+	if ctx.Err() == nil {
+		os.Remove(s.outFile())
+	}
+}
+
+// headless adds or removes the virtual monitor alone.
+func (s *Screen) headless(ctx context.Context, args []string) error {
+	o, action, err := parse(args, s.Defaults, true)
+	if err != nil {
+		return err
+	}
+	return s.locked(ctx, func(func()) error {
+		if action == "off" || action == "toggle" && s.output(ctx) != "" {
+			return s.off(ctx)
+		}
+		var undo undoList
+		undo.add(keepFiles(s.outFile()))
+		out, err := s.extend(ctx, o, &undo)
+		if err == nil {
+			err = ctx.Err()
+		}
+		if err != nil {
+			s.tell(ctx, err)
+			undo.run(ctx)
+			return errSaid
+		}
+		s.say("virtual screen %s active (%s, scale %s) — run 'beam headless' again or 'beam screen off' to remove it",
+			out, o.Mode, o.Scale)
+		return nil
+	})
+}

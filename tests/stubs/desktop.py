@@ -26,7 +26,8 @@ import time
 STATE = {
     # Hyprland
     "instances": ["sim-1"],      # the HYPRLAND_INSTANCE_SIGNATUREs that answer
-    "monitors": [{"name": "eDP-1", "width": 2560, "height": 1600, "focused": True, "rule": None}],
+    "monitors": [{"name": "eDP-1", "width": 2560, "height": 1600, "refreshRate": 165.0, "x": 0, "y": 0,
+                  "scale": 1.6, "focused": True, "rule": None}],
     "lua": False,                # run from a Lua config: hyprctl keyword does nothing, eval does
     "create": "TV",              # what `output create headless TV` makes ("HEADLESS-2": an older Hyprland; "": nothing)
     "create_late": 0,            # it's there only after so many looks
@@ -37,7 +38,7 @@ STATE = {
     "units": {},
     "start_fails": [],           # units that won't start
     "lingers": 0,                # tv-sunshine is still loaded for so many looks after it stops
-    "run_fails": False,          # systemd-run can't start anything
+    "run_fails": False,          # systemd-run can't start anything (a number: so many times)
     # Sunshine
     "listening": True,           # its port answers once it runs
     "run": None,                 # the conf it was last started with, its text then, and the options
@@ -92,7 +93,8 @@ class Desktop:
             return 0, json.dumps(shown) if js else "".join(f"Monitor {m['name']}\n" for m in shown)
         if args[:3] == ["output", "create", "headless"]:
             if self.st["create"]:
-                mons.append({"name": self.st["create"], "width": 1920, "height": 1080, "focused": False, "rule": None,
+                mons.append({"name": self.st["create"], "width": 1920, "height": 1080, "refreshRate": 60.0, "x": 2560,
+                             "y": 0, "scale": 1.0, "focused": False, "rule": None,
                              **({"late": self.st["create_late"] + 1} if self.st["create_late"] else {})})
                 self.acted = True
             return 0, "ok"
@@ -120,6 +122,10 @@ class Desktop:
                 else:
                     size = mode.split("@")[0]
                 m["width"], m["height"] = map(int, size.split("x"))
+                m["refreshRate"] = float(mode.partition("@")[2] or 60)
+                if re.fullmatch(r"-?\d+x-?\d+", pos):
+                    m["x"], m["y"] = map(int, pos.split("x"))
+                m["scale"] = float(scale) if scale != "auto" else 1.0
                 m["rule"] = [mode, pos, scale]
                 self.acted = True
                 return "ok"
@@ -163,7 +169,10 @@ class Desktop:
         return 1, "", f"Unknown command verb '{verb}'."
 
     def systemd_run(self, args):
-        if self.st["run_fails"] or UNIT in self.st["units"]:
+        fails = self.st["run_fails"]
+        if fails and fails is not True:
+            self.st["run_fails"] = fails - 1
+        if fails or UNIT in self.st["units"]:
             return 1, "", RUN_FAILED
         cut = args.index("sunshine")
         conf = args[cut + 1]
@@ -237,9 +246,13 @@ def main(name, args):
                 return 0
             d.st["hang"] = None
             d.save()
-            (d.dir / "hanging").write_text(str(os.getpid()))
+            (d.dir / "hanging").write_text("")
             return h[2]
-        time.sleep(locked(part))
+        parent, end = os.getppid(), time.monotonic() + locked(part)
+        while time.monotonic() < end:
+            time.sleep(0.02)
+            if os.getppid() != parent:   # what ran it was killed outright: so is this
+                os._exit(137)
 
     def do(d):
         d.note("runs", [name, *args])

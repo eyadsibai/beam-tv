@@ -12,7 +12,8 @@
 //	<them> too) on a Google Cast device, with what it can't do said as the bash beam said it;
 //	and beam vol, mute and unmute through a Sonos, and beam sonos
 //	volume|relative_volume|mute|playback, for any TV or none (speaker.go); and beam adapters
-//	[--json], with no TV at all (adapters.go)
+//	[--json], with no TV at all (adapters.go); and beam screen and beam headless, the TV as a
+//	wireless second screen, for any TV or none (wireless.go)
 //
 // Anything else (another kind of TV, another kind of speaker, status or a remote with a
 // speaker linked, a sleep timer, a command that isn't here yet, settings it can't read)
@@ -81,6 +82,8 @@ type beam struct {
 	words          []string // the command, past the options and a TV's name: for the log's line
 	logErr         string   // the error for the log's line, when stderr's names what mustn't be logged
 	half           bool     // beam-core tv: the bash beam's TV half, which never hands back (TV)
+
+	endBy syscall.Signal // the signal beam is to end by, once its log line is written (stoppedBy)
 }
 
 // Main runs beam with its arguments (without the program name) and returns the exit code.
@@ -103,6 +106,9 @@ func Main(args []string) int {
 		lastErr = strings.TrimPrefix(errs.Last(), "beam: ") // redacted by beamlog
 	}
 	beamlog.Command(name, code, time.Since(start), lastErr, quiet)
+	if b.endBy != 0 {
+		endBySignal(b.endBy)
+	}
 	return code
 }
 
@@ -471,7 +477,8 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	o, rest := parse(words)
 	// beam tv <command> but on and off (beam's own, for every kind): below, by kind
 	toolCmd := tvForm(words) && !tvOnOff(words)
-	if o == opNone && !toolCmd {
+	screenCmd := screenForm(words)
+	if o == opNone && !toolCmd && !screenCmd {
 		return b.declined()
 	}
 	tv, err := config.ResolveTV(b.wantTV, s)
@@ -501,6 +508,12 @@ func (b *beam) run(ctx context.Context, args []string) int {
 			return 2
 		}
 		return b.declined()
+	}
+	if screenCmd { // whatever the TV: the desktop's half is the same for them all
+		if !tvKinds[kind] || b.export(tv) != nil {
+			return b.declined()
+		}
+		return b.screenOn(ctx, words, tv)
 	}
 	// The speaker's commands need no TV of Go's kind, nor any TV: beam sonos, and vol, mute
 	// and unmute with a speaker (one with an address: without, they're the TV's)

@@ -1,15 +1,16 @@
 """What the wireless screen's contract tests (test_screen.py, test_screen_tv.py) share: a
 scratch home with beam and tv-screen installed in it, on a pretend desktop.
 
-beam screen is .local/bin/tv-screen today, a bash script. The tests run it as its users do,
-`beam screen ...` and `tv-screen ...`, and check what it prints, its exit code, the files it
-leaves and what became of the desktop:
+beam-core does it (core/internal/screen). The tests run it as its users do, `beam screen ...`
+and `tv-screen ...`, and check what it prints, its exit code, the files it leaves and what
+became of the desktop:
 
-  BEAM_IMPL=python (the default)  the bash tv-screen, from the bash beam
-  BEAM_IMPL=go                    until beam-core has the screen (SCREEN_IN_GO, which part D2 of
-                                  #216 sets): the tests marked `go_too` only, with the bash
-                                  tv-screen and beam-core beside beam. From then on, all of
-                                  them, with Go's
+  BEAM_IMPL=go                    beam screen is the Go beam's, in its own process
+  BEAM_IMPL=python (the default)  with BEAM_NO_CORE=1: the bash beam runs tv-screen, which runs
+                                  beam-core tv-screen, the one way there is
+
+It was a bash script until 0.7, which tests/fixtures/screen/tv-screen-0.7.bash keeps: a screen
+either one started, the other must be able to stop (OldAndNew, in test_screen.py).
 
 SAFETY. The computer this runs on may be someone's desktop, and beam screen changes one: it
 adds monitors, moves the sound and stops services. So a home here has nothing of the real one:
@@ -23,15 +24,14 @@ adds monitors, moves the sound and stops services. So a home here has nothing of
   test_screen.py's Sealed tests check sealed() itself, and with decoys that a run reaches
   nothing outside; every other test class needs those to have passed first (ScreenTestCase).
 
-The waits: tv-screen sleeps between looks, so the home's `sleep` is a short one (a tenth).
-Go can't use it; D2 gives beam-core a variable of its own for that, as BEAM_TEST_CEC_WAIT is.
+The waits between looks are a tenth of their length (BEAM_TEST_SCREEN_PACE; for the old bash
+script, the home's `sleep`).
 """
 import contextlib
 import fcntl
 import json
 import os
 import pathlib
-import re
 import shutil
 import signal
 import socket
@@ -49,8 +49,7 @@ import harness  # noqa: E402
 import lg_harness as lg  # noqa: E402
 
 GO = harness.IMPL == "go"
-# Whether beam-core does beam screen. An explicit switch, not a probe: D2 of #216 sets it.
-SCREEN_IN_GO = False
+OLD = ROOT / "tests" / "fixtures" / "screen" / "tv-screen-0.7.bash"
 LINUX = sys.platform.startswith("linux")
 # The plain tools beam and tv-screen use: they read and write files and text, no more
 TOOLS = ("bash", "sh", "env", "jq", "sed", "head", "tail", "mktemp", "cat", "rm", "cp", "cmp", "comm", "readlink",
@@ -120,17 +119,11 @@ def unix_socket(test, path):
     return s
 
 
-def go_too(cls):
-    """A test class that runs with BEAM_IMPL=go before beam-core has the screen too."""
-    cls.go_too = True
-    return cls
-
-
 class ScreenHome(harness.Home):
-    """A scratch HOME with beam and tv-screen installed in it (beam-core beside them when core is
-    true), on a pretend desktop with one monitor and no TV that Beam can wake."""
+    """A scratch HOME with beam and tv-screen installed in it, and beam-core beside them, on a
+    pretend desktop with one monitor and no TV that Beam can wake."""
 
-    def __init__(self, core=GO):
+    def __init__(self):
         super().__init__()
         self.run_dir = self.root / "run"
         self.run_dir.mkdir(mode=0o700)
@@ -145,8 +138,9 @@ class ScreenHome(harness.Home):
             shutil.copy2(ROOT / ".local" / "bin" / name, install / "bin" / name)
             (self.bin / name).symlink_to(install / "bin" / name)
         self.core_log = self.root / "beam-core-runs"
-        if core:
-            harness.core_shim(install / "bin" / "beam-core", self.core_log)
+        harness.core_shim(install / "bin" / "beam-core", self.core_log)
+        shutil.copy2(OLD, install / "bin" / "tv-screen-old")
+        (self.bin / "tv-screen-old").symlink_to(install / "bin" / "tv-screen-old")
         missing = []
         for tool in ("python3", *TOOLS):
             found = sys.executable if tool == "python3" else shutil.which(tool)
@@ -166,7 +160,8 @@ class ScreenHome(harness.Home):
         self.desktop_dir.mkdir()
         gone = self.root / "nothing-here"
         self.env.update(PATH=str(self.bin), LANG="C.UTF-8", XDG_RUNTIME_DIR=str(self.run_dir),
-                        SCREEN_DESKTOP=str(self.desktop_dir), HYPRLAND_INSTANCE_SIGNATURE="sim-1",
+                        SCREEN_DESKTOP=str(self.desktop_dir), BEAM_TEST_SCREEN_PACE="0.1",
+                        HYPRLAND_INSTANCE_SIGNATURE="sim-1",
                         DBUS_SESSION_BUS_ADDRESS=f"unix:path={gone}/bus", DBUS_SYSTEM_BUS_ADDRESS=f"unix:path={gone}/system",
                         PIPEWIRE_RUNTIME_DIR=f"{gone}/pipewire", PULSE_RUNTIME_PATH=f"{gone}/pulse")
         for name in ("http_proxy", "https_proxy", "HTTP_PROXY", "HTTPS_PROXY"):
@@ -284,7 +279,6 @@ class ScreenHome(harness.Home):
     def run(self, name, *args, env=None, timeout=90, **kw):
         p = subprocess.run(self.argv(name, *args), capture_output=True, env=self.full_env(env), timeout=timeout,
                            cwd=self.root, check=False, stdin=subprocess.DEVNULL, text=True, **kw)
-        p.stderr = said(p.stderr)
         return p
 
     def popen(self, name, *args, env=None, **kw):
@@ -317,17 +311,12 @@ class ScreenTestCase(unittest.TestCase):
     """One scratch home per class, its desktop as new before each test."""
 
     maxDiff = None
-    go_too = False
 
     @classmethod
     def ready(cls):
         """Skips what can't run here; before anything else, the safety tests."""
         if not LINUX:
             raise unittest.SkipTest("the wireless screen is Linux only")
-        if GO and not SCREEN_IN_GO and not cls.go_too:
-            raise unittest.SkipTest("beam-core has no beam screen yet (#216): its tests run with the bash tv-screen")
-        if SCREEN_IN_GO and not GO:
-            raise unittest.SkipTest("beam screen is the Go beam's (beam-core): BEAM_IMPL=go")
         prove_sealed()
 
     @classmethod
@@ -378,7 +367,7 @@ class ScreenTestCase(unittest.TestCase):
 
     def interrupt(self, sig, *args, name="tv-screen", **kw):
         """Starts tv-screen <args>, waits until it's where hold() said, and sends the signal to
-        its process group, as a terminal's Ctrl-C does (SIGKILL: to all of it at once).
+        its process group, as a terminal's Ctrl-C does (SIGKILL: what it runs ends with it).
         What it printed, and its exit code as a shell says it: 143 after a SIGTERM, whether it
         exits so or the signal ends it."""
         p = self.home.popen(name, *(["screen"] if name == "beam" else []), *args, **kw)
@@ -390,8 +379,6 @@ class ScreenTestCase(unittest.TestCase):
             out, err = p.communicate(timeout=60)
         finally:
             harness.stop_group(p)
-        if not SCREEN_IN_GO:
-            err = said(BASH_SAID.sub("", err))
         return subprocess.CompletedProcess(args, p.returncode if p.returncode >= 0 else 128 - p.returncode, out, err)
 
 
@@ -419,19 +406,4 @@ class Moonlight:
         self.thread.join(20)
 
 
-# What bash itself says of a command of the script's that a SIGTERM ended, before the script says
-# anything: "Terminated" alone (5.2), or with the command after it (5.3). Only bash's to say: in
-# Go nothing is taken out
-BASH_SAID = re.compile(r"\A(?:Terminated(?: {2,}.*)?\n)+")
-# What systemd-run says when it worked, which the bash tv-screen passes on. Sunshine runs: that's
-# not worth a line of its own, so it's left out here (test_what_systemd_run_says pins it), and Go
-# doesn't say it
-SYSTEMD_SAID = desktop.RUNNING + "\n"
-
-
-def said(err):
-    """What beam screen said on stderr, without what the bash one passes on of systemd-run's."""
-    return err if SCREEN_IN_GO else err.replace(SYSTEMD_SAID, "")
-
-
-SIGNALS = ((signal.SIGINT, 130), (signal.SIGTERM, 143))
+SIGNALS = ((signal.SIGINT, 130), (signal.SIGTERM, 143), (signal.SIGHUP, 129))
