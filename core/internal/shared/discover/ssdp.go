@@ -89,6 +89,9 @@ func ssdp(ctx context.Context, nets []Network, taken func()) (map[netip.Addr]*he
 	found := map[netip.Addr]*heard{}
 	err := s.run(ctx, nets, func(from netip.Addr, data []byte) {
 		if found[from] == nil {
+			if len(found) >= maxAnswers { // more than a home has: something makes them up
+				return
+			}
 			found[from] = &heard{}
 		}
 		found[from].add(data)

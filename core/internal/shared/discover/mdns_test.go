@@ -1,11 +1,14 @@
 package discover
 
 import (
+	"bytes"
 	"encoding/hex"
 	"encoding/json"
 	"net/netip"
 	"os"
 	"reflect"
+	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"unicode"
@@ -85,9 +88,6 @@ func TestServicesOfSeveralTypes(t *testing.T) {
 		{Type: AndroidTVService, Name: "Den TV", Port: 6466, TXT: map[string]string{"bt": "AA"}},
 	}
 	got := parseServices(data, []string{CastService, AndroidTVService})
-	for i := range got {
-		got[i].key = ""
-	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got  %+q\nwant %+q", got, want)
 	}
@@ -113,6 +113,124 @@ func TestCastsAreByAddress(t *testing.T) {
 	}
 }
 
+// message is an mDNS answer with these records in it, each whole.
+func message(records ...[]byte) []byte {
+	head := []byte{0, 0, 0x84, 0, 0, 0, 0, byte(len(records)), 0, 0, 0, 0}
+	return append(head, bytes.Join(records, nil)...)
+}
+
+func wire(name string) []byte { q := question(name); return q[12 : len(q)-4] }
+
+func rr(owner []byte, kind byte, data []byte) []byte {
+	size := len(data)
+	return slices.Concat(owner, []byte{0, kind, 0x80, 1, 0, 0, 0, 120, byte(size >> 8), byte(size)}, data)
+}
+
+// cast is an answer that tells of one Google Cast service, at a port.
+func cast(name string, port int) []byte {
+	own := wire(name + "." + CastService)
+	return message(rr(wire(CastService), typePTR, own), rr(own, typeSRV, []byte{0, 0, 0, 0, byte(port >> 8), byte(port), 0}),
+		rr(own, typeTXT, []byte("\x05fn="+name[:2]+"\x04ca=5")))
+}
+
+func TestANameIsNoLongerThanDNSAllows(t *testing.T) {
+	label := func(n int) string { return strings.Repeat("a", n) }
+	long := strings.Join([]string{label(63), label(63), label(63), label(61)}, ".")
+	if got, end, err := dnsName(wire(long), 0); got != long || end != 255 || err != nil {
+		t.Error(len(got), end, err)
+	}
+	if _, _, err := dnsName(wire(long+"a"), 0); err == nil {
+		t.Error("256 bytes")
+	}
+	// One that goes round in a pointer, 11 times
+	if _, _, err := dnsName(append(append([]byte{63}, label(63)...), 0xC0, 0), 0); err == nil {
+		t.Error("a pointer to itself")
+	}
+}
+
+func TestOnlySoManyServicesAndKeys(t *testing.T) {
+	ptr := wire(AndroidTVService)
+	var records [][]byte
+	for i := range 40 {
+		records = append(records, rr(ptr, typePTR, wire(string(rune('A'+i/10))+string(rune('0'+i%10))+"."+AndroidTVService)))
+	}
+	slices.Reverse(records)
+	got := parseServices(message(records...), []string{AndroidTVService})
+	if len(got) != maxServices || got[0].Name != "A0" || got[15].Name != "B5" {
+		t.Errorf("%d: %+v", len(got), got)
+	}
+	var txt []byte
+	for i := range 100 {
+		txt = append(txt, 4, byte('A'+i/10), byte('0'+i%10), '=', 'x')
+	}
+	if got := parseTXT(txt); len(got) != maxKeys || got["a0"] != "x" {
+		t.Error(len(got))
+	}
+	// A key with anything in it that isn't safe to print is nobody's
+	if got := parseTXT([]byte("\x05\x1bfn=x\x04 a=x\x04FN=y")); !reflect.DeepEqual(got, map[string]string{"fn": "y"}) {
+		t.Errorf("%+q", got)
+	}
+	if got := parseTXT(append([]byte{131}, strings.Repeat("k", 129)+"=x"...)); len(got) != 0 {
+		t.Errorf("%+q", got)
+	}
+}
+
+// The groups of speakers a device is in are announced from its address too, on other ports.
+func TestGroupsAreNotDevices(t *testing.T) {
+	if got := parseServices(cast("Group", 32187), []string{CastService}); len(got) != 0 {
+		t.Errorf("%+v", got)
+	}
+	own := wire("zz." + CastService)
+	records := [][]byte{rr(wire(CastService), typePTR, own), rr(own, typeTXT, []byte("\x05fn=TV"))}
+	for i := range 30 { // before the device, by name
+		group := wire("g" + string(rune('A'+i)) + "." + CastService)
+		records = append(records, rr(wire(CastService), typePTR, group), rr(group, typeTXT, []byte("\x04fn=G")),
+			rr(group, typeSRV, []byte{0, 0, 0, 0, 0x7D, 0xBB, 0}))
+	}
+	got := parseServices(message(records...), []string{CastService})
+	if len(got) != 1 || got[0].TXT["fn"] != "TV" {
+		t.Errorf("%+v", got)
+	}
+}
+
+// What a search keeps stays small, whoever answers: here each answer is as large as they come,
+// and full of what takes the most room for its size.
+func TestWhatASearchKeepsIsSmall(t *testing.T) {
+	label := append([]byte{63}, bytes.Repeat([]byte{0xFF}, 63)...)
+	service := wire(CastService)
+	records := [][]byte{rr(service, typePTR, slices.Concat(label, label, label, service))}
+	first := 12 + len(service) + 10 // where that long name is, which the others end in
+	var txt []byte
+	for k := range maxKeys + 1 {
+		txt = append(txt, 1, byte('>'+k))
+	}
+	for i := range maxServices + 4 {
+		own := []byte{1, byte('0' + i), 0xC0 | byte(first>>8), byte(first)}
+		records = append(records, rr(service, typePTR, own), rr(own, typeTXT, txt))
+	}
+	data := message(records...)
+	if s := parseServices(data, []string{CastService}); len(s) != maxServices || len(s[0].TXT) != maxKeys {
+		t.Fatalf("%d services: the answer isn't what it's meant to be", len(s))
+	}
+	heap := func() uint64 {
+		var m runtime.MemStats
+		runtime.GC()
+		runtime.ReadMemStats(&m)
+		return m.HeapAlloc
+	}
+	before := heap()
+	kept := make([][]Service, 160) // 20 addresses' worth
+	for i := range kept {
+		kept[i] = parseServices(data, []string{CastService})
+	}
+	if used := (heap() - before) >> 10 / uint64(len(kept)); used > 96 {
+		t.Errorf("%d KiB for an answer", used)
+	} else {
+		t.Logf("%d KiB for an answer of %d bytes", used, len(data))
+	}
+	runtime.KeepAlive(kept)
+}
+
 // Whatever comes, it's read without a panic, and what's kept of it is safe to print.
 func FuzzServices(f *testing.F) {
 	for _, a := range corpus(f) {
@@ -121,8 +239,8 @@ func FuzzServices(f *testing.F) {
 	f.Fuzz(func(t *testing.T, data []byte) {
 		for _, s := range parseServices(data, []string{CastService, AndroidTVService}) {
 			texts := []string{s.Name}
-			for _, v := range s.TXT {
-				texts = append(texts, v)
+			for k, v := range s.TXT {
+				texts = append(texts, k, v)
 			}
 			for _, v := range texts {
 				if strings.ContainsFunc(v, func(r rune) bool { return !unicode.IsPrint(r) }) || len([]rune(v)) > 128 {

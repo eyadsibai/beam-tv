@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"hash/maphash"
+	"maps"
 	"math/big"
 	"net/netip"
 	"regexp"
@@ -26,10 +27,15 @@ const (
 	castPort  = 8009 // a Cast device's own port; groups of speakers are announced on others
 	castVideo = 1    // the "video out" bit of a Cast device's capabilities (ca=)
 
-	maxFrom = 8 // the most answers one address may give: more is someone's mischief
+	// More than these is someone's mischief: answers from one address, services in an answer,
+	// and keys of a service
+	maxFrom     = 8
+	maxServices = 16
+	maxKeys     = 32
+	maxName     = 255 // bytes of a name in a message, with each label's length (RFC 1035, 2.3.4)
 )
 
-var maxAnswers = 1024 // the most a whole search takes
+var maxAnswers = 512 // the most a whole search keeps: 30 MB of the worst there are
 
 // mdnsSweep asks three times, 0.3 s apart, and listens for 3.4 s in all. From an ordinary
 // port, so a device answers straight back to it ("legacy unicast", RFC 6762 6.7).
@@ -42,19 +48,24 @@ type Service struct {
 	Type string            // CastService, say
 	Name string            // the device's own name for it, without the type
 	Port int               // -1 when it didn't say
-	TXT  map[string]string // keys in lower case
-	key  string            // its full name in lower case
+	TXT  map[string]string // keys in lower case; one that Clean would change is left out
+}
+
+// device says whether s is a device's own: a group of speakers is a Google Cast service too.
+func (s *Service) device() bool {
+	return s.Type != CastService || len(s.TXT) > 0 && (s.Port == -1 || s.Port == castPort)
 }
 
 // Answer is one mDNS answer: from which address (never one the answer names), and the
-// services in it, in the order of their names.
+// devices' services in it, in the order of their names.
 type Answer struct {
 	From     netip.Addr
 	Services []Service
 }
 
 // Browse asks every device on nets (from Networks) for services of the types given. The same
-// answer again, as each device is asked more than once, is dropped. An error means that nothing
+// answer again, as each device is asked more than once, is dropped, and so is one with no
+// device's service in it: the groups of speakers that a device is in mustn't hide it. An error means that nothing
 // could be asked.
 func Browse(ctx context.Context, nets []Network, types ...string) ([]Answer, error) {
 	s := mdnsSweep
@@ -112,7 +123,7 @@ var castID = regexp.MustCompile(`^[0-9a-f]{32}$`)
 func castOf(services []Service) (Cast, bool) {
 	var devices []Service
 	for _, s := range services {
-		if s.Type == CastService && len(s.TXT) > 0 && (s.Port == -1 || s.Port == castPort) {
+		if s.Type == CastService && s.device() {
 			devices = append(devices, s)
 		}
 	}
@@ -166,10 +177,11 @@ func question(service string) []byte {
 }
 
 // dnsName is the name at off, its labels joined by dots, and the offset after it; it follows
-// a few compression pointers.
+// a few compression pointers. They could make a long name of a short message, many times over,
+// so none is longer than DNS allows.
 func dnsName(data []byte, off int) (string, int, error) {
 	var labels []string
-	end, pointers := -1, 0
+	end, pointers, size := -1, 0, 1
 	for range 64 {
 		if off >= len(data) {
 			return "", 0, errDNS
@@ -189,9 +201,10 @@ func dnsName(data []byte, off int) (string, int, error) {
 				end = off + 2
 			}
 			off, pointers = (n&0x3F)<<8|int(data[off+1]), pointers+1
-		case n > 63 || off+1+n > len(data):
+		case n > 63 || off+1+n > len(data) || size+1+n > maxName:
 			return "", 0, errDNS
 		default:
+			size += 1 + n
 			labels = append(labels, py.DecodeReplace(data[off+1:off+1+n]))
 			off += 1 + n
 		}
@@ -236,8 +249,8 @@ func parseDNS(data []byte) ([]record, error) {
 	return records, nil
 }
 
-// parseServices are the services of some types that a DNS answer tells of, in the order of
-// their names, each with its own TXT and port: a Cast device and its speaker group can answer
+// parseServices are the devices' services of some types that a DNS answer tells of, in the
+// order of their names (the first maxServices), each with its own TXT and port: a Cast device and its speaker group can answer
 // together, and mustn't lend each other theirs. None for anything malformed.
 func parseServices(data []byte, types []string) []Service {
 	records, err := parseDNS(data)
@@ -258,7 +271,7 @@ func parseServices(data []byte, types []string) []Service {
 			if strings.HasSuffix(key, "."+r.name) && len(key) == len(name) {
 				own = name[:len(name)-len(r.name)-1]
 			}
-			found[key] = &Service{Type: r.name, Name: short(Clean(own)), Port: -1, key: key}
+			found[key] = &Service{Type: r.name, Name: short(Clean(own)), Port: -1}
 		}
 	}
 	for _, r := range records {
@@ -271,23 +284,24 @@ func parseServices(data []byte, types []string) []Service {
 			s.Port = int(binary.BigEndian.Uint16(r.data[4:]))
 		}
 	}
-	services := make([]Service, 0, len(found))
-	for _, s := range found {
-		services = append(services, *s)
+	var services []Service
+	for _, key := range slices.Sorted(maps.Keys(found)) {
+		if s := found[key]; s.device() && len(services) < maxServices {
+			services = append(services, *s)
+		}
 	}
-	slices.SortFunc(services, func(a, b Service) int { return strings.Compare(a.key, b.key) })
 	return services
 }
 
-// parseTXT are a TXT record's key=value strings: the first of each key, its value cleaned and
-// kept short.
+// parseTXT are a TXT record's key=value strings, the first maxKeys: the first of each key, its
+// value cleaned and kept short. A key that isn't clean and short already isn't one anybody asks for.
 func parseTXT(data []byte) map[string]string {
 	txt := map[string]string{}
-	for len(data) > 0 {
+	for len(data) > 0 && len(txt) < maxKeys {
 		n := min(int(data[0]), len(data)-1)
 		k, v, _ := strings.Cut(py.DecodeReplace(data[1:1+n]), "=")
 		data = data[1+n:]
-		if k = py.Lower(k); k == "" {
+		if k = py.Lower(k); k == "" || k != short(Clean(k)) {
 			continue
 		}
 		if _, had := txt[k]; !had {

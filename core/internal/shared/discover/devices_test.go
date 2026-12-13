@@ -14,6 +14,7 @@ import (
 	"sync"
 	"syscall"
 	"testing"
+	"time"
 )
 
 var loopback = netip.MustParseAddr("127.0.0.1")
@@ -230,13 +231,84 @@ func TestNoKnockWhenOff(t *testing.T) {
 		tried[addr] = true
 		return nil, errOff
 	}
-	away := Network{Own: netip.MustParseAddr("192.0.2.1"), Link: netip.MustParsePrefix("192.0.2.0/29"), Search: netip.MustParsePrefix("192.0.2.0/29")}
+	away := network("192.0.2.1", "192.0.2.0/29")
 	if got := openPorts(context.Background(), []Network{away}, 1, 2); len(got) != 0 || len(tried) != 0 {
 		t.Error(got, tried)
 	}
 	t.Setenv("BEAM_NO_DISCOVERY", "0")
 	if openPorts(context.Background(), []Network{away}, 1, 2); len(tried) != 2*5 || tried["192.0.2.1:1"] {
 		t.Error(tried)
+	}
+}
+
+// TestKnocks: in the sweeps' batches, each port of each address once, none of a batch begun so
+// late that the system still has its addresses when the next one starts.
+func TestKnocks(t *testing.T) {
+	n := network("127.77.0.1", "127.77.0.0/28")
+	wasAt, wasEvery, was := askedAtOnce, batchEvery, knock
+	defer func() { askedAtOnce, batchEvery, knock = wasAt, wasEvery, was }()
+	askedAtOnce, batchEvery = 4, 200*time.Millisecond
+	var mu sync.Mutex
+	tried := map[string]time.Duration{}
+	start := time.Now()
+	knock = func(_ context.Context, _, addr string) (net.Conn, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		if _, twice := tried[addr]; twice {
+			t.Error(addr, "twice")
+		}
+		tried[addr] = time.Since(start)
+		return nil, errOff
+	}
+	openPorts(context.Background(), []Network{n}, 1, 2)
+	want := batches([]Network{n})
+	if len(want) != 2 || len(tried) != 2*2*4 {
+		t.Fatal(len(want), tried)
+	}
+	for b, batch := range want {
+		for _, h := range batch {
+			for _, port := range []string{":1", ":2"} {
+				if at, ok := tried[h.addr.String()+port]; !ok || at < time.Duration(b)*batchEvery || b == 0 && at > batchEvery {
+					t.Errorf("batch %d: %s%s at %v, %v", b, h.addr, port, at, ok)
+				}
+			}
+		}
+	}
+	// A whole batch begins well within knockFor, and may all be waiting at once
+	if d := time.Duration(3*wasAt/knockBurst) * knockPause; d > knockFor*4/5 || knockFor+3*time.Second > wasEvery {
+		t.Error(d)
+	}
+	if n := knocksAtOnce(); n < 1 || n > 3*askedAtOnce {
+		t.Error(n)
+	}
+	// Once it's stopped, the next batch isn't begun
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	clear(tried)
+	knock = func(ctx context.Context, _, _ string) (net.Conn, error) {
+		mu.Lock()
+		tried[fmt.Sprint(len(tried))] = time.Since(start)
+		mu.Unlock()
+		select {
+		case <-ctx.Done():
+		case <-time.After(time.Second):
+		}
+		return nil, errOff
+	}
+	time.AfterFunc(100*time.Millisecond, stop)
+	openPorts(ctx, []Network{n}, 1, 2)
+	if len(tried) != 2*4 {
+		t.Error("after it was stopped:", tried)
+	}
+	// A knock that would come too late before another batch isn't tried; with no other it is
+	defer func(d time.Duration) { knockFor = d }(knockFor)
+	knockFor = -1
+	for at, want := range map[int]int{4: 0, 13: 2 * 13} {
+		clear(tried)
+		askedAtOnce = at
+		if openPorts(context.Background(), []Network{n}, 1, 2); len(tried) != want {
+			t.Errorf("%d at once: %d tried", at, len(tried))
+		}
 	}
 }
 
@@ -402,7 +474,7 @@ func TestFind(t *testing.T) {
 	if got, _, err := Find(context.Background(), nil); got != nil || err != nil {
 		t.Error("on no network:", got, err)
 	}
-	away := Network{Own: netip.MustParseAddr("192.0.2.1"), Link: netip.MustParsePrefix("192.0.2.0/30"), Search: netip.MustParsePrefix("192.0.2.0/30")}
+	away := network("192.0.2.1", "192.0.2.0/30")
 	if got, _, err := Find(context.Background(), []Network{away}); len(got) != 0 || !errors.Is(err, errOff) {
 		t.Error("when nothing can be asked:", got, err)
 	}

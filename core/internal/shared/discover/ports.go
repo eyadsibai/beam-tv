@@ -6,6 +6,7 @@ import (
 	"net/netip"
 	"strconv"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/shared/netdial"
@@ -21,45 +22,80 @@ const (
 const (
 	// Long enough for a lost first request: TCP sends it again after a second
 	knockWait = 1300 * time.Millisecond
-	knocking  = 256 // at a time
+	// The knocks begin this many at a time, knockPause apart: those of a whole batch, three for
+	// each address, in 0.8 s
+	knockBurst = 8
+	knockPause = 4 * time.Millisecond
 )
+
+// knockFor is how long after a batch's first knock its last one begins at the latest, when
+// another batch follows: the system has then forgotten the addresses nobody has before that
+// one starts (see batchEvery). The requests of a sweep take as long.
+var knockFor = time.Second
 
 // knock connects to a port; tests replace it.
 var knock = netdial.Dialer{Timeout: knockWait}.DialContext
 
-// openPorts are which of ports each device on nets has open, by its address.
+// openPorts are which of ports each device on nets has open, by its address. It asks the same
+// addresses as a sweep that starts with it, at about the same time: see askedAtOnce.
 func openPorts(ctx context.Context, nets []Network, ports ...int) map[netip.Addr]map[int]bool {
 	var (
 		mu    sync.Mutex
 		wg    sync.WaitGroup
 		found = map[netip.Addr]map[int]bool{}
-		slots = make(chan struct{}, knocking)
+		slots = make(chan struct{}, knocksAtOnce())
+		start = time.Now()
+		all   = batches(nets)
 	)
-	for _, n := range nets {
-		for _, h := range n.hosts() {
-			if !Allowed(h.String()) {
-				continue
-			}
-			for _, p := range ports {
+	defer wg.Wait()
+	for b, batch := range all {
+		begin := start.Add(time.Duration(b) * batchEvery)
+		if sleep(ctx, time.Until(begin)) != nil {
+			break
+		}
+		begun := 0
+		for _, p := range ports {
+			for _, t := range batch {
+				if !Allowed(t.addr.String()) {
+					continue
+				}
+				if begun++; begun%knockBurst == 0 && sleep(ctx, knockPause) != nil {
+					break
+				}
 				slots <- struct{}{}
+				if len(all) > 1 && time.Since(begin) > knockFor {
+					<-slots
+					break
+				}
 				wg.Add(1)
 				go func() {
 					defer func() { <-slots; wg.Done() }()
-					c, err := knock(ctx, "tcp4", net.JoinHostPort(h.String(), strconv.Itoa(p)))
+					c, err := knock(ctx, "tcp4", net.JoinHostPort(t.addr.String(), strconv.Itoa(p)))
 					if err != nil {
 						return
 					}
 					c.Close()
 					mu.Lock()
 					defer mu.Unlock()
-					if found[h] == nil {
-						found[h] = map[int]bool{}
+					if found[t.addr] == nil {
+						found[t.addr] = map[int]bool{}
 					}
-					found[h][p] = true
+					found[t.addr][p] = true
 				}()
 			}
 		}
 	}
-	wg.Wait()
 	return found
+}
+
+// knocksAtOnce is how many connections may be tried at a time: those of a whole batch, or as
+// many as the files this program may have open leave, with room for the sweeps' sockets. With
+// few, a batch that another follows may end before every port was tried.
+func knocksAtOnce() int {
+	var l syscall.Rlimit
+	most := 3 * askedAtOnce
+	if syscall.Getrlimit(syscall.RLIMIT_NOFILE, &l) != nil || l.Cur > uint64(most+256) {
+		return most
+	}
+	return max(32, int(l.Cur)-256)
 }
