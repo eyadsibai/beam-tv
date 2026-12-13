@@ -85,7 +85,7 @@ jobs:
         run: uvx --from "shellcheck-py==${{ steps.tools.outputs.shellcheck_py }}" shellcheck .local/bin/beam .local/bin/dlna .local/bin/tv-screen scripts/tv-emulator tests/e2e/run scripts/distro-check install.sh packaging/aur/install-files.sh .local/share/bash-completion/completions/beam tests/stubs/beam-core .github/ci-plan.sh
 
       - name: Ruff
-        run: uvx "ruff==${{ steps.tools.outputs.ruff }}" check .local/bin/androidtv .local/bin/cast .local/bin/cectv .local/share/beam/ tests/ .github/test-shards.py
+        run: uvx "ruff==${{ steps.tools.outputs.ruff }}" check .local/bin/androidtv .local/bin/cast .local/share/beam/ tests/ .github/test-shards.py
 
       # Each uv script's lock (FILE.lock) still resolves from its header: after changing a
       # header, run uv lock --script FILE. tests/test_locks.py checks the same offline.
@@ -109,8 +109,8 @@ jobs:
           mkdir -p "$home/.config/omarchy/themes"  # an Omarchy home: install.sh adds the menu there
           HOME=$home ./install.sh
           test -L "$home/.local/bin/androidtv" && test -L "$home/.local/share/beam/tvcommon.py"
-          # gone: an LG or Samsung TV's commands are beam-core's (beam tv)
-          test ! -e "$home/.local/bin/lgtv" && test ! -e "$home/.local/bin/samsungtv"
+          # gone: an LG, Samsung or HDMI-CEC TV's commands are beam-core's (beam tv)
+          for t in lgtv samsungtv cectv; do test ! -e "$home/.local/bin/$t" || exit 1; done
           test -x .local/bin/beam-core  # built, so dlna runs the Go one
           # uv reads a script's lock beside the path it runs: the locks are linked next to the scripts
           test -L "$home/.local/bin/androidtv.lock" && test -L "$home/.local/share/beam/mpris.py.lock"

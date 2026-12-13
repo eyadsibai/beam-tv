@@ -1,7 +1,6 @@
 // Package runtime is where Beam keeps its sockets, locks and scratch files: a private
 // folder per tool, made and checked as tvcommon.runtime_dir makes it, and a lock on a file
-// there that the Python tools take too (cectv's adapter lock), so a Python tool and the Go
-// beam exclude each other while both are installed.
+// there (the HDMI-CEC adapter's).
 package runtime
 
 import (
@@ -133,8 +132,7 @@ var ErrBusy = errors.New("the lock is held elsewhere")
 
 // Lock takes an exclusive flock on path (made 0600 if it isn't there) and holds it until
 // unlock is called. While another holds it, it asks again every 0.1 s until wait has
-// passed, then fails with ErrBusy, as cectv's adapter_lock does: its lock and this one
-// exclude each other.
+// passed, then fails with ErrBusy.
 func Lock(path string, wait time.Duration) (unlock func(), err error) {
 	return LockContext(context.Background(), path, wait)
 }

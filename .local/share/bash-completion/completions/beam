@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# bash completion for Beam: beam, androidtv, cectv, cast, tv-screen and dlna.
+# bash completion for Beam: beam, androidtv, cast, tv-screen and dlna.
 #
 # bash-completion loads it by itself from ~/.local/share/bash-completion/completions/
 # (the other commands' files there link to this one). Without bash-completion, source it
@@ -32,7 +32,7 @@ _beam_screen_opts="--extend --mirror --audio --no-audio --mode --pos --scale"
 _beam_dlna_cmds="cast seek state volume mute"
 _beam_beam_dlna_cmds="status host vol volume mute unmute cast"  # beam tv, on a casting-only TV
 _beam_beam_chromecast_cmds="status host on vol volume mute unmute play pause stop youtube cast"  # beam tv, on a Chromecast
-_beam_cmds="setup tvs speakers use link forget discover doctor logs status on off tv apps app close input key notify sonos vol mute unmute
+_beam_cmds="setup tvs speakers use link forget discover adapters doctor logs status on off tv apps app close input key notify sonos vol mute unmute
   open type gridtype shot peek play pause stop ff rew pair remote pipe cast seek
   videos gui library screen headless devmode wait-tv firewall scenes mpris menu web mcp youtube"
 
@@ -57,8 +57,8 @@ _beam_scenes() {
 }
 
 # The command for the TV `beam tv` talks to (by name, prefix or kind; or the current one),
-# given the -t value: lgtv or samsungtv (an LG or Samsung TV: beam tv), androidtv, cectv,
-# or beam_dlna / beam_chromecast for a TV set up for casting only
+# given the -t value: lgtv, samsungtv or cectv (an LG, Samsung or HDMI-CEC TV: beam tv),
+# androidtv, or beam_dlna / beam_chromecast for a TV set up for casting only
 _beam_tv_tool() {
   local kind
   kind=$(command beam ${1:+-t "$1"} tvs 2>/dev/null | awk '$1 == "*" { print $3; exit }')   # the one marked
@@ -155,7 +155,7 @@ _beam() {
   [[ $_beam_cur == = ]] && _beam_cur= # the cursor right after --tv=: bash gives "=" as the word
   COMPREPLY=()
   case $cmd in
-    androidtv|cectv|cast|tv-screen|dlna) _beam_tool "$cmd" 1; return ;;
+    androidtv|cast|tv-screen|dlna) _beam_tool "$cmd" 1; return ;;
   esac
 
   # beam [-t|--tv TV] [-s|--speaker|--sonos SPEAKER] <command> ...; the last -t counts, as in beam.
@@ -196,7 +196,7 @@ _beam() {
   case ${COMP_WORDS[i]} in
     use|forget) ((n == 1)) && _beam_reply "$(_beam_tvs)" ;;
     link) ((n == 1)) && _beam_reply "$(_beam_speakers) none" ;;
-    discover|doctor|status) _beam_reply "--json" ;;
+    discover|adapters|doctor|status) _beam_reply "--json" ;;
     apps) _beam_reply "--json --refresh --all" ;;
     logs) _beam_reply "-f -n --component --level --bundle --keep-ips --debug-on --debug-off --path" ;;
     vol) ((n == 1)) && _beam_reply "up down" ;;
@@ -262,4 +262,4 @@ _beam() {
   esac
 }
 
-complete -o bashdefault -o default -F _beam beam androidtv cectv cast tv-screen dlna
+complete -o bashdefault -o default -F _beam beam androidtv cast tv-screen dlna

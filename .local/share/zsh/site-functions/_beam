@@ -1,4 +1,4 @@
-#compdef beam androidtv cectv cast tv-screen dlna
+#compdef beam androidtv cast tv-screen dlna
 # zsh completion for Beam: https://github.com/eyadsibai/beam-tv
 #
 # Put this folder on fpath before compinit, e.g. in ~/.zshrc:
@@ -19,8 +19,8 @@ _beam_libraries() {
 }
 
 # The command for the TV `beam tv` talks to (by name, prefix or kind; or the current one),
-# given the -t value: lgtv or samsungtv (an LG or Samsung TV: beam tv), androidtv, cectv,
-# or beam_dlna / beam_chromecast for a TV set up for casting only
+# given the -t value: lgtv, samsungtv or cectv (an LG, Samsung or HDMI-CEC TV: beam tv),
+# androidtv, or beam_dlna / beam_chromecast for a TV set up for casting only
 _beam_tv_tool() {
   local kind=$(command beam ${1:+-t} ${1:+"$1"} tvs 2>/dev/null | awk '$1 == "*" { print $3; exit }')   # the one marked
   case $kind in
@@ -170,7 +170,7 @@ _beam_main() {
   cmds=('setup:find, pair, name and save TVs and speakers' 'tvs:the TVs set up'
     'speakers:the speakers set up' 'use:make this the TV commands go to'
     "link:send the TV's volume and mute to this speaker" 'forget:remove a TV'
-    'discover:list the TVs and speakers on the network' 'doctor:check the setup and say what to fix' 'logs:what Beam did and why it failed' 'status:TV power, app and volume'
+    'discover:list the TVs and speakers on the network' 'adapters:list the HDMI-CEC adapters on this computer' 'doctor:check the setup and say what to fix' 'logs:what Beam did and why it failed' 'status:TV power, app and volume'
     'on:turn the TV on' 'off:turn the TV off' 'tv:control the TV' "apps:your favourite apps and which this TV can open" 'sonos:control the Sonos speaker' 'vol:volume: the TV, or its speaker'
     mute unmute 'app:open an app (no name: list them)' 'close:close an app, back to what was on'
     "input:list the TV's inputs, or switch to one" 'key:press remote keys' 'notify:a message on the TV'
@@ -231,7 +231,7 @@ _beam_main() {
   case $sub in
     use|forget) (( n == 1 )) && compadd -- ${(f)"$(_beam_tvs)"} ;;
     link) (( n == 1 )) && compadd -- ${(f)"$(_beam_speakers)"} none ;;
-    discover|doctor|status) compadd -- --json ;;
+    discover|adapters|doctor|status) compadd -- --json ;;
     apps) compadd -- --json --refresh --all ;;
     logs) compadd -- -f -n --component --level --bundle --keep-ips --debug-on --debug-off --path ;;
     vol) (( n == 1 )) && compadd up down ;;

@@ -229,6 +229,10 @@ The `lgtv` command is gone: every LG command is now `beam tv <command>`, with th
 
 `samsungtv` is gone in the same way: every Samsung command is now `beam tv <command>` (`samsungtv app netflix` is `beam tv app netflix`), and most are `beam <command>` too. Your TV stays paired, and its settings and `SAMSUNGTV_HOST` are unchanged. [What replaces each command](docs/using-beam.md#coming-from-samsungtv).
 
+### Coming from `cectv`
+
+`cectv`, for a TV over HDMI-CEC, is gone too: `cectv <command>` is now `beam tv <command>`, and `cectv find` is `beam adapters` ([the table](docs/using-beam.md#coming-from-cectv)).
+
 ## First run
 
 Turn the TV on and run `beam setup`. It finds your TVs and speakers in about 3 seconds, pairs the one you pick (accept the prompt on the TV, or type the code an Android TV shows) and names it. Then:
@@ -255,7 +259,7 @@ Something didn't work, in the terminal or the bar? `beam doctor` checks the setu
 
 ## Contributing
 
-Issues and pull requests are welcome, especially [reports of which TV models work](https://github.com/eyadsibai/beam-tv/issues/new?template=tv_report.yml) (Android TV ones most of all), [letter-grid layouts for more apps](https://github.com/eyadsibai/beam-tv/issues/new?template=grid_layout.yml), and more TV brands (Roku and Fire TV are next). Please run the tests and `uvx ruff check .local/bin/{androidtv,cast,cectv} .local/share/beam tests` before opening a PR. A change people will notice also updates the README or [the guides](docs/), [the agent skill](skills/beam/SKILL.md) and, if it shows there, [the website](site/index.html), in the same PR. [CONTRIBUTING.md](CONTRIBUTING.md) explains how Beam is put together and how it's tested.
+Issues and pull requests are welcome, especially [reports of which TV models work](https://github.com/eyadsibai/beam-tv/issues/new?template=tv_report.yml) (Android TV ones most of all), [letter-grid layouts for more apps](https://github.com/eyadsibai/beam-tv/issues/new?template=grid_layout.yml), and more TV brands (Roku and Fire TV are next). Please run the tests and `uvx ruff check .local/bin/{androidtv,cast} .local/share/beam tests` before opening a PR. A change people will notice also updates the README or [the guides](docs/), [the agent skill](skills/beam/SKILL.md) and, if it shows there, [the website](site/index.html), in the same PR. [CONTRIBUTING.md](CONTRIBUTING.md) explains how Beam is put together and how it's tested.
 
 ## License
 
