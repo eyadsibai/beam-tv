@@ -587,12 +587,15 @@ class SonosPassthroughSignals(Case):
                 self.assertRegex(log.read_text(), r" ERROR \[\d+\] sonos: exit 130 in ")
 
     def test_a_signal_for_beam_alone(self):
+        def defaults():   # not ignored, even where these tests run in a script's background
+            for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+                signal.signal(sig, signal.SIG_DFL)
         for name in ("SIGINT", "SIGTERM", "SIGHUP"):
             with self.subTest(name):
                 self.soco(["SIGINT", "SIGTERM", "SIGHUP"], 2)
                 self.ready.unlink(missing_ok=True)
                 p = self.home.popen("sonos", "track_follow", stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                                    stderr=subprocess.DEVNULL, start_new_session=True)
+                                    stderr=subprocess.DEVNULL, start_new_session=True, preexec_fn=defaults)
                 harness.reap_on_exit(p)
                 self.wait_ready()
                 p.send_signal(getattr(signal, name))
