@@ -255,6 +255,11 @@ func parseTool(words []string) (op, []string) {
 	return parse(words)
 }
 
+// pipeless are the kinds whose driver has no pipe (no Piper, nor beam's own): beam pipe
+// says they can't, speaker or not, rather than go to the bash beam (Samsung's said
+// "unknown command" there, #98's Q2).
+var pipeless = map[string]bool{"samsung": true}
+
 // speakerless says whether Go does o only for a TV with no speaker linked: the speaker's
 // side of these (status, volume, and the remotes' volume keys) is still the bash beam's.
 func speakerless(o op) bool {
@@ -412,7 +417,7 @@ func (b *beam) run(ctx context.Context, args []string) int {
 		}
 		o, rest = parseTool(words[1:])
 	}
-	if spk != nil && speakerless(o) {
+	if spk != nil && speakerless(o) && !(o == opPipe && pipeless[kind]) {
 		return b.declined()
 	}
 	// The TV's tool's refusals by name come first, whatever the arguments (cectv's "app

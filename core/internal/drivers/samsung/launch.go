@@ -27,9 +27,8 @@ var mediaKeys = map[string]string{"play": "KEY_PLAY", "pause": "KEY_PAUSE", "sto
 func (s *session) launch(ctx context.Context, app, kind, meta string) error {
 	c, err := s.open(ctx)
 	if err == nil {
-		err = c.send(map[string]any{"method": "ms.channel.emit", "params": map[string]any{
-			"event": "ed.apps.launch", "to": "host",
-			"data": map[string]any{"appId": app, "action_type": kind, "metaTag": meta}}})
+		err = c.send(request("ms.channel.emit", "event", "ed.apps.launch", "to", "host",
+			"data", obj("action_type", kind, "appId", app, "metaTag", meta)))
 	}
 	var re *remoteErr
 	if errors.As(err, &re) {

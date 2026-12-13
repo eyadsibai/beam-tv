@@ -70,7 +70,10 @@ func (d *Driver) pairInto(ctx context.Context, token string, out io.Writer) (boo
 	if err != nil {
 		return false, err
 	}
-	b, _ := os.ReadFile(tmp)
+	b, err := os.ReadFile(tmp)
+	if err != nil { // not "no token issued": the old token stays
+		return false, device.Errorf(device.ErrCantDo, "can't read the TV's new token: "+osText(err))
+	}
 	if strings.TrimSpace(string(b)) == "" {
 		os.Remove(token)
 		return false, nil

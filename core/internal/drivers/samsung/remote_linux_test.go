@@ -133,12 +133,16 @@ func TestRemoteEnds(t *testing.T) {
 	d := tv.driver()
 	d.tlsPort = "1"
 	master, tty := openPty(t)
+	before, _ := term.Get(tty.Fd())
 	master.Write([]byte("h"))
 	hctx, hcancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer hcancel()
 	err := connect(t, d).Remote(hctx, tty, &out)
 	if err == nil || !strings.HasPrefix(err.Error(), "TV at 127.0.0.1 didn't take the key press (") {
 		t.Errorf("TV off: %v", err)
+	}
+	if after, _ := term.Get(tty.Fd()); *after != *before {
+		t.Error("TV off: the terminal wasn't put back")
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
@@ -153,5 +157,36 @@ func TestRemoteEnds(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("ctx's end didn't end it")
 	}
+	if after, _ := term.Get(tty.Fd()); *after != *before {
+		t.Error("cancelled: the terminal wasn't put back")
+	}
 	_ = device.ErrCantDo
+}
+
+// A terminal that goes away (its other end closed) is the end of input: the remote ends
+// (samsungtv read nothing on and on there).
+func TestRemoteTerminalGone(t *testing.T) {
+	fresh(t, living)
+	tv := newFakeTV(t)
+	master, tty := openPty(t)
+	done := make(chan error, 1)
+	var out lockedBuilder
+	go func() { done <- connect(t, tv.driver()).Remote(context.Background(), tty, &out) }()
+	for end := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if st, _ := term.Get(tty.Fd()); st.Lflag&syscall.ICANON == 0 {
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatal("never raw")
+		}
+	}
+	master.Close()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Errorf("gone: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("a terminal that went away didn't end it")
+	}
 }

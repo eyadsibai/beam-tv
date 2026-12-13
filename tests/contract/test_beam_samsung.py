@@ -492,6 +492,7 @@ class Unsupported(BeamTestCase):
     def test_what_samsung_cant(self):
         for args, what, said in self.CANT:
             with self.subTest(args=args):
+                self.sim.reset()
                 if GO:
                     self.fails(*args, code=2, err=f"beam: the living (samsung) can't {what}\n".encode())
                 else:
@@ -499,6 +500,18 @@ class Unsupported(BeamTestCase):
                                .encode())
                 st = self.sim.state()
                 self.assertEqual((st["clients"], st["prompts"], st["keys"], st["app_list_asks"]), ([], 0, [], 0))
+
+    def test_pipe_with_a_speaker(self):
+        # The same with a speaker linked (Go doesn't hand pipe back to bash for it, which
+        # would run samsungtv's "unknown command"); nothing reaches the speaker either
+        self.home.tvs(("living", f"samsung {self.sim.host} mac={MAC} speaker=den"))
+        with self.home.config.open("a") as f:
+            f.write(f'BEAM_SPEAKER_den="heos {NOWHERE}"\n')
+        if GO:
+            self.fails("pipe", code=2, err=b"beam: the living (samsung) can't run a pipe\n")
+        else:
+            self.fails("pipe", err=b"samsungtv: unknown command 'pipe'; see: samsungtv --help\n")
+        self.assertEqual(self.sim.state()["clients"], [])
 
     def test_screen_is_still_samsungtvs(self):
         # beam tv screen goes to samsungtv until part 5
@@ -771,11 +784,14 @@ class HandedBack(BeamTestCase):
     hands_back = True
 
     def test_commands_go_back_unchanged(self):
+        self.addCleanup(repair, self)   # (beam tv pair pairs again)
         for args in (("status",), ("status", "--json"), ("vol",), ("vol", "up"), ("vol", "loud"), ("mute",),
                      ("unmute",), ("on",), ("tv", "on"), ("key", "up", "back"), ("key",), ("input",), ("input", "x"),
                      ("app", "netflix"), ("apps", "--all"), ("notify", "hi"), ("pipe",), ("close", "x"),
                      ("living", "vol"), ("tv", "play"), ("tv", "open", "https://example.com/"),
-                     ("tv", "youtube", VIDEO), ("tv", "notify", "hi")):
+                     ("tv", "youtube", VIDEO), ("tv", "notify", "hi"), ("tv", "pair"), ("tv", "pipe"),
+                     ("tv", "close", "x"), ("tv", "type", "x"), ("tv", "shot"), ("tv", "vol"), ("tv", "key", "up"),
+                     ("tv", "app", "netflix")):
             with self.subTest(args=args):
                 if sam.in_go(args):
                     continue   # Go's: the other classes test it

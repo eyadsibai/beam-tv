@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
@@ -171,5 +172,96 @@ func TestPart4Interfaces(t *testing.T) {
 		if !ok {
 			t.Errorf("%s: not as it should be", name)
 		}
+	}
+}
+
+// The end of input ends the remote (samsungtv read on and on there).
+func TestKeysFromEnd(t *testing.T) {
+	done := make(chan error, 1)
+	go func() { done <- (&session{}).keysFrom(context.Background(), strings.NewReader("")) }()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Error(err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("the end of input didn't end it")
+	}
+}
+
+// What goes to the TV is json.dumps's: its separators, the keys in samsungtvws's order,
+// & < > as they are and \uXXXX past ASCII.
+func TestLaunchOnTheWire(t *testing.T) {
+	fresh(t, living)
+	tv := newFakeTV(t)
+	s := connect(t, tv.driver())
+	if err := s.Open(context.Background(), "https://x.example/?a=1&b=<c>é"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Key(context.Background(), "up"); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	tv.mu.Lock()
+	sent := strings.Join(tv.sent, "\n")
+	tv.mu.Unlock()
+	want := `{"method": "ms.channel.emit", "params": {"event": "ed.apps.launch", "to": "host", "data": ` +
+		`{"action_type": "NATIVE_LAUNCH", "appId": "org.tizen.browser", "metaTag": "https://x.example/?a=1&b=<c>\u00e9"}}}` +
+		"\n" + `{"method": "ms.remote.control", "params": {"Cmd": "Click", "DataOfCmd": "KEY_UP", "Option": "false", ` +
+		`"TypeOfRemote": "SendRemoteKey"}}`
+	if sent != want {
+		t.Errorf("sent\n%s\nwant\n%s", sent, want)
+	}
+}
+
+// A pairing ended part way (Ctrl-C) leaves the old token and no file of its own.
+func TestPairEndedPartWay(t *testing.T) {
+	fresh(t, living)
+	tv := newFakeTV(t)
+	tok := filepath.Join(config.KeysDir(), "living.samsung-token")
+	config.WritePrivate(tok, []byte("87654321"))
+	tv.ws.Deaf = true
+	ctx, cancel := context.WithCancel(context.Background())
+	time.AfterFunc(300*time.Millisecond, cancel)
+	var out bytes.Buffer
+	if _, err := tv.driver().Pair(ctx, &out); err == nil {
+		t.Fatal("no error")
+	}
+	if b, _ := os.ReadFile(tok); string(b) != "87654321" || strings.Join(keysDir(t), " ") != "living.samsung-token" {
+		t.Errorf("token %q, keys %v", b, keysDir(t))
+	}
+}
+
+// A denied pairing changes nothing in the config (the MAC is saved only once paired); a
+// link at the token's path is replaced by the token, not followed.
+func TestPairConfigAndLinks(t *testing.T) {
+	fresh(t, living)
+	tv := newFakeTV(t)
+	ctx := context.Background()
+	before, _ := os.ReadFile(config.ConfigFile())
+	tv.set(func() { tv.deny = "ms.channel.unauthorized" })
+	var out bytes.Buffer
+	if _, err := tv.driver().Pair(ctx, &out); err == nil {
+		t.Fatal("denied: no error")
+	}
+	if after, _ := os.ReadFile(config.ConfigFile()); string(after) != string(before) {
+		t.Errorf("config after a denial: %q", after)
+	}
+	tv.set(func() { tv.deny = "" })
+	target := filepath.Join(t.TempDir(), "elsewhere")
+	os.WriteFile(target, []byte("keep"), 0o600)
+	tok := filepath.Join(config.KeysDir(), "living.samsung-token")
+	os.MkdirAll(config.KeysDir(), 0o700)
+	if err := os.Symlink(target, tok); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tv.driver().Pair(ctx, &out); err != nil {
+		t.Fatal(err)
+	}
+	st, _ := os.Lstat(tok)
+	b, _ := os.ReadFile(tok)
+	kept, _ := os.ReadFile(target)
+	if !st.Mode().IsRegular() || string(b) != "12345678" || string(kept) != "keep" {
+		t.Errorf("token %v %q, the link's target %q", st.Mode(), b, kept)
 	}
 }

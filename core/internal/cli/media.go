@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"syscall"
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
@@ -38,7 +39,14 @@ func (c *command) pair(ctx context.Context, args []string) int {
 		if len(args) > 0 {
 			return c.declined()
 		}
+		// Ctrl-C or a SIGTERM ends the pairing, so its own clean-up runs (the file it
+		// pairs into, which may hold the new token): exit 130
+		ctx, stop := untilSignal(ctx, os.Interrupt, syscall.SIGTERM)
+		defer stop()
 		line, err := p.Pair(ctx, c.stdout)
+		if ctx.Err() != nil {
+			return 130
+		}
 		if err != nil {
 			return c.say(err)
 		}

@@ -6,7 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -578,5 +580,42 @@ func TestCantDoComesFirst(t *testing.T) {
 		if code := c.run(cmd); code != 2 || out.Len() != 0 || errOut.String() != "beam: the den (fake) can't "+c.what+"\n" {
 			t.Errorf("%s: exit %d, %q %q", c.name, code, out.String(), errOut.String())
 		}
+	}
+}
+
+// pairingDriver pairs its own way (device.Pairer): until ctx ends, saying it was cleaned up.
+type pairingDriver struct {
+	fakeDriver
+	cleaned chan struct{}
+}
+
+func (d pairingDriver) Pair(ctx context.Context, out io.Writer) (string, error) {
+	fmt.Fprintln(out, "Accept the prompt on the TV...")
+	<-ctx.Done()
+	close(d.cleaned)
+	return "", ctx.Err()
+}
+
+// Ctrl-C during beam pair ends the pairing (its clean-up runs), exit 130.
+func TestPairInterrupted(t *testing.T) {
+	var out, errOut bytes.Buffer
+	d := pairingDriver{fakeDriver{s: bareTV{}}, make(chan struct{})}
+	c := &command{beam: &beam{stdout: &out, stderr: &errOut}, kind: "samsung", drv: d}
+	done := make(chan int, 1)
+	go func() { done <- c.pair(context.Background(), nil) }()
+	time.Sleep(200 * time.Millisecond)
+	syscall.Kill(os.Getpid(), syscall.SIGINT)
+	select {
+	case code := <-done:
+		if code != 130 || errOut.Len() != 0 {
+			t.Errorf("exit %d, %q", code, errOut.String())
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Ctrl-C didn't end it")
+	}
+	select {
+	case <-d.cleaned:
+	default:
+		t.Error("the pairing wasn't ended")
 	}
 }

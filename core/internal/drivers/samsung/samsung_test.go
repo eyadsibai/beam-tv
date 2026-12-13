@@ -46,6 +46,7 @@ type fakeTV struct {
 	opens    int      // remote WebSocket connections asked for
 	noToken  bool     // lets a new client in without issuing a token
 	links    []string // ed.apps.launch: "<appId> <action_type> <metaTag>"
+	sent     []string // every message, as it came
 	ws       *wstest.Server
 	infoSrv  *httptest.Server
 	tlsSrv   *httptest.Server
@@ -175,6 +176,7 @@ func (tv *fakeTV) text(c *wstest.Conn, text string) {
 	json.Unmarshal([]byte(text), &req)
 	tv.mu.Lock()
 	defer tv.mu.Unlock()
+	tv.sent = append(tv.sent, text)
 	switch {
 	case req.Method == "ms.remote.control" && req.Params["Cmd"] == "Click":
 		tv.keys = append(tv.keys, fmt.Sprint(req.Params["DataOfCmd"]))

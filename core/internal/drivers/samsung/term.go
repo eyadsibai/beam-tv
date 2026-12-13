@@ -26,7 +26,7 @@ var remoteKeys = map[string]string{"\x1b[A": "KEY_UP", "\x1b[B": "KEY_DOWN", "\x
 var quits = map[string]bool{"q": true, "\x03": true, "\x04": true}
 
 // Remote is beam remote (device.Remoter): its help, then the terminal in raw mode, each
-// read a key, until a quit, the end of ctx or of input, or a key the TV didn't take. The
+// read a key (keysFrom). The
 // remote WebSocket opens at the first key, as samsungtvws connected then. The terminal is
 // put back as it was, and a line ended, however it ends.
 func (s *session) Remote(ctx context.Context, tty *os.File, out io.Writer) error {
@@ -49,6 +49,13 @@ func (s *session) Remote(ctx context.Context, tty *os.File, out io.Writer) error
 	defer release()
 	stop := context.AfterFunc(ctx, release)
 	defer stop()
+	return s.keysFrom(ctx, in)
+}
+
+// keysFrom sends a key for each read from in, as remoteKeys says, until a quit (nil), the
+// end of input (nil: samsungtv read on and on there), a read that fails (a terminal that
+// went away: EIO), the end of ctx, or a key the TV didn't take.
+func (s *session) keysFrom(ctx context.Context, in io.Reader) error {
 	buf := make([]byte, 8)
 	for {
 		n, err := in.Read(buf)
