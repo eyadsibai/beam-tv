@@ -407,9 +407,8 @@ func TestDialTLS(t *testing.T) {
 func TestEveryDialIsHere(t *testing.T) {
 	own := regexp.MustCompile(`\b(net\.(Dial\w*|Lookup\w+|Resolve(TCP|UDP|IP)Addr|DefaultResolver|Resolver\{)|tls\.Dial\w*)\b|\bhttp\.(Get|Post|Head|PostForm|DefaultClient|DefaultTransport)\b`)
 	except := map[string]string{
-		"internal/cli/screen.go":                     `net.Dial("unix"`,       // a socket file
-		"internal/shared/wol/wol.go":                 `net.ResolveUDPAddr(`,   // broadcast addresses only
-		"internal/drivers/androidtv/remotev2/tls.go": `tls.Dialer{Config: c.`, // in part 3 of the driver (#208)
+		"internal/cli/screen.go":     `net.Dial("unix"`,     // a socket file
+		"internal/shared/wol/wol.go": `net.ResolveUDPAddr(`, // broadcast addresses only
 	}
 	root := filepath.Join("..", "..", "..")
 	files := 0

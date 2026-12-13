@@ -18,6 +18,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import androidtv_harness  # noqa: E402
 import cast_harness  # noqa: E402
 import dlna_stub  # noqa: E402
 import harness  # noqa: E402
@@ -103,6 +104,18 @@ class Samsung(Names, samsung_harness.BeamTestCase):
         self.home.tv(host)
         return ([ran(self.beam("key", "UP")), ran(self.beam("vol", "7")), ran(self.beam("vol")),
                  ran(self.beam("status"))], self.sim.state()["volume"])
+
+
+class AndroidTV(Names, androidtv_harness.BeamTestCase):
+    """The remote protocol, over TLS."""
+
+    def address(self):
+        return self.sim.host
+
+    def results(self, host):
+        self.sim.reset()
+        self.home.tv(host=host)
+        return [ran(self.beam("vol", "27")), ran(self.beam("vol")), ran(self.beam("key", "up"))], self.sim.keys()
 
 
 class Cast(Names, cast_harness.CastTestCase):
