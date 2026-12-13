@@ -82,6 +82,13 @@ var voices = map[string]voice{
 			"screen", "shot", "peek", "gridtype"},
 		cantSays: "%s isn't available over HDMI-CEC (no apps, casting or typing)",
 	},
+	"androidtv": {tool: "androidtv", levelOnly: true, joinedVolume: true, quietLaunch: true,
+		usageFirst: []string{"key", "app", "open"},
+		usages: map[string]string{
+			"key":   "key UP|DOWN|ENTER|BACK|HOME|... (several allowed)",
+			"input": "input [1-4]",
+			"app":   "app <name|package|url>   (see: androidtv apps)",
+		}},
 }
 
 // voiceOf is kind's voice. No kind is an LG TV: with none set up, beam looks for an LG

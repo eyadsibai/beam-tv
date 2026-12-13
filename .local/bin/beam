@@ -137,7 +137,9 @@ SHARE="${SELF%/*}/../share/beam"
 # apps --all, open, type, gridtype, shot, peek, the media keys, pair, devmode, youtube and
 # youtube search on an LG TV; status, on, off, vol, mute, unmute, input, key, the media
 # keys and beam tv <command> (cectv's commands but find, host, remote and pipe) on an
-# HDMI-CEC TV; and hands the rest back with
+# HDMI-CEC TV; status, on, off, vol, mute, unmute, key, input, app, open, youtube, the
+# media keys and pair on an Android TV (status and app only without network debugging);
+# and hands the rest back with
 # BEAM_CORE_DECLINED set. BEAM_NO_CORE=1 keeps everything here.
 if [[ -n ${BEAM_CORE_DECLINED:-} ]]; then
   unset BEAM_CORE_DECLINED

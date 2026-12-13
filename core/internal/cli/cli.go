@@ -30,9 +30,10 @@ import (
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
-	_ "github.com/eyadsibai/beam-tv/core/internal/drivers/cec"     // registers the cec driver
-	_ "github.com/eyadsibai/beam-tv/core/internal/drivers/lg"      // registers the lg driver
-	_ "github.com/eyadsibai/beam-tv/core/internal/drivers/samsung" // registers the samsung driver
+	_ "github.com/eyadsibai/beam-tv/core/internal/drivers/androidtv" // registers the androidtv driver
+	_ "github.com/eyadsibai/beam-tv/core/internal/drivers/cec"       // registers the cec driver
+	_ "github.com/eyadsibai/beam-tv/core/internal/drivers/lg"        // registers the lg driver
+	_ "github.com/eyadsibai/beam-tv/core/internal/drivers/samsung"   // registers the samsung driver
 	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 )
@@ -205,6 +206,13 @@ var goKinds = map[string]map[op]bool{
 		opUnmute: true, opPipe: true, opRemote: true, opApp: true, opClose: true, opInput: true, opKey: true,
 		opNotify: true, opAppsAll: true, opOpen: true, opType: true, opGridType: true, opShot: true,
 		opPeek: true, opMedia: true, opPair: true, opYoutube: true},
+	// Android TV (Go core phase 5, part 3): the remote's own commands. What needs network
+	// debugging (type, the pipe and remote, shot, peek, close, apps --all, and with adb set
+	// up status and app: device.Partial) is the Python androidtv's until part 4; and
+	// beam tv <command> stays the bash beam's
+	"androidtv": {opStatus: true, opStatusJSON: true, opOn: true, opOff: true, opVol: true, opMute: true,
+		opUnmute: true, opKey: true, opInput: true, opApp: true, opOpen: true, opYoutube: true, opMedia: true,
+		opPair: true},
 }
 
 func init() {
@@ -445,6 +453,9 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	}
 	drv, err := device.Open(cfg)
 	if err != nil {
+		return b.declined()
+	}
+	if p, ok := drv.(device.Partial); ok && p.LeavesToBash(verb) { // not its own yet
 		return b.declined()
 	}
 	tvName := ""

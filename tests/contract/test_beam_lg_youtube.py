@@ -439,17 +439,15 @@ class HandedBack(YouTubeCase):
     hands_back = True
 
     def test_another_kind_of_tv(self):
-        # (Samsung's youtube is Go's now: test_beam_samsung.py has it; its search --on-tv isn't)
-        stub = lg.stub(self.home.bin / "androidtv", "import sys; print('androidtv', *sys.argv[1:])\n")
-        self.addCleanup(stub.unlink)
+        # (Samsung's and Android TV's youtube are Go's now: test_beam_samsung.py and
+        # test_beam_androidtv.py have them; their search --on-tv isn't)
         self.home.tvs(("living", f"lg {self.sim.host}"), ("sam", "samsung 127.0.0.9"), ("box", "dlna 127.0.0.9"),
                       ("atv", "androidtv 127.0.0.9"))
-        p = self.same_both_ways("atv", "youtube", VIDEO)
-        self.assertEqual((p.returncode, p.stdout), (0, f"androidtv youtube {VIDEO}\n".encode()))
         p = self.same_both_ways("box", "youtube", VIDEO)
         self.assertEqual(p.returncode, 1)
-        p = self.same_both_ways("sam", "youtube", "search", "--on-tv", "rain")
-        self.assertEqual(p.returncode, 2)
+        for tv in ("sam", "atv"):
+            p = self.same_both_ways(tv, "youtube", "search", "--on-tv", "rain")
+            self.assertEqual(p.returncode, 2)
         self.assertEqual(self.sim.state()["launches"], [])
 
 
