@@ -52,6 +52,10 @@ type Options struct {
 	Name      string // the name in its certificate (what pairing says it's pairing with)
 	MAC       string // the MAC address in its certificate
 	CertStyle string // "nexus" (default: name in dnQualifier) or "shield" (in CN)
+	// NamesCAs: its certificate requests name a CA (one of its own, which issued nothing a
+	// client has), as some TVs' do. A client must send its self-signed certificate anyway,
+	// as OpenSSL does
+	NamesCAs bool
 }
 
 // Defaults for Options' empty fields.
@@ -155,6 +159,7 @@ type Sim struct {
 	// pairEnded, if set, hears of each pairing attempt as it ends (its number, from 1):
 	// for a test that must know an attempt is over
 	pairEnded func(attempt int)
+	clientCAs *x509.CertPool // the CAs its certificate requests name (nil: none)
 	t0        time.Time
 	closed    bool
 	wg        sync.WaitGroup
@@ -184,6 +189,14 @@ func Start(opts Options) (*Sim, error) {
 	}
 	s := &Sim{opts: opts, cert: cert, serverKey: key, st: defaultState(), paired: map[[32]byte]bool{},
 		conns: map[*remoteConn]bool{}, all: map[net.Conn]bool{}, remotes: map[net.Conn]bool{}, ime: 1, t0: time.Now()}
+	if opts.NamesCAs {
+		ca, err := serverCert("", "an unrelated CA", DefaultMAC)
+		if err != nil {
+			return nil, err
+		}
+		s.clientCAs = x509.NewCertPool()
+		s.clientCAs.AddCert(ca.Leaf)
+	}
 	listen := func(port int) (net.Listener, error) {
 		return net.Listen("tcp", net.JoinHostPort(opts.Host, fmt.Sprint(port)))
 	}
@@ -312,7 +325,9 @@ func (s *Sim) silent(port string) bool {
 // remote's port only one it has paired gets in; a TV that doesn't know the client ends the
 // handshake, which a client takes as "pair again".
 func (s *Sim) tlsConfig(paired bool) *tls.Config {
-	cfg := &tls.Config{Certificates: []tls.Certificate{s.cert}, ClientAuth: tls.RequireAnyClientCert}
+	// (RequireAnyClientCert: the CAs named are only named, never checked)
+	cfg := &tls.Config{Certificates: []tls.Certificate{s.cert}, ClientAuth: tls.RequireAnyClientCert,
+		ClientCAs: s.clientCAs}
 	if paired {
 		cfg.VerifyPeerCertificate = func(raw [][]byte, _ [][]*x509.Certificate) error {
 			s.mu.Lock()

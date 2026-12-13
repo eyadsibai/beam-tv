@@ -136,6 +136,18 @@ func TestFrames(t *testing.T) {
 	if _, err := ReadFrame(bufio.NewReader(bytes.NewReader(h("05 08 01"))), 1024); err != io.ErrUnexpectedEOF {
 		t.Errorf("a frame cut short: %v", err)
 	}
+	if m, err := ReadFrame(bufio.NewReader(bytes.NewReader(h("ff ff ff ff ff ff ff ff ff ff 01 00"))), 1024); err == nil ||
+		errors.Is(err, ErrTooLong) || err == io.EOF || m != nil {
+		t.Errorf("a length past 64 bits: %x %v", m, err)
+	}
+	if _, err := ReadFrame(bufio.NewReader(bytes.NewReader(h("01 08"))), -1); err == nil {
+		t.Error("a negative limit")
+	}
+	// a frame claiming the whole limit, with only a little of it there: an error, not a
+	// buffer that big made first
+	if _, err := ReadFrame(bufio.NewReader(bytes.NewReader(h("80 80 80 02 08 01"))), 1<<30); err != io.ErrUnexpectedEOF {
+		t.Errorf("a claimed length the stream doesn't have: %v", err)
+	}
 	if _, err := ReadFrame(bufio.NewReader(bytes.NewReader(h("05"))), 1024); err != io.ErrUnexpectedEOF {
 		t.Errorf("a length and nothing after it: %v", err)
 	}

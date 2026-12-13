@@ -61,8 +61,14 @@ type tv struct {
 
 func pipeRemote(t *testing.T, on func(Event)) (*Remote, *tv) {
 	t.Helper()
+	return pipeRemoteWith(t, -1, 5*time.Second, on)
+}
+
+// pipeRemoteWith is pipeRemote with an idle timeout (negative: none) and a write timeout.
+func pipeRemoteWith(t *testing.T, idle, write time.Duration, on func(Event)) (*Remote, *tv) {
+	t.Helper()
 	a, b := net.Pipe()
-	r := newRemote(a, -1, on)
+	r := newRemote(a, idle, write, on)
 	t.Cleanup(func() { b.Close(); r.Close() })
 	return r, &tv{t: t, c: b, r: bufio.NewReader(b)}
 }
@@ -262,4 +268,14 @@ func TestNoTextIsNoMessage(t *testing.T) {
 	if err := r.SendText(""); err == nil {
 		t.Fatal("empty text was sent")
 	}
+}
+
+// A message whose submessage doesn't parse is skipped whole, as the library's
+// ParseFromString fails on it: a remote_configure like that gets no answer.
+func TestAConfigureThatDoesntParseIsSkipped(t *testing.T) {
+	_, v := pipeRemote(t, nil)
+	v.say(remote(rmConfigure, []byte{0x08}))                             // its own fields cut short
+	v.say(remote(rmConfigure, pbwire.AppendBytes(nil, 2, []byte{0x08}))) // its device_info's
+	v.say(golden(t, "tv-configure"))
+	v.expect("client-configure") // the first answer is to the good one
 }

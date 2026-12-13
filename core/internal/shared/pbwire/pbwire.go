@@ -7,6 +7,7 @@ package pbwire
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -238,9 +239,13 @@ var ErrTooLong = errors.New("protobuf frame too long")
 
 // ReadFrame reads one message from a stream: a varint length, then that many bytes. A
 // length over max is ErrTooLong (nothing more is read: a stream can't be resynchronized
-// after a bad length). A stream that ends between frames is io.EOF; one that ends inside
-// a frame is io.ErrUnexpectedEOF.
+// after a bad length); max must not be negative. A stream that ends between frames is
+// io.EOF; one that ends inside a frame (its length included) is io.ErrUnexpectedEOF. The
+// bytes are read as they come, not into a buffer of the length the frame claims.
 func ReadFrame(r *bufio.Reader, max int) ([]byte, error) {
+	if max < 0 {
+		return nil, fmt.Errorf("pbwire: a negative frame limit (%d)", max)
+	}
 	l, err := binary.ReadUvarint(r)
 	if err != nil {
 		return nil, err
@@ -248,12 +253,13 @@ func ReadFrame(r *bufio.Reader, max int) ([]byte, error) {
 	if l > uint64(max) {
 		return nil, fmt.Errorf("%w: %d bytes", ErrTooLong, l)
 	}
-	msg := make([]byte, l)
-	if _, err := io.ReadFull(r, msg); err != nil {
-		if err == io.EOF {
-			err = io.ErrUnexpectedEOF
-		}
+	var buf bytes.Buffer
+	n, err := buf.ReadFrom(io.LimitReader(r, int64(l)))
+	if err != nil {
 		return nil, err
 	}
-	return msg, nil
+	if uint64(n) < l {
+		return nil, io.ErrUnexpectedEOF
+	}
+	return buf.Bytes(), nil
 }

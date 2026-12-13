@@ -1,7 +1,9 @@
 package remotev2
 
 import (
+	"bufio"
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,6 +16,7 @@ import (
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/pbwire"
 	"github.com/eyadsibai/beam-tv/core/internal/sim/atvremote"
 )
 
@@ -70,7 +73,7 @@ func pairWith(t *testing.T, s *atvremote.Sim, c *Client) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := p.Finish(s.State().Code); err != nil {
+	if err := p.Finish(ctx(t), s.State().Code); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -101,7 +104,7 @@ func TestPairingThenTheRemote(t *testing.T) {
 	if len(code) != 6 {
 		t.Fatalf("code on the screen %q", code)
 	}
-	if err := p.Finish(strings.ToLower(code)); err != nil { // the code in either case
+	if err := p.Finish(ctx(t), strings.ToLower(code)); err != nil { // the code in either case
 		t.Fatal(err)
 	}
 	if st := s.State(); len(st.Pairings) != 1 || st.Pairings[0].Client != "Beam" || st.Pairings[0].Service != "atvremote" {
@@ -184,11 +187,11 @@ func TestAWrongCodeIsntSent(t *testing.T) {
 	first, _ := strconv.ParseUint(code[:2], 16, 8)
 	wrong := fmt.Sprintf("%02X%s", (first+1)%256, code[2:])
 	for _, bad := range []string{wrong, "12345", "ZZZZZZ"} {
-		if err := p.Finish(bad); !errors.Is(err, ErrWrongCode) {
+		if err := p.Finish(ctx(t), bad); !errors.Is(err, ErrWrongCode) {
 			t.Fatalf("%q: %v", bad, err)
 		}
 	}
-	if err := p.Finish(code); err != nil {
+	if err := p.Finish(ctx(t), code); err != nil {
 		t.Fatalf("the right code after wrong ones: %v", err)
 	}
 	if n := len(s.State().Pairings); n != 1 {
@@ -212,7 +215,7 @@ func TestTheTVEndingThePairing(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			err = p.Finish(s.State().Code)
+			err = p.Finish(ctx(t), s.State().Code)
 			if !errors.Is(err, ErrPairingClosed) {
 				t.Fatalf("%v", err)
 			}
@@ -365,4 +368,141 @@ func TestNoIdentityIsNotPaired(t *testing.T) {
 	if _, err := c.StartPairing(ctx(t), "127.0.0.1:1"); !errors.Is(err, ErrNotPaired) {
 		t.Errorf("pair: %v", err)
 	}
+}
+
+// A TV whose certificate request names a CA: the self-signed identity goes anyway, as
+// OpenSSL sends it (Go's own choice would send none, and the TV would turn it away).
+func TestATVThatNamesCAs(t *testing.T) {
+	s := startSim(t, atvremote.Options{NamesCAs: true})
+	c := newClient(t)
+	pairWith(t, s, c)
+	r, err := c.Connect(ctx(t), addr(s, s.APIPort()), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Close()
+}
+
+// stall listens on loopback and takes connections without a word: not even TLS.
+func stall(t *testing.T) string {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { l.Close() })
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			t.Cleanup(func() { c.Close() })
+		}
+	}()
+	return l.Addr().String()
+}
+
+// A TV that never finishes the handshake: with no deadline on ctx, StepTimeout bounds it.
+func TestAStalledHandshake(t *testing.T) {
+	a := stall(t)
+	c := newClient(t)
+	c.StepTimeout = 200 * time.Millisecond
+	for name, try := range map[string]func() error{
+		"pairing": func() error { _, err := c.StartPairing(context.Background(), a); return err },
+		"connect": func() error { _, err := c.Connect(context.Background(), a, nil); return err },
+		"name":    func() error { _, _, err := c.PeerIdentity(context.Background(), a); return err },
+	} {
+		errc := make(chan error, 1)
+		go func() { errc <- try() }()
+		select {
+		case err := <-errc:
+			if err == nil {
+				t.Errorf("%s: no error", name)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("%s: still waiting", name)
+		}
+	}
+}
+
+// quietTV is a pairing port that answers the first `answers` steps with the TV's messages,
+// then reads and says nothing.
+func quietTV(t *testing.T, answers int) string {
+	t.Helper()
+	certPEM, keyPEM, err := MakeIdentity("tv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cert, err := tls.X509KeyPair(certPEM, keyPEM)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l, err := tls.Listen("tcp", "127.0.0.1:0", &tls.Config{Certificates: []tls.Certificate{cert},
+		ClientAuth: tls.RequireAnyClientCert})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { l.Close() })
+	steps := []string{"tv-pairing-request-ack", "tv-options", "tv-configuration-ack"}
+	go func() {
+		c, err := l.Accept()
+		if err != nil {
+			return
+		}
+		defer c.Close()
+		r := bufio.NewReader(c)
+		for i := 0; ; i++ {
+			if _, err := pbwire.ReadFrame(r, maxFrame); err != nil {
+				return
+			}
+			if i < answers {
+				c.Write(pbwire.AppendFrame(nil, golden(t, steps[i])))
+			}
+		}
+	}()
+	return l.Addr().String()
+}
+
+// ctx ending during a pairing step stops it there, with ctx's error.
+func TestACancelDuringAStep(t *testing.T) {
+	c := newClient(t) // (StepTimeout the default 10 s: it's the cancel that ends it)
+	cx, cancel := context.WithCancel(context.Background())
+	time.AfterFunc(200*time.Millisecond, cancel)
+	started := time.Now()
+	if _, err := c.StartPairing(cx, quietTV(t, 1)); !errors.Is(err, context.Canceled) {
+		t.Fatalf("start: %v", err)
+	}
+	if d := time.Since(started); d > 5*time.Second {
+		t.Fatalf("start took %v", d)
+	}
+
+	p, err := c.StartPairing(ctx(t), quietTV(t, 3))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cx, cancel = context.WithCancel(context.Background())
+	time.AfterFunc(200*time.Millisecond, cancel)
+	started = time.Now()
+	if err := p.Finish(cx, codeFor(t, c, p)); !errors.Is(err, context.Canceled) {
+		t.Fatalf("finish: %v", err)
+	}
+	if d := time.Since(started); d > 5*time.Second {
+		t.Fatalf("finish took %v", d)
+	}
+}
+
+// codeFor is a code that passes the local check for p: the TV's would.
+func codeFor(t *testing.T, _ *Client, p *Pairing) string {
+	t.Helper()
+	for nonce := 0; nonce < 1<<16; nonce++ {
+		for first := 0; first < 256; first++ {
+			code := fmt.Sprintf("%02X%04X", first, nonce)
+			if _, ok := Secret(p.client, p.server, code); ok {
+				return code
+			}
+		}
+	}
+	t.Fatal("no code")
+	return ""
 }

@@ -14,12 +14,12 @@ import (
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/shared/pbwire"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/ws"
 )
 
-// maxFrame is the most a message may be: far more than a TV sends (androidtvremote2 has no
-// limit; one this size is a broken stream, not a message).
-const maxFrame = 1 << 20
+// maxFrame is the most a message may be: far more than a TV sends (its largest are a few
+// hundred bytes; androidtvremote2 has no limit, but a frame this size is a broken stream,
+// not a message).
+const maxFrame = 64 << 10
 
 // Client is this machine as a remote: its identity (the certificate the TV pairs with)
 // and its name, shown on the TV while pairing.
@@ -49,21 +49,11 @@ func (c *Client) stepTimeout() time.Duration {
 	return defaultStepTimeout
 }
 
-// dial opens a TLS connection to addr (host:port) with the client's certificate. The TV's
-// certificate is self-signed and isn't checked, as androidtvremote2 (CERT_NONE).
-func (c *Client) dial(ctx context.Context, addr string) (*tls.Conn, error) {
-	host, _, err := net.SplitHostPort(addr)
-	if err != nil {
-		return nil, err
+func (c *Client) idleTimeout() time.Duration {
+	if c.IdleTimeout == 0 {
+		return defaultIdleTimeout
 	}
-	cfg := ws.TLSConfig(host)
-	cfg.Certificates = []tls.Certificate{c.Identity}
-	d := tls.Dialer{Config: cfg}
-	conn, err := d.DialContext(ctx, "tcp", addr)
-	if err != nil {
-		return nil, err
-	}
-	return conn.(*tls.Conn), nil
+	return c.IdleTimeout
 }
 
 // ---------- pairing ----------
@@ -116,7 +106,9 @@ type Pairing struct {
 
 // StartPairing connects to the TV's pairing port (addr) and goes through the steps that
 // put a code on its screen: the request, the options (6 hexadecimal digits, this side
-// types them) and the configuration, each answered by the TV. Then Finish takes the code.
+// types them) and the configuration, each answered by the TV within StepTimeout. Then
+// Finish takes the code. ctx ending stops it (its error is ctx's); it has no say over the
+// pairing once this returns.
 func (c *Client) StartPairing(ctx context.Context, addr string) (*Pairing, error) {
 	client, err := identityKey(c.Identity)
 	if err != nil {
@@ -127,29 +119,45 @@ func (c *Client) StartPairing(ctx context.Context, addr string) (*Pairing, error
 		return nil, err
 	}
 	p := &Pairing{c: c, conn: conn, r: bufio.NewReader(conn), client: client}
-	certs := conn.ConnectionState().PeerCertificates
-	if len(certs) == 0 {
+	err = p.during(ctx, p.start)
+	if err != nil {
 		conn.Close()
-		return nil, errors.New("the TV sent no certificate")
+		return nil, err
+	}
+	return p, nil
+}
+
+// during runs a step with ctx's end closing the connection: what the step then fails with
+// is ctx's error.
+func (p *Pairing) during(ctx context.Context, step func() error) error {
+	stop := context.AfterFunc(ctx, func() { p.conn.Close() })
+	err := step()
+	if !stop() { // ctx ended, and closed the connection under the step
+		return ctx.Err()
+	}
+	return err
+}
+
+func (p *Pairing) start() error {
+	certs := p.conn.ConnectionState().PeerCertificates
+	if len(certs) == 0 {
+		return errors.New("the TV sent no certificate")
 	}
 	server, ok := certs[0].PublicKey.(*rsa.PublicKey)
 	if !ok {
-		conn.Close()
-		return nil, errors.New("the TV's certificate has no RSA key")
+		return errors.New("the TV's certificate has no RSA key")
 	}
 	p.server = server
 	// The library answers each of the TV's messages with the next step: the request goes
 	// first, the ack brings the options, the TV's options the configuration, and the
 	// configuration's ack is the code on the screen
-	if err := p.send(pairingRequest(c.Name)); err != nil {
-		conn.Close()
-		return nil, err
+	if err := p.send(pairingRequest(p.c.Name)); err != nil {
+		return err
 	}
 	for {
 		m, err := p.next()
 		if err != nil {
-			conn.Close()
-			return nil, err
+			return err
 		}
 		var reply []byte
 		switch {
@@ -158,40 +166,40 @@ func (c *Client) StartPairing(ctx context.Context, addr string) (*Pairing, error
 		case m.Has(poloOptions):
 			reply = configuration()
 		case m.Has(poloConfigAck):
-			return p, nil
+			return nil
 		default:
-			conn.Close()
-			return nil, fmt.Errorf("%w: an unexpected message", ErrPairingClosed)
+			return fmt.Errorf("%w: an unexpected message", ErrPairingClosed)
 		}
 		if err := p.send(reply); err != nil {
-			conn.Close()
-			return nil, err
+			return err
 		}
 	}
 }
 
 // Finish sends the secret for code, the 6 characters on the TV's screen (either case), and
 // waits for the TV to take it. ErrWrongCode is a code checked wrong here, with nothing
-// sent; ErrPairingClosed (or a StatusError) is the TV refusing it or going away. The
-// pairing is closed when it's done, or when the TV ended it.
-func (p *Pairing) Finish(code string) error {
+// sent (the pairing stays open); ErrPairingClosed (or a StatusError) is the TV refusing it
+// or going away, and ctx's error is ctx ending first. Otherwise the pairing is closed when
+// this returns.
+func (p *Pairing) Finish(ctx context.Context, code string) error {
 	secret, ok := Secret(p.client, p.server, code)
 	if !ok {
 		return ErrWrongCode
 	}
-	if err := p.send(secretMessage(secret)); err != nil {
-		p.conn.Close()
-		return fmt.Errorf("%w: %v", ErrPairingClosed, err)
-	}
-	m, err := p.next()
-	p.conn.Close()
-	if err != nil {
-		return err
-	}
-	if !m.Has(poloSecretAck) {
-		return fmt.Errorf("%w: an unexpected message", ErrPairingClosed)
-	}
-	return nil
+	defer p.conn.Close()
+	return p.during(ctx, func() error {
+		if err := p.send(secretMessage(secret)); err != nil {
+			return fmt.Errorf("%w: %v", ErrPairingClosed, err)
+		}
+		m, err := p.next()
+		if err != nil {
+			return err
+		}
+		if !m.Has(poloSecretAck) {
+			return fmt.Errorf("%w: an unexpected message", ErrPairingClosed)
+		}
+		return nil
+	})
 }
 
 // Close ends the pairing.

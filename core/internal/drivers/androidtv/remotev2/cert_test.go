@@ -117,6 +117,30 @@ func TestEnsureIdentity(t *testing.T) {
 		t.Fatalf("a new identity: %v", err)
 	}
 
+	// a pair that's there but can't be used (a key that isn't the certificate's): made again
+	_, otherKey, _ := MakeIdentity("Beam")
+	config.WritePrivate(keyFile, otherKey)
+	if made, err := EnsureIdentity(certFile, keyFile, "Beam", write); err != nil || !made {
+		t.Fatalf("a mismatched pair: made %v %v", made, err)
+	}
+	if _, err := LoadIdentity(certFile, keyFile); err != nil {
+		t.Fatalf("after: %v", err)
+	}
+	// a stale certificate, and the new key can't be written: the old certificate is gone,
+	// not left beside a key it wasn't made with
+	os.Remove(keyFile)
+	if _, err := EnsureIdentity(certFile, keyFile, "Beam", func(p string, b []byte) error {
+		if filepath.Base(p) == "k.pem" {
+			return errors.New("disk full")
+		}
+		return write(p, b)
+	}); err == nil {
+		t.Fatal("a failed write")
+	}
+	if _, err := os.Stat(certFile); err == nil {
+		t.Fatal("the stale certificate is still there")
+	}
+
 	// a write that fails: no certificate without its key
 	os.Remove(certFile)
 	os.Remove(keyFile)

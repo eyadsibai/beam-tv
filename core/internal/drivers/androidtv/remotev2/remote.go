@@ -75,9 +75,10 @@ func (e Event) RefusedLink() bool {
 // Remote is a remote connection to a TV: its state as it tells it, and keys, links and
 // text to send it. Its methods may be called from any goroutine.
 type Remote struct {
-	conn net.Conn
-	idle time.Duration
-	on   func(Event)
+	conn         net.Conn
+	idle         time.Duration
+	writeTimeout time.Duration // how long a message may take to go (the step timeout)
+	on           func(Event)
 
 	wmu sync.Mutex // one write at a time
 
@@ -109,11 +110,7 @@ func (c *Client) Connect(ctx context.Context, addr string, on func(Event)) (*Rem
 		}
 		return nil, err
 	}
-	idle := c.IdleTimeout
-	if idle == 0 {
-		idle = defaultIdleTimeout
-	}
-	r := newRemote(conn, idle, on)
+	r := newRemote(conn, c.idleTimeout(), c.stepTimeout(), on)
 	select {
 	case <-r.startedCh:
 		return r, nil
@@ -130,8 +127,8 @@ func (c *Client) Connect(ctx context.Context, addr string, on func(Event)) (*Rem
 }
 
 // newRemote starts a Remote's reader on conn.
-func newRemote(conn net.Conn, idle time.Duration, on func(Event)) *Remote {
-	r := &Remote{conn: conn, idle: idle, on: on, done: make(chan struct{}), startedCh: make(chan struct{}),
+func newRemote(conn net.Conn, idle, write time.Duration, on func(Event)) *Remote {
+	r := &Remote{conn: conn, idle: idle, writeTimeout: write, on: on, done: make(chan struct{}), startedCh: make(chan struct{}),
 		st: State{Features: ClientFeatures}}
 	go r.read()
 	return r
@@ -204,8 +201,11 @@ func (r *Remote) send(msg []byte) error {
 	r.wmu.Lock()
 	defer r.wmu.Unlock()
 	r.touch()
-	r.conn.SetWriteDeadline(time.Now().Add(defaultStepTimeout))
+	r.conn.SetWriteDeadline(time.Now().Add(r.writeTimeout))
 	if _, err := r.conn.Write(pbwire.AppendFrame(nil, msg)); err != nil {
+		// a write that failed (or half went) leaves the stream unusable: end it, so Done
+		// says so
+		r.conn.Close()
 		return fmt.Errorf("%w: %v", ErrClosed, err)
 	}
 	return nil
@@ -273,28 +273,53 @@ func (r *Remote) handle(m pbwire.Message) (reply []byte, ev *Event) {
 	defer r.mu.Unlock()
 	switch {
 	case m.Has(rmConfigure):
-		cfg, _, _ := m.Message(rmConfigure)
-		info, _, _ := cfg.Message(2)
+		cfg, ok := sub(m, rmConfigure)
+		if !ok {
+			return nil, nil
+		}
+		info, ok := sub(cfg, 2)
+		if !ok {
+			return nil, nil
+		}
 		r.st.Device = DeviceInfo{Vendor: info.String(2), Model: info.String(1), AppVersion: info.String(6)}
 		r.st.Features &= int(cfg.Int32(1))
 		return configureReply(r.st.Features), nil
 	case m.Has(rmSetActive):
 		return setActiveReply(r.st.Features), nil
 	case m.Has(rmImeKeyInject):
-		inj, _, _ := m.Message(rmImeKeyInject)
-		app, _, _ := inj.Message(1)
-		field, _, _ := inj.Message(2)
+		inj, ok := sub(m, rmImeKeyInject)
+		if !ok {
+			return nil, nil
+		}
+		app, ok := sub(inj, 1)
+		if !ok {
+			return nil, nil
+		}
+		field, ok := sub(inj, 2)
+		if !ok {
+			return nil, nil
+		}
 		r.st.App = app.String(12)
 		r.st.ImeCounter, r.st.FieldCounter = app.Int32(1), field.Int32(1)
 		r.hasIme, r.hasFld = r.st.ImeCounter != 0, r.st.FieldCounter != 0
 		return nil, &Event{Kind: EventApp, App: r.st.App}
 	case m.Has(rmImeShowRequest):
-		show, _, _ := m.Message(rmImeShowRequest)
-		if field, ok, _ := show.Message(2); ok {
+		show, ok := sub(m, rmImeShowRequest)
+		if !ok {
+			return nil, nil
+		}
+		if show.Has(2) {
+			field, ok := sub(show, 2)
+			if !ok {
+				return nil, nil
+			}
 			r.st.FieldCounter, r.hasFld = field.Int32(1), true
 		}
 	case m.Has(rmImeBatchEdit):
-		edit, _, _ := m.Message(rmImeBatchEdit)
+		edit, ok := sub(m, rmImeBatchEdit)
+		if !ok {
+			return nil, nil
+		}
 		if !r.hasIme {
 			r.st.ImeCounter = edit.Int32(1)
 		}
@@ -302,12 +327,18 @@ func (r *Remote) handle(m pbwire.Message) (reply []byte, ev *Event) {
 			r.st.FieldCounter = edit.Int32(2)
 		}
 	case m.Has(rmSetVolumeLevel):
-		v, _, _ := m.Message(rmSetVolumeLevel)
+		v, ok := sub(m, rmSetVolumeLevel)
+		if !ok {
+			return nil, nil
+		}
 		vol := Volume{Level: int(v.Uint(7)), Max: int(v.Uint(6)), Muted: v.Bool(8)}
 		r.st.Volume = &vol
 		return nil, &Event{Kind: EventVolume, Volume: vol}
 	case m.Has(rmStart):
-		s, _, _ := m.Message(rmStart)
+		s, ok := sub(m, rmStart)
+		if !ok {
+			return nil, nil
+		}
 		r.st.On = s.Bool(1)
 		if !r.started {
 			r.started = true
@@ -315,11 +346,20 @@ func (r *Remote) handle(m pbwire.Message) (reply []byte, ev *Event) {
 		}
 		return nil, &Event{Kind: EventPower, On: r.st.On}
 	case m.Has(rmPingRequest):
-		p, _, _ := m.Message(rmPingRequest)
+		p, ok := sub(m, rmPingRequest)
+		if !ok {
+			return nil, nil
+		}
 		return pingResponse(p.Int32(1)), nil
 	case m.Has(rmError):
-		e, _, _ := m.Message(rmError)
-		inner, _, _ := e.Message(2)
+		e, ok := sub(m, rmError)
+		if !ok {
+			return nil, nil
+		}
+		inner, ok := sub(e, 2)
+		if !ok {
+			return nil, nil
+		}
 		var refused []string
 		for _, f := range inner {
 			if name, ok := remoteFieldNames[f.Num]; ok {
@@ -329,4 +369,12 @@ func (r *Remote) handle(m pbwire.Message) (reply []byte, ev *Event) {
 		return nil, &Event{Kind: EventError, Refused: refused}
 	}
 	return nil, nil
+}
+
+// sub is message field num of m, parsed (nil when it isn't there). ok is false when it
+// doesn't parse: the library's ParseFromString fails on the whole message then, and the
+// message is skipped.
+func sub(m pbwire.Message, num int) (pbwire.Message, bool) {
+	v, _, err := m.Message(num)
+	return v, err == nil
 }

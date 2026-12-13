@@ -9,6 +9,7 @@ import (
 	"encoding/asn1"
 	"encoding/pem"
 	"errors"
+	"io/fs"
 	"math/big"
 	"os"
 	"strings"
@@ -82,16 +83,22 @@ func LoadIdentity(certFile, keyFile string) (tls.Certificate, error) {
 	return id, nil
 }
 
-// EnsureIdentity makes the client's identity unless both files are there, as
-// androidtvremote2's async_generate_cert_if_missing: made says whether it did. write
-// keeps each file (private to this user: config.WritePrivate); the key goes first, then
-// the certificate, so a certificate is never there without the key it was made with.
+// EnsureIdentity makes the client's identity unless there's one it can use (LoadIdentity),
+// as androidtvremote2's async_generate_cert_if_missing makes one when a file is missing;
+// made says whether it did. A pair that's there but can't be used (half written, or a
+// certificate without its key) is made again too, where the library would fail on it: a
+// TV knows neither half of it, so nothing's lost. write keeps each file (private to this
+// user: config.WritePrivate). The old certificate goes first, then the key is written,
+// then the certificate: a certificate is never there with a key it wasn't made with.
 func EnsureIdentity(certFile, keyFile, name string, write func(path string, data []byte) error) (made bool, err error) {
-	if isFile(certFile) && isFile(keyFile) {
+	if _, err := LoadIdentity(certFile, keyFile); err == nil {
 		return false, nil
 	}
 	certPEM, keyPEM, err := MakeIdentity(name)
 	if err != nil {
+		return false, err
+	}
+	if err := os.Remove(certFile); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return false, err
 	}
 	if err := write(keyFile, keyPEM); err != nil {
@@ -101,11 +108,6 @@ func EnsureIdentity(certFile, keyFile, name string, write func(path string, data
 		return false, err
 	}
 	return true, nil
-}
-
-func isFile(path string) bool {
-	st, err := os.Stat(path)
-	return err == nil && st.Mode().IsRegular()
 }
 
 // The subject's common name (2.5.4.3), and dnQualifier (2.5.4.46), where some TVs put
