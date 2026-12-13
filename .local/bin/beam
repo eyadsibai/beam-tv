@@ -814,8 +814,8 @@ apps_all() {
     *) echo "beam: the ${BEAM_TV:-TV} (${BEAM_TV_KIND:-lg}) can't list its apps" >&2; exit 2 ;;
   esac
   if [[ ${BEAM_TV_KIND:-} == samsung ]]; then
-    # beam-core tv apps says {"listed", "apps"} for a Samsung: when the TV won't list its apps (listed false), the
-    # apps are the IDs Beam knows, not what's installed, so there's no list to give
+    # beam tv apps says {"listed", "apps"} for a Samsung: when the TV won't list its apps
+    # (listed false), they're the IDs Beam knows, not what's installed, so there's no list to give
     local got
     got="$("$TV" apps --json)" || exit
     if [[ $(jq -r '.listed' <<<"$got") != true ]]; then

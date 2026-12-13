@@ -12,9 +12,8 @@
 // pairing prompt appear; a key, the app list or a launch opens it when first needed.
 //
 // Until every driver is in Go, it says what samsungtv said, but for the commands its hints
-// name (cli's voice
-// table holds the "samsungtv: " prefix and its usage lines); tests/contract/
-// test_beam_samsung.py holds it to that. Nothing it says or logs carries the token, the
+// name (cli's voice table holds the "samsungtv: " prefix and its usage lines);
+// tests/contract/test_beam_samsung.py holds it to that. Nothing it says or logs carries the token, the
 // MAC address or the TV's own replies: it says its own words, and the network's error.
 package samsung
 

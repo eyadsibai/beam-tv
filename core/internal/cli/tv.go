@@ -20,9 +20,10 @@ import (
 )
 
 // beam tv <command>: the TV's own commands, as the Python lgtv (and, for a Samsung TV,
-// samsungtv) had them, whatever speaker is linked (beam tv vol is the TV's volume, beam vol the speaker's). The bash beam runs
-// them too, for the TV's half of what it does itself (a scene's lines, beam setup, the
-// status of a TV with a speaker): as beam-core tv <command> (TV, below).
+// samsungtv) had them, whatever speaker is linked (beam tv vol is the TV's volume, beam vol
+// the speaker's). The bash beam runs them too, for the TV's half of what it does itself (a
+// scene's lines, beam setup, the status of a TV with a speaker): as beam-core tv <command>
+// (TV, below).
 
 // tvForm says whether the words are beam tv <command>.
 func tvForm(words []string) bool { return len(words) > 0 && words[0] == "tv" }

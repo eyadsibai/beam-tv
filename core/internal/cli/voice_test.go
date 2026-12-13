@@ -17,7 +17,8 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/device"
 )
 
-// LG's voice is lgtv's, word for word, but for hints and usage lines, which name beam tv: the contract suite holds the rest to it.
+// LG's voice is lgtv's, word for word, but for hints and usage lines, which name beam tv:
+// the contract suite holds the rest to it.
 func TestVoiceLG(t *testing.T) {
 	for _, kind := range []string{"", "lg"} {
 		v := voiceOf(kind)
