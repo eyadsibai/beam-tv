@@ -1,0 +1,537 @@
+package caster
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/subtle"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"math"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"os/exec"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/webserve"
+)
+
+// Server hands the TVs their videos, and ffmpeg a link's media.
+//
+// It listens only where it's needed, and only for as long: on the address that faces each TV
+// being cast to (Open), and on 127.0.0.1 while there's a link to relay (Relay). Only those TVs,
+// and this computer, get an answer, and only at an address with a random part; the rest get a
+// 403 or a 404.
+type Server struct {
+	Port  int
+	Log   func(level, line string)
+	Debug bool // log what the TVs ask for (CAST_DEBUG=1), to see why one won't play something
+
+	mu     sync.Mutex
+	doors  map[string]*door // by the address they listen on
+	tvs    map[string]int   // the addresses that may connect, and how many TVs have each
+	sent   map[string]*Sent // by token
+	relays []*relay         // the oldest first
+	inside func()           // closes the door the relays are behind
+}
+
+// door is one listener, shared by those that need its address.
+type door struct {
+	listener net.Listener
+	server   *http.Server
+	users    int
+}
+
+// CannotListen is an address the server couldn't listen on.
+type CannotListen struct {
+	Address string
+	Port    int
+	Err     error
+}
+
+func (e *CannotListen) Error() string {
+	why, ok := py.OSError(e.Err)
+	if !ok {
+		why = e.Err.Error()
+	}
+	return fmt.Sprintf("can't listen on %s port %d (%s); is something else casting?", e.Address, e.Port, why)
+}
+
+func (e *CannotListen) Unwrap() error { return e.Err }
+
+func (s *Server) log(level, line string) {
+	if s.Log != nil {
+		s.Log(level, line)
+	}
+}
+
+// Open lets a TV in: its addresses, at this computer's address that faces it. The returned
+// base is what the TV's links start with. done lets go of both; the last one closes the door,
+// and with it what's still being sent there.
+func (s *Server) Open(facing string, tv []string) (base string, done func(), err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	closeDoor, err := s.open(facing)
+	if err != nil {
+		return "", nil, err
+	}
+	if s.tvs == nil {
+		s.tvs = map[string]int{}
+	}
+	tv = slices.Clone(tv)
+	for i, ip := range tv {
+		tv[i] = plainIP(ip)
+		s.tvs[tv[i]]++
+	}
+	return "http://" + net.JoinHostPort(facing, strconv.Itoa(s.Port)), sync.OnceFunc(func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		for _, ip := range tv {
+			if s.tvs[ip]--; s.tvs[ip] == 0 {
+				delete(s.tvs, ip)
+			}
+		}
+		closeDoor()
+	}), nil
+}
+
+// open listens on an address, or counts one more user of it. close is called with s.mu held.
+func (s *Server) open(address string) (close func(), err error) {
+	d := s.doors[address]
+	if d == nil {
+		// This address alone, never every one of them
+		l, err := net.Listen("tcp", net.JoinHostPort(address, strconv.Itoa(s.Port)))
+		if err != nil {
+			return nil, &CannotListen{address, s.Port, err}
+		}
+		d = &door{listener: l, server: &http.Server{Handler: s, ReadHeaderTimeout: time.Minute, ErrorLog: log.New(io.Discard, "", 0)}}
+		if s.doors == nil {
+			s.doors = map[string]*door{}
+		}
+		s.doors[address] = d
+		go d.server.Serve(l)
+	}
+	d.users++
+	return func() {
+		if d.users--; d.users == 0 {
+			delete(s.doors, address)
+			d.listener.Close() // here, and not only when Serve has got as far as knowing it
+			d.server.Close()
+		}
+	}, nil
+}
+
+// plainIP is an address as a connection's is written: an IPv4 one never as IPv6, and no zone.
+func plainIP(s string) string {
+	s, _, _ = strings.Cut(s, "%")
+	if ip := net.ParseIP(s); ip != nil {
+		return ip.String()
+	}
+	return s
+}
+
+// secret is a random part of an address, n bytes of it.
+func secret(n int) string {
+	b := make([]byte, n)
+	rand.Read(b)
+	return base64.RawURLEncoding.EncodeToString(b)
+}
+
+// Sent is what a TV, or several, can fetch: a video as it is or converted, and its subtitles.
+type Sent struct {
+	File    string      // sent as it is
+	Convert *Conversion // or this
+	Subs    string      // a subtitle file, "" for none
+	Cast    bool        // for Cast devices: their web player needs to be let in from another site
+
+	server *Server
+	token  string
+	ended  context.Context // done once it's taken back
+	end    context.CancelFunc
+	done   atomic.Bool
+}
+
+// Send makes something fetchable, at an address of its own.
+func (s *Server) Send(v *Sent) {
+	v.server, v.token = s, secret(12)
+	v.ended, v.end = context.WithCancel(context.Background())
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.sent == nil {
+		s.sent = map[string]*Sent{}
+	}
+	s.sent[v.token] = v
+}
+
+// Back takes it back: its address means nothing from now on, and its conversions end.
+func (v *Sent) Back() {
+	v.server.mu.Lock()
+	delete(v.server.sent, v.token)
+	v.server.mu.Unlock()
+	v.end()
+}
+
+// Done says whether a conversion has been sent to its end.
+func (v *Sent) Done() bool { return v.done.Load() }
+
+// FilePath and StreamPath are what follows the base in the video's address. A conversion starts
+// `at` seconds in, and n makes its address a new one for a TV that keeps what it has fetched.
+func (v *Sent) FilePath() string {
+	return "/file/" + v.token + "/" + py.Quote(v.File[strings.LastIndexByte(v.File, '/')+1:])
+}
+
+func (v *Sent) StreamPath(at, n int) string {
+	ext := "mkv"
+	if v.Convert.MP4 {
+		ext = "mp4"
+	}
+	return fmt.Sprintf("/stream/%s/video.%s?t=%d&n=%d", v.token, ext, at, n)
+}
+
+// SubsPath is where the subtitles are, as srt or vtt. A conversion's start is in the path, so
+// the name still ends in its kind for the TVs that look at it.
+func (v *Sent) SubsPath(ext string, at float64) string {
+	from := ""
+	if at >= 1 {
+		from = "/t" + strconv.Itoa(int(at))
+	}
+	return "/subs/" + v.token + from + "/subtitles." + ext
+}
+
+var mediaMIME = map[string]string{".mp4": "video/mp4", ".m4v": "video/mp4", ".mov": "video/quicktime", ".mkv": "video/x-matroska",
+	".webm": "video/webm", ".ts": "video/mp2t", ".avi": "video/x-msvideo"}
+
+// MIME is a video file's type, by its name.
+func MIME(path string) string {
+	_, ext := py.Splitext(path)
+	if m := mediaMIME[py.Lower(ext)]; m != "" {
+		return m
+	}
+	return "video/mp4"
+}
+
+// Relay gives ffmpeg an address on this computer for each of a link's media; page is the link.
+func (s *Server) Relay(media []Media, page string) ([]string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.inside == nil {
+		inside, err := s.open("127.0.0.1")
+		if err != nil {
+			return nil, err
+		}
+		s.inside = inside
+	}
+	var out []string
+	for _, m := range media {
+		r := newRelay(secret(24), m, page, s.Port)
+		s.relays = append(s.relays, r)
+		out = append(out, r.address("v", m.URL))
+	}
+	s.relays = s.relays[max(0, len(s.relays)-relaysKept):] // the oldest: links long gone
+	return out, nil
+}
+
+// ForgetRelays is for when no link plays, or waits to: their addresses go, and the door to
+// them closes.
+func (s *Server) ForgetRelays() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.relays = nil
+	if s.inside != nil {
+		s.inside()
+		s.inside = nil
+	}
+}
+
+func (s *Server) relay(key string) *relay {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var found *relay
+	for _, r := range s.relays {
+		if subtle.ConstantTimeCompare([]byte(r.key), []byte(key)) == 1 {
+			found = r
+		}
+	}
+	return found
+}
+
+func (s *Server) find(token string) *Sent {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var found *Sent
+	for t, v := range s.sent {
+		if subtle.ConstantTimeCompare([]byte(t), []byte(token)) == 1 {
+			found = v
+		}
+	}
+	return found
+}
+
+func (s *Server) admits(ip string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.tvs[ip] > 0
+}
+
+// traced tells of an answer as it starts.
+type traced struct {
+	http.ResponseWriter
+	answered func(code int)
+}
+
+func (t *traced) WriteHeader(code int) {
+	t.answered(code)
+	t.ResponseWriter.WriteHeader(code)
+}
+
+func (t *traced) Unwrap() http.ResponseWriter { return t.ResponseWriter }
+
+var tokenRe = regexp.MustCompile(`^(/+[^/?]+/+)[^/?]+`)
+
+// withoutToken is an address to log: anyone who read the token could fetch the file while it
+// plays.
+func withoutToken(address string) string { return tokenRe.ReplaceAllString(address, "${1}-") }
+
+var subsAtRe = regexp.MustCompile(`^t([0-9]{1,9})$`)
+
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	from, _, _ := net.SplitHostPort(r.RemoteAddr)
+	from = plainIP(from)
+	path, query, _ := strings.Cut(r.RequestURI, "?")
+	parts := strings.Split(strings.Trim(path, "/"), "/")
+	if s.Debug {
+		w = &traced{w, func(code int) {
+			s.log("", fmt.Sprintf(`%s "%s %s %s" %d - [%s]`, from, r.Method, withoutToken(r.RequestURI), r.Proto, code, r.Header.Get("Range")))
+		}}
+	}
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		webserve.Error(w, r, 501, "Unsupported method ("+py.Repr(r.Method)+")")
+		return
+	}
+	here := from == "127.0.0.1" || from == "::1"
+	if !here && !s.admits(from) {
+		webserve.Error(w, r, 403, "")
+		return
+	}
+	if parts[0] == "relay" {
+		// For ffmpeg, which asks at the address it was given. Any page in a browser here can
+		// reach this port too, under a name of its own that it has pointed at 127.0.0.1
+		if !here || r.Host != "127.0.0.1:"+strconv.Itoa(s.Port) {
+			webserve.Error(w, r, 403, "")
+			return
+		}
+		if len(parts) == 3 {
+			if rel := s.relay(parts[1]); rel != nil {
+				rel.serve(w, r, parts[2], func(name, host string) {
+					s.log("DEBUG", "the link's header "+name+" wasn't sent to "+host+", which refused the request")
+				})
+				return
+			}
+		}
+		webserve.Error(w, r, 404, "")
+		return
+	}
+	var v *Sent
+	if len(parts) > 1 {
+		v = s.find(parts[1])
+	}
+	switch {
+	case v != nil && parts[0] == "file" && v.File != "":
+		webserve.File(w, r, v.File, MIME(v.File), v.captions(r, 0), v.letIn())
+	case v != nil && parts[0] == "subs" && v.Subs != "":
+		v.serveSubs(w, r, path, parts)
+	case v != nil && parts[0] == "stream" && v.Convert != nil:
+		at, ok := 0.0, true
+		if q, _ := url.ParseQuery(query); q.Get("t") != "" {
+			at, ok = py.ParseFloat(q.Get("t"))
+		}
+		if !ok || at < 0 || math.IsInf(at, 0) {
+			webserve.Error(w, r, 404, "")
+			return
+		}
+		v.serveStream(w, r, at)
+	default:
+		webserve.Error(w, r, 404, "")
+	}
+}
+
+// letIn is what a Cast device's web player needs, on the video too when it has subtitles.
+func (v *Sent) letIn() map[string]string {
+	if !v.Cast {
+		return nil
+	}
+	return map[string]string{"Access-Control-Allow-Origin": "*"}
+}
+
+// captions is the subtitles' address for the TV that asks, "" for none.
+func (v *Sent) captions(r *http.Request, at float64) string {
+	if v.Subs == "" {
+		return ""
+	}
+	return "http://" + r.Host + v.SubsPath("srt", at)
+}
+
+func (v *Sent) serveSubs(w http.ResponseWriter, r *http.Request, path string, parts []string) {
+	data, err := os.ReadFile(v.Subs)
+	if err != nil {
+		webserve.Error(w, r, 404, "")
+		return
+	}
+	if len(parts) > 3 { // /subs/<token>/t<seconds>/subtitles.vtt
+		if at := subsAtRe.FindStringSubmatch(parts[2]); at != nil {
+			n, _ := strconv.Atoi(at[1])
+			data = ShiftSubs(data, float64(n))
+		}
+	}
+	h := w.Header()
+	h["Content-Type"] = []string{"text/srt"}
+	if strings.HasSuffix(path, ".vtt") {
+		data = ToVTT(data)
+		h["Content-Type"] = []string{"text/vtt"}
+	}
+	for k, x := range v.letIn() {
+		h[k] = []string{x}
+	}
+	h["Content-Length"] = []string{strconv.Itoa(len(data))}
+	w.WriteHeader(200)
+	if r.Method != http.MethodHead {
+		w.Write(data)
+	}
+}
+
+// serveStream converts the video for this one request, from `at` seconds in, until the TV hangs
+// up or the video is taken back.
+func (v *Sent) serveStream(w http.ResponseWriter, r *http.Request, at float64) {
+	h := w.Header()
+	h["Content-Type"] = []string{"video/x-matroska"}
+	if v.Convert.MP4 {
+		h["Content-Type"] = []string{"video/mp4"}
+	}
+	for k, x := range v.letIn() {
+		h[k] = []string{x}
+	}
+	h["transferMode.dlna.org"] = []string{"Streaming"}
+	h["contentFeatures.dlna.org"] = []string{"DLNA.ORG_OP=00;DLNA.ORG_FLAGS=" + webserve.DLNAFlags}
+	if subs := v.captions(r, at); subs != "" {
+		h["CaptionInfo.sec"] = []string{subs}
+	}
+	// It ends with the connection: no length is known, and a TV's player may not know chunks
+	h["Connection"], h["Transfer-Encoding"] = []string{"close"}, []string{"identity"}
+	w.WriteHeader(200)
+	if r.Method == http.MethodHead {
+		return
+	}
+	out := http.NewResponseController(w)
+	out.Flush() // the TV has its headers before ffmpeg has anything
+	// Not the request's context: that's done as soon as a TV shuts its side of the connection
+	// for writing, which one that still reads may do
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	defer context.AfterFunc(v.ended, func() {
+		stop()
+		out.SetWriteDeadline(time.Now()) // a TV that has stopped reading holds nothing up
+	})()
+	log := v.server.log
+	wrote, err := v.Convert.stream(ctx, w, at, false, log)
+	var failed *exec.ExitError
+	if wrote == 0 && v.Convert.Fallback != nil && errors.As(err, &failed) {
+		// The graphics card's encoder refused this video before anything came out of it
+		log("WARN", "hardware encode produced no output; falling back to libx264")
+		wrote, err = v.Convert.stream(ctx, w, at, true, log)
+	}
+	if v.server.Debug {
+		how := "ffmpeg ended"
+		if errors.Is(err, errHungUp) {
+			how = "the TV hung up"
+		}
+		log("INFO", fmt.Sprintf("stream ended: %d bytes sent, %s", wrote, how))
+	}
+	if err == nil {
+		v.done.Store(true)
+	}
+}
+
+var errHungUp = errors.New("the TV hung up")
+
+// stream runs ffmpeg once, its output going to w, and says how much it wrote. There's no error
+// when ffmpeg got to the end of the video. Stopped by ctx, or by w failing (errHungUp), ffmpeg
+// is killed, and it has gone when this returns.
+func (c *Conversion) stream(ctx context.Context, w http.ResponseWriter, at float64, onCPU bool, log func(level, line string)) (wrote int64, err error) {
+	ctx, stop := context.WithCancelCause(ctx)
+	defer stop(nil)
+	cmd := exec.CommandContext(ctx, "ffmpeg", c.Args(at, onCPU)...)
+	cmd.WaitDelay = time.Second
+	said := &tail{}
+	cmd.Stderr = said
+	made, err := cmd.StdoutPipe()
+	if err == nil {
+		err = cmd.Start()
+	}
+	if err != nil {
+		log("WARN", "ffmpeg can't run")
+		return 0, err
+	}
+	out, chunk := http.NewResponseController(w), make([]byte, 1<<16)
+	for {
+		n, rerr := made.Read(chunk)
+		if n > 0 {
+			m, werr := w.Write(chunk[:n])
+			wrote += int64(m)
+			if werr == nil {
+				werr = out.Flush()
+			}
+			if werr != nil {
+				stop(errHungUp)
+				break
+			}
+		}
+		if rerr != nil {
+			break
+		}
+	}
+	err = cmd.Wait()
+	if ctx.Err() != nil {
+		return wrote, context.Cause(ctx)
+	}
+	if errors.Is(err, exec.ErrWaitDelay) { // it ended well; a child of its own hadn't
+		err = nil
+	}
+	if line := said.line(); err != nil && line != "" {
+		log("", "ffmpeg: "+line)
+	}
+	return wrote, err
+}
+
+// tail keeps the end of what's written to it: ffmpeg says last why it failed, and can say a
+// great deal before.
+type tail struct {
+	mu  sync.Mutex
+	buf []byte
+}
+
+func (t *tail) Write(p []byte) (int, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.buf = append(t.buf, p...)
+	t.buf = t.buf[max(0, len(t.buf)-1<<16):]
+	return len(p), nil
+}
+
+// line is the last one that says something.
+func (t *tail) line() string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	lines := strings.Split(py.Strip(py.DecodeIgnore(t.buf)), "\n")
+	return py.Strip(lines[len(lines)-1])
+}

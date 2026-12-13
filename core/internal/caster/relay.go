@@ -1,0 +1,403 @@
+package caster
+
+import (
+	"bytes"
+	"container/list"
+	"context"
+	"errors"
+	"io"
+	"net/http"
+	"net/url"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/urlopen"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/webserve"
+)
+
+const (
+	relaysKept  = 8        // links (each video and its sound is one) the relay still serves
+	playlistMax = 8 << 20  // bytes of an HLS playlist the relay rewrites
+	refsKept    = 20000    // a live stream's playlist names new segments for as long as it plays
+	refMax      = 4096     // the longest address taken from a playlist (a hostile one could be MBs)
+	refsBytes   = 16 << 20 // and all the addresses kept, together
+)
+
+// relay is a link's media as ffmpeg on this computer reads it, at
+// http://127.0.0.1:PORT/relay/<key>/v. Any program here can read a command line, and a link (or
+// the address yt-dlp finds for it, or its headers) may carry a token, so ffmpeg is given only
+// this address; the key is random, and forgotten a few links later (relaysKept). Range requests
+// pass through, so ffmpeg can seek. An HLS playlist's own addresses (variants, segments, keys)
+// come back rewritten to /relay/<key>/<n>, so they go through here too.
+type relay struct {
+	key     string
+	url     string
+	headers []header
+	homes   []*url.URL // the link's headers may go there: where the media is, and the page the user gave
+	port    int
+
+	mu       sync.Mutex
+	refs     map[string]*list.Element // n -> ref
+	ids      map[string]*list.Element // its address -> the same
+	order    *list.List               // the refs, the longest unnamed first
+	next     int
+	refBytes int
+	limits   [2]int // refsKept and refsBytes
+}
+
+type header struct{ name, value string }
+
+type ref struct{ n, url string }
+
+func newRelay(key string, m Media, page string, port int) *relay {
+	r := &relay{key: key, url: m.URL, port: port, refs: map[string]*list.Element{}, ids: map[string]*list.Element{},
+		order: list.New(), limits: [2]int{refsKept, refsBytes}}
+	for _, u := range []string{m.URL, page} {
+		if home, err := url.Parse(u); err == nil && IsURL(u) {
+			r.homes = append(r.homes, home)
+		}
+	}
+	if m.Headers != nil {
+		for _, k := range m.Headers.Keys {
+			r.headers = append(r.headers, header{k, py.Str(m.Headers.Vals[k])})
+		}
+	}
+	return r
+}
+
+// address is where ffmpeg reads what stands for n.
+func (r *relay) address(n, url string) string {
+	return "http://127.0.0.1:" + strconv.Itoa(r.port) + "/relay/" + r.key + "/" + n + mediaExt(url)
+}
+
+var mediaExtRe = regexp.MustCompile(`^\.[A-Za-z0-9]{1,8}$`)
+
+// mediaExt is an address's extension (.m3u8, .ts, ...): ffmpeg goes by it to read HLS at all.
+func mediaExt(url string) string {
+	u, err := py.SplitURL(url)
+	if err != nil {
+		return ""
+	}
+	_, ext := py.Splitext(u.Path)
+	if !mediaExtRe.MatchString(ext) {
+		return ""
+	}
+	return ext
+}
+
+// lookup is the address that /relay/<key>/<name> stands for, or "".
+func (r *relay) lookup(name string) string {
+	n, _, _ := strings.Cut(name, ".")
+	if n == "v" {
+		return r.url
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if e := r.refs[n]; e != nil {
+		return e.Value.(*ref).url
+	}
+	return ""
+}
+
+// everywhere says whether a link's header goes to every server: what a media server may need,
+// and what says nothing of who asks. (The relay's own Range and Accept-Encoding go too.)
+func everywhere(name string) bool {
+	switch n := strings.ToLower(name); n {
+	case "user-agent", "referer", "origin", "range":
+		return true
+	default:
+		return strings.HasPrefix(n, "accept")
+	}
+}
+
+// home says whether the link's other headers may go to an address: the host of the media or of
+// the page it's from, exactly, the port too. The one other place is the same host's HTTPS when
+// that was HTTP, both on their usual ports: the same computer, on a safer line. Never HTTP when
+// the media or the page was HTTPS.
+func (r *relay) home(to *url.URL) bool {
+	here := false
+	for _, h := range r.homes {
+		if h.Scheme == "https" && to.Scheme == "http" {
+			return false
+		}
+		same := strings.EqualFold(h.Hostname(), to.Hostname()) && h.Hostname() != ""
+		upwards := h.Scheme == "http" && to.Scheme == "https" && portOf(h) == "80" && portOf(to) == "443"
+		here = here || same && (portOf(h) == portOf(to) || upwards)
+	}
+	return here
+}
+
+func portOf(u *url.URL) string {
+	if p := u.Port(); p != "" {
+		return p
+	}
+	if u.Scheme == "https" {
+		return "443"
+	}
+	return "80"
+}
+
+// headersFor are the link's headers for one address, and the names of those held back from it.
+func (r *relay) headersFor(to *url.URL) (http.Header, []string) {
+	out, held, home := http.Header{}, []string(nil), r.home(to)
+	for _, h := range r.headers {
+		switch name := strings.ToLower(h.name); {
+		case name == "accept-encoding", name == "host", name == "content-length", name == "connection", name == "transfer-encoding":
+			// the relay's own business
+		case everywhere(name), home:
+			out[http.CanonicalHeaderKey(h.name)] = []string{h.value}
+		default:
+			held = append(held, h.name)
+		}
+	}
+	if out["User-Agent"] == nil {
+		out["User-Agent"] = []string{"Python-urllib/3"} // as cast's was, rather than Go's
+	}
+	// Never a compressed answer: nothing here decodes it, and neither the playlist's rewriting
+	// nor ffmpeg (told nothing of it) could read it
+	out["Accept-Encoding"] = []string{"identity"}
+	return out, held
+}
+
+// relayClient fetches for the relay, 30 s at most for each step; the relay follows redirects
+// itself, as each needs its own headers.
+var relayClient = func() *http.Client {
+	c := urlopen.Client(30 * time.Second)
+	c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	c.Transport.(*http.Transport).DisableCompression = true
+	return c
+}()
+
+// statusError is an answer that isn't the media.
+type statusError int
+
+func (e statusError) Error() string { return "HTTP " + strconv.Itoa(int(e)) }
+
+var errBadUpstream = statusError(http.StatusBadGateway)
+
+// fetch asks for an address, following its redirects, to the web only. held is told of each
+// header held back from a server that then refused.
+func (r *relay) fetch(ctx context.Context, method, address, byteRange string, held func(name, host string)) (*http.Response, error) {
+	for range 11 {
+		u, err := url.Parse(address)
+		if err != nil || !IsURL(address) || u.Host == "" {
+			return nil, errBadUpstream
+		}
+		req, err := http.NewRequestWithContext(ctx, method, address, nil)
+		if err != nil {
+			return nil, errBadUpstream
+		}
+		var kept []string
+		req.Header, kept = r.headersFor(u)
+		if byteRange != "" {
+			req.Header["Range"] = []string{byteRange}
+		}
+		resp, err := relayClient.Do(req)
+		if err != nil {
+			return nil, errBadUpstream
+		}
+		switch code := resp.StatusCode; {
+		case code >= 200 && code < 300:
+			return resp, nil
+		case slices.Contains([]int{301, 302, 303, 307, 308}, code) && resp.Header.Get("Location") != "":
+			resp.Body.Close()
+			if address, err = py.Join(address, resp.Header.Get("Location")); err != nil {
+				return nil, errBadUpstream
+			}
+		default:
+			resp.Body.Close()
+			if code == 401 || code == 403 {
+				for _, name := range kept {
+					held(name, u.Host)
+				}
+			}
+			if code >= 400 && code < 600 {
+				return nil, statusError(code)
+			}
+			return nil, errBadUpstream
+		}
+	}
+	return nil, errBadUpstream // round and round
+}
+
+func isPlaylist(contentType, address string) bool {
+	if strings.Contains(strings.ToLower(contentType), "mpegurl") {
+		return true
+	}
+	u, err := py.SplitURL(address)
+	path := strings.ToLower(u.Path)
+	return err == nil && (strings.HasSuffix(path, ".m3u8") || strings.HasSuffix(path, ".m3u"))
+}
+
+// serve answers ffmpeg's request for what `name` stands for.
+func (r *relay) serve(w http.ResponseWriter, req *http.Request, name string, held func(name, host string)) {
+	fail := func(err error) {
+		var code statusError
+		if !errors.As(err, &code) {
+			code = errBadUpstream
+		}
+		webserve.Error(w, req, int(code), "")
+	}
+	address := r.lookup(name)
+	if address == "" {
+		webserve.Error(w, req, 404, "")
+		return
+	}
+	// A playlist is rewritten whole, so a part of one is never asked for
+	want := req.Header.Get("Range")
+	if isPlaylist("", address) {
+		want = ""
+	}
+	resp, err := r.fetch(req.Context(), req.Method, address, want, held)
+	if err == nil && want != "" && resp.StatusCode == http.StatusPartialContent &&
+		isPlaylist(resp.Header.Get("Content-Type"), resp.Request.URL.String()) {
+		resp.Body.Close() // a playlist after all (by its type): the whole of it
+		resp, err = r.fetch(req.Context(), req.Method, address, "", held)
+	}
+	if err != nil {
+		fail(err)
+		return
+	}
+	defer resp.Body.Close()
+	from := resp.Request.URL.String()
+	h := w.Header()
+	playlist := isPlaylist(resp.Header.Get("Content-Type"), from)
+	for _, k := range []string{"Content-Type", "Content-Length", "Content-Range", "Accept-Ranges"} {
+		if v := resp.Header.Get(k); v != "" && (k == "Content-Type" || !playlist) {
+			h[k] = []string{v}
+		}
+	}
+	if h["Content-Type"] == nil {
+		h["Content-Type"] = nil // none was said: Go mustn't guess one
+	}
+	h["Connection"] = []string{"close"}
+	if !playlist || req.Method == http.MethodHead {
+		if h["Content-Length"] == nil {
+			h["Transfer-Encoding"] = []string{"identity"} // it ends with the connection
+		}
+		w.WriteHeader(resp.StatusCode)
+		if req.Method == http.MethodHead {
+			return
+		}
+		io.Copy(w, resp.Body) // until ffmpeg hangs up (a seek, or the end), or the server does
+		return
+	}
+	// Too long, or cut short (ended before the length it said): never sent as if whole
+	data, err := io.ReadAll(io.LimitReader(resp.Body, playlistMax+1))
+	if err != nil || len(data) > playlistMax {
+		h["Content-Type"] = nil
+		fail(errBadUpstream)
+		return
+	}
+	if bytes.HasPrefix(bytes.TrimLeft(data, "\xef\xbb\xbf \r\n\t"), []byte("#EXTM3U")) {
+		text, err := r.rewrite(py.DecodeReplace(data), from)
+		if err != nil {
+			fail(err)
+			return
+		}
+		data = []byte(text)
+	}
+	h["Content-Length"] = []string{strconv.Itoa(len(data))}
+	w.WriteHeader(http.StatusOK)
+	w.Write(data)
+}
+
+var uriRe = regexp.MustCompile(`URI="([^"]*)"`)
+
+// rewrite is an HLS playlist with each address in it (a line, or a tag's URI="...") made
+// absolute and pointed at this relay. Every entry is checked before any is kept, so a playlist
+// that's refused leaves the relay's addresses as they were.
+func (r *relay) rewrite(text, base string) (string, error) {
+	var found []string
+	var err error
+	// resolve is the absolute address an entry stands for, or "" to leave it as it is.
+	resolve := func(entry string) string {
+		u, jerr := py.Join(base, py.Strip(entry))
+		if jerr != nil { // a malformed address ("http://[x"): left for ffmpeg to fail on
+			return ""
+		}
+		if len(u) > refMax { // refused whole: not kept (memory), and not left for ffmpeg to
+			err = errBadUpstream // fetch without the relay
+		}
+		if !IsURL(u) { // data:, skd: ... stay as they are
+			return ""
+		}
+		return u
+	}
+	each := func(via func(string) string) string {
+		lines := py.SplitLines(text)
+		for i, l := range lines {
+			switch t := py.Strip(l); {
+			case t == "":
+			case !strings.HasPrefix(t, "#"):
+				lines[i] = via(t)
+			case strings.Contains(t, `URI="`):
+				lines[i] = uriRe.ReplaceAllStringFunc(l, func(m string) string {
+					return `URI="` + via(m[len(`URI="`):len(m)-1]) + `"`
+				})
+			}
+		}
+		return strings.Join(lines, "\n") + "\n"
+	}
+	each(func(entry string) string {
+		if u := resolve(entry); u != "" {
+			found = append(found, u)
+		}
+		return entry
+	})
+	if err != nil {
+		return "", err
+	}
+	names, err := r.refsFor(found)
+	if err != nil {
+		return "", err
+	}
+	return each(func(entry string) string {
+		if to := names[resolve(entry)]; to != "" {
+			return to
+		}
+		return entry
+	}), nil
+}
+
+// refsFor are the relay's addresses for a playlist's entries, all kept until newer ones push
+// them out. A playlist naming more than the relay keeps is refused whole, never served with
+// addresses already gone.
+func (r *relay) refsFor(urls []string) (map[string]string, error) {
+	names, size := map[string]string{}, 0
+	for _, u := range urls {
+		if _, ok := names[u]; !ok {
+			names[u] = ""
+			size += len(u)
+		}
+	}
+	if len(names) > r.limits[0] || size > r.limits[1] {
+		return nil, errBadUpstream
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, u := range urls {
+		e := r.ids[u]
+		if e == nil {
+			e = r.order.PushBack(&ref{strconv.Itoa(r.next), u})
+			r.next++
+			r.ids[u], r.refs[e.Value.(*ref).n] = e, e
+			r.refBytes += len(u)
+		} else {
+			r.order.MoveToBack(e) // named again: now among the newest, kept the longest
+		}
+		names[u] = r.address(e.Value.(*ref).n, u)
+	}
+	for r.order.Len() > r.limits[0] || r.refBytes > r.limits[1] && r.order.Len() > 1 {
+		old := r.order.Remove(r.order.Front()).(*ref) // the oldest: never one of these
+		delete(r.refs, old.n)
+		delete(r.ids, old.url)
+		r.refBytes -= len(old.url)
+	}
+	return names, nil
+}
