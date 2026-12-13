@@ -125,9 +125,7 @@ func TestDeadlineWaitingToSend(t *testing.T) {
 // answer answers the request in m as the device would: its volume level is the requestId,
 // so each request can tell its own answer.
 func answer(c *Conn, m Message) {
-	var p Payload
-	json.Unmarshal([]byte(m.Payload), &p)
-	id := requestID(p)
+	id := requestID(parsePayload(m.Payload))
 	c.handle(Message{Source: Platform, Dest: Sender, Namespace: NSReceiver,
 		Payload: fmt.Sprintf(`{"type":"RECEIVER_STATUS","requestId":%d,"status":{"volume":{"level":%d}}}`, id, id)})
 }
@@ -314,5 +312,95 @@ func TestEmptyMediaStatus(t *testing.T) {
 	say(`{"type":"MEDIA_STATUS","status":[]}`)
 	if ms, _ := c.Media("app"); !ms.HasSession || ms.SessionID != 7 || ms.PlayerState != "PLAYING" {
 		t.Errorf("after an empty status: %+v", ms)
+	}
+}
+
+// Each field of a media status as pychromecast keeps it: what an update leaves out stays, a
+// null clears it, and a number keeps whether it was written whole.
+func TestMediaStatusFields(t *testing.T) {
+	c, _ := piped(t)
+	say := func(status string) MediaStatus {
+		c.handle(Message{Source: "app", Dest: Sender, Namespace: NSMedia, Payload: `{"type":"MEDIA_STATUS","status":[` + status + `]}`})
+		ms, _ := c.Media("app")
+		ms.Updated = time.Time{}
+		return ms
+	}
+	full := MediaStatus{HasSession: true, SessionID: 3, PlayerState: "PLAYING", CurrentTime: Number{30, true},
+		Duration: Number{600.5, false}, ContentID: "a", ContentType: "video/mp4", StreamType: "BUFFERED", PlaybackRate: 1}
+	if got := say(`{"mediaSessionId":3,"playerState":"PLAYING","currentTime":30,"media":{"contentId":"a","contentType":"video/mp4","streamType":"BUFFERED","duration":600.5}}`); got != full {
+		t.Errorf("all of it: %+v", got)
+	}
+	want := full
+	want.PlayerState, want.IdleReason = "IDLE", "FINISHED"
+	if got := say(`{"playerState":"IDLE","idleReason":"FINISHED","media":{}}`); got != want {
+		t.Errorf("some of it: %+v", got)
+	}
+	if got := say(`{"playerState":7,"currentTime":"x","media":{"contentId":7,"duration":[]},"mediaSessionId":"x","playbackRate":null}`); got.PlayerState != "IDLE" ||
+		got.CurrentTime != full.CurrentTime || got.ContentID != "a" || got.Duration != full.Duration || !got.HasSession || got.PlaybackRate != 1 {
+		t.Errorf("of the wrong kind: %+v", got)
+	}
+	want = MediaStatus{PlaybackRate: 2}
+	if got := say(`{"playerState":null,"currentTime":null,"mediaSessionId":null,"playbackRate":2,"extendedStatus":{"media":{"contentId":null,"contentType":null,"streamType":null,"duration":null}}}`); got != want {
+		t.Errorf("nulls: %+v", got)
+	}
+}
+
+// What an app said is over once another app is on the device, the same one starts again (a
+// new session on the same transport), or it says it's closing.
+func TestMediaGoesWithItsApp(t *testing.T) {
+	status := func(session, transport string) string {
+		return `{"type":"RECEIVER_STATUS","status":{"applications":[{"appId":"X","sessionId":"` + session + `","transportId":"` + transport + `"}]}}`
+	}
+	for name, m := range map[string]Message{
+		"another app":   {Source: Platform, Namespace: NSReceiver, Payload: status("s2", "other")},
+		"started again": {Source: Platform, Namespace: NSReceiver, Payload: status("s2", "app")},
+		"no app":        {Source: Platform, Namespace: NSReceiver, Payload: `{"type":"RECEIVER_STATUS","status":{}}`},
+		"closed":        {Source: "app", Namespace: NSConnection, Payload: `{"type":"CLOSE"}`},
+	} {
+		c, _ := piped(t)
+		c.handle(Message{Source: Platform, Namespace: NSReceiver, Payload: status("s1", "app")})
+		c.handle(Message{Source: "app", Namespace: NSMedia, Payload: `{"type":"MEDIA_STATUS","status":[{"mediaSessionId":7}]}`})
+		c.connected["app"] = true
+		c.handle(Message{Source: Platform, Namespace: NSReceiver, Payload: status("s1", "app")}) // the same: kept
+		if ms, _ := c.Media("app"); !ms.HasSession || !c.connected["app"] {
+			t.Errorf("%s: gone before it", name)
+		}
+		c.handle(m)
+		if _, known := c.Media("app"); known || c.connected["app"] {
+			t.Errorf("%s: still kept", name)
+		}
+	}
+}
+
+// Text after a payload's object makes it no payload, as json.loads has it.
+func TestPayloadWithMoreAfterIt(t *testing.T) {
+	for text, ok := range map[string]bool{`{"type":"x"}`: true, ` {"type":"x"} `: true, `{"type":"x"}}`: false,
+		`{"type":"x"} {}`: false, `[1]`: false, `null`: false, ``: false} {
+		if got := parsePayload(text) != nil; got != ok {
+			t.Errorf("%q: %v", text, got)
+		}
+	}
+}
+
+// An answer that came just before the connection closed, or the wait ended, is the answer.
+func TestAnswerThenClosed(t *testing.T) {
+	for range 200 {
+		for _, end := range []string{"closed", "cancelled"} {
+			c, _ := piped(t)
+			ctx, cancel := context.WithCancel(context.Background())
+			_, err := c.Await(ctx, time.Second, func(Message, Payload) bool { return true }, func(context.Context) error {
+				c.handle(Message{Source: "app", Namespace: NSMedia, Payload: `{"type":"MEDIA_STATUS"}`})
+				if end == "closed" {
+					c.shut(ErrClosed)
+				} else {
+					cancel()
+				}
+				return nil
+			})
+			cancel()
+			if err != nil {
+				t.Fatalf("%s: %v", end, err)
+			}
+		}
 	}
 }

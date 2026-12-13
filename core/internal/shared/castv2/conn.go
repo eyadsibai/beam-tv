@@ -6,8 +6,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
@@ -87,6 +89,8 @@ type Conn struct {
 	connected map[string]bool         // the destinations a CONNECT went to
 	receiver  *ReceiverStatus         // the latest RECEIVER_STATUS, nil until the first
 	media     map[string]*MediaStatus // by transport
+	following bool                    // Follow was asked for
+	followed  string                  // the app it last followed: its transport and session
 	lastHeard time.Time
 	err       error // why it closed, once it has
 
@@ -234,15 +238,20 @@ func (c *Conn) put(data []byte) error {
 	return nil
 }
 
+// newID is the next requestId.
+func (c *Conn) newID() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.nextID++
+	return c.nextID
+}
+
 // Request sends payload to dest in namespace ns with the next requestId, and returns the
 // device's answer to it (any message carrying that requestId, a refusal too). It waits
 // RequestTimeout at most (and for ctx): then a TimeoutError. A connection that closes
 // first is ErrClosed.
 func (c *Conn) Request(ctx context.Context, dest, ns string, payload Payload) (Payload, error) {
-	c.mu.Lock()
-	c.nextID++
-	id := c.nextID
-	c.mu.Unlock()
+	id := c.newID()
 	p := make(Payload, len(payload)+1)
 	for k, v := range payload {
 		p[k] = v
@@ -283,13 +292,20 @@ func (c *Conn) Await(ctx context.Context, wait time.Duration, match func(Message
 			return nil, ended(err)
 		}
 	}
+	var err error
 	select {
 	case p := <-w.got:
 		return p, nil
 	case <-ctx.Done():
-		return nil, ended(ctx.Err())
+		err = ended(ctx.Err())
 	case <-c.done:
-		return nil, c.closedErr()
+		err = c.closedErr()
+	}
+	select {
+	case p := <-w.got: // it came all the same, just before
+		return p, nil
+	default:
+		return nil, err
 	}
 }
 
@@ -307,13 +323,8 @@ func (c *Conn) drop(w *waiter) {
 // requestID is a payload's requestId, 0 when it has none (an update the device sent of
 // its own accord).
 func requestID(p Payload) int {
-	switch v := p["requestId"].(type) {
-	case float64:
-		return int(v)
-	case int:
-		return v
-	}
-	return 0
+	n, _ := number(p["requestId"])
+	return int(n.Value)
 }
 
 // read reads the device's messages until the connection ends.
@@ -334,13 +345,28 @@ func (c *Conn) read() {
 	}
 }
 
+// parsePayload is a message's JSON payload, its numbers as they were written (json.Number),
+// nil when it isn't an object.
+func parsePayload(text string) Payload {
+	d := json.NewDecoder(strings.NewReader(text))
+	d.UseNumber()
+	var p Payload
+	if err := d.Decode(&p); err != nil {
+		return nil
+	}
+	if _, err := d.Token(); err != io.EOF { // something after it
+		return nil
+	}
+	return p
+}
+
 // handle takes one message from the device.
 func (c *Conn) handle(m Message) {
 	if m.PayloadType != String {
 		return
 	}
-	var p Payload
-	if err := json.Unmarshal([]byte(m.Payload), &p); err != nil || p == nil {
+	p := parsePayload(m.Payload)
+	if p == nil {
 		return
 	}
 	switch m.Namespace {
@@ -357,6 +383,7 @@ func (c *Conn) handle(m Message) {
 			}
 			c.mu.Lock()
 			delete(c.connected, m.Source) // the app went: CONNECT again to reach its next one
+			delete(c.media, m.Source)
 			c.mu.Unlock()
 		}
 		return
@@ -364,15 +391,22 @@ func (c *Conn) handle(m Message) {
 		if Type(p) == "RECEIVER_STATUS" {
 			st := parseReceiverStatus(p)
 			c.mu.Lock()
+			old := c.receiver
 			c.receiver = &st
+			// Another app, or the same one started again: what the last one said is over
+			if old != nil && (old.TransportID != st.TransportID || old.SessionID != st.SessionID) {
+				delete(c.connected, old.TransportID)
+				delete(c.media, old.TransportID)
+			}
 			c.mu.Unlock()
+			c.follow(st)
 		}
 	case NSMedia:
 		if Type(p) == "MEDIA_STATUS" {
 			c.mu.Lock()
 			ms := c.media[m.Source]
 			if ms == nil {
-				ms = &MediaStatus{}
+				ms = &MediaStatus{PlaybackRate: 1}
 				c.media[m.Source] = ms
 			}
 			ms.update(p)

@@ -42,10 +42,9 @@ func obj(p Payload, k string) Payload {
 func parseReceiverStatus(p Payload) ReceiverStatus {
 	st := obj(p, "status")
 	vol := obj(st, "volume")
-	s := ReceiverStatus{Level: 1}
-	if l, ok := vol["level"].(float64); ok {
-		s.Level = l
-	}
+	level := Number{Value: 1}
+	set(&level, vol, "level", number)
+	s := ReceiverStatus{Level: level.Value}
 	s.Muted, _ = vol["muted"].(bool)
 	apps, _ := st["applications"].([]any)
 	if len(apps) > 0 {
@@ -105,12 +104,16 @@ func (c *Conn) GetStatus(ctx context.Context) (ReceiverStatus, error) {
 }
 
 // Launch starts the app appID on the device (when it isn't on it already) and returns
-// the status the device answers with, the app's transport in it.
+// the status the device answers with, the app's transport in it. A launch the device
+// cancelled (another app was closing, say) is asked for once more, as pychromecast did.
 func (c *Conn) Launch(ctx context.Context, appID string) (ReceiverStatus, error) {
 	if st := c.Receiver(); launched(st, appID) {
 		return st, nil
 	}
 	st, err := c.receiverRequest(ctx, Payload{"type": "LAUNCH", "appId": appID})
+	if re, ok := err.(RefusedError); ok && re.Type == "LAUNCH_ERROR" && re.Reason == "CANCELLED" {
+		st, err = c.receiverRequest(ctx, Payload{"type": "LAUNCH", "appId": appID})
+	}
 	if err != nil || launched(st, appID) {
 		return st, err
 	}
