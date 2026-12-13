@@ -138,7 +138,7 @@ jobs:
           # ...and runs lgtv, samsungtv and androidtv with uv offline: their libraries go in the cache
           # first, with chromecast.py's (pychromecast), which the Cast contract tests run
           for s in .local/bin/lgtv .local/bin/samsungtv .local/bin/androidtv .local/share/beam/chromecast.py; do uv sync -q --script "$s"; done
-          python3 -B .github/test-shards.py run unit-linux ${{ matrix.shard }}/4 -v
+          python3 -B .github/test-shards.py run unit-linux job:${{ strategy.job-index }}/${{ strategy.job-total }} -v
 
   # The contract tests against beam-core, strict, beside the unit shards
   contract-go:
@@ -187,7 +187,8 @@ jobs:
 
   # The contract suite twice at once on one machine, as parallel worktrees run it: each
   # simulator and stub has an address of its own, so neither run takes the other's ports
-  # (#143). In two shards, each run twice at once, beside the other jobs.
+  # (#143). In two shards, each run twice at once, beside the other jobs: a shard's modules
+  # still run alongside themselves, but modules in different shards no longer run together.
   contract-twice:
     name: contract-twice (${{ matrix.shard }}/2)
     runs-on: ubuntu-24.04
@@ -222,8 +223,8 @@ jobs:
           BEAM_CONTRACT_STRICT: "1"
         run: |
           set -m   # job control: a background job keeps SIGINT, which the Ctrl-C tests send
-          python3 -B .github/test-shards.py run contract-twice ${{ matrix.shard }}/2 >"$RUNNER_TEMP/run1.log" 2>&1 & one=$!
-          python3 -B .github/test-shards.py run contract-twice ${{ matrix.shard }}/2 >"$RUNNER_TEMP/run2.log" 2>&1 & two=$!
+          python3 -B .github/test-shards.py run contract-twice job:${{ strategy.job-index }}/${{ strategy.job-total }} >"$RUNNER_TEMP/run1.log" 2>&1 & one=$!
+          python3 -B .github/test-shards.py run contract-twice job:${{ strategy.job-index }}/${{ strategy.job-total }} >"$RUNNER_TEMP/run2.log" 2>&1 & two=$!
           status=0
           wait "$one" || status=1
           wait "$two" || status=1
@@ -359,7 +360,7 @@ jobs:
         run: brew install bash jq
 
       - name: Unit tests
-        run: python3 -B .github/test-shards.py run unit-macos ${{ matrix.shard }}/3 -v
+        run: python3 -B .github/test-shards.py run unit-macos job:${{ strategy.job-index }}/${{ strategy.job-total }} -v
 
   macos-contract-go:
     name: macos-contract-go (${{ matrix.shard }}/2)
@@ -390,33 +391,15 @@ jobs:
           version: ${{ steps.tools.outputs.uv }}
 
       - name: Contract tests against beam-core
-        run: BEAM_CONTRACT_STRICT=1 BEAM_IMPL=go python3 -B .github/test-shards.py run contract-go-macos ${{ matrix.shard }}/2 -v
+        run: BEAM_CONTRACT_STRICT=1 BEAM_IMPL=go python3 -B .github/test-shards.py run contract-go-macos job:${{ strategy.job-index }}/${{ strategy.job-total }} -v
 
-  macos-checks:
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: core/go.mod
-          cache: false
-
-      - name: Bash 4+ and jq
-        run: brew install bash jq
-
-      - name: Dev tool versions
-        id: tools
-        run: awk -F'==' '/^[a-z]/ { split($2, v, " "); k = $1; gsub("-", "_", k); print k "=" v[1] }' requirements-dev.txt | tee -a "$GITHUB_OUTPUT"
-
-      - uses: astral-sh/setup-uv@v6
-        with:
-          version: ${{ steps.tools.outputs.uv }}
-
+      # The rest of the macOS checks, in the first shard only: a macOS runner fewer
       - name: macOS app's Shell against real commands
+        if: matrix.shard == 1
         run: macos/test-shell.sh
 
       - name: beam runs
+        if: matrix.shard == 1
         run: |
           export HOME=$(mktemp -d)
           .local/bin/beam help | grep -q 'beam setup'
@@ -427,11 +410,13 @@ jobs:
           BEAM_NO_DISCOVERY=0 python3 -c 'import sys; sys.path.insert(0, ".local/share/beam"); import discover; print(discover.local_networks())'
 
       - name: macOS's own bash gets a clear message
+        if: matrix.shard == 1
         run: |
           out=$(/bin/bash .local/bin/beam help 2>&1) && exit 1
           grep -q 'brew install bash' <<<"$out"
 
       - name: Install script round-trip
+        if: matrix.shard == 1
         run: |
           home=$(mktemp -d)
           HOME=$home ./install.sh
@@ -440,7 +425,7 @@ jobs:
           test -z "$(find "$home" -type l)"
 
   macos:
-    needs: [macos-unit, macos-contract-go, macos-checks]
+    needs: [macos-unit, macos-contract-go]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -448,7 +433,7 @@ jobs:
         env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
-          echo "macos-unit, macos-contract-go, macos-checks: $RESULTS"
+          echo "macos-unit, macos-contract-go: $RESULTS"
           for r in $RESULTS; do [ "$r" = success ] || exit 1; done
 
   # The menu-bar app: built here because SwiftUI only builds on a Mac. The

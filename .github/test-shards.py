@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
 """Split a unittest suite into CI shards by test module.
 
-    python3 -B .github/test-shards.py run SUITE I/N [-v]   run shard I of N (I from 1)
-    python3 -B .github/test-shards.py list SUITE I/N       print that shard's test ids
-    python3 -B .github/test-shards.py check                every suite: each module in exactly one shard
+    python3 -B .github/test-shards.py run SUITE SHARD [-v]   run a shard
+    python3 -B .github/test-shards.py list SUITE SHARD       print its test ids
+    python3 -B .github/test-shards.py check                  check every suite's shards (below)
+
+SHARD is I/N, shard I of N counted from 1, or job:J/T, a matrix job's strategy.job-index and
+strategy.job-total, as CI passes it, so the matrix's real length is what's checked against the
+suite's shard count. A shard with no tests fails.
 
 A suite is what `python3 -m unittest discover -s START` finds, loaded the same way; a shard is
 the tests of some of its modules, in discovery order. Modules go to shards by their seconds in
@@ -11,10 +15,16 @@ a main run (the tables below, from its CI log), heaviest first onto the lightest
 the same on every run. A module that isn't in its table yet (a new test file) still gets a
 shard: it counts as UNLISTED seconds, as do the modules that took a second or less. Re-balance
 by updating the tables from a main run's log.
+
+check builds every shard of every suite the way run does, and fails if their tests together
+aren't exactly one discover's (a test in no shard, or in two), if a shard is empty, or if
+ci.yml doesn't run each suite with its matrix's job index and total.
 """
 
-import sys
+import collections
 import os
+import re
+import sys
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -67,16 +77,18 @@ def leaves(suite):
 
 
 def module_of(test):
-    # A module that fails to import is a stand-in test named after the module
-    if isinstance(test, unittest.loader._FailedTest):
+    # A module that fails to import, or raises SkipTest as it does, is a stand-in test named
+    # after the module, of a class unittest.loader makes
+    if type(test).__module__ == "unittest.loader":
         return test._testMethodName
     return type(test).__module__
 
 
 def discover(start):
-    # As `python3 -m unittest discover -s START` run from the checkout: the checkout first on
-    # sys.path (where -m puts it), START added by discover itself
-    sys.path[0] = os.getcwd()
+    # As `python3 -m unittest discover -s START` run from the checkout: the checkout on sys.path
+    # (where -m puts it), START added by discover itself
+    if ROOT not in sys.path:
+        sys.path.insert(0, ROOT)
     return unittest.TestLoader().discover(os.path.join(ROOT, start))
 
 
@@ -108,10 +120,13 @@ def keep(suite, wanted):
 
 
 def parse_shard(name, arg):
+    """Shard index from 0, from I/N (I from 1) or job:J/T (J from 0, as strategy.job-index)."""
     if name not in SUITES:
         sys.exit(f"no suite {name!r}: one of {', '.join(SUITES)}")
-    i, _, n = arg.partition("/")
-    i, n = int(i), int(n)
+    m = re.fullmatch(r"(job:)?(\d+)/(\d+)", arg)
+    if not m:
+        sys.exit(f"shard {arg!r}: I/N or job:J/T")
+    i, n = int(m[2]) + (1 if m[1] else 0), int(m[3])
     if n != SUITES[name][1]:
         sys.exit(f"{name} has {SUITES[name][1]} shards in {__file__}, not {n}: change both together")
     if not 1 <= i <= n:
@@ -120,35 +135,49 @@ def parse_shard(name, arg):
 
 
 def shard_suite(name, arg):
+    """The shard's suite, or None (said on stderr) when it has no tests."""
     index = parse_shard(name, arg)
     suite = discover(SUITES[name][0])
     where, modules = shard_of(name, suite)
     wanted = {m for m in modules if where[m] == index}
     print(f"{name} shard {arg}: {' '.join(sorted(wanted)) or 'no modules'}", file=sys.stderr, flush=True)
-    return keep(suite, wanted)
+    sub = keep(suite, wanted)
+    if not sub.countTestCases():
+        print(f"{name} shard {arg} has no tests", file=sys.stderr)
+        return None
+    return sub
 
 
 def check():
     bad = False
+    workflow = open(os.path.join(ROOT, ".github", "workflows", "ci.yml")).read()
+    matrix_arg = "job:${{ strategy.job-index }}/${{ strategy.job-total }}"
+    runs = re.findall(r"test-shards\.py run (\S+) (" + re.escape(matrix_arg) + r"|\S+)", workflow)
+    for name, arg in runs:
+        if name not in SUITES or arg != matrix_arg:
+            print(f"ci.yml runs {name} {arg}: it must be a suite here, with {matrix_arg}")
+            bad = True
+    for name in sorted(set(SUITES) - {n for n, _ in runs}):
+        print(f"ci.yml doesn't run {name}")
+        bad = True
     for name, (start, shards, _) in SUITES.items():
-        suite = discover(start)
-        all_ids = [t.id() for t in leaves(suite)]
-        modules = {module_of(t) for t in leaves(suite)}
-        where, _ = shard_of(name, suite)
-        counts = {m: 0 for m in modules}
-        shard_ids = []
-        for i in range(shards):
-            sub = keep(suite, {m for m in modules if where[m] == i})
-            for t in leaves(sub):
-                shard_ids.append(t.id())
-            for m in {module_of(t) for t in leaves(sub)}:
-                counts[m] += 1
-        missing = sorted(m for m, c in counts.items() if c == 0)
-        twice = sorted(m for m, c in counts.items() if c > 1)
-        same = sorted(all_ids) == sorted(shard_ids)
-        print(f"{name}: {len(modules)} modules, {len(all_ids)} tests in {shards} shard(s); "
-              f"in no shard: {missing or 'none'}; in two: {twice or 'none'}; same tests: {same}")
-        bad |= bool(missing or twice or not same)
+        whole = collections.Counter(t.id() for t in leaves(discover(start)))
+        union = collections.Counter()
+        empty = []
+        # Each shard as `run` makes it
+        for i in range(1, shards + 1):
+            sub = shard_suite(name, f"{i}/{shards}")
+            if sub is None:
+                empty.append(i)
+            else:
+                union.update(t.id() for t in leaves(sub))
+        missing = sorted(whole - union)
+        extra = sorted(union - whole)
+        print(f"{name}: {sum(whole.values())} tests, {sum(union.values())} in its {shards} shard(s); "
+              f"in no shard: {len(missing)}; in two or not discovered: {len(extra)}; empty shards: {empty or 'none'}")
+        for t in (missing + extra)[:10]:
+            print(f"  {t}")
+        bad |= bool(missing or extra or empty)
     sys.exit(1 if bad else 0)
 
 
@@ -157,6 +186,8 @@ def main(argv):
         return check()
     if len(argv) >= 3 and argv[0] in ("run", "list"):
         suite = shard_suite(argv[1], argv[2])
+        if suite is None:
+            sys.exit(1)
         if argv[0] == "list":
             for t in leaves(suite):
                 print(t.id())
