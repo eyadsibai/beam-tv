@@ -93,7 +93,7 @@ func useGetent(t *testing.T, body string) (runs func() string) {
 }
 
 const hasDen = `case $3 in
-den.local|DEN.Local.|den|127.1) printf '127.0.0.1       STREAM den\n127.0.0.1       DGRAM  \n127.0.0.1       RAW    \n';;
+den.local|DEN.Local.|den|local|127.1) printf '127.0.0.1       STREAM den\n127.0.0.1       DGRAM  \n127.0.0.1       RAW    \n';;
 two.local) printf '127.0.0.9 STREAM x\n127.0.0.9 DGRAM\n127.0.0.1 STREAM\n';;
 six.local) printf '::1 STREAM x\n';;
 both.local) printf '::1 STREAM x\n127.0.0.1 STREAM x\n';;
@@ -135,13 +135,15 @@ func TestDial(t *testing.T) {
 	}{
 		{"127.0.0.1", "no", "", "", false},
 		{"127.0.0.9", "no", "[Errno 111] Connection refused", "", false},
-		{"indns.test", "no", "", "", true}, // what DNS has never gets to getent
+		{"indns.test", "no", "", "", true},                             // what DNS has never gets to getent
+		{"off.test", "no", "[Errno 111] Connection refused", "", true}, // found, and off
 		{"den.local", "no", "", "ahosts|--|den.local|", false},
 		{"DEN.Local.", "no", "", "ahosts|--|DEN.Local.|", false},
 		{"den.local", "silent", "", "ahosts|--|den.local|", false},
 		{"127.1", "silent", "", "ahosts|--|127.1|", false},
 		{"two.local", "no", "", "ahosts|--|two.local|", false},
 		{"den", "no", "", "ahosts|--|den|", true},
+		{"local", "no", "", "ahosts|--|local|", true}, // a name like any other
 		{"den", "down", "", "ahosts|--|den|", false},
 		{"indns.local", "no", "", "ahosts|--|indns.local|", true}, // only DNS has it
 		{"gone.local", "no", "[Errno -2] Name or service not known", "ahosts|--|gone.local|", true},
@@ -153,7 +155,7 @@ func TestDial(t *testing.T) {
 		{"-x", "no", "[Errno -2] Name or service not known", "ahosts|--|-x|", false},
 	} {
 		t.Run(c.host+" "+c.dns, func(t *testing.T) {
-			d := &dns{mode: c.dns, names: map[string]string{"indns.test": "127.0.0.1", "indns.local": "127.0.0.1"}}
+			d := &dns{mode: c.dns, names: map[string]string{"indns.test": "127.0.0.1", "indns.local": "127.0.0.1", "off.test": "127.0.0.9"}}
 			useDNS(t, d)
 			runs := useGetent(t, hasDen)
 			conn, err := Dialer{Timeout: 5 * time.Second}.DialContext(context.Background(), "tcp", net.JoinHostPort(c.host, port))
@@ -174,7 +176,7 @@ func TestDial(t *testing.T) {
 				}
 				want = strings.Replace(want, "111", "61", 1)
 			}
-			if got != want && !(runtime.GOOS == "darwin" && c.host == "127.0.0.9") { // no such loopback there
+			if got != want && !(runtime.GOOS == "darwin" && (c.host == "127.0.0.9" || c.host == "off.test")) { // no such loopback there
 				t.Errorf("%q, want %q (%v)", got, want, err)
 			}
 			if r := runs(); r != c.getent {
@@ -232,7 +234,7 @@ func TestDeadline(t *testing.T) {
 		}
 		ctx, cancel := context.WithCancel(context.Background())
 		time.AfterFunc(300*time.Millisecond, cancel)
-		if _, err = LookupIPAddr(ctx, host); err == nil || host == "den.local" && (!errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)) {
+		if _, err = LookupIPAddr(ctx, host); err == nil || host == "den.local" && (!errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "canceled")) {
 			t.Errorf("%s, cancelled: %v", host, err)
 		}
 		if took := time.Since(start); took > 4*time.Second {
@@ -348,6 +350,9 @@ func TestDialTLS(t *testing.T) {
 		if got := <-names; got != c.want || cfg.ServerName != c.name {
 			t.Errorf("%+v: asked for %q, cfg has %q", c, got, cfg.ServerName)
 		}
+	}
+	if c, err := DialTLS(context.Background(), "tcp", "gone.local:1", &tls.Config{}); err == nil || c != nil {
+		t.Errorf("%v, %v", c, err)
 	}
 	plain := listen(t) // answers and hangs up: no TLS there
 	if c, err := DialTLS(context.Background(), "tcp", "127.0.0.1:"+plain, &tls.Config{InsecureSkipVerify: true}); err == nil || c != nil {

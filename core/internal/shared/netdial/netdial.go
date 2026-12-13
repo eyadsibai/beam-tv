@@ -217,27 +217,15 @@ func ended(ctx context.Context, host string) error {
 // time left, so one that never answers leaves some for the next. The error is the last
 // one's, as Python's create_connection gives it.
 func dialEach(ctx context.Context, network string, ips []net.IPAddr, port string) (net.Conn, error) {
-	if strings.HasSuffix(network, "4") {
-		var v4 []net.IPAddr
-		for _, ip := range ips {
-			if ip.IP.To4() != nil {
-				v4 = append(v4, ip)
-			}
-		}
-		ips = v4
-	}
-	err := error(&net.AddrError{Err: "no suitable address found"})
-	for i, ip := range ips {
-		var conn net.Conn
+	var conn net.Conn
+	var err error
+	for i, ip := range ips { // getent gives one at least
 		d := net.Dialer{}
 		if end, ok := ctx.Deadline(); ok {
-			d.Timeout = max(time.Until(end)/time.Duration(len(ips)-i), time.Millisecond)
+			d.Timeout = time.Until(end) / time.Duration(len(ips)-i)
 		}
 		if conn, err = d.DialContext(ctx, network, net.JoinHostPort(ip.String(), port)); err == nil {
 			return conn, nil
-		}
-		if ctx.Err() != nil {
-			break
 		}
 	}
 	return nil, err

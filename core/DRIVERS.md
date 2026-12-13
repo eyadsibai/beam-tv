@@ -25,6 +25,7 @@ Build only on what's shared, and add to `shared/` whatever a second driver would
 | `shared/apps` | the apps Beam knows by name and their IDs per kind (`Find`, `Known`, `App.IDs`), a copy of `tvapps.py` held equal to it by a test |
 | `shared/term` | the raw terminal for a remote: `Get`, `Set`, `MakeRaw`, `Readable`, `Interruptible` |
 | `shared/ws`, `ws/wstest` | WebSocket client (TLS with self-signed certificates and the RSA suites old TVs need), and a fake server for tests |
+| `shared/netdial` | every connection and name lookup: `Dialer` for `net.Dialer`, `DialTLS` for `tls.Dialer`, `LookupIPAddr`, `ResolveUDP4`. A release has no cgo, and Go alone doesn't find a `.local` name on Linux; a test fails if `net` or `tls` dials anywhere else |
 | `shared/wol`, `shared/discover` | Wake-on-LAN, and BEAM_NO_DISCOVERY's switch: `discover.Off()` turns off mDNS (`discover.MDNS`) and any search for a device Beam wasn't given the address of; `discover.Allowed(addr)` gates broadcasts (`wol.Send` sends only to loopback when it's off). Neither gates a unicast connection to an address that's set up: the driver's own WebSocket and REST, `dlna`'s SSDP and SOAP. A driver that adds a search or a broadcast must check them itself |
 | `shared/pair`, `config.WritePrivate` | `pair.Path(kind, tv, what)` for keys and tokens, written 0600 |
 | `shared/connect`, `shared/previous`, `shared/image` | staggered connect, the "what was on before" store, screenshots |
