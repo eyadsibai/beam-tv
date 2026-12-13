@@ -8,12 +8,15 @@ package contract
 import (
 	"bufio"
 	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -358,5 +361,43 @@ func TestLoopback(t *testing.T) {
 	t.Parallel()
 	if host := Loopback(t, 3000, 3001); onlyLoopback(host) != nil {
 		t.Error(host)
+	}
+}
+
+// A process that another test starts just then must not be left holding a port that Loopback
+// looked at: the simulator would find it taken.
+func TestLoopback_WhileOthersStartPrograms(t *testing.T) {
+	t.Parallel()
+	done := make(chan struct{})
+	var starting sync.WaitGroup
+	for range 4 {
+		starting.Add(1)
+		go func() {
+			defer starting.Done()
+			for {
+				select {
+				case <-done:
+					return
+				default:
+					exec.Command("true").Run()
+				}
+			}
+		}()
+	}
+	defer starting.Wait()
+	defer close(done)
+	if runtime.GOOS != "linux" {
+		Loopback(t, 3000) // one turn's worth: the next is this test's end
+		return
+	}
+	for range 300 {
+		host := Loopback(t, 3000, 3001, 1900)
+		for _, port := range []int{3000, 3001, 1900} {
+			l, err := net.Listen("tcp", net.JoinHostPort(host, strconv.Itoa(port)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			l.Close()
+		}
 	}
 }
