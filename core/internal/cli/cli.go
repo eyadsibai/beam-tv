@@ -618,9 +618,8 @@ func (b *beam) stoppably(ctx context.Context, do func(context.Context) int) int 
 	pipes := make(chan os.Signal, 1) // never read
 	signal.Notify(pipes, syscall.SIGPIPE)
 	defer signal.Stop(pipes)
-	gone := func() { catching.cancel(gotSignal{syscall.SIGPIPE}) }
 	stdout, stderr := b.stdout, b.stderr
-	b.stdout, b.stderr = readerGone{stdout, gone}, readerGone{stderr, gone}
+	b.stdout, b.stderr = readerGone{stdout, catching.gone}, readerGone{stderr, catching.gone}
 	defer func() { b.stdout, b.stderr = stdout, stderr }()
 	code := do(ctx)
 	catching.last()

@@ -190,3 +190,26 @@ func TestAPipeNobodyReads(t *testing.T) {
 		})
 	}
 }
+
+// A write that fails for any other reason is the command's to say, not a reader that has gone.
+func TestAnotherWriteErrorIsntAReaderGone(t *testing.T) {
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	w.Close()
+	b := &beam{stdout: w, stderr: io.Discard}
+	code := b.stoppably(context.Background(), func(ctx context.Context) int {
+		if _, err := b.stdout.Write([]byte("x")); err == nil || errors.Is(err, syscall.EPIPE) {
+			t.Errorf("the write: %v", err)
+		}
+		if ctx.Err() != nil {
+			t.Error("told to stop")
+		}
+		return 7
+	})
+	if code != 7 {
+		t.Errorf("exit %d, want the command's own", code)
+	}
+}

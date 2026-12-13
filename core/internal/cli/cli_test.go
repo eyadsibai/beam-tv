@@ -16,6 +16,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -688,9 +689,68 @@ func TestASecondCtrlCEndsBeamOutright(t *testing.T) {
 		time.Sleep(time.Minute) // a step that doesn't stop
 		os.Exit(0)
 	}
+	next, send, exited := signalChild(t)
+	next("ready")
+	send(syscall.SIGINT)
+	next("cancelled")
+	select {
+	case err := <-exited():
+		t.Fatalf("the first SIGINT ended it: %v", err)
+	case <-time.After(300 * time.Millisecond):
+	}
+	send(syscall.SIGINT)
+	endedBy(t, exited(), syscall.SIGINT)
+}
+
+// A reader that has gone counts as the first signal: the next one ends beam in its clean-up.
+func TestASignalOnceTheReaderHasGoneEndsBeamOutright(t *testing.T) {
+	if os.Getenv("BEAM_TEST_SIGNAL_CHILD") == "1" {
+		r, w, err := os.Pipe()
+		if err != nil {
+			os.Exit(3)
+		}
+		r.Close()
+		b := &beam{stdout: w, stderr: io.Discard}
+		b.stoppably(context.Background(), func(ctx context.Context) int {
+			fmt.Fprintln(b.stdout, "nobody reads this")
+			<-ctx.Done()
+			fmt.Println("cancelled")
+			time.Sleep(time.Minute) // a clean-up that takes its time
+			return 0
+		})
+		os.Exit(0)
+	}
+	for _, sig := range []syscall.Signal{syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP} {
+		next, send, exited := signalChild(t)
+		next("cancelled")
+		send(sig)
+		endedBy(t, exited(), sig)
+	}
+}
+
+// A signal that comes between the reader going and the handlers being put back is a second one too.
+func TestASignalAsTheReaderGoes(t *testing.T) {
+	if os.Getenv("BEAM_TEST_SIGNAL_CHILD") == "1" {
+		ctx, catching := untilSignal(context.Background(), syscall.SIGTERM)
+		catching.cancel(gotSignal{syscall.SIGPIPE}) // gone, up to here
+		<-ctx.Done()
+		fmt.Println("cancelled")
+		time.Sleep(time.Minute)
+		os.Exit(0)
+	}
+	next, send, exited := signalChild(t)
+	next("cancelled")
+	send(syscall.SIGTERM)
+	endedBy(t, exited(), syscall.SIGTERM)
+}
+
+// signalChild runs this test again as a child process, with BEAM_TEST_SIGNAL_CHILD=1. next
+// reads its output up to a line, send signals it, and exited waits for its end from then on.
+func signalChild(t *testing.T) (next func(string), send func(os.Signal), exited func() <-chan error) {
+	t.Helper()
 	sandbox(t, "")
 	takeSignals(t)
-	cmd := exec.Command(os.Args[0], "-test.run=^TestASecondCtrlCEndsBeamOutright$")
+	cmd := exec.Command(os.Args[0], "-test.run=^"+t.Name()+"$")
 	cmd.Env = append(os.Environ(), "BEAM_TEST_SIGNAL_CHILD=1")
 	out, err := cmd.StdoutPipe()
 	if err != nil {
@@ -699,9 +759,9 @@ func TestASecondCtrlCEndsBeamOutright(t *testing.T) {
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	defer cmd.Process.Kill()
+	t.Cleanup(func() { cmd.Process.Kill() })
 	lines := bufio.NewScanner(out)
-	next := func(want string) {
+	next = func(want string) {
 		t.Helper()
 		for lines.Scan() {
 			if lines.Text() == want {
@@ -710,27 +770,27 @@ func TestASecondCtrlCEndsBeamOutright(t *testing.T) {
 		}
 		t.Fatalf("no %q from the child", want)
 	}
-	exited := make(chan error, 1)
-	next("ready")
-	cmd.Process.Signal(os.Interrupt)
-	next("cancelled")
-	go func() { exited <- cmd.Wait() }()
-	select {
-	case err := <-exited:
-		t.Fatalf("the first SIGINT ended it: %v", err)
-	case <-time.After(300 * time.Millisecond):
+	ended := make(chan error, 1)
+	var once sync.Once
+	return next, func(sig os.Signal) { cmd.Process.Signal(sig) }, func() <-chan error {
+		once.Do(func() { go func() { ended <- cmd.Wait() }() })
+		return ended
 	}
-	cmd.Process.Signal(os.Interrupt)
+}
+
+// endedBy is whether a child process ends now, and by this signal.
+func endedBy(t *testing.T, exited <-chan error, sig syscall.Signal) {
+	t.Helper()
 	select {
 	case err := <-exited:
 		var ee *exec.ExitError
 		if !errors.As(err, &ee) {
 			t.Fatalf("exit: %v", err)
 		}
-		if ws, ok := ee.Sys().(syscall.WaitStatus); !ok || !ws.Signaled() || ws.Signal() != syscall.SIGINT {
-			t.Errorf("not ended by the second SIGINT: %v", err)
+		if ws, ok := ee.Sys().(syscall.WaitStatus); !ok || !ws.Signaled() || ws.Signal() != sig {
+			t.Errorf("not ended by %v: %v", sig, err)
 		}
 	case <-time.After(5 * time.Second):
-		t.Fatal("the second SIGINT didn't end it")
+		t.Fatalf("%v didn't end it", sig)
 	}
 }
