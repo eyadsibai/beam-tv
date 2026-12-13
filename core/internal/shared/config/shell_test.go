@@ -84,6 +84,8 @@ func TestAChangeBesideShellCode(t *testing.T) {
 		{"plain lines, one using it", "A=1\nB=1\nC=\"$A x\"\n", "", "", "line 3 uses A"},
 		{"plain lines, a setting using it", "A=1\nBEAM_X=\"${A}x\"\n", "2", "", "line 1 also decides BEAM_X"},
 		{"plain lines, a longer name used", "A=1\nAB=1\nC=\"$AB\"\n", "", "AB=1\nC=\"$AB\"\n", ""},
+		{"plain lines, its variable set again", "R=1\nA=$R\nR=3\n", "2", "", "line 2 sets this in a way only a shell reads"},
+		{"plain lines, set again but not its own", "R=1\nB=$R\nR=3\nA=1\n", "2", "R=1\nB=$R\nR=3\nA=2\n", ""},
 		{"used in a comment", "A=1\n# $A\n", "", "# $A\n", ""},
 		{"and an empty line, which stops bash", "A=1\r\n\r\n", "2", "", "line 2 stops bash"},
 		{"and shell code", "A=1\r\ntrue || x\r\n", "2", "", "line 2 is shell code, with line ends that aren't Unix's"},
@@ -201,9 +203,9 @@ func TestTheMoveTakesTheLock(t *testing.T) {
 func TestWhatTheConfigUsesOfWhatWasLearned(t *testing.T) {
 	shellBox(t)
 	write(t, LearnedFile(), "BEAM_TV_den='lg den'\nBEAM_TV_kit='lg kit'\n")
-	write(t, ConfigFile(), "# mine\nBEAM_TV_attic=\"$BEAM_TV_den cast=x\"\n")
+	write(t, ConfigFile(), "# mine: $BEAM_TV_kit\nBEAM_TV_x=$BEAM_TV_kitchen\nBEAM_TV_attic=\"$BEAM_TV_den cast=x\"\n")
 	_, err := ForgetTV("den")
-	if err == nil || err.Error() != resolve(ConfigFile())+" isn't changed: line 2 uses BEAM_TV_den; edit it there" {
+	if err == nil || err.Error() != resolve(ConfigFile())+" isn't changed: line 3 uses BEAM_TV_den; edit it there" {
 		t.Errorf("%v", err)
 	}
 	if got := read(t, LearnedFile()); !strings.Contains(got, "BEAM_TV_den=") {
