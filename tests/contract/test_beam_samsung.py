@@ -763,7 +763,7 @@ class HandedBack(BeamTestCase):
             runs.append(self.beam("off", impl=impl))
             self.assertEqual(self.sim.state()["keys"], ["KEY_POWER"])
             self.assertTrue(self.home.samsungtv_runs(), f"impl {impl}: samsungtv never ran")
-            self.assertEqual(bool(harness.runs(self.home.core_log)), impl is None,
+            self.assertEqual(bool(harness.asked(self.home.core_log)), impl is None,
                              f"impl {impl}: beam-core ran (or not) as it shouldn't")
         self.assertEqual(*[(p.returncode, p.stdout, p.stderr) for p in runs])
 

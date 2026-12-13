@@ -27,6 +27,11 @@ import (
 // tvForm says whether the words are beam tv <command>.
 func tvForm(words []string) bool { return len(words) > 0 && words[0] == "tv" }
 
+// tvOnOff says whether the words are beam tv on or beam tv off: beam's own, for every kind.
+func tvOnOff(words []string) bool {
+	return tvForm(words) && len(words) > 1 && (words[1] == "on" || words[1] == "off")
+}
+
 // parseTV is the command for beam tv <args> (args past "tv"), but for on and off, which
 // parse has.
 func parseTV(args []string) (op, []string) {
@@ -123,7 +128,10 @@ func (b *beam) tvHalf(ctx context.Context, args []string) int {
 	}
 	b.settings = s
 	b.words = append([]string{"tv"}, args...)
-	o, rest := parse(b.words)
+	o, rest := parse(b.words) // beam tv on and off
+	if !tvOnOff(b.words) {
+		o, rest = parseTool("lg", args)
+	}
 	if o == opNone { // beam tv off --in: the bash beam's sleep timer, never sent here
 		o, rest = opTVUnknown, args
 	}

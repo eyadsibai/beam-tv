@@ -76,6 +76,12 @@ def runs(log):
         return []
 
 
+def asked(log):
+    """The commands a beam-core shim noted in log: its runs but beam's beam-core --api, the
+    check that it's the beam-core this beam was made with (which a command it keeps asks too)."""
+    return [r for r in runs(log) if r != "--api"]
+
+
 # How a process is told apart from a later one that gets its number: its start time, from
 # /proc on Linux and from ps elsewhere (macOS, the BSDs). None when it isn't running, or
 # can't be told; then nothing is killed on its say-so. Shared by the watchdog (below), which
