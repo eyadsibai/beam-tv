@@ -224,7 +224,7 @@ func (ws *WS) Recv() (string, error) {
 		op, fin, payload, err := ws.readFrame(uint64(len(msg)))
 		if err == nil && op < opClose {
 			switch {
-			case op == opCont && kind == 0, op != opCont && fin && len(msg) > 0:
+			case (op == opCont) == (kind == 0): // a piece of nothing, or a new message inside another
 				err = protocolError(1002)
 			case op != opCont:
 				kind = op

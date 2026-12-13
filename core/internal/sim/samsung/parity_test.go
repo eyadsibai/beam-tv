@@ -23,6 +23,7 @@ import (
 //   - An appId that isn't a string leaves no app on screen; the Python one put it there as it
 //     was. A key that isn't one ends the connection in both, but the Python one noted it first.
 //   - A WebSocket frame without a mask gets a close 1002, as the protocol has it; aiohttp took it.
+//     So does a message begun inside another; aiohttp joined the two until 3.14.5.
 //   - A client still at the prompt when standby begins isn't paired, and isn't counted as one.
 //   - JSON that only Python reads (NaN, half a surrogate pair) isn't read.
 //   - Standby ends every connection at once. The Python one waited for each client to answer,
@@ -234,7 +235,6 @@ func TestParity_Frames(t *testing.T) {
 		"81" + text(`{"method": "a"}`), "818f01020304" + "7a206e61756a6b6023382460222f79", big,
 		"01" + text(up[:half]) + "89" + text("hi") + "80" + text(up[half:]), "01" + text(up[:half]) + "00" + text("") + "80" + text(up[half:]),
 		"82" + text("binary"), "8a" + text(""), "89" + text(""), "81" + text(""), "01" + text("") + "00" + text("") + "80" + text(""),
-		"01" + text(`{"meth`) + "01" + text(`od": "b"}`) + "80" + text(""),
 		"c1" + text("x"), "a1" + text("x"), "91" + text("x"), "83" + text("x"), "8b" + text("x"), "09" + text("x"), "89fe0080" + z, "80" + text("x"),
 		"01" + text("x") + "81" + text("y"), "81" + text("\xc3("), "81" + text("\xed\xa0\x80"), "81" + text("") + "81" + text("\xffA"),
 		"88" + text(""), "88" + text("\x03"), "88" + text("\x00\x00"), "88" + text("\x03\xe9"), "88" + text("\x03\xec"), "88" + text("\x0b\xb8"),

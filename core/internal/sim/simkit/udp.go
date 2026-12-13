@@ -46,12 +46,13 @@ func ListenSSDP(host, join string) (*SSDP, error) {
 	}
 	s.conns = append(s.conns, uni)
 	if join != "" {
-		ip := net.ParseIP(join).To4()
-		if ip == nil {
+		// On any other interface it would answer everyone on this machine's network
+		err := CheckHost(join, true)
+		if err != nil {
 			s.Close()
-			return nil, fmt.Errorf("%q isn't an IPv4 address to join the multicast group on", join)
+			return nil, fmt.Errorf("joining the multicast group: %w", err)
 		}
-		multi, err := listenGroup([4]byte(ip))
+		multi, err := listenGroup([4]byte(net.ParseIP(join).To4()))
 		if err != nil {
 			s.Close()
 			return nil, err
@@ -164,8 +165,12 @@ type WakeOnLAN struct {
 	wg    sync.WaitGroup
 }
 
-// ListenWakeOnLAN calls wake when a magic packet for mac comes to UDP 9 or 7, on any address. A
-// port it can't have (they need root outside tv-emulator's network) is passed over.
+// ListenWakeOnLAN calls wake when a magic packet for mac comes to UDP 9 or 7. A port it can't
+// have (they need root outside tv-emulator's network) is passed over.
+//
+// It listens on every address, not the TV's alone: these packets are broadcasts, and a socket
+// on one address hears none (Linux gives a broadcast to sockets on that broadcast address, or
+// on every address). It answers nothing, and minds only its own MAC.
 func ListenWakeOnLAN(mac string, wake func()) (*WakeOnLAN, error) {
 	packet, err := magicPacket(mac)
 	if err != nil {

@@ -11,6 +11,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"os"
 	"runtime"
 	"strings"
 	"syscall"
@@ -209,7 +210,11 @@ func TestListenSSDP_Shared(t *testing.T) {
 	simtest.Alone(t)
 	server, err := listenUDP("0.0.0.0", ssdpPort)
 	if err != nil {
-		t.Fatal(err) // a program, or a simulator, has 1900 and doesn't share it
+		// Then no simulator can start on this machine either; CI's has no such program
+		if os.Getenv("CI") == "" {
+			t.Skipf("a program here has UDP 1900 and doesn't share it: %v", err)
+		}
+		t.Fatal(err)
 	}
 	defer server.Close()
 	s, err := ListenSSDP("127.0.0.1", "")
@@ -262,19 +267,17 @@ func TestMonotonic(t *testing.T) {
 	}
 }
 
+// Only loopback's multicast, or tv-emulator's, is joined.
 func TestListenSSDP_BadJoin(t *testing.T) {
 	simtest.Alone(t)
-	if err := OwnHost(func(host string) error {
-		s, err := ListenSSDP(host, "nowhere")
+	for _, join := range []string{"nowhere", "0.0.0.0", "198.51.100.7", "192.0.3.1", "::1"} {
+		s, err := ListenSSDP("127.0.0.1", join)
 		if err == nil {
 			s.Close()
-			t.Error("joined nowhere")
-		} else if !strings.Contains(err.Error(), "nowhere") {
-			t.Error(err)
+			t.Errorf("joined on %s", join)
+		} else if !strings.Contains(err.Error(), join) {
+			t.Errorf("%s: %v", join, err)
 		}
-		return nil
-	}); err != nil {
-		t.Fatal(err)
 	}
 }
 
@@ -307,15 +310,26 @@ func TestWS_HugePiece(t *testing.T) {
 	}
 }
 
-// A frame without a mask isn't a client's.
-func TestWS_Unmasked(t *testing.T) {
-	c := handshake(t, &Server{}, func(ws *WS) { ws.Recv() })
-	c.Write([]byte{0x81, 0x02, 'h', 'i'})
-	c.SetReadDeadline(time.Now().Add(5 * time.Second))
-	var b bytes.Buffer
-	b.ReadFrom(c)
-	if !strings.HasSuffix(b.String(), "\x88\x02\x03\xea") {
-		t.Errorf("%q, want a close 1002 at the end", b.String())
+// What ends the connection with a 1002: a frame without a mask, a message begun inside another,
+// and a piece of none.
+func TestWS_Broken(t *testing.T) {
+	for name, frames := range map[string]string{
+		"unmasked":                    "\x81\x02hi",
+		"inside another, whole":       "\x01\x81\x00\x00\x00\x00a\x81\x81\x00\x00\x00\x00b",
+		"inside another, its start":   "\x01\x81\x00\x00\x00\x00a\x01\x81\x00\x00\x00\x00b\x80\x80\x00\x00\x00\x00",
+		"inside another, still empty": "\x01\x80\x00\x00\x00\x00\x81\x81\x00\x00\x00\x00b",
+		"a piece of nothing":          "\x80\x81\x00\x00\x00\x00a",
+	} {
+		got := make(chan string, 1)
+		c := handshake(t, &Server{}, func(ws *WS) { msg, _ := ws.Recv(); got <- msg })
+		io.WriteString(c, frames)
+		c.SetReadDeadline(time.Now().Add(5 * time.Second))
+		var b bytes.Buffer
+		b.ReadFrom(c)
+		c.Close() // or one that still waits for more would wait for ever
+		if msg := <-got; msg != "" || !strings.HasSuffix(b.String(), "\x88\x02\x03\xea") {
+			t.Errorf("%s: it took %q, and said %q; want a close 1002 at the end", name, msg, b.String())
+		}
 	}
 }
 

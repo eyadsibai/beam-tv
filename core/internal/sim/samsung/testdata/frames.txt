@@ -1,7 +1,7 @@
 > GET 9197 /_sim/state 
 200 OK
 Content-Type: application/json; charset=utf-8
-{"power": "on", "volume": 15, "muted": false, "app": "", "source": "TV", "keys": ["KEY_UP", "KEY_UP"], "launches": [], "texts": [], "clients": ["Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam"], "paired": 1, "prompts": 1, "pairing": "accept", "list_apps": true, "mac": "02:00:00:00:00:30", "dlna": {"state": "NO_MEDIA_PRESENT", "uri": "", "position": 0, "actions": [], "action_times": [], "fetches": [], "refuse": false}, "issue_token": true, "garbled": null, "silent": [], "eden_update": true, "key_times": [T, T], "app_probes": [], "app_list_asks": 0, "noise": false}
+{"power": "on", "volume": 15, "muted": false, "app": "", "source": "TV", "keys": ["KEY_UP", "KEY_UP"], "launches": [], "texts": [], "clients": ["Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam"], "paired": 1, "prompts": 1, "pairing": "accept", "list_apps": true, "mac": "02:00:00:00:00:30", "dlna": {"state": "NO_MEDIA_PRESENT", "uri": "", "position": 0, "actions": [], "action_times": [], "fetches": [], "refuse": false}, "issue_token": true, "garbled": null, "silent": [], "eden_update": true, "key_times": [T, T], "app_probes": [], "app_list_asks": 0, "noise": false}
 > 8001 "GET /api/v2/ HT"
 > 8001 "GET /api/v2/channels/samsung.remote.control HTTP/1.1\r\nUpgrade: webs"
 > 8001 "nonsense\r\n\r\n"
@@ -13,7 +13,7 @@ Content-Type: application/json; charset=utf-8
 > GET 9197 /_sim/state 
 200 OK
 Content-Type: application/json; charset=utf-8
-{"power": "on", "volume": 15, "muted": false, "app": "", "source": "TV", "keys": ["KEY_UP", "KEY_UP", "KEY_DOWN"], "launches": [], "texts": [], "clients": ["Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam"], "paired": 1, "prompts": 1, "pairing": "accept", "list_apps": true, "mac": "02:00:00:00:00:30", "dlna": {"state": "NO_MEDIA_PRESENT", "uri": "", "position": 0, "actions": [], "action_times": [], "fetches": [], "refuse": false}, "issue_token": true, "garbled": null, "silent": [], "eden_update": true, "key_times": [T, T, T], "app_probes": [], "app_list_asks": 0, "noise": false}
+{"power": "on", "volume": 15, "muted": false, "app": "", "source": "TV", "keys": ["KEY_UP", "KEY_UP", "KEY_DOWN"], "launches": [], "texts": [], "clients": ["Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam"], "paired": 1, "prompts": 1, "pairing": "accept", "list_apps": true, "mac": "02:00:00:00:00:30", "dlna": {"state": "NO_MEDIA_PRESENT", "uri": "", "position": 0, "actions": [], "action_times": [], "fetches": [], "refuse": false}, "issue_token": true, "garbled": null, "silent": [], "eden_update": true, "key_times": [T, T, T], "app_probes": [], "app_list_asks": 0, "noise": false}
 == WebSocket 1, /api/v2/channels/samsung.remote.control?name=QmVhbQ==
 101 Switching Protocols
 Connection: upgrade
@@ -138,9 +138,7 @@ Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
 Upgrade: websocket
 {"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID12", "isHost": false}], "id": "ID12"}, "event": "ms.channel.connect", "from": "host"}
 {"data": {"update_type": "ed.edenApp.update"}, "event": "ed.edenTV.update"}
-{"event": "ms.error", "data": {"message": "unrecognized method value : b"}}
-goodbye
-close 03e8
+close 03ea
 the end
 == WebSocket 13, /api/v2/channels/samsung.remote.control?name=QmVhbQ==&token=TOKEN1
 101 Switching Protocols
@@ -221,7 +219,7 @@ Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
 Upgrade: websocket
 {"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID21", "isHost": false}], "id": "ID21"}, "event": "ms.channel.connect", "from": "host"}
 {"data": {"update_type": "ed.edenApp.update"}, "event": "ed.edenTV.update"}
-close 03ea
+close 03ef
 the end
 == WebSocket 22, /api/v2/channels/samsung.remote.control?name=QmVhbQ==&token=TOKEN1
 101 Switching Protocols
@@ -239,6 +237,7 @@ Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
 Upgrade: websocket
 {"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID23", "isHost": false}], "id": "ID23"}, "event": "ms.channel.connect", "from": "host"}
 {"data": {"update_type": "ed.edenApp.update"}, "event": "ed.edenTV.update"}
+{"event": "ms.error", "data": {"message": "unrecognized method value"}}
 close 03ef
 the end
 == WebSocket 24, /api/v2/channels/samsung.remote.control?name=QmVhbQ==&token=TOKEN1
@@ -248,8 +247,7 @@ Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
 Upgrade: websocket
 {"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID24", "isHost": false}], "id": "ID24"}, "event": "ms.channel.connect", "from": "host"}
 {"data": {"update_type": "ed.edenApp.update"}, "event": "ed.edenTV.update"}
-{"event": "ms.error", "data": {"message": "unrecognized method value"}}
-close 03ef
+close 03e8
 the end
 == WebSocket 25, /api/v2/channels/samsung.remote.control?name=QmVhbQ==&token=TOKEN1
 101 Switching Protocols
@@ -258,7 +256,7 @@ Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
 Upgrade: websocket
 {"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID25", "isHost": false}], "id": "ID25"}, "event": "ms.channel.connect", "from": "host"}
 {"data": {"update_type": "ed.edenApp.update"}, "event": "ed.edenTV.update"}
-close 03e8
+close 03ea
 the end
 == WebSocket 26, /api/v2/channels/samsung.remote.control?name=QmVhbQ==&token=TOKEN1
 101 Switching Protocols
@@ -276,7 +274,7 @@ Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
 Upgrade: websocket
 {"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID27", "isHost": false}], "id": "ID27"}, "event": "ms.channel.connect", "from": "host"}
 {"data": {"update_type": "ed.edenApp.update"}, "event": "ed.edenTV.update"}
-close 03ea
+close 03e8
 the end
 == WebSocket 28, /api/v2/channels/samsung.remote.control?name=QmVhbQ==&token=TOKEN1
 101 Switching Protocols
@@ -285,7 +283,7 @@ Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
 Upgrade: websocket
 {"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID28", "isHost": false}], "id": "ID28"}, "event": "ms.channel.connect", "from": "host"}
 {"data": {"update_type": "ed.edenApp.update"}, "event": "ed.edenTV.update"}
-close 03e8
+close 03ea
 the end
 == WebSocket 29, /api/v2/channels/samsung.remote.control?name=QmVhbQ==&token=TOKEN1
 101 Switching Protocols
@@ -294,7 +292,7 @@ Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
 Upgrade: websocket
 {"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID29", "isHost": false}], "id": "ID29"}, "event": "ms.channel.connect", "from": "host"}
 {"data": {"update_type": "ed.edenApp.update"}, "event": "ed.edenTV.update"}
-close 03ea
+close 03e8
 the end
 == WebSocket 30, /api/v2/channels/samsung.remote.control?name=QmVhbQ==&token=TOKEN1
 101 Switching Protocols
@@ -303,7 +301,7 @@ Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
 Upgrade: websocket
 {"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID30", "isHost": false}], "id": "ID30"}, "event": "ms.channel.connect", "from": "host"}
 {"data": {"update_type": "ed.edenApp.update"}, "event": "ed.edenTV.update"}
-close 03e8
+close 03ef
 the end
 == WebSocket 31, /api/v2/channels/samsung.remote.control?name=QmVhbQ==&token=TOKEN1
 101 Switching Protocols
@@ -312,7 +310,7 @@ Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
 Upgrade: websocket
 {"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID31", "isHost": false}], "id": "ID31"}, "event": "ms.channel.connect", "from": "host"}
 {"data": {"update_type": "ed.edenApp.update"}, "event": "ed.edenTV.update"}
-close 03ef
+close 03e8
 the end
 == WebSocket 32, /api/v2/channels/samsung.remote.control?name=QmVhbQ==&token=TOKEN1
 101 Switching Protocols
@@ -330,7 +328,7 @@ Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
 Upgrade: websocket
 {"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID33", "isHost": false}], "id": "ID33"}, "event": "ms.channel.connect", "from": "host"}
 {"data": {"update_type": "ed.edenApp.update"}, "event": "ed.edenTV.update"}
-close 03e8
+close 03f1
 the end
 == WebSocket 34, /api/v2/channels/samsung.remote.control?name=QmVhbQ==&token=TOKEN1
 101 Switching Protocols
@@ -347,15 +345,6 @@ Connection: upgrade
 Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
 Upgrade: websocket
 {"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID35", "isHost": false}], "id": "ID35"}, "event": "ms.channel.connect", "from": "host"}
-{"data": {"update_type": "ed.edenApp.update"}, "event": "ed.edenTV.update"}
-close 03f1
-the end
-== WebSocket 36, /api/v2/channels/samsung.remote.control?name=QmVhbQ==&token=TOKEN1
-101 Switching Protocols
-Connection: upgrade
-Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
-Upgrade: websocket
-{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID36", "isHost": false}], "id": "ID36"}, "event": "ms.channel.connect", "from": "host"}
 {"data": {"update_type": "ed.edenApp.update"}, "event": "ed.edenTV.update"}
 close 03f1
 the end
@@ -376,7 +365,7 @@ goodbye
 Connection: upgrade
 Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
 Upgrade: websocket
-{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID37", "isHost": false}], "id": "ID37"}, "event": "ms.channel.connect", "from": "host"}
+{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID36", "isHost": false}], "id": "ID36"}, "event": "ms.channel.connect", "from": "host"}
 {"data": {"update_type": "ed.edenApp.update"}, "event": "ed.edenTV.update"}
 goodbye
 close 03e8
@@ -396,7 +385,7 @@ goodbye
 Connection: upgrade
 Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
 Upgrade: websocket
-{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID38", "isHost": false}], "id": "ID38"}, "event": "ms.channel.connect", "from": "host"}
+{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID37", "isHost": false}], "id": "ID37"}, "event": "ms.channel.connect", "from": "host"}
 {"data": {"update_type": "ed.edenApp.update"}, "event": "ed.edenTV.update"}
 goodbye
 close 03e8
@@ -416,7 +405,7 @@ goodbye
 Connection: upgrade
 Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
 Upgrade: websocket
-{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID39", "isHost": false}], "id": "ID39"}, "event": "ms.channel.connect", "from": "host"}
+{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID38", "isHost": false}], "id": "ID38"}, "event": "ms.channel.connect", "from": "host"}
 {"data": {"update_type": "ed.edenApp.update"}, "event": "ed.edenTV.update"}
 goodbye
 close 03e8
@@ -441,7 +430,7 @@ goodbye
 Connection: upgrade
 Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
 Upgrade: websocket
-{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID40", "isHost": false}], "id": "ID40"}, "event": "ms.channel.connect", "from": "host"}
+{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID39", "isHost": false}], "id": "ID39"}, "event": "ms.channel.connect", "from": "host"}
 {"data": {"update_type": "ed.edenApp.update"}, "event": "ed.edenTV.update"}
 goodbye
 close 03e8
@@ -451,7 +440,7 @@ the end
 Connection: upgrade
 Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
 Upgrade: websocket
-{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID41", "isHost": false}], "id": "ID41"}, "event": "ms.channel.connect", "from": "host"}
+{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID40", "isHost": false}], "id": "ID40"}, "event": "ms.channel.connect", "from": "host"}
 {"data": {"update_type": "ed.edenApp.update"}, "event": "ed.edenTV.update"}
 goodbye
 close 03e8
@@ -461,7 +450,7 @@ the end
 Connection: upgrade
 Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
 Upgrade: websocket
-{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID42", "isHost": false}], "id": "ID42"}, "event": "ms.channel.connect", "from": "host"}
+{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID41", "isHost": false}], "id": "ID41"}, "event": "ms.channel.connect", "from": "host"}
 {"data": {"update_type": "ed.edenApp.update"}, "event": "ed.edenTV.update"}
 the end
 goodbye
@@ -470,7 +459,7 @@ goodbye
 Connection: upgrade
 Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
 Upgrade: websocket
-{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID43", "isHost": false}], "id": "ID43"}, "event": "ms.channel.connect", "from": "host"}
+{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID42", "isHost": false}], "id": "ID42"}, "event": "ms.channel.connect", "from": "host"}
 {"data": {"update_type": "ed.edenApp.update"}, "event": "ed.edenTV.update"}
 goodbye
 close 03e8
