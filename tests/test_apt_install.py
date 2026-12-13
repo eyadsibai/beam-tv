@@ -53,7 +53,7 @@ case "$*" in *" install "*) for p; do [ "$p" = "{lacks}" ] && exit 100; : > "{se
     def install(self, *args):
         """(its exit code, its output, what apt-get was asked)"""
         self.log.write_text("")
-        r = subprocess.run([str(SCRIPT), *args], text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False,
+        r = subprocess.run(["bash", str(SCRIPT), *args], text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False,
                            env={"PATH": f"{self.bin}:{os.environ['PATH']}", "APT_SOURCES_DIR": str(self.sources), "APT_PAUSES": "0 0"})
         return r.returncode, r.stdout, [re.search(r"(update|install).*", line)[0] for line in self.log.read_text().splitlines()]
 
