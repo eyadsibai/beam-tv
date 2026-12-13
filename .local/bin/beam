@@ -268,9 +268,11 @@ core_tv() {
   BEAM_SCRIPT="$SELF" "$CORE" tv "$@"
 }
 # core_beam setup|firewall|wait-tv [...]: what only beam-core has, where this script runs (a scene's
-# line, BEAM_NO_CORE=1). One that hands it back is from before it had it
+# line, BEAM_NO_CORE=1). One that hands it back all the same would be asked again without end
+SETUP_COMMANDS="beam setup, firewall and wait-tv"
 core_beam() {
   core_ready || die "beam $1 is $NO_CORE"
+  core_for 10 "$SETUP_COMMANDS" || die "$CORE_WHY"
   [[ -z $core_declined ]] || die "beam $1 isn't in this beam-core ($CORE); $REBUILD_CORE"
   # as beam's last act it becomes beam-core, which writes the log's line itself
   [[ -n $IN_SCENE ]] || BEAM_NO_CORE="" BEAM_SCRIPT="$SELF" exec "$CORE" beam "$@"
@@ -1156,7 +1158,7 @@ scene_line_can_run() {
   fi
   case "${1:-} ${2:-}" in
     "vol "*|"volume "*|"mute "*|"unmute "*) if [[ -n $linked ]]; then core_for_speaker; return; fi ;;
-    "setup "*|"firewall "*|"wait-tv "*) core_for 10 "beam setup, firewall and wait-tv"; return ;;
+    "setup "*|"firewall "*|"wait-tv "*) core_for 10 "$SETUP_COMMANDS"; return ;;
     "sonos volume"|"sonos relative_volume"|"sonos mute"|"sonos playback") core_for_speaker; return ;;
     "off --in"|"off --in="*|"off --cancel") return 0 ;;   # its sleep timer, kept on this computer
     "tv off") [[ ${3:-} != @(--in|--in=*|--cancel) ]] || return 0 ;;
