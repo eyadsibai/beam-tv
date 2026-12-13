@@ -32,7 +32,7 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # Seconds per module in main run 49053882370, by suite (test_beam_discover, _logs and _settings: run 49110723421,
-# with the tests added since)
+# with the tests added since; contract-go-macos: guesses)
 UNIT_LINUX = {
     "contract.test_beam_androidtv": 269, "contract.test_beam_cec": 96, "contract.test_beam_chromecast": 89,
     "contract.test_beam_discover": 66, "contract.test_beam_logs": 3, "contract.test_beam_settings": 19,
@@ -56,7 +56,7 @@ UNIT_MACOS = {
     "test_speaker": 50, "test_stdin": 22, "test_web": 43,
 }
 CONTRACT_GO_MACOS = {
-    "test_beam_settings": 4,
+    "test_beam_logs": 10, "test_beam_settings": 30, "test_beam_settings_go": 40,
     "test_beam_androidtv": 48, "test_beam_chromecast": 66, "test_beam_lg": 99, "test_beam_lg_apps": 66,
     "test_beam_lg_pipe": 23, "test_beam_lg_screen": 33, "test_beam_lg_youtube": 59, "test_beam_samsung": 195,
     "test_beam_speakers": 120, "test_dlna": 69,
