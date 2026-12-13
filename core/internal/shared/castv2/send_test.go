@@ -100,25 +100,17 @@ func TestNoConnectNoMessage(t *testing.T) {
 	}
 }
 
-// A request's deadline holds while its message waits to go out: for another one's turn to
-// end, and for the device to take it.
-func TestDeadlineWhileSending(t *testing.T) {
-	soon := func() (context.Context, context.CancelFunc) {
-		return context.WithTimeout(context.Background(), 100*time.Millisecond)
-	}
-	within := func(name string, start time.Time, err error) {
-		t.Helper()
-		if !errors.As(err, new(TimeoutError)) || time.Since(start) > 5*time.Second {
-			t.Errorf("%s: %v after %v", name, err, time.Since(start))
-		}
-	}
+// A request's deadline holds while its message waits for its turn to go out, and ends
+// nothing but the request.
+func TestDeadlineWaitingToSend(t *testing.T) {
 	c, _ := piped(t)
 	c.sending <- struct{}{} // someone else's turn
-	ctx, cancel := soon()
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 	defer cancel()
 	start := time.Now()
-	_, err := c.GetStatus(ctx)
-	within("waiting its turn", start, err)
+	if _, err := c.GetStatus(ctx); !errors.As(err, new(TimeoutError)) || time.Since(start) > 5*time.Second {
+		t.Errorf("waiting its turn: %v after %v", err, time.Since(start))
+	}
 	stopped, stop := context.WithCancel(context.Background())
 	time.AfterFunc(50*time.Millisecond, stop)
 	start = time.Now()
@@ -128,15 +120,149 @@ func TestDeadlineWhileSending(t *testing.T) {
 	if c.Err() != nil {
 		t.Errorf("closed, with nothing of it sent: %v", c.Err())
 	}
-	// Nobody reads: the write itself ends, and the connection with it (half a frame is out)
-	c, _ = piped(t)
-	ctx, cancel = soon()
-	defer cancel()
-	start = time.Now()
-	_, err = c.GetStatus(ctx)
-	within("writing", start, err)
-	if c.Err() == nil {
-		t.Error("still open after a write that didn't finish")
+}
+
+// answer answers the request in m as the device would: its volume level is the requestId,
+// so each request can tell its own answer.
+func answer(c *Conn, m Message) {
+	var p Payload
+	json.Unmarshal([]byte(m.Payload), &p)
+	id := requestID(p)
+	c.handle(Message{Source: Platform, Dest: Sender, Namespace: NSReceiver,
+		Payload: fmt.Sprintf(`{"type":"RECEIVER_STATUS","requestId":%d,"status":{"volume":{"level":%d}}}`, id, id)})
+}
+
+// A caller whose deadline passes while its message goes out (the device is slow to take it)
+// leaves the connection open, the message whole, and the requests in flight answered.
+func TestDeadlineWhileSending(t *testing.T) {
+	c, theirs := piped(t)
+	const inFlight = 5
+	type result struct {
+		st  ReceiverStatus
+		err error
+	}
+	results := make(chan result, inFlight)
+	for range inFlight {
+		go func() {
+			st, err := c.GetStatus(context.Background())
+			results <- result{st, err}
+		}()
+	}
+	var asked []Message
+	for len(asked) < inFlight {
+		if m, typ := next(t, theirs); typ == "GET_STATUS" {
+			asked = append(asked, m)
+		}
+	}
+	// Nobody reads until well past the deadlines: the first of these is stuck in its write,
+	// the others waiting their turn
+	const late = 4
+	errs := make(chan error, late)
+	for range late {
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
+			defer cancel()
+			_, err := c.SetMuted(ctx, true)
+			errs <- err
+		}()
+	}
+	for range late - 1 { // those waiting their turn
+		if err := <-errs; !errors.As(err, new(TimeoutError)) {
+			t.Errorf("waiting its turn: %v", err)
+		}
+	}
+	time.Sleep(20 * time.Millisecond)
+	if c.Err() != nil {
+		t.Fatalf("closed: %v", c.Err())
+	}
+	if _, typ := next(t, theirs); typ != "SET_VOLUME" {
+		t.Errorf("the late message came as %q", typ)
+	}
+	if err := <-errs; !errors.As(err, new(TimeoutError)) {
+		t.Errorf("writing: %v", err)
+	}
+	for _, m := range asked {
+		answer(c, m)
+	}
+	seen := map[float64]bool{}
+	for range inFlight {
+		r := <-results
+		if r.err != nil {
+			t.Errorf("in flight: %v", r.err)
+		}
+		seen[r.st.Level] = true
+	}
+	if len(seen) != inFlight {
+		t.Errorf("answers mixed up: %v", seen)
+	}
+	// and the connection still takes messages
+	go func() { answer(c, first(theirs)) }()
+	if _, err := c.GetStatus(context.Background()); err != nil {
+		t.Errorf("after it: %v", err)
+	}
+}
+
+// first is the next message from r, the zero one when there's none.
+func first(r net.Conn) Message {
+	r.SetReadDeadline(time.Now().Add(5 * time.Second))
+	m, _ := ReadFrame(r)
+	return m
+}
+
+// Many requests at once, some with deadlines that pass at any point of sending: the ones
+// without a deadline are all answered, on the one connection.
+func TestDeadlinesAmongManyRequests(t *testing.T) {
+	c, theirs := piped(t)
+	go func() {
+		for {
+			m, err := ReadFrame(theirs)
+			if err != nil {
+				return
+			}
+			time.Sleep(200 * time.Microsecond) // a device slow to take what it's sent
+			if m.Namespace == NSReceiver {
+				answer(c, m)
+			}
+		}
+	}()
+	var wg sync.WaitGroup
+	for i := range 8 {
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			for range 20 {
+				if _, err := c.GetStatus(context.Background()); err != nil {
+					t.Errorf("no deadline: %v", err)
+					return
+				}
+			}
+		}()
+		go func() {
+			defer wg.Done()
+			for n := range 20 {
+				ctx, cancel := context.WithTimeout(context.Background(), time.Duration(i*n)*50*time.Microsecond)
+				if _, err := c.GetStatus(ctx); err != nil && !errors.As(err, new(TimeoutError)) {
+					t.Errorf("with a deadline: %v", err)
+				}
+				cancel()
+			}
+		}()
+	}
+	wg.Wait()
+	if c.Err() != nil {
+		t.Errorf("closed: %v", c.Err())
+	}
+}
+
+// A device that takes nothing for the connection's own request timeout has lost it: half a
+// frame may be out.
+func TestAWriteThatNeverEnds(t *testing.T) {
+	c, _ := piped(t)
+	c.request = 100 * time.Millisecond
+	start := time.Now()
+	_, err := c.GetStatus(context.Background())
+	if c.Err() == nil || !errors.Is(err, ErrClosed) && !errors.As(err, new(TimeoutError)) || time.Since(start) > 5*time.Second {
+		t.Errorf("%v after %v, closed for %v", err, time.Since(start), c.Err())
 	}
 }
 

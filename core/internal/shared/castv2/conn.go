@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"net"
-	"os"
 	"strconv"
 	"sync"
 	"time"
@@ -169,9 +168,9 @@ func (c *Conn) write(dest, ns string, payload Payload) error {
 
 // send sends one message to dest, after a CONNECT when open is set and dest has had none.
 // Both go with nothing in between, so another message to dest can't overtake the CONNECT.
-// Waiting for its turn and writing end at ctx's deadline (and each write within the
-// request timeout). A write that didn't finish ends the connection: the rest of its frame
-// can't follow later.
+// ctx limits only the wait for its turn: once that has come, what it sends goes out whole,
+// each write within the connection's own request timeout, however little time ctx has left
+// (cutting a frame short would end the connection, and every other request on it).
 func (c *Conn) send(ctx context.Context, dest, ns string, payload Payload, open bool) error {
 	data, err := frame(dest, ns, payload)
 	if err != nil {
@@ -201,12 +200,12 @@ func (c *Conn) send(ctx context.Context, dest, ns string, payload Payload, open 
 			return err
 		}
 		if c.opening(dest) {
-			if err := c.put(ctx, hello); err != nil {
+			if err := c.put(hello); err != nil {
 				return err
 			}
 		}
 	}
-	return c.put(ctx, data)
+	return c.put(data)
 }
 
 // opening says whether dest still needs its CONNECT, and notes that it's getting it. Only
@@ -223,20 +222,13 @@ func (c *Conn) opening(dest string) bool {
 	return true
 }
 
-// put writes one frame, by ctx's deadline or within the request timeout.
-func (c *Conn) put(ctx context.Context, data []byte) error {
-	end := time.Now().Add(c.request)
-	dl, ok := ctx.Deadline()
-	callers := ok && dl.Before(end)
-	if callers {
-		end = dl
-	}
-	c.tls.SetWriteDeadline(end)
+// put writes one frame, within the request timeout. A write that fails ends the connection:
+// the rest of its frame can't follow later, and TLS takes no more writes after one that
+// timed out.
+func (c *Conn) put(data []byte) error {
+	c.tls.SetWriteDeadline(time.Now().Add(c.request))
 	if _, err := c.tls.Write(data); err != nil {
 		c.shut(err)
-		if callers && errors.Is(err, os.ErrDeadlineExceeded) {
-			return context.DeadlineExceeded
-		}
 		return c.closedErr()
 	}
 	return nil
@@ -262,8 +254,9 @@ func (c *Conn) Request(ctx context.Context, dest, ns string, payload Payload) (P
 
 // Await waits up to wait (and for ctx) for a message match picks, after send (if any)
 // has sent what it answers: its payload. send gets a context that ends with the wait, for
-// Send. Not in time is a TimeoutError, a connection that closes first ErrClosed. With ctx
-// done already, nothing is sent.
+// Send (which still finishes a message it has begun to send). Not in time is a
+// TimeoutError, a connection that closes first ErrClosed. With ctx done already, nothing
+// is sent.
 func (c *Conn) Await(ctx context.Context, wait time.Duration, match func(Message, Payload) bool, send func(context.Context) error) (Payload, error) {
 	if dl, ok := ctx.Deadline(); ok && time.Until(dl) < wait {
 		wait = max(0, time.Until(dl).Round(time.Millisecond))
