@@ -3087,7 +3087,16 @@ case "$*" in *fail*) echo "beam-core: no command fail" >&2; exit 1 ;; *"apps --j
             p = self.beam(*args)
             self.assertEqual(p.returncode, 0, (args, p.stderr))
 
+    def no_renderer(self):
+        """A dlna that finds no TV at once (the real one looks for some seconds)."""
+        stubs = pathlib.Path(self.env["HOME"]) / "stubs"
+        stubs.mkdir()
+        (stubs / "dlna").write_text("#!/bin/sh\nexit 1\n")
+        (stubs / "dlna").chmod(0o755)
+        self.env["PATH"] = f"{stubs}{os.pathsep}{self.env['PATH']}"
+
     def test_a_speaker_is_beam_cores_whatever_its_api(self):
+        self.no_renderer()
         # there's no other way to a speaker: one from another Beam is asked too, with the warning
         # said once, and what it lacks fails (nothing answers here either way)
         (pathlib.Path(self.env["XDG_CONFIG_HOME"]) / "beam" / "config").write_text(
@@ -3102,11 +3111,13 @@ case "$*" in *fail*) echo "beam-core: no command fail" >&2; exit 1 ;; *"apps --j
                 self.assertEqual([r for r in self.ran() if r.startswith("speaker")],
                                  ["speaker heos 127.0.0.1 port=1 status"])
                 self.assertEqual(p.stderr.count("is from a different Beam"), warned, p.stderr)
-                p = self.beam("vol", BEAM_NO_CORE="1")
-                self.assertEqual(p.returncode, 1, p.stderr)
-                self.assertEqual(p.stderr.count("is from a different Beam"), warned, p.stderr)
+                for args, code in ((["vol"], 1), (["status"], 0), (["status", "--json"], 0)):
+                    p = self.beam(*args, BEAM_NO_CORE="1")
+                    self.assertEqual(p.returncode, code, p.stderr)
+                    self.assertEqual(p.stderr.count("is from a different Beam"), warned, (args, p.stderr))
 
     def test_without_one_a_speakers_commands_say_so(self):
+        self.no_renderer()
         self.core.unlink()
         conf = pathlib.Path(self.env["XDG_CONFIG_HOME"]) / "beam" / "config"
         for speaker, line in (("sonos 127.0.0.1", "sonos:   volume ?, ?\n"), ("heos 127.0.0.1 port=1", "heos:    volume ?\n"),
@@ -3122,7 +3133,7 @@ case "$*" in *fail*) echo "beam-core: no command fail" >&2; exit 1 ;; *"apps --j
                     self.assertEqual((p.returncode, p.stdout, p.stderr), (1, "", said))
             with self.subTest(speaker=speaker, args="status"):   # the rest of status still comes
                 p = self.beam("status")
-                self.assertEqual(p.returncode, 0, p.stderr)
+                self.assertEqual((p.returncode, p.stderr), (0, ""))
                 self.assertTrue(p.stdout.endswith(line), p.stdout)
                 p = self.beam("status", "--json")
                 self.assertEqual((p.returncode, json.loads(p.stdout)["speaker"]["reachable"]), (0, False), p.stderr)
