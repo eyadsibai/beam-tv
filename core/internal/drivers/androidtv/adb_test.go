@@ -453,6 +453,15 @@ func TestAPortFoundAgain(t *testing.T) {
 	if got := configText(t); got != fmt.Sprintf(line, "41111") {
 		t.Errorf("saved %s", got)
 	}
+	// a port found that doesn't answer either isn't saved
+	scratchConfig(t, fmt.Sprintf(line, "40000"))
+	a.set(map[string][]adbSays{"mdns services": found["mdns services"]})
+	if _, err := adbDriver(map[string]string{"adbport": "40000"}).adbDevice(bg, "shot", adbTimeout); !errors.Is(err, device.ErrUnreachable) {
+		t.Errorf("neither port answers: %v", err)
+	}
+	if got := configText(t); got != fmt.Sprintf(line, "40000") {
+		t.Errorf("saved %s", got)
+	}
 	// turned off meanwhile: it isn't turned on again
 	scratchConfig(t, "BEAM_TV=den\nBEAM_TV_den='androidtv 127.0.0.9'\n")
 	a.set(found)
@@ -484,7 +493,7 @@ func TestAPortFoundAgain(t *testing.T) {
 func TestFindInstalled(t *testing.T) {
 	apps := []device.App{{ID: "com.a.player", Name: "Player"}, {ID: "org.b.player", Name: "Player"}, {ID: "com.x.films", Name: "Films+"},
 		{ID: "com.x.filmsplus", Name: "Films+ Kids"}}
-	for name, want := range map[string]string{"com.a.player": "com.a.player", "films+": "com.x.films", "KIDS": "com.x.filmsplus", "b.player": "org.b.player"} {
+	for name, want := range map[string]string{"com.a.player": "com.a.player", "com.x.films": "com.x.films", "films+": "com.x.films", "KIDS": "com.x.filmsplus", "b.player": "org.b.player"} {
 		if got, err := findInstalled(name, apps); got != want || err != nil {
 			t.Errorf("%s: %s %v", name, got, err)
 		}
@@ -525,6 +534,7 @@ func TestAppsOverAdb(t *testing.T) {
 	if err := adbDriver(nil).OpenApp(bg, []string{"tool"}); err != nil {
 		t.Error(err)
 	}
+	a.called("devices", sh(listApps), sh("monkey -p com.x.tool -c "+leanback+" 1"))
 	if err := none.OpenApp(bg, []string{"tool"}); err == nil || !strings.HasPrefix(err.Error(), "no app called 'tool' that androidtv knows") {
 		t.Errorf("without adb: %v", err)
 	}
@@ -546,16 +556,60 @@ func TestAnAppTheRemoteCantOpen(t *testing.T) {
 		t.Errorf("over adb: %v, %q", err, said.String())
 	}
 	a.called("devices", "-s "+serial+" shell "+monkey)
+	// adb can't open it either: what the remote said
+	set(t, sim, map[string]any{"refuse_link": 1})
+	a.set(map[string][]adbSays{"*": {{Out: "** No activities found to run, monkey aborted."}}})
+	says(t, d.OpenApp(bg, []string{"com.x.tool"}), device.ErrCantDo, "the TV couldn't open com.x.tool; Android TV opens apps "+
+		"by package through the Play Store, so it has to be there and know the app")
 	// a link has no adb way
 	set(t, sim, map[string]any{"refuse_link": 1})
 	a.set(nil)
+	d.dbg = nil
 	says(t, d.OpenApp(bg, []string{"https://x.y/z"}), device.ErrCantDo, "the TV couldn't open the link")
 	a.called()
 	// Moonlight's own screen opens through the remote
 	set(t, sim, map[string]any{"refuse_link": 0})
-	d.dbg = nil
-	if err := d.ToolCommand(bg, "moonlight", nil, io.Discard); err != nil {
+	for out, args := range map[string][]string{"opened Moonlight\n": nil,
+		"opened Moonlight; on the TV, pick this computer, then Desktop\n": {"01234567", "1"}} {
+		d.dbg = nil
+		var got bytes.Buffer
+		if err := d.ToolCommand(bg, "moonlight", args, &got); err != nil || got.String() != out {
+			t.Errorf("moonlight %v: %q %v", args, got.String(), err)
+		}
+	}
+	set(t, sim, map[string]any{"refuse_link": 1})
+	if err := d.ToolCommand(bg, "moonlight", nil, io.Discard); err == nil || !strings.HasPrefix(err.Error(), "the TV couldn't open Moonlight") {
+		t.Errorf("refused: %v", err)
+	}
+}
+
+// Stopped while adb tries to open it: that, not the remote's failure. And an error the TV
+// reports meanwhile about something else is still said.
+func TestLaunchMeanwhile(t *testing.T) {
+	sim, d := aTV(t, nil)
+	var said bytes.Buffer
+	d.PromptTo(&said)
+	s := open(t, d)
+	stopped, cancel := context.WithCancel(bg)
+	defer cancel()
+	set(t, sim, map[string]any{"refuse_link": 1})
+	if err := s.launch(stopped, "com.x.tool", "", func() error { cancel(); return stopped.Err() }); !errors.Is(err, context.Canceled) {
+		t.Errorf("stopped: %v", err)
+	}
+	set(t, sim, map[string]any{"refuse_link": 0, "refuse_keys": true})
+	old := pollEvery
+	pollEvery = 100 * time.Millisecond
+	defer func() { pollEvery = old }()
+	go func() {
+		time.Sleep(50 * time.Millisecond)
+		s.send(3) // HOME
+	}()
+	if err := s.launch(bg, "com.x.tool", "", nil); err != nil {
 		t.Error(err)
+	}
+	s.Close()
+	if !strings.Contains(said.String(), "remote_key_inject") {
+		t.Errorf("the TV's error wasn't said: %q", said.String())
 	}
 }
 
@@ -583,14 +637,30 @@ func TestTyping(t *testing.T) {
 		t.Errorf("--adb: %v", err)
 	}
 	says(t, d.TypeText(bg, "é", false, true), device.ErrCantDo, asciiOnly)
+	// text adb can't type goes to the keyboard, even with no field told of
+	a.set(ready)
+	if err := d.TypeText(bg, "é", false, false); err != nil || !reflect.DeepEqual(typed(), []string{"hi", "é"}) {
+		t.Errorf("not ASCII: %v %v", err, typed())
+	}
+	a.called()
+	// Enter only when it's asked for, and only after text that went
+	d.dbg = nil
+	a.breaks(ready, 1)
+	if err := d.TypeText(bg, "hi", true, true); err == nil {
+		t.Error("typed with no adb")
+	}
+	if k := pressed(sim); len(k) != 1 {
+		t.Errorf("pressed %v", k)
+	}
+	d.dbg = nil
 	// a field the TV told of
 	set(t, sim, map[string]any{"ime_field": true})
 	a.set(ready)
-	if err := d.TypeText(bg, "yo", false, false); err != nil || len(typed()) != 2 {
+	if err := d.TypeText(bg, "yo", false, false); err != nil || len(typed()) != 3 {
 		t.Errorf("a field: %v %v", err, typed())
 	}
 	a.called()
-	if err := d.TypeText(bg, "yo", false, true); err != nil || len(typed()) != 2 || len(a.calls()) != 2 {
+	if err := d.TypeText(bg, "yo", false, true); err != nil || len(typed()) != 3 || len(a.calls()) != 2 {
 		t.Errorf("--adb with a field: %v %v %v", err, typed(), a.calls())
 	}
 }
@@ -691,6 +761,13 @@ func TestAdbCommand(t *testing.T) {
 	a.set(map[string][]adbSays{"devices": {listed("unauthorized")}})
 	if out, err := run("", off, "connect"); out != allow || err == nil || err.Error() != "the TV didn't allow this computer in time; run: androidtv adb connect" {
 		t.Errorf("never allowed: %q %v", out, err)
+	}
+
+	allowWait = time.Minute
+	waiting, stop := context.WithCancel(bg)
+	time.AfterFunc(200*time.Millisecond, stop)
+	if err := adbDriver(off).ToolCommand(waiting, "adb", []string{"connect"}, io.Discard); !errors.Is(err, context.Canceled) {
+		t.Errorf("stopped waiting: %v", err)
 	}
 
 	// the status: exit 1 with nothing more to say when it isn't set up

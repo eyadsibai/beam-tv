@@ -60,7 +60,7 @@ func (d *Driver) adbDevice(ctx context.Context, what string, timeout time.Durati
 	}
 	err = t.connect(ctx)
 	// gone, or a stale connection adb still lists
-	if err != nil && d.fields["adbport"] != "" && (errors.Is(err, device.ErrUnreachable) || errors.Is(err, device.ErrRefused)) {
+	if d.fields["adbport"] != "" && (errors.Is(err, device.ErrUnreachable) || errors.Is(err, device.ErrRefused)) {
 		if found := adbMDNSPort(ctx, d.host, min(mdnsWait, timeout)); found != 0 && found != port {
 			t.disconnect(ctx) // adb's list shouldn't keep the old one
 			t = &adbTV{d.host, found, timeout}
@@ -200,7 +200,7 @@ func (d *Driver) OpenApp(ctx context.Context, words []string) error {
 		return t.launch(ctx, pkg)
 	}
 	var fallback func() error
-	if d.adb() && packageRe.MatchString(a.ID) {
+	if packageRe.MatchString(a.ID) { // (without network debugging it fails, and the remote's failure is said)
 		fallback = func() error {
 			t, err := d.adbDevice(ctx, "opening an app", adbTimeout)
 			if err != nil {
