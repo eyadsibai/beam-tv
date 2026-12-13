@@ -897,7 +897,7 @@ class BashsOwn(BeamTestCase):
 
     def test_wait_tv(self):
         self.ok("wait-tv", "5", out=b"waiting for the TV (up to 5s)...\n")
-        self.assertEqual(self.home.core_runs(), ["tv status"])
+        self.assertEqual(self.home.core_runs(), ["beam wait-tv 5"])
         self.fails("wait-tv", "1", out=b"waiting for the TV (up to 1s)...\n", env={"CEC_STUB_POWER": "standby"},
                    err=b"beam: TV didn't come up within 1s\n")
 
@@ -921,7 +921,7 @@ class BashsOwn(BeamTestCase):
         core.rename(away)
         self.addCleanup(away.rename, core)
         tv = b"an LG, Samsung or HDMI-CEC TV's commands are"
-        what = {("on",): tv, ("tv", "key", "up"): tv, ("wait-tv", "5"): tv,
+        what = {("on",): tv, ("tv", "key", "up"): tv, ("wait-tv", "5"): b"beam wait-tv is",
                 ("adapters",): b"beam adapters is"}
         for args, whose in what.items():
             with self.subTest(args=args):

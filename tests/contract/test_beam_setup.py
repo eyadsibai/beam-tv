@@ -514,11 +514,11 @@ class AndroidTV(SetupTestCase):
         self.assertEqual(self.conf(), self.LINE + "BEAM_TV=attic\n")
 
     ENDS = {"the end of input": ("\x04", [1]), "Ctrl-C": ("\x03", [130]), "SIGTERM": ({"signal": 15}, [143]),
-            "a closed terminal": ({"signal": 1}, [129]),
+            "SIGHUP": ({"signal": 1}, [129]),
             # The second one mustn't end it before everything is back as it was
             "Ctrl-C twice": ({"twice": "\x03"}, [130]), "SIGTERM twice": ({"twice": 15}, [143]),
             # The end of the input and the signal come together: either may be first
-            "a terminal that's really closed": ({"close": True}, [1, 129])}
+            "a closed terminal": ({"close": True}, [1, 129])}
 
     def test_one_set_up_before_is_kept_however_it_ends(self):
         old = f'BEAM_TV=box\nBEAM_TV_attic="androidtv {self.IP} mac=02:00:00:00:00:09 speaker=den"\n' \
