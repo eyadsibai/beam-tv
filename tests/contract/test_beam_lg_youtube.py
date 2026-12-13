@@ -230,6 +230,14 @@ class SearchOnTV(YouTubeCase):
         self.assertEqual(len(self.sim.state()["launches"]), 1)
         self.no_lgtv()
 
+    @unittest.skipUnless(GO, "lgtv ended in a traceback")
+    def test_ctrl_c_while_it_wakes_the_tv(self):
+        self.home.tvs(("living", f"lg {self.sim.host} mac={MAC}"))
+        self.sim.set(power="off")
+        harness.ctrl_c_ends_a_loop(self, [self.home.beam_path, "youtube", "search", "--on-tv", "rain"],
+                                   lambda t: t.wait_for(WAKING.strip()), {**self.home.env, **FAST, **NO_WOL},
+                                   self.home.root)
+
     @unittest.skipUnless(GO, "lgtv exited 130, and the script went on")
     def test_ctrl_c_stops_a_script_too(self):
         harness.ctrl_c_ends_a_loop(self, [self.home.beam_path, "youtube", "search", "--on-tv", "rain"],
