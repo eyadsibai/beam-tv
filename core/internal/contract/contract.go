@@ -23,7 +23,7 @@
 // BEAM_CORE=/path/to/beam-core tests another (with go test -count=1). What a test needs and this machine lacks
 // skips it, or fails it under BEAM_CONTRACT_STRICT=1 (CI).
 //
-// Nothing a test runs can reach you or your TVs: see seal.go and namespace_linux.go. Nothing
+// Nothing a test runs can reach you or your TVs: see namespace.go and seal.go. Nothing
 // it starts outlives the run, however that ends: see watchdog.go.
 package contract
 

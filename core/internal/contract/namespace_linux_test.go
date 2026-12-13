@@ -20,7 +20,7 @@ func TestNamespace(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(links) != 1 || links[0].Flags&net.FlagLoopback == 0 {
-		if needNamespace() {
+		if os.Getenv("GITHUB_ACTIONS") != "true" || os.Getenv(needVar) != "" {
 			t.Fatal("this run has no network of its own, and must have one")
 		}
 		t.Skip("this run has no network of its own")
@@ -76,7 +76,7 @@ func TestNamespace_OnlySaidToBe(t *testing.T) {
 	for _, stage := range []string{"in", "enter"} {
 		cmd := exec.Command(run.self)
 		cmd.Args = []string{"which-network"}
-		cmd.Env = append(os.Environ(), stageVar+"="+stage, needVar+"=")
+		cmd.Env = append(os.Environ(), stageVar+"="+stage, needVar+"=", "GITHUB_ACTIONS=true")
 		out, err := cmd.CombinedOutput()
 		if said := string(out); err != nil || strings.Contains(said, ours) != strings.Contains(said, "no network of its own") {
 			t.Errorf("%s: it ended with %v and said %q; this test is in %s", stage, err, out, ours)

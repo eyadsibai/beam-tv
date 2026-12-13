@@ -23,7 +23,14 @@ import (
 	"time"
 )
 
+// stands names the program this binary is, where its own name can't say so.
+const stands = "BEAM_CONTRACT_STANDS_FOR"
+
 func TestMain(m *testing.M) {
+	if os.Getenv(stands) == "without-network" {
+		code, _ := withoutNamespace()
+		os.Exit(code)
+	}
 	Main(m, Programs{"killed-run": killedRun, "which-network": whichNetwork,
 		"stand-in": func([]string) int { fmt.Println("the stand-in"); return 0 }})
 }
@@ -262,6 +269,15 @@ func TestAHostAsBeamFindsIt(t *testing.T) {
 		ok   bool
 	}{
 		"a speaker's bare address is a name":     {config("BEAM_SPEAKER_den=arc\n"), false},
+		"discovery put back":                     {config("BEAM_NO_DISCOVERY=0\n"), false},
+		"discovery no longer off":                {config("A=1; unset A BEAM_NO_DISCOVERY\n"), false},
+		"discovery not exported":                 {config("export -n BEAM_NO_DISCOVERY\n"), false},
+		"another PATH, learned":                  {file("state/beam/learned", "export PATH=/usr/bin\n"), false},
+		"after a comment's \\":                   {config("#\\\nBEAM_SPEAKER_den=arc\n"), false},
+		"auto, which isn't a host":               {config("BEAM_TV_den=\"lg auto\"\n"), false},
+		"a device for an LG":                     {env("LGTV_HOST=/dev/cec0"), false},
+		"a library":                              {config("BEAM_LIBRARY_home=\"jellyfin http://tv:8096/?a=b user=1\"\n"), false},
+		"a library without http":                 {config("BEAM_LIBRARY_home=\"plex tv:32400\"\n"), false},
 		"quotes inside an address":               {config("BEAM_SPEAKER_den=192.0.\"2.7\"\n"), false},
 		"quotes inside a TV's address":           {config("BEAM_TV_den=\"samsung 192.0.\"2.7\n"), false},
 		"the speaker to use":                     {config("BEAM_SPEAKER=10.1\n"), false},
@@ -309,6 +325,8 @@ func TestAHostAsBeamFindsIt(t *testing.T) {
 		"loopback, all ways": {config("A=tv\nBEAM_TV=$A\nBEAM_TV_den=lg\\ 127.0.0.1\nBEAM_TV_bed=\"samsung 127.0.0.2\"\nBEAM_SPEAKER_den=127.0.0.3\n" +
 			"BEAM_SPEAKER=den\nBEAM_SONOS_arc=127.0.0.4\nBEAM_TV_cec=\"cec auto speaker=den\"\nLGTV_DEVMODE_URL=http://127.0.0.1:99/x\n"), true},
 		"a speaker's name":                 {env("BEAM_SPEAKER=den"), true},
+		"a library on loopback":            {config("BEAM_LIBRARY_home=\"jellyfin http://127.0.0.1:8096 user=1\"\n"), true},
+		"an adapter":                       {config("BEAM_TV_den=\"cec /dev/cec0\"\nBEAM_TV_bed=\"hdmi auto\"\n"), true},
 		"a speaker on loopback":            {env("BEAM_SPEAKER=heos:127.0.0.3"), true},
 		"no proxy for a name":              {env("no_proxy=tv"), true},
 		"a proxy on loopback without http": {env("https_proxy=127.0.0.1:9"), true},
@@ -354,7 +372,7 @@ func TestALinkInTheHome(t *testing.T) {
 
 func TestSafeHost(t *testing.T) {
 	for host, ok := range map[string]bool{
-		"auto": true, "/dev/cec0": true, "127.0.0.1": true, "127.250.250.250:8001": true, "::1": true, "[::1]": true, "[::1]:80": true,
+		"auto": false, "/dev/cec0": false, "127.0.0.1": true, "127.250.250.250:8001": true, "::1": true, "[::1]": true, "[::1]:80": true,
 		"::ffff:127.0.0.1": true,
 		"tv":               false, "localhost": false, "tv.local": false, "192.0.2.7": false, "192.0.2.7:80": false, "10.1": false, "3232235777": false,
 		"0xc0a80101": false, "0177.1": false, "fe80::1": false, "[fe80::1%eth0]:80": false, "0.0.0.0": false, "$HOST": false, "cec0": false,
@@ -384,7 +402,7 @@ func TestSafeInput(t *testing.T) {
 	for text, ok := range map[string]bool{
 		"127.0.0.1": true, "key up": true, "tv": true, "127.1.": true,
 		"10.1": false, "10.1.": false, "10.1\v": false, "a\v10.1": false, "a\u00a010.1": false, "\uff11\uff10.1": false, "10\u30021": false, "10\u200b.1": false, "\u0661\u0660.1": false,
-		"lg:tv": false, "lg\uff1atv": false,
+		"lg:tv": false, "lg\uff1atv": false, "lg:auto": false, "cec:auto": true, "hdmi:/dev/cec1": true, "cec:tv": false,
 	} {
 		if err := safeInput(text); (err == nil) != ok {
 			t.Errorf("%q: %v", text, err)
@@ -548,6 +566,7 @@ func TestAKilledRunLeavesNothing(t *testing.T) {
 			t.Parallel()
 			cmd := exec.Command(run.self)
 			cmd.Args = []string{"killed-run"}
+			cmd.Env = append(os.Environ(), "GITHUB_ACTIONS=true") // it has this run's network, if not its own
 			cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 			out, err := cmd.StdoutPipe()
 			if err != nil {
@@ -682,14 +701,37 @@ func TestHowManyRunAtOnce(t *testing.T) {
 	}
 }
 
-// Where a run can't have a network of its own it goes on without, unless CI says it must.
+// Where a run can't have a network of its own: what it does instead.
 func TestWithoutNamespace(t *testing.T) {
-	t.Setenv(needVar, "")
-	if code, ran := withoutNamespace(); code != 0 || ran {
-		t.Errorf("not asked for one: exit code %d, ended %t", code, ran)
+	for _, c := range []struct {
+		need, github string
+		code         int
+		ran          bool
+	}{
+		{"", "true", 0, false}, // on, held by the seal
+		{"0", "true", 0, false},
+		{"1", "true", 1, true},
+		{"1", "", 1, true},
+	} {
+		t.Setenv(needVar, c.need)
+		t.Setenv("GITHUB_ACTIONS", c.github)
+		if code, ran := withoutNamespace(); code != c.code || ran != c.ran {
+			t.Errorf("%+v: exit code %d, ended %t", c, code, ran)
+		}
 	}
-	t.Setenv(needVar, "1")
-	if code, ran := withoutNamespace(); code == 0 || !ran {
-		t.Errorf("asked for one: exit code %d, ended %t", code, ran)
+	// Told by what started it: here, a command of ours. (In a process of its own, as go test would
+	// take what it prints for this run's.)
+	t.Setenv("GITHUB_ACTIONS", "")
+	for _, c := range []struct {
+		need, pattern string
+		code          int
+	}{{"", "./...", 0}, {"", "./internal/contract/...", 1}, {"", "./internal/contract/cec", 1}, {"0", "./internal/contract/cec", 0}} {
+		cmd := exec.Command("bash", "-c", `"$0"; exit $?`, run.self, "test", "-race", c.pattern)
+		cmd.Env = append(os.Environ(), stands+"=without-network", needVar+"="+c.need)
+		out, err := cmd.CombinedOutput()
+		if code := cmd.ProcessState.ExitCode(); code != c.code || !strings.Contains(string(out), "push a draft PR") ||
+			strings.Contains(string(out), "\ntesting: warning: no tests to run\n") != (c.code == 0) {
+			t.Errorf("%s=%s go test %s: %v, and it said %q", needVar, c.need, c.pattern, err, out)
+		}
 	}
 }

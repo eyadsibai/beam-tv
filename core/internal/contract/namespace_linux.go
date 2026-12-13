@@ -21,9 +21,8 @@ import (
 // a .local name asked of them would be looked up on the host's own network; so are your
 // session's, and any HDMI-CEC adapter.
 //
-// Not every system allows it (a Nix or AUR build, Ubuntu's AppArmor): the run then goes on
-// with the checks in seal.go alone. With -v it says which. Where BEAM_TEST_OWN_NETWORK is
-// set, as on CI, it fails instead, so CI can't lose its network without anyone noticing.
+// Not every system allows it (some containers, Ubuntu's AppArmor): see withoutNamespace. With
+// -v a run says which it is.
 
 const (
 	stageVar  = "BEAM_CONTRACT_NAMESPACE" // "": not tried; "enter": to set up; "in": there
@@ -112,7 +111,7 @@ func covered() []string {
 func sessionDir() string { return fmt.Sprintf("/run/user/%d", os.Getuid()) }
 
 func noNamespace(why error) {
-	fmt.Fprintln(os.Stderr, "contract: no network of its own, so only the checks in seal.go:", why)
+	fmt.Fprintln(os.Stderr, "contract: no network of its own:", why)
 }
 
 // enterNamespace sets the namespaces up and becomes the tests' process. It returns only

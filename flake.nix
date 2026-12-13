@@ -33,6 +33,8 @@
           nativeCheckInputs = [ python3 jq ];
           # Without one of them its tests fail, rather than skip and leave the build green
           env.BEAM_CONTRACT_STRICT = "1";
+          # They need a network of their own; a builder that can't give one (macOS) runs none of them
+          env.BEAM_TEST_OWN_NETWORK = "0";
           __darwinAllowLocalNetworking = true;
           meta = {
             description = "Beam's Go core (dlna)";

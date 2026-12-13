@@ -23,9 +23,10 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 )
 
-// The seal. The tests run beam on a computer whose user has TVs, a config and a desktop of
-// their own, so before every single run sealed checks that it can't reach them, and no run
-// starts if it can: every folder it's told of is in the scratch home; its PATH is the
+// The seal, a second layer. What keeps a run from your TVs is that it has a network of its own,
+// with only loopback in it (namespace_linux.go), and the suites don't run without one, but for
+// GitHub's runners (namespace.go). This catches a test's mistake before it starts beam, and
+// says which: every folder it's told of is in the scratch home; its PATH is the
 // home's bin folder, with plain tools and stand-ins; no variable leads to a desktop session;
 // Beam's searches of the network are off; no link in the home leads out of it; and every
 // address it's given, in its arguments, stdin, environment or files, is loopback. Where Beam
@@ -33,9 +34,10 @@ import (
 // be safe is let through (safeHost): a name, or an address written another way (10.1,
 // 0xc0a80101), would reach the network too.
 //
-// What it can't see is an address made up by the code under test. On Linux the run is also in
-// a network of its own, where the system allows one (namespace_linux.go): nothing is there
-// but loopback.
+// It can't be complete, and isn't meant to be. The bash beam sources the config, and a shell has
+// endless ways to write a name or an address (a file it sources, eval, printf); this only reads
+// the text. Nor does it see an address made up by the code under test, a bare name that's an
+// argument or an answer (tv), or what a stand-in or a script runs by its whole path.
 
 // deadProxy is where the web goes, nobody being there. (Beam talks to a TV directly.)
 const deadProxy = "http://127.0.0.1:9"
@@ -53,7 +55,12 @@ var leadsOut = []string{"DISPLAY", "WAYLAND_DISPLAY", "WAYLAND_SOCKET", "HYPRLAN
 var buses = []string{"DBUS_SESSION_BUS_ADDRESS", "DBUS_SYSTEM_BUS_ADDRESS"}
 
 // unseals is a script that changes what is checked here, for what it runs.
-var unseals = regexp.MustCompile(`\b(` + strings.Join(slices.Concat(folders, buses, leadsOut, []string{"BEAM_NO_DISCOVERY"}), "|") + `)\+?=`)
+var unseals = regexp.MustCompile(`\b(?:` + sealedNames + `)\+?=`)
+
+var sealedNames = strings.Join(slices.Concat(folders, buses, leadsOut, []string{"BEAM_NO_DISCOVERY"}), "|")
+
+// changes is a line of settings that sets, unsets or exports one of those.
+var changes = regexp.MustCompile(unseals.String() + `|\b(?:unset|export|declare|typeset|readonly)\b[^\n;]*\b(?:` + sealedNames + `)\b`)
 
 // realTools is where each of the plain tools really is.
 var realTools = sync.OnceValue(func() map[string]string {
@@ -145,6 +152,11 @@ func sealedFiles(home string) error {
 		if err == nil {
 			err = safeFile(string(b))
 		}
+		if name := filepath.Base(path); err == nil && (name == "config" || name == "learned") { // bash sources them
+			if found := changes.FindString(string(b)); found != "" {
+				err = fmt.Errorf("%q changes what is checked here: use With", found)
+			}
+		}
 		if err == nil && filepath.Base(filepath.Dir(path)) == "scenes" { // beam's arguments, a command a line
 			err = safeInput(string(b))
 		}
@@ -177,7 +189,8 @@ var ipv4 = regexp.MustCompile(`[0-9]+(\.[0-9]+){3,}`)
 
 // safeFile checks a file of Beam's: settings, or JSON, or neither.
 func safeFile(text string) error {
-	return cmp.Or(onlyLoopback(text), safeTVs(text), safeSettings(text), safeJSON(text))
+	joined := strings.ReplaceAll(text, "\\\n", "") // as bash reads a line that ends in \, if it isn't a comment
+	return cmp.Or(onlyLoopback(text), safeTVs(text), safeJSON(text), safeSettings(text), safeSettings(joined))
 }
 
 // assignments are the settings in a file, wherever in a line they are.
@@ -188,14 +201,13 @@ var assignments = regexp.MustCompile(`(?m)(?:^|[\s;])(\w+\+?)=("[^"]*"|'[^']*'|[
 func safeSettings(text string) error {
 	// A $ is kept, not replaced with this process's variables: safeSetting refuses it in a host
 	const dollar = "\ue000"
-	whole := strings.ReplaceAll(text, "\\\n", "") // bash goes on with the next line
-	read := config.ParseSettings(strings.ReplaceAll(whole, "$", dollar))
+	read := config.ParseSettings(strings.ReplaceAll(text, "$", dollar))
 	for _, name := range read.Keys() {
 		if err := safeSetting(name, strings.ReplaceAll(read.Value(name), dollar, "$")); err != nil {
 			return err
 		}
 	}
-	for _, m := range assignments.FindAllStringSubmatch(whole, -1) {
+	for _, m := range assignments.FindAllStringSubmatch(text, -1) {
 		name, adds := strings.CutSuffix(m[1], "+")
 		if adds && namesHost(name) {
 			return fmt.Errorf("%s+= adds to a host", name)
@@ -221,6 +233,7 @@ func isURL(name string) bool {
 // namesHost is whether a setting can have a host in it.
 func namesHost(name string) bool {
 	return isHost(name) || isURL(name) || name == "BEAM_SPEAKER" || name == "BEAM_SONOS" ||
+		strings.HasPrefix(name, "BEAM_LIBRARY_") ||
 		strings.HasPrefix(name, config.TVPrefix) || strings.HasPrefix(name, config.SpeakerPrefix)
 }
 
@@ -231,9 +244,10 @@ func safeSetting(name, value string) error {
 		return nil
 	}
 	if strings.ContainsAny(value, "$`") {
-		return fmt.Errorf("%s isn't a loopback address, auto or an adapter: the shell would change it", value)
+		return fmt.Errorf("%s isn't a loopback address: the shell would change it", value)
 	}
 	var hosts []string
+	safe := safeHost
 	var plain []string // a rougher look at the same: kind, host
 	for _, word := range strings.Fields(value) {
 		if !strings.Contains(word, "=") {
@@ -245,6 +259,14 @@ func safeSetting(name, value string) error {
 		hosts = []string{value}
 	case isURL(name):
 		return safeURL(value)
+	case strings.HasPrefix(name, "BEAM_LIBRARY_"): // "<kind> <url> [user=<id>]"
+		for i, word := range strings.Fields(value) {
+			if i == 1 || strings.Contains(word, "://") {
+				if err := safeURL(word); err != nil {
+					return err
+				}
+			}
+		}
 	case name == "BEAM_SPEAKER" || name == "BEAM_SONOS": // a speaker's name, or its address
 		if speaker, err := config.ResolveSpeaker(value, nil, config.NewDict(), false); err == nil && speaker != nil {
 			hosts = []string{speaker.Value("host")}
@@ -259,13 +281,13 @@ func safeSetting(name, value string) error {
 		if len(plain) > 1 {
 			hosts = append(hosts, plain[1])
 		}
-		if parsed.Value("kind") == "cec" && strings.HasPrefix(hosts[0], "-") {
-			return nil // a test of an adapter's name that looks like an option; no host begins so
+		if parsed.Value("kind") == "cec" {
+			safe = safeAdapter
 		}
 	}
 	for _, host := range hosts {
 		if host != "" {
-			if err := safeHost(host); err != nil {
+			if err := safe(host); err != nil {
 				return err
 			}
 		}
@@ -324,12 +346,18 @@ func safeValue(v any) error {
 	return nil
 }
 
-// safeHost is an error unless host is a loopback address, with a port or not, "auto" or an
-// adapter (/dev/cec0).
-func safeHost(host string) error {
-	if host == "auto" || strings.HasPrefix(host, "/dev/") {
+// safeAdapter is an error unless host is what a TV over HDMI-CEC has for one: "auto" or an
+// adapter (/dev/cec0). One that begins with - is a test's: a name that looks like an option,
+// which no host does.
+func safeAdapter(host string) error {
+	if host == "auto" || strings.HasPrefix(host, "/dev/") || strings.HasPrefix(host, "-") {
 		return nil
 	}
+	return safeHost(host)
+}
+
+// safeHost is an error unless host is a loopback address, with a port or not.
+func safeHost(host string) error {
 	ip, err := netip.ParseAddr(strings.TrimSuffix(strings.TrimPrefix(host, "["), "]"))
 	if err != nil {
 		var with netip.AddrPort
@@ -337,20 +365,24 @@ func safeHost(host string) error {
 		ip = with.Addr()
 	}
 	if err != nil || !ip.Unmap().IsLoopback() {
-		return fmt.Errorf("%s isn't a loopback address, auto or an adapter", host)
+		return fmt.Errorf("%s isn't a loopback address", host)
 	}
 	return nil
 }
 
 // kindAndHost is a TV or a speaker as an argument names one: lg:<host>.
-var kindAndHost = regexp.MustCompile(`(?i)(?:^|[\s"'=])(?:` + strings.Join(slices.Concat(slices.Collect(maps.Keys(config.TVKinds)),
+var kindAndHost = regexp.MustCompile(`(?i)(?:^|[\s"'=])(` + strings.Join(slices.Concat(slices.Collect(maps.Keys(config.TVKinds)),
 	slices.Collect(maps.Keys(config.SpeakerKinds))), "|") + `):([^\s"';|&)]+)`)
 
 // safeTVs checks the host of each TV or speaker that text names as lg:<host>: an argument, or
 // a scene's line.
 func safeTVs(text string) error {
 	for _, m := range kindAndHost.FindAllStringSubmatch(ascii(text), -1) {
-		if err := safeHost(m[1]); err != nil {
+		safe := safeHost
+		if config.TVKinds[strings.ToLower(m[1])] == "cec" {
+			safe = safeAdapter
+		}
+		if err := safe(m[2]); err != nil {
 			return err
 		}
 	}
