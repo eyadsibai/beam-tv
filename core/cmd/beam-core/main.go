@@ -16,6 +16,7 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/cli"
 	"github.com/eyadsibai/beam-tv/core/internal/dlna"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/discover"
 )
 
 var tools = map[string]func(args []string) int{
@@ -23,6 +24,8 @@ var tools = map[string]func(args []string) int{
 	"beam":     cli.Main,
 	"tv":       cli.TV, // the bash beam's: beam tv <command> for the TV it has worked out
 	"tvcommon": func(args []string) int { return config.Main(args, os.Stdout, os.Stderr) },
+	// the tests', until beam discover is in Go
+	"cast-search": func(args []string) int { return discover.CastMain(args, os.Stdout, os.Stderr) },
 }
 
 // api is what this beam-core offers the bash beam, which says which it needs in
