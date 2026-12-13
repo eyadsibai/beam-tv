@@ -343,7 +343,11 @@ class Streams(MediaCase):
     def test_head_converts_nothing(self):
         self.start()
         wait_for(self.conversions, "the TV's own")
-        self.assertEqual(self.get(self.path(), method="HEAD")[::2], (200, b""))
+        # Read to the end: http.client wouldn't look for a body after a HEAD's answer
+        with socket.create_connection(("127.0.0.1", self.home.port), 30, (self.tv.host, 0)) as s, s.makefile("rb") as f:
+            s.sendall(f"HEAD {self.path()} HTTP/1.1\r\nHost: x\r\n\r\n".encode())
+            head, _, body = f.read().partition(b"\r\n\r\n")
+        self.assertEqual((head.split()[1], body), (b"200", b""))
         self.assertEqual(len(self.conversions()), 1)
 
     def test_the_address_says_where_it_starts(self):
@@ -723,10 +727,12 @@ class Links(MediaCase):
                 f"/abs/seg2.ts?sig=2\n#EXTINF:2,\n{other.url}/cdn.ts?X-Plex-Token={SECRET}\nhttp://[bad/x.ts\n").encode()),
             "/live/key.bin": ("application/octet-stream", b"key"), "/live/seg1.ts": ("video/mp2t", b"one"),
             "/abs/seg2.ts": ("video/mp2t", b"two")})
-        url, = self.play_link("/live/index.m3u8")
+        # (a compressed answer is never asked for, whatever yt-dlp says to send: nothing here could read it)
+        url, = self.play_link("/live/index.m3u8", http_headers={"X-Auth": "h-" + SECRET, "accept-encoding": "gzip, deflate"})
         self.assertTrue(url.endswith("/v.m3u8"), url)   # ffmpeg reads HLS only from such a name
         status, headers, body = self.relay(url, headers={"Range": "bytes=5-", "Accept-Encoding": "gzip"})
         self.assertEqual((status, headers["Content-Type"], headers["Content-Length"]), (200, M3U8, str(len(body))))
+        self.assertEqual([h.get("Range") for _, _, h in self.web.seen], [None])   # a part of it is no use
         text = body.decode()
         self.assertNotIn(SECRET, text)
         lines = text.splitlines()
