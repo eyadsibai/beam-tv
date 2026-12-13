@@ -28,12 +28,15 @@
 package contract
 
 import (
+	"flag"
 	"fmt"
 	"io/fs"
 	"os"
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -72,6 +75,7 @@ func Main(m *testing.M, programs Programs) {
 		fmt.Fprintln(os.Stderr, "contract:", err)
 		os.Exit(1)
 	}
+	runMoreAtOnce()
 	code := m.Run()
 	run.watchdog.end()
 	os.Exit(code)
@@ -118,6 +122,18 @@ func setUp(programs Programs) (err error) {
 		}
 	}
 	return nil
+}
+
+// runMoreAtOnce runs at least 16 tests side by side, unless go test was given -parallel:
+// they mostly wait (for a TV that doesn't answer, say), and go test's own default, a test a
+// CPU, has a small CI machine wait for them one after another.
+func runMoreAtOnce() {
+	flag.Parse()
+	given := false
+	flag.Visit(func(f *flag.Flag) { given = given || f.Name == "test.parallel" })
+	if !given {
+		flag.Set("test.parallel", strconv.Itoa(max(16, runtime.GOMAXPROCS(0))))
+	}
 }
 
 // findRepo is the checkout: the tests run in their package's folder.

@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"testing"
 	"time"
+
+	"github.com/eyadsibai/beam-tv/core/internal/shared/netdial"
 )
 
 // Simulator is a pretend TV or speaker that's running, in this process (internal/sim/...)
@@ -63,7 +65,10 @@ func (s *Sim) State(state any) {
 }
 
 // direct never goes through a proxy.
-var direct = &http.Client{Transport: &http.Transport{DisableKeepAlives: true}, Timeout: 10 * time.Second}
+var direct = &http.Client{
+	Transport: &http.Transport{DialContext: netdial.Dialer{}.DialContext, DisableKeepAlives: true},
+	Timeout:   10 * time.Second,
+}
 
 func (s *Sim) ask(method, path string, body []byte) []byte {
 	s.t.Helper()
