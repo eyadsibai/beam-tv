@@ -109,15 +109,17 @@ What a CI run does is decided by its `plan` job, with [`.github/ci-plan.sh`](.gi
 
 | Run | What it runs |
 |---|---|
-| A pull request | everything |
-| A draft pull request | everything but the macOS jobs, and `macos` fails |
+| A pull request into main | Linux's jobs |
+| One that changes something of macOS's own: the app in `macos/`, the Homebrew formula, a Go file only a Mac builds (`*_darwin.go`), or `ci.yml` | everything |
+| A draft pull request | Linux's jobs, and `macos` fails |
 | A pull request into main that only adds to or changes documentation (`docs/*.md` but `docs/install.md`, which CI runs, and the `.md` files at the top) | the `checks` job |
-| A push to main | Linux's jobs: its pull request already had macOS's |
+| A pull request into another branch | everything |
+| A push to main | Linux's jobs |
 | Every night on main, or by hand (`gh workflow run ci.yml`) | everything |
 
-The macOS runners are few, so a draft leaves them to the pull requests that are ready. Open one as a draft while you work on it (a red `macos` is expected: "the macOS jobs run when this is ready for review"), and mark it ready once Linux's jobs pass. That starts a new run with everything, in place of one still going, and until its `macos` passes the pull request can't be merged.
+The macOS runners are few, and a fault that only they find is rare, so most pull requests do without: main has them every night. If yours could behave differently on a Mac, run everything on its branch by hand: `gh workflow run ci.yml --ref <branch>`. Open a pull request as a draft while you work on it (a red `macos` is expected: "the macOS jobs run when this is ready for review"), and mark it ready once Linux's jobs pass. That starts a new run, with the macOS jobs if it needs them, in place of one still going, and until its `macos` passes the pull request can't be merged.
 
-Before a release, start one by hand on main and wait for it: the macOS jobs may not have run on that commit. GitHub takes a skipped required check as passed, so `test` and `macos` accept a skipped job only when the plan skipped it; if the plan job itself fails, the others run and `test` fails.
+Before a release, start one by hand on main and wait for it: no version goes out whose own commit hasn't passed on macOS. GitHub takes a skipped required check as passed, so `test` and `macos` accept a skipped job only when the plan skipped it; if the plan job itself fails, the others run and `test` fails.
 
 What a test run starts doesn't outlive it, even when the run is killed outright (SIGKILL, a timeout): the simulators and each `beam` an e2e journey runs are in process groups of their own, handed to a watchdog process in [harness.py](tests/contract/harness.py) along with each scratch home. When the run ends, however it ends, the watchdog kills those groups (a group already stopped is forgotten, and one whose leader it can't confirm by its start time is left alone, so a recycled number is never hit) and, on Linux, every process still running with one of those scratch homes as its `HOME` (a `beam web`, the cast service or a sleep timer, which leave their group). `tests/contract/test_harness.py` kills a stand-in run to check it. `tests/e2e/run` also takes the tests down with it when it's killed itself.
 
