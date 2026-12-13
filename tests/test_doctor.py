@@ -103,12 +103,12 @@ class DoctorTests(unittest.TestCase):
         (units / "both.service").write_text("[Service]\nExecStart=samsungtv off\nExecStop=lgtv off\n")
         (units / "fine.service").write_text("[Service]\nExecStart=beam -t samsungtv tv off\n")
         flagged = {t for g, t in self.checks() if t.endswith((" runs samsungtv", " runs lgtv"))}
-        self.assertEqual(flagged, {"bed.service runs samsungtv", "both.service runs samsungtv"})
+        self.assertEqual(flagged, {"bed.service runs samsungtv", "both.service runs samsungtv", "both.service runs lgtv"})
         c = self.checks()[("tools", "bed.service runs samsungtv")]
         self.assertEqual((c["status"], c["detail"]), (doctor.WARN, "samsungtv is gone: a Samsung TV's commands are beam tv <command>"))
         self.assertIn("systemctl --user daemon-reload", c["fix"])
         for tool, advice in doctor.REMOVED_TOOLS.items():
-            self.assertEqual(doctor.unit_runs(f"[Service]\nExecStart=/usr/bin/{tool} off\n"), tool)
+            self.assertEqual(doctor.unit_runs(f"[Service]\nExecStart=/usr/bin/{tool} off\n"), [tool])
             self.assertIn("beam tv <command>", advice)
 
     def test_a_user_unit_that_still_runs_cectv(self):
@@ -120,6 +120,12 @@ class DoctorTests(unittest.TestCase):
         self.assertEqual(c["status"], doctor.WARN)
         self.assertIn("cectv find is beam adapters", c["detail"])
         self.assertEqual(set(doctor.REMOVED_TOOLS), {"lgtv", "samsungtv", "cectv"})
+
+    def test_a_unit_that_runs_several_of_them(self):
+        for text in ("ExecStart=sh -c 'lgtv off; cectv off; lgtv off'", "ExecStart=lgtv off ; cectv off",
+                     "ExecStart=lgtv off\nExecStop=cectv off"):
+            with self.subTest(text=text):
+                self.assertEqual(doctor.unit_runs(f"[Service]\n{text}\n"), ["lgtv", "cectv"])
 
     def test_lgtv_as_a_units_command_not_its_argument(self):
         for line, runs in (
@@ -185,7 +191,7 @@ class DoctorTests(unittest.TestCase):
                 ("# ExecStart=lgtv off", False),
                 ("Description=lgtv off", False)):
             with self.subTest(line=line):
-                self.assertEqual(doctor.unit_runs(f"[Service]\n{line}\n"), "lgtv" if runs else None)
+                self.assertEqual(doctor.unit_runs(f"[Service]\n{line}\n"), ["lgtv"] if runs else [])
 
     def test_recent_errors_from_both_log_files(self):
         path = tvcommon.log_path()

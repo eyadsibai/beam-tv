@@ -423,6 +423,7 @@ beam use <tv>               make this the TV commands go to
 beam link <speaker|none>    send the current TV's volume and mute to this speaker
 beam forget <tv>            remove a TV and its pairing key
 beam discover [--json]      just list the TVs and speakers found on the network
+beam adapters [--json]      list this computer's HDMI-CEC adapters (Linux)
 beam status [--json]        TV power/app/volume + speaker volume (--json: for the bar widget)
 beam doctor [--json]        check the whole setup and say what to fix (changes nothing)
 beam on | off               turn the TV on (Wake-on-LAN where it needs it) or off
@@ -505,7 +506,7 @@ Every part of Beam writes one log, `~/.local/state/beam/beam.log` (under `$XDG_S
 2026-12-11T15:51:00.871+0300 web INFO [6001] POST /api/key 200 in 0.31s from 192.168.1.50
 ```
 
-The time, the part of Beam (`beam`, `beam-core`, `lgtv` and `samsungtv` (what an LG or Samsung TV's commands log as), `androidtv`, `cast`, `dlna`, `web`, `web-page`, `mcp`, `mpris`, `sonos`, `speaker`, `sleep`, `library`, `plugin`, `mac`, ...), the level, the process and what happened. Each `beam` command gets a line as it ends, whoever ran it (you, the bar, a remote, `beam web`, an AI app through `beam mcp`): its command words, exit code and time, and its last error when it failed. Commands the bar asks every few seconds (`beam status`, `beam tv status`) get one only when they fail. The tools add their errors, crashes with their tracebacks, and events such as a cast starting or stopping; `beam web` adds a line per request (its path without the query) and errors in the page.
+The time, the part of Beam (`beam`, `beam-core`, `lgtv`, `samsungtv` and `cectv` (what an LG, Samsung or HDMI-CEC TV's commands log as), `androidtv`, `cast`, `dlna`, `web`, `web-page`, `mcp`, `mpris`, `sonos`, `speaker`, `sleep`, `library`, `plugin`, `mac`, ...), the level, the process and what happened. Each `beam` command gets a line as it ends, whoever ran it (you, the bar, a remote, `beam web`, an AI app through `beam mcp`): its command words, exit code and time, and its last error when it failed. Commands the bar asks every few seconds (`beam status`, `beam tv status`) get one only when they fail. The tools add their errors, crashes with their tracebacks, and events such as a cast starting or stopping; `beam web` adds a line per request (its path without the query) and errors in the page.
 
 ```bash
 beam logs                       # the last 50 lines
