@@ -6,7 +6,9 @@
 //	(and beam tv on, beam tv off), beam pipe and beam remote, on an LG TV with no
 //	speaker linked; beam app, close, input, key, notify, apps --all [--json], open, type,
 //	gridtype, shot, peek, play, pause, stop, ff, rew, pair, devmode, youtube <url|id> and
-//	youtube search [--on-tv] on an LG TV, speaker or not
+//	youtube search [--on-tv] on an LG TV, speaker or not; and beam status [--json], on, off,
+//	vol, mute, unmute, key, input, app and apps --all on a Samsung TV (the same rule for a
+//	speaker)
 //
 // Anything else (another kind of TV, a linked speaker, a sleep timer, a command that
 // isn't here yet, settings it can't read) goes back to the bash beam unchanged: Go hands
@@ -29,8 +31,9 @@ import (
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
-	_ "github.com/eyadsibai/beam-tv/core/internal/drivers/cec" // registers the cec driver
-	_ "github.com/eyadsibai/beam-tv/core/internal/drivers/lg"  // registers the lg driver
+	_ "github.com/eyadsibai/beam-tv/core/internal/drivers/cec"     // registers the cec driver
+	_ "github.com/eyadsibai/beam-tv/core/internal/drivers/lg"      // registers the lg driver
+	_ "github.com/eyadsibai/beam-tv/core/internal/drivers/samsung" // registers the samsung driver
 	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 )
@@ -191,28 +194,36 @@ const (
 	opToolStatus // beam tv status: the TV's tool's own status (cectv: exit 1 when the TV isn't on)
 )
 
-// goKinds are the kinds of TV the Go beam drives; any other goes to the bash beam. A kind
-// joins once its driver is in, with the commands it doesn't do yet still declined to bash
-// (kindOps). HDMI-CEC is Linux only: elsewhere cectv says so, until it's gone (#102).
-var goKinds = map[string]bool{"lg": true, "cec": goruntime.GOOS == "linux"}
+// goKinds are the kinds of TV the Go beam drives, and the commands it does for each (nil:
+// all of them); any other kind, or command, goes to the bash beam. A kind joins once its
+// driver is in, with the commands it doesn't do yet still declined to bash.
+var goKinds = map[string]map[op]bool{
+	"lg": nil,
+	// Samsung's core commands (Go core phase 3, part 3); youtube, open, the media keys,
+	// remote, pair and what Samsung can't do are still samsungtv's, through bash
+	"samsung": {opStatus: true, opStatusJSON: true, opOn: true, opOff: true, opVol: true, opMute: true,
+		opUnmute: true, opKey: true, opInput: true, opApp: true, opAppsAll: true},
+}
 
-// kindOps are, for a kind whose driver doesn't do every command yet, the ones it does;
-// the rest go to the bash beam. A kind not here does them all.
-var kindOps = map[string][]op{
-	// #102 part 3; remote, pipe and beam tv find|host|--help come in part 4
-	"cec": {opStatus, opStatusJSON, opToolStatus, opOn, opOff, opVol, opMute, opUnmute, opInput, opKey, opMedia,
-		opAppsAll},
+func init() {
+	// HDMI-CEC's core commands (#102 part 3), on Linux only: elsewhere cectv says it needs
+	// Linux, until it's gone. Remote, pipe and beam tv find|host|--help come in part 4.
+	if goruntime.GOOS == "linux" {
+		goKinds["cec"] = map[op]bool{opStatus: true, opStatusJSON: true, opToolStatus: true, opOn: true,
+			opOff: true, opVol: true, opMute: true, opUnmute: true, opInput: true, opKey: true, opMedia: true,
+			opAppsAll: true}
+	}
+}
+
+// inGo says whether the Go beam does o for a kind of TV.
+func inGo(kind string, o op) bool {
+	ops, ok := goKinds[kind]
+	return ok && (ops == nil || ops[o])
 }
 
 // toolKinds are the kinds whose beam tv <command> Go does, as the TV's tool did it: for
 // the others it still runs the tool (lgtv), as the web remote, MCP and scenes call it.
 var toolKinds = map[string]bool{"cec": true}
-
-// takes says whether Go does o for a TV of this kind.
-func takes(kind string, o op) bool {
-	ops, partial := kindOps[kind]
-	return !partial || slices.Contains(ops, o)
-}
 
 // reachesTool says whether the bash beam runs o as the TV's tool's own command of the
 // same name (beam app x is cectv app x), so a tool that refused that command by name
@@ -390,7 +401,7 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	}
 	// Go has the kinds in goKinds (none set up is an LG TV, as in the bash beam: LGTV_HOST,
 	// or mDNS, finds it). The speaker's side of status, vol and mute stays in bash for now.
-	if kind != "" && !goKinds[kind] {
+	if _, ok := goKinds[kind]; kind != "" && !ok {
 		return b.declined()
 	}
 	if toolCmd {
@@ -412,7 +423,7 @@ func (b *beam) run(ctx context.Context, args []string) int {
 		voiceOf(kind).say(b.stderr, msg)
 		return 1
 	}
-	if o == opNone || !takes(kind, o) {
+	if o == opNone || kind != "" && !inGo(kind, o) {
 		return b.declined()
 	}
 	if err := b.export(tv); err != nil {

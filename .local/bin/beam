@@ -1182,20 +1182,23 @@ scene_list() {
 status_json() {
   local tmp; tmp="$(mktemp -d)"
   LOG_TMP="$tmp"   # log_exit, the EXIT trap, removes it
-  { rc=0; "$TV" status >"$tmp/tv" 2>/dev/null || rc=$?; echo "$rc" >"$tmp/tv.rc"; } &
+  # Each job says why it failed in a file of its own (BEAM_ERRFILE): run side by side, one's
+  # tolerated reason mustn't sit in a file the others share, where any of them could take it
+  # up. Their failures are reported in the JSON; the files go with $tmp.
+  { rc=0; BEAM_ERRFILE="$tmp/tv.err" "$TV" status >"$tmp/tv" 2>/dev/null || rc=$?; echo "$rc" >"$tmp/tv.rc"; } &
   if [[ -n $SONOS && $SPEAKER_KIND == sonos ]]; then
-    { sonos_cmd status >"$tmp/sonos" 2>/dev/null || log_tolerated; } &
+    { BEAM_ERRFILE="$tmp/sonos.err" sonos_cmd status >"$tmp/sonos" 2>/dev/null || :; } &
   elif [[ -n $SONOS && $SPEAKER_KIND == @(heos|musiccast) ]]; then
     # One connection for all three (a HEOS speaker serves few at a time), as sonos.py's lines
     { local st
-      st="$(speaker status 2>/dev/null)" || { log_tolerated; st='{}'; }
+      st="$(BEAM_ERRFILE="$tmp/speaker.err" speaker status 2>/dev/null)" || st='{}'
       jq -r '"volume \(.volume // "")", "mute \(if .muted == true then "on" elif .muted == false then "off" else "" end)",
              "playback \(.playback // "")"' <<<"$st" >"$tmp/sonos" 2>/dev/null || : >"$tmp/sonos"; } &
   else
     : >"$tmp/sonos"
   fi
-  { tv-screen status --json >"$tmp/screen" 2>/dev/null || echo '{}' >"$tmp/screen"; } &
-  { "$PYTHON" -B "$SHARE/sleep.py" status --json >"$tmp/sleep" 2>/dev/null || echo '{}' >"$tmp/sleep"; } &
+  { BEAM_ERRFILE="$tmp/screen.err" tv-screen status --json >"$tmp/screen" 2>/dev/null || echo '{}' >"$tmp/screen"; } &
+  { BEAM_ERRFILE="$tmp/sleep.err" "$PYTHON" -B "$SHARE/sleep.py" status --json >"$tmp/sleep" 2>/dev/null || echo '{}' >"$tmp/sleep"; } &
   wait
   log_tolerated   # each one's failure is reported in the JSON, not the reason of the command's line
   field() { sed -n "s/^$1: *//p" "$tmp/tv" | head -1 | sed 's/ *$//'; }

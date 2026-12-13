@@ -1,0 +1,315 @@
+// Package samsung is the driver for Samsung Tizen TVs (2016 and newer): the Go port of
+// the Python samsungtv, which beam ran for them until now. It talks to the TV as
+// samsungtvws did:
+//
+//   - REST on the TV's port 8001 for what it is and whether it's on (no pairing needed),
+//     and on 8002 (HTTPS) for an app's status and to open one;
+//   - the remote control WebSocket on 8002 (wss), which pairs on first use (a prompt on
+//     the TV, then a token saved in keys/<tv>.samsung-token), for keys and the app list;
+//   - DLNA's RenderingControl on 9197 for the volume and mute, as samsungtv ran dlna.
+//
+// A session is lazy: status, volume and power need no WebSocket, so they never make the
+// pairing prompt appear; a key, the app list or a launch opens it when first needed.
+//
+// Until every driver is in Go, it says what samsungtv said, byte for byte (cli's voice
+// table holds the "samsungtv: " prefix and its usage lines); tests/contract/
+// test_beam_samsung.py holds it to that. Nothing it says or logs carries the token, the
+// MAC address or the TV's own replies: it says its own words, and the network's error.
+package samsung
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"time"
+
+	"github.com/eyadsibai/beam-tv/core/internal/device"
+	"github.com/eyadsibai/beam-tv/core/internal/dlna"
+	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/wol"
+)
+
+func init() { device.Register("samsung", New) }
+
+// The TV's ports: REST over HTTP, and REST and the remote WebSocket over TLS.
+const (
+	infoPort = "8001"
+	tlsPort  = "8002"
+)
+
+// wakeNote is what on says once the wake packet is out: the TV setting it needs.
+const wakeNote = "wake packet sent (needs TV setting: General > Network > Expert Settings > Power On with Mobile)"
+
+// Driver is a Samsung TV as set up (BEAM_TV_<name>="samsung <host> mac=..."), or the one
+// SAMSUNGTV_HOST names for this command.
+type Driver struct {
+	info device.Info
+	name string // its name in the settings; "" for none (its token is then samsung.samsung-token)
+	host string // its address as set up
+	mac  string // its MAC address as set up (Wake-on-LAN)
+	// The TV's ports (tests change them)
+	infoPort, tlsPort string
+	// The volume and mute, over DLNA (tests change them)
+	volume    func(ctx context.Context, host string) (level int, known bool, err error)
+	setVolume func(ctx context.Context, host string, level int) error
+	setMute   func(ctx context.Context, host string, on bool) error
+}
+
+// New is the driver for a Samsung TV as set up.
+func New(c device.Config) device.Driver {
+	return &Driver{info: device.Info{Kind: "samsung", Name: c.Name, Host: c.Host}, name: c.Name, host: c.Host,
+		mac: c.Field("mac"), infoPort: infoPort, tlsPort: tlsPort,
+		volume: dlna.Volume, setVolume: dlna.SetVolume, setMute: dlna.SetMute}
+}
+
+// Info says which TV this is.
+func (d *Driver) Info() device.Info { return d.info }
+
+// override is SAMSUNGTV_HOST: a Samsung TV given by address, for this command.
+func override() string { return os.Getenv("SAMSUNGTV_HOST") }
+
+// elsewhere says whether SAMSUNGTV_HOST points at another TV than the one set up.
+func (d *Driver) elsewhere() bool { return override() != "" && override() != d.host }
+
+// address is the TV to talk to: SAMSUNGTV_HOST, else the one set up.
+func (d *Driver) address() (string, error) {
+	if h := override(); h != "" {
+		return h, nil
+	}
+	if d.host == "" {
+		return "", device.Errorf(device.ErrCantDo, "no TV set up yet. Run: samsungtv find, then samsungtv pair <ip>")
+	}
+	return d.host, nil
+}
+
+// remember saves the TV's address and the MAC address its REST info gives, unless
+// SAMSUNGTV_HOST is in use: that one command is about another TV, which mustn't replace
+// or add to the one set up.
+func (d *Driver) remember(dev *py.Object) {
+	if override() != "" {
+		return
+	}
+	mac, _ := dev.Get("wifiMac").(string)
+	if err := config.SaveTVConf("samsung", d.host, mac); err != nil {
+		beamlog.LogSafe("beam-core", "DEBUG", "samsung: couldn't save the TV's address and MAC", osText(err))
+	}
+}
+
+// Connect opens a session. It's lazy: nothing reaches the TV until a request needs it,
+// so a TV that's off or not set up says so at its first request, in that request's words.
+func (d *Driver) Connect(ctx context.Context, mode device.PairMode) (device.Session, error) {
+	d.tighten()
+	return &session{d: d, mode: mode}, nil
+}
+
+// Wake turns the TV on with Wake-on-LAN, unless it says it's on already: a TV in standby
+// still answers REST, but only Wake-on-LAN (or its remote) wakes it.
+func (d *Driver) Wake(ctx context.Context) (string, error) {
+	d.tighten()
+	h, err := d.address()
+	if err != nil {
+		return "", err
+	}
+	if in, ok := d.deviceInfo(ctx, h, 2*time.Second); ok && in.dev.Get("PowerState") == "on" {
+		return "already on", nil
+	}
+	if d.elsewhere() {
+		return "", device.Errorf(device.ErrCantDo, fmt.Sprintf("the TV at %s isn't on, and Wake-on-LAN needs its MAC "+
+			"address, which is only saved for the configured TV (SAMSUNGTV_HOST points elsewhere)", h))
+	}
+	if d.mac == "" {
+		return "", device.Errorf(device.ErrCantDo, "no MAC address saved yet; run samsungtv status once while the TV is on")
+	}
+	if err := wol.Send(d.mac, h); err != nil {
+		return "", device.Wrap(device.ErrCantDo, err.Error(), err)
+	}
+	return wakeNote, nil
+}
+
+// TurnOff sends the power key, which toggles: so only to a TV whose REST info says it's
+// on (one that doesn't answer, or says standby, is "already off"), and never on an answer
+// that isn't a device description, which can't say.
+func (d *Driver) TurnOff(ctx context.Context) (string, error) {
+	d.tighten()
+	h, err := d.address()
+	if err != nil {
+		return "", err
+	}
+	in, ok := d.deviceInfo(ctx, h, 2*time.Second)
+	if !ok {
+		return "already off", nil
+	}
+	if !in.described {
+		return "", device.Errorf(device.ErrRefused, fmt.Sprintf("the TV at %s sent an answer that isn't a device "+
+			"description, so the power key wasn't sent", h))
+	}
+	if !poweredOn(in.dev) {
+		return "already off", nil
+	}
+	s := &session{d: d, mode: device.PairIfNeeded}
+	defer s.Close()
+	return "", s.press(ctx, "KEY_POWER")
+}
+
+// poweredOn says whether a device description says the TV is on. Older TVs leave
+// PowerState out, but they answer at all only while they're on.
+func poweredOn(dev *py.Object) bool {
+	if !dev.Has("PowerState") {
+		return true
+	}
+	return dev.Get("PowerState") == "on"
+}
+
+// session is a lazy connection to the TV: the remote WebSocket opens at the first
+// request that needs it, and stays open for the rest of the command.
+type session struct {
+	d       *Driver
+	mode    device.PairMode
+	ch      *channel
+	lastKey time.Time // when the last key went, for the gap the TV needs between keys
+	asked   string    // what the user called the app Resolve found, for Launch's failure
+}
+
+// Status is the TV's name and model and its power state, from REST, then its volume, from
+// DLNA. A TV in standby answers REST; its status is then those two lines and ErrOff,
+// before the volume (which DLNA wouldn't answer), as samsungtv exited 1 there.
+func (s *session) Status(ctx context.Context) (device.Status, error) {
+	var st device.Status
+	h, err := s.d.address()
+	if err != nil {
+		return st, err
+	}
+	in, ok := s.d.deviceInfo(ctx, h, 3*time.Second)
+	if !ok {
+		return st, device.Errorf(device.ErrUnreachable, fmt.Sprintf("TV at %s not reachable. Is it on? Try: samsungtv on", h))
+	}
+	s.d.remember(in.dev)
+	name, model := any("?"), any("")
+	if in.dev.Has("name") {
+		name = in.dev.Get("name")
+	}
+	if in.dev.Has("modelName") {
+		model = in.dev.Get("modelName")
+	}
+	st.Name = py.Str(name) + " " + py.Str(model)
+	var power any = "on"
+	if in.dev.Has("PowerState") {
+		power = in.dev.Get("PowerState")
+	}
+	st.Power, st.Answered.Power = py.Str(power), true
+	if power != "on" {
+		return st, device.Errorf(device.ErrOff, "the TV at "+h+" isn't on")
+	}
+	if st.Volume, err = s.Volume(ctx); err != nil {
+		return st, err
+	}
+	st.Answered.Volume = true
+	return st, nil
+}
+
+// Power turns the TV on (Wake-on-LAN) or off (the power key, checked first).
+func (s *session) Power(ctx context.Context, on bool) error {
+	var err error
+	if on {
+		_, err = s.d.Wake(ctx)
+	} else {
+		_, err = s.d.TurnOff(ctx)
+	}
+	return err
+}
+
+// dlnaErr is the dlna library's failure, said as the dlna tool said it ("dlna: ..."), as
+// samsungtv let dlna's own words through.
+func dlnaErr(err error) error {
+	if err == nil {
+		return nil
+	}
+	return &device.ToolError{Tool: "dlna", Err: err}
+}
+
+// Volume is the TV's level, over DLNA. Samsung's remote can't say whether it's muted.
+func (s *session) Volume(ctx context.Context) (device.Volume, error) {
+	h, err := s.d.address()
+	if err != nil {
+		return device.Volume{}, err
+	}
+	level, known, err := s.d.volume(ctx, h)
+	if err != nil {
+		return device.Volume{}, dlnaErr(err)
+	}
+	return device.Volume{Level: level, Known: known}, nil
+}
+
+// SetVolume sets the level over DLNA, or steps it with the volume keys.
+func (s *session) SetVolume(ctx context.Context, c device.VolumeChange) error {
+	switch {
+	case c.Step > 0:
+		return s.press(ctx, "KEY_VOLUP")
+	case c.Step < 0:
+		return s.press(ctx, "KEY_VOLDOWN")
+	}
+	h, err := s.d.address()
+	if err != nil {
+		return err
+	}
+	return dlnaErr(s.d.setVolume(ctx, h, c.To))
+}
+
+// Mute mutes or unmutes over DLNA: KEY_MUTE would toggle.
+func (s *session) Mute(ctx context.Context, on bool) error {
+	h, err := s.d.address()
+	if err != nil {
+		return err
+	}
+	return dlnaErr(s.d.setMute(ctx, h, on))
+}
+
+// Key presses a remote key: the shared names, or a Samsung KEY_ code.
+func (s *session) Key(ctx context.Context, k device.Key) error {
+	return s.press(ctx, keyCode(string(k)))
+}
+
+// Inputs can't be listed: a Samsung TV's remote API has no list of them.
+func (s *session) Inputs(ctx context.Context) ([]device.Input, error) {
+	return nil, device.Unsupported("list its inputs")
+}
+
+// SetInput switches to HDMI n, by its key: the input's ID is "HDMI_<n>".
+func (s *session) SetInput(ctx context.Context, in device.Input) error {
+	n, ok := cutPrefix(in.ID, "HDMI_")
+	if !ok {
+		return device.Unsupported("switch to an input by name")
+	}
+	return s.press(ctx, "KEY_HDMI"+n)
+}
+
+// InputMenu opens the TV's source menu (device.InputMenu).
+func (s *session) InputMenu(ctx context.Context) error { return s.press(ctx, "KEY_SOURCE") }
+
+// Foreground can't be asked: the remote API doesn't say which app is on screen.
+func (s *session) Foreground(ctx context.Context) (device.App, error) {
+	return device.App{}, device.Unsupported("say which app is on screen")
+}
+
+// Quit isn't in the Go driver yet (samsungtv had no close).
+func (s *session) Quit(ctx context.Context, a device.App) error {
+	return device.Unsupported("close an app")
+}
+
+// Close hangs up the remote WebSocket, if it was opened.
+func (s *session) Close() error {
+	if s.ch != nil {
+		s.ch.close()
+		s.ch = nil
+	}
+	return nil
+}
+
+func cutPrefix(s, prefix string) (string, bool) {
+	if len(s) > len(prefix) && s[:len(prefix)] == prefix {
+		return s[len(prefix):], true
+	}
+	return "", false
+}

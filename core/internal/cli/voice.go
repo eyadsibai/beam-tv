@@ -23,6 +23,10 @@ type voice struct {
 	// usages are the usage lines that differ from the shared ones (usages below), by
 	// command.
 	usages map[string]string
+	// plainVolume says the volume reads as the dlna tool printed it: "N" from vol,
+	// "volume: N" in status, with no mute mark (samsungtv). Otherwise it's lgtv's
+	// "volume:  N (muted)" in both.
+	plainVolume bool
 	// argsFirst: the tool checked a command's arguments before it reached the TV
 	// (cectv), rather than after connecting (lgtv), so a bad one is said with nothing
 	// sent to the TV.
@@ -60,7 +64,7 @@ var usages = map[string]string{
 // Python tool) speaks as beam, with the shared usages and "<command> failed: ...".
 var voices = map[string]voice{
 	"lg": {tool: "lgtv", failedAs: true},
-	"samsung": {tool: "samsungtv", usages: map[string]string{
+	"samsung": {tool: "samsungtv", plainVolume: true, usages: map[string]string{
 		"key":   "key UP|DOWN|ENTER|RETURN|HOME|... (several allowed)",
 		"input": "input [N]   (N = HDMI number)",
 	}},
@@ -98,6 +102,14 @@ func (v voice) usage(cmd string) string {
 	return "usage: " + v.tool + " " + u
 }
 
+// volume is the volume as vol prints it.
+func (v voice) volume(vol device.Volume) string {
+	if v.plainVolume || v.levelOnly {
+		return volumeLevelText(vol)
+	}
+	return v.volumeLine(vol)
+}
+
 // say writes "<tool>: <msg>" to w.
 func (v voice) say(w io.Writer, msg any) {
 	fmt.Fprintf(w, "%s: %v\n", v.tool, msg)
@@ -117,20 +129,15 @@ func (v voice) refuses(verb string) (msg string, ok bool) {
 
 // volumeLine is the volume as the status says it: "volume:  20 (muted)".
 func (v voice) volumeLine(vol device.Volume) string {
-	level, mark := "?", ""
-	if vol.Known {
-		level = fmt.Sprint(vol.Level)
+	switch {
+	case v.plainVolume:
+		return "volume: " + volumeLevelText(vol)
+	case v.joinedVolume && vol.Muted:
+		return "volume:  " + volumeLevelText(vol) + " (muted)"
+	case v.joinedVolume:
+		return "volume:  " + volumeLevelText(vol)
 	}
-	if vol.Muted {
-		mark = "(muted)"
-	}
-	if v.joinedVolume {
-		if mark != "" {
-			mark = " " + mark
-		}
-		return "volume:  " + level + mark
-	}
-	return fmt.Sprint("volume:  ", level, " ", mark)
+	return volumeLine(vol)
 }
 
 // failed writes that cmd's request failed, as this kind's tool wrote it.
