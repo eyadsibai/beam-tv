@@ -375,14 +375,16 @@ class Remote(BeamTestCase):
         self.assertEqual(term.wait(), 0)
         self.assertIn(b"went on: 0\r\n", term.out)
 
-    def test_sigterm_puts_the_terminal_back(self):
+    def test_sigterm_and_sighup_put_the_terminal_back(self):
         self.go_only()
-        term = Terminal(self)
-        term.wait_for("🎮 remote keys".encode(), "the remote's prompt")
-        self.assertFalse(term.restored(), "raw mode")
-        term.p.terminate()
-        self.assertEqual(term.wait(15), -signal.SIGTERM)
-        self.assertTrue(term.restored(), "the terminal wasn't put back")
+        for sig in (signal.SIGTERM, signal.SIGHUP):
+            with self.subTest(sig=sig):
+                term = Terminal(self)
+                term.wait_for("🎮 remote keys".encode(), "the remote's prompt")
+                self.assertFalse(term.restored(), "raw mode")
+                term.p.send_signal(sig)
+                self.assertEqual(term.wait(15), -sig)
+                self.assertTrue(term.restored(), "the terminal wasn't put back")
 
     @unittest.skipUnless(GO, "Python's remote waits for its output to be read (TCSADRAIN, on macOS)")
     def test_a_terminal_nobody_reads(self):

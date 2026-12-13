@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -506,20 +507,94 @@ func TestBrokenInstallLogsTheVerbOnly(t *testing.T) {
 	}
 }
 
-// takeSIGINT makes SIGINT count in this test, though the tests' run may have it ignored (one
-// in a script's background has), which beam would respect.
-func takeSIGINT(t *testing.T) {
+// takeSignals makes SIGINT and SIGHUP count in this test, though the tests' run may have them
+// ignored (a script's background has the first, nohup the second), which beam would respect.
+// They come on the channel it returns too.
+func takeSignals(t *testing.T) <-chan os.Signal {
 	ch := make(chan os.Signal, 1)
-	signal.Notify(ch, os.Interrupt)
+	signal.Notify(ch, os.Interrupt, syscall.SIGHUP)
 	t.Cleanup(func() { signal.Stop(ch) })
+	return ch
+}
+
+// A signal caught before last is called counts, read by then or not; with none, the context
+// goes on until stop.
+func TestTheLastSignalCounts(t *testing.T) {
+	for range 200 {
+		ctx, c := untilSignal(context.Background())
+		c.ch <- os.Interrupt
+		c.last()
+		var g gotSignal
+		if !errors.As(context.Cause(ctx), &g) || g.sig != syscall.SIGINT {
+			t.Fatalf("caught, then dropped: %v", context.Cause(ctx))
+		}
+		c.stop()
+	}
+	ctx, c := untilSignal(context.Background(), os.Interrupt)
+	c.last()
+	c.last()
+	if ctx.Err() != nil {
+		t.Error("ended with no signal")
+	}
+	c.stop()
+	if ctx.Err() == nil {
+		t.Error("not ended")
+	}
+}
+
+// signalled sends this process a SIGINT as a command's last step, and returns once it has been
+// caught: whoever ran the command finds it finished well, and a signal waiting.
+func signalled(t *testing.T) {
+	ch := takeSignals(t)
+	syscall.Kill(os.Getpid(), syscall.SIGINT)
+	select {
+	case <-ch:
+	case <-time.After(5 * time.Second):
+		t.Error("no signal came")
+	}
+}
+
+// lateTV's commands end well, with a Ctrl-C as they do.
+type lateTV struct {
+	bareTV
+	t *testing.T
+}
+
+func (l lateTV) Pipe(context.Context, io.Reader, io.Writer) error  { signalled(l.t); return nil }
+func (l lateTV) Remote(context.Context, *os.File, io.Writer) error { signalled(l.t); return nil }
+func (l lateTV) SearchYouTube(context.Context, string) (string, error) {
+	signalled(l.t)
+	return "found", nil
+}
+
+// A Ctrl-C as a command ends is never caught and dropped: beam ends by it, so that a loop
+// running beam stops.
+func TestCtrlCAsACommandEnds(t *testing.T) {
+	for name, run := range map[string]func(c *command) int{
+		"pipe":   func(c *command) int { return c.pipe(context.Background()) },
+		"remote": func(c *command) int { return c.remote(context.Background()) },
+		"search": func(c *command) int { return c.searchOnTV(context.Background(), "rain") },
+		// any command for a TV over HDMI-CEC, which catches them for all it does
+		"cec": func(c *command) int {
+			return c.stoppably(context.Background(), func(context.Context) int { signalled(t); return 0 })
+		},
+	} {
+		for i := range 50 {
+			var out, errOut bytes.Buffer
+			c := &command{beam: &beam{stdout: &out, stderr: &errOut}, kind: "lg", drv: fakeDriver{s: lateTV{t: t}}}
+			if code := run(c); code != 130 || c.endBy != syscall.SIGINT || out.Len()+errOut.Len() != 0 {
+				t.Fatalf("%s, run %d: exit %d, to end by %v; %q %q", name, i, code, c.endBy, out.String(), errOut.String())
+			}
+		}
+	}
 }
 
 // What a command that was stopped leaves Main to do: end by the signal. Not by SIGPIPE, which
 // only gives the exit code, and not for a context that something else ended.
 func TestStopped(t *testing.T) {
-	takeSIGINT(t)
+	takeSignals(t)
 	for _, sig := range []syscall.Signal{syscall.SIGINT, syscall.SIGTERM, syscall.SIGPIPE} {
-		ctx, stop := untilSignal(context.Background(), sig)
+		ctx, catching := untilSignal(context.Background(), sig)
 		inner, cancel := context.WithCancel(ctx)
 		syscall.Kill(os.Getpid(), sig)
 		select {
@@ -536,10 +611,10 @@ func TestStopped(t *testing.T) {
 			t.Errorf("%v: exit %d, to end by %v", sig, code, b.endBy)
 		}
 		cancel()
-		stop()
+		catching.stop()
 	}
-	ctx, stop := untilSignal(context.Background(), syscall.SIGINT)
-	stop()
+	ctx, catching := untilSignal(context.Background(), syscall.SIGINT)
+	catching.stop()
 	b := &beam{}
 	if code := b.stopped(ctx); code != 130 || b.endBy != 0 {
 		t.Errorf("with no signal: exit %d, to end by %v", code, b.endBy)
@@ -551,8 +626,8 @@ func TestStopped(t *testing.T) {
 // process (this test, run again) waits on regardless after the first.
 func TestASecondCtrlCEndsBeamOutright(t *testing.T) {
 	if os.Getenv("BEAM_TEST_SIGNAL_CHILD") == "1" {
-		ctx, stop := untilSignal(context.Background(), os.Interrupt)
-		defer stop()
+		ctx, catching := untilSignal(context.Background(), os.Interrupt)
+		defer catching.stop()
 		fmt.Println("ready")
 		<-ctx.Done()
 		fmt.Println("cancelled")
@@ -560,7 +635,7 @@ func TestASecondCtrlCEndsBeamOutright(t *testing.T) {
 		os.Exit(0)
 	}
 	sandbox(t, "")
-	takeSIGINT(t)
+	takeSignals(t)
 	cmd := exec.Command(os.Args[0], "-test.run=^TestASecondCtrlCEndsBeamOutright$")
 	cmd.Env = append(os.Environ(), "BEAM_TEST_SIGNAL_CHILD=1")
 	out, err := cmd.StdoutPipe()

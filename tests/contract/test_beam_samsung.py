@@ -650,6 +650,24 @@ class Pairing(BeamTestCase):
         self.assertEqual([(p.name, p.read_text()) for p in self.home.keys_dir.iterdir()],
                          [("living.samsung-token", before)])   # and no file it paired into
 
+    @unittest.skipUnless(GO, "samsungtv left its file")
+    def test_sigterm_and_sighup_leave_no_file(self):
+        before = self.home.token().read_text()
+        self.sim.set(silent=["ws"])
+        for sig in (signal.SIGTERM, signal.SIGHUP):
+            with self.subTest(sig=sig):
+                p = subprocess.Popen([str(self.home.beam_path), "pair"], env=self.home.env, cwd=self.home.root,
+                                     stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                     start_new_session=True)
+                harness.reap_on_exit(p)
+                self.addCleanup(harness.stop_group, p)
+                self.assertEqual(p.stdout.readline(), PROMPT)
+                sam.wait_for(lambda: len(list(self.home.keys_dir.iterdir())) == 2, timeout=30, what="the file it pairs into")
+                p.send_signal(sig)
+                self.assertEqual((p.communicate(timeout=30), p.returncode), ((b"", b""), -sig))
+                self.assertEqual([(f.name, f.read_text()) for f in self.home.keys_dir.iterdir()],
+                                 [("living.samsung-token", before)])
+
     def test_an_ignored_ctrl_c(self):
         self.sim.set(silent=["ws"])
         # (PYTHONUNBUFFERED: samsungtv's prompt comes at its end, into a pipe)

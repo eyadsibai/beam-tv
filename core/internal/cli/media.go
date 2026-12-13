@@ -42,12 +42,13 @@ func (c *command) pair(ctx context.Context, args []string) int {
 		if len(args) > 0 {
 			return c.declined()
 		}
-		// Ctrl-C or a SIGTERM ends the pairing, so its own clean-up runs (the file it
-		// pairs into, which may hold the new token), then beam
-		ctx, stop := untilSignal(ctx, os.Interrupt, syscall.SIGTERM)
-		defer stop()
+		// Ctrl-C, a SIGTERM or a SIGHUP ends the pairing, so its own clean-up runs (the
+		// file it pairs into, which may hold the new token), then beam
+		ctx, catching := untilSignal(ctx, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+		defer catching.stop()
 		line, err := p.Pair(ctx, c.stdout)
 		if err != nil {
+			catching.last()
 			if ctx.Err() != nil { // ended by the signal, not the TV
 				return c.stopped(ctx)
 			}
@@ -72,8 +73,8 @@ func (c *command) pair(ctx context.Context, args []string) int {
 // CodePairer): the code is read from stdin. Ctrl-C ends it quietly, exit 0, as
 // androidtv pair did.
 func (c *command) pairWithCode(ctx context.Context, p device.CodePairer, args []string) int {
-	ctx, stop := untilSignal(ctx, os.Interrupt)
-	defer stop()
+	ctx, catching := untilSignal(ctx, os.Interrupt)
+	defer catching.stop()
 	address := ""
 	if len(args) > 0 {
 		address = args[0]

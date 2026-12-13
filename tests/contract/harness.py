@@ -40,6 +40,9 @@ if signal.getsignal(signal.SIGINT) == signal.SIG_IGN:
     # A run in a script's background ignores SIGINT, and what it starts would too: the tests
     # that send beam one need it to count
     signal.signal(signal.SIGINT, signal.default_int_handler)
+if signal.getsignal(signal.SIGHUP) == signal.SIG_IGN:
+    # Under nohup: this run goes on ignoring it, and what it starts doesn't
+    signal.signal(signal.SIGHUP, lambda *_: None)
 
 IMPL = os.environ.get("BEAM_IMPL", "python")
 if IMPL not in ("python", "go"):

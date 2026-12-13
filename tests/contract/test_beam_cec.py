@@ -457,6 +457,9 @@ class Interrupted(BeamTestCase):
                 proc.communicate()
         if GO:   # it ended by the signal, as a shell reports it: 130 for SIGINT, 143 for SIGTERM
             self.assertEqual(proc.returncode, -sig)
+            # ... once it had stopped cec-client itself: killed outright, it would write no line
+            log = (self.home.root / "state" / "beam" / "beam.log").read_text()
+            self.assertRegex(log, rf"exit {128 + sig} in \S+ .*stopped by a signal\n\Z")
         else:
             self.assertNotEqual(proc.returncode, 0)
         self.assertEqual(out, b"")
@@ -479,12 +482,15 @@ class Interrupted(BeamTestCase):
         self.interrupt("key", "up", hung="tx 40:44:01", env={"CEC_STUB_HANG": "tx"}, group=True)
         self.assertEqual(self.home.sent(raw=True), ["self", "tx 40:44:01"])
 
-    def test_sigterm(self):
-        # Go stops cec-client for a SIGTERM to beam alone too; cectv didn't (Python's
-        # default SIGTERM ends it at once), so only the Go beam is held to it
+    def test_sigterm_and_sighup(self):
+        # Go stops cec-client for one to beam alone too; cectv didn't (Python's default
+        # handlers end it at once), so only the Go beam is held to it
         if not GO:
-            self.skipTest("cectv leaves cec-client running on a SIGTERM; the Go beam stops it")
-        self.interrupt("key", "up", hung="tx 40:44:01", env={"CEC_STUB_HANG": "tx"}, sig=signal.SIGTERM, group=False)
+            self.skipTest("cectv leaves cec-client running; the Go beam stops it")
+        for sig in (signal.SIGTERM, signal.SIGHUP):   # SIGHUP: its terminal was closed
+            with self.subTest(sig=sig):
+                self.home.cec_log.unlink(missing_ok=True)
+                self.interrupt("key", "up", hung="tx 40:44:01", env={"CEC_STUB_HANG": "tx"}, sig=sig)
 
     def stuck(self):
         """Until cec-client has the key, which it never answers."""

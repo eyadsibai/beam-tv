@@ -335,9 +335,10 @@ func (c *command) peek(ctx context.Context, args []string) int {
 	if err != nil {
 		return c.usage("peek needs mpv to show the TV's screen (sudo pacman -S mpv)")
 	}
-	ctx, stop := untilSignal(ctx, os.Interrupt, syscall.SIGTERM)
-	defer stop()
+	ctx, catching := untilSignal(ctx, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	defer catching.stop()
 	code, err = c.peekIn(ctx, sh, mpv, every)
+	catching.last()
 	switch {
 	case ctx.Err() != nil:
 		return c.stopped(ctx)

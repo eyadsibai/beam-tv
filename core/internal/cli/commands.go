@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"syscall"
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
@@ -381,19 +382,22 @@ func (c *command) pipe(ctx context.Context) int {
 		return code
 	}
 	defer s.Close()
-	ctx, stop := untilSignal(ctx, os.Interrupt)
-	defer stop()
+	ctx, catching := untilSignal(ctx, os.Interrupt)
+	defer catching.stop()
+	var err error
 	if p, ok := s.(device.Piper); ok {
-		return c.ended(ctx, "pipe", p.Pipe(ctx, os.Stdin, c.stdout))
+		err = p.Pipe(ctx, os.Stdin, c.stdout)
+	} else if p, ok := s.(device.PowerPoller); ok { // beam's own pipe (pipe.go)
+		err = c.sessionPipe(ctx, s, p, os.Stdin, c.stdout)
+	} else {
+		return c.cantDo("run a pipe")
 	}
-	if p, ok := s.(device.PowerPoller); ok { // beam's own pipe (pipe.go)
-		return c.ended(ctx, "pipe", c.sessionPipe(ctx, s, p, os.Stdin, c.stdout))
-	}
-	return c.cantDo("run a pipe")
+	catching.last()
+	return c.ended(ctx, "pipe", err)
 }
 
 // remote is beam remote, the remote in this terminal. Ctrl-C there is a key (quit);
-// a SIGINT or SIGTERM from elsewhere puts the terminal back, and beam ends by it.
+// a SIGINT, SIGTERM or SIGHUP from elsewhere puts the terminal back, and beam ends by it.
 func (c *command) remote(ctx context.Context) int {
 	s, code := c.connect(ctx, c.stderr)
 	if code != 0 {
@@ -404,30 +408,61 @@ func (c *command) remote(ctx context.Context) int {
 	if !ok {
 		return c.cantDo("run a remote")
 	}
-	ctx, stop := untilSignal(ctx, os.Interrupt, syscall.SIGTERM)
-	defer stop()
-	return c.ended(ctx, "remote", r.Remote(ctx, os.Stdin, c.stdout))
+	ctx, catching := untilSignal(ctx, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	defer catching.stop()
+	err := r.Remote(ctx, os.Stdin, c.stdout)
+	catching.last()
+	return c.ended(ctx, "remote", err)
 }
 
 // untilSignal is ctx, done at the first of these signals, its cause that signal (stopped).
 // That signal is the last one caught: the next goes to its default handler, so a second
-// Ctrl-C ends beam outright should the first not have.
-func untilSignal(ctx context.Context, sigs ...os.Signal) (context.Context, func()) {
+// Ctrl-C ends beam outright should the first not have. Once the command has ended, and before
+// its exit code is decided by whether ctx is done, the caller calls last: a signal caught as
+// late as that counts too, and one after it isn't caught.
+func untilSignal(ctx context.Context, sigs ...os.Signal) (context.Context, *catching) {
 	ctx, cancel := context.WithCancelCause(ctx)
-	ch := make(chan os.Signal, 1)
-	notify(ch, sigs...)
+	c := &catching{ch: make(chan os.Signal, 1), cancel: cancel, ended: make(chan struct{}), read: make(chan struct{})}
+	notify(c.ch, sigs...)
 	go func() {
+		defer close(c.read)
 		select {
-		case sig := <-ch:
-			signal.Reset(sigs...)
+		case sig := <-c.ch:
+			// Cancelled first: a second one then finds the command already told to stop
 			cancel(gotSignal{sig.(syscall.Signal)})
-		case <-ctx.Done():
+			signal.Reset(sigs...)
+		case <-c.ended:
+			select {
+			case sig := <-c.ch:
+				cancel(gotSignal{sig.(syscall.Signal)})
+			default:
+			}
 		}
 	}()
-	return ctx, func() {
-		signal.Stop(ch)
-		cancel(nil)
-	}
+	return ctx, c
+}
+
+// catching is untilSignal's hold on its signals.
+type catching struct {
+	ch          chan os.Signal
+	cancel      context.CancelCauseFunc
+	ended, read chan struct{} // closed: no more will come; all that came has been read
+	once        sync.Once
+}
+
+// last stops catching the signals. One caught by now has ended the context when it returns.
+func (c *catching) last() {
+	c.once.Do(func() {
+		signal.Stop(c.ch) // nothing is sent to ch once this returns
+		close(c.ended)
+	})
+	<-c.read
+}
+
+// stop is last, and ends the context whether a signal came or not.
+func (c *catching) stop() {
+	c.last()
+	c.cancel(nil)
 }
 
 // gotSignal is why untilSignal's context is done: a signal, not whoever made the context.

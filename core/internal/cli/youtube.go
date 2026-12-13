@@ -115,10 +115,11 @@ func (c *command) youtubeSearch(ctx context.Context, args []string) int {
 // searchOnTV shows a search's results on the TV, waking it first if it's off. Ctrl-C
 // stops it, and beam ends by it.
 func (c *command) searchOnTV(ctx context.Context, query string) int {
-	ctx, stop := untilSignal(ctx, os.Interrupt)
-	defer stop()
+	ctx, catching := untilSignal(ctx, os.Interrupt)
+	defer catching.stop()
 	if a, ok := c.drv.(device.AwaitOner); ok {
 		if err := a.AwaitOn(ctx, func(msg string) { fmt.Fprintln(c.stdout, msg) }); err != nil {
+			catching.last()
 			if ctx.Err() != nil {
 				return c.stopped(ctx)
 			}
@@ -139,13 +140,11 @@ func (c *command) searchOnTV(ctx context.Context, query string) int {
 	case <-ctx.Done():
 		return c.stopped(ctx)
 	case r := <-got:
-		if ctx.Err() != nil { // both were ready
-			if r.s != nil {
-				r.s.Close()
-			}
-			return c.stopped(ctx)
-		}
 		if r.code != 0 {
+			catching.last()
+			if ctx.Err() != nil {
+				return c.stopped(ctx)
+			}
 			return r.code
 		}
 		s = r.s
@@ -171,6 +170,7 @@ func (c *command) searchOnTV(ctx context.Context, query string) int {
 		return c.stopped(ctx)
 	case r = <-done:
 	}
+	catching.last()
 	if ctx.Err() != nil {
 		return c.stopped(ctx)
 	}

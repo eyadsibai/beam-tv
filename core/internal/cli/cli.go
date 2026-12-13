@@ -578,10 +578,16 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	if !stoppable[kind] {
 		return c.do(ctx, o, rest, tv)
 	}
+	return c.stoppably(ctx, func(ctx context.Context) int { return c.do(ctx, o, rest, tv) })
+}
+
+// stoppably runs do until it ends, or a signal ends it and then beam.
+func (c *command) stoppably(ctx context.Context, do func(context.Context) int) int {
 	// SIGPIPE: whoever read stdout went away, and the write fails rather than killing beam
-	ctx, stop := untilSignal(ctx, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP, syscall.SIGPIPE)
-	defer stop()
-	code := c.do(ctx, o, rest, tv)
+	ctx, catching := untilSignal(ctx, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP, syscall.SIGPIPE)
+	defer catching.stop()
+	code := do(ctx)
+	catching.last()
 	if ctx.Err() != nil {
 		return c.stopped(ctx)
 	}

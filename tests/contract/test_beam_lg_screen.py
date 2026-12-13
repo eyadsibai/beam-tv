@@ -13,10 +13,12 @@ import json
 import os
 import pathlib
 import re
+import shutil
 import signal
 import socket
 import subprocess
 import sys
+import tempfile
 import threading
 import unittest
 
@@ -254,25 +256,33 @@ class Screenshots(BeamTestCase):
                 return False
         lg.wait_for(shown, timeout=60, what="two frames")
 
-    def test_peek_stops_on_sigterm_and_closes_mpv(self):
+    def test_peek_stops_on_sigterm_or_sighup_and_closes_mpv(self):
         # The Go beam is the process the bash beam execs; the Python lgtv is a child of the
         # bash beam's, which a SIGTERM to beam doesn't reach
         if not GO:
             self.skipTest("signals the Go beam (BEAM_IMPL=go)")
-        self.mpv(10 ** 6)
-        p = subprocess.Popen([str(self.home.beam_path), "peek", "0.3"], env=self.home.env, cwd=self.home.root,
-                             stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-        try:
-            lg.wait_for(lambda: self.mpv_log.exists() and len(json.loads(self.mpv_log.read_text())["frames"]) >= 2,
-                        timeout=60, what="two frames")
-            mpv = json.loads(self.mpv_log.read_text())["pid"]
-            p.send_signal(signal.SIGTERM)
-            out, err = p.communicate(timeout=30)
-            self.assertEqual((p.returncode, out, err), (-signal.SIGTERM, b"", PEEKING))
-            self.assertFalse(alive(mpv), "mpv is still there")
-        finally:
-            if p.poll() is None:
-                p.kill()
+        # Where its folder of screenshots goes, mpv's socket in it: its path must stay short
+        frames = pathlib.Path(tempfile.mkdtemp(prefix="bpk-", dir="/tmp"))
+        self.addCleanup(shutil.rmtree, frames)
+        for sig in (signal.SIGTERM, signal.SIGHUP):
+            with self.subTest(sig=sig):
+                self.mpv(10 ** 6)
+                p = subprocess.Popen([str(self.home.beam_path), "peek", "0.3"], cwd=self.home.root,
+                                     env={**self.home.env, "TMPDIR": str(frames)}, stdout=subprocess.PIPE,
+                                     stderr=subprocess.PIPE)
+                try:
+                    self.two_frames()
+                    mpv = json.loads(self.mpv_log.read_text())["pid"]
+                    self.assertTrue(list(frames.iterdir()))
+                    p.send_signal(sig)
+                    out, err = p.communicate(timeout=30)
+                    self.assertEqual((p.returncode, out, err), (-sig, b"", PEEKING))
+                    self.assertFalse(alive(mpv), "mpv is still there")
+                    self.assertEqual(list(frames.iterdir()), [], "the TV's screenshots are still there")
+                finally:
+                    if p.poll() is None:
+                        p.kill()
+                        p.communicate()
                 p.wait()
         self.assertEqual(self.home.lgtv_runs(), [])
 
