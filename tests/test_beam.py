@@ -2597,12 +2597,12 @@ class BeamShellTests(unittest.TestCase):
                               env={**self.env, **env}, check=False)
 
     def test_beam_tv_goes_to_go_only_with_a_tv_set_up_that_go_may_do(self):
-        # a copy of beam beside stand-ins for beam-core and androidtv, each saying how it was run
+        # a copy of beam beside stand-ins for beam-core and dlna, each saying how it was run
         bindir = self.home / "bin"
         bindir.mkdir()
         shutil.copy(BIN_DIR / "beam", bindir / "beam")
         (self.home / "share").symlink_to(BIN_DIR.parent / "share")
-        for name in ("beam-core", "androidtv"):
+        for name in ("beam-core", "dlna"):
             (bindir / name).write_text(f"""#!/bin/sh
 [ "$1" = --api ] && exec sed -n 's/^BEAM_CORE_API=//p' "{bindir}/beam"
 echo "{name} $*"
@@ -2612,7 +2612,7 @@ echo "{name} $*"
         conf.parent.mkdir(parents=True)
         env = {**self.env, "PATH": f"{bindir}{os.pathsep}{self.env['PATH']}"}
         del env["BEAM_NO_CORE"], env["BEAM_CORE_BIN"]
-        den = 'BEAM_TV=den\nBEAM_TV_den="androidtv 127.250.250.250"\n'   # bash's own way: androidtv
+        den = 'BEAM_TV=den\nBEAM_TV_den="dlna 127.250.250.250"\n'   # bash's own way: dlna_tv
         vol, other, alone = ("tv", "vol"), ("-t", "den", "tv", "find"), ("tv",)
         for config, go in ((den, ()),
                            (den + '# BEAM_TV_desk="cec auto"\n', ()),
@@ -2620,6 +2620,8 @@ echo "{name} $*"
                            (den + 'BEAM_TV_desk="cec auto"\n', (vol, other, alone)),
                            (den + "  export BEAM_TV_desk='HDMI'", (vol, other, alone)),
                            (den + "BEAM_TV_desk=hdmicec\n", (vol, other, alone)),
+                           *((den + f'BEAM_TV_desk="{kind} 127.250.250.251"\n', (vol, other, alone))
+                             for kind in ("androidtv", "android", "GoogleTV")),
                            (den + 'BEAM_TV_desk="lg 127.250.250.251"\n', (vol, other)),
                            (den + 'BEAM_TV_desk="samsung 127.250.250.251"\n', (vol, other)),
                            (den + "  export BEAM_TV_desk='Tizen 127.250.250.251'", (vol, other)),
@@ -2634,8 +2636,9 @@ echo "{name} $*"
                                        env=env, check=False)
                     in_go = args in go or args[-1] in ("on", "off")
                     self.assertEqual(p.stdout, f"beam-core beam {' '.join(args)}\n" if in_go else
-                                     f"androidtv {' '.join(args[args.index('tv') + 1:])}".rstrip(" ") +
-                                     ("\n" if len(args) > 1 else " \n"), p.stderr)
+                                     "dlna volume 127.250.250.250\n" if args == vol else "", p.stderr)
+                    if not in_go and args != vol:
+                        self.assertIn("den is set up for casting only (kind dlna)", p.stderr)
 
     def test_scene_skips_blank_and_comment_lines_and_keeps_a_hash_inside_a_word(self):
         scenes = self.home / ".config" / "beam" / "scenes"

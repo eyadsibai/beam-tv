@@ -193,19 +193,20 @@ func TestAddressAndPorts(t *testing.T) {
 	}
 }
 
-func TestLeavesToBash(t *testing.T) {
+func TestAdbIsSetUp(t *testing.T) {
 	with := func(adb string) *Driver {
 		return New(device.Config{Host: "127.0.0.9", Fields: map[string]string{"adb": adb}}).(*Driver)
 	}
 	for adb, want := range map[string]bool{"1": true, "yes": true, "": false, "0": false, " NO ": false, "false": false, "off": false} {
-		for cmd, uses := range map[string]bool{"status": true, "app": true, "vol": false, "open": false} {
-			if got := with(adb).LeavesToBash(cmd); got != (want && uses) {
-				t.Errorf("adb=%q %s: %v", adb, cmd, got)
-			}
+		if got := with(adb).adb(); got != want {
+			t.Errorf("adb=%q: %v", adb, got)
 		}
 	}
+	if New(device.Config{Fields: map[string]string{"adb": "1"}}).(*Driver).adb() {
+		t.Error("adb=1 with no address to reach")
+	}
 	t.Setenv("ANDROIDTV_HOST", "127.0.0.8")
-	if with("1").LeavesToBash("status") {
+	if with("1").adb() {
 		t.Error("adb=1 is the TV set up's, not ANDROIDTV_HOST's")
 	}
 }
@@ -568,18 +569,17 @@ func TestClose(t *testing.T) {
 }
 
 func TestFindApp(t *testing.T) {
-	d := &Driver{}
 	for words, want := range map[string]device.App{"netflix": {ID: "com.netflix.ninja"}, "Prime Video": {ID: "com.amazon.amazonvideo.livingroom"},
 		"jelly": {ID: "org.jellyfin.androidtv"}, "Prime V": {ID: "com.amazon.amazonvideo.livingroom"},
 		"com.example.app": {ID: "com.example.app"}, "spotify:track:x": {ID: "spotify:track:x", Name: "the link"},
 		"1.x:y":                    {ID: "1.x:y"},
 		"https://example.com/?t=s": {ID: "https://example.com/?t=s", Name: "the link"}} {
-		if a, err := d.FindApp(strings.Fields(words)); err != nil || a != want {
+		if a, err := findApp(strings.Fields(words)); err != nil || a != want {
 			t.Errorf("%s: %+v %v", words, a, err)
 		}
 	}
 	for _, words := range []string{"you", "peacock", "nothing"} { // several; not on Android TV; none
-		_, err := d.FindApp([]string{words})
+		_, err := findApp([]string{words})
 		says(t, err, device.ErrCantDo, "no app called '"+words+"' that androidtv knows; give its package name (e.g. com.example.app; "+
 			"see: androidtv apps), or set up network debugging (androidtv adb setup) so any installed app opens by name")
 	}
@@ -921,7 +921,13 @@ func TestWhatTheTVSaysLate(t *testing.T) {
 		t.Errorf("volume %+v", v)
 	}
 	s.Close()
-	// an app it never says is waited for by neither
+	s = quiet()
+	late(map[string]any{"app": "com.late"})
+	if a, err := s.Foreground(bg); a.ID != "com.late" || err != nil {
+		t.Errorf("foreground %v %v", a, err)
+	}
+	s.Close()
+	// an app it never says is waited for by foreground, and not by the status
 	set(t, sim, map[string]any{"volume": 5, "app": ""})
 	s = open(t, d)
 	waitVolume(t, s)
@@ -929,7 +935,8 @@ func TestWhatTheTVSaysLate(t *testing.T) {
 	if st, err := s.Status(bg); err != nil || st.App != "" || !st.Answered.App || time.Since(start) >= settleWait {
 		t.Errorf("no app: %+v %v after %v", st, err, time.Since(start))
 	}
-	if a, err := s.Foreground(bg); a.ID != "" || err != nil || time.Since(start) >= settleWait {
+	start, settleWait = time.Now(), 200*time.Millisecond
+	if a, err := s.Foreground(bg); a.ID != "" || err != nil || time.Since(start) < settleWait {
 		t.Errorf("foreground %v %v after %v", a, err, time.Since(start))
 	}
 	s.Close()
@@ -999,7 +1006,7 @@ func TestWaits(t *testing.T) {
 
 func TestAnAppsNameThatStartsAnothers(t *testing.T) {
 	// YouTube, though YouTube Music starts so too
-	if a, err := (&Driver{}).FindApp([]string{"YouTube"}); err != nil || a.ID != "com.google.android.youtube.tv" {
+	if a, err := findApp([]string{"YouTube"}); err != nil || a.ID != "com.google.android.youtube.tv" {
 		t.Errorf("%+v %v", a, err)
 	}
 	sim, d := aTV(t, nil)
