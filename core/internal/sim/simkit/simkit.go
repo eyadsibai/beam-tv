@@ -32,15 +32,19 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 )
 
+// emulated is scripts/tv-emulator's own network (RFC 5737's TEST-NET-1: never a real one).
+var emulated = net.IPNet{IP: net.IPv4(192, 0, 2, 0), Mask: net.CIDRMask(24, 32)}
+
 // CheckHost is an error when host isn't an address a simulator may serve on: a loopback one,
-// or any of this machine's when network is set (scripts/tv-emulator's own network).
+// or one of scripts/tv-emulator's when network is set. On any other it would be a TV for
+// everyone on this machine's network.
 func CheckHost(host string, network bool) error {
 	ip := net.ParseIP(host)
 	if ip.To4() == nil {
 		return fmt.Errorf("%q isn't an IPv4 address", host)
 	}
-	if !network && !ip.IsLoopback() {
-		return fmt.Errorf("%s isn't a loopback address: the simulator never listens past this machine", host)
+	if !ip.IsLoopback() && !(network && emulated.Contains(ip)) {
+		return fmt.Errorf("%s isn't a loopback address, or tv-emulator's: the simulator never listens past this machine", host)
 	}
 	return nil
 }
@@ -88,6 +92,12 @@ func UUID(name string) string {
 	u[6], u[8] = u[6]&0x0f|0x50, u[8]&0x3f|0x80
 	return fmt.Sprintf("%x-%x-%x-%x-%x", u[:4], u[4:6], u[6:8], u[8:10], u[10:])
 }
+
+// Seconds is a number of them, as Python writes a float: 1.0, not 1.
+type Seconds float64
+
+// MarshalJSON is repr().
+func (s Seconds) MarshalJSON() ([]byte, error) { return []byte(py.FloatRepr(float64(s))), nil }
 
 // Dict is a JSON object with its keys in this order: key, value, key, value, ...
 func Dict(kv ...any) *py.Object {

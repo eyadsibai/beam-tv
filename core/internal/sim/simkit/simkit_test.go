@@ -3,10 +3,12 @@
 package simkit
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"runtime"
@@ -44,6 +46,7 @@ func TestCheckHost(t *testing.T) {
 		network bool
 		ok      bool
 	}{{"127.0.0.1", false, true}, {"127.200.1.1", false, true}, {"192.0.2.30", false, false}, {"192.0.2.30", true, true}, {"0.0.0.0", false, false},
+		{"0.0.0.0", true, false}, {"198.51.100.7", true, false}, {"192.0.3.30", true, false}, {"127.0.0.1", true, true},
 		{"", false, false}, {"tv", true, false}, {"::1", false, false}} {
 		if err := CheckHost(tc.host, tc.network); (err == nil) != tc.ok {
 			t.Errorf("%+v: %v", tc, err)
@@ -167,7 +170,7 @@ func TestSSDP_Multicast(t *testing.T) {
 	var s *SSDP
 	var at string
 	if err := OwnHost(func(host string) (err error) {
-		s, err = ListenSSDP(host, "127.0.0.1", false)
+		s, err = ListenSSDP(host, "127.0.0.1")
 		at = host
 		return err
 	}); err != nil {
@@ -201,14 +204,72 @@ func TestSSDP_Multicast(t *testing.T) {
 	}
 }
 
+// A media server that has 1900 on every address, and shares it, is no reason not to start.
+func TestListenSSDP_Shared(t *testing.T) {
+	simtest.Alone(t)
+	server, err := listenUDP("0.0.0.0", ssdpPort)
+	if err != nil {
+		t.Fatal(err) // a program, or a simulator, has 1900 and doesn't share it
+	}
+	defer server.Close()
+	s, err := ListenSSDP("127.0.0.1", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+}
+
+func TestSeconds(t *testing.T) {
+	if got := JSON(map[string]any{"a": []Seconds{0, 1, 1.25, 1e-5, 123456}}); got != `{"a": [0.0, 1.0, 1.25, 1e-05, 123456.0]}` {
+		t.Error(got)
+	}
+}
+
+// Playback follows the clock from Play, stands still while paused, and stops at the end.
+func TestPlayer_Clock(t *testing.T) {
+	p := NewPlayer("127.0.0.1")
+	defer p.Close()
+	now := time.Now()
+	p.now = func() time.Time { return now }
+	for i, step := range []struct {
+		action, args string
+		wait         time.Duration
+		want         int
+	}{
+		{"SetAVTransportURI", "<CurrentURI>x</CurrentURI><CurrentURIMetaData>duration=&quot;0:01:00&quot;</CurrentURIMetaData>", 5 * time.Second, 0},
+		{"Play", "", 0, 0}, {"", "", 900 * time.Millisecond, 0}, {"", "", 100 * time.Millisecond, 1}, {"Play", "", 4 * time.Second, 5},
+		{"Pause", "", time.Minute, 5}, {"Play", "", 2 * time.Second, 7}, {"Seek", "<Unit>REL_TIME</Unit><Target>0:00:50</Target>", 0, 50},
+		{"", "", 9 * time.Second, 59}, {"", "", time.Hour, 60}, {"Stop", "", time.Second, 0}, {"Play", "", time.Second, 1},
+	} {
+		if step.action != "" {
+			if status, reply := p.Do(step.action, step.args); status != 200 {
+				t.Fatalf("%d %s: %s", i, step.action, reply)
+			}
+		}
+		now = now.Add(step.wait)
+		if got := p.State().Position; got != step.want {
+			t.Errorf("%d: %s and %v later at %d, want %d", i, step.action, step.wait, got, step.want)
+		}
+	}
+}
+
+// What's noted with a time is noted with the machine's own.
+func TestMonotonic(t *testing.T) {
+	before, began := Monotonic(), time.Now()
+	time.Sleep(20 * time.Millisecond)
+	if got, most := Monotonic()-before, time.Since(began).Seconds()+0.001; got < 0.019 || got > most {
+		t.Errorf("%v s passed, not 0.02 to %v", got, most)
+	}
+}
+
 func TestListenSSDP_BadJoin(t *testing.T) {
 	simtest.Alone(t)
 	if err := OwnHost(func(host string) error {
-		s, err := ListenSSDP(host, "nowhere", false)
+		s, err := ListenSSDP(host, "nowhere")
 		if err == nil {
 			s.Close()
 			t.Error("joined nowhere")
-		} else if !errors.Is(err, syscall.EADDRINUSE) && !strings.Contains(err.Error(), "nowhere") {
+		} else if !strings.Contains(err.Error(), "nowhere") {
 			t.Error(err)
 		}
 		return nil
@@ -243,6 +304,66 @@ func TestWS_HugePiece(t *testing.T) {
 	b.ReadFrom(c)
 	if !strings.HasSuffix(b.String(), "\x88\x02\x03\xf1") {
 		t.Errorf("%q, want a close 1009 at the end", b.String())
+	}
+}
+
+// A frame without a mask isn't a client's.
+func TestWS_Unmasked(t *testing.T) {
+	c := handshake(t, &Server{}, func(ws *WS) { ws.Recv() })
+	c.Write([]byte{0x81, 0x02, 'h', 'i'})
+	c.SetReadDeadline(time.Now().Add(5 * time.Second))
+	var b bytes.Buffer
+	b.ReadFrom(c)
+	if !strings.HasSuffix(b.String(), "\x88\x02\x03\xea") {
+		t.Errorf("%q, want a close 1002 at the end", b.String())
+	}
+}
+
+// Sending never waits for a client that has stopped reading; what it's sent comes in order
+// when it reads again; and one that never does is given up on.
+func TestWS_StuckReader(t *testing.T) {
+	const n, size = 200, 100_000 // more than any socket holds
+	big := strings.Repeat("x", size)
+	sent := make(chan time.Duration, 1)
+	c := handshake(t, &Server{}, func(ws *WS) {
+		began := time.Now()
+		for i := range n {
+			ws.Send(fmt.Sprintf("%03d%s", i, big))
+		}
+		sent <- time.Since(began)
+		ws.Finish()
+	})
+	if took := <-sent; took > 5*time.Second {
+		t.Errorf("it took %v to send", took)
+	}
+	br := bufio.NewReader(c)
+	c.SetReadDeadline(time.Now().Add(10 * time.Second))
+	resp, err := http.ReadResponse(br, nil)
+	if err != nil || resp.StatusCode != 101 {
+		t.Fatal(resp, err)
+	}
+	frame := make([]byte, 10+3+size)
+	for i := range n {
+		if _, err := io.ReadFull(br, frame); err != nil || string(frame[10:13]) != fmt.Sprintf("%03d", i) {
+			t.Fatalf("message %d: %q, %v", i, frame[:13], err)
+		}
+	}
+	if b := make([]byte, 4); true {
+		if _, err := io.ReadFull(br, b); err != nil || string(b) != "\x88\x02\x03\xe8" {
+			t.Errorf("then %q, %v", b, err)
+		}
+	}
+
+	given := make(chan bool)
+	handshake(t, &Server{}, func(ws *WS) {
+		for ws.Send(big) == nil {
+		}
+		close(given)
+	})
+	select {
+	case <-given:
+	case <-time.After(8 * time.Second): // before the write's own 10 s
+		t.Error("never given up on")
 	}
 }
 

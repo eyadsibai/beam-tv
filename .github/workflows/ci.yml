@@ -345,7 +345,7 @@ jobs:
       - name: The Python simulators still say that
         working-directory: core
         env:
-          BEAM_PYTHON_SIM: uv run -q --script
+          BEAM_PYTHON_SIM: uv run -q --with aiohttp==${{ steps.tools.outputs.aiohttp }} --script
         run: go test -count=1 -run '^TestParity_' ./internal/sim/samsung
       - name: Cross-compile
         working-directory: core

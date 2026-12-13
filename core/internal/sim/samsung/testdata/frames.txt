@@ -19,7 +19,7 @@ Content-Type: application/json; charset=utf-8
 Connection: upgrade
 Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
 Upgrade: websocket
-{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID", "isHost": false}], "id": "ID", "token": "TOKEN1"}, "event": "ms.channel.connect", "from": "host"}
+{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID1", "isHost": false}], "id": "ID1", "token": "TOKEN1"}, "event": "ms.channel.connect", "from": "host"}
 {"data": {"update_type": "ed.edenApp.update"}, "event": "ed.edenTV.update"}
 goodbye
 close 03e8
@@ -29,7 +29,7 @@ the end
 Connection: upgrade
 Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
 Upgrade: websocket
-{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID", "isHost": false}], "id": "ID"}, "event": "ms.channel.connect", "from": "host"}
+{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID2", "isHost": false}], "id": "ID2"}, "event": "ms.channel.connect", "from": "host"}
 {"data": {"update_type": "ed.edenApp.update"}, "event": "ed.edenTV.update"}
 {"event": "ms.error", "data": {"message": "unrecognized method value : a"}}
 goodbye
@@ -40,7 +40,7 @@ the end
 Connection: upgrade
 Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
 Upgrade: websocket
-{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID", "isHost": false}], "id": "ID"}, "event": "ms.channel.connect", "from": "host"}
+{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID3", "isHost": false}], "id": "ID3"}, "event": "ms.channel.connect", "from": "host"}
 {"data": {"update_type": "ed.edenApp.update"}, "event": "ed.edenTV.update"}
 {"event": "ms.error", "data": {"message": "unrecognized method value"}}
 goodbye
@@ -51,7 +51,7 @@ the end
 Connection: upgrade
 Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
 Upgrade: websocket
-{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID", "isHost": false}], "id": "ID"}, "event": "ms.channel.connect", "from": "host"}
+{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID4", "isHost": false}], "id": "ID4"}, "event": "ms.channel.connect", "from": "host"}
 {"data": {"update_type": "ed.edenApp.update"}, "event": "ed.edenTV.update"}
 {"event": "ms.error", "data": {"message": "unrecognized method value : mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm"}}
 goodbye
@@ -62,7 +62,7 @@ the end
 Connection: upgrade
 Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
 Upgrade: websocket
-{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID", "isHost": false}], "id": "ID"}, "event": "ms.channel.connect", "from": "host"}
+{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID5", "isHost": false}], "id": "ID5"}, "event": "ms.channel.connect", "from": "host"}
 {"data": {"update_type": "ed.edenApp.update"}, "event": "ed.edenTV.update"}
 (frame 8a) hi
 goodbye
@@ -73,7 +73,7 @@ the end
 Connection: upgrade
 Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
 Upgrade: websocket
-{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID", "isHost": false}], "id": "ID"}, "event": "ms.channel.connect", "from": "host"}
+{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID6", "isHost": false}], "id": "ID6"}, "event": "ms.channel.connect", "from": "host"}
 {"data": {"update_type": "ed.edenApp.update"}, "event": "ed.edenTV.update"}
 goodbye
 close 03e8
@@ -83,7 +83,7 @@ the end
 Connection: upgrade
 Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
 Upgrade: websocket
-{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID", "isHost": false}], "id": "ID"}, "event": "ms.channel.connect", "from": "host"}
+{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID7", "isHost": false}], "id": "ID7"}, "event": "ms.channel.connect", "from": "host"}
 {"data": {"update_type": "ed.edenApp.update"}, "event": "ed.edenTV.update"}
 goodbye
 close 03e8
@@ -93,7 +93,7 @@ the end
 Connection: upgrade
 Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
 Upgrade: websocket
-{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID", "isHost": false}], "id": "ID"}, "event": "ms.channel.connect", "from": "host"}
+{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID8", "isHost": false}], "id": "ID8"}, "event": "ms.channel.connect", "from": "host"}
 {"data": {"update_type": "ed.edenApp.update"}, "event": "ed.edenTV.update"}
 goodbye
 close 03e8
@@ -103,7 +103,7 @@ the end
 Connection: upgrade
 Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
 Upgrade: websocket
-{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID", "isHost": false}], "id": "ID"}, "event": "ms.channel.connect", "from": "host"}
+{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID9", "isHost": false}], "id": "ID9"}, "event": "ms.channel.connect", "from": "host"}
 {"data": {"update_type": "ed.edenApp.update"}, "event": "ed.edenTV.update"}
 (frame 8a) 
 goodbye
@@ -114,7 +114,7 @@ the end
 Connection: upgrade
 Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
 Upgrade: websocket
-{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID", "isHost": false}], "id": "ID"}, "event": "ms.channel.connect", "from": "host"}
+{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID10", "isHost": false}], "id": "ID10"}, "event": "ms.channel.connect", "from": "host"}
 {"data": {"update_type": "ed.edenApp.update"}, "event": "ed.edenTV.update"}
 {"event": "ms.error", "data": {"message": "unrecognized method value"}}
 goodbye
@@ -125,7 +125,7 @@ the end
 Connection: upgrade
 Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
 Upgrade: websocket
-{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID", "isHost": false}], "id": "ID"}, "event": "ms.channel.connect", "from": "host"}
+{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID11", "isHost": false}], "id": "ID11"}, "event": "ms.channel.connect", "from": "host"}
 {"data": {"update_type": "ed.edenApp.update"}, "event": "ed.edenTV.update"}
 {"event": "ms.error", "data": {"message": "unrecognized method value"}}
 goodbye
@@ -136,7 +136,7 @@ the end
 Connection: upgrade
 Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
 Upgrade: websocket
-{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID", "isHost": false}], "id": "ID"}, "event": "ms.channel.connect", "from": "host"}
+{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID12", "isHost": false}], "id": "ID12"}, "event": "ms.channel.connect", "from": "host"}
 {"data": {"update_type": "ed.edenApp.update"}, "event": "ed.edenTV.update"}
 {"event": "ms.error", "data": {"message": "unrecognized method value : b"}}
 goodbye
@@ -147,7 +147,7 @@ the end
 Connection: upgrade
 Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
 Upgrade: websocket
-{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID", "isHost": false}], "id": "ID"}, "event": "ms.channel.connect", "from": "host"}
+{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID13", "isHost": false}], "id": "ID13"}, "event": "ms.channel.connect", "from": "host"}
 {"data": {"update_type": "ed.edenApp.update"}, "event": "ed.edenTV.update"}
 close 03ea
 the end
@@ -156,7 +156,7 @@ the end
 Connection: upgrade
 Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
 Upgrade: websocket
-{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID", "isHost": false}], "id": "ID"}, "event": "ms.channel.connect", "from": "host"}
+{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID14", "isHost": false}], "id": "ID14"}, "event": "ms.channel.connect", "from": "host"}
 {"data": {"update_type": "ed.edenApp.update"}, "event": "ed.edenTV.update"}
 close 03ea
 the end
@@ -165,7 +165,7 @@ the end
 Connection: upgrade
 Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
 Upgrade: websocket
-{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID", "isHost": false}], "id": "ID"}, "event": "ms.channel.connect", "from": "host"}
+{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID15", "isHost": false}], "id": "ID15"}, "event": "ms.channel.connect", "from": "host"}
 {"data": {"update_type": "ed.edenApp.update"}, "event": "ed.edenTV.update"}
 close 03ea
 the end
@@ -174,7 +174,7 @@ the end
 Connection: upgrade
 Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
 Upgrade: websocket
-{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID", "isHost": false}], "id": "ID"}, "event": "ms.channel.connect", "from": "host"}
+{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID16", "isHost": false}], "id": "ID16"}, "event": "ms.channel.connect", "from": "host"}
 {"data": {"update_type": "ed.edenApp.update"}, "event": "ed.edenTV.update"}
 close 03ea
 the end
@@ -183,7 +183,7 @@ the end
 Connection: upgrade
 Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
 Upgrade: websocket
-{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID", "isHost": false}], "id": "ID"}, "event": "ms.channel.connect", "from": "host"}
+{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID17", "isHost": false}], "id": "ID17"}, "event": "ms.channel.connect", "from": "host"}
 {"data": {"update_type": "ed.edenApp.update"}, "event": "ed.edenTV.update"}
 close 03ea
 the end
@@ -192,7 +192,7 @@ the end
 Connection: upgrade
 Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
 Upgrade: websocket
-{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID", "isHost": false}], "id": "ID"}, "event": "ms.channel.connect", "from": "host"}
+{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID18", "isHost": false}], "id": "ID18"}, "event": "ms.channel.connect", "from": "host"}
 {"data": {"update_type": "ed.edenApp.update"}, "event": "ed.edenTV.update"}
 close 03ea
 the end
@@ -201,7 +201,7 @@ the end
 Connection: upgrade
 Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
 Upgrade: websocket
-{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID", "isHost": false}], "id": "ID"}, "event": "ms.channel.connect", "from": "host"}
+{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID19", "isHost": false}], "id": "ID19"}, "event": "ms.channel.connect", "from": "host"}
 {"data": {"update_type": "ed.edenApp.update"}, "event": "ed.edenTV.update"}
 close 03ea
 the end
@@ -210,7 +210,7 @@ the end
 Connection: upgrade
 Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
 Upgrade: websocket
-{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID", "isHost": false}], "id": "ID"}, "event": "ms.channel.connect", "from": "host"}
+{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID20", "isHost": false}], "id": "ID20"}, "event": "ms.channel.connect", "from": "host"}
 {"data": {"update_type": "ed.edenApp.update"}, "event": "ed.edenTV.update"}
 close 03ea
 the end
@@ -219,7 +219,7 @@ the end
 Connection: upgrade
 Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
 Upgrade: websocket
-{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID", "isHost": false}], "id": "ID"}, "event": "ms.channel.connect", "from": "host"}
+{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID21", "isHost": false}], "id": "ID21"}, "event": "ms.channel.connect", "from": "host"}
 {"data": {"update_type": "ed.edenApp.update"}, "event": "ed.edenTV.update"}
 close 03ea
 the end
@@ -228,7 +228,7 @@ the end
 Connection: upgrade
 Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
 Upgrade: websocket
-{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID", "isHost": false}], "id": "ID"}, "event": "ms.channel.connect", "from": "host"}
+{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID22", "isHost": false}], "id": "ID22"}, "event": "ms.channel.connect", "from": "host"}
 {"data": {"update_type": "ed.edenApp.update"}, "event": "ed.edenTV.update"}
 close 03ef
 the end
@@ -237,7 +237,7 @@ the end
 Connection: upgrade
 Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
 Upgrade: websocket
-{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID", "isHost": false}], "id": "ID"}, "event": "ms.channel.connect", "from": "host"}
+{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID23", "isHost": false}], "id": "ID23"}, "event": "ms.channel.connect", "from": "host"}
 {"data": {"update_type": "ed.edenApp.update"}, "event": "ed.edenTV.update"}
 close 03ef
 the end
@@ -246,7 +246,7 @@ the end
 Connection: upgrade
 Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
 Upgrade: websocket
-{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID", "isHost": false}], "id": "ID"}, "event": "ms.channel.connect", "from": "host"}
+{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID24", "isHost": false}], "id": "ID24"}, "event": "ms.channel.connect", "from": "host"}
 {"data": {"update_type": "ed.edenApp.update"}, "event": "ed.edenTV.update"}
 {"event": "ms.error", "data": {"message": "unrecognized method value"}}
 close 03ef
@@ -256,7 +256,7 @@ the end
 Connection: upgrade
 Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
 Upgrade: websocket
-{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID", "isHost": false}], "id": "ID"}, "event": "ms.channel.connect", "from": "host"}
+{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID25", "isHost": false}], "id": "ID25"}, "event": "ms.channel.connect", "from": "host"}
 {"data": {"update_type": "ed.edenApp.update"}, "event": "ed.edenTV.update"}
 close 03e8
 the end
@@ -265,7 +265,7 @@ the end
 Connection: upgrade
 Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
 Upgrade: websocket
-{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID", "isHost": false}], "id": "ID"}, "event": "ms.channel.connect", "from": "host"}
+{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID26", "isHost": false}], "id": "ID26"}, "event": "ms.channel.connect", "from": "host"}
 {"data": {"update_type": "ed.edenApp.update"}, "event": "ed.edenTV.update"}
 close 03ea
 the end
@@ -274,7 +274,7 @@ the end
 Connection: upgrade
 Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
 Upgrade: websocket
-{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID", "isHost": false}], "id": "ID"}, "event": "ms.channel.connect", "from": "host"}
+{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID27", "isHost": false}], "id": "ID27"}, "event": "ms.channel.connect", "from": "host"}
 {"data": {"update_type": "ed.edenApp.update"}, "event": "ed.edenTV.update"}
 close 03ea
 the end
@@ -283,7 +283,7 @@ the end
 Connection: upgrade
 Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
 Upgrade: websocket
-{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID", "isHost": false}], "id": "ID"}, "event": "ms.channel.connect", "from": "host"}
+{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID28", "isHost": false}], "id": "ID28"}, "event": "ms.channel.connect", "from": "host"}
 {"data": {"update_type": "ed.edenApp.update"}, "event": "ed.edenTV.update"}
 close 03e8
 the end
@@ -292,7 +292,7 @@ the end
 Connection: upgrade
 Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
 Upgrade: websocket
-{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID", "isHost": false}], "id": "ID"}, "event": "ms.channel.connect", "from": "host"}
+{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID29", "isHost": false}], "id": "ID29"}, "event": "ms.channel.connect", "from": "host"}
 {"data": {"update_type": "ed.edenApp.update"}, "event": "ed.edenTV.update"}
 close 03ea
 the end
@@ -301,7 +301,7 @@ the end
 Connection: upgrade
 Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
 Upgrade: websocket
-{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID", "isHost": false}], "id": "ID"}, "event": "ms.channel.connect", "from": "host"}
+{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID30", "isHost": false}], "id": "ID30"}, "event": "ms.channel.connect", "from": "host"}
 {"data": {"update_type": "ed.edenApp.update"}, "event": "ed.edenTV.update"}
 close 03e8
 the end
@@ -310,7 +310,7 @@ the end
 Connection: upgrade
 Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
 Upgrade: websocket
-{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID", "isHost": false}], "id": "ID"}, "event": "ms.channel.connect", "from": "host"}
+{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID31", "isHost": false}], "id": "ID31"}, "event": "ms.channel.connect", "from": "host"}
 {"data": {"update_type": "ed.edenApp.update"}, "event": "ed.edenTV.update"}
 close 03ef
 the end
@@ -319,7 +319,7 @@ the end
 Connection: upgrade
 Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
 Upgrade: websocket
-{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID", "isHost": false}], "id": "ID"}, "event": "ms.channel.connect", "from": "host"}
+{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID32", "isHost": false}], "id": "ID32"}, "event": "ms.channel.connect", "from": "host"}
 {"data": {"update_type": "ed.edenApp.update"}, "event": "ed.edenTV.update"}
 close 03e8
 the end
@@ -328,7 +328,7 @@ the end
 Connection: upgrade
 Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
 Upgrade: websocket
-{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID", "isHost": false}], "id": "ID"}, "event": "ms.channel.connect", "from": "host"}
+{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID33", "isHost": false}], "id": "ID33"}, "event": "ms.channel.connect", "from": "host"}
 {"data": {"update_type": "ed.edenApp.update"}, "event": "ed.edenTV.update"}
 close 03e8
 the end
@@ -337,7 +337,7 @@ the end
 Connection: upgrade
 Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
 Upgrade: websocket
-{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID", "isHost": false}], "id": "ID"}, "event": "ms.channel.connect", "from": "host"}
+{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID34", "isHost": false}], "id": "ID34"}, "event": "ms.channel.connect", "from": "host"}
 {"data": {"update_type": "ed.edenApp.update"}, "event": "ed.edenTV.update"}
 close 03f1
 the end
@@ -346,7 +346,7 @@ the end
 Connection: upgrade
 Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
 Upgrade: websocket
-{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID", "isHost": false}], "id": "ID"}, "event": "ms.channel.connect", "from": "host"}
+{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID35", "isHost": false}], "id": "ID35"}, "event": "ms.channel.connect", "from": "host"}
 {"data": {"update_type": "ed.edenApp.update"}, "event": "ed.edenTV.update"}
 close 03f1
 the end
@@ -355,7 +355,7 @@ the end
 Connection: upgrade
 Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
 Upgrade: websocket
-{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID", "isHost": false}], "id": "ID"}, "event": "ms.channel.connect", "from": "host"}
+{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID36", "isHost": false}], "id": "ID36"}, "event": "ms.channel.connect", "from": "host"}
 {"data": {"update_type": "ed.edenApp.update"}, "event": "ed.edenTV.update"}
 close 03f1
 the end
@@ -376,7 +376,7 @@ goodbye
 Connection: upgrade
 Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
 Upgrade: websocket
-{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID", "isHost": false}], "id": "ID"}, "event": "ms.channel.connect", "from": "host"}
+{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID37", "isHost": false}], "id": "ID37"}, "event": "ms.channel.connect", "from": "host"}
 {"data": {"update_type": "ed.edenApp.update"}, "event": "ed.edenTV.update"}
 goodbye
 close 03e8
@@ -396,7 +396,7 @@ goodbye
 Connection: upgrade
 Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
 Upgrade: websocket
-{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID", "isHost": false}], "id": "ID"}, "event": "ms.channel.connect", "from": "host"}
+{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID38", "isHost": false}], "id": "ID38"}, "event": "ms.channel.connect", "from": "host"}
 {"data": {"update_type": "ed.edenApp.update"}, "event": "ed.edenTV.update"}
 goodbye
 close 03e8
@@ -416,7 +416,7 @@ goodbye
 Connection: upgrade
 Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
 Upgrade: websocket
-{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID", "isHost": false}], "id": "ID"}, "event": "ms.channel.connect", "from": "host"}
+{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID39", "isHost": false}], "id": "ID39"}, "event": "ms.channel.connect", "from": "host"}
 {"data": {"update_type": "ed.edenApp.update"}, "event": "ed.edenTV.update"}
 goodbye
 close 03e8
@@ -441,7 +441,7 @@ goodbye
 Connection: upgrade
 Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
 Upgrade: websocket
-{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID", "isHost": false}], "id": "ID"}, "event": "ms.channel.connect", "from": "host"}
+{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID40", "isHost": false}], "id": "ID40"}, "event": "ms.channel.connect", "from": "host"}
 {"data": {"update_type": "ed.edenApp.update"}, "event": "ed.edenTV.update"}
 goodbye
 close 03e8
@@ -451,7 +451,7 @@ the end
 Connection: upgrade
 Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
 Upgrade: websocket
-{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID", "isHost": false}], "id": "ID"}, "event": "ms.channel.connect", "from": "host"}
+{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID41", "isHost": false}], "id": "ID41"}, "event": "ms.channel.connect", "from": "host"}
 {"data": {"update_type": "ed.edenApp.update"}, "event": "ed.edenTV.update"}
 goodbye
 close 03e8
@@ -461,7 +461,7 @@ the end
 Connection: upgrade
 Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
 Upgrade: websocket
-{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID", "isHost": false}], "id": "ID"}, "event": "ms.channel.connect", "from": "host"}
+{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID42", "isHost": false}], "id": "ID42"}, "event": "ms.channel.connect", "from": "host"}
 {"data": {"update_type": "ed.edenApp.update"}, "event": "ed.edenTV.update"}
 the end
 goodbye
@@ -470,7 +470,7 @@ goodbye
 Connection: upgrade
 Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
 Upgrade: websocket
-{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID", "isHost": false}], "id": "ID"}, "event": "ms.channel.connect", "from": "host"}
+{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID43", "isHost": false}], "id": "ID43"}, "event": "ms.channel.connect", "from": "host"}
 {"data": {"update_type": "ed.edenApp.update"}, "event": "ed.edenTV.update"}
 goodbye
 close 03e8

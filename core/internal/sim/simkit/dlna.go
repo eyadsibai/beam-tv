@@ -77,7 +77,7 @@ type PlayerState struct {
 type Fetch struct {
 	Status int     `json:"status"`
 	Bytes  int64   `json:"bytes"`
-	At     float64 `json:"at"`
+	At     Seconds `json:"at"`
 	Done   bool    `json:"done"`
 }
 
@@ -87,6 +87,7 @@ type Fetch struct {
 // address.
 type Player struct {
 	host   string
+	now    func() time.Time // playback's clock
 	ctx    context.Context
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
@@ -97,13 +98,13 @@ type Player struct {
 	playedAt                 time.Time
 	base                     int // where playback was when its clock last started
 	actions                  []string
-	times                    []float64
+	times                    []Seconds
 	fetches                  []*Fetch
 }
 
 // NewPlayer is a player with nothing loaded, on the TV at host.
 func NewPlayer(host string) *Player {
-	p := &Player{host: host}
+	p := &Player{host: host, now: time.Now}
 	p.ctx, p.cancel = context.WithCancel(context.Background())
 	p.Clear()
 	return p
@@ -152,7 +153,7 @@ func (p *Player) position() int {
 	}
 	secs := p.base
 	if p.transport == "PLAYING" {
-		secs += int(time.Since(p.playedAt).Seconds())
+		secs += int(p.now().Sub(p.playedAt).Seconds())
 	}
 	if total, ok := hmsSeconds(p.duration); ok {
 		return min(secs, total)
@@ -184,7 +185,7 @@ func (p *Player) Do(action, body string) (int, string) {
 	arg := func(name string) string { return html.UnescapeString(Arg(body, name)) }
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.actions, p.times = append(p.actions, action), append(p.times, Monotonic())
+	p.actions, p.times = append(p.actions, action), append(p.times, Seconds(Monotonic()))
 	if !slices.Contains(playerActions, action) {
 		return 500, Fault(401, "Invalid Action")
 	}
@@ -204,13 +205,13 @@ func (p *Player) Do(action, body string) (int, string) {
 		}
 		if p.transport != "PAUSED_PLAYBACK" { // from the start; a resume goes on from where it paused
 			p.base = 0
-			f := &Fetch{At: Monotonic()}
+			f := &Fetch{At: Seconds(Monotonic())}
 			p.fetches = append(p.fetches, f)
 			p.wg.Add(1)
 			go p.fetch(p.uri, f)
 		}
 		if p.transport != "PLAYING" {
-			p.playedAt = time.Now()
+			p.playedAt = p.now()
 		}
 		p.transport = "PLAYING"
 	case "Pause":
@@ -230,7 +231,7 @@ func (p *Player) Do(action, body string) (int, string) {
 		if !ok || p.transport != "PLAYING" && p.transport != "PAUSED_PLAYBACK" {
 			return 500, Fault(711, "Illegal seek target")
 		}
-		p.base, p.playedAt = target, time.Now() // (position stops at the end)
+		p.base, p.playedAt = target, p.now() // (position stops at the end)
 	case "GetTransportInfo":
 		out = "<CurrentTransportState>" + p.transport + "</CurrentTransportState>" +
 			"<CurrentTransportStatus>OK</CurrentTransportStatus><CurrentSpeed>1</CurrentSpeed>"

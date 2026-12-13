@@ -13,6 +13,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -45,7 +46,8 @@ const closeWait = 10 * time.Second
 var ErrEnded = errors.New("the WebSocket has ended")
 
 // WS is a WebSocket's server end. Recv is for one goroutine, which must end with Finish or
-// Drop; Send and Close may be called from any.
+// Drop; Send and Close may be called from any, and never wait: a client that has stopped
+// reading holds up nobody else.
 type WS struct {
 	conn net.Conn
 	br   io.Reader
@@ -53,8 +55,13 @@ type WS struct {
 	max  uint64
 	wait time.Duration // closeWait, but for a test
 
-	mu      sync.Mutex // writes, and closing
-	closing bool       // a close has been sent: nothing more is, and what comes is thrown away
+	mu      sync.Mutex
+	closing bool        // a close has been sent: nothing more is, and what comes is thrown away
+	queue   net.Buffers // what's waiting to be written
+	queued  int
+	writing bool       // somebody is writing it
+	written *sync.Cond // writing is over
+	dead    bool       // writing failed
 }
 
 // Accept makes a request a WebSocket, or answers it with why not and returns nil. max is the
@@ -69,7 +76,16 @@ func (s *Server) Accept(w http.ResponseWriter, r *http.Request, max int) *WS {
 	if err != nil {
 		return nil
 	}
-	ws := &WS{conn: conn, br: br, end: end, max: maxMessage, wait: cmp.Or(s.closeWait, closeWait)}
+	ws := &WS{conn: conn, br: br, max: maxMessage, wait: cmp.Or(s.closeWait, closeWait)}
+	ws.written = sync.NewCond(&ws.mu)
+	ws.end = func() {
+		ws.mu.Lock()
+		for ws.writing {
+			ws.written.Wait()
+		}
+		ws.mu.Unlock()
+		end()
+	}
 	if max < 0 {
 		ws.max = 1 << 62
 	} else if max > 0 {
@@ -109,21 +125,22 @@ func badHandshake(r *http.Request, key string) string {
 	return ""
 }
 
-// Send sends one text message.
+// Send sends one text message, after those before it.
 func (ws *WS) Send(text string) error {
 	ws.mu.Lock()
 	defer ws.mu.Unlock()
-	if ws.closing {
+	if ws.closing || ws.dead {
 		return ErrEnded
 	}
-	return ws.frame(opText, []byte(text))
+	ws.frame(opText, []byte(text))
+	return nil
 }
 
 // SendJSON sends v (see JSON).
 func (ws *WS) SendJSON(v any) error { return ws.Send(JSON(v)) }
 
 // frame writes one frame, unmasked as a server's are (ws.mu held).
-func (ws *WS) frame(op byte, payload []byte) error {
+func (ws *WS) frame(op byte, payload []byte) {
 	hdr := []byte{0x80 | op}
 	switch n := len(payload); {
 	case n < 126:
@@ -133,10 +150,37 @@ func (ws *WS) frame(op byte, payload []byte) error {
 	default:
 		hdr = binary.BigEndian.AppendUint64(append(hdr, 127), uint64(n))
 	}
-	// A client that has stopped reading holds nobody up for ever
-	ws.conn.SetWriteDeadline(time.Now().Add(10 * time.Second))
-	_, err := ws.conn.Write(append(hdr, payload...))
-	return err
+	ws.queue = append(ws.queue, append(hdr, payload...))
+	if ws.queued += len(payload); ws.queued > maxQueue {
+		ws.dead, ws.queue = true, nil
+		ws.conn.Close()
+	}
+	if !ws.writing {
+		ws.writing = true
+		go ws.write()
+	}
+}
+
+// maxQueue is how much waits for a client that isn't reading before it's given up on.
+const maxQueue = 64 << 20
+
+// write writes what's queued, until there's no more.
+func (ws *WS) write() {
+	ws.mu.Lock()
+	defer ws.mu.Unlock()
+	for len(ws.queue) > 0 && !ws.dead {
+		q := ws.queue
+		ws.queue, ws.queued = nil, 0
+		ws.mu.Unlock()
+		ws.conn.SetWriteDeadline(time.Now().Add(closeWait)) // not for ever, though
+		_, err := q.WriteTo(ws.conn)
+		ws.mu.Lock()
+		if ws.dead = ws.dead || err != nil; errors.Is(err, os.ErrDeadlineExceeded) {
+			ws.conn.Close() // it isn't reading. (One that's gone may have said something first)
+		}
+	}
+	ws.queue, ws.writing = nil, false
+	ws.written.Broadcast()
 }
 
 // Close says goodbye. Recv then waits for the other end's, and returns ErrEnded.
@@ -152,7 +196,7 @@ func (ws *WS) close(code uint16) {
 	}
 }
 
-// Drop ends the connection at once, with no goodbye.
+// Drop ends the connection once all it was sent is written, with no goodbye.
 func (ws *WS) Drop() { ws.end() }
 
 // Finish says goodbye if nobody has, waits for the other end's, and ends the connection.
@@ -229,6 +273,9 @@ func (ws *WS) readFrame(had uint64) (op byte, fin bool, payload []byte, err erro
 	if h[0]&0x70 != 0 || op > opBin && op < opClose || op > opPong || op >= opClose && (!fin || n > 125) {
 		return op, fin, nil, protocolError(1002)
 	}
+	if !masked { // a client's always are
+		return op, fin, nil, protocolError(1002)
+	}
 	switch n {
 	case 126:
 		if _, err = io.ReadFull(ws.br, h[:2]); err != nil {
@@ -245,10 +292,8 @@ func (ws *WS) readFrame(had uint64) (op byte, fin bool, payload []byte, err erro
 		return op, fin, nil, protocolError(1009)
 	}
 	var mask [4]byte
-	if masked {
-		if _, err = io.ReadFull(ws.br, mask[:]); err != nil {
-			return
-		}
+	if _, err = io.ReadFull(ws.br, mask[:]); err != nil {
+		return
 	}
 	var b bytes.Buffer // not all n at once: that's only what the other end says is coming
 	if _, err = io.CopyN(&b, ws.br, int64(n)); err != nil {

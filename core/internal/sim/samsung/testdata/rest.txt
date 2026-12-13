@@ -1,3 +1,12 @@
+> again 9197 /dmr
+200 OK, all of it true
+200 OK, all of it true
+> again 9197 /_sim/state
+200 OK, all of it true
+200 OK, all of it true
+> again 8001 /api/v2/
+200 OK, all of it true
+200 OK, all of it true
 > GET 8001 /api/v2/ 
 200 OK
 Content-Type: application/json; charset=utf-8
@@ -18,7 +27,7 @@ Content-Type: text/plain; charset=utf-8
 > GET 8001 /api/v2/?x=1 
 200 OK
 Content-Type: application/json; charset=utf-8
-(the reply at line 4)
+(the reply at line 13)
 > GET 8001 / 
 404 Not Found
 Content-Type: text/plain; charset=utf-8
@@ -100,10 +109,14 @@ Content-Type: application/json; charset=utf-8
 404 Not Found
 Content-Type: text/plain; charset=utf-8
 404: Not Found
+> again 8002 /api/v2/
+certificate of HOST, by HOST
+200 OK, all of it true
+200 OK, all of it true
 > GET 8002 /api/v2/ 
 200 OK
 Content-Type: application/json; charset=utf-8
-(the reply at line 4)
+(the reply at line 13)
 > HEAD 8002 /api/v2/ 
 200 OK
 Content-Type: application/json; charset=utf-8
@@ -120,7 +133,7 @@ Content-Type: text/plain; charset=utf-8
 > GET 8002 /api/v2/?x=1 
 200 OK
 Content-Type: application/json; charset=utf-8
-(the reply at line 4)
+(the reply at line 13)
 > GET 8002 / 
 404 Not Found
 Content-Type: text/plain; charset=utf-8
@@ -189,7 +202,7 @@ Content-Type: text/plain; charset=utf-8
 > GET 8002 /api/v2/applications/org%2Etizen%2Ebrowser 
 200 OK
 Content-Type: application/json; charset=utf-8
-(the reply at line 90)
+(the reply at line 99)
 > GET 8002 /api/v2/applications/a%2Fb 
 404 Not Found
 Content-Type: application/json; charset=utf-8

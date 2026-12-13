@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/shared/ws"
+	"github.com/eyadsibai/beam-tv/core/internal/sim/simkit"
 	"github.com/eyadsibai/beam-tv/core/internal/sim/simtest"
 )
 
@@ -41,6 +42,8 @@ func dial(t *testing.T, s *Sim, query string) *ws.Conn {
 		t.Fatal(err)
 	}
 	t.Cleanup(c.Abort)
+	stop := time.AfterFunc(20*time.Second, c.Abort) // a message that never comes
+	t.Cleanup(func() { stop.Stop() })
 	return c
 }
 
@@ -88,8 +91,9 @@ func TestFromGo(t *testing.T) {
 	if err := json.NewDecoder(resp.Body).Decode(&over); err != nil {
 		t.Fatal(err)
 	}
-	over.Launches[0].said = s.State().Launches[0].said
-	if want := s.State(); !reflect.DeepEqual(over, want) {
+	want := s.State()
+	want.Launches[0].said = nil
+	if !reflect.DeepEqual(over, want) {
 		t.Errorf("over HTTP %+v\nfrom Go    %+v", over, want)
 	}
 }
@@ -124,6 +128,7 @@ func TestSet_Strict(t *testing.T) {
 func TestStart_Refuses(t *testing.T) {
 	simtest.Turn(t)
 	for _, o := range []Options{{Host: "192.0.2.1"}, {Host: "localhost"}, {Host: "::1"}, {Host: "0.0.0.0"}, {Pairing: "later"},
+		{Host: "0.0.0.0", Join: "127.0.0.1"}, {Host: "0.0.0.0", WOL: true}, {Host: "198.51.100.7", Join: "127.0.0.1"},
 		{Host: "127.0.0.1", WOL: true, MAC: "02:00"}} {
 		if s, err := Start(o); err == nil {
 			s.Close()
@@ -194,6 +199,145 @@ func TestClose_WhilePrompting(t *testing.T) {
 	case <-done:
 	case <-time.After(5 * time.Second):
 		t.Fatal("Close is stuck")
+	}
+}
+
+// A client let in just as standby begins: channel found the TV on, and remote finds it off. It's
+// said goodbye to, and no prompt comes up.
+func TestStandby_Meanwhile(t *testing.T) {
+	simtest.Turn(t)
+	s := tvOn(t)
+	s.Set(map[string]any{"power": "standby"})
+	var srv simkit.Server
+	defer srv.Close()
+	l, err := simkit.Listen(s.Host(), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv.Serve(l, nil, simkit.Routes{{Methods: "GET", Path: "/", Handle: func(w http.ResponseWriter, r *http.Request, _ string) {
+		s.remote(srv.Accept(w, r, 0), r)
+	}}})
+	c, err := net.Dial("tcp", l.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	fmt.Fprintf(c, "GET /?name=QmVhbQ== HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: AAAAAAAAAAAAAAAAAAAAAA==\r\nSec-WebSocket-Version: 13\r\n\r\n")
+	c.Write([]byte{0x88, 0x80, 0, 0, 0, 0})
+	c.SetReadDeadline(time.Now().Add(5 * time.Second))
+	b, _ := io.ReadAll(c)
+	if _, frames, _ := strings.Cut(string(b), "\r\n\r\n"); frames != "\x88\x02\x03\xe8" {
+		t.Errorf("%q", frames)
+	}
+	if st := s.State(); st.Paired+st.Prompts+len(st.Clients) != 0 {
+		t.Errorf("%+v", st)
+	}
+}
+
+// The TV waits for the person at it, and standby takes the prompt away.
+func TestPrompt(t *testing.T) {
+	simtest.Turn(t)
+	s, err := Start(Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if s.opts.PromptTime != 300*time.Millisecond {
+		t.Errorf("the person takes %v", s.opts.PromptTime)
+	}
+	began := time.Now()
+	hear(t, dial(t, s, ""), "ms.channel.connect")
+	if took := time.Since(began); took < 300*time.Millisecond {
+		t.Errorf("let in after %v", took)
+	}
+	c := dial(t, s, "")
+	for s.State().Prompts < 2 {
+		time.Sleep(time.Millisecond)
+	}
+	s.Set(map[string]any{"power": "standby"})
+	s.Set(map[string]any{"power": "on"}) // which doesn't bring it back
+	if msg, err := c.Recv(); err == nil {
+		t.Errorf("in standby it said %s", msg)
+	}
+	time.Sleep(400 * time.Millisecond) // past when the person would have said yes
+	if st := s.State(); st.Paired != 1 || len(st.Clients) != 1 {
+		t.Errorf("%d paired, %v", st.Paired, st.Clients)
+	}
+}
+
+// key_times is when: the gap between two is the one there was.
+func TestKeyTimes(t *testing.T) {
+	simtest.Turn(t)
+	s := tvOn(t)
+	c := dial(t, s, "")
+	hear(t, c, "ms.channel.connect")
+	began := time.Now()
+	for i, key := range []string{"KEY_UP", "KEY_DOWN"} {
+		c.Send(`{"method": "ms.remote.control", "params": {"Cmd": "Click", "DataOfCmd": "` + key + `", "TypeOfRemote": "SendRemoteKey"}}`)
+		for len(s.State().Keys) <= i {
+			time.Sleep(time.Millisecond)
+		}
+		if i == 0 {
+			time.Sleep(100 * time.Millisecond)
+		}
+	}
+	at := s.State().KeyTimes
+	if gap, most := float64(at[1]-at[0]), time.Since(began).Seconds(); gap < 0.099 || gap > most+0.001 {
+		t.Errorf("%v: %v apart, and there were 0.1 to %v", at, gap, most)
+	}
+}
+
+// A client that stops reading holds up nobody else.
+func TestStuckReader(t *testing.T) {
+	simtest.Turn(t)
+	s := tvOn(t)
+	apps := []any{}
+	for i := range 3000 {
+		apps = append(apps, []any{fmt.Sprint("app", i), strings.Repeat("n", 200), 2})
+	}
+	s.Set(map[string]any{"apps": apps})
+	c := dial(t, s, "") // and nothing reads from it
+	const asks = 30
+	for range asks {
+		c.Send(`{"method": "ms.channel.emit", "params": {"event": "ed.installedApp.get"}}`)
+	}
+	for end := time.Now().Add(20 * time.Second); s.State().AppListAsks < asks; time.Sleep(time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatalf("it took %d of %d", s.State().AppListAsks, asks)
+		}
+	}
+	began := time.Now()
+	s.Set(map[string]any{"power": "standby"})
+	s.State()
+	s.Close()
+	if took := time.Since(began); took > 3*time.Second {
+		t.Errorf("standby, the state and the end took %v", took)
+	}
+}
+
+// What a client left out of a launch, and what it gave as nothing.
+func TestLaunch_LeftOut(t *testing.T) {
+	simtest.Turn(t)
+	s := tvOn(t)
+	c := dial(t, s, "")
+	hear(t, c, "ms.channel.connect")
+	hear(t, c, "ed.edenTV.update")
+	for _, data := range []string{`{"appId": "a"}`, `{"appId": "a", "action_type": "", "metaTag": ""}`} {
+		c.Send(`{"method": "ms.channel.emit", "params": {"event": "ed.apps.launch", "data": ` + data + `}}`)
+		hear(t, c, "ed.apps.launch")
+	}
+	want := []Launch{{AppID: "a", LeftOut: "action_type metaTag"}, {AppID: "a"}}
+	var over State
+	if err := json.Unmarshal([]byte(simkit.JSON(s.State())), &over); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(over.Launches, want) {
+		t.Errorf("%+v", over.Launches)
+	}
+	for i, l := range s.State().Launches {
+		if l.said = nil; l != want[i] {
+			t.Errorf("%+v", l)
+		}
 	}
 }
 

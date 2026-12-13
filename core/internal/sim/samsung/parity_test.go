@@ -22,6 +22,8 @@ import (
 //     WebSocket compression and refused a body over 1 MB; Beam uses neither.
 //   - An appId that isn't a string leaves no app on screen; the Python one put it there as it
 //     was. A key that isn't one ends the connection in both, but the Python one noted it first.
+//   - A WebSocket frame without a mask gets a close 1002, as the protocol has it; aiohttp took it.
+//   - A client still at the prompt when standby begins isn't paired, and isn't counted as one.
 //   - JSON that only Python reads (NaN, half a surrogate pair) isn't read.
 //   - Standby ends every connection at once. The Python one waited for each client to answer,
 //     up to 10 s, before it went on to the next.
@@ -29,7 +31,7 @@ import (
 //     too big. aiohttp's count overflowed, and it said 1000.
 //   - A video's link with no address in it is a fetch that failed. The Python one's thread died
 //     of it, so the fetch was never over.
-//   - An address past this machine is refused without Join or WOL.
+//   - An address past this machine is refused, but for tv-emulator's 192.0.2.0/24 with Join or WOL.
 //
 // And what it does as the Python one did, though a real TV may not:
 //
@@ -44,7 +46,10 @@ var tv = simtest.TV{
 	Control: dlnaPort,
 	Reset:   `{"clear": true, "pairing": "accept", "power": "on", "volume": 15, "muted": false, "app": "", "list_apps": true, "issue_token": true, "next_token": "", "garbled": null, "silent": [], "eden_update": true, "noise": false, "apps": null, "refuse": false, "refusal": "", "reason": "", "fault": ""}`,
 	Names:   func(host string) [][2]string { return [][2]string{{simkit.UUID("samsung-" + host), "UUID"}} },
-	Token:   regexp.MustCompile(`"token": "([^"]+)"`),
+	Random: map[string]*regexp.Regexp{
+		"token": regexp.MustCompile(`"token": "([^"]+)"`),
+		"id":    regexp.MustCompile(`"id": "([0-9a-f]{16})"`),
+	},
 }
 
 // The traffic of the whole Python contract suite (tests/contract/test_beam_samsung.py), as the
@@ -100,9 +105,9 @@ func emit(event, data string) string {
 func TestParity_REST(t *testing.T) {
 	simtest.Turn(t)
 	apps := "/api/v2/applications/"
-	var steps []simtest.Step
+	steps := []simtest.Step{{Op: "again", Port: dlnaPort, Path: "/dmr"}, {Op: "again", Port: dlnaPort, Path: "/_sim/state"}}
 	for _, port := range []int{wsPort, wssPort} {
-		steps = append(steps, get(port, "/api/v2/"), do("HEAD", port, "/api/v2/"), do("POST", port, "/api/v2/"), get(port, "/api/v2"),
+		steps = append(steps, simtest.Step{Op: "again", Port: port, Path: "/api/v2/"}, get(port, "/api/v2/"), do("HEAD", port, "/api/v2/"), do("POST", port, "/api/v2/"), get(port, "/api/v2"),
 			get(port, "/api/v2/?x=1"), get(port, "/"), get(port, "/api/v2/channels/other"), do("DELETE", port, "/api/v2/channels/other"),
 			get(port, apps+"3201907018807"), do("POST", port, apps+"3201907018807"), get(port, apps+"3201907018807"),
 			do("DELETE", port, apps+"111299001912"), get(port, apps+"3201907018807"), do("PUT", port, apps+"3201907018807"),
@@ -218,20 +223,23 @@ func TestParity_Pairing(t *testing.T) {
 
 func TestParity_Frames(t *testing.T) {
 	simtest.Turn(t)
-	// unmasked and with a mask, in pieces with a ping between, then every way to get it wrong
-	text := func(s string) string { return fmt.Sprintf("%02x%x", len(s), s) }
+	// with a mask of nothing and a real one, in pieces with a ping between, then every way to get it wrong
+	const z = "00000000" // the mask
+	text := func(s string) string { return fmt.Sprintf("%02x%s%x", 0x80|len(s), z, s) }
 	up := key("KEY_UP")
 	half := len(up) / 2
 	big := "81fe" + fmt.Sprintf("%04x", 300) + "00000000" + fmt.Sprintf("%x", `{"method": "`+strings.Repeat("m", 286)+`"}`)
 	steps := []simtest.Step{open(1, remote+beam)}
 	for i, frames := range []string{
 		"81" + text(`{"method": "a"}`), "818f01020304" + "7a206e61756a6b6023382460222f79", big,
-		"01" + text(up[:half]) + "8902" + "6869" + "80" + text(up[half:]), "01" + text(up[:half]) + "00" + text("") + "80" + text(up[half:]),
-		"82" + text("binary"), "8a00", "8900", "8100", "01000000" + "8000", "01" + text(`{"meth`) + "01" + text(`od": "b"}`) + "8000",
-		"c1" + text("x"), "a1" + text("x"), "91" + text("x"), "83" + text("x"), "8b" + text("x"), "09" + text("x"), "897e0080", "80" + text("x"),
-		"01" + text("x") + "81" + text("y"), "8102c328", "8103eda080", "8100" + "8102" + "ff41",
-		"8800", "880103", "88020000", "880203e9", "880203ec", "88020bb8", "880503e8c32861", "880403e86869", "88" + text("\x03\xee"),
-		"817f0000000000400000", "817f0000000100000000", "01" + text("x") + "807f00000000003fffff",
+		"01" + text(up[:half]) + "89" + text("hi") + "80" + text(up[half:]), "01" + text(up[:half]) + "00" + text("") + "80" + text(up[half:]),
+		"82" + text("binary"), "8a" + text(""), "89" + text(""), "81" + text(""), "01" + text("") + "00" + text("") + "80" + text(""),
+		"01" + text(`{"meth`) + "01" + text(`od": "b"}`) + "80" + text(""),
+		"c1" + text("x"), "a1" + text("x"), "91" + text("x"), "83" + text("x"), "8b" + text("x"), "09" + text("x"), "89fe0080" + z, "80" + text("x"),
+		"01" + text("x") + "81" + text("y"), "81" + text("\xc3("), "81" + text("\xed\xa0\x80"), "81" + text("") + "81" + text("\xffA"),
+		"88" + text(""), "88" + text("\x03"), "88" + text("\x00\x00"), "88" + text("\x03\xe9"), "88" + text("\x03\xec"), "88" + text("\x0b\xb8"),
+		"88" + text("\x03\xe8\xc3(a"), "88" + text("\x03\xe8hi"), "88" + text("\x03\xee"),
+		"81ff0000000000400000" + z, "81ff0000000100000000" + z, "01" + text("x") + "80ff00000000003fffff" + z,
 	} {
 		id := 2 + i
 		steps = append(steps, open(id, remote+beam+"&token={token:1}"), simtest.Step{Op: "frames", ID: id, Hex: frames})
@@ -292,8 +300,10 @@ func TestParity_DLNA(t *testing.T) {
 	info()
 	av("Seek", "<Unit>REL_TIME</Unit><Target>0:10:00</Target>")
 	av("Play", "<Speed>1</Speed>")
-	steps = append(steps, simtest.Step{Op: "until", Text: `"done": true`}, state)
+	const fetched = `!"done": false`
+	steps = append(steps, simtest.Step{Op: "until", Text: fetched}, state)
 	av("Play", "")
+	steps = append(steps, simtest.Step{Op: "until", Text: fetched})
 	av("Pause", "")
 	for _, target := range []string{"0:10:00", "9:00:00", "0:00:05.250", "00:01", "x", "0:1:00"} {
 		av("Seek", "<Unit>REL_TIME</Unit><Target>"+target+"</Target>")
@@ -302,6 +312,7 @@ func TestParity_DLNA(t *testing.T) {
 	av("Seek", "<Unit>TRACK_NR</Unit><Target>1</Target>")
 	info()
 	av("Play", "")
+	steps = append(steps, simtest.Step{Op: "until", Text: fetched})
 	av("GetTransportInfo", "")
 	av("Stop", "")
 	info()
@@ -309,7 +320,7 @@ func TestParity_DLNA(t *testing.T) {
 	for _, uri := range []string{"http://{media}/missing?q=a%20b", "https://{media}/video.mp4", "http://{host}:1/x"} {
 		load(uri, "")
 		av("Play", "")
-		steps = append(steps, simtest.Step{Op: "until", Text: `"done": true`}, state, set(`{"clear": true}`))
+		steps = append(steps, simtest.Step{Op: "until", Text: fetched}, state, set(`{"clear": true}`))
 	}
 	steps = append(steps, set(`{"refuse": true}`))
 	load("http://{media}/video.mp4", "0:00:10")

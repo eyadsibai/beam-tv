@@ -5,10 +5,19 @@
 //
 // A scenario is a list of steps, a JSON object each. Its transcript is what came back, in
 // order: every HTTP reply (status and its text, headers, body), every WebSocket reply to a
-// handshake and every frame, every SSDP answer, and how each connection ended. Only what can't
-// be the same twice is left out or given a name (see player.name): the address and the ids
-// made from it, random ids and tokens, times, and the Date and Server headers. The order of an
-// HTTP reply's headers isn't compared either.
+// handshake and every frame, every SSDP answer, how each connection ended, and a request that
+// got nothing: hung up on, or only silence. What can't be the same twice is given a name (see
+// player.name): the address and the ids made from it, and random ids and tokens, each by its
+// number, so that two that are the same, or aren't, show.
+//
+// Not compared, so each simulator's own Go tests must look at what matters of it:
+//   - times, but that they never go back; how long anything takes, up to the second an HTTP
+//     request has, and the 20 s a step waits;
+//   - where playback is, when that's 0 to 3 s: a slow machine's clock runs on;
+//   - the form of random ids and tokens, past what TV.Random's regexps say;
+//   - the Date and Server headers, and the order of an HTTP reply's;
+//   - how a frame, or a reply, is cut into packets, and a hang-up from a reset;
+//   - the certificate, but for the name on it.
 //
 // testdata/<scenario>.txt is the Python simulator's transcript (go test -args -update writes
 // it, with BEAM_PYTHON_SIM set). Check compares the Go simulator with it, always, and the
@@ -19,11 +28,13 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"crypto/tls"
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -37,8 +48,10 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/netdial"
@@ -47,7 +60,8 @@ import (
 var update = flag.Bool("update", false, "write testdata's transcripts again, from the Python simulator")
 
 // Step is one thing a client does. In Path, Body and Text, {host} is the TV's address,
-// {media} a web server with a video, and {token:N} the Nth token the TV has issued, from 1.
+// {media} a web server with a video, and {token:N} the Nth token the TV has issued, from 1 (or
+// another of TV.Random's).
 type Step struct {
 	// Op is one of:
 	//
@@ -61,9 +75,10 @@ type Step struct {
 	//	drop    it hangs up
 	//	gone    wait for the TV to end it
 	//	raw     these bytes to a port, for the status that comes back; half a request: none
+	//	again   a GET of Path, twice on one connection; over TLS, whose certificate it is too
 	//	udp     a datagram to 1900
 	//	reset   POST /_sim/set with the TV's Reset
-	//	until   wait till /_sim/state matches Text
+	//	until   wait till /_sim/state matches Text, or with a ! before it, till it doesn't
 	Op      string            `json:"op"`
 	ID      int               `json:"id,omitempty"` // the WebSocket, of those open
 	Port    int               `json:"port,omitempty"`
@@ -81,7 +96,7 @@ type Sim interface {
 	Close() error
 }
 
-// TV is the simulator under test: how to start one, what its tokens look like, and its ports.
+// TV is the simulator under test: how to start one, what it makes up, and its ports.
 type TV struct {
 	Start   func() (Sim, error)
 	Python  []string                      // the Python simulator's options
@@ -90,7 +105,10 @@ type TV struct {
 	Control int                           // the port of /_sim/
 	Reset   string                        // what the Python suite sends /_sim/set before each test
 	Names   func(host string) [][2]string // what to call ids made from its address
-	Token   *regexp.Regexp                // a frame that issues a token (group 1)
+	// Random finds what it makes up as it goes, by what to call it: a token, say. Each is a
+	// regexp whose group 1 is one, in a frame or a reply. The first is then {token:1} in a step,
+	// and TOKEN1 in the transcript.
+	Random map[string]*regexp.Regexp
 }
 
 // Load reads a scenario from a file: a step a line.
@@ -214,7 +232,8 @@ type player struct {
 	last  *py.Object     // the state, when it was last asked
 
 	mu     sync.Mutex
-	tokens []string // every token issued
+	random map[string][]string // all of each of TV.Random there has been
+	named  [][2]string         // each, and its name; the longest first, as one may be in another
 }
 
 func (tv TV) play(t *testing.T, host string, steps []Step) string {
@@ -235,6 +254,7 @@ func (tv TV) play(t *testing.T, host string, steps []Step) string {
 	go srv.Serve(media)
 	defer srv.Close()
 	p := &player{tv: tv, t: t, host: host, media: media.Addr().String(), conns: map[int]*conn{}, said: map[string]int{},
+		random: map[string][]string{},
 		http: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}, DisableCompression: true,
 			DialContext: netdial.Dialer{}.DialContext}}
 	defer p.http.CloseIdleConnections()
@@ -255,31 +275,53 @@ func (tv TV) play(t *testing.T, host string, steps []Step) string {
 		c.conn.Close()
 		p.say("== WebSocket %d, %s", id, c.path)
 		for _, f := range c.heard {
+			// So is a very long message
+			f = p.name(f)
+			if line, ok := p.said[f]; ok {
+				f = fmt.Sprintf("(the message at line %d)", line)
+			} else if len(f) > 1500 {
+				p.said[f] = strings.Count(p.out.String(), "\n") + 1
+			}
 			p.say("%s", f)
 		}
 	}
 	return p.out.String()
 }
 
-var tokenName = regexp.MustCompile(`\{token:(\d+)\}`)
+var randomName = regexp.MustCompile(`\{([a-z]+):(\d+)\}`)
 
 func (p *player) fill(s string) string {
 	s = strings.NewReplacer("{host}", p.host, "{media}", p.media).Replace(s)
-	return tokenName.ReplaceAllStringFunc(s, func(m string) string {
+	return randomName.ReplaceAllStringFunc(s, func(m string) string {
 		p.mu.Lock()
 		defer p.mu.Unlock()
-		n, _ := strconv.Atoi(tokenName.FindStringSubmatch(m)[1])
-		if n > len(p.tokens) {
-			p.t.Fatalf("%s: the TV has issued %d", m, len(p.tokens))
+		name := randomName.FindStringSubmatch(m)
+		n, _ := strconv.Atoi(name[2])
+		if n > len(p.random[name[1]]) {
+			p.t.Fatalf("%s: there have been %d", m, len(p.random[name[1]]))
 		}
-		return p.tokens[n-1]
+		return p.random[name[1]][n-1]
 	})
 }
 
+// learn finds what's random in something the TV said.
+func (p *player) learn(said string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for name, re := range p.tv.Random {
+		for _, m := range re.FindAllStringSubmatch(said, -1) {
+			if !slices.Contains(p.random[name], m[1]) {
+				p.random[name] = append(p.random[name], m[1])
+				p.named = append(p.named, [2]string{m[1], strings.ToUpper(name) + strconv.Itoa(len(p.random[name]))})
+				slices.SortStableFunc(p.named, func(a, b [2]string) int { return len(b[0]) - len(a[0]) })
+			}
+		}
+	}
+}
+
 var (
-	randomID = regexp.MustCompile(`"id": "[0-9a-f]{16}"`)
 	times    = regexp.MustCompile(`"(key_times|action_times)": (\[(?:[^\[\]]|\[[^\[\]]*\])*\])`)
-	number   = regexp.MustCompile(`[0-9]+\.[0-9]+(e-?[0-9]+)?`)
+	number   = regexp.MustCompile(`\b[0-9]+(\.[0-9]+)?(e-?[0-9]+)?\b`)
 	at       = regexp.MustCompile(`"at": [0-9.e-]+`)
 	position = regexp.MustCompile(`"position": [0-3],`) // a slow machine's clock runs on
 )
@@ -289,10 +331,9 @@ func (p *player) name(s string) string {
 	s = p.names.Replace(s)
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	for i, token := range p.tokens {
-		s = strings.ReplaceAll(s, token, fmt.Sprintf("TOKEN%d", i+1))
+	for _, r := range p.named {
+		s = strings.ReplaceAll(s, r[0], r[1])
 	}
-	s = randomID.ReplaceAllString(s, `"id": "ID"`)
 	s = times.ReplaceAllStringFunc(s, func(m string) string { return number.ReplaceAllString(m, "T") })
 	s = position.ReplaceAllString(s, `"position": 0,`)
 	return at.ReplaceAllString(s, `"at": T`)
@@ -357,10 +398,13 @@ func (p *player) step(s Step) {
 		b, _ := io.ReadAll(c)
 		c.Close()
 		p.say("%.3s", strings.TrimLeft(strings.TrimPrefix(string(b), "HTTP/1."), "01 ")) // the status
+	case "again":
+		p.again(s)
 	case "udp":
 		p.search(s.Text)
 	case "until":
-		p.until(regexp.MustCompile(s.Text))
+		text, not := strings.CutPrefix(s.Text, "!")
+		p.until(regexp.MustCompile(text), !not)
 	default:
 		p.t.Fatalf("no such step as %q", s.Op)
 	}
@@ -377,6 +421,19 @@ func (p *player) dial(port int) net.Conn {
 		return tls.Client(c, &tls.Config{InsecureSkipVerify: true})
 	}
 	return c
+}
+
+// noReply says what there was instead.
+func noReply(err error) string {
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		return "silence"
+	case errors.Is(err, syscall.ECONNREFUSED):
+		return "nothing there"
+	case strings.Contains(err.Error(), "malformed HTTP"):
+		return "not HTTP"
+	}
+	return "hung up on"
 }
 
 func (p *player) request(s Step) {
@@ -402,16 +459,19 @@ func (p *player) request(s Step) {
 	}
 	resp, err := p.http.RoundTrip(req)
 	if err != nil {
-		p.say("no reply")
+		p.say("%s", noReply(err))
 		return
 	}
 	defer resp.Body.Close()
 	body, err := io.ReadAll(resp.Body)
+	p.learn(string(body))
 	p.say("%s", resp.Status)
 	p.headers(resp.Header)
 	switch {
 	case err != nil:
 		p.say("cut short")
+	case resp.Close:
+		p.say("(and it hangs up)")
 	case s.Method != "HEAD" && resp.ContentLength != int64(len(body)):
 		p.say("(Content-Length %d for %d bytes)", resp.ContentLength, len(body))
 	}
@@ -419,8 +479,11 @@ func (p *player) request(s Step) {
 		p.state(string(body))
 		return
 	}
-	// A long reply that came before is named by where it was
+	// A long reply that came before is only named, by where it was
 	text := p.name(string(body))
+	if !utf8.ValidString(text) {
+		text = fmt.Sprintf("(%d bytes, SHA-256 %x)", len(body), sha256.Sum256(body))
+	}
 	if line, ok := p.said[text]; ok {
 		p.say("(the reply at line %d)", line)
 		return
@@ -434,6 +497,9 @@ func (p *player) request(s Step) {
 // state says what changed in the TV's state since it was last asked, or all of it the first
 // time, and whenever it isn't written as Python writes JSON.
 func (p *player) state(body string) {
+	if v, err := py.Load([]byte(body)); err == nil && py.AsObject(v) != nil {
+		p.clocks(py.AsObject(v))
+	}
 	body = p.name(body)
 	v, _ := py.Load([]byte(body))
 	now := py.AsObject(v)
@@ -498,7 +564,62 @@ func (p *player) search(text string) {
 	}
 }
 
-func (p *player) until(want *regexp.Regexp) {
+// again is what a client that keeps its connection does.
+func (p *player) again(s Step) {
+	p.t.Helper()
+	p.say("> again %d %s", s.Port, s.Path)
+	c := p.dial(s.Port)
+	defer c.Close()
+	c.SetDeadline(time.Now().Add(5 * time.Second))
+	if t, ok := c.(*tls.Conn); ok {
+		if err := t.Handshake(); err != nil {
+			p.t.Fatal(err)
+		}
+		cert := t.ConnectionState().PeerCertificates[0]
+		p.say("certificate of %s, by %s", cert.Subject.CommonName, cert.Issuer.CommonName)
+	}
+	br := bufio.NewReader(c)
+	for range 2 {
+		fmt.Fprintf(c, "GET %s HTTP/1.1\r\nHost: %s\r\n\r\n", s.Path, p.host)
+		resp, err := http.ReadResponse(br, nil)
+		if err != nil {
+			p.say("%s", noReply(err))
+			return
+		}
+		b, err := io.ReadAll(resp.Body)
+		p.learn(string(b))
+		p.say("%s, all of it %t", resp.Status, err == nil && len(b) > 0)
+	}
+}
+
+// clocks fails when a time in the state is before the one before it.
+func (p *player) clocks(state *py.Object) {
+	p.t.Helper()
+	var times func(v any, at string)
+	last := map[string]float64{}
+	times = func(v any, at string) {
+		switch v := v.(type) {
+		case py.Number:
+			if v.Float() < last[at] {
+				p.t.Errorf("%s: %v comes after %v", at, v, last[at])
+			}
+			last[at] = v.Float()
+		case []any:
+			for _, x := range v {
+				times(x, at)
+			}
+		}
+	}
+	dlna := py.AsObject(state.Get("dlna"))
+	times(state.Get("key_times"), "key_times")
+	times(dlna.Get("action_times"), "action_times")
+	fetches, _ := dlna.Get("fetches").([]any)
+	for _, f := range fetches {
+		times(py.AsObject(f).Get("at"), "fetches")
+	}
+}
+
+func (p *player) until(want *regexp.Regexp, is bool) {
 	p.t.Helper()
 	for end := time.Now().Add(20 * time.Second); ; time.Sleep(20 * time.Millisecond) {
 		req, err := http.NewRequest("GET", fmt.Sprintf("http://%s:%d/_sim/state", p.host, p.tv.Control), nil)
@@ -511,7 +632,7 @@ func (p *player) until(want *regexp.Regexp) {
 		}
 		b, _ := io.ReadAll(resp.Body)
 		resp.Body.Close()
-		if want.Match(b) {
+		if want.Match(b) == is {
 			return
 		}
 		if time.Now().After(end) {
@@ -657,11 +778,7 @@ func (c *conn) listen(br *bufio.Reader) {
 			c.hear("close %x", payload)
 			c.goodbye(payload, "")
 		default:
-			if m := c.p.tv.Token.FindStringSubmatch(text); m != nil {
-				c.p.mu.Lock()
-				c.p.tokens = append(c.p.tokens, m[1])
-				c.p.mu.Unlock()
-			}
+			c.p.learn(text)
 			if op != 0x81 {
 				text = fmt.Sprintf("(frame %x) %s", op, text)
 			}

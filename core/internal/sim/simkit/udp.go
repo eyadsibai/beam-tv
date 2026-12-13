@@ -35,11 +35,12 @@ type SSDP struct {
 }
 
 // ListenSSDP takes UDP 1900 on host, and the multicast group on the interface with the address
-// join if it isn't "". shared lets a program that has 1900 on every address keep it, as every
-// UPnP program does; without it, taking a port in use is an error.
-func ListenSSDP(host, join string, shared bool) (*SSDP, error) {
+// join if it isn't "". The port is shared, as every UPnP program shares it: a media server on
+// this machine may have 1900 on every address. So it doesn't keep two simulators off one
+// address; their TCP ports do.
+func ListenSSDP(host, join string) (*SSDP, error) {
 	s := &SSDP{}
-	uni, err := listenUDP(host, ssdpPort, shared)
+	uni, err := listenUDP(host, ssdpPort)
 	if err != nil {
 		return nil, err
 	}
@@ -60,19 +61,16 @@ func ListenSSDP(host, join string, shared bool) (*SSDP, error) {
 	return s, nil
 }
 
-// listenUDP takes a UDP port.
-func listenUDP(host string, port int, shared bool) (net.PacketConn, error) {
-	lc := net.ListenConfig{}
-	if shared {
-		lc.Control = func(_, _ string, c syscall.RawConn) (err error) {
-			if cerr := c.Control(func(fd uintptr) {
-				err = syscall.SetsockoptInt(int(fd), syscall.SOL_SOCKET, syscall.SO_REUSEADDR, 1)
-			}); cerr != nil {
-				return cerr
-			}
-			return err
+// listenUDP takes a UDP port, which others may have too.
+func listenUDP(host string, port int) (net.PacketConn, error) {
+	lc := net.ListenConfig{Control: func(_, _ string, c syscall.RawConn) (err error) {
+		if cerr := c.Control(func(fd uintptr) {
+			err = syscall.SetsockoptInt(int(fd), syscall.SOL_SOCKET, syscall.SO_REUSEADDR, 1)
+		}); cerr != nil {
+			return cerr
 		}
-	}
+		return err
+	}}
 	return lc.ListenPacket(context.Background(), "udp4", net.JoinHostPort(host, strconv.Itoa(port)))
 }
 
@@ -175,7 +173,7 @@ func ListenWakeOnLAN(mac string, wake func()) (*WakeOnLAN, error) {
 	}
 	w := &WakeOnLAN{}
 	for _, port := range []int{9, 7} {
-		c, err := listenUDP("0.0.0.0", port, true) // (Go sets SO_BROADCAST itself)
+		c, err := listenUDP("0.0.0.0", port) // (Go sets SO_BROADCAST itself)
 		if err != nil {
 			continue
 		}

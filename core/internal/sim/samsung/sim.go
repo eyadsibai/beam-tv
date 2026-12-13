@@ -100,7 +100,10 @@ type Launch struct {
 	Via        string `json:"via"`
 	ActionType string `json:"action_type"`
 	MetaTag    string `json:"metaTag"`
-	said       *py.Object
+	// LeftOut names what a client launching it over the WebSocket didn't give ("action_type",
+	// "metaTag"; with a space between them): null in the state, and "" above, as an empty one is.
+	LeftOut string `json:"-"`
+	said    *py.Object
 }
 
 // MarshalJSON is the launch with what the client said of it: over the WebSocket, null for what
@@ -110,6 +113,34 @@ func (l Launch) MarshalJSON() ([]byte, error) {
 		return nil, errors.New("a Launch is for reading")
 	}
 	return []byte(py.Dumps(l.said, true)), nil
+}
+
+// UnmarshalJSON reads what MarshalJSON writes.
+func (l *Launch) UnmarshalJSON(b []byte) error {
+	v, err := py.Load(b)
+	o := py.AsObject(v)
+	if err != nil || o == nil {
+		return errors.New("not a launch")
+	}
+	*l = launchFrom(o)
+	l.said = nil // two launches alike are ==
+	return nil
+}
+
+// launchFrom is the launch the state shows as said.
+func launchFrom(said *py.Object) Launch {
+	l := Launch{said: said}
+	var out []string
+	for _, f := range []struct {
+		name string
+		to   *string
+	}{{"appId", &l.AppID}, {"via", &l.Via}, {"action_type", &l.ActionType}, {"metaTag", &l.MetaTag}} {
+		if *f.to, _ = said.Get(f.name).(string); said.Has(f.name) && said.Get(f.name) == nil {
+			out = append(out, f.name)
+		}
+	}
+	l.LeftOut = strings.Join(out, " ")
+	return l
 }
 
 // State is the simulated TV, and what clients did to it.
@@ -139,10 +170,10 @@ type State struct {
 	Silent []string `json:"silent"`
 	// EdenUpdate: ed.edenTV.update straight after ms.channel.connect. A real TV sends one;
 	// samsungtvws took it for the answer to its next request
-	EdenUpdate  bool      `json:"eden_update"`
-	KeyTimes    []float64 `json:"key_times"`     // when each key came, in seconds since it started
-	AppProbes   []string  `json:"app_probes"`    // each REST status request for an app
-	AppListAsks int       `json:"app_list_asks"` // each ed.installedApp.get
+	EdenUpdate  bool             `json:"eden_update"`
+	KeyTimes    []simkit.Seconds `json:"key_times"`     // when each key came, in seconds since it started
+	AppProbes   []string         `json:"app_probes"`    // each REST status request for an app
+	AppListAsks int              `json:"app_list_asks"` // each ed.installedApp.get
 	// Noise: before its app list, a frame that isn't JSON and an unrelated event
 	Noise bool `json:"noise"`
 }
@@ -196,18 +227,18 @@ func Start(opts Options) (*Sim, error) {
 		if err := simkit.CheckHost(opts.Host, opts.Join != "" || opts.WOL); err != nil {
 			return nil, err
 		}
-		return start(opts, true)
+		return start(opts)
 	}
 	var s *Sim
 	err := simkit.OwnHost(func(host string) (err error) {
 		opts.Host = host
-		s, err = start(opts, false)
+		s, err = start(opts)
 		return err
 	})
 	return s, err
 }
 
-func start(opts Options, shared bool) (s *Sim, err error) {
+func start(opts Options) (s *Sim, err error) {
 	var taken []io.Closer
 	defer func() {
 		if err != nil {
@@ -228,7 +259,7 @@ func start(opts Options, shared bool) (s *Sim, err error) {
 	if err != nil {
 		return nil, err
 	}
-	ssdp, err := simkit.ListenSSDP(opts.Host, opts.Join, shared)
+	ssdp, err := simkit.ListenSSDP(opts.Host, opts.Join)
 	if err != nil {
 		return nil, err
 	}
@@ -302,7 +333,7 @@ func (s *Sim) State() State {
 // clear forgets what clients did (s.mu held).
 func (s *Sim) clear() {
 	s.st.Keys, s.st.Launches, s.st.Texts, s.st.Clients = []string{}, []Launch{}, []string{}, []string{}
-	s.st.KeyTimes, s.st.AppProbes = []float64{}, []string{}
+	s.st.KeyTimes, s.st.AppProbes = []simkit.Seconds{}, []string{}
 	s.st.Prompts, s.st.AppListAsks = 0, 0
 	s.player.Clear()
 }
@@ -488,6 +519,7 @@ func (s *Sim) setPower(power string) {
 	if power != "on" {
 		for ws := range s.sockets {
 			ws.Close()
+			delete(s.sockets, ws)
 		}
 	}
 }
@@ -551,7 +583,7 @@ func (s *Sim) application(w http.ResponseWriter, r *http.Request, id string) {
 	}
 	switch r.Method {
 	case "POST":
-		s.st.Launches = append(s.st.Launches, Launch{AppID: id, Via: "rest", said: simkit.Dict("appId", id, "via", "rest")})
+		s.st.Launches = append(s.st.Launches, launchFrom(simkit.Dict("appId", id, "via", "rest")))
 		s.st.App = id
 		simkit.ReplyJSON(w, 200, true)
 	case "DELETE":
@@ -600,11 +632,12 @@ func (s *Sim) refuseHandshake(w http.ResponseWriter, reason string) {
 func (s *Sim) remote(ws *simkit.WS, r *http.Request) {
 	defer ws.Finish()
 	s.mu.Lock()
+	if s.st.Power != "on" { // it went to standby meanwhile
+		s.mu.Unlock()
+		return
+	}
 	s.sockets[ws] = true
 	refusal, silent := s.says.refusal, slices.Contains(s.st.Silent, "ws")
-	if s.st.Power != "on" { // it went to standby meanwhile
-		ws.Close()
-	}
 	s.mu.Unlock()
 	defer func() {
 		s.mu.Lock()
@@ -664,6 +697,10 @@ func (s *Sim) letIn(ws *simkit.WS, name64, token string) bool {
 			return false
 		}
 		s.mu.Lock()
+		if !s.sockets[ws] { // standby came meanwhile, and the prompt went with it
+			s.mu.Unlock()
+			return false
+		}
 		if s.st.Pairing != "accept" {
 			event := "ms.channel.unauthorized"
 			if s.st.Pairing == "timeout" {
@@ -741,10 +778,7 @@ func (s *Sim) command(ws *simkit.WS, raw string) bool {
 			if data == nil && py.Truthy(params.Get("data")) {
 				return false
 			}
-			l := Launch{said: simkit.Dict("appId", data.Get("appId"), "action_type", data.Get("action_type"), "metaTag", data.Get("metaTag"))}
-			l.AppID, _ = data.Get("appId").(string)
-			l.ActionType, _ = data.Get("action_type").(string)
-			l.MetaTag, _ = data.Get("metaTag").(string)
+			l := launchFrom(simkit.Dict("appId", data.Get("appId"), "action_type", data.Get("action_type"), "metaTag", data.Get("metaTag")))
 			s.st.Launches = append(s.st.Launches, l)
 			s.st.App = l.AppID
 			ws.SendJSON(simkit.Dict("data", 200, "event", "ed.apps.launch", "from", "host"))
@@ -780,7 +814,7 @@ var hdmiKey = regexp.MustCompile(`^KEY_HDMI([0-9]?)$`)
 
 func (s *Sim) key(key string) {
 	s.st.Keys = append(s.st.Keys, key)
-	s.st.KeyTimes = append(s.st.KeyTimes, float64(time.Since(s.started).Round(100*time.Microsecond))/1e9)
+	s.st.KeyTimes = append(s.st.KeyTimes, simkit.Seconds(time.Since(s.started).Round(100*time.Microsecond).Seconds()))
 	switch key {
 	case "KEY_VOLUP":
 		s.st.Volume = min(100, s.st.Volume+1)
