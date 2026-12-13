@@ -3,6 +3,8 @@ package cli
 import (
 	"fmt"
 	"io"
+
+	"github.com/eyadsibai/beam-tv/core/internal/device"
 )
 
 // A voice is how beam words a kind of TV's messages while that kind's Python tool is
@@ -22,6 +24,10 @@ type voice struct {
 	// usages are the usage lines that differ from the shared ones (usages below), by
 	// command.
 	usages map[string]string
+	// plainVolume says the volume reads as the dlna tool printed it: "N" from vol,
+	// "volume: N" in status, with no mute mark (samsungtv). Otherwise it's lgtv's
+	// "volume:  N (muted)" in both.
+	plainVolume bool
 }
 
 // usages are what each command takes, as its usage line says after "usage: <tool> ".
@@ -42,7 +48,7 @@ var usages = map[string]string{
 // Python tool) speaks as beam, with the shared usages and "<command> failed: ...".
 var voices = map[string]voice{
 	"lg": {tool: "lgtv", command: "beam tv", failedAs: true},
-	"samsung": {tool: "samsungtv", usages: map[string]string{
+	"samsung": {tool: "samsungtv", plainVolume: true, usages: map[string]string{
 		"key":   "key UP|DOWN|ENTER|RETURN|HOME|... (several allowed)",
 		"input": "input [N]   (N = HDMI number)",
 	}},
@@ -78,6 +84,22 @@ func (v voice) usage(cmd string) string {
 		u = cmd
 	}
 	return "usage: " + v.named() + " " + u
+}
+
+// volume is the volume as vol prints it.
+func (v voice) volume(vol device.Volume) string {
+	if v.plainVolume {
+		return volumeLevelText(vol)
+	}
+	return volumeLine(vol)
+}
+
+// volumeLine is status's volume line.
+func (v voice) volumeLine(vol device.Volume) string {
+	if v.plainVolume {
+		return "volume: " + volumeLevelText(vol)
+	}
+	return volumeLine(vol)
 }
 
 // say writes "<tool>: <msg>" to w.
