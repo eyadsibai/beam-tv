@@ -920,7 +920,7 @@ class Setup(BeamTestCase):
         self.assertEqual(self.sim.state()["prompts"], 0)
         self.assertEqual(sorted(self.home.config.read_text().replace('"', "'").splitlines()),
                          sorted(config.replace('"', "'").splitlines()))
-        self.assertEqual(harness.asked(self.home.core_log), ["discover", "tv status", "tv status"])
+        self.assertEqual(harness.asked(self.home.core_log), [f"discover {self.sim.host}", "tv status", "tv status"])
 
     def test_a_refused_pairing(self):
         self.home.config.write_text("")

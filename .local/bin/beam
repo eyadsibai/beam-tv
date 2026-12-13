@@ -1144,7 +1144,7 @@ EOF2
     return
   fi
   echo "searching the network for TVs and speakers..."
-  json="$(discover_json "$want")"
+  json="$(discover_json ${want:+"$want"})"
   json="$({ printf '%s\n' "$json"; cec_json; } | jq -s 'add' | with_names)"
   if [[ -n $want ]]; then
     json="$(jq --arg ip "$want" '[.[] | select(.ip == $ip)]' <<<"$json")"
