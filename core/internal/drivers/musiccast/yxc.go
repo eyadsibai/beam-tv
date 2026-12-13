@@ -93,8 +93,10 @@ func (s *Speaker) get(ctx context.Context, path string) (*py.Object, error) {
 // no more than 200 characters. False for a reply that began as HTTP and that Go can't read
 // (a malformed header, a chunk cut short).
 func broken(err error, seen *speakerutil.FirstLine) (string, bool) {
-	if why, ok := speakerutil.Why(err); ok {
-		return why, true
+	for _, e := range []error{seen.Lost(), err} {
+		if why, ok := speakerutil.Why(e); ok {
+			return why, true
+		}
 	}
 	line := seen.Line()
 	switch {

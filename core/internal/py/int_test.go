@@ -4,7 +4,7 @@ import "testing"
 
 func TestInt(t *testing.T) {
 	long := ""
-	for range maxIntDigits {
+	for range MaxIntDigits {
 		long += "1"
 	}
 	for in, want := range map[string]string{"0": "0", "-0": "0", " 42\t": "42", "+5": "5", "-7": "-7", "4_2": "42", "４２": "42",

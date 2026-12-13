@@ -5,8 +5,8 @@ import (
 	"strings"
 )
 
-// maxIntDigits is the most digits int() takes from a str (sys.int_info's default limit).
-const maxIntDigits = 4300
+// MaxIntDigits is the most digits int() takes from a str (sys.int_info's default limit).
+const MaxIntDigits = 4300
 
 // Int is int(s) for a str: decimal digits of any script, with a sign before them or not,
 // a single _ between two of them, and whitespace around it all; false where Python raises
@@ -29,7 +29,7 @@ func Int(s string) (*big.Int, bool) {
 		}
 		last = r
 	}
-	if last == '_' || digits.Len() > maxIntDigits {
+	if last == '_' || digits.Len() > MaxIntDigits {
 		return nil, false
 	}
 	n, ok := new(big.Int).SetString(digits.String(), 10)

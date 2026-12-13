@@ -21,7 +21,8 @@ import (
 
 // server answers each path under /YamahaExtendedControl/v1/ with replies[path], the bytes
 // of a whole HTTP reply (ok makes one), and hangs up. "<hang>" says nothing and waits,
-// and "<reset>" at an answer's end breaks the connection after it. A path that isn't there gets {"response_code": 0}.
+// and "<reset>" at an answer's end breaks the connection after it
+// ("<endless>": goes on with spaces for ever). A path that isn't there gets {"response_code": 0}.
 type server struct {
 	port int
 	mu   sync.Mutex
@@ -59,10 +60,14 @@ func serve(t *testing.T, replies map[string]string) *server {
 					io.Copy(io.Discard, c)
 					return
 				}
+				out, endless := strings.CutSuffix(out, "<endless>")
 				out, reset := strings.CutSuffix(out, "<reset>")
 				if io.WriteString(c, out); reset {
 					time.Sleep(20 * time.Millisecond)
 					c.(*net.TCPConn).SetLinger(0)
+				}
+				for err := error(nil); endless && err == nil; {
+					_, err = io.WriteString(c, strings.Repeat(" ", 4096))
 				}
 			}()
 		}
@@ -186,6 +191,8 @@ func TestRange(t *testing.T) {
 		{`"max": 7, "step": 5`, `"volume": 7`, 100, "0"},
 		{`"max": 2, "step": 3`, `"volume": 2`, 100, "0"},
 		{`"min": -5`, `"volume": 50, "max_volume": 100`, 50, "33"}, // no max: the max_volume
+		{`"max": 10715086071862673209484250490600018105614048117055336074437503883703510511249361224931983788156958581275946729175531468251871452856923140435984577574698574803934567774824230985421074605062371141877954182153046474983581941267398767559165543946077062914571196477686542167660429831652624386837205668069375`, `"volume": 50, "max_volume": 100`, 0, "3535978403714682325675696411409709008235635671417123639265518867474337882958737447612908252057086168879913644197436650580574643944397617994788458100679968957871432449160194312881688749786088358400602781551851866211371968241602560374112484672528000635403576156686264212676993655309484283917996937707520"}, // 2 to the 1000th, less 1
+		{`"max": 10715086071862673209484250490600018105614048117055336074437503883703510511249361224931983788156958581275946729175531468251871452856923140435984577574698574803934567774824230985421074605062371141877954182153046474983581941267398767559165543946077062914571196477686542167660429831652624386837205668069376`, `"volume": 50, "max_volume": 100`, 50, "33"},
 		{`"max": 1` + strings.Repeat("0", 400), `"volume": 50, "max_volume": 100`, 50, "33"},
 		{`"min": 5, "max": 5`, `"volume": 50, "max_volume": 100`, 50, "33"},
 		{`"min": 5`, `"volume": 50, "max_volume": true`, 100, "0"},
@@ -342,6 +349,12 @@ func TestNoAnswer(t *testing.T) {
 	s := serve(t, map[string]string{"main/setMute": "HTTP/1.1 200 OK\r\nContent-Length: 900\r\n\r\n{\"response_code\": 0}<reset>"})
 	wantErr(t, open(t, "127.0.0.1", s.port, "").Mute(ctx, true), device.ErrNoAnswer, "can't reach 127.0.0.1 (MusicCast): Connection reset by peer")
 
+	// and in the middle of its first line or its headers, which quote the speaker
+	for _, cut := range []string{"garbage SECRET", "HTTP/1.1 2", "HTTP/1.1 200 OK\r\nX: SECRET"} {
+		s := serve(t, map[string]string{"main/setMute": cut + "<reset>"})
+		wantErr(t, open(t, "127.0.0.1", s.port, "").Mute(ctx, true), device.ErrNoAnswer, "can't reach 127.0.0.1 (MusicCast): Connection reset by peer")
+	}
+
 	// the deadline is for all the requests together, and for a body that never ends
 	patient(t, 150*time.Millisecond)
 	for _, hung := range []string{"main/getStatus", "system/getFeatures", "main/setVolume"} {
@@ -349,6 +362,16 @@ func TestNoAnswer(t *testing.T) {
 		replies[hung] = "<hang>"
 		s := serve(t, replies)
 		wantErr(t, open(t, "127.0.0.1", s.port, "").SetVolume(ctx, device.VolumeChange{To: 5}), device.ErrNoAnswer, "127.0.0.1 didn't answer in time (MusicCast)")
+	}
+}
+
+// A reply with no end is given up on at the size limit, not at the deadline.
+func TestEndlessReply(t *testing.T) {
+	s := serve(t, map[string]string{"main/setMute": "HTTP/1.1 200 OK\r\n\r\n<endless>"})
+	start := time.Now()
+	wantErr(t, open(t, "127.0.0.1", s.port, "").Mute(context.Background(), true), device.ErrBadReply, "127.0.0.1 sent an answer that's too long (MusicCast)")
+	if took := time.Since(start); took > timeout/2 {
+		t.Errorf("after %v", took)
 	}
 }
 

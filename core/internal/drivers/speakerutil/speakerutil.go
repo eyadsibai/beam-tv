@@ -7,10 +7,12 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"net"
 	"net/http"
 	"net/netip"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"unicode"
@@ -44,19 +46,31 @@ func Transport(dial Dial, seen *FirstLine) *http.Transport {
 }
 
 // FirstLine keeps the start of what a connection read: its first line is in there, when it's
-// one Python would take.
+// one Python would take. It also keeps why the connection broke, which net/http words as a
+// malformed reply when it broke in the middle of a line.
 type FirstLine struct {
-	mu  sync.Mutex
-	buf []byte
+	mu   sync.Mutex
+	buf  []byte
+	lost error
 }
 
 // StatusLineLimit is the longest status line Python's http.client takes (its _MAXLINE).
 const StatusLineLimit = 65536
 
-func (f *FirstLine) add(p []byte) {
+func (f *FirstLine) add(p []byte, err error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if err != nil && err != io.EOF {
+		f.lost = err
+	}
 	f.buf = append(f.buf, p[:min(len(p), StatusLineLimit+1-len(f.buf))]...)
+}
+
+// Lost is the last failure to read (nil: none, or the speaker just hung up).
+func (f *FirstLine) Lost() error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.lost
 }
 
 // Line is the first line read (with its line break), as Python decodes a status line:
@@ -82,7 +96,7 @@ type recordingConn struct {
 
 func (c *recordingConn) Read(p []byte) (int, error) {
 	n, err := c.Conn.Read(p)
-	c.seen.add(p[:n])
+	c.seen.add(p[:n], err)
 	return n, err
 }
 
@@ -154,12 +168,28 @@ func Port(c device.SpeakerConfig, def int) (int, error) {
 }
 
 // JSONObject is a reply that is one JSON object, as json.loads reads its bytes: UTF-8, with
-// a byte order mark or without. nil when it's anything else.
+// a byte order mark or without, and no whole number longer than Python's int() takes. nil
+// when it's anything else.
 func JSONObject(b []byte) *py.Object {
 	b = bytes.TrimPrefix(b, []byte{0xEF, 0xBB, 0xBF})
 	if !utf8.Valid(b) {
 		return nil
 	}
 	v, _ := py.Load(b) // (nil when it isn't JSON)
+	if hasLongInt(v) {
+		return nil
+	}
 	return py.AsObject(v)
+}
+
+func hasLongInt(v any) bool {
+	switch v := v.(type) {
+	case py.Number:
+		return !v.IsFloat() && len(strings.TrimPrefix(string(v), "-")) > py.MaxIntDigits
+	case []any:
+		return slices.ContainsFunc(v, hasLongInt)
+	case *py.Object:
+		return slices.ContainsFunc(v.Keys, func(k string) bool { return hasLongInt(v.Get(k)) })
+	}
+	return false
 }

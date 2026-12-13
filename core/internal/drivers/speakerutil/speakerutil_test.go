@@ -3,6 +3,7 @@ package speakerutil
 import (
 	"context"
 	"errors"
+	"io"
 	"net"
 	"os"
 	"strings"
@@ -10,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
+	"github.com/eyadsibai/beam-tv/core/internal/py"
 )
 
 func TestCheckHost(t *testing.T) {
@@ -91,7 +93,7 @@ func TestFirstLine(t *testing.T) {
 	} {
 		var f FirstLine
 		for _, r := range c.reads {
-			f.add([]byte(r))
+			f.add([]byte(r), nil)
 		}
 		if got := f.Line(); got != c.want {
 			t.Errorf("%.20q: %.40q (%d), want %.40q", c.reads, got, len(got), c.want)
@@ -99,13 +101,35 @@ func TestFirstLine(t *testing.T) {
 	}
 }
 
+func TestLost(t *testing.T) {
+	var f FirstLine
+	f.add([]byte("x"), io.EOF)
+	if f.Lost() != nil {
+		t.Errorf("hanging up is %v", f.Lost())
+	}
+	f.add(nil, syscall.ECONNRESET)
+	f.add(nil, io.EOF)
+	if f.Lost() != syscall.ECONNRESET {
+		t.Errorf("lost: %v", f.Lost())
+	}
+}
+
+// Straight to the speaker, on a connection of its own, and the reply as it was sent.
+func TestTransport(t *testing.T) {
+	tr := Transport(nil, &FirstLine{})
+	if tr.Proxy != nil || !tr.DisableKeepAlives || !tr.DisableCompression {
+		t.Errorf("a proxy %v, DisableKeepAlives %v, DisableCompression %v", tr.Proxy != nil, tr.DisableKeepAlives, tr.DisableCompression)
+	}
+}
+
 func TestJSONObject(t *testing.T) {
-	for _, in := range []string{`{"a": 1}`, "\xef\xbb\xbf{\"a\": 1} \n"} {
+	long := strings.Repeat("1", py.MaxIntDigits)
+	for _, in := range []string{`{"a": 1}`, `{"a": [{"b": -` + long + `}]}`, `{"a": 1` + long + `.5}`, "\xef\xbb\xbf{\"a\": 1} \n"} {
 		if o := JSONObject([]byte(in)); !o.Has("a") {
 			t.Errorf("%q: %v", in, o)
 		}
 	}
-	for _, in := range []string{"", "[]", "null", "{", `{"a": 1} x`, `{"a": NaN}`, `{"a": Infinity}`, "{\x00\"\x00a\x00\"\x00:\x001\x00}\x00", "{\"a\": \"\xff\"}"} {
+	for _, in := range []string{`{"a": 1` + long + `}`, `{"a": [{"b": -1` + long + `}]}`, "", "[]", "null", "{", `{"a": 1} x`, `{"a": NaN}`, `{"a": Infinity}`, "{\x00\"\x00a\x00\"\x00:\x001\x00}\x00", "{\"a\": \"\xff\"}"} {
 		if o := JSONObject([]byte(in)); o != nil {
 			t.Errorf("%q: %v", in, o)
 		}
