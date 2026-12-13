@@ -38,6 +38,9 @@ type world struct {
 	failures int // how many of the same step fail, from that one on
 
 	stopOn       string // the step, by name, that how is about
+	stuck        bool   // a monitor isn't removed
+	late         int    // the new monitor is there only after so many looks
+	hung         time.Duration
 	mute         bool   // Hyprland doesn't answer any more
 	upsetBlind   int    // which look after the step that failed gets no answer
 	looks, blind int    // how often the monitors were asked for, and which time there's no answer
@@ -54,8 +57,10 @@ func (w *world) hangs(ctx context.Context, what string) bool {
 	if !w.upset || ctx.Err() != nil || !slices.Contains(w.dead, what) {
 		return false
 	}
+	began := time.Now()
 	select {
 	case <-ctx.Done():
+		w.hung = time.Since(began)
 	case <-time.After(20 * time.Second):
 		panic(what + " never answers, and it's waited for")
 	}
@@ -75,6 +80,10 @@ func (w *world) act(ctx context.Context, what string, do func()) bool {
 		return false
 	}
 	if w.hangs(ctx, what) {
+		return false
+	}
+	w.ask()
+	if ctx.Err() != nil {
 		return false
 	}
 	w.step++
@@ -121,7 +130,12 @@ func (w *world) Monitors(ctx context.Context, all bool) []Monitor {
 			return nil
 		}
 	}
-	return append([]Monitor{}, w.mons...)
+	mons := append([]Monitor{}, w.mons...)
+	if len(mons) > 1 && w.late > 0 {
+		w.late--
+		return mons[:1]
+	}
+	return mons
 }
 func (w *world) Create(ctx context.Context, name string) {
 	w.act(ctx, "create", func() {
@@ -133,6 +147,9 @@ func (w *world) Remove(ctx context.Context, name string) {
 		w.strange = "removed " + name
 	}
 	w.act(ctx, "remove", func() {
+		if w.stuck {
+			return
+		}
 		w.mons = slices.DeleteFunc(w.mons, func(m Monitor) bool { return m.Name == name })
 	})
 }
@@ -510,6 +527,27 @@ func TestNothingAnswersInTheUndo(t *testing.T) {
 	}
 }
 
+// Where the sound was stays noted when the undo can't put it back in time: Moonlight, left
+// open, connected at once, and the default was Sunshine's by then.
+func TestTheSoundThatWasntPutBack(t *testing.T) {
+	w, s, out := newWorld(t)
+	w.def = "hdmi" // not the first, which off would take without a note
+	ctx, stop := context.WithCancel(context.Background())
+	w.stopOn, w.how, w.dead = "run", "after", []string{"default"}
+	w.stop = func() { w.connect(); stop() }
+	one := again(s)
+	one.hurry = 0.005
+	one.Run(ctx, []string{"on"})
+	if !strings.Contains(out.String(), "couldn't put back the sound") || noted(s.sinkFile()) != "hdmi" {
+		t.Errorf("noted %q: %s", noted(s.sinkFile()), out)
+	}
+	w.dead = nil
+	again(s).Run(context.Background(), []string{"off"})
+	if w.def != "hdmi" {
+		t.Errorf("then off: the sound is on %s", w.def)
+	}
+}
+
 func singly(l []string) (each [][]string) {
 	for _, x := range l {
 		each = append(each, []string{x})
@@ -639,23 +677,29 @@ func TestWhileMoonlightOpens(t *testing.T) {
 		{"starts again and again", func(w *world, s *Screen) { w.units[unit] = false }, 0, "tv-screen: Sunshine keeps stopping, " +
 			"and systemd starts it again (see: journalctl --user -u tv-sunshine)\n", "moonlight"},
 	} {
-		w, s, out := newWorld(t)
-		w.opening = func() { w.opening = nil; c.do(w, s) }
-		code := again(s).Run(context.Background(), []string{"on"})
-		if code != c.code || !strings.Contains(out.String(), c.says) || w.app != c.app {
-			t.Errorf("%s: exit %d, the TV shows %s: %s", c.name, code, w.app, out)
-		}
-		clean, cs, _ := newWorld(t)
-		if c.app == "moonlight" {
-			if w.units[unit] = true; len(w.mons) != 2 {
-				t.Errorf("%s: %v", c.name, w.mons)
+		for _, first := range []string{"", "mirror"} { // the same when switching
+			w, s, out := newWorld(t)
+			if c.name += " " + first; first != "" {
+				again(s).Run(context.Background(), []string{first})
+				out.Reset()
 			}
-			continue
-		}
-		os.Remove(s.confFile())
-		w.streams = clean.streams
-		if got, want := look(w, s), look(clean, cs); got != want {
-			t.Errorf("%s:\n%s\n--- want\n%s", c.name, got, want)
+			w.opening = func() { w.opening = nil; c.do(w, s) }
+			code := again(s).Run(context.Background(), []string{"on"})
+			if code != c.code || !strings.Contains(out.String(), c.says) || w.app != c.app {
+				t.Errorf("%s: exit %d, the TV shows %s: %s", c.name, code, w.app, out)
+			}
+			clean, cs, _ := newWorld(t)
+			if c.app == "moonlight" {
+				if w.units[unit] = true; len(w.mons) != 2 {
+					t.Errorf("%s: %v", c.name, w.mons)
+				}
+				continue
+			}
+			os.Remove(s.confFile())
+			w.streams = clean.streams
+			if got, want := look(w, s), look(clean, cs); got != want {
+				t.Errorf("%s:\n%s\n--- want\n%s", c.name, got, want)
+			}
 		}
 	}
 }
@@ -671,16 +715,23 @@ func TestStoppedAtAnyMoment(t *testing.T) {
 			}
 			out.Reset()
 			ctx, stop := context.WithCancel(context.Background())
-			w.asks, w.stopAt, w.stop = 0, at, stop
+			w.step, w.steps, w.asks, w.stopAt, w.stop = 0, nil, 0, at, stop
 			code := again(s).Run(ctx, strings.Fields(cmds[len(cmds)-1]))
 			stop()
 			if w.asks < at {
 				break
 			}
 			w.stopAt = 0
+			opened := slices.Contains(w.steps, "open moonlight")
 			what := fmt.Sprintf("%v, stopped at question %d (exit %d, %s)", cmds, at, code, out)
 			if code == 0 {
 				t.Errorf("%s: it goes on", what)
+			}
+			if w.app == "home" || opened && w.app != "moonlight" {
+				t.Errorf("%s: the TV shows %s", what, w.app)
+			}
+			if len(cmds) == 1 && slices.Contains(w.steps, "launch netflix") { // (Moonlight wasn't there to close)
+				t.Errorf("%s: the TV was asked for what it shows", what)
 			}
 			if w.app == "moonlight" && noted(s.appFile()) != "netflix" {
 				t.Errorf("%s: what the TV showed is noted as %q", what, noted(s.appFile()))
@@ -714,6 +765,74 @@ func TestSystemdNeverAnswers(t *testing.T) {
 		if took := time.Since(began); took > 5*time.Second {
 			t.Errorf("%s: it took %v", dead, took)
 		}
+	}
+}
+
+// A monitor that's still there after it was removed is told, and stays noted for the next off.
+func TestTheMonitorStays(t *testing.T) {
+	for _, late := range []int{0, 4} { // it also may be there only after some looks
+		w, s, out := newWorld(t)
+		ctx, stop := context.WithCancel(context.Background())
+		w.stopOn, w.how, w.stop, w.stuck, w.late = "create", "after", stop, late == 0, late
+		again(s).Run(ctx, []string{"on"})
+		said := strings.Contains(out.String(), "couldn't remove the monitor HEADLESS-2 (beam screen off tries again)")
+		if late > 0 {
+			if said || len(w.mons) != 1 {
+				t.Errorf("late: %v, %s", w.mons, out)
+			}
+			continue
+		}
+		if !said || noted(s.outFile()) != "HEADLESS-2" {
+			t.Errorf("noted %q: %s", noted(s.outFile()), out)
+		}
+		w.stuck, w.stopOn, w.at = false, "", 0
+		if again(s).Run(context.Background(), []string{"off"}); len(w.mons) != 1 {
+			t.Errorf("then off: %v", w.mons)
+		}
+	}
+}
+
+// With no way to note the monitor, none is made.
+func TestANoteThatCantBeWritten(t *testing.T) {
+	w, s, out := newWorld(t)
+	if err := os.MkdirAll(filepath.Join(s.outFile(), "x"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []string{"on", "headless on"} {
+		if code := again(s).Run(context.Background(), strings.Fields(c)); code != 1 || len(w.mons) != 1 || slices.Contains(w.steps, "create") {
+			t.Errorf("%s: exit %d, %v, %s", c, code, w.mons, out)
+		}
+	}
+}
+
+// After a signal a TV that never answers has a few seconds, no more.
+func TestTheTVNeverAnswersASignal(t *testing.T) {
+	w, s, out := newWorld(t)
+	again(s).Run(context.Background(), []string{"on"})
+	ctx, stop := context.WithCancel(context.Background())
+	w.steps, w.stopOn, w.how, w.dead = nil, "run", "before", []string{"launch netflix"}
+	w.stop = stop
+	one := again(s)
+	one.hurry = 0.05 // 5 s is 250 ms, and off's 12 s would be 600
+	began := time.Now()
+	one.Run(ctx, []string{"mirror"})
+	if took := time.Since(began); w.hung == 0 || w.hung > 450*time.Millisecond {
+		t.Errorf("it waited %v for the TV, in %v: %s", w.hung, took, out)
+	}
+}
+
+// With the stream from before lost too, all is off, and the TV shows what it did before it.
+func TestTheStreamFromBeforeIsLostToo(t *testing.T) {
+	w, s, out := newWorld(t)
+	again(s).Run(context.Background(), []string{"on"})
+	out.Reset()
+	w.step, w.steps, w.stopOn, w.how, w.failures = 0, nil, "run", "fails", 1
+	if code := again(s).Run(context.Background(), []string{"mirror"}); code != 1 || strings.Contains(out.String(), "is on again") ||
+		!strings.Contains(out.String(), "it's off now") {
+		t.Errorf("exit %d: %s", code, out)
+	}
+	if w.app != "netflix" || exists(s.appFile()) {
+		t.Errorf("the TV shows %s, noted %q", w.app, noted(s.appFile()))
 	}
 }
 

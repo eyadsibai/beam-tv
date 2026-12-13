@@ -121,9 +121,9 @@ func (s *Screen) openMoonlight(ctx context.Context) error {
 	if s.TV == nil {
 		return ctx.Err()
 	}
-	opens := false
 	defer func() {
-		if ctx.Err() != nil && !opens {
+		// The signal may have come before the TV opened it, or after
+		if ctx.Err() != nil && s.closed && s.onScreen(later(ctx), hurriedPatience) != s.TV.App() {
 			s.backToApp(ctx)
 		}
 	}()
@@ -146,6 +146,7 @@ func (s *Screen) openMoonlight(ctx context.Context) error {
 			return err
 		}
 	}
+	before := noted(s.appFile()) // an off from elsewhere drops the note
 	host := s.hostID()
 	if !s.TV.OpensAfresh() {
 		// Also when it isn't on the screen: an LG TV keeps apps running behind the one shown
@@ -156,7 +157,6 @@ func (s *Screen) openMoonlight(ctx context.Context) error {
 		return err
 	}
 	into, lines := false, []string(nil)
-	opens = true
 	s.tv(ctx, onPatience, func(ctx context.Context) { into, lines = s.TV.Open(ctx, host, appID(streamApp)) })
 	if ctx.Err() != nil {
 		return ctx.Err()
@@ -165,7 +165,7 @@ func (s *Screen) openMoonlight(ctx context.Context) error {
 	if over { // while it was opening
 		os.Remove(s.appFile())
 		s.tv(ctx, offPatience, s.TV.Close)
-		s.goBack(ctx, fg)
+		s.goBack(ctx, before)
 	}
 	if over || err != nil {
 		return err
@@ -207,22 +207,26 @@ func (s *Screen) leaveMoonlight(ctx context.Context) {
 		return
 	}
 	s.tv(ctx, offPatience, s.TV.Close)
-	s.goBack(ctx, noted(s.appFile()))
+	s.goBack(ctx, noted(s.appFile())) // also if a signal came as it closed: the next off would find no Moonlight to leave
 }
 
 // backToApp puts back what the TV showed before the stream, when Moonlight was closed to start
 // Sunshine again and a signal came before it was opened: the next off would take the Home
 // screen it left for something the user went to.
 func (s *Screen) backToApp(ctx context.Context) {
-	if app := noted(s.appFile()); s.closed && app != "" {
+	if app := noted(s.appFile()); app != "" {
 		s.tv(later(ctx), hurriedPatience, func(ctx context.Context) { s.TV.Launch(ctx, app) })
 	}
 }
 
+// goBack puts that app on the TV, or the Home screen, once Moonlight was closed.
 func (s *Screen) goBack(ctx context.Context, app string) {
+	do := s.TV.Home
 	if app != "" && app != s.TV.App() {
-		s.tv(ctx, offPatience, func(ctx context.Context) { s.TV.Launch(ctx, app) })
-	} else {
-		s.tv(ctx, offPatience, s.TV.Home)
+		do = func(ctx context.Context) { s.TV.Launch(ctx, app) }
+	}
+	s.tv(ctx, offPatience, do)
+	if ctx.Err() != nil { // the signal came before, or cut it short
+		s.tv(later(ctx), hurriedPatience, do)
 	}
 }

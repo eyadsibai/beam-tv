@@ -274,7 +274,12 @@ func writePrivate(path string, text []byte) error {
 // for the new one: one that Beam had opened (it noted what the TV showed before) is opened
 // again, but not after a signal, when the user wants the terminal back.
 func (s *Screen) reopen(ctx context.Context, letGo func()) {
-	if s.lost || !s.closed {
+	if !s.closed {
+		return
+	}
+	if s.lost { // all is off: the TV too goes back to what it showed
+		s.goBack(ctx, noted(s.appFile()))
+		os.Remove(s.appFile())
 		return
 	}
 	if ctx.Err() != nil || !exists(s.appFile()) {
