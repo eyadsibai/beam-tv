@@ -135,6 +135,21 @@ func TestSeek(t *testing.T) {
 	}
 	says(t, second(seek(500, map[string][]adbSays{script: {film(100)}})), device.ErrNoAnswer, "a.film doesn't jump with fast-forward and rewind, so it can't seek")
 	says(t, second(seek(500, nil)), device.ErrNoAnswer, notPlaying)
+	// its session goes meanwhile: where it was last
+	says(t, second(seek(500, map[string][]adbSays{script: {film(100), {}}})), device.ErrNoAnswer, "a.film doesn't jump with fast-forward and rewind, so it can't seek")
+	// the second that passes while it plays isn't a jump; in a paused film it is
+	seekSettle = 500 * time.Millisecond
+	plays := func(secs int) adbSays {
+		return adbSays{Out: "1.0 1\n" + session1("a.film", true, 3, secs*1000, 0, "1.0", "A Film, null, null")}
+	}
+	says(t, second(seek(150, map[string][]adbSays{script: {plays(100), plays(101)}})), device.ErrNoAnswer, "a.film doesn't jump with fast-forward and rewind, so it can't seek")
+	if n := len(a.calls()); n != 3 {
+		t.Errorf("stepped on: %d runs", n)
+	}
+	if at, err := seek(150, map[string][]adbSays{script: {film(100), film(101), film(150)}}); at != 150 || err != nil {
+		t.Errorf("small steps: %d %v", at, err)
+	}
+	seekSettle = time.Millisecond
 	// Android 9 has no media_session command
 	a.set(map[string][]adbSays{sh(ff): {{Out: "No shell command implementation."}}, sh(rew): {{Err: "Can't find service", Code: 20}}})
 	tv.mediaKey(bg, "fast-forward")

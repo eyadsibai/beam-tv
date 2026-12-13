@@ -161,6 +161,9 @@ func TestKeysFrom(t *testing.T) {
 		{[]string{"t", "h", "\x04"}, prompt + "h", nil},
 		{[]string{"t", "h"}, prompt + "h", nil},
 		{[]string{"z", "\x03"}, "", nil}, {[]string{"\x04"}, "", nil}, {[]string{"q"}, "", nil},
+		// what comes after a quit isn't read
+		{[]string{"\x03", "h"}, "<1 unread>", nil}, {[]string{"\x04", "h"}, "<1 unread>", nil}, {[]string{"q", "h"}, "<1 unread>", nil},
+		{[]string{"t", "\x03", "h"}, prompt + "<1 unread>", nil}, {[]string{"t", "\x04", "h"}, prompt + "<1 unread>", nil},
 	} {
 		before := len(edits(sim))
 		out, err := run(c.reads...)
@@ -174,6 +177,14 @@ func TestKeysFrom(t *testing.T) {
 			t.Errorf("%q: typed %v", c.reads, got)
 		}
 	}
+	// nothing typed before Esc or a quit was sent: it would have come before this
+	if _, err := run("t", "end", "\r"); err != nil {
+		t.Error(err)
+	}
+	eventually(t, "the last text", func() bool { e := edits(sim); return len(e) > 0 && e[len(e)-1] == "end" })
+	if got := edits(sim); !reflect.DeepEqual(got, []string{"hi", "é", "end"}) {
+		t.Errorf("typed %v", got)
+	}
 	for _, c := range []struct {
 		err  error
 		want string
@@ -185,6 +196,8 @@ func TestKeysFrom(t *testing.T) {
 	}
 	sim.Close()
 	eventually(t, "a key that fails", func() bool { _, err := run("h"); return errors.Is(err, device.ErrUnreachable) })
+	_, err := run("t", "h", "\r")
+	says(t, err, device.ErrUnreachable, "the connection to the TV closed")
 }
 
 type readerFunc func([]byte) (int, error)

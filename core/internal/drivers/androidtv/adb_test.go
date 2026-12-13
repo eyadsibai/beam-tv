@@ -986,3 +986,23 @@ func TestAdbCommandMistakes(t *testing.T) {
 		t.Errorf("status: %q %v", out.String(), err)
 	}
 }
+
+// status asks over adb what plays: only when that's set up, and the TV is on.
+func TestStatusOverAdb(t *testing.T) {
+	a := withAdb(t, nil)
+	for name, c := range map[string]struct {
+		adb, power string
+		asked      bool
+	}{"on": {"1", "on", true}, "in standby": {"1", "standby", false}, "without adb": {"", "on", false}} {
+		sim, d := aTV(t, map[string]string{"adb": c.adb})
+		serial := d.host + ":5555"
+		a.set(map[string][]adbSays{"devices": {{Out: serial + "\tdevice\n"}}, "-s " + serial + " shell " + nowPlayingScript: {film(100)}})
+		set(t, sim, map[string]any{"power": c.power})
+		s := open(t, d)
+		st, _ := s.Status(bg)
+		if (st.Playing != nil) != c.asked || (len(a.calls()) > 0) != c.asked {
+			t.Errorf("%s: %+v, adb ran %v", name, st.Playing, a.calls())
+		}
+		s.Close()
+	}
+}

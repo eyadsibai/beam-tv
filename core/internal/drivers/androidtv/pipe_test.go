@@ -365,6 +365,9 @@ func TestAnErrorWithNoName(t *testing.T) {
 	s := open(t, d)
 	s.event(remotev2.Event{Kind: remotev2.EventError})
 	s.event(remotev2.Event{Kind: remotev2.EventApp, App: "x"}) // (no pipe to tell)
+	if said.String() != "" {                                   // a command says them as it ends
+		t.Errorf("said early: %q", said.String())
+	}
 	s.Close()
 	if said.String() != "androidtv: the TV reported an error\n" {
 		t.Errorf("said %q", said.String())
@@ -480,5 +483,18 @@ func TestPlayWatchAndSeeks(t *testing.T) {
 	tasks.Wait()
 	if errs.String() != "" {
 		t.Errorf("said %s", errs.String())
+	}
+}
+
+// A link the TV refuses after the launch was done waiting is said at the end, by its field.
+func TestALinkRefusedLate(t *testing.T) {
+	_, d := aTV(t, nil)
+	var said text
+	d.PromptTo(&said)
+	s := open(t, d)
+	s.event(remotev2.Event{Kind: remotev2.EventError, Refused: []string{"remote_app_link_launch_request"}})
+	s.Close()
+	if said.String() != "androidtv: the TV reported an error (it refused remote_app_link_launch_request)\n" {
+		t.Errorf("said %q", said.String())
 	}
 }
