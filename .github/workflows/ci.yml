@@ -334,6 +334,19 @@ jobs:
         working-directory: core
         # -race: some tests (the YouTube lounge's lock) catch their bug only with it; ~15 s more
         run: go test -race ./...
+      # The simulated TVs in Go are held to what the Python ones said (testdata); here the Python
+      # ones are played the same traffic again, while anything still uses them
+      - name: Dev tool versions
+        id: tools
+        run: awk -F'==' '/^[a-z]/ { split($2, v, " "); k = $1; gsub("-", "_", k); print k "=" v[1] }' requirements-dev.txt | tee -a "$GITHUB_OUTPUT"
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: ${{ steps.tools.outputs.uv }}
+      - name: The Python simulators still say that
+        working-directory: core
+        env:
+          BEAM_PYTHON_SIM: uv run -q --script
+        run: go test -count=1 -run '^TestParity_' ./internal/sim/samsung
       - name: Cross-compile
         working-directory: core
         run: |

@@ -1,0 +1,160 @@
+> GET 9197 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+{"power": "on", "volume": 14, "muted": true, "app": "", "source": "HDMI3", "keys": ["KEY_UP", "KEY_VOLUP", "KEY_VOLDOWN", "KEY_VOLDOWN", "KEY_MUTE", "KEY_HDMI", "KEY_HDMI3", "KEY_HDMI33", "KEY_NONSENSE", "", "caf\u00e9", "KEY_LEFT", ""], "launches": [], "texts": ["h\u00e9llo \ud83d\udcfa", "\ufffd\ufffd\u2093\ufffd", ""], "clients": ["Beam", "Beam"], "paired": 1, "prompts": 1, "pairing": "accept", "list_apps": true, "mac": "02:00:00:00:00:30", "dlna": {"state": "NO_MEDIA_PRESENT", "uri": "", "position": 0, "actions": [], "action_times": [], "fetches": [], "refuse": false}, "issue_token": true, "garbled": null, "silent": [], "eden_update": true, "key_times": [T, T, T, T, T, T, T, T, T, T, T, T, T], "app_probes": [], "app_list_asks": 0, "noise": false}
+> GET 9197 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+{"power": "on", "volume": 14, "muted": true, "app": "", "source": "HDMI3", "keys": ["KEY_UP", "KEY_VOLUP", "KEY_VOLDOWN", "KEY_VOLDOWN", "KEY_MUTE", "KEY_HDMI", "KEY_HDMI3", "KEY_HDMI33", "KEY_NONSENSE", "", "caf\u00e9", "KEY_LEFT", "", "KEY_HOME"], "launches": [{"appId": "111299001912", "action_type": "DEEP_LINK", "metaTag": "v=x"}, {"appId": "no.such", "action_type": null, "metaTag": ""}, {"appId": null, "action_type": null, "metaTag": null}, {"appId": null, "action_type": null, "metaTag": null}], "texts": ["h\u00e9llo \ud83d\udcfa", "\ufffd\ufffd\u2093\ufffd", ""], "clients": ["Beam", "Beam"], "paired": 1, "prompts": 1, "pairing": "accept", "list_apps": true, "mac": "02:00:00:00:00:30", "dlna": {"state": "NO_MEDIA_PRESENT", "uri": "", "position": 0, "actions": [], "action_times": [], "fetches": [], "refuse": false}, "issue_token": true, "garbled": null, "silent": [], "eden_update": true, "key_times": [T, T, T, T, T, T, T, T, T, T, T, T, T, T], "app_probes": [], "app_list_asks": 1, "noise": false}
+> POST 9197 /_sim/set {"list_apps": "error"}
+200 OK
+Content-Type: application/json; charset=utf-8
+{"power": "on", "volume": 14, "muted": true, "app": "", "source": "HDMI3", "keys": ["KEY_UP", "KEY_VOLUP", "KEY_VOLDOWN", "KEY_VOLDOWN", "KEY_MUTE", "KEY_HDMI", "KEY_HDMI3", "KEY_HDMI33", "KEY_NONSENSE", "", "caf\u00e9", "KEY_LEFT", "", "KEY_HOME"], "launches": [{"appId": "111299001912", "action_type": "DEEP_LINK", "metaTag": "v=x"}, {"appId": "no.such", "action_type": null, "metaTag": ""}, {"appId": null, "action_type": null, "metaTag": null}, {"appId": null, "action_type": null, "metaTag": null}], "texts": ["h\u00e9llo \ud83d\udcfa", "\ufffd\ufffd\u2093\ufffd", ""], "clients": ["Beam", "Beam"], "paired": 1, "prompts": 1, "pairing": "accept", "list_apps": "error", "mac": "02:00:00:00:00:30", "dlna": {"state": "NO_MEDIA_PRESENT", "uri": "", "position": 0, "actions": [], "action_times": [], "fetches": [], "refuse": false}, "issue_token": true, "garbled": null, "silent": [], "eden_update": true, "key_times": [T, T, T, T, T, T, T, T, T, T, T, T, T, T], "app_probes": [], "app_list_asks": 1, "noise": false}
+> POST 9197 /_sim/set {"list_apps": false}
+200 OK
+Content-Type: application/json; charset=utf-8
+{"power": "on", "volume": 14, "muted": true, "app": "", "source": "HDMI3", "keys": ["KEY_UP", "KEY_VOLUP", "KEY_VOLDOWN", "KEY_VOLDOWN", "KEY_MUTE", "KEY_HDMI", "KEY_HDMI3", "KEY_HDMI33", "KEY_NONSENSE", "", "caf\u00e9", "KEY_LEFT", "", "KEY_HOME"], "launches": [{"appId": "111299001912", "action_type": "DEEP_LINK", "metaTag": "v=x"}, {"appId": "no.such", "action_type": null, "metaTag": ""}, {"appId": null, "action_type": null, "metaTag": null}, {"appId": null, "action_type": null, "metaTag": null}], "texts": ["h\u00e9llo \ud83d\udcfa", "\ufffd\ufffd\u2093\ufffd", ""], "clients": ["Beam", "Beam"], "paired": 1, "prompts": 1, "pairing": "accept", "list_apps": false, "mac": "02:00:00:00:00:30", "dlna": {"state": "NO_MEDIA_PRESENT", "uri": "", "position": 0, "actions": [], "action_times": [], "fetches": [], "refuse": false}, "issue_token": true, "garbled": null, "silent": [], "eden_update": true, "key_times": [T, T, T, T, T, T, T, T, T, T, T, T, T, T], "app_probes": [], "app_list_asks": 2, "noise": false}
+> POST 9197 /_sim/set {"list_apps": true, "noise": true, "apps": [["a", null, 2], ["b", "é", 4]]}
+200 OK
+Content-Type: application/json; charset=utf-8
+{"power": "on", "volume": 14, "muted": true, "app": "", "source": "HDMI3", "keys": ["KEY_UP", "KEY_VOLUP", "KEY_VOLDOWN", "KEY_VOLDOWN", "KEY_MUTE", "KEY_HDMI", "KEY_HDMI3", "KEY_HDMI33", "KEY_NONSENSE", "", "caf\u00e9", "KEY_LEFT", "", "KEY_HOME"], "launches": [{"appId": "111299001912", "action_type": "DEEP_LINK", "metaTag": "v=x"}, {"appId": "no.such", "action_type": null, "metaTag": ""}, {"appId": null, "action_type": null, "metaTag": null}, {"appId": null, "action_type": null, "metaTag": null}], "texts": ["h\u00e9llo \ud83d\udcfa", "\ufffd\ufffd\u2093\ufffd", ""], "clients": ["Beam", "Beam"], "paired": 1, "prompts": 1, "pairing": "accept", "list_apps": true, "mac": "02:00:00:00:00:30", "dlna": {"state": "NO_MEDIA_PRESENT", "uri": "", "position": 0, "actions": [], "action_times": [], "fetches": [], "refuse": false}, "issue_token": true, "garbled": null, "silent": [], "eden_update": true, "key_times": [T, T, T, T, T, T, T, T, T, T, T, T, T, T], "app_probes": [], "app_list_asks": 3, "noise": true}
+> POST 9197 /_sim/set {"apps": []}
+200 OK
+Content-Type: application/json; charset=utf-8
+{"power": "on", "volume": 14, "muted": true, "app": "", "source": "HDMI3", "keys": ["KEY_UP", "KEY_VOLUP", "KEY_VOLDOWN", "KEY_VOLDOWN", "KEY_MUTE", "KEY_HDMI", "KEY_HDMI3", "KEY_HDMI33", "KEY_NONSENSE", "", "caf\u00e9", "KEY_LEFT", "", "KEY_HOME"], "launches": [{"appId": "111299001912", "action_type": "DEEP_LINK", "metaTag": "v=x"}, {"appId": "no.such", "action_type": null, "metaTag": ""}, {"appId": null, "action_type": null, "metaTag": null}, {"appId": null, "action_type": null, "metaTag": null}], "texts": ["h\u00e9llo \ud83d\udcfa", "\ufffd\ufffd\u2093\ufffd", ""], "clients": ["Beam", "Beam"], "paired": 1, "prompts": 1, "pairing": "accept", "list_apps": true, "mac": "02:00:00:00:00:30", "dlna": {"state": "NO_MEDIA_PRESENT", "uri": "", "position": 0, "actions": [], "action_times": [], "fetches": [], "refuse": false}, "issue_token": true, "garbled": null, "silent": [], "eden_update": true, "key_times": [T, T, T, T, T, T, T, T, T, T, T, T, T, T], "app_probes": [], "app_list_asks": 4, "noise": true}
+> POST 9197 /_sim/set {"noise": false}
+200 OK
+Content-Type: application/json; charset=utf-8
+{"power": "on", "volume": 14, "muted": true, "app": "", "source": "HDMI3", "keys": ["KEY_UP", "KEY_VOLUP", "KEY_VOLDOWN", "KEY_VOLDOWN", "KEY_MUTE", "KEY_HDMI", "KEY_HDMI3", "KEY_HDMI33", "KEY_NONSENSE", "", "caf\u00e9", "KEY_LEFT", "", "KEY_HOME"], "launches": [{"appId": "111299001912", "action_type": "DEEP_LINK", "metaTag": "v=x"}, {"appId": "no.such", "action_type": null, "metaTag": ""}, {"appId": null, "action_type": null, "metaTag": null}, {"appId": null, "action_type": null, "metaTag": null}], "texts": ["h\u00e9llo \ud83d\udcfa", "\ufffd\ufffd\u2093\ufffd", ""], "clients": ["Beam", "Beam"], "paired": 1, "prompts": 1, "pairing": "accept", "list_apps": true, "mac": "02:00:00:00:00:30", "dlna": {"state": "NO_MEDIA_PRESENT", "uri": "", "position": 0, "actions": [], "action_times": [], "fetches": [], "refuse": false}, "issue_token": true, "garbled": null, "silent": [], "eden_update": true, "key_times": [T, T, T, T, T, T, T, T, T, T, T, T, T, T], "app_probes": [], "app_list_asks": 5, "noise": false}
+> POST 9197 /_sim/set {"noise": false}
+200 OK
+Content-Type: application/json; charset=utf-8
+{"power": "on", "volume": 14, "muted": true, "app": "", "source": "HDMI3", "keys": ["KEY_UP", "KEY_VOLUP", "KEY_VOLDOWN", "KEY_VOLDOWN", "KEY_MUTE", "KEY_HDMI", "KEY_HDMI3", "KEY_HDMI33", "KEY_NONSENSE", "", "caf\u00e9", "KEY_LEFT", "", "KEY_HOME"], "launches": [{"appId": "111299001912", "action_type": "DEEP_LINK", "metaTag": "v=x"}, {"appId": "no.such", "action_type": null, "metaTag": ""}, {"appId": null, "action_type": null, "metaTag": null}, {"appId": null, "action_type": null, "metaTag": null}], "texts": ["h\u00e9llo \ud83d\udcfa", "\ufffd\ufffd\u2093\ufffd", ""], "clients": ["Beam", "Beam", "Beam"], "paired": 1, "prompts": 1, "pairing": "accept", "list_apps": true, "mac": "02:00:00:00:00:30", "dlna": {"state": "NO_MEDIA_PRESENT", "uri": "", "position": 0, "actions": [], "action_times": [], "fetches": [], "refuse": false}, "issue_token": true, "garbled": null, "silent": [], "eden_update": true, "key_times": [T, T, T, T, T, T, T, T, T, T, T, T, T, T], "app_probes": [], "app_list_asks": 5, "noise": false}
+> POST 9197 /_sim/set {"noise": false}
+200 OK
+Content-Type: application/json; charset=utf-8
+{"power": "on", "volume": 14, "muted": true, "app": "", "source": "HDMI3", "keys": ["KEY_UP", "KEY_VOLUP", "KEY_VOLDOWN", "KEY_VOLDOWN", "KEY_MUTE", "KEY_HDMI", "KEY_HDMI3", "KEY_HDMI33", "KEY_NONSENSE", "", "caf\u00e9", "KEY_LEFT", "", "KEY_HOME"], "launches": [{"appId": "111299001912", "action_type": "DEEP_LINK", "metaTag": "v=x"}, {"appId": "no.such", "action_type": null, "metaTag": ""}, {"appId": null, "action_type": null, "metaTag": null}, {"appId": null, "action_type": null, "metaTag": null}], "texts": ["h\u00e9llo \ud83d\udcfa", "\ufffd\ufffd\u2093\ufffd", ""], "clients": ["Beam", "Beam", "Beam", "Beam"], "paired": 1, "prompts": 1, "pairing": "accept", "list_apps": true, "mac": "02:00:00:00:00:30", "dlna": {"state": "NO_MEDIA_PRESENT", "uri": "", "position": 0, "actions": [], "action_times": [], "fetches": [], "refuse": false}, "issue_token": true, "garbled": null, "silent": [], "eden_update": true, "key_times": [T, T, T, T, T, T, T, T, T, T, T, T, T, T], "app_probes": [], "app_list_asks": 5, "noise": false}
+> POST 9197 /_sim/set {"noise": false}
+200 OK
+Content-Type: application/json; charset=utf-8
+{"power": "on", "volume": 14, "muted": true, "app": "", "source": "HDMI3", "keys": ["KEY_UP", "KEY_VOLUP", "KEY_VOLDOWN", "KEY_VOLDOWN", "KEY_MUTE", "KEY_HDMI", "KEY_HDMI3", "KEY_HDMI33", "KEY_NONSENSE", "", "caf\u00e9", "KEY_LEFT", "", "KEY_HOME"], "launches": [{"appId": "111299001912", "action_type": "DEEP_LINK", "metaTag": "v=x"}, {"appId": "no.such", "action_type": null, "metaTag": ""}, {"appId": null, "action_type": null, "metaTag": null}, {"appId": null, "action_type": null, "metaTag": null}], "texts": ["h\u00e9llo \ud83d\udcfa", "\ufffd\ufffd\u2093\ufffd", ""], "clients": ["Beam", "Beam", "Beam", "Beam", "Beam"], "paired": 1, "prompts": 1, "pairing": "accept", "list_apps": true, "mac": "02:00:00:00:00:30", "dlna": {"state": "NO_MEDIA_PRESENT", "uri": "", "position": 0, "actions": [], "action_times": [], "fetches": [], "refuse": false}, "issue_token": true, "garbled": null, "silent": [], "eden_update": true, "key_times": [T, T, T, T, T, T, T, T, T, T, T, T, T, T], "app_probes": [], "app_list_asks": 5, "noise": false}
+> POST 9197 /_sim/set {"noise": false}
+200 OK
+Content-Type: application/json; charset=utf-8
+{"power": "on", "volume": 14, "muted": true, "app": "", "source": "HDMI3", "keys": ["KEY_UP", "KEY_VOLUP", "KEY_VOLDOWN", "KEY_VOLDOWN", "KEY_MUTE", "KEY_HDMI", "KEY_HDMI3", "KEY_HDMI33", "KEY_NONSENSE", "", "caf\u00e9", "KEY_LEFT", "", "KEY_HOME"], "launches": [{"appId": "111299001912", "action_type": "DEEP_LINK", "metaTag": "v=x"}, {"appId": "no.such", "action_type": null, "metaTag": ""}, {"appId": null, "action_type": null, "metaTag": null}, {"appId": null, "action_type": null, "metaTag": null}], "texts": ["h\u00e9llo \ud83d\udcfa", "\ufffd\ufffd\u2093\ufffd", ""], "clients": ["Beam", "Beam", "Beam", "Beam", "Beam", "Beam"], "paired": 1, "prompts": 1, "pairing": "accept", "list_apps": true, "mac": "02:00:00:00:00:30", "dlna": {"state": "NO_MEDIA_PRESENT", "uri": "", "position": 0, "actions": [], "action_times": [], "fetches": [], "refuse": false}, "issue_token": true, "garbled": null, "silent": [], "eden_update": true, "key_times": [T, T, T, T, T, T, T, T, T, T, T, T, T, T], "app_probes": [], "app_list_asks": 5, "noise": false}
+> GET 9197 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+{"power": "standby", "volume": 14, "muted": true, "app": "", "source": "HDMI3", "keys": ["KEY_UP", "KEY_VOLUP", "KEY_VOLDOWN", "KEY_VOLDOWN", "KEY_MUTE", "KEY_HDMI", "KEY_HDMI3", "KEY_HDMI33", "KEY_NONSENSE", "", "caf\u00e9", "KEY_LEFT", "", "KEY_HOME", "KEY_POWER"], "launches": [{"appId": "111299001912", "action_type": "DEEP_LINK", "metaTag": "v=x"}, {"appId": "no.such", "action_type": null, "metaTag": ""}, {"appId": null, "action_type": null, "metaTag": null}, {"appId": null, "action_type": null, "metaTag": null}], "texts": ["h\u00e9llo \ud83d\udcfa", "\ufffd\ufffd\u2093\ufffd", ""], "clients": ["Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam"], "paired": 1, "prompts": 1, "pairing": "accept", "list_apps": true, "mac": "02:00:00:00:00:30", "dlna": {"state": "NO_MEDIA_PRESENT", "uri": "", "position": 0, "actions": [], "action_times": [], "fetches": [], "refuse": false}, "issue_token": true, "garbled": null, "silent": [], "eden_update": true, "key_times": [T, T, T, T, T, T, T, T, T, T, T, T, T, T, T], "app_probes": [], "app_list_asks": 5, "noise": false}
+> POST 9197 /_sim/set {"power": "on"}
+200 OK
+Content-Type: application/json; charset=utf-8
+{"power": "on", "volume": 14, "muted": true, "app": "", "source": "HDMI3", "keys": ["KEY_UP", "KEY_VOLUP", "KEY_VOLDOWN", "KEY_VOLDOWN", "KEY_MUTE", "KEY_HDMI", "KEY_HDMI3", "KEY_HDMI33", "KEY_NONSENSE", "", "caf\u00e9", "KEY_LEFT", "", "KEY_HOME", "KEY_POWER"], "launches": [{"appId": "111299001912", "action_type": "DEEP_LINK", "metaTag": "v=x"}, {"appId": "no.such", "action_type": null, "metaTag": ""}, {"appId": null, "action_type": null, "metaTag": null}, {"appId": null, "action_type": null, "metaTag": null}], "texts": ["h\u00e9llo \ud83d\udcfa", "\ufffd\ufffd\u2093\ufffd", ""], "clients": ["Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam", "Beam"], "paired": 1, "prompts": 1, "pairing": "accept", "list_apps": true, "mac": "02:00:00:00:00:30", "dlna": {"state": "NO_MEDIA_PRESENT", "uri": "", "position": 0, "actions": [], "action_times": [], "fetches": [], "refuse": false}, "issue_token": true, "garbled": null, "silent": [], "eden_update": true, "key_times": [T, T, T, T, T, T, T, T, T, T, T, T, T, T, T], "app_probes": [], "app_list_asks": 5, "noise": false}
+== WebSocket 1, /api/v2/channels/samsung.remote.control?name=QmVhbQ==
+101 Switching Protocols
+Connection: upgrade
+Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
+Upgrade: websocket
+{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID", "isHost": false}], "id": "ID", "token": "TOKEN1"}, "event": "ms.channel.connect", "from": "host"}
+{"data": {"update_type": "ed.edenApp.update"}, "event": "ed.edenTV.update"}
+not json
+{"data": {"update_type": "ed.edenApp.update"}, "event": "ed.edenTV.update"}
+{"data": {"data": [{"appId": "a", "app_type": 2, "icon": "/opt/share/webappservice/apps_icon/FirstScreen/a/250x250.png", "is_lock": 0, "name": null}, {"appId": "b", "app_type": 4, "icon": "/opt/share/webappservice/apps_icon/FirstScreen/b/250x250.png", "is_lock": 0, "name": "\u00e9"}]}, "event": "ed.installedApp.get", "from": "host"}
+not json
+{"data": {"update_type": "ed.edenApp.update"}, "event": "ed.edenTV.update"}
+{"data": {"data": []}, "event": "ed.installedApp.get", "from": "host"}
+close 03e8
+the end
+== WebSocket 2, /api/v2/channels/samsung.remote.control?name=QmVhbQ==&token=TOKEN1
+101 Switching Protocols
+Connection: upgrade
+Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
+Upgrade: websocket
+{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID", "isHost": false}], "id": "ID"}, "event": "ms.channel.connect", "from": "host"}
+{"data": {"update_type": "ed.edenApp.update"}, "event": "ed.edenTV.update"}
+{"event": "ms.error", "data": {"message": "unrecognized method value"}}
+{"event": "ms.error", "data": {"message": "unrecognized method value"}}
+{"event": "ms.error", "data": {"message": "unrecognized method value"}}
+{"event": "ms.error", "data": {"message": "unrecognized method value"}}
+{"event": "ms.error", "data": {"message": "unrecognized method value"}}
+{"event": "ms.error", "data": {"message": "unrecognized method value"}}
+{"event": "ms.error", "data": {"message": "unrecognized method value : None"}}
+{"event": "ms.error", "data": {"message": "unrecognized method value : 5"}}
+{"event": "ms.error", "data": {"message": "unrecognized method value : ['x', {'a': 1.5}]"}}
+{"event": "ms.error", "data": {"message": "unrecognized method value : ms.other"}}
+{"data": {"data": [{"appId": "111299001912", "app_type": 2, "icon": "/opt/share/webappservice/apps_icon/FirstScreen/111299001912/250x250.png", "is_lock": 0, "name": "YouTube"}, {"appId": "3201907018807", "app_type": 2, "icon": "/opt/share/webappservice/apps_icon/FirstScreen/3201907018807/250x250.png", "is_lock": 0, "name": "Netflix"}, {"appId": "3201910019365", "app_type": 2, "icon": "/opt/share/webappservice/apps_icon/FirstScreen/3201910019365/250x250.png", "is_lock": 0, "name": "Prime Video"}, {"appId": "3201512006963", "app_type": 2, "icon": "/opt/share/webappservice/apps_icon/FirstScreen/3201512006963/250x250.png", "is_lock": 0, "name": "Plex"}, {"appId": "org.tizen.browser", "app_type": 4, "icon": "/opt/share/webappservice/apps_icon/FirstScreen/org.tizen.browser/250x250.png", "is_lock": 0, "name": "Internet"}]}, "event": "ed.installedApp.get", "from": "host"}
+{"data": 200, "event": "ed.apps.launch", "from": "host"}
+{"data": 200, "event": "ed.apps.launch", "from": "host"}
+{"data": 200, "event": "ed.apps.launch", "from": "host"}
+{"data": 200, "event": "ed.apps.launch", "from": "host"}
+{"event": "ms.error", "data": {"message": "unrecognized method value"}}
+close 03e8
+the end
+== WebSocket 10, /api/v2/channels/samsung.remote.control?name=QmVhbQ==&token=TOKEN1
+101 Switching Protocols
+Connection: upgrade
+Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
+Upgrade: websocket
+{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID", "isHost": false}], "id": "ID"}, "event": "ms.channel.connect", "from": "host"}
+{"data": {"update_type": "ed.edenApp.update"}, "event": "ed.edenTV.update"}
+the end
+goodbye
+== WebSocket 11, /api/v2/channels/samsung.remote.control?name=QmVhbQ==&token=TOKEN1
+101 Switching Protocols
+Connection: upgrade
+Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
+Upgrade: websocket
+{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID", "isHost": false}], "id": "ID"}, "event": "ms.channel.connect", "from": "host"}
+{"data": {"update_type": "ed.edenApp.update"}, "event": "ed.edenTV.update"}
+the end
+goodbye
+== WebSocket 12, /api/v2/channels/samsung.remote.control?name=QmVhbQ==&token=TOKEN1
+101 Switching Protocols
+Connection: upgrade
+Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
+Upgrade: websocket
+{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID", "isHost": false}], "id": "ID"}, "event": "ms.channel.connect", "from": "host"}
+{"data": {"update_type": "ed.edenApp.update"}, "event": "ed.edenTV.update"}
+the end
+goodbye
+== WebSocket 13, /api/v2/channels/samsung.remote.control?name=QmVhbQ==&token=TOKEN1
+101 Switching Protocols
+Connection: upgrade
+Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
+Upgrade: websocket
+{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID", "isHost": false}], "id": "ID"}, "event": "ms.channel.connect", "from": "host"}
+{"data": {"update_type": "ed.edenApp.update"}, "event": "ed.edenTV.update"}
+the end
+goodbye
+== WebSocket 14, /api/v2/channels/samsung.remote.control?name=QmVhbQ==&token=TOKEN1
+101 Switching Protocols
+Connection: upgrade
+Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
+Upgrade: websocket
+{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID", "isHost": false}], "id": "ID"}, "event": "ms.channel.connect", "from": "host"}
+{"data": {"update_type": "ed.edenApp.update"}, "event": "ed.edenTV.update"}
+the end
+goodbye
+== WebSocket 20, /api/v2/channels/samsung.remote.control?name=QmVhbQ==&token=TOKEN1
+101 Switching Protocols
+Connection: upgrade
+Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
+Upgrade: websocket
+{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID", "isHost": false}], "id": "ID"}, "event": "ms.channel.connect", "from": "host"}
+{"data": {"update_type": "ed.edenApp.update"}, "event": "ed.edenTV.update"}
+close 03e8
+the end
+== WebSocket 21, /api/v2/channels/samsung.remote.control?name=QmVhbQ==&token=TOKEN1
+503 Service Unavailable
+Content-Type: text/plain; charset=utf-8
+503: Service Unavailable
+goodbye
+== WebSocket 22, /api/v2/channels/samsung.remote.control?name=QmVhbQ==&token=TOKEN1
+101 Switching Protocols
+Connection: upgrade
+Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
+Upgrade: websocket
+{"data": {"clients": [{"attributes": {"name": "QmVhbQ=="}, "connectTime": 0, "deviceName": "QmVhbQ==", "id": "ID", "isHost": false}], "id": "ID"}, "event": "ms.channel.connect", "from": "host"}
+{"data": {"update_type": "ed.edenApp.update"}, "event": "ed.edenTV.update"}
+the end
+goodbye
