@@ -55,6 +55,7 @@ type world struct {
 	dead    []string // what never answers, once the command is stopped or a step failed
 	upset   bool
 	refuses string // the app that the TV won't open
+	byHand  bool   // Moonlight opens, and the user is to pick the computer
 }
 
 // hangs waits for the end of what never answers, if this is that.
@@ -266,8 +267,9 @@ func (w sound) Unload(ctx context.Context, module string) {
 
 type pretendTV struct{ *world }
 
-func (pretendTV) App() string          { return "moonlight" }
-func (pretendTV) Wake(context.Context) {}
+func (pretendTV) App() string            { return "moonlight" }
+func (pretendTV) AtHome(app string) bool { return app == "home" }
+func (pretendTV) Wake(context.Context)   {}
 func (w pretendTV) Home(ctx context.Context) error {
 	if w.hangs(ctx, "home") || ctx.Err() != nil {
 		return device.ErrNoAnswer
@@ -308,15 +310,18 @@ func answered(did bool) error {
 	}
 	return device.ErrNoAnswer
 }
-func (w pretendTV) Open(ctx context.Context, host string, app int) (bool, []string) {
+func (w pretendTV) Open(ctx context.Context, host string, app int) (open, into bool, lines []string) {
 	if !w.act(ctx, "open moonlight", func() { w.app = "moonlight" }) {
-		return false, []string{"install it"}
+		return false, false, []string{"install it"}
+	}
+	if w.byHand {
+		return true, false, []string{"pick this computer"}
 	}
 	w.connect()
 	if w.opening != nil {
 		w.opening()
 	}
-	return true, nil
+	return true, true, nil
 }
 
 // show puts another app on the TV. Sunshine notices that Moonlight left, and gives the sound back.
@@ -714,6 +719,83 @@ func TestTheTVNeverAnswersOff(t *testing.T) {
 			}
 			w.upset, w.dead = false, nil
 		}
+	}
+}
+
+// A TV that says nothing from the start: while Moonlight is connected that's told, and the next
+// off puts the app back. Once it isn't, the TV was turned off, say, and there's nothing to tell.
+func TestTheTVIsSilentFromTheStart(t *testing.T) {
+	for _, before := range []string{"netflix", "moonlight"} {
+		for _, streaming := range []bool{true, false} {
+			w, s, out := newWorld(t)
+			w.app = before
+			again(s).Run(context.Background(), []string{"on"})
+			w.app = ""
+			says, then := toldTV, map[string]string{"netflix": "netflix", "moonlight": "home"}[before]
+			if !streaming {
+				w.show("")
+				says, then = "", "home"
+			}
+			out.Reset()
+			code := again(s).Run(context.Background(), []string{"off"})
+			kept := streaming && before == "netflix"
+			if code != 0 || out.String() != says+toldIsOff || len(w.mons) != 1 || exists(s.closedFile()) != kept || exists(s.appFile()) != kept {
+				t.Errorf("%s, streaming %v: exit %d, noted %q: %s", before, streaming, code, noted(s.appFile()), out)
+			}
+			out.Reset()
+			w.app = "home" // Moonlight ended with the stream
+			if again(s).Run(context.Background(), []string{"off"}); w.app != then || out.String() != toldIsOff || exists(s.closedFile()) {
+				t.Errorf("%s, streaming %v, then off: the TV shows %s: %s", before, streaming, w.app, out)
+			}
+		}
+	}
+}
+
+// After an off that the TV didn't answer, the next stream goes back to what the TV showed before
+// it; to the app from before both when that was only the Home screen, or Moonlight.
+func TestAnOnAfterATVThatDidntAnswer(t *testing.T) {
+	for _, byHand := range []bool{false, true} {
+		for shows, back := range map[string]string{"hbo": "hbo", "home": "netflix", "moonlight": "netflix", "": "netflix", "netflix": "netflix"} {
+			w, s, out := newWorld(t)
+			w.byHand = byHand
+			again(s).Run(context.Background(), []string{"on"})
+			w.upset, w.dead = true, []string{"launch netflix"}
+			one := again(s)
+			one.hurry = 0.005
+			one.Run(context.Background(), []string{"off"})
+			w.upset, w.dead, w.app = false, nil, shows
+			if !exists(s.closedFile()) {
+				t.Fatalf("no tv-closed: %s", out)
+			}
+			again(s).Run(context.Background(), []string{"on"})
+			if w.app != "moonlight" || noted(s.appFile()) != back || exists(s.closedFile()) {
+				t.Errorf("by hand %v, %q: noted %q, closed %v, the TV shows %s", byHand, shows, noted(s.appFile()), exists(s.closedFile()), w.app)
+			}
+			if again(s).Run(context.Background(), []string{"off"}); w.app != back || exists(s.appFile()) {
+				t.Errorf("by hand %v, %q: in the end the TV shows %s", byHand, shows, w.app)
+			}
+		}
+	}
+}
+
+// The same when Moonlight doesn't open on it: an app the user goes to then is let be.
+func TestAnOnThatDoesntOpenMoonlight(t *testing.T) {
+	w, s, _ := newWorld(t)
+	note(s.appFile(), "netflix")
+	note(s.closedFile(), "yes")
+	w.app, w.stopOn, w.how = "hbo", "open moonlight", "fails"
+	again(s).Run(context.Background(), []string{"on"})
+	w.app, w.stopOn = "youtube", ""
+	if again(s).Run(context.Background(), []string{"off"}); w.app != "youtube" {
+		t.Errorf("the TV shows %s", w.app)
+	}
+}
+
+// What the TV says it did counts only if that was in time.
+func TestDidInTime(t *testing.T) {
+	_, s, _ := newWorld(t)
+	if err := s.did(context.Background(), time.Millisecond, func(ctx context.Context) error { <-ctx.Done(); return nil }); err == nil {
+		t.Error("too late, and it counts")
 	}
 }
 

@@ -55,6 +55,34 @@ class TVTestCase(ScreenTestCase):
         self.ok("off", out=OFF, err=again)
         self.assertEqual(self.home.files(), {})
 
+    def off_after_another_app(self, other, on):
+        """off isn't answered; then the user opens another app, and turns the screen on (it prints on) and off."""
+        with self.frozen():
+            self.ok("off", out=OFF, err=UNANSWERED)
+        self.sim.set(app=other)
+        self.ok("on", out=on)
+        self.assertEqual(self.home.files()["tv-app"], other + "\n")
+        self.assertNotIn("tv-closed", self.home.files())
+        self.ok("off", out=OFF)
+        self.assertEqual((self.sim.state()["app"], self.home.files()), (other, {}))
+
+    def off_with_a_silent_tv(self, then):
+        """off, with a TV that says nothing from the start: told while Moonlight is connected, and the next off
+        goes back to then. If it isn't connected (the user turned the TV off), nothing is told or kept."""
+        with self.silent():
+            self.ok("off", out=OFF, err=UNANSWERED)
+        self.untouched()
+        self.assertEqual(sorted(self.home.files()), ["tv-app", "tv-closed"])
+        self.ok("off", out=OFF)
+        self.assertEqual((self.sim.state()["app"], self.home.files()), (then, {}))
+
+    def off_with_a_tv_turned_off(self):
+        self.home.connect(False)
+        with self.silent():
+            self.ok("off", out=OFF)
+        self.untouched()
+        self.assertEqual(self.home.files(), {})
+
 
 class LG(TVTestCase):
     """An LG TV, with Moonlight's webOS port."""
@@ -175,6 +203,30 @@ class LG(TVTestCase):
         self.sim.set(unanswered=["ssap://system.launcher/close", "ssap://system.launcher/launch"])
         yield
         self.sim.set(unanswered=[])
+
+    @contextlib.contextmanager
+    def silent(self):
+        self.sim.set(stall_handshakes=1000)
+        yield
+        self.sim.set(stall_handshakes=0)
+
+    def test_another_app_after_a_tv_that_stopped_answering(self):
+        self.paired()
+        with self.moonlight():
+            self.ok("on", out=EXTENDED + STREAMING)
+            self.off_after_another_app("cdp-30", on=EXTENDED + STREAMING)
+
+    def test_off_with_a_tv_that_says_nothing(self):
+        self.paired()
+        with self.moonlight():
+            self.ok("on", out=EXTENDED + STREAMING)
+            self.off_with_a_silent_tv("netflix")
+
+    def test_off_with_a_tv_that_was_turned_off(self):
+        self.paired()
+        with self.moonlight():
+            self.ok("on", out=EXTENDED + STREAMING)
+        self.off_with_a_tv_turned_off()
 
     def test_off_with_a_tv_that_stops_answering(self):
         self.paired()
@@ -543,6 +595,32 @@ class AndroidTV(TVTestCase):
                 self.on(adb)
                 self.off_that_isnt_answered()
                 self.assertEqual(self.sim.state()["app"], self.PREV)
+
+    @contextlib.contextmanager
+    def silent(self):
+        self.sim.set(silent=["api"])
+        yield
+        self.sim.set(silent=[])
+
+    def test_another_app_after_a_tv_that_stopped_answering(self):
+        for adb in (False, True):
+            with self.subTest(adb=adb), self.moonlight() if adb else contextlib.nullcontext():
+                self.on(adb)
+                self.off_after_another_app("com.hbo.hbonow", on=EXTENDED + (STREAMING if adb else self.PICK + self.SET_UP))
+
+    def test_off_with_a_tv_that_says_nothing(self):
+        for adb in (False, True):
+            with self.subTest(adb=adb), self.moonlight() if adb else contextlib.nullcontext():
+                self.on(adb)
+                self.home.connect()
+                self.off_with_a_silent_tv(self.PREV)
+
+    def test_off_with_a_tv_that_was_turned_off(self):
+        for adb in (False, True):
+            with self.subTest(adb=adb):
+                with self.moonlight() if adb else contextlib.nullcontext():
+                    self.on(adb)
+                self.off_with_a_tv_turned_off()
 
     def test_off_with_an_app_the_tv_wont_open(self):
         for adb in (False, True):

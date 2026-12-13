@@ -17,6 +17,7 @@ import (
 // Nothing here stops the screen: what the TV didn't do is told, or let be.
 type TV interface {
 	App() string                           // Moonlight's id there
+	AtHome(app string) bool                // is that app its Home screen
 	On(ctx context.Context) bool           // is it on: false too when it doesn't answer
 	Wake(ctx context.Context)              // turn it on
 	Foreground(ctx context.Context) string // the app on its screen, "" when it doesn't say
@@ -27,9 +28,9 @@ type TV interface {
 	Launch(ctx context.Context, app string) error
 	Home(ctx context.Context) error // after Close, when there's no app to go back to
 	// Open opens Moonlight, going straight to the computer with that id ("": not known) and its
-	// app, afresh by itself (OpensAfresh) or once Close has closed one left open. into is whether it's on
-	// its way there; when it isn't, lines say what there's left to do.
-	Open(ctx context.Context, host string, app int) (into bool, lines []string)
+	// app, afresh by itself (OpensAfresh) or once Close has closed one left open. open is whether it did,
+	// and into whether it's on its way there; when it isn't, lines say what there's left to do.
+	Open(ctx context.Context, host string, app int) (open, into bool, lines []string)
 	OpensAfresh() bool
 }
 
@@ -165,7 +166,7 @@ func (s *Screen) openMoonlight(ctx context.Context) error {
 	if over, err := s.over(ctx); over || err != nil {
 		return err
 	}
-	host, into, lines := s.hostID(), false, []string(nil)
+	host, open, into, lines := s.hostID(), false, false, []string(nil)
 	// In its turn, short as it is: an off or another on finds Moonlight open or not asked for,
 	// and what's closed here is never the next command's
 	err := s.locked(ctx, func(func()) error {
@@ -173,12 +174,14 @@ func (s *Screen) openMoonlight(ctx context.Context) error {
 			return nil // over sees to it
 		}
 		// What to go back to. Not the Home screen that's there because Moonlight was just closed
-		// to start Sunshine again: then it's what was noted before
-		if fg != "" && fg != s.TV.App() && !s.closed {
+		// to start Sunshine again, or that an off left there as the TV didn't answer it (stale):
+		// then it's what was noted before
+		if fg != "" && fg != s.TV.App() && !s.closed && !(s.stale && s.TV.AtHome(fg)) {
 			if err := note(s.appFile(), fg); err != nil {
 				return err
 			}
 			s.before = fg
+			os.Remove(s.closedFile())
 		}
 		if !s.TV.OpensAfresh() {
 			// Also when it isn't on the screen: an LG TV keeps apps running behind the one shown
@@ -198,8 +201,8 @@ func (s *Screen) openMoonlight(ctx context.Context) error {
 			return ctx.Err()
 		}
 		s.opened = true
-		s.tv(ctx, openPatience, func(ctx context.Context) { into, lines = s.TV.Open(ctx, host, appID(streamApp)) })
-		if into {
+		s.tv(ctx, openPatience, func(ctx context.Context) { open, into, lines = s.TV.Open(ctx, host, appID(streamApp)) })
+		if open {
 			os.Remove(s.closedFile())
 		}
 		return ctx.Err()
@@ -245,7 +248,7 @@ func (s *Screen) openMoonlight(ctx context.Context) error {
 func (s *Screen) handOver(letGo func()) {
 	s.mine, s.before = s.stamp(), noted(s.appFile())
 	// The command before may not have opened the Moonlight it closed yet
-	s.closed = s.closed || s.waitsForMoonlight()
+	s.closed = s.closed || !s.stale && s.waitsForMoonlight()
 	letGo()
 }
 
@@ -314,6 +317,7 @@ func (s *Screen) leaveMoonlight(ctx context.Context) bool {
 	if s.TV == nil {
 		return true
 	}
+	streaming := s.connected(ctx) // (a TV that was turned off isn't asked again)
 	fg, app := s.onScreen(ctx, offPatience), noted(s.appFile())
 	var closed error
 	switch {
@@ -322,13 +326,16 @@ func (s *Screen) leaveMoonlight(ctx context.Context) bool {
 			note(s.closedFile(), "yes")
 		}
 		closed = s.did(ctx, offPatience, s.TV.Close)
-	case fg == app || !s.waitsForMoonlight():
-		return ctx.Err() == nil // after a signal Moonlight may still be there
-	case fg == "":
+	case fg == "" && (streaming || s.waitsForMoonlight()):
 		if ctx.Err() == nil {
 			s.notBack(theApp)
+			if app != "" { // Moonlight may end with the stream
+				note(s.closedFile(), "yes")
+			}
 		}
 		return false
+	case fg == app || !s.waitsForMoonlight():
+		return ctx.Err() == nil // after a signal Moonlight may still be there
 	}
 	return s.putBack(ctx, app, func(ctx context.Context) error { return s.goBackFrom(ctx, app, closed) }) && ctx.Err() == nil
 }

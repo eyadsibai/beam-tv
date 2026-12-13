@@ -250,6 +250,8 @@ type lgScreen struct{ drivenTV }
 
 func (lgScreen) App() string { return "com.limelight.webos" }
 
+func (lgScreen) AtHome(app string) bool { return app == "com.webos.app.home" }
+
 func (t lgScreen) Close(ctx context.Context) error {
 	a := device.App{ID: t.App(), Name: "Moonlight"}
 	return t.with(ctx, func(s device.Session) error {
@@ -269,7 +271,7 @@ func (lgScreen) Home(context.Context) error { return nil } // where the TV goes 
 
 func (lgScreen) OpensAfresh() bool { return false }
 
-func (t lgScreen) Open(ctx context.Context, host string, app int) (bool, []string) {
+func (t lgScreen) Open(ctx context.Context, host string, app int) (open, into bool, lines []string) {
 	var params device.Params
 	if host != "" {
 		params = device.Params{"host_uuid": host, "host_app_id": app}
@@ -278,10 +280,10 @@ func (t lgScreen) Open(ctx context.Context, host string, app int) (bool, []strin
 		return s.Launch(ctx, device.App{ID: t.App(), Name: "Moonlight"}, params)
 	})
 	if err != nil {
-		return false, []string{"Install Moonlight on the TV with 'beam devmode gui', then pair once: beam screen pair " +
+		return false, false, []string{"Install Moonlight on the TV with 'beam devmode gui', then pair once: beam screen pair " +
 			"(beam screen setup checks it all)"}
 	}
-	return true, nil
+	return true, true, nil
 }
 
 // androidScreen is an Android TV, with Moonlight from Google Play. With network debugging
@@ -294,6 +296,10 @@ type androidScreen struct {
 }
 
 func (androidScreen) App() string { return "com.limelight" }
+
+// AtHome goes by the name: each maker may have its own (com.google.android.tvlauncher,
+// com.google.android.apps.tv.launcherx).
+func (androidScreen) AtHome(app string) bool { return strings.Contains(app, "launcher") }
 
 // Close needs network debugging. Without it Moonlight stays, behind the app or the Home
 // screen that's opened next (Open says how to set it up); one that's set up and fails is told.
@@ -326,7 +332,7 @@ func (t androidScreen) Home(ctx context.Context) error {
 
 func (androidScreen) OpensAfresh() bool { return true }
 
-func (t androidScreen) Open(ctx context.Context, host string, app int) (bool, []string) {
+func (t androidScreen) Open(ctx context.Context, host string, app int) (open, into bool, lines []string) {
 	var at []string
 	if host != "" {
 		at = []string{host, strconv.Itoa(app)}
@@ -359,15 +365,15 @@ func (t androidScreen) Open(ctx context.Context, host string, app int) (bool, []
 	t.adbFailed(r.noAdb)
 	switch {
 	case r.away:
-		return false, []string{r.why[strings.LastIndexByte(r.why, '\n')+1:]}
+		return false, false, []string{r.why[strings.LastIndexByte(r.why, '\n')+1:]}
 	case r.why != "":
-		return false, []string{r.why[strings.LastIndexByte(r.why, '\n')+1:],
+		return false, false, []string{r.why[strings.LastIndexByte(r.why, '\n')+1:],
 			"Install Moonlight on the TV from Google Play (Moonlight Game Streaming), then pair once: beam screen pair"}
 	case r.into:
-		return true, nil
+		return true, true, nil
 	case r.noAdb != nil:
-		return false, []string{"Moonlight opened on the TV: pick this computer, then Desktop (the first time: beam screen pair)."}
+		return true, false, []string{"Moonlight opened on the TV: pick this computer, then Desktop (the first time: beam screen pair)."}
 	}
-	return false, []string{"Moonlight opened on the TV: pick this computer, then Desktop (the first time: beam screen pair).",
+	return true, false, []string{"Moonlight opened on the TV: pick this computer, then Desktop (the first time: beam screen pair).",
 		"With network debugging (beam tv adb setup) it goes straight into the stream."}
 }

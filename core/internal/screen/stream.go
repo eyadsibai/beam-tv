@@ -64,6 +64,7 @@ func (s *Screen) start(ctx context.Context, o Options, letGo func()) error {
 	if !s.Sun.Installed() {
 		return failure("sunshine isn't installed")
 	}
+	s.stale = !exists(s.streamFile()) && s.waitsForMoonlight()
 	undo := s.begin(ctx)
 	out, err := s.desktop(ctx, o, undo)
 	if err == nil {

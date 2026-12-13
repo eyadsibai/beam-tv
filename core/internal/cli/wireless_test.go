@@ -47,6 +47,10 @@ type debugged struct {
 	close error
 }
 
+func (debugged) Connect(context.Context, device.PairMode) (device.Session, error) {
+	return nil, device.Errorf(device.ErrCantDo, "no TV set up yet")
+}
+
 func (debugged) UsesADB() bool { return true }
 func (d debugged) CloseApp(context.Context, []string) (string, error) {
 	return "", d.close
@@ -70,7 +74,7 @@ func TestWhatTheScreenSaysOfAnAndroidTV(t *testing.T) {
 			}
 			return nil, err
 		}}
-		_, lines := androidScreen{drivenTV{cfg: device.Config{Kind: "pretend-androidtv"}}, new(atomic.Bool), new(bytes.Buffer)}.Open(ctx, "X", 1)
+		_, _, lines := androidScreen{drivenTV{cfg: device.Config{Kind: "pretend-androidtv"}}, new(atomic.Bool), new(bytes.Buffer)}.Open(ctx, "X", 1)
 		return lines
 	}
 	for _, c := range []struct {
@@ -101,5 +105,35 @@ func TestWhatTheScreenSaysOfAnAndroidTV(t *testing.T) {
 	tv.Open(context.Background(), "X", 1)
 	if said.String() != "tv-screen: couldn't reach Moonlight over the TV's network debugging: unauthorized\n" {
 		t.Errorf("it said %q", said.String())
+	}
+}
+
+// What a TV that can't be asked didn't do is no refusal: the next off tries again.
+func TestATVThatCantBeAskedDoesntRefuse(t *testing.T) {
+	device.Register("pretend-unasked", func(device.Config) device.Driver { return debugged{} })
+	tv := drivenTV{cfg: device.Config{Kind: "pretend-unasked"}}
+	if err := (lgScreen{tv}).Launch(context.Background(), "netflix"); !errors.Is(err, device.ErrNoAnswer) || errors.Is(err, device.ErrCantDo) {
+		t.Errorf("no connection: %v", err)
+	}
+	short, stop := context.WithTimeout(context.Background(), time.Millisecond)
+	defer stop()
+	release := make(chan struct{})
+	defer close(release)
+	if err := tv.done(short, func(*command) error { <-release; return nil }); !errors.Is(err, device.ErrNoAnswer) {
+		t.Errorf("let be: %v", err)
+	}
+}
+
+func TestTheHomeScreen(t *testing.T) {
+	for app, home := range map[string]bool{"com.webos.app.home": true, "netflix": false, "": false} {
+		if (lgScreen{}).AtHome(app) != home {
+			t.Errorf("LG: %q", app)
+		}
+	}
+	for app, home := range map[string]bool{"com.google.android.tvlauncher": true, "com.google.android.apps.tv.launcherx": true,
+		"com.netflix.ninja": false, "": false} {
+		if (androidScreen{}).AtHome(app) != home {
+			t.Errorf("Android TV: %q", app)
+		}
 	}
 }

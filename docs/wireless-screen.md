@@ -11,7 +11,7 @@ Use an LG or Android TV as a wireless 4K monitor, or mirror your screen on it (L
 | Windows | Move a window or workspace to the `TV` monitor to put it on the TV | Everything on your screen appears on the TV |
 | Needs | Hyprland | Hyprland |
 
-`beam screen status` (and the bar) always says which one is on: `extra screen TV, streaming` or `mirroring eDP-1, streaming`. Switch at any time with `beam screen mirror` / `beam screen extend`, or the bar's screen row (`x` key); `beam screen off` stops streaming and puts the TV back on what it was showing. If the TV doesn't answer, it says so, and the next `beam screen off` tries again; if the TV won't open that app any more, it's left on its Home screen.
+`beam screen status` (and the bar) always says which one is on: `extra screen TV, streaming` or `mirroring eDP-1, streaming`. Switch at any time with `beam screen mirror` / `beam screen extend`, or the bar's screen row (`x` key); `beam screen off` stops streaming and puts the TV back on what it was showing. If the TV stops answering while it streams, it says so, and the next `beam screen off` tries again; if the TV won't open that app any more, it's left on its Home screen.
 
 If it can't start, or you stop it (Ctrl-C) while it's starting, your desktop goes back to how it was: the monitor, the sound, your own Sunshine, and the stream from before if you were switching. It says what it's putting back. If something doesn't answer in time, it says so and gives your terminal back; `beam screen off` tries again.
 
