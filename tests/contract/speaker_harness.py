@@ -249,14 +249,22 @@ _closed = None
 
 
 def closed_port():
-    """A port on 127.0.0.1 that refuses a connection (a speaker that's off): bound for the
-    whole run without listening, so nothing else can take it meanwhile."""
+    """A port on 127.0.0.1 that refuses a connection (a speaker that's off), and that nothing
+    else can take for the whole run: the near end of a connection that stays open. Nothing
+    listens on it, so a new connection gets a reset, on Linux and macOS alike. (A socket
+    that's only bound keeps its port too, but macOS seems to drop a connection to one
+    without a word, so a client waits out its timeout there.)"""
     global _closed
     if _closed is None:
-        _closed = socket.socket()
-        _closed.bind((LOOPBACK, 0))
-        atexit.register(_closed.close)
-    return _closed.getsockname()[1]
+        with socket.create_server((LOOPBACK, 0)) as server:
+            near = socket.socket()
+            near.bind((LOOPBACK, 0))   # a port of its own, which no outgoing connection is given
+            near.connect(server.getsockname())
+            far, _ = server.accept()
+        _closed = (near, far)
+        for s in _closed:
+            atexit.register(s.close)
+    return _closed[0].getsockname()[1]
 
 
 class BeamHome(lg.Home):

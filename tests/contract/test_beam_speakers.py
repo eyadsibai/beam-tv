@@ -197,7 +197,7 @@ class SonosVolume(Case):
         why = f"[Errno {errno.ECONNREFUSED}] {os.strerror(errno.ECONNREFUSED)}".encode()
         refused = b"sonos: no answer from the Sonos at 127.0.0.1 (<urlopen error " + why + b">)\n"
         self.fails("vol", err=refused, env={"BEAM_SONOS_PORT": str(sh.closed_port())})
-        self.fails("mute", err=sonos_unreachable(), env={"BEAM_SONOS_PORT": str(sh.closed_port())})
+        self.fails("mute", err=refused, env={"BEAM_SONOS_PORT": str(sh.closed_port())})
         self.tv_untouched()
 
 
