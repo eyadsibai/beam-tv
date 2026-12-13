@@ -126,11 +126,17 @@ class CasterHome(harness.Home):
         self.tools_dir.mkdir()
         for tool in ("ffmpeg", "ffprobe", "yt-dlp"):
             self.script(tool, f'exec "{sys.executable}" -I -S "{MEDIA_TOOLS}" "{self.tools_dir}" {tool} "$@"')
-        # A Unix socket's path has room for 104 bytes on macOS and 108 on Linux
+        # A Unix socket's path has room for 104 bytes on macOS and 108 on Linux: in a long
+        # TMPDIR the runtime folder is beside the scratch home, and in /tmp only if that's too long
         self.run_tmp = None
         run = self.root / "run"
-        if len(str(run / "cast" / "control.sock")) > 100:
-            self.run_tmp = tempfile.TemporaryDirectory(prefix="bcr-", dir="/tmp")
+        for base in (None, "/tmp"):
+            if len(str(run / "cast" / "control.sock")) <= 100:
+                break
+            if self.run_tmp:
+                self.run_tmp.cleanup()
+            self.run_tmp = tempfile.TemporaryDirectory(prefix="bcr-", dir=base)
+            harness.remove_on_exit(self.run_tmp.name)
             run = pathlib.Path(self.run_tmp.name) / "run"
         run.mkdir(mode=0o700)
         self.runtime = run / "cast"

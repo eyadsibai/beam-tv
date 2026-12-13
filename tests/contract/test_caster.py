@@ -630,6 +630,8 @@ class Service(CasterTestCase):
 
     def test_its_port_is_taken(self):
         with socket.socket() as s:
+            # An earlier test's connection to the service may still be closing on this port
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             s.bind(("0.0.0.0", self.home.port))
             s.listen()
             self.fails("stop", err=f"the background service didn't start; see {self.home.state_dir / 'daemon.log'}")

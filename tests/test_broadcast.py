@@ -4,6 +4,7 @@ its own loopback address), and its pieces in-process with stand-ins for Google C
 own tools. Nothing here reaches a real TV, the real settings or a running cast service: HOME and
 XDG_* are a sandbox, BEAM_TV, LGTV_HOST and CAST_HOST are blank, and the service listens on a
 free port of its own."""
+import atexit
 import contextlib
 import importlib.util
 import io
@@ -33,6 +34,7 @@ os.environ["BEAM_NO_DISCOVERY"] = "1"  # nothing here, or run from here, looks f
 
 # Short: a Unix socket's path has room for 104 bytes on macOS
 _SANDBOX = tempfile.mkdtemp(prefix="bbc-", dir="/tmp" if os.path.isdir("/tmp") else None)
+atexit.register(shutil.rmtree, _SANDBOX, ignore_errors=True)  # also when this was only imported, to list its tests
 SANDBOX_ENV = {"HOME": os.path.join(_SANDBOX, "home"), "XDG_CONFIG_HOME": os.path.join(_SANDBOX, "config"),
                "XDG_STATE_HOME": os.path.join(_SANDBOX, "state"), "XDG_RUNTIME_DIR": os.path.join(_SANDBOX, "run"),
                "XDG_CACHE_HOME": os.path.join(_SANDBOX, "cache"), "XDG_DATA_HOME": os.path.join(_SANDBOX, "data"),

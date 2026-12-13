@@ -117,11 +117,11 @@ started = _started_ns["started"]
 # so does what `beam web` starts; they all keep HOME).
 #
 # Lines: "g PGID START" registers a group, "f PGID" forgets it (stop_group, and e2e once it
-# has reaped a run), "h PATH" adds a scratch home. A group is killed only while its leader
+# has reaped a run), "h PATH" adds a scratch home, "d PATH" a folder to remove once those are ended. A group is killed only while its leader
 # still runs with the START it was registered with: a group whose leader is gone, or can't
 # be told apart from a new process that got its number, is left alone.
 WATCHDOG = r"""
-import os, signal, subprocess, sys
+import os, shutil, signal, subprocess, sys
 """ + STARTED + r"""
 
 def has_home(pid, homes):
@@ -156,7 +156,7 @@ def kill_with_home(pid, homes):
         except OSError:
             pass
 
-groups, homes = {}, set()
+groups, homes, folders = {}, set(), []
 for line in sys.stdin.buffer:
     kind, _, arg = line.rstrip(b"\n").partition(b" ")
     if kind == b"g":
@@ -166,6 +166,8 @@ for line in sys.stdin.buffer:
         groups.pop(int(arg), None)
     elif kind == b"h":
         homes.add(b"HOME=" + arg)
+    elif kind == b"d":
+        folders.append(arg)
 for pgid, start in groups.items():
     if not start or started(pgid) != start:
         continue
@@ -178,6 +180,8 @@ if homes and os.path.isdir("/proc"):
     for pid in os.listdir("/proc"):
         if pid.isdigit() and int(pid) != me:
             kill_with_home(int(pid), homes)
+for folder in folders:
+    shutil.rmtree(folder, ignore_errors=True)
 """
 _watchdog = None
 _watchdog_lock = threading.Lock()
@@ -253,6 +257,11 @@ def reap_home_on_exit(root):
     _tell_watchdog(f"h {root}")
 
 
+def remove_on_exit(folder):
+    """Remove this folder, which this run made, when the run ends, even killed, if it's still there."""
+    _tell_watchdog(f"d {folder}")
+
+
 class Home:
     """A scratch HOME with its own config and state folders, and the command lines to run
     each tool in it. The real ~/.config/beam is never read. Whatever still runs with this
@@ -262,6 +271,7 @@ class Home:
         self.tmp = tempfile.TemporaryDirectory(prefix="beam-contract-")
         self.root = pathlib.Path(self.tmp.name)
         reap_home_on_exit(self.root)
+        remove_on_exit(self.root)
         self.config = self.root / "config" / "beam" / "config"
         self.config.parent.mkdir(parents=True)
         self.bin = self.root / "bin"

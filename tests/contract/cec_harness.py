@@ -8,8 +8,8 @@ two ways, so the tests run the real bash `beam`, beam-core beside it, in both:
 
   BEAM_IMPL=go                    beam hands the command to the Go beam (beam-core beam)
   BEAM_IMPL=python (the default)  beam keeps it (BEAM_NO_CORE=1), as it does a scene's lines,
-                                  beam setup's check and what a linked speaker shares, and has
-                                  beam-core do the TV's half (beam-core tv)
+                                  and beam setup's check, and has beam-core do the TV's half
+                                  (beam-core tv)
 
 Either needs beam-core: $BEAM_CORE, or built here with Go. A cectv on the PATH is a tripwire:
 anything that still ran one is noted, and fails.
