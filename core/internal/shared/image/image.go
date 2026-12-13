@@ -181,7 +181,7 @@ func FromRGB(w, h int, rgb []byte) *Shot { return &Shot{W: w, H: h, RGB: rgb} }
 // other file isn't.
 func BlackPNG(data []byte) bool {
 	cfg, err := png.DecodeConfig(bytes.NewReader(data))
-	if err != nil || len(data) < 26 {
+	if err != nil { // (else it has its whole header, and a size above 0)
 		return false
 	}
 	w, h, bpp := cfg.Width, cfg.Height, 0
@@ -191,7 +191,7 @@ func BlackPNG(data []byte) bool {
 	case depth == 8 && colour == 6:
 		bpp = 4
 	}
-	if bpp == 0 || w <= 0 || h <= 0 || w > maxPixels/h {
+	if bpp == 0 || w > maxPixels/h {
 		return false
 	}
 	var idat []io.Reader

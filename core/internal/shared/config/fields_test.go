@@ -112,3 +112,31 @@ func TestFlagOn(t *testing.T) {
 		}
 	}
 }
+
+// A config that isn't text is an error, and nothing changes.
+func TestSetTVFieldsNotText(t *testing.T) {
+	root := t.TempDir()
+	conf, state := filepath.Join(root, "config", "beam"), filepath.Join(root, "state", "beam")
+	t.Setenv("HOME", root)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(root, "config"))
+	t.Setenv("XDG_STATE_HOME", filepath.Join(root, "state"))
+	t.Setenv("BEAM_TV", "")
+	os.MkdirAll(conf, 0o755)
+	os.MkdirAll(state, 0o755)
+	os.WriteFile(filepath.Join(state, "migrated"), nil, 0o644)
+	const line = "BEAM_TV=den\nBEAM_TV_den=\"androidtv 192.0.2.5\"\n"
+	for _, texts := range [][2]string{{line + "#\xff\n", ""}, {line, "#\xff\n"}} {
+		files := [2]string{filepath.Join(conf, "config"), filepath.Join(state, "learned")}
+		for i, f := range files {
+			os.WriteFile(f, []byte(texts[i]), 0o644)
+		}
+		if err := SetTVFields("androidtv", "den", "", Field{"adb", "1"}); err == nil {
+			t.Errorf("%q: no error", texts)
+		}
+		for i, f := range files {
+			if b, _ := os.ReadFile(f); string(b) != texts[i] {
+				t.Errorf("%q: %s is now %q", texts, f, b)
+			}
+		}
+	}
+}
