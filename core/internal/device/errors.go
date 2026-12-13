@@ -1,6 +1,9 @@
 package device
 
-import "errors"
+import (
+	"errors"
+	"fmt"
+)
 
 // The kinds of failure every driver reports. errors.Is(err, ErrOff) and so on work on an
 // *Error of that kind.
@@ -10,7 +13,13 @@ var (
 	ErrNoAnswer    = errors.New("the TV didn't answer")
 	ErrRefused     = errors.New("the TV refused")
 	ErrNotPaired   = errors.New("not paired with the TV")
-	ErrCantDo      = errors.New("the TV can't do that")
+	// ErrCantDo is a TV that can't do it now, for a reason the user can fix (no MAC
+	// address saved yet, no such media control): said in the kind's voice, exit 1.
+	ErrCantDo = errors.New("the TV can't do that")
+	// ErrUnsupported is a kind of TV that can't do it at all (Samsung can't list its
+	// inputs): beam says "beam: the <tv> (<kind>) can't <thing>", exit 2, for every kind.
+	// Make one with Unsupported.
+	ErrUnsupported = errors.New("the TV can't do that at all")
 )
 
 // Error is a driver's failure: its kind (one of the Err values above), what to tell the
@@ -42,12 +51,29 @@ func Errorf(kind error, msg string) *Error { return &Error{Kind: kind, Msg: msg}
 // Wrap is err as an Error of this kind, saying msg ("" says err's own message).
 func Wrap(kind error, msg string, err error) *Error { return &Error{Kind: kind, Msg: msg, Err: err} }
 
+// Unsupported is an Error of kind ErrUnsupported: the TV can't <what> ("list its apps"),
+// said "can't <what>".
+func Unsupported(what string) *Error { return &Error{Kind: ErrUnsupported, Msg: "can't " + what} }
+
 // KindOf is the kind of err (ErrOff, ...), or nil when it isn't one of them.
 func KindOf(err error) error {
-	for _, k := range []error{ErrOff, ErrUnreachable, ErrNoAnswer, ErrRefused, ErrNotPaired, ErrCantDo} {
+	for _, k := range []error{ErrOff, ErrUnreachable, ErrNoAnswer, ErrRefused, ErrNotPaired, ErrCantDo, ErrUnsupported} {
 		if errors.Is(err, k) {
 			return k
 		}
 	}
 	return nil
 }
+
+// ToolError is a failure said in another tool's voice: what the kind's Python tool ran and
+// let speak for itself (samsungtv ran dlna for the volume, whose "dlna: ..." came through
+// as it was). beam says "<Tool>: <Err>", exit 1, whatever the kind's own voice. It goes
+// when the voices do (every driver in Go, one wording for every TV).
+type ToolError struct {
+	Tool string
+	Err  error
+}
+
+func (e *ToolError) Error() string { return fmt.Sprintf("%s: %v", e.Tool, e.Err) }
+
+func (e *ToolError) Unwrap() error { return e.Err }

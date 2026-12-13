@@ -44,12 +44,12 @@ func (c *command) valueArg(args []string, usage string) (string, int) {
 
 // open is beam open <url> | --stdin: a link in the TV's web browser.
 func (c *command) open(ctx context.Context, args []string) int {
-	s, ok := c.connect(ctx, c.stderr)
-	if !ok {
-		return 1
+	s, code := c.connect(ctx, c.stderr)
+	if code != 0 {
+		return code
 	}
 	defer s.Close()
-	target, code := c.valueArg(args, "usage: lgtv open <url> | --stdin")
+	target, code := c.valueArg(args, c.voice().usage("open"))
 	if code != 0 {
 		return code
 	}
@@ -63,19 +63,21 @@ func (c *command) open(ctx context.Context, args []string) int {
 	return 0
 }
 
-// noKeyboard is what beam type warns of when the TV's keyboard isn't open: it types all
-// the same, as some apps take it without showing that keyboard.
-const noKeyboard = "the TV's system keyboard isn't open. Apps like Plex, YouTube, Prime Video and Shahid draw " +
-	"their own letter grid, which only takes arrow keys; typing reaches the grey " +
-	"webOS keyboard (Web Browser, home search, some apps). For Plex, Prime Video " +
-	"and Shahid use: lgtv gridtype <text>; for YouTube: lgtv ytsearch / lgtv youtube."
+// noKeyboard is what beam type warns of when the TV's keyboard isn't open, naming the
+// kind's tool: it types all the same, as some apps take it without showing that keyboard.
+func noKeyboard(tool string) string {
+	return "the TV's system keyboard isn't open. Apps like Plex, YouTube, Prime Video and Shahid draw " +
+		"their own letter grid, which only takes arrow keys; typing reaches the grey " +
+		"webOS keyboard (Web Browser, home search, some apps). For Plex, Prime Video " +
+		"and Shahid use: " + tool + " gridtype <text>; for YouTube: " + tool + " ytsearch / " + tool + " youtube."
+}
 
 // typeText is beam type [--enter] <text> | --stdin: type into the TV's keyboard, then
 // press Enter with --enter. --stdin takes the text from stdin as it comes, spaces and all.
 func (c *command) typeText(ctx context.Context, args []string) int {
-	s, ok := c.connect(ctx, c.stderr)
-	if !ok {
-		return 1
+	s, code := c.connect(ctx, c.stderr)
+	if code != 0 {
+		return code
 	}
 	defer s.Close()
 	enter := false
@@ -87,7 +89,7 @@ func (c *command) typeText(ctx context.Context, args []string) int {
 			words = append(words, a)
 		}
 	}
-	usage := "usage: lgtv type [--enter] <text> | --stdin   (with the TV's keyboard open)"
+	usage := c.voice().usage("type")
 	text := strings.Join(words, " ")
 	if slices.Contains(words, "--stdin") {
 		if len(words) != 1 {
@@ -111,7 +113,7 @@ func (c *command) typeText(ctx context.Context, args []string) int {
 			return c.gone("type", err)
 		}
 		if !open {
-			fmt.Fprintf(c.stderr, "%s: warning: %s\n", tool, noKeyboard)
+			c.voice().say(c.stderr, "warning: "+noKeyboard(c.voice().tool))
 		}
 	}
 	if err := t.Type(ctx, text, enter); err != nil {
@@ -123,13 +125,13 @@ func (c *command) typeText(ctx context.Context, args []string) int {
 // gridType is beam gridtype [--replace] <text>: type on the letter grid of the app on
 // screen (Plex, Prime Video, Shahid), its search open; --replace clears the box first.
 func (c *command) gridType(ctx context.Context, args []string) int {
-	s, ok := c.connect(ctx, c.stderr)
-	if !ok {
-		return 1
+	s, code := c.connect(ctx, c.stderr)
+	if code != 0 {
+		return code
 	}
 	defer s.Close()
 	if len(args) == 0 {
-		return c.usage("usage: lgtv gridtype [--replace] <text>   (Plex, Prime Video or Shahid, search open)")
+		return c.usage(c.voice().usage("gridtype"))
 	}
 	replace := args[0] == "--replace"
 	if replace {
@@ -232,9 +234,9 @@ func isJPEG(data []byte) bool {
 // TV's own JPEG), by default in the pictures folder as tv-<time>.png; - writes a PNG to
 // stdout.
 func (c *command) shot(ctx context.Context, args []string) int {
-	s, ok := c.connect(ctx, c.stderr)
-	if !ok {
-		return 1
+	s, code := c.connect(ctx, c.stderr)
+	if code != 0 {
+		return code
 	}
 	defer s.Close()
 	toStdout := len(args) > 0 && args[0] == "-"
@@ -244,7 +246,7 @@ func (c *command) shot(ctx context.Context, args []string) int {
 		switch py.Lower(py.Suffix(out)) {
 		case ".png", ".jpg", ".jpeg":
 		default:
-			return c.usage("lgtv shot saves a .png or a .jpg")
+			return c.usage(c.voice().tool + " shot saves a .png or a .jpg")
 		}
 	}
 	sh, ok := s.(device.Screenshotter)
@@ -270,13 +272,11 @@ func (c *command) shot(ctx context.Context, args []string) int {
 		data, err = img.Encode("png")
 	}
 	if err != nil {
-		c.say(err)
-		return 1
+		return c.say(err)
 	}
 	if toStdout {
 		if _, err := c.stdout.Write(data); err != nil {
-			c.say(err)
-			return 1
+			return c.say(err)
 		}
 		return 0
 	}
@@ -305,16 +305,16 @@ func peekViewer(sock string) []string {
 // (1 by default, 0.3 at least). It runs until the window closes (exit 0) or Ctrl+C or
 // SIGTERM (130), and closes mpv either way.
 func (c *command) peek(ctx context.Context, args []string) int {
-	s, ok := c.connect(ctx, c.stderr)
-	if !ok {
-		return 1
+	s, code := c.connect(ctx, c.stderr)
+	if code != 0 {
+		return code
 	}
 	defer s.Close()
 	every := time.Second
 	if len(args) > 0 {
 		f, ok := py.ParseFloat(args[0])
 		if !ok {
-			return c.usage("usage: lgtv peek [seconds between frames]")
+			return c.usage(c.voice().usage("peek"))
 		}
 		every = peekEvery(f)
 	}
@@ -328,7 +328,7 @@ func (c *command) peek(ctx context.Context, args []string) int {
 	}
 	ctx, stop := untilSignal(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	code, err := c.peekIn(ctx, sh, mpv, every)
+	code, err = c.peekIn(ctx, sh, mpv, every)
 	switch {
 	case ctx.Err() != nil:
 		return 130

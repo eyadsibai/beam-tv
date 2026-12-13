@@ -33,6 +33,7 @@ type Server struct {
 	mu     sync.Mutex
 	got    []string
 	onText func(c *Conn, text string)
+	onOpen func(c *Conn, r *http.Request)
 	Stall  int
 	Deaf   bool
 	quit   chan struct{}
@@ -106,7 +107,7 @@ func readFrame(br *bufio.Reader) (op byte, payload []byte, err error) {
 	return
 }
 
-// Handler is the server's handler, to serve from a server of the test's own (TLS, say).
+// handler is the server's handler.
 func (s *Server) handler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
@@ -132,6 +133,9 @@ func (s *Server) handler() http.Handler {
 			return
 		}
 		c := &Conn{conn: conn}
+		if s.onOpen != nil {
+			s.onOpen(c, r)
+		}
 		for {
 			op, payload, err := readFrame(brw.Reader)
 			if err != nil {
@@ -177,6 +181,16 @@ func NewTLS(t testing.TB, onText func(c *Conn, text string)) *Server {
 		s.Close()
 	})
 	return s
+}
+
+// Handler is a server to mount in a server of the test's own (a TLS one that serves REST
+// beside it, say): its *Server (for Messages, Stall, Deaf) and the handler. open, when not
+// nil, is called once each connection is in, before any message: a server that speaks
+// first (a Samsung TV says whether the connection's in) does it there.
+func Handler(t testing.TB, open func(c *Conn, r *http.Request), onText func(c *Conn, text string)) (*Server, http.Handler) {
+	s := &Server{onText: onText, onOpen: open, quit: make(chan struct{})}
+	t.Cleanup(func() { close(s.quit) })
+	return s, s.handler()
 }
 
 // WSURL is the server's ws:// or wss:// address.

@@ -7,11 +7,11 @@ beam reaches a Samsung TV through .local/bin/samsungtv today. The tests run the 
   BEAM_IMPL=python (the default)  the bash beam with BEAM_NO_CORE=1, which runs samsungtv
   BEAM_IMPL=go                    the bash beam with beam-core beside it; a samsungtv on
                                   the PATH notes each run, so a Go beam that hands a Samsung
-                                  command back to bash can't pass. Until beam-core has a
-                                  samsung driver (Go core phase 3, #98: SAMSUNG_DRIVER below,
-                                  which part 3 sets) the tests skip, saying so (not a failure,
-                                  even under BEAM_CONTRACT_STRICT: there is nothing to test
-                                  yet), and HandedBack checks every command goes back to bash
+                                  command back to bash can't pass. beam-core's samsung driver
+                                  (Go core phase 3, #98: SAMSUNG_DRIVER below) does the core
+                                  commands (GO_COMMANDS); until part 4 (SAMSUNG_REST) the rest
+                                  must still go back to bash, so for those it's the other way
+                                  round: a run that didn't hand them back fails
 
 The simulator (tests/sim/samsungtv_sim.py) serves on the fixed ports a real TV uses (8001
 and 8002 for the remote API, 9197 for DLNA and its /_sim/ endpoints) and answers SSDP on
@@ -52,7 +52,15 @@ GO = harness.IMPL == "go"
 # Whether beam-core has a samsung driver. An explicit switch, not a probe, so a driver that
 # starts handing commands back fails the tests instead of quietly skipping them: part 3 of
 # #98 sets it to True, and from then on every samsungtv run under BEAM_IMPL=go is a failure.
-SAMSUNG_DRIVER = False
+SAMSUNG_DRIVER = True
+# Whether it does the rest too (youtube, open, the media keys, remote, pair and what Samsung
+# can't do): part 4 of #98 sets it. Until then only GO_COMMANDS are Go's.
+SAMSUNG_REST = False
+# The commands the driver does from part 3 on (and `beam tv on|off`)
+GO_COMMANDS = {"status", "on", "off", "vol", "volume", "mute", "unmute", "key", "input", "app", "apps"}
+# The bash beam's own command words: a first word that isn't one may name a TV
+BEAM_WORDS = GO_COMMANDS | {"tv", "pipe", "remote", "close", "notify", "open", "type", "gridtype", "shot", "peek",
+                            "play", "pause", "stop", "ff", "rew", "pair", "youtube", "cast", "screen"}
 TCP_PORTS = (8001, 8002, 9197)   # the remote API (ws/REST, wss/REST), DLNA and /_sim/
 MAC = "02:00:00:00:00:30"        # the simulator's wifiMac
 NAME, MODEL = "[TV] Samsung Q60 Series (55)", "QE55Q60AAUXXU"
@@ -222,6 +230,20 @@ def release_sim():
         _sim = None
 
 
+def in_go(args):
+    """Whether the Go beam does `beam <args>` on a Samsung TV (the rest it hands back)."""
+    if SAMSUNG_REST:
+        return True
+    words = list(map(str, args))
+    while words and words[0] in ("-t", "--tv") or words and words[0].startswith("--tv="):
+        words = words[2:] if words[0] in ("-t", "--tv") else words[1:]
+    if len(words) > 1 and words[0] not in BEAM_WORDS:   # a TV's name, or the start of one
+        words = words[1:]
+    if words[:1] == ["tv"]:
+        return words[1:2] in (["on"], ["off"])
+    return bool(words) and words[0] in GO_COMMANDS
+
+
 class BeamHome(harness.Home):
     """A scratch HOME with beam installed in it (beam-core beside it with BEAM_IMPL=go), whose
     config's only TV is the simulator, and a samsungtv on its PATH that notes each run, then
@@ -301,8 +323,8 @@ class BeamTestCase(unittest.TestCase):
         if GO and not cls.hands_back and not SAMSUNG_DRIVER:
             raise unittest.SkipTest("beam-core has no samsung driver yet: it hands Samsung TVs back to the bash "
                                     "beam (Go core phase 3, #98; the HandedBack tests check that)")
-        if GO and cls.hands_back and SAMSUNG_DRIVER:
-            raise unittest.SkipTest("beam-core has a samsung driver: nothing is handed back")
+        if GO and cls.hands_back and SAMSUNG_REST:
+            raise unittest.SkipTest("beam-core's samsung driver does every command: nothing is handed back")
         python_samsungtv()
         if not shutil.which("jq"):
             skip_or_fail("beam needs jq")
@@ -339,17 +361,24 @@ class BeamTestCase(unittest.TestCase):
             self.assertRegex(p.stderr, err, what)
         else:
             self.assertEqual(p.stderr, err, what)
-        if GO and not self.hands_back:   # the Go beam did it: the Python samsungtv never ran
-            self.assertEqual(self.home.samsungtv_runs(), [], f"{what} ran the Python samsungtv")
+        if GO and not self.hands_back:
+            if in_go(args):   # the Go beam did it: the Python samsungtv never ran
+                self.assertEqual(self.home.samsungtv_runs(), [], f"{what} ran the Python samsungtv")
+            else:   # not Go's yet: handed back to bash, which ran samsungtv
+                self.assertTrue(self.home.samsungtv_runs(), f"{what} wasn't handed back to samsungtv")
 
     def ok(self, *args, out=b"", err=b"", **kw):
         """beam <args> exits 0 and prints exactly out and err (either may be a pattern)."""
+        # check looks at what this run ran, and only this run: a test's earlier commands (beam
+        # tv pair, still the Python one) aren't this command's
+        self.home.runs_log.unlink(missing_ok=True)
         p = self.beam(*args, **kw)
         self.check(p, 0, out, err, args)
         return p
 
     def fails(self, *args, err, out=b"", code=1, **kw):
         """beam <args> exits code (1), prints out (nothing by default) and says exactly err."""
+        self.home.runs_log.unlink(missing_ok=True)   # this run's alone, as in ok
         p = self.beam(*args, **kw)
         self.check(p, code, out, err, args)
         return p
