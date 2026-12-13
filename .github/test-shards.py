@@ -43,6 +43,7 @@ UNIT_LINUX = {
     "test_library": 6, "test_links": 5, "test_log": 38, "test_mcp": 13, "test_no_discovery": 6,
     "test_screensetup": 12, "test_sleep": 18, "test_sonos": 9, "test_speaker": 40, "test_stdin": 21,
     "test_tv_emulator": 7, "test_web": 8,
+    "contract.test_screen": 120, "contract.test_screen_tv": 20,
 }
 UNIT_MACOS = {
     "contract.test_beam_speakers": 75, "contract.test_config": 39, "contract.test_dlna": 239,
