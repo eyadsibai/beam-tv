@@ -431,7 +431,7 @@ class Interrupted(BeamTestCase):
                                 stderr=subprocess.PIPE, env=env, cwd=self.home.root, start_new_session=True)
         try:
             end = time.monotonic() + 20
-            while not any(x.startswith(hung) for x in self.home.sent()):
+            while not (any(x.startswith(hung) for x in self.home.sent()) if hung else self.home.argvs()):
                 if time.monotonic() > end or proc.poll() is not None:
                     self.fail(f"beam {' '.join(args)} never reached {hung!r}: {self.home.entries()}")
                 time.sleep(0.05)
@@ -454,6 +454,7 @@ class Interrupted(BeamTestCase):
         while self.home.signals() != [2] and time.monotonic() < end:
             time.sleep(0.05)
         self.assertEqual(self.home.signals(), [2])
+        return proc.returncode
 
     def test_a_key_the_bus_never_answers(self):
         self.interrupt("key", "up", hung="tx 40:44:01", env={"CEC_STUB_HANG": "tx"})
@@ -470,6 +471,13 @@ class Interrupted(BeamTestCase):
     def test_sigterm(self):
         # A SIGTERM to beam alone stops cec-client too (cectv left it running)
         self.interrupt("key", "up", hung="tx 40:44:01", env={"CEC_STUB_HANG": "tx"}, sig=signal.SIGTERM, group=False)
+
+    def test_beam_adapters(self):
+        for sig in (signal.SIGINT, signal.SIGTERM):
+            with self.subTest(sig=sig):
+                self.home.reset()
+                code = self.interrupt("adapters", hung=None, env={"CEC_STUB_HANG": "list"}, sig=sig)
+                self.assertEqual(code, 128 + sig)   # with BEAM_NO_CORE=1 too: beam becomes beam-core
 
     def test_vol_n_mid_steps(self):
         self.interrupt("vol", "40", hung="volup", env={**AUDIO_20, "CEC_STUB_HANG": "volup"})

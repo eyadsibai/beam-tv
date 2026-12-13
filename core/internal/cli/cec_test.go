@@ -49,6 +49,12 @@ func TestWhereATVWorksComesFirst(t *testing.T) {
 			t.Errorf("%s: out %q", c.verb, out.String())
 		}
 	}
+	// beam status says it itself, with the rest of its lines, and exits 0
+	t.Setenv("PATH", t.TempDir())
+	cmd := &command{beam: &beam{stdout: &bytes.Buffer{}, stderr: &bytes.Buffer{}}, kind: "cec", drv: notHere{cec}}
+	if code := cmd.dispatch(context.Background(), opStatus, nil, nil, "status", true); code != 0 {
+		t.Errorf("beam status: exit %d", code)
+	}
 	// A TV that does work here: the refusals by name
 	for verb, want := range map[string]string{"app": "can't open apps\n", "dance": "unknown command 'dance'; see: beam tv --help\n"} {
 		var errOut bytes.Buffer
@@ -56,6 +62,27 @@ func TestWhereATVWorksComesFirst(t *testing.T) {
 		if code := cmd.dispatch(context.Background(), opNone, nil, nil, verb, true); code == 0 || !strings.HasSuffix(errOut.String(), want) {
 			t.Errorf("%s: exit %d, %q", verb, code, errOut.String())
 		}
+	}
+}
+
+// beam-core tv does the TV's half for the kinds with no tool left, and an LG TV's when none
+// is set up, as the bash beam takes it.
+func TestTVHalfKinds(t *testing.T) {
+	half := func(config string, args ...string) (int, string, string) {
+		sandbox(t, config)
+		var out, errOut bytes.Buffer
+		b := &beam{argv: args, stdout: &out, stderr: &errOut}
+		return b.tvHalf(context.Background(), args), out.String(), errOut.String()
+	}
+	if code, out, err := half("BEAM_TV_den=\"samsung 127.250.250.250\"\n", "--help"); code != 2 || out != "" ||
+		err != "beam: den is a samsung TV; beam-core tv has LG and HDMI-CEC TVs only\n" {
+		t.Errorf("samsung: exit %d, %q, %q", code, out, err)
+	}
+	if code, out, err := half("BEAM_TV_den=\"cec auto\"\n", "--help"); code != 0 || !strings.Contains(out, "over HDMI-CEC") {
+		t.Errorf("cec: exit %d, %q, %q", code, out, err)
+	}
+	if code, out, err := half("", "--help"); code != 0 || out == "" || strings.Contains(out, "over HDMI-CEC") {
+		t.Errorf("none set up: exit %d, %q, %q", code, out, err)
 	}
 }
 

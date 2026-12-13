@@ -202,7 +202,7 @@ elif [[ -z ${BEAM_NO_CORE:-} ]] && core_ready; then
     done
     case "${1:-}" in
       status|on|off|vol|volume|mute|unmute|pipe|remote|app|close|input|key|notify) return 0 ;;
-      open|type|gridtype|shot|peek|play|pause|stop|ff|rew|pair|devmode|youtube|sonos|adapters) return 0 ;;
+      open|type|gridtype|shot|peek|play|pause|stop|ff|rew|pair|devmode|youtube|sonos) return 0 ;;
       # beam tv [<command>]: on and off, for any TV; the rest when the config has a TV Go does it for
       tv) [[ ${2:-} == @(on|off) ]] || go_tv_set_up "${2:-}" ;;
       apps) shift; [[ " $* " == *" --all "* ]] ;;   # beam apps --all; plain beam apps stays here
@@ -637,7 +637,7 @@ if [[ ${1:-} == doctor ]]; then
   BEAM_CORE_BIN="$CORE" BEAM_CORE_API="$BEAM_CORE_API" "$PYTHON" -B "$SHARE/doctor.py" "$@"
   exit
 fi
-# beam adapters needs no config either (here with BEAM_NO_CORE=1, or no beam-core to run it).
+# beam adapters needs no config either; it's beam-core's alone, with BEAM_NO_CORE=1 too.
 # A beam-core from before it hands it back, and would each time
 if [[ ${1:-} == adapters ]]; then
   shift
