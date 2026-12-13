@@ -17,7 +17,7 @@ type voice struct {
 	// tool is the Python tool whose words beam keeps: every message is "<tool>: ...".
 	tool string
 	// command is how its hints and usage lines name the command, when that isn't the tool:
-	// "beam tv" for an LG TV, whose Python lgtv is gone.
+	// "beam tv" for an LG or Samsung TV, whose Python tools are gone.
 	command string
 	// failedAs says how a request the TV refused or didn't answer reads: true is
 	// "<tool>: <command> failed: <why>" (lgtv), false the driver's sentence alone,
@@ -72,6 +72,8 @@ type voice struct {
 	// command), exit 1: cectv's "app isn't available over HDMI-CEC (...)".
 	cant     []string
 	cantSays string
+	// help is beam tv --help (and beam tv alone) for the kind; "" is an LG TV's (tvHelpText).
+	help string
 }
 
 // usages are what each command takes, as its usage line says after "usage: <tool> ".
@@ -92,7 +94,7 @@ var usages = map[string]string{
 // Python tool) speaks as beam, with the shared usages and "<command> failed: ...".
 var voices = map[string]voice{
 	"lg": {tool: "lgtv", command: "beam tv", failedAs: true},
-	"samsung": {tool: "samsungtv", plainVolume: true, usages: map[string]string{
+	"samsung": {tool: "samsungtv", command: "beam tv", plainVolume: true, help: samsungHelp, usages: map[string]string{
 		"key":   "key UP|DOWN|ENTER|RETURN|HOME|... (several allowed)",
 		"input": "input [N]   (N = HDMI number)",
 	}},

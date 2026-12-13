@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 )
 
 // beam pair: pair with the TV again, as samsungtv pair did.
@@ -40,10 +41,46 @@ func (d *Driver) Pair(ctx context.Context, out io.Writer) (string, error) {
 		return "", err
 	}
 	d.remember(in.dev)
+	return pairedLine(paired), nil
+}
+
+func pairedLine(paired bool) string {
 	if paired {
-		return "paired.", nil
+		return "paired."
 	}
-	return "connected (this TV didn't issue a token).", nil
+	return "connected (this TV didn't issue a token)."
+}
+
+// PairAt pairs with the TV at addr, whichever TV d is (device.AddressPairer), as samsungtv
+// pair <ip> did: one that says it's on, whose token goes in the file of the name it has in
+// the config, or will have. Only once it has paired is it added to the config (or found
+// there) and made the current TV, so a pairing that fails leaves the config as it was.
+func (d *Driver) PairAt(ctx context.Context, addr string, out io.Writer) (string, error) {
+	if override() != "" {
+		return "", device.Errorf(device.ErrCantDo, "SAMSUNGTV_HOST and an address to pair both name a TV; "+
+			"unset SAMSUNGTV_HOST, or run beam pair without an address")
+	}
+	d.tighten()
+	in, ok := d.deviceInfo(ctx, addr, 3*time.Second)
+	if !ok || !in.described || !poweredOn(in.dev) {
+		return "", device.Errorf(device.ErrUnreachable, addr+" doesn't look like a Samsung TV that's on")
+	}
+	name, err := config.NameFor("samsung", addr)
+	if err != nil {
+		return "", device.Errorf(device.ErrCantDo, err.Error())
+	}
+	at := *d
+	at.name, at.host = name, addr
+	paired, err := at.pairInto(ctx, at.mainToken(), out)
+	if err != nil {
+		return "", err
+	}
+	if name, err = config.AdoptTV("samsung", addr); err != nil {
+		return "", device.Errorf(device.ErrCantDo, "can't save the TV in Beam's settings: "+osText(err))
+	}
+	os.Setenv("BEAM_TV", name) // the TV this run, and remember, work on
+	at.remember(in.dev)
+	return pairedLine(paired), nil
 }
 
 // pairInto pairs, saving the token the TV issues to token: true if it issued one (false:
