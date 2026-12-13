@@ -299,6 +299,7 @@ func TestHTTP(t *testing.T) {
 		{"not HTTP, as long as a line may be", strings.Repeat("x", 65534) + "\r\n", device.ErrNoAnswer, cant + strings.Repeat("x", 200)},
 		{"not a status", "HTTP/1.1 abc\r\n\r\n", device.ErrNoAnswer, cant + "HTTP/1.1 abc"},
 		// Go's own words here would quote the speaker
+		{"a length that isn't one", "HTTP/1.1 200 OK\r\nContent-Length: secret\r\n\r\n" + body, device.ErrBadReply, odd},
 		{"an endless header", "HTTP/1.1 200 OK\r\nX: " + strings.Repeat("x", 70000), device.ErrBadReply, odd},
 		{"a chunk cut short after a whole answer", "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nff\r\n" + body, device.ErrBadReply, odd},
 		{"a bad header", "HTTP/1.1 200 OK\r\nsecret \x1b[2J\r\n\r\n" + body, device.ErrBadReply, odd},

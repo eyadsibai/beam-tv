@@ -105,7 +105,7 @@ func TestJSONObject(t *testing.T) {
 			t.Errorf("%q: %v", in, o)
 		}
 	}
-	for _, in := range []string{"", "[]", "null", "{", `{"a": 1} x`, "{\"a\": \"\xff\"}"} {
+	for _, in := range []string{"", "[]", "null", "{", `{"a": 1} x`, `{"a": NaN}`, `{"a": Infinity}`, "{\x00\"\x00a\x00\"\x00:\x001\x00}\x00", "{\"a\": \"\xff\"}"} {
 		if o := JSONObject([]byte(in)); o != nil {
 			t.Errorf("%q: %v", in, o)
 		}
