@@ -121,8 +121,7 @@ func runSettings(ctx context.Context, files, without, env []string, in io.Reader
 	cmd.ExtraFiles = []*os.File{w}
 	cmd.WaitDelay = time.Second // something the config left running may hold its output open
 	for _, kv := range env {
-		k, _, _ := strings.Cut(kv, "=")
-		if k != "BASH_ENV" && !slices.Contains(without, k) {
+		if !strings.HasPrefix(kv, "BASH_ENV=") {
 			cmd.Env = append(cmd.Env, kv)
 		}
 	}
