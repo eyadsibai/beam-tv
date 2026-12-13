@@ -349,12 +349,18 @@ func TestRealFFmpeg(t *testing.T) {
 
 // The relay reads the web only, so a link, and what yt-dlp finds for it, is there or nowhere.
 func TestOnlyLinksToTheWeb(t *testing.T) {
+	for _, s := range []string{"http://c/\r\nX: 1", "http://c/\n", "http://c/\r"} {
+		if IsURL(s) {
+			t.Errorf("%q is a link", s)
+		}
+	}
 	for _, c := range []struct{ link, found, want string }{
 		{"https://example.com/v", `{"title": "x", "url": "HTTPS://cdn.example/v"}`, ""},
 		{"https://example.com/v", `{"title": "x", "url": "file:///etc/passwd"}`, "the link's video isn't at a web address"},
 		{"https://example.com/v", `{"title": "x", "requested_formats": [{"url": "https://cdn.example/v"}, {"url": "rtmp://cdn.example/a"}]}`, "the link's video isn't at a web address"},
 		{"https://example.com/v", `{"title": "x", "url": "/etc/passwd"}`, "the link's video isn't at a web address"},
 		{"file:///etc/passwd", "", "a link starts with http:// or https://"},
+		{"https://example.com/v", `{"title": "x", "url": "https://c/\r\nX-Evil: 1"}`, "the link's video isn't at a web address"},
 		{"# a comment, to yt-dlp", "", "a link starts with http:// or https://"},
 	} {
 		_, ran := tools(t, map[string]string{"yt-dlp": "echo '" + c.found + "'"})
