@@ -29,6 +29,10 @@ ways a TV goes wrong:
 - "pairing": "timeout": nobody answers the prompt, and the TV says ms.channel.timeOut;
 - "issue_token": false (--no-token): an older TV that lets a client in once the prompt is
   accepted but issues no token; it remembers the client by name, so it asks only once;
+- "refusal": {"event": ..., ...}: what the TV says instead of letting a client in, as sent
+  ("": as usual), "reason": "...": the remote channel's handshake is refused with 403 and
+  this reason, "fault": "...": DLNA volume requests fail, saying this: for a TV that repeats
+  the token it was sent in any of them;
 - "next_token": "12345678": the token the next pairing gets, so a test can look for it;
 - "garbled": "text" or "no_device": the REST device info is not JSON, or JSON without a
   "device" (null: answers normally again);
@@ -92,6 +96,7 @@ class SamsungTV:
         self.allowed = set()            # the names a TV that issues no token has let in
         self.next_token = ""            # the token the next pairing gets ("": a random one)
         self.garbled = None             # "text" | "no_device": the REST device info isn't one
+        self.refusal = self.reason = self.fault = ""   # what it says instead of doing as asked
         self.silent = []                # "ws", "rest": takes the request and never answers
         self.eden_update = True         # ed.edenTV.update right after the connect, as TVs send
         self.key_times, self.app_probes = [], []
@@ -128,7 +133,7 @@ class SamsungTV:
         if "apps" in changes:
             self.apps = APPS if changes["apps"] is None else [tuple(a) for a in changes["apps"]]
         for k in ("pairing", "volume", "muted", "app", "list_apps", "issue_token", "next_token", "garbled", "silent",
-                  "eden_update", "noise"):
+                  "eden_update", "noise", "refusal", "reason", "fault"):
             if k in changes:
                 setattr(self, k, changes[k])
         if changes.get("power") == "standby":
@@ -207,6 +212,8 @@ class SamsungTV:
             raise web.HTTPNotFound()
         if self.power != "on":
             raise web.HTTPServiceUnavailable()  # in standby only REST answers
+        if self.reason:
+            return web.Response(status=403, reason=self.reason)
         ws = web.WebSocketResponse()
         await ws.prepare(request)
         try:
@@ -216,6 +223,10 @@ class SamsungTV:
         token = request.query.get("token", "")
         self.sockets.add(ws)
         try:
+            if self.refusal:
+                await ws.send_json(self.refusal)
+                await ws.close()
+                return ws
             if "ws" in self.silent:   # takes the connection, then says nothing until the client gives up
                 async for _ in ws:
                     pass
@@ -337,6 +348,8 @@ class SamsungTV:
             return m.group(1) if m else ""
 
         out = ""
+        if self.fault:
+            return web.Response(status=500, text=envelope(f"<s:Fault>{escape(self.fault)}</s:Fault>"), content_type="text/xml")
         if action == "GetVolume":
             out = f"<CurrentVolume>{self.volume}</CurrentVolume>"
         elif action == "SetVolume" and arg("DesiredVolume").isdigit():

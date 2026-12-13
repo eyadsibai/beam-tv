@@ -19,9 +19,9 @@ class BeamTv < Formula
   depends_on "yt-dlp"
 
   def install
-    tools = %w[beam samsungtv androidtv cectv cast dlna]
+    tools = %w[beam androidtv cast dlna]
     # The same layout install.sh links: the tools find ../share/beam beside them (with
-    # chromecast.py, a uv script: uv fetches pychromecast for Google Cast when first used)
+    # chromecast.py, a uv script for Google Cast without beam-core)
     libexec.install ".local"
     bin_dir = libexec/".local/bin"
     # beam needs bash 4+ and cast Python 3.11+; macOS's own are older
@@ -30,9 +30,7 @@ class BeamTv < Formula
       s.gsub! "#!/usr/bin/env bash", "#!#{Formula["bash"].opt_bin}/bash"
       s.gsub! "${BEAM_PYTHON:-python3}", "${BEAM_PYTHON:-#{python}}"
     end
-    %w[cast cectv].each do |t|
-      inreplace bin_dir/t, "#!/usr/bin/env python3", "#!#{python}"
-    end
+    inreplace bin_dir/"cast", "#!/usr/bin/env python3", "#!#{python}"
     # dlna is a small sh script that runs the Go beam-core beside it (its Python version
     # is the fallback when there's none), and beam runs it for the commands Go has
     inreplace bin_dir/"dlna", "${BEAM_PYTHON:-python3}", "${BEAM_PYTHON:-#{python}}"
@@ -86,9 +84,9 @@ class BeamTv < Formula
     assert_match(/^Tools: .*\bbeam\b/, shell_output("#{libexec}/.local/bin/beam-core --help"))
     ENV["HOME"] = testpath
     system bin/"beam", "tvs"
-    assert_match "_beam", (bash_completion/"samsungtv").read
+    assert_match "_beam", (bash_completion/"androidtv").read
     assert_path_exists fish_completion/"beam.fish"
-    assert_path_exists libexec/".local/bin/samsungtv.lock"
+    assert_path_exists libexec/".local/bin/androidtv.lock"
     assert_path_exists libexec/".local/share/beam/mpris.py.lock"
   end
 end

@@ -114,15 +114,21 @@ func (s *session) SetVolume(ctx context.Context, ch device.VolumeChange) error {
 	if ch.Step != 0 {
 		to = level(s.c.Receiver()) + 5*ch.Step
 	}
-	to = max(0, min(100, to))
-	if _, err := s.c.SetVolume(ctx, float64(to)/100); err != nil {
+	return setVolume(ctx, s.c, max(0, min(100, to)))
+}
+
+// setVolume sets the device's volume to to (0 to 100).
+func setVolume(ctx context.Context, c *castv2.Conn, to int) error {
+	if _, err := c.SetVolume(ctx, float64(to)/100); err != nil {
 		return failed("change its volume", "set volume", err)
 	}
 	return nil
 }
 
-func (s *session) Mute(ctx context.Context, on bool) error {
-	if _, err := s.c.SetMuted(ctx, on); err != nil {
+func (s *session) Mute(ctx context.Context, on bool) error { return setMuted(ctx, s.c, on) }
+
+func setMuted(ctx context.Context, c *castv2.Conn, on bool) error {
+	if _, err := c.SetMuted(ctx, on); err != nil {
 		what := "mute"
 		if !on {
 			what = "unmute"
@@ -242,6 +248,11 @@ func (d *Driver) PlayYouTube(ctx context.Context, link string, say func(string))
 		return err
 	}
 	defer c.Close()
+	return playYouTube(ctx, c, vid)
+}
+
+// playYouTube has the YouTube app on c's device play vid.
+func playYouTube(ctx context.Context, c *castv2.Conn, vid string) error {
 	didnt := func(why string, err error) error {
 		return device.Wrap(device.ErrRefused, "the YouTube app didn't take the video ("+why+")", err)
 	}

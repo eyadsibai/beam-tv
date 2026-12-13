@@ -287,6 +287,12 @@ class Pairing(BeamTestCase):
     def test_pairing_denied_on_the_tv(self):
         self.sim.set(forget=True, pairing="deny")
         self.fails("pair", err=PROMPT + b"lgtv: pairing refused: 403 User denied access\n")
+        # An address names another TV: never this one paired instead
+        prompts = self.sim.state()["prompts"]
+        for args in (("pair", "127.0.0.9"), ("tv", "pair", "127.0.0.9")):
+            self.fails(*args, code=2, err=b"beam: beam pair takes no address for the living (lg); to set up the TV at "
+                                          b"an address: beam setup <ip>\n")
+        self.assertEqual(self.sim.state()["prompts"], prompts)
         self.sim.set(pairing="accept")
         self.ok("pair", out=b"paired.\n", err=PROMPT)
 

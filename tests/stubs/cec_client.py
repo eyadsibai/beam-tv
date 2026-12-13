@@ -1,5 +1,5 @@
-"""A stand-in for libcec's cec-client, for the cectv tests. It never touches a bus.
-The tests run it as `cec-client` through a small wrapper (tests/test_cectv.py's Sandbox).
+"""A stand-in for libcec's cec-client, for the HDMI-CEC tests. It never touches a bus.
+The tests run it as `cec-client` through a small wrapper (tests/contract/cec_harness.py's BeamHome).
 
 It prints what the real one prints, copied from libcec's src/cec-client/cec-client.cpp
 (https://github.com/Pulse-Eight/libcec/blob/master/src/cec-client/cec-client.cpp):
@@ -19,7 +19,7 @@ pretends to talk to is set by the environment:
   CEC_STUB_AUDIO     the audio status byte in hex; default 7f (no audio system)
   CEC_STUB_SELF      the logical address libcec claims; default 4 (playback device 1)
   CEC_STUB_OPEN      fail: the adapter can't be opened
-  CEC_STUB_HANG      open, or a command (pow, tx, ...): hang there, as on a stuck bus
+  CEC_STUB_HANG      open, list (-l), or a command (pow, tx, ...): hang there, as on a stuck bus
   CEC_STUB_VERSION   libcec's version; default 7.1.1. Before 7.1.1 there's no `gas`
   CEC_STUB_VOL_STEP  how far volup and voldown move the audio system's volume; default 2
                      (0: a volume that's stuck)
@@ -109,8 +109,15 @@ def list_devices():
 
 
 def main(argv):
+    def stop(*_):
+        log(signal=2)
+        say("signal caught: 2 - exiting")
+        sys.exit(0)
+    signal.signal(signal.SIGINT, stop)
     log(argv=argv, pid=os.getpid())
     if "-l" in argv:
+        if HANG == "list":
+            hang()
         list_devices()
         return 0
     single = "-s" in argv
@@ -138,11 +145,6 @@ def main(argv):
         return 1
     if HANG == "open":
         hang()
-    def stop(*_):
-        log(signal=2)
-        say("signal caught: 2 - exiting")
-        sys.exit(0)
-    signal.signal(signal.SIGINT, stop)
     if not single:
         say("waiting for input")
     for line in sys.stdin:

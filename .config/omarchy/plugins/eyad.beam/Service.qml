@@ -337,7 +337,7 @@ Item {
   // lists): only these are named; anything else (a title, a word of a search) is "…"
   readonly property var knownWords: [
     "--all", "--audio", "--extend", "--help", "--json", "--library", "--mirror", "--mode",
-    "--no-audio", "--pos", "--scale", "--stdin", "-f", "-h", "-n", "adb", "add", "app", "apps",
+    "--no-audio", "--pos", "--scale", "--stdin", "-f", "-h", "-n", "adapters", "adb", "add", "app", "apps",
     "audio", "cast", "clear", "close", "daemon", "devmode", "discover", "doctor", "extend",
     "fetch", "ff", "find", "firewall", "foreground", "forget", "gridtype", "gui", "headless",
     "help", "host", "input", "install", "jump", "key", "library", "link", "list", "log", "logs",

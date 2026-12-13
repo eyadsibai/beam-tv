@@ -15,13 +15,13 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 )
 
-// cectv's own commands that beam has no word for (device.ToolCommander): beam tv find
-// [--json] lists the adapters on this computer, beam tv host says which one the TV's
-// set to use.
+// cectv's own commands (device.ToolCommander): find [--json] lists the adapters on this
+// computer, as beam adapters (which needs no TV set up) and beam tv find; beam tv host says
+// which one the TV's set to use.
 
-// ToolCommand runs cectv find or host, as cectv ran them.
+// ToolCommand runs find or host, as cectv ran them.
 func (d *Driver) ToolCommand(ctx context.Context, verb string, args []string, out io.Writer) error {
-	if err := d.linux(); err != nil {
+	if err := d.Supported(); err != nil {
 		return err
 	}
 	switch verb {
@@ -35,7 +35,7 @@ func (d *Driver) ToolCommand(ctx context.Context, verb string, args []string, ou
 	case "find":
 		return d.find(ctx, args, out)
 	}
-	return device.Errorf(device.ErrCantDo, "unknown command "+py.Repr(verb)+"; see: cectv --help")
+	return device.Errorf(device.ErrCantDo, "unknown command "+py.Repr(verb)+"; see: beam tv --help")
 }
 
 // find lists the adapters cec-client finds (cec-client -l, with the adapter held, as no
@@ -43,7 +43,7 @@ func (d *Driver) ToolCommand(ctx context.Context, verb string, args []string, ou
 func (d *Driver) find(ctx context.Context, args []string, out io.Writer) error {
 	asJSON := len(args) == 1 && args[0] == "--json"
 	if len(args) > 0 && !asJSON {
-		return device.Errorf(device.ErrCantDo, "usage: cectv find [--json]")
+		return device.Errorf(device.ErrCantDo, "usage: beam tv find [--json]")
 	}
 	unlock, err := lock(ctx, d.waits)
 	if err != nil {
@@ -95,7 +95,7 @@ func (d *Driver) find(ctx context.Context, args []string, out io.Writer) error {
 		return nil
 	}
 	if len(found) == 0 {
-		fmt.Fprintln(out, "no HDMI-CEC adapter found (cectv find lists /dev/cec* and USB-CEC adapters)")
+		fmt.Fprintln(out, "no HDMI-CEC adapter found (beam adapters lists /dev/cec* and USB-CEC adapters)")
 		return nil
 	}
 	for _, a := range found {
