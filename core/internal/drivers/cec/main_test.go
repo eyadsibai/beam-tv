@@ -83,7 +83,8 @@ func scratchHome() (string, error) {
 // The fake cec-client prints what libcec's does, as tests/stubs/cec_client.py, in brief,
 // and notes its arguments, each line it's sent and a SIGINT in $FAKE_LOG, as JSON lines.
 // The TV: FAKE_POWER (on), FAKE_AUDIO (hex; 7f: no audio system), FAKE_STEP (2),
-// FAKE_OPEN=fail, FAKE_HANG=open or a command.
+// FAKE_OPEN=fail, FAKE_HANG=open or a command. With -l, it prints FAKE_LIST (FAKE_HANG=list:
+// nothing, for good).
 func fakeClient(argv []string) int {
 	logf := func(v map[string]any) {
 		if p := os.Getenv("FAKE_LOG"); p != "" {
@@ -96,6 +97,15 @@ func fakeClient(argv []string) int {
 		}
 	}
 	logf(map[string]any{"argv": argv})
+	if len(argv) == 1 && argv[0] == "-l" { // the adapters: FAKE_LIST, as is
+		if os.Getenv("FAKE_HANG") == "list" {
+			for {
+				time.Sleep(time.Second)
+			}
+		}
+		fmt.Print(os.Getenv("FAKE_LIST"))
+		return 0
+	}
 	single := len(argv) > 0 && argv[0] == "-s"
 	say := func(s string) { fmt.Println(s) }
 	hang := func() {
@@ -176,7 +186,7 @@ func newFakeLog(t *testing.T, env ...string) fakeLog {
 	t.Helper()
 	l := fakeLog{filepath.Join(t.TempDir(), "fake.log")}
 	t.Setenv("FAKE_LOG", l.path)
-	for _, k := range []string{"FAKE_POWER", "FAKE_AUDIO", "FAKE_STEP", "FAKE_OPEN", "FAKE_HANG"} {
+	for _, k := range []string{"FAKE_POWER", "FAKE_AUDIO", "FAKE_STEP", "FAKE_OPEN", "FAKE_HANG", "FAKE_LIST"} {
 		t.Setenv(k, "")
 	}
 	for _, kv := range env {

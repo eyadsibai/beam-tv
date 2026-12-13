@@ -9,6 +9,7 @@ import (
 	"os"
 	goruntime "runtime"
 	"strings"
+	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
 	"github.com/eyadsibai/beam-tv/core/internal/py"
@@ -32,9 +33,12 @@ func New(c device.Config) device.Driver {
 // Info says which TV this is.
 func (d *Driver) Info() device.Info { return d.info }
 
+// goos is the system this runs on: a variable for the tests alone.
+var goos = goruntime.GOOS
+
 // linux is cectv's refusal off Linux: libcec's cec-client is Linux only.
 func (d *Driver) linux() error {
-	if goruntime.GOOS != "linux" {
+	if goos != "linux" {
 		return device.Errorf(device.ErrCantDo, "HDMI-CEC needs Linux (libcec's cec-client); it isn't supported on macOS")
 	}
 	return nil
@@ -471,3 +475,31 @@ func (s *session) SetInput(ctx context.Context, input device.Input) error {
 	_, err := s.d.ActiveSource(ctx, nil)
 	return err
 }
+
+// PacesKeys says beam key adds no wait between keys (device.KeyPacer): cectv pressed them
+// back to back, each a press and a release that cec-client has answered.
+func (s *session) PacesKeys() {}
+
+// PowerOn says whether the TV is on (device.PowerPoller), on the held bus: beam's pipe
+// asks it every PollEvery. A TV that doesn't answer is in standby here, as in cectv pipe.
+func (s *session) PowerOn(ctx context.Context) (bool, error) {
+	tv, err := s.d.tvAddress()
+	if err != nil {
+		return false, err
+	}
+	b, err := s.bus(ctx)
+	if err != nil {
+		return false, err
+	}
+	power, err := b.power(ctx, tv)
+	return power == "on", err
+}
+
+// PollEvery is how often beam's pipe asks the TV's power: 15 s, as cectv pipe did.
+func (s *session) PollEvery() time.Duration { return s.d.waits.poll.dur() }
+
+// IdleAfter and Release let the adapter go when the pipe hasn't used it for 3 s
+// (device.Idler), as cectv's Link did; the next call opens it again.
+func (s *session) IdleAfter() time.Duration { return idle }
+
+func (s *session) Release() { s.Close() }

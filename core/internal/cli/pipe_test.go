@@ -166,3 +166,164 @@ func TestSessionPipeEnds(t *testing.T) {
 		t.Errorf("ctx done: %v", err)
 	}
 }
+
+// idleTV is a pollTV that holds an adapter (device.Idler): it notes each release.
+type idleTV struct {
+	*pollTV
+	after    time.Duration
+	released int
+}
+
+func (s *idleTV) IdleAfter() time.Duration { return s.after }
+
+func (s *idleTV) Release() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.released++
+}
+
+func (s *idleTV) releases() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.released
+}
+
+// A session that holds the adapter lets it go once the pipe hasn't used it for its
+// IdleAfter (the first poll counts as a use), and only then: lines and polls in time keep it.
+func TestSessionPipeIdle(t *testing.T) {
+	var out, errOut bytes.Buffer
+	tv := &idleTV{pollTV: &pollTV{answers: []error{nil}, every: time.Hour}, after: 150 * time.Millisecond}
+	in, w := io.Pipe()
+	done := make(chan error, 1)
+	go func() { done <- pipeCommand("cec", &out, &errOut).sessionPipe(context.Background(), tv, tv, in, &out) }()
+	for i := 0; i < 4; i++ { // a key every 50 ms: never idle
+		time.Sleep(50 * time.Millisecond)
+		io.WriteString(w, "key up\n")
+	}
+	if n := tv.releases(); n != 0 {
+		t.Errorf("released %d times while in use", n)
+	}
+	time.Sleep(400 * time.Millisecond)
+	if n := tv.releases(); n != 1 {
+		t.Errorf("released %d times once idle, want 1", n)
+	}
+	io.WriteString(w, "bogus\n") // a line it skips isn't a use
+	time.Sleep(300 * time.Millisecond)
+	if n := tv.releases(); n != 1 {
+		t.Errorf("released %d times, want 1", n)
+	}
+	io.WriteString(w, "key down\n")
+	time.Sleep(400 * time.Millisecond)
+	if n := tv.releases(); n != 2 {
+		t.Errorf("released %d times after the next key, want 2", n)
+	}
+	w.Close()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+}
+
+// drainedReader gives its lines, then signals that they've all been read (drained) and
+// blocks until stop closes: the pipe then has every line waiting.
+type drainedReader struct {
+	r       io.Reader
+	drained chan struct{}
+	stop    chan struct{}
+	once    sync.Once
+}
+
+func (d *drainedReader) Read(b []byte) (int, error) {
+	n, err := d.r.Read(b)
+	if n > 0 {
+		return n, nil
+	}
+	d.once.Do(func() { close(d.drained) })
+	<-d.stop
+	return 0, err
+}
+
+// orderTV is a pollTV whose first poll waits until every line is waiting, and which notes
+// how many polls each key came after.
+type orderTV struct {
+	*pollTV
+	drained    chan struct{}
+	pollsAtKey []int
+}
+
+func (o *orderTV) PowerOn(ctx context.Context) (bool, error) {
+	select {
+	case <-o.drained:
+	case <-ctx.Done(): // the lines never came: the test fails, rather than hang
+		return false, ctx.Err()
+	}
+	return o.pollTV.PowerOn(ctx)
+}
+
+func (o *orderTV) Key(ctx context.Context, k device.Key) error {
+	o.mu.Lock()
+	o.pollsAtKey = append(o.pollsAtKey, o.polls)
+	o.mu.Unlock()
+	return o.pollTV.Key(ctx, k)
+}
+
+// A line that has come goes before a poll that's due, as cectv's queue was read first:
+// with 20 lines waiting and the poll timer long fired, every key comes after the first
+// poll alone. (Taken in either order, at random, they'd interleave.)
+func TestSessionPipeLinesFirst(t *testing.T) {
+	var out, errOut bytes.Buffer
+	in := &drainedReader{r: strings.NewReader(strings.Repeat("key up\n", 20)), drained: make(chan struct{}),
+		stop: make(chan struct{})}
+	defer close(in.stop)
+	tv := &orderTV{pollTV: &pollTV{answers: []error{nil}, every: time.Nanosecond}, drained: in.drained}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- pipeCommand("cec", &out, &errOut).sessionPipe(ctx, tv, tv, in, &out) }()
+	end := time.Now().Add(10 * time.Second)
+	for {
+		tv.mu.Lock()
+		n := len(tv.pollsAtKey)
+		tv.mu.Unlock()
+		if n == 20 || time.Now().After(end) {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	cancel()
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Errorf("ended with %v", err)
+	}
+	tv.mu.Lock()
+	defer tv.mu.Unlock()
+	for i, n := range tv.pollsAtKey {
+		if n != 1 {
+			t.Fatalf("key %d came after %d polls: %v", i+1, n, tv.pollsAtKey)
+		}
+	}
+	if len(tv.pollsAtKey) != 20 {
+		t.Errorf("%d keys", len(tv.pollsAtKey))
+	}
+}
+
+// stopTV is a pollTV whose key is cut short by Ctrl-C (ctx done while it waits).
+type stopTV struct {
+	*pollTV
+	cancel context.CancelFunc
+}
+
+func (s *stopTV) Key(ctx context.Context, k device.Key) error {
+	s.cancel()
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+// Stopped mid-command, the pipe ends saying nothing: no "key: context canceled".
+func TestSessionPipeStopped(t *testing.T) {
+	var out, errOut bytes.Buffer
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	tv := &stopTV{pollTV: &pollTV{answers: []error{nil}, every: time.Hour}, cancel: cancel}
+	err := pipeCommand("cec", &out, &errOut).sessionPipe(ctx, tv, tv, strings.NewReader("key up\nkey down\n"), &out)
+	if !errors.Is(err, context.Canceled) || errOut.Len() != 0 {
+		t.Errorf("%v, said %q", err, errOut.String())
+	}
+}
