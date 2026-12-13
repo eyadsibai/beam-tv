@@ -81,7 +81,7 @@ func scratchHome() (string, error) {
 	return os.MkdirTemp(parent, fmt.Sprintf("run-%d-", os.Getpid()))
 }
 
-// The fake cec-client prints what libcec's does, as tests/stubs/cec_client.py, in brief,
+// The fake cec-client prints what libcec's does, as internal/sim/cecclient, in brief,
 // and notes its arguments, each line it's sent and a SIGINT in $FAKE_LOG, as JSON lines.
 // The TV: FAKE_POWER (on), FAKE_AUDIO (hex; 7f: no audio system), FAKE_STEP (2),
 // FAKE_OPEN=fail, FAKE_HANG=open or a command. With -l, it prints FAKE_LIST (FAKE_HANG=list:

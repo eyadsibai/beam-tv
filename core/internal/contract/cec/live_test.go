@@ -1,0 +1,304 @@
+//go:build linux
+
+package cec
+
+// The commands that keep going: Ctrl-C in the middle of one, the remote and the pipe.
+
+import (
+	"fmt"
+	"os"
+	"slices"
+	"strings"
+	"syscall"
+	"testing"
+
+	"github.com/eyadsibai/beam-tv/core/internal/contract"
+)
+
+// interruption is beam stopped while cec-client hangs.
+type interruption struct {
+	args []string
+	env  string // what has cec-client hang, and any more the stand-in is told
+	at   string // the line it's sent then; "": none, it hangs as it starts
+	stop func(*contract.Process)
+	code int // how beam ends for it, when it has become beam-core
+	// In BEAM_IMPL=python the bash beam waits for beam-core here, rather than become it
+	bashWaits bool
+}
+
+func sends(s syscall.Signal) func(*contract.Process) {
+	return func(p *contract.Process) { p.Signal(s) }
+}
+
+// interrupt checks that beam ends for the signal, and stops cec-client as Ctrl-C does.
+func (h *home) interrupt(c interruption) *contract.Result {
+	h.t.Helper()
+	p := h.With(append([]string{"BEAM_TEST_CEC_WAIT=30"}, strings.Fields(c.env)...)...).Start(c.args...)
+	p.CloseInput()
+	h.Until("cec-client to hang", func() bool {
+		return c.at == "" && len(h.runs()) > 0 || slices.Contains(h.sent(), c.at)
+	})
+	if contract.InGo() || !c.bashWaits {
+		// beam has become beam-core, or what runs it: killing beam doesn't leave it behind
+		if line, _ := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", p.PID())); !strings.Contains(string(line), "beam-core") {
+			h.t.Errorf("beam runs as %q, not beam-core", line)
+		}
+	}
+	// A cec-client that's held isn't in beam's process group, so a terminal's SIGINT reaches beam alone
+	if group, err := syscall.Getpgid(h.log()[0].PID); c.at != "" && (err != nil || group == p.PID()) {
+		h.t.Errorf("cec-client is in process group %d (%v), with beam", group, err)
+	}
+	c.stop(p)
+	r := p.Wait()
+	if contract.InGo() && r.Code != c.code || r.Code == 0 || r.Out != "" {
+		h.t.Errorf("it ended with exit %d, stdout %q; want exit %d and nothing", r.Code, r.Out, c.code)
+	}
+	h.Until("cec-client to be stopped", func() bool { return h.stopped() == 1 })
+	return r
+}
+
+func TestInterrupted_AKeyTheBusNeverAnswers(t *testing.T) {
+	h := newTV(t, "auto")
+	h.interrupt(interruption{args: []string{"key", "up"}, env: "CEC_STUB_HANG=tx", at: "tx 40:44:01", stop: sends(syscall.SIGINT), code: 130})
+	h.wantSent("self", "tx 40:44:01")
+}
+
+func TestInterrupted_CtrlCToTheProcessGroup(t *testing.T) {
+	if !contract.InGo() {
+		t.Skip("without a terminal the bash beam passes beam-core a second SIGINT, which ends it at once")
+	}
+	h := newTV(t, "auto")
+	h.interrupt(interruption{args: []string{"key", "up"}, env: "CEC_STUB_HANG=tx", at: "tx 40:44:01", stop: (*contract.Process).CtrlC, code: 130})
+	h.wantSent("self", "tx 40:44:01")
+}
+
+func TestInterrupted_Sigterm(t *testing.T) {
+	h := newTV(t, "auto")
+	h.interrupt(interruption{args: []string{"key", "up"}, env: "CEC_STUB_HANG=tx", at: "tx 40:44:01", stop: sends(syscall.SIGTERM), code: 143})
+}
+
+func TestInterrupted_BeamAdapters(t *testing.T) {
+	t.Parallel()
+	for _, s := range []syscall.Signal{syscall.SIGINT, syscall.SIGTERM} {
+		t.Run(s.String(), func(t *testing.T) {
+			h := newTV(t, "auto")
+			r := h.interrupt(interruption{args: []string{"adapters"}, env: "CEC_STUB_HANG=list", stop: sends(s), code: 128 + int(s)})
+			if r.Code != 128+int(s) { // with BEAM_NO_CORE=1 too: beam becomes beam-core
+				t.Errorf("exit %d", r.Code)
+			}
+		})
+	}
+}
+
+func TestInterrupted_VolNMidSteps(t *testing.T) {
+	h := newTV(t, "auto")
+	h.interrupt(interruption{args: []string{"vol", "40"}, env: audio20 + " CEC_STUB_HANG=volup", at: "volup",
+		stop: sends(syscall.SIGINT), code: 130, bashWaits: true})
+	h.wantSent("gas", "self", "volup")
+}
+
+const remoteHelp = "remote: arrows move · Enter OK · Backspace back · h home · u menu · i info · s source\r\n" +
+	"        + / - volume · m mute · space play/pause · q quit\r\n"
+
+const up = "\x1b[A" // what the up arrow types
+
+// remote is beam remote, ready for keys.
+func (h *home) remote() *contract.Terminal {
+	h.t.Helper()
+	tm := h.Terminal("remote")
+	tm.WaitFor("q quit\r\n")
+	tm.WaitRaw()
+	return tm
+}
+
+// types types a key, once, and waits for cec-client to have been sent n lines in all.
+func (h *home) types(tm *contract.Terminal, key string, n int) {
+	h.t.Helper()
+	tm.Type(key)
+	h.Until(fmt.Sprintf("%d lines to be sent, after %q", n, key), func() bool { return len(h.sent()) >= n })
+}
+
+func TestRemote_NeedsATerminal(t *testing.T) {
+	h := newTV(t, "auto")
+	h.Beam("remote").Want(1, "", "cectv: remote needs a terminal\n")
+	h.wantUntouched()
+}
+
+func TestRemote_KeysFromTheTerminal(t *testing.T) {
+	h := newTV(t, "auto")
+	tm := h.remote()
+	want := keyed("01")
+	h.types(tm, up, len(want))
+	want = append(want, press("09")...)
+	h.types(tm, "h", len(want))
+	// Idle for 3 s, it lets the adapter go; the next key opens it again
+	h.Until("the adapter to be let go", func() bool { return h.stopped() == 1 })
+	want = append(append(want, withSelf("volup")...), press("41")...)
+	h.types(tm, "+", len(want))
+	tm.Type("q")
+	tm.WantEnd(0)
+	if !strings.HasPrefix(tm.Screen(), remoteHelp) {
+		t.Errorf("the terminal shows %q", tm.Screen())
+	}
+	h.wantSent(want...)
+	h.wantRuns(held, held)
+	h.wantStopped(2)
+}
+
+func TestRemote_ATVSetUpWrongEndsIt(t *testing.T) {
+	// A key that can't work as the TV is set up ends the remote with why, the terminal put
+	// back; a key the bus fails is said and the remote goes on
+	h := newTV(t, "auto addr=20")
+	tm := h.remote()
+	tm.Type(up)
+	tm.WantEnd(1)
+	if want := remoteHelp + "\r\ncectv: addr=20 isn't a CEC logical address (0-14; the TV is 0)\r\n"; tm.Screen() != want {
+		t.Errorf("the terminal shows %q, want %q", tm.Screen(), want)
+	}
+	h.wantRuns(held) // opened, then let go
+	h.wantSent()
+	h.wantStopped(1)
+}
+
+func TestRemote_ACecClientThatWontStartDoesntEndIt(t *testing.T) {
+	// Installed but not a program the system runs: said at each key, and the remote goes on
+	h := newTV(t, "auto")
+	h.File("bin/cec-client", "not a program", 0o755)
+	tm := h.remote()
+	why := "\r\ncan't run cec-client: [Errno 8] Exec format error: '" + h.Path("bin/cec-client") + "'\r\n"
+	for n := 1; n <= 2; n++ {
+		tm.Type(up)
+		tm.WaitFor(strings.Repeat(why, n))
+	}
+	tm.Type("q")
+	tm.WantEnd(0)
+	h.wantUntouched()
+}
+
+func TestRemote_ItEndsWhenItsInputDoes(t *testing.T) {
+	h := newTV(t, "auto")
+	tm := h.remote()
+	h.types(tm, "h", len(keyed("09")))
+	tm.HangUp()
+	if r := tm.Wait(); r.Code != 0 {
+		t.Errorf("exit %d, want 0", r.Code)
+	}
+	h.wantStopped(1)
+}
+
+func TestRemote_SigtermPutsTheTerminalBack(t *testing.T) {
+	h := newTV(t, "auto")
+	tm := h.remote()
+	h.types(tm, "h", len(keyed("09")))
+	tm.Signal(syscall.SIGTERM)
+	tm.WantEnd(143)
+	h.Until("cec-client to be stopped", func() bool { return h.stopped() == 1 })
+}
+
+func TestRemote_ATerminalNobodyReads(t *testing.T) {
+	// Neither raw mode nor the end of the remote waits for its output to be read: on macOS a
+	// terminal's settings changed with TCSADRAIN do (Linux never waits)
+	h := newTV(t, "auto")
+	tm := h.UnreadTerminal("remote")
+	tm.WaitRaw()
+	h.types(tm, "h", len(keyed("09")))
+	tm.Type("q")
+	tm.WantEnd(0)
+}
+
+// What the pipe prints: the TV's power, when it changes, and once that it's ready.
+const (
+	active  = `{"power": "Active"}` + "\n"
+	standby = `{"power": "Standby"}` + "\n"
+	ready   = `{"ready": true, "keyboard": false}` + "\n"
+)
+
+func TestPipe_LinesInJSONOut(t *testing.T) {
+	// text, del and move have nothing to do over HDMI-CEC; a bad key is said, not fatal,
+	// and lets the adapter go: the next line opens it again
+	h := newTV(t, "auto")
+	h.Input("key up\ntext hello\ndel 2\nmove 3 4\nenter\nkey nope\nwake\n").Beam("pipe").Want(0, active+ready,
+		"cectv pipe: key: "+strings.TrimPrefix(noKey("nope"), "cectv: "))
+	h.wantSent(append(append(withSelf("pow 0"), press("01", "00")...), withSelf("on 0")...)...)
+	h.wantRuns(held, held)
+	h.wantStopped(2)
+}
+
+func TestPipe_ATVInStandby(t *testing.T) {
+	h := newTV(t, "auto")
+	h.With("CEC_STUB_POWER=standby").Beam("pipe").Want(0, standby+ready, "")
+	h.wantSession("pow 0")
+}
+
+func TestPipe_LinesItDoesntKnow(t *testing.T) {
+	h := newTV(t, "auto")
+	h.Input("bogus\nkey\nclick\n").Beam("pipe").Want(0, active+ready, "")
+	h.wantSession("pow 0")
+}
+
+func TestPipe_NoAdapterEndsIt(t *testing.T) {
+	h := newTV(t, "auto")
+	h.With(noAdapters).Input("key up\n").Beam("pipe").Want(1, "", noAdapter)
+	h.wantSent()
+}
+
+func TestPipe_AWakeTheBusNeverAnswers(t *testing.T) {
+	// A failed wake lets the adapter go, so a late answer can't be read as the next
+	// command's: the key after it opens it again
+	h := newTV(t, "auto")
+	h.With("CEC_STUB_HANG=on").Input("wake\nkey up\n").Beam("pipe").Want(0, active+ready,
+		"cectv pipe: wake: cec-client didn't answer (on) within 2s\n")
+	h.wantSent(append(withSelf("pow 0", "on 0"), press("01")...)...)
+	h.wantRuns(held, held)
+	h.wantStopped(2)
+}
+
+func TestPipe_TVPipe(t *testing.T) {
+	// The bar runs beam tv pipe
+	h := newTV(t, "auto")
+	h.Input("key up\n").Beam("tv", "pipe").Want(0, active+ready, "")
+	h.wantSent(append(withSelf("pow 0"), press("01")...)...)
+}
+
+func TestPipe_Busy(t *testing.T) {
+	h := newTV(t, "auto")
+	h.holdAdapter()
+	h.Input("key up\n").Beam("pipe").Want(1, "", busy)
+	h.wantUntouched()
+}
+
+func TestPipe_AKeyTheBusNeverAnswers(t *testing.T) {
+	h := newTV(t, "auto")
+	h.With("CEC_STUB_HANG=tx").Input("key up\nwake\n").Beam("pipe").Want(0, active+ready,
+		"cectv pipe: key: cec-client didn't answer (tx) within 2s\n")
+	h.wantSent("pow 0", "self", "tx 40:44:01", "on 0", "self")
+	h.wantStopped(2)
+}
+
+func TestPipe_ItLetsTheAdapterGoWhenIdle(t *testing.T) {
+	// 3 s without a key or a poll (the poll is every 10 s here), it lets the adapter go, so
+	// the bar's status gets it; the next key opens it again
+	h := newTV(t, "auto")
+	p := h.With("BEAM_TEST_CEC_WAIT=10").Start("pipe")
+	p.Write("key up\n")
+	h.Until("the adapter to be let go", func() bool { return h.stopped() == 1 })
+	p.Write("key down\n")
+	p.CloseInput()
+	p.Wait().Want(0, active+ready, "")
+	h.wantSent(append(append(withSelf("pow 0"), press("01")...), keyed("02")...)...)
+	h.wantRuns(held, held)
+	h.wantStopped(2)
+}
+
+func TestPipe_ThePowerPoll(t *testing.T) {
+	// Polled every BEAM_TEST_CEC_WAIT: a change is said once
+	h := newTV(t, "auto")
+	p := h.With("CEC_STUB_POWER_AFTER=1:standby").Start("pipe")
+	h.Until("the TV to be in standby", func() bool { return strings.Count(p.Out(), "\n") >= 3 })
+	p.CloseInput()
+	p.Wait().Want(0, active+ready+standby, "")
+	if sent := h.sent(); !slices.Equal(sent[:4], withSelf("pow 0", "pow 0")) {
+		t.Errorf("cec-client was sent %q first", sent)
+	}
+	h.wantStopped(1)
+}
