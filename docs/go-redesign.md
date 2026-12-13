@@ -260,6 +260,19 @@ Removed at once, not kept as aliases (decided: Beam is early, few users depend o
   - a list that can't be written (a full disk) is exit 1 for the bash `beam` and the Go one, and a signal during the search ends `beam discover` at once, with its line in the log;
   - `beam discover` with anything but `--json` after it says `usage: beam discover [--json]` (exit 2), where it was ignored.
 
+- Setting up (phase 8, #103, part A4): `beam setup [ip]`, `beam firewall [remove]` and `beam wait-tv [seconds]` run in Go, and their bash is gone. With `BEAM_NO_CORE=1`, in a scene and with a config only a shell reads, the bash `beam` has `beam-core` do them. What setup finds, asks, saves and says is as before, but for the list below. It still runs the Python `androidtv adb setup` when you say yes to network debugging, until Android TV's part 5 is in.
+
+  On purpose, not as before:
+  - a TV that isn't paired in the end leaves everything as it was: its line, its key, the TVs' order and which one is the current one. That's so after a refusal, Ctrl-C, SIGTERM, a closed terminal or the end of the input. The bash `beam` left a new TV that a signal stopped in the config, not paired and the current one. What another command saved meanwhile stays;
+  - Ctrl-C works at an Android TV's `code:`, where the Python `androidtv` went on waiting for Enter;
+  - each command is shown in full before `sudo` asks for a password (`running:  sudo ufw allow from 192.168.1.20 to any port 8765 ...`, on stderr). Only the TV's address goes into one, as the numbers it was read as: a TV set up by a host name is refused, with the reason. Nothing a TV calls itself gets there;
+  - when `ufw` or `sudo` fails, `beam firewall` says that the TV still can't get in, exit 1. It was silent, with exit 0;
+  - a config only a shell reads is changed only where that loses nothing. Where it can't be, setup says which lines to add, changes nothing, and stops (exit 2);
+  - two TVs set up in one run can't have the same name: setup asks again, where the second replaced the first;
+  - the end of the input at a question stops setup with `stopped: no answer (the input ended)`, exit 1. What was set up by then stays;
+  - no config file is made when nothing is saved;
+  - `beam wait-tv` with anything but a number of seconds says `usage: beam wait-tv [seconds]`.
+
 Each step is a PR. Main keeps working throughout, because the Python `beam` handles whatever Go doesn't do yet.
 
 ## Decided
