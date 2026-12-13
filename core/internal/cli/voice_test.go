@@ -313,7 +313,7 @@ func TestParseTool(t *testing.T) {
 		{[]string{"find"}, opNone},
 		{[]string{"host"}, opNone},
 	} {
-		if got, _ := parseTool(c.words); got != c.want {
+		if got, _ := parseTool("cec", c.words); got != c.want {
 			t.Errorf("parseTool(%q) = %v, want %v", c.words, got, c.want)
 		}
 	}

@@ -808,9 +808,11 @@ class LgtvSsapTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         conf = pathlib.Path(self.tmp.name) / "beam"
         self.patches = [mock.patch.object(lgtv_mod, "KEYFILE", conf / "lg-client-key"),
-                        mock.patch.object(tvcommon, "config_dir", lambda: conf)]
+                        mock.patch.object(tvcommon, "config_dir", lambda: conf),
+                        mock.patch.dict(os.environ)]   # an LGTV_HOST from outside picks another key file
         for p in self.patches:
             p.start()
+        os.environ.pop("LGTV_HOST", None)
         self.keyfile = conf / "lg-client-key"
 
     def tearDown(self):

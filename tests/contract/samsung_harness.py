@@ -395,7 +395,7 @@ class BeamTestCase(unittest.TestCase):
         self.home.core_log.unlink(missing_ok=True)
         go = self.beam(*args, env=env, input=input)
         go_runs = self.home.samsungtv_runs()
-        self.assertTrue(harness.runs(self.home.core_log), f"{what}: beam-core never ran")
+        self.assertTrue(harness.asked(self.home.core_log), f"{what}: beam-core never ran")
         self.assertTrue(go_runs, f"{what}: beam-core didn't hand it back to samsungtv (has it a samsung driver? "
                                  "SAMSUNG_DRIVER)")
         self.sim.reset()

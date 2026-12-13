@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"sort"
 	"strconv"
@@ -163,6 +164,12 @@ func TestParse(t *testing.T) {
 		{[]string{"next"}, opNone, nil},
 	} {
 		o, rest := parse(c.words)
+		if tvForm(c.words) && !tvOnOff(c.words) { // an LG TV's beam tv <command>: lgtv's
+			if o != opNone {
+				t.Errorf("parse(%q) = %v, want none: the TV's tool's", c.words, o)
+			}
+			o, rest = parseTool("lg", c.words[1:])
+		}
 		if o != c.op || o != opNone && !slices.Equal(rest, c.rest) {
 			t.Errorf("parse(%q) = %v %q, want %v %q", c.words, o, rest, c.op, c.rest)
 		}
@@ -287,6 +294,72 @@ func TestDeclinedHandsTheRunBack(t *testing.T) {
 		}
 		for k := range c.env {
 			t.Setenv(k, "")
+		}
+	}
+}
+
+// beam tv <command> goes by the TV's kind: for a kind in toolKinds, its tool's command, run
+// as that tool ran it (parseTool: lgtv's for LG, with any speaker linked; cectv's for
+// HDMI-CEC, whose speaker's side stays in bash as with beam vol); for the others (Samsung),
+// its tool's still, in bash. beam tv on and off are beam's own, for every kind.
+func TestTVCommandRouting(t *testing.T) {
+	sandbox(t, "BEAM_TV=living\nBEAM_TV_living=\"lg 127.0.0.8\"\n"+
+		"BEAM_TV_den=\"lg 127.0.0.7 speaker=bar\"\nBEAM_SPEAKER_bar=\"heos 127.0.0.6\"\n"+
+		"BEAM_TV_box=\"cec\"\nBEAM_TV_hall=\"cec speaker=bar\"\nBEAM_TV_sam=\"samsung 127.0.0.5\"\n")
+	t.Setenv("PATH", t.TempDir()) // no cec-client: a command Go takes fails in Go, at once
+	script := filepath.Join(t.TempDir(), "beam")
+	if err := os.WriteFile(script, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cec := runtime.GOOS == "linux" // HDMI-CEC is in Go on Linux only
+	for _, c := range []struct {
+		args   []string
+		inBash bool
+		cec    bool
+	}{
+		// LG: lgtv's commands, in Go, with a speaker linked too (the TV's own volume)
+		{[]string{"tv", "--help"}, false, false},
+		{[]string{"-t", "living", "tv", "host"}, false, false},
+		{[]string{"-t", "living", "tv", "frob"}, false, false},
+		{[]string{"-t", "den", "tv", "--help"}, false, false},
+		{[]string{"-t", "den", "tv", "vol", "7"}, false, false},
+		{[]string{"den", "tv", "mute"}, false, false},
+		{[]string{"-t", "den", "vol", "7"}, true, false}, // beam vol: the speaker's, in bash
+		// HDMI-CEC: cectv's commands, in Go; find, host and --help still cectv's (part 4)
+		{[]string{"-t", "box", "tv", "status"}, false, true},
+		{[]string{"-t", "box", "tv", "hdmi", "2"}, false, true},
+		{[]string{"-t", "box", "tv", "next"}, false, true},
+		{[]string{"-t", "box", "tv", "vol", "7"}, false, true},
+		{[]string{"box", "tv", "key", "UP"}, false, true},
+		{[]string{"-t", "box", "tv", "pair"}, false, true}, // cectv's refusals by name, said in Go
+		{[]string{"-t", "box", "tv", "apps"}, false, true},
+		{[]string{"-t", "box", "pair"}, false, true},
+		{[]string{"-t", "box", "shot"}, false, true},
+		{[]string{"-t", "box", "tv", "host"}, true, true},
+		{[]string{"-t", "box", "tv", "find"}, true, true},
+		{[]string{"-t", "box", "tv", "--help"}, true, true},
+		{[]string{"-t", "box", "tv"}, true, true}, // its help
+		{[]string{"-t", "box", "tv", "on"}, false, true},
+		// HDMI-CEC with a speaker: its side of vol, mute and status in bash, as on main
+		{[]string{"-t", "hall", "tv", "vol", "7"}, true, true},
+		{[]string{"-t", "hall", "tv", "mute"}, true, true},
+		{[]string{"-t", "hall", "tv", "hdmi", "2"}, false, true},
+		// Samsung: samsungtv's, in bash, even where Go has the command's beam form
+		{[]string{"-t", "sam", "tv", "vol", "7"}, true, false},
+		{[]string{"sam", "tv", "key", "UP"}, true, false},
+		{[]string{"-t", "sam", "tv", "--help"}, true, false},
+	} {
+		if c.cec && !cec {
+			continue
+		}
+		got := handedOver(t)
+		var stderr bytes.Buffer
+		b := &beam{argv: c.args, script: script, stdout: &bytes.Buffer{}, stderr: &stderr}
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		code := b.run(ctx, c.args)
+		cancel()
+		if handed := len(*got) != 0; handed != c.inBash {
+			t.Errorf("%q: exit %d, handed over %q, %q", c.args, code, *got, stderr.String())
 		}
 	}
 }
