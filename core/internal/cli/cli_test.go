@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -505,9 +506,18 @@ func TestBrokenInstallLogsTheVerbOnly(t *testing.T) {
 	}
 }
 
+// takeSIGINT makes SIGINT count in this test, though the tests' run may have it ignored (one
+// in a script's background has), which beam would respect.
+func takeSIGINT(t *testing.T) {
+	ch := make(chan os.Signal, 1)
+	signal.Notify(ch, os.Interrupt)
+	t.Cleanup(func() { signal.Stop(ch) })
+}
+
 // What a command that was stopped leaves Main to do: end by the signal. Not by SIGPIPE, which
 // only gives the exit code, and not for a context that something else ended.
 func TestStopped(t *testing.T) {
+	takeSIGINT(t)
 	for _, sig := range []syscall.Signal{syscall.SIGINT, syscall.SIGTERM, syscall.SIGPIPE} {
 		ctx, stop := untilSignal(context.Background(), sig)
 		inner, cancel := context.WithCancel(ctx)
@@ -550,6 +560,7 @@ func TestASecondCtrlCEndsBeamOutright(t *testing.T) {
 		os.Exit(0)
 	}
 	sandbox(t, "")
+	takeSIGINT(t)
 	cmd := exec.Command(os.Args[0], "-test.run=^TestASecondCtrlCEndsBeamOutright$")
 	cmd.Env = append(os.Environ(), "BEAM_TEST_SIGNAL_CHILD=1")
 	out, err := cmd.StdoutPipe()

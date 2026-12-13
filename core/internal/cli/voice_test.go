@@ -775,6 +775,7 @@ func (d pairingDriver) Pair(ctx context.Context, out io.Writer) (string, error) 
 // Ctrl-C during beam pair ends the pairing (its clean-up runs) and beam by the signal; one
 // that comes after the TV paired doesn't undo it (exit 0).
 func TestPairInterrupted(t *testing.T) {
+	takeSIGINT(t)
 	for _, succeed := range []bool{false, true} {
 		var out, errOut bytes.Buffer
 		d := pairingDriver{fakeDriver{s: bareTV{}}, make(chan struct{}), make(chan struct{}), succeed}

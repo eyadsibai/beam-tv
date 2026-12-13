@@ -60,6 +60,7 @@ func TestSocoIsToldToStop(t *testing.T) {
 	t.Setenv("READY", ready)
 	soco(t, `trap 'echo term; exit 7' TERM; trap 'echo int; exit 0' INT; trap 'echo hup; exit 0' HUP; : >"$READY"
 i=0; while [ $i -lt 100 ]; do [ -e "$READY.end" ] && echo untold && exit 0; sleep 0.1; i=$((i+1)); done`)
+	takeSIGINT(t)
 	was := inForeground
 	defer func() { inForeground = was }()
 	for _, c := range []struct {

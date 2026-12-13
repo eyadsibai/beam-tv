@@ -36,6 +36,11 @@ import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 SHARE = ROOT / ".local" / "share" / "beam"
+if signal.getsignal(signal.SIGINT) == signal.SIG_IGN:
+    # A run in a script's background ignores SIGINT, and what it starts would too: the tests
+    # that send beam one need it to count
+    signal.signal(signal.SIGINT, signal.default_int_handler)
+
 IMPL = os.environ.get("BEAM_IMPL", "python")
 if IMPL not in ("python", "go"):
     raise SystemExit(f"BEAM_IMPL must be python or go, not {IMPL!r}")
