@@ -193,6 +193,8 @@ class CtrlC(PipeCase):
         # (its terminal is the pipe's stdin: nothing is typed there but the Ctrl-C)
         harness.ctrl_c_ends_a_loop(self, [self.home.beam_path, "pipe"], lambda t: t.wait_for(b'"keyboard"'),
                                    self.home.env, self.home.root)
+        self.assertRegex((self.home.state / "beam.log").read_text(),
+                         r" ERROR \[\d+\] pipe: exit 130 in \S+ .*stopped by a signal\n\Z")
 
     def test_an_ignored_ctrl_c(self):
         # as a script's `beam pipe &` ignores it
