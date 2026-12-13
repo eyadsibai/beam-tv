@@ -244,7 +244,7 @@ Two hosts are a stream's own: the one in its media address (what yt-dlp found, o
 - `Accept-Encoding` is always the relay's: `identity`. It can't unpack a compressed playlist.
 - Every other header, whatever it's called, goes only to the stream's own two hosts. Hosts are compared exactly, the port included: which names belong to one site can't be told without a list of public suffixes. `https://nas` and `https://nas:443` are the same host, and so are names that differ only in capitals.
 - The one exception to the port's rule goes upwards: from `http://nas` (port 80) to `https://nas` (port 443), the same name. That's a Jellyfin or Plex server behind a proxy that asks for HTTPS.
-- Never downwards: such a header doesn't go to the media's host over HTTP when the media address is HTTPS, nor to the page's host over HTTP when the page is. A page on HTTPS whose media address is HTTP is another matter: yt-dlp gave the headers for that address, so they go to it, as they do with `cast`.
+- Never downwards: such a header doesn't go to the media's host over HTTP when the media address is HTTPS, nor to the page's host over HTTP when the page is. A page on HTTPS whose media address is HTTP is another matter: yt-dlp gave the headers for that address, so they go to it, as they do with `cast`. A redirect from HTTPS down to HTTP never takes them along, whatever the first address was.
 - Once a redirect has led to a server that such a header doesn't go to, it stays away for the rest of that chain, even if the chain comes back.
 - The `Referer` yt-dlp gave goes as it is. One of Beam's own to another site would be the origin only, as a browser's is.
 - A redirect's address is followed as it is, with its query: it's the server's choice. Only to `http://` and `https://`.
@@ -265,6 +265,15 @@ These sites' headers aren't on the short list (yt-dlp 2026.12.12, by reading its
 | ESPN | `Authorization` | reaches the playlist's host only, as today |
 
 C3's cases: the same host, the page's host, a third host, a redirect from each to each, HTTPS to HTTP, port 80 up to 443 and back down, another port, an HTTPS page with HTTP media, a picture and its sound on two hosts, a playlist within a playlist, a key's address, `Accept-Encoding`, and whose `Range` goes.
+
+**Where C3 differs from `cast`.**
+
+- The server listens only at the addresses above, and stops listening with the last TV there, or the last link being read. `cast` listened on every address for as long as its service ran. A port that's taken is said at once: `can't listen on 192.0.2.5 port 8765 (Address already in use); is something else casting?`
+- The relay answers only a request that names it by its own address (`Host: 127.0.0.1:<port>`), so a web page that points a name of its own at this computer gets a 403.
+- `Access-Control-Allow-Origin: *` goes to Cast devices only, whose player needs it. It's on their SRT subtitles too, where `cast` had it on WebVTT alone.
+- A start that isn't a time (`?t=x`), or subtitles that have gone, is a 404, where `cast` dropped the connection.
+- A playlist that starts with a byte order mark plays. `cast` took its first line for an address.
+- With `CAST_DEBUG=1` the log has each request's line once, with its answer, and not the second line `cast` added for an error; a conversion that ended says `ffmpeg ended` or `the TV hung up`, without ffmpeg's exit code.
 
 **The riskiest behaviours**, as C1 found them:
 

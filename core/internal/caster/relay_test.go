@@ -114,8 +114,13 @@ func TestWhereALinksHeadersGo(t *testing.T) {
 		{"https://nas.example/a", "https://nas.example/w", "http://nas.example/b", false},
 		{"https://nas.example/a", "https://nas.example/w", "http://nas.example:443/b", false},
 		{"https://nas.example:8443/a", "https://nas.example:8443/w", "http://nas.example:8443/b", false},
-		{"http://media.example/a", "https://page.example/w", "http://media.example/a", false},
-		{"https://media.example/a", "http://page.example/w", "http://page.example/b", false},
+		{"https://nas.example/a", "https://nas.example/w", "http://nas.example:80/b", false},
+		{"https://media.example/a", "http://media.example/w", "http://media.example/b", true}, // the page's own
+		// each host by its own address: yt-dlp gave the headers for this one
+		{"http://media.example/a", "https://page.example/w", "http://media.example/a", true},
+		{"http://media.example/a", "https://page.example/w", "http://page.example/a", false},
+		{"https://media.example/a", "http://page.example/w", "http://page.example/b", true},
+		{"https://media.example/a", "http://page.example/w", "http://media.example/b", false},
 		{"http://[2001:db8::1]:80/a", "http://[2001:db8::1]/w", "http://[2001:DB8::1]/b", true},
 	} {
 		to, err := url.Parse(c.to)
@@ -133,14 +138,13 @@ func TestWhereALinksHeadersGo(t *testing.T) {
 func TestWhatEachServerIsSent(t *testing.T) {
 	const media, page, third = "https://media.example", "https://page.example", "https://cdn.example"
 	link := headers("User-Agent", "UA", "Referer", page+"/w?id=1", "Origin", page, "Accept-Language", "en", "Cookie", "c=SECRET", "X-Key", "SECRET")
-	check := func(t *testing.T, r *http.Request) {
+	check := func(t *testing.T, r *http.Request, own bool) {
 		t.Helper()
 		for k, v := range map[string]string{"User-Agent": "UA", "Referer": page + "/w?id=1", "Origin": page, "Accept-Language": "en", "Accept-Encoding": "identity"} {
 			if r.Header.Get(k) != v {
 				t.Errorf("%s was sent %s %q, want %q", r.URL, k, r.Header.Get(k), v)
 			}
 		}
-		own := r.URL.Scheme == "https" && (r.URL.Host == "media.example" || r.URL.Host == "page.example")
 		if got := r.Header.Get("Cookie") == "c=SECRET" && r.Header.Get("X-Key") == "SECRET"; got != own || !own && strings.Contains(fmt.Sprint(r.Header), "SECRET") {
 			t.Errorf("%s was sent %v", r.URL, r.Header)
 		}
@@ -160,9 +164,10 @@ func TestWhatEachServerIsSent(t *testing.T) {
 			if len(w.asked) != 3 {
 				t.Fatalf("%d requests", len(w.asked))
 			}
-			for _, r := range w.asked {
-				check(t, r)
-			}
+			own := func(host string) bool { return host == media || host == page }
+			check(t, w.asked[0], true)
+			check(t, w.asked[1], own(a))
+			check(t, w.asked[2], own(a) && own(b)) // not even back home, once they were held back
 		}
 	}
 	for _, host := range hosts {
@@ -187,10 +192,71 @@ func TestWhatEachServerIsSent(t *testing.T) {
 		if len(w.asked) != 5 {
 			t.Errorf("%s: %d requests", host, len(w.asked))
 		}
-		for _, r := range w.asked {
-			check(t, r)
+		for _, r := range w.asked { // each by itself: an entry isn't a redirect
+			check(t, r, r.URL.Scheme == "https" && (r.URL.Host == "media.example" || r.URL.Host == "page.example"))
 		}
 	}
+}
+
+// Port 80 up to 443 and back down; a page on HTTPS with its media on HTTP; and a link whose
+// picture and sound are on two hosts, each with headers of its own.
+func TestWhoseHeadersGoWhere(t *testing.T) {
+	seen := func(w *web) (out []string) {
+		for _, r := range w.asked {
+			out = append(out, r.URL.Scheme+"://"+r.URL.Host+" "+r.Header.Get("Cookie"))
+		}
+		return out
+	}
+	expect := func(name string, w *web, want ...string) {
+		t.Helper()
+		if got := seen(w); !slices.Equal(got, want) {
+			t.Errorf("%s: %q, want %q", name, got, want)
+		}
+	}
+	w := onWeb(t, map[string]func(*http.Request) *http.Response{
+		"http://nas.example/v":      answer(301, "", "Location", "https://NAS.example/v"),
+		"https://NAS.example/v":     answer(302, "", "Location", "https://nas.example:443/w"),
+		"https://nas.example:443/w": answer(302, "", "Location", "http://nas.example/x"),
+		"http://nas.example/x":      answer(200, "video"),
+	})
+	path, get, _ := relaying(t, Media{URL: "http://nas.example/v", Headers: headers("cookie", "T")}, "")
+	get("GET", path)
+	expect("up, and down to where it began", w, "http://nas.example T", "https://NAS.example T", "https://nas.example:443 T", "http://nas.example ")
+
+	w = onWeb(t, map[string]func(*http.Request) *http.Response{
+		"https://nas.example/v": answer(302, "", "Location", "http://nas.example/v"),
+		"http://nas.example/v":  answer(302, "", "Location", "https://nas.example/w"),
+		"https://nas.example/w": answer(200, "video"),
+	})
+	path, get, _ = relaying(t, Media{URL: "https://nas.example/v", Headers: headers("Cookie", "T")}, "https://nas.example/")
+	get("GET", path)
+	expect("down, and up again", w, "https://nas.example T", "http://nas.example ", "https://nas.example ")
+
+	w = onWeb(t, map[string]func(*http.Request) *http.Response{
+		"http://media.example/v": answer(302, "", "Location", "http://page.example/v"),
+		"http://page.example/v":  answer(200, "video"),
+	})
+	path, get, _ = relaying(t, Media{URL: "http://media.example/v", Headers: headers("Cookie", "T")}, "https://page.example/")
+	get("GET", path)
+	expect("an HTTPS page with HTTP media", w, "http://media.example T", "http://page.example ")
+
+	w = onWeb(t, map[string]func(*http.Request) *http.Response{
+		"https://pic.example/v": answer(302, "", "Location", "https://snd.example/x"), "https://snd.example/x": answer(200, "v"),
+		"https://snd.example/a": answer(302, "", "Location", "https://pic.example/x"), "https://pic.example/x": answer(200, "a"),
+	})
+	s := &Server{Port: freePort(t)}
+	defer s.ForgetRelays()
+	at, err := s.Relay([]Media{{URL: "https://pic.example/v", Headers: headers("Cookie", "PIC")}, {URL: "https://snd.example/a", Headers: headers("Cookie", "SND")}}, "https://page.example/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range at {
+		u, _ := url.Parse(a)
+		r := httptest.NewRequest("GET", u.Path, nil)
+		r.Host, r.RemoteAddr = u.Host, "127.0.0.1:5"
+		s.ServeHTTP(httptest.NewRecorder(), r)
+	}
+	expect("a picture and its sound", w, "https://pic.example PIC", "https://snd.example ", "https://snd.example SND", "https://pic.example ")
 }
 
 // A playlist may name any address: one on another host goes without a library's token, whoever
@@ -357,6 +423,7 @@ func TestWhatTheRelayAnswers(t *testing.T) {
 		{"only the headers", at, "HEAD", "", answer(200, "", "Content-Type", "video/mp4", "Content-Length", "5"), 200, "5", "video/mp4", []string{""}},
 		{"a playlist by its name, whole", "https://m.example/v.M3U8", "GET", "bytes=0-", answer(200, hls, "Content-Length", "15"), 200, "-", "", []string{""}},
 		{"a playlist by its type, asked for again whole", at, "GET", "bytes=0-", answer(206, hls, "Content-Type", "application/x-mpegURL", "Content-Range", "bytes 0-14/15"), 200, "-", "application/x-mpegURL", []string{"bytes=0-", ""}},
+		{"a playlist by its type, whole at once", at, "GET", "bytes=0-", answer(200, hls, "Content-Type", "application/x-mpegURL"), 200, "-", "application/x-mpegURL", []string{"bytes=0-"}},
 		{"a playlist's headers, without a length that would be wrong", at, "HEAD", "", answer(200, "", "Content-Type", "audio/mpegurl", "Content-Length", "15"), 200, "", "audio/mpegurl", []string{""}},
 		{"called a playlist, and isn't", "https://m.example/v.m3u8", "GET", "", answer(200, "<html>"), 200, "6", "", []string{""}},
 		{"a playlist that's too long", "https://m.example/v.m3u8", "GET", "", answer(200, "#EXTM3U\n"+strings.Repeat("#", playlistMax)), 502, "-", "text/html;charset=utf-8", []string{""}},
@@ -415,6 +482,25 @@ func TestAServerThatFails(t *testing.T) {
 	srv.Close()
 	if got := get("GET", path); got.Code != 502 {
 		t.Errorf("not there: %d", got.Code)
+	}
+}
+
+// What the server didn't say, the relay doesn't make up: ffmpeg looks for itself.
+func TestNoTypeIsMadeUp(t *testing.T) {
+	onWeb(t, map[string]func(*http.Request) *http.Response{"https://m.example/v": answer(200, "<html>", "Content-Length", "6")})
+	s := &Server{Port: freePort(t)}
+	defer s.ForgetRelays()
+	at, err := s.Relay([]Media{{URL: "https://m.example/v"}}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := http.Get(at[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if b, _ := io.ReadAll(resp.Body); string(b) != "<html>" || resp.Header["Content-Type"] != nil {
+		t.Errorf("%s %v", b, resp.Header)
 	}
 }
 

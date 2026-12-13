@@ -162,6 +162,9 @@ func TestAFileAndItsSubtitles(t *testing.T) {
 			resp.Header.Get("Access-Control-Allow-Origin") != letIn {
 			t.Errorf("%d %q %v", resp.StatusCode, body, resp.Header)
 		}
+		if a, b := v.SubsPath("srt", 0.9), v.SubsPath("vtt", 60.7); a != "/subs/"+v.token+"/subtitles.srt" || b != "/subs/"+v.token+"/t60/subtitles.vtt" {
+			t.Error(a, b)
+		}
 		captions := "http://127.0.0.1:" + strconv.Itoa(s.Port) + v.SubsPath("srt", 0)
 		if resp, body = get("HEAD", v.FilePath()); resp.ContentLength != 10 || body != "" || resp.Header.Get("CaptionInfo.sec") != captions {
 			t.Errorf("HEAD: %v", resp.Header)
@@ -230,6 +233,9 @@ func TestAConversion(t *testing.T) {
 		if !v.Done() || log() != "" {
 			t.Errorf("done: %v, log: %s", v.Done(), log())
 		}
+		if resp, _ := get("GET", "/file/"+v.token+"/video.mkv"); resp.StatusCode != 404 {
+			t.Errorf("a file there isn't: %d, want 404", resp.StatusCode)
+		}
 		for _, bad := range []string{"x", "-1", "nan", "inf", "1e999"} {
 			if resp, _ := get("GET", "/stream/"+v.token+"/video.mkv?t="+bad); resp.StatusCode != 404 {
 				t.Errorf("t=%s: %d, want 404", bad, resp.StatusCode)
@@ -280,7 +286,7 @@ func TestAConversionThatFails(t *testing.T) {
 // Every way a conversion ends early leaves no ffmpeg behind: the TV hangs up, the video is
 // taken back, whether the TV is reading or has stopped, and the last TV is done.
 func TestAConversionEndedEarly(t *testing.T) {
-	const endless = `echo $$ >"${0%/*}/pid"; while :; do echo "0123456789012345678901234567890123456789012345678901234567890123456789"; done`
+	const endless = `echo $$ >"${0%/*}/pid"; while :; do printf "%1000000s"; done`
 	const silent = `echo $$ >"${0%/*}/pid"; echo start; read -r line </dev/tcp/127.0.0.1/1 || :; while :; do read -r -t 60 line <> <(:) || :; done`
 	for _, c := range []struct {
 		name, ffmpeg string

@@ -38,7 +38,7 @@ type relay struct {
 	key     string
 	url     string
 	headers []header
-	homes   []*url.URL // the link's headers may go there: where the media is, and the page the user gave
+	homes   []*url.URL // its own hosts: where the media is, and the page the user gave
 	port    int
 
 	mu       sync.Mutex
@@ -115,21 +115,18 @@ func everywhere(name string) bool {
 	}
 }
 
-// home says whether the link's other headers may go to an address: the host of the media or of
-// the page it's from, exactly, the port too. The one other place is the same host's HTTPS when
-// that was HTTP, both on their usual ports: the same computer, on a safer line. Never HTTP when
-// the media or the page was HTTPS.
+// home says whether an address is on one of the stream's own hosts, where its other headers may
+// go: exactly that host, the port too. The one other place is the same host's HTTPS when that
+// was HTTP, both on their usual ports: the same computer, on a safer line. Never its HTTP when
+// that was HTTPS.
 func (r *relay) home(to *url.URL) bool {
-	here := false
-	for _, h := range r.homes {
-		if h.Scheme == "https" && to.Scheme == "http" {
+	return slices.ContainsFunc(r.homes, func(h *url.URL) bool {
+		if h.Hostname() == "" || !strings.EqualFold(h.Hostname(), to.Hostname()) {
 			return false
 		}
-		same := strings.EqualFold(h.Hostname(), to.Hostname()) && h.Hostname() != ""
-		upwards := h.Scheme == "http" && to.Scheme == "https" && portOf(h) == "80" && portOf(to) == "443"
-		here = here || same && (portOf(h) == portOf(to) || upwards)
-	}
-	return here
+		return h.Scheme == to.Scheme && portOf(h) == portOf(to) ||
+			h.Scheme == "http" && to.Scheme == "https" && (portOf(h) == portOf(to) || portOf(h) == "80" && portOf(to) == "443")
+	})
 }
 
 func portOf(u *url.URL) string {
@@ -142,9 +139,10 @@ func portOf(u *url.URL) string {
 	return "80"
 }
 
-// headersFor are the link's headers for one address, and the names of those held back from it.
-func (r *relay) headersFor(to *url.URL) (http.Header, []string) {
-	out, held, home := http.Header{}, []string(nil), r.home(to)
+// headersFor are the link's headers for a server, its own (home) or another, and the names of
+// those held back from it.
+func (r *relay) headersFor(home bool) (http.Header, []string) {
+	out, held := http.Header{}, []string(nil)
 	for _, h := range r.headers {
 		switch name := strings.ToLower(h.name); {
 		case name == "accept-encoding", name == "host", name == "content-length", name == "connection", name == "transfer-encoding":
@@ -206,6 +204,7 @@ var errBadUpstream = statusError(http.StatusBadGateway)
 // fetch asks for an address, following its redirects, to the web only. held is told of each
 // header held back from a server that then refused.
 func (r *relay) fetch(ctx context.Context, method, address, byteRange string, held func(name, host string)) (*http.Response, error) {
+	home, last := true, ""
 	for range 11 {
 		u, err := url.Parse(address)
 		if err != nil || !IsURL(address) || u.Host == "" {
@@ -216,7 +215,10 @@ func (r *relay) fetch(ctx context.Context, method, address, byteRange string, he
 			return nil, errBadUpstream
 		}
 		var kept []string
-		req.Header, kept = r.headersFor(u)
+		// What was held back once stays so, wherever the redirects lead; and none leads down to HTTP
+		home = home && r.home(u) && !(last == "https" && u.Scheme == "http")
+		last = u.Scheme
+		req.Header, kept = r.headersFor(home)
 		if byteRange != "" {
 			req.Header["Range"] = []string{byteRange}
 		}
@@ -271,7 +273,7 @@ func (r *relay) serve(w http.ResponseWriter, req *http.Request, name string, hel
 		webserve.Error(w, req, 404, "")
 		return
 	}
-	if u, err := url.Parse(address); err == nil && address != r.url && !r.home(u) {
+	if u, err := url.Parse(address); err == nil && !r.home(u) {
 		address = withoutTokens(address) // what a playlist names is its server's choice
 	}
 	// A playlist is rewritten whole, so a part of one is never asked for
