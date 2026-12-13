@@ -11,6 +11,7 @@ token's own file), all four in Beam's log.
 """
 import hashlib
 import json
+import os
 import pathlib
 import re
 import socket
@@ -387,6 +388,7 @@ class ListAndRemove(LibraryTestCase):
                     "until you end it there: Dashboard > Devices\n")
         self.assertFalse((self.keys / "jf.token").exists())
 
+    @unittest.skipIf(os.geteuid() == 0, "root can remove a file from a read-only folder")
     def test_remove_keeps_a_library_whose_token_cant_go(self):
         self.put("px")
         self.keys.chmod(0o500)
