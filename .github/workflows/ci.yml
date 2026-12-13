@@ -273,6 +273,10 @@ jobs:
       - name: User namespaces
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
+      # test_beam_discover.py puts its devices on a network of its own (unshare)
+      - name: User namespaces
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
       - name: Contract tests, twice at once
         env:
           BEAM_CONTRACT_STRICT: "1"
