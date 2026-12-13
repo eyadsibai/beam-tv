@@ -613,7 +613,8 @@ class DoctorTests(unittest.TestCase):
         c = self.checks()[("tools", "beam-core")]
         self.assertEqual(c["status"], doctor.FAIL)   # an LG TV is set up: its commands need it
         self.assertIn("not installed: /b/beam-core", c["detail"])
-        for tv in ("samsung 192.0.2.10", "cec auto", "androidtv 192.0.2.10", "chromecast 192.0.2.10"):   # and any other whose commands are in it
+        # and any other whose commands are in it
+        for tv in ("samsung 192.0.2.10", "cec auto", "androidtv 192.0.2.10", "chromecast 192.0.2.10"):
             self.write(f'BEAM_TV_tv="{tv}"\n')
             self.assertEqual(self.status("tools", "beam-core"), doctor.FAIL)
         self.write('BEAM_TV_tv="dlna 192.0.2.10"\n')

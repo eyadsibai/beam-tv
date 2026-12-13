@@ -367,8 +367,8 @@ class BashBeamLogTests(Sandbox):
         core.chmod(0o755)
         r = self.beam("tv", "youtube", LINK, BEAM_CORE_BIN=str(core))
         self.assertEqual(r.returncode, 1, r.stderr)
-        self.assertIn(f"beam: an LG, Samsung, Android, Google Cast or HDMI-CEC TV's commands are in beam-core, and {core} can't run on this "
-                      "computer; rebuild beam-core: ", r.stderr)
+        self.assertIn(f"beam: an LG, Samsung, Android, Google Cast or HDMI-CEC TV's commands are in beam-core, and {core} can't run on "
+                      "this computer; rebuild beam-core: ", r.stderr)
         (line,) = self.lines()
         self.assertRegex(line, r" beam ERROR \[\d+\] tv youtube: exit 1 in \S+: .*can't run on this computer")
         self.assertNotIn(SECRET, line)

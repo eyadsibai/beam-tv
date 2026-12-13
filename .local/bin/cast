@@ -311,12 +311,14 @@ class NoTV(Exception):
 
 def tv_host(name=""):
     """The TV to cast to: CAST_HOST, else the TV called `name`, else the current TV. NoTV says why
-    there's none. A Cast device's is in its line (nothing looks for one); `beam tv host` tells any
-    other's, and may need beam-core for it."""
+    there's none. A Cast device's and an Android TV's is in its line (nothing looks for one);
+    `beam tv host` tells any other's, and may need beam-core for it."""
     if os.environ.get("CAST_HOST"):
         return os.environ["CAST_HOST"]
     tv = tv_line(name) or {}
-    if tv.get("kind") == "chromecast" and tv.get("host"):
+    if tv.get("kind") == "androidtv" and os.environ.get("ANDROIDTV_HOST"):
+        return os.environ["ANDROIDTV_HOST"]
+    if tv.get("kind") in ("chromecast", "androidtv") and tv.get("host"):
         return tv["host"]
     env = {**os.environ, "BEAM_TV": name} if name else None
     try:
