@@ -213,7 +213,8 @@ func TestBashCommandsAreTheBashBeams(t *testing.T) {
 
 func TestDeclinedHandsTheRunBack(t *testing.T) {
 	home := sandbox(t, "BEAM_TV_box=\"dlna 127.0.0.9\"\nBEAM_TV_living=\"lg 127.0.0.8\"\n"+
-		"BEAM_TV_den=\"lg 127.0.0.7 speaker=bar\"\nBEAM_SPEAKER_bar=\"heos 127.0.0.6\"\n")
+		"BEAM_TV_den=\"lg 127.0.0.7 speaker=bar\"\nBEAM_SPEAKER_bar=\"heos 127.0.0.6\"\n"+
+		"BEAM_TV_sam=\"samsung 127.0.0.5\"\n")
 	// a scene from before youtube was a command: beam youtube alone still runs it, in bash
 	if err := os.WriteFile(filepath.Join(home, "config", "beam", "scenes", "youtube"), []byte("vol 20\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -258,6 +259,13 @@ func TestDeclinedHandsTheRunBack(t *testing.T) {
 		{[]string{"-t", "box", "youtube", "search", "x"}, nil},
 		{[]string{"youtube"}, map[string]string{"BEAM_TV": "living"}}, // the scene called youtube
 		{[]string{"tv", "youtube", "x"}, nil},
+		// beam tv <command> on a Samsung TV is samsungtv's (bash) but for on and off, even
+		// where Go has the command's beam form
+		{[]string{"-t", "sam", "tv", "vol", "7"}, nil},
+		{[]string{"sam", "tv", "key", "UP"}, nil},
+		{[]string{"-t", "sam", "tv", "mute"}, nil},
+		{[]string{"-t", "sam", "tv", "input", "2"}, nil},
+		{[]string{"-t", "sam", "tv", "app", "netflix"}, nil},
 	} {
 		got := handedOver(t)
 		for k, v := range c.env {
