@@ -7,6 +7,7 @@ package contract
 
 import (
 	"bufio"
+	"flag"
 	"fmt"
 	"net"
 	"os"
@@ -400,6 +401,25 @@ func TestLoopback_WhileOthersStartPrograms(t *testing.T) {
 				t.Fatal(err)
 			}
 			l.Close()
+		}
+	}
+}
+
+// How many tests run at once: what go test is told, or else few here and more on CI.
+func TestHowManyRunAtOnce(t *testing.T) {
+	onCI := max(16, runtime.GOMAXPROCS(0))
+	for _, c := range []struct {
+		args []string
+		ci   bool
+		want int
+	}{{nil, false, 4}, {nil, true, onCI}, {[]string{"-test.parallel=3"}, false, 3}, {[]string{"-test.parallel=3"}, true, 3}} {
+		flags := flag.NewFlagSet("", flag.ContinueOnError)
+		n := flags.Int("test.parallel", runtime.GOMAXPROCS(0), "")
+		if err := flags.Parse(c.args); err != nil {
+			t.Fatal(err)
+		}
+		if setAtOnce(flags, c.ci); *n != c.want {
+			t.Errorf("given %q, on CI %v: %d at once, want %d", c.args, c.ci, *n, c.want)
 		}
 	}
 }

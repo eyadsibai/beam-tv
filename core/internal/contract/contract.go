@@ -75,7 +75,8 @@ func Main(m *testing.M, programs Programs) {
 		fmt.Fprintln(os.Stderr, "contract:", err)
 		os.Exit(1)
 	}
-	runMoreAtOnce()
+	flag.Parse()
+	setAtOnce(flag.CommandLine, os.Getenv("CI") != "")
 	code := m.Run()
 	run.watchdog.end()
 	os.Exit(code)
@@ -124,16 +125,21 @@ func setUp(programs Programs) (err error) {
 	return nil
 }
 
-// runMoreAtOnce runs at least 16 tests side by side, unless go test was given -parallel:
-// they mostly wait (for a TV that doesn't answer, say), and go test's own default, a test a
-// CPU, has a small CI machine wait for them one after another.
-func runMoreAtOnce() {
-	flag.Parse()
+// setAtOnce sets how many tests run side by side, unless go test was given -parallel. On CI
+// it's at least 16: they mostly wait (for a TV that doesn't answer, say), and go test's own
+// default, a test a CPU, has a small machine wait for them one after another. Elsewhere it's
+// 4, as it's somebody's computer, and they're using it.
+func setAtOnce(flags *flag.FlagSet, ci bool) {
 	given := false
-	flag.Visit(func(f *flag.Flag) { given = given || f.Name == "test.parallel" })
-	if !given {
-		flag.Set("test.parallel", strconv.Itoa(max(16, runtime.GOMAXPROCS(0))))
+	flags.Visit(func(f *flag.Flag) { given = given || f.Name == "test.parallel" })
+	if given {
+		return
 	}
+	n := 4
+	if ci {
+		n = max(16, runtime.GOMAXPROCS(0))
+	}
+	flags.Set("test.parallel", strconv.Itoa(n))
 }
 
 // findRepo is the checkout: the tests run in their package's folder.
