@@ -34,6 +34,7 @@ CONFIGS = {
 @unittest.skipUnless(GO, "compares the Go beam with the bash beam (BEAM_IMPL=go)")
 class GoTestCase(BeamTestCase):
     part = "settings"
+    runs_bash = True
 
     def both(self, *args, env=None):
         """What beam-core, then the bash beam, makes of beam <args>: (exit, out, err, the config,

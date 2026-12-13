@@ -122,6 +122,7 @@ class BeamTestCase(unittest.TestCase):
 
     part = None
     hands_back = False   # compares the Go beam with the bash beam, for what Go hasn't yet
+    runs_bash = False   # a test that has the bash beam run on purpose, to compare
 
     @classmethod
     def setUpClass(cls):
@@ -142,6 +143,12 @@ class BeamTestCase(unittest.TestCase):
         self.home = BeamHome()
         self.addCleanup(self.home.cleanup)
         self.addCleanup(self.no_device_tool_ran)
+        if GO and not self.hands_back and not self.runs_bash:
+            self.addCleanup(self.no_bash_ran, "a command")   # one a test started without check, too
+
+    def no_bash_ran(self, what):
+        self.assertEqual(self.home.ran(self.home.bash_log), [],
+                         f"{what} was done by the bash beam (handed back, or never sent to beam-core)")
 
     def no_device_tool_ran(self):
         self.assertEqual(self.home.ran(self.home.device_log), [], "a command that only reads or changes settings, "
@@ -183,8 +190,7 @@ class BeamTestCase(unittest.TestCase):
             else:
                 self.assertEqual(got, want, f"{what}: {stream}")
         if GO and not self.hands_back:
-            self.assertEqual(self.home.ran(self.home.bash_log), [],
-                             f"{what} was done by the bash beam (handed back, or never sent to beam-core)")
+            self.no_bash_ran(what)
 
     def ok(self, *args, out="", err="", **kw):
         """beam <args> exits 0 and prints exactly out and err (either may be a pattern)."""
