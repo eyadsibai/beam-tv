@@ -149,7 +149,16 @@ func (c *command) searchOnTV(ctx context.Context, query string) int {
 		}
 		s = r.s
 	}
+	return c.searchOn(ctx, catching, s, query)
+}
+
+// searchOn is searchOnTV once it has connected, unless a signal has come meanwhile: then the TV
+// isn't asked at all.
+func (c *command) searchOn(ctx context.Context, catching *catching, s device.Session, query string) int {
 	defer s.Close()
+	if ctx.Err() != nil {
+		return c.stopped(ctx)
+	}
 	y, ok := s.(device.YouTubeSearcher)
 	if !ok {
 		return c.cantDo("show a YouTube search on its screen")

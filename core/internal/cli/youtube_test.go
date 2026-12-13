@@ -278,3 +278,18 @@ func TestYoutubeSearchInterruptedAtTheSameTime(t *testing.T) {
 		}
 	}
 }
+
+// One that came before the search: the TV isn't asked.
+func TestYoutubeSearchInterruptedBeforeIt(t *testing.T) {
+	var did []string
+	var out, errOut bytes.Buffer
+	c := &command{beam: &beam{stdout: &out, stderr: &errOut}, kind: "lg"}
+	ctx, catching := untilSignal(context.Background())
+	catching.ch <- os.Interrupt
+	<-ctx.Done()
+	code := c.searchOn(ctx, catching, ytTV{did: &did, line: "found"}, "rain")
+	time.Sleep(50 * time.Millisecond) // a search would be asked behind its back
+	if code != 130 || c.endBy != syscall.SIGINT || len(did) != 0 || out.Len() != 0 {
+		t.Errorf("exit %d, to end by %v, asked %q, said %q", code, c.endBy, did, out.String())
+	}
+}
