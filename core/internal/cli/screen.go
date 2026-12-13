@@ -80,6 +80,10 @@ func (c *command) typeText(ctx context.Context, args []string) int {
 		return code
 	}
 	defer s.Close()
+	t, ok := s.(device.Typer)
+	if !ok { // whatever it was given
+		return c.cantDo("type")
+	}
 	enter := false
 	var words []string
 	for _, a := range args {
@@ -102,10 +106,6 @@ func (c *command) typeText(ctx context.Context, args []string) int {
 	}
 	if text == "" && !enter {
 		return c.usage(usage)
-	}
-	t, ok := s.(device.Typer)
-	if !ok {
-		return c.cantDo("type")
 	}
 	if k, ok := t.(device.Keyboarder); ok {
 		open, err := k.KeyboardOpen(ctx)
@@ -130,16 +130,16 @@ func (c *command) gridType(ctx context.Context, args []string) int {
 		return code
 	}
 	defer s.Close()
+	g, ok := s.(device.GridTyper)
+	if !ok { // whatever it was given
+		return c.cantDo("type on an app's letter grid")
+	}
 	if len(args) == 0 {
 		return c.usage(c.voice().usage("gridtype"))
 	}
 	replace := args[0] == "--replace"
 	if replace {
 		args = args[1:]
-	}
-	g, ok := s.(device.GridTyper)
-	if !ok {
-		return c.cantDo("type on an app's letter grid")
 	}
 	if err := g.GridType(ctx, strings.Join(args, " "), replace); err != nil {
 		return c.gone("gridtype", err)
@@ -239,6 +239,10 @@ func (c *command) shot(ctx context.Context, args []string) int {
 		return code
 	}
 	defer s.Close()
+	sh, ok := s.(device.Screenshotter)
+	if !ok { // whatever it was given
+		return c.cantDo("take a screenshot")
+	}
 	toStdout := len(args) > 0 && args[0] == "-"
 	out := ""
 	if len(args) > 0 && !toStdout {
@@ -248,10 +252,6 @@ func (c *command) shot(ctx context.Context, args []string) int {
 		default:
 			return c.usage(c.voice().tool + " shot saves a .png or a .jpg")
 		}
-	}
-	sh, ok := s.(device.Screenshotter)
-	if !ok {
-		return c.cantDo("take a screenshot")
 	}
 	img, err := sh.Shot(ctx)
 	if err != nil {
@@ -310,6 +310,10 @@ func (c *command) peek(ctx context.Context, args []string) int {
 		return code
 	}
 	defer s.Close()
+	sh, ok := s.(device.Screenshotter)
+	if !ok { // whatever it was given
+		return c.cantDo("take a screenshot")
+	}
 	every := time.Second
 	if len(args) > 0 {
 		f, ok := py.ParseFloat(args[0])
@@ -317,10 +321,6 @@ func (c *command) peek(ctx context.Context, args []string) int {
 			return c.usage(c.voice().usage("peek"))
 		}
 		every = peekEvery(f)
-	}
-	sh, ok := s.(device.Screenshotter)
-	if !ok {
-		return c.cantDo("take a screenshot")
 	}
 	mpv, err := exec.LookPath("mpv")
 	if err != nil {

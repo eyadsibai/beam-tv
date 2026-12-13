@@ -229,7 +229,7 @@ func TestPairAsksAgain(t *testing.T) {
 	var modes []device.PairMode
 	var out bytes.Buffer
 	c := &command{beam: &beam{stdout: &out, stderr: &bytes.Buffer{}}, drv: fakeDriver{s: bareTV{}, modes: &modes}}
-	if code := c.pair(context.Background()); code != 0 || out.String() != "paired.\n" || len(modes) != 1 || modes[0] != device.PairAgain {
+	if code := c.pair(context.Background(), nil); code != 0 || out.String() != "paired.\n" || len(modes) != 1 || modes[0] != device.PairAgain {
 		t.Errorf("exit %d, %q, modes %v", code, out.String(), modes)
 	}
 }
