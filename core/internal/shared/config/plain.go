@@ -5,15 +5,14 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"regexp"
 	"strings"
 )
 
 // The config is still a shell script, which the bash beam runs (until phase 8's part A6). Go
 // reads it only when every line is one it reads exactly as bash does: blank, a comment, or one
-// plain assignment (plainLine). Anything else is bash's to read, never a guess here; and a
-// change that could break such a file isn't made (editable).
+// plain assignment (plainLine). Anything else is bash's to read, never a guess here: shell.go has it do so, and checks a
+// change to such a file with it.
 
 // plainName is a setting's name: BEAM_TV_living, DLNA_PORT. The bash beam's own variables with
 // small letters (want_tv) aren't ones.
@@ -145,66 +144,6 @@ func Source() (bool, error) {
 		}
 	}
 	return true, nil
-}
-
-// Unsafe is why a settings file isn't changed: a change could break it, or lose what it says.
-type Unsafe string
-
-func (e Unsafe) Error() string { return string(e) }
-
-// editable says whether the lines that set key (as assigns takes it) can be replaced, dropped or added to
-// the file at path (its text) with the rest of it kept as it is: nil, or an Unsafe. Each line
-// that isn't a plain one must be whole by itself (an if, a quote or a heredoc that goes on
-// over other lines isn't: a line of it might be what's changed), and not be one that sets key.
-func editable(path, text, key string) error {
-	no := func(line int, why string) error {
-		return Unsafe(fmt.Sprintf("%s isn't changed: line %d %s; edit it there", path, line, why))
-	}
-	sets := assigns("", key)
-	lines := strings.Split(text, "\n")
-	for i, l := range lines {
-		if strings.ContainsAny(l, lineEnds) {
-			return no(i+1, "has a line end that isn't Unix's, or another control character")
-		}
-	}
-	for i, l := range lines {
-		if _, _, ok := plainLine(l); ok {
-			continue
-		}
-		if strings.HasSuffix(l, `\`) || strings.Contains(l, "<<") || !wholeCommand(l) {
-			return no(i+1, "is part of a longer shell command")
-		}
-		if sets.MatchString(l) {
-			return no(i+1, "sets this in a way only a shell reads")
-		}
-	}
-	return nil
-}
-
-// wholeCommand says whether line is a shell command by itself, as bash parses it (bash -n: it
-// runs nothing).
-func wholeCommand(line string) bool {
-	bash, err := exec.LookPath("bash")
-	if err != nil {
-		return false
-	}
-	cmd := exec.Command(bash, "--norc", "--noprofile", "-n", "-c", line)
-	cmd.Env = []string{"PATH=" + os.Getenv("PATH")} // no BASH_ENV, which bash would run
-	return cmd.Run() == nil
-}
-
-// Editable says whether the file a change goes to can have the lines that set key (a name, or
-// a regexp for names) changed: nil, or why not. For a change the bash beam makes, when the config is one only bash can read.
-func Editable(key string) error {
-	path := ConfigFile()
-	if !ConfigWritable() {
-		path = LearnedFile()
-	}
-	text, _, err := readText(path)
-	if err != nil {
-		return err
-	}
-	return editable(path, text, key)
 }
 
 // Describe is a settings error for people: NotUTF8 says which file, and where in it.

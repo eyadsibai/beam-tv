@@ -60,11 +60,8 @@ func (b *beam) own(words []string) (code int, done bool) {
 	}
 	if plain, err := config.Source(); err != nil {
 		return b.failed(err), true
-	} else if !plain { // the bash beam reads it; a change that could break it isn't made
-		if err := changeable(cmd); err != nil {
-			return b.failed(err), true
-		}
-		return b.declined(), true
+	} else if !plain && (cmd == "tvs" || cmd == "speakers" || !config.ReadAsBash(b.stdout, b.stderr)) {
+		return b.declined(), true // the bash beam reads it, or says what's wrong with it
 	}
 	if err := config.Migrate(b.stderr); err != nil {
 		return b.failed(err), true
@@ -73,18 +70,6 @@ func (b *beam) own(words []string) (code int, done bool) {
 		return b.failed(err), true
 	}
 	return 0, true
-}
-
-// changeable says whether cmd, if it changes the settings, can change a config that only bash
-// can read.
-func changeable(cmd string) error {
-	switch cmd {
-	case "use":
-		return config.Editable("BEAM_TV")
-	case "link", "forget":
-		return config.Editable("BEAM_TV(?:_[a-z0-9_]+)?")
-	}
-	return nil
 }
 
 // errNoTV is beam link's with no TV to link.

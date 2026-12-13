@@ -1,7 +1,6 @@
 package config
 
 import (
-	"errors"
 	"fmt"
 	"math/rand"
 	"os"
@@ -107,66 +106,5 @@ func TestShellNamesHasTheBashBeams(t *testing.T) {
 		if !shellNames.MatchString(n[1]) {
 			t.Errorf("%s= in a config would change the bash beam's own", n[1])
 		}
-	}
-}
-
-func write(t *testing.T, path, text string) {
-	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func TestEditable(t *testing.T) {
-	if _, err := exec.LookPath("bash"); err != nil {
-		t.Skip("no bash")
-	}
-	dir := sandbox(t)
-	mark := filepath.Join(dir, "ran")
-	t.Setenv("BASH_ENV", filepath.Join(dir, "env"))
-	write(t, filepath.Join(dir, "env"), "touch "+mark+"\n")
-	for _, c := range []struct{ text, why string }{
-		{"", ""}, {"X=$(echo a; touch " + mark + ")\nA=1\n", ""}, {"[ -f x ] && B=2\nif true; then B=1; fi\n", ""},
-		{"\ufeffB=1\n", ""}, {"A=1\r\nB=2\r\n", "line 1 has a line end"}, {"B=1\n# a\u2028A=2\n", "line 2 has a line end"},
-		{"if true; then\n  A=1\nelse\n  A=2\nfi\n", "line 1 is part of"}, {"B=1\nC=\"a\nA=1\n\"\n", "line 2 is part of"},
-		{"B=a \\\nA=1\n", "line 1 is part of"}, {"cat <<E\nA=1\nE\n", "line 1 is part of"}, {"f() {\nA=1\n}\n", "line 1 is part of"},
-		{"A=$(x)\n", "line 1 sets this"}, {"B=1\nA=1; C=2\n", "line 2 sets this"}, {"A=$B\n", ""},
-	} {
-		err := editable("F", c.text, "A")
-		if c.why == "" && err != nil || c.why != "" && (err == nil || !strings.HasPrefix(err.Error(), "F isn't changed: "+c.why)) {
-			t.Errorf("editable(%q) = %v, want %q", c.text, err, c.why)
-		}
-	}
-	if _, err := os.Stat(mark); err == nil {
-		t.Error("looking at the config ran it")
-	}
-	// Every write goes by it, the ones the TVs' drivers make too
-	const odd = "if true; then\nBEAM_TV_a='lg 192.0.2.1'\nfi\n"
-	write(t, ConfigFile(), odd)
-	var unsafe Unsafe
-	if err := SaveTVConf("lg", "192.0.2.2", ""); !errors.As(err, &unsafe) {
-		t.Errorf("SaveTVConf: %v", err)
-	}
-	if b, _ := os.ReadFile(ConfigFile()); string(b) != odd {
-		t.Errorf("the config is now %q", b)
-	}
-}
-
-func TestUnsetLines(t *testing.T) {
-	sandbox(t)
-	path := ConfigFile()
-	write(t, path, "# A=0\nA=1\nB=2\nexport A=3")
-	if err := unsetLines(path, "A"); err != nil {
-		t.Fatal(err)
-	}
-	if b, _ := os.ReadFile(path); string(b) != "# A=0\nB=2\n" {
-		t.Errorf("%q", b)
-	}
-	write(t, path, "A=1\r\nB=2\r\n")
-	if err := unsetLines(path, "A"); err == nil {
-		t.Error("a file of Windows lines was changed")
 	}
 }

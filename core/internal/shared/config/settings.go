@@ -332,6 +332,11 @@ func Settings() (*Dict, error) {
 	if err != nil {
 		return nil, err
 	}
+	return merged(learned, conf), nil
+}
+
+// merged is the learned file's settings under the config's.
+func merged(learned, conf *Dict) *Dict {
 	out := learned.Copy()
 	out.Update(conf)
 	for _, key := range learned.Keys() {
@@ -339,7 +344,7 @@ func Settings() (*Dict, error) {
 			out.Set(key, FormatTV(MergeTV(ParseTV(learned.Value(key)), ParseTV(conf.Value(key)))))
 		}
 	}
-	return out, nil
+	return out
 }
 
 // linkFields are speaker= and sonos=: one setting, the TV's speaker, spelled for its kind.

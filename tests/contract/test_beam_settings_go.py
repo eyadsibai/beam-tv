@@ -7,8 +7,10 @@ What both do alike is test_beam_settings.py's and test_beam_logs.py's.
 import os
 import pathlib
 import re
+import signal
 import subprocess
 import sys
+import time
 import unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
@@ -233,6 +235,13 @@ ODD = {
     "a form feed": (f"# one\fBEAM_TV=x\n{TV}", BASH_READS),
 }
 
+# Changes tvcommon.py made and beam-core doesn't: the rest of the line would be lost, or the bash
+# beam can't read such a config at all (it only said so from the next command on)
+REFUSED = {
+    "more than a name": ("link", "forget"), "two on a line": ("use",), "two with a semicolon": ("use",),
+    "a quote with no end": ("logs",), "a BOM": ("logs",),
+}
+
 
 class TheShellsConfig(GoTestCase):
     """The config is still a shell script (design decision 3: until part A6): one that needs a
@@ -260,48 +269,72 @@ class TheShellsConfig(GoTestCase):
         self.write(TV, 'BEAM_TV_b="lg $(echo tv)"\n')
         self.assertTrue(self.did("tvs")[0])
 
-    def test_a_change_keeps_every_line(self):
-        for name, (text, bash) in ODD.items():
+    MINE = rb"^\s*(export\s+)?(BEAM_TV|BEAM_TV_[a-z]+|BEAM_LOG_DEBUG)="
+
+    def test_a_change_works_and_keeps_every_line(self):
+        for name, (text, _) in ODD.items():
             for args in (("use", "b"), ("link", "den"), ("forget", "b"), ("logs", "--debug-on")):
                 with self.subTest(config=name, args=args):
-                    # What's changed is on plain lines, before the odd ones: so it can be, if they allow
                     before = ('BEAM_TV_b="lg 192.0.2.21"\nBEAM_SPEAKER_den="heos 192.0.2.41"\n' + text).encode()
+                    self.home.config.write_bytes(before)
+                    want = self.did(*args, impl="python")[1]
+                    tvcommon = self.home.config.read_bytes()
                     self.home.config.write_bytes(before)
                     p = self.did(*args)[1]
                     after = self.home.config.read_bytes()
                     if p.returncode:
+                        # Only where the bash beam stops as well, or a change would do harm
                         self.assertEqual(after, before, p)
                         self.assertNotEqual(p.stderr, b"")
-                        self.assertTrue(bash, p)
+                        if not want.returncode:
+                            self.assertIn(args[0], REFUSED.get(name, ()), p)
                         continue
-                    mine = rb"^\s*(export\s+)?(BEAM_TV|BEAM_TV_[a-z]+|BEAM_LOG_DEBUG)="
-                    rest = [[x for x in t.split(b"\n") if x and not re.match(mine, x)] for t in (before, after)]
+                    self.assertEqual((want.returncode, want.stdout), (0, p.stdout))
+                    if name != "a form feed":   # tvcommon.py ended the line there, and the comment's end became a setting
+                        self.assertEqual(after, tvcommon)
+                    rest = [[x for x in t.replace(b"\r", b"").split(b"\n") if x and not re.match(self.MINE, x)] for t in (before, after)]
                     self.assertEqual(rest[0], rest[1], p)
-                    parses = [subprocess.run(["bash", "-n"], input=t, stderr=subprocess.DEVNULL, check=False).returncode
-                              for t in (before, after)]
-                    self.assertEqual(parses[0], parses[1])
 
-    def test_a_change_that_would_break_it(self):
-        # tvcommon.py took the second BEAM_TV= out of this, which left an else with nothing in it
+    def test_a_change_that_would_do_harm(self):
+        # tvcommon.py took the second BEAM_TV= out of the first, which left an else with nothing in it
         for text, args, why in (
-                (f"{TV}if [ -f /x ]; then\nBEAM_TV=a\nelse\nBEAM_TV=b\nfi\n", ("use", "a"), "line 2 is part of a longer shell command"),
-                ('BEAM_TV_a="lg \\\n192.0.2.20"\n', ("forget", "a"), "line 1 is part of a longer shell command"),
-                (f"{TV}BEAM_TV=a; H=b\n", ("use", "a"), "line 2 sets this in a way only a shell reads"),
+                (f"{TV}if [ -d / ]; then\nBEAM_TV=b\nelse\nBEAM_TV=a\nfi\n", ("use", "a"),
+                 "line 3 can't go from the shell code around it"),
+                (f"{TV}if [ -f /nowhere ]; then\nBEAM_TV=b\nfi\n", ("use", "a"), "line 3 would still decide BEAM_TV"),
+                (f"{TV}BEAM_TV=b; H=b\n", ("use", "a"), "line 2 sets this in a way only a shell reads"),
                 ('BEAM_TV_a="lg $(echo tv)"\nBEAM_SPEAKER_den="heos 192.0.2.41"\n', ("link", "den"),
                  "line 1 sets this in a way only a shell reads"),
-                ('BEAM_TV_a="lg tv"\r\n', ("use", "a"), "line 1 has a line end that isn't Unix's, or another control character"),
-                ("X='a\nBEAM_LOG_DEBUG=1\n'\n", ("logs", "--debug-off"), "line 1 is part of a longer shell command")):
+                ("X='a\nBEAM_LOG_DEBUG=1\n'\n", ("logs", "--debug-off"), "line 2 is part of a longer shell command")):
             with self.subTest(args=args, why=why):
                 self.home.config.write_bytes(text.encode())
                 self.fails(*args, code=2, err=f"beam: {self.home.config} isn't changed: {why}; edit it there\n")
                 self.assertEqual(self.home.config.read_bytes(), text.encode())
 
     def test_a_change_beside_a_command(self):
-        text = f'TOKEN=$(echo secret)\n{TV}BEAM_TV_b="lg tv"\n'
+        runs = self.home.root / "runs"
+        text = f'echo hello\nTOKEN=$(echo x >>"{runs}"; echo secret)\n{TV}BEAM_TV_b="lg tv"\n'
         self.write(text)
         by_bash, p = self.did("use", "b")
-        self.assertEqual((by_bash, p.stdout, p.stderr), (True, b"commands now go to b\n", b""))
+        self.assertEqual((by_bash, p.stdout, p.stderr), (False, b"hello\ncommands now go to b\n", b""))
         self.assertEqual(self.conf(), text + "BEAM_TV=b\n")
+        self.assertEqual(runs.read_text(), "x\nx\n")   # as the bash beam did, and once more to check the change
+
+    def test_stopped_while_it_checks(self):
+        mark = self.home.root / "mark"
+        text = f'{TV}BEAM_TV_b="lg tv"\n[ ! -f "{mark}" ] || {{ touch "{mark}2"; sleep 30; }}\ntouch "{mark}"\n'
+        self.write(text)
+        p = subprocess.Popen(self.home.argv("use", "b"), env=self.home.environ(impl="go"), stdout=subprocess.PIPE,
+                             stderr=subprocess.PIPE, start_new_session=True)
+        for _ in range(200):
+            if pathlib.Path(f"{mark}2").exists():
+                break
+            time.sleep(0.05)
+        os.killpg(p.pid, signal.SIGINT)
+        out, _ = p.communicate(timeout=10)
+        self.assertIn(p.returncode, (-signal.SIGINT, 130))
+        self.assertEqual(out, b"")
+        self.assertEqual(self.conf(), text)
+        self.assertEqual([f.name for f in self.home.config.parent.glob(".*")], [])
 
     def test_the_log_needs_no_config(self):
         line = "2026-12-11T10:00:00.000+0000 cast INFO [7] hello\n"

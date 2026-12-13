@@ -1,6 +1,7 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -193,10 +194,23 @@ func Migrate(say io.Writer) error {
 		fmt.Fprintf(say, "beam: %s is managed by another tool; move it to %s there\n"+
 			"      (see `beam tvs` and %s for the new lines)\n", oldConf, ConfigFile(), LearnedFile())
 	}
-	for _, k := range entries.Keys() {
-		if err := writeSettingHeld(target, k, entries.Value(k)); err != nil {
+	save := func(target string) error {
+		return changeHeld(func(c *change) error {
+			f, err := c.file(target)
+			for _, k := range entries.Keys() {
+				if err == nil {
+					f.set(k, entries.Value(k))
+				}
+			}
 			return err
-		}
+		})
+	}
+	err = save(target)
+	if unsafe := (Unsafe{}); errors.As(err, &unsafe) { // beside shell code it can't go into safely
+		err = save(LearnedFile())
+	}
+	if err != nil {
+		return err
 	}
 
 	scenes := filepath.Join(media, "scenes")

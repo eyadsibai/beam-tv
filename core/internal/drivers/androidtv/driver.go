@@ -304,7 +304,7 @@ func (d *Driver) remember(h string) {
 	if override() != "" {
 		return
 	}
-	if err := config.SaveTVConf("androidtv", h, ""); err != nil {
+	if err := config.SaveTVConf("androidtv", h, ""); err != nil && !beamlog.NotSaved("androidtv", err) {
 		beamlog.LogSafe("beam-core", "DEBUG", "androidtv: couldn't save the TV's address", osText(err))
 	}
 }

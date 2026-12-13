@@ -3,7 +3,6 @@ package config
 import (
 	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -67,7 +66,7 @@ func resolve(p string) string {
 
 // lockSettings holds Beam's settings lock (state/beam/settings.lock) until the returned
 // function is called. Never twice at once in one command: flock would wait on itself, so what
-// a whole change does under it (edit.go, migrate.go) uses the functions named ...Held.
+// holds it already (migrate.go) uses changeHeld.
 func lockSettings() (func(), error) {
 	d := StateDir()
 	if err := os.MkdirAll(d, 0o700); err != nil { // the log's folder too: yours alone, as the bash beam made it
@@ -93,86 +92,6 @@ func flock(f *os.File) error {
 	}
 }
 
-// replaceText writes text to a new file beside path and moves it into place.
-func replaceText(path, text string, mode fs.FileMode) error {
-	f, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".")
-	if err != nil {
-		return err
-	}
-	tmp := f.Name()
-	_, err = f.WriteString(text)
-	if cerr := f.Close(); err == nil {
-		err = cerr
-	}
-	if err == nil {
-		err = os.Chmod(tmp, mode)
-	}
-	if err == nil {
-		err = os.Rename(tmp, path)
-	}
-	if err != nil {
-		os.Remove(tmp)
-	}
-	return err
-}
-
-// writeSetting sets KEY=value in the file at path, as tvcommon._write_setting: every real
-// assignment of KEY changed (the first replaced, the rest dropped), or a commented-out
-// example uncommented in place, or a new line at the end.
-func writeSetting(path, key, value string) error {
-	unlock, err := lockSettings()
-	if err != nil {
-		return err
-	}
-	defer unlock()
-	return writeSettingHeld(path, key, value)
-}
-
-// writeSettingHeld is writeSetting for a caller that holds the settings lock.
-func writeSettingHeld(path, key, value string) error {
-	path = resolve(path)
-	if err := os.MkdirAll(filepath.Dir(path), 0o777); err != nil {
-		return err
-	}
-	line := key + "=" + py.ShellQuote(value)
-	real := assigns("", key)
-	commented := assigns(`#`+space+`*`, key)
-	lines, mode, err := linesToChange(path, key)
-	if err != nil {
-		return err // unreadable, or a change could break it: never written over
-	}
-	var hits []int
-	for i, old := range lines {
-		if real.MatchString(old) {
-			hits = append(hits, i)
-		}
-	}
-	if len(hits) > 0 {
-		lines[hits[0]] = line
-		var kept []string
-		for i, old := range lines {
-			if i == hits[0] || !contains(hits, i) {
-				kept = append(kept, old)
-			}
-		}
-		lines = kept
-	} else {
-		example := -1
-		for i, old := range lines {
-			if commented.MatchString(old) {
-				example = i
-				break
-			}
-		}
-		if example < 0 {
-			lines = append(lines, line)
-		} else {
-			lines[example] = line
-		}
-	}
-	return replaceText(path, strings.Join(lines, "\n")+"\n", mode)
-}
-
 // space is Python's \s for text, which Go's leaves at ASCII.
 const space = `[\s\v\x1c-\x1f\x{85}\p{Z}]`
 
@@ -182,41 +101,21 @@ func assigns(before, key string) *regexp.Regexp {
 	return regexp.MustCompile(`^` + space + `*` + before + `(?:export` + space + `+)?` + key + `=`)
 }
 
-func contains(xs []int, x int) bool {
-	for _, y := range xs {
-		if y == x {
-			return true
-		}
-	}
-	return false
-}
-
 // saveSetting saves KEY=value in the config, or the learned file when the config is
 // read-only, unless it's already there.
-func saveSetting(key, value string) error { return saveSettingBy(writeSetting, key, value) }
-
-func saveSettingHeld(key, value string) error { return saveSettingBy(writeSettingHeld, key, value) }
-
-func saveSettingBy(write func(path, key, value string) error, key, value string) error {
-	target := ConfigFile()
-	if !ConfigWritable() {
-		target = LearnedFile()
-	}
-	have, err := ReadSettings(target)
-	if err != nil {
-		return err
-	}
-	if v, ok := have.Get(key); ok && v == value {
-		return nil
-	}
-	return write(target, key, value)
+func saveSetting(key, value string) error {
+	return changeSettings(func(c *change) error { return c.save(key, value) })
 }
 
 func saveTV(name string, tv *Dict) error {
+	return changeSettings(func(c *change) error { return c.saveTV(name, tv) })
+}
+
+func (c *change) saveTV(name string, tv *Dict) error {
 	if !isName(name) {
 		return fmt.Errorf("a TV's name is lowercase letters, digits and _, not %s", py.Repr(name))
 	}
-	return saveSetting(TVPrefix+name, FormatTV(tv))
+	return c.save(TVPrefix+name, FormatTV(tv))
 }
 
 // newTV is a kind TV at host as tvcommon.add_tv saves it over old, the TV there already
@@ -261,10 +160,7 @@ func SaveTVConf(kind, host, mac string) error {
 		if mac != "" {
 			nt.Set("mac", mac)
 		}
-		if err := saveTV(name, nt); err != nil {
-			return err
-		}
-		return saveSetting("BEAM_TV", name)
+		return saveCurrentTV(name, nt)
 	}
 	if tv.Value("kind") != kind {
 		return nil
@@ -380,10 +276,20 @@ func AdoptTV(kind, host, named string) (string, error) {
 	}
 	name := nameFor(s, kind, host, named)
 	_, all := TVs(s)
-	if err := saveTV(name, newTV(all[name], kind, host)); err != nil { // all[name]: at host, or none
+	if err := saveCurrentTV(name, newTV(all[name], kind, host)); err != nil { // all[name]: at host, or none
 		return "", err
 	}
-	return name, saveSetting("BEAM_TV", name)
+	return name, nil
+}
+
+// saveCurrentTV saves a TV and makes it the current one: both, or neither.
+func saveCurrentTV(name string, tv *Dict) error {
+	return changeSettings(func(c *change) error {
+		if err := c.saveTV(name, tv); err != nil {
+			return err
+		}
+		return c.save("BEAM_TV", name)
+	})
 }
 
 // CopyPrivate copies a secret with WritePrivate, keeping its times: lgtv takes a key's
