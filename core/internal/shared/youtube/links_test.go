@@ -27,7 +27,7 @@ func TestLinkCases(t *testing.T) {
 		kind := ""
 		switch {
 		case !IsLink(link):
-		case !ytLinkRe.MatchString(link):
+		case !LinkRe.MatchString(link):
 			kind = "web"
 		case VideoID(link) != "":
 			kind = "youtube"
@@ -50,8 +50,8 @@ func TestLinkCases(t *testing.T) {
 			if reason := NoVideoReason(link); reason != c.Reason {
 				t.Errorf("%q: reason %q, want %q", c.Link, reason, c.Reason)
 			}
-			if _, err := ParseID(link); err == nil || err.Error() != ytNoVideo[c.Reason] {
-				t.Errorf("%q: error %v, want %q", c.Link, err, ytNoVideo[c.Reason])
+			if _, err := ParseID(link); err == nil || err.Error() != NoVideoText[c.Reason] {
+				t.Errorf("%q: error %v, want %q", c.Link, err, NoVideoText[c.Reason])
 			}
 		}
 	}

@@ -6,11 +6,10 @@
 //	(and beam tv on, beam tv off), beam pipe and beam remote, on an LG TV with no
 //	speaker linked; beam app, close, input, key, notify, apps --all [--json], open, type,
 //	gridtype, shot, peek, play, pause, stop, ff, rew, pair, devmode, youtube <url|id> and
-//	youtube search [--on-tv] on an LG TV, speaker or not; beam status [--json], on, off,
-//	vol, mute, unmute, key, input, app and apps --all on a Samsung TV (the same rule for a
-//	speaker); and beam status [--json], on, vol, mute, unmute, play, pause, stop and
-//	youtube <url|id> (beam tv <them> too) on a Google Cast device, with what it can't do
-//	said as the bash beam said it
+//	youtube search [--on-tv] on an LG TV, speaker or not; the same on a Samsung TV (the
+//	same rule for a speaker) but devmode, youtube search and beam pair <address>; and beam
+//	status [--json], on, vol, mute, unmute, play, pause, stop and youtube <url|id> (beam tv
+//	<them> too) on a Google Cast device, with what it can't do said as the bash beam said it
 //
 // Anything else (another kind of TV, a linked speaker, a sleep timer, a command that
 // isn't here yet, settings it can't read) goes back to the bash beam unchanged: Go hands
@@ -202,10 +201,13 @@ const (
 // joins once its driver is in, with the commands it doesn't do yet still declined to bash.
 var goKinds = map[string]map[op]bool{
 	"lg": nil,
-	// Samsung's core commands (Go core phase 3, part 3); youtube, open, the media keys,
-	// remote, pair and what Samsung can't do are still samsungtv's, through bash
+	// Samsung (Go core phase 3, parts 3 and 4): all but devmode (LG's alone, said so by
+	// the bash beam) and youtube search, whose --on-tv the bash beam refuses for any TV
+	// but LG's; and beam pair <address>, which adds a TV (media.go)
 	"samsung": {opStatus: true, opStatusJSON: true, opOn: true, opOff: true, opVol: true, opMute: true,
-		opUnmute: true, opKey: true, opInput: true, opApp: true, opAppsAll: true},
+		opUnmute: true, opPipe: true, opRemote: true, opApp: true, opClose: true, opInput: true, opKey: true,
+		opNotify: true, opAppsAll: true, opOpen: true, opType: true, opGridType: true, opShot: true,
+		opPeek: true, opMedia: true, opPair: true, opYoutube: true},
 	// Google Cast (Go core phase 6, part 3): everything chromecast_tv took, the rest said
 	// as it said it, but its notYet
 	"chromecast": nil,
@@ -282,6 +284,11 @@ func parseTool(kind string, words []string) (op, []string) {
 	}
 	return parse(words)
 }
+
+// pipeless are the kinds whose driver has no pipe (no Piper, nor beam's own): beam pipe
+// says they can't, speaker or not, rather than go to the bash beam (Samsung's said
+// "unknown command" there, #98's Q2).
+var pipeless = map[string]bool{"samsung": true}
 
 // speakerless says whether Go does o only for a TV with no speaker linked: the speaker's
 // side of these (status, volume, and the remotes' volume keys) is still the bash beam's.
@@ -442,7 +449,7 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	}
 	// beam tv vol on a Google Cast device was chromecast_tv's, the device's own volume
 	// whatever speaker is linked: Go does it too (wrapper)
-	if spk != nil && speakerless(o) && !(toolCmd && voiceOf(kind).wrapper != "") {
+	if spk != nil && speakerless(o) && !(o == opPipe && pipeless[kind]) && !(toolCmd && voiceOf(kind).wrapper != "") {
 		return b.declined()
 	}
 	// The TV's tool's refusals by name come first, whatever the arguments (cectv's "app
@@ -559,7 +566,7 @@ func (c *command) do(ctx context.Context, o op, rest []string, tv *config.Dict) 
 	case opMedia:
 		return c.media(ctx, rest[0])
 	case opPair:
-		return c.pair(ctx)
+		return c.pair(ctx, rest)
 	case opDevmode:
 		return c.devmode(ctx, rest)
 	case opYoutube:

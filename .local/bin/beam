@@ -135,8 +135,8 @@ SHARE="${SELF%/*}/../share/beam"
 # The Go beam (beam-core, built beside this file) does the commands it has, for now
 # status, on, off, vol, mute, unmute, pipe, remote, app, close, input, key, notify,
 # apps --all, open, type, gridtype, shot, peek, the media keys, pair, devmode, youtube and
-# youtube search on an LG TV; status, on, off, vol, mute, unmute, key, input, app and
-# apps --all on a Samsung TV; status, on, off, vol, mute, unmute, input, key, the media
+# youtube search on an LG TV; the same but devmode, youtube search and pair <address> on
+# a Samsung TV; status, on, off, vol, mute, unmute, input, key, the media
 # keys and beam tv <command> (cectv's commands but find, host, remote and pipe) on an
 # HDMI-CEC TV; status, on, vol, mute, unmute, play, pause, stop and youtube (beam tv
 # <them> too) on a Google Cast device; and hands the rest back with

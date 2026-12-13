@@ -170,6 +170,8 @@ type session struct {
 	ch      *channel
 	lastKey time.Time // when the last key went, for the gap the TV needs between keys
 	asked   string    // what the user called the app Resolve found, for Launch's failure
+	// pairInto is where a pairing saves the token the TV issues ("": the TV's token file)
+	pairInto string
 }
 
 // Status is the TV's name and model and its power state, from REST, then its volume, from
@@ -297,6 +299,9 @@ func (s *session) Foreground(ctx context.Context) (device.App, error) {
 func (s *session) Quit(ctx context.Context, a device.App) error {
 	return device.Unsupported("close an app")
 }
+
+// NoQuit: beam close says Samsung can't before it asks the TV anything (device.NoQuit).
+func (s *session) NoQuit() {}
 
 // Close hangs up the remote WebSocket, if it was opened.
 func (s *session) Close() error {
