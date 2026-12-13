@@ -3,6 +3,7 @@
 package contract
 
 import (
+	"net/http"
 	"strings"
 	"testing"
 
@@ -31,5 +32,12 @@ func TestSim(t *testing.T) {
 	<-done
 	if said := one.t.(*recorder).end(); !strings.Contains(said, "400") {
 		t.Errorf("a bad value said %q", said)
+	}
+}
+
+// A simulator may be at any loopback address, which a NO_PROXY of 127.0.0.1 doesn't cover.
+func TestASimulatorIsNeverAskedThroughAProxy(t *testing.T) {
+	if direct.Transport.(*http.Transport).Proxy != nil {
+		t.Error("it's asked through the proxy the environment names")
 	}
 }
