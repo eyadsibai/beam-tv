@@ -2,7 +2,10 @@ package youtube
 
 import (
 	"errors"
+	"net/url"
 	"regexp"
+	"strconv"
+	"strings"
 )
 
 // A pasted YouTube link: its video id, or why it has none. Every driver that plays a
@@ -80,3 +83,45 @@ func NoVideoReason(s string) string {
 
 // NoVideo is tvcommon.youtube_no_video: why a link gives no video, never quoting it.
 func NoVideo(s string) string { return NoVideoText[NoVideoReason(s)] }
+
+var ytStartRe = regexp.MustCompile(`^(?:([0-9]+)h)?(?:([0-9]+)m)?(?:([0-9]+)s?)?$`)
+
+// Start is tvcommon.youtube_start: where a link says to start, in seconds, or 0.
+func Start(s string) int {
+	s = strings.TrimSpace(s)
+	if !LinkRe.MatchString(s) {
+		return 0
+	}
+	u, err := url.Parse(s)
+	if err != nil {
+		return 0
+	}
+	q := u.Query()
+	t := q.Get("t")
+	if t == "" {
+		t = q.Get("start")
+	}
+	t = strings.ToLower(strings.TrimSpace(t))
+	m := ytStartRe.FindStringSubmatch(t)
+	if t == "" || m == nil {
+		return 0
+	}
+	// Past a day it's garbled (and a number that big could overflow): from the start
+	total := 0
+	for i, unit := range []int{3600, 60, 1} {
+		if m[i+1] == "" {
+			continue
+		}
+		v, err := strconv.Atoi(m[i+1])
+		if err != nil || v > ytStartMax {
+			return 0
+		}
+		total += v * unit
+	}
+	if total > ytStartMax {
+		return 0
+	}
+	return total
+}
+
+const ytStartMax = 24 * 3600 // tvcommon.YT_START_MAX

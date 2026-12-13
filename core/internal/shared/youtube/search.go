@@ -1,6 +1,8 @@
-// Package youtube is what Beam does with YouTube that needs no TV: searching it (with
-// yt-dlp), and telling a pasted link from a search. Driving a TV's YouTube app (DIAL and
-// YouTube's lounge) is the driver's.
+// Package youtube is what Beam does with YouTube for every kind of TV: searching it (with
+// yt-dlp), telling a pasted link from a search and finding its video (links.go), and
+// telling a TV's YouTube app what to play through YouTube's lounge (lounge.go). How a
+// driver finds the app's screen (LG: DIAL; a Google Cast device: its MDX namespace) is
+// the driver's.
 package youtube
 
 import (
