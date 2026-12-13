@@ -488,6 +488,51 @@ class Interrupted(BeamTestCase):
         self.assertEqual(self.home.sent(raw=True), ["gas", "self", "volup"])
 
 
+class ClientGone(BeamTestCase):
+    """A cec-client that ends (no adapter, say) while beam writes to it. The write raises a
+    SIGPIPE as one to a stdout nobody reads does, but only that is whoever reads beam leaving."""
+
+    def client(self, script):
+        """cec-client is this shell script until the test ends."""
+        path, was = self.home.bin / "cec-client", (self.home.bin / "cec-client").read_bytes()
+        self.addCleanup(path.write_bytes, was)
+        path.write_text("#!/bin/sh\n" + script)
+
+    def test_it_ends_before_it_reads_its_command(self):
+        # Single commands (cec-client -s). The stand-in may be gone before the command is written
+        # or after, so a few times each
+        self.client("exec <&-\necho 'ERROR:   unable to open the device on port auto'\nexit 1\n")
+        for _ in range(8):
+            for args in (("on",), ("off",), ("tv", "on")):
+                with self.subTest(args=args):
+                    self.fails(*args, err=NO_ADAPTER)
+
+    def test_a_held_one_ends_once_its_open(self):
+        # It's closed its stdin before beam writes the first command: every time
+        self.client("exec <&-\necho 'waiting for input'\nsleep 0.3\necho 'ERROR:   the adapter went away'\nexit 1\n")
+        for args in (("vol",), ("vol", "up"), ("mute",), ("key", "up")):
+            with self.subTest(args=args):
+                self.fails(*args, err=b"cectv: cec-client stopped (ERROR:   the adapter went away)\n")
+
+    def test_nobody_reads_stdout(self):
+        # As in beam status | head -1: 128 + SIGPIPE, nothing said, and cec-client stopped as
+        # Ctrl-C stops it (not left for the kernel to)
+        for args in (("status",), ("vol",), ("adapters",)):
+            with self.subTest(args=args):
+                self.home.reset()
+                r, w = os.pipe()
+                os.close(r)
+                try:
+                    p = subprocess.run([str(self.home.beam_path), *args], stdin=subprocess.DEVNULL, stdout=w,
+                                       stderr=subprocess.PIPE, env={**self.home.env, **AUDIO_20}, cwd=self.home.root, timeout=90,
+                                       check=False)
+                finally:
+                    os.close(w)
+                self.assertEqual((p.returncode, p.stderr), (141, b""))
+                if args != ("adapters",):   # (cec-client -l ends by itself)
+                    self.assertEqual(self.home.signals(), [2])
+
+
 class Unsupported(BeamTestCase):
     # What HDMI-CEC can't do is beam's "can't", exit 2, as for every kind of TV (design #102,
     # Q3); what beam doesn't know is "unknown command", exit 1
@@ -762,10 +807,9 @@ class Pipe(BeamTestCase):
 
 
 class SpeakerLinked(BeamTestCase):
-    """With a speaker linked to the TV, the pipe (the bar's volume keys go to the speaker)
-    stays with the bash beam, as for every kind; so do status and the remote. It has beam-core
-    do the TV's half (beam-core tv). beam tv <command> is the TV's own, in Go whatever speaker
-    is linked; beam vol and mute are the speaker's, in Go (test_beam_speakers), as keys are."""
+    """With a speaker linked to the TV, beam status has its line too, and beam vol and mute are
+    the speaker's (test_beam_speakers); the pipe, the keys and beam tv vol and mute are the
+    TV's own all the same. The bash beam has beam-core do the TV's half (beam-core tv)."""
 
     def setUp(self):
         super().setUp()
@@ -777,10 +821,8 @@ class SpeakerLinked(BeamTestCase):
             f.write('BEAM_SPEAKER_den="heos 127.0.0.9"\n')   # nothing answers there: status says volume ?
 
     def half(self, args, run):
-        """What beam-core was run with: the Go beam, which did beam tv <command> and handed the
-        rest back, then the TV's half."""
-        first = [f"beam {' '.join(args)}"] if GO else []
-        self.assertEqual(self.home.core_runs(), first if GO and args[0] == "tv" else [*first, f"tv {run}"])
+        """What beam-core was run with: the Go beam, which did it all, or the bash beam's TV's half."""
+        self.assertEqual(self.home.core_runs(), [f"beam {' '.join(args)}" if GO else f"tv {run}"])
 
     def test_the_pipe(self):
         for args in (("pipe",), ("tv", "pipe")):
@@ -791,7 +833,7 @@ class SpeakerLinked(BeamTestCase):
                 self.half(args, "pipe")
                 self.assertEqual(self.home.sent(raw=True), ["pow 0", "self", *press("01")])
 
-    def test_the_speakers_side_stays_in_bash(self):
+    def test_status_and_the_tvs_volume(self):
         # beam status asks both; beam tv vol and mute are the TV's own
         for args, run, out, sent in (
                 (("status",), "status", b"tv:      TV (HDMI-CEC, auto)\npower:   on\nheos:    volume ?\n",
