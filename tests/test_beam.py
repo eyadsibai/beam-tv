@@ -3087,20 +3087,45 @@ case "$*" in *fail*) echo "beam-core: no command fail" >&2; exit 1 ;; *"apps --j
             p = self.beam(*args)
             self.assertEqual(p.returncode, 0, (args, p.stderr))
 
-    def test_an_older_one_isnt_asked_for_a_speaker(self):
-        # beam-core speaker came with API 3: beside another, the bash beam asks the speaker through
-        # speaker.py (nothing answers here), as it did, and says why once
+    def test_a_speaker_is_beam_cores_whatever_its_api(self):
+        # there's no other way to a speaker: one from another Beam is asked too, with the warning
+        # said once, and what it lacks fails (nothing answers here either way)
         (pathlib.Path(self.env["XDG_CONFIG_HOME"]) / "beam" / "config").write_text(
             'BEAM_TV=box\nBEAM_TV_box="dlna 127.250.250.250 speaker=den"\nBEAM_SPEAKER_den="heos 127.0.0.1 port=1"\n')
-        for api, asked in ((self.want(), ["speaker heos 127.0.0.1 port=1 status"]), ("2", []), ("1", [])):
+        for api, warned in ((self.want(), 0), ("2", 1), ("1", 1)):
             with self.subTest(api=api):
                 self.api.write_text(api + "\n")
                 self.runs.unlink(missing_ok=True)
                 p = self.beam("status")   # (beam-core hands it back)
                 self.assertEqual(p.returncode, 0, p.stderr)
                 self.assertTrue(p.stdout.endswith("heos:    volume ?\n"), p.stdout)
-                self.assertEqual([r for r in self.ran() if r.startswith("speaker")], asked)
-                self.assertEqual(p.stderr.count("is from a different Beam"), 0 if asked else 1, p.stderr)
+                self.assertEqual([r for r in self.ran() if r.startswith("speaker")],
+                                 ["speaker heos 127.0.0.1 port=1 status"])
+                self.assertEqual(p.stderr.count("is from a different Beam"), warned, p.stderr)
+                p = self.beam("vol", BEAM_NO_CORE="1")
+                self.assertEqual(p.returncode, 1, p.stderr)
+                self.assertEqual(p.stderr.count("is from a different Beam"), warned, p.stderr)
+
+    def test_without_one_a_speakers_commands_say_so(self):
+        self.core.unlink()
+        conf = pathlib.Path(self.env["XDG_CONFIG_HOME"]) / "beam" / "config"
+        for speaker, line in (("sonos 127.0.0.1", "sonos:   volume ?, ?\n"), ("heos 127.0.0.1 port=1", "heos:    volume ?\n"),
+                              ("musiccast 127.0.0.1 port=1", "musiccast: volume ?\n")):
+            conf.write_text('BEAM_TV=box\nBEAM_TV_box="dlna 127.250.250.250 speaker=den"\n'
+                            f'BEAM_SPEAKER_den="{speaker}"\n')
+            said = (f"beam: a speaker's commands are in beam-core, which isn't installed beside {self.script}; "
+                    "install Go and run ./install.sh in the checkout, or install Beam's package\n")
+            commands = [["vol"], ["vol", "20"], ["vol", "up"], ["mute"], ["unmute"]]
+            for args in commands + ([["sonos", "playback"]] if speaker.startswith("sonos") else []):
+                with self.subTest(speaker=speaker, args=args):
+                    p = self.beam(*args)
+                    self.assertEqual((p.returncode, p.stdout, p.stderr), (1, "", said))
+            with self.subTest(speaker=speaker, args="status"):   # the rest of status still comes
+                p = self.beam("status")
+                self.assertEqual(p.returncode, 0, p.stderr)
+                self.assertTrue(p.stdout.endswith(line), p.stdout)
+                p = self.beam("status", "--json")
+                self.assertEqual((p.returncode, json.loads(p.stdout)["speaker"]["reachable"]), (0, False), p.stderr)
 
     def test_a_different_one_is_still_execd(self):
         # beam becomes beam-core, so a signal sent to beam's pid (peek's mpv, say) reaches it

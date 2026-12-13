@@ -53,7 +53,7 @@ MODES = ("ok", "drip", "silent", "redirect", "http500", "not-json", "huge", "bad
          "cut-chunk", "bad-header", "many-headers", "nan")
 BAD_STATUS = b"\x1b[2J\x1b]0;owned\x07 device nonsense\r\n\r\n"   # not HTTP, and a terminal escape
 ANSWERS = ("ok", "drip", "short", "cut-chunk", "bad-header", "many-headers", "nan")   # the modes with the real answer in them
-HUGE = 300 * 1024   # past speaker.py's 256 KiB cap
+HUGE = 300 * 1024   # past the driver's 256 KiB cap
 
 
 def default_zones():

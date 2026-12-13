@@ -138,7 +138,7 @@ build_core() {
     return 0
   fi
   if ! command -v go >/dev/null 2>&1; then
-    echo "install.sh: Beam needs Go 1.24 or newer to build beam-core, its Go core, which runs every LG TV command." >&2
+    echo "install.sh: Beam needs Go 1.24 or newer to build beam-core, its Go core, which runs every LG TV command and the speakers." >&2
     echo "Install Go (https://go.dev/dl/, or your distribution's golang package), then run ./install.sh again. Nothing was installed." >&2
     exit 1
   fi
