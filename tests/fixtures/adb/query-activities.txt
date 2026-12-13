@@ -1,0 +1,8 @@
+com.google.android.youtube.tv/com.google.android.apps.youtube.tv.activity.ShellActivity
+com.netflix.ninja/.MainActivity
+com.plexapp.android/com.plexapp.plex.activities.SplashActivity
+com.android.tv.settings/.MainSettings
+org.jellyfin.androidtv/.ui.startup.StartupActivity
+com.evil;reboot/.Main
+$(reboot)/.Main
+com.netflix.ninja/.OtherActivity

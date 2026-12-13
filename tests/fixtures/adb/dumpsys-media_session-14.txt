@@ -1,0 +1,25 @@
+MEDIA SESSION SERVICE (dumpsys media_session)
+
+4 sessions listeners.
+Global priority session is null
+User Records:
+Record for full_user=0
+  Volume key long-press listener: null
+  Media key listener: null
+  Last MediaButtonReceiver: null
+  Media button session is com.spotify.tv.android/spotify-media-session (userId=0)
+  Sessions Stack - have 1 sessions:
+    spotify-media-session com.spotify.tv.android/spotify-media-session (userId=0)
+      ownerPid=8123, ownerUid=10130, userId=0
+      package=com.spotify.tv.android
+      launchIntent=null
+      mediaButtonReceiver=null
+      active=true
+      flags=3
+      rating type=2
+      controllers: 3
+      state=PlaybackState {state=PLAYING(3), position=60000, buffered position=0, speed=1.0, updated=81715450, actions=7095, custom actions=[], active item id=12, error=null}
+      audioAttrs=AudioAttributes: usage=USAGE_MEDIA content=CONTENT_TYPE_MUSIC flags=0x800 tags= bundle=null
+      volumeType=LOCAL, controlType=ABSOLUTE, max=100, current=40, volumeControlId=null
+      metadata: size=9, description=Bohemian Rhapsody, Queen, A Night at the Opera
+      queueTitle=null, size=12
