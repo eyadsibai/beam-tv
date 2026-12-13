@@ -985,12 +985,16 @@ class CastTargetTests(unittest.TestCase):
         sent = []
         env = {k: v for k, v in os.environ.items() if k != "CAST_HOST"}
         with mock.patch.object(cast_mod, "request", side_effect=lambda c, a, o: sent.append((c, o)) or {}), \
-                mock.patch.object(cast_mod, "run", return_value=mock.Mock(stdout="")), \
+                mock.patch.object(cast_mod, "run", return_value=mock.Mock(stdout="", stderr="beam: no TV bedroom\n")), \
                 mock.patch.dict(os.environ, {**env, "BEAM_TV": "bedroom"}, clear=True):
             for argv in (["next"], ["resume"], ["jump", "1"]):
-                with mock.patch.object(sys, "argv", ["cast", *argv]), self.assertRaises(SystemExit) as e:
+                err = io.StringIO()
+                with mock.patch.object(sys, "argv", ["cast", *argv]), self.assertRaises(SystemExit) as e, \
+                        contextlib.redirect_stderr(err):
                     cast_mod.main()
                 self.assertNotEqual(e.exception.code, 0)
+                said = f"{e.exception.code} {err.getvalue()}"   # beam's own words, whichever way it ends
+                self.assertIn("can't find the address of the TV 'bedroom': no TV bedroom", said)
         self.assertEqual(sent, [])  # nothing reached the service, which would have played on its own TV
 
     def test_a_stale_lookup_does_not_overwrite_a_newer_tv(self):
