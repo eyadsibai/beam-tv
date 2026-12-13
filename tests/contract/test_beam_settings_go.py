@@ -407,9 +407,13 @@ class TheShellsConfig(GoTestCase):
     def test_a_variable_set_twice(self):
         text = 'ROOM=den\nBEAM_TV_a="lg $ROOM.lan"\nROOM=kit\nBEAM_SPEAKER_den="heos 192.0.2.41"\n'
         self.write(text)
-        self.assertIn(b"lg         den.lan", self.did("tvs")[1].stdout)
-        self.ok("-t", "a", "link", "den")
-        self.assertIn("\nBEAM_TV_a='lg den.lan speaker=den'\n", self.conf())
+        # Bash has den.lan in it, and the bash beam's own commands kit.lan: neither is written for it
+        self.fails("-t", "a", "link", "den", code=2, err=f"beam: {self.home.config} isn't changed: line 2 sets this in a "
+                                                         "way only a shell reads; edit it there\n")
+        self.assertEqual(self.conf(), text)
+        self.ok("logs", "--debug-on", out=re.compile("^DEBUG lines are now on"))
+        self.assertEqual(self.conf(), text + "BEAM_LOG_DEBUG=1\n")
+        self.assertTrue(self.did("tvs")[0])
 
     def test_a_tv_that_another_line_uses(self):
         text = 'BEAM_TV_den="lg 192.0.2.20"\nBEAM_TV_attic="$BEAM_TV_den cast=x"\n'

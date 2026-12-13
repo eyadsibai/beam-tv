@@ -108,12 +108,14 @@ func plainLine(line string) (key string, uses []string, ok bool) {
 // it, say), with nothing to go by here then.
 func Source() (bool, error) {
 	var lines []string
-	set, used := map[string]bool{}, map[string]bool{}
+	var all []string
+	set, uses := map[string]bool{}, false
 	for _, f := range []string{LearnedFile(), ConfigFile()} {
 		text, _, err := readText(f)
 		if err != nil {
 			return false, err
 		}
+		all = append(all, strings.Split(text, "\n")...)
 		for _, l := range strings.Split(text, "\n") {
 			key, vars, ok := plainLine(l)
 			if !ok {
@@ -124,10 +126,7 @@ func Source() (bool, error) {
 				if !set[v] && !(there && above.MatchString(v)) {
 					return false, nil
 				}
-				used[v] = true
-			}
-			if used[key] { // its first value there and its last one after: the settings are read with one
-				return false, nil
+				uses = true
 			}
 			if key != "" {
 				set[key] = true
@@ -135,7 +134,10 @@ func Source() (bool, error) {
 			}
 		}
 	}
-	if len(used) == 0 {
+	if setAgain(all) {
+		return false, nil
+	}
+	if !uses {
 		return true, nil
 	}
 	for _, l := range lines {
@@ -146,6 +148,22 @@ func Source() (bool, error) {
 		}
 	}
 	return true, nil
+}
+
+// setAgain says whether a variable that one of these plain lines uses is set by that line or a
+// later one: it has one value there and another after, and the settings are read with the last.
+func setAgain(lines []string) bool {
+	used := map[string]bool{}
+	for _, l := range lines {
+		key, uses, _ := plainLine(l)
+		for _, v := range uses {
+			used[v] = true
+		}
+		if key != "" && used[key] {
+			return true
+		}
+	}
+	return false
 }
 
 // Describe is a settings error for people: NotUTF8 says which file, and where in it.

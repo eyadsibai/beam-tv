@@ -145,6 +145,7 @@ class Completions(unittest.TestCase):
     def check_shell(self, complete):
         """The checks every shell passes. complete("beam -t ", env=None) -> the set of matches."""
         home = pathlib.Path(self.tmp.name)
+        (home / "ran").unlink(missing_ok=True)   # beam --help runs it
         self.addCleanup(lambda: self.assertFalse((home / "ran").exists(), "a completion ran the config"))
         log = home / "state" / "beam" / "beam.log"
         lines = log.read_text() if log.exists() else ""
