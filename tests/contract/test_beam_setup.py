@@ -15,6 +15,7 @@ import pathlib
 import re
 import sys
 import threading
+import time
 import unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
@@ -170,7 +171,7 @@ class Setup(SetupTestCase):
         self.assertIn("BEAM_TV_box='dlna 192.0.2.40 sonos=living_room'\n", self.conf())
 
     def test_a_current_tv_thats_gone_doesnt_stop_it(self):
-        self.write("BEAM_TV=garage\n")
+        self.write('BEAM_TV=garage\nBEAM_TV_box="dlna 192.0.2.40"\n')
         self.assertEqual(self.setup(devices=[BRAVIA]).returncode, 0)
         self.assertIn("BEAM_TV=dlna\n", self.conf())
 
@@ -271,7 +272,9 @@ class WaitTV(LGTestCase):
 
     def test_one_that_doesnt(self):
         self.tv.set(power="off")
+        start = time.monotonic()
         self.fails("wait-tv", "1", out="waiting for the TV (up to 1s)...\n", err="beam: TV didn't come up within 1s\n")
+        self.assertLess(time.monotonic() - start, 18)   # 1 s, and the last time it asked the TV
 
 
 class HandedBack(SetupTestCase):
