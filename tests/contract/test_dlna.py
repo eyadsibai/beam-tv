@@ -25,7 +25,7 @@ from dlna_stub import AVT, RC  # noqa: E402
 
 TV = None          # the stub's address (127.x.y.z, or 127.0.0.1 off Linux), set as it starts
 ME = "127.0.0.1"   # this computer's, as the TV sees it: where dlna serves the video
-USAGE = b"""dlna \xe2\x80\x94 talk to any DLNA/UPnP TV (LG, Samsung, ...). Used by lgtv and samsungtv.
+USAGE = b"""dlna \xe2\x80\x94 talk to any DLNA/UPnP TV (LG, Samsung, ...).
 
   dlna cast <host> <file> [subs.srt]
                                serve a local video file and play it on the TV; Ctrl-C stops.

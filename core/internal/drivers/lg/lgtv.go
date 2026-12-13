@@ -1,6 +1,6 @@
 // Package lg is beam's driver for LG webOS TVs: SSAP (the TV's WebSocket API) on port
 // 3001, pairing with a prompt on the TV, the pointer socket for keys, and Wake-on-LAN.
-// It's the Go port of the Python lgtv, with its letter-grid typing (lggrid.py) and
+// It began as the Go port of the Python lgtv, with its letter-grid typing (lggrid.py) and
 // YouTube lounge (ytlounge.py): what it prints and sends the TV are the Python one's.
 //
 // driver.go is the device.Driver beam uses, with pipe.go, remote.go, grid.go, screen.go

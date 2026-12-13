@@ -72,13 +72,17 @@ func (c tvConf) keyFile() (string, error) {
 	return keyfile, nil
 }
 
-// knock connects to the TV's port 3001 and lets go: whether it answered.
-func knock(host string) bool { return discover.Knock(host, "3001", 700*time.Millisecond) }
+// knock connects to the TV's port 3001 and lets go: whether it answered. It, lookUp and
+// macOf are variables so the tests can stand in for the network.
+var knock = func(host string) bool { return discover.Knock(host, "3001", 700*time.Millisecond) }
+
+// lookUp is mDNS's address for a name; macOf the MAC of an address on this network.
+var lookUp, macOf = discover.MDNS, discover.MAC
 
 // sameTV says whether the TV at host has this MAC. Knocking first puts it in the ARP table.
 func sameTV(host, mac string) bool {
 	knock(host)
-	return discover.SameMAC(discover.MAC(host), mac)
+	return discover.SameMAC(macOf(host), mac)
 }
 
 // errNoTV is no LG TV set up, none given by LGTV_HOST, and none found by mDNS.
@@ -93,7 +97,7 @@ func (c tvConf) findHost() (string, error) {
 	if c.host != "" && knock(c.host) {
 		return c.host, nil
 	}
-	found := discover.MDNS(mdnsName)
+	found := lookUp(mdnsName)
 	if found != "" && (c.host == "" || c.mac != "" && sameTV(found, c.mac)) {
 		return found, nil
 	}
@@ -109,7 +113,7 @@ func remember(host string) {
 	if override() != "" {
 		return
 	}
-	if err := config.SaveTVConf("lg", host, discover.MAC(host)); err != nil {
+	if err := config.SaveTVConf("lg", host, macOf(host)); err != nil {
 		debug(fmt.Sprintf("couldn't save the TV's address: %v", err))
 	}
 }

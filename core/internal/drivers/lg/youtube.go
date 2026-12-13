@@ -213,8 +213,11 @@ func youtubeScreen(host string, wait time.Duration) (string, error) {
 
 // ---------- playing a video, and seeing that it plays ----------
 
+// playWait is how long playVideo tries in all (tests shorten it).
+var playWait = 90 * time.Second
+
 func playVideo(host, vid string, start int, say func(string)) error {
-	deadline := time.Now().Add(90 * time.Second)
+	deadline := time.Now().Add(playWait)
 	asked := false
 	slow := func() {
 		if !asked {
@@ -485,7 +488,7 @@ func peekForeground(c tvConf, host string, wait time.Duration) string {
 
 // peekTV is the TV's power state (with power) and the app on screen, asked quietly as
 // peekForeground does: "" for each it doesn't say. A power state it said before the wait
-// ran out is kept, as the Python lgtv does.
+// ran out is kept, as the Python lgtv did.
 func peekTV(c tvConf, host string, wait time.Duration, power bool) (string, string) {
 	if !keyRecentlyTaken(c) {
 		return "", ""

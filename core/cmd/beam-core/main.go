@@ -33,7 +33,7 @@ var tools = map[string]func(args []string) int{
 const api = 1
 
 // notYet are Beam's tools that are still Python (or bash).
-var notYet = []string{"lgtv", "samsungtv", "androidtv", "cectv", "cast", "tv-screen"}
+var notYet = []string{"samsungtv", "androidtv", "cectv", "cast", "tv-screen"}
 
 func names() string {
 	var n []string

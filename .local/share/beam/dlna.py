@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""dlna — talk to any DLNA/UPnP TV (LG, Samsung, ...). Used by lgtv and samsungtv.
+"""dlna — talk to any DLNA/UPnP TV (LG, Samsung, ...).
 
   dlna cast <host> <file> [subs.srt]
                                serve a local video file and play it on the TV; Ctrl-C stops.
