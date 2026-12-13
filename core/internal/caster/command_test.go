@@ -240,7 +240,7 @@ func TestInBeamsLog(t *testing.T) {
 		t.Errorf("%q", data)
 	}
 	// The service isn't beam's command: it keeps none of these
-	h.ok("", "stop")
+	h.ok("", "resync")
 	if env, err := os.ReadFile(filepath.Join("/proc", strconv.Itoa(h.pid()), "environ")); err == nil && bytes.Contains(env, []byte("BEAM_ERRFILE")) {
 		t.Error("the service has BEAM_ERRFILE")
 	}

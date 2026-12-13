@@ -114,7 +114,7 @@ func (p *pretend) Do(cmd string, args []any, opts *py.Object) error {
 		if p.state = "stopped"; len(p.srcs) == 0 {
 			p.state = "idle"
 		}
-	case "next": // nothing there
+	case "next", "resync": // nothing there
 	case "jump":
 		return errors.New("the TV said no to " + text(args[0]))
 	case "restart":
@@ -199,7 +199,12 @@ func (h *home) command(args ...string) *exec.Cmd {
 
 func (h *home) pythonCommand(args ...string) *exec.Cmd {
 	h.Helper()
-	script, _ := filepath.Abs("testdata/service.py")
+	script := h.path("python/cast") // by the name it has when it's installed
+	if !exists(script) {
+		os.Mkdir(h.path("python"), 0o700)
+		text, _ := os.ReadFile("testdata/service.py")
+		h.write("python/cast", string(text), 0o600)
+	}
 	cmd := exec.Command("python3", append([]string{"-I", "-B", script, h.python()}, args...)...)
 	cmd.Env = h.env
 	return cmd
@@ -295,9 +300,9 @@ func TestTheFirstCommandStartsTheServiceAndTheRestUseIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.write("state/cast/daemon.log", "from before\n", 0o644)
-	h.ok("", "stop")
+	h.ok("", "resync")
 	pid := h.pid()
-	h.ok("", "stop")
+	h.ok("", "resync")
 	if pid == 0 || h.pid() != pid {
 		t.Error("the second command had another service")
 	}
@@ -323,7 +328,7 @@ func TestSeveralClientsAtOnceStartOneService(t *testing.T) {
 	h := newHome(t)
 	said := make(chan string)
 	for range 8 {
-		go func() { said <- h.cast("stop") }()
+		go func() { said <- h.cast("resync") }()
 	}
 	for range 8 {
 		if s := <-said; s != "" {
@@ -344,7 +349,7 @@ func TestSeveralClientsAtOnceStartOneService(t *testing.T) {
 func TestAServiceThatDied(t *testing.T) {
 	t.Parallel()
 	h := newHome(t)
-	h.ok("", "stop")
+	h.ok("", "resync")
 	pid := h.pid()
 	syscall.Kill(pid, syscall.SIGKILL)
 	h.until("it to end", func() bool { return h.pid() == 0 })
@@ -352,7 +357,7 @@ func TestAServiceThatDied(t *testing.T) {
 		t.Fatal("its socket went too")
 	}
 	h.ok("nothing queued\n", "status")
-	h.ok("", "stop")
+	h.ok("", "resync")
 	if h.pid() == 0 {
 		t.Error("no new one")
 	}
@@ -362,7 +367,7 @@ func TestSignalsAreAQuit(t *testing.T) {
 	t.Parallel()
 	for _, s := range []syscall.Signal{syscall.SIGTERM, syscall.SIGINT} {
 		h := newHome(t)
-		h.ok("", "stop")
+		h.ok("", "resync")
 		syscall.Kill(h.pid(), s)
 		h.until("it to end", func() bool { return h.pid() == 0 })
 		if !strings.Contains(h.log(), "the player ended") {
@@ -375,7 +380,7 @@ func TestItEndsByItself(t *testing.T) {
 	t.Parallel()
 	h := newHome(t)
 	h.env = append(h.env, "CASTER_TEST_IDLE=400")
-	h.ok("", "stop")
+	h.ok("", "resync")
 	h.until("its idle end", func() bool { return h.pid() == 0 })
 	if !strings.Contains(h.log(), "idle for an hour; exiting") {
 		t.Error(h.log())
@@ -400,7 +405,7 @@ func TestItEndsByItself(t *testing.T) {
 
 	// Its socket was taken away (a cleaned-up runtime folder): nobody can reach it again
 	h.env = h.env[:len(h.env)-1]
-	h.ok("", "stop")
+	h.ok("", "resync")
 	pid := h.pid()
 	if err := os.Remove(filepath.Join(h.run, "control.sock")); err != nil {
 		t.Fatal(err)
@@ -411,7 +416,7 @@ func TestItEndsByItself(t *testing.T) {
 func TestTheSocket(t *testing.T) {
 	t.Parallel()
 	h := newHome(t)
-	h.ok("", "stop")
+	h.ok("", "resync")
 	// What a client says, and what both services answer but for who they are
 	lines := []string{"not json", `{"args": []}`, `{"cmd": "hello"}`, `{"cmd": "status"}`, `{"cmd": "dance"}`, `{"cmd": "it's"}`,
 		`{"cmd": "dance", "args": [1], "opts": {"new": true}, "since": "2030"}`, `{"cmd": "status", "since": 2030}`,

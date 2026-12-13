@@ -133,6 +133,20 @@ func (c *command) run(args []string, play func(*Service, string) player) error {
 	if err != nil {
 		return err
 	}
+	if answer == nil {
+		if cmd == "stop" {
+			// One started where the runtime folder is another, or whose socket was cleaned away,
+			// may well be playing
+			if n, err := port(); err == nil {
+				if h := portHolder(n); h.name == "cast" {
+					return fmt.Errorf("can't reach the background service that's running (process %d), so it goes on as it is", h.pid)
+				}
+			}
+			fmt.Fprintln(c.stdout, "nothing is playing")
+		}
+		answer = py.NewObject().Set("state", py.NewObject().Set("state", "idle").Set("message", "").
+			Set("index", -1).Set("title", "").Set("queue", []any{}).Set("position", 0).Set("duration", 0))
+	}
 	if e := answer.Get("error"); py.Truthy(e) {
 		return errors.New(py.Str(e))
 	}

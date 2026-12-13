@@ -284,6 +284,7 @@ C3's cases: the same host, the page's host, a third host, a redirect from each t
 - `status` and `hello` are answered at once while the player is busy, with the state from before. `cast` held `status` back until it was done.
 - An idle service whose socket has gone (a runtime folder cleaned up) ends. `cast` stayed until its hour was over, out of reach.
 - The service's working folder is `/`, so it doesn't keep a disk from being unplugged. `cast`'s was the folder its first command was typed in.
+- `stop` with no service running says `nothing is playing` (exit 0) and starts none. So does one that finds another install's service with nothing to do: that one ends, and no other takes its place. `cast` started a service for it. A service whose socket isn't there, a Python one included, still has the port: `stop` then fails with `can't reach the background service that's running (process N), so it goes on as it is`.
 - A service that can't start is said as soon as it has ended, not after five seconds.
 - A fault in Beam's own code is told to the client as `something went wrong in Beam; see: beam logs`, and the service goes on. `cast` gave Python's words for it.
 - A request that's JSON but no request (`[1]`, `args` that aren't a list) is a `bad request`; `cast` hung up.

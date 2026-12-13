@@ -231,12 +231,15 @@ func (c *client) startService() (*net.UnixConn, error) {
 
 // reach connects to this install's service for a command, and starts it if need be. replaced is
 // what one from another install said of itself, when it was stopped just now; else nil. With
-// start false there may be none: nil.
+// start false there may be none: nil. A new one isn't started only to be told to stop.
 func (c *client) reach(cmd string, start bool) (conn *net.UnixConn, replaced *other, err error) {
 	conn = c.open()
 	if conn != nil && cmd != "quit" { // quit is for whichever there is
 		stays, o := c.mayStay(conn, cmd)
 		if !stays {
+			if cmd == "stop" {
+				return nil, o, nil
+			}
 			conn, err = c.startService()
 			return conn, o, err
 		}
@@ -248,16 +251,19 @@ func (c *client) reach(cmd string, start bool) (conn *net.UnixConn, replaced *ot
 	return conn, nil, err
 }
 
-// send does a command, and gives the service's answer. via is how the TV called this is sent
+// send does a command, and gives the service's answer; nil when there's no service, and the
+// command needs none (status, stop, quit). via is how the TV called this is sent
 // its videos (tv_via's answer).
 func (c *client) send(cmd string, args []any, opts *py.Object, via func(tv string) string) (*py.Object, error) {
-	conn, replaced, err := c.reach(cmd, cmd != "quit" && cmd != "status")
+	conn, replaced, err := c.reach(cmd, cmd != "quit" && cmd != "status" && cmd != "stop")
 	if err != nil {
 		return nil, err
 	}
 	if conn == nil {
-		return py.NewObject().Set("ok", true).Set("state", py.NewObject().Set("state", "idle").Set("message", "").
-			Set("index", -1).Set("title", "").Set("queue", []any{}).Set("position", 0).Set("duration", 0)), nil
+		if replaced != nil && replaced.state != "idle" && replaced.state != "stopped" {
+			return py.NewObject(), nil // it's stopped now, and may have been playing
+		}
+		return nil, nil
 	}
 	if replaced != nil && active(replaced.state) && cmd == "add" {
 		// It was playing: the new one goes on with that video, from where it was and on the TV

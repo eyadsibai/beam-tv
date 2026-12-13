@@ -2,6 +2,7 @@ package caster
 
 import (
 	"bytes"
+	"fmt"
 	"io"
 	"net"
 	"os"
@@ -88,7 +89,7 @@ func TestAnUpgrade(t *testing.T) {
 	if !strings.Contains(h.log(), "this install of cast is gone or was upgraded; exiting") {
 		t.Error(h.log())
 	}
-	h.ok("", "stop")
+	h.ok("", "resync")
 	pid = h.pid()
 	if err := os.Remove(h.exe); err != nil {
 		t.Fatal(err)
@@ -137,11 +138,22 @@ func TestPython(t *testing.T) {
 	h.ok("", "quit") // whichever it is
 	h.until("the Python service to end", func() bool { return h.pid() == 0 })
 
+	// stop reaches a Python service too: one that plays, and then stays
+	python("", "play", a)
+	old = h.pid()
+	h.ok(outOfDate(newer), "stop")
+	if h.pid() != old {
+		t.Error("it's another")
+	}
+	python("stopped\n▶  1. a.mp4\n", "status")
+	python("", "quit")
+	h.until("the Python service to end", func() bool { return h.pid() == 0 })
+
 	// Idle ones replace each other without a word
 	python("", "stop")
-	h.ok("", "stop")
+	h.ok("", "resync")
 	h.ok("nothing queued\n", "status")
-	python("idle\n▶  1. a.mp4\n   2. a.mp4\n", "status") // its own queue, which it keeps
+	python("idle\n▶  1. a.mp4\n", "status") // its own queue, which it keeps
 	python("", "quit")
 }
 
@@ -320,7 +332,7 @@ func TestOneThatNeverAnswers(t *testing.T) {
 		c.start = func(*os.File) *exec.Cmd { return h.command("daemon") }
 		ended := make(chan syscall.WaitStatus, 1)
 		go func() { old.Wait(); ended <- old.ProcessState.Sys().(syscall.WaitStatus) }()
-		if _, err := c.send("stop", nil, nil, nil); err != nil {
+		if _, err := c.send("resync", nil, nil, nil); err != nil {
 			t.Fatal(err)
 		}
 		if s := <-ended; s.Signal() != want {
@@ -337,7 +349,7 @@ func TestOneThatNeverAnswers(t *testing.T) {
 func TestStopLeavesAnothersAlone(t *testing.T) {
 	t.Parallel()
 	h := newHome(t)
-	h.ok("", "stop")
+	h.ok("", "resync")
 	pid := h.pid()
 	ended := exec.Command("true")
 	if err := ended.Run(); err != nil {
@@ -359,7 +371,7 @@ func TestAServiceThatDoesntStart(t *testing.T) {
 	for _, cmd := range []*exec.Cmd{exec.Command("false"), exec.Command(h.path("nothing here"))} {
 		c.start = func(*os.File) *exec.Cmd { return cmd }
 		start := time.Now()
-		_, err := c.send("stop", nil, nil, nil)
+		_, err := c.send("resync", nil, nil, nil)
 		if err == nil || err.Error() != "the background service didn't start; see "+filepath.Join(h.state, "daemon.log") {
 			t.Error(err)
 		}
@@ -369,7 +381,7 @@ func TestAServiceThatDoesntStart(t *testing.T) {
 	}
 	// Its settings are wrong
 	h.env = append(h.env, "DLNA_PORT=eight")
-	h.ok("cast: the background service didn't start; see "+filepath.Join(h.state, "daemon.log")+"\nexit 1", "stop")
+	h.ok("cast: the background service didn't start; see "+filepath.Join(h.state, "daemon.log")+"\nexit 1", "resync")
 	if log := h.log(); !strings.Contains(log, "cast: DLNA_PORT isn't a number: 'eight'\n") {
 		t.Error(log)
 	}
@@ -385,7 +397,7 @@ func TestThePortIsForCastingOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer l.Close()
-	h.ok("", "stop")
+	h.ok("", "resync")
 	if h.pid() == 0 {
 		t.Error(h.log())
 	}
@@ -404,4 +416,51 @@ func TestProgramName(t *testing.T) {
 			t.Errorf("%q: %q", line, got)
 		}
 	}
+}
+
+// TestStopSaysWhatItCantReach: a service that plays, with its socket in another runtime folder.
+func TestStopSaysWhatItCantReach(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	if out := h.says(h.pythonCommand("stop")); out != "" {
+		t.Fatal(out)
+	}
+	pid := h.pid()
+	if err := os.Rename(socketIn(h.run), socketIn(h.run)+".away"); err != nil {
+		t.Fatal(err)
+	}
+	h.ok(fmt.Sprintf("cast: can't reach the background service that's running (process %d), so it goes on as it is\nexit 1", pid), "stop")
+	if err := os.Rename(socketIn(h.run)+".away", socketIn(h.run)); err != nil {
+		t.Fatal(err)
+	}
+	if out := h.says(h.pythonCommand("quit")); out != "" {
+		t.Error(out)
+	}
+}
+
+// TestStopStartsNothing: with no service there's nothing to stop.
+func TestStopStartsNothing(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	h.install()
+	none := func(after string) {
+		t.Helper()
+		time.Sleep(300 * time.Millisecond)
+		if h.pid() != 0 {
+			t.Error("there's a service after " + after)
+		}
+	}
+	h.ok("nothing is playing\n", "stop")
+	none("stop")
+	h.ok("", "play", h.path("a.mp4"))
+	h.ok("", "stop")
+	if h.pid() == 0 {
+		t.Error("the service has gone")
+	}
+	h.ok("", "stop") // again, with a service there: as ever
+
+	// One of another install that has nothing to do ends, and no other takes its place
+	h.upgrade()
+	h.ok("nothing is playing\n", "stop")
+	none("an upgrade and stop")
 }
