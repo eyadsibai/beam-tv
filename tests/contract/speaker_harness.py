@@ -30,7 +30,6 @@ goes to a proxy that isn't there, and every simulator and the TV are on loopback
 """
 import atexit
 import json
-import os
 import random
 import re
 import shutil
