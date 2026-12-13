@@ -57,7 +57,7 @@ func TestHeard(t *testing.T) {
 func TestCastingPort(t *testing.T) {
 	for set, want := range map[string]int{"": 8765, "8799": 8799, "x": 8765, "0": 8765, "65536": 8765} {
 		t.Setenv("DLNA_PORT", set)
-		if got := castingPort(); got != want {
+		if got := CastingPort(); got != want {
 			t.Errorf("%q: %d", set, got)
 		}
 	}
@@ -349,7 +349,7 @@ func TestFind(t *testing.T) {
 	}
 	mdnsSweep = quick(device(t, "127.77.0.3", 0, func(int, []byte) []string { return []string{cast} }))
 	mdnsSweep.packets = nil
-	got, err := Find(context.Background(), []Network{n})
+	got, _, err := Find(context.Background(), []Network{n})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -361,11 +361,11 @@ func TestFind(t *testing.T) {
 	if !reflect.DeepEqual(kinds, want) {
 		t.Errorf("%q", kinds)
 	}
-	if got, err := Find(context.Background(), nil); got != nil || err != nil {
+	if got, _, err := Find(context.Background(), nil); got != nil || err != nil {
 		t.Error("on no network:", got, err)
 	}
 	away := Network{Own: netip.MustParseAddr("192.0.2.1"), Link: netip.MustParsePrefix("192.0.2.0/30"), Search: netip.MustParsePrefix("192.0.2.0/30")}
-	if got, err := Find(context.Background(), []Network{away}); len(got) != 0 || !errors.Is(err, errOff) {
+	if got, _, err := Find(context.Background(), []Network{away}); len(got) != 0 || !errors.Is(err, errOff) {
 		t.Error("when nothing can be asked:", got, err)
 	}
 }

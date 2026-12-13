@@ -44,7 +44,7 @@ version (part A3):
     to take TEST-NET (and link-local, 169.254.0.0/16, which Python takes too) beside RFC 1918;
   - a network of more than 1024 addresses is narrowed to the /24 around this computer's own;
   - a /31 and a /32 are left out;
-  - every name in discover.py's SKIP_IFACES, macOS's among them: the lab has only some;
+  - every name in networks.go's notLANs, macOS's among them: the lab has only some;
   - the packets' TTL: 2 for SSDP, 1 for mDNS.
 """
 import contextlib
@@ -216,6 +216,7 @@ class Device:
         """A socket on the device's own address, which its answers come from, and one that hears
         the group on its network's interface (and no other: IP_MULTICAST_ALL off)."""
         own = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        own.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)   # a test may have a program on the port too
         own.bind((self.ip, group[1]))
         multi = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         multi.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)

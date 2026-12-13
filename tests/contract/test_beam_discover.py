@@ -21,7 +21,7 @@ import unittest
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import harness  # noqa: E402  (it sets BEAM_NO_DISCOVERY for every tool)
 from beam_harness import BeamTestCase, skip_or_fail  # noqa: E402
-from discovery_lab import OWN, Lab, NoLab  # noqa: E402
+from discovery_lab import NETS, OWN, Lab, NoLab  # noqa: E402
 
 RENDERER = "urn:schemas-upnp-org:device:MediaRenderer:1"
 WEBOS = "urn:lge-com:service:webos-second-screen:1"
@@ -147,6 +147,7 @@ HOUSE_TEXT = """\
 """
 
 
+OWNS = {address.split("/")[0] for _, address, _ in NETS}   # this computer's addresses
 # Another program on this computer: holds UDP ports, sharing them, while some searches run, and
 # prints what those found and who sent something to each port
 NEIGHBOUR = """if 1:
@@ -157,12 +158,15 @@ NEIGHBOUR = """if 1:
         for port in ports:
             s = socks[port] = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
             s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEPORT, 1)
+            if port == 8765:   # the lab's devices, which have the others too, share them by SO_REUSEADDR
+                s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEPORT, 1)
             s.bind(("", port))
             s.setblocking(False)
             for group in {1900: ["239.255.255.250"], 5353: ["224.0.0.251"]}.get(port, []):
                 s.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP, socket.inet_aton(group) + socket.inet_aton("192.0.2.1"))
         return socks
+    if when == "casting":   # beam cast serves the video there, over TCP
+        cast = socket.create_server(("", 8765))
     socks = take() if when == "before" else {}
     runs = [subprocess.Popen(argv, stdout=subprocess.PIPE) for _ in range(beams)]
     while when == "after" and ":223D " not in open("/proc/net/udp").read():   # 8765
@@ -340,28 +344,46 @@ class Network(DiscoverTestCase):
 
     def test_the_search_comes_from_the_casting_port(self):
         # The port `beam firewall` opens for the TV: a firewall lets an answer to it in
-        for env, port in (({}, 8765), ({"DLNA_PORT": "8799"}, 8799)):
+        for env, conf, port in (({}, "", 8765), ({"DLNA_PORT": "8799"}, "", 8799), ({}, "DLNA_PORT=8798\n", 8798),
+                                ({"DLNA_PORT": "8799"}, "DLNA_PORT=8798\n", 8798)):
             with self.subTest(port=port):
+                self.write(conf)
                 got, heard = self.discover(BRAVIA, env=env)
                 self.assertEqual({s[2] for s in heard["192.0.2.9"]["ssdp"]}, {port})
                 self.assertEqual(got, [BRAVIA_FOUND])
 
-    def beside(self, when, *ports, beams=1):
+    def beside(self, when, *ports, beams=1, devices=({**BRAVIA, "late": 0.5}, {**CHROMECAST, "late": 0.5}), env=ON):
         """What each of some searches finds with another program at these ports, which shares them
         with any that will, and what that program was sent there. It's there before the search,
         or takes them once the search has the casting port ("after")."""
         p, heard = self.lab.run([sys.executable, "-B", "-c", NEIGHBOUR, when, json.dumps(ports), str(beams),
-                                 *self.home.argv("discover", "--json")], self.home.environ(ON),
-                                [{**BRAVIA, "late": 0.5}, {**CHROMECAST, "late": 0.5}], cwd=self.home.root)
+                                 *self.home.argv("discover", "--json")], self.home.environ(env),
+                                devices, cwd=self.home.root)
         self.assertEqual(p.returncode, 0, p.stderr)
         got = json.loads(p.stdout)
-        return got["found"], got["sent"], {s[2] for s in heard["192.0.2.9"]["ssdp"]}
+        self.said = p.stderr
+        return got["found"], got["sent"], {s[2] for d in heard.values() for s in d["ssdp"]}
 
     def test_another_program_has_the_casting_port(self):
         # The search goes out from another port, and what's meant for either stays its own
         found_, sent, asked_from = self.beside("before", 8765)
         self.assertEqual((found_, sent), ([[BRAVIA_FOUND, CHROMECAST_FOUND]], {"8765": []}))
         self.assertNotIn(8765, asked_from)
+        self.assertEqual(self.said, SEARCHING)
+        self.assertNotIn("UDP", self.home.log.read_text())
+
+    def test_nothing_found_while_another_program_has_the_casting_port(self):
+        # A firewall lets an LG TV answer there only, so it's said, and kept with the log's DEBUG lines
+        found_, _, _ = self.beside("before", 8765, devices=(), env={**ON, "BEAM_LOG_DEBUG": "1"})
+        self.assertEqual(found_, [[]])
+        self.assertEqual(self.said, SEARCHING + "beam: another program has UDP port 8765, which the search uses: "
+                         "a firewall may have hidden an LG TV\n")
+        self.assertIn("DEBUG", self.home.log.read_text())
+        self.assertIn("discover: another program has UDP port 8765, so the search went out from any free one\n", self.home.log.read_text())
+
+    def test_beam_cast_is_serving_a_video(self):
+        found_, _, asked_from = self.beside("casting")
+        self.assertEqual((found_, asked_from), ([[BRAVIA_FOUND, CHROMECAST_FOUND]], {8765}))
 
     def test_another_program_takes_the_casting_port_meanwhile(self):
         found_, sent, asked_from = self.beside("after", 8765)
@@ -373,7 +395,7 @@ class Network(DiscoverTestCase):
             with self.subTest(when=when):
                 found_, sent, asked_from = self.beside(when, 1900, 5353)
                 self.assertEqual((found_, asked_from), ([[BRAVIA_FOUND, CHROMECAST_FOUND]], {8765}))
-                self.assertEqual([x for port in sent.values() for x in port if x != OWN], [])
+                self.assertLessEqual({x for port in sent.values() for x in port}, OWNS)   # only the questions
 
     def test_two_searches_at_once(self):
         found_, _, asked_from = self.beside("before", beams=2)
@@ -456,7 +478,7 @@ class AsksAgain(DiscoverTestCase):
 NOBODY = """
 ip link set lo up
 ip link add lan0 type dummy
-ip addr add 192.0.2.1/24 dev lan0
+ip addr add 192.0.2.1/25 dev lan0
 ip link set lan0 up arp on multicast on
 for d in /run/avahi-daemon /run/dbus /run/systemd/resolve /run/nscd /run/mdnsd; do
   if [ -d "$d" ]; then mount -t tmpfs tmpfs "$d"
@@ -507,7 +529,9 @@ class Nobody(DiscoverTestCase):
     def test_every_address_of_a_network_where_nobody_answers(self):
         # What's sent to an address nobody has stays in the socket's buffer while the system asks
         # who has it, so one socket can't ask a whole network. The lab's interfaces don't ask
-        # (a dummy sends everything at once), so this is a network of its own, whose does
+        # (a dummy sends everything at once), so this is a network of its own, whose does. Of 126
+        # addresses: enough to fill one socket, and few of the system's list of neighbours, which
+        # it counts for all networks together, this computer's real one too
         env = self.home.environ()
         env.update(BEAM_NO_DISCOVERY="1", PATH=env["PATH"] + os.pathsep + os.environ["PATH"])   # unshare and sh, too
         p = subprocess.run(["unshare", "--user", "--map-root-user", "--net", "--mount", "--", "sh", "-euc", NOBODY, "sh",
@@ -518,7 +542,7 @@ class Nobody(DiscoverTestCase):
         found, sent = p.stdout.split()
         self.assertEqual(found, "[]")
         # Three times, every address but this computer's own, and the multicast: four searches and a question
-        self.assertEqual(int(sent), 3 * (4 + 1) * (253 + 1))
+        self.assertEqual(int(sent), 3 * (4 + 1) * (125 + 1))
 
 
 class TheLab(unittest.TestCase):

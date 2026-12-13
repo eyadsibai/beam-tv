@@ -26,10 +26,11 @@ type Device struct {
 // Find looks for TVs and speakers on nets, three ways at once: by SSDP, by mDNS (Google Cast)
 // and at the ports TVs are controlled at. TVs that can be controlled come first, then those
 // that can only be cast to, then speakers, each by address. The error, when neither search
-// could ask anything, comes with what the ports told.
-func Find(ctx context.Context, nets []Network) ([]Device, error) {
+// could ask anything, comes with what the ports told. portTaken says that another program has
+// CastingPort, so the search went out from others, at which a firewall lets no LG TV answer.
+func Find(ctx context.Context, nets []Network) (found []Device, portTaken bool, err error) {
 	if len(nets) == 0 {
-		return nil, nil
+		return nil, false, nil
 	}
 	var (
 		wg              sync.WaitGroup
@@ -39,7 +40,7 @@ func Find(ctx context.Context, nets []Network) ([]Device, error) {
 		ssdpErr, dnsErr error
 	)
 	wg.Add(3)
-	go func() { defer wg.Done(); said, ssdpErr = ssdp(ctx, nets) }()
+	go func() { defer wg.Done(); said, ssdpErr = ssdp(ctx, nets, func() { portTaken = true }) }()
 	go func() {
 		defer wg.Done()
 		var answers []Answer
@@ -64,7 +65,7 @@ func Find(ctx context.Context, nets []Network) ([]Device, error) {
 		ips = append(ips, ip)
 	}
 	slices.SortFunc(ips, netip.Addr.Compare)
-	found := make([]Device, len(ips))
+	found = make([]Device, len(ips))
 	slots := make(chan struct{}, 32)
 	for i, ip := range ips {
 		slots <- struct{}{}
@@ -100,9 +101,9 @@ func Find(ctx context.Context, nets []Network) ([]Device, error) {
 	found = slices.DeleteFunc(found, func(d Device) bool { return d.Kind == "" })
 	slices.SortStableFunc(found, func(a, b Device) int { return cmp.Compare(order[a.Kind], order[b.Kind]) })
 	if ssdpErr != nil && dnsErr != nil {
-		return found, ssdpErr
+		return found, portTaken, ssdpErr
 	}
-	return found, nil
+	return found, portTaken, nil
 }
 
 // order is which kinds come first.

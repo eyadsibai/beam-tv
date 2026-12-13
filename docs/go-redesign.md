@@ -201,7 +201,7 @@ Removed at once, not kept as aliases (decided: Beam is early, few users depend o
   - Opening an app takes 15 s at most, its second try included, so `cast`, which waits 45 s for a video, always hears why one failed.
   - `CAST_DEBUG=1` adds no library log from the helper; `BEAM_LOG_DEBUG=1` has its start and lost connections, never a link or a video's id.
 
-- The search for Google Cast devices (phase 6, #101, part 5) is in Go as a library, `shared/discover`, for `beam discover` and `beam setup` to use when they move (phase 8, #103, part A3). Until then they run `discover.py`, and only the tests run the Go one (`beam-core cast-search`, which goes when A3 lands). It reads an answer as `discover.py` does, held to it by the answers in `testdata/cast_answers.json`, and searches differently, on purpose (#186):
+- The search for Google Cast devices (phase 6, #101, part 5) is in Go as a library, `shared/discover`, which `beam discover` and `beam setup` use (phase 8, #103, part A3, below). It reads an answer as `discover.py` did, held to it by the answers in `testdata/cast_answers.json`, and searches differently, on purpose (#186):
   - It asks three times, 0.3 s apart, by multicast and at each address, reads from the first request on, and listens for 3.4 s in all. `discover.py` asked once, in one burst, read only afterwards, and stopped 2.5 s later.
   - Each socket sends 128 requests at most. `discover.py`'s one socket was full after about 220, as Linux holds what's sent to an address nobody has, so the last addresses of a network were never asked.
   - The multicast goes out on each network searched, not only where the default route points (which may be a VPN).
@@ -232,6 +232,17 @@ Removed at once, not kept as aliases (decided: Beam is early, few users depend o
   - a bundle's stand-ins skip the names you use yourself: with a TV called `tv1`, the first stand-in is `tv2`. `tvcommon.py` didn't, so with TVs `tv2` and `living`, both became `tv1`;
   - a bundle's second line names Go's version, where it named Python's;
   - a long message with no spaces is redacted at once, where the bash `beam` took seconds for a few thousand characters.
+
+- The search of the network (phase 8, #103, part A3): `beam discover [--json]` runs in Go, and `discover.py` is gone. The bash `beam`, which still does `beam setup`, `beam tv find` on a Samsung TV and `beam discover` with a config only a shell reads, runs `beam-core discover` for the search. What's found, its order, the table and the JSON are as before, but for the list below.
+
+  On purpose, not as before:
+  - without `beam-core`, `beam discover` and `beam setup` stop at once, before anything is asked or written, and say how to get it (exit 1). With Python they searched, and `setup` warned that it couldn't offer an HDMI-CEC TV;
+  - SSDP, as the search for Cast devices above, asks three times, by multicast on each network and at each address, reads from the first request on, and goes on for 3.4 s in all, where `discover.py` asked once and stopped after 2.5 s. So a search takes about 4 s, not 3, and finds devices that miss the first request (#186);
+  - the TVs' own ports (3001, 8001, 6466) get 1.3 s to answer, long enough for a lost first request, where they had less;
+  - every SSDP request still goes out from the casting port (`DLNA_PORT`, 8765), which `beam firewall` opens for the TV, though it takes several sockets now. They share it with each other and with no other program. When another one has the port, the search goes out from any free one, as before; now that's a DEBUG line in the log, and when nothing was found, a line on stderr, since a firewall may have hidden an LG TV;
+  - a device's description is asked for straight from the device, where Python's urllib took a proxy the environment names, and over http only, as UPnP has it, where https was tried too. As before, only the address that answered is asked, no redirect is followed and 256 KiB is read at most;
+  - when nothing could be asked, `beam: couldn't search the network: ...` says why on stderr. It was `nothing found`;
+  - `beam discover` with anything but `--json` after it says `usage: beam discover [--json]` (exit 2), where it was ignored.
 
 Each step is a PR. Main keeps working throughout, because the Python `beam` handles whatever Go doesn't do yet.
 

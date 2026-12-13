@@ -75,6 +75,21 @@ func TestNetworksOf(t *testing.T) {
 	}
 }
 
+// TestNetworksHere reads this computer's own interfaces, and asks nobody anything: macOS's are
+// another system's than Linux's.
+func TestNetworksHere(t *testing.T) {
+	t.Setenv("BEAM_NO_DISCOVERY", "0")
+	nets, err := Networks()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range nets {
+		if !n.Link.Contains(n.Own) || !n.Link.Contains(n.Search.Addr()) || n.Own.IsLoopback() || n.Search.Bits() < 22 {
+			t.Errorf("%+v", n)
+		}
+	}
+}
+
 func TestNetworksWhenOff(t *testing.T) {
 	if n, err := Networks(); n != nil || err != nil {
 		t.Error(n, err)

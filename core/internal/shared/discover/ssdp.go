@@ -68,21 +68,21 @@ func (h *heard) add(data []byte) {
 	}
 }
 
-// castingPort is the one Beam serves videos from (DLNA_PORT). An LG TV answers a search from
+// CastingPort is the one Beam serves videos from (DLNA_PORT). An LG TV answers a search from
 // another port than it was asked at, which a firewall lets in only at a port open to the TV:
 // this one, once `beam firewall` has run.
-func castingPort() int {
+func CastingPort() int {
 	if p, err := strconv.Atoi(os.Getenv("DLNA_PORT")); err == nil && p > 0 && p < 65536 {
 		return p
 	}
 	return 8765
 }
 
-// ssdp asks every device on nets by SSDP: what each that answered said, by its address. An
-// error means that nothing could be asked.
-func ssdp(ctx context.Context, nets []Network) (map[netip.Addr]*heard, error) {
+// ssdp asks every device on nets by SSDP: what each that answered said, by its address. taken
+// is called when another program has the casting port. An error means that nothing could be asked.
+func ssdp(ctx context.Context, nets []Network, taken func()) (map[netip.Addr]*heard, error) {
 	s := ssdpSweep
-	s.port = castingPort()
+	s.port, s.taken = CastingPort(), taken
 	for _, t := range searchTargets {
 		s.packets = append(s.packets, searchRequest(t))
 	}

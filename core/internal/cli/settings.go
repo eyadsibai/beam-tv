@@ -120,6 +120,9 @@ func (b *beam) settingsCommand(cmd string, args []string) error {
 		return err
 	}
 	if cmd == "discover" {
+		if s.Has("DLNA_PORT") { // the config's counts over the environment's, as in bash
+			os.Setenv("DLNA_PORT", s.Value("DLNA_PORT"))
+		}
 		return b.discover(len(args) == 1, s)
 	}
 	if len(args) != 1 {

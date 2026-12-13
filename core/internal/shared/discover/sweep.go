@@ -17,8 +17,9 @@ import (
 // from the first request on until wait after the last round began.
 type sweep struct {
 	group   netip.AddrPort
-	ttl     int // of what's sent by multicast
-	port    int // asks from this one when nothing else has it, and from any at 0
+	ttl     int    // of what's sent by multicast
+	port    int    // asks from this one when nothing else has it, and from any at 0
+	taken   func() // called when something else has port, and the requests go from any
 	packets [][]byte
 	rounds  int
 	every   time.Duration
@@ -79,6 +80,8 @@ func (s sweep) run(ctx context.Context, nets []Network, got func(from netip.Addr
 		if c, err := s.claim(ctx, n); err == nil {
 			port = s.port
 			spawn(func() { read(ctx, c, n, &mu, got) })
+		} else if s.port != 0 && s.taken != nil {
+			s.taken()
 		}
 		hosts, each := n.hosts(), max(1, socketHolds/len(s.packets))
 		for r := range s.rounds {

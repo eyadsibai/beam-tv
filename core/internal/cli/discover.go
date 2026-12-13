@@ -10,6 +10,7 @@ import (
 	"unicode"
 
 	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/discover"
 )
@@ -66,11 +67,17 @@ func search(stderr io.Writer) []discover.Device {
 	}
 	nets, err := discover.Networks()
 	var devices []discover.Device
+	taken := false
 	if err == nil {
-		devices, err = discover.Find(context.Background(), nets)
+		devices, taken, err = discover.Find(context.Background(), nets)
+	}
+	if taken {
+		beamlog.LogSafe("beam-core", "DEBUG", fmt.Sprintf("discover: another program has UDP port %d, so the search went out from any free one", discover.CastingPort()), "")
 	}
 	if err != nil {
 		fmt.Fprintln(stderr, "beam: couldn't search the network:", err)
+	} else if taken && len(devices) == 0 {
+		fmt.Fprintf(stderr, "beam: another program has UDP port %d, which the search uses: a firewall may have hidden an LG TV\n", discover.CastingPort())
 	}
 	return devices
 }
