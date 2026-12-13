@@ -144,9 +144,9 @@ SHARE="${SELF%/*}/../share/beam"
 # pause, stop and youtube (beam tv <them> too) on a Google Cast device; status, on, off, vol,
 # mute, unmute, key, input, app, open, youtube, the media keys and pair on an Android TV
 # (status and app only without network debugging); vol, mute and unmute through a speaker of
-# any kind (Sonos, HEOS, MusicCast), for any TV; and beam sonos's own commands. It hands the
-# rest back with BEAM_CORE_DECLINED set: other kinds of TV, the rest of a linked speaker's
-# side, scenes, setup.
+# any kind (Sonos, HEOS, MusicCast), for any TV, and that speaker's line in status; and beam
+# sonos. It hands the rest back with BEAM_CORE_DECLINED set: other kinds of TV, scenes,
+# setup. What's left of a speaker here goes to beam-core speaker (go_speaker).
 # What this script does for an LG, Samsung or HDMI-CEC TV itself goes to beam-core too (core_tv),
 # so Beam needs it. BEAM_NO_CORE=1 keeps whole commands here; the TV's half is still beam-core's.
 CORE="${BEAM_CORE_BIN:-${SELF%/*}/beam-core}"
@@ -158,8 +158,9 @@ CORE="${BEAM_CORE_BIN:-${SELF%/*}/beam-core}"
 # lacks fails.
 # 3: beam-core tv for an HDMI-CEC TV, and beam adapters
 # 4: beam-core chromecast-pipe, which cast runs for a Google Cast device
-# 5: beam-core discover, the search of the network
-BEAM_CORE_API=5
+# 5: beam-core speaker, one command for a speaker of any kind (go_speaker)
+# 6: beam-core discover, the search of the network
+BEAM_CORE_API=6
 REBUILD_CORE="rebuild beam-core: ./install.sh in the checkout (it needs Go), or update Beam's package"
 core_ready() { # is beam-core there (asked once a run, and the answer passed on to what beam runs)
   [[ -x $CORE ]] || return 1
@@ -742,8 +743,12 @@ SCENES="$BEAM_DIR/scenes"
 sanitize() { tr -d '\000-\010\013-\037\177'; }
 sonos_safe() { { PYTHONUNBUFFERED=1 sonos "$@" 2>&1 1>&3 3>&- | sanitize >&2; } 3>&1 | sanitize; }
 
-# The speaker linked to the TV (or picked by -s): a Sonos through Beam's own sonos.py;
-# Denon/Marantz (HEOS) and Yamaha (MusicCast) through speaker.py.
+# Whether beam-core drives the speakers (beam-core speaker): with BEAM_NO_CORE=1, or one that
+# isn't this beam's, sonos.py and speaker.py do, until they go (#99, part 5).
+go_speaker() { [[ -z ${BEAM_NO_CORE:-} ]] && core_ready && core_matches; }
+
+# The speaker linked to the TV (or picked by -s): a Sonos through sonos_cmd; Denon/Marantz
+# (HEOS) and Yamaha (MusicCast) through beam-core speaker, or speaker.py (go_speaker).
 #   speaker volume [N] | up | down | mute [on|off] | playback
 speaker() {
   case "$SPEAKER_KIND" in
@@ -753,7 +758,9 @@ speaker() {
         down) sonos_cmd relative_volume -5 ;;
         *)    sonos_cmd "$@" ;;
       esac ;;
-    heos|musiccast) "$PYTHON" -B "$SHARE/speaker.py" "$SPEAKER_KIND" "$SONOS" "${SPEAKER_OPTS[@]}" "$@" ;;
+    heos|musiccast)
+      if go_speaker; then "$CORE" speaker "$SPEAKER_KIND" "$SONOS" "${SPEAKER_OPTS[@]}" "$@"
+      else "$PYTHON" -B "$SHARE/speaker.py" "$SPEAKER_KIND" "$SONOS" "${SPEAKER_OPTS[@]}" "$@"; fi ;;
     *) die "speaker ${BEAM_SONOS_NAME:-$SONOS} has an unknown kind '$SPEAKER_KIND' (sonos, heos or musiccast)" ;;
   esac
 }
@@ -1502,8 +1509,11 @@ devmode() {
   core_tv devmode "$@"
 }
 
-# Beam's own Sonos client (stdlib UPnP): sonos_cmd volume|relative_volume|mute|playback|status ...
-sonos_cmd() { "$PYTHON" -B "$SHARE/sonos.py" "$SONOS" "$@"; }
+# Beam's own Sonos client: sonos_cmd volume|relative_volume|mute|playback|status ...
+sonos_cmd() {
+  if go_speaker; then "$CORE" speaker sonos "$SONOS" "$@"
+  else "$PYTHON" -B "$SHARE/sonos.py" "$SONOS" "$@"; fi
+}
 
 # The chosen or linked speaker, else the only one there is. `beam sonos` needs a Sonos.
 require_speaker() {
@@ -1512,7 +1522,7 @@ require_speaker() {
     spk="$("${SETTINGS[@]}" speakers --json)"
     case "$(jq length <<<"$spk")" in
       0) die "no speaker set up (beam setup finds them)" ;;
-      1) SONOS="$(jq -r '.[0].host' <<<"$spk")" SPEAKER_KIND="$(jq -r '.[0].kind' <<<"$spk")"
+      1) SONOS="$(jq -r '.[0].host // ""' <<<"$spk")" SPEAKER_KIND="$(jq -r '.[0].kind' <<<"$spk")"
          read -ra SPEAKER_OPTS <<<"$(jq -r '.[0] | [to_entries[] | select(.key == "zone" or .key == "pid" or .key == "port")
                                         | "\(.key)=\(.value)"] | join(" ")' <<<"$spk")" ;;
       *) die "which speaker? beam -s <name> ... ($(jq -r 'map(.name) | join(", ")' <<<"$spk"))" ;;
@@ -1522,6 +1532,7 @@ require_speaker() {
 require_sonos() {
   require_speaker
   [[ $SPEAKER_KIND == sonos ]] || die "${BEAM_SONOS_NAME:-$SONOS} is a $SPEAKER_KIND speaker, not a Sonos; beam vol and beam mute work on it"
+  [[ -n $SONOS ]] || die 'the Sonos has no address; give its BEAM_SPEAKER_ line one ("sonos <address>")'
 }
 
 main() {

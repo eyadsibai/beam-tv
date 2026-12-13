@@ -173,6 +173,9 @@ func (b *beam) failed(err error) int {
 	if errors.As(err, &unsafe) { // it may name a TV
 		b.logErr = unsafe.Path + " isn't changed: " + unsafe.ForLog()
 	}
+	if errors.As(err, &lookup) { // it names those there are
+		b.logErr, _, _ = strings.Cut(err.Error(), " (")
+	}
 	if errors.As(err, &lookup) || errors.As(err, &readOnly) || errors.As(err, &notText) ||
 		errors.As(err, &unsafe) {
 		return 2

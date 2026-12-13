@@ -85,8 +85,10 @@ class SameBytes(GoTestCase):
             self.home.log.unlink(missing_ok=True)
             self.home.beam("link", "den", impl=impl)
             lines.append(re.sub(r"^\S+|\[\d+\]| in [\d.]+s", "", self.home.log.read_text(), flags=re.M))
-        failed = " beam DEBUG  failed: no TV called '…' (known: b)\n"   # tvcommon.py's own line, which says it twice
-        self.assertEqual(failed + lines[0], lines[1])
+        failed = " beam DEBUG  failed: no TV called '…'\n"   # tvcommon.py's own line, which says it twice
+        # Go's doesn't name the TVs there are
+        self.assertEqual(failed + lines[0], lines[1].replace(" (known: b)", ""))
+        self.assertNotIn("known", lines[0])
         self.assertIn("(tv a, ", lines[0])
 
     def test_a_first_word_thats_a_command_or_a_scene(self):
@@ -394,7 +396,7 @@ class TheShellsConfig(GoTestCase):
                 ("X='a\nBEAM_LOG_DEBUG=1\n'\n", ("logs", "--debug-off"), "line 2 is part of a longer shell command")):
             with self.subTest(args=args, why=why):
                 self.home.config.write_bytes(text.encode())
-                self.fails(*args, code=2, err=f"beam: {self.home.config} isn't changed: {why}; edit it there\n")
+                self.fails(*args, code=2, err=f"beam: {self.home.config.resolve()} isn't changed: {why}; edit it there\n")
                 self.assertEqual(self.home.config.read_bytes(), text.encode())
 
     def test_a_name_in_a_refusal_isnt_in_the_log(self):
@@ -408,7 +410,7 @@ class TheShellsConfig(GoTestCase):
         text = 'ROOM=den\nBEAM_TV_a="lg $ROOM.lan"\nROOM=kit\nBEAM_SPEAKER_den="heos 192.0.2.41"\n'
         self.write(text)
         # Bash has den.lan in it, and the bash beam's own commands kit.lan: neither is written for it
-        self.fails("-t", "a", "link", "den", code=2, err=f"beam: {self.home.config} isn't changed: line 2 sets this in a "
+        self.fails("-t", "a", "link", "den", code=2, err=f"beam: {self.home.config.resolve()} isn't changed: line 2 sets this in a "
                                                          "way only a shell reads; edit it there\n")
         self.assertEqual(self.conf(), text)
         self.ok("logs", "--debug-on", out=re.compile("^DEBUG lines are now on"))
@@ -418,10 +420,50 @@ class TheShellsConfig(GoTestCase):
     def test_a_tv_that_another_line_uses(self):
         text = 'BEAM_TV_den="lg 192.0.2.20"\nBEAM_TV_attic="$BEAM_TV_den cast=x"\n'
         self.write(text)
-        self.fails("forget", "den", code=2, err=f"beam: {self.home.config} isn't changed: line 2 uses BEAM_TV_den; "
+        self.fails("forget", "den", code=2, err=f"beam: {self.home.config.resolve()} isn't changed: line 2 uses BEAM_TV_den; "
                                                 "edit it there\n")
         self.assertEqual(self.conf(), text)
         self.ok("forget", "attic", out="forgot attic\n")
+
+    def test_a_line_that_follows_the_current_tv(self):
+        follows = 'BEAM_GUI_TV="$BEAM_TV"\nexport CAST_HOST=$BEAM_TV\n'
+        tvs = 'BEAM_TV_den="lg 192.0.2.20"\nBEAM_TV_loft="lg 192.0.2.21"\n'
+        self.write(f"BEAM_TV=den\n{follows}{tvs}")
+        self.ok("use", "loft", out="commands now go to loft\n")
+        self.assertEqual(self.conf(), f"BEAM_TV=loft\n{follows}{tvs}")
+        self.ok("forget", "loft", out="forgot loft\n")
+        self.assertEqual(self.conf(), f"BEAM_TV=den\n{follows}BEAM_TV_den=\"lg 192.0.2.20\"\n")
+        self.fails("forget", "den", code=2, err=f"beam: {self.home.config.resolve()} isn't changed: line 2 uses BEAM_TV; edit it "
+                                                "there\n")   # with no TV left, bash would stop there
+
+    def test_what_follows_it_in_a_read_only_config(self):
+        real = self.read_only('CAST_HOST="$BEAM_TV"\nBEAM_TV_den="lg 192.0.2.20"\nBEAM_TV_loft="lg 192.0.2.21"\n',
+                              "BEAM_TV=den\n")
+        self.ok("use", "loft", out="commands now go to loft\n")
+        self.assertEqual(self.home.learned.read_text(), "BEAM_TV=loft\n")
+        self.assertIn("CAST_HOST", real.read_text())
+
+    def test_a_tv_whose_line_adds_to_itself(self):
+        text = 'BEAM_TV_den="lg 192.0.2.20"\nBEAM_TV_den="$BEAM_TV_den cast=z"\nBEAM_SPEAKER_kit="heos 192.0.2.41"\n'
+        for speaker, link in (("kit", " speaker=kit"), ("none", "")):
+            with self.subTest(speaker=speaker):
+                self.write(text)
+                self.ok("-t", "den", "link", speaker)
+                self.assertEqual(self.conf(), f"BEAM_TV_den='lg 192.0.2.20 cast=z{link}'\n"
+                                              'BEAM_SPEAKER_kit="heos 192.0.2.41"\n')
+
+    def test_a_full_disk(self):
+        unshare, mount = shutil.which("unshare"), shutil.which("mount")
+        if not (unshare and mount) or subprocess.run([unshare, "-rm", "true"], capture_output=True, check=False).returncode:
+            self.skipTest("needs a disk of its own (unshare -rm)")
+        text = 'BEAM_TV=den\nBEAM_TV_den="lg 192.0.2.20"\nBEAM_TV_loft="lg 192.0.2.21"\n'
+        script = 'set -e; m=$1 d=$2 text=$3; shift 3; "$m" -t tmpfs -o size=64k tmpfs "$d"; printf %s "$text" >"$d/config"\n' \
+                 'head -c 1048576 /dev/zero >"$d/fill" 2>/dev/null || :; code=0; "$@" || code=$?; cat "$d/config"; ls -A "$d"; exit $code'
+        p = subprocess.run([unshare, "-rm", "sh", "-c", script, "sh", mount, self.home.config.parent, text,
+                            *self.home.argv("use", "loft")], env=self.home.environ(), capture_output=True, text=True,
+                           timeout=60, check=False)
+        self.assertEqual((p.returncode, p.stdout), (1, f"{text}config\nfill\n"), p.stderr)
+        self.assertIn("no space left on device", p.stderr.lower())
 
     def test_a_change_beside_a_command(self):
         runs = self.home.root / "runs"

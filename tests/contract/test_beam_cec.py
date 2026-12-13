@@ -807,10 +807,9 @@ class Pipe(BeamTestCase):
 
 
 class SpeakerLinked(BeamTestCase):
-    """With a speaker linked to the TV, the pipe (the bar's volume keys go to the speaker)
-    stays with the bash beam, as for every kind; so do status and the remote. It has beam-core
-    do the TV's half (beam-core tv). beam tv <command> is the TV's own, in Go whatever speaker
-    is linked; beam vol and mute are the speaker's, in Go (test_beam_speakers), as keys are."""
+    """With a speaker linked to the TV, beam status has its line too, and beam vol and mute are
+    the speaker's (test_beam_speakers); the pipe, the keys and beam tv vol and mute are the
+    TV's own all the same. The bash beam has beam-core do the TV's half (beam-core tv)."""
 
     def setUp(self):
         super().setUp()
@@ -822,10 +821,8 @@ class SpeakerLinked(BeamTestCase):
             f.write('BEAM_SPEAKER_den="heos 127.0.0.9"\n')   # nothing answers there: status says volume ?
 
     def half(self, args, run):
-        """What beam-core was run with: the Go beam, which did beam tv <command> and handed the
-        rest back, then the TV's half."""
-        first = [f"beam {' '.join(args)}"] if GO else []
-        self.assertEqual(self.home.core_runs(), first if GO and args[0] == "tv" else [*first, f"tv {run}"])
+        """What beam-core was run with: the Go beam, which did it all, or the bash beam's TV's half."""
+        self.assertEqual(self.home.core_runs(), [f"beam {' '.join(args)}" if GO else f"tv {run}"])
 
     def test_the_pipe(self):
         for args in (("pipe",), ("tv", "pipe")):
@@ -836,7 +833,7 @@ class SpeakerLinked(BeamTestCase):
                 self.half(args, "pipe")
                 self.assertEqual(self.home.sent(raw=True), ["pow 0", "self", *press("01")])
 
-    def test_the_speakers_side_stays_in_bash(self):
+    def test_status_and_the_tvs_volume(self):
         # beam status asks both; beam tv vol and mute are the TV's own
         for args, run, out, sent in (
                 (("status",), "status", b"tv:      TV (HDMI-CEC, auto)\npower:   on\nheos:    volume ?\n",

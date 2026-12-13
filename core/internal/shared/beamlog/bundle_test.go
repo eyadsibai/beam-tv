@@ -175,6 +175,19 @@ func TestBundleOfAHostWithANameInIt(t *testing.T) {
 }
 
 // TestBundleWithoutTheSettings: it says the names are still in it, but a setting's goes.
+// TestBundleNamesInShellCode: only a shell knows when these are set, but they're names all the same.
+func TestBundleNamesInShellCode(t *testing.T) {
+	home := sandbox(t)
+	if err := os.MkdirAll(filepath.Join(home, "config", "beam"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(home, "config", "beam", "config"),
+		"if true; then BEAM_TV_den='lg x'; fi\ndeclare BEAM_SPEAKER_attic='heos y'\n")
+	if got, err := BundleLines("den to attic, denim", false); err != nil || len(got) != 1 || got[0] != "tv1 to speaker1, denim" {
+		t.Errorf("%q %v", got, err)
+	}
+}
+
 func TestBundleWithoutTheSettings(t *testing.T) {
 	home := sandbox(t)
 	if err := os.MkdirAll(filepath.Join(home, "config", "beam"), 0o755); err != nil {

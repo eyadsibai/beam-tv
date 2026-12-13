@@ -1387,6 +1387,15 @@ class CtrlC(Sandbox):
 
 
 class CtrlCAtAPrompt(Sandbox):
+    @staticmethod
+    def asleep(pid):
+        """Whether the process waits for something: from /proc on Linux, from ps elsewhere."""
+        if os.path.isdir("/proc/self"):
+            with open(f"/proc/{pid}/stat", "rb") as f:
+                return f.read().rpartition(b") ")[2][:1] == b"S"
+        return subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True, timeout=10,
+                              check=False).stdout.strip()[:1] in ("S", "I")   # (I: macOS, asleep for long)
+
     def test_ctrl_c_at_a_prompt_ends_beam(self):
         import pty
         tvs = [{"ip": f"192.0.2.{i}", "kind": "lg", "name": f"TV {i}", "cast": ""} for i in (1, 2)]   # so setup asks which
@@ -1414,8 +1423,14 @@ class CtrlCAtAPrompt(Sandbox):
             except OSError:   # the terminal's other side closed: setup is gone
                 break
         self.assertIn(b"Which TV?", seen)
+        # Until bash waits for the answer. It looks for signals, then starts the read: a Ctrl-C
+        # between the two (microseconds after the prompt, more on a busy machine) is only acted
+        # on once the read returns, at the next key
+        while p.poll() is None and not self.asleep(p.pid):
+            self.assertLess(time.monotonic(), end, "bash never waited for the answer")
+            time.sleep(0.01)
         os.killpg(p.pid, 2)
-        self.assertEqual(p.wait(timeout=10), -2)
+        self.assertEqual(p.wait(timeout=30), -2)
         self.assertTrue(any("] setup: exit 130" in ln for ln in self.lines()), self.lines())
 
 
