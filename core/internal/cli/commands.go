@@ -486,7 +486,8 @@ func (c *catching) stop() {
 }
 
 // gone ends the context as a SIGPIPE does: nobody reads beam's output now. It's the first
-// signal, so the next of those caught ends beam outright.
+// signal, so the next of those caught ends beam outright. cec-client, if it's still to get its
+// SIGINT by then, gets it from the kernel as beam ends (orphanSignal), and lets its adapter go.
 func (c *catching) gone() {
 	c.cancel(gotSignal{syscall.SIGPIPE})
 	signal.Reset(c.sigs...)
