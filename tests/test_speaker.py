@@ -673,7 +673,7 @@ class BeamSpeakerTests(unittest.TestCase):
         stubs = self.root / "stubs"
         stubs.mkdir()
         self.log = self.root / "calls"
-        for tool in ("lgtv", "samsungtv", "androidtv", "cectv", "cast", "dlna", "tv-screen", "sonos"):
+        for tool in ("lgtv", "samsungtv", "androidtv", "cast", "dlna", "tv-screen", "sonos"):
             (stubs / tool).write_text(f'#!/bin/sh\necho "{tool} $*" >>"{self.log}"\n'
                                       + ("exit 1\n" if tool in ("lgtv", "tv-screen") else "exit 0\n"))
             (stubs / tool).chmod(0o755)

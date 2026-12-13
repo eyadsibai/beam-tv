@@ -19,7 +19,7 @@ class BeamTv < Formula
   depends_on "yt-dlp"
 
   def install
-    tools = %w[beam androidtv cectv cast dlna]
+    tools = %w[beam androidtv cast dlna]
     # The same layout install.sh links: the tools find ../share/beam beside them (with
     # chromecast.py, a uv script: uv fetches pychromecast for Google Cast when first used)
     libexec.install ".local"
@@ -30,9 +30,7 @@ class BeamTv < Formula
       s.gsub! "#!/usr/bin/env bash", "#!#{Formula["bash"].opt_bin}/bash"
       s.gsub! "${BEAM_PYTHON:-python3}", "${BEAM_PYTHON:-#{python}}"
     end
-    %w[cast cectv].each do |t|
-      inreplace bin_dir/t, "#!/usr/bin/env python3", "#!#{python}"
-    end
+    inreplace bin_dir/"cast", "#!/usr/bin/env python3", "#!#{python}"
     # dlna is a small sh script that runs the Go beam-core beside it (its Python version
     # is the fallback when there's none), and beam runs it for the commands Go has
     inreplace bin_dir/"dlna", "${BEAM_PYTHON:-python3}", "${BEAM_PYTHON:-#{python}}"

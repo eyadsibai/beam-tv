@@ -500,7 +500,7 @@ class TvScreenOnLg(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = pathlib.Path(tmp)
             (root / "bin").mkdir()
-            nocore = ("echo \"beam: an LG or Samsung TV's commands are in beam-core, which isn't installed beside /x/beam; "
+            nocore = ("echo \"beam: an LG, Samsung or HDMI-CEC TV's commands are in beam-core, which isn't installed beside /x/beam; "
                       "install Go and run ./install.sh in the checkout, or install Beam's package\" >&2; exit 1\n"
                       if no_core else "")
             if asleep:   # beam tv status of a TV that doesn't answer: stderr only, ending in "on"
@@ -555,7 +555,7 @@ class TvScreenOnLg(unittest.TestCase):
         self.assertEqual(r.returncode, 1)
         self.assertEqual(log, ["tv status"])   # no wake, no polling
         self.assertNotIn("still here", r.stdout)
-        self.assertIn("tv-screen: beam: an LG or Samsung TV's commands are in beam-core, which isn't installed", r.stderr)
+        self.assertIn("tv-screen: beam: an LG, Samsung or HDMI-CEC TV's commands are in beam-core, which isn't installed", r.stderr)
 
     def test_a_tv_asleep_is_woken(self):
         # Its "not reachable ... Try: lgtv on" is on stderr: it never reads as the TV being on
@@ -1594,7 +1594,7 @@ class BeamCastTests(unittest.TestCase):
         fake = root / "bin"
         fake.mkdir()
         self.log = root / "calls"
-        for tool in ("cast", "lgtv", "samsungtv", "androidtv", "cectv", "dlna", "tv-screen", "sonos"):
+        for tool in ("cast", "lgtv", "samsungtv", "androidtv", "dlna", "tv-screen", "sonos"):
             (fake / tool).write_text(f'#!/bin/sh\necho "{tool} $*" >>"{self.log}"\n')
             (fake / tool).chmod(0o755)
         (root / "config" / "beam").mkdir(parents=True)
@@ -2471,6 +2471,13 @@ class AndroidTvTests(unittest.TestCase):
                 androidtv_mod.ports("h")
         self.assertEqual(tvcommon.parse_tv("androidtv 127.0.0.1 api_port=16466")["api_port"], "16466")
 
+    def test_parse_tv_over_hdmi_cec(self):
+        for alias in ("cec", "hdmi", "HDMICEC"):
+            self.assertEqual(tvcommon.parse_tv(f"{alias} auto")["kind"], "cec")
+        tv = tvcommon.parse_tv("cec /dev/cec0 addr=4 sonos=arc")
+        self.assertEqual(tv, {"kind": "cec", "host": "/dev/cec0", "addr": "4", "sonos": "arc"})
+        self.assertEqual(tvcommon.format_tv(tv), "cec /dev/cec0 addr=4 sonos=arc")
+
     def test_unknown_key(self):
         fake = FakeAndroidRemote()
         with self.assertRaises(ValueError):
@@ -2563,7 +2570,7 @@ class BeamShellTests(unittest.TestCase):
     """Runs beam and install.sh in a scratch HOME. Every TV, cast and desktop tool on PATH
     is a stub that fails, so nothing here reaches a real TV or the desktop."""
 
-    STUBS = ["lgtv", "samsungtv", "androidtv", "cectv", "cec-client", "cast", "dlna", "tv-screen", "sonos", "sudo",
+    STUBS = ["lgtv", "samsungtv", "androidtv", "cec-client", "cast", "dlna", "tv-screen", "sonos", "sudo",
              "omarchy", "omarchy-shell", "omarchy-restart-shell", "notify-send"]
 
     def setUp(self):
@@ -2890,7 +2897,7 @@ case "$*" in *fail*) echo "beam-core: no command fail" >&2; exit 1 ;; *"apps --j
         self.core.unlink()
         p = self.beam("vol", "5")
         self.assertEqual(p.returncode, 1)
-        self.assertEqual(p.stderr, f"beam: an LG or Samsung TV's commands are in beam-core, which isn't installed beside "
+        self.assertEqual(p.stderr, f"beam: an LG, Samsung or HDMI-CEC TV's commands are in beam-core, which isn't installed beside "
                                    f"{self.script}; install Go and run ./install.sh in the checkout, or install "
                                    "Beam's package\n")
         for args in (["help"], ["tvs"], ["logs"]):

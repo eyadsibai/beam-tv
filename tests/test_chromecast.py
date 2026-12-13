@@ -1300,7 +1300,7 @@ class BeamChromecastTests(unittest.TestCase):
             (fake / tool).write_text(f'#!/bin/sh\necho "{tool} $*" >>"{self.log}"\n')
             (fake / tool).chmod(0o755)
         # This machine's own: no CEC adapter, no firewall, whatever is installed here
-        for tool, out in (("cec-client", ""), ("cectv", "echo '[]'"), ("ufw", ""), ("systemctl", "exit 3")):
+        for tool, out in (("cec-client", ""), ("ufw", ""), ("systemctl", "exit 3")):
             (fake / tool).write_text(f"#!/bin/sh\n{out}\n")
             (fake / tool).chmod(0o755)
         self.conf = root / "config" / "beam" / "config"
