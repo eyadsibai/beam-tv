@@ -7,7 +7,7 @@ video on a real TV. Blanking the address is what every test does, so lookups lik
 
 Each Beam tool here runs as a subprocess with BEAM_NO_DISCOVERY=1 and no TV address:
 
-- Python tools (samsungtv, discover.py, beam discover, atvadb, tvcommon's
+- Python tools (discover.py, beam discover, beam tv find, atvadb, tvcommon's
   Wake-on-LAN) run with an audit hook (sys.addaudithook, loaded by a sitecustomize on
   PYTHONPATH) that records and refuses every connect, send and name lookup past loopback,
   and every run of an mDNS tool. So the check can't reach the LAN even when the switch
@@ -199,16 +199,6 @@ class Guard(unittest.TestCase):
             self.assertEqual(p.returncode, 0, p.stderr)
         self.log.unlink(missing_ok=True)
 
-    def need_uv(self):
-        if not shutil.which("uv"):
-            skip_or_fail("samsungtv is a uv script, and uv isn't installed")
-
-    def uv_started(self, p, name):
-        """A uv script that never got to Python (its libraries aren't in uv's cache, and uv runs
-        offline here) skips, or fails in CI."""
-        if f"start {name}" not in self.lines():
-            skip_or_fail(f"{name} didn't start (uv: {p.stderr.strip()[-300:]})")
-
     def need_netns(self):
         prefix = netns_prefix()
         if prefix is None:
@@ -228,12 +218,14 @@ class Guard(unittest.TestCase):
         self.assertIsNotNone(packets, "the listener never ran")
         self.assertEqual(sorted(port for port, _, data in packets if data == magic), [7, 9], packets)
 
-    def test_samsungtv_find_sweeps_nothing(self):
-        self.need_uv()
-        p = self.run_tool([BIN / "samsungtv", "find"])
-        self.uv_started(p, "samsungtv")
-        self.assert_stayed_home(p, ran="samsungtv")
-        self.assertNotEqual(p.returncode, 0)
+    def test_beam_tv_find_sweeps_nothing(self):
+        # samsungtv's own sweep of the network is gone: beam tv find is beam discover
+        self.add_tv("samsung", "192.0.2.30")
+        if not (shutil.which("bash") and shutil.which("jq")):
+            skip_or_fail("beam needs bash and jq")
+        p = self.run_tool(["bash", BIN / "beam", "tv", "find"])
+        self.assert_stayed_home(p, ran="discover.py")
+        self.assertEqual((p.returncode, p.stdout), (0, "nothing found (see: beam setup --help)\n"), p.stderr)
         self.assertIn("BEAM_NO_DISCOVERY is set", p.stderr)
 
     # ----- beam discover / beam setup's search: SSDP, mDNS (Cast) and the port sweep -----
@@ -372,7 +364,7 @@ class Guard(unittest.TestCase):
                 p = self.run_tool([beam, *args], prefix=netns_prefix())
                 self.assert_stayed_home(p)
                 self.assertEqual((p.returncode, p.stderr),
-                                 (1, "samsungtv: no TV set up yet. Run: samsungtv find, then samsungtv pair <ip>\n"))
+                                 (1, "samsungtv: no TV set up yet. Run: beam setup\n"))
 
     def test_go_samsung_says_when_the_switch_held_the_packet(self):
         prefix = self.need_netns()

@@ -14,7 +14,7 @@ optdepends=(
   'sunshine: use the TV as a wireless Hyprland monitor (tv-screen)'
   'hyprland: wireless monitor (tv-screen)'
   'ufw: beam firewall'
-  'libcec: control the TV this computer is plugged into, over HDMI-CEC (cectv)'
+  'libcec: control the TV this computer is plugged into, over HDMI-CEC'
   "mpv: watch the LG TV's screen (beam tv peek)"
   "openssh: read LG Developer Mode's token (beam devmode fetch)"
   'qrencode: a QR code for the phone remote (beam web)'

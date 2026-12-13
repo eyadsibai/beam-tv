@@ -57,7 +57,8 @@ The optional features are separate interfaces. Implement one only when the TV ca
   - `PowerOff`: turn off without a session (`TurnOff(ctx) (msg, err)`). For a TV whose power key toggles: check it's on first, and say `already off` if it isn't. `beam off` uses it instead of `Session.Power(false)`, after `Prompter`, as for a connect.
   - `Prompter`: where pairing prompts go while connecting.
   - `Knocker`, `DevModer`, `YouTubePlayer`, `AwaitOner`.
-  - `ToolCommander`: the TV's tool's own commands beam has no word for (`cectv find`, `host`), run by `beam tv <verb>` without a session.
+  - `ToolCommander`: commands of the TV's kind that beam has no word of its own for (HDMI-CEC's `find` and `host`), run by `beam tv <verb>` without a session.
+  - `Supporter`: whether the kind works on this computer at all (HDMI-CEC needs Linux). `beam` asks before anything else about the command, so every command but `--help` says the same.
   - `ActiveSourcer`: a TV that can only be switched to this computer (HDMI-CEC); `beam input` does that, without a session.
   - `KeyChecker`: check every key's name before any is sent (`beam key up nope` sends nothing).
 - **On the Session:**
@@ -85,13 +86,13 @@ Keep a session **lazy** when connecting can show a prompt on the TV. `Status`, v
 `internal/cli/voice.go` holds each kind's **voice**: how its Python tool worded things. Add an entry when you port a kind:
 
 ```go
-"samsung": {tool: "samsungtv", usages: map[string]string{
+"samsung": {tool: "samsungtv", command: "beam tv", usages: map[string]string{
     "key":   "key UP|DOWN|ENTER|RETURN|HOME|... (several allowed)",
     "input": "input [N]   (N = HDMI number)",
 }},
 ```
 
-- `tool` is the prefix of every message (`samsungtv: ...`).
+- `tool` is the prefix of every message (`samsungtv: ...`), and `command` what the usage lines name, once the Python tool is gone (`usage: beam tv key ...`).
 - `failedAs: true` makes a refused or unanswered request read `<tool>: <command> failed: <why>` (LG). With `false`, the driver's error is the whole sentence (`<tool>: <why>`, Samsung). Word your errors to match.
 - `usages` holds only the usage lines that differ from the shared ones (`usages` in `voice.go`).
 - A kind whose tool sat behind a function of the bash `beam`'s own (`chromecast_tv`) also keeps what that function said itself, as `beam: ...`: its catch-all for the commands it didn't pass on (`wrapper`, `wraps`, said without connecting), its line when `beam on` finds the TV not answering (`notOn`), and its check of `beam youtube`'s arguments (`youtubeUsage`). `badVolume` is a tool that printed the level alone and refused anything but N, up and down (chromecast.py); `noAppList` is a kind whose `apps --all` the bash `beam` refused without connecting.
@@ -135,7 +136,7 @@ One suite in `tests/contract/` runs against both implementations and checks stdo
   - `BEAM_IMPL=go` runs it with `beam-core` beside it, and a shim of the Python tool on the PATH that records each run. A Go beam that hands the command back can't pass.
 - Text that comes from a library or the OS (`(<why>)`) is pinned by shape with a regex, as `unreachable()` does for LG.
 
-**The driver marker.** The harness has a switch, `SAMSUNG_DRIVER = False` in `samsung_harness.py`; give yours one too. While it's `False`, the Go cases skip with a reason, and a `HandedBack` test checks that every command still goes back to bash. The PR that lands the driver sets it to `True`. From then on, any run of the Python tool under `BEAM_IMPL=go` fails. It is a switch, not a probe, so a driver that quietly starts handing commands back fails instead of skipping. A driver that lands in parts says which commands are in so far: Samsung's harness has `GO_COMMANDS` and `SAMSUNG_REST` (part 4 set it; `BASH_COMMANDS` and `in_go` then name what still goes back), and `in_go(args)` says which runs must not reach `samsungtv`; for the others it checks the opposite, that the command went back to bash.
+**The driver marker.** Give the harness a switch, `<KIND>_DRIVER = False`. While it's `False`, the Go cases skip with a reason, and a `HandedBack` test checks that every command still goes back to bash. The PR that lands the driver sets it to `True`. From then on, any run of the Python tool under `BEAM_IMPL=go` fails. It is a switch, not a probe, so a driver that quietly starts handing commands back fails instead of skipping. A driver that lands in parts says which commands are in so far: an `in_go(args)` in the harness says which runs must not reach the Python tool; for the others it checks the opposite, that the command went back to bash. Once the Python tool is removed, the suite runs with `BEAM_IMPL=go` only, with a stub by the tool's name on the PATH that fails the test that runs it (`lg_harness.py`, `samsung_harness.py`).
 
 Run both ways in strict mode (`BEAM_CONTRACT_STRICT=1`, as CI does). There, a port that's taken or a missing `uv` fails instead of skipping:
 

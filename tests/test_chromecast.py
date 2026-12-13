@@ -39,7 +39,8 @@ sys.path.insert(0, str(SHARE_DIR))
 import chromecast  # noqa: E402
 import discover  # noqa: E402
 os.environ["BEAM_NO_DISCOVERY"] = "1"  # nothing here, or run from here, looks for devices on the LAN
-# The bash beam runs beam-core tv for an LG TV: here, a stand-in that runs the lgtv stub on PATH
+# The bash beam runs beam-core tv for an LG or Samsung TV: here, a stand-in that runs the
+# lgtv or samsungtv stub on PATH
 STUB_CORE = str(pathlib.Path(__file__).resolve().parent / "stubs" / "beam-core")
 
 
@@ -1335,7 +1336,7 @@ class BeamChromecastTests(unittest.TestCase):
             (fake / tool).write_text(f'#!/bin/sh\necho "{tool} $*" >>"{self.log}"\n')
             (fake / tool).chmod(0o755)
         # This machine's own: no CEC adapter, no firewall, whatever is installed here
-        for tool, out in (("cec-client", ""), ("cectv", "echo '[]'"), ("ufw", ""), ("systemctl", "exit 3")):
+        for tool, out in (("cec-client", ""), ("ufw", ""), ("systemctl", "exit 3")):
             (fake / tool).write_text(f"#!/bin/sh\n{out}\n")
             (fake / tool).chmod(0o755)
         self.conf = root / "config" / "beam" / "config"

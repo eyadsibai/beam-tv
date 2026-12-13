@@ -367,10 +367,8 @@ func TestSpeakerCommandsHandedBack(t *testing.T) {
 		{"pipe"},
 		{"odd", "vol"}, // a kind of TV the bash beam stops at
 		{"-t", "odd", "sonos", "volume"},
-		// beam tv <command> is the TV's tool's: with a speaker, still the bash beam's
-		{"desk", "tv", "vol", "5"},
-		{"desk", "tv", "mute"},
-		{"-t", "desk", "tv", "unmute"},
+		{"desk", "status"},
+		{"desk", "pipe"},
 		// a linked speaker with no address: the TV's volume, which bash works out
 		{"hall", "vol", "5"},
 		{"hall", "mute"},

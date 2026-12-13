@@ -88,9 +88,9 @@
               rm $lib/bin/tv-screen # Linux only (Hyprland, Sunshine)
             ''}
 
-            # samsungtv, androidtv and share/beam/chromecast.py (Google Cast without
-            # beam-core) are uv scripts: uv fetches their few Python libraries, at the
-            # versions in their locks, the first time each runs. Point it at Nix's Python,
+            # androidtv and share/beam/chromecast.py (Google Cast without beam-core) are
+            # uv scripts: uv fetches their few Python libraries, at the versions in their
+            # locks, the first time each runs. Point it at Nix's Python,
             # since the Pythons uv downloads don't run on NixOS.
             # beam runs its sibling tools (beam-core, cast, ...) by name, so this package's
             # bin comes first. The basic tools come last on PATH, so they're there for
