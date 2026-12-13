@@ -432,3 +432,117 @@ func TestSendFails(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+// An app that closes its connection and is still on the device is followed again, with
+// nothing waited for, and one that closes every connection only now and then.
+func TestFollowsAgainAfterClose(t *testing.T) {
+	c, theirs := piped(t)
+	status := `{"type":"RECEIVER_STATUS","status":{"applications":[{"appId":"X","sessionId":"s","transportId":"app","namespaces":[{"name":"` + NSMedia + `"}]}]}}`
+	closed := Message{Source: "app", Namespace: NSConnection, Payload: `{"type":"CLOSE"}`}
+	var mu sync.Mutex
+	asked := map[string]int{}
+	go func() {
+		for {
+			m, err := ReadFrame(theirs)
+			if err != nil {
+				return
+			}
+			if Type(parsePayload(m.Payload)) != "GET_STATUS" {
+				continue
+			}
+			mu.Lock()
+			asked[m.Dest]++
+			mu.Unlock()
+			if m.Dest == Platform {
+				go c.handle(Message{Source: Platform, Namespace: NSReceiver, Payload: status})
+			} else {
+				go c.handle(closed) // each time it's asked
+			}
+		}
+	}()
+	count := func(dest string) int { mu.Lock(); defer mu.Unlock(); return asked[dest] }
+	c.handle(Message{Source: Platform, Namespace: NSReceiver, Payload: status})
+	c.handle(closed)
+	time.Sleep(100 * time.Millisecond)
+	if n := count(Platform); n != 0 {
+		t.Errorf("not following, asked %d times", n)
+	}
+	unknown, _ := piped(t) // one that has heard of no app yet
+	unknown.Follow()
+	unknown.handle(closed)
+	c.Follow() // asks the app, which closes; the device is asked at once, and the app again
+	time.Sleep(followEvery / 2)
+	if p, a := count(Platform), count("app"); p != 1 || a != 2 {
+		t.Errorf("asked the device %d times and the app %d", p, a)
+	}
+	time.Sleep(followEvery)
+	if p, a := count(Platform), count("app"); p != 2 || a != 3 {
+		t.Errorf("a second later, asked the device %d times and the app %d", p, a)
+	}
+	// nothing is waited for, whoever has the turn to send; nor is another app's CLOSE followed
+	c.sending <- struct{}{}
+	begun := time.Now()
+	c.handle(closed)
+	if time.Since(begun) > 100*time.Millisecond {
+		t.Errorf("CLOSE took %v", time.Since(begun))
+	}
+	c.mu.Lock()
+	c.followed = "app s"
+	c.mu.Unlock()
+	c.handle(Message{Source: "other", Namespace: NSConnection, Payload: `{"type":"CLOSE"}`})
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.followed != "app s" {
+		t.Error("another app's CLOSE had this one followed again")
+	}
+}
+
+// Everything a launch does takes one request's timeout at most, however many steps it has.
+func TestLaunchWhole(t *testing.T) {
+	c, theirs := piped(t)
+	c.request = time.Second
+	go func() { // cancelled late, and then nothing
+		m, err := ReadFrame(theirs)
+		for ; err == nil; m, err = ReadFrame(theirs) {
+			if p := parsePayload(m.Payload); Type(p) == "LAUNCH" {
+				id := requestID(p)
+				time.AfterFunc(700*time.Millisecond, func() {
+					c.handle(Message{Source: Platform, Namespace: NSReceiver,
+						Payload: fmt.Sprintf(`{"type":"LAUNCH_ERROR","reason":"CANCELLED","requestId":%d}`, id)})
+				})
+				break
+			}
+		}
+		for err == nil {
+			_, err = ReadFrame(theirs)
+		}
+	}()
+	begun := time.Now()
+	_, err := c.Launch(context.Background(), "X")
+	if te := (TimeoutError{}); !errors.As(err, &te) || te.After != time.Second || time.Since(begun) > 1500*time.Millisecond {
+		t.Errorf("%v after %v", err, time.Since(begun))
+	}
+	// a caller with less time has its own said
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	if te := (TimeoutError{}); !errors.As(func() error { _, err := c.Launch(ctx, "X"); return err }(), &te) || te.After > 200*time.Millisecond {
+		t.Errorf("with 200ms: %v", te)
+	}
+}
+
+// A media command names the session of the app it goes to, not that of another on the device.
+func TestSessionIDOfItsOwnApp(t *testing.T) {
+	c, theirs := piped(t)
+	c.handle(Message{Source: Platform, Namespace: NSReceiver, Payload: `{"type":"RECEIVER_STATUS","status":{"applications":[{"appId":"X","sessionId":"s","transportId":"app"}]}}`})
+	for dest, want := range map[string]any{"app": "s", "other": nil} {
+		c.handle(Message{Source: dest, Namespace: NSMedia, Payload: `{"type":"MEDIA_STATUS","status":[{"mediaSessionId":7}]}`})
+		ctx, cancel := context.WithCancel(context.Background())
+		go c.MediaCommand(ctx, dest, "PLAY", nil)
+		next(t, theirs) // CONNECT
+		m, typ := next(t, theirs)
+		if got := parsePayload(m.Payload)["sessionId"]; typ != "PLAY" || got != want {
+			t.Errorf("%s to %s with session %v", typ, dest, got)
+		}
+		cancel()
+	}
+}

@@ -234,3 +234,25 @@ func (c *Conn) follow(st ReceiverStatus) {
 		c.AskMedia(context.Background(), st.TransportID)
 	}
 }
+
+// followEvery is how often, at most, an app that closes is followed again: one that closes
+// every connection it's given isn't asked over and over.
+const followEvery = time.Second
+
+// followAgain asks the device whether the app that closed its connection is still on it;
+// if it is, the answer has it followed again. It waits for nothing: the goroutine that
+// reads the device calls it.
+func (c *Conn) followAgain() {
+	c.mu.Lock()
+	c.followed = ""
+	wait := max(0, time.Until(c.refollow.Add(followEvery)))
+	c.refollow = time.Now().Add(wait)
+	c.mu.Unlock()
+	go func() {
+		select {
+		case <-time.After(wait):
+			c.Send(context.Background(), Platform, NSReceiver, Payload{"type": "GET_STATUS", "requestId": c.newID()})
+		case <-c.done:
+		}
+	}()
+}

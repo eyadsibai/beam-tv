@@ -528,6 +528,160 @@ func TestPipeLostWhileIdle(t *testing.T) {
 	}
 }
 
+// A device that takes the connection and says nothing is tried until it speaks; what it
+// plays is still ours then.
+func TestPipeSilentThenBack(t *testing.T) {
+	d := impatient(t)
+	h := start(t, d).ready()
+	h.ask(`{"id": 1, "cmd": "load", "url": "http://h/a"}`)
+	h.ask(`{"id": 1, "cmd": "pause"}`)
+	h.until(`"state": "PAUSED_PLAYBACK"`)
+	set(d, func() { d.Silent = true })
+	h.until(`"connected": false`)
+	for n, end := dials(d), time.Now().Add(5*time.Second); dials(d) < n+3; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("it stopped trying")
+		}
+	}
+	set(d, func() { d.Silent = false })
+	h.until(`"state": "PAUSED_PLAYBACK"`)
+	h.says(`{"id": 1, "cmd": "play"}`, `{"id": 1, "ok": true}`)
+	// once it can't be connected to at all, that's the end of it
+	set(d, func() { d.Silent = true })
+	h.until(`"connected": false`)
+	d.Close()
+	time.Sleep(300 * time.Millisecond) // the try under way ends
+	n := dials(d)
+	time.Sleep(300 * time.Millisecond)
+	if dials(d) != n {
+		t.Error("still trying")
+	}
+}
+
+// The tries are steady apart, and stop once the device can't be connected to.
+func TestLinkTries(t *testing.T) {
+	d := impatient(t)
+	castv2.ConnectTimeout, steady = 50*time.Millisecond, 300*time.Millisecond
+	l, err := connectLink(context.Background(), "127.0.0.1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.close()
+	set(d, func() { d.Silent = true })
+	d.Drop()
+	time.Sleep(1300 * time.Millisecond)
+	if n := dials(d); n < 3 || n > 6 {
+		t.Errorf("%d connections in 1.3 s", n)
+	}
+	d.Close()
+	select {
+	case <-l.kept:
+	case <-time.After(5 * time.Second):
+		t.Error("still trying")
+	}
+}
+
+// impatient is a fake device with castv2's and the pipe's waits made short.
+func impatient(t *testing.T) *casttest.Device {
+	silence, beat, dial, quiet := castv2.Silence, castv2.Heartbeat, castv2.ConnectTimeout, steady
+	t.Cleanup(func() { castv2.Silence, castv2.Heartbeat, castv2.ConnectTimeout, steady = silence, beat, dial, quiet })
+	d, _ := fakeDevice(t) // its clean-up comes first
+	castv2.Silence, castv2.Heartbeat, steady = 300*time.Millisecond, 50*time.Millisecond, 50*time.Millisecond
+	castv2.ConnectTimeout = 200 * time.Millisecond
+	return d
+}
+
+// The end of the input, and Ctrl-C, end the pipe at once while it's trying again.
+func TestPipeEndsWhileTrying(t *testing.T) {
+	for _, how := range []string{"input", "ctrl-c"} {
+		d := impatient(t)
+		castv2.ConnectTimeout = 5 * time.Second
+		h := start(t, d).ready()
+		set(d, func() { d.Silent = true })
+		for end := time.Now().Add(5 * time.Second); dials(d) < 2; time.Sleep(5 * time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatal("never tried")
+			}
+		}
+		begun := time.Now()
+		if how == "input" {
+			h.in.Close()
+		} else {
+			h.stop()
+		}
+		if code := h.ended(); code != 0 || time.Since(begun) > time.Second {
+			t.Errorf("%s: exit %d after %v", how, code, time.Since(begun))
+		}
+	}
+}
+
+// Leaving a device that won't let go takes goodbye at most.
+func TestLinkCloseGivesUp(t *testing.T) {
+	old := goodbye
+	goodbye = 100 * time.Millisecond
+	t.Cleanup(func() { goodbye = old })
+	fakeDevice(t)
+	c, err := castv2.Dial(context.Background(), "127.0.0.1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	l := &link{c: c, cancel: func() {}, kept: make(chan struct{})}
+	done := make(chan struct{})
+	go func() { l.close(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Error("still leaving")
+	}
+	close(l.kept)
+	<-c.Done()
+}
+
+// A device that can't be connected to is said at once, whatever its name page is doing.
+func TestPipeUnreachableStopsAsking(t *testing.T) {
+	d := impatient(t)
+	set(d, func() { d.Silent = true })
+	old := castv2.EurekaTimeout
+	castv2.EurekaTimeout = 10 * time.Second
+	t.Cleanup(func() { castv2.EurekaTimeout = old })
+	asked := make(chan struct{}, 2)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked <- struct{}{}
+		<-r.Context().Done()
+	}))
+	defer srv.Close()
+	castv2.EurekaHTTPPort, _ = strconv.Atoi(srv.URL[strings.LastIndex(srv.URL, ":")+1:])
+	begun := time.Now()
+	h := start(t, d)
+	if got := h.line(); !strings.Contains(got, `"ready": false`) || time.Since(begun) > 3*time.Second {
+		t.Errorf("%s after %v", got, time.Since(begun))
+	}
+	if h.ended(); len(asked) != 1 {
+		t.Errorf("the name page was asked %d times", len(asked))
+	}
+}
+
+// Whoever started the pipe is gone before it's ready: it ends, though its input hasn't.
+func TestPipeNobodyReadsReady(t *testing.T) {
+	fakeDevice(t)
+	in, stdin := io.Pipe()
+	defer stdin.Close()
+	stdout, out := io.Pipe()
+	stdout.Close()
+	code := make(chan int, 1)
+	go func() { code <- pipe(context.Background(), "127.0.0.1", in, out) }()
+	select {
+	case c := <-code:
+		if c != 0 {
+			t.Errorf("exit %d", c)
+		}
+	case <-time.After(5 * time.Second):
+		stdin.Close()
+		<-code
+		t.Error("the pipe went on")
+	}
+}
+
 func dials(d *casttest.Device) int {
 	d.Mu.Lock()
 	defer d.Mu.Unlock()

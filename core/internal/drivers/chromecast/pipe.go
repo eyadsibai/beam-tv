@@ -131,11 +131,14 @@ func pipe(ctx context.Context, host string, in io.Reader, out io.Writer) int {
 	}
 }
 
-// goodbye is how long leaving the device may take (chromecast.py's disconnect(timeout=2)).
-const goodbye = 2 * time.Second
+// goodbye is how long leaving the device may take (chromecast.py's disconnect(timeout=2);
+// tests change it).
+var goodbye = 2 * time.Second
 
 // link is the pipe's connection to the device. When it's lost, it's made again, once, as
 // pychromecast did for chromecast.py (tries=1); if that fails, the device is gone for good.
+// A device that takes the connection and says nothing is still there, so it's tried again
+// until it speaks.
 type link struct {
 	host string
 
@@ -162,6 +165,30 @@ func connectLink(ctx context.Context, host string) (*link, error) {
 // shorter one, keep waits that long first (tests change it).
 var steady = time.Second
 
+// again makes the connection again, for as long as the device takes it without saying its
+// status. An error is a device that can't be connected to, or ctx's end.
+func (l *link) again(ctx context.Context) (*castv2.Conn, error) {
+	for {
+		c, err := castv2.Dial(ctx, l.host)
+		if !errors.As(err, new(castv2.NoStatusError)) {
+			return c, err
+		}
+		if err := pause(ctx, steady); err != nil {
+			return nil, err
+		}
+	}
+}
+
+// pause waits d, or for ctx's end: its error.
+func pause(ctx context.Context, d time.Duration) error {
+	select {
+	case <-time.After(d):
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
 // keep makes the connection again each time it's lost, until it can't (or ctx ends).
 func (l *link) keep(ctx context.Context) {
 	defer close(l.kept)
@@ -175,13 +202,11 @@ func (l *link) keep(ctx context.Context) {
 		}
 		l.set(c, false)
 		if time.Since(since) < steady {
-			select {
-			case <-time.After(steady):
-			case <-ctx.Done():
+			if pause(ctx, steady) != nil {
 				return
 			}
 		}
-		again, err := castv2.Dial(ctx, l.host)
+		again, err := l.again(ctx)
 		if err != nil {
 			if ctx.Err() == nil {
 				beamlog.LogSafe("chromecast", "DEBUG", "lost the connection to the device, and couldn't connect again", "")

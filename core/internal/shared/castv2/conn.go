@@ -54,6 +54,13 @@ func (e TimeoutError) Error() string { return fmt.Sprintf("no answer in %v", e.A
 // Timeout makes it a net.Error-style timeout.
 func (e TimeoutError) Timeout() bool { return true }
 
+// NoStatusError is a device that Dial connected to, and that didn't say its status: it may
+// be busy, or starting, and answer later, unlike one that can't be connected to.
+type NoStatusError struct{ Err error }
+
+func (e NoStatusError) Error() string { return e.Err.Error() }
+func (e NoStatusError) Unwrap() error { return e.Err }
+
 // Payload is a message's JSON payload, as a map.
 type Payload = map[string]any
 
@@ -91,6 +98,7 @@ type Conn struct {
 	media     map[string]*MediaStatus // by transport
 	following bool                    // Follow was asked for
 	followed  string                  // the app it last followed: its transport and session
+	refollow  time.Time               // when it last asked again for an app that closed
 	lastHeard time.Time
 	err       error // why it closed, once it has
 
@@ -119,7 +127,7 @@ func Dial(ctx context.Context, host string) (*Conn, error) {
 	// A device that refuses to say its status isn't connected to: nothing is known of it
 	if _, err := c.GetStatus(ctx); err != nil {
 		c.Close()
-		return nil, err
+		return nil, NoStatusError{err}
 	}
 	return c, nil
 }
@@ -384,7 +392,11 @@ func (c *Conn) handle(m Message) {
 			c.mu.Lock()
 			delete(c.connected, m.Source) // the app went: CONNECT again to reach its next one
 			delete(c.media, m.Source)
+			again := c.following && c.receiver != nil && c.receiver.TransportID == m.Source
 			c.mu.Unlock()
+			if again {
+				c.followAgain()
+			}
 		}
 		return
 	case NSReceiver:

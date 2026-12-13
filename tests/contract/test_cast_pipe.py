@@ -354,6 +354,20 @@ class States(PipeCase):
         self.finish(p)
 
 
+class NobodyReads(PipeCase):
+    def test_stdout_closed(self):
+        # cast went away. Go's ends quietly; Python's failed at its last flush (exit 120)
+        p = self.home.pipe()
+        self.addCleanup(self.close, p)
+        self.assertEqual(p.stdout.readline(), READY + "\n")   # here: a thread reading it would hold it open
+        p.stdout.close()
+        p.stdin.write(json.dumps({"id": 1, "cmd": "volume"}) + "\n")
+        p.stdin.flush()
+        if not GO:   # it reads on until its input ends
+            p.stdin.close()
+        self.assertEqual(p.wait(30), 0 if GO else 120)
+
+
 class Lost(PipeCase):
     """The connection to the device drops: it's made again, once; failing that, it's gone."""
 
@@ -377,6 +391,22 @@ class Lost(PipeCase):
         self.assertEqual((st["connected"], st["content"], st["idle_reason"]), (True, URL, None))   # still ours
         self.reply(p, "play", {"ok": True})
         self.assertEqual(self.sim.state()["media"]["state"], "PLAYING")
+        self.finish(p)
+
+    def test_silent_then_back(self):
+        # It takes connections and says nothing for a while (busy, or starting): once it speaks,
+        # the helper has it again. 30 s of silence is a lost connection, and the 10 s after it
+        # a first try that got no status
+        p = self.start()
+        self.reply(p, "load", {"ok": True}, url=URL)
+        self.reply(p, "pause", {"ok": True})
+        self.sim.set(silent=True)
+        time.sleep(48)
+        self.sim.set(silent=False)
+        st = self.state(p, "PAUSED_PLAYBACK", timeout=30)
+        self.assertEqual((st["connected"], st["content"]), (True, URL))
+        self.reply(p, "play", {"ok": True})
+        self.reply(p, "load", {"ok": True}, url=URL)
         self.finish(p)
 
     def test_gone(self):

@@ -11,6 +11,7 @@ import json
 import os
 import pathlib
 import queue
+import re
 import struct
 import subprocess
 import sys
@@ -859,6 +860,29 @@ class CastLinkTests(unittest.TestCase):
     def test_no_uv_says_so(self):
         with self.assertRaisesRegex(cast_mod.CastError, "uv"):
             cast_mod.CastLink("192.0.2.40", cmd=["/nonexistent/uv"])
+
+    def test_a_beam_core_that_doesnt_run_is_named(self):
+        core = pathlib.Path(self.tmp.name, "beam-core")
+        core.write_text("#!/nonexistent/interpreter\n")   # as one for another machine: exec fails
+        core.chmod(0o755)
+        with mock.patch.object(cast_mod, "CORE", str(core)), mock.patch.dict(os.environ), \
+             self.assertRaises(cast_mod.CastError) as e:
+            os.environ.pop("BEAM_NO_CORE", None)
+            cast_mod.CastLink("192.0.2.40")
+        self.assertIn("beam-core doesn't run here; rebuild it", str(e.exception))
+        self.assertNotIn("uv", str(e.exception).replace(str(core), ""))
+
+    def test_it_waits_longer_than_the_go_helper_may_take(self):
+        # or cast would end the helper mid-request, and its own error would never be said
+        core = ROOT / "core" / "internal"
+        def seconds(path, pattern):
+            return int(re.search(pattern + r" += (\d+) \* time\.Second", (core / path).read_text()).group(1))
+        request = seconds("shared/castv2/conn.go", r"\n\tRequestTimeout")
+        session = seconds("drivers/chromecast/driver.go", r"\nvar mediaWait")
+        loads = [int(n) for n in re.findall(r'\.call\("load", timeout=(\d+)', (BIN_DIR / "cast").read_text())]
+        self.assertEqual(len(loads), 2)
+        self.assertLess(2 * request, min(loads))   # the launch, all of it, then the load
+        self.assertLess(session + request, cast_mod.CAST_CONTROL_TIMEOUT)
 
     def test_a_beam_core_without_the_helper_says_to_rebuild_it(self):
         core = pathlib.Path(self.tmp.name, "beam-core")

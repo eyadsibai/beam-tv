@@ -89,6 +89,7 @@ STREAM_MIME = "video/x-matroska"  # what transcoded streams are sent as
 CAST_CONTROL_TIMEOUT = 25
 CAST_STREAM_MIME = "video/mp4"    # ... and to a Google Cast device: fragmented MP4, which it plays as it arrives
 CORE = os.path.join(HERE, "beam-core")  # the Google Cast side (beam-core chromecast-pipe), when it's installed
+REBUILD_CORE = "rebuild it: ./install.sh in the checkout (it needs Go), or update Beam's package"
 CHROMECAST = os.path.join(HERE, "..", "share", "beam", "chromecast.py")  # the same in Python (pychromecast), without it
 RUNTIME = tvcommon.runtime_dir("cast")
 SOCK = os.path.join(RUNTIME, "control.sock")
@@ -707,7 +708,8 @@ class CastLink:
             self.proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                          text=True, bufsize=1)
         except OSError as e:
-            raise CastError(f"can't start the Google Cast helper ({e}); is uv installed?") from None
+            fix = f"beam-core doesn't run here; {REBUILD_CORE}" if cmd[0] == CORE else "is uv installed?"
+            raise CastError(f"can't start the Google Cast helper ({e}); {fix}") from None
         threading.Thread(target=self._read, daemon=True).start()
         threading.Thread(target=self._drain, daemon=True).start()
         # The first run fetches pychromecast, so this may take a while once
@@ -716,8 +718,7 @@ class CastLink:
             self.close()
             why = (first or {}).get("error") or f"the Cast device at {host} didn't answer"
             if not first and cmd[0] == CORE and self.proc.returncode == 127:  # it has no chromecast-pipe
-                why = (f"{CORE} is too old to cast to a Google Cast device; rebuild it: ./install.sh in the checkout "
-                       "(it needs Go), or update Beam's package")
+                why = f"{CORE} is too old to cast to a Google Cast device; {REBUILD_CORE}"
             raise CastError(why)
         self.name = str(first.get("name") or "")
         self.model = str(first.get("model") or "")
