@@ -40,7 +40,7 @@ Report failures with the typed errors. `cli` turns them into words and exit code
 
 - **`ErrUnsupported`**: the kind of TV can't do this at all (Samsung can't list its inputs). Return `device.Unsupported("list its inputs")`, from any method, `Connect` included. `beam` says `beam: the <tv> (<kind>) can't list its inputs`, exit 2, the same line for every kind.
 - **`ErrCantDo`**: the TV can't do it now, for a reason the user can fix (no MAC address saved yet, no media control by that name). Said in the kind's voice, exit 1.
-- **`ErrOff`, `ErrUnreachable`, `ErrNoAnswer`, `ErrRefused`, `ErrNotPaired`, `ErrBusy`**: said in the kind's voice, exit 1. `ErrBusy` is another command using what only one can use at a time (HDMI-CEC's adapter); the pipe asks again later. A refused or unanswered request reads `<tool>: <command> failed: <why>` when the voice says so (section 3).
+- **`ErrOff`, `ErrUnreachable`, `ErrNoAnswer`, `ErrRefused`, `ErrBadReply`, `ErrNotPaired`, `ErrBusy`**: said in the kind's voice, exit 1. `ErrBusy` is another command using what only one can use at a time (HDMI-CEC's adapter); the pipe asks again later. A refused or unanswered request reads `<tool>: <command> failed: <why>` when the voice says so (section 3).
 
 Use `device.Errorf(kind, msg)` or `device.Wrap(kind, msg, err)`; `msg` is what the user reads. While a port keeps a Python tool's words, a failure that tool let another tool say (samsungtv ran `dlna`, whose `dlna: ...` came through) is a `*device.ToolError{Tool, Err}`: `beam` says `<Tool>: <Err>`, exit 1.
 
@@ -91,6 +91,24 @@ Keep a session **lazy** when connecting can show a prompt on the TV. `Status`, v
 A kind with no Python tool (Roku, say) needs no entry. It speaks as `beam`.
 
 Then add the kind to `goKinds` in `cli.go`, so `beam` stops handing it to the bash `beam`, with the commands the driver does so far (`nil`: all of them); the others still go to the bash `beam`, until it does them. A kind in `toolKinds` also has `beam tv <command>` in Go, as its tool ran it (`parseTool`); the others' `beam tv` still runs their tool. (The bash `beam` sends `beam tv <command>` other than `on`/`off` to Go only when the config has a `cec` TV: widen its `cec_tv_set_up` check when you add one.) A kind whose session holds a process or a device (HDMI-CEC's `cec-client`) goes in `stoppable`: its commands then run until SIGINT, SIGTERM, SIGHUP or SIGPIPE, the session's calls must give up when ctx is done, and `Close` must stop what it holds.
+
+## 3a. Speakers
+
+A speaker (Sonos, HEOS, MusicCast) isn't a TV: `beam` asks it its volume, sets it, mutes it, and asks what it plays. So it has its own small interface and registry in `device` (`speaker.go`), not a `Driver` and a `Session`:
+
+```go
+func init() { device.RegisterSpeaker("sonos", New) }
+
+func New(c device.SpeakerConfig) (device.Speaker, error) { ... } // BEAM_SPEAKER_<name>="<kind> <host> k=v ..."
+```
+
+- `Speaker`: `Info`, `Volume`, `SetVolume` (a level, or `Step` in **points** of volume: `cli` passes ±5 for `vol up|down`, where a TV's step is one key press), `Mute` and `Status` (volume, mute and playback, any part of which may be missing). Each call is a request of its own; there's no session.
+- Optional: `SonosCommander` (`beam sonos`'s own `relative_volume`, `playback`, and the mute asked on its own).
+- Errors are `*device.Error` whose `Msg` is the whole sentence, in the kind's voice (`speakerVoices` in `cli/speaker.go`: the prefix, and how a bad volume is said). That sentence may quote the speaker, so it goes to stderr only. The log gets Beam's own words from the error's kind: `ErrNoAnswer` (no reply), `ErrRefused` (the speaker said no), `ErrBadReply` (it answered without what was asked).
+- The Sonos driver differs from `sonos.py` on purpose in a few places, kept to the minimum: no HTTP proxy from the environment, no redirects followed (urllib followed 301, 302 and 303 as a GET; here a 3xx is a refusal like any other status that isn't 2xx), a number past Go's `int` is refused (Python's `int()` had no limit), and a non-decimal digit in a reply (`²`) is a clean error where `sonos.py` crashed. Everything else, error wording included, is byte for byte (urllib wraps only a failure while connecting or sending in `<urlopen error ...>`; one while waiting for the reply is bare, and `soap.go` tells them apart with an `httptrace` hook).
+- A speaker needs no TV of a Go kind: `beam vol`, `mute` and `unmute` with a speaker go to it whatever the TV (`cli.run` resolves the speaker before the TV kind check), and `beam sonos` needs no TV at all.
+
+Each kind is added to `speakerVoices` and to the harness's `GO_SPEAKERS` (`tests/contract/speaker_harness.py`) in the PR that lands it.
 
 ## 4. The contract tests
 

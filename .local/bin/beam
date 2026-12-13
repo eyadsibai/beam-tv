@@ -137,8 +137,9 @@ SHARE="${SELF%/*}/../share/beam"
 # apps --all, open, type, gridtype, shot, peek, the media keys, pair, devmode, youtube and
 # youtube search on an LG TV; status, on, off, vol, mute, unmute, input, key, the media
 # keys and beam tv <command> (cectv's commands but find, host, remote and pipe) on an
-# HDMI-CEC TV; and hands the rest back with
-# BEAM_CORE_DECLINED set. BEAM_NO_CORE=1 keeps everything here.
+# HDMI-CEC TV; vol, mute and unmute through a Sonos, for any TV; and beam sonos's own
+# commands. It hands the rest back with BEAM_CORE_DECLINED set. BEAM_NO_CORE=1 keeps
+# everything here.
 if [[ -n ${BEAM_CORE_DECLINED:-} ]]; then
   unset BEAM_CORE_DECLINED
 # (not one older than this file: built before the Go beam, it may not have it)
@@ -165,7 +166,7 @@ elif [[ -z ${BEAM_NO_CORE:-} && -x ${SELF%/*}/beam-core && ! $SELF -nt ${SELF%/*
     done
     case "${1:-}" in
       status|on|off|vol|volume|mute|unmute|pipe|remote|app|close|input|key|notify) return 0 ;;
-      open|type|gridtype|shot|peek|play|pause|stop|ff|rew|pair|devmode|youtube) return 0 ;;
+      open|type|gridtype|shot|peek|play|pause|stop|ff|rew|pair|devmode|youtube|sonos) return 0 ;;
       tv) [[ ${2:-} == @(on|off) ]] || { (($# > 1)) && cec_tv_set_up; } ;;   # and an HDMI-CEC TV's beam tv <command>
       apps) shift; [[ " $* " == *" --all "* ]] ;;   # beam apps --all; plain beam apps stays here
       *) (($# > 1)) && ! is_command "$1" ;;

@@ -771,6 +771,54 @@ class SpeakerTextStaysOut(Sandbox):
         self.assertIn("vol: exit 1", text)
 
 
+class SpeakerTextStaysOutGo(SpeakerTextStaysOut):
+    """The same through the Go beam: beam-core beside a copy of beam, as an install has it.
+    It does a Sonos's vol, mute and beam sonos itself (Go core phase 4, #99, part 2), and
+    hands the other speakers back to the bash beam, so both are checked here."""
+
+    @classmethod
+    def setUpClass(cls):
+        import harness   # tests/contract: builds beam-core (or takes $BEAM_CORE) only when it's needed
+        core = harness.core()
+        cls.install = pathlib.Path(tempfile.mkdtemp(prefix="beam-go-log-"))
+        try:
+            share = cls.install / "share" / "beam"
+            share.mkdir(parents=True)
+            for f in SHARE.iterdir():
+                if f.name != "__pycache__":
+                    (share / f.name).symlink_to(f)
+            (cls.install / "bin").mkdir()
+            cls.beam_path = cls.install / "bin" / "beam"
+            shutil.copy(BIN / "beam", cls.beam_path)
+            os.utime(cls.beam_path, (0, 0))   # beam doesn't run a beam-core older than itself
+            (cls.install / "bin" / "beam-core").symlink_to(core)
+            super().setUpClass()
+        except BaseException:
+            shutil.rmtree(cls.install, ignore_errors=True)
+            raise
+
+    @classmethod
+    def tearDownClass(cls):
+        super().tearDownClass()
+        shutil.rmtree(cls.install, ignore_errors=True)
+
+    def beam(self, *args, input=None, **env):
+        env = {k: v for k, v in {**self.env, **env}.items() if k != "BEAM_NO_CORE"}
+        return subprocess.run([str(self.beam_path), *args], capture_output=True, text=True, timeout=120,
+                              env=env, input=input, check=False)
+
+    def test_the_go_beam_said_the_sonos_failures(self):
+        self.sonos.set(errors={"GetVolume": 501}, garbled={"SetMute": "badstatus"})
+        for args, said in ((["-s", "arc", "vol"], "the Sonos refused it"), (["-s", "arc", "mute"], "the Sonos didn't answer")):
+            with self.subTest(args=args):
+                r = self.beam(*args, BEAM_SONOS_PORT=str(self.sonos.port))
+                self.assertEqual(r.returncode, 1, r.stderr)
+                self.assertRegex(self.lines()[-1], rf" beam-core ERROR \[\d+\] {args[-1]}: exit 1 in .*: {said} "
+                                                   r"\(its message is on stderr\)$")
+                self.assertRegex(self.lines()[-2], rf" sonos DEBUG \[\d+\] failed: {said} ")
+        self.check_log("nonsense", "owned")
+
+
 class WebLogTests(Sandbox):
     def test_requests_and_page_errors_are_logged_without_the_token(self):
         import importlib.util
