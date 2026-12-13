@@ -20,6 +20,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/eyadsibai/beam-tv/core/internal/shared/netdial"
 )
 
 // Conn is one WebSocket connection. Send may be called from any goroutine; Recv from
@@ -92,8 +94,7 @@ func DialURL(ctx context.Context, u *url.URL, cfg *tls.Config) (*Conn, error) {
 		port = map[string]string{"ws": "80", "wss": "443"}[u.Scheme]
 	}
 	addr := net.JoinHostPort(host, port)
-	var d net.Dialer
-	raw, err := d.DialContext(ctx, "tcp", addr)
+	raw, err := netdial.Dialer{}.DialContext(ctx, "tcp", addr)
 	if err != nil {
 		return nil, err
 	}

@@ -53,7 +53,7 @@ def core():
     atexit.register(shutil.rmtree, tmp, ignore_errors=True)
     out = pathlib.Path(tmp) / "beam-core"
     subprocess.run([go, "build", "-o", str(out), "./cmd/beam-core"], cwd=ROOT / "core", check=True,
-                   timeout=600)
+                   timeout=600, env={**os.environ, "CGO_ENABLED": "0"})   # as the releases are (test_names.py)
     _core = str(out)
     return _core
 

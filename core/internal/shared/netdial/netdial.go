@@ -1,0 +1,244 @@
+// Package netdial connects to a device by its address or by any name this computer knows.
+//
+// Releases are built without cgo. On Linux, Go then resolves names itself, from /etc/hosts
+// and DNS servers alone: a name from mDNS (den.local), systemd-resolved or any other source
+// in /etc/nsswitch.conf isn't found, where the Python tools had it from the C library. So
+// in such a build a name Go can't resolve is looked up with getent, which asks the C
+// library. Any other build already does (Go's net asks the system on macOS, cgo or not),
+// and an IP address is never looked up.
+//
+// Every driver dials through here: net.Dialer, tls.Dialer and net.DefaultResolver used
+// directly would miss those names in a release only.
+package netdial
+
+import (
+	"context"
+	"crypto/tls"
+	"errors"
+	"net"
+	"net/netip"
+	"os/exec"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// asksGetent is whether this build needs getent (a var, so tests can have it either way).
+var asksGetent = goOnly
+
+// Dialer is net.Dialer, with the names only the system knows.
+type Dialer struct {
+	Timeout time.Duration // for the lookup and the connection together; 0 is the context's alone
+}
+
+// DialContext connects to addr ("host:port"), as net.Dialer's does.
+func (d Dialer) DialContext(ctx context.Context, network, addr string) (net.Conn, error) {
+	plain := net.Dialer{Timeout: d.Timeout}
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil || !mayNeedSystem(host) {
+		return plain.DialContext(ctx, network, addr)
+	}
+	if d.Timeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, d.Timeout)
+		defer cancel()
+	}
+	conn, err := either(ctx, host, func() (net.Conn, error) {
+		return plain.DialContext(ctx, network, addr)
+	}, func(ips []net.IPAddr) (net.Conn, error) {
+		return dialEach(ctx, network, ips, port)
+	})
+	var op *net.OpError
+	if err != nil && !errors.As(err, &op) { // a lookup's error, in what net.Dialer wraps it in
+		err = &net.OpError{Op: "dial", Net: network, Err: err}
+	}
+	return conn, err
+}
+
+// DialTLS connects to addr and does the TLS handshake, as tls.Dialer does.
+func DialTLS(ctx context.Context, network, addr string, cfg *tls.Config) (net.Conn, error) {
+	raw, err := Dialer{}.DialContext(ctx, network, addr)
+	if err != nil {
+		return nil, err
+	}
+	if cfg.ServerName == "" {
+		cfg = cfg.Clone()
+		cfg.ServerName, _, _ = net.SplitHostPort(addr)
+	}
+	conn := tls.Client(raw, cfg)
+	if err := conn.HandshakeContext(ctx); err != nil {
+		raw.Close()
+		return nil, err
+	}
+	return conn, nil
+}
+
+// LookupIPAddr is host's addresses, as net.Resolver's does.
+func LookupIPAddr(ctx context.Context, host string) ([]net.IPAddr, error) {
+	byGo := func() ([]net.IPAddr, error) { return net.DefaultResolver.LookupIPAddr(ctx, host) }
+	if !mayNeedSystem(host) {
+		return byGo()
+	}
+	return either(ctx, host, byGo, func(ips []net.IPAddr) ([]net.IPAddr, error) { return ips, nil })
+}
+
+// ResolveUDP4 is where to send UDP to addr ("host:port") over IPv4, as net.ResolveUDPAddr's
+// "udp4" is.
+func ResolveUDP4(ctx context.Context, addr string) (*net.UDPAddr, error) {
+	byGo := func() (*net.UDPAddr, error) { return net.ResolveUDPAddr("udp4", addr) }
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil || !mayNeedSystem(host) {
+		return byGo()
+	}
+	return either(ctx, host, byGo, func(ips []net.IPAddr) (*net.UDPAddr, error) {
+		for _, ip := range ips {
+			if ip.IP.To4() != nil {
+				return net.ResolveUDPAddr("udp4", net.JoinHostPort(ip.String(), port))
+			}
+		}
+		return nil, notFound(host)
+	})
+}
+
+// mayNeedSystem is whether host could be a name Go can't resolve in this build.
+func mayNeedSystem(host string) bool {
+	if !asksGetent || host == "" {
+		return false
+	}
+	_, err := netip.ParseAddr(host)
+	return err != nil
+}
+
+// either is byGo's result, or bySystem's with the addresses getent has for host when Go
+// can't resolve it. A name DNS has no business with (systemFirst) goes to getent first: a
+// DNS server that drops the question would use up all the time there is. With neither
+// finding it, the error is Go's, a *net.DNSError; but getent's own "no" for a name asked
+// there first, as Python said it.
+func either[T any](ctx context.Context, host string, byGo func() (T, error), bySystem func([]net.IPAddr) (T, error)) (T, error) {
+	var none T
+	first := systemFirst(host)
+	var sysErr error
+	if first {
+		ips, err := getent(ctx, host)
+		if err == nil {
+			return bySystem(ips)
+		}
+		if ctx.Err() != nil {
+			return none, err
+		}
+		sysErr = err
+	}
+	v, err := byGo()
+	var dns *net.DNSError
+	if err == nil || !errors.As(err, &dns) {
+		return v, err
+	}
+	if first {
+		if errors.As(sysErr, &dns) && dns.IsNotFound {
+			return none, sysErr
+		}
+		return none, err
+	}
+	if ips, sysErr := getent(ctx, host); sysErr == nil {
+		return bySystem(ips)
+	}
+	return none, err
+}
+
+// systemFirst is whether host isn't DNS's to answer: a .local name (mDNS's, RFC 6762; Go
+// with cgo leaves those to the C library too), or a number only the C library reads as an
+// address (127.1, 2130706433).
+func systemFirst(host string) bool {
+	labels := strings.Split(strings.TrimSuffix(host, "."), ".")
+	last := labels[len(labels)-1]
+	if len(labels) > 1 && strings.EqualFold(last, "local") {
+		return true
+	}
+	_, err := strconv.ParseUint(last, 0, 32)
+	return err == nil
+}
+
+// errNoAnswer is getent failing without saying the name doesn't exist: it isn't installed,
+// or no server answered.
+var errNoAnswer = errors.New("getent: no answer")
+
+// getent is host's addresses from the C library, in its order: a *net.DNSError when it has
+// none or ctx ended first.
+func getent(ctx context.Context, host string) ([]net.IPAddr, error) {
+	if ctx.Err() != nil {
+		return nil, ended(ctx, host)
+	}
+	cmd := exec.CommandContext(ctx, "getent", "ahosts", "--", host)
+	cmd.WaitDelay = 100 * time.Millisecond // if something of getent's outlives it
+	out, err := cmd.Output()
+	if ctx.Err() != nil {
+		return nil, ended(ctx, host)
+	}
+	if err != nil {
+		var exit *exec.ExitError
+		if errors.As(err, &exit) && exit.ExitCode() == 2 { // "could not be found"
+			return nil, notFound(host)
+		}
+		return nil, errNoAnswer
+	}
+	var ips []net.IPAddr
+	seen := map[netip.Addr]bool{}
+	for _, line := range strings.Split(string(out), "\n") { // one for each address and socket type
+		word, _, _ := strings.Cut(line, " ")
+		a, err := netip.ParseAddr(word)
+		if err != nil || seen[a] {
+			continue
+		}
+		seen[a] = true
+		ips = append(ips, net.IPAddr{IP: a.AsSlice(), Zone: a.Zone()})
+	}
+	if len(ips) == 0 {
+		return nil, errNoAnswer
+	}
+	return ips, nil
+}
+
+// notFound is the error for a name that doesn't exist, as Go's resolver gives it.
+func notFound(host string) error {
+	return &net.DNSError{Err: "no such host", Name: host, IsNotFound: true}
+}
+
+// ended is the error for a lookup ctx ended, as Go's resolver gives it.
+func ended(ctx context.Context, host string) error {
+	err := ctx.Err()
+	text := "operation was canceled"
+	if errors.Is(err, context.DeadlineExceeded) {
+		text = "i/o timeout"
+	}
+	return &net.DNSError{UnwrapErr: err, Err: text, Name: host, IsTimeout: errors.Is(err, context.DeadlineExceeded)}
+}
+
+// dialEach connects to the first of ips that answers, in order: each has its share of the
+// time left, so one that never answers leaves some for the next. The error is the last
+// one's, as Python's create_connection gives it.
+func dialEach(ctx context.Context, network string, ips []net.IPAddr, port string) (net.Conn, error) {
+	if strings.HasSuffix(network, "4") {
+		var v4 []net.IPAddr
+		for _, ip := range ips {
+			if ip.IP.To4() != nil {
+				v4 = append(v4, ip)
+			}
+		}
+		ips = v4
+	}
+	err := error(&net.AddrError{Err: "no suitable address found"})
+	for i, ip := range ips {
+		var conn net.Conn
+		d := net.Dialer{}
+		if end, ok := ctx.Deadline(); ok {
+			d.Timeout = max(time.Until(end)/time.Duration(len(ips)-i), time.Millisecond)
+		}
+		if conn, err = d.DialContext(ctx, network, net.JoinHostPort(ip.String(), port)); err == nil {
+			return conn, nil
+		}
+		if ctx.Err() != nil {
+			break
+		}
+	}
+	return nil, err
+}

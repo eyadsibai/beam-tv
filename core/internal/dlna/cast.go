@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/netdial"
 )
 
 // dlnaFlags are the DLNA.ORG_FLAGS the server sends: streaming, with Range seeking.
@@ -72,7 +73,7 @@ func findSubs(path string) string {
 
 // localIPFor is the address this machine reaches host from (no packet is sent).
 func localIPFor(host string) (string, error) {
-	c, err := net.Dial("udp4", net.JoinHostPort(host, "9"))
+	c, err := netdial.Dialer{}.DialContext(context.Background(), "udp4", net.JoinHostPort(host, "9"))
 	if err != nil {
 		return "", fmt.Errorf("can't reach %s: %s", host, reasonFor(err))
 	}
