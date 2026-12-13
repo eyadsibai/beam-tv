@@ -352,10 +352,11 @@ func TestMediaGoesWithItsApp(t *testing.T) {
 		return `{"type":"RECEIVER_STATUS","status":{"applications":[{"appId":"X","sessionId":"` + session + `","transportId":"` + transport + `"}]}}`
 	}
 	for name, m := range map[string]Message{
-		"another app":   {Source: Platform, Namespace: NSReceiver, Payload: status("s2", "other")},
-		"started again": {Source: Platform, Namespace: NSReceiver, Payload: status("s2", "app")},
-		"no app":        {Source: Platform, Namespace: NSReceiver, Payload: `{"type":"RECEIVER_STATUS","status":{}}`},
-		"closed":        {Source: "app", Namespace: NSConnection, Payload: `{"type":"CLOSE"}`},
+		"another app":             {Source: Platform, Namespace: NSReceiver, Payload: status("s2", "other")},
+		"started again":           {Source: Platform, Namespace: NSReceiver, Payload: status("s2", "app")},
+		"another's, same session": {Source: Platform, Namespace: NSReceiver, Payload: status("s1", "other")},
+		"no app":                  {Source: Platform, Namespace: NSReceiver, Payload: `{"type":"RECEIVER_STATUS","status":{}}`},
+		"closed":                  {Source: "app", Namespace: NSConnection, Payload: `{"type":"CLOSE"}`},
 	} {
 		c, _ := piped(t)
 		c.handle(Message{Source: Platform, Namespace: NSReceiver, Payload: status("s1", "app")})
