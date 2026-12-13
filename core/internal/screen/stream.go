@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -27,8 +28,14 @@ func (s *Screen) on(ctx context.Context, args []string) error {
 // last the user's own services, which need the ports (and the monitors) as they were.
 func (s *Screen) begin(ctx context.Context) *undoList {
 	undo := &undoList{}
-	undo.add(func(ctx context.Context) {
-		if s.lost { // the stream from before didn't come back: nothing of it stays
+	undo.add(unitsLimit+soundLimit+monitorLimit, func() string {
+		if len(s.stopped) > 0 {
+			return ownSunshine
+		}
+		return ""
+	}, func(ctx context.Context) {
+		if s.lost { // nothing of the stream from before stays
+			s.warn("the screen from before didn't start again: it's off now")
 			s.noteUsers(append(s.users(), s.stopped...))
 			s.tearDown(ctx)
 			return
@@ -37,9 +44,14 @@ func (s *Screen) begin(ctx context.Context) *undoList {
 			s.noteUsers(append(s.users(), failed...)) // for the next off
 		}
 	})
-	undo.add(keepFiles(s.outFile(), s.sinkFile(), s.audioFile(), s.appFile(), s.layoutFile(), s.streamFile(),
-		s.usersFile(), s.runningFile(), s.confFile()))
-	undo.add(s.keepSound(ctx))
+	undo.add(filesLimit, named(""), s.keepNotes(s.outFile(), s.sinkFile(), s.audioFile(), s.appFile(), s.layoutFile(),
+		s.streamFile(), s.usersFile(), s.runningFile(), s.confFile()))
+	undo.add(soundLimit, func() string {
+		if s.moved || s.ran {
+			return theSound
+		}
+		return ""
+	}, s.keepSound(ctx))
 	return undo
 }
 
@@ -60,15 +72,15 @@ func (s *Screen) start(ctx context.Context, o Options, letGo func()) error {
 	}
 	if err != nil {
 		s.tell(ctx, err)
-		s.warn("couldn't start the wireless screen; undoing")
-		undo.run(ctx)
+		s.undo(ctx, "couldn't start the wireless screen", undo)
+		s.reopen(ctx, letGo)
 		return errSaid
 	}
 	// Sunshine runs: from here on, off is the way back
 	if o.Layout == "mirror" { // the monitor of its own goes only now: had Sunshine not started, its windows would have moved for nothing
-		through(ctx, s.dropMonitor)
+		through(ctx, nil, func(ctx context.Context) { s.within(ctx, monitorLimit, theMonitors, s.dropMonitor) })
 	}
-	through(ctx, func(ctx context.Context) {
+	through(ctx, nil, func(ctx context.Context) {
 		size := s.sizeOf(ctx, out)
 		if ctx.Err() != nil {
 			return
@@ -125,12 +137,20 @@ func (s *Screen) stream(ctx context.Context, undo *undoList) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	undo.add(func(ctx context.Context) {
+	undo.add(unitsLimit, func() string {
+		if was && s.touched {
+			return theStream
+		}
+		return ""
+	}, func(ctx context.Context) {
 		if !s.touched || !was && !s.ran {
 			return
 		}
 		stopped := s.stopOurs(ctx)
 		if !was {
+			if !stopped {
+				s.warn("%s", stuck)
+			}
 			return
 		}
 		if !stopped || len(earlier) == 0 || os.WriteFile(s.confFile(), earlier, 0o644) != nil ||
@@ -138,9 +158,7 @@ func (s *Screen) stream(ctx context.Context, undo *undoList) error {
 			s.lost = true
 			return
 		}
-		if s.closed {
-			s.warn("the screen from before is on again, but Moonlight was closed on the TV: beam screen on opens it")
-		}
+		s.again = true
 	})
 	if err := s.stopSunshine(ctx, true); err != nil {
 		return err
@@ -158,6 +176,25 @@ func (s *Screen) stream(ctx context.Context, undo *undoList) error {
 	}
 	return os.WriteFile(s.runningFile(), conf, 0o600)
 }
+
+// reopen sees to Moonlight after the stream from before was started again, if it was closed
+// for the new one: one that Beam had opened (it noted what the TV showed before) is opened
+// again, but not after a signal, when the user wants the terminal back.
+func (s *Screen) reopen(ctx context.Context, letGo func()) {
+	if !s.again || !s.closed {
+		return
+	}
+	if ctx.Err() != nil || !exists(s.appFile()) {
+		s.warn("the screen from before is on again, but Moonlight was closed on the TV: beam screen on opens it")
+		return
+	}
+	s.warn("the screen from before is on again; opening Moonlight on the TV again")
+	letGo()
+	s.openMoonlight(ctx)
+}
+
+// stuck is what's said of a Sunshine of ours that doesn't stop.
+const stuck = "tv-sunshine.service didn't stop (see: systemctl --user status tv-sunshine)"
 
 // ownSettings are the lines of the user's sunshine.conf that beam screen has its own of.
 var ownSettings = regexp.MustCompile(`^\s*(capture|output_name|sunshine_name|stream_audio|file_apps|log_path)\s*=`)
@@ -194,8 +231,9 @@ func (s *Screen) writeConf(out, audio string) error {
 
 // stopSunshine stops ours and, with users, the user's own, noting which of those ran.
 func (s *Screen) stopSunshine(ctx context.Context, users bool) error {
-	// It takes some 10 s to stop while Moonlight is connected; closing that first, none
-	if s.TV != nil && s.connected(ctx) {
+	// It takes some 10 s to stop while Moonlight is connected; closing that first, none. (After
+	// a signal the TV, which may take longer to answer, is let be.)
+	if s.TV != nil && !late(ctx) && s.connected(ctx) {
 		fg := s.onScreen(ctx, offPatience)
 		s.closed = s.closed || fg == "" || fg == s.TV.App()
 		tv(ctx, offPatience, s.TV.Close)
@@ -222,7 +260,7 @@ func (s *Screen) stopSunshine(ctx context.Context, users bool) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		return failure("tv-sunshine.service didn't stop (see: systemctl --user status tv-sunshine)")
+		return failure(stuck)
 	}
 	return nil
 }
@@ -279,13 +317,32 @@ func (s *Screen) startUsers(ctx context.Context, units []string) (failed []strin
 func (s *Screen) off(ctx context.Context) error {
 	s.leaveMoonlight(ctx)
 	os.Remove(s.appFile())
+	cut := sync.OnceFunc(func() {
+		var what []string // by the notes there still are
+		for _, f := range [][2]string{{s.sinkFile(), theSound}, {s.outFile(), theMonitors}, {s.usersFile(), ownSunshine}} {
+			if exists(f[0]) {
+				what = append(what, f[1])
+			}
+		}
+		if len(what) > 0 {
+			s.warn("turning the wireless screen off first; putting back %s", listed(what))
+		}
+	})
 	var err error
-	through(ctx, func(ctx context.Context) { err = s.stopSunshine(ctx, false) })
+	through(ctx, cut, func(ctx context.Context) {
+		limit := 2*offPatience + unitLimit // the TV's part, and as long as systemd may take
+		if late(ctx) {
+			limit = unitsLimit
+		}
+		if !s.within(ctx, limit, "", func(ctx context.Context) { err = s.stopSunshine(ctx, false) }) {
+			err = failure(stuck)
+		}
+	})
 	if err != nil { // the rest is done all the same
 		s.tell(context.WithoutCancel(ctx), err)
 		s.Reason = ""
 	}
-	through(ctx, s.tearDown)
+	through(ctx, cut, s.tearDown)
 	s.say("wireless screen off")
 	return nil
 }
@@ -295,15 +352,24 @@ func (s *Screen) tearDown(ctx context.Context) {
 	for _, f := range []string{s.runningFile(), s.layoutFile(), s.streamFile()} {
 		os.Remove(f)
 	}
-	s.soundBack(ctx)
-	s.dropSinks(ctx)
+	back := s.within(ctx, soundLimit, theSound, func(ctx context.Context) {
+		s.soundBack(ctx)
+		s.dropSinks(ctx)
+	})
 	if ctx.Err() != nil {
 		return
 	}
-	os.Remove(s.sinkFile())
+	if back {
+		os.Remove(s.sinkFile())
+	}
 	os.Remove(s.audioFile())
-	s.dropMonitor(ctx)
-	if failed := s.startUsers(ctx, s.users()); ctx.Err() == nil {
+	s.within(ctx, monitorLimit, theMonitors, s.dropMonitor)
+	if len(s.users()) == 0 {
+		return
+	}
+	var failed []string
+	s.within(ctx, unitsLimit, ownSunshine, func(ctx context.Context) { failed = s.startUsers(ctx, s.users()) })
+	if ctx.Err() == nil {
 		s.noteUsers(failed)
 	}
 }

@@ -48,6 +48,7 @@ func (s *Screen) noteSink(ctx context.Context) error {
 
 // moveTo makes a sink the default, and moves what's playing to it.
 func (s *Screen) moveTo(ctx context.Context, sink string) {
+	s.moved = true
 	s.Sound.SetDefault(ctx, sink)
 	for _, p := range s.Sound.Streams(ctx) {
 		s.Sound.Move(ctx, p.ID, sink)
@@ -87,6 +88,7 @@ func (s *Screen) keepSound(ctx context.Context) func(context.Context) {
 		streams[p.ID] = p.Sink
 	}
 	return func(ctx context.Context) {
+		defer func() { s.mute = ctx.Err() != nil }()
 		if ours(was) && !s.connected(ctx) { // nobody hears that one any more
 			s.soundBack(ctx)
 			return
@@ -185,8 +187,8 @@ func (s *Screen) audioToTV(ctx context.Context, letGo func()) error {
 		}
 		if err != nil {
 			s.tell(ctx, err)
-			s.warn("couldn't send the sound to the TV; undoing")
-			undo.run(ctx)
+			s.undo(ctx, "couldn't send the sound to the TV", undo)
+			s.reopen(ctx, letGo)
 			return errSaid
 		}
 	}

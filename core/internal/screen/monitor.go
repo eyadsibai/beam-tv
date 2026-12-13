@@ -25,7 +25,7 @@ func (s *Screen) extend(ctx context.Context, o Options, undo *undoList) (string,
 	out := s.output(ctx)
 	if out != "" {
 		if was, ok := s.find(ctx, out); ok {
-			undo.add(func(ctx context.Context) { s.resetRule(ctx, was) })
+			undo.add(monitorLimit, named(theMonitors), func(ctx context.Context) { s.resetRule(ctx, was) })
 		}
 	} else {
 		var err error
@@ -63,15 +63,24 @@ func (s *Screen) create(ctx context.Context, undo *undoList) (string, error) {
 		return "", ctx.Err()
 	}
 	out, done := "", false
-	undo.add(func(ctx context.Context) {
+	undo.add(monitorLimit, func() string {
+		if done { // it never came
+			return ""
+		}
+		return theMonitors
+	}, func(ctx context.Context) {
 		for i := 0; out == "" && i < 10; i++ { // stopped as it was made: it may be a moment
 			if out = added(ctx); out != "" || done {
 				break
 			}
 			s.pause(ctx, 100*time.Millisecond)
 		}
-		if out != "" {
-			s.Hypr.Remove(ctx, out)
+		if out == "" {
+			return
+		}
+		s.Hypr.Remove(ctx, out)
+		if added(ctx) != "" || ctx.Err() != nil {
+			s.left = out
 		}
 	})
 	s.Hypr.Create(ctx, monitor)
@@ -211,14 +220,14 @@ func (s *Screen) headless(ctx context.Context, args []string) error {
 			return s.off(ctx)
 		}
 		var undo undoList
-		undo.add(keepFiles(s.outFile()))
+		undo.add(filesLimit, named(""), s.keepNotes(s.outFile()))
 		out, err := s.extend(ctx, o, &undo)
 		if err == nil {
 			err = ctx.Err()
 		}
 		if err != nil {
 			s.tell(ctx, err)
-			undo.run(ctx)
+			s.undo(ctx, "couldn't add the virtual screen", &undo)
 			return errSaid
 		}
 		s.say("virtual screen %s active (%s, scale %s) — run 'beam headless' again or 'beam screen off' to remove it",

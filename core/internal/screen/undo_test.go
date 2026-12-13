@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 // world is a desktop and a TV, all of it pretend: no program is run. Each call that may
@@ -34,11 +35,30 @@ type world struct {
 	how      string // "before" or "after" (a signal then), "fails" (it does nothing)
 	stop     func()
 	failures int // how many of the same step fail, from that one on
+
+	dead  []string // what never answers, once the command is stopped or a step failed
+	upset bool
+}
+
+// hangs waits for the end of what never answers, if this is that.
+func (w *world) hangs(ctx context.Context, what string) bool {
+	if !w.upset || ctx.Err() != nil || !slices.Contains(w.dead, what) {
+		return false
+	}
+	select {
+	case <-ctx.Done():
+	case <-time.After(20 * time.Second):
+		panic(what + " never answers, and it's waited for")
+	}
+	return true
 }
 
 // act does one step, unless it's the one that fails.
 func (w *world) act(ctx context.Context, what string, do func()) bool {
 	if ctx.Err() != nil { // a program isn't started after the signal
+		return false
+	}
+	if w.hangs(ctx, what) {
 		return false
 	}
 	w.step++
@@ -51,6 +71,7 @@ func (w *world) act(ctx context.Context, what string, do func()) bool {
 		do()
 		return true
 	}
+	w.upset = true
 	switch w.how {
 	case "before":
 		w.stop()
@@ -69,7 +90,7 @@ func (w *world) act(ctx context.Context, what string, do func()) bool {
 func (*world) Installed() bool              { return true }
 func (*world) Answers(context.Context) bool { return true }
 func (w *world) Monitors(ctx context.Context, all bool) []Monitor {
-	if ctx.Err() != nil {
+	if w.hangs(ctx, "monitors") || ctx.Err() != nil {
 		return nil
 	}
 	return slices.Clone(w.mons)
@@ -107,7 +128,7 @@ func (w services) Active(ctx context.Context, unit string) bool {
 }
 func (w services) Gone(ctx context.Context, unit string) bool {
 	_, there := w.units[unit]
-	return ctx.Err() == nil && !there
+	return !w.hangs(ctx, "gone") && ctx.Err() == nil && !there
 }
 func (w services) Stop(ctx context.Context, name string) {
 	w.act(ctx, "stop "+name, func() {
@@ -145,7 +166,7 @@ func (sunshine) Listening(context.Context) bool { return true }
 
 type sound struct{ *world }
 
-func (sound) Up(ctx context.Context) bool          { return ctx.Err() == nil }
+func (w sound) Up(ctx context.Context) bool        { return !w.hangs(ctx, "sound") && ctx.Err() == nil }
 func (w sound) DefaultSink(context.Context) string { return w.def }
 func (w sound) Sinks(context.Context) (l []Sink) {
 	for i, s := range w.sinks {
@@ -211,9 +232,10 @@ func (w *world) connect() {
 	f, _ := os.OpenFile(w.log, os.O_APPEND|os.O_WRONLY, 0o600)
 	f.WriteString("CLIENT CONNECTED\n")
 	f.Close()
-	if strings.Contains(w.conf, "stream_audio = enabled") && !slices.Contains(w.sinks, "sink-sunshine-stereo") {
-		w.sinks, w.def = append(w.sinks, "sink-sunshine-stereo"), "sink-sunshine-stereo"
-		w.mods["9"] = "sink-sunshine-stereo"
+	if strings.Contains(w.conf, "stream_audio = enabled") {
+		if w.def = "sink-sunshine-stereo"; !slices.Contains(w.sinks, w.def) {
+			w.sinks, w.mods["9"] = append(w.sinks, w.def), w.def
+		}
 	}
 }
 
@@ -308,7 +330,12 @@ func TestEndedAtEveryStep(t *testing.T) {
 				said, was := out.String(), was
 				if strings.Contains(said, "Moonlight was closed on the TV") { // so the sound is this computer's again
 					was = strings.ReplaceAll(was, "default sink-sunshine-stereo", "default speakers")
+				}
+				if strings.Contains(said, "the screen from before is on again") {
 					was = strings.ReplaceAll(was, "42:hdmi", "42:speakers")
+				}
+				if strings.Contains(said, "opening Moonlight on the TV again") && w.app != "moonlight" {
+					t.Errorf("%s: the TV shows %s", what, w.app)
 				}
 				running := w.units[unit]
 				done := c.done != "" && strings.Contains(said, c.done) || c.done == "" && slices.Contains(w.steps[:at], "run") &&
@@ -335,4 +362,89 @@ func TestEndedAtEveryStep(t *testing.T) {
 			}
 		}
 	}
+}
+
+// A program that never answers while the desktop is put back holds the command up for a
+// while only. What wasn't put back for it is told, and the next off does it.
+func TestNothingAnswersInTheUndo(t *testing.T) {
+	const tries = " (beam screen off tries again)"
+	all := []string{"stop " + unit, "gone", "remove", "monitors", "default", "sound", "start " + usersOwn}
+	for _, c := range []struct {
+		before []string
+		args   string
+		at     string // the step it's about
+		how    string
+		says   string            // of what it does about it
+		tells  map[string]string // of what never answers
+	}{
+		{nil, "on", "run", "after", "tv-screen: couldn't start the wireless screen; putting back the monitors, the sound and your own Sunshine\n", map[string]string{
+			"stop " + unit: stuck, "gone": stuck, "remove": "the monitors", "monitors": "the monitors", "start " + usersOwn: "your own Sunshine",
+		}},
+		{[]string{"on --no-audio"}, "mirror", "run", "after", "tv-screen: couldn't start the wireless screen; putting back the screen from before and the sound\n", map[string]string{
+			"stop " + unit: "the screen from before", "gone": "the screen from before",
+		}},
+		{nil, "headless on", "rule", "after", "tv-screen: couldn't add the virtual screen; putting back the monitors\n", map[string]string{
+			"remove": "the monitors", "monitors": "the monitors",
+		}},
+		{[]string{"on"}, "off", "close moonlight", "after", "tv-screen: turning the wireless screen off first; putting back the sound, the monitors and your own Sunshine\n", map[string]string{
+			"stop " + unit: stuck, "gone": stuck, "default": "the sound", "sound": "the sound", "remove": "the monitors", "monitors": "the monitors",
+			"start " + usersOwn: "your own Sunshine",
+		}},
+	} {
+		for _, dead := range append([][]string{nil, all}, singly(all)...) {
+			w, s, out := newWorld(t)
+			for _, b := range c.before {
+				again(s).Run(context.Background(), strings.Fields(b))
+			}
+			// The step it's about, from a run that isn't stopped
+			w.step, w.steps = 0, nil
+			trial, ts, _ := newWorld(t)
+			for _, b := range c.before {
+				again(ts).Run(context.Background(), strings.Fields(b))
+			}
+			trial.steps = nil
+			again(ts).Run(context.Background(), strings.Fields(c.args))
+			ctx, stop := context.WithCancel(context.Background())
+			w.at, w.how, w.stop, w.dead = slices.Index(trial.steps, c.at)+1, c.how, stop, dead
+			out.Reset()
+			what := fmt.Sprintf("%s, stopped at %s, %v dead", c.args, c.at, dead)
+			now := again(s)
+			now.hurry = 0.005
+			now.Run(ctx, strings.Fields(c.args))
+			stop()
+			if said := out.String(); !strings.HasPrefix(said, c.says) {
+				t.Errorf("%s: it said %s", what, said)
+			}
+			if len(dead) == 1 {
+				tells := c.tells[dead[0]]
+				if tells != "" && tells != stuck {
+					tells = "couldn't put back " + tells + ": no answer in time" + tries
+				}
+				if tells != "" && !strings.Contains(out.String(), tells) {
+					t.Errorf("%s: it doesn't say %q:\n%s", what, tells, out)
+				}
+				if tells == "" && strings.Contains(out.String(), tries) {
+					t.Errorf("%s: it said %s", what, out)
+				}
+			}
+			w.at, w.dead = 0, nil
+			out.Reset()
+			if code := again(s).Run(context.Background(), []string{"off"}); code != 0 || out.String() != "wireless screen off\n" {
+				t.Errorf("%s, then off: exit %d, %s", what, code, out)
+			}
+			clean, cs, _ := newWorld(t)
+			os.Remove(s.confFile())
+			w.streams = clean.streams
+			if got, want := look(w, s), look(clean, cs); got != want {
+				t.Errorf("%s, then off:\n%s\n--- want\n%s", what, got, want)
+			}
+		}
+	}
+}
+
+func singly(l []string) (each [][]string) {
+	for _, x := range l {
+		each = append(each, []string{x})
+	}
+	return each
 }

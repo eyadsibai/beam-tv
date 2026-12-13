@@ -29,15 +29,22 @@ USERS = "sunshine.service"
 FLATPAKS = "app-dev.lizardbyte.app.Sunshine.service"
 EXTENDED = "TV is an extra screen: TV (3840x2160, scale 2) beside your display, audio: tv\n"
 MIRRORED = "mirroring eDP-1 (2560x1600) to the TV, audio: tv\n"
-UNDOING = "tv-screen: couldn't start the wireless screen; undoing\n"
+MONITORS, SOUND, OURS, EARLIER = "the monitors", "the sound", "your own Sunshine", "the screen from before"
+
+
+def undoing(*what, failed="couldn't start the wireless screen"):
+    """What a failed or interrupted command says, with what it puts back."""
+    listed = ", ".join(what[:-1]) + (" and " if what[1:] else "") + "".join(what[-1:])
+    return f"tv-screen: {failed}" + (f"; putting back {listed}" if what else "") + "\n"
+
+
 NO_SUNSHINE = f"tv-screen: couldn't start Sunshine: {sh.desktop.RUN_FAILED}\n"
 OFF = "wireless screen off\n"
 CREATE = "hyprctl output create headless TV"
 RULE = "hyprctl keyword monitor TV,3840x2160@60,auto-right,2"
 REMOVE = "hyprctl output remove TV"
 STOP = "systemctl --user stop tv-sunshine.service"
-
-
+GONE = "tv-screen: the screen from before didn't start again: it's off now\n"
 def start(home):
     return ("systemd-run --user --unit=tv-sunshine --collect --property=Restart=on-failure --property=RestartSec=2 "
             f"sunshine {home.sunshine_dir}/tv-screen.conf")
@@ -469,16 +476,17 @@ class Monitor(ScreenTestCase):
         self.ok("off", out=OFF)
         self.home.acts()
         self.fails("on", "--scale", "auto", err="tv-screen: --scale must be a number (like 2 or 1.5) with a Lua Hyprland config, "
-                                                "not 'auto'\n" + UNDOING)
+                                                "not 'auto'\n" + undoing(MONITORS))
         self.untouched()
         self.home.set(lua=False)
         self.ok("on", "--scale", "auto", out=EXTENDED.replace("scale 2", "scale auto"))   # hyprlang takes it
 
     def test_what_isnt_a_mode_or_a_position(self):
         for option, value in (("--mode", "4K; exec x"), ("--mode", "3840x2160@60,mirror\"")):
-            self.fails("on", option, value, err=f"tv-screen: not a valid monitor name, mode or position: '{value}'\n" + UNDOING)
+            self.fails("on", option, value, err=f"tv-screen: not a valid monitor name, mode or position: '{value}'\n" + undoing(MONITORS))
             self.untouched()   # the monitor was there by then: it's gone again
-        self.fails("headless", "--pos", "left side", err="tv-screen: not a valid monitor name, mode or position: 'left side'\n")
+        self.fails("headless", "--pos", "left side", err="tv-screen: not a valid monitor name, mode or position: 'left side'\n"
+                   + undoing(MONITORS, failed="couldn't add the virtual screen"))
         self.untouched()
         self.assertEqual(self.home.files(), {})
 
@@ -512,21 +520,22 @@ class Monitor(ScreenTestCase):
     def test_no_hyprland(self):
         self.home.set(instances=[])
         for args in (["on"], ["mirror"]):
-            self.fails(*args, err="tv-screen: can't reach Hyprland\n" + UNDOING)
-        self.fails("headless", err="tv-screen: can't reach Hyprland\n")
+            self.fails(*args, err="tv-screen: can't reach Hyprland\n" + undoing())
+        self.fails("headless", err="tv-screen: can't reach Hyprland\n" + undoing(failed="couldn't add the virtual screen"))
         self.status("screen:  off")
         (self.home.bin / "hyprctl").rename(self.home.bin / "not-hyprctl")
         self.addCleanup((self.home.bin / "not-hyprctl").rename, self.home.bin / "hyprctl")
-        self.fails("on", err="tv-screen: hyprctl not found (needs Hyprland)\n" + UNDOING)
-        self.fails("headless", err="tv-screen: hyprctl not found (needs Hyprland)\n")
+        self.fails("on", err="tv-screen: hyprctl not found (needs Hyprland)\n" + undoing())
+        self.fails("headless", err="tv-screen: hyprctl not found (needs Hyprland)\n" + undoing(failed="couldn't add the virtual screen"))
         self.status("screen:  off")
         self.ok("off", out=OFF)
         self.assertEqual(self.home.acts(), [])
 
     def test_no_monitor_appears(self):
         self.home.set(create="")
-        self.fails("on", err="tv-screen: Hyprland didn't create a headless output\n" + UNDOING)
-        self.fails("headless", err="tv-screen: Hyprland didn't create a headless output\n")
+        self.fails("on", err="tv-screen: Hyprland didn't create a headless output\n" + undoing())
+        self.fails("headless", err="tv-screen: Hyprland didn't create a headless output\n"
+                   + undoing(failed="couldn't add the virtual screen"))
         self.untouched()
 
     def instance(self, sig, age, live=True):
@@ -552,7 +561,7 @@ class Monitor(ScreenTestCase):
         self.ok("off", env=ssh, out=OFF)
         self.untouched()
         self.home.set(instances=["sim-other"])    # none answers
-        self.fails("on", env=ssh, err="tv-screen: can't reach Hyprland\n" + UNDOING)
+        self.fails("on", env=ssh, err="tv-screen: can't reach Hyprland\n" + undoing())
 
     def test_over_ssh_the_newest_hyprland(self):
         self.home.set(instances=["sim-old", "sim-new", "sim-older"])
@@ -757,7 +766,7 @@ class Partway(ScreenTestCase):
         for args, lost in ((["on"], [CREATE, RULE, REMOVE]), (["mirror"], [])):
             self.home.reset()
             self.home.set(run_fails=True, units={USERS: True})
-            self.fails(*args, err=NO_SUNSHINE + UNDOING)
+            self.fails(*args, err=NO_SUNSHINE + undoing(*[MONITORS] * bool(lost), SOUND, OURS))
             want = [a for a in lost if a != REMOVE] + [f"systemctl --user stop {USERS}"]
             self.assertEqual(self.home.acts(), want + lost[2:] + [f"systemctl --user start {USERS}"])
             self.untouched(units={USERS: True})
@@ -772,7 +781,7 @@ class Partway(ScreenTestCase):
     def test_the_last_sunshine_wont_go(self):
         self.home.set(lingers=-1)
         err = "tv-screen: tv-sunshine.service didn't stop (see: systemctl --user status tv-sunshine)\n"
-        self.fails("on", err=err + UNDOING)
+        self.fails("on", err=err + undoing(MONITORS))
         self.untouched()
         self.home.set(lingers=3)   # it does in a moment
         self.ok("on", out=EXTENDED)
@@ -784,18 +793,18 @@ class Partway(ScreenTestCase):
     def test_a_monitor_that_was_there_stays(self):
         self.ok("headless", out=HEADLESS)
         self.home.set(run_fails=True)
-        self.fails("on", err=NO_SUNSHINE + UNDOING)
+        self.fails("on", err=NO_SUNSHINE + undoing(MONITORS, SOUND))
         self.assertEqual(self.home.monitors(), {"eDP-1": "2560x1600", "TV": "3840x2160"})
         self.status("screen:  virtual monitor TV only (not streaming)", active=True, mode="headless", output="TV")
 
     def test_nothing_to_mirror(self):
         self.home.set(monitors=[])
-        self.fails("mirror", err="tv-screen: no monitor to mirror\n" + UNDOING)
+        self.fails("mirror", err="tv-screen: no monitor to mirror\n" + undoing())
         self.assertEqual(self.home.acts(), [])
 
     def test_a_failed_ons_no_audio_goes_with_it(self):
         self.home.set(run_fails=True)
-        self.fails("on", "--no-audio", err=NO_SUNSHINE + UNDOING)
+        self.fails("on", "--no-audio", err=NO_SUNSHINE + undoing(MONITORS, SOUND))
         self.home.set(run_fails=False)
         self.ok("on", out=EXTENDED)
 
@@ -807,7 +816,7 @@ class Partway(ScreenTestCase):
         self.ok("on", out=EXTENDED)
         self.home.connect()
         self.home.acts()
-        self.fails("mirror", err="tv-screen: no monitor to mirror\n" + UNDOING)
+        self.fails("mirror", err="tv-screen: no monitor to mirror\n" + undoing())
         self.assertEqual(self.home.acts(), [])
         self.assertEqual(self.home.monitors(), {"TV": "3840x2160"})
         self.status("screen:  extra screen TV, streaming, audio: tv", **self.STREAM, streaming=True)
@@ -826,7 +835,7 @@ class Partway(ScreenTestCase):
                 before, files = self.home.state(), self.home.files()
                 conf = (self.home.sunshine_dir / "tv-screen.conf").read_text()
                 self.home.set(run_fails=1)
-                self.fails(*args, err=NO_SUNSHINE + UNDOING)
+                self.fails(*args, err=NO_SUNSHINE + undoing(EARLIER, *[MONITORS] * (args[0] == "on"), SOUND))
                 after = self.home.state()
                 self.assertEqual(after["units"], before["units"])
                 self.assertEqual((after["default_sink"], after["streams"]), (SPEAKERS, {"41": SPEAKERS}))   # nobody's connected to hear it
@@ -842,23 +851,23 @@ class Partway(ScreenTestCase):
         self.ok("on", out=EXTENDED)
         self.home.connect()
         self.home.set(run_fails=True)
-        self.fails("on", "--no-audio", err=NO_SUNSHINE + UNDOING)
+        self.fails("on", "--no-audio", err=NO_SUNSHINE + undoing(EARLIER, MONITORS, SOUND) + GONE)
         self.untouched(units={USERS: True})
         self.assertEqual(self.home.files(), {})
         self.status("screen:  off")
 
     def test_sound_to_the_tv_when_sunshine_wont_start_again(self):
-        undoing = "tv-screen: couldn't send the sound to the TV; undoing\n"
+        said = undoing(EARLIER, SOUND, failed="couldn't send the sound to the TV")
         local = EXTENDED.replace("tv\n", "local\n")
         self.ok("on", "--no-audio", out=local)
         files = self.home.files()
         self.home.set(run_fails=1)
-        self.fails("audio", "tv", err=NO_SUNSHINE + undoing)
+        self.fails("audio", "tv", err=NO_SUNSHINE + said)
         self.assertEqual(self.home.files(), files)
         self.assertEqual(self.home.conf()["stream_audio"], "disabled")   # the one from before runs again
         self.status("screen:  extra screen TV, waiting for Moonlight, audio: local", **self.STREAM, audio="local")
         self.home.set(run_fails=True)
-        self.fails("audio", "tv", err=NO_SUNSHINE + undoing)
+        self.fails("audio", "tv", err=NO_SUNSHINE + said + GONE)
         self.untouched()
         self.assertEqual(self.home.files(), {})
 
@@ -913,11 +922,12 @@ class Partway(ScreenTestCase):
 
     def stopped(self, sig, code, call, *args, when="after", left=None):
         """on (or args), stopped by the signal at that call: what it said and that all is back."""
+        what = [MONITORS] * (not args) + [SOUND] * (call == "systemd-run") + [OURS] * call.startswith("system")
         self.home.reset()
         self.home.set(units={USERS: True})
         self.hold(call, when)
         p = self.interrupt(sig, *(args or ["on"]))
-        self.assertEqual((p.returncode, p.stdout, p.stderr), (code, "", UNDOING), (call, when))
+        self.assertEqual((p.returncode, p.stdout, p.stderr), (code, "", undoing(*what)), (call, when))
         self.untouched(units={USERS: True})
         self.status("screen:  off")
 
@@ -946,7 +956,7 @@ class Partway(ScreenTestCase):
                     conf = self.home.state()["run"]["text"]
                     self.hold(at, when)
                     p = self.interrupt(signal.SIGTERM, "mirror")
-                    self.assertEqual((p.returncode, p.stdout, p.stderr), (143, "", UNDOING))
+                    self.assertEqual((p.returncode, p.stdout, p.stderr), (143, "", undoing(EARLIER, *[SOUND] * (at != STOP))))
                     self.assertEqual(self.home.state()["run"]["text"], conf)
                     self.status("screen:  extra screen TV, waiting for Moonlight, audio: tv", **self.STREAM)
                     self.ok("off", out=OFF)
@@ -964,7 +974,23 @@ class Partway(ScreenTestCase):
         lg.wait_for(hanging.exists, 60, "the undo")
         for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT):
             p.send_signal(sig)
-        self.assertEqual((p.communicate(timeout=60), p.returncode), (("", UNDOING), -signal.SIGINT))
+        self.assertEqual((p.communicate(timeout=60), p.returncode), (("", undoing(MONITORS)), -signal.SIGINT))
+        self.untouched(units={USERS: True})
+
+    def test_what_never_answers_doesnt_hold_up_the_undo(self):
+        # It's given up after a while, and said; the next off does it
+        self.home.set(units={USERS: True})
+        self.hold("hyprctl output create")
+        p = self.home.popen("tv-screen", "on")
+        self.addCleanup(harness.stop_group, p)
+        hanging = self.home.desktop_dir / "hanging"
+        lg.wait_for(hanging.exists, 60, "the monitor")
+        self.hold(REMOVE, "before", seconds=300)
+        p.send_signal(signal.SIGINT)
+        tries = "tv-screen: couldn't put back the monitors: no answer in time (beam screen off tries again)\n"
+        self.assertEqual((p.communicate(timeout=60), p.returncode), (("", undoing(MONITORS) + tries), -signal.SIGINT))
+        self.assertEqual(self.home.files(), {"output": "TV\n"})
+        self.ok("off", out=OFF)
         self.untouched(units={USERS: True})
 
     def test_stopped_with_nobody_reading_what_it_says(self):
@@ -994,7 +1020,7 @@ class Partway(ScreenTestCase):
         lg.wait_for((self.home.desktop_dir / "hanging").exists, 60, "the monitor")
         p.terminate()
         out, err = p.communicate(timeout=60)
-        self.assertEqual((p.returncode, out, err), (-signal.SIGTERM, "", UNDOING))
+        self.assertEqual((p.returncode, out, err), (-signal.SIGTERM, "", undoing(MONITORS)))
         self.untouched()
 
     def test_killed_outright(self):
@@ -1022,7 +1048,11 @@ class Partway(ScreenTestCase):
         self.untouched()
 
     def test_off_finishes_whatever_the_signal(self):
-        for call in (STOP, f"pactl set-default-sink {SPEAKERS}", "pactl unload-module", REMOVE, f"systemctl --user start {USERS}"):
+        # And says what there's still to put back then
+        rest = [SOUND, MONITORS, OURS]
+        for call, left in ((STOP, rest), (f"pactl set-default-sink {SPEAKERS}", rest), ("pactl unload-module", rest),
+                           (REMOVE, rest[1:]), (f"systemctl --user start {USERS}", rest[2:])):
+            said = undoing(*left, failed="turning the wireless screen off first")
             for when in ("before", "after"):
                 with self.subTest(at=call, when=when):
                     self.home.reset()
@@ -1031,7 +1061,7 @@ class Partway(ScreenTestCase):
                     self.home.connect()
                     self.hold(call, when)
                     p = self.interrupt(signal.SIGTERM, "off")
-                    self.assertEqual((p.returncode, p.stdout, p.stderr), (143, OFF, ""))
+                    self.assertEqual((p.returncode, p.stdout, p.stderr), (143, OFF, said))
                     self.untouched(units={USERS: True})
                     self.assertEqual(self.home.files(), {})
 
