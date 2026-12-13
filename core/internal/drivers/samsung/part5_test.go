@@ -86,6 +86,29 @@ func TestPairAtFailing(t *testing.T) {
 	}
 }
 
+// Settings that can't be written (the config and what Beam learned both read-only) are said
+// so: the TV paired, but Beam didn't keep it.
+func TestPairAtThatCantBeSaved(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root writes to a read-only folder")
+	}
+	fresh(t, elsewhere)
+	tv := newFakeTV(t)
+	os.MkdirAll(config.KeysDir(), 0o700)
+	dir, state := filepath.Dir(config.ConfigFile()), filepath.Dir(config.LearnedFile())
+	os.MkdirAll(state, 0o700)
+	os.Chmod(config.ConfigFile(), 0o400)
+	for _, d := range []string{dir, state} {
+		os.Chmod(d, 0o500)
+		defer os.Chmod(d, 0o700)
+	}
+	line, err := tv.driver().PairAt(context.Background(), "127.0.0.1", &bytes.Buffer{})
+	if err == nil || line != "" || !strings.HasPrefix(err.Error(), "can't save the TV in Beam's settings: ") ||
+		strings.Contains(err.Error(), "12345678") {
+		t.Errorf("%q %v", line, err)
+	}
+}
+
 // beam tv host is the address a command would use.
 func TestHost(t *testing.T) {
 	fresh(t, living)

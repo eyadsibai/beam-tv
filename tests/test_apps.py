@@ -65,6 +65,12 @@ class FavouritesTests(unittest.TestCase):
 
 
 class CatalogTests(unittest.TestCase):
+    def test_a_tv_that_lists_no_apps_isnt_asked(self):
+        with mock.patch.object(tvapps.subprocess, "run") as run:
+            for kind in ("androidtv", "cec", "dlna", None):
+                self.assertIsNone(tvapps.ask_tv(kind))
+        run.assert_not_called()
+
     def test_find_by_name_other_name_or_id(self):
         self.assertEqual(tvapps.find("prime").label, "Prime Video")
         self.assertEqual(tvapps.find("Amazon Prime Video").label, "Prime Video")

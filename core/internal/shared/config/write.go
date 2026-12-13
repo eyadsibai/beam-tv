@@ -210,8 +210,8 @@ func saveTV(name string, tv *Dict) error {
 	return saveSetting(TVPrefix+name, FormatTV(tv))
 }
 
-// newTV is a kind TV at host as tvcommon.add_tv saves it over old (nil: none by that name):
-// with old's MAC and speaker and the rest while the address is the same, else its speaker.
+// newTV is a kind TV at host as tvcommon.add_tv saves it over old, the TV there already
+// (nil: none), whose MAC, speaker and the rest it keeps.
 func newTV(old *Dict, kind, host string) *Dict {
 	nt := NewDict()
 	nt.Set("kind", kind)
@@ -219,16 +219,8 @@ func newTV(old *Dict, kind, host string) *Dict {
 	if old == nil {
 		return nt
 	}
-	if old.Value("host") == host {
-		for _, k := range old.Keys() {
-			if k != "name" && k != "kind" && k != "host" {
-				nt.Set(k, old.Value(k))
-			}
-		}
-		return nt
-	}
-	for _, k := range []string{"sonos", "speaker"} {
-		if old.Value(k) != "" {
+	for _, k := range old.Keys() {
+		if k != "name" && k != "kind" && k != "host" {
 			nt.Set(k, old.Value(k))
 		}
 	}
@@ -267,7 +259,7 @@ func AdoptTV(kind, host string) (string, error) {
 		return "", err
 	}
 	_, all := TVs(s)
-	if err := saveTV(name, newTV(all[name], kind, host)); err != nil {
+	if err := saveTV(name, newTV(all[name], kind, host)); err != nil { // all[name]: at host, by NameFor
 		return "", err
 	}
 	return name, saveSetting("BEAM_TV", name)
@@ -293,9 +285,8 @@ func SaveTVConf(kind, host, mac string) error {
 		if host == "" {
 			return nil
 		}
-		name := kind
-		_, all := TVs(s)
-		nt := newTV(all[name], kind, host)
+		name := kind // free: there's no TV at all
+		nt := newTV(nil, kind, host)
 		if mac != "" {
 			nt.Set("mac", mac)
 		}
