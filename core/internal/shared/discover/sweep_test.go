@@ -661,7 +661,7 @@ func TestNoRequestSent(t *testing.T) {
 
 // Networks only reads what this computer has: nothing is sent.
 func TestEachSearchStartsElsewhere(t *testing.T) {
-	t.Setenv("BEAM_NO_DISCOVERY", "")
+	t.Setenv("BEAM_NO_DISCOVERY", "0")
 	starts := map[int]bool{}
 	for range 20 {
 		nets, err := Networks()
