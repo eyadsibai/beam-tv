@@ -27,7 +27,6 @@ import shutil
 import socket
 import subprocess
 import sys
-import tempfile
 import threading
 import unittest
 import urllib.error
@@ -43,9 +42,9 @@ from lg_harness import skip_or_fail, stub, wait_for  # noqa: E402,F401
 
 GO = harness.IMPL == "go"
 # The bash beam's own command words: a first word that isn't one may name a TV
-BEAM_WORDS = {"status", "on", "off", "vol", "volume", "mute", "unmute", "key", "input", "app", "apps", "tv", "pipe", "remote", "close", "notify", "open", "type", "gridtype", "shot", "peek",
-                            "play", "pause", "stop", "ff", "rew", "pair", "youtube", "cast", "screen", "devmode",
-              "wait-tv"}
+BEAM_WORDS = {"status", "on", "off", "vol", "volume", "mute", "unmute", "key", "input", "app", "apps", "tv", "pipe",
+              "remote", "close", "notify", "open", "type", "gridtype", "shot", "peek", "play", "pause", "stop", "ff",
+              "rew", "pair", "youtube", "cast", "screen", "devmode", "wait-tv"}
 TCP_PORTS = (8001, 8002, 9197)   # the remote API (ws/REST, wss/REST), DLNA and /_sim/
 MAC = "02:00:00:00:00:30"        # the simulator's wifiMac
 NAME, MODEL = "[TV] Samsung Q60 Series (55)", "QE55Q60AAUXXU"

@@ -131,26 +131,12 @@ class AppsAll(Case):
         self.addCleanup((self.home.bin / tool).unlink)
 
     def test_other_kinds_through_their_tool(self):
-        # samsungtv says {"listed", "apps"}, androidtv a list: both come out as [{"id", "title"}]
-        self.stub("samsungtv", json.dumps({"listed": True, "apps": [{"id": "3201907018807", "name": "Netflix"}]}))
+        # its own table, and its JSON as [{"id", "title"}] (a Samsung's: test_beam_samsung.py)
         self.stub("androidtv", json.dumps([{"id": "com.netflix.ninja", "name": "Netflix"}]))
-        self.home.tvs(("living", f"lg {self.sim.host}"), ("sam", "samsung 127.0.0.9"), ("atv", "androidtv 127.0.0.9"))
-        for tv, want, table in (("sam", "3201907018807", b"Netflix" + b" " * 22 + b"3201907018807\n"),
-                                ("atv", "com.netflix.ninja", b"Netflix   netflix-id\n")):
-            with self.subTest(tv=tv):
-                if tv == "sam" and GO:
-                    continue   # in Go, from the TV itself: test_beam_samsung.py
-                self.ok(tv, "apps", "--all", out=table)   # samsungtv's table, made from its one listing
-                self.ok(tv, "apps", "--all", "--json",
-                        out=f'[\n  {{\n    "id": "{want}",\n    "title": "Netflix"\n  }}\n]\n'.encode())
-
-    def test_a_samsung_tv_that_wont_list_its_apps(self):
-        # samsungtv's fallback (listed false) is the IDs Beam knows, not what's installed
-        self.stub("samsungtv", json.dumps({"listed": False, "apps": [{"id": "3201907018807", "name": "Netflix"}]}))
-        self.home.tvs(("living", f"lg {self.sim.host}"), ("sam", "samsung 127.0.0.9"))
-        for args in (("--all",), ("--all", "--json")):
-            with self.subTest(args=args):
-                self.fails("sam", "apps", *args, code=2, err=b"beam: the sam (samsung) can't list its apps\n")
+        self.home.tvs(("living", f"lg {self.sim.host}"), ("atv", "androidtv 127.0.0.9"))
+        self.ok("atv", "apps", "--all", out=b"Netflix   netflix-id\n")
+        self.ok("atv", "apps", "--all", "--json",
+                out=b'[\n  {\n    "id": "com.netflix.ninja",\n    "title": "Netflix"\n  }\n]\n')
 
     def test_plain_apps_is_still_the_favourites(self):
         p = self.beam("apps", "--json")

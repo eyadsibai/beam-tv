@@ -944,6 +944,11 @@ class Log(BeamTestCase):
         # nor on a command line: what the bash beam ran beam-core with
         self.assertNotIn(self.TOKEN, self.home.core_log.read_text())
         self.assertEqual(self.home.token().read_text(), self.TOKEN)
+        self.sim.set(power="standby")   # a refused connection, whose link has the token in it
+        for impl in ("go", "python"):
+            p = self.beam("tv", "key", "up", env=debug, impl=impl)
+            self.assertIn(b"didn't take the key press", p.stderr)
+            stderr += p.stderr
         self.sim.set(power="on", forget=True, pairing="deny")
         stderr += self.beam("key", "up", env=debug).stderr
         text = log.read_text()

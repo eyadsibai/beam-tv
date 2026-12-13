@@ -29,7 +29,7 @@ type fakeTV struct {
 	t        *testing.T
 	mu       sync.Mutex
 	power    string // "on", "standby"
-	info     string // "" for the device info; "text", "no_device"
+	info     string // "" for the device info; "text", "no_device", or "=<the body>"
 	tokens   map[string]bool
 	next     string // the token the next pairing gets
 	deny     string // "": accept the prompt; else the event to send (ms.channel.unauthorized, ...)
@@ -95,6 +95,10 @@ func port(s *httptest.Server) string {
 func (tv *fakeTV) serveInfo(w http.ResponseWriter, r *http.Request) {
 	tv.mu.Lock()
 	defer tv.mu.Unlock()
+	if body, ok := strings.CutPrefix(tv.info, "="); ok {
+		fmt.Fprint(w, body)
+		return
+	}
 	switch tv.info {
 	case "text":
 		fmt.Fprint(w, "<html>Service Unavailable</html>")
