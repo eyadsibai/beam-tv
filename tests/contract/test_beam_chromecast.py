@@ -371,6 +371,33 @@ class NoAddress(CastTestCase):
         self.assertEqual(self.sim.sent(), [])
 
 
+class LinkedSpeaker(CastTestCase):
+    def setUp(self):
+        super().setUp()
+        self.home.tvs(("kitchen", f"chromecast {self.sim.host} speaker=den"))
+        with self.home.config.open("a") as f:
+            f.write(f'BEAM_SPEAKER_den="heos {NOWHERE}"\n')
+
+    def test_beam_tv_vol_is_the_devices_own(self):
+        # chromecast_tv's volume, whatever speaker is linked (in Go too)
+        self.ok("tv", "vol", "20", out=b"20\n")
+        self.assertEqual(self.sim.state()["volume"], 20)
+        self.ok("tv", "mute")
+        self.assertTrue(self.sim.state()["muted"])
+        self.ok("tv", "unmute")
+        self.assertFalse(self.sim.state()["muted"])
+
+    def test_beam_vol_is_the_speakers(self):
+        # beam vol goes to the linked speaker (nothing answers at its address), never the device
+        p = self.beam("vol", "20")
+        self.assertNotEqual(p.returncode, 0, p.stderr)
+        self.assertEqual(self.sim.sent(), [])
+        self.assertEqual(self.sim.state()["volume"], 30)
+        if GO:
+            self.assertEqual(self.home.chromecast_runs(), [])
+            self.same_both_ways("vol", "20", runs=False)
+
+
 class WhichTV(CastTestCase):
     def test_by_name(self):
         self.home.tvs(("kitchen", f"chromecast {self.sim.host}"), ("den", f"chromecast {NOWHERE}"), current="den")
