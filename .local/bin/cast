@@ -88,7 +88,8 @@ STREAM_MIME = "video/x-matroska"  # what transcoded streams are sent as
 # up to 3s asking for the media session. Less, and a slow answer would end the link mid-video.
 CAST_CONTROL_TIMEOUT = 25
 CAST_STREAM_MIME = "video/mp4"    # ... and to a Google Cast device: fragmented MP4, which it plays as it arrives
-CHROMECAST = os.path.join(HERE, "..", "share", "beam", "chromecast.py")  # the Google Cast side (pychromecast)
+CORE = os.path.join(HERE, "beam-core")  # the Google Cast side (beam-core chromecast-pipe), when it's installed
+CHROMECAST = os.path.join(HERE, "..", "share", "beam", "chromecast.py")  # the same in Python (pychromecast), without it
 RUNTIME = tvcommon.runtime_dir("cast")
 SOCK = os.path.join(RUNTIME, "control.sock")
 STATE_DIR = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "cast")
@@ -690,8 +691,9 @@ class CastError(Exception):
 
 
 class CastLink:
-    """One Google Cast device, through chromecast.py (pychromecast, run by uv) in a process of its
-    own: the cast service stays plain Python. Requests are JSON lines; each waits for its reply."""
+    """One Google Cast device, through beam-core chromecast-pipe (or, without beam-core or with
+    BEAM_NO_CORE=1, chromecast.py: pychromecast, run by uv) in a process of its own: the cast
+    service stays plain Python. Requests are JSON lines; each waits for its reply."""
 
     def __init__(self, host, cmd=None, ready_timeout=120):
         self.host = host
@@ -699,7 +701,8 @@ class CastLink:
         self.replies = queue.Queue()
         self.seq = 0
         self.closed = False
-        cmd = cmd or ["uv", "run", "-q", "--script", CHROMECAST, "pipe", host]
+        go = os.access(CORE, os.X_OK) and not os.environ.get("BEAM_NO_CORE")
+        cmd = cmd or ([CORE, "chromecast-pipe", host] if go else ["uv", "run", "-q", "--script", CHROMECAST, "pipe", host])
         try:
             self.proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                          text=True, bufsize=1)

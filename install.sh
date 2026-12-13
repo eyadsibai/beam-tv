@@ -30,7 +30,7 @@ all_files() {
   if [[ $(git -C "$src" rev-parse --show-toplevel 2>/dev/null) == "$src" ]]; then
     git -C "$src" ls-files -- .local .config
   else
-    # (not beam-core, which build_core makes here: it's run beside beam and dlna, never linked)
+    # (not beam-core, which build_core makes here: it's run beside beam, cast and dlna, never linked)
     (cd "$src" && find .local .config \( -type f -o -type l \) -not -path '*/__pycache__/*' \
       -not -path '.local/bin/beam-core*')
   fi | LC_ALL=C sort
