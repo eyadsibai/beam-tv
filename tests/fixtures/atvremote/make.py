@@ -18,6 +18,7 @@ What it writes, beside itself:
   framed.hex       a message as it goes on the wire: its length (a varint) and then it
   secrets.json     pairing-secret vectors: two key pairs' public numbers, a code, and the
                    secret androidtvremote2 sends for it (or that it refuses the code)
+  client-secret.hex  the message that secret goes in, for the first vector
   keycodes.json    RemoteKeyCode: every key name and its number
 
 The keys in secrets.json are made once and kept: --check reuses them (only their public
@@ -247,7 +248,8 @@ def code_for(cn, ce, sn, se, nonce):
 
 
 async def library_secret(tmp, cn, ce, sn, se, code):
-    """The secret androidtvremote2 sends for code, or None when it refuses the code."""
+    """The secret androidtvremote2 sends for code, and the whole message it went in; (None,
+    None) when it refuses the code."""
     loop = asyncio.get_running_loop()
     client_pem = tmp / "client.pem"
     client_pem.write_bytes(cert_for(cn, ce).public_bytes(serialization.Encoding.PEM))
@@ -259,13 +261,14 @@ async def library_secret(tmp, cn, ce, sn, se, code):
     try:
         await asyncio.wait_for(asyncio.shield(finish), 0.5)
     except InvalidAuth:
-        return None
+        return None, None
     except TimeoutError:
         pass   # it sent the secret and waits for the TV's ack
     finish.cancel()
+    sent = frames(t.data)[0]
     m = OuterMessage()
-    m.ParseFromString(frames(t.data)[0])
-    return m.secret.secret
+    m.ParseFromString(sent)
+    return m.secret.secret, sent
 
 
 def keys(old):
@@ -281,18 +284,20 @@ def keys(old):
 
 
 async def secrets(old):
+    """The vectors, and the message the library sent for the first good code."""
     import tempfile
-    vectors = []
+    vectors, message = [], None
     with tempfile.TemporaryDirectory() as d:
         for i, (cn, ce, sn, se) in enumerate(keys(old)):
             nonce = bytes([0x4A + i, 0x2F])
             good = code_for(cn, ce, sn, se, nonce)
             bad = f"{(int(good[:2], 16) + 1) % 256:02X}{good[2:]}"   # the first byte wrong
             for code in (good, good.lower(), bad):
-                secret = await library_secret(pathlib.Path(d), cn, ce, sn, se, code)
+                secret, sent = await library_secret(pathlib.Path(d), cn, ce, sn, se, code)
+                message = message or sent
                 vectors.append({"client_n": f"{cn:x}", "client_e": ce, "server_n": f"{sn:x}", "server_e": se,
                                 "code": code, "secret": secret.hex() if secret else None})
-    return vectors
+    return vectors, message
 
 
 def keycodes():
@@ -307,7 +312,9 @@ async def make():
     files["framed.hex"] = framed.hex() + "\n"
     old = HERE / "secrets.json"
     kept = json.loads(old.read_text())[::3] if old.exists() else None
-    files["secrets.json"] = json.dumps(await secrets(kept), indent=1) + "\n"
+    vectors, secret_message = await secrets(kept)
+    files["secrets.json"] = json.dumps(vectors, indent=1) + "\n"
+    files["client-secret.hex"] = secret_message.hex() + "\n"   # the secret of secrets.json's first vector
     files["keycodes.json"] = json.dumps(keycodes(), indent=0) + "\n"
     return files
 
