@@ -17,21 +17,21 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/device"
 )
 
-// LG's voice is lgtv's, word for word: the contract suite holds the rest to it.
+// LG's voice is lgtv's, word for word, but for hints and usage lines, which name beam tv: the contract suite holds the rest to it.
 func TestVoiceLG(t *testing.T) {
 	for _, kind := range []string{"", "lg"} {
 		v := voiceOf(kind)
 		for cmd, want := range map[string]string{
-			"vol":      "usage: lgtv vol [N|up|down]",
-			"app":      "usage: lgtv app <name|id> [--params JSON]",
-			"close":    "usage: lgtv close [--home] <name|id>",
-			"key":      "usage: lgtv key UP|DOWN|LEFT|RIGHT|ENTER|BACK|HOME|EXIT|MENU|INFO|VOLUMEUP|... (several allowed)",
-			"notify":   "usage: lgtv notify <message>",
-			"open":     "usage: lgtv open <url> | --stdin",
-			"type":     "usage: lgtv type [--enter] <text> | --stdin   (with the TV's keyboard open)",
-			"gridtype": "usage: lgtv gridtype [--replace] <text>   (Plex, Prime Video or Shahid, search open)",
-			"peek":     "usage: lgtv peek [seconds between frames]",
-			"youtube":  "usage: lgtv youtube <url|id> | --stdin",
+			"vol":      "usage: beam tv vol [N|up|down]",
+			"app":      "usage: beam tv app <name|id> [--params JSON]",
+			"close":    "usage: beam tv close [--home] <name|id>",
+			"key":      "usage: beam tv key UP|DOWN|LEFT|RIGHT|ENTER|BACK|HOME|EXIT|MENU|INFO|VOLUMEUP|... (several allowed)",
+			"notify":   "usage: beam tv notify <message>",
+			"open":     "usage: beam tv open <url> | --stdin",
+			"type":     "usage: beam tv type [--enter] <text> | --stdin   (with the TV's keyboard open)",
+			"gridtype": "usage: beam tv gridtype [--replace] <text>   (Plex, Prime Video or Shahid, search open)",
+			"peek":     "usage: beam tv peek [seconds between frames]",
+			"youtube":  "usage: beam tv youtube <url|id> | --stdin",
 		} {
 			if got := v.usage(cmd); got != want {
 				t.Errorf("%q usage(%s) = %q, want %q", kind, cmd, got, want)

@@ -54,7 +54,7 @@ class SpeakerJourneys:
 
     @classmethod
     def setUpClass(cls):
-        if not e2e.beam_core():   # both: the bash beam has beam-core do an LG TV's part
+        if not e2e.beam_core():   # the bash beam has it do an LG TV's part too
             if e2e.STRICT:
                 raise AssertionError("the journeys need beam-core (Go, or BEAM_CORE=)")
             raise unittest.SkipTest("the journeys need beam-core: Go isn't installed (or set BEAM_CORE=)")
@@ -79,7 +79,9 @@ class SpeakerJourneys:
         self.inst.lgtv_log.unlink(missing_ok=True)
         self.tv_before = self.tv_sound()
         # Each cleanup on its own (an error in one doesn't skip the other); the last added runs
-        # first: the TV unlinked, then (real mode) the TV and the speaker put back
+        # first: the TV unlinked, then (real mode) the TV and the speaker put back, then the
+        # tripwire's check, which so sees what those ran too
+        self.addCleanup(self.inst.assert_no_lgtv)
         if self.real:
             self.addCleanup(self.tv.restore_some)
         self.addCleanup(self.tv.write_config)

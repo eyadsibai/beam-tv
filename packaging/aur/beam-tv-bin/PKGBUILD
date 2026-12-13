@@ -17,8 +17,8 @@ optdepends=(
   'hyprland: wireless monitor (tv-screen)'
   'ufw: beam firewall'
   'libcec: control the TV this computer is plugged into, over HDMI-CEC (cectv)'
-  "mpv: watch the LG TV's screen (lgtv peek)"
-  "openssh: read LG Developer Mode's token (lgtv devmode)"
+  "mpv: watch the LG TV's screen (beam tv peek)"
+  "openssh: read LG Developer Mode's token (beam devmode fetch)"
   'qrencode: a QR code for the phone remote (beam web)'
   'soco-cli: beam sonos commands beyond volume, mute and playback'
 )

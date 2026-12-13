@@ -16,6 +16,9 @@ import (
 type voice struct {
 	// tool is the Python tool whose words beam keeps: every message is "<tool>: ...".
 	tool string
+	// command is how its hints and usage lines name the command, when that isn't the tool:
+	// "beam tv" for an LG TV, whose Python lgtv is gone.
+	command string
 	// failedAs says how a request the TV refused or didn't answer reads: true is
 	// "<tool>: <command> failed: <why>" (lgtv), false the driver's sentence alone,
 	// "<tool>: <why>" (samsungtv, whose driver words each failure whole).
@@ -88,7 +91,7 @@ var usages = map[string]string{
 // voices are the voices by kind. A kind with none (one whose driver isn't ported from a
 // Python tool) speaks as beam, with the shared usages and "<command> failed: ...".
 var voices = map[string]voice{
-	"lg": {tool: "lgtv", failedAs: true},
+	"lg": {tool: "lgtv", command: "beam tv", failedAs: true},
 	"samsung": {tool: "samsungtv", plainVolume: true, usages: map[string]string{
 		"key":   "key UP|DOWN|ENTER|RETURN|HOME|... (several allowed)",
 		"input": "input [N]   (N = HDMI number)",
@@ -126,7 +129,15 @@ func voiceOf(kind string) voice {
 	return voice{tool: "beam", failedAs: true}
 }
 
-// usage is cmd's usage line: "usage: <tool> <what it takes>".
+// named is what the voice's hints call the command: "see: <named> apps".
+func (v voice) named() string {
+	if v.command != "" {
+		return v.command
+	}
+	return v.tool
+}
+
+// usage is cmd's usage line: "usage: <named> <what it takes>".
 func (v voice) usage(cmd string) string {
 	u, ok := v.usages[cmd]
 	if !ok {
@@ -135,7 +146,7 @@ func (v voice) usage(cmd string) string {
 	if !ok {
 		u = cmd
 	}
-	return "usage: " + v.tool + " " + u
+	return "usage: " + v.named() + " " + u
 }
 
 // volume is the volume as vol prints it.

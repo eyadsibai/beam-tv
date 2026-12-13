@@ -1,10 +1,11 @@
-"""The lgtv command's contract, part 1: connecting and pairing, power, sound, apps and
-inputs, and what lgtv says when something goes wrong.
+"""An LG TV's commands (beam tv <command>), part 1: connecting and pairing, power, sound,
+apps and inputs, and what they say when something goes wrong. The Python lgtv's output, byte
+for byte, is what they still print (its "lgtv: " prefix included).
 
-Each test runs lgtv as a subprocess in a scratch home whose only TV is the LG simulator
+Each test runs beam-core tv as a subprocess in a scratch home whose only TV is the LG simulator
 (tests/sim/lgtv_sim.py) on a loopback address, and checks stdout and stderr byte for byte,
-the exit code, and what the simulator received. lg_harness.py says which lgtv runs and how
-(BEAM_IMPL=go runs beam-core's); test_lg_screen.py and test_lg_local.py have the rest.
+the exit code, and what the simulator received. lg_harness.py says how it runs (BEAM_IMPL=go
+only); test_lg_screen.py and test_lg_local.py have the rest.
 """
 import json
 import os
@@ -44,7 +45,7 @@ def unreachable(host):
     """What lgtv says when nothing answers on the TV's port: why, in the parentheses, is the
     system's own words, so only its shape is pinned."""
     return re.compile(rb"lgtv: TV at " + re.escape(host.encode()) + rb" not reachable \(.+\)\. "
-                      rb"Is it on\? Try: lgtv on\n\Z")
+                      rb"Is it on\? Try: beam on\n\Z")
 
 
 class Pairing(lg.LGTestCase):
@@ -124,7 +125,7 @@ class Power(lg.LGTestCase):
     def test_screen_needs_on_or_off(self):
         for args in ((), ("dim",)):
             with self.subTest(args=args):
-                self.fails("screen", *args, err=b"lgtv: usage: lgtv screen off|on\n")
+                self.fails("screen", *args, err=b"lgtv: usage: beam tv screen off|on\n")
 
     def test_the_tv_off(self):
         self.sim.set(power="off")
@@ -161,7 +162,7 @@ class Power(lg.LGTestCase):
         self.assertNotEqual(first.get("power"), "off")
 
     def test_on_without_a_saved_mac(self):
-        self.fails("on", err=b"lgtv: no MAC address saved yet; run any lgtv command once while the TV is on\n")
+        self.fails("on", err=b"lgtv: no MAC address saved yet; run any beam command once while the TV is on\n")
 
     def test_on_for_a_tv_given_by_lgtv_host(self):
         self.home.tv(self.sim.host, MAC)
@@ -205,7 +206,7 @@ class Sound(lg.LGTestCase):
     def test_bad_volume(self):
         for arg in ("loud", "-5", "1.5"):
             with self.subTest(arg=arg):
-                self.fails("vol", arg, err=b"lgtv: usage: lgtv vol [N|up|down]\n")
+                self.fails("vol", arg, err=b"lgtv: usage: beam tv vol [N|up|down]\n")
 
     def test_mute_and_unmute(self):
         self.ok("mute")
@@ -255,7 +256,7 @@ class Apps(lg.LGTestCase):
         err = b"lgtv: --params needs a JSON object, e.g. --params '{\"key\": 1}'\n"
         self.fails("app", "netflix", "--params", "{nope", err=err)
         self.fails("app", "netflix", "--params", err=err)
-        self.fails("app", "--params", "{}", err=b"lgtv: usage: lgtv app <name|id> [--params JSON]\n")
+        self.fails("app", "--params", "{}", err=b"lgtv: usage: beam tv app <name|id> [--params JSON]\n")
         self.assertEqual(self.launched(), [])
 
     def test_an_id_the_launcher_leaves_out(self):
@@ -266,9 +267,9 @@ class Apps(lg.LGTestCase):
         self.assertEqual(self.sim.state()["app"], LIVETV)
 
     def test_unknown_apps(self):
-        self.fails("app", "home", err=b"lgtv: no app matching 'home'; see: lgtv apps\n")
-        self.fails("app", "no", "such", "app", err=b"lgtv: no app matching 'no such app'; see: lgtv apps\n")
-        self.fails("close", "nothing", err=b"lgtv: no app matching 'nothing'; see: lgtv apps\n")
+        self.fails("app", "home", err=b"lgtv: no app matching 'home'; see: beam tv apps\n")
+        self.fails("app", "no", "such", "app", err=b"lgtv: no app matching 'no such app'; see: beam tv apps\n")
+        self.fails("close", "nothing", err=b"lgtv: no app matching 'nothing'; see: beam tv apps\n")
         self.fails("app", "com.example.gone",
                    err=b'lgtv: app failed: "com.example.gone" was not found OR Unsupported Application Type\n')
         self.assertEqual(self.launched(), [])
@@ -338,7 +339,7 @@ class Apps(lg.LGTestCase):
     def test_close_needs_an_app(self):
         for args in ((), ("--home",)):
             with self.subTest(args=args):
-                self.fails("close", *args, err=b"lgtv: usage: lgtv close [--home] <name|id>\n")
+                self.fails("close", *args, err=b"lgtv: usage: beam tv close [--home] <name|id>\n")
 
 
 class YouTubeSearchOnTV(lg.LGTestCase):
@@ -419,7 +420,7 @@ class YouTubeSearchOnTV(lg.LGTestCase):
         self.assertEqual(self.sim.state()["app"], lg.HOME_APP)
 
     def test_usage_and_a_tv_that_is_off(self):
-        usage = b"lgtv: usage: lgtv ytsearch [--on-tv] <query> | --stdin\n"
+        usage = b"lgtv: usage: beam tv ytsearch [--on-tv] <query> | --stdin\n"
         self.fails("ytsearch", "--on-tv", err=usage)
         self.fails("ytsearch", "--on-tv", "--stdin", err=b"lgtv: nothing came on stdin\n", input=b"\n")
         self.sim.set(power="off")   # and no MAC saved to wake it with
@@ -667,8 +668,8 @@ class Inputs(lg.LGTestCase):
                 self.assertEqual(self.sim.state()["app"], "com.webos.app." + want.split()[0].lower().replace("_", ""))
 
     def test_no_such_input(self):
-        self.fails("input", "9", err=b"lgtv: no input matching '9'; see: lgtv input\n")
-        self.fails("input", "dvd", err=b"lgtv: no input matching 'dvd'; see: lgtv input\n")
+        self.fails("input", "9", err=b"lgtv: no input matching '9'; see: beam tv input\n")
+        self.fails("input", "dvd", err=b"lgtv: no input matching 'dvd'; see: beam tv input\n")
         self.assertEqual(self.sim.state()["app"], LIVETV)
 
 

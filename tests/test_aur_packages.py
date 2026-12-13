@@ -70,7 +70,7 @@ class InstallFiles(unittest.TestCase):
             self.assertEqual(p.returncode, 0, p.stderr)
             self.assertTrue(os.access(pkgdir / "usr/lib/beam-tv/bin/beam-core", os.X_OK))
             self.assertTrue((pkgdir / "usr/share/licenses/beam-tv-bin/LICENSE").is_file())
-            for tool in ("beam", "lgtv", "samsungtv", "androidtv", "cectv", "cast", "dlna", "tv-screen"):
+            for tool in ("beam", "samsungtv", "androidtv", "cectv", "cast", "dlna", "tv-screen"):
                 path = pkgdir / "usr/bin" / tool
                 self.assertTrue(path.is_symlink() or path.is_file(), tool)
                 # each points into /usr/lib/beam-tv/bin, as a link or a small script

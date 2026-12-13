@@ -116,6 +116,22 @@ type fakePlex struct {
 	memo  int // the column UP from the bottom row returns to (-1: the key's first)
 	typed []rune
 	keys  []string
+	// An app with two alphabets (Shahid): its layouts, and when a toggle takes effect.
+	// switchAfter is how many screenshots after the press the other one shows (0: at
+	// once; <0: never, the app dropped it).
+	layouts     []layout
+	switchAfter int
+	pending     int // screenshots until a pressed toggle shows (0: none pending)
+}
+
+// toggle shows the other alphabet, the highlight on its toggle key. Call with mu held.
+func (f *fakePlex) toggle() {
+	for _, l := range f.layouts {
+		if l.g != f.g {
+			f.g, f.r, f.c, f.memo = l.g, l.g.B, 0, -1
+			return
+		}
+	}
 }
 
 func (f *fakePlex) press(name string) {
@@ -126,10 +142,11 @@ func (f *fakePlex) press(name string) {
 	switch name {
 	case "UP":
 		if f.r == g.B {
-			f.r, f.c = g.B-1, f.memo
-			if f.memo < 0 {
-				f.c = g.bottom[g.special(f.c)].lo
+			c := f.memo
+			if c < 0 {
+				c = g.bottom[g.special(f.c)].lo
 			}
+			f.r, f.c = g.B-1, c
 		} else if f.r > 0 {
 			f.r--
 		}
@@ -141,7 +158,7 @@ func (f *fakePlex) press(name string) {
 		}
 	case "LEFT", "RIGHT":
 		d := 1
-		if name == "LEFT" {
+		if (name == "LEFT") == g.ltr { // a right-to-left grid's columns count from the right
 			d = -1
 		}
 		if f.r == g.B {
@@ -166,6 +183,13 @@ func (f *fakePlex) press(name string) {
 			}
 		case "clear":
 			f.typed = nil
+		case "toggle":
+			switch {
+			case f.switchAfter == 0:
+				f.toggle()
+			case f.switchAfter > 0:
+				f.pending = f.switchAfter
+			}
 		}
 	}
 }
@@ -175,8 +199,13 @@ func (f *fakePlex) press(name string) {
 func (f *fakePlex) draw() []byte {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.pending > 0 {
+		if f.pending--; f.pending == 0 {
+			f.toggle()
+		}
+	}
 	g := f.g
-	img := stdimage.NewRGBA(stdimage.Rect(0, 0, 400, 340))
+	img := stdimage.NewRGBA(stdimage.Rect(0, 0, 960, 420))
 	fill := func(x0, y0, x1, y1 int, v uint8) {
 		for y := y0; y <= y1; y++ {
 			for x := x0; x <= x1; x++ {
@@ -184,7 +213,7 @@ func (f *fakePlex) draw() []byte {
 			}
 		}
 	}
-	fill(0, 0, 399, 339, 20)
+	fill(0, 0, 959, 419, 20)
 	key := func(x, y int, lit bool) {
 		bg := uint8(g.keyBg)
 		if lit {
@@ -202,6 +231,9 @@ func (f *fakePlex) draw() []byte {
 		key(b.x, g.by, f.r == g.B && b.lo <= f.c && f.c <= b.hi)
 	}
 	for i := range f.typed {
+		if g.field == nil {
+			break
+		}
 		x := g.field.x0 + 4 + i*10
 		fill(x, g.field.y0+6, x+6, g.field.y1-6, 255)
 	}
@@ -267,5 +299,113 @@ func TestGridTypeForAnAppWithoutAGrid(t *testing.T) {
 	var units []unit
 	if _, err := gridType(context.Background(), nil, nil, "com.example.nogrid", &units, nil); err != (keyError{"com.example.nogrid"}) {
 		t.Errorf("err = %v", err)
+	}
+}
+
+// onTV is a caller and pointer socket for tv: each screenshot is its screen, except the
+// ones fail picks (counted from 1), whose reply has no picture (a screenshot that failed,
+// which typing looks past).
+func onTV(t *testing.T, tv *fakePlex, fail func(n int) bool) (caller, *ws.Conn) {
+	t.Helper()
+	shots := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "image/png")
+		w.Write(tv.draw())
+	}))
+	t.Cleanup(shots.Close)
+	sockSrv := wstest.New(t, func(c *wstest.Conn, text string) {
+		if name, ok := strings.CutPrefix(text, "type:button\nname:"); ok {
+			tv.press(strings.TrimSpace(name))
+		}
+	})
+	sock, err := ws.Dial(context.Background(), sockSrv.WSURL())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(sock.Abort)
+	var mu sync.Mutex
+	n := 0
+	call := func(uri string) (*py.Object, error) {
+		mu.Lock()
+		n++
+		bad := fail != nil && fail(n)
+		mu.Unlock()
+		if bad {
+			return py.NewObject(), nil // no imageUri
+		}
+		return py.NewObject().Set("imageUri", shots.URL+"/capture.png"), nil
+	}
+	return call, sock
+}
+
+func (f *fakePlex) enters() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	n := 0
+	for _, k := range f.keys {
+		if k == "ENTER" {
+			n++
+		}
+	}
+	return n
+}
+
+// The screenshot after OK fails: the letter went out, so it isn't sent again; and deletes
+// grouped into one unit go out once each, unwatched once seeing fails.
+func TestGridALetterSentButNotSeenIsNotTypedAgain(t *testing.T) {
+	tv := &fakePlex{g: layoutsOf("cdp-30")[0].g, memo: -1}
+	call, sock := onTV(t, tv, func(n int) bool { return n == 2 }) // 1: where the highlight is; 2: after the OK
+	units := gridUnits([]op{{kind: "text", text: "a"}})
+	msg, err := gridType(context.Background(), call, sock, "cdp-30", &units, nil)
+	if err != nil || msg != "" || len(units) != 0 {
+		t.Fatalf("%q, %v, left %v", msg, err, units)
+	}
+	if n := tv.enters(); n != 1 || string(tv.typed) != "a" {
+		t.Errorf("%d OKs, typed %q (keys %v)", n, string(tv.typed), tv.keys)
+	}
+
+	tv = &fakePlex{g: layoutsOf("cdp-30")[0].g, memo: -1, typed: []rune("xyz")}
+	// 1: where; 2: after a's OK; 3: where, on backspace; 4: after the first delete
+	call, sock = onTV(t, tv, func(n int) bool { return n == 4 })
+	units = []unit{{kind: "char", ch: 'a'}, {kind: "bksp", n: 3}}
+	msg, err = gridType(context.Background(), call, sock, "cdp-30", &units, nil)
+	if err != nil || msg != "" || len(units) != 0 {
+		t.Fatalf("%q, %v, left %v", msg, err, units)
+	}
+	if n := tv.enters(); n != 4 || string(tv.typed) != "x" {
+		t.Errorf("%d OKs, typed %q (keys %v)", n, string(tv.typed), tv.keys)
+	}
+}
+
+// An app busy loading results can drop the switch to the other alphabet, or show it late.
+func TestGridAlphabetSwitch(t *testing.T) {
+	shahid := layoutsOf("net.mbc.shahid-lgapp")
+	en := layoutNamed(shahid, "en")
+	alef := []unit{{kind: "char", ch: 'ا'}}
+
+	// Dropped every time: the Arabic letter isn't typed on an English key, and stays to type
+	tv := &fakePlex{g: en, r: en.B, memo: -1, layouts: shahid, switchAfter: -1}
+	call, sock := onTV(t, tv, nil)
+	units := append([]unit(nil), alef...)
+	msg, err := gridType(context.Background(), call, sock, "net.mbc.shahid-lgapp", &units, nil)
+	if err != nil || msg != "Shahid's letters didn't switch to the other alphabet; try again" {
+		t.Fatalf("%q, %v", msg, err)
+	}
+	if !reflect.DeepEqual(units, alef) || len(tv.typed) != 0 {
+		t.Errorf("left %v, typed %q", units, string(tv.typed))
+	}
+	if n := tv.enters(); n != 4 { // only ever the toggle
+		t.Errorf("%d OKs (keys %v)", n, tv.keys)
+	}
+
+	// Shown late, a screenshot after the press: the letter is typed once the Arabic keys show
+	tv = &fakePlex{g: en, r: en.B, memo: -1, layouts: shahid, switchAfter: 2}
+	call, sock = onTV(t, tv, nil)
+	units = append([]unit(nil), alef...)
+	msg, err = gridType(context.Background(), call, sock, "net.mbc.shahid-lgapp", &units, nil)
+	if err != nil || msg != "" || len(units) != 0 {
+		t.Fatalf("%q, %v, left %v", msg, err, units)
+	}
+	if n := tv.enters(); n != 2 || string(tv.typed) != "ا" {
+		t.Errorf("%d OKs, typed %q (keys %v)", n, string(tv.typed), tv.keys)
 	}
 }

@@ -94,7 +94,7 @@ class Journeys:
 
     @classmethod
     def setUpClass(cls):
-        if not e2e.beam_core():   # both: the bash beam has beam-core do an LG TV's part
+        if not e2e.beam_core():   # the bash beam has it do an LG TV's part too
             if e2e.STRICT:
                 raise AssertionError("the journeys need beam-core (Go, or BEAM_CORE=)")
             raise unittest.SkipTest("the journeys need beam-core: Go isn't installed (or set BEAM_CORE=)")
@@ -107,7 +107,10 @@ class Journeys:
             self.tv.reset()
             self.sim = self.tv.sim
             shutil.rmtree(self.inst.state, ignore_errors=True)
-        # Three cleanups, each run (and its error reported) whatever the others do; last added runs first
+        # Four cleanups, each run (and its error reported) whatever the others do; last added runs
+        # first. So the tripwire's check is first here, to see what the others ran too
+        self.inst.lgtv_log.unlink(missing_ok=True)
+        self.addCleanup(self.inst.assert_no_lgtv)
         if self.real:
             self.addCleanup(self.tv.restore_some)
         self.addCleanup(self.tv.write_config)

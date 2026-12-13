@@ -219,8 +219,9 @@ func Stream(q urlopen.Form, aid int, timeout time.Duration, each func(Event) boo
 // watching?", it queues the video and plays nothing. So say it again until the app itself
 // reports this video playing.
 
-// resend is how long PlayOn waits for the app to say it plays before telling it again.
-const resend = 10 * time.Second
+// Resend is how long PlayOn waits for the app to say it plays before telling it again
+// (tests change it).
+var Resend = 10 * time.Second
 
 // PlayingStates are the app's states that mean the video plays: playing, or an ad before it.
 var PlayingStates = map[string]bool{"1": true, "1081": true}
@@ -267,7 +268,7 @@ func PlayOn(screen, name, vid string, start int, deadline time.Time, slow func()
 		return false, err
 	}
 	for time.Now().Before(deadline) {
-		if time.Since(told) > resend {
+		if time.Since(told) > Resend {
 			slow()
 			if told, err = tell(); err != nil {
 				return false, err

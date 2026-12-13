@@ -6,13 +6,13 @@ body:
     id: app
     attributes:
       label: App name and its webOS app id
-      description: The app id is shown by `lgtv status` while the app is open
+      description: The app id is shown by `beam status` while the app is open
     validations:
       required: true
   - type: textarea
     id: screenshot
     attributes:
       label: Screenshot of the app's search keyboard
-      description: Open the app's search, then run `lgtv status` and attach a TV screenshot (or a photo of the screen)
+      description: Open the app's search, then run `beam shot` and attach the screenshot (or a photo of the screen)
     validations:
       required: true
