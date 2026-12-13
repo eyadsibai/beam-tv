@@ -120,7 +120,7 @@ func (b *beam) screen(ctx context.Context, args []string, tv *config.Dict, setti
 		ConfDir: filepath.Dir(config.ConfigDir()), Runtime: dir, Out: b.stdout, Err: b.stderr,
 	}
 	s.Pace, _ = strconv.ParseFloat(os.Getenv("BEAM_TEST_SCREEN_PACE"), 64) // the tests' waits are shorter
-	ctx, caught := untilAnySignal(ctx)
+	ctx, caught := untilAnySignal(ctx, s.Nudged)
 	code := s.Run(ctx, args)
 	if sig := caught(); sig == syscall.SIGQUIT { // (ending by it would have Go print where it was)
 		b.logErr = "stopped by a signal"

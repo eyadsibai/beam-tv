@@ -15,6 +15,7 @@ const (
 	soundLimit   = 10 * time.Second
 	unitsLimit   = 30 * time.Second // Sunshine takes some 10 s to stop while Moonlight is connected
 	filesLimit   = 10 * time.Second
+	stopLimit    = unitLimit + 10*time.Second // Sunshine again, while nobody waits for the terminal
 )
 
 // What's put back, as the messages call it.
@@ -56,11 +57,34 @@ func (s *Screen) undo(ctx context.Context, failed string, list *undoList) {
 		failed += "; putting back " + listed(what)
 	}
 	s.warn("%s", failed)
-	ctx = context.WithoutCancel(ctx)
+	ctx = later(ctx)
 	for _, u := range slices.Backward(*list) {
 		s.within(ctx, u.limit, u.what(), u.do)
 	}
 	*list = nil
+}
+
+// Nudged says what Beam is still at, when a signal asks it to end once more. (It may be
+// called at any time, by another goroutine.)
+func (s *Screen) Nudged() {
+	if now := s.waits.Load(); now != nil {
+		s.warn("still putting things back, waiting for %s", *now)
+	}
+}
+
+// limited is how long a limit is: less in tests.
+func (s *Screen) limited(d time.Duration) time.Duration {
+	if s.hurry > 0 {
+		return time.Duration(float64(d) * s.hurry)
+	}
+	return d
+}
+
+func or(a, b string) string {
+	if a != "" {
+		return a
+	}
+	return b
 }
 
 // listed is a, b and c.
@@ -74,10 +98,12 @@ func listed(l []string) string {
 // within does one part of putting things back, for so long at most, and says whether that was
 // enough. (A signal isn't a lack of time: through does the part again then.)
 func (s *Screen) within(ctx context.Context, limit time.Duration, what string, do func(ctx context.Context)) bool {
-	if s.hurry > 0 {
-		limit = time.Duration(float64(limit) * s.hurry)
+	if late(ctx) {
+		now := or(what, "Sunshine") + " (" + limit.String() + " at most)"
+		s.waits.Store(&now)
+		defer s.waits.Store(nil)
 	}
-	short, stop := context.WithTimeout(ctx, limit)
+	short, stop := context.WithTimeout(ctx, s.limited(limit))
 	defer stop()
 	do(short)
 	if short.Err() == nil {
@@ -102,12 +128,18 @@ func through(ctx context.Context, cut func(), step func(ctx context.Context)) {
 	if cut != nil {
 		cut()
 	}
-	step(context.WithValue(context.WithoutCancel(ctx), lateKey{}, true))
+	step(later(ctx))
+}
+
+// later is ctx for what's done after a signal too, or after a failure: neither this signal nor
+// the next ends it.
+func later(ctx context.Context) context.Context {
+	return context.WithValue(context.WithoutCancel(ctx), lateKey{}, true)
 }
 
 type lateKey struct{}
 
-// late says whether ctx is what through goes on with after a signal.
+// late says whether ctx is later's: nobody waits for the screen any more, only for the terminal.
 func late(ctx context.Context) bool { return ctx.Value(lateKey{}) != nil }
 
 // keepNotes is an undo that gives files back what's in them now, or their absence. But of

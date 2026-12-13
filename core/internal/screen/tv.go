@@ -35,6 +35,9 @@ const (
 
 // tv does one thing with the TV, for so long at most.
 func tv(ctx context.Context, patience time.Duration, do func(context.Context)) {
+	if ctx.Err() != nil { // after a signal the TV is let be
+		return
+	}
 	ctx, stop := context.WithTimeout(ctx, patience)
 	defer stop()
 	do(ctx)
@@ -86,22 +89,6 @@ func (s *Screen) hostID() string {
 	return st.UniqueID
 }
 
-// ready waits until Sunshine listens: it tries every encoder first, and Moonlight says
-// "Offline" if it's sooner. False when there's nothing to wait for any more: a signal, or the
-// screen was turned off meanwhile.
-func (s *Screen) ready(ctx context.Context) bool {
-	for range 60 {
-		if s.Sun.Listening(ctx) {
-			return true
-		}
-		if !s.running(ctx) || !s.pause(ctx, 250*time.Millisecond) {
-			return false
-		}
-	}
-	s.warn("Sunshine isn't listening yet (see: journalctl --user -u tv-sunshine)")
-	return true
-}
-
 // wakeTV turns the TV on if it isn't, and waits for it a while.
 func (s *Screen) wakeTV(ctx context.Context) {
 	on := func() (on bool) {
@@ -115,7 +102,7 @@ func (s *Screen) wakeTV(ctx context.Context) {
 	tv(ctx, onPatience, s.TV.Wake)
 	s.say("waiting for the TV...")
 	for !on() {
-		if ctx.Err() != nil {
+		if ctx.Err() != nil || !s.running(ctx) { // (turned off meanwhile)
 			return
 		}
 		if time.Now().After(end) {
@@ -142,8 +129,8 @@ func (s *Screen) openMoonlight(ctx context.Context) error {
 		s.say("Moonlight is already streaming")
 		return nil
 	}
-	if !s.running(ctx) {
-		return ctx.Err()
+	if over, err := s.over(ctx); over {
+		return err
 	}
 	// What to go back to. Not the Home screen that's there because Moonlight was just closed
 	// to start Sunshine again: then it's what was noted before
@@ -158,19 +145,19 @@ func (s *Screen) openMoonlight(ctx context.Context) error {
 		tv(ctx, onPatience, s.TV.Close)
 		s.pause(ctx, time.Second)
 	}
-	if !s.ready(ctx) {
-		return ctx.Err()
+	if over, err := s.over(ctx); over {
+		return err
 	}
 	into, lines := false, []string(nil)
 	tv(ctx, onPatience, func(ctx context.Context) { into, lines = s.TV.Open(ctx, host, appID(streamApp)) })
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	if !s.running(ctx) && ctx.Err() == nil { // turned off while it was opening
+	if over, err := s.over(ctx); over { // while it was opening
 		os.Remove(s.appFile())
 		tv(ctx, offPatience, s.TV.Close)
 		s.goBack(ctx, fg)
-		return ctx.Err()
+		return err
 	}
 	for _, l := range lines {
 		s.say("%s", l)
@@ -190,6 +177,9 @@ func (s *Screen) openMoonlight(ctx context.Context) error {
 		if !s.pause(ctx, 500*time.Millisecond) {
 			return ctx.Err()
 		}
+	}
+	if over, err := s.over(ctx); over {
+		return err
 	}
 	if s.running(ctx) {
 		s.say("Moonlight opened on the TV but hasn't connected yet; if it shows Offline, check the firewall (beam firewall)")

@@ -65,7 +65,8 @@ type Hyprctl struct {
 func (*Hyprctl) Installed() bool { return installed("hyprctl") }
 
 func (h *Hyprctl) run(ctx context.Context, args ...string) result {
-	h.once.Do(func() { h.env = sessionEnv(ctx) })
+	// Found once, so a signal just then mustn't settle it: each look has a limit of its own
+	h.once.Do(func() { h.env = sessionEnv(context.WithoutCancel(ctx)) })
 	return run(ctx, limit, h.env, "hyprctl", args...)
 }
 
@@ -80,7 +81,7 @@ func (h *Hyprctl) Monitors(ctx context.Context, all bool) []Monitor {
 	if r := h.run(ctx, args...); !r.ok() || json.Unmarshal([]byte(r.out), &mons) != nil {
 		return nil
 	}
-	return mons
+	return mons // ([] is an empty list, not nil)
 }
 
 func (h *Hyprctl) Create(ctx context.Context, name string) {
@@ -185,8 +186,9 @@ func (s Systemd) Active(ctx context.Context, unit string) bool {
 	return s.run(ctx, limit, "is-active", "-q", unit).ok()
 }
 
-func (s Systemd) Gone(ctx context.Context, unit string) bool {
-	return s.run(ctx, limit, "show", unit, "-p", "LoadState", "--value").out == "not-found"
+func (s Systemd) Gone(ctx context.Context, unit string) (gone, ok bool) {
+	r := s.run(ctx, limit, "show", unit, "-p", "LoadState", "--value")
+	return r.out == "not-found", r.ok()
 }
 
 func (s Systemd) Stop(ctx context.Context, unit string) { s.run(ctx, unitLimit, "stop", unit) }

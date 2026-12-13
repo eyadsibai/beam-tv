@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -35,6 +36,10 @@ type world struct {
 	how      string // "before" or "after" (a signal then), "fails" (it does nothing)
 	stop     func()
 	failures int // how many of the same step fail, from that one on
+
+	looks, blind int    // how often the monitors were asked for, and which time there's no answer
+	strange      string // what was done to a monitor that's the user's
+	opening      func() // runs as Moonlight opens
 
 	dead  []string // what never answers, once the command is stopped or a step failed
 	upset bool
@@ -93,7 +98,10 @@ func (w *world) Monitors(ctx context.Context, all bool) []Monitor {
 	if w.hangs(ctx, "monitors") || ctx.Err() != nil {
 		return nil
 	}
-	return slices.Clone(w.mons)
+	if w.looks++; w.looks == w.blind {
+		return nil
+	}
+	return append([]Monitor{}, w.mons...)
 }
 func (w *world) Create(ctx context.Context, name string) {
 	w.act(ctx, "create", func() {
@@ -101,11 +109,17 @@ func (w *world) Create(ctx context.Context, name string) {
 	})
 }
 func (w *world) Remove(ctx context.Context, name string) {
+	if !strings.HasPrefix(name, "HEADLESS-") {
+		w.strange = "removed " + name
+	}
 	w.act(ctx, "remove", func() {
 		w.mons = slices.DeleteFunc(w.mons, func(m Monitor) bool { return m.Name == name })
 	})
 }
 func (w *world) Rule(ctx context.Context, name, mode, pos, scale string) (said string) {
+	if !strings.HasPrefix(name, "HEADLESS-") {
+		w.strange = "changed " + name
+	}
 	w.act(ctx, "rule", func() {
 		for i, m := range w.mons {
 			if m.Name != name {
@@ -126,9 +140,10 @@ type services struct{ *world }
 func (w services) Active(ctx context.Context, unit string) bool {
 	return ctx.Err() == nil && w.units[unit]
 }
-func (w services) Gone(ctx context.Context, unit string) bool {
+func (w services) Gone(ctx context.Context, unit string) (gone, ok bool) {
 	_, there := w.units[unit]
-	return !w.hangs(ctx, "gone") && ctx.Err() == nil && !there
+	ok = !w.hangs(ctx, "gone") && ctx.Err() == nil
+	return ok && !there, ok
 }
 func (w services) Stop(ctx context.Context, name string) {
 	w.act(ctx, "stop "+name, func() {
@@ -222,6 +237,9 @@ func (w pretendTV) Open(ctx context.Context, host string, app int) (bool, []stri
 		return false, []string{"install it"}
 	}
 	w.connect()
+	if w.opening != nil {
+		w.opening()
+	}
 	return true, nil
 }
 
@@ -447,4 +465,128 @@ func singly(l []string) (each [][]string) {
 		each = append(each, []string{x})
 	}
 	return each
+}
+
+// Hyprland not answering once, at any look: no monitor of the user's is taken for a new one,
+// and off still knows the one that's Beam's.
+func TestHyprlandDoesntAnswerOnce(t *testing.T) {
+	for _, cmds := range [][]string{{"on"}, {"mirror"}, {"headless on"}, {"on", "on --mode 1280x720@60"}, {"on", "mirror"}, {"on", "off"}, {"on", "toggle"}} {
+		for at := 1; ; at++ {
+			w, s, out := newWorld(t)
+			for _, b := range cmds[:len(cmds)-1] {
+				again(s).Run(context.Background(), strings.Fields(b))
+			}
+			out.Reset()
+			w.looks, w.blind = 0, at
+			code := again(s).Run(context.Background(), strings.Fields(cmds[len(cmds)-1]))
+			if w.looks < at {
+				break
+			}
+			what := fmt.Sprintf("%v, look %d (exit %d, %s)", cmds, at, code, out)
+			w.blind = 0
+			if len(w.mons) > 2 {
+				t.Errorf("%s: monitors %v", what, w.mons)
+			}
+			again(s).Run(context.Background(), []string{"off"})
+			if fresh, _, _ := newWorld(t); w.strange != "" || !slices.Equal(w.mons, fresh.mons) {
+				t.Errorf("%s: %s, monitors %v", what, w.strange, w.mons)
+			}
+		}
+	}
+}
+
+// A note of a monitor that Beam can't have made (an earlier one's mistake) isn't followed.
+func TestOnlyItsOwnMonitor(t *testing.T) {
+	w, s, _ := newWorld(t)
+	for _, c := range []string{"off", "headless off", "headless on", "on", "off"} {
+		note(s.outFile(), "eDP-1")
+		again(s).Run(context.Background(), strings.Fields(c))
+		if w.strange != "" || w.mons[0].Scale != 1.6 {
+			t.Fatalf("%s: %s", c, w.strange)
+		}
+	}
+	for _, name := range []string{"eDP-1", "DP-3", "HEADLESS-7", ""} {
+		note(s.outFile(), name)
+		if name == "HEADLESS-7" {
+			note(s.outFile(), "HEADLESS-2") // the user's own virtual one
+		}
+		if _, err := s.rule(context.Background(), name, "1280x720@60", "0x0", "1"); err == nil {
+			t.Errorf("%q: changed", name)
+		}
+	}
+}
+
+// What becomes of the screen while Moonlight opens on the TV.
+func TestWhileMoonlightOpens(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		do   func(w *world, s *Screen)
+		code int
+		says string
+		app  string
+	}{
+		{"turned off", func(w *world, s *Screen) { again(s).Run(context.Background(), []string{"off"}) }, 0, "", "netflix"},
+		{"ended", func(w *world, s *Screen) { delete(w.units, unit) }, 1, "tv-screen: Sunshine stopped by itself " +
+			"(see: journalctl --user -u tv-sunshine); putting back the sound, the monitors and your own Sunshine\n", "netflix"},
+		{"starts again", func(w *world, s *Screen) { w.units[unit] = false }, 0, "", "moonlight"},
+	} {
+		w, s, out := newWorld(t)
+		w.opening = func() { w.opening = nil; c.do(w, s) }
+		code := again(s).Run(context.Background(), []string{"on"})
+		if code != c.code || !strings.Contains(out.String(), c.says) || w.app != c.app {
+			t.Errorf("%s: exit %d, the TV shows %s: %s", c.name, code, w.app, out)
+		}
+		clean, cs, _ := newWorld(t)
+		if c.app == "moonlight" {
+			if w.units[unit] = true; len(w.mons) != 2 {
+				t.Errorf("%s: %v", c.name, w.mons)
+			}
+			continue
+		}
+		os.Remove(s.confFile())
+		w.streams = clean.streams
+		if got, want := look(w, s), look(clean, cs); got != want {
+			t.Errorf("%s:\n%s\n--- want\n%s", c.name, got, want)
+		}
+	}
+}
+
+// A systemd that never answers holds up an on for as long as one stop may take, not for that
+// long at each look.
+func TestSystemdNeverAnswers(t *testing.T) {
+	for _, dead := range []string{"gone", "stop " + unit} {
+		w, s, out := newWorld(t)
+		w.upset, w.dead = true, []string{dead}
+		one := again(s)
+		one.hurry = 0.005 // 110 s is 550 ms
+		began := time.Now()
+		if code := one.Run(context.Background(), []string{"on"}); code != 1 || !strings.HasPrefix(out.String(), "tv-screen: "+stuck) {
+			t.Errorf("%s: exit %d, %s", dead, code, out)
+		}
+		if took := time.Since(began); took > 5*time.Second {
+			t.Errorf("%s: it took %v", dead, took)
+		}
+	}
+}
+
+// A command waits its turn for a minute (here less), says so, and gives up.
+func TestItsTurnNeverComes(t *testing.T) {
+	_, s, out := newWorld(t)
+	dir, err := os.Open(s.Runtime)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dir.Close()
+	if err := syscall.Flock(int(dir.Fd()), syscall.LOCK_EX); err != nil {
+		t.Fatal(err)
+	}
+	one := again(s)
+	one.hurry = 0.01
+	began := time.Now()
+	code := one.Run(context.Background(), []string{"off"})
+	if took := time.Since(began); code != 1 || took < 600*time.Millisecond || took > 20*time.Second ||
+		out.String() != "tv-screen: waiting for another beam screen command to finish\n"+
+			"tv-screen: another beam screen command is still at work; try again in a moment\n" {
+		t.Errorf("exit %d after %v: %s", code, took, out)
+	}
 }

@@ -39,6 +39,8 @@ STATE = {
     "start_fails": [],           # units that won't start
     "lingers": 0,                # tv-sunshine is still loaded for so many looks after it stops
     "run_fails": False,          # systemd-run can't start anything (a number: so many times)
+    "dies": [],                  # what the next runs of it do as they start: "" (nothing), "gone" (it ends, and systemd
+                                 # has given it up) or "restarting" (it ends, and systemd starts it again and again)
     # Sunshine
     "listening": True,           # its port answers once it runs
     "run": None,                 # the conf it was last started with, its text then, and the options
@@ -181,7 +183,9 @@ class Desktop:
         if not log.is_relative_to(pathlib.Path(os.environ["HOME"]).resolve()):
             return 1, f"a stand-in: log_path {log} is outside HOME"
         self.st["run"] = {"options": args[:cut], "conf": conf, "text": text}
-        self.st["units"][UNIT] = True
+        dies = self.st["dies"].pop(0) if self.st["dies"] else ""
+        if dies != "gone":
+            self.st["units"][UNIT] = not dies
         log.write_text("Info: Sunshine, a stand-in\n", encoding="utf-8")   # a new log each run
         self.acted = True
         return 0, "", RUNNING

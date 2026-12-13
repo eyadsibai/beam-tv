@@ -3,6 +3,7 @@ package screen
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"regexp"
@@ -27,7 +28,7 @@ func (s *Screen) on(ctx context.Context, args []string) error {
 // it later runs first: our Sunshine, then the monitor; then, here, the sound, the files, and
 // last the user's own services, which need the ports (and the monitors) as they were.
 func (s *Screen) begin(ctx context.Context) *undoList {
-	undo := &undoList{}
+	undo, noted := &undoList{}, s.users()
 	undo.add(unitsLimit+soundLimit+monitorLimit, func() string {
 		if len(s.stopped) > 0 {
 			return ownSunshine
@@ -40,12 +41,11 @@ func (s *Screen) begin(ctx context.Context) *undoList {
 			s.tearDown(ctx)
 			return
 		}
-		if failed := s.startUsers(ctx, s.stopped); len(failed) > 0 {
-			s.noteUsers(append(s.users(), failed...)) // for the next off
-		}
+		// Only now is the note as it was: killed before this, the next off starts them
+		s.noteUsers(append(noted, s.startUsers(ctx, s.stopped)...))
 	})
 	undo.add(filesLimit, named(""), s.keepNotes(s.outFile(), s.sinkFile(), s.audioFile(), s.appFile(), s.layoutFile(),
-		s.streamFile(), s.usersFile(), s.runningFile(), s.confFile()))
+		s.streamFile(), s.runningFile(), s.confFile()))
 	undo.add(soundLimit, func() string {
 		if s.moved || s.ran {
 			return theSound
@@ -153,8 +153,13 @@ func (s *Screen) stream(ctx context.Context, undo *undoList) error {
 			}
 			return
 		}
-		if !stopped || len(earlier) == 0 || os.WriteFile(s.confFile(), earlier, 0o644) != nil ||
+		if !stopped || len(earlier) == 0 || writePrivate(s.confFile(), earlier) != nil ||
 			s.Sun.Run(ctx, unit, s.confFile()) != nil {
+			s.lost = true
+			return
+		}
+		if errors.Is(s.up(ctx), errDied) {
+			s.stopOurs(ctx)
 			s.lost = true
 			return
 		}
@@ -174,7 +179,91 @@ func (s *Screen) stream(ctx context.Context, undo *undoList) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(s.runningFile(), conf, 0o600)
+	if err := os.WriteFile(s.runningFile(), conf, 0o600); err != nil {
+		return err
+	}
+	return s.up(ctx)
+}
+
+const errDied = failure("Sunshine stopped as soon as it started (see: journalctl --user -u tv-sunshine)")
+
+// up waits until Sunshine listens: it tries every encoder first, and Moonlight says "Offline"
+// if it's sooner. One that ends as it starts is started again by systemd a few times, which
+// may help (the ports may just have been let go); errDied if it doesn't.
+func (s *Screen) up(ctx context.Context) error {
+	ended := false
+	for range 60 {
+		on := s.running(ctx)
+		if on && s.Sun.Listening(ctx) {
+			return nil
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if !on {
+			ended = true
+			if gone, _ := s.Units.Gone(ctx, unit); gone {
+				return errDied
+			}
+		}
+		if !s.pause(ctx, 250*time.Millisecond) {
+			return ctx.Err()
+		}
+	}
+	if ended {
+		return errDied
+	}
+	s.warn("Sunshine isn't listening yet (see: journalctl --user -u tv-sunshine)")
+	return nil
+}
+
+// over says whether there's no stream any more, though one was started: turned off meanwhile
+// (that's no failure), or Sunshine ended and systemd has given it up. Then the desktop is
+// put back here, as by off.
+func (s *Screen) over(ctx context.Context) (over bool, err error) {
+	if s.running(ctx) {
+		return false, nil
+	}
+	err = s.locked(ctx, func(func()) error { // an off may be halfway
+		if !exists(s.streamFile()) {
+			over = true
+			return nil
+		}
+		if gone, ok := s.Units.Gone(ctx, unit); !gone || !ok || ctx.Err() != nil {
+			return nil // it's being started again
+		}
+		over = true
+		failed := "Sunshine stopped by itself (see: journalctl --user -u tv-sunshine)"
+		s.Reason = failed
+		if what := s.notes(); len(what) > 0 {
+			failed += "; putting back " + listed(what)
+		}
+		s.warn("%s", failed)
+		through(ctx, nil, s.tearDown)
+		return errSaid
+	})
+	if ctx.Err() != nil {
+		return true, ctx.Err()
+	}
+	return over, err
+}
+
+// notes are what there's to put back, by the notes there are.
+func (s *Screen) notes() (what []string) {
+	for _, f := range [][2]string{{s.sinkFile(), theSound}, {s.outFile(), theMonitors}, {s.usersFile(), ownSunshine}} {
+		if exists(f[0]) {
+			what = append(what, f[1])
+		}
+	}
+	return what
+}
+
+// writePrivate writes a file that only the user may read: the user's own settings are in it.
+func writePrivate(path string, text []byte) error {
+	if err := os.WriteFile(path, text, 0o600); err != nil {
+		return err
+	}
+	return os.Chmod(path, 0o600) // one from an earlier Beam
 }
 
 // reopen sees to Moonlight after the stream from before was started again, if it was closed
@@ -226,7 +315,7 @@ func (s *Screen) writeConf(out, audio string) error {
 	}
 	fmt.Fprintf(&b, "sunshine_name = %s\nlog_path = %s\ncapture = wlr\noutput_name = %s\nstream_audio = %s\nfile_apps = %s\n",
 		host, s.sunLog(), out, sound, apps) // (log_path: connected reads it there)
-	return os.WriteFile(s.confFile(), []byte(b.String()), 0o644)
+	return writePrivate(s.confFile(), []byte(b.String()))
 }
 
 // stopSunshine stops ours and, with users, the user's own, noting which of those ran.
@@ -266,14 +355,22 @@ func (s *Screen) stopSunshine(ctx context.Context, users bool) error {
 }
 
 // stopOurs stops our Sunshine, and says whether it's gone: systemd can't run it again until
-// it has cleared the last one away.
+// it has cleared the last one away. All of it has one limit, and it's given up when systemd
+// doesn't answer.
 func (s *Screen) stopOurs(ctx context.Context) bool {
+	ctx, done := context.WithTimeout(ctx, s.limited(stopLimit))
+	defer done()
 	for range 2 {
 		s.Units.Stop(ctx, unit)
 		s.Units.ResetFailed(ctx, unit)
 		for range 40 {
-			if s.Units.Gone(ctx, unit) {
+			gone, ok := s.Units.Gone(ctx, unit)
+			if gone {
+				os.Remove(s.sunLog()) // it says who's connected: not for the next one to go by
 				return true
+			}
+			if !ok {
+				return false
 			}
 			if !s.pause(ctx, 100*time.Millisecond) {
 				return false
@@ -318,19 +415,13 @@ func (s *Screen) off(ctx context.Context) error {
 	s.leaveMoonlight(ctx)
 	os.Remove(s.appFile())
 	cut := sync.OnceFunc(func() {
-		var what []string // by the notes there still are
-		for _, f := range [][2]string{{s.sinkFile(), theSound}, {s.outFile(), theMonitors}, {s.usersFile(), ownSunshine}} {
-			if exists(f[0]) {
-				what = append(what, f[1])
-			}
-		}
-		if len(what) > 0 {
+		if what := s.notes(); len(what) > 0 {
 			s.warn("turning the wireless screen off first; putting back %s", listed(what))
 		}
 	})
 	var err error
 	through(ctx, cut, func(ctx context.Context) {
-		limit := 2*offPatience + unitLimit // the TV's part, and as long as systemd may take
+		limit := 2*offPatience + stopLimit // the TV's part first
 		if late(ctx) {
 			limit = unitsLimit
 		}

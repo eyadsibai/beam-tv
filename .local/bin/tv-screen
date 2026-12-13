@@ -28,6 +28,8 @@ else
 fi
 if [ -n "$why" ]; then
   echo "tv-screen: $why" >&2
+  # A screen that's on must be stoppable all the same
+  [ "${1:-}" != off ] || echo "tv-screen: to stop a screen that's on by hand: systemctl --user stop tv-sunshine; hyprctl output remove TV" >&2
   # for the line of the bash beam that ran this, in its log (beam logs)
   [ -z "${BEAM_ERRFILE:-}" ] || (umask 077 && echo "$why" >"$BEAM_ERRFILE") 2>/dev/null
   exit 1

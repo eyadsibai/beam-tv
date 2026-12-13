@@ -447,6 +447,11 @@ class TvScreenLauncher(unittest.TestCase):
             r = self.run_it("on")
             self.assertEqual((r.returncode, r.stdout), (1, ""), api)
             self.assertIn("is from an older Beam, without beam screen; install Go", r.stderr)
+            self.assertNotIn("by hand", r.stderr)
+            r = self.run_it("off")   # a screen that's on must be stoppable all the same
+            self.assertEqual(r.returncode, 1)
+            self.assertTrue(r.stderr.endswith("\ntv-screen: to stop a screen that's on by hand: systemctl --user stop "
+                                              "tv-sunshine; hyprctl output remove TV\n"), r.stderr)
         self.core("false")   # the bash beam asked already, and passes the answer on
         self.assertEqual(self.run_it("on", BEAM_CORE_API_SEEN="4").returncode, 7)
         self.assertEqual(self.run_it("on", BEAM_CORE_API_SEEN="3").returncode, 1)

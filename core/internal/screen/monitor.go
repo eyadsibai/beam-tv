@@ -22,11 +22,16 @@ func (s *Screen) extend(ctx context.Context, o Options, undo *undoList) (string,
 	if err := s.reach(ctx); err != nil {
 		return "", err
 	}
-	out := s.output(ctx)
+	out, ok := s.look(ctx)
+	if !ok {
+		return "", noAnswer(ctx)
+	}
 	if out != "" {
-		if was, ok := s.find(ctx, out); ok {
-			undo.add(monitorLimit, named(theMonitors), func(ctx context.Context) { s.resetRule(ctx, was) })
+		was, ok := s.find(ctx, out)
+		if !ok {
+			return "", noAnswer(ctx)
 		}
+		undo.add(monitorLimit, named(theMonitors), func(ctx context.Context) { s.resetRule(ctx, was) })
 	} else {
 		var err error
 		if out, err = s.create(ctx, undo); err != nil {
@@ -50,17 +55,19 @@ func (s *Screen) extend(ctx context.Context, o Options, undo *undoList) (string,
 // create has Hyprland make the virtual monitor, and finds what it's called: an older
 // Hyprland picks a name itself.
 func (s *Screen) create(ctx context.Context, undo *undoList) (string, error) {
-	before := names(s.Hypr.Monitors(ctx, true))
-	added := func(ctx context.Context) string {
-		for _, n := range names(s.Hypr.Monitors(ctx, true)) {
-			if !slices.Contains(before, n) {
-				return n
+	was := s.Hypr.Monitors(ctx, true)
+	if was == nil { // no answer isn't no monitors: the user's own would look new
+		return "", noAnswer(ctx)
+	}
+	before := names(was)
+	added := func(ctx context.Context) (string, bool) {
+		now := s.Hypr.Monitors(ctx, true)
+		for _, n := range names(now) {
+			if virtual(n) && !slices.Contains(before, n) {
+				return n, true
 			}
 		}
-		return ""
-	}
-	if ctx.Err() != nil { // before is no answer to go by
-		return "", ctx.Err()
+		return "", now != nil
 	}
 	out, done := "", false
 	undo.add(monitorLimit, func() string {
@@ -70,7 +77,8 @@ func (s *Screen) create(ctx context.Context, undo *undoList) (string, error) {
 		return theMonitors
 	}, func(ctx context.Context) {
 		for i := 0; out == "" && i < 10; i++ { // stopped as it was made: it may be a moment
-			if out = added(ctx); out != "" || done {
+			ok := false
+			if out, ok = added(ctx); out != "" || !ok || done {
 				break
 			}
 			s.pause(ctx, 100*time.Millisecond)
@@ -79,13 +87,13 @@ func (s *Screen) create(ctx context.Context, undo *undoList) (string, error) {
 			return
 		}
 		s.Hypr.Remove(ctx, out)
-		if added(ctx) != "" || ctx.Err() != nil {
+		if still, ok := added(ctx); still != "" || !ok {
 			s.left = out
 		}
 	})
 	s.Hypr.Create(ctx, monitor)
 	for range 25 {
-		if out = added(ctx); out != "" {
+		if out, _ = added(ctx); out != "" {
 			return out, nil
 		}
 		if !s.pause(ctx, 100*time.Millisecond) {
@@ -140,9 +148,12 @@ func (s *Screen) setRule(ctx context.Context, out string, o Options) error {
 	return ctx.Err()
 }
 
-// rule gives Hyprland a monitor rule: as a hyprlang config has it, or, when Hyprland runs
+// rule gives Hyprland a rule for the virtual monitor, and for no other: as a hyprlang config has it, or, when Hyprland runs
 // from a Lua one, as that does (Omarchy's default since Hyprland 0.55).
 func (s *Screen) rule(ctx context.Context, out, mode, pos, scale string) (bool, error) {
+	if out != monitor && (!virtual(out) || out != noted(s.outFile())) {
+		return false, failf("won't change the monitor %s: beam screen didn't make it", out)
+	}
 	for _, w := range []string{out, mode, pos} { // these go into a line of Lua, or of hyprlang
 		if !ruleWord.MatchString(w) {
 			return false, failf("not a valid monitor name, mode or position: '%s'", w)
@@ -181,7 +192,11 @@ func (s *Screen) mirrored(ctx context.Context) (string, error) {
 		return "", err
 	}
 	own, first := s.output(ctx), ""
-	for _, m := range s.Hypr.Monitors(ctx, false) {
+	mons := s.Hypr.Monitors(ctx, false)
+	if mons == nil {
+		return "", noAnswer(ctx)
+	}
+	for _, m := range mons {
 		switch {
 		case m.Name == monitor || m.Name == own:
 		case m.Focused:
@@ -198,14 +213,15 @@ func (s *Screen) mirrored(ctx context.Context) (string, error) {
 
 // dropMonitor removes the virtual monitor.
 func (s *Screen) dropMonitor(ctx context.Context) {
-	if out := s.output(ctx); out != "" {
+	out, ok := s.look(ctx)
+	if out != "" {
 		s.Hypr.Remove(ctx, out)
-		if s.output(ctx) != "" { // it's still there: off can try again
-			return
-		}
+		out, ok = s.look(ctx)
 	}
-	if ctx.Err() == nil {
+	if out == "" && ok { // else it may still be there: off can try again
 		os.Remove(s.outFile())
+	} else if ctx.Err() == nil && exists(s.outFile()) {
+		s.warn("couldn't remove the monitor %s (beam screen off tries again)", noted(s.outFile()))
 	}
 }
 

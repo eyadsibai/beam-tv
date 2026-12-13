@@ -129,14 +129,26 @@ class LG(TVTestCase):
     def test_off_while_it_waits_for_moonlight(self):
         # The desktop's part is done by then, so off doesn't wait; the on ends without a word
         self.paired()
-        self.hold("ss ", "before", seconds=3)
-        p = self.home.popen("tv-screen", "on")
+        self.sim.set(power="off")
+        p = self.home.popen("tv-screen", "on", env={"BEAM_TEST_SCREEN_PACE": "1"})   # it waits 35 s for the TV
         self.addCleanup(harness.stop_group, p)
-        lg.wait_for((self.home.desktop_dir / "hanging").exists, 60, "Sunshine's port")
+        lg.wait_for(lambda: "stream-output" in self.home.files() and self.home.sunshine_runs(), 60, "Sunshine")
         self.ok("off", out=OFF)
-        self.assertIsNone(p.poll())
-        self.assertEqual((p.communicate(timeout=60), p.returncode), ((EXTENDED, ""), 0))
+        self.assertEqual((p.communicate(timeout=60), p.returncode), ((EXTENDED + "waiting for the TV...\n", ""), 0))
         self.assertNotEqual(self.sim.state()["app"], self.APP)   # nothing is left open on the TV
+        self.untouched()
+
+    def test_off_while_audio_tv_waits_for_moonlight(self):
+        self.paired()
+        self.sim.set(power="off")
+        self.screen("on", "--no-audio")
+        conf = self.home.files()["sunshine.conf.running"]
+        p = self.home.popen("tv-screen", "audio", "tv", env={"BEAM_TEST_SCREEN_PACE": "1"})
+        self.addCleanup(harness.stop_group, p)
+        lg.wait_for(lambda: self.home.files().get("sunshine.conf.running", conf) != conf, 60, "Sunshine")
+        self.ok("off", out=OFF)   # (it would say that it waits)
+        p.communicate(timeout=60)
+        self.assertEqual(p.returncode, 0)
         self.untouched()
 
     def test_the_id_where_an_older_sunshine_keeps_it(self):
@@ -228,12 +240,13 @@ class LG(TVTestCase):
     def test_stopped_while_it_waits_for_moonlight(self):
         # Sunshine runs by then, so nothing is undone: off is the way back
         self.paired()
-        self.hold("ss ", "before")
-        p = self.interrupt(signal.SIGTERM, "on")
-        self.assertEqual((p.returncode, p.stdout, p.stderr), (143, EXTENDED, ""))
+        p = self.home.popen("tv-screen", "on", env={"BEAM_TEST_SCREEN_PACE": "1"})   # for 20 s
+        self.addCleanup(harness.stop_group, p)
+        lg.wait_for(lambda: self.sim.state()["app"] == self.APP, 60, "Moonlight")
+        p.terminate()
+        self.assertEqual((p.communicate(timeout=60), p.returncode), ((EXTENDED, ""), -signal.SIGTERM))
         self.status("screen:  extra screen TV, waiting for Moonlight, audio: tv", active=True, mode="sunshine",
                     layout="extend", output="TV", sunshine=True)
-        self.sim.set(app=self.APP)
         self.ok("off", out=OFF)
         self.assertEqual(self.sim.state()["app"], "netflix")
         self.untouched()

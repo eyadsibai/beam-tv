@@ -22,6 +22,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -49,7 +50,8 @@ func (m Monitor) size() string { return fmt.Sprintf("%dx%d", m.Width, m.Height) 
 type Compositor interface {
 	Installed() bool
 	Answers(ctx context.Context) bool
-	// Monitors are those in use, with all the ones that are off too; none when it doesn't answer.
+	// Monitors are those in use, with all the ones that are off too; nil when it doesn't answer
+	// (with none there, the list is empty).
 	Monitors(ctx context.Context, all bool) []Monitor
 	Create(ctx context.Context, name string) // a virtual monitor; it may get another name
 	Remove(ctx context.Context, name string)
@@ -62,7 +64,8 @@ type Compositor interface {
 // Services is the systemd user session.
 type Services interface {
 	Active(ctx context.Context, unit string) bool
-	Gone(ctx context.Context, unit string) bool // not loaded any more
+	// Gone says whether the unit isn't loaded any more; ok is false when systemd doesn't say.
+	Gone(ctx context.Context, unit string) (gone, ok bool)
 	Stop(ctx context.Context, unit string)
 	ResetFailed(ctx context.Context, unit string)
 	Start(ctx context.Context, unit string) error
@@ -126,6 +129,8 @@ type Screen struct {
 	left    string   // the virtual monitor the undo couldn't remove
 	mute    bool     // the undo couldn't put the sound back in time
 
+	waits atomic.Pointer[string] // what's being put back now, for Nudged
+
 	hurry float64 // the limits of undo.go, as a part of their length (tests; 0 is all of it)
 }
 
@@ -135,6 +140,7 @@ const (
 	monitor   = "TV"      // the virtual monitor
 	sunPrefix = "sink-sunshine-"
 	lockWait  = 60 * time.Second
+	lockQuiet = 2 * time.Second // and what it waits for isn't said so long
 )
 
 // userUnits are the user's own Sunshine services, which hold the ports ours needs.
@@ -324,7 +330,8 @@ func (s *Screen) locked(ctx context.Context, do func(letGo func()) error) error 
 	}
 	letGo := sync.OnceFunc(func() { dir.Close() })
 	defer letGo()
-	for end := time.Now().Add(lockWait); ; {
+	began, said := time.Now(), false
+	for {
 		err := syscall.Flock(int(dir.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
 		if err == nil {
 			return do(letGo)
@@ -332,8 +339,12 @@ func (s *Screen) locked(ctx context.Context, do func(letGo func()) error) error 
 		if !errors.Is(err, syscall.EWOULDBLOCK) && !errors.Is(err, syscall.EINTR) {
 			return err
 		}
-		if time.Now().After(end) {
+		if time.Since(began) > s.limited(lockWait) {
 			return failure("another beam screen command is still at work; try again in a moment")
+		}
+		if !said && time.Since(began) > s.limited(lockQuiet) {
+			said = true
+			s.warn("waiting for another beam screen command to finish")
 		}
 		select {
 		case <-ctx.Done():
@@ -409,17 +420,29 @@ func (s *Screen) sizeOf(ctx context.Context, name string) string {
 
 // output is the virtual monitor when it's there: the one noted, or TV.
 func (s *Screen) output(ctx context.Context) string {
-	want, tv := noted(s.outFile()), ""
-	for _, n := range names(s.Hypr.Monitors(ctx, true)) {
-		if n == want && want != "" {
-			return n
+	out, _ := s.look(ctx)
+	return out
+}
+
+// look is output, and whether Hyprland answered.
+func (s *Screen) look(ctx context.Context) (out string, ok bool) {
+	mons := s.Hypr.Monitors(ctx, true)
+	want := noted(s.outFile())
+	for _, n := range names(mons) {
+		if n == want && virtual(n) {
+			return n, true
 		}
 		if n == monitor {
-			tv = n
+			out = n
 		}
 	}
-	return tv
+	return out, mons != nil
 }
+
+// virtual says whether a monitor's name is one that a monitor made by beam has: TV, or what an
+// older Hyprland calls each one it makes. A screen of the user's never has such a name, so
+// whatever is noted or was seen, Beam changes and removes no other.
+func virtual(name string) bool { return name == monitor || strings.HasPrefix(name, "HEADLESS-") }
 
 // reach makes sure Hyprland is there.
 func (s *Screen) reach(ctx context.Context) error {
@@ -427,9 +450,19 @@ func (s *Screen) reach(ctx context.Context) error {
 		return failure("hyprctl not found (needs Hyprland)")
 	}
 	if !s.Hypr.Answers(ctx) {
-		return failure("can't reach Hyprland")
+		return errNoAnswer
 	}
 	return nil
+}
+
+const errNoAnswer = failure("can't reach Hyprland")
+
+// noAnswer is why Hyprland didn't say: the signal, or it can't be reached.
+func noAnswer(ctx context.Context) error {
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	return errNoAnswer
 }
 
 // Status is what beam screen status --json says.
