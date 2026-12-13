@@ -109,10 +109,10 @@ func TestFind(t *testing.T) {
 	log = newFakeLog(t, "FAKE_HANG=list", "BEAM_TEST_CEC_WAIT=20")
 	stopped, stop := context.WithCancel(ctx)
 	go func() {
+		defer stop() // whatever happens here, or find waits out its 20 s
 		for end := time.Now().Add(15 * time.Second); time.Now().Before(end) && log.count(t, "argv") == 0; {
 			time.Sleep(10 * time.Millisecond)
 		}
-		stop()
 	}()
 	start = time.Now()
 	if err := driver("auto").ToolCommand(stopped, "find", nil, &bytes.Buffer{}); !errors.Is(err, context.Canceled) {

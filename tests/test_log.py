@@ -4,7 +4,6 @@ it. Every test runs in a scratch HOME with no TV of the user's: BEAM_TV and LGTV
 import concurrent.futures
 import contextlib
 import http.client
-import importlib.util
 import io
 import json
 import os
@@ -20,7 +19,6 @@ import tempfile
 import threading
 import time
 import unittest
-from importlib.machinery import SourceFileLoader
 from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -352,16 +350,16 @@ class BashBeamLogTests(Sandbox):
 
     def test_a_tool_that_never_starts_still_gets_the_line(self):
         # as when uv can't fetch what the tool needs (offline), or its Python is gone
-        self.config('BEAM_TV=sam\nBEAM_TV_sam="samsung 127.0.0.9"\n')
-        p = self.home / "bin" / "samsungtv"
+        self.config('BEAM_TV=atv\nBEAM_TV_atv="androidtv 127.0.0.9"\n')
+        p = self.home / "bin" / "androidtv"
         p.write_text("#!/nonexistent/python\n")
         p.chmod(0o755)
         r = self.beam("tv", "youtube", LINK)
         self.assertEqual(r.returncode, 126, r.stderr)
         (line,) = self.lines()
-        self.assertRegex(line, r" beam ERROR \[\d+\] tv youtube: exit 126 in \S+: samsungtv: cannot run: ")
+        self.assertRegex(line, r" beam ERROR \[\d+\] tv youtube: exit 126 in \S+: androidtv: cannot run: ")
         self.assertNotIn(SECRET, line)
-        p.write_text("#!/bin/sh\necho 'error: Failed to download samsungtvws' >&2\nexit 1\n")
+        p.write_text("#!/bin/sh\necho 'error: Failed to download androidtvremote2' >&2\nexit 1\n")
         r = self.beam("tv", "volume", "20")
         self.assertEqual(r.returncode, 1)
         self.assertIn("] tv volume: exit 1 in ", self.lines()[-1])
@@ -378,21 +376,21 @@ class BashBeamLogTests(Sandbox):
         self.assertNotIn(SECRET, line)
 
     def test_a_broken_tool_never_falls_through_to_another_on_path(self):
-        # The stub's interpreter is gone; a decoy samsungtv later on PATH must never run instead
-        self.config('BEAM_TV=sam\nBEAM_TV_sam="samsung 127.0.0.9"\n')
+        # The stub's interpreter is gone; a decoy androidtv later on PATH must never run instead
+        self.config('BEAM_TV=atv\nBEAM_TV_atv="androidtv 127.0.0.9"\n')
         decoy_dir, marker = self.home / "decoy", self.home / "decoy-ran"
         decoy_dir.mkdir()
-        decoy = decoy_dir / "samsungtv"
+        decoy = decoy_dir / "androidtv"
         decoy.write_text(f"#!/bin/sh\n: > {marker}\n")
         decoy.chmod(0o755)
-        broken = self.home / "bin" / "samsungtv"
+        broken = self.home / "bin" / "androidtv"
         broken.write_text("#!/nonexistent/python\n")
         broken.chmod(0o755)
         path = f"{self.home / 'bin'}{os.pathsep}{decoy_dir}{os.pathsep}{self.env['PATH']}"
         r = self.beam("tv", "volume", "20", PATH=path)
         self.assertEqual(r.returncode, 126, r.stderr)
-        self.assertFalse(marker.exists(), "another samsungtv on PATH ran")
-        self.assertRegex(self.lines()[-1], r" beam ERROR \[\d+\] tv volume: exit 126 in \S+: samsungtv: cannot run: ")
+        self.assertFalse(marker.exists(), "another androidtv on PATH ran")
+        self.assertRegex(self.lines()[-1], r" beam ERROR \[\d+\] tv volume: exit 126 in \S+: androidtv: cannot run: ")
         broken.unlink()   # with none before it, the decoy is the one run
         self.assertEqual(self.beam("tv", "volume", "20", PATH=path).returncode, 0)
         self.assertTrue(marker.exists())
@@ -1052,7 +1050,7 @@ class StoredSecretsStayOut(Sandbox):
         self.assertEqual(tvcommon.redact(f"token {SAMSUNG_TOKEN} and 99999999"), "token a key and 99999999")
 
     def test_scrub_secrets_for_stderr(self):
-        """What samsungtv says on stderr: tokens out, in any shape a TV's reply has them, even
+        """What a tool says on stderr: tokens out, in any shape a TV's reply has them, even
         before one is saved; the rest kept."""
         (self.keys() / "samsung.samsung-token").write_text(SAMSUNG_TOKEN)
         for text, out in [
@@ -1065,7 +1063,7 @@ class StoredSecretsStayOut(Sandbox):
             ("token:\t\t87651234, then refused", "token:\t\t…, then refused"),
             ("TV at 127.0.0.9 refused", "TV at 127.0.0.9 refused"),
             # the rest of what it says stays as it is: a typo in quotes, an error's own text
-            ("unknown command 'sttaus'; see: samsungtv --help", "unknown command 'sttaus'; see: samsungtv --help"),
+            ("unknown command 'sttaus'; see: beam tv --help", "unknown command 'sttaus'; see: beam tv --help"),
             ("pairing failed: 'ms.channel.unauthorized' (\"the TV said no\")",
              "pairing failed: 'ms.channel.unauthorized' (\"the TV said no\")"),
             ("invalid token: the TV refused", "invalid token: the TV refused"),
@@ -1079,7 +1077,7 @@ class StoredSecretsStayOut(Sandbox):
         self.assertEqual(tvcommon.redact(f"\u0663{SAMSUNG_TOKEN}\u0663"), "\u0663a key\u0663")
 
     def test_a_token_being_paired_into_and_a_new_one_are_known(self):
-        staged = self.keys() / "samsung.samsung-token.x1.new"   # cmd_pair's file, as samsungtvws fills it
+        staged = self.keys() / "samsung.samsung-token.x1.new"   # the file a pairing fills
         staged.write_text("")
         self.assertEqual(tvcommon.redact("token 24681357 issued"), "token 24681357 issued")
         staged.write_text("24681357")
@@ -1096,37 +1094,6 @@ class StoredSecretsStayOut(Sandbox):
         (k / "big.lg-client-key").write_text("9" * 600)
         text = "BEGINCERT 12345 and 99999999"
         self.assertEqual(tvcommon.redact(text), text)
-
-    def test_a_samsung_failure_leaves_no_token_in_the_log_or_on_stderr(self):
-        """samsungtv's errors (die) with samsungtvws failing on a URL that has the token in it:
-        stderr keeps what the user needs, without the token; the log has neither."""
-        (self.keys() / "samsung.samsung-token").write_text(SAMSUNG_TOKEN)
-        unstored = "token=87651234"   # a token= the redactor can't know: its value goes too
-        fake = mock.Mock()
-        fake.SamsungTVWS.return_value.send_key.side_effect = OSError(
-            f"Handshake status 401: {SAMSUNG_URL} ({SAMSUNG_TOKEN}, {unstored})")
-        spec = importlib.util.spec_from_loader("samsungtv", SourceFileLoader("samsungtv", str(BIN / "samsungtv")))
-        samsungtv = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(samsungtv)
-        for debug in ("0", "1"):
-            with self.subTest(debug=debug), mock.patch.dict(os.environ, {"BEAM_DEBUG": debug}), \
-                    mock.patch.dict(sys.modules, {"samsungtvws": fake}):
-                tvcommon._debug = None
-                with self.assertRaises(SystemExit) as e:
-                    samsungtv.keys("HOME")
-                tvcommon.log_failure("samsungtv", e.exception)
-                said = e.exception.code
-                self.assertIn("didn't take the key press", said)
-                self.assertIn("&token=…", said)
-                self.assertIn("(a key, token=…", said)
-                self.assertNotIn(SAMSUNG_TOKEN, said)
-                self.assertNotIn("87651234", said)
-                text = self.log.read_text()
-                self.assertIn("samsungtv ERROR", text)
-                self.assertNotIn(SAMSUNG_TOKEN, text)
-                self.assertNotIn("87651234", text)
-                for ln in text.splitlines():
-                    self.assertRegex(ln, LINE)
 
     def test_beam_log_drops_any_token_value(self):
         """What the plugin and the Mac app send (bash's redactor): a token= value goes."""

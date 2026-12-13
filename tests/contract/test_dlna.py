@@ -1,4 +1,4 @@
-"""The dlna command's contract: what beam, samsungtv, lgtv and the people who type it see.
+"""The dlna command's contract: what beam and the people who type it see.
 
 Each test runs `dlna` as a subprocess in a scratch home against the stub renderer on a
 loopback address of its own (dlna_stub.py) and checks stdout and stderr byte for byte, the exit code and

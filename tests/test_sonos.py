@@ -18,7 +18,8 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / ".local" / "share" / "beam"))
 import sonos  # noqa: E402
 os.environ["BEAM_NO_DISCOVERY"] = "1"  # nothing here, or run from here, looks for devices on the LAN
-# The bash beam runs beam-core tv for an LG TV: here, a stand-in that runs the lgtv stub on PATH
+# The bash beam runs beam-core tv for an LG or Samsung TV: here, a stand-in that runs the
+# lgtv or samsungtv stub on PATH
 STUB_CORE = str(pathlib.Path(__file__).resolve().parent / "stubs" / "beam-core")
 
 BEAM = ROOT / ".local" / "bin" / "beam"

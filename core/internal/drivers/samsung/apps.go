@@ -64,6 +64,9 @@ func (s *session) appList(ctx context.Context) ([]device.App, bool) {
 // Apps is the TV's own list of apps. A TV that won't give one (or doesn't answer) can't
 // list its apps: what FallbackApps gives is a guess, not what's installed.
 func (s *session) Apps(ctx context.Context) ([]device.App, error) {
+	if _, err := s.d.address(); err != nil { // no TV set up: nothing to guess for
+		return nil, err
+	}
 	list, listed := s.appList(ctx)
 	if !listed {
 		return nil, device.Unsupported("list its apps")
