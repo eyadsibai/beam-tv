@@ -28,9 +28,10 @@ type TV interface {
 }
 
 const (
-	offPatience  = 12 * time.Second // for each thing asked of the TV on the way off
-	onPatience   = 60 * time.Second // and on the way on, where it's what the user waits for
-	wakePatience = 35 * time.Second // for the TV to wake
+	offPatience     = 12 * time.Second // for each thing asked of the TV on the way off
+	hurriedPatience = 5 * time.Second  // and after a signal, when the terminal waits
+	onPatience      = 60 * time.Second // and on the way on, where it's what the user waits for
+	wakePatience    = 35 * time.Second // for the TV to wake
 )
 
 // tv does one thing with the TV, for so long at most.
@@ -120,6 +121,12 @@ func (s *Screen) openMoonlight(ctx context.Context) error {
 	if s.TV == nil {
 		return ctx.Err()
 	}
+	opens := false
+	defer func() {
+		if ctx.Err() != nil && !opens {
+			s.backToApp(ctx)
+		}
+	}()
 	s.wakeTV(ctx)
 	fg := s.onScreen(ctx, onPatience)
 	if ctx.Err() != nil {
@@ -149,6 +156,7 @@ func (s *Screen) openMoonlight(ctx context.Context) error {
 		return err
 	}
 	into, lines := false, []string(nil)
+	opens = true
 	tv(ctx, onPatience, func(ctx context.Context) { into, lines = s.TV.Open(ctx, host, appID(streamApp)) })
 	if ctx.Err() != nil {
 		return ctx.Err()
@@ -198,6 +206,15 @@ func (s *Screen) leaveMoonlight(ctx context.Context) {
 	}
 	tv(ctx, offPatience, s.TV.Close)
 	s.goBack(ctx, noted(s.appFile()))
+}
+
+// backToApp puts back what the TV showed before the stream, when Moonlight was closed to start
+// Sunshine again and a signal came before it was opened: the next off would take the Home
+// screen it left for something the user went to.
+func (s *Screen) backToApp(ctx context.Context) {
+	if app := noted(s.appFile()); s.closed && app != "" {
+		tv(later(ctx), hurriedPatience, func(ctx context.Context) { s.TV.Launch(ctx, app) })
+	}
 }
 
 func (s *Screen) goBack(ctx context.Context, app string) {

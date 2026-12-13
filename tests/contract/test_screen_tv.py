@@ -124,6 +124,7 @@ class LG(TVTestCase):
             self.assertEqual((p.returncode, p.stdout, p.stderr), (
                 143, "", "tv-screen: couldn't start the wireless screen; putting back the screen from before and the sound\n"
                 "tv-screen: the screen from before is on again, but Moonlight was closed on the TV: beam screen on opens it\n"))
+            self.assertEqual(self.sim.state()["app"], "netflix")   # not the Home screen
             self.ok("on", out=EXTENDED + STREAMING)
 
     def test_off_while_it_waits_for_moonlight(self):

@@ -40,7 +40,7 @@ type world struct {
 	looks, blind int    // how often the monitors were asked for, and which time there's no answer
 	strange      string // what was done to a monitor that's the user's
 	opening      func() // runs as Moonlight opens
-	asked        func() // runs as it's asked whether a service runs
+	asks, stopAt int    // how many questions were asked, and at which one a signal comes
 
 	dead  []string // what never answers, once the command is stopped or a step failed
 	upset bool
@@ -57,6 +57,13 @@ func (w *world) hangs(ctx context.Context, what string) bool {
 		panic(what + " never answers, and it's waited for")
 	}
 	return true
+}
+
+// ask is a question, which changes nothing: a signal may come at it.
+func (w *world) ask() {
+	if w.asks++; w.asks == w.stopAt {
+		w.stop()
+	}
 }
 
 // act does one step, unless it's the one that fails.
@@ -96,6 +103,7 @@ func (w *world) act(ctx context.Context, what string, do func()) bool {
 func (*world) Installed() bool              { return true }
 func (*world) Answers(context.Context) bool { return true }
 func (w *world) Monitors(ctx context.Context, all bool) []Monitor {
+	w.ask()
 	if w.hangs(ctx, "monitors") || ctx.Err() != nil {
 		return nil
 	}
@@ -139,12 +147,11 @@ func (w *world) RuleLua(context.Context, string, string, string, string) string 
 type services struct{ *world }
 
 func (w services) Active(ctx context.Context, unit string) bool {
-	if w.asked != nil {
-		w.asked()
-	}
+	w.ask()
 	return ctx.Err() == nil && w.units[unit]
 }
 func (w services) Gone(ctx context.Context, unit string) (gone, ok bool) {
+	w.ask()
 	_, there := w.units[unit]
 	ok = !w.hangs(ctx, "gone") && ctx.Err() == nil
 	return ok && !there, ok
@@ -181,7 +188,10 @@ func (w sunshine) Run(ctx context.Context, name, conf string) error {
 	}
 	return nil
 }
-func (sunshine) Listening(context.Context) bool { return true }
+func (w sunshine) Listening(ctx context.Context) bool {
+	w.ask()
+	return ctx.Err() == nil
+}
 
 type sound struct{ *world }
 
@@ -220,21 +230,29 @@ func (w sound) Unload(ctx context.Context, module string) {
 
 type pretendTV struct{ *world }
 
-func (pretendTV) App() string                         { return "moonlight" }
-func (pretendTV) On(context.Context) bool             { return true }
-func (pretendTV) Wake(context.Context)                {}
-func (w pretendTV) Foreground(context.Context) string { return w.app }
-func (pretendTV) Home(context.Context)                {}
-func (pretendTV) OpensAfresh() bool                   { return false }
+func (pretendTV) App() string          { return "moonlight" }
+func (pretendTV) Wake(context.Context) {}
+func (pretendTV) Home(context.Context) {}
+func (pretendTV) OpensAfresh() bool    { return false }
+func (w pretendTV) On(ctx context.Context) bool {
+	w.ask()
+	return ctx.Err() == nil
+}
+func (w pretendTV) Foreground(ctx context.Context) string {
+	if w.ask(); ctx.Err() != nil {
+		return ""
+	}
+	return w.app
+}
 func (w pretendTV) Close(ctx context.Context) {
 	w.act(ctx, "close moonlight", func() {
 		if w.app == "moonlight" {
-			w.app = "home"
+			w.show("home")
 		}
 	})
 }
 func (w pretendTV) Launch(ctx context.Context, app string) {
-	w.act(ctx, "launch "+app, func() { w.app = app })
+	w.act(ctx, "launch "+app, func() { w.show(app) })
 }
 func (w pretendTV) Open(ctx context.Context, host string, app int) (bool, []string) {
 	if !w.act(ctx, "open moonlight", func() { w.app = "moonlight" }) {
@@ -245,6 +263,19 @@ func (w pretendTV) Open(ctx context.Context, host string, app int) (bool, []stri
 		w.opening()
 	}
 	return true, nil
+}
+
+// show puts another app on the TV. Sunshine notices that Moonlight left, and gives the sound back.
+func (w *world) show(app string) {
+	if w.app = app; app == "moonlight" || !w.units[unit] {
+		return
+	}
+	f, _ := os.OpenFile(w.log, os.O_APPEND|os.O_WRONLY, 0o600)
+	f.WriteString("CLIENT DISCONNECTED\n")
+	f.Close()
+	if ours(w.def) {
+		w.def = "speakers"
+	}
 }
 
 func (w *world) connect() {
@@ -349,12 +380,13 @@ func TestEndedAtEveryStep(t *testing.T) {
 					break
 				}
 				what := fmt.Sprintf("%s, %s step %d (%s)", c.name, how, at, w.steps[at-1])
-				said, was := out.String(), was
+				said, was, is := out.String(), was, look(w, s)
 				if strings.Contains(said, "Moonlight was closed on the TV") { // so the sound is this computer's again
 					was = strings.ReplaceAll(was, "default sink-sunshine-stereo", "default speakers")
 				}
 				if strings.Contains(said, "the screen from before is on again") {
 					was = strings.ReplaceAll(was, "42:hdmi", "42:speakers")
+					is = strings.ReplaceAll(is, "42:hdmi", "42:speakers")
 				}
 				if strings.Contains(said, "opening Moonlight on the TV again") && w.app != "moonlight" {
 					t.Errorf("%s: the TV shows %s", what, w.app)
@@ -365,8 +397,8 @@ func TestEndedAtEveryStep(t *testing.T) {
 				switch {
 				case done && (c.args[0] == "headless" || running):
 				case code == 0 && how == "fails": // a step whose failure doesn't matter
-				case look(w, s) != was:
-					t.Errorf("%s: exit %d\n%s\n--- was\n%s\n--- is\n%s", what, code, said, was, look(w, s))
+				case is != was:
+					t.Errorf("%s: exit %d\n%s\n--- was\n%s\n--- is\n%s", what, code, said, was, is)
 				case code == 0:
 					t.Errorf("%s: exit 0", what)
 				}
@@ -555,20 +587,42 @@ func TestWhileMoonlightOpens(t *testing.T) {
 	}
 }
 
-// A signal once Moonlight is open leaves the screen on, and what the TV showed noted.
-func TestStoppedOnceMoonlightIsOpen(t *testing.T) {
-	w, s, _ := newWorld(t)
-	ctx, stop := context.WithCancel(context.Background())
-	w.opening = func() { w.asked = stop }
-	if code := again(s).Run(ctx, []string{"on"}); code != 1 {
-		t.Errorf("exit %d", code)
-	}
-	if w.asked = nil; noted(s.appFile()) != "netflix" || w.app != "moonlight" || !w.units[unit] {
-		t.Errorf("noted %q, the TV shows %s, Sunshine %v", noted(s.appFile()), w.app, w.units[unit])
-	}
-	again(s).Run(context.Background(), []string{"off"})
-	if w.app != "netflix" {
-		t.Errorf("after off the TV shows %s", w.app)
+// A signal at any moment, also while it only looks and waits: whether the screen is on then or
+// all is back, the next off leaves the desktop and the TV as they were.
+func TestStoppedAtAnyMoment(t *testing.T) {
+	for _, cmds := range [][]string{{"on"}, {"mirror"}, {"on", "mirror"}, {"on --no-audio", "audio tv"}, {"on", "off"}} {
+		for at := 1; ; at++ {
+			w, s, out := newWorld(t)
+			for _, b := range cmds[:len(cmds)-1] {
+				again(s).Run(context.Background(), strings.Fields(b))
+			}
+			out.Reset()
+			ctx, stop := context.WithCancel(context.Background())
+			w.asks, w.stopAt, w.stop = 0, at, stop
+			code := again(s).Run(ctx, strings.Fields(cmds[len(cmds)-1]))
+			stop()
+			if w.asks < at {
+				break
+			}
+			w.stopAt = 0
+			what := fmt.Sprintf("%v, stopped at question %d (exit %d, %s)", cmds, at, code, out)
+			if code == 0 {
+				t.Errorf("%s: it goes on", what)
+			}
+			if w.app == "moonlight" && noted(s.appFile()) != "netflix" {
+				t.Errorf("%s: what the TV showed is noted as %q", what, noted(s.appFile()))
+			}
+			again(s).Run(context.Background(), []string{"off"})
+			clean, cs, _ := newWorld(t)
+			os.Remove(s.confFile())
+			w.streams = clean.streams
+			if got, want := look(w, s), look(clean, cs); got != want {
+				t.Errorf("%s, then off:\n%s\n--- want\n%s", what, got, want)
+			}
+			if w.app != "netflix" {
+				t.Errorf("%s, then off: the TV shows %s", what, w.app)
+			}
+		}
 	}
 }
 

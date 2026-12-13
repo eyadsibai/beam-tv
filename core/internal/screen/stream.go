@@ -161,9 +161,7 @@ func (s *Screen) stream(ctx context.Context, undo *undoList) error {
 		if errors.Is(s.up(ctx), errDied) {
 			s.stopOurs(ctx)
 			s.lost = true
-			return
 		}
-		s.again = true
 	})
 	if err := s.stopSunshine(ctx, true); err != nil {
 		return err
@@ -266,15 +264,16 @@ func writePrivate(path string, text []byte) error {
 	return os.Chmod(path, 0o600) // one from an earlier Beam
 }
 
-// reopen sees to Moonlight after the stream from before was started again, if it was closed
+// reopen sees to Moonlight when the stream from before is on again (or still), if it was closed
 // for the new one: one that Beam had opened (it noted what the TV showed before) is opened
 // again, but not after a signal, when the user wants the terminal back.
 func (s *Screen) reopen(ctx context.Context, letGo func()) {
-	if !s.again || !s.closed {
+	if s.lost || !s.closed {
 		return
 	}
 	if ctx.Err() != nil || !exists(s.appFile()) {
 		s.warn("the screen from before is on again, but Moonlight was closed on the TV: beam screen on opens it")
+		s.backToApp(ctx)
 		return
 	}
 	s.warn("the screen from before is on again; opening Moonlight on the TV again")
@@ -413,7 +412,9 @@ func (s *Screen) startUsers(ctx context.Context, units []string) (failed []strin
 // a while to answer, is let be then.
 func (s *Screen) off(ctx context.Context) error {
 	s.leaveMoonlight(ctx)
-	os.Remove(s.appFile())
+	if ctx.Err() == nil { // else Moonlight may still be there, for the next off to leave
+		os.Remove(s.appFile())
+	}
 	cut := sync.OnceFunc(func() {
 		if what := s.notes(); len(what) > 0 {
 			s.warn("turning the wireless screen off first; putting back %s", listed(what))

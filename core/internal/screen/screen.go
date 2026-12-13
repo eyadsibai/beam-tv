@@ -124,7 +124,6 @@ type Screen struct {
 	ran     bool     // it started one, or tried
 	lost    bool     // the undo couldn't start the one from before again
 	closed  bool     // it closed Moonlight on the TV's screen
-	again   bool     // the undo started the one from before again
 	moved   bool     // it moved the sound
 	left    string   // the virtual monitor the undo couldn't remove
 	mute    bool     // the undo couldn't put the sound back in time
