@@ -259,7 +259,7 @@ export BEAM_ERRFILE="$LOG_DIR/.err.$$"
 # without sourcing it (beam log, logs, tvs and doctor run before the config is)
 log_debugging() {
   [[ ${BEAM_DEBUG:-0} == 0 ]] || return 0
-  if [[ -n ${BEAM_LOG_DEBUG:-} ]]; then [[ $BEAM_LOG_DEBUG != 0 ]]; return; fi
+  if [[ -n ${BEAM_LOG_DEBUG:-} ]]; then [[ $BEAM_LOG_DEBUG != 0 ]]; return $?; fi   # $?: in a trap, a bash before 5.3 returns what was there before it
   if [[ -z $log_debug_conf ]]; then
     log_debug_conf=0
     local f="${XDG_CONFIG_HOME:-$HOME/.config}/beam/config" line
