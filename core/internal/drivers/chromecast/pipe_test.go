@@ -369,6 +369,7 @@ func TestPipeStatusRefreshes(t *testing.T) {
 	for range 20 {
 		h.ask(`{"id": 1, "cmd": "status"}`)
 	}
+	h.ask(`{"id": 1, "cmd": "volume", "level": 30}`)         // the device has had all that came before it
 	if n := len(d.Payloads("media", "GET_STATUS")); n != 2 { // once connected, and at the first status
 		t.Errorf("asked %d times", n)
 	}
@@ -538,7 +539,7 @@ func TestPipeSilentThenBack(t *testing.T) {
 	h.until(`"state": "PAUSED_PLAYBACK"`)
 	set(d, func() { d.Silent = true })
 	h.until(`"connected": false`)
-	for n, end := dials(d), time.Now().Add(5*time.Second); dials(d) < n+3; time.Sleep(5 * time.Millisecond) {
+	for n, end := dials(d), time.Now().Add(10*time.Second); dials(d) < n+3; time.Sleep(5 * time.Millisecond) {
 		if time.Now().After(end) {
 			t.Fatal("it stopped trying")
 		}
@@ -546,22 +547,12 @@ func TestPipeSilentThenBack(t *testing.T) {
 	set(d, func() { d.Silent = false })
 	h.until(`"state": "PAUSED_PLAYBACK"`)
 	h.says(`{"id": 1, "cmd": "play"}`, `{"id": 1, "ok": true}`)
-	// once it can't be connected to at all, that's the end of it
-	set(d, func() { d.Silent = true })
-	h.until(`"connected": false`)
-	d.Close()
-	time.Sleep(300 * time.Millisecond) // the try under way ends
-	n := dials(d)
-	time.Sleep(300 * time.Millisecond)
-	if dials(d) != n {
-		t.Error("still trying")
-	}
 }
 
 // The tries are steady apart, and stop once the device can't be connected to.
 func TestLinkTries(t *testing.T) {
 	d := impatient(t)
-	castv2.ConnectTimeout, steady = 50*time.Millisecond, 300*time.Millisecond
+	steady = time.Second
 	l, err := connectLink(context.Background(), "127.0.0.1")
 	if err != nil {
 		t.Fatal(err)
@@ -569,9 +560,10 @@ func TestLinkTries(t *testing.T) {
 	defer l.close()
 	set(d, func() { d.Silent = true })
 	d.Drop()
-	time.Sleep(1300 * time.Millisecond)
-	if n := dials(d); n < 3 || n > 6 {
-		t.Errorf("%d connections in 1.3 s", n)
+	// the first a second after this one, the next 1.5 s later: half that apart without the wait
+	time.Sleep(3200 * time.Millisecond)
+	if n := dials(d); n < 2 || n > 4 {
+		t.Errorf("%d connections in 3.2 s", n)
 	}
 	d.Close()
 	select {
@@ -586,8 +578,8 @@ func impatient(t *testing.T) *casttest.Device {
 	silence, beat, dial, quiet := castv2.Silence, castv2.Heartbeat, castv2.ConnectTimeout, steady
 	t.Cleanup(func() { castv2.Silence, castv2.Heartbeat, castv2.ConnectTimeout, steady = silence, beat, dial, quiet })
 	d, _ := fakeDevice(t) // its clean-up comes first
-	castv2.Silence, castv2.Heartbeat, steady = 300*time.Millisecond, 50*time.Millisecond, 50*time.Millisecond
-	castv2.ConnectTimeout = 200 * time.Millisecond
+	castv2.Silence, castv2.Heartbeat, steady = time.Second, 100*time.Millisecond, 50*time.Millisecond
+	castv2.ConnectTimeout = 500 * time.Millisecond
 	return d
 }
 

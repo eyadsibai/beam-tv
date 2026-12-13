@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"time"
 )
 
 // App ids Beam knows.
@@ -113,9 +114,13 @@ func (c *Conn) Launch(ctx context.Context, appID string) (ReceiverStatus, error)
 	}
 	whole, cancel := context.WithTimeout(ctx, c.request)
 	defer cancel()
+	limit := c.request
+	if dl, ok := ctx.Deadline(); ok {
+		limit = min(limit, time.Until(dl).Round(time.Millisecond))
+	}
 	st, err := c.launch(whole, appID)
-	if errors.As(err, new(TimeoutError)) && ctx.Err() == nil {
-		err = TimeoutError{c.request} // not what was left for its last step
+	if errors.As(err, new(TimeoutError)) {
+		err = TimeoutError{limit} // not what was left for its last step
 	}
 	return st, err
 }
