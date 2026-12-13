@@ -414,9 +414,7 @@ func (c *command) remote(ctx context.Context) int {
 		if w, ok := c.drv.(device.Prompter); ok {
 			w.PromptTo(c.stderr)
 		}
-		ctx, catching := untilSignal(ctx, os.Interrupt, syscall.SIGTERM)
-		defer catching.stop()
-		return c.ended(ctx, "remote", r.Remote(ctx, os.Stdin, c.stdout))
+		return c.runRemote(ctx, r)
 	}
 	s, code := c.connect(ctx, c.stderr)
 	if code != 0 {
@@ -427,6 +425,10 @@ func (c *command) remote(ctx context.Context) int {
 	if !ok {
 		return c.cantDo("run a remote")
 	}
+	return c.runRemote(ctx, r)
+}
+
+func (c *command) runRemote(ctx context.Context, r device.Remoter) int {
 	ctx, catching := untilSignal(ctx, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer catching.stop()
 	err := r.Remote(ctx, os.Stdin, c.stdout)

@@ -416,18 +416,20 @@ func (c *command) driverPeek(ctx context.Context, sh device.Screenshotter, args 
 	if err != nil {
 		return c.usage("peek needs mpv to show the TV's screen (install mpv)")
 	}
-	ctx, catching := untilSignal(ctx, os.Interrupt, syscall.SIGTERM)
+	ctx, catching := untilSignal(ctx, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer catching.stop()
+	code := 0
 	if p, ok := c.drv.(device.PeekChecker); ok { // before a window opens
-		if err := p.CheckPeek(ctx); err != nil {
-			return c.say(err)
-		}
+		err = p.CheckPeek(ctx)
 	}
-	code, err := c.peekIn(ctx, peeker{sh, "Android TV", "png", func(s *image.Shot) bool { return image.BlackPNG(s.Data) },
-		driverPeekEnds}, mpv, every)
+	if err == nil {
+		code, err = c.peekIn(ctx, peeker{sh, "Android TV", "png", func(s *image.Shot) bool { return image.BlackPNG(s.Data) },
+			driverPeekEnds}, mpv, every)
+	}
+	catching.last()
 	switch {
 	case ctx.Err() != nil:
-		return 130
+		return c.stopped(ctx)
 	case err != nil:
 		return c.say(err)
 	}
