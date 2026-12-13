@@ -41,9 +41,8 @@ type bus interface {
 // errBusy is cectv's Busy: another command (the bar's status, the remote) has the adapter.
 var errBusy = device.Errorf(device.ErrBusy, "the adapter is busy (another Beam command is using it); try again")
 
-// lock is the adapter's lock, $XDG_RUNTIME_DIR/cectv/adapter.lock, the very one cectv
-// takes: one cec-client at a time on this computer, Python's or Go's, as two can't share
-// an adapter. It waits w.lock for another to let it go.
+// lock is the adapter's lock, $XDG_RUNTIME_DIR/cectv/adapter.lock, as the Python cectv
+// named it: one cec-client at a time on this computer, as two can't share an adapter. It waits w.lock for another to let it go.
 func lock(ctx context.Context, w waits) (unlock func(), err error) {
 	dir, err := runtime.Dir("cectv")
 	if err != nil {
@@ -128,14 +127,14 @@ func (d *Driver) openFailure(lines []string) error {
 	}
 	return device.Errorf(device.ErrUnreachable, where+". Is it plugged in, and can you use it? (your user needs to be "+
 		"in the group that owns /dev/cec* or the USB adapter, often video, uucp or dialout); is another program "+
-		"(Kodi, say) using it? See: cectv find")
+		"(Kodi, say) using it? See: beam adapters")
 }
 
 // runOnce runs one command through `cec-client -s`, which opens the adapter, runs it and
 // exits, holding the adapter's lock meanwhile: the lines it printed, without its log
 // lines. It waits w.open plus wait.
 func (d *Driver) runOnce(ctx context.Context, command string, wait secs) ([]string, error) {
-	if err := d.linux(); err != nil {
+	if err := d.Supported(); err != nil {
 		return nil, err
 	}
 	w := d.waits
@@ -231,7 +230,7 @@ type cecClient struct {
 // One that won't start is ErrUnreachable, as an adapter that won't open is: cectv took both
 // for a moment's trouble (CecError), which a remote outlives.
 func (d *Driver) open(ctx context.Context) (*cecClient, error) {
-	if err := d.linux(); err != nil {
+	if err := d.Supported(); err != nil {
 		return nil, err
 	}
 	unlock, err := lock(ctx, d.waits)

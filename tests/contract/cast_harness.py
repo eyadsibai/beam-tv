@@ -55,7 +55,7 @@ GO = harness.IMPL == "go"
 # `beam-core chromecast-pipe` (part 4). Explicit switches, not probes, so a driver that starts
 # handing commands back fails the tests instead of quietly skipping them.
 CAST_DRIVER = True
-CAST_PIPE = False
+CAST_PIPE = True
 PORTS = (8009, 8443, 8008)   # CASTV2 (TLS), eureka_info over HTTPS, and HTTP (eureka, /_sim/)
 NAME, MODEL = "Kitchen TV", "Chromecast Ultra"
 DEAD_PROXY = lg.DEAD_PROXY

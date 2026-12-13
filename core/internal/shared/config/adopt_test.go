@@ -119,6 +119,26 @@ func TestAdoptTVOfTwoAtOneAddress(t *testing.T) {
 	}
 }
 
+// A kind by another of its names (tizen) is saved, named and matched as the one Beam uses.
+func TestAdoptTVByAnAlias(t *testing.T) {
+	for before, want := range map[string]string{
+		"": "BEAM_TV_samsung='samsung 192.0.2.9'\nBEAM_TV=samsung\n",
+		"BEAM_TV_cast=\"chromecast 192.0.2.9\"\nBEAM_TV_den=\"samsung 192.0.2.9\"\n": "BEAM_TV_cast=\"chromecast 192.0.2.9\"\n" +
+			"BEAM_TV_den=\"samsung 192.0.2.9\"\nBEAM_TV=den\n",
+	} {
+		root := t.TempDir()
+		t.Setenv("XDG_CONFIG_HOME", root)
+		t.Setenv("XDG_STATE_HOME", filepath.Join(root, "state"))
+		os.MkdirAll(ConfigDir(), 0o700)
+		os.WriteFile(ConfigFile(), []byte(before), 0o600)
+		name, err := NameFor("tizen", "192.0.2.9", "")
+		got, aerr := AdoptTV("tizen", "192.0.2.9", "")
+		if b, _ := os.ReadFile(ConfigFile()); err != nil || aerr != nil || name != got || string(b) != want {
+			t.Errorf("%q %v, %q %v:\n%q, want\n%q", name, err, got, aerr, b, want)
+		}
+	}
+}
+
 // A read-only config's own mac= wins over the one learned: that's said, with what to put there.
 // A spelling of the same address, none, or what isn't one refuses no TV, so it's left alone.
 func TestSaveTVMACInAReadOnlyConfig(t *testing.T) {

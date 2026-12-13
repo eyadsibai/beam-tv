@@ -728,6 +728,24 @@ print(json.dumps({{"entries": [{{"id": "aaaaaaaaaaa", "title": "Rain", "channel"
         # never in lgtv's arguments; and the Go beam never runs lgtv
         self.assertEqual(self.home.lgtv_runs(), [] if GO else ["ytsearch --on-tv --stdin"])
 
+    def test_on_the_tv_from_the_bash_beam(self):
+        # The bash beam has beam-core do it, with the search on its stdin, never an argument
+        ran, core = self.home.root / "beam-core-runs", self.home.beam_path.parent / "beam-core"
+        was = core.readlink()
+        core.unlink()
+        harness.core_shim(core, ran)
+        self.addCleanup(lambda: (core.unlink(), core.symlink_to(was)))
+        for tvs, env in ((None, {}), ((), {"LGTV_HOST": self.sim.host})):   # an LG TV, and none set up
+            with self.subTest(tvs=tvs):
+                if tvs is not None:
+                    self.home.tvs(*tvs, current=None)
+                self.sim.reset()
+                ran.unlink(missing_ok=True)
+                p = self.beam("youtube", "search", "--on-tv", "nature", "film", env={**self.FAST, **env}, impl="python")
+                self.assertEqual((p.returncode, p.stdout), (0, self.DONE), p.stderr)
+                self.assertEqual(self.sim.state()["youtube_search"], "nature film")
+                self.assertEqual(harness.asked(ran), ["tv ytsearch --on-tv --stdin"])
+
     def test_the_tv_named_first_and_the_search_on_stdin(self):
         self.run_ok("living", "youtube", "search", "--stdin", "--on-tv", input="مطر وثائقي\n".encode())
         self.assertEqual(self.sim.state()["youtube_search"], "مطر وثائقي")
@@ -882,7 +900,7 @@ class HandedBack(BeamTestCase):
         self.addCleanup(core.symlink_to, target)
         p = self.beam("vol")
         self.assertEqual((p.returncode, p.stdout), (1, b""))
-        self.assertRegex(p.stderr, rb"^beam: an LG TV's commands are in beam-core, which isn't installed beside "
+        self.assertRegex(p.stderr, rb"^beam: an LG, Samsung or HDMI-CEC TV's commands are in beam-core, which isn't installed beside "
                                    rb"\S+/beam; install Go and run \./install\.sh in the checkout, or install "
                                    rb"Beam's package\n\Z")
         self.assertEqual(self.home.lgtv_runs(), [])

@@ -102,6 +102,11 @@ class AppsAll(Case):
         self.assertEqual(json.loads(p.stdout)[0], {"id": "netflix", "title": "Netflix"})
         self.ok("apps", "--json", "--all", out=APPS_JSON)
 
+    def test_the_tvs_own_json(self):
+        # beam tv apps --json is the list itself, names as "name" (a Samsung's says "listed" too)
+        want = [{"id": a["id"], "name": a["title"]} for a in json.loads(APPS_JSON)]
+        self.ok("tv", "apps", "--json", out=(json.dumps(want) + "\n").encode())
+
     def test_refused(self):
         self.sim.set(errors={"ssap://com.webos.applicationManager/listLaunchPoints": "401 insufficient permissions"})
         for args in (("--all",), ("--all", "--json")):
@@ -124,19 +129,6 @@ class AppsAll(Case):
         for tv, kind in (("box", "dlna"), ("cc", "chromecast"), ("desk", "cec")):
             with self.subTest(tv=tv):
                 self.fails(tv, "apps", "--all", code=2, err=f"beam: the {tv} ({kind}) can't list its apps\n".encode())
-
-    def stub(self, tool, out):
-        lg.stub(self.home.bin / tool, f"import sys\nassert sys.argv[1:2] == ['apps']\n"
-                                      f"print({out!r} if sys.argv[2:] == ['--json'] else 'Netflix   netflix-id')\n")
-        self.addCleanup((self.home.bin / tool).unlink)
-
-    def test_a_samsung_tv_that_wont_list_its_apps(self):
-        # samsungtv's fallback (listed false) is the IDs Beam knows, not what's installed
-        self.stub("samsungtv", json.dumps({"listed": False, "apps": [{"id": "3201907018807", "name": "Netflix"}]}))
-        self.home.tvs(("living", f"lg {self.sim.host}"), ("sam", "samsung 127.0.0.9"))
-        for args in (("--all",), ("--all", "--json")):
-            with self.subTest(args=args):
-                self.fails("sam", "apps", *args, code=2, err=b"beam: the sam (samsung) can't list its apps\n")
 
     def test_plain_apps_is_still_the_favourites(self):
         p = self.beam("apps", "--json")

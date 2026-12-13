@@ -6,11 +6,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
-	"os"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
+
+	"github.com/eyadsibai/beam-tv/core/internal/shared/netdial"
 )
 
 // The namespaces: urn:x-cast:com.google.cast.<name>, and YouTube's own.
@@ -53,6 +56,13 @@ func (e TimeoutError) Error() string { return fmt.Sprintf("no answer in %v", e.A
 // Timeout makes it a net.Error-style timeout.
 func (e TimeoutError) Timeout() bool { return true }
 
+// NoStatusError is a device that Dial connected to, and that didn't say its status: it may
+// be busy, or starting, and answer later, unlike one that can't be connected to.
+type NoStatusError struct{ Err error }
+
+func (e NoStatusError) Error() string { return e.Err.Error() }
+func (e NoStatusError) Unwrap() error { return e.Err }
+
 // Payload is a message's JSON payload, as a map.
 type Payload = map[string]any
 
@@ -88,6 +98,10 @@ type Conn struct {
 	connected map[string]bool         // the destinations a CONNECT went to
 	receiver  *ReceiverStatus         // the latest RECEIVER_STATUS, nil until the first
 	media     map[string]*MediaStatus // by transport
+	following bool                    // Follow was asked for
+	followed  string                  // the app it last followed: its transport and session
+	refollow  time.Time               // when it last asked again for an app that closed
+	asking    bool                    // that it's about to ask again
 	lastHeard time.Time
 	err       error // why it closed, once it has
 
@@ -105,8 +119,8 @@ type Conn struct {
 func Dial(ctx context.Context, host string) (*Conn, error) {
 	ctx, cancel := context.WithTimeout(ctx, ConnectTimeout)
 	defer cancel()
-	d := tls.Dialer{Config: &tls.Config{InsecureSkipVerify: true, MinVersion: tls.VersionTLS12}}
-	raw, err := d.DialContext(ctx, "tcp", net.JoinHostPort(host, strconv.Itoa(CastPort)))
+	raw, err := netdial.DialTLS(ctx, "tcp", net.JoinHostPort(host, strconv.Itoa(CastPort)),
+		&tls.Config{InsecureSkipVerify: true, MinVersion: tls.VersionTLS12})
 	if err != nil {
 		return nil, err
 	}
@@ -116,7 +130,7 @@ func Dial(ctx context.Context, host string) (*Conn, error) {
 	// A device that refuses to say its status isn't connected to: nothing is known of it
 	if _, err := c.GetStatus(ctx); err != nil {
 		c.Close()
-		return nil, err
+		return nil, NoStatusError{err}
 	}
 	return c, nil
 }
@@ -169,9 +183,9 @@ func (c *Conn) write(dest, ns string, payload Payload) error {
 
 // send sends one message to dest, after a CONNECT when open is set and dest has had none.
 // Both go with nothing in between, so another message to dest can't overtake the CONNECT.
-// Waiting for its turn and writing end at ctx's deadline (and each write within the
-// request timeout). A write that didn't finish ends the connection: the rest of its frame
-// can't follow later.
+// ctx limits only the wait for its turn: once that has come, what it sends goes out whole,
+// each write within the connection's own request timeout, however little time ctx has left
+// (cutting a frame short would end the connection, and every other request on it).
 func (c *Conn) send(ctx context.Context, dest, ns string, payload Payload, open bool) error {
 	data, err := frame(dest, ns, payload)
 	if err != nil {
@@ -201,12 +215,12 @@ func (c *Conn) send(ctx context.Context, dest, ns string, payload Payload, open 
 			return err
 		}
 		if c.opening(dest) {
-			if err := c.put(ctx, hello); err != nil {
+			if err := c.put(hello); err != nil {
 				return err
 			}
 		}
 	}
-	return c.put(ctx, data)
+	return c.put(data)
 }
 
 // opening says whether dest still needs its CONNECT, and notes that it's getting it. Only
@@ -223,23 +237,24 @@ func (c *Conn) opening(dest string) bool {
 	return true
 }
 
-// put writes one frame, by ctx's deadline or within the request timeout.
-func (c *Conn) put(ctx context.Context, data []byte) error {
-	end := time.Now().Add(c.request)
-	dl, ok := ctx.Deadline()
-	callers := ok && dl.Before(end)
-	if callers {
-		end = dl
-	}
-	c.tls.SetWriteDeadline(end)
+// put writes one frame, within the request timeout. A write that fails ends the connection:
+// the rest of its frame can't follow later, and TLS takes no more writes after one that
+// timed out.
+func (c *Conn) put(data []byte) error {
+	c.tls.SetWriteDeadline(time.Now().Add(c.request))
 	if _, err := c.tls.Write(data); err != nil {
 		c.shut(err)
-		if callers && errors.Is(err, os.ErrDeadlineExceeded) {
-			return context.DeadlineExceeded
-		}
 		return c.closedErr()
 	}
 	return nil
+}
+
+// newID is the next requestId.
+func (c *Conn) newID() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.nextID++
+	return c.nextID
 }
 
 // Request sends payload to dest in namespace ns with the next requestId, and returns the
@@ -247,10 +262,7 @@ func (c *Conn) put(ctx context.Context, data []byte) error {
 // RequestTimeout at most (and for ctx): then a TimeoutError. A connection that closes
 // first is ErrClosed.
 func (c *Conn) Request(ctx context.Context, dest, ns string, payload Payload) (Payload, error) {
-	c.mu.Lock()
-	c.nextID++
-	id := c.nextID
-	c.mu.Unlock()
+	id := c.newID()
 	p := make(Payload, len(payload)+1)
 	for k, v := range payload {
 		p[k] = v
@@ -262,8 +274,9 @@ func (c *Conn) Request(ctx context.Context, dest, ns string, payload Payload) (P
 
 // Await waits up to wait (and for ctx) for a message match picks, after send (if any)
 // has sent what it answers: its payload. send gets a context that ends with the wait, for
-// Send. Not in time is a TimeoutError, a connection that closes first ErrClosed. With ctx
-// done already, nothing is sent.
+// Send (which still finishes a message it has begun to send). Not in time is a
+// TimeoutError, a connection that closes first ErrClosed. With ctx done already, nothing
+// is sent.
 func (c *Conn) Await(ctx context.Context, wait time.Duration, match func(Message, Payload) bool, send func(context.Context) error) (Payload, error) {
 	if dl, ok := ctx.Deadline(); ok && time.Until(dl) < wait {
 		wait = max(0, time.Until(dl).Round(time.Millisecond))
@@ -285,18 +298,25 @@ func (c *Conn) Await(ctx context.Context, wait time.Duration, match func(Message
 	c.waiters = append(c.waiters, w)
 	c.mu.Unlock()
 	defer c.drop(w)
+	var err error
 	if send != nil {
-		if err := send(ctx); err != nil {
-			return nil, ended(err)
+		err = ended(send(ctx))
+	}
+	if err == nil {
+		select {
+		case p := <-w.got:
+			return p, nil
+		case <-ctx.Done():
+			err = ended(ctx.Err())
+		case <-c.done:
+			err = c.closedErr()
 		}
 	}
 	select {
-	case p := <-w.got:
+	case p := <-w.got: // it came all the same, just before
 		return p, nil
-	case <-ctx.Done():
-		return nil, ended(ctx.Err())
-	case <-c.done:
-		return nil, c.closedErr()
+	default:
+		return nil, err
 	}
 }
 
@@ -314,13 +334,8 @@ func (c *Conn) drop(w *waiter) {
 // requestID is a payload's requestId, 0 when it has none (an update the device sent of
 // its own accord).
 func requestID(p Payload) int {
-	switch v := p["requestId"].(type) {
-	case float64:
-		return int(v)
-	case int:
-		return v
-	}
-	return 0
+	n, _ := number(p["requestId"])
+	return int(n.Value)
 }
 
 // read reads the device's messages until the connection ends.
@@ -341,13 +356,28 @@ func (c *Conn) read() {
 	}
 }
 
+// parsePayload is a message's JSON payload, its numbers as they were written (json.Number),
+// nil when it isn't an object.
+func parsePayload(text string) Payload {
+	d := json.NewDecoder(strings.NewReader(text))
+	d.UseNumber()
+	var p Payload
+	if err := d.Decode(&p); err != nil {
+		return nil
+	}
+	if _, err := d.Token(); err != io.EOF { // something after it
+		return nil
+	}
+	return p
+}
+
 // handle takes one message from the device.
 func (c *Conn) handle(m Message) {
 	if m.PayloadType != String {
 		return
 	}
-	var p Payload
-	if err := json.Unmarshal([]byte(m.Payload), &p); err != nil || p == nil {
+	p := parsePayload(m.Payload)
+	if p == nil {
 		return
 	}
 	switch m.Namespace {
@@ -364,22 +394,34 @@ func (c *Conn) handle(m Message) {
 			}
 			c.mu.Lock()
 			delete(c.connected, m.Source) // the app went: CONNECT again to reach its next one
+			delete(c.media, m.Source)
+			again := c.following && c.receiver != nil && c.receiver.TransportID == m.Source
 			c.mu.Unlock()
+			if again {
+				c.followAgain()
+			}
 		}
 		return
 	case NSReceiver:
 		if Type(p) == "RECEIVER_STATUS" {
 			st := parseReceiverStatus(p)
 			c.mu.Lock()
+			old := c.receiver
 			c.receiver = &st
+			// Another app, or the same one started again: what the last one said is over
+			if old != nil && (old.TransportID != st.TransportID || old.SessionID != st.SessionID) {
+				delete(c.connected, old.TransportID)
+				delete(c.media, old.TransportID)
+			}
 			c.mu.Unlock()
+			defer c.follow(st) // once whoever waits for this has it: follow sends
 		}
 	case NSMedia:
 		if Type(p) == "MEDIA_STATUS" {
 			c.mu.Lock()
 			ms := c.media[m.Source]
 			if ms == nil {
-				ms = &MediaStatus{}
+				ms = &MediaStatus{PlaybackRate: 1}
 				c.media[m.Source] = ms
 			}
 			ms.update(p)

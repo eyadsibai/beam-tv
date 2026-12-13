@@ -11,6 +11,7 @@ import json
 import os
 import pathlib
 import queue
+import re
 import struct
 import subprocess
 import sys
@@ -38,7 +39,8 @@ sys.path.insert(0, str(SHARE_DIR))
 import chromecast  # noqa: E402
 import discover  # noqa: E402
 os.environ["BEAM_NO_DISCOVERY"] = "1"  # nothing here, or run from here, looks for devices on the LAN
-# The bash beam runs beam-core tv for an LG TV: here, a stand-in that runs the lgtv stub on PATH
+# The bash beam runs beam-core tv for an LG or Samsung TV: here, a stand-in that runs the
+# lgtv or samsungtv stub on PATH
 STUB_CORE = str(pathlib.Path(__file__).resolve().parent / "stubs" / "beam-core")
 
 
@@ -860,6 +862,41 @@ class CastLinkTests(unittest.TestCase):
         with self.assertRaisesRegex(cast_mod.CastError, "uv"):
             cast_mod.CastLink("192.0.2.40", cmd=["/nonexistent/uv"])
 
+    def test_a_beam_core_that_doesnt_run_is_named(self):
+        core = pathlib.Path(self.tmp.name, "beam-core")
+        core.write_text("#!/nonexistent/interpreter\n")   # as one for another machine: exec fails
+        core.chmod(0o755)
+        with mock.patch.object(cast_mod, "CORE", str(core)), mock.patch.dict(os.environ), \
+             self.assertRaises(cast_mod.CastError) as e:
+            os.environ.pop("BEAM_NO_CORE", None)
+            cast_mod.CastLink("192.0.2.40")
+        self.assertIn("beam-core doesn't run here; rebuild it", str(e.exception))
+        self.assertNotIn("uv", str(e.exception).replace(str(core), ""))
+
+    def test_it_waits_longer_than_the_go_helper_may_take(self):
+        # or cast would end the helper mid-request, and its own error would never be said
+        core = ROOT / "core" / "internal"
+        def seconds(path, pattern):
+            return int(re.search(pattern + r" += (\d+) \* time\.Second", (core / path).read_text()).group(1))
+        request = seconds("shared/castv2/conn.go", r"\n\tRequestTimeout")
+        session = seconds("drivers/chromecast/driver.go", r"\nvar mediaWait")
+        loads = [int(n) for n in re.findall(r'\.call\("load", timeout=(\d+)', (BIN_DIR / "cast").read_text())]
+        self.assertEqual(len(loads), 2)
+        self.assertLess(2 * request, min(loads))   # the launch, all of it, then the load
+        self.assertLess(session + request, cast_mod.CAST_CONTROL_TIMEOUT)
+
+    def test_a_beam_core_without_the_helper_says_to_rebuild_it(self):
+        core = pathlib.Path(self.tmp.name, "beam-core")
+        for code, want in ((127, f"{core} is too old to cast to a Google Cast device; rebuild it"),   # no such tool
+                           (1, "the Cast device at 192.0.2.40 didn't answer")):
+            core.write_text(f"#!/bin/sh\nexit {code}\n")
+            core.chmod(0o755)
+            with self.subTest(code=code), mock.patch.object(cast_mod, "CORE", str(core)), \
+                 mock.patch.dict(os.environ), self.assertRaises(cast_mod.CastError) as e:
+                os.environ.pop("BEAM_NO_CORE", None)
+                cast_mod.CastLink("192.0.2.40")
+            self.assertTrue(str(e.exception).startswith(want), str(e.exception))
+
 
 class CastTimeoutTests(unittest.TestCase):
     def test_cast_waits_longer_than_the_helper_does(self):
@@ -1299,7 +1336,7 @@ class BeamChromecastTests(unittest.TestCase):
             (fake / tool).write_text(f'#!/bin/sh\necho "{tool} $*" >>"{self.log}"\n')
             (fake / tool).chmod(0o755)
         # This machine's own: no CEC adapter, no firewall, whatever is installed here
-        for tool, out in (("cec-client", ""), ("cectv", "echo '[]'"), ("ufw", ""), ("systemctl", "exit 3")):
+        for tool, out in (("cec-client", ""), ("ufw", ""), ("systemctl", "exit 3")):
             (fake / tool).write_text(f"#!/bin/sh\n{out}\n")
             (fake / tool).chmod(0o755)
         self.conf = root / "config" / "beam" / "config"
