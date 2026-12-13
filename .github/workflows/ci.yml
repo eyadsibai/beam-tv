@@ -115,6 +115,12 @@ jobs:
           test -L "$home/.local/share/beam/tvcommon.py"
           # gone: an LG, Samsung, Android or HDMI-CEC TV's commands are beam-core's (beam tv)
           for t in lgtv samsungtv androidtv cectv; do test ! -e "$home/.local/bin/$t" || exit 1; done
+          test -x .local/bin/beam-core  # built, so dlna runs the Go one
+          # uv reads a script's lock beside the path it runs: the locks are linked next to the scripts
+          test -L "$home/.local/share/beam/chromecast.py.lock"
+          test -L "$home/.local/share/beam/mpris.py.lock"
+          test -L "$home/.local/share/bash-completion/completions/cast"
+          test -L "$home/.config/fish/completions/beam.fish"
           # The plugin is a copy (omarchy plugin validate refuses symlinks), with the menu block
           plugin="$home/.config/omarchy/plugins/eyad.beam"
           test -f "$plugin/manifest.json"

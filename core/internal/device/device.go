@@ -274,7 +274,7 @@ type AddressPairer interface {
 // [address] runs PairWithCode with the address given ("" for the TV set up), which says
 // what it's doing on out, asks for the code there and reads it from in, and returns the
 // line to print after ("paired."). Its errors are said as they are. ctx ending (Ctrl-C)
-// ends it quietly with no error, as the tool it replaces did.
+// ends it with ctx's error, and beam then ends by the signal.
 type CodePairer interface {
 	PairWithCode(ctx context.Context, address string, in io.Reader, out io.Writer) (string, error)
 }
