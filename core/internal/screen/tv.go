@@ -279,10 +279,10 @@ func (s *Screen) tvOff(ctx context.Context) {
 }
 
 // leaveMoonlight puts back what the TV showed before the stream, unless it shows something
-// else by now.
-func (s *Screen) leaveMoonlight(ctx context.Context) {
+// else by now. It says whether that's settled: if not, the next off needs the notes.
+func (s *Screen) leaveMoonlight(ctx context.Context) bool {
 	if s.TV == nil {
-		return
+		return true
 	}
 	fg, app := s.onScreen(ctx, offPatience), noted(s.appFile())
 	switch {
@@ -291,10 +291,15 @@ func (s *Screen) leaveMoonlight(ctx context.Context) {
 			note(s.closedFile(), "yes")
 		}
 		s.tv(ctx, offPatience, s.TV.Close)
-	case fg == "" || fg == app || !s.waitsForMoonlight():
-		return
+	case fg == app || !s.waitsForMoonlight():
+		return ctx.Err() == nil // after a signal Moonlight may still be there
+	case fg == "":
+		if ctx.Err() == nil {
+			s.notBack(theApp)
+		}
+		return false
 	}
-	s.putBack(ctx, app, func(ctx context.Context) { s.goBack(ctx, app) })
+	return s.putBack(ctx, app, func(ctx context.Context) { s.goBack(ctx, app) }) && ctx.Err() == nil
 }
 
 // putBack does the TV's part of putting things back, also after a signal, with

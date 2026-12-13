@@ -445,8 +445,7 @@ func (s *Screen) startUsers(ctx context.Context, units []string) (failed []strin
 // off puts everything back. Once begun it's finished, signal or not: the TV, which may take
 // a while to answer, is let be then.
 func (s *Screen) off(ctx context.Context) error {
-	s.leaveMoonlight(ctx)
-	if ctx.Err() == nil { // else Moonlight may still be there, for the next off to leave
+	if s.leaveMoonlight(ctx) {
 		os.Remove(s.appFile())
 		os.Remove(s.closedFile())
 	}

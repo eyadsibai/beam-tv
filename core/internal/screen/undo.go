@@ -111,9 +111,13 @@ func (s *Screen) within(ctx context.Context, limit time.Duration, what string, d
 		return true
 	}
 	if ctx.Err() == nil && what != "" {
-		s.warn("couldn't put back %s: no answer in time (beam screen off tries again)", what)
+		s.notBack(what)
 	}
 	return false
+}
+
+func (s *Screen) notBack(what string) {
+	s.warn("couldn't put back %s: no answer in time (beam screen off tries again)", what)
 }
 
 // through does a step that must be done even if a signal comes: the program running then is

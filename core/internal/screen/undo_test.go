@@ -808,6 +808,28 @@ func TestANoteThatCantBeWritten(t *testing.T) {
 	}
 }
 
+// An off that the TV doesn't answer, after a switch that closed Moonlight and was killed: it's
+// said, and the next off puts the app back.
+func TestTheTVDoesntAnswerOff(t *testing.T) {
+	w, s, out := newWorld(t)
+	again(s).Run(context.Background(), []string{"on"})
+	w.app = "home"
+	if err := note(s.closedFile(), "yes"); err != nil {
+		t.Fatal(err)
+	}
+	const told = "tv-screen: couldn't put back what the TV showed: no answer in time (beam screen off tries again)\n"
+	for _, c := range []struct{ shows, says, then string }{{"", told, ""}, {"home", "", "netflix"}} {
+		out.Reset()
+		w.app = c.shows
+		if code := again(s).Run(context.Background(), []string{"off"}); code != 0 || out.String() != c.says+"wireless screen off\n" || w.app != c.then {
+			t.Errorf("the TV says %q: exit %d, then it shows %q: %s", c.shows, code, w.app, out)
+		}
+		if kept := exists(s.closedFile()) && noted(s.appFile()) == "netflix"; kept != (c.says != "") || len(w.mons) != 1 {
+			t.Errorf("the TV says %q: the notes are kept: %v; monitors %v", c.shows, kept, w.mons)
+		}
+	}
+}
+
 // After a signal a TV that never answers has a few seconds, no more.
 func TestTheTVNeverAnswersASignal(t *testing.T) {
 	w, s, out := newWorld(t)
