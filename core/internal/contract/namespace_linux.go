@@ -6,7 +6,9 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"path/filepath"
 	"runtime"
+	"slices"
 	"syscall"
 	"unsafe"
 )
@@ -16,7 +18,8 @@ import (
 // test binary starts itself again in new user, network and mount namespaces (as your own
 // user, not root, whom file permissions don't stop), sets them up, and starts itself once
 // more without the powers that took. The sockets of the host's name services are covered, as
-// a .local name asked of them would be looked up on the host's own network.
+// a .local name asked of them would be looked up on the host's own network; so are your
+// session's, and any HDMI-CEC adapter.
 //
 // Not every system allows it (a Nix or AUR build, Ubuntu's AppArmor): the run then goes on
 // with the checks in seal.go alone. With -v it says which. Where BEAM_TEST_OWN_NETWORK is
@@ -38,6 +41,9 @@ const (
 func runInNamespace() (code int, ran bool) {
 	stage := os.Getenv(stageVar)
 	os.Unsetenv(stageVar)
+	if sameNetwork() { // set by somebody else: there's no network of its own here
+		stage = ""
+	}
 	switch stage {
 	case "in":
 		fmt.Fprintln(os.Stderr, "contract: in a network of its own, with only loopback")
@@ -87,6 +93,25 @@ func runInNamespace() (code int, ran bool) {
 	return code, true
 }
 
+// sameNetwork is whether this process is in the network of the one that started it, which it
+// isn't once runInNamespace has given it its own. (That one's is often not ours to read then.)
+func sameNetwork() bool {
+	ours, err := os.Readlink("/proc/self/ns/net")
+	theirs, err2 := os.Readlink(fmt.Sprintf("/proc/%d/ns/net", os.Getppid()))
+	return err == nil && err2 == nil && ours == theirs
+}
+
+// covered are the paths a run mustn't reach: the sockets of the host's name services, and of
+// your desktop session, and HDMI-CEC adapters.
+func covered() []string {
+	adapters, _ := filepath.Glob("/dev/cec*")
+	usb, _ := filepath.Glob("/dev/ttyACM*")
+	return slices.Concat([]string{"/run/avahi-daemon", "/run/dbus", "/run/systemd/resolve", "/run/nscd", "/run/mdnsd",
+		sessionDir()}, adapters, usb)
+}
+
+func sessionDir() string { return fmt.Sprintf("/run/user/%d", os.Getuid()) }
+
 // withoutNamespace is runInNamespace's answer where there can be none: the tests run in this
 // process, or fail where they must have one.
 func withoutNamespace() (code int, ran bool) {
@@ -111,14 +136,27 @@ func enterNamespace() error {
 	if err := syscall.Mount("none", "/", "", syscall.MS_REC|syscall.MS_PRIVATE, ""); err != nil {
 		return fmt.Errorf("mount: %w", err)
 	}
-	for _, path := range []string{"/run/avahi-daemon", "/run/dbus", "/run/systemd/resolve", "/run/nscd", "/run/mdnsd"} {
+	self, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	here, err := os.Getwd()
+	if err != nil {
+		return err
+	}
+	for _, path := range []string{self, here, os.TempDir()} {
+		if inside(sessionDir(), path) {
+			return fmt.Errorf("%s is in %s, which would be covered", path, sessionDir())
+		}
+	}
+	for _, path := range covered() {
 		info, err := os.Stat(path)
 		if errors.Is(err, os.ErrNotExist) {
 			continue
 		}
 		if err == nil && info.IsDir() {
 			err = syscall.Mount("none", path, "tmpfs", 0, "")
-		} else if err == nil { // mDNSResponder's is a socket
+		} else if err == nil { // mDNSResponder's socket, an adapter
 			err = syscall.Mount("/dev/null", path, "", syscall.MS_BIND, "")
 		}
 		if err != nil {
@@ -130,10 +168,6 @@ func enterNamespace() error {
 	}
 	if _, _, e := syscall.RawSyscall6(syscall.SYS_PRCTL, prAmbient, clearAll, 0, 0, 0, 0); e != 0 {
 		return fmt.Errorf("prctl: %w", e)
-	}
-	self, err := os.Executable()
-	if err != nil {
-		return err
 	}
 	return syscall.Exec(self, os.Args, append(os.Environ(), stageVar+"=in"))
 }

@@ -121,6 +121,7 @@ func (tm *Terminal) WaitRaw() {
 // Type types keys.
 func (tm *Terminal) Type(keys string) {
 	tm.t.Helper()
+	tm.mayRead(keys)
 	if _, err := tm.master.WriteString(keys); err != nil {
 		tm.t.Fatal(err)
 	}

@@ -131,6 +131,9 @@ func Main(argv []string) int {
 		<-stop
 		log(Entry{Signal: int(syscall.SIGINT)})
 		fmt.Println("signal caught: 2 - exiting")
+		// The real one closes the adapter now. It has to be waited for: the next one can't
+		// open the adapter until then, and a test ends with none left
+		time.Sleep(100 * time.Millisecond)
 		os.Exit(0)
 	}()
 	log(Entry{Argv: argv, PID: os.Getpid()})

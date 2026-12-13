@@ -2,8 +2,11 @@ package contract
 
 import (
 	"errors"
+	"fmt"
 	"net"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"testing"
@@ -34,6 +37,16 @@ func TestNamespace(t *testing.T) {
 	if _, err := net.Dial("unix", "/run/dbus/system_bus_socket"); err == nil {
 		t.Error("the system's D-Bus answers")
 	}
+	adapters, _ := filepath.Glob("/dev/cec*")
+	for _, path := range append(adapters, "/run/dbus", fmt.Sprintf("/run/user/%d", os.Getuid())) {
+		if info, err := os.Stat(path); err != nil {
+			continue
+		} else if left, _ := os.ReadDir(path); info.IsDir() && len(left) > 0 {
+			t.Errorf("%s has %v in it", path, left)
+		} else if null, _ := os.Stat(os.DevNull); !info.IsDir() && !os.SameFile(info, null) {
+			t.Errorf("%s is the real one", path)
+		}
+	}
 	if os.Getuid() == 0 {
 		return // it was root's to begin with
 	}
@@ -50,6 +63,24 @@ func TestNamespace(t *testing.T) {
 	}
 	if _, err := os.ReadFile(file); !os.IsPermission(err) {
 		t.Errorf("a file nobody may read: %v", err)
+	}
+}
+
+// What says a run is in a network of its own isn't believed when it comes from outside: the
+// run sets one up as ever, or says it can't, and doesn't go on as if it had one.
+func TestNamespace_OnlySaidToBe(t *testing.T) {
+	ours, err := os.Readlink("/proc/self/ns/net")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, stage := range []string{"in", "enter"} {
+		cmd := exec.Command(run.self)
+		cmd.Args = []string{"which-network"}
+		cmd.Env = append(os.Environ(), stageVar+"="+stage, needVar+"=")
+		out, err := cmd.CombinedOutput()
+		if said := string(out); err != nil || strings.Contains(said, ours) != strings.Contains(said, "no network of its own") {
+			t.Errorf("%s: it ended with %v and said %q; this test is in %s", stage, err, out, ours)
+		}
 	}
 }
 

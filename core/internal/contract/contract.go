@@ -20,7 +20,7 @@
 //	BEAM_IMPL=python            the bash beam and its Python tools do it (BEAM_NO_CORE=1)
 //
 // beam-core is built once a run from this tree, as the releases are (CGO_ENABLED=0);
-// BEAM_CORE=/path/to/beam-core tests another. What a test needs and this machine lacks
+// BEAM_CORE=/path/to/beam-core tests another (with go test -count=1). What a test needs and this machine lacks
 // skips it, or fails it under BEAM_CONTRACT_STRICT=1 (CI).
 //
 // Nothing a test runs can reach you or your TVs: see seal.go and namespace_linux.go. Nothing
@@ -28,6 +28,7 @@
 package contract
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"io/fs"
@@ -71,11 +72,15 @@ func Main(m *testing.M, programs Programs) {
 	if code, ran := runInNamespace(); ran {
 		os.Exit(code)
 	}
-	if err := setUp(programs); err != nil {
+	flag.Parse()
+	err := mayBeCached(flag.CommandLine, os.Getenv("BEAM_CORE"))
+	if err == nil {
+		err = setUp(programs)
+	}
+	if err != nil {
 		fmt.Fprintln(os.Stderr, "contract:", err)
 		os.Exit(1)
 	}
-	flag.Parse()
 	setAtOnce(flag.CommandLine, os.Getenv("CI") != "")
 	code := m.Run()
 	run.watchdog.end()
@@ -179,6 +184,17 @@ func trackInputs() error {
 		}
 	}
 	return nil
+}
+
+// mayBeCached is an error when go test would reuse this run's result for another beam-core:
+// one outside core/ isn't among the files it looks at again (trackInputs), so its result
+// would stay "ok (cached)" whatever becomes of the file. go test asks for a list of those
+// files (-test.testlogfile) when it means to keep the result, which -count=1 stops.
+func mayBeCached(flags *flag.FlagSet, core string) error {
+	if list := flags.Lookup("test.testlogfile"); core == "" || list == nil || list.Value.String() == "" {
+		return nil
+	}
+	return errors.New("with BEAM_CORE, run go test with -count=1: it would go on saying ok (cached) for another beam-core there")
 }
 
 // InGo is whether the run tests the Go beam (BEAM_IMPL=go, the default).

@@ -188,7 +188,7 @@ func TestRemote_KeysFromTheTerminal(t *testing.T) {
 	want = append(want, press("09")...)
 	h.types(tm, "h", len(want))
 	// Idle for 3 s, it lets the adapter go; the next key opens it again
-	h.Until("the adapter to be let go", func() bool { return h.stopped() == 1 })
+	h.Within(10*time.Second, "the adapter to be let go", func() bool { return h.stopped() == 1 })
 	want = append(append(want, withSelf("volup")...), press("41")...)
 	h.types(tm, "+", len(want))
 	tm.Type("q")

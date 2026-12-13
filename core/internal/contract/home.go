@@ -168,8 +168,14 @@ func (h *Home) CoreRuns() []string {
 // Until waits for cond, up to 20 s: what says what for, if it never comes.
 func (h *Home) Until(what string, cond func() bool) {
 	h.t.Helper()
-	if !wait(20*time.Second, cond) {
-		h.t.Fatalf("waited 20s for %s", what)
+	h.Within(20*time.Second, what, cond)
+}
+
+// Within is Until for what must come sooner.
+func (h *Home) Within(limit time.Duration, what string, cond func() bool) {
+	h.t.Helper()
+	if !wait(limit, cond) {
+		h.t.Fatalf("waited %v for %s", limit, what)
 	}
 }
 

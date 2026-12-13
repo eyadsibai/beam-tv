@@ -24,7 +24,18 @@ import (
 )
 
 func TestMain(m *testing.M) {
-	Main(m, Programs{"killed-run": killedRun, "stand-in": func([]string) int { fmt.Println("the stand-in"); return 0 }})
+	Main(m, Programs{"killed-run": killedRun, "which-network": whichNetwork,
+		"stand-in": func([]string) int { fmt.Println("the stand-in"); return 0 }})
+}
+
+// whichNetwork is a test run that says which network it's in (Linux).
+func whichNetwork([]string) int {
+	if code, ran := runInNamespace(); ran {
+		return code
+	}
+	network, _ := os.Readlink("/proc/self/ns/net")
+	fmt.Println(network)
+	return 0
 }
 
 // recorder is a test whose failures are noted, not failures.
@@ -129,12 +140,63 @@ func TestAnUnsealedRunIsRefused(t *testing.T) {
 			h.File("config/beam/learned", "BEAM_TV_den='lg 192.0.2.7'\n", 0o600)
 			return h
 		}, "192.0.2.7 isn't a loopback address"},
+		"what beam keeps": {func(h *Home) *Home {
+			h.must(os.MkdirAll(h.Path("state/beam"), 0o700))
+			h.File("state/beam/learned", "BEAM_TV_den='lg tv'\n", 0o600)
+			return h
+		}, "state/beam/learned: tv isn't a loopback address"},
+		"its cache": {func(h *Home) *Home {
+			h.must(os.MkdirAll(h.Path("cache/beam"), 0o700))
+			h.File("cache/beam/tv", `{"host": "192.0.2.7"}`, 0o600)
+			return h
+		}, "192.0.2.7 isn't a loopback address"},
+		"a name in the config": {func(h *Home) *Home {
+			h.Config("BEAM_TV=den", `BEAM_TV_den="lg tv"`)
+			return h
+		}, "tv isn't a loopback address"},
+		"a speaker's name in the config": {func(h *Home) *Home {
+			h.Config("export BEAM_SPEAKER_den='heos speaker'")
+			return h
+		}, "speaker isn't a loopback address"},
+		"a Sonos's": {func(h *Home) *Home {
+			h.Config("BEAM_SONOS_den=arc")
+			return h
+		}, "arc isn't a loopback address"},
+		"a variable in the config": {func(h *Home) *Home {
+			h.Config("A=tv", `BEAM_TV_den="lg $A"`)
+			return h
+		}, "$A isn't a loopback address"},
+		"a number in the config": {func(h *Home) *Home {
+			h.Config(`BEAM_TV_den="lg 3232235777"`)
+			return h
+		}, "3232235777 isn't a loopback address"},
+		"a scene": {func(h *Home) *Home {
+			h.must(os.MkdirAll(h.Path("config/beam/scenes"), 0o700))
+			h.File("config/beam/scenes/movie", "beam -t lg:tv on\n", 0o600)
+			return h
+		}, "scenes/movie: tv isn't a loopback address"},
+		"a config that's a link": {func(h *Home) *Home {
+			h.must(os.WriteFile(filepath.Join(outside, "config"), []byte("BEAM_TV=den\n"), 0o600))
+			h.must(os.Symlink(filepath.Join(outside, "config"), h.Path("config/beam/config")))
+			return h
+		}, "is a link that leads out"},
+		"a name in the environment":   {func(h *Home) *Home { return h.With("LGTV_HOST=tv") }, "LGTV_HOST: tv isn't"},
+		"a TV in the environment":     {func(h *Home) *Home { return h.With("BEAM_TV_den=lg tv") }, "BEAM_TV_den: tv isn't"},
+		"a number in the environment": {func(h *Home) *Home { return h.With("CAST_HOST=10.1") }, "CAST_HOST: 10.1 isn't"},
+		"stdin":                       {func(h *Home) *Home { return h.Input("setup\n192.0.2.7\n") }, "stdin: 192.0.2.7 isn't"},
+		"a tool that's another": {func(h *Home) *Home {
+			bash, err := exec.LookPath("bash")
+			h.must(err)
+			h.must(os.Remove(h.Path("bin/jq")))
+			h.must(os.Symlink(bash, h.Path("bin/jq")))
+			return h
+		}, "neither the plain tool"},
 		"a real program": {func(h *Home) *Home {
 			ls, err := exec.LookPath("ls")
 			h.must(err)
 			h.must(os.Symlink(ls, h.Path("bin/systemctl")))
 			return h
-		}, "systemctl on the PATH is the real one"},
+		}, "neither the plain tool"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -155,11 +217,109 @@ func TestAnUnsealedRunIsRefused(t *testing.T) {
 			}
 		})
 	}
-	t.Run("an argument", func(t *testing.T) {
-		if said := failures(t, New(t), func(h *Home) { h.Beam("-t", "lg:192.0.2.7", "status") }); !strings.Contains(said, "wasn't run") {
-			t.Errorf("it said %q", said)
+	for _, arg := range []string{"lg:192.0.2.7", "lg:tv.local", "lg:fe80::1", "lg:tv", "tv.lan", "lg:3232235777", "3232235777",
+		"0xc0a80101", "10.1", "sonos:10.1"} {
+		t.Run("argument "+arg, func(t *testing.T) {
+			h := New(t)
+			for way, start := range map[string]func(h *Home){
+				"Beam":     func(h *Home) { h.Beam("-t", arg, "status") },
+				"Script":   func(h *Home) { h.Script("beam -t " + arg + " status") },
+				"Terminal": func(h *Home) { h.Terminal("-t", arg, "remote") },
+			} {
+				if said := failures(t, h, start); !strings.Contains(said, "wasn't run") {
+					t.Errorf("%s said %q", way, said)
+				}
+			}
+		})
+	}
+	t.Run("a script that changes the PATH", func(t *testing.T) {
+		for _, script := range []string{"PATH=/usr/bin beam status", "export PATH+=:/usr/bin", "env HOME=/ beam status", "BEAM_NO_DISCOVERY=0 beam"} {
+			if said := failures(t, New(t), func(h *Home) { h.Script(script) }); !strings.Contains(said, "wasn't run") {
+				t.Errorf("%s: it said %q", script, said)
+			}
 		}
 	})
+}
+
+// What's written to a run as it goes is checked too, though an address comes in parts.
+func TestWhatIsTypedIsChecked(t *testing.T) {
+	t.Parallel()
+	h := New(t)
+	for how, write := range map[string]func(h *Home){
+		"Write": func(h *Home) { p := h.Script("cat"); p.Write("a\n192"); p.Write(".0.2.7\n") },
+		"Type":  func(h *Home) { tm := h.Terminal("log"); tm.Type("192"); tm.Type(".0.2.7\r") },
+	} {
+		if said := failures(t, h, write); !strings.Contains(said, "wasn't sent") {
+			t.Errorf("%s: it said %q", how, said)
+		}
+	}
+}
+
+// A link from one place in the home to another is fine, and what's there is checked as well.
+func TestALinkInTheHome(t *testing.T) {
+	t.Parallel()
+	h := New(t)
+	h.File("kept", "BEAM_LOG_DEBUG=1\n", 0o600)
+	h.must(os.Symlink(h.Path("kept"), h.Path("config/beam/config")))
+	h.Script("exit 0").Wait().Want(0, "", "")
+	h.File("kept", "BEAM_TV_den='lg tv'\n", 0o600)
+	if said := failures(t, h, func(h *Home) { h.Script("exit 0") }); !strings.Contains(said, "tv isn't a loopback") {
+		t.Errorf("it said %q", said)
+	}
+}
+
+func TestSafeHost(t *testing.T) {
+	for host, ok := range map[string]bool{
+		"auto": true, "/dev/cec0": true, "127.0.0.1": true, "127.250.250.250:8001": true, "::1": true, "[::1]": true, "[::1]:80": true,
+		"::ffff:127.0.0.1": true,
+		"tv":               false, "localhost": false, "tv.local": false, "192.0.2.7": false, "192.0.2.7:80": false, "10.1": false, "3232235777": false,
+		"0xc0a80101": false, "0177.1": false, "fe80::1": false, "[fe80::1%eth0]:80": false, "0.0.0.0": false, "$HOST": false, "cec0": false,
+	} {
+		if err := safeHost(host); (err == nil) != ok {
+			t.Errorf("%q: %v", host, err)
+		}
+	}
+}
+
+func TestSafeSetting(t *testing.T) {
+	for setting, ok := range map[string]bool{
+		"BEAM_TV_den=lg 127.0.0.2 mac=02:00:00:00:00:01": true, "BEAM_TV_den=cec auto": true, "BEAM_TV_den=cec -x": true, "BEAM_TV=den": true,
+		"BEAM_TV_KIND=lg": true, "LGTV_HOST=": true, "BEAM_SPEAKER_den=heos 127.0.0.9": true, "CEC_STUB_VERSION=6.0.2": true,
+		"BEAM_TV_den=lg tv": false, "BEAM_SPEAKER_den=heos speaker": false, "BEAM_SONOS_den=arc": false, "BEAM_TV_HOST=tv": false,
+		"SONOS_HOST=arc": false,
+	} {
+		name, value, _ := strings.Cut(setting, "=")
+		if err := safeSetting(name, value); (err == nil) != ok {
+			t.Errorf("%s: %v", setting, err)
+		}
+	}
+}
+
+func TestNumeric(t *testing.T) {
+	for text, want := range map[string]string{
+		"3232235777": "192.168.1.1", "0xc0a80101": "192.168.1.1", "10.1": "10.0.0.1", "192.168.257": "192.168.1.1", "0300.0250.1.1": "192.168.1.1",
+		"127.1": "127.0.0.1",
+		"20":    "", "0.5": "", "": "", "a.b": "", "1.": "", "300.1": "", "4294967296": "", "1.2.3.4.5": "", "-1": "",
+	} {
+		ip, ok := numeric(text)
+		if got := ip.String(); ok != (want != "") || ok && got != want {
+			t.Errorf("%q: %s, %t", text, got, ok)
+		}
+	}
+}
+
+// A result with a beam-core from elsewhere isn't one for go test to keep.
+func TestMayBeCached(t *testing.T) {
+	for _, c := range []struct {
+		core, list string
+		ok         bool
+	}{{"", "", true}, {"", "/tmp/testlog.txt", true}, {"/x/beam-core", "", true}, {"/x/beam-core", "/tmp/testlog.txt", false}} {
+		flags := flag.NewFlagSet("", flag.PanicOnError)
+		flags.String("test.testlogfile", c.list, "")
+		if err := mayBeCached(flags, c.core); (err == nil) != c.ok {
+			t.Errorf("%+v: %v", c, err)
+		}
+	}
 }
 
 // What's on loopback, and what only looks like an address, is let through.
@@ -168,7 +328,8 @@ func TestOnlyLoopback(t *testing.T) {
 		"lg 127.250.250.250 mac=02:00:00:00:00:01 api_port=6466": true, "http://127.0.0.1:9": true, "::1": true, "[::1]:80": true,
 		"7.1.1": true, "/dev/cec0": true, "12:30:45": true, "~/.local/bin": true,
 		"lg 10.0.0.1": false, "heos:192.0.2.1:1255": false, "http://u@192.0.2.1/x": false, "a=0.0.0.0": false,
-		"::ffff:192.0.2.1": false, "fe80::1%eth0": false, "tv.local": false, "http://TV.LOCAL.:80/": false,
+		"::ffff:192.0.2.1": false, "fe80::1%eth0": false, "tv.local": false, "http://TV.LOCAL.:80/": false, "lg:tv.local": false,
+		"lg:fe80::1": false, "tv.lan:3000": false, "tv.home.arpa": false, "config.local/x": false, "02:00:00:00:00:01": true,
 	} {
 		if err := onlyLoopback(text); (err == nil) != ok {
 			t.Errorf("%q: %v", text, err)
@@ -245,8 +406,8 @@ func TestTerminal_LeftInAnotherState(t *testing.T) {
 			h := New(t)
 			stty, err := exec.LookPath("stty")
 			Need(t, err == nil, "needs stty")
-			h.must(os.Symlink(stty, h.Path("stty")))
-			h.File("install/bin/beam", "#!/bin/sh\nPATH=$PATH:$HOME\n"+c.script+"\n", 0o755)
+			h.must(os.Symlink(stty, h.Path("install/stty")))
+			h.File("install/bin/beam", "#!/bin/sh\nPATH=$PATH:$HOME/install\n"+c.script+"\n", 0o755)
 			tm := h.Terminal()
 			tm.WaitFor("ready")
 			tm.Wait()

@@ -12,7 +12,9 @@
 package cec
 
 import (
+	"fmt"
 	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -72,11 +74,26 @@ func newTV(t *testing.T, adapter string) *home {
 	h.Config("BEAM_TV=desk", `BEAM_TV_desk="cec `+adapter+`"`)
 	h.Home = h.With("CEC_STUB_LOG="+h.Path("cec.log"), "BEAM_TEST_CEC_WAIT="+wait)
 	t.Cleanup(func() {
+		// beam waits for the cec-client it stops, so none is there once beam has ended: not one
+		// that's about to go either, which the harness's own check would give a moment
+		for _, e := range h.log() {
+			if e.PID != 0 && isStandIn(e.PID) {
+				t.Errorf("a cec-client (pid %d) was left running", e.PID)
+			}
+		}
 		if slices.Contains(h.sent(), "q") {
 			t.Error("sent cec-client `q`, which may put the bus in standby")
 		}
 	})
 	return h
+}
+
+// isStandIn is whether pid is a cec-client of the stand-in's that still runs: its number may
+// be another's by now, and a zombie's command line is empty. (Linux: macOS has no HDMI-CEC.)
+func isStandIn(pid int) bool {
+	line, _ := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", pid))
+	name, _, _ := strings.Cut(string(line), "\x00")
+	return filepath.Base(name) == "cec-client"
 }
 
 func (h *home) log() []cecclient.Entry {

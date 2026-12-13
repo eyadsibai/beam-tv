@@ -31,6 +31,8 @@
           # go test compares the Python-compatible helpers with python3 itself, and runs the
           # bash beam (core/internal/contract), which needs jq
           nativeCheckInputs = [ python3 jq ];
+          # Without one of them its tests fail, rather than skip and leave the build green
+          env.BEAM_CONTRACT_STRICT = "1";
           __darwinAllowLocalNetworking = true;
           meta = {
             description = "Beam's Go core (dlna)";
