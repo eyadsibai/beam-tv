@@ -436,17 +436,12 @@ func (w readerGone) Write(p []byte) (int, error) {
 // late as that counts too, and one after it isn't caught.
 func untilSignal(ctx context.Context, sigs ...os.Signal) (context.Context, *catching) {
 	ctx, cancel := context.WithCancelCause(ctx)
-	c := &catching{ch: make(chan os.Signal, 1), sigs: sigs, cancel: cancel, ended: make(chan struct{}), read: make(chan struct{})}
+	c := &catching{ch: make(chan os.Signal, 1), cancel: cancel, ended: make(chan struct{}), read: make(chan struct{})}
 	notify(c.ch, sigs...)
 	go func() {
 		defer close(c.read)
 		select {
 		case sig := <-c.ch:
-			if ctx.Err() != nil { // told to stop before (gone), so this is the second
-				signal.Reset(sigs...)
-				syscall.Kill(os.Getpid(), sig.(syscall.Signal))
-				return
-			}
 			// Cancelled first: a second one then finds the command already told to stop
 			cancel(gotSignal{sig.(syscall.Signal)})
 			signal.Reset(sigs...)
@@ -464,7 +459,6 @@ func untilSignal(ctx context.Context, sigs ...os.Signal) (context.Context, *catc
 // catching is untilSignal's hold on its signals.
 type catching struct {
 	ch          chan os.Signal
-	sigs        []os.Signal
 	cancel      context.CancelCauseFunc
 	ended, read chan struct{} // closed: no more will come; all that came has been read
 	once        sync.Once
@@ -485,13 +479,11 @@ func (c *catching) stop() {
 	c.cancel(nil)
 }
 
-// gone ends the context as a SIGPIPE does: nobody reads beam's output now. It's the first
-// signal, so the next of those caught ends beam outright. cec-client, if it's still to get its
-// SIGINT by then, gets it from the kernel as beam ends (orphanSignal), and lets its adapter go.
-func (c *catching) gone() {
-	c.cancel(gotSignal{syscall.SIGPIPE})
-	signal.Reset(c.sigs...)
-}
+// gone ends the context as a SIGPIPE does: nobody reads beam's output now. It isn't one of
+// the signals counted: a Ctrl-C goes to a whole pipeline, so whoever read beam goes by the
+// very one that beam is about to get, and that one mustn't end beam before it has put the
+// terminal back and stopped cec-client. The one after it does.
+func (c *catching) gone() { c.cancel(gotSignal{syscall.SIGPIPE}) }
 
 // gotSignal is why untilSignal's context is done: a signal, not whoever made the context.
 type gotSignal struct{ sig syscall.Signal }

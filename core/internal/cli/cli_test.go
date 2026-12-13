@@ -702,8 +702,9 @@ func TestASecondCtrlCEndsBeamOutright(t *testing.T) {
 	endedBy(t, exited(), syscall.SIGINT)
 }
 
-// A reader that has gone counts as the first signal: the next one ends beam in its clean-up.
-func TestASignalOnceTheReaderHasGoneEndsBeamOutright(t *testing.T) {
+// One Ctrl-C goes to a whole pipeline: whoever read beam is gone, and beam gets it too, before
+// or after it has noticed. It mustn't end beam in its clean-up; the next one does.
+func TestTheSignalThatTookTheReader(t *testing.T) {
 	if os.Getenv("BEAM_TEST_SIGNAL_CHILD") == "1" {
 		r, w, err := os.Pipe()
 		if err != nil {
@@ -724,24 +725,31 @@ func TestASignalOnceTheReaderHasGoneEndsBeamOutright(t *testing.T) {
 		next, send, exited := signalChild(t)
 		next("cancelled")
 		send(sig)
+		select {
+		case err := <-exited():
+			t.Fatalf("the first %v ended it: %v", sig, err)
+		case <-time.After(300 * time.Millisecond):
+		}
+		send(sig)
 		endedBy(t, exited(), sig)
 	}
 }
 
-// A signal that comes between the reader going and the handlers being put back is a second one too.
-func TestASignalAsTheReaderGoes(t *testing.T) {
+// A remote or a pipe on an HDMI-CEC TV catches the signals twice over (stoppably, and its
+// own). One signal reaches both, so the inner one may see it once the outer has already ended
+// the context: it's still the first, and beam has its clean-up to do.
+func TestOneSignalCaughtTwice(t *testing.T) {
 	if os.Getenv("BEAM_TEST_SIGNAL_CHILD") == "1" {
-		ctx, catching := untilSignal(context.Background(), syscall.SIGTERM)
-		catching.cancel(gotSignal{syscall.SIGPIPE}) // gone, up to here
-		<-ctx.Done()
-		fmt.Println("cancelled")
-		time.Sleep(time.Minute)
+		outer, end := context.WithCancelCause(context.Background())
+		end(gotSignal{syscall.SIGTERM})
+		_, inner := untilSignal(outer, syscall.SIGTERM)
+		syscall.Kill(os.Getpid(), syscall.SIGTERM)
+		<-inner.read
+		fmt.Println("cleaned up")
 		os.Exit(0)
 	}
-	next, send, exited := signalChild(t)
-	next("cancelled")
-	send(syscall.SIGTERM)
-	endedBy(t, exited(), syscall.SIGTERM)
+	next, _, _ := signalChild(t)
+	next("cleaned up")
 }
 
 // signalChild runs this test again as a child process, with BEAM_TEST_SIGNAL_CHILD=1. next
