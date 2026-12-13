@@ -247,9 +247,7 @@ func TestDeclinedHandsTheRunBack(t *testing.T) {
 		{[]string{"nope", "vol"}, nil},
 		{[]string{"box", "pipe"}, nil}, // another kind of TV
 		{[]string{"remote"}, map[string]string{"BEAM_TV": "box"}},
-		{[]string{"den", "pipe"}, nil}, // a speaker linked
-		{[]string{"-t", "den", "remote"}, nil},
-		{[]string{"tv", "pipe"}, nil},
+		{[]string{"tv", "pipe"}, map[string]string{"BEAM_TV": "box"}},
 		{[]string{"box", "app", "netflix"}, nil}, // another kind of TV
 		{[]string{"-t", "box", "input"}, nil},
 		{[]string{"key", "up"}, map[string]string{"BEAM_TV": "box"}},
@@ -326,8 +324,10 @@ func TestTVCommandRouting(t *testing.T) {
 		{[]string{"-t", "den", "tv", "vol", "7"}, false, false},
 		{[]string{"den", "tv", "mute"}, false, false},
 		{[]string{"-t", "den", "vol", "7"}, false, false}, // beam vol: the speaker's
-		{[]string{"-t", "den", "status"}, true, false},    // status with a speaker: bash's
-		{[]string{"tv"}, false, false},                    // lgtv's help (opTVHelp)
+		{[]string{"-t", "den", "status"}, false, false},   // with the speaker's line
+		{[]string{"-t", "den", "status", "--json"}, false, false},
+		{[]string{"-t", "den", "pipe"}, false, false},
+		{[]string{"tv"}, false, false}, // lgtv's help (opTVHelp)
 		{[]string{"-t", "den", "tv"}, false, false},
 		{[]string{"tv", "off", "--in", "5"}, true, false}, // the sleep timer: bash's
 		{[]string{"-t", "den", "tv", "off", "--in", "5"}, true, false},
@@ -351,7 +351,8 @@ func TestTVCommandRouting(t *testing.T) {
 		{[]string{"-t", "hall", "tv", "mute"}, false, true},
 		{[]string{"-t", "hall", "tv", "status"}, false, true},
 		{[]string{"-t", "hall", "tv", "pipe"}, false, true},
-		{[]string{"-t", "hall", "status"}, true, true},
+		{[]string{"-t", "hall", "pipe"}, false, true},
+		{[]string{"-t", "hall", "status"}, false, true},
 		{[]string{"-t", "hall", "tv", "hdmi", "2"}, false, true},
 		// Samsung: samsungtv's, in Go, with a speaker linked too (the TV's own volume)
 		{[]string{"-t", "sam", "tv", "vol", "7"}, false, false},
@@ -369,7 +370,7 @@ func TestTVCommandRouting(t *testing.T) {
 		{[]string{"-t", "sal", "tv", "pipe"}, false, false},
 		{[]string{"-t", "sal", "pipe"}, false, false}, // Samsung hasn't one: said in Go, speaker or not
 		{[]string{"-t", "sal", "vol"}, false, false},  // the speaker's
-		{[]string{"-t", "sal", "status"}, true, false},
+		{[]string{"-t", "sal", "status"}, false, false},
 		// Google Cast: what chromecast_tv took, in Go, with a speaker linked too; the rest in bash
 		{[]string{"-t", "kit", "tv", "vol", "7"}, false, false},
 		{[]string{"-t", "nook", "tv", "vol", "7"}, false, false},
