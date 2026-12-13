@@ -45,6 +45,7 @@ POST /_sim/set takes a JSON object of changes:
   foreign: "load"|"app"    now: another sender loads something else in the session, or
                            another app takes over the device
   finish: true             now: the video playing ends (IDLE, FINISHED)
+  drop: true               now: it hangs up on every sender, and goes on listening
 
 GET /_sim/state returns the state and what was recorded: every message received
 ({"ns", "type", "dest"}, the namespace without its urn:x-cast:com.google.cast. prefix),
@@ -692,6 +693,10 @@ def http_handler(dev, cast, sim_endpoints):
                 dev.foreign(changes["foreign"])
             if changes.get("finish"):
                 dev.finish()
+            if changes.get("drop"):
+                with dev.lock:
+                    for c in list(dev.conns):
+                        c.close()
 
     return Handler
 

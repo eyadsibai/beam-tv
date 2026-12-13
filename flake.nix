@@ -88,7 +88,7 @@
               rm $lib/bin/tv-screen # Linux only (Hyprland, Sunshine)
             ''}
 
-            # androidtv and share/beam/chromecast.py (pychromecast, for Google Cast) are
+            # androidtv and share/beam/chromecast.py (Google Cast without beam-core) are
             # uv scripts: uv fetches their few Python libraries, at the versions in their
             # locks, the first time each runs. Point it at Nix's Python,
             # since the Pythons uv downloads don't run on NixOS.
@@ -105,7 +105,7 @@
                 --set-default UV_PYTHON ${python3}/bin/python3 \
                 --set-default UV_PYTHON_DOWNLOADS never
             done
-            # dlna and beam run beam-core when it's beside them (not a command of its own: $tools was listed before)
+            # dlna, cast and beam run beam-core when it's beside them (not a command of its own: $tools was listed before)
             ln -s ${beam-core}/bin/beam-core $lib/bin/beam-core
             # The bash and zsh completions read ../share/beam/tvcommon.py next to beam
             mkdir -p $out/share && ln -s $lib/share/beam $out/share/beam
