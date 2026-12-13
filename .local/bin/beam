@@ -144,7 +144,8 @@ SHARE="${SELF%/*}/../share/beam"
 # (status and app only without network debugging); vol, mute and unmute through a speaker of
 # any kind (Sonos, HEOS, MusicCast), for any TV, and that speaker's line in status; and beam
 # sonos. It hands the rest back with BEAM_CORE_DECLINED set: other kinds of TV, scenes,
-# setup. What's left of a speaker here goes to beam-core speaker (go_speaker).
+# setup. A speaker here (a scene's lines, status on another kind of TV) is beam-core's too
+# (core_speaker), with BEAM_NO_CORE=1 as without.
 # What this script does for an LG TV itself goes to beam-core too (lg_tv), so Beam needs
 # it. BEAM_NO_CORE=1 keeps whole commands here; the TV's half is still beam-core's.
 CORE="${BEAM_CORE_BIN:-${SELF%/*}/beam-core}"
@@ -210,11 +211,12 @@ elif [[ -z ${BEAM_NO_CORE:-} ]] && core_ready; then
   # exec'd, matching or not (the warning's been said): a signal to beam's pid reaches it
   if go_might_do "$@"; then BEAM_SCRIPT="$SELF" exec "$CORE" beam "$@"; fi
 fi
-NO_CORE="an LG TV's commands are in beam-core, which isn't installed beside $SELF; install Go and run ./install.sh in the checkout, or install Beam's package"
+NO_CORE="in beam-core, which isn't installed beside $SELF; install Go and run ./install.sh in the checkout, or install Beam's package"
+TV_NO_CORE="an LG TV's commands are $NO_CORE"
 # lg_tv <command>: beam tv <command> on the LG TV this script has worked out (BEAM_TV), in
 # beam-core: the TV's half of what this script does itself
 lg_tv() {
-  core_ready || die "$NO_CORE"
+  core_ready || die "$TV_NO_CORE"
   BEAM_SCRIPT="$SELF" "$CORE" tv "$@"
 }
 # ---------- the log: ~/.local/state/beam/beam.log (beam logs) ----------
@@ -703,33 +705,30 @@ case "${BEAM_TV_KIND:-lg}" in
   cec)       TV=cectv ;;
   *) echo "beam: TV '$BEAM_TV' has an unknown kind '$BEAM_TV_KIND' (lg, samsung, androidtv, chromecast, dlna or cec)" >&2; exit 1 ;;
 esac
+[[ -z $SONOS ]] || core_ready || true   # asked here too, for the speaker (core_speaker)
 SCENES="$BEAM_DIR/scenes"
 
-# soco-cli's `sonos` (for `beam sonos` commands sonos.py doesn't know), its output and errors
+# soco-cli's `sonos` (for `beam sonos` commands Beam doesn't have), its output and errors
 # without control characters: they carry what the speaker says, which mustn't reach the
 # terminal as escapes. Unbuffered, so a command that keeps printing (track_follow) still
 # shows each line as it comes through the pipe.
 sanitize() { tr -d '\000-\010\013-\037\177'; }
 sonos_safe() { { PYTHONUNBUFFERED=1 sonos "$@" 2>&1 1>&3 3>&- | sanitize >&2; } 3>&1 | sanitize; }
 
-# Whether beam-core drives the speakers (beam-core speaker): with BEAM_NO_CORE=1, or one that
-# isn't this beam's, sonos.py and speaker.py do, until they go (#99, part 5).
-go_speaker() { [[ -z ${BEAM_NO_CORE:-} ]] && core_ready && core_matches; }
-
-# The speaker linked to the TV (or picked by -s): a Sonos through sonos_cmd; Denon/Marantz
-# (HEOS) and Yamaha (MusicCast) through beam-core speaker, or speaker.py (go_speaker).
-#   speaker volume [N] | up | down | mute [on|off] | playback
+# core_speaker <command>: one command for the speaker linked to the TV (or picked by -s), in
+# beam-core: a Sonos, a Denon/Marantz (HEOS) or a Yamaha (MusicCast).
+core_speaker() {
+  core_ready || die "a speaker's commands are $NO_CORE"
+  "$CORE" speaker "$SPEAKER_KIND" "$SONOS" "$@"
+}
+#   speaker volume [N] | up | down | mute [on|off] | playback | status
 speaker() {
-  case "$SPEAKER_KIND" in
-    sonos)
-      case "$1" in
-        up)   sonos_cmd relative_volume 5 ;;
-        down) sonos_cmd relative_volume -5 ;;
-        *)    sonos_cmd "$@" ;;
-      esac ;;
-    heos|musiccast)
-      if go_speaker; then "$CORE" speaker "$SPEAKER_KIND" "$SONOS" "${SPEAKER_OPTS[@]}" "$@"
-      else "$PYTHON" -B "$SHARE/speaker.py" "$SPEAKER_KIND" "$SONOS" "${SPEAKER_OPTS[@]}" "$@"; fi ;;
+  case "$SPEAKER_KIND $1" in
+    "sonos up")        core_speaker relative_volume 5 ;;
+    "sonos down")      core_speaker relative_volume -5 ;;
+    "sonos "*)         core_speaker "$@" ;;
+    "heos "*|"musiccast "*)
+                       core_speaker "${SPEAKER_OPTS[@]}" "$@" ;;
     *) die "speaker ${BEAM_SONOS_NAME:-$SONOS} has an unknown kind '$SPEAKER_KIND' (sonos, heos or musiccast)" ;;
   esac
 }
@@ -1239,9 +1238,9 @@ status_json() {
   # up. Their failures are reported in the JSON; the files go with $tmp.
   { rc=0; BEAM_ERRFILE="$tmp/tv.err" "$TV" status >"$tmp/tv" 2>/dev/null || rc=$?; echo "$rc" >"$tmp/tv.rc"; } &
   if [[ -n $SONOS && $SPEAKER_KIND == sonos ]]; then
-    { BEAM_ERRFILE="$tmp/sonos.err" sonos_cmd status >"$tmp/sonos" 2>/dev/null || :; } &
+    { BEAM_ERRFILE="$tmp/sonos.err" speaker status >"$tmp/sonos" 2>/dev/null || :; } &
   elif [[ -n $SONOS && $SPEAKER_KIND == @(heos|musiccast) ]]; then
-    # One connection for all three (a HEOS speaker serves few at a time), as sonos.py's lines
+    # One connection for all three (a HEOS speaker serves few at a time), as the Sonos's lines
     { local st
       st="$(BEAM_ERRFILE="$tmp/speaker.err" speaker status 2>/dev/null)" || st='{}'
       jq -r '"volume \(.volume // "")", "mute \(if .muted == true then "on" elif .muted == false then "off" else "" end)",
@@ -1473,12 +1472,6 @@ devmode() {
   lg_tv devmode "$@"
 }
 
-# Beam's own Sonos client: sonos_cmd volume|relative_volume|mute|playback|status ...
-sonos_cmd() {
-  if go_speaker; then "$CORE" speaker sonos "$SONOS" "$@"
-  else "$PYTHON" -B "$SHARE/sonos.py" "$SONOS" "$@"; fi
-}
-
 # The chosen or linked speaker, else the only one there is. `beam sonos` needs a Sonos.
 require_speaker() {
   if [[ -z $SONOS ]]; then
@@ -1523,7 +1516,7 @@ main() {
              "$TV" status || log_tolerated
              "$PYTHON" -B "$SHARE/sleep.py" status | sed -n "s/^$BEAM_TV turns off in /sleep:   off in /p" || log_tolerated
              if [[ -n $SONOS && $SPEAKER_KIND == sonos ]]; then
-               spk="$(sonos_cmd status 2>/dev/null || log_tolerated)"
+               spk="$(speaker status 2>/dev/null)" || log_tolerated
                # muted, it says so, as for the other kinds of speaker below
                printf 'sonos:   volume %s%s, %s\n' "$(sed -n 's/^volume //p' <<<"$spk" | grep . || echo '?')" \
                  "$(grep -qx 'mute on' <<<"$spk" && echo ', muted')" \
@@ -1547,7 +1540,7 @@ main() {
     sonos)   require_sonos
              case "${1:-}" in
                "") die "usage: beam sonos volume [N] | relative_volume N | mute [on|off] | playback" ;;
-               volume|relative_volume|mute|playback) sonos_cmd "$@" ;;
+               volume|relative_volume|mute|playback) core_speaker "$@" ;;
                *) command -v sonos >/dev/null 2>&1 ||
                     die "beam sonos knows volume, relative_volume, mute and playback; for '${1:-}', install soco-cli"
                   sonos_safe "$SONOS" "$@" ;;

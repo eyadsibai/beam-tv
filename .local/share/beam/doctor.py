@@ -218,12 +218,12 @@ def core_state():
     return path, int(out) if p.returncode == 0 and out.isdigit() else 0, ""
 
 
-def check_core(r, tvs):
+def check_core(r, tvs, spk):
     """beam-core: there, runs, and from the same Beam as beam (the same API)."""
     path, api, why = core_state()
-    lg = any(t.get("kind") == "lg" for t in tvs.values())
+    needed = bool(spk) or any(t.get("kind") == "lg" for t in tvs.values())
     if api is None:
-        r.add("tools", FAIL if lg else WARN, "beam-core", f"{why}: {path}; an LG TV's commands are in it",
+        r.add("tools", FAIL if needed else WARN, "beam-core", f"{why}: {path}; an LG TV's and a speaker's commands are in it",
               f"install Go, then {REBUILD_CORE}")
         return
     want = wanted_api()
@@ -414,7 +414,7 @@ def check_tv(r, tv, answered):
 
 def speaker_port(sp):
     """The port to ask the speaker on: its port=, else its kind's. None when port= isn't
-    1-65535 (speaker.py refuses it too) or the kind is unknown: check_config says which."""
+    1-65535 (beam-core refuses it too) or the kind is unknown: check_config says which."""
     port = sp.get("port")
     if port is None or port == "":
         return SPEAKER_PORTS.get(sp.get("kind"))
@@ -670,8 +670,8 @@ def check_old_units(r):
 def doctor():
     r = Report()
     s, tvs, spk = check_config(r)
-    check_tools(r)  # Sonos speakers need no tool: Beam speaks their UPnP itself (sonos.py)
-    check_core(r, tvs)
+    check_tools(r)  # a speaker needs no tool: beam-core speaks to it itself
+    check_core(r, tvs, spk)
     if is_linux():
         check_old_units(r)
     answered = probe([(t["host"], p) for t in tvs.values() if t.get("host") for p in tv_ports(t) or ()]

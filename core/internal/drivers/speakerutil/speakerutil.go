@@ -132,7 +132,7 @@ func Printable(s string) string {
 
 var hostName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9.-]{0,252}$`)
 
-// CheckHost is host as speaker.py's check_host gives it: an IP address in its usual form,
+// CheckHost is host as speaker.py's check_host gave it: an IP address in its usual form,
 // or a plain host name. Anything else, which could change a URL or a command line, is an
 // ErrCantDo.
 func CheckHost(host string) (string, error) {
