@@ -105,6 +105,9 @@ func TestARemoteSessionIsTheLibrarys(t *testing.T) {
 	v.say(golden(t, "tv-ping"))
 	v.expect("client-ping-response")
 	v.say(golden(t, "tv-ime-key-inject-field"))
+	// (the library takes a message in as it comes; here the reader takes it in on its own
+	// goroutine, so the text's counters wait for it)
+	waitFor(t, "the field's counters", func() bool { return r.State().FieldCounter == 1 })
 
 	sends := []struct {
 		name string
