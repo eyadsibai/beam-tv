@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -38,8 +39,9 @@ func TestUUIDs(t *testing.T) {
 }
 
 // fakeLounge is YouTube's lounge for a test: it binds, takes setPlaylist, and says the
-// video it was told plays. Lounge points at it until the test ends.
-func fakeLounge(t *testing.T) *[]string {
+// video it was told plays. Lounge points at it until the test ends. It returns what it
+// was told so far, as a copy.
+func fakeLounge(t *testing.T) func() []string {
 	var told []string
 	var mu sync.Mutex
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -69,14 +71,18 @@ func fakeLounge(t *testing.T) *[]string {
 	old := Lounge
 	Lounge = srv.URL
 	t.Cleanup(func() { Lounge = old })
-	return &told
+	return func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.Clone(told)
+	}
 }
 
 func TestPlayOn(t *testing.T) {
 	told := fakeLounge(t)
 	ok, err := PlayOn("screen-1", "Beam", "dQw4w9WgXcQ", 0, time.Now().Add(5*time.Second), func() { t.Error("told twice") })
-	if !ok || err != nil || len(*told) != 1 || (*told)[0] != "dQw4w9WgXcQ" {
-		t.Errorf("PlayOn: %v %v, told %q", ok, err, *told)
+	if got := told(); !ok || err != nil || !slices.Equal(got, []string{"dQw4w9WgXcQ"}) {
+		t.Errorf("PlayOn: %v %v, told %q", ok, err, got)
 	}
 	// a lounge that isn't there: urllib's words, never the link
 	Lounge = "http://127.0.0.1:9/api/lounge"

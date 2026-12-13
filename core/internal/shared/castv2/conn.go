@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"os"
 	"strconv"
 	"sync"
 	"time"
@@ -77,7 +78,9 @@ type Conn struct {
 	host string
 	tls  net.Conn
 
-	wmu sync.Mutex // one frame written at a time
+	// Held while sending: one frame at a time, and a first message's CONNECT right before
+	// it. A channel, so that waiting for it ends with the caller's context.
+	sending chan struct{}
 
 	mu        sync.Mutex
 	nextID    int
@@ -107,19 +110,21 @@ func Dial(ctx context.Context, host string) (*Conn, error) {
 	if err != nil {
 		return nil, err
 	}
-	c := &Conn{host: host, tls: raw, connected: map[string]bool{}, media: map[string]*MediaStatus{},
-		lastHeard: time.Now(), done: make(chan struct{}), request: RequestTimeout, heartbeat: Heartbeat, silence: Silence}
+	c := newConn(host, raw)
 	go c.read()
 	go c.beat()
-	if err := c.connectTo(Platform); err != nil {
-		c.Close()
-		return nil, err
-	}
-	if _, err := c.Request(ctx, Platform, NSReceiver, Payload{"type": "GET_STATUS"}); err != nil {
+	// A device that refuses to say its status isn't connected to: nothing is known of it
+	if _, err := c.GetStatus(ctx); err != nil {
 		c.Close()
 		return nil, err
 	}
 	return c, nil
+}
+
+func newConn(host string, raw net.Conn) *Conn {
+	return &Conn{host: host, tls: raw, sending: make(chan struct{}, 1), connected: map[string]bool{},
+		media: map[string]*MediaStatus{}, lastHeard: time.Now(), done: make(chan struct{}),
+		request: RequestTimeout, heartbeat: Heartbeat, silence: Silence}
 }
 
 // Host is the device's address, as dialled.
@@ -142,26 +147,46 @@ func connectMessage() Payload {
 			"platform": 4, "systemVersion": "Macintosh; Intel Mac OS X10_10_3", "connectionType": 1}}
 }
 
-// connectTo opens the virtual connection to dest, once.
-func (c *Conn) connectTo(dest string) error {
-	c.mu.Lock()
-	if c.connected[dest] {
-		c.mu.Unlock()
-		return nil
+// frame is one message to dest as it goes on the wire, the payload as JSON.
+func frame(dest, ns string, payload Payload) ([]byte, error) {
+	text, err := json.Marshal(payload)
+	if err != nil {
+		return nil, err
 	}
-	c.connected[dest] = true
-	c.mu.Unlock()
-	return c.write(dest, NSConnection, connectMessage())
+	return Message{Source: Sender, Dest: dest, Namespace: ns, Payload: string(text)}.Frame()
 }
 
-// write sends one message to dest, the payload as JSON.
+// Send sends payload to dest in namespace ns, opening the virtual connection to dest
+// first, without waiting for an answer. Nothing is sent once ctx is done: its error.
+func (c *Conn) Send(ctx context.Context, dest, ns string, payload Payload) error {
+	return c.send(ctx, dest, ns, payload, true)
+}
+
+// write sends one message to dest as it is, with no virtual connection opened for it.
 func (c *Conn) write(dest, ns string, payload Payload) error {
-	text, err := json.Marshal(payload)
+	return c.send(context.Background(), dest, ns, payload, false)
+}
+
+// send sends one message to dest, after a CONNECT when open is set and dest has had none.
+// Both go with nothing in between, so another message to dest can't overtake the CONNECT.
+// Waiting for its turn and writing end at ctx's deadline (and each write within the
+// request timeout). A write that didn't finish ends the connection: the rest of its frame
+// can't follow later.
+func (c *Conn) send(ctx context.Context, dest, ns string, payload Payload, open bool) error {
+	data, err := frame(dest, ns, payload)
 	if err != nil {
 		return err
 	}
-	frame, err := Message{Source: Sender, Dest: dest, Namespace: ns, Payload: string(text)}.Frame()
-	if err != nil {
+	select {
+	case c.sending <- struct{}{}:
+		defer func() { <-c.sending }()
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-c.done:
+		return c.closedErr()
+	}
+	// Its turn may have come together with either of these
+	if err := ctx.Err(); err != nil {
 		return err
 	}
 	select {
@@ -169,23 +194,49 @@ func (c *Conn) write(dest, ns string, payload Payload) error {
 		return c.closedErr()
 	default:
 	}
-	c.wmu.Lock()
-	defer c.wmu.Unlock()
-	c.tls.SetWriteDeadline(time.Now().Add(c.request))
-	if _, err := c.tls.Write(frame); err != nil {
+	if open && c.opening(dest) {
+		hello, err := frame(dest, NSConnection, connectMessage())
+		if err == nil {
+			err = c.put(ctx, hello)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return c.put(ctx, data)
+}
+
+// opening says whether dest still needs its CONNECT, and notes that it's getting it. Only
+// the sender whose turn it is asks, so nobody sends to dest on the strength of the note
+// before the CONNECT is out. It's noted before, not after, for an app's CLOSE that comes
+// right after the CONNECT to take it away again (handle).
+func (c *Conn) opening(dest string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.connected[dest] {
+		return false
+	}
+	c.connected[dest] = true
+	return true
+}
+
+// put writes one frame, by ctx's deadline or within the request timeout.
+func (c *Conn) put(ctx context.Context, data []byte) error {
+	end := time.Now().Add(c.request)
+	dl, ok := ctx.Deadline()
+	callers := ok && dl.Before(end)
+	if callers {
+		end = dl
+	}
+	c.tls.SetWriteDeadline(end)
+	if _, err := c.tls.Write(data); err != nil {
 		c.shut(err)
+		if callers && errors.Is(err, os.ErrDeadlineExceeded) {
+			return context.DeadlineExceeded
+		}
 		return c.closedErr()
 	}
 	return nil
-}
-
-// Send sends payload to dest in namespace ns, opening the virtual connection to dest
-// first, without waiting for an answer.
-func (c *Conn) Send(dest, ns string, payload Payload) error {
-	if err := c.connectTo(dest); err != nil {
-		return err
-	}
-	return c.write(dest, ns, payload)
 }
 
 // Request sends payload to dest in namespace ns with the next requestId, and returns the
@@ -202,43 +253,45 @@ func (c *Conn) Request(ctx context.Context, dest, ns string, payload Payload) (P
 		p[k] = v
 	}
 	p["requestId"] = id
-	return c.await(ctx, c.request, func(_ Message, got Payload) bool { return requestID(got) == id },
-		func() error { return c.Send(dest, ns, p) })
+	return c.Await(ctx, c.request, func(_ Message, got Payload) bool { return requestID(got) == id },
+		func(ctx context.Context) error { return c.Send(ctx, dest, ns, p) })
 }
 
 // Await waits up to wait (and for ctx) for a message match picks, after send (if any)
-// has sent what it answers: its payload. Not in time is a TimeoutError, a connection that
-// closes first ErrClosed.
-func (c *Conn) Await(ctx context.Context, wait time.Duration, match func(Message, Payload) bool, send func() error) (Payload, error) {
-	return c.await(ctx, wait, match, send)
-}
-
-func (c *Conn) await(ctx context.Context, wait time.Duration, match func(Message, Payload) bool, send func() error) (Payload, error) {
+// has sent what it answers: its payload. send gets a context that ends with the wait, for
+// Send. Not in time is a TimeoutError, a connection that closes first ErrClosed. With ctx
+// done already, nothing is sent.
+func (c *Conn) Await(ctx context.Context, wait time.Duration, match func(Message, Payload) bool, send func(context.Context) error) (Payload, error) {
+	if dl, ok := ctx.Deadline(); ok && time.Until(dl) < wait {
+		wait = max(0, time.Until(dl).Round(time.Millisecond))
+	}
+	ctx, cancel := context.WithTimeout(ctx, wait)
+	defer cancel()
+	ended := func(err error) error {
+		if errors.Is(err, context.DeadlineExceeded) {
+			return TimeoutError{wait}
+		}
+		return err
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, ended(err)
+	}
+	// Waiting from before it's sent: a fast answer isn't missed
 	w := &waiter{match: match, got: make(chan Payload, 1)}
 	c.mu.Lock()
 	c.waiters = append(c.waiters, w)
 	c.mu.Unlock()
 	defer c.drop(w)
 	if send != nil {
-		if err := send(); err != nil {
-			return nil, err
+		if err := send(ctx); err != nil {
+			return nil, ended(err)
 		}
 	}
-	if dl, ok := ctx.Deadline(); ok && time.Until(dl) < wait {
-		wait = max(0, time.Until(dl).Round(time.Millisecond))
-	}
-	timer := time.NewTimer(wait)
-	defer timer.Stop()
 	select {
 	case p := <-w.got:
 		return p, nil
-	case <-timer.C:
-		return nil, TimeoutError{wait}
 	case <-ctx.Done():
-		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			return nil, TimeoutError{wait}
-		}
-		return nil, ctx.Err()
+		return nil, ended(ctx.Err())
 	case <-c.done:
 		return nil, c.closedErr()
 	}

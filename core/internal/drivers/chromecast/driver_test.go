@@ -255,8 +255,9 @@ func TestCant(t *testing.T) {
 }
 
 // fakeLounge is YouTube's lounge as casttube used it: a token, a bind (RID 0), then
-// setPlaylist (RID 1); or, with down, failing every request. It notes what it was told.
-func fakeLounge(t *testing.T, down bool) *[]string {
+// setPlaylist (RID 1); or, with down, failing every request. It returns what it was told
+// so far, as a copy.
+func fakeLounge(t *testing.T, down bool) func() []string {
 	var mu sync.Mutex
 	var told []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -286,7 +287,11 @@ func fakeLounge(t *testing.T, down bool) *[]string {
 	old := youtube.Lounge
 	youtube.Lounge = srv.URL
 	t.Cleanup(func() { youtube.Lounge = old })
-	return &told
+	return func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.Clone(told)
+	}
 }
 
 func TestYouTube(t *testing.T) {
@@ -295,9 +300,12 @@ func TestYouTube(t *testing.T) {
 	if err := drv.PlayYouTube(context.Background(), "https://youtu.be/dQw4w9WgXcQ?t=42", nil); err != nil {
 		t.Fatal(err)
 	}
-	if d.App != castv2.YouTubeApp || !slices.Equal(*told, []string{"screen test-screen-1",
+	d.Mu.Lock()
+	app := d.App
+	d.Mu.Unlock()
+	if app != castv2.YouTubeApp || !slices.Equal(told(), []string{"screen test-screen-1",
 		"bind Beam android-phone-13.14.55", "setPlaylist dQw4w9WgXcQ -1"}) {
-		t.Errorf("app %s, told %q", d.App, *told)
+		t.Errorf("app %s, told %q", app, told())
 	}
 	if got := d.Types("urn:x-cast:com.google.youtube.mdx"); !slices.Equal(got, []string{"getMdxSessionStatus"}) {
 		t.Errorf("mdx: %v", got)
@@ -331,5 +339,30 @@ func TestYouTube(t *testing.T) {
 	if err := drv.PlayYouTube(context.Background(), "notalink", nil); err == nil ||
 		!regexp.MustCompile(`^can't find a YouTube video id`).MatchString(err.Error()) || len(d.Received()) != before {
 		t.Errorf("bad link: %v", err)
+	}
+}
+
+// A device's refusal is said in Beam's words: its reason is its own text, whatever is in it.
+func TestRefusalReasonIsntSaid(t *testing.T) {
+	d, drv := fakeDevice(t)
+	fakeLounge(t, false)
+	s := connect(t, drv)
+	const reason = "see http://192.0.2.7/?token=abc"
+	d.Mu.Lock()
+	d.Deny = map[string]string{"LAUNCH": reason, "SET_VOLUME": reason}
+	d.Mu.Unlock()
+	for want, err := range map[string]error{
+		"the YouTube app didn't take the video (the device refused it)":    drv.PlayYouTube(context.Background(), "dQw4w9WgXcQ", nil),
+		"the Cast device didn't change its volume (the device refused it)": s.SetVolume(context.Background(), device.VolumeChange{To: 9}),
+		"the Cast device didn't mute (the device refused it)":              s.Mute(context.Background(), true),
+	} {
+		if err == nil || err.Error() != want || !errors.Is(err, device.ErrRefused) {
+			t.Errorf("%v, want %s", err, want)
+		}
+		for e := err; e != nil; e = errors.Unwrap(e) {
+			if strings.Contains(e.Error(), "token") {
+				t.Errorf("the reason is in %T", e)
+			}
+		}
 	}
 }

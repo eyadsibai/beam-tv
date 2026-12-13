@@ -4,7 +4,10 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -86,5 +89,177 @@ func TestForm(t *testing.T) {
 	}
 	if f[3] != "x&y" {
 		t.Error("With changed the form it was called on")
+	}
+}
+
+// hops is a server that redirects /<code> to wherever its "to" is, and answers "ok" to
+// anything else. It notes each request: its method, path and body, and any secret in it.
+type hops struct {
+	*httptest.Server
+	mu  sync.Mutex
+	to  string
+	got []string
+}
+
+const secret = "s3cret"
+
+func newHops(t *testing.T) *hops {
+	h := &hops{}
+	h.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.ParseForm()
+		said := r.Method + " " + r.URL.Path
+		if len(r.PostForm) > 0 {
+			said += " body"
+		}
+		if r.Header.Get("X-Token") != "" || strings.Contains(r.URL.RawQuery, secret) {
+			said += " secret"
+		}
+		if r.Header.Get("Referer") != "" {
+			said += " referer"
+		}
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		h.got = append(h.got, said)
+		code := map[string]int{"/301": 301, "/302": 302, "/303": 303, "/307": 307, "/308": 308}[r.URL.Path]
+		if code == 0 {
+			w.Write([]byte("ok"))
+			return
+		}
+		w.Header().Set("Location", h.to)
+		w.WriteHeader(code)
+	}))
+	t.Cleanup(h.Close)
+	return h
+}
+
+func (h *hops) take() []string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	got := h.got
+	h.got = nil
+	return got
+}
+
+func (h *hops) send(to string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.to = to
+}
+
+// Redirects within an origin are urllib's: a GET follows any, a POST 301 to 303 as a GET
+// without its body, and never 307 or 308 (the body would go twice). No Referer.
+func TestRedirects(t *testing.T) {
+	h := newHops(t)
+	h.send("/end")
+	for _, c := range []struct {
+		data []byte
+		path string
+		want []string
+		err  string
+	}{
+		{nil, "/301", []string{"GET /301", "GET /end"}, ""},
+		{nil, "/307", []string{"GET /307", "GET /end"}, ""},
+		{nil, "/308", []string{"GET /308", "GET /end"}, ""},
+		{[]byte("a=1"), "/302", []string{"POST /302 body", "GET /end"}, ""},
+		{[]byte("a=1"), "/303", []string{"POST /303 body", "GET /end"}, ""},
+		{[]byte("a=1"), "/307", []string{"POST /307 body"}, "HTTP Error 307: Temporary Redirect"},
+		{[]byte("a=1"), "/308", []string{"POST /308 body"}, "HTTP Error 308: Permanent Redirect"},
+		{[]byte{}, "/307", []string{"POST /307"}, "HTTP Error 307: Temporary Redirect"},
+	} {
+		text, err := Text(h.URL+c.path, c.data, nil, 5*time.Second)
+		if c.err == "" && (err != nil || text != "ok") || c.err != "" && (err == nil || err.Error() != c.err) {
+			t.Errorf("%s: %q %v", c.want[0], text, err)
+		}
+		if got := h.take(); !slices.Equal(got, c.want) {
+			t.Errorf("asked %q, want %q", got, c.want)
+		}
+	}
+	// a token still goes along within the origin, as urllib's headers did
+	if _, err := Text(h.URL+"/302?t="+secret, nil, map[string]string{"X-Token": secret}, 5*time.Second); err != nil {
+		t.Error(err)
+	}
+	if got := h.take(); !slices.Equal(got, []string{"GET /302 secret", "GET /end secret"}) {
+		t.Errorf("within the origin: %q", got)
+	}
+	// another method follows none (urllib's HTTPError)
+	req, _ := http.NewRequest("DELETE", h.URL+"/302", nil)
+	resp, err := Client(5 * time.Second).Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if err := StatusError(resp); err == nil || err.Error() != "HTTP Error 302: Found" {
+		t.Errorf("DELETE: %v", err)
+	}
+	// a loop ends
+	h.send("/302")
+	if _, err := Text(h.URL+"/302", nil, nil, 5*time.Second); err == nil || strings.Contains(err.Error(), h.URL) {
+		t.Errorf("a loop: %v", err)
+	}
+}
+
+// Nothing a request carries reaches another origin: not its headers, its query (in a
+// Referer, or repeated in the redirect's link) or its body's answer.
+func TestRedirectsKeepSecretsHome(t *testing.T) {
+	home, away := newHops(t), newHops(t)
+	for name, c := range map[string]struct {
+		query string
+		data  []byte
+		head  map[string]string
+		to    string
+	}{
+		"a token header":           {head: map[string]string{"X-Token": secret}, to: "/end"},
+		"a query, in the Referer":  {query: "?sessionToken=" + secret, to: "/end"},
+		"a query, in the new link": {query: "?sessionToken=" + secret, to: "/end?sessionToken=" + secret},
+		"a body":                   {data: []byte("screen_ids=" + secret), to: "/end?screen_ids=" + secret},
+	} {
+		home.send(away.URL + c.to)
+		_, err := Text(home.URL+"/302"+c.query, c.data, c.head, 5*time.Second)
+		if err == nil || err.Error() != "HTTP Error 302: Found" {
+			t.Errorf("%s: %v", name, err)
+		}
+		if got := away.take(); len(got) != 0 {
+			t.Errorf("%s: the other origin got %q", name, got)
+		}
+	}
+	// nor after a hop at home
+	both := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/first" {
+			http.Redirect(w, r, "/second", http.StatusFound)
+			return
+		}
+		http.Redirect(w, r, away.URL+"/end", http.StatusFound)
+	}))
+	defer both.Close()
+	if _, err := Text(both.URL+"/first?sessionToken="+secret, nil, nil, 5*time.Second); err == nil || len(away.take()) != 0 {
+		t.Errorf("after a hop: %v", err)
+	}
+	// with nothing to carry, another origin is followed, as urllib did
+	home.send(away.URL + "/end")
+	if text, err := Text(home.URL+"/302", nil, map[string]string{"Origin": "https://www.youtube.com"}, 5*time.Second); err != nil || text != "ok" {
+		t.Errorf("nothing carried: %q %v", text, err)
+	}
+	if got := away.take(); !slices.Equal(got, []string{"GET /end"}) {
+		t.Errorf("nothing carried: %q", got)
+	}
+}
+
+func TestOrigin(t *testing.T) {
+	of := func(s string) string {
+		u, err := url.Parse(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return origin(u)
+	}
+	for _, s := range []string{"https://a.test:443/y?z", "HTTPS://A.test"} {
+		if of(s) != of("https://a.test/x") {
+			t.Errorf("%s is another origin: %s", s, of(s))
+		}
+	}
+	for _, s := range []string{"http://a.test/x", "https://b.test/x", "https://a.test:8443/x", "https://a.test:80/"} {
+		if of(s) == of("https://a.test/x") {
+			t.Errorf("%s is the same origin", s)
+		}
 	}
 }

@@ -59,10 +59,11 @@ func (c deadlineConn) Write(b []byte) (int, error) {
 }
 
 // Client is an HTTP client whose timeout is per operation, as a Python socket's is. It
-// takes the proxy from the environment, as urllib does.
+// takes the proxy from the environment, as urllib does, and follows the redirects urllib
+// does, except that nothing a request carries goes to another origin (redirect).
 func Client(timeout time.Duration) *http.Client {
 	dialer := &net.Dialer{Timeout: timeout}
-	return &http.Client{Transport: &http.Transport{
+	return &http.Client{CheckRedirect: redirect, Transport: &http.Transport{
 		Proxy: http.ProxyFromEnvironment,
 		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
 			c, err := dialer.DialContext(ctx, network, addr)
@@ -74,6 +75,66 @@ func Client(timeout time.Duration) *http.Client {
 		TLSHandshakeTimeout: timeout,
 		DisableKeepAlives:   true,
 	}}
+}
+
+// redirect is whether to follow a redirect to req, the requests so far being via. One that
+// isn't followed is the answer itself, so StatusError makes it urllib's "HTTP Error 302:
+// Found".
+//
+// As urllib (HTTPRedirectHandler): a GET or HEAD follows any, a POST only 301, 302 and 303
+// (as a GET with no body), another method none; and no Referer, which Go would set to the
+// link before, its query included.
+//
+// Stricter than urllib, which sent a request's headers wherever it was told to go: a
+// request that carried anything of its own (a query, a body, a header that isn't one of
+// the ordinary ones) is only followed within its origin. Any of them may hold a secret (a
+// lounge token, Developer Mode's sessionToken), and a redirect's link may repeat it.
+func redirect(req *http.Request, via []*http.Request) error {
+	req.Header.Del("Referer")
+	last := via[len(via)-1]
+	switch req.Response.StatusCode {
+	case http.StatusTemporaryRedirect, http.StatusPermanentRedirect:
+		if last.Method != http.MethodGet && last.Method != http.MethodHead {
+			return http.ErrUseLastResponse
+		}
+	default:
+		if last.Method != http.MethodGet && last.Method != http.MethodHead && last.Method != http.MethodPost {
+			return http.ErrUseLastResponse
+		}
+	}
+	for _, r := range via {
+		if carries(r) && origin(r.URL) != origin(req.URL) {
+			return http.ErrUseLastResponse
+		}
+	}
+	if len(via) >= 10 {
+		return errors.New("stopped after 10 redirects")
+	}
+	return nil
+}
+
+// carries says whether r has anything of its caller's in it but its path.
+func carries(r *http.Request) bool {
+	if r.URL.RawQuery != "" || r.URL.User != nil || r.ContentLength != 0 {
+		return true
+	}
+	for k := range r.Header {
+		switch k {
+		case "User-Agent", "Content-Type", "Origin":
+		default:
+			return true
+		}
+	}
+	return false
+}
+
+// origin is a link's scheme, host and port.
+func origin(u *url.URL) string {
+	scheme, port := strings.ToLower(u.Scheme), u.Port()
+	if port == "" {
+		port = map[string]string{"http": "80", "https": "443"}[scheme]
+	}
+	return scheme + "://" + net.JoinHostPort(strings.ToLower(u.Hostname()), port)
 }
 
 // Error turns a request's failure into what urllib raises. Go's *url.Error names the whole

@@ -113,6 +113,9 @@ func readVarint(data []byte, i int) (uint64, int, error) {
 		}
 		c := data[i]
 		i++
+		if shift == 63 && c > 1 {
+			return 0, i, badMessage("a varint past 64 bits") // the tenth byte has room for one bit
+		}
 		n |= uint64(c&0x7f) << shift
 		if c < 0x80 {
 			return n, i, nil

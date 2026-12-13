@@ -3,7 +3,6 @@ package castv2
 import (
 	"context"
 	"errors"
-	"fmt"
 	"slices"
 )
 
@@ -80,17 +79,13 @@ func (c *Conn) Receiver() ReceiverStatus {
 }
 
 // RefusedError is the device's answer refusing a request: its type (LAUNCH_ERROR,
-// LOAD_FAILED, INVALID_REQUEST, ...) and its reason, if it gave one.
+// LOAD_FAILED, INVALID_REQUEST, ...) and its reason, if it gave one. Both are the device's
+// own text, so Error doesn't repeat them.
 type RefusedError struct {
 	Type, Reason string
 }
 
-func (e RefusedError) Error() string {
-	if e.Reason != "" {
-		return e.Reason
-	}
-	return e.Type
-}
+func (e RefusedError) Error() string { return "the device refused it" }
 
 // receiverRequest asks the device something whose answer is a RECEIVER_STATUS.
 func (c *Conn) receiverRequest(ctx context.Context, payload Payload) (ReceiverStatus, error) {
@@ -119,24 +114,34 @@ func (c *Conn) Launch(ctx context.Context, appID string) (ReceiverStatus, error)
 	if err != nil || launched(st, appID) {
 		return st, err
 	}
-	// Answered before the app was up: its own status follows (or came already)
+	up, err := c.appUp(ctx, appID)
+	if _, ok := err.(TimeoutError); ok {
+		return st, errors.New("the app didn't start")
+	}
+	if err != nil {
+		return st, err
+	}
+	return up, nil
+}
+
+// appUp waits for the status that has the app appID on the device, for a launch answered
+// before the app was up: it follows, or came already.
+func (c *Conn) appUp(ctx context.Context, appID string) (ReceiverStatus, error) {
+	var up ReceiverStatus
 	errUp := errors.New("up already")
 	p, err := c.Await(ctx, c.request, func(m Message, p Payload) bool {
 		return m.Namespace == NSReceiver && Type(p) == "RECEIVER_STATUS" && launched(parseReceiverStatus(p), appID)
-	}, func() error {
-		if launched(c.Receiver(), appID) {
+	}, func(context.Context) error {
+		if up = c.Receiver(); launched(up, appID) {
 			return errUp
 		}
 		return nil
 	})
 	if err == errUp {
-		return c.Receiver(), nil
+		return up, nil // the one that passed: the device may have another app on it by now
 	}
 	if err != nil {
-		if _, ok := err.(TimeoutError); ok {
-			return st, fmt.Errorf("the app didn't start: the device has %q on it", st.AppID)
-		}
-		return st, err
+		return ReceiverStatus{}, err
 	}
 	return parseReceiverStatus(p), nil
 }

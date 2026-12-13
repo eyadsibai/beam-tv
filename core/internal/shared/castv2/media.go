@@ -23,7 +23,10 @@ type MediaStatus struct {
 	Updated      time.Time // when CurrentTime was
 }
 
-// update takes a MEDIA_STATUS payload: its first status, if it has one.
+// update takes a MEDIA_STATUS payload: its first status, if it has one. An empty list
+// (the app has no session) changes nothing, as in pychromecast (MediaStatus.update): the
+// session before it stays, so a command after it is sent, and refused by the app, which
+// chromecast.py counts as done.
 func (s *MediaStatus) update(p Payload) {
 	list, _ := p["status"].([]any)
 	if len(list) == 0 {

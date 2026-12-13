@@ -84,12 +84,13 @@ func TestBadFrames(t *testing.T) {
 	good, _ := Message{Source: Sender, Dest: Platform, Namespace: NSReceiver, Payload: `{"type":"GET_STATUS"}`}.Frame()
 	body := good[4:]
 	for name, data := range map[string][]byte{
-		"cut short":        body[:len(body)-3],
-		"no namespace":     {0x08, 0x00, 0x12, 0x01, 'a', 0x1a, 0x01, 'b', 0x28, 0x00},
-		"bad wire type":    {0x0b},
-		"varint too long":  bytes.Repeat([]byte{0xff}, 11),
-		"length past end":  {0x12, 0x7f, 'a'},
-		"varint as string": {0x0a, 0x00},
+		"cut short":           body[:len(body)-3],
+		"no namespace":        {0x08, 0x00, 0x12, 0x01, 'a', 0x1a, 0x01, 'b', 0x28, 0x00},
+		"bad wire type":       {0x0b},
+		"varint too long":     bytes.Repeat([]byte{0xff}, 11),
+		"varint past 64 bits": append([]byte{0x08}, append(bytes.Repeat([]byte{0x80}, 9), 0x02)...),
+		"length past end":     {0x12, 0x7f, 'a'},
+		"varint as string":    {0x0a, 0x00},
 	} {
 		if _, err := Decode(data); !errors.Is(err, errMessage) {
 			t.Errorf("%s: %v", name, err)
@@ -115,6 +116,18 @@ func TestBadFrames(t *testing.T) {
 	}
 	if _, err := (Message{Payload: string(make([]byte, MaxFrame))}).Frame(); !errors.Is(err, errFrame) {
 		t.Errorf("long message: %v", err)
+	}
+}
+
+// The longest varint there is, all 64 bits, still reads; the tenth byte has one bit.
+func TestLongestVarint(t *testing.T) {
+	data := append(bytes.Repeat([]byte{0xff}, 9), 0x01)
+	if n, next, err := readVarint(data, 0); n != 1<<64-1 || next != 10 || err != nil {
+		t.Errorf("%d %d %v", n, next, err)
+	}
+	data[9] = 0x02
+	if _, _, err := readVarint(data, 0); !errors.Is(err, errMessage) {
+		t.Errorf("a 65th bit: %v", err)
 	}
 }
 

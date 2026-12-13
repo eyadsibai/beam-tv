@@ -23,8 +23,8 @@ func (c *Conn) ScreenID(ctx context.Context, transport string) (string, error) {
 	c.mu.Unlock()
 	p, err := c.Await(ctx, MDXWait, func(m Message, p Payload) bool {
 		return m.Namespace == NSMDX && m.Source == transport && Type(p) == "mdxSessionStatus"
-	}, func() error {
-		return c.Send(transport, NSMDX, Payload{"type": "getMdxSessionStatus", "requestId": id})
+	}, func(ctx context.Context) error {
+		return c.Send(ctx, transport, NSMDX, Payload{"type": "getMdxSessionStatus", "requestId": id})
 	})
 	if err != nil {
 		if _, ok := err.(TimeoutError); ok {

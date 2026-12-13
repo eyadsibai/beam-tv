@@ -52,9 +52,11 @@ type Device struct {
 	NoMDX     bool   // the YouTube app never says its screen id
 	NoPong    bool   // PINGs go unanswered
 	Refuse    bool   // the media app refuses PLAY, PAUSE and STOP (INVALID_PLAYER_STATE)
-	Got       []Got
-	Screens   int // screen ids handed out
-	Conns     int // connections open now
+	// Receiver requests refused, by type (LAUNCH, GET_STATUS, ...), with the reason given
+	Deny    map[string]string
+	Got     []Got
+	Screens int // screen ids handed out
+	Conns   int // connections open now
 
 	ln    net.Listener
 	next  int
@@ -164,13 +166,16 @@ func (d *Device) Open() int {
 	return d.Conns
 }
 
+// short is a namespace as Got has it: without Cast's own prefix.
+func short(ns string) string { return strings.TrimPrefix(ns, "urn:x-cast:com.google.cast.") }
+
 // Received is every message received but the heartbeats.
 func (d *Device) Received() []Got {
 	d.Mu.Lock()
 	defer d.Mu.Unlock()
 	var out []Got
 	for _, g := range d.Got {
-		if g.NS != castv2.NSHeartbeat {
+		if g.NS != short(castv2.NSHeartbeat) {
 			out = append(out, g)
 		}
 	}
@@ -224,7 +229,7 @@ func (d *Device) serve(c *conn) {
 		typ, _ := p["type"].(string)
 		rid, _ := p["requestId"].(float64)
 		d.Mu.Lock()
-		d.Got = append(d.Got, Got{strings.TrimPrefix(m.Namespace, "urn:x-cast:com.google.cast."), typ, m.Dest})
+		d.Got = append(d.Got, Got{short(m.Namespace), typ, m.Dest})
 		silent := d.Silent
 		d.Mu.Unlock()
 		if !silent {
@@ -267,6 +272,14 @@ func (d *Device) handle(c *conn, m castv2.Message, typ string, rid int, p map[st
 			go c.send(m.Dest, castv2.NSHeartbeat, map[string]any{"type": "PONG"})
 		}
 	case m.Namespace == castv2.NSReceiver && m.Dest == castv2.Platform:
+		if reason, ok := d.Deny[typ]; ok {
+			kind := "INVALID_REQUEST"
+			if typ == "LAUNCH" {
+				kind = "LAUNCH_ERROR"
+			}
+			go c.send(castv2.Platform, castv2.NSReceiver, map[string]any{"type": kind, "requestId": rid, "reason": reason})
+			return
+		}
 		switch typ {
 		case "GET_STATUS":
 		case "LAUNCH":

@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -81,6 +82,56 @@ func TestDialRefusedOrSilent(t *testing.T) {
 	var te castv2.TimeoutError
 	if !errors.As(err, &te) || time.Since(start) > 2*time.Second {
 		t.Errorf("silent device: %v after %v", err, time.Since(start))
+	}
+}
+
+// A device that refuses to say its status isn't connected to (pychromecast waited for one).
+func TestDialStatusRefused(t *testing.T) {
+	d := device(t)
+	d.Deny = map[string]string{"GET_STATUS": "token=abc"}
+	c, err := castv2.Dial(context.Background(), "127.0.0.1")
+	if !errors.As(err, new(castv2.RefusedError)) || strings.Contains(err.Error(), "abc") {
+		t.Errorf("Dial: %v %v", c, err)
+	}
+	for end := time.Now().Add(2 * time.Second); d.Open() != 0 && time.Now().Before(end); {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if d.Open() != 0 {
+		t.Error("still connected")
+	}
+}
+
+// A request whose context is done already isn't sent.
+func TestDoneContextSendsNothing(t *testing.T) {
+	d := device(t)
+	c := dial(t)
+	before := len(d.Received())
+	cancelled, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := c.SetMuted(cancelled, true); !errors.Is(err, context.Canceled) {
+		t.Errorf("cancelled: %v", err)
+	}
+	for range 50 { // its turn comes at once too: either could be seen first
+		if err := c.Send(cancelled, castv2.Platform, castv2.NSReceiver, castv2.Payload{"type": "GET_STATUS"}); !errors.Is(err, context.Canceled) {
+			t.Fatalf("Send, cancelled: %v", err)
+		}
+	}
+	if _, err := c.Await(cancelled, time.Second, func(castv2.Message, castv2.Payload) bool { return false }, func(context.Context) error {
+		t.Error("Await, cancelled: sent")
+		return nil
+	}); !errors.Is(err, context.Canceled) {
+		t.Errorf("Await, cancelled: %v", err)
+	}
+	past, cancel := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
+	defer cancel()
+	if _, err := c.SetMuted(past, true); !errors.As(err, new(castv2.TimeoutError)) {
+		t.Errorf("past its deadline: %v", err)
+	}
+	if _, err := c.GetStatus(context.Background()); err != nil { // anything sent before it was taken before it
+		t.Fatal(err)
+	}
+	if got := d.Received()[before:]; !slices.Equal(got, []casttest.Got{msg("receiver", "GET_STATUS", castv2.Platform)}) {
+		t.Errorf("sent %v", got)
 	}
 }
 
@@ -187,6 +238,9 @@ func TestHeartbeat(t *testing.T) {
 	time.Sleep(300 * time.Millisecond)
 	if len(d.Types("tp.heartbeat")) < 2 {
 		t.Errorf("pings: %v", d.Types("tp.heartbeat"))
+	}
+	if got := d.Received(); len(got) != 2 { // CONNECT and GET_STATUS
+		t.Errorf("received, without the heartbeats: %v", got)
 	}
 	select {
 	case <-c.Done():

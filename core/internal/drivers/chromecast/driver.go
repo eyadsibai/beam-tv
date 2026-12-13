@@ -148,7 +148,7 @@ func why(request string, err error) string {
 	case errors.Is(err, castv2.ErrNoSession):
 		return fmt.Sprintf("Failed to execute %s.", request)
 	case errors.As(err, &re):
-		return re.Error()
+		return re.Error() // Beam's words: the device's reason is its own text (DRIVERS.md)
 	case errors.Is(err, castv2.ErrClosed):
 		return "the connection to it was lost"
 	}
