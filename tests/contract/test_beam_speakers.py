@@ -92,6 +92,27 @@ class SonosVolume(Case):
     """A Sonos linked the old way (sonos=arc, BEAM_SONOS_arc=): beam vol, mute and unmute."""
     needs = ("sonos",)
 
+    def test_beam_tv_vol_is_the_tvs(self):
+        # beam vol is the Sonos's, beam tv vol the LG TV's own, whatever speaker is linked
+        self.ok("vol", "30")
+        self.assertEqual((self.sonos.state()["volume"], self.tv.state()["volume"]), (30, 12))
+        self.sonos.set(clear=True)
+        for args, out in ((("tv", "vol"), b"volume:  12 \n"), (("tv", "vol", "20"), re.compile(rb"")),
+                          (("living", "tv", "vol"), b"volume:  20 \n"), (("tv", "mute"), re.compile(rb""))):
+            with self.subTest(args=args):
+                self.ok(*args, out=out)
+        self.assertEqual((self.tv.state()["volume"], self.tv.state()["muted"]), (20, True))
+        self.ok("tv", "unmute", out=re.compile(rb""))
+        self.assertFalse(self.tv.state()["muted"])
+        self.assertEqual(self.sonos.actions(), [])
+
+    def test_beam_tv_by_lgs_other_names(self):
+        # BEAM_TV_<name>="webos ...": straight to beam-core too (check: the bash beam doesn't run)
+        for kind in ("lgtv", "webos", "LG"):
+            with self.subTest(kind=kind):
+                self.home.write(f'BEAM_TV=living\nBEAM_TV_living="{kind} {self.tv.host}"\n')
+                self.ok("tv", "vol", out=b"volume:  12 \n")
+
     def test_vol(self):
         for args in (["vol"], ["volume"]):
             with self.subTest(args=args):
@@ -977,6 +998,13 @@ class MusicCastVolume(Case):
                     self.fails("vol", err=b"speaker: 127.0.0.1 answered something that isn't MusicCast\n")
                 else:
                     self.ok("vol", out=b"50\n")
+
+    def test_more_headers_than_python_takes(self):
+        self.mc.set(mode="many-headers")
+        if GO:
+            self.ok("vol", out=b"50\n")
+        else:
+            self.fails("vol", err=b"speaker: can't reach 127.0.0.1 (MusicCast): got more than 100 headers\n")
 
     def test_a_chunk_cut_short(self):
         self.mc.set(mode="cut-chunk")

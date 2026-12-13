@@ -301,22 +301,22 @@ class Install:
         (inst / "share" / "beam").symlink_to(SHARE)
         self.beam_path = self.bin_dir / "beam"
         shutil.copy2(BIN / "beam", self.beam_path)
-        os.utime(self.beam_path, (0, 0))   # beam runs a beam-core only if it's not older than beam
+        os.utime(self.beam_path, (0, 0))   # older than beam-core: beam goes by beam-core --api, not times
         # beam-core notes each run, so a test can tell the Go beam was asked (and, with what
         # it doesn't have, handed the command back to the bash beam); not the harness's own
         # status checks (BEAM_E2E_HARNESS=1, from status()), which a journey never ran
         self.core_log = self.root / "core-runs"
         if beam_core():
             core = self.bin_dir / "beam-core"
-            core.write_text(f'#!/bin/sh\n[ -n "$BEAM_E2E_HARNESS" ] || echo "$*" >> "{self.core_log}"\n'
+            core.write_text(f'#!/bin/sh\n[ -n "$BEAM_E2E_HARNESS" ] || [ "$1" = --api ] || echo "$*" >> "{self.core_log}"\n'
                             f'exec "{beam_core()}" "$@"\n')
             core.chmod(0o755)
         for tool in ("cast", "dlna"):
             (self.bin_dir / tool).symlink_to(BIN / tool)
-        # lgtv notes each run, so a test can tell the Go beam did a command itself
+        # A tripwire: the Python lgtv is gone, so anything that still runs one is noted, and fails
         self.lgtv_log = self.root / "lgtv-runs"
         lgtv = self.bin_dir / "lgtv"
-        lgtv.write_text(f'#!/bin/sh\necho "$*" >> "{self.lgtv_log}"\nexec "{BIN / "lgtv"}" "$@"\n')
+        lgtv.write_text(f'#!/bin/sh\necho "$*" >> "{self.lgtv_log}"\necho "lgtv: gone (a test stub)" >&2\nexit 127\n')
         lgtv.chmod(0o755)
         self.tools = self.root / "tools"
         self.tools.mkdir()
@@ -438,6 +438,14 @@ class Install:
         except FileNotFoundError:
             return []
 
+    def assert_no_lgtv(self):
+        """A test's cleanup: nothing ran an lgtv (the tripwire's), not even in the background
+        or behind || true, where the run's own exit status wouldn't show it."""
+        runs = self.lgtv_runs()
+        self.lgtv_log.unlink(missing_ok=True)
+        if runs:
+            raise AssertionError(f"something ran lgtv, which is gone: {runs}")
+
     def status(self, impl="go"):
         """beam status --json's TV, or fails. Not noted in core_runs(): it's the harness's look
         at the TV (a real TV's state(), and the restore's), not a step of the journey."""
@@ -470,7 +478,6 @@ class SimTarget:
     real = False
 
     def __init__(self):
-        lg.python_lgtv()   # the Python lgtv can start (or the tests skip), with what uv needs
         if not shutil.which("jq"):
             lg.skip_or_fail("beam needs jq")
         try:
@@ -650,7 +657,6 @@ class RealTarget:
     def __init__(self):
         if not shutil.which("jq"):
             raise unittest.SkipTest("beam needs jq")
-        lg.python_lgtv()
         self.host = REAL_HOST
         self.second = None
         self.saved = None
@@ -1088,8 +1094,7 @@ def dry_run_real_config():
 
 def prepare():
     """What tests/e2e/run does before it enters its network namespace, where there's no
-    network: uv fetches what lgtv, the LG simulator and soco-cli need."""
-    lg.python_lgtv()
+    network: uv fetches what the LG simulator and soco-cli need."""
     argv = lg.sim_argv()
     p = subprocess.run([*argv, "--help"], capture_output=True, text=True, timeout=300, check=False)
     if p.returncode:

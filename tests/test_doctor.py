@@ -46,15 +46,19 @@ class DoctorTests(unittest.TestCase):
             mock.patch.object(doctor, "is_linux", lambda: True),
             mock.patch.object(doctor, "python_version", lambda: (3, 12)),
             mock.patch.object(doctor, "ufw_rules", lambda: self.rules),
+            mock.patch.object(doctor, "core_state", lambda: self.core),
         ]
+        self.core = ("/b/beam-core", doctor.wanted_api(), "")
         self.rules = ""
         self.devmode = (0, "Developer Mode session: 31:12:00 remaining")
         for p in patches:
             p.start()
             self.addCleanup(p.stop)
         # What the checks read from the environment: the developer's shell mustn't leak in
-        for name in ("BEAM_TV", "BEAM_SONOS", "DLNA_PORT"):
+        for name in ("BEAM_TV", "BEAM_SONOS", "DLNA_PORT", "BEAM_CORE_API", "BEAM_CORE_BIN"):
             os.environ.pop(name, None)
+
+    real_core_state = staticmethod(doctor.core_state)
 
     def fake_run(self, argv, timeout=10, env=None):
         self.calls.append((argv, env))
@@ -73,6 +77,89 @@ class DoctorTests(unittest.TestCase):
 
     def status(self, group, title):
         return self.checks()[(group, title)]["status"]
+
+    def test_a_user_unit_that_still_runs_lgtv(self):
+        self.write()
+        units = self.conf.parent / "systemd" / "user"
+        units.mkdir(parents=True)
+        (units / "lgtv-devmode-renew.service").write_text(
+            "[Service]\nExecStart=%h/.local/bin/beam devmode renew --quiet\n")   # the name alone is fine
+        (units / "tv-off.service").write_text("[Service]\nExecStart=sh -c 'sleep 1; lgtv off'\n")
+        (units / "old.service").write_text("[Service]\nExecStartPre=-/home/u/.local/bin/lgtv on\n")
+        (units / "other.service").write_text("[Service]\nExecStart=/opt/bin/run-lgtv on\nExecStop=my_lgtv off\n")
+        (units / "bare.service").write_text("[Service]\nExecStart=-lgtv off\n")
+        flagged = {t for g, t in self.checks() if t.endswith(" runs lgtv")}
+        self.assertEqual(flagged, {"tv-off.service runs lgtv", "old.service runs lgtv", "bare.service runs lgtv"})
+        c = self.checks()[("tools", "old.service runs lgtv")]
+        self.assertEqual(c["status"], doctor.WARN)
+        self.assertIn("beam tv <command>", c["detail"])
+        self.assertIn("systemctl --user daemon-reload", c["fix"])
+
+    def test_lgtv_as_a_units_command_not_its_argument(self):
+        for line, runs in (
+                ("ExecStart=lgtv off", True),
+                ("ExecStart=/usr/bin/lgtv off", True),
+                ('ExecStart="/home/a b/lgtv" off', True),
+                ("ExecStop=-+/usr/bin/lgtv off", True),
+                ("ExecStart=/usr/bin/env LGTV_HOST=tv lgtv off", True),
+                ("ExecStart=timeout -k 1 5s lgtv off", True),
+                ("ExecStart=/bin/true ; /usr/bin/lgtv off", True),
+                ("ExecStart=/bin/sh -c 'sleep 1; lgtv off'", True),
+                ("ExecStart=bash -lc 'ping -c1 tv && exec lgtv off'", True),
+                ("ExecStart=sh -c 'if true; then X=1 lgtv off; fi'", True),
+                ("ExecStart=sh -c 'sleep 1; \\\n  lgtv off'", True),   # a line that goes on
+                ("ExecStart=sh -c 'echo a#1; lgtv off'", True),
+                ("ExecStart=lgtv off 'tv", True),   # quotes that don't close
+                ("ExecStart=sh -c 'lgtv \"off'", False),
+                ("ExecStart=sh -c", False),
+                ("ExecStart=", False),
+                ('ExecStart=/usr/bin/beam notify "lgtv is gone"', False),
+                ("ExecStart=/usr/bin/beam notify lgtv", False),
+                ("ExecStart=/usr/bin/cat /usr/share/doc/lgtv", False),
+                ("ExecStart=sh -c 'beam notify \"bye; lgtv is gone\"'", False),
+                ("ExecStart=sh -c 'echo lgtv off'", False),
+                ("ExecStart=sh /home/u/lgtv", False),   # (a script's name: no -c)
+                ("ExecStart=sh /home/u/run 'lgtv off'", False),
+                ("ExecStart=sh -c 'sleep 1; %h/.local/bin/lgtv off'", True),
+                # an empty one, which clears those before it, doesn't take the next line with it
+                ("ExecStart=\nExecStart=/usr/bin/lgtv off", True),
+                ("ExecStartPre=\nExecStart=%h/.local/bin/lgtv off", True),
+                ("ExecStart =\t-lgtv off", True),
+                # asking whether there's an lgtv isn't running it
+                ("ExecStart=sh -c 'command -v lgtv >/dev/null || beam tv off'", False),
+                ("ExecStart=sh -c 'if command -v lgtv; then beam tv off; fi'", False),
+                ("ExecStart=sh -c 'command -V lgtv'", False),
+                ("ExecStart=sh -c 'command -v lgtv && lgtv off'", True),
+                ("ExecStart=sh -c 'command lgtv off'", True),
+                ("ExecStart=sh -c 'command -p lgtv off'", True),
+                # each word a command may follow
+                ("ExecStart=sh -c 'if lgtv status; then true; fi'", True),
+                ("ExecStart=sh -c 'if false; then true; elif lgtv status; then true; fi'", True),
+                ("ExecStart=sh -c 'if false; then true; else lgtv off; fi'", True),
+                ("ExecStart=sh -c 'while lgtv status; do sleep 1; done'", True),
+                ("ExecStart=sh -c 'until lgtv status; do sleep 1; done'", True),
+                ("ExecStart=sh -c 'for i in 1 2; do lgtv off; done'", True),
+                ("ExecStart=sh -c '! lgtv status'", True),
+                ("ExecStart=sh -c '{ lgtv off; }'", True),
+                ("ExecStart=sh -c 'time lgtv off'", True),
+                ("ExecStart=nohup lgtv off", True),
+                ("ExecStart=setsid lgtv off", True),
+                ("ExecStart=time -v lgtv off", True),
+                ("ExecStart=nice -n 5 lgtv off", True),
+                ("ExecStart=/usr/bin/sudo lgtv off", True),
+                # the prefixes and directives
+                *((f"ExecStart={prefix}lgtv off", True) for prefix in "-@+!:|"),
+                *((f"{name}=lgtv off", True) for name in ("ExecCondition", "ExecStartPre", "ExecStartPost", "ExecReload",
+                                                          "ExecStop", "ExecStopPost")),
+                # only a -c (or -lc, -ce) has a script after it
+                ("ExecStart=sh -ce 'lgtv off'", True),
+                ("ExecStart=bash -x 'lgtv off'", False),
+                ("ExecStart=bash --norc 'lgtv off'", False),
+                ("ExecSearchPath=/opt/lgtv", False),
+                ("# ExecStart=lgtv off", False),
+                ("Description=lgtv off", False)):
+            with self.subTest(line=line):
+                self.assertIs(doctor.unit_runs_lgtv(f"[Service]\n{line}\n"), runs)
 
     def test_recent_errors_from_both_log_files(self):
         path = tvcommon.log_path()
@@ -422,7 +509,7 @@ class DoctorTests(unittest.TestCase):
 
     def test_developer_mode(self):
         self.write('BEAM_TV_tv="lg 192.0.2.10"\n')
-        self.tools |= {"sunshine", "hyprctl", "lgtv"}
+        self.tools |= {"sunshine", "hyprctl", "beam"}
         c = self.checks()[("screen", "developer mode on tv")]
         self.assertEqual(c["status"], doctor.WARN)
         self.assertIn("can't renew", c["detail"])
@@ -432,17 +519,58 @@ class DoctorTests(unittest.TestCase):
         c = self.checks()[("screen", "developer mode on tv")]
         self.assertEqual(c["status"], doctor.OK)
         self.assertIn("remaining", c["detail"])
-        self.assertEqual(self.calls[-1], (["lgtv", "devmode", "status"], {"BEAM_TV": "tv"}))
+        self.assertEqual(self.calls[-1], (["beam", "tv", "devmode", "status"], {"BEAM_TV": "tv"}))
         self.devmode = (1, "lgtv: LG refused the Developer Mode token (expired)")
         c = self.checks()[("screen", "developer mode on tv")]
         self.assertEqual(c["status"], doctor.FAIL)
         self.assertIn("reinstall Moonlight", c["fix"])
 
+    def test_developer_mode_without_beam_core_says_so(self):
+        self.write('BEAM_TV_tv="lg 192.0.2.10"\n')
+        self.tools |= {"sunshine", "hyprctl", "beam"}
+        self.key("tv.lg-devmode-token")
+        self.core = ("/b/beam-core", None, "not installed")
+        c = self.checks()[("screen", "developer mode on tv")]
+        self.assertEqual(c["status"], doctor.WARN)
+        self.assertIn("beam-core isn't there", c["detail"])
+        self.assertNotIn("couldn't check the session with LG", c["detail"])
+        self.assertIn("install Go", c["fix"])
+        self.assertEqual(self.calls, [])
+
+    def test_beam_core(self):
+        self.write('BEAM_TV_tv="lg 192.0.2.10"\n')
+        self.assertEqual(self.status("tools", "beam-core"), doctor.OK)
+        want = doctor.wanted_api()
+        self.assertIsInstance(want, int)   # the bash beam's BEAM_CORE_API, read from it
+        self.core = ("/b/beam-core", want + 1, "")
+        c = self.checks()[("tools", "beam-core")]
+        self.assertEqual(c["status"], doctor.WARN)
+        self.assertIn(f"it offers {want + 1}, beam needs {want}", c["detail"])
+        self.assertIn("./install.sh", c["fix"])
+        self.core = ("/b/beam-core", None, "not installed")
+        c = self.checks()[("tools", "beam-core")]
+        self.assertEqual(c["status"], doctor.FAIL)   # an LG TV is set up: its commands need it
+        self.assertIn("not installed: /b/beam-core", c["detail"])
+        self.write('BEAM_TV_tv="samsung 192.0.2.10"\n')
+        self.assertEqual(self.status("tools", "beam-core"), doctor.WARN)
+
+    def test_core_state_asks_the_real_one(self):
+        # A beam-core that answers --api; one from before --api (no tool by that name); none
+        d = pathlib.Path(self.tmp.name)
+        core = d / "beam-core"
+        for script, api in (('[ "$1" = --api ] && echo 7', 7), ('echo "no tool called $1" >&2; exit 127', 0)):
+            core.write_text(f"#!/bin/sh\n{script}\n")
+            core.chmod(0o755)
+            with mock.patch.dict(os.environ, {"BEAM_CORE_BIN": str(core)}):
+                self.assertEqual(self.real_core_state(), (core, api, ""))
+        with mock.patch.dict(os.environ, {"BEAM_CORE_BIN": str(d / "none")}):
+            self.assertEqual(self.real_core_state(), (d / "none", None, "not installed"))
+
     def test_developer_mode_unchecked_is_not_expired(self):
         self.write('BEAM_TV_tv="lg 192.0.2.10"\n')
-        self.tools |= {"sunshine", "hyprctl", "lgtv"}
+        self.tools |= {"sunshine", "hyprctl", "beam"}
         self.key("tv.lg-devmode-token")
-        for result in ((None, "Command '['lgtv']' timed out after 20 seconds"),
+        for result in ((None, "Command '['beam', 'tv', 'devmode', 'status']' timed out after 20 seconds"),
                        (1, "lgtv: couldn't reach developer.lge.com (timed out)"),
                        (1, "")):
             self.devmode = result
@@ -454,10 +582,10 @@ class DoctorTests(unittest.TestCase):
 
     def test_only_read_only_commands_run(self):
         self.write()
-        self.tools |= {"sunshine", "hyprctl", "lgtv"}
+        self.tools |= {"sunshine", "hyprctl", "beam"}
         self.key("living_room.lg-devmode-token")
         doctor.doctor()
-        self.assertEqual({tuple(a) for a, _ in self.calls}, {("lgtv", "devmode", "status")})
+        self.assertEqual({tuple(a) for a, _ in self.calls}, {("beam", "tv", "devmode", "status")})
 
     def test_output(self):
         self.write()

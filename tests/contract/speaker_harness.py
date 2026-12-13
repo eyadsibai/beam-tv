@@ -29,7 +29,6 @@ goes to a proxy that isn't there, and every simulator and the TV are on loopback
 """
 import atexit
 import json
-import os
 import random
 import re
 import shutil
@@ -268,9 +267,9 @@ def closed_port():
 
 
 class BeamHome(lg.Home):
-    """A scratch HOME with beam installed in it (beam-core beside it with BEAM_IMPL=go), whose
-    share/beam has wrappers for sonos.py and speaker.py that note each run, and an lgtv on
-    its PATH that notes each run, then runs the Python lgtv."""
+    """A scratch HOME with beam installed in it (beam-core beside it), whose
+    share/beam has wrappers for sonos.py and speaker.py that note each run, and a tripwire
+    lgtv on its PATH: the Python lgtv is gone, so a run of it notes the run and fails."""
 
     def __init__(self, host):
         super().__init__(host)
@@ -302,16 +301,15 @@ class BeamHome(lg.Home):
         mark = f'printf "%s\\n" "$*" >> "{self.bash_log}"\n'
         self.beam_path.write_text(script.replace(HAND_OVER_END, mark + HAND_OVER_END))
         self.beam_path.chmod(0o755)
-        if GO:
-            (install / "bin" / "beam-core").symlink_to(harness.core())
-            os.utime(self.beam_path, (0, 0))   # beam doesn't run a beam-core older than itself
+        # beside it either way: with BEAM_NO_CORE=1 too, an LG TV's half is beam-core tv's
+        (install / "bin" / "beam-core").symlink_to(harness.core())
         for tool in TOOLS:
             found = shutil.which(tool)
             if found and not (self.bin / tool).exists():
                 (self.bin / tool).symlink_to(found)
         self.lgtv_log = self.root / "lgtv-runs"
         shim = self.bin / "lgtv"
-        shim.write_text(f'#!/bin/sh\necho "$*" >> "{self.lgtv_log}"\nexec "{ROOT / ".local" / "bin" / "lgtv"}" "$@"\n')
+        shim.write_text(f'#!/bin/sh\necho "$*" >> "{self.lgtv_log}"\necho "lgtv: gone (a test stub)" >&2\nexit 127\n')
         shim.chmod(0o755)
         (self.root / "run").chmod(0o700)
 
@@ -372,7 +370,6 @@ class SpeakerTestCase(unittest.TestCase):
             raise unittest.SkipTest("beam-core has the speaker drivers: nothing is handed back")
         if cls.hands_back and not GO:
             raise unittest.SkipTest("compares the Go beam with the bash beam (BEAM_IMPL=go)")
-        lg.python_lgtv()
         if not shutil.which("jq"):
             skip_or_fail("beam needs jq")
         cls.tv = lg.sim()
@@ -409,6 +406,12 @@ class SpeakerTestCase(unittest.TestCase):
         shutil.rmtree(self.home.root / "run" / "beam-sleep", ignore_errors=True)
         for log in (self.home.runs_log, self.home.lgtv_log, self.home.bash_log):
             log.unlink(missing_ok=True)
+        self.addCleanup(self.no_lgtv)
+
+    def no_lgtv(self):
+        # The tripwire, after every test: a run in the background or behind || true, whose
+        # exit status no check saw, still fails it
+        self.assertEqual(self.home.lgtv_runs(), [], "something ran lgtv, which is gone")
 
     def speaker_lines(self):
         return ("BEAM_SONOS_arc=127.0.0.1\n"

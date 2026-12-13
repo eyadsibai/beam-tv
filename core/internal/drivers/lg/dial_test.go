@@ -366,7 +366,7 @@ func TestYoutubeTVOnWhenDIALDoesntAnswer(t *testing.T) {
 }
 
 // peekOn says the power state the TV gave, even when the wait runs out before the app on
-// screen comes (as the Python lgtv does); and both when both come.
+// screen comes (as the Python lgtv did); and both when both come.
 func TestPeekKeepsThePowerStateAtItsDeadline(t *testing.T) {
 	for _, answerApp := range []bool{false, true} {
 		ssap := wstest.NewTLS(t, func(c *wstest.Conn, text string) {

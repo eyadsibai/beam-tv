@@ -19,7 +19,10 @@ BIN = ROOT / ".local" / "bin"
 BASH = ROOT / ".local" / "share" / "bash-completion" / "completions"
 FISH = ROOT / ".config" / "fish" / "completions"
 ZSH = ROOT / ".local" / "share" / "zsh" / "site-functions"
-TOOLS = ["beam", "lgtv", "samsungtv", "androidtv", "cectv", "cast", "tv-screen", "dlna"]
+TOOLS = ["beam", "samsungtv", "androidtv", "cectv", "cast", "tv-screen", "dlna"]
+# An LG TV's commands are beam-core's (beam tv <command>): its help text, in Go
+TV_GO = ROOT / "core" / "internal" / "cli" / "tv.go"
+LG = "beam -t living_room tv"
 # bedroom is the current TV (an Android TV, by an alias), living_room an LG, box casting
 # only, kitchen a Chromecast, desk one over HDMI-CEC (by an alias), and office a Samsung that
 # only the learned file knows
@@ -45,8 +48,15 @@ ZSH_BIN = shutil.which("zsh")
 CAST_INTERNAL = {"watch", "videos", "thumbs"}
 
 
+def lg_subcommands():
+    """The commands beam tv's help (tvHelpText in core/internal/cli/tv.go) lists for an LG TV."""
+    go = TV_GO.read_text(encoding="utf-8")
+    text = go[go.index("const tvHelpText = `"):]
+    return parse_help(text[:text.index("`", len("const tvHelpText = `"))], "beam tv")
+
+
 def help_subcommands(tool, env):
-    """The subcommands a tool's --help lists: `  lgtv on | off`, `  lgtv play|pause|stop`,
+    """The subcommands a tool's --help lists: `  cectv on | off`, `  cast play|pause|stop`,
     `  cast remove <n> | move <n> <m> | clear`, ..."""
     source = (BIN / tool).read_text(encoding="utf-8")
     if source.partition("\n")[0].endswith(("bash", "/sh")):  # shell scripts (packages rewrite the shebangs)
@@ -56,9 +66,15 @@ def help_subcommands(tool, env):
         text = out.stdout + out.stderr
     else:  # the Python tools' help is their docstring; running them would need uv and their libraries
         text = ast.get_docstring(ast.parse(source))
+    return parse_help(text, tool)
+
+
+def parse_help(text, tool):
+    """The subcommands in help text whose lines start `  <tool> <subcommand>`."""
     found = set()
+    n = len(tool.split())
     for line in text.splitlines():
-        words = line.split()
+        words = line.split()[n - 1:]
         if not line.startswith(f"  {tool} ") or len(words) < 2 or words[1][0] in "[<-":
             continue
         found.update(words[1].split("|"))
@@ -90,22 +106,23 @@ class Completions(unittest.TestCase):
         cls.env.pop("BEAM_PYTHON", None)
         cls.env.pop("BEAM_SONOS", None)
         cls.subs = {t: help_subcommands(t, cls.env) for t in TOOLS}
+        cls.subs[LG] = lg_subcommands()
 
     @classmethod
     def tearDownClass(cls):
         cls.tmp.cleanup()
 
     def test_help_is_parsed(self):
-        for tool in TOOLS:
+        for tool in [*TOOLS, LG]:
             self.assertGreaterEqual(len(self.subs[tool]), 5, tool)
         self.assertIn("speakers", self.subs["beam"])
-        self.assertIn("rew", self.subs["lgtv"])
+        self.assertIn("rew", self.subs[LG])
         self.assertLessEqual({"move", "clear", "prev", "jump"}, self.subs["cast"])
         self.assertLessEqual(CAST_INTERNAL, self.subs["cast"])
 
     def check_shell(self, complete):
         """The checks every shell passes. complete("beam -t ", env=None) -> the set of matches."""
-        for tool in TOOLS:
+        for tool in [*TOOLS, LG]:
             with self.subTest(tool=tool):
                 self.assertLessEqual(self.subs[tool], complete(f"{tool} "))
         self.assertEqual(complete("beam -t "), TVS)
@@ -114,7 +131,7 @@ class Completions(unittest.TestCase):
         self.assertEqual(complete("beam --speaker "), {"arc", "den"})
         # bash and zsh complete what follows the =; fish completes the whole word
         self.assertEqual({w.rsplit("=", 1)[-1] for w in complete("beam --tv=of")}, {"office"})
-        # After the subcommand, -t is the tool's own (lgtv type -t would be text), not a TV
+        # After the subcommand, -t is the tool's own (beam tv type -t would be text), not a TV
         self.assertFalse(complete("beam tv type -t ") & TVS)
         self.assertIn("morning", complete("beam mo"))
         # beam tv follows the TV beam would pick: by name, prefix, kind or alias, the
@@ -136,7 +153,6 @@ class Completions(unittest.TestCase):
         self.assertLessEqual({"45m", "1h30m"}, complete("beam tv off --in "))
         self.assertFalse(complete("beam -t box tv off --"))
         self.assertFalse(complete("beam -t kitchen tv off --"))  # a Chromecast can't be turned off either
-        self.assertFalse(complete("lgtv off --"))
         # Over HDMI-CEC: cectv's commands and keys, and no apps
         got = complete("beam -t desk tv ")
         self.assertLessEqual(self.subs["cectv"], got)
@@ -167,18 +183,18 @@ class Completions(unittest.TestCase):
             self.assertEqual(complete("beam -t box cast status --"), {"--json"})
         self.assertEqual(complete("beam apps --"), {"--json", "--refresh", "--all"})
         self.assertEqual(complete("beam -t box apps --r"), {"--refresh"})
-        self.assertEqual(complete("lgtv vol "), {"up", "down"})
+        self.assertEqual(complete(f"{LG} vol "), {"up", "down"})
         # A link or a search may come on stdin instead
-        for line in ("lgtv youtube --", "androidtv open --", "androidtv ytsearch --", "samsungtv youtube --",
+        for line in (f"{LG} youtube --", "androidtv open --", "androidtv ytsearch --", "samsungtv youtube --",
                      "beam tv youtube --", "beam youtube --"):
             self.assertEqual(complete(line), {"--stdin"}, line)
         # ...and an LG TV's YouTube app shows a search's results itself
-        self.assertEqual(complete("lgtv ytsearch --"), {"--stdin", "--on-tv"})
+        self.assertEqual(complete(f"{LG} ytsearch --"), {"--stdin", "--on-tv"})
         self.assertEqual(complete("beam youtube search --"), {"--stdin", "--on-tv"})
         self.assertEqual(complete("beam youtube "), {"search"})
         self.assertEqual(complete("cectv youtube --"), set())
-        self.assertEqual(complete("lgtv gridtype --"), {"--replace"})
-        self.assertFalse(complete("lgtv gridtype hello --"))
+        self.assertEqual(complete(f"{LG} gridtype --"), {"--replace"})
+        self.assertFalse(complete(f"{LG} gridtype hello --"))
         self.assertEqual(complete("dlna mute tv "), {"on", "off"})
         self.assertLessEqual({"--mirror", "--mode"}, complete("tv-screen toggle --m"))  # toggle can mean on
         self.assertEqual(complete("tv-screen headless --mode 1920x1080@60 "), {"on", "off", "toggle"})

@@ -98,7 +98,7 @@ func (d *Driver) lightScreen(ctx context.Context) bool {
 			done <- false
 			return
 		}
-		done <- cmdScreen(tv, []string{"on"}) == nil
+		done <- setScreen(tv, true) == nil
 	}()
 	select {
 	case ok := <-done:
@@ -113,6 +113,10 @@ func (d *Driver) lightScreen(ctx context.Context) bool {
 		return false
 	}
 }
+
+// Host is the TV's address as a connection finds it (beam tv host): LGTV_HOST, else the
+// saved one while it answers, else mDNS's when it's this TV, else the saved one.
+func (d *Driver) Host(ctx context.Context) (string, error) { return d.conf.findHost() }
 
 // Off says the TV set up (or LGTV_HOST) doesn't take a connection on its port (the one
 // Connect uses) within 0.7 s.
@@ -207,6 +211,9 @@ func (s *session) Status(ctx context.Context) (device.Status, error) {
 	return st, nil
 }
 
+// Screen turns the panel off, the sound playing on, or back on (beam tv screen off|on).
+func (s *session) Screen(ctx context.Context, on bool) error { return typed(setScreen(s.tv, on)) }
+
 // Power turns the TV off, or on: a TV that answers is on already, but its screen may be
 // off, so on sends the wake packet as lgtv on does.
 func (s *session) Power(ctx context.Context, on bool) error {
@@ -278,8 +285,8 @@ var ErrUnconfirmed = errors.New("sent; the TV hasn't confirmed it yet")
 // and an unmute straight after it could land in the wrong order and leave it muted
 // (#132). So Mute sends it once (a second ask could land after the next command) and
 // reads the state back, each read up to a second, until the TV reports the change or
-// muteConfirm is up; and takes turns with other beam and lgtv processes (lg-<host>.lock,
-// the Python lgtv's too), where the last one asked wins: one that finds a later request
+// muteConfirm is up; and takes turns with other beam processes (lg-<host>.lock), where
+// the last one asked wins: one that finds a later request
 // (lg-<host>.want) when its turn comes leaves the TV to it.
 func (s *session) Mute(ctx context.Context, on bool) error {
 	what := "unmute"

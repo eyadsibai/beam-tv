@@ -456,6 +456,13 @@ class WhichTV(CastTestCase):
                 self.ok(*args, env=env, out=b"30\n")
         self.fails("vol", err=unreachable(NOWHERE))
 
+    def test_the_kinds_other_names(self):
+        for kind in ("googlecast", "nest", "ChromeCast"):
+            with self.subTest(kind=kind):
+                self.home.tvs(("kitchen", f"{kind} {self.sim.host}"))
+                self.ok("vol", out=b"30\n")
+                self.ok("tv", "vol", out=b"30\n")
+
     def test_cast_host_overrides_the_address(self):
         self.home.tv(NOWHERE)
         self.ok("vol", env={"CAST_HOST": self.sim.host}, out=b"30\n")

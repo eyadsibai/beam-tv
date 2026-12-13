@@ -79,6 +79,7 @@ type beam struct {
 	start          time.Time
 	words          []string // the command, past the options and a TV's name: for the log's line
 	logErr         string   // the error for the log's line, when stderr's names what mustn't be logged
+	half           bool     // beam-core tv: the bash beam's TV half, which never hands back (TV)
 }
 
 // Main runs beam with its arguments (without the program name) and returns the exit code.
@@ -106,6 +107,10 @@ func Main(args []string) int {
 
 // declined hands the command to the bash beam: it isn't one Go has yet, or not for this TV.
 func (b *beam) declined() int {
+	if b.half {
+		fmt.Fprintf(b.stderr, "beam: beam-core tv can't do %s\n", strings.Join(b.argv, " "))
+		return 2
+	}
 	script := b.script
 	if script == "" { // run by hand: the bash beam beside this program, if it's there
 		if exe, err := os.Executable(); err == nil {
@@ -198,6 +203,17 @@ const (
 	opYoutube
 	opYoutubeSearch
 	opSonos
+	// beam tv <command>: the TV's own, whatever speaker is linked (tv.go)
+	opTVStatus
+	opTVDevmode
+	opTVApps
+	opTVYtsearch
+	opTVForeground
+	opTVScreen
+	opTVHost
+	opTVCast
+	opTVHelp
+	opTVUnknown
 	opToolStatus // beam tv status: the TV's tool's own status (cectv: exit 1 when the TV isn't on)
 )
 
@@ -248,9 +264,9 @@ func toWrapper(o op) bool {
 	return true
 }
 
-// toolKinds are the kinds whose beam tv <command> Go does, as the TV's tool did it: for
-// the others it still runs the tool (lgtv), as the web remote, MCP and scenes call it.
-var toolKinds = map[string]bool{"cec": true, "chromecast": true}
+// toolKinds are the kinds whose beam tv <command> Go does, as the TV's tool did it
+// (parseTool): for the others (Samsung) the bash beam still runs the tool.
+var toolKinds = map[string]bool{"lg": true, "cec": true, "chromecast": true}
 
 // reachesTool says whether the bash beam runs o as the TV's tool's own command of the
 // same name (beam app x is cectv app x), so a tool that refused that command by name
@@ -266,8 +282,14 @@ func reachesTool(o op) bool {
 
 // parseTool is the command Go does for beam tv <words> on a kind in toolKinds (the TV's
 // tool's command, run as that tool ran it, or the bash beam's function's for the kind),
-// or opNone.
+// or opNone: an LG TV's is parseTV's, lgtv's.
 func parseTool(kind string, words []string) (op, []string) {
+	if kind == "lg" {
+		return parseTV(words)
+	}
+	if len(words) == 0 {
+		return opNone, nil // the tool's help
+	}
 	if kind == "chromecast" { // chromecast_tv: beam's own words, but for these
 		switch words[0] {
 		case "tv", "status", "apps", "devmode": // the function's own, not beam's
@@ -319,8 +341,8 @@ func parse(words []string) (op, []string) {
 		return opNone, nil
 	}
 	cmd, args := words[0], words[1:]
-	if cmd == "tv" { // the old way: beam tv on, beam tv off
-		if len(args) == 0 || args[0] != "on" && args[0] != "off" {
+	if cmd == "tv" { // beam tv on and off; any other beam tv <command> is the TV's tool's (parseTool)
+		if !tvOnOff(words) {
 			return opNone, nil
 		}
 		cmd, args = args[0], args[1:]
@@ -421,7 +443,8 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	}
 	b.words = words
 	o, rest := parse(words)
-	toolCmd := o == opNone && len(words) > 1 && words[0] == "tv" // beam tv <command>: below, by kind
+	// beam tv <command> but on and off (beam's own, for every kind): below, by kind
+	toolCmd := tvForm(words) && !tvOnOff(words)
 	if o == opNone && !toolCmd {
 		return b.declined()
 	}
@@ -478,24 +501,33 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	if _, ok := goKinds[kind]; kind != "" && !ok {
 		return b.declined()
 	}
+	// beam tv <command>: for a kind in toolKinds (LG, HDMI-CEC, Cast), its tool's, as the tool ran
+	// it (parseTool); for the others (Samsung), its tool's still, in bash
+	tk := kind
+	if tk == "" {
+		tk = "lg"
+	}
 	if toolCmd {
-		if !toolKinds[kind] {
+		if !toolKinds[tk] {
 			return b.declined()
 		}
-		o, rest = parseTool(kind, words[1:])
+		o, rest = parseTool(tk, words[1:])
 	}
-	// beam tv vol on a Google Cast device was chromecast_tv's, the device's own volume
-	// whatever speaker is linked: Go does it too (wrapper)
-	if spk != nil && speakerless(o) && !(o == opPipe && pipeless[kind]) && !(toolCmd && voiceOf(kind).wrapper != "") {
+	// beam tv vol, mute and status on an LG TV are the TV's own, whatever speaker is linked,
+	// and so was beam tv vol on a Google Cast device, chromecast_tv's (wrapper); a kind with no
+	// pipe says so, speaker or not
+	if spk != nil && speakerless(o) && !(toolCmd && (tk == "lg" || voiceOf(kind).wrapper != "")) &&
+		!(o == opPipe && pipeless[kind]) {
 		return b.declined()
 	}
 	// The TV's tool's refusals by name come first, whatever the arguments (cectv's "app
 	// isn't available over HDMI-CEC", "unknown command 'pair'")
-	verb := words[0]
-	if verb == "tv" {
+	// (beam tv alone isn't a command called tv: the tool's help, below, by kind)
+	verb, bare := words[0], len(words) == 1 && tvForm(words)
+	if tvForm(words) && !bare {
 		verb = words[1]
 	}
-	if msg, ok := voiceOf(kind).refuses(verb); ok && (toolCmd || reachesTool(o)) {
+	if msg, ok := voiceOf(kind).refuses(verb); ok && !bare && (toolCmd || reachesTool(o)) {
 		voiceOf(kind).say(b.stderr, msg)
 		return 1
 	}
@@ -610,6 +642,26 @@ func (c *command) do(ctx context.Context, o op, rest []string, tv *config.Dict) 
 		return c.youtube(ctx, rest)
 	case opYoutubeSearch:
 		return c.youtubeSearch(ctx, rest)
+	case opTVStatus:
+		return c.tvStatusOnly(ctx)
+	case opTVDevmode: // this TV's, never every LG TV's (beam devmode renew does that)
+		return c.devmodeOn(ctx, c.drv, rest)
+	case opTVApps:
+		return c.tvApps(ctx, rest)
+	case opTVYtsearch:
+		return c.tvYtsearch(ctx, rest)
+	case opTVForeground:
+		return c.foreground(ctx)
+	case opTVScreen:
+		return c.screen(ctx, rest)
+	case opTVHost:
+		return c.host(ctx)
+	case opTVCast:
+		return c.tvCast(rest)
+	case opTVHelp:
+		return c.tvHelp()
+	case opTVUnknown:
+		return c.tvUnknown(rest)
 	}
 	return c.declined()
 }

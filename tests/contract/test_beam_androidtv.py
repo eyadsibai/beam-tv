@@ -1321,7 +1321,7 @@ class HandedBack(BeamTestCase):
                     self.home.core_log.unlink(missing_ok=True)
                     self.home.runs_log.unlink(missing_ok=True)
                     runs.append(self.beam(*args, impl=impl))
-                    self.assertEqual(harness.runs(self.home.core_log), [])
+                    self.assertEqual(harness.asked(self.home.core_log), [])
                     self.assertTrue(self.home.androidtv_runs())
                 self.assertEqual(*[(p.returncode, p.stdout, p.stderr) for p in runs])
 
@@ -1336,7 +1336,7 @@ class HandedBack(BeamTestCase):
             runs.append(self.beam("off", impl=impl))
             self.assertEqual(self.sim.keys(), ["POWER"])
             self.assertTrue(self.home.androidtv_runs(), f"impl {impl}: androidtv never ran")
-            self.assertEqual(bool(harness.runs(self.home.core_log)), impl is None,
+            self.assertEqual(bool(harness.asked(self.home.core_log)), impl is None,
                              f"impl {impl}: beam-core ran (or not) as it shouldn't")
         self.assertEqual(*[(p.returncode, p.stdout, p.stderr) for p in runs])
 

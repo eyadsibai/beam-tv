@@ -29,7 +29,8 @@ For tests, on the same port: GET /_sim/state (each zone's range, volume and mute
             a terminal's escapes: a client that quotes it must clean it); "hangup" (reads the
             request and hangs up); "short" (a whole answer, then hangs up before the length it
             said); "cut-chunk" (a whole answer in a chunk that's cut short); "bad-header" (a
-            header line that isn't one, holding "secret"); "nan" (a NaN in each answer: not
+            header line that isn't one, holding "secret"); "many-headers" (more than the 100 header
+            lines Python's http.client takes); "nan" (a NaN in each answer: not
             JSON, though Python's json.loads takes it)
   code      the response_code every YXC answer has (0: as normal)
   no_range  true: getFeatures leaves out range_step (a client falls back to max_volume)
@@ -49,9 +50,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 BASE = "/YamahaExtendedControl/v1/"
 MODES = ("ok", "drip", "silent", "redirect", "http500", "not-json", "huge", "bad-status", "hangup", "short",
-         "cut-chunk", "bad-header", "nan")
+         "cut-chunk", "bad-header", "many-headers", "nan")
 BAD_STATUS = b"\x1b[2J\x1b]0;owned\x07 device nonsense\r\n\r\n"   # not HTTP, and a terminal escape
-ANSWERS = ("ok", "drip", "short", "cut-chunk", "bad-header", "nan")   # the modes with the real answer in them
+ANSWERS = ("ok", "drip", "short", "cut-chunk", "bad-header", "many-headers", "nan")   # the modes with the real answer in them
 HUGE = 300 * 1024   # past speaker.py's 256 KiB cap
 
 
@@ -192,9 +193,10 @@ class Handler(BaseHTTPRequestHandler):
         if mode == "huge":
             return self.send(200, b'{"response_code": 0, "x": "' + b"a" * HUGE + b'"}')
         body = json.dumps(obj).encode()
-        if mode in ("short", "cut-chunk", "bad-header"):
+        if mode in ("short", "cut-chunk", "bad-header", "many-headers"):
             self.close_connection = True
             head, length = {"short": (b"", len(body) + 99), "bad-header": (b"secret \x1b[2J\r\n", len(body)),
+                            "many-headers": (b"X-More: 1\r\n" * 120, len(body)),
                             "cut-chunk": (b"Transfer-Encoding: chunked\r\n", None)}[mode]
             if length is None:
                 body = b"%x\r\n" % (len(body) + 99) + body

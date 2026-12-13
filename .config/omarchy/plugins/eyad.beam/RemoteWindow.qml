@@ -372,7 +372,7 @@ FloatingWindow {
     property bool stale: false
     property var next: null
     property string input: ""
-    property string outcome: ""   // its last line says how it went (lgtv's YT_SHOWN, YT_LEFT, YT_UNSURE)
+    property string outcome: ""   // its last line says how it went (beam-core's ytShown, ytLeft, ytUnsure)
     // The input, then the end of stdin
     onStarted: { outcome = ""; write(input + "\n"); stdinEnabled = false }
     stdout: SplitParser {
