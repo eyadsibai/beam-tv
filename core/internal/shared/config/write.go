@@ -277,7 +277,9 @@ func SaveTVConf(kind, host, mac string) error {
 
 // SaveTVMAC saves the MAC address of the TV of this kind at host, on each line that's it,
 // whichever TV is current. (SaveTVConf is about the current one, which $BEAM_TV may still
-// say is the TV before the one a pairing just made current.)
+// say is the TV before the one a pairing just made current.) A read-only config's own mac=
+// wins over the one saved, which goes to the learned file: then it's an error saying what
+// to put there, as tvcommon.set_tv_fields words it.
 func SaveTVMAC(kind, host, mac string) error {
 	s, err := Settings()
 	if err != nil {
@@ -295,13 +297,42 @@ func SaveTVMAC(kind, host, mac string) error {
 			return err
 		}
 	}
+	if s, err = Settings(); err != nil || mac == "" {
+		return err
+	}
+	_, all = TVs(s)
+	var fixed []string
+	for _, name := range names {
+		tv := all[name]
+		if tv != nil && tv.Value("kind") == kind && tv.Value("host") == host &&
+			NormMAC(tv.Value("mac")) != "" && NormMAC(tv.Value("mac")) != NormMAC(mac) {
+			fixed = append(fixed, "mac="+tv.Value("mac")+" on "+TVPrefix+name)
+		}
+	}
+	if fixed != nil {
+		return fmt.Errorf("your config (%s) is read-only (e.g. managed by home-manager) and sets %s; put mac=%s there",
+			ConfigFile(), strings.Join(fixed, ", "), mac)
+	}
 	return nil
 }
 
+var macRe = regexp.MustCompile(`^[0-9A-Fa-f]{2}([:-][0-9A-Fa-f]{2}){5}$`)
+
+// NormMAC is a MAC address's 12 hex digits in lower case, "" for what isn't one.
+func NormMAC(s string) string {
+	if !macRe.MatchString(s) {
+		return ""
+	}
+	return strings.ToLower(strings.NewReplacer(":", "", "-", "").Replace(s))
+}
+
 // AdoptTV makes the TV at host the current one, adding it if it's new, as tvcommon's
-// adopt_tv (for pairing by address): the TV already at host keeps its name, a new one is
-// named after its kind (androidtv, androidtv2, ...). It returns the TV's name.
-func AdoptTV(kind, host string) (string, error) {
+// adopt_tv (for pairing): the TV already at host keeps its name, a new one is named after
+// its kind (androidtv, androidtv2, ...). Two lines can be at one address (a box that's an
+// Android TV and a Chromecast): named, the TV the command was for, is taken if it's at
+// host, else one of this kind if there is one. adopt_tv takes the first line at
+// the address, of any kind. It returns the TV's name.
+func AdoptTV(kind, host, named string) (string, error) {
 	s, err := Settings()
 	if err != nil {
 		return "", err
@@ -312,9 +343,10 @@ func AdoptTV(kind, host string) (string, error) {
 	names, all := TVs(s)
 	name := ""
 	for _, n := range names {
-		if all[n].Value("host") == host {
-			name = n
-			break
+		if tv := all[n]; tv.Value("host") == host {
+			if n == named || name == "" || tv.Value("kind") == kind && all[name].Value("kind") != kind {
+				name = n
+			}
 		}
 	}
 	if name == "" {

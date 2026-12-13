@@ -126,12 +126,11 @@ func (d *Driver) PairWithCode(ctx context.Context, address string, in io.Reader,
 		return "paired; not saved, since ANDROIDTV_HOST names a TV other than the one set up " +
 			"(androidtv pair <ip> sets it up)", nil
 	}
-	_, err = config.AdoptTV("androidtv", h)
-	if err == nil {
-		err = config.SaveTVMAC("androidtv", h, mac)
-	}
-	if err != nil {
+	if _, err := config.AdoptTV("androidtv", h, d.info.Name); err != nil {
 		return "", device.Wrap(device.ErrCantDo, "paired, but the TV couldn't be saved: "+err.Error(), err)
+	}
+	if err := config.SaveTVMAC("androidtv", h, mac); err != nil {
+		return "", device.Wrap(device.ErrCantDo, "paired, but the TV's MAC address couldn't be saved: "+err.Error(), err)
 	}
 	return "paired.", nil
 }

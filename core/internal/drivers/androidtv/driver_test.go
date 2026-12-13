@@ -404,7 +404,7 @@ func TestSameDevice(t *testing.T) {
 	if err := d.sameDevice("127.0.0.9", s.r); err != nil {
 		t.Errorf("another TV: %v", err)
 	}
-	if a, b := normMAC("AA-BB-CC-DD-EE-0f"), normMAC("aa:bb:cc:dd:ee:0F"); a != "aabbccddee0f" || a != b {
+	if a, b := config.NormMAC("AA-BB-CC-DD-EE-0f"), config.NormMAC("aa:bb:cc:dd:ee:0F"); a != "aabbccddee0f" || a != b {
 		t.Errorf("%q %q", a, b)
 	}
 }
@@ -494,7 +494,9 @@ func TestKeysAndInputs(t *testing.T) {
 	}
 	says(t, s.Key(bg, "it's"), device.ErrCantDo, `unknown key "it's"`)
 	says(t, s.Key(bg, "text:my secret"), device.ErrCantDo, `unknown key 'text:...'`)
-	says(t, s.Key(bg, "TEXT:my secret"), device.ErrCantDo, `unknown key 'TEXT:...'`)
+	for _, k := range []device.Key{"TEXT:my secret", " text:my secret", "KEYCODE_text:my secret", "keycode_keycode_Text:my secret"} {
+		says(t, s.Key(bg, k), device.ErrCantDo, `unknown key 'text:...'`)
+	}
 	if err := s.Media(bg, "ff"); err != nil {
 		t.Error(err)
 	}
@@ -1152,7 +1154,8 @@ func TestTheMACGoesToTheTVPaired(t *testing.T) {
 			t.Fatal(err)
 		}
 		_, all := config.TVs(s)
-		if all["other"].Value("mac") != "02:00:00:00:00:09" || all["first"].Value("mac") != sim.MAC() || all["living"].Value("mac") != sim.MAC() {
+		if all["other"].Value("mac") != "02:00:00:00:00:09" || all["first"].Value("mac") != sim.MAC() || all["living"].Value("mac") != sim.MAC() ||
+			s.Value("BEAM_TV") != "living" { // (the one it was for, not the first there)
 			b, _ := os.ReadFile(config.ConfigFile())
 			t.Errorf("pair %q: %s", address, b)
 		}
@@ -1198,5 +1201,30 @@ func TestWrongCodesOnClosedPairingsEnd(t *testing.T) {
 	_, err := d.PairWithCode(bg, "", in, out)
 	if err == nil || err.Error() != "pairing didn't finish" || asked != 3 {
 		t.Errorf("asked %d times, %v", asked, err)
+	}
+}
+
+// A MAC that can't be saved isn't "paired.": the TV would be refused again.
+func TestAMACAReadOnlyConfigSets(t *testing.T) {
+	sim, d := unpaired(t, nil)
+	conf := "BEAM_TV=living\nBEAM_TV_living='androidtv " + sim.Host() + " mac=02:00:00:00:00:99'\n"
+	os.MkdirAll(config.ConfigDir(), 0o700)
+	store := t.TempDir() // as home-manager's: the config links into a folder that's read-only
+	os.WriteFile(filepath.Join(store, "config"), []byte(conf), 0o400)
+	os.Remove(config.ConfigFile())
+	if err := os.Symlink(filepath.Join(store, "config"), config.ConfigFile()); err != nil {
+		t.Fatal(err)
+	}
+	os.Chmod(store, 0o500)
+	defer os.Chmod(store, 0o700)
+	if config.ConfigWritable() {
+		t.Skip("root writes what's read-only")
+	}
+	in, out := typing(sim, right)
+	msg, err := d.PairWithCode(bg, "", in, out)
+	says(t, err, device.ErrCantDo, "paired, but the TV's MAC address couldn't be saved: your config ("+config.ConfigFile()+
+		") is read-only (e.g. managed by home-manager) and sets mac=02:00:00:00:00:99 on BEAM_TV_living; put mac="+sim.MAC()+" there")
+	if msg != "" {
+		t.Errorf("said %q", msg)
 	}
 }

@@ -29,7 +29,6 @@ import (
 	"os"
 	"regexp"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
 
@@ -268,16 +267,6 @@ func (d *Driver) open(ctx context.Context) (*session, error) {
 	return s, nil
 }
 
-var macRe = regexp.MustCompile(`^[0-9A-Fa-f]{2}([:-][0-9A-Fa-f]{2}){5}$`)
-
-// normMAC is a MAC address's 12 hex digits in lower case, "" for what isn't one.
-func normMAC(s string) string {
-	if !macRe.MatchString(s) {
-		return ""
-	}
-	return strings.ToLower(strings.NewReplacer(":", "", "-", "").Replace(s))
-}
-
 // sameDevice refuses a connection where another device answers at the TV's address: the
 // MAC address in its certificate isn't the one saved at pairing. It can only refuse:
 // with no MAC saved for the TV at h, or none in the certificate, it lets it be.
@@ -285,9 +274,9 @@ func (d *Driver) sameDevice(h string, r *remotev2.Remote) error {
 	if h != d.host {
 		return nil
 	}
-	saved := normMAC(d.fields["mac"])
+	saved := config.NormMAC(d.fields["mac"])
 	_, mac := r.Peer()
-	got := normMAC(mac)
+	got := config.NormMAC(mac)
 	if saved == "" || got == "" || saved == got {
 		return nil
 	}

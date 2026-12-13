@@ -220,8 +220,10 @@ func (s *session) Key(ctx context.Context, k device.Key) error {
 	code, ok := keyCode(string(k))
 	if !ok {
 		name := string(k)
-		if strings.HasPrefix(py.Lower(name), "text:") { // (androidtvremote2 types it: it may be a password)
-			name = name[:len("text:")] + "..."
+		// androidtvremote2 types what follows text: (it may be a password), however it's
+		// spelled: " text:", KEYCODE_text:
+		if strings.Contains(strings.ToLower(name), "text:") {
+			name = "text:..."
 		}
 		return device.Errorf(device.ErrCantDo, "unknown key "+py.Repr(name))
 	}

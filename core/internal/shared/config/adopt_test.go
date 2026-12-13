@@ -46,7 +46,7 @@ func TestAdoptTVMatchesPython(t *testing.T) {
 			t.Setenv("XDG_CONFIG_HOME", filepath.Join(goRoot, "config"))
 			t.Setenv("XDG_STATE_HOME", filepath.Join(goRoot, "state"))
 			t.Setenv("BEAM_TV", "")
-			got, err := AdoptTV("androidtv", "192.0.2.9")
+			got, err := AdoptTV("androidtv", "192.0.2.9", "")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -87,5 +87,67 @@ func TestSaveTVMAC(t *testing.T) {
 		if b, _ := os.ReadFile(ConfigFile()); string(b) != c.after {
 			t.Errorf("%s %q: %q", c.host, c.mac, b)
 		}
+	}
+}
+
+// Two lines at one address, a Chromecast's and an Android TV's (one box): the TV the pairing
+// was for is taken, or one of its kind, whatever the order. tvcommon.adopt_tv took the first.
+func TestAdoptTVOfTwoAtOneAddress(t *testing.T) {
+	cast, first, second := `BEAM_TV_cast="chromecast 192.0.2.9 speaker=den"`, `BEAM_TV_first="androidtv 192.0.2.9"`, `BEAM_TV_second="androidtv 192.0.2.9 mac=aa"`
+	for _, c := range []struct {
+		lines       []string
+		named, want string
+	}{
+		{[]string{cast, first, second}, "", "first"},
+		{[]string{first, cast}, "", "first"},
+		{[]string{cast, first, second}, "second", "second"},
+		{[]string{second, cast, first}, "first", "first"},
+		{[]string{cast}, "", "cast"}, // as adopt_tv: the line becomes the Android TV's
+		{[]string{cast, first}, "gone", "first"},
+	} {
+		root := t.TempDir()
+		t.Setenv("XDG_CONFIG_HOME", root)
+		t.Setenv("XDG_STATE_HOME", filepath.Join(root, "state"))
+		os.MkdirAll(ConfigDir(), 0o700)
+		os.WriteFile(ConfigFile(), []byte("BEAM_TV=cast\n"+strings.Join(c.lines, "\n")+"\n"), 0o600)
+		got, err := AdoptTV("androidtv", "192.0.2.9", c.named)
+		b, _ := os.ReadFile(ConfigFile())
+		if got != c.want || err != nil || !strings.Contains(string(b), "BEAM_TV="+c.want+"\n") ||
+			strings.Contains(string(b), cast) != (c.want != "cast") && len(c.lines) > 1 {
+			t.Errorf("%q for %q: %q %v\n%s", c.lines, c.named, got, err, b)
+		}
+	}
+}
+
+// A read-only config's own mac= wins over the one learned: that's said, with what to put there.
+// A spelling of the same address, none, or what isn't one refuses no TV, so it's left alone.
+func TestSaveTVMACInAReadOnlyConfig(t *testing.T) {
+	const mac = "02:00:00:00:00:0b"
+	for conf, want := range map[string]string{
+		"androidtv 192.0.2.6 mac=02:00:00:00:00:0a": "sets mac=02:00:00:00:00:0a on BEAM_TV_den; put mac=" + mac + " there",
+		"androidtv 192.0.2.6 mac=02-00-00-00-00-0B": "",
+		"androidtv 192.0.2.6 mac=":                  "",
+		"androidtv 192.0.2.6 mac=unknown":           "",
+		"androidtv 192.0.2.6":                       "",
+		"androidtv 192.0.2.7 mac=02:00:00:00:00:0a": "",
+		"lg 192.0.2.6 mac=02:00:00:00:00:0a":        "",
+	} {
+		root := t.TempDir()
+		t.Setenv("XDG_CONFIG_HOME", root)
+		t.Setenv("XDG_STATE_HOME", filepath.Join(root, "..", filepath.Base(root)+"-state"))
+		t.Cleanup(func() { os.RemoveAll(filepath.Join(root, "..", filepath.Base(root)+"-state")) })
+		os.MkdirAll(ConfigDir(), 0o700)
+		os.WriteFile(ConfigFile(), []byte("BEAM_TV_den=\""+conf+"\"\n"), 0o400)
+		os.Chmod(ConfigDir(), 0o500)
+		t.Cleanup(func() { os.Chmod(ConfigDir(), 0o700) })
+		if ConfigWritable() {
+			t.Skip("root writes what's read-only")
+		}
+		err := SaveTVMAC("androidtv", "192.0.2.6", mac)
+		if want == "" && err != nil || want != "" && (err == nil || !strings.Contains(err.Error(), ConfigFile()) ||
+			!strings.HasSuffix(err.Error(), want)) {
+			t.Errorf("%s: %v", conf, err)
+		}
+		os.Chmod(ConfigDir(), 0o700)
 	}
 }
