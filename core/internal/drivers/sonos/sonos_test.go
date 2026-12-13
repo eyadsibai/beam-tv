@@ -379,9 +379,8 @@ func TestNoAnswer(t *testing.T) {
 // one dial is still to the speaker's address (a documentation one, which the dial stops).
 // Connecting, or looking the speaker's name up, goes no further than the action it was for.
 func TestNoDialOutlivesItsCall(t *testing.T) {
-	was, wasTimeout := dial, callTimeout
-	defer func() { dial, callTimeout = was, wasTimeout }()
-	callTimeout = 100 * time.Millisecond
+	was := dial
+	defer func() { dial = was }()
 	ended := make(chan struct{})
 	dial = func(ctx context.Context, _, _ string) (net.Conn, error) {
 		<-ctx.Done()
@@ -392,13 +391,35 @@ func TestNoDialOutlivesItsCall(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := sp.Volume(context.Background()); err == nil {
+	ctx, cancel := context.WithCancel(context.Background())
+	time.AfterFunc(100*time.Millisecond, cancel) // long before callTimeout
+	if _, err := sp.Volume(ctx); err == nil {
 		t.Error("a volume")
 	}
 	select {
 	case <-ended:
-	case <-time.After(5 * time.Second):
+	case <-time.After(2 * time.Second):
 		t.Error("still connecting")
+	}
+}
+
+// What dials knows how long the call has, though net/http doesn't tell it.
+func TestDialKnowsItsTime(t *testing.T) {
+	was := dial
+	defer func() { dial = was }()
+	var left time.Duration
+	dial = func(ctx context.Context, _, _ string) (net.Conn, error) {
+		end, _ := ctx.Deadline()
+		left = time.Until(end)
+		return nil, errors.New("not now")
+	}
+	sp, err := New(device.SpeakerConfig{Kind: "sonos", Host: "den.local"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sp.Volume(context.Background())
+	if left <= callTimeout/2 || left > callTimeout {
+		t.Errorf("%v left of %v", left, callTimeout)
 	}
 }
 

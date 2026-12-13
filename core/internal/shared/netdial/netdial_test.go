@@ -4,6 +4,9 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"io/fs"
 	"net"
 	"net/http"
@@ -12,7 +15,9 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -68,15 +73,29 @@ func useDNS(t *testing.T, d *dns) {
 			pc.WriteTo(r, from)
 		}
 	}()
-	was, wasAsks := net.DefaultResolver, asksGetent
+	wasAsks := asksGetent
 	asksGetent = true
+	server.Store(&target{d, pc.LocalAddr().String()})
+	t.Cleanup(func() { asksGetent = wasAsks; server.Store(nil); pc.Close() })
+}
+
+type target struct {
+	*dns
+	addr string
+}
+
+// server is the DNS server of the moment, nil for none. Go's resolver itself is replaced once,
+// before any test: a lookup given up on may still be reading it when the next test starts.
+var server atomic.Pointer[target]
+
+func init() {
 	net.DefaultResolver = &net.Resolver{PreferGo: true, Dial: func(ctx context.Context, _, _ string) (net.Conn, error) {
-		if d.mode == "down" {
+		to := server.Load()
+		if to == nil || to.mode == "down" {
 			return nil, syscall.ECONNREFUSED
 		}
-		return (&net.Dialer{}).DialContext(ctx, "udp4", pc.LocalAddr().String())
+		return (&net.Dialer{}).DialContext(ctx, "udp4", to.addr)
 	}}
-	t.Cleanup(func() { net.DefaultResolver, asksGetent = was, wasAsks; pc.Close() })
 }
 
 // useGetent makes body the getent on PATH; its runs' arguments are noted in the file named.
@@ -402,10 +421,178 @@ func TestDialTLS(t *testing.T) {
 	}
 }
 
+// A DNS server that says nothing doesn't keep getent, which may know the name without it,
+// from being asked; and only the lookup is hurried, not the connection after it.
+func TestSilentDNS(t *testing.T) {
+	was := goLookupTime
+	goLookupTime = 300 * time.Millisecond
+	t.Cleanup(func() { goLookupTime = was })
+	port := listen(t)
+	useDNS(t, &dns{mode: "silent"})
+	runs := useGetent(t, hasDen)
+	for _, limit := range []time.Duration{0, 4 * time.Second, time.Second} {
+		if limit == time.Second { // half of what there is, if that's less
+			goLookupTime = time.Hour
+		}
+		start := time.Now()
+		c, err := Dialer{Timeout: limit}.DialContext(context.Background(), "tcp", "den:"+port)
+		if err != nil {
+			t.Fatalf("with %v: %v", limit, err)
+		}
+		c.Close()
+		if took := time.Since(start); took < 190*time.Millisecond || took > 2*time.Second {
+			t.Errorf("with %v: after %v", limit, took)
+		}
+	}
+	goLookupTime = 300 * time.Millisecond
+	if ips, err := LookupIPAddr(context.Background(), "den"); err != nil || len(ips) != 1 {
+		t.Errorf("%v, %v", ips, err)
+	}
+	if a, err := ResolveUDP4(context.Background(), "den:9"); err != nil || a.String() != "127.0.0.1:9" {
+		t.Errorf("%v, %v", a, err)
+	}
+	if runs() != strings.Repeat("ahosts|--|den|", 5) {
+		t.Errorf("getent ran with %q", runs())
+	}
+	// neither has it: the server's silence is what's said
+	_, err := LookupIPAddr(context.Background(), "gone")
+	if s, _ := py.OSError(err); runtime.GOOS == "linux" && s != "[Errno -3] Temporary failure in name resolution" {
+		t.Errorf("%v", err)
+	}
+
+	// a .local name getent was asked for first: nobody else is left to ask, so DNS has the rest
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	start := time.Now()
+	if _, err := LookupIPAddr(ctx, "gone.local"); err == nil || time.Since(start) < 900*time.Millisecond {
+		t.Errorf("%v after %v", err, time.Since(start))
+	}
+
+	// found in time, then slow to connect: that's not the lookup's time
+	useDNS(t, &dns{mode: "no", names: map[string]string{"indns.test": "127.0.0.1"}})
+	runs = useGetent(t, hasDen)
+	_, hung, _ := net.SplitHostPort(hanging(t))
+	start = time.Now()
+	_, err = Dialer{Timeout: time.Second}.DialContext(context.Background(), "tcp", "indns.test:"+hung)
+	if s, _ := py.OSError(err); s != "timed out" || time.Since(start) < 900*time.Millisecond || runs() != "" {
+		t.Errorf("%v after %v, getent %q", err, time.Since(start), runs())
+	}
+}
+
+// getent's output is kept to a limit, and an address that the limit cuts isn't taken.
+func TestMuchOutput(t *testing.T) {
+	useDNS(t, &dns{mode: "no"})
+	useGetent(t, "i=0; while [ $i -lt 4000 ]; do echo \"127.1.$((i / 250)).$((i % 250)) STREAM x\"; i=$((i + 1)); done\n")
+	ips, err := LookupIPAddr(context.Background(), "many.local")
+	if err != nil || len(ips) < 2000 || len(ips) >= 4000 {
+		t.Errorf("%d addresses, %v", len(ips), err)
+	}
+	var f firstPart
+	for range 3 {
+		if n, err := f.Write(make([]byte, 40<<10)); n != 40<<10 || err != nil {
+			t.Errorf("%d, %v", n, err)
+		}
+	}
+	if len(f) != 64<<10 {
+		t.Errorf("kept %d", len(f))
+	}
+	useGetent(t, "printf '127.0.0.1 STREAM x\\n127.0.0.2'\n")
+	if ips, err := LookupIPAddr(context.Background(), "cut.local"); err != nil || len(ips) != 1 {
+		t.Errorf("%v, %v", ips, err)
+	}
+}
+
+// ownDials is what in a Go file would connect or look up a name without netdial: net's and
+// crypto/tls's own calls, net/http's that use its default transport, and an http.Client or
+// http.Transport that isn't given what to dial with.
+func ownDials(src string) ([]string, error) {
+	fset := token.NewFileSet()
+	f, err := parser.ParseFile(fset, "x.go", src, parser.SkipObjectResolution)
+	if err != nil {
+		return nil, err
+	}
+	var found []string
+	flag := func(n ast.Node) {
+		p := fset.Position(n.Pos())
+		found = append(found, strings.TrimSpace(strings.Split(src, "\n")[p.Line-1]))
+	}
+	pkg := map[string]string{} // the file's name for a package: its path
+	for _, im := range f.Imports {
+		path, _ := strconv.Unquote(im.Path.Value)
+		name := path[strings.LastIndex(path, "/")+1:]
+		if im.Name != nil {
+			name = im.Name.Name
+		}
+		if pkg[name] = path; name == "." && (path == "net" || path == "net/http" || path == "crypto/tls") {
+			flag(im)
+		}
+	}
+	own := regexp.MustCompile(`^(net\.(Dial\w*|Lookup\w+|Resolve(TCP|UDP|IP)Addr|DefaultResolver|Resolver)|crypto/tls\.Dial\w*|net/http\.(Get|Post|Head|PostForm|DefaultClient|DefaultTransport))$`)
+	name := func(e ast.Expr) string { // "net/http.Client"
+		if s, ok := e.(*ast.SelectorExpr); ok {
+			if id, ok := s.X.(*ast.Ident); ok && pkg[id.Name] != "" {
+				return pkg[id.Name] + "." + s.Sel.Name
+			}
+		}
+		return ""
+	}
+	needs := map[string]string{"net/http.Client": "Transport", "net/http.Transport": "DialContext"}
+	isNil := func(e ast.Expr) bool { id, ok := e.(*ast.Ident); return ok && id.Name == "nil" }
+	fine := map[ast.Node]bool{}
+	ast.Inspect(f, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.StarExpr: // only a type: *http.Client
+			fine[n.X] = true
+		case *ast.CompositeLit:
+			for _, e := range n.Elts {
+				if kv, ok := e.(*ast.KeyValueExpr); ok {
+					if key, ok := kv.Key.(*ast.Ident); ok && key.Name == needs[name(n.Type)] && !isNil(kv.Value) {
+						fine[n.Type] = true
+					}
+				}
+			}
+		case *ast.AssignStmt:
+			for i, l := range n.Lhs {
+				if s, ok := l.(*ast.SelectorExpr); ok && (s.Sel.Name == "Transport" || s.Sel.Name == "DialContext") && i < len(n.Rhs) && isNil(n.Rhs[i]) {
+					flag(n)
+				}
+			}
+		case *ast.SelectorExpr:
+			if s := name(n); own.MatchString(s) || needs[s] != "" && !fine[n] {
+				flag(n)
+			}
+		}
+		return true
+	})
+	return found, nil
+}
+
+func TestOwnDials(t *testing.T) {
+	for code, want := range map[string]bool{
+		`net.Dial("tcp", "http://x")`: true, `_ = "http://x"; net.Dial("", "")`: true, `(&net.Dialer{}).Dial("", "")`: true,
+		`net.LookupHost("x")`: true, `net.ResolveUDPAddr("", "")`: true, `_ = net.DefaultResolver`: true, `_ = net.Resolver{}`: true,
+		`tls.DialWithDialer(nil, "", "", nil)`: true, `http.Get("x")`: true, `_ = http.DefaultClient`: true,
+		`_ = http.Client{}`: true, `_ = &http.Client{Timeout: 1}`: true, `_ = &http.Client{Transport: nil}`: true, `var c http.Client; c.Get("")`: true,
+		`_ = new(http.Client)`: true, `_ = &http.Transport{Proxy: nil}`: true, `_ = &http.Transport{DialContext: nil}`: true,
+		`_ = &http.Client{Transport: &http.Transport{}}`: true, `t.DialContext = nil`: true, `c.Transport = nil`: true,
+		`_ = &http.Client{Transport: &http.Transport{DialContext: d}}`: false, `var c *http.Client; c.Do(nil)`: false,
+		`// net.Dial("", "")`: false, `_ = "net.Dial"`: false, `x.Dial("")`: false, `net.JoinHostPort("", "")`: false, `_ = net.ParseIP`: false,
+	} {
+		got, err := ownDials("package x\nimport (\n\"net\"\n\"net/http\"\n\"crypto/tls\"\n)\nfunc f() {\n" + code + "\n}\n")
+		if err != nil || (len(got) > 0) != want {
+			t.Errorf("%s: %q, %v", code, got, err)
+		}
+	}
+	for _, src := range []string{"import n \"net\"\nvar _ = n.Dial", "import . \"net\"\nvar _ = Dial"} {
+		if got, err := ownDials("package x\n" + src + "\n"); err != nil || len(got) == 0 {
+			t.Errorf("%s: %v, %v", src, got, err)
+		}
+	}
+}
+
 // Nothing else in beam-core dials or looks up a name itself: that would work in a cgo build
 // and miss a .local name in a release.
 func TestEveryDialIsHere(t *testing.T) {
-	own := regexp.MustCompile(`\b(net\.(Dial\w*|Lookup\w+|Resolve(TCP|UDP|IP)Addr|DefaultResolver|Resolver\{)|tls\.Dial\w*)\b|\bhttp\.(Get|Post|Head|PostForm|DefaultClient|DefaultTransport)\b`)
 	except := map[string]string{
 		"internal/cli/screen.go":     `net.Dial("unix"`,     // a socket file
 		"internal/shared/wol/wol.go": `net.ResolveUDPAddr(`, // broadcast addresses only
@@ -423,11 +610,14 @@ func TestEveryDialIsHere(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		for i, line := range strings.Split(string(b), "\n") {
-			code, _, _ := strings.Cut(line, "//")
-			if own.MatchString(code) && (except[filepath.ToSlash(rel)] == "" || !strings.Contains(code, except[filepath.ToSlash(rel)])) {
-				t.Errorf("%s:%d: %s: use netdial", rel, i+1, strings.TrimSpace(line))
+		found, err := ownDials(string(b))
+		for _, line := range found {
+			if allowed := except[filepath.ToSlash(rel)]; allowed == "" || !strings.Contains(line, allowed) {
+				t.Errorf("%s: %s: use netdial", rel, line)
 			}
+		}
+		if err != nil {
+			return err
 		}
 		return nil
 	})

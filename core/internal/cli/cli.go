@@ -3,18 +3,18 @@
 // which runs it for the commands it has and takes back the rest:
 //
 //	beam status [--json], beam on, beam off, beam vol [N|up|down], beam mute, beam unmute
-//	(and beam tv on, beam tv off), beam pipe and beam remote, on an LG TV;
-//	beam app, close, input, key, notify, apps --all [--json], open, type,
-//	gridtype, shot, peek, play, pause, stop, ff, rew, pair, devmode, youtube <url|id> and
-//	youtube search [--on-tv] too; the same on a Samsung TV but devmode, youtube search and beam pair <address>; beam
+//	(and beam tv on, beam tv off), beam pipe, beam remote, beam app, close, input, key,
+//	notify, apps --all [--json], open, type, gridtype, shot, peek, play, pause, stop, ff,
+//	rew, pair, devmode, youtube <url|id> and youtube search [--on-tv] on an LG TV; the same
+//	on a Samsung TV but devmode, youtube search and beam pair <address>; beam
 //	status [--json], on, vol, mute, unmute, play, pause, stop and youtube <url|id> (beam tv
 //	<them> too) on a Google Cast device, with what it can't do said as the bash beam said it;
 //	beam status, on, off, vol, mute, unmute, key, input, app, open, youtube, the media keys
 //	and pair on an Android TV; and beam vol, mute and unmute through a speaker (Sonos, HEOS,
 //	MusicCast), for any TV or none, its line in status, and beam sonos (speaker.go, soco.go)
 //
-// Anything else (another kind of TV, a sleep timer, a command that isn't here yet, settings it can't read)
-// goes back to the bash beam unchanged: Go hands over with BEAM_CORE_DECLINED=1 set,
+// Anything else (another kind of TV, a sleep timer, a command that isn't here yet, settings it
+// can't read) goes back to the bash beam unchanged: Go hands over with BEAM_CORE_DECLINED=1 set,
 // and the bash beam never hands it to Go again. What Go does, it prints exactly as the
 // bash beam prints it, held to that by the contract tests (tests/contract/test_beam_lg.py,
 // test_beam_speakers.py, test_beam_chromecast.py, ...), which run both.

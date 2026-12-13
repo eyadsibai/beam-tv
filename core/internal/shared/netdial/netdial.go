@@ -18,6 +18,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"net"
+	"net/http/httptrace"
 	"net/netip"
 	"os/exec"
 	"strconv"
@@ -46,7 +47,7 @@ func (d Dialer) DialContext(ctx context.Context, network, addr string) (net.Conn
 		ctx, cancel = context.WithTimeout(ctx, d.Timeout)
 		defer cancel()
 	}
-	conn, err := either(ctx, host, func() (net.Conn, error) {
+	conn, err := either(ctx, host, func(ctx context.Context) (net.Conn, error) {
 		return plain.DialContext(ctx, network, addr)
 	}, func(ips []net.IPAddr) (net.Conn, error) {
 		return dialEach(ctx, network, ips, port)
@@ -79,9 +80,9 @@ func DialTLS(ctx context.Context, network, addr string, cfg *tls.Config) (net.Co
 // LookupIPAddr is host's addresses, as net.Resolver's does.
 func LookupIPAddr(ctx context.Context, host string) ([]net.IPAddr, error) {
 	host = inetAton(host)
-	byGo := func() ([]net.IPAddr, error) { return net.DefaultResolver.LookupIPAddr(ctx, host) }
+	byGo := func(ctx context.Context) ([]net.IPAddr, error) { return net.DefaultResolver.LookupIPAddr(ctx, host) }
 	if !mayNeedSystem(host) {
-		return byGo()
+		return byGo(ctx)
 	}
 	return either(ctx, host, byGo, func(ips []net.IPAddr) ([]net.IPAddr, error) { return ips, nil })
 }
@@ -94,7 +95,7 @@ func ResolveUDP4(ctx context.Context, addr string) (*net.UDPAddr, error) {
 	if err != nil || isAddress(host) {
 		return net.ResolveUDPAddr("udp4", addr)
 	}
-	byGo := func() (*net.UDPAddr, error) { // (net.ResolveUDPAddr would look the name up without ctx)
+	byGo := func(ctx context.Context) (*net.UDPAddr, error) { // (net.ResolveUDPAddr would look the name up without ctx)
 		ips, err := net.DefaultResolver.LookupNetIP(ctx, "ip4", host)
 		if err != nil {
 			return nil, err
@@ -102,7 +103,7 @@ func ResolveUDP4(ctx context.Context, addr string) (*net.UDPAddr, error) {
 		return net.ResolveUDPAddr("udp4", net.JoinHostPort(ips[0].Unmap().String(), port))
 	}
 	if !mayNeedSystem(host) {
-		return byGo()
+		return byGo(ctx)
 	}
 	return either(ctx, host, byGo, func(ips []net.IPAddr) (*net.UDPAddr, error) {
 		for _, ip := range ips {
@@ -169,7 +170,7 @@ func inetAton(host string) string {
 // DNS server that drops the question would use up all the time there is. With neither
 // finding it, the error is Go's, a *net.DNSError; but getent's own "no" for a name asked
 // there first, as Python said it.
-func either[T any](ctx context.Context, host string, byGo func() (T, error), bySystem func([]net.IPAddr) (T, error)) (T, error) {
+func either[T any](ctx context.Context, host string, byGo func(context.Context) (T, error), bySystem func([]net.IPAddr) (T, error)) (T, error) {
 	var none T
 	first := systemFirst(host)
 	var sysErr error
@@ -183,7 +184,7 @@ func either[T any](ctx context.Context, host string, byGo func() (T, error), byS
 		}
 		sysErr = err
 	}
-	v, err := byGo()
+	v, err := unlessSlow(ctx, host, byGo, !first)
 	var dns *net.DNSError
 	if err == nil || !errors.As(err, &dns) {
 		return v, err
@@ -204,6 +205,35 @@ func either[T any](ctx context.Context, host string, byGo func() (T, error), byS
 	return none, err
 }
 
+// goLookupTime is how long Go's own lookup has before getent is asked instead, which knows
+// this computer's name, say, without the DNS server that isn't answering (a var for tests).
+var goLookupTime = time.Second
+
+// unlessSlow is byGo's result; but when its lookup (not the connection after it) has taken
+// goLookupTime, or half the time there is if that's less, a *net.DNSError. A lookup with
+// nothing to ask after it (no getent here, or cut is false: it has been asked) has all the
+// time there is.
+func unlessSlow[T any](ctx context.Context, host string, byGo func(context.Context) (T, error), cut bool) (T, error) {
+	if _, err := exec.LookPath("getent"); err != nil || !cut {
+		return byGo(ctx)
+	}
+	wait := goLookupTime
+	if end, ok := ctx.Deadline(); ok {
+		wait = min(wait, time.Until(end)/2)
+	}
+	goCtx, stop := context.WithCancel(ctx)
+	defer stop()
+	slow := time.AfterFunc(wait, stop)
+	defer slow.Stop()
+	v, err := byGo(httptrace.WithClientTrace(goCtx, &httptrace.ClientTrace{ // (net's own lookups tell it too)
+		DNSDone: func(httptrace.DNSDoneInfo) { slow.Stop() },
+	}))
+	if err != nil && goCtx.Err() != nil && ctx.Err() == nil {
+		return v, &net.DNSError{Err: "i/o timeout", Name: host, IsTimeout: true, IsTemporary: true}
+	}
+	return v, err
+}
+
 // systemFirst is whether host isn't DNS's to answer: a .local name (mDNS's, RFC 6762; Go
 // with cgo leaves those to the C library too).
 func systemFirst(host string) bool {
@@ -215,6 +245,15 @@ func systemFirst(host string) bool {
 // or no server answered.
 var errNoAnswer = errors.New("getent: no answer")
 
+// firstPart keeps the first 64 KiB written to it, and drops the rest: many more addresses
+// than any device has.
+type firstPart []byte
+
+func (f *firstPart) Write(p []byte) (int, error) {
+	*f = append(*f, p[:min(len(p), 64<<10-len(*f))]...)
+	return len(p), nil
+}
+
 // getent is host's addresses from the C library, in its order: a *net.DNSError when it has
 // none or ctx ended first.
 func getent(ctx context.Context, host string) ([]net.IPAddr, error) {
@@ -223,7 +262,9 @@ func getent(ctx context.Context, host string) ([]net.IPAddr, error) {
 	}
 	cmd := exec.CommandContext(ctx, "getent", "ahosts", "--", host)
 	cmd.WaitDelay = 100 * time.Millisecond // if something of getent's outlives it
-	out, err := cmd.Output()
+	var out firstPart
+	cmd.Stdout = &out
+	err := cmd.Run()
 	if ctx.Err() != nil {
 		return nil, ended(ctx, host)
 	}
@@ -237,9 +278,9 @@ func getent(ctx context.Context, host string) ([]net.IPAddr, error) {
 	var ips []net.IPAddr
 	seen := map[netip.Addr]bool{}
 	for _, line := range strings.Split(string(out), "\n") { // one for each address and socket type
-		word, _, _ := strings.Cut(line, " ")
+		word, _, whole := strings.Cut(line, " ")
 		a, err := netip.ParseAddr(word)
-		if err != nil || seen[a] {
+		if err != nil || !whole || seen[a] {
 			continue
 		}
 		seen[a] = true

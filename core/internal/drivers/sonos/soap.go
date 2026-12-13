@@ -65,7 +65,9 @@ var dial speakerutil.Dial = netdial.Dialer{}.DialContext
 // doesn't), and never anywhere a redirect points: a 3xx is a refusal like any other status
 // that isn't 2xx. What the speaker sends first is kept in seen, for a reply that isn't
 // HTTP: Python's words for one are its first line.
-func transport(seen *speakerutil.FirstLine) *http.Transport { return speakerutil.Transport(dial, seen) }
+func transport(ctx context.Context, seen *speakerutil.FirstLine) *http.Transport {
+	return speakerutil.Transport(ctx, dial, seen)
+}
 
 // faultCode is a UPnP fault's error code. \p{Nd} is Python's \d, which sonos.py's pattern
 // uses: any script's digits.
@@ -91,7 +93,7 @@ func (s *Speaker) call(ctx context.Context, svc service, action string, args []a
 	req = req.WithContext(httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
 		WroteRequest: func(w httptrace.WroteRequestInfo) { sent.Store(w.Err == nil) },
 	}))
-	tr := transport(&seen)
+	tr := transport(ctx, &seen)
 	defer tr.CloseIdleConnections() // and a lookup that outlived callTimeout
 	resp, err := tr.RoundTrip(req)
 	if err != nil {
