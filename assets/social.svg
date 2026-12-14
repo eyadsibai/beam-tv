@@ -39,7 +39,7 @@
     <!-- the pen: the same underline as the site's headline -->
     <path d="M208 408 C252 402 318 412 376 406 S492 400 606 405 M598 414 C532 410 462 416 372 413" fill="none" stroke="#FCBA43" stroke-width="6" stroke-linecap="round"/>
     <text font-size="22" font-weight="500" fill="#9D978F">
-      <tspan x="96" y="488">LG · Samsung · Android TV · DLNA · Sonos</tspan>
+      <tspan x="96" y="488">Cast · Type · Movie night</tspan>
       <tspan x="96" y="524">Linux and macOS</tspan>
     </text>
   </g>
