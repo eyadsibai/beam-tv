@@ -2,7 +2,7 @@
 
 Each test runs `dlna` as a subprocess in a scratch home against the stub renderer on a
 loopback address of its own (dlna_stub.py) and checks stdout and stderr byte for byte, the exit code and
-what the stub received. See harness.py for running it against the Go beam-core.
+what the stub received. The command is beam-core's alone, so it runs with BEAM_IMPL=go only.
 """
 import errno
 import os
@@ -114,6 +114,7 @@ class Output:
         raise AssertionError(f"timed out waiting for {needle!r}; got {self.text()!r}")
 
 
+@unittest.skipUnless(harness.IMPL == "go", "dlna is beam-core's alone (BEAM_IMPL=go)")
 class DlnaContract(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

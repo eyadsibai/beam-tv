@@ -1,4 +1,3 @@
-import asyncio
 import contextlib
 import http.client
 import json
@@ -12,7 +11,6 @@ import pathlib
 import shutil
 import sys
 import socket
-import ssl
 import subprocess
 import tempfile
 import threading
@@ -75,46 +73,6 @@ class TvCommonTests(unittest.TestCase):
             self.assertIn(says, str(e.exception))
             self.assertNotIn("s3cret", str(e.exception))
 
-    def test_wol_packet_and_broadcast(self):
-        pkt = tvcommon.wol_packet("aa:bb:cc:dd:ee:ff")
-        self.assertEqual(len(pkt), 102)
-        self.assertEqual(pkt[:6], b"\xff" * 6)
-        self.assertEqual(pkt[6:12], bytes.fromhex("aabbccddeeff"))
-        with self.assertRaises(ValueError):
-            tvcommon.wol_packet("not-a-mac")
-
-        sent = []
-        fake_sock = mock.MagicMock()
-        fake_sock.__enter__.return_value = fake_sock
-        fake_sock.sendto.side_effect = lambda data, addr: sent.append((len(data), addr))
-        # The socket is a fake, so discovery may be on here: nothing is sent
-        with mock.patch("socket.socket", return_value=fake_sock), \
-                mock.patch.dict(os.environ, {"BEAM_NO_DISCOVERY": "0"}):
-            tvcommon.send_wol("AA-BB-CC-DD-EE-FF", "192.0.2.10")
-        self.assertEqual(
-            sent,
-            [
-                (102, ("192.0.2.255", 9)),
-                (102, ("192.0.2.255", 7)),
-                (102, ("255.255.255.255", 9)),
-                (102, ("255.255.255.255", 7)),
-            ],
-        )
-        # A host name with three dots has no /24 to derive: only the global broadcast
-        sent.clear()
-        with mock.patch("socket.socket", return_value=fake_sock), \
-                mock.patch.dict(os.environ, {"BEAM_NO_DISCOVERY": "0"}):
-            tvcommon.send_wol("AA-BB-CC-DD-EE-FF", "lg.tv.home.lan")
-        self.assertEqual(sent, [(102, ("255.255.255.255", 9)), (102, ("255.255.255.255", 7))])
-        # With it off (as in every test run), only a loopback TV's own broadcast goes
-        sent.clear()
-        with mock.patch("socket.socket", return_value=fake_sock):
-            with self.assertRaises(tvcommon.WolSuppressed):   # said, so lgtv on doesn't claim it went
-                tvcommon.send_wol("AA-BB-CC-DD-EE-FF", "192.0.2.10")
-            self.assertEqual(sent, [])
-            tvcommon.send_wol("AA-BB-CC-DD-EE-FF", "127.0.0.9")
-        self.assertEqual(sent, [(102, ("127.0.0.255", 9)), (102, ("127.0.0.255", 7))])
-
     def test_json_roundtrip(self):
         with tempfile.TemporaryDirectory() as tmp:
             p = pathlib.Path(tmp) / "nested" / "config.json"
@@ -147,7 +105,7 @@ class TvCommonTests(unittest.TestCase):
 
 
 class RangeHttpTests(unittest.TestCase):
-    def test_dlna_handler_serves_ranges_subs_and_416(self):
+    def test_serves_ranges_subs_and_416(self):
         with tempfile.TemporaryDirectory() as tmp:
             vid = os.path.join(tmp, "clip.mp4")
             srt = os.path.join(tmp, "clip.srt")
@@ -157,8 +115,16 @@ class RangeHttpTests(unittest.TestCase):
             with open(srt, "wb") as f:
                 f.write(b"1\n00:00:01,000 --> 00:00:02,000\nHello\n")
 
-            handler_cls = dlna_mod.make_handler(vid, "video/mp4", subs=srt, subs_url="http://127.0.0.1/subtitles.srt")
-            srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler_cls)
+            class Handler(http.server.BaseHTTPRequestHandler):
+                def do_GET(self):
+                    tvcommon.serve_range_file(self, vid, "video/mp4", subs_url="http://127.0.0.1/subtitles.srt")
+
+                def do_HEAD(self):
+                    tvcommon.serve_bytes(self, pathlib.Path(srt).read_bytes(), "text/srt", body=False)
+
+                def log_message(self, *a):
+                    pass
+            srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
             port = srv.server_address[1]
             t = threading.Thread(target=srv.serve_forever, daemon=True)
             t.start()
@@ -466,153 +432,7 @@ class PrivateFileTests(unittest.TestCase):
             self.assertEqual(stat.S_IMODE(path.parent.stat().st_mode), 0o700)
 
 
-class StaggeredConnectTests(unittest.TestCase):
-    def test_both_opening_keeps_the_first_and_closes_the_other(self):
-        closed, started = [], []
-
-        async def open_one(timeout):
-            n = len(started) + 1
-            started.append(n)
-            await asyncio.sleep(0.2 if n == 1 else 0.05)
-            return f"conn{n}"
-
-        async def close_one(conn):
-            closed.append(conn)
-
-        async def main():
-            info = {}
-            conn = await tvcommon.staggered_connect(open_one, close_one, stagger=0.1, deadline=2, info=info)
-            return conn, info
-
-        conn, info = asyncio.run(main())
-        self.assertEqual((conn, info["won"], info["attempts"]), ("conn2", 2, 2))
-        self.assertEqual(closed, [])   # the first was still opening: cancelled, nothing to close
-
-        # Both open together: the first wins the tie and the second is closed, not leaked
-        async def tie():
-            ready = asyncio.Event()
-
-            async def opened(timeout):
-                n = len(started) + 1
-                started.append(n)
-                if n == 1:
-                    await ready.wait()
-                else:
-                    ready.set()
-                return f"c{n}"
-            return await tvcommon.staggered_connect(opened, close_one, stagger=0.0, deadline=2)
-
-        async def tie_then_idle():
-            conn = await tie()
-            await asyncio.sleep(0.05)   # the loser is closed in the background
-            return conn
-
-        started.clear()
-        self.assertEqual(asyncio.run(tie_then_idle()), "c1")
-        self.assertEqual(closed, ["c2"])
-
-    def test_a_loser_slow_to_close_doesnt_hold_up_the_winner(self):
-        started, closing = [], []
-
-        async def opened(timeout):
-            started.append(1)
-            return f"c{len(started)}"
-
-        async def slow_close(conn):
-            closing.append(conn)
-            await asyncio.sleep(30)   # the TV never answers the close
-
-        async def main():
-            ready = asyncio.Event()
-
-            async def open_one(timeout):
-                conn = await opened(timeout)
-                if conn == "c1":
-                    await ready.wait()
-                else:
-                    ready.set()
-                return conn
-            t0 = time.monotonic()
-            conn = await tvcommon.staggered_connect(open_one, slow_close, stagger=0.0, deadline=2)
-            secs = time.monotonic() - t0
-            await asyncio.sleep(0.05)
-            return conn, secs
-
-        conn, secs = asyncio.run(main())
-        self.assertEqual(conn, "c1")
-        self.assertLess(secs, 0.3)
-        self.assertEqual(closing, ["c2"])
-
-    def test_a_loser_slow_to_clean_up_doesnt_hold_up_the_winner(self):
-        started = []
-
-        async def open_one(timeout):
-            started.append(1)
-            if len(started) == 2:
-                return "conn2"
-            try:
-                await asyncio.sleep(30)
-            except asyncio.CancelledError:
-                await asyncio.sleep(30)   # a cleanup that takes its time, until cancelled again
-                raise
-
-        async def main():
-            return await tvcommon.staggered_connect(open_one, None, stagger=0.05, deadline=5)
-
-        start = time.monotonic()
-        self.assertEqual(asyncio.run(main()), "conn2")
-        self.assertLess(time.monotonic() - start, 1.5)
-
-    def test_gives_up_at_the_deadline_and_a_quick_failure_retries_at_once(self):
-        async def never(timeout):
-            await asyncio.sleep(timeout + 5)
-
-        async def main():
-            return await tvcommon.staggered_connect(never, None, stagger=0.05, deadline=0.3)
-
-        start = time.monotonic()
-        with self.assertRaises(TimeoutError):
-            asyncio.run(main())
-        self.assertLess(time.monotonic() - start, 1)
-
-        tries = []
-
-        async def reset_then_ok(timeout):
-            tries.append(time.monotonic())
-            if len(tries) == 1:
-                raise ConnectionResetError("dropped mid-handshake")
-            return "ok"
-
-        async def main2():
-            return await tvcommon.staggered_connect(reset_then_ok, None, stagger=5, deadline=10)
-
-        start = time.monotonic()
-        self.assertEqual(asyncio.run(main2()), "ok")
-        self.assertLess(time.monotonic() - start, 1)   # didn't wait out the stagger
-
-    def test_retry_worth_it(self):
-        self.assertFalse(tvcommon.retry_worth_it(ConnectionRefusedError(111, "refused")))
-        self.assertFalse(tvcommon.retry_worth_it(OSError(113, "No route to host")))
-        for e in (TimeoutError(), ConnectionResetError(), ssl.SSLError(), EOFError(), OSError("timed out")):
-            self.assertTrue(tvcommon.retry_worth_it(e), e)
-
-
 class MacTests(unittest.TestCase):
-    def test_mac_for_reads_arp_and_pads_the_octets(self):
-        out = "? (192.168.8.6) at 24:e8:53:c6:8d:6c on en0 ifscope [ethernet]\n"
-        short = "? (192.168.8.9) at 0:e:5:a:b:c on en0 ifscope [ethernet]\n"
-        which = lambda c: "/usr/sbin/arp" if c == "arp" else None  # noqa: E731
-        with mock.patch.object(tvcommon.shutil, "which", side_effect=which):
-            with mock.patch.object(tvcommon.subprocess, "run",
-                                   return_value=subprocess.CompletedProcess([], 0, out, "")):
-                self.assertEqual(tvcommon.mac_for("192.168.8.6"), "24:e8:53:c6:8d:6c")
-            with mock.patch.object(tvcommon.subprocess, "run",
-                                   return_value=subprocess.CompletedProcess([], 0, short, "")):
-                self.assertEqual(tvcommon.mac_for("192.168.8.9"), "00:0e:05:0a:0b:0c")
-            with mock.patch.object(tvcommon.subprocess, "run",
-                                   return_value=subprocess.CompletedProcess([], 0, "no entry\n", "")):
-                self.assertIsNone(tvcommon.mac_for("192.168.8.10"))
-
     def test_videotoolbox_plan_keeps_10_bit_hevc(self):
         with mock.patch.object(cast_mod, "hw_encoder", return_value=("videotoolbox", "hevc_videotoolbox", None)):
             plan = cast_mod.video_plan({"codec_name": "vp9", "pix_fmt": "yuv420p10le"})
@@ -1268,31 +1088,6 @@ class DlnaTvOnlyTests(unittest.TestCase):
             dlna_mod.find_service("192.0.2.10", dlna_mod.AVT)
         self.assertIn("didn't answer", str(e.exception.code))
 
-    def test_cast_server_serves_only_the_tv_and_this_machine(self):
-        if not has_loopback_aliases():
-            self.skipTest("loopback has only 127.0.0.1 here (macOS)")
-        with tempfile.TemporaryDirectory() as tmp:
-            vid = os.path.join(tmp, "clip.mp4")
-            with open(vid, "wb") as f:
-                f.write(b"0123456789")
-            srv = http.server.ThreadingHTTPServer(
-                ("127.0.0.1", 0), dlna_mod.make_handler(vid, "video/mp4", allowed={"127.0.0.2"}))
-            threading.Thread(target=srv.serve_forever, daemon=True).start()
-            try:
-                for source, want in (("127.0.0.1", 200), ("127.0.0.2", 200), ("127.0.0.3", 403)):
-                    for method in ("GET", "HEAD"):
-                        conn = http.client.HTTPConnection("127.0.0.1", srv.server_address[1], timeout=5,
-                                                          source_address=(source, 0))
-                        conn.request(method, "/clip.mp4")
-                        r = conn.getresponse()
-                        r.read()
-                        conn.close()
-                        self.assertEqual(r.status, want, (source, method))
-            finally:
-                srv.shutdown()
-                srv.server_close()
-
-
 class ExampleTests(unittest.TestCase):
     def test_example_scenes_use_only_beam_commands(self):
         beam = (BIN_DIR / "beam").read_text()
@@ -1661,28 +1456,10 @@ class SettingsTests(unittest.TestCase):
             tvcommon.resolve_tv("garage")
         with mock.patch.dict(os.environ, {"BEAM_TV": "bedroom"}):
             self.assertEqual(tvcommon.tv_brand(), "androidtv")
-            self.assertEqual(tvcommon.tv_conf("lg"), {})  # the current TV is another kind
         self.assertEqual(tvcommon.resolve_sonos(tv=living), ("arc", "10.0.0.9"))
         self.assertEqual(tvcommon.resolve_sonos("kit", tv=living), ("kitchen", "10.0.0.10"))
         self.assertEqual(tvcommon.resolve_sonos("10.0.0.10"), ("kitchen", "10.0.0.10"))
         self.assertEqual(tvcommon.resolve_sonos(tv=tvcommon.resolve_tv("bedroom")), (None, None))
-        # Each TV has its own pairing key
-        self.assertEqual(tvcommon.tv_secret("lg", "client-key").name, "living.lg-client-key")
-        with mock.patch.dict(os.environ, {"BEAM_TV": "bedroom"}):
-            self.assertEqual(tvcommon.tv_secret("lg", "client-key").name, "lg.lg-client-key")
-
-    def test_learning_updates_only_the_current_tv(self):
-        tvcommon.save_tv_conf("lg", host="10.0.0.2", mac="aa:bb:cc:dd:ee:ff")  # the first TV is added
-        self.assertEqual(tvcommon.tv_conf("lg"), {"name": "lg", "host": "10.0.0.2", "mac": "aa:bb:cc:dd:ee:ff"})
-        self.assertEqual(tvcommon.settings()["BEAM_TV"], "lg")
-        tvcommon.save_tv_conf("samsung", host="10.0.0.3")  # a different kind: ignored
-        self.assertEqual(list(tvcommon.tvs()), ["lg"])
-        tvcommon.save_tv_conf("lg", host="10.0.0.7")  # it moved
-        self.assertEqual(tvcommon.tvs()["lg"]["host"], "10.0.0.7")
-        name = tvcommon.adopt_tv("samsung", "10.0.0.3")  # as `beam tv pair <ip>` on a Samsung TV
-        self.assertEqual((name, tvcommon.settings()["BEAM_TV"]), ("samsung", "samsung"))
-        self.assertEqual(tvcommon.name_for("lg", "10.0.0.8"), "lg2")
-        self.assertEqual(tvcommon.name_for("lg", "10.0.0.7"), "lg")
 
     def test_add_use_link_forget(self):
         tvcommon.add_tv("living", "lg", "10.0.0.2")
@@ -1691,15 +1468,17 @@ class SettingsTests(unittest.TestCase):
         self.assertEqual(tvcommon.tvs()["bedroom"]["kind"], "androidtv")
         tvcommon.add_sonos("arc", "10.0.0.9")
         tvcommon.link_sonos("living", "arc")
-        tvcommon.save_tv_conf("lg", mac="aa:bb:cc:dd:ee:ff")
+        tvcommon.save_tv("living", tvcommon.tvs()["living"] | {"mac": "aa:bb:cc:dd:ee:ff"})
         tvcommon.add_tv("living", "lg", "10.0.0.2")  # set up again: keeps its MAC and speaker
         self.assertEqual(tvcommon.tvs()["living"], {"name": "living", "kind": "lg", "host": "10.0.0.2",
                                                     "mac": "aa:bb:cc:dd:ee:ff", "sonos": "arc"})
-        key = tvcommon.tv_secret("lg", "client-key")
+        key = tvcommon.secret_file("living.lg-client-key")
         tvcommon.write_private(key, "K")
         tvcommon.use_tv("bed")
         self.assertEqual(tvcommon.resolve_tv()["name"], "bedroom")
         tvcommon.use_tv("living")
+        self.assertEqual(tvcommon.name_for("lg", "10.0.0.8"), "lg")
+        self.assertEqual(tvcommon.name_for("lg", "10.0.0.2"), "living")
         tvcommon.forget_tv("living")
         self.assertFalse(key.exists())
         self.assertEqual(tvcommon.settings()["BEAM_TV"], "bedroom")
@@ -1714,7 +1493,7 @@ class SettingsTests(unittest.TestCase):
         real.chmod(0o444)
         (self.cfg / "beam").mkdir(parents=True)
         (self.cfg / "beam" / "config").symlink_to(real)
-        tvcommon.save_tv_conf("lg", mac="aa:bb:cc:dd:ee:ff")
+        tvcommon.save_tv("living", {"kind": "lg", "host": "10.0.0.2", "mac": "aa:bb:cc:dd:ee:ff"})
         self.assertEqual(real.read_text(), 'BEAM_TV=living\nBEAM_TV_living="lg 10.0.0.2 sonos=arc"\n')
         self.assertEqual(tvcommon.tvs()["living"]["mac"], "aa:bb:cc:dd:ee:ff")
         self.assertEqual(tvcommon.tvs()["living"]["sonos"], "arc")  # the config's fields stay
@@ -1734,11 +1513,11 @@ class SettingsTests(unittest.TestCase):
         text = (self.cfg / "beam/config").read_text()
         self.assertTrue(text.startswith("# living room\nTV_SCREEN_SCALE=1\n"), text)
         self.assertNotIn("MEDIA_", text)
-        key = tvcommon.tv_secret("lg", "client-key")
+        key = tvcommon.secret_file("lg.lg-client-key")
         self.assertEqual(key.read_text(), "KEY")
         self.assertEqual(stat.S_IMODE(key.stat().st_mode), 0o600)
         self.assertAlmostEqual(key.stat().st_mtime, long_ago, delta=1)   # copying isn't taking
-        self.assertEqual(tvcommon.tv_secret("lg", "devmode-token").read_text(), "TOK\n")
+        self.assertEqual(tvcommon.secret_file("lg.lg-devmode-token").read_text(), "TOK\n")
         self.assertEqual((self.cfg / "beam/scenes/movie").read_text(), "tv on\n")
         self.write("media/config", "MEDIA_SONOS=10.0.0.99\n")  # once: not brought over again
         self.assertEqual(tvcommon.speakers(), {"sonos": "10.0.0.9"})
@@ -1766,8 +1545,8 @@ class SettingsTests(unittest.TestCase):
         self.write("samsungtv/token", "T")
         self.write("media/config", "MEDIA_TV=samsung\n")
         with mock.patch("sys.stderr"):
-            self.assertEqual(tvcommon.tv_conf("samsung"), {"name": "samsung", "host": "10.0.0.4", "mac": "11:22:33:44:55:66"})
-        self.assertEqual(tvcommon.tv_secret("samsung", "token").read_text(), "T")
+            self.assertEqual(tvcommon.resolve_tv(), {"name": "samsung", "kind": "samsung", "host": "10.0.0.4", "mac": "11:22:33:44:55:66"})
+        self.assertEqual(tvcommon.secret_file("samsung.samsung-token").read_text(), "T")
 
     def test_migrating_a_managed_config_leaves_it_and_keeps_working(self):
         real = pathlib.Path(self.tmp.name) / "store" / "config"

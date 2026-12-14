@@ -308,8 +308,9 @@ class Home:
         self.tmp.cleanup()
 
     def argv(self, tool):
-        """The command line that runs `tool` (dlna or tvcommon) in this implementation."""
-        if IMPL == "go":
+        """The command line that runs `tool` (dlna or tvcommon) in this implementation; dlna is
+        beam-core's alone."""
+        if IMPL == "go" or tool == "dlna":
             link = self.bin / tool
             if not link.exists():
                 link.symlink_to(core())   # beam-core picks the tool from its name, as installed

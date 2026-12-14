@@ -219,21 +219,11 @@ class Guard(unittest.TestCase):
 
     # ----- Wake-on-LAN for any kind of TV -----
 
-    def test_wake_on_lan_for_a_tv_on_the_lan_sends_nothing(self):
-        code = ("import sys\nsys.path.insert(0, sys.argv[1])\nimport tvcommon\n"
-                "try:\n    tvcommon.send_wol(sys.argv[2], '192.0.2.20')\n"
-                "except tvcommon.WolSuppressed:\n    print('held')\n")
-        p = self.run_tool([sys.executable, "-B", "-c", code, SHARE, MAC])
-        self.assert_stayed_home(p, ran="python")
-        self.assertEqual(p.stdout, "held\n", p.stderr)
-        self.assertEqual([line for line in self.lines() if "socket." in line], [])
-
     def test_the_hook_does_catch_the_lan(self):
-        # The guard's own check: with the switch off, the same Wake-on-LAN is caught
-        self.env["BEAM_NO_DISCOVERY"] = "0"
-        code = ("import sys; sys.path.insert(0, sys.argv[1]); import tvcommon; "
-                f"tvcommon.send_wol('{MAC}', '192.0.2.20')")
-        p = self.run_tool([sys.executable, "-B", "-c", code, SHARE])
+        # The guard's own check: a Wake-on-LAN that does go out is caught
+        code = ("import socket; s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); "
+                "s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1); s.sendto(b'x', ('192.0.2.255', 9))")
+        p = self.run_tool([sys.executable, "-B", "-c", code])
         self.assertNotEqual(p.returncode, 0)
         self.assertIn("guard: socket.sendto to 192.0.2.255 (past loopback)", p.stderr)
 
