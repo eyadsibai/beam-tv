@@ -208,7 +208,7 @@ func youtubeVideo(v string) (string, error) {
 
 // Beam is the beam that the tools run.
 type Beam struct {
-	Path        string            // the program
+	Path        func() string     // the program, as it is now: an update may move it
 	TV, Speaker string            // what it's pinned to: beam -t, -s
 	Env         []string          // its environment
 	IsCommand   func(string) bool // whether beam has a command of this name, which it runs over a scene called so
@@ -219,7 +219,8 @@ type Beam struct {
 func (b Beam) answer(ctx context.Context, limit time.Duration, args []string, input string) (r command.Result, done bool) {
 	timed, stop := context.WithTimeout(ctx, limit)
 	defer stop()
-	r, err := command.Run(timed, append([]string{b.Path}, args...), b.Env, input)
+	path := b.Path()
+	r, err := command.Run(timed, append([]string{path}, args...), b.Env, input)
 	switch {
 	case err == nil:
 		return r, true
@@ -228,7 +229,7 @@ func (b Beam) answer(ctx context.Context, limit time.Duration, args []string, in
 	case timed.Err() != nil:
 		return command.Result{Err: fmt.Sprintf("no answer within %g s", limit.Seconds())}, false
 	}
-	return command.Result{Code: 127, Err: fmt.Sprintf("can't run %s: %s", b.Path, command.Why(err))}, true
+	return command.Result{Code: 127, Err: fmt.Sprintf("can't run %s: %s", path, command.Why(err))}, true
 }
 
 // do runs one of a tool's commands, on the TV tv or else the one beam mcp is pinned to. input (a

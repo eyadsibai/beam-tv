@@ -351,12 +351,15 @@ Removed at once, not kept as aliases (decided: Beam is early, few users depend o
 
   On purpose, not as before:
   - text to type goes to `beam` on stdin, where `mcp.py` put it in the command's line, which any program on the computer can read;
-  - a server that runs on while Beam is updated asks the new `beam-core` what it offers, where it passed on the old one's answer and every tool failed until the app was started again;
+  - a server that runs on while Beam is updated asks the new `beam-core` what it offers, where it passed on the old one's answer and every tool failed until the app was started again. When the update took the folder of the `beam` that started it away, as Homebrew's does, it runs the one at the path it was started by (`BEAM_STARTED_AS`); so does `beam web`;
   - an id that has just been answered can be used again at once, where a quick app could be told it's still in use;
   - a command that left its output open in something it started is answered for once it ends, where the tool failed at its time limit;
   - a YouTube id with a line break after it is refused;
   - `NaN` and `Infinity`, which aren't JSON, are a parse error;
-  - Ctrl-C ends it as a signal ends any command, where it exited 0;
+  - Ctrl-C ends it as a signal ends any command, where it exited 0. Stopped by a signal, it's an `INFO` line in the log, no error (so is `beam web`);
+  - a file to cast is looked for as it's written: a path with a slash after the file's name, or through a folder that isn't there and back out of it, is refused, where it was tidied first;
+  - JSON nested thousands deep is a parse error, with no id, where the tool failed;
+  - half a surrogate pair in a text is an unknown character (U+FFFD), where most tools said `internal error`;
   - the options that the bash `beam` gave `mcp.py` (`--beam`, `--tv`, `--sonos`, never in its help) are gone: `beam -t bedroom mcp`.
 
 Each step is a PR. Main keeps working throughout, because the Python `beam` handles whatever Go doesn't do yet.

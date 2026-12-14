@@ -532,10 +532,7 @@ func Command(name string, code int, took time.Duration, lastErr string, quiet bo
 // CommandBy is Command with the line's component: beam-core, or beam for a command whose line
 // has always been beam's, which what reads the log goes by.
 func CommandBy(component, name string, code int, took time.Duration, lastErr string, quiet bool) {
-	line := fmt.Sprintf("%s: exit %d in %d.%02ds", name, code, took/time.Second, took%time.Second/(10*time.Millisecond))
-	if Debugging() {
-		line += fmt.Sprintf(" (tv %s, %s)", orQ(os.Getenv("BEAM_TV")), orQ(os.Getenv("BEAM_TV_KIND")))
-	}
+	line := commandLine(name, code, took)
 	switch {
 	case code != 0:
 		LogSafe(component, "ERROR", line, lastErr)
@@ -597,4 +594,17 @@ func (l *LastLine) Last() string {
 		return s
 	}
 	return l.last
+}
+
+// Stopped is the line of a command that runs until a signal stops it (beam mcp, beam web).
+func Stopped(component, name string, code int, took time.Duration) {
+	LogSafe(component, "INFO", commandLine(name, code, took)+": stopped by a signal", "")
+}
+
+func commandLine(name string, code int, took time.Duration) string {
+	line := fmt.Sprintf("%s: exit %d in %d.%02ds", name, code, took/time.Second, took%time.Second/(10*time.Millisecond))
+	if Debugging() {
+		line += fmt.Sprintf(" (tv %s, %s)", orQ(os.Getenv("BEAM_TV")), orQ(os.Getenv("BEAM_TV_KIND")))
+	}
+	return line
 }

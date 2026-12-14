@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/eyadsibai/beam-tv/core/internal/mcp"
@@ -68,9 +69,9 @@ func (b *beam) mcp(ctx context.Context) int {
 		fmt.Fprintln(b.stderr, "beam mcp: this is an MCP server: an AI app starts it and talks to it on stdin. See beam mcp --help.")
 		beamlog.LogSafe("mcp", "WARN", "started in a terminal", "")
 	}
-	path := b.bashBeam()
-	s := &mcp.Server{Out: b.stdout, Beam: mcp.Beam{Path: path, TV: b.wantTV, Speaker: b.wantSp,
-		Env: childEnv(path), IsCommand: isBashCommand}}
+	b.serves = true
+	s := &mcp.Server{Out: b.stdout, Beam: mcp.Beam{Path: b.beamNow, TV: b.wantTV, Speaker: b.wantSp,
+		Env: b.childEnv(), IsCommand: isBashCommand}}
 	return b.stoppably(ctx, func(ctx context.Context) int {
 		ended := make(chan struct{})
 		go func() {
@@ -79,22 +80,26 @@ func (b *beam) mcp(ctx context.Context) int {
 		}()
 		select {
 		case <-ended:
-		case <-ctx.Done(): // a command that's running goes on to its end
+		case <-ctx.Done(): // what's running is let go: a command ends when it next prints something
 		}
 		return 0
 	})
 }
 
-// childEnv is the environment for the beam at path, run by a server that may have been started
-// with a short PATH (a Mac app's has no ~/.local/bin): beam's own folder goes last, so that it
-// finds its sibling tools when PATH doesn't. Which beam-core there is, it asks for itself: the
+// childEnv is the environment for the beam that a server runs. The server may have been started
+// with a short PATH (a Mac app's has no ~/.local/bin): beam's own folder goes last, and the one it
+// was started from (beamNow), so that it finds its sibling tools when PATH doesn't. Which beam-core there is, it asks for itself: the
 // server may run for days, and Beam be updated under it.
-func childEnv(path string) []string {
+func (b *beam) childEnv() []string {
 	var env []string
 	for _, kv := range os.Environ() {
 		if !strings.HasPrefix(kv, "PATH=") && !strings.HasPrefix(kv, "BEAM_CORE_API_SEEN=") {
 			env = append(env, kv)
 		}
 	}
-	return append(env, "PATH="+cmp.Or(os.Getenv("PATH"), "/bin:/usr/bin")+":"+filepath.Dir(path))
+	path := cmp.Or(os.Getenv("PATH"), "/bin:/usr/bin") + ":" + filepath.Dir(b.bashBeam())
+	if as := filepath.Dir(b.startedAs); b.startedAs != "" && !slices.Contains(filepath.SplitList(path), as) {
+		path += ":" + as
+	}
+	return append(env, "PATH="+path)
 }

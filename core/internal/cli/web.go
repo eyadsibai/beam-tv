@@ -141,8 +141,8 @@ func (b *beam) web(ctx context.Context, tv string, args []string) int {
 		b.logErr = "can't listen: " + proc.Why(err)
 		return 1
 	}
-	path := b.bashBeam()
-	s := &web.Server{Token: token, Beam: &web.Beam{Path: path, TV: tv, Speaker: b.wantSp, Env: webEnv(path, tv),
+	b.serves = true
+	s := &web.Server{Token: token, Beam: &web.Beam{Path: b.beamNow, TV: tv, Speaker: b.wantSp, Env: b.webEnv(tv),
 		Scenes: filepath.Join(config.ConfigDir(), "scenes"), IsCommand: isBashCommand}}
 	code := b.stoppably(ctx, func(ctx context.Context) int {
 		served := make(chan error, 1)
@@ -166,9 +166,9 @@ func (b *beam) web(ctx context.Context, tv string, args []string) int {
 
 // webEnv is the environment of what the server runs: not the TV and the speaker that were the
 // current ones as it started.
-func webEnv(path, tv string) []string {
+func (b *beam) webEnv(tv string) []string {
 	var env []string
-	for _, kv := range childEnv(path) {
+	for _, kv := range b.childEnv() {
 		switch name, _, _ := strings.Cut(kv, "="); name {
 		case "BEAM_TV", "BEAM_TV_KIND", "BEAM_TV_HOST", "BEAM_SONOS", "BEAM_SONOS_HOST",
 			"BEAM_SPEAKER", "BEAM_SPEAKER_KIND", "BEAM_SPEAKER_OPTS",

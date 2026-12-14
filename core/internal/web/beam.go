@@ -27,7 +27,7 @@ const (
 // Beam runs beam and cast for the page. With a TV or a speaker it's pinned to them (beam -t, -s);
 // otherwise its commands follow the current TV, so switching TVs from the page works.
 type Beam struct {
-	Path        string            // the program
+	Path        func() string     // the program, as it is now: an update may move it
 	TV, Speaker string            // what it's pinned to
 	Env         []string          // its environment
 	Scenes      string            // the folder of the scenes
@@ -67,7 +67,7 @@ func (b *Beam) clock() time.Time {
 
 // argv is beam's command line, for a TV (none: the current one, or the one it's pinned to).
 func (b *Beam) argv(tv string, args ...string) []string {
-	argv := []string{b.Path}
+	argv := []string{b.Path()}
 	if tv != "" {
 		argv = append(argv, "-t", tv)
 	}
@@ -90,7 +90,7 @@ func (b *Beam) run(argv []string, timeout time.Duration, input string) (ok bool,
 	}
 	if argv[0] == "cast" {
 		if _, err := exec.LookPath("cast"); err != nil { // then the one beside beam
-			argv = slices.Concat([]string{filepath.Join(filepath.Dir(b.Path), "cast")}, argv[1:])
+			argv = slices.Concat([]string{filepath.Join(filepath.Dir(b.Path()), "cast")}, argv[1:])
 		}
 	}
 	if input != "" {

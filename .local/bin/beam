@@ -133,6 +133,8 @@ is_command() {
   [[ $1 == @(|-h|--help|help|setup|discover|tvs|speakers|scenes|use|link|forget|status|tv|on|off|apps|app|close|input|key|notify|open|type|gridtype|shot|peek|play|pause|stop|ff|rew|pair|sonos|vol|volume|mute|unmute|pipe|remote|cast|seek|videos|library|gui|screen|headless|devmode|wait-tv|firewall|mpris|menu|web|doctor|mcp|youtube|logs|log|adapters) ]]
 }
 SELF="$(readlink -f "$0")"
+# $0 goes to beam-core too (BEAM_STARTED_AS): an update may take SELF's folder away under a server that
+# runs on (beam mcp, beam web), and leave the link to the new one where it was
 SHARE="${SELF%/*}/../share/beam"
 # The Go beam, beam-core, built beside this file (BEAM_CORE_BIN names another, for tests). It
 # does every LG TV command (status, on, off, vol, mute, unmute, pipe, remote, app, close,
@@ -233,7 +235,7 @@ elif [[ -z ${BEAM_NO_CORE:-} ]] && core_ready; then
     esac
   }
   # exec'd, matching or not (the warning's been said): a signal to beam's pid reaches it
-  if go_might_do "$@"; then BEAM_SCRIPT="$SELF" exec "$CORE" beam "$@"; fi
+  if go_might_do "$@"; then BEAM_SCRIPT="$SELF" BEAM_STARTED_AS="$0" exec "$CORE" beam "$@"; fi
 fi
 NO_CORE="in beam-core, which isn't installed beside $SELF; install Go and run ./install.sh in the checkout, or install Beam's package"
 # core_for <API> <what>: whether beam-core is there and offers at least API, the number that
@@ -296,7 +298,7 @@ core_beam() {
   esac
   [[ -z $core_declined ]] || die "beam $1 isn't in this beam-core ($CORE); $REBUILD_CORE"
   # as beam's last act it becomes beam-core, which writes the log's line itself
-  [[ -n ${IN_SCENE:-} ]] || BEAM_NO_CORE="" BEAM_SCRIPT="$SELF" exec "$CORE" beam "$@"
+  [[ -n ${IN_SCENE:-} ]] || BEAM_NO_CORE="" BEAM_SCRIPT="$SELF" BEAM_STARTED_AS="$0" exec "$CORE" beam "$@"
   BEAM_NO_CORE="" BEAM_SCRIPT="$SELF" "$CORE" beam "$@"
 }
 # core_sleep status [--json]|cancel <tv>: the sleep timers, for what this script does itself.
@@ -749,7 +751,7 @@ if [[ ${1:-} == mcp ]]; then
   core_for 12 "beam mcp's commands" || die "$CORE_WHY"
   [[ -z $core_declined ]] || die "beam mcp isn't in this beam-core ($CORE); $REBUILD_CORE"
   log_handoff   # beam becomes beam-core, which writes the log's line itself
-  BEAM_SCRIPT="$SELF" exec "$CORE" beam ${want_tv:+-t "$want_tv"} ${want_sonos:+-s "$want_sonos"} "$@"
+  BEAM_SCRIPT="$SELF" BEAM_STARTED_AS="$0" exec "$CORE" beam ${want_tv:+-t "$want_tv"} ${want_sonos:+-s "$want_sonos"} "$@"
 fi
 
 # set -a exports what the files set (DLNA_PORT, CAST_HWENC, TV_SCREEN_*, ...) to cast, tv-screen

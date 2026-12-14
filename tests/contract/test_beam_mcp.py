@@ -760,7 +760,26 @@ class Start(McpTestCase):
                 c = self.client(stub=False)
                 c.p.send_signal(sig)
                 self.assertEqual(c.p.wait(timeout=30), -sig)
-                self.assertRegex(self.home.log.read_text(), rf" beam ERROR \[\d+\] mcp: exit {128 + sig} in ")
+                self.assertRegex(self.home.log.read_text(), rf" beam INFO \[\d+\] mcp: exit {128 + sig} in .*: stopped by a signal\n")
+                self.assertNotIn(" ERROR ", self.home.log.read_text())   # (beam doctor shows those)
+
+    def test_an_update_that_moves_beam(self):
+        """The folder of the version that started it goes, as Homebrew's does, and the link it was
+        started by leads to the new one."""
+        link = self.home.bin / "beam"
+        c = Client([str(link), "mcp"], self.home.environ())
+        self.addCleanup(lambda: c.p.poll() is None and c.p.kill())
+        self.addCleanup(c.close)
+        self.assertEqual(c.request("ping")["result"], {})
+        self.stand_in()
+        self.assertEqual(c.call("power_on")["content"][0]["text"], "ok: tv on")
+        old = self.home.beam_path.parent.parent
+        new = old.with_name("install-2")
+        old.rename(new)
+        self.assertIn("No such file or directory", c.call("power_on")["content"][0]["text"])   # no new one yet
+        link.unlink()
+        link.symlink_to(new / "bin" / "beam")
+        self.assertEqual(c.call("power_on")["content"][0]["text"], "ok: tv on")
 
 
 class RealBeam(LGTestCase):

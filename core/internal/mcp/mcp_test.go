@@ -26,7 +26,7 @@ func stubBeam(t *testing.T, script string) Beam {
 	if err := os.WriteFile(path, []byte("#!/bin/sh\n"+script+"\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	return Beam{Path: path, Env: os.Environ(), IsCommand: func(w string) bool { return w == "off" }}
+	return Beam{Path: func() string { return path }, Env: os.Environ(), IsCommand: func(w string) bool { return w == "off" }}
 }
 
 func call(t *testing.T, b Beam, name, args string) (outcome, error) {

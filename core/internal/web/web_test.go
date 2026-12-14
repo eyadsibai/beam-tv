@@ -62,7 +62,7 @@ func (f *fake) set(tv, more, apps string) {
 func newFake(t *testing.T) (*fake, *Beam) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	f := &fake{at: time.Unix(1000, 0)}
-	return f, &Beam{Path: "beam", run1: f.run, now: func() time.Time { return f.at }, IsCommand: func(string) bool { return false }}
+	return f, &Beam{Path: func() string { return "beam" }, run1: f.run, now: func() time.Time { return f.at }, IsCommand: func(string) bool { return false }}
 }
 
 // shown is what the page shows for the apps, once nothing is being asked.
@@ -159,8 +159,9 @@ func TestAnUnusedPipeCloses(t *testing.T) {
 	f, b := newFake(t)
 	dir := t.TempDir()
 	out := filepath.Join(dir, "out")
-	b.Path = filepath.Join(dir, "beam")
-	if err := os.WriteFile(b.Path, []byte("#!/bin/sh\necho \"$*\" >>"+out+"\nexec cat >>"+out+"\n"), 0o755); err != nil {
+	beam := filepath.Join(dir, "beam")
+	b.Path = func() string { return beam }
+	if err := os.WriteFile(beam, []byte("#!/bin/sh\necho \"$*\" >>"+out+"\nexec cat >>"+out+"\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	f.set("living", "", "")
