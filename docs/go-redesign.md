@@ -346,6 +346,15 @@ Removed at once, not kept as aliases (decided: Beam is early, few users depend o
   - a token with letters no header can hold is refused by the server, where `library.py` ended in a traceback;
   - what goes wrong with a server's certificate is said in Go's words, and the log's line doesn't repeat them: they name hosts;
   - a server on this computer (`localhost`, `127.0.0.1`) is asked directly, whatever proxy the environment names.
+- The doctor (phase 8, #103, part B1): `beam doctor [--json]` runs in Go (`core/internal/doctor`): the same checks, words, `--json` and exit code. `doctor.py` stays until `beam screen setup`, which uses it, is in Go; until then the bash `beam` also runs it with `BEAM_NO_CORE=1` or no `beam-core`. `BEAM_CORE_API` doesn't change: an older `beam-core` hands the command back. What differs, on purpose:
+  - what it says of Beam's tools is what they're for now: `uv` runs `beam mpris` alone, so without it there's a `!`, not a `✗` (and on a Mac, which has no `beam mpris`, no line at all); `jq` and Python each say what needs them. It runs the Python that Beam's programs run in (`BEAM_PYTHON`, else `python3`) to learn its version, and says when there's none, it doesn't start or it doesn't answer;
+  - it writes nothing: `doctor.py` made the cast service's (`$XDG_RUNTIME_DIR/cast`) as it looked for it;
+  - looking up a TV's name counts in the 1.5 s it gives each TV to answer, so one that can't be looked up can't hold it up;
+  - a config, or a learned file, that isn't UTF-8 text is a check that failed, with the rest still checked, where `doctor.py` ended in a traceback. So is a learned file that can't be read, which it took for an empty one;
+  - ufw's rules for a TV with an IPv6 address are read from `user6.rules`: going by the IPv4 ones, it said such a TV was blocked;
+  - the Developer Mode session is checked in the same program, so there's no "token saved" without a check when `beam` isn't on `PATH`. With a config only a shell can read, what that config sets (a proxy, say) isn't used for it: at worst it says it couldn't check the session with LG;
+  - a speaker of a kind Beam doesn't know isn't asked, even with a `port=`; a TV's line with nothing in it says `unknown kind ''`, where it was `None`;
+  - a line in the log that doesn't start with the time, as Beam's do, isn't one of the last errors.
 
 Each step is a PR. Main keeps working throughout, because the Python `beam` handles whatever Go doesn't do yet.
 
