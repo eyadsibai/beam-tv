@@ -27,7 +27,7 @@ func linked(t *testing.T) *home {
 }
 
 // wantHalf checks what beam-core was run with: the Go beam, which did it all, or the bash
-// beam's two halves, the TV's and the speaker's, if any (which it asks at the same time).
+// beam's parts: the TV's half and, if any, the speaker's and the sleep timers.
 func (h *home) wantHalf(args []string, half string, speaker ...string) {
 	h.t.Helper()
 	want := []string{"beam " + name(args)}
@@ -61,7 +61,7 @@ func TestSpeakerLinked_StatusAndTheTVsVolume(t *testing.T) {
 		speaker   []string
 	}{
 		{[]string{"status"}, "status", on + "heos:    volume ?\n", withSelf("pow 0", "name 0", "gas"),
-			[]string{"speaker heos 127.0.0.9 status"}},
+			[]string{"speaker heos 127.0.0.9 status", "beam --sleep-timer status"}},
 		{[]string{"tv", "vol", "up"}, "vol up", "", append(withSelf("volup"), press("41")...), nil},
 		{[]string{"tv", "mute"}, "mute", "", append(withSelf("gas"), press("65")...), nil},
 	} {

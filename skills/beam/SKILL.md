@@ -81,7 +81,7 @@ If a command fails with "isn't available on ..." or "unknown command", tell the 
 
 These change more than the TV in front of the user, need a person, or can't be undone:
 
-- `beam forget NAME`: removes a TV and its pairing key.
+- `beam forget NAME`: removes a TV, its pairing key and its sleep timer.
 - `beam firewall` and `beam firewall remove`: change the firewall, with sudo.
 - `beam setup`, `beam pair`, `beam tv adb setup|pair|connect|off`, `beam screen setup|pair`: pairing and the TV's developer settings, so the user runs them. `beam screen setup` is the wireless screen's one-time setup: it checks Sunshine, Moonlight on the TV, LG's Developer Mode and the pairing, says what to do next, and pairs (`beam screen pair`: the user types the PIN the TV shows, and Sunshine's login). If `beam screen on` says Moonlight isn't installed or paired, tell the user to run `beam screen setup`.
 - `beam library add` asks for a password or token, so the user runs it; `beam library remove NAME` forgets a server and its token.

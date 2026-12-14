@@ -41,14 +41,7 @@ func (c *command) statusJSON(ctx context.Context, tv *config.Dict) int {
 	}()
 	go func() {
 		defer wg.Done()
-		slp = py.NewObject()
-		if c.sleepTimers() {
-			if out, ok := c.python(io.Discard, "sleep.py", "status", "--json"); ok {
-				if v, err := py.Load([]byte(out)); err == nil {
-					slp = v
-				}
-			}
-		}
+		slp = c.sleeping(ctx)
 	}()
 	wg.Wait()
 	field := func(name string) string { // sed -n "s/^$1: *//p" | head -1 | sed 's/ *$//'
