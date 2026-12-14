@@ -333,7 +333,7 @@ Phase 8's track C: what `cast` does moves to Go in five parts. Nothing uses the 
 
 The switch comes with a contract case for a Python service that's still running, and waits for a check on real TVs.
 
-**Where C2 differs from `cast`.** ffmpeg's and yt-dlp's arguments are the Python's byte for byte, but for a start written `-ss 90.0` where `cast` wrote `90` in a broadcast (ffmpeg reads both the same). `oracle_test.go` compares them on 25,500 videos (codecs, pixel formats, sizes, frame rates, sound, containers, and every encoder), on links, a media library's videos and broadcasts, and keeps the Python's answers for when it's gone. After that, `BEAM_GOLDEN=write` stores Go's own, so a change made on purpose shows in the file's diff; the file says whose answers it holds. The differences:
+**Where C2 differs from `cast`.** ffmpeg's and yt-dlp's arguments are the Python's byte for byte, but for a start written `-ss 90.0` where `cast` wrote `90` in a broadcast (ffmpeg reads both the same), and `-protocol_whitelist` before a link (below). `oracle_test.go` compares them on 25,500 videos (codecs, pixel formats, sizes, frame rates, sound, containers, and every encoder), on links, a media library's videos and broadcasts, and keeps the Python's answers for when it's gone. After that, `BEAM_GOLDEN=write` stores Go's own, so a change made on purpose shows in the file's diff; the file says whose answers it holds. The differences:
 
 - A program's output that isn't what it should be is said in words (`can't read film.mkv: ffprobe's answer isn't JSON`, `yt-dlp's answer isn't JSON`, `yt-dlp said nothing about the link`, `yt-dlp found no video at the link`), where `cast` showed Python's own error. Text in it that isn't UTF-8 is shown as U+FFFD, where `cast` failed.
 - An answer of ffprobe's that is JSON but not of the usual shape (no list of streams, a size or a frame rate that isn't a number) counts as not saying, and the video is converted or sent by the rest of it. `cast` failed on some of these.
@@ -379,6 +379,34 @@ These sites' headers aren't on the short list (yt-dlp 2026.12.12, by reading its
 | ESPN | `Authorization` | reaches the playlist's host only, as today |
 
 C3's cases: the same host, the page's host, a third host, a redirect from each to each, HTTPS to HTTP, port 80 up to 443 and back down, another port, an HTTPS page with HTTP media, a picture and its sound on two hosts, a playlist within a playlist, a key's address, `Accept-Encoding`, and whose `Range` goes.
+
+**Where a link may lead.** A link's server chooses what is fetched next: the media's address, its redirects, and what its playlists name. `cast` follows all of it, also to this computer and the home network (a router's page, say), and `ffmpeg` fetches some addresses by itself. In Go neither happens:
+
+- **Refused**: this computer (loopback, `0.0.0.0` and `::`, its own public addresses), and the home network (private, link-local, unique local and site-local addresses, 100.64.0.0/10, and the public addresses of its neighbours on the same network, which IPv6 gives to every device). Also what's nobody's on the web: multicast, broadcast and the ranges kept for protocols, tests and the future (192.0.0.0/24, 198.18.0.0/15, 240.0.0.0/4, all of IPv6 outside 2000::/3, 2001::/23). An IPv4 address inside an IPv6 one (`::ffff:`, NAT64's 64:ff9b::/96, 6to4) counts as what it is. The other NAT64 range, 64:ff9b:1::/48, is refused whole.
+- It's decided on the address of each connection, as it's made, so a name gets no further than its address, and a changed answer doesn't help. With several addresses, the ones on the web are tried.
+- **The exception**: a link to a home server plays. Beam connects to the link's host once, before yt-dlp or anything else asks its server for something. If that's at home, its media may be there too: at the same name or address, and the same port (or from HTTP on port 80 up to HTTPS on 443), and only at the addresses the name had then. A media library's videos count as links to the library's address.
+- A page doesn't vouch for another host. A page on the web whose video is at home is refused, and so is a page at home whose video is on another machine there, or on another port. Once a redirect or a playlist has led off the link's own host, nothing it leads to may be at home, not even that host again.
+- Never the relay's own port on this computer, whatever the link is.
+- **A proxy** in the environment (`http_proxy`, `https_proxy`) may itself be at home, and is used as before. It looks up the names, so Beam can only go by how an address is written: numbers as above, `localhost`, names without a dot, and those ending in `.local`, `.lan`, `.home`, `.internal`, `.localdomain` or `.home.arpa`. A public name that leads home isn't noticed there.
+- **`ffmpeg`** reads a link through the relay only. The relay is its HTTP proxy too, and answers for nothing but its own addresses, so whatever else `ffmpeg` finds to fetch by itself stops there. It needs no password: an address of the relay's has its key in it. `-protocol_whitelist http,tcp,crypto,data` leaves it no other way out, and no files. The user's own proxy is never passed on to it. None of this is for files on this computer.
+- **Playlists**: a tag's `URI=` is rewritten without quotes too, and as `ffmpeg` reads it. One with an address that only looks like the web's (`https:host`, `http:/host`), or is for `ffmpeg` itself (`httpproxy:`, `tcp:`, `file:`, `crypto+http:`, ...) is refused whole. `data:`, `skd:` and `urn:` stay as they are.
+- **DASH** isn't played: `ffmpeg` fetches what a manifest names by itself. It's told by what yt-dlp says, by the type, or by the first 64 KB of the body, also after a byte order mark, white space, comments or ID3 tags, or packed with gzip. (`cast` played some; preferring another format is #249.) A manifest that isn't recognized plays nothing, and fetches nothing.
+
+A link is now looked up before its TV is looked for, and the start of its media is asked for once. So a link that is refused wakes no TV. Anything that shows only later is said when `ffmpeg` gives up, or the TV does. The user is told the reason, with the address; the log has the reason without it.
+
+| Said | When |
+|---|---|
+| `the link's video leads to 192.168.1.1, on this computer or the home network. Beam goes there only for a link that is at that address itself; if it's your own server, give its link` | an address that's refused (`an address`, behind a proxy) |
+| `the link's video is a DASH manifest, which Beam can't play; try another link to the same video, or the TV's own app` | DASH |
+| `the link's playlist has an address in it that isn't a web address, so Beam doesn't play it` | a playlist that's refused |
+| `the link's video has addresses in it that Beam can't check, so it wasn't fetched from them` | `ffmpeg` went to fetch by itself |
+
+What this doesn't cover:
+
+- yt-dlp reads the link's page itself, and follows its redirects wherever they lead.
+- A server that controls its own name can have it answer with a home address when Beam first connects, a public one for yt-dlp, and the home one again. That gets it as far as that address, on the link's own port, over HTTP (over HTTPS the certificate won't match).
+- A VPN or proxy app that gives every name an address in 198.18.0.0/15 ("fake IP") makes the whole web look like home, so most links are refused.
+- A home's public IPv4 address is its router's, which Beam doesn't know.
 
 **Where C3 differs from `cast`.**
 

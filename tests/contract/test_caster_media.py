@@ -601,13 +601,14 @@ M3U8 = "application/vnd.apple.mpegurl"
 
 
 class Links(MediaCase):
-    """A web link: yt-dlp finds the media, and ffmpeg reads it through the service."""
-
-    LINK = f"https://example.com/watch?token={SECRET}"
+    """A web link: yt-dlp finds the media, and ffmpeg reads it through the service. The link and its
+    media are on one host, as all of them here are on this computer: the Go caster fetches from
+    there only for a link that's there itself."""
 
     def setUp(self):
         super().setUp()
         self.web = site(self, {"/media.mp4": ("video/mp4", Web.BODY)})
+        self.link = f"{self.web.url}/watch?token={SECRET}"
 
     def play_link(self, path="/media.mp4", **link):
         """Plays a link whose media is that page of the site; the address ffmpeg was given."""
@@ -615,9 +616,10 @@ class Links(MediaCase):
                                  "url": f"{self.web.url}{path}?token={SECRET}", "http_headers": {"X-Auth": "h-" + SECRET},
                                  **link})
         n = len(self.conversions())
-        self.ok("play", "--stdin", input=self.LINK + "\n")
+        self.ok("play", "--stdin", input=self.link + "\n")
         self.until(state="playing", mode="stream")
         run = wait_for(lambda: self.conversions()[n:], "its conversion")[0]
+        self.web.seen.clear()   # the Go caster has a look at the media before it finds the TV
         return [run[i + 1] for i, a in enumerate(run) if a == "-i"]
 
     def relay(self, url, **kw):
@@ -631,16 +633,16 @@ class Links(MediaCase):
             "-j", "--no-playlist", "--no-warnings", "-f",
             "bv*[vcodec^=avc1][height<=1080]+ba[acodec^=mp4a]/b[vcodec^=avc1][height<=1080]/bv*[height<=1080]+ba/b",
             "--batch-file", "-"])
-        self.assertEqual(run["stdin"], self.LINK + "\n")
+        self.assertEqual(run["stdin"], self.link + "\n")
         self.assertRegex(url, rf"^http://127\.0\.0\.1:{self.home.port}/relay/[\w-]{{32}}/v\.mp4$")
         self.assertEqual(self.conversions()[0], [
-            "-hide_banner", "-loglevel", "error", "-nostdin", "-reconnect", "1", "-reconnect_streamed", "1",
-            "-reconnect_delay_max", "5", "-i", url, "-map", "0:v:0", "-map", "0:a:0?", *COPY, *COPY_SOUND, *MATROSKA])
+            "-hide_banner", "-loglevel", "error", "-nostdin", *(["-protocol_whitelist", "http,tcp,crypto,data"] if ch.GO else []),
+            "-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "5", "-i", url, "-map", "0:v:0", "-map", "0:a:0?", *COPY, *COPY_SOUND, *MATROSKA])
         st = self.status()
         self.assertEqual((st["title"], st["duration"], st["kind"]), ("A song", 100, "url"))
         everything = json.dumps([r["args"] for r in self.home.tool_runs()]) + self.home.daemon_log() + self.home.beam_text()
         self.assertNotIn(SECRET, everything)
-        self.assertNotIn("example.com", everything)
+        self.assertNotIn("/watch", everything)
 
     def test_picture_and_sound_apart(self):
         self.web.pages["/sound.m4a"] = ("audio/mp4", b"sound")
@@ -659,18 +661,18 @@ class Links(MediaCase):
         self.assertFalse([r for r in self.conversions() if "-ss" in r])   # there's nowhere to go back to
 
     def test_one_that_cant_be_played(self):
-        for error, said in (("ERROR: Unsupported URL: " + self.LINK, "Unsupported URL: the link"),
+        for error, said in (("ERROR: Unsupported URL: " + self.link, "Unsupported URL: the link"),
                             ("", "yt-dlp failed"), ("WARNING: x\nERROR: [gen] Video unavailable", "[gen] Video unavailable")):
             with self.subTest(error):
                 self.home.set_plan(link={"fails": error})
-                self.ok("play", "--stdin", input=self.LINK + "\n")
+                self.ok("play", "--stdin", input=self.link + "\n")
                 self.until(state="error", message=lambda m, s=said: m == s)
         self.assertIn("error (url, 1 of 1): the link couldn't be played", self.home.beam_text())
         self.assertNotIn(SECRET, self.home.daemon_log() + self.home.beam_text())
 
     def test_where_a_youtube_link_starts(self):
         self.home.set_plan(link={"title": "A song", "duration": 1000, "vcodec": "avc1", "acodec": "mp4a",
-                                 "url": f"{self.web.url}/media.mp4"})
+                                 "url": "https://media.invalid/v.mp4"})
         self.ok("play", "https://youtu.be/dQw4w9WgXcQ?t=1m30s")
         self.assertEqual(self.until(state="playing")["resumed_from"], 90)
 
@@ -712,6 +714,10 @@ class Links(MediaCase):
         other = site(self, {"/film.mp4": ("video/mp4", b"elsewhere")})
         self.web.pages["/away"] = f"{other.url}/film.mp4?api_key={SECRET}&q=1"
         url, = self.play_link("/away", http_headers={"Cookie": SECRET, "Authorization": SECRET, "User-Agent": "UA"})
+        if ch.GO:   # another server on this computer isn't the link's own: nothing is asked of it
+            self.assertEqual(self.relay(url)[0], 403)
+            self.assertEqual(other.seen, [])
+            return
         self.assertEqual(self.relay(url)[2], b"elsewhere")
         self.assertEqual(self.web.seen[0][2]["Cookie"], SECRET)
         (_, path, headers), = other.seen
@@ -740,9 +746,13 @@ class Links(MediaCase):
         base = url.rsplit("/", 1)[0]
         self.assertTrue(all(r.startswith(base + "/") for r in refs), refs)
         self.assertEqual([r.rsplit(".", 1)[1] for r in refs], ["bin", "ts", "ts", "ts"])
-        self.assertEqual([self.relay(r)[2] for r in refs], [b"key", b"one", b"two", b"cdn"])
+        self.assertEqual([self.relay(r)[2] for r in refs[:3]], [b"key", b"one", b"two"])
         self.assertTrue(all(h["X-Auth"] == "h-" + SECRET for _, _, h in self.web.seen))
-        self.assertEqual(other.seen[0][1], "/cdn.ts")
+        if ch.GO:
+            self.assertEqual((self.relay(refs[3])[0], other.seen), (403, []))
+        else:
+            self.assertEqual(self.relay(refs[3])[2], b"cdn")
+            self.assertEqual(other.seen[0][1], "/cdn.ts")
         # Asked again, a playlist gives the same addresses: ffmpeg takes a new one for a new piece
         self.assertEqual(self.relay(url)[2].decode(), text)
 
