@@ -23,6 +23,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/py"
@@ -96,14 +97,26 @@ type CannotListen struct {
 	Address string
 	Port    int
 	Err     error
+	holder  holder // when the port is taken
 }
 
+// Error says who has the port, and how to go on. Beam never takes another port by itself: the
+// firewall lets TVs reach this one only.
 func (e *CannotListen) Error() string {
 	why, ok := py.OSError(e.Err)
 	if !ok {
 		why = e.Err.Error()
 	}
-	return fmt.Sprintf("can't listen on %s port %d (%s); is something else casting?", e.Address, e.Port, why)
+	text := fmt.Sprintf("can't listen on %s port %d (%s)", e.Address, e.Port, why)
+	if !errors.Is(e.Err, syscall.EADDRINUSE) {
+		return text
+	}
+	if e.holder.pid == 0 {
+		text += "; is something else casting? Stop it"
+	} else {
+		text += ": " + e.holder.String() + " has the port. Stop it"
+	}
+	return text + ", or set DLNA_PORT to a free port and run: cast quit; beam firewall"
 }
 
 func (e *CannotListen) Unwrap() error { return e.Err }
@@ -118,6 +131,20 @@ func (s *Server) log(level, line string) {
 // one address and not all of them. The returned base is what the TV's links start with. done
 // lets go of both; the last one closes the door, and with it what's still being sent there.
 func (s *Server) Open(facing string, tv []string) (base string, done func(), err error) {
+	base, done, err = s.letTV(facing, tv)
+	return base, done, withHolder(err)
+}
+
+// withHolder adds who has the port. It can take seconds to find out, so nothing waits for it.
+func withHolder(err error) error {
+	var failed *CannotListen
+	if errors.As(err, &failed) && errors.Is(failed.Err, syscall.EADDRINUSE) {
+		failed.holder = portHolder(failed.Address, failed.Port)
+	}
+	return err
+}
+
+func (s *Server) letTV(facing string, tv []string) (base string, done func(), err error) {
 	ip, err := netip.ParseAddr(facing)
 	// Without its zone: "::%lo" is every address too, and IsUnspecified says it isn't
 	if ip = ip.WithZone("").Unmap(); err != nil || ip.IsUnspecified() || ip.IsMulticast() || ip == netip.AddrFrom4([4]byte{255, 255, 255, 255}) {
@@ -156,7 +183,7 @@ func (s *Server) open(address string) (close func(), err error) {
 		// This address alone, never every one of them
 		l, err := net.Listen("tcp", net.JoinHostPort(address, strconv.Itoa(s.Port)))
 		if err != nil {
-			return nil, &CannotListen{address, s.Port, err}
+			return nil, &CannotListen{Address: address, Port: s.Port, Err: err}
 		}
 		ended, end := context.WithCancel(context.Background())
 		d = &door{listener: l, close: end, server: &http.Server{Handler: s, ErrorLog: log.New(io.Discard, "", 0),
@@ -272,6 +299,11 @@ func MIME(path string) string {
 
 // Relay gives ffmpeg an address on this computer for each of a link's media; page is the link.
 func (s *Server) Relay(media []Media, page string) ([]string, error) {
+	out, err := s.addRelays(media, page)
+	return out, withHolder(err)
+}
+
+func (s *Server) addRelays(media []Media, page string) ([]string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.inside == nil {

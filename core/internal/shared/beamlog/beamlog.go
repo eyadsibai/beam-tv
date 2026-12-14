@@ -608,3 +608,69 @@ func commandLine(name string, code int, took time.Duration) string {
 	}
 	return line
 }
+
+// Tool is one run of a tool of Beam's (cast) in the log. When beam ran it, its error is for
+// the line beam writes for the command, which reads it from a file (BEAM_ERRFILE); when beam
+// became it, it writes that line itself (BEAM_LOG_CMD).
+type Tool struct {
+	name, errFile     string
+	cmd, start, quiet string
+}
+
+var commandRe = regexp.MustCompile(`^[a-z][a-z0-9-]{0,23}(?: -{0,2}[a-z][a-z0-9-]{0,23})?$`)
+
+// StartTool notes a tool's start. word is its first argument, when it's one of the tool's own
+// words. What beam left for it is taken out of the environment: a service it starts outlives it.
+func StartTool(name, word string) *Tool {
+	t := &Tool{name: name}
+	for _, v := range []struct {
+		to   *string
+		name string
+	}{{&t.errFile, "BEAM_ERRFILE"}, {&t.cmd, "BEAM_LOG_CMD"}, {&t.start, "BEAM_LOG_START"}, {&t.quiet, "BEAM_LOG_QUIET"}} {
+		*v.to = os.Getenv(v.name)
+		os.Unsetenv(v.name)
+	}
+	if !commandRe.MatchString(t.cmd) {
+		t.cmd = ""
+	}
+	LogSafe(name, "DEBUG", "started: "+word, "")
+	return t
+}
+
+// End notes how the tool ended, and why when it failed.
+func (t *Tool) End(code int, why string) {
+	if why != "" {
+		told := t.cmd != ""
+		if !told && t.errFile != "" {
+			if f, err := os.OpenFile(t.errFile, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600); err == nil {
+				_, err = f.WriteString(Redact(why) + "\n")
+				told = f.Close() == nil && err == nil
+			}
+		}
+		if told {
+			LogSafe(t.name, "DEBUG", "failed", why)
+		} else {
+			Log(t.name, "ERROR", why)
+		}
+	}
+	if t.cmd == "" {
+		return
+	}
+	line := fmt.Sprintf("%s: exit %d", t.cmd, code)
+	if us, err := strconv.ParseInt(t.start, 10, 64); err == nil {
+		if took := time.Now().UnixMicro() - us; took >= 0 {
+			line += fmt.Sprintf(" in %d.%02ds", took/1e6, took%1e6/1e4)
+		}
+	}
+	if Debugging() {
+		line += fmt.Sprintf(" (tv %s, %s)", orQ(os.Getenv("BEAM_TV")), orQ(os.Getenv("BEAM_TV_KIND")))
+	}
+	switch {
+	case code != 0:
+		LogSafe("beam", "ERROR", line, why)
+	case t.quiet != "":
+		LogSafe("beam", "DEBUG", line, "")
+	default:
+		LogSafe("beam", "INFO", line, "")
+	}
+}
