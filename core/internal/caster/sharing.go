@@ -1,0 +1,222 @@
+package caster
+
+import (
+	"context"
+	"io"
+	"slices"
+	"sync"
+	"time"
+)
+
+// sharing is one ffmpeg for every TV in a broadcast that plays the same format, so a video is
+// converted once, however many play it. What it makes stays in memory for each TV to read at its
+// own pace: all of it from the start for a while, as TVs come a little apart and some fetch the
+// start twice; then what the slowest still has to read. ffmpeg waits while too much is held, so
+// a paused broadcast holds it too, and a TV that stops reading while the others wait is let go.
+type sharing struct {
+	convert *Conversion
+	at      float64
+	expect  []string // the addresses of the TVs that will fetch it
+	log     func(level, line string)
+
+	join   time.Duration // how long the start is kept
+	stuck  time.Duration // how long a TV may stop reading while others wait
+	window int           // the bytes held for the slowest
+	tick   time.Duration // how often the times are looked at
+
+	mu       sync.Mutex
+	changed  *sync.Cond
+	buf      []byte // from base on
+	base     int
+	readers  []*reader
+	came     map[string]bool // the addresses that have fetched it
+	finished map[string]bool // and those that read it to its end
+	started  time.Time
+	cancel   context.CancelFunc // ends ffmpeg
+	done     bool
+	failed   bool // ffmpeg didn't get to the end of the video
+	killed   bool
+	paused   bool
+}
+
+// reader is a TV's place in it.
+type reader struct {
+	from string
+	kick func() // ends what it's being sent
+	pos  int
+	last time.Time // when it last took something
+}
+
+const sharedStep = 4 << 20 // the start goes in steps: each copies the rest
+
+func share(c *Conversion, at float64, expect []string, log func(level, line string)) *sharing {
+	s := &sharing{convert: c, at: at, expect: expect, log: log, join: 30 * time.Second, stuck: 20 * time.Second,
+		window: 64 << 20, tick: time.Second, came: map[string]bool{}, finished: map[string]bool{}}
+	s.changed = sync.NewCond(&s.mu)
+	return s
+}
+
+// attach is a new reader, from the start; the first one starts ffmpeg. nil when the start has
+// gone.
+func (s *sharing) attach(from string, kick func()) *reader {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.base > 0 || s.killed {
+		return nil
+	}
+	if s.started.IsZero() {
+		s.started = time.Now()
+		ctx, cancel := context.WithCancel(context.Background())
+		s.cancel = cancel
+		go s.run(ctx)
+	}
+	s.came[from] = true
+	r := &reader{from: from, kick: kick, last: time.Now()}
+	s.readers = append(s.readers, r)
+	return r
+}
+
+func (s *sharing) run(ctx context.Context) {
+	beat := make(chan struct{})
+	go func() { // the waits below look at the time too
+		t := time.NewTicker(s.tick)
+		defer t.Stop()
+		for {
+			select {
+			case <-t.C:
+				s.changed.Broadcast()
+			case <-beat:
+				return
+			}
+		}
+	}()
+	_, err := s.convert.run(ctx, s, s.at, s.log)
+	close(beat)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.done, s.failed = true, err != nil
+	s.changed.Broadcast()
+}
+
+// Write takes what ffmpeg made, once there's room for it.
+func (s *sharing) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.room(); s.killed {
+		return 0, errHungUp
+	}
+	s.buf = append(s.buf, p...)
+	s.changed.Broadcast()
+	return len(p), nil
+}
+
+// holding says whether the start is still kept, for TVs that haven't fetched it or will again.
+func (s *sharing) holding() bool {
+	since := time.Since(s.started)
+	all := !slices.ContainsFunc(s.expect, func(ip string) bool { return !s.came[ip] })
+	return since < s.join || !all && since < 2*s.join
+}
+
+// room waits until there's room for more, and drops what every TV has read.
+func (s *sharing) room() {
+	for !s.killed {
+		slowest := s.base + len(s.buf)
+		if len(s.readers) == 0 {
+			slowest = s.base
+		}
+		for _, r := range s.readers {
+			slowest = min(slowest, r.pos)
+		}
+		holding := s.holding()
+		if !holding && slowest-s.base >= sharedStep {
+			s.buf = append([]byte(nil), s.buf[slowest-s.base:]...)
+			s.base = slowest
+		}
+		head := s.base + len(s.buf)
+		if head-slowest < s.window {
+			return
+		}
+		// Full. One that has stopped reading, while another has read it all and waits, is let go
+		waits := slices.ContainsFunc(s.readers, func(r *reader) bool { return r.pos == head })
+		if i := slices.IndexFunc(s.readers, func(r *reader) bool { return r.pos == slowest }); waits && !s.paused && !holding &&
+			time.Since(s.readers[i].last) > s.stuck {
+			s.log("INFO", "a TV in the broadcast stopped reading the stream; letting it go")
+			s.readers[i].kick()
+			s.readers = slices.Delete(s.readers, i, i+1)
+			continue
+		}
+		s.changed.Wait()
+	}
+}
+
+// read sends a TV the stream from its start, as ffmpeg makes it, until it ends, ctx is done, or
+// the TV hangs up or is let go.
+func (s *sharing) read(ctx context.Context, r *reader, to io.Writer) {
+	defer context.AfterFunc(ctx, func() { s.mu.Lock(); s.changed.Broadcast(); s.mu.Unlock() })()
+	defer func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.readers = slices.DeleteFunc(s.readers, func(x *reader) bool { return x == r })
+		s.changed.Broadcast()
+	}()
+	chunk := make([]byte, 1<<16)
+	for {
+		s.mu.Lock()
+		for ctx.Err() == nil && !s.killed && !s.done && r.pos == s.base+len(s.buf) {
+			s.changed.Wait()
+		}
+		if ctx.Err() != nil || s.killed || !slices.Contains(s.readers, r) {
+			s.mu.Unlock()
+			return
+		}
+		n := copy(chunk, s.buf[r.pos-s.base:])
+		if n == 0 { // ffmpeg is done, and it has it all
+			s.finished[r.from] = !s.failed
+			s.mu.Unlock()
+			return
+		}
+		s.mu.Unlock()
+		if _, err := to.Write(chunk[:n]); err != nil {
+			return
+		}
+		s.mu.Lock()
+		r.pos, r.last = r.pos+n, time.Now()
+		s.changed.Broadcast()
+		s.mu.Unlock()
+	}
+}
+
+// pause says that the broadcast is paused, when no TV reads and none is stuck, or that it goes
+// on, when each starts afresh.
+func (s *sharing) pause(paused bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.paused = paused
+	for _, r := range s.readers {
+		r.last = time.Now()
+	}
+	s.changed.Broadcast()
+}
+
+// kill ends it, for good.
+func (s *sharing) kill() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.killed, s.done = true, true
+	if s.cancel != nil {
+		s.cancel()
+	}
+	s.buf = nil
+	s.changed.Broadcast()
+}
+
+// end says how the stream ended for a TV: brokeOff when ffmpeg stopped partway, all when the TV
+// has had all of it.
+func (s *sharing) end(addresses []string) (brokeOff, all bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.killed || !s.done {
+		return false, false
+	}
+	return s.failed, slices.ContainsFunc(addresses, func(ip string) bool { return s.finished[plainIP(ip)] })
+}
