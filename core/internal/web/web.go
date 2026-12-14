@@ -422,10 +422,6 @@ func (q *request) post() {
 		q.refuse(415, "send JSON")
 		return
 	}
-	if q.ContentLength > maxBody {
-		q.refuse(413, "too large")
-		return
-	}
 	data, err := io.ReadAll(io.LimitReader(q.Body, maxBody+1))
 	if err != nil { // less than it said, then nothing
 		panic(http.ErrAbortHandler)

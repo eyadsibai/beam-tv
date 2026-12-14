@@ -137,14 +137,14 @@ class WebTestCase(BeamTestCase):
         return got
 
     # ---- the server ----
-    def start(self, *args, options=None, stub=True, env=None, host="127.0.0.1"):
+    def start(self, *args, options=None, stub=True, env=None, host="127.0.0.1", program=None):
         """`beam web`, answering; then the stand-in takes beam's place."""
         self.port = harness.free_port()
         self.out = self.root / "web-out"
         with open(self.out, "wb") as out:
             self.proc = p = subprocess.Popen(
-                self.home.argv(*(self.options if options is None else options), "web", "--host", host,
-                               "--port", self.port, *args),
+                [str(program or self.home.beam_path), *(self.options if options is None else options), "web",
+                 "--host", host, "--port", str(self.port), *args],
                 env=self.home.environ(env), cwd=self.root, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT)
         self.addCleanup(self.stop, p)
         self.host = host
@@ -310,6 +310,13 @@ class SignedIn(WebTestCase):
         self.assertEqual(self.calls(), [])
         r, j = self.req("POST", "/api/status", "", self.cookie())   # no body is an empty one
         self.assertEqual((r.status, j["ok"]), (200, True))
+
+    def test_a_long_body_that_does_not_say_so(self):
+        c = http.client.HTTPConnection(self.host, self.port, timeout=30)
+        self.addCleanup(c.close)
+        c.request("POST", "/api/key", iter([b'{"key": "ok"', b" " * 9000, b"}"]), self.cookie(), encode_chunked=True)
+        self.assertEqual(c.getresponse().status, 413)
+        self.assertEqual(self.calls(), [])
 
     def test_a_silent_or_short_request_is_dropped(self):
         short = (f"POST /api/key HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nX-Beam-Token: {self.token}\r\n"
@@ -698,6 +705,28 @@ class Actions(WebTestCase):
         self.assertIn(str(self.home.bin), env["PATH"].split(":"))
 
 
+class Environment(WebTestCase):
+    def test_nothing_about_the_tv_and_the_speaker_it_started_with(self):
+        """A stale address would win over what beam finds for itself."""
+        stale = ("BEAM_TV_KIND", "BEAM_TV_HOST", "BEAM_SONOS_HOST", "BEAM_SPEAKER_KIND", "BEAM_SPEAKER_OPTS")
+        self.start(env=dict.fromkeys(stale, "stale"))
+        self.api("power", {"on": True})
+        self.assertFalse(set(stale) & set(json.loads((self.here / "env").read_text())))
+
+    def test_an_update_that_moves_beam(self):
+        """As Homebrew's does: the folder of the version that started it goes, and the link it was
+        started by leads to the new one."""
+        link = self.home.bin / "beam"
+        self.start(program=link)
+        old = self.home.beam_path.parent.parent
+        new = old.with_name("install-2")
+        old.rename(new)
+        link.unlink()
+        link.symlink_to(new / "bin" / "beam")
+        self.assertTrue(self.api("power", {"on": True})["ok"])
+        self.assertEqual(self.commands()[-1][0], ["beam", "tv", "on"])
+
+
 class Pinned(WebTestCase):
     options = ("-t", "bedroom", "-s", "heos:192.0.2.50")
 
@@ -803,7 +832,8 @@ class Start(WebTestCase):
                 self.api("key", {"key": "up"})
                 self.wait("the pipe", lambda: "key UP\n" in self.piped())
                 self.assertEqual(self.stop(self.proc, sig), code)
-                self.assertRegex(self.home.log.read_text(), rf" web: exit {code if code >= 0 else 128 - code} in ")
+                self.assertRegex(self.home.log.read_text(), rf" INFO \[\d+\] web: exit {code if code >= 0 else 128 - code} in ")
+                self.assertNotIn(" ERROR ", self.home.log.read_text())   # it's how it ends
                 self.assertFalse(self.still_piping())
                 self.calls_file.unlink()
                 self.home.beam_path.write_text(self.beam)
