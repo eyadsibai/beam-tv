@@ -62,8 +62,11 @@ func (c deadlineConn) Write(b []byte) (int, error) {
 // Client is an HTTP client whose timeout is per operation, as a Python socket's is. It
 // takes the proxy from the environment, as urllib does, and follows the redirects urllib
 // does, except that nothing a request carries goes to another origin (redirect).
-func Client(timeout time.Duration) *http.Client {
-	dialer := netdial.Dialer{Timeout: timeout}
+func Client(timeout time.Duration) *http.Client { return ClientBy(netdial.Dialer{Timeout: timeout}) }
+
+// ClientBy is Client with a dialer of one's own, whose Timeout is the client's.
+func ClientBy(dialer netdial.Dialer) *http.Client {
+	timeout := dialer.Timeout
 	return &http.Client{CheckRedirect: redirect, Transport: &http.Transport{
 		Proxy: http.ProxyFromEnvironment,
 		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {

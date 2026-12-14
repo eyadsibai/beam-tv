@@ -23,6 +23,7 @@ import (
 	"os/exec"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -32,11 +33,14 @@ var asksGetent = goOnly
 // Dialer is net.Dialer, with the names only the system knows.
 type Dialer struct {
 	Timeout time.Duration // for the lookup and the connection together; 0 is the context's alone
+	// ControlContext is net.Dialer's: asked about each address as it's about to be connected to,
+	// however it was found. An error from it, and the next is tried.
+	ControlContext func(ctx context.Context, network, address string, c syscall.RawConn) error
 }
 
 // DialContext connects to addr ("host:port"), as net.Dialer's does.
 func (d Dialer) DialContext(ctx context.Context, network, addr string) (net.Conn, error) {
-	plain := net.Dialer{Timeout: d.Timeout}
+	plain := net.Dialer{Timeout: d.Timeout, ControlContext: d.ControlContext}
 	addr = numeric(addr)
 	host, port, err := net.SplitHostPort(addr)
 	if err != nil || !mayNeedSystem(host) {
@@ -50,7 +54,7 @@ func (d Dialer) DialContext(ctx context.Context, network, addr string) (net.Conn
 	conn, err := either(ctx, host, func(ctx context.Context) (net.Conn, error) {
 		return plain.DialContext(ctx, network, addr)
 	}, func(ips []net.IPAddr) (net.Conn, error) {
-		return dialEach(ctx, network, ips, port)
+		return d.dialEach(ctx, network, ips, port)
 	})
 	var op *net.OpError
 	if err != nil && !errors.As(err, &op) { // a lookup's error, in what net.Dialer wraps it in
@@ -122,6 +126,12 @@ func mayNeedSystem(host string) bool { return asksGetent && !isAddress(host) }
 func isAddress(host string) bool {
 	_, err := netip.ParseAddr(host)
 	return err == nil || host == ""
+}
+
+// Literal is the address that host is written as, if it is one: in any way the C library reads.
+func Literal(host string) (netip.Addr, bool) {
+	ip, err := netip.ParseAddr(inetAton(host))
+	return ip, err == nil
 }
 
 // numeric is addr ("host:port") with host as inetAton has it.
@@ -310,15 +320,15 @@ func ended(ctx context.Context, host string) error {
 // dialEach connects to the first of ips that answers, in order: each has its share of the
 // time left, so one that never answers leaves some for the next. The error is the last
 // one's, as Python's create_connection gives it.
-func dialEach(ctx context.Context, network string, ips []net.IPAddr, port string) (net.Conn, error) {
+func (d Dialer) dialEach(ctx context.Context, network string, ips []net.IPAddr, port string) (net.Conn, error) {
 	var conn net.Conn
 	var err error
 	for i, ip := range ips { // getent gives one at least
-		d := net.Dialer{}
+		plain := net.Dialer{ControlContext: d.ControlContext}
 		if end, ok := ctx.Deadline(); ok {
-			d.Timeout = time.Until(end) / time.Duration(len(ips)-i)
+			plain.Timeout = time.Until(end) / time.Duration(len(ips)-i)
 		}
-		if conn, err = d.DialContext(ctx, network, net.JoinHostPort(ip.String(), port)); err == nil {
+		if conn, err = plain.DialContext(ctx, network, net.JoinHostPort(ip.String(), port)); err == nil {
 			return conn, nil
 		}
 	}
