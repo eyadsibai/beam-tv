@@ -79,9 +79,10 @@ type Service struct {
 	watching sync.Mutex // held while the watchers are sent a line
 	watchers []net.Conn
 	lastLine string
+	asked    atomic.Bool // whether a client has ever connected
 
 	// How long things take; the tests are in more of a hurry
-	tick, idleEnd, lookEvery, replyWait, watchWait time.Duration
+	tick, idleEnd, aloneEnd, lookEvery, replyWait, watchWait time.Duration
 }
 
 // action is something for the player's goroutine to do.
@@ -94,7 +95,7 @@ type action struct {
 
 func newService(dir string, port int, log *serviceLog) *Service {
 	return &Service{dir: dir, port: port, self: thisInstall(), log: log, actions: make(chan action, 64),
-		tick: time.Second, idleEnd: time.Hour, lookEvery: 5 * time.Second, replyWait: 20 * time.Second, watchWait: 2 * time.Second}
+		tick: time.Second, idleEnd: time.Hour, aloneEnd: 15 * time.Second, lookEvery: 5 * time.Second, replyWait: 20 * time.Second, watchWait: 2 * time.Second}
 }
 
 // Post has the player's goroutine do something, after what it's doing now.
@@ -186,6 +187,7 @@ func (s *Service) accept(l net.Listener) {
 			s.log.line("WARN", "its socket: "+err.Error())
 			time.Sleep(time.Second)
 		default:
+			s.asked.Store(true)
 			go s.serve(c)
 		}
 	}
@@ -193,6 +195,7 @@ func (s *Service) accept(l net.Listener) {
 
 func (s *Service) loop(mine os.FileInfo) {
 	idleSince, looked := time.Now(), time.Now()
+	started := idleSince
 	for {
 		select {
 		case a := <-s.actions:
@@ -223,6 +226,13 @@ func (s *Service) loop(mine os.FileInfo) {
 		}
 		if time.Since(idleSince) > s.idleEnd && !s.watched() {
 			s.log.line("INFO", "idle for an hour; exiting")
+			s.end()
+			return
+		}
+		if time.Since(started) > s.aloneEnd && !s.asked.Load() {
+			// Slow to start, it lost to another service, which has been told to quit since; the
+			// client that started it connects at once, or has given up
+			s.log.line("INFO", "no client came; exiting")
 			s.end()
 			return
 		}

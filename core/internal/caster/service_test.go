@@ -2,6 +2,7 @@ package caster
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -46,6 +47,9 @@ func TestMain(m *testing.M) {
 		os.Exit(Main(os.Args[1:], nil, func(s *Service, _ string) player {
 			if ms, _ := strconv.Atoi(os.Getenv("CASTER_TEST_IDLE")); ms > 0 {
 				s.idleEnd = time.Duration(ms) * time.Millisecond
+			}
+			if ms, _ := strconv.Atoi(os.Getenv("CASTER_TEST_ALONE")); ms > 0 {
+				s.aloneEnd = time.Duration(ms) * time.Millisecond
 			}
 			s.tick, s.lookEvery = 50*time.Millisecond, 100*time.Millisecond
 			return &pretend{state: "idle", via: "dlna", index: -1}
@@ -411,6 +415,112 @@ func TestItEndsByItself(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.until("it to notice", func() bool { return syscall.Kill(pid, 0) != nil })
+}
+
+// TestOneNobodyWaitsFor: it was slow to start, and the service it lost to has quit since.
+func TestOneNobodyWaitsFor(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	h.env = append(h.env, "CASTER_TEST_ALONE=400")
+	if err := os.MkdirAll(h.run, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	cmd := h.command("daemon")
+	var said bytes.Buffer
+	cmd.Stderr = &said
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	late := time.AfterFunc(20*time.Second, func() { cmd.Process.Kill() })
+	if err := cmd.Wait(); err != nil || !late.Stop() || !strings.Contains(said.String(), "no client came; exiting") {
+		t.Errorf("%v: %s", err, said.String())
+	}
+	// One that a client has reached stays
+	h.ok("", "resync")
+	time.Sleep(900 * time.Millisecond)
+	if h.pid() == 0 {
+		t.Error(h.log())
+	}
+}
+
+// TestItHoldsNothingOfItsClients: neither its terminal nor its folder.
+func TestItHoldsNothingOfItsClients(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	h.ok("", "resync")
+	pid := h.pid()
+	if group, err := syscall.Getpgid(pid); err != nil || group != pid {
+		t.Error("it's in its client's process group:", group, err)
+	}
+	if dir, err := os.Readlink(fmt.Sprintf("/proc/%d/cwd", pid)); err == nil && dir != "/" { // Linux's only
+		t.Error("its folder is", dir)
+	}
+}
+
+// TestANewerOnesSocketStays: a service that ends leaves the socket to the one that has it now.
+func TestANewerOnesSocketStays(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	h.ok("", "resync")
+	old := h.pid()
+	if err := os.Remove(socketIn(h.run)); err != nil {
+		t.Fatal(err)
+	}
+	h.fake(func(string) string { return "{}\n" })
+	h.until("the old one to end", func() bool { return syscall.Kill(old, 0) != nil })
+	if h.pid() != os.Getpid() {
+		t.Error("the newer one's socket is gone")
+	}
+}
+
+// TestClaim: it waits for a service that's ending, and says at once what else is wrong.
+func TestClaim(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	s := newService(dir, 0, &serviceLog{w: io.Discard})
+	unlock, err := s.claim(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.claim(0); err != errAnother {
+		t.Error("a second one:", err)
+	}
+	time.AfterFunc(200*time.Millisecond, unlock)
+	if unlock, err = s.claim(20 * time.Second); err != nil {
+		t.Fatal("once the first has ended:", err)
+	}
+	unlock()
+	s.dir = filepath.Join(dir, "nothing here")
+	if _, err := s.claim(0); !errors.Is(err, os.ErrNotExist) {
+		t.Error("with no folder:", err)
+	}
+}
+
+func TestAnErrorsOtherTextInBeamsLog(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	var own bytes.Buffer
+	(&serviceLog{w: &own}).failed("play", fmt.Errorf("it: %w", &Error{"can't play Secret Film", "can't play a file"}))
+	data, _ := os.ReadFile(filepath.Join(os.Getenv("XDG_STATE_HOME"), "beam", "beam.log"))
+	if !strings.Contains(string(data), "play: can't play a file") || strings.Contains(string(data), "Secret") {
+		t.Errorf("%q", data)
+	}
+	if !strings.Contains(own.String(), "play: it: can't play Secret Film") {
+		t.Errorf("%q", own.String())
+	}
+}
+
+func TestBuild(t *testing.T) {
+	p, when := filepath.Join(t.TempDir(), "x"), time.Unix(1, 0)
+	seen := map[string]bool{buildOf(p): true}
+	for _, text := range []string{"a", "ab"} { // of the same time
+		if err := errors.Join(os.WriteFile(p, []byte(text), 0o600), os.Chtimes(p, when, when)); err != nil {
+			t.Fatal(err)
+		}
+		seen[buildOf(p)] = true
+	}
+	if len(seen) != 3 {
+		t.Error(seen)
+	}
 }
 
 func TestTheSocket(t *testing.T) {

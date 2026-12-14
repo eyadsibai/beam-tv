@@ -258,6 +258,7 @@ func TestGoingOnWithTheVideo(t *testing.T) {
 		`"host": "192.0.2.8", "tv": "kitchen"`:                      `{"host": "192.0.2.8", "tv": "kitchen", "via": "chromecast"}`, // as its line says
 		`"host": "192.0.2.8", "tv": "kitchen", "via": "telepathy"`:  `{"host": "192.0.2.8", "tv": "kitchen", "via": "chromecast"}`,
 		`"host": null, "tv": null`:                                  `{}`,
+		`"host": null, "tv": "kitchen", "via": "chromecast"`:        `{"tv": "kitchen"}`,
 		`"host": "192.0.2.9", "tv": "", "via": "dlna", "new": true`: `{"host": "192.0.2.9"}`,
 	} {
 		h := newHome(t)
@@ -294,6 +295,32 @@ func TestGoingOnWithTheVideo(t *testing.T) {
 		}
 		if want := "cast: restarting the background service (" + gone + ")\n"; said.String() != want {
 			t.Errorf("%q", said.String())
+		}
+	}
+}
+
+// TestOnlyAddGoesOn: a new video, or an add to one that wasn't playing, is all the new service is
+// asked. So is one from an install elsewhere, though it's the same build.
+func TestOnlyAddGoesOn(t *testing.T) {
+	t.Parallel()
+	for _, was := range []struct{ cmd, state string }{{"play", "playing"}, {"add", "stopped"}, {"add", "idle"}} {
+		h := newHome(t)
+		var c *client
+		h.fake(func(string) string {
+			return py.Dumps(py.NewObject().Set("ok", true).Set("script", "/nonexistent/cast").Set("build", c.self.Build).
+				Set("state", was.state).Set("host", "192.0.2.9"), true) + "\n"
+		})
+		c = h.client(io.Discard)
+		var new *fake
+		c.start = func(*os.File) *exec.Cmd {
+			new = h.fake(func(string) string { return `{"ok": true}` + "\n" })
+			return exec.Command("true")
+		}
+		if _, err := c.send(was.cmd, []any{"/v/b.mp4"}, nil, nil); err != nil || new == nil {
+			t.Fatal(was, err, "it stayed:", new == nil)
+		}
+		if got := <-new.asked; got != `{"cmd": "`+was.cmd+`", "args": ["/v/b.mp4"], "opts": {}}` {
+			t.Error(was, got)
 		}
 	}
 }
@@ -401,6 +428,10 @@ func TestThePortIsForCastingOnly(t *testing.T) {
 	if h.pid() == 0 {
 		t.Error(h.log())
 	}
+	// And that program, here this test, isn't taken for a service
+	h.ok("", "quit")
+	h.until("the service to end", func() bool { return h.pid() == 0 })
+	h.ok("nothing is playing\n", "stop")
 }
 
 func TestProgramName(t *testing.T) {
