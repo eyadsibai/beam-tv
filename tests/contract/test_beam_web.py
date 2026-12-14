@@ -334,6 +334,8 @@ class SignedIn(WebTestCase):
         self.assertEqual(self.calls(), [])
 
     def test_a_new_key_signs_everybody_out(self):
+        # The app buttons first: the page's next lookup isn't due while the real beam stands in below
+        self.status_with_apps()
         self.assertEqual(stat.S_IMODE(self.token_file.stat().st_mode), 0o600)
         self.assertRegex(self.token, r"^[A-Za-z0-9_-]{32}$")
         old = self.cookie()

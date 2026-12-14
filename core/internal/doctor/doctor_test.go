@@ -132,8 +132,6 @@ var stillPython = map[string][2]string{
 	"beam apps":                    {".local/bin/beam", `"$SHARE/tvapps.py" apps`},
 	"beam videos":                  {".local/bin/beam", `"$PYTHON" -I -B - "$HOME"`},
 	"beam screen setup":            {".local/share/beam/screensetup.py", "def setup("},
-	"beam web":                     {".local/bin/beam", `"$SHARE/web.py"`},
-	"beam mcp":                     {".local/bin/beam", `"$SHARE/mcp.py"`},
 	"beam mpris":                   {".local/bin/beam", `"$SHARE/mpris.py"`},
 }
 
