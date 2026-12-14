@@ -234,6 +234,9 @@ func TestFindMakesNothing(t *testing.T) {
 	if err := os.Mkdir(want, 0o755); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.Chmod(want, 0o755); err != nil { // whatever the umask
+		t.Fatal(err)
+	}
 	if dir, err := Find("cast"); dir != want || err != nil {
 		t.Errorf("%q, %v", dir, err)
 	}
