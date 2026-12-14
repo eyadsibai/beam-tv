@@ -4,8 +4,8 @@ the bookmarklet use (#112).
 These run the real `beam web` (beam, then its server) as a subprocess in a scratch home, over
 HTTP on 127.0.0.1, with a stub `cast` first on PATH that records its arguments, what came on
 its stdin and the TV beam picked. No TV is reached: the config's TVs are on TEST-NET
-addresses, and nothing but the stub ever runs for them. With BEAM_IMPL=go, beam-core
-is the server, and runs the same beam.
+addresses, and nothing but the stub ever runs for them. The server is beam-core,
+and what it runs is the same beam.
 """
 import http.client
 import json
@@ -52,14 +52,12 @@ class WebSendContract(unittest.TestCase):
         cls.log = h.root / "cast.log"
         # The scratch bin comes first, and shadows every other Beam tool with one that fails,
         # so nothing installed on this machine can reach a TV; the system's tools are still found
-        for tool in ("lgtv", "samsungtv", "androidtv", "cectv", "dlna", "tv-screen", "chromecast",
-                     *(["beam-core"] if harness.IMPL != "go" else [])):
+        for tool in ("lgtv", "samsungtv", "androidtv", "cectv", "dlna", "tv-screen", "chromecast"):
             (h.bin / tool).write_text("#!/bin/sh\necho \"$0: not in this test\" >&2\nexit 99\n")
             (h.bin / tool).chmod(0o755)
-        if harness.IMPL == "go":
-            (h.bin / "beam-core").symlink_to(harness.core())
         dirs = [str(h.bin)] + h.env.get("PATH", "").split(os.pathsep)
-        cls.env = {**h.env, "PATH": os.pathsep.join(dict.fromkeys(dirs)), "CAST_STUB_LOG": str(cls.log)}
+        cls.env = {**h.env, "PATH": os.pathsep.join(dict.fromkeys(dirs)), "CAST_STUB_LOG": str(cls.log),
+                   "BEAM_CORE_BIN": harness.core()}
         cls.port = harness.free_port()
         cls.proc = subprocess.Popen([str(h.bin / "beam"), "web", "--host", "127.0.0.1", "--port", str(cls.port)],
                                     env=cls.env, cwd=h.root, stdin=subprocess.DEVNULL,

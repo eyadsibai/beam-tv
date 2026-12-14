@@ -1,0 +1,451 @@
+package web
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+	"unicode"
+
+	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/youtube"
+)
+
+// What the page and the extension may have Beam do. Each action takes the request's JSON, checks
+// all of it, and runs one command made here: what's private (a link, a search, typed text) goes on
+// the command's stdin, never in its line, which any program on this computer can read.
+
+// badRequest is a request that's refused, with the reason to show.
+type badRequest string
+
+func (e badRequest) Error() string { return string(e) }
+
+// answer is how an action went: data for the page, or why it failed.
+type answer struct {
+	ok   bool
+	msg  string
+	data any
+}
+
+var actions = map[string]func(*Beam, object) (answer, error){
+	"status": func(b *Beam, _ object) (answer, error) { return answer{ok: true, data: b.status()}, nil },
+	"power":  (*Beam).power, "sleep": (*Beam).sleep, "key": (*Beam).key, "media": (*Beam).media,
+	"volume": (*Beam).volume, "app": (*Beam).app, "scene": (*Beam).scene, "use": (*Beam).use,
+	"type": (*Beam).typeText, "search": (*Beam).search, "tvsearch": (*Beam).tvSearch,
+	"youtube": (*Beam).youtube, "link": (*Beam).link, "cast": (*Beam).cast,
+}
+
+// routes are the paths there are, the only ones Beam's log names.
+var routes = func() map[string]bool {
+	r := map[string]bool{"/": true, "/send": true, "/cast": true, "/tvs": true, "/icon.svg": true,
+		"/manifest.webmanifest": true, "/api/log": true}
+	for name := range actions {
+		r["/api/"+name] = true
+	}
+	return r
+}()
+
+var (
+	keys = map[string]string{"up": "UP", "down": "DOWN", "left": "LEFT", "right": "RIGHT", "ok": "ENTER",
+		"back": "BACK", "home": "HOME", "menu": "MENU", "info": "INFO"}
+	mediaCmds = []string{"play", "pause", "stop", "ff", "rew"}
+	castCmds  = []string{"pause", "resume", "toggle", "next", "prev", "stop", "resync"}
+
+	nameRe      = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$`)
+	videoIDRe   = regexp.MustCompile(`^[A-Za-z0-9_-]{11}$`)
+	youtubeLink = regexp.MustCompile(`(?i)^https?://([\w-]+\.)*(youtube\.com|youtu\.be)/`)
+)
+
+const (
+	linkMax  = 2000
+	startMax = 24 * 3600 // seconds: a start past a day is a mistake, not a video
+
+	youtubeTimeout = 180 * time.Second // an off TV wakes (60 s), then the app is waited for (90 s)
+	castTimeout    = 60 * time.Second
+)
+
+// ran is the answer of a command that has nothing to show when it worked.
+func ran(ok bool, msg string) (answer, error) { return answer{ok: ok, msg: msg}, nil }
+
+// word is a text field of the request, or "" when it's anything else.
+func word(body object, name string) string {
+	s, _ := body[name].(string)
+	return s
+}
+
+// line is text to type or search for: one line, with no control characters.
+func line(v any, limit int) (string, error) {
+	s, _ := v.(string)
+	if py.Strip(s) == "" || len([]rune(s)) > limit {
+		return "", badRequest(fmt.Sprintf("text must be 1 to %d characters", limit))
+	}
+	if strings.ContainsFunc(s, func(c rune) bool { return c < 32 || c == 127 }) {
+		return "", badRequest("text can't contain control characters")
+	}
+	return s, nil
+}
+
+// everywhere says whether a request asks for every TV at once ("all": true, never with "tv").
+func (b *Beam) everywhere(body object) (bool, error) {
+	v, given := body["all"]
+	all, ok := v.(bool)
+	switch {
+	case given && !ok:
+		return false, badRequest("all must be true or false")
+	case all && body["tv"] != nil && body["tv"] != "":
+		return false, badRequest("all or tv, not both")
+	}
+	return all, nil
+}
+
+// pinned is what's said to a request for another TV than the one beam web is for.
+func (b *Beam) pinned() error {
+	return badRequest("this beam web is pinned to " + b.TV + " (beam -t)")
+}
+
+func (b *Beam) power(body object) (answer, error) {
+	on, ok := body["on"].(bool)
+	if !ok {
+		return answer{}, badRequest("power needs on: true or false")
+	}
+	b.forgetStatus()
+	how := "off"
+	if on {
+		how = "on"
+	}
+	return ran(b.beam(60*time.Second, "", "tv", how))
+}
+
+// sleep cancels the sleep timer, which the page shows.
+func (b *Beam) sleep(body object) (answer, error) {
+	if body["cancel"] != true {
+		return answer{}, badRequest("sleep takes cancel: true")
+	}
+	b.forgetStatus()
+	return ran(b.beam(usual, "", "tv", "off", "--cancel"))
+}
+
+func (b *Beam) key(body object) (answer, error) {
+	key := keys[word(body, "key")]
+	if key == "" {
+		return answer{}, badRequest("unknown key")
+	}
+	if b.sendPipe("key " + key) {
+		return answer{ok: true}, nil
+	}
+	return ran(b.beam(usual, "", "tv", "key", key))
+}
+
+func (b *Beam) media(body object) (answer, error) {
+	cmd := word(body, "cmd")
+	if !slices.Contains(mediaCmds, cmd) {
+		return answer{}, badRequest("unknown media command")
+	}
+	return ran(b.beam(usual, "", "tv", cmd))
+}
+
+func (b *Beam) volume(body object) (answer, error) {
+	var args []string
+	if mute, given := body["mute"]; given {
+		switch mute {
+		case true:
+			args = []string{"mute"}
+		case false:
+			args = []string{"unmute"}
+		default:
+			return answer{}, badRequest("mute must be true or false")
+		}
+	} else if step := word(body, "step"); step == "up" || step == "down" {
+		args = []string{"vol", step}
+	} else {
+		return answer{}, badRequest("volume needs step: up|down or mute: true|false")
+	}
+	b.forgetStatus()
+	return ran(b.beam(usual, "", args...))
+}
+
+// app opens one of the apps that the page has a button for.
+func (b *Beam) app(body object) (answer, error) {
+	id := word(body, "app")
+	b.mu.Lock()
+	known := slices.ContainsFunc(b.apps, func(a button) bool { return a.ID == id })
+	b.mu.Unlock()
+	if !known || id == "" {
+		return answer{}, badRequest("unknown app")
+	}
+	return ran(b.beam(usual, "", "tv", "app", id))
+}
+
+// scene runs a scene. One named like one of beam's commands can't: beam would run the command,
+// which may be none of those the page may run.
+func (b *Beam) scene(body object) (answer, error) {
+	name := word(body, "name")
+	if nameRe.MatchString(name) && !b.IsCommand(name) {
+		if st, err := os.Stat(filepath.Join(b.Scenes, name)); err == nil && st.Mode().IsRegular() {
+			b.forgetStatus()
+			return ran(b.beam(120*time.Second, "", name))
+		}
+	}
+	return answer{}, badRequest("unknown scene")
+}
+
+func (b *Beam) use(body object) (answer, error) {
+	if b.TV != "" {
+		return answer{}, badRequest("this page is pinned to " + b.TV + " (beam -t)")
+	}
+	tv := word(body, "tv")
+	if !b.isTV(tv) {
+		return answer{}, badRequest("unknown TV")
+	}
+	b.forgetTV()
+	return ran(b.beam(usual, "", "use", tv))
+}
+
+func (b *Beam) typeText(body object) (answer, error) {
+	text, err := line(body["text"], 300)
+	if err != nil {
+		return answer{}, err
+	}
+	if youtube.IsLink(text) { // it would end up in the TV's search history: it plays instead
+		return answer{}, badRequest("that's a link: play it with Play link")
+	}
+	enter := body["enter"] == true
+	// Through the pipe, text also reaches Plex's, Prime Video's and Shahid's letter grids
+	if b.sendPipe("text " + text) {
+		if !enter || b.sendPipe("enter") {
+			return answer{ok: true}, nil
+		}
+		// The text is on the TV already: only the Enter is left, never the text again
+		return ran(b.beam(usual, "", "tv", "key", "ENTER"))
+	}
+	if enter {
+		return ran(b.beam(usual, text, "tv", "type", "--enter", "--stdin"))
+	}
+	return ran(b.beam(usual, text, "tv", "type", "--stdin"))
+}
+
+// searchFor is a search's words; a link isn't words to search for: it plays, as Play link would,
+// and played is how that went.
+func (b *Beam) searchFor(body object) (q string, played *answer, err error) {
+	q, err = line(body["q"], 120)
+	if err == nil && youtube.IsLink(q) {
+		a, err := b.link(object{"url": q})
+		return "", &a, err
+	}
+	return q, nil, err
+}
+
+// search is a YouTube search, its videos shown on the page.
+func (b *Beam) search(body object) (answer, error) {
+	q, played, err := b.searchFor(body)
+	if err != nil {
+		return answer{}, err
+	}
+	if played != nil {
+		if played.ok {
+			played.data = []object{}
+		}
+		return *played, nil
+	}
+	ok, out := b.beam(40*time.Second, q, "tv", "ytsearch", "--stdin")
+	if !ok {
+		return answer{msg: out}, nil
+	}
+	results := []object{}
+	for _, row := range py.SplitLines(out) {
+		v, _ := parse([]byte(row))
+		video, _ := v.(object)
+		if id, _ := video["id"].(string); videoIDRe.MatchString(id) && len(results) < 12 {
+			results = append(results, object{"id": id, "title": video["title"], "channel": video["channel"], "duration": video["duration"]})
+		}
+	}
+	return answer{ok: true, data: results}, nil
+}
+
+// tvSearch is a search in the TV's own YouTube app, its results on the TV (for an LG: beam says
+// so for the others).
+func (b *Beam) tvSearch(body object) (answer, error) {
+	q, played, err := b.searchFor(body)
+	if err != nil {
+		return answer{}, err
+	}
+	if played != nil {
+		return *played, nil
+	}
+	ok, msg := b.beam(youtubeTimeout, q, "youtube", "search", "--on-tv", "--stdin")
+	if !ok {
+		return answer{msg: msg}, nil
+	}
+	// Its last line says how it went (the lg driver's ytShown, ytLeft, ytUnsure)
+	said, how := msg[strings.LastIndexByte(msg, '\n')+1:], "shown"
+	switch {
+	case strings.Contains(said, "wasn't sent again"):
+		how = "left"
+	case strings.Contains(said, "didn't say what's on screen"):
+		how = "unsure"
+	}
+	return answer{ok: true, data: object{"outcome": how}}, nil
+}
+
+func (b *Beam) youtube(body object) (answer, error) {
+	id := word(body, "id")
+	if !videoIDRe.MatchString(id) {
+		return answer{}, badRequest("not a YouTube video id")
+	}
+	return ran(b.beam(youtubeTimeout, id, "tv", "youtube", "--stdin"))
+}
+
+// link plays a link. A YouTube video plays in the TV's YouTube app, as from the bar's remote; a TV
+// that only takes casting (or has no network) gets it cast, as any other link. A YouTube link with
+// no video (a playlist, a channel) says so on every TV, never quoting it.
+func (b *Beam) link(body object) (answer, error) {
+	url := py.Strip(word(body, "url"))
+	if len([]rune(url)) > linkMax || !youtube.IsLink(url) {
+		return answer{}, badRequest("not a web link")
+	}
+	video := youtube.LinkRe.MatchString(url)
+	if video && youtube.VideoID(url) == "" {
+		return answer{msg: youtube.NoVideo(url)}, nil
+	}
+	all, err := b.everywhere(body)
+	if err != nil {
+		return answer{}, err
+	}
+	if all { // on every TV at once: each one's own YouTube app, or a cast
+		if b.TV != "" {
+			return answer{}, b.pinned()
+		}
+		return ran(b.beam(youtubeTimeout, url, "cast", "--all", "--stdin"))
+	}
+	if video {
+		if kind := b.kindNow(); kind != "dlna" && kind != "cec" {
+			// The whole link, so its start time (t=) comes along
+			return ran(b.beam(youtubeTimeout, url, "tv", "youtube", "--stdin"))
+		}
+	}
+	return ran(b.beam(castTimeout, url, "cast", "--stdin"))
+}
+
+func (b *Beam) cast(body object) (answer, error) {
+	cmd := word(body, "cmd")
+	if !slices.Contains(castCmds, cmd) {
+		return answer{}, badRequest("unknown cast command")
+	}
+	b.forgetStatus()
+	return ran(b.run([]string{"cast", cmd}, usual, ""))
+}
+
+// webLink is a link to send to the TV: http or https, with a host, in one piece.
+func webLink(v any) (string, error) {
+	url, _ := v.(string)
+	if url == "" {
+		return "", badRequest("url must be a web link")
+	}
+	if len([]rune(url)) > linkMax {
+		return "", badRequest(fmt.Sprintf("the link is longer than %d characters", linkMax))
+	}
+	// Not even a Unicode line break: cast splits what comes on stdin into lines
+	if strings.ContainsFunc(url, func(c rune) bool { return c == ' ' || !unicode.IsPrint(c) }) {
+		return "", badRequest("the link can't contain spaces or control characters")
+	}
+	u, err := py.SplitURL(url)
+	if scheme := strings.ToLower(u.Scheme); err != nil || scheme != "http" && scheme != "https" || u.Hostname() == "" {
+		return "", badRequest("only http and https links can be sent to the TV")
+	}
+	return url, nil
+}
+
+// withStart is a YouTube link with t= set to start (seconds), where cast starts it.
+func withStart(url string, start any) (string, error) {
+	if start == nil {
+		return url, nil
+	}
+	n, isNumber := start.(json.Number)
+	secs, err := strconv.Atoi(string(n))
+	if !isNumber || err != nil || secs < 0 || secs > startMax {
+		return "", badRequest(fmt.Sprintf("start must be whole seconds, 0 to %d", startMax))
+	}
+	if !youtubeLink.MatchString(url) {
+		return "", badRequest("start is only for YouTube links")
+	}
+	// Only t= and start= go; the rest of the link stays exactly as it came
+	url, fragment, hasFragment := strings.Cut(url, "#")
+	url, query, _ := strings.Cut(url, "?")
+	var keep []string
+	for _, part := range strings.Split(query, "&") {
+		if name, _, _ := strings.Cut(part, "="); part != "" && name != "t" && name != "start" {
+			keep = append(keep, part)
+		}
+	}
+	if secs > 0 {
+		keep = append(keep, fmt.Sprintf("t=%d", secs))
+	}
+	if len(keep) > 0 {
+		url += "?" + strings.Join(keep, "&")
+	}
+	if hasFragment {
+		url += "#" + fragment
+	}
+	return url, nil
+}
+
+// send is POST /cast: play a link now, or add it to the queue, on the TV asked for or the current
+// one.
+func (b *Beam) send(body object) (answer, error) {
+	url, err := webLink(body["url"])
+	if err == nil {
+		url, err = withStart(url, body["start"])
+	}
+	if err != nil {
+		return answer{}, err
+	}
+	mode, given := body["mode"]
+	if !given {
+		mode = "now"
+	}
+	if mode != "now" && mode != "queue" {
+		return answer{}, badRequest("mode must be now or queue")
+	}
+	all, err := b.everywhere(body)
+	if err != nil {
+		return answer{}, err
+	}
+	if all {
+		if mode != "now" {
+			return answer{}, badRequest("a broadcast plays now; it has no queue")
+		}
+		if b.TV != "" {
+			return answer{}, b.pinned()
+		}
+		b.forgetStatus()
+		ok, msg := b.beam(castTimeout, url, "cast", "play", "--all", "--stdin")
+		return answer{ok, msg, object{"tv": nil, "all": true, "mode": mode}}, nil
+	}
+	tv, isText := body["tv"].(string)
+	switch {
+	case !isText && body["tv"] != nil:
+		return answer{}, badRequest("tv must be the name of a TV")
+	case tv != "" && b.TV != "" && tv != b.TV:
+		return answer{}, b.pinned()
+	case tv != "" && !b.isTV(tv):
+		return answer{}, badRequest("unknown TV")
+	case tv == "":
+		tv = b.TV
+	}
+	b.forgetStatus()
+	how := "play"
+	if mode == "queue" {
+		how = "add"
+	}
+	data := object{"tv": nil, "mode": mode}
+	if tv != "" {
+		data["tv"] = tv
+	}
+	ok, msg := b.run(b.argv(tv, "cast", how, "--stdin"), castTimeout, url)
+	return answer{ok, msg, data}, nil
+}

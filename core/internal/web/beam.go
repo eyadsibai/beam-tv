@@ -1,0 +1,387 @@
+package web
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/command"
+)
+
+const (
+	usual       = 30 * time.Second // for a command to end
+	statusFresh = 2 * time.Second  // a status is shown again for this long
+	appsEvery   = time.Minute      // the app buttons are asked for again this often, and when the TV changes
+	pipeIdle    = time.Minute      // an unused pipe is closed
+)
+
+// Beam runs beam and cast for the page. With a TV or a speaker it's pinned to them (beam -t, -s);
+// otherwise its commands follow the current TV, so switching TVs from the page works.
+type Beam struct {
+	Path        string            // the program
+	TV, Speaker string            // what it's pinned to
+	Env         []string          // its environment
+	Scenes      string            // the folder of the scenes
+	IsCommand   func(string) bool // whether beam has a command of this name, which it runs over a scene called so
+
+	run1 func(argv []string, timeout time.Duration, input string) (bool, string) // for the tests (run)
+	now  func() time.Time                                                        // theirs too
+
+	mu       sync.Mutex
+	last     object // the last status, and when
+	lastAt   time.Time
+	kind, id string // the TV it was about
+
+	apps          []button  // the app buttons, and the TV they're for
+	appsFor       [2]string // (kind, id)
+	appsAt        time.Time // zero: never
+	appsLoading   bool
+	appsGen       int  // one up when the TV changes: only that lookup's answer is kept
+	appsChecked   bool // the list is from the TV's own (beam apps' "checked")
+	appsReachable bool // the TV answered the status that the list was asked for
+
+	pipe     *pipe
+	pipeUsed time.Time
+}
+
+type button struct {
+	ID    string `json:"id"`
+	Label string `json:"label"`
+}
+
+func (b *Beam) clock() time.Time {
+	if b.now != nil {
+		return b.now()
+	}
+	return time.Now()
+}
+
+// argv is beam's command line, for a TV (none: the current one, or the one it's pinned to).
+func (b *Beam) argv(tv string, args ...string) []string {
+	argv := []string{b.Path}
+	if tv != "" {
+		argv = append(argv, "-t", tv)
+	}
+	if b.Speaker != "" {
+		argv = append(argv, "-s", b.Speaker)
+	}
+	return append(argv, args...)
+}
+
+// beam runs a beam command, with input (a link, a search) as the line on its stdin.
+func (b *Beam) beam(timeout time.Duration, input string, args ...string) (ok bool, out string) {
+	return b.run(b.argv(b.TV, args...), timeout, input)
+}
+
+// run is what argv printed, or the last line of why it failed. A command that takes too long is
+// ended, with the tool it runs.
+func (b *Beam) run(argv []string, timeout time.Duration, input string) (ok bool, out string) {
+	if b.run1 != nil {
+		return b.run1(argv, timeout, input)
+	}
+	if argv[0] == "cast" {
+		if _, err := exec.LookPath("cast"); err != nil { // then the one beside beam
+			argv = slices.Concat([]string{filepath.Join(filepath.Dir(b.Path), "cast")}, argv[1:])
+		}
+	}
+	if input != "" {
+		input += "\n"
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	r, err := command.Run(ctx, argv, b.Env, input)
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		return false, "the TV took too long to answer"
+	case err != nil:
+		return false, "can't run " + filepath.Base(argv[0]) + " (" + command.Why(err) + ")"
+	case r.Code == 0:
+		return true, py.Strip(r.Out)
+	}
+	if lines := py.SplitLines(py.Strip(r.Err)); len(lines) > 0 {
+		return false, lines[len(lines)-1]
+	}
+	return false, "exit " + strconv.Itoa(r.Code)
+}
+
+// status is beam status and cast's, with what the page shows besides.
+func (b *Beam) status() object {
+	b.mu.Lock()
+	if b.last != nil && b.clock().Sub(b.lastAt) < statusFresh {
+		defer b.mu.Unlock()
+		return b.last
+	}
+	b.mu.Unlock()
+
+	ok, out := b.beam(20*time.Second, "", "status", "--json")
+	state := object{"error": out}
+	if ok {
+		v, _ := parse([]byte(out))
+		if state, ok = v.(object); !ok {
+			state = object{"error": "beam status didn't return its usual JSON"}
+		}
+	}
+	state["cast"] = object{}
+	if ok, out := b.run([]string{"cast", "status", "--json"}, 10*time.Second, ""); ok {
+		if v, ok := parse([]byte(out)); ok {
+			state["cast"] = v
+		}
+	}
+	state["pinned"] = b.TV != ""
+	tv, _ := state["tv"].(object)
+	kind, id := word(tv, "backend"), word(tv, "id")
+	// A scene called like one of beam's commands can't run (the command wins): no button for it
+	if scenes, ok := state["scenes"].([]any); ok {
+		state["scenes"] = slices.DeleteFunc(scenes, func(s any) bool {
+			scene, _ := s.(object)
+			name, ok := scene["name"].(string)
+			return ok && b.IsCommand(name)
+		})
+	}
+	state["apps"] = b.appButtons([2]string{kind, id}, tv["reachable"] != false)
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	// Another TV (picked here, on the bar or with beam use): the pipe still talks to the old one,
+	// even when both are LGs, so the next key opens a new one
+	if kind != b.kind || id != b.id {
+		b.closePipe()
+		b.kind, b.id = kind, id
+	}
+	b.last, b.lastAt = state, b.clock()
+	return state
+}
+
+// kindNow is the kind of the TV that commands go to.
+func (b *Beam) kindNow() string {
+	b.mu.Lock()
+	kind := b.kind
+	b.mu.Unlock()
+	if kind == "" {
+		b.status()
+		b.mu.Lock()
+		kind = b.kind
+		b.mu.Unlock()
+	}
+	return kind
+}
+
+// appButtons are your favourites that the TV (kind, id) can open, as on the bar and the Mac. beam
+// apps is asked in the background (a TV can take a while to list its apps) while the last answer
+// is shown: at once for another TV, once a minute after that, and when a TV that wasn't answering
+// when its list was made answers again. A cec TV has none: HDMI-CEC can't open apps.
+func (b *Beam) appButtons(tv [2]string, reachable bool) []button {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.appsFor != tv || b.apps == nil {
+		// A lookup that's still running for the TV before mustn't land here
+		b.appsGen++
+		b.apps, b.appsFor, b.appsAt, b.appsLoading = []button{}, tv, time.Time{}, false
+		b.appsChecked, b.appsReachable = false, false
+	}
+	due := b.appsAt.IsZero() || b.clock().Sub(b.appsAt) >= appsEvery || reachable && !b.appsChecked && !b.appsReachable
+	if tv[0] != "cec" && !b.appsLoading && due {
+		b.appsLoading = true
+		go b.loadApps(tv[1], b.appsGen, reachable)
+	}
+	return b.apps
+}
+
+// loadApps asks beam apps about the TV that the status named, so that a switch in the meantime
+// can't give another TV's apps, and keeps the answer if it's still wanted.
+func (b *Beam) loadApps(tv string, gen int, reachable bool) {
+	ok, out := b.run(b.argv(tv, "apps", "--json"), 40*time.Second, "")
+	var list []any
+	var checked bool
+	if ok {
+		v, _ := parse([]byte(out))
+		answer, _ := v.(object)
+		if about, given := answer["tv"]; !given || about == tv {
+			list, _ = answer["apps"].([]any)
+			checked = answer["checked"] == true
+		}
+	}
+	apps := []button{}
+	for _, v := range list {
+		row, _ := v.(object)
+		if id := text(row["id"]); id != "" && row["available"] == true {
+			label := text(row["label"])
+			if label == "" {
+				label = text(row["name"])
+			}
+			if label == "" {
+				label = id
+			}
+			apps = append(apps, button{id, label})
+		}
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if gen != b.appsGen { // the TV changed while this ran
+		return
+	}
+	if list != nil || b.appsAt.IsZero() { // a lookup that failed keeps the last list
+		b.apps, b.appsChecked = apps, checked && list != nil
+	}
+	b.appsReachable, b.appsAt, b.appsLoading = reachable, b.clock(), false
+}
+
+// text is a text or a number in some JSON, as text.
+func text(v any) string {
+	switch v := v.(type) {
+	case string:
+		return v
+	case json.Number:
+		return v.String()
+	}
+	return ""
+}
+
+func (b *Beam) forgetStatus() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.last = nil
+}
+
+// forgetTV is for when another TV was picked: the pipe to the old one closes, and plain commands
+// are used until the next status says which TV it is now.
+func (b *Beam) forgetTV() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.last = nil
+	b.closePipe()
+	b.kind, b.id = "", ""
+}
+
+// tvs is beam tvs --json: a row for each TV set up; nil when it's something else.
+func (b *Beam) tvs() (ok bool, msg string, rows []object) {
+	ok, out := b.beam(10*time.Second, "", "tvs", "--json")
+	if !ok {
+		return false, out, nil
+	}
+	v, _ := parse([]byte(out))
+	list, isList := v.([]any)
+	if !isList {
+		return false, "beam tvs didn't return its usual JSON", nil
+	}
+	for _, v := range list {
+		if row, _ := v.(object); row != nil {
+			if _, named := row["name"].(string); named {
+				rows = append(rows, row)
+			}
+		}
+	}
+	return true, "", rows
+}
+
+func (b *Beam) isTV(name string) bool {
+	if !nameRe.MatchString(name) {
+		return false
+	}
+	_, _, rows := b.tvs()
+	return slices.ContainsFunc(rows, func(row object) bool { return row["name"] == name })
+}
+
+// tvList is GET /tvs, for the extension's list of TVs: a name, a kind, and which is current.
+func (b *Beam) tvList() answer {
+	ok, msg, rows := b.tvs()
+	if !ok {
+		return answer{msg: msg}
+	}
+	tvs := []object{}
+	for _, row := range rows {
+		tvs = append(tvs, object{"name": row["name"], "kind": word(row, "kind"), "current": row["current"] == true})
+	}
+	return answer{ok: true, data: object{"tvs": tvs, "pinned": b.TV}}
+}
+
+// pipeKinds are the TVs with beam tv pipe: one connection that stays open, so keys are quick.
+var pipeKinds = []string{"lg", "androidtv", "cec"}
+
+// pipe is a beam tv pipe that runs.
+type pipe struct {
+	cmd   *exec.Cmd
+	in    io.WriteCloser
+	ended chan struct{} // closed once it has
+}
+
+// sendPipe writes a line to the pipe; false when this TV has none, or it's gone.
+func (b *Beam) sendPipe(line string) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if !slices.Contains(pipeKinds, b.kind) {
+		return false
+	}
+	if b.pipe != nil {
+		select {
+		case <-b.pipe.ended:
+			b.pipe = nil
+		default:
+		}
+	}
+	if b.pipe == nil && !b.openPipe() {
+		return false
+	}
+	if _, err := io.WriteString(b.pipe.in, line+"\n"); err != nil {
+		b.closePipe()
+		return false
+	}
+	b.pipeUsed = b.clock()
+	return true
+}
+
+// openPipe starts one. What the TV reports on it isn't read: the page asks for the status.
+func (b *Beam) openPipe() bool {
+	argv := b.argv(b.TV, "tv", "pipe")
+	c := exec.Command(argv[0], argv[1:]...)
+	c.Env = b.Env
+	c.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	in, err := c.StdinPipe()
+	if err != nil || c.Start() != nil {
+		return false
+	}
+	p := &pipe{c, in, make(chan struct{})}
+	go func() {
+		c.Wait()
+		close(p.ended)
+	}()
+	b.pipe = p
+	return true
+}
+
+// closePipe ends the pipe, if there's one; the caller has b.mu.
+func (b *Beam) closePipe() {
+	if b.pipe == nil {
+		return
+	}
+	b.pipe.in.Close()
+	select {
+	case <-b.pipe.ended: // its process id may be another program's by now
+	default:
+		syscall.Kill(-b.pipe.cmd.Process.Pid, syscall.SIGTERM)
+	}
+	b.pipe = nil
+}
+
+func (b *Beam) closeIdlePipe() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.clock().Sub(b.pipeUsed) > pipeIdle {
+		b.closePipe()
+	}
+}
+
+// Close ends what it keeps open.
+func (b *Beam) Close() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.closePipe()
+}

@@ -342,6 +342,18 @@ Removed at once, not kept as aliases (decided: Beam is early, few users depend o
 
 Each step is a PR. Main keeps working throughout, because the Python `beam` handles whatever Go doesn't do yet.
 
+- The phone remote (phase 8, #103, part B4): `beam web` runs in Go, in `internal/web`, with its two pages built into the program; `web.py` is gone. It still runs `beam` and `cast` as separate programs, from the same fixed list, and the link, the cookie, who may ask what, and the limits on a request are as they were. It's Go's with `BEAM_NO_CORE=1` too. `beam-core`'s number is 13.
+
+  On purpose, not as before:
+  - the link goes to `qrencode` on stdin: it's the key to the remote, and `web.py` put it in the command's line;
+  - the folder the key is kept in is made readable only by you, as the key is;
+  - the key can't get into Beam's log, whatever an error says;
+  - a request too broken to read gets HTTP/1.1's short answer, with no page in it; one whose first line is too long gets 431, not 414; one cut short before its headers end gets 400, not silence;
+  - a command that takes too long is asked to end, and killed three seconds later, not at once;
+  - keys and text go to the TV pinned with `beam -t`, by its full name: `beam -t bed web` no longer takes the bedroom for another TV when the extension names it;
+  - `beam web --help` and wrong options need no settings; a port that can't be one (70000, `BEAM_WEB_PORT=x`) says so, where it ended in a traceback, and so does 0;
+  - options are written out whole (`--port`, not `--po`), and the ones that the bash `beam` gave `web.py` (`--tv`, `--sonos`, never in its help) are gone: `beam -t bedroom web`.
+
 ## The caster in Go
 
 Phase 8's track C: what `cast` does moves to Go in five parts. Nothing uses the Go code until the last, as one background service does all of it, and it can't be half Go.

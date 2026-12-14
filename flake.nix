@@ -86,7 +86,7 @@
             for f in .local/bin/*; do
               case $f in *.lock) install -Dm644 -t $lib/bin "$f" ;; *) install -Dm755 -t $lib/bin "$f" ;; esac
             done
-            # Every shared file (modules, mpris.py's lock, and data such as beam web's page), not caches
+            # Every shared file (modules, mpris.py's lock, and data), not caches
             find .local/share/beam -maxdepth 1 -type f ! -name '*.pyc' \
               -exec install -Dm644 -t $lib/share/beam {} +
             ${lib.optionalString stdenvNoCC.hostPlatform.isDarwin ''

@@ -15,7 +15,6 @@ import stat
 import subprocess
 import sys
 import tempfile
-import threading
 import time
 import unittest
 from unittest import mock
@@ -822,107 +821,6 @@ class SpeakerTextStaysOutGo(SpeakerTextStaysOut):
         self.check_log(SECRET, "refusal", "secret")
 
 
-class WebLogTests(Sandbox):
-    def test_requests_and_page_errors_are_logged_without_the_token(self):
-        import importlib.util
-        spec = importlib.util.spec_from_file_location("beamweb_log", SHARE / "web.py")
-        web = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(web)
-        token = "t" * 32
-        beam = web.Beam(run=mock.Mock(return_value=mock.Mock(returncode=0, stdout="{}", stderr="")),
-                        popen=mock.Mock(side_effect=OSError))
-        server = web.make_server("127.0.0.1", 0, web.make_handler(beam, token))
-        threading.Thread(target=server.serve_forever, daemon=True).start()
-        self.addCleanup(server.server_close)
-        self.addCleanup(server.shutdown)
-        port = server.server_address[1]
-
-        def call(method, path, body=None, cookie=True):
-            c = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
-            headers = {"Content-Type": "application/json"}
-            if cookie:
-                headers["Cookie"] = f"{web.COOKIE}={token}"
-            c.request(method, path, body=json.dumps(body) if body is not None else None, headers=headers)
-            r = c.getresponse()
-            r.read()
-            c.close()
-            return r.status
-        call("GET", f"/?t={token}", cookie=False)
-        call("POST", "/api/log", {"message": f"TypeError at {LINK}"})
-        # quoted words whose closing quote comes after the 300 characters kept, and a quote the
-        # page's own cut left open: made private before the message is cut short
-        call("POST", "/api/log", {"message": f'RangeError: "{SECRET} {"x" * 400}" at the end'})
-        call("POST", "/api/log", {"message": f"SyntaxError: \u201c{SECRET} {'y' * 50}"})
-        call("POST", "/api/key", {"key": "up"})
-        call("POST", "/api/log", {"message": "not signed in"}, cookie=False)
-        text = self.log.read_text()
-        self.assertIn("web-page WARN", text)
-        self.assertIn("TypeError at the link", text)
-        self.assertIn('RangeError: "…" at the end', text)
-        self.assertIn("SyntaxError: \u201c…", text)
-        self.assertRegex(text, r" web INFO \[\d+\] POST /api/key 200 in \d+\.\d\ds from 127\.0\.0\.1")
-        self.assertNotIn("not signed in", text)
-        self.assertNotIn(token, text)
-        self.assertNotIn(SECRET, text)
-
-
-    def test_a_timed_out_call_leaves_nothing_running(self):
-        import importlib.util
-        spec = importlib.util.spec_from_file_location("beamweb_session", SHARE / "web.py")
-        web = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(web)
-        pidfile = self.home / "tool.pid"
-        # as beam, which runs the tool: killing only the first would leave the second running
-        ok, msg = web.Beam().call(["sh", "-c", f"sleep 30 & echo $! > {pidfile}; wait"], timeout=1)
-        self.assertEqual((ok, msg), (False, "the TV took too long to answer"))
-        pid = int(pidfile.read_text())
-        for _ in range(50):
-            try:
-                os.kill(pid, 0)
-            except ProcessLookupError:
-                break
-            time.sleep(0.1)
-        else:
-            os.kill(pid, 9)
-            self.fail("the tool beam ran is still running")
-
-    def test_malformed_requests_get_their_answer_and_one_line(self):
-        """A request too broken to have a path still gets its 400, 414 or 505, and the log a
-        line for it, not a crash; the same again within a minute isn't logged again."""
-        import importlib.util
-        import socket
-        spec = importlib.util.spec_from_file_location("beamweb_log2", SHARE / "web.py")
-        web = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(web)
-        beam = web.Beam(run=mock.Mock(return_value=mock.Mock(returncode=0, stdout="{}", stderr="")),
-                        popen=mock.Mock(side_effect=OSError))
-        server = web.make_server("127.0.0.1", 0, web.make_handler(beam, "t" * 32))
-        threading.Thread(target=server.serve_forever, daemon=True).start()
-        self.addCleanup(server.server_close)
-        self.addCleanup(server.shutdown)
-        port = server.server_address[1]
-
-        def raw(data):
-            with socket.create_connection(("127.0.0.1", port), timeout=10) as s:
-                s.sendall(data)
-                got = b""   # the status line, which one recv may not bring whole
-                while b"\r\n" not in got and len(got) < 4096:
-                    chunk = s.recv(200)
-                    if not chunk:
-                        break
-                    got += chunk
-                return got.decode(errors="replace").split("\r\n", 1)[0]
-        for _ in range(3):
-            self.assertIn(" 505 ", raw(b"GET / HTTP/9.9\r\n\r\n"))
-            self.assertIn(" 400 ", raw(b"GARBAGE\r\n\r\n"))
-            self.assertIn(" 414 ", raw(b"GET /" + b"a" * 70000 + f"?t={SECRET} HTTP/1.1\r\n\r\n".encode()))
-        text = self.log.read_text()
-        self.assertNotIn("crashed", text)
-        self.assertNotIn(SECRET, text)
-        self.assertEqual(len(text.splitlines()), 3)
-        self.assertRegex(text, r" web WARN \[\d+\] - - 505 in \d+\.\d\ds from 127\.0\.0\.1\n")
-        self.assertRegex(text, r" web WARN \[\d+\] - - 414 in ")
-
 CORPUS = json.loads((ROOT / "tests" / "redact_corpus.json").read_text(encoding="utf-8"))["cases"]
 
 
@@ -1196,14 +1094,6 @@ class MoreLogTests(Sandbox):
         self.assertIn("resumed at 12:30:45 of 1:02:03", text)
         self.assertIn("GET a file 404", text)
         self.assertIn("POST /api/volume 200 in 0.01s", text)
-
-    def test_the_webs_routes_are_its_own(self):
-        import importlib.util
-        spec = importlib.util.spec_from_file_location("beamweb_routes", SHARE / "web.py")
-        web = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(web)
-        actions = {f"/api/{n[3:]}" for n in dir(web.Beam) if n.startswith("do_")}
-        self.assertEqual({r for r in tvcommon.WEB_ROUTES if r.startswith("/api/")} - {"/api/log"}, actions)
 
     def test_the_same_crash_again_is_left_out(self):
         def crash():

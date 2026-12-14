@@ -74,7 +74,6 @@ UNIT_LINUX = {
     "test_speaker": 5,
     "test_stdin": 21,
     "test_tv_emulator": 7,
-    "test_web": 8,
 }
 # macOS's are medians of the runs 49118506740, 49118571661, 49119684366 and 49122516858
 # (test_cast_pipe against beam-core: 49119684366 only, the one that ran it). test_caster and
@@ -85,6 +84,7 @@ UNIT_MACOS = {
     "contract.test_beam_samsung": 3,
     "contract.test_beam_settings": 42,
     "contract.test_beam_speakers": 73,
+    "contract.test_beam_web": 40,
     "contract.test_caster": 300,
     "contract.test_caster_media": 230,
     "contract.test_config": 28,
@@ -109,7 +109,6 @@ UNIT_MACOS = {
     "test_screensetup": 12,
     "test_speaker": 7,
     "test_stdin": 23,
-    "test_web": 44,
 }
 CONTRACT_GO_MACOS = {
     "test_beam_androidtv": 530,

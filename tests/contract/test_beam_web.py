@@ -25,7 +25,7 @@ import unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import harness  # noqa: E402  (it sets BEAM_NO_DISCOVERY for every tool)
-from beam_harness import GO, BeamTestCase  # noqa: E402
+from beam_harness import BeamTestCase  # noqa: E402
 
 EXT = "chrome-extension://abcdefghijklmnopabcdefghijklmnop"
 JSON = {"Content-Type": "application/json"}
@@ -74,7 +74,7 @@ print(says if isinstance(says, str) else json.dumps(says))
 
 class WebTestCase(BeamTestCase):
     part = "web"
-    core = True
+    core = True    # beam web is the Go beam's, whichever does the rest
     options = ()   # beam's, before web
 
     def setUp(self):
@@ -145,7 +145,7 @@ class WebTestCase(BeamTestCase):
             self.proc = p = subprocess.Popen(
                 self.home.argv(*(self.options if options is None else options), "web", "--host", host,
                                "--port", self.port, *args),
-                env=self.home.environ({"PYTHONUNBUFFERED": "1", **(env or {})}), cwd=self.root, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT)
+                env=self.home.environ(env), cwd=self.root, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT)
         self.addCleanup(self.stop, p)
         self.host = host
         self.wait("beam web to answer", lambda: p.poll() is not None or self.answers_at())
@@ -321,7 +321,9 @@ class SignedIn(WebTestCase):
                 return s.recv(100)
         with concurrent.futures.ThreadPoolExecutor() as pool:
             # closed by the server, after 10 s, not by the timeout here
-            self.assertEqual(list(pool.map(send, (b"", b"GET / HT", short))), [b"", b"", b""])
+            silent, cut, unfinished = pool.map(send, (b"", b"GET / HT", short))
+        self.assertEqual((silent, unfinished), (b"", b""))
+        self.assertTrue(cut == b"" or cut.startswith(b"HTTP/1.1 400 "), cut)
         self.assertEqual(self.calls(), [])
 
     def test_a_new_key_signs_everybody_out(self):
@@ -744,10 +746,8 @@ class Start(WebTestCase):
         self.assertIn("QR-CODE\n", text)
         link = f"http://127.0.0.1:{self.port}/?t={self.token}"
         argv, stdin = ((self.root / "qr" / f).read_text() for f in ("argv", "stdin"))
-        if GO:   # the link is the key: any program on the computer can read a command's line
-            self.assertEqual((argv, stdin), ("-t ANSIUTF8 -m 2\n", link))
-        else:
-            self.assertEqual(argv, f"-t ANSIUTF8 -m 2 {link}\n")
+        # the link is the key: any program on the computer can read a command's line
+        self.assertEqual((argv, stdin), ("-t ANSIUTF8 -m 2\n", link))
         if sys.platform.startswith("linux"):
             self.assertIn("The firewall (ufw) is on. If the phone can't open the page, allow your network, e.g.\n"
                           f"  sudo ufw allow from 192.168.1.0/24 to any port {self.port} proto tcp\n", text)
@@ -817,6 +817,21 @@ class Start(WebTestCase):
         return True
 
 
+class NoCore(WebTestCase):
+    """BEAM_NO_CORE=1, which has the bash beam do what it can, leaves beam web as it is."""
+    runs_bash = True
+
+    def test_it_is_for_the_current_tv_or_the_one_it_is_told(self):
+        for options in ((), ("-t", "bedroom")):
+            with self.subTest(options=options):
+                self.start(options=options, env={"BEAM_NO_CORE": "1"})
+                self.assertIs(self.status()["pinned"], bool(options))
+                self.api("media", {"cmd": "play"})
+                self.assertEqual(self.commands()[-1][0], ["beam", *options, "tv", "play"])
+                self.stop(self.proc)
+                self.home.beam_path.write_text(self.beam)
+
+
 class Log(WebTestCase):
     def setUp(self):
         super().setUp()
@@ -851,14 +866,13 @@ class Log(WebTestCase):
                 while b"\r\n" not in got and len(got) < 4096 and (chunk := s.recv(200)):
                     got += chunk
                 return got.split(b"\r\n", 1)[0].split()[1]
-        long = b"431" if GO else b"414"
         for _ in range(3):
             self.assertEqual(raw(b"GET / HTTP/9.9\r\n\r\n"), b"505")
             self.assertEqual(raw(b"GARBAGE\r\n\r\n"), b"400")
-            self.assertEqual(raw(b"GET /" + b"a" * 90000 + b"?t=s3cret HTTP/1.1\r\n\r\n"), long)
+            self.assertEqual(raw(b"GET /" + b"a" * 90000 + b"?t=s3cret HTTP/1.1\r\n\r\n"), b"431")
         lines = [line for line in self.home.log.read_text().splitlines() if " web " in line and " - - " in line]
         self.assertEqual(sorted(re.search(r" web WARN \[\d+\] - - (\d+) in \d+\.\d\ds from 127\.0\.0\.1$", line).group(1)
-                                for line in lines), sorted(["505", "400", long.decode()]))
+                                for line in lines), ["400", "431", "505"])
 
 
 if __name__ == "__main__":
