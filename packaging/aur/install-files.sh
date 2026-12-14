@@ -11,6 +11,7 @@ lib="$pkgdir/usr/lib/$name"
 install -Dm644 -t "$lib/share/beam" .local/share/beam/*.py .local/share/beam/*.html .local/share/beam/*.lock
 install -d "$pkgdir/usr/bin"
 for f in .local/bin/*; do
+  [[ -f $f ]] || continue   # a program is a file: no folder (a __pycache__) goes in
   t=${f##*/}
   if [[ $t == *.lock ]]; then install -Dm644 "$f" "$lib/bin/$t"; continue; fi
   install -Dm755 "$f" "$lib/bin/$t"
