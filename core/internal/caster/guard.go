@@ -301,9 +301,10 @@ func sniff(body io.Reader) (is kind, whole io.Reader) {
 	return is, io.MultiReader(&read, body)
 }
 
-// startsAs knows a playlist by its first line, as ffmpeg does. For DASH it looks for what ffmpeg knows a manifest by, <MPD in any case, in a body that starts as
-// XML does. What may come before that: a byte order mark, white space, the ID3 tags that ffmpeg
-// skips, and gzip that nobody asked for. It reads no further than it has to: a live video has no end.
+// startsAs knows a playlist by its first line, as ffmpeg does. For DASH it looks for what ffmpeg
+// knows a manifest by, <MPD in any case, in a body that starts as XML does. What may come before
+// that: a byte order mark, white space, the ID3 tags that ffmpeg skips, and gzip that nobody asked
+// for. It reads no further than it has to: a live video has no end.
 func startsAs(r *bufio.Reader, whole bool) kind {
 	bare := whole // nothing but white space so far
 	for {
