@@ -78,7 +78,8 @@ func (s *Setup) credsFile() string {
 	return s.confFile("credentials_file", "")
 }
 
-// readObject is a JSON file's object: empty when there's no file.
+// readObject is a JSON file's object: empty when there's no file, and an error when it holds
+// anything else (null too).
 func readObject(path string) (map[string]any, error) {
 	data, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -87,6 +88,9 @@ func readObject(path string) (map[string]any, error) {
 	var o map[string]any
 	if err == nil {
 		err = json.Unmarshal(data, &o)
+	}
+	if err == nil && o == nil {
+		err = errors.New(path + " holds no JSON object")
 	}
 	return o, err
 }

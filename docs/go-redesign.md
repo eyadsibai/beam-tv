@@ -357,10 +357,13 @@ Removed at once, not kept as aliases (decided: Beam is early, few users depend o
   - a line in the log that doesn't start with the time, as Beam's do, isn't one of the last errors.
 - The wireless screen's setup (phase 8, #216, D3): `beam screen setup` and `beam screen pair` run in Go (`core/internal/screensetup`), with the same checks, questions, words and exit codes, and `screensetup.py` is gone. `BEAM_CORE_API` is 12, for these and `beam doctor`: an older `beam-core` would run the Python that's no longer there, so `tv-screen` and `beam` say it's too old. What differs, on purpose:
   - it checks the Developer Mode session with LG: `screensetup.py` looked for `beam-core` where only `beam doctor` told it, so it always said there was none;
-  - a SIGTERM, or the terminal closing, while the screen is on for the test turns it off again, as Ctrl-C did. It ends by the signal, where Ctrl-C was exit code 130;
+  - a SIGTERM, or the terminal closing, while the screen is on for the test turns it off again, as Ctrl-C did. After a signal, wherever it comes (a question, the password, a check), it ends by that signal, where Ctrl-C was exit code 130 (a shell sees 130 all the same);
   - no proxy is ever asked to reach Sunshine, and names it gets from Sunshine (the paired clients, the pairings that wait) and its errors are shown without control characters;
   - a certificate file with more than Sunshine's certificate in it (a chain) is read: its first one is Sunshine's;
-  - a signal at the password prompt (Ctrl-C, a SIGTERM, the terminal closing) leaves the terminal showing what's typed again: `screensetup.py` left it hidden after a SIGTERM or a SIGHUP.
+  - a signal at the password prompt (Ctrl-C, a SIGTERM, the terminal closing) leaves the terminal showing what's typed again: `screensetup.py` left it hidden after a SIGTERM or a SIGHUP;
+  - a paired Moonlight whose name in Sunshine's state file isn't text is `unnamed` (`screensetup.py` printed it, a number say), and a waiting pairing whose id isn't text is given the PIN without a `pairing_id` (Sunshine's ids are text);
+  - it asks the TV for its apps itself, so there's no `beam isn't installed, so Beam can't ask the TV`;
+  - with DEBUG lines on, the log has only the command's own line, as for Beam's other commands in Go: no `started` and `failed` lines of setup's or pair's own.
 
 Each step is a PR. Main keeps working throughout, because the Python `beam` handles whatever Go doesn't do yet.
 

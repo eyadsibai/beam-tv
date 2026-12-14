@@ -187,9 +187,10 @@ class Checks(SetupCase):
         path.write_text(json.dumps({"username": "eve", "root": {"devices": [{"uniqueid": "0", "certs": ["a", "b"]}]}}))
         self.setup_says(0, self.lines(paired="  ✓ paired: Sunshine knows unnamed, unnamed (if the TV isn't one of them: beam "
                                       "screen pair)\n") + ALL_SET)
-        path.write_text("{not json")
-        self.setup_says(0, self.lines(login=f"  ! sunshine login: can't read {path}\n",
-                                      paired=f"  ! paired: can't read {path}  → beam screen pair\n") + ALL_SET)
+        for text in ("{not json", "null", '["not", "an", "object"]'):
+            path.write_text(text)
+            self.setup_says(0, self.lines(login=f"  ! sunshine login: can't read {path}\n",
+                                          paired=f"  ! paired: can't read {path}  → beam screen pair\n") + ALL_SET)
 
     def test_moonlight(self):
         self.sim.set(power="off")
