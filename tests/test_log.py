@@ -3,7 +3,6 @@ that it never breaks a command, beam logs, beam log, the bundle, and that no sec
 it. Every test runs in a scratch HOME with no TV of the user's: BEAM_TV and LGTV_HOST blank."""
 import concurrent.futures
 import contextlib
-import http.client
 import io
 import json
 import os
