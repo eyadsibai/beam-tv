@@ -20,6 +20,7 @@ import unittest
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from beam_harness import BeamTestCase, GO  # noqa: E402
 
+os.environ["BEAM_NO_DISCOVERY"] = "1"
 LINUX = sys.platform.startswith("linux")
 HERE = "127.0.0.9" if LINUX else "127.0.0.1"   # this computer, where nothing has a TV's port
 OK, WARN, FAIL, SKIP = "ok", "warn", "fail", "skip"

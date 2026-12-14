@@ -19,6 +19,7 @@ import (
 
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/netdial"
 )
 
 const (
@@ -160,7 +161,7 @@ func Installed(program string) bool {
 func Answers(ctx context.Context, host string, port int) bool {
 	ctx, stop := context.WithTimeout(ctx, knock)
 	defer stop()
-	var d net.Dialer
+	var d netdial.Dialer
 	c, err := d.DialContext(ctx, "tcp", net.JoinHostPort(host, strconv.Itoa(port)))
 	if err != nil {
 		return false

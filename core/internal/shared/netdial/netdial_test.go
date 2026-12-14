@@ -594,8 +594,9 @@ func TestOwnDials(t *testing.T) {
 // and miss a .local name in a release.
 func TestEveryDialIsHere(t *testing.T) {
 	except := map[string]string{
-		"internal/cli/screen.go":     `net.Dial("unix"`,     // a socket file
-		"internal/shared/wol/wol.go": `net.ResolveUDPAddr(`, // broadcast addresses only
+		"internal/cli/screen.go":     `net.Dial("unix"`,        // a socket file
+		"internal/doctor/casting.go": `net.DialTimeout("unix"`, // another
+		"internal/shared/wol/wol.go": `net.ResolveUDPAddr(`,    // broadcast addresses only
 		// Which of this computer's addresses a route starts at: sends nothing, to an address in numbers
 		"internal/shared/discover/networks.go": `net.Dial("udp4", netip.AddrPortFrom(`,
 		// the tests' simulated TV, never shipped: it fetches from its own address, not any of this computer's
