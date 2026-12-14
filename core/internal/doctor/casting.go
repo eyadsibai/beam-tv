@@ -26,7 +26,7 @@ func (d *Doctor) checkCasting(ctx context.Context, r *Report, h house) {
 			fix = "remove that folder, or set XDG_RUNTIME_DIR"
 		}
 		r.add("casting", Fail, "cast service", why, fix)
-	case dir != "" && listens(ctx, filepath.Join(dir, "control.sock")):
+	case dir != "" && listens(filepath.Join(dir, "control.sock")):
 		r.add("casting", OK, "cast service", "running", "")
 	default:
 		r.add("casting", OK, "cast service", "not running; it starts with the next cast", "")
@@ -79,9 +79,8 @@ func (d *Doctor) checkCasting(ctx context.Context, r *Report, h house) {
 }
 
 // listens says whether a program answers on this socket.
-func listens(ctx context.Context, socket string) bool {
-	d := net.Dialer{Timeout: knock}
-	c, err := d.DialContext(ctx, "unix", socket)
+func listens(socket string) bool {
+	c, err := net.DialTimeout("unix", socket, knock)
 	if err != nil {
 		return false
 	}
