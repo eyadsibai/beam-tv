@@ -394,7 +394,8 @@ class Pairs(SetupCase):
         for secret in (PASSWORD, PIN, AUTH):
             self.assertNotIn(secret, (p.stdout + p.stderr).replace(HOST, ""))
             self.assertNotIn(secret, log.replace(HOST, ""))
-            self.assertFalse([c for c in self.sun.cmdlines if secret.encode() in c])
+            # the tests' own terminal has the answers on its command line, this run's or another's
+            self.assertFalse([c for c in self.sun.cmdlines if secret.encode() in c and b"on_a_terminal.py" not in c])
         before, on, rest = p.stdout.partition(EXTENDED)
         self.assertEqual((before, on), (OPENING, EXTENDED), p.stdout + p.stderr)
         p.stdout = rest.split("\n", 1)[1] if rest.startswith("Moonlight opened") else rest
