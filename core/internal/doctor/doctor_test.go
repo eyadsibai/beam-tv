@@ -190,6 +190,19 @@ func TestAConfigThatIsntText(t *testing.T) {
 	}
 }
 
+// A learned file that opens but can't be read isn't taken for an empty one.
+func TestALearnedFileThatCantBeRead(t *testing.T) {
+	l := newLab(t, "BEAM_TV_a=\"lg 192.0.2.1\"\n")
+	if err := os.MkdirAll(config.LearnedFile(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	c := l.check("config", "config")
+	if c.Status != Fail || c.Detail != "can't read "+config.LearnedFile()+": is a directory" ||
+		c.Fix != "make "+config.LearnedFile()+" a file you can read" {
+		t.Errorf("%+v", c)
+	}
+}
+
 func TestOnlyPulseEightsSerialPortsAreAdapters(t *testing.T) {
 	l := newLab(t, "BEAM_TV_desk=\"cec auto\"\n")
 	l.tools["cec-client"] = true
