@@ -419,6 +419,31 @@ func TestADamagedLog(t *testing.T) {
 	}
 }
 
+// The log is the one beam started with, though asking LG may set the config's XDG_STATE_HOME.
+func TestTheLogIsTheOneBeamStartedWith(t *testing.T) {
+	l := newLab(t, "BEAM_TV_tv=\"lg 192.0.2.10\"\n")
+	l.tools["sunshine"] = true
+	l.write(config.KeysDir()+"/tv.lg-devmode-token", "secretToken1")
+	state := os.Getenv("XDG_STATE_HOME")
+	now := time.Now().Format("2006-01-02T15:04:05")
+	l.write(state+"/beam/beam.log", now+".000+0000 cast ERROR [2] real\n")
+	l.DevMode = func(context.Context, *config.Dict) (string, bool) {
+		t.Setenv("XDG_STATE_HOME", t.TempDir())
+		return "Developer Mode session: 31:12:00 remaining", true
+	}
+	var said []string
+	for _, c := range l.Run(context.Background()).Checks {
+		if c.Group == "log" {
+			said = append(said, c.Title+" "+c.Detail)
+		}
+	}
+	want := []string{"log " + state + "/beam/beam.log  (beam logs; beam logs --bundle for a bug report)",
+		"error at " + now[11:] + " cast: [2] real"}
+	if !slices.Equal(said, want) {
+		t.Errorf("%q, want %q", said, want)
+	}
+}
+
 // A speaker's port= is read as its driver reads it.
 func TestASpeakersPort(t *testing.T) {
 	l := newLab(t, "BEAM_SPEAKER_a=\"heos 192.0.2.7 port=007000\"\nBEAM_SPEAKER_b=\"heos 192.0.2.8 port=70000\"\n")
