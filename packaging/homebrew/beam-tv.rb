@@ -30,9 +30,8 @@ class BeamTv < Formula
       s.gsub! "${BEAM_PYTHON:-python3}", "${BEAM_PYTHON:-#{python}}"
     end
     inreplace bin_dir/"cast", "#!/usr/bin/env python3", "#!#{python}"
-    # dlna is a small sh script that runs the Go beam-core beside it (its Python version
-    # is the fallback when there's none), and beam runs it for the commands Go has
-    inreplace bin_dir/"dlna", "${BEAM_PYTHON:-python3}", "${BEAM_PYTHON:-#{python}}"
+    # dlna is a small sh script that runs the Go beam-core beside it, and beam runs it for the
+    # commands Go has
     cd "core" do
       system "go", "build", *std_go_args(output: bin_dir/"beam-core", ldflags: "-s -w"), "./cmd/beam-core"
     end
