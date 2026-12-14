@@ -419,6 +419,7 @@ C3's cases: the same host, the page's host, a third host, a redirect from each t
 - A conversion ends when its TV's door closes. When the TV has shut its side of the connection, it also ends once ffmpeg has had nothing to send for 30 seconds: the TV has probably hung up. `cast` noticed only when it next sent something, so an ffmpeg that waited for a silent server was left running.
 - A playlist with too many addresses (over 20,000, or 16 MiB of them, as with `cast`) is refused as soon as that shows, and so is one with over 80,000 entries. `cast` counted at the end, when a small playlist could already have taken gigabytes.
 - ffmpeg's last line is in the log without any address in it: the relay's has its key.
+- Answers have no `Server` header: `cast`'s named Python and its version.
 - `Access-Control-Allow-Origin: *` goes to Cast devices only, whose player needs it. It's on their SRT subtitles too, where `cast` had it on WebVTT alone.
 - A start that isn't a time (`?t=x`), or subtitles that have gone, is a 404, where `cast` dropped the connection.
 - A playlist that starts with a byte order mark plays. `cast` took its first line for an address.
@@ -441,6 +442,35 @@ C3's cases: the same host, the page's host, a third host, a redirect from each t
 - A service that can't start is said as soon as it has ended, not after five seconds.
 - A fault in Beam's own code is told to the client as `something went wrong in Beam; see: beam logs`, and the service goes on. `cast` gave Python's words for it.
 - A request that's JSON but no request (`[1]`, `args` that aren't a list) is a `bad request`; `cast` hung up.
+
+**The player and the queue** (C4's second part: `player.go`, `ready.go`, `tv.go`). The contract tests pass with them, but for library videos (they wait for the adapter to `shared/library`) and the differences here. A video is got ready on a goroutine of its own, which a newer command ends; everything else happens on the service's, one thing at a time. Google Cast is spoken in the service's own process, so there's no `chromecast-pipe`. Where they differ from `cast`:
+
+- `jump two` says `can't read 'two' as a video's number; cast status lists them`, `clear` clears the duration too, and a command with something missing says so. `cast` gave Python's words.
+- A jump before the video plays is made once it does. `cast` sent it to the TV, which took it or not, and then jumped to where the video had been stopped before.
+- A jump in a video whose length isn't known goes where it's asked to, where `cast` went two seconds before.
+- After a pause or a resume the TV has four seconds to say so, as after a jump. With a slow TV `cast`'s status went back and forth.
+- `play`, and `remove` of the video that plays, remember where the old video was. `cast` did for `next`, `prev`, `jump`, `clear` and `stop` only.
+- A Cast device whose connection is lost and can't be made again counts as lost at once, not after half a minute.
+- `restart` starts over too when the video has to be converted to 1080p after all, or a YouTube link is streamed instead of opened in the app.
+- A video that has ended, failed or been stopped can't be fetched any more, by its TV either, and the service stops listening. `cast` served the last one until the next.
+- Playing something else forgets a link's addresses on the relay. `cast` kept the last eight links'.
+- The queue's file has the server a library's video is from, so one whose library's name means another server by then isn't played after a restart either.
+- A queue or a position that can't be written (a full disk) is logged once, and the video goes on.
+- A service that's told to end waits up to three seconds for ffprobe, yt-dlp and ffmpeg, so it leaves none running.
+- When a video has to be got ready again for another way of playing it (1080p, or a link instead of the YouTube app), it goes on from where it was to be, a jump meanwhile included.
+- Looking for several DLNA TVs at once, each search waits for its turn on `DLNA_PORT`: it's the port the firewall lets the replies in to. `cast`'s took any other port when that one was busy.
+
+**Several TVs at once** (C5's first part: `broadcast.go`, `sharing.go`). Commands don't call the TVs. They say what all of them should be doing (playing or paused, and from where), and each TV's goroutine, the only one that talks to it, brings its TV in line. So the newest command wins, and a slow TV holds up no other; a command waits up to 15 seconds for them all. The video is got ready once for DLNA and once for Google Cast, from one look at a link, and `sharing` runs one ffmpeg for all the TVs of a format. It keeps the start for half a minute (a minute while a TV is still to come, 256 MB at most), then what the slowest TV still has to read, up to 64 MB; a TV that reads nothing for 20 seconds while the others wait is let go. A TV that comes late starts where the leader is, with a conversion of its own. A broadcast that was stopped starts again as a new one, from where it was. Where it differs from `cast`:
+
+- `stop` ends the getting ready of a TV at once, a search or a lookup too. `cast` let those finish first.
+- `resume` while some TVs play and another was paused from its own remote has that one go on. `cast` started the whole broadcast over.
+- `resync`, and a TV that joins late, go where the leader is at that moment, not where it was a second before.
+- A jump while a TV is starting is made once it plays, as in the queue.
+- A Cast device that says it finished a short video, or that playing it failed, counts as that, as in the queue.
+- A DLNA TV that's off is woken whatever its kind, as in the queue.
+- When every TV has finished, failed or been stopped from its remote, the conversion and its files go at once, not at the next command.
+
+A TV belongs to whoever handed it a video last (`turn.go`), in the queue too. A TV may take half a minute to answer, so a play that was given up can still be waiting for it when the next one starts; the next video waits for it, 45 seconds at most, and its late stop isn't sent then. And a DLNA TV that was stopped while it was still opening its player is told to stop once more when it has.
 
 What the service asks of Beam's media libraries is in `library.go`, and of its player in `service.go` (`player`).
 

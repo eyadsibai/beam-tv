@@ -1,0 +1,919 @@
+package caster
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"runtime/debug"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/eyadsibai/beam-tv/core/internal/dlna"
+	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
+)
+
+// queuePlayer plays a queue of videos on one TV at a time.
+//
+// Its methods, and what it posts, run one at a time on the service's goroutine, which alone
+// touches its fields. A video is got ready on a goroutine of its own (attempt), as that can take
+// a minute: a TV to wake, a link to look up. What an attempt finds counts only while it's still
+// the newest one.
+type queuePlayer struct {
+	post      func(what string, do func())
+	log       func(level, line string)
+	crash     func(what string, why any, stack []byte)
+	server    *Server
+	finder    *finder
+	prep      *preparer
+	positions *Positions
+	library   Library
+	queueFile string
+	pace      pace
+	now       func() time.Time
+	nap       func(time.Duration)
+
+	items   []item
+	index   int // -1 for none
+	state   string
+	message string
+	tv      tv
+
+	group   *broadcast     // one video on several TVs, instead of the queue; nil for none
+	attempt *attempt       // the newest; its video is what the TV has, once it's been sent
+	getting sync.WaitGroup // the attempts still at work
+
+	at, length float64 // seconds; length is 0 when unknown
+	mode       string  // direct, stream, or app
+	offset     float64 // where in the video a conversion starts
+	resumed    int
+	pending    float64 // where to jump once it plays, when
+	jumps      bool    // it's to
+	subs       bool    // it has subtitles
+
+	seen            bool // it has played
+	idles, unknowns int  // looks in a row that found the TV stopped, or got no answer
+	graceEnd        time.Time
+	deadline        time.Time
+	saved           time.Time
+	saveFailed      bool
+}
+
+// attempt is one try at playing a video, from getting it ready to the end of it on the TV.
+type attempt struct {
+	ctx       context.Context
+	cancel    context.CancelFunc
+	from      int // where it starts; -1 for where it was stopped
+	video     *prepared
+	sent      *Sent
+	base      string
+	closeDoor func()
+}
+
+const (
+	graceLoad, graceSeek = 8 * time.Second, 4 * time.Second // a TV still says what it did before
+	startWait, jumpWait  = 60 * time.Second, 45 * time.Second
+	looksLost            = 30 // looks with no answer before the TV counts as lost
+	looksIdle            = 3  // and looks that find it stopped, before it is
+	saveEvery            = 10 * time.Second
+)
+
+// NewPlayer is the player for Main: library is Beam's media libraries, nil for none.
+func NewPlayer(library Library) func(s *Service, stateDir string) player {
+	return func(s *Service, stateDir string) player {
+		positions := &Positions{Path: filepath.Join(stateDir, "positions.json")}
+		return newPlayer(&queuePlayer{
+			post: s.Post, log: s.log.line, crash: s.log.crash, positions: positions, library: library,
+			server: &Server{Port: s.port, Log: s.log.line, Debug: os.Getenv("CAST_DEBUG") == "1"},
+			finder: newFinder(s.port, s.log.line),
+			prep: &preparer{library: library, positions: positions, runtime: s.dir, kind: kindOf, resolve: ResolveLink,
+				encoders: &Encoders{Log: func(line string) { s.log.line("INFO", line) }}},
+			queueFile: filepath.Join(stateDir, "queue.json"), now: time.Now, nap: time.Sleep,
+			pace: pace{look: time.Second, command: 15 * time.Second, models: time.Minute},
+		})
+	}
+}
+
+func newPlayer(p *queuePlayer) *queuePlayer {
+	p.state, p.tv.via, p.index = "idle", "dlna", -1
+	p.cleanUp() // what a service that was killed left
+	p.loadQueue()
+	return p
+}
+
+// ---------- the queue's file ----------
+
+func (p *queuePlayer) loadQueue() {
+	data, err := os.ReadFile(p.queueFile)
+	if err != nil {
+		return
+	}
+	v, err := py.LoadText(data)
+	if err != nil {
+		return
+	}
+	o := py.AsObject(v)
+	list, _ := o.Get("items").([]any)
+	for _, x := range list {
+		i := py.AsObject(x)
+		src := text(i.Get("src"))
+		if src == "" {
+			continue
+		}
+		it := item{Src: src, Kind: text(i.Get("kind")), Title: text(i.Get("title")), Server: text(i.Get("server")),
+			Transcode: py.Truthy(i.Get("transcode")), Subs: !i.Has("subs") || py.Truthy(i.Get("subs")), Duration: int(number(i.Get("duration")))}
+		if it.Kind != "url" && it.Kind != "library" {
+			it.Kind = "file"
+		}
+		if isLibrary(src) { // queued by a cast from before libraries, which took them for files
+			it.Kind = "library"
+		}
+		p.items = append(p.items, it)
+	}
+	if o.Has("index") {
+		p.index = max(-1, min(int(number(o.Get("index"))), len(p.items)-1))
+	}
+}
+
+func (p *queuePlayer) saveQueue() {
+	items := []any{}
+	for _, i := range p.items {
+		o := py.NewObject().Set("src", i.Src).Set("kind", i.Kind).Set("title", i.Title).Set("transcode", i.Transcode).
+			Set("subs", i.Subs).Set("duration", i.Duration)
+		if i.Server != "" {
+			o.Set("server", i.Server)
+		}
+		items = append(items, o)
+	}
+	p.kept(config.WritePrivate(p.queueFile, []byte(py.Dumps(py.NewObject().Set("items", items).Set("index", p.index), true))))
+}
+
+// kept logs, once, that the queue or a position couldn't be written: the video goes on.
+func (p *queuePlayer) kept(err error) {
+	if err != nil && !p.saveFailed {
+		p.log("WARN", "can't keep the queue and where videos were stopped: "+err.Error())
+	}
+	p.saveFailed = err != nil
+}
+
+// ---------- what clients see ----------
+
+func (p *queuePlayer) current() *item {
+	if p.index < 0 || p.index >= len(p.items) {
+		return nil
+	}
+	return &p.items[p.index]
+}
+
+func (p *queuePlayer) Status() status {
+	if p.group != nil {
+		return p.group.status()
+	}
+	cur := item{}
+	if c := p.current(); c != nil {
+		cur = *c
+	}
+	queue := []any{}
+	for _, i := range p.items {
+		queue = append(queue, py.NewObject().Set("title", i.Title).Set("src", i.Src).Set("kind", i.Kind).Set("duration", i.Duration))
+	}
+	return status{Host: p.tv.host, TV: p.tv.name, Via: p.tv.via, State: py.NewObject().
+		Set("state", p.state).Set("message", p.message).Set("index", p.index).
+		Set("title", cur.Title).Set("src", cur.Src).Set("kind", cur.Kind).
+		Set("position", int(p.at)).Set("duration", int(p.length)).
+		Set("mode", p.mode).Set("subtitles", p.subs).Set("resumed_from", p.resumed).
+		Set("via", p.tv.via).Set("queue", queue)}
+}
+
+// set goes to another state. beam's log has it with the video's kind and its place in the
+// queue, never its file, link or title.
+func (p *queuePlayer) set(state, message string) {
+	if state != p.state {
+		beamlog.LogSafe("cast", "INFO", state+p.place(), "")
+	}
+	p.state, p.message = state, message
+}
+
+func (p *queuePlayer) place() string {
+	if c := p.current(); c != nil {
+		return fmt.Sprintf(" (%s, %d of %d)", c.Kind, p.index+1, len(p.items))
+	}
+	return ""
+}
+
+// fail ends this attempt with an error to show. An *Error's message may name the video: the log
+// gets its other one.
+func (p *queuePlayer) fail(err error) {
+	p.halt()
+	var named *Error
+	if errors.As(err, &named) {
+		p.state, p.message = "error", named.Message
+		if named.LogMessage != "" {
+			beamlog.LogSafe("cast", "WARN", "error"+p.place()+": "+named.LogMessage, "")
+			return
+		}
+	} else {
+		p.state, p.message = "error", withoutLinks(err.Error()) // it may quote one
+	}
+	beamlog.LogSafe("cast", "WARN", "error"+p.place(), p.message)
+}
+
+// ---------- commands ----------
+
+func resting(state string) bool { return !active(state) }
+
+// argument is a command's nth, as text.
+func argument(args []any, n int) (string, error) {
+	if n >= len(args) {
+		return "", refusal("something is missing from that command; see: cast --help")
+	}
+	if s, ok := args[n].(string); ok {
+		return s, nil
+	}
+	return py.Str(args[n]), nil
+}
+
+// numbered is a video's place in the queue, from a number counted from 1; ok is false when
+// there's no such place.
+func (p *queuePlayer) numbered(args []any, n int) (at int, ok bool, err error) {
+	s, err := argument(args, n)
+	if err != nil {
+		return 0, false, err
+	}
+	at, err = strconv.Atoi(py.Strip(s))
+	if errors.Is(err, strconv.ErrRange) {
+		return 0, false, nil
+	} else if err != nil {
+		return 0, false, refusal("can't read " + py.Repr(s) + " as a video's number; cast status lists them")
+	}
+	return at - 1, at >= 1 && at <= len(p.items), nil
+}
+
+func (p *queuePlayer) Do(cmd string, args []any, opts *py.Object) error {
+	if opts == nil {
+		opts = py.NewObject()
+	}
+	if done, err := p.steer(cmd, args, opts); done {
+		return err
+	}
+	// What starts something playing goes to the TV its command means. Stepping through a queue
+	// that's already going (next from the bar or the media keys, which mean the current TV)
+	// stays on the queue's own
+	var to *py.Object
+	if cmd == "play" || cmd == "add" || resting(p.state) {
+		to = opts
+	}
+	switch cmd {
+	case "play", "add":
+		return p.add(cmd == "play", args, opts)
+	case "pause":
+		if p.state == "playing" {
+			p.tv.screen.pause()
+			p.set("paused", "")
+			p.graceEnd = p.now().Add(graceSeek)
+		}
+	case "resume":
+		switch {
+		case p.state == "paused":
+			p.tv.screen.play(30 * time.Second)
+			p.set("playing", "")
+			p.graceEnd = p.now().Add(graceSeek)
+		case resting(p.state) && len(p.items) > 0:
+			p.start(max(0, p.index), false, to)
+		}
+	case "toggle":
+		if p.state == "playing" {
+			return p.Do("pause", nil, opts)
+		}
+		return p.Do("resume", nil, opts)
+	case "seek":
+		where, err := argument(args, 0)
+		if err != nil {
+			return err
+		}
+		return p.seek(where)
+	case "next":
+		if p.index+1 < len(p.items) {
+			p.savePosition()
+			p.start(p.index+1, false, to)
+		}
+	case "prev":
+		if (p.state == "playing" || p.state == "paused") && p.at > 10 {
+			return p.seek("0")
+		}
+		if p.index > 0 {
+			p.savePosition()
+			p.start(p.index-1, false, to)
+		}
+	case "jump":
+		n, ok, err := p.numbered(args, 0)
+		if err != nil {
+			return err
+		}
+		if ok {
+			p.savePosition()
+			p.start(n, false, to)
+		}
+	case "restart":
+		if c := p.current(); c != nil {
+			p.kept(p.positions.Forget(c.Src))
+			p.start(p.index, true, to)
+		}
+	case "remove":
+		n, ok, err := p.numbered(args, 0)
+		if err != nil || !ok {
+			return err
+		}
+		p.remove(n)
+	case "move":
+		from, ok, err := p.numbered(args, 0)
+		if err != nil {
+			return err
+		}
+		at, there, err := p.numbered(args, 1)
+		if err != nil || !ok || !there {
+			return err
+		}
+		p.move(from, at)
+	case "clear":
+		p.savePosition()
+		p.halt()
+		p.items, p.index = nil, -1
+		p.forget()
+		p.set("idle", "")
+		p.saveQueue()
+	case "stop":
+		p.savePosition()
+		p.halt()
+		if len(p.items) > 0 {
+			p.set("stopped", "")
+		} else {
+			p.set("idle", "")
+		}
+	default:
+		return refusal("unknown command " + py.Repr(cmd))
+	}
+	return nil
+}
+
+func (p *queuePlayer) add(instead bool, args []any, opts *py.Object) error {
+	var items []item
+	for i := range args {
+		src, err := argument(args, i)
+		if err != nil {
+			return err
+		}
+		items = append(items, p.newItem(src, opts))
+	}
+	if len(items) == 0 {
+		return refusal("there's nothing to play")
+	}
+	if !instead && len(p.items) > 0 {
+		first := len(p.items)
+		p.items = append(p.items, items...)
+		if resting(p.state) {
+			p.start(first, false, opts)
+		}
+		p.saveQueue()
+		return nil
+	}
+	start := int(number(opts.Get("start")))
+	if start < 0 || start >= len(items) {
+		return refusal(fmt.Sprintf("there's no video %d to start with", start+1))
+	}
+	if instead {
+		p.savePosition()
+	}
+	p.items, p.index = items, -1
+	p.start(start, false, opts)
+	return nil
+}
+
+func (p *queuePlayer) newItem(src string, opts *py.Object) item {
+	it := item{Src: src, Kind: "file", Title: src[strings.LastIndexByte(src, '/')+1:],
+		Transcode: py.Truthy(opts.Get("transcode")), Subs: !py.Truthy(opts.Get("no_subs"))}
+	switch {
+	case isLibrary(src):
+		it.Kind, it.Title = "library", src
+		if t := text(py.AsObject(opts.Get("titles")).Get(src)); t != "" {
+			it.Title = t
+		}
+		if p.library != nil {
+			it.Server, _ = p.library.Server(src) // which one: "" isn't checked later
+		}
+	case IsURL(src):
+		it.Kind, it.Title = "url", LinkTitle(src)
+	}
+	return it
+}
+
+func (p *queuePlayer) remove(n int) {
+	current, was := n == p.index, active(p.state)
+	if current {
+		p.savePosition()
+		p.halt()
+	}
+	p.items = slices.Delete(p.items, n, n+1)
+	switch {
+	case n < p.index:
+		p.index--
+	case current && was && n < len(p.items):
+		p.start(n, false, nil)
+	case current:
+		p.index = min(n, len(p.items)-1)
+		p.forget()
+		p.set("idle", "")
+	}
+	p.saveQueue()
+}
+
+func (p *queuePlayer) move(from, to int) {
+	it := p.items[from]
+	p.items = slices.Insert(slices.Delete(p.items, from, from+1), to, it)
+	switch { // the one that plays goes on being it
+	case p.index == from:
+		p.index = to
+	case from < p.index && to >= p.index:
+		p.index--
+	case from > p.index && to <= p.index && p.index >= 0:
+		p.index++
+	}
+	p.saveQueue()
+}
+
+// ---------- starting a video ----------
+
+// forget is what was known of the video that was last on.
+func (p *queuePlayer) forget() {
+	p.at, p.length, p.mode, p.offset, p.resumed, p.pending = 0, 0, "", 0, 0, 0
+	p.jumps, p.subs, p.seen, p.idles, p.unknowns = false, false, false, 0, 0
+}
+
+// halt stops the TV, and getting ready or sending whatever we were.
+func (p *queuePlayer) halt() {
+	if p.attempt != nil && (p.state == "starting" || p.state == "playing" || p.state == "paused") {
+		p.tv.screen.stop()
+	}
+	p.takeBack()
+}
+
+// takeBack ends the attempt: the TV can fetch nothing more of it.
+func (p *queuePlayer) takeBack() {
+	a := p.attempt
+	if a == nil {
+		return
+	}
+	p.attempt = nil
+	a.cancel()
+	if a.sent != nil {
+		a.sent.Back()
+	}
+	if a.closeDoor != nil {
+		a.closeDoor()
+	}
+	p.server.ForgetRelays()
+	if a.video != nil {
+		os.RemoveAll(a.video.dir)
+	}
+}
+
+// start plays a video of the queue. to is a command's options, which name the TV it means (its
+// address, its name for beam, and the way videos reach it); nil stays on the queue's.
+func (p *queuePlayer) start(n int, fromStart bool, to *py.Object) {
+	p.halt()
+	if host := text(to.Get("host")); host != "" {
+		via := "dlna"
+		if text(to.Get("via")) == "chromecast" {
+			via = "chromecast"
+		}
+		if host != p.tv.host || via != p.tv.via {
+			how := ""
+			if via == "chromecast" {
+				how = " (Google Cast)"
+			}
+			p.log("INFO", "switching to the TV at "+host+how)
+			p.leave(p.tv.screen)
+			// Nothing learned about the old one carries over: its addresses mustn't fetch from us
+			p.tv = tv{name: text(to.Get("tv")), host: host, via: via}
+		}
+	}
+	p.index = n
+	from := -1
+	if fromStart {
+		from = 0
+	}
+	p.getReady("Getting ready…", p.items[n], from)
+	p.saveQueue()
+}
+
+// leave closes a TV's player that's no longer ours, without waiting for it.
+func (p *queuePlayer) leave(s screen) {
+	if s != nil {
+		go s.close()
+	}
+}
+
+// getReady starts an attempt at the current video, in place of the one before; from is where it
+// starts, -1 for where it was stopped.
+func (p *queuePlayer) getReady(message string, it item, from int) {
+	p.takeBack()
+	p.forget()
+	p.set("preparing", message)
+	a := &attempt{from: from}
+	a.ctx, a.cancel = context.WithCancel(context.Background())
+	p.attempt = a
+	was := p.tv
+	p.getting.Add(1)
+	go func() {
+		defer p.getting.Done()
+		p.ready(a, was, it)
+	}()
+}
+
+// ready gets a video ready, away from the service's goroutine, and posts what came of it.
+func (p *queuePlayer) ready(a *attempt, was tv, it item) {
+	post := func(do func()) {
+		p.post("prepare", func() {
+			if p.attempt == a {
+				do()
+			}
+		})
+	}
+	note := func(message string) { post(func() { p.message = message }) }
+	failed := func(err error) {
+		if a.ctx.Err() == nil { // else a newer command took over, and reports for itself
+			post(func() { p.fail(err) })
+		}
+	}
+	defer func() { // a fault in one video's getting ready doesn't take the service with it
+		if r := recover(); r != nil {
+			p.crash("prepare", r, debug.Stack())
+			failed(errors.New("something went wrong in Beam; see: beam logs"))
+		}
+	}()
+	if was.host == "" { // the client didn't say: it's older, or found no TV
+		name, host, err := tvTarget(a.ctx)
+		if err != nil {
+			failed(fmt.Errorf("can't find the TV%w", err))
+			return
+		}
+		was = tv{name: name, host: host, via: (&command{stderr: os.Stderr}).via(name)}
+	}
+	t, err := p.finder.find(a.ctx, was, note)
+	if err != nil {
+		failed(err)
+		return
+	}
+	p.post("prepare", func() {
+		if p.attempt != a { // a newer command, maybe for another TV
+			if t.screen != p.tv.screen && t.screen != was.screen {
+				p.leave(t.screen)
+			}
+			return
+		}
+		if t.screen != p.tv.screen {
+			p.leave(p.tv.screen)
+		}
+		p.tv = *t
+	})
+	v, err := p.prep.prepare(a.ctx, it, t, a.from, note)
+	if err != nil {
+		failed(err)
+		return
+	}
+	p.finder.turns.free(a.ctx, t.host) // here, as the service's goroutine would do nothing else meanwhile
+	p.post("prepare", func() {
+		if p.attempt != a {
+			os.RemoveAll(v.dir)
+			return
+		}
+		a.video = v
+		p.send(a)
+	})
+}
+
+// send gives the TV the video that's ready.
+func (p *queuePlayer) send(a *attempt) {
+	v, it := a.video, p.current()
+	if v.title != "" {
+		it.Title = v.title
+	}
+	it.Duration, p.length = int(v.length), v.length
+	p.resumed, p.at, p.subs = v.resume, float64(v.resume), v.subs != ""
+	switch {
+	case v.app != "":
+		p.mode = "app"
+	case v.convert != nil:
+		p.mode, p.offset = "stream", float64(v.resume)
+	default:
+		p.mode = "direct"
+	}
+	if v.convert == nil {
+		p.pending, p.jumps = float64(v.resume), v.resume > 0
+	}
+	p.saveQueue()
+	if err := p.serve(a); err != nil {
+		p.fail(err)
+		return
+	}
+	if p.load() {
+		p.set("starting", "Starting on the TV…")
+		p.deadline = p.now().Add(startWait)
+	}
+}
+
+// serve makes the video fetchable, for this TV alone.
+func (p *queuePlayer) serve(a *attempt) (err error) {
+	v := a.video
+	if v.app != "" || v.remote != "" && v.subs == "" {
+		return nil // the TV needs nothing from here
+	}
+	if a.base, a.closeDoor, err = p.server.Open(p.tv.facing, p.tv.addresses); err != nil {
+		return err
+	}
+	if v.convert != nil && v.media != nil {
+		if v.convert.Inputs, err = p.server.Relay(v.media, p.current().Src); err != nil {
+			return err
+		}
+	}
+	p.give(a)
+	return nil
+}
+
+// give puts the video at a new address, in place of the one it had: an old one's conversion
+// ends, and can't be taken for this one's.
+func (p *queuePlayer) give(a *attempt) {
+	if a.sent != nil {
+		a.sent.Back()
+	}
+	a.sent = &Sent{File: a.video.file, Convert: a.video.convert, Subs: a.video.subs, Cast: p.tv.cast()}
+	p.server.Send(a.sent)
+}
+
+// load hands the TV the video. When it doesn't take it, that has been dealt with, and false
+// comes back.
+func (p *queuePlayer) load() bool {
+	a, c := p.attempt, p.current()
+	v := a.video
+	h := handed{title: c.Title, app: v.app}
+	switch {
+	case v.app != "":
+	case v.remote != "":
+		h.url, h.mime, h.seekable = v.remote, v.mime, true
+	case v.convert != nil:
+		h.url, h.mime, h.live = a.base+a.sent.StreamPath(int(p.offset), p.now().Nanosecond()), v.convert.mime(), v.convert.Live
+	default:
+		h.url, h.mime, h.seekable = a.base+a.sent.FilePath(), MIME(v.file), true
+	}
+	if v.subs != "" {
+		ext := "srt"
+		if p.tv.cast() {
+			ext = "vtt"
+		}
+		h.subs = a.base + a.sent.SubsPath(ext, p.offset)
+	}
+	if p.tv.cast() && p.mode == "direct" { // it can start further in by itself
+		h.start, p.jumps = p.pending, false
+	}
+	err := p.tv.screen.load(h)
+	switch {
+	case err == nil:
+		p.graceEnd = p.now().Add(graceLoad)
+		return true
+	case v.app != "": // its YouTube app didn't take it: as any other link, then
+		again := *c
+		again.noApp = true
+		p.getReady("Streaming the link instead…", again, int(p.at))
+	case p.tv.cast() && p.inHD():
+	case p.tv.cast():
+		p.fail(errors.New("The Cast device refused the video: " + err.Error()))
+	default:
+		p.fail(err)
+	}
+	return false
+}
+
+// inHD is for a video that went to a Cast device as it is, above 1080p, and didn't play: it's
+// converted to 1080p, now and from now on. False when that isn't why.
+func (p *queuePlayer) inHD() bool {
+	a, c, at := p.attempt, p.current(), int(p.at)
+	if c.hd || !a.video.uhd {
+		return false
+	}
+	p.log("INFO", "the Cast device didn't play it above 1080p; converting it to 1080p")
+	c.hd = true
+	p.halt()
+	p.getReady("Converting it to 1080p for this Cast device…", *c, at)
+	return true
+}
+
+var relativeRe = regexp.MustCompile(`^[+-][0-9]{1,9}$`)
+
+func (p *queuePlayer) seek(where string) error {
+	if p.state != "playing" && p.state != "paused" && p.state != "starting" {
+		return nil
+	}
+	to := p.at
+	if relativeRe.MatchString(where) {
+		by, _ := strconv.Atoi(where)
+		to += float64(by)
+	} else {
+		t, ok := dlna.Seconds(where)
+		if !ok {
+			return refusal("can't read " + py.Repr(where) + " as a time")
+		}
+		to = float64(t)
+	}
+	if p.length > 0 {
+		to = min(to, p.length-3)
+	}
+	p.at = max(0, to)
+	switch {
+	case p.mode == "stream": // a conversion starts over, from there
+		p.give(p.attempt)
+		p.offset = p.at
+		if p.load() {
+			p.idles, p.unknowns = 0, 0
+			p.set("starting", "Jumping…")
+			p.deadline = p.now().Add(jumpWait)
+		}
+	case p.state == "starting": // once it plays: before that a TV takes no seek
+		p.pending, p.jumps = p.at, true
+	default:
+		p.tv.screen.seek(p.at)
+		p.graceEnd = p.now().Add(graceSeek)
+	}
+	return nil
+}
+
+func (p *queuePlayer) savePosition() {
+	c := p.current()
+	if c == nil || !p.seen || p.state != "playing" && p.state != "paused" {
+		return
+	}
+	if p.length > 0 && p.at > p.length-resumeTail {
+		p.kept(p.positions.Forget(c.Src))
+	} else {
+		p.kept(p.positions.Remember(c.Src, p.at, p.length))
+	}
+}
+
+// ---------- following the TV ----------
+
+func (p *queuePlayer) Poll() {
+	if p.group != nil { // each of its TVs is followed by itself
+		p.group.tick()
+		return
+	}
+	if p.state != "starting" && p.state != "playing" && p.state != "paused" {
+		return
+	}
+	now := p.now()
+	l := p.tv.screen.look()
+	if l.state == "?" {
+		if p.unknowns++; p.unknowns > looksLost || l.gone {
+			p.savePosition()
+			p.halt()
+			p.set("stopped", "Lost the TV")
+		}
+		return
+	}
+	p.unknowns = 0
+	settled := now.After(p.graceEnd)
+	if p.state == "starting" {
+		p.pollStart(l, now, settled)
+		return
+	}
+	switch l.state {
+	case "PLAYING", "PAUSED_PLAYBACK", "TRANSITIONING":
+		p.idles = 0
+		if !settled {
+			break
+		}
+		if l.state == "PLAYING" && p.state == "paused" {
+			p.set("playing", "")
+		} else if l.state == "PAUSED_PLAYBACK" && p.state == "playing" {
+			p.set("paused", "")
+		}
+		at, known, length := p.tv.screen.place()
+		if known {
+			p.at = p.offset + at
+		}
+		if length > 0 && p.mode != "stream" {
+			p.length = length
+		}
+	case "STOPPED", "NO_MEDIA_PRESENT":
+		if !settled {
+			return
+		}
+		if p.idles++; p.idles >= looksIdle {
+			p.over(l)
+		}
+		return
+	}
+	if now.Sub(p.saved) > saveEvery {
+		p.saved = now
+		p.savePosition()
+	}
+}
+
+func (p *queuePlayer) pollStart(l looked, now time.Time, settled bool) {
+	stopped := p.tv.cast() && l.state == "STOPPED"
+	switch {
+	case l.state == "PLAYING":
+		p.set("playing", "")
+		p.seen = true
+		if p.jumps {
+			to := p.pending
+			p.jumps = false
+			for try := 0; try < 3 && !p.tv.screen.seek(to); try++ {
+				p.nap(time.Second)
+			}
+			p.at = to
+			p.graceEnd = p.now().Add(graceSeek)
+		}
+	case stopped && l.why == "ERROR":
+		if !p.inHD() {
+			p.fail(errors.New("The Cast device couldn't play the video"))
+		}
+	case stopped && l.why == "FINISHED" && p.mode != "app" && settled:
+		p.finished() // a short one, over between two looks: it's what we loaded
+	case now.After(p.deadline):
+		p.fail(errors.New("The TV didn't start playing. If it never fetched the video, run: beam firewall"))
+	}
+}
+
+// over is for a TV that has stopped: at the end of the video, or because somebody stopped it or
+// another app took over.
+func (p *queuePlayer) over(l looked) {
+	nearEnd := p.length > 0 && p.at >= p.length-30
+	// A DLNA TV doesn't say which: near the end, or with all of a conversion sent, it's the end
+	ended := nearEnd || p.mode == "stream" && p.attempt.sent.Done()
+	if p.tv.cast() { // a Cast device does, but for its YouTube app, which may not
+		ended = l.why == "FINISHED" || l.why == "" && p.mode == "app" && nearEnd && !l.taken
+	}
+	if ended {
+		p.finished()
+		return
+	}
+	p.savePosition()
+	p.takeBack()
+	if p.tv.cast() && l.why == "ERROR" {
+		p.fail(errors.New("The Cast device stopped playing the video"))
+		return
+	}
+	p.set("stopped", "Stopped on the TV")
+}
+
+// finished is a video seen to its end: on to the next.
+func (p *queuePlayer) finished() {
+	p.kept(p.positions.Forget(p.current().Src))
+	if p.index+1 < len(p.items) {
+		p.start(p.index+1, false, nil)
+		return
+	}
+	p.takeBack()
+	p.set("idle", "Finished")
+}
+
+// ---------- the end ----------
+
+func (p *queuePlayer) End() {
+	p.endBroadcast(min(endWait, p.pace.command))
+	p.savePosition()
+	p.halt()
+	// ffmpeg and yt-dlp are ended with their attempt; a service that went first would leave them
+	done := make(chan struct{})
+	go func() {
+		p.getting.Wait()
+		for converting.Load() > 0 {
+			time.Sleep(5 * time.Millisecond)
+		}
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+	}
+	if p.tv.screen != nil {
+		p.tv.screen.close()
+	}
+	p.cleanUp()
+}
+
+// cleanUp removes the folders of videos got ready.
+func (p *queuePlayer) cleanUp() {
+	files, _ := os.ReadDir(p.prep.runtime)
+	for _, f := range files {
+		if strings.HasPrefix(f.Name(), "item") {
+			os.RemoveAll(filepath.Join(p.prep.runtime, f.Name()))
+		}
+	}
+}

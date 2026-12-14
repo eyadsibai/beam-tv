@@ -2,6 +2,7 @@ package youtube
 
 import (
 	"bufio"
+	"context"
 	"crypto/rand"
 	"crypto/sha1"
 	"errors"
@@ -321,10 +322,16 @@ const loungeTimeout = 15 * time.Second
 // device. It binds as casttube does (a new link; the remote called Beam, not "Python"),
 // then sends setPlaylist; it doesn't wait for the app to say it plays. Each request has
 // pychromecast's 15 s timeout (its TimeoutYouTubeSession, given chromecast.py's request
-// timeout), and its errors are urllib's words, never the link.
-func PlayOnce(screen, vid string) error {
+// timeout), or what's left of ctx's time, and its errors are urllib's words, never the link.
+func PlayOnce(ctx context.Context, screen, vid string) error {
+	wait := func() time.Duration {
+		if end, ok := ctx.Deadline(); ok {
+			return max(time.Millisecond, min(loungeTimeout, time.Until(end)))
+		}
+		return loungeTimeout
+	}
 	text, err := urlopen.Text(Lounge+"/pairing/get_lounge_token_batch", []byte(urlopen.Form{"screen_ids", screen}.Encode()),
-		map[string]string{"Origin": "https://www.youtube.com/"}, loungeTimeout)
+		map[string]string{"Origin": "https://www.youtube.com/"}, wait())
 	if err != nil {
 		return err
 	}
@@ -342,7 +349,7 @@ func PlayOnce(screen, vid string) error {
 	}
 	headers := map[string]string{"Origin": "https://www.youtube.com/", "X-YouTube-LoungeId-Token": tok}
 	q := urlopen.Form{"RID", "0", "VER", "8", "CVER", "1"}
-	raw, err := urlopen.Text(Lounge+"/bc/bind?"+q.Encode(), []byte(castTubeBind.Encode()), headers, loungeTimeout)
+	raw, err := urlopen.Text(Lounge+"/bc/bind?"+q.Encode(), []byte(castTubeBind.Encode()), headers, wait())
 	if err != nil {
 		return err
 	}
@@ -353,6 +360,6 @@ func PlayOnce(screen, vid string) error {
 	q = urlopen.Form{"SID", sid[1], "gsessionid", gs[1], "RID", "1", "VER", "8", "CVER", "1"}
 	form := urlopen.Form{"req0__sc", "setPlaylist", "req0_currentTime", "0", "req0_currentIndex", "-1",
 		"req0_audioOnly", "false", "req0_videoId", vid, "count", "1"}
-	_, err = urlopen.Text(Lounge+"/bc/bind?"+q.Encode(), []byte(form.Encode()), headers, loungeTimeout)
+	_, err = urlopen.Text(Lounge+"/bc/bind?"+q.Encode(), []byte(form.Encode()), headers, wait())
 	return err
 }

@@ -1,0 +1,168 @@
+package caster
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"sync"
+	"time"
+)
+
+// turns is whose each TV is: the one's that was last to hand it a video. A TV may take its time
+// to answer, so a play that was given up can still be at it when the next one starts. The next
+// one's video goes after it, and its stop must not stop that.
+type turns struct {
+	wait time.Duration // how long a video waits for the one before it; loadWait when 0
+
+	mu sync.Mutex
+	of map[string]*turn // by the TV's address
+}
+
+type turn struct {
+	loading chan struct{} // held while a video is handed over
+
+	mu     sync.Mutex // held while a stop is sent, so that the next video comes after it
+	now    int
+	landed bool    // the TV took that one
+	over   bool    // that one was stopped, or the TV didn't take it
+	owed   bool    // an older one wasn't stopped, as that one was to come in its place
+	on     *inTurn // the screen whose video the TV took last, if it wasn't stopped since
+}
+
+// loadWait is as long as a Cast device may take to take a video.
+const loadWait = 45 * time.Second
+
+var errReplaced = errors.New("Something else was sent to this TV")
+
+// screen is a TV's screen, in its turn.
+func (t *turns) screen(host string, s screen) screen {
+	in := &inTurn{screen: s, turn: t.at(host), wait: cmp.Or(t.wait, loadWait)}
+	if d, ok := s.(*dlnaScreen); ok {
+		d.unlessOver = in.unlessOver
+	}
+	return in
+}
+
+func (t *turns) at(host string) *turn {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.of == nil {
+		t.of = map[string]*turn{}
+	}
+	if t.of[host] == nil {
+		t.of[host] = &turn{loading: make(chan struct{}, 1)}
+	}
+	return t.of[host]
+}
+
+// free waits until no video is being handed to a TV, for one whose load mustn't be what waits.
+func (t *turns) free(ctx context.Context, host string) {
+	is := t.at(host)
+	select {
+	case is.loading <- struct{}{}:
+		<-is.loading
+	case <-time.After(cmp.Or(t.wait, loadWait)):
+	case <-ctx.Done():
+	}
+}
+
+type inTurn struct {
+	screen
+	turn *turn
+	wait time.Duration
+	// under the turn's lock
+	mine int // the video it handed the TV last; 0 for none
+	over bool
+}
+
+func (s *inTurn) load(v handed) error {
+	s.turn.mu.Lock()
+	s.turn.now++
+	mine := s.turn.now
+	s.mine, s.over, s.turn.over, s.turn.landed = mine, false, false, false
+	s.turn.mu.Unlock()
+	ctx := v.until
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	select {
+	case s.turn.loading <- struct{}{}:
+		defer func() { <-s.turn.loading }()
+	case <-time.After(s.wait):
+	case <-ctx.Done():
+	}
+	s.turn.mu.Lock()
+	replaced := mine != s.turn.now
+	s.turn.mu.Unlock()
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if replaced {
+		return errReplaced
+	}
+	err := s.screen.load(v)
+	s.turn.mu.Lock()
+	defer s.turn.mu.Unlock()
+	if mine != s.turn.now {
+		return err
+	}
+	if s.turn.landed = err == nil; err == nil {
+		s.turn.on = s
+	} else if s.turn.over = true; s.turn.owed || s.turn.on == s { // the older one, or its own, is still on
+		s.screen.stop()
+		s.turn.on = nil
+	}
+	s.turn.owed = false
+	return err
+}
+
+// may says whether a stop for this video is right: no other is on the TV. The turn's lock is held.
+func (s *inTurn) may(video int) bool { return video == 0 || video == s.turn.now || s.turn.over }
+
+func (s *inTurn) stop() {
+	s.turn.mu.Lock()
+	defer s.turn.mu.Unlock()
+	if s.over = true; s.may(s.mine) {
+		s.screen.stop()
+		s.turn.owed, s.turn.on = false, nil
+	} else {
+		s.heldBack()
+	}
+	if s.mine == s.turn.now {
+		s.turn.over = true
+	}
+}
+
+// unlessOver plays what was handed last, unless it has been stopped. If it's stopped while the TV
+// takes its time, the TV is stopped once more: it may start playing after all.
+func (s *inTurn) unlessOver(play, stop func()) {
+	s.turn.mu.Lock()
+	mine, over := s.mine, s.over
+	s.turn.mu.Unlock()
+	if over {
+		return
+	}
+	play()
+	s.turn.mu.Lock()
+	defer s.turn.mu.Unlock()
+	switch {
+	case !s.over || s.mine != mine:
+	case s.may(mine):
+		stop()
+		s.turn.owed, s.turn.on = false, nil
+	default:
+		s.heldBack()
+	}
+}
+
+// heldBack remembers a stop that wasn't sent, as a newer video was to come: if that one isn't
+// taken, the stop is owed. The turn's lock is held.
+func (s *inTurn) heldBack() {
+	if !s.turn.landed {
+		s.turn.owed = true
+	}
+}
+
+// endWait is how long the TVs of a broadcast may take to stop when the service is ending: what
+// replaces it waits 5 s.
+const endWait = 3 * time.Second
