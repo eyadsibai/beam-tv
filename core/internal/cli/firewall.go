@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"regexp"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -160,15 +161,21 @@ func (b *beam) firewall(ctx context.Context, name, action string) int {
 		}
 		rules = out.Bytes()
 	}
-	allowed := strings.Join(tuples.FindAllString(string(rules), -1), "\n")
-	if strings.Contains(allowed, "allow any any "+anywhere+" any "+ip.String()+" in") {
+	// Whole words: route:allow is about traffic passed on, and in_eth0 about one interface
+	lets := func(port string) bool {
+		rule := " allow any " + port + " " + anywhere + " any " + ip.String() + " in "
+		return slices.ContainsFunc(tuples.FindAllString(string(rules), -1), func(t string) bool {
+			return strings.Contains(t+" ", rule)
+		})
+	}
+	if lets("any") {
 		fmt.Fprintf(b.stdout, "the firewall already allows everything from %s\n", ip)
 		return 0
 	}
 	port := strconv.Itoa(discover.CastingPort())
 	rule := []string{"allow", "from", ip.String(), "to", "any", "port", port}
 	what := "beam cast (tcp+udp " + port + ")"
-	there := strings.Contains(allowed, " allow any "+port+" "+anywhere+" any "+ip.String()+" in")
+	there := lets(port)
 	switch {
 	case action == "remove" && there:
 		fmt.Fprintln(b.stdout, "removing: "+what)

@@ -178,6 +178,10 @@ func TestSetupOfAnotherTVAtTheAddress(t *testing.T) {
 			t.Errorf("%s is %s", kind, got)
 		}
 	}
+	s = config.ParseSettings("BEAM_TV_hall='samsung 127.0.0.9'\nBEAM_TV_den='host=127.0.0.9'\n")
+	if got := namesOf(s)(discover.Device{IP: "127.0.0.9", Kind: "lg"}); got != "den" {
+		t.Errorf("a TV saved without its kind is an LG: got %s", got)
+	}
 }
 
 func TestFreshName(t *testing.T) {

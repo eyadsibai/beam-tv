@@ -484,9 +484,11 @@ jobs:
         if: strategy.job-index == 1
         run: macos/test-shell.sh
 
+      # With beam-core beside it, as it's installed: beam firewall is the Go beam's
       - name: beam runs
         if: strategy.job-index == 1
         run: |
+          (cd core && CGO_ENABLED=0 go build -trimpath -o ../.local/bin/beam-core ./cmd/beam-core)
           export HOME=$(mktemp -d)
           .local/bin/beam help | grep -q 'beam setup'
           .local/bin/beam tvs
