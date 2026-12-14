@@ -74,11 +74,13 @@ type Server struct {
 	broken map[int]time.Time // status -> when a broken request with it was last logged
 }
 
-// Serve answers on l until ctx is done.
+// Serve answers on l until ctx is done. Then what it runs is ended too, and waited for.
 func (s *Server) Serve(ctx context.Context, l net.Listener) error {
 	if s.patience == 0 {
 		s.patience = 10 * time.Second
 	}
+	commands, end := context.WithCancel(ctx) // for the commands, which end with it in any case
+	s.Beam.ctx = commands
 	s.broken = map[int]time.Time{}
 	srv := &http.Server{
 		Handler:                      http.HandlerFunc(s.handle),
@@ -109,6 +111,7 @@ func (s *Server) Serve(ctx context.Context, l net.Listener) error {
 		}
 	}()
 	err := srv.Serve(listener{l, s})
+	end()
 	s.Beam.Close()
 	if ctx.Err() != nil {
 		return nil

@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -283,6 +284,50 @@ func TestALongCommandIsAnswered(t *testing.T) {
 	stop()
 	if err := <-ended; err != nil {
 		t.Error(err)
+	}
+}
+
+// What runs as the server stops is ended, and waited for.
+func TestAStopEndsWhatRuns(t *testing.T) {
+	_, b := newFake(t)
+	b.run1 = nil
+	dir := t.TempDir()
+	beam, pidFile := filepath.Join(dir, "beam"), filepath.Join(dir, "pid")
+	b.Path = func() string { return beam }
+	if err := os.WriteFile(beam, []byte("#!/bin/sh\necho $$ >"+pidFile+".new\nmv "+pidFile+".new "+pidFile+"\nexec sleep 60\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	token, _ := LoadToken(false)
+	l, _ := net.Listen("tcp", "127.0.0.1:0")
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	ended := make(chan error, 1)
+	go func() { ended <- (&Server{Beam: b, Token: token}).Serve(ctx, l) }()
+	go func() {
+		r, _ := http.NewRequest("POST", "http://"+l.Addr().String()+"/api/power", strings.NewReader(`{"on": true}`))
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("X-Beam-Token", token.Get())
+		if a, err := (&http.Client{Transport: &http.Transport{}}).Do(r); err == nil {
+			a.Body.Close()
+		}
+	}()
+	var pid int
+	for began := time.Now(); pid == 0; time.Sleep(10 * time.Millisecond) {
+		if time.Since(began) > 10*time.Second {
+			t.Fatal("beam tv on never started")
+		}
+		data, _ := os.ReadFile(pidFile)
+		fmt.Sscan(string(data), &pid)
+	}
+	stop()
+	select {
+	case <-ended:
+	case <-time.After(20 * time.Second):
+		t.Fatal("the server didn't end")
+	}
+	if syscall.Kill(pid, 0) == nil {
+		syscall.Kill(pid, syscall.SIGKILL)
+		t.Error("beam tv on still runs")
 	}
 }
 

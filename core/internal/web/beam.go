@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -35,6 +36,9 @@ type Beam struct {
 
 	run1 func(argv []string, timeout time.Duration, input string) (bool, string) // for the tests (run)
 	now  func() time.Time                                                        // theirs too
+
+	ctx     context.Context // the server's: once it's done, what runs is ended (Serve sets it)
+	running atomic.Int32    // the commands that run
 
 	mu       sync.Mutex
 	last     object // the last status, and when
@@ -85,6 +89,8 @@ func (b *Beam) beam(timeout time.Duration, input string, args ...string) (ok boo
 // run is what argv printed, or the last line of why it failed. A command that takes too long is
 // ended, with the tool it runs.
 func (b *Beam) run(argv []string, timeout time.Duration, input string) (ok bool, out string) {
+	b.running.Add(1)
+	defer b.running.Add(-1)
 	if b.run1 != nil {
 		return b.run1(argv, timeout, input)
 	}
@@ -96,12 +102,18 @@ func (b *Beam) run(argv []string, timeout time.Duration, input string) (ok bool,
 	if input != "" {
 		input += "\n"
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	ctx := b.ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	r, err := command.Run(ctx, argv, b.Env, input)
 	switch {
 	case errors.Is(err, context.DeadlineExceeded):
 		return false, "the TV took too long to answer"
+	case errors.Is(err, context.Canceled):
+		return false, "beam web is stopping"
 	case err != nil:
 		return false, "can't run " + filepath.Base(argv[0]) + " (" + command.Why(err) + ")"
 	case r.Code == 0:
@@ -402,9 +414,13 @@ func (b *Beam) closeIdlePipe() {
 	}
 }
 
-// Close ends what it keeps open.
+// Close ends what it keeps open, and waits for the commands that run, once b.ctx is done, to end
+// (command.Stopping).
 func (b *Beam) Close() {
 	b.mu.Lock()
-	defer b.mu.Unlock()
 	b.closePipe()
+	b.mu.Unlock()
+	for end := time.Now().Add(command.Stopping + time.Second); b.running.Load() > 0 && time.Now().Before(end); {
+		time.Sleep(20 * time.Millisecond)
+	}
 }
