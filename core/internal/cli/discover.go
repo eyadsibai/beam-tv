@@ -102,9 +102,9 @@ func namesOf(s *config.Dict) func(discover.Device) string {
 	tvNames, tvs := config.TVs(s)
 	spkNames, spks := config.Speakers(s)
 	return func(d discover.Device) string {
-		names, set := tvNames, tvs
+		names, set, usual := tvNames, tvs, "lg" // a TV saved without its kind is an LG
 		if isSpeaker(d) {
-			names, set = spkNames, spks
+			names, set, usual = spkNames, spks, ""
 		}
 		found := ""
 		for _, n := range names {
@@ -112,7 +112,7 @@ func namesOf(s *config.Dict) func(discover.Device) string {
 				continue
 			}
 			name := cmp.Or(set[n].Value("name"), n)
-			if set[n].Value("kind") == d.Kind { // where two are saved at the address, this is the one
+			if cmp.Or(set[n].Value("kind"), usual) == d.Kind { // where two are saved at the address, this is the one
 				return name
 			}
 			found = cmp.Or(found, name)

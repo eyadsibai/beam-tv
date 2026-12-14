@@ -153,6 +153,7 @@ func TestInterrupted_AScriptStopsToo(t *testing.T) {
 	if r := p.Wait(); r.Code != -int(syscall.SIGINT) || r.Out != "" {
 		t.Errorf("the script ended with exit %d, stdout %q", r.Code, r.Out)
 	}
+	h.Until("cec-client to be stopped", func() bool { return h.stopped() > 0 })
 	h.wantStopped(1)
 	h.bashLeaves()
 }
@@ -349,6 +350,7 @@ func TestRemote_ItEndsWhenItsInputDoes(t *testing.T) {
 	if r := tm.Wait(); r.Code != 0 {
 		t.Errorf("exit %d, want 0", r.Code)
 	}
+	h.Until("cec-client to be stopped", func() bool { return h.stopped() > 0 })
 	h.wantStopped(1)
 }
 

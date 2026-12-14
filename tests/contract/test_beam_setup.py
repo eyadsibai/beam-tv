@@ -715,6 +715,14 @@ class Firewall(SetupTestCase):
         self.ufw(self.RULE.replace("192.0.2.9 ", "192.0.2.99 "))
         self.run_it("firewall", sudo=[self.ADD], err=self.asks_for(self.SHOWN), out=re.compile(r"\Aadding: "))
 
+    def test_a_rule_about_something_else_isnt_one(self):
+        # Traffic passed on to other computers, and one network interface's alone
+        for port in ("any", "8765"):
+            for rule in (f"route:allow any {port} 0.0.0.0/0 any 192.0.2.9 in", f"allow any {port} 0.0.0.0/0 any 192.0.2.9 in_eth0"):
+                with self.subTest(rule=rule):
+                    self.ufw(f"### tuple ### {rule}\n")
+                    self.run_it("firewall", sudo=[self.ADD], err=self.asks_for(self.SHOWN), out=re.compile(r"\Aadding: "))
+
     def test_an_ipv6_address(self):
         # Only from a config written by hand: ufw keeps these rules in a file of their own
         self.write('BEAM_TV_box="dlna fd00::9"\nBEAM_TV=box\n')
