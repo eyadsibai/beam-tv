@@ -79,6 +79,7 @@ func TestFileNamesThatArentUTF8(t *testing.T) {
 	}
 	for text, want := range map[string]string{
 		`"📿"`:              "\U0001f4ff", // a pair, though its second half is in the range
+		`"\ud83d\udcff"`:   "\U0001f4ff", // the same, escaped: the first half lets the second through
 		`"\\udcff"`:        `\udcff`,
 		`"\uDCFF"`:         "\xff",
 		`"\udc7f"`:         "�",

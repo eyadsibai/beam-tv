@@ -139,7 +139,7 @@ func (s *Server) Open(facing string, tv []string) (base string, done func(), err
 func withHolder(err error) error {
 	var failed *CannotListen
 	if errors.As(err, &failed) && errors.Is(failed.Err, syscall.EADDRINUSE) {
-		failed.holder = portHolder(failed.Port)
+		failed.holder = portHolder(failed.Address, failed.Port)
 	}
 	return err
 }

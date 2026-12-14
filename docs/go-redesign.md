@@ -361,7 +361,7 @@ Phase 8's track C: what `cast` does moves to Go in five parts. Nothing uses the 
 | C4 | The background service and its client, then the player and the queue (two PRs) |
 | C5 | Several TVs at once; then the switch, a PR by itself that's easy to undo |
 
-The switch comes with a contract case for a Python service that's still running, and waits for a check on real TVs.
+The switch comes with a contract case for a Python service that's still running, and waits for a check on real TVs. The help stays `cast`'s word for word until then (a test compares them); then it should say that `status`, `stop`, `quit`, `videos` and `thumbs` start no service, where it says now that any command does.
 
 **Where C2 differs from `cast`.** ffmpeg's and yt-dlp's arguments are the Python's byte for byte, but for a start written `-ss 90.0` where `cast` wrote `90` in a broadcast (ffmpeg reads both the same). `oracle_test.go` compares them on 25,500 videos (codecs, pixel formats, sizes, frame rates, sound, containers, and every encoder), on links, a media library's videos and broadcasts, and keeps the Python's answers for when it's gone. After that, `BEAM_GOLDEN=write` stores Go's own, so a change made on purpose shows in the file's diff; the file says whose answers it holds. The differences:
 
@@ -419,6 +419,7 @@ C3's cases: the same host, the page's host, a third host, a redirect from each t
 - A conversion ends when its TV's door closes. When the TV has shut its side of the connection, it also ends once ffmpeg has had nothing to send for 30 seconds: the TV has probably hung up. `cast` noticed only when it next sent something, so an ffmpeg that waited for a silent server was left running.
 - A playlist with too many addresses (over 20,000, or 16 MiB of them, as with `cast`) is refused as soon as that shows, and so is one with over 80,000 entries. `cast` counted at the end, when a small playlist could already have taken gigabytes.
 - ffmpeg's last line is in the log without any address in it: the relay's has its key.
+- Answers have no `Server` header: `cast`'s named Python and its version.
 - `Access-Control-Allow-Origin: *` goes to Cast devices only, whose player needs it. It's on their SRT subtitles too, where `cast` had it on WebVTT alone.
 - A start that isn't a time (`?t=x`), or subtitles that have gone, is a 404, where `cast` dropped the connection.
 - A playlist that starts with a byte order mark plays. `cast` took its first line for an address.
@@ -467,6 +468,9 @@ C3's cases: the same host, the page's host, a third host, a redirect from each t
 - A jump while a TV is starting is made once it plays, as in the queue.
 - A Cast device that says it finished a short video, or that playing it failed, counts as that, as in the queue.
 - A DLNA TV that's off is woken whatever its kind, as in the queue.
+- When every TV has finished, failed or been stopped from its remote, the conversion and its files go at once, not at the next command.
+
+A TV belongs to whoever handed it a video last (`turn.go`), in the queue too. A TV may take half a minute to answer, so a play that was given up can still be waiting for it when the next one starts; the next video waits for it, 45 seconds at most, and its late stop isn't sent then. And a DLNA TV that was stopped while it was still opening its player is told to stop once more when it has.
 
 What the service asks of Beam's media libraries is in `library.go`, and of its player in `service.go` (`player`).
 

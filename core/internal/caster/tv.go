@@ -33,7 +33,8 @@ type handed struct {
 	title, url, mime, subs string
 	start                  float64 // for a Cast device, which can start further in
 	seekable, live         bool
-	app                    string // instead of all that: a YouTube video for the TV's YouTube app
+	app                    string          // instead of all that: a YouTube video for the TV's YouTube app
+	until                  context.Context // it isn't to be sent once this is done; nil for never
 }
 
 // looked is what a TV is doing, in DLNA's words: PLAYING, PAUSED_PLAYBACK, TRANSITIONING,
@@ -47,9 +48,12 @@ type looked struct {
 
 // ---------- DLNA ----------
 
-type dlnaScreen struct{ p *dlna.Player }
+type dlnaScreen struct {
+	p          *dlna.Player
+	unlessOver func(play, stop func())
+}
 
-func (s dlnaScreen) load(v handed) error {
+func (s *dlnaScreen) load(v handed) error {
 	if err := s.p.Load(context.Background(), dlna.Video{Title: v.title, URL: v.url, MIME: v.mime, Subs: v.subs, Seekable: v.seekable}); err != nil {
 		return errors.New("The TV refused the video")
 	}
@@ -57,14 +61,16 @@ func (s dlnaScreen) load(v handed) error {
 	return nil
 }
 
-func (s dlnaScreen) stop()                            { s.p.Stop(context.Background()) }
-func (s dlnaScreen) pause()                           { s.p.Pause(context.Background()) }
-func (s dlnaScreen) play(wait time.Duration)          { go s.p.Play(context.Background(), wait) }
-func (s dlnaScreen) seek(to float64) bool             { return s.p.Seek(context.Background(), int64(to)) == nil }
-func (s dlnaScreen) look() looked                     { return looked{state: s.p.State(context.Background())} }
-func (s dlnaScreen) answers(ctx context.Context) bool { return s.p.Answers(ctx) }
-func (s dlnaScreen) close()                           {}
-func (s dlnaScreen) place() (float64, bool, float64) {
+func (s *dlnaScreen) stop()  { s.p.Stop(context.Background()) }
+func (s *dlnaScreen) pause() { s.p.Pause(context.Background()) }
+func (s *dlnaScreen) play(wait time.Duration) {
+	go s.unlessOver(func() { s.p.Play(context.Background(), wait) }, s.stop)
+}
+func (s *dlnaScreen) seek(to float64) bool             { return s.p.Seek(context.Background(), int64(to)) == nil }
+func (s *dlnaScreen) look() looked                     { return looked{state: s.p.State(context.Background())} }
+func (s *dlnaScreen) answers(ctx context.Context) bool { return s.p.Answers(ctx) }
+func (s *dlnaScreen) close()                           {}
+func (s *dlnaScreen) place() (float64, bool, float64) {
 	at, known, length := s.p.Position(context.Background())
 	return float64(at), known, float64(length)
 }
@@ -76,7 +82,11 @@ func (s dlnaScreen) place() (float64, bool, float64) {
 const castWait = 25 * time.Second
 
 type castScreen struct {
-	s    *chromecast.Session
+	s interface {
+		Do(wait time.Duration, req *py.Object) (*py.Object, error)
+		Gone() bool
+		Close()
+	}
 	log  func(level, line string)
 	last *py.Object // the last look's answer
 }
@@ -149,7 +159,8 @@ func (t *tv) cast() bool { return t.via == "chromecast" }
 
 // finder finds a TV's player, and wakes a TV that's off.
 type finder struct {
-	port int
+	port  int
+	turns turns
 	// the world, but for the tests
 	dlna   func(ctx context.Context, host string, port int) (screen, error)
 	cast   func(ctx context.Context, host string) (s screen, model string, err error)
@@ -167,7 +178,7 @@ func newFinder(port int, log func(level, line string)) *finder {
 			if err != nil {
 				return nil, err
 			}
-			return dlnaScreen{p}, nil
+			return &dlnaScreen{p: p}, nil
 		},
 		cast: func(ctx context.Context, host string) (screen, string, error) {
 			s, err := chromecast.Connect(ctx, host)
@@ -208,6 +219,9 @@ func (f *finder) find(ctx context.Context, was tv, note func(string)) (*tv, erro
 				t.screen, t.model, err = f.cast(ctx, t.host)
 			} else {
 				t.screen, err = f.dlna(ctx, t.host, f.port)
+			}
+			if err == nil {
+				t.screen = f.turns.screen(t.host, t.screen)
 			}
 			return err
 		}

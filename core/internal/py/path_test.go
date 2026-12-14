@@ -1,11 +1,15 @@
 package py
 
 import (
+	"errors"
+	"io"
 	"math"
 	"os"
 	"os/user"
+	"slices"
 	"strings"
 	"testing"
+	"testing/iotest"
 )
 
 func TestPaths(t *testing.T) {
@@ -96,5 +100,16 @@ func TestParseFloat(t *testing.T) {
 		if _, ok := ParseFloat(in); ok {
 			t.Errorf("ParseFloat(%q) is a number", in)
 		}
+	}
+}
+
+// Half a list isn't what was asked for.
+func TestStdinLinesThatBreakOff(t *testing.T) {
+	broken := errors.New("broken")
+	if got, err := StdinLines(io.MultiReader(strings.NewReader("movie"), iotest.ErrReader(broken))); !errors.Is(err, broken) {
+		t.Error(got, err)
+	}
+	if got, err := StdinLines(strings.NewReader("a film \r\n\nb")); err != nil || !slices.Equal(got, []string{"a film ", "b"}) {
+		t.Errorf("%q %v", got, err)
 	}
 }
