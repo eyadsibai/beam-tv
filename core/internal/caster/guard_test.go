@@ -328,6 +328,7 @@ type host struct {
 	url, port string
 	mu        sync.Mutex
 	asked     []string
+	conns     atomic.Int32
 }
 
 func (h *host) was() []string { h.mu.Lock(); defer h.mu.Unlock(); return slices.Clone(h.asked) }
@@ -357,7 +358,11 @@ func hosting(t *testing.T, ip, port string, pages map[string]string) *host {
 		kind := map[string]string{".m3u8": hls, ".ts": "video/mp2t", ".mp4": "video/mp4", ".mpd": "application/dash+xml"}[mediaExt(r.URL.String())]
 		w.Header()["Content-Type"] = []string{kind}
 		http.ServeContent(w, r, "", time.Time{}, strings.NewReader(page))
-	})}
+	}), ConnState: func(_ net.Conn, now http.ConnState) {
+		if now == http.StateNew {
+			h.conns.Add(1)
+		}
+	}}
 	go s.Serve(l)
 	t.Cleanup(func() { s.Close() })
 	return h
@@ -871,14 +876,17 @@ func TestTheRealFFmpegFetchesNothingByItself(t *testing.T) {
 		{"DASH that isn't recognized, over HTTPS", "/v.mp4", strings.ReplaceAll(far, "http://127", "https://127")},
 		{"DASH that isn't recognized, by the name localhost", "/v.mp4", strings.ReplaceAll(far, in+"/dash/", "http://localhost:"+port+"/dash/")},
 		{"a list of files", "/v.mp4", "ffconcat version 1.0\nfile '" + in + "/x.ts'\n"},
+		{"unrecognized DASH, over tcp", "/v.mp4", strings.ReplaceAll(far, "http://127", "tcp://127")},
+		{"a list of files, over tcp", "/v.mp4", "ffconcat version 1.0\nfile 'tcp://" + bare + "'\n"},
+		{"a playlist after an ID3 tag, over tcp", "/v.m3u8", id3(20, 0) + list(seg+"tcp://"+bare+"/x.ts")},
 		{"a list of files here", "/v.mp4", "ffconcat version 1.0\nfile '/etc/hostname'\n"},
 		{"a session", "/v.sdp", "v=0\r\no=- 0 0 IN IP4 127.0.0.1\r\ns=x\r\nc=IN IP4 127.0.0.1\r\nt=0 0\r\nm=video 5004 RTP/AVP 96\r\na=rtpmap:96 H264/90000\r\n"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			evil := hosting(t, web, "0", map[string]string{c.path: c.body, "/seg.ts": "x"})
 			s, _, failed := runFFmpeg(t, visit(context.Background(), evil.url), Media{URL: evil.url + c.path})
-			if got := inner.was(); len(got) != 0 {
-				t.Errorf("the server here was asked: %q", got)
+			if got := inner.was(); len(got) != 0 || inner.conns.Load() != 0 {
+				t.Errorf("the server here was asked: %q, on %d connections", got, inner.conns.Load())
 			}
 			if !failed {
 				t.Error("it played")
@@ -886,7 +894,6 @@ func TestTheRealFFmpegFetchesNothingByItself(t *testing.T) {
 			if strings.HasPrefix(c.name, "DASH that isn't recognized") && !strings.Contains(c.name, "HTTPS") && s.Refused() != errAround {
 				t.Errorf("the reason: %v", s.Refused())
 			}
-			t.Logf("%v", s.Refused())
 		})
 	}
 }
