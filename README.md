@@ -7,7 +7,7 @@
 <p align="center">
   <b>Your computer is the remote.</b><br>
   Control all the TVs and speakers at home from Linux or macOS.<br>
-  Cast a film with subtitles, type a search from your keyboard or start movie night with one command.
+  Cast a film to one TV or to every TV, with subtitles. Start movie night with one command.
 </p>
 
 <p align="center">
@@ -37,7 +37,7 @@ Beam is free and open source. It talks straight to your TVs and speakers over yo
 
 Install Beam with `brew install eyadsibai/tap/beam-tv` on macOS, `yay -S beam-tv-bin` on Arch or `nix profile install github:eyadsibai/beam-tv` with Nix. See [Install](#install) for other Linux distributions, the Mac app and building from source.
 
-Turn on your TV. If you haven't paired it yet, run `beam setup`: it finds your TVs and speakers in about 4 seconds, then pairs and names the one you pick. Then check which TV Beam will control.
+Turn on your TVs and run `beam setup`: it finds your TVs and speakers in about 4 seconds, then pairs and names the one you pick. Run it again for each of the others. Then check which TV Beam controls when you don't name one.
 
 ```sh
 beam tvs       # see which TV is selected
@@ -67,6 +67,7 @@ Now run `beam movie`. Beam waits for the TV to wake before it sets the volume an
 beam on                          # wake the selected TV
 beam bedroom on                  # or another one, by name
 beam cast ~/Videos/movie.mkv     # play a file with subtitles, seeking and resume
+beam cast movie.mkv --all        # or play it on every TV
 beam youtube dQw4w9WgXcQ         # play a YouTube video
 beam vol 25                      # set the volume
 beam screen extend               # add a wireless screen on Linux with Hyprland

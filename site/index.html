@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Beam: your computer is the TV remote, on Linux and macOS</title>
-<meta name="description" content="Control all the TVs and speakers at home from Linux or macOS. Cast films with subtitles, type from your keyboard and start movie night with one command. Free and open source.">
+<meta name="description" content="Control all the TVs and speakers at home from Linux or macOS. Cast a film to one TV or to every TV, and start movie night with one command. Free and open source.">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#0E0C09">
 <link rel="icon" href="assets/logo.svg" type="image/svg+xml">
@@ -12,7 +12,7 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Beam">
 <meta property="og:title" content="Beam: your computer is the TV remote">
-<meta property="og:description" content="Control all the TVs and speakers at home from Linux or macOS. Cast films with subtitles, type from your keyboard and start movie night with one command. Free and open source.">
+<meta property="og:description" content="Control all the TVs and speakers at home from Linux or macOS. Cast a film to one TV or to every TV, and start movie night with one command. Free and open source.">
 <meta property="og:url" content="https://eyadsibai.github.io/beam-tv/">
 <meta property="og:image" content="https://eyadsibai.github.io/beam-tv/assets/social.png">
 <meta property="og:image:width" content="1280">
@@ -20,11 +20,11 @@
 <meta property="og:image:alt" content="The Beam logo, a beam of light landing on a TV screen, with the line: Your computer is the remote.">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Beam: your computer is the TV remote">
-<meta name="twitter:description" content="Control all the TVs and speakers at home from Linux or macOS. Cast films with subtitles, type from your keyboard and start movie night with one command. Free and open source.">
+<meta name="twitter:description" content="Control all the TVs and speakers at home from Linux or macOS. Cast a film to one TV or to every TV, and start movie night with one command. Free and open source.">
 <meta name="twitter:image" content="https://eyadsibai.github.io/beam-tv/assets/social.png">
 <meta name="twitter:image:alt" content="The Beam logo, a beam of light landing on a TV screen, with the line: Your computer is the remote.">
 <script type="application/ld+json">
-{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Beam","description":"Control all the TVs and speakers at home from Linux or macOS. Cast films with subtitles, type from your keyboard and start movie night with one command. Free and open source.","url":"https://eyadsibai.github.io/beam-tv/","image":"https://eyadsibai.github.io/beam-tv/assets/social.png","applicationCategory":"MultimediaApplication","operatingSystem":"Linux, macOS 13 or newer","softwareRequirements":"python3 3.11 or newer, uv, jq","license":"https://opensource.org/licenses/MIT","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"downloadUrl":"https://github.com/eyadsibai/beam-tv/releases","sameAs":"https://github.com/eyadsibai/beam-tv"}
+{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Beam","description":"Control all the TVs and speakers at home from Linux or macOS. Cast a film to one TV or to every TV, and start movie night with one command. Free and open source.","url":"https://eyadsibai.github.io/beam-tv/","image":"https://eyadsibai.github.io/beam-tv/assets/social.png","applicationCategory":"MultimediaApplication","operatingSystem":"Linux, macOS 13 or newer","softwareRequirements":"python3 3.11 or newer, uv, jq","license":"https://opensource.org/licenses/MIT","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"downloadUrl":"https://github.com/eyadsibai/beam-tv/releases","sameAs":"https://github.com/eyadsibai/beam-tv"}
 </script>
 <style>
 :root{
@@ -402,7 +402,7 @@ footer a{color:var(--soft)}
   <h1>Your computer is <span class="mark">the remote.<svg class="pen" viewBox="0 0 300 16" preserveAspectRatio="none" aria-hidden="true"><path d="M3 8.5C36 4.5 84 11 130 7S216 3.5 297 7.5"/><path d="M291 13.5C238 10.5 186 14.5 118 12"/></svg></span></h1>
   <div class="hero-grid">
     <div>
-      <p class="lead">Beam controls all the TVs and speakers at home, from Linux or macOS. Cast a film with subtitles, type a search from your keyboard or start movie night with one command. It talks straight to your TVs and speakers over your home network, with no phone app in between. Free and open source.</p>
+      <p class="lead">Beam controls all the TVs and speakers at home, from Linux or macOS. Cast a film to one TV or to every TV, with subtitles. Type a search from your keyboard, or start movie night with one command. Beam talks straight to your TVs and speakers over your home network, with no phone app in between. Free and open source.</p>
       <p class="maker">With a four-line scene, <code>beam movie</code> wakes the TV, sets the volume on its linked soundbar and opens Plex. Run it from the terminal, tap it on your phone or <a href="#agents">ask an AI agent</a>.</p>
       <p class="more-links"><a href="#tvs">Check my TV</a><a href="#script">See the movie scene</a></p>
     </div>
@@ -436,7 +436,7 @@ footer a{color:var(--soft)}
         <div class="term-bar"><span>your computer</span><button type="button" id="demo-toggle" hidden>Pause</button></div>
         <ol class="cmds" aria-label="Example commands. Pick one to see it on the drawing of a TV.">
           <li><button type="button" aria-current="true">beam movie <span class="c"># saved scene: wake TV, set volume, open Plex</span></button></li>
-          <li><button type="button">beam cast ~/Videos/movie.mkv <span class="c"># play a file on it (subtitles, seeking, resume)</span></button></li>
+          <li><button type="button">beam cast ~/Videos/movie.mkv --all <span class="c"># play a film on every TV, with subtitles</span></button></li>
           <li><button type="button">beam youtube dQw4w9WgXcQ <span class="c"># or a YouTube video</span></button></li>
           <li><button type="button">beam vol 25 <span class="c"># set the volume (on a linked speaker too)</span></button></li>
           <li><button type="button">beam screen extend <span class="c"># wireless monitor on Linux with Hyprland</span></button></li>
@@ -463,7 +463,7 @@ footer a{color:var(--soft)}
           <button class="copy" type="button" data-copy="get-nix" aria-label="Copy the Nix command" hidden>Copy</button>
         </div>
       </div>
-      <p class="then">Turn on your TV and run <code>beam setup</code>. It finds your TVs in about 4 seconds, then pairs and names the one you pick.</p>
+      <p class="then">Turn on your TVs and run <code>beam setup</code>. It finds your TVs and speakers in about 4 seconds, then pairs and names the one you pick. Run it again for each of the others.</p>
       <p class="more-links"><a href="#install">Other Linux, the Mac app, what it needs</a><a href="https://github.com/eyadsibai/beam-tv">Source on GitHub</a></p>
     </div>
   </div>
