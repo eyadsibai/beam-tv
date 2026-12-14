@@ -482,6 +482,41 @@ func TestALateStopWithNothingNewer(t *testing.T) {
 		t.Error("it was stopped for that one again:", next.told)
 	}
 
+	// Nor when the next one is given up on before it's sent: the old one's stop goes, held back or not
+	for _, early := range []bool{false, true} {
+		old, next := &stage{t: &table{}}, &stage{t: &table{}}
+		host := fmt.Sprint("given up ", early)
+		a, b := all.screen(host, old), all.screen(host, next).(*inTurn)
+		a.load(handed{})
+		ctx, cancel := context.WithCancel(context.Background())
+		b.wait = time.Minute
+		b.turn.loading <- struct{}{}
+		tried := make(chan error)
+		go func() { tried <- b.load(handed{until: ctx}) }()
+		for now := 0; now != 2; time.Sleep(time.Millisecond) {
+			b.turn.mu.Lock()
+			now = b.turn.now
+			b.turn.mu.Unlock()
+		}
+		if early { // held back, as the next one was to come
+			a.stop()
+		}
+		cancel()
+		if err := <-tried; err != context.Canceled {
+			t.Error(err)
+		}
+		<-b.turn.loading
+		if !early {
+			a.stop()
+		}
+		if !slices.Equal(old.told, []string{"load", "stop"}) && !slices.Equal(next.told, []string{"stop"}) {
+			t.Error(early, "the old one plays on:", old.told, next.told)
+		}
+		if slices.Contains(next.told, "load") {
+			t.Error("it was sent:", next.told)
+		}
+	}
+
 	// A screen whose new video isn't taken stops its own, which the TV still has; another's it leaves
 	own := &stage{t: &table{}}
 	c := all.screen("fourth", own)

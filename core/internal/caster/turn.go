@@ -94,26 +94,39 @@ func (s *inTurn) load(v handed) error {
 	s.turn.mu.Lock()
 	replaced := mine != s.turn.now
 	s.turn.mu.Unlock()
-	if ctx.Err() != nil {
-		return ctx.Err()
-	}
 	if replaced {
-		return errReplaced
+		return cmp.Or(ctx.Err(), errReplaced)
+	}
+	if ctx.Err() != nil { // given up on before it was sent: as one the TV didn't take
+		s.turn.mu.Lock()
+		defer s.turn.mu.Unlock()
+		s.untaken(mine)
+		return ctx.Err()
 	}
 	err := s.screen.load(v)
 	s.turn.mu.Lock()
 	defer s.turn.mu.Unlock()
-	if mine != s.turn.now {
-		return err
+	if err == nil && mine == s.turn.now {
+		s.turn.landed, s.turn.on, s.turn.owed = true, s, false
+	} else if err != nil {
+		s.untaken(mine)
 	}
-	if s.turn.landed = err == nil; err == nil {
-		s.turn.on = s
-	} else if s.turn.over = true; s.turn.owed || s.turn.on == s { // the older one, or its own, is still on
+	return err
+}
+
+// untaken is for a video the TV didn't take, or that wasn't sent after all: unless a newer one has
+// come since, what's on the TV is stopped when a stop for it was held back, or when it's this
+// screen's own. The turn's lock is held.
+func (s *inTurn) untaken(mine int) {
+	if mine != s.turn.now {
+		return
+	}
+	s.turn.landed, s.turn.over = false, true
+	if s.turn.owed || s.turn.on == s { // the older one, or its own, is still on
 		s.screen.stop()
 		s.turn.on = nil
 	}
 	s.turn.owed = false
-	return err
 }
 
 // may says whether a stop for this video is right: no other is on the TV. The turn's lock is held.
