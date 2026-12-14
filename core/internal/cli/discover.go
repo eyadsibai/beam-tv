@@ -106,12 +106,18 @@ func namesOf(s *config.Dict) func(discover.Device) string {
 		if isSpeaker(d) {
 			names, set = spkNames, spks
 		}
+		found := ""
 		for _, n := range names {
-			if set[n].Value("host") == d.IP {
-				return cmp.Or(set[n].Value("name"), n)
+			if set[n].Value("host") != d.IP {
+				continue
 			}
+			name := cmp.Or(set[n].Value("name"), n)
+			if set[n].Value("kind") == d.Kind { // where two are saved at the address, this is the one
+				return name
+			}
+			found = cmp.Or(found, name)
 		}
-		return ""
+		return found
 	}
 }
 

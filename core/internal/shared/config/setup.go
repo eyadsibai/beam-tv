@@ -20,12 +20,12 @@ import (
 var hostRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9.:-]*$`)
 
 // NewTV is what AddTV saves for a TV at host under name, over the one saved there (if any):
-// that one's MAC, speaker and the rest while the address is the same, its speaker alone when
-// it isn't.
+// that one's MAC, speaker and the rest while it's the same TV, its speaker alone when it's at
+// another address or turned out to be another one (OtherTV).
 func NewTV(s *Dict, name, kind, host string) *Dict {
 	_, all := TVs(s)
 	old := all[name]
-	if old != nil && old.Value("host") != host {
+	if old != nil && (old.Value("host") != host || OtherTV(old, kind)) {
 		link := NewDict()
 		for _, k := range linkFields {
 			if v := old.Value(k); v != "" {
@@ -35,6 +35,15 @@ func NewTV(s *Dict, name, kind, host string) *Dict {
 		old = link
 	}
 	return newTV(old, kind, host)
+}
+
+// OtherTV says whether a TV of this kind can't be the one saved as old, whatever its address:
+// Beam controls both, each in its own way. One saved for casting only (dlna, chromecast) may
+// well be the same TV, better recognised now.
+func OtherTV(old *Dict, kind string) bool {
+	controls := func(k string) bool { return k == "lg" || k == "samsung" || k == "androidtv" }
+	was := old.Value("kind")
+	return was != kind && controls(was) && controls(kind)
 }
 
 // AddTV saves a TV under name. It becomes the current one only when there's none.
@@ -114,6 +123,7 @@ func SetCast(tvName, id string) error {
 // Before is the settings files and a TV's keys as they were before beam setup changed them.
 type Before struct {
 	name  string
+	use   bool // which TV is the current one goes back too, when it's name now
 	files []fileBefore
 	keys  map[string]keyBefore
 }
@@ -146,6 +156,10 @@ func Remember(name string) (*Before, error) {
 		}
 		b.files = append(b.files, fileBefore{p, text, mode, exists(p)})
 	}
+	// AddTV makes it the current one only when there's none. Otherwise another command did, which
+	// stays, unless the TV is new and goes away again
+	s := merged(ParseSettings(b.files[1].text), ParseSettings(b.files[0].text))
+	b.use = s.Value("BEAM_TV") == "" || !s.Has(TVPrefix+name)
 	b.keys, err = keysOf(name)
 	return b, err
 }
@@ -185,7 +199,7 @@ func (b *Before) Restore() error {
 	defer unlock()
 	var errs []error
 	for _, f := range b.files {
-		errs = append(errs, f.restore(b.name))
+		errs = append(errs, f.restore(b.name, b.use))
 	}
 	now, err := keysOf(b.name)
 	errs = append(errs, err)
@@ -210,13 +224,13 @@ func (b *Before) Restore() error {
 	return errors.Join(errs...)
 }
 
-func (f fileBefore) restore(tv string) error {
+func (f fileBefore) restore(tv string, use bool) error {
 	text, mode, err := readText(f.path)
 	if err != nil || text == f.text && exists(f.path) == f.there {
 		return err
 	}
 	keys := []string{TVPrefix + tv}
-	if ParseSettings(text).Value("BEAM_TV") == tv { // else another command has picked one since
+	if use && ParseSettings(text).Value("BEAM_TV") == tv { // else another command has picked one since
 		keys = append(keys, "BEAM_TV")
 	}
 	if slices.Equal(othersThan(keys, f.text), othersThan(keys, text)) { // nothing else changed it

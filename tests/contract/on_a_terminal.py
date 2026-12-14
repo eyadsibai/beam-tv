@@ -83,9 +83,14 @@ def main(answers, argv):
             since = len(shown)
             if isinstance(answer, dict) and "close" in answer:
                 break
-    else:
-        os.kill(pid, signal.SIGKILL)
-    code = os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1])
+    # It may go on after its terminal is closed: that has the same time
+    while not (ended := os.waitpid(pid, os.WNOHANG))[0]:
+        if time.monotonic() > end:
+            send(signal.SIGKILL, pid)
+            ended = os.waitpid(pid, 0)
+            break
+        time.sleep(0.02)
+    code = os.waitstatus_to_exitcode(ended[1])
     sys.stdout.buffer.write(shown.replace(b"\r\n", b"\n"))
     if answers:
         print(f"on_a_terminal.py: it never asked {answers[0][0]!r}", file=sys.stderr)

@@ -168,7 +168,7 @@ func TestAt(t *testing.T) {
 	}
 	for _, a := range []string{"127.0.0.1", "127.77.0.9"} { // which loopback isn't
 		n, err := At(netip.MustParseAddr(a))
-		if all, left := batches(n); err != nil || left != 0 || len(all) != 1 || len(all[0]) != 1 || all[0][0].addr.String() != a {
+		if all, left := batches(n); err != nil || len(n) != 1 || !n[0].far || left != 0 || len(all) != 1 || len(all[0]) != 1 || all[0][0].addr.String() != a {
 			t.Error(a, n, all, err)
 		}
 	}

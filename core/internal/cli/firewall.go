@@ -92,7 +92,13 @@ func ufwIsOn(ctx context.Context) bool {
 	return exec.CommandContext(ctx, "systemctl", "is-active", "-q", "ufw").Run() == nil
 }
 
-const ufwRules = "/etc/ufw/user.rules"
+// ufwRules are the file ufw keeps its rules for ip in, and what it calls any address there.
+func ufwRules(ip netip.Addr) (file, anywhere string) {
+	if ip.Is4() {
+		return "/etc/ufw/user.rules", "0.0.0.0/0"
+	}
+	return "/etc/ufw/user6.rules", "::/0" // setup finds no such TV, but the config may have one
+}
 
 var tuples = regexp.MustCompile(`(?m)^### tuple.*$`)
 
@@ -145,23 +151,24 @@ func (b *beam) firewall(ctx context.Context, name, action string) int {
 		return b.die(fmt.Sprintf("%s is set up as %s; a firewall rule needs its address, in numbers (or run: beam setup)",
 			cmp.Or(name, "the TV"), discover.Clean(host)))
 	}
-	rules, err := os.ReadFile(ufwRules)
+	file, anywhere := ufwRules(ip)
+	rules, err := os.ReadFile(file)
 	if err != nil { // Debian and Ubuntu keep them readable only by root
 		var out bytes.Buffer
-		if !b.sudo(ctx, &out, "cat", ufwRules) {
-			return b.die("can't read " + ufwRules + " to check the rules")
+		if !b.sudo(ctx, &out, "cat", file) {
+			return b.die("can't read " + file + " to check the rules")
 		}
 		rules = out.Bytes()
 	}
 	allowed := strings.Join(tuples.FindAllString(string(rules), -1), "\n")
-	if strings.Contains(allowed, "allow any any 0.0.0.0/0 any "+ip.String()+" in") {
+	if strings.Contains(allowed, "allow any any "+anywhere+" any "+ip.String()+" in") {
 		fmt.Fprintf(b.stdout, "the firewall already allows everything from %s\n", ip)
 		return 0
 	}
 	port := strconv.Itoa(discover.CastingPort())
 	rule := []string{"allow", "from", ip.String(), "to", "any", "port", port}
 	what := "beam cast (tcp+udp " + port + ")"
-	there := strings.Contains(allowed, " allow any "+port+" 0.0.0.0/0 any "+ip.String()+" in")
+	there := strings.Contains(allowed, " allow any "+port+" "+anywhere+" any "+ip.String()+" in")
 	switch {
 	case action == "remove" && there:
 		fmt.Fprintln(b.stdout, "removing: "+what)
