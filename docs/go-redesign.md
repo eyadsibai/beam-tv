@@ -356,6 +356,15 @@ Removed at once, not kept as aliases (decided: Beam is early, few users depend o
   - a speaker of a kind Beam doesn't know isn't asked, even with a `port=`; a TV's line with nothing in it says `unknown kind ''`, where it was `None`;
   - a line in the log that doesn't start with the time, as Beam's do, isn't one of the last errors.
 
+- The media keys (phase 8, #103, part B5): `beam mpris` is `beam-core`'s (`internal/mpris`), on a small D-Bus client of Beam's own (`internal/shared/dbus`, the standard library only), and `mpris.py`, its lock and uv are gone: Beam no longer needs uv. The bash `beam` hands `beam mpris` to `beam-core`, `BEAM_NO_CORE=1` or not, since there's no other copy of it; `BEAM_CORE_API` is 14. What the desktop sees (the player, its properties and signals, when it's there), what its keys run (`cast …`, `beam tv …`, `beam vol`), how often the TV is asked, a second copy ending quietly, a name someone else holds, and the signals and the bus ending it are as `mpris.py` had them: [core/internal/contract/mpris](../core/internal/contract/mpris) ran against both.
+
+  On purpose, not as before:
+  - `beam mpris --help` says `beam mpris` where it said `mpris.py`;
+  - with no `DBUS_SESSION_BUS_ADDRESS`, it looks for the session bus at `$XDG_RUNTIME_DIR/bus`, where it stopped;
+  - the error when there's no session bus at all is in Go's words (`beam mpris: <why>`, exit 1, as before);
+  - `BEAM_MPRIS_FAKE_TV`, which tests used to stand in for `beam tv status`, is gone: the tests run the real `beam` against a simulated TV;
+  - without `beam-core`, `beam mpris` says that it needs it, as `beam adapters` does.
+
 Each step is a PR. Main keeps working throughout, because the Python `beam` handles whatever Go doesn't do yet.
 
 ## The caster in Go
