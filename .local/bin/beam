@@ -168,7 +168,8 @@ CORE="${BEAM_CORE_BIN:-${SELF%/*}/beam-core}"
 # 9: beam screen, for .local/bin/tv-screen
 # 10: beam setup, beam firewall and beam wait-tv (core_beam)
 # 11: the sleep timer: beam tv off --in and --cancel (core_beam), and beam --sleep-timer
-BEAM_CORE_API=11
+# 14: beam mpris, the media keys (core_mpris)
+BEAM_CORE_API=14
 REBUILD_CORE="rebuild beam-core: ./install.sh in the checkout (it needs Go), or update Beam's package"
 core_ready() { # is beam-core there (asked once a run, and the answer passed on to what beam runs)
   [[ -x $CORE ]] || return 1
@@ -300,6 +301,16 @@ core_beam() {
 core_sleep() {
   core_for_sleep || return 0
   BEAM_NO_CORE="" BEAM_SCRIPT="$SELF" "$CORE" beam --sleep-timer "$@"
+}
+# core_mpris [...]: beam mpris, the media keys, which are beam-core's alone (BEAM_NO_CORE=1 too).
+# It runs this beam (beam tv, beam vol) and the cast beside it
+core_mpris() {
+  core_ready || die "beam mpris is $NO_CORE"
+  core_for 14 "the media keys (beam mpris)" || die "$CORE_WHY"
+  [[ -z $core_declined ]] || die "beam mpris isn't in this beam-core ($CORE); $REBUILD_CORE"
+  # as beam's last act it becomes beam-core, which writes the log's line itself
+  [[ -n ${IN_SCENE:-} ]] || BEAM_NO_CORE="" BEAM_SCRIPT="$SELF" exec "$CORE" beam mpris "$@"
+  BEAM_NO_CORE="" BEAM_SCRIPT="$SELF" "$CORE" beam mpris "$@"
 }
 # core_adapters [--json]: beam adapters, which is beam-core's alone, with no TV set up too
 core_adapters() {
@@ -1400,7 +1411,7 @@ main() {
              if [[ $# -eq 0 && -f $SCENES/youtube ]]; then scene_clash youtube; run_scene youtube
              else youtube "$@"; fi ;;
     mpris)   [[ $OSTYPE == linux* ]] || die "beam mpris needs Linux (MPRIS is a D-Bus interface)"
-             exec_logged uv run -q --script "$SHARE/mpris.py" "$@" ;;
+             core_mpris "$@" ;;
     menu)    if [[ ${1:-} == print ]]; then menu_rows; else cmd_menu "$@"; fi ;;
     web)     exec_logged "$PYTHON" -B "$SHARE/web.py" --tv "$want_tv" --sonos "$want_sonos" "$@" ;;
     *)       [[ -f $SCENES/$cmd ]] || die "unknown command or scene '$cmd' (beam --help, beam scenes)"

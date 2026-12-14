@@ -15,7 +15,8 @@
 //	beam adapters [--json], with no TV at all (adapters.go); and beam tvs, speakers, use, link
 //	and forget (settings.go), log and logs (logs.go), and library (library.go); and
 //	beam screen and beam headless, the TV as a wireless second screen, for any TV or none
-//	(wireless.go); and the sleep timer, beam tv off --in and --cancel (sleep.go)
+//	(wireless.go); and the sleep timer, beam tv off --in and --cancel (sleep.go); and beam
+//	mpris, the media keys (mpris.go)
 //
 // Anything else (another kind of TV, a command that isn't here yet, settings it
 // can't read) goes back to the bash beam unchanged: Go hands over with BEAM_CORE_DECLINED=1 set,
@@ -455,6 +456,9 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	}
 	if len(words) > 0 && words[0] == sleeptimer.Hidden { // nor has the bash beam this
 		return b.sleepHidden(ctx, words[1:])
+	}
+	if len(words) > 0 && words[0] == "mpris" { // the media keys: beam-core's alone (mpris.go)
+		return b.mpris(words[1:])
 	}
 	if os.Getenv("BEAM_NO_CORE") != "" {
 		return b.declined()
