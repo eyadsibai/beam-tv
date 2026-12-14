@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -1051,7 +1052,16 @@ func TestABroadcastAndTheQueue(t *testing.T) {
 func sharingOf(t *testing.T, ffmpeg string, expect ...string) (*sharing, func() []string) {
 	t.Helper()
 	dir, ran := tools(t, map[string]string{"ffmpeg": ffmpeg})
-	t.Setenv("PATH", dir+":/usr/bin:/bin:"+filepath.Dir(bash))
+	// The stand-in's tools wherever they are (a Nix build has no /usr/bin), and no other ffmpeg
+	path := []string{dir, filepath.Dir(bash)}
+	for _, tool := range []string{"head", "sleep"} {
+		p, err := exec.LookPath(tool)
+		if err != nil {
+			t.Skip("needs", tool)
+		}
+		path = append(path, filepath.Dir(p))
+	}
+	t.Setenv("PATH", strings.Join(path, ":"))
 	var tvs [][]string
 	for _, e := range expect {
 		tvs = append(tvs, strings.Split(e, ","))
@@ -1156,13 +1166,18 @@ func TestATVThatStopsReading(t *testing.T) {
 	select { // none is stuck while it's paused
 	case <-kicked:
 		t.Error("let go while paused")
-	case <-a:
-		t.Error("all of it went past one that hasn't read")
+	case n := <-a:
+		t.Fatal("all of it went past one that hasn't read:", n)
 	case <-time.After(900 * time.Millisecond):
 	}
 	s.pause(false)
-	if n := <-a; n != 8000000 || len(kicked) != 1 {
-		t.Error(n, len(kicked))
+	select {
+	case n := <-a:
+		if n != 8000000 || len(kicked) != 1 {
+			t.Error(n, len(kicked))
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("the other TV was never let go")
 	}
 }
 
