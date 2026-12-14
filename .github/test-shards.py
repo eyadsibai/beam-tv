@@ -83,7 +83,6 @@ UNIT_LINUX = {
 UNIT_MACOS = {
     "contract.test_beam_library": 60,
     "contract.test_beam_logs": 8,
-    "contract.test_beam_samsung": 3,
     "contract.test_beam_settings": 42,
     "contract.test_beam_speakers": 73,
     "contract.test_caster": 300,
@@ -122,7 +121,6 @@ CONTRACT_GO_MACOS = {
     "test_beam_lg_screen": 37,
     "test_beam_lg_youtube": 128,
     "test_beam_library": 40,
-    "test_beam_samsung": 244,
     "test_beam_settings": 30,
     "test_beam_settings_go": 40,
     "test_beam_speakers": 43,
