@@ -382,7 +382,7 @@ C3's cases: the same host, the page's host, a third host, a redirect from each t
 
 **Where C3 differs from `cast`.**
 
-- The server listens only at the addresses above, and stops listening with the last TV there, or the last link being read. `cast` listened on every address for as long as its service ran. A port that's taken is said at once: `can't listen on 192.0.2.5 port 8765 (Address already in use); is something else casting?`
+- The server listens only at the addresses above, and stops listening with the last TV there, or the last link being read. `cast` listened on every address for as long as its service ran. A port that's taken is said when a cast starts, with the program that has it, when it's the user's own: `can't listen on 192.0.2.5 port 8765 ([Errno 98] Address already in use): dlna (process 4242) has the port. Stop it, or set DLNA_PORT to a free port and run: cast quit; beam firewall`. Beam never takes another port by itself: the firewall lets TVs reach that one only.
 - The relay answers only a request that names it by its own address (`Host: 127.0.0.1:<port>`), so a web page that points a name of its own at this computer gets a 403.
 - It never listens on every address, whatever it's given: without one address that faces the TV, the cast fails with `can't tell which of this computer's addresses the TV can reach`.
 - A stranger is told 403 as it connects, before it has asked; with `CAST_DEBUG=1` the log names its address. A request's headers have to come within 10 seconds, and be under 16 KB or so.
@@ -393,6 +393,26 @@ C3's cases: the same host, the page's host, a third host, a redirect from each t
 - A start that isn't a time (`?t=x`), or subtitles that have gone, is a 404, where `cast` dropped the connection.
 - A playlist that starts with a byte order mark plays. `cast` took its first line for an address.
 - With `CAST_DEBUG=1` the log has each request's line once, with its answer, and not the second line `cast` added for an error; a conversion that ended says `ffmpeg ended` or `the TV hung up`, without ffmpeg's exit code.
+
+**The service and its client** (C4's first part: `service.go`, `client.go`, `command.go`). The lines on the socket are `cast`'s, so a client and a service of either kind understand each other. `TestTheSocket` asks both services the same questions, and `TestPython` has each client with the other's service. A field either doesn't know is left alone; a command it doesn't know is an error, and the service goes on. Where they differ from `cast`:
+
+- There's one service because it holds a lock (`service.lock`, beside the socket) for as long as it runs. The kernel lets go of it when the service ends, however it ends. `cast` had the port for that. The service now starts when something else has the port, and the cast says so (above).
+- A Python service has no such lock. It's found by its socket, and replaced like any other install's. One that can't be reached, as it was started in a session with another runtime folder, still has the port: the cast that fails on it names it.
+- What tells one install from another (`build`) is the program file's path, size and time, with links followed, where `cast` had those of its four files. When only the time is another, it's another build, as with `cast`: idle, it's replaced; while it plays, it stays until the next `play` or `add`.
+- A Python service doesn't know the lock. One that starts in the same instant as a Go one may take its socket, or lose its own; the next command starts over.
+- The old service is held before it's asked who it is, on Linux by a pidfd, so a process number used again is never signalled. A number is taken from the kernel only, never from what the service says.
+- `status` and `hello` are answered at once while the player is busy, with the state from before. `cast` held `status` back until it was done.
+- A service with more clients than it has got round to is there, not gone: a client waits its turn, and no other service takes its socket. (Linux says EAGAIN for a busy one. macOS refuses, as for one that died, so a new service asks for a quarter of a second before it takes the socket.)
+- A service that ends takes no new clients. A command that reached it too late fails with `the background service stopped before it answered; try again`, where `cast` said nothing and did nothing.
+- A service that no client has reached 15 seconds after it started ends: it was slow to start, and the one it lost to has quit since. `cast`'s stayed for its hour.
+- A service whose socket has gone (a runtime folder cleaned up) makes another while it plays, and commands wait for it up to 8 seconds; an idle one ends. `cast` stayed until its hour was over, out of reach.
+- The service's working folder is `/`, so it doesn't keep a disk from being unplugged. `cast`'s was the folder its first command was typed in.
+- `stop` with no service running says `nothing is playing` (exit 0) and starts none. So does one that finds another install's service with nothing to do: that one ends, and no other takes its place. `cast` started a service for it. When one is running out of reach (it has the lock, or the port, as a Python one has), `stop` fails with `can't reach the background service that's running (process N), so it goes on as it is`.
+- A service that can't start is said as soon as it has ended, not after five seconds.
+- A fault in Beam's own code is told to the client as `something went wrong in Beam; see: beam logs`, and the service goes on. `cast` gave Python's words for it.
+- A request that's JSON but no request (`[1]`, `args` that aren't a list) is a `bad request`; `cast` hung up.
+
+What the service asks of Beam's media libraries is in `library.go`, and of its player in `service.go` (`player`).
 
 **The riskiest behaviours**, as C1 found them:
 

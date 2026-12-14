@@ -1,0 +1,723 @@
+package caster
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha1"
+	_ "embed"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"maps"
+	"os"
+	"os/exec"
+	"os/signal"
+	"path/filepath"
+	"slices"
+	"strings"
+	"syscall"
+	"time"
+	"unicode/utf8"
+
+	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/runtime"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/term"
+)
+
+//go:embed usage.txt
+var usage string
+
+// command is one run of cast.
+type command struct {
+	stdin          io.Reader
+	stdout, stderr io.Writer
+	library        Library // nil while Beam's media libraries aren't in Go
+	client         *client
+	stateDir       string
+	warned         map[string]bool // the TVs whose cast= was warned about
+}
+
+// Main runs cast with its arguments (without the program name) and returns the exit code. play
+// makes the service's player.
+func Main(args []string, library Library, play func(s *Service, stateDir string) player) int {
+	word := "(no arguments)"
+	if len(args) > 0 {
+		word = "…"
+		if slices.Contains(logWords, args[0]) || slices.Contains([]string{"-h", "--help", "help", "--version", "--stdin", "--library"}, args[0]) {
+			word = args[0]
+		}
+	}
+	tool := beamlog.StartTool("cast", word)
+	c := &command{stdin: os.Stdin, stdout: os.Stdout, stderr: os.Stderr, library: library, stateDir: stateDir()}
+	if err := c.run(args, play); err != nil {
+		fmt.Fprintf(os.Stderr, "cast: %s\n", beamlog.HideSecrets(err.Error()))
+		tool.End(1, err.Error())
+		return 1
+	}
+	tool.End(0, "")
+	return 0
+}
+
+// stateDir is where the queue, the positions and the service's log are.
+func stateDir() string {
+	base := os.Getenv("XDG_STATE_HOME")
+	if base == "" {
+		base = py.ExpandUser("~/.local/state")
+	}
+	return filepath.Join(base, "cast")
+}
+
+func port() (int, error) {
+	v, err := config.Setting("DLNA_PORT", "8765")
+	if err != nil {
+		return 0, err
+	}
+	n, ok := py.Int(v)
+	if !ok {
+		return 0, fmt.Errorf("DLNA_PORT isn't a number: %s", py.Repr(v))
+	}
+	if !n.IsInt64() || n.Int64() < 0 || n.Int64() > 65535 {
+		return 0, fmt.Errorf("DLNA_PORT must be 0-65535, not %d", n)
+	}
+	return int(n.Int64()), nil
+}
+
+func (c *command) run(args []string, play func(*Service, string) player) error {
+	if len(args) == 0 || slices.Contains([]string{"-h", "--help", "help"}, args[0]) {
+		fmt.Fprint(c.stdout, usage)
+		return nil
+	}
+	cmd, args := args[0], args[1:]
+	switch cmd {
+	case "videos":
+		return c.videos()
+	case "thumbs":
+		return c.thumbs()
+	}
+	dir, err := runtime.Dir("cast")
+	if err != nil {
+		return err
+	}
+	if cmd == "daemon" {
+		n, err := port()
+		if err != nil {
+			return err
+		}
+		if err := os.MkdirAll(c.stateDir, 0o700); err != nil {
+			return err
+		}
+		err = newService(dir, n, &serviceLog{w: c.stderr}).Run(func(s *Service) player { return play(s, c.stateDir) })
+		if errors.Is(err, errAnother) {
+			return nil // the client that started this one finds it
+		}
+		return err
+	}
+	if c.client == nil {
+		c.client = newClient(dir, c.stateDir, c.stderr)
+	}
+	if cmd == "watch" {
+		defer endQuietly()()
+		return c.client.watch(c.stdout)
+	}
+	sent, opts, err := c.parse(cmd, args)
+	if err != nil {
+		return err
+	}
+	asJSON := slices.Contains(args, "--json")
+	if cmd == "status" {
+		sent = nil
+	}
+	answer, err := c.client.send(cmd, sent, opts, c.via)
+	if err != nil {
+		return err
+	}
+	if answer == nil {
+		if cmd == "stop" {
+			// One started where the runtime folder is another, or whose socket was cleaned away,
+			// may well be playing
+			if n, err := port(); err == nil {
+				if h := portHolder(n); h.name == "cast" {
+					return fmt.Errorf("can't reach the background service that's running (process %d), so it goes on as it is", h.pid)
+				}
+			}
+			if held(dir) { // it has the port only while a TV fetches something
+				return errors.New("can't reach the background service that's running, so it goes on as it is")
+			}
+			fmt.Fprintln(c.stdout, "nothing is playing")
+		}
+		answer = py.NewObject().Set("state", py.NewObject().Set("state", "idle").Set("message", "").
+			Set("index", -1).Set("title", "").Set("queue", []any{}).Set("position", 0).Set("duration", 0))
+	}
+	if e := answer.Get("error"); py.Truthy(e) {
+		return errors.New(py.Str(e))
+	}
+	st := py.AsObject(answer.Get("state"))
+	if st == nil {
+		st = py.NewObject()
+	}
+	switch {
+	case cmd == "status" && asJSON:
+		fmt.Fprintln(c.stdout, py.Dumps(st, true))
+	case cmd == "status" || (cmd == "play" || cmd == "add") && c.onTerminal():
+		c.printStatus(st)
+	}
+	return nil
+}
+
+// endQuietly makes Ctrl-C an end like any other (exit 0), for a command that only listens. A
+// reader that has gone away is one too.
+func endQuietly() (undo func()) {
+	signals := make(chan os.Signal, 1)
+	signal.Notify(signals, syscall.SIGINT)
+	signal.Ignore(syscall.SIGPIPE) // the write fails instead
+	go func() {
+		if _, ok := <-signals; ok {
+			os.Exit(0)
+		}
+	}()
+	return func() { signal.Stop(signals); close(signals) }
+}
+
+func (c *command) onTerminal() bool {
+	f, ok := c.stdout.(*os.File)
+	if !ok {
+		return false
+	}
+	_, err := term.Get(f.Fd())
+	return err == nil
+}
+
+func anys(words []string) []any {
+	out := make([]any, len(words))
+	for i, w := range words {
+		out[i] = w
+	}
+	return out
+}
+
+// parse is what a command asks the service for.
+func (c *command) parse(cmd string, args []string) ([]any, *py.Object, error) {
+	opts := py.NewObject()
+	if cmd == "play" || cmd == "add" {
+		var err error
+		if args, err = c.parsePlay(cmd, args, opts); err != nil {
+			return nil, nil, err
+		}
+	} else {
+		n, known := map[string]int{"seek": 1, "jump": 1, "remove": 1, "move": 2, "pause": -1, "resume": -1, "toggle": -1, "next": -1,
+			"prev": -1, "restart": -1, "clear": -1, "stop": -1, "status": -1, "quit": -1, "resync": -1}[cmd]
+		if !known {
+			return nil, nil, fmt.Errorf("unknown command %s; see: cast --help", py.Repr(cmd))
+		}
+		if n >= 0 && len(args) != n {
+			return nil, nil, errors.New("usage: see cast --help")
+		}
+	}
+	if slices.Contains([]string{"play", "add", "resume", "toggle", "next", "prev", "jump", "restart"}, cmd) && !opts.Has("group") {
+		// The service may be casting to another TV: this command means this one (beam -t sets BEAM_TV)
+		name, host, err := tvTarget()
+		if tv := os.Getenv("BEAM_TV"); err != nil && tv != "" {
+			// With no address it would play on whichever TV the service has now
+			return nil, nil, fmt.Errorf("can't find the address of the TV %s%w", py.Repr(tv), err)
+		}
+		opts.Set("host", host).Set("tv", name)
+		if c.via(name) == "chromecast" {
+			opts.Set("via", "chromecast")
+		}
+	}
+	return anys(args), opts, nil
+}
+
+const wantsTVs = "--to takes the TVs' names, with commas between them: --to living,bedroom"
+
+func (c *command) parsePlay(cmd string, args []string, opts *py.Object) ([]string, error) {
+	var to *string
+	everyone := false
+	flags := map[string]bool{}
+	var targets []string
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		switch {
+		case a == "--to":
+			if i++; i == len(args) || strings.HasPrefix(args[i], "--") {
+				return nil, errors.New(wantsTVs)
+			}
+			to = &args[i]
+		case strings.HasPrefix(a, "--to="):
+			names := strings.TrimPrefix(a, "--to=")
+			to = &names
+		case a == "--all":
+			everyone = true
+		case strings.HasPrefix(a, "--"):
+			flags[a] = true
+		default:
+			targets = append(targets, a)
+		}
+	}
+	if to != nil && everyone {
+		return nil, errors.New("--to or --all, not both")
+	}
+	for _, f := range slices.Sorted(maps.Keys(flags)) {
+		if !slices.Contains([]string{"--folder", "--transcode", "--no-subs", "--library", "--stdin"}, f) {
+			return nil, fmt.Errorf("unknown option %s", f)
+		}
+	}
+	piped := len(targets) // those from here on came on stdin
+	if flags["--stdin"] { // one a line: kept off this command line and the service's
+		lines, err := py.StdinLines(c.stdin)
+		if err != nil {
+			return nil, err
+		}
+		for _, l := range lines {
+			// As they come: a path may end in a space. A link with spaces around it is still a link
+			if s := py.Strip(l); looksLikeURL(s) {
+				l = s
+			}
+			targets = append(targets, l)
+		}
+	}
+	if len(targets) == 0 {
+		return nil, fmt.Errorf("usage: cast %s <file|dir|url>...  (or --stdin: one a line on stdin)", cmd)
+	}
+	srcs, start, titles, err := c.expand(targets, piped, flags["--folder"], flags["--library"])
+	if err != nil {
+		return nil, err
+	}
+	opts.Set("transcode", flags["--transcode"]).Set("no_subs", flags["--no-subs"]).Set("start", start)
+	if len(titles.Keys) > 0 {
+		opts.Set("titles", titles)
+	}
+	if to == nil && !everyone {
+		return srcs, nil
+	}
+	switch {
+	case cmd == "add":
+		return nil, errors.New("a broadcast plays one video now; use: cast play <file|link> --to A,B (or --all)")
+	case len(srcs) != 1:
+		return nil, errors.New("a broadcast plays one video at a time")
+	case isLibrary(srcs[0]):
+		return nil, errors.New("a broadcast plays files and links; play a library item on one TV")
+	}
+	group, skipped, err := c.group(to)
+	if err != nil {
+		return nil, err
+	}
+	opts.Set("group", group).Set("skipped", skipped)
+	return srcs, nil
+}
+
+func isLibrary(src string) bool { return strings.HasPrefix(src, LibraryPrefix) }
+
+// looksLikeURL is whether cast takes a word for a link; IsURL refuses some of those later.
+func looksLikeURL(s string) bool { return urlRe.MatchString(s) }
+
+// expand makes files, folders, links and a library's videos into one list. With folder, the rest
+// of the file's folder goes in too, and start is where the file itself is. An error about a
+// target that came on stdin (from piped on) names its line: what's on it may hold a token.
+func (c *command) expand(targets []string, piped int, folder, library bool) (srcs []string, start int, titles *py.Object, err error) {
+	titles = py.NewObject()
+	for i, t := range targets {
+		what := t
+		if i >= piped {
+			what = fmt.Sprintf("line %d of stdin", i-piped+1)
+		}
+		if library || isLibrary(t) && !exists(t) {
+			if c.library == nil {
+				return nil, 0, nil, errors.New("this cast can't play from a media library")
+			}
+			found, err := c.library.Describe(context.Background(), []string{t}, folder)
+			if err != nil {
+				text := strings.ReplaceAll(strings.ReplaceAll(err.Error(), py.Repr(t), what), t, what)
+				return nil, 0, nil, errors.New(text)
+			}
+			for _, v := range found {
+				titles.Set(v.Src, v.Title)
+				srcs = append(srcs, v.Src)
+			}
+			continue
+		}
+		if looksLikeURL(t) {
+			srcs = append(srcs, t)
+			continue
+		}
+		p, err := filepath.Abs(py.ExpandUser(t))
+		if err != nil {
+			return nil, 0, nil, err
+		}
+		st, err := os.Stat(p)
+		switch {
+		case err == nil && st.IsDir():
+			found := FolderVideos(p)
+			if len(found) == 0 {
+				return nil, 0, nil, fmt.Errorf("no videos in %s", what)
+			}
+			srcs = append(srcs, found...)
+		case err == nil && st.Mode().IsRegular():
+			if folder {
+				found := FolderVideos(filepath.Dir(p))
+				if at := slices.Index(found, p); at >= 0 {
+					start = len(srcs) + at
+					srcs = append(srcs, found...)
+					continue
+				}
+			}
+			srcs = append(srcs, p)
+		default:
+			return nil, 0, nil, fmt.Errorf("no such file: %s", what)
+		}
+	}
+	if len(srcs) == 0 {
+		return nil, 0, nil, errors.New("nothing to play")
+	}
+	return srcs, start, titles, nil
+}
+
+func exists(path string) bool { _, err := os.Stat(path); return err == nil }
+
+// noTV is why a TV's address can't be told, to say after "can't find ... TV".
+type noTV string
+
+// Error has beam's own words, which say what to do (what to install, or to set up).
+func (e noTV) Error() string {
+	if e == "" {
+		return "; is it on? (`beam tvs` lists them)"
+	}
+	return ": " + string(e)
+}
+
+// tvTarget is the TV this command means, by its name, and its address. They're settled
+// together, so that a later `beam use` can't change which TV this one wakes.
+func tvTarget() (name, host string, err error) {
+	name = os.Getenv("BEAM_TV") // a name that isn't set up: beam says so when it's used
+	if tv := tvLine(""); tv != nil {
+		name = tv.Value("name")
+	}
+	host, err = tvHost(name)
+	return name, host, err
+}
+
+// tvHost is a TV's address: a Cast device's and an Android TV's is in its line, as nothing
+// looks for one; `beam tv host` tells any other's. An error is a noTV.
+func tvHost(name string) (string, error) {
+	if host := os.Getenv("CAST_HOST"); host != "" {
+		return host, nil
+	}
+	if tv := tvLine(name); tv != nil {
+		kind := tv.Value("kind")
+		if host := os.Getenv("ANDROIDTV_HOST"); kind == "androidtv" && host != "" {
+			return host, nil
+		}
+		if host := tv.Value("host"); (kind == "chromecast" || kind == "androidtv") && host != "" {
+			return host, nil
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "beam", "tv", "host")
+	cmd.WaitDelay = time.Second
+	cmd.Env = beamEnv(name)
+	var said bytes.Buffer
+	cmd.Stderr = &said
+	out, err := cmd.Output()
+	if ctx.Err() != nil {
+		return "", noTV("beam tv host took more than 15 s")
+	}
+	if cmd.Process == nil {
+		why := err.Error()
+		var errno syscall.Errno
+		if errors.Is(err, exec.ErrNotFound) {
+			errno = syscall.ENOENT
+		}
+		if errno != 0 || errors.As(err, &errno) {
+			why = py.Strerror(errno)
+		}
+		return "", noTV("can't run beam (" + why + ")")
+	}
+	if host := py.Strip(string(out)); host != "" {
+		return host, nil
+	}
+	var lines []string
+	for _, l := range strings.Split(said.String(), "\n") {
+		if py.Strip(l) != "" {
+			lines = append(lines, strings.TrimPrefix(l, "beam: "))
+		}
+	}
+	why := []rune(strings.Join(lines, "; "))
+	return "", noTV(why[:min(len(why), 800)])
+}
+
+// beamEnv is the environment for a run of beam that means this TV; nil with no name.
+func beamEnv(name string) []string {
+	if name == "" {
+		return nil
+	}
+	return append(os.Environ(), "BEAM_TV="+name)
+}
+
+// tvLine is a TV's line in the settings, or the current TV's; nil when there's none.
+func tvLine(name string) *config.Dict {
+	s, err := config.Settings()
+	if err != nil {
+		return nil
+	}
+	tv, err := config.ResolveTV(name, s)
+	if err != nil {
+		return nil
+	}
+	return tv
+}
+
+// via is how a TV is sent its videos: "chromecast" for a Google Cast device, and an Android or
+// Google TV whose line has cast= (Chromecast built-in); else "dlna".
+func (c *command) via(name string) string {
+	tv := tvLine(name)
+	if tv == nil {
+		return "dlna"
+	}
+	kind := tv.Value("kind")
+	wants := !slices.Contains([]string{"", "0", "no", "off", "false", "dlna"}, py.Lower(tv.Value("cast")))
+	if kind == "chromecast" || kind == "androidtv" && wants {
+		return "chromecast"
+	}
+	if name := tv.Value("name"); wants && !c.warned[name] {
+		if c.warned == nil {
+			c.warned = map[string]bool{}
+		}
+		c.warned[name] = true
+		if name == "" {
+			name = "the TV"
+		}
+		fmt.Fprintf(c.stderr, "cast: ignoring cast= on %s (%s): only an androidtv line takes it\n", name, kind)
+	}
+	return "dlna"
+}
+
+// group is a broadcast's TVs: those named in to (exactly, or by a start only one has), or all
+// there are. One that can't take a video is skipped, and said so.
+func (c *command) group(to *string) (members, skipped []any, err error) {
+	s, err := config.Settings()
+	if err != nil {
+		return nil, nil, err
+	}
+	names, known := config.TVs(s)
+	if len(names) == 0 {
+		return nil, nil, errors.New("no TVs are set up yet; run: beam setup")
+	}
+	if to != nil {
+		var words []string
+		for _, w := range strings.Split(*to, ",") {
+			if w = py.Strip(w); w != "" {
+				words = append(words, w)
+			}
+		}
+		if len(words) == 0 {
+			return nil, nil, errors.New(wantsTVs)
+		}
+		names = nil
+		for _, w := range words {
+			tv, err := config.ResolveTV(w, s)
+			if err != nil {
+				return nil, nil, err
+			}
+			if n := tv.Value("name"); !slices.Contains(names, n) {
+				names = append(names, n)
+			}
+		}
+	}
+	members, skipped = []any{}, []any{}
+	for _, name := range names {
+		kind, host, why := known[name].Value("kind"), known[name].Value("host"), ""
+		if kind == "" {
+			kind = "lg"
+		}
+		switch {
+		case kind == "cec":
+			why = "it's controlled over HDMI-CEC, which can't take a video"
+		case host == "":
+			why = "it has no address in the settings"
+		}
+		if why != "" {
+			skipped = append(skipped, py.NewObject().Set("name", name).Set("kind", kind).Set("why", why))
+			fmt.Fprintf(c.stderr, "cast: skipping %s: %s\n", name, why)
+			continue
+		}
+		members = append(members, py.NewObject().Set("name", name).Set("kind", kind).Set("host", host).Set("via", c.via(name)))
+	}
+	if len(members) == 0 {
+		return nil, nil, errors.New("none of those TVs can take a video")
+	}
+	return members, skipped, nil
+}
+
+// clock is 1:02:03, or 2:03.
+func clock(secs any) string {
+	s := int(number(secs))
+	if s >= 3600 {
+		return fmt.Sprintf("%d:%02d:%02d", s/3600, s/60%60, s%60)
+	}
+	return fmt.Sprintf("%d:%02d", s/60, s%60)
+}
+
+func (c *command) printStatus(st *py.Object) {
+	var b strings.Builder
+	defer func() { io.WriteString(c.stdout, b.String()) }()
+	queue, _ := st.Get("queue").([]any)
+	if len(queue) == 0 {
+		b.WriteString("nothing queued\n")
+		return
+	}
+	going := func(o *py.Object) bool { s := text(o.Get("state")); return s == "playing" || s == "paused" }
+	b.WriteString(text(st.Get("state")))
+	if going(st) && py.Truthy(st.Get("duration")) {
+		b.WriteString("  " + clock(st.Get("position")) + " / " + clock(st.Get("duration")))
+	}
+	if m := text(st.Get("message")); m != "" {
+		b.WriteString("  (" + m + ")")
+	}
+	b.WriteByte('\n')
+	group, _ := st.Get("group").([]any) // a broadcast: each TV
+	width := 0
+	for _, v := range group {
+		width = max(width, utf8.RuneCountInString(text(py.AsObject(v).Get("name"))))
+	}
+	for _, v := range group {
+		tv := py.AsObject(v)
+		name := text(tv.Get("name"))
+		b.WriteString("  " + name + strings.Repeat(" ", width-utf8.RuneCountInString(name)) + "  " + text(tv.Get("state")))
+		if going(tv) && text(tv.Get("mode")) != "tvapp" {
+			b.WriteString("  " + clock(tv.Get("position")))
+		}
+		if m := text(tv.Get("message")); m != "" {
+			b.WriteString("  (" + m + ")")
+		}
+		if name == text(st.Get("leader")) {
+			b.WriteString("  [leader]")
+		}
+		b.WriteByte('\n')
+	}
+	for i, v := range queue {
+		mark := " "
+		if float64(i) == number(st.Get("index")) {
+			mark = "▶"
+		}
+		fmt.Fprintf(&b, "%s %2d. %s\n", mark, i+1, text(py.AsObject(v).Get("title")))
+	}
+}
+
+// localVideos is what `beam videos` lists.
+func localVideos() ([]any, error) {
+	r, err := run(context.Background(), 30*time.Second, "", "beam", "videos")
+	if err != nil {
+		return nil, err
+	}
+	v, err := py.LoadText([]byte(r.out))
+	rows, ok := v.([]any)
+	if r.out != "" && (err != nil || !ok) {
+		return nil, errors.New("beam videos didn't give a list")
+	}
+	return rows, nil
+}
+
+// videos lists this computer's videos with where each was stopped, as JSON.
+func (c *command) videos() error {
+	rows, err := localVideos()
+	if err != nil {
+		return err
+	}
+	if rows == nil {
+		rows = []any{}
+	}
+	positions := (&Positions{Path: filepath.Join(c.stateDir, "positions.json")}).read()
+	for _, row := range rows {
+		v := py.AsObject(row)
+		if v == nil {
+			return errors.New("beam videos didn't give a list")
+		}
+		path := text(v.Get("path"))
+		at, length := savedPlace(py.AsObject(positions.Get(path)))
+		v.Set("position", at).Set("duration", length)
+		thumb := thumbPath(path)
+		if !exists(thumb) {
+			thumb = ""
+		}
+		v.Set("thumb", thumb)
+	}
+	fmt.Fprintln(c.stdout, py.Dumps(rows, true))
+	return nil
+}
+
+// savedPlace is where to go on with a video (as Positions.Saved), and its length.
+func savedPlace(o *py.Object) (at, length int) {
+	pos, dur := number(o.Get("pos")), number(o.Get("dur"))
+	if pos >= resumeMin && (dur == 0 || pos < dur-resumeTail) {
+		at = int(pos)
+	}
+	return at, int(dur)
+}
+
+// thumbPath is where a video's picture is kept, by its path, size and time, so that another
+// video in its place gets another one. "" when the video isn't there.
+func thumbPath(path string) string {
+	st, err := os.Stat(path)
+	if err != nil {
+		return ""
+	}
+	sum := sha1.Sum(fmt.Appendf(nil, "%s\x00%d\x00%d", path, st.Size(), st.ModTime().UnixNano()))
+	base := os.Getenv("XDG_CACHE_HOME")
+	if base == "" {
+		base = py.ExpandUser("~/.cache")
+	}
+	return filepath.Join(base, "beam", "thumbs", hex.EncodeToString(sum[:])+".jpg")
+}
+
+// thumbs makes the pictures that are missing, and prints each video that has one as it goes: as
+// many as the window lists.
+func (c *command) thumbs() error {
+	if _, err := exec.LookPath("ffmpeg"); err != nil {
+		return nil
+	}
+	rows, err := localVideos()
+	if err != nil {
+		return err
+	}
+	signal.Ignore(syscall.SIGPIPE) // the window closed: the write fails, and that's all
+	for _, row := range rows[:min(len(rows), 500)] {
+		path := text(py.AsObject(row).Get("path"))
+		thumb := thumbPath(path)
+		if thumb == "" || !exists(thumb) && !makeThumb(path, thumb) {
+			continue
+		}
+		if _, err := fmt.Fprintln(c.stdout, py.Dumps(py.NewObject().Set("path", path).Set("thumb", thumb), true)); err != nil {
+			return nil
+		}
+	}
+	return nil
+}
+
+// makeThumb keeps the most typical of 60 frames a little way in (not a black one), 320 pixels wide.
+func makeThumb(path, thumb string) bool {
+	dir := filepath.Dir(thumb)
+	if os.MkdirAll(dir, 0o777) != nil {
+		return false
+	}
+	f, err := os.CreateTemp(dir, "tmp*.jpg") // one each, if two run at once
+	if err != nil {
+		return false
+	}
+	f.Close()
+	defer os.Remove(f.Name())
+	for _, at := range []string{"30", "3", "0"} {
+		os.Remove(f.Name())
+		if _, err := run(context.Background(), 30*time.Second, "", "nice", "-n", "19", "ffmpeg", "-nostdin", "-v", "error", "-y", "-ss", at,
+			"-i", path, "-frames:v", "1", "-vf", "thumbnail=60,scale=320:-2", "-q:v", "5", f.Name()); err != nil {
+			return false
+		}
+		if st, err := os.Stat(f.Name()); err == nil && st.Size() > 0 {
+			return os.Rename(f.Name(), thumb) == nil
+		}
+	}
+	return false
+}
