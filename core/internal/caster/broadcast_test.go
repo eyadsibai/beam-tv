@@ -1257,6 +1257,29 @@ func TestATVThatStopsReading(t *testing.T) {
 	}
 }
 
+// hangsUp is a TV that hangs up at once.
+type hangsUp struct{}
+
+func (hangsUp) Write([]byte) (int, error) { return 0, errHungUp }
+
+// One that no TV reads any more ends, after a while for one to come back.
+func TestAConversionNoTVReads(t *testing.T) {
+	s, _ := sharingOf(t, "head -c 8000000 /dev/zero", "a")
+	s.join, s.window, s.stuck = 0, 1<<20, 300*time.Millisecond
+	s.read(context.Background(), s.attach("a", func() {}), hangsUp{})
+	left := time.Now()
+	soon(t, "it to end", func() bool { return s.is(func() bool { return s.killed && s.buf == nil }) })
+	if took := time.Since(left); took < s.stuck {
+		t.Error("it ended without waiting:", took)
+	}
+	if s.attach("a", func() {}) != nil {
+		t.Error("one that comes back reads what ended")
+	}
+	if broke, all := s.end([]string{"a"}); broke || all {
+		t.Error(broke, all)
+	}
+}
+
 func TestAConversionThatBreaksOffForAll(t *testing.T) {
 	s, _ := sharingOf(t, "head -c 100000 /dev/zero; exit 1", "a")
 	if n := <-taking(s, "a"); n != 100000 {

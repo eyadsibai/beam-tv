@@ -13,6 +13,7 @@ import (
 // own pace: all of it from the start for a while, as TVs come a little apart and some fetch the
 // start twice; then what the slowest still has to read. ffmpeg waits while too much is held, so
 // a paused broadcast holds it too, and a TV that stops reading while the others wait is let go.
+// When no TV reads it any more, it ends: one that comes back then has a conversion of its own.
 type sharing struct {
 	convert *Conversion
 	at      float64
@@ -33,6 +34,7 @@ type sharing struct {
 	finished map[string]bool // and those that read it to its end
 	alone    map[string]bool // those that came after its start had gone, with a conversion of their own
 	started  time.Time
+	unread   time.Time          // since when no TV has been reading it
 	cancel   context.CancelFunc // ends ffmpeg
 	done     bool
 	failed   bool // ffmpeg didn't get to the end of the video
@@ -139,7 +141,13 @@ func (s *sharing) room() {
 		if head-slowest < s.window {
 			return
 		}
-		// Full. One that has stopped reading, while another has read it all and waits, is let go
+		// Full. With no TV left to read it, after a while for one to come back, it ends
+		if len(s.readers) == 0 && !s.paused && !holding && time.Since(s.unread) > s.stuck {
+			s.log("INFO", "no TV in the broadcast reads the stream any more; ending its conversion")
+			s.retire()
+			continue
+		}
+		// One that has stopped reading, while another has read it all and waits, is let go
 		waits := slices.ContainsFunc(s.readers, func(r *reader) bool { return r.pos == head })
 		if i := slices.IndexFunc(s.readers, func(r *reader) bool { return r.pos == slowest }); waits && !s.paused && !holding &&
 			time.Since(s.readers[i].last) > s.stuck {
@@ -159,7 +167,9 @@ func (s *sharing) read(ctx context.Context, r *reader, to io.Writer) {
 	defer func() {
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		s.readers = slices.DeleteFunc(s.readers, func(x *reader) bool { return x == r })
+		if s.readers = slices.DeleteFunc(s.readers, func(x *reader) bool { return x == r }); len(s.readers) == 0 {
+			s.unread = time.Now()
+		}
 		s.changed.Broadcast()
 	}()
 	chunk := make([]byte, 1<<16)
@@ -194,7 +204,7 @@ func (s *sharing) read(ctx context.Context, r *reader, to io.Writer) {
 func (s *sharing) pause(paused bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.paused = paused
+	s.paused, s.unread = paused, time.Now()
 	for _, r := range s.readers {
 		r.last = time.Now()
 	}
@@ -205,6 +215,11 @@ func (s *sharing) pause(paused bool) {
 func (s *sharing) kill() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.retire()
+}
+
+// retire ends it, for good. The lock is held.
+func (s *sharing) retire() {
 	s.killed, s.done = true, true
 	if s.cancel != nil {
 		s.cancel()
