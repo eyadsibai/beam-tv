@@ -359,7 +359,8 @@ Removed at once, not kept as aliases (decided: Beam is early, few users depend o
   - it checks the Developer Mode session with LG: `screensetup.py` looked for `beam-core` where only `beam doctor` told it, so it always said there was none;
   - a SIGTERM, or the terminal closing, while the screen is on for the test turns it off again, as Ctrl-C did. It ends by the signal, where Ctrl-C was exit code 130;
   - no proxy is ever asked to reach Sunshine, and names it gets from Sunshine (the paired clients, the pairings that wait) and its errors are shown without control characters;
-  - a certificate file with more than Sunshine's certificate in it (a chain) is read: its first one is Sunshine's.
+  - a certificate file with more than Sunshine's certificate in it (a chain) is read: its first one is Sunshine's;
+  - a signal at the password prompt (Ctrl-C, a SIGTERM, the terminal closing) leaves the terminal showing what's typed again: `screensetup.py` left it hidden after a SIGTERM or a SIGHUP.
 
 Each step is a PR. Main keeps working throughout, because the Python `beam` handles whatever Go doesn't do yet.
 

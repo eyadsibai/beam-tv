@@ -1,6 +1,6 @@
 """Runs a command on a terminal of its own and types the answers to what it asks:
 
-  python3 on_a_terminal.py '[["Which TV?", "2"], ...]' COMMAND...
+  python3 on_a_terminal.py [--echo-to FILE] '[["Which TV?", "2"], ...]' COMMAND...
 
 Each answer goes in once the text before it has shown (since the last answer), with Enter. It
 can also be a key alone ("\\x03" is Ctrl-C, "\\x04" the end of input), or an object:
@@ -11,7 +11,8 @@ can also be a key alone ("\\x03" is Ctrl-C, "\\x04" the end of input), or an obj
   {"get": URL, "key": "code"}   what that key of the JSON at URL has, once there's something
                                 (the code a simulated TV shows)
 Prints everything the terminal showed and exits as the command did (128 and the signal that
-ended it). A question that never comes ends the command after 60 s, and says which one it was
+ended it). With --echo-to, FILE then says whether the terminal shows what's typed ("on" or
+"off") once the command has ended: one that hid it for a password must have put it back. A question that never comes ends the command after 60 s, and says which one it was
 (exit 97).
 """
 import contextlib
@@ -21,6 +22,7 @@ import pty
 import select
 import signal
 import sys
+import termios
 import time
 import urllib.request
 
@@ -82,7 +84,15 @@ def give(answer, pid, fd):
     return b""
 
 
-def main(answers, argv):
+def echo(fd):
+    """Whether the terminal shows what's typed (Linux answers for the far end at this one)."""
+    try:
+        return "on" if termios.tcgetattr(fd)[3] & termios.ECHO else "off"
+    except termios.error as e:
+        return f"unknown ({e})"
+
+
+def main(answers, argv, echo_to=None):
     pid, fd = pty.fork()
     if pid == 0:
         for s in (signal.SIGINT, signal.SIGQUIT, signal.SIGHUP, signal.SIGTERM):
@@ -109,6 +119,9 @@ def main(answers, argv):
             break
         time.sleep(0.02)
     code = os.waitstatus_to_exitcode(ended[1])
+    if echo_to:
+        with open(echo_to, "w") as f:
+            f.write(echo(fd))
     sys.stdout.buffer.write(shown.replace(b"\r\n", b"\n"))
     if answers:
         print(f"on_a_terminal.py: it never asked {answers[0][0]!r}", file=sys.stderr)
@@ -117,4 +130,8 @@ def main(answers, argv):
 
 
 if __name__ == "__main__":
-    sys.exit(main(json.loads(sys.argv[1]), sys.argv[2:]))
+    args = sys.argv[1:]
+    echo_to = None
+    if args[:1] == ["--echo-to"]:
+        echo_to, args = args[1], args[2:]
+    sys.exit(main(json.loads(args[0]), args[1:], echo_to))

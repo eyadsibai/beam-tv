@@ -121,10 +121,14 @@ esac''')
         return HEAD + "".join({**lines, **instead}.values())
 
     def typed(self, answers, *args, env=None):
-        """beam screen <args> on a terminal, with each question's answer."""
-        p = subprocess.run([sys.executable, ON_A_TERMINAL, json.dumps(answers), *self.home.argv("beam", "screen", *args)],
+        """beam screen <args> on a terminal, with each question's answer. p.echo: whether the terminal shows
+        what's typed once it has ended."""
+        echo = self.home.root / "echo"
+        p = subprocess.run([sys.executable, ON_A_TERMINAL, "--echo-to", str(echo), json.dumps(answers),
+                            *self.home.argv("beam", "screen", *args)],
                            capture_output=True, text=True, env=self.home.full_env(env), timeout=90, cwd=self.home.root, check=False)
         self.assertNotEqual(p.returncode, 97, p.stderr + p.stdout)
+        p.echo = echo.read_text()
         return p
 
     def fed(self, lines, *args, env=None):
@@ -391,7 +395,16 @@ class Pairs(SetupCase):
         self.assertEqual(p.returncode, 0, p.stdout)
         self.assertIn(f"  username: {USER}\n  password: \n", p.stdout)
         self.assertNotIn(PASSWORD, p.stdout)
+        self.assertIn(f"type the PIN shown on the TV: {PIN}\n", p.stdout)   # what's typed shows again
         self.assertTrue(p.stdout.endswith(PAIRED))
+        self.assertEqual(p.echo, "on")
+
+    def test_a_signal_at_the_password_puts_the_terminal_back(self):
+        for answer, code in (("\x03", 130), ({"signal": signal.SIGTERM}, 128 + signal.SIGTERM)):
+            with self.subTest(answer=answer):
+                p = self.typed([["  username: ", USER], ["  password: ", answer]], "pair")
+                self.assertEqual((p.returncode, p.echo), (code, "on"), p.stdout)
+                self.assertEqual(self.sun.pins(), [])
 
     def test_an_older_sunshine(self):
         self.sun.lists, self.sun.boost = False, True   # no list of what waits, and "true" for true
