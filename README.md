@@ -227,22 +227,6 @@ beam setup
 
 To update: `git pull && ./install.sh`; the caster's background service picks up the new version by itself. More in [Installing Beam](docs/install.md#installsh).
 
-### Coming from `lgtv`
-
-The `lgtv` command is gone: every LG command is now `beam tv <command>`, with the same arguments and output (`lgtv vol 20` is `beam tv vol 20`), and most are `beam <command>` too. Settings, pairing keys and `LGTV_HOST` are unchanged. The full table is in [Using Beam](docs/using-beam.md#coming-from-lgtv).
-
-### Coming from `samsungtv`
-
-`samsungtv` is gone in the same way: every Samsung command is now `beam tv <command>` (`samsungtv app netflix` is `beam tv app netflix`), and most are `beam <command>` too. Your TV stays paired, and its settings and `SAMSUNGTV_HOST` are unchanged. [What replaces each command](docs/using-beam.md#coming-from-samsungtv).
-
-### Coming from `cectv`
-
-`cectv`, for a TV over HDMI-CEC, is gone too: `cectv <command>` is now `beam tv <command>`, and `cectv find` is `beam adapters` ([the table](docs/using-beam.md#coming-from-cectv)).
-
-### Coming from `androidtv`
-
-`androidtv` is gone in the same way: every Android TV command is now `beam tv <command>` (`androidtv adb setup` is `beam tv adb setup`), and most are `beam <command>` too. Your TV stays paired, and its settings, network debugging and `ANDROIDTV_HOST` are unchanged. (With two Android TVs, Beam may ask you to pair one of them again, once: the old command could save one TV's MAC address on the other's line.) [What replaces each command](docs/using-beam.md#coming-from-androidtv).
-
 ## Learn more
 
 - **[AI agents](docs/using-beam.md#from-an-ai-agent)**: a skill and an MCP server for Claude Desktop, Cursor and VS Code
