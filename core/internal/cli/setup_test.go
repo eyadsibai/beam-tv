@@ -162,6 +162,24 @@ func TestSetupOfASlowAndroidTV(t *testing.T) {
 	}
 }
 
+// A TV of another kind at a saved one's address isn't that one: without a terminal to ask on it
+// gets a name of its own. The next time, that's the one it's known by.
+func TestSetupOfAnotherTVAtTheAddress(t *testing.T) {
+	const old = "BEAM_TV=den\nBEAM_TV_den='lg 127.0.0.9 mac=02:00:00:00:00:09 speaker=kit'\n"
+	tv := discover.Device{IP: "127.0.0.9", Kind: "samsung", Name: "TV"}
+	setupBox(t, old, tv)
+	// Nobody answers there, so it isn't paired
+	if code, _, errs, _, _ := runBeam(t, "setup"); code != 1 || !strings.Contains(errs, "setting up TV (127.0.0.9) as samsung\n") || configNow(t) != old {
+		t.Errorf("exit %d\n%s\n%s", code, errs, configNow(t))
+	}
+	s := config.ParseSettings(old + "BEAM_TV_samsung='samsung 127.0.0.9'\n")
+	for kind, want := range map[string]string{"samsung": "samsung", "lg": "den", "androidtv": "den"} {
+		if got := namesOf(s)(discover.Device{IP: "127.0.0.9", Kind: kind}); got != want {
+			t.Errorf("%s is %s", kind, got)
+		}
+	}
+}
+
 func TestFreshName(t *testing.T) {
 	for _, c := range []struct {
 		text, want string
@@ -249,7 +267,6 @@ func TestUndoable(t *testing.T) {
 func TestPutBack(t *testing.T) {
 	was := restoreTime
 	t.Cleanup(func() { restoreTime = was })
-	setupBox(t, "BEAM_TV_den='lg 192.0.2.40'\n")
 	never := make(chan error)
 	for _, c := range []struct {
 		restore func() error
@@ -269,7 +286,7 @@ func TestPutBack(t *testing.T) {
 			restoreTime = 20 * time.Millisecond
 		}
 		errs := &strings.Builder{}
-		(&beam{stderr: errs}).putBack(c.restore, "den", c.isNew)
+		(&beam{stderr: errs}).putBack(c.restore, "den", "192.0.2.40", c.isNew)
 		if errs.String() != c.says {
 			t.Errorf("%q", errs)
 		}

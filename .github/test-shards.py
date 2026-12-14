@@ -35,7 +35,6 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # test modules then rarely conflict here. Linux's are main run 49053882370's (test_beam_discover, _logs and _settings: run
 # 49110723421's, with the tests added since; _scenes, _setup and _status: on a developer's computer)
 UNIT_LINUX = {
-    "contract.test_beam_cec": 96,
     "contract.test_beam_chromecast": 89,
     "contract.test_beam_discover": 190,
     "contract.test_beam_lg": 88,
@@ -120,7 +119,6 @@ UNIT_MACOS = {
 }
 CONTRACT_GO_MACOS = {
     "test_beam_androidtv": 530,
-    "test_beam_cec": 17,
     "test_beam_chromecast": 98,
     "test_beam_lg": 111,
     "test_beam_lg_apps": 49,

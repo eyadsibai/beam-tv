@@ -42,6 +42,28 @@ func TestAddTV(t *testing.T) {
 	}
 }
 
+// What was saved stays with a TV that's the same one, as far as can be told.
+func TestNewTVOverAnother(t *testing.T) {
+	for _, c := range []struct{ old, kind, want string }{
+		{"lg", "lg", "lg 192.0.2.9 mac=aa adb=1 speaker=kit"},
+		{"dlna", "samsung", "samsung 192.0.2.9 mac=aa adb=1 speaker=kit"},
+		{"chromecast", "androidtv", "androidtv 192.0.2.9 mac=aa adb=1 speaker=kit"},
+		{"lg", "dlna", "dlna 192.0.2.9 mac=aa adb=1 speaker=kit"},
+		{"lg", "samsung", "samsung 192.0.2.9 speaker=kit"},
+		{"androidtv", "lg", "lg 192.0.2.9 speaker=kit"},
+	} {
+		s := ParseSettings("BEAM_TV_den='" + c.old + " 192.0.2.9 mac=aa adb=1 speaker=kit'\n")
+		if got := FormatTV(NewTV(s, "den", c.kind, "192.0.2.9")); got != c.want {
+			t.Errorf("%s to %s: %s", c.old, c.kind, got)
+		}
+	}
+	// Written by hand with no kind, it's an LG
+	s := ParseSettings("BEAM_TV_den='host=192.0.2.9 mac=aa'\n")
+	if got := FormatTV(NewTV(s, "den", "samsung", "192.0.2.9")); got != "samsung 192.0.2.9" {
+		t.Error(got)
+	}
+}
+
 // A TV that isn't paired in the end leaves the settings and its keys as they were.
 func TestRestore(t *testing.T) {
 	const box, den = "BEAM_TV=box\nBEAM_TV_box=\"dlna 192.0.2.4\"\n", "# the bedroom's\nBEAM_TV_den='lg 192.0.2.8 mac=aa speaker=kit'   # new\n"
@@ -56,11 +78,14 @@ func TestRestore(t *testing.T) {
 		{"another TV", box, func(*testing.T) {}, box},
 		{"no current TV", den, func(*testing.T) {}, den},
 		{"set up before", den + box, func(*testing.T) {}, den + box},
-		{"made the current one", box + den, func(t *testing.T) { use(t, "den") }, box + den},
+		{"new, and made the current one meanwhile", box, func(t *testing.T) { use(t, "den") }, box},
+		{"the first, and made the current one meanwhile", den, func(t *testing.T) { use(t, "den") }, den},
+		{"made the current one meanwhile, not by setup", box + den, func(t *testing.T) { use(t, "den") },
+			strings.Replace(box, "BEAM_TV=box", "BEAM_TV=den", 1) + den},
 		{"its mac learned", box + den, func(t *testing.T) { SaveTVMAC("lg", "192.0.2.9", "02:00:00:00:00:01") }, box + den},
 		{"nothing changed but a speaker saved meanwhile", box, func(t *testing.T) { speaker(t) }, box + "BEAM_SPEAKER_kit='heos 192.0.2.7'\n"},
 		{"a speaker saved meanwhile, and it's the current one", den + box, func(t *testing.T) { speaker(t); use(t, "den") },
-			den + box + "BEAM_SPEAKER_kit='heos 192.0.2.7'\n"},
+			den + strings.Replace(box, "BEAM_TV=box", "BEAM_TV=den", 1) + "BEAM_SPEAKER_kit='heos 192.0.2.7'\n"},
 		{"another picked meanwhile", "BEAM_TV_box=\"dlna 192.0.2.4\"\n", func(t *testing.T) { use(t, "box") }, "BEAM_TV_box=\"dlna 192.0.2.4\"\nBEAM_TV=box\n"},
 		{"only a shell reads it", "if true; then\n  " + box + "fi\n", func(*testing.T) {}, "if true; then\n  " + box + "fi\n"},
 	} {

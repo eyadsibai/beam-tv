@@ -448,7 +448,7 @@ class TheShellsConfig(GoTestCase):
                     if p.returncode:
                         # Only where the bash beam stops as well, or a change would do harm
                         self.assertEqual(after, before, p)
-                        self.assertNotEqual(p.stderr, b"")
+                        self.assertNotEqual(p.stderr, b"", p)
                         if not want.returncode:
                             self.assertIn(args[0], REFUSED.get(name, ()), p)
                         continue

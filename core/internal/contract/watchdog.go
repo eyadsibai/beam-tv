@@ -1,0 +1,152 @@
+//go:build linux || darwin
+
+package contract
+
+import (
+	"bufio"
+	"bytes"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+)
+
+// The watchdog: what a run starts must not outlive it, even when it's killed outright
+// (SIGKILL, go test's timeout). It's a process in a session of its own, holding the other
+// end of a pipe. When the pipe closes, which is when the run ends however it ends, it kills
+// what the run left and removes the run's folder.
+//
+// What the run left is told by its HOME, which is in the run's folder; so it finds what
+// went off to a session of its own too, and never anything else of yours. macOS doesn't
+// show another process's environment, so there the run tells it each group it starts ("+",
+// with when its leader started, so that a later process with that number isn't taken for
+// it), and each whose leader has ended ("-"). So macOS has a limit: what outlives its
+// group's leader, or went off to a session of its own, isn't found, here or at a test's end.
+const watchdogName = "beam-contract-watchdog"
+
+type watchdog struct {
+	mu   sync.Mutex
+	pipe io.WriteCloser
+	cmd  *exec.Cmd
+}
+
+func startWatchdog(root string) (*watchdog, error) {
+	cmd := exec.Command(run.self)
+	cmd.Args = []string{watchdogName, root}
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	pipe, err := cmd.StdinPipe()
+	if err != nil {
+		return nil, err
+	}
+	return &watchdog{pipe: pipe, cmd: cmd}, cmd.Start()
+}
+
+func (w *watchdog) tell(format string, args ...any) {
+	if runtime.GOOS == "linux" {
+		return
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	fmt.Fprintf(w.pipe, format+"\n", args...)
+}
+
+func (w *watchdog) started(pid int) {
+	if runtime.GOOS != "linux" {
+		if since := startTime(pid); since != "" {
+			w.tell("+ %d %s", pid, since)
+		}
+	}
+}
+
+func (w *watchdog) stopped(pid int) { w.tell("- %d", pid) }
+
+// end has it clean up now, and waits for it.
+func (w *watchdog) end() {
+	w.pipe.Close()
+	w.cmd.Wait()
+}
+
+// watch is the watchdog's process.
+func watch(root string, pipe io.Reader) {
+	groups := map[int]string{}
+	for lines := bufio.NewScanner(pipe); lines.Scan(); {
+		var sign string
+		var pid int
+		// A line that isn't one (cut short, as the run was killed) is passed over
+		if n, _ := fmt.Sscan(lines.Text(), &sign, &pid); n != 2 {
+			continue
+		}
+		if sign == "-" {
+			delete(groups, pid)
+		} else if f := strings.SplitN(lines.Text(), " ", 3); len(f) == 3 {
+			groups[pid] = f[2]
+		}
+	}
+	for pid, since := range groups {
+		if startTime(pid) == since {
+			syscall.Kill(-pid, syscall.SIGKILL)
+		}
+	}
+	stopAll(root, 0)
+	os.RemoveAll(root)
+}
+
+// startTime is when pid started, "" if it isn't running (macOS).
+func startTime(pid int) string {
+	out, _ := exec.Command("/bin/ps", "-o", "lstart=", "-p", strconv.Itoa(pid)).Output()
+	return strings.TrimSpace(string(out))
+}
+
+// stopAll kills the processes whose HOME is dir, or a folder in it, that don't end by
+// themselves within grace. It returns their command lines. (Linux: see above.)
+func stopAll(dir string, grace time.Duration) (killed []string) {
+	wait(grace, func() bool { return len(homed(dir)) == 0 })
+	for range 10 { // again: one may have started another as it was killed
+		left := homed(dir)
+		if len(left) == 0 {
+			break
+		}
+		for _, pid := range left {
+			// Found first, then looked at again: the signal is for this very process (a pidfd),
+			// whoever has its number later
+			p, err := os.FindProcess(pid)
+			if err != nil || !homeIn(pid, dir) {
+				continue
+			}
+			line, _ := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", pid))
+			if p.Kill() == nil {
+				killed = append(killed, fmt.Sprintf("%s (pid %d)", bytes.ReplaceAll(bytes.Trim(line, "\x00"), []byte{0}, []byte(" ")), pid))
+			}
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	return killed
+}
+
+// homed are the processes whose HOME is dir or in it.
+func homed(dir string) (pids []int) {
+	procs, _ := filepath.Glob("/proc/[0-9]*")
+	for _, p := range procs {
+		if pid, err := strconv.Atoi(filepath.Base(p)); err == nil && pid != os.Getpid() && homeIn(pid, dir) {
+			pids = append(pids, pid)
+		}
+	}
+	return pids
+}
+
+func homeIn(pid int, dir string) bool {
+	env, _ := os.ReadFile(fmt.Sprintf("/proc/%d/environ", pid)) // a zombie's is empty
+	for _, kv := range bytes.Split(env, []byte{0}) {
+		if home, ok := bytes.CutPrefix(kv, []byte("HOME=")); ok {
+			return string(home) == dir || bytes.HasPrefix(home, []byte(dir+"/"))
+		}
+	}
+	return false
+}
