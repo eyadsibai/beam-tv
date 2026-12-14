@@ -2,11 +2,11 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -17,6 +17,7 @@ import (
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
 	"github.com/eyadsibai/beam-tv/core/internal/screen"
+	"github.com/eyadsibai/beam-tv/core/internal/screensetup"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 )
 
@@ -39,9 +40,6 @@ func (b *beam) screenOn(ctx context.Context, words []string, tv *config.Dict) in
 	args := words[1:]
 	if words[0] == "headless" {
 		args = append([]string{"headless"}, args...)
-	}
-	if screen.Elsewhere(args) && screenHere() { // setup and pair: the bash beam runs them (until #216's D3)
-		return b.declined()
 	}
 	return b.screen(ctx, args, tv, func(name string) string { return os.Getenv(name) })
 }
@@ -105,9 +103,27 @@ func (b *beam) screen(ctx context.Context, args []string, tv *config.Dict, setti
 	if err != nil {
 		return b.screenDie(1, "tv-screen", err)
 	}
-	if screen.Elsewhere(args) {
-		return b.screenSetup(args[0])
+	if guided(args) {
+		return b.screenSetup(ctx, args[0], dir, tv, setting)
 	}
+	code, sig := b.runScreen(ctx, args, dir, tv, setting)
+	return b.endedBy(sig, code)
+}
+
+// endedBy is code, unless it's a signal that ended the command.
+func (b *beam) endedBy(sig syscall.Signal, code int) int {
+	if sig == syscall.SIGQUIT { // (ending by it would have Go print where it was)
+		b.logErr = "stopped by a signal"
+		return 128 + int(sig)
+	} else if sig != 0 {
+		return b.stoppedBy(sig)
+	}
+	return code
+}
+
+// runScreen is screen for what internal/screen does, with dir its runtime folder: its exit
+// code, and the signal that ended it, if one did.
+func (b *beam) runScreen(ctx context.Context, args []string, dir string, tv *config.Dict, setting func(string) string) (int, syscall.Signal) {
 	s := &screen.Screen{
 		Hypr: &screen.Hyprctl{}, Units: screen.Systemd{}, Sun: screen.SunshineUnit{}, Sound: screen.Pactl{},
 		TV: b.screenTV(tv), Web: screen.OpenPage,
@@ -123,24 +139,101 @@ func (b *beam) screen(ctx context.Context, args []string, tv *config.Dict, setti
 	s.Pace, _ = strconv.ParseFloat(os.Getenv("BEAM_TEST_SCREEN_PACE"), 64) // the tests' waits are shorter
 	ctx, caught := untilAnySignal(ctx, s.Nudged)
 	code := s.Run(ctx, args)
-	if sig := caught(); sig == syscall.SIGQUIT { // (ending by it would have Go print where it was)
-		b.logErr = "stopped by a signal"
-		return 128 + int(sig)
-	} else if sig != 0 {
-		return b.stoppedBy(sig)
-	}
 	b.logErr = s.Reason
-	return code
+	return code, caught()
 }
 
-// screenSetup becomes the guided setup, or the pairing from the terminal (screensetup.py).
-func (b *beam) screenSetup(what string) int {
-	path, err := exec.LookPath("python3")
-	if err == nil {
-		script := filepath.Join((&command{beam: b}).share(), "screensetup.py")
-		err = syscall.Exec(path, []string{"python3", "-B", script, what}, os.Environ())
+// guided says whether it's the guided setup, or pairing from the terminal (and not Sunshine's
+// own page: pair --web).
+func guided(args []string) bool {
+	return len(args) == 1 && (args[0] == "setup" || args[0] == "pair") || len(args) > 1 && args[0] == "pair" && args[1] == ""
+}
+
+// screenSetup is beam screen setup, or beam screen pair (internal/screensetup).
+func (b *beam) screenSetup(ctx context.Context, what, dir string, tv *config.Dict, setting func(string) string) int {
+	if what == "pair" {
+		if why := b.cantPair(tv); why != "" {
+			b.logErr = why
+			fmt.Fprintln(b.stderr, "beam screen: "+why)
+			return 1
+		}
 	}
-	return b.screenDie(127, "tv-screen", fmt.Errorf("can't run python3: %v", err))
+	ctx, caught := untilAnySignal(ctx, func() {})
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
+	var inner syscall.Signal // one that ended beam screen on or off
+	share := (&command{beam: b}).share()
+	if real, err := filepath.EvalSymlinks(share); err == nil {
+		share = real
+	}
+	s := &screensetup.Setup{
+		TV: tv, Sunshine: filepath.Join(filepath.Dir(config.ConfigDir()), "sunshine"),
+		Units: filepath.Join(share, "..", "..", "..", "examples", "systemd"), // in a checkout
+		In:    os.Stdin, Out: b.stdout, DevMode: b.devModeStatus, Apps: b.appIDs,
+		Screen: func(ctx context.Context, word string) bool {
+			if word == "off" {
+				ctx = context.WithoutCancel(ctx)
+			}
+			code, sig := b.runScreen(ctx, []string{word}, dir, tv, setting)
+			if sig != 0 {
+				inner = sig
+				stop()
+			}
+			return code == 0
+		},
+	}
+	do := s.Guide
+	if what == "pair" {
+		do = s.Pair
+	}
+	ok, err := do(ctx)
+	sig := caught()
+	if sig == 0 {
+		sig = inner
+	}
+	if sig != 0 {
+		fmt.Fprintln(b.stderr)
+		return b.endedBy(sig, 1)
+	}
+	switch {
+	case errors.Is(err, screensetup.ErrNoAnswer):
+		fmt.Fprintln(b.stderr)
+		return 130
+	case err != nil:
+		fmt.Fprintf(b.stderr, "beam screen pair: %v\n", err)
+		b.logErr = screensetup.Logged(err)
+		return 1
+	case !ok:
+		return 1
+	}
+	return 0
+}
+
+// cantPair is why this TV can't be paired, "" when it can.
+func (b *beam) cantPair(tv *config.Dict) string {
+	if tv == nil {
+		return "no TV set up yet; run: beam setup"
+	}
+	if kind := tv.Value("kind"); kind != "lg" && kind != "androidtv" {
+		return tv.Value("name") + " is a " + kind + " TV; the wireless screen needs an LG or Android TV " +
+			"(pick one: beam -t <tv> screen pair)"
+	}
+	return ""
+}
+
+// appIDs are the ids of the TV's apps (beam tv apps --json), or what that said when it failed.
+func (b *beam) appIDs(ctx context.Context, tv *config.Dict) (ids []string, said string, ok bool) {
+	said, ok = b.tvSays(ctx, tv, func(c *command) int { return c.tvApps(ctx, []string{"--json"}) })
+	var apps []struct{ ID string }
+	for _, line := range strings.Split(said, "\n") { // (what it has to say of the TV is in there too)
+		if ok && strings.HasPrefix(line, "[") && json.Unmarshal([]byte(line), &apps) == nil {
+			for _, a := range apps {
+				ids = append(ids, a.ID)
+			}
+			return ids, said, true
+		}
+	}
+	return nil, said, false
 }
 
 // screenTV is the TV's end of it, nil for a TV Beam can't wake or open Moonlight on. (None
