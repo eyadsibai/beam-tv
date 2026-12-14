@@ -354,6 +354,20 @@ func TestStoppingWhileOneIsHandedTheVideo(t *testing.T) {
 	}
 }
 
+// One that waits, as the broadcast is paused, has nothing to stop: it may be on something else.
+func TestStoppingWhileOneWaits(t *testing.T) {
+	w, to := newWall(t, "a dlna", "b dlna")
+	w.tvs["b"].late = make(chan bool)
+	w.do("play", to, w.film("a.mp4"))
+	w.states("a playing", "b connecting")
+	w.do("pause", nil)
+	w.tvs["b"].late <- true
+	w.until("it to wait", func() bool { return text(w.row("b").Get("message")) == "Waiting: the broadcast is paused" })
+	w.do("stop", nil)
+	w.states("a stopped", "b stopped")
+	w.told("b")
+}
+
 func TestPausingWhileOneIsGettingReady(t *testing.T) {
 	for _, film := range []string{"a.mp4", "old.mp4"} {
 		w, to := newWall(t, "a dlna", "b dlna", "c dlna")

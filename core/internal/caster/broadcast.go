@@ -447,7 +447,7 @@ func (g *broadcast) seekTo(to float64, stays *member) {
 		}
 	}
 	for _, m := range g.members {
-		m.jump = m.handed && m != stays && !ended(m.state)
+		m.jump = m != stays // one that hasn't got the video forgets it, and starts there
 	}
 	g.mu.Unlock()
 	g.wait(g.caughtUp)
