@@ -344,6 +344,19 @@ jobs:
         run: |
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           sudo sysctl -w net.ipv4.ip_local_reserved_ports=47984,47989,47990,48010
+      - name: Dev tool versions
+        id: tools
+        run: awk -F'==' '/^[a-z]/ { split($2, v, " "); k = $1; gsub("-", "_", k); print k "=" v[1] }' requirements-dev.txt | tee -a "$GITHUB_OUTPUT"
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: ${{ steps.tools.outputs.uv }}
+      # The media keys' contract tests (internal/contract/mpris) give each test a session bus of
+      # its own, and run beam mpris, still Python, with uv: with no network, so its library is
+      # fetched here first
+      - name: dbus-daemon, and the media keys' Python library
+        run: |
+          command -v dbus-daemon >/dev/null || .github/apt-install.sh --no-install-recommends dbus-daemon
+          uv sync -q --script .local/share/beam/mpris.py
       - name: go test
         working-directory: core
         # -race: some tests (the YouTube lounge's lock) catch their bug only with it; ~15 s more
@@ -355,12 +368,6 @@ jobs:
         run: BEAM_CONTRACT_STRICT=1 BEAM_TEST_OWN_NETWORK=1 BEAM_IMPL=python go test -v ./internal/contract/...
       # The simulated TVs in Go are held to what the Python ones said (testdata); here the Python
       # ones are played the same traffic again, while anything still uses them
-      - name: Dev tool versions
-        id: tools
-        run: awk -F'==' '/^[a-z]/ { split($2, v, " "); k = $1; gsub("-", "_", k); print k "=" v[1] }' requirements-dev.txt | tee -a "$GITHUB_OUTPUT"
-      - uses: astral-sh/setup-uv@v6
-        with:
-          version: ${{ steps.tools.outputs.uv }}
       - name: The Python simulators still say that
         working-directory: core
         env:
