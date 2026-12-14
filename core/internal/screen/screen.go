@@ -78,6 +78,9 @@ type Sunshine interface {
 	Installed() bool
 	Run(ctx context.Context, unit, conf string) error // in the background, as a service of that name
 	Listening(ctx context.Context) bool
+	// Busy says which of the ports it needs another program uses, "" when they're free. base
+	// is the port its settings name; the others are so far from it.
+	Busy(ctx context.Context, base int) string
 }
 
 // Sink is one of the sound server's outputs, and Stream something playing on one.
