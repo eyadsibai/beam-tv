@@ -41,7 +41,7 @@ func visit(ctx context.Context, link string) *Page {
 	if err != nil {
 		return p
 	}
-	if proxy, err := proxyFor(req); proxy != nil || err != nil {
+	if proxy, err := http.ProxyFromEnvironment(req); proxy != nil || err != nil {
 		return p // the proxy connects, and Beam never sees where to
 	}
 	u := req.URL
@@ -134,9 +134,12 @@ func onThisComputer(ip netip.Addr) bool {
 	return ip.IsLoopback() || ip.IsUnspecified() || eachOwn(func(own netip.Prefix) bool { return own.Addr() == ip })
 }
 
+// ownAddresses are this computer's (a var for the tests).
+var ownAddresses = net.InterfaceAddrs
+
 // eachOwn asks about each of this computer's addresses, until one is. They can't be told: any may be.
 func eachOwn(is func(netip.Prefix) bool) bool {
-	addrs, err := net.InterfaceAddrs()
+	addrs, err := ownAddresses()
 	return err != nil || slices.ContainsFunc(addrs, func(a net.Addr) bool {
 		n, ok := a.(*net.IPNet)
 		if !ok {
@@ -198,18 +201,6 @@ func guard(ctx context.Context, _, address string, _ syscall.RawConn) error {
 	}
 	s.kept.Store(&ip)
 	return errKept
-}
-
-// proxyFor is the proxy a request goes through, nil for none (a var for the tests: Go reads the
-// environment once).
-var proxyFor = http.ProxyFromEnvironment
-
-// stepProxy has a request go through the proxy its step was judged by.
-func stepProxy(r *http.Request) (*url.URL, error) {
-	if s, _ := r.Context().Value(stepKey{}).(*step); s != nil {
-		return s.proxy, nil
-	}
-	return nil, errKept
 }
 
 // Why a link's media wasn't fetched. The user is told where it led; the log isn't.

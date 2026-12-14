@@ -713,11 +713,14 @@ class Links(MediaCase):
     def test_secrets_stay_with_their_site(self):
         other = site(self, {"/film.mp4": ("video/mp4", b"elsewhere")})
         self.web.pages["/away"] = f"{other.url}/film.mp4?api_key={SECRET}&q=1"
-        url, = self.play_link("/away", http_headers={"Cookie": SECRET, "Authorization": SECRET, "User-Agent": "UA"})
         if ch.GO:   # another server on this computer isn't the link's own: nothing is asked of it
-            self.assertEqual(self.relay(url)[0], 403)
+            self.home.set_plan(link={"url": f"{self.web.url}/away", "vcodec": "avc1", "http_headers": {"Cookie": SECRET}})
+            self.ok("play", "--stdin", input=self.link + "\n")
+            self.until(state="error", message=lambda m: m.startswith("the link's video leads to 127.0.0.1, on this computer"))
             self.assertEqual(other.seen, [])
+            self.assertIn("the link's video leads to this computer or the home network", self.home.beam_text())
             return
+        url, = self.play_link("/away", http_headers={"Cookie": SECRET, "Authorization": SECRET, "User-Agent": "UA"})
         self.assertEqual(self.relay(url)[2], b"elsewhere")
         self.assertEqual(self.web.seen[0][2]["Cookie"], SECRET)
         (_, path, headers), = other.seen

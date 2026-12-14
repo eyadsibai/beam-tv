@@ -7,6 +7,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -65,6 +66,35 @@ func TestWhatIsAtHome(t *testing.T) {
 	}
 	if onThisComputer(netip.MustParseAddr("93.184.216.34")) {
 		t.Error("a web address is taken for this computer")
+	}
+}
+
+// This computer's public addresses, and its neighbours', are at home as much as private ones.
+func TestPublicAddressesAtHome(t *testing.T) {
+	defer func() { ownAddresses = net.InterfaceAddrs }()
+	var fail error
+	ownAddresses = func() (out []net.Addr, err error) {
+		for _, s := range []string{"2600:db8:1:2::10/64", "203.0.114.9/24", "9.9.9.9/8", "2a00::1/32", "::ffff:8.8.8.8/120"} {
+			ip, n, _ := net.ParseCIDR(s)
+			out = append(out, &net.IPNet{IP: ip, Mask: n.Mask})
+		}
+		return out, fail
+	}
+	for a, want := range map[string][2]bool{ // at home, and here
+		"2600:db8:1:2::10": {true, true}, "2600:db8:1:2:aa::1": {true, false}, "2600:db8:1:3::10": {false, false},
+		"203.0.114.9": {true, true}, "203.0.114.1": {true, false}, "203.0.115.9": {false, false}, "::ffff:203.0.114.1": {true, false},
+		"9.9.9.9": {true, true}, "9.1.1.1": {false, false}, "2a00::1": {true, true}, "2a00::2": {false, false}, // too wide to be a home's
+		"8.8.8.8": {true, true}, "8.8.8.1": {true, false}, "64:ff9b::203.0.114.1": {true, false},
+	} {
+		ip := netip.MustParseAddr(a)
+		if got := [2]bool{homeAddress(ip), onThisComputer(ip)}; got != want {
+			t.Errorf("%s: at home and here %v, want %v", a, got, want)
+		}
+	}
+	// When they can't be told, any address may be one
+	fail = errors.New("no addresses")
+	if !homeAddress(netip.MustParseAddr("1.1.1.1")) {
+		t.Error("the web, with no way to tell")
 	}
 }
 
@@ -215,6 +245,15 @@ func TestWhatIsKeptFromHome(t *testing.T) {
 				t.Errorf("log: %s", log())
 			}
 		})
+	}
+}
+
+// A request that nobody judged goes nowhere.
+func TestNoRequestWithoutAStep(t *testing.T) {
+	h := hosting(t, "127.0.0.1", "0", nil)
+	if resp, err := relayClient.Get(h.url); err == nil {
+		resp.Body.Close()
+		t.Error("it was sent")
 	}
 }
 

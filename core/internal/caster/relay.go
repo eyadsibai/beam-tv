@@ -41,7 +41,7 @@ type relay struct {
 	url     string
 	headers []header
 	homes   []*url.URL // its own hosts: where the media is, and the page the user gave
-	page    *Page      // that page, when the media is on its host: it may be at home then
+	page    *Page      // that page: what's on its host may be at home
 	port    int
 	log     func(level, line string)
 	why     *Error // why its media wasn't fetched, the first time it wasn't
@@ -64,7 +64,7 @@ type ref struct {
 
 func newRelay(key string, m Media, page *Page, port int) *relay {
 	r := &relay{key: key, url: m.URL, port: port, refs: map[string]*list.Element{}, ids: map[string]*list.Element{},
-		order: list.New(), limits: [3]int{refsKept, refsBytes, entriesMax}, log: func(string, string) {}}
+		order: list.New(), limits: [3]int{refsKept, refsBytes, entriesMax}, page: page, log: func(string, string) {}}
 	hosts := []string{m.URL}
 	if page != nil {
 		hosts = append(hosts, page.URL)
@@ -73,9 +73,6 @@ func newRelay(key string, m Media, page *Page, port int) *relay {
 		if home, err := url.Parse(u); err == nil && IsURL(u) {
 			r.homes = append(r.homes, home)
 		}
-	}
-	if len(r.homes) > 0 && page.owns(r.homes[0]) {
-		r.page = page
 	}
 	if m.Headers != nil {
 		for _, k := range m.Headers.Keys {
@@ -105,12 +102,12 @@ func mediaExt(url string) string {
 	return ext
 }
 
-// lookup is the address that /relay/<key>/<name> stands for, "" for none, and whether the page's
-// own host named it.
+// lookup is the address that /relay/<key>/<name> stands for, "" for none, and whether nobody but
+// the user's link and its own host had a part in it.
 func (r *relay) lookup(name string) (address string, own bool) {
 	n, _, _ := strings.Cut(name, ".")
 	if n == "v" {
-		return r.url, r.page != nil
+		return r.url, true
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -255,7 +252,6 @@ var relayClient = func() *http.Client {
 	c := urlopen.ClientBy(netdial.Dialer{Timeout: 30 * time.Second, ControlContext: guard})
 	c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	c.Transport.(*http.Transport).DisableCompression = true
-	c.Transport.(*http.Transport).Proxy = stepProxy
 	return c
 }()
 
@@ -266,15 +262,14 @@ func (e statusError) Error() string { return "HTTP " + strconv.Itoa(int(e)) }
 
 var errBadUpstream = statusError(http.StatusBadGateway)
 
-// fetched is an answer, and whether nobody but the page's own host had a part in it: what that
-// host names may be at home too, and another's may not.
+// fetched is an answer, and whether nobody but the page's own host had a part in it (own): what
+// that host names may be at home too, and another's may not.
 type fetched struct {
 	*http.Response
 	own bool
 }
 
-// fetch asks for an address, following its redirects, to the web only. own is whether the page's
-// own host named it. held is told of each header held back from a server that then refused.
+// fetch asks for an address, following its redirects, to the web only. own is lookup's. held is told of each header held back from a server that then refused.
 func (r *relay) fetch(ctx context.Context, method, address string, own bool, byteRange string, held func(name, host string)) (*fetched, error) {
 	home, last := true, ""
 	for range 11 {
@@ -290,7 +285,7 @@ func (r *relay) fetch(ctx context.Context, method, address string, own bool, byt
 		if own = own && r.page.owns(u); own {
 			s.home = r.page.home
 		}
-		if s.proxy, err = proxyFor(req); err != nil {
+		if s.proxy, err = http.ProxyFromEnvironment(req); err != nil {
 			return nil, errBadUpstream
 		}
 		if s.proxy != nil && !own && looksAtHome(u.Hostname()) {
