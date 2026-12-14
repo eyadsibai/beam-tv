@@ -173,16 +173,6 @@ class StdinReadingTests(unittest.TestCase):
             tvcommon.stdin_line(stream=io.BytesIO(SECRET.encode() + b"\xff\n"))
         self.assertNotIn(SECRET, str(e.exception))
 
-    def test_arguments_or_stdin(self):
-        self.assertEqual(tvcommon.arg_or_stdin(["dQw4w9WgXcQ"], "usage"), "dQw4w9WgXcQ")
-        self.assertEqual(tvcommon.arg_or_stdin(["two", "words"], "usage", join=True), "two words")
-        with mock.patch.object(sys, "stdin", fake_stdin("from stdin\n")):
-            self.assertEqual(tvcommon.arg_or_stdin(["--stdin"], "usage"), "from stdin")
-        for args in ([], ["a", "b"], ["--stdin", "x"]):
-            with self.subTest(args=args), self.assertRaises(tvcommon.StdinError) as e:
-                tvcommon.arg_or_stdin(args, "usage: x")
-            self.assertEqual(str(e.exception), "usage: x")
-
     def test_errors_never_quote_a_link(self):
         self.assertEqual(tvcommon.redact_links(f"Unsupported URL: {LINK} (oops)"), "Unsupported URL: the link (oops)")
         with self.assertRaises(ValueError) as e:

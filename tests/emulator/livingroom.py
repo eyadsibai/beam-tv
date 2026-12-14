@@ -75,8 +75,8 @@ def need(ip):
 
 
 def load_tool(name):
-    """One of Beam's Python tools (dlna, cast) as a module. dlna's command is a sh script
-    that runs beam-core or the Python one in share/beam, which is the module."""
+    """One of Beam's Python tools (dlna, cast) as a module. dlna is the one
+    in share/beam that cast uses: its command is beam-core's."""
     path = BIN.parent / "share" / "beam" / "dlna.py" if name == "dlna" else BIN / name
     loader = SourceFileLoader(name, str(path))
     mod = module_from_spec(spec_from_loader(name, loader))

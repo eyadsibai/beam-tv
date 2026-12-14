@@ -1,44 +1,21 @@
-#!/usr/bin/env python3
-"""dlna — talk to any DLNA/UPnP TV (LG, Samsung, ...).
-
-  dlna cast <host> <file> [subs.srt]
-                               serve a local video file and play it on the TV; Ctrl-C stops.
-                               A subtitle file next to the video (same name, .srt) is found
-                               on its own. Prints "position <secs> <total>" while it plays
-                               and exits when the TV stops playing it.
-  dlna seek <host> <secs|H:MM:SS>  jump to a point in what the TV is playing
-  dlna state <host>            the TV's player state (PLAYING, STOPPED, ...); fails if it doesn't answer
-  dlna volume <host> [N]       show or set the volume (RenderingControl)
-  dlna mute <host> on|off
-
-The TV fetches the file from this machine on TCP port $DLNA_PORT (default 8765) and
-answers discovery on UDP to the same port, so a firewall must allow both:
-  sudo ufw allow from <tv-ip> to any port 8765      (or just: beam firewall)
-"""
-import glob
-import http.server
+"""What cast needs of DLNA/UPnP: finding a TV's player and speaking to it. (The dlna command is
+beam-core's: core/internal/dlna.)"""
 import ipaddress
-import mimetypes
 import os
 import re
-import signal
 import socket
 import sys
-import threading
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from xml.sax.saxutils import escape
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import tvcommon  # noqa: E402
 
 PORT = int(tvcommon.setting("DLNA_PORT", "8765"))
-FETCHED = threading.Event()  # set when the TV requests the file
 AVT = "urn:schemas-upnp-org:service:AVTransport:1"
-RC = "urn:schemas-upnp-org:service:RenderingControl:1"
 
 
 def die(msg):
@@ -182,170 +159,3 @@ def position(ctrl):
         return (re.search(f"<{tag}>([^<]*)</{tag}>", xml) or [None, ""])[1]
 
     return secs(get("RelTime")), secs(get("TrackDuration"))
-
-
-def find_subs(path):
-    """movie.mkv -> movie.srt, movie.en.srt, ... (the plain one first)."""
-    base = os.path.splitext(path)[0]
-    exact = base + ".srt"
-    if os.path.isfile(exact):
-        return exact
-    found = sorted(glob.glob(glob.escape(base) + ".*.srt"))
-    return found[0] if found else None
-
-
-def make_handler(path, mime, subs=None, subs_url=None, allowed=()):
-    """Serve the video (with Range support: TVs seek with Range requests) and its subtitles,
-    only to this machine and the addresses in allowed (the TV's, and ours)."""
-    clients = {"127.0.0.1", "::1", *allowed}
-
-    class H(http.server.BaseHTTPRequestHandler):
-        def log_message(self, *a):
-            pass
-
-        def _foreign(self):
-            if self.client_address[0] in clients:
-                return False
-            self.send_error(403)  # another machine on the LAN
-            return True
-
-        def _subs(self, body):
-            with open(subs, "rb") as f:
-                data = f.read()
-            tvcommon.serve_bytes(self, data, "text/srt", body=body)
-
-        def do_GET(self):
-            if self._foreign():
-                return
-            if subs and self.path.endswith(".srt"):
-                return self._subs(True)
-            FETCHED.set()
-            tvcommon.serve_range_file(self, path, mime, body=True, subs_url=subs_url)
-
-        def do_HEAD(self):
-            if self._foreign():
-                return
-            if subs and self.path.endswith(".srt"):
-                return self._subs(False)
-            tvcommon.serve_range_file(self, path, mime, body=False, subs_url=subs_url)
-
-    return H
-
-
-def interrupt(*_):
-    raise KeyboardInterrupt
-
-
-def cast(host, path, subs=None):
-    if not os.path.isfile(path):
-        die(f"no such file: {path}")
-    if subs and not os.path.isfile(subs):
-        die(f"no such subtitle file: {subs}")
-    path = os.path.abspath(path)
-    subs = subs or find_subs(path)
-    signal.signal(signal.SIGTERM, interrupt)  # the bar widget stops a cast with SIGTERM
-    mime = mimetypes.guess_type(path)[0] or "video/mp4"
-    my_ip = tvcommon.local_ip_for(host)
-    name = os.path.basename(path)
-    url = f"http://{my_ip}:{PORT}/{urllib.parse.quote(name)}"
-    subs_url = f"http://{my_ip}:{PORT}/subtitles.srt" if subs else None
-    try:
-        srv = http.server.ThreadingHTTPServer(
-            (my_ip, PORT), make_handler(path, mime, subs, subs_url, allowed=host_addresses(host) | {my_ip}))
-    except OSError as e:
-        die(f"can't listen on port {PORT}: {e}")
-    threading.Thread(target=srv.serve_forever, daemon=True).start()
-    didl = tvcommon.didl_video_metadata(name, url, mime, subs_url=subs_url)
-    ctrl = find_service(host, AVT)
-    soap(ctrl, AVT, "Stop", {"InstanceID": 0}, soft=True)  # clear a session left stuck by an earlier run
-    soap(ctrl, AVT, "SetAVTransportURI",
-         {"InstanceID": 0, "CurrentURI": escape(url), "CurrentURIMetaData": escape(didl)})
-    # LG holds the Play request ~30s while its player opens, then answers 500 and plays anyway,
-    # so don't wait on the reply; watch the transport state instead.
-    threading.Thread(target=soap, args=(ctrl, AVT, "Play", {"InstanceID": 0, "Speed": 1}),
-                     kwargs={"timeout": 60, "soft": True}, daemon=True).start()
-    print(f"casting {name}" + (f" with subtitles {os.path.basename(subs)}" if subs else "") + ". Ctrl-C to stop.",
-          flush=True)
-    tty = sys.stdout.isatty()
-    try:
-        playing = False
-        for _ in range(60):
-            if FETCHED.is_set() and transport_state(ctrl) == "PLAYING":
-                print("playing on the TV.", flush=True)
-                playing = True
-                break
-            time.sleep(1)
-        if not FETCHED.is_set():
-            print(f"\nThe TV hasn't fetched the file after 60s. The firewall is probably blocking it.\n"
-                  f"Fix it once with:  beam firewall   (or: sudo ufw allow from {host} to any port {PORT})\n"
-                  f"Still waiting; Ctrl-C to stop.", flush=True)
-        # Follow playback; once the TV has stopped (the video ended, or another app took over)
-        # for a few seconds in a row, we're done.
-        idle = 0
-        while True:
-            state = transport_state(ctrl)
-            if state in ("PLAYING", "PAUSED_PLAYBACK", "TRANSITIONING"):
-                playing, idle = True, 0
-                pos, total = position(ctrl)
-                if pos is not None:
-                    if tty:
-                        print(f"\r{hms(pos)} / {hms(total) if total else '?'}  {state.lower().replace('_playback', '')}  ",
-                              end="", flush=True)
-                    else:
-                        print(f"position {pos} {total or 0} {state}", flush=True)
-            elif playing and state in ("STOPPED", "NO_MEDIA_PRESENT"):
-                idle += 1
-                if idle >= 3:
-                    print("\nfinished." if tty else "finished.", flush=True)
-                    return
-            time.sleep(2)
-    except KeyboardInterrupt:
-        try:
-            soap(ctrl, AVT, "Stop", {"InstanceID": 0})
-        except SystemExit:
-            pass
-        print("\nstopped.")
-
-
-def seek(host, to):
-    t = secs(to)
-    if t is None:
-        die(f"can't read {to!r} as a time; use seconds or H:MM:SS")
-    soap(find_service(host, AVT), AVT, "Seek", {"InstanceID": 0, "Unit": "REL_TIME", "Target": hms(t)})
-
-
-def volume(host, level=None):
-    ctrl = find_service(host, RC)
-    if level is None:
-        xml = soap(ctrl, RC, "GetVolume", {"InstanceID": 0, "Channel": "Master"})
-        m = re.search(r"<CurrentVolume>(\d+)</CurrentVolume>", xml)
-        print(m.group(1) if m else "?")
-    else:
-        soap(ctrl, RC, "SetVolume", {"InstanceID": 0, "Channel": "Master",
-                                     "DesiredVolume": max(0, min(100, int(level)))})
-
-
-def mute(host, on):
-    soap(find_service(host, RC), RC, "SetMute",
-         {"InstanceID": 0, "Channel": "Master", "DesiredMute": 1 if on else 0})
-
-
-def main():
-    a = sys.argv[1:]
-    if len(a) in (3, 4) and a[0] == "cast":
-        cast(a[1], a[2], a[3] if len(a) == 4 else None)
-    elif len(a) == 2 and a[0] == "state":
-        print(transport_state(find_service(a[1], AVT)))
-    elif len(a) == 3 and a[0] == "seek":
-        seek(a[1], a[2])
-    elif a[:1] == ["volume"] and len(a) in (2, 3) and (len(a) == 2 or a[2].isdigit()):
-        volume(a[1], a[2] if len(a) == 3 else None)
-    elif len(a) == 3 and a[0] == "mute" and a[2] in ("on", "off"):
-        mute(a[1], a[2] == "on")
-    else:
-        print(__doc__.strip())
-        sys.exit(0 if a[:1] in (["-h"], ["--help"]) else 2)
-
-
-if __name__ == "__main__":
-    tvcommon.run_logged("dlna", main)
