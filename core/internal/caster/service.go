@@ -255,33 +255,35 @@ func (s *Service) listen() error {
 }
 
 // reachable says whether clients can get to this service, once it has made its socket again if
-// that was cleaned away, and has the lock again if that was. When it can't be, another service
-// has taken its place.
-func (s *Service) reachable() bool {
+// that was cleaned away, and has the lock again if that was. taken: another service has its
+// place. When it's neither, as with a runtime folder that went at a logout and that only the
+// system can make again, it may be better later.
+func (s *Service) reachable() (ok, taken bool) {
 	if now, err := os.Stat(lockIn(s.dir)); err != nil || !os.SameFile(now, s.lock) {
-		if os.MkdirAll(s.dir, 0o700) != nil {
-			return false
+		if dir, err := runtime.Dir("cast"); err != nil || dir != s.dir { // it makes the folder, if it may
+			return false, false
 		}
 		unlock, err := runtime.Lock(lockIn(s.dir), 0)
 		if err != nil {
-			return false
+			return false, errors.Is(err, runtime.ErrBusy)
 		}
 		s.unlock()
 		s.unlock = unlock
 		if s.lock, err = os.Stat(lockIn(s.dir)); err != nil {
-			return false
+			return false, false
 		}
 	}
 	now, err := os.Stat(s.socket())
 	if err == nil {
-		return os.SameFile(now, s.mine)
+		same := os.SameFile(now, s.mine)
+		return same, !same
 	}
 	if !errors.Is(err, os.ErrNotExist) || s.listen() != nil {
-		return false
+		return false, false
 	}
 	s.log.line("INFO", "its socket was gone; it made another")
 	go s.accept(s.listener)
-	return true
+	return true, false
 }
 
 func (s *Service) accept(l net.Listener) {
@@ -301,7 +303,7 @@ func (s *Service) accept(l net.Listener) {
 }
 
 func (s *Service) loop() {
-	idleSince, looked := time.Now(), time.Now()
+	idleSince, looked, taken := time.Now(), time.Now(), 0
 	started := idleSince
 	for {
 		select {
@@ -335,7 +337,14 @@ func (s *Service) loop() {
 		s.publish()
 		if active(s.last.Load().doing()) {
 			idleSince = time.Now()
-			if s.reachable() {
+			// A client that asks whether there's a service has the lock for a moment: look again.
+			// The video goes on while nobody else is here
+			if _, is := s.reachable(); !is {
+				taken = 0
+			} else {
+				taken++
+			}
+			if taken < 3 {
 				continue
 			}
 			s.log.line("INFO", "another service has taken its place; exiting")
@@ -365,11 +374,14 @@ func (s *Service) loop() {
 			s.end()
 			return
 		}
-		if _, err := os.Stat(s.socket()); err != nil || !s.reachable() {
-			s.log.line("INFO", "its socket is gone, so no client can reach it; exiting")
-			s.end()
-			return
+		if _, err := os.Stat(s.socket()); err == nil {
+			if ok, _ := s.reachable(); ok {
+				continue
+			}
 		}
+		s.log.line("INFO", "its socket is gone, so no client can reach it; exiting")
+		s.end()
+		return
 	}
 }
 
@@ -486,6 +498,9 @@ func (s *Service) serve(c net.Conn) {
 		select {
 		case r = <-reply:
 		case <-time.After(s.replyWait): // it's still at it: the client gets the state as it is
+			if s.ending.Load() {
+				return // it never will be
+			}
 		}
 		say(r.Set("state", s.last.Load().State))
 	}

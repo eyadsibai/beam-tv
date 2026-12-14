@@ -35,9 +35,17 @@ func (h *home) install() {
 		h.Fatal(err)
 	}
 	h.exe = h.path("bin/beam-core")
-	if err := os.WriteFile(h.exe, data, 0o755); err != nil {
+	if err := program(h.exe, data); err != nil {
 		h.Fatal(err)
 	}
+}
+
+// program writes one to run. A test beside this one that starts something meanwhile would give it
+// the open file, and the system runs no file that's open for writing.
+func program(path string, data []byte) error {
+	syscall.ForkLock.RLock()
+	defer syscall.ForkLock.RUnlock()
+	return os.WriteFile(path, data, 0o755)
 }
 
 // upgrade puts another build in its place, as a package does: a new file, under the same name.
@@ -45,7 +53,7 @@ func (h *home) upgrade() {
 	h.Helper()
 	data, err := os.ReadFile(h.exe)
 	if err == nil {
-		err = os.WriteFile(h.exe+".new", append(data, "upgraded"...), 0o755)
+		err = program(h.exe+".new", append(data, "upgraded"...))
 	}
 	if err == nil {
 		err = os.Rename(h.exe+".new", h.exe)

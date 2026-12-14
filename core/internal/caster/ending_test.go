@@ -323,6 +323,51 @@ func TestAWholeRuntimeFolderThatWasCleanedAway(t *testing.T) {
 	h.until("the old one to end", func() bool { return syscall.Kill(pid, 0) != nil })
 }
 
+// TestARuntimeFolderThatCantBeMadeAgain, as after a logout: the video goes on.
+func TestARuntimeFolderThatCantBeMadeAgain(t *testing.T) {
+	t.Parallel()
+	if os.Getuid() == 0 {
+		t.Skip("root can write anywhere")
+	}
+	h := newHome(t)
+	h.ok("", "play", h.path("a.mp4"))
+	pid, base := h.pid(), filepath.Dir(h.run)
+	if err := os.RemoveAll(h.run); err != nil {
+		t.Fatal(err)
+	}
+	os.Chmod(base, 0o500)
+	defer os.Chmod(base, 0o700)
+	time.Sleep(time.Second)
+	if syscall.Kill(pid, 0) != nil {
+		t.Fatal("it ended")
+	}
+	os.Chmod(base, 0o700)
+	h.until("its socket", func() bool { return h.pid() == pid })
+}
+
+// TestStatusWhileItEnds starts no other.
+func TestStatusWhileItEnds(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	h.env = append(h.env, "CASTER_TEST_END=1500")
+	h.ok("", "play", h.path("a.mp4"))
+	go h.command("quit").Run()
+	h.until("it to be ending", func() bool {
+		c := h.connect()
+		if c == nil {
+			return false
+		}
+		defer c.Close()
+		io.WriteString(c, "{\"cmd\": \"hello\"}\n")
+		n, _ := c.Read(make([]byte, 1))
+		return n == 0
+	})
+	h.ok("nothing queued\n", "status")
+	if pid := h.pid(); pid != 0 {
+		t.Error("there's another:", pid)
+	}
+}
+
 // TestAskingWhetherThereIsOne: clients that ask at once don't take each other for a service.
 func TestAskingWhetherThereIsOne(t *testing.T) {
 	t.Parallel()
