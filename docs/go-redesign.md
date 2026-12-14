@@ -377,7 +377,8 @@ Each step is a PR. Main keeps working throughout, because the Python `beam` hand
   - a `beam tv pipe` that stops reading keys (its 64 KiB fill up) holds up nothing: a line that waits 2 s for it fails, the pipe is closed, and the key goes as a command; meanwhile the status and the rest are answered, and TERM or Ctrl-C ends the server at once. `web.py` froze until a second Ctrl-C;
   - keys and text go to the TV pinned with `beam -t`, by its full name: `beam -t bed web` no longer takes the bedroom for another TV when the extension names it;
   - `beam web --help` and wrong options need no settings; a port that can't be one (70000, `BEAM_WEB_PORT=x`) says so, where it ended in a traceback, and so does 0;
-  - options are written out whole (`--port`, not `--po`), and the ones that the bash `beam` gave `web.py` (`--tv`, `--sonos`, never in its help) are gone: `beam -t bedroom web`.
+  - options are written out whole (`--port`, not `--po`), and the ones that the bash `beam` gave `web.py` (`--tv`, `--sonos`, never in its help) are gone: `beam -t bedroom web`;
+  - requests that `web.py` took otherwise, all of them refused now or harmless: a sign-in link whose key can't be read (`/?t=KEY;x`, `/?t=%zz`) counts as none, so a phone with the cookie gets the page, where `web.py` said the link was out of date; no `Host`, two, or one that's malformed, and two different `Content-Length`s, are 400, where `web.py` answered or took one; a negative, huge or non-numeric `Content-Length` is 400, not 413; a chunked body is read, to the same 8192 bytes, where `web.py` ignored it; JSON with a BOM, in UTF-16 or with `NaN` is bad JSON; half a surrogate pair in text is typed as U+FFFD, where `web.py` dropped the connection; a video id with a line break after it is refused, and so is `start` for a host that only looks like YouTube's to Unicode (`é.youtube.com`).
 
 ## The caster in Go
 
