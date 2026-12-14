@@ -55,7 +55,10 @@ const StdinMax = 1024 * 1024
 // StdinLines is tvcommon.stdin_lines: every line of r that isn't blank, as it is (links and
 // paths, one each). A line ends at LF, and a CR before it: a path may hold any other character.
 func StdinLines(r io.Reader) ([]string, error) {
-	data, _ := io.ReadAll(io.LimitReader(r, StdinMax+1))
+	data, err := io.ReadAll(io.LimitReader(r, StdinMax+1))
+	if err != nil { // half a list isn't what was asked
+		return nil, fmt.Errorf("can't read stdin: %w", err)
+	}
 	if len(data) > StdinMax {
 		return nil, fmt.Errorf("more than %d KB came on stdin", StdinMax/1024)
 	}

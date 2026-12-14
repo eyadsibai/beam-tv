@@ -493,11 +493,19 @@ func (s *Service) serve(c net.Conn) {
 			opts = py.NewObject()
 		}
 		reply := make(chan *py.Object, 1)
-		s.actions <- action{what: cmd, reply: reply, do: func() error { return s.player.Do(cmd, args, opts) }}
+		late := time.After(s.replyWait)
 		r := py.NewObject()
 		select {
+		case s.actions <- action{what: cmd, reply: reply, do: func() error { return s.player.Do(cmd, args, opts) }}:
+		case <-late: // nor is it done later, when its client has given up
+			if !s.ending.Load() {
+				say(r.Set("error", "the background service is busy; try again").Set("state", s.last.Load().State))
+			}
+			return
+		}
+		select {
 		case r = <-reply:
-		case <-time.After(s.replyWait): // it's still at it: the client gets the state as it is
+		case <-late: // it's still at it: the client gets the state as it is
 			if s.ending.Load() {
 				return // it never will be
 			}

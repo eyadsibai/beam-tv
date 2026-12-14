@@ -108,7 +108,11 @@ func within(t *testing.T, p player, change func(*Service)) (s *Service, dir stri
 	ended = make(chan error, 1)
 	started := make(chan struct{})
 	go func() { ended <- s.Run(func(*Service) player { close(started); return p }) }()
-	<-started
+	select {
+	case <-started:
+	case err := <-ended:
+		t.Fatal("the service didn't start: ", err)
+	}
 	t.Cleanup(func() { // it ends before its folder goes
 		s.stop()
 		select {
@@ -138,6 +142,37 @@ func (p *slow) Do(string, []any, *py.Object) error {
 	return nil
 }
 
+// TestACommandThereIsNoRoomFor: its client is told, and it isn't done later.
+func TestACommandThereIsNoRoomFor(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	p := &slow{pretend: pretend{state: "idle", index: -1}, let: make(chan struct{})}
+	s, dir, _ := within(t, p, func(s *Service) { s.replyWait = 100 * time.Millisecond })
+	p.s = s
+	var once sync.Once
+	let := func() { once.Do(func() { close(p.let) }) }
+	defer let()
+	done := make(chan bool, cap(s.actions)+1)
+	for range cap(s.actions) + 1 { // the player is at the first
+		s.actions <- action{what: "seek", do: func() error { p.Do("", nil, nil); done <- true; return nil }}
+	}
+	conn, err := connect(dir, 5*time.Second)
+	if conn == nil {
+		t.Fatal(err)
+	}
+	conn.SetDeadline(time.Now().Add(10 * time.Second))
+	o, err := ask(conn, request("seek", []any{"5"}, nil))
+	if err != nil || o.Get("error") != "the background service is busy; try again" || !o.Has("state") {
+		t.Error(o, err)
+	}
+	let()
+	for range cap(done) {
+		<-done
+	}
+	if n := len(s.actions); n != 0 {
+		t.Error("it's done after all:", n)
+	}
+}
+
 // TestThePlayerMayPost: from its own goroutine too, however many clients are waiting.
 func TestThePlayerMayPost(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
@@ -160,8 +195,11 @@ func TestThePlayerMayPost(t *testing.T) {
 			}
 		}()
 	}
-	for len(s.actions) < cap(s.actions) {
-		time.Sleep(time.Millisecond)
+	for end := time.Now().Add(10 * time.Second); len(s.actions) < cap(s.actions); time.Sleep(time.Millisecond) {
+		if time.Now().After(end) {
+			t.Error("the queue never filled")
+			break
+		}
 	}
 	close(p.let)
 	clients.Wait()

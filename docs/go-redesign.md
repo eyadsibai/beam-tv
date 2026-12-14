@@ -342,7 +342,7 @@ Phase 8's track C: what `cast` does moves to Go in five parts. Nothing uses the 
 | C4 | The background service and its client, then the player and the queue (two PRs) |
 | C5 | Several TVs at once; then the switch, a PR by itself that's easy to undo |
 
-The switch comes with a contract case for a Python service that's still running, and waits for a check on real TVs.
+The switch comes with a contract case for a Python service that's still running, and waits for a check on real TVs. The help stays `cast`'s word for word until then (a test compares them); then it should say that `status`, `stop`, `quit`, `videos` and `thumbs` start no service, where it says now that any command does.
 
 **Where C2 differs from `cast`.** ffmpeg's and yt-dlp's arguments are the Python's byte for byte, but for a start written `-ss 90.0` where `cast` wrote `90` in a broadcast (ffmpeg reads both the same). `oracle_test.go` compares them on 25,500 videos (codecs, pixel formats, sizes, frame rates, sound, containers, and every encoder), on links, a media library's videos and broadcasts, and keeps the Python's answers for when it's gone. After that, `BEAM_GOLDEN=write` stores Go's own, so a change made on purpose shows in the file's diff; the file says whose answers it holds. The differences:
 

@@ -139,7 +139,7 @@ func (c *command) run(args []string, play func(*Service, string) player) error {
 			// One started where the runtime folder is another, or whose socket was cleaned away,
 			// may well be playing
 			if n, err := port(); err == nil {
-				if h := portHolder(n); h.name == "cast" {
+				if h := portHolder("", n); h.name == "cast" {
 					return fmt.Errorf("can't reach the background service that's running (process %d), so it goes on as it is", h.pid)
 				}
 			}
