@@ -433,6 +433,19 @@ class Pairs(SetupCase):
         p = self.pair(USER, PASSWORD, PIN)
         self.assertTrue(p.stdout.endswith(PAIRED), p.stdout + p.stderr)
 
+    def test_sunshines_certificate_where_its_conf_says(self):
+        mine = self.home.sunshine_dir / "mine"
+        mine.mkdir(exist_ok=True)
+        shutil.copy(self.cert, mine / "cert.pem")
+        self.sunshine("cert = mine/cert.pem\n", cert=self.other_cert)   # the usual file is another's
+        p = self.pair(USER, PASSWORD, PIN)
+        self.assertTrue(p.stdout.endswith(PAIRED), p.stdout + p.stderr)
+
+    def test_it_waits_for_sunshine(self):
+        self.sun.late = 8   # its web API answers a while after it has started (after beam screen on is done)
+        p = self.pair(USER, PASSWORD, PIN)
+        self.assertTrue(p.stdout.endswith(PAIRED), p.stdout + p.stderr)
+
     def test_a_pin_that_isnt_one_is_asked_for_again(self):
         p = self.pair(USER, PASSWORD, "12", "abcd", "١٢٣٤", PIN)
         self.assertEqual(p.stdout.count("the PIN is the 4 digits Moonlight shows on the TV\n"), 3)

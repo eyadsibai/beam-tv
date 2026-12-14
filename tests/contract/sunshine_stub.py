@@ -50,6 +50,7 @@ class Sunshine:
         self.says = {}         # a path: (status, body, headers) it answers instead
         self.garbage = b""     # what it answers in place of HTTP
         self.slow = 0          # seconds before it answers a PIN
+        self.late = 0          # seconds from its start until its web API answers
         self.paired = lambda name: None
         self.requests = []     # (method, path, Authorization, body)
         self.cmdlines = []     # those of this user's processes during each request (Linux)
@@ -117,14 +118,16 @@ class Sunshine:
         self.thread.start()
 
     def follow(self, runs):
-        server = None
+        server = started = None
         while not self.over.wait(0.05):
-            if runs() and not server:
+            if not runs():
+                server = started = self.stop(server)
+            elif not started:
+                started = time.monotonic()
+            elif not server and time.monotonic() - started >= self.late:
                 server = self.start()
                 server.socket = self.tls.wrap_socket(server.socket, server_side=True, do_handshake_on_connect=False)
                 threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
-            elif server and not runs():
-                server = self.stop(server)
         self.stop(server)
 
     @staticmethod

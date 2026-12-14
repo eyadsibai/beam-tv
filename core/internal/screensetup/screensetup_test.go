@@ -175,3 +175,26 @@ func TestFails(t *testing.T) {
 		t.Errorf("fails %d, paired %q", s.fails(), s.now("paired"))
 	}
 }
+
+// Pairing is offered only once Hyprland and Moonlight are there: a Moonlight that's missing
+// comes first. One that couldn't be asked about may be there.
+func TestPairingWaitsForMoonlight(t *testing.T) {
+	for moonlight, wait := range map[doctor.Status]bool{doctor.Fail: true, doctor.Warn: false, doctor.OK: false} {
+		s := setupIn(t, "")
+		r, w, err := os.Pipe() // no terminal: the question would get no
+		if err != nil {
+			t.Fatal(err)
+		}
+		w.Close()
+		defer r.Close()
+		s.In = r
+		s.add(doctor.OK, "hyprland", "", "")
+		s.add(moonlight, "moonlight on the TV", "", "")
+		if err := s.offerToPair(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		if said := s.Out.(*bytes.Buffer).String(); strings.Contains(said, "(pair once the steps above are done)") != wait {
+			t.Errorf("moonlight %q: %q", moonlight, said)
+		}
+	}
+}
