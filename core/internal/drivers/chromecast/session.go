@@ -1,0 +1,83 @@
+package chromecast
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/castv2"
+)
+
+// Session is one connection to a Google Cast device, kept for as long as videos are sent to
+// it: what chromecast-pipe is to the Python cast, without the process.
+type Session struct {
+	Host, Name, Model string
+	caster            *caster
+	life              context.Context
+	end               context.CancelFunc
+}
+
+// Connect connects to the device at host. ctx is for the connecting only.
+func Connect(ctx context.Context, host string) (*Session, error) {
+	info := make(chan castv2.Info, 1)
+	asking, enough := context.WithCancel(ctx)
+	defer enough()
+	go func() {
+		i, _ := castv2.DeviceInfo(asking, host)
+		info <- i
+	}()
+	life, end := context.WithCancel(context.Background())
+	stop := context.AfterFunc(ctx, end) // given up on while connecting
+	l, err := connectLink(life, host)
+	if !stop() && err == nil {
+		l.close()
+		err = ctx.Err()
+	}
+	if err != nil {
+		end()
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return nil, errors.New("can't reach the Cast device at " + host)
+	}
+	who := <-info
+	if who.Model == "Unknown model name" {
+		who.Model = ""
+	}
+	return &Session{Host: host, Name: who.Name, Model: who.Model, caster: &caster{link: l, name: who.Name}, life: life, end: end}, nil
+}
+
+// Gone says whether the connection was lost, and couldn't be made again.
+func (s *Session) Gone() bool {
+	select {
+	case <-s.caster.link.kept:
+		return true
+	default:
+		return false
+	}
+}
+
+// Do does one of the pipe's requests (PipeMain has them): the fields of its answer. Requests
+// are made one at a time.
+func (s *Session) Do(wait time.Duration, req *py.Object) (*py.Object, error) {
+	if s.Gone() {
+		return nil, errors.New("lost the Cast device")
+	}
+	ctx, cancel := context.WithTimeout(s.life, wait)
+	defer cancel()
+	out, err := s.caster.do(ctx, req)
+	if err != nil && ctx.Err() != nil {
+		return nil, fmt.Errorf("the Cast device didn't answer %s in %vs", text(req.Get("cmd")), wait.Seconds())
+	}
+	return out, err
+}
+
+func text(v any) string { s, _ := v.(string); return s }
+
+// Close leaves the device.
+func (s *Session) Close() {
+	s.caster.link.close()
+	s.end()
+}

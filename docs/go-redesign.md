@@ -412,6 +412,21 @@ C3's cases: the same host, the page's host, a third host, a redirect from each t
 - A fault in Beam's own code is told to the client as `something went wrong in Beam; see: beam logs`, and the service goes on. `cast` gave Python's words for it.
 - A request that's JSON but no request (`[1]`, `args` that aren't a list) is a `bad request`; `cast` hung up.
 
+**The player and the queue** (C4's second part: `player.go`, `ready.go`, `tv.go`). The contract tests pass with them, but for playing on several TVs (C5), library videos (they wait for the adapter to `shared/library`) and the differences here. A video is got ready on a goroutine of its own, which a newer command ends; everything else happens on the service's, one thing at a time. Google Cast is spoken in the service's own process, so there's no `chromecast-pipe`. Where they differ from `cast`:
+
+- `jump two` says `can't read 'two' as a video's number; cast status lists them`, `clear` clears the duration too, and a command with something missing says so. `cast` gave Python's words.
+- A jump before the video plays is made once it does. `cast` sent it to the TV, which took it or not, and then jumped to where the video had been stopped before.
+- A jump in a video whose length isn't known goes where it's asked to, where `cast` went two seconds before.
+- After a pause or a resume the TV has four seconds to say so, as after a jump. With a slow TV `cast`'s status went back and forth.
+- `play`, and `remove` of the video that plays, remember where the old video was. `cast` did for `next`, `prev`, `jump`, `clear` and `stop` only.
+- A Cast device whose connection is lost and can't be made again counts as lost at once, not after half a minute.
+- `restart` starts over too when the video has to be converted to 1080p after all, or a YouTube link is streamed instead of opened in the app.
+- A video that has ended, failed or been stopped can't be fetched any more, by its TV either, and the service stops listening. `cast` served the last one until the next.
+- Playing something else forgets a link's addresses on the relay. `cast` kept the last eight links'.
+- The queue's file has the server a library's video is from, so one whose library's name means another server by then isn't played after a restart either.
+- A queue or a position that can't be written (a full disk) is logged once, and the video goes on.
+- A service that's told to end waits up to three seconds for ffprobe and yt-dlp, so it leaves none running.
+
 What the service asks of Beam's media libraries is in `library.go`, and of its player in `service.go` (`player`).
 
 **The riskiest behaviours**, as C1 found them:
