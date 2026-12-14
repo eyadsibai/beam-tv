@@ -119,8 +119,8 @@ func Run(args []string, o Options) int {
 	case <-signals:
 	case <-conn.Done():
 	}
+	b.name.close() // first: an update as it all ends gives the name up no more ("couldn't release")
 	b.stop()
-	b.name.close()
 	b.work.Wait() // what it ran is killed, and waited for (reapWait)
 	return 0
 }
@@ -175,15 +175,18 @@ func (b *bridge) update() {
 	v := decide(b.cast, b.tv, b.o.Kind, b.assumed, b.o.Speaker)
 	b.view, b.posAt = v, time.Now()
 	snap := b.snapshot()
-	changed := map[string]dbus.Variant{}
+	changed, said := map[string]dbus.Variant{}, map[string]string{}
 	for _, k := range changing {
-		said := fmt.Sprintf("%s %#v", snap[k].Sig, snap[k].Value)
-		if b.last[k] != said {
-			changed[k], b.last[k] = snap[k], said
+		said[k] = fmt.Sprintf("%s %#v", snap[k].Sig, snap[k].Value)
+		if b.last[k] != said[k] {
+			changed[k] = snap[k]
 		}
 	}
-	if len(changed) > 0 {
-		b.conn.Emit(objectPath, propsIface, "PropertiesChanged", "sa{sv}as", playerIface, changed, []string{})
+	// What's said is what was last sent: a change that couldn't be is sent with the next
+	if len(changed) > 0 && b.conn.Emit(objectPath, propsIface, "PropertiesChanged", "sa{sv}as", playerIface, changed, []string{}) == nil {
+		for k := range changed {
+			b.last[k] = said[k]
+		}
 	}
 	if v != nil && prev != nil && v.source == "cast" && prev.source == "cast" && v.track == prev.track &&
 		abs(v.position-expected) > 3_000_000 {
@@ -259,7 +262,7 @@ func (b *bridge) position() int64 {
 func (b *bridge) props(iface string) (map[string]dbus.Variant, bool) {
 	switch iface {
 	case rootIface:
-		identity := b.tv.name
+		identity := clean(b.tv.name)
 		if identity == "" {
 			identity = "Living room TV"
 		}
@@ -312,7 +315,7 @@ func (b *bridge) handle(m *dbus.Message) {
 	if m.Path != objectPath {
 		if strings.HasPrefix(objectPath, string(m.Path)+"/") || m.Path == "/" {
 			if m.Member == "Introspect" && (m.Interface == "" || m.Interface == "org.freedesktop.DBus.Introspectable") {
-				b.conn.Reply(m, "s", parentXML(string(m.Path)))
+				b.reply(m, "s", parentXML(string(m.Path)))
 				return
 			}
 		}
@@ -341,13 +344,13 @@ func (b *bridge) handle(m *dbus.Message) {
 		b.properties(m)
 		return
 	case "org.freedesktop.DBus.Introspectable":
-		b.conn.Reply(m, "s", introspection)
+		b.reply(m, "s", introspection)
 		return
 	case "org.freedesktop.DBus.Peer":
 		if m.Member == "GetMachineId" {
-			b.conn.Reply(m, "s", machineID())
+			b.reply(m, "s", machineID())
 		} else {
-			b.conn.Reply(m, "")
+			b.reply(m, "")
 		}
 		return
 	}
@@ -373,7 +376,19 @@ func (b *bridge) handle(m *dbus.Message) {
 	default:
 		b.act(m.Member)
 	}
-	b.conn.Reply(m, "")
+	b.reply(m, "")
+}
+
+// reply answers a call. An answer that can't be sent (one the bus wouldn't take) is an error
+// instead: never no answer, which a caller waits 25 s for.
+func (b *bridge) reply(m *dbus.Message, sig dbus.Signature, args ...any) {
+	if err := b.conn.Reply(m, sig, args...); err != nil {
+		select {
+		case <-b.conn.Done():
+		default:
+			b.conn.ReplyError(m, "org.freedesktop.DBus.Error.Failed", "beam mpris couldn't send its answer: "+clean(err.Error()))
+		}
+	}
 }
 
 func (b *bridge) properties(m *dbus.Message) {
@@ -386,14 +401,14 @@ func (b *bridge) properties(m *dbus.Message) {
 	}
 	switch m.Member {
 	case "GetAll":
-		b.conn.Reply(m, "a{sv}", all)
+		b.reply(m, "a{sv}", all)
 	case "Get":
 		v, ok := all[m.Body[1].(string)]
 		if !ok {
 			b.conn.ReplyError(m, errUnknownProperty, fmt.Sprintf("no property %s", m.Body[1]))
 			return
 		}
-		b.conn.Reply(m, "v", v)
+		b.reply(m, "v", v)
 	case "Set":
 		name, value := m.Body[1].(string), m.Body[2].(dbus.Variant)
 		if _, ok := all[name]; !ok {
@@ -415,7 +430,7 @@ func (b *bridge) properties(m *dbus.Message) {
 		if offered && !math.IsNaN(level) {
 			b.spawn(b.o.Beam, "vol", fmt.Sprint(int(math.RoundToEven(math.Max(0, math.Min(1, level))*100))))
 		}
-		b.conn.Reply(m, "")
+		b.reply(m, "")
 	}
 }
 
@@ -441,7 +456,7 @@ func (b *bridge) seek(offset int64) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.view != nil && b.view.canSeek {
-		b.spawn(b.o.Cast, "seek", fmt.Sprint(max(0, floorDiv(b.position()+offset, 1_000_000))))
+		b.spawn(b.o.Cast, "seek", fmt.Sprint(seekTo(b.position(), offset)))
 	}
 }
 
@@ -451,14 +466,6 @@ func (b *bridge) setPosition(track string, position int64) {
 	if v := b.view; v != nil && v.canSeek && track == v.track && position >= 0 && position <= v.length {
 		b.spawn(b.o.Cast, "seek", fmt.Sprint(position/1_000_000))
 	}
-}
-
-func floorDiv(a, n int64) int64 {
-	q := a / n
-	if a%n != 0 && a < 0 {
-		q--
-	}
-	return q
 }
 
 // poke has the TV asked soon (after settleWait), to see what a key or a cast's end did.

@@ -250,14 +250,43 @@ type field struct {
 
 // metadataFields are the Metadata entries for a view.
 func metadataFields(v *view) []field {
-	out := []field{{"mpris:trackid", "o", v.track}, {"xesam:title", "s", v.title}, {"xesam:artist", "as", []string{v.artist}}}
+	out := []field{{"mpris:trackid", "o", v.track}, {"xesam:title", "s", clean(v.title)},
+		{"xesam:artist", "as", []string{clean(v.artist)}}}
 	if v.length != 0 {
 		out = append(out, field{"mpris:length", "x", v.length})
 	}
 	if v.url != "" {
-		out = append(out, field{"xesam:url", "s", v.url})
+		out = append(out, field{"xesam:url", "s", clean(v.url)})
 	}
 	return out
+}
+
+// clean is words from outside (a video's title, what beam tv status says) as the bus takes a
+// string: UTF-8, with no NUL. A message with either is refused, and the player would answer
+// nothing (the Python's errors="replace" did the first).
+func clean(s string) string {
+	return strings.ReplaceAll(strings.ToValidUTF8(s, "\uFFFD"), "\x00", "")
+}
+
+// seekTo is the second a seek by offset (µs) from pos (µs) goes to, never before the start.
+// An offset near the ends of int64 doesn't wrap round: it goes as far as it can.
+func seekTo(pos, offset int64) int64 {
+	to := pos + offset
+	switch {
+	case offset > 0 && pos > math.MaxInt64-offset:
+		to = math.MaxInt64
+	case offset < 0 && pos < math.MinInt64-offset:
+		to = math.MinInt64
+	}
+	return max(0, floorDiv(to, 1_000_000))
+}
+
+func floorDiv(a, n int64) int64 {
+	q := a / n
+	if a%n != 0 && a < 0 {
+		q--
+	}
+	return q
 }
 
 // tvCommand is an MPRIS action's beam tv verb, and the playback status to assume after it.

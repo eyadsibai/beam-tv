@@ -2,11 +2,13 @@ package mpris
 
 import (
 	"errors"
+	"math"
 	"reflect"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 var tvNetflix = tvStatus{known: true, reachable: true, on: true, app: "netflix", name: "Living room", volume: 20, hasVolume: true}
@@ -385,5 +387,61 @@ func TestName_CloseDropsTheRetry(t *testing.T) {
 	nt.want(true)
 	if nt.requests != 1 {
 		t.Errorf("%d requests", nt.requests)
+	}
+}
+
+func TestClean(t *testing.T) {
+	for in, want := range map[string]string{"Night\x00Train": "NightTrain", "Caf\xe9": "Caf\uFFFD", "é ok": "é ok",
+		"\x00": ""} {
+		if got := clean(in); got != want {
+			t.Errorf("clean(%q) = %q, want %q", in, got, want)
+		}
+	}
+	// What beam tv status said, as it came, reaches the bus cleaned
+	st := parseTVStatus("tv: Den\xff\x00TV\napp: com.example.b\xe4d\x00\n", 0)
+	v := decide(nil, st, "lg", "Playing", false)
+	for _, f := range metadataFields(v) {
+		var words []string
+		switch value := f.value.(type) {
+		case string:
+			words = []string{value}
+		case []string:
+			words = value
+		}
+		for _, w := range words {
+			if !utf8.ValidString(w) || strings.Contains(w, "\x00") {
+				t.Errorf("%s: %q", f.key, w)
+			}
+		}
+	}
+}
+
+func TestSeekTo(t *testing.T) {
+	for _, c := range []struct{ pos, offset, want int64 }{
+		{60_000_000, 30_000_000, 90},
+		{60_000_000, -90_000_000, 0},
+		{60_000_000, -1, 59},
+		{60_000_000, math.MaxInt64, math.MaxInt64 / 1_000_000}, // not wrapped round to a negative, then 0
+		{60_000_000, math.MaxInt64 - 1, math.MaxInt64 / 1_000_000},
+		{60_000_000, math.MinInt64, 0},
+		{0, math.MinInt64, 0},
+	} {
+		if got := seekTo(c.pos, c.offset); got != c.want {
+			t.Errorf("seekTo(%d, %d) = %d, want %d", c.pos, c.offset, got, c.want)
+		}
+	}
+}
+
+// Once closed (beam mpris is ending), the name is neither asked for nor given up: giving it up
+// then fails ("couldn't release"), with the bus going too. Run closes it before it stops the rest.
+func TestName_NothingAfterClose(t *testing.T) {
+	nt := newNameTest(t)
+	nt.free = true
+	nt.want(true)
+	nt.n.close()
+	nt.want(false)
+	nt.want(true)
+	if nt.requests != 1 || nt.releases != 0 || len(nt.logged) > 0 {
+		t.Errorf("requests %d, releases %d, logged %q", nt.requests, nt.releases, nt.logged)
 	}
 }

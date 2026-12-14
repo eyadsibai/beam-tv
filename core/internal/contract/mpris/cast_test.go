@@ -3,12 +3,14 @@
 package mpris
 
 import (
+	"os"
 	"slices"
 	"strconv"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/eyadsibai/beam-tv/core/internal/shared/dbus"
 )
@@ -205,6 +207,30 @@ func TestCast_OpenUri(t *testing.T) {
 	if sent := d.castSent(); len(sent) > 0 {
 		t.Errorf("the caster's service was sent %q", sent)
 	}
+}
+
+// What a video says of itself reaches the bus cleaned: a NUL, or bytes that aren't UTF-8, would
+// make a message the bus refuses, and the player would answer nothing (a desktop's widget waits
+// for an answer).
+func TestCast_StrangeWords(t *testing.T) {
+	d := newDesk(t, dlnaTV)
+	d.startCaster(casting("playing", "title", "Night\x00Train"))
+	d.start()
+	d.waitShown("Playing")
+	if md := d.metadata(); md["xesam:title"] != "NightTrain" {
+		t.Errorf("title %q", md["xesam:title"])
+	}
+	// Bytes that aren't UTF-8, as they came in the caster's line
+	d.File("cast-state.json.new", "{\"state\": \"playing\", \"title\": \"Caf\xe9 \xff\", \"src\": \"/v/a.mkv\"}", 0o600)
+	must(t, os.Rename(d.caster+".new", d.caster))
+	d.Until("the new title", func() bool {
+		title, _ := d.metadata()["xesam:title"].(string)
+		return strings.HasPrefix(title, "Caf")
+	})
+	if title := d.metadata()["xesam:title"].(string); !utf8.ValidString(title) || strings.Contains(title, "\x00") {
+		t.Errorf("title %q", title)
+	}
+	d.all(playerIface) // answered
 }
 
 // Changes are signalled: what changed (PropertiesChanged), and a jump in the position (Seeked).
