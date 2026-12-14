@@ -2,21 +2,16 @@
 
 See conftest.py for how to run it. The tests share one pairing and run in file order.
 
-Every command is a top-level `beam` command (beam status, key, app, type, vol, mute, pipe,
-off, on: the ones the bash beam offers beam-core), as in the contract tests (tests/contract),
-run both ways:
+The TV's commands are beam-core's, which is beside beam either way ($BEAM_CORE, or built here),
+through a shim that logs each run. They're run both ways, as in the contract tests
+(tests/contract):
 
-  BEAM_IMPL=python (the default)  the bash beam alone (BEAM_NO_CORE=1), which runs androidtv
-  BEAM_IMPL=go                    the bash beam with beam-core beside it ($BEAM_CORE, or built
-                                  here), through a shim that logs each run: every command
-                                  checks beam-core was asked. Until beam-core has an androidtv
-                                  driver (Go core phase 5, #100) it hands them back to bash.
-
-Pairing is `beam tv pair`, which the bash beam keeps to itself.
+  BEAM_IMPL=go (the default)  the Go beam does each command: every one checks beam-core was asked
+  BEAM_IMPL=python            the bash beam keeps each command (BEAM_NO_CORE=1) and has beam-core do
+                              the TV's part (beam-core tv), as in a scene or with a speaker linked
 
 BEAM_EMULATOR_HOME keeps the scratch config (and so the pairing) in that folder between
-runs: CI pairs with the Python run, then drives the TV with the Go one on the same
-certificate, which is what proves the two share it.
+runs: CI pairs once, and the second run drives the TV on the same certificate.
 """
 import json
 import os
@@ -35,7 +30,7 @@ pytestmark = pytest.mark.emulator
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 BIN = ROOT / ".local" / "bin"
-IMPL = os.environ.get("BEAM_IMPL", "python")
+IMPL = os.environ.get("BEAM_IMPL", "go")
 if IMPL not in ("python", "go"):
     raise SystemExit(f"BEAM_IMPL must be python or go, not {IMPL!r}")
 EMULATOR = ROOT / "scripts" / "android-tv-emulator"
@@ -69,8 +64,8 @@ def wait_until(what, fn, timeout=20, every=0.5):
 
 @pytest.fixture(scope="session")
 def env():
-    """A scratch config with the emulator as the only TV, beam installed in a scratch folder (with
-    beam-core beside it for BEAM_IMPL=go), and the worktree's tools first on PATH."""
+    """A scratch config with the emulator as the only TV, beam installed in a scratch folder with
+    beam-core beside it, and the worktree's tools first on PATH."""
     keep = os.environ.get("BEAM_EMULATOR_HOME")
     base = pathlib.Path(keep) if keep else pathlib.Path(tempfile.mkdtemp(prefix="beam-emulator-"))
     line = subprocess.run([str(EMULATOR), "config"], capture_output=True, text=True, check=True).stdout.strip()
@@ -94,11 +89,10 @@ def env():
     beam = install / "bin" / "beam"
     shutil.copy2(BIN / "beam", beam)
     core_log = install / "beam-core-runs"
-    if IMPL == "go":
-        # a shim that notes each run (but --api, which beam asks on its own), then runs the real one
-        shim = install / "bin" / "beam-core"
-        shim.write_text(f'#!/bin/sh\n[ "$1" = --api ] || echo "$*" >> "{core_log}"\nexec "{beam_core(base)}" "$@"\n')
-        shim.chmod(0o755)
+    # a shim that notes each run (but --api, which beam asks on its own), then runs the real one
+    shim = install / "bin" / "beam-core"
+    shim.write_text(f'#!/bin/sh\n[ "$1" = --api ] || echo "$*" >> "{core_log}"\nexec "{beam_core(base)}" "$@"\n')
+    shim.chmod(0o755)
     e = {k: v for k, v in os.environ.items()
          if k not in ("BEAM_TV", "ANDROIDTV_HOST", "BEAM_SONOS", "CAST_HOST", "BEAM_NO_CORE")}
     e |= {"XDG_CONFIG_HOME": str(base / "config"), "XDG_STATE_HOME": str(base / "state"),
@@ -136,14 +130,16 @@ def core_runs(env):
 
 
 def asked_core(env, args):
-    """With BEAM_IMPL=go, beam-core ran for this command (whatever it then did with it)."""
-    if IMPL == "go":
-        assert core_runs(env), f"beam {' '.join(args)}: beam-core never ran"
+    """beam-core ran for this command: for all of it, or (BEAM_IMPL=python) for the TV's part alone."""
+    ran = core_runs(env)
+    assert ran, f"beam {' '.join(args)}: beam-core never ran"
+    if IMPL == "python":
+        assert all(r.split()[0] == "tv" for r in ran), f"beam {' '.join(args)}: beam-core ran as {ran}"
 
 
 def beam(env, *args, **kw):
-    """beam <args>, with the config's only TV the emulator at 127.0.0.1; with BEAM_IMPL=go, a
-    command the bash beam offers beam-core must reach it (core=False: one it keeps)."""
+    """beam <args>, with the config's only TV the emulator at 127.0.0.1, which must
+    have beam-core run (core=False: a command that's all bash's)."""
     core = kw.pop("core", True)
     only_the_emulator(env)
     pathlib.Path(env["BEAM_TEST_CORE_LOG"]).unlink(missing_ok=True)
@@ -283,7 +279,7 @@ def paired(env):
     only_the_emulator(env)
     p = Live([env["BEAM_BIN"], "tv", "pair"], env)
     try:
-        p.wait_for("code prompt", lambda o: "code:" in o, timeout=180)  # the first run fetches its libraries
+        p.wait_for("code prompt", lambda o: "code:" in o, timeout=60)
         code = run([str(EMULATOR), "pair-code", "30"], os.environ.copy(), timeout=60).stdout.strip()
         assert re.fullmatch(r"[0-9A-F]{6}", code), code
         p.send(code)

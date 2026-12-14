@@ -105,13 +105,12 @@ class Home(unittest.TestCase):
 class SetupTests(Home):
     def setUp(self):
         super().setUp()
-        self.tools = {"hyprctl", "sunshine", "beam", "androidtv", "systemctl", "tv-screen"}
+        self.tools = {"hyprctl", "sunshine", "beam", "systemctl", "tv-screen"}
         self.calls, self.ran, self.tool_rc = [], [], {}
         self.answers = {
             ("beam", "tv", "devmode", "status"): (0, "Developer Mode session: 900:00:00 remaining"),
             ("beam", "tv", "apps", "--json"): (0, json.dumps([{"id": "netflix", "name": "Netflix"},
                                                         {"id": "com.limelight.webos", "name": "Moonlight"}])),
-            ("androidtv", "apps", "--json"): (0, json.dumps([{"id": "com.limelight", "name": "Moonlight"}])),
             ("systemctl", "--user", "is-enabled", screensetup.RENEW_TIMER): (0, "enabled"),
             ("systemctl", "--user", "is-active", "-q", screensetup.RENEW_TIMER): (0, ""),
             ("systemctl", "--user", "start", screensetup.RENEW_TIMER): (0, ""),
@@ -268,14 +267,15 @@ class SetupTests(Home):
         self.assertIn("Google Play", c["moonlight on the TV"]["fix"])
         self.assertNotIn("renewal timer", c)
         self.assertNotIn("developer mode on bedroom", c)
-        self.assertFalse(any(a[0] == "androidtv" for a, _ in self.calls))
+        self.assertFalse(any(a[:3] == ("beam", "tv", "apps") for a, _ in self.calls))
 
     def test_android_with_network_debugging(self):
         (self.beam / "config").write_text(CONFIG.replace('"androidtv 192.0.2.11"', '"androidtv 192.0.2.11 adb=1"'))
         os.environ["BEAM_TV"] = "bedroom"
+        self.answers[("beam", "tv", "apps", "--json")] = (0, json.dumps([{"id": "com.limelight", "name": "Moonlight"}]))
         rc, c, _ = self.checks()
         self.assertEqual(c["moonlight on the TV"]["status"], "ok")
-        self.answers[("androidtv", "apps", "--json")] = (0, "[]")
+        self.answers[("beam", "tv", "apps", "--json")] = (0, "[]")
         rc, c, _ = self.checks()
         self.assertEqual(c["moonlight on the TV"]["status"], "fail")
         self.assertIn("Google Play", c["moonlight on the TV"]["fix"])
@@ -649,7 +649,7 @@ class PairTests(Home):
         stubs = pathlib.Path(self.tmp.name) / "bin"
         stubs.mkdir()
         log = pathlib.Path(self.tmp.name) / "argv.log"
-        for name in ("tv-screen", "sunshine", "beam", "androidtv", "systemctl"):
+        for name in ("tv-screen", "sunshine", "beam", "systemctl"):
             f = stubs / name
             f.write_text(f"#!/bin/sh\nprintf '%s\\n' \"$0 $*\" >> '{log}'\n")
             f.chmod(0o755)

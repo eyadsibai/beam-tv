@@ -5,7 +5,8 @@ part A1 (the library, B2) of Go core phase 8 (#103): what today's bash beam and 
 held for the Go beam that takes each command over.
 
   BEAM_IMPL=python (the default)  the bash beam with BEAM_NO_CORE=1, which runs tvcommon.py,
-                                  discover.py and library.py
+                                  and library.py, and beam-core discover for a search of the
+                                  network
   BEAM_IMPL=go                    the bash beam with beam-core beside it. What beam-core
                                   doesn't do yet (GO_HAS below, which each part of phase 8
                                   adds to) skips, saying so (not a failure, even under
@@ -46,7 +47,7 @@ STRICT = bool(os.environ.get("BEAM_CONTRACT_STRICT"))
 #   dispatch  scenes, the menu, and which command a line is: part A6
 #   library   library: part B2
 GO_PARTS = ("settings", "logs", "discover", "setup", "status", "dispatch", "library")
-GO_HAS = {"settings", "logs"}
+GO_HAS = {"settings", "logs", "discover", "setup"}
 # What the bash beam needs on its PATH for these commands, besides python3
 TOOLS = ("bash", "sh", "env", "jq", "sed", "head", "tail", "mktemp", "cat", "rm", "readlink", "dirname", "tr",
          "grep", "ls", "sleep", "mkdir", "rmdir", "mv", "cp", "awk", "seq", "find", "touch", "wc", "sort", "column",

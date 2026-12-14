@@ -13,7 +13,9 @@
 //	and beam vol, mute and unmute through a speaker (Sonos, HEOS, MusicCast), for any TV or
 //	none, its line in status, and beam sonos (speaker.go, soco.go);
 //	beam adapters [--json], with no TV at all (adapters.go); and beam tvs, speakers, use, link
-//	and forget (settings.go), log and logs (logs.go)
+//	and forget (settings.go), log and logs (logs.go); and
+//	beam screen and beam headless, the TV as a wireless second screen, for any TV or none
+//	(wireless.go)
 //
 // Anything else (another kind of TV, a sleep timer, a command that isn't here yet, settings it
 // can't read) goes back to the bash beam unchanged: Go hands over with BEAM_CORE_DECLINED=1 set,
@@ -85,6 +87,7 @@ type beam struct {
 	endBy          syscall.Signal // the signal Main ends this process by, when one stopped the command
 	half           bool           // beam-core tv: the bash beam's TV half, which never hands back (TV)
 	logAs          string         // the component of the log's line ("": beam-core; "-": no line)
+	undo           *undoable      // beam setup's, while a TV is half set up
 }
 
 // Main runs beam with its arguments (without the program name) and returns the exit code.
@@ -252,8 +255,8 @@ var goKinds = map[string]map[op]bool{
 		opKey: true, opAppsAll: true, opOpen: true, opType: true, opShot: true, opPeek: true, opMedia: true,
 		opPair: true, opYoutube: true, opToolHelp: true, opToolCommand: true, opTVApps: true, opTVYtsearch: true,
 		opTVForeground: true, opTVHost: true, opTVCast: true, opTVPlaying: true, opTVSeek: true},
-	// Google Cast (Go core phase 6, part 3): everything chromecast_tv took, the rest said
-	// as it said it, but its notYet
+	// Google Cast (#101): all a Cast device can do, and the rest said as the bash beam said
+	// it (voice.wrapper), but its notYet
 	"chromecast": nil,
 	// HDMI-CEC (#102): all a cec TV can do; what it can't is said by name (voice.refuses), and
 	// off Linux that it needs Linux (device.Supporter)
@@ -263,7 +266,7 @@ var goKinds = map[string]map[op]bool{
 }
 
 // notYet are the commands Go hands back to the bash beam for a kind whose goKinds entry
-// is nil (all the rest), as its driver doesn't do them yet.
+// is nil (all the rest): what the bash beam says itself.
 var notYet = map[string][]op{"chromecast": {opDevmode, opYoutubeSearch}}
 
 // inGo says whether the Go beam does o for a kind of TV.
@@ -311,7 +314,7 @@ func parseTool(kind string, words []string) (op, []string) {
 		case "samsung":
 			return opTVHelp, nil
 		case "chromecast":
-			return opNone, nil // chromecast_tv's own, in bash
+			return opTVUnknown, []string{""} // no help of its own: voice.wrapper says what works
 		}
 		return opToolHelp, nil
 	}
@@ -321,14 +324,8 @@ func parseTool(kind string, words []string) (op, []string) {
 	if kind == "androidtv" {
 		return parseAndroidTV(words)
 	}
-	if kind == "chromecast" { // chromecast_tv: beam's own words, but for these
-		switch words[0] {
-		case "tv", "status", "apps", "devmode": // the function's own, not beam's
-			return opNone, nil
-		case "youtube": // one argument, whatever it is (search too)
-			return opYoutube, words[1:]
-		}
-		return parse(words)
+	if kind == "chromecast" {
+		return parseChromecast(words)
 	}
 	switch words[0] {
 	case "-h", "--help", "help":
@@ -474,7 +471,8 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	o, rest := parse(words)
 	// beam tv <command> but on and off (beam's own, for every kind): below, by kind
 	toolCmd := tvForm(words) && !tvOnOff(words)
-	if o == opNone && !toolCmd {
+	screenCmd := screenForm(words)
+	if o == opNone && !toolCmd && !screenCmd {
 		return b.declined()
 	}
 	tv, err := config.ResolveTV(b.wantTV, s)
@@ -504,6 +502,12 @@ func (b *beam) run(ctx context.Context, args []string) int {
 			return 2
 		}
 		return b.declined()
+	}
+	if screenCmd { // whatever the TV: the desktop's half is the same for them all
+		if !tvKinds[kind] || b.export(tv) != nil {
+			return b.declined()
+		}
+		return b.screenOn(ctx, words, tv)
 	}
 	// The speaker's commands need no TV of Go's kind, nor any TV: beam sonos, and vol, mute
 	// and unmute with a speaker (one with an address: without, they're the TV's)
@@ -584,7 +588,7 @@ func (b *beam) run(ctx context.Context, args []string) int {
 // where it runs (device.Supporter: HDMI-CEC needs Linux), then, when the command is the TV's
 // tool's (toolVerb), what that tool refused by its name (verb) alone, whatever its arguments
 // ("can't open apps", "unknown command 'dance'"), then what the bash beam's function for the
-// kind (chromecast_tv) didn't pass on.
+// kind (voice.wrapper) didn't pass on.
 func (c *command) dispatch(ctx context.Context, o op, rest []string, tv *config.Dict, verb string, toolVerb bool) int {
 	v := c.voice()
 	if toolVerb {
@@ -602,7 +606,7 @@ func (c *command) dispatch(ctx context.Context, o op, rest []string, tv *config.
 		}
 	}
 	if v.wrapper != "" && toWrapper(o) {
-		// The bash beam's function for this kind (chromecast_tv) wanted an address first,
+		// The bash beam's function for this kind wanted an address first,
 		// then said what it didn't pass on to the tool
 		if c.drv.Info().Host == "" {
 			fmt.Fprintf(c.stderr, "beam: set BEAM_TV_HOST=<ip> in %s (or run: beam setup)\n",
@@ -627,7 +631,12 @@ func (c *command) dispatch(ctx context.Context, o op, rest []string, tv *config.
 // has ended included. So it's only kept from killing beam, and the failed write to stdout or
 // stderr (readerGone) is what counts.
 func (b *beam) stoppably(ctx context.Context, do func(context.Context) int) int {
-	ctx, catching := untilSignal(ctx, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	return b.stoppablyThen(ctx, func(reset func()) { reset() }, do)
+}
+
+// stoppablyThen is stoppably, with what untilSignalThen does at the first signal.
+func (b *beam) stoppablyThen(ctx context.Context, first func(reset func()), do func(context.Context) int) int {
+	ctx, catching := untilSignalThen(ctx, first, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer catching.stop()
 	pipes := make(chan os.Signal, 1) // never read
 	signal.Notify(pipes, syscall.SIGPIPE)

@@ -228,8 +228,8 @@ func parseMDNS(text, host string) int {
 	return 0
 }
 
-// adbErrorFor is what an adb failure's stderr (or a state adb lists) means.
-func adbErrorFor(stderr, serial string) *adbErr {
+// errorFor is what an adb failure's stderr (or a state adb lists) means.
+func (t *adbTV) errorFor(stderr string) *adbErr {
 	s := py.Strip(stderr)
 	low := py.Lower(s)
 	has := func(words ...string) bool {
@@ -243,12 +243,12 @@ func adbErrorFor(stderr, serial string) *adbErr {
 	switch {
 	case has("unauthorized"):
 		return errUnauthorized("the TV hasn't allowed this computer yet: accept \"Allow USB debugging?\" on the TV " +
-			"(tick \"Always allow\"), then try again. If no prompt shows: androidtv adb setup")
+			"(tick \"Always allow\"), then try again. If no prompt shows: " + t.beam("setup"))
 	case has("offline"):
 		return errOffline(fmt.Sprintf("the TV at %s is offline to adb; turn network debugging off and on again on the "+
-			"TV, then: androidtv adb connect", serial))
+			"TV, then: %s", t.serial(), t.beam("connect")))
 	case has("not found", "no devices", "closed", "failed to connect"):
-		return errAdbGone(fmt.Sprintf("adb isn't connected to the TV at %s (is it on, with network debugging on?)", serial))
+		return errAdbGone(fmt.Sprintf("adb isn't connected to the TV at %s (is it on, with network debugging on?)", t.serial()))
 	}
 	return errAdb("adb: " + or(lastLine(s), "failed"))
 }
@@ -260,14 +260,19 @@ type adbTV struct {
 	host    string
 	port    int
 	timeout time.Duration // for each adb call
+	name    string        // the TV's, for the commands messages name
 }
 
-func newAdbTV(host string, port int, timeout time.Duration) (*adbTV, error) {
-	if err := checkAdbHost(host); err != nil {
+// newAdbTV is this TV over adb on port.
+func (d *Driver) newAdbTV(port int, timeout time.Duration) (*adbTV, error) {
+	if err := checkAdbHost(d.host); err != nil {
 		return nil, err
 	}
-	return &adbTV{host, port, timeout}, nil
+	return &adbTV{d.host, port, timeout, d.info.Name}, nil
 }
+
+// beam is beam tv adb <sub> on this TV, as a message names it.
+func (t *adbTV) beam(sub string) string { return beamOn(t.name, "tv adb "+sub) }
 
 func (t *adbTV) serial() string { return t.host + ":" + strconv.Itoa(t.port) }
 
@@ -293,13 +298,13 @@ func (t *adbTV) connect(ctx context.Context) error {
 		}
 		if ok, msg := parseConnect(o.both()); !ok {
 			if strings.Contains(py.Lower(msg), "authenticate") {
-				e := errUnauthorized(fmt.Sprintf("the TV at %s needs pairing first (Android 11+ wireless debugging): "+
-					"androidtv adb setup", t.serial()))
+				e := errUnauthorized(fmt.Sprintf("the TV at %s needs pairing first (Android 11+ wireless debugging): %s",
+					t.serial(), t.beam("setup")))
 				e.pairing = true
 				return e
 			}
-			return errAdbGone(fmt.Sprintf("couldn't connect to adb at %s: %s. Is network debugging on? (androidtv adb setup)",
-				t.serial(), or(msg, "no answer")))
+			return errAdbGone(fmt.Sprintf("couldn't connect to adb at %s: %s. Is network debugging on? (%s)",
+				t.serial(), or(msg, "no answer"), t.beam("setup")))
 		}
 		if state, err = t.state(ctx); err != nil {
 			return err
@@ -318,9 +323,9 @@ func (t *adbTV) connect(ctx context.Context) error {
 	case "device":
 		return nil
 	case "":
-		return errAdbGone(fmt.Sprintf("adb connected to %s but the TV isn't listed; try: androidtv adb connect", t.serial()))
+		return errAdbGone(fmt.Sprintf("adb connected to %s but the TV isn't listed; try: %s", t.serial(), t.beam("connect")))
 	}
-	return adbErrorFor(state, t.serial())
+	return t.errorFor(state)
 }
 
 func (t *adbTV) disconnect(ctx context.Context) error {
@@ -337,7 +342,7 @@ func (t *adbTV) run(ctx context.Context, timeout time.Duration, argv ...string) 
 		return o, err
 	}
 	if errs := py.DecodeReplace(o.stderr); !o.ok && adbErrorRe.MatchString(errs) {
-		return o, adbErrorFor(errs, t.serial())
+		return o, t.errorFor(errs)
 	}
 	return o, nil
 }
@@ -488,7 +493,7 @@ func (t *adbTV) launch(ctx context.Context, pkg string) error {
 	}
 	// "** No activities found to run, monkey aborted." (exit 0 or not)
 	if said := out + "\n" + errs; strings.Contains(said, "No activities found") || strings.Contains(said, "monkey aborted") {
-		return errAdb(fmt.Sprintf("the TV couldn't open %s: it has no TV launcher entry (see: androidtv apps)", pkg))
+		return errAdb(fmt.Sprintf("the TV couldn't open %s: it has no TV launcher entry (see: %s)", pkg, beamOn(t.name, "tv apps")))
 	}
 	return nil
 }

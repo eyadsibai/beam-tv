@@ -2,9 +2,12 @@ package main
 
 import (
 	"bufio"
+	"crypto/tls"
 	"encoding/json"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/eyadsibai/beam-tv/core/internal/sim/atvremote"
@@ -54,6 +57,32 @@ func TestTheReadyLineSaysTheCertificatesNameAndMAC(t *testing.T) {
 		}
 		if ready.Name != tc.name || ready.MAC != tc.mac {
 			t.Errorf("%v: name %q mac %q, want %q %q", tc.args, ready.Name, ready.MAC, tc.name, tc.mac)
+		}
+	}
+}
+
+func TestTheCertificateItsPairedWith(t *testing.T) {
+	dir := t.TempDir()
+	if err := makeIdentity(dir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tls.LoadX509KeyPair(filepath.Join(dir, "androidtv-cert.pem"), filepath.Join(dir, "androidtv-key.pem")); err != nil {
+		t.Error(err)
+	}
+	if err := makeIdentity(filepath.Join(dir, "none")); err == nil {
+		t.Error("made one in a folder that isn't there")
+	}
+	c, err := readCert(filepath.Join(dir, "androidtv-cert.pem"))
+	if err != nil || c.Subject.CommonName != "Beam" {
+		t.Fatalf("%v: %v", c, err)
+	}
+	text := filepath.Join(t.TempDir(), "text")
+	if err := os.WriteFile(text, []byte("not one"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for file, want := range map[string]string{text: "no PEM certificate", text + "-gone": "no such file"} {
+		if _, err := readCert(file); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v, want %q", file, err, want)
 		}
 	}
 }

@@ -19,24 +19,24 @@ import (
 // beam tv adb: setting up network debugging, which is optional. beam keeps adb=1 on the
 // TV's line (and adbport=, when it isn't 5555); adb keeps its own key in ~/.android.
 
-const adbHelp = `androidtv adb [status|setup|pair|connect|off]   network debugging (ADB) on the TV
+const adbHelp = `beam tv adb [status|setup|pair|connect|off]   network debugging (ADB) on the TV
 
-  androidtv adb [status]          whether it's set up and the TV answers
-  androidtv adb setup             walk through turning it on and connecting (asks questions)
-  androidtv adb pair [<ip>:]<port> <code>
+  beam tv adb [status]            whether it's set up and the TV answers
+  beam tv adb setup               walk through turning it on and connecting (asks questions)
+  beam tv adb pair [<ip>:]<port> <code>
                                   Android 11+ Wireless debugging: pair with the port and the
                                   6-digit code "Pair device with pairing code" shows, then connect
                                   (on the connection port, found by itself or asked for; without
-                                  a terminal to ask, run adb connect <port> next)
-  androidtv adb connect [port]    connect (5555 for Network debugging; Wireless debugging shows
+                                  a terminal to ask, run beam tv adb connect <port> next)
+  beam tv adb connect [port]      connect (5555 for Network debugging; Wireless debugging shows
                                   its own port under "IP address & Port") and save adb=1
-  androidtv adb off               stop using it for this TV (turn it off on the TV too)
+  beam tv adb off                 stop using it for this TV (turn it off on the TV too)
 
 Optional. It adds screenshots (shot, peek), the installed apps, what's playing and where,
 seeking, typing into any field, and Moonlight opening straight into beam screen.
 It needs adb, from Android's platform-tools; adb keeps its key in ~/.android.`
 
-const adbSteps = `Network debugging (ADB) is optional. It adds screenshots of the TV (beam tv shot, peek),
+const adbSteps = `Network debugging (ADB) is optional. It adds screenshots of the TV (shot, peek),
 the list of installed apps, what's playing and where, seeking, and Moonlight opening
 straight into beam screen. On the TV:
 
@@ -88,7 +88,7 @@ func (d *Driver) adbCommand(ctx context.Context, args []string, out io.Writer) e
 		return errAdbMissing(installHint)
 	}
 	if d.host == "" {
-		return sayf("no Android TV set up yet. Run: beam setup (or: androidtv pair <ip>)")
+		return sayf("no Android TV set up yet. Run: beam setup")
 	}
 	if d.elsewhere() {
 		return sayf("network debugging is set up for the configured TV; pick it with beam -t <name>, not ANDROIDTV_HOST")
@@ -125,7 +125,7 @@ func (d *Driver) adbCommand(ctx context.Context, args []string, out io.Writer) e
 		return d.adbFinish(ctx, port, out)
 	case "pair":
 		if len(args) != 2 {
-			return sayf("usage: androidtv adb pair [<ip>:]<port> <code>   (from \"Pair device with pairing code\")")
+			return sayf("usage: %s [<ip>:]<port> <code>   (from \"Pair device with pairing code\")", d.beam("tv adb pair"))
 		}
 		i := strings.LastIndexByte(args[0], ':')
 		if i > 0 && args[0][:i] != d.host {
@@ -145,7 +145,7 @@ func (d *Driver) adbCommand(ctx context.Context, args []string, out io.Writer) e
 		fmt.Fprintln(out, "paired.")
 		if port = adbMDNSPort(ctx, d.host, mdnsWait); port == 0 {
 			if !isTerminal() {
-				return sayf(`now connect with the port under "IP address & Port": androidtv adb connect <port>`)
+				return sayf(`now connect with the port under "IP address & Port": %s <port>`, d.beam("tv adb connect"))
 			}
 			if port, err = askPort(`The port under Wireless debugging's "IP address & Port": `); err != nil {
 				return err
@@ -164,7 +164,7 @@ func (d *Driver) adbStatus(ctx context.Context, out io.Writer) error {
 	exe := adbBinary()
 	fmt.Fprintln(out, "adb:     ", or(exe, "not installed: "+adbComesWith))
 	if !d.adb() {
-		fmt.Fprintln(out, "set up:   no (androidtv adb setup)")
+		fmt.Fprintf(out, "set up:   no (%s)\n", d.beam("tv adb setup"))
 		return device.ErrSaid
 	}
 	saved := or(d.fields["adbport"], fmt.Sprint(adbDefaultPort))
@@ -191,7 +191,7 @@ func (d *Driver) adbOff(ctx context.Context, out io.Writer) error {
 		return sayf("%s", osText(err))
 	}
 	if port, err := d.adbPort(); was && err == nil && adbBinary() != "" {
-		if t, err := newAdbTV(d.host, port, adbTimeout); err == nil {
+		if t, err := d.newAdbTV(port, adbTimeout); err == nil {
 			t.disconnect(ctx)
 		}
 	}
@@ -204,7 +204,7 @@ func (d *Driver) adbOff(ctx context.Context, out io.Writer) error {
 // connecting.
 func (d *Driver) adbSetup(ctx context.Context, out io.Writer, ask func(string) (string, error), askPort func(string) (int, error)) error {
 	if !isTerminal() {
-		return sayf("setup asks questions; without a terminal use: androidtv adb pair ... / androidtv adb connect")
+		return sayf("setup asks questions; without a terminal use: %s ... / %s", d.beam("tv adb pair"), d.beam("tv adb connect"))
 	}
 	fmt.Fprint(out, adbSteps+"\n")
 	a, err := ask(`Does the TV have "Wireless debugging"? [y/N] `)
@@ -232,7 +232,7 @@ func (d *Driver) adbSetup(ctx context.Context, out io.Writer, ask func(string) (
 		return err
 	}
 	if !ok {
-		return sayf("pairing didn't work: %s; run androidtv adb setup again", or(msg, "no answer"))
+		return sayf("pairing didn't work: %s; run %s again", or(msg, "no answer"), d.beam("tv adb setup"))
 	}
 	if port = adbMDNSPort(ctx, d.host, mdnsWait); port == 0 {
 		if port, err = askPort("\nNow the port under \"IP address & Port\" on the Wireless debugging screen: "); err != nil {
@@ -245,7 +245,7 @@ func (d *Driver) adbSetup(ctx context.Context, out io.Writer, ask func(string) (
 // adbFinish connects, waits for "Allow USB debugging?" to be accepted, and saves adb=1 (and
 // the port).
 func (d *Driver) adbFinish(ctx context.Context, port int, out io.Writer) error {
-	t, err := newAdbTV(d.host, port, adbTimeout)
+	t, err := d.newAdbTV(port, adbTimeout)
 	if err != nil {
 		return err
 	}
@@ -264,7 +264,7 @@ func (d *Driver) adbFinish(ctx context.Context, port int, out io.Writer) error {
 			told = true
 		}
 		if time.Now().After(end) {
-			return sayf("the TV didn't allow this computer in time; run: androidtv adb connect")
+			return sayf("the TV didn't allow this computer in time; run: %s", d.beam("tv adb connect"))
 		}
 		sleep(ctx, allowGap)
 		if ctx.Err() != nil {
@@ -275,7 +275,6 @@ func (d *Driver) adbFinish(ctx context.Context, port int, out io.Writer) error {
 		config.Field{Key: "adbport", Value: portField(port)}); err != nil {
 		return sayf("adb answers, but Beam can't save it: %s", osText(err))
 	}
-	fmt.Fprintf(out, "network debugging is set up (%s). Now: beam tv shot, beam tv peek, beam tv apps, beam tv playing, "+
-		"beam tv seek\n", t.serial())
+	fmt.Fprintf(out, "network debugging is set up (%s). Now: %s, peek, apps, playing, seek\n", t.serial(), d.beam("tv shot"))
 	return nil
 }

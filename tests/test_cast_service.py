@@ -235,14 +235,17 @@ class ServiceFromAnotherInstall(unittest.TestCase):
         self.assertNotEqual(before, cast.build_id([f]))
 
 
-class RealService(unittest.TestCase):
-    """The real `cast daemon`, run from a copy of the install in a temporary folder, on a free port."""
+class Installed(unittest.TestCase):
+    """The real `cast`, its service included, run from a copy of the install in a temporary folder, on
+    a free port."""
+
+    TOOLS = ("cast", "dlna")
 
     def setUp(self):
         self.dir = tempfile.mkdtemp(prefix="i-", dir=_SANDBOX)
         self.bin = os.path.join(self.dir, "inst", ".local", "bin")
         os.makedirs(self.bin)
-        for tool in ("cast", "dlna"):
+        for tool in self.TOOLS:
             shutil.copy2(ROOT / ".local" / "bin" / tool, self.bin)
         shutil.copytree(ROOT / ".local" / "share" / "beam", os.path.join(self.dir, "inst", ".local", "share", "beam"))
         self.env = {k: v for k, v in os.environ.items() if not k.startswith(("CAST_", "BEAM_", "DLNA_"))}
@@ -291,6 +294,8 @@ class RealService(unittest.TestCase):
             time.sleep(0.2)
         return False
 
+
+class RealService(Installed):
     @unittest.skipUnless(PEER_KNOWN or sys.platform == "darwin", "can't see the peer")
     def test_this_builds_service_stays_and_a_rebuilt_one_is_replaced(self):
         self.cast("stop")  # starts the service; with nothing playing, stop is harmless
@@ -317,6 +322,80 @@ class RealService(unittest.TestCase):
         self.assertTrue(self.wait_exit(pid, BUILD_CHECK + 20), "the service kept running")
         log = pathlib.Path(self.env["XDG_STATE_HOME"], "cast", "daemon.log").read_text()
         self.assertIn("this install of cast is gone or was upgraded", log)
+
+
+class WithoutBeamCore(Installed):
+    """A video sent, from the command to the service's error, where beam-core is missing or from before
+    the Google Cast helper (a git pull without ./install.sh): what's said is what to install."""
+
+    TOOLS = ("cast", "dlna", "beam")
+    NO_CORE = "casting to a Google Cast device is in beam-core, which isn't installed beside "
+
+    def setUp(self):
+        super().setUp()
+        path = os.path.join(self.dir, "path")
+        os.mkdir(path)
+        beam = pathlib.Path(path, "beam")   # through bash: a build sandbox may have no /usr/bin/env
+        beam.write_text(f'#!/bin/sh\nexec bash "{self.bin}/beam" "$@"\n')
+        beam.chmod(0o755)
+        self.env["PATH"] = path + os.pathsep + os.environ["PATH"]
+        self.video = os.path.join(self.dir, "a.mp4")
+        pathlib.Path(self.video).write_bytes(b"")   # never read: the TV comes first
+        self.config = pathlib.Path(self.env["XDG_CONFIG_HOME"], "beam", "config")
+        self.config.parent.mkdir(parents=True)
+
+    def tv(self, line):
+        self.config.write_text(f'BEAM_TV=den\nBEAM_TV_den="{line}"\n')
+
+    def core(self, script):
+        core = pathlib.Path(self.bin, "beam-core")
+        core.write_text(f"#!/bin/sh\n{script}\n")
+        core.chmod(0o755)
+
+    def error(self):
+        """What the service says went wrong with the video."""
+        deadline = time.time() + 20   # waking a TV takes 48 s
+        while time.time() < deadline:
+            st = json.loads(self.cast("status", "--json").stdout)
+            if st["state"] == "error":
+                return st["message"]
+            time.sleep(0.1)
+        self.fail(f"no error in 20 s: {st}")
+
+    def test_a_cast_device(self):
+        self.tv("chromecast 127.250.250.250")
+        self.cast("play", self.video)
+        self.assertIn(self.NO_CORE, self.error())
+        self.env["BEAM_TV"] = "den"   # beam -t den cast
+        self.cast("play", self.video)
+        self.assertIn(self.NO_CORE, self.error())
+
+    def test_a_cast_device_with_a_beam_core_from_before(self):
+        self.tv("chromecast 127.250.250.250")
+        self.core('[ "$1" = --api ] && echo 3 || exit 127')
+        self.cast("play", self.video)
+        self.assertIn("beam-core is too old to cast to a Google Cast device; rebuild it", self.error())
+
+    @unittest.skipUnless(shutil.which("jq"), "beam needs jq")
+    def test_an_android_tv_isnt_woken_for_it(self):
+        self.tv("androidtv 127.250.250.250 cast=yes")
+        for script, said in ((None, self.NO_CORE), ('[ "$1" = --api ] && echo 3 || exit 127', "beam-core is too old to cast")):
+            with self.subTest(script=script):
+                if script:
+                    self.core(script)
+                self.cast("play", self.video)
+                self.assertIn(said, self.error())
+
+    @unittest.skipUnless(shutil.which("jq"), "beam needs jq")
+    def test_a_tv_whose_address_only_beam_core_knows(self):
+        self.tv("lg 127.250.250.250")
+        self.cast("play", self.video)
+        err = self.error()
+        self.assertTrue(err.startswith("can't find the TV: "), err)
+        self.assertIn("beam-core, which isn't installed beside ", err)
+        self.env["BEAM_TV"] = "den"   # said by the command then: the service isn't asked
+        with self.assertRaisesRegex(AssertionError, "can't find the address of the TV 'den': .*beam-core, which isn't installed"):
+            self.cast("play", self.video)
 
 
 if __name__ == "__main__":

@@ -11,7 +11,9 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -235,20 +237,20 @@ func TestParsingWhatAdbPrints(t *testing.T) {
 	}
 	for text, want := range map[string]error{"error: device unauthorized.": device.ErrNotPaired, "adb: error: device offline": device.ErrRefused,
 		"error: device 'x' not found": device.ErrUnreachable, "error: closed": device.ErrUnreachable, "error: what": device.ErrNoAnswer, "": device.ErrNoAnswer} {
-		if err := adbErrorFor(text, "x"); !errors.Is(err, want) {
+		if err := (&adbTV{}).errorFor(text); !errors.Is(err, want) {
 			t.Errorf("%q: %v is %v", text, err, device.KindOf(err))
 		}
 	}
-	if err := adbErrorFor("one\nerror: two\n", "x"); err.Error() != "adb: error: two" {
+	if err := (&adbTV{}).errorFor("one\nerror: two\n"); err.Error() != "adb: error: two" {
 		t.Errorf("another: %v", err)
 	}
 	for _, s := range []string{" ", "", "\x1b\x07"} {
-		if err := adbErrorFor(s, "x"); err.Error() != "adb: failed" {
+		if err := (&adbTV{}).errorFor(s); err.Error() != "adb: failed" {
 			t.Errorf("nothing said (%q): %v", s, err)
 		}
 	}
 	// an escape sequence never reaches the terminal (or the log)
-	if err := adbErrorFor("error: \x1b[31mtwo\x1b]0;x\x07\u009b2J", "x"); err.Error() != "adb: error: [31mtwo]0;x2J" {
+	if err := (&adbTV{}).errorFor("error: \x1b[31mtwo\x1b]0;x\x07\u009b2J"); err.Error() != "adb: error: [31mtwo]0;x2J" {
 		t.Errorf("escapes: %q", err)
 	}
 }
@@ -276,7 +278,7 @@ func TestConnect(t *testing.T) {
 	a := withAdb(t, nil)
 	connect := func(says map[string][]adbSays) error {
 		a.set(says)
-		tv, err := newAdbTV("127.0.0.9", 5555, adbTimeout)
+		tv, err := (&Driver{host: "127.0.0.9"}).newAdbTV(5555, adbTimeout)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -298,14 +300,14 @@ func TestConnect(t *testing.T) {
 		kind error
 		msg  string
 	}{
-		"refused":       {map[string][]adbSays{c: {{Out: "failed to connect to x"}}}, device.ErrUnreachable, "couldn't connect to adb at 127.0.0.9:5555: failed to connect to x. Is network debugging on? (androidtv adb setup)"},
-		"no word":       {nil, device.ErrUnreachable, "couldn't connect to adb at 127.0.0.9:5555: no answer. Is network debugging on? (androidtv adb setup)"},
-		"escapes":       {map[string][]adbSays{c: {{Out: "failed: \x1b[2J\x1b]0;x\x07no"}}}, device.ErrUnreachable, "couldn't connect to adb at 127.0.0.9:5555: failed: [2J]0;xno. Is network debugging on? (androidtv adb setup)"},
-		"on stderr":     {map[string][]adbSays{c: {{Err: "no route"}}}, device.ErrUnreachable, "couldn't connect to adb at 127.0.0.9:5555: no route. Is network debugging on? (androidtv adb setup)"},
-		"needs pairing": {map[string][]adbSays{c: {{Out: "failed to authenticate to x"}}}, device.ErrNotPaired, "the TV at 127.0.0.9:5555 needs pairing first (Android 11+ wireless debugging): androidtv adb setup"},
-		"not listed":    {map[string][]adbSays{c: yes}, device.ErrUnreachable, "adb connected to 127.0.0.9:5555 but the TV isn't listed; try: androidtv adb connect"},
-		"stays offline": {map[string][]adbSays{"devices": {listed("offline")}}, device.ErrRefused, "the TV at 127.0.0.9:5555 is offline to adb; turn network debugging off and on again on the TV, then: androidtv adb connect"},
-		"unauthorized":  {map[string][]adbSays{"devices": {listed("unauthorized")}}, device.ErrNotPaired, "the TV hasn't allowed this computer yet: accept \"Allow USB debugging?\" on the TV (tick \"Always allow\"), then try again. If no prompt shows: androidtv adb setup"},
+		"refused":       {map[string][]adbSays{c: {{Out: "failed to connect to x"}}}, device.ErrUnreachable, "couldn't connect to adb at 127.0.0.9:5555: failed to connect to x. Is network debugging on? (beam tv adb setup)"},
+		"no word":       {nil, device.ErrUnreachable, "couldn't connect to adb at 127.0.0.9:5555: no answer. Is network debugging on? (beam tv adb setup)"},
+		"escapes":       {map[string][]adbSays{c: {{Out: "failed: \x1b[2J\x1b]0;x\x07no"}}}, device.ErrUnreachable, "couldn't connect to adb at 127.0.0.9:5555: failed: [2J]0;xno. Is network debugging on? (beam tv adb setup)"},
+		"on stderr":     {map[string][]adbSays{c: {{Err: "no route"}}}, device.ErrUnreachable, "couldn't connect to adb at 127.0.0.9:5555: no route. Is network debugging on? (beam tv adb setup)"},
+		"needs pairing": {map[string][]adbSays{c: {{Out: "failed to authenticate to x"}}}, device.ErrNotPaired, "the TV at 127.0.0.9:5555 needs pairing first (Android 11+ wireless debugging): beam tv adb setup"},
+		"not listed":    {map[string][]adbSays{c: yes}, device.ErrUnreachable, "adb connected to 127.0.0.9:5555 but the TV isn't listed; try: beam tv adb connect"},
+		"stays offline": {map[string][]adbSays{"devices": {listed("offline")}}, device.ErrRefused, "the TV at 127.0.0.9:5555 is offline to adb; turn network debugging off and on again on the TV, then: beam tv adb connect"},
+		"unauthorized":  {map[string][]adbSays{"devices": {listed("unauthorized")}}, device.ErrNotPaired, "the TV hasn't allowed this computer yet: accept \"Allow USB debugging?\" on the TV (tick \"Always allow\"), then try again. If no prompt shows: beam tv adb setup"},
 	} {
 		t.Run(name, func(t *testing.T) { says(t, connect(x.says), x.kind, x.msg) })
 	}
@@ -360,7 +362,7 @@ func TestRunningAdb(t *testing.T) {
 
 func TestTheTVsCommands(t *testing.T) {
 	a := withAdb(t, connected)
-	tv := &adbTV{"127.0.0.9", 5555, adbTimeout}
+	tv := &adbTV{"127.0.0.9", 5555, adbTimeout, ""}
 	// adb's own failure is one; the TV's command's isn't, whatever its exit code
 	a.set(map[string][]adbSays{sh("x"): {{Err: "adb: error: device offline", Code: 1}, {Err: "Error: not a thing", Code: 1}, {Err: "error: warning", Code: 0}}})
 	if _, _, err := tv.shell(bg, "x"); !errors.Is(err, device.ErrRefused) {
@@ -391,7 +393,7 @@ func TestTheTVsCommands(t *testing.T) {
 	const monkey = "monkey -p com.a.b -c android.intent.category.LEANBACK_LAUNCHER 1"
 	for _, s := range []adbSays{{Out: "** No activities found to run", Code: 1}, {Err: "monkey aborted."}} {
 		a.set(map[string][]adbSays{sh(monkey): {s}})
-		says(t, tv.launch(bg, "com.a.b"), device.ErrNoAnswer, "the TV couldn't open com.a.b: it has no TV launcher entry (see: androidtv apps)")
+		says(t, tv.launch(bg, "com.a.b"), device.ErrNoAnswer, "the TV couldn't open com.a.b: it has no TV launcher entry (see: beam tv apps)")
 	}
 	// the screen
 	const cap = "-s " + tvSerial + " exec-out screencap -p"
@@ -409,7 +411,7 @@ func TestMoreOutputThanAnythingSends(t *testing.T) {
 	most := adbMaxOutput
 	t.Cleanup(func() { adbMaxOutput = most })
 	adbMaxOutput = 2 << 20
-	tv := &adbTV{"127.0.0.9", 5555, adbTimeout}
+	tv := &adbTV{"127.0.0.9", 5555, adbTimeout, ""}
 	const cap = "-s " + tvSerial + " exec-out screencap -p"
 	whole := string(pngMagic) + strings.Repeat("x", adbMaxOutput-len(pngMagic))
 	a.set(map[string][]adbSays{cap: {{Out: whole}, {Out: whole + "x"}}, sh("x"): {{Err: whole + "x", Code: 1}}})
@@ -447,7 +449,7 @@ func configText(t *testing.T) string {
 func TestAdbDevice(t *testing.T) {
 	a := withAdb(t, connected)
 	_, err := adbDriver(map[string]string{"adb": "0"}).adbDevice(bg, "shot", adbTimeout)
-	says(t, err, device.ErrCantDo, "shot needs network debugging (ADB) on the TV. Set it up once with: androidtv adb setup (or: beam tv adb setup)")
+	says(t, err, device.ErrCantDo, "shot needs network debugging (ADB) on the TV. Set it up once with: beam -t den tv adb setup")
 	_, err = adbDriver(map[string]string{"adbport": "x"}).adbDevice(bg, "shot", adbTimeout)
 	says(t, err, device.ErrNoAnswer, "not a port: 'x'")
 	a.called()
@@ -482,6 +484,20 @@ func TestAPortFoundAgain(t *testing.T) {
 	}
 	if got := configText(t); got != fmt.Sprintf(line, "41111") {
 		t.Errorf("saved %s", got)
+	}
+	// nor does a connection adb still lists, gone offline, hide it
+	scratchConfig(t, fmt.Sprintf(line, "40000"))
+	offline := maps.Clone(found)
+	offline["devices"] = []adbSays{{Out: "127.0.0.9:40000\toffline\n"}, {}, {Out: "127.0.0.9:41111\tdevice\n"}}
+	a.set(offline)
+	if tv, err := adbDriver(map[string]string{"adbport": "40000"}).adbDevice(bg, "shot", adbTimeout); err != nil || tv.port != 41111 {
+		t.Errorf("offline: %+v %v", tv, err)
+	}
+	if raw, _ := os.ReadFile(filepath.Join(a.dir, "log")); !strings.Contains(string(raw), "disconnect 127.0.0.9:40000") {
+		t.Errorf("offline: adb ran:\n%s", raw)
+	}
+	if got := configText(t); got != fmt.Sprintf(line, "41111") {
+		t.Errorf("offline: saved %s", got)
 	}
 	// a port found that doesn't answer either isn't saved
 	scratchConfig(t, fmt.Sprintf(line, "40000"))
@@ -524,13 +540,13 @@ func TestFindInstalled(t *testing.T) {
 	apps := []device.App{{ID: "com.a.player", Name: "Player"}, {ID: "org.b.player", Name: "Player"}, {ID: "com.x.films", Name: "Films+"},
 		{ID: "com.x.filmsplus", Name: "Films+ Kids"}}
 	for name, want := range map[string]string{"com.a.player": "com.a.player", "com.x.films": "com.x.films", "films+": "com.x.films", "KIDS": "com.x.filmsplus", "b.player": "org.b.player"} {
-		if got, err := findInstalled(name, apps); got != want || err != nil {
+		if got, err := adbDriver(nil).findInstalled(name, apps); got != want || err != nil {
 			t.Errorf("%s: %s %v", name, got, err)
 		}
 	}
 	for name, msg := range map[string]string{"player": "'player' could be com.a.player, org.b.player; give the package name",
-		"!?": "no app called '!?' is installed on the TV (see: androidtv apps)", "zzz": "no app called 'zzz' is installed on the TV (see: androidtv apps)"} {
-		_, err := findInstalled(name, apps)
+		"!?": "no app called '!?' is installed on the TV (see: beam -t den tv apps)", "zzz": "no app called 'zzz' is installed on the TV (see: beam -t den tv apps)"} {
+		_, err := adbDriver(nil).findInstalled(name, apps)
 		says(t, err, device.ErrCantDo, msg)
 	}
 }
@@ -544,7 +560,7 @@ func TestAppsOverAdb(t *testing.T) {
 		t.Errorf("%v %q %v", got, note, err)
 	}
 	none := adbDriver(map[string]string{"adb": ""})
-	if got, note, err := none.ListApps(bg, false); err != nil || !strings.HasPrefix(note, "(the apps androidtv knows by name;") || len(got) < 5 {
+	if got, note, err := none.ListApps(bg, false); err != nil || !strings.HasPrefix(note, "(the apps Beam knows by name;") || len(got) < 5 {
 		t.Errorf("%v %q %v", got, note, err)
 	}
 	if _, _, err := none.ListApps(bg, true); !errors.Is(err, device.ErrCantDo) {
@@ -558,15 +574,15 @@ func TestAppsOverAdb(t *testing.T) {
 		}
 	}
 	_, err := adbDriver(nil).CloseApp(bg, []string{"zzz"})
-	says(t, err, device.ErrCantDo, "no app called 'zzz' is installed on the TV (see: androidtv apps)")
+	says(t, err, device.ErrCantDo, "no app called 'zzz' is installed on the TV (see: beam -t den tv apps)")
 	// an app the remote has no name for opens with no remote connection (there's no TV here)
 	a.set(also(map[string][]adbSays{listApps: {{Out: "com.x.tool/.B\n"}}}))
 	if err := adbDriver(nil).OpenApp(bg, []string{"tool"}); err != nil {
 		t.Error(err)
 	}
 	a.called("devices", sh(listApps), sh("monkey -p com.x.tool -c "+leanback+" 1"))
-	says(t, adbDriver(nil).OpenApp(bg, []string{"zzz"}), device.ErrCantDo, "no app called 'zzz' is installed on the TV (see: androidtv apps)")
-	if err := none.OpenApp(bg, []string{"tool"}); err == nil || !strings.HasPrefix(err.Error(), "no app called 'tool' that androidtv knows") {
+	says(t, adbDriver(nil).OpenApp(bg, []string{"zzz"}), device.ErrCantDo, "no app called 'zzz' is installed on the TV (see: beam -t den tv apps)")
+	if err := none.OpenApp(bg, []string{"tool"}); err == nil || !strings.HasPrefix(err.Error(), "no app called 'tool' that Beam knows") {
 		t.Errorf("without adb: %v", err)
 	}
 	if h, err := d.Host(bg); h != "127.0.0.9" || err != nil {
@@ -718,7 +734,7 @@ func TestMoonlight(t *testing.T) {
 	a.called("devices", sh("pm path com.limelight"), sh("am force-stop com.limelight"),
 		sh("am start -n com.limelight/.ShortcutTrampoline --es UUID 01234567-ab --es AppId 5 --es AppName Desktop"))
 	for _, args := range [][]string{{"x"}, {"x", "y", "z"}} {
-		says(t, second(run(args...)), device.ErrCantDo, "usage: androidtv moonlight [<host-uuid> <app-id>]")
+		says(t, second(run(args...)), device.ErrCantDo, "usage: beam tv moonlight [<host-uuid> <app-id>]")
 	}
 	a.set(connected)
 	says(t, second(run()), device.ErrCantDo, "Moonlight isn't installed on the TV; install it from Google Play (Moonlight Game Streaming)")
@@ -751,7 +767,7 @@ func TestAdbCommand(t *testing.T) {
 			"pair 127.0.0.9:37099 123456": {{Out: "Successfully paired to x"}}}
 	}
 	done := func(port string) string {
-		return "network debugging is set up (127.0.0.9:" + port + "). Now: beam tv shot, beam tv peek, beam tv apps, beam tv playing, beam tv seek\n"
+		return "network debugging is set up (127.0.0.9:" + port + "). Now: beam -t den tv shot, peek, apps, playing, seek\n"
 	}
 	const allow = "On the TV: \"Allow USB debugging?\" Tick \"Always allow from this computer\" and choose OK.\n"
 
@@ -789,13 +805,13 @@ func TestAdbCommand(t *testing.T) {
 		t.Errorf("setup, wireless: %q %v", out, err)
 	}
 	a.set(map[string][]adbSays{"pair 127.0.0.9:37099 123456": {{Out: "Failed: Wrong password"}}})
-	says(t, second(run("y\n37099\n123456\n", off, "setup")), device.ErrCantDo, "pairing didn't work: Failed: Wrong password; run androidtv adb setup again")
+	says(t, second(run("y\n37099\n123456\n", off, "setup")), device.ErrCantDo, "pairing didn't work: Failed: Wrong password; run beam -t den tv adb setup again")
 	says(t, second(run("y\n", off, "setup")), device.ErrCantDo, "no answer given")
 	says(t, second(run("y\nx\n", off, "setup")), device.ErrNoAnswer, "not a port: 'x'")
 	says(t, second(run("", off, "pair", "1", "12345")), device.ErrNoAnswer, "the pairing code is the 6 digits the TV shows")
 	says(t, second(run("", off, "pair", "1", "12345a")), device.ErrNoAnswer, "the pairing code is the 6 digits the TV shows")
 	terminal = false
-	says(t, second(run("", off, "setup")), device.ErrCantDo, "setup asks questions; without a terminal use: androidtv adb pair ... / androidtv adb connect")
+	says(t, second(run("", off, "setup")), device.ErrCantDo, "setup asks questions; without a terminal use: beam -t den tv adb pair ... / beam -t den tv adb connect")
 
 	// one that needs pairing first isn't waited for; one never allowed is, for a while
 	a.set(map[string][]adbSays{"connect 127.0.0.9:5555": {{Out: "failed to authenticate"}}})
@@ -804,7 +820,7 @@ func TestAdbCommand(t *testing.T) {
 	}
 	allowWait = 50 * time.Millisecond
 	a.set(map[string][]adbSays{"devices": {listed("unauthorized")}})
-	if out, err := run("", off, "connect"); out != allow || err == nil || err.Error() != "the TV didn't allow this computer in time; run: androidtv adb connect" {
+	if out, err := run("", off, "connect"); out != allow || err == nil || err.Error() != "the TV didn't allow this computer in time; run: beam -t den tv adb connect" {
 		t.Errorf("never allowed: %q %v", out, err)
 	}
 
@@ -818,7 +834,7 @@ func TestAdbCommand(t *testing.T) {
 	// the status: exit 1 with nothing more to say when it isn't set up
 	a.set(connected)
 	exe := filepath.Join(a.bin, "adb")
-	if out, err := run("", off); out != "adb:      "+exe+"\nset up:   no (androidtv adb setup)\n" || !errors.Is(err, device.ErrSaid) {
+	if out, err := run("", off); out != "adb:      "+exe+"\nset up:   no (beam -t den tv adb setup)\n" || !errors.Is(err, device.ErrSaid) {
 		t.Errorf("status: %q %v", out, err)
 	}
 	if out, err := run("", nil, "status"); out != "adb:      "+exe+"\nset up:   yes, 127.0.0.9:5555\nTV:       answers\n" || err != nil {
@@ -838,7 +854,7 @@ func TestAdbCommand(t *testing.T) {
 		t.Errorf("help: %v", err)
 	}
 	none := New(device.Config{Kind: "androidtv"}).(*Driver)
-	says(t, none.ToolCommand(bg, "adb", []string{"connect"}, io.Discard), device.ErrCantDo, "no Android TV set up yet. Run: beam setup (or: androidtv pair <ip>)")
+	says(t, none.ToolCommand(bg, "adb", []string{"connect"}, io.Discard), device.ErrCantDo, "no Android TV set up yet. Run: beam setup")
 	t.Setenv("PATH", t.TempDir())
 	says(t, second(run("", off, "connect")), device.ErrCantDo, installHint)
 	if out, err := run("", nil); out != "adb:      not installed: "+adbComesWith+"\nset up:   yes, 127.0.0.9:5555\n" || !errors.Is(err, device.ErrSaid) {
@@ -863,7 +879,7 @@ func TestAdbWithAReadOnlyConfig(t *testing.T) {
 // Every operation over adb says so when adb fails partway, wherever that is.
 func TestAdbFailingPartway(t *testing.T) {
 	a := withAdb(t, nil)
-	tv := &adbTV{"127.0.0.9", 5555, adbTimeout}
+	tv := &adbTV{"127.0.0.9", 5555, adbTimeout, ""}
 	play := sh(nowPlayingScript)
 	two := also(map[string][]adbSays{listApps: {{Out: "com.x.tool/.B\ncom.y.other/.B\n"}}, "pm path com.limelight": {{Out: "package:x"}}})
 	two[play] = []adbSays{film(100), film(100), film(110), film(150)}
@@ -931,7 +947,7 @@ func second3(_ bool, msg string, err error) (string, error) { return msg, err }
 func TestMoreOfTheTVsAnswers(t *testing.T) {
 	a := withAdb(t, also(map[string][]adbSays{"pm path com.limelight": {{Out: "package:x"}},
 		"am start -n com.limelight/.ShortcutTrampoline --es UUID 01234567 --es AppId 1 --es AppName Desktop": {{Err: "Starting\nError: no activity\x1b[0m\n"}}}))
-	tv := &adbTV{"127.0.0.9", 5555, adbTimeout}
+	tv := &adbTV{"127.0.0.9", 5555, adbTimeout, ""}
 	says(t, tv.openMoonlight(bg, "01234567", "1"), device.ErrNoAnswer, "Moonlight didn't open: Error: no activity[0m")
 	// Android 9 and newer says the apps itself; before it, the ones beside the system's
 	a.set(map[string][]adbSays{sh(listApps): {{Out: "a.b/.C"}}})
@@ -943,7 +959,7 @@ func TestMoreOfTheTVsAnswers(t *testing.T) {
 		t.Errorf("%v %v", got, err)
 	}
 	// addresses adb could take for an option
-	if _, err := newAdbTV("-s", 1, 0); err == nil {
+	if _, err := (&Driver{host: "-s"}).newAdbTV(1, 0); err == nil {
 		t.Error("an address that's an option")
 	}
 	if _, _, err := adbPair(bg, "-s", 1, "123456"); err == nil {
@@ -977,7 +993,7 @@ func TestAdbCommandMistakes(t *testing.T) {
 		calls               int
 	}{
 		{"", "connect x", "not a port: 'x'", device.ErrNoAnswer, 0},
-		{"", "pair 37099", "usage: androidtv adb pair [<ip>:]<port> <code>   (from \"Pair device with pairing code\")", device.ErrCantDo, 0},
+		{"", "pair 37099", "usage: beam -t den tv adb pair [<ip>:]<port> <code>   (from \"Pair device with pairing code\")", device.ErrCantDo, 0},
 		{"", "pair 127.0.0.8:37099 123456", "that's 127.0.0.8, not this TV (127.0.0.9)", device.ErrCantDo, 0},
 		{"", "pair 127.0.0.9:x 123456", "not a port: 'x'", device.ErrNoAnswer, 0},
 		{"", "pair 37099 123456", "no answer given", device.ErrCantDo, 1},
@@ -999,7 +1015,7 @@ func TestAdbCommandMistakes(t *testing.T) {
 	terminal = false
 	a.set(pairs)
 	says(t, adbDriver(nil).ToolCommand(bg, "adb", []string{"pair", "37099", "123456"}, io.Discard), device.ErrCantDo,
-		`now connect with the port under "IP address & Port": androidtv adb connect <port>`)
+		`now connect with the port under "IP address & Port": beam -t den tv adb connect <port>`)
 	a.set(map[string][]adbSays{"*": {{Out: "Failed: Wrong password"}}})
 	says(t, adbDriver(nil).ToolCommand(bg, "adb", []string{"pair", "37099", "123456"}, io.Discard), device.ErrCantDo,
 		"pairing didn't work: Failed: Wrong password (the code changes each time the TV shows it)")
@@ -1107,5 +1123,65 @@ func TestStatusSaysWhyItLeavesOutWhatPlays(t *testing.T) {
 	adbDriver(nil).statusPlaying(ctx)
 	if b, _ := os.ReadFile(filepath.Join(config.StateDir(), "beam.log")); strings.Contains(string(b), "leaves out") {
 		t.Errorf("stopped: log %q", b)
+	}
+}
+
+// status gives all of adb's work statusPlayingWait, the search for a changed wireless port
+// included, and leaves no adb running.
+func TestStatusGivesAdbItsTimeInAll(t *testing.T) {
+	t.Setenv("BEAM_LOG_DEBUG", "1")
+	t.Setenv("BEAM_NO_DISCOVERY", "0") // (the adb that's asked to look is this test's)
+	old := []time.Duration{statusAdbWait, statusPlayingWait}
+	t.Cleanup(func() { statusAdbWait, statusPlayingWait = old[0], old[1] })
+	statusAdbWait, statusPlayingWait = time.Second, 1200*time.Millisecond
+	a := withAdb(t, nil)
+	pids := filepath.Join(t.TempDir(), "pids")
+	hangs := "#!/bin/sh\necho $$ >> '" + pids + "'\nexec '" + sleepPath + "' 30\n"
+	if err := os.WriteFile(filepath.Join(a.bin, "adb"), []byte(hangs), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	began := time.Now()
+	if p := adbDriver(map[string]string{"adbport": "40000"}).statusPlaying(bg); p != nil {
+		t.Errorf("%+v", p)
+	}
+	if took := time.Since(began); took > 1800*time.Millisecond {
+		t.Errorf("took %s", took)
+	}
+	raw, _ := os.ReadFile(pids)
+	ran := strings.Fields(string(raw))
+	if len(ran) != 2 { // devices, then mdns
+		t.Errorf("adb ran %d times", len(ran))
+	}
+	for _, s := range ran {
+		if pid, err := strconv.Atoi(s); err != nil || syscall.Kill(pid, 0) == nil {
+			t.Errorf("adb %s still runs (%v)", s, err)
+		}
+	}
+	said := func() {
+		t.Helper()
+		log := filepath.Join(config.StateDir(), "beam.log")
+		if b, _ := os.ReadFile(log); !strings.Contains(string(b), "what plays: no answer over adb in time") {
+			t.Errorf("log %q", b)
+		}
+		os.Remove(log)
+	}
+	said()
+
+	// what status has no time for, the next command finds
+	scratchConfig(t, "BEAM_TV=den\nBEAM_TV_den='androidtv 127.0.0.9 adb=1 adbport=40000'\n")
+	statusPlayingWait = 400 * time.Millisecond
+	slow := 300 * time.Millisecond
+	found := map[string][]adbSays{"devices": {{Wait: slow}, {Out: "127.0.0.9:41111\tdevice\n", Wait: slow}},
+		"connect 127.0.0.9:40000": {{Out: "failed to connect", Wait: slow}},
+		"mdns services":           {{Out: "x\t_adb-tls-connect._tcp\t127.0.0.9:41111\n", Wait: slow}}}
+	a.set(found)
+	d := adbDriver(map[string]string{"adbport": "40000"})
+	if d.statusPlaying(bg); strings.Contains(configText(t), "41111") {
+		t.Error("status went on past its time")
+	}
+	said()
+	a.set(found)
+	if _, err := d.adbDevice(bg, "x", 5*time.Second); err != nil || !strings.Contains(configText(t), "adbport=41111") {
+		t.Errorf("%v, saved %s", err, configText(t))
 	}
 }

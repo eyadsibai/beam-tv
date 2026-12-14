@@ -86,10 +86,15 @@ func (c *command) failed(cmd string, err error) int { return c.report(c.stderr, 
 
 // connect opens a session, saying why when it can't: then code is the exit code.
 func (c *command) connect(ctx context.Context, stderr io.Writer) (s device.Session, code int) {
+	return c.connectBy(ctx, stderr, func(ctx context.Context) (device.Session, error) { return c.drv.Connect(ctx, device.PairIfNeeded) })
+}
+
+// connectBy is connect, the session opened by open.
+func (c *command) connectBy(ctx context.Context, stderr io.Writer, open func(context.Context) (device.Session, error)) (device.Session, int) {
 	if w, ok := c.drv.(device.Prompter); ok {
 		w.PromptTo(stderr)
 	}
-	s, err := c.drv.Connect(ctx, device.PairIfNeeded)
+	s, err := open(ctx)
 	if err != nil {
 		return nil, c.report(stderr, "", err, false)
 	}
@@ -149,7 +154,11 @@ func or(s, def string) string {
 // tvStatus asks the TV, and prints its lines to out and what went wrong to stderr; ok is
 // false when it didn't answer it all.
 func (c *command) tvStatus(ctx context.Context, out, stderr io.Writer) (device.Status, bool) {
-	s, code := c.connect(ctx, stderr)
+	open := func(ctx context.Context) (device.Session, error) { return c.drv.Connect(ctx, device.PairIfNeeded) }
+	if d, ok := c.drv.(device.StatusConnector); ok {
+		open = d.ConnectForStatus
+	}
+	s, code := c.connectBy(ctx, stderr, open)
 	if code != 0 {
 		return device.Status{}, false
 	}
@@ -261,7 +270,8 @@ func (c *command) off(ctx context.Context) int {
 func (c *command) vol(ctx context.Context, args []string) int {
 	v := c.voice()
 	if v.badVolume != "" && len(args) > 1 {
-		return c.declined() // the tool printed its help for that: the bash beam still runs it
+		fmt.Fprintln(c.stderr, "beam: usage: beam vol [N|up|down]") // the tool printed its whole help
+		return 2
 	}
 	if len(args) > 0 && v.argsFirst && args[0] != "up" && args[0] != "+" && args[0] != "down" && args[0] != "-" {
 		if _, ok := volumeLevel(args[0]); !ok {
@@ -456,6 +466,12 @@ func (w readerGone) Write(p []byte) (int, error) {
 // its exit code is decided by whether ctx is done, the caller calls last: a signal caught as
 // late as that counts too, and one after it isn't caught.
 func untilSignal(ctx context.Context, sigs ...os.Signal) (context.Context, *catching) {
+	return untilSignalThen(ctx, func(reset func()) { reset() }, sigs...)
+}
+
+// untilSignalThen is untilSignal, where first is called at the first signal: the next ones are
+// dropped until it, or somebody later, calls reset, which gives them back to their default handlers.
+func untilSignalThen(ctx context.Context, first func(reset func()), sigs ...os.Signal) (context.Context, *catching) {
 	ctx, cancel := context.WithCancelCause(ctx)
 	c := &catching{ch: make(chan os.Signal, 1), cancel: cancel, ended: make(chan struct{}), read: make(chan struct{})}
 	notify(c.ch, sigs...)
@@ -465,7 +481,7 @@ func untilSignal(ctx context.Context, sigs ...os.Signal) (context.Context, *catc
 		case sig := <-c.ch:
 			// Cancelled first: a second one then finds the command already told to stop
 			cancel(gotSignal{sig.(syscall.Signal)})
-			signal.Reset(sigs...)
+			first(func() { signal.Reset(sigs...) })
 		case <-c.ended:
 			select {
 			case sig := <-c.ch:

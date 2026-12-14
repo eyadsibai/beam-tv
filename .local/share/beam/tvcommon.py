@@ -1,7 +1,7 @@
-"""Shared helpers for Beam's tools (beam, androidtv, dlna, cast).
+"""Shared helpers for Beam's tools (beam, dlna, cast).
 
 Kept dependency-free (stdlib only) so both plain Python scripts (`dlna`, `cast`)
-and `uv run --script` tools (`androidtv`) can import it directly.
+and `uv run --script` tools (`mpris.py`) can import it directly.
 
 Run as a script, it is the settings helper the shell tools use:
   tvcommon.py env [--tv NAME] [--sonos NAME]   the chosen TV and speaker, as shell lines
@@ -709,7 +709,7 @@ def name_for(kind, host):
 
 
 def adopt_tv(kind, host):
-    """Make the TV at `host` the current one, adding it if new (for `androidtv pair <ip>`)."""
+    """Make the TV at `host` the current one, adding it if new (as `beam tv pair <ip>` on an Android TV)."""
     return add_tv(name_for(kind, host), kind, host)
 
 
@@ -2001,7 +2001,7 @@ def _command_line(cmd, code, start, quiet, err):
 
 @contextlib.contextmanager
 def logged_session(tool, where):
-    """INFO lines as a remote's pipe session (lgtv pipe, androidtv pipe, ...) opens and closes:
+    """INFO lines as a remote's pipe session (beam pipe) opens and closes:
     `where` is the TV's address or the adapter, Beam's own words."""
     t0 = time.monotonic()
     log(tool, "INFO", safe=f"pipe: opened for {where}")

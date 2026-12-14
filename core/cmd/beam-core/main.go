@@ -18,7 +18,6 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/dlna"
 	"github.com/eyadsibai/beam-tv/core/internal/drivers/chromecast"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/discover"
 )
 
 var tools = map[string]func(args []string) int{
@@ -26,22 +25,23 @@ var tools = map[string]func(args []string) int{
 	"beam":    cli.Main,
 	"tv":      cli.TV,      // the bash beam's: beam tv <command> for the TV it has worked out
 	"speaker": cli.Speaker, // the bash beam's: one command for the speaker it has worked out
+	// the wireless screen under its own name, until a release after the bar and the menu ask beam
+	"tv-screen": cli.Screen,
 	// what cast drives a Google Cast device through, in a process of its own
 	"chromecast-pipe": chromecast.PipeMain,
 	"tvcommon":        func(args []string) int { return config.Main(args, os.Stdout, os.Stderr) },
-	// the tests', until beam discover is in Go
-	"cast-search": func(args []string) int { return discover.CastMain(args, os.Stdout, os.Stderr) },
+	"discover":        cli.Discover, // the bash beam's, and beam setup's: what's on the network
 }
 
 // api is what this beam-core offers the bash beam, which says which it needs in
 // BEAM_CORE_API and asks with beam-core --api. It goes up only when the bash beam, or a tool
-// beside it that runs beam-core (cast), starts needing something an older beam-core doesn't
+// beside it that runs beam-core (cast, tv-screen), starts needing something an older beam-core doesn't
 // have (a new command, a new flag), not with every change: a beam-core and a beam with the
 // same number work together. The two are held equal by tests/test_beam.py.
-const api = 5
+const api = 10
 
-// notYet are Beam's tools that are still Python (or bash).
-var notYet = []string{"androidtv", "cast", "tv-screen"}
+// notYet are Beam's tools that are still Python.
+var notYet = []string{"cast"}
 
 func names() string {
 	var n []string

@@ -1,19 +1,17 @@
-"""beam's contract on a Google Cast device: every command beam reaches for `kind chromecast`, as
-it is today, so the Go chromecast driver (Go core phase 6, #101) can be held to it byte for byte.
+"""beam's contract on a Google Cast device: every command beam has for `kind chromecast`, which
+the Go chromecast driver (Go core phase 6, #101) is held to byte for byte. The words are those of
+the Python chromecast.py and of the bash beam before it.
 
 Each test runs the real `beam` (.local/bin/beam, copied into a scratch install with its
 share/beam beside it) in a scratch home against the Cast simulator (tests/sim/cast_sim.py), and
 checks stdout and stderr byte for byte, the exit code, and what the simulator saw. See
 cast_harness.py for how it runs both ways:
 
-  BEAM_IMPL=python (the default)  the bash beam with BEAM_NO_CORE=1, which runs chromecast.py
-  BEAM_IMPL=go                    the bash beam with beam-core beside it; the tests check that
-                                  chromecast.py didn't run (beam-core's chromecast driver;
-                                  before it, they skipped, and HandedBack checked that Go
-                                  handed Cast commands back to the bash beam unchanged)
+  BEAM_IMPL=python (the default)  the bash beam keeps the command, and runs beam-core tv
+  BEAM_IMPL=go                    the bash beam hands it to the Go beam
 
-Some of what's pinned here is how chromecast.py behaves today rather than how it should; those
-tests say so. Messages carrying a library's words (`(<why>)`) are pinned by their shape.
+Some of what's pinned here is how chromecast.py behaved rather than how it should; those tests
+say so. Messages carrying a library's words (`(<why>)`) are pinned by their shape.
 YouTube stops at the lounge: the simulator hands out a screen id, and the lounge's HTTPS goes
 to a proxy that isn't there.
 """
@@ -27,7 +25,7 @@ os.environ["BEAM_NO_DISCOVERY"] = "1"  # nothing here, or run from here, looks f
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import harness  # noqa: E402
 import speaker_harness  # noqa: E402
-from cast_harness import GO, NAME, NOWHERE, CastTestCase  # noqa: E402
+from cast_harness import NAME, NOWHERE, CastTestCase  # noqa: E402
 
 VIDEO = "dQw4w9WgXcQ"
 MDX = "urn:x-cast:com.google.youtube.mdx"
@@ -205,6 +203,12 @@ class Sound(CastTestCase):
                 self.fails("vol", arg, code=2, err=BAD_VOLUME)
         self.assertNotIn("SET_VOLUME", self.sim.types("receiver"))
 
+    def test_two_levels(self):
+        for args in (("vol", "5", "6"), ("volume", "up", "5"), ("tv", "vol", "5", "6")):
+            with self.subTest(args=args):
+                self.fails(*args, code=2, err=b"beam: usage: beam vol [N|up|down]\n")
+        self.assertEqual(self.sim.sent(), [])
+
     def test_a_bad_level_is_checked_after_connecting(self):
         # Today: an unreachable device says so first
         self.sim.set(refuse=True)
@@ -228,17 +232,13 @@ class Sound(CastTestCase):
                 self.assertEqual(self.sim.types("receiver").count("SET_VOLUME"), 2)
 
     def test_a_refused_volume_or_mute(self):
-        # A difference on purpose: pychromecast takes any answer as done, a refusal too, so
-        # chromecast.py exits 0 (vol printing the level the device still has); the Go driver
-        # says it was refused, without the device's reason
+        # chromecast.py took any answer as done, a refusal too; it's said now, without the
+        # device's reason
         self.sim.set(refuse_volume=True)
-        for args, out, what in ((("vol", "45"), b"30\n", "change its volume"), (("vol", "up"), b"30\n", "change its volume"),
-                                (("mute",), b"", "mute"), (("unmute",), b"", "unmute")):
+        for args, what in ((("vol", "45"), "change its volume"), (("vol", "up"), "change its volume"),
+                           (("mute",), "mute"), (("unmute",), "unmute")):
             with self.subTest(args=args):
-                if GO:
-                    self.fails(*args, err=f"chromecast: the Cast device didn't {what} (the device refused it)\n".encode())
-                else:
-                    self.ok(*args, out=out)
+                self.fails(*args, err=f"chromecast: the Cast device didn't {what} (the device refused it)\n".encode())
                 self.assertEqual((self.sim.state()["volume"], self.sim.state()["muted"]), (30, False))
         self.assertEqual(self.sim.types("receiver").count("SET_VOLUME"), 4)
 
@@ -315,6 +315,12 @@ class YouTube(CastTestCase):
         self.fails("youtube", "--stdin", input=f"https://www.youtube.com/watch?v={VIDEO}\n".encode(), err=LOUNGE_DOWN)
         self.check_launched()
 
+    def test_nothing_on_stdin(self):
+        for text in (b"", b"\n"):
+            with self.subTest(text=text):
+                self.fails("youtube", "--stdin", input=text, code=2, err=b"chromecast: nothing came on stdin\n")
+        self.assertEqual(self.sim.sent(), [])
+
     def test_youtube_already_on(self):
         self.sim.set(app="233637DE", clear=True)
         self.fails("youtube", VIDEO, err=LOUNGE_DOWN)
@@ -364,9 +370,7 @@ class Cant(CastTestCase):
 
 class LaunchesNothing(CastTestCase):
     def test_status_and_the_media_keys_on_an_idle_device(self):
-        # #180: chromecast.py launched the Default Media Receiver for these; the Go driver doesn't
-        if not GO:
-            self.skipTest("chromecast.py launches the receiver (#180): the Go driver only")
+        # #180: chromecast.py launched the Default Media Receiver for these
         for args, code in ((("status",), 0), (("stop",), 0), (("play",), 1), (("pause",), 1)):
             with self.subTest(args=args):
                 self.sim.reset()
@@ -378,14 +382,26 @@ class LaunchesNothing(CastTestCase):
 
 class NoAddress(CastTestCase):
     def test_no_address_set_up(self):
-        # chromecast_tv wants an address before anything it passes on or refuses
+        # An address is wanted before anything is done or refused
         self.home.config.write_text('BEAM_TV=kitchen\nBEAM_TV_kitchen="chromecast"\n')
         err = f"beam: set BEAM_TV_HOST=<ip> in {self.home.config} (or run: beam setup)\n".encode()
         for args in (("vol",), ("vol", "20"), ("tv", "vol"), ("on",), ("tv", "on"), ("mute",), ("play",),
-                     ("status",), ("youtube", VIDEO), ("tv", "youtube"), ("key", "up"), ("tv", "bogus"), ("off",)):
+                     ("status",), ("youtube", VIDEO), ("tv", "youtube"), ("key", "up"), ("tv", "bogus"), ("off",),
+                     ("tv", "host"), ("tv", "status"), ("tv",)):
             with self.subTest(args=args):
                 self.fails(*args, err=err)
         self.assertEqual(self.sim.sent(), [])
+
+    def test_waiting_for_it_ends_at_once(self):
+        self.home.config.write_text('BEAM_TV=kitchen\nBEAM_TV_kitchen="chromecast"\n')
+        self.fails("wait-tv", "60", err=f"beam: set BEAM_TV_HOST=<ip> in {self.home.config} (or run: beam setup)\n".encode(),
+                   timeout=30)
+
+    def test_cast_host_is_an_address(self):
+        self.home.config.write_text('BEAM_TV=kitchen\nBEAM_TV_kitchen="chromecast"\n')
+        for args in (("status",), ("tv", "status"), ("wait-tv", "20")):
+            with self.subTest(args=args):
+                self.ok(*args, env={"CAST_HOST": self.sim.host}, out=re.compile(b""))
 
 
 class LinkedSpeaker(CastTestCase):
@@ -397,7 +413,7 @@ class LinkedSpeaker(CastTestCase):
             f.write(f'BEAM_SPEAKER_den="heos {NOWHERE}"\n')
 
     def test_beam_tv_vol_is_the_devices_own(self):
-        # chromecast_tv's volume, whatever speaker is linked (in Go too)
+        # whatever speaker is linked
         self.ok("tv", "vol", "20", out=b"20\n")
         self.assertEqual(self.sim.state()["volume"], 20)
         self.ok("tv", "mute")
@@ -414,9 +430,7 @@ class LinkedSpeaker(CastTestCase):
             + host + rb" didn't answer \(HEOS, port 1255\))\n\Z"))
         self.assertEqual(self.sim.sent(), [])
         self.assertEqual(self.sim.state()["volume"], 30)
-        if GO:
-            self.assertEqual(self.home.chromecast_runs(), [])
-            self.same_both_ways("vol", "20", runs=False)
+        self.same_both_ways("vol", "20")
 
 
 class LinkedSonos(CastTestCase):
@@ -483,39 +497,6 @@ class WhichTV(CastTestCase):
 
     def test_host(self):
         self.ok("tv", "host", out=f"{self.sim.host}\n".encode())
-
-
-class HandedBack(CastTestCase):
-    """Until beam-core has a chromecast driver, it hands each Cast command back to the bash
-    beam, which runs chromecast.py: the same as without beam-core."""
-
-    hands_back = True
-
-    def test_commands_go_back_unchanged(self):
-        if not GO:
-            self.skipTest("compares the Go beam with the bash beam (BEAM_IMPL=go)")
-        # (args, whether it reaches chromecast.py)
-        for args, runs in ((("status",), True), (("status", "--json"), True), (("on",), True), (("tv", "on"), True),
-                           (("off",), False), (("off", "--in", "5m"), False), (("vol",), True), (("vol", "40"), True),
-                           (("vol", "up"), True), (("vol", "loud"), True), (("mute",), True), (("unmute",), True),
-                           (("stop",), True), (("youtube", "notalink"), True), (("tv", "youtube"), False),
-                           (("key", "up"), False), (("input",), False), (("apps", "--all"), False),
-                           (("kitchen", "vol"), True), (("tv", "host"), False)):
-            with self.subTest(args=args):
-                self.sim.reset()
-                self.same_both_ways(*args, runs=runs)
-
-    def test_youtube(self):
-        if not GO:
-            self.skipTest("compares the Go beam with the bash beam (BEAM_IMPL=go)")
-        self.home.runs_log.unlink(missing_ok=True)
-        go = self.beam("youtube", VIDEO)
-        self.assertTrue(self.home.chromecast_runs(), "beam youtube: beam-core didn't hand it back to chromecast.py")
-        self.assertEqual(self.sim.state()["screen_ids"], ["sim-screen-1"])
-        self.sim.reset()
-        py = self.beam("youtube", VIDEO, impl="python")
-        self.assertEqual((go.returncode, go.stdout), (py.returncode, py.stdout))
-        self.assertRegex(go.stderr, LOUNGE_DOWN)
 
 
 if __name__ == "__main__":

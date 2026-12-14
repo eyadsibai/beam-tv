@@ -6,10 +6,11 @@ the LG simulator there for the TV that has to be paired. What it asks is answere
 (on_a_terminal.py); without one it takes the answer that asks least of people, and never waits.
 The menu and the bar run it in a terminal, and people run it from scripts with an address.
 
-Pairing a Samsung or an Android TV is its tool's (test_beam_samsung.py, test_beam_androidtv.py,
+Pairing a Samsung or an Android TV is beam-core's (test_beam_samsung.py, test_beam_androidtv.py,
 and the emulator tests), and HDMI-CEC's offer is in test_beam_cec.py.
 """
 import functools
+import html
 import json
 import os
 import pathlib
@@ -25,8 +26,9 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import androidtv_harness as atv  # noqa: E402
 import harness  # noqa: E402,F401  (it sets BEAM_NO_DISCOVERY for every tool)
 import lg_harness  # noqa: E402
+import samsung_harness as samsung  # noqa: E402
 from beam_harness import LGTestCase  # noqa: E402
-from test_beam_discover import (BRAVIA, CHROMECAST, RENDERER, SAMSUNG, SEARCHING,  # noqa: E402
+from test_beam_discover import (BRAVIA, CHROMECAST, RENDERER, SAMSUNG,  # noqa: E402
                                 DiscoverTestCase, cast_answer, description, upnp)
 
 ON_A_TERMINAL = str(pathlib.Path(__file__).resolve().parent / "on_a_terminal.py")
@@ -233,6 +235,13 @@ class Setup(SetupTestCase):
         self.assertNotIn("Which speaker", p.stdout)   # it has one
         self.assertEqual((p.returncode, self.conf()), (0, linked))
 
+    def test_a_speakers_address(self):
+        # That one alone, for the TV that's set up already, though it's off
+        self.write("BEAM_TV=living\nBEAM_TV_living='lg 192.0.2.10'\n")
+        p = self.setup("192.0.2.17", devices=[DEN, KIT])
+        self.assertEqual((p.returncode, self.conf()), (0, "BEAM_TV=living\nBEAM_TV_living='lg 192.0.2.10 speaker=den'\n"
+                                                          "BEAM_SPEAKER_den='heos 192.0.2.17'\n"), p.stderr)
+
     def test_two_speakers_in_one_room(self):
         other = upnp("192.0.2.19", RENDERER, description("192.0.2.19 - Sonos One", "Sonos, Inc.", "Sonos One",
                                                          extra="<roomName>Living Room</roomName>"))
@@ -280,6 +289,16 @@ class Setup(SetupTestCase):
         self.assertEqual(self.home.ran(self.sudo)[-1],
                          "ufw allow from 192.0.2.9 to any port 8765 comment beam: beam cast (tcp+udp 8765)")
 
+    def test_a_firewall_that_cant_be_changed(self):
+        # sudo refused: said, and the TV stays set up
+        self.ufw()
+        self.home.stub("sudo", "echo no >&2; exit 1")
+        p = self.setup(devices=[BRAVIA], answers=[["name for Bravia", ""], ["(asks for sudo) [Y/n] ", "y"]])
+        self.assertEqual(p.returncode, 0, p.stdout)
+        self.assertIn("\nrunning:  sudo cat /etc/ufw/user.rules\nno\nbeam: can't read /etc/ufw/user.rules to check the rules\n",
+                      p.stdout)
+        self.assertTrue(p.stdout.endswith("\ndone. Try: beam status\n"), p.stdout)
+
     def test_the_bar_widget_is_offered(self):
         asked = self.home.root / "omarchy-runs"
         self.home.stub("omarchy", f'echo "$*" >> "{asked}"\n[ "$1 $2" = "plugin list" ] && echo "[]"\nexit 0')
@@ -311,6 +330,23 @@ class Setup(SetupTestCase):
                             self.home.environ({"BEAM_NO_DISCOVERY": ""}), [BRAVIA], cwd=self.home.root, timeout=100)
         self.assertEqual((p.returncode, self.home.ran(asked)), (0, []), p.stdout)
 
+    def test_a_bar_widget_that_cant_be_added(self):
+        self.home.stub("omarchy", '[ "$1 $2" = "plugin list" ] && echo "[]" || { echo "no network" >&2; exit 1; }')
+        p = self.setup(devices=[BRAVIA], answers=[["name for Bravia", ""], ["add Beam's widget to the Omarchy bar?", "y"]])
+        self.assertEqual(p.returncode, 0, p.stdout)   # the TV is set up all the same
+        self.assertIn("\nno network\nbeam: that didn't work; try: omarchy plugin add "
+                      "https://github.com/eyadsibai/omarchy-beam-plugin --enable\n", p.stdout)
+
+    def test_no_omarchy_shell_to_ask(self):
+        asked = self.home.root / "omarchy-runs"
+        for says in ("exit 1", "echo not json", "echo '{}'", "echo null"):
+            with self.subTest(says=says):
+                self.write("")
+                asked.unlink(missing_ok=True)
+                self.home.stub("omarchy", f'echo "$*" >> "{asked}"\n{says}')
+                p = self.setup(devices=[BRAVIA], answers=[["name for Bravia", ""]])
+                self.assertEqual((p.returncode, self.home.ran(asked)), (0, ["plugin list --json"]), p.stdout)
+
     def test_help_searches_nothing(self):
         p = self.setup("--help", devices=[BRAVIA])
         self.did(p, re.compile(r"\Abeam setup \[ip\] "))
@@ -318,6 +354,107 @@ class Setup(SetupTestCase):
 
 
 CAST_ID = "ffffffff-ffff-ffff-ffff-ffffffffffff"
+
+
+class Stopped(SetupTestCase):
+    """Nobody answers: what was set up stays, and what wasn't leaves nothing."""
+
+    ENDS = (("\x03", 130, ""), ({"signal": 15}, 143, ""), ("\x04", 1, "beam: stopped: no answer (the input ended)\n"))
+
+    def test_at_a_tvs_name(self):
+        for end, code, says in self.ENDS:
+            for config in (None, 'BEAM_TV_box="dlna 192.0.2.40"\n'):
+                with self.subTest(end=end, config=config):
+                    self.home.config.unlink(missing_ok=True)
+                    if config:
+                        self.write(config)
+                    p = self.setup(devices=[BRAVIA], answers=[["name for Bravia", end]])
+                    self.assertEqual((p.returncode, self.home.config.exists() and self.conf()), (code, config or False), p.stdout)
+                    self.assertTrue(p.stdout.endswith(says), p.stdout)
+                    self.assertEqual("no answer" in p.stdout, bool(says))
+
+    def test_once_the_tv_is_set_up(self):
+        for end, code, _ in self.ENDS:
+            with self.subTest(end=end):
+                self.write("")
+                p = self.setup(devices=[BRAVIA, ARC], answers=[["name for Bravia", ""], ["save the speakers found", end]])
+                self.assertEqual((p.returncode, self.conf()), (code, "BEAM_TV_dlna='dlna 192.0.2.9'\nBEAM_TV=dlna\n"), p.stdout)
+
+    def test_at_which_tv(self):
+        p = self.setup(devices=[BRAVIA, CHROMECAST], answers=[["Which TV? [1-2, or a for all] ", "\x03"]])
+        self.assertEqual((p.returncode, self.home.config.exists()), (130, False), p.stdout)
+
+    def test_while_it_searches(self):
+        p = self.setup(devices=[BRAVIA], answers=[["searching", "\x03"]])
+        self.assertEqual((p.returncode, p.stdout.replace("^C", "")), (130, SEARCH))
+        self.assertRegex(self.home.log.read_text(), r" beam ERROR \[\d+\] setup: exit 130 in \d\.\d\ds[^\n]*: stopped by a signal\n\Z")
+
+
+class Hostile(SetupTestCase):
+    """A device says what it likes about itself, and any on the network can answer."""
+
+    def names(self):
+        mark = self.home.root / "ran"
+        return [f"$(touch {mark})", f"`touch {mark}`", f"'; touch {mark}; '", f'"; touch {mark}; "', f"x\ntouch {mark}\n",
+                "x\r\nBEAM_TV=evil", "\x1b]0;evil\x07\x1b[2J\x9b31m", "", "n" * 5000, "--help", "../../etc/passwd", "\u202egnp.exe"]
+
+    def hold(self, p, name):
+        """Nothing it's called ran, reached sudo or the terminal as more than text, or made a setting of its own."""
+        self.assertEqual(p.returncode, 0, p.stdout)
+        self.assertFalse((self.home.root / "ran").exists(), name)
+        self.assertEqual([c for c in p.stdout if not (c.isprintable() or c == "\n")], [], p.stdout)
+        self.assertLess(max(map(len, p.stdout.splitlines())), 400)
+        for line in self.home.ran(self.sudo):
+            self.assertRegex(line, r"\A(cat /etc/ufw/user\.rules|ufw allow from 192\.0\.2\.9 to any port 8765 comment beam: "
+                                   r"beam cast \(tcp\+udp 8765\))\Z")
+
+    def test_a_tv(self):
+        self.ufw()
+        allow = "your firewall (ufw) would block casting; allow the TV to reach this machine? (asks for sudo) [Y/n] "
+        for name in self.names():
+            with self.subTest(name=name[:40]):
+                self.write("")
+                tv = upnp("192.0.2.9", RENDERER, description(*[html.escape(name)] * 3))
+                self.hold(self.setup(devices=[tv], answers=[["one word", ""], [allow, "y"]]), name)
+                self.assertEqual(self.conf(), "BEAM_TV_dlna='dlna 192.0.2.9'\nBEAM_TV=dlna\n")
+
+    def test_a_speaker(self):
+        # A speaker's name is made of its room's
+        for name in self.names():
+            with self.subTest(name=name[:40]):
+                self.write("")
+                room = upnp("192.0.2.16", RENDERER, description("x", "Sonos, Inc.", "One",
+                                                                extra=f"<roomName>{html.escape(name)}</roomName>"))
+                self.hold(self.setup(devices=[room], answers=[["save the speakers found (", "y"]]), name)
+                self.assertRegex(self.conf(), r"\ABEAM_SONOS_[a-z0-9_]{1,200}=192\.0\.2\.16\n\Z")
+
+    def test_two_tvs_with_one_name(self):
+        twin = {**CHROMECAST, "ip": "192.0.2.15"}
+        asks = "(one word, like living_room) [chromecast] "
+        p = self.setup(devices=[CHROMECAST, twin], answers=[
+            ["Which TV?", "a"], [f"name for Den TV (192.0.2.14)? {asks}", "den"],
+            ["name for Den TV (192.0.2.15)? ", "Den"], ["den is the TV you've just set up; give this one another name", "den2"]])
+        self.assertEqual((p.returncode, self.conf()), (0, "BEAM_TV_den='chromecast 192.0.2.14'\nBEAM_TV=den\n"
+                                                          "BEAM_TV_den2='chromecast 192.0.2.15'\n"), p.stdout)
+
+
+class ShellConfig(SetupTestCase):
+    """A config only a shell reads: changed where that can't lose anything, or the line to add is shown."""
+
+    def test_added_to(self):
+        config = 'if [ -n "$HOME" ]; then\n  BEAM_TV_box="dlna 192.0.2.40"\nfi\nBEAM_TV=box\n'
+        self.write(config)
+        self.assertEqual(self.setup(devices=[BRAVIA]).returncode, 0)
+        self.assertEqual(self.conf(), config.replace("BEAM_TV=box", "BEAM_TV=dlna") + "BEAM_TV_dlna='dlna 192.0.2.9'\n")
+
+    def test_left_alone(self):
+        config = 'BEAM_TV=box\nBEAM_TV_box="dlna 192.0.2.40"\nreturn 0\n'
+        self.write(config)
+        p = self.setup(devices=[BRAVIA])
+        self.assertEqual((p.returncode, self.conf()), (2, config), p.stderr)
+        self.assertRegex(p.stderr, rf"beam: {re.escape(str(self.home.config.resolve()))} isn't changed: [^\n]+\n"
+                                   rf"Add this to {re.escape(str(self.home.config))} yourself, then run beam setup again:\n"
+                                   r"  BEAM_TV_dlna='dlna 192\.0\.2\.9'\n\Z")
 
 
 class AndroidTV(SetupTestCase):
@@ -328,15 +465,6 @@ class AndroidTV(SetupTestCase):
     NAME = ["name for Attic TV (192.0.2.12)? (one word, like living_room) [androidtv] ", "attic"]
     ADB = "also turn on network debugging (ADB) on Attic TV? Optional: it adds screenshots, the installed apps, " \
           "what's playing and seeking [y/N] "
-
-    def setUp(self):
-        super().setUp()
-        atv.python_androidtv()
-        uv = self.home.bin / "uv"
-        uv.unlink()
-        uv.symlink_to(shutil.which("uv"))
-        self.home.stub("androidtv", f'exec "{atv.ANDROIDTV}" "$@"')
-        self.home.env.update(lg_harness.uv_dirs(), UV_OFFLINE="1")
 
     def tv(self):
         argv = [atv.sim_binary(), "--host", self.IP, "--api-port", "6466", "--pair-port", "6467", "--control-port", "6470"]
@@ -367,31 +495,160 @@ class AndroidTV(SetupTestCase):
         self.assertEqual(p.returncode, 1)
         self.assertEqual(p.stdout.count("that code didn't match; try again\n"), 3, p.stdout)
         self.assertTrue(p.stdout.endswith("\nbeam: pairing didn't finish; run beam setup again\n"), p.stdout)
-        self.assertNotIn("BEAM_TV", self.conf())
+        self.assertFalse(self.home.config.exists())
 
     def test_adb(self):
-        p = self.setup(devices=[self.tv()], answers=[self.NAME, self.CODE, [self.ADB, "y"], ["[y/N] ", "\x04"]])
-        self.assertIn("\nNetwork debugging (ADB) is optional. It adds", p.stdout)
-        self.assertEqual(p.returncode, 0, p.stdout)   # the TV is set up all the same
-        self.assertIn("skipped; any time later: beam -t attic tv adb setup\n", p.stdout)
-        self.assertEqual(self.conf(), self.LINE + "BEAM_TV=attic\n")
+        # By beam-core, with the androidtv on PATH a tripwire (no_device_tool_ran)
+        self.home.stub("adb", f'exec "{sys.executable}" -B "{atv.ADB_STUB}" "$@"')
+        stub = self.home.root / "adb"
+        stub.mkdir()
+        (stub / "connect").write_text(f"connected to {self.IP}:5555")
+        (stub / "serial").write_text(f"{self.IP}:5555")
+        env, asks = {"ADB_STUB": str(stub)}, 'Does the TV have "Wireless debugging"? [y/N] '
+        # Each way out of it leaves the TV set up, without adb; a signal ends setup too
+        for end, code, says in (("\x04", 0, "androidtv: no answer given\nskipped; any time later: beam -t attic tv adb setup\n"),
+                                ("\x03", 130, ""), ({"signal": 15}, 143, "")):
+            with self.subTest(end=end):
+                self.home.config.unlink(missing_ok=True)
+                for key in self.home.keys.glob("*"):
+                    key.unlink()
+                p = self.setup(devices=[self.tv()], answers=[self.NAME, self.CODE, [self.ADB, "y"], [asks, end]], env=env)
+                self.assertIn("\nNetwork debugging (ADB) is optional. It adds", p.stdout)
+                self.assertEqual(p.returncode, code, p.stdout)
+                self.assertIn(says, p.stdout)
+                self.assertEqual("skipped" in p.stdout, bool(says), p.stdout)
+                self.assertRegex(self.conf(), rf"\ABEAM_TV_attic='androidtv {re.escape(self.IP)} mac=02:00:00:00:00:40( cast=\S+)?'\n"
+                                              r"BEAM_TV=attic\n\Z")
+        p = self.setup(devices=[self.tv()], answers=[self.CODE, [self.ADB, "y"], [asks, "n"], ["press Enter to connect", ""]], env=env)
+        self.assertEqual(p.returncode, 0, p.stdout)
+        self.assertIn(f"\nnetwork debugging is set up ({self.IP}:5555). Now: beam -t attic tv shot", p.stdout)
+        self.assertRegex(self.conf(), r"\ABEAM_TV_attic='androidtv [^\n]* adb=1( cast=\S+)?'\n")
+        self.assertIn(["connect", f"{self.IP}:5555"], [json.loads(c) for c in (stub / "log").read_text().splitlines()])
 
-    # Not Ctrl-C: today's androidtv goes on waiting for the code's Enter after it
-    ENDS = {"the end of input": ("\x04", 1), "SIGTERM": ({"signal": 15}, 143), "a closed terminal": ({"signal": 1}, 129)}
+    ENDS = {"the end of input": ("\x04", [1]), "Ctrl-C": ("\x03", [130]), "SIGTERM": ({"signal": 15}, [143]),
+            "SIGHUP": ({"signal": 1}, [129]),
+            # The second one mustn't end it before everything is back as it was
+            "Ctrl-C twice": ({"twice": "\x03"}, [130]), "SIGTERM twice": ({"twice": 15}, [143]),
+            # The end of the input and the signal come together: either may be first
+            "a closed terminal": ({"close": True}, [1, 129])}
 
     def test_one_set_up_before_is_kept_however_it_ends(self):
         old = f'BEAM_TV=box\nBEAM_TV_attic="androidtv {self.IP} mac=02:00:00:00:00:09 speaker=den"\n' \
               'BEAM_TV_box="dlna 192.0.2.40"\n'
-        for name, (end, code) in self.ENDS.items():
+        for name, (end, codes) in self.ENDS.items():
             with self.subTest(end=name):
                 self.write(old)
                 p = self.setup(devices=[self.tv()], answers=[["code: ", end]])
-                self.assertEqual((p.returncode, self.conf()), (code, old), p.stdout)
+                self.assertIn(p.returncode, codes, p.stdout)
+                self.assertEqual(self.conf(), old, p.stdout)
+                if name in ("Ctrl-C", "Ctrl-C twice", "SIGTERM twice"):
+                    self.assertEqual(p.stdout.count("\nstopping, and putting your settings back...\n"), 1, p.stdout)
 
-    def test_today_a_signal_leaves_a_new_one_half_set_up(self):
-        # A fault of the bash beam's, which part A4 puts right: the TV isn't paired, and it's the current one
-        p = self.setup(devices=[self.tv()], answers=[self.NAME, ["code: ", {"signal": 15}]])
-        self.assertEqual((p.returncode, self.conf()), (143, f"BEAM_TV_attic='androidtv {self.IP}'\nBEAM_TV=attic\n"), p.stdout)
+    def test_a_name_of_another_tv(self):
+        # Never replaced without a word: no is the answer to nothing, and then it asks for a name again
+        old = 'BEAM_TV=attic\nBEAM_TV_attic="lg 192.0.2.40 mac=02:00:00:00:00:09 speaker=den"\n'
+        asks = "you already have a TV named attic (lg at 192.0.2.40). Replace it with this one? [y/N] "
+        box = [self.NAME[0], "box"]
+        self.write(old)
+        p = self.setup(devices=[self.tv()], answers=[self.NAME, [asks, ""], box, self.CODE, [self.ADB, ""]])
+        self.assertEqual(p.returncode, 0, p.stdout)
+        self.assertIn('BEAM_TV_attic="lg 192.0.2.40 mac=02:00:00:00:00:09 speaker=den"\n', self.conf())
+        self.assertIn(self.LINE.replace("attic", "box"), self.conf())
+        self.write(old)
+        p = self.setup(devices=[self.tv()], answers=[self.NAME, [asks, "y"], self.CODE, [self.ADB, ""]])
+        self.assertEqual(p.returncode, 0, p.stdout)
+        self.assertNotIn("192.0.2.40", self.conf())
+        self.assertIn(f"BEAM_TV_attic='androidtv {self.IP} ", self.conf())
+
+    def test_one_that_may_be_the_same_tv(self):
+        # The same kind, with nothing to tell them apart: yes moves the saved one here, once in the list
+        self.write("BEAM_TV=attic\nBEAM_TV_attic='androidtv 192.0.2.40 speaker=den'\n")
+        asks = "attic is already saved (androidtv at 192.0.2.40). Is this the same TV, at a new address? [y/N] "
+        p = self.setup(devices=[self.tv()], answers=[self.NAME, [asks, "y"], self.CODE, [self.ADB, ""]])
+        self.assertEqual(p.returncode, 0, p.stdout)
+        self.assertEqual(self.conf().count("BEAM_TV_"), 1, self.conf())
+        self.assertIn(f"BEAM_TV_attic='androidtv {self.IP} ", self.conf())
+
+    def test_the_same_tv_at_a_new_address(self):
+        self.write(f"BEAM_TV=attic\nBEAM_TV_attic='androidtv 192.0.2.40 mac=02:00:00:00:00:40 cast={CAST_ID} speaker=den'\n")
+        p = self.setup(devices=[self.tv()], answers=[self.NAME, self.CODE, [self.ADB, ""]])
+        self.assertEqual(p.returncode, 0, p.stdout)
+        self.assertNotIn("already", p.stdout)
+        self.assertIn(f"androidtv {self.IP} ", self.conf())
+
+    def test_the_other_tvs_stay_paired(self):
+        # One certificate and key for every Android TV: a TV that isn't paired in the end mustn't cost them
+        p = self.setup(devices=[self.tv()], answers=[self.NAME, self.CODE, [self.ADB, ""]])
+        self.assertEqual(p.returncode, 0, p.stdout)
+        keys = {k.name: k.read_bytes() for k in self.home.keys.glob("*")}
+        self.assertEqual({"androidtv-cert.pem", "androidtv-key.pem"} - set(keys), set())
+        for known in (True, False):
+            for end in ("ABCDEF", "\x03", "\x04"):
+                with self.subTest(known=known, end=end):
+                    self.write(self.LINE if known else "BEAM_TV_other='androidtv 192.0.2.40'\n")
+                    p = self.setup(devices=[self.tv()], answers=[*([] if known else [self.NAME]), ["code: ", end]]
+                                   + ([["code: ", end]] * 2 if end == "ABCDEF" else []))
+                    self.assertNotEqual(p.returncode, 0, p.stdout)
+                    self.assertEqual({k.name: k.read_bytes() for k in self.home.keys.glob("*")}, keys)
+
+    def test_a_new_one_is_gone_however_it_ends(self):
+        # Not half set up, nor the current TV: as before, with no config at all or another TV in it
+        for name, (end, codes) in self.ENDS.items():
+            for old in (None, 'BEAM_TV=box\nBEAM_TV_box="dlna 192.0.2.40"\n', 'BEAM_TV_box="dlna 192.0.2.40"\n'):
+                with self.subTest(end=name, old=old):
+                    self.home.config.unlink(missing_ok=True)
+                    if old is not None:
+                        self.write(old)
+                    p = self.setup(devices=[self.tv()], answers=[self.NAME, ["code: ", end]])
+                    self.assertIn(p.returncode, codes, p.stdout)
+                    self.assertEqual(self.home.config.exists() and self.conf(), old or False, p.stdout)
+                    self.assertEqual([k.name for k in self.home.keys.glob("attic.*")], [])
+                    self.assertFalse(self.home.learned.exists())
+
+
+class SamsungTV(SetupTestCase):
+    """Pairing the simulated Samsung TV, which asks on its screen."""
+
+    IP = "192.0.2.11"
+
+    def tv(self, pairing="accept"):
+        argv = [*samsung.sim_argv(), "--host", self.IP, "--pairing", pairing]
+        return {"ip": self.IP, "run": {"argv": argv, "env": sim_env() | {"UV_OFFLINE": "1"}, "ready": "Samsung Tizen simulator on"}}
+
+    def setUp(self):
+        super().setUp()
+        self.token = self.home.keys / "samsung.samsung-token"
+
+    def test_a_new_one(self):
+        p = self.setup(devices=[self.tv()])
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual(self.conf(), f"BEAM_TV_samsung='samsung {self.IP} mac={samsung.MAC}'\nBEAM_TV=samsung\n")
+        self.assertIn("\naccept the prompt on the TV to let this machine control it...\n", p.stderr)
+        self.assertEqual(self.token.stat().st_mode & 0o777, 0o600)
+        token = self.token.read_text()
+        self.assertTrue(token)
+        self.assertNotIn(token, p.stdout + p.stderr + self.home.log.read_text())
+
+    def test_one_that_refuses(self):
+        p = self.setup(devices=[self.tv("deny")])
+        self.assertEqual(p.returncode, 1, p.stderr)
+        self.assertTrue(p.stderr.endswith("\nbeam: pairing didn't finish; run beam setup again\n"), p.stderr)
+        self.assertEqual((self.home.config.exists(), self.token.exists()), (False, False))
+
+    def test_one_set_up_before_that_refuses(self):
+        # Its key is gone, or empty: its line, the TVs' order and the current one stay as they were
+        old = f"# mine\nBEAM_TV=box\nBEAM_TV_samsung='samsung {self.IP} mac=02:00:00:00:00:09 speaker=den'   # the den's\n" \
+              "BEAM_TV_box='dlna 192.0.2.40'\n"
+        for token in (None, ""):
+            with self.subTest(token=token):
+                self.write(old)
+                self.token.parent.mkdir(exist_ok=True)
+                if token is not None:
+                    self.token.write_text(token)
+                p = self.setup(devices=[self.tv("deny")])
+                self.assertEqual((p.returncode, self.conf()), (1, old), p.stderr)
+                self.assertIn("[set up as samsung]", p.stdout)
+                self.assertEqual(self.token.exists() and self.token.read_text(), False if token is None else token)
 
 
 class Firewall(SetupTestCase):
@@ -400,6 +657,8 @@ class Firewall(SetupTestCase):
 
     RULE = "### tuple ### allow any 8765 0.0.0.0/0 any 192.0.2.9 in comment=00\n"
     ADD = "ufw allow from 192.0.2.9 to any port 8765 comment beam: beam cast (tcp+udp 8765)"
+    SHOWN = "ufw allow from 192.0.2.9 to any port 8765 comment 'beam: beam cast (tcp+udp 8765)'"
+    DELETE = "ufw delete allow from 192.0.2.9 to any port 8765"
 
     def setUp(self):
         super().setUp()
@@ -411,23 +670,29 @@ class Firewall(SetupTestCase):
         self.check(p, code, out, err, args)
         self.assertEqual([r for r in self.home.ran(self.sudo) if not r.startswith("cat ")], list(sudo))
 
+    @staticmethod
+    def asks_for(*commands):
+        """What's shown before sudo asks for a password: each command, word for word."""
+        return "".join(f"running:  sudo {c}\n" for c in ("cat /etc/ufw/user.rules", *commands))
+
     def test_letting_the_tv_in_and_out(self):
         self.ufw()
-        self.run_it("firewall", sudo=[self.ADD], out="adding:   beam cast (tcp+udp 8765)\n"
+        self.run_it("firewall", sudo=[self.ADD], err=self.asks_for(self.SHOWN), out="adding:   beam cast (tcp+udp 8765)\n"
                                                      "done. 192.0.2.9 can now reach this machine for casting.\n")
-        self.run_it("firewall", "remove", out="")
+        self.run_it("firewall", "remove", out="", err=self.asks_for())
         self.run_it("firewall", env={"DLNA_PORT": "8799"}, sudo=[self.ADD.replace("8765", "8799")],
+                    err=self.asks_for(self.SHOWN.replace("8765", "8799")),
                     out=re.compile(r"\Aadding:   beam cast \(tcp\+udp 8799\)\n"))
         self.ufw(self.RULE)
-        self.run_it("firewall", out="ok:       beam cast (tcp+udp 8765)\n")
-        self.run_it("firewall", "remove", sudo=["ufw delete allow from 192.0.2.9 to any port 8765"],
+        self.run_it("firewall", out="ok:       beam cast (tcp+udp 8765)\n", err=self.asks_for())
+        self.run_it("firewall", "remove", sudo=[self.DELETE], err=self.asks_for(self.DELETE),
                     out="removing: beam cast (tcp+udp 8765)\n")
         self.ufw("### tuple ### allow any any 0.0.0.0/0 any 192.0.2.9 in\n")
-        self.run_it("firewall", out="the firewall already allows everything from 192.0.2.9\n")
+        self.run_it("firewall", out="the firewall already allows everything from 192.0.2.9\n", err=self.asks_for())
 
     def test_another_tvs_rule_isnt_this_ones(self):
         self.ufw(self.RULE.replace("192.0.2.9 ", "192.0.2.99 "))
-        self.run_it("firewall", sudo=[self.ADD], out=re.compile(r"\Aadding: "))
+        self.run_it("firewall", sudo=[self.ADD], err=self.asks_for(self.SHOWN), out=re.compile(r"\Aadding: "))
 
     def test_nothing_to_do(self):
         self.ufw()
@@ -436,14 +701,76 @@ class Firewall(SetupTestCase):
         self.home.stub("systemctl", "exit 3")
         self.run_it("firewall", out="ufw isn't running, so nothing is blocked.\n")
 
-    def test_today_a_ufw_that_fails_goes_unsaid(self):
-        # A fault of the bash beam's, which part A4 puts right: it doesn't say done, nor that it isn't
+    def test_a_ufw_that_fails_is_said(self):
         self.ufw()
         self.home.stub("sudo", f'echo "$*" >> "{self.sudo}"\n[ "$1" = cat ] || exit 1')
-        self.run_it("firewall", sudo=[self.ADD], out="adding:   beam cast (tcp+udp 8765)\n")
+        self.run_it("firewall", sudo=[self.ADD], code=1, out="adding:   beam cast (tcp+udp 8765)\n", err=self.asks_for(
+            self.SHOWN) + "beam: ufw didn't add it, so the TV still can't reach this machine\n")
+        self.ufw(self.RULE)
+        self.home.stub("sudo", f'echo "$*" >> "{self.sudo}"\n[ "$1" = cat ] || exit 1\ncat "{self.home.root}/rules"')
+        self.run_it("firewall", "remove", sudo=[self.DELETE], code=1, out="removing: beam cast (tcp+udp 8765)\n",
+                    err=self.asks_for(self.DELETE) + "beam: ufw didn't remove it\n")
+        self.home.stub("sudo", "exit 1")
+        self.run_it("firewall", code=1, out="", err=self.asks_for() + "beam: can't read /etc/ufw/user.rules to check the rules\n")
+
+    def test_only_an_address_in_numbers_goes_to_sudo(self):
+        self.ufw()
+        for host in ("den.local", "192.0.2.9;id", "$(id)", "--help", "fe80::1%eth0"):
+            with self.subTest(host=host):
+                self.write(f"BEAM_TV_box='dlna {host}'\nBEAM_TV=box\n")
+                self.run_it("firewall", code=1, out="", err=f"beam: box is set up as {host}; a firewall rule needs its address, "
+                                                            "in numbers (or run: beam setup)\n")
+                self.assertEqual(self.home.ran(self.sudo), [])
 
     def test_usage(self):
         self.run_it("firewall", "open", code=1, out="", err="beam: usage: beam firewall [remove]\n")
+
+
+class OnThisComputer(LGTestCase):
+    """The first command somebody runs, without the lab, so on macOS too: the simulated LG TV is
+    on this computer's own loopback address, which setup asks even with BEAM_NO_DISCOVERY=1."""
+
+    part = "setup"
+
+    def setUp(self):
+        super().setUp()
+        self.tv.set(forget=True)
+        (self.home.bin / "cec-client").unlink()
+        for key in self.home.keys.glob("*"):
+            key.unlink()
+        self.write("")
+
+    def setup(self, answers):
+        return subprocess.run([sys.executable, "-B", ON_A_TERMINAL, json.dumps(answers), *self.home.argv("setup", self.tv.host)],
+                              env=self.home.environ(), capture_output=True, text=True, timeout=100, check=False, cwd=self.home.root,
+                              stdin=subprocess.DEVNULL)
+
+    def test_a_first_tv_and_a_second_run_thats_stopped(self):
+        p = self.setup([["(one word, like living_room) [lg] ", "Den TV"]])
+        self.assertEqual(p.returncode, 0, (p.stdout, p.stderr))
+        self.assertIn(f" — {self.tv.host}  (LG webOS: full control)\n", p.stdout)
+        self.assertTrue(p.stdout.endswith("\ndone. Try: beam status\n"), p.stdout)
+        conf, key = self.conf(), self.home.keys / "den_tv.lg-client-key"
+        self.assertRegex(conf, rf"\ABEAM_TV_den_tv='lg {re.escape(self.tv.host)}( mac=[0-9a-f:]+)?'\nBEAM_TV=den_tv\n\Z")
+        was = key.read_text()
+        self.ok("wait-tv", "5", out="waiting for the TV (up to 5s)...\n")
+        # The TV forgets this computer, and takes its time to ask again
+        self.tv.set(forget=True, stall_handshakes=3)
+        p = self.setup([["accept it)...", "\x03"]])
+        self.assertEqual((p.returncode, self.conf(), key.read_text()), (130, conf, was), (p.stdout, p.stderr))
+        self.assertIn("[set up as den_tv]", p.stdout)
+
+    def test_a_second_ctrl_c(self):
+        # A TV that doesn't answer: the settings are back before anything ends setup
+        for old in ("", "BEAM_TV=box\nBEAM_TV_box='dlna 127.250.250.250'\n"):
+            for twice, code in (("\x03", 130), (1, 129)):
+                with self.subTest(old=old, twice=twice):
+                    self.write(old)
+                    self.tv.set(forget=True, stall_handshakes=3)
+                    p = self.setup([["(one word, like living_room) [lg] ", "den"], ["accept it)...", {"twice": twice}]])
+                    self.assertEqual((p.returncode, self.conf()), (code, old), (p.stdout, p.stderr))
+                    self.assertEqual(p.stdout.count("\nstopping, and putting your settings back...\n"), 1, p.stdout)
+                    self.assertEqual(list(self.home.keys.glob("den.*")), [])
 
 
 class WaitTV(LGTestCase):
@@ -463,26 +790,35 @@ class WaitTV(LGTestCase):
         self.fails("wait-tv", "1", out="waiting for the TV (up to 1s)...\n", err="beam: TV didn't come up within 1s\n")
         self.assertLess(time.monotonic() - start, 18)   # 1 s, and the last time it asked the TV
 
+    def test_usage(self):
+        for word in ("soon", "-1", "1.5", ""):
+            with self.subTest(word=word):
+                self.fails("wait-tv", word, err="beam: usage: beam wait-tv [seconds]\n")
+
+    def test_as_long_as_it_says(self):
+        # Off, and on but answering nothing: neither much less nor much more
+        for changes, secs, most in (({"power": "off"}, 5, 12), ({"stall_handshakes": 99}, 6, 12)):
+            with self.subTest(changes=changes):
+                self.tv.reset()
+                self.tv.set(**changes)
+                start = time.monotonic()
+                self.fails("wait-tv", str(secs), out=f"waiting for the TV (up to {secs}s)...\n",
+                           err=f"beam: TV didn't come up within {secs}s\n")
+                took = time.monotonic() - start
+                self.assertGreaterEqual(took, secs)
+                self.assertLess(took, most)
+
+    def test_a_tv_with_no_address(self):
+        # It can't come up, so there's nothing to wait for
+        for kind in ("samsung", "androidtv", "chromecast", "dlna"):
+            with self.subTest(kind=kind):
+                self.write(f'BEAM_TV=den\nBEAM_TV_den="{kind}"\n')
+                start = time.monotonic()
+                self.fails("wait-tv", out="", err=f"beam: set BEAM_TV_HOST=<ip> in {self.home.config} (or run: beam setup)\n")
+                self.assertLess(time.monotonic() - start, 5)
+
     def test_how_long_by_default(self):
         self.ok("wait-tv", out="waiting for the TV (up to 40s)...\n")
-
-
-class HandedBack(SetupTestCase):
-    """Until beam-core has them, the bash beam does these, beam-core beside it or not."""
-
-    hands_back = True
-
-    def test_the_bash_beam_does_them(self):
-        left = []
-        for env in ({}, {"BEAM_NO_CORE": "1"}):
-            self.write("")
-            p = self.setup(devices=[BRAVIA], env=env)
-            left.append((p.returncode, p.stdout, p.stderr, self.conf()))
-        self.assertEqual(left[0], left[1])
-        self.assertEqual(left[0][0], 0)
-        self.assertIn(SEARCH, left[0][1])
-        self.assertNotIn(SEARCHING, left[0][2])
-        self.assertIn("setup", self.home.ran(self.home.bash_log))
 
 
 if __name__ == "__main__":

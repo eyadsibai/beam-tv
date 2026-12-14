@@ -146,9 +146,13 @@ func TestPipeReady(t *testing.T) {
 func TestPipeUnreachable(t *testing.T) {
 	d, _ := fakeDevice(t)
 	d.Close()
+	begun := time.Now()
 	h := start(t, d)
 	if got := h.line(); got != `{"ready": false, "error": "can't reach the Cast device at 127.0.0.1"}` {
 		t.Errorf("%s", got)
+	}
+	if took := time.Since(begun); took > castv2.ConnectTimeout/2 { // refused: said without waiting the timeout out
+		t.Errorf("took %v", took)
 	}
 	if code := h.ended(); code != 1 || h.line() != "" {
 		t.Errorf("exit %d", code)
@@ -444,6 +448,24 @@ func TestPipeYouTube(t *testing.T) {
 	tid := d.Transport
 	d.Say(tid, castv2.NSMedia, `{"type": "MEDIA_STATUS", "status": [{"mediaSessionId": 1, "playerState": "PLAYING", "media": {"contentId": "yt"}}]}`)
 	h.until(`"state": "PLAYING"`)
+	// another link goes to the app that's open; after a video of ours took its place, it's opened again
+	launched := func() (n int) {
+		for _, p := range d.Payloads("receiver", "LAUNCH") {
+			if p["appId"] == castv2.YouTubeApp {
+				n++
+			}
+		}
+		return n
+	}
+	h.says(`{"id": 2, "cmd": "youtube", "video": "dQw4w9WgXcQ"}`, `{"id": 2, "ok": true}`)
+	if n := launched(); n != 1 {
+		t.Errorf("a second link: the app was opened %d times", n)
+	}
+	h.ask(`{"id": 1, "cmd": "load", "url": "http://h/a"}`)
+	h.says(`{"id": 2, "cmd": "youtube", "video": "dQw4w9WgXcQ"}`, `{"id": 2, "ok": true}`)
+	if n := launched(); n != 2 {
+		t.Errorf("a link after a video: the app was opened %d times", n)
+	}
 	fakeLounge(t, true)
 	h.says(`{"id": 3, "cmd": "youtube", "video": "dQw4w9WgXcQ"}`,
 		`{"id": 3, "error": "the YouTube app didn't take the video (HTTP Error 503: Service Unavailable)"}`)

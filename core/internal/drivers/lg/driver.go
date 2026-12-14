@@ -372,6 +372,9 @@ func (s *session) Launch(ctx context.Context, app device.App, params device.Para
 	if err != nil {
 		return typed(err)
 	}
+	if ctx.Err() != nil { // given up on: it mustn't open over what's asked of the TV next
+		return ctx.Err()
+	}
 	payload := map[string]any{"id": app.ID}
 	if len(params) > 0 {
 		payload["params"] = map[string]any(params)

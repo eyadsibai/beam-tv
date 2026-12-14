@@ -631,11 +631,12 @@ class TVCommands(BeamTestCase):
         # Said, for each thing the bash beam does itself, rather than a command not found
         self.home.core_path.unlink()
         self.addCleanup(harness.core_shim, self.home.core_path, self.home.core_log)
-        for args in (("vol",), ("tv", "key", "up"), ("wait-tv", "1")):
+        tv = rb"an LG, Samsung, Android, Google Cast or HDMI-CEC TV's commands are"
+        for args, whose in ((("vol",), tv), (("tv", "key", "up"), tv), (("wait-tv", "1"), rb"beam wait-tv is")):
             with self.subTest(args=args):
                 p = self.beam(*args)
                 self.assertEqual((p.returncode, p.stdout), (1, b""))
-                self.assertRegex(p.stderr, rb"\Abeam: an LG, Samsung or HDMI-CEC TV's commands are in beam-core, which isn't installed")
+                self.assertRegex(p.stderr, rb"\Abeam: " + whose + rb" in beam-core, which isn't installed")
 
 
 class Remote(BeamTestCase):
@@ -914,70 +915,6 @@ class Pairing(BeamTestCase):
         self.ok("vol", out=b"15\n")
         self.assertEqual(self.home.token().stat().st_mode & 0o777, 0o600)
         self.assertEqual(self.home.keys_dir.stat().st_mode & 0o777, 0o700)
-
-
-class Setup(BeamTestCase):
-    """beam setup with the simulator as what it finds (a python3 that answers discover.py)."""
-
-    def setUp(self):
-        super().setUp()
-        self.addCleanup(repair, self)
-        found = [{"ip": self.sim.host, "kind": "samsung", "name": NAME, "manufacturer": "Samsung Electronics",
-                  "model": MODEL, "cast": "", "can_control": True}]
-        fake = self.home.root / "python-that-finds-it"
-        fake.write_text("#!/bin/sh\ncase \"$*\" in *discover.py*) cat <<'EOF'\n" + json.dumps(found) + "\nEOF\n;;\n"
-                        f'*) exec "{sys.executable}" "$@" ;;\nesac\n')
-        fake.chmod(0o755)
-        self.env = {"BEAM_PYTHON": str(fake)}
-
-    def setup(self, *args):
-        self.home.core_log.unlink(missing_ok=True)
-        return self.beam("setup", *args, env=self.env)
-
-    def test_a_new_tv(self):
-        self.home.config.write_text("")
-        self.home.token().unlink()
-        self.sim.set(forget=True, next_token="67890123")
-        p = self.setup()
-        self.assertEqual(p.returncode, 0, p.stderr)
-        self.assertEqual(self.home.token("samsung").read_text(), "67890123")
-        self.assertEqual(self.home.token("samsung").stat().st_mode & 0o777, 0o600)
-        self.assertEqual(sorted(self.home.config.read_text().splitlines()),
-                         ["BEAM_TV=samsung", f"BEAM_TV_samsung='samsung {self.sim.host} mac={MAC}'"])
-        self.assertEqual(self.sim.state()["prompts"], 1)
-        self.assertEqual(harness.asked(self.home.core_log),
-                         ["tv status", f"tv pair {self.sim.host}", "tv status"])
-        self.assertNotIn(b"67890123", p.stdout + p.stderr)
-
-    def test_one_set_up_already_isnt_paired_again(self):
-        # a config and token from when samsungtv saved them: kept, and the TV isn't asked
-        config, token = self.home.config.read_text(), self.home.token().read_text()
-        p = self.setup(self.sim.host)
-        self.assertEqual(p.returncode, 0, p.stderr)
-        self.assertEqual(self.home.token().read_text(), token)
-        self.assertEqual(self.sim.state()["prompts"], 0)
-        self.assertEqual(sorted(self.home.config.read_text().replace('"', "'").splitlines()),
-                         sorted(config.replace('"', "'").splitlines()))
-        self.assertEqual(harness.asked(self.home.core_log), ["tv status"] * 2)
-
-    def test_a_refused_pairing(self):
-        self.home.config.write_text("")
-        self.home.token().unlink()
-        self.sim.set(forget=True, pairing="deny")
-        p = self.setup()
-        self.assertEqual(p.returncode, 1)
-        self.assertIn(b"pairing didn't finish; run beam setup again", p.stderr)
-        self.assertNotIn("samsung", self.home.config.read_text())   # forgotten again
-        self.assertEqual(list(self.home.keys_dir.iterdir()), [])
-
-    def test_without_beam_core(self):
-        self.home.config.write_text("")
-        self.home.core_path.unlink()
-        self.addCleanup(harness.core_shim, self.home.core_path, self.home.core_log)
-        p = self.setup()
-        self.assertEqual(p.returncode, 1)
-        self.assertIn(b"beam-core, which isn't installed", p.stderr)
-        self.assertNotIn("samsung", self.home.config.read_text())
 
 
 class WhichTV(BeamTestCase):
