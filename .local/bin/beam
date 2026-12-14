@@ -593,8 +593,8 @@ log_handoff() {
   unset BEAM_ERRFILE
 }
 # beam's last act: it becomes tvcommon's supervise, which runs the program and writes this
-# command's line however it ends, as log_exit would have (one that never starts too: uv or
-# its Python failing). A TERM or HUP for beam goes on to the program.
+# command's line however it ends, as log_exit would have (one that never starts too: its
+# Python failing). A TERM or HUP for beam goes on to the program.
 exec_logged() {
   trap - EXIT
   rm -f "$BEAM_ERRFILE" 2>/dev/null

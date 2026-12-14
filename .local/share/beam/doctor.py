@@ -169,7 +169,7 @@ def check_tools(r):
     else:
         r.add("tools", FAIL, f"python {v[0]}.{v[1]}", "Beam needs Python 3.11 or newer",
               "install a newer python3")
-    for name, why in (("uv", "runs the TV tools"), ("jq", "reads the tools' JSON")):
+    for name, why in (("jq", "reads the tools' JSON"),):
         if which(name):
             r.add("tools", OK, name)
         else:

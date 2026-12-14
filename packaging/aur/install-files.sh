@@ -8,20 +8,12 @@ name=beam-tv
 # The scripts find their shared modules at ../share/beam next to their real path,
 # so they live together under /usr/lib and /usr/bin holds links to them.
 lib="$pkgdir/usr/lib/$name"
-install -Dm644 -t "$lib/share/beam" .local/share/beam/*.py .local/share/beam/*.html .local/share/beam/*.lock
+install -Dm644 -t "$lib/share/beam" .local/share/beam/*.py .local/share/beam/*.html
 install -d "$pkgdir/usr/bin"
 for f in .local/bin/*; do
   t=${f##*/}
-  if [[ $t == *.lock ]]; then install -Dm644 "$f" "$lib/bin/$t"; continue; fi
   install -Dm755 "$f" "$lib/bin/$t"
-  if [[ -f $f.lock ]]; then
-    # A uv script: uv reads its lock (the versions CI tested) beside the path it runs,
-    # so /usr/bin runs the real file rather than linking to it
-    printf '#!/bin/sh\nexec /usr/lib/%s/bin/%s "$@"\n' "$name" "$t" >"$pkgdir/usr/bin/$t"
-    chmod 755 "$pkgdir/usr/bin/$t"
-  else
-    ln -s "/usr/lib/$name/bin/$t" "$pkgdir/usr/bin/$t"
-  fi
+  ln -s "/usr/lib/$name/bin/$t" "$pkgdir/usr/bin/$t"
 done
 # beam, cast and dlna run beam-core beside them (the Go core; see core/); not linked into /usr/bin.
 # beam checks it's from the same Beam by what it offers (beam-core --api), not by its
