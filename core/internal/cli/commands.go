@@ -9,7 +9,6 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"sync"
 	"syscall"
@@ -18,15 +17,17 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/drivers/lg"
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
+	"github.com/eyadsibai/beam-tv/core/internal/sleeptimer"
 )
 
 // command is one command for one TV.
 type command struct {
 	*beam
-	drv  device.Driver
-	tv   string // its name ("" with none set up)
-	kind string
-	spk  *config.Dict // the speaker picked or linked, nil for none: for beam status
+	drv   device.Driver
+	tv    string // its name ("" with none set up)
+	kind  string
+	spk   *config.Dict // the speaker picked or linked, nil for none: for beam status
+	timer bool         // it's a sleep timer turning the TV off (sleep.go)
 }
 
 // voice is how its messages read: as the kind's Python tool said them (voice.go).
@@ -181,16 +182,9 @@ func (c *command) tvStatus(ctx context.Context, out, stderr io.Writer) (device.S
 func (c *command) status(ctx context.Context) int {
 	said := c.askSpeaker(ctx)
 	c.tvStatus(ctx, c.stdout, c.stderr)
-	if c.sleepTimers() {
-		out, _ := c.python(c.stderr, "sleep.py", "status")
-		prefix := c.tv + " turns off in "
-		for _, line := range strings.SplitAfter(out, "\n") {
-			if rest, ok := strings.CutPrefix(line, prefix); ok {
-				if !strings.HasSuffix(rest, "\n") {
-					rest += "\n"
-				}
-				fmt.Fprint(c.stdout, "sleep:   off in "+rest)
-			}
+	for _, s := range c.timers(ctx) {
+		if s.TV == c.tv {
+			fmt.Fprintf(c.stdout, "sleep:   off in %s\n", sleeptimer.Human(s.In))
 		}
 	}
 	if spk, ok := speakerOf(c.spk); ok {
@@ -231,9 +225,9 @@ func (c *command) on(ctx context.Context) int {
 }
 
 // off turns the TV off, and with it its sleep timer: it has done its job, and mustn't
-// turn the TV off again after it's back on. The timer's own beam tv off
-// (BEAM_SLEEP_FIRING) leaves the timer to sleep.py. A driver that turns its TV off its
-// own way (device.PowerOff) does it without a session.
+// turn the TV off again after it's back on. When it's the timer that turns it off, one set
+// meanwhile stays. A driver that turns its TV off its own way (device.PowerOff) does it
+// without a session.
 func (c *command) off(ctx context.Context) int {
 	if p, ok := c.drv.(device.PowerOff); ok {
 		if w, ok := c.drv.(device.Prompter); ok {
@@ -257,8 +251,8 @@ func (c *command) off(ctx context.Context) int {
 			return c.failed("off", err)
 		}
 	}
-	if c.tv != "" && os.Getenv("BEAM_SLEEP_FIRING") == "" && c.sleepTimerFor(c.tv) {
-		c.python(io.Discard, "sleep.py", "cancel", c.tv)
+	if c.tv != "" && !c.timer {
+		sleeptimer.Cancel(ctx, c.tv)
 	}
 	return 0
 }
@@ -592,37 +586,4 @@ func (c *command) python(stderr io.Writer, script string, args ...string) (strin
 	cmd.Stderr = stderr
 	out, err := cmd.Output()
 	return string(out), err == nil
-}
-
-// sleepDir is where sleep.py keeps its timers (tvcommon.runtime_dir("beam-sleep")), or ""
-// when it's somewhere Go doesn't work out (a Mac without XDG_RUNTIME_DIR).
-func sleepDir() string {
-	if d := os.Getenv("XDG_RUNTIME_DIR"); d != "" {
-		return filepath.Join(d, "beam-sleep")
-	}
-	if runtime.GOOS == "linux" {
-		return filepath.Join(fmt.Sprintf("/tmp/beam-sleep-%d", os.Getuid()), "beam-sleep")
-	}
-	return ""
-}
-
-// sleepTimers says whether any TV may have a sleep timer: sleep.py (a Python start) is
-// only asked then.
-func (c *command) sleepTimers() bool {
-	d := sleepDir()
-	if d == "" {
-		return true
-	}
-	m, _ := filepath.Glob(filepath.Join(d, "*.json"))
-	return len(m) > 0
-}
-
-// sleepTimerFor says whether tv may have a sleep timer.
-func (c *command) sleepTimerFor(tv string) bool {
-	d := sleepDir()
-	if d == "" {
-		return true
-	}
-	_, err := os.Stat(filepath.Join(d, tv+".json"))
-	return !errors.Is(err, os.ErrNotExist)
 }

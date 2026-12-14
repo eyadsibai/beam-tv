@@ -1,11 +1,10 @@
 """`.local/bin/dlna` is a small sh wrapper: it runs the Go beam-core built next to its
-real file, else the Python dlna in ../share/beam, and BEAM_NO_CORE=1 forces Python.
-Checked here with stand-ins for both, in a copy of the installed layout."""
+real file, and says so when there's none. Checked here with a stand-in, in a copy of the
+installed layout."""
 import os
 import pathlib
 import shutil
 import subprocess
-import sys
 import tempfile
 import unittest
 os.environ["BEAM_NO_DISCOVERY"] = "1"  # nothing here, or run from here, looks for devices on the LAN
@@ -20,16 +19,13 @@ class DlnaWrapper(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = pathlib.Path(tmp.name)
         self.bin = self.root / "lib" / "bin"
-        share = self.root / "lib" / "share" / "beam"
         self.bin.mkdir(parents=True)
-        share.mkdir(parents=True)
         shutil.copy(ROOT / ".local" / "bin" / "dlna", self.bin / "dlna")
-        (share / "dlna.py").write_text("import sys\nprint('python', *sys.argv[1:])\n")
         # someone's ~/.local/bin, holding a link to the real file
         self.home_bin = self.root / "home" / ".local" / "bin"
         self.home_bin.mkdir(parents=True)
         os.symlink(os.path.relpath(self.bin / "dlna", self.home_bin), self.home_bin / "dlna")
-        self.env = {"PATH": os.environ["PATH"], "BEAM_PYTHON": sys.executable, "BEAM_NO_DISCOVERY": "1"}
+        self.env = {"PATH": os.environ["PATH"], "BEAM_NO_DISCOVERY": "1"}
 
     def add_core(self):
         core = self.bin / "beam-core"
@@ -42,17 +38,23 @@ class DlnaWrapper(unittest.TestCase):
         self.assertEqual(p.stderr, "")
         return p.stdout
 
-    def test_python_without_beam_core(self):
-        self.assertEqual(self.run_dlna(self.home_bin / "dlna", "state", "a b"), "python state a b\n")
+    def test_without_beam_core_it_says_so(self):
+        said = self.root / "said"
+        p = subprocess.run([str(self.home_bin / "dlna"), "state", "a b"], capture_output=True, text=True, timeout=30,
+                           env={**self.env, "BEAM_ERRFILE": str(said)}, check=False)
+        self.assertEqual((p.returncode, p.stdout), (1, ""))
+        self.assertIn("dlna: it's in beam-core, which isn't installed beside ", p.stderr)
+        self.assertEqual("dlna: " + said.read_text(), p.stderr)   # for the bash beam's log line
+        self.assertEqual(said.stat().st_mode & 0o777, 0o600)
 
     def test_beam_core_when_built(self):
         self.add_core()
         self.assertEqual(self.run_dlna(self.home_bin / "dlna", "state", "a b"), "core dlna state a b\n")
         self.assertEqual(self.run_dlna(self.bin / "dlna", "--help"), "core dlna --help\n")
 
-    def test_beam_no_core_picks_python(self):
+    def test_beam_no_core_runs_it_all_the_same(self):
         self.add_core()
-        self.assertEqual(self.run_dlna(self.home_bin / "dlna", "state", BEAM_NO_CORE="1"), "python state\n")
+        self.assertEqual(self.run_dlna(self.home_bin / "dlna", "state", BEAM_NO_CORE="1"), "core dlna state\n")
 
     def test_run_from_its_own_folder(self):
         self.add_core()

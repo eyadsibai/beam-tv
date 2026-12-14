@@ -168,7 +168,6 @@ import re  # noqa: E402
 import shlex  # noqa: E402
 import shutil  # noqa: E402
 import socket  # noqa: E402
-import ssl  # noqa: E402
 import stat  # noqa: E402
 import subprocess  # noqa: E402
 import tempfile  # noqa: E402
@@ -269,11 +268,6 @@ def learned_file():
 def secret_file(name):
     """A key shared by every TV, e.g. secret_file("androidtv-cert.pem")."""
     return config_dir() / "keys" / name
-
-
-def tv_secret(kind, name):
-    """The current `kind` TV's own pairing key or token, e.g. tv_secret("lg", "client-key")."""
-    return config_dir() / "keys" / f"{current_name(kind)}.{kind}-{name}"
 
 
 def slug(text, default="tv"):
@@ -551,15 +545,6 @@ def tv_brand():
     return (tv or {}).get("kind") or "lg"
 
 
-def current_name(kind):
-    """The current TV's name when it is a `kind` TV, else the name one would get (its kind)."""
-    try:
-        tv = resolve_tv()
-    except LookupError:
-        tv = None
-    return tv["name"] if tv and tv.get("kind") == kind else kind
-
-
 def config_writable():
     """Can the config be changed? A link (from home-manager or a dotfiles repo, say) is
     written through, so this asks about the file it points to and its folder."""
@@ -708,11 +693,6 @@ def name_for(kind, host):
     return f"{base}{n}"
 
 
-def adopt_tv(kind, host):
-    """Make the TV at `host` the current one, adding it if new (as `beam tv pair <ip>` on an Android TV)."""
-    return add_tv(name_for(kind, host), kind, host)
-
-
 def use_tv(name):
     name = _pick(name, list(tvs()), "TV")
     _require_editable("BEAM_TV")
@@ -802,91 +782,9 @@ def link_sonos(tv_name, speaker_name):
     save_tv(tv["name"], tv)
 
 
-link_speaker = link_sonos
-
-
-def tv_conf(kind):
-    """The current TV's {"name", "host", "mac"} when it is a `kind` TV, else {}. An Android
-    TV also has "api_port" and "pair_port" when set, and, set up for network debugging,
-    "adb" (1) and maybe "adbport"."""
-    try:
-        tv = resolve_tv()
-    except LookupError:
-        return {}
-    if not tv or tv.get("kind") != kind:
-        return {}
-    out = {k: tv[k] for k in ("name", "host", "mac", "api_port", "pair_port", "adb", "adbport") if tv.get(k)}
-    if not flag_on(out.get("adb")):  # adb=0 (or no, off) written by hand turns it off
-        out.pop("adb", None)
-    return out
-
-
 def flag_on(value):
     """Whether a yes/no field on a TV's line (adb=1) is on: set, and not 0, no, false or off."""
     return bool(value) and str(value).strip().lower() not in ("0", "no", "false", "off")
-
-
-def save_tv_conf(kind, host=None, mac=None):
-    """Remember what a tool learned about the current TV (a new address, its MAC). With no
-    TV set up yet, this one becomes the first. Another kind of TV is left alone."""
-    try:
-        tv = resolve_tv()
-    except LookupError:
-        return
-    if tv is None:
-        if host:
-            name = add_tv(kind, kind, host)
-            if mac:
-                save_tv(name, tvs()[name] | {"mac": mac})
-        return
-    if tv.get("kind") != kind:
-        return
-    new = tv | {k: v for k, v in (("host", host), ("mac", mac)) if v}
-    if new != tv:
-        save_tv(tv["name"], new)
-
-
-def set_tv_fields(kind, requires=(), **fields):
-    """Set fields on the current `kind` TV's line (adb=1, say); None or "" removes one.
-    False when the current TV isn't a `kind` TV; ReadOnlyConfig when a read-only config
-    itself sets one of them otherwise. The read, the merge and the writes happen under one
-    lock, so two updates at once (a port found again while `adb off` runs) can't undo
-    each other. `requires`: fields the line must still have, or nothing changes (False)."""
-    for k, v in fields.items():
-        if not re.fullmatch(r"[a-z][a-z0-9_]*", k) or k in ("name", "kind", "host"):
-            raise ValueError(f"not a field Beam keeps on a TV's line: {k!r}")
-        if v is not None and not re.fullmatch(r"[\w.:-]*", str(v)):
-            raise ValueError(f"not a value for {k}: {v!r}")
-    with _locked():
-        return _set_tv_fields(kind, fields, requires)
-
-
-def _set_tv_fields(kind, fields, requires):
-    try:
-        tv = resolve_tv()
-    except LookupError:
-        return False
-    if not tv or tv.get("kind") != kind or not all(flag_on(tv.get(r)) for r in requires):
-        return False
-    key = TV_PREFIX + tv["name"]
-    if not config_writable():
-        # The learned file can't take away (or change) what the read-only config says
-        fixed = parse_tv(read_settings(config_file()).get(key, ""))
-        clash = [k for k, v in fields.items() if k in fixed and fixed[k] != (str(v) if v else "")]
-        if clash:
-            raise ReadOnlyConfig(f"your config ({config_file()}) is read-only (e.g. managed by home-manager) and "
-                                 f"sets {', '.join(c + '=' + fixed[c] for c in clash)} on {key}; edit it there")
-    new = {k: v for k, v in (tv | {k: (str(v) if v else "") for k, v in fields.items()}).items() if v}
-    if new != tv:
-        save_tv(tv["name"], new)
-    if config_writable():
-        # settings() adds a learned copy of the line's fields under the config's, so a field
-        # removed here must go from there too, or it comes back
-        old = read_settings(learned_file()).get(key)
-        gone = [k for k, v in fields.items() if not v]
-        if old and any(k in parse_tv(old) for k in gone):
-            _write_setting(learned_file(), key, format_tv({k: v for k, v in parse_tv(old).items() if k not in gone}))
-    return True
 
 
 # ---------- moving settings over from the old layout ----------
@@ -1055,97 +953,6 @@ def copy_private(src, dst):
     os.utime(dst, ns=(st.st_atime_ns, st.st_mtime_ns))
 
 
-def no_verify_ssl():
-    """TVs serve self-signed certificates on the LAN."""
-    ctx = ssl.create_default_context()
-    ctx.check_hostname = False
-    ctx.verify_mode = ssl.CERT_NONE
-    return ctx
-
-
-def retry_worth_it(e):
-    """Whether another connection attempt could get past error e. A timeout, a reset, or a
-    handshake the other end dropped (TLS or HTTP) can; a refused connection, no route to the
-    host or a name that doesn't resolve won't."""
-    if isinstance(e, (TimeoutError, ConnectionResetError, ConnectionAbortedError, ssl.SSLError)):
-        return True
-    return not isinstance(e, OSError) or "timed out" in str(e)
-
-
-async def staggered_connect(open_one, close_one, stagger=1.5, deadline=14.0, info=None):
-    """Open a connection with `await open_one(timeout)`, racing a second attempt when the
-    first hasn't answered after `stagger` seconds, without giving up on the first. A device
-    that now and then drops a handshake (LG TVs do, right after an app switch or a quick
-    reconnect) costs `stagger` seconds instead of a full timeout.
-
-    Returns the connection that opens first, at once; the other attempt is cancelled, or
-    closed with `await close_one(conn)` if it opened too, in the background. A refused connection (see retry_worth_it)
-    raises at once. With nothing open after `deadline` seconds in all, raises TimeoutError,
-    or the last attempt's error when both failed sooner. `info`, a dict, gets "attempts"
-    (how many started), "won" (which one opened, from 1) and "secs" (the time it took)."""
-    import asyncio
-    loop = asyncio.get_running_loop()
-    start = loop.time()
-    end = start + deadline
-    tries, err, winner = [], None, None
-
-    def launch():
-        tries.append(asyncio.ensure_future(open_one(max(end - loop.time(), 0.1))))
-
-    launch()
-    try:
-        while winner is None:
-            pending = [t for t in tries if not t.done()]
-            if len(tries) < 2 and (not pending or loop.time() >= start + stagger):
-                launch()   # the first stalled or failed: race a fresh one
-                continue
-            if not pending:
-                raise err
-            until = start + stagger if len(tries) < 2 else end
-            done, _ = await asyncio.wait(pending, timeout=max(until - loop.time(), 0),
-                                         return_when=asyncio.FIRST_COMPLETED)
-            if not done and len(tries) == 2 and loop.time() >= end:
-                raise TimeoutError(f"no answer in {deadline:g} s")
-            for t in tries:   # in order, so the first attempt wins a tie
-                if t not in done:
-                    continue
-                e = t.exception()
-                if e is None:
-                    winner = t
-                    break
-                if not retry_worth_it(e):
-                    raise e
-                err = e
-        if info is not None:
-            info.update(attempts=len(tries), won=tries.index(winner) + 1, secs=loop.time() - start)
-        return winner.result()
-    finally:
-        others = [t for t in tries if t is not winner]
-        for t in others:
-            t.cancel()
-        if others:   # tidied up in the background: a slow loser mustn't hold up the winner
-            task = asyncio.ensure_future(_tidy_losers(others, close_one))
-            _TIDYING.add(task)
-            task.add_done_callback(_TIDYING.discard)
-
-
-_TIDYING = set()   # strong references, so a tidy-up task isn't garbage-collected mid-way
-
-
-async def _tidy_losers(others, close_one):
-    """Let staggered_connect's cancelled attempts finish, and close any that opened as well.
-    An attempt's own cleanup can be slow (a TLS shutdown the TV never answers): half a
-    second, then a second cancel cuts it short."""
-    import asyncio
-    done, stuck = await asyncio.wait(others, timeout=0.5)
-    for t in stuck:
-        t.cancel()
-    for t in done:
-        if not t.cancelled() and t.exception() is None:   # it opened as well: not needed
-            with contextlib.suppress(Exception):
-                await asyncio.wait_for(close_one(t.result()), 2)
-
-
 def http(url, data=None, headers=None, timeout=10):
     """GET, or POST data (a dict is form-encoded); returns the body as text."""
     body = urllib.parse.urlencode(data).encode() if isinstance(data, dict) else data
@@ -1159,78 +966,6 @@ def local_ip_for(host):
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
         probe.connect((host, 9))
         return probe.getsockname()[0]
-
-
-def discovery_off():
-    """BEAM_NO_DISCOVERY=1 (every test run sets it): Beam looks for no device it wasn't given
-    the address of, and broadcasts nothing past loopback: no mDNS (LG's LGwebOSTV.local,
-    adb's), no SSDP or Cast search, no subnet sweep (beam discover), and no
-    Wake-on-LAN broadcast to the network. Addresses given in the config or the environment
-    still work. Any value but empty or 0 turns it on."""
-    return os.environ.get("BEAM_NO_DISCOVERY", "") not in ("", "0")
-
-
-def lan_allowed(addr):
-    """Whether a packet may go to addr: always, unless discovery_off(), and then only to
-    a loopback address (127.0.0.0/8, ::1), which never leaves this machine."""
-    if not discovery_off():
-        return True
-    try:
-        return ipaddress.ip_address(addr).is_loopback
-    except ValueError:
-        return False
-
-
-def wol_packet(mac):
-    raw = re.sub(r"[^0-9a-fA-F]", "", mac or "")
-    if len(raw) != 12:
-        raise ValueError(f"invalid MAC address: {mac!r}")
-    return b"\xff" * 6 + bytes.fromhex(raw) * 16
-
-
-def mac_for(host):
-    """The MAC address of a host we just talked to, from the neighbour (ARP) table; None if unknown.
-    `ip neigh` on Linux, `arp -n` on macOS and BSD (which drops leading zeros: 0:e:...)."""
-    for cmd, pat in ((["ip", "neigh", "show", host], r"lladdr ([0-9a-f:]{17})"),
-                     (["arp", "-n", host], r" at ([0-9a-f]{1,2}(?::[0-9a-f]{1,2}){5})")):
-        if not shutil.which(cmd[0]):
-            continue
-        try:
-            out = subprocess.run(cmd, capture_output=True, text=True, timeout=5, check=False).stdout
-        except (OSError, subprocess.TimeoutExpired):
-            continue
-        m = re.search(pat, out.lower())
-        if m:
-            return ":".join(part.zfill(2) for part in m.group(1).split(":"))
-    return None
-
-
-class WolSuppressed(Exception):
-    """send_wol sent nothing: BEAM_NO_DISCOVERY dropped every target, as all were past loopback."""
-
-
-WOL_SUPPRESSED = "not waking the TV: BEAM_NO_DISCOVERY is set, and the wake packet would leave this machine"
-
-
-def send_wol(mac, host=""):
-    """Broadcast a Wake-on-LAN magic packet to 255.255.255.255 and host's /24 broadcast.
-    BEAM_TEST_NO_WOL=1 (the tests' simulators) makes the packet and sends nothing;
-    BEAM_NO_DISCOVERY=1 sends it only where it stays on this machine (loopback), and raises
-    WolSuppressed when that leaves nowhere to send it."""
-    packet = wol_packet(mac)
-    if os.environ.get("BEAM_TEST_NO_WOL") == "1":
-        return
-    targets = {"255.255.255.255"}
-    with contextlib.suppress(ValueError):   # an IPv4 address; a host name has no /24 to derive
-        targets.add(str(ipaddress.IPv4Network(f"{ipaddress.IPv4Address(host)}/24", strict=False).broadcast_address))
-    targets = {t for t in targets if lan_allowed(t)}
-    if not targets:
-        raise WolSuppressed(WOL_SUPPRESSED)
-    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
-        s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
-        for target in sorted(targets):
-            for port in (9, 7):
-                s.sendto(packet, (target, port))
 
 
 def youtube_video_id(s):
@@ -1372,19 +1107,6 @@ def stdin_lines(limit=STDIN_MAX, stream=None):
     return lines
 
 
-def arg_or_stdin(args, usage, join=False):
-    """The value of a command that takes a link or a search: its arguments (joined with spaces
-    when `join`, else exactly one), or with --stdin alone, the first line of stdin. StdinError
-    (a ValueError) saying `usage` when the arguments don't fit, or why stdin doesn't."""
-    if "--stdin" in args:
-        if args != ["--stdin"]:
-            raise StdinError(usage)
-        return stdin_line()
-    if not args or not join and len(args) != 1:
-        raise StdinError(usage)
-    return " ".join(args) if join else args[0]
-
-
 LINK_RE = re.compile(r"(?i)https?://\S+")   # what the remotes take for a pasted link
 
 
@@ -1472,7 +1194,6 @@ def search_error(text, query):
 LOG_MAX = 1024 * 1024
 LOG_TEXT_MAX = 500           # characters of a message kept
 LOG_REPEAT_SECS = 60         # the same line again within this is left out
-LEVELS = ("DEBUG", "INFO", "WARN", "ERROR")
 _debug = None
 
 # The redactor's rules, in order (each pass works on what the one before left; what a pass puts
@@ -1621,21 +1342,6 @@ def _without_secrets(t):
     return t
 
 
-# For scrub_secrets: a quoted value right after a token's key ("token":"…", 'token': '…')
-_R_TOKEN_QUOTED = re.compile(r"(?i)(token[\"']?[ \t]*:[ \t]*)([\"'])[^\"']*\2")
-
-
-def scrub_secrets(text):
-    """`text` with any token= value, a token's value after "token:" (quoted or not) and Beam's
-    stored keys and tokens taken out (rules 1b, 1b' and 1c), and nothing else: for what a tool
-    says on stderr, where the user still needs the rest (a typo in quotes, an error's text). A
-    token a TV sends before it is saved is covered too."""
-    t = _R_TOKEN_PARAM.sub(r"\1…", str(text))
-    t = _R_TOKEN_QUOTED.sub(r"\1\2…\2", t)
-    t = _R_TOKEN_FIELD.sub(r"\1…", t)
-    return _without_secrets(t)
-
-
 def _tails(t):
     """Rule 2: after each word that names a file, the text up to ": " (or the end) is "…"."""
     out = ""
@@ -1680,16 +1386,6 @@ def _cut(t):
 def clean(text):
     """Words Beam's code chose (log's `safe`), on one line, cut short: nothing redacted."""
     return _cut(_R_CONTROL.sub(" ", str(text)).strip(" "))
-
-
-def log_text(text):
-    """`text` for the log (redact): kept for what called it before."""
-    return redact(text)
-
-
-def redact_paths(text):
-    """`text` with file paths in it replaced by "a file" (and the rest redacted): redact()."""
-    return redact(text)
 
 
 def log_path():
@@ -1999,23 +1695,6 @@ def _command_line(cmd, code, start, quiet, err):
     log_write([f"{_stamp(now)} beam {level} [{os.getpid()}] {clean(text)}"], now)
 
 
-@contextlib.contextmanager
-def logged_session(tool, where):
-    """INFO lines as a remote's pipe session (beam pipe) opens and closes:
-    `where` is the TV's address or the adapter, Beam's own words."""
-    t0 = time.monotonic()
-    log(tool, "INFO", safe=f"pipe: opened for {where}")
-    how = "closed"
-    try:
-        yield
-    except BaseException as e:
-        if isinstance(e, Exception) or isinstance(e, SystemExit) and e.code not in (None, 0):
-            how = "ended by a failure"
-        raise
-    finally:
-        log(tool, "INFO", safe=f"pipe: {how} after {time.monotonic() - t0:.0f}s")
-
-
 def log_args(args):
     """A command's words for the log: those that are plainly command words; anything else (a
     file, a link, a search, text) is left out."""
@@ -2162,24 +1841,6 @@ def print_youtube_search(query, n=15):
             print(json.dumps({"id": e["id"], "title": e.get("title") or "", "channel": e.get("channel") or "",
                               "duration": e.get("duration"), "live": e.get("live_status") == "is_live",
                               "views": e.get("view_count")}, ensure_ascii=False))
-
-
-@contextlib.contextmanager
-def raw_terminal():
-    """Put stdin into raw mode and restore termios settings cleanly on exit."""
-    import termios
-    import tty
-
-    if not sys.stdin.isatty():
-        raise RuntimeError("remote needs a terminal")
-    fd = sys.stdin.fileno()
-    old = termios.tcgetattr(fd)
-    try:
-        tty.setraw(fd)
-        yield fd
-    finally:
-        termios.tcsetattr(fd, termios.TCSADRAIN, old)
-        print()
 
 
 def truncate_utf8(text, max_bytes=110):

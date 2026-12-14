@@ -527,8 +527,9 @@ class BrowseTests(LibraryTestCase):
         self.assertEqual(self.run_main("add", "plex", self.px.url, "--name", "library", stdin=TOKEN + "\n")[0], 0)
         for ref in ("library:32", "library:library:32"):
             with self.subTest(ref=ref):
-                self.assertEqual(library.to_src(ref), "library:library:32")
-        self.assertEqual(library.to_src("library:jf:m1"), "library:jf:m1")
+                lib, item = library.parse_src(ref)
+                self.assertEqual((lib["name"], item), ("library", "32"))
+        self.assertEqual(library.parse_src("library:jf:m1")[0]["name"], "jf")
 
     def test_beams_own_position_wins_over_the_servers(self):
         tvcommon.write_json(self.root / "state" / "cast" / "positions.json", {"library:jf:m1": {"pos": 1234, "dur": 6960}})
@@ -718,7 +719,7 @@ class PlayableTests(LibraryTestCase):
                 library.playable(src)
 
     def test_item_names(self):
-        self.assertEqual(library.to_src("jf:m1"), "library:jf:m1")
+        self.assertEqual(library.parse_src("jf:m1")[1], "m1")
         self.assertEqual(library.parse_src("library:px:100")[1], "100")
         for bad in ("jf:../etc", "nope:1", "jf:a/b", "jf:"):
             with self.subTest(bad=bad), self.assertRaises(library.LibraryError):

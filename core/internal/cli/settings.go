@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
+	"github.com/eyadsibai/beam-tv/core/internal/sleeptimer"
 )
 
 // beam's own commands that read or change its settings and its log, not a TV: tvs, speakers,
@@ -21,20 +22,29 @@ import (
 var ownCommands = map[string]bool{"tvs": true, "speakers": true, "use": true, "link": true, "forget": true,
 	"discover": true, "setup": true, "firewall": true, "wait-tv": true, "log": true, "logs": true}
 
-// own does one of ownCommands; done is false when the words are another command's.
+// isOwn says whether the words are one of ownCommands, or set or cancel a sleep timer.
+func isOwn(words []string) bool {
+	_, sleep := sleepArgs(words)
+	return sleep || len(words) > 0 && ownCommands[words[0]]
+}
+
+// own does one of isOwn's commands; done is false when the words are another command's.
 func (b *beam) own(words []string) (code int, done bool) {
-	if len(words) > 1 && ownCommands[words[1]] && !isBashCommand(words[0]) && !isScene(words[0]) {
+	if len(words) > 1 && isOwn(words[1:]) && !isBashCommand(words[0]) && !isScene(words[0]) {
 		if s, err := config.Settings(); err == nil { // beam <tv> <command>
 			if name, ok := config.TVNamed(words[0], s); ok {
 				b.wantTV, words = name, words[1:]
 			}
 		}
 	}
-	if len(words) == 0 || !ownCommands[words[0]] {
+	if !isOwn(words) {
 		return 0, false
 	}
 	b.words, b.logAs = words, "beam"
 	cmd, args := words[0], words[1:]
+	if a, ok := sleepArgs(words); ok {
+		cmd, args = "sleep", a
+	}
 	switch cmd { // before the config, which may be what's wrong
 	case "log":
 		b.logAs = "-"
@@ -65,10 +75,7 @@ func (b *beam) own(words []string) (code int, done bool) {
 			return b.die("usage: beam forget <tv>"), true
 		}
 	}
-	if err := config.Readable(); err != nil {
-		return b.failed(err), true
-	}
-	if plain, err := config.Source(); err != nil {
+	if plain, err := b.readSettings(); err != nil {
 		return b.failed(err), true
 	} else if !plain && (cmd == "tvs" || cmd == "speakers" || cmd == "discover" || !config.ReadAsBash(b.stdout, b.stderr)) {
 		return b.declined(), true // the bash beam reads it, or says what's wrong with it
@@ -84,6 +91,15 @@ func (b *beam) own(words []string) (code int, done bool) {
 		return b.failed(err), true
 	}
 	return 0, true
+}
+
+// readSettings reads the settings into the environment, as far as Go can (config.Source): plain is
+// false when only bash can.
+func (b *beam) readSettings() (plain bool, err error) {
+	if err := config.Readable(); err != nil {
+		return false, err
+	}
+	return config.Source()
 }
 
 // complete is beam --complete tvs|speakers, for the shells' completions: the same lists, from the
@@ -145,7 +161,7 @@ func (b *beam) settingsCommand(cmd string, args []string) error {
 	os.Setenv("BEAM_TV", name)
 	os.Setenv("BEAM_TV_KIND", tv.Value("kind"))
 	switch cmd {
-	case "setup", "firewall", "wait-tv": // their programs and drivers get the settings, as from the bash beam
+	case "setup", "firewall", "wait-tv", "sleep": // their programs and drivers get the settings, as from the bash beam
 		if plain, err := config.Source(); err == nil && plain { // else ReadAsBash has
 			if err := b.export(tv); err != nil {
 				return err
@@ -165,6 +181,10 @@ func (b *beam) settingsCommand(cmd string, args []string) error {
 		name, err := config.ForgetTV(args[0])
 		if err == nil {
 			fmt.Fprintf(b.stdout, "forgot %s\n", name)
+			// Its timer isn't for another TV that's given the name
+			if _, err := sleeptimer.Cancel(context.Background(), name); err != nil {
+				fmt.Fprintf(b.stderr, "beam: its sleep timer is still there: %s\n", err)
+			}
 		}
 		return err
 	}
@@ -182,6 +202,8 @@ func (b *beam) settingsCommand(cmd string, args []string) error {
 			action = args[0]
 		}
 		return exit(b.firewall(context.Background(), name, action))
+	case "sleep":
+		return exit(b.sleepOf(context.Background(), tv, args))
 	case "wait-tv":
 		return exit(b.waitTV(context.Background(), name, args))
 	case "discover":

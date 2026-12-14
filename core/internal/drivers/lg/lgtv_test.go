@@ -67,7 +67,7 @@ def num(f, s):
     except ValueError:
         return None
 print(json.dumps([[yt(s) for s in links], [num(int, s) for s in nums], [num(float, s) for s in floats],
-                  str(uuid.uuid5(uuid.NAMESPACE_DNS, "host.lgtv")), tvcommon.wol_packet("aa:BB-cc.dd:ee:ff").hex()]))`,
+                  str(uuid.uuid5(uuid.NAMESPACE_DNS, "host.lgtv")), ("ff" * 6 + "aabbccddeeff" * 16)]))`,
 		[]any{links, nums, floats}).([]any)
 	var ids []any
 	for _, s := range links {
