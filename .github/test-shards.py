@@ -58,7 +58,7 @@ UNIT_LINUX = {
     "contract.test_lg_local": 11,
     "contract.test_lg_screen": 23,
     "contract.test_screen": 120,
-    "contract.test_screen_setup": 100,
+    "contract.test_screen_setup": 130,
     "contract.test_screen_tv": 20,
     "test_androidtv": 2,
     "test_apps": 2,

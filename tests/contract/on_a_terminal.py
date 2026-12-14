@@ -12,8 +12,8 @@ can also be a key alone ("\\x03" is Ctrl-C, "\\x04" the end of input), or an obj
                                 (the code a simulated TV shows)
 Prints everything the terminal showed and exits as the command did (128 and the signal that
 ended it). With --echo-to, FILE then says whether the terminal shows what's typed ("on" or
-"off") once the command has ended: one that hid it for a password must have put it back. A question that never comes ends the command after 60 s, and says which one it was
-(exit 97).
+"off") once the command has ended: one that hid it for a password must have put it back. A
+question that never comes ends the command after 60 s, and says which one it was (exit 97).
 """
 import contextlib
 import json
