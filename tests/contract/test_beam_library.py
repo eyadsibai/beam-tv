@@ -14,6 +14,7 @@ import json
 import os
 import pathlib
 import re
+import signal
 import socket
 import sys
 import time
@@ -327,6 +328,15 @@ class OnATerminal(LibraryTestCase):
                 self.assertTrue(t.restored())
         self.assertEqual(self.jf.asked, [])
 
+    def test_ctrl_c_puts_the_terminal_back(self):
+        t = self.run_on_terminal("plex", self.px.url)
+        t.wait_for(b"Plex token: ")
+        os.killpg(t.p.pid, signal.SIGINT)   # as the terminal sends it: to beam and all it runs
+        self.assertEqual(t.wait(), -signal.SIGINT)
+        self.assertIn(b"beam: cancelled", t.out)
+        self.assertTrue(t.restored())
+        self.assertEqual(self.px.asked, [])
+
 
 class ListAndRemove(LibraryTestCase):
     def test_list(self):
@@ -419,9 +429,88 @@ class ListAndRemove(LibraryTestCase):
     def test_a_tvs_name_is_not_a_librarys(self):
         self.put("px")
         self.home.config.write_text(self.conf() + "BEAM_TV_px='dlna 192.0.2.7'\n")
-        self.assertEqual(self.home.beam("forget", "px", impl="python").returncode, 0)   # not what is tested here
+        self.assertEqual(self.home.beam("forget", "px").returncode, 0)
         self.assertEqual(self.saved_token("px")["token"], stub.TOKEN)
         self.assertNotIn("BEAM_TV_px", self.conf())
+
+
+class TheConfigsOwnSettings(LibraryTestCase):
+    """What the config sets besides the library's line counts, as when bash runs it."""
+
+    runs_bash = True   # a config only a shell reads is its to read
+
+    def does(self, *args, code=0, **kw):
+        p = self.home.beam("library", *args, **kw)
+        self.assertEqual(p.returncode, code, p.stderr)
+        return p.stdout.decode()
+
+    def by_go(self):
+        """A config anyone can read needs no bash."""
+        if harness.IMPL == "go":
+            self.no_bash_ran("a plain config's library")
+
+    def by_variable(self, config):
+        """The two libraries at $MEDIA, which `config` sets."""
+        self.put()
+        lines = self.conf().replace("'", '"').replace("127.0.0.1", "$MEDIA")
+        self.write(config + lines)
+
+    def each_command(self):
+        listed = json.loads(self.does("list", "--json"))
+        self.assertEqual([(r["name"], r["url"], r["signed_in"]) for r in listed],
+                         [("jf", self.jf.url, True), ("px", self.px.url, True)])
+        self.assertEqual(len(json.loads(self.does("recent", "--json"))), 5)
+        found = json.loads(self.does("search", "--json", "--stdin", input=b"zanzibar\n"))
+        self.assertEqual(len(found), 7)
+        # Beam's own session ends at the address the line comes to
+        token = self.keys / "jf.token"
+        token.write_text(json.dumps(json.loads(token.read_text()) | {"session": True}))
+        self.assertIn("removed the library jf\n", self.does("remove", "jf"))
+        self.assertEqual(self.jf.paths()[-1], "/Sessions/Logout")
+        self.assertFalse(token.exists())
+
+    def test_a_variable_in_a_librarys_line(self):
+        self.by_variable("MEDIA=127.0.0.1\n")
+        self.each_command()
+        self.by_go()
+
+    def test_a_config_only_a_shell_reads(self):
+        self.by_variable("if true; then MEDIA=127.0.0.1; fi\n")
+        self.each_command()
+
+    def test_the_caches_place(self):
+        self.put("jf")
+        cache = self.home.root / "elsewhere"
+        self.write(self.conf() + f"XDG_CACHE_HOME={cache}\n")
+        thumb = json.loads(self.does("recent", "--json"))[0]["thumb"]
+        self.assertEqual(pathlib.Path(thumb).parent, cache / "beam" / "thumbs")
+
+    def test_a_proxy(self):
+        self.put("jf")
+        away = "http://192.0.2.10:8096"   # reached through the stand-in, as a proxy
+        token = self.keys / "jf.token"
+        token.write_text(token.read_text().replace(self.jf.url, away))
+        self.write(self.conf().replace(self.jf.url, away) +
+                   f"HTTP_PROXY={self.jf.url}\nNO_PROXY=\n")
+        self.assertEqual(len(json.loads(self.does("recent", "--json"))), 2)
+        self.assertTrue(self.jf.asked[0].address.startswith(away + "/Items?"), self.jf.asked[0])
+        self.by_go()
+
+    def test_one_that_cant_be_read(self):
+        if os.geteuid() == 0:
+            self.skipTest("root can read any file")
+        self.put("px")
+        self.home.config.chmod(0)
+        self.addCleanup(self.home.config.chmod, 0o600)
+        for args in (("list",), ("recent",), ("search", "x"), ("remove", "px")):
+            with self.subTest(args=args):
+                p = self.home.beam("library", *args)
+                self.assertEqual((p.returncode, p.stdout), (1, b""), p.stderr)
+                self.assertRegex(p.stderr.decode(), "(?i)permission denied")
+                if harness.IMPL == "go":
+                    self.assertEqual(p.stderr.decode(), f"beam: can't read {self.home.config}: permission denied\n")
+        self.home.config.chmod(0o600)
+        self.assertEqual(self.saved_token("px")["token"], stub.TOKEN)
 
 
 class Browse(LibraryTestCase):
@@ -732,6 +821,48 @@ class Words(LibraryTestCase):
 
     def test_an_unknown_command(self):
         self.fails("library", "zanzibar", err="beam: unknown command 'zanzibar' (beam library --help)\n")
+
+
+@unittest.skipUnless(harness.IMPL == "go", "what Go does otherwise, on purpose (docs/go-redesign.md)")
+class GoOnly(LibraryTestCase):
+    def test_a_current_tv_thats_gone_is_no_matter(self):
+        self.put("px")
+        listed = f"  px             plex      {self.px.url}\n"
+        self.ok("library", "list", env={"BEAM_TV": "nope"}, out=listed)
+        self.ok("-s", "nope", "library", "list", out=listed)
+
+    def test_the_log_says_why_without_a_librarys_name(self):
+        self.write("BEAM_LIBRARY_kids_films='plex http://127.0.0.1:1'\n")
+        self.fails("library", "recent", err=re.compile("no token for the library kids_films"))
+        self.fails("library", "recent", "--library", "x", err="beam: no library called 'x' (known: kids_films)\n")
+        self.put("px")
+        self.px.say("/library/sections", 500)
+        self.fails("library", "recent", err=f"beam: px: {self.px.url} answered HTTP 500\n")
+        why = re.findall(r"library recent: exit 1 in [0-9.]+s: (.*)", self.log())
+        self.assertEqual(why, ["no token for the library", "no such library", "the link answered HTTP 500"])
+        self.assertNotIn("kids_films", self.log())
+
+    def test_remove_says_when_a_session_stays(self):
+        self.put("jf")
+        away = {"url": "http://192.0.2.9:8096", "token": stub.TOKEN, "session": True}
+        (self.keys / "jf.token").write_text(json.dumps(away))
+        self.ok("library", "remove", "jf", out="removed the library jf\n",
+                err=f"beam: couldn't sign Beam out of {self.jf.url} (its token is for another address); its session "
+                    "stays until you end it there: Dashboard > Devices\n")
+        self.assertEqual(self.jf.asked, [])
+
+    def test_a_token_of_any_letters(self):
+        self.px.token = "tök"   # http.server reads headers as Latin-1
+        self.fails("library", "add", "plex", self.px.url, input="tök\n".encode(), err=re.compile(r"refused Beam's sign-in"))
+
+    def test_pictures_that_dont_come_hold_the_rows_up_15_s_at_most(self):
+        self.put("jf")
+        self.jf.recent = [stub.movie(f"m{n}") for n in range(20)]
+        for n in range(20):
+            self.jf.say(f"/Items/m{n}/Images/Primary", hold=True)
+        start = time.monotonic()
+        self.assertEqual({r["thumb"] for r in self.rows("recent")}, {""})
+        self.assertLess(time.monotonic() - start, 19)
 
 
 class HandedBack(LibraryTestCase):

@@ -49,7 +49,7 @@ STRICT = bool(os.environ.get("BEAM_CONTRACT_STRICT"))
 #   library   library: part B2
 #   doctor    doctor: part B1
 GO_PARTS = ("settings", "logs", "discover", "setup", "sleep", "status", "dispatch", "library", "doctor")
-GO_HAS = {"settings", "logs", "discover", "setup", "sleep", "doctor"}
+GO_HAS = {"settings", "logs", "discover", "setup", "sleep", "library", "doctor"}
 # What the bash beam needs on its PATH for these commands, besides python3
 TOOLS = ("bash", "sh", "env", "jq", "sed", "head", "tail", "mktemp", "cat", "rm", "readlink", "dirname", "tr",
          "grep", "ls", "sleep", "mkdir", "rmdir", "mv", "cp", "awk", "seq", "find", "touch", "wc", "sort", "column",

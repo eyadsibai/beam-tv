@@ -79,6 +79,9 @@ func (o *Object) Get(key string) any {
 
 // Load parses one JSON value, as json.loads does: anything after it is an error.
 func Load(data []byte) (any, error) {
+	if tooDeep(data) {
+		return nil, errors.New("nested too deep")
+	}
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.UseNumber()
 	v, err := loadValue(dec)
@@ -338,4 +341,28 @@ func FloatRepr(f float64) string {
 		out = digits[:exp+1] + "." + digits[exp+1:]
 	}
 	return sign + out
+}
+
+// depthMax is how many lists and objects inside each other Load refuses: a server's reply can be
+// all brackets. The newest encoding/json stops at 10,001 itself, older ones never.
+const depthMax = 10000
+
+func tooDeep(data []byte) bool {
+	depth, quoted := 0, false
+	for i := 0; i < len(data); i++ {
+		switch c := data[i]; {
+		case quoted && c == '\\':
+			i++
+		case c == '"':
+			quoted = !quoted
+		case quoted:
+		case c == '[' || c == '{':
+			if depth++; depth >= depthMax {
+				return true
+			}
+		case c == ']' || c == '}':
+			depth--
+		}
+	}
+	return false
 }
