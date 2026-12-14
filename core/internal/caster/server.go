@@ -131,6 +131,20 @@ func (s *Server) log(level, line string) {
 // one address and not all of them. The returned base is what the TV's links start with. done
 // lets go of both; the last one closes the door, and with it what's still being sent there.
 func (s *Server) Open(facing string, tv []string) (base string, done func(), err error) {
+	base, done, err = s.letTV(facing, tv)
+	return base, done, withHolder(err)
+}
+
+// withHolder adds who has the port. It can take seconds to find out, so nothing waits for it.
+func withHolder(err error) error {
+	var failed *CannotListen
+	if errors.As(err, &failed) && errors.Is(failed.Err, syscall.EADDRINUSE) {
+		failed.holder = portHolder(failed.Port)
+	}
+	return err
+}
+
+func (s *Server) letTV(facing string, tv []string) (base string, done func(), err error) {
 	ip, err := netip.ParseAddr(facing)
 	// Without its zone: "::%lo" is every address too, and IsUnspecified says it isn't
 	if ip = ip.WithZone("").Unmap(); err != nil || ip.IsUnspecified() || ip.IsMulticast() || ip == netip.AddrFrom4([4]byte{255, 255, 255, 255}) {
@@ -169,11 +183,7 @@ func (s *Server) open(address string) (close func(), err error) {
 		// This address alone, never every one of them
 		l, err := net.Listen("tcp", net.JoinHostPort(address, strconv.Itoa(s.Port)))
 		if err != nil {
-			failed := &CannotListen{Address: address, Port: s.Port, Err: err}
-			if errors.Is(err, syscall.EADDRINUSE) {
-				failed.holder = portHolder(s.Port)
-			}
-			return nil, failed
+			return nil, &CannotListen{Address: address, Port: s.Port, Err: err}
 		}
 		ended, end := context.WithCancel(context.Background())
 		d = &door{listener: l, close: end, server: &http.Server{Handler: s, ErrorLog: log.New(io.Discard, "", 0),
@@ -289,6 +299,11 @@ func MIME(path string) string {
 
 // Relay gives ffmpeg an address on this computer for each of a link's media; page is the link.
 func (s *Server) Relay(media []Media, page string) ([]string, error) {
+	out, err := s.addRelays(media, page)
+	return out, withHolder(err)
+}
+
+func (s *Server) addRelays(media []Media, page string) ([]string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.inside == nil {

@@ -143,6 +143,9 @@ func (c *command) run(args []string, play func(*Service, string) player) error {
 					return fmt.Errorf("can't reach the background service that's running (process %d), so it goes on as it is", h.pid)
 				}
 			}
+			if held(dir) { // it has the port only while a TV fetches something
+				return errors.New("can't reach the background service that's running, so it goes on as it is")
+			}
 			fmt.Fprintln(c.stdout, "nothing is playing")
 		}
 		answer = py.NewObject().Set("state", py.NewObject().Set("state", "idle").Set("message", "").
@@ -415,9 +418,7 @@ func tvHost(name string) (string, error) {
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "beam", "tv", "host")
 	cmd.WaitDelay = time.Second
-	if name != "" {
-		cmd.Env = append(os.Environ(), "BEAM_TV="+name)
-	}
+	cmd.Env = beamEnv(name)
 	var said bytes.Buffer
 	cmd.Stderr = &said
 	out, err := cmd.Output()
@@ -446,6 +447,14 @@ func tvHost(name string) (string, error) {
 	}
 	why := []rune(strings.Join(lines, "; "))
 	return "", noTV(why[:min(len(why), 800)])
+}
+
+// beamEnv is the environment for a run of beam that means this TV; nil with no name.
+func beamEnv(name string) []string {
+	if name == "" {
+		return nil
+	}
+	return append(os.Environ(), "BEAM_TV="+name)
 }
 
 // tvLine is a TV's line in the settings, or the current TV's; nil when there's none.

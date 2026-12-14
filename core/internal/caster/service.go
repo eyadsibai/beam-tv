@@ -8,7 +8,6 @@ import (
 	"net"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"runtime/debug"
 	"slices"
 	"sync"
@@ -68,13 +67,18 @@ func (r refusal) Error() string { return string(r) }
 
 // Service is the background service.
 type Service struct {
-	dir     string // of the socket
-	port    int
-	self    install
-	log     *serviceLog
-	player  player
-	actions chan action
-	last    atomic.Pointer[status] // what clients are told while the player is busy
+	dir  string // of the socket
+	port int
+	self install
+	log  *serviceLog
+	// its socket, and the file that is
+	listener net.Listener
+	mine     os.FileInfo
+	player   player
+	actions  chan action
+	quit     chan struct{} // told to end: one is enough
+	posts    posts
+	last     atomic.Pointer[status] // what clients are told while the player is busy
 
 	watching sync.Mutex // held while the watchers are sent a line
 	watchers []net.Conn
@@ -90,44 +94,94 @@ type action struct {
 	do    func() error
 	what  string            // for the log, when it fails
 	reply chan<- *py.Object // a client's
-	quit  bool
+}
+
+// posts are what the player has itself asked for. There's no limit to them, so that nothing that
+// posts ever waits, the player's own goroutine least of all: it's the one that does them.
+type posts struct {
+	mu   sync.Mutex
+	list []action
+	wake chan struct{} // has one while there may be some
+}
+
+func (p *posts) add(a action) {
+	p.mu.Lock()
+	p.list = append(p.list, a)
+	p.mu.Unlock()
+	select {
+	case p.wake <- struct{}{}:
+	default:
+	}
+}
+
+// take gives those there are, in order.
+func (p *posts) take() []action {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	list := p.list
+	p.list = nil
+	return list
 }
 
 func newService(dir string, port int, log *serviceLog) *Service {
 	return &Service{dir: dir, port: port, self: thisInstall(), log: log, actions: make(chan action, 64),
+		quit: make(chan struct{}, 1), posts: posts{wake: make(chan struct{}, 1)},
 		tick: time.Second, idleEnd: time.Hour, aloneEnd: 15 * time.Second, lookEvery: 5 * time.Second, replyWait: 20 * time.Second, watchWait: 2 * time.Second}
 }
 
-// Post has the player's goroutine do something, after what it's doing now.
+// Post has the player's goroutine do something, after what it's doing now. It never waits, so
+// the player may post too.
 func (s *Service) Post(what string, do func()) {
-	s.actions <- action{what: what, do: func() error { do(); return nil }}
+	s.posts.add(action{what: what, do: func() error { do(); return nil }})
 }
 
-var errAnother = errors.New("another service is running")
+// stop has the service end, after what it's doing now.
+func (s *Service) stop() {
+	select {
+	case s.quit <- struct{}{}:
+	default: // it's been told
+	}
+}
+
+var (
+	errAnother = errors.New("another service is running")
+	errSilent  = errors.New("another service is running, but can't be reached at its socket")
+)
 
 func (s *Service) socket() string { return socketIn(s.dir) }
 
 // claim makes this the one service there is, for as long as it runs: the kernel lets go of the
 // lock when it ends, however it ends. It waits for one that's ending. One that answers on the
-// socket is there to stay (a Python service has no such lock).
+// socket is there to stay (a Python service has no such lock), and so is one that's too busy to:
+// its socket is only for taking when it has refused us for a while, as macOS refuses for a busy
+// one too.
 func (s *Service) claim(wait time.Duration) (unlock func(), err error) {
+	refused := 0
 	for end := time.Now().Add(wait); ; time.Sleep(50 * time.Millisecond) {
-		unlock, err := runtime.Lock(filepath.Join(s.dir, "service.lock"), 0)
+		unlock, err := runtime.Lock(lockIn(s.dir), 0)
 		if err != nil && !errors.Is(err, runtime.ErrBusy) {
 			return nil, err
 		}
-		if c := connect(s.dir); c != nil {
-			c.Close()
+		c, there := connect(s.dir, time.Second)
+		if c != nil || there != nil {
+			if c != nil {
+				c.Close()
+			}
 			if unlock != nil {
 				unlock()
 			}
 			return nil, errAnother
 		}
 		if err == nil {
-			return unlock, nil
+			_, gone := os.Stat(s.socket())
+			if refused++; gone != nil || refused > 4 {
+				return unlock, nil
+			}
+			unlock()
+			continue
 		}
 		if time.Now().After(end) {
-			return nil, errAnother
+			return nil, errSilent
 		}
 	}
 }
@@ -135,7 +189,7 @@ func (s *Service) claim(wait time.Duration) (unlock func(), err error) {
 // Run is the service, from its start to its end. play makes the player once this is the only
 // service, so that nothing else has its files.
 func (s *Service) Run(play func(*Service) player) error {
-	unlock, err := s.claim(4 * time.Second)
+	unlock, err := s.claim(10 * time.Second)
 	if err != nil {
 		return err
 	}
@@ -143,19 +197,10 @@ func (s *Service) Run(play func(*Service) player) error {
 	if err := os.Remove(s.socket()); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err // a service that died left it
 	}
-	l, err := net.Listen("unix", s.socket())
-	if err != nil {
+	if err := s.listen(); err != nil {
 		return err
 	}
-	l.(*net.UnixListener).SetUnlinkOnClose(false) // a newer one's may have its place by then
-	defer l.Close()
-	if err := os.Chmod(s.socket(), 0o600); err != nil {
-		return err
-	}
-	mine, err := os.Stat(s.socket())
-	if err != nil {
-		return err
-	}
+	defer func() { s.listener.Close() }()
 	s.player = play(s)
 	s.publish()
 
@@ -167,14 +212,50 @@ func (s *Service) Run(play func(*Service) player) error {
 	go func() {
 		select {
 		case <-signals:
-			s.actions <- action{quit: true}
+			s.stop()
 		case <-ended:
 		}
 	}()
-	go s.accept(l)
+	go s.accept(s.listener)
 	s.log.line("INFO", fmt.Sprintf("cast daemon on :%d, control %s", s.port, s.socket()))
-	s.loop(mine)
+	s.loop()
 	return nil
+}
+
+// listen makes the socket.
+func (s *Service) listen() error {
+	l, err := net.Listen("unix", s.socket())
+	if err != nil {
+		return err
+	}
+	l.(*net.UnixListener).SetUnlinkOnClose(false) // a newer one's may have its place by then
+	if err = os.Chmod(s.socket(), 0o600); err == nil {
+		s.mine, err = os.Stat(s.socket())
+	}
+	if err != nil {
+		l.Close()
+		return err
+	}
+	if s.listener != nil {
+		s.listener.Close()
+	}
+	s.listener = l
+	return nil
+}
+
+// reachable says whether clients can get to this service, once it has made its socket again if
+// that was cleaned away.
+func (s *Service) reachable() bool {
+	now, err := os.Stat(s.socket())
+	if err == nil {
+		return os.SameFile(now, s.mine)
+	}
+	if !errors.Is(err, os.ErrNotExist) || os.MkdirAll(s.dir, 0o700) != nil || s.listen() != nil {
+		return false
+	}
+	s.log.line("INFO", "its socket was gone; it made another")
+	go s.accept(s.listener)
+	return true
 }
 
 func (s *Service) accept(l net.Listener) {
@@ -193,16 +274,22 @@ func (s *Service) accept(l net.Listener) {
 	}
 }
 
-func (s *Service) loop(mine os.FileInfo) {
+func (s *Service) loop() {
 	idleSince, looked := time.Now(), time.Now()
 	started := idleSince
 	for {
 		select {
-		case a := <-s.actions:
-			if a.quit {
-				s.end()
-				return
+		case <-s.quit:
+			s.end()
+			return
+		case <-s.posts.wake:
+			for _, a := range s.posts.take() {
+				s.safely(a.what, a.do)
+				s.publish()
 			}
+			idleSince = time.Now()
+			continue
+		case a := <-s.actions:
 			err := s.safely(a.what, a.do)
 			s.publish()
 			if a.reply != nil {
@@ -222,6 +309,10 @@ func (s *Service) loop(mine os.FileInfo) {
 		s.publish()
 		if active(s.last.Load().doing()) {
 			idleSince = time.Now()
+			if time.Since(looked) >= s.lookEvery {
+				looked = time.Now()
+				s.reachable()
+			}
 			continue
 		}
 		if time.Since(idleSince) > s.idleEnd && !s.watched() {
@@ -247,7 +338,7 @@ func (s *Service) loop(mine os.FileInfo) {
 			s.end()
 			return
 		}
-		if now, err := os.Stat(s.socket()); err != nil || !os.SameFile(now, mine) {
+		if _, err := os.Stat(s.socket()); err != nil || !s.reachable() {
 			s.log.line("INFO", "its socket is gone, so no client can reach it; exiting")
 			s.end()
 			return
@@ -256,6 +347,7 @@ func (s *Service) loop(mine os.FileInfo) {
 }
 
 func (s *Service) end() {
+	s.listener.Close() // whoever comes now is for the next one
 	s.safely("quit", func() error { s.player.End(); return nil })
 }
 
@@ -349,7 +441,7 @@ func (s *Service) serve(c net.Conn) {
 	case cmd == "watch":
 		s.watch(c)
 	case cmd == "quit":
-		s.actions <- action{quit: true}
+		s.stop()
 		io.Copy(io.Discard, c) // it answers by ending
 	default:
 		opts := py.AsObject(req.Get("opts"))

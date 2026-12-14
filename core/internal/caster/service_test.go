@@ -124,6 +124,7 @@ func (p *pretend) Do(cmd string, args []any, opts *py.Object) error {
 	case "restart":
 		panic("oh no")
 	case "seek":
+		fmt.Fprintln(os.Stderr, "the player is busy")
 		time.Sleep(5 * time.Second)
 	default:
 		return refusal("unknown command " + py.Repr(cmd))
@@ -482,7 +483,7 @@ func TestClaim(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.claim(0); err != errAnother {
+	if _, err := s.claim(0); err != errSilent {
 		t.Error("a second one:", err)
 	}
 	time.AfterFunc(200*time.Millisecond, unlock)
@@ -596,7 +597,7 @@ func TestABusyPlayer(t *testing.T) {
 	h.ok("", "play", h.path("a.mp4"))
 	busy := make(chan string)
 	go func() { busy <- h.cast("seek", "5") }() // takes it five seconds
-	time.Sleep(time.Second)
+	h.until("the player to be at it", func() bool { return strings.Contains(h.log(), "the player is busy") })
 	if o := h.tell(`{"cmd": "hello"}`); o["state"] != "playing" {
 		t.Error(o)
 	}

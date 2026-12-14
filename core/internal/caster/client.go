@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/runtime"
 )
 
 // client is cast's side of the socket: it finds the service, starts it, and replaces one from
@@ -24,7 +25,7 @@ type client struct {
 	stderr   io.Writer
 	start    func(log *os.File) *exec.Cmd // what runs the service
 
-	helloWait, stopWait, startWait time.Duration
+	helloWait, stopWait, startWait, heldWait time.Duration
 }
 
 func newClient(dir, stateDir string, stderr io.Writer) *client {
@@ -34,7 +35,7 @@ func newClient(dir, stateDir string, stderr io.Writer) *client {
 			return &exec.Cmd{Path: self.Script, Args: []string{"cast", "daemon"}} // beam-core goes by the name it's run as
 		},
 		helloWait: 8 * time.Second, // one from before hello answers from its player, which can be busy
-		stopWait:  5 * time.Second, startWait: 5 * time.Second}
+		stopWait:  5 * time.Second, startWait: 12 * time.Second, heldWait: 8 * time.Second}
 }
 
 func (c *client) logFile() string { return filepath.Join(c.stateDir, "daemon.log") }
@@ -42,16 +43,48 @@ func (c *client) logFile() string { return filepath.Join(c.stateDir, "daemon.log
 // socketIn is the service's socket, in its folder.
 func socketIn(dir string) string { return filepath.Join(dir, "control.sock") }
 
-// connect connects to whichever service there is; nil when there's none.
-func connect(dir string) *net.UnixConn {
-	conn, err := net.Dial("unix", socketIn(dir))
-	if err != nil {
-		return nil
+// connect connects to whichever service there is; nil, and no error, when there's none. One
+// with more clients than it has got round to is there: the kernel says EAGAIN at once, and it's
+// asked again until wait has passed. An error isn't a "none" either.
+func connect(dir string, wait time.Duration) (*net.UnixConn, error) {
+	for end := time.Now().Add(wait); ; time.Sleep(10 * time.Millisecond) {
+		conn, err := net.Dial("unix", socketIn(dir))
+		switch {
+		case err == nil:
+			return conn.(*net.UnixConn), nil
+		case errors.Is(err, os.ErrNotExist), errors.Is(err, syscall.ECONNREFUSED):
+			return nil, nil
+		case !errors.Is(err, syscall.EAGAIN), time.Now().After(end):
+			return nil, err
+		}
 	}
-	return conn.(*net.UnixConn)
 }
 
-func (c *client) open() *net.UnixConn { return connect(c.dir) }
+// lockIn is the lock a service holds for as long as it runs, beside its socket.
+func lockIn(dir string) string { return filepath.Join(dir, "service.lock") }
+
+// held says whether a service is running, whatever its socket says.
+func held(dir string) bool {
+	if _, err := os.Stat(lockIn(dir)); err != nil {
+		return false
+	}
+	unlock, err := runtime.Lock(lockIn(dir), 0)
+	if err == nil {
+		unlock()
+	}
+	return errors.Is(err, runtime.ErrBusy)
+}
+
+// open connects to the service there is. One that's running but not to be reached is waited
+// for: it's starting, or ending, or its socket was cleaned away, and it makes another.
+func (c *client) open() (*net.UnixConn, error) {
+	for end := time.Now().Add(c.heldWait); ; time.Sleep(50 * time.Millisecond) {
+		conn, err := connect(c.dir, c.helloWait)
+		if conn != nil || err != nil || !held(c.dir) || time.Now().After(end) {
+			return conn, err
+		}
+	}
+}
 
 // ask sends a request and reads the answer. One that hangs up without a word gives {}, as quit
 // does, and so does one that isn't JSON.
@@ -128,11 +161,13 @@ func (c *client) hello(conn *net.UnixConn) *other {
 // gone waits until a service has ended: its socket refuses us, or it isn't there.
 func (c *client) gone(o *other, wait time.Duration) bool {
 	for end := time.Now().Add(wait); time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
-		conn := c.open()
-		if conn == nil {
+		conn, err := connect(c.dir, 0)
+		if conn == nil && err == nil {
 			return true
 		}
-		conn.Close()
+		if conn != nil {
+			conn.Close()
+		}
 		if o.ended() {
 			return true
 		}
@@ -142,7 +177,7 @@ func (c *client) gone(o *other, wait time.Duration) bool {
 
 // stop ends a service as `cast quit` does; by a signal when it doesn't go.
 func (c *client) stop(o *other) {
-	if conn := c.open(); conn != nil {
+	if conn, _ := connect(c.dir, c.helloWait); conn != nil {
 		if pid := peerPID(conn); pid != 0 && pid != o.pid {
 			conn.Close() // another client has replaced it already: that one stays
 			return
@@ -219,7 +254,7 @@ func (c *client) startService() (*net.UnixConn, error) {
 			last = true
 		case <-time.After(50 * time.Millisecond):
 		}
-		if conn := c.open(); conn != nil {
+		if conn, _ := connect(c.dir, time.Second); conn != nil {
 			return conn, nil
 		}
 		if last {
@@ -233,7 +268,9 @@ func (c *client) startService() (*net.UnixConn, error) {
 // what one from another install said of itself, when it was stopped just now; else nil. With
 // start false there may be none: nil. A new one isn't started only to be told to stop.
 func (c *client) reach(cmd string, start bool) (conn *net.UnixConn, replaced *other, err error) {
-	conn = c.open()
+	if conn, err = c.open(); err != nil {
+		return nil, nil, fmt.Errorf("can't reach the background service: %w", err)
+	}
 	if conn != nil && cmd != "quit" { // quit is for whichever there is
 		stays, o := c.mayStay(conn, cmd)
 		if !stays {
@@ -243,7 +280,9 @@ func (c *client) reach(cmd string, start bool) (conn *net.UnixConn, replaced *ot
 			conn, err = c.startService()
 			return conn, o, err
 		}
-		conn = c.open()
+		if conn, err = c.open(); err != nil {
+			return nil, nil, errNoAnswer
+		}
 	}
 	if conn == nil && start {
 		conn, err = c.startService()
@@ -294,7 +333,7 @@ func (c *client) send(cmd string, args []any, opts *py.Object, via func(tv strin
 		}
 	}
 	answer, err := ask(conn, request(cmd, args, opts))
-	if err != nil {
+	if err != nil || len(answer.Keys) == 0 && cmd != "quit" { // it hung up without a word: it was ending
 		return nil, errNoAnswer
 	}
 	return answer, nil
