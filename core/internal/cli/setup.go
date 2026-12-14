@@ -495,7 +495,7 @@ func (b *beam) pairNew(ctx context.Context, d discover.Device, name string) erro
 			return pair()
 		}
 	case "androidtv":
-		if !b.answers(ctx, name, io.Discard) {
+		if !b.paired(ctx, name) {
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
@@ -552,6 +552,24 @@ func (b *beam) answers(ctx context.Context, name string, stderr io.Writer) bool 
 		}
 		_, ok := c.tvStatus(ctx, io.Discard, stderr)
 		return ok
+	})
+}
+
+// paired says whether the Android TV name lets this computer in. It has the time any command
+// gives a TV to answer, where answers has status's, which is short: one that takes longer is
+// paired all the same, and would show a code for nothing.
+func (b *beam) paired(ctx context.Context, name string) bool {
+	return soon(ctx, func() bool {
+		c := b.openTV(name)
+		if c == nil {
+			return false
+		}
+		s, code := c.connect(ctx, io.Discard)
+		if code != 0 {
+			return false
+		}
+		s.Close()
+		return true
 	})
 }
 
