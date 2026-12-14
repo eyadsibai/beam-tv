@@ -183,6 +183,7 @@ Removed at once, not kept as aliases (decided: Beam is early, few users depend o
   - `headless on` with a mode or position Hyprland can't take leaves no monitor behind;
   - with a sound server that has no output, `on` and `audio tv` work; they ended without a reason;
   - over SSH, `on` ends with the monitor's size, where a `jq` error was;
+  - before Sunshine starts, its TCP ports are checked: one that another program has (any connection out may be given it, and Sunshine crashes then) ends the command, named with the program, and everything is put back. A Sunshine that keeps stopping later is stopped, all is put back, and the command exits 1; it was left on, with exit 0;
   - systemd-run's `Running as unit: ...` isn't passed on, and why it failed is in a line of beam's: `tv-screen: couldn't start Sunshine: ...`;
   - `audio tv` that can't start Sunshine again says so, where it exited 1 in silence;
   - `beam headless` off Linux says that it needs Linux;
