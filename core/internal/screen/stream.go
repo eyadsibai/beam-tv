@@ -280,10 +280,11 @@ func (s *Screen) notes() (what []string) {
 
 // writePrivate writes a file that only the user may read: the user's own settings are in it.
 func writePrivate(path string, text []byte) error {
-	if err := os.WriteFile(path, text, 0o600); err != nil {
+	// First: an earlier Beam's could be read by anyone
+	if err := os.Chmod(path, 0o600); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	return os.Chmod(path, 0o600) // one from an earlier Beam
+	return os.WriteFile(path, text, 0o600)
 }
 
 // reopen sees to Moonlight when the stream from before is on again (or still), if it was closed
@@ -479,12 +480,17 @@ func (s *Screen) tearDown(ctx context.Context) {
 	for _, f := range []string{s.runningFile(), s.layoutFile(), s.streamFile()} {
 		os.Remove(f)
 	}
+	did := true
 	back := s.within(ctx, soundLimit, theSound, func(ctx context.Context) {
-		s.soundBack(ctx)
+		did = s.soundBack(ctx)
 		s.dropSinks(ctx)
 	})
 	if ctx.Err() != nil {
 		return
+	}
+	if back && !did && exists(s.sinkFile()) {
+		s.notBack(theSound)
+		back = false
 	}
 	if back {
 		os.Remove(s.sinkFile())

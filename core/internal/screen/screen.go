@@ -442,7 +442,7 @@ func (s *Screen) output(ctx context.Context) string {
 // look is output, and whether Hyprland answered.
 func (s *Screen) look(ctx context.Context) (out string, ok bool) {
 	mons := s.Hypr.Monitors(ctx, true)
-	want := noted(s.outFile())
+	want, _, _ := s.own()
 	if virtual(want) && slices.Contains(names(mons), want) {
 		out = want
 	}
