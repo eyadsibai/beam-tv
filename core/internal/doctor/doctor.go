@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/netdial"
 )
@@ -131,6 +132,7 @@ func New() *Doctor {
 // Run makes every check.
 func (d *Doctor) Run(ctx context.Context) *Report {
 	r := &Report{}
+	logPath := beamlog.Path() // before DevMode, which may set what the config sets, XDG_STATE_HOME too
 	h := d.checkConfig(r)
 	d.checkTools(ctx, r)
 	d.checkCore(r)
@@ -146,7 +148,7 @@ func (d *Doctor) Run(ctx context.Context) *Report {
 		d.checkCasting(ctx, r, h)
 		d.checkScreen(ctx, r, h.tvs)
 	}
-	checkLog(r)
+	checkLog(r, logPath)
 	return r
 }
 

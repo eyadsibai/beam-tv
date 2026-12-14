@@ -14,7 +14,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 )
 
@@ -278,8 +277,7 @@ func stamped(start string) bool {
 
 // checkLog is where the log is, and the last day's last errors: what failed in the bar, a
 // remote or an AI app, after its message went.
-func checkLog(r *Report) {
-	path := beamlog.Path()
+func checkLog(r *Report, path string) {
 	r.add("log", OK, "log", path+"  (beam logs; beam logs --bundle for a bug report)", "")
 	since := time.Now().Add(-24 * time.Hour).Format("2006-01-02T15:04:05")
 	var errs []string

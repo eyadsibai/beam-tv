@@ -29,7 +29,7 @@ type Positions struct {
 
 func (p *Positions) read() *py.Object {
 	if data, err := os.ReadFile(p.Path); err == nil {
-		if v, err := py.Load(data); err == nil && py.AsObject(v) != nil {
+		if v, err := py.LoadText(data); err == nil && py.AsObject(v) != nil {
 			return py.AsObject(v)
 		}
 	}

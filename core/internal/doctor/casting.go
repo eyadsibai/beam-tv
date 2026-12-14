@@ -41,7 +41,7 @@ func (d *Doctor) checkCasting(ctx context.Context, r *Report, h house) {
 	// ufw keeps the rules for IPv6 apart
 	rules, err := os.ReadFile(d.root + "/etc/ufw/user.rules")
 	rules6, err6 := os.ReadFile(d.root + "/etc/ufw/user6.rules")
-	if err != nil {
+	if err != nil && err6 != nil {
 		r.add("casting", Skip, "firewall", "ufw is running but its rules can't be read without sudo",
 			"beam firewall   (checks and adds what's missing)")
 		return
@@ -53,7 +53,7 @@ func (d *Doctor) checkCasting(ctx context.Context, r *Report, h house) {
 			continue
 		}
 		title := "firewall lets " + name + " in"
-		rules, readable := string(rules), true
+		rules, readable := string(rules), err == nil
 		if ip, err := netip.ParseAddr(host); err == nil && ip.Is6() {
 			rules, readable = string(rules6), err6 == nil
 		}
@@ -174,6 +174,7 @@ func addressIn(field, host string) match {
 	if err != nil {
 		return unknown
 	}
+	ip = ip.WithZone("") // fe80::1%eth0: rules have no interface in the address, and a zone is in no network
 	if one, err := netip.ParseAddr(field); err == nil {
 		return is(one == ip)
 	}

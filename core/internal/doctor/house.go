@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -78,9 +79,27 @@ func portsOf(tv *config.Dict) (ports []int, ok bool) {
 // speakerPort is the port to ask a speaker on: its port=, else its kind's. 0 when port= isn't
 // one (as the speakers' drivers read it) or the kind is unknown: checkConfig says which.
 func speakerPort(sp *config.Dict) int {
+	def, known := speakerPorts[sp.Value("kind")]
+	if !known {
+		return 0
+	}
 	c := device.SpeakerConfig{Fields: map[string]string{"port": sp.Value("port")}}
-	p, _ := speakerutil.Port(c, speakerPorts[sp.Value("kind")])
+	p, _ := speakerutil.Port(c, def)
 	return p
+}
+
+// readable is config.Readable, and also says when a file opens but can't be read (a folder),
+// which config.Settings takes for an empty one.
+func readable() error {
+	if err := config.Readable(); err != nil {
+		return err
+	}
+	for _, p := range []string{config.LearnedFile(), config.ConfigFile()} {
+		if _, err := os.ReadFile(p); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return config.Unreadable{Path: p, Err: err}
+		}
+	}
+	return nil
 }
 
 func count(n int, what string) string {
@@ -94,8 +113,12 @@ func count(n int, what string) string {
 func (d *Doctor) checkConfig(r *Report) house {
 	conf := config.ConfigFile()
 	var unreadable config.Unreadable
-	if err := config.Readable(); errors.As(err, &unreadable) {
-		r.add("config", Fail, "config", unreadable.Path+" isn't readable", "chmod u+r "+unreadable.Path)
+	if err := readable(); errors.As(err, &unreadable) {
+		detail, fix := unreadable.Path+" isn't readable", "chmod u+r "+unreadable.Path
+		if !errors.Is(unreadable.Err, fs.ErrPermission) { // a folder, say
+			detail, fix = unreadable.Error(), "make "+unreadable.Path+" a file you can read"
+		}
+		r.add("config", Fail, "config", detail, fix)
 		return house{settings: config.NewDict()}
 	}
 	h, err := readHouse()

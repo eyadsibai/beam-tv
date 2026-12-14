@@ -189,6 +189,19 @@ func TestAConfigThatIsntText(t *testing.T) {
 	}
 }
 
+// A learned file that opens but can't be read isn't taken for an empty one.
+func TestALearnedFileThatCantBeRead(t *testing.T) {
+	l := newLab(t, "BEAM_TV_a=\"lg 192.0.2.1\"\n")
+	if err := os.MkdirAll(config.LearnedFile(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	c := l.check("config", "config")
+	if c.Status != Fail || c.Detail != "can't read "+config.LearnedFile()+": is a directory" ||
+		c.Fix != "make "+config.LearnedFile()+" a file you can read" {
+		t.Errorf("%+v", c)
+	}
+}
+
 func TestOnlyPulseEightsSerialPortsAreAdapters(t *testing.T) {
 	l := newLab(t, "BEAM_TV_desk=\"cec auto\"\n")
 	l.tools["cec-client"] = true
@@ -320,6 +333,25 @@ func TestTheFirewallsLine(t *testing.T) {
 	}
 }
 
+// IPv6's rules are checked when the IPv4 ones can't be read, and the other way round.
+func TestOneFamilysRulesUnreadable(t *testing.T) {
+	l := newLab(t, "BEAM_TV_tv=\"lg 192.0.2.10\"\nBEAM_TV_six=\"lg 2001:db8::10\"\n")
+	l.tools["ufw"] = true
+	if err := os.MkdirAll(l.root+"/etc/ufw/user.rules", 0o700); err != nil { // there, and can't be read
+		t.Fatal(err)
+	}
+	l.write(l.root+"/etc/ufw/user6.rules", "### tuple ### allow any 8765 ::/0 any 2001:db8::10 in\n")
+	if c := l.check("casting", "firewall"); c != (Check{}) {
+		t.Errorf("%+v", c)
+	}
+	if c := l.check("casting", "firewall lets six in"); c.Status != OK {
+		t.Errorf("six: %+v", c)
+	}
+	if c := l.check("casting", "firewall lets tv in"); c.Status != Warn || !strings.HasPrefix(c.Detail, "can't tell") {
+		t.Errorf("tv: %+v", c)
+	}
+}
+
 func TestUFWVerdict(t *testing.T) {
 	allow := "allow any 8765 0.0.0.0/0 any 192.0.2.10 in"
 	for _, c := range []struct {
@@ -354,6 +386,10 @@ func TestUFWVerdict(t *testing.T) {
 		// a TV saved by its name, or a port that isn't one: a rule may be about it
 		{allow, "tv.local", "8765", unsettled},
 		{allow, "192.0.2.10", "x", unsettled},
+		// a link-local address's interface isn't part of it
+		{"allow any 8765 ::/0 any fe80::/64 in", "fe80::20%eth0", "8765", allowed},
+		{"allow any 8765 ::/0 any fe80::20 in", "fe80::20%eth0", "8765", allowed},
+		{"allow any 8765 ::/0 any fe80::21 in", "fe80::20%eth0", "8765", blocked},
 	} {
 		rules := "*filter\n"
 		for _, rule := range strings.Split(c.rules, "\n") {
@@ -382,6 +418,31 @@ func TestADamagedLog(t *testing.T) {
 	}
 }
 
+// The log is the one beam started with, though asking LG may set the config's XDG_STATE_HOME.
+func TestTheLogIsTheOneBeamStartedWith(t *testing.T) {
+	l := newLab(t, "BEAM_TV_tv=\"lg 192.0.2.10\"\n")
+	l.tools["sunshine"] = true
+	l.write(config.KeysDir()+"/tv.lg-devmode-token", "secretToken1")
+	state := os.Getenv("XDG_STATE_HOME")
+	now := time.Now().Format("2006-01-02T15:04:05")
+	l.write(state+"/beam/beam.log", now+".000+0000 cast ERROR [2] real\n")
+	l.DevMode = func(context.Context, *config.Dict) (string, bool) {
+		t.Setenv("XDG_STATE_HOME", t.TempDir())
+		return "Developer Mode session: 31:12:00 remaining", true
+	}
+	var said []string
+	for _, c := range l.Run(context.Background()).Checks {
+		if c.Group == "log" {
+			said = append(said, c.Title+" "+c.Detail)
+		}
+	}
+	want := []string{"log " + state + "/beam/beam.log  (beam logs; beam logs --bundle for a bug report)",
+		"error at " + now[11:] + " cast: [2] real"}
+	if !slices.Equal(said, want) {
+		t.Errorf("%q, want %q", said, want)
+	}
+}
+
 // A speaker's port= is read as its driver reads it.
 func TestASpeakersPort(t *testing.T) {
 	l := newLab(t, "BEAM_SPEAKER_a=\"heos 192.0.2.7 port=007000\"\nBEAM_SPEAKER_b=\"heos 192.0.2.8 port=70000\"\n")
@@ -394,6 +455,21 @@ func TestASpeakersPort(t *testing.T) {
 	}
 	if c := l.check("config", "speaker b"); c.Status != Fail {
 		t.Errorf("70000: %+v", c)
+	}
+}
+
+// A speaker of a kind Beam doesn't know isn't asked, even with a port=.
+func TestAnUnknownSpeakerIsntAsked(t *testing.T) {
+	l := newLab(t, "BEAM_SPEAKER_bad=\"bose 192.0.2.7 port=7000\"\n")
+	l.open["192.0.2.7:7000"] = true
+	if c := l.check("config", "speaker bad"); c.Status != Fail || c.Detail != "unknown kind 'bose'" {
+		t.Errorf("%+v", c)
+	}
+	if c := l.check("speaker bad", "answers"); c != (Check{}) {
+		t.Errorf("%+v", c)
+	}
+	if len(l.tried) > 0 {
+		t.Errorf("knocked on %v", l.tried)
 	}
 }
 
