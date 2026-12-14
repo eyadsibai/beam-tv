@@ -174,6 +174,7 @@ func addressIn(field, host string) match {
 	if err != nil {
 		return unknown
 	}
+	ip = ip.WithZone("") // fe80::1%eth0: rules have no interface in the address, and a zone is in no network
 	if one, err := netip.ParseAddr(field); err == nil {
 		return is(one == ip)
 	}

@@ -374,6 +374,10 @@ func TestUFWVerdict(t *testing.T) {
 		// a TV saved by its name, or a port that isn't one: a rule may be about it
 		{allow, "tv.local", "8765", unsettled},
 		{allow, "192.0.2.10", "x", unsettled},
+		// a link-local address's interface isn't part of it
+		{"allow any 8765 ::/0 any fe80::/64 in", "fe80::20%eth0", "8765", allowed},
+		{"allow any 8765 ::/0 any fe80::20 in", "fe80::20%eth0", "8765", allowed},
+		{"allow any 8765 ::/0 any fe80::21 in", "fe80::20%eth0", "8765", blocked},
 	} {
 		rules := "*filter\n"
 		for _, rule := range strings.Split(c.rules, "\n") {
