@@ -412,7 +412,7 @@ C3's cases: the same host, the page's host, a third host, a redirect from each t
 - A fault in Beam's own code is told to the client as `something went wrong in Beam; see: beam logs`, and the service goes on. `cast` gave Python's words for it.
 - A request that's JSON but no request (`[1]`, `args` that aren't a list) is a `bad request`; `cast` hung up.
 
-**The player and the queue** (C4's second part: `player.go`, `ready.go`, `tv.go`). The contract tests pass with them, but for playing on several TVs (C5), library videos (they wait for the adapter to `shared/library`) and the differences here. A video is got ready on a goroutine of its own, which a newer command ends; everything else happens on the service's, one thing at a time. Google Cast is spoken in the service's own process, so there's no `chromecast-pipe`. Where they differ from `cast`:
+**The player and the queue** (C4's second part: `player.go`, `ready.go`, `tv.go`). The contract tests pass with them, but for library videos (they wait for the adapter to `shared/library`) and the differences here. A video is got ready on a goroutine of its own, which a newer command ends; everything else happens on the service's, one thing at a time. Google Cast is spoken in the service's own process, so there's no `chromecast-pipe`. Where they differ from `cast`:
 
 - `jump two` says `can't read 'two' as a video's number; cast status lists them`, `clear` clears the duration too, and a command with something missing says so. `cast` gave Python's words.
 - A jump before the video plays is made once it does. `cast` sent it to the TV, which took it or not, and then jumped to where the video had been stopped before.
@@ -425,7 +425,18 @@ C3's cases: the same host, the page's host, a third host, a redirect from each t
 - Playing something else forgets a link's addresses on the relay. `cast` kept the last eight links'.
 - The queue's file has the server a library's video is from, so one whose library's name means another server by then isn't played after a restart either.
 - A queue or a position that can't be written (a full disk) is logged once, and the video goes on.
-- A service that's told to end waits up to three seconds for ffprobe and yt-dlp, so it leaves none running.
+- A service that's told to end waits up to three seconds for ffprobe, yt-dlp and ffmpeg, so it leaves none running.
+- When a video has to be got ready again for another way of playing it (1080p, or a link instead of the YouTube app), it goes on from where it was to be, a jump meanwhile included.
+- Looking for several DLNA TVs at once, each search waits for its turn on `DLNA_PORT`: it's the port the firewall lets the replies in to. `cast`'s took any other port when that one was busy.
+
+**Several TVs at once** (C5's first part: `broadcast.go`, `sharing.go`). Commands don't call the TVs. They say what all of them should be doing (playing or paused, and from where), and each TV's goroutine, the only one that talks to it, brings its TV in line. So the newest command wins, and a slow TV holds up no other; a command waits up to 15 seconds for them all. The video is got ready once for DLNA and once for Google Cast, from one look at a link, and `sharing` runs one ffmpeg for all the TVs of a format. It keeps the start for half a minute (a minute while a TV is still to come, 256 MB at most), then what the slowest TV still has to read, up to 64 MB; a TV that reads nothing for 20 seconds while the others wait is let go. A TV that comes late starts where the leader is, with a conversion of its own. A broadcast that was stopped starts again as a new one, from where it was. Where it differs from `cast`:
+
+- `stop` ends the getting ready of a TV at once, a search or a lookup too. `cast` let those finish first.
+- `resume` while some TVs play and another was paused from its own remote has that one go on. `cast` started the whole broadcast over.
+- `resync`, and a TV that joins late, go where the leader is at that moment, not where it was a second before.
+- A jump while a TV is starting is made once it plays, as in the queue.
+- A Cast device that says it finished a short video, or that playing it failed, counts as that, as in the queue.
+- A DLNA TV that's off is woken whatever its kind, as in the queue.
 
 What the service asks of Beam's media libraries is in `library.go`, and of its player in `service.go` (`player`).
 
