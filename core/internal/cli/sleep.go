@@ -1,0 +1,214 @@
+package cli
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/eyadsibai/beam-tv/core/internal/device"
+	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
+	"github.com/eyadsibai/beam-tv/core/internal/sleeptimer"
+)
+
+// beam tv off --in <time> and --cancel: the sleep timer (internal/sleeptimer), for the TV it's
+// set for, whichever is the current one by then.
+
+// sleepArgs is what follows off in beam off --in ... and beam tv off --in ..., or --cancel; ok is
+// false for any other command.
+func sleepArgs(words []string) (args []string, ok bool) {
+	if len(words) > 0 && words[0] == "tv" {
+		words = words[1:]
+	}
+	if len(words) == 0 || words[0] != "off" || !sleepTimer(words[1:]) {
+		return nil, false
+	}
+	return words[1:], true
+}
+
+// sleepOf sets or cancels the timer of the TV tv.
+func (b *beam) sleepOf(ctx context.Context, tv *config.Dict, args []string) int {
+	name := tv.Value("name")
+	if name == "" {
+		return b.die(errNoTV.Error())
+	}
+	length, given := strings.CutPrefix(args[0], "--in=")
+	switch {
+	case args[0] == "--cancel":
+		if len(args) != 1 {
+			return b.die("usage: beam tv off --cancel")
+		}
+		there, err := sleeptimer.Cancel(ctx, name)
+		if err != nil {
+			return b.die(err.Error())
+		}
+		if there {
+			fmt.Fprintf(b.stdout, "cancelled %s's sleep timer\n", name)
+		} else {
+			fmt.Fprintf(b.stdout, "%s has no sleep timer\n", name)
+		}
+		return 0
+	case given:
+		if len(args) != 1 {
+			return b.die("usage: beam tv off --in <time>")
+		}
+	default:
+		if len(args) != 2 {
+			return b.die("usage: beam tv off --in <time>   (90s, 45m, 1h30m, or a number of minutes)")
+		}
+		length = args[1]
+	}
+	switch tv.Value("kind") {
+	case "dlna":
+		return b.die(name + " is set up for casting only, so beam can't turn it off")
+	case "chromecast":
+		return b.die(name + " is a Google Cast device, which beam can't turn off")
+	}
+	secs, err := sleeptimer.Parse(length)
+	if err != nil {
+		fmt.Fprintf(b.stderr, "beam: %s\n", err)
+		return 2
+	}
+	when, err := sleeptimer.Set(ctx, name, sleeptimer.TVOf(tv), secs, b.launcher())
+	if err != nil {
+		return b.die(err.Error())
+	}
+	fmt.Fprintf(b.stdout, "%s turns off in %s, at %s (cancel: beam -t %s tv off --cancel)\n",
+		name, sleeptimer.Human(secs), when.Format("15:04"), name)
+	return 0
+}
+
+// sleepHidden is beam --sleep-timer ..., which nobody types: fire, wait and off, which a timer
+// runs with its token and which do nothing with another, and status [--json] and cancel <tv>,
+// for what the bash beam still does itself.
+func (b *beam) sleepHidden(ctx context.Context, args []string) int {
+	b.logAs = "-"
+	switch {
+	case len(args) == 3 && args[0] == "fire":
+		return sleeptimer.Fire(ctx, args[1], args[2], os.Stderr)
+	case len(args) == 3 && args[0] == "wait":
+		return sleeptimer.Wait(ctx, args[1], args[2], os.Stderr)
+	case len(args) == 3 && args[0] == "off" && args[2] != "":
+		return b.sleepOff(ctx, args[1], args[2])
+	case len(args) == 2 && args[0] == "off":
+		return b.sleepOff(ctx, args[1], "")
+	case len(args) == 2 && args[0] == "cancel":
+		if _, err := sleeptimer.Cancel(ctx, args[1]); err != nil {
+			return b.die(err.Error())
+		}
+		return 0
+	case len(args) == 2 && args[0] == "status" && args[1] == "--json":
+		fmt.Fprint(b.stdout, jqDump(b.sleeping(ctx)))
+		return 0
+	case len(args) == 1 && args[0] == "status":
+		for _, t := range b.timers(ctx) {
+			fmt.Fprintf(b.stdout, "%s turns off in %s\n", t.TV, sleeptimer.Human(t.In))
+		}
+		return 0
+	}
+	return 2
+}
+
+// timers are the sleep timers that are running, but not one set for another TV than has its name
+// now: that one will turn nothing off.
+func (b *beam) timers(ctx context.Context) []sleeptimer.Left {
+	var list []sleeptimer.Left
+	for _, t := range sleeptimer.List(ctx, b.launcher(), named) {
+		if is := named(t.TV); is != nil && (t.Is == nil || t.Is.Same(*is)) {
+			list = append(list, t)
+		}
+	}
+	return list
+}
+
+// sleeping is the timers as beam status --json has them: {tv: {"sleep_at", "sleep_in"}}.
+func (b *beam) sleeping(ctx context.Context) *py.Object {
+	all := py.NewObject()
+	for _, t := range b.timers(ctx) {
+		all.Set(t.TV, py.NewObject().Set("sleep_at", t.At).Set("sleep_in", py.Number(fmt.Sprint(t.In))))
+	}
+	return all
+}
+
+// launcher is the beam a sleep timer runs when its time comes: the bash beam that ran this, or
+// the one beside this program; "" when there's neither.
+func (b *beam) launcher() string {
+	script := b.bashBeam()
+	if st, err := os.Stat(script); err != nil || st.IsDir() || !filepath.IsAbs(script) {
+		return ""
+	}
+	return script
+}
+
+// named is the TV that has exactly this name now, as a sleep timer knows it; nil when none has.
+func named(name string) *sleeptimer.TV {
+	s, err := config.Settings()
+	if err != nil {
+		return nil
+	}
+	if _, all := config.TVs(s); all[name] != nil {
+		is := sleeptimer.TVOf(all[name])
+		return &is
+	}
+	return nil
+}
+
+// sleepOff turns off the TV that the timer with this token was set for, when the one called name
+// is still that TV; otherwise no TV gets anything (exit 2). It goes by the settings as it reads
+// them now, once. With no token the timer is the Python sleep.py's (Beam 0.8.0 and older), which
+// only knew the name.
+func (b *beam) sleepOff(ctx context.Context, name, token string) int {
+	b.words, b.logAs = []string{"tv", "off"}, ""
+	plain, err := b.readSettings()
+	if err != nil {
+		return b.failed(err)
+	}
+	if !plain && !config.ReadAsBash(b.stdout, b.stderr) {
+		fmt.Fprintln(b.stderr, "beam: the settings can't be read, so the sleep timer can't turn the TV off")
+		return 1
+	}
+	s, err := config.Settings()
+	if err != nil {
+		return b.failed(err)
+	}
+	_, all := config.TVs(s)
+	tv := all[name]
+	why := ""
+	if tv == nil {
+		why = "its TV isn't set up any more"
+	} else if token != "" {
+		was, ok := sleeptimer.Current(name, token)
+		if !ok { // cancelled just now
+			b.logAs = "-"
+			return 0
+		}
+		if !was.Same(sleeptimer.TVOf(tv)) {
+			why = "its TV's name is another TV's now"
+		}
+	}
+	if why != "" {
+		fmt.Fprintf(b.stderr, "beam: the sleep timer turned nothing off: %s\n", why)
+		b.logAs = "-"
+		beamlog.LogSafe("sleep", "WARN", "the sleep timer turned nothing off: "+why, "")
+		return 2
+	}
+	if plain { // else ReadAsBash has
+		if err := b.export(tv); err != nil {
+			return b.failed(err)
+		}
+	}
+	cfg := device.Config{Name: name, Kind: tv.Value("kind"), Host: tv.Value("host"), Fields: map[string]string{}}
+	for _, k := range tv.Keys() {
+		cfg.Fields[k] = tv.Value(k)
+	}
+	drv, err := device.Open(cfg)
+	if err != nil {
+		return b.die(err.Error())
+	}
+	b.settings = s
+	c := &command{beam: b, drv: drv, tv: name, kind: cfg.Kind, timer: true}
+	return c.dispatch(ctx, opOff, nil, tv, "off", true)
+}

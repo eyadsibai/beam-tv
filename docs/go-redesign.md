@@ -316,6 +316,15 @@ Removed at once, not kept as aliases (decided: Beam is early, few users depend o
   - `beam setup` with a loopback address (a simulated TV's) asks it, with `BEAM_NO_DISCOVERY=1` too: what's sent there never leaves the computer;
   - `beam wait-tv` stops when its time is up (5 s at the least), where a TV that took the connection and said nothing held it up for up to 18 s more. For a TV set up with no address it says so at once, and with anything but a number of seconds `usage: beam wait-tv [seconds]`.
 
+- The sleep timer (phase 8, #103, the first of part A5): `beam tv off --in <time>`, `--cancel` and the timer's lines in `beam status [--json]` are Go's (`core/internal/sleeptimer`), and `sleep.py` is gone. With `BEAM_NO_CORE=1`, in a scene and with a config only a shell reads, the bash `beam` has `beam-core` do them. What they say, the exit codes and how a time is written are as before. `BEAM_CORE_API` is 11.
+
+  On purpose, not as before:
+  - `beam forget` stops the TV's timer ([#257](https://github.com/eyadsibai/beam-tv/issues/257));
+  - a timer turns off only the TV it was set for. Its record has the TV's kind, address and MAC address, and when it goes off the settings must have a TV of exactly that name, of the same kind, and with the same MAC address; when Beam doesn't have both MAC addresses, with the same address (a `.local` name as it's written, an HDMI-CEC TV's adapter and `addr=`). Otherwise nothing is sent, exit 2, and the log has `sleep WARN`, `the sleep timer turned nothing off: its TV isn't set up any more` (or `its TV's name is another TV's now`). `beam -t <name>` took the start of a name, or a kind;
+  - `beam status` doesn't show a timer set for another TV that had the name;
+  - `--cancel`, `beam off` and `beam forget` also stop a timer that's between two tries at turning the TV off, where it tried on;
+  - a timer set by 0.8.0 is shown and can be cancelled. Where systemd has it, what it would run is gone: the first `beam status` sets it again, for the same time, if a TV has exactly its name. One that nothing asked about until its time turns nothing off. Without systemd its process still waits, and turns off the TV of exactly that name.
+
 Each step is a PR. Main keeps working throughout, because the Python `beam` handles whatever Go doesn't do yet.
 
 ## The caster in Go

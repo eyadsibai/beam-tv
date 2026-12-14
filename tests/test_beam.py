@@ -2317,7 +2317,7 @@ case "$*" in *fail*) echo "beam-core: no command fail" >&2; exit 1 ;; *"apps --j
                    "app x", "apps --all", "close", "input 1", "notify hi", "open https://a.example", "type x", "gridtype x",
                    "shot", "peek", "play", "pause", "stop", "ff", "rew", "pair", "youtube x", "youtube search --on-tv x",
                    "devmode", "-t other key up", "--tv=other vol 5", "  key up  # louder", '"key" up', "-t 'other' key up"]
-        not_needing = ["tvs", "# key up", "apps --json", "off --cancel", "off --in", "off --in=", "tv off --cancel",
+        not_needing = ["tvs", "# key up", "apps --json",
                        "youtube search", "youtube", "-t box vol", "-t nosuch key up", "another"]
         for kind, needs in self.TV_API.items():
             host = "auto" if kind == "cec" else "127.250.250.250"
@@ -2342,6 +2342,15 @@ case "$*" in *fail*) echo "beam-core: no command fail" >&2; exit 1 ;; *"apps --j
                 self.api.write_text(f"{needs}\n")
                 p = self.scene("key up\n")
                 self.assertEqual((p.returncode, p.stdout, self.ran()), (0, "> beam key up\n", ["tv key up"]), p.stderr)
+
+    def test_a_scene_with_a_sleep_timer_needs_the_beam_core_that_has_it(self):
+        self.conf('BEAM_TV_den="lg 127.250.250.250"\n')
+        for line in ("off --cancel", "off --in 5", "off --in=5", "tv off --cancel", "tv off --in 5"):
+            with self.subTest(line=line):
+                self.api.write_text("10\n")
+                p = self.scene(f"key up\n{line}\n")
+                self.assertEqual((p.returncode, p.stdout, self.unwarned(p), self.ran()),
+                                 (1, "", self.too_old("the sleep timer's commands", 10, 11), []))
 
     def test_a_scenes_devmode_renew_is_for_the_lg_tvs(self):
         # With no TV named it renews every LG TV that has a token, whatever the default TV is

@@ -15,9 +15,9 @@
 //	beam adapters [--json], with no TV at all (adapters.go); and beam tvs, speakers, use, link
 //	and forget (settings.go), log and logs (logs.go); and
 //	beam screen and beam headless, the TV as a wireless second screen, for any TV or none
-//	(wireless.go)
+//	(wireless.go); and the sleep timer, beam tv off --in and --cancel (sleep.go)
 //
-// Anything else (another kind of TV, a sleep timer, a command that isn't here yet, settings it
+// Anything else (another kind of TV, a command that isn't here yet, settings it
 // can't read) goes back to the bash beam unchanged: Go hands over with BEAM_CORE_DECLINED=1 set,
 // and the bash beam never hands it to Go again. What Go does, it prints exactly as the
 // bash beam prints it, held to that by the contract tests (tests/contract/test_beam_lg.py,
@@ -47,6 +47,7 @@ import (
 	_ "github.com/eyadsibai/beam-tv/core/internal/drivers/samsung"    // registers the samsung driver
 	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
+	"github.com/eyadsibai/beam-tv/core/internal/sleeptimer"
 )
 
 // bashCommands are the commands the bash beam knows (its main, and those it runs before
@@ -118,20 +119,29 @@ func Main(args []string) int {
 	return code
 }
 
+// bashBeam is the bash beam: the one that ran this, or, run by hand, where the one beside this
+// program would be ("" when that can't be told).
+func (b *beam) bashBeam() string {
+	if b.script != "" {
+		return b.script
+	}
+	exe, err := os.Executable()
+	if err == nil {
+		exe, err = filepath.EvalSymlinks(exe)
+	}
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(filepath.Dir(exe), "beam")
+}
+
 // declined hands the command to the bash beam: it isn't one Go has yet, or not for this TV.
 func (b *beam) declined() int {
 	if b.half {
 		fmt.Fprintf(b.stderr, "beam: beam-core tv can't do %s\n", strings.Join(b.argv, " "))
 		return 2
 	}
-	script := b.script
-	if script == "" { // run by hand: the bash beam beside this program, if it's there
-		if exe, err := os.Executable(); err == nil {
-			if exe, err = filepath.EvalSymlinks(exe); err == nil {
-				script = filepath.Join(filepath.Dir(exe), "beam")
-			}
-		}
-	}
+	script := b.bashBeam()
 	if st, err := os.Stat(script); script == "" || err != nil || st.IsDir() {
 		fmt.Fprintf(b.stderr, "beam: %s isn't in the Go beam yet, and the bash beam isn't beside it; run beam\n",
 			strings.Join(b.argv, " "))
@@ -344,7 +354,7 @@ func parseTool(kind string, words []string) (op, []string) {
 	return parse(words)
 }
 
-// sleepTimer says whether off's arguments set or cancel a sleep timer (the bash beam's).
+// sleepTimer says whether off's arguments set or cancel a sleep timer (sleep.go).
 func sleepTimer(args []string) bool {
 	return len(args) > 0 && (args[0] == "--in" || args[0] == "--cancel" || strings.HasPrefix(args[0], "--in="))
 }
@@ -448,6 +458,9 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	}
 	if len(words) == 2 && words[0] == "--complete" {
 		return b.complete(words[1])
+	}
+	if len(words) > 0 && words[0] == sleeptimer.Hidden {
+		return b.sleepHidden(ctx, words[1:])
 	}
 	if code, done := b.own(words); done { // the settings and the log (settings.go, logs.go)
 		return code

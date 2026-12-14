@@ -43,11 +43,12 @@ STRICT = bool(os.environ.get("BEAM_CONTRACT_STRICT"))
 #   logs      log, logs: part A2
 #   discover  discover: part A3
 #   setup     setup, firewall, wait-tv: part A4
-#   status    status --json for whatever is set up, the sleep timer, apps, videos: part A5
+#   sleep     the sleep timer: part A5
+#   status    status --json for whatever is set up, apps, videos: part A5
 #   dispatch  scenes, the menu, and which command a line is: part A6
 #   library   library: part B2
-GO_PARTS = ("settings", "logs", "discover", "setup", "status", "dispatch", "library")
-GO_HAS = {"settings", "logs", "discover", "setup"}
+GO_PARTS = ("settings", "logs", "discover", "setup", "sleep", "status", "dispatch", "library")
+GO_HAS = {"settings", "logs", "discover", "setup", "sleep"}
 # What the bash beam needs on its PATH for these commands, besides python3
 TOOLS = ("bash", "sh", "env", "jq", "sed", "head", "tail", "mktemp", "cat", "rm", "readlink", "dirname", "tr",
          "grep", "ls", "sleep", "mkdir", "rmdir", "mv", "cp", "awk", "seq", "find", "touch", "wc", "sort", "column",

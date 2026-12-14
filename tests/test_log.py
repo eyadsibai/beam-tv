@@ -296,8 +296,8 @@ class ToleratedSpeakerFailures(Sandbox):
                 r = self.beam("status", "--json", BEAM_CORE_BIN=str(core))
                 self.assertEqual(r.returncode, 0, r.stderr)
                 files = dict(line.split(" ", 1) for line in given.read_text().splitlines())
-                self.assertEqual(set(files), {"tv", "speaker", "screen"})
-                self.assertEqual(len(set(files.values())), 3, files)
+                self.assertEqual(set(files), {"tv", "speaker", "screen", "beam"})   # beam --sleep-timer
+                self.assertEqual(len(set(files.values())), 4, files)
                 self.assertEqual([f for f in files.values() if f.startswith(str(self.home / "state"))], [])   # the command's
 
     def test_a_speaker_that_doesnt_answer_writes_no_error_line(self):

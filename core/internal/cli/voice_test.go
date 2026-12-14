@@ -914,15 +914,14 @@ func TestPairWithAnAddress(t *testing.T) {
 
 // What isn't the HDMI-CEC tool's own command stays with the bash beam, though its first
 // word is one the TV can't do: beam youtube search (played on the computer), beam launch
-// (no beam command), beam apps (the favourites). And a sleep timer, however it's asked.
+// (no beam command), beam apps (the favourites).
 func TestCECNotTheToolsCommands(t *testing.T) {
 	sandbox(t, "BEAM_TV=desk\nBEAM_TV_desk=\"cec auto\"\n")
 	script := filepath.Join(t.TempDir(), "beam")
 	if err := os.WriteFile(script, []byte("#!/bin/sh\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	for _, args := range [][]string{{"youtube", "search", "x"}, {"launch", "x"}, {"apps"}, {"desk", "apps", "--json"},
-		{"off", "--in", "5m"}, {"tv", "off", "--in", "5m"}, {"desk", "tv", "off", "--cancel"}} {
+	for _, args := range [][]string{{"youtube", "search", "x"}, {"launch", "x"}, {"apps"}, {"desk", "apps", "--json"}} {
 		got := handedOver(t)
 		var out, errOut bytes.Buffer
 		b := &beam{argv: args, script: script, stdout: &out, stderr: &errOut}

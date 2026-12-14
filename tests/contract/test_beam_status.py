@@ -91,7 +91,7 @@ class Sleep(LGTestCase):
     """beam tv off --in and --cancel. systemd-run and systemctl are stubs: what the timer runs
     is run by the test."""
 
-    part = "status"
+    part = "sleep"
 
     def setUp(self):
         super().setUp()
@@ -115,6 +115,17 @@ class Sleep(LGTestCase):
         (self.units / name).unlink()
         env = dict(a.removeprefix("--setenv=").split("=", 1) for a in args if a.startswith("--setenv="))
         return self.home.run_as_systemd(args[args.index("--") + 1:], env)
+
+    def nothing_sent(self, *private):
+        """The timer goes off and sends nothing to the TV, which is on; the log says why, with
+        none of `private` (names, addresses)."""
+        self.home.log.unlink(missing_ok=True)
+        self.assertEqual(self.fire().returncode, 2)
+        self.assertFalse(self.off())
+        (line,) = [x for x in self.home.log.read_text().splitlines() if " sleep WARN " in x]
+        self.assertIn("the sleep timer turned nothing off: ", line)
+        for word in (self.tv.host, *private):
+            self.assertNotIn(word, line)
 
     def sleeping(self, tv="living"):
         got = json.loads(self.home.beam("-t", "living", "status", "--json").stdout)
@@ -198,6 +209,96 @@ class Sleep(LGTestCase):
         self.assertEqual(self.home.beam("tv", "off").returncode, 0)
         self.assertEqual(self.sleeping(), (None, None))
 
+    def test_one_the_tv_didnt_hear_keeps_it(self):
+        self.config(OTHERS + 'BEAM_TV_gone="lg 127.0.0.9"\n')
+        self.ok("-t", "gone", "tv", "off", "--in", "1h", out=re.compile("^gone"))
+        self.assertNotEqual(self.home.beam("-t", "gone", "tv", "off").returncode, 0)
+        self.assertGreater(self.sleeping("gone")[1], 3500)
+
+    def test_another_tvs_off_leaves_it(self):
+        self.config(OTHERS + 'BEAM_TV_gone="lg 127.0.0.9"\n')
+        self.ok("-t", "gone", "tv", "off", "--in", "1h", out=re.compile("^gone"))
+        self.assertEqual(self.home.beam("tv", "off").returncode, 0)
+        self.assertGreater(self.sleeping("gone")[1], 3500)
+
+    def test_forgetting_the_tv_stops_it(self):
+        self.config('BEAM_TV_liv="lg 192.0.2.77"\n' + OTHERS)
+        self.ok("-t", "liv", "tv", "off", "--in", "30m", out=re.compile("^liv turns off"))
+        name, _ = self.unit()
+        self.ok("forget", "liv", out="forgot liv\n")
+        self.assertEqual(self.stopped.read_text(), f"--user stop {name}.timer\n")
+        self.assertEqual(list((self.home.root / "run" / "beam-sleep").glob("*.json")), [])
+        # and one that systemd runs all the same does nothing: living starts the same
+        self.assertEqual(self.fire().returncode, 0)
+        self.assertFalse(self.off())
+
+    def test_a_tv_whose_name_starts_the_same_isnt_it(self):
+        self.config('BEAM_TV_liv="lg 192.0.2.77"\n' + OTHERS)
+        self.ok("-t", "liv", "tv", "off", "--in", "30m", out=re.compile("^liv turns off"))
+        self.config(OTHERS)   # taken out by hand
+        self.nothing_sent("living", "192.0.2.77")
+
+    def test_nor_is_the_only_one_of_its_kind(self):
+        self.config('BEAM_TV_lg="lg 192.0.2.77"\n' + OTHERS)
+        self.ok("-t", "lg", "tv", "off", "--in", "30m", out=re.compile("^lg turns off"))
+        self.config(OTHERS)
+        self.nothing_sent("192.0.2.77")
+
+    def test_nor_is_another_tv_with_its_name(self):
+        for was, now in (("192.0.2.77", ""), ("192.0.2.77 mac=aa:bb:cc:dd:ee:ff", " mac=aa:bb:cc:dd:ee:00"),
+                         (f"{self.tv.host} mac=aa:bb:cc:dd:ee:ff", " mac=aa:bb:cc:dd:ee:00")):
+            with self.subTest(was=was):
+                self.write(f'BEAM_TV_living="lg {was}"\n{OTHERS}')
+                self.ok("-t", "living", "tv", "off", "--in", "30m", out=re.compile("^living turns off"))
+                self.config(OTHERS, now)
+                self.assertEqual(self.sleeping(), (None, None))   # nor is it shown as this one's
+                self.nothing_sent("living", "192.0.2.77", "aa:bb", "aabb")
+
+    def test_a_new_address_doesnt_make_it_another_tv(self):
+        mac = " mac=aa:bb:cc:dd:ee:ff"
+        self.write(f'BEAM_TV_living="lg 192.0.2.77{mac}"\n{OTHERS}')
+        self.ok("-t", "living", "tv", "off", "--in", "30m", out=re.compile("^living turns off"))
+        self.config(OTHERS, mac)
+        self.assertEqual(self.fire().returncode, 0)
+        self.lg.wait_for(self.off, what="the TV to turn off")
+
+    def test_a_config_only_a_shell_reads(self):
+        # It's bash's to read, and the timer reads it again when it goes off
+        self.write(f'WHERE=$(echo {self.tv.host})\nBEAM_TV_living="lg $WHERE"\n{OTHERS}')
+        self.ok("-t", "living", "tv", "off", "--in", "30m", out=re.compile("^living turns off"))
+        self.assertEqual(self.fire().returncode, 0)
+        self.lg.wait_for(self.off, what="the TV to turn off")
+
+    def old(self, via="systemd", **more):
+        """living's timer as the Python sleep.py of Beam 0.8.0 left it."""
+        d = self.home.root / "run" / "beam-sleep"
+        d.mkdir(mode=0o700, exist_ok=True)
+        rec = {"tv": "living", "token": "abc123abc123", "at": time.time() + 1800, "seconds": 1800, "via": via, **more}
+        (d / "living.json").write_text(json.dumps(rec))
+
+    def test_one_set_before_the_update(self):
+        unit = "beam-sleep-living-abc123abc123"
+        self.old(unit=unit)
+        self.ok("tv", "off", "--cancel", out="cancelled living's sleep timer\n")
+        self.assertEqual(self.stopped.read_text(), f"--user stop {unit}.timer\n")
+        # beam status shows it, and sets it again for this Beam: sleep.py is gone
+        self.old(unit=unit)
+        self.assertGreater(self.sleeping()[1], 1700)
+        self.assertGreater(self.sleeping()[1], 1700)
+        self.assertEqual(self.fire().returncode, 0)
+        self.lg.wait_for(self.off, what="the TV to turn off")
+
+    def test_one_set_before_the_update_that_still_waits(self):
+        # Without systemd the old sleep.py waits on, and runs this beam: for exactly that name
+        self.config('BEAM_TV_bed_2="lg 192.0.2.77"\n' + OTHERS)
+        fires = {"env": {"BEAM_SLEEP_FIRING": "1"}}
+        for gone in ("liv", "bed", "lg"):
+            with self.subTest(gone=gone):
+                self.assertEqual(self.home.beam("-t", gone, "tv", "off", **fires).returncode, 2)
+        self.assertFalse(self.off())
+        self.assertEqual(self.home.beam("-t", "living", "tv", "off", **fires).returncode, 0)
+        self.lg.wait_for(self.off, what="the TV to turn off")
+
     def test_without_systemd_it_waits_by_itself(self):
         self.home.stub("systemd-run", "exit 1")
         self.ok("tv", "off", "--in", "1h", out=re.compile("^living turns off in 1 h,"))
@@ -206,6 +307,32 @@ class Sleep(LGTestCase):
         self.ok("tv", "off", "--in", "2s", out=re.compile("^living turns off in 2 s,"))
         self.lg.wait_for(self.off, timeout=30, what="the TV to turn off")
         self.assertEqual(self.sleeping(), (None, None))
+
+
+class SleepInAScene(LGTestCase):
+    """The sleep timer in a scene, whose lines the bash beam runs."""
+
+    part = "sleep"
+    runs_bash = True
+
+    def test_a_scene_sets_and_stops_it(self):
+        self.home.stub("systemd-run", "exit 0")
+        self.home.stub("systemctl", "exit 0")
+        scenes = self.home.config.parent / "scenes"
+        scenes.mkdir()
+        (scenes / "later").write_text("tv off --in 1h\n")
+        (scenes / "bedtime").write_text("off\n")
+        (scenes / "awake").write_text("tv off --cancel\n")
+        rec = self.home.root / "run" / "beam-sleep" / "living.json"
+        for scene in ("awake", "bedtime"):
+            p = self.home.beam("later")
+            self.assertEqual(p.returncode, 0, p.stderr)
+            self.assertIn(b"living turns off in 1 h, at ", p.stdout)
+            self.assertTrue(rec.exists())
+            p = self.home.beam(scene)
+            self.assertEqual(p.returncode, 0, p.stderr)
+            self.assertFalse(rec.exists(), scene)
+        self.assertTrue(self.off())
 
 
 class Apps(LGTestCase):
@@ -350,8 +477,7 @@ class HandedBack(LGTestCase):
         self.config(OTHERS)
         self.home.stub("tv-screen", "echo '{}'")
         self.home.stub("dlna", "exit 1")   # box's off
-        for args in (("-t", "box", "status", "--json"), ("apps",), ("apps", "--json"), ("videos",),
-                     ("tv", "off", "--in", "soon"), ("tv", "off", "--cancel")):
+        for args in (("-t", "box", "status", "--json"), ("apps",), ("apps", "--json"), ("videos",)):
             with self.subTest(args=args):
                 self.same_both_ways(*args)
 
