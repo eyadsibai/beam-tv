@@ -1087,9 +1087,9 @@ func TestABroadcastAndTheQueue(t *testing.T) {
 
 func sharingOf(t *testing.T, ffmpeg string, expect ...string) (*sharing, func() []string) {
 	t.Helper()
-	dir, ran := tools(t, map[string]string{"ffmpeg": ffmpeg})
-	// The stand-in's tools wherever they are (a Nix build has no /usr/bin), and no other ffmpeg
-	path := []string{dir, filepath.Dir(bash)}
+	// The stand-in's tools wherever they are (a Nix build has no /usr/bin), and no other ffmpeg:
+	// looked for before PATH has only the stand-in
+	var path []string
 	for _, tool := range []string{"head", "sleep"} {
 		p, err := exec.LookPath(tool)
 		if err != nil {
@@ -1097,7 +1097,8 @@ func sharingOf(t *testing.T, ffmpeg string, expect ...string) (*sharing, func() 
 		}
 		path = append(path, filepath.Dir(p))
 	}
-	t.Setenv("PATH", strings.Join(path, ":"))
+	dir, ran := tools(t, map[string]string{"ffmpeg": ffmpeg})
+	t.Setenv("PATH", strings.Join(append([]string{dir, filepath.Dir(bash)}, path...), ":"))
 	var tvs [][]string
 	for _, e := range expect {
 		tvs = append(tvs, strings.Split(e, ","))
