@@ -541,6 +541,11 @@ func proxied(t *testing.T) {
 	if got := follow(get, s.relays[0].address("v", "v.m3u8")); !slices.Equal(got, []string{"by proxy", "403", "403", "403", "403"}) || s.Refused() == nil {
 		t.Errorf("%q, %v", got, s.Refused())
 	}
+	// Nothing goes around the proxy, not even to see where a link is (Go asks no proxy for 127.0.0.1)
+	here := hosting(t, "127.0.0.1", "0", nil)
+	if p := visit(context.Background(), "http://0.0.0.0:"+here.port+"/v"); len(p.home) != 0 {
+		t.Errorf("visited without the proxy: %v", p.home)
+	}
 	// A server at home that the proxy is asked for, as the link says
 	link := "http://192.168.1.5:8096/v"
 	s, get, _ = relayServer(t, visit(context.Background(), link), Media{URL: link})
