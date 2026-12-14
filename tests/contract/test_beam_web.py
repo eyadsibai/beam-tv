@@ -701,7 +701,8 @@ class Actions(WebTestCase):
         self.api("power", {"on": True})
         env = json.loads((self.here / "env").read_text())
         self.assertFalse({"BEAM_TV", "BEAM_TV_KIND", "BEAM_TV_HOST", "BEAM_SONOS", "BEAM_SPEAKER", "BEAM_SPEAKER_KIND",
-                          "BEAM_SCRIPT", "BEAM_ERRFILE", "BEAM_LOG_CMD"} & set(env))
+                          "BEAM_SCRIPT", "BEAM_ERRFILE", "BEAM_LOG_CMD", "BEAM_WEB_NO_CORE"} & set(env))
+        self.assertFalse(env.get("BEAM_NO_CORE"))
         self.assertIn(str(self.home.bin), env["PATH"].split(":"))
 
 
@@ -858,6 +859,8 @@ class NoCore(WebTestCase):
                 self.assertIs(self.status()["pinned"], bool(options))
                 self.api("media", {"cmd": "play"})
                 self.assertEqual(self.commands()[-1][0], ["beam", *options, "tv", "play"])
+                env = json.loads((self.here / "env").read_text())   # what it runs is the bash beam's too
+                self.assertEqual((env.get("BEAM_NO_CORE"), env.get("BEAM_WEB_NO_CORE")), ("1", None))
                 self.stop(self.proc)
                 self.home.beam_path.write_text(self.beam)
 

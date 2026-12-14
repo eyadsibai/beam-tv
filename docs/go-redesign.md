@@ -364,7 +364,7 @@ Removed at once, not kept as aliases (decided: Beam is early, few users depend o
 
 Each step is a PR. Main keeps working throughout, because the Python `beam` handles whatever Go doesn't do yet.
 
-- The phone remote (phase 8, #103, part B4): `beam web` runs in Go, in `internal/web`, with its two pages built into the program; `web.py` is gone. It still runs `beam` and `cast` as separate programs, from the same fixed list, and the link, the cookie, who may ask what, and the limits on a request are as they were. It's Go's with `BEAM_NO_CORE=1` too. `beam-core`'s number is 13.
+- The phone remote (phase 8, #103, part B4): `beam web` runs in Go, in `internal/web`, with its two pages built into the program; `web.py` is gone. It still runs `beam` and `cast` as separate programs, from the same fixed list, and the link, the cookie, who may ask what, and the limits on a request are as they were. It's Go's with `BEAM_NO_CORE=1` too, and what it runs then gets `BEAM_NO_CORE=1`, as from `web.py` (the bash `beam` hands it over as `BEAM_WEB_NO_CORE`). `beam-core`'s number is 13.
 
   On purpose, not as before:
   - the link goes to `qrencode` on stdin: it's the key to the remote, and `web.py` put it in the command's line;
