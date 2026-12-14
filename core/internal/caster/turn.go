@@ -23,9 +23,10 @@ type turn struct {
 
 	mu     sync.Mutex // held while a stop is sent, so that the next video comes after it
 	now    int
-	landed bool // the TV took that one
-	over   bool // that one was stopped, or the TV didn't take it
-	owed   bool // an older one wasn't stopped, as that one was to come in its place
+	landed bool    // the TV took that one
+	over   bool    // that one was stopped, or the TV didn't take it
+	owed   bool    // an older one wasn't stopped, as that one was to come in its place
+	on     *inTurn // the screen whose video the TV took last, if it wasn't stopped since
 }
 
 // loadWait is as long as a Cast device may take to take a video.
@@ -105,10 +106,11 @@ func (s *inTurn) load(v handed) error {
 	if mine != s.turn.now {
 		return err
 	}
-	if s.turn.landed = err == nil; err != nil {
-		if s.turn.over = true; s.turn.owed { // the older one is still on
-			s.screen.stop()
-		}
+	if s.turn.landed = err == nil; err == nil {
+		s.turn.on = s
+	} else if s.turn.over = true; s.turn.owed || s.turn.on == s { // the older one, or its own, is still on
+		s.screen.stop()
+		s.turn.on = nil
 	}
 	s.turn.owed = false
 	return err
@@ -122,9 +124,9 @@ func (s *inTurn) stop() {
 	defer s.turn.mu.Unlock()
 	if s.over = true; s.may(s.mine) {
 		s.screen.stop()
-		s.turn.owed = false
-	} else if !s.turn.landed {
-		s.turn.owed = true
+		s.turn.owed, s.turn.on = false, nil
+	} else {
+		s.heldBack()
 	}
 	if s.mine == s.turn.now {
 		s.turn.over = true
@@ -143,8 +145,21 @@ func (s *inTurn) unlessOver(play, stop func()) {
 	play()
 	s.turn.mu.Lock()
 	defer s.turn.mu.Unlock()
-	if s.over && s.mine == mine && s.may(mine) {
+	switch {
+	case !s.over || s.mine != mine:
+	case s.may(mine):
 		stop()
+		s.turn.owed, s.turn.on = false, nil
+	default:
+		s.heldBack()
+	}
+}
+
+// heldBack remembers a stop that wasn't sent, as a newer video was to come: if that one isn't
+// taken, the stop is owed. The turn's lock is held.
+func (s *inTurn) heldBack() {
+	if !s.turn.landed {
+		s.turn.owed = true
 	}
 }
 

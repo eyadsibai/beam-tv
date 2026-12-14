@@ -481,6 +481,44 @@ func TestALateStopWithNothingNewer(t *testing.T) {
 		t.Error("it was stopped for that one again:", next.told)
 	}
 
+	// A screen whose new video isn't taken stops its own, which the TV still has; another's it leaves
+	own := &stage{t: &table{}}
+	c := all.screen("fourth", own)
+	c.load(handed{})
+	own.refuse = errors.New("no")
+	if c.load(handed{}); !slices.Equal(own.told, []string{"load", "load", "stop"}) {
+		t.Error(own.told)
+	}
+	own.told, own.refuse = nil, nil
+	theirs := &stage{t: &table{}}
+	c.load(handed{})
+	all.screen("fourth", theirs).load(handed{})
+	own.refuse = errors.New("no")
+	if c.load(handed{}); !slices.Equal(own.told, []string{"load", "load"}) {
+		t.Error("it stopped another's video:", own.told)
+	}
+
+	// A slow TV's second stop is owed too, when it's held back for a video that isn't then taken
+	slow, newer := &stage{t: &table{}}, &stage{t: &table{}}
+	e, f := all.screen("fifth", slow).(*inTurn), all.screen("fifth", newer)
+	e.load(handed{})
+	newer.refuse = errors.New("no")
+	done := make(chan error)
+	e.unlessOver(func() { // the TV holds Play: the video is stopped, and the next one claims the TV
+		e.stop()
+		e.turn.loading <- struct{}{}
+		go func() { done <- f.load(handed{}) }()
+		for now := 0; now != 2; time.Sleep(time.Millisecond) {
+			e.turn.mu.Lock()
+			now = e.turn.now
+			e.turn.mu.Unlock()
+		}
+	}, func() { slow.tell("second stop") })
+	<-e.turn.loading
+	if err := <-done; err != newer.refuse || !slices.Equal(slow.told, []string{"load", "stop"}) || !slices.Equal(newer.told, []string{"load", "stop"}) {
+		t.Error(err, slow.told, newer.told)
+	}
+
 	// A video doesn't wait for ever for the one before it, and one that was replaced isn't sent
 	s := &stage{t: &table{}}
 	a, b := all.screen("other", s).(*inTurn), all.screen("other", &stage{t: &table{}})
