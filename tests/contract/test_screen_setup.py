@@ -7,9 +7,11 @@ desktop is screen_harness.py's, and Sunshine's web API is sunshine_stub.py. The 
 answered on a terminal of the test's own (on_a_terminal.py), or a line each on stdin."""
 import base64
 import json
+import os
 import pathlib
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -55,8 +57,7 @@ class SetupCase(ScreenTestCase):
         cls.home = ScreenHome()
         cls.addClassCleanup(cls.home.cleanup)
         cls.home.env.update(no_proxy=f"{cls.sim.host},127.0.0.1", NO_PROXY=f"{cls.sim.host},127.0.0.1",
-                            LGTV_DEVMODE_URL=f"http://{cls.sim.host}:1817", USER="somebody",
-                            BEAM_CORE_BIN=str(cls.home.root / "install" / "bin" / "beam-core"))   # (screensetup.py finds it by this alone)
+                            LGTV_DEVMODE_URL=f"http://{cls.sim.host}:1817", USER="somebody")
         cls.config = (f'BEAM_TV=living\nBEAM_TV_living="lg {cls.sim.host}"\nBEAM_TV_box="samsung 127.250.250.250"\n'
                       f'BEAM_TV_droid="androidtv 127.250.250.250"\n')
         cls.home.config.write_text(cls.config)
@@ -268,6 +269,25 @@ class Asks(SetupCase):
         self.assertNotIn("all set", p.stdout)
         self.untouched()
         self.assertEqual(self.sim.state()["app"], "netflix")
+
+    def test_a_signal_in_the_test_turns_it_off(self):
+        for sig in (signal.SIGTERM, signal.SIGHUP):   # killed, or its terminal is closed
+            with self.subTest(sig=sig):
+                p = self.typed([[TRY, "y"], [PRESS, {"signal": sig}]], "setup")
+                self.assertEqual(p.returncode, 128 + sig, p.stdout)
+                self.assertIn(OFF, p.stdout)
+                self.untouched()
+
+    def test_ctrl_c_while_it_starts(self):
+        self.hold("systemd-run")
+        p = self.home.popen("beam", "screen", "pair")
+        self.addCleanup(p.kill)
+        lg.wait_for((self.home.desktop_dir / "hanging").exists, 60, "Sunshine's start")
+        os.killpg(p.pid, signal.SIGINT)
+        out, err = p.communicate(timeout=60)
+        self.assertEqual(p.returncode, -signal.SIGINT, out + err)
+        self.assertNotIn("didn't start", out)
+        self.untouched()
 
     def test_ctrl_c_at_a_question(self):
         p = self.typed([[TRY, "\x03"]], "setup")
