@@ -1038,6 +1038,22 @@ func TestYouTubeInEachTVsOwnApp(t *testing.T) {
 	}
 }
 
+// From the start means it, even when it doesn't get to play.
+func TestARestartForgetsWhereItWas(t *testing.T) {
+	w, to := newWall(t, "a dlna")
+	film := w.film("a.mp4")
+	w.plays(to, film)
+	w.pass(graceLoad + time.Second)
+	w.put(func() { w.tvs["a"].at = 100 })
+	w.until("its place", func() bool { return w.place("a") == 100 })
+	w.put(func() { w.tvs["a"].refuse = errors.New("no") })
+	w.do("restart", nil)
+	w.states("a error")
+	if w.positions.Has(film) {
+		t.Error("it would go on from", w.positions.Saved(film))
+	}
+}
+
 // A live stream can't be jumped in: it starts over where it is now, which the TVs count from 0.
 func TestAJumpInALiveStream(t *testing.T) {
 	w, to := newWall(t, "a dlna", "b chromecast cast")
