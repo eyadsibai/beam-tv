@@ -4,11 +4,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -118,17 +122,19 @@ func (k *table) begin() {
 				s, err := open(host)
 				return s, k.model, err
 			},
-			beam: func(_ context.Context, name string, _ time.Duration, args ...string) {
+			beam: func(_ context.Context, name, _ string, _ time.Duration, args ...string) bool {
 				k.posted <- func() { k.runs = append(k.runs, name+"|"+strings.Join(args, " ")) }
+				return true
 			},
 			kind:   func(string) string { return "androidtv" },
 			facing: func(context.Context, string) (string, error) { return "127.0.0.1", nil },
 			stands: func(_ context.Context, host string) []string { return []string{host} },
 		},
-		prep:      &preparer{positions: positions, runtime: k.dir, encoders: &Encoders{}, kind: func(string) string { return "androidtv" }},
+		prep:      &preparer{positions: positions, runtime: k.dir, encoders: &Encoders{}, kind: func(string) string { return "androidtv" }, resolve: ResolveLink},
 		queueFile: filepath.Join(k.dir, "queue.json"), now: func() time.Time { return k.clock },
 		nap: func(d time.Duration) { k.clock = k.clock.Add(d) },
 	})
+	k.pace = pace{look: 2 * time.Millisecond, command: 2 * time.Second, models: time.Second}
 	k.t.Cleanup(k.queuePlayer.End)
 }
 
@@ -684,5 +690,276 @@ func TestAFileItCantRead(t *testing.T) {
 	if !strings.Contains(string(log), "error (file, 1 of 1): can't read the file") ||
 		!strings.Contains(string(log), "error (file, 1 of 1): the file is gone") || strings.Contains(string(log), ".mp4") {
 		t.Errorf("%s", log)
+	}
+}
+
+// Where a Cast device was told to start isn't where a jump meanwhile goes, the start included.
+func TestAJumpToTheStartOnACastDevice(t *testing.T) {
+	k := newTable(t)
+	a := k.film("a.mp4")
+	k.positions.Remember(a, 300, 600)
+	k.do("play", cast(on("192.0.2.1")), a)
+	k.settle()
+	tv := k.tvs["192.0.2.1"]
+	k.do("seek", nil, "0")
+	tv.say = looked{state: "PLAYING"}
+	k.after(time.Second)
+	k.told(tv, "load", "seek 0")
+}
+
+// Got ready again for another way of playing it, a video goes on from where it was to be.
+func TestAJumpIsKeptWhenItsGotReadyAgain(t *testing.T) {
+	k := newTable(t)
+	k.do("play", cast(on("192.0.2.1")), k.film("tall.mp4"))
+	k.settle()
+	k.do("seek", nil, "200")
+	tv := k.tvs["192.0.2.1"]
+	tv.say = looked{state: "STOPPED", why: "ERROR"}
+	k.after(time.Second)
+	k.settle()
+	if k.mode != "stream" || k.at != 200 || !strings.Contains(tv.last.url, "?t=200&") {
+		t.Error(k.mode, k.at, tv.last.url)
+	}
+}
+
+func TestYouTubeOnACastDevice(t *testing.T) {
+	was := oembed
+	oembed = "http://127.0.0.1:9/?"
+	defer func() { oembed = was }()
+	const link = "https://youtu.be/dQw4w9WgXcQ?t=70"
+	k := newTable(t)
+	looks := 0
+	k.prep.resolve = func(context.Context, string, *Encoder) (*Link, error) {
+		looks++
+		return &Link{Title: "A song", Duration: "100"}, nil
+	}
+	tv := k.plays(cast(on("192.0.2.1")), link)
+	if tv.last.app != "dQw4w9WgXcQ" || tv.last.url != "" || k.mode != "app" || k.at != 70 || looks != 0 {
+		t.Error(tv.last, k.mode, k.at, looks)
+	}
+	// Its app doesn't take it: the link is streamed, from there
+	tv.refuse = errors.New("no")
+	k.do("play", cast(on("192.0.2.1")), link)
+	for k.mode != "stream" && k.state != "error" {
+		(<-k.posted)()
+		if k.mode == "app" || k.message == "Streaming the link instead…" {
+			tv.refuse = nil
+		}
+	}
+	if looks != 1 || !strings.Contains(tv.last.url, "/stream/") || !strings.Contains(tv.last.url, "?t=70&") || k.current().Title != "A song" {
+		t.Error(looks, tv.last, k.message)
+	}
+	// Nor is it asked to when a conversion is
+	k.do("play", cast(on("192.0.2.1")).Set("transcode", true), link)
+	k.settle()
+	if tv.last.app != "" || looks != 2 {
+		t.Error(tv.last, looks)
+	}
+	// A live one has no place to go on from
+	k.prep.resolve = func(context.Context, string, *Encoder) (*Link, error) { return &Link{Title: "Live", Live: true}, nil }
+	k.do("play", on("192.0.2.1"), link)
+	k.settle()
+	if k.at != 0 || !tv.last.live {
+		t.Error(k.at, tv.last)
+	}
+}
+
+func TestSubtitlesOfAFile(t *testing.T) {
+	k := newTable(t)
+	a := k.film("a.mp4")
+	os.WriteFile(strings.TrimSuffix(a, ".mp4")+".srt", []byte("1\n00:00:01,000 --> 00:00:02,000\nhi\n"), 0o600)
+	tv := k.plays(on("192.0.2.1"), a)
+	if !strings.HasSuffix(tv.last.subs, "/subtitles.srt") {
+		t.Error(tv.last.subs)
+	}
+	k.do("stop", nil)
+	if !py.Truthy(k.Status().State.Get("subtitles")) {
+		t.Error("it had none, it says once it's stopped")
+	}
+	k.plays(on("192.0.2.1").Set("no_subs", true), a)
+	if tv.last.subs != "" || py.Truthy(k.Status().State.Get("subtitles")) {
+		t.Error(tv.last.subs)
+	}
+}
+
+// oneVideo is a library with one video.
+type oneVideo struct {
+	video  *LibraryVideo
+	same   bool
+	server string
+}
+
+func (s *oneVideo) Describe(context.Context, []string, bool) ([]Titled, error) { return nil, nil }
+func (s *oneVideo) Server(string) (string, error)                              { return "one", nil }
+func (s *oneVideo) SameServer(_, rec string) (bool, string, error) {
+	s.server = rec
+	return s.same, "films", nil
+}
+func (s *oneVideo) Playable(context.Context, string) (*LibraryVideo, error) {
+	v := *s.video
+	return &v, nil
+}
+func (s *oneVideo) FetchSubs(_ context.Context, _ *LibrarySubs, dir string) string {
+	path := filepath.Join(dir, "subs.srt")
+	os.WriteFile(path, []byte("1\n"), 0o600)
+	return path
+}
+
+func TestALibrarysVideo(t *testing.T) {
+	k := newTable(t)
+	s := &oneVideo{same: true, video: &LibraryVideo{Title: "A film", Duration: 600, Position: 120, MIME: "video/mp4",
+		TVURL: "http://192.0.2.9/video?token=secret", Media: Media{URL: "http://192.0.2.9/video"},
+		Info: &Info{Duration: 600, Streams: []Stream{}}, Subs: &LibrarySubs{Format: "srt"}}}
+	k.library, k.prep.library = s, s
+	src := LibraryPrefix + "films/1"
+	tv := k.plays(on("192.0.2.1"), src)
+	if s.server != "one" || k.current().Title != "A film" || k.at != 120 && k.resumed != 120 || tv.last.subs == "" {
+		t.Error(s.server, k.current(), k.at, tv.last)
+	}
+	// Where it was stopped here counts for more, and from the start means it
+	k.do("stop", nil)
+	k.positions.Remember(src, 200, 600)
+	k.plays(on("192.0.2.1"), src)
+	if k.resumed != 200 {
+		t.Error(k.resumed)
+	}
+	k.do("restart", nil)
+	k.settle()
+	if k.resumed != 0 {
+		t.Error(k.resumed)
+	}
+	s.same = false
+	k.do("restart", nil)
+	k.settle()
+	k.is("error", "the library films is another server now; find this video there again")
+}
+
+func TestStepsThroughTheQueue(t *testing.T) {
+	k := newTable(t)
+	a, b := k.film("a.mp4"), k.film("b.mp4")
+	tv := k.plays(on("192.0.2.1"), a, b)
+	tv.at, tv.length = 200, 600
+	k.after(time.Second)
+	k.do("jump", nil, "2")
+	if k.positions.Saved(a) != 200 {
+		t.Error("a jump forgot where the first was")
+	}
+	k.settle()
+	k.begins(tv)
+	tv.at, tv.length = 50, 600
+	k.after(time.Second)
+	k.do("prev", nil) // to its start first
+	k.told(tv, "seek 0")
+	if k.index != 1 {
+		t.Error(k.index)
+	}
+	// The TV says where it was for a moment after a jump
+	tv.at = 50
+	k.after(time.Second)
+	if k.at != 0 {
+		t.Error("it's back at", k.at)
+	}
+	k.do("seek", nil, "599") // a TV asked for the very end may not answer
+	k.told(tv, "seek 597")
+	k.do("seek", nil, "-900")
+	k.told(tv, "seek 0")
+	k.do("clear", nil)
+	k.told(tv, "stop")
+	k.is("idle", "")
+}
+
+func TestTheEndOfAConversionInTheQueue(t *testing.T) {
+	k := newTable(t)
+	script(t, filepath.Join(k.dir, "bin"), "ffmpeg", "echo converted")
+	k.finder.stands = func(context.Context, string) []string { return []string{"192.0.2.1", "127.0.0.1"} }
+	a := k.film("old.mp4")
+	tv := k.plays(on("192.0.2.1"), a)
+	tv.at, tv.length = 100, 9 // what a TV says of a stream's length is what it has so far
+	k.after(time.Second)
+	k.after(saveEvery + time.Second)
+	if k.length != 600 || k.positions.Saved(a) != 100 {
+		t.Error(k.length, k.positions.Saved(a))
+	}
+	resp, err := http.Get(tv.last.url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	io.Copy(io.Discard, resp.Body)
+	resp.Body.Close()
+	k.stopsBy(tv, "")
+	k.is("idle", "Finished")
+}
+
+func TestTheEndOfThePlayer(t *testing.T) {
+	k := newTable(t)
+	script(t, filepath.Join(k.dir, "bin"), "ffmpeg", "echo $$ >'"+k.dir+"/pid'; echo converted; exec sleep 60")
+	k.finder.stands = func(context.Context, string) []string { return []string{"192.0.2.1", "127.0.0.1"} }
+	a := k.film("old.mp4")
+	tv := k.plays(on("192.0.2.1"), a)
+	tv.at = 100
+	k.after(time.Second)
+	resp, err := http.Get(tv.last.url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	io.ReadFull(resp.Body, make([]byte, 4))
+	k.End()
+	k.told(tv, "stop")
+	if len(tv.closed) != 1 || k.positions.Saved(a) != 100 {
+		t.Error(len(tv.closed), k.positions.Saved(a))
+	}
+	data, _ := os.ReadFile(filepath.Join(k.dir, "pid"))
+	if pid, _ := strconv.Atoi(strings.TrimSpace(string(data))); pid == 0 || syscall.Kill(pid, 0) == nil {
+		t.Error("ffmpeg is still there:", pid)
+	}
+	if left, _ := filepath.Glob(filepath.Join(k.dir, "item*")); len(left) > 0 {
+		t.Error(left)
+	}
+}
+
+func TestAConnectionThatWasLost(t *testing.T) {
+	k := newTable(t)
+	a := k.film("a.mp4")
+	one, two := k.tvs["192.0.2.1"], &stage{t: k, closed: make(chan bool, 9)}
+	k.plays(on("192.0.2.1"), a)
+	k.tvs["192.0.2.1"] = two
+	one.off = true
+	k.do("play", on("192.0.2.1"), a)
+	k.settle()
+	<-one.closed
+	k.told(two, "load")
+
+	// This computer's address can't be told just now: the last one serves. With none, the
+	// connection isn't kept
+	k.finder.facing = func(context.Context, string) (string, error) { return "", errors.New("no route") }
+	k.do("restart", nil)
+	k.settle()
+	k.told(two, "stop", "load")
+	k.do("play", on("192.0.2.3"), a)
+	k.settle()
+	k.is("error", "no route")
+	<-k.tvs["192.0.2.3"].closed
+}
+
+// A command that was replaced wakes no TV.
+func TestAReplacedCommandWakesNothing(t *testing.T) {
+	k := newTable(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	k.finder.dlna = func(context.Context, string, int) (screen, error) { cancel(); return nil, errors.New("no answer") }
+	if _, err := k.finder.find(ctx, tv{host: "192.0.2.1", via: "dlna"}, func(string) {}); err != context.Canceled {
+		t.Error(err)
+	}
+	if len(k.posted) != 0 {
+		t.Error("beam was run")
+	}
+}
+
+func TestAQueueThatCantBeKept(t *testing.T) {
+	k := newTable(t)
+	k.queueFile = filepath.Join(k.film("a file"), "queue.json")
+	k.plays(on("192.0.2.1"), k.film("a.mp4"))
+	if n := len(slices.DeleteFunc(k.lines, func(l string) bool { return !strings.HasPrefix(l, "can't keep the queue") })); n != 1 {
+		t.Errorf("it's said %d times", n)
 	}
 }

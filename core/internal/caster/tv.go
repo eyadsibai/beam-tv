@@ -77,6 +77,7 @@ const castWait = 25 * time.Second
 
 type castScreen struct {
 	s    *chromecast.Session
+	log  func(level, line string)
 	last *py.Object // the last look's answer
 }
 
@@ -85,7 +86,11 @@ func (c *castScreen) ask(wait time.Duration, cmd string, fields ...any) (*py.Obj
 	for i := 0; i < len(fields); i += 2 {
 		req.Set(fields[i].(string), fields[i+1])
 	}
-	return c.s.Do(wait, req)
+	answer, err := c.s.Do(wait, req)
+	if err != nil && cmd != "status" && cmd != "load" { // those two's are dealt with
+		c.log("WARN", "cast "+cmd+": "+withoutLinks(err.Error()))
+	}
+	return answer, err
 }
 
 func seconds(t float64) py.Number { return py.Number(py.FloatRepr(t)) }
@@ -148,14 +153,14 @@ type finder struct {
 	// the world, but for the tests
 	dlna   func(ctx context.Context, host string, port int) (screen, error)
 	cast   func(ctx context.Context, host string) (s screen, model string, err error)
-	beam   func(ctx context.Context, name string, wait time.Duration, args ...string)
+	beam   func(ctx context.Context, name, stdin string, wait time.Duration, args ...string) (ok bool)
 	kind   func(name string) string
 	facing func(ctx context.Context, host string) (string, error)
 	stands func(ctx context.Context, host string) []string
 	settle time.Duration // a TV that's just been woken needs a moment more
 }
 
-func newFinder(port int) *finder {
+func newFinder(port int, log func(level, line string)) *finder {
 	return &finder{port: port, settle: 3 * time.Second, facing: dlna.Facing, stands: dlna.Addresses, beam: runBeam,
 		dlna: func(ctx context.Context, host string, port int) (screen, error) {
 			p, err := dlna.FindPlayer(ctx, host, port)
@@ -169,7 +174,7 @@ func newFinder(port int) *finder {
 			if err != nil {
 				return nil, "", err
 			}
-			return &castScreen{s: s}, s.Model, nil
+			return &castScreen{s: s, log: log}, s.Model, nil
 		},
 		kind: kindOf}
 }
@@ -181,8 +186,10 @@ func kindOf(name string) string {
 	return ""
 }
 
-func runBeam(ctx context.Context, name string, wait time.Duration, args ...string) {
-	runIn(ctx, beamEnv(name), wait, "", "beam", args...)
+// runBeam runs beam for one TV. Anything a command line shouldn't show goes on its stdin.
+func runBeam(ctx context.Context, name, stdin string, wait time.Duration, args ...string) bool {
+	r, err := runIn(ctx, beamEnv(name), wait, stdin, "beam", args...)
+	return err == nil && r.code == 0
 }
 
 // find is the TV with a screen that answers: the one it had when that still does. The TV given
@@ -212,8 +219,8 @@ func (f *finder) find(ctx context.Context, was tv, note func(string)) (*tv, erro
 				return nil, ctx.Err() // nor for a command that's been replaced
 			}
 			note("Waking the TV…")
-			f.beam(ctx, t.name, 15*time.Second, "tv", "on")
-			f.beam(ctx, t.name, 60*time.Second, "wait-tv", "45")
+			f.beam(ctx, t.name, "", 15*time.Second, "tv", "on")
+			f.beam(ctx, t.name, "", 60*time.Second, "wait-tv", "45")
 			if !t.cast() && !pause(ctx, f.settle) || ctx.Err() != nil {
 				return nil, ctx.Err()
 			}

@@ -1,0 +1,795 @@
+package caster
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
+)
+
+// A broadcast on TVs of the tests' own, each followed by a goroutine of its own as in the real
+// thing, but many times faster. What it does on (simulated) TVs over the network is in the
+// contract tests.
+
+// wall is a player and its TVs.
+type wall struct {
+	*table
+	tvs map[string]*couch // by name
+	mu  sync.Mutex        // for all that follows, and what's in the TVs
+	at  time.Time
+	ran []string // of beam, with its stdin
+	ok  bool     // what beam answers
+	log []string
+}
+
+// couch is a TV's player. It plays what it's given, at once.
+type couch struct {
+	w         *wall
+	name      string
+	told      []string
+	last      handed
+	say       looked
+	at        float64
+	refuse    error
+	off       bool
+	holds     chan bool // a load waits for this
+	late      chan bool // being found does
+	stays     bool      // it doesn't start by itself
+	appRefuse bool
+}
+
+func (c *couch) tell(what string, change func()) {
+	c.w.mu.Lock()
+	defer c.w.mu.Unlock()
+	c.told = append(c.told, what)
+	change()
+}
+
+func (c *couch) load(v handed) error {
+	err := c.refuse
+	c.tell("load", func() { c.last = v })
+	if v.app != "" && c.appRefuse {
+		return errors.New("no such app")
+	}
+	if c.holds != nil {
+		<-c.holds
+	}
+	if err == nil && !c.stays {
+		c.w.put(func() { c.say, c.at = looked{state: "PLAYING"}, v.start })
+	}
+	return err
+}
+func (c *couch) stop() {
+	c.tell("stop", func() { c.say = looked{state: "STOPPED", why: "CANCELLED"} })
+}
+func (c *couch) pause()             { c.tell("pause", func() { c.say.state = "PAUSED_PLAYBACK" }) }
+func (c *couch) play(time.Duration) { c.tell("play", func() { c.say.state = "PLAYING" }) }
+func (c *couch) seek(to float64) bool {
+	c.tell(fmt.Sprint("seek ", to), func() { c.at = to })
+	return true
+}
+func (c *couch) look() (l looked) { c.w.put(func() { l = c.say }); return l }
+func (c *couch) place() (at float64, _ bool, _ float64) {
+	c.w.put(func() { at = c.at })
+	return at, true, 600
+}
+func (c *couch) answers(context.Context) bool { return true }
+func (c *couch) close()                       {}
+
+func (w *wall) put(change func()) { w.mu.Lock(); defer w.mu.Unlock(); change() }
+
+// newWall has these TVs: "name kind" or "name kind cast".
+func newWall(t *testing.T, tvs ...string) (*wall, *py.Object) {
+	t.Helper()
+	w := &wall{table: newTable(t), tvs: map[string]*couch{}, at: time.Unix(1_800_000_000, 0), ok: true}
+	script(t, filepath.Join(w.dir, "bin"), "ffmpeg", `echo "$*" >>'`+w.dir+`/ffmpeg.ran'; echo converted`)
+	hosts := map[string]*couch{}
+	group := []any{}
+	for i, line := range tvs {
+		f := strings.Fields(line)
+		host, via := fmt.Sprintf("192.0.2.%d", i+1), "dlna"
+		if len(f) > 2 {
+			via = "chromecast"
+		}
+		c := &couch{w: w, name: f[0]}
+		w.tvs[f[0]], hosts[host] = c, c
+		group = append(group, py.NewObject().Set("name", f[0]).Set("kind", f[1]).Set("host", host).Set("via", via))
+	}
+	open := func(ctx context.Context, host string) (screen, error) {
+		c := hosts[host]
+		if c.late != nil {
+			select {
+			case <-c.late:
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		}
+		if c.off {
+			return nil, errors.New("it didn't answer")
+		}
+		return c, nil
+	}
+	w.finder.dlna = func(ctx context.Context, host string, _ int) (screen, error) { return open(ctx, host) }
+	w.finder.cast = func(ctx context.Context, host string) (screen, string, error) {
+		s, err := open(ctx, host)
+		return s, hosts[host].name, err
+	}
+	w.finder.kind = func(string) string { return "chromecast" }
+	w.finder.beam = func(_ context.Context, name, stdin string, _ time.Duration, args ...string) (ok bool) {
+		w.put(func() { w.ran = append(w.ran, name+"|"+strings.Join(args, " ")+"|"+stdin); ok = w.ok })
+		return ok
+	}
+	w.queuePlayer.now = func() (at time.Time) { w.put(func() { at = w.at }); return at }
+	w.queuePlayer.log = func(_, line string) { w.put(func() { w.log = append(w.log, line) }) }
+	// What's posted is done by whoever waits for something: the test
+	posts := make(chan func(), 100000)
+	w.queuePlayer.post = func(_ string, do func()) { posts <- do }
+	w.posted = posts
+	return w, py.NewObject().Set("group", group)
+}
+
+// go on: time goes by for all of them.
+func (w *wall) pass(d time.Duration) { w.put(func() { w.at = w.at.Add(d) }) }
+
+// place is where a TV is, as clients are told.
+func (w *wall) place(name string) int { at, _ := w.row(name).Get("position").(int); return at }
+
+func (w *wall) until(what string, is func() bool) {
+	w.t.Helper()
+	for end := time.Now().Add(10 * time.Second); ; time.Sleep(time.Millisecond) {
+		for len(w.posted) > 0 {
+			(<-w.posted)()
+		}
+		w.Poll()
+		if is() {
+			return
+		}
+		if time.Now().After(end) {
+			w.t.Fatalf("waited 10 s for %s; it's %s", what, py.Dumps(w.Status().State, true))
+		}
+	}
+}
+
+func (w *wall) row(name string) *py.Object {
+	for _, x := range listed(w.Status().State.Get("group")) {
+		if o := py.AsObject(x); text(o.Get("name")) == name {
+			return o
+		}
+	}
+	w.t.Fatal("no row for", name)
+	return nil
+}
+
+// states waits until the TVs are in these, "name state" each.
+func (w *wall) states(want ...string) {
+	w.t.Helper()
+	w.until(strings.Join(want, ", "), func() bool {
+		return !slices.ContainsFunc(want, func(s string) bool {
+			name, state, _ := strings.Cut(s, " ")
+			return text(w.row(name).Get("state")) != state
+		})
+	})
+}
+
+// told is what a TV has been told since last asked.
+func (w *wall) told(name string, want ...string) {
+	w.t.Helper()
+	var got []string
+	w.put(func() { got, w.tvs[name].told = w.tvs[name].told, nil })
+	if !slices.Equal(got, want) {
+		w.t.Errorf("%s was told %q, not %q", name, got, want)
+	}
+}
+
+func (w *wall) last(name string) (h handed) { w.put(func() { h = w.tvs[name].last }); return h }
+
+// plays starts it, and has every TV playing.
+func (w *wall) plays(to *py.Object, src string) {
+	w.t.Helper()
+	w.do("play", to, src)
+	var want []string
+	for name := range w.tvs {
+		want = append(want, name+" playing")
+	}
+	w.states(want...)
+	for name := range w.tvs {
+		w.put(func() { w.tvs[name].told = nil })
+	}
+}
+
+func TestEachTVGoesItsOwnWayAndEachFormatIsMadeOnce(t *testing.T) {
+	w, to := newWall(t, "a lg", "b dlna", "hub chromecast cast", "ultra chromecast cast")
+	// Their names are their models: a Nest Hub plays up to 720p, and so both get that
+	w.put(func() { w.tvs["hub"].name = "Nest Hub" })
+	to.Set("skipped", []any{py.NewObject().Set("name", "desk").Set("kind", "cec").Set("why", "can't")})
+	w.do("play", to, w.film("a.mp4"))
+	w.states("a playing", "b playing", "hub playing", "ultra playing", "desk skipped")
+	a, b, hub, ultra := w.last("a"), w.last("b"), w.last("hub"), w.last("ultra")
+	if a.url != b.url || !strings.Contains(a.url, "/file/") || !a.seekable || a.live || a.title != "a.mp4" {
+		t.Error(a, b)
+	}
+	if hub != ultra || !strings.Contains(hub.url, "/stream/") || hub.mime != "video/mp4" {
+		t.Error(hub, ultra)
+	}
+	if v := w.group.formats[true].video; !strings.Contains(strings.Join(v.convert.Video, " "), "720") {
+		t.Error("the Cast devices get", v.convert.Video)
+	}
+	st := w.Status()
+	if text(st.State.Get("leader")) != "a" || st.TV != "a" || text(st.State.Get("state")) != "playing" || len(listed(st.State.Get("group"))) != 5 {
+		t.Error(py.Dumps(st.State, true))
+	}
+	if n := w.group.formats[false].video.length; n != 600 {
+		t.Error(n)
+	}
+
+	// All are steered together
+	w.pass(graceLoad + time.Second)
+	w.do("pause", nil)
+	w.states("a paused", "b paused", "hub paused", "ultra paused")
+	w.do("toggle", nil)
+	w.states("a playing", "b playing", "hub playing", "ultra playing")
+	for name := range w.tvs {
+		w.told(name, "load", "pause", "play")
+	}
+	w.do("seek", nil, "100")
+	w.told("a", "seek 100")
+	w.told("b", "seek 100")
+	w.told("hub", "load") // a conversion starts over, once
+	w.told("ultra", "load")
+	if h := w.last("hub"); h != w.last("ultra") || h.url == hub.url || !strings.Contains(h.url, "?t=100&") {
+		t.Error(h)
+	}
+	if err := w.Do("seek", []any{"soon"}, nil); err == nil || err.Error() != "can't read 'soon' as a time" {
+		t.Error(err)
+	}
+	for _, cmd := range []string{"next", "prev", "jump", "remove", "move"} {
+		if err := w.Do(cmd, []any{"1", "1"}, nil); err == nil || err.Error() != "a broadcast plays one video; play something on one TV to use the queue" {
+			t.Error(cmd, err)
+		}
+	}
+	g := w.group
+	w.do("stop", nil)
+	w.states("a stopped", "b stopped", "hub stopped", "ultra stopped")
+	for name := range w.tvs {
+		w.told(name, "stop")
+	}
+	if len(w.server.sent) != 0 || len(w.server.doors) != 0 || len(w.server.tvs) != 0 {
+		t.Error("something can still be fetched")
+	}
+	if _, err := os.Stat(g.formats[true].video.dir); err == nil {
+		t.Error("its folder is still there")
+	}
+	w.do("pause", nil)
+	w.do("seek", nil, "5")
+	for name := range w.tvs {
+		w.told(name)
+	}
+	// From where it was, as another broadcast
+	w.do("resume", nil)
+	w.states("a playing", "b playing")
+	if w.group == g || w.group.began != 100 {
+		t.Error("it goes on from", w.group.began)
+	}
+}
+
+func TestOneThatFailsLeavesTheOthers(t *testing.T) {
+	w, to := newWall(t, "a dlna", "b dlna", "c dlna")
+	w.tvs["b"].refuse = errors.New("The TV refused\n  the video at http://192.0.2.9/secret")
+	w.tvs["c"].off = true
+	w.do("play", to, w.film("a private film.mp4"))
+	w.states("a playing", "b error", "c error")
+	if m := text(w.row("b").Get("message")); m != "The TV refused the video at the link" {
+		t.Error(m)
+	}
+	if st := w.Status().State; text(st.Get("state")) != "playing" || text(st.Get("leader")) != "a" {
+		t.Error(py.Dumps(st, true))
+	}
+	w.put(func() { w.tvs["a"].say = looked{state: "?", gone: true} })
+	w.states("a error")
+	if st := w.Status().State; text(st.Get("state")) != "error" || text(st.Get("message")) != "No TV could play it: Lost the TV" {
+		t.Error(py.Dumps(st, true))
+	}
+	all := strings.Join(w.log, "\n")
+	for _, want := range []string{"broadcast: a (dlna): lost; cast status has why", "broadcast: b (dlna): failed; cast status has why"} {
+		if !strings.Contains(all, want) {
+			t.Errorf("the log hasn't %q: %s", want, all)
+		}
+	}
+	kept, _ := os.ReadFile(beamlog.Path())
+	if all += string(kept); strings.Contains(all, "private") || strings.Contains(all, "secret") || !strings.Contains(all, "broadcast: playing (file, on 3 TVs)") {
+		t.Error("the log:", all)
+	}
+	for _, name := range []string{"a", "b", "c"} {
+		w.told(name, map[string][]string{"a": {"load"}, "b": {"load"}}[name]...)
+	}
+}
+
+// One that's still being woken isn't stopped when it comes: it never starts.
+func TestStoppingWhileOneIsGettingReady(t *testing.T) {
+	w, to := newWall(t, "a dlna", "b dlna")
+	w.tvs["b"].late = make(chan bool)
+	w.do("play", to, w.film("a.mp4"))
+	w.states("a playing", "b connecting")
+	began := time.Now()
+	w.do("stop", nil)
+	if took := time.Since(began); took > time.Second {
+		t.Error("it took", took)
+	}
+	w.states("a stopped", "b stopped")
+	w.told("a", "load", "stop")
+	w.told("b")
+}
+
+// One that's being handed the video can't be stopped until it has it: then it is.
+func TestStoppingWhileOneIsHandedTheVideo(t *testing.T) {
+	for _, app := range []bool{false, true} {
+		w, to := newWall(t, "a chromecast cast")
+		w.pace.command = 50 * time.Millisecond
+		a := w.tvs["a"]
+		a.holds = make(chan bool)
+		src := w.film("a.mp4")
+		if app {
+			src = "https://youtu.be/dQw4w9WgXcQ"
+		}
+		w.do("play", to, src)
+		w.until("the load", func() (is bool) { w.put(func() { is = len(a.told) > 0 }); return is })
+		w.do("stop", nil)
+		w.states("a stopped") // as far as anybody who asks can tell
+		w.told("a", "load")
+		close(a.holds)
+		g := w.group
+		w.until("it to go", func() bool { g.mu.Lock(); defer g.mu.Unlock(); return g.members[0].left })
+		w.told("a", "stop")
+	}
+}
+
+func TestPausingWhileOneIsGettingReady(t *testing.T) {
+	for _, film := range []string{"a.mp4", "old.mp4"} {
+		w, to := newWall(t, "a dlna", "b dlna", "c dlna")
+		b, c := w.tvs["b"], w.tvs["c"]
+		b.late, c.stays = make(chan bool), true
+		w.do("play", to, w.film(film))
+		w.states("a playing", "b connecting", "c starting")
+		w.do("pause", nil)
+		w.states("a paused", "b connecting", "c starting")
+		b.late <- true
+		w.until("it to wait", func() bool { return text(w.row("b").Get("message")) == "Waiting: the broadcast is paused" })
+		w.told("b")
+		// One that was starting is paused as it begins
+		w.put(func() { c.say = looked{state: "PLAYING"} })
+		w.states("c paused")
+		w.told("c", "load", "pause")
+		shared := w.last("a").url
+
+		// The leader is further on by the time the others go on: b joins it there
+		w.pass(graceLoad + time.Second)
+		w.put(func() { w.tvs["a"].at = 200 })
+		w.until("its position", func() bool { return w.place("a") == 200 })
+		w.do("resume", nil)
+		w.states("a playing", "b playing", "c playing")
+		if film == "a.mp4" {
+			w.told("b", "load", "seek 200")
+			if w.last("b").url != shared {
+				t.Error("a file has another address")
+			}
+		} else {
+			w.told("b", "load")
+			if h := w.last("b"); h.url == shared || !strings.Contains(h.url, "?t=200&") {
+				t.Error("it joined at", h.url)
+			}
+		}
+		if !strings.Contains(strings.Join(w.log, "\n"), "broadcast: b joins late, at 3:20, where a is") {
+			t.Error(w.log)
+		}
+
+		// A jump: its own conversion ends, and it's with the others again
+		own := w.group.members[1].own
+		w.do("seek", nil, "+50")
+		w.states("a playing", "b playing")
+		if film == "old.mp4" && (w.last("b").url != w.last("a").url || w.server.find(own.token) != nil) {
+			t.Error("it still has its own:", w.last("b").url)
+		}
+	}
+}
+
+// Several jumps while a TV is being handed the video: it's handed the newest, once.
+func TestJumpingWhileOneIsHandedTheVideo(t *testing.T) {
+	for _, film := range []string{"a.mp4", "old.mp4"} {
+		for _, via := range []string{"", " cast"} {
+			w, to := newWall(t, "a dlna"+via)
+			w.pace.command = 20 * time.Millisecond
+			a := w.tvs["a"]
+			a.holds = make(chan bool, 9)
+			w.do("play", to, w.film(film))
+			w.until("the load", func() (is bool) { w.put(func() { is = len(a.told) > 0 }); return is })
+			w.do("seek", nil, "100")
+			w.do("seek", nil, "300")
+			a.holds <- true
+			a.holds <- true
+			w.states("a playing")
+			switch h := w.last("a"); {
+			case film == "old.mp4":
+				w.told("a", "load", "load")
+				if !strings.Contains(h.url, "?t=300&") {
+					t.Error(h.url)
+				}
+			case via != "":
+				w.told("a", "load", "load")
+				if h.start != 300 {
+					t.Error(h.start)
+				}
+			default:
+				w.told("a", "load", "seek 300")
+			}
+			if at := w.place("a"); at != 300 {
+				t.Error("it's at", at)
+			}
+		}
+	}
+}
+
+func TestResync(t *testing.T) {
+	w, to := newWall(t, "a dlna", "b dlna")
+	if err := w.Do("resync", nil, nil); err == nil || !strings.HasPrefix(err.Error(), "nothing is being broadcast") {
+		t.Error(err)
+	}
+	w.tvs["a"].stays, w.tvs["b"].stays = true, true
+	w.do("play", to, w.film("a.mp4"))
+	w.states("a starting", "b starting")
+	if err := w.Do("resync", nil, nil); err == nil || err.Error() != "no TV in the broadcast is playing yet" {
+		t.Error(err)
+	}
+	w.put(func() { w.tvs["a"].say.state, w.tvs["b"].say.state = "PLAYING", "PLAYING" })
+	w.states("a playing", "b playing")
+	w.pass(graceLoad + time.Second)
+	w.put(func() { w.tvs["a"].at, w.tvs["b"].at = 120, 118 })
+	w.until("their places", func() bool { return w.place("a") == 120 })
+	w.told("a", "load")
+	w.told("b", "load")
+	w.do("resync", nil)
+	w.told("a")
+	w.told("b", "seek 120")
+
+	// A converted one starts over for all
+	w.tvs["a"].stays, w.tvs["b"].stays = false, false
+	w.plays(to, w.film("old.mp4"))
+	w.pass(graceLoad + time.Second)
+	w.put(func() { w.tvs["a"].at = 60 })
+	w.until("its place", func() bool { return w.place("a") == 60 })
+	w.do("resync", nil)
+	w.told("a", "load")
+	w.told("b", "load")
+}
+
+func TestHowItEndsOnEachTV(t *testing.T) {
+	w, to := newWall(t, "a dlna", "b dlna", "c chromecast cast")
+	film := w.film("a.mp4")
+	w.plays(to, film)
+	w.pass(graceLoad + time.Second)
+	w.put(func() {
+		w.tvs["a"].at, w.tvs["b"].at = 590, 300
+	})
+	w.until("their places", func() bool {
+		return w.place("a") == 590 && w.place("b") == 300
+	})
+	// Stopped from its remote: the others go on, and it's left alone from then on
+	w.put(func() { w.tvs["b"].say = looked{state: "STOPPED"} })
+	w.states("a playing", "b stopped", "c playing")
+	if m := text(w.row("b").Get("message")); m != "Stopped on the TV" {
+		t.Error(m)
+	}
+	// At its end; then the next one leads, until it ends too
+	w.put(func() { w.tvs["a"].say = looked{state: "STOPPED"} })
+	w.states("a finished", "c playing")
+	if l := text(w.Status().State.Get("leader")); l != "c" {
+		t.Error(l, "leads")
+	}
+	w.put(func() { w.tvs["c"].say = looked{state: "STOPPED", why: "FINISHED"} })
+	w.states("c finished")
+	w.until("the end", func() bool { return text(w.Status().State.Get("message")) == "Finished" })
+	w.until("its place to go", func() bool { return !w.positions.Has(film) })
+	w.do("stop", nil)
+	for name := range w.tvs {
+		w.told(name)
+	}
+}
+
+func TestTheEndOfAConversion(t *testing.T) {
+	for _, c := range []struct{ name, ffmpeg, state, message string }{
+		{"all of it", "echo converted", "finished", ""},
+		{"cut short", "echo part; exit 1", "error", "The conversion stopped partway through"},
+		{"still going", "echo part; exec sleep 30", "stopped", "Stopped on the TV"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w, to := newWall(t, "a dlna")
+			script(t, filepath.Join(w.dir, "bin"), "ffmpeg", c.ffmpeg)
+			w.finder.stands = func(context.Context, string) []string { return []string{"192.0.2.1", "127.0.0.1"} }
+			film := w.film("old.mp4")
+			w.plays(to, film)
+			w.pass(graceLoad + time.Second)
+			w.put(func() { w.tvs["a"].at = 100 })
+			w.until("its place", func() bool { return w.positions.Saved(film) == 100 || w.place("a") == 100 })
+			w.pass(saveEvery + time.Second)
+			w.until("it to be kept", func() bool { return w.positions.Saved(film) == 100 })
+			ctx, hangUp := context.WithCancel(context.Background())
+			defer hangUp()
+			req, _ := http.NewRequestWithContext(ctx, "GET", w.last("a").url, nil)
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if c.state != "stopped" {
+				io.Copy(io.Discard, resp.Body)
+			}
+			resp.Body.Close()
+			w.put(func() { w.tvs["a"].say = looked{state: "STOPPED"} })
+			w.states("a " + c.state)
+			if m := text(w.row("a").Get("message")); m != c.message {
+				t.Error(m)
+			}
+			w.Poll()
+			if kept := w.positions.Has(film); kept != (c.state != "finished") {
+				t.Error("its place is kept:", kept)
+			}
+		})
+	}
+}
+
+func TestYouTubeInEachTVsOwnApp(t *testing.T) {
+	const link = "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+	w, to := newWall(t, "lg lg", "sam samsung", "cc chromecast cast", "old dlna")
+	looks := 0
+	w.prep.resolve = func(context.Context, string, *Encoder) (*Link, error) {
+		w.put(func() { looks++ })
+		return &Link{Title: "A song", Info: Info{Streams: []Stream{}}}, nil
+	}
+	w.do("play", to, link)
+	w.states("lg playing", "sam playing", "cc playing", "old playing")
+	w.told("lg")
+	if h := w.last("cc"); h.app != "dQw4w9WgXcQ" || h.url != "" {
+		t.Error(h)
+	}
+	if st := w.Status().State; text(st.Get("leader")) != "cc" || text(w.row("lg").Get("mode")) != "tvapp" || text(st.Get("title")) != "A song" {
+		t.Error(py.Dumps(st, true))
+	}
+	w.do("pause", nil)
+	w.do("resume", nil)
+	w.do("seek", nil, "40")
+	w.do("stop", nil)
+	w.told("cc", "load", "pause", "play", "seek 40", "stop")
+	w.put(func() { slices.Sort(w.ran) })
+	want := []string{"lg|tv pause|", "lg|tv play|", "lg|tv stop|", "lg|tv youtube --stdin|" + link + "\n",
+		"sam|tv pause|", "sam|tv play|", "sam|tv stop|", "sam|tv youtube --stdin|" + link + "\n"}
+	if !slices.Equal(w.ran, want) {
+		t.Errorf("%q", w.ran)
+	}
+
+	// Their apps don't take it: it's cast to them, from one look at the link
+	w.ok, w.tvs["cc"].appRefuse, looks = false, true, 0
+	w.do("play", to, link)
+	w.states("lg playing", "sam playing", "cc playing", "old playing")
+	if h := w.last("lg"); h.url == "" || h != w.last("old") || w.last("cc").url == "" || looks != 1 {
+		t.Error(h, w.last("cc"), looks)
+	}
+}
+
+// The queue is left as it was, and what plays on one TV takes over from a broadcast.
+func TestABroadcastAndTheQueue(t *testing.T) {
+	w, to := newWall(t, "a dlna", "b dlna")
+	w.finder.stands = func(_ context.Context, host string) []string { return []string{host} }
+	one := py.NewObject().Set("host", "192.0.2.1").Set("tv", "a")
+	a, b := w.film("a.mp4"), w.film("b.mp4")
+	w.do("play", one, a, b)
+	w.settle()
+	w.after(time.Second)
+	w.is("playing", "")
+	w.pass(graceLoad + time.Second)
+	w.put(func() { w.tvs["a"].at = 100 })
+	w.after(time.Second)
+	w.plays(to, w.film("c.mp4"))
+	if w.positions.Saved(a) != 100 || len(w.items) != 2 || w.state != "stopped" {
+		t.Error(w.positions.Saved(a), w.items, w.state)
+	}
+	w.do("clear", nil)
+	w.told("b", "stop")
+	if w.group != nil || len(w.items) != 0 || text(w.Status().State.Get("state")) != "idle" {
+		t.Error("it's still", py.Dumps(w.Status().State, true))
+	}
+	w.plays(to, w.film("c.mp4"))
+	w.do("play", one, b)
+	w.settle()
+	w.told("b", "stop")
+	w.told("a", "stop", "load")
+	if w.Status().State.Has("group") {
+		t.Error("it's still a broadcast")
+	}
+	for _, c := range []struct {
+		args []any
+		opts *py.Object
+		why  string
+	}{
+		{[]any{a, b}, to, "a broadcast plays one video at a time"},
+		{[]any{"library:tv/1"}, to, "a broadcast plays files and links; play a library item on one TV"},
+		{[]any{a}, py.NewObject().Set("group", []any{py.NewObject().Set("name", "x")}), "none of those TVs can take a video"},
+	} {
+		if err := w.Do("play", c.args, c.opts); err == nil || err.Error() != c.why || w.group != nil {
+			t.Error(err)
+		}
+	}
+}
+
+// ---------- one conversion for several TVs ----------
+
+func sharingOf(t *testing.T, ffmpeg string, expect ...string) (*sharing, func() []string) {
+	t.Helper()
+	dir, ran := tools(t, map[string]string{"ffmpeg": ffmpeg})
+	t.Setenv("PATH", dir+":/usr/bin:/bin:"+filepath.Dir(bash))
+	var tvs [][]string
+	for _, e := range expect {
+		tvs = append(tvs, strings.Split(e, ","))
+	}
+	s := share(conversion(false), 90, tvs, func(string, string) {})
+	s.tick = 5 * time.Millisecond
+	t.Cleanup(s.kill)
+	return s, ran
+}
+
+// taking reads a share of the stream, and counts it.
+func taking(s *sharing, from string) (done chan int) {
+	done = make(chan int, 1)
+	r := s.attach(from, func() {})
+	if r == nil {
+		return nil
+	}
+	go func() {
+		var b strings.Builder
+		s.read(context.Background(), r, &b)
+		done <- b.Len()
+	}()
+	return done
+}
+
+func (s *sharing) is(what func() bool) bool { s.mu.Lock(); defer s.mu.Unlock(); return what() }
+
+func soon(t *testing.T, what string, is func() bool) {
+	t.Helper()
+	for end := time.Now().Add(20 * time.Second); !is(); time.Sleep(time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("waited 20 s for", what)
+		}
+	}
+}
+
+func TestOneConversionForSeveralTVs(t *testing.T) {
+	s, ran := sharingOf(t, "head -c 6000000 /dev/zero", "a", "b")
+	a, b := taking(s, "a"), taking(s, "b")
+	if x, y := <-a, <-b; x != 6000000 || y != 6000000 {
+		t.Error(x, y)
+	}
+	if got := ran(); len(got) != 1 || !strings.Contains(got[0], "-ss 90.0 ") {
+		t.Error(got)
+	}
+	if broke, all := s.end([]string{"b"}); broke || !all {
+		t.Error(broke, all)
+	}
+	if _, all := s.end([]string{"c"}); all {
+		t.Error("one that never came has had it all")
+	}
+	if n := <-taking(s, "a"); n != 6000000 { // some fetch the start twice
+		t.Error("the second time:", n)
+	}
+}
+
+// Its start goes once every TV has it and some time has passed, and ones that come then are told.
+func TestTheStartOfASharedConversion(t *testing.T) {
+	go1 := filepath.Join(t.TempDir(), "go")
+	s, _ := sharingOf(t, "head -c 5000000 /dev/zero; while [ ! -e '"+go1+"' ]; do sleep 0.01; done; head -c 5000000 /dev/zero", "a", "::ffff:b,b")
+	s.join = 0
+	a := taking(s, "a")
+	soon(t, "the first part", func() bool {
+		return s.is(func() bool { return len(s.readers) == 1 && s.readers[0].pos == 5000000 })
+	})
+	if s.base != 0 {
+		t.Error("the start went at once")
+	}
+	os.WriteFile(go1, nil, 0o600)
+	if n := <-a; n != 10000000 {
+		t.Error(n)
+	}
+	if s.is(func() bool { return s.base == 0 }) || s.attach("b", func() {}) != nil {
+		t.Error("the start is still there")
+	}
+
+	// Kept while one that's expected hasn't come
+	s, _ = sharingOf(t, "head -c 10000000 /dev/zero", "a", "b")
+	s.join = 5 * time.Second
+	s.started = time.Time{}
+	if n := <-taking(s, "a"); n != 10000000 {
+		t.Error(n)
+	}
+	if n := <-taking(s, "b"); n != 10000000 {
+		t.Error("the second got", n)
+	}
+	// But not without end
+	s, _ = sharingOf(t, "head -c 10000000 /dev/zero", "a", "b")
+	s.join, s.window = time.Minute, 1<<20
+	if n := <-taking(s, "a"); n != 10000000 || s.is(func() bool { return s.base == 0 }) {
+		t.Error(n, "and all of it is held")
+	}
+}
+
+func TestATVThatStopsReading(t *testing.T) {
+	s, _ := sharingOf(t, "head -c 8000000 /dev/zero", "a", "b")
+	s.join, s.window, s.stuck = 0, 1<<20, 300*time.Millisecond
+	kicked := make(chan bool, 1)
+	s.attach("b", func() { kicked <- true })
+	s.pause(true)
+	a := taking(s, "a")
+	select { // none is stuck while it's paused
+	case <-kicked:
+		t.Error("let go while paused")
+	case <-a:
+		t.Error("all of it went past one that hasn't read")
+	case <-time.After(900 * time.Millisecond):
+	}
+	s.pause(false)
+	if n := <-a; n != 8000000 || len(kicked) != 1 {
+		t.Error(n, len(kicked))
+	}
+}
+
+func TestAConversionThatBreaksOffForAll(t *testing.T) {
+	s, _ := sharingOf(t, "head -c 100000 /dev/zero; exit 1", "a")
+	if n := <-taking(s, "a"); n != 100000 {
+		t.Error(n)
+	}
+	if broke, all := s.end([]string{"a"}); !broke || all {
+		t.Error(broke, all)
+	}
+	s.kill()
+	if broke, _ := s.end([]string{"a"}); broke {
+		t.Error("one that was ended broke off")
+	}
+}
+
+// Over the server: one ffmpeg, and one of its own for a TV that asks when the start has gone.
+func TestASharedConversionOverTheServer(t *testing.T) {
+	s, ran := sharingOf(t, "echo converted", "127.0.0.1")
+	v := &Sent{Convert: s.convert, Shared: s}
+	_, get, _ := serving(t, v)
+	for range 2 {
+		if _, body := get("GET", v.StreamPath(90, 0)); body != "converted\n" {
+			t.Errorf("%q", body)
+		}
+	}
+	if got := ran(); len(got) != 1 {
+		t.Error(got)
+	}
+	s.mu.Lock()
+	s.base, s.finished = 5, map[string]bool{}
+	s.mu.Unlock()
+	if _, body := get("GET", v.StreamPath(90, 0)); body != "converted\n" {
+		t.Errorf("%q", body)
+	}
+	if got := ran(); len(got) != 1 || !strings.Contains(got[0], "-ss 90.0 ") {
+		t.Error(got)
+	}
+	if _, all := s.end([]string{"127.0.0.1"}); !all || v.Done() {
+		t.Error("it had it all:", all, v.Done())
+	}
+	v.Back()
+	if !s.is(func() bool { return s.killed }) {
+		t.Error("it goes on once it's taken back")
+	}
+}

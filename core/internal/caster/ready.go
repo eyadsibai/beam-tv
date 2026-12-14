@@ -47,56 +47,65 @@ type preparer struct {
 	positions *Positions
 	runtime   string // the folder for its files
 	kind      func(tv string) string
+	resolve   func(ctx context.Context, link string, encoder *Encoder) (*Link, error)
 }
 
-func (p *preparer) prepare(ctx context.Context, it item, t *tv, fromStart bool, note func(string)) (*prepared, error) {
-	dir, err := os.MkdirTemp(p.runtime, "item")
-	if err != nil {
-		return nil, err
+func (p *preparer) prepare(ctx context.Context, it item, t *tv, from int, note func(string)) (*prepared, error) {
+	resume := from
+	if from < 0 {
+		resume = p.resumeAt(it)
 	}
-	var out *prepared
-	defer func() {
-		if out == nil {
-			os.RemoveAll(dir)
-		}
-	}()
 	target := Target{}
 	if t.cast() {
+		if id := youtubeVideo(it.Src); it.Kind == "url" && !it.noApp && !it.Transcode && id != "" {
+			return &prepared{app: id, resume: resume, title: youtubeTitle(id)}, ctx.Err()
+		}
 		target = CastTarget(t.model, p.kind(t.name))
 		if it.hd {
 			target = target.And(Target{MaxHeight: 1080})
 		}
 	}
-	encoder := func() *Encoder { return p.encoders.Get(ctx) }
-	// Where it was stopped, else a YouTube link's own t= (the browser extension sends one)
-	resume := 0
-	if !fromStart {
-		if p.positions.Has(it.Src) {
-			resume = p.positions.Saved(it.Src)
-		} else if it.Kind == "url" {
-			resume = youtube.Start(it.Src)
-		}
-	}
-	var v *prepared
+	return p.prepareFor(ctx, it, target, resume, from >= 0, note)
+}
+
+// resumeAt is where a video starts: where it was stopped, else a YouTube link's own t= (the
+// browser extension sends one).
+func (p *preparer) resumeAt(it item) int {
 	switch {
-	case t.cast() && it.Kind == "url" && !it.noApp && !it.Transcode && youtubeVideo(it.Src) != "":
-		v = &prepared{app: youtubeVideo(it.Src), resume: resume}
-		v.title = youtubeTitle(v.app)
-	case it.Kind == "library":
-		v, err = p.fromLibrary(ctx, it, target, fromStart, resume, dir, encoder, note)
+	case p.positions.Has(it.Src):
+		return p.positions.Saved(it.Src)
 	case it.Kind == "url":
+		return youtube.Start(it.Src)
+	}
+	return 0
+}
+
+// prepareFor gets it ready for what plays it, from `resume` seconds in. A library may know where
+// it was stopped when nothing here does, unless the place was asked for.
+func (p *preparer) prepareFor(ctx context.Context, it item, target Target, resume int, asked bool, note func(string)) (*prepared, error) {
+	dir, err := os.MkdirTemp(p.runtime, "item")
+	if err != nil {
+		return nil, err
+	}
+	encoder := func() *Encoder { return p.encoders.Get(ctx) }
+	var v *prepared
+	switch it.Kind {
+	case "library":
+		v, err = p.fromLibrary(ctx, it, target, asked, resume, dir, encoder, note)
+	case "url":
 		note("Looking up the link…")
 		v, err = p.link(ctx, it, target, resume, encoder)
 	default:
 		v, err = p.file(ctx, it, target, resume, dir, encoder, note)
 	}
-	if err == nil && ctx.Err() != nil {
+	if err == nil {
 		err = ctx.Err()
 	}
 	if err != nil {
+		os.RemoveAll(dir)
 		return nil, err
 	}
-	v.dir, out = dir, v
+	v.dir = dir
 	return v, nil
 }
 
@@ -125,7 +134,7 @@ func (p *preparer) file(ctx context.Context, it item, target Target, resume int,
 }
 
 func (p *preparer) link(ctx context.Context, it item, target Target, resume int, encoder func() *Encoder) (*prepared, error) {
-	l, err := ResolveLink(ctx, it.Src, encoder())
+	l, err := p.resolve(ctx, it.Src, encoder())
 	if err != nil {
 		return nil, err
 	}
@@ -139,7 +148,7 @@ func (p *preparer) link(ctx context.Context, it item, target Target, resume int,
 // fromLibrary: the TV fetches it from the server itself when it can play the file as it is, and
 // can reach the server. Otherwise ffmpeg converts it as for a link, through the relay, which
 // adds the token: no other program's command line or environment ever holds it.
-func (p *preparer) fromLibrary(ctx context.Context, it item, target Target, fromStart bool, resume int, dir string, encoder func() *Encoder, note func(string)) (*prepared, error) {
+func (p *preparer) fromLibrary(ctx context.Context, it item, target Target, asked bool, resume int, dir string, encoder func() *Encoder, note func(string)) (*prepared, error) {
 	if p.library == nil {
 		return nil, errors.New("this cast can't play from a media library")
 	}
@@ -157,7 +166,7 @@ func (p *preparer) fromLibrary(ctx context.Context, it item, target Target, from
 	if err != nil {
 		return nil, err
 	}
-	if !fromStart && !p.positions.Has(it.Src) {
+	if !asked && !p.positions.Has(it.Src) {
 		resume = int(found.Position) // nothing remembered here: where the server says it was stopped
 	}
 	v := &prepared{title: found.Title, length: found.Duration, resume: resume}

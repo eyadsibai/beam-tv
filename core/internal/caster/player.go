@@ -36,6 +36,7 @@ type queuePlayer struct {
 	positions *Positions
 	library   Library
 	queueFile string
+	pace      pace
 	now       func() time.Time
 	nap       func(time.Duration)
 
@@ -45,6 +46,7 @@ type queuePlayer struct {
 	message string
 	tv      tv
 
+	group   *broadcast     // one video on several TVs, instead of the queue; nil for none
 	attempt *attempt       // the newest; its video is what the TV has, once it's been sent
 	getting sync.WaitGroup // the attempts still at work
 
@@ -52,7 +54,9 @@ type queuePlayer struct {
 	mode       string  // direct, stream, or app
 	offset     float64 // where in the video a conversion starts
 	resumed    int
-	pending    float64 // where to jump once it plays
+	pending    float64 // where to jump once it plays, when
+	jumps      bool    // it's to
+	subs       bool    // it has subtitles
 
 	seen            bool // it has played
 	idles, unknowns int  // looks in a row that found the TV stopped, or got no answer
@@ -66,7 +70,7 @@ type queuePlayer struct {
 type attempt struct {
 	ctx       context.Context
 	cancel    context.CancelFunc
-	fromStart bool
+	from      int // where it starts; -1 for where it was stopped
 	video     *prepared
 	sent      *Sent
 	base      string
@@ -88,10 +92,11 @@ func NewPlayer(library Library) func(s *Service, stateDir string) player {
 		return newPlayer(&queuePlayer{
 			post: s.Post, log: s.log.line, crash: s.log.crash, positions: positions, library: library,
 			server: &Server{Port: s.port, Log: s.log.line, Debug: os.Getenv("CAST_DEBUG") == "1"},
-			finder: newFinder(s.port),
-			prep: &preparer{library: library, positions: positions, runtime: s.dir, kind: kindOf,
+			finder: newFinder(s.port, s.log.line),
+			prep: &preparer{library: library, positions: positions, runtime: s.dir, kind: kindOf, resolve: ResolveLink,
 				encoders: &Encoders{Log: func(line string) { s.log.line("INFO", line) }}},
 			queueFile: filepath.Join(stateDir, "queue.json"), now: time.Now, nap: time.Sleep,
+			pace: pace{look: time.Second, command: 15 * time.Second, models: time.Minute},
 		})
 	}
 }
@@ -168,6 +173,9 @@ func (p *queuePlayer) current() *item {
 }
 
 func (p *queuePlayer) Status() status {
+	if p.group != nil {
+		return p.group.status()
+	}
 	cur := item{}
 	if c := p.current(); c != nil {
 		cur = *c
@@ -176,12 +184,11 @@ func (p *queuePlayer) Status() status {
 	for _, i := range p.items {
 		queue = append(queue, py.NewObject().Set("title", i.Title).Set("src", i.Src).Set("kind", i.Kind).Set("duration", i.Duration))
 	}
-	subs := p.attempt != nil && p.attempt.video != nil && p.attempt.video.subs != ""
 	return status{Host: p.tv.host, TV: p.tv.name, Via: p.tv.via, State: py.NewObject().
 		Set("state", p.state).Set("message", p.message).Set("index", p.index).
 		Set("title", cur.Title).Set("src", cur.Src).Set("kind", cur.Kind).
 		Set("position", int(p.at)).Set("duration", int(p.length)).
-		Set("mode", p.mode).Set("subtitles", subs).Set("resumed_from", p.resumed).
+		Set("mode", p.mode).Set("subtitles", p.subs).Set("resumed_from", p.resumed).
 		Set("via", p.tv.via).Set("queue", queue)}
 }
 
@@ -252,6 +259,9 @@ func (p *queuePlayer) numbered(args []any, n int) (at int, ok bool, err error) {
 func (p *queuePlayer) Do(cmd string, args []any, opts *py.Object) error {
 	if opts == nil {
 		opts = py.NewObject()
+	}
+	if done, err := p.steer(cmd, args, opts); done {
+		return err
 	}
 	// What starts something playing goes to the TV its command means. Stepping through a queue
 	// that's already going (next from the bar or the media keys, which mean the current TV)
@@ -347,8 +357,6 @@ func (p *queuePlayer) Do(cmd string, args []any, opts *py.Object) error {
 		} else {
 			p.set("idle", "")
 		}
-	case "resync":
-		return refusal("nothing is being broadcast; start with: cast play <file|link> --to A,B (or --all)")
 	default:
 		return refusal("unknown command " + py.Repr(cmd))
 	}
@@ -356,9 +364,6 @@ func (p *queuePlayer) Do(cmd string, args []any, opts *py.Object) error {
 }
 
 func (p *queuePlayer) add(instead bool, args []any, opts *py.Object) error {
-	if py.Truthy(opts.Get("group")) {
-		return refusal("playing on several TVs at once isn't in this cast yet")
-	}
 	var items []item
 	for i := range args {
 		src, err := argument(args, i)
@@ -448,7 +453,7 @@ func (p *queuePlayer) move(from, to int) {
 // forget is what was known of the video that was last on.
 func (p *queuePlayer) forget() {
 	p.at, p.length, p.mode, p.offset, p.resumed, p.pending = 0, 0, "", 0, 0, 0
-	p.seen, p.idles, p.unknowns = false, 0, 0
+	p.jumps, p.subs, p.seen, p.idles, p.unknowns = false, false, false, 0, 0
 }
 
 // halt stops the TV, and getting ready or sending whatever we were.
@@ -500,7 +505,11 @@ func (p *queuePlayer) start(n int, fromStart bool, to *py.Object) {
 		}
 	}
 	p.index = n
-	p.getReady("Getting ready…", p.items[n], fromStart)
+	from := -1
+	if fromStart {
+		from = 0
+	}
+	p.getReady("Getting ready…", p.items[n], from)
 	p.saveQueue()
 }
 
@@ -511,12 +520,13 @@ func (p *queuePlayer) leave(s screen) {
 	}
 }
 
-// getReady starts an attempt at the current video, in place of the one before.
-func (p *queuePlayer) getReady(message string, it item, fromStart bool) {
+// getReady starts an attempt at the current video, in place of the one before; from is where it
+// starts, -1 for where it was stopped.
+func (p *queuePlayer) getReady(message string, it item, from int) {
 	p.takeBack()
 	p.forget()
 	p.set("preparing", message)
-	a := &attempt{fromStart: fromStart}
+	a := &attempt{from: from}
 	a.ctx, a.cancel = context.WithCancel(context.Background())
 	p.attempt = a
 	was := p.tv
@@ -549,7 +559,7 @@ func (p *queuePlayer) ready(a *attempt, was tv, it item) {
 		}
 	}()
 	if was.host == "" { // the client didn't say: it's older, or found no TV
-		name, host, err := tvTarget()
+		name, host, err := tvTarget(a.ctx)
 		if err != nil {
 			failed(fmt.Errorf("can't find the TV%w", err))
 			return
@@ -573,7 +583,7 @@ func (p *queuePlayer) ready(a *attempt, was tv, it item) {
 		}
 		p.tv = *t
 	})
-	v, err := p.prep.prepare(a.ctx, it, t, a.fromStart, note)
+	v, err := p.prep.prepare(a.ctx, it, t, a.from, note)
 	if err != nil {
 		failed(err)
 		return
@@ -595,14 +605,17 @@ func (p *queuePlayer) send(a *attempt) {
 		it.Title = v.title
 	}
 	it.Duration, p.length = int(v.length), v.length
-	p.resumed, p.at = v.resume, float64(v.resume)
+	p.resumed, p.at, p.subs = v.resume, float64(v.resume), v.subs != ""
 	switch {
 	case v.app != "":
-		p.mode, p.pending = "app", float64(v.resume)
+		p.mode = "app"
 	case v.convert != nil:
 		p.mode, p.offset = "stream", float64(v.resume)
 	default:
-		p.mode, p.pending = "direct", float64(v.resume)
+		p.mode = "direct"
+	}
+	if v.convert == nil {
+		p.pending, p.jumps = float64(v.resume), v.resume > 0
 	}
 	p.saveQueue()
 	if err := p.serve(a); err != nil {
@@ -654,10 +667,7 @@ func (p *queuePlayer) load() bool {
 	case v.remote != "":
 		h.url, h.mime, h.seekable = v.remote, v.mime, true
 	case v.convert != nil:
-		h.url, h.mime, h.live = a.base+a.sent.StreamPath(int(p.offset), p.now().Nanosecond()), "video/x-matroska", v.convert.Live
-		if v.convert.MP4 {
-			h.mime = "video/mp4"
-		}
+		h.url, h.mime, h.live = a.base+a.sent.StreamPath(int(p.offset), p.now().Nanosecond()), v.convert.mime(), v.convert.Live
 	default:
 		h.url, h.mime, h.seekable = a.base+a.sent.FilePath(), MIME(v.file), true
 	}
@@ -669,7 +679,7 @@ func (p *queuePlayer) load() bool {
 		h.subs = a.base + a.sent.SubsPath(ext, p.offset)
 	}
 	if p.tv.cast() && p.mode == "direct" { // it can start further in by itself
-		h.start, p.pending = p.pending, 0
+		h.start, p.jumps = p.pending, false
 	}
 	err := p.tv.screen.load(h)
 	switch {
@@ -679,7 +689,7 @@ func (p *queuePlayer) load() bool {
 	case v.app != "": // its YouTube app didn't take it: as any other link, then
 		again := *c
 		again.noApp = true
-		p.getReady("Streaming the link instead…", again, a.fromStart)
+		p.getReady("Streaming the link instead…", again, int(p.at))
 	case p.tv.cast() && p.inHD():
 	case p.tv.cast():
 		p.fail(errors.New("The Cast device refused the video: " + err.Error()))
@@ -692,14 +702,14 @@ func (p *queuePlayer) load() bool {
 // inHD is for a video that went to a Cast device as it is, above 1080p, and didn't play: it's
 // converted to 1080p, now and from now on. False when that isn't why.
 func (p *queuePlayer) inHD() bool {
-	a, c := p.attempt, p.current()
+	a, c, at := p.attempt, p.current(), int(p.at)
 	if c.hd || !a.video.uhd {
 		return false
 	}
 	p.log("INFO", "the Cast device didn't play it above 1080p; converting it to 1080p")
 	c.hd = true
 	p.halt()
-	p.getReady("Converting it to 1080p for this Cast device…", *c, a.fromStart)
+	p.getReady("Converting it to 1080p for this Cast device…", *c, at)
 	return true
 }
 
@@ -734,7 +744,7 @@ func (p *queuePlayer) seek(where string) error {
 			p.deadline = p.now().Add(jumpWait)
 		}
 	case p.state == "starting": // once it plays: before that a TV takes no seek
-		p.pending = p.at
+		p.pending, p.jumps = p.at, true
 	default:
 		p.tv.screen.seek(p.at)
 		p.graceEnd = p.now().Add(graceSeek)
@@ -757,6 +767,10 @@ func (p *queuePlayer) savePosition() {
 // ---------- following the TV ----------
 
 func (p *queuePlayer) Poll() {
+	if p.group != nil { // each of its TVs is followed by itself
+		p.group.tick()
+		return
+	}
 	if p.state != "starting" && p.state != "playing" && p.state != "paused" {
 		return
 	}
@@ -815,9 +829,9 @@ func (p *queuePlayer) pollStart(l looked, now time.Time, settled bool) {
 	case l.state == "PLAYING":
 		p.set("playing", "")
 		p.seen = true
-		if p.pending > 0 {
+		if p.jumps {
 			to := p.pending
-			p.pending = 0
+			p.jumps = false
 			for try := 0; try < 3 && !p.tv.screen.seek(to); try++ {
 				p.nap(time.Second)
 			}
@@ -871,11 +885,18 @@ func (p *queuePlayer) finished() {
 // ---------- the end ----------
 
 func (p *queuePlayer) End() {
+	p.endBroadcast()
 	p.savePosition()
 	p.halt()
 	// ffmpeg and yt-dlp are ended with their attempt; a service that went first would leave them
 	done := make(chan struct{})
-	go func() { p.getting.Wait(); close(done) }()
+	go func() {
+		p.getting.Wait()
+		for converting.Load() > 0 {
+			time.Sleep(5 * time.Millisecond)
+		}
+		close(done)
+	}()
 	select {
 	case <-done:
 	case <-time.After(3 * time.Second):

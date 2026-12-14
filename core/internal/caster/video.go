@@ -78,6 +78,10 @@ func number(v any) float64 {
 	switch t := v.(type) {
 	case py.Number:
 		return t.Float()
+	case int:
+		return float64(t)
+	case float64:
+		return t
 	case string:
 		if f, ok := py.ParseFloat(t); ok {
 			return f

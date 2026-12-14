@@ -257,6 +257,9 @@ func (v *Sent) Back() {
 	delete(v.server.sent, v.token)
 	v.server.mu.Unlock()
 	v.end()
+	if v.Shared != nil {
+		v.Shared.kill()
+	}
 }
 
 // Done says whether a conversion has been sent to its end.
@@ -499,10 +502,7 @@ func (v *Sent) serveSubs(w http.ResponseWriter, r *http.Request, path string, pa
 // up, the video is taken back, or the TV's door closes.
 func (v *Sent) serveStream(w http.ResponseWriter, r *http.Request, from string, at float64) {
 	h := w.Header()
-	h["Content-Type"] = []string{"video/x-matroska"}
-	if v.Convert.MP4 {
-		h["Content-Type"] = []string{"video/mp4"}
-	}
+	h["Content-Type"] = []string{v.Convert.mime()}
 	for k, x := range v.letIn() {
 		h[k] = []string{x}
 	}
@@ -570,7 +570,9 @@ func (v *Sent) serveStream(w http.ResponseWriter, r *http.Request, from string, 
 		}
 		log("INFO", fmt.Sprintf("stream ended: %d bytes sent, %s", wrote, how))
 	}
-	if err == nil {
+	if err == nil && v.Shared != nil {
+		v.Shared.finish(from)
+	} else if err == nil {
 		v.done.Store(true)
 	}
 }
@@ -597,8 +599,13 @@ func (w *watched) Write(p []byte) (int, error) {
 
 var errHungUp = errors.New("the TV hung up")
 
+// converting counts the conversions that run: a service that ends waits for theirs to.
+var converting atomic.Int32
+
 // run converts the video into w, on the CPU when the graphics card's encoder refuses it.
 func (c *Conversion) run(ctx context.Context, w io.Writer, at float64, log func(level, line string)) (wrote int64, err error) {
+	converting.Add(1)
+	defer converting.Add(-1)
 	wrote, err = c.stream(ctx, w, at, false, log)
 	var failed *exec.ExitError
 	if wrote == 0 && c.Fallback != nil && errors.As(err, &failed) { // before anything came out of it

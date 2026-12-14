@@ -16,7 +16,7 @@ import (
 type sharing struct {
 	convert *Conversion
 	at      float64
-	expect  []string // the addresses of the TVs that will fetch it
+	expect  [][]string // each TV that will fetch it, by its addresses
 	log     func(level, line string)
 
 	join   time.Duration // how long the start is kept
@@ -49,7 +49,7 @@ type reader struct {
 
 const sharedStep = 4 << 20 // the start goes in steps: each copies the rest
 
-func share(c *Conversion, at float64, expect []string, log func(level, line string)) *sharing {
+func share(c *Conversion, at float64, expect [][]string, log func(level, line string)) *sharing {
 	s := &sharing{convert: c, at: at, expect: expect, log: log, join: 30 * time.Second, stuck: 20 * time.Second,
 		window: 64 << 20, tick: time.Second, came: map[string]bool{}, finished: map[string]bool{}}
 	s.changed = sync.NewCond(&s.mu)
@@ -113,8 +113,10 @@ func (s *sharing) Write(p []byte) (int, error) {
 // holding says whether the start is still kept, for TVs that haven't fetched it or will again.
 func (s *sharing) holding() bool {
 	since := time.Since(s.started)
-	all := !slices.ContainsFunc(s.expect, func(ip string) bool { return !s.came[ip] })
-	return since < s.join || !all && since < 2*s.join
+	all := !slices.ContainsFunc(s.expect, func(tv []string) bool {
+		return !slices.ContainsFunc(tv, func(ip string) bool { return s.came[plainIP(ip)] })
+	})
+	return len(s.buf) < 4*s.window && (since < s.join || !all && since < 2*s.join)
 }
 
 // room waits until there's room for more, and drops what every TV has read.
@@ -171,7 +173,7 @@ func (s *sharing) read(ctx context.Context, r *reader, to io.Writer) {
 		}
 		n := copy(chunk, s.buf[r.pos-s.base:])
 		if n == 0 { // ffmpeg is done, and it has it all
-			s.finished[r.from] = !s.failed
+			s.finished[r.from] = s.finished[r.from] || !s.failed
 			s.mu.Unlock()
 			return
 		}
@@ -210,13 +212,17 @@ func (s *sharing) kill() {
 	s.changed.Broadcast()
 }
 
+// finish notes that a TV has had it all, from a conversion of its own.
+func (s *sharing) finish(from string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.finished[from] = true
+}
+
 // end says how the stream ended for a TV: brokeOff when ffmpeg stopped partway, all when the TV
 // has had all of it.
 func (s *sharing) end(addresses []string) (brokeOff, all bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.killed || !s.done {
-		return false, false
-	}
-	return s.failed, slices.ContainsFunc(addresses, func(ip string) bool { return s.finished[plainIP(ip)] })
+	return s.done && s.failed && !s.killed, slices.ContainsFunc(addresses, func(ip string) bool { return s.finished[plainIP(ip)] })
 }
