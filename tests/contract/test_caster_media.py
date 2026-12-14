@@ -637,7 +637,8 @@ class Links(MediaCase):
         self.assertRegex(url, rf"^http://127\.0\.0\.1:{self.home.port}/relay/[\w-]{{32}}/v\.mp4$")
         self.assertEqual(self.conversions()[0], [
             "-hide_banner", "-loglevel", "error", "-nostdin", *(["-protocol_whitelist", "http,tcp,crypto,data"] if ch.GO else []),
-            "-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "5", "-i", url, "-map", "0:v:0", "-map", "0:a:0?", *COPY, *COPY_SOUND, *MATROSKA])
+            "-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "5", "-i", url,
+            "-map", "0:v:0", "-map", "0:a:0?", *COPY, *COPY_SOUND, *MATROSKA])
         st = self.status()
         self.assertEqual((st["title"], st["duration"], st["kind"]), ("A song", 100, "url"))
         everything = json.dumps([r["args"] for r in self.home.tool_runs()]) + self.home.daemon_log() + self.home.beam_text()

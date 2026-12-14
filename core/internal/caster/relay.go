@@ -251,7 +251,9 @@ func withoutTokens(address string) string {
 var relayClient = func() *http.Client {
 	c := urlopen.ClientBy(netdial.Dialer{Timeout: 30 * time.Second, ControlContext: guard})
 	c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	c.Transport.(*http.Transport).DisableCompression = true
+	t := c.Transport.(*http.Transport)
+	t.DisableCompression = true
+	t.DisableKeepAlives = true // guard is asked as a connection is made, not when one is used again
 	return c
 }()
 
@@ -269,7 +271,8 @@ type fetched struct {
 	own bool
 }
 
-// fetch asks for an address, following its redirects, to the web only. own is lookup's. held is told of each header held back from a server that then refused.
+// fetch asks for an address, following its redirects, to the web only. own is lookup's. held is
+// told of each header held back from a server that then refused.
 func (r *relay) fetch(ctx context.Context, method, address string, own bool, byteRange string, held func(name, host string)) (*fetched, error) {
 	home, last := true, ""
 	for range 11 {
@@ -448,10 +451,11 @@ func (r *relay) serve(w http.ResponseWriter, req *http.Request, name string, hel
 }
 
 // rewrite is an HLS playlist with each address in it (a line, or a tag's URI=) made absolute and
-// pointed at this relay; own is whether it's all the page's own host's. A first reading collects the addresses and checks them, and
-// stops as soon as there are too many, however many more the playlist has: so one that's refused
-// takes little memory, and leaves the relay's addresses as they were. The number of entries is
-// limited too, each being a line of up to about 90 bytes in what ffmpeg gets.
+// pointed at this relay; own is whether it's all the page's own host's. A first reading collects
+// the addresses and checks them, and stops as soon as there are too many, however many more the
+// playlist has: so one that's refused takes little memory, and leaves the relay's addresses as
+// they were. The number of entries is limited too, each being a line of up to about 90 bytes in
+// what ffmpeg gets.
 func (r *relay) rewrite(text, base string, own bool) (string, error) {
 	text = strings.TrimPrefix(text, "\ufeff") // or its first line would be an entry
 	if strings.Contains(text, "\x00") {       // ffmpeg takes it for the end of a line
