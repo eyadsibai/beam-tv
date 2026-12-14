@@ -193,6 +193,62 @@ func TestAnUnusedPipeCloses(t *testing.T) {
 	}
 }
 
+// A pipe that has stopped reading holds nothing up: a line that can't go in fails, and while it
+// waits the status is answered and the server can end.
+func TestAStuckPipe(t *testing.T) {
+	f, b := newFake(t)
+	beam := filepath.Join(t.TempDir(), "beam")
+	b.Path = func() string { return beam }
+	if err := os.WriteFile(beam, []byte("#!/bin/sh\nexec sleep 60\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	f.set("living", "", "")
+	shown(t, b)
+	if !b.sendPipe("key UP") { // it fits
+		t.Fatal("no pipe")
+	}
+	p := b.pipe
+	full := strings.Repeat("x", 1<<17) // more than a pipe holds
+	sent := make(chan bool, 1)
+	go func() { sent <- b.sendPipe(full) }()
+	select {
+	case ok := <-sent:
+		if ok {
+			t.Error("a line that didn't go in went")
+		}
+	case <-time.After(pipeWait + 2*time.Second):
+		t.Fatal("a line waits for the pipe for good")
+	}
+	select {
+	case <-p.ended:
+	case <-time.After(10 * time.Second):
+		t.Error("the stuck pipe still runs")
+	}
+
+	go func() { sent <- b.sendPipe(full) }()
+	time.Sleep(200 * time.Millisecond) // it waits for the pipe
+	done := make(chan struct{})
+	go func() {
+		b.forgetStatus()
+		b.status()
+		b.Close()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(pipeWait / 2):
+		t.Fatal("held up by a line for the pipe")
+	}
+	select {
+	case ok := <-sent:
+		if ok {
+			t.Error("a line went into a closed pipe")
+		}
+	case <-time.After(pipeWait / 2):
+		t.Error("the line still waits after the end")
+	}
+}
+
 // A command may take longer than a connection may be silent: the answer still gets there.
 func TestALongCommandIsAnswered(t *testing.T) {
 	_, b := newFake(t)

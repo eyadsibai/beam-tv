@@ -372,6 +372,7 @@ Each step is a PR. Main keeps working throughout, because the Python `beam` hand
   - the key can't get into Beam's log, whatever an error says;
   - a request too broken to read gets HTTP/1.1's short answer, with no page in it; one whose first line is too long gets 431, not 414; one cut short before its headers end gets 400, not silence;
   - a command that takes too long is asked to end, and killed three seconds later, not at once;
+  - a `beam tv pipe` that stops reading keys (its 64 KiB fill up) holds up nothing: a line that waits 2 s for it fails, the pipe is closed, and the key goes as a command; meanwhile the status and the rest are answered, and TERM or Ctrl-C ends the server at once. `web.py` froze until a second Ctrl-C;
   - keys and text go to the TV pinned with `beam -t`, by its full name: `beam -t bed web` no longer takes the bedroom for another TV when the extension names it;
   - `beam web --help` and wrong options need no settings; a port that can't be one (70000, `BEAM_WEB_PORT=x`) says so, where it ended in a traceback, and so does 0;
   - options are written out whole (`--port`, not `--po`), and the ones that the bash `beam` gave `web.py` (`--tv`, `--sonos`, never in its help) are gone: `beam -t bedroom web`.

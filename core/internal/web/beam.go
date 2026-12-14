@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
@@ -309,15 +309,20 @@ var pipeKinds = []string{"lg", "androidtv", "cec"}
 // pipe is a beam tv pipe that runs.
 type pipe struct {
 	cmd   *exec.Cmd
-	in    io.WriteCloser
+	in    *os.File
 	ended chan struct{} // closed once it has
 }
 
-// sendPipe writes a line to the pipe; false when this TV has none, or it's gone.
+// pipeWait is how long a line may take to go into the pipe. One that stops reading fills up
+// (64 KiB), and is then taken as broken.
+const pipeWait = 2 * time.Second
+
+// sendPipe writes a line to the pipe; false when this TV has none, or it's gone. It doesn't hold
+// b.mu while it writes, so a pipe that has stopped reading holds up nothing else.
 func (b *Beam) sendPipe(line string) bool {
 	b.mu.Lock()
-	defer b.mu.Unlock()
 	if !slices.Contains(pipeKinds, b.kind) {
+		b.mu.Unlock()
 		return false
 	}
 	if b.pipe != nil {
@@ -328,10 +333,20 @@ func (b *Beam) sendPipe(line string) bool {
 		}
 	}
 	if b.pipe == nil && !b.openPipe() {
+		b.mu.Unlock()
 		return false
 	}
-	if _, err := io.WriteString(b.pipe.in, line+"\n"); err != nil {
-		b.closePipe()
+	p := b.pipe
+	b.mu.Unlock()
+
+	p.in.SetWriteDeadline(time.Now().Add(pipeWait))
+	_, err := p.in.WriteString(line + "\n")
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if err != nil {
+		if b.pipe == p {
+			b.closePipe()
+		}
 		return false
 	}
 	b.pipeUsed = b.clock()
@@ -344,11 +359,18 @@ func (b *Beam) openPipe() bool {
 	c := exec.Command(argv[0], argv[1:]...)
 	c.Env = b.Env
 	c.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	in, err := c.StdinPipe()
-	if err != nil || c.Start() != nil {
+	r, w, err := os.Pipe() // (StdinPipe's has no deadline)
+	if err != nil {
 		return false
 	}
-	p := &pipe{c, in, make(chan struct{})}
+	c.Stdin = r
+	err = c.Start()
+	r.Close()
+	if err != nil {
+		w.Close()
+		return false
+	}
+	p := &pipe{c, w, make(chan struct{})}
 	go func() {
 		c.Wait()
 		close(p.ended)
@@ -357,7 +379,8 @@ func (b *Beam) openPipe() bool {
 	return true
 }
 
-// closePipe ends the pipe, if there's one; the caller has b.mu.
+// closePipe ends the pipe, if there's one; the caller has b.mu. A line that's being written to it
+// fails at once.
 func (b *Beam) closePipe() {
 	if b.pipe == nil {
 		return
