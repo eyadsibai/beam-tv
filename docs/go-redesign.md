@@ -368,7 +368,7 @@ Each step is a PR. Main keeps working throughout, because the Python `beam` hand
 
   On purpose, not as before:
   - the link goes to `qrencode` on stdin: it's the key to the remote, and `web.py` put it in the command's line;
-  - the folder the key is kept in is made readable only by you, as the key is;
+  - the folder the key is kept in is made readable only by you, as the key is, when a key from before is read too;
   - the key can't get into Beam's log, whatever an error says;
   - a request too broken to read gets HTTP/1.1's short answer, with no page in it; one whose first line is too long gets 431, not 414; one cut short before its headers end gets 400, not silence;
   - a command that takes too long is asked to end, and killed three seconds later, not at once, with what it started;

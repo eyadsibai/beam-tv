@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 )
 
 // What the server does for a phone is in tests/contract/test_beam_web.py. Here is what takes a
@@ -354,6 +355,30 @@ func TestAFaultInARequestIsLoggedWithoutIt(t *testing.T) {
 		t.Error(a, err)
 	} else {
 		a.Body.Close()
+	}
+}
+
+// A key kept before, in a file and a folder that others could read, is made private.
+func TestAnOldKeyIsMadePrivate(t *testing.T) {
+	newFake(t)
+	dir := config.StateDir()
+	file := filepath.Join(dir, "web-token")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, []byte("an-old-key-of-24-characters\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	os.Chmod(dir, 0o755)
+	os.Chmod(file, 0o644)
+	token, err := LoadToken(false)
+	if err != nil || token.Get() != "an-old-key-of-24-characters" {
+		t.Fatal(token, err)
+	}
+	for path, want := range map[string]os.FileMode{file: 0o600, dir: 0o700} {
+		if st, err := os.Stat(path); err != nil || st.Mode().Perm() != want {
+			t.Errorf("%s: %v %v, want %v", path, st.Mode().Perm(), err, want)
+		}
 	}
 }
 

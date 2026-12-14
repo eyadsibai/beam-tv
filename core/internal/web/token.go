@@ -56,7 +56,17 @@ func (t *Token) read() bool {
 	}
 	beamlog.NoteSecret(value) // it's in no log, whatever an error says
 	t.value, t.seen = value, st
+	// One kept before (0.8.0 left the folder as it found it) is made private too
+	private(t.path, 0o600)
+	private(filepath.Dir(t.path), 0o700)
 	return true
+}
+
+// private takes from path what isn't in mode: the group's and others' permissions.
+func private(path string, mode os.FileMode) {
+	if st, err := os.Stat(path); err == nil && st.Mode().Perm()&^mode != 0 {
+		os.Chmod(path, st.Mode().Perm()&mode)
+	}
 }
 
 // Get is the key as it is now. One whose file is gone or broken stays.
