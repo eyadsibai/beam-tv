@@ -344,20 +344,20 @@ class BashBeamLogTests(Sandbox):
         self.assertEqual(list((self.home / "state" / "beam").glob(".err.*")), [])
 
     def test_a_tool_that_never_starts_still_gets_the_line(self):
-        # as when uv is broken, or can't fetch what the tool needs (offline). beam mpris: what beam
-        # still runs by a name on PATH
-        p = self.home / "bin" / "uv"
+        # as when the Python a package points beam at is broken. beam web: what beam still runs
+        # by a name on PATH (BEAM_PYTHON)
+        p = self.home / "bin" / "beampy"
         p.write_text("#!/nonexistent/python\n")
         p.chmod(0o755)
-        r = self.beam("mpris", LINK, OSTYPE="linux-gnu")   # (which is for Linux)
+        r = self.beam("web", LINK, BEAM_PYTHON="beampy")
         self.assertEqual(r.returncode, 126, r.stderr)
         (line,) = self.lines()
-        self.assertRegex(line, r" beam ERROR \[\d+\] mpris: exit 126 in \S+: uv: cannot run: ")
+        self.assertRegex(line, r" beam ERROR \[\d+\] web: exit 126 in \S+: beampy: cannot run: ")
         self.assertNotIn(SECRET, line)
-        p.write_text("#!/bin/sh\necho 'error: Failed to download dbus-fast' >&2\nexit 1\n")
-        r = self.beam("mpris", OSTYPE="linux-gnu")
+        p.write_text("#!/bin/sh\necho 'error: no module named aiohttp' >&2\nexit 1\n")
+        r = self.beam("web", BEAM_PYTHON="beampy")
         self.assertEqual(r.returncode, 1)
-        self.assertIn("] mpris: exit 1 in ", self.lines()[-1])
+        self.assertIn("] web: exit 1 in ", self.lines()[-1])
 
     def test_a_beam_core_that_never_starts_still_gets_the_line(self):
         # An LG TV's command is beam-core's (beam-core tv): one that can't run is said so
@@ -373,22 +373,22 @@ class BashBeamLogTests(Sandbox):
         self.assertNotIn(SECRET, line)
 
     def test_a_broken_tool_never_falls_through_to_another_on_path(self):
-        # The stub's interpreter is gone; a decoy uv later on PATH must never run instead
+        # The stub's interpreter is gone; a decoy later on PATH must never run instead
         decoy_dir, marker = self.home / "decoy", self.home / "decoy-ran"
         decoy_dir.mkdir()
-        decoy = decoy_dir / "uv"
+        decoy = decoy_dir / "beampy"
         decoy.write_text(f"#!/bin/sh\n: > {marker}\n")
         decoy.chmod(0o755)
-        broken = self.home / "bin" / "uv"
+        broken = self.home / "bin" / "beampy"
         broken.write_text("#!/nonexistent/python\n")
         broken.chmod(0o755)
         path = f"{self.home / 'bin'}{os.pathsep}{decoy_dir}{os.pathsep}{self.env['PATH']}"
-        r = self.beam("mpris", PATH=path, OSTYPE="linux-gnu")
+        r = self.beam("web", PATH=path, BEAM_PYTHON="beampy")
         self.assertEqual(r.returncode, 126, r.stderr)
-        self.assertFalse(marker.exists(), "another uv on PATH ran")
-        self.assertRegex(self.lines()[-1], r" beam ERROR \[\d+\] mpris: exit 126 in \S+: uv: cannot run: ")
+        self.assertFalse(marker.exists(), "another beampy on PATH ran")
+        self.assertRegex(self.lines()[-1], r" beam ERROR \[\d+\] web: exit 126 in \S+: beampy: cannot run: ")
         broken.unlink()   # with none before it, the decoy is the one run
-        self.assertEqual(self.beam("mpris", PATH=path, OSTYPE="linux-gnu").returncode, 0)
+        self.assertEqual(self.beam("web", PATH=path, BEAM_PYTHON="beampy").returncode, 0)
         self.assertTrue(marker.exists())
 
     def wait_for(self, path):
@@ -621,17 +621,6 @@ class NoSecretReachesTheLog(Sandbox):
         self.assertIn("mcp: exit 0", text)
         self.assertNotIn(SECRET, text)
         self.assertNotIn("dQw4w9WgXcQ", text)
-
-    def test_mpris_logs_a_commands_verb(self):
-        import mpris
-        with mock.patch("sys.stderr"):
-            argv = ("/usr/bin/cast", "play", f"/home/u/{SECRET} film.mkv")
-            mpris.log(" ".join(argv[1:]), "failed:", f"cast: no such file: {argv[2]}",
-                      safe=f"{mpris.what(argv)}: exit 1", detail=f"cast: no such file: {argv[2]}")
-            mpris.log("can't run beam:", OSError(2, "No such file", f"/home/u/{SECRET}"))
-        text = self.log.read_text()
-        self.assertIn("] cast play: exit 1: cast: no such file: …", text)
-        self.assertNotIn(SECRET, text)
 
     def test_a_library_title_never(self):
         import importlib.machinery

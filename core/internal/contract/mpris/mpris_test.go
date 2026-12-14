@@ -24,8 +24,6 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"os"
-	"os/exec"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -39,29 +37,7 @@ import (
 )
 
 func TestMain(m *testing.M) {
-	// What the Python media keys need: uv, and its cache, filled before the run (the tests have
-	// no network). Asked here, while HOME is still yours
-	if _, err := os.Stat(pythonMpris()); err == nil {
-		for k, ask := range map[string][]string{"UV_CACHE_DIR": {"cache", "dir"}, "UV_PYTHON_INSTALL_DIR": {"python", "dir"}} {
-			if out, err := exec.Command("uv", ask...).Output(); err == nil && os.Getenv(k) == "" {
-				os.Setenv(k, strings.TrimSpace(string(out)))
-			}
-		}
-	}
 	contract.Main(m, contract.Programs{"cast-service": castStub})
-}
-
-// pythonMpris is the Python media keys, while they're there.
-func pythonMpris() string { return filepath.Join(repoRoot(), ".local/share/beam/mpris.py") }
-
-func repoRoot() string {
-	dir, _ := os.Getwd()
-	for d := dir; d != filepath.Dir(d); d = filepath.Dir(d) {
-		if _, err := os.Stat(filepath.Join(d, "core", "go.mod")); err == nil {
-			return d
-		}
-	}
-	return dir
 }
 
 const (
@@ -139,12 +115,9 @@ func newDesk(t *testing.T, opts ...option) *desk {
 	d.conn = c
 
 	// beam's own tools, as an install has them beside beam: cast, and beam-core for the
-	// bash beam a Python tool runs by its whole path
+	// bash beam the media keys run by its whole path (beam tv)
 	must(t, os.Symlink(contract.Repo(".local/bin/cast"), h.Path("install/bin/cast")))
 	d.Home = d.With("BEAM_CORE_BIN=" + h.Path("install/bin/beam-core"))
-	if _, err := os.Stat(pythonMpris()); err == nil {
-		d.pythonTools()
-	}
 
 	speaker := ""
 	if s.speaker {
@@ -162,20 +135,6 @@ func newDesk(t *testing.T, opts ...option) *desk {
 		d.Stub("omarchy-shell", `echo "$*" >>"$HOME/omarchy-shell-runs"`)
 	}
 	return d
-}
-
-// pythonTools puts uv on the PATH, with its cache (filled outside the run: no test has a
-// network), for the Python media keys.
-func (d *desk) pythonTools() {
-	uv, err := exec.LookPath("uv")
-	contract.Need(d.t, err == nil, "the Python media keys need uv")
-	contract.Need(d.t, os.Getenv("UV_CACHE_DIR") != "", "uv's cache wasn't found")
-	d.Stub("uv", "exec '"+uv+`' "$@"`)
-	env := []string{"UV_CACHE_DIR=" + os.Getenv("UV_CACHE_DIR"), "UV_OFFLINE=1", "UV_NO_PROGRESS=1"}
-	if dir := os.Getenv("UV_PYTHON_INSTALL_DIR"); dir != "" {
-		env = append(env, "UV_PYTHON_INSTALL_DIR="+dir)
-	}
-	d.Home = d.With(env...)
 }
 
 // androidTV is the simulator, paired with this home, as the only TV.
