@@ -67,3 +67,28 @@ func TestLoadRefusesExtraData(t *testing.T) {
 		}
 	}
 }
+
+func TestFileNamesThatArentUTF8(t *testing.T) {
+	for _, name := range []string{"film \xff.mkv", "\x80\xfe", "plain", "\U0010fe80 and \xe9", "\U0010fe80\U0010fdff\xe9", "\U0001f600\xff", `back\slash`} {
+		text := DumpsString(name)
+		if v, err := LoadText([]byte(`{` + text + `: [` + text + `]}`)); err != nil || Dumps(v, true) != `{`+text+`: [`+text+`]}` {
+			t.Errorf("%q: %v %v", name, v, err)
+		} else if got := AsObject(v).Keys[0]; got != name {
+			t.Errorf("%q came back %q", name, got)
+		}
+	}
+	for text, want := range map[string]string{
+		`"📿"`:              "\U0001f4ff", // a pair, though its second half is in the range
+		`"\ud83d\udcff"`:   "\U0001f4ff", // the same, escaped: the first half lets the second through
+		`"\\udcff"`:        `\udcff`,
+		`"\uDCFF"`:         "\xff",
+		`"\udc7f"`:         "�",
+		"\"\U0010fe80\"":   "\U0010fe80",
+		`"\ud83d📿"`:        "�\U0001f4ff",
+		`"\udce9\udcffé "`: "\xe9\xffé ",
+	} {
+		if v, err := LoadText([]byte(text)); err != nil || v != want {
+			t.Errorf("%s: %q %v", text, v, err)
+		}
+	}
+}
