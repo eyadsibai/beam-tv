@@ -9,6 +9,7 @@ import (
 	"math"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 // JSON as Python's json module reads it: Load gives nil, bool, Number, string, []any and
@@ -92,6 +93,76 @@ func Load(data []byte) (any, error) {
 		return nil, errors.New("Extra data")
 	}
 	return v, nil
+}
+
+// LoadText is Load for what may hold files' names. One that isn't UTF-8 is a str with a surrogate
+// for each odd byte (Python's surrogateescape), which json.dumps and DumpsString write as \udc80
+// to \udcff: on its own, as no text of anyone's has it. Here it's that byte again. Load reads each
+// as U+FFFD, as encoding/json does.
+func LoadText(data []byte) (any, error) {
+	v, err := Load(data)
+	if err != nil || !bytes.Contains(bytes.ToLower(data), []byte(`\udc`)) {
+		return v, err
+	}
+	// They go through encoding/json as characters of the last private-use plane: 256 in a row that
+	// the text itself has none of
+	stand, has := rune(0x10FE00), Dumps(v, false)
+	for strings.ContainsFunc(has, func(r rune) bool { return r&^0xFF == stand }) {
+		if stand -= 0x100; stand < 0x100000 {
+			return v, nil // a text with some of them all
+		}
+	}
+	var out []byte
+	high := false // the escape before this one was the first half of a pair
+	for i := 0; i < len(data); {
+		if data[i] != '\\' {
+			out, high = append(out, data[i]), false
+			i++
+			continue
+		}
+		n, r := 2, uint64(0)
+		if data[i+1] == 'u' {
+			n = 6
+			r, _ = strconv.ParseUint(string(data[i+2:i+6]), 16, 16)
+		}
+		if !high && r >= 0xDC80 && r <= 0xDCFF {
+			out = utf8.AppendRune(out, stand+rune(r-0xDC00))
+		} else {
+			out = append(out, data[i:i+n]...)
+		}
+		high = r >= 0xD800 && r <= 0xDBFF
+		i += n
+	}
+	if v, err = Load(out); err != nil {
+		return nil, err
+	}
+	return withBytes(v, stand), nil
+}
+
+func withBytes(v any, stand rune) any {
+	switch t := v.(type) {
+	case string:
+		var b []byte
+		for _, r := range t {
+			if r&^0xFF == stand {
+				b = append(b, byte(r))
+			} else {
+				b = utf8.AppendRune(b, r)
+			}
+		}
+		return string(b)
+	case []any:
+		for i, x := range t {
+			t[i] = withBytes(x, stand)
+		}
+	case *Object:
+		out := NewObject()
+		for _, k := range t.Keys {
+			out.Set(withBytes(k, stand).(string), withBytes(t.Vals[k], stand))
+		}
+		return out
+	}
+	return v
 }
 
 func loadValue(dec *json.Decoder) (any, error) {
