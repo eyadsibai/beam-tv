@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
@@ -50,22 +51,31 @@ func TestCommand_AChildThatLeftTheGroup(t *testing.T) {
 	reapWait = 300 * time.Millisecond
 	t.Cleanup(func() { reapWait = old })
 	b := newBridge(t)
+	pidFile := filepath.Join(t.TempDir(), "pid")
 	var out strings.Builder
 	start := time.Now()
-	done := make(chan struct{})
-	var pid int
-	go func() {
-		defer close(done)
-		b.command(300*time.Millisecond, &out, io.Discard, "sh", "-c", "setsid sleep 60 & echo $!; sleep 60")
-	}()
-	<-done
-	pid, _ = strconv.Atoi(strings.TrimSpace(out.String()))
-	if pid > 0 {
-		syscall.Kill(pid, syscall.SIGKILL)
-	}
+	// The child holds the output open, in a session of its own, which the kill doesn't reach
+	b.command(300*time.Millisecond, &out, io.Discard, "sh", "-c",
+		`setsid sh -c 'echo $$ >"$0"; exec sleep 60' "$1" & sleep 60`, "sh", pidFile)
 	if took := time.Since(start); took > 5*time.Second {
 		t.Errorf("took %v", took)
 	}
+	// It's this test's to stop: it mustn't outlive it
+	var pid int
+	for range 100 {
+		text, _ := os.ReadFile(pidFile)
+		if pid, _ = strconv.Atoi(strings.TrimSpace(string(text))); pid > 0 {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if pid <= 0 {
+		t.Fatal("the child never said its pid")
+	}
+	if err := syscall.Kill(pid, syscall.SIGKILL); err != nil {
+		t.Errorf("the child: %v", err)
+	}
+	gone(t, pid)
 }
 
 // When beam mpris ends, what it's running is killed, and not called a failure.
