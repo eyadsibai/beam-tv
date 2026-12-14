@@ -25,7 +25,7 @@ import unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import harness  # noqa: E402  (it sets BEAM_NO_DISCOVERY for every tool)
-from beam_harness import BeamTestCase  # noqa: E402
+from beam_harness import GO, BeamTestCase  # noqa: E402
 
 EXT = "chrome-extension://abcdefghijklmnopabcdefghijklmnop"
 JSON = {"Content-Type": "application/json"}
@@ -703,7 +703,7 @@ class Actions(WebTestCase):
         env = json.loads((self.here / "env").read_text())
         self.assertFalse({"BEAM_TV", "BEAM_TV_KIND", "BEAM_TV_HOST", "BEAM_SONOS", "BEAM_SPEAKER", "BEAM_SPEAKER_KIND",
                           "BEAM_SCRIPT", "BEAM_ERRFILE", "BEAM_LOG_CMD", "BEAM_WEB_NO_CORE"} & set(env))
-        self.assertFalse(env.get("BEAM_NO_CORE"))
+        self.assertEqual(env.get("BEAM_NO_CORE") or None, None if GO else "1")   # as beam was given it
         self.assertIn(str(self.home.bin), env["PATH"].split(":"))
 
 
