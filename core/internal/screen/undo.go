@@ -173,10 +173,12 @@ func (s *Screen) keepNotes(paths ...string) func(context.Context) {
 	}
 	return func(context.Context) {
 		for _, k := range was {
+			if k.path == s.outFile() && s.left != "" { // also in place of a note of one that's gone
+				note(k.path, s.left)
+				continue
+			}
 			if k.text == nil {
 				switch {
-				case k.path == s.outFile() && s.left != "":
-					note(k.path, s.left)
 				case k.path == s.sinkFile() && s.mute:
 				default:
 					os.Remove(k.path)

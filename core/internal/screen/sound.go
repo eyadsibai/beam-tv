@@ -56,9 +56,10 @@ func (s *Screen) moveTo(ctx context.Context, sink string) {
 }
 
 // soundBack gives the sound back to this computer: to the sink noted, or the first there is.
-func (s *Screen) soundBack(ctx context.Context) {
+// It's false when the sound server doesn't answer.
+func (s *Screen) soundBack(ctx context.Context) bool {
 	if !s.Sound.Up(ctx) {
-		return
+		return false
 	}
 	to := noted(s.sinkFile())
 	if to == "" || !s.hasSink(ctx, to) {
@@ -67,6 +68,7 @@ func (s *Screen) soundBack(ctx context.Context) {
 	if to != "" {
 		s.moveTo(ctx, to)
 	}
+	return true
 }
 
 // dropSinks removes the sinks Sunshine left.
@@ -88,7 +90,14 @@ func (s *Screen) keepSound(ctx context.Context) func(context.Context) {
 		streams[p.ID] = p.Sink
 	}
 	return func(ctx context.Context) {
-		defer func() { s.mute = ctx.Err() != nil }()
+		up := s.Sound.Up(ctx)
+		defer func() { s.mute = !up || ctx.Err() != nil }()
+		if !up {
+			if ctx.Err() == nil {
+				s.notBack(theSound)
+			}
+			return
+		}
 		if ours(was) && !s.connected(ctx) { // nobody hears that one any more
 			s.soundBack(ctx)
 			return

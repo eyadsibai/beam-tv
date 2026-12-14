@@ -127,18 +127,19 @@ func (s *Screen) wakeTV(ctx context.Context) {
 	if on() || ctx.Err() != nil {
 		return
 	}
-	end := time.Now().Add(s.paced(wakePatience))
+	all := ctx
+	ctx, stop := context.WithTimeout(all, s.paced(wakePatience)) // for each thing asked of it too
+	defer stop()
 	s.tv(ctx, onPatience, s.TV.Wake)
 	s.say("waiting for the TV...")
 	for !on() {
-		if ctx.Err() != nil || !s.running(ctx) { // (turned off meanwhile)
+		if all.Err() != nil || !s.running(all) { // (turned off meanwhile)
 			return
 		}
-		if time.Now().After(end) {
+		if !s.pause(ctx, 2*time.Second) && all.Err() == nil {
 			s.warn("TV didn't answer yet; trying anyway")
 			return
 		}
-		s.pause(ctx, 2*time.Second)
 	}
 }
 
