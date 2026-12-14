@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/py"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/runtime"
 )
 
 // client is cast's side of the socket: it finds the service, starts it, and replaces one from
@@ -65,14 +64,13 @@ func lockIn(dir string) string { return filepath.Join(dir, "service.lock") }
 
 // held says whether a service is running, whatever its socket says.
 func held(dir string) bool {
-	if _, err := os.Stat(lockIn(dir)); err != nil {
+	f, err := os.Open(lockIn(dir))
+	if err != nil {
 		return false
 	}
-	unlock, err := runtime.Lock(lockIn(dir), 0)
-	if err == nil {
-		unlock()
-	}
-	return errors.Is(err, runtime.ErrBusy)
+	defer f.Close()
+	// Shared, so that clients that ask at the same time don't take each other for a service
+	return errors.Is(syscall.Flock(int(f.Fd()), syscall.LOCK_SH|syscall.LOCK_NB), syscall.EWOULDBLOCK)
 }
 
 // open connects to the service there is. One that's running but not to be reached is waited
@@ -131,6 +129,8 @@ type other struct {
 	proc  *os.Process
 	says  *py.Object
 	state string
+	// silent: it hung up without a word, as one that is ending does
+	silent bool
 }
 
 func (o *other) ended() bool {
@@ -146,9 +146,11 @@ func (c *client) hello(conn *net.UnixConn) *other {
 		o.proc, _ = os.FindProcess(o.pid)
 	}
 	conn.SetDeadline(time.Now().Add(c.helloWait))
-	if o.says, _ = ask(conn, py.NewObject().Set("cmd", "hello")); o.says == nil {
+	says, err := ask(conn, py.NewObject().Set("cmd", "hello"))
+	if o.says = says; says == nil {
 		o.says = py.NewObject()
 	}
+	o.silent = err == nil && len(o.says.Keys) == 0
 	switch st := o.says.Get("state").(type) {
 	case string:
 		o.state = st
@@ -158,11 +160,12 @@ func (c *client) hello(conn *net.UnixConn) *other {
 	return o
 }
 
-// gone waits until a service has ended: its socket refuses us, or it isn't there.
+// gone waits until a service has ended: its socket refuses us or isn't there, and no service
+// has the lock.
 func (c *client) gone(o *other, wait time.Duration) bool {
 	for end := time.Now().Add(wait); time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
 		conn, err := connect(c.dir, 0)
-		if conn == nil && err == nil {
+		if conn == nil && err == nil && !held(c.dir) {
 			return true
 		}
 		if conn != nil {
@@ -202,6 +205,9 @@ func (c *client) stop(o *other) {
 // it's playing and the command doesn't start a new video. If not, it has been stopped.
 func (c *client) mayStay(conn *net.UnixConn, cmd string) (bool, *other) {
 	o := c.hello(conn)
+	if o.silent && held(c.dir) && c.gone(o, c.heldWait) {
+		return false, o // it was ending, and has
+	}
 	script, _ := o.says.Get("script").(string)
 	if o.says.Get("build") == c.self.Build && script == c.self.Script {
 		return true, o

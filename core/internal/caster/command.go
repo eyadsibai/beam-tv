@@ -148,6 +148,9 @@ func (c *command) run(args []string, play func(*Service, string) player) error {
 			}
 			fmt.Fprintln(c.stdout, "nothing is playing")
 		}
+		if cmd == "status" && held(dir) {
+			return errors.New("can't reach the background service that's running")
+		}
 		answer = py.NewObject().Set("state", py.NewObject().Set("state", "idle").Set("message", "").
 			Set("index", -1).Set("title", "").Set("queue", []any{}).Set("position", 0).Set("duration", 0))
 	}
