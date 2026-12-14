@@ -30,16 +30,24 @@ type Terminal struct {
 // Terminal starts beam with these arguments in a new terminal.
 func (h *Home) Terminal(args ...string) *Terminal {
 	h.t.Helper()
-	return h.terminal(true, args)
+	return h.terminal(true, true, args)
 }
 
 // UnreadTerminal is Terminal, but nobody reads what beam writes there.
 func (h *Home) UnreadTerminal(args ...string) *Terminal {
 	h.t.Helper()
-	return h.terminal(false, args)
+	return h.terminal(false, true, args)
 }
 
-func (h *Home) terminal(reads bool, args []string) *Terminal {
+// KeysTerminal is Terminal, but beam only reads it: what it writes is in Out and Err.
+func (h *Home) KeysTerminal(args ...string) *Terminal {
+	h.t.Helper()
+	return h.terminal(true, false, args)
+}
+
+// terminal starts beam in a terminal: reads is whether what's written there is read, and
+// writes whether beam's output goes there.
+func (h *Home) terminal(reads, writes bool, args []string) *Terminal {
 	h.t.Helper()
 	master, tty, err := openPTY()
 	if err != nil {
@@ -54,7 +62,11 @@ func (h *Home) terminal(reads bool, args []string) *Terminal {
 	} else {
 		close(tm.read)
 	}
-	tm.Process = h.start("beam "+strings.Join(args, " "), append([]string{h.Path("install/bin/beam")}, args...), files{tty, tty, tty})
+	on := files{in: tty}
+	if writes {
+		on.out, on.err = tty, tty
+	}
+	tm.Process = h.start("beam "+strings.Join(args, " "), append([]string{h.Path("install/bin/beam")}, args...), on)
 	return tm
 }
 
