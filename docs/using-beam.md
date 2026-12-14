@@ -54,7 +54,7 @@ beam -t bedroom cast a.mkv # cast to it: what was playing on the other TV stops
 beam use bedroom           # make it the current TV
 beam link kitchen          # send the current TV's volume and mute to the kitchen speaker (or: none)
 beam -s kitchen vol 20     # one command to another speaker
-beam forget bedroom        # remove a TV and its pairing key
+beam forget bedroom        # remove a TV, its pairing key and its sleep timer
 ```
 
 `beam use`, `beam forget` and `-t` take a TV's name or a unique start of it. A name that isn't set up, or the start of several, is refused: Beam lists the TVs there are (or the ones that match), exits 2 and changes nothing. `beam use` and `beam forget` work even when the current TV in your config is gone, so they can put that right.
@@ -137,7 +137,7 @@ beam -t bedroom tv off --in 1h   # the bedroom TV, in an hour
 beam tv off --cancel             # never mind
 ```
 
-The timer keeps running after you close the terminal. On Linux it's a systemd user timer (`systemctl --user list-timers 'beam-sleep-*'` shows it), set for a clock time so it still fires when the laptop wakes from sleep. On a Mac, or without systemd, a small background process waits instead. Each TV has its own timer, and it turns off the TV it was set for, even if you switch the default TV with `beam use` meanwhile. It stops when you log out or restart.
+The timer keeps running after you close the terminal. On Linux it's a systemd user timer (`systemctl --user list-timers 'beam-sleep-*'` shows it), set for a clock time so it still fires when the laptop wakes from sleep. On a Mac, or without systemd, a small background process waits instead. Each TV has its own timer, and it turns off the TV it was set for, even if you switch the default TV with `beam use` meanwhile. `beam forget` stops the timer of the TV it removes. A timer turns off only the TV it was set for: when no TV has exactly that name any more, or the name is another TV's by then, it turns nothing off, and [the log](#the-log) says so. A TV with a new address is still the same one when Beam has its MAC address. A timer ends when you log out or restart.
 
 `beam status` shows it (`sleep:   off in 32 min`), and so does `beam status --json`, as `sleep_at` (when, with the time zone) and `sleep_in` (seconds left) on the TV. While it runs, the Omarchy panel, the Mac menu-bar app and the phone remote say *Off in 32 min* and can cancel it.
 
@@ -367,7 +367,7 @@ beam setup [ip]             find the TVs and speakers on the network, pair, name
 beam tvs | speakers         what's set up (* marks the TV commands go to)
 beam use <tv>               make this the TV commands go to
 beam link <speaker|none>    send the current TV's volume and mute to this speaker
-beam forget <tv>            remove a TV and its pairing key
+beam forget <tv>            remove a TV, its pairing key and its sleep timer
 beam discover [--json]      just list the TVs and speakers found on the network
 beam adapters [--json]      list this computer's HDMI-CEC adapters (Linux)
 beam status [--json]        TV power/app/volume + speaker volume (--json: for the bar widget)

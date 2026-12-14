@@ -90,6 +90,10 @@ def help_subcommands(tool, env):
     source = (BIN / tool).read_text(encoding="utf-8")
     if tool == "tv-screen":  # beam-core's, which may not be built here
         text = (ROOT / "core" / "internal" / "screen" / "help.txt").read_text()
+    elif tool == "dlna":  # too
+        go = (ROOT / "core" / "internal" / "dlna" / "dlna.go").read_text(encoding="utf-8")
+        text = go[go.index("const usage = `") + len("const usage = `"):]
+        text = text[:text.index("`")]
     elif source.partition("\n")[0].endswith(("bash", "/sh")):  # shell scripts (packages rewrite the shebangs)
         # check=False: the help may come on stderr with a non-zero status
         out = subprocess.run([str(BIN / tool), "--help"], capture_output=True, text=True, timeout=60, check=False,

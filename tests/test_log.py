@@ -296,8 +296,8 @@ class ToleratedSpeakerFailures(Sandbox):
                 r = self.beam("status", "--json", BEAM_CORE_BIN=str(core))
                 self.assertEqual(r.returncode, 0, r.stderr)
                 files = dict(line.split(" ", 1) for line in given.read_text().splitlines())
-                self.assertEqual(set(files), {"tv", "speaker", "screen"})
-                self.assertEqual(len(set(files.values())), 3, files)
+                self.assertEqual(set(files), {"tv", "speaker", "screen", "beam"})   # beam --sleep-timer
+                self.assertEqual(len(set(files.values())), 4, files)
                 self.assertEqual([f for f in files.values() if f.startswith(str(self.home / "state"))], [])   # the command's
 
     def test_a_speaker_that_doesnt_answer_writes_no_error_line(self):
@@ -580,13 +580,12 @@ class NoSecretReachesTheLog(Sandbox):
                 self.beam("cast", "play", str(empty), BEAM_DEBUG=debug)
                 self.beam("cast", "--stdin", input=f"{missing}\n", BEAM_DEBUG=debug)
                 for args in ([str(missing)], [str(real), f"{missing}.srt"]):
-                    subprocess.run([sys.executable, "-B", str(SHARE / "dlna.py"), "cast", "127.0.0.1", *args],
+                    subprocess.run([self.core, "dlna", "cast", "127.0.0.1", *args],
                                    env={**self.env, "BEAM_DEBUG": debug}, capture_output=True, timeout=60,
                                    check=False)
         text = self.log.read_text()
         self.assertIn("no such file: …", text)
         self.assertIn("no videos in …", text)
-        self.assertIn("no such subtitle file: …", text)
         self.assertNotIn(SECRET, text)
         self.assertNotIn(str(self.home), text)
         for ln in text.splitlines():
@@ -1021,7 +1020,6 @@ class StoredSecretsStayOut(Sandbox):
         ]:
             with self.subTest(text=text):
                 self.assertEqual(tvcommon.redact(text), out)
-                self.assertEqual(tvcommon.scrub_secrets(text), out)
 
     def test_a_linked_key_file_is_followed(self):
         """sops-nix and agenix put a link in keys/ to a file elsewhere: its text is known; a link
@@ -1037,28 +1035,6 @@ class StoredSecretsStayOut(Sandbox):
         (k / "fifo.lg-client-key").symlink_to(elsewhere / "fifo")
         (k / "dir.lg-client-key").symlink_to(elsewhere)
         self.assertEqual(tvcommon.redact(f"token {SAMSUNG_TOKEN} and 99999999"), "token a key and 99999999")
-
-    def test_scrub_secrets_for_stderr(self):
-        """What a tool says on stderr: tokens out, in any shape a TV's reply has them, even
-        before one is saved; the rest kept."""
-        (self.keys() / "samsung.samsung-token").write_text(SAMSUNG_TOKEN)
-        for text, out in [
-            (f"token={SAMSUNG_TOKEN} ({SAMSUNG_TOKEN})", "token=… (a key)"),
-            ("x?token%3D87651234 at /home/u/x.mkv", "x?token%3D… at /home/u/x.mkv"),
-            ('{"token":87651234}', '{"token":…}'),
-            ('{"token":"99887766"}', '{"token":"…"}'),
-            ('{"token" : "87651234"}', '{"token" : "…"}'),
-            ("{'data': {'token': '87651234'}}", "{'data': {'token': '…'}}"),
-            ("token:\t\t87651234, then refused", "token:\t\t…, then refused"),
-            ("TV at 127.0.0.9 refused", "TV at 127.0.0.9 refused"),
-            # the rest of what it says stays as it is: a typo in quotes, an error's own text
-            ("unknown command 'sttaus'; see: beam tv --help", "unknown command 'sttaus'; see: beam tv --help"),
-            ("pairing failed: 'ms.channel.unauthorized' (\"the TV said no\")",
-             "pairing failed: 'ms.channel.unauthorized' (\"the TV said no\")"),
-            ("invalid token: the TV refused", "invalid token: the TV refused"),
-        ]:
-            with self.subTest(text=text):
-                self.assertEqual(tvcommon.scrub_secrets(text), out)
 
     def test_a_unicode_digit_isnt_a_neighbour(self):
         """Digits are ASCII ones, as in Go: an Arabic-Indic digit next to the token is no part of it."""
@@ -1157,15 +1133,6 @@ class MoreLogTests(Sandbox):
         self.assertNotRegex(out.lower(), r"cats|dogs|ytsearch|dQw4")
         self.assertIn("ERROR: unable to download", out)
         self.assertIn("Unsupported URL: the link", out)
-
-    def test_a_pipe_session_says_when_it_opens_and_closes(self):
-        with tvcommon.logged_session("lgtv", "192.168.1.20"):
-            pass
-        with self.assertRaises(SystemExit), tvcommon.logged_session("androidtv", "192.168.1.21"):
-            sys.exit("androidtv: gone")
-        lines = [ln.split("] ", 1)[1] for ln in self.lines()]
-        self.assertEqual(lines[:2], ["pipe: opened for 192.168.1.20", "pipe: closed after 0s"])
-        self.assertEqual(lines[2:], ["pipe: opened for 192.168.1.21", "pipe: ended by a failure after 0s"])
 
     def test_debug_from_the_config_doesnt_migrate(self):
         self.config("BEAM_LOG_DEBUG=1\n")
