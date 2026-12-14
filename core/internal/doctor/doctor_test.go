@@ -131,7 +131,6 @@ var stillPython = map[string][2]string{
 	"scenes":                       {".local/bin/beam", `"$PYTHON" -c 'import shlex`},
 	"beam apps":                    {".local/bin/beam", `"$SHARE/tvapps.py" apps`},
 	"beam videos":                  {".local/bin/beam", `"$PYTHON" -I -B - "$HOME"`},
-	"beam screen setup":            {".local/share/beam/screensetup.py", "def setup("},
 	"beam mpris":                   {".local/bin/beam", `"$SHARE/mpris.py"`},
 }
 

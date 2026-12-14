@@ -191,63 +191,11 @@ class PythonLogTests(Sandbox):
 class HandledFailuresAreLogged(Sandbox):
     """A tool that catches its own error and returns 1 still says why in the log (redacted)."""
 
-    def test_each_tool_logs_the_error_it_handled(self):
+    def test_a_tool_logs_the_error_it_handled(self):
         import library
-        import screensetup
-        cases = (("screen", lambda: mock.patch.object(screensetup, "pair",
-                                                     side_effect=screensetup.SunshineError(f"no Sunshine at {LINK}")),
-                  lambda: screensetup.main(["pair"])),
-                 ("library", contextlib.nullcontext, lambda: library.main(["frobnicate"])))
-        for tool, patch, run in cases:
-            with self.subTest(tool=tool), patch(), contextlib.redirect_stderr(io.StringIO()):
-                self.assertEqual(run(), 1)
-                self.assertRegex(self.lines()[-1], rf" {tool} ERROR \[\d+\] ")
-        self.assertIn("unknown command", self.lines()[-1])
-        self.assertNotIn(LINK, self.log.read_text())
-
-
-class HandledFailuresCarryNoDeviceText(Sandbox):
-    """Sunshine's words in the error a tool handles: the user sees them on stderr, but neither
-    the log, DEBUG lines on, nor BEAM_ERRFILE (beam's reason for the command's line) gets any of
-    them. Only Beam's own words, and what kind of failure it was."""
-
-    DEVICE = f"Bad\x1b]0;pwned\x07 {SECRET} refusal"
-
-    def test_no_device_text_in_the_log_or_the_reason(self):
-        import screensetup
-        cases = (
-            ("screen", lambda: mock.patch.object(screensetup, "pair", side_effect=screensetup.SunshineError(
-                f"Sunshine answered 500: {self.DEVICE}", log_message="Sunshine answered 500")),
-             lambda: screensetup.main(["pair"]), "Sunshine answered 500"),)
-        errfile = self.home / "errfile"
-        for tool, patch, run, said in cases:
-            with self.subTest(tool=tool, said=said), patch(), contextlib.redirect_stderr(io.StringIO()) as err, \
-                    mock.patch.dict(os.environ, {"BEAM_DEBUG": "1", "BEAM_ERRFILE": str(errfile)}):
-                errfile.unlink(missing_ok=True)
-                self.assertEqual(run(), 1)
-                self.assertIn(SECRET, err.getvalue())   # the user is still told
-                self.assertEqual(errfile.read_text(), said + "\n")
-                self.assertTrue(self.lines()[-1].endswith(f" {tool} DEBUG [{os.getpid()}] failed: {said}"),
-                                self.lines()[-1])
-        text = self.log.read_text()
-        for word in (SECRET, "pwned", "refusal", "Bad"):
-            self.assertNotIn(word, text)
-        self.assertTrue(text.replace("\n", "").isprintable(), repr(text))
-
-    def test_a_garbled_reply_from_sunshine_stays_out_of_the_log(self):
-        """A status line that isn't HTTP comes back in http.client's own exception: the
-        transport error keeps it for stderr, and gives the log Beam's words."""
-        import screensetup
-        sun = screensetup.Sunshine(47990, "/nonexistent")
-        conn = mock.MagicMock()
-        conn.getresponse.side_effect = http.client.BadStatusLine(self.DEVICE)
-        with mock.patch.object(screensetup.http.client, "HTTPSConnection", return_value=conn), \
-                mock.patch.object(sun, "check_cert"):
-            with self.assertRaises(screensetup.SunshineError) as caught:
-                sun.call("GET", "/api/apps")
-        e = caught.exception
-        self.assertIn(self.DEVICE, str(e))   # the user still sees it
-        self.assertEqual(e.log_message, "couldn't talk to Sunshine on port 47990 (BadStatusLine)")
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(library.main(["frobnicate"]), 1)
+        self.assertRegex(self.lines()[-1], r" library ERROR \[\d+\] .*unknown command")
 
 
 class ToleratedSpeakerFailures(Sandbox):

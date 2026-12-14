@@ -65,6 +65,11 @@ func (b *beam) devModeStatus(ctx context.Context, tv *config.Dict) (said string,
 	if plain, err := config.Source(); err == nil && plain { // a proxy the config sets is for this too
 		_ = b.export(tv)
 	}
+	return b.tvSays(ctx, tv, func(c *command) int { return c.devmodeOn(ctx, c.drv, []string{"status"}) })
+}
+
+// tvSays is what a command prints for this TV, and whether it went well.
+func (b *beam) tvSays(ctx context.Context, tv *config.Dict, do func(c *command) int) (said string, ok bool) {
 	cfg := device.Config{Name: tv.Value("name"), Kind: tv.Value("kind"), Host: tv.Value("host"), Fields: map[string]string{}}
 	for _, k := range tv.Keys() {
 		cfg.Fields[k] = tv.Value(k)
@@ -78,7 +83,7 @@ func (b *beam) devModeStatus(ctx context.Context, tv *config.Dict) (said string,
 		own := *c.beam
 		own.stdout, own.stderr = &out, &out
 		c.beam = &own
-		code := c.devmodeOn(ctx, c.drv, []string{"status"})
+		code := do(c)
 		return answer{out.String(), code == 0}
 	})
 	return a.said, a.ok

@@ -1303,17 +1303,7 @@ class RuntimeFolder(ScreenTestCase):
 
 
 class Pages(ScreenTestCase):
-    """beam screen pair --web: Sunshine's own page; and that setup and pair are screensetup.py's
-    (tests/test_screensetup.py) until #216's D3."""
-
-    def test_setup_and_pair_are_pythons(self):
-        self.home.script("python3", f'case $2 in *screensetup.py) echo "$@" ;; *) exec "{sys.executable}" "$@" ;; esac')
-        self.addCleanup(lambda: ((self.home.bin / "python3").unlink(), (self.home.bin / "python3").symlink_to(sys.executable)))
-        for word in ("setup", "pair"):
-            for name in ("tv-screen", "beam"):
-                p = self.screen(word, name=name)
-                self.assertEqual((p.returncode, p.stderr), (0, ""), (word, name))
-                self.assertRegex(p.stdout, rf"\A-B /.*/share/beam/screensetup\.py {word}\n\Z")
+    """beam screen pair --web: Sunshine's own page."""
 
     def test_the_page(self):
         self.ok("pair", "--web", out="opened https://localhost:47990 (accept the self-signed certificate to pair Moonlight)\n")

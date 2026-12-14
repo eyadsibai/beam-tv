@@ -48,7 +48,7 @@
       # ffmpeg-headless: every encoder and filter cast uses (VA-API, NVENC, x264, x265,
       # subtitles) without ffplay's GUI libraries, and the build yt-dlp already pulls in.
       package = { lib, stdenvNoCC, makeWrapper, bash, python3, uv, jq, ffmpeg-headless, yt-dlp
-                , coreutils, findutils, gnugrep, gnused, gawk, iproute2, beam-core }:
+                , coreutils, findutils, gnugrep, gnused, gawk, iproute2, openssl, beam-core }:
         stdenvNoCC.mkDerivation {
           pname = "beam-tv";
           inherit version;
@@ -65,7 +65,8 @@
           doCheck = true;
           # The tests start HTTP servers on 127.0.0.1, which the macOS sandbox blocks otherwise
           __darwinAllowLocalNetworking = true;
-          nativeCheckInputs = [ python3 jq ];
+          # openssl: test_screen_setup makes the stand-in Sunshine's certificates with it
+          nativeCheckInputs = [ python3 jq openssl ];
           checkPhase = ''
             runHook preCheck
             export BEAM_NO_DISCOVERY=1   # no test looks for devices on a network (CONTRIBUTING.md)
