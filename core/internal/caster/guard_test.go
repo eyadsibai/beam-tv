@@ -601,7 +601,7 @@ func TestAProxyFromTheEnvironment(t *testing.T) {
 		switch r.URL.Path {
 		case "/v.m3u8":
 			w.Header().Set("Content-Type", hls)
-			io.WriteString(w, "#EXTM3U\nhttp://cdn.example/1.ts\nhttp://192.168.1.1/2.ts\nhttp://nas.local/3.ts\nhttp://[::ffff:10.0.0.1]/4.ts\nhttp://0x7f.1./5.ts\nhttp://bücher.example:81/6.ts\nhttp://１２７.0.0.1/7.ts\n")
+			io.WriteString(w, "#EXTM3U\nhttp://cdn.example/1.ts\nhttp://192.168.1.1/2.ts\nhttp://nas.local/3.ts\nhttp://[::ffff:10.0.0.1]/4.ts\nhttp://0x7f.1./5.ts\nhttp://bücher.example:81/6.ts\nhttp://１２７.0.0.1/7.ts\nhttp://ｍedia.example/8.ts\n")
 		default:
 			io.WriteString(w, "by proxy")
 		}
@@ -612,7 +612,7 @@ func TestAProxyFromTheEnvironment(t *testing.T) {
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	want := []string{"http://media.example/v.m3u8", "http://cdn.example/1.ts", "http://xn--bcher-kva.example:81/6.ts", "http://192.168.1.5:8096/v"}
+	want := []string{"http://media.example/v.m3u8", "http://cdn.example/1.ts", "http://xn--bcher-kva.example:81/6.ts", "http://media.example/8.ts", "http://192.168.1.5:8096/v"}
 	if !slices.Equal(asked, want) {
 		t.Errorf("the proxy was asked for %q, want %q", asked, want)
 	}
@@ -621,7 +621,7 @@ func TestAProxyFromTheEnvironment(t *testing.T) {
 func proxied(t *testing.T) {
 	page := visit(context.Background(), "http://media.example/w")
 	s, get, _ := relayServer(t, page, Media{URL: "http://media.example/v.m3u8"})
-	if got := follow(get, s.relays[0].address("v", "v.m3u8")); !slices.Equal(got, []string{"by proxy", "403", "403", "403", "403", "by proxy", "403"}) || s.Refused() == nil {
+	if got := follow(get, s.relays[0].address("v", "v.m3u8")); !slices.Equal(got, []string{"by proxy", "403", "403", "403", "403", "by proxy", "403", "by proxy"}) || s.Refused() == nil {
 		t.Errorf("%q, %v", got, s.Refused())
 	}
 	// Nothing goes around the proxy, not even to see where a link is (Go asks no proxy for 127.0.0.1)
