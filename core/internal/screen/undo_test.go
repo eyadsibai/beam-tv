@@ -56,6 +56,10 @@ type world struct {
 	upset   bool
 	refuses string // the app that the TV won't open
 	byHand  bool   // Moonlight opens, and the user is to pick the computer
+
+	makes  []string // what's there once a monitor is asked for (nil: HEADLESS-2, as an older Hyprland does)
+	deaf   bool     // the sound server doesn't run
+	asleep bool     // the TV is, and it never answers once it was woken
 }
 
 // hangs waits for the end of what never answers, if this is that.
@@ -145,7 +149,13 @@ func (w *world) Monitors(ctx context.Context, all bool) []Monitor {
 }
 func (w *world) Create(ctx context.Context, name string) {
 	w.act(ctx, "create", func() {
-		w.mons = append(w.mons, Monitor{Name: "HEADLESS-2", Width: 1920, Height: 1080, Refresh: 60, X: 2560, Scale: 1})
+		made := w.makes
+		if made == nil {
+			made = []string{"HEADLESS-2"}
+		}
+		for _, n := range made {
+			w.mons = append(w.mons, Monitor{Name: n, Width: 1920, Height: 1080, Refresh: 60, X: 2560, Scale: 1})
+		}
 	})
 }
 func (w *world) Remove(ctx context.Context, name string) {
@@ -232,7 +242,9 @@ func (w sunshine) Listening(ctx context.Context) bool {
 
 type sound struct{ *world }
 
-func (w sound) Up(ctx context.Context) bool        { return !w.hangs(ctx, "sound") && ctx.Err() == nil }
+func (w sound) Up(ctx context.Context) bool {
+	return !w.deaf && !w.hangs(ctx, "sound") && ctx.Err() == nil
+}
 func (w sound) DefaultSink(context.Context) string { return w.def }
 func (w sound) Sinks(context.Context) (l []Sink) {
 	for i, s := range w.sinks {
@@ -269,7 +281,7 @@ type pretendTV struct{ *world }
 
 func (pretendTV) App() string            { return "moonlight" }
 func (pretendTV) AtHome(app string) bool { return app == "home" }
-func (pretendTV) Wake(context.Context)   {}
+func (w pretendTV) Wake(context.Context) { w.upset = w.upset || w.asleep }
 func (w pretendTV) Home(ctx context.Context) error {
 	if w.hangs(ctx, "home") || ctx.Err() != nil {
 		return device.ErrNoAnswer
@@ -280,7 +292,7 @@ func (w pretendTV) Home(ctx context.Context) error {
 func (pretendTV) OpensAfresh() bool { return false }
 func (w pretendTV) On(ctx context.Context) bool {
 	w.ask()
-	return ctx.Err() == nil
+	return !w.hangs(ctx, "on") && ctx.Err() == nil && !w.asleep
 }
 func (w pretendTV) Foreground(ctx context.Context) string {
 	if w.ask(); ctx.Err() != nil {
@@ -492,9 +504,10 @@ func TestNothingAnswersInTheUndo(t *testing.T) {
 	}{
 		{nil, "on", "run", "after", "tv-screen: couldn't start the wireless screen; putting back the monitors, the sound and your own Sunshine\n", map[string]string{
 			"stop " + unit: stuck, "gone": stuck, "remove": "the monitors", "monitors": "the monitors", "start " + usersOwn: "your own Sunshine",
+			"sound": "the sound",
 		}},
 		{[]string{"on --no-audio"}, "mirror", "run", "after", "tv-screen: couldn't start the wireless screen; putting back the screen from before and the sound\n", map[string]string{
-			"stop " + unit: "the screen from before", "gone": "the screen from before",
+			"stop " + unit: "the screen from before", "gone": "the screen from before", "sound": "the sound",
 		}},
 		{nil, "headless on", "rule", "after", "tv-screen: couldn't add the virtual screen; putting back the monitors\n", map[string]string{
 			"remove": "the monitors", "monitors": "the monitors",
@@ -1216,5 +1229,196 @@ func TestItWaitsTwice(t *testing.T) {
 	}
 	if out.String() != "tv-screen: waiting for another beam screen command to finish\n" {
 		t.Errorf("it said %q", out.String())
+	}
+}
+
+// A virtual monitor that another program makes in the same moment isn't taken for Beam's, nor
+// removed. When it can't be told which is Beam's, that's said, and none is touched.
+func TestAnotherProgramsMonitor(t *testing.T) {
+	for _, c := range []struct {
+		makes []string
+		code  int
+		says  string
+		left  []string // after an off
+	}{
+		{[]string{"HEADLESS-5", "TV"}, 0, "TV is an extra screen: TV ", []string{"eDP-1", "HEADLESS-5"}},
+		{[]string{"HEADLESS-2", "HEADLESS-5"}, 1, "tv-screen: the monitor HEADLESS-5 may be one that beam screen asked Hyprland for; " +
+			"if you don't need it, remove it: hyprctl output remove HEADLESS-5\n", []string{"eDP-1", "HEADLESS-2", "HEADLESS-5"}},
+	} {
+		w, s, out := newWorld(t)
+		w.makes = c.makes
+		if code := again(s).Run(context.Background(), []string{"on"}); code != c.code || !strings.Contains(out.String(), c.says) {
+			t.Errorf("%v: exit %d: %s", c.makes, code, out)
+		}
+		if again(s).Run(context.Background(), []string{"off"}); !slices.Equal(names(w.mons), c.left) {
+			t.Errorf("%v, then off: %v", c.makes, names(w.mons))
+		}
+	}
+	// Stopped as both appear: only TV is removed
+	w, s, _ := newWorld(t)
+	ctx, stop := context.WithCancel(context.Background())
+	w.stopOn, w.how, w.stop = "create", "before", func() {
+		w.mons = append(w.mons, Monitor{Name: "TV"}, Monitor{Name: "HEADLESS-5"})
+		stop()
+	}
+	again(s).Run(ctx, []string{"on"})
+	if !slices.Contains(names(w.mons), "HEADLESS-5") {
+		t.Errorf("stopped: %v", names(w.mons))
+	}
+}
+
+// Hyprland made the monitor and stopped answering before its name was known: the next command
+// finds TV by itself, and of one that an older Hyprland named it says what it may be.
+func TestAMonitorWhoseNameIsntKnown(t *testing.T) {
+	const stray = "tv-screen: the monitor HEADLESS-2 may be one that beam screen asked Hyprland for; if you don't need it, " +
+		"remove it: hyprctl output remove HEADLESS-2\n"
+	for _, made := range []string{"TV", "HEADLESS-2"} {
+		for _, next := range []string{"off", "on"} {
+			w, s, out := newWorld(t)
+			w.makes = []string{made}
+			w.mons = append(w.mons, Monitor{Name: "HEADLESS-1", Scale: 1}) // the user's
+			ctx, stop := context.WithCancel(context.Background())
+			w.stopOn, w.how, w.stop = "create", "after", func() { w.mute = true; stop() }
+			again(s).Run(ctx, []string{"on"})
+			if !strings.Contains(out.String(), "couldn't remove the monitor TV (beam screen off tries again)\n") {
+				t.Errorf("%s: %s", made, out)
+			}
+			w.mute, w.stopOn, w.at, w.makes = false, "", 0, []string{"TV"}
+			out.Reset()
+			again(s).Run(context.Background(), []string{next})
+			if n := strings.Count(out.String(), stray); n != map[string]int{"TV": 0, "HEADLESS-2": 1}[made] || strings.Contains(out.String(), "HEADLESS-1") {
+				t.Errorf("%s, then %s: %s", made, next, out)
+			}
+			out.Reset()
+			again(s).Run(context.Background(), []string{"off"})
+			want := []string{"eDP-1", "HEADLESS-1"}
+			if made != "TV" {
+				want = append(want, made)
+			}
+			if !slices.Equal(names(w.mons), want) || out.String() != toldIsOff {
+				t.Errorf("%s, then %s, and off: %v: %s", made, next, names(w.mons), out)
+			}
+		}
+	}
+}
+
+// The monitor to mirror is never Beam's own, also when a look at them gets no answer.
+func TestMirrorWhenALookFails(t *testing.T) {
+	for at := 1; ; at++ {
+		w, s, out := newWorld(t)
+		again(s).Run(context.Background(), []string{"on"})
+		w.mons[0].Focused, w.mons[1].Focused = false, true
+		w.looks, w.blind = 0, at
+		code := again(s).Run(context.Background(), []string{"mirror"})
+		if w.looks < at {
+			break
+		}
+		if code == 0 && !strings.Contains(w.conf, "output_name = eDP-1\n") {
+			t.Errorf("look %d: %s\n%s", at, out, w.conf)
+		}
+	}
+}
+
+// The settings are nobody else's before anything is written: a pipe holds the writer until it's read.
+func TestThePrivateSettings(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "conf")
+	if err := syscall.Mkfifo(path, 0o644); err != nil {
+		t.Skip(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- writePrivate(path, []byte("x")) }()
+	private := false
+	for end := time.Now().Add(5 * time.Second); !private && time.Now().Before(end); time.Sleep(time.Millisecond) {
+		st, err := os.Stat(path)
+		private = err == nil && st.Mode().Perm() == 0o600
+	}
+	if text, err := os.ReadFile(path); !private || string(text) != "x" || err != nil || <-done != nil {
+		t.Errorf("private first: %v; %q, %v", private, text, err)
+	}
+}
+
+// Where the sound was stays noted while the sound server doesn't run, and that's said.
+func TestTheSoundServerIsGone(t *testing.T) {
+	const told = "tv-screen: couldn't put back the sound: no answer in time (beam screen off tries again)\n"
+	for _, how := range []string{"off", "a failed on"} {
+		w, s, out := newWorld(t)
+		w.def = "hdmi" // not the first, which off would take without a note
+		if how == "off" {
+			again(s).Run(context.Background(), []string{"on"})
+			out.Reset()
+			w.deaf = true
+			if code := again(s).Run(context.Background(), []string{"off"}); code != 0 || out.String() != told+toldIsOff {
+				t.Errorf("%s: exit %d: %s", how, code, out)
+			}
+		} else {
+			ctx, stop := context.WithCancel(context.Background())
+			w.stopOn, w.how, w.stop = "run", "after", func() { w.connect(); w.deaf = true; stop() }
+			again(s).Run(ctx, []string{"on"})
+			if strings.Count(out.String(), told) != 1 {
+				t.Errorf("%s: %s", how, out)
+			}
+		}
+		if noted(s.sinkFile()) != "hdmi" {
+			t.Errorf("%s: noted %q", how, noted(s.sinkFile()))
+		}
+		w.deaf, w.stopOn, w.at, w.def = false, "", 0, "speakers"
+		if again(s).Run(context.Background(), []string{"off"}); w.def != "hdmi" || exists(s.sinkFile()) {
+			t.Errorf("%s, then off: the sound is on %s", how, w.def)
+		}
+	}
+	// None was there from the start: nothing to say
+	w, s, out := newWorld(t)
+	w.deaf = true
+	again(s).Run(context.Background(), []string{"on"})
+	if again(s).Run(context.Background(), []string{"off"}); strings.Contains(out.String(), "sound") {
+		t.Errorf("no sound server: %s", out)
+	}
+}
+
+// Waiting for the TV ends in time also with one that stops answering meanwhile.
+func TestATVThatNeverWakes(t *testing.T) {
+	w, s, out := newWorld(t)
+	w.asleep, w.dead = true, []string{"on"}
+	one := again(s)
+	one.Pace = 0.001 // 35 s is 35 ms
+	began := time.Now()
+	if code := one.Run(context.Background(), []string{"on"}); code != 0 || !strings.Contains(out.String(), "TV didn't answer yet; trying anyway\n") {
+		t.Errorf("exit %d: %s", code, out)
+	}
+	if took := time.Since(began); took > 10*time.Second {
+		t.Errorf("it took %v", took)
+	}
+}
+
+// Moonlight that may run on behind the app from before is closed before it's opened again.
+func TestMoonlightBehindTheApp(t *testing.T) {
+	w, s, _ := newWorld(t)
+	again(s).Run(context.Background(), []string{"on"})
+	w.upset, w.dead = true, []string{"close moonlight"}
+	one := again(s)
+	one.hurry = 0.005
+	if one.Run(context.Background(), []string{"off"}); w.app != "netflix" || w.units[unit] {
+		t.Errorf("the TV shows %s, units %v", w.app, w.units)
+	}
+	w.upset, w.dead, w.steps = false, nil, nil
+	again(s).Run(context.Background(), []string{"on"})
+	if c, o := slices.Index(w.steps, "close moonlight"), slices.Index(w.steps, "open moonlight"); c < 0 || o < c {
+		t.Errorf("the next on: %v", w.steps)
+	}
+}
+
+// What the undo couldn't remove stays noted also when there was a note of one that's gone.
+func TestAStaleNoteAndAMonitorThatStays(t *testing.T) {
+	w, s, out := newWorld(t)
+	note(s.outFile(), "HEADLESS-1")
+	ctx, stop := context.WithCancel(context.Background())
+	w.stopOn, w.how, w.stop, w.stuck = "create", "after", stop, true
+	again(s).Run(ctx, []string{"on"})
+	if noted(s.outFile()) != "HEADLESS-2" {
+		t.Errorf("noted %q: %s", noted(s.outFile()), out)
+	}
+	w.stuck, w.stopOn, w.at = false, "", 0
+	if again(s).Run(context.Background(), []string{"off"}); len(w.mons) != 1 {
+		t.Errorf("then off: %v", names(w.mons))
 	}
 }
