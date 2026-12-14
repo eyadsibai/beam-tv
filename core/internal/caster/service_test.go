@@ -348,11 +348,13 @@ func TestSeveralClientsAtOnceStartOneService(t *testing.T) {
 	if n := strings.Count(h.log(), "cast daemon on :"); n != 1 {
 		t.Errorf("%d services\n%s", n, h.log())
 	}
-	// Nor is another left waiting for this one's end
+	// Nor is another left waiting for this one's end: once it's gone, none comes
+	pid := h.pid()
 	h.ok("", "quit")
+	h.until("it to end", func() bool { return syscall.Kill(pid, 0) != nil })
 	time.Sleep(500 * time.Millisecond)
-	if h.pid() != 0 {
-		t.Error("another service took over after quit")
+	if h.pid() != 0 || strings.Count(h.log(), "cast daemon on :") != 1 {
+		t.Errorf("another service took over after quit\n%s", h.log())
 	}
 }
 
