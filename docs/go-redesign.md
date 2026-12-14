@@ -364,6 +364,7 @@ Removed at once, not kept as aliases (decided: Beam is early, few users depend o
   - the error when there's no session bus at all is in Go's words (`beam mpris: <why>`, exit 1, as before);
   - `BEAM_MPRIS_FAKE_TV`, which tests used to stand in for `beam tv status`, is gone: the tests run the real `beam` against a simulated TV;
   - without `beam-core`, `beam mpris` says that it needs it, as `beam adapters` does.
+  - what it runs (`beam tv …`, `beam vol`, `cast`) runs with `BEAM_NO_CORE` empty: a `BEAM_NO_CORE=1` given to `beam mpris` doesn't reach them, where `mpris.py` passed it on;
   - `beam doctor` no longer asks about uv, and doesn't count `beam mpris` among what needs Python.
 
 Each step is a PR. Main keeps working throughout, because the Python `beam` handles whatever Go doesn't do yet.
