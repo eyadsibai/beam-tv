@@ -224,7 +224,13 @@ func (s *Screen) openMoonlight(ctx context.Context) error {
 		s.say("Moonlight opened on the TV; pair it once (beam screen pair) and it will connect by itself after that")
 		return nil
 	}
+	up, stops := true, 0 // how often it was seen to stop
 	for range 40 {
+		if on := s.running(ctx); on != up {
+			if up = on; !on {
+				stops++
+			}
+		}
 		if s.connected(ctx) {
 			s.say("streaming to the TV")
 			return nil
@@ -236,10 +242,16 @@ func (s *Screen) openMoonlight(ctx context.Context) error {
 			return err
 		}
 	}
-	if s.running(ctx) {
+	if ctx.Err() == nil && (stops > 1 || !s.running(ctx)) {
+		failed := "Sunshine keeps stopping"
+		if busy := s.Sun.Busy(ctx, s.port()); busy != "" {
+			failed += ": " + busy
+		}
+		_, err := s.endIf(ctx, failed, func(ctx context.Context) bool { return !s.connected(ctx) })
+		return err
+	}
+	if ctx.Err() == nil {
 		s.say("Moonlight opened on the TV but hasn't connected yet; if it shows Offline, check the firewall (beam firewall)")
-	} else if ctx.Err() == nil {
-		s.warn("Sunshine keeps stopping, and systemd starts it again (see: journalctl --user -u tv-sunshine)")
 	}
 	return ctx.Err()
 }

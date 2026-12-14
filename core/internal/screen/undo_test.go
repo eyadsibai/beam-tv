@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net"
 	"os"
 	"path/filepath"
 	"slices"
@@ -58,6 +59,8 @@ type world struct {
 	byHand  bool   // Moonlight opens, and the user is to pick the computer
 
 	makes  []string // what's there once a monitor is asked for (nil: HEADLESS-2, as an older Hyprland does)
+	busy   int      // how many looks find a port of Sunshine's in use
+	bases  []int    // the ports asked about
 	deaf   bool     // the sound server doesn't run
 	asleep bool     // the TV is, and it never answers once it was woken
 }
@@ -234,6 +237,14 @@ func (w sunshine) Run(ctx context.Context, name, conf string) error {
 		return errors.New("it won't")
 	}
 	return nil
+}
+func (w sunshine) Busy(_ context.Context, base int) string {
+	w.bases = append(w.bases, base)
+	if w.busy == 0 {
+		return ""
+	}
+	w.busy--
+	return "port 47990, which Sunshine needs, is in use by a browser"
 }
 func (w sunshine) Listening(ctx context.Context) bool {
 	w.ask()
@@ -916,8 +927,10 @@ func TestWhileMoonlightOpens(t *testing.T) {
 	}{
 		{"ended", func(w *world, s *Screen) { delete(w.units, unit) }, 1, "tv-screen: Sunshine stopped by itself " +
 			"(see: journalctl --user -u tv-sunshine); putting back the sound, the monitors and your own Sunshine\n", "netflix"},
-		{"starts again and again", func(w *world, s *Screen) { w.units[unit] = false }, 0, "tv-screen: Sunshine keeps stopping, " +
-			"and systemd starts it again (see: journalctl --user -u tv-sunshine)\n", "moonlight"},
+		{"starts again and again", func(w *world, s *Screen) { w.units[unit] = false }, 1, "tv-screen: Sunshine keeps stopping " +
+			"(see: journalctl --user -u tv-sunshine); putting back the sound, the monitors and your own Sunshine\n", "netflix"},
+		{"starts again and again, for a port", func(w *world, s *Screen) { w.units[unit], w.busy = false, 1 }, 1, "tv-screen: Sunshine keeps " +
+			"stopping: port 47990, which Sunshine needs, is in use by a browser (see: journalctl --user -u tv-sunshine); putting back", "netflix"},
 	} {
 		for _, first := range []string{"", "mirror"} { // the same when switching
 			w, s, out := newWorld(t)
@@ -931,18 +944,73 @@ func TestWhileMoonlightOpens(t *testing.T) {
 				t.Errorf("%s: exit %d, the TV shows %s: %s", c.name, code, w.app, out)
 			}
 			clean, cs, _ := newWorld(t)
-			if c.app == "moonlight" {
-				if w.units[unit] = true; len(w.mons) != 2 {
-					t.Errorf("%s: %v", c.name, w.mons)
-				}
-				continue
-			}
 			os.Remove(s.confFile())
 			w.streams = clean.streams
 			if got, want := look(w, s), look(clean, cs); got != want {
 				t.Errorf("%s:\n%s\n--- want\n%s", c.name, got, want)
 			}
 		}
+	}
+}
+
+// A port that's in use stops it before Sunshine starts, which would only crash; one let go
+// in time doesn't.
+func TestAPortInUse(t *testing.T) {
+	const why = "tv-screen: port 47990, which Sunshine needs, is in use by a browser; close it, or try again in a minute\n"
+	w, s, out := newWorld(t)
+	before := look(w, s)
+	w.busy = 100
+	code := again(s).Run(context.Background(), []string{"on"})
+	if got := look(w, s); code != 1 || !strings.HasPrefix(out.String(), why) || slices.Contains(w.steps, "run") || w.app != "netflix" {
+		t.Errorf("exit %d, %v: %s\n%s\n--- before\n%s", code, w.steps, out, got, before)
+	} else if len(w.mons) != 1 || !w.units[usersOwn] {
+		t.Errorf("not put back: %v %v", w.mons, w.units)
+	}
+
+	w.busy, w.bases = 2, nil
+	os.WriteFile(s.sunDir()+"/sunshine.conf", []byte("port = 50000\n"), 0o600)
+	if code := again(s).Run(context.Background(), []string{"on"}); code != 0 || w.busy != 0 || w.bases[0] != 50000 {
+		t.Errorf("let go in time: exit %d, asked about %v: %s", code, w.bases, out)
+	}
+}
+
+// What ss lists counts only when the port can't be had.
+func TestBusy(t *testing.T) {
+	l, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	c, err := net.Dial("tcp4", l.Addr().String()) // a program's connection out, on a port it was given
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	port := c.LocalAddr().(*net.TCPAddr).Port
+	said := func(ss string) string {
+		dir := t.TempDir()
+		if err := os.WriteFile(dir+"/ss", []byte("#!/bin/sh\n"+ss+"\n"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("PATH", dir)
+		return SunshineUnit{}.Busy(context.Background(), port)
+	}
+	only := `[ "$2" = "sport = :` + strconv.Itoa(port) + `" ] && echo `
+	for ss, want := range map[string]string{
+		only + `'ESTAB 0 0 127.0.0.1:1 127.0.0.1:2 users:(("fire fox",pid=7,fd=4),("other",pid=8,fd=4))'`: "fire fox",
+		only + `'ESTAB 0 0 127.0.0.1:1 127.0.0.1:2'`:                                                      "another program", // someone else's
+	} {
+		if got := said(ss); got != "port "+strconv.Itoa(port)+", which Sunshine needs, is in use by "+want {
+			t.Errorf("says %q, want %s", got, want)
+		}
+	}
+	if got := said("true"); got != "" {
+		t.Errorf("nothing is listed: %q", got)
+	}
+	c.Close()
+	l.Close()
+	if got := said(only + "TIME-WAIT"); got != "" {
+		t.Errorf("one that has ended: %q", got)
 	}
 }
 
