@@ -2,19 +2,25 @@ package cli
 
 import (
 	"context"
+	"crypto/x509"
+	"encoding/pem"
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"os/exec"
 	"regexp"
 	"runtime"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
 
+	"github.com/eyadsibai/beam-tv/core/internal/drivers/androidtv/remotev2"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/discover"
+	"github.com/eyadsibai/beam-tv/core/internal/sim/atvremote"
 )
 
 // setupBox is a home with conf for its config, a network with only these devices, and none of
@@ -95,6 +101,64 @@ func TestSetupOfOneThatDoesntAnswer(t *testing.T) {
 				t.Errorf("%s: exit %d, %q\n%s", kind, code, got, errs)
 			}
 		}
+	}
+}
+
+// A paired Android TV that takes longer to answer than beam status gives it isn't asked to pair.
+func TestSetupOfASlowAndroidTV(t *testing.T) {
+	cert, key, err := remotev2.MakeIdentity("Beam")
+	if err != nil {
+		t.Fatal(err)
+	}
+	block, _ := pem.Decode(cert)
+	known, err := x509.ParseCertificate(block.Bytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tv, err := atvremote.Start(atvremote.Options{Paired: []*x509.Certificate{known}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tv.Close()
+	// What's between them holds the first connection for longer than that
+	slow, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer slow.Close()
+	go func() {
+		for wait := 4500 * time.Millisecond; ; wait = 0 {
+			in, err := slow.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer in.Close()
+				time.Sleep(wait)
+				out, err := net.Dial("tcp", net.JoinHostPort(tv.Host(), strconv.Itoa(tv.APIPort())))
+				if err != nil {
+					return
+				}
+				defer out.Close()
+				go io.Copy(out, in)
+				io.Copy(in, out)
+			}()
+		}
+	}()
+	conf := fmt.Sprintf("BEAM_TV=den\nBEAM_TV_den='androidtv 127.0.0.1 api_port=%d pair_port=%d mac=%s'\n",
+		slow.Addr().(*net.TCPAddr).Port, tv.PairPort(), tv.MAC())
+	setupBox(t, conf, discover.Device{IP: "127.0.0.1", Kind: "androidtv", Name: "TV"})
+	if err := os.MkdirAll(config.KeysDir(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for name, data := range map[string][]byte{"androidtv-cert.pem": cert, "androidtv-key.pem": key} {
+		if err := os.WriteFile(config.SecretFile(name), data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	code, _, errs, _, _ := runBeam(t, "setup")
+	if got := configNow(t); code != 0 || got != conf || strings.Contains(errs, "pairing") || tv.State().PairConnections != 0 {
+		t.Errorf("exit %d, %d pairings\n%s\n%s", code, tv.State().PairConnections, errs, got)
 	}
 }
 

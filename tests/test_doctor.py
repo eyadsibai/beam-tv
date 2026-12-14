@@ -92,7 +92,7 @@ class DoctorTests(unittest.TestCase):
         self.assertEqual(flagged, {"tv-off.service runs lgtv", "old.service runs lgtv", "bare.service runs lgtv"})
         c = self.checks()[("tools", "old.service runs lgtv")]
         self.assertEqual(c["status"], doctor.WARN)
-        self.assertIn("beam tv <command>", c["detail"])
+        self.assertIn("beam -t <name> tv <command>", c["detail"])
         self.assertIn("systemctl --user daemon-reload", c["fix"])
 
     def test_a_user_unit_that_still_runs_androidtv(self):
@@ -106,11 +106,12 @@ class DoctorTests(unittest.TestCase):
         flagged = {t for g, t in self.checks() if t.endswith((" runs androidtv", " runs lgtv"))}
         self.assertEqual(flagged, {"bed.service runs androidtv", "both.service runs androidtv", "both.service runs lgtv"})
         c = self.checks()[("tools", "bed.service runs androidtv")]
-        self.assertEqual((c["status"], c["detail"]), (doctor.WARN, "androidtv is gone: an Android TV's commands are beam tv <command>"))
+        self.assertEqual((c["status"], c["detail"]),
+                         (doctor.WARN, "androidtv is gone: an Android TV's commands are beam -t <name> tv <command>"))
         self.assertIn("systemctl --user daemon-reload", c["fix"])
         for tool, advice in doctor.REMOVED_TOOLS.items():
             self.assertEqual(doctor.unit_runs(f"[Service]\nExecStart=/usr/bin/{tool} off\n"), [tool])
-            self.assertIn("beam tv <command>", advice)
+            self.assertIn("beam -t <name> tv <command>", advice)
 
     def test_a_user_unit_that_still_runs_samsungtv(self):
         self.write()
@@ -122,11 +123,12 @@ class DoctorTests(unittest.TestCase):
         flagged = {t for g, t in self.checks() if t.endswith((" runs samsungtv", " runs lgtv"))}
         self.assertEqual(flagged, {"bed.service runs samsungtv", "both.service runs samsungtv", "both.service runs lgtv"})
         c = self.checks()[("tools", "bed.service runs samsungtv")]
-        self.assertEqual((c["status"], c["detail"]), (doctor.WARN, "samsungtv is gone: a Samsung TV's commands are beam tv <command>"))
+        self.assertEqual((c["status"], c["detail"]),
+                         (doctor.WARN, "samsungtv is gone: a Samsung TV's commands are beam -t <name> tv <command>"))
         self.assertIn("systemctl --user daemon-reload", c["fix"])
         for tool, advice in doctor.REMOVED_TOOLS.items():
             self.assertEqual(doctor.unit_runs(f"[Service]\nExecStart=/usr/bin/{tool} off\n"), [tool])
-            self.assertIn("beam tv <command>", advice)
+            self.assertIn("beam -t <name> tv <command>", advice)
 
     def test_a_user_unit_that_still_runs_cectv(self):
         self.write()
@@ -150,6 +152,15 @@ class DoctorTests(unittest.TestCase):
         self.assertEqual(c["status"], doctor.WARN)
         self.assertIn(str(drop_in / "override.conf"), c["fix"])
         self.assertFalse([t for _, t in self.checks() if t.endswith(" runs lgtv")])
+
+    def test_a_drop_in_for_every_service(self):
+        self.write()
+        drop_in = self.conf.parent / "systemd" / "user" / "service.d"
+        drop_in.mkdir(parents=True)
+        (drop_in / "tv.conf").write_text("[Service]\nExecStartPre=-cectv on\n")
+        c = self.checks()[("tools", "service.d/tv.conf runs cectv")]
+        self.assertEqual(c["status"], doctor.WARN)
+        self.assertIn(str(drop_in / "tv.conf"), c["fix"])
 
     def test_a_unit_that_runs_several_of_them(self):
         for text in ("ExecStart=sh -c 'lgtv off; cectv off; lgtv off'", "ExecStart=lgtv off ; cectv off",

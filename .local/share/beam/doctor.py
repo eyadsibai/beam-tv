@@ -623,10 +623,10 @@ def _split(words, ends):
 
 # The commands Beam no longer has, and what does their work now
 REMOVED_TOOLS = {
-    "lgtv": "an LG TV's commands are beam tv <command> (and lgtv devmode is beam devmode)",
-    "samsungtv": "a Samsung TV's commands are beam tv <command>",
-    "androidtv": "an Android TV's commands are beam tv <command>",
-    "cectv": "an HDMI-CEC TV's commands are beam tv <command> (and cectv find is beam adapters)",
+    "lgtv": "an LG TV's commands are beam -t <name> tv <command> (and lgtv devmode is beam devmode)",
+    "samsungtv": "a Samsung TV's commands are beam -t <name> tv <command>",
+    "androidtv": "an Android TV's commands are beam -t <name> tv <command>",
+    "cectv": "an HDMI-CEC TV's commands are beam -t <name> tv <command> (and cectv find is beam adapters)",
 }
 
 
@@ -668,8 +668,8 @@ def check_old_units(r):
     """systemd user units of the user's own that still run a tool that's gone (REMOVED_TOOLS):
     each fails every time it runs, and each tool gets a line. Said only when there's one."""
     base = pathlib.Path(os.environ.get("XDG_CONFIG_HOME") or pathlib.Path.home() / ".config") / "systemd" / "user"
-    # (and the drop-ins systemctl --user edit makes: name.service.d/override.conf)
-    units = [*base.glob("*.service"), *base.glob("*.service.d/*.conf")] if base.is_dir() else []
+    # (and the drop-ins: systemctl --user edit's name.service.d/override.conf, and service.d's, for every service)
+    units = [f for what in ("*.service", "*.service.d/*.conf", "service.d/*.conf") for f in base.glob(what)] if base.is_dir() else []
     for unit in sorted(units):
         try:
             text = unit.read_text(encoding="utf-8", errors="replace")
