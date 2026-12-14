@@ -23,7 +23,7 @@ The site is dark only. The idea needs a dark room, so there is no light theme, a
 
 ## Colour
 
-The tokens are CSS custom properties at the top of `site/index.html`. The same hex values are written into `assets/logo.svg`, `assets/social.svg` and the README's badge links, because those can't read CSS. Change a value in all four places.
+The tokens are CSS custom properties at the top of `site/index.html`. The same hex values are written into the colour SVGs in `assets/` and the README's badge links, because those can't read CSS. Update every use of a colour together.
 
 ### The room: backgrounds and lines
 
@@ -163,16 +163,20 @@ There are no shadows and no glows (rule 3), so there are no tokens for them.
 
 ## The logo
 
-![The logo at 128, 32 and 16px, on a white page and on GitHub's dark page](design/logo-sizes.png)
+![Beam on white and dark backgrounds, including the favicon at actual size and enlarged five times, both one-colour marks and the wordmark](design/logo-sizes.png)
 
-Flat shapes on a dark tile: a dot (the source, you), a wedge (the beam) and a TV with a lit screen. The beam's two edges touch the screen's top-left and bottom-right corners, so it reads as light spreading to fill the screen. The opening of the website is the same drawing at full size: the terminal, the beam, the TV.
+A cream dot sends a wedge of amber light to the TV. A narrow gap around the dot keeps it distinct from the light. The website draws the same thing at room size, with the terminal underneath the dot.
 
-- It is drawn on a 512 grid. The tile is `--wall`, the dot `--ink`, the beam `--beam`, the screen `--beam-hi`, the TV's bezel and stand `--line-2`, and `--overprint` where the beam crosses them. Each is one flat fill.
-- The tile is part of the logo. It gives the mark its dark room, which is what lets one file work on a white page and on a dark one. Don't place the mark on a light background without it. On a background that is already `--room` or `--wall`, as on the social card, the tile can go.
-- It has two levels of detail. The dot, the wedge and the screen carry it at 16px. The bezel, the stand and the power light are finer than a pixel there and fade out; from about 64px they make the screen a TV. Check both when you change it, and add nothing finer: no outline, no laptop, no picture on the screen.
-- Don't recolour it, and don't shade it.
+| Where | Artwork | How to use it |
+|---|---|---|
+| README, site header and Mac app | [Full logo](../assets/logo.svg) | Keep the dark tile on light and dark pages. The README uses 112px and the site header uses 32px. |
+| Browser tab | [Favicon](../assets/favicon.svg) | Drawn on a 16px grid. At 16px and 32px the screen, light and dot carry the shape. The bezel, stand and power light would crowd it. |
+| Website and social card | [Wordmark](../assets/wordmark.svg) | The sloping middle stroke of the B follows the beam. Use the cream letters on a dark background. In the header, leave 8px between the logo and the 56px wordmark. Give the link one accessible name with `alt="Beam"` on the wordmark and `alt=""` on the logo. |
+| One-colour print or template icons | [Black](../assets/logo-black.svg) or [white](../assets/logo-white.svg) | Use black on light, white on dark. The gaps are transparent so the screen and light stay separate in one ink. |
 
-Two files are rendered from it. Make them again after changing `assets/logo.svg`:
+The full logo uses a 512-unit grid. The tile is `--wall`, the dot `--ink`, the beam `--beam` and the screen `--beam-hi`. The bezel and stand use `--line-2` and turn `--overprint` where the light crosses them. Keep each fill flat.
+
+The social card has its own copy of the logo and wordmark in [social.svg](../assets/social.svg) so it renders on its own. Keep those shapes and the headline underline in sync with the site. On the card the room replaces the tile, so use `--room` for the gap around the dot. After changing the artwork, regenerate the card and the Mac icon.
 
 ```sh
 # the social card: GitHub's preview and the site's og:image (the text needs JetBrains Mono installed)
@@ -180,10 +184,8 @@ rsvg-convert -w 1280 -h 640 assets/social.svg -o assets/social.png
 
 # the Mac app's icon: the logo at 824px, centred on a clear 1024px square
 rsvg-convert -w 824 -h 824 assets/logo.svg -o /tmp/logo-824.png
-magick -size 1024x1024 xc:none /tmp/logo-824.png -geometry +100+100 -composite macos/AppIcon.png
+magick -size 1024x1024 xc:none /tmp/logo-824.png -geometry +100+100 -composite -strip macos/AppIcon.png
 ```
-
-`assets/social.svg` holds its own copy of the mark's shapes and of the headline's underline, so change them there too, before rendering it.
 
 ## The README
 
@@ -201,10 +203,12 @@ The site is `site/index.html` with `assets/` beside it, which is how [the Pages 
 out=$(mktemp -d) && cp -R site/. "$out/" && cp -R assets "$out/assets" && xdg-open "$out/index.html"   # `open` on a Mac
 ```
 
-Look at it at 1440px and at 390px wide, step through the five commands in the opening, and turn on "reduce motion" once. In the table, look down each column for a ragged left edge and along each row for a word that sits higher or lower than its neighbours. Search the file for `gradient`, `shadow` and `blur`: the only match should be the comment at the top that states the rule. For the logo, render it at 16, 32 and 128px on white and on `#0d1117`:
+Look at it at 1440px and at 390px wide, step through the five commands in the opening, and turn on "reduce motion" once. In the table, look down each column for a ragged left edge and along each row for a word that sits higher or lower than its neighbours. Search the file for `gradient`, `shadow` and `blur`: the only match should be the comment at the top that states the rule. Check the artwork on white and on `#0d1117`. Refresh `docs/design/logo-sizes.png` when it changes. Enlarge the 16px favicon with nearest-neighbour sampling to see the actual pixels.
 
 ```sh
-for s in 16 32 128; do rsvg-convert -w $s -h $s assets/logo.svg -o /tmp/logo-$s.png; done
+for s in 32 128; do rsvg-convert -w "$s" assets/logo.svg -o "/tmp/logo-$s.png"; done
+for s in 16 32; do rsvg-convert -w "$s" assets/favicon.svg -o "/tmp/favicon-$s.png"; done
+magick /tmp/favicon-16.png -sample 500% /tmp/favicon-detail.png
 ```
 
 The site stays one HTML file with no build step, no web fonts and no requests to other hosts.
