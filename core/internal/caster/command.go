@@ -1,6 +1,7 @@
 package caster
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha1"
 	_ "embed"
@@ -214,10 +215,10 @@ func (c *command) parse(cmd string, args []string) ([]any, *py.Object, error) {
 	}
 	if slices.Contains([]string{"play", "add", "resume", "toggle", "next", "prev", "jump", "restart"}, cmd) && !opts.Has("group") {
 		// The service may be casting to another TV: this command means this one (beam -t sets BEAM_TV)
-		name, host := tvTarget()
-		if tv := os.Getenv("BEAM_TV"); host == "" && tv != "" {
+		name, host, err := tvTarget()
+		if tv := os.Getenv("BEAM_TV"); err != nil && tv != "" {
 			// With no address it would play on whichever TV the service has now
-			return nil, nil, fmt.Errorf("can't find the address of the TV %s; is it on? (`beam tvs` lists them)", py.Repr(tv))
+			return nil, nil, fmt.Errorf("can't find the address of the TV %s%w", py.Repr(tv), err)
 		}
 		opts.Set("host", host).Set("tv", name)
 		if c.via(name) == "chromecast" {
@@ -373,15 +374,42 @@ func (c *command) expand(targets []string, piped int, folder, library bool) (src
 
 func exists(path string) bool { _, err := os.Stat(path); return err == nil }
 
+// noTV is why a TV's address can't be told, to say after "can't find ... TV".
+type noTV string
+
+// Error has beam's own words, which say what to do (what to install, or to set up).
+func (e noTV) Error() string {
+	if e == "" {
+		return "; is it on? (`beam tvs` lists them)"
+	}
+	return ": " + string(e)
+}
+
 // tvTarget is the TV this command means, by its name, and its address. They're settled
 // together, so that a later `beam use` can't change which TV this one wakes.
-func tvTarget() (name, host string) {
+func tvTarget() (name, host string, err error) {
 	name = os.Getenv("BEAM_TV") // a name that isn't set up: beam says so when it's used
 	if tv := tvLine(""); tv != nil {
 		name = tv.Value("name")
 	}
+	host, err = tvHost(name)
+	return name, host, err
+}
+
+// tvHost is a TV's address: a Cast device's and an Android TV's is in its line, as nothing
+// looks for one; `beam tv host` tells any other's. An error is a noTV.
+func tvHost(name string) (string, error) {
 	if host := os.Getenv("CAST_HOST"); host != "" {
-		return name, host
+		return host, nil
+	}
+	if tv := tvLine(name); tv != nil {
+		kind := tv.Value("kind")
+		if host := os.Getenv("ANDROIDTV_HOST"); kind == "androidtv" && host != "" {
+			return host, nil
+		}
+		if host := tv.Value("host"); (kind == "chromecast" || kind == "androidtv") && host != "" {
+			return host, nil
+		}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
@@ -390,11 +418,34 @@ func tvTarget() (name, host string) {
 	if name != "" {
 		cmd.Env = append(os.Environ(), "BEAM_TV="+name)
 	}
-	out, _ := cmd.Output()
+	var said bytes.Buffer
+	cmd.Stderr = &said
+	out, err := cmd.Output()
 	if ctx.Err() != nil {
-		return name, ""
+		return "", noTV("beam tv host took more than 15 s")
 	}
-	return name, py.Strip(string(out))
+	if cmd.Process == nil {
+		why := err.Error()
+		var errno syscall.Errno
+		if errors.Is(err, exec.ErrNotFound) {
+			errno = syscall.ENOENT
+		}
+		if errno != 0 || errors.As(err, &errno) {
+			why = py.Strerror(errno)
+		}
+		return "", noTV("can't run beam (" + why + ")")
+	}
+	if host := py.Strip(string(out)); host != "" {
+		return host, nil
+	}
+	var lines []string
+	for _, l := range strings.Split(said.String(), "\n") {
+		if py.Strip(l) != "" {
+			lines = append(lines, strings.TrimPrefix(l, "beam: "))
+		}
+	}
+	why := []rune(strings.Join(lines, "; "))
+	return "", noTV(why[:min(len(why), 800)])
 }
 
 // tvLine is a TV's line in the settings, or the current TV's; nil when there's none.

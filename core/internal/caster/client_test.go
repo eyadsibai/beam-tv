@@ -313,7 +313,9 @@ func TestOnlyAddGoesOn(t *testing.T) {
 		c = h.client(io.Discard)
 		var new *fake
 		c.start = func(*os.File) *exec.Cmd {
-			new = h.fake(func(string) string { return `{"ok": true}` + "\n" })
+			new = h.fake(func(string) string {
+				return py.Dumps(py.NewObject().Set("ok", true).Set("build", c.self.Build).Set("script", c.self.Script), true) + "\n"
+			})
 			return exec.Command("true")
 		}
 		if _, err := c.send(was.cmd, []any{"/v/b.mp4"}, nil, nil); err != nil || new == nil {

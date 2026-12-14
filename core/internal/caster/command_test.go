@@ -132,8 +132,8 @@ func TestWhatIsAskedOfTheService(t *testing.T) {
 		{"play library:jelly:1 --folder", "", "", `"library:jelly:1", "library:jelly:2"`,
 			opts(`"start": 0, "titles": {"library:jelly:1": "One", "library:jelly:2": "Two"}, ` + to)},
 		{"add 1 --library", "", "", `"library:jelly:1"`, opts(`"start": 0, "titles": {"library:jelly:1": "One"}, ` + to)},
-		{"play a.mp4", "", "BEAM_TV=kitchen", path("a.mp4"), opts(`"start": 0, "host": "192.0.2.7", "tv": "kitchen", "via": "chromecast"`)},
-		{"next", "", "BEAM_TV=kitchen", "", `{"host": "192.0.2.7", "tv": "kitchen", "via": "chromecast"}`},
+		{"play a.mp4", "", "BEAM_TV=kitchen", path("a.mp4"), opts(`"start": 0, "host": "192.0.2.8", "tv": "kitchen", "via": "chromecast"`)},
+		{"next", "", "BEAM_TV=kitchen", "", `{"host": "192.0.2.8", "tv": "kitchen", "via": "chromecast"}`},
 		{"resume", "", "CAST_HOST=192.0.2.99", "", `{"host": "192.0.2.99", "tv": "living"}`},
 		{"jump 2", "", "", `"2"`, `{` + to + `}`},
 		{"seek +30", "", "", `"+30"`, `{}`},
@@ -181,6 +181,45 @@ func TestWhatIsAskedOfTheService(t *testing.T) {
 	}
 	if _, _, err := (&command{}).parse("play", []string{"library:jelly:1"}); err == nil || err.Error() != "this cast can't play from a media library" {
 		t.Error(err)
+	}
+}
+
+// TestWhereTheTVIs: what each kind of TV's address is taken from, and why there's none.
+func TestWhereTheTVIs(t *testing.T) {
+	h := newHome(t)
+	for _, e := range h.env {
+		k, v, _ := strings.Cut(e, "=")
+		t.Setenv(k, v)
+	}
+	h.write("config/beam/config", "BEAM_TV_living=\"dlna 192.0.2.7\"\nBEAM_TV_den=\"androidtv 192.0.2.9\"\nBEAM_TV_nest=chromecast\n", 0o600)
+	const no = "can't find the address of the TV "
+	for _, c := range []struct{ beam, tv, env, host, err string }{
+		{"echo 192.0.2.50", "living", "", "192.0.2.50", ""},
+		{"exit 1", "den", "", "192.0.2.9", ""}, // its line's: beam isn't asked
+		{"exit 1", "den", "ANDROIDTV_HOST=192.0.2.60", "192.0.2.60", ""},
+		{"echo 192.0.2.50", "living", "ANDROIDTV_HOST=192.0.2.60", "192.0.2.50", ""},
+		{"exit 1", "den", "CAST_HOST=192.0.2.70", "192.0.2.70", ""},
+		{"exit 1", "nest", "", "", no + "'nest'; is it on? (`beam tvs` lists them)"},
+		{"echo 'beam: no beam-core' >&2; echo >&2; echo 'beam: get Go' >&2; exit 1", "living", "", "", no + "'living': no beam-core; get Go"},
+		{"", "living", "", "", no + "'living': can't run beam (No such file or directory)"},
+		{"exit 1", "", "", "", ""}, // whichever the service has
+	} {
+		path := h.path("bin")
+		if h.write("bin/beam", "#!/bin/sh\n"+c.beam+"\n", 0o755); c.beam == "" {
+			path = h.path("nothing here")
+		}
+		t.Setenv("PATH", path)
+		for _, k := range []string{"CAST_HOST", "ANDROIDTV_HOST"} {
+			t.Setenv(k, "")
+		}
+		t.Setenv("BEAM_TV", c.tv)
+		if k, v, ok := strings.Cut(c.env, "="); ok {
+			t.Setenv(k, v)
+		}
+		_, opts, err := (&command{stderr: &bytes.Buffer{}}).parse("next", nil)
+		if err == nil && (c.err != "" || text(opts.Get("host")) != c.host) || err != nil && err.Error() != c.err {
+			t.Errorf("%+v: %s, %v", c, text(opts.Get("host")), err)
+		}
 	}
 }
 
