@@ -421,6 +421,21 @@ func TestASpeakersPort(t *testing.T) {
 	}
 }
 
+// A speaker of a kind Beam doesn't know isn't asked, even with a port=.
+func TestAnUnknownSpeakerIsntAsked(t *testing.T) {
+	l := newLab(t, "BEAM_SPEAKER_bad=\"bose 192.0.2.7 port=7000\"\n")
+	l.open["192.0.2.7:7000"] = true
+	if c := l.check("config", "speaker bad"); c.Status != Fail || c.Detail != "unknown kind 'bose'" {
+		t.Errorf("%+v", c)
+	}
+	if c := l.check("speaker bad", "answers"); c != (Check{}) {
+		t.Errorf("%+v", c)
+	}
+	if len(l.tried) > 0 {
+		t.Errorf("knocked on %v", l.tried)
+	}
+}
+
 func TestDevMode(t *testing.T) {
 	l := newLab(t, "BEAM_TV_tv=\"lg 192.0.2.10\"\n")
 	l.tools["sunshine"], l.tools["hyprctl"] = true, true

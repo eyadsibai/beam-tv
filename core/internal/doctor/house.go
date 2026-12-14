@@ -78,8 +78,12 @@ func portsOf(tv *config.Dict) (ports []int, ok bool) {
 // speakerPort is the port to ask a speaker on: its port=, else its kind's. 0 when port= isn't
 // one (as the speakers' drivers read it) or the kind is unknown: checkConfig says which.
 func speakerPort(sp *config.Dict) int {
+	def, known := speakerPorts[sp.Value("kind")]
+	if !known {
+		return 0
+	}
 	c := device.SpeakerConfig{Fields: map[string]string{"port": sp.Value("port")}}
-	p, _ := speakerutil.Port(c, speakerPorts[sp.Value("kind")])
+	p, _ := speakerutil.Port(c, def)
 	return p
 }
 
