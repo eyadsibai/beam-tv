@@ -838,8 +838,8 @@ func TestALibrarysVideo(t *testing.T) {
 	k.library, k.prep.library = s, s
 	src := LibraryPrefix + "films/1"
 	tv := k.plays(on("192.0.2.1"), src)
-	if s.server != "one" || k.current().Title != "A film" || k.at != 120 && k.resumed != 120 || tv.last.subs == "" {
-		t.Error(s.server, k.current(), k.at, tv.last)
+	if s.server != "one" || k.current().Title != "A film" || k.at != 120 || k.resumed != 120 || tv.last.subs == "" {
+		t.Error(s.server, k.current(), k.at, k.resumed, tv.last)
 	}
 	// Where it was stopped here counts for more, and from the start means it
 	k.do("stop", nil)
