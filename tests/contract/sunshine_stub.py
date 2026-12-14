@@ -7,6 +7,7 @@ import http.server
 import json
 import os
 import pathlib
+import random
 import shutil
 import socket
 import ssl
@@ -25,6 +26,19 @@ def make_cert(folder, name):
                     "-subj", "/CN=Sunshine Gamestream Host", "-keyout", str(key), "-out", str(cert)],
                    check=True, capture_output=True, timeout=60)
     return cert, key
+
+
+def free_base():
+    """A `port` for sunshine.conf whose four ports are free. Below those the system gives to
+    connections out: one of a test's own could take a port that beam screen checks for."""
+    for base in random.sample(range(20000, 30000), 100):
+        try:
+            for off in (-5, 0, 1, 21):
+                socket.create_server(("", base + off)).close()
+            return base
+        except OSError:
+            pass
+    raise RuntimeError("no four free ports for Sunshine")
 
 
 class Sunshine:
@@ -96,8 +110,7 @@ class Sunshine:
 
         self.tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         self.tls.load_cert_chain(cert, key)
-        with socket.create_server(("127.0.0.1", 0)) as free:
-            self.port = free.getsockname()[1]
+        self.port = free_base() + 1   # its web pages' (sunshine.conf's port is one less)
         self.start = lambda: Server(("127.0.0.1", self.port), Handler)
         self.over = threading.Event()
         self.thread = threading.Thread(target=self.follow, args=(runs,), daemon=True)
