@@ -1,0 +1,1024 @@
+package caster
+
+import (
+	"bytes"
+	"compress/gzip"
+	"context"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/pem"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/netip"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+// What a link's server can't have Beam fetch: anything on this computer or the home network,
+// unless the link itself is there.
+
+var homeForms = []string{
+	"127.0.0.1", "127.9.9.9", "::1", "10.1.2.3", "172.16.0.1", "172.31.255.255", "192.168.1.1", "169.254.169.254", "fe80::1", "fe80::1%eth0",
+	"fd00::1", "fc00::1", "100.64.0.1", "100.100.100.200", "100.127.255.255", "0.0.0.0", "0.1.2.3", "::", "::127.0.0.1", "::192.168.1.1",
+	"224.0.0.1", "239.255.255.250", "ff02::1", "255.255.255.255", "240.0.0.1", "fec0::1", "192.0.0.1", "192.0.0.192", "198.18.0.1", "198.19.255.255",
+	"::ffff:127.0.0.1", "::ffff:192.168.1.1", "::ffff:0:192.168.1.1", "64:ff9b::127.0.0.1", "64:ff9b::c0a8:101", "64:ff9b:1::c0a8:101",
+	"2002:c0a8:101::1", "2002:7f00:1::", "2001:0:4136:e378:8000:63bf:3f57:fefe", "2001:1::1", "4000::1",
+}
+
+var webForms = []string{"93.184.216.34", "1.1.1.1", "100.63.255.255", "100.128.0.1", "172.15.0.1", "172.32.0.1", "192.0.1.1", "198.17.0.1", "198.20.0.1",
+	"223.255.255.255", "2606:4700::1111", "2a00:1450:4001::1", "::ffff:93.184.216.34", "64:ff9b::5db8:d822", "2002:5db8:d822::1"}
+
+func TestWhatIsAtHome(t *testing.T) {
+	for _, a := range homeForms {
+		if !homeAddress(netip.MustParseAddr(a)) {
+			t.Errorf("%s isn't taken for home", a)
+		}
+	}
+	for _, a := range webForms {
+		if homeAddress(netip.MustParseAddr(a)) {
+			t.Errorf("%s is taken for home", a)
+		}
+	}
+	// This computer's own, whatever they are
+	addrs, err := net.InterfaceAddrs()
+	if err != nil || len(addrs) == 0 {
+		t.Fatal(addrs, err)
+	}
+	for _, a := range addrs {
+		ip, _ := netip.AddrFromSlice(a.(*net.IPNet).IP)
+		if !homeAddress(ip) || !onOurNetwork(plain(ip)) || !onThisComputer(ip) {
+			t.Errorf("%s, this computer's own, isn't taken for home", a)
+		}
+	}
+	if onThisComputer(netip.MustParseAddr("93.184.216.34")) {
+		t.Error("a web address is taken for this computer")
+	}
+}
+
+// What a name says of itself, for a proxy to connect to.
+func TestWhatLooksAtHome(t *testing.T) {
+	for _, h := range append([]string{"localhost", "LOCALHOST.", "x.localhost", "nas", "nas.local", "nas.local.", "box.lan", "x.home.arpa", "a.internal",
+		"127.1", "2130706433", "0x7f.1", "0177.0.0.1", "127.0.0.1.", "localhoſt", "１２７.0.0.1", ""}, homeForms...) {
+		if !looksAtHome(h) {
+			t.Errorf("%q doesn't look at home", h)
+		}
+	}
+	for _, h := range append([]string{"media.example", "a.b.example.", "127.0.0.1.example", "local.example", "xn--bcher-kva.example"}, webForms...) {
+		if looksAtHome(h) {
+			t.Errorf("%q looks at home", h)
+		}
+	}
+}
+
+// atAddresses has servers at addresses of a test's choosing, each asked about as a real one's is.
+func atAddresses(t *testing.T, at map[string]string, pages map[string]func(*http.Request) *http.Response) *web {
+	t.Helper()
+	w := onWeb(t, pages)
+	w.at = at
+	return w
+}
+
+// follow asks for everything a playlist names, and what those name, and gives back what came.
+func follow(get func(method, path string, headers ...string) *httptest.ResponseRecorder, path string) (got []string) {
+	w := get("GET", path)
+	if w.Code != 200 || !strings.HasPrefix(w.Body.String(), "#EXTM3U") {
+		if w.Code != 200 {
+			return []string{strconv.Itoa(w.Code)}
+		}
+		return []string{w.Body.String()}
+	}
+	for _, at := range regexp.MustCompile(`http://127\.0\.0\.1:\d+/relay/[^"\s]+`).FindAllString(w.Body.String(), -1) {
+		got = append(got, follow(get, at)...)
+	}
+	return got
+}
+
+const hls = "application/vnd.apple.mpegurl"
+
+// Links that have to go on working, wherever they're from.
+func TestWhatIsFetched(t *testing.T) {
+	video, list := answer(200, "film", "Content-Type", "video/mp4"), func(s string) func(*http.Request) *http.Response {
+		return answer(200, "#EXTM3U\n"+s, "Content-Type", hls)
+	}
+	nas := []netip.Addr{netip.MustParseAddr("192.168.1.5")}
+	at := func() map[string]string {
+		return map[string]string{"media.example": "93.184.216.34", "cdn.example": "2606:4700::1111", "page.example": "1.1.1.1", "nas.example": "192.168.1.5"}
+	}
+	for _, c := range []struct {
+		name  string
+		media string
+		page  *Page
+		pages map[string]func(*http.Request) *http.Response
+		want  string
+	}{
+		{"a public link's public media", "https://media.example/v.mp4", &Page{URL: "https://page.example/w"},
+			map[string]func(*http.Request) *http.Response{"https://media.example/v.mp4": answer(302, "", "Location", "https://cdn.example/f"), "https://cdn.example/f": video}, "film"},
+		{"playlists in playlists, keys and segments", "https://media.example/v.m3u8", &Page{URL: "https://page.example/w"},
+			map[string]func(*http.Request) *http.Response{
+				"https://media.example/v.m3u8":     list("#EXT-X-STREAM-INF:BANDWIDTH=1\none/a.m3u8\n"),
+				"https://media.example/one/a.m3u8": list("#EXT-X-KEY:METHOD=AES-128,URI=https://cdn.example/key,IV=0x1\n#EXT-X-MAP:URI=\"init\"\n1.ts\nhttps://cdn.example/2.ts\n"),
+				"https://cdn.example/key":          answer(200, "key"), "https://media.example/one/init": answer(200, "init"),
+				"https://media.example/one/1.ts": answer(200, "1"), "https://cdn.example/2.ts": answer(200, "2")}, "key init 1 2"},
+		{"a library at home", "http://nas.example:8096/v.mkv", &Page{URL: "http://nas.example:8096/v.mkv", home: nas},
+			map[string]func(*http.Request) *http.Response{"http://nas.example:8096/v.mkv": video}, "film"},
+		{"over HTTPS", "https://192.168.1.5:8920/v.mkv", &Page{URL: "https://192.168.1.5:8920/v.mkv", home: nas},
+			map[string]func(*http.Request) *http.Response{"https://192.168.1.5:8920/v.mkv": video}, "film"},
+		{"sent on from port 80 to 443", "http://nas.example/v.mkv", &Page{URL: "http://nas.example/v.mkv", home: nas},
+			map[string]func(*http.Request) *http.Response{"http://nas.example/v.mkv": answer(301, "", "Location", "https://nas.example/v.mkv"), "https://nas.example/v.mkv": video}, "film"},
+		{"a home server's link to its own playlists", "http://nas.example:81/l/v.m3u8", &Page{URL: "http://nas.example:81/watch", home: nas},
+			map[string]func(*http.Request) *http.Response{
+				"http://nas.example:81/l/v.m3u8": list("#EXT-X-STREAM-INF:BANDWIDTH=1\na.m3u8\n"), "http://nas.example:81/l/a.m3u8": list("#EXT-X-KEY:METHOD=AES-128,URI=\"/key\"\n1.ts\n"),
+				"http://nas.example:81/key": answer(200, "key"), "http://nas.example:81/l/1.ts": answer(200, "1")}, "key 1"},
+		{"a home server's link to media on the web", "https://media.example/v.mp4", &Page{URL: "http://nas.example:81/watch", home: nas},
+			map[string]func(*http.Request) *http.Response{"https://media.example/v.mp4": video}, "film"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			at := at()
+			atAddresses(t, at, c.pages)
+			s, get, log := relayServer(t, c.page, Media{URL: c.media})
+			if got := strings.Join(follow(get, s.relays[0].address("v", c.media)), " "); got != c.want || log() != "" {
+				t.Errorf("%q, want %q; log: %s", got, c.want, log())
+			}
+		})
+	}
+}
+
+// Every way a link's server could send Beam home: nothing is asked there, the reason is kept, and
+// the log doesn't say where it led.
+func TestWhatIsKeptFromHome(t *testing.T) {
+	nas := []netip.Addr{netip.MustParseAddr("192.168.1.5")}
+	to := func(url string) func(*http.Request) *http.Response { return answer(302, "", "Location", url) }
+	list := func(s string) func(*http.Request) *http.Response {
+		return answer(200, "#EXTM3U\n"+s+"\n", "Content-Type", hls)
+	}
+	type pages = map[string]func(*http.Request) *http.Response
+	const media = "https://media.example/v"
+	public, home := &Page{URL: "https://media.example/w"}, &Page{URL: "http://nas.example:81/w", home: nas}
+	type kept struct {
+		name, media string
+		page        *Page
+		pages       pages
+	}
+	cases := []kept{
+		{"a public page's media at home", "http://nas.example:81/v", public, pages{}},
+		{"media at home with no page", "http://nas.example:81/v", nil, pages{}},
+		{"a home page's media on another host there", "http://tv.example:81/v", home, pages{}},
+		{"a home page's media on another port", "http://nas.example:82/v", home, pages{}},
+		{"a home page's media down from its HTTPS", "http://nas.example/v", &Page{URL: "https://nas.example/w", home: nas}, pages{}},
+		{"from its own port to another", "http://nas.example:81/v", home, pages{"http://nas.example:81/v": to("http://nas.example:82/x")}},
+		{"from its own host to another", "http://nas.example:81/v", home, pages{"http://nas.example:81/v": to("http://tv.example:81/x")}},
+		{"home again, by way of the web", "http://nas.example:81/v", home, pages{"http://nas.example:81/v": to("https://media.example/x"), "https://media.example/x": to("http://nas.example:81/y")}},
+		{"home again, named by a playlist on the web", "http://nas.example:81/v", home, pages{"http://nas.example:81/v": list("https://media.example/x.m3u8"),
+			"https://media.example/x.m3u8": list("http://nas.example:81/y")}},
+		{"a page that was on the web, and whose name is at home now", "http://nas.example:81/v", &Page{URL: "http://nas.example:81/w"}, pages{}},
+		{"a page at home whose name is another address there now", "http://tv.example:81/v", &Page{URL: "http://tv.example:81/w", home: nas}, pages{}},
+		{"a redirect, then another", media, public, pages{media: to("https://cdn.example/x"), "https://cdn.example/x": to("http://tv.example/y")}},
+		{"a playlist in a playlist", media, public, pages{media: list("a.m3u8"), "https://media.example/a.m3u8": list("http://tv.example/seg.ts")}},
+		{"a key without quotes", media, public, pages{media: list("#EXT-X-KEY:METHOD=AES-128,URI=http://tv.example/key,IV=0x1")}},
+	}
+	for _, ip := range homeForms {
+		host := (&url.URL{Host: net.JoinHostPort(ip, "8080")}).Host
+		host = strings.Replace(host, "%", "%25", 1)
+		cases = append(cases, kept{"a redirect to " + ip, media, public, pages{media: to("http://" + host + "/x")}},
+			kept{"a playlist's entry at " + ip, media, public, pages{media: list("http://" + host + "/x.ts")}})
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			at := map[string]string{"media.example": "93.184.216.34", "cdn.example": "1.1.1.1", "nas.example": "192.168.1.5", "tv.example": "192.168.1.7"}
+			w := atAddresses(t, at, c.pages)
+			s, get, log := relayServer(t, c.page, Media{URL: c.media})
+			got := follow(get, s.relays[0].address("v", c.media))
+			if len(got) != 1 || got[0] != "403" {
+				t.Errorf("%q", got)
+			}
+			if len(w.asked) != len(c.pages) {
+				t.Errorf("%d requests for %d pages: %v", len(w.asked), len(c.pages), w.asked)
+			}
+			why := s.Refused()
+			if why == nil || !strings.HasPrefix(why.Message, "the link's video leads to ") || !strings.Contains(why.Message, "on this computer or the home network") {
+				t.Errorf("the reason: %v", why)
+			}
+			if log() != "WARN the link's video leads to this computer or the home network" {
+				t.Errorf("log: %s", log())
+			}
+		})
+	}
+}
+
+// Never itself: not even for a link to this very address.
+func TestTheRelayNeverFetchesFromItself(t *testing.T) {
+	for _, host := range []string{"127.0.0.1", "127.0.0.2", "::1", "0.0.0.0", "::ffff:127.0.0.1"} {
+		s := &Server{Port: freePort(t)}
+		u := "http://" + net.JoinHostPort(host, strconv.Itoa(s.Port)) + "/file/x"
+		ip := plain(netip.MustParseAddr(host))
+		r := newRelay("k", Media{URL: u}, &Page{URL: u, home: []netip.Addr{ip}}, s.Port)
+		asked := make(chan bool, 9)
+		l, err := net.Listen("tcp", "127.0.0.1:"+strconv.Itoa(s.Port))
+		if err != nil {
+			t.Fatal(err)
+		}
+		go http.Serve(l, http.HandlerFunc(func(http.ResponseWriter, *http.Request) { asked <- true }))
+		why := r.look(context.Background())
+		l.Close()
+		if why == nil || len(asked) != 0 {
+			t.Errorf("%s: %v, asked %d times", host, why, len(asked))
+		}
+	}
+}
+
+// ---------- on real connections ----------
+
+// names is a DNS server's answers, which a test can change. Go's own resolver is replaced once,
+// before any test: a look-up given up on may still be reading it when the next one starts.
+type names struct {
+	mu   sync.Mutex
+	has  map[string][]string
+	addr string
+}
+
+var dns atomic.Pointer[names]
+
+func init() {
+	net.DefaultResolver = &net.Resolver{PreferGo: true, Dial: func(ctx context.Context, network, address string) (net.Conn, error) {
+		if d := dns.Load(); d != nil {
+			return (&net.Dialer{}).DialContext(ctx, "udp4", d.addr)
+		}
+		return (&net.Dialer{}).DialContext(ctx, network, address)
+	}}
+}
+
+func (d *names) set(name string, ips ...string) { d.mu.Lock(); d.has[name] = ips; d.mu.Unlock() }
+
+func named(t *testing.T) *names {
+	t.Helper()
+	pc, err := net.ListenPacket("udp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := &names{has: map[string][]string{}, addr: pc.LocalAddr().String()}
+	go func() {
+		buf := make([]byte, 512)
+		for {
+			n, from, err := pc.ReadFrom(buf)
+			if err != nil {
+				return
+			}
+			q, i := buf[:n], 12
+			var labels []string
+			for q[i] != 0 {
+				labels = append(labels, string(q[i+1:i+1+int(q[i])]))
+				i += 1 + int(q[i])
+			}
+			d.mu.Lock()
+			ips, known := d.has[strings.Join(labels, ".")]
+			d.mu.Unlock()
+			r := append([]byte{q[0], q[1], 0x81, 0x80, 0, 1, 0, 0, 0, 0, 0, 0}, q[12:i+5]...)
+			if !known {
+				r[3] |= 3 // no such name
+			}
+			for _, s := range ips {
+				ip := netip.MustParseAddr(s)
+				if kind := map[bool]byte{true: 1, false: 28}[ip.Is4()]; kind == q[i+2] {
+					b := ip.AsSlice()
+					r[7]++
+					r = append(append(r, 0xc0, 12, 0, kind, 0, 1, 0, 0, 0, 0, 0, byte(len(b))), b...)
+				}
+			}
+			pc.WriteTo(r, from)
+		}
+	}()
+	dns.Store(d)
+	t.Cleanup(func() { dns.Store(nil); pc.Close() })
+	return d
+}
+
+// onTheWeb is an address of this computer's that counts as one on the web until the test is over.
+func onTheWeb(t *testing.T) string {
+	t.Helper()
+	for _, a := range []string{"::1", "127.0.0.2"} {
+		l, err := net.Listen("tcp", net.JoinHostPort(a, "0"))
+		if err != nil {
+			continue
+		}
+		l.Close()
+		ip := netip.MustParseAddr(a)
+		atHome = func(a netip.Addr) bool { return plain(a) != ip && homeAddress(a) }
+		t.Cleanup(func() { atHome = homeAddress })
+		return a
+	}
+	t.Fatal("no second loopback address")
+	return ""
+}
+
+// host is a server at an address, at any free port or a given one, and what it was asked.
+type host struct {
+	url, port string
+	mu        sync.Mutex
+	asked     []string
+}
+
+func (h *host) was() []string { h.mu.Lock(); defer h.mu.Unlock(); return slices.Clone(h.asked) }
+
+func hosting(t *testing.T, ip, port string, pages map[string]string) *host {
+	t.Helper()
+	l, err := net.Listen("tcp", net.JoinHostPort(ip, port))
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := &host{url: "http://" + l.Addr().String()}
+	_, h.port, _ = net.SplitHostPort(l.Addr().String())
+	s := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h.mu.Lock()
+		h.asked = append(h.asked, r.Method+" "+r.RequestURI)
+		page, ok := pages[r.URL.Path]
+		h.mu.Unlock()
+		if to, moved := strings.CutPrefix(page, "-> "); moved {
+			w.Header().Set("Location", to)
+			w.WriteHeader(302)
+			return
+		}
+		if !ok {
+			w.WriteHeader(404)
+			return
+		}
+		kind := map[string]string{".m3u8": hls, ".ts": "video/mp2t", ".mp4": "video/mp4", ".mpd": "application/dash+xml"}[mediaExt(r.URL.String())]
+		w.Header()["Content-Type"] = []string{kind}
+		http.ServeContent(w, r, "", time.Time{}, strings.NewReader(page))
+	})}
+	go s.Serve(l)
+	t.Cleanup(func() { s.Close() })
+	return h
+}
+
+func TestWhereALinkIs(t *testing.T) {
+	web, d := onTheWeb(t), named(t)
+	home := hosting(t, "127.0.0.1", "0", nil)
+	out := hosting(t, web, "0", nil)
+	d.set("nas.test", "127.0.0.1", "10.255.0.9")
+	d.set("page.test", web)
+	for link, want := range map[string]string{
+		home.url + "/w":                          "127.0.0.1",
+		"http://127.1:" + home.port:              "127.0.0.1",
+		"http://me:secret@nas.test:" + home.port: "127.0.0.1 10.255.0.9",
+		out.url + "/w":                           "",
+		"http://page.test:" + out.port + "/w":    "",
+		"http://gone.test/":                      "",
+		"http://127.0.0.1:1/":                    "", // nothing there
+	} {
+		p := visit(context.Background(), link)
+		var got []string
+		for _, ip := range p.home {
+			if s := ip.String(); !slices.Contains(got, s) {
+				got = append(got, s)
+			}
+		}
+		if strings.Join(got, " ") != want || p.URL != link {
+			t.Errorf("%s: at home at %v, want %s", link, got, want)
+		}
+	}
+	if len(home.was())+len(out.was()) != 0 {
+		t.Error("a visit asks for something")
+	}
+}
+
+// A name is looked up again for each connection, and may have another answer by then.
+func TestANameThatChanges(t *testing.T) {
+	web, d := onTheWeb(t), named(t)
+	home := hosting(t, "127.0.0.1", "0", map[string]string{"/v.m3u8": "#EXTM3U\n1.ts\n", "/1.ts": "seg", "/v": "film"})
+	out := hosting(t, web, home.port, map[string]string{"/v.m3u8": "#EXTM3U\n1.ts\n", "/1.ts": "seg", "/v": "film"})
+	link := "http://page.test:" + home.port
+	ask := func(page *Page) (*Server, func() []string) {
+		s, get, _ := relayServer(t, page, Media{URL: link + "/v.m3u8"})
+		return s, func() []string { return follow(get, s.relays[0].address("v", "v.m3u8")) }
+	}
+
+	d.set("page.test", web)
+	page := visit(context.Background(), link)
+	s, play := ask(page)
+	if got := play(); !slices.Equal(got, []string{"seg"}) {
+		t.Fatal(got)
+	}
+	before := len(out.was())
+	d.set("page.test", "127.0.0.1") // between yt-dlp's look-up, or an earlier one, and this connection
+	if got := play(); !slices.Equal(got, []string{"403"}) || s.Refused() == nil || len(home.was()) != 0 || len(out.was()) != before {
+		t.Errorf("%q, %v, %q", got, s.Refused(), home.was())
+	}
+	// Both answers at once: the one on the web is taken, whichever comes first
+	for _, both := range [][]string{{"127.0.0.1", web}, {web, "127.0.0.1"}} {
+		d.set("page.test", both...)
+		if got := play(); !slices.Equal(got, []string{"seg"}) || len(home.was()) != 0 {
+			t.Errorf("%v: %q, %q", both, got, home.was())
+		}
+	}
+
+	// And a library's name that's at home plays, until it's somewhere else there
+	page = visit(context.Background(), link)
+	d.set("page.test", "127.0.0.1")
+	_, play = ask(visit(context.Background(), link))
+	if got := play(); !slices.Equal(got, []string{"seg"}) || len(home.was()) != 2 {
+		t.Errorf("at home: %q, %q", got, home.was())
+	}
+	d.set("page.test", "0.0.0.0") // this computer too
+	if got := play(); !slices.Equal(got, []string{"403"}) || len(home.was()) != 2 {
+		t.Errorf("elsewhere at home: %q, %q", got, home.was())
+	}
+}
+
+// Jellyfin at home over HTTPS, on a real connection.
+func TestAHomeServerOverHTTPS(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, "film") }))
+	defer srv.Close()
+	was := relayClient
+	defer func() { relayClient = was }()
+	tr := was.Transport.(*http.Transport).Clone()
+	tr.TLSClientConfig = &tls.Config{RootCAs: x509.NewCertPool()}
+	tr.TLSClientConfig.RootCAs.AppendCertsFromPEM(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw}))
+	relayClient = &http.Client{Transport: tr, CheckRedirect: was.CheckRedirect}
+	for _, visited := range []bool{true, false} {
+		page := &Page{URL: srv.URL}
+		if visited {
+			page = visit(context.Background(), srv.URL)
+		}
+		s, get, _ := relayServer(t, page, Media{URL: srv.URL + "/v"})
+		if got := follow(get, s.relays[0].address("v", "v")); got[0] != map[bool]string{true: "film", false: "403"}[visited] {
+			t.Errorf("visited %v: %q", visited, got)
+		}
+	}
+}
+
+// The user's own proxy, from the environment, which Go reads once: so in a process of its own.
+func TestAProxyFromTheEnvironment(t *testing.T) {
+	if os.Getenv("BEAM_TEST_PROXIED") != "" {
+		proxied(t)
+		return
+	}
+	var mu sync.Mutex
+	var asked []string
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		asked = append(asked, r.RequestURI)
+		mu.Unlock()
+		switch r.URL.Path {
+		case "/v.m3u8":
+			w.Header().Set("Content-Type", hls)
+			io.WriteString(w, "#EXTM3U\nhttp://cdn.example/1.ts\nhttp://192.168.1.1/2.ts\nhttp://nas.local/3.ts\nhttp://[::ffff:10.0.0.1]/4.ts\nhttp://0x7f.1./5.ts\n")
+		default:
+			io.WriteString(w, "by proxy")
+		}
+	}))
+	defer proxy.Close()
+	cmd := exec.Command(os.Args[0], "-test.run=^TestAProxyFromTheEnvironment$", "-test.v")
+	cmd.Env = append(os.Environ(), "BEAM_TEST_PROXIED=1", "http_proxy="+proxy.URL, "HTTP_PROXY="+proxy.URL, "no_proxy=", "NO_PROXY=")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	want := []string{"http://media.example/v.m3u8", "http://cdn.example/1.ts", "http://192.168.1.5:8096/v"}
+	if !slices.Equal(asked, want) {
+		t.Errorf("the proxy was asked for %q, want %q", asked, want)
+	}
+}
+
+func proxied(t *testing.T) {
+	page := visit(context.Background(), "http://media.example/w")
+	s, get, _ := relayServer(t, page, Media{URL: "http://media.example/v.m3u8"})
+	if got := follow(get, s.relays[0].address("v", "v.m3u8")); !slices.Equal(got, []string{"by proxy", "403", "403", "403", "403"}) || s.Refused() == nil {
+		t.Errorf("%q, %v", got, s.Refused())
+	}
+	// A server at home that the proxy is asked for, as the link says
+	link := "http://192.168.1.5:8096/v"
+	s, get, _ = relayServer(t, visit(context.Background(), link), Media{URL: link})
+	if got := follow(get, s.relays[0].address("v", "v")); !slices.Equal(got, []string{"by proxy"}) {
+		t.Errorf("at home: %q, %v", got, s.Refused())
+	}
+	for _, v := range s.ffmpegEnv(&Conversion{Inputs: []string{"http://127.0.0.1:1/relay/x/v"}}) {
+		if name, value, _ := strings.Cut(v, "="); strings.HasSuffix(strings.ToLower(name), "_proxy") && v != "no_proxy=" && value != "http://127.0.0.1:"+strconv.Itoa(s.Port) {
+			t.Errorf("ffmpeg gets %s", v)
+		}
+	}
+}
+
+// ---------- playlists ----------
+
+func TestAPlaylistsTags(t *testing.T) {
+	const to = "http://127.0.0.1:5/relay/KEY/"
+	for tag, want := range map[string]string{
+		`#EXT-X-KEY:METHOD=AES-128,URI=https://a.example/key,IV=0x1`: `#EXT-X-KEY:METHOD=AES-128,URI="` + to + `0",IV=0x1`,
+		`#EXT-X-MAP:URI=https://a.example/i.mp4`:                     `#EXT-X-MAP:URI="` + to + `0.mp4"`,
+		`#EXT-X-MAP:URI=init.mp4 ,BYTERANGE="1@0"`:                   `#EXT-X-MAP:URI="` + to + `0.mp4" ,BYTERANGE="1@0"`,
+		`#EXT-X-MAP:URI="https://a.example/i.mp4`:                    `#EXT-X-MAP:URI="` + to + `0.mp4"`,
+		`#EXT-X-MAP:URI="\https://a.example/i.mp4"`:                  `#EXT-X-MAP:URI="` + to + `0.mp4"`,
+		`#EXT-X-MAP:X=a"b,URI=https://a.example/i.mp4`:               `#EXT-X-MAP:X=a"b,URI="` + to + `0.mp4"`,
+		`#EXT-X-MEDIA:NAME="a URI=b",GROUP-ID="x, y",URI="s.m3u8"`:   `#EXT-X-MEDIA:NAME="a URI=b",GROUP-ID="x, y",URI="` + to + `0.m3u8"`,
+		`#EXT-X-MEDIA:NAME="no more"  , DEFAULT=YES, URI`:            `#EXT-X-MEDIA:NAME="no more"  , DEFAULT=YES, URI`,
+		`#EXT-X-KEY:METHOD=SAMPLE-AES,URI="skd://k",KEYFORMAT="x"`:   `#EXT-X-KEY:METHOD=SAMPLE-AES,URI="skd://k",KEYFORMAT="x"`,
+		`#EXT-X-KEY:URI="data:text/plain;base64,AA==",X=1`:           `#EXT-X-KEY:URI="data:text/plain;base64,AA==",X=1`,
+		`#EXT-X-KEY:URI="urn:uuid:1"`:                                `#EXT-X-KEY:URI="urn:uuid:1"`,
+		`#EXT-X-DATERANGE:X-ASSET-URI="https://a.example/x"`:         `#EXT-X-DATERANGE:X-ASSET-URI="https://a.example/x"`,
+		`# see URI=https`:   `# see URI=https`,
+		`#EXTINF:2,a title`: `#EXTINF:2,a title`,
+	} {
+		r := newRelay("KEY", Media{URL: "https://m.example/v.m3u8"}, nil, 5)
+		if got, err := r.rewrite(tag, "https://m.example/v.m3u8", false); err != nil || got != want+"\n" {
+			t.Errorf("%s\n got %s (%v)\nwant %s", tag, got, err, want)
+		}
+	}
+}
+
+// Entries that only look like web addresses, or are ffmpeg's own kinds: the playlist is refused,
+// and the reason kept.
+func TestAPlaylistWithOtherAddresses(t *testing.T) {
+	for _, entry := range []string{"https:127.0.0.1/x.ts", "http:127.0.0.1:80/x.ts", "HTTPS:nas/x.ts", "http:/127.0.0.1/x.ts", "https:", "httpproxy:127.0.0.1:80",
+		"httpproxy://127.0.0.1/x.ts", "tcp://127.0.0.1:80", "crypto:http://127.0.0.1/x", "crypto+http://127.0.0.1/x", "hls+http://127.0.0.1/x", "file:///etc/passwd",
+		"concat:http://127.0.0.1/a|b", "subfile,,start,0,end,9,,:/etc/passwd", "udp://224.0.0.1:1", "cache:http://127.0.0.1/"} {
+		for _, base := range []string{"https://m.example/v.m3u8", "http://m.example/v.m3u8"} {
+			for _, line := range []string{entry, "#EXT-X-KEY:METHOD=AES-128,URI=" + strings.SplitN(entry, ",", 2)[0], `#EXT-X-MAP:URI="` + entry + `"`} {
+				r := newRelay("KEY", Media{URL: base}, nil, 5)
+				_, err := r.rewrite("#EXTM3U\nok.ts\n"+line, base, false)
+				if strings.HasSuffix(line, "URI=subfile") { // all that ffmpeg reads of it: a name
+					continue
+				}
+				if err != errPlaylist || r.refused() != errPlaylist || r.order.Len() != 0 {
+					t.Errorf("%s in %s: %v", line, base, err)
+				}
+			}
+		}
+	}
+	r := newRelay("KEY", Media{URL: "https://m.example/v.m3u8"}, nil, 5)
+	if got, err := r.rewrite("#EXTM3U\n#\x00http://127.0.0.1/x.ts", "https://m.example/v.m3u8", false); err == nil {
+		t.Errorf("a line that ends early for ffmpeg: %q", got)
+	}
+	// Names that start like them
+	if _, err := r.rewrite("#EXTM3U\nfile.ts\ntcp/1.ts\nhttp.ts\ndata:,x\ncrypto.ts?a=b:c,d\n", "https://m.example/v.m3u8", false); err != nil || r.order.Len() != 4 {
+		t.Errorf("%v, %d kept", err, r.order.Len())
+	}
+}
+
+// ---------- DASH ----------
+
+func packed(s string) string {
+	var b bytes.Buffer
+	w := gzip.NewWriter(&b)
+	io.WriteString(w, s)
+	w.Close()
+	return b.String()
+}
+
+const mpd = `<MPD xmlns="urn:mpeg:dash:schema:mpd:2011"></MPD>`
+
+func id3(size int, flags byte) string {
+	tag := "ID3\x04\x00" + string(flags) + string([]byte{0, byte(size >> 14), byte(size >> 7 & 0x7f), byte(size & 0x7f)}) + strings.Repeat("x", size)
+	if flags != 0 {
+		tag += "3DI\x04\x00\x10\x00\x00\x00\x00"
+	}
+	return tag
+}
+
+func TestADASHManifestInAnyDress(t *testing.T) {
+	for name, body := range map[string]string{
+		"as it is": mpd, "after the XML's own line": `<?xml version="1.0"?>` + "\n" + mpd, "after a byte order mark": "\xef\xbb\xbf" + mpd,
+		"after white space": " \r\n\t\v\f" + mpd, "after a comment": "<!-- < <MP <M a film -->" + mpd, "after a long one": "<!--" + strings.Repeat("x", 60<<10) + "-->" + mpd,
+		"in small letters": strings.ToLower(mpd), "packed": packed("\xef\xbb\xbf <!-- x -->" + mpd), "after white space, packed": "\n" + packed(mpd),
+		"after ID3 tags": id3(300, 0) + id3(5, 0x10) + " " + mpd, "twice <": "<" + mpd,
+	} {
+		onWeb(t, map[string]func(*http.Request) *http.Response{"https://m.example/v.mp4": answer(200, body, "Content-Type", "video/mp4")})
+		path, get, log := relaying(t, Media{URL: "https://m.example/v.mp4"}, "")
+		if got := get("GET", path); got.Code != 403 || strings.Contains(strings.ToLower(got.Body.String()), "mpd") || log() != "WARN the link's video is a DASH manifest" {
+			t.Errorf("%s: %d, %s", name, got.Code, log())
+		}
+	}
+	for name, page := range map[string]func(*http.Request) *http.Response{
+		"called a playlist": answer(200, mpd, "Content-Type", hls), "by its type alone": answer(200, "<!--"+strings.Repeat("x", 99<<10)+"-->"+mpd, "Content-Type", "Application/DASH+xml"),
+	} {
+		onWeb(t, map[string]func(*http.Request) *http.Response{"https://m.example/v.mp4": page})
+		path, get, _ := relaying(t, Media{URL: "https://m.example/v.mp4"}, "")
+		if got := get("GET", path); got.Code != 403 {
+			t.Errorf("%s: %d", name, got.Code)
+		}
+	}
+	for name, body := range map[string]string{
+		"nothing": "", "a page": "<!doctype html><html>MPD <mp", "a video": "\x00\x00\x00\x18ftypmp42<MPD", "sound": id3(300, 0) + "\xff\xfb<MPD", "a tag cut short": "ID3\x04",
+		"not packed after all": "\x1f\x8b nonsense", "a packed page": packed("<html>"), "white space": strings.Repeat(" ", 70<<10), "I": "I",
+	} {
+		onWeb(t, map[string]func(*http.Request) *http.Response{"https://m.example/v.mp4": answer(200, body)})
+		path, get, log := relaying(t, Media{URL: "https://m.example/v.mp4"}, "")
+		if got := get("GET", path); got.Code != 200 || got.Body.String() != body || log() != "" {
+			t.Errorf("%s: %d, %d bytes of %d, %s", name, got.Code, got.Body.Len(), len(body), log())
+		}
+	}
+}
+
+// A live video's first bytes go on as they come: they aren't held until there's more to look at.
+func TestNothingIsHeldBackToLookAtIt(t *testing.T) {
+	r, w := io.Pipe()
+	go w.Write([]byte("Gfirst"))
+	done := make(chan string, 1)
+	go func() {
+		dash, whole := sniff(r)
+		b := make([]byte, 6)
+		io.ReadFull(whole, b)
+		done <- fmt.Sprint(dash, " ", string(b))
+	}()
+	select {
+	case got := <-done:
+		if got != "false Gfirst" {
+			t.Error(got)
+		}
+	case <-time.After(10 * time.Second):
+		t.Error("it waits for more")
+	}
+	w.Close()
+}
+
+// ytdlp's answer says that a video is in DASH pieces: nothing more is asked.
+func TestDASHByWhatYtDlpSays(t *testing.T) {
+	for _, c := range []struct {
+		found string
+		dash  bool
+	}{
+		{`{"url": "https://m.example/a.mpd", "protocol": "http_dash_segments"}`, true},
+		{`{"requested_formats": [{"url": "https://m.example/v", "protocol": "https"}, {"url": "https://m.example/a.mpd", "protocol": "http_dash_segments"}]}`, true},
+		{`{"url": "https://m.example/v", "protocol": "http_dash_segments_generator"}`, true},
+		{`{"requested_formats": [{"url": "https://m.example/v", "protocol": "https"}, {"url": "https://m.example/a", "protocol": "m3u8_native"}]}`, false},
+		{`{"url": "https://m.example/v"}`, false},
+	} {
+		tools(t, map[string]string{"yt-dlp": "echo '" + c.found + "'"})
+		_, err := ResolveLink(context.Background(), "https://m.example/w", nil)
+		if c.dash != (err == errDASH) || !c.dash && err != nil {
+			t.Errorf("%s: %v", c.found, err)
+		}
+	}
+}
+
+// ---------- ffmpeg ----------
+
+func TestWhatFFmpegMayRead(t *testing.T) {
+	c := &Conversion{Inputs: []string{"http://127.0.0.1:1/relay/a/v", "http://127.0.0.1:1/relay/b/v"}, Audio: []string{"-an"}}
+	args := strings.Join(c.Args(90, false), " ")
+	const one = " -protocol_whitelist http,tcp,crypto,data -reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5 -ss 90.0 -i http://127.0.0.1:1/relay/"
+	if !strings.Contains(args, one+"a/v"+one+"b/v ") {
+		t.Error(args)
+	}
+	t.Setenv("HTTP_PROXY", "http://me:secret@192.0.2.1:3128")
+	t.Setenv("https_proxy", "http://192.0.2.1:3128")
+	t.Setenv("No_Proxy", "*")
+	s := &Server{Port: 4321}
+	var got []string
+	env := s.ffmpegEnv(c)
+	for _, v := range env {
+		if strings.Contains(strings.ToLower(v), "_proxy=") {
+			got = append(got, v)
+		}
+	}
+	if !slices.Equal(got, []string{"http_proxy=http://127.0.0.1:4321", "no_proxy="}) || !slices.Contains(env, "PATH="+os.Getenv("PATH")) {
+		t.Errorf("%q", got)
+	}
+	c.Inputs = []string{"/v/film.m3u8"}
+	if s.ffmpegEnv(c) != nil || strings.Contains(strings.Join(c.Args(0, false), " "), "whitelist") {
+		t.Error("a file is read as a link")
+	}
+}
+
+// The relay as ffmpeg's proxy: it answers for its own addresses alone.
+func TestTheRelayAsAProxy(t *testing.T) {
+	onWeb(t, map[string]func(*http.Request) *http.Response{"https://m.example/v.mp4": answer(200, "video")})
+	asked := false
+	inner := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { asked = true }))
+	defer inner.Close()
+	var mu sync.Mutex
+	var log strings.Builder
+	s := &Server{Port: freePort(t), Debug: true, Log: func(level, line string) { mu.Lock(); log.WriteString(level + " " + line + "\n"); mu.Unlock() }}
+	defer s.ForgetRelays()
+	at, err := s.Relay([]Media{{URL: "https://m.example/v.mp4"}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	own := "127.0.0.1:" + strconv.Itoa(s.Port)
+	say := func(request string) string {
+		c, err := net.Dial("tcp", own)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer c.Close()
+		c.SetDeadline(time.Now().Add(20 * time.Second))
+		io.WriteString(c, request+"\r\nConnection: close\r\n\r\n")
+		b, _ := io.ReadAll(c)
+		_, code, _ := strings.Cut(string(b), " ")
+		return code[:min(3, len(code))]
+	}
+	key := strings.Split(at[0], "/")[4]
+	for _, c := range []struct{ request, want string }{
+		{"GET " + at[0] + " HTTP/1.1\r\nHost: " + own, "200"},
+		{"GET http://" + own + "/relay/nokey/v.mp4 HTTP/1.1\r\nHost: " + own, "404"},
+	} {
+		if got := say(c.request); got != c.want || s.Refused() != nil {
+			t.Errorf("%s: %s, want %s; %v", c.request, got, c.want, s.Refused())
+		}
+	}
+	if got := say("CONNECT " + strings.TrimPrefix(inner.URL, "http://") + " HTTP/1.1\r\nHost: x"); got != "403" {
+		t.Errorf("CONNECT: %s", got)
+	}
+	s.relays[0].why = nil
+	for _, u := range []string{inner.URL + "/secret", "https://" + own + "/relay/" + key + "/v.mp4", "http://localhost:" + strconv.Itoa(s.Port) + "/relay/" + key + "/v.mp4", "ftp://x/y"} {
+		if got := say("GET " + u + " HTTP/1.1\r\nHost: " + own); got != "403" || s.Refused() != errAround {
+			t.Errorf("%s: %s, %v", u, got, s.Refused())
+		}
+		s.relays[0].why = nil
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if asked || strings.Contains(log.String(), key) || strings.Contains(log.String(), "secret") || strings.Contains(log.String(), inner.URL) {
+		t.Errorf("asked: %v\n%s", asked, log.String())
+	}
+}
+
+// runFFmpeg converts a link with the real ffmpeg, as a TV would have it done, until it ends.
+func runFFmpeg(t *testing.T, page *Page, media ...Media) (s *Server, made []byte, failed bool) {
+	t.Helper()
+	if _, err := exec.LookPath("ffmpeg"); err != nil {
+		t.Skip("no ffmpeg")
+	}
+	s = &Server{Port: freePort(t)}
+	t.Cleanup(s.ForgetRelays)
+	at, err := s.Relay(media, page)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := &Sent{Convert: &Conversion{Inputs: at, Video: []string{"-c:v", "copy"}, Audio: []string{"-c:a", "copy"}}}
+	s.Send(v)
+	ctx, stop := context.WithTimeout(context.Background(), 60*time.Second)
+	defer stop()
+	defer v.Back()
+	req, _ := http.NewRequestWithContext(ctx, "GET", "http://127.0.0.1:"+strconv.Itoa(s.Port)+v.StreamPath(0, 1), nil)
+	resp, err := http.DefaultTransport.(*http.Transport).Clone().RoundTrip(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	made, err = io.ReadAll(resp.Body)
+	if err != nil {
+		t.Log("cut short:", err)
+	}
+	return s, made, v.Failed()
+}
+
+// film is a short one, as an MP4 and as encrypted HLS: files by name.
+func film(t *testing.T) map[string]string {
+	t.Helper()
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "key"), []byte("0123456789abcdef"), 0o600)
+	os.WriteFile(filepath.Join(dir, "info"), []byte("KEYHERE\n"+filepath.Join(dir, "key")+"\n"), 0o600)
+	made := []string{"-v", "error", "-f", "lavfi", "-i", "testsrc=size=160x120:rate=10:duration=3", "-f", "lavfi", "-i", "sine=duration=3",
+		"-c:v", "mpeg2video", "-g", "10", "-c:a", "mp2"}
+	for _, out := range [][]string{{"-f", "mpegts", "v.ts"}, {"-movflags", "+faststart", "v.mp4"}, {"-f", "hls", "-hls_time", "1", "-hls_list_size", "0", "-hls_key_info_file", "info", "a.m3u8"}} {
+		cmd := exec.Command("ffmpeg", append(slices.Clone(made), out...)...)
+		cmd.Dir = dir
+		if b, err := cmd.CombinedOutput(); err != nil {
+			t.Skipf("this ffmpeg can't make the video: %s", b)
+		}
+	}
+	files := map[string]string{}
+	list, _ := os.ReadDir(dir)
+	for _, f := range list {
+		b, _ := os.ReadFile(filepath.Join(dir, f.Name()))
+		files["/"+f.Name()] = string(b)
+	}
+	return files
+}
+
+// What has to play still does, with the real ffmpeg and real servers: a file; a playlist in a
+// playlist, with keys that have quotes, and that don't, and segments on another host; a picture
+// and its sound apart.
+func TestTheRealFFmpegPlaysLinks(t *testing.T) {
+	if _, err := exec.LookPath("ffmpeg"); err != nil {
+		t.Skip("no ffmpeg")
+	}
+	files := film(t)
+	web := onTheWeb(t)
+	cdn := hosting(t, web, "0", files)
+	for _, ip := range []string{web, "127.0.0.1"} {
+		for _, quoted := range []bool{true, false} {
+			pages := map[string]string{"/v.mp4": files["/v.mp4"], "/v.ts": files["/v.ts"], "/to": "-> /v.mp4",
+				"/all.m3u8": "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=100000\nl/a.m3u8\n", "/l/key": files["/key"], "/l/a0.ts": files["/a0.ts"]}
+			list := strings.ReplaceAll(files["/a.m3u8"], "\na1.ts", "\n"+cdn.url+"/a1.ts")
+			list = strings.ReplaceAll(list, "\na2.ts", "\n"+cdn.url+"/a2.ts")
+			key := map[bool]string{true: `"key"`, false: "key"}[quoted]
+			pages["/l/a.m3u8"] = strings.ReplaceAll(list, `"KEYHERE"`, key)
+			h := hosting(t, ip, "0", pages)
+			page := visit(context.Background(), h.url)
+			for _, media := range [][]Media{{{URL: h.url + "/v.mp4"}}, {{URL: h.url + "/to"}}, {{URL: h.url + "/all.m3u8"}}, {{URL: h.url + "/v.mp4"}, {URL: h.url + "/v.ts"}}} {
+				s, made, failed := runFFmpeg(t, page, media...)
+				out := filepath.Join(t.TempDir(), "out.mkv")
+				os.WriteFile(out, made, 0o600)
+				info, err := Probe(context.Background(), out)
+				r, _ := run(context.Background(), time.Minute, "", "ffprobe", "-v", "error", "-select_streams", "v", "-count_packets", "-show_entries", "stream=nb_read_packets", "-of", "csv=p=0", out)
+				if n, _ := strconv.Atoi(strings.TrimSpace(strings.TrimRight(r.out, ",\n"))); err != nil || failed || s.Refused() != nil || len(info.Streams) != 2 || n < 29 {
+					t.Errorf("%s at %s, quoted %v: %d pictures, failed %v, %v, %v, %+v", media[0].URL, ip, quoted, n, failed, s.Refused(), err, info)
+				}
+			}
+		}
+	}
+}
+
+// Whatever a link's server sends, the real ffmpeg gets nothing from this computer by itself. Each
+// of these reached the server here when ffmpeg read the relay with no proxy and no list.
+func TestTheRealFFmpegFetchesNothingByItself(t *testing.T) {
+	web := onTheWeb(t)
+	inner := hosting(t, "127.0.0.1", "0", map[string]string{"/key": "0123456789abcdef", "/x.ts": "x", "/dash/init.mp4": "x"})
+	in, bare := inner.url, strings.TrimPrefix(inner.url, "http://")
+	_, port, _ := net.SplitHostPort(bare)
+	manifest := `<?xml version="1.0"?><MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static" mediaPresentationDuration="PT10S" profiles="urn:mpeg:dash:profile:isoff-live:2011"><Period>` +
+		`<BaseURL>` + in + `/dash/</BaseURL><AdaptationSet mimeType="video/mp4"><Representation id="1" bandwidth="1000" codecs="avc1.42c00d" width="16" height="16">` +
+		`<SegmentTemplate media="s$Number$.m4s" initialization="init.mp4" startNumber="1" duration="2"/></Representation></AdaptationSet></Period></MPD>`
+	// ffmpeg looks further for a manifest than the relay does, so these get past it
+	far := strings.Replace(manifest, "?>", "?><!--"+strings.Repeat("x", 70<<10)+"-->", 1)
+	list := func(s string) string {
+		return "#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:2\n" + s + "\n#EXT-X-ENDLIST\n"
+	}
+	seg := "#EXTINF:2,\n"
+	for _, c := range []struct{ name, path, body string }{
+		{"an entry", "/v.m3u8", list(seg + in + "/x.ts")},
+		{"a key", "/v.m3u8", list(`#EXT-X-KEY:METHOD=AES-128,URI="` + in + `/key"` + "\n" + seg + "/seg.ts")},
+		{"a key without quotes", "/v.m3u8", list("#EXT-X-KEY:METHOD=AES-128,URI=" + in + "/key,IV=0x00\n" + seg + "/seg.ts")},
+		{"a map without quotes", "/v.m3u8", list("#EXT-X-MAP:URI=" + in + "/x.ts\n" + seg + "/seg.ts")},
+		{"a map with a space", "/v.m3u8", list(`#EXT-X-MAP:URI= "` + in + `/x.ts"` + "\n" + seg + "/seg.ts")},
+		{"a map with one quote", "/v.m3u8", list(`#EXT-X-MAP:URI="` + in + "/x.ts\n" + seg + "/seg.ts")},
+		{"a map with a backslash", "/v.m3u8", list(`#EXT-X-MAP:URI="\` + in + `/x.ts"` + "\n" + seg + "/seg.ts")},
+		{"https: with no slashes", "/v.m3u8", list(seg + "https:" + bare + "/x.ts")},
+		{"http: with no slashes", "/v.m3u8", list(seg + "http:" + bare + "/x.ts")},
+		{"httpproxy", "/v.m3u8", list(seg + "httpproxy:" + bare + "/x.ts")},
+		{"httpproxy with slashes", "/v.m3u8", list(seg + "httpproxy://" + bare + "/x.ts")},
+		{"tcp", "/v.m3u8", list(seg + "tcp://" + bare + "/x.ts")},
+		{"crypto", "/v.m3u8", list(seg + "crypto+" + in + "/x.ts")},
+		{"a line that ends at a zero", "/v.m3u8", list(seg + "#\x00" + in + "/x.ts")},
+		{"a playlist after an ID3 tag", "/v.m3u8", id3(20, 0) + list(seg+in+"/x.ts")},
+		{"a playlist called a video", "/v.ts", list(seg + in + "/x.ts")},
+		{"DASH", "/v.mp4", manifest},
+		{"DASH called so", "/v.mpd", manifest},
+		{"DASH that isn't recognized", "/v.mp4", far},
+		{"DASH that isn't recognized, over HTTPS", "/v.mp4", strings.ReplaceAll(far, "http://127", "https://127")},
+		{"DASH that isn't recognized, by the name localhost", "/v.mp4", strings.ReplaceAll(far, in+"/dash/", "http://localhost:"+port+"/dash/")},
+		{"a list of files", "/v.mp4", "ffconcat version 1.0\nfile '" + in + "/x.ts'\n"},
+		{"a list of files here", "/v.mp4", "ffconcat version 1.0\nfile '/etc/hostname'\n"},
+		{"a session", "/v.sdp", "v=0\r\no=- 0 0 IN IP4 127.0.0.1\r\ns=x\r\nc=IN IP4 127.0.0.1\r\nt=0 0\r\nm=video 5004 RTP/AVP 96\r\na=rtpmap:96 H264/90000\r\n"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			evil := hosting(t, web, "0", map[string]string{c.path: c.body, "/seg.ts": "x"})
+			s, _, failed := runFFmpeg(t, visit(context.Background(), evil.url), Media{URL: evil.url + c.path})
+			if got := inner.was(); len(got) != 0 {
+				t.Errorf("the server here was asked: %q", got)
+			}
+			if !failed {
+				t.Error("it played")
+			}
+			if strings.HasPrefix(c.name, "DASH that isn't recognized") && !strings.Contains(c.name, "HTTPS") && s.Refused() != errAround {
+				t.Errorf("the reason: %v", s.Refused())
+			}
+			t.Logf("%v", s.Refused())
+		})
+	}
+}
+
+// ---------- the player ----------
+
+// at looks a link up by what a stand-in for yt-dlp finds there.
+func (k *table) links(found string) {
+	k.t.Helper()
+	script(k.t, filepath.Join(k.dir, "bin"), "yt-dlp", "cat >/dev/null; echo '"+found+"'")
+}
+
+// A link that won't be fetched fails before any TV is looked for, or woken, with the reason on
+// the terminal, and in the log without an address.
+func TestALinkThatLeadsHomeWakesNoTV(t *testing.T) {
+	web := onTheWeb(t)
+	inner := hosting(t, "127.0.0.1", "0", map[string]string{"/v.mp4": "film"})
+	out := hosting(t, web, "0", map[string]string{"/to": "-> " + inner.url + "/v.mp4", "/v.mp4": mpd, "/v.m3u8": "#EXTM3U\nhttps:127.0.0.1/x\n"})
+	for _, c := range []struct{ found, message, log string }{
+		{`{"url": "` + inner.url + `/v.mp4"}`, "the link's video leads to 127.0.0.1, on this computer or the home network. Beam goes there only for a link that is at that " +
+			"address itself; if it's your own server, give its link", "the link's video leads to this computer or the home network"},
+		{`{"url": "` + out.url + `/to"}`, "the link's video leads to 127.0.0.1, on this", "the link's video leads to this computer or the home network"},
+		{`{"requested_formats": [{"url": "` + out.url + `/none"}, {"url": "` + out.url + `/to"}]}`, "the link's video leads to 127.0.0.1, on this", "the link's video leads to this"},
+		{`{"url": "` + out.url + `/v.mp4"}`, errDASH.Message, "the link's video is a DASH manifest"},
+		{`{"url": "` + out.url + `/v.m3u8"}`, errPlaylist.Message, errPlaylist.LogMessage},
+		{`{"url": "` + out.url + `/v.mp4", "protocol": "http_dash_segments"}`, errDASH.Message, "the link's video is a DASH manifest"},
+	} {
+		k := newTable(t)
+		tv := k.tvs["192.0.2.1"]
+		tv.off = true
+		k.links(c.found)
+		k.do("play", on("192.0.2.1"), out.url+"/watch?token=s3cret")
+		k.settle()
+		if k.state != "error" || !strings.HasPrefix(k.message, c.message) || len(k.runs) != 0 {
+			t.Errorf("%s: %s (%s), ran %q", c.found, k.state, k.message, k.runs)
+		}
+		log, _ := os.ReadFile(filepath.Join(k.dir, "state", "beam", "beam.log"))
+		if !strings.Contains(string(log), "error (url, 1 of 1): "+c.log) || strings.Contains(string(log), "127.0.0.1") || strings.Contains(string(log), "::1") {
+			t.Errorf("log: %s", log)
+		}
+	}
+	if len(inner.was()) != 0 {
+		t.Errorf("asked: %q", inner.was())
+	}
+}
+
+// What shows only once ffmpeg reads the link: the reason comes as soon as it has given up, or with
+// the TV's own end, and in place of a guess. A refusal it went on without isn't one.
+func TestALinkRefusedWhileItPlays(t *testing.T) {
+	web := onTheWeb(t)
+	out := hosting(t, web, "0", map[string]string{"/v.mp4": "film"})
+	began := func(t *testing.T) (*table, *stage) {
+		k := newTable(t)
+		k.links(`{"url": "` + out.url + `/v.mp4", "duration": 600}`)
+		k.do("play", on("192.0.2.1"), out.url+"/w")
+		k.settle()
+		k.is("starting", "Starting on the TV…")
+		return k, k.tvs["192.0.2.1"]
+	}
+	why := errLeadsHome("192.168.1.1")
+
+	k, tv := began(t)
+	k.server.relays[0].refuse(why)
+	k.after(9 * time.Second)
+	k.is("starting", "Starting on the TV…") // ffmpeg is still at it
+	k.attempt.sent.failed.Store(true)
+	k.after(time.Second)
+	k.is("error", why.Message)
+
+	k, _ = began(t)
+	k.server.relays[0].refuse(why)
+	k.after(61 * time.Second)
+	k.is("error", why.Message)
+
+	for _, failed := range []bool{true, false} {
+		k, tv = began(t)
+		k.begins(tv)
+		k.server.relays[0].refuse(why)
+		k.after(time.Second)
+		k.is("playing", "")
+		k.attempt.sent.failed.Store(failed)
+		k.stopsBy(tv, "")
+		if failed {
+			k.is("error", why.Message)
+		} else {
+			k.is("stopped", "Stopped on the TV")
+		}
+	}
+}
+
+// homeLibrary is a media library with one video.
+type homeLibrary struct{ video LibraryVideo }
+
+func (s homeLibrary) Describe(context.Context, []string, bool) ([]Titled, error) { return nil, nil }
+func (s homeLibrary) Server(string) (string, error)                              { return "", nil }
+func (s homeLibrary) SameServer(string, string) (bool, string, error)            { return true, "", nil }
+func (s homeLibrary) Playable(context.Context, string) (*LibraryVideo, error)    { return &s.video, nil }
+func (s homeLibrary) FetchSubs(context.Context, *LibrarySubs, string) string     { return "" }
+
+// A library's and a home server's videos play from home, through all of it.
+func TestVideosFromAServerAtHome(t *testing.T) {
+	nas := hosting(t, "127.0.0.1", "0", map[string]string{"/v.mkv": "film", "/v.mp4": "-> /v.mkv"})
+	other := hosting(t, "127.0.0.1", "0", map[string]string{"/v.mkv": "another's"})
+	for _, c := range []struct{ name, src, found, want string }{
+		{"a library", "library:jf:1", nas.url + "/v.mkv", "film"},
+		{"a home server's link", nas.url + "/watch", nas.url + "/v.mp4", "film"},
+		{"a home server's link to another there", nas.url + "/watch", other.url + "/v.mkv", ""},
+	} {
+		k := newTable(t)
+		lib := homeLibrary{LibraryVideo{Title: "Film", MIME: "video/x-matroska", TVURL: c.found, Media: Media{URL: c.found, Headers: headers("X-Plex-Token", "T")}}}
+		k.library, k.prep.library = lib, lib
+		k.links(`{"url": "` + c.found + `"}`)
+		k.do("play", on("192.0.2.1"), c.src)
+		k.settle()
+		if c.want == "" {
+			if k.state != "error" || !strings.Contains(k.message, "leads to 127.0.0.1") {
+				t.Errorf("%s: %s (%s)", c.name, k.state, k.message)
+			}
+			continue
+		}
+		k.is("starting", "Starting on the TV…")
+		resp, err := http.Get(k.attempt.video.convert.Inputs[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if string(b) != c.want {
+			t.Errorf("%s: %d %s", c.name, resp.StatusCode, b)
+		}
+	}
+	if len(other.was()) != 0 {
+		t.Errorf("asked: %q", other.was())
+	}
+}

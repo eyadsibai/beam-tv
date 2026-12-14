@@ -32,6 +32,7 @@ type prepared struct {
 	file    string      // sent as it is
 	convert *Conversion // or this, its Inputs filled in for a file
 	media   []Media     // or still to be relayed, for a link or a library's
+	page    *Page       // the address they're from
 	remote  string      // or fetched by the TV from a library's server: the address holds its token
 	mime    string      // the remote's
 	app     string      // or a YouTube video, for the TV's YouTube app
@@ -46,10 +47,44 @@ type preparer struct {
 	encoders  *Encoders
 	positions *Positions
 	runtime   string // the folder for its files
+	port      int    // the relay's
 	kind      func(tv string) string
 }
 
-func (p *preparer) prepare(ctx context.Context, it item, t *tv, fromStart bool, note func(string)) (*prepared, error) {
+// found is a link looked up.
+type found struct {
+	*Link
+	page *Page
+}
+
+// lookUp finds what's at a link, and whether it can be fetched at all. No TV is needed for that,
+// so none is woken for one that can't be. nil when there's nothing to look up.
+func (p *preparer) lookUp(ctx context.Context, it item, cast bool, note func(string)) (*found, error) {
+	if it.Kind != "url" || forApp(it, cast) {
+		return nil, nil
+	}
+	note("Looking up the link…")
+	page := visit(ctx, it.Src)
+	l, err := ResolveLink(ctx, it.Src, p.encoders.Get(ctx))
+	if err != nil {
+		return nil, err
+	}
+	ctx, stop := context.WithTimeout(ctx, 15*time.Second)
+	defer stop()
+	for _, m := range l.Media {
+		if why := newRelay("", m, page, p.port).look(ctx); why != nil {
+			return nil, why
+		}
+	}
+	return &found{l, page}, nil
+}
+
+// forApp says whether a video is one for a Cast device's YouTube app.
+func forApp(it item, cast bool) bool {
+	return cast && it.Kind == "url" && !it.noApp && !it.Transcode && youtubeVideo(it.Src) != ""
+}
+
+func (p *preparer) prepare(ctx context.Context, it item, link *found, t *tv, fromStart bool, note func(string)) (*prepared, error) {
 	dir, err := os.MkdirTemp(p.runtime, "item")
 	if err != nil {
 		return nil, err
@@ -79,14 +114,13 @@ func (p *preparer) prepare(ctx context.Context, it item, t *tv, fromStart bool, 
 	}
 	var v *prepared
 	switch {
-	case t.cast() && it.Kind == "url" && !it.noApp && !it.Transcode && youtubeVideo(it.Src) != "":
+	case forApp(it, t.cast()):
 		v = &prepared{app: youtubeVideo(it.Src), resume: resume}
 		v.title = youtubeTitle(v.app)
 	case it.Kind == "library":
 		v, err = p.fromLibrary(ctx, it, target, fromStart, resume, dir, encoder, note)
 	case it.Kind == "url":
-		note("Looking up the link…")
-		v, err = p.link(ctx, it, target, resume, encoder)
+		v = p.link(it, link, target, resume, encoder)
 	default:
 		v, err = p.file(ctx, it, target, resume, dir, encoder, note)
 	}
@@ -124,16 +158,12 @@ func (p *preparer) file(ctx context.Context, it item, target Target, resume int,
 	return v, nil
 }
 
-func (p *preparer) link(ctx context.Context, it item, target Target, resume int, encoder func() *Encoder) (*prepared, error) {
-	l, err := ResolveLink(ctx, it.Src, encoder())
-	if err != nil {
-		return nil, err
-	}
+func (p *preparer) link(it item, l *found, target Target, resume int, encoder func() *Encoder) *prepared {
 	if l.Live {
 		resume = 0
 	}
 	r := Prepare(Job{Info: l.Info, Stream: true, Transcode: it.Transcode, Live: l.Live}, target, encoder)
-	return &prepared{title: l.Title, length: l.Duration.Float(), resume: resume, convert: r.Convert, media: l.Media, uhd: r.UHD}, nil
+	return &prepared{title: l.Title, length: l.Duration.Float(), resume: resume, convert: r.Convert, media: l.Media, page: l.page, uhd: r.UHD}
 }
 
 // fromLibrary: the TV fetches it from the server itself when it can play the file as it is, and
@@ -181,7 +211,8 @@ func (p *preparer) fromLibrary(ctx context.Context, it item, target Target, from
 		v.remote, v.mime = found.TVURL, found.MIME
 		return v, nil
 	}
-	v.convert, v.media = r.Convert, []Media{found.Media}
+	// The user gave Beam the library's address; it's the page of its own video
+	v.convert, v.media, v.page = r.Convert, []Media{found.Media}, visit(ctx, found.Media.URL)
 	return v, nil
 }
 

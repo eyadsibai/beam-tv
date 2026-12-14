@@ -65,6 +65,7 @@ type Link struct {
 	Live     bool
 	Media    []Media // its picture and its sound, or both in one
 	Info     Info    // what they are, as Prepare wants it
+	dash     bool    // in pieces that a manifest names: ffmpeg would fetch them by itself
 }
 
 // Media is an address ffmpeg is to read, and the headers its server wants.
@@ -116,6 +117,9 @@ func ResolveLink(ctx context.Context, url string, encoder *Encoder) (*Link, erro
 	if l == nil {
 		return nil, fail("yt-dlp found no video at the link")
 	}
+	if l.dash {
+		return nil, errDASH
+	}
 	for _, m := range l.Media {
 		if !IsURL(m.URL) { // a file on this computer, say: the relay reads the web only
 			return nil, fail("the link's video isn't at a web address")
@@ -156,6 +160,7 @@ func linkOf(o *py.Object) *Link {
 			headers = nil
 		}
 		l.Media = append(l.Media, Media{url, headers})
+		l.dash = l.dash || strings.Contains(text(f.Get("protocol")), "http_dash_segments")
 		if video == nil && has(f, "vcodec") {
 			video = f
 		}

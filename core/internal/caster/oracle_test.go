@@ -548,7 +548,19 @@ func commands(r Ready, inputs []string) obj {
 	}
 	r.Convert.Inputs = inputs
 	return obj{"mode": "stream", "fallback": r.Convert.Fallback != nil,
-		"args": [][]string{r.Convert.Args(0, false), r.Convert.Args(90.5, false), r.Convert.Args(0, true)}}
+		"args": [][]string{asPython(r.Convert.Args(0, false)), asPython(r.Convert.Args(90.5, false)), asPython(r.Convert.Args(0, true))}}
+}
+
+// asPython is ffmpeg's arguments without the one thing the Python cast doesn't say: what a link
+// may be read by (TestWhatFFmpegMayRead).
+func asPython(args []string) []string {
+	out := slices.Clone(args)
+	for i := 0; i < len(out); i++ {
+		if i+2 <= len(out) && slices.Equal(out[i:i+2], relayOnly) {
+			out = slices.Delete(out, i, i+2)
+		}
+	}
+	return out
 }
 
 func broadcastAnswer(t *testing.T, c broadcastCase) obj {
@@ -571,7 +583,7 @@ func broadcastAnswer(t *testing.T, c broadcastCase) obj {
 	out := obj{"mode": "direct"}
 	maps.Copy(out, commands(r, inputs))
 	if r.Convert != nil {
-		out["start"] = r.Convert.Args(float64(c.At), false)
+		out["start"] = asPython(r.Convert.Args(float64(c.At), false))
 	}
 	return out
 }
