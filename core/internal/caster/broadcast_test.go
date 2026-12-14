@@ -47,7 +47,9 @@ type couch struct {
 	late      chan bool // being found does
 	stays     bool      // it doesn't start by itself
 	appRefuse bool
-	panics    bool
+	faulty    string    // where Beam has a fault: load or look
+	slow      chan bool // a seek waits for this
+	refuses   error     // the first load, once it has waited
 }
 
 func (c *couch) tell(what string, change func()) {
@@ -58,7 +60,7 @@ func (c *couch) tell(what string, change func()) {
 }
 
 func (c *couch) load(v handed) error {
-	if c.panics {
+	if c.faulty == "load" {
 		panic("a bug")
 	}
 	err := c.refuse
@@ -68,6 +70,9 @@ func (c *couch) load(v handed) error {
 	}
 	if c.holds != nil {
 		<-c.holds
+	}
+	if c.refuses != nil {
+		err, c.refuses = c.refuses, nil
 	}
 	if err == nil && !c.stays {
 		c.w.put(func() { c.say, c.at = looked{state: "PLAYING"}, v.start })
@@ -80,10 +85,20 @@ func (c *couch) stop() {
 func (c *couch) pause()             { c.tell("pause", func() { c.say.state = "PAUSED_PLAYBACK" }) }
 func (c *couch) play(time.Duration) { c.tell("play", func() { c.say.state = "PLAYING" }) }
 func (c *couch) seek(to float64) bool {
+	if c.slow != nil {
+		<-c.slow
+	}
 	c.tell(fmt.Sprint("seek ", to), func() { c.at = to })
 	return true
 }
-func (c *couch) look() (l looked) { c.w.put(func() { l = c.say }); return l }
+func (c *couch) look() (l looked) {
+	c.w.put(func() {
+		if l = c.say; c.faulty == "look" && l.state == "PLAYING" {
+			panic("a bug")
+		}
+	})
+	return l
+}
 func (c *couch) place() (at float64, _ bool, _ float64) {
 	c.w.put(func() { at = c.at })
 	return at, true, 600
@@ -325,7 +340,7 @@ func TestAFaultInOneTVsPart(t *testing.T) {
 	w, to := newWall(t, "a dlna", "b dlna")
 	crashed := ""
 	w.queuePlayer.crash = func(what string, why any, _ []byte) { w.put(func() { crashed = fmt.Sprint(what, ": ", why) }) }
-	w.tvs["b"].panics = true
+	w.tvs["b"].faulty = "load"
 	w.do("play", to, w.film("a.mp4"))
 	w.states("a playing", "b error")
 	w.put(func() {
@@ -347,6 +362,97 @@ func TestAFaultInOneTVsPart(t *testing.T) {
 }
 
 // One that's still being woken isn't stopped when it comes: it never starts.
+// The TV isn't left playing by a fault either, though Beam doesn't know what it's doing.
+func TestAFaultStopsTheTV(t *testing.T) {
+	w, to := newWall(t, "a dlna", "b dlna")
+	w.queuePlayer.crash = func(string, any, []byte) {}
+	w.tvs["b"].faulty = "look"
+	w.do("play", to, w.film("a.mp4"))
+	w.states("a playing", "b error")
+	w.told("b", "load", "stop")
+	w.told("a", "load")
+}
+
+// What's given up while its TV takes its time doesn't stop what plays there next.
+func TestALateStop(t *testing.T) {
+	w, to := newWall(t, "a chromecast cast")
+	w.pace.command = 20 * time.Millisecond
+	a := w.tvs["a"]
+	a.holds = make(chan bool)
+	w.do("play", to, w.film("a.mp4"))
+	loads := func(n int) func() bool {
+		return func() (is bool) { w.put(func() { is = len(a.told) == n }); return is }
+	}
+	w.until("the load", loads(1))
+	was := w.group.members[0]
+	w.do("play", to, w.film("b.mp4"))
+	w.until("the next", loads(2))
+	a.holds <- true // the first
+	w.until("it to go", func() bool { was.g.mu.Lock(); defer was.g.mu.Unlock(); return was.left })
+	a.holds <- true
+	w.states("a playing")
+	w.told("a", "load", "load")
+	w.do("stop", nil)
+	w.told("a", "stop")
+}
+
+// A TV whose own player was slow to open is stopped once it has.
+func TestAPlayThatWasStopped(t *testing.T) {
+	var all turns
+	a, b := all.screen("tv", &stage{t: &table{}}).(*inTurn), all.screen("tv", &stage{t: &table{}}).(*inTurn)
+	said := ""
+	play := func(s *inTurn, during func()) string {
+		said = ""
+		s.unlessOver(func() { said += "play "; during() }, func() { said += "stop" })
+		return said
+	}
+	a.load(handed{})
+	for _, c := range []struct {
+		during func()
+		want   string
+	}{{func() {}, "play "}, {a.stop, "play stop"}, {func() {}, ""}} {
+		if got := play(a, c.during); got != c.want {
+			t.Errorf("%q, not %q", got, c.want)
+		}
+	}
+	// Unless it has been handed something else
+	a.load(handed{})
+	if got := play(a, func() { a.stop(); a.load(handed{}) }); got != "play " {
+		t.Error(got)
+	}
+	if got := play(a, func() { a.stop(); b.load(handed{}) }); got != "play " {
+		t.Error(got)
+	}
+	was, now := a.screen.(*stage), b.screen.(*stage)
+	was.told, now.told = nil, nil
+	a.stop() // it's b's now
+	b.stop()
+	if len(was.told) != 0 || !slices.Equal(now.told, []string{"stop"}) {
+		t.Error(was.told, now.told)
+	}
+}
+
+// When every TV is done, nothing is kept for them.
+func TestWhatItHoldsWhenAllAreDone(t *testing.T) {
+	w, to := newWall(t, "a dlna", "b dlna")
+	w.plays(to, w.film("old.mp4"))
+	dir := w.group.formats[false].video.dir
+	w.pass(graceLoad + time.Second)
+	w.put(func() { w.tvs["a"].say = looked{state: "STOPPED"} })
+	w.states("a stopped", "b playing")
+	if _, err := os.Stat(dir); err != nil || len(w.server.sent) != 1 {
+		t.Error("b's is gone:", err, w.server.sent)
+	}
+	w.put(func() { w.tvs["b"].say = looked{state: "STOPPED"} })
+	w.until("nothing to be left", func() bool {
+		_, err := os.Stat(dir)
+		return err != nil && len(w.server.sent) == 0 && len(w.server.doors) == 0
+	})
+	w.states("a stopped", "b stopped")
+	w.do("resume", nil)
+	w.states("a playing", "b playing")
+}
+
 func TestStoppingWhileOneIsGettingReady(t *testing.T) {
 	w, to := newWall(t, "a dlna", "b dlna")
 	w.tvs["b"].late = make(chan bool)
@@ -482,6 +588,96 @@ func TestJumpingWhileOneIsHandedTheVideo(t *testing.T) {
 			}
 		}
 	}
+}
+
+// A device that finds the old conversion gone, as it was jumped in, is handed the new one.
+func TestAJumpWhileADeviceFetches(t *testing.T) {
+	w, to := newWall(t, "a chromecast cast")
+	w.pace.command = 20 * time.Millisecond
+	a := w.tvs["a"]
+	a.holds, a.refuses = make(chan bool, 9), errors.New("it couldn't fetch it")
+	w.do("play", to, w.film("old.mp4"))
+	w.until("the load", func() (is bool) { w.put(func() { is = len(a.told) > 0 }); return is })
+	w.do("seek", nil, "100")
+	a.holds <- true
+	a.holds <- true
+	w.states("a playing")
+	w.told("a", "load", "load")
+	if h := w.last("a"); !strings.Contains(h.url, "?t=100&") {
+		t.Error(h.url)
+	}
+
+	// Or it says so later
+	g := w.newBroadcast(w.newItem(w.film("old.mp4"), to), to, true)
+	defer g.cancel()
+	m := g.members[0]
+	m.tv.screen, m.state, m.jump = a, "starting", true
+	m.deadline = w.at.Add(time.Hour)
+	w.put(func() { a.say = looked{state: "STOPPED", why: "ERROR"} })
+	if m.look(); m.state != "starting" {
+		t.Error(m.state, m.message)
+	}
+	m.jump = false
+	if m.look(); m.state != "error" {
+		t.Error(m.state)
+	}
+}
+
+// One that's ready while the leader is on its way elsewhere starts there, not where it was.
+func TestJoiningDuringAJump(t *testing.T) {
+	w, to := newWall(t, "a dlna", "b dlna")
+	a, b := w.tvs["a"], w.tvs["b"]
+	b.late, a.slow = make(chan bool), make(chan bool)
+	w.do("play", to, w.film("a.mp4"))
+	w.states("a playing", "b connecting")
+	w.pass(graceLoad + time.Second)
+	w.put(func() { a.at = 500 })
+	w.until("its place", func() bool { return w.place("a") == 500 })
+	w.pace.command = 20 * time.Millisecond
+	w.group.pace.command = w.pace.command
+	w.do("seek", nil, "0")
+	b.late <- true
+	w.states("b playing")
+	w.do("seek", nil, "+40") // from where it's going
+	for range 2 {
+		a.slow <- true
+	}
+	w.until("their places", func() bool { return w.place("a") == 40 && w.place("b") == 40 })
+	w.told("a", "load", "seek 0", "seek 40")
+	w.told("b", "load", "seek 40")
+}
+
+// A TV that was paused from its own remote stays so when all are taken elsewhere.
+func TestAJumpAfterTheRemote(t *testing.T) {
+	w, to := newWall(t, "a dlna", "b dlna")
+	w.plays(to, w.film("a.mp4"))
+	w.pass(graceLoad + time.Second)
+	w.put(func() { w.tvs["b"].say.state = "PAUSED_PLAYBACK" })
+	w.states("a playing", "b paused")
+	w.do("seek", nil, "30")
+	w.told("a", "seek 30")
+	w.told("b", "seek 30")
+	w.do("resume", nil)
+	w.states("b playing")
+}
+
+// The service that ends doesn't wait long for a slow TV: what replaces it wouldn't either.
+func TestTheEndWithASlowTV(t *testing.T) {
+	w, to := newWall(t, "a chromecast cast")
+	w.pace.command = time.Minute
+	a := w.tvs["a"]
+	a.holds = make(chan bool)
+	w.do("play", to, w.film("old.mp4"))
+	w.until("the load", func() (is bool) { w.put(func() { is = len(a.told) > 0 }); return is })
+	dir, began := w.group.formats[true].video.dir, time.Now()
+	w.End()
+	if took := time.Since(began); took > 2*endWait {
+		t.Error("it took", took)
+	}
+	if _, err := os.Stat(dir); err == nil {
+		t.Error("its folder is still there")
+	}
+	close(a.holds)
 }
 
 func TestResync(t *testing.T) {
@@ -739,11 +935,11 @@ func TestOneConversionForSeveralTVs(t *testing.T) {
 // Its start goes once every TV has it and some time has passed, and ones that come then are told.
 func TestTheStartOfASharedConversion(t *testing.T) {
 	go1 := filepath.Join(t.TempDir(), "go")
-	s, _ := sharingOf(t, "head -c 5000000 /dev/zero; while [ ! -e '"+go1+"' ]; do sleep 0.01; done; head -c 5000000 /dev/zero", "a", "::ffff:b,b")
+	s, _ := sharingOf(t, "head -c 3000000 /dev/zero; while [ ! -e '"+go1+"' ]; do sleep 0.01; done; head -c 7000000 /dev/zero", "a", "::ffff:b,b")
 	s.join = 0
 	a := taking(s, "a")
 	soon(t, "the first part", func() bool {
-		return s.is(func() bool { return len(s.readers) == 1 && s.readers[0].pos == 5000000 })
+		return s.is(func() bool { return len(s.readers) == 1 && s.readers[0].pos == 3000000 })
 	})
 	if s.base != 0 {
 		t.Error("the start went at once")

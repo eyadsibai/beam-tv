@@ -273,6 +273,10 @@ var searching = make(chan struct{}, 1)
 
 // search asks a TV for its description, and gives its reply.
 func search(ctx context.Context, host, st string, port int, addrs map[string]bool) ([]byte, error) {
+	dst, err := netdial.ResolveUDP4(ctx, net.JoinHostPort(host, "1900")) // may take long: not in its turn
+	if err != nil {
+		return nil, fmt.Errorf("can't find %s: %s", host, reasonFor(err))
+	}
 	select {
 	case searching <- struct{}{}:
 	case <-ctx.Done():
@@ -286,10 +290,6 @@ func search(ctx context.Context, host, st string, port int, addrs map[string]boo
 		}
 	}
 	defer conn.Close()
-	dst, err := netdial.ResolveUDP4(ctx, net.JoinHostPort(host, "1900"))
-	if err != nil {
-		return nil, fmt.Errorf("can't find %s: %s", host, reasonFor(err))
-	}
 	req := "M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\n" +
 		"MX: 2\r\nST: " + st + "\r\n\r\n"
 	if _, err := conn.WriteToUDP([]byte(req), dst); err != nil {

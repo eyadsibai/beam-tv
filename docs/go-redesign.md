@@ -389,6 +389,7 @@ C3's cases: the same host, the page's host, a third host, a redirect from each t
 - A conversion ends when its TV's door closes. When the TV has shut its side of the connection, it also ends once ffmpeg has had nothing to send for 30 seconds: the TV has probably hung up. `cast` noticed only when it next sent something, so an ffmpeg that waited for a silent server was left running.
 - A playlist with too many addresses (over 20,000, or 16 MiB of them, as with `cast`) is refused as soon as that shows, and so is one with over 80,000 entries. `cast` counted at the end, when a small playlist could already have taken gigabytes.
 - ffmpeg's last line is in the log without any address in it: the relay's has its key.
+- Answers have no `Server` header: `cast`'s named Python and its version.
 - `Access-Control-Allow-Origin: *` goes to Cast devices only, whose player needs it. It's on their SRT subtitles too, where `cast` had it on WebVTT alone.
 - A start that isn't a time (`?t=x`), or subtitles that have gone, is a 404, where `cast` dropped the connection.
 - A playlist that starts with a byte order mark plays. `cast` took its first line for an address.
@@ -437,6 +438,9 @@ C3's cases: the same host, the page's host, a third host, a redirect from each t
 - A jump while a TV is starting is made once it plays, as in the queue.
 - A Cast device that says it finished a short video, or that playing it failed, counts as that, as in the queue.
 - A DLNA TV that's off is woken whatever its kind, as in the queue.
+- When every TV has finished, failed or been stopped from its remote, the conversion and its files go at once, not at the next command.
+
+A TV belongs to whoever handed it a video last (`turn.go`), in the queue too. A TV may take half a minute to answer, so a play that was given up can still be waiting for it when the next one starts; its late stop isn't sent then. And a DLNA TV that was stopped while it was still opening its player is told to stop once more when it has.
 
 What the service asks of Beam's media libraries is in `library.go`, and of its player in `service.go` (`player`).
 

@@ -737,6 +737,11 @@ func TestYouTubeOnACastDevice(t *testing.T) {
 	if tv.last.app != "dQw4w9WgXcQ" || tv.last.url != "" || k.mode != "app" || k.at != 70 || looks != 0 {
 		t.Error(tv.last, k.mode, k.at, looks)
 	}
+	k.do("restart", nil) // from the start means it
+	k.settle()
+	if k.at != 0 || k.pending != 0 || tv.last.start != 0 {
+		t.Error(k.at, k.pending, tv.last)
+	}
 	// Its app doesn't take it: the link is streamed, from there
 	tv.refuse = errors.New("no")
 	k.do("play", cast(on("192.0.2.1")), link)
@@ -761,6 +766,26 @@ func TestYouTubeOnACastDevice(t *testing.T) {
 	k.settle()
 	if k.at != 0 || !tv.last.live {
 		t.Error(k.at, tv.last)
+	}
+}
+
+// deaf is a Cast device that takes nothing, and says so with a link in it.
+type deaf struct{}
+
+func (deaf) Do(time.Duration, *py.Object) (*py.Object, error) {
+	return nil, errors.New("it can't get http://192.0.2.9/secret")
+}
+func (deaf) Gone() bool { return false }
+func (deaf) Close()     {}
+
+func TestWhatTheLogHasOfACastDevice(t *testing.T) {
+	log := ""
+	c := &castScreen{s: deaf{}, log: func(level, line string) { log += level + " " + line + "\n" }}
+	c.pause()
+	c.look()
+	c.load(handed{url: "http://192.0.2.9/secret"})
+	if log != "WARN cast pause: it can't get the link\n" {
+		t.Errorf("%q", log)
 	}
 }
 
