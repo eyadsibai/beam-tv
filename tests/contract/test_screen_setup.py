@@ -428,6 +428,11 @@ class Pairs(SetupCase):
         self.assertIn(WRONG + "type the PIN shown on the TV: \n" + PAIRED, p.stdout)
         self.assertEqual([r[3] for r in self.sun.pins()], [{"pin": x, "name": "living"} for x in ("1111", PIN)])
 
+    def test_sunshine_takes_its_time_with_the_pin(self):
+        self.sun.slow = 12   # it answers once Moonlight has finished: longer than any other call may take
+        p = self.pair(USER, PASSWORD, PIN)
+        self.assertTrue(p.stdout.endswith(PAIRED), p.stdout + p.stderr)
+
     def test_a_pin_that_isnt_one_is_asked_for_again(self):
         p = self.pair(USER, PASSWORD, "12", "abcd", "١٢٣٤", PIN)
         self.assertEqual(p.stdout.count("the PIN is the 4 digits Moonlight shows on the TV\n"), 3)
