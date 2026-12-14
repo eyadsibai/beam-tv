@@ -18,13 +18,16 @@ import (
 	"crypto/tls"
 	"errors"
 	"net"
+	"net/http"
 	"net/http/httptrace"
 	"net/netip"
+	"net/url"
 	"os/exec"
 	"strconv"
 	"strings"
 	"syscall"
 	"time"
+	"unicode/utf8"
 )
 
 // asksGetent is whether this build needs getent (a var, so tests can have it either way).
@@ -132,6 +135,30 @@ func isAddress(host string) bool {
 func Literal(host string) (netip.Addr, bool) {
 	ip, err := netip.ParseAddr(inetAton(host))
 	return ip, err == nil
+}
+
+// ASCII is a host's name as DNS has it, in punycode when it's written in other letters
+// (bücher.example is xn--bcher-kva.example). Letters that only look like ASCII become that
+// (１27.0.0.1 is 127.0.0.1). false when it can't be one. The standard library keeps this to
+// itself, but for net/http, which has a dialer told the result: one that connects to nothing.
+func ASCII(host string) (string, bool) {
+	plain := func(s string) bool { return !strings.ContainsFunc(s, func(r rune) bool { return r >= utf8.RuneSelf }) }
+	if plain(host) {
+		return host, true
+	}
+	told := make(chan string, 1)
+	t := &http.Transport{DisableKeepAlives: true, DialContext: func(_ context.Context, _, addr string) (net.Conn, error) {
+		name, _, _ := net.SplitHostPort(addr)
+		told <- name
+		return nil, errors.New("only its name was asked for")
+	}}
+	t.RoundTrip(&http.Request{Method: http.MethodGet, URL: &url.URL{Scheme: "http", Host: host}, Header: http.Header{}})
+	select {
+	case name := <-told:
+		return name, name != "" && plain(name)
+	default:
+		return host, false
+	}
 }
 
 // numeric is addr ("host:port") with host as inetAton has it.

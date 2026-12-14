@@ -675,3 +675,18 @@ func TestLiteral(t *testing.T) {
 		}
 	}
 }
+
+// ASCII is what DNS is asked for, as net/http reads a name.
+func TestASCII(t *testing.T) {
+	for host, want := range map[string]string{"nas.local": "nas.local", "A.b": "A.b", "": "", "bücher.example": "xn--bcher-kva.example", "Bücher.Example.": "xn--bcher-kva.example.",
+		"１２７.0.0.1": "127.0.0.1", "nas。local": "nas.local", "localhoſt": "localhost"} {
+		if got, ok := ASCII(host); !ok || got != want {
+			t.Errorf("%q: %q, %v; want %q", host, got, ok, want)
+		}
+	}
+	for _, host := range []string{"ü x.example", "a/ü"} {
+		if got, ok := ASCII(host); ok {
+			t.Errorf("%q is %q", host, got)
+		}
+	}
+}
