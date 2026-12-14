@@ -1,6 +1,8 @@
 package youtube
 
 import (
+	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -89,5 +91,36 @@ func TestPlayOn(t *testing.T) {
 	if _, err := PlayOn("screen-1", "Beam", "dQw4w9WgXcQ", 0, time.Now().Add(time.Second), func() {}); err == nil ||
 		!strings.HasPrefix(err.Error(), "<urlopen error ") || strings.Contains(err.Error(), "127.0.0.1:9") {
 		t.Errorf("no lounge: %v", err)
+	}
+}
+
+// PlayOnce begins no request once it's given up on: the video isn't sent after the bind.
+func TestPlayOnceGivenUp(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var told []string
+	var mu sync.Mutex
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.ParseForm()
+		mu.Lock()
+		told = append(told, r.URL.Path+" "+r.URL.Query().Get("RID"))
+		mu.Unlock()
+		switch r.URL.Path {
+		case "/pairing/get_lounge_token_batch":
+			w.Write([]byte(`{"screens": [{"loungeToken": "tok"}]}`))
+		case "/bc/bind":
+			cancel() // given up on while it binds
+			w.Write([]byte(`[[0,["c","SID1","",8]],[1,["S","GS1"]]]`))
+		}
+	}))
+	defer srv.Close()
+	old := Lounge
+	Lounge = srv.URL
+	defer func() { Lounge = old }()
+	err := PlayOnce(ctx, "screen-1", "dQw4w9WgXcQ")
+	mu.Lock()
+	defer mu.Unlock()
+	if !errors.Is(err, context.Canceled) || !slices.Equal(told, []string{"/pairing/get_lounge_token_batch ", "/bc/bind 0"}) {
+		t.Error(err, told)
 	}
 }

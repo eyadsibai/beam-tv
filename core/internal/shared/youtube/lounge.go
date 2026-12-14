@@ -323,12 +323,16 @@ const loungeTimeout = 15 * time.Second
 // then sends setPlaylist; it doesn't wait for the app to say it plays. Each request has
 // pychromecast's 15 s timeout (its TimeoutYouTubeSession, given chromecast.py's request
 // timeout), or what's left of ctx's time, and its errors are urllib's words, never the link.
+// Once ctx is done no request is begun (one under way goes on until its time is up).
 func PlayOnce(ctx context.Context, screen, vid string) error {
 	wait := func() time.Duration {
 		if end, ok := ctx.Deadline(); ok {
 			return max(time.Millisecond, min(loungeTimeout, time.Until(end)))
 		}
 		return loungeTimeout
+	}
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	text, err := urlopen.Text(Lounge+"/pairing/get_lounge_token_batch", []byte(urlopen.Form{"screen_ids", screen}.Encode()),
 		map[string]string{"Origin": "https://www.youtube.com/"}, wait())
@@ -349,6 +353,9 @@ func PlayOnce(ctx context.Context, screen, vid string) error {
 	}
 	headers := map[string]string{"Origin": "https://www.youtube.com/", "X-YouTube-LoungeId-Token": tok}
 	q := urlopen.Form{"RID", "0", "VER", "8", "CVER", "1"}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	raw, err := urlopen.Text(Lounge+"/bc/bind?"+q.Encode(), []byte(castTubeBind.Encode()), headers, wait())
 	if err != nil {
 		return err
@@ -360,6 +367,9 @@ func PlayOnce(ctx context.Context, screen, vid string) error {
 	q = urlopen.Form{"SID", sid[1], "gsessionid", gs[1], "RID", "1", "VER", "8", "CVER", "1"}
 	form := urlopen.Form{"req0__sc", "setPlaylist", "req0_currentTime", "0", "req0_currentIndex", "-1",
 		"req0_audioOnly", "false", "req0_videoId", vid, "count", "1"}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	_, err = urlopen.Text(Lounge+"/bc/bind?"+q.Encode(), []byte(form.Encode()), headers, wait())
 	return err
 }
