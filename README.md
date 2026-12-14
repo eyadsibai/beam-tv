@@ -6,7 +6,7 @@
 
 <p align="center">
   <b>Your computer is the remote.</b><br>
-  Control your TV and speakers from Linux or macOS.<br>
+  Control all the TVs and speakers at home from Linux or macOS.<br>
   Cast a film with subtitles, type a search from your keyboard or start movie night with one command.
 </p>
 
@@ -31,7 +31,7 @@
 
 **One command for movie night.** With the [movie scene](#movie-night-in-four-lines) below, `beam movie` wakes the living room TV, sets the volume on its linked soundbar and opens Plex. Run the same scene from the Omarchy bar, the Mac menu bar or [your phone's browser](docs/using-beam.md#from-your-phone). You can also [ask an AI agent](docs/using-beam.md#from-an-ai-agent) to run it.
 
-Beam is free and open source. It talks straight to the TV over your home network, with no phone app in between. Send a film to [several TVs at once](docs/using-beam.md#one-video-on-several-tvs), search your [Jellyfin or Plex library](docs/using-beam.md#from-jellyfin-or-plex) or use a compatible TV as a [wireless 4K monitor](docs/wireless-screen.md) on Linux with Hyprland.
+Beam is free and open source. It talks straight to your TVs and speakers over your home network, with no phone app in between. Send a film to [several TVs at once](docs/using-beam.md#one-video-on-several-tvs), search your [Jellyfin or Plex library](docs/using-beam.md#from-jellyfin-or-plex) or use a compatible TV as a [wireless 4K monitor](docs/wireless-screen.md) on Linux with Hyprland.
 
 ## First run
 
