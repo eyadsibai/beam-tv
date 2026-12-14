@@ -1296,6 +1296,16 @@ func TestASharedConversionOverTheServer(t *testing.T) {
 	if _, all := s.end([]string{"127.0.0.1"}); !all || v.Done() {
 		t.Error("it had it all:", all, v.Done())
 	}
+	// The shared one breaking off for the others is no concern of that TV's
+	s.mu.Lock()
+	s.failed = true
+	s.mu.Unlock()
+	if broke, _ := s.end([]string{"127.0.0.1"}); broke {
+		t.Error("its own conversion broke off")
+	}
+	if broke, _ := s.end([]string{"192.0.2.9"}); !broke {
+		t.Error("the shared one didn't break off")
+	}
 	v.Back()
 	if !s.is(func() bool { return s.killed }) {
 		t.Error("it goes on once it's taken back")

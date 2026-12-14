@@ -560,6 +560,7 @@ func (v *Sent) serveStream(w http.ResponseWriter, r *http.Request, from string, 
 			return
 		}
 		log("INFO", "a TV asked for the broadcast's stream after its start had gone; it gets one of its own")
+		v.Shared.goesAlone(from)
 		at = v.Shared.at
 	}
 	wrote, err := v.Convert.run(ctx, to, at, log)

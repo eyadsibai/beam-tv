@@ -31,6 +31,7 @@ type sharing struct {
 	readers  []*reader
 	came     map[string]bool // the addresses that have fetched it
 	finished map[string]bool // and those that read it to its end
+	alone    map[string]bool // those that came after its start had gone, with a conversion of their own
 	started  time.Time
 	cancel   context.CancelFunc // ends ffmpeg
 	done     bool
@@ -51,7 +52,7 @@ const sharedStep = 4 << 20 // the start goes in steps: each copies the rest
 
 func share(c *Conversion, at float64, expect [][]string, log func(level, line string)) *sharing {
 	s := &sharing{convert: c, at: at, expect: expect, log: log, join: 30 * time.Second, stuck: 20 * time.Second,
-		window: 64 << 20, tick: time.Second, came: map[string]bool{}, finished: map[string]bool{}}
+		window: 64 << 20, tick: time.Second, came: map[string]bool{}, finished: map[string]bool{}, alone: map[string]bool{}}
 	s.changed = sync.NewCond(&s.mu)
 	return s
 }
@@ -212,6 +213,14 @@ func (s *sharing) kill() {
 	s.changed.Broadcast()
 }
 
+// goesAlone notes that a TV came after the start had gone, for a conversion of its own: how this
+// one ends is no longer that TV's.
+func (s *sharing) goesAlone(from string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.alone[from] = true
+}
+
 // finish notes that a TV has had it all, from a conversion of its own.
 func (s *sharing) finish(from string) {
 	s.mu.Lock()
@@ -219,10 +228,11 @@ func (s *sharing) finish(from string) {
 	s.finished[from] = true
 }
 
-// end says how the stream ended for a TV: brokeOff when ffmpeg stopped partway, all when the TV
-// has had all of it.
+// end says how the stream ended for a TV: brokeOff when the ffmpeg it read stopped partway, all
+// when the TV has had all of it.
 func (s *sharing) end(addresses []string) (brokeOff, all bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.done && s.failed && !s.killed, slices.ContainsFunc(addresses, func(ip string) bool { return s.finished[plainIP(ip)] })
+	alone := slices.ContainsFunc(addresses, func(ip string) bool { return s.alone[plainIP(ip)] })
+	return !alone && s.done && s.failed && !s.killed, slices.ContainsFunc(addresses, func(ip string) bool { return s.finished[plainIP(ip)] })
 }
