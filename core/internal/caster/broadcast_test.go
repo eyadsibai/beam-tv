@@ -47,6 +47,7 @@ type couch struct {
 	late      chan bool // being found does
 	stays     bool      // it doesn't start by itself
 	appRefuse bool
+	panics    bool
 }
 
 func (c *couch) tell(what string, change func()) {
@@ -57,6 +58,9 @@ func (c *couch) tell(what string, change func()) {
 }
 
 func (c *couch) load(v handed) error {
+	if c.panics {
+		panic("a bug")
+	}
 	err := c.refuse
 	c.tell("load", func() { c.last = v })
 	if v.app != "" && c.appRefuse {
@@ -312,6 +316,33 @@ func TestOneThatFailsLeavesTheOthers(t *testing.T) {
 	}
 	for _, name := range []string{"a", "b", "c"} {
 		w.told(name, map[string][]string{"a": {"load"}, "b": {"load"}}[name]...)
+	}
+}
+
+// A fault in Beam while it deals with one TV leaves the others, and a file that's gone isn't
+// named in the log.
+func TestAFaultInOneTVsPart(t *testing.T) {
+	w, to := newWall(t, "a dlna", "b dlna")
+	crashed := ""
+	w.queuePlayer.crash = func(what string, why any, _ []byte) { w.put(func() { crashed = fmt.Sprint(what, ": ", why) }) }
+	w.tvs["b"].panics = true
+	w.do("play", to, w.film("a.mp4"))
+	w.states("a playing", "b error")
+	w.put(func() {
+		if crashed != "broadcast: a bug" {
+			t.Error(crashed)
+		}
+	})
+	if m := text(w.row("b").Get("message")); m != "something went wrong in Beam; see: beam logs" {
+		t.Error(m)
+	}
+	w.do("play", to, "/films/a secret.mp4")
+	w.states("a error", "b error")
+	if m := text(w.row("a").Get("message")); m != "file is gone: /films/a secret.mp4" {
+		t.Error(m)
+	}
+	if all := strings.Join(w.log, "\n"); !strings.Contains(all, "broadcast: a (dlna): the file is gone; cast status has why") || strings.Contains(all, "secret") {
+		t.Error(all)
 	}
 }
 
