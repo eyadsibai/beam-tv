@@ -144,9 +144,9 @@ SHARE="${SELF%/*}/../share/beam"
 # pause, stop and youtube on a Google Cast device (beam tv <them>, status and host too);
 # LG's but devmode and youtube search, and beam tv [<command>], on an Android TV; vol, mute
 # and unmute through a speaker of any kind (Sonos, HEOS, MusicCast), for any TV, and that
-# speaker's line in status; and beam sonos; and beam screen (but setup and pair) and
-# beam headless, for any TV; beam tvs, speakers, use, link, forget, log, logs, discover and
-# doctor; and beam setup, firewall, wait-tv and the sleep timer (beam tv off --in), which only it has. It
+# speaker's line in status; and beam sonos; and beam screen and beam headless,
+# for any TV; beam tvs, speakers, use, link, forget, log, logs and discover; and beam doctor, setup,
+# firewall, wait-tv and the sleep timer (beam tv off --in), which only it has. It
 # hands the rest back with BEAM_CORE_DECLINED set: other kinds of TV, scenes. A speaker here (a
 # scene's lines, status on another kind of TV) is beam-core's too (core_speaker), with BEAM_NO_CORE=1 as without.
 # What this script does for an LG, Samsung, Android, Google Cast or HDMI-CEC TV itself goes to
@@ -168,6 +168,7 @@ CORE="${BEAM_CORE_BIN:-${SELF%/*}/beam-core}"
 # 9: beam screen, for .local/bin/tv-screen
 # 10: beam setup, beam firewall and beam wait-tv (core_beam)
 # 11: the sleep timer: beam tv off --in and --cancel (core_beam), and beam --sleep-timer
+# 12: beam doctor (core_beam), and beam screen setup and pair (tv-screen)
 # 14: beam mpris, the media keys (core_mpris)
 BEAM_CORE_API=14
 REBUILD_CORE="rebuild beam-core: ./install.sh in the checkout (it needs Go), or update Beam's package"
@@ -280,7 +281,7 @@ core_tv() {
   fi
   BEAM_SCRIPT="$SELF" "$CORE" tv "$@"
 }
-# core_beam setup|firewall|wait-tv|tv off --in|--sleep-timer [...]: what only beam-core has, where this
+# core_beam setup|firewall|wait-tv|doctor|tv off --in|--sleep-timer [...]: what only beam-core has, where this
 # script runs (a scene's line, BEAM_NO_CORE=1). One that hands it back all the same would be asked
 # again without end
 SETUP_COMMANDS="beam setup, firewall and wait-tv"
@@ -289,6 +290,7 @@ core_beam() {
   core_ready || die "beam $1 is $NO_CORE"
   case "$1" in
     tv|--sleep-timer) core_for_sleep || die "$CORE_WHY" ;;
+    doctor) core_for 12 "beam doctor's checks" || die "$CORE_WHY" ;;
     *) core_for 10 "$SETUP_COMMANDS" || die "$CORE_WHY" ;;
   esac
   [[ -z $core_declined ]] || die "beam $1 isn't in this beam-core ($CORE); $REBUILD_CORE"
@@ -731,13 +733,11 @@ if [[ ${1:-} == log ]]; then
   cmd_log "$@"
   exit
 fi
-# doctor reads the config itself, and runs before it's resolved so it can say what's wrong
-# with a config that stops every other command.
+# doctor is beam-core's too, before the config is resolved: it says what's wrong with one that
+# stops every other command.
 if [[ ${1:-} == doctor ]]; then
-  shift
   [[ -z $want_tv ]] || export BEAM_TV="$want_tv"
-  # It checks the beam-core this beam runs, by the API this beam needs
-  BEAM_CORE_BIN="$CORE" BEAM_CORE_API="$BEAM_CORE_API" "$PYTHON" -B "$SHARE/doctor.py" "$@"
+  core_beam "$@"
   exit
 fi
 # beam adapters needs no config either; it's beam-core's alone, with BEAM_NO_CORE=1 too.

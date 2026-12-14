@@ -21,7 +21,7 @@ const rebuildCore = "./install.sh in Beam's checkout (it needs Go), or update Be
 
 // needPython is what of Beam is still Python. Its line goes as each does, and Python's check
 // with the last (docs/go-redesign.md).
-const needPython = "casting, a casting-only TV's commands, scenes, beam apps, beam videos, beam screen setup, " +
+const needPython = "casting, a casting-only TV's commands, scenes, beam apps, beam videos, " +
 	"beam web and beam mcp need it"
 
 func (d *Doctor) checkTools(ctx context.Context, r *Report) {
