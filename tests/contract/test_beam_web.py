@@ -774,14 +774,18 @@ class Start(WebTestCase):
         self.home.stub("ufw", "exit 0")
         self.home.stub("systemctl", '[ "$*" = "is-active -q ufw" ]')
         self.start(stub=False)
-        self.wait("the hint", lambda: "sudo ufw allow" in self.out.read_text())
+        linux = sys.platform.startswith("linux")   # ufw is Linux's: a Mac gets no hint about it
+        self.wait("the hint" if linux else "the end of what it prints",
+                  lambda: ("sudo ufw allow" if linux else "Ctrl+C stops it.") in self.out.read_text())
         text = self.out.read_text()
         self.assertIn("QR-CODE\n", text)
         link = f"http://127.0.0.1:{self.port}/?t={self.token}"
         argv, stdin = ((self.root / "qr" / f).read_text() for f in ("argv", "stdin"))
         # the link is the key: any program on the computer can read a command's line
         self.assertEqual((argv, stdin), ("-t ANSIUTF8 -m 2\n", link))
-        if sys.platform.startswith("linux"):
+        if not linux:
+            self.assertNotIn("ufw", text)
+        else:
             self.assertIn("The firewall (ufw) is on. If the phone can't open the page, allow your network, e.g.\n"
                           f"  sudo ufw allow from 192.168.1.0/24 to any port {self.port} proto tcp\n", text)
 
