@@ -1,7 +1,7 @@
 """Shared helpers for Beam's tools (beam, dlna, cast).
 
 Kept dependency-free (stdlib only) so both plain Python scripts (`dlna`, `cast`)
-and `uv run --script` tools (`chromecast.py`) can import it directly.
+and `uv run --script` tools (`mpris.py`) can import it directly.
 
 Run as a script, it is the settings helper the shell tools use:
   tvcommon.py env [--tv NAME] [--sonos NAME]   the chosen TV and speaker, as shell lines

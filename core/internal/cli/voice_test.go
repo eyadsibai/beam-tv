@@ -330,7 +330,7 @@ func (v *volTV) SetVolume(ctx context.Context, ch device.VolumeChange) error {
 
 func (v *volTV) Power(ctx context.Context, on bool) error { return nil }
 
-// Google Cast's voice is chromecast.py's, behind the bash beam's chromecast_tv: the level
+// Google Cast's voice is chromecast.py's, behind the bash beam's function for it: the level
 // alone, after a change too; only N, up and down; its own bad-level line, exit 2.
 func TestVoiceChromecastVolume(t *testing.T) {
 	var changes []device.VolumeChange
@@ -421,8 +421,9 @@ func TestVoiceChromecastYoutubeArguments(t *testing.T) {
 	}
 }
 
-// beam tv <command> on a Google Cast device is chromecast_tv's: beam's own words, but its
-// status, apps and devmode stay the function's (bash), and youtube takes any arguments.
+// beam tv <command> on a Google Cast device: beam's own words, but its status is the device's
+// alone, youtube takes any arguments, casting is the bash beam's, and the rest is what the
+// kind's voice says doesn't work.
 func TestParseToolChromecast(t *testing.T) {
 	for _, c := range []struct {
 		words []string
@@ -434,12 +435,14 @@ func TestParseToolChromecast(t *testing.T) {
 		{[]string{"youtube", "search", "x"}, opYoutube, []string{"search", "x"}},
 		{[]string{"key", "up"}, opKey, []string{"up"}},
 		{[]string{"on"}, opOn, []string{}},
-		{[]string{"status"}, opNone, nil}, // no sleep line: the function's own
-		{[]string{"apps", "--all"}, opNone, nil},
-		{[]string{"devmode"}, opNone, nil},
-		{[]string{"tv", "vol"}, opNone, nil},
-		{[]string{"bogus"}, opNone, nil},
-		{[]string{}, opNone, nil}, // beam tv alone: the function's own
+		{[]string{"status"}, opTVStatus, []string{}}, // no sleep line
+		{[]string{"host"}, opTVHost, []string{}},
+		{[]string{"cast", "pause"}, opNone, nil},
+		{[]string{"apps", "--all"}, opTVUnknown, []string{"apps", "--all"}},
+		{[]string{"devmode"}, opTVUnknown, []string{"devmode"}},
+		{[]string{"tv", "vol"}, opTVUnknown, []string{"tv", "vol"}},
+		{[]string{"bogus"}, opTVUnknown, []string{"bogus"}},
+		{[]string{}, opTVUnknown, []string{""}}, // beam tv alone
 	} {
 		o, rest := parseTool("chromecast", c.words)
 		if o != c.op || o != opNone && !slices.Equal(rest, c.rest) {

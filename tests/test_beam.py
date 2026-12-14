@@ -7,6 +7,7 @@ import shlex
 import stat
 import http.server
 import importlib.util
+import io
 import os
 import pathlib
 import shutil
@@ -495,7 +496,7 @@ class TvScreenOnLg(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = pathlib.Path(tmp)
             (root / "bin").mkdir()
-            nocore = ("echo \"beam: an LG, Samsung, Android or HDMI-CEC TV's commands are in beam-core, which isn't "
+            nocore = ("echo \"beam: an LG, Samsung, Android, Google Cast or HDMI-CEC TV's commands are in beam-core, which isn't "
                       "installed beside /x/beam; install Go and run ./install.sh in the checkout, or install Beam's package\" >&2; exit 1\n"
                       if no_core else "")
             if asleep:   # beam tv status of a TV that doesn't answer: stderr only, ending in "on"
@@ -550,8 +551,8 @@ class TvScreenOnLg(unittest.TestCase):
         self.assertEqual(r.returncode, 1)
         self.assertEqual(log, ["tv status"])   # no wake, no polling
         self.assertNotIn("still here", r.stdout)
-        self.assertIn("tv-screen: beam: an LG, Samsung, Android or HDMI-CEC TV's commands are in beam-core, which isn't installed",
-                      r.stderr)
+        self.assertIn("tv-screen: beam: an LG, Samsung, Android, Google Cast or HDMI-CEC TV's commands are in beam-core, "
+                      "which isn't installed", r.stderr)
 
     def test_a_tv_asleep_is_woken(self):
         # Its "not reachable ... Try: lgtv on" is on stderr: it never reads as the TV being on
@@ -961,13 +962,31 @@ class CastTargetTests(unittest.TestCase):
         sent = []
         env = {k: v for k, v in os.environ.items() if k != "CAST_HOST"}
         with mock.patch.object(cast_mod, "request", side_effect=lambda c, a, o: sent.append((c, o)) or {}), \
-                mock.patch.object(cast_mod, "run", return_value=mock.Mock(stdout="")), \
+                mock.patch.object(cast_mod, "run", return_value=mock.Mock(stdout="", stderr="beam: no TV bedroom\n")), \
                 mock.patch.dict(os.environ, {**env, "BEAM_TV": "bedroom"}, clear=True):
             for argv in (["next"], ["resume"], ["jump", "1"]):
-                with mock.patch.object(sys, "argv", ["cast", *argv]), self.assertRaises(SystemExit) as e:
+                err = io.StringIO()
+                with mock.patch.object(sys, "argv", ["cast", *argv]), self.assertRaises(SystemExit) as e, \
+                        contextlib.redirect_stderr(err):
                     cast_mod.main()
                 self.assertNotEqual(e.exception.code, 0)
+                said = f"{e.exception.code} {err.getvalue()}"   # beam's own words, whichever way it ends
+                self.assertIn("can't find the address of the TV 'bedroom': no TV bedroom", said)
         self.assertEqual(sent, [])  # nothing reached the service, which would have played on its own TV
+
+    def test_where_a_tvs_address_comes_from(self):
+        env = {k: v for k, v in os.environ.items() if k not in ("CAST_HOST", "ANDROIDTV_HOST")}
+        beam = mock.Mock(return_value=mock.Mock(stdout="192.168.1.20\n", stderr=""))
+        for kind, over, want, runs in (("chromecast", {}, "192.168.1.40", 0), ("androidtv", {}, "192.168.1.40", 0),
+                                       ("androidtv", {"ANDROIDTV_HOST": "192.168.1.41"}, "192.168.1.41", 0),
+                                       ("chromecast", {"ANDROIDTV_HOST": "192.168.1.41"}, "192.168.1.40", 0),
+                                       ("androidtv", {"CAST_HOST": "192.168.1.42", "ANDROIDTV_HOST": "192.168.1.41"}, "192.168.1.42", 0),
+                                       ("lg", {}, "192.168.1.20", 1)):   # beam's: an LG TV may have moved
+            beam.reset_mock()
+            with self.subTest(kind=kind, over=over), mock.patch.object(cast_mod, "run", beam), \
+                    mock.patch.object(cast_mod, "tv_line", return_value={"kind": kind, "host": "192.168.1.40"}), \
+                    mock.patch.dict(os.environ, {**env, **over}, clear=True):
+                self.assertEqual((cast_mod.tv_host("den"), beam.call_count), (want, runs))
 
     def test_a_stale_lookup_does_not_overwrite_a_newer_tv(self):
         looking, release = threading.Event(), threading.Event()
@@ -1012,7 +1031,7 @@ class CastTargetTests(unittest.TestCase):
     def test_client_names_the_tv_it_resolved_with_its_host(self):
         # Without BEAM_TV the client still names the TV, so a later `beam use` can't change which TV
         # waking this one turns on; a short name becomes the TV's full one.
-        conf = {"BEAM_TV_living_room": "lg 192.168.1.20", "BEAM_TV_bedroom": "androidtv 192.168.1.31",
+        conf = {"BEAM_TV_living_room": "lg 192.168.1.20", "BEAM_TV_bedroom": "samsung 192.168.1.31",
                 "BEAM_TV": "living_room"}
         hosts = {"living_room": "192.168.1.20", "bedroom": "192.168.1.31"}
         sent, asked = [], []
@@ -2044,7 +2063,8 @@ echo "{name} $*"
                            (den + "BEAM_TV_desk=samsungtv\n", (vol, other)),
                            (den + '# BEAM_TV_desk="samsung 127.250.250.251"\n', ()),
                            (den + 'BEAM_TV_desk="dlna samsung"\n', ()),
-                           (den + 'BEAM_TV_desk="chromecast 127.250.250.251"\n', (vol,))):
+                           (den + 'BEAM_TV_desk="chromecast 127.250.250.251"\n', (vol, other)),
+                           (den + 'BEAM_TV_desk="Nest 127.250.250.251"\n', (vol, other))):
             conf.write_text(config)
             for args in (vol, other, alone, ("tv", "on"), ("tv", "off")):   # on and off: beam's own, for any TV
                 with self.subTest(config=config, args=args):
@@ -2336,8 +2356,8 @@ case "$*" in *fail*) echo "beam-core: no command fail" >&2; exit 1 ;; *"apps --j
 
     SPEAKER = "a speaker's commands"
     SPEAKER_API = 5          # the one that brought beam-core speaker
-    TV = "an LG, Samsung, Android or HDMI-CEC TV's commands"
-    TV_API = {"lg": 1, "samsung": 2, "cec": 3, "androidtv": 7}
+    TV = "an LG, Samsung, Android, Google Cast or HDMI-CEC TV's commands"
+    TV_API = {"lg": 1, "samsung": 2, "cec": 3, "androidtv": 7, "chromecast": 8}
 
     def log_lines(self):
         return (pathlib.Path(self.env["XDG_STATE_HOME"]) / "beam" / "beam.log").read_text().splitlines()
@@ -2563,8 +2583,9 @@ case "$*" in *fail*) echo "beam-core: no command fail" >&2; exit 1 ;; *"apps --j
         self.core.unlink()
         p = self.beam("vol", "5")
         self.assertEqual(p.returncode, 1)
-        self.assertEqual(p.stderr, f"beam: an LG, Samsung, Android or HDMI-CEC TV's commands are in beam-core, which isn't "
-                                   f"installed beside {self.script}; install Go and run ./install.sh in the checkout, or install "
+        self.assertEqual(p.stderr, "beam: an LG, Samsung, Android, Google Cast or HDMI-CEC TV's commands are in beam-core, "
+                                   f"which isn't installed beside {self.script}; install Go and run "
+                                   "./install.sh in the checkout, or install "
                                    "Beam's package\n")
         for args in (["help"], ["tvs"], ["logs"]):
             p = self.beam(*args)

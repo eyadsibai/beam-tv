@@ -835,10 +835,9 @@ class OnACastDevice(CasterTestCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
-        gcast.python_chromecast()
+        cls.home.with_core()
         cls.device = gcast.sim()
-        (cls.home.bin / "uv").symlink_to(shutil.which("uv"))
-        cls.home.env.update(gcast.uv_dirs(), NO_PROXY=cls.device.host, no_proxy=cls.device.host)
+        cls.home.env.update(NO_PROXY=cls.device.host, no_proxy=cls.device.host)
 
     def setUp(self):
         super().setUp()

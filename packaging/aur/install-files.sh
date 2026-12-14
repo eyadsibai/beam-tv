@@ -5,8 +5,7 @@
 set -euo pipefail
 pkgdir=$1 core=$2 pkgname=$3
 name=beam-tv
-# The scripts find their shared modules at ../share/beam next to their real path
-# (chromecast.py among them: a uv script, for Google Cast without beam-core),
+# The scripts find their shared modules at ../share/beam next to their real path,
 # so they live together under /usr/lib and /usr/bin holds links to them.
 lib="$pkgdir/usr/lib/$name"
 install -Dm644 -t "$lib/share/beam" .local/share/beam/*.py .local/share/beam/*.html .local/share/beam/*.lock

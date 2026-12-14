@@ -258,7 +258,7 @@ class BeamSpeakerTests(unittest.TestCase):
         self.env["STUB_CORE_API"] = "6"   # it searches, but has no Android TVs yet
         r = self.setup_with([{"ip": "192.0.2.60", "kind": "androidtv", "name": "Bravia"}], "192.0.2.60")
         self.assertEqual(r.returncode, 1, r.stderr)
-        self.assertRegex(r.stderr, r"beam: an LG, Samsung, Android or HDMI-CEC TV's commands need a newer beam-core "
+        self.assertRegex(r.stderr, r"beam: an LG, Samsung, Android, Google Cast or HDMI-CEC TV's commands need a newer beam-core "
                                    r"\(\S+ offers 6, they need 7\); rebuild beam-core: ")
         self.assertEqual((self.conf.read_text(), self.calls()), (before, []))
 

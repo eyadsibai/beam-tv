@@ -20,8 +20,7 @@ class BeamTv < Formula
 
   def install
     tools = %w[beam cast dlna]
-    # The same layout install.sh links: the tools find ../share/beam beside them (with
-    # chromecast.py, a uv script for Google Cast without beam-core)
+    # The same layout install.sh links: the tools find ../share/beam beside them
     libexec.install ".local"
     bin_dir = libexec/".local/bin"
     # beam needs bash 4+ and cast Python 3.11+; macOS's own are older
@@ -86,7 +85,6 @@ class BeamTv < Formula
     system bin/"beam", "tvs"
     assert_match "_beam", (bash_completion/"cast").read
     assert_path_exists fish_completion/"beam.fish"
-    assert_path_exists libexec/".local/share/beam/chromecast.py.lock"
     assert_path_exists libexec/".local/share/beam/mpris.py.lock"
   end
 end

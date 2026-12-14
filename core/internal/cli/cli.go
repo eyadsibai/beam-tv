@@ -252,8 +252,8 @@ var goKinds = map[string]map[op]bool{
 		opKey: true, opAppsAll: true, opOpen: true, opType: true, opShot: true, opPeek: true, opMedia: true,
 		opPair: true, opYoutube: true, opToolHelp: true, opToolCommand: true, opTVApps: true, opTVYtsearch: true,
 		opTVForeground: true, opTVHost: true, opTVCast: true, opTVPlaying: true, opTVSeek: true},
-	// Google Cast (Go core phase 6, part 3): everything chromecast_tv took, the rest said
-	// as it said it, but its notYet
+	// Google Cast (#101): all a Cast device can do, and the rest said as the bash beam said
+	// it (voice.wrapper), but its notYet
 	"chromecast": nil,
 	// HDMI-CEC (#102): all a cec TV can do; what it can't is said by name (voice.refuses), and
 	// off Linux that it needs Linux (device.Supporter)
@@ -263,7 +263,7 @@ var goKinds = map[string]map[op]bool{
 }
 
 // notYet are the commands Go hands back to the bash beam for a kind whose goKinds entry
-// is nil (all the rest), as its driver doesn't do them yet.
+// is nil (all the rest): what the bash beam says itself.
 var notYet = map[string][]op{"chromecast": {opDevmode, opYoutubeSearch}}
 
 // inGo says whether the Go beam does o for a kind of TV.
@@ -311,7 +311,7 @@ func parseTool(kind string, words []string) (op, []string) {
 		case "samsung":
 			return opTVHelp, nil
 		case "chromecast":
-			return opNone, nil // chromecast_tv's own, in bash
+			return opTVUnknown, []string{""} // no help of its own: voice.wrapper says what works
 		}
 		return opToolHelp, nil
 	}
@@ -321,14 +321,8 @@ func parseTool(kind string, words []string) (op, []string) {
 	if kind == "androidtv" {
 		return parseAndroidTV(words)
 	}
-	if kind == "chromecast" { // chromecast_tv: beam's own words, but for these
-		switch words[0] {
-		case "tv", "status", "apps", "devmode": // the function's own, not beam's
-			return opNone, nil
-		case "youtube": // one argument, whatever it is (search too)
-			return opYoutube, words[1:]
-		}
-		return parse(words)
+	if kind == "chromecast" {
+		return parseChromecast(words)
 	}
 	switch words[0] {
 	case "-h", "--help", "help":
@@ -584,7 +578,7 @@ func (b *beam) run(ctx context.Context, args []string) int {
 // where it runs (device.Supporter: HDMI-CEC needs Linux), then, when the command is the TV's
 // tool's (toolVerb), what that tool refused by its name (verb) alone, whatever its arguments
 // ("can't open apps", "unknown command 'dance'"), then what the bash beam's function for the
-// kind (chromecast_tv) didn't pass on.
+// kind (voice.wrapper) didn't pass on.
 func (c *command) dispatch(ctx context.Context, o op, rest []string, tv *config.Dict, verb string, toolVerb bool) int {
 	v := c.voice()
 	if toolVerb {
@@ -602,7 +596,7 @@ func (c *command) dispatch(ctx context.Context, o op, rest []string, tv *config.
 		}
 	}
 	if v.wrapper != "" && toWrapper(o) {
-		// The bash beam's function for this kind (chromecast_tv) wanted an address first,
+		// The bash beam's function for this kind wanted an address first,
 		// then said what it didn't pass on to the tool
 		if c.drv.Info().Host == "" {
 			fmt.Fprintf(c.stderr, "beam: set BEAM_TV_HOST=<ip> in %s (or run: beam setup)\n",

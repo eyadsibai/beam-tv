@@ -1928,7 +1928,7 @@ class BothWays(AdbMixin, BeamTestCase):
             with self.subTest(args=args):
                 p = self.beam(*args)
                 self.assertEqual((p.returncode, p.stdout), (1, b""))
-                self.assertIn(b"beam: an LG, Samsung, Android or HDMI-CEC TV's commands are in beam-core, which isn't "
+                self.assertIn(b"beam: an LG, Samsung, Android, Google Cast or HDMI-CEC TV's commands are in beam-core, which isn't "
                               b"installed", p.stderr)
 
 
