@@ -321,6 +321,25 @@ func TestTheFirewallsLine(t *testing.T) {
 	}
 }
 
+// IPv6's rules are checked when the IPv4 ones can't be read, and the other way round.
+func TestOneFamilysRulesUnreadable(t *testing.T) {
+	l := newLab(t, "BEAM_TV_tv=\"lg 192.0.2.10\"\nBEAM_TV_six=\"lg 2001:db8::10\"\n")
+	l.tools["ufw"] = true
+	if err := os.MkdirAll(l.root+"/etc/ufw/user.rules", 0o700); err != nil { // there, and can't be read
+		t.Fatal(err)
+	}
+	l.write(l.root+"/etc/ufw/user6.rules", "### tuple ### allow any 8765 ::/0 any 2001:db8::10 in\n")
+	if c := l.check("casting", "firewall"); c != (Check{}) {
+		t.Errorf("%+v", c)
+	}
+	if c := l.check("casting", "firewall lets six in"); c.Status != OK {
+		t.Errorf("six: %+v", c)
+	}
+	if c := l.check("casting", "firewall lets tv in"); c.Status != Warn || !strings.HasPrefix(c.Detail, "can't tell") {
+		t.Errorf("tv: %+v", c)
+	}
+}
+
 func TestUFWVerdict(t *testing.T) {
 	allow := "allow any 8765 0.0.0.0/0 any 192.0.2.10 in"
 	for _, c := range []struct {
