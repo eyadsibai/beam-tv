@@ -639,7 +639,7 @@ func TestTheEndOfATest(t *testing.T) {
 
 func TestLoopback(t *testing.T) {
 	t.Parallel()
-	if host := Loopback(t, 3000, 3001); onlyLoopback(host) != nil {
+	if host := Loopback(t, 3000, 3001); !net.ParseIP(host).IsLoopback() {
 		t.Error(host)
 	}
 }

@@ -2,6 +2,7 @@ package config
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -39,10 +40,10 @@ func NewTV(s *Dict, name, kind, host string) *Dict {
 
 // OtherTV says whether a TV of this kind can't be the one saved as old, whatever its address:
 // Beam controls both, each in its own way. One saved for casting only (dlna, chromecast) may
-// well be the same TV, better recognised now.
+// well be the same TV, better recognised now. One saved without a kind is an LG, as everywhere.
 func OtherTV(old *Dict, kind string) bool {
 	controls := func(k string) bool { return k == "lg" || k == "samsung" || k == "androidtv" }
-	was := old.Value("kind")
+	was := cmp.Or(old.Value("kind"), "lg")
 	return was != kind && controls(was) && controls(kind)
 }
 

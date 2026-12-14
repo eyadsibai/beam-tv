@@ -187,6 +187,7 @@ func TestInterrupted_Today_TheBashBeamEndsByAnIgnoredSighup(t *testing.T) {
 	h := newTV(t, "auto")
 	h.Home, h.bash = h.With("BEAM_NO_CORE=1"), true
 	h.ignoring(syscall.SIGHUP).Wait().Want(-int(syscall.SIGHUP), "", "")
+	h.Until("cec-client to be stopped", func() bool { return h.stopped() > 0 })
 	h.wantStopped(1)
 	h.bashLeaves()
 }

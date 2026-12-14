@@ -41,23 +41,45 @@ def send(signal_, pid):
         os.killpg(pid, signal_)
 
 
+def read(fd):
+    try:
+        return os.read(fd, 65536)
+    except OSError:   # Linux's end of a terminal whose command has gone
+        return b""
+
+
+def shown_in(seconds, fd):
+    """What the terminal shows in that time. A Mac's drops what nobody has read yet at a Ctrl-C."""
+    shown, end = b"", time.monotonic() + seconds
+    while (left := end - time.monotonic()) > 0:
+        if select.select([fd], [], [], left)[0]:
+            if not (data := read(fd)):
+                time.sleep(max(0, end - time.monotonic()))
+                break
+            shown += data
+    return shown
+
+
 def give(answer, pid, fd):
+    """Gives it, and returns what the terminal showed meanwhile."""
     if isinstance(answer, dict) and "twice" in answer:
+        shown = b""
         for _ in range(2):
             give({"signal": answer["twice"]} if isinstance(answer["twice"], int) else answer["twice"], pid, fd)
-            time.sleep(0.3)
-        return
+            shown += shown_in(0.3, fd)
+        return shown
     if isinstance(answer, dict) and "close" in answer:
         os.close(fd)
         time.sleep(0.3)
         send(signal.SIGHUP, pid)
-        return
+        return b""
     if isinstance(answer, dict) and "signal" in answer:
         send(answer["signal"], pid)   # and what it runs, as a closed terminal does
-        return
+        return b""
     if isinstance(answer, dict):
         answer = shown_at(answer["get"], answer["key"])
     os.write(fd, answer.encode() + (b"" if answer in ("\x03", "\x04") else b"\n"))
+    return b""
 
 
 def main(answers, argv):
@@ -70,17 +92,13 @@ def main(answers, argv):
     while time.monotonic() < end:
         if not select.select([fd], [], [], 0.2)[0]:
             continue
-        try:
-            data = os.read(fd, 65536)
-        except OSError:   # Linux's end of a terminal whose command has gone
-            data = b""
-        if not data:
+        if not (data := read(fd)):
             break
         shown += data
         if answers and answers[0][0].encode() in shown[since:]:
             answer = answers.pop(0)[1]
-            give(answer, pid, fd)
             since = len(shown)
+            shown += give(answer, pid, fd)
             if isinstance(answer, dict) and "close" in answer:
                 break
     # It may go on after its terminal is closed: that has the same time

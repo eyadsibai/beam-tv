@@ -398,7 +398,7 @@ func sameTV(old *config.Dict, d discover.Device) bool {
 // nameTaken asks about a name that's old's already, so that yes is right for a TV that only got
 // a new address.
 func nameTaken(name string, old *config.Dict, d discover.Device) string {
-	kind := discover.Clean(old.Value("kind"))
+	kind := discover.Clean(cmp.Or(old.Value("kind"), "lg"))
 	is := kind
 	if host := old.Value("host"); host != "" {
 		is += " at " + discover.Clean(host)

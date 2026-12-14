@@ -57,6 +57,11 @@ func TestNewTVOverAnother(t *testing.T) {
 			t.Errorf("%s to %s: %s", c.old, c.kind, got)
 		}
 	}
+	// Written by hand with no kind, it's an LG
+	s := ParseSettings("BEAM_TV_den='host=192.0.2.9 mac=aa'\n")
+	if got := FormatTV(NewTV(s, "den", "samsung", "192.0.2.9")); got != "samsung 192.0.2.9" {
+		t.Error(got)
+	}
 }
 
 // A TV that isn't paired in the end leaves the settings and its keys as they were.
