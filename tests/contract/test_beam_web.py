@@ -459,6 +459,7 @@ class Extension(WebTestCase):
                      {"url": "ftp://example.com/v.mp4"}, {"url": "-x"}, {"url": "https://"}, {"url": "http://[::1"},
                      {"url": "https://a b"}, {"url": "https://a\nhttps://b"}, {"url": "https://a b"},
                      {"url": "https://a/\x00"}, {"url": "https://a/" + "x" * 2000},
+                     {"url": "http://x\uff0fy/"}, {"url": "https://a\u2100b.com/"},   # a / under NFKC, as IDNA reads it
                      {"url": u, "mode": "later"}, {"url": u, "mode": ["now"]}, {"url": u, "mode": None},
                      {"url": u, "tv": "garage"}, {"url": u, "tv": "-t"}, {"url": u, "tv": 3}, {"url": u, "tv": False},
                      {"url": u, "start": 30}, {"url": yt, "start": -1}, {"url": yt, "start": "30"}, {"url": yt, "start": True},

@@ -354,6 +354,9 @@ func webLink(v any) (string, error) {
 		return "", badRequest("the link can't contain spaces or control characters")
 	}
 	u, err := py.SplitURL(url)
+	if err == nil {
+		err = py.CheckNetloc(u.Netloc) // no look-alike slash in the host (x／y)
+	}
 	if scheme := strings.ToLower(u.Scheme); err != nil || scheme != "http" && scheme != "https" || u.Hostname() == "" {
 		return "", badRequest("only http and https links can be sent to the TV")
 	}
