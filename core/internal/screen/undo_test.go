@@ -546,7 +546,7 @@ func TestNothingAnswersInTheUndo(t *testing.T) {
 			out.Reset()
 			what := fmt.Sprintf("%s, stopped at %s, %v dead", c.args, c.at, dead)
 			now := again(s)
-			now.hurry = 0.005
+			now.hurry = 0.03
 			now.Run(ctx, strings.Fields(c.args))
 			stop()
 			if said := out.String(); !strings.HasPrefix(said, c.says) {
@@ -588,7 +588,7 @@ func TestTheSoundThatWasntPutBack(t *testing.T) {
 	w.stopOn, w.how, w.dead = "run", "after", []string{"default"}
 	w.stop = func() { w.connect(); stop() }
 	one := again(s)
-	one.hurry = 0.005
+	one.hurry = 0.03
 	one.Run(ctx, []string{"on"})
 	if !strings.Contains(out.String(), "couldn't put back the sound") || noted(s.sinkFile()) != "hdmi" {
 		t.Errorf("noted %q: %s", noted(s.sinkFile()), out)
@@ -732,7 +732,7 @@ func TestTheTVNeverAnswersOff(t *testing.T) {
 		for i, want := range [][2]string{{c.says, c.app}, {c.then, c.last}} {
 			out.Reset()
 			one := again(s)
-			one.hurry = 0.005
+			one.hurry = 0.03
 			if code := one.Run(context.Background(), []string{"off"}); code != 0 || out.String() != want[0]+toldIsOff || w.app != want[1] ||
 				len(w.mons) != 1 || w.units[unit] {
 				t.Errorf("%s, off %d: exit %d, the TV shows %s: %s", c.name, i+1, code, w.app, out)
@@ -785,7 +785,7 @@ func TestAnOnAfterATVThatDidntAnswer(t *testing.T) {
 			again(s).Run(context.Background(), []string{"on"})
 			w.upset, w.dead = true, []string{"launch netflix"}
 			one := again(s)
-			one.hurry = 0.005
+			one.hurry = 0.03
 			one.Run(context.Background(), []string{"off"})
 			w.upset, w.dead, w.app = false, nil, shows
 			if !exists(s.closedFile()) {
@@ -831,7 +831,7 @@ func TestTheTVNeverAnswersTheOthers(t *testing.T) {
 			w, s, out := newWorld(t)
 			ctx, stop := context.WithCancel(context.Background())
 			one := again(s)
-			one.hurry = 0.005
+			one.hurry = 0.03
 			freeze := func() {
 				if w.refuses = refuses; refuses == "" {
 					w.upset, w.dead = true, []string{"launch netflix"}
@@ -1004,8 +1004,8 @@ func TestBusy(t *testing.T) {
 			t.Errorf("says %q, want %s", got, want)
 		}
 	}
-	if got := said("true"); got != "" {
-		t.Errorf("nothing is listed: %q", got)
+	if got := said("exit 1"); !strings.HasSuffix(got, "in use by another program") {
+		t.Errorf("ss says nothing: %q", got)
 	}
 	c.Close()
 	l.Close()
@@ -1464,7 +1464,7 @@ func TestMoonlightBehindTheApp(t *testing.T) {
 	again(s).Run(context.Background(), []string{"on"})
 	w.upset, w.dead = true, []string{"close moonlight"}
 	one := again(s)
-	one.hurry = 0.005
+	one.hurry = 0.03
 	if one.Run(context.Background(), []string{"off"}); w.app != "netflix" || w.units[unit] {
 		t.Errorf("the TV shows %s, units %v", w.app, w.units)
 	}

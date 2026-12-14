@@ -244,8 +244,10 @@ func (s *Screen) openMoonlight(ctx context.Context) error {
 	}
 	if ctx.Err() == nil && (stops > 1 || !s.running(ctx)) {
 		failed := "Sunshine keeps stopping"
-		if busy := s.Sun.Busy(ctx, s.port()); busy != "" {
-			failed += ": " + busy
+		if !s.running(ctx) { // else the ports are its own
+			if busy := s.Sun.Busy(ctx, s.port()); busy != "" {
+				failed += ": " + busy
+			}
 		}
 		_, err := s.endIf(ctx, failed, func(ctx context.Context) bool { return !s.connected(ctx) })
 		return err
