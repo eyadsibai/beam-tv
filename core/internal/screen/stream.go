@@ -8,6 +8,7 @@ import (
 	"os"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -166,6 +167,9 @@ func (s *Screen) stream(ctx context.Context, undo *undoList) error {
 	if err := s.stopSunshine(ctx, true); err != nil {
 		return err
 	}
+	if busy := s.busy(ctx); busy != "" {
+		return failure(busy + "; close it, or try again in a minute")
+	}
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
@@ -188,6 +192,30 @@ func (s *Screen) stream(ctx context.Context, undo *undoList) error {
 func (s *Screen) runOurs(ctx context.Context) error {
 	os.Remove(s.sunLog())
 	return s.Sun.Run(ctx, unit, s.confFile())
+}
+
+var sunPort = regexp.MustCompile(`(?m)^\s*port\s*=\s*(\d{1,5})\s*$`)
+
+// port is the one Sunshine's settings name.
+func (s *Screen) port() int {
+	conf, _ := os.ReadFile(s.confFile())
+	if all := sunPort.FindAllSubmatch(conf, -1); len(all) > 0 {
+		if n, _ := strconv.Atoi(string(all[len(all)-1][1])); n > 0 {
+			return n
+		}
+	}
+	return 47989
+}
+
+// busy waits a moment for the ports Sunshine needs, and says which one isn't free. Any
+// connection out may have been given one of them, and Sunshine crashes then.
+func (s *Screen) busy(ctx context.Context) (why string) {
+	for range 12 {
+		if why = s.Sun.Busy(ctx, s.port()); why == "" || !s.pause(ctx, 250*time.Millisecond) {
+			break
+		}
+	}
+	return why
 }
 
 const errDied = failure("Sunshine stopped as soon as it started (see: journalctl --user -u tv-sunshine)")
@@ -229,6 +257,15 @@ func (s *Screen) over(ctx context.Context) (over bool, err error) {
 	if s.running(ctx) && !s.taken() {
 		return false, nil
 	}
+	return s.endIf(ctx, "Sunshine stopped by itself", func(ctx context.Context) bool {
+		gone, ok := s.Units.Gone(ctx, unit)
+		return gone && ok // else it's being started again
+	})
+}
+
+// endIf puts the desktop back, as by off, if what ended says is so: over's part, and that of a
+// Sunshine that systemd starts again and again.
+func (s *Screen) endIf(ctx context.Context, failed string, ended func(ctx context.Context) bool) (over bool, err error) {
 	err = s.locked(ctx, func(func()) error { // an off may be halfway
 		if s.taken() {
 			over = true
@@ -239,16 +276,23 @@ func (s *Screen) over(ctx context.Context) (over bool, err error) {
 			s.endAtTheTV(ctx)
 			return nil
 		}
-		if gone, ok := s.Units.Gone(ctx, unit); !gone || !ok || ctx.Err() != nil {
-			return nil // it's being started again
+		if !ended(ctx) || ctx.Err() != nil {
+			return nil
 		}
 		over = true
-		failed := "Sunshine stopped by itself (see: journalctl --user -u tv-sunshine)"
+		failed += " (see: journalctl --user -u tv-sunshine)"
 		s.Reason = failed
 		if what := s.notes(); len(what) > 0 {
 			failed += "; putting back " + listed(what)
 		}
 		s.warn("%s", failed)
+		through(ctx, nil, func(ctx context.Context) {
+			s.within(ctx, unitsLimit, "", func(ctx context.Context) { // systemd may be at starting it again
+				if !s.stopOurs(ctx) {
+					s.warn("%s", stuck)
+				}
+			})
+		})
 		through(ctx, nil, s.tearDown)
 		s.endAtTheTV(ctx)
 		return errSaid

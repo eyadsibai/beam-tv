@@ -5,15 +5,19 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/eyadsibai/beam-tv/core/internal/shared/discover"
 )
 
 // The programs themselves. Each run is in a process group of its own, so that a terminal's
@@ -217,6 +221,29 @@ func (SunshineUnit) Run(ctx context.Context, unit, conf string) error {
 
 func (SunshineUnit) Listening(ctx context.Context) bool {
 	return run(ctx, limit, nil, "ss", "-ltnH", "sport = :47989").out != ""
+}
+
+var usedBy = regexp.MustCompile(`users:\(\("([^"]+)"`)
+
+// Busy tries each port as Sunshine does (a connection that has just ended is in nobody's way),
+// and asks ss for the program that has it: it names only the user's own.
+func (SunshineUnit) Busy(ctx context.Context, base int) string {
+	for _, off := range []int{-5, 0, 1, 21} { // HTTPS, HTTP, its own page and RTSP
+		port := strconv.Itoa(base + off)
+		l, err := net.Listen("tcp4", ":"+port)
+		if err == nil {
+			l.Close()
+		}
+		if !errors.Is(err, syscall.EADDRINUSE) {
+			continue
+		}
+		who := "another program"
+		if m := usedBy.FindStringSubmatch(run(ctx, limit, nil, "ss", "-tanpH", "sport = :"+port).out); m != nil {
+			who = discover.Clean(m[1])
+		}
+		return "port " + port + ", which Sunshine needs, is in use by " + who
+	}
+	return ""
 }
 
 // ---------- PipeWire ----------
