@@ -225,8 +225,9 @@ func (h *home) says(cmd *exec.Cmd) string {
 	out, err := cmd.CombinedOutput()
 	if ee := (*exec.ExitError)(nil); errors.As(err, &ee) {
 		return fmt.Sprintf("%sexit %d", out, ee.ExitCode())
-	} else if err != nil {
-		h.Fatal(err)
+	} else if err != nil { // not Fatal: the goroutine may not be the test's
+		h.Error(err)
+		return err.Error()
 	}
 	return string(out)
 }
@@ -377,8 +378,9 @@ func TestSignalsAreAQuit(t *testing.T) {
 	for _, s := range []syscall.Signal{syscall.SIGTERM, syscall.SIGINT} {
 		h := newHome(t)
 		h.ok("", "resync")
-		syscall.Kill(h.pid(), s)
-		h.until("it to end", func() bool { return h.pid() == 0 })
+		pid := h.pid()
+		syscall.Kill(pid, s)
+		h.until("it to end", func() bool { return syscall.Kill(pid, 0) != nil })
 		if !strings.Contains(h.log(), "the player ended") {
 			t.Error(s, ": the player wasn't told")
 		}
@@ -608,7 +610,7 @@ func TestABusyPlayer(t *testing.T) {
 	h.ok("playing  3:20 / 10:00\n▶  1. a.mp4\n", "status")
 	select {
 	case <-busy:
-		t.Error("the answers waited for the player")
+		t.Fatal("the answers waited for the player")
 	default:
 	}
 	if s := <-busy; s != "" {
