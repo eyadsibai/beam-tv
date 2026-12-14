@@ -56,6 +56,7 @@ type broadcast struct {
 	length float64
 	from   float64 // where a TV that's handed the video now starts
 	paused bool
+	pauses int // how often it was paused, or went on
 	turn   int // of the commands: a member has its own, which says how far it has got
 
 	took chan struct{} // a member has got further
@@ -65,6 +66,7 @@ type broadcast struct {
 	state           string
 	saved           time.Time
 	seen, forgotten bool
+	released        bool
 }
 
 // pace is how often, and how long, a broadcast waits.
@@ -314,7 +316,11 @@ func (g *broadcast) tick() {
 	g.mu.Lock()
 	state, _ := g.overall()
 	lead := g.leader()
+	all := !slices.ContainsFunc(g.members, func(m *member) bool { return !m.left })
 	g.mu.Unlock()
+	if all {
+		defer g.release()
+	}
 	if state != g.state {
 		g.state = state
 		beamlog.LogSafe("cast", "INFO", fmt.Sprintf("broadcast: %s (%s, on %d TVs)", state, g.item.Kind, len(g.members)), "")
@@ -355,11 +361,11 @@ func (g *broadcast) savePosition() {
 
 // wait has the members look at what they should be doing, and waits, not for ever, until all
 // have done it.
-func (g *broadcast) wait(done func(*member) bool) {
+func (g *broadcast) wait(done func(*member) bool, limit time.Duration) {
 	for _, m := range g.members {
 		m.poke()
 	}
-	late := time.After(g.pace.command)
+	late := time.After(limit)
 	for {
 		g.mu.Lock()
 		busy := slices.ContainsFunc(g.members, func(m *member) bool { return !done(m) })
@@ -387,6 +393,7 @@ func (g *broadcast) pause(paused bool) {
 	}
 	g.mu.Lock()
 	g.paused = paused
+	g.pauses++
 	g.turn++
 	for _, f := range g.formats {
 		if f.sent != nil && f.sent.Shared != nil {
@@ -394,7 +401,7 @@ func (g *broadcast) pause(paused bool) {
 		}
 	}
 	g.mu.Unlock()
-	g.wait(g.caughtUp)
+	g.wait(g.caughtUp, g.pace.command)
 }
 
 // seek takes every TV to another place: `where` is a time, or how far from the leader.
@@ -402,7 +409,7 @@ func (g *broadcast) seek(where string) error {
 	g.mu.Lock()
 	to := g.from
 	if lead := g.leader(); lead != nil {
-		to = lead.where()
+		to = g.where(lead)
 	}
 	length := g.length
 	if lead := g.leader(); length == 0 && lead != nil {
@@ -432,7 +439,7 @@ func (g *broadcast) resync() error {
 		g.mu.Unlock()
 		return refusal("no TV in the broadcast is playing yet")
 	}
-	to, stays := lead.where(), lead
+	to, stays := g.where(lead), lead
 	if lead.mode == "stream" { // the conversion starts over, for it too
 		stays = nil
 	}
@@ -457,18 +464,27 @@ func (g *broadcast) seekTo(to float64, stays *member) {
 		m.jump = m != stays // one that hasn't got the video forgets it, and starts there
 	}
 	g.mu.Unlock()
-	g.wait(g.caughtUp)
+	g.wait(g.caughtUp, g.pace.command)
 }
 
 // stop stops every TV, and lets go of all that the broadcast holds. One that's still getting
 // ready never plays.
-func (g *broadcast) stop() {
+func (g *broadcast) stop(limit time.Duration) {
 	if g.ctx.Err() != nil {
 		return
 	}
 	g.savePosition()
 	g.cancel()
-	g.wait(func(m *member) bool { return m.left })
+	g.wait(func(m *member) bool { return m.left }, limit)
+	g.release()
+}
+
+// release lets go of what the TVs fetched: the conversions, and what was made of them.
+func (g *broadcast) release() {
+	if g.released {
+		return
+	}
+	g.released = true
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	for _, f := range g.formats {
@@ -495,6 +511,7 @@ type member struct {
 	own       *Sent // a conversion of its own, for one that came late
 	pending   float64
 	owes      bool // it's to be paused, or to go on, once it plays
+	pauses    int  // the broadcast's, when it last looked
 	deadline  time.Time
 	graceEnd  time.Time
 	idles     int
@@ -515,6 +532,7 @@ type member struct {
 	handed         bool // it was given the video, or its YouTube app was: a stop goes to it
 	following      bool
 	jump           bool // to g.from
+	jumping        bool // it's on its way there
 	turn           int
 	left           bool
 }
@@ -543,6 +561,21 @@ func (m *member) where() float64 {
 	return at
 }
 
+// where is the leader's position, or where it's being taken to. The lock is held.
+func (g *broadcast) where(lead *member) float64 {
+	if lead.jump || lead.jumping {
+		return g.from
+	}
+	return lead.where()
+}
+
+// jumps says whether it's to be taken elsewhere: what it's doing now is of no account then.
+func (m *member) jumps() bool {
+	m.g.mu.Lock()
+	defer m.g.mu.Unlock()
+	return m.jump && m.g.ctx.Err() == nil
+}
+
 func (m *member) poke() {
 	select {
 	case m.wake <- struct{}{}:
@@ -552,11 +585,13 @@ func (m *member) poke() {
 
 // do changes what others read of it, and tells them.
 func (m *member) do(change func()) {
-	m.g.mu.Lock()
-	state, message := m.state, m.message
-	change()
-	same := state == m.state && message == m.message
-	m.g.mu.Unlock()
+	same := func() bool {
+		m.g.mu.Lock()
+		defer m.g.mu.Unlock()
+		state, message := m.state, m.message
+		change()
+		return state == m.state && message == m.message
+	}()
 	if !same {
 		m.g.changed()
 	}
@@ -595,6 +630,7 @@ func (m *member) run() {
 	defer func() {
 		if r := recover(); r != nil {
 			m.g.crash("broadcast", r, debug.Stack())
+			m.giveUp()
 			m.set("error", "something went wrong in Beam; see: beam logs")
 		}
 	}()
@@ -621,6 +657,14 @@ func (m *member) run() {
 	}
 }
 
+// giveUp stops the TV after a fault, which may well happen again.
+func (m *member) giveUp() {
+	defer func() { recover() }()
+	if m.handed && !ended(m.state) {
+		m.tv.screen.stop()
+	}
+}
+
 // leave is its end: the TV is stopped when the broadcast was (one that finished, failed or was
 // stopped from its remote may be doing something else by now).
 func (m *member) leave() {
@@ -642,6 +686,7 @@ func (m *member) leave() {
 			m.state, m.message = "stopped", ""
 		}
 	})
+	m.g.changed() // the last to leave
 }
 
 // answer says, once, what the TV is, for what's made for all of them.
@@ -686,7 +731,8 @@ func (m *member) begin() error {
 		if err := m.hold(); err != nil {
 			return err
 		}
-		m.tv.screen = ownApp{name: m.name, beam: g.finder.beam}
+		m.tv.screen = g.finder.turns.screen(m.host, ownApp{name: m.name, beam: g.finder.beam})
+		m.tv.screen.load(handed{})
 		m.do(func() { m.handed, m.mode = true, "tvapp" })
 		took := g.finder.beam(g.ctx, m.name, g.item.Src+"\n", 90*time.Second, "tv", "youtube", "--stdin")
 		if g.ctx.Err() != nil {
@@ -761,8 +807,8 @@ func (m *member) load(joining bool) error {
 		v, sent, at := f.video, f.sent, g.from
 		m.own, m.jump = nil, false
 		if lead := g.leader(); joining && lead != nil && lead != m && lead.going() && !(v.convert != nil && v.convert.Live) &&
-			lead.where()-at >= 5 {
-			at = math.Floor(lead.where())
+			g.where(lead)-at >= 5 {
+			at = math.Floor(g.where(lead))
 			late = fmt.Sprintf("broadcast: %s joins late, at %s, where %s is", m.name, clock(at), lead.name)
 			if v.convert != nil {
 				sent = &Sent{Convert: v.convert, Subs: v.subs, Cast: m.cast()}
@@ -797,6 +843,9 @@ func (m *member) load(joining bool) error {
 		g.log("INFO", late)
 	}
 	if err := m.tv.screen.load(h); err != nil {
+		if m.jumps() { // what it was handed is gone already
+			return m.load(false)
+		}
 		if m.cast() {
 			err = errors.New("The Cast device refused the video: " + err.Error())
 		}
@@ -811,11 +860,11 @@ func (m *member) catchUp() error {
 	g := m.g
 	g.mu.Lock()
 	turn, paused, to := g.turn, g.paused, g.from
-	jump := m.jump
-	m.jump = false
+	jump, pauses := m.jump, g.pauses
+	m.jump, m.jumping = false, jump
 	g.mu.Unlock()
-	if turn != m.turn {
-		m.owes = true
+	if pauses != m.pauses { // a jump leaves one that was paused from its own remote as it is
+		m.owes, m.pauses = true, pauses
 	}
 	switch {
 	case !jump || m.mode == "tvapp":
@@ -850,7 +899,7 @@ func (m *member) catchUp() error {
 			m.set("playing", "")
 		}
 	}
-	m.do(func() { m.turn = turn })
+	m.do(func() { m.turn, m.jumping = turn, false })
 	return nil
 }
 
@@ -858,6 +907,9 @@ func (m *member) catchUp() error {
 func (m *member) look() {
 	g := m.g
 	l := m.tv.screen.look()
+	if m.jumps() {
+		return
+	}
 	if l.state == "?" {
 		if m.unknowns++; m.unknowns > looksLost || l.gone {
 			m.fail(errors.New("Lost the TV"), "lost")
@@ -1014,7 +1066,7 @@ func (p *queuePlayer) steer(cmd string, args []any, opts *py.Object) (done bool,
 	g.mu.Unlock()
 	switch {
 	case starts || cmd == "clear": // the queue takes over
-		p.endBroadcast()
+		p.endBroadcast(p.pace.command)
 		return false, nil
 	case cmd == "resync":
 		return true, g.resync()
@@ -1033,7 +1085,7 @@ func (p *queuePlayer) steer(cmd string, args []any, opts *py.Object) (done bool,
 		}
 		return true, g.seek(where)
 	case cmd == "stop":
-		g.stop()
+		g.stop(g.pace.command)
 	case cmd == "restart":
 		p.kept(p.positions.Forget(g.item.Src))
 		p.again(g, true)
@@ -1057,7 +1109,7 @@ func (p *queuePlayer) startBroadcast(args []any, opts *py.Object) error {
 	if !slices.ContainsFunc(listed(opts.Get("group")), func(x any) bool { return text(py.AsObject(x).Get("host")) != "" }) {
 		return refusal("none of those TVs can take a video")
 	}
-	p.endBroadcast()
+	p.endBroadcast(p.pace.command)
 	p.savePosition()
 	p.halt()
 	if p.state = "idle"; len(p.items) > 0 { // the queue stays, for later
@@ -1070,15 +1122,15 @@ func (p *queuePlayer) startBroadcast(args []any, opts *py.Object) error {
 }
 
 func (p *queuePlayer) again(g *broadcast, fromStart bool) {
-	p.endBroadcast()
+	p.endBroadcast(p.pace.command)
 	it := g.item
 	p.group = p.newBroadcast(it, g.to, fromStart)
 	p.group.start()
 }
 
-func (p *queuePlayer) endBroadcast() {
+func (p *queuePlayer) endBroadcast(limit time.Duration) {
 	if p.group != nil {
-		p.group.stop()
+		p.group.stop(limit)
 		p.group = nil
 	}
 }

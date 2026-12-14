@@ -912,7 +912,7 @@ func (p *queuePlayer) finished() {
 // ---------- the end ----------
 
 func (p *queuePlayer) End() {
-	p.endBroadcast()
+	p.endBroadcast(min(endWait, p.pace.command))
 	p.savePosition()
 	p.halt()
 	// ffmpeg and yt-dlp are ended with their attempt; a service that went first would leave them
