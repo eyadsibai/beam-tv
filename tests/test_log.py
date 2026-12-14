@@ -343,19 +343,26 @@ class BashBeamLogTests(Sandbox):
         self.assertRegex(line, r" beam INFO \[\d+\] tv volume: exit 0 in \d+\.\d\ds$")
         self.assertEqual(list((self.home / "state" / "beam").glob(".err.*")), [])
 
+    def supervise(self, *argv, **env):
+        """What beam becomes as its last act (exec_logged): tvcommon's supervise, running argv
+        for the command beam web."""
+        return subprocess.run([sys.executable, "-B", str(SHARE / "tvcommon.py"), "supervise", *argv],
+                              capture_output=True, text=True, timeout=60, check=False,
+                              env={**self.env, "BEAM_LOG_CMD": "web", "BEAM_LOG_START": "0", **env})
+
     def test_a_tool_that_never_starts_still_gets_the_line(self):
-        # as when the Python a package points beam at is broken. beam web: what beam still runs
-        # by a name on PATH (BEAM_PYTHON)
-        p = self.home / "bin" / "beampy"
+        # A program run by a name on PATH, whose interpreter is gone, or which can't fetch what
+        # it needs (offline)
+        p = self.home / "bin" / "beamtool"
         p.write_text("#!/nonexistent/python\n")
         p.chmod(0o755)
-        r = self.beam("web", LINK, BEAM_PYTHON="beampy")
+        r = self.supervise("beamtool", LINK)
         self.assertEqual(r.returncode, 126, r.stderr)
         (line,) = self.lines()
-        self.assertRegex(line, r" beam ERROR \[\d+\] web: exit 126 in \S+: beampy: cannot run: ")
+        self.assertRegex(line, r" beam ERROR \[\d+\] web: exit 126 in \S+: beamtool: cannot run: ")
         self.assertNotIn(SECRET, line)
-        p.write_text("#!/bin/sh\necho 'error: no module named aiohttp' >&2\nexit 1\n")
-        r = self.beam("web", BEAM_PYTHON="beampy")
+        p.write_text("#!/bin/sh\necho 'error: Failed to download a library' >&2\nexit 1\n")
+        r = self.supervise("beamtool")
         self.assertEqual(r.returncode, 1)
         self.assertIn("] web: exit 1 in ", self.lines()[-1])
 
@@ -376,19 +383,19 @@ class BashBeamLogTests(Sandbox):
         # The stub's interpreter is gone; a decoy later on PATH must never run instead
         decoy_dir, marker = self.home / "decoy", self.home / "decoy-ran"
         decoy_dir.mkdir()
-        decoy = decoy_dir / "beampy"
+        decoy = decoy_dir / "beamtool"
         decoy.write_text(f"#!/bin/sh\n: > {marker}\n")
         decoy.chmod(0o755)
-        broken = self.home / "bin" / "beampy"
+        broken = self.home / "bin" / "beamtool"
         broken.write_text("#!/nonexistent/python\n")
         broken.chmod(0o755)
         path = f"{self.home / 'bin'}{os.pathsep}{decoy_dir}{os.pathsep}{self.env['PATH']}"
-        r = self.beam("web", PATH=path, BEAM_PYTHON="beampy")
+        r = self.supervise("beamtool", PATH=path)
         self.assertEqual(r.returncode, 126, r.stderr)
-        self.assertFalse(marker.exists(), "another beampy on PATH ran")
-        self.assertRegex(self.lines()[-1], r" beam ERROR \[\d+\] web: exit 126 in \S+: beampy: cannot run: ")
+        self.assertFalse(marker.exists(), "another beamtool on PATH ran")
+        self.assertRegex(self.lines()[-1], r" beam ERROR \[\d+\] web: exit 126 in \S+: beamtool: cannot run: ")
         broken.unlink()   # with none before it, the decoy is the one run
-        self.assertEqual(self.beam("web", PATH=path, BEAM_PYTHON="beampy").returncode, 0)
+        self.assertEqual(self.supervise("beamtool", PATH=path).returncode, 0)
         self.assertTrue(marker.exists())
 
     def wait_for(self, path):
