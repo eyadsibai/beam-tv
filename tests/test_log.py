@@ -1355,7 +1355,8 @@ class CtrlC(Sandbox):
         self.stub("tv-screen", tool)
         marks = self.home / "marks"
         p = subprocess.Popen(["bash", "-c", f'for i in 1 2 3; do beam screen status; echo "$i $?" >>"{marks}"; done'],
-                             env=self.env, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                             env={**self.env, "BEAM_NO_CORE": "1"},   # the bash beam's way, through the stub
+                             start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         for _ in range(100):   # until tv-screen runs
             time.sleep(0.1)
             if (self.home / "started").exists():

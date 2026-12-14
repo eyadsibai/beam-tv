@@ -16,7 +16,7 @@ What it answers comes from files in $ADB_STUB (each optional):
   hang          present: every call hangs 30 s
   slow          seconds each call into the TV (-s ...) takes first
   dump          `cat /proc/uptime; dumpsys media_session`'s output, as is
-  position, player_state, step, dump_head
+  position, player_state, title, step, dump_head
                 a tiny player instead: fast-forward and rewind move its position by step s
   dispatch_err  `cmd media_session dispatch` says this on stderr (Android 9), status 0
   components    `cmd package query-activities ...`'s output
@@ -95,7 +95,7 @@ if args[:1] == ["-s"]:
             print("      active=true")
             print(f"      state=PlaybackState {{state={step_state}, position={int(float(pos) * 1000)}, buffered position=0, "
                   "speed=0.0, updated=81725450, actions=3669, custom actions=[], active item id=-1, error=null}")
-            print("      metadata: size=3, description=A Film, null, null")
+            print(f"      metadata: size=3, description={read('title', 'A Film')}, null, null")
         else:
             print(read("dump"), end="")
         sys.exit(0)

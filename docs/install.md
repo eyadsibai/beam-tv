@@ -34,7 +34,7 @@ The Homebrew formula, the AUR package and the Nix flake install the same require
 | `python3` ≥ 3.11 | every tool but the bash dispatcher | `python` | `python@3.13` | `python3` |
 | `go` ≥ 1.24 | building from source: `beam-core`, Beam's Go core (every LG, Samsung, Android, Google Cast and HDMI-CEC TV command, the speakers and `dlna`); the packages build it | `go` (build only) | `go` (build only) | (build only) |
 | `uv` | runs `beam mpris`, and installs its locked Python libraries on first use | `uv` | `uv` | `uv` |
-| `jq` | JSON in `beam` and `tv-screen` | `jq` | `jq` | `jq` |
+| `jq` | JSON in `beam` | `jq` | `jq` | `jq` |
 | `bash` ≥ 4 | `beam` (macOS ships 3.2) | `bash` | `bash` | `bash` |
 | `ffmpeg`, `ffprobe` | casting (probing, transcoding, subtitles, thumbnails) | `ffmpeg` | `ffmpeg` | `ffmpeg-headless` |
 | `yt-dlp` | casting web links, YouTube search | `yt-dlp` | `yt-dlp` | `yt-dlp` |
@@ -138,7 +138,7 @@ This is new and hasn't been tried on real hardware yet. [Tell us how it went](ht
 
 To update: `git pull && ./install.sh`. The commands update with the pull; running `install.sh` again refreshes the plugin and rebuilds `beam-core`. Until it does, `beam` goes on with the `beam-core` it has; when a pull needs a newer one, `beam` says so once and runs what that one can. However Beam was installed, the caster's background service restarts on its own after an update, so a cast never runs on the old version (while something is playing, it waits for the next cast).
 
-- First it builds `beam-core` (Beam's Go core, in `core/`) into the checkout's `.local/bin`, where `beam`, `cast` and `dlna` find it. `beam` runs it for every LG, Samsung, Android, Google Cast and HDMI-CEC TV command and every speaker, and `cast` to send a video over Google Cast, so it's required: without Go 1.24 or newer, or when the build fails, `install.sh` says so and installs nothing. `BEAM_NO_CORE=1` skips the build (for tests), and makes `dlna` use its Python version; `beam` then can't reach an LG, Samsung, Android, Google Cast or HDMI-CEC TV, or a speaker.
+- First it builds `beam-core` (Beam's Go core, in `core/`) into the checkout's `.local/bin`, where `beam`, `cast` and `dlna` find it. `beam` runs it for every LG, Samsung, Android, Google Cast and HDMI-CEC TV command and every speaker, and `cast` to send a video over Google Cast, so it's required: without Go 1.24 or newer, or when the build fails, `install.sh` says so and installs nothing. `BEAM_NO_CORE=1` skips the build (for tests), and makes `dlna` use its Python version; `beam` then can't reach an LG, Samsung, Android, Google Cast or HDMI-CEC TV, or a speaker. `beam screen` needs `beam-core` too, also to turn a screen off; without it, stop one by hand: `systemctl --user stop tv-sunshine; hyprctl output remove TV`.
 - It **never overwrites** a file that isn't already its own: it skips it and tells you. `./install.sh --force` replaces such files, keeping the old one as `<file>.bak`.
 - Running it again removes files that were deleted from the repo.
 - `./install.sh --dev` links the plugin's files instead of copying them, so your edits show up on the bar as you save (for working on the plugin).

@@ -3,7 +3,6 @@ import contextlib
 import http.client
 import json
 import re
-import shlex
 import stat
 import http.server
 import importlib.util
@@ -319,7 +318,7 @@ class CastPlanTests(unittest.TestCase):
 
 
 class RuntimeDirTests(unittest.TestCase):
-    """cast's and tv-screen's runtime folder: never one another user made or can write to."""
+    """cast's runtime folder: never one another user made or can write to."""
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -384,186 +383,74 @@ class RuntimeDirTests(unittest.TestCase):
                 tvcommon.private_dir(d)
         self.assertIn("another user owns it", str(e.exception))
 
-    def tv_screen_private_dir(self, path):
-        """Run tv-screen's own private_dir function (only it, not the script) on `path`."""
-        src = (BIN_DIR / "tv-screen").read_text()
-        fn = re.search(r"^private_dir\(\) \{.*?^\}\n", src, re.M | re.S).group(0)
-        script = 'die() { echo "tv-screen: $*" >&2; exit 1; }\n' + fn + 'private_dir "$1"\n'
-        return subprocess.run(["bash", "-c", script, "bash", str(path)], capture_output=True, text=True, check=False)
 
-    def test_tv_screen_makes_its_folder_private(self):
-        d = self.root / "tv-screen"
-        r = self.tv_screen_private_dir(d)
-        self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertEqual(stat.S_IMODE(os.stat(d).st_mode), 0o700)
-        os.chmod(d, 0o755)
-        self.assertEqual(self.tv_screen_private_dir(d).returncode, 0)
-        self.assertEqual(stat.S_IMODE(os.stat(d).st_mode), 0o700)
-
-    def test_tv_screen_refuses_unsafe_folders(self):
-        open_dir = self.root / "open"
-        open_dir.mkdir()
-        os.chmod(open_dir, 0o777)
-        (self.root / "real").mkdir(mode=0o700)
-        (self.root / "link").symlink_to(self.root / "real")
-        for d, why in ((open_dir, "other users can write"), (self.root / "link", "isn't a folder of yours")):
-            r = self.tv_screen_private_dir(d)
-            self.assertEqual(r.returncode, 1, d)
-            self.assertIn(why, r.stderr)
-
-
-class TvScreenUndoTests(unittest.TestCase):
-    """tv-screen's restart_user_sunshine and rollback_on, run alone with fake systemctl and friends."""
+class TvScreenLauncher(unittest.TestCase):
+    """.local/bin/tv-screen, which runs the beam-core beside it: found through links, and said so
+    when there's none, or one from before it had the screen. (What beam-core does then:
+    tests/contract/test_screen.py.)"""
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
         self.root = pathlib.Path(self.tmp.name)
-        self.records = self.root / "user-sunshine"
-        self.log = self.root / "log"
+        self.bin = self.root / "pkg" / "bin"
+        self.bin.mkdir(parents=True)
+        shutil.copy2(BIN_DIR / "tv-screen", self.bin / "tv-screen")
 
-    def tearDown(self):
-        self.tmp.cleanup()
+    def core(self, api="9", at=None):
+        path = at or self.bin / "beam-core"
+        path.write_text(f'#!/bin/sh\n[ "$1" = --api ] && {{ {api}; exit; }}\necho "$0|$BEAM_SCRIPT|$*"\nexit 7\n'
+                        .replace("{ 8;", "{ echo 8;").replace("{ 9;", "{ echo 9;").replace("{ 10;", "{ echo 10;"))
+        path.chmod(0o755)
 
-    def run_fns(self, names, body, env=None):
-        src = (BIN_DIR / "tv-screen").read_text()
-        fns = "".join(re.search(rf"^{n}\(\) \{{.*?^\}}\n", src, re.M | re.S).group(0) for n in names)
-        script = (f'USER_SUNSHINE_FILE={shlex.quote(str(self.records))}\nLOG={shlex.quote(str(self.log))}\n'
-                  f'RUNTIME={shlex.quote(str(self.root))}\n' + fns + body)
-        return subprocess.run(["bash", "-c", script], capture_output=True, text=True, check=False,
-                              env={**os.environ, **(env or {})})
+    def run_it(self, *args, path=None, **env):
+        full = {k: v for k, v in os.environ.items() if not k.startswith("BEAM_")}
+        return subprocess.run([str(path or self.bin / "tv-screen"), *args], capture_output=True, text=True, check=False,
+                              timeout=60, env={**full, **env}, cwd=self.root)
 
-    def logged(self):
-        return self.log.read_text().split() if self.log.exists() else []
+    def test_it_runs_the_one_beside_it(self):
+        for api in ("9", "10"):
+            self.core(api)
+            r = self.run_it("on", "--mode", "a b")
+            self.assertEqual((r.returncode, r.stdout, r.stderr),
+                             (7, f"{self.bin}/beam-core|{self.bin}/beam|tv-screen on --mode a b\n", ""))
 
-    def test_user_services_that_fail_to_start_stay_recorded(self):
-        self.records.write_text("sunshine.service\napp-dev.lizardbyte.app.Sunshine.service\n")
-        fake = ('systemctl() { echo "$3" >>"$LOG"; [[ $3 == sunshine.service ]]; }\n'
-                'restart_user_sunshine\n')
-        r = self.run_fns(["restart_user_sunshine"], fake)
-        self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertEqual(self.logged(), ["sunshine.service", "app-dev.lizardbyte.app.Sunshine.service"])
-        self.assertIn("couldn't start app-dev.lizardbyte.app.Sunshine.service again", r.stderr)
-        self.assertEqual(self.records.read_text(), "app-dev.lizardbyte.app.Sunshine.service\n")
+    def test_through_links(self):
+        self.core()
+        (self.root / "bin").mkdir()
+        (self.root / "bin" / "tv-screen").symlink_to("../hop")
+        (self.root / "hop").symlink_to(self.bin / "tv-screen")
+        r = self.run_it("status", path=self.root / "bin" / "tv-screen")
+        self.assertEqual((r.returncode, r.stdout.split("|")[0]), (7, f"{self.bin}/beam-core"), r.stderr)
 
-    def test_user_services_record_goes_once_all_start(self):
-        self.records.write_text("sunshine.service\n\n")
-        r = self.run_fns(["restart_user_sunshine"], 'systemctl() { echo "$3" >>"$LOG"; }\nrestart_user_sunshine\n')
-        self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertEqual(self.logged(), ["sunshine.service"])
-        self.assertFalse(self.records.exists())
+    def test_another_by_name(self):
+        self.core(at=self.root / "mine")   # BEAM_CORE_BIN, as the bash beam takes it
+        r = self.run_it("status", BEAM_CORE_BIN=str(self.root / "mine"))
+        self.assertEqual(r.stdout.split("|")[0], str(self.root / "mine"), r.stderr)
 
-    def test_sunshine_logs_where_stream_connected_reads(self):
-        sun = self.root / "sunshine"
-        sun.mkdir()
-        (sun / "sunshine.conf").write_text("log_path = /elsewhere/sunshine.log\nmin_log_level = 2\n")
-        body = (f'SUNSHINE_DIR={shlex.quote(str(sun))}\nSUNSHINE_LOG="$SUNSHINE_DIR/sunshine.log"\n'
-                'STREAM_APP=Desktop\nhostname() { echo pc; }\nwrite_sunshine_conf HEADLESS-2 tv\n')
-        r = self.run_fns(["write_sunshine_conf"], body)
-        self.assertEqual(r.returncode, 0, r.stderr)
-        conf = (sun / "tv-screen.conf").read_text().splitlines()
-        self.assertEqual([c for c in conf if c.startswith("log_path")], [f"log_path = {sun}/sunshine.log"])
-        self.assertIn("min_log_level = 2", conf)  # the user's other settings stay
-        self.assertIn("output_name = HEADLESS-2", conf)
+    def test_none_there(self):
+        said = self.root / "said"
+        r = self.run_it("on", BEAM_ERRFILE=str(said))
+        self.assertEqual((r.returncode, r.stdout), (1, ""))
+        self.assertIn(f"tv-screen: beam screen is in beam-core, which isn't installed beside {self.bin}/tv-screen; install Go",
+                      r.stderr)
+        self.assertEqual("tv-screen: " + said.read_text(), r.stderr)   # for the bash beam's log line
+        self.assertEqual(stat.S_IMODE(said.stat().st_mode), 0o600)
 
-    def rollback(self, running):
-        fakes = (f'sunshine_running() {{ {"true" if running else "false"}; }}\n'
-                 'remove_headless() { echo remove_headless >>"$LOG"; }\n'
-                 'restore_local_audio() { echo restore_local_audio >>"$LOG"; }\n'
-                 'restart_user_sunshine() { echo restart_user_sunshine >>"$LOG"; }\n'
-                 'ON_CREATES_OUT=true\ntrap rollback_on EXIT\nexit 143\n')
-        return self.run_fns(["rollback_on"], fakes)
-
-    def test_rollback_keeps_the_monitor_sunshine_is_streaming(self):
-        r = self.rollback(running=True)
-        self.assertEqual(r.returncode, 143, r.stderr)
-        self.assertEqual(self.logged(), [])  # left for `off`
-
-    def test_rollback_before_sunshine_runs_undoes_everything(self):
-        r = self.rollback(running=False)
-        self.assertEqual(r.returncode, 143, r.stderr)
-        self.assertEqual(self.logged(), ["remove_headless", "restore_local_audio", "restart_user_sunshine"])
-
-
-@unittest.skipUnless(shutil.which("timeout"), "tv-screen is for Linux (it needs coreutils timeout)")
-class TvScreenOnLg(unittest.TestCase):
-    """tv-screen's Moonlight steps for an LG TV, run alone: what they ask of beam tv (a fake
-    beam on PATH), in the shapes beam tv takes (its help, from core/internal/cli/tv.go)."""
-
-    FNS = ["tv_controllable", "status_says_on", "ensure_tv_awake", "launch_tv_moonlight", "restore_tv_app"]
-    APP = "com.limelight.webos"
-
-    def run_fns(self, body, fg="netflix", app_fails=False, no_core=False, asleep=False):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = pathlib.Path(tmp)
-            (root / "bin").mkdir()
-            nocore = ("echo \"beam: an LG, Samsung, Android, Google Cast or HDMI-CEC TV's commands are in beam-core, which isn't "
-                      "installed beside /x/beam; install Go and run ./install.sh in the checkout, or install Beam's package\" >&2; exit 1\n"
-                      if no_core else "")
-            if asleep:   # beam tv status of a TV that doesn't answer: stderr only, ending in "on"
-                nocore += ('[ "$2" = on ] && touch "$LOG.woke"\n'
-                           '[ "$2" = status ] && [ ! -e "$LOG.woke" ] && { echo "lgtv: TV at 192.0.2.9 not reachable '
-                           '(timed out). Is it on? Try: lgtv on" >&2; exit 1; }\n')
-            beam = (f'#!/bin/sh\necho "$*" >>"$LOG"\n{nocore}[ "$1" = tv ] || exit 64\nshift\n'
-                    f'case $1 in status) printf "power:   Active\\n" ;; foreground) echo {fg} ;;\n'
-                    f'  app) [ {int(app_fails)} = 0 ] || exit 1 ;; esac\n')
-            (root / "bin" / "beam").write_text(beam)
-            (root / "bin" / "beam").chmod(0o755)
-            src = (BIN_DIR / "tv-screen").read_text()
-            head = re.search(r"^case \"\$\{BEAM_TV_KIND:-lg\}\" in\n.*?^\[\[ \$\{BEAM_TV_KIND:-lg\} == androidtv \]\][^\n]*\n",
-                             src, re.M | re.S).group(0)
-            fns = "".join(re.search(rf"^{n}\(\) \{{.*?^\}}\n", src, re.M | re.S).group(0) for n in self.FNS)
-            script = ("CLOSE_HOME=()\n" + head +
-                      f"PREV_APP_FILE={shlex.quote(str(root / 'prev'))}\n"
-                      "sunshine_uuid() { echo 8D2F5E6A-1B2C-4D3E-9F00-112233445566; }\n"
-                      "stream_app_id() { echo 1234; }\nwait_sunshine_ready() { :; }\nsleep() { :; }\n"
-                      "stream_connected() { true; }\ndie() { echo \"tv-screen: $*\" >&2; exit 1; }\n" + fns + body)
-            env = {**os.environ, "LOG": str(root / "log"), "PATH": f"{root / 'bin'}{os.pathsep}{os.environ['PATH']}"}
-            env.pop("BEAM_TV_KIND", None)
-            r = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=60, check=False, env=env)
-            log = (root / "log").read_text().splitlines() if (root / "log").exists() else []
-            prev = (root / "prev").read_text().strip() if (root / "prev").exists() else ""
-            return r, log, prev
-
-    def test_launch_closes_moonlight_then_opens_it_with_the_stream(self):
-        r, log, prev = self.run_fns("launch_tv_moonlight\n")
-        self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertEqual(log, ["tv status", "tv foreground", f"tv close --home {self.APP}",
-                               f'tv app {self.APP} --params {{"host_uuid": "8D2F5E6A-1B2C-4D3E-9F00-112233445566", '
-                               '"host_app_id": 1234}'])
-        self.assertEqual(prev, "netflix")
-        self.assertIn("streaming to the TV", r.stdout)
-
-    def test_moonlight_missing_says_how_to_install_it(self):
-        r, _, _ = self.run_fns("launch_tv_moonlight\n", app_fails=True)
-        self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn("beam devmode gui", r.stdout)
-
-    def test_off_closes_moonlight_and_puts_back_the_app(self):
-        r, log, _ = self.run_fns("echo netflix >\"$PREV_APP_FILE\"\nrestore_tv_app\n", fg=self.APP)
-        self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertEqual(log, ["tv foreground", f"tv close --home {self.APP}", "tv app netflix"])
-        r, log, _ = self.run_fns("restore_tv_app\n", fg="netflix")   # Moonlight isn't on: left alone
-        self.assertEqual(log, ["tv foreground"])
-
-    def test_without_beam_core_it_says_so_at_once(self):
-        # Waiting 35 s for a TV that beam can't reach without beam-core wouldn't help
-        r, log, _ = self.run_fns("ensure_tv_awake\necho still here\n", no_core=True)
-        self.assertEqual(r.returncode, 1)
-        self.assertEqual(log, ["tv status"])   # no wake, no polling
-        self.assertNotIn("still here", r.stdout)
-        self.assertIn("tv-screen: beam: an LG, Samsung, Android, Google Cast or HDMI-CEC TV's commands are in beam-core, "
-                      "which isn't installed", r.stderr)
-
-    def test_a_tv_asleep_is_woken(self):
-        # Its "not reachable ... Try: lgtv on" is on stderr: it never reads as the TV being on
-        r, log, _ = self.run_fns("ensure_tv_awake\n", asleep=True)
-        self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertEqual(log, ["tv status", "tv on", "tv status"])
-
-    def test_beam_tv_takes_these(self):
-        tv = (MEDIA_ROOT / "core" / "internal" / "cli" / "tv.go").read_text()
-        for usage in ("beam tv close [--home] <name|id>", "beam tv app <name|id> [--params JSON]", "beam tv foreground"):
-            self.assertIn(usage, tv)
+    def test_one_thats_too_old(self):
+        for api in ("8", "echo what; false", "false"):
+            self.core(api)
+            r = self.run_it("on")
+            self.assertEqual((r.returncode, r.stdout), (1, ""), api)
+            self.assertIn("is from an older Beam, without beam screen; install Go", r.stderr)
+            self.assertNotIn("by hand", r.stderr)
+            r = self.run_it("off")   # a screen that's on must be stoppable all the same
+            self.assertEqual(r.returncode, 1)
+            self.assertTrue(r.stderr.endswith("\ntv-screen: to stop a screen that's on by hand: systemctl --user stop "
+                                              "tv-sunshine; hyprctl output remove TV\n"), r.stderr)
+        self.core("false")   # the bash beam asked already, and passes the answer on
+        self.assertEqual(self.run_it("on", BEAM_CORE_API_SEEN="9").returncode, 7)
+        self.assertEqual(self.run_it("on", BEAM_CORE_API_SEEN="8").returncode, 1)
 
 
 class PrivateFileTests(unittest.TestCase):

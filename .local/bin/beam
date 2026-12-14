@@ -144,7 +144,8 @@ SHARE="${SELF%/*}/../share/beam"
 # pause, stop and youtube on a Google Cast device (beam tv <them>, status and host too);
 # LG's but devmode and youtube search, and beam tv [<command>], on an Android TV; vol, mute
 # and unmute through a speaker of any kind (Sonos, HEOS, MusicCast), for any TV, and that
-# speaker's line in status; and beam sonos. It hands the rest back with BEAM_CORE_DECLINED
+# speaker's line in status; and beam sonos; and beam screen (but setup and pair) and
+# beam headless, for any TV. It hands the rest back with BEAM_CORE_DECLINED
 # set: other kinds of TV, scenes, setup. A speaker here (a scene's lines, status on another
 # kind of TV) is beam-core's too (core_speaker), with BEAM_NO_CORE=1 as without.
 # What this script does for an LG, Samsung, Android, Google Cast or HDMI-CEC TV itself goes to
@@ -153,7 +154,7 @@ SHARE="${SELF%/*}/../share/beam"
 CORE="${BEAM_CORE_BIN:-${SELF%/*}/beam-core}"
 # What this beam needs of beam-core: beam-core --api says what it offers (the same number
 # as api in core/cmd/beam-core/main.go). It goes up only when this script, or a tool beside
-# it (cast), starts running something an older beam-core lacks, so a git pull that leaves
+# it (cast, tv-screen), starts running something an older beam-core lacks, so a git pull that leaves
 # beam-core behind mostly changes nothing. A different one is still used, with a warning once
 # (a run's first core_ready, before any subshell, so the answer is passed on): only what it
 # lacks fails.
@@ -163,7 +164,8 @@ CORE="${BEAM_CORE_BIN:-${SELF%/*}/beam-core}"
 # 6: beam-core discover, the search of the network
 # 7: beam-core tv for an Android TV
 # 8: beam-core tv for a Google Cast device
-BEAM_CORE_API=8
+# 9: beam screen, for .local/bin/tv-screen
+BEAM_CORE_API=9
 REBUILD_CORE="rebuild beam-core: ./install.sh in the checkout (it needs Go), or update Beam's package"
 core_ready() { # is beam-core there (asked once a run, and the answer passed on to what beam runs)
   [[ -x $CORE ]] || return 1
@@ -211,6 +213,7 @@ elif [[ -z ${BEAM_NO_CORE:-} ]] && core_ready; then
     case "${1:-}" in
       status|on|off|vol|volume|mute|unmute|pipe|remote|app|close|input|key|notify) return 0 ;;
       open|type|gridtype|shot|peek|play|pause|stop|ff|rew|pair|devmode|youtube|sonos) return 0 ;;
+      screen|headless) return 0 ;;
       tvs|speakers|use|link|forget|discover|log|logs|--complete) return 0 ;;   # the settings, the search and the log
       # beam tv [<command>]: on and off, for any TV; the rest when the config has a TV Go does it for
       tv) [[ ${2:-} == @(on|off) ]] || go_tv_set_up "${2:-}" ;;
@@ -1687,7 +1690,8 @@ main() {
     gui)     omarchy-shell eyad.beam caster ;;
     screen)  [[ $OSTYPE == linux* ]] || die "beam screen needs Linux (Hyprland, Sunshine and Moonlight)"
              tv-screen "$@" ;;
-    headless) tv-screen headless "$@" ;;
+    headless) [[ $OSTYPE == linux* ]] || die "beam screen needs Linux (Hyprland, Sunshine and Moonlight)"
+             tv-screen headless "$@" ;;
     devmode) devmode "$@" ;;
     wait-tv) wait_tv "$@" ;;
     youtube) # a scene called youtube from before this was a command: beam youtube alone runs it

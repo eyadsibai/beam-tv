@@ -13,7 +13,9 @@
 //	and beam vol, mute and unmute through a speaker (Sonos, HEOS, MusicCast), for any TV or
 //	none, its line in status, and beam sonos (speaker.go, soco.go);
 //	beam adapters [--json], with no TV at all (adapters.go); and beam tvs, speakers, use, link
-//	and forget (settings.go), log and logs (logs.go)
+//	and forget (settings.go), log and logs (logs.go); and
+//	beam screen and beam headless, the TV as a wireless second screen, for any TV or none
+//	(wireless.go)
 //
 // Anything else (another kind of TV, a sleep timer, a command that isn't here yet, settings it
 // can't read) goes back to the bash beam unchanged: Go hands over with BEAM_CORE_DECLINED=1 set,
@@ -468,7 +470,8 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	o, rest := parse(words)
 	// beam tv <command> but on and off (beam's own, for every kind): below, by kind
 	toolCmd := tvForm(words) && !tvOnOff(words)
-	if o == opNone && !toolCmd {
+	screenCmd := screenForm(words)
+	if o == opNone && !toolCmd && !screenCmd {
 		return b.declined()
 	}
 	tv, err := config.ResolveTV(b.wantTV, s)
@@ -498,6 +501,12 @@ func (b *beam) run(ctx context.Context, args []string) int {
 			return 2
 		}
 		return b.declined()
+	}
+	if screenCmd { // whatever the TV: the desktop's half is the same for them all
+		if !tvKinds[kind] || b.export(tv) != nil {
+			return b.declined()
+		}
+		return b.screenOn(ctx, words, tv)
 	}
 	// The speaker's commands need no TV of Go's kind, nor any TV: beam sonos, and vol, mute
 	// and unmute with a speaker (one with an address: without, they're the TV's)
