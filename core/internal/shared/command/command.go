@@ -22,6 +22,22 @@ const (
 	outputAfter = killAfter + 2*time.Second
 )
 
+// Stopping is the longest Run takes to return once its ctx is done.
+const Stopping = outputAfter
+
+// endGroup kills what's left of the process group pid killAfter after it was asked to end, and
+// returns once there's nothing left or it's killed. Its leader may have ended long before: what it
+// started keeps the group, and so its id, which no new process can take until the last of them
+// has gone.
+func endGroup(pid int) {
+	for end := time.Now().Add(killAfter); syscall.Kill(-pid, 0) == nil; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(end) {
+			syscall.Kill(-pid, syscall.SIGKILL)
+			return
+		}
+	}
+}
+
 // Result is a command that ran: its exit code (-9 for one that a KILL ended, and so on) and what
 // it printed.
 type Result struct {
@@ -31,7 +47,7 @@ type Result struct {
 
 // Run runs argv with input on its stdin (none when it's ""), in a session of its own. Once ctx is
 // done the command and all it started are asked to end, then killed, and Run returns ctx's error.
-// Any other error is why it couldn't start.
+// It returns once none of them is left, within Stopping. Any other error is why it couldn't start.
 func Run(ctx context.Context, argv, env []string, input string) (Result, error) {
 	if err := ctx.Err(); err != nil {
 		return Result{}, err
@@ -44,15 +60,12 @@ func Run(ctx context.Context, argv, env []string, input string) (Result, error) 
 	}
 	c.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	c.WaitDelay = outputAfter
-	ended := make(chan struct{})
-	defer close(ended)
+	var gone chan struct{} // closed once nothing of an ended command is left
 	c.Cancel = func() error {
+		gone = make(chan struct{})
 		go func() {
-			select {
-			case <-ended:
-			case <-time.After(killAfter):
-				syscall.Kill(-c.Process.Pid, syscall.SIGKILL)
-			}
+			endGroup(c.Process.Pid)
+			close(gone)
 		}()
 		return syscall.Kill(-c.Process.Pid, syscall.SIGTERM)
 	}
@@ -60,6 +73,10 @@ func Run(ctx context.Context, argv, env []string, input string) (Result, error) 
 		return Result{}, err
 	}
 	c.Wait() // how it ended is below; a failed exit isn't Run's
+	// Wait returns after Cancel has: then what the command started may still be ending
+	if gone != nil {
+		<-gone
+	}
 	if err := ctx.Err(); err != nil {
 		return Result{}, err
 	}

@@ -36,12 +36,14 @@ func TestRun(t *testing.T) {
 	}
 }
 
-// A command that's no longer wanted ends with all it started, one that ignores TERM too.
+// A command that's no longer wanted ends with all it started, one that ignores TERM too, and one
+// that's left behind by a command that ends at once.
 func TestStopped(t *testing.T) {
 	const busy = "while :; do echo . >>%; sleep 0.05; done"
 	for name, script := range map[string]string{
 		"its child": "(" + busy + ") & wait",
 		"stubborn":  "trap '' TERM; (" + busy + ") & wait; wait",
+		"left":      "(trap '' TERM; " + busy + ") >/dev/null 2>&1 & wait",
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
