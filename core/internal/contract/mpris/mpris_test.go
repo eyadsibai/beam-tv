@@ -176,6 +176,46 @@ func (d *desk) pythonTools() {
 		env = append(env, "UV_PYTHON_INSTALL_DIR="+dir)
 	}
 	d.Home = d.With(env...)
+
+	// mpris.py runs the cast beside its real file: a copy of it in the install's share/beam (the
+	// rest linked) has it run the install's cast, as the Go beam does, which a test can stand in for
+	share := d.Path("install/share/beam")
+	must(d.t, os.Remove(share))
+	must(d.t, os.Mkdir(share, 0o755))
+	entries, err := os.ReadDir(filepath.Dir(pythonMpris()))
+	must(d.t, err)
+	for _, e := range entries {
+		if e.Name() != "mpris.py" {
+			must(d.t, os.Symlink(filepath.Join(filepath.Dir(pythonMpris()), e.Name()), filepath.Join(share, e.Name())))
+		}
+	}
+	text, err := os.ReadFile(pythonMpris())
+	must(d.t, err)
+	must(d.t, os.WriteFile(filepath.Join(share, "mpris.py"), text, 0o755))
+}
+
+// stubCast puts a stand-in for cast beside beam, which keeps what it was run with (castRuns).
+func (d *desk) stubCast() {
+	must(d.t, os.Remove(d.Path("install/bin/cast")))
+	// One write a run: runs at once don't mix their lines
+	d.File("install/bin/cast", `#!/bin/sh
+tab=$(printf '\t') line=run
+for a; do line="$line$tab$a"; done
+printf '%s\n' "$line" >>"$HOME/cast-runs"
+`, 0o755)
+}
+
+// castRuns is what the stand-in cast was run with, a run a line.
+func (d *desk) castRuns() []string {
+	b, _ := os.ReadFile(d.Path("cast-runs"))
+	var out []string
+	for _, line := range strings.Split(strings.TrimSpace(string(b)), "\n") {
+		if line != "" {
+			out = append(out, strings.TrimPrefix(line, "run\t"))
+		}
+	}
+	slices.Sort(out)
+	return out
 }
 
 // androidTV is the simulator, paired with this home, as the only TV.
