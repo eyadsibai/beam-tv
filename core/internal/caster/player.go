@@ -588,6 +588,7 @@ func (p *queuePlayer) ready(a *attempt, was tv, it item) {
 		failed(err)
 		return
 	}
+	p.finder.turns.free(a.ctx, t.host) // here, as the service's goroutine would do nothing else meanwhile
 	p.post("prepare", func() {
 		if p.attempt != a {
 			os.RemoveAll(v.dir)

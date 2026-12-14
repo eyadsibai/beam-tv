@@ -757,7 +757,7 @@ func (m *member) begin() error {
 			m.handed, m.mode, m.jump, m.pending = true, "app", false, g.from
 			m.at, m.seen = g.from, g.now()
 		})
-		if err = t.screen.load(handed{app: g.video}); g.ctx.Err() != nil {
+		if err = t.screen.load(handed{app: g.video, until: g.ctx}); g.ctx.Err() != nil {
 			return g.ctx.Err()
 		}
 		if err == nil {
@@ -807,7 +807,7 @@ func (m *member) load(joining bool) error {
 		}
 		m.handed, m.at, m.seen, m.length = true, at, g.now(), v.length
 		m.mode, m.offset, m.pending = "direct", 0, at
-		h = handed{title: g.title, seekable: true}
+		h = handed{title: g.title, seekable: true, until: g.ctx}
 		if v.convert != nil {
 			m.mode, m.offset, m.pending = "stream", at, 0
 			h.url, h.mime, h.seekable, h.live = m.base+sent.StreamPath(int(at), 0), v.convert.mime(), false, v.convert.Live

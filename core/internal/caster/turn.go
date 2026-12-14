@@ -2,6 +2,7 @@ package caster
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"sync"
 	"time"
@@ -20,9 +21,11 @@ type turns struct {
 type turn struct {
 	loading chan struct{} // held while a video is handed over
 
-	mu   sync.Mutex // held while a stop is sent, so that the next video comes after it
-	now  int
-	over bool // that one was stopped, or the TV didn't take it
+	mu     sync.Mutex // held while a stop is sent, so that the next video comes after it
+	now    int
+	landed bool // the TV took that one
+	over   bool // that one was stopped, or the TV didn't take it
+	owed   bool // an older one wasn't stopped, as that one was to come in its place
 }
 
 // loadWait is as long as a Cast device may take to take a video.
@@ -32,6 +35,14 @@ var errReplaced = errors.New("Something else was sent to this TV")
 
 // screen is a TV's screen, in its turn.
 func (t *turns) screen(host string, s screen) screen {
+	in := &inTurn{screen: s, turn: t.at(host), wait: cmp.Or(t.wait, loadWait)}
+	if d, ok := s.(*dlnaScreen); ok {
+		d.unlessOver = in.unlessOver
+	}
+	return in
+}
+
+func (t *turns) at(host string) *turn {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.of == nil {
@@ -40,11 +51,18 @@ func (t *turns) screen(host string, s screen) screen {
 	if t.of[host] == nil {
 		t.of[host] = &turn{loading: make(chan struct{}, 1)}
 	}
-	in := &inTurn{screen: s, turn: t.of[host], wait: cmp.Or(t.wait, loadWait)}
-	if d, ok := s.(*dlnaScreen); ok {
-		d.unlessOver = in.unlessOver
+	return t.of[host]
+}
+
+// free waits until no video is being handed to a TV, for one whose load mustn't be what waits.
+func (t *turns) free(ctx context.Context, host string) {
+	is := t.at(host)
+	select {
+	case is.loading <- struct{}{}:
+		<-is.loading
+	case <-time.After(cmp.Or(t.wait, loadWait)):
+	case <-ctx.Done():
 	}
-	return in
 }
 
 type inTurn struct {
@@ -60,25 +78,39 @@ func (s *inTurn) load(v handed) error {
 	s.turn.mu.Lock()
 	s.turn.now++
 	mine := s.turn.now
-	s.mine, s.over, s.turn.over = mine, false, false
+	s.mine, s.over, s.turn.over, s.turn.landed = mine, false, false, false
 	s.turn.mu.Unlock()
+	ctx := v.until
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	select {
 	case s.turn.loading <- struct{}{}:
 		defer func() { <-s.turn.loading }()
 	case <-time.After(s.wait):
+	case <-ctx.Done():
 	}
 	s.turn.mu.Lock()
 	replaced := mine != s.turn.now
 	s.turn.mu.Unlock()
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
 	if replaced {
 		return errReplaced
 	}
 	err := s.screen.load(v)
-	if err != nil {
-		s.turn.mu.Lock()
-		s.turn.over = s.turn.over || mine == s.turn.now
-		s.turn.mu.Unlock()
+	s.turn.mu.Lock()
+	defer s.turn.mu.Unlock()
+	if mine != s.turn.now {
+		return err
 	}
+	if s.turn.landed = err == nil; err != nil {
+		if s.turn.over = true; s.turn.owed { // the older one is still on
+			s.screen.stop()
+		}
+	}
+	s.turn.owed = false
 	return err
 }
 
@@ -90,6 +122,9 @@ func (s *inTurn) stop() {
 	defer s.turn.mu.Unlock()
 	if s.over = true; s.may(s.mine) {
 		s.screen.stop()
+		s.turn.owed = false
+	} else if !s.turn.landed {
+		s.turn.owed = true
 	}
 	if s.mine == s.turn.now {
 		s.turn.over = true

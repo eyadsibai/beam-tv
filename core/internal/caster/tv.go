@@ -33,7 +33,8 @@ type handed struct {
 	title, url, mime, subs string
 	start                  float64 // for a Cast device, which can start further in
 	seekable, live         bool
-	app                    string // instead of all that: a YouTube video for the TV's YouTube app
+	app                    string          // instead of all that: a YouTube video for the TV's YouTube app
+	until                  context.Context // it isn't to be sent once this is done; nil for never
 }
 
 // looked is what a TV is doing, in DLNA's words: PLAYING, PAUSED_PLAYBACK, TRANSITIONING,

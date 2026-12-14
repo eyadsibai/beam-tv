@@ -403,6 +403,40 @@ func TestALateStop(t *testing.T) {
 	w.told("a", "stop")
 }
 
+// One that's stopped while it waits for the one before it isn't sent at all.
+func TestStoppingWhileItWaitsItsTurn(t *testing.T) {
+	w, to := newWall(t, "a chromecast cast")
+	w.pace.command = 20 * time.Millisecond
+	a := w.tvs["a"]
+	a.holds = make(chan bool)
+	w.do("play", to, w.film("a.mp4"))
+	w.until("the load", func() (is bool) { w.put(func() { is = len(a.told) == 1 }); return is })
+	w.do("play", to, w.film("b.mp4"))
+	next := w.group.members[0]
+	w.until("its turn to come", func() bool { next.g.mu.Lock(); defer next.g.mu.Unlock(); return next.handed })
+	w.do("stop", nil)
+	w.until("it to go", func() bool { next.g.mu.Lock(); defer next.g.mu.Unlock(); return next.left })
+	w.told("a", "load", "stop")
+	a.holds <- true // the first is there only now, and so is its stop
+	w.until("its stop", func() (is bool) { w.put(func() { is = len(a.told) == 1 }); return is })
+	w.told("a", "stop")
+	if h := w.last("a"); h.title != "a.mp4" {
+		t.Error("it was sent", h.title)
+	}
+
+	// The queue waits before it gets to the service's goroutine, so that can be stopped too
+	turn := w.finder.turns.at("192.0.2.1")
+	turn.loading <- struct{}{}
+	w.do("play", cast(on("192.0.2.1")), w.film("c.mp4"))
+	w.until("it to be ready", func() bool { return w.attempt != nil && w.tv.screen != nil })
+	began := time.Now()
+	w.do("stop", nil)
+	if took := time.Since(began); took > time.Second {
+		t.Error("it took", took)
+	}
+	<-turn.loading
+}
+
 // When nothing newer plays after all, a late stop is sent: the TV may have the old video.
 func TestALateStopWithNothingNewer(t *testing.T) {
 	all := turns{wait: 10 * time.Millisecond}
@@ -423,6 +457,30 @@ func TestALateStopWithNothingNewer(t *testing.T) {
 			t.Error(refused, old.told)
 		}
 	}
+	// Also when it was held back because the next one was still to come, which then isn't taken
+	old, next := &stage{t: &table{}}, &stage{t: &table{}}
+	a1, b1 := all.screen("third", old), all.screen("third", next).(*inTurn)
+	a1.load(handed{})
+	b1.wait = time.Minute
+	next.refuse = errors.New("no")
+	b1.turn.loading <- struct{}{}
+	tried := make(chan error)
+	go func() { tried <- b1.load(handed{}) }()
+	for now := 0; now != 2; time.Sleep(time.Millisecond) {
+		b1.turn.mu.Lock()
+		now = b1.turn.now
+		b1.turn.mu.Unlock()
+	}
+	a1.stop()
+	<-b1.turn.loading
+	if err := <-tried; err != next.refuse || !slices.Equal(old.told, []string{"load"}) || !slices.Equal(next.told, []string{"load", "stop"}) {
+		t.Error(err, old.told, next.told)
+	}
+	next.told = nil
+	if b1.load(handed{}); !slices.Equal(next.told, []string{"load"}) {
+		t.Error("it was stopped for that one again:", next.told)
+	}
+
 	// A video doesn't wait for ever for the one before it, and one that was replaced isn't sent
 	s := &stage{t: &table{}}
 	a, b := all.screen("other", s).(*inTurn), all.screen("other", &stage{t: &table{}})
