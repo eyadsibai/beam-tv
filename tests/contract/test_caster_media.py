@@ -717,9 +717,9 @@ class Links(MediaCase):
         if ch.GO:   # another server on this computer isn't the link's own: nothing is asked of it
             self.home.set_plan(link={"url": f"{self.web.url}/away", "vcodec": "avc1", "http_headers": {"Cookie": SECRET}})
             self.ok("play", "--stdin", input=self.link + "\n")
-            self.until(state="error", message=lambda m: m.startswith("the link's video leads to 127.0.0.1, on this computer"))
+            self.until(state="error", message=lambda m: m.startswith(f"the link's video leads to port {other.server_port} of 127.0.0.1."))
             self.assertEqual(other.seen, [])
-            self.assertIn("the link's video leads to this computer or the home network", self.home.beam_text())
+            self.assertIn("the link's video leads to another port at home", self.home.beam_text())
             return
         url, = self.play_link("/away", http_headers={"Cookie": SECRET, "Authorization": SECRET, "User-Agent": "UA"})
         self.assertEqual(self.relay(url)[2], b"elsewhere")
