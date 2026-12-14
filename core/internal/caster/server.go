@@ -353,40 +353,58 @@ func (s *Server) ForgetRelays() {
 }
 
 // Refused is why some of the link's media wasn't fetched, nil when nothing was refused.
-func (s *Server) Refused() *Error {
+func (s *Server) Refused() (why *Error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, r := range s.relays {
-		if why := r.refused(); why != nil {
-			return why
+		if w := r.refused(); w != nil && (why == nil || why == errAround) {
+			why = w
 		}
 	}
-	return nil
+	return why
 }
 
-// wentAround notes that ffmpeg asked for an address other than the relay's. Which link's media had
-// it can't be told, but they're all of the video that's on.
-func (s *Server) wentAround() {
+// wentAround notes that an ffmpeg asked for an address other than the relay's, if it's one of
+// Beam's by its login: any program here can ask.
+func (s *Server) wentAround(login string) bool {
 	s.mu.Lock()
 	relays := slices.Clone(s.relays)
 	s.mu.Unlock()
+	var from *relay
 	for _, r := range relays {
-		r.refuse(errAround)
+		if subtle.ConstantTimeCompare([]byte("Basic "+base64.StdEncoding.EncodeToString([]byte("beam:"+r.login))), []byte(login)) == 1 {
+			from = r
+		}
 	}
+	if from == nil {
+		return false
+	}
+	from.refuse(errAround)
+	return true
 }
 
 // ffmpegEnv is the environment of an ffmpeg that reads a link: the relay is its proxy, for every
 // address, so one it finds in the media by itself gets no further than here. The user's own proxy
-// is the relay's to use. nil, this program's, for a file.
+// is the relay's to use. The login tells that it's this ffmpeg that asks; it isn't the key in the
+// relay's address, which is on the command line for all to read. nil, this program's, for a file.
 func (s *Server) ffmpegEnv(c *Conversion) []string {
-	if !slices.ContainsFunc(c.Inputs, IsURL) {
+	i := slices.IndexFunc(c.Inputs, IsURL)
+	if i < 0 {
 		return nil
+	}
+	login := ""
+	if u, err := url.Parse(c.Inputs[i]); err == nil {
+		if parts := strings.Split(u.Path, "/"); len(parts) > 2 {
+			if r := s.relay(parts[2]); r != nil {
+				login = "beam:" + r.login + "@"
+			}
+		}
 	}
 	env := slices.DeleteFunc(os.Environ(), func(v string) bool {
 		name, _, _ := strings.Cut(v, "=")
 		return strings.HasSuffix(strings.ToLower(name), "_proxy")
 	})
-	return append(env, "http_proxy=http://127.0.0.1:"+strconv.Itoa(s.Port), "no_proxy=")
+	return append(env, "http_proxy=http://"+login+"127.0.0.1:"+strconv.Itoa(s.Port), "no_proxy=")
 }
 
 func (s *Server) relay(key string) *relay {
@@ -463,7 +481,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}}
 	}
 	if around {
-		s.wentAround()
+		if !s.wentAround(r.Header.Get("Proxy-Authorization")) {
+			w.Header()["Proxy-Authenticate"] = []string{`Basic realm="beam"`} // ffmpeg waits to be asked
+			webserve.Error(w, r, 407, "")
+			return
+		}
 		webserve.Error(w, r, 403, "")
 		return
 	}

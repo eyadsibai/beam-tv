@@ -3,6 +3,7 @@ package caster
 import (
 	"context"
 	"errors"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -66,6 +67,11 @@ func (p *preparer) lookUp(ctx context.Context, link string) (*found, error) {
 	l, err := p.resolve(ctx, link, p.encoders.Get(ctx))
 	if err != nil {
 		return nil, err
+	}
+	// A server at home that was asleep is up by now. Not for a name that anyone could have: its
+	// server has had a say since, and the name may lead home only now
+	if u, err := url.Parse(link); err == nil && page.missed && looksAtHome(u.Hostname()) {
+		page = p.visit(ctx, link)
 	}
 	ctx, stop := context.WithTimeout(ctx, 15*time.Second)
 	defer stop()

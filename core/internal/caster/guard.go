@@ -13,12 +13,14 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"syscall"
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/shared/netdial"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/urlopen"
 )
 
 // A link's server chooses what the relay fetches next: a redirect, a playlist's entries. This is
@@ -26,10 +28,11 @@ import (
 // a connection is really about to be made to, each time: a name's answer can change.
 
 // Page is the link the user gave, or a library's address for its video. When it's at home (a
-// library, a film on a home server), its media may be too: at that host and port only.
+// library, a film on a home server), its media may be too: at that address and port only.
 type Page struct {
-	URL  string
-	home []netip.Addr // its addresses at home; none when it's on the web
+	URL    string
+	home   netip.Addr // its address at home; none (not valid) when it's on the web
+	missed bool       // it didn't answer, so there's no telling
 }
 
 // visit connects to a link's host once, to see whether it's at home. That's before anything asks
@@ -45,24 +48,20 @@ func visit(ctx context.Context, link string) *Page {
 		return p // the proxy connects, and Beam never sees where to
 	}
 	u := req.URL
+	if u.Hostname() == "" {
+		return p
+	}
 	ctx, stop := context.WithTimeout(ctx, 5*time.Second)
 	defer stop()
 	c, err := netdial.Dialer{}.DialContext(ctx, "tcp", net.JoinHostPort(u.Hostname(), portOf(u)))
 	if err != nil {
+		p.missed = true
 		return p
 	}
 	c.Close()
 	to, err := netip.ParseAddrPort(c.RemoteAddr().String())
-	if err != nil || !atHome(to.Addr()) {
-		return p
-	}
-	p.home = []netip.Addr{plain(to.Addr())}
-	// A server at home may have several addresses there, and a later look-up give another first
-	ips, _ := netdial.LookupIPAddr(ctx, u.Hostname())
-	for _, ip := range ips {
-		if a, ok := netip.AddrFromSlice(ip.IP); ok && atHome(a) {
-			p.home = append(p.home, plain(a))
-		}
+	if err == nil && atHome(to.Addr()) {
+		p.home = plain(to.Addr()) // this one alone: the rest of what a name is answered with may be anybody's
 	}
 	return p
 }
@@ -74,6 +73,16 @@ func (p *Page) owns(to *url.URL) bool {
 	}
 	u, err := url.Parse(p.URL)
 	return err == nil && sameHost(u, to)
+}
+
+// mayBe says whether an address may be the page's own server at home by another name, or by its
+// number (its settings may have either): it's one if that's where the connection goes (guard).
+func (p *Page) mayBe(to *url.URL) bool {
+	if p == nil || !p.home.IsValid() || to.Hostname() == "" {
+		return false
+	}
+	u, err := url.Parse(p.URL)
+	return err == nil && samePort(u, to)
 }
 
 func plain(ip netip.Addr) netip.Addr { return ip.WithZone("").Unmap() }
@@ -154,16 +163,19 @@ func eachOwn(is func(netip.Prefix) bool) bool {
 	})
 }
 
-// looksAtHome is all that can be said of a host a proxy connects to. A name that isn't plain
-// ASCII could be read as any other.
+// looksAtHome is all that can be said of a host a proxy connects to.
 func looksAtHome(host string) bool {
-	host = strings.ToLower(strings.TrimSuffix(host, "."))
+	host, ok := netdial.ASCII(host)
+	if !ok {
+		return true
+	}
+	host = strings.ToLower(strings.TrimRight(host, "."))
 	if ip, ok := netdial.Literal(host); ok {
 		return atHome(ip)
 	}
 	_, top, dotted := cutLast(host, ".")
 	return !dotted || slices.Contains([]string{"localhost", "localdomain", "local", "lan", "home", "internal"}, top) ||
-		strings.HasSuffix(host, ".home.arpa") || strings.ContainsFunc(host, func(r rune) bool { return r > '~' })
+		strings.HasSuffix(host, ".home.arpa")
 }
 
 func cutLast(s, sep string) (before, after string, found bool) {
@@ -175,10 +187,12 @@ func cutLast(s, sep string) (before, after string, found bool) {
 
 // step is one request of the relay's, as what connects for it sees it.
 type step struct {
-	proxy *url.URL     // the user's own, from the environment; nil for none
-	home  []netip.Addr // the addresses at home it may go to
-	port  int          // the relay's: never itself
-	kept  atomic.Pointer[netip.Addr]
+	proxy  *url.URL   // the user's own, from the environment; nil for none
+	home   netip.Addr // the address at home it may go to
+	port   int        // the relay's: never itself
+	toWeb  atomic.Bool
+	kept   atomic.Pointer[netip.AddrPort]
+	opened urlopen.Conns
 }
 
 type stepKey struct{}
@@ -195,23 +209,53 @@ func guard(ctx context.Context, _, address string, _ syscall.RawConn) error {
 		return nil // it's the proxy's address, which may well be local
 	}
 	to, err := netip.ParseAddrPort(address)
+	if err != nil {
+		return errKept
+	}
 	ip := plain(to.Addr())
-	if err == nil && (!atHome(ip) || slices.Contains(s.home, ip)) && !(int(to.Port()) == s.port && onThisComputer(ip)) {
+	if (!atHome(ip) || ip == s.home) && !(int(to.Port()) == s.port && onThisComputer(ip)) {
+		if ip != s.home {
+			s.toWeb.Store(true)
+		}
 		return nil
 	}
-	s.kept.Store(&ip)
+	// The first is the one told of; but one that an app made up explains the others
+	to = netip.AddrPortFrom(ip, to.Port())
+	if was := s.kept.Load(); was == nil || isMadeUp(ip) && !isMadeUp(was.Addr()) {
+		s.kept.Store(&to)
+	}
 	return errKept
 }
 
 // madeUp are the addresses that some VPN and proxy apps answer every name with ("fake IP"). What a
 // connection there reaches is the app's to say, and it may well be at home: so they're refused, as
 // no one can tell.
-var madeUp = netip.MustParsePrefix("198.18.0.0/15")
+var madeUp = prefixes("198.18.0.0/15", "fc00::/18")
 
-func errLeadsTo(ip netip.Addr) *Error {
-	if madeUp.Contains(ip) {
+func isMadeUp(ip netip.Addr) bool {
+	return slices.ContainsFunc(madeUp, func(p netip.Prefix) bool { return p.Contains(ip) })
+}
+
+// whyKept is the reason that a connection for this address, to that one, wasn't made.
+func (p *Page) whyKept(asked *url.URL, to netip.AddrPort) *Error {
+	ip := to.Addr()
+	_, literal := netdial.Literal(asked.Hostname())
+	switch {
+	case ip.IsUnspecified() && !literal:
+		return &Error{"the name of the server that has the link's video leads nowhere (" + ip.String() + "): a DNS blocker, Pi-hole say, may be blocking it",
+			"a DNS blocker may be blocking the link's video"}
+	case isMadeUp(ip):
 		return &Error{"the link's video leads to " + ip.String() + ". VPN and proxy apps make up such addresses for every site, those at home too, " +
-			"so Beam can't tell where it goes; turn off the app's fake IP setting, and try again", "the link's video leads to an address that a VPN or proxy app made up"}
+			"so Beam can't tell where it goes. Turn off the app's fake IP setting, or set the app as http_proxy and https_proxy, then run: cast quit",
+			"the link's video leads to an address that a VPN or proxy app made up"}
+	case p != nil && p.missed && p.owns(asked):
+		return &Error{"the link's server, " + ip.String() + ", didn't answer when Beam first tried it, so Beam couldn't tell that it's the link's own; try again",
+			"the link's server didn't answer at first"}
+	case p != nil && p.home == ip:
+		if u, err := url.Parse(p.URL); err == nil && portOf(u) != strconv.Itoa(int(to.Port())) {
+			return &Error{"the link's video leads to port " + strconv.Itoa(int(to.Port())) + " of " + ip.String() + ". For a link to a server at home " +
+				"Beam goes to that server and the link's own port only, here " + portOf(u), "the link's video leads to another port at home"}
+		}
 	}
 	return errLeadsHome(ip.String())
 }
@@ -225,6 +269,7 @@ func errLeadsHome(where string) *Error {
 var (
 	errDASH = &Error{"the link's video is a DASH manifest, which Beam can't play; try another link to the same video, or the TV's own app",
 		"the link's video is a DASH manifest"}
+	errNoHost   = &Error{"the link's video is at an address with no server's name in it", "the link's video is at an address with no server's name in it"}
 	errPlaylist = &Error{"the link's playlist has an address in it that isn't a web address, so Beam doesn't play it",
 		"the link's playlist has an address in it that isn't a web address"}
 	errAround = &Error{"the link's video has addresses in it that Beam can't check, so it wasn't fetched from them",
@@ -240,43 +285,64 @@ var notForFFmpeg = regexp.MustCompile(`(?i)^(https?:(/?[^/]|/?$)|(httpproxy|tcp|
 // before its first element.
 const startMax = 64 << 10
 
-// sniff says whether a body is a DASH manifest, and gives the whole of it back.
-func sniff(body io.Reader) (dash bool, whole io.Reader) {
+// kind is what a body is, by its start.
+type kind int
+
+const (
+	aFile     kind = iota // media, or anything
+	aPlaylist             // HLS
+	aManifest             // DASH
+)
+
+// sniff says what a body is, and gives the whole of it back.
+func sniff(body io.Reader) (is kind, whole io.Reader) {
 	var read bytes.Buffer
-	dash = startsDASH(bufio.NewReader(io.TeeReader(io.LimitReader(body, startMax), &read)), true)
-	return dash, io.MultiReader(&read, body)
+	is = startsAs(bufio.NewReader(io.TeeReader(io.LimitReader(body, startMax), &read)), true)
+	return is, io.MultiReader(&read, body)
 }
 
-// startsDASH looks for what ffmpeg knows a manifest by, <MPD in any case, in a body that starts as
+// startsAs knows a playlist by its first line, as ffmpeg does. For DASH it looks for what ffmpeg knows a manifest by, <MPD in any case, in a body that starts as
 // XML does. What may come before that: a byte order mark, white space, the ID3 tags that ffmpeg
 // skips, and gzip that nobody asked for. It reads no further than it has to: a live video has no end.
-func startsDASH(r *bufio.Reader, packed bool) bool {
+func startsAs(r *bufio.Reader, whole bool) kind {
+	bare := whole // nothing but white space so far
 	for {
 		c, err := r.ReadByte()
 		switch {
 		case err != nil:
-			return false
+			return aFile
+		case c == '#' && bare:
+			for _, want := range []byte("EXTM3U") {
+				if c, err := r.ReadByte(); err != nil || c != want {
+					return aFile
+				}
+			}
+			return aPlaylist
 		case strings.IndexByte("\xef\xbb\xbf \t\r\n\v\f", c) >= 0:
 		case c == 'I':
 			tag, _ := r.Peek(9) // "D3", the version, the flags, and the size in four 7-bit parts
 			if len(tag) < 9 || string(tag[:2]) != "D3" {
-				return false
+				return aFile
 			}
+			bare = false
 			size := int(tag[5]&0x7f)<<21 | int(tag[6]&0x7f)<<14 | int(tag[7]&0x7f)<<7 | int(tag[8]&0x7f)
 			if tag[4]&0x10 != 0 { // it has a footer
 				size += 10
 			}
 			if _, err := r.Discard(len(tag) + size); err != nil {
-				return false
+				return aFile
 			}
-		case c == 0x1f && packed:
+		case c == 0x1f && whole:
 			r.UnreadByte()
 			unpacked, err := gzip.NewReader(r)
-			return err == nil && startsDASH(bufio.NewReader(io.LimitReader(unpacked, startMax)), false)
-		case c == '<':
-			return findsMPD(r)
+			if err != nil {
+				return aFile
+			}
+			return startsAs(bufio.NewReader(io.LimitReader(unpacked, startMax)), false)
+		case c == '<' && findsMPD(r):
+			return aManifest
 		default:
-			return false
+			return aFile
 		}
 	}
 }

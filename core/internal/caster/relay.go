@@ -28,6 +28,7 @@ const (
 	refMax      = 4096     // the longest address taken from a playlist (a hostile one could be MBs)
 	refsBytes   = 16 << 20 // and all the addresses kept, together
 	entriesMax  = 80000    // entries of one playlist, the same address named again included
+	goesOn      = 10       // pieces of a stream fetched after one that was refused
 )
 
 // relay is a link's media as ffmpeg on this computer reads it, at
@@ -44,9 +45,12 @@ type relay struct {
 	page    *Page      // that page: what's on its host may be at home
 	port    int
 	log     func(level, line string)
-	why     *Error // why its media wasn't fetched, the first time it wasn't
+	login   string // of the ffmpeg that reads it, for the relay as its proxy
 
 	mu       sync.Mutex
+	why      *Error // why some of its media wasn't fetched
+	since    int    // the pieces that were, since then
+	logged   string
 	refs     map[string]*list.Element // n -> ref
 	ids      map[string]*list.Element // its address -> the same
 	order    *list.List               // the refs, the longest unnamed first
@@ -64,7 +68,7 @@ type ref struct {
 
 func newRelay(key string, m Media, page *Page, port int) *relay {
 	r := &relay{key: key, url: m.URL, port: port, refs: map[string]*list.Element{}, ids: map[string]*list.Element{},
-		order: list.New(), limits: [3]int{refsKept, refsBytes, entriesMax}, page: page, log: func(string, string) {}}
+		order: list.New(), limits: [3]int{refsKept, refsBytes, entriesMax}, page: page, log: func(string, string) {}, login: secret(24)}
 	hosts := []string{m.URL}
 	if page != nil {
 		hosts = append(hosts, page.URL)
@@ -117,18 +121,34 @@ func (r *relay) lookup(name string) (address string, own bool) {
 	return "", false
 }
 
-// refuse notes why the link's media isn't fetched, for the player to show.
+// refuse notes why the link's media isn't fetched, for the player to show: the first reason, but
+// any other says more than errAround.
 func (r *relay) refuse(why *Error) error {
 	r.mu.Lock()
-	first := r.why == nil
+	first := r.why == nil || r.why == errAround && why != errAround
 	if first {
 		r.why = why
+	}
+	r.since = 0
+	first = first && r.logged != why.LogMessage
+	if first {
+		r.logged = why.LogMessage
 	}
 	r.mu.Unlock()
 	if first {
 		r.log("WARN", why.LogMessage)
 	}
 	return why
+}
+
+// played is told of each piece that ffmpeg had whole. After enough of them it has gone on without
+// what was refused (an advertisement, say), which isn't why it fails later.
+func (r *relay) played() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.since++; r.since >= goesOn {
+		r.why = nil
+	}
 }
 
 func (r *relay) refused() *Error {
@@ -161,6 +181,10 @@ func sameHost(h, to *url.URL) bool {
 	if h.Hostname() == "" || asciiLower(h.Hostname()) != asciiLower(to.Hostname()) {
 		return false
 	}
+	return samePort(h, to)
+}
+
+func samePort(h, to *url.URL) bool {
 	return h.Scheme == to.Scheme && portOf(h) == portOf(to) ||
 		h.Scheme == "http" && portOf(h) == "80" && to.Scheme == "https" && portOf(to) == "443"
 }
@@ -268,7 +292,15 @@ var errBadUpstream = statusError(http.StatusBadGateway)
 // that host names may be at home too, and another's may not.
 type fetched struct {
 	*http.Response
-	own bool
+	own    bool
+	opened *urlopen.Conns
+}
+
+// close lets go of the answer, and waits until its connection has closed: some services allow one
+// at a time.
+func (f *fetched) close() {
+	f.Body.Close()
+	f.opened.Wait(time.Second)
 }
 
 // fetch asks for an address, following its redirects, to the web only. own is lookup's. held is
@@ -280,19 +312,29 @@ func (r *relay) fetch(ctx context.Context, method, address string, own bool, byt
 		if err != nil || !IsURL(address) || u.Host == "" {
 			return nil, errBadUpstream
 		}
+		if u.Hostname() == "" {
+			return nil, r.refuse(errNoHost)
+		}
 		s := &step{port: r.port}
-		req, err := http.NewRequestWithContext(context.WithValue(ctx, stepKey{}, s), method, address, nil)
+		req, err := http.NewRequestWithContext(s.opened.In(context.WithValue(ctx, stepKey{}, s)), method, address, nil)
 		if err != nil {
 			return nil, errBadUpstream
-		}
-		if own = own && r.page.owns(u); own {
-			s.home = r.page.home
 		}
 		if s.proxy, err = http.ProxyFromEnvironment(req); err != nil {
 			return nil, errBadUpstream
 		}
-		if s.proxy != nil && !own && looksAtHome(u.Hostname()) {
-			return nil, r.refuse(errLeadsHome("an address"))
+		named := r.page.owns(u)
+		if own = own && (named || s.proxy == nil && r.page.mayBe(u)); own {
+			s.home = r.page.home
+		}
+		if s.proxy != nil {
+			if !own && looksAtHome(u.Hostname()) {
+				return nil, r.refuse(errLeadsHome("an address"))
+			}
+			if name, ok := netdial.ASCII(u.Hostname()); ok && name != u.Hostname() { // sent as it was judged
+				req.URL.Host = strings.Replace(req.URL.Host, u.Hostname(), name, 1)
+				req.Host = req.URL.Host
+			}
 		}
 		var kept []string
 		// What was held back once stays so, wherever the redirects lead; and none leads down to HTTP
@@ -304,21 +346,23 @@ func (r *relay) fetch(ctx context.Context, method, address string, own bool, byt
 		}
 		resp, err := relayClient.Do(req)
 		if err != nil {
-			if ip := s.kept.Load(); ip != nil {
-				return nil, r.refuse(errLeadsTo(*ip))
+			if to := s.kept.Load(); to != nil {
+				return nil, r.refuse(r.page.whyKept(u, *to))
 			}
 			return nil, errBadUpstream
 		}
+		own = own && (named || !s.toWeb.Load())
+		got := &fetched{resp, own, &s.opened}
 		switch code := resp.StatusCode; {
 		case code >= 200 && code < 300:
-			return &fetched{resp, own}, nil
+			return got, nil
 		case slices.Contains([]int{301, 302, 303, 307, 308}, code) && resp.Header.Get("Location") != "":
-			resp.Body.Close()
+			got.close()
 			if address, err = py.Join(address, resp.Header.Get("Location")); err != nil {
 				return nil, errBadUpstream
 			}
 		default:
-			resp.Body.Close()
+			got.close()
 			if code == 401 || code == 403 {
 				for _, name := range kept {
 					held(name, u.Host)
@@ -387,31 +431,44 @@ func (r *relay) serve(w http.ResponseWriter, req *http.Request, name string, hel
 	if isPlaylist("", address) {
 		want = ""
 	}
-	resp, err := r.fetch(req.Context(), req.Method, address, own, want, held)
-	if err == nil && want != "" && resp.StatusCode == http.StatusPartialContent &&
-		isPlaylist(resp.Header.Get("Content-Type"), resp.Request.URL.String()) {
-		resp.Body.Close() // a playlist after all (by its type): the whole of it
-		resp, err = r.fetch(req.Context(), req.Method, address, own, "", held)
+	var resp *fetched
+	var from string
+	var body io.Reader
+	var is kind
+	ask := func(want string) (err error) {
+		if resp, err = r.fetch(req.Context(), req.Method, address, own, want, held); err != nil {
+			return err
+		}
+		from, body, is = resp.Request.URL.String(), resp.Body, aFile
+		if req.Method != http.MethodHead {
+			is, body = sniff(resp.Body)
+		}
+		if strings.Contains(strings.ToLower(resp.Header.Get("Content-Type")), "dash+xml") {
+			is = aManifest
+		} else if isPlaylist(resp.Header.Get("Content-Type"), from) {
+			is = max(is, aPlaylist)
+		} else if is == aPlaylist && want != "" && !strings.HasPrefix(want, "bytes=0-") {
+			is = aFile // a piece of something, from further in
+		}
+		return nil
+	}
+	err := ask(want)
+	if err == nil && want != "" && resp.StatusCode == http.StatusPartialContent && is == aPlaylist {
+		resp.close() // a playlist after all: the whole of it
+		err = ask("")
 	}
 	if err != nil {
 		fail(err)
 		return
 	}
-	defer resp.Body.Close()
-	from := resp.Request.URL.String()
-	body := io.Reader(resp.Body)
-	if req.Method != http.MethodHead {
-		// ffmpeg would fetch what a DASH manifest names by itself
-		var dash bool
-		if dash, body = sniff(resp.Body); dash || strings.Contains(strings.ToLower(resp.Header.Get("Content-Type")), "dash+xml") {
-			fail(r.refuse(errDASH))
-			return
-		}
+	defer resp.close()
+	if is == aManifest && req.Method != http.MethodHead {
+		fail(r.refuse(errDASH)) // ffmpeg would fetch what it names by itself
+		return
 	}
 	h := w.Header()
-	playlist := isPlaylist(resp.Header.Get("Content-Type"), from)
 	for _, k := range []string{"Content-Type", "Content-Length", "Content-Range", "Accept-Ranges"} {
-		if v := resp.Header.Get(k); v != "" && (k == "Content-Type" || !playlist) {
+		if v := resp.Header.Get(k); v != "" && (k == "Content-Type" || is != aPlaylist) {
 			h[k] = []string{v}
 		}
 	}
@@ -419,7 +476,7 @@ func (r *relay) serve(w http.ResponseWriter, req *http.Request, name string, hel
 		h["Content-Type"] = nil // none was said: Go mustn't guess one
 	}
 	h["Connection"] = []string{"close"}
-	if !playlist || req.Method == http.MethodHead {
+	if is != aPlaylist || req.Method == http.MethodHead {
 		if h["Content-Length"] == nil {
 			h["Transfer-Encoding"] = []string{"identity"} // it ends with the connection
 		}
@@ -427,7 +484,10 @@ func (r *relay) serve(w http.ResponseWriter, req *http.Request, name string, hel
 		if req.Method == http.MethodHead {
 			return
 		}
-		io.Copy(w, body) // until ffmpeg hangs up (a seek, or the end), or the server does
+		// Until ffmpeg hangs up (a seek, or the end), or the server does
+		if _, err := io.Copy(w, body); err == nil {
+			r.played()
+		}
 		return
 	}
 	// Too long, or cut short (ended before the length it said): never sent as if whole
