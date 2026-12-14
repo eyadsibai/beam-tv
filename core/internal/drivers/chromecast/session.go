@@ -29,8 +29,12 @@ func Connect(ctx context.Context, host string) (*Session, error) {
 		info <- i
 	}()
 	life, end := context.WithCancel(context.Background())
-	stop := context.AfterFunc(ctx, end) // given up on while connecting
+	stop := context.AfterFunc(ctx, end) // given up on while connecting, its name asked for included
 	l, err := connectLink(life, host)
+	var who castv2.Info
+	if err == nil {
+		who = <-info
+	}
 	if !stop() && err == nil {
 		l.close()
 		err = ctx.Err()
@@ -42,7 +46,6 @@ func Connect(ctx context.Context, host string) (*Session, error) {
 		}
 		return nil, errors.New("can't reach the Cast device at " + host)
 	}
-	who := <-info
 	if who.Model == "Unknown model name" {
 		who.Model = ""
 	}
