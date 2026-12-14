@@ -734,9 +734,13 @@ func (p *queuePlayer) seek(where string) error {
 	if p.length > 0 {
 		to = min(to, p.length-3)
 	}
-	p.at = max(0, to)
+	to = max(0, to)
 	switch {
 	case p.mode == "stream": // a conversion starts over, from there
+		if p.attempt.video.live() { // where the stream is now, which is its start for the TV
+			to = 0
+		}
+		p.at = to
 		p.give(p.attempt)
 		p.offset = p.at
 		if p.load() {
@@ -745,8 +749,10 @@ func (p *queuePlayer) seek(where string) error {
 			p.deadline = p.now().Add(jumpWait)
 		}
 	case p.state == "starting": // once it plays: before that a TV takes no seek
+		p.at = to
 		p.pending, p.jumps = p.at, true
 	default:
+		p.at = to
 		p.tv.screen.seek(p.at)
 		p.graceEnd = p.now().Add(graceSeek)
 	}

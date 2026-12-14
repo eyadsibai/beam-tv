@@ -195,7 +195,7 @@ func (g *broadcast) make(f *format, cast bool, note func(string)) error {
 	if v.title != "" {
 		g.title = v.title
 	}
-	if v.convert != nil && v.convert.Live {
+	if v.live() {
 		g.from = 0
 	}
 	g.send(f, cast)
@@ -450,6 +450,11 @@ func (g *broadcast) resync() error {
 func (g *broadcast) seekTo(to float64, stays *member) {
 	g.mu.Lock()
 	g.from = to
+	for _, f := range g.formats {
+		if f.video.live() { // it starts over where the stream is now, its start then 0
+			g.from = 0
+		}
+	}
 	g.turn++
 	for cast, f := range g.formats {
 		if f.video != nil && f.video.convert != nil && g.ctx.Err() == nil {

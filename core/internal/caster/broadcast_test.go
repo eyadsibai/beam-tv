@@ -1038,6 +1038,29 @@ func TestYouTubeInEachTVsOwnApp(t *testing.T) {
 	}
 }
 
+// A live stream can't be jumped in: it starts over where it is now, which the TVs count from 0.
+func TestAJumpInALiveStream(t *testing.T) {
+	w, to := newWall(t, "a dlna", "b chromecast cast")
+	w.prep.resolve = func(context.Context, string, *Encoder) (*Link, error) {
+		return &Link{Title: "Live", Live: true, Info: Info{Streams: []Stream{}}}, nil
+	}
+	w.plays(to, "https://example.com/live.m3u8")
+	w.do("seek", nil, "100")
+	w.until("it to start over", func() (is bool) {
+		w.put(func() { is = slices.Contains(w.tvs["a"].told, "load") && slices.Contains(w.tvs["b"].told, "load") })
+		return is
+	})
+	w.states("a playing", "b playing")
+	for _, name := range []string{"a", "b"} {
+		if h := w.last(name); !h.live || !strings.Contains(h.url, "?t=0&") {
+			t.Error(name, h)
+		}
+	}
+	w.pass(graceLoad + time.Second)
+	w.put(func() { w.tvs["a"].at, w.tvs["b"].at = 7, 7 })
+	w.until("their places", func() bool { return w.place("a") == 7 && w.place("b") == 7 })
+}
+
 // The queue is left as it was, and what plays on one TV takes over from a broadcast.
 func TestABroadcastAndTheQueue(t *testing.T) {
 	w, to := newWall(t, "a dlna", "b dlna")

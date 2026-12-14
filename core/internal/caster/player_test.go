@@ -767,6 +767,17 @@ func TestYouTubeOnACastDevice(t *testing.T) {
 	if k.at != 0 || !tv.last.live {
 		t.Error(k.at, tv.last)
 	}
+	// nor anywhere to jump to: it starts over where the stream is now, which the TV counts from 0
+	k.do("seek", nil, "100")
+	if k.at != 0 || k.offset != 0 || !strings.Contains(tv.last.url, "?t=0&") {
+		t.Error(k.at, k.offset, tv.last.url)
+	}
+	tv.say, tv.at = looked{state: "PLAYING"}, 7
+	k.after(time.Second)
+	k.after(10 * time.Second)
+	if k.at != 7 {
+		t.Error("it's at", k.at)
+	}
 }
 
 // deaf is a Cast device that takes nothing, and says so with a link in it.

@@ -40,6 +40,10 @@ type prepared struct {
 	uhd     bool
 }
 
+// live is for a live stream's conversion: it can't start further in, so it only starts over
+// where the stream is now.
+func (v *prepared) live() bool { return v != nil && v.convert != nil && v.convert.Live }
+
 // preparer gets one video ready for one TV, away from the player's goroutine.
 type preparer struct {
 	library   Library // nil for none
