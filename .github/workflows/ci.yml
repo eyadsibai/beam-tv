@@ -204,8 +204,12 @@ jobs:
         run: CGO_ENABLED=0 go build -trimpath -o ../.local/bin/beam-core ./cmd/beam-core
 
       # As the unit tests have it
-      - name: User namespaces
-        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      # Sunshine's ports lie among those the system gives to connections out: a test's own
+      # connection on one of them fails another test of beam screen
+      - name: User namespaces, and Sunshine's ports kept free
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          sudo sysctl -w net.ipv4.ip_local_reserved_ports=47984,47989,47990,48010
 
       - name: Contract tests against beam-core
         run: BEAM_CONTRACT_STRICT=1 BEAM_IMPL=go BEAM_CORE=$PWD/.local/bin/beam-core python3 -B -m unittest discover -s tests/contract -v
@@ -260,8 +264,12 @@ jobs:
           cache: false
 
       # test_beam_discover.py puts its devices on a network of its own (unshare)
-      - name: User namespaces
-        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      # Sunshine's ports lie among those the system gives to connections out: a test's own
+      # connection on one of them fails another test of beam screen
+      - name: User namespaces, and Sunshine's ports kept free
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          sudo sysctl -w net.ipv4.ip_local_reserved_ports=47984,47989,47990,48010
 
       - name: Contract tests, twice at once
         env:
@@ -330,8 +338,12 @@ jobs:
         run: go vet ./...
       # The contract tests in Go run in a network of their own, with only loopback in it. Ubuntu
       # refuses them one until this is set; BEAM_TEST_OWN_NETWORK fails a run that has none
-      - name: User namespaces
-        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      # Sunshine's ports lie among those the system gives to connections out: a test's own
+      # connection on one of them fails another test of beam screen
+      - name: User namespaces, and Sunshine's ports kept free
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          sudo sysctl -w net.ipv4.ip_local_reserved_ports=47984,47989,47990,48010
       - name: go test
         working-directory: core
         # -race: some tests (the YouTube lounge's lock) catch their bug only with it; ~15 s more
