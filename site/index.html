@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Beam: your computer is the TV remote, on Linux and macOS</title>
-<meta name="description" content="Control LG, Samsung and Android TVs from the terminal, the Omarchy bar or the Mac menu bar. Cast video with subtitles, play YouTube. Free and open source.">
+<meta name="description" content="Control all the TVs and speakers at home from Linux or macOS. Cast a film to one TV or to every TV, and start movie night with one command. Free and open source.">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#0E0C09">
 <link rel="icon" href="assets/logo.svg" type="image/svg+xml">
@@ -12,7 +12,7 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Beam">
 <meta property="og:title" content="Beam: your computer is the TV remote">
-<meta property="og:description" content="Control the TV, cast videos to it, and use it as a wireless 4K screen, from the terminal, your Linux desktop's bar, or the Mac's menu bar. Free and open source.">
+<meta property="og:description" content="Control all the TVs and speakers at home from Linux or macOS. Cast a film to one TV or to every TV, and start movie night with one command. Free and open source.">
 <meta property="og:url" content="https://eyadsibai.github.io/beam-tv/">
 <meta property="og:image" content="https://eyadsibai.github.io/beam-tv/assets/social.png">
 <meta property="og:image:width" content="1280">
@@ -20,11 +20,11 @@
 <meta property="og:image:alt" content="The Beam logo, a beam of light landing on a TV screen, with the line: Your computer is the remote.">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Beam: your computer is the TV remote">
-<meta name="twitter:description" content="Control LG, Samsung and Android TVs from the terminal, the Omarchy bar or the Mac menu bar. Free and open source.">
+<meta name="twitter:description" content="Control all the TVs and speakers at home from Linux or macOS. Cast a film to one TV or to every TV, and start movie night with one command. Free and open source.">
 <meta name="twitter:image" content="https://eyadsibai.github.io/beam-tv/assets/social.png">
 <meta name="twitter:image:alt" content="The Beam logo, a beam of light landing on a TV screen, with the line: Your computer is the remote.">
 <script type="application/ld+json">
-{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Beam","description":"Control LG, Samsung and Android TVs from the terminal, the Omarchy bar or the Mac menu bar: a remote, casting with subtitles, YouTube, speaker volume (Sonos, HEOS, MusicCast), and an LG or Android TV as a wireless 4K monitor.","url":"https://eyadsibai.github.io/beam-tv/","image":"https://eyadsibai.github.io/beam-tv/assets/social.png","applicationCategory":"MultimediaApplication","operatingSystem":"Linux, macOS 13 or newer","softwareRequirements":"python3 3.11 or newer, uv, jq","license":"https://opensource.org/licenses/MIT","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"downloadUrl":"https://github.com/eyadsibai/beam-tv/releases","sameAs":"https://github.com/eyadsibai/beam-tv"}
+{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Beam","description":"Control all the TVs and speakers at home from Linux or macOS. Cast a film to one TV or to every TV, and start movie night with one command. Free and open source.","url":"https://eyadsibai.github.io/beam-tv/","image":"https://eyadsibai.github.io/beam-tv/assets/social.png","applicationCategory":"MultimediaApplication","operatingSystem":"Linux, macOS 13 or newer","softwareRequirements":"python3 3.11 or newer, uv, jq","license":"https://opensource.org/licenses/MIT","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"downloadUrl":"https://github.com/eyadsibai/beam-tv/releases","sameAs":"https://github.com/eyadsibai/beam-tv"}
 </script>
 <style>
 :root{
@@ -103,7 +103,8 @@ img{display:block;max-width:100%;height:auto}
 h1{font-size:var(--t-h1);font-weight:700;line-height:1.08;letter-spacing:-.045em}
 .mark{position:relative;white-space:nowrap}
 .mark svg{position:absolute;left:-1%;bottom:-.2em;width:102%;height:.24em}
-.hero-grid{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(32px,6vw,88px);align-items:start;margin-top:clamp(32px,4.5vw,56px)}
+.hero-grid{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);column-gap:clamp(32px,6vw,88px);grid-template-rows:auto 1fr;align-items:start;margin-top:clamp(32px,4.5vw,56px)}
+.hero-demo{grid-area:1/2/3/3}
 .lead{font-size:var(--t-lead)}
 .maker{margin-top:var(--s-4);font-size:var(--t-15)}
 .get{container-type:inline-size;margin-top:var(--s-6);border-block:1px solid var(--line-2)}
@@ -120,7 +121,10 @@ h1{font-size:var(--t-h1);font-weight:700;line-height:1.08;letter-spacing:-.045em
 .then{margin-top:var(--s-4);font-size:var(--t-15)}
 .more-links{display:flex;flex-wrap:wrap;gap:var(--s-2) var(--s-5);margin-top:var(--s-2);font:500 var(--t-13) var(--mono)}
 .more-links a,.works a,.takes a,footer a{padding:var(--s-1) 0}
-@media(max-width:960px){.hero-grid{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:960px){
+  .hero-grid{grid-template-columns:minmax(0,1fr);grid-template-rows:auto}
+  .hero-demo{grid-area:auto;margin-top:var(--s-6)}
+}
 
 /* the demo, the logo drawn large: your computer, the beam, your TV. All of it flat */
 .stage{position:relative;isolation:isolate;display:grid;grid-template-columns:var(--tv-x) minmax(0,1fr);grid-template-rows:auto var(--gap) auto;--tv-x:22%;--gap:84px;--src:9%;--bz:6px;--chin:11px;--stand:18px}
@@ -142,6 +146,7 @@ h1{font-size:var(--t-h1);font-weight:700;line-height:1.08;letter-spacing:-.045em
 .scn .a{fill:var(--beam)} .scn .b{fill:var(--beam-lo)} .scn .h{fill:var(--beam-hi)} .scn .s{fill:var(--shade)} .scn .k{fill:var(--room)}
 .scn .o{fill:none;stroke:var(--room);stroke-width:2.5}
 .scn text{font:600 10px var(--mono)}
+.scn .app{font-size:22px}
 .scn .sub{font:600 11px var(--sans)}
 .term{grid-area:3/1/4/-1;width:min(100%,27rem);border:1px solid var(--line-2);border-radius:var(--r);background:var(--pit);overflow:hidden}
 .term-bar{display:flex;align-items:center;justify-content:space-between;gap:var(--s-3);min-height:42px;padding:var(--s-1) 6px var(--s-1) var(--s-4);border-bottom:1px solid var(--line);font:500 var(--t-12) var(--mono);color:var(--dim)}
@@ -156,8 +161,9 @@ h1{font-size:var(--t-h1);font-weight:700;line-height:1.08;letter-spacing:-.045em
 .cmds .c{position:absolute;left:var(--s-4);right:var(--s-4);bottom:9px;height:2.9em;padding-top:var(--s-2);border-top:1px solid var(--line);color:var(--dim);font-size:var(--t-12);line-height:1.4;white-space:normal;opacity:0;pointer-events:none}
 .cmds button[aria-current] .c{opacity:1}
 .stage-note{position:relative;margin-top:var(--s-5);padding-left:46px;max-width:27rem;font:500 var(--t-12)/1.5 var(--mono);color:var(--dim)}
+.stage-note code{font-size:inherit}
 .stage-note svg{position:absolute;left:6px;top:-20px;width:30px;height:40px}
-.stage[data-step="0"] .s-home,.stage[data-step="1"] .s-cast,.stage[data-step="2"] .s-yt,.stage[data-step="3"] .s-yt,.stage[data-step="3"] .s-vol,.stage[data-step="4"] .s-ext{opacity:1}
+.stage[data-step="0"] .s-movie,.stage[data-step="1"] .s-cast,.stage[data-step="2"] .s-yt,.stage[data-step="3"] .s-yt,.stage[data-step="3"] .s-vol,.stage[data-step="4"] .s-ext{opacity:1}
 .stage[data-step="off"] .tv .screen{background:var(--pit)}
 .stage[data-step="off"] .led{background:var(--beam)}
 .stage[data-step="off"] .beam{opacity:.2}
@@ -291,7 +297,7 @@ th:last-child,td:last-child{padding-right:0}
 thead th{width:11%;border-bottom-color:var(--line-2);color:var(--ink);font:600 var(--t-12)/1.125rem var(--mono)}
 thead th:first-child{width:25%}
 thead th:last-child{width:20%}
-thead th small{display:block;color:var(--dim);font-size:inherit;font-weight:500;white-space:nowrap}
+thead th small{display:block;color:var(--dim);font-size:inherit;font-weight:500}
 tbody th{color:var(--ink);font-weight:500}
 tbody code{line-height:1;white-space:nowrap}
 tbody tr{height:calc(2.75rem + 2 * var(--s-3) + 1px)}
@@ -396,36 +402,28 @@ footer a{color:var(--soft)}
   <h1>Your computer is <span class="mark">the remote.<svg class="pen" viewBox="0 0 300 16" preserveAspectRatio="none" aria-hidden="true"><path d="M3 8.5C36 4.5 84 11 130 7S216 3.5 297 7.5"/><path d="M291 13.5C238 10.5 186 14.5 118 12"/></svg></span></h1>
   <div class="hero-grid">
     <div>
-      <p class="lead">Beam controls LG, Samsung and Android TVs from the terminal, the Omarchy bar, the Mac menu bar, or <a href="#agents">by asking an AI agent</a>. It casts video files with their subtitles, plays YouTube, sets the volume on a Sonos, Denon, Marantz or Yamaha speaker, and on Linux uses an LG or Android TV as a wireless 4K monitor. It talks to the TV over your home network, with no phone app in between.</p>
-      <p class="maker">I build and test it on an LG webOS TV, with an Intel Arc laptop on Omarchy. The Android TV support is tested against Google's own Google TV emulator, not yet a real set, and Roku and Fire TV are next. It is free and open source, under the MIT license.</p>
-    <div class="get">
-      <div class="get-row">
-        <span class="os">macOS</span>
-        <code id="get-brew">brew install eyadsibai/tap/beam-tv</code>
-        <button class="copy" type="button" data-copy="get-brew" aria-label="Copy the Homebrew command" hidden>Copy</button>
-      </div>
-      <div class="get-row">
-        <span class="os">Arch</span>
-        <code id="get-aur">yay -S beam-tv-bin</code>
-        <button class="copy" type="button" data-copy="get-aur" aria-label="Copy the AUR command" hidden>Copy</button>
-      </div>
-      <div class="get-row">
-        <span class="os">Nix</span>
-        <code id="get-nix">nix profile install github:eyadsibai/beam-tv</code>
-        <button class="copy" type="button" data-copy="get-nix" aria-label="Copy the Nix command" hidden>Copy</button>
-      </div>
+      <p class="lead">Beam controls all the TVs and speakers at home, from Linux or macOS. Cast a film to one TV or to every TV, with subtitles. Type a search from your keyboard, or start movie night with one command. Beam talks straight to your TVs and speakers over your home network, with no phone app in between. Free and open source.</p>
+      <p class="maker">With a four-line scene, <code>beam movie</code> wakes the TV, sets the volume on its linked soundbar and opens Plex. Run it from the terminal, tap it on your phone or <a href="#agents">ask an AI agent</a>.</p>
+      <p class="more-links"><a href="#tvs">Check my TV</a><a href="#script">See the movie scene</a></p>
     </div>
-      <p class="then">Then <code>beam setup</code> finds your TVs in about 4 seconds.</p>
-      <p class="more-links"><a href="#install">Other Linux, the Mac app, what it needs</a><a href="https://github.com/eyadsibai/beam-tv">Source on GitHub</a></p>
-    </div>
-
-    <div>
+    <div class="hero-demo">
       <div class="stage" id="demo" data-step="0">
         <div class="beam" aria-hidden="true"><div class="wedge"><div class="set"><div class="screen"></div></div></div></div>
         <div class="tv" aria-hidden="true">
           <div class="set">
           <div class="screen">
-            <svg class="scn s-home" viewBox="0 0 320 180"><rect class="b" x="18" y="18" width="284" height="84" rx="5"/><rect class="h" x="30" y="72" width="96" height="7" rx="2"/><rect class="s" x="30" y="85" width="58" height="5" rx="2"/><rect class="o" x="14" y="112" width="58" height="42" rx="6"/><rect class="a" x="18" y="116" width="50" height="34" rx="3"/><rect class="s" x="76.5" y="116" width="50" height="34" rx="3"/><rect class="s" x="135" y="116" width="50" height="34" rx="3"/><rect class="s" x="193.5" y="116" width="50" height="34" rx="3"/><rect class="s" x="252" y="116" width="50" height="34" rx="3"/></svg>
+            <svg class="scn s-movie" viewBox="0 0 320 180">
+              <text class="k app" x="18" y="35">Plex</text>
+              <text class="k" x="302" y="31" text-anchor="end">Living room</text>
+              <rect class="k" x="18" y="50" width="284" height="79" rx="4"/>
+              <circle class="a" cx="229" cy="78" r="17"/>
+              <path class="b" d="M18 120 84 67 159 129H18Z"/>
+              <path class="s" d="M74 129 157 83 219 117 263 94 302 114V129Z"/>
+              <text class="k" x="18" y="158">Soundbar</text>
+              <rect class="s" x="84" y="152" width="186" height="5" rx="2"/>
+              <rect class="k" x="84" y="152" width="52" height="5" rx="2"/>
+              <text class="k" x="302" y="158" text-anchor="end">28</text>
+            </svg>
             <svg class="scn s-cast" viewBox="0 0 320 180"><circle class="a" cx="214" cy="68" r="28"/><ellipse class="s" cx="92" cy="180" rx="214" ry="64"/><ellipse class="b" cx="266" cy="198" rx="204" ry="62"/><rect class="k" x="88" y="110" width="144" height="21" rx="3"/><text class="h sub" x="160" y="124.5" text-anchor="middle">Subtitles from movie.srt</text><rect class="k" x="18" y="159" width="284" height="4" rx="2"/><circle class="k" cx="137" cy="161" r="7"/><circle class="h" cx="137" cy="161" r="3"/></svg>
             <svg class="scn s-yt" viewBox="0 0 320 180"><text class="k" x="18" y="29">YouTube · dQw4w9WgXcQ</text><rect class="k" x="104" y="90.5" width="12" height="31.5" rx="3"/><rect class="k" x="124" y="66" width="12" height="56" rx="3"/><rect class="k" x="144" y="52" width="12" height="70" rx="3"/><rect class="k" x="164" y="80" width="12" height="42" rx="3"/><rect class="k" x="184" y="62.5" width="12" height="59.5" rx="3"/><rect class="k" x="204" y="97.5" width="12" height="24.5" rx="3"/><rect class="s" x="18" y="156" width="284" height="4" rx="2"/><rect class="k" x="18" y="156" width="80" height="4" rx="2"/><circle class="k" cx="98" cy="158" r="6"/></svg>
             <svg class="scn s-vol" viewBox="0 0 320 180"><rect class="k" x="170" y="12" width="132" height="28" rx="4"/><text class="h" x="181" y="29.5">Volume</text><rect class="b" x="228" y="24" width="44" height="4" rx="2"/><rect class="a" x="228" y="24" width="11" height="4" rx="2"/><text class="h" x="280" y="29.5">25</text></svg>
@@ -437,21 +435,42 @@ footer a{color:var(--soft)}
       <div class="term">
         <div class="term-bar"><span>your computer</span><button type="button" id="demo-toggle" hidden>Pause</button></div>
         <ol class="cmds" aria-label="Example commands. Pick one to see it on the drawing of a TV.">
-          <li><button type="button" aria-current="true">beam on <span class="c"># wake the TV</span></button></li>
-          <li><button type="button">beam cast ~/Videos/movie.mkv <span class="c"># play a file on it (subtitles, seeking, resume)</span></button></li>
+          <li><button type="button" aria-current="true">beam movie <span class="c"># saved scene: wake TV, set volume, open Plex</span></button></li>
+          <li><button type="button">beam cast ~/Videos/movie.mkv --all <span class="c"># play a film on every TV, with subtitles</span></button></li>
           <li><button type="button">beam youtube dQw4w9WgXcQ <span class="c"># or a YouTube video</span></button></li>
           <li><button type="button">beam vol 25 <span class="c"># set the volume (on a linked speaker too)</span></button></li>
-          <li><button type="button">beam screen extend <span class="c"># make it a wireless 4K monitor</span></button></li>
+          <li><button type="button">beam screen extend <span class="c"># wireless monitor on Linux with Hyprland</span></button></li>
         </ol>
       </div>
       </div>
-      <p class="stage-note"><svg class="pen" viewBox="0 0 30 40" aria-hidden="true"><path d="M26 36C12 34 5 22 8 5"/><path d="M8 5L3 15M8 5L17 11"/></svg>The commands are real, the TV is a drawing. Pick one to see what it does.</p>
+      <p class="stage-note"><svg class="pen" viewBox="0 0 30 40" aria-hidden="true"><path d="M26 36C12 34 5 22 8 5"/><path d="M8 5L3 15M8 5L17 11"/></svg>Pick a command to see it on the drawing. To try <code>beam movie</code> at home, <a href="#script">save the scene</a> first.</p>
+    </div>
+    <div>
+      <div class="get">
+        <div class="get-row">
+          <span class="os">macOS</span>
+          <code id="get-brew">brew install eyadsibai/tap/beam-tv</code>
+          <button class="copy" type="button" data-copy="get-brew" aria-label="Copy the Homebrew command" hidden>Copy</button>
+        </div>
+        <div class="get-row">
+          <span class="os">Arch</span>
+          <code id="get-aur">yay -S beam-tv-bin</code>
+          <button class="copy" type="button" data-copy="get-aur" aria-label="Copy the AUR command" hidden>Copy</button>
+        </div>
+        <div class="get-row">
+          <span class="os">Nix</span>
+          <code id="get-nix">nix profile install github:eyadsibai/beam-tv</code>
+          <button class="copy" type="button" data-copy="get-nix" aria-label="Copy the Nix command" hidden>Copy</button>
+        </div>
+      </div>
+      <p class="then">Turn on your TVs and run <code>beam setup</code>. It finds your TVs and speakers in about 4 seconds, then pairs and names the one you pick. Run it again for each of the others.</p>
+      <p class="more-links"><a href="#install">Other Linux, the Mac app, what it needs</a><a href="https://github.com/eyadsibai/beam-tv">Source on GitHub</a></p>
     </div>
   </div>
 </div></section>
 
 <section class="works" aria-label="What Beam works with"><div class="wrap">
-  <p>It works with <b>LG webOS</b> TVs from 2014 on, <b>Samsung Tizen</b> from 2016 on, and <b>Android TV and Google TV</b>: Sony, Philips, TCL, Hisense, Chromecast with Google TV, Nvidia Shield. It casts to a <b>Chromecast</b> or a Nest display over Google Cast, and to <b>other DLNA TVs</b>, sets the volume on a <b>Sonos</b>, a <b>Denon or Marantz (HEOS)</b> or a <b>Yamaha MusicCast</b> speaker, and on Linux controls the TV your computer is plugged into, over <b>HDMI-CEC</b>. <a href="#tvs">What works on each TV</a></p>
+  <p>Beam <b>casts to most smart TVs</b>, and many get <b>the full remote</b>: power, volume, apps and typing. It also sets the volume on <b>network speakers</b>, and on Linux it controls the TV your computer is plugged into, over <b>HDMI-CEC</b>. <a href="#tvs">What works on each TV</a></p>
 </div></section>
 
 <section class="sec" id="remote"><div class="wrap sess">
@@ -537,7 +556,7 @@ footer a{color:var(--soft)}
 <section class="sec" id="screen"><div class="wrap sess">
   <p class="cmd">beam screen extend</p>
   <div class="out">
-    <h2>An LG or Android TV as a wireless 4K monitor</h2>
+    <h2>Your TV as a wireless 4K monitor</h2>
     <p class="lede"><code>beam screen</code> streams your desktop to the TV over Wi-Fi. It starts the stream on the TV by itself, routes the audio, and puts the TV back on what it was showing when you stop.</p>
     <div class="modes">
       <div class="mode">
@@ -570,18 +589,18 @@ footer a{color:var(--soft)}
 <section class="sec" id="script"><div class="wrap sess">
   <p class="cmd">beam movie</p>
   <div class="out">
-    <h2>Scenes, several TVs, one plain settings file</h2>
-    <p class="lede">Every TV and speaker has a name, a scene is a few lines of commands, and your settings are one plain file you can keep with your dotfiles.</p>
+    <h2>Movie night in four lines</h2>
+    <p class="lede">A scene is a text file with one Beam command per line. If your TV has Plex, save the example below as <code>movie</code> in <code>~/.config/beam/scenes/</code>. Choose a volume that suits your room.</p>
   <div class="trio">
     <div>
       <div class="code">
-        <div class="code-top"><span>~/.config/beam/scenes/movie</span></div>
-<pre>tv on
+        <div class="code-top"><span>movie</span><button class="copy" type="button" data-copy="movie-scene" aria-label="Copy the movie scene" hidden>Copy</button></div>
+<pre id="movie-scene">tv on
 wait-tv
 vol 28
 tv app plex</pre>
       </div>
-      <p>A scene is one <code>beam</code> command per line. <code>beam movie</code> runs this one.</p>
+      <p>Run <code>beam movie</code> or tap the scene in the Omarchy bar, the Mac menu bar or your phone's browser with <code>beam web</code>. Beam waits for the TV to wake, sets the volume and opens Plex.</p>
     </div>
     <div>
       <div class="code">
@@ -627,7 +646,8 @@ BEAM_SPEAKER_den="heos 192.168.1.41"</pre>
   <p class="cmd">beam discover</p>
   <div class="out">
     <h2>Will it work with my TV?</h2>
-    <p class="lede"><code>beam setup</code> finds every TV on your network and tells you which of these it gets.</p>
+    <p class="lede">Find your TV below to see which controls it supports.</p>
+    <p class="maker">I build and test Beam on an LG webOS TV with an Intel Arc laptop on Omarchy. I test Android TV support on the Google TV emulator. I haven't tried it on a real Android TV yet.</p>
   </div>
   <div class="wide">
   <div class="compat">
@@ -760,7 +780,7 @@ use the Sonos Arc Ultra at 192.168.1.40 for volume? [Y/n]
 <span class="warn">your firewall (ufw) would block casting;</span> allow the TV to reach this machine? (asks for sudo) [Y/n]
 <span class="ok">done.</span> Try: beam status</pre>
     </div>
-    <p>Setup searches your network for about 4 seconds, lists the TVs and speakers it finds, and sets up the one you pick. Accept the prompt on the TV the first time; an Android TV shows a code to type instead. It is safe to run again, to add another TV, say.</p>
+    <p>Pick a TV from the list and accept the pairing prompt or type the code it shows. Run <code>beam tvs</code> to check which TV is selected, then <code>beam status</code>. If your TV is missing, try its address directly, for example <code>beam setup 192.168.1.20</code>, or run <code>beam doctor</code>.</p>
   </div>
   </div>
 </div></section>
