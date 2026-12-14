@@ -14,14 +14,16 @@ import (
 
 // beam's own commands that read or change its settings and its log, not a TV: tvs, speakers,
 // use, link and forget here, discover in discover.go, log and logs in logs.go, library in
-// library.go. They print what the bash beam and tvcommon.py printed, and leave the same files,
-// but for what docs/go-redesign.md lists ("The settings and the log"); tests/contract/test_beam_settings.py and test_beam_logs.py
+// library.go, doctor in doctor.go. They print what the bash beam and tvcommon.py printed, and leave
+// the same files, but for what docs/go-redesign.md lists ("The settings and the log");
+// tests/contract/test_beam_settings.py and test_beam_logs.py
 // hold both to it. Their log lines are beam's, as they always were.
 
 // ownCommands are the commands own does.
 var ownCommands = map[string]bool{"tvs": true, "speakers": true, "use": true, "link": true, "forget": true,
 	"discover": true, "setup": true, "firewall": true, "wait-tv": true, "log": true, "logs": true,
-	"library": true, "web": true}
+	"library": true, "web": true,
+	"doctor": true}
 
 // isOwn says whether the words are one of ownCommands, or set or cancel a sleep timer.
 func isOwn(words []string) bool {
@@ -53,6 +55,8 @@ func (b *beam) own(words []string) (code int, done bool) {
 	case "logs":
 		b.logAs = "-"
 		return b.logs(args), true
+	case "doctor":
+		return b.doctor(context.Background(), args), true
 	case "library":
 		return b.library(args), true
 	case "tvs", "speakers", "discover":
