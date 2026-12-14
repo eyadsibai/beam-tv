@@ -468,6 +468,8 @@ C3's cases: the same host, the page's host, a third host, a redirect from each t
 - A service that's told to end waits up to three seconds for ffprobe, yt-dlp and ffmpeg, so it leaves none running.
 - When a video has to be got ready again for another way of playing it (1080p, or a link instead of the YouTube app), it goes on from where it was to be, a jump meanwhile included.
 - Looking for several DLNA TVs at once, each search waits for its turn on `DLNA_PORT`: it's the port the firewall lets the replies in to. `cast`'s took any other port when that one was busy.
+- A jump the TV refuses leaves the video where it was, and that's where it goes on from. `cast` kept the place it was asked to go to.
+- A jump in a live stream starts it over where the stream is now, and its place is counted from there. `cast` added the place it was asked to go to, which the stream never went to.
 
 **Several TVs at once** (C5's first part: `broadcast.go`, `sharing.go`). Commands don't call the TVs. They say what all of them should be doing (playing or paused, and from where), and each TV's goroutine, the only one that talks to it, brings its TV in line. So the newest command wins, and a slow TV holds up no other; a command waits up to 15 seconds for them all. The video is got ready once for DLNA and once for Google Cast, from one look at a link, and `sharing` runs one ffmpeg for all the TVs of a format. It keeps the start for half a minute (a minute while a TV is still to come, 256 MB at most), then what the slowest TV still has to read, up to 64 MB; a TV that reads nothing for 20 seconds while the others wait is let go. A TV that comes late starts where the leader is, with a conversion of its own. A broadcast that was stopped starts again as a new one, from where it was. Where it differs from `cast`:
 
@@ -478,8 +480,11 @@ C3's cases: the same host, the page's host, a third host, a redirect from each t
 - A Cast device that says it finished a short video, or that playing it failed, counts as that, as in the queue.
 - A DLNA TV that's off is woken whatever its kind, as in the queue.
 - When every TV has finished, failed or been stopped from its remote, the conversion and its files go at once, not at the next command.
+- A shared conversion that no TV reads any more ends 20 seconds after the last one left; a TV that comes back then gets one of its own. And a TV with one of its own isn't told the shared one broke off.
+- `restart` forgets where the video was once the broadcast has stopped. `cast` forgot it first, and the stop remembered it again, so a restart that didn't get to play went back there.
+- A jump in a live stream starts it over where the stream is now, as in the queue.
 
-A TV belongs to whoever handed it a video last (`turn.go`), in the queue too. A TV may take half a minute to answer, so a play that was given up can still be waiting for it when the next one starts; the next video waits for it, 45 seconds at most, and its late stop isn't sent then. And a DLNA TV that was stopped while it was still opening its player is told to stop once more when it has.
+A TV belongs to whoever handed it a video last (`turn.go`), in the queue too. A TV may take half a minute to answer, so a play that was given up can still be waiting for it when the next one starts; the next video waits for it, 45 seconds at most, and its late stop isn't sent then, unless the next video is given up on or not taken after all. And a DLNA TV that was stopped while it was still opening its player is told to stop once more when it has.
 
 What the service asks of Beam's media libraries is in `library.go`, and of its player in `service.go` (`player`).
 
