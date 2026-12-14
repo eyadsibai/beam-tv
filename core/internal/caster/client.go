@@ -131,6 +131,8 @@ type other struct {
 	state string
 	// silent: it hung up without a word, as one that is ending does
 	silent bool
+	// left: it was on its way out, and has gone since
+	left bool
 }
 
 func (o *other) ended() bool {
@@ -206,7 +208,8 @@ func (c *client) stop(o *other) {
 func (c *client) mayStay(conn *net.UnixConn, cmd string) (bool, *other) {
 	o := c.hello(conn)
 	if o.silent && held(c.dir) && c.gone(o, c.heldWait) {
-		return false, o // it was ending, and has
+		o.left = true
+		return false, o
 	}
 	script, _ := o.says.Get("script").(string)
 	if o.says.Get("build") == c.self.Build && script == c.self.Script {
@@ -279,6 +282,13 @@ func (c *client) reach(cmd string, start bool) (conn *net.UnixConn, replaced *ot
 	}
 	if conn != nil && cmd != "quit" { // quit is for whichever there is
 		stays, o := c.mayStay(conn, cmd)
+		if !stays && o.left { // as if there had been none
+			if start {
+				conn, err = c.startService()
+				return conn, nil, err
+			}
+			return nil, nil, nil
+		}
 		if !stays {
 			if cmd == "stop" {
 				return nil, o, nil
