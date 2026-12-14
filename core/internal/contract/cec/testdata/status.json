@@ -1,0 +1,55 @@
+{
+  "tv": {
+    "id": "desk",
+    "backend": "cec",
+    "reachable": true,
+    "power": "on",
+    "app": "",
+    "name": "TV (HDMI-CEC, auto)",
+    "app_name": "",
+    "app_builtin": "",
+    "on": true,
+    "screen_off": false,
+    "volume": null,
+    "muted": false,
+    "sleep_at": null,
+    "sleep_in": null,
+    "playing": null
+  },
+  "speaker": {
+    "id": "",
+    "kind": "",
+    "host": "",
+    "reachable": false,
+    "volume": null,
+    "muted": false,
+    "playback": ""
+  },
+  "screen": {},
+  "setup": {
+    "configured": true
+  },
+  "tvs": [
+    {
+      "id": "desk",
+      "kind": "cec",
+      "host": "auto",
+      "speaker": "",
+      "sonos": "",
+      "current": true,
+      "sleep_at": null,
+      "sleep_in": null
+    }
+  ],
+  "speakers": [],
+  "scenes": [],
+  "sonos": {
+    "id": "",
+    "kind": "",
+    "host": "",
+    "reachable": false,
+    "volume": null,
+    "muted": false,
+    "playback": ""
+  }
+}

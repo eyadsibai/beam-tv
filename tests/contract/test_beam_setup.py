@@ -7,7 +7,7 @@ the LG simulator there for the TV that has to be paired. What it asks is answere
 The menu and the bar run it in a terminal, and people run it from scripts with an address.
 
 Pairing a Samsung or an Android TV is beam-core's (test_beam_samsung.py, test_beam_androidtv.py,
-and the emulator tests), and HDMI-CEC's offer is in test_beam_cec.py.
+and the emulator tests), and HDMI-CEC's offer is in core/internal/contract/cec.
 """
 import functools
 import html
@@ -83,13 +83,13 @@ class SetupTestCase(DiscoverTestCase):
         return {"ip": LG_IP, "run": {"argv": [*simulator(), "--host", LG_IP, "--pairing", pairing],
                                      "env": sim_env() | {"UV_OFFLINE": "1"}, "ready": "LG webOS simulator on"}}
 
-    def ufw(self, rules=""):
+    def ufw(self, rules="", ipv6=False):
         """ufw running with these rules, and a sudo that notes what it's asked to run."""
         (self.home.root / "rules").write_text(rules)
         self.home.stub("ufw", "exit 1")   # only root runs it
         self.home.stub("systemctl", '[ "$*" = "is-active -q ufw" ]')
         self.home.stub("sudo", f'echo "$*" >> "{self.sudo}"\n'
-                               f'[ "$*" = "cat /etc/ufw/user.rules" ] && cat "{self.home.root}/rules"\nexit 0')
+                               f'[ "$*" = "cat /etc/ufw/user{6 if ipv6 else ""}.rules" ] && cat "{self.home.root}/rules"\nexit 0')
 
 
 class Setup(SetupTestCase):
@@ -560,6 +560,27 @@ class AndroidTV(SetupTestCase):
         self.assertNotIn("192.0.2.40", self.conf())
         self.assertIn(f"BEAM_TV_attic='androidtv {self.IP} ", self.conf())
 
+    def test_another_tv_at_a_saved_ones_address(self):
+        # An LG TV was there: this one replaces it only after a yes, and takes nothing of it but the speaker
+        old = f'BEAM_TV=den\nBEAM_TV_den="lg {self.IP} mac=02:00:00:00:00:09 speaker=kit"\n'
+        asks = f"you already have a TV named den (lg at {self.IP}). Replace it with this one? [y/N] "
+        self.write(old)
+        p = self.setup(devices=[self.tv()], answers=[[asks, ""], self.NAME, self.CODE, [self.ADB, ""]])
+        self.assertEqual(p.returncode, 0, p.stdout)
+        self.assertEqual(self.conf(), old.replace("BEAM_TV=den", "BEAM_TV=attic") + self.LINE)
+        p = self.setup(devices=[self.tv()], answers=[self.CODE, [self.ADB, ""]])   # it's attic from now on
+        self.assertEqual((p.returncode, "you already have" in p.stdout), (0, False), p.stdout)
+        self.write(old)
+        p = self.setup(devices=[self.tv()], answers=[[asks, "y"], self.CODE, [self.ADB, ""]])
+        self.assertEqual(p.returncode, 0, p.stdout)
+        self.assertRegex(self.conf(), rf"\ABEAM_TV=den\nBEAM_TV_den='androidtv {re.escape(self.IP)} speaker=kit "
+                                      rf"mac=02:00:00:00:00:40 cast={CAST_ID}'\n\Z")
+        # One saved for casting only is the same TV, better recognised
+        self.write(f"BEAM_TV=den\nBEAM_TV_den='dlna {self.IP} speaker=kit'\n")
+        p = self.setup(devices=[self.tv()], answers=[self.CODE, [self.ADB, ""]])
+        self.assertEqual((p.returncode, "you already have" in p.stdout), (0, False), p.stdout)
+        self.assertIn(f"BEAM_TV_den='androidtv {self.IP} speaker=kit", self.conf())
+
     def test_one_that_may_be_the_same_tv(self):
         # The same kind, with nothing to tell them apart: yes moves the saved one here, once in the list
         self.write("BEAM_TV=attic\nBEAM_TV_attic='androidtv 192.0.2.40 speaker=den'\n")
@@ -693,6 +714,30 @@ class Firewall(SetupTestCase):
     def test_another_tvs_rule_isnt_this_ones(self):
         self.ufw(self.RULE.replace("192.0.2.9 ", "192.0.2.99 "))
         self.run_it("firewall", sudo=[self.ADD], err=self.asks_for(self.SHOWN), out=re.compile(r"\Aadding: "))
+
+    def test_a_rule_about_something_else_isnt_one(self):
+        # Traffic passed on to other computers, and one network interface's alone
+        for port in ("any", "8765"):
+            for rule in (f"route:allow any {port} 0.0.0.0/0 any 192.0.2.9 in", f"allow any {port} 0.0.0.0/0 any 192.0.2.9 in_eth0"):
+                with self.subTest(rule=rule):
+                    self.ufw(f"### tuple ### {rule}\n")
+                    self.run_it("firewall", sudo=[self.ADD], err=self.asks_for(self.SHOWN), out=re.compile(r"\Aadding: "))
+
+    def test_an_ipv6_address(self):
+        # Only from a config written by hand: ufw keeps these rules in a file of their own
+        self.write('BEAM_TV_box="dlna fd00::9"\nBEAM_TV=box\n')
+
+        def v6(text):
+            return text.replace("192.0.2.9", "fd00::9").replace("0.0.0.0/0", "::/0").replace("user.rules", "user6.rules")
+
+        self.ufw(ipv6=True)
+        self.run_it("firewall", sudo=[v6(self.ADD)], err=v6(self.asks_for(self.SHOWN)), out=re.compile(r"\Aadding: "))
+        self.ufw(v6(self.RULE), ipv6=True)
+        self.run_it("firewall", out="ok:       beam cast (tcp+udp 8765)\n", err=v6(self.asks_for()))
+        self.run_it("firewall", "remove", sudo=[v6(self.DELETE)], err=v6(self.asks_for(self.DELETE)),
+                    out="removing: beam cast (tcp+udp 8765)\n")
+        self.ufw("### tuple ### allow any any ::/0 any fd00::9 in\n", ipv6=True)
+        self.run_it("firewall", out="the firewall already allows everything from fd00::9\n", err=v6(self.asks_for()))
 
     def test_nothing_to_do(self):
         self.ufw()

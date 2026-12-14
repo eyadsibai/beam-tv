@@ -257,6 +257,8 @@ class LGTestCase(BeamTestCase):
     def setUpClass(cls):
         super().setUpClass()
         import lg_harness
+        # It goes with the module: off Linux its port 1900 is the one test_dlna needs
+        unittest.addModuleCleanup(lg_harness.release_sim)
         cls.lg = lg_harness
         cls.tv = lg_harness.sim()
 

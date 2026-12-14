@@ -72,7 +72,7 @@ func (d *Driver) find(ctx context.Context, args []string, out io.Writer) error {
 		cmd.Process.Signal(syscall.SIGINT)
 		select {
 		case <-done:
-		case <-time.After(5 * time.Second):
+		case <-time.After(d.waits.stop.dur()):
 			cmd.Process.Kill()
 			<-done
 		}

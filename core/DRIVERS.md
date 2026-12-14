@@ -128,7 +128,85 @@ Each kind is added to `speakerVoices` (`cli/speaker.go`) in the PR that lands it
 
 ## 4. The contract tests
 
-One suite in `tests/contract/` runs against both implementations and checks stdout, stderr, the exit code and the simulator's state, byte for byte:
+A contract test runs the real `beam`, in a scratch home whose TV is a simulator, and checks stdout, stderr, the exit code and what the TV got, byte for byte. Write a new kind's in Go, as below. The kinds that came from Python have theirs in `tests/contract/` until each moves ([#197](https://github.com/eyadsibai/beam-tv/issues/197)); that's the second half of this section.
+
+### In Go
+
+Two pieces:
+
+- **The simulator**, `internal/sim/<kind>`: a pretend TV for the driver to talk to, with `Start(Options)`. It satisfies `contract.Simulator`, so every kind's is asked and changed the same way: `GET /_sim/state` is what it shows and what it was sent, and `POST /_sim/set` changes it, the ways a TV goes wrong included. `internal/sim/atvremote` is one. (HDMI-CEC has no TV to talk to: `internal/sim/cecclient` stands in for the program the driver runs.)
+- **The suite**, `internal/contract/<kind>`. It starts as one file:
+
+```go
+//go:build linux || darwin
+
+package roku
+
+import (
+	"testing"
+
+	"github.com/eyadsibai/beam-tv/core/internal/contract"
+	rokusim "github.com/eyadsibai/beam-tv/core/internal/sim/roku"
+)
+
+func TestMain(m *testing.M) { contract.Main(m, nil) }
+
+// newTV is a home whose only TV is a simulator of its own.
+func newTV(t *testing.T) (*contract.Home, *contract.Sim) {
+	t.Helper()
+	t.Parallel() // nothing is shared, so the tests run side by side
+	sim := contract.NewSim(t, func() (contract.Simulator, error) {
+		return rokusim.Start(rokusim.Options{Host: contract.Loopback(t, rokusim.Ports...)})
+	})
+	h := contract.New(t)
+	h.Config("BEAM_TV=den", `BEAM_TV_den="roku `+sim.Host()+`"`)
+	return h, sim
+}
+
+func TestMute_TellsTheTV(t *testing.T) {
+	h, sim := newTV(t)
+	h.Beam("mute").Want(0, "", "")
+	var tv struct{ Muted bool } // only the fields this test looks at
+	if sim.State(&tv); !tv.Muted {
+		t.Error("the TV isn't muted")
+	}
+}
+
+func TestStatus_ATVThatRefuses(t *testing.T) {
+	h, sim := newTV(t)
+	sim.Set(map[string]any{"refuse": true})
+	h.Beam("status").Want(1, "", "beam: the TV said no\n")
+}
+```
+
+The rest of what a test needs:
+
+| For | Use |
+|---|---|
+| another environment, or something to read on stdin | `h.With("NAME=value").Beam(...)`, `h.Input("text\n").Beam(...)` |
+| text that isn't the same everywhere | `WantMatch(code, outPattern, errPattern)`; a pattern is for the whole text |
+| long output | `Golden(t, "help.txt")`, from the suite's `testdata` |
+| `beam pipe`, or a command to interrupt | `p := h.Start("pipe")`, then `p.Write`, `p.Out`, `p.Signal`, `p.CtrlC`, `p.Wait` |
+| output nobody reads, as after `\| head -1` | `h.Unread("status")`, a `Process` as `Start`'s |
+| `beam remote` | `tm := h.Terminal("remote")`, then `tm.WaitFor`, `tm.WaitRaw`, `tm.Type`, `tm.WantEnd` (the exit code, and the terminal's settings put back) |
+| something that takes a moment | `h.Until("the TV to be off", func() bool { ... })`, never a sleep; `h.Within(10*time.Second, ...)` where how soon matters |
+| another program `beam` runs | `h.Stub(name, script)`; or one in Go, which `Main` is given and `h.Install(name)` puts on the `PATH` (the CEC suite's `cec-client`) |
+| whether Go did it, or the bash `beam` | `h.CoreRuns()`, what `beam-core` was run with; `contract.InGo()` |
+
+When a suite's tests say the same few things about the TV, give them a `home` type of their own with those checks (`wantSent`, `wantUntouched`), as [internal/contract/cec](internal/contract/cec/cec_test.go) does. Name a test for what it shows: `TestVolume_StopsOncePastIt`. One that holds `beam` to something it shouldn't do, until that's fixed, has Today in its name and says what should happen: `TestClientGone_Today_TheBashBeamsStatusGoesOn`.
+
+Run them as CI does, where what a test lacks fails it rather than skips it:
+
+```sh
+BEAM_CONTRACT_STRICT=1 go test -race ./internal/contract/...
+BEAM_CONTRACT_STRICT=1 BEAM_IMPL=python go test ./internal/contract/...   # the bash beam; a kind with no bash side has nothing here
+```
+
+To see that a suite would catch a mistake, make one: change a line of the driver and run it. A change that nothing catches is a test to write.
+
+### In Python, for the kinds that haven't moved
+
+One suite a kind in `tests/contract/`, run against both implementations:
 
 - **`<kind>_harness.py`**, modelled on `lg_harness.py` and `samsung_harness.py`:
   - it starts the simulator (`tests/sim/<kind>_sim.py`) on a loopback address of its own (any free `127.x.y.z` on Linux, so two runs at once don't collide);

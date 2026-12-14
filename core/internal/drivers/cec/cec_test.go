@@ -1,6 +1,7 @@
 package cec
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"os"
@@ -402,6 +403,51 @@ func TestCtxDone(t *testing.T) {
 	defer cancel2()
 	if _, err := driver("auto").Wake(ctx2); !errors.Is(err, context.DeadlineExceeded) {
 		t.Errorf("Wake: %v", err)
+	}
+}
+
+// A cec-client that SIGINT doesn't stop is killed once waits.stop is over: 5 s, and long
+// when BEAM_TEST_CEC_WAIT is set, however short that is.
+func TestDeafClient(t *testing.T) {
+	for cap, want := range map[string]string{"": "5", "x": "5", "0": "5", "0.3": "60", "30": "60"} {
+		t.Setenv("BEAM_TEST_CEC_WAIT", cap)
+		if got := waitsNow().stop.String(); got != want {
+			t.Errorf("BEAM_TEST_CEC_WAIT=%s: %s s to stop, want %s", cap, got, want)
+		}
+	}
+	for what, use := range map[string]func(context.Context, *Driver) error{
+		"tx": func(ctx context.Context, d *Driver) error {
+			s, err := d.Connect(ctx, device.PairIfNeeded)
+			if err != nil {
+				return err
+			}
+			defer s.Close()
+			return s.(*session).Key(ctx, "up")
+		},
+		"on":   func(ctx context.Context, d *Driver) error { _, err := d.Wake(ctx); return err },
+		"list": func(ctx context.Context, d *Driver) error { return d.ToolCommand(ctx, "find", nil, &bytes.Buffer{}) },
+	} {
+		log := newFakeLog(t, "FAKE_DEAF=1", "FAKE_HANG="+what, "BEAM_TEST_CEC_WAIT=30")
+		d := driver("auto")
+		d.waits.stop = secs{n: 0.3}
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan error, 1)
+		go func() { done <- use(ctx, d) }()
+		for end := time.Now().Add(20 * time.Second); time.Now().Before(end) && log.count(t, "argv") == 0; {
+			time.Sleep(10 * time.Millisecond)
+		}
+		cancel()
+		select {
+		case err := <-done:
+			if !errors.Is(err, context.Canceled) {
+				t.Errorf("%s: %v", what, err)
+			}
+		case <-time.After(20 * time.Second):
+			t.Fatalf("%s: cec-client wasn't killed", what)
+		}
+		if n := log.count(t, "signal"); n != 0 {
+			t.Errorf("%s: it wasn't deaf", what)
+		}
 	}
 }
 

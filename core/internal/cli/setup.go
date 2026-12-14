@@ -308,9 +308,12 @@ func (b *beam) current(name string) {
 // taken are those given in this run. One that isn't paired in the end leaves the settings and
 // the keys as they were.
 func (b *beam) setUpTV(ctx context.Context, d discover.Device, as string, taken []string) (string, error) {
-	name := as
-	if name == "" {
-		var err error
+	name, err := b.keepName(ctx, d, as)
+	if err != nil {
+		return "", err
+	}
+	isNew := name == ""
+	if isNew {
 		if name, err = b.askName(ctx, d, taken); err != nil {
 			return "", err
 		}
@@ -337,7 +340,7 @@ func (b *beam) setUpTV(ctx context.Context, d discover.Device, as string, taken 
 	b.current(name)
 	fmt.Fprintf(b.stderr, "setting up %s (%s) as %s\n", d.Name, d.IP, name)
 	if err := b.pairNew(ctx, d, name); err != nil {
-		b.putBack(before.Restore, name, as == "")
+		b.putBack(before.Restore, name, d.IP, isNew)
 		return "", err
 	}
 	b.undo.end()
@@ -360,8 +363,8 @@ func (b *beam) setUpTV(ctx context.Context, d discover.Device, as string, taken 
 // the disk may not answer.
 var restoreTime = 10 * time.Second
 
-// putBack undoes what setup saved of the TV name with restore, and says when it couldn't.
-func (b *beam) putBack(restore func() error, name string, isNew bool) {
+// putBack undoes what setup saved of the TV name, at host, with restore, and says when it couldn't.
+func (b *beam) putBack(restore func() error, name, host string, isNew bool) {
 	done := make(chan error, 1)
 	go func() { done <- restore() }()
 	var err error
@@ -377,20 +380,8 @@ func (b *beam) putBack(restore func() error, name string, isNew bool) {
 	if isNew {
 		fmt.Fprintf(b.stderr, "%s may still be there, half set up; to take it out: beam forget %s\n", name, name)
 	} else {
-		fmt.Fprintf(b.stderr, "%s may have to be paired again: beam setup %s\n", name, b.hostOf(name))
+		fmt.Fprintf(b.stderr, "%s may have to be paired again: beam setup %s\n", name, host)
 	}
-}
-
-// hostOf is the address the TV name is saved with, "" for none.
-func (b *beam) hostOf(name string) string {
-	s, err := config.Settings()
-	if err != nil {
-		return ""
-	}
-	if _, all := config.TVs(s); all[name] != nil {
-		return all[name].Value("host")
-	}
-	return ""
 }
 
 // sameTV says whether the TV found is surely the one saved as old, at another address.
@@ -407,7 +398,7 @@ func sameTV(old *config.Dict, d discover.Device) bool {
 // nameTaken asks about a name that's old's already, so that yes is right for a TV that only got
 // a new address.
 func nameTaken(name string, old *config.Dict, d discover.Device) string {
-	kind := discover.Clean(old.Value("kind"))
+	kind := discover.Clean(cmp.Or(old.Value("kind"), "lg"))
 	is := kind
 	if host := old.Value("host"); host != "" {
 		is += " at " + discover.Clean(host)
@@ -420,6 +411,22 @@ func nameTaken(name string, old *config.Dict, d discover.Device) string {
 
 // macOf is discover.MAC; the unit tests have their own.
 var macOf = discover.MAC
+
+// keepName is as, the name the TV saved at this address has, or "" when this is another TV that
+// isn't to replace it: the address is another's now.
+func (b *beam) keepName(ctx context.Context, d discover.Device, as string) (string, error) {
+	s, err := config.Settings()
+	if err != nil {
+		return "", err
+	}
+	_, all := config.TVs(s)
+	if old := all[as]; old != nil && config.OtherTV(old, d.Kind) {
+		if yes, err := b.yes(ctx, nameTaken(as, old, d), false); !yes || err != nil {
+			return "", err
+		}
+	}
+	return as, nil
+}
 
 // askName is the name for a new TV. A name of another TV's is that TV at its new address, or
 // replaces it once the user has said so; but two TVs set up in one run can't have the same one.

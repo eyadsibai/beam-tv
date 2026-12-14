@@ -167,7 +167,7 @@ func (d *Driver) runOnce(ctx context.Context, command string, wait secs) ([]stri
 		cmd.Process.Signal(syscall.SIGINT)
 		select {
 		case <-done:
-		case <-time.After(5 * time.Second):
+		case <-time.After(w.stop.dur()):
 			cmd.Process.Kill()
 			<-done
 		}
@@ -399,7 +399,7 @@ func (c *cecClient) standby(ctx context.Context, tv int) error {
 }
 
 // close stops cec-client as Ctrl-C does (its signal handler closes the adapter): SIGINT,
-// 5 s, then SIGKILL. Then the adapter is let go.
+// waits.stop, then SIGKILL. Then the adapter is let go.
 func (c *cecClient) close() {
 	defer c.unlock()
 	select {
@@ -408,7 +408,7 @@ func (c *cecClient) close() {
 		c.cmd.Process.Signal(syscall.SIGINT)
 		select {
 		case <-c.exited:
-		case <-time.After(5 * time.Second):
+		case <-time.After(c.d.waits.stop.dur()):
 			c.cmd.Process.Kill()
 			<-c.exited
 		}
