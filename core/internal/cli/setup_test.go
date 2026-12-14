@@ -1,0 +1,251 @@
+package cli
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"regexp"
+	"runtime"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/discover"
+)
+
+// setupBox is a home with conf for its config, a network with only these devices, and none of
+// the programs setup may run: not this computer's firewall, sudo or bar. Every question needs a
+// terminal, which a go test's stdin isn't; tests/contract/test_beam_setup.py answers them.
+func setupBox(t *testing.T, conf string, devices ...discover.Device) {
+	t.Helper()
+	sandbox(t, conf)
+	t.Setenv("PATH", t.TempDir())
+	for _, program := range []string{"sudo", "ufw", "systemctl", "omarchy", "cec-client", "androidtv", "bash"} {
+		if p, err := exec.LookPath(program); err == nil {
+			t.Fatal(p)
+		}
+	}
+	if onTerminal(os.Stdin) {
+		t.Skip("stdin is a terminal")
+	}
+	was := findDevices
+	t.Cleanup(func() { findDevices = was })
+	findDevices = func(context.Context, string, io.Writer) []discover.Device { return devices }
+}
+
+func configNow(t *testing.T) string {
+	t.Helper()
+	data, err := os.ReadFile(config.ConfigFile())
+	if err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+func TestSetup(t *testing.T) {
+	tv := discover.Device{IP: "192.0.2.9", Kind: "dlna", Name: "Bravia", CanCast: true}
+	arc := discover.Device{IP: "192.0.2.16", Kind: "sonos", Name: "Living Room"}
+	den := discover.Device{IP: "192.0.2.17", Kind: "heos", Name: "Den"}
+	const box = "BEAM_TV=box\nBEAM_TV_box='dlna 192.0.2.40'\n"
+	for _, c := range []struct {
+		name, conf   string
+		args         []string
+		found        []discover.Device
+		code         int
+		after        string
+		stdout, says string
+	}{
+		{"a TV", "", nil, []discover.Device{tv}, 0, "BEAM_TV_dlna='dlna 192.0.2.9'\nBEAM_TV=dlna\n", "\ndone. Try: beam status\n", "setting up Bravia (192.0.2.9) as dlna\n"},
+		{"a TV beside another", box, nil, []discover.Device{tv}, 0, "BEAM_TV=dlna\nBEAM_TV_box='dlna 192.0.2.40'\nBEAM_TV_dlna='dlna 192.0.2.9'\n", "\n* dlna ", ""},
+		{"its speaker", "", nil, []discover.Device{tv, arc}, 0, "BEAM_TV_dlna='dlna 192.0.2.9 sonos=living_room'\nBEAM_TV=dlna\nBEAM_SONOS_living_room=192.0.2.16\n", "", ""},
+		{"two speakers", "", nil, []discover.Device{tv, arc, den}, 0, "BEAM_TV_dlna='dlna 192.0.2.9'\nBEAM_TV=dlna\nBEAM_SONOS_living_room=192.0.2.16\nBEAM_SPEAKER_den='heos 192.0.2.17'\n", "", ""},
+		{"a speaker's address", box, []string{"192.0.2.17"}, []discover.Device{tv, arc, den}, 0, "BEAM_TV=box\nBEAM_TV_box='dlna 192.0.2.40 speaker=den'\nBEAM_SPEAKER_den='heos 192.0.2.17'\n", "found speakers but no TV", ""},
+		{"two TVs", box, nil, []discover.Device{tv, {IP: "192.0.2.14", Kind: "chromecast", Name: "Den TV"}}, 1, box, "  2) Den TV — 192.0.2.14  (Google Cast: casting, volume)\n", "beam: found 2 TVs; pick one: beam setup <ip>\n"},
+		{"nothing", box, nil, nil, 1, box, "", "beam: no TV found. "},
+		{"nothing there", box, []string{"192.0.2.8"}, []discover.Device{tv}, 1, box, "", "beam: 192.0.2.8 didn't answer as a TV or speaker."},
+		{"an odd address", "", []string{"\x1b[2J$(id)"}, nil, 1, "", "", "beam: '[2J$(id)' isn't an address"},
+		{"a name", box, []string{"tv.local"}, []discover.Device{tv}, 1, box, "", "beam: 'tv.local' isn't an address"},
+		{"spaces", "", []string{" 192.0.2.9 "}, []discover.Device{tv}, 0, "BEAM_TV_dlna='dlna 192.0.2.9'\nBEAM_TV=dlna\n", "", ""},
+		{"help", box, []string{"--help"}, []discover.Device{tv}, 0, box, setupHelp, ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			setupBox(t, c.conf, c.found...)
+			code, out, errs, _, handed := runBeam(t, append([]string{"setup"}, c.args...)...)
+			if code != c.code || handed || !strings.Contains(out, c.stdout) || !strings.Contains(errs, c.says) {
+				t.Errorf("exit %d, handed back %v\n%s\n%s", code, handed, out, errs)
+			}
+			if got := configNow(t); got != c.after {
+				t.Errorf("the config:\n%s", got)
+			}
+		})
+	}
+}
+
+// Nothing of a TV that isn't there after all stays (127.0.0.9: nobody listens).
+func TestSetupOfOneThatDoesntAnswer(t *testing.T) {
+	for _, kind := range []string{"lg", "samsung", "androidtv"} {
+		for _, conf := range []string{"", "BEAM_TV_box='dlna 192.0.2.40'\n", "BEAM_TV_old='" + kind + " 127.0.0.9 speaker=den'\n"} {
+			setupBox(t, conf, discover.Device{IP: "127.0.0.9", Kind: kind, Name: "TV"})
+			code, _, errs, _, _ := runBeam(t, "setup")
+			if got := configNow(t); code != 1 || got != conf || !strings.Contains(errs, "run beam setup again\n") {
+				t.Errorf("%s: exit %d, %q\n%s", kind, code, got, errs)
+			}
+		}
+	}
+}
+
+func TestFreshName(t *testing.T) {
+	for _, c := range []struct {
+		text, want string
+		taken      []string
+	}{
+		{"Living Room", "living_room", nil}, {"Living Room", "living_room3", []string{"living_room", "living_room2"}},
+		{"", "tv", nil}, {"$(id)", "id", nil}, {"客厅", "tv", nil}, {"../x\n", "x", nil},
+	} {
+		if got := freshName(c.text, "tv", c.taken); got != c.want {
+			t.Errorf("%q: %q", c.text, got)
+		}
+	}
+}
+
+func TestChoice(t *testing.T) {
+	for answer, want := range map[string]int{"1": 0, "3": 2, "4": -1, "0": -1, "-1": -1, "+1": -1, "": -1, "x": -1, "99999999999999999999": -1} {
+		if got := choice(answer, 3); got != want {
+			t.Errorf("%q: %d", answer, got)
+		}
+	}
+}
+
+// With no ufw (and on a Mac) there's nothing to do, and nothing is run as root.
+func TestFirewallWithoutUfw(t *testing.T) {
+	setupBox(t, "BEAM_TV=box\nBEAM_TV_box='dlna 192.0.2.40'\nBEAM_TV_desk='cec auto'\n")
+	want := "ufw isn't running, so nothing is blocked.\n"
+	if runtime.GOOS == "darwin" {
+		want = "On a Mac there's nothing to add: the first time cast serves a video, macOS asks\nwhether python3 may accept incoming connections. Allow it.\n"
+	}
+	for _, c := range []struct {
+		args       []string
+		code       int
+		want, says string
+	}{
+		{[]string{"firewall"}, 0, want, ""}, {[]string{"firewall", "remove"}, 0, want, ""},
+		{[]string{"-t", "desk", "firewall"}, 0, "desk is controlled over HDMI-CEC, with no network, so there's nothing to let through.\n", ""},
+		{[]string{"firewall", "open"}, 1, "", "beam: usage: beam firewall [remove]\n"},
+		{[]string{"wait-tv", "-1"}, 1, "", "beam: usage: beam wait-tv [seconds]\n"},
+	} {
+		if code, out, errs, _, handed := runBeam(t, c.args...); code != c.code || out != c.want || errs != c.says || handed {
+			t.Errorf("%v: exit %d, %q %q", c.args, code, out, errs)
+		}
+	}
+}
+
+// What's shown before sudo asks for a password is the command, word for word.
+func TestSudoSaysWhatItRuns(t *testing.T) {
+	setupBox(t, "")
+	b := &beam{stdout: io.Discard, stderr: &strings.Builder{}}
+	if b.sudo(context.Background(), io.Discard, "ufw", "allow", "a b", "$(id)") {
+		t.Error("there's no sudo here")
+	}
+	if got := fmt.Sprint(b.stderr); !regexp.MustCompile(`^running:  sudo ufw allow 'a b' '\$\(id\)'\n$`).MatchString(got) {
+		t.Errorf("%q", got)
+	}
+}
+
+// Once a TV is half set up, signals after the first are dropped until everything is back; before
+// and after that, the next one ends beam.
+func TestUndoable(t *testing.T) {
+	resets := 0
+	reset := func() { resets++ }
+	var before undoable
+	if before.stop(reset) || resets != 1 || before.begin() {
+		t.Error("a signal before: nothing to undo, and nothing begins any more")
+	}
+	resets = 0
+	var during undoable
+	if !during.begin() || !during.stop(reset) || resets != 0 {
+		t.Error("a signal during: the next ones have to wait")
+	}
+	during.end()
+	during.end()
+	if resets != 1 {
+		t.Errorf("reset %d times", resets)
+	}
+	var after undoable
+	after.begin()
+	after.end()
+	if after.stop(reset) || resets != 2 {
+		t.Error("a signal after")
+	}
+}
+
+func TestPutBack(t *testing.T) {
+	was := restoreTime
+	t.Cleanup(func() { restoreTime = was })
+	setupBox(t, "BEAM_TV_den='lg 192.0.2.40'\n")
+	never := make(chan error)
+	for _, c := range []struct {
+		restore func() error
+		isNew   bool
+		says    string
+	}{
+		{func() error { return nil }, true, ""},
+		{func() error { return syscall.ENOSPC }, true, "beam: couldn't put the settings back as they were: no space left on device\n" +
+			"den may still be there, half set up; to take it out: beam forget den\n"},
+		{func() error { return syscall.ENOSPC }, false, "beam: couldn't put the settings back as they were: no space left on device\n" +
+			"den may have to be paired again: beam setup 192.0.2.40\n"},
+		{func() error { return <-never }, true, "beam: couldn't put the settings back as they were: they're still in use after 20ms\n" +
+			"den may still be there, half set up; to take it out: beam forget den\n"},
+	} {
+		restoreTime = time.Minute
+		if strings.Contains(c.says, "20ms") {
+			restoreTime = 20 * time.Millisecond
+		}
+		errs := &strings.Builder{}
+		(&beam{stderr: errs}).putBack(c.restore, "den", c.isNew)
+		if errs.String() != c.says {
+			t.Errorf("%q", errs)
+		}
+	}
+}
+
+func TestSameTV(t *testing.T) {
+	was := macOf
+	t.Cleanup(func() { macOf = was })
+	macOf = func(string) string { return "02:00:00:00:00:09" }
+	for _, c := range []struct {
+		line string
+		d    discover.Device
+		want bool
+	}{
+		{"lg 192.0.2.40 mac=02:00:00:00:00:09", discover.Device{Kind: "lg"}, true},
+		{"lg 192.0.2.40 mac=02:00:00:00:00:0a", discover.Device{Kind: "lg"}, false},
+		{"lg 192.0.2.40", discover.Device{Kind: "lg"}, false}, // it can't be told
+		{"lg 192.0.2.40 mac=02:00:00:00:00:09", discover.Device{Kind: "androidtv"}, false},
+		{"androidtv 192.0.2.40 cast=" + strings.Repeat("f", 32), discover.Device{Kind: "androidtv", Cast: strings.Repeat("f", 32)}, true},
+		{"androidtv 192.0.2.40 cast=yes", discover.Device{Kind: "androidtv", Cast: "yes"}, false},
+		{"androidtv 192.0.2.40", discover.Device{Kind: "androidtv"}, false},
+	} {
+		_, all := config.TVs(config.ParseSettings("BEAM_TV_den='" + c.line + "'\n"))
+		if got := sameTV(all["den"], c.d); got != c.want {
+			t.Errorf("%s: %v", c.line, got)
+		}
+	}
+}
+
+func TestNameTaken(t *testing.T) {
+	for _, c := range []struct{ line, kind, want string }{
+		{"lg 192.0.2.7", "lg", "den is already saved (lg at 192.0.2.7). Is this the same TV, at a new address?"},
+		{"lg", "lg", "den is already saved (lg). Is this the same TV, at a new address?"},
+		{"lg 192.0.2.7", "androidtv", "you already have a TV named den (lg at 192.0.2.7). Replace it with this one?"},
+		{"lg", "androidtv", "you already have a TV named den (lg). Replace it with this one?"},
+	} {
+		_, all := config.TVs(config.ParseSettings("BEAM_TV_den='" + c.line + "'\n"))
+		if got := nameTaken("den", all["den"], discover.Device{Kind: c.kind}); got != c.want {
+			t.Errorf("%s: %q", c.line, got)
+		}
+	}
+}

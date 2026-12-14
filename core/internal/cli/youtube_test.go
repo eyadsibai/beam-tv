@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -48,6 +49,17 @@ func (t ytTV) SearchYouTube(ctx context.Context, query string) (string, error) {
 		<-t.hang
 	}
 	return t.line, t.err
+}
+
+// A Cast device's link on stdin reaches the device as the video's ID, the first line's only.
+func TestChromecastYouTubeFromStdin(t *testing.T) {
+	stdinFrom(t, "https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=42\nhttps://youtu.be/aaaaaaaaaaa\n")
+	var out, errOut bytes.Buffer
+	var did []string
+	c := &command{beam: &beam{stdout: &out, stderr: &errOut}, kind: "chromecast", drv: ytDriver{did: &did}}
+	if code := c.youtube(context.Background(), []string{"--stdin"}); code != 0 || strings.Join(did, ",") != "play dQw4w9WgXcQ" {
+		t.Errorf("exit %d, %q, did %v", code, errOut.String(), did)
+	}
 }
 
 // stdinFrom makes os.Stdin a file holding data, for the test.
@@ -236,5 +248,59 @@ func TestSearchListedHere(t *testing.T) {
 	if code, _, errOut := runYT(t, ytDriver{did: &did}, func(c *command) int { return c.youtubeSearch(context.Background(), []string{"x"}) }); code != 1 ||
 		errOut != "beam: YouTube search needs yt-dlp\n" {
 		t.Errorf("no yt-dlp: %d %q", code, errOut)
+	}
+}
+
+// interruptedTV has a Ctrl-C come as its search ends, and gives the result as if it hadn't.
+type interruptedTV struct {
+	bareTV
+	t *testing.T
+}
+
+func (i interruptedTV) SearchYouTube(ctx context.Context, query string) (string, error) {
+	signalled(i.t)
+	<-ctx.Done()
+	return "found", nil
+}
+
+// unreachable has one come as it fails to connect.
+type unreachable struct {
+	fakeDriver
+	t *testing.T
+}
+
+func (u unreachable) Connect(context.Context, device.PairMode) (device.Session, error) {
+	signalled(u.t)
+	return nil, device.Errorf(device.ErrNoAnswer, "no answer")
+}
+
+// Ctrl-C wins when it comes together with the search's end, or the connection's failure: beam
+// ends by it. (Run many times: which of two that are ready select takes is chance.)
+func TestYoutubeSearchInterruptedAtTheSameTime(t *testing.T) {
+	for name, drv := range map[string]device.Driver{
+		"search": fakeDriver{s: interruptedTV{t: t}}, "connect": unreachable{t: t},
+	} {
+		for range 40 {
+			var out, errOut bytes.Buffer
+			c := &command{beam: &beam{stdout: &out, stderr: &errOut}, kind: "lg", drv: drv}
+			if code := c.searchOnTV(context.Background(), "rain"); code != 130 || c.endBy != syscall.SIGINT || out.Len() != 0 {
+				t.Fatalf("%s: exit %d, to end by %v; %q %q", name, code, c.endBy, out.String(), errOut.String())
+			}
+		}
+	}
+}
+
+// One that came before the search: the TV isn't asked.
+func TestYoutubeSearchInterruptedBeforeIt(t *testing.T) {
+	var did []string
+	var out, errOut bytes.Buffer
+	c := &command{beam: &beam{stdout: &out, stderr: &errOut}, kind: "lg"}
+	ctx, catching := untilSignal(context.Background())
+	catching.ch <- os.Interrupt
+	<-ctx.Done()
+	code := c.searchOn(ctx, catching, ytTV{did: &did, line: "found"}, "rain")
+	time.Sleep(50 * time.Millisecond) // a search would be asked behind its back
+	if code != 130 || c.endBy != syscall.SIGINT || len(did) != 0 || out.Len() != 0 {
+		t.Errorf("exit %d, to end by %v, asked %q, said %q", code, c.endBy, did, out.String())
 	}
 }

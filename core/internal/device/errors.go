@@ -26,6 +26,9 @@ var (
 	// inputs): beam says "beam: the <tv> (<kind>) can't <thing>", exit 2, for every kind.
 	// Make one with Unsupported.
 	ErrUnsupported = errors.New("the TV can't do that at all")
+	// ErrSaid is a command that failed and has said all there is to say (a status that
+	// prints "no"): beam exits 1 and adds nothing.
+	ErrSaid = errors.New("failed, as already said")
 )
 
 // Error is a driver's failure: its kind (one of the Err values above), what to tell the

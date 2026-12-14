@@ -1,6 +1,7 @@
 // Package heos is Beam's driver for a Denon or Marantz HEOS speaker: its volume, its mute
 // and what it plays, over the HEOS CLI (a line of text a command, TCP port 1255). It is
-// the HEOS half of .local/share/beam/speaker.py in Go, and says what it said byte for byte.
+// a port of the HEOS half of speaker.py, the Python Beam had for it, and says what that said
+// byte for byte.
 //
 //	Denon/Sound United, "HEOS CLI Protocol Specification", version 1.10 (2017-11-20):
 //	sections 3.1-3.2 for the format, 4.2.1 get_players, 4.2.3 get_play_state,

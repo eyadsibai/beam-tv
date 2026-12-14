@@ -127,15 +127,15 @@ def child(out, how):
         return
     mid_journey()
     if how == "inflight":
-        # a journey's beam vol, its sonos.py slow to start (BEAM_PYTHON, a wrapper that waits
-        # 4 s before sonos.py, and only it): still going when the signal comes, past the
+        # a journey's beam vol, its beam-core speaker slow to start (BEAM_CORE_BIN, a wrapper
+        # that waits 4 s before that, and only it): still going when the signal comes, past the
         # point where beam chose the speaker, and it must never reach den
-        mark = inst.root / "slow-python-started"
-        slow = inst.root / "slow-python"
-        slow.write_text(f'#!/bin/sh\ncase " $* " in *sonos.py*) touch "{mark}"; sleep 4 ;; esac\n'
-                        f'exec "{sys.executable}" "$@"\n')
+        mark = inst.root / "slow-speaker-started"
+        slow = inst.root / "slow-core"
+        slow.write_text(f'#!/bin/sh\ncase "$1" in speaker) touch "{mark}"; sleep 4 ;; esac\n'
+                        f'exec "{inst.bin_dir / "beam-core"}" "$@"\n')
         slow.chmod(0o755)
-        proc = inst.popen("vol", rt.saved_speaker["volume"] + IN_FLIGHT, impl="bash", env={"BEAM_PYTHON": str(slow)},
+        proc = inst.popen("vol", rt.saved_speaker["volume"] + IN_FLIGHT, impl="bash", env={"BEAM_CORE_BIN": str(slow)},
                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         e2e.wait_for(mark.exists, timeout=20, what="the slow beam run to start")
         in_flight["pgid"] = proc.pid

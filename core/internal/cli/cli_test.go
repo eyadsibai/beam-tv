@@ -6,19 +6,23 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 )
 
 // sandbox gives the test a scratch home, and none of the user's TV settings, so nothing
@@ -371,13 +375,18 @@ func TestTVCommandRouting(t *testing.T) {
 		{[]string{"-t", "sal", "pipe"}, false, false}, // Samsung hasn't one: said in Go, speaker or not
 		{[]string{"-t", "sal", "vol"}, false, false},  // the speaker's
 		{[]string{"-t", "sal", "status"}, false, false},
-		// Google Cast: what chromecast_tv took, in Go, with a speaker linked too; the rest in bash
+		// Google Cast: in Go, with a speaker linked too (the device's own volume), but casting
 		{[]string{"-t", "kit", "tv", "vol", "7"}, false, false},
 		{[]string{"-t", "nook", "tv", "vol", "7"}, false, false},
 		{[]string{"-t", "nook", "tv", "mute"}, false, false},
 		{[]string{"-t", "nook", "vol", "7"}, false, false}, // the speaker's
-		{[]string{"-t", "kit", "tv", "status"}, true, false},
-		{[]string{"-t", "kit", "tv"}, true, false},
+		{[]string{"-t", "kit", "tv", "status"}, false, false},
+		{[]string{"-t", "nook", "tv", "status"}, false, false},
+		{[]string{"-t", "kit", "tv", "host"}, false, false},
+		{[]string{"-t", "kit", "tv", "frob"}, false, false},
+		{[]string{"-t", "kit", "tv", "cast", "x.mp4"}, true, false}, // beam cast, in bash
+		{[]string{"-t", "kit", "tv", "off", "--in", "5"}, true, false},
+		{[]string{"-t", "nook", "status"}, false, false}, // with the speaker's line
 	} {
 		got := handedOver(t)
 		var stdout, stderr bytes.Buffer
@@ -412,25 +421,44 @@ func TestTVCommandWithNoTVSetUp(t *testing.T) {
 }
 
 // beam-core tv <command>: on and off are beam's own, the rest the tool's (lgtv's, samsungtv's,
-// cectv's), and help with none.
+// androidtv's, cectv's), and help with none.
 func TestHalfOp(t *testing.T) {
-	for _, kind := range []string{"lg", "samsung"} {
-		for _, c := range []struct {
-			args []string
-			want op
-		}{
-			{[]string{"on"}, opOn},
-			{[]string{"off"}, opOff},
-			{[]string{"--help"}, opTVHelp},
-			{nil, opTVHelp},
-			{[]string{"vol", "5"}, opVol},
-			{[]string{"status"}, opTVStatus},
-			{[]string{"off", "--in", "5"}, opTVUnknown},
-			{[]string{"frob"}, opTVUnknown},
-		} {
-			if got, _ := halfOp(kind, c.args); got != c.want {
-				t.Errorf("halfOp(%s, %q) = %v, want %v", kind, c.args, got, c.want)
-			}
+	for _, c := range []struct {
+		kind string
+		args []string
+		want op
+	}{
+		{"samsung", []string{"on"}, opOn},
+		{"samsung", []string{"off"}, opOff},
+		{"samsung", []string{"--help"}, opTVHelp},
+		{"samsung", nil, opTVHelp},
+		{"samsung", []string{"vol", "5"}, opVol},
+		{"samsung", []string{"status"}, opTVStatus},
+		{"samsung", []string{"off", "--in", "5"}, opTVUnknown},
+		{"samsung", []string{"frob"}, opTVUnknown},
+		{"lg", []string{"on"}, opOn},
+		{"lg", []string{"off"}, opOff},
+		{"lg", []string{"--help"}, opTVHelp},
+		{"lg", nil, opTVHelp},
+		{"lg", []string{"vol", "5"}, opVol},
+		{"lg", []string{"status"}, opTVStatus},
+		{"lg", []string{"off", "--in", "5"}, opTVUnknown},
+		{"lg", []string{"frob"}, opTVUnknown},
+		{"androidtv", []string{"on"}, opOn},
+		{"androidtv", []string{"off"}, opOff},
+		{"androidtv", []string{"--help"}, opToolHelp},
+		{"androidtv", nil, opToolHelp},
+		{"androidtv", []string{"vol", "5"}, opVol},
+		{"androidtv", []string{"status"}, opToolStatus},
+		{"androidtv", []string{"adb", "setup"}, opToolCommand},
+		{"androidtv", []string{"moonlight"}, opToolCommand},
+		{"androidtv", []string{"pipe"}, opPipe},
+		{"androidtv", []string{"off", "--in", "5"}, opTVUnknown},
+		{"androidtv", []string{"devmode"}, opTVUnknown},
+		{"androidtv", []string{"frob"}, opTVUnknown},
+	} {
+		if got, _ := halfOp(c.kind, c.args); got != c.want {
+			t.Errorf("halfOp(%q, %q) = %v, want %v", c.kind, c.args, got, c.want)
 		}
 	}
 	// find is the bash beam's on a Samsung TV (it runs beam discover), so never sent here
@@ -440,10 +468,16 @@ func TestHalfOp(t *testing.T) {
 }
 
 // beam-core tv goes by the kind of the TV the bash beam names in BEAM_TV: in its kind's
-// voice for an LG, Samsung or HDMI-CEC TV, and refused for the rest.
+// voice for an LG, Samsung, Android, Google Cast or HDMI-CEC TV, and refused for the rest.
 func TestHalfByKind(t *testing.T) {
 	sandbox(t, "BEAM_TV=sam\nBEAM_TV_sam=\"samsung 127.0.0.5\"\nBEAM_TV_living=\"lg 127.0.0.8\"\n"+
-		"BEAM_TV_box=\"androidtv 127.0.0.4\"\n")
+		"BEAM_TV_box=\"dlna 127.0.0.4\"\nBEAM_TV_lounge=\"androidtv 127.0.0.9\"\nBEAM_TV_kit=\"chromecast 127.0.0.3\"\n"+
+		"BEAM_TV_nowhere=\"chromecast\"\n")
+	t.Setenv("CAST_HOST", "")
+	cant := func(verb string) string {
+		return "beam: kit is a Google Cast device (kind chromecast): beam cast, vol, mute, and beam tv play, pause, " +
+			"stop, youtube work; '" + verb + "' doesn't\n"
+	}
 	for _, c := range []struct {
 		tv   string
 		args []string
@@ -460,7 +494,20 @@ func TestHalfByKind(t *testing.T) {
 		{"living", []string{"host"}, 0, "127.0.0.8\n", ""},
 		{"living", nil, 0, tvHelpText, ""},
 		{"living", []string{"frob"}, 1, "", "lgtv: unknown command 'frob'; see: beam tv --help\n"},
-		{"box", []string{"status"}, 2, "", "beam: box is a androidtv TV; beam-core tv has LG, Samsung and HDMI-CEC TVs only\n"},
+		{"box", []string{"status"}, 2, "", "beam: box is a dlna TV; beam-core tv has LG, Samsung, Android, Google Cast and HDMI-CEC TVs only\n"},
+		{"lounge", []string{"host"}, 0, "127.0.0.9\n", ""},
+		{"lounge", nil, 0, androidtvHelp + "\n", ""},
+		{"lounge", []string{"notify", "hi"}, 2, "", "beam: the lounge (androidtv) can't show a message\n"},
+		{"lounge", []string{"frob"}, 1, "", "androidtv: unknown command 'frob'; see: beam tv --help\n"},
+		{"kit", []string{"host"}, 0, "127.0.0.3\n", ""},
+		{"kit", nil, 1, "", cant("")},
+		{"kit", []string{"--help"}, 1, "", cant("--help")},
+		{"kit", []string{"off"}, 1, "", cant("off")},
+		{"kit", []string{"apps", "--json"}, 1, "", cant("apps")},
+		{"kit", []string{"devmode"}, 1, "", cant("devmode")},
+		{"kit", []string{"frob"}, 1, "", cant("frob")},
+		{"kit", []string{"youtube"}, 1, "", "beam: usage: beam tv youtube <url|id>\n"},
+		{"nowhere", []string{"host"}, 1, "", "beam: set BEAM_TV_HOST=<ip> in " + config.ConfigFile() + " (or run: beam setup)\n"},
 	} {
 		t.Setenv("BEAM_TV", c.tv)
 		var stdout, stderr bytes.Buffer
@@ -559,21 +606,203 @@ func TestBrokenInstallLogsTheVerbOnly(t *testing.T) {
 	}
 }
 
+// takeSignals makes SIGINT and SIGHUP count in this test, though the tests' run may have them
+// ignored (a script's background has the first, nohup the second), which beam would respect.
+// They come on the channel it returns too.
+func takeSignals(t *testing.T) <-chan os.Signal {
+	ch := make(chan os.Signal, 1)
+	signal.Notify(ch, os.Interrupt, syscall.SIGHUP)
+	t.Cleanup(func() { signal.Stop(ch) })
+	return ch
+}
+
+// A signal caught before last is called counts, read by then or not; with none, the context
+// goes on until stop.
+func TestTheLastSignalCounts(t *testing.T) {
+	for range 200 {
+		ctx, c := untilSignal(context.Background())
+		c.ch <- os.Interrupt
+		c.last()
+		var g gotSignal
+		if !errors.As(context.Cause(ctx), &g) || g.sig != syscall.SIGINT {
+			t.Fatalf("caught, then dropped: %v", context.Cause(ctx))
+		}
+		c.stop()
+	}
+	ctx, c := untilSignal(context.Background(), os.Interrupt)
+	c.last()
+	c.last()
+	if ctx.Err() != nil {
+		t.Error("ended with no signal")
+	}
+	c.stop()
+	if ctx.Err() == nil {
+		t.Error("not ended")
+	}
+}
+
+// signalled sends this process a SIGINT as a command's last step, and returns once it has been
+// caught: whoever ran the command finds it finished well, and a signal waiting.
+func signalled(t *testing.T) {
+	ch := takeSignals(t)
+	syscall.Kill(os.Getpid(), syscall.SIGINT)
+	select {
+	case <-ch:
+	case <-time.After(5 * time.Second):
+		t.Error("no signal came")
+	}
+}
+
+// lateTV's commands end well, with a Ctrl-C as they do.
+type lateTV struct {
+	bareTV
+	t *testing.T
+}
+
+func (l lateTV) Pipe(context.Context, io.Reader, io.Writer) error  { signalled(l.t); return nil }
+func (l lateTV) Remote(context.Context, *os.File, io.Writer) error { signalled(l.t); return nil }
+func (l lateTV) SearchYouTube(context.Context, string) (string, error) {
+	signalled(l.t)
+	return "found", nil
+}
+
+// A Ctrl-C as a command ends is never caught and dropped: beam ends by it, so that a loop
+// running beam stops.
+func TestCtrlCAsACommandEnds(t *testing.T) {
+	for name, run := range map[string]func(c *command) int{
+		"pipe":   func(c *command) int { return c.pipe(context.Background()) },
+		"remote": func(c *command) int { return c.remote(context.Background()) },
+		"search": func(c *command) int { return c.searchOnTV(context.Background(), "rain") },
+		// any command for a TV over HDMI-CEC, which catches them for all it does
+		"cec": func(c *command) int {
+			return c.stoppably(context.Background(), func(context.Context) int { signalled(t); return 0 })
+		},
+	} {
+		for i := range 50 {
+			var out, errOut bytes.Buffer
+			c := &command{beam: &beam{stdout: &out, stderr: &errOut}, kind: "lg", drv: fakeDriver{s: lateTV{t: t}}}
+			if code := run(c); code != 130 || c.endBy != syscall.SIGINT || out.Len()+errOut.Len() != 0 {
+				t.Fatalf("%s, run %d: exit %d, to end by %v; %q %q", name, i, code, c.endBy, out.String(), errOut.String())
+			}
+		}
+	}
+}
+
+// What a command that was stopped leaves Main to do: end by the signal. Not by SIGPIPE, which
+// only gives the exit code, and not for a context that something else ended.
+func TestStopped(t *testing.T) {
+	takeSignals(t)
+	for _, sig := range []syscall.Signal{syscall.SIGINT, syscall.SIGTERM, syscall.SIGPIPE} {
+		ctx, catching := untilSignal(context.Background(), sig)
+		inner, cancel := context.WithCancel(ctx)
+		syscall.Kill(os.Getpid(), sig)
+		select {
+		case <-inner.Done():
+		case <-time.After(5 * time.Second):
+			t.Fatalf("%v didn't end it", sig)
+		}
+		endBy := sig
+		if sig == syscall.SIGPIPE {
+			endBy = 0
+		}
+		b := &beam{}
+		if code := b.stopped(inner); code != 128+int(sig) || b.endBy != endBy {
+			t.Errorf("%v: exit %d, to end by %v", sig, code, b.endBy)
+		}
+		cancel()
+		catching.stop()
+	}
+	ctx, catching := untilSignal(context.Background(), syscall.SIGINT)
+	catching.stop()
+	b := &beam{}
+	if code := b.stopped(ctx); code != 130 || b.endBy != 0 {
+		t.Errorf("with no signal: exit %d, to end by %v", code, b.endBy)
+	}
+}
+
 // The first SIGINT cancels the context and is the last one caught: a second goes to its
 // default handler, and ends beam even when what runs didn't stop for the first. A child
 // process (this test, run again) waits on regardless after the first.
 func TestASecondCtrlCEndsBeamOutright(t *testing.T) {
 	if os.Getenv("BEAM_TEST_SIGNAL_CHILD") == "1" {
-		ctx, stop := untilSignal(context.Background(), os.Interrupt)
-		defer stop()
+		ctx, catching := untilSignal(context.Background(), os.Interrupt)
+		defer catching.stop()
 		fmt.Println("ready")
 		<-ctx.Done()
 		fmt.Println("cancelled")
 		time.Sleep(time.Minute) // a step that doesn't stop
 		os.Exit(0)
 	}
+	next, send, exited := signalChild(t)
+	next("ready")
+	send(syscall.SIGINT)
+	next("cancelled")
+	select {
+	case err := <-exited():
+		t.Fatalf("the first SIGINT ended it: %v", err)
+	case <-time.After(300 * time.Millisecond):
+	}
+	send(syscall.SIGINT)
+	endedBy(t, exited(), syscall.SIGINT)
+}
+
+// One Ctrl-C goes to a whole pipeline: whoever read beam is gone, and beam gets it too, before
+// or after it has noticed. It mustn't end beam in its clean-up; the next one does.
+func TestTheSignalThatTookTheReader(t *testing.T) {
+	if os.Getenv("BEAM_TEST_SIGNAL_CHILD") == "1" {
+		r, w, err := os.Pipe()
+		if err != nil {
+			os.Exit(3)
+		}
+		r.Close()
+		b := &beam{stdout: w, stderr: io.Discard}
+		b.stoppably(context.Background(), func(ctx context.Context) int {
+			fmt.Fprintln(b.stdout, "nobody reads this")
+			<-ctx.Done()
+			fmt.Println("cancelled")
+			time.Sleep(time.Minute) // a clean-up that takes its time
+			return 0
+		})
+		os.Exit(0)
+	}
+	for _, sig := range []syscall.Signal{syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP} {
+		next, send, exited := signalChild(t)
+		next("cancelled")
+		send(sig)
+		select {
+		case err := <-exited():
+			t.Fatalf("the first %v ended it: %v", sig, err)
+		case <-time.After(300 * time.Millisecond):
+		}
+		send(sig)
+		endedBy(t, exited(), sig)
+	}
+}
+
+// A remote or a pipe on an HDMI-CEC TV catches the signals twice over (stoppably, and its
+// own). One signal reaches both, so the inner one may see it once the outer has already ended
+// the context: it's still the first, and beam has its clean-up to do.
+func TestOneSignalCaughtTwice(t *testing.T) {
+	if os.Getenv("BEAM_TEST_SIGNAL_CHILD") == "1" {
+		outer, end := context.WithCancelCause(context.Background())
+		end(gotSignal{syscall.SIGTERM})
+		_, inner := untilSignal(outer, syscall.SIGTERM)
+		syscall.Kill(os.Getpid(), syscall.SIGTERM)
+		<-inner.read
+		fmt.Println("cleaned up")
+		os.Exit(0)
+	}
+	next, _, _ := signalChild(t)
+	next("cleaned up")
+}
+
+// signalChild runs this test again as a child process, with BEAM_TEST_SIGNAL_CHILD=1. next
+// reads its output up to a line, send signals it, and exited waits for its end from then on.
+func signalChild(t *testing.T) (next func(string), send func(os.Signal), exited func() <-chan error) {
+	t.Helper()
 	sandbox(t, "")
-	cmd := exec.Command(os.Args[0], "-test.run=^TestASecondCtrlCEndsBeamOutright$")
+	takeSignals(t)
+	cmd := exec.Command(os.Args[0], "-test.run=^"+t.Name()+"$")
 	cmd.Env = append(os.Environ(), "BEAM_TEST_SIGNAL_CHILD=1")
 	out, err := cmd.StdoutPipe()
 	if err != nil {
@@ -582,9 +811,9 @@ func TestASecondCtrlCEndsBeamOutright(t *testing.T) {
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	defer cmd.Process.Kill()
+	t.Cleanup(func() { cmd.Process.Kill() })
 	lines := bufio.NewScanner(out)
-	next := func(want string) {
+	next = func(want string) {
 		t.Helper()
 		for lines.Scan() {
 			if lines.Text() == want {
@@ -593,27 +822,27 @@ func TestASecondCtrlCEndsBeamOutright(t *testing.T) {
 		}
 		t.Fatalf("no %q from the child", want)
 	}
-	exited := make(chan error, 1)
-	next("ready")
-	cmd.Process.Signal(os.Interrupt)
-	next("cancelled")
-	go func() { exited <- cmd.Wait() }()
-	select {
-	case err := <-exited:
-		t.Fatalf("the first SIGINT ended it: %v", err)
-	case <-time.After(300 * time.Millisecond):
+	ended := make(chan error, 1)
+	var once sync.Once
+	return next, func(sig os.Signal) { cmd.Process.Signal(sig) }, func() <-chan error {
+		once.Do(func() { go func() { ended <- cmd.Wait() }() })
+		return ended
 	}
-	cmd.Process.Signal(os.Interrupt)
+}
+
+// endedBy is whether a child process ends now, and by this signal.
+func endedBy(t *testing.T, exited <-chan error, sig syscall.Signal) {
+	t.Helper()
 	select {
 	case err := <-exited:
 		var ee *exec.ExitError
 		if !errors.As(err, &ee) {
 			t.Fatalf("exit: %v", err)
 		}
-		if ws, ok := ee.Sys().(syscall.WaitStatus); !ok || !ws.Signaled() || ws.Signal() != syscall.SIGINT {
-			t.Errorf("not ended by the second SIGINT: %v", err)
+		if ws, ok := ee.Sys().(syscall.WaitStatus); !ok || !ws.Signaled() || ws.Signal() != sig {
+			t.Errorf("not ended by %v: %v", sig, err)
 		}
 	case <-time.After(5 * time.Second):
-		t.Fatal("the second SIGINT didn't end it")
+		t.Fatalf("%v didn't end it", sig)
 	}
 }

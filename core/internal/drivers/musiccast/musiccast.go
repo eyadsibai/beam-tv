@@ -1,6 +1,7 @@
 // Package musiccast is Beam's driver for a Yamaha MusicCast speaker or receiver: a zone's
-// volume and mute, over Yamaha's Extended Control API (JSON over HTTP). It is the
-// MusicCast half of .local/share/beam/speaker.py in Go, and says what it said byte for byte.
+// volume and mute, over Yamaha's Extended Control API (JSON over HTTP). It is a
+// port of the MusicCast half of speaker.py, the Python Beam had for it, and says what that
+// said byte for byte.
 //
 //	Yamaha Corporation, "Yamaha Extended Control API Specification (Basic)", Rev. 1.10
 //	(2016): section 3 for the base URL and response_code, 4.2 getFeatures, 5.1 getStatus,

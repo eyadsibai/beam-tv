@@ -67,14 +67,15 @@ var (
 // home is a home whose TV is the stand-in's.
 type home struct {
 	*contract.Home
-	t *testing.T
+	t    *testing.T
+	bash bool // a test of the bash beam, whatever BEAM_IMPL says
 }
 
 // newTV is a home whose only TV is HDMI-CEC, on this adapter ("auto", and any options).
 func newTV(t *testing.T, adapter string) *home {
 	t.Helper()
 	t.Parallel()
-	h := &home{contract.New(t), t}
+	h := &home{Home: contract.New(t), t: t}
 	h.Install("cec-client")
 	h.Config("BEAM_TV=desk", `BEAM_TV_desk="cec `+adapter+`"`)
 	h.Home = h.With("CEC_STUB_LOG="+h.Path("cec.log"), patient)

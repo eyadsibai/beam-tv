@@ -95,6 +95,23 @@ class DoctorTests(unittest.TestCase):
         self.assertIn("beam tv <command>", c["detail"])
         self.assertIn("systemctl --user daemon-reload", c["fix"])
 
+    def test_a_user_unit_that_still_runs_androidtv(self):
+        self.write()
+        units = self.conf.parent / "systemd" / "user"
+        units.mkdir(parents=True)
+        (units / "bed.service").write_text("[Service]\nExecStart=sh -c 'sleep 1; androidtv off'\n")
+        (units / "both.service").write_text("[Service]\nExecStart=%h/.local/bin/androidtv off\nExecStop=lgtv off\n")
+        # beam setup names a TV after its kind: these are beam's
+        (units / "fine.service").write_text("[Service]\nExecStart=beam -t androidtv tv off\nExecStop=beam androidtv off\n")
+        flagged = {t for g, t in self.checks() if t.endswith((" runs androidtv", " runs lgtv"))}
+        self.assertEqual(flagged, {"bed.service runs androidtv", "both.service runs androidtv", "both.service runs lgtv"})
+        c = self.checks()[("tools", "bed.service runs androidtv")]
+        self.assertEqual((c["status"], c["detail"]), (doctor.WARN, "androidtv is gone: an Android TV's commands are beam tv <command>"))
+        self.assertIn("systemctl --user daemon-reload", c["fix"])
+        for tool, advice in doctor.REMOVED_TOOLS.items():
+            self.assertEqual(doctor.unit_runs(f"[Service]\nExecStart=/usr/bin/{tool} off\n"), [tool])
+            self.assertIn("beam tv <command>", advice)
+
     def test_a_user_unit_that_still_runs_samsungtv(self):
         self.write()
         units = self.conf.parent / "systemd" / "user"
@@ -119,7 +136,20 @@ class DoctorTests(unittest.TestCase):
         c = self.checks()[("tools", "desk-off.service runs cectv")]
         self.assertEqual(c["status"], doctor.WARN)
         self.assertIn("cectv find is beam adapters", c["detail"])
-        self.assertEqual(set(doctor.REMOVED_TOOLS), {"lgtv", "samsungtv", "cectv"})
+        self.assertEqual(set(doctor.REMOVED_TOOLS), {"lgtv", "samsungtv", "androidtv", "cectv"})
+
+    def test_a_drop_in_that_still_runs_one(self):
+        self.write()
+        units = self.conf.parent / "systemd" / "user"
+        drop_in = units / "bed.service.d"
+        drop_in.mkdir(parents=True)
+        (units / "bed.service").write_text("[Service]\nExecStart=beam -t bedroom tv off\n")
+        (drop_in / "override.conf").write_text("[Service]\nExecStart=\nExecStart=androidtv off\n")
+        (drop_in / "notes.txt").write_text("ExecStart=lgtv off\n")
+        c = self.checks()[("tools", "bed.service.d/override.conf runs androidtv")]
+        self.assertEqual(c["status"], doctor.WARN)
+        self.assertIn(str(drop_in / "override.conf"), c["fix"])
+        self.assertFalse([t for _, t in self.checks() if t.endswith(" runs lgtv")])
 
     def test_a_unit_that_runs_several_of_them(self):
         for text in ("ExecStart=sh -c 'lgtv off; cectv off; lgtv off'", "ExecStart=lgtv off ; cectv off",
@@ -583,11 +613,19 @@ class DoctorTests(unittest.TestCase):
         c = self.checks()[("tools", "beam-core")]
         self.assertEqual(c["status"], doctor.FAIL)   # an LG TV is set up: its commands need it
         self.assertIn("not installed: /b/beam-core", c["detail"])
-        for tv in ("samsung 192.0.2.10", "cec auto"):   # a Samsung TV's do too, and one's over HDMI-CEC
+        # and any other whose commands are in it
+        for tv in ("samsung 192.0.2.10", "cec auto", "androidtv 192.0.2.10", "chromecast 192.0.2.10"):
             self.write(f'BEAM_TV_tv="{tv}"\n')
             self.assertEqual(self.status("tools", "beam-core"), doctor.FAIL)
-        self.write('BEAM_TV_tv="androidtv 192.0.2.10"\n')
+        self.write('BEAM_TV_tv="dlna 192.0.2.10"\n')
         self.assertEqual(self.status("tools", "beam-core"), doctor.WARN)
+        for speaker in ('BEAM_SONOS_arc=192.0.2.11\n', 'BEAM_SPEAKER_den="heos 192.0.2.11"\n',
+                        'BEAM_SPEAKER_study="musiccast 192.0.2.11"\n'):   # a speaker needs it, whatever the TV
+            with self.subTest(speaker=speaker):
+                self.write('BEAM_TV_tv="dlna 192.0.2.10"\n' + speaker)
+                c = self.checks()[("tools", "beam-core")]
+                self.assertEqual(c["status"], doctor.FAIL)
+                self.assertIn("a speaker's commands", c["detail"])
 
     def test_core_state_asks_the_real_one(self):
         # A beam-core that answers --api; one from before --api (no tool by that name); none

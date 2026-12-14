@@ -1,0 +1,532 @@
+> POST 9197 /upnp/control/RenderingControl1 <u></u>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetVolumeResponse xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><CurrentVolume>15</CurrentVolume></u:GetVolumeResponse></s:Body></s:Envelope>
+> POST 9197 /upnp/control/RenderingControl1 <u><DesiredVolume>0</DesiredVolume></u>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:SetVolumeResponse xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"></u:SetVolumeResponse></s:Body></s:Envelope>
+> POST 9197 /upnp/control/RenderingControl1 <u></u>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetVolumeResponse xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><CurrentVolume>0</CurrentVolume></u:GetVolumeResponse></s:Body></s:Envelope>
+> POST 9197 /upnp/control/RenderingControl1 <u><DesiredVolume>42</DesiredVolume></u>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+(the reply at line 10)
+> POST 9197 /upnp/control/RenderingControl1 <u></u>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetVolumeResponse xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><CurrentVolume>42</CurrentVolume></u:GetVolumeResponse></s:Body></s:Envelope>
+> POST 9197 /upnp/control/RenderingControl1 <u><DesiredVolume>100</DesiredVolume></u>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+(the reply at line 10)
+> POST 9197 /upnp/control/RenderingControl1 <u></u>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetVolumeResponse xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><CurrentVolume>100</CurrentVolume></u:GetVolumeResponse></s:Body></s:Envelope>
+> POST 9197 /upnp/control/RenderingControl1 <u><DesiredVolume>101</DesiredVolume></u>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+(the reply at line 10)
+> POST 9197 /upnp/control/RenderingControl1 <u></u>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+(the reply at line 35)
+> POST 9197 /upnp/control/RenderingControl1 <u><DesiredVolume>0007</DesiredVolume></u>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+(the reply at line 10)
+> POST 9197 /upnp/control/RenderingControl1 <u></u>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetVolumeResponse xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><CurrentVolume>7</CurrentVolume></u:GetVolumeResponse></s:Body></s:Envelope>
+> POST 9197 /upnp/control/RenderingControl1 <u><DesiredVolume>99999999999999999999999</DesiredVolume></u>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+(the reply at line 10)
+> POST 9197 /upnp/control/RenderingControl1 <u></u>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+(the reply at line 35)
+> POST 9197 /upnp/control/RenderingControl1 <u><DesiredVolume>-1</DesiredVolume></u>
+500 Internal Server Error
+Content-Type: text/xml; charset=utf-8
+<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><s:Fault><faultcode>s:Client</faultcode><faultstring>UPnPError</faultstring><detail><UPnPError xmlns="urn:schemas-upnp-org:control-1-0"><errorCode>401</errorCode><errorDescription>Invalid Action</errorDescription></UPnPError></detail></s:Fault></s:Body></s:Envelope>
+> POST 9197 /upnp/control/RenderingControl1 <u></u>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+(the reply at line 35)
+> POST 9197 /upnp/control/RenderingControl1 <u><DesiredVolume></DesiredVolume></u>
+500 Internal Server Error
+Content-Type: text/xml; charset=utf-8
+(the reply at line 69)
+> POST 9197 /upnp/control/RenderingControl1 <u></u>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+(the reply at line 35)
+> POST 9197 /upnp/control/RenderingControl1 <u><DesiredVolume>x</DesiredVolume></u>
+500 Internal Server Error
+Content-Type: text/xml; charset=utf-8
+(the reply at line 69)
+> POST 9197 /upnp/control/RenderingControl1 <u></u>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+(the reply at line 35)
+> POST 9197 /upnp/control/RenderingControl1 <u><DesiredVolume>4.2</DesiredVolume></u>
+500 Internal Server Error
+Content-Type: text/xml; charset=utf-8
+(the reply at line 69)
+> POST 9197 /upnp/control/RenderingControl1 <u></u>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+(the reply at line 35)
+> POST 9197 /upnp/control/RenderingControl1 <u><DesiredVolume> 5</DesiredVolume></u>
+500 Internal Server Error
+Content-Type: text/xml; charset=utf-8
+(the reply at line 69)
+> POST 9197 /upnp/control/RenderingControl1 <u></u>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+(the reply at line 35)
+> POST 9197 /upnp/control/RenderingControl1 <u></u>
+500 Internal Server Error
+Content-Type: text/xml; charset=utf-8
+(the reply at line 69)
+> POST 9197 /upnp/control/RenderingControl1 <u></u>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetMuteResponse xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><CurrentMute>0</CurrentMute></u:GetMuteResponse></s:Body></s:Envelope>
+> POST 9197 /upnp/control/RenderingControl1 <u><Channel>Master</Channel><DesiredMute>1</DesiredMute></u>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:SetMuteResponse xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"></u:SetMuteResponse></s:Body></s:Envelope>
+> POST 9197 /upnp/control/RenderingControl1 <u></u>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetMuteResponse xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><CurrentMute>1</CurrentMute></u:GetMuteResponse></s:Body></s:Envelope>
+> POST 9197 /upnp/control/RenderingControl1 <u><Channel>Master</Channel><DesiredMute>0</DesiredMute></u>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+(the reply at line 124)
+> POST 9197 /upnp/control/RenderingControl1 <u></u>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+(the reply at line 119)
+> POST 9197 /upnp/control/RenderingControl1 <u><Channel>Master</Channel><DesiredMute>true</DesiredMute></u>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+(the reply at line 124)
+> POST 9197 /upnp/control/RenderingControl1 <u></u>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+(the reply at line 129)
+> POST 9197 /upnp/control/RenderingControl1 <u><Channel>Master</Channel><DesiredMute>false</DesiredMute></u>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+(the reply at line 124)
+> POST 9197 /upnp/control/RenderingControl1 <u></u>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+(the reply at line 119)
+> POST 9197 /upnp/control/RenderingControl1 <u><Channel>Master</Channel><DesiredMute>True</DesiredMute></u>
+500 Internal Server Error
+Content-Type: text/xml; charset=utf-8
+(the reply at line 69)
+> POST 9197 /upnp/control/RenderingControl1 <u></u>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+(the reply at line 119)
+> POST 9197 /upnp/control/RenderingControl1 <u><Channel>Master</Channel><DesiredMute>2</DesiredMute></u>
+500 Internal Server Error
+Content-Type: text/xml; charset=utf-8
+(the reply at line 69)
+> POST 9197 /upnp/control/RenderingControl1 <u></u>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+(the reply at line 119)
+> POST 9197 /upnp/control/RenderingControl1 <u><Channel>Master</Channel><DesiredMute></DesiredMute></u>
+500 Internal Server Error
+Content-Type: text/xml; charset=utf-8
+(the reply at line 69)
+> POST 9197 /upnp/control/RenderingControl1 <u></u>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+(the reply at line 119)
+> POST 9197 /upnp/control/RenderingControl1 <u></u>
+500 Internal Server Error
+Content-Type: text/xml; charset=utf-8
+(the reply at line 69)
+> POST 9197 /upnp/control/RenderingControl1 <u></u>
+500 Internal Server Error
+Content-Type: text/xml; charset=utf-8
+(the reply at line 69)
+> POST 9197 /upnp/control/RenderingControl1 
+500 Internal Server Error
+Content-Type: text/xml; charset=utf-8
+(the reply at line 69)
+> POST 9197 /_sim/set {"fault": "no <token> & \"12345678\""}
+200 OK
+Content-Type: application/json; charset=utf-8
+{"power": "on", "volume": 100, "muted": false, "app": "", "source": "TV", "keys": [], "launches": [], "texts": [], "clients": [], "paired": 0, "prompts": 0, "pairing": "accept", "list_apps": true, "mac": "02:00:00:00:00:30", "dlna": {"state": "NO_MEDIA_PRESENT", "uri": "", "position": 0, "actions": [], "action_times": [], "fetches": [], "refuse": false}, "issue_token": true, "garbled": null, "silent": [], "eden_update": true, "key_times": [], "app_probes": [], "app_list_asks": 0, "noise": false}
+> POST 9197 /upnp/control/RenderingControl1 <u></u>
+500 Internal Server Error
+Content-Type: text/xml; charset=utf-8
+<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><s:Fault>no &lt;token&gt; &amp; "12345678"</s:Fault></s:Body></s:Envelope>
+> POST 9197 /upnp/control/RenderingControl1 <u></u>
+500 Internal Server Error
+Content-Type: text/xml; charset=utf-8
+(the reply at line 206)
+> POST 9197 /_sim/set {"fault": ""}
+200 OK
+Content-Type: application/json; charset=utf-8
+> POST 9197 /upnp/control/ConnectionManager1 
+404 Not Found
+Content-Type: text/plain; charset=utf-8
+404: Not Found
+> POST 9197 /upnp/control/AVTransport1 <u></u>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetTransportInfoResponse xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><CurrentTransportState>NO_MEDIA_PRESENT</CurrentTransportState><CurrentTransportStatus>OK</CurrentTransportStatus><CurrentSpeed>1</CurrentSpeed></u:GetTransportInfoResponse></s:Body></s:Envelope>
+> POST 9197 /upnp/control/AVTransport1 <u></u>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetPositionInfoResponse xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><Track>1</Track><TrackDuration>NOT_IMPLEMENTED</TrackDuration><TrackURI></TrackURI><RelTime>0:00:00</RelTime></u:GetPositionInfoResponse></s:Body></s:Envelope>
+> POST 9197 /upnp/control/AVTransport1 <u></u>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetMediaInfoResponse xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><NrTracks>0</NrTracks><CurrentURI></CurrentURI></u:GetMediaInfoResponse></s:Body></s:Envelope>
+> POST 9197 /upnp/control/AVTransport1 <u><Unit>REL_TIME</Unit><Target>0:00:01</Target></u>
+500 Internal Server Error
+Content-Type: text/xml; charset=utf-8
+Ext: 
+<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><s:Fault><faultcode>s:Client</faultcode><faultstring>UPnPError</faultstring><detail><UPnPError xmlns="urn:schemas-upnp-org:control-1-0"><errorCode>701</errorCode><errorDescription>Transition not available</errorDescription></UPnPError></detail></s:Fault></s:Body></s:Envelope>
+> POST 9197 /upnp/control/AVTransport1 <u><Unit>REL_TIME</Unit><Target>0:00:01</Target></u>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:PauseResponse xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"></u:PauseResponse></s:Body></s:Envelope>
+> POST 9197 /upnp/control/AVTransport1 <u><Unit>REL_TIME</Unit><Target>0:00:01</Target></u>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:StopResponse xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"></u:StopResponse></s:Body></s:Envelope>
+> POST 9197 /upnp/control/AVTransport1 <u><Unit>REL_TIME</Unit><Target>0:00:01</Target></u>
+500 Internal Server Error
+Content-Type: text/xml; charset=utf-8
+Ext: 
+<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><s:Fault><faultcode>s:Client</faultcode><faultstring>UPnPError</faultstring><detail><UPnPError xmlns="urn:schemas-upnp-org:control-1-0"><errorCode>711</errorCode><errorDescription>Illegal seek target</errorDescription></UPnPError></detail></s:Fault></s:Body></s:Envelope>
+> POST 9197 /upnp/control/AVTransport1 <u><Unit>REL_TIME</Unit><Target>0:00:01</Target></u>
+500 Internal Server Error
+Content-Type: text/xml; charset=utf-8
+Ext: 
+(the reply at line 69)
+> POST 9197 /upnp/control/AVTransport1 <u><Unit>REL_TIME</Unit><Target>0:00:01</Target></u>
+500 Internal Server Error
+Content-Type: text/xml; charset=utf-8
+Ext: 
+(the reply at line 69)
+> POST 9197 /upnp/control/AVTransport1 <u><CurrentURI>http://MEDIA/video.mp4?a=1&amp;amp;b=&lt;2&gt;</CurrentURI><CurrentURIMetaData>&lt;res duration="1:02:03.500"&gt;x&lt;/res&gt;</CurrentURIMetaData></u>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:SetAVTransportURIResponse xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"></u:SetAVTransportURIResponse></s:Body></s:Envelope>
+> POST 9197 /upnp/control/AVTransport1 <u></u>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetTransportInfoResponse xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><CurrentTransportState>STOPPED</CurrentTransportState><CurrentTransportStatus>OK</CurrentTransportStatus><CurrentSpeed>1</CurrentSpeed></u:GetTransportInfoResponse></s:Body></s:Envelope>
+> POST 9197 /upnp/control/AVTransport1 <u></u>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetPositionInfoResponse xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><Track>1</Track><TrackDuration>1:02:03.500</TrackDuration><TrackURI>http://MEDIA/video.mp4?a=1&amp;amp;b=&lt;2&gt;</TrackURI><RelTime>0:00:00</RelTime></u:GetPositionInfoResponse></s:Body></s:Envelope>
+> POST 9197 /upnp/control/AVTransport1 <u></u>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetMediaInfoResponse xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><NrTracks>1</NrTracks><CurrentURI>http://MEDIA/video.mp4?a=1&amp;amp;b=&lt;2&gt;</CurrentURI></u:GetMediaInfoResponse></s:Body></s:Envelope>
+> POST 9197 /upnp/control/AVTransport1 <u><Unit>REL_TIME</Unit><Target>0:10:00</Target></u>
+500 Internal Server Error
+Content-Type: text/xml; charset=utf-8
+Ext: 
+(the reply at line 252)
+> POST 9197 /upnp/control/AVTransport1 <u><Speed>1</Speed></u>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:PlayResponse xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"></u:PlayResponse></s:Body></s:Envelope>
+> GET 9197 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+{"power": "on", "volume": 100, "muted": false, "app": "", "source": "TV", "keys": [], "launches": [], "texts": [], "clients": [], "paired": 0, "prompts": 0, "pairing": "accept", "list_apps": true, "mac": "02:00:00:00:00:30", "dlna": {"state": "PLAYING", "uri": "http://MEDIA/video.mp4?a=1&amp;b=<2>", "position": 0, "actions": ["GetTransportInfo", "GetPositionInfo", "GetMediaInfo", "Play", "Pause", "Stop", "Seek", "Next", "", "SetAVTransportURI", "GetTransportInfo", "GetPositionInfo", "GetMediaInfo", "Seek", "Play"], "action_times": [["GetTransportInfo", T], ["GetPositionInfo", T], ["GetMediaInfo", T], ["Play", T], ["Pause", T], ["Stop", T], ["Seek", T], ["Next", T], ["", T], ["SetAVTransportURI", T], ["GetTransportInfo", T], ["GetPositionInfo", T], ["GetMediaInfo", T], ["Seek", T], ["Play", T]], "fetches": [{"status": 200, "bytes": 200000, "at": T, "done": true}], "refuse": false}, "issue_token": true, "garbled": null, "silent": [], "eden_update": true, "key_times": [], "app_probes": [], "app_list_asks": 0, "noise": false}
+> POST 9197 /upnp/control/AVTransport1 <u></u>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+(the reply at line 292)
+> POST 9197 /upnp/control/AVTransport1 <u></u>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+(the reply at line 242)
+> POST 9197 /upnp/control/AVTransport1 <u><Unit>REL_TIME</Unit><Target>0:10:00</Target></u>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:SeekResponse xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"></u:SeekResponse></s:Body></s:Envelope>
+> POST 9197 /upnp/control/AVTransport1 <u></u>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetPositionInfoResponse xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><Track>1</Track><TrackDuration>1:02:03.500</TrackDuration><TrackURI>http://MEDIA/video.mp4?a=1&amp;amp;b=&lt;2&gt;</TrackURI><RelTime>0:10:00</RelTime></u:GetPositionInfoResponse></s:Body></s:Envelope>
+> POST 9197 /upnp/control/AVTransport1 <u><Unit>REL_TIME</Unit><Target>9:00:00</Target></u>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+(the reply at line 311)
+> POST 9197 /upnp/control/AVTransport1 <u></u>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetPositionInfoResponse xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><Track>1</Track><TrackDuration>1:02:03.500</TrackDuration><TrackURI>http://MEDIA/video.mp4?a=1&amp;amp;b=&lt;2&gt;</TrackURI><RelTime>1:02:03</RelTime></u:GetPositionInfoResponse></s:Body></s:Envelope>
+> POST 9197 /upnp/control/AVTransport1 <u><Unit>REL_TIME</Unit><Target>0:00:05.250</Target></u>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+(the reply at line 311)
+> POST 9197 /upnp/control/AVTransport1 <u></u>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetPositionInfoResponse xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><Track>1</Track><TrackDuration>1:02:03.500</TrackDuration><TrackURI>http://MEDIA/video.mp4?a=1&amp;amp;b=&lt;2&gt;</TrackURI><RelTime>0:00:05</RelTime></u:GetPositionInfoResponse></s:Body></s:Envelope>
+> POST 9197 /upnp/control/AVTransport1 <u><Unit>REL_TIME</Unit><Target>00:01</Target></u>
+500 Internal Server Error
+Content-Type: text/xml; charset=utf-8
+Ext: 
+(the reply at line 252)
+> POST 9197 /upnp/control/AVTransport1 <u></u>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+(the reply at line 336)
+> POST 9197 /upnp/control/AVTransport1 <u><Unit>REL_TIME</Unit><Target>x</Target></u>
+500 Internal Server Error
+Content-Type: text/xml; charset=utf-8
+Ext: 
+(the reply at line 252)
+> POST 9197 /upnp/control/AVTransport1 <u></u>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+(the reply at line 336)
+> POST 9197 /upnp/control/AVTransport1 <u><Unit>REL_TIME</Unit><Target>0:1:00</Target></u>
+500 Internal Server Error
+Content-Type: text/xml; charset=utf-8
+Ext: 
+(the reply at line 252)
+> POST 9197 /upnp/control/AVTransport1 <u></u>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+(the reply at line 336)
+> POST 9197 /upnp/control/AVTransport1 <u><Unit>TRACK_NR</Unit><Target>1</Target></u>
+500 Internal Server Error
+Content-Type: text/xml; charset=utf-8
+Ext: 
+<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><s:Fault><faultcode>s:Client</faultcode><faultstring>UPnPError</faultstring><detail><UPnPError xmlns="urn:schemas-upnp-org:control-1-0"><errorCode>710</errorCode><errorDescription>Seek mode not supported</errorDescription></UPnPError></detail></s:Fault></s:Body></s:Envelope>
+> POST 9197 /upnp/control/AVTransport1 <u></u>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetTransportInfoResponse xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><CurrentTransportState>PAUSED_PLAYBACK</CurrentTransportState><CurrentTransportStatus>OK</CurrentTransportStatus><CurrentSpeed>1</CurrentSpeed></u:GetTransportInfoResponse></s:Body></s:Envelope>
+> POST 9197 /upnp/control/AVTransport1 <u></u>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+(the reply at line 336)
+> POST 9197 /upnp/control/AVTransport1 <u></u>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+(the reply at line 282)
+> POST 9197 /upnp/control/AVTransport1 <u></u>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+(the reply at line 292)
+> POST 9197 /upnp/control/AVTransport1 <u></u>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetTransportInfoResponse xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><CurrentTransportState>PLAYING</CurrentTransportState><CurrentTransportStatus>OK</CurrentTransportStatus><CurrentSpeed>1</CurrentSpeed></u:GetTransportInfoResponse></s:Body></s:Envelope>
+> POST 9197 /upnp/control/AVTransport1 <u></u>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+(the reply at line 247)
+> POST 9197 /upnp/control/AVTransport1 <u></u>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+(the reply at line 272)
+> POST 9197 /upnp/control/AVTransport1 <u></u>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+(the reply at line 277)
+> POST 9197 /upnp/control/AVTransport1 <u></u>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+(the reply at line 282)
+> GET 9197 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+{"power": "on", "volume": 100, "muted": false, "app": "", "source": "TV", "keys": [], "launches": [], "texts": [], "clients": [], "paired": 0, "prompts": 0, "pairing": "accept", "list_apps": true, "mac": "02:00:00:00:00:30", "dlna": {"state": "STOPPED", "uri": "http://MEDIA/video.mp4?a=1&amp;b=<2>", "position": 0, "actions": ["GetTransportInfo", "GetPositionInfo", "GetMediaInfo", "Play", "Pause", "Stop", "Seek", "Next", "", "SetAVTransportURI", "GetTransportInfo", "GetPositionInfo", "GetMediaInfo", "Seek", "Play", "Play", "Pause", "Seek", "GetPositionInfo", "Seek", "GetPositionInfo", "Seek", "GetPositionInfo", "Seek", "GetPositionInfo", "Seek", "GetPositionInfo", "Seek", "GetPositionInfo", "Seek", "GetTransportInfo", "GetPositionInfo", "GetMediaInfo", "Play", "GetTransportInfo", "Stop", "GetTransportInfo", "GetPositionInfo", "GetMediaInfo"], "action_times": [["GetTransportInfo", T], ["GetPositionInfo", T], ["GetMediaInfo", T], ["Play", T], ["Pause", T], ["Stop", T], ["Seek", T], ["Next", T], ["", T], ["SetAVTransportURI", T], ["GetTransportInfo", T], ["GetPositionInfo", T], ["GetMediaInfo", T], ["Seek", T], ["Play", T], ["Play", T], ["Pause", T], ["Seek", T], ["GetPositionInfo", T], ["Seek", T], ["GetPositionInfo", T], ["Seek", T], ["GetPositionInfo", T], ["Seek", T], ["GetPositionInfo", T], ["Seek", T], ["GetPositionInfo", T], ["Seek", T], ["GetPositionInfo", T], ["Seek", T], ["GetTransportInfo", T], ["GetPositionInfo", T], ["GetMediaInfo", T], ["Play", T], ["GetTransportInfo", T], ["Stop", T], ["GetTransportInfo", T], ["GetPositionInfo", T], ["GetMediaInfo", T]], "fetches": [{"status": 200, "bytes": 200000, "at": T, "done": true}, {"status": 200, "bytes": 200000, "at": T, "done": true}], "refuse": false}, "issue_token": true, "garbled": null, "silent": [], "eden_update": true, "key_times": [], "app_probes": [], "app_list_asks": 0, "noise": false}
+> POST 9197 /_sim/set {"clear": true}
+200 OK
+Content-Type: application/json; charset=utf-8
+{"power": "on", "volume": 100, "muted": false, "app": "", "source": "TV", "keys": [], "launches": [], "texts": [], "clients": [], "paired": 0, "prompts": 0, "pairing": "accept", "list_apps": true, "mac": "02:00:00:00:00:30", "dlna": {"state": "NO_MEDIA_PRESENT", "uri": "", "position": 0, "actions": [], "action_times": [], "fetches": [], "refuse": false}, "issue_token": true, "garbled": null, "silent": [], "eden_update": true, "key_times": [], "app_probes": [], "app_list_asks": 0, "noise": false}
+> GET 9197 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+> POST 9197 /upnp/control/AVTransport1 <u><CurrentURI>http://MEDIA/missing?q=a%20b</CurrentURI><CurrentURIMetaData>&lt;res duration=""&gt;x&lt;/res&gt;</CurrentURIMetaData></u>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+(the reply at line 267)
+> POST 9197 /upnp/control/AVTransport1 <u></u>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+(the reply at line 292)
+> GET 9197 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+{"power": "on", "volume": 100, "muted": false, "app": "", "source": "TV", "keys": [], "launches": [], "texts": [], "clients": [], "paired": 0, "prompts": 0, "pairing": "accept", "list_apps": true, "mac": "02:00:00:00:00:30", "dlna": {"state": "PLAYING", "uri": "http://MEDIA/missing?q=a%20b", "position": 0, "actions": ["SetAVTransportURI", "Play"], "action_times": [["SetAVTransportURI", T], ["Play", T]], "fetches": [{"status": 404, "bytes": 49, "at": T, "done": true}], "refuse": false}, "issue_token": true, "garbled": null, "silent": [], "eden_update": true, "key_times": [], "app_probes": [], "app_list_asks": 0, "noise": false}
+> POST 9197 /_sim/set {"clear": true}
+200 OK
+Content-Type: application/json; charset=utf-8
+{"power": "on", "volume": 100, "muted": false, "app": "", "source": "TV", "keys": [], "launches": [], "texts": [], "clients": [], "paired": 0, "prompts": 0, "pairing": "accept", "list_apps": true, "mac": "02:00:00:00:00:30", "dlna": {"state": "NO_MEDIA_PRESENT", "uri": "", "position": 0, "actions": [], "action_times": [], "fetches": [], "refuse": false}, "issue_token": true, "garbled": null, "silent": [], "eden_update": true, "key_times": [], "app_probes": [], "app_list_asks": 0, "noise": false}
+> POST 9197 /upnp/control/AVTransport1 <u><CurrentURI>https://MEDIA/video.mp4</CurrentURI><CurrentURIMetaData>&lt;res duration=""&gt;x&lt;/res&gt;</CurrentURIMetaData></u>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+(the reply at line 267)
+> POST 9197 /upnp/control/AVTransport1 <u></u>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+(the reply at line 292)
+> GET 9197 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+{"power": "on", "volume": 100, "muted": false, "app": "", "source": "TV", "keys": [], "launches": [], "texts": [], "clients": [], "paired": 0, "prompts": 0, "pairing": "accept", "list_apps": true, "mac": "02:00:00:00:00:30", "dlna": {"state": "PLAYING", "uri": "https://MEDIA/video.mp4", "position": 0, "actions": ["SetAVTransportURI", "Play"], "action_times": [["SetAVTransportURI", T], ["Play", T]], "fetches": [{"status": 200, "bytes": 200000, "at": T, "done": true}], "refuse": false}, "issue_token": true, "garbled": null, "silent": [], "eden_update": true, "key_times": [], "app_probes": [], "app_list_asks": 0, "noise": false}
+> POST 9197 /_sim/set {"clear": true}
+200 OK
+Content-Type: application/json; charset=utf-8
+{"power": "on", "volume": 100, "muted": false, "app": "", "source": "TV", "keys": [], "launches": [], "texts": [], "clients": [], "paired": 0, "prompts": 0, "pairing": "accept", "list_apps": true, "mac": "02:00:00:00:00:30", "dlna": {"state": "NO_MEDIA_PRESENT", "uri": "", "position": 0, "actions": [], "action_times": [], "fetches": [], "refuse": false}, "issue_token": true, "garbled": null, "silent": [], "eden_update": true, "key_times": [], "app_probes": [], "app_list_asks": 0, "noise": false}
+> POST 9197 /upnp/control/AVTransport1 <u><CurrentURI>http://HOST:1/x</CurrentURI><CurrentURIMetaData>&lt;res duration=""&gt;x&lt;/res&gt;</CurrentURIMetaData></u>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+(the reply at line 267)
+> POST 9197 /upnp/control/AVTransport1 <u></u>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+(the reply at line 292)
+> GET 9197 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+{"power": "on", "volume": 100, "muted": false, "app": "", "source": "TV", "keys": [], "launches": [], "texts": [], "clients": [], "paired": 0, "prompts": 0, "pairing": "accept", "list_apps": true, "mac": "02:00:00:00:00:30", "dlna": {"state": "PLAYING", "uri": "http://HOST:1/x", "position": 0, "actions": ["SetAVTransportURI", "Play"], "action_times": [["SetAVTransportURI", T], ["Play", T]], "fetches": [{"status": 0, "bytes": 0, "at": T, "done": true}], "refuse": false}, "issue_token": true, "garbled": null, "silent": [], "eden_update": true, "key_times": [], "app_probes": [], "app_list_asks": 0, "noise": false}
+> POST 9197 /_sim/set {"clear": true}
+200 OK
+Content-Type: application/json; charset=utf-8
+{"power": "on", "volume": 100, "muted": false, "app": "", "source": "TV", "keys": [], "launches": [], "texts": [], "clients": [], "paired": 0, "prompts": 0, "pairing": "accept", "list_apps": true, "mac": "02:00:00:00:00:30", "dlna": {"state": "NO_MEDIA_PRESENT", "uri": "", "position": 0, "actions": [], "action_times": [], "fetches": [], "refuse": false}, "issue_token": true, "garbled": null, "silent": [], "eden_update": true, "key_times": [], "app_probes": [], "app_list_asks": 0, "noise": false}
+> POST 9197 /_sim/set {"refuse": true}
+200 OK
+Content-Type: application/json; charset=utf-8
+now dlna: {"state": "NO_MEDIA_PRESENT", "uri": "", "position": 0, "actions": [], "action_times": [], "fetches": [], "refuse": true}
+> POST 9197 /upnp/control/AVTransport1 <u><CurrentURI>http://MEDIA/video.mp4</CurrentURI><CurrentURIMetaData>&lt;res duration="0:00:10"&gt;x&lt;/res&gt;</CurrentURIMetaData></u>
+500 Internal Server Error
+Content-Type: text/xml; charset=utf-8
+Ext: 
+<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><s:Fault><faultcode>s:Client</faultcode><faultstring>UPnPError</faultstring><detail><UPnPError xmlns="urn:schemas-upnp-org:control-1-0"><errorCode>714</errorCode><errorDescription>Illegal MIME-type</errorDescription></UPnPError></detail></s:Fault></s:Body></s:Envelope>
+> POST 9197 /upnp/control/AVTransport1 <u></u>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+(the reply at line 222)
+> POST 9197 /upnp/control/AVTransport1 <u></u>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+(the reply at line 227)
+> POST 9197 /upnp/control/AVTransport1 <u></u>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+(the reply at line 232)
+> POST 9197 /_sim/set {"refuse": false}
+200 OK
+Content-Type: application/json; charset=utf-8
+{"power": "on", "volume": 100, "muted": false, "app": "", "source": "TV", "keys": [], "launches": [], "texts": [], "clients": [], "paired": 0, "prompts": 0, "pairing": "accept", "list_apps": true, "mac": "02:00:00:00:00:30", "dlna": {"state": "NO_MEDIA_PRESENT", "uri": "", "position": 0, "actions": ["SetAVTransportURI", "GetTransportInfo", "GetPositionInfo", "GetMediaInfo"], "action_times": [["SetAVTransportURI", T], ["GetTransportInfo", T], ["GetPositionInfo", T], ["GetMediaInfo", T]], "fetches": [], "refuse": false}, "issue_token": true, "garbled": null, "silent": [], "eden_update": true, "key_times": [], "app_probes": [], "app_list_asks": 0, "noise": false}
+> POST 9197 /upnp/control/AVTransport1 <u><CurrentURI>a
+b</CurrentURI></u>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+(the reply at line 267)
+> POST 9197 /upnp/control/AVTransport1 <u></u>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+(the reply at line 272)
+> POST 9197 /upnp/control/AVTransport1 <u></u>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetPositionInfoResponse xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><Track>1</Track><TrackDuration>NOT_IMPLEMENTED</TrackDuration><TrackURI>a
+b</TrackURI><RelTime>0:00:00</RelTime></u:GetPositionInfoResponse></s:Body></s:Envelope>
+> POST 9197 /upnp/control/AVTransport1 <u></u>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetMediaInfoResponse xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><NrTracks>1</NrTracks><CurrentURI>a
+b</CurrentURI></u:GetMediaInfoResponse></s:Body></s:Envelope>
