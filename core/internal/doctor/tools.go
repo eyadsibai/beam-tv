@@ -2,6 +2,7 @@ package doctor
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/user"
@@ -21,7 +22,8 @@ const rebuildCore = "./install.sh in Beam's checkout (it needs Go), or update Be
 
 // needPython is what of Beam is still Python. Its line goes as each does, and Python's check
 // with the last (docs/go-redesign.md).
-const needPython = "casting, scenes, beam apps, beam web, beam mcp and beam mpris need it"
+const needPython = "casting, a casting-only TV's commands, scenes, beam apps, beam videos, " +
+	"beam web, beam mcp and beam mpris need it"
 
 func (d *Doctor) checkTools(ctx context.Context, r *Report) {
 	d.checkPython(ctx, r)
@@ -48,7 +50,12 @@ func (d *Doctor) checkPython(ctx context.Context, r *Report) {
 		r.add("tools", Fail, "python", "not installed; "+needPython, "install python3, 3.11 or newer")
 		return
 	}
-	out, err := d.run(ctx, d.Python, "-I", "-S", "-c", "import sys; print('%d.%d' % sys.version_info[:2])")
+	const ask = "import sys; print('%d.%d' % sys.version_info[:2])"
+	out, err := d.run(ctx, d.Python, "-I", "-S", "-c", ask)
+	if errors.Is(err, context.DeadlineExceeded) {
+		r.add("tools", Fail, "python", d.Python+" didn't answer; "+needPython, "see why it hangs: "+d.Python+" --version")
+		return
+	}
 	v := versionOf.FindStringSubmatch(out)
 	if err != nil || v == nil {
 		why := "it didn't say which version it is"
@@ -260,6 +267,15 @@ func DevMode(ctx context.Context, tv *config.Dict, ask func(context.Context, *co
 	return c
 }
 
+// stamped says whether a log line's start has the time Beam's lines start with.
+func stamped(start string) bool {
+	if len(start) < 19 {
+		return false
+	}
+	_, err := time.Parse("2006-01-02T15:04:05", start[:19])
+	return err == nil
+}
+
 // checkLog is where the log is, and the last day's last errors: what failed in the bar, a
 // remote or an AI app, after its message went.
 func checkLog(r *Report) {
@@ -275,8 +291,11 @@ func checkLog(r *Report) {
 		for _, line := range strings.Split(string(data), "\n") {
 			at, said, ok := strings.Cut(line, " ERROR [")
 			_, message, whole := strings.Cut(said, "] ")
+			if !ok || !whole || !stamped(at) {
+				continue // not one of Beam's lines: a damaged one, say
+			}
 			// A crash's frames are "trace:" lines of their own: its "crashed:" line says what it was
-			if ok && whole && len(at) > 19 && at[:19] >= since && !strings.HasPrefix(message, "trace: ") {
+			if at[:19] >= since && !strings.HasPrefix(message, "trace: ") {
 				errs = append(errs, line)
 			}
 		}

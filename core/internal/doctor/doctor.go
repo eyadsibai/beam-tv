@@ -176,5 +176,8 @@ func run(ctx context.Context, program string, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, program, args...)
 	cmd.WaitDelay = time.Second // one of its own that keeps stdout open doesn't keep us
 	out, err := cmd.Output()
+	if ctx.Err() != nil { // "signal: killed" doesn't say that it was too slow
+		err = ctx.Err()
+	}
 	return strings.TrimSpace(string(out)), err
 }
