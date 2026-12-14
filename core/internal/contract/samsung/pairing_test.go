@@ -15,6 +15,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/contract"
 )
@@ -89,18 +90,22 @@ func TestPairing_ATVThatNeverAnswers(t *testing.T) {
 }
 
 func TestPairing_CtrlCStopsAScriptToo(t *testing.T) {
-	// beam pair ends by the signal, not only with exit 130, so the script that runs it ends as well
+	// A Ctrl-C in the terminal where a script runs beam pair in a loop: beam pair ends by the
+	// signal, not only with exit 130, so the script ends as well
 	if !contract.InGo() {
-		t.Skip("without a terminal the bash beam passes beam-core a second SIGINT, which ends it at once")
+		// As in the HDMI-CEC suite. The Python test ran with the Go beam only
+		t.Skip("the bash beam passes beam-core a second SIGINT, which ends it at once: now and then the file it pairs into is left")
 	}
 	h := newTV(t)
 	before := h.tokens()
 	h.sim.Set(to{"silent": []string{"ws"}})
-	p := h.Script(`for i in 1 2 3; do beam pair; echo "went on: $?"; done`)
-	p.CloseInput()
-	h.Until("the prompt", func() bool { return strings.Contains(p.Out(), prompt) })
-	p.CtrlC()
-	p.Wait().Want(-int(syscall.SIGINT), prompt, "")
+	tm := h.ScriptInTerminal(`for i in 1 2 3; do beam pair; echo "went on: $?"; done`)
+	tm.WaitFor(strings.TrimSpace(prompt))
+	tm.CtrlC()
+	tm.WantEnd(-int(syscall.SIGINT))
+	if strings.Contains(tm.Screen(), "went on") {
+		t.Errorf("the script went on: %q", tm.Screen())
+	}
 	h.wantTokens(before) // and no file it paired into
 }
 
@@ -131,6 +136,10 @@ func TestPairing_AnIgnoredCtrlC(t *testing.T) {
 	p.CloseInput()
 	h.Until("the prompt", func() bool { return p.Out() == prompt })
 	p.CtrlC()
+	time.Sleep(700 * time.Millisecond)
+	if p.Ended() {
+		t.Error("it ended by a signal ignored since its start")
+	}
 	p.Wait().Want(1, prompt, "samsungtv: pairing failed: Connection timed out\n")
 }
 

@@ -30,24 +30,41 @@ type Terminal struct {
 // Terminal starts beam with these arguments in a new terminal.
 func (h *Home) Terminal(args ...string) *Terminal {
 	h.t.Helper()
-	return h.terminal(true, true, args)
+	return h.terminal(true, true, beamArgv(h, args))
 }
 
 // UnreadTerminal is Terminal, but nobody reads what beam writes there.
 func (h *Home) UnreadTerminal(args ...string) *Terminal {
 	h.t.Helper()
-	return h.terminal(false, true, args)
+	return h.terminal(false, true, beamArgv(h, args))
 }
 
 // KeysTerminal is Terminal, but beam only reads it: what it writes is in Out and Err.
 func (h *Home) KeysTerminal(args ...string) *Terminal {
 	h.t.Helper()
-	return h.terminal(true, false, args)
+	return h.terminal(true, false, beamArgv(h, args))
+}
+
+// ScriptInTerminal is Script, in a new terminal: what it runs has the terminal on stdin,
+// stdout and stderr, as a loop typed at a prompt has.
+func (h *Home) ScriptInTerminal(script string) *Terminal {
+	h.t.Helper()
+	return h.terminal(true, true, argv{"the script in a terminal", []string{h.Path("bin/bash"), "-c", script}})
+}
+
+// argv is what a terminal runs, and what a test calls it.
+type argv struct {
+	what string
+	args []string
+}
+
+func beamArgv(h *Home, args []string) argv {
+	return argv{"beam " + strings.Join(args, " "), append([]string{h.Path("install/bin/beam")}, args...)}
 }
 
 // terminal starts beam in a terminal: reads is whether what's written there is read, and
 // writes whether beam's output goes there.
-func (h *Home) terminal(reads, writes bool, args []string) *Terminal {
+func (h *Home) terminal(reads, writes bool, cmd argv) *Terminal {
 	h.t.Helper()
 	master, tty, err := openPTY()
 	if err != nil {
@@ -66,7 +83,7 @@ func (h *Home) terminal(reads, writes bool, args []string) *Terminal {
 	if writes {
 		on.out, on.err = tty, tty
 	}
-	tm.Process = h.start("beam "+strings.Join(args, " "), append([]string{h.Path("install/bin/beam")}, args...), on)
+	tm.Process = h.start(cmd.what, cmd.args, on)
 	return tm
 }
 

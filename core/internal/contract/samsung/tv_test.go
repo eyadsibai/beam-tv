@@ -137,7 +137,11 @@ func TestTVCommands_WithASpeakerLinked(t *testing.T) {
 		h.Beam("tv", "status").Want(0, louder, "")
 	}
 	// and beam status has the speaker's part too, all of it Go's
+	before := len(h.coreRuns())
 	h.inGo().Beam("status").Want(0, louder+"heos:    volume ?\n", "")
+	if ran := h.coreRuns()[before:]; !slices.Equal(ran, []string{"beam status"}) {
+		t.Errorf("beam-core ran as %q, want [\"beam status\"]", ran)
+	}
 }
 
 func TestTVCommands_EveryNameOfTheKind(t *testing.T) {
