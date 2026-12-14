@@ -12,6 +12,7 @@ import pathlib
 import re
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
@@ -292,6 +293,21 @@ class Asks(SetupCase):
         self.assertEqual(p.returncode, -signal.SIGINT, out + err)
         self.assertNotIn("didn't start", out)
         self.untouched()
+
+    def test_ctrl_c_while_it_checks(self):
+        # LG's server takes the Developer Mode question and never answers; Ctrl-C then ends it there, with no
+        # line about what failed only because of it (that the timer isn't installed, say)
+        held = socket.create_server(("127.0.0.1", 0))
+        self.addCleanup(held.close)
+        p = self.home.popen("beam", "screen", "setup", env={"LGTV_DEVMODE_URL": f"http://127.0.0.1:{held.getsockname()[1]}"})
+        self.addCleanup(p.kill)
+        held.settimeout(60)
+        asked, _ = held.accept()
+        self.addCleanup(asked.close)
+        os.killpg(p.pid, signal.SIGINT)
+        out, err = p.communicate(timeout=60)
+        self.assertEqual((p.returncode, out, err), (-signal.SIGINT, self.lines().split("  ✓ developer mode")[0], "\n"))
+        self.assertEqual((self.home.acts(), self.timer_acts(), self.sun.requests), ([], [], []))
 
     def test_ctrl_c_at_a_question(self):
         p = self.typed([[TRY, "\x03"]], "setup")

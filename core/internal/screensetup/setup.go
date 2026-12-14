@@ -136,10 +136,15 @@ func (s *Setup) steps(ctx context.Context) error {
 		return nil
 	}
 	s.add(doctor.OK, "tv", name+" ("+kinds[kind]+")", "")
+	// After a signal, no more lines: what's asked then fails, and would say what isn't so
 	if kind == "lg" {
-		s.check(doctor.DevMode(ctx, s.TV, s.DevMode))
+		if c := doctor.DevMode(ctx, s.TV, s.DevMode); ctx.Err() == nil {
+			s.check(c)
+		}
 	}
-	s.checkMoonlight(ctx, name, kind)
+	if err := s.checkMoonlight(ctx, name, kind); err != nil {
+		return err
+	}
 	if kind == "lg" {
 		if err := s.checkTimer(ctx, name); err != nil {
 			return err
@@ -202,7 +207,7 @@ func installHint(release string, brew bool) string {
 	return "see https://docs.lizardbyte.dev/projects/sunshine/ for your distribution"
 }
 
-func (s *Setup) checkMoonlight(ctx context.Context, name, kind string) {
+func (s *Setup) checkMoonlight(ctx context.Context, name, kind string) error {
 	const title = "moonlight on the TV"
 	want := moonlight[kind]
 	install := "install it from the Homebrew Channel (https://repo.webosbrew.org/apps/com.limelight.webos/), " +
@@ -212,12 +217,14 @@ func (s *Setup) checkMoonlight(ctx context.Context, name, kind string) {
 		if !config.FlagOn(s.TV.Value("adb")) {
 			s.add(doctor.Warn, title, "Beam can't see the TV's apps without its network debugging",
 				install+"; to let Beam check (and open it straight into the stream): beam -t "+name+" tv adb setup")
-			return
+			return nil
 		}
 	}
-	ctx, stop := context.WithTimeout(ctx, appsLimit)
+	asked, stop := context.WithTimeout(ctx, appsLimit)
 	defer stop()
-	switch ids, said, ok := s.Apps(ctx, s.TV); {
+	switch ids, said, ok := s.Apps(asked, s.TV); {
+	case ctx.Err() != nil:
+		return ctx.Err()
 	case !ok:
 		s.add(doctor.Warn, title, "couldn't ask the TV ("+or(lastLine(said), "no answer")+")",
 			"turn the TV on, then run beam screen setup again")
@@ -226,6 +233,7 @@ func (s *Setup) checkMoonlight(ctx context.Context, name, kind string) {
 	default:
 		s.add(doctor.Fail, title, "not installed ("+want+")", install)
 	}
+	return nil
 }
 
 func lastLine(said string) string {
@@ -233,14 +241,15 @@ func lastLine(said string) string {
 	return discover.Clean(said[strings.LastIndexByte(said, '\n')+1:])
 }
 
-// systemctl is the last line of what systemctl --user <args> says, and whether it went well.
-func systemctl(ctx context.Context, args ...string) (string, bool) {
-	ctx, stop := context.WithTimeout(ctx, runLimit)
+// systemctl is the last line of what systemctl --user <args> says, and whether it went well;
+// ctx's error once it's done, as what it says then is no answer.
+func systemctl(ctx context.Context, args ...string) (string, bool, error) {
+	limited, stop := context.WithTimeout(ctx, runLimit)
 	defer stop()
-	cmd := exec.CommandContext(ctx, "systemctl", append([]string{"--user"}, args...)...)
+	cmd := exec.CommandContext(limited, "systemctl", append([]string{"--user"}, args...)...)
 	cmd.WaitDelay = time.Second
 	out, err := cmd.CombinedOutput()
-	return lastLine(string(out)), err == nil
+	return lastLine(string(out)), err == nil, ctx.Err()
 }
 
 // checkTimer is about the weekly renewal of an LG TV's Developer Mode, a systemd user timer:
@@ -252,7 +261,10 @@ func (s *Setup) checkTimer(ctx context.Context, name string) error {
 		s.add(doctor.Skip, title, "no systemd here", "renew by hand before 1000 hours: beam devmode renew")
 		return nil
 	}
-	state, on := systemctl(ctx, "is-enabled", timer)
+	state, on, err := systemctl(ctx, "is-enabled", timer)
+	if err != nil {
+		return err
+	}
 	switch {
 	case on && slices.Contains([]string{"enabled", "enabled-runtime", "static", "linked", "alias"}, state):
 		return s.startTimer(ctx, title)
@@ -278,7 +290,9 @@ func (s *Setup) checkTimer(ctx context.Context, name string) error {
 		return err
 	} else if !yes {
 		s.add(doctor.Warn, title, "off, "+goesAway, enable)
-	} else if said, ok := systemctl(ctx, "enable", "--now", timer); ok {
+	} else if said, ok, err := systemctl(ctx, "enable", "--now", timer); err != nil {
+		return err
+	} else if ok {
 		s.add(doctor.OK, title, "turned on (to turn it off: systemctl --user disable --now "+timer+")", "")
 	} else {
 		s.add(doctor.Fail, title, "couldn't turn it on ("+or(said, "?")+")", enable)
@@ -290,7 +304,9 @@ func (s *Setup) checkTimer(ctx context.Context, name string) error {
 // stopped since, renews nothing.
 func (s *Setup) startTimer(ctx context.Context, title string) error {
 	const start = "systemctl --user start " + timer
-	if _, active := systemctl(ctx, "is-active", "-q", timer); active {
+	if _, active, err := systemctl(ctx, "is-active", "-q", timer); err != nil {
+		return err
+	} else if active {
 		s.add(doctor.OK, title, timer+" renews Developer Mode weekly", "")
 		return nil
 	}
@@ -298,7 +314,9 @@ func (s *Setup) startTimer(ctx context.Context, title string) error {
 		return err
 	} else if !yes {
 		s.add(doctor.Warn, title, "enabled but stopped, so it renews nothing until the next login", start)
-	} else if said, ok := systemctl(ctx, "start", timer); ok {
+	} else if said, ok, err := systemctl(ctx, "start", timer); err != nil {
+		return err
+	} else if ok {
 		s.add(doctor.OK, title, "started (to stop it: systemctl --user disable --now "+timer+")", "")
 	} else {
 		s.add(doctor.Fail, title, "couldn't start it ("+or(said, "?")+")", start)
