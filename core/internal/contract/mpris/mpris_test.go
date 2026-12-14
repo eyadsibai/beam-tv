@@ -137,6 +137,30 @@ func newDesk(t *testing.T, opts ...option) *desk {
 	return d
 }
 
+// stubCast puts a stand-in for cast beside beam, which keeps what it was run with (castRuns).
+func (d *desk) stubCast() {
+	must(d.t, os.Remove(d.Path("install/bin/cast")))
+	// One write a run: runs at once don't mix their lines
+	d.File("install/bin/cast", `#!/bin/sh
+tab=$(printf '\t') line=run
+for a; do line="$line$tab$a"; done
+printf '%s\n' "$line" >>"$HOME/cast-runs"
+`, 0o755)
+}
+
+// castRuns is what the stand-in cast was run with, a run a line.
+func (d *desk) castRuns() []string {
+	b, _ := os.ReadFile(d.Path("cast-runs"))
+	var out []string
+	for _, line := range strings.Split(strings.TrimSpace(string(b)), "\n") {
+		if line != "" {
+			out = append(out, strings.TrimPrefix(line, "run\t"))
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
 // androidTV is the simulator, paired with this home, as the only TV.
 func (d *desk) androidTV(app, extra string) *contract.Sim {
 	certPEM, keyPEM, err := remotev2.MakeIdentity("Beam")

@@ -3,6 +3,7 @@
 package mpris
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -172,6 +173,37 @@ func TestCast_ALink(t *testing.T) {
 	}
 	if md["mpris:trackid"] != dbus.ObjectPath("/org/beam_tv/cast/0") {
 		t.Errorf("trackid %#v", md["mpris:trackid"])
+	}
+}
+
+// A file (file://, as it's written in a link) or a web link given to the player is cast: what
+// the bus sends is a command's argument, so anything else runs nothing, and a file:// link is
+// a path once it's decoded or it isn't cast.
+func TestCast_OpenUri(t *testing.T) {
+	d := newDesk(t, dlnaTV)
+	d.stubCast()
+	d.startCaster(casting("playing"))
+	d.start()
+	d.waitShown("Playing")
+	for _, uri := range []string{"ftp://example.com/a.mkv", "file://%2D-x", "file://relative.mkv", "-x", "x.mkv",
+		"FILE:///x.mkv", "javascript:alert(1)", ""} {
+		d.press("OpenUri", "s", uri)
+	}
+	d.press("OpenUri", "s", "file:///x%20y.mkv")
+	d.press("OpenUri", "s", "https://example.com/a%20b?x=1&y=2")
+	d.press("OpenUri", "s", "http://127.0.0.1:9/clip.mp4")
+	want := []string{"play\t/x y.mkv", "play\thttp://127.0.0.1:9/clip.mp4", "play\thttps://example.com/a%20b?x=1&y=2"}
+	for end := time.Now().Add(20 * time.Second); len(d.castRuns()) < len(want); time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatalf("cast was run with %q; the log:\n%s", d.castRuns(), d.logged())
+		}
+	}
+	quiet(time.Second)
+	if got := d.castRuns(); !slices.Equal(got, want) {
+		t.Errorf("cast was run with\n%q\nwant\n%q", got, want)
+	}
+	if sent := d.castSent(); len(sent) > 0 {
+		t.Errorf("the caster's service was sent %q", sent)
 	}
 }
 
