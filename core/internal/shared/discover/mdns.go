@@ -152,7 +152,7 @@ func hasVideo(txt map[string]string) bool {
 }
 
 // Clean is text from the network made safe to print: one line, no control or escape
-// characters. discover.py's _clean.
+// characters. discover.py's _clean, as it was.
 func Clean(s string) string {
 	var b strings.Builder
 	space := false
@@ -169,7 +169,7 @@ func Clean(s string) string {
 	return py.Strip(b.String())
 }
 
-// ---------- DNS messages (RFC 1035, 4), read as discover.py does ----------
+// ---------- DNS messages (RFC 1035, 4), read as discover.py did ----------
 
 const typePTR, typeTXT, typeSRV = 12, 16, 33
 

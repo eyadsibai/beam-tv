@@ -287,14 +287,33 @@ class TheMove(GoTestCase):
         self.write('BEAM_TV_a="lg 192.0.2.21"\nBEAM_TV_b="lg 192.0.2.22"\n')
         old = base / "media/config"
         old.chmod(0)
-        err = (f"beam: can't read {old}, so your settings from before Beam aren't moved yet: make it readable "
-               "(chmod u+r) or, if you don't need them, remove it\n")
+        err = (f"beam: can't read {old}, so your settings from before Beam aren't moved yet. Before anything "
+               "else, make it readable (chmod u+r) or, if you don't need them, remove it\n")
         self.ok("tvs", out=re.compile("^\\* a .*\n  b "), err=err)
         self.ok("use", "b", out="commands now go to b\n", err=err)
         self.assertFalse((self.home.state / "migrated").exists() or (base / "beam/scenes").exists())
         old.chmod(0o600)
         self.ok("speakers", out="  sonos          sonos      192.0.2.60\n", err=re.compile("^beam: settings are now in "))
         self.assertEqual((base / "beam/scenes/film").read_text(), "tv on\n")
+
+    @unittest.skipIf(os.geteuid() == 0, "root can read any file")
+    def test_an_old_config_that_cant_be_read_with_nothing_else(self):
+        # There's no config to go on with: it stops, as tvcommon.py did
+        base = self.old(**{"media/config": "MEDIA_SONOS=192.0.2.60\n"})
+        old = base / "media/config"
+        old.chmod(0)
+        self.fails("tvs", err=f"beam: open {old}: permission denied\n")
+        self.assertFalse(self.home.config.exists() or (self.home.state / "migrated").exists())
+
+    @unittest.skipIf(os.geteuid() == 0, "root can read any file")
+    def test_a_scenes_folder_that_cant_be_read(self):
+        base = self.old(**{"media/scenes/film": "tv on\n"})
+        scenes = base / "media/scenes"
+        scenes.chmod(0)
+        self.addCleanup(scenes.chmod, 0o700)
+        self.ok("tvs", out=re.compile("lg"), err=re.compile("^" + re.escape(f"beam: can't read {scenes}, so it isn't copied; ")))
+        self.ok("tvs", out=re.compile("lg"), err="")
+        scenes.chmod(0o700)
 
     @unittest.skipIf(os.geteuid() == 0, "root can read any file")
     def test_a_scene_that_cant_be_read_is_left_out(self):
@@ -479,6 +498,22 @@ class TheShellsConfig(GoTestCase):
                                                 "edit it there\n")
         self.assertEqual(self.conf(), text)
         self.ok("forget", "attic", out="forgot attic\n")
+
+    def test_the_current_learned_tv_goes_when_a_line_follows_it(self):
+        self.home.learned.parent.mkdir(parents=True, exist_ok=True)
+        self.read_only('A=$(echo 1)\nCAST_HOST="$BEAM_TV"\n')
+        self.home.learned.write_text("BEAM_TV=den\nBEAM_TV_den='lg 192.0.2.20'\nBEAM_TV_kit='lg 192.0.2.21'\n")
+        self.ok("forget", "den", out="forgot den\n")
+        self.assertEqual(self.home.learned.read_text(), "BEAM_TV=kit\nBEAM_TV_kit='lg 192.0.2.21'\n")
+
+    def test_the_current_tv_goes_from_both_files(self):
+        # The config's own change, to another TV, isn't taken for what the learned file decides
+        tvs = "BEAM_TV_den='lg 192.0.2.20'\n"
+        self.write(f"A=$(echo 1)\nBEAM_TV=den\nCAST_HOST=\"$BEAM_TV\"\n{tvs}BEAM_TV_kit='lg 192.0.2.21'\n",
+                   f"BEAM_TV=den\n{tvs}")
+        self.ok("forget", "den", out="forgot den\n")
+        self.assertEqual((self.conf(), self.home.learned.read_text()),
+                         ("A=$(echo 1)\nBEAM_TV=kit\nCAST_HOST=\"$BEAM_TV\"\nBEAM_TV_kit='lg 192.0.2.21'\n", "BEAM_TV=den\n"))
 
     def test_a_learned_tv_that_another_line_uses_unseen(self):
         for conf, says in (('NAME=BEAM_TV_den\nMINE="${!NAME}"\n', "line 2 would stop bash after the change; edit it there"),

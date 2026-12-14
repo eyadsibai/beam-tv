@@ -158,6 +158,10 @@ class CasterHome(harness.Home):
         path.write_text(f"#!/bin/sh\n{text}\n")
         path.chmod(0o755)
 
+    def with_core(self):
+        """beam-core beside cast, which sends to a Google Cast device through it."""
+        (self.install / "bin" / "beam-core").symlink_to(harness.core())
+
     def cleanup(self):
         self.end()
         harness.release_port(self.port)
@@ -424,6 +428,13 @@ class CasterTestCase(unittest.TestCase):
         """cast play <args>, until it plays."""
         self.ok("play", *args)
         return self.until(**{"state": "playing", **want})
+
+    def clock_stands(self):
+        """The TV stays at the second it starts at, or is sought to, so that a place is exactly
+        what it should be however slow the computer is."""
+        avt = self.tv.avt
+        avt.position = lambda: avt.pos_base
+        self.addCleanup(delattr, avt, "position")   # back to the simulator's own
 
     def actions(self, tv=None):
         """What the TV's player was told, without the questions."""

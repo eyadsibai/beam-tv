@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 )
 
 // sandbox gives the test a scratch home, and none of the user's TV settings, so nothing
@@ -32,7 +33,7 @@ func sandbox(t *testing.T, config string) string {
 	for k, v := range map[string]string{"HOME": home, "XDG_CONFIG_HOME": filepath.Join(home, "config"),
 		"XDG_STATE_HOME": filepath.Join(home, "state"), "XDG_RUNTIME_DIR": filepath.Join(home, "run"),
 		"XDG_DATA_HOME": filepath.Join(home, "share"), "XDG_CACHE_HOME": filepath.Join(home, "cache"),
-		"BEAM_TV": "", "LGTV_HOST": "", "SAMSUNGTV_HOST": "", "BEAM_SPEAKER": "", "BEAM_SONOS": "", "BEAM_NO_CORE": "",
+		"BEAM_TV": "", "LGTV_HOST": "", "SAMSUNGTV_HOST": "", "ANDROIDTV_HOST": "", "CAST_HOST": "", "BEAM_SPEAKER": "", "BEAM_SONOS": "", "BEAM_NO_CORE": "",
 		"BEAM_SCRIPT": "", "BEAM_CORE_DECLINED": "", "BEAM_NO_DISCOVERY": "1"} {
 		t.Setenv(k, v)
 	}
@@ -374,13 +375,18 @@ func TestTVCommandRouting(t *testing.T) {
 		{[]string{"-t", "sal", "pipe"}, false, false}, // Samsung hasn't one: said in Go, speaker or not
 		{[]string{"-t", "sal", "vol"}, false, false},  // the speaker's
 		{[]string{"-t", "sal", "status"}, false, false},
-		// Google Cast: what chromecast_tv took, in Go, with a speaker linked too; the rest in bash
+		// Google Cast: in Go, with a speaker linked too (the device's own volume), but casting
 		{[]string{"-t", "kit", "tv", "vol", "7"}, false, false},
 		{[]string{"-t", "nook", "tv", "vol", "7"}, false, false},
 		{[]string{"-t", "nook", "tv", "mute"}, false, false},
 		{[]string{"-t", "nook", "vol", "7"}, false, false}, // the speaker's
-		{[]string{"-t", "kit", "tv", "status"}, true, false},
-		{[]string{"-t", "kit", "tv"}, true, false},
+		{[]string{"-t", "kit", "tv", "status"}, false, false},
+		{[]string{"-t", "nook", "tv", "status"}, false, false},
+		{[]string{"-t", "kit", "tv", "host"}, false, false},
+		{[]string{"-t", "kit", "tv", "frob"}, false, false},
+		{[]string{"-t", "kit", "tv", "cast", "x.mp4"}, true, false}, // beam cast, in bash
+		{[]string{"-t", "kit", "tv", "off", "--in", "5"}, true, false},
+		{[]string{"-t", "nook", "status"}, false, false}, // with the speaker's line
 	} {
 		got := handedOver(t)
 		var stdout, stderr bytes.Buffer
@@ -415,25 +421,44 @@ func TestTVCommandWithNoTVSetUp(t *testing.T) {
 }
 
 // beam-core tv <command>: on and off are beam's own, the rest the tool's (lgtv's, samsungtv's,
-// cectv's), and help with none.
+// androidtv's, cectv's), and help with none.
 func TestHalfOp(t *testing.T) {
-	for _, kind := range []string{"lg", "samsung"} {
-		for _, c := range []struct {
-			args []string
-			want op
-		}{
-			{[]string{"on"}, opOn},
-			{[]string{"off"}, opOff},
-			{[]string{"--help"}, opTVHelp},
-			{nil, opTVHelp},
-			{[]string{"vol", "5"}, opVol},
-			{[]string{"status"}, opTVStatus},
-			{[]string{"off", "--in", "5"}, opTVUnknown},
-			{[]string{"frob"}, opTVUnknown},
-		} {
-			if got, _ := halfOp(kind, c.args); got != c.want {
-				t.Errorf("halfOp(%s, %q) = %v, want %v", kind, c.args, got, c.want)
-			}
+	for _, c := range []struct {
+		kind string
+		args []string
+		want op
+	}{
+		{"samsung", []string{"on"}, opOn},
+		{"samsung", []string{"off"}, opOff},
+		{"samsung", []string{"--help"}, opTVHelp},
+		{"samsung", nil, opTVHelp},
+		{"samsung", []string{"vol", "5"}, opVol},
+		{"samsung", []string{"status"}, opTVStatus},
+		{"samsung", []string{"off", "--in", "5"}, opTVUnknown},
+		{"samsung", []string{"frob"}, opTVUnknown},
+		{"lg", []string{"on"}, opOn},
+		{"lg", []string{"off"}, opOff},
+		{"lg", []string{"--help"}, opTVHelp},
+		{"lg", nil, opTVHelp},
+		{"lg", []string{"vol", "5"}, opVol},
+		{"lg", []string{"status"}, opTVStatus},
+		{"lg", []string{"off", "--in", "5"}, opTVUnknown},
+		{"lg", []string{"frob"}, opTVUnknown},
+		{"androidtv", []string{"on"}, opOn},
+		{"androidtv", []string{"off"}, opOff},
+		{"androidtv", []string{"--help"}, opToolHelp},
+		{"androidtv", nil, opToolHelp},
+		{"androidtv", []string{"vol", "5"}, opVol},
+		{"androidtv", []string{"status"}, opToolStatus},
+		{"androidtv", []string{"adb", "setup"}, opToolCommand},
+		{"androidtv", []string{"moonlight"}, opToolCommand},
+		{"androidtv", []string{"pipe"}, opPipe},
+		{"androidtv", []string{"off", "--in", "5"}, opTVUnknown},
+		{"androidtv", []string{"devmode"}, opTVUnknown},
+		{"androidtv", []string{"frob"}, opTVUnknown},
+	} {
+		if got, _ := halfOp(c.kind, c.args); got != c.want {
+			t.Errorf("halfOp(%q, %q) = %v, want %v", c.kind, c.args, got, c.want)
 		}
 	}
 	// find is the bash beam's on a Samsung TV (it runs beam discover), so never sent here
@@ -443,10 +468,16 @@ func TestHalfOp(t *testing.T) {
 }
 
 // beam-core tv goes by the kind of the TV the bash beam names in BEAM_TV: in its kind's
-// voice for an LG, Samsung or HDMI-CEC TV, and refused for the rest.
+// voice for an LG, Samsung, Android, Google Cast or HDMI-CEC TV, and refused for the rest.
 func TestHalfByKind(t *testing.T) {
 	sandbox(t, "BEAM_TV=sam\nBEAM_TV_sam=\"samsung 127.0.0.5\"\nBEAM_TV_living=\"lg 127.0.0.8\"\n"+
-		"BEAM_TV_box=\"androidtv 127.0.0.4\"\n")
+		"BEAM_TV_box=\"dlna 127.0.0.4\"\nBEAM_TV_lounge=\"androidtv 127.0.0.9\"\nBEAM_TV_kit=\"chromecast 127.0.0.3\"\n"+
+		"BEAM_TV_nowhere=\"chromecast\"\n")
+	t.Setenv("CAST_HOST", "")
+	cant := func(verb string) string {
+		return "beam: kit is a Google Cast device (kind chromecast): beam cast, vol, mute, and beam tv play, pause, " +
+			"stop, youtube work; '" + verb + "' doesn't\n"
+	}
 	for _, c := range []struct {
 		tv   string
 		args []string
@@ -463,7 +494,20 @@ func TestHalfByKind(t *testing.T) {
 		{"living", []string{"host"}, 0, "127.0.0.8\n", ""},
 		{"living", nil, 0, tvHelpText, ""},
 		{"living", []string{"frob"}, 1, "", "lgtv: unknown command 'frob'; see: beam tv --help\n"},
-		{"box", []string{"status"}, 2, "", "beam: box is a androidtv TV; beam-core tv has LG, Samsung and HDMI-CEC TVs only\n"},
+		{"box", []string{"status"}, 2, "", "beam: box is a dlna TV; beam-core tv has LG, Samsung, Android, Google Cast and HDMI-CEC TVs only\n"},
+		{"lounge", []string{"host"}, 0, "127.0.0.9\n", ""},
+		{"lounge", nil, 0, androidtvHelp + "\n", ""},
+		{"lounge", []string{"notify", "hi"}, 2, "", "beam: the lounge (androidtv) can't show a message\n"},
+		{"lounge", []string{"frob"}, 1, "", "androidtv: unknown command 'frob'; see: beam tv --help\n"},
+		{"kit", []string{"host"}, 0, "127.0.0.3\n", ""},
+		{"kit", nil, 1, "", cant("")},
+		{"kit", []string{"--help"}, 1, "", cant("--help")},
+		{"kit", []string{"off"}, 1, "", cant("off")},
+		{"kit", []string{"apps", "--json"}, 1, "", cant("apps")},
+		{"kit", []string{"devmode"}, 1, "", cant("devmode")},
+		{"kit", []string{"frob"}, 1, "", cant("frob")},
+		{"kit", []string{"youtube"}, 1, "", "beam: usage: beam tv youtube <url|id>\n"},
+		{"nowhere", []string{"host"}, 1, "", "beam: set BEAM_TV_HOST=<ip> in " + config.ConfigFile() + " (or run: beam setup)\n"},
 	} {
 		t.Setenv("BEAM_TV", c.tv)
 		var stdout, stderr bytes.Buffer

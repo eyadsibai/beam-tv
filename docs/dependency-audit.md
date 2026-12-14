@@ -93,7 +93,7 @@ Found with a word search of `.local/bin`, `.local/share/beam`, the plugin, the M
 | `bash` ≥ 4 | required | `beam`, `tv-screen` | the dispatcher | macOS ships 3.2, so Homebrew's bash is a dependency |
 | `ffmpeg`, `ffprobe` | required (casting) | `cast` lines 194-345, 1243, 1257; #71 `library.py` | probe, transcode (VA-API, NVENC, VideoToolbox, x264), subtitles, thumbnails | Arch 50 MiB with many libraries; Nix closure 984 MiB (`ffmpeg`) or 314 MiB (`ffmpeg-headless`) |
 | `yt-dlp` | required (links) | `cast` line 345; `tvcommon.py` line 731 (search) | resolve links, YouTube search | Arch 32 MiB; Nix closure 705 MiB (pulls deno and ffmpeg-headless); Homebrew depends on python@3.15 |
-| `ip` / `ifconfig`, `arp` | required | `discover.py` lines 62-65; `tvcommon.py` `mac_for` lines 688-700; `beam` | subnets for discovery, MAC for Wake-on-LAN | base system |
+| `ip` / `ifconfig`, `arp` | required | `tvcommon.py` `mac_for` lines 688-700; `beam` | MAC for Wake-on-LAN | base system |
 | `systemctl`, `systemd-run` | Linux | `sleep.py`, `tv-screen`, `beam firewall`, `web.py`, `doctor.py` | sleep timer, Sunshine unit, ufw check | base system |
 | `sonos` (soco-cli) | optional | `beam` lines 465-468, 712, 722-733; `doctor.py` line 155 | Sonos volume, relative volume, mute, playback, and `beam sonos …` passthrough | 27 MB, 26 Python packages (below) |
 | `cec-client` (libcec) | optional | `cectv` lines 175-436, `beam`, `doctor.py` | HDMI-CEC | Arch 1.4 MiB |

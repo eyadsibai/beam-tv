@@ -926,7 +926,7 @@ class BashsOwn(BeamTestCase):
 
     def test_wait_tv(self):
         self.ok("wait-tv", "5", out=b"waiting for the TV (up to 5s)...\n")
-        self.assertEqual(self.home.core_runs(), ["tv status"])
+        self.assertEqual(self.home.core_runs(), ["beam wait-tv 5"])
         self.fails("wait-tv", "1", out=b"waiting for the TV (up to 1s)...\n", env={"CEC_STUB_POWER": "standby"},
                    err=b"beam: TV didn't come up within 1s\n")
 
@@ -949,8 +949,8 @@ class BashsOwn(BeamTestCase):
         away = core.with_name("away")
         core.rename(away)
         self.addCleanup(away.rename, core)
-        tv = b"an LG, Samsung or HDMI-CEC TV's commands are"
-        what = {("on",): tv, ("tv", "key", "up"): tv, ("wait-tv", "5"): tv,
+        tv = b"an LG, Samsung, Android, Google Cast or HDMI-CEC TV's commands are"
+        what = {("on",): tv, ("tv", "key", "up"): tv, ("wait-tv", "5"): b"beam wait-tv is",
                 ("adapters",): b"beam adapters is"}
         for args, whose in what.items():
             with self.subTest(args=args):
@@ -1045,16 +1045,13 @@ class AdaptersCommand(BeamTestCase):
 
 
 class Setup(BeamTestCase):
-    """beam setup and an HDMI-CEC adapter: it finds it with beam adapters and checks the TV
-    with beam-core tv status. Its search of the network is a stub that finds nothing."""
+    """beam setup and an HDMI-CEC adapter: it finds it as beam adapters does and checks
+    the TV as beam tv status does. With BEAM_NO_DISCOVERY the network isn't searched."""
 
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
-        share = cls.home.beam_path.parent.parent / "share" / "beam"
-        share.unlink()
-        shutil.copytree(cec.harness.SHARE, share, ignore=shutil.ignore_patterns("__pycache__"))
-        (share / "discover.py").write_text('print("[]")\n')
+        harness.core_shim(cls.home.beam_path.with_name("beam-core"), cls.home.core_log)
         if not (cls.home.bin / "seq").exists():
             (cls.home.bin / "seq").symlink_to(shutil.which("seq"))
 
@@ -1075,7 +1072,7 @@ class Setup(BeamTestCase):
         self.assertIn("HDMI-CEC", out)
         self.assertEqual(self.saved().get("BEAM_TV_cec"), "cec auto")
         self.assertIn("the TV answers over HDMI-CEC", err)
-        self.assertEqual([r for r in self.home.core_runs() if r != "beam setup"], ["beam adapters --json", "tv status"])
+        self.assertEqual(self.home.core_runs(), ["beam setup"])
         # run again, it knows the TV it set up
         out, _ = self.setup()
         self.assertIn("[set up as cec]", out)
@@ -1087,6 +1084,28 @@ class Setup(BeamTestCase):
         _, err = self.setup()
         self.assertEqual(self.saved().get("BEAM_TV_cec"), "cec auto")
         self.assertIn("the TV answers over HDMI-CEC", err)
+
+    def test_the_firewall_isnt_its_business(self):
+        # It isn't cast to, so a firewall that's on isn't mentioned
+        for name, script in (("ufw", "exit 1"), ("systemctl", '[ "$*" = "is-active -q ufw" ]')):
+            path = self.home.bin / name
+            path.unlink(missing_ok=True)
+            path.write_text(f"#!/bin/sh\n{script}\n")
+            path.chmod(0o755)
+            self.addCleanup(path.unlink)
+        out, err = self.setup()
+        self.assertEqual(self.saved().get("BEAM_TV_cec"), "cec auto")
+        self.assertNotIn("firewall", out + err)
+
+    def test_one_set_up_before_that_doesnt_answer(self):
+        # It keeps its line, what's on it and its place
+        conf = ("BEAM_TV=desk\nBEAM_TV_desk='cec auto addr=4 speaker=den'\nBEAM_TV_bed='samsung 127.250.250.250'\n"
+                "BEAM_SPEAKER_den='heos 127.250.250.251'\n")
+        self.home.config.write_text(conf)
+        out, err = self.setup(CEC_STUB_POWER="unknown")
+        self.assertIn("[set up as desk]", out)
+        self.assertIn("turn on CEC in its settings", err)
+        self.assertEqual(self.home.config.read_text(), conf)
 
     def test_two_adapters(self):
         two = {"CEC_STUB_ADAPTERS": "/dev/cec0,/dev/ttyACM0"}
@@ -1117,8 +1136,7 @@ class Setup(BeamTestCase):
             _, err = self.setup(code=1)
         finally:
             away.rename(core)
-        self.assertIn("beam adapters is in beam-core, which isn't installed", err)
-        self.assertIn("no TV found", err)
+        self.assertIn("beam setup is in beam-core, which isn't installed", err)
         client = self.home.bin / "cec-client"
         away = client.with_name("away")
         client.rename(away)
@@ -1126,7 +1144,7 @@ class Setup(BeamTestCase):
         self.home.core_log.unlink(missing_ok=True)
         _, err = self.setup(code=1)
         self.assertIn("no TV found", err)
-        self.assertEqual(self.home.core_runs(), [])
+        self.assertEqual(self.home.core_runs(), ["beam setup"])
 
 
 class WhichTV(BeamTestCase):

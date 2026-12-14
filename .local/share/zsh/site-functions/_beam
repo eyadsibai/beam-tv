@@ -1,4 +1,4 @@
-#compdef beam androidtv cast tv-screen dlna
+#compdef beam cast tv-screen dlna
 # zsh completion for Beam: https://github.com/eyadsibai/beam-tv
 #
 # Put this folder on fpath before compinit, e.g. in ~/.zshrc:
@@ -19,8 +19,8 @@ _beam_libraries() {
 }
 
 # The command for the TV `beam tv` talks to (by name, prefix or kind; or the current one),
-# given the -t value: lgtv, samsungtv or cectv (an LG, Samsung or HDMI-CEC TV: beam tv),
-# androidtv, or beam_dlna / beam_chromecast for a TV set up for casting only
+# given the -t value: lgtv, samsungtv, cectv or androidtv (an LG, Samsung, HDMI-CEC
+# or Android TV: beam tv), or beam_dlna / beam_chromecast for a TV set up for casting only
 _beam_tv_tool() {
   local kind=$(command beam ${1:+-t} ${1:+"$1"} --complete tvs 2>/dev/null </dev/null | awk '$1 == "*" { print $3; exit }')   # the one marked
   case $kind in

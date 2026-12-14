@@ -51,6 +51,17 @@ func (t ytTV) SearchYouTube(ctx context.Context, query string) (string, error) {
 	return t.line, t.err
 }
 
+// A Cast device's link on stdin reaches the device as the video's ID, the first line's only.
+func TestChromecastYouTubeFromStdin(t *testing.T) {
+	stdinFrom(t, "https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=42\nhttps://youtu.be/aaaaaaaaaaa\n")
+	var out, errOut bytes.Buffer
+	var did []string
+	c := &command{beam: &beam{stdout: &out, stderr: &errOut}, kind: "chromecast", drv: ytDriver{did: &did}}
+	if code := c.youtube(context.Background(), []string{"--stdin"}); code != 0 || strings.Join(did, ",") != "play dQw4w9WgXcQ" {
+		t.Errorf("exit %d, %q, did %v", code, errOut.String(), did)
+	}
+}
+
 // stdinFrom makes os.Stdin a file holding data, for the test.
 func stdinFrom(t *testing.T, data string) {
 	t.Helper()

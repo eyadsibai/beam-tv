@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# android-tv-emulator: a Google TV emulator to test Beam's `androidtv` against, locally and in CI.
+# android-tv-emulator: a Google TV emulator to test Beam's Android TV commands against, locally and in CI.
 #
 #   scripts/android-tv-emulator start [--headless]   fetch what's missing, boot, put the remote's ports on 127.0.0.1
 #   scripts/android-tv-emulator stop                 shut the emulator down

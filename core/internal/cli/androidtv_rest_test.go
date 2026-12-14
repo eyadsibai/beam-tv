@@ -107,18 +107,18 @@ func TestWhatADriverDoesWithoutASession(t *testing.T) {
 		did  string
 	}{
 		"close":            {run: func(c *command) int { return c.closeApp(ctx, []string{"my", "app"}) }, out: "closed com.x\n", did: "close my|app"},
-		"close alone":      {run: func(c *command) int { return c.closeApp(ctx, nil) }, code: 1, err: "androidtv: usage: androidtv close <name|package>\n"},
+		"close alone":      {run: func(c *command) int { return c.closeApp(ctx, nil) }, code: 1, err: "androidtv: usage: beam tv close <name|package>\n"},
 		"close fails":      {run: func(c *command) int { return c.closeApp(ctx, []string{"x"}) }, d: adbDriver{err: no}, code: 1, err: "androidtv: no\n", did: "close x"},
 		"apps":             {run: func(c *command) int { return c.appsAll(ctx, false) }, d: adbDriver{apps: apps}, out: "Ay                       com.a\nzed                      com.z\néa                       com.é\n", did: "list false"},
 		"apps known":       {run: func(c *command) int { return c.tvApps(ctx, nil) }, d: adbDriver{apps: apps[:2], note: "(known)"}, out: "zed            com.z\nAy             com.a\n", err: "(known)\n", did: "list false"},
 		"apps fail":        {run: func(c *command) int { return c.tvApps(ctx, nil) }, d: adbDriver{err: no}, code: 1, err: "androidtv: no\n", did: "list false"},
 		"tv apps --json":   {run: func(c *command) int { return c.tvApps(ctx, []string{"--json"}) }, d: adbDriver{apps: apps[2:]}, out: `[{"id": "com.é", "name": "éa"}]` + "\n", did: "list true"},
 		"apps --all json":  {run: func(c *command) int { return c.appsAll(ctx, true) }, d: adbDriver{apps: apps[:1]}, out: "[\n  {\n    \"id\": \"com.z\",\n    \"title\": \"zed\"\n  }\n]\n", did: "list true"},
-		"tv apps x":        {run: func(c *command) int { return c.tvApps(ctx, []string{"--other"}) }, code: 1, err: "androidtv: usage: androidtv apps [--json]\n"},
+		"tv apps x":        {run: func(c *command) int { return c.tvApps(ctx, []string{"--other"}) }, code: 1, err: "androidtv: usage: beam tv apps [--json]\n"},
 		"type":             {run: func(c *command) int { return c.typeText(ctx, []string{"--enter", "a", "b"}) }, did: `type "a b" true false`},
 		"type --adb":       {run: func(c *command) int { return c.typeText(ctx, []string{"a", "--adb"}) }, did: `type "a" false true`},
-		"type nothing":     {run: func(c *command) int { return c.typeText(ctx, []string{"--enter"}) }, code: 1, err: "androidtv: usage: androidtv type [--enter] [--adb] <text> | --stdin\n"},
-		"type --stdin x":   {run: func(c *command) int { return c.typeText(ctx, []string{"--stdin", "x"}) }, code: 1, err: "androidtv: usage: androidtv type [--enter] [--adb] <text> | --stdin\n"},
+		"type nothing":     {run: func(c *command) int { return c.typeText(ctx, []string{"--enter"}) }, code: 1, err: "androidtv: usage: beam tv type [--enter] [--adb] <text> | --stdin\n"},
+		"type --stdin x":   {run: func(c *command) int { return c.typeText(ctx, []string{"--stdin", "x"}) }, code: 1, err: "androidtv: usage: beam tv type [--enter] [--adb] <text> | --stdin\n"},
 		"type fails":       {run: func(c *command) int { return c.typeText(ctx, []string{"x"}) }, d: adbDriver{err: no}, code: 1, err: "androidtv: no\n", did: `type "x" false false`},
 		"shot":             {run: func(c *command) int { return c.shot(ctx, []string{dir + "/a.jpg"}) }, d: adbDriver{shot: []byte("png")}, out: dir + "/a.jpg\n", did: "shot"},
 		"shot -":           {run: func(c *command) int { return c.shot(ctx, []string{"-"}) }, d: adbDriver{shot: []byte("png")}, out: "png", did: "shot"},
@@ -134,7 +134,7 @@ func TestWhatADriverDoesWithoutASession(t *testing.T) {
 		"seek":             {run: func(c *command) int { return c.seek(ctx, []string{"1:30"}) }, d: adbDriver{landed: 90 * time.Second}, out: "1:30\n", did: "seek 1m30s false"},
 		"seek short":       {run: func(c *command) int { return c.seek(ctx, []string{"-5"}) }, d: adbDriver{landed: 90 * time.Second, err: no}, code: 1, out: "1:30\n", err: "androidtv: no\n", did: "seek -5s true"},
 		"seek nowhere":     {run: func(c *command) int { return c.seek(ctx, []string{"5"}) }, d: adbDriver{landed: -1, err: no}, code: 1, err: "androidtv: no\n", did: "seek 5s false"},
-		"seek alone":       {run: func(c *command) int { return c.seek(ctx, nil) }, code: 1, err: "androidtv: usage: androidtv seek <secs|M:SS|H:MM:SS|+N|-N>\n"},
+		"seek alone":       {run: func(c *command) int { return c.seek(ctx, nil) }, code: 1, err: "androidtv: usage: beam tv seek <secs|M:SS|H:MM:SS|+N|-N>\n"},
 		"seek soon":        {run: func(c *command) int { return c.seek(ctx, []string{" soon "}) }, code: 1, err: "androidtv: not a time: 'soon' (seconds, M:SS or H:MM:SS)\n"},
 		"remote":           {run: func(c *command) int { return c.remote(ctx) }, out: "remote\n", did: "remote"},
 		"remote fails":     {run: func(c *command) int { return c.remote(ctx) }, d: adbDriver{err: no}, code: 1, out: "remote\n", err: "androidtv: no\n", did: "remote"},
@@ -142,7 +142,7 @@ func TestWhatADriverDoesWithoutASession(t *testing.T) {
 		"tool said":        {run: func(c *command) int { return c.do(ctx, opToolCommand, []string{"adb"}, nil) }, d: adbDriver{err: device.ErrSaid}, code: 1, out: "did adb\n", did: "adb "},
 		"do seek":          {run: func(c *command) int { return c.do(ctx, opTVSeek, []string{"5"}, nil) }, out: "0:00\n", did: "seek 5s false"},
 		"do playing":       {run: func(c *command) int { return c.do(ctx, opTVPlaying, nil, nil) }, code: 1, out: "nothing is playing (or the app doesn't say)\n"},
-		"peek often":       {run: func(c *command) int { return c.peek(ctx, []string{"often"}) }, code: 1, err: "androidtv: usage: androidtv peek [seconds between frames]\n"},
+		"peek often":       {run: func(c *command) int { return c.peek(ctx, []string{"often"}) }, code: 1, err: "androidtv: usage: beam tv peek [seconds between frames]\n"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			var did []string

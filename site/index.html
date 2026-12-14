@@ -161,6 +161,7 @@ h1{font-size:var(--t-h1);font-weight:700;line-height:1.08;letter-spacing:-.045em
 .cmds .c{position:absolute;left:var(--s-4);right:var(--s-4);bottom:9px;height:2.9em;padding-top:var(--s-2);border-top:1px solid var(--line);color:var(--dim);font-size:var(--t-12);line-height:1.4;white-space:normal;opacity:0;pointer-events:none}
 .cmds button[aria-current] .c{opacity:1}
 .stage-note{position:relative;margin-top:var(--s-5);padding-left:46px;max-width:27rem;font:500 var(--t-12)/1.5 var(--mono);color:var(--dim)}
+.stage-note code{font-size:inherit}
 .stage-note svg{position:absolute;left:6px;top:-20px;width:30px;height:40px}
 .stage[data-step="0"] .s-movie,.stage[data-step="1"] .s-cast,.stage[data-step="2"] .s-yt,.stage[data-step="3"] .s-yt,.stage[data-step="3"] .s-vol,.stage[data-step="4"] .s-ext{opacity:1}
 .stage[data-step="off"] .tv .screen{background:var(--pit)}
@@ -401,7 +402,7 @@ footer a{color:var(--soft)}
   <h1>Your computer is <span class="mark">the remote.<svg class="pen" viewBox="0 0 300 16" preserveAspectRatio="none" aria-hidden="true"><path d="M3 8.5C36 4.5 84 11 130 7S216 3.5 297 7.5"/><path d="M291 13.5C238 10.5 186 14.5 118 12"/></svg></span></h1>
   <div class="hero-grid">
     <div>
-      <p class="lead">Cast a film with subtitles, type a search from your keyboard or start movie night with one command. Beam is a free, open-source remote for Linux and macOS. It talks directly to your TVs and speakers over your home network.</p>
+      <p class="lead">Beam controls your LG, Samsung or Android TV, and its speakers, from Linux or macOS. Cast a film with subtitles, type a search from your keyboard or start movie night with one command. It talks straight to the TV over your home network, with no phone app in between. Free and open source.</p>
       <p class="maker">With a four-line scene, <code>beam movie</code> wakes the TV, sets the volume on its linked soundbar and opens Plex. Run it from the terminal, tap it on your phone or <a href="#agents">ask an AI agent</a>.</p>
       <p class="more-links"><a href="#tvs">Check my TV</a><a href="#script">See the movie scene</a></p>
     </div>
@@ -462,7 +463,7 @@ footer a{color:var(--soft)}
           <button class="copy" type="button" data-copy="get-nix" aria-label="Copy the Nix command" hidden>Copy</button>
         </div>
       </div>
-      <p class="then">Turn on your TV and run <code>beam setup</code> to find, pair and name it.</p>
+      <p class="then">Turn on your TV and run <code>beam setup</code>. It finds your TVs in about 4 seconds, then pairs and names the one you pick.</p>
       <p class="more-links"><a href="#install">Other Linux, the Mac app, what it needs</a><a href="https://github.com/eyadsibai/beam-tv">Source on GitHub</a></p>
     </div>
   </div>

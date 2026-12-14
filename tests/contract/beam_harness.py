@@ -1,10 +1,12 @@
 """What the contract tests of beam's own commands share (test_beam_settings.py,
 test_beam_logs.py, test_beam_discover.py, test_beam_setup.py, test_beam_status.py,
-test_beam_scenes.py): a scratch home with beam installed in it. They are part A1 of Go core phase 8 (#103): what today's bash beam and
-its Python do, held for the Go beam that takes each command over.
+test_beam_scenes.py, test_beam_library.py): a scratch home with beam installed in it. They are
+part A1 (the library, B2) of Go core phase 8 (#103): what today's bash beam and its Python do,
+held for the Go beam that takes each command over.
 
-  BEAM_IMPL=python (the default)  the bash beam with BEAM_NO_CORE=1, which runs tvcommon.py
-                                  and discover.py
+  BEAM_IMPL=python (the default)  the bash beam with BEAM_NO_CORE=1, which runs tvcommon.py,
+                                  and library.py, and beam-core discover for a search of the
+                                  network
   BEAM_IMPL=go                    the bash beam with beam-core beside it. What beam-core
                                   doesn't do yet (GO_HAS below, which each part of phase 8
                                   adds to) skips, saying so (not a failure, even under
@@ -17,8 +19,9 @@ once GO_HAS names a part, a command of it that the bash beam still does fails th
 No device is on the other end of most of these: the addresses in their configs are TEST-NET's
 (192.0.2.0/24, on no real network), and no command in them opens a connection to one. A class
 that needs a TV has the LG simulator on loopback (LGTestCase), which the bash beam too reaches
-through beam-core. The home has BEAM_NO_DISCOVERY=1 (harness.Home); only test_beam_discover.py
-and test_beam_setup.py turn that off, inside a network of their own (discovery_lab.py).
+through beam-core, and test_beam_library.py's two servers are on loopback. The home has
+BEAM_NO_DISCOVERY=1 (harness.Home); only test_beam_discover.py and test_beam_setup.py turn
+discovery on, inside a network of their own (discovery_lab.py).
 """
 import os
 import pathlib
@@ -42,8 +45,9 @@ STRICT = bool(os.environ.get("BEAM_CONTRACT_STRICT"))
 #   setup     setup, firewall, wait-tv: part A4
 #   status    status --json for whatever is set up, the sleep timer, apps, videos: part A5
 #   dispatch  scenes, the menu, and which command a line is: part A6
-GO_PARTS = ("settings", "logs", "discover", "setup", "status", "dispatch")
-GO_HAS = {"settings", "logs"}
+#   library   library: part B2
+GO_PARTS = ("settings", "logs", "discover", "setup", "status", "dispatch", "library")
+GO_HAS = {"settings", "logs", "discover", "setup"}
 # What the bash beam needs on its PATH for these commands, besides python3
 TOOLS = ("bash", "sh", "env", "jq", "sed", "head", "tail", "mktemp", "cat", "rm", "readlink", "dirname", "tr",
          "grep", "ls", "sleep", "mkdir", "rmdir", "mv", "cp", "awk", "seq", "find", "touch", "wc", "sort", "column",

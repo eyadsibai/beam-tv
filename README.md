@@ -6,7 +6,7 @@
 
 <p align="center">
   <b>Your computer is the remote.</b><br>
-  Control your TV and speakers from Linux or macOS.<br>
+  Control your LG, Samsung or Android TV, and its speakers, from Linux or macOS.<br>
   Cast a film with subtitles, type a search from your keyboard or start movie night with one command.
 </p>
 
@@ -29,15 +29,15 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-FCBA43?labelColor=15120F" alt="License: MIT"></a>
 </p>
 
-**One command for movie night.** With the [movie scene](#your-tvs-your-scenes-plain-settings) below, `beam movie` wakes the living room TV, sets the volume on its linked soundbar and opens Plex. Run the same scene from the Omarchy bar, the Mac menu bar or [your phone's browser](docs/using-beam.md#from-your-phone). You can also [ask an AI agent](docs/using-beam.md#from-an-ai-agent) to run it.
+**One command for movie night.** With the [movie scene](#movie-night-in-four-lines) below, `beam movie` wakes the living room TV, sets the volume on its linked soundbar and opens Plex. Run the same scene from the Omarchy bar, the Mac menu bar or [your phone's browser](docs/using-beam.md#from-your-phone). You can also [ask an AI agent](docs/using-beam.md#from-an-ai-agent) to run it.
 
-Beam is free and open source. It talks directly to LG, Samsung and Android TVs over your home network. Send a film to [several TVs at once](docs/using-beam.md#one-video-on-several-tvs), search your [Jellyfin or Plex library](docs/using-beam.md#from-jellyfin-or-plex) or use a compatible TV as a [wireless 4K monitor](docs/wireless-screen.md) on Linux with Hyprland.
+Beam is free and open source. It talks straight to the TV over your home network, with no phone app in between. Send a film to [several TVs at once](docs/using-beam.md#one-video-on-several-tvs), search your [Jellyfin or Plex library](docs/using-beam.md#from-jellyfin-or-plex) or use a compatible TV as a [wireless 4K monitor](docs/wireless-screen.md) on Linux with Hyprland.
 
 ## First run
 
 Install Beam with `brew install eyadsibai/tap/beam-tv` on macOS, `yay -S beam-tv-bin` on Arch or `nix profile install github:eyadsibai/beam-tv` with Nix. See [Install](#install) for other Linux distributions, the Mac app and building from source.
 
-Turn on your TV. If you haven't paired it yet, run `beam setup`, choose a TV and follow the pairing prompts. Then check which TV Beam will control.
+Turn on your TV. If you haven't paired it yet, run `beam setup`: it finds your TVs and speakers in about 4 seconds, then pairs and names the one you pick. Then check which TV Beam will control.
 
 ```sh
 beam tvs       # see which TV is selected
@@ -46,7 +46,7 @@ beam status    # check its power, app and volume
 
 If setup missed your TV, try its address directly, for example `beam setup 192.168.1.20`. Run `beam doctor` to check your setup or [`beam logs`](docs/using-beam.md#the-log) to see what failed.
 
-### Your TVs, your scenes, plain settings
+### Movie night in four lines
 
 Beam keeps your TV and speaker names in [one settings file](docs/configuration.md#configuration). A [scene](docs/using-beam.md#scenes) is a separate text file with one Beam command per line.
 
@@ -204,7 +204,7 @@ beam setup
 
 To try it without installing: `nix run github:eyadsibai/beam-tv -- setup`. In your own flake, `overlays.default` adds `pkgs.beam-tv`.
 
-The flake (x86_64 and aarch64, Linux and macOS) brings Python, uv, jq, ffmpeg (the headless build) and yt-dlp, and tab completion for bash, zsh and fish. Examples and the agent skill are under `share/beam-tv`. On Linux it also has the systemd user units under `share/systemd/user` and a copy of the bar plugin under `share/beam-tv/omarchy-plugin`. `androidtv` and `beam mpris` download their few Python libraries with uv the first time each runs, at the versions locked in the repo. The optional extras (avahi, Sunshine for `tv-screen`, libcec for HDMI-CEC, [and the rest](docs/install.md#what-each-program-is-for)) aren't included: install them alongside if you want them.
+The flake (x86_64 and aarch64, Linux and macOS) brings Python, uv, jq, ffmpeg (the headless build) and yt-dlp, and tab completion for bash, zsh and fish. Examples and the agent skill are under `share/beam-tv`. On Linux it also has the systemd user units under `share/systemd/user` and a copy of the bar plugin under `share/beam-tv/omarchy-plugin`. `beam mpris` downloads its few Python libraries with uv the first time it runs, at the versions locked in the repo. The optional extras (avahi, Sunshine for `tv-screen`, libcec for HDMI-CEC, [and the rest](docs/install.md#what-each-program-is-for)) aren't included: install them alongside if you want them.
 
 ### On Ubuntu, Debian or Fedora
 
@@ -222,7 +222,7 @@ beam setup
 
 `install.sh` links the commands into `~/.local/bin` and copies the bar plugin into `~/.config/omarchy/plugins/eyad.beam` (Omarchy won't validate or update a plugin made of links). Make sure `~/.local/bin` is on your `PATH`. On Omarchy it also adds a **TV** submenu to the Omarchy menu.
 
-`install.sh` needs [Go](https://go.dev/dl/) 1.24 or newer: it builds `beam-core`, Beam's Go core, which runs every LG and Samsung TV command, most of Beam's commands for an HDMI-CEC TV (Linux) and a Google Cast device (casting to it too), the speakers, and `dlna`. Without Go it stops and installs nothing.
+`install.sh` needs [Go](https://go.dev/dl/) 1.24 or newer: it builds `beam-core`, Beam's Go core, which runs every LG, Samsung and Android TV command, most of Beam's commands for an HDMI-CEC TV (Linux) and a Google Cast device (casting to it too), the speakers, and `dlna`. Without Go it stops and installs nothing.
 
 To update: `git pull && ./install.sh`; the caster's background service picks up the new version by itself. More in [Installing Beam](docs/install.md#installsh).
 
@@ -238,6 +238,10 @@ The `lgtv` command is gone: every LG command is now `beam tv <command>`, with th
 
 `cectv`, for a TV over HDMI-CEC, is gone too: `cectv <command>` is now `beam tv <command>`, and `cectv find` is `beam adapters` ([the table](docs/using-beam.md#coming-from-cectv)).
 
+### Coming from `androidtv`
+
+`androidtv` is gone in the same way: every Android TV command is now `beam tv <command>` (`androidtv adb setup` is `beam tv adb setup`), and most are `beam <command>` too. Your TV stays paired, and its settings, network debugging and `ANDROIDTV_HOST` are unchanged. (With two Android TVs, Beam may ask you to pair one of them again, once: the old command could save one TV's MAC address on the other's line.) [What replaces each command](docs/using-beam.md#coming-from-androidtv).
+
 ## Learn more
 
 - **[AI agents](docs/using-beam.md#from-an-ai-agent)**: a skill and an MCP server for Claude Desktop, Cursor and VS Code
@@ -251,7 +255,7 @@ The `lgtv` command is gone: every LG command is now `beam tv <command>`, with th
 
 ## Contributing
 
-Issues and pull requests are welcome, especially [reports of which TV models work](https://github.com/eyadsibai/beam-tv/issues/new?template=tv_report.yml) (Android TV ones most of all), [letter-grid layouts for more apps](https://github.com/eyadsibai/beam-tv/issues/new?template=grid_layout.yml), and more TV brands (Roku and Fire TV are next). Please run the tests and `uvx ruff check .local/bin/{androidtv,cast} .local/share/beam tests` before opening a PR. A change people will notice also updates the README or [the guides](docs/), [the agent skill](skills/beam/SKILL.md) and, if it shows there, [the website](site/index.html), in the same PR. [CONTRIBUTING.md](CONTRIBUTING.md) explains how Beam is put together and how it's tested.
+Issues and pull requests are welcome, especially [reports of which TV models work](https://github.com/eyadsibai/beam-tv/issues/new?template=tv_report.yml) (Android TV ones most of all), [letter-grid layouts for more apps](https://github.com/eyadsibai/beam-tv/issues/new?template=grid_layout.yml), and more TV brands (Roku and Fire TV are next). Please run the tests and `uvx ruff check .local/bin/cast .local/share/beam tests` before opening a PR. A change people will notice also updates the README or [the guides](docs/), [the agent skill](skills/beam/SKILL.md) and, if it shows there, [the website](site/index.html), in the same PR. [CONTRIBUTING.md](CONTRIBUTING.md) explains how Beam is put together and how it's tested.
 
 ## License
 

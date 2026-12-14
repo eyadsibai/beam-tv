@@ -9,7 +9,6 @@ import json
 import os
 import pathlib
 import re
-import select
 import shutil
 import signal
 import stat
@@ -345,20 +344,20 @@ class BashBeamLogTests(Sandbox):
         self.assertEqual(list((self.home / "state" / "beam").glob(".err.*")), [])
 
     def test_a_tool_that_never_starts_still_gets_the_line(self):
-        # as when uv can't fetch what the tool needs (offline), or its Python is gone
-        self.config('BEAM_TV=atv\nBEAM_TV_atv="androidtv 127.0.0.9"\n')
-        p = self.home / "bin" / "androidtv"
+        # as when uv is broken, or can't fetch what the tool needs (offline). beam mpris: what beam
+        # still runs by a name on PATH
+        p = self.home / "bin" / "uv"
         p.write_text("#!/nonexistent/python\n")
         p.chmod(0o755)
-        r = self.beam("tv", "youtube", LINK)
+        r = self.beam("mpris", LINK, OSTYPE="linux-gnu")   # (which is for Linux)
         self.assertEqual(r.returncode, 126, r.stderr)
         (line,) = self.lines()
-        self.assertRegex(line, r" beam ERROR \[\d+\] tv youtube: exit 126 in \S+: androidtv: cannot run: ")
+        self.assertRegex(line, r" beam ERROR \[\d+\] mpris: exit 126 in \S+: uv: cannot run: ")
         self.assertNotIn(SECRET, line)
-        p.write_text("#!/bin/sh\necho 'error: Failed to download androidtvremote2' >&2\nexit 1\n")
-        r = self.beam("tv", "volume", "20")
+        p.write_text("#!/bin/sh\necho 'error: Failed to download dbus-fast' >&2\nexit 1\n")
+        r = self.beam("mpris", OSTYPE="linux-gnu")
         self.assertEqual(r.returncode, 1)
-        self.assertIn("] tv volume: exit 1 in ", self.lines()[-1])
+        self.assertIn("] mpris: exit 1 in ", self.lines()[-1])
 
     def test_a_beam_core_that_never_starts_still_gets_the_line(self):
         # An LG TV's command is beam-core's (beam-core tv): one that can't run is said so
@@ -367,30 +366,29 @@ class BashBeamLogTests(Sandbox):
         core.chmod(0o755)
         r = self.beam("tv", "youtube", LINK, BEAM_CORE_BIN=str(core))
         self.assertEqual(r.returncode, 1, r.stderr)
-        self.assertIn(f"beam: an LG, Samsung or HDMI-CEC TV's commands are in beam-core, and {core} can't run on this "
-                      "computer; rebuild beam-core: ", r.stderr)
+        self.assertIn(f"beam: an LG, Samsung, Android, Google Cast or HDMI-CEC TV's commands are in beam-core, and {core} can't run on "
+                      "this computer; rebuild beam-core: ", r.stderr)
         (line,) = self.lines()
         self.assertRegex(line, r" beam ERROR \[\d+\] tv youtube: exit 1 in \S+: .*can't run on this computer")
         self.assertNotIn(SECRET, line)
 
     def test_a_broken_tool_never_falls_through_to_another_on_path(self):
-        # The stub's interpreter is gone; a decoy androidtv later on PATH must never run instead
-        self.config('BEAM_TV=atv\nBEAM_TV_atv="androidtv 127.0.0.9"\n')
+        # The stub's interpreter is gone; a decoy uv later on PATH must never run instead
         decoy_dir, marker = self.home / "decoy", self.home / "decoy-ran"
         decoy_dir.mkdir()
-        decoy = decoy_dir / "androidtv"
+        decoy = decoy_dir / "uv"
         decoy.write_text(f"#!/bin/sh\n: > {marker}\n")
         decoy.chmod(0o755)
-        broken = self.home / "bin" / "androidtv"
+        broken = self.home / "bin" / "uv"
         broken.write_text("#!/nonexistent/python\n")
         broken.chmod(0o755)
         path = f"{self.home / 'bin'}{os.pathsep}{decoy_dir}{os.pathsep}{self.env['PATH']}"
-        r = self.beam("tv", "volume", "20", PATH=path)
+        r = self.beam("mpris", PATH=path, OSTYPE="linux-gnu")
         self.assertEqual(r.returncode, 126, r.stderr)
-        self.assertFalse(marker.exists(), "another androidtv on PATH ran")
-        self.assertRegex(self.lines()[-1], r" beam ERROR \[\d+\] tv volume: exit 126 in \S+: androidtv: cannot run: ")
+        self.assertFalse(marker.exists(), "another uv on PATH ran")
+        self.assertRegex(self.lines()[-1], r" beam ERROR \[\d+\] mpris: exit 126 in \S+: uv: cannot run: ")
         broken.unlink()   # with none before it, the decoy is the one run
-        self.assertEqual(self.beam("tv", "volume", "20", PATH=path).returncode, 0)
+        self.assertEqual(self.beam("mpris", PATH=path, OSTYPE="linux-gnu").returncode, 0)
         self.assertTrue(marker.exists())
 
     def wait_for(self, path):
@@ -1356,7 +1354,8 @@ class CtrlC(Sandbox):
         self.stub("tv-screen", tool)
         marks = self.home / "marks"
         p = subprocess.Popen(["bash", "-c", f'for i in 1 2 3; do beam screen status; echo "$i $?" >>"{marks}"; done'],
-                             env=self.env, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                             env={**self.env, "BEAM_NO_CORE": "1"},   # the bash beam's way, through the stub
+                             start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         for _ in range(100):   # until tv-screen runs
             time.sleep(0.1)
             if (self.home / "started").exists():
@@ -1375,56 +1374,6 @@ class CtrlC(Sandbox):
                                 "import signal\nsignal.signal(signal.SIGINT, signal.SIG_DFL)\ntime.sleep(30)\n")
         self.assertEqual((code, marks), (-2, ""))
         self.assertTrue(any("] screen status: exit 130" in ln for ln in self.lines()), self.lines())
-
-
-class CtrlCAtAPrompt(Sandbox):
-    @staticmethod
-    def asleep(pid):
-        """Whether the process waits for something: from /proc on Linux, from ps elsewhere."""
-        if os.path.isdir("/proc/self"):
-            with open(f"/proc/{pid}/stat", "rb") as f:
-                return f.read().rpartition(b") ")[2][:1] == b"S"
-        return subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True, timeout=10,
-                              check=False).stdout.strip()[:1] in ("S", "I")   # (I: macOS, asleep for long)
-
-    def test_ctrl_c_at_a_prompt_ends_beam(self):
-        import pty
-        tvs = json.dumps([{"ip": f"192.0.2.{i}", "kind": "lg", "name": f"TV {i}", "cast": "", "setup_as": ""}
-                          for i in (1, 2)])
-        # A Python that finds two TVs (so setup asks which), and is the real one otherwise
-        self.stub("py", f"import os, sys\nif any(a.endswith('discover.py') for a in sys.argv[1:]):\n"
-                        f"    print({tvs!r}); sys.exit(0)\nos.execv({sys.executable!r}, [{sys.executable!r}, *sys.argv[1:]])\n")
-        main, child = pty.openpty()
-        self.addCleanup(os.close, main)
-        p = subprocess.Popen([str(BIN / "beam"), "setup"], stdin=child, stdout=child, stderr=child,
-                             env={**self.env, "BEAM_PYTHON": str(self.home / "bin" / "py")}, start_new_session=True)
-        os.close(child)
-
-        def stop():   # whatever happens to the test: nothing left running
-            with contextlib.suppress(ProcessLookupError, PermissionError):
-                os.killpg(p.pid, signal.SIGKILL)
-            p.wait()
-        self.addCleanup(stop)
-        seen, end = b"", time.monotonic() + 60
-        while b"Which TV?" not in seen and p.poll() is None:
-            # Wait for the prompt no longer than the time left: a read would block for good
-            left = end - time.monotonic()
-            if left <= 0 or not select.select([main], [], [], left)[0]:
-                break
-            try:
-                seen += os.read(main, 4096)
-            except OSError:   # the terminal's other side closed: setup is gone
-                break
-        self.assertIn(b"Which TV?", seen)
-        # Until bash waits for the answer. It looks for signals, then starts the read: a Ctrl-C
-        # between the two (microseconds after the prompt, more on a busy machine) is only acted
-        # on once the read returns, at the next key
-        while p.poll() is None and not self.asleep(p.pid):
-            self.assertLess(time.monotonic(), end, "bash never waited for the answer")
-            time.sleep(0.01)
-        os.killpg(p.pid, 2)
-        self.assertEqual(p.wait(timeout=30), -2)
-        self.assertTrue(any("] setup: exit 130" in ln for ln in self.lines()), self.lines())
 
 
 TVCOMMON = SHARE / "tvcommon.py"

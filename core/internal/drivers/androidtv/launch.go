@@ -30,7 +30,7 @@ const refusalChecks = 21
 // by name, else the only one whose name starts so (any case, spaces aside), else the words
 // as given when they look like a package or a link. Its Name is how a failure names it:
 // "" for the package itself, "the link" for a link, which may carry a token.
-func findApp(words []string) (device.App, error) {
+func (d *Driver) findApp(words []string) (device.App, error) {
 	name := strings.Join(words, " ")
 	want := strings.ReplaceAll(py.Lower(name), " ", "")
 	if a := apps.Find(name); a != nil && a.AndroidTV != "" {
@@ -52,9 +52,9 @@ func findApp(words []string) (device.App, error) {
 		}
 		return a, nil
 	}
-	return device.App{}, device.Errorf(device.ErrCantDo, fmt.Sprintf("no app called %s that androidtv knows; "+
-		"give its package name (e.g. com.example.app; see: androidtv apps), or set up network debugging "+
-		"(androidtv adb setup) so any installed app opens by name", py.Repr(name)))
+	return device.App{}, device.Errorf(device.ErrCantDo, fmt.Sprintf("no app called %s that Beam knows; "+
+		"give its package name (e.g. com.example.app; see: %s), or set up network debugging "+
+		"(%s) so any installed app opens by name", py.Repr(name), d.beam("tv apps"), d.beam("tv adb setup")))
 }
 
 // hasScheme says whether a link starts with a URL scheme, as urlparse finds one: a letter,

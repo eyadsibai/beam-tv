@@ -425,6 +425,30 @@ func TestAClientItDoesntKnowIsTurnedAway(t *testing.T) {
 	}
 }
 
+func TestAClientPairedFromTheStart(t *testing.T) {
+	cert := clientCert(t)
+	known, err := x509.ParseCertificate(cert.Certificate[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := Start(Options{Paired: []*x509.Certificate{known}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	connect(t, s, cert).expect("power", golden(t, "tv-start-on"))
+	c, err := dial(t, s.APIPort(), clientCert(t))
+	if err == nil {
+		_, err = c.read()
+	}
+	if err == nil {
+		t.Fatal("a client it doesn't know got in")
+	}
+	if st := s.State(); st.Refused != 1 || st.Connections != 1 || st.PairConnections != 0 {
+		t.Fatalf("state: %+v", st)
+	}
+}
+
 func TestARefusedLinkAndWhatSetTells(t *testing.T) {
 	s := start(t)
 	cert := clientCert(t)

@@ -112,6 +112,7 @@ class ThroughBeam(CasterTestCase):
 
     def test_a_file_then_its_commands(self):
         film = self.home.video("a film.mp4")
+        self.clock_stands()
         self.ok(film, tool="beam-cast")
         self.until(state="playing", title="a film.mp4")
         self.ok("pause", tool="beam-cast")
@@ -142,6 +143,7 @@ class Player(CasterTestCase):
 
     def test_a_file_plays_as_it_is(self):
         film = self.home.video("a film.mp4")
+        self.clock_stands()
         st = self.play(film)
         self.assertEqual(st, {
             "state": "playing", "message": "", "index": 0, "title": "a film.mp4", "src": film, "kind": "file",
@@ -239,6 +241,7 @@ class Player(CasterTestCase):
 
     def test_a_converted_video_seeks_by_starting_over(self):
         self.play(self.home.video("a.avi", probe=AVI), mode="stream")
+        wait_for(lambda: self.home.tool_runs("ffmpeg"), "the first conversion")
         first = self.tv.state()["uri"]
         self.ok("seek", "100")
         st = self.until(state="playing", position=lambda p: p >= 100)
@@ -250,6 +253,7 @@ class Player(CasterTestCase):
         self.assertEqual((path.match(first)[2], path.match(second)[2]), ("0", "100"))
         self.assertNotEqual(path.match(first)[1], path.match(second)[1])
         self.assertNotIn("Seek", self.actions())
+        wait_for(lambda: len(self.home.tool_runs("ffmpeg")) > 1, "the second conversion")
         runs = [r["args"] for r in self.home.tool_runs("ffmpeg")]
         self.assertNotIn("-ss", runs[0])
         self.assertEqual(runs[1][runs[1].index("-ss") + 1], "100.0")
@@ -345,6 +349,7 @@ class Queue(CasterTestCase):
         self.assertEqual(self.actions().count("SetAVTransportURI"), 2)
 
     def test_next_prev_jump(self):
+        self.clock_stands()   # further than ten seconds, prev goes to the video's own start
         self.play(*self.three())
         for args, title in ((("next",), "b.mp4"), (("next",), "c.mp4"), (("next",), "c.mp4"), (("prev",), "b.mp4"),
                             (("jump", "1"), "a.mp4"), (("prev",), "a.mp4"), (("jump", "3"), "c.mp4"),
@@ -356,6 +361,7 @@ class Queue(CasterTestCase):
         self.fails("jump", "two", err="invalid literal for int() with base 10: 'two'")
 
     def test_prev_goes_to_the_start_first(self):
+        self.clock_stands()
         self.play(*self.three())
         self.ok("next")
         self.until(state="playing", index=1)
@@ -386,9 +392,10 @@ class Queue(CasterTestCase):
         self.assertEqual(self.tv.state()["state"], "STOPPED")
 
     def test_clear(self):
+        self.clock_stands()
         self.play(*self.three())
         self.ok("clear")
-        # (the last video's length stays in the status)
+        # (the last video's length and place stay in the status)
         self.assertEqual({k: v for k, v in self.status().items() if k in IDLE}, {**IDLE, "duration": 600})
         self.assertEqual(self.tv.state()["state"], "STOPPED")
         self.ok("status", out="nothing queued\n")
@@ -458,6 +465,7 @@ class Positions(CasterTestCase):
         self.assertEqual(mode, 0o600)
 
     def test_next_remembers_it_too(self):
+        self.clock_stands()
         a, b = self.home.video("a.mp4"), self.home.video("b.mp4")
         self.play(a, b)
         self.ok("seek", "100")
@@ -827,10 +835,9 @@ class OnACastDevice(CasterTestCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
-        gcast.python_chromecast()
+        cls.home.with_core()
         cls.device = gcast.sim()
-        (cls.home.bin / "uv").symlink_to(shutil.which("uv"))
-        cls.home.env.update(gcast.uv_dirs(), NO_PROXY=cls.device.host, no_proxy=cls.device.host)
+        cls.home.env.update(NO_PROXY=cls.device.host, no_proxy=cls.device.host)
 
     def setUp(self):
         super().setUp()

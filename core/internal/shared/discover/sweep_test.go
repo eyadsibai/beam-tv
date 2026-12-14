@@ -68,10 +68,25 @@ func TestNetworksOf(t *testing.T) {
 			t.Errorf("%s %v %s: %q, want %q", c.name, c.flags, c.addrs, g, c.want)
 		}
 	}
-	// discover.py's SKIP_IFACES, macOS's among them
+	// discover.py's SKIP_IFACES, as they were, macOS's among them
 	for _, name := range strings.Fields("docker0 br-1a2b veth9 virbr0 tailscale0 wg0 tun0 ztabc utun3 awdl0 llw0 gif0 stf0 anpi0 ap1") {
 		if n := networksOf(name, up, []net.Addr{ip("192.168.8.5/24")}); n != nil {
 			t.Errorf("%s is searched", name)
+		}
+	}
+}
+
+// TestNetworksHere reads this computer's own interfaces, and asks nobody anything: macOS's are
+// another system's than Linux's.
+func TestNetworksHere(t *testing.T) {
+	t.Setenv("BEAM_NO_DISCOVERY", "0")
+	nets, err := Networks()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range nets {
+		if !n.Link.Contains(n.Own) || !n.Link.Contains(n.Search.Addr()) || n.Own.IsLoopback() || n.Search.Bits() < 22 {
+			t.Errorf("%+v", n)
 		}
 	}
 }
@@ -112,9 +127,81 @@ func TestNetworksNotToSearch(t *testing.T) {
 	}
 }
 
+// At is one address, from this computer's networks it's on, or by the way there.
+func TestAt(t *testing.T) {
+	lan, wifi := network("192.168.8.2", "192.168.8.0/24"), network("192.168.8.3", "192.168.8.0/24")
+	nets := []Network{lan, network("10.0.0.2", "10.0.0.0/24"), wifi}
+	for _, c := range []struct {
+		addr, source string
+		own          []string
+		far          bool
+	}{
+		{"192.168.8.9", "", []string{"192.168.8.2", "192.168.8.3"}, false},
+		{"192.168.8.255", "192.168.8.2", nil, false}, // everybody on it
+		{"192.168.8.0", "192.168.8.2", nil, false},
+		{"192.168.9.255", "10.0.0.2", []string{"10.0.0.2"}, true}, // which may be a device's, behind a router
+		{"192.168.9.9", "10.0.0.2", []string{"10.0.0.2"}, true},
+		{"192.168.9.9", "", nil, false},            // no way there
+		{"192.168.9.9", "192.168.9.9", nil, false}, // on an interface that isn't searched
+		{"192.168.8.2", "192.168.8.2", nil, false},
+		{"8.8.8.8", "10.0.0.2", nil, false},
+		{"127.0.0.1", "127.0.0.1", nil, false},
+		{"fd00::9", "10.0.0.2", nil, false},
+	} {
+		got := at(netip.MustParseAddr(c.addr), nets, func(netip.Addr) netip.Addr {
+			a, _ := netip.ParseAddr(c.source)
+			return a
+		})
+		var own []string
+		for _, n := range got {
+			own = append(own, n.Own.String())
+			if h := n.hosts(); len(h) != 1 || h[0].String() != c.addr || n.Link.Bits() != 32 || n.far != c.far || n.check() != nil {
+				t.Errorf("%s: %+v asks %v", c.addr, n, h)
+			}
+		}
+		if !reflect.DeepEqual(own, c.own) {
+			t.Errorf("%s: from %v", c.addr, own)
+		}
+	}
+	if n, err := At(netip.MustParseAddr("192.168.8.9")); n != nil || err != nil { // Off
+		t.Error(n, err)
+	}
+	for _, a := range []string{"127.0.0.1", "127.77.0.9"} { // which loopback isn't
+		n, err := At(netip.MustParseAddr(a))
+		if all, left := batches(n); err != nil || left != 0 || len(all) != 1 || len(all[0]) != 1 || all[0][0].addr.String() != a {
+			t.Error(a, n, all, err)
+		}
+	}
+}
+
 func network(own, link string) Network {
 	p := netip.MustParsePrefix(link)
 	return Network{Own: netip.MustParseAddr(own), Link: p, Search: p}
+}
+
+func TestOutside(t *testing.T) {
+	large := func(own, link, search string) Network {
+		return Network{Own: netip.MustParseAddr(own), Link: netip.MustParsePrefix(link), Search: netip.MustParsePrefix(search)}
+	}
+	home := network("192.168.8.2", "192.168.8.0/24")
+	a := large("10.1.2.3", "10.1.0.0/21", "10.1.2.0/24")
+	for _, c := range []struct {
+		nets []Network
+		want int
+	}{
+		{nil, 0},
+		{[]Network{home, network("10.1.0.9", "10.1.0.0/22")}, 0},
+		{[]Network{a, home}, 2046 - 254},
+		{[]Network{a, large("10.1.2.4", "10.1.0.0/21", "10.1.2.0/24")}, 2046 - 254},   // cable and Wi-Fi
+		{[]Network{a, large("10.1.3.4", "10.1.0.0/21", "10.1.3.0/24")}, 2046 - 2*254}, // in another part of it
+		{[]Network{a, large("172.16.0.5", "172.16.0.0/20", "172.16.0.0/24")}, 2046 - 254 + 4094 - 254},
+		{[]Network{large("172.31.255.9", "172.16.0.0/12", "172.31.255.0/24")}, 1<<20 - 2 - 254},
+		{[]Network{{Own: a.Own, Link: netip.MustParsePrefix("10.1.2.9/32"), Search: netip.MustParsePrefix("10.1.2.9/32")}, {}}, 0}, // At
+	} {
+		if got := outside(c.nets); got != c.want {
+			t.Errorf("%+v: %d, not %d", c.nets, got, c.want)
+		}
+	}
 }
 
 func TestBatches(t *testing.T) {
@@ -171,8 +258,10 @@ func TestBatches(t *testing.T) {
 // No more than askedAtOnce new addresses in any 3 s: a batch's last round is over 3 s before
 // the next one.
 func TestBatchesAreFarEnoughApart(t *testing.T) {
-	if last := time.Duration(mdnsSweep.rounds-1)*mdnsSweep.every + sweepRetry; batchEvery < last+3*time.Second {
-		t.Errorf("a batch every %v, whose last round ends after %v", batchEvery, last)
+	for _, s := range []sweep{mdnsSweep, ssdpSweep} {
+		if last := time.Duration(s.rounds-1)*s.every + sweepRetry; batchEvery < last+3*time.Second {
+			t.Errorf("%v: a batch every %v, whose last round ends after %v", s.group, batchEvery, last)
+		}
 	}
 }
 
@@ -413,7 +502,7 @@ func TestAnAnswerFromElsewhere(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer other.Close()
-	c, err := mdnsSweep.listen(context.Background(), n)
+	c, err := mdnsSweep.listen(context.Background(), n, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -443,7 +532,7 @@ func TestAnAnswerFromElsewhere(t *testing.T) {
 // An error (an earlier request's, say) doesn't end the reading.
 func TestReadGoesOnAfterAnError(t *testing.T) {
 	n := loopbackNet(t)
-	c, err := mdnsSweep.listen(context.Background(), n)
+	c, err := mdnsSweep.listen(context.Background(), n, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -612,7 +701,7 @@ func TestOffSendsNothingPastLoopback(t *testing.T) {
 
 func TestWhatASocketIsSetTo(t *testing.T) {
 	n := loopbackNet(t)
-	c, err := mdnsSweep.listen(context.Background(), n)
+	c, err := mdnsSweep.listen(context.Background(), n, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

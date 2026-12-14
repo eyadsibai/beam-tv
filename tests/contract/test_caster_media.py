@@ -320,9 +320,12 @@ class Streams(MediaCase):
     """A video that ffmpeg converts as the TV fetches it."""
 
     def start(self, *args, **stream):
+        """Plays one, until the TV's own conversion runs: what a test asks for itself comes after it."""
         self.home.set_plan(stream=stream)
         film = self.home.video("a.avi", probe=info(AVI, "mpeg4"))
+        n = len(self.conversions())
         self.play(film, *args, mode="stream")
+        wait_for(lambda: len(self.conversions()) > n, "the TV's own conversion")
         return film
 
     def test_what_the_tv_gets(self):
@@ -342,7 +345,6 @@ class Streams(MediaCase):
 
     def test_head_converts_nothing(self):
         self.start()
-        wait_for(self.conversions, "the TV's own")
         # Read to the end: http.client wouldn't look for a body after a HEAD's answer
         with socket.create_connection(("127.0.0.1", self.home.port), 30, (self.tv.host, 0)) as s, s.makefile("rb") as f:
             s.sendall(f"HEAD {self.path()} HTTP/1.1\r\nHost: x\r\n\r\n".encode())
@@ -361,7 +363,6 @@ class Streams(MediaCase):
         def pids():
             return [r["pid"] for r in self.home.tool_runs("ffmpeg")]
         self.start(hold=True)
-        wait_for(pids, "a conversion")
         for what, do in (("a seek", lambda: self.ok("seek", "100")), ("another video", lambda: self.start(hold=True)),
                          ("stop", lambda: self.ok("stop"))):
             with self.subTest(what):
@@ -372,8 +373,7 @@ class Streams(MediaCase):
                 if what != "stop":
                     wait_for(lambda c=n: len(pids()) > c, "the next conversion")
         self.start(hold=True)
-        n = len(pids())
-        wait_for(lambda: len(pids()) >= n and alive(pids()[-1]), "a conversion")
+        self.assertTrue(alive(pids()[-1]))
         self.ok("quit")
         wait_for(lambda: not any(alive(p) for p in pids()), "ffmpeg to end with the service")
 
@@ -384,7 +384,7 @@ class Streams(MediaCase):
         self.addCleanup(s.close)
         s.sendall(f"GET {self.path()} HTTP/1.1\r\nHost: x\r\n\r\n".encode())
         self.assertTrue(s.recv(1000))
-        pid = wait_for(lambda: self.home.tool_runs("ffmpeg")[n:], "its conversion")[-1]["pid"]
+        pid = wait_for(lambda: self.home.tool_runs("ffmpeg")[n:], "its conversion")[0]["pid"]
         s.close()
         wait_for(lambda: not alive(pid), "ffmpeg to end")
 
@@ -476,10 +476,9 @@ class ForACastDevice(MediaCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
-        gcast.python_chromecast()
+        cls.home.with_core()
         cls.device = gcast.sim()
-        (cls.home.bin / "uv").symlink_to(shutil.which("uv"))
-        cls.home.env.update(gcast.uv_dirs(), NO_PROXY=cls.device.host, no_proxy=cls.device.host)
+        cls.home.env.update(NO_PROXY=cls.device.host, no_proxy=cls.device.host)
 
     def setUp(self):
         super().setUp()
