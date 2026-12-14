@@ -26,6 +26,9 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
 )
 
 // What a link's server can't have Beam fetch: anything on this computer or the home network,
@@ -237,11 +240,15 @@ func TestWhatIsKeptFromHome(t *testing.T) {
 			if len(w.asked) != len(c.pages) {
 				t.Errorf("%d requests for %d pages: %v", len(w.asked), len(c.pages), w.asked)
 			}
-			why := s.Refused()
-			if why == nil || !strings.HasPrefix(why.Message, "the link's video leads to ") || !strings.Contains(why.Message, "on this computer or the home network") {
+			why, home := s.Refused(), errLeadsHome("x")
+			if strings.Contains(c.name, " 198.1") {
+				home = errLeadsTo(madeUp.Addr())
+			}
+			_, says, _ := strings.Cut(home.Message, "x,")
+			if why == nil || !strings.HasPrefix(why.Message, "the link's video leads to ") || !strings.HasSuffix(why.Message, says) || why.LogMessage != home.LogMessage {
 				t.Errorf("the reason: %v", why)
 			}
-			if log() != "WARN the link's video leads to this computer or the home network" {
+			if log() != "WARN "+home.LogMessage {
 				t.Errorf("log: %s", log())
 			}
 		})
@@ -1025,6 +1032,211 @@ func TestALinkRefusedWhileItPlays(t *testing.T) {
 		} else {
 			k.is("stopped", "Stopped on the TV")
 		}
+	}
+}
+
+// An address that a VPN's app made up may stand for one at home: it isn't fetched, and that's said.
+func TestAddressesThatAVPNMakesUp(t *testing.T) {
+	const media = "https://cdn.example/v.mp4"
+	atAddresses(t, map[string]string{"cdn.example": "198.18.0.7"}, map[string]func(*http.Request) *http.Response{media: answer(200, "film")})
+	s, get, log := relayServer(t, &Page{URL: "https://page.example/w"}, Media{URL: media})
+	if got := follow(get, s.relays[0].address("v", media)); !slices.Equal(got, []string{"403"}) {
+		t.Error(got)
+	}
+	if why := s.Refused(); why == nil || !strings.HasPrefix(why.Message, "the link's video leads to 198.18.0.7. VPN and proxy apps") || strings.Contains(log(), "198.18") {
+		t.Error(why, log())
+	}
+}
+
+// wallOfLinks has TVs that are off, and a server on the web and one here.
+func wallOfLinks(t *testing.T, tvs ...string) (w *wall, to *py.Object, out, inner *host) {
+	web := onTheWeb(t)
+	inner = hosting(t, "127.0.0.1", "0", map[string]string{"/v.mp4": "film"})
+	out = hosting(t, web, "0", map[string]string{"/v.mp4": "film", "/to": "-> " + inner.url + "/v.mp4", "/v.mpd": mpd})
+	w, to = newWall(t, tvs...)
+	for _, c := range w.tvs {
+		c.off = true
+	}
+	return w, to, out, inner
+}
+
+// In a broadcast every TV's row has the reason, and none is woken.
+func TestABroadcastOfALinkThatLeadsHome(t *testing.T) {
+	for _, c := range []struct{ path, message, log string }{
+		{"/to", "the link's video leads to 127.0.0.1, on this computer or the home network.", "the link's video leads to this computer or the home network"},
+		{"/v.mpd", errDASH.Message, errDASH.LogMessage},
+	} {
+		w, to, out, inner := wallOfLinks(t, "a dlna", "b lg", "c chromecast cast", "d android cast")
+		looks := 0
+		w.prep.resolve = func(context.Context, string, *Encoder) (*Link, error) {
+			w.put(func() { looks++ })
+			return &Link{Media: []Media{{URL: out.url + c.path}}}, nil
+		}
+		w.do("play", to, out.url+"/watch?token=s3cret")
+		w.states("a error", "b error", "c error", "d error")
+		for name := range w.tvs {
+			if m := text(w.row(name).Get("message")); !strings.HasPrefix(m, c.message) {
+				t.Errorf("%s: %s", name, m)
+			}
+			w.told(name)
+		}
+		if m := text(w.Status().State.Get("message")); !strings.HasPrefix(m, "No TV could play it: "+c.message) {
+			t.Error(m)
+		}
+		if looks != 1 || len(w.ran) != 0 || len(inner.was()) != 0 {
+			t.Errorf("looked up %d times, ran %q, asked here for %q", looks, w.ran, inner.was())
+		}
+		kept, _ := os.ReadFile(beamlog.Path())
+		log := strings.Join(w.log, "\n")
+		if strings.Count(log, "): "+c.log+"; cast status has why") != 4 {
+			t.Error("the log:", log)
+		}
+		if log += string(kept); strings.Contains(log, "127.0.0.1") || strings.Contains(log, "s3cret") || strings.Contains(log, out.port) {
+			t.Error("the log:", log)
+		}
+	}
+}
+
+// TVs whose own YouTube app takes a link play it, with no look at it; the others say why they don't.
+func TestABroadcastToYouTubeAppsAndOthers(t *testing.T) {
+	const link = "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+	for _, tvs := range [][]string{{"lg lg", "sam samsung", "cc chromecast cast"}, {"lg lg", "cc chromecast cast", "old dlna"}} {
+		w, to, out, _ := wallOfLinks(t, tvs...)
+		w.tvs["cc"].off = false
+		looks := 0
+		w.prep.visit = nowhere
+		w.prep.resolve = func(context.Context, string, *Encoder) (*Link, error) {
+			w.put(func() { looks++ })
+			return &Link{Media: []Media{{URL: out.url + "/to"}}}, nil
+		}
+		w.do("play", to, link)
+		w.states("lg playing", "cc playing")
+		want := 0
+		if w.tvs["old"] != nil {
+			want = 1
+			w.states("old error")
+			if m := text(w.row("old").Get("message")); !strings.HasPrefix(m, "the link's video leads to 127.0.0.1") {
+				t.Error(m)
+			}
+		} else {
+			w.states("sam playing")
+		}
+		w.put(func() {
+			if looks != want || slices.ContainsFunc(w.ran, func(s string) bool { return !strings.Contains(s, "|tv youtube --stdin|") }) {
+				t.Errorf("looked up %d times, not %d; ran %q", looks, want, w.ran)
+			}
+		})
+	}
+}
+
+// What may play does, in both formats, through the relay and by an ffmpeg that has no other way out.
+func TestABroadcastOfALink(t *testing.T) {
+	t.Setenv("https_proxy", "http://proxy.example:1")
+	for _, atHome := range []bool{false, true} {
+		w, to, out, inner := wallOfLinks(t, "a dlna", "b dlna", "c chromecast cast")
+		script(t, filepath.Join(w.dir, "bin"), "ffmpeg", `echo "$http_proxy|$https_proxy|$no_proxy|$*" >>'`+w.dir+`/ffmpeg.ran'; echo converted`)
+		w.finder.stands = func(context.Context, string) []string { return []string{"127.0.0.1"} }
+		for _, c := range w.tvs {
+			c.off = false
+		}
+		from := out
+		if atHome {
+			from = inner
+		}
+		w.links(`{"url": "` + from.url + `/v.mp4", "duration": 600}`)
+		w.plays(to, from.url+"/watch")
+		g := w.group
+		g.mu.Lock()
+		var inputs []string
+		for _, f := range g.formats {
+			inputs = append(inputs, f.video.convert.Inputs...)
+		}
+		g.mu.Unlock()
+		if len(inputs) != 2 {
+			t.Error(inputs)
+		}
+		for _, in := range inputs {
+			if body := fetched1(t, in); body != "film" {
+				t.Errorf("at home %v: %q, %v", atHome, body, w.server.Refused())
+			}
+		}
+		for _, tv := range []string{"a", "c"} {
+			if body := fetched1(t, w.last(tv).url); body != "converted\n" {
+				t.Errorf("%s got %q", tv, body)
+			}
+		}
+		ran, _ := os.ReadFile(filepath.Join(w.dir, "ffmpeg.ran"))
+		lines := strings.Split(strings.TrimSpace(string(ran)), "\n")
+		for _, line := range lines {
+			if !strings.HasPrefix(line, "http://127.0.0.1:"+strconv.Itoa(w.server.Port)+"|||") || !strings.Contains(line, strings.Join(relayOnly, " ")+" ") {
+				t.Errorf("ffmpeg: %s", line)
+			}
+		}
+		if len(lines) != 2 {
+			t.Errorf("ffmpeg ran %d times", len(lines))
+		}
+		w.do("stop", nil)
+	}
+}
+
+func fetched1(t *testing.T, url string) string {
+	t.Helper()
+	resp, err := http.Get(url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	return string(body)
+}
+
+// What shows only once ffmpeg reads it reaches each TV's row, when ffmpeg gave up for it.
+func TestABroadcastRefusedWhileItPlays(t *testing.T) {
+	why := errLeadsHome("192.168.1.1")
+	for _, c := range []struct {
+		name, ffmpeg string
+		starts       bool
+		state, says  string
+	}{
+		{"it never starts", "exit 1", false, "error", why.Message},
+		{"it breaks off", "echo part; exit 1", true, "error", why.Message},
+		{"it goes on without", "echo all", true, "finished", ""},
+		{"it never starts, and ffmpeg is still at it", "exec sleep 30", false, "error", why.Message},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w, to, out, _ := wallOfLinks(t, "a dlna", "b dlna")
+			script(t, filepath.Join(w.dir, "bin"), "ffmpeg", c.ffmpeg)
+			w.finder.stands = func(context.Context, string) []string { return []string{"127.0.0.1"} }
+			for _, tv := range w.tvs {
+				tv.off, tv.stays = false, !c.starts
+			}
+			w.links(`{"url": "` + out.url + `/v.mp4", "duration": 600}`)
+			w.do("play", to, out.url+"/w")
+			state := "starting"
+			if c.starts {
+				state = "playing"
+			}
+			w.states("a "+state, "b "+state)
+			w.server.mu.Lock()
+			r := w.server.relays[0]
+			w.server.mu.Unlock()
+			r.refuse(why)
+			if c.ffmpeg == "exec sleep 30" {
+				w.pass(startWait + time.Second)
+			} else {
+				fetched1(t, w.last("a").url)
+			}
+			if c.starts {
+				w.pass(graceLoad + time.Second)
+				w.put(func() { w.tvs["a"].say, w.tvs["b"].say = looked{state: "STOPPED"}, looked{state: "STOPPED"} })
+			}
+			w.states("a "+c.state, "b "+c.state)
+			for _, name := range []string{"a", "b"} {
+				if m := text(w.row(name).Get("message")); m != c.says {
+					t.Errorf("%s: %s", name, m)
+				}
+			}
+		})
 	}
 }
 

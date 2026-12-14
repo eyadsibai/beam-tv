@@ -754,11 +754,6 @@ def parse_src(src):
     return lib, item
 
 
-def to_src(ref):
-    lib, item = parse_src(ref)
-    return f"{SRC_PREFIX}{lib['name']}:{item}"
-
-
 def playable(src):
     """Everything cast needs to play an item. tv_url and headers hold the token: they go to
     the TV and ffmpeg only, never to the screen, a log or the saved queue."""

@@ -203,6 +203,19 @@ func guard(ctx context.Context, _, address string, _ syscall.RawConn) error {
 	return errKept
 }
 
+// madeUp are the addresses that some VPN and proxy apps answer every name with ("fake IP"). What a
+// connection there reaches is the app's to say, and it may well be at home: so they're refused, as
+// no one can tell.
+var madeUp = netip.MustParsePrefix("198.18.0.0/15")
+
+func errLeadsTo(ip netip.Addr) *Error {
+	if madeUp.Contains(ip) {
+		return &Error{"the link's video leads to " + ip.String() + ". VPN and proxy apps make up such addresses for every site, those at home too, " +
+			"so Beam can't tell where it goes; turn off the app's fake IP setting, and try again", "the link's video leads to an address that a VPN or proxy app made up"}
+	}
+	return errLeadsHome(ip.String())
+}
+
 // Why a link's media wasn't fetched. The user is told where it led; the log isn't.
 func errLeadsHome(where string) *Error {
 	return &Error{"the link's video leads to " + where + ", on this computer or the home network. Beam goes there only for a link " +

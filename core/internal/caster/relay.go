@@ -305,7 +305,7 @@ func (r *relay) fetch(ctx context.Context, method, address string, own bool, byt
 		resp, err := relayClient.Do(req)
 		if err != nil {
 			if ip := s.kept.Load(); ip != nil {
-				return nil, r.refuse(errLeadsHome(ip.String()))
+				return nil, r.refuse(errLeadsTo(*ip))
 			}
 			return nil, errBadUpstream
 		}

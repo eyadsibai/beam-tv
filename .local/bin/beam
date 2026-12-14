@@ -12,7 +12,7 @@
 #   beam tvs | speakers         what's set up (* marks the TV commands go to)
 #   beam use <tv>               make this the TV commands go to
 #   beam link <speaker|none>    send the current TV's volume and mute to this speaker
-#   beam forget <tv>            remove a TV and its pairing key
+#   beam forget <tv>            remove a TV, its pairing key and its sleep timer
 #   beam discover [--json]      just list the TVs and speakers found on the network
 #   beam adapters [--json]      the HDMI-CEC adapters on this computer (Linux): what a TV it's
 #                               plugged into is controlled through
@@ -146,9 +146,9 @@ SHARE="${SELF%/*}/../share/beam"
 # and unmute through a speaker of any kind (Sonos, HEOS, MusicCast), for any TV, and that
 # speaker's line in status; and beam sonos; and beam screen (but setup and pair) and
 # beam headless, for any TV; beam tvs, speakers, use, link, forget, log, logs and discover;
-# and beam setup, firewall and wait-tv, which only it has. It hands the rest back with
-# BEAM_CORE_DECLINED set: other kinds of TV, scenes. A speaker here (a scene's lines, status
-# on another kind of TV) is beam-core's too (core_speaker), with BEAM_NO_CORE=1 as without.
+# and beam setup, firewall, wait-tv and the sleep timer (beam tv off --in), which only it has. It
+# hands the rest back with BEAM_CORE_DECLINED set: other kinds of TV, scenes. A speaker here (a
+# scene's lines, status on another kind of TV) is beam-core's too (core_speaker), with BEAM_NO_CORE=1 as without.
 # What this script does for an LG, Samsung, Android, Google Cast or HDMI-CEC TV itself goes to
 # beam-core too (core_tv), so Beam needs it. BEAM_NO_CORE=1 keeps whole commands here; the
 # TV's half is still beam-core's.
@@ -167,7 +167,8 @@ CORE="${BEAM_CORE_BIN:-${SELF%/*}/beam-core}"
 # 8: beam-core tv for a Google Cast device
 # 9: beam screen, for .local/bin/tv-screen
 # 10: beam setup, beam firewall and beam wait-tv (core_beam)
-BEAM_CORE_API=10
+# 11: the sleep timer: beam tv off --in and --cancel (core_beam), and beam --sleep-timer
+BEAM_CORE_API=11
 REBUILD_CORE="rebuild beam-core: ./install.sh in the checkout (it needs Go), or update Beam's package"
 core_ready() { # is beam-core there (asked once a run, and the answer passed on to what beam runs)
   [[ -x $CORE ]] || return 1
@@ -180,6 +181,10 @@ core_ready() { # is beam-core there (asked once a run, and the answer passed on 
   fi
 }
 core_matches() { [[ ${BEAM_CORE_API_SEEN:-} == "$BEAM_CORE_API" ]]; }
+# A sleep timer that Beam 0.8.0 or older set, and whose process still waits (macOS), runs
+# beam -t <tv> tv off with this set: it's to turn off the TV of exactly that name, or none
+if [[ -n ${BEAM_SLEEP_FIRING:-} && $# -eq 4 && "$1 $3 $4" == "-t tv off" ]]; then set -- --sleep-timer off "$2"; fi
+unset BEAM_SLEEP_FIRING
 core_declined=""
 if [[ -n ${BEAM_CORE_DECLINED:-} ]]; then
   core_declined=1
@@ -216,8 +221,8 @@ elif [[ -z ${BEAM_NO_CORE:-} ]] && core_ready; then
       status|on|off|vol|volume|mute|unmute|pipe|remote|app|close|input|key|notify) return 0 ;;
       open|type|gridtype|shot|peek|play|pause|stop|ff|rew|pair|devmode|youtube|sonos) return 0 ;;
       screen|headless) return 0 ;;
-      tvs|speakers|use|link|forget|discover|log|logs|--complete) return 0 ;;   # the settings, the search and the log
-      setup|firewall|wait-tv) return 0 ;;
+      tvs|speakers|use|link|forget|discover|log|logs|library|--complete) return 0 ;;   # the settings, the search, the log, media libraries
+      setup|firewall|wait-tv|--sleep-timer) return 0 ;;   # (--sleep-timer: what a sleep timer runs)
       # beam tv [<command>]: on and off, for any TV; the rest when the config has a TV Go does it for
       tv) [[ ${2:-} == @(on|off) ]] || go_tv_set_up "${2:-}" ;;
       apps) shift; [[ " $* " == *" --all "* ]] ;;   # beam apps --all; plain beam apps stays here
@@ -274,16 +279,27 @@ core_tv() {
   fi
   BEAM_SCRIPT="$SELF" "$CORE" tv "$@"
 }
-# core_beam setup|firewall|wait-tv [...]: what only beam-core has, where this script runs (a scene's
-# line, BEAM_NO_CORE=1). One that hands it back all the same would be asked again without end
+# core_beam setup|firewall|wait-tv|tv off --in|--sleep-timer [...]: what only beam-core has, where this
+# script runs (a scene's line, BEAM_NO_CORE=1). One that hands it back all the same would be asked
+# again without end
 SETUP_COMMANDS="beam setup, firewall and wait-tv"
+core_for_sleep() { core_for 11 "the sleep timer's commands"; }
 core_beam() {
   core_ready || die "beam $1 is $NO_CORE"
-  core_for 10 "$SETUP_COMMANDS" || die "$CORE_WHY"
+  case "$1" in
+    tv|--sleep-timer) core_for_sleep || die "$CORE_WHY" ;;
+    *) core_for 10 "$SETUP_COMMANDS" || die "$CORE_WHY" ;;
+  esac
   [[ -z $core_declined ]] || die "beam $1 isn't in this beam-core ($CORE); $REBUILD_CORE"
   # as beam's last act it becomes beam-core, which writes the log's line itself
-  [[ -n $IN_SCENE ]] || BEAM_NO_CORE="" BEAM_SCRIPT="$SELF" exec "$CORE" beam "$@"
+  [[ -n ${IN_SCENE:-} ]] || BEAM_NO_CORE="" BEAM_SCRIPT="$SELF" exec "$CORE" beam "$@"
   BEAM_NO_CORE="" BEAM_SCRIPT="$SELF" "$CORE" beam "$@"
+}
+# core_sleep status [--json]|cancel <tv>: the sleep timers, for what this script does itself.
+# Nothing, with no beam-core that has them
+core_sleep() {
+  core_for_sleep || return 0
+  BEAM_NO_CORE="" BEAM_SCRIPT="$SELF" "$CORE" beam --sleep-timer "$@"
 }
 # core_adapters [--json]: beam adapters, which is beam-core's alone, with no TV set up too
 core_adapters() {
@@ -678,6 +694,12 @@ if [[ ${1:-} == --complete && ${2:-} == @(tvs|speakers) ]]; then
   exec "${SETTINGS[@]}" "$2"
 fi
 
+# What a sleep timer runs (sleeptimer.go): for the TV it was set for, whichever is the current one
+if [[ ${1:-} == --sleep-timer ]]; then
+  core_beam "$@"
+  exit
+fi
+
 # beam <tv> <command>: a word that isn't a command or a scene, and names a TV (or starts
 # the name of just one), picks that TV
 if (($# > 1)) && ! is_command "$1" && [[ ! -f $BEAM_DIR/scenes/$1 ]] &&
@@ -853,22 +875,6 @@ cast_cmd() {
     if [[ $1 == @(play|add) ]]; then cast "$@"; else cast play "$@"; fi
   fi
 }
-# beam tv off --in <time> | --cancel: the sleep timer, in sleep.py. It records the TV, so
-# it turns off the TV it was set for even if the default changes.
-sleep_timer() {
-  local dur
-  [[ -n $BEAM_TV ]] || die "no TV set up yet; run: beam setup"
-  case "$1" in
-    --cancel) [[ $# -eq 1 ]] || die "usage: beam tv off --cancel"
-              "$PYTHON" -B "$SHARE/sleep.py" cancel "$BEAM_TV"; return ;;
-    --in=*)   [[ $# -eq 1 ]] || die "usage: beam tv off --in <time>"; dur="${1#--in=}" ;;
-    *)        [[ $# -eq 2 ]] || die "usage: beam tv off --in <time>   (90s, 45m, 1h30m, or a number of minutes)"
-              dur="$2" ;;
-  esac
-  [[ $TV != dlna_tv ]] || die "$BEAM_TV is set up for casting only, so beam can't turn it off"
-  [[ ${BEAM_TV_KIND:-} != chromecast ]] || die "$BEAM_TV is a Google Cast device, which beam can't turn off"
-  "$PYTHON" -B "$SHARE/sleep.py" set "$BEAM_TV" "$dur" "$(readlink -f "$0")"
-}
 
 # beam apps --all [--json]: the apps on the TV, from its tool's list (--json: [{"id", "title"}])
 apps_all() {
@@ -1012,7 +1018,7 @@ status_json() {
     : >"$tmp/sonos"
   fi
   { BEAM_ERRFILE="$tmp/screen.err" tv-screen status --json >"$tmp/screen" 2>/dev/null || echo '{}' >"$tmp/screen"; } &
-  { BEAM_ERRFILE="$tmp/sleep.err" "$PYTHON" -B "$SHARE/sleep.py" status --json >"$tmp/sleep" 2>/dev/null || echo '{}' >"$tmp/sleep"; } &
+  { BEAM_ERRFILE="$tmp/sleep.err" core_sleep status --json >"$tmp/sleep" 2>/dev/null || echo '{}' >"$tmp/sleep"; } &
   wait
   log_tolerated   # each one's failure is reported in the JSON, not the reason of the command's line
   field() { sed -n "s/^$1: *//p" "$tmp/tv" | head -1 | sed 's/ *$//'; }
@@ -1167,8 +1173,8 @@ scene_line_can_run() {
     "vol "*|"volume "*|"mute "*|"unmute "*) if [[ -n $linked ]]; then core_for_speaker; return; fi ;;
     "setup "*|"firewall "*|"wait-tv "*) core_for 10 "$SETUP_COMMANDS"; return ;;
     "sonos volume"|"sonos relative_volume"|"sonos mute"|"sonos playback") core_for_speaker; return ;;
-    "off --in"|"off --in="*|"off --cancel") return 0 ;;   # its sleep timer, kept on this computer
-    "tv off") [[ ${3:-} != @(--in|--in=*|--cancel) ]] || return 0 ;;
+    "off --in"|"off --in="*|"off --cancel") core_for_sleep; return ;;
+    "tv off") if [[ ${3:-} == @(--in|--in=*|--cancel) ]]; then core_for_sleep; return; fi ;;
     "apps "*) [[ " $* " == *" --all "* ]] || return 0 ;;
     "youtube search") [[ " $* " == *" --on-tv "* ]] || return 0 ;;
     "youtube ") [[ ! -f $SCENES/youtube ]] || return 0 ;;   # a scene of that name
@@ -1333,11 +1339,12 @@ main() {
     forget)   [[ $# -eq 1 ]] || die "usage: beam forget <tv>"
               local name
               name="$("${SETTINGS[@]}" forget "$1")" || exit
-              echo "forgot $name" ;;
+              echo "forgot $name"
+              core_sleep cancel "$name" || log_tolerated ;;   # its timer isn't another TV's
     status)  [[ ${1:-} == --json ]] && { status_json; return; }
              cast_has_address   # beam-core says it too, but that's tolerated
              "$TV" status || log_tolerated
-             "$PYTHON" -B "$SHARE/sleep.py" status | sed -n "s/^$BEAM_TV turns off in /sleep:   off in /p" || log_tolerated
+             core_sleep status | sed -n "s/^$BEAM_TV turns off in /sleep:   off in /p" || log_tolerated
              # Why the speaker's line below has nothing but ? (--json says reachable: false)
              [[ -z $SONOS ]] || core_for_speaker || echo "beam: $CORE_WHY" >&2
              if [[ -n $SONOS && $SPEAKER_KIND == sonos ]]; then
@@ -1353,13 +1360,7 @@ main() {
                  "$(jq -r 'if .muted then ", muted" else "" end + if (.playback // "") != "" then ", \(.playback)" else "" end' <<<"$st")"
              fi ;;
     on|off)  main tv "$cmd" "$@" ;;
-    tv)      if [[ ${1:-} == off && ${2:-} == @(--in|--in=*|--cancel) ]]; then sleep_timer "${@:2}"
-             elif [[ ${1:-} == off && -n $BEAM_TV && $TV != dlna_tv ]]; then
-               # Turned off by hand (or a scene, or the panel): its sleep timer has done its
-               # job, and mustn't turn the TV off again after it's back on. The timer's own
-               # beam tv off (BEAM_SLEEP_FIRING) leaves it to sleep.py.
-               "$TV" "$@"
-               [[ -n ${BEAM_SLEEP_FIRING:-} ]] || "$PYTHON" -B "$SHARE/sleep.py" cancel "$BEAM_TV" >/dev/null 2>&1 || log_tolerated
+    tv)      if [[ ${1:-} == off && ${2:-} == @(--in|--in=*|--cancel) ]]; then core_beam tv "$@"
              elif [[ ${1:-} == find && ${BEAM_TV_KIND:-} == samsung ]]; then cmd_discover
              elif [[ ${1:-} == cast && ${BEAM_TV_KIND:-} == chromecast ]]; then cast_cmd "${@:2}"
              else run_last "$TV" "$@"; fi ;;

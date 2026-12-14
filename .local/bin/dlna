@@ -1,9 +1,9 @@
 #!/bin/sh
-# dlna: Beam's DLNA client (dlna --help). The Go beam-core runs it when it's built next to
-# this file (install.sh builds it when Go is installed; the packages always do); else the
-# Python one in ../share/beam/dlna.py does. BEAM_NO_CORE=1 picks the Python one.
+# dlna: Beam's DLNA client (dlna --help). The Go beam-core does it: this runs the one built
+# next to this file (install.sh builds it, with Go; the packages always do), and says so when
+# there's none.
 self=$0
-while [ -L "$self" ]; do # find the real file, so beam-core and ../share are found from a link
+while [ -L "$self" ]; do # find the real file, so beam-core is found from a link
   link=$(readlink "$self")
   case $link in
     /*) self=$link ;;
@@ -14,7 +14,11 @@ case $self in
   */*) dir=${self%/*} ;;
   *) dir=. ;;
 esac
-if [ -z "${BEAM_NO_CORE:-}" ] && [ -x "$dir/beam-core" ]; then
-  exec "$dir/beam-core" dlna "$@"
+if [ ! -x "$dir/beam-core" ]; then
+  why="it's in beam-core, which isn't installed beside $self; install Go and run ./install.sh in the checkout, or install Beam's package"
+  echo "dlna: $why" >&2
+  # for the line of the bash beam that ran this, in its log (beam logs)
+  [ -z "${BEAM_ERRFILE:-}" ] || (umask 077 && echo "$why" >"$BEAM_ERRFILE") 2>/dev/null
+  exit 1
 fi
-exec "${BEAM_PYTHON:-python3}" "$dir/../share/beam/dlna.py" "$@"
+exec "$dir/beam-core" dlna "$@"

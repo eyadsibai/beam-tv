@@ -244,7 +244,6 @@ func TestDeclinedHandsTheRunBack(t *testing.T) {
 		{[]string{"-t", "box", "vol"}, nil},
 		{[]string{"box", "vol", "3"}, nil},
 		{[]string{"vol"}, map[string]string{"BEAM_TV": "box"}},
-		{[]string{"off", "--in", "5m"}, nil},
 		{[]string{"-t"}, nil},
 		{[]string{"-t", "kitchen", "vol"}, nil}, // the bash beam says there's no such TV
 		{[]string{"vol"}, map[string]string{"BEAM_NO_CORE": "1"}},
@@ -333,8 +332,8 @@ func TestTVCommandRouting(t *testing.T) {
 		{[]string{"-t", "den", "pipe"}, false, false},
 		{[]string{"tv"}, false, false}, // lgtv's help (opTVHelp)
 		{[]string{"-t", "den", "tv"}, false, false},
-		{[]string{"tv", "off", "--in", "5"}, true, false}, // the sleep timer: bash's
-		{[]string{"-t", "den", "tv", "off", "--in", "5"}, true, false},
+		{[]string{"tv", "off", "--in", "5"}, false, false}, // the sleep timer (sleep.go)
+		{[]string{"-t", "den", "tv", "off", "--in", "5"}, false, false},
 		// HDMI-CEC: cectv's commands, in Go
 		{[]string{"-t", "box", "tv", "status"}, false, true},
 		{[]string{"-t", "box", "tv", "hdmi", "2"}, false, true},
@@ -365,7 +364,7 @@ func TestTVCommandRouting(t *testing.T) {
 		{[]string{"-t", "sam", "tv"}, false, false},
 		{[]string{"-t", "sam", "tv", "frob"}, false, false},
 		{[]string{"-t", "sam", "tv", "find"}, true, false}, // beam discover, in bash
-		{[]string{"-t", "sam", "tv", "off", "--in", "5"}, true, false},
+		{[]string{"-t", "sam", "tv", "off", "--in", "5"}, false, false},
 		{[]string{"-t", "sal", "tv", "vol", "7"}, false, false},
 		{[]string{"-t", "sal", "tv", "mute"}, false, false},
 		{[]string{"-t", "sal", "tv", "unmute"}, false, false},
@@ -385,7 +384,7 @@ func TestTVCommandRouting(t *testing.T) {
 		{[]string{"-t", "kit", "tv", "host"}, false, false},
 		{[]string{"-t", "kit", "tv", "frob"}, false, false},
 		{[]string{"-t", "kit", "tv", "cast", "x.mp4"}, true, false}, // beam cast, in bash
-		{[]string{"-t", "kit", "tv", "off", "--in", "5"}, true, false},
+		{[]string{"-t", "kit", "tv", "off", "--in", "5"}, false, false},
 		{[]string{"-t", "nook", "status"}, false, false}, // with the speaker's line
 	} {
 		got := handedOver(t)

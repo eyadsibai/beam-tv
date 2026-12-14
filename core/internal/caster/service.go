@@ -8,6 +8,7 @@ import (
 	"net"
 	"os"
 	"os/signal"
+	goruntime "runtime"
 	"runtime/debug"
 	"slices"
 	"sync"
@@ -74,9 +75,12 @@ type Service struct {
 	// its socket, and the file that is
 	listener net.Listener
 	mine     os.FileInfo
+	lock     os.FileInfo // the file of the lock it holds
+	unlock   func()
 	player   player
 	actions  chan action
 	quit     chan struct{} // told to end: one is enough
+	ending   atomic.Bool   // nothing more is done for clients
 	posts    posts
 	last     atomic.Pointer[status] // what clients are told while the player is busy
 
@@ -153,10 +157,13 @@ func (s *Service) socket() string { return socketIn(s.dir) }
 // claim makes this the one service there is, for as long as it runs: the kernel lets go of the
 // lock when it ends, however it ends. It waits for one that's ending. One that answers on the
 // socket is there to stay (a Python service has no such lock), and so is one that's too busy to:
-// its socket is only for taking when it has refused us for a while, as macOS refuses for a busy
-// one too.
+// its socket is only for taking when it refuses us. (On macOS for a while: it refuses for a busy
+// one too.)
 func (s *Service) claim(wait time.Duration) (unlock func(), err error) {
-	refused := 0
+	refused, enough := 0, 1
+	if goruntime.GOOS == "darwin" {
+		enough = 5
+	}
 	for end := time.Now().Add(wait); ; time.Sleep(50 * time.Millisecond) {
 		unlock, err := runtime.Lock(lockIn(s.dir), 0)
 		if err != nil && !errors.Is(err, runtime.ErrBusy) {
@@ -174,7 +181,7 @@ func (s *Service) claim(wait time.Duration) (unlock func(), err error) {
 		}
 		if err == nil {
 			_, gone := os.Stat(s.socket())
-			if refused++; gone != nil || refused > 4 {
+			if refused++; gone != nil || refused >= enough {
 				return unlock, nil
 			}
 			unlock()
@@ -193,7 +200,11 @@ func (s *Service) Run(play func(*Service) player) error {
 	if err != nil {
 		return err
 	}
-	defer unlock()
+	s.unlock = unlock
+	defer func() { s.unlock() }()
+	if s.lock, err = os.Stat(lockIn(s.dir)); err != nil {
+		return err
+	}
 	if err := os.Remove(s.socket()); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err // a service that died left it
 	}
@@ -244,18 +255,35 @@ func (s *Service) listen() error {
 }
 
 // reachable says whether clients can get to this service, once it has made its socket again if
-// that was cleaned away.
-func (s *Service) reachable() bool {
+// that was cleaned away, and has the lock again if that was. taken: another service has its
+// place. When it's neither, as with a runtime folder that went at a logout and that only the
+// system can make again, it may be better later.
+func (s *Service) reachable() (ok, taken bool) {
+	if now, err := os.Stat(lockIn(s.dir)); err != nil || !os.SameFile(now, s.lock) {
+		if dir, err := runtime.Dir("cast"); err != nil || dir != s.dir { // it makes the folder, if it may
+			return false, false
+		}
+		unlock, err := runtime.Lock(lockIn(s.dir), 0)
+		if err != nil {
+			return false, errors.Is(err, runtime.ErrBusy)
+		}
+		s.unlock()
+		s.unlock = unlock
+		if s.lock, err = os.Stat(lockIn(s.dir)); err != nil {
+			return false, false
+		}
+	}
 	now, err := os.Stat(s.socket())
 	if err == nil {
-		return os.SameFile(now, s.mine)
+		same := os.SameFile(now, s.mine)
+		return same, !same
 	}
-	if !errors.Is(err, os.ErrNotExist) || os.MkdirAll(s.dir, 0o700) != nil || s.listen() != nil {
-		return false
+	if !errors.Is(err, os.ErrNotExist) || s.listen() != nil {
+		return false, false
 	}
 	s.log.line("INFO", "its socket was gone; it made another")
 	go s.accept(s.listener)
-	return true
+	return true, false
 }
 
 func (s *Service) accept(l net.Listener) {
@@ -275,7 +303,7 @@ func (s *Service) accept(l net.Listener) {
 }
 
 func (s *Service) loop() {
-	idleSince, looked := time.Now(), time.Now()
+	idleSince, looked, taken := time.Now(), time.Now(), 0
 	started := idleSince
 	for {
 		select {
@@ -309,11 +337,19 @@ func (s *Service) loop() {
 		s.publish()
 		if active(s.last.Load().doing()) {
 			idleSince = time.Now()
-			if time.Since(looked) >= s.lookEvery {
-				looked = time.Now()
-				s.reachable()
+			// A client that asks whether there's a service has the lock for a moment: look again.
+			// The video goes on while nobody else is here
+			if _, is := s.reachable(); !is {
+				taken = 0
+			} else {
+				taken++
 			}
-			continue
+			if taken < 3 {
+				continue
+			}
+			s.log.line("INFO", "another service has taken its place; exiting")
+			s.end()
+			return
 		}
 		if time.Since(idleSince) > s.idleEnd && !s.watched() {
 			s.log.line("INFO", "idle for an hour; exiting")
@@ -338,16 +374,21 @@ func (s *Service) loop() {
 			s.end()
 			return
 		}
-		if _, err := os.Stat(s.socket()); err != nil || !s.reachable() {
-			s.log.line("INFO", "its socket is gone, so no client can reach it; exiting")
-			s.end()
-			return
+		if _, err := os.Stat(s.socket()); err == nil {
+			if ok, _ := s.reachable(); ok {
+				continue
+			}
 		}
+		s.log.line("INFO", "its socket is gone, so no client can reach it; exiting")
+		s.end()
+		return
 	}
 }
 
 func (s *Service) end() {
-	s.listener.Close() // whoever comes now is for the next one
+	// It goes on taking clients, so that they see there's a service and wait for it to go, but
+	// hangs up on them: one that was told something now would wait for nothing
+	s.ending.Store(true)
 	s.safely("quit", func() error { s.player.End(); return nil })
 }
 
@@ -429,6 +470,9 @@ func (s *Service) serve(c net.Conn) {
 		return
 	}
 	cmd, isText := req.Get("cmd").(string)
+	if s.ending.Load() && cmd != "quit" {
+		return
+	}
 	st := s.last.Load()
 	switch {
 	case !isText:
@@ -454,6 +498,9 @@ func (s *Service) serve(c net.Conn) {
 		select {
 		case r = <-reply:
 		case <-time.After(s.replyWait): // it's still at it: the client gets the state as it is
+			if s.ending.Load() {
+				return // it never will be
+			}
 		}
 		say(r.Set("state", s.last.Load().State))
 	}

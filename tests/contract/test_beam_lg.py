@@ -289,7 +289,7 @@ class Status(BeamTestCase):
 
 
 class SleepTimer(BeamTestCase):
-    """A sleep timer, as sleep.py keeps one: a record, and a waiting process holding a lock
+    """A sleep timer, as Beam keeps one: a record, and a waiting process holding a lock
     on its pidfile (here the test holds it)."""
 
     def timer(self, tv="living", secs=2700):
@@ -298,7 +298,8 @@ class SleepTimer(BeamTestCase):
         waiting = subprocess.Popen(["sleep", "60"])   # the process cancel stops
         self.addCleanup(waiting.wait)
         self.addCleanup(waiting.kill)
-        rec = {"tv": tv, "token": "abc123", "at": time.time() + secs, "via": "process", "pid": waiting.pid}
+        rec = {"tv": tv, "token": "abc123", "at": time.time() + secs, "via": "process", "pid": waiting.pid,
+               "beam": str(self.home.beam_path), "is": {"kind": "lg", "host": self.sim.host}}
         (d / f"{tv}.json").write_text(json.dumps(rec))
         fd = os.open(d / f"{tv}.abc123.pid", os.O_RDWR | os.O_CREAT, 0o600)
         fcntl.flock(fd, fcntl.LOCK_EX)
@@ -331,7 +332,8 @@ class SleepTimer(BeamTestCase):
 
     def test_but_not_when_its_the_timer_turning_it_off(self):
         rec = self.timer()
-        self.ok("tv", "off", env={"BEAM_SLEEP_FIRING": "1"})
+        self.ok("--sleep-timer", "off", "living", "abc123")
+        lg.wait_for(lambda: self.sim.state()["power"] == "off", what="the TV to turn off")
         self.assertTrue(rec.exists())
 
 
@@ -856,8 +858,8 @@ class HandedBack(BeamTestCase):
             with self.subTest(args=args):
                 self.same_both_ways(*args)
 
-    def test_the_sleep_timer_and_the_rest(self):
-        for args in (("off", "--cancel"), ("tv", "off", "--cancel"), ("tv", "foreground"), ("help",), ("nope", "x")):
+    def test_the_rest(self):
+        for args in (("tv", "foreground"), ("help",), ("nope", "x")):
             with self.subTest(args=args):
                 self.same_both_ways(*args)
 

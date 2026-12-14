@@ -135,6 +135,13 @@ type Conversion struct {
 // an encrypted playlist's pieces. Nothing on this computer, and nothing that a proxy can't stop.
 var relayOnly = []string{"-protocol_whitelist", "http,tcp,crypto,data"}
 
+func (c *Conversion) mime() string {
+	if c.MP4 {
+		return "video/mp4"
+	}
+	return "video/x-matroska"
+}
+
 // Args are ffmpeg's arguments for the stream, on its stdout, from `at` seconds into the video.
 func (c *Conversion) Args(at float64, onCPU bool) []string {
 	video, pre := c.Video, c.Pre

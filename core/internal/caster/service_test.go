@@ -66,7 +66,11 @@ type pretend struct {
 }
 
 func (p *pretend) Poll() {}
-func (p *pretend) End()  { fmt.Fprintln(os.Stderr, "the player ended") }
+func (p *pretend) End() {
+	ms, _ := strconv.Atoi(os.Getenv("CASTER_TEST_END")) // how long it takes to
+	time.Sleep(time.Duration(ms) * time.Millisecond)
+	fmt.Fprintln(os.Stderr, "the player ended")
+}
 
 func (p *pretend) Status() status {
 	o := py.NewObject().Set("state", p.state).Set("message", "").Set("index", p.index)

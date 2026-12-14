@@ -49,6 +49,8 @@ type preparer struct {
 	runtime   string // the folder for its files
 	port      int    // the relay's
 	kind      func(tv string) string
+	visit     func(ctx context.Context, link string) *Page
+	resolve   func(ctx context.Context, link string, encoder *Encoder) (*Link, error)
 }
 
 // found is a link looked up.
@@ -58,14 +60,10 @@ type found struct {
 }
 
 // lookUp finds what's at a link, and whether it can be fetched at all. No TV is needed for that,
-// so none is woken for one that can't be. nil when there's nothing to look up.
-func (p *preparer) lookUp(ctx context.Context, it item, cast bool, note func(string)) (*found, error) {
-	if it.Kind != "url" || forApp(it, cast) {
-		return nil, nil
-	}
-	note("Looking up the link…")
-	page := visit(ctx, it.Src)
-	l, err := ResolveLink(ctx, it.Src, p.encoders.Get(ctx))
+// so none is woken for one that can't be.
+func (p *preparer) lookUp(ctx context.Context, link string) (*found, error) {
+	page := p.visit(ctx, link)
+	l, err := p.resolve(ctx, link, p.encoders.Get(ctx))
 	if err != nil {
 		return nil, err
 	}
@@ -84,53 +82,63 @@ func forApp(it item, cast bool) bool {
 	return cast && it.Kind == "url" && !it.noApp && !it.Transcode && youtubeVideo(it.Src) != ""
 }
 
-func (p *preparer) prepare(ctx context.Context, it item, link *found, t *tv, fromStart bool, note func(string)) (*prepared, error) {
-	dir, err := os.MkdirTemp(p.runtime, "item")
-	if err != nil {
-		return nil, err
+// prepare gets it ready for a TV. link is what lookUp found, for a link that isn't for an app.
+func (p *preparer) prepare(ctx context.Context, it item, link *found, t *tv, from int, note func(string)) (*prepared, error) {
+	resume := from
+	if from < 0 {
+		resume = p.resumeAt(it)
 	}
-	var out *prepared
-	defer func() {
-		if out == nil {
-			os.RemoveAll(dir)
-		}
-	}()
 	target := Target{}
 	if t.cast() {
+		if forApp(it, true) {
+			id := youtubeVideo(it.Src)
+			return &prepared{app: id, resume: resume, title: youtubeTitle(id)}, ctx.Err()
+		}
 		target = CastTarget(t.model, p.kind(t.name))
 		if it.hd {
 			target = target.And(Target{MaxHeight: 1080})
 		}
 	}
-	encoder := func() *Encoder { return p.encoders.Get(ctx) }
-	// Where it was stopped, else a YouTube link's own t= (the browser extension sends one)
-	resume := 0
-	if !fromStart {
-		if p.positions.Has(it.Src) {
-			resume = p.positions.Saved(it.Src)
-		} else if it.Kind == "url" {
-			resume = youtube.Start(it.Src)
-		}
-	}
-	var v *prepared
+	return p.prepareFor(ctx, it, link, target, resume, from >= 0, note)
+}
+
+// resumeAt is where a video starts: where it was stopped, else a YouTube link's own t= (the
+// browser extension sends one).
+func (p *preparer) resumeAt(it item) int {
 	switch {
-	case forApp(it, t.cast()):
-		v = &prepared{app: youtubeVideo(it.Src), resume: resume}
-		v.title = youtubeTitle(v.app)
-	case it.Kind == "library":
-		v, err = p.fromLibrary(ctx, it, target, fromStart, resume, dir, encoder, note)
+	case p.positions.Has(it.Src):
+		return p.positions.Saved(it.Src)
 	case it.Kind == "url":
+		return youtube.Start(it.Src)
+	}
+	return 0
+}
+
+// prepareFor gets it ready for what plays it, from `resume` seconds in. A library may know where
+// it was stopped when nothing here does, unless the place was asked for.
+func (p *preparer) prepareFor(ctx context.Context, it item, link *found, target Target, resume int, asked bool, note func(string)) (*prepared, error) {
+	dir, err := os.MkdirTemp(p.runtime, "item")
+	if err != nil {
+		return nil, err
+	}
+	encoder := func() *Encoder { return p.encoders.Get(ctx) }
+	var v *prepared
+	switch it.Kind {
+	case "library":
+		v, err = p.fromLibrary(ctx, it, target, asked, resume, dir, encoder, note)
+	case "url":
 		v = p.link(it, link, target, resume, encoder)
 	default:
 		v, err = p.file(ctx, it, target, resume, dir, encoder, note)
 	}
-	if err == nil && ctx.Err() != nil {
+	if err == nil {
 		err = ctx.Err()
 	}
 	if err != nil {
+		os.RemoveAll(dir)
 		return nil, err
 	}
-	v.dir, out = dir, v
+	v.dir = dir
 	return v, nil
 }
 
@@ -169,7 +177,7 @@ func (p *preparer) link(it item, l *found, target Target, resume int, encoder fu
 // fromLibrary: the TV fetches it from the server itself when it can play the file as it is, and
 // can reach the server. Otherwise ffmpeg converts it as for a link, through the relay, which
 // adds the token: no other program's command line or environment ever holds it.
-func (p *preparer) fromLibrary(ctx context.Context, it item, target Target, fromStart bool, resume int, dir string, encoder func() *Encoder, note func(string)) (*prepared, error) {
+func (p *preparer) fromLibrary(ctx context.Context, it item, target Target, asked bool, resume int, dir string, encoder func() *Encoder, note func(string)) (*prepared, error) {
 	if p.library == nil {
 		return nil, errors.New("this cast can't play from a media library")
 	}
@@ -187,7 +195,7 @@ func (p *preparer) fromLibrary(ctx context.Context, it item, target Target, from
 	if err != nil {
 		return nil, err
 	}
-	if !fromStart && !p.positions.Has(it.Src) {
+	if !asked && !p.positions.Has(it.Src) {
 		resume = int(found.Position) // nothing remembered here: where the server says it was stopped
 	}
 	v := &prepared{title: found.Title, length: found.Duration, resume: resume}
@@ -212,7 +220,7 @@ func (p *preparer) fromLibrary(ctx context.Context, it item, target Target, from
 		return v, nil
 	}
 	// The user gave Beam the library's address; it's the page of its own video
-	v.convert, v.media, v.page = r.Convert, []Media{found.Media}, visit(ctx, found.Media.URL)
+	v.convert, v.media, v.page = r.Convert, []Media{found.Media}, p.visit(ctx, found.Media.URL)
 	return v, nil
 }
 
