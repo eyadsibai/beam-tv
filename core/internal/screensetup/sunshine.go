@@ -23,6 +23,7 @@ import (
 
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/discover"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/netdial"
 )
 
 const (
@@ -174,6 +175,7 @@ func (a *api) client(limit time.Duration) *http.Client {
 		Timeout:       limit,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		Transport: &http.Transport{
+			DialContext:       netdial.Dialer{}.DialContext,
 			DisableKeepAlives: true,
 			TLSClientConfig:   &tls.Config{InsecureSkipVerify: true, VerifyPeerCertificate: a.isSunshine},
 		},
