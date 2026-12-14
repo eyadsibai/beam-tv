@@ -134,7 +134,6 @@ var stillPython = map[string][2]string{
 	"beam screen setup":            {".local/share/beam/screensetup.py", "def setup("},
 	"beam web":                     {".local/bin/beam", `"$SHARE/web.py"`},
 	"beam mcp":                     {".local/bin/beam", `"$SHARE/mcp.py"`},
-	"beam mpris":                   {".local/bin/beam", `"$SHARE/mpris.py"`},
 }
 
 func TestWhatNeedsPython(t *testing.T) {
@@ -150,19 +149,15 @@ func TestWhatNeedsPython(t *testing.T) {
 	}
 }
 
-// uv runs beam mpris alone, so Beam does without it, and a Mac never needs it.
-func TestUVIsForTheMediaKeys(t *testing.T) {
+// Nothing of Beam runs by uv now (beam mpris, the last, is Go's), so it isn't asked about.
+func TestNoUV(t *testing.T) {
 	l := newLab(t, "")
 	l.tools["uv"], l.tools["jq"] = false, false
-	if c := l.check("tools", "uv"); c.Status != Warn || !strings.Contains(c.Detail, "beam mpris") {
+	if c := l.check("tools", "uv"); c != (Check{}) {
 		t.Errorf("%+v", c)
 	}
 	if c := l.check("tools", "jq"); c.Status != Fail || !strings.HasPrefix(c.Detail, "not installed; scenes") {
 		t.Errorf("%+v", c)
-	}
-	l.linux = false
-	if c := l.check("tools", "uv"); c != (Check{}) {
-		t.Errorf("on a Mac: %+v", c)
 	}
 }
 
