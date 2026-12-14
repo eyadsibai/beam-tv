@@ -61,11 +61,13 @@ func (b *beam) sleepOf(ctx context.Context, tv *config.Dict, args []string) int 
 		}
 		length = args[1]
 	}
-	switch tv.Value("kind") {
-	case "dlna":
+	switch kind := sleeptimer.TVOf(tv).Kind; {
+	case kind == "dlna":
 		return b.die(name + " is set up for casting only, so beam can't turn it off")
-	case "chromecast":
+	case kind == "chromecast":
 		return b.die(name + " is a Google Cast device, which beam can't turn off")
+	case !device.Has(kind):
+		return b.die(fmt.Sprintf("TV '%s' has an unknown kind '%s' (lg, samsung, androidtv, chromecast, dlna or cec)", name, kind))
 	}
 	secs, err := sleeptimer.Parse(length)
 	if err != nil {
@@ -195,12 +197,17 @@ func (b *beam) sleepOff(ctx context.Context, name, token string) int {
 		beamlog.LogSafe("sleep", "WARN", "the sleep timer turned nothing off: "+why, "")
 		return 2
 	}
+	is := sleeptimer.TVOf(tv)
 	if plain { // else ReadAsBash has
 		if err := b.export(tv); err != nil {
 			return b.failed(err)
 		}
 	}
-	cfg := device.Config{Name: name, Kind: tv.Value("kind"), Host: tv.Value("host"), Fields: map[string]string{}}
+	// This TV, not the settings' current one: what the driver learns is saved for it
+	os.Setenv("BEAM_TV", name)
+	os.Setenv("BEAM_TV_KIND", is.Kind)
+	os.Setenv("BEAM_TV_HOST", tv.Value("host"))
+	cfg := device.Config{Name: name, Kind: is.Kind, Host: tv.Value("host"), Fields: map[string]string{}}
 	for _, k := range tv.Keys() {
 		cfg.Fields[k] = tv.Value(k)
 	}

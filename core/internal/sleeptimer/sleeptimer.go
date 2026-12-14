@@ -343,15 +343,22 @@ func (h held) startProcess(r *record) error {
 	}
 	cmd := exec.Command(Self[0], append(Self[1:len(Self):len(Self)], Hidden, "wait", r.TV, r.Token)...)
 	cmd.Dir = "/"
-	for _, kv := range os.Environ() { // but what may not be so by then: the TVs, and what beam-core offers
+	for _, kv := range os.Environ() { // but what may not be so by then (the TVs, what beam-core offers), or is this command's own
 		if !strings.HasPrefix(kv, "BEAM_TV") && !strings.HasPrefix(kv, "BEAM_CORE_API_SEEN=") &&
-			!strings.HasPrefix(kv, "BEAM_ERRFILE=") {
+			!strings.HasPrefix(kv, "BEAM_ERRFILE=") && !strings.HasPrefix(kv, "BEAM_NO_CORE=") {
 			cmd.Env = append(cmd.Env, kv)
 		}
 	}
 	cmd.Env = append(cmd.Env, inTimer+"=1")
 	cmd.ExtraFiles = []*os.File{f} // lockFD
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	// Nor does it keep open what this beam's caller left open to it (a lock, a pipe)
+	fds, _ := os.ReadDir("/dev/fd")
+	for _, e := range fds {
+		if fd, err := strconv.Atoi(e.Name()); err == nil && fd > 2 {
+			syscall.CloseOnExec(fd)
+		}
+	}
 	if err := cmd.Start(); err != nil {
 		return err
 	}

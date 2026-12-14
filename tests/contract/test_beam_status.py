@@ -269,6 +269,21 @@ class Sleep(LGTestCase):
         self.assertEqual(self.fire().returncode, 0)
         self.lg.wait_for(self.off, what="the TV to turn off")
 
+    def test_the_current_tv_stays_as_it_was(self):
+        # What the TV's driver learns as it turns it off is this TV's, not the default one's
+        for shell in ("", "WHERE=$(echo x)\n"):
+            with self.subTest(shell=shell):
+                self.tv.reset()
+                conf = (f'{shell}BEAM_TV=bed\nBEAM_TV_bed="lg 192.0.2.77 mac=aa:bb:cc:dd:ee:01"\n'
+                        f'BEAM_TV_living="lg {self.tv.host}"\n')
+                self.write(conf)
+                self.ok("-t", "living", "tv", "off", "--in", "30m", out=re.compile("^living turns off"))
+                self.assertEqual(self.fire().returncode, 0)
+                self.lg.wait_for(self.off, what="the TV to turn off")
+                self.assertIn('BEAM_TV=bed\nBEAM_TV_bed="lg 192.0.2.77 mac=aa:bb:cc:dd:ee:01"\n', self.home.config.read_text())
+                learned = self.home.root / "state" / "beam" / "learned"
+                self.assertNotIn("BEAM_TV_bed", learned.read_text() if learned.exists() else "")
+
     def old(self, via="systemd", **more):
         """living's timer as the Python sleep.py of Beam 0.8.0 left it."""
         d = self.home.root / "run" / "beam-sleep"
@@ -307,6 +322,12 @@ class Sleep(LGTestCase):
         self.ok("tv", "off", "--in", "2s", out=re.compile("^living turns off in 2 s,"))
         self.lg.wait_for(self.off, timeout=30, what="the TV to turn off")
         self.assertEqual(self.sleeping(), (None, None))
+
+    def test_without_systemd_and_beam_no_core_in_the_config(self):
+        self.home.stub("systemd-run", "exit 1")
+        self.config(OTHERS + "BEAM_NO_CORE=1\n")
+        self.ok("tv", "off", "--in", "2s", out=re.compile("^living turns off in 2 s,"))
+        self.lg.wait_for(self.off, timeout=30, what="the TV to turn off")
 
 
 class SleepInAScene(LGTestCase):

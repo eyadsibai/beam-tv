@@ -65,7 +65,7 @@ func token(t *testing.T, home string) string {
 
 func TestSleepTimerWords(t *testing.T) {
 	_, run := sleepHome(t, "BEAM_TV=living\nBEAM_TV_living=\"lg 127.0.0.8\"\nBEAM_TV_desk=\"cec auto\"\n"+
-		"BEAM_TV_box=\"dlna 127.0.0.9\"\nBEAM_TV_kit=\"nest 127.0.0.4\"\n")
+		"BEAM_TV_box=\"dlna 127.0.0.9\"\nBEAM_TV_kit=\"nest 127.0.0.4\"\nBEAM_TV_odd=\"lgg 127.0.0.5\"\n")
 	for _, c := range []struct {
 		args, out, err string // out is a regexp
 		code           int
@@ -80,7 +80,9 @@ func TestSleepTimerWords(t *testing.T) {
 		{"tv off --cancel now", `^$`, "beam: usage: beam tv off --cancel\n", 1},
 		{"-t box off --in 5", `^$`, "beam: box is set up for casting only, so beam can't turn it off\n", 1},
 		{"kit off --in 5", `^$`, "beam: kit is a Google Cast device, which beam can't turn off\n", 1},
-		{"-t den off --in 5", `^$`, "beam: no TV called 'den' (known: living, desk, box, kit)\n", 2},
+		{"odd off --in 5", `^$`, "beam: TV 'odd' has an unknown kind 'lgg' (lg, samsung, androidtv, chromecast, dlna or cec)\n", 1},
+		{"-t odd off --cancel", `^odd has no sleep timer\n$`, "", 0},
+		{"-t den off --in 5", `^$`, "beam: no TV called 'den' (known: living, desk, box, kit, odd)\n", 2},
 	} {
 		code, out, errs := run(strings.Fields(c.args)...)
 		if code != c.code || errs != c.err || !regexp.MustCompile(c.out).MatchString(out) {
@@ -105,6 +107,8 @@ func TestSleepOffOnlyTheTVItWasSetFor(t *testing.T) {
 		{"another kind", "living", "BEAM_TV_living=\"lg 127.0.0.8\"\n", "BEAM_TV_living=\"samsung 127.0.0.8\"\n", "its TV's name is another TV's now"},
 		{"only a shell reads it", "living", "X=$(echo 127.0.0.8)\nBEAM_TV_living=\"lg $X\"\n", "X=$(echo 127.0.0.7)\nBEAM_TV_living=\"lg $X\"\n", "its TV's name is another TV's now"},
 		{"the same", "living", "BEAM_TV_living=\"lg 127.0.0.8\"\n", "BEAM_TV_bed=\"lg 127.0.0.7\"\nBEAM_TV=bed\nBEAM_TV_living=\"lg 127.0.0.8 sonos=arc\"\n", ""},
+		{"no kind is an LG", "living", "BEAM_TV_living=\"mac=aa:bb:cc:dd:ee:ff\"\n", "BEAM_TV_living=\"lg 127.0.0.8" + mac + "\"\n", ""},
+		{"nor now", "living", "BEAM_TV_living=\"lg" + mac + "\"\n", "BEAM_TV_living=\"" + mac[1:] + "\"\n", ""},
 		{"a new address", "living", "BEAM_TV_living=\"lg 127.0.0.6" + mac + "\"\n", "BEAM_TV_living=\"lg 127.0.0.8" + mac + "\"\n", ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {

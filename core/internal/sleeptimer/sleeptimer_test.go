@@ -573,6 +573,7 @@ func TestSameTV(t *testing.T) {
 		{"lg living.local" + mac, "lg 192.0.2.20" + mac, true},
 		{"lg FE80::1", "lg fe80:0::1", true},
 		{"lg", "lg", true},
+		{"", "lg", true}, // as every command takes it
 		// HDMI-CEC: the adapter, and which device on it
 		{"cec auto", "cec", true},
 		{"cec /dev/ttyACM0", "cec /dev/ttyACM1", false},
@@ -610,8 +611,8 @@ func TestCurrent(t *testing.T) {
 // What the timer's beam gets of this one's environment isn't what the TVs were then.
 func TestTheWaitingProcesssEnvironment(t *testing.T) {
 	h := setUp(t, false)
-	h.stub("beam", `echo "$BEAM_TV$BEAM_TV_HOST$BEAM_TV_living$BEAM_CORE_API_SEEN|$KEPT" >> "$HOME/beam-runs"`)
-	for _, k := range []string{"BEAM_TV", "BEAM_TV_HOST", "BEAM_TV_living", "BEAM_CORE_API_SEEN"} {
+	h.stub("beam", `echo "$BEAM_TV$BEAM_TV_HOST$BEAM_TV_living$BEAM_CORE_API_SEEN$BEAM_NO_CORE|$KEPT" >> "$HOME/beam-runs"`)
+	for _, k := range []string{"BEAM_TV", "BEAM_TV_HOST", "BEAM_TV_living", "BEAM_CORE_API_SEEN", "BEAM_NO_CORE"} {
 		t.Setenv(k, "old")
 	}
 	t.Setenv("KEPT", "kept")
@@ -621,6 +622,35 @@ func TestTheWaitingProcesssEnvironment(t *testing.T) {
 		t.Error(got)
 	}
 	until(t, "the process to end", func() bool { reap(); return h.record("living") == nil })
+}
+
+// The process that waits has no file of its caller's open: a lock or a pipe would be held until
+// the timer ends.
+func TestTheWaitingProcessHoldsNoFileOfItsCaller(t *testing.T) {
+	h := setUp(t, false)
+	lock := filepath.Join(h.root, "lock")
+	fd, err := syscall.Open(lock, syscall.O_RDWR|syscall.O_CREAT, 0o600) // (without O_CLOEXEC, as one from a shell)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Flock(fd, syscall.LOCK_EX); err != nil {
+		t.Fatal(err)
+	}
+	r := h.set("living", 3600)
+	syscall.Close(fd)
+	again, err := os.Open(lock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer again.Close()
+	if err := syscall.Flock(int(again.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		t.Error("still held:", err)
+	}
+	if !alive(h.dir(), r) {
+		t.Error("its own lock isn't")
+	}
+	Cancel(context.Background(), "living")
+	until(t, "the process to end", func() bool { reap(); return !running(r.PID) })
 }
 
 // No test can start a timer by chance (Self is beam-core's main's to set), and nothing a timer
