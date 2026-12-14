@@ -345,20 +345,20 @@ class BashBeamLogTests(Sandbox):
         self.assertEqual(list((self.home / "state" / "beam").glob(".err.*")), [])
 
     def test_a_tool_that_never_starts_still_gets_the_line(self):
-        # as when uv can't fetch what the tool needs (offline), or its Python is gone
-        self.config('BEAM_TV=atv\nBEAM_TV_atv="androidtv 127.0.0.9"\n')
-        p = self.home / "bin" / "androidtv"
+        # as when uv is broken, or can't fetch what the tool needs (offline). beam mpris: what beam
+        # still runs by a name on PATH
+        p = self.home / "bin" / "uv"
         p.write_text("#!/nonexistent/python\n")
         p.chmod(0o755)
-        r = self.beam("tv", "youtube", LINK)
+        r = self.beam("mpris", LINK, OSTYPE="linux-gnu")   # (which is for Linux)
         self.assertEqual(r.returncode, 126, r.stderr)
         (line,) = self.lines()
-        self.assertRegex(line, r" beam ERROR \[\d+\] tv youtube: exit 126 in \S+: androidtv: cannot run: ")
+        self.assertRegex(line, r" beam ERROR \[\d+\] mpris: exit 126 in \S+: uv: cannot run: ")
         self.assertNotIn(SECRET, line)
-        p.write_text("#!/bin/sh\necho 'error: Failed to download androidtvremote2' >&2\nexit 1\n")
-        r = self.beam("tv", "volume", "20")
+        p.write_text("#!/bin/sh\necho 'error: Failed to download dbus-fast' >&2\nexit 1\n")
+        r = self.beam("mpris", OSTYPE="linux-gnu")
         self.assertEqual(r.returncode, 1)
-        self.assertIn("] tv volume: exit 1 in ", self.lines()[-1])
+        self.assertIn("] mpris: exit 1 in ", self.lines()[-1])
 
     def test_a_beam_core_that_never_starts_still_gets_the_line(self):
         # An LG TV's command is beam-core's (beam-core tv): one that can't run is said so
@@ -367,30 +367,29 @@ class BashBeamLogTests(Sandbox):
         core.chmod(0o755)
         r = self.beam("tv", "youtube", LINK, BEAM_CORE_BIN=str(core))
         self.assertEqual(r.returncode, 1, r.stderr)
-        self.assertIn(f"beam: an LG, Samsung or HDMI-CEC TV's commands are in beam-core, and {core} can't run on this "
+        self.assertIn(f"beam: an LG, Samsung, Android or HDMI-CEC TV's commands are in beam-core, and {core} can't run on this "
                       "computer; rebuild beam-core: ", r.stderr)
         (line,) = self.lines()
         self.assertRegex(line, r" beam ERROR \[\d+\] tv youtube: exit 1 in \S+: .*can't run on this computer")
         self.assertNotIn(SECRET, line)
 
     def test_a_broken_tool_never_falls_through_to_another_on_path(self):
-        # The stub's interpreter is gone; a decoy androidtv later on PATH must never run instead
-        self.config('BEAM_TV=atv\nBEAM_TV_atv="androidtv 127.0.0.9"\n')
+        # The stub's interpreter is gone; a decoy uv later on PATH must never run instead
         decoy_dir, marker = self.home / "decoy", self.home / "decoy-ran"
         decoy_dir.mkdir()
-        decoy = decoy_dir / "androidtv"
+        decoy = decoy_dir / "uv"
         decoy.write_text(f"#!/bin/sh\n: > {marker}\n")
         decoy.chmod(0o755)
-        broken = self.home / "bin" / "androidtv"
+        broken = self.home / "bin" / "uv"
         broken.write_text("#!/nonexistent/python\n")
         broken.chmod(0o755)
         path = f"{self.home / 'bin'}{os.pathsep}{decoy_dir}{os.pathsep}{self.env['PATH']}"
-        r = self.beam("tv", "volume", "20", PATH=path)
+        r = self.beam("mpris", PATH=path, OSTYPE="linux-gnu")
         self.assertEqual(r.returncode, 126, r.stderr)
-        self.assertFalse(marker.exists(), "another androidtv on PATH ran")
-        self.assertRegex(self.lines()[-1], r" beam ERROR \[\d+\] tv volume: exit 126 in \S+: androidtv: cannot run: ")
+        self.assertFalse(marker.exists(), "another uv on PATH ran")
+        self.assertRegex(self.lines()[-1], r" beam ERROR \[\d+\] mpris: exit 126 in \S+: uv: cannot run: ")
         broken.unlink()   # with none before it, the decoy is the one run
-        self.assertEqual(self.beam("tv", "volume", "20", PATH=path).returncode, 0)
+        self.assertEqual(self.beam("mpris", PATH=path, OSTYPE="linux-gnu").returncode, 0)
         self.assertTrue(marker.exists())
 
     def wait_for(self, path):

@@ -517,7 +517,7 @@ def install_hint():
 
 
 def app_ids(out):
-    """The ids in `beam tv apps --json` or `androidtv apps --json` output (stderr may be mixed in)."""
+    """The ids in `beam tv apps --json` output (stderr may be mixed in)."""
     for line in reversed(out.splitlines()):
         if line.startswith("["):
             try:
@@ -533,13 +533,12 @@ def check_moonlight(st, tv):
     if kind == "lg":
         install = ("install it from the Homebrew Channel (https://repo.webosbrew.org/apps/com.limelight.webos/), "
                    "or with webOS Dev Manager: beam devmode gui")
-        argv = ["beam", "tv", "apps", "--json"]
     else:
         install = "install Moonlight Game Streaming from Google Play on the TV"
         if not tvcommon.flag_on(tv.get("adb")):
             return st.add(WARN, title, "Beam can't see the TV's apps without its network debugging",
                           f"{install}; to let Beam check (and open it straight into the stream): beam -t {name} tv adb setup")
-        argv = ["androidtv", "apps", "--json"]
+    argv = ["beam", "tv", "apps", "--json"]
     if not doctor.which(argv[0]):
         return st.add(SKIP, title, f"{argv[0]} isn't installed, so Beam can't ask the TV", install)
     rc, out = doctor.run(argv, timeout=30, env={"BEAM_TV": name})

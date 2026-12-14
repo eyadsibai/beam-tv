@@ -415,25 +415,44 @@ func TestTVCommandWithNoTVSetUp(t *testing.T) {
 }
 
 // beam-core tv <command>: on and off are beam's own, the rest the tool's (lgtv's, samsungtv's,
-// cectv's), and help with none.
+// androidtv's, cectv's), and help with none.
 func TestHalfOp(t *testing.T) {
-	for _, kind := range []string{"lg", "samsung"} {
-		for _, c := range []struct {
-			args []string
-			want op
-		}{
-			{[]string{"on"}, opOn},
-			{[]string{"off"}, opOff},
-			{[]string{"--help"}, opTVHelp},
-			{nil, opTVHelp},
-			{[]string{"vol", "5"}, opVol},
-			{[]string{"status"}, opTVStatus},
-			{[]string{"off", "--in", "5"}, opTVUnknown},
-			{[]string{"frob"}, opTVUnknown},
-		} {
-			if got, _ := halfOp(kind, c.args); got != c.want {
-				t.Errorf("halfOp(%s, %q) = %v, want %v", kind, c.args, got, c.want)
-			}
+	for _, c := range []struct {
+		kind string
+		args []string
+		want op
+	}{
+		{"samsung", []string{"on"}, opOn},
+		{"samsung", []string{"off"}, opOff},
+		{"samsung", []string{"--help"}, opTVHelp},
+		{"samsung", nil, opTVHelp},
+		{"samsung", []string{"vol", "5"}, opVol},
+		{"samsung", []string{"status"}, opTVStatus},
+		{"samsung", []string{"off", "--in", "5"}, opTVUnknown},
+		{"samsung", []string{"frob"}, opTVUnknown},
+		{"lg", []string{"on"}, opOn},
+		{"lg", []string{"off"}, opOff},
+		{"lg", []string{"--help"}, opTVHelp},
+		{"lg", nil, opTVHelp},
+		{"lg", []string{"vol", "5"}, opVol},
+		{"lg", []string{"status"}, opTVStatus},
+		{"lg", []string{"off", "--in", "5"}, opTVUnknown},
+		{"lg", []string{"frob"}, opTVUnknown},
+		{"androidtv", []string{"on"}, opOn},
+		{"androidtv", []string{"off"}, opOff},
+		{"androidtv", []string{"--help"}, opToolHelp},
+		{"androidtv", nil, opToolHelp},
+		{"androidtv", []string{"vol", "5"}, opVol},
+		{"androidtv", []string{"status"}, opToolStatus},
+		{"androidtv", []string{"adb", "setup"}, opToolCommand},
+		{"androidtv", []string{"moonlight"}, opToolCommand},
+		{"androidtv", []string{"pipe"}, opPipe},
+		{"androidtv", []string{"off", "--in", "5"}, opTVUnknown},
+		{"androidtv", []string{"devmode"}, opTVUnknown},
+		{"androidtv", []string{"frob"}, opTVUnknown},
+	} {
+		if got, _ := halfOp(c.kind, c.args); got != c.want {
+			t.Errorf("halfOp(%q, %q) = %v, want %v", c.kind, c.args, got, c.want)
 		}
 	}
 	// find is the bash beam's on a Samsung TV (it runs beam discover), so never sent here
@@ -443,10 +462,10 @@ func TestHalfOp(t *testing.T) {
 }
 
 // beam-core tv goes by the kind of the TV the bash beam names in BEAM_TV: in its kind's
-// voice for an LG, Samsung or HDMI-CEC TV, and refused for the rest.
+// voice for an LG, Samsung, Android or HDMI-CEC TV, and refused for the rest.
 func TestHalfByKind(t *testing.T) {
 	sandbox(t, "BEAM_TV=sam\nBEAM_TV_sam=\"samsung 127.0.0.5\"\nBEAM_TV_living=\"lg 127.0.0.8\"\n"+
-		"BEAM_TV_box=\"androidtv 127.0.0.4\"\n")
+		"BEAM_TV_box=\"dlna 127.0.0.4\"\nBEAM_TV_lounge=\"androidtv 127.0.0.9\"\n")
 	for _, c := range []struct {
 		tv   string
 		args []string
@@ -463,7 +482,11 @@ func TestHalfByKind(t *testing.T) {
 		{"living", []string{"host"}, 0, "127.0.0.8\n", ""},
 		{"living", nil, 0, tvHelpText, ""},
 		{"living", []string{"frob"}, 1, "", "lgtv: unknown command 'frob'; see: beam tv --help\n"},
-		{"box", []string{"status"}, 2, "", "beam: box is a androidtv TV; beam-core tv has LG, Samsung and HDMI-CEC TVs only\n"},
+		{"box", []string{"status"}, 2, "", "beam: box is a dlna TV; beam-core tv has LG, Samsung, Android and HDMI-CEC TVs only\n"},
+		{"lounge", []string{"host"}, 0, "127.0.0.9\n", ""},
+		{"lounge", nil, 0, androidtvHelp + "\n", ""},
+		{"lounge", []string{"notify", "hi"}, 2, "", "beam: the lounge (androidtv) can't show a message\n"},
+		{"lounge", []string{"frob"}, 1, "", "androidtv: unknown command 'frob'; see: beam tv --help\n"},
 	} {
 		t.Setenv("BEAM_TV", c.tv)
 		var stdout, stderr bytes.Buffer

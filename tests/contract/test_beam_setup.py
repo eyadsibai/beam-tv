@@ -6,7 +6,7 @@ the LG simulator there for the TV that has to be paired. What it asks is answere
 (on_a_terminal.py); without one it takes the answer that asks least of people, and never waits.
 The menu and the bar run it in a terminal, and people run it from scripts with an address.
 
-Pairing a Samsung or an Android TV is its tool's (test_beam_samsung.py, test_beam_androidtv.py,
+Pairing a Samsung or an Android TV is beam-core's (test_beam_samsung.py, test_beam_androidtv.py,
 and the emulator tests), and HDMI-CEC's offer is in test_beam_cec.py.
 """
 import functools
@@ -329,15 +329,6 @@ class AndroidTV(SetupTestCase):
     ADB = "also turn on network debugging (ADB) on Attic TV? Optional: it adds screenshots, the installed apps, " \
           "what's playing and seeking [y/N] "
 
-    def setUp(self):
-        super().setUp()
-        atv.python_androidtv()
-        uv = self.home.bin / "uv"
-        uv.unlink()
-        uv.symlink_to(shutil.which("uv"))
-        self.home.stub("androidtv", f'exec "{atv.ANDROIDTV}" "$@"')
-        self.home.env.update(lg_harness.uv_dirs(), UV_OFFLINE="1")
-
     def tv(self):
         argv = [atv.sim_binary(), "--host", self.IP, "--api-port", "6466", "--pair-port", "6467", "--control-port", "6470"]
         return {"ip": self.IP, "mdns": cast_answer(uid="f" * 32, name="Attic TV", model="BRAVIA 4K"),
@@ -376,8 +367,8 @@ class AndroidTV(SetupTestCase):
         self.assertIn("skipped; any time later: beam -t attic tv adb setup\n", p.stdout)
         self.assertEqual(self.conf(), self.LINE + "BEAM_TV=attic\n")
 
-    # Not Ctrl-C: today's androidtv goes on waiting for the code's Enter after it
-    ENDS = {"the end of input": ("\x04", 1), "SIGTERM": ({"signal": 15}, 143), "a closed terminal": ({"signal": 1}, 129)}
+    ENDS = {"the end of input": ("\x04", 1), "Ctrl-C": ("\x03", 130),
+            "SIGTERM": ({"signal": 15}, 143), "a closed terminal": ({"signal": 1}, 129)}
 
     def test_one_set_up_before_is_kept_however_it_ends(self):
         old = f'BEAM_TV=box\nBEAM_TV_attic="androidtv {self.IP} mac=02:00:00:00:00:09 speaker=den"\n' \
@@ -390,8 +381,13 @@ class AndroidTV(SetupTestCase):
 
     def test_today_a_signal_leaves_a_new_one_half_set_up(self):
         # A fault of the bash beam's, which part A4 puts right: the TV isn't paired, and it's the current one
-        p = self.setup(devices=[self.tv()], answers=[self.NAME, ["code: ", {"signal": 15}]])
-        self.assertEqual((p.returncode, self.conf()), (143, f"BEAM_TV_attic='androidtv {self.IP}'\nBEAM_TV=attic\n"), p.stdout)
+        for name in ("Ctrl-C", "SIGTERM"):
+            end, code = self.ENDS[name]
+            with self.subTest(end=name):
+                self.write("")
+                p = self.setup(devices=[self.tv()], answers=[self.NAME, ["code: ", end]])
+                self.assertEqual((p.returncode, self.conf()),
+                                 (code, f"BEAM_TV_attic='androidtv {self.IP}'\nBEAM_TV=attic\n"), p.stdout)
 
 
 class Firewall(SetupTestCase):

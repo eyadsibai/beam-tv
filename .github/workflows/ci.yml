@@ -88,7 +88,7 @@ jobs:
         run: uvx --from "shellcheck-py==${{ steps.tools.outputs.shellcheck_py }}" shellcheck .local/bin/beam .local/bin/dlna .local/bin/tv-screen scripts/tv-emulator tests/e2e/run scripts/distro-check install.sh packaging/aur/install-files.sh .local/share/bash-completion/completions/beam tests/stubs/beam-core .github/ci-plan.sh .github/apt-install.sh
 
       - name: Ruff
-        run: uvx "ruff==${{ steps.tools.outputs.ruff }}" check .local/bin/androidtv .local/bin/cast .local/share/beam/ tests/ .github/test-shards.py
+        run: uvx "ruff==${{ steps.tools.outputs.ruff }}" check .local/bin/cast .local/share/beam/ tests/ .github/test-shards.py
 
       # Each uv script's lock (FILE.lock) still resolves from its header: after changing a
       # header, run uv lock --script FILE. tests/test_locks.py checks the same offline.
@@ -111,15 +111,15 @@ jobs:
           home=$(mktemp -d)
           mkdir -p "$home/.config/omarchy/themes"  # an Omarchy home: install.sh adds the menu there
           HOME=$home ./install.sh
-          test -L "$home/.local/bin/androidtv"
+          test -L "$home/.local/bin/cast"
           test -L "$home/.local/share/beam/tvcommon.py"
-          # gone: an LG, Samsung or HDMI-CEC TV's commands are beam-core's (beam tv)
-          for t in lgtv samsungtv cectv; do test ! -e "$home/.local/bin/$t" || exit 1; done
+          # gone: an LG, Samsung, Android or HDMI-CEC TV's commands are beam-core's (beam tv)
+          for t in lgtv samsungtv androidtv cectv; do test ! -e "$home/.local/bin/$t" || exit 1; done
           test -x .local/bin/beam-core  # built, so dlna runs the Go one
           # uv reads a script's lock beside the path it runs: the locks are linked next to the scripts
-          test -L "$home/.local/bin/androidtv.lock"
+          test -L "$home/.local/share/beam/chromecast.py.lock"
           test -L "$home/.local/share/beam/mpris.py.lock"
-          test -L "$home/.local/share/bash-completion/completions/androidtv"
+          test -L "$home/.local/share/bash-completion/completions/cast"
           test -L "$home/.config/fish/completions/beam.fish"
           # The plugin is a copy (omarchy plugin validate refuses symlinks), with the menu block
           plugin="$home/.config/omarchy/plugins/eyad.beam"
@@ -140,7 +140,7 @@ jobs:
   # The unit tests (tests/, with the contract tests against the Python tools in tests/contract),
   # in shards by test module: .github/test-shards.py splits them, and the checks job above
   # fails if a module is in no shard or two. Strict: a port the contract tests need being
-  # taken, or uv missing for androidtv, fails instead of skipping.
+  # taken, or uv missing for chromecast.py, fails instead of skipping.
   unit:
     name: unit (linux ${{ matrix.shard }}/4)
     needs: plan
@@ -177,9 +177,9 @@ jobs:
           .github/apt-install.sh fish zsh  # so the completion tests cover them too
           # tests/test_no_discovery.py runs tools in a network and mount namespace (unshare)
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          # The contract tests run androidtv and chromecast.py with uv offline: their libraries
-          # go in the cache first
-          for s in .local/bin/androidtv .local/share/beam/chromecast.py; do uv sync -q --script "$s"; done
+          # The Cast contract tests run chromecast.py with uv offline: its libraries go in the
+          # cache first
+          uv sync -q --script .local/share/beam/chromecast.py
           python3 -B .github/test-shards.py run unit-linux job:${{ strategy.job-index }}/${{ strategy.job-total }} -v
 
   # The contract tests against beam-core, strict, beside the unit shards
@@ -210,7 +210,7 @@ jobs:
       - name: User namespaces and the uv scripts' libraries
         run: |
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          for s in .local/bin/androidtv .local/share/beam/chromecast.py; do uv sync -q --script "$s"; done
+          uv sync -q --script .local/share/beam/chromecast.py
 
       - name: Contract tests against beam-core
         run: BEAM_CONTRACT_STRICT=1 BEAM_IMPL=go BEAM_CORE=$PWD/.local/bin/beam-core python3 -B -m unittest discover -s tests/contract -v
@@ -264,10 +264,10 @@ jobs:
           go-version-file: core/go.mod
           cache: false
 
-      # androidtv and chromecast.py run through uv: their libraries go in the cache once,
-      # before the two runs
+      # chromecast.py runs through uv: its libraries go in the cache once, before the
+      # two runs
       - name: The uv scripts' libraries
-        run: for s in .local/bin/androidtv .local/share/beam/chromecast.py; do uv sync -q --script "$s"; done
+        run: uv sync -q --script .local/share/beam/chromecast.py
 
       # test_beam_discover.py puts its devices on a network of its own (unshare)
       - name: User namespaces

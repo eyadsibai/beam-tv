@@ -109,7 +109,7 @@ func film(secs int) adbSays {
 func TestSeek(t *testing.T) {
 	a := withAdb(t, nil)
 	const ff, rew = "cmd media_session dispatch fast-forward", "cmd media_session dispatch rewind"
-	tv := &adbTV{"127.0.0.9", 5555, adbTimeout}
+	tv := &adbTV{"127.0.0.9", 5555, adbTimeout, ""}
 	seek := func(target int, says map[string][]adbSays) (int, error) {
 		a.set(says)
 		return tv.seek(bg, target)

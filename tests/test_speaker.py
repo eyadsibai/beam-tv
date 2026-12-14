@@ -25,8 +25,8 @@ os.environ["XDG_STATE_HOME"] = os.path.join(_SANDBOX, "state")
 
 import tvcommon  # noqa: E402
 os.environ["BEAM_NO_DISCOVERY"] = "1"  # nothing here, or run from here, looks for devices on the LAN
-# The bash beam runs beam-core tv for an LG or Samsung TV: here, a stand-in that runs the
-# lgtv or samsungtv stub on PATH
+# The bash beam runs beam-core tv for an LG, Samsung or Android TV: here, a stand-in that runs
+# the lgtv, samsungtv or androidtv stub on PATH
 STUB_CORE = str(pathlib.Path(__file__).resolve().parent / "stubs" / "beam-core")
 
 
@@ -254,6 +254,12 @@ class BeamSpeakerTests(unittest.TestCase):
         self.assertEqual(r.returncode, 1, r.stderr)
         self.assertRegex(r.stderr, r"beam: the searches of the network need a newer beam-core "
                                    r"\(\S+ offers 1, they need 6\); rebuild beam-core: ")
+        self.assertEqual((self.conf.read_text(), self.calls()), (before, []))
+        self.env["STUB_CORE_API"] = "6"   # it searches, but has no Android TVs yet
+        r = self.setup_with([{"ip": "192.0.2.60", "kind": "androidtv", "name": "Bravia"}], "192.0.2.60")
+        self.assertEqual(r.returncode, 1, r.stderr)
+        self.assertRegex(r.stderr, r"beam: an LG, Samsung, Android or HDMI-CEC TV's commands need a newer beam-core "
+                                   r"\(\S+ offers 6, they need 7\); rebuild beam-core: ")
         self.assertEqual((self.conf.read_text(), self.calls()), (before, []))
 
     def test_a_tv_of_another_kind_than_the_current_one(self):

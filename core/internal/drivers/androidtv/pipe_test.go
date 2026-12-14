@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"math"
 	"os"
@@ -209,6 +210,21 @@ func TestPipePad(t *testing.T) {
 	}
 }
 
+// A click ends the movement before it: what was left of a swipe isn't added to the next.
+func TestPipeClickEndsAMove(t *testing.T) {
+	sim, d := aTV(t, nil)
+	p := pipeTo(t, d)
+	most := fmt.Sprintf("move %g 0", dpadStep*0.7) // two of them are an arrow
+	p.send(most, "click", most, "click")
+	eventually(t, "the clicks", func() bool { return len(pressed(sim)) >= 2 })
+	p.send("key UP") // (after anything the clicks had waiting)
+	ok := codes(t, "DPAD_CENTER", "DPAD_CENTER", "DPAD_UP")
+	eventually(t, "the key after them", func() bool { k := pressed(sim); return len(k) > 0 && k[len(k)-1] == ok[2] })
+	if got := pressed(sim); !reflect.DeepEqual(got, ok) {
+		t.Errorf("pressed %v, not %v", got, ok)
+	}
+}
+
 // logged is beam's log (a new one for each aTV).
 func logged() string {
 	b, _ := os.ReadFile(filepath.Join(config.StateDir(), "beam.log"))
@@ -341,7 +357,7 @@ func TestPipeWithNoAdbAnswer(t *testing.T) {
 	p.send("key up", "seek 5")
 	eventually(t, "the key", func() bool { return len(pressed(sim)) == 1 })
 	eventually(t, "why there's no playbar", func() bool {
-		return p.errs.String() == "androidtv pipe: network debugging is set up but adb can't reach the TV; no playbar (see: androidtv adb status)\n"
+		return p.errs.String() == "androidtv pipe: network debugging is set up but adb can't reach the TV; no playbar (see: beam -t living tv adb status)\n"
 	})
 	p.in.Close()
 	if err := p.ends(); err != nil || strings.Contains(p.out.String(), "playing") {
@@ -414,7 +430,7 @@ func TestPlayWatchPausedAndFailing(t *testing.T) {
 // watching is a playWatch on its own, over the stand-in adb.
 func watching() (w *playWatch, out, errs *text) {
 	out, errs = new(text), new(text)
-	return &playWatch{p: &pipe{s: &session{d: &Driver{stderr: errs}}, out: out}, t: &adbTV{"127.0.0.9", 5555, adbTimeout}}, out, errs
+	return &playWatch{p: &pipe{s: &session{d: &Driver{stderr: errs}}, out: out}, t: &adbTV{"127.0.0.9", 5555, adbTimeout, ""}}, out, errs
 }
 
 func TestPlayWatchAndSeeks(t *testing.T) {
