@@ -603,25 +603,6 @@ class NoSecretReachesTheLog(Sandbox):
         self.assertIn('cast "…" failed: mac the MAC', text)
         self.assertNotIn(SECRET, text)
 
-    def test_mcp(self):
-        """An AI app asks for a file that isn't there and a search that fails: neither reaches
-        the log. (Not a link: casting one would start the cast service.)"""
-        self.config('BEAM_TV_living="lg 127.0.0.1"\n')
-        msgs = [{"jsonrpc": "2.0", "id": 1, "method": "initialize",
-                 "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t", "version": "1"}}},
-                {"jsonrpc": "2.0", "method": "notifications/initialized"},
-                {"jsonrpc": "2.0", "id": 2, "method": "tools/call",
-                 "params": {"name": "cast", "arguments": {"source": f"/home/u/{SECRET}/film.mkv"}}},
-                {"jsonrpc": "2.0", "id": 4, "method": "tools/call",
-                 "params": {"name": "youtube_search", "arguments": {"query": f"cats {SECRET}"}}}]
-        self.stub("yt-dlp", "import sys; d = sys.stdin.read(); sys.stderr.write('ERROR: ' + d + '\\n'); sys.exit(1)\n")
-        r = self.beam("mcp", input="".join(json.dumps(m) + "\n" for m in msgs), BEAM_DEBUG="1")
-        self.assertEqual(r.returncode, 0, r.stderr)
-        text = self.log.read_text()
-        self.assertIn("mcp: exit 0", text)
-        self.assertNotIn(SECRET, text)
-        self.assertNotIn("dQw4w9WgXcQ", text)
-
     def test_mpris_logs_a_commands_verb(self):
         import mpris
         with mock.patch("sys.stderr"):
@@ -1497,11 +1478,6 @@ class BashDebugAndLines(Sandbox):
         self.beam("status")
         self.assertEqual(list((self.home / "state" / "beam").glob(".err.*")), [])
         self.assertNotIn("ERROR", "\n".join(self.lines()))
-
-    def test_mcp_writes_its_own_line_after_beam_becomes_it(self):
-        r = self.beam("mcp", input="")
-        self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertRegex(self.log.read_text(), r" beam INFO \[\d+\] mcp: exit 0 in \d+\.\d\ds\n")
 
 
 if __name__ == "__main__":

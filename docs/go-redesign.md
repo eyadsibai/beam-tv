@@ -328,6 +328,18 @@ Removed at once, not kept as aliases (decided: Beam is early, few users depend o
   - `--cancel`, `beam off` and `beam forget` also stop a timer that's between two tries at turning the TV off, where it tried on;
   - a timer set by 0.8.0 is shown and can be cancelled. Where systemd has it, what it would run is gone: the first `beam status` sets it again, for the same time, if a TV has exactly its name. One that nothing asked about until its time turns nothing off. Without systemd its process still waits, and turns off the TV of exactly that name.
 
+- The MCP server (phase 8, #103, part B3): `beam mcp` runs in Go, in `internal/mcp`, and `mcp.py` is gone. It still runs `beam` as a separate program for every tool. What it says of its tools, and what it checks their arguments against, is one file, `internal/mcp/mcp.json`. It's Go's with `BEAM_NO_CORE=1` too, and reads no settings, so it starts with ones that are broken. `beam-core`'s number is 12.
+
+  On purpose, not as before:
+  - text to type goes to `beam` on stdin, where `mcp.py` put it in the command's line, which any program on the computer can read;
+  - a server that runs on while Beam is updated asks the new `beam-core` what it offers, where it passed on the old one's answer and every tool failed until the app was started again;
+  - an id that has just been answered can be used again at once, where a quick app could be told it's still in use;
+  - a command that left its output open in something it started is answered for once it ends, where the tool failed at its time limit;
+  - a YouTube id with a line break after it is refused;
+  - `NaN` and `Infinity`, which aren't JSON, are a parse error;
+  - Ctrl-C ends it as a signal ends any command, where it exited 0;
+  - the options that the bash `beam` gave `mcp.py` (`--beam`, `--tv`, `--sonos`, never in its help) are gone: `beam -t bedroom mcp`.
+
 Each step is a PR. Main keeps working throughout, because the Python `beam` handles whatever Go doesn't do yet.
 
 ## The caster in Go

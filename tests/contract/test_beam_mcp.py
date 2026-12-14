@@ -19,7 +19,7 @@ import unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import harness  # noqa: E402  (it sets BEAM_NO_DISCOVERY for every tool)
-from beam_harness import GO, BeamTestCase, LGTestCase  # noqa: E402
+from beam_harness import BeamTestCase, LGTestCase  # noqa: E402
 
 MAX_CALLS = 4        # tool calls at once
 MAX_LINE = 1 << 20   # bytes in a message
@@ -27,9 +27,10 @@ WORDS = harness.ROOT / "core" / "internal" / "mcp" / "mcp.json"   # what the ser
 
 
 def typed(text, *options):
-    """The command that types text. mcp.py put the text in it, which any program on the computer
-    can read: it may be a password."""
-    return ["tv", "type", *options, "--stdin", "<stdin>", text + "\n"] if GO else ["tv", "type", *options, text]
+    """The command that types text: not with the text in it, as any program on the computer can
+    read a command, and it may be a password."""
+    return ["tv", "type", *options, "--stdin", "<stdin>", text + "\n"]
+
 
 MODERN_META = {"io.modelcontextprotocol/protocolVersion": "2026-07-28",
                "io.modelcontextprotocol/clientInfo": {"name": "test", "version": "1"},
@@ -667,7 +668,8 @@ class Tools(McpTestCase):
         env = self.environment()
         self.assertEqual(env["PATH"], f"{self.home.env['PATH']}{os.pathsep}{self.home.beam_path.parent}")
         self.assertEqual(env["HOME"], str(self.root))
-        for var in ("BEAM_SCRIPT", "BEAM_CORE_DECLINED", "BEAM_ERRFILE", "BEAM_LOG_CMD", "BEAM_LOG_START"):
+        for var in ("BEAM_SCRIPT", "BEAM_CORE_DECLINED", "BEAM_ERRFILE", "BEAM_LOG_CMD", "BEAM_LOG_START",
+                    "BEAM_CORE_API_SEEN"):   # each run asks: the server may outlive an update of beam-core
             self.assertNotIn(var, env)
 
     def test_a_long_answer_is_cut_short(self):
