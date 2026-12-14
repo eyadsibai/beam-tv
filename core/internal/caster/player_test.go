@@ -707,6 +707,21 @@ func TestAJumpToTheStartOnACastDevice(t *testing.T) {
 	k.told(tv, "load", "seek 0")
 }
 
+// A jump the TV refuses leaves the video where it was, and that's where it goes on from.
+func TestARefusedJump(t *testing.T) {
+	k := newTable(t)
+	a := k.film("a.mp4")
+	tv := k.plays(on("192.0.2.1"), a)
+	tv.at, tv.length = 100, 600
+	k.after(time.Second)
+	tv.noSeeks = 1
+	k.do("seek", nil, "200")
+	k.do("stop", nil)
+	if at := k.positions.Saved(a); at != 100 {
+		t.Error("it goes on from", at)
+	}
+}
+
 // Got ready again for another way of playing it, a video goes on from where it was to be.
 func TestAJumpIsKeptWhenItsGotReadyAgain(t *testing.T) {
 	k := newTable(t)

@@ -751,9 +751,10 @@ func (p *queuePlayer) seek(where string) error {
 	case p.state == "starting": // once it plays: before that a TV takes no seek
 		p.at = to
 		p.pending, p.jumps = p.at, true
-	default:
-		p.at = to
-		p.tv.screen.seek(p.at)
+	default: // where it is, until the TV has taken the jump
+		if p.tv.screen.seek(to) {
+			p.at = to
+		}
 		p.graceEnd = p.now().Add(graceSeek)
 	}
 	return nil
