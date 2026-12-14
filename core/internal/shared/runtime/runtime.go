@@ -75,24 +75,24 @@ func usable(path string) (os.FileInfo, error) {
 // tvcommon.runtime_dir("<name>") is. Without XDG_RUNTIME_DIR (always on macOS; ssh and
 // cron on Linux) it's under this user's own temp folder on macOS, and under
 // /tmp/<name>-<uid> elsewhere, checked so that another user can't have made it first.
-func Dir(name string) (string, error) { return dir(name, PrivateDir) }
+func Dir(name string) (string, error) { return dir(name, PrivateDir, canWrite) }
 
-// Find is Dir for who only looks: it makes nothing, and is "" when the folder isn't there.
+// Find is Dir for who only looks: it writes nothing, and is "" when the folder isn't there.
 func Find(name string) (string, error) {
 	path, err := dir(name, func(path string) (string, error) {
 		_, err := usable(path)
 		return path, err
-	})
+	}, mayWrite)
 	if errors.Is(err, os.ErrNotExist) {
 		return "", nil
 	}
 	return path, err
 }
 
-func dir(name string, private func(path string) (string, error)) (string, error) {
+func dir(name string, private func(path string) (string, error), writable func(dir string) bool) (string, error) {
 	base := os.Getenv("XDG_RUNTIME_DIR")
 	if base == "" && goruntime.GOOS == "darwin" {
-		if tmp := tempDir(); tmp != "" {
+		if tmp := tempDir(writable); tmp != "" {
 			if st, err := os.Stat(tmp); err == nil && ownedBy(st, os.Getuid()) && st.Mode().Perm()&0o022 == 0 {
 				base = tmp
 			}
@@ -123,7 +123,7 @@ func ownedBy(st os.FileInfo, uid int) bool {
 // tempDir is Python's tempfile.gettempdir(): the first of $TMPDIR, $TEMP, $TMP, /tmp,
 // /var/tmp, /usr/tmp and the working folder that this user can make a file in, made
 // absolute; "" when there's none.
-func tempDir() string {
+func tempDir(writable func(dir string) bool) string {
 	var dirs []string
 	for _, env := range []string{"TMPDIR", "TEMP", "TMP"} {
 		if d := os.Getenv(env); d != "" {
@@ -138,15 +138,28 @@ func tempDir() string {
 		if abs, err := filepath.Abs(d); err == nil {
 			d = abs
 		}
-		f, err := os.CreateTemp(d, ".beam-probe-")
-		if err != nil {
-			continue
+		if writable(d) {
+			return d
 		}
-		f.Close()
-		os.Remove(f.Name())
-		return d
 	}
 	return ""
+}
+
+// canWrite makes a file in dir, as Python does to be sure, and removes it.
+func canWrite(dir string) bool {
+	f, err := os.CreateTemp(dir, ".beam-probe-")
+	if err != nil {
+		return false
+	}
+	f.Close()
+	os.Remove(f.Name())
+	return true
+}
+
+// mayWrite goes by dir's permissions alone, and writes nothing.
+func mayWrite(dir string) bool {
+	st, err := os.Stat(dir)
+	return err == nil && st.IsDir() && syscall.Access(dir, 2|1) == nil // W_OK|X_OK
 }
 
 // ErrBusy is a lock another process (or another open of the file) held for longer than

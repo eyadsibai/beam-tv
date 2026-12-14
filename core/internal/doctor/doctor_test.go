@@ -108,6 +108,11 @@ func TestPython(t *testing.T) {
 			t.Errorf("%q, %v: %+v", c.out, c.err, got)
 		}
 	}
+	l.run = func(context.Context, string, ...string) (string, error) { return "", context.DeadlineExceeded }
+	if got := l.check("tools", "python"); got.Status != Fail || got.Detail != "python3 didn't answer; "+needPython ||
+		strings.Contains(got.Fix, "install") {
+		t.Errorf("one that hangs: %+v", got)
+	}
 	l.tools["python3"] = false
 	l.run = func(context.Context, string, ...string) (string, error) {
 		t.Error("ran a Python that isn't there")
@@ -115,6 +120,33 @@ func TestPython(t *testing.T) {
 	}
 	if got := l.check("tools", "python"); got.Status != Fail || got.Detail != "not installed; "+needPython {
 		t.Errorf("%+v", got)
+	}
+}
+
+// stillPython is where each thing in needPython runs Python, from the top of the checkout: a
+// port that takes it away fails here until it's out of the list.
+var stillPython = map[string][2]string{
+	"casting":                      {".local/bin/cast", "#!/usr/bin/env python3"},
+	"a casting-only TV's commands": {".local/bin/beam", `"${SETTINGS[@]}" env`},
+	"scenes":                       {".local/bin/beam", `"$PYTHON" -c 'import shlex`},
+	"beam apps":                    {".local/bin/beam", `"$SHARE/tvapps.py" apps`},
+	"beam videos":                  {".local/bin/beam", `"$PYTHON" -I -B - "$HOME"`},
+	"beam screen setup":            {".local/share/beam/screensetup.py", "def setup("},
+	"beam web":                     {".local/bin/beam", `"$SHARE/web.py"`},
+	"beam mcp":                     {".local/bin/beam", `"$SHARE/mcp.py"`},
+	"beam mpris":                   {".local/bin/beam", `"$SHARE/mpris.py"`},
+}
+
+func TestWhatNeedsPython(t *testing.T) {
+	listed := strings.Split(strings.ReplaceAll(strings.TrimSuffix(needPython, " need it"), " and ", ", "), ", ")
+	for _, what := range listed {
+		where, ok := stillPython[what]
+		if text, err := os.ReadFile("../../../" + where[0]); !ok || err != nil || !strings.Contains(string(text), where[1]) {
+			t.Errorf("%s: no Python for it in %q (%v)", what, where, err)
+		}
+	}
+	if len(listed) != len(stillPython) {
+		t.Errorf("listed %q, and stillPython has %d", listed, len(stillPython))
 	}
 }
 
@@ -226,8 +258,8 @@ func TestAProgramThatHangsIsStopped(t *testing.T) {
 	ctx, stop := context.WithTimeout(context.Background(), 200*time.Millisecond)
 	defer stop()
 	start := time.Now()
-	if _, err := run(ctx, "sh", "-c", "sleep 30 & sleep 30"); err == nil {
-		t.Error("no error")
+	if _, err := run(ctx, "sh", "-c", "sleep 30 & sleep 30"); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("got %v", err)
 	}
 	if took := time.Since(start); took > 10*time.Second {
 		t.Errorf("took %v", took)
@@ -331,6 +363,38 @@ func TestUFWVerdict(t *testing.T) {
 		if got := ufwVerdict(rules, c.host, c.port, false); got != c.want {
 			t.Errorf("%s port %s: %d, not %d, by\n%s", c.host, c.port, got, c.want, c.rules)
 		}
+	}
+}
+
+// A line of the log that isn't as Beam writes them is passed over.
+func TestADamagedLog(t *testing.T) {
+	l := newLab(t, "")
+	now := time.Now().Format("2006-01-02T15:04:05")
+	l.write(os.Getenv("XDG_STATE_HOME")+"/beam/beam.log", "two words here, and a lot more text ERROR [1] hello\n"+
+		"x ERROR [1] y\n"+now+".000+0000 cast ERROR [2] real\n")
+	var said []string
+	for _, c := range l.Run(context.Background()).Checks {
+		if c.Group == "log" && c.Status == Warn {
+			said = append(said, c.Title+" "+c.Detail)
+		}
+	}
+	if want := []string{"error at " + now[11:] + " cast: [2] real"}; !slices.Equal(said, want) {
+		t.Errorf("%q, want %q", said, want)
+	}
+}
+
+// A speaker's port= is read as its driver reads it.
+func TestASpeakersPort(t *testing.T) {
+	l := newLab(t, "BEAM_SPEAKER_a=\"heos 192.0.2.7 port=007000\"\nBEAM_SPEAKER_b=\"heos 192.0.2.8 port=70000\"\n")
+	l.open["192.0.2.7:7000"] = true
+	if c := l.check("speaker a", "answers"); c.Status != OK {
+		t.Errorf("007000: %+v, knocked on %v", c, l.tried)
+	}
+	if c := l.check("config", "speaker a"); c != (Check{}) {
+		t.Errorf("007000: %+v", c)
+	}
+	if c := l.check("config", "speaker b"); c.Status != Fail {
+		t.Errorf("70000: %+v", c)
 	}
 }
 

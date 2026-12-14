@@ -202,6 +202,25 @@ func TestLockWaitsItsTurn(t *testing.T) {
 	}
 }
 
+// Where the temp folder is, for a Mac's Find, is looked up without writing there.
+func TestLookingForTheTempFolderWritesNothing(t *testing.T) {
+	dir := t.TempDir()
+	before := time.Now().Add(-time.Hour).Truncate(time.Second)
+	if err := os.Chtimes(dir, before, before); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TMPDIR", dir)
+	if got := tempDir(mayWrite); got != dir {
+		t.Errorf("tempDir() = %q", got)
+	}
+	if st, _ := os.Stat(dir); !st.ModTime().Equal(before) {
+		t.Error("something was made in it")
+	}
+	if mayWrite(dir + "/none") {
+		t.Error("a folder that isn't there will do")
+	}
+}
+
 func TestFindMakesNothing(t *testing.T) {
 	base := t.TempDir()
 	t.Setenv("XDG_RUNTIME_DIR", base)

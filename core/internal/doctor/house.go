@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/eyadsibai/beam-tv/core/internal/device"
+	"github.com/eyadsibai/beam-tv/core/internal/drivers/speakerutil"
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/pair"
@@ -74,12 +76,10 @@ func portsOf(tv *config.Dict) (ports []int, ok bool) {
 }
 
 // speakerPort is the port to ask a speaker on: its port=, else its kind's. 0 when port= isn't
-// one (beam refuses it too) or the kind is unknown: checkConfig says which.
+// one (as the speakers' drivers read it) or the kind is unknown: checkConfig says which.
 func speakerPort(sp *config.Dict) int {
-	p, _ := port(sp.Value("port"))
-	if sp.Value("port") == "" {
-		p = speakerPorts[sp.Value("kind")]
-	}
+	c := device.SpeakerConfig{Fields: map[string]string{"port": sp.Value("port")}}
+	p, _ := speakerutil.Port(c, speakerPorts[sp.Value("kind")])
 	return p
 }
 
@@ -131,12 +131,12 @@ func (d *Doctor) checkConfig(r *Report) house {
 	}
 	for _, sp := range h.speakers {
 		name := sp.Value("name")
-		switch _, ok := port(sp.Value("port")); {
+		switch {
 		case speakerPorts[sp.Value("kind")] == 0:
 			r.add("config", Fail, "speaker "+name, "unknown kind "+py.Repr(sp.Value("kind")), "use sonos, heos or musiccast")
 		case sp.Value("host") == "":
 			r.add("config", Fail, "speaker "+name, "no address", "beam setup")
-		case !ok:
+		case speakerPort(sp) == 0:
 			r.add("config", Fail, "speaker "+name, "port="+sp.Value("port")+" isn't a port (1-65535)",
 				"fix or remove port= in BEAM_SPEAKER_"+name)
 		}
