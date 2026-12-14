@@ -3,6 +3,7 @@ lists as the status comes in. What the server does is in tests/contract/test_bea
 import json
 import os
 import pathlib
+import shutil
 import subprocess
 import unittest
 
@@ -11,6 +12,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 PAGE = (ROOT / "core" / "internal" / "web" / "web.html").read_text(encoding="utf-8")
 
 
+@unittest.skipUnless(shutil.which("node"), "needs node")
 class PageTests(unittest.TestCase):
     def test_the_page_plays_a_link_from_either_button(self):
         page = PAGE
