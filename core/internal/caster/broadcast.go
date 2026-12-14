@@ -339,6 +339,9 @@ func (g *broadcast) savePosition() {
 		return
 	}
 	at, length := lead.at, g.length
+	if lead.jump || lead.jumping {
+		at = g.from
+	}
 	if length == 0 {
 		length = lead.length
 	}
@@ -433,7 +436,7 @@ func (g *broadcast) resync() error {
 		return refusal("no TV in the broadcast is playing yet")
 	}
 	to, stays := g.where(lead), lead
-	if lead.mode == "stream" { // the conversion starts over, for it too
+	if lead.mode == "stream" || lead.jump { // the conversion starts over, for it too; or it isn't there yet
 		stays = nil
 	}
 	g.mu.Unlock()

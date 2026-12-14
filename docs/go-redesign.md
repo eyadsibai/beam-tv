@@ -440,7 +440,7 @@ C3's cases: the same host, the page's host, a third host, a redirect from each t
 - A DLNA TV that's off is woken whatever its kind, as in the queue.
 - When every TV has finished, failed or been stopped from its remote, the conversion and its files go at once, not at the next command.
 
-A TV belongs to whoever handed it a video last (`turn.go`), in the queue too. A TV may take half a minute to answer, so a play that was given up can still be waiting for it when the next one starts; its late stop isn't sent then. And a DLNA TV that was stopped while it was still opening its player is told to stop once more when it has.
+A TV belongs to whoever handed it a video last (`turn.go`), in the queue too. A TV may take half a minute to answer, so a play that was given up can still be waiting for it when the next one starts; the next video waits for it, 45 seconds at most, and its late stop isn't sent then. And a DLNA TV that was stopped while it was still opening its player is told to stop once more when it has.
 
 What the service asks of Beam's media libraries is in `library.go`, and of its player in `service.go` (`player`).
 

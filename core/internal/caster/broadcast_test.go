@@ -386,14 +386,69 @@ func TestALateStop(t *testing.T) {
 	w.until("the load", loads(1))
 	was := w.group.members[0]
 	w.do("play", to, w.film("b.mp4"))
-	w.until("the next", loads(2))
+	time.Sleep(20 * time.Millisecond)
+	if !loads(1)() {
+		t.Error("the next didn't wait for the first: it may be the first that stays")
+	}
 	a.holds <- true // the first
 	w.until("it to go", func() bool { was.g.mu.Lock(); defer was.g.mu.Unlock(); return was.left })
+	w.until("the next", loads(2))
 	a.holds <- true
 	w.states("a playing")
 	w.told("a", "load", "load")
+	if h := w.last("a"); h.title != "b.mp4" {
+		t.Error("it plays", h.title)
+	}
 	w.do("stop", nil)
 	w.told("a", "stop")
+}
+
+// When nothing newer plays after all, a late stop is sent: the TV may have the old video.
+func TestALateStopWithNothingNewer(t *testing.T) {
+	all := turns{wait: 10 * time.Millisecond}
+	for _, refused := range []bool{false, true} {
+		old, next := &stage{t: &table{}}, &stage{t: &table{}}
+		a, b := all.screen("tv", old), all.screen("tv", next)
+		a.load(handed{})
+		if refused {
+			next.refuse = errors.New("no")
+		}
+		b.load(handed{})
+		if !refused {
+			a.stop()
+			b.stop()
+		}
+		old.told = nil
+		if a.stop(); !slices.Equal(old.told, []string{"stop"}) {
+			t.Error(refused, old.told)
+		}
+	}
+	// A video doesn't wait for ever for the one before it, and one that was replaced isn't sent
+	s := &stage{t: &table{}}
+	a, b := all.screen("other", s).(*inTurn), all.screen("other", &stage{t: &table{}})
+	a.turn.loading <- struct{}{}
+	if err := b.load(handed{}); err != nil {
+		t.Error(err)
+	}
+	a.wait = 10 * time.Second
+	said := make(chan error)
+	go func() { said <- a.load(handed{}) }()
+	for mine := 0; mine != 2; time.Sleep(time.Millisecond) {
+		a.turn.mu.Lock()
+		mine = a.mine
+		a.turn.mu.Unlock()
+	}
+	b.(*inTurn).wait = time.Minute
+	go func() { said <- b.load(handed{}) }()
+	for now := 0; now != 3; time.Sleep(time.Millisecond) {
+		a.turn.mu.Lock()
+		now = a.turn.now
+		a.turn.mu.Unlock()
+	}
+	<-a.turn.loading
+	if one, two := <-said, <-said; one != errReplaced && two != errReplaced || one == two || len(s.told) != 0 {
+		t.Error(one, two, s.told)
+	}
 }
 
 // A TV whose own player was slow to open is stopped once it has.
@@ -645,6 +700,31 @@ func TestJoiningDuringAJump(t *testing.T) {
 	w.until("their places", func() bool { return w.place("a") == 40 && w.place("b") == 40 })
 	w.told("a", "load", "seek 0", "seek 40")
 	w.told("b", "load", "seek 40")
+}
+
+// What's done while the leader is on its way to another place goes by that place.
+func TestCommandsDuringTheLeadersJump(t *testing.T) {
+	w, to := newWall(t, "a dlna", "b dlna")
+	a := w.tvs["a"]
+	w.plays(to, w.film("a.mp4"))
+	w.pass(graceLoad + time.Second)
+	w.put(func() { a.at = 500 })
+	w.until("its place", func() bool { return w.place("a") == 500 })
+	w.group.pace.command = 20 * time.Millisecond
+	a.slow = make(chan bool)
+	w.do("seek", nil, "100")
+	w.do("seek", nil, "200")
+	w.do("resync", nil)
+	a.slow <- true
+	a.slow <- true
+	w.until("their places", func() bool { return w.place("a") == 200 && w.place("b") == 200 })
+	w.do("seek", nil, "300")
+	src := w.group.item.Src
+	w.do("stop", nil)
+	if at := w.positions.Saved(src); at != 300 {
+		t.Error("it goes on from", at)
+	}
+	a.slow <- true
 }
 
 // A TV that was paused from its own remote stays so when all are taken elsewhere.
