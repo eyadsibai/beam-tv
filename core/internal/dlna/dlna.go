@@ -1,10 +1,10 @@
 // Package dlna is a small UPnP/DLNA client and HTTP Range server: a library for the
 // drivers (Volume, SetVolume, GetMute, SetMute, State, Seek), and the dlna tool (Main), the
-// Go port of the Python dlna (.local/share/beam/dlna.py).
+// Go port of the Python dlna, gone since (cast still has its own in .local/share/beam/dlna.py).
 //
 // The library returns errors and never exits; an error's text is what the dlna tool says
 // after "dlna: ". Main's output, exit codes and what it sends the TV are the Python one's,
-// held to it by tests/contract/test_dlna.py.
+// held to them by tests/contract/test_dlna.py.
 package dlna
 
 import (

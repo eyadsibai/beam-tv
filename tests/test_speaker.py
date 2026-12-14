@@ -102,17 +102,17 @@ class SpeakerSettingsTests(unittest.TestCase):
         with mock.patch.object(tvcommon, "config_writable", return_value=False):
             for want in ("arc", None):
                 with self.subTest(want=want), self.assertRaises(tvcommon.ReadOnlyConfig):
-                    tvcommon.link_speaker("living", want)
+                    tvcommon.link_sonos("living", want)
             self.assertFalse(learned.exists() and "living" in learned.read_text())
-            tvcommon.link_speaker("living", "den")  # what the config says already: fine
-            tvcommon.link_speaker("bed", "arc")  # the config doesn't link it: the learned file does
+            tvcommon.link_sonos("living", "den")  # what the config says already: fine
+            tvcommon.link_sonos("bed", "arc")  # the config doesn't link it: the learned file does
             self.assertEqual(tvcommon.linked_speaker(tvcommon.tvs()["bed"]), "arc")
 
     def test_the_configs_link_wins_whichever_way_either_is_written(self):
         # Linked to a HEOS speaker with the config read-only: the learned file says speaker=den
         self.write('BEAM_TV_living="lg 10.0.0.2"\nBEAM_SONOS_arc=10.0.0.9\nBEAM_SPEAKER_den="heos 10.0.0.11"\n')
         with mock.patch.object(tvcommon, "config_writable", return_value=False):
-            tvcommon.link_speaker("living", "den")
+            tvcommon.link_sonos("living", "den")
         self.assertEqual(tvcommon.linked_speaker(tvcommon.tvs()["living"]), "den")
         # Then the config links the Sonos, written sonos=: that wins, and the learned mac stays
         learned = pathlib.Path(self.tmp.name) / "state" / "beam" / "learned"
@@ -126,7 +126,7 @@ class SpeakerSettingsTests(unittest.TestCase):
         self.assertEqual(tvcommon.merge_tv({"sonos": "arc", "mac": "m"}, {"speaker": "den"}), {"mac": "m", "speaker": "den"})
         self.assertEqual(tvcommon.merge_tv({"sonos": "arc"}, {"host": "h"}), {"sonos": "arc", "host": "h"})
         with mock.patch.object(tvcommon, "config_writable", return_value=False), self.assertRaises(tvcommon.ReadOnlyConfig):
-            tvcommon.link_speaker("living", "den")  # the config's sonos=arc would win
+            tvcommon.link_sonos("living", "den")  # the config's sonos=arc would win
 
     def test_a_kind_without_an_address_is_not_an_address(self):
         self.write("BEAM_SPEAKER_den=heos\nBEAM_SPEAKER_arc=10.0.0.9\n")
@@ -142,16 +142,16 @@ class SpeakerSettingsTests(unittest.TestCase):
         tvcommon.add_tv("living", "lg", "10.0.0.2")
         tvcommon.add_speaker("arc", "sonos", "10.0.0.9")
         tvcommon.add_speaker("den", "denon", "10.0.0.11")
-        tvcommon.link_speaker("living", "arc")
+        tvcommon.link_sonos("living", "arc")
         text = (self.cfg / "beam" / "config").read_text()
         self.assertIn("BEAM_SONOS_arc=10.0.0.9\n", text)
         self.assertIn("BEAM_SPEAKER_den='heos 10.0.0.11'\n", text)
         self.assertIn("BEAM_TV_living='lg 10.0.0.2 sonos=arc'\n", text)
-        tvcommon.link_speaker("living", "den")
+        tvcommon.link_sonos("living", "den")
         self.assertEqual(tvcommon.tvs()["living"], {"name": "living", "kind": "lg", "host": "10.0.0.2", "speaker": "den"})
         tvcommon.add_tv("living", "lg", "10.0.0.5")  # a new address keeps the speaker
         self.assertEqual(tvcommon.tvs()["living"]["speaker"], "den")
-        tvcommon.link_speaker("living", None)
+        tvcommon.link_sonos("living", None)
         self.assertEqual(tvcommon.tvs()["living"], {"name": "living", "kind": "lg", "host": "10.0.0.5"})
         for bad in (("Den", "heos", "10.0.0.1"), ("x", "bose", "10.0.0.1"), ("x", "heos", "10.0.0.1; rm"), ("x", "heos", "")):
             with self.subTest(bad=bad), self.assertRaises(ValueError):

@@ -103,8 +103,9 @@ def runs(log):
 
 def asked(log):
     """The commands a beam-core shim noted in log: its runs but beam's beam-core --api, the
-    check that it's the beam-core this beam was made with (which a command it keeps asks too)."""
-    return [r for r in runs(log) if r != "--api"]
+    check that it's the beam-core this beam was made with (which a command it keeps asks too), and
+    but the sleep timers, which the bash beam's status asks for."""
+    return [r for r in runs(log) if r not in ("--api", "beam --sleep-timer status", "beam --sleep-timer status --json")]
 
 
 # How a process is told apart from a later one that gets its number: its start time, from
@@ -308,8 +309,9 @@ class Home:
         self.tmp.cleanup()
 
     def argv(self, tool):
-        """The command line that runs `tool` (dlna or tvcommon) in this implementation."""
-        if IMPL == "go":
+        """The command line that runs `tool` (dlna or tvcommon) in this implementation; dlna is
+        beam-core's alone."""
+        if IMPL == "go" or tool == "dlna":
             link = self.bin / tool
             if not link.exists():
                 link.symlink_to(core())   # beam-core picks the tool from its name, as installed
