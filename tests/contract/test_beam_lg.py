@@ -8,7 +8,7 @@ and checks stdout and stderr byte for byte, the exit code, and what the simulato
 They run with BEAM_IMPL=go only: the bash beam has beam-core do an LG TV's part whatever
 it keeps (beam-core tv), so there is nothing to test without it.
 
-The tests that hand back to the bash beam (a TV of another kind, a linked speaker, a
+The tests that hand back to the bash beam (a TV of another kind, a
 command Go hasn't got) compare the Go beam's run with the bash beam's (BEAM_NO_CORE=1).
 Nothing here reaches past loopback, except the Wake-on-LAN test, which runs
 only where a broadcast can't wake anything real (see test_lg.py).
@@ -272,7 +272,6 @@ class Status(BeamTestCase):
         (scenes / "movie").write_text("# Lights down, the TV on\ntv on\n")
         (scenes / "bare").write_text("tv off\n")
         (scenes / ".hidden").write_text("# no\n")
-        # (a speaker linked to this TV keeps beam status in the bash beam for now)
         self.home.tvs(("living", f"lg {self.sim.host} mac={MAC}"), ("box", "dlna 127.0.0.9 sonos=x"),
                       ("desk", "cec auto"))
         with self.home.config.open("a") as f:
@@ -848,26 +847,6 @@ class HandedBack(BeamTestCase):
             with self.subTest(args=args):
                 self.same_both_ways(*args)
 
-    def test_a_linked_speaker(self):
-        # Volume goes to the speaker (nothing answers at its address); status adds its line
-        self.home.tvs(("living", f"lg {self.sim.host} speaker=den"))
-        with self.home.config.open("a") as f:
-            f.write('BEAM_SPEAKER_den="heos 127.0.0.9"\n')
-        for args in (("vol",), ("mute",), ("status",)):
-            with self.subTest(args=args):
-                self.same_both_ways(*args)
-        self.assertEqual(self.sim.state()["volume"], 12)
-
-    def test_a_speaker_the_config_picks(self):
-        # BEAM_SPEAKER in the config, with none linked to the TV: volume goes to it
-        self.home.tvs(("living", f"lg {self.sim.host}"))
-        with self.home.config.open("a") as f:
-            f.write('BEAM_SPEAKER_den="heos 127.0.0.9"\nBEAM_SPEAKER=den\n')
-        for args in (("vol",), ("mute",), ("status",)):
-            with self.subTest(args=args):
-                self.same_both_ways(*args)
-        self.assertEqual((self.sim.state()["volume"], self.sim.state()["muted"]), (12, False))
-
     def test_a_config_that_uses_its_own_settings(self):
         # $TV_MAC, set on the line before: the bash beam sources the config in order
         self.home.tvs(("living", f"lg {self.sim.host} mac=$TV_MAC"))
@@ -900,12 +879,37 @@ class HandedBack(BeamTestCase):
         self.addCleanup(core.symlink_to, target)
         p = self.beam("vol")
         self.assertEqual((p.returncode, p.stdout), (1, b""))
-        self.assertRegex(p.stderr, rb"^beam: an LG, Samsung or HDMI-CEC TV's commands are in beam-core, which isn't installed beside "
-                                   rb"\S+/beam; install Go and run \./install\.sh in the checkout, or install "
+        self.assertRegex(p.stderr, rb"^beam: an LG, Samsung, Android, Google Cast or HDMI-CEC TV's commands are in beam-core, "
+                                   rb"which isn't installed beside \S+/beam; install Go and run \./install\.sh in the checkout, or install "
                                    rb"Beam's package\n\Z")
         self.assertEqual(self.home.lgtv_runs(), [])
         p = self.beam("help")
         self.assertEqual(p.returncode, 0, p.stderr)
+
+
+class SpeakerLinked(BeamTestCase):
+    """A speaker linked, or picked by the config: the Go beam's output and the bash beam's are
+    the same (what each kind of speaker says is test_beam_speakers')."""
+
+    def test_a_linked_speaker(self):
+        # The same as the bash beam: volume goes to the speaker (nothing answers at its address); status adds its line
+        self.home.tvs(("living", f"lg {self.sim.host} speaker=den"))
+        with self.home.config.open("a") as f:
+            f.write('BEAM_SPEAKER_den="heos 127.0.0.9"\n')
+        for args in (("vol",), ("mute",), ("status",), ("status", "--json")):
+            with self.subTest(args=args):
+                self.same_both_ways(*args)
+        self.assertEqual(self.sim.state()["volume"], 12)
+
+    def test_a_speaker_the_config_picks(self):
+        # BEAM_SPEAKER in the config, with none linked to the TV: volume goes to it
+        self.home.tvs(("living", f"lg {self.sim.host}"))
+        with self.home.config.open("a") as f:
+            f.write('BEAM_SPEAKER_den="heos 127.0.0.9"\nBEAM_SPEAKER=den\n')
+        for args in (("vol",), ("mute",), ("status",), ("status", "--json")):
+            with self.subTest(args=args):
+                self.same_both_ways(*args)
+        self.assertEqual((self.sim.state()["volume"], self.sim.state()["muted"]), (12, False))
 
 
 class TVCommands(BeamTestCase):
@@ -961,15 +965,17 @@ class TVCommands(BeamTestCase):
         self.fails("tv", "frob", err=b"lgtv: unknown command 'frob'; see: beam tv --help\n")
 
     def test_the_bash_beams_tv_half(self):
-        # A linked speaker: beam status stays with the bash beam, which asks beam-core for the TV
+        # beam status in the bash beam (BEAM_NO_CORE=1), which asks beam-core for the TV; and in Go
         self.speaker()
-        p = self.beam("status")
-        self.assertEqual(p.returncode, 0, p.stderr)
-        self.assertTrue(p.stdout.startswith(STATUS), p.stdout)
-        p = self.beam("status", "--json")
-        self.assertEqual(p.returncode, 0, p.stderr)
-        tv = json.loads(p.stdout)["tv"]
-        self.assertEqual((tv["reachable"], tv["power"], tv["app"], tv["volume"]), (True, "Active", LIVETV, 12))
+        for impl in ("python", None):
+            with self.subTest(impl=impl):
+                p = self.beam("status", impl=impl)
+                self.assertEqual(p.returncode, 0, p.stderr)
+                self.assertEqual(p.stdout, STATUS + b"heos:    volume ?\n")
+                p = self.beam("status", "--json", impl=impl)
+                self.assertEqual(p.returncode, 0, p.stderr)
+                tv = json.loads(p.stdout)["tv"]
+                self.assertEqual((tv["reachable"], tv["power"], tv["app"], tv["volume"]), (True, "Active", LIVETV, 12))
         self.assertEqual(self.home.lgtv_runs(), [])
 
     def test_a_scenes_lines(self):

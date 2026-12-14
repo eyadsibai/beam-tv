@@ -1,6 +1,7 @@
 // Package musiccast is Beam's driver for a Yamaha MusicCast speaker or receiver: a zone's
-// volume and mute, over Yamaha's Extended Control API (JSON over HTTP). It is the
-// MusicCast half of .local/share/beam/speaker.py in Go, and says what it said byte for byte.
+// volume and mute, over Yamaha's Extended Control API (JSON over HTTP). It is a
+// port of the MusicCast half of speaker.py, the Python Beam had for it, and says what that
+// said byte for byte.
 //
 //	Yamaha Corporation, "Yamaha Extended Control API Specification (Basic)", Rev. 1.10
 //	(2016): section 3 for the base URL and response_code, 4.2 getFeatures, 5.1 getStatus,
@@ -267,10 +268,42 @@ func (s *Speaker) Status(ctx context.Context) (device.SpeakerStatus, error) {
 	if err != nil {
 		return device.SpeakerStatus{}, err
 	}
-	muted, ok := status.Get("mute").(bool)
-	if !ok {
-		return device.SpeakerStatus{}, speakerutil.Fail(device.ErrBadReply, s.host+" answered getStatus without its mute (MusicCast)", nil)
+	muted, err := s.muted(status)
+	if err != nil {
+		return device.SpeakerStatus{}, err
 	}
 	return device.SpeakerStatus{Volume: device.Volume{Level: level, Known: true, Muted: muted},
 		Answered: device.SpeakerAnswered{Volume: true, Mute: true}}, nil
+}
+
+func (s *Speaker) muted(status *py.Object) (bool, error) {
+	on, ok := status.Get("mute").(bool)
+	if !ok {
+		return false, speakerutil.Fail(device.ErrBadReply, s.host+" answered getStatus without its mute (MusicCast)", nil)
+	}
+	return on, nil
+}
+
+// Muted is the zone's mute.
+func (s *Speaker) Muted(ctx context.Context) (bool, error) {
+	ctx, cancel, err := s.begin(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer cancel()
+	status, err := s.get(ctx, s.zone+"/getStatus")
+	if err != nil {
+		return false, err
+	}
+	return s.muted(status)
+}
+
+// Playback is always "": the zone doesn't say what plays (Status), so nothing is asked.
+func (s *Speaker) Playback(ctx context.Context) (string, error) {
+	_, cancel, err := s.begin(ctx)
+	if err != nil {
+		return "", err
+	}
+	cancel()
+	return "", nil
 }

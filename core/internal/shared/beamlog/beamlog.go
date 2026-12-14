@@ -526,17 +526,23 @@ func Name(words []string, isScene func(string) bool) (name string, isQuiet bool)
 
 // Command logs a command's line, as the bash beam's log_exit: "vol: exit 1 in 0.04s: why".
 func Command(name string, code int, took time.Duration, lastErr string, quiet bool) {
+	CommandBy("beam-core", name, code, took, lastErr, quiet)
+}
+
+// CommandBy is Command with the line's component: beam-core, or beam for a command whose line
+// has always been beam's, which what reads the log goes by.
+func CommandBy(component, name string, code int, took time.Duration, lastErr string, quiet bool) {
 	line := fmt.Sprintf("%s: exit %d in %d.%02ds", name, code, took/time.Second, took%time.Second/(10*time.Millisecond))
 	if Debugging() {
 		line += fmt.Sprintf(" (tv %s, %s)", orQ(os.Getenv("BEAM_TV")), orQ(os.Getenv("BEAM_TV_KIND")))
 	}
 	switch {
 	case code != 0:
-		LogSafe("beam-core", "ERROR", line, lastErr)
+		LogSafe(component, "ERROR", line, lastErr)
 	case quiet:
-		LogSafe("beam-core", "DEBUG", line, "")
+		LogSafe(component, "DEBUG", line, "")
 	default:
-		LogSafe("beam-core", "INFO", line, "")
+		LogSafe(component, "INFO", line, "")
 	}
 }
 

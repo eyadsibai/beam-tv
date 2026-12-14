@@ -187,8 +187,9 @@ func TestPlayer(t *testing.T) {
 		`[{"pid": 1, "ip": "192.0.2.1"}, {"pid": -2, "ip": "127.0.0.1"}]`: "-2",
 		`[{"pid": "3"}]`:                    "3",
 		`[{"pid": "x"}, 5, {}, {"pid": 4}]`: "4",
-		`[{"pid": 1, "ip": "127.0.0.1"}, {"pid": 2, "ip": "127.0.0.1"}]`:  "several HEOS players and none at 127.0.0.1:  (pid=1),  (pid=2); add pid=<id> to its BEAM_SPEAKER_ line",
-		`[{"pid": 1, "name": "A\u001b[2J\nB"}, {"pid": 2, "name": null}]`: "several HEOS players and none at 127.0.0.1: A[2J B (pid=1), (pid=2); add pid=<id> to its BEAM_SPEAKER_ line",
+		`[{"pid": 1, "ip": "127.0.0.1"}, {"pid": 2, "ip": "127.0.0.1"}]`:                          "several HEOS players and none at 127.0.0.1:  (pid=1),  (pid=2); add pid=<id> to its BEAM_SPEAKER_ line",
+		`[{"pid": 1, "name": "A\u001b[2J\nB"}, {"pid": 2, "name": null}]`:                         "several HEOS players and none at 127.0.0.1: A[2J B (pid=1), (pid=2); add pid=<id> to its BEAM_SPEAKER_ line",
+		`[{"pid": 1, "name": "A", "ip": ["127.0.0.1"]}, {"pid": 2, "name": "B", "ip": {"a": 1}}]`: "several HEOS players and none at 127.0.0.1: A (pid=1), B (pid=2); add pid=<id> to its BEAM_SPEAKER_ line",
 		`[]`:   "127.0.0.1 has no HEOS players",
 		`null`: "127.0.0.1 answered get_players with no list of players",
 		`{}`:   "127.0.0.1 answered get_players with no list of players",
@@ -243,6 +244,16 @@ func TestReplies(t *testing.T) {
 		} else if want != "" {
 			wantErr(t, err, device.ErrBadReply, want)
 		}
+	}
+}
+
+// Values are encoded as the spec says (3.1), and read back so.
+func TestEncoding(t *testing.T) {
+	if got := quote.Replace("a&b=c%"); got != "a%26b%3Dc%25" {
+		t.Error(got)
+	}
+	if got := messageFields("pid=1&text=x%26y"); !reflect.DeepEqual(got, map[string]string{"pid": "1", "text": "x&y"}) {
+		t.Error(got)
 	}
 }
 

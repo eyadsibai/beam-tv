@@ -61,30 +61,9 @@ func run(cmd string, args []string, out io.Writer) (int, error) {
 		}
 		fmt.Fprintln(out, v)
 	case cmd == "tvs" && (len(args) == 0 || len(args) == 1 && args[0] == "--json"):
-		return 0, listTVs(len(args) == 1, out)
+		return 0, ListTVs(len(args) == 1, out)
 	case cmd == "speakers" && (len(args) == 0 || len(args) == 1 && args[0] == "--json"):
-		s, err := Settings()
-		if err != nil {
-			return 1, err
-		}
-		names, spk := Speakers(s)
-		if len(args) == 1 {
-			rows := make([][]py.Item, 0, len(names))
-			for _, n := range names {
-				var row []py.Item
-				for _, k := range spk[n].Keys() {
-					row = append(row, py.Item{Key: k, Val: spk[n].Value(k)})
-				}
-				rows = append(rows, row)
-			}
-			fmt.Fprintln(out, py.DumpsObjects(rows))
-		} else {
-			lines := make([]string, 0, len(names))
-			for _, n := range names {
-				lines = append(lines, fmt.Sprintf("  %s %s %s", pad(n, 14), pad(spk[n].Value("kind"), 10), spk[n].Value("host")))
-			}
-			fmt.Fprintln(out, strings.Join(lines, "\n"))
-		}
+		return 0, ListSpeakers(len(args) == 1, out)
 	case cmd == "tv-named" && len(args) == 1:
 		s, err := Settings()
 		if err != nil {
@@ -117,7 +96,35 @@ func pad(s string, n int) string {
 	return s
 }
 
-func listTVs(asJSON bool, out io.Writer) error {
+// ListSpeakers prints the speakers set up (beam speakers [--json]), one empty line for none.
+func ListSpeakers(asJSON bool, out io.Writer) error {
+	s, err := Settings()
+	if err != nil {
+		return err
+	}
+	names, spk := Speakers(s)
+	if asJSON {
+		rows := make([][]py.Item, 0, len(names))
+		for _, n := range names {
+			var row []py.Item
+			for _, k := range spk[n].Keys() {
+				row = append(row, py.Item{Key: k, Val: spk[n].Value(k)})
+			}
+			rows = append(rows, row)
+		}
+		fmt.Fprintln(out, py.DumpsObjects(rows))
+		return nil
+	}
+	lines := make([]string, 0, len(names))
+	for _, n := range names {
+		lines = append(lines, fmt.Sprintf("  %s %s %s", pad(n, 14), pad(spk[n].Value("kind"), 10), spk[n].Value("host")))
+	}
+	fmt.Fprintln(out, strings.Join(lines, "\n"))
+	return nil
+}
+
+// ListTVs prints the TVs set up (beam tvs [--json]), the current one marked.
+func ListTVs(asJSON bool, out io.Writer) error {
 	s, err := Settings()
 	if err != nil {
 		return err

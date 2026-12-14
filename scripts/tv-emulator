@@ -130,6 +130,15 @@ ns_start() {
       ip addr add "$1.${dev#*:}/32" dev "${dev%:*}"
       ip link set "${dev%:*}" up multicast on
     done
+    # A TV answers a search from its own address. gmrender-resurrect leaves its address to the
+    # system, which here, with every device on one computer, takes the one it answers to
+    # ($1.1): Beam then hears an answer from this computer, not from the renderer. So what
+    # goes from port 1900 to $1.1 with no address of its own gets that of the renderer (the
+    # simulators give theirs). The rule has to come before the one for local addresses.
+    ip route add local "$1.1" dev lo table 100 src "$1.10"
+    ip rule add pref 50 ipproto udp sport 1900 to "$1.1" lookup 100
+    ip rule add pref 100 lookup local
+    ip rule del pref 0 lookup local
     echo 0 > /proc/sys/net/ipv4/ip_unprivileged_port_start   # this namespace only: WoL is port 9
     # The host name services, whose sockets a network namespace does not hide: through
     # them avahi-resolve (D-Bus) or nss-mdns (avahi-daemon) would ask your real network for

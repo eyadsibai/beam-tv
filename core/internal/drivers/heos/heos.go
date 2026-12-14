@@ -1,6 +1,7 @@
 // Package heos is Beam's driver for a Denon or Marantz HEOS speaker: its volume, its mute
 // and what it plays, over the HEOS CLI (a line of text a command, TCP port 1255). It is
-// the HEOS half of .local/share/beam/speaker.py in Go, and says what it said byte for byte.
+// a port of the HEOS half of speaker.py, the Python Beam had for it, and says what that said
+// byte for byte.
 //
 //	Denon/Sound United, "HEOS CLI Protocol Specification", version 1.10 (2017-11-20):
 //	sections 3.1-3.2 for the format, 4.2.1 get_players, 4.2.3 get_play_state,
@@ -189,24 +190,49 @@ func (s *Speaker) Status(ctx context.Context) (device.SpeakerStatus, error) {
 		if st.Volume, err = s.level(c, pid); err != nil {
 			return err
 		}
-		mute, _, err := c.command("player/get_mute", "pid", pid)
-		if err != nil {
+		if st.Volume.Muted, err = s.muted(c, pid); err != nil {
 			return err
 		}
-		if mute["state"] != "on" && mute["state"] != "off" {
-			return speakerutil.Fail(device.ErrBadReply, s.host+" answered get_mute without on or off", nil)
-		}
-		st.Volume.Muted = mute["state"] == "on"
-		play, _, err := c.command("player/get_play_state", "pid", pid)
-		if err != nil {
-			return err
-		}
-		st.Playback = playback[play["state"]]
-		return nil
+		st.Playback, err = s.playing(c, pid)
+		return err
 	})
 	if err != nil {
 		return device.SpeakerStatus{}, err
 	}
 	st.Answered = device.SpeakerAnswered{Volume: true, Mute: true, Playback: true}
 	return st, nil
+}
+
+// Muted is get_mute.
+func (s *Speaker) Muted(ctx context.Context) (on bool, err error) {
+	err = s.player(ctx, func(c *conn, pid string) (err error) {
+		on, err = s.muted(c, pid)
+		return err
+	})
+	return on, err
+}
+
+func (s *Speaker) muted(c *conn, pid string) (bool, error) {
+	mute, _, err := c.command("player/get_mute", "pid", pid)
+	if err != nil {
+		return false, err
+	}
+	if mute["state"] != "on" && mute["state"] != "off" {
+		return false, speakerutil.Fail(device.ErrBadReply, s.host+" answered get_mute without on or off", nil)
+	}
+	return mute["state"] == "on", nil
+}
+
+// Playback is get_play_state, in soco-cli's words ("" for a state there's none for).
+func (s *Speaker) Playback(ctx context.Context) (state string, err error) {
+	err = s.player(ctx, func(c *conn, pid string) (err error) {
+		state, err = s.playing(c, pid)
+		return err
+	})
+	return state, err
+}
+
+func (s *Speaker) playing(c *conn, pid string) (string, error) {
+	play, _, err := c.command("player/get_play_state", "pid", pid)
+	return playback[play["state"]], err
 }

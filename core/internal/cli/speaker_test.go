@@ -24,24 +24,29 @@ import (
 // sonosFake is a Sonos on 127.0.0.1 (BEAM_SONOS_PORT points at it): what it was sent, as
 // "<action> <the last argument's value>", and a fault for the actions in refuse.
 type sonosFake struct {
-	mu     sync.Mutex
-	got    []string
-	refuse map[string]string // action: the fault's errorCode, as sent (may hold escapes)
-	volume int
-	muted  bool
+	mu      sync.Mutex
+	got     []string
+	refuse  map[string]string // action: the fault's errorCode, as sent (may hold escapes)
+	volume  int
+	muted   bool
+	playing string // what it says it's doing
+	before  func() // run as each request comes
 }
 
 var soapAction = regexp.MustCompile(`#(\w+)"$`)
 var lastArg = regexp.MustCompile(`<(\w+)>([^<]*)</(\w+)></u:`)
 
 func newSonosFake(t *testing.T) *sonosFake {
-	f := &sonosFake{refuse: map[string]string{}, volume: 25}
+	f := &sonosFake{refuse: map[string]string{}, volume: 25, playing: "PAUSED_PLAYBACK"}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
 		action := soapAction.FindStringSubmatch(r.Header.Get("Soapaction"))[1]
 		value := ""
 		if m := lastArg.FindStringSubmatch(string(body)); m != nil && m[1] != "InstanceID" && m[1] != "Channel" {
 			value = m[2]
+		}
+		if f.before != nil {
+			f.before()
 		}
 		f.mu.Lock()
 		defer f.mu.Unlock()
@@ -66,7 +71,7 @@ func newSonosFake(t *testing.T) *sonosFake {
 		case "SetMute":
 			f.muted = value == "1"
 		case "GetTransportInfo":
-			out = "<CurrentTransportState>PAUSED_PLAYBACK</CurrentTransportState>"
+			out = "<CurrentTransportState>" + f.playing + "</CurrentTransportState>"
 		}
 		fmt.Fprintf(w, "<s:Envelope><s:Body>%s</s:Body></s:Envelope>", out)
 	}))
@@ -167,9 +172,9 @@ func TestBeamSonos(t *testing.T) {
 		{[]string{"-s", "arc", "sonos", "volume", "-5"}, 1, "", "", "sonos: usage: volume [0-100]\n"},
 		{[]string{"-s", "arc", "sonos", "relative_volume", "x"}, 1, "", "", "sonos: usage: relative_volume <+/-N>\n"},
 		{[]string{"-s", "arc", "sonos", "relative_volume"}, 1, "", "",
-			"sonos: usage: sonos.py HOST relative_volume ... (see sonos.py --help)\n"},
-		{[]string{"-s", "arc", "sonos", "mute", "maybe"}, 1, "", "", "sonos: usage: sonos.py HOST mute ... (see sonos.py --help)\n"},
-		{[]string{"-s", "arc", "sonos", "volume", "1", "2"}, 1, "", "", "sonos: usage: sonos.py HOST volume ... (see sonos.py --help)\n"},
+			"sonos: usage: beam sonos relative_volume N\n"},
+		{[]string{"-s", "arc", "sonos", "mute", "maybe"}, 1, "", "", "sonos: usage: beam sonos mute [on|off]\n"},
+		{[]string{"-s", "arc", "sonos", "volume", "1", "2"}, 1, "", "", "sonos: usage: beam sonos volume [N]\n"},
 		{[]string{"-s", "arc", "sonos"}, 1, "", "", "beam: usage: beam sonos volume [N] | relative_volume N | mute [on|off] | playback\n"},
 		{[]string{"-s", "arc", "sonos", ""}, 1, "", "", "beam: usage: beam sonos volume [N] | relative_volume N | mute [on|off] | playback\n"},
 		// which speaker
@@ -353,35 +358,28 @@ func TestSpeakerPyErrorsLogBeamsWordsOnly(t *testing.T) {
 	}
 }
 
-// What Go doesn't do yet goes back to the bash beam.
+// What isn't Go's goes back to the bash beam: a kind of TV it stops at, and a Sonos port that
+// isn't one.
 func TestSpeakerCommandsHandedBack(t *testing.T) {
-	sandbox(t, "BEAM_TV=living\nBEAM_TV_living=\"lg 127.0.0.9 sonos=arc\"\nBEAM_TV_den=\"lg 127.0.0.8 speaker=den\"\n"+
-		"BEAM_TV_odd=\"roku 127.0.0.7 sonos=arc\"\nBEAM_TV_desk=\"cec auto sonos=arc\"\n"+
-		"BEAM_TV_hall=\"lg 127.0.0.6 speaker=bare\"\nBEAM_SPEAKER_bare=\"sonos\"\n"+speakers)
+	sandbox(t, "BEAM_TV=living\nBEAM_TV_living=\"lg 127.0.0.9 sonos=arc\"\n"+
+		"BEAM_TV_odd=\"roku 127.0.0.7 sonos=arc\"\n"+speakers)
 	newSonosFake(t)
 	for _, args := range [][]string{
-		{"sonos", "play"},            // soco-cli's
-		{"sonos", "list_queue", "x"}, // soco-cli's
-		{"status"},                   // status with a speaker (part 4)
-		{"den", "status"},
-		{"pipe"},
-		{"odd", "vol"}, // a kind of TV the bash beam stops at
+		{"odd", "vol"},
+		{"odd", "status"},
 		{"-t", "odd", "sonos", "volume"},
-		{"desk", "status"},
-		{"desk", "pipe"},
-		// a linked speaker with no address: the TV's volume, which bash works out
-		{"hall", "vol", "5"},
-		{"hall", "mute"},
 	} {
 		code, _, errs, _, handed := runBeam(t, args...)
 		if !handed || code != 127 {
 			t.Errorf("%q: exit %d %q, handed back %v", args, code, errs, handed)
 		}
 	}
-	// a port for the Sonos that isn't one: sonos.py's to say
 	t.Setenv("BEAM_SONOS_PORT", "x")
 	if code, _, errs, _, handed := runBeam(t, "mute"); !handed || code != 127 {
 		t.Errorf("BEAM_SONOS_PORT=x: exit %d %q, handed back %v", code, errs, handed)
+	}
+	if code, out, _, _, handed := runBeam(t, "status"); handed || code != 0 || !strings.HasSuffix(out, "sonos:   volume ?, ?\n") {
+		t.Errorf("BEAM_SONOS_PORT=x status: exit %d %q, handed back %v", code, out, handed)
 	}
 	// a speaker with no address isn't one: vol is the TV's, as in the bash beam
 	if _, ok := speakerOf(config.ParseSpeaker("sonos")); ok {

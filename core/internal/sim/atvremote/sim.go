@@ -45,7 +45,7 @@ import (
 
 // Options: who the simulated TV is.
 type Options struct {
-	Host      string // the address it listens on: a loopback one (127.x, ::1), never more
+	Host      string // the address it listens on: a loopback one (127.x, ::1) or the discovery lab's (testNet), never more
 	APIPort   int    // 0: a random port
 	PairPort  int    // 0: a random port
 	CtlPort   int    // 0: a random port
@@ -56,6 +56,8 @@ type Options struct {
 	// client has), as some TVs' do. A client must send its self-signed certificate anyway,
 	// as OpenSSL does
 	NamesCAs bool
+	// Paired: client certificates it knows from the start, as a TV paired long ago does
+	Paired []*x509.Certificate
 }
 
 // Defaults for Options' empty fields.
@@ -174,12 +176,16 @@ type Sim struct {
 	wg        sync.WaitGroup
 }
 
+// testNet is TEST-NET-1 (RFC 5737), on no real network: the addresses of the discovery lab's
+// devices (tests/contract/discovery_lab.py), and of nothing a computer has outside it.
+var testNet = net.IPNet{IP: net.IPv4(192, 0, 2, 0).To4(), Mask: net.CIDRMask(24, 32)}
+
 // Start makes the TV's certificate and listens on its three ports.
 func Start(opts Options) (*Sim, error) {
 	if opts.Host == "" {
 		opts.Host = "127.0.0.1"
 	}
-	if ip := net.ParseIP(opts.Host); ip == nil || !ip.IsLoopback() {
+	if ip := net.ParseIP(opts.Host); ip == nil || !ip.IsLoopback() && !testNet.Contains(ip) {
 		return nil, fmt.Errorf("%q isn't a loopback address: the simulator never listens past this machine", opts.Host)
 	}
 	if opts.Name == "" {
@@ -198,6 +204,9 @@ func Start(opts Options) (*Sim, error) {
 	}
 	s := &Sim{opts: opts, cert: cert, serverKey: key, st: defaultState(), paired: map[[32]byte]bool{},
 		conns: map[*remoteConn]bool{}, all: map[net.Conn]bool{}, remotes: map[net.Conn]bool{}, pairs: map[net.Conn]bool{}, ime: 1, t0: time.Now()}
+	for _, c := range opts.Paired {
+		s.paired[fingerprint(c.Raw)] = true
+	}
 	if opts.NamesCAs {
 		ca, err := serverCert("", "an unrelated CA", DefaultMAC)
 		if err != nil {

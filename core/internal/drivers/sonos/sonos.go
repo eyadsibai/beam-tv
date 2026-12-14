@@ -1,7 +1,7 @@
 // Package sonos is the Sonos speaker driver: a speaker's volume, mute and what it plays,
-// over its own UPnP (SOAP on port 1400). It is .local/share/beam/sonos.py in Go, and says
-// what sonos.py says, byte for byte, until every speaker is in Go. Like sonos.py, it acts
-// on the one speaker at its address, not on its group.
+// over its own UPnP (SOAP on port 1400). It's a port of sonos.py, the Python Beam had for
+// it, and says what that said, byte for byte. Like soco-cli's sonos, it acts on the one
+// speaker at its address, not on its group.
 package sonos
 
 import (
@@ -26,7 +26,7 @@ type Speaker struct {
 }
 
 // Port is the UPnP port: 1400, Sonos's own, or BEAM_SONOS_PORT (for tests; one port for
-// every Sonos, as sonos.py has it).
+// every Sonos, as sonos.py had it).
 func Port() (int, error) {
 	v := os.Getenv("BEAM_SONOS_PORT")
 	if v == "" {
@@ -72,7 +72,7 @@ func (s *Speaker) Volume(ctx context.Context) (device.Volume, error) {
 	return device.Volume{Level: n, Known: true}, nil
 }
 
-// SetVolume is SetVolume, held to 0-100 as sonos.py holds it, or SetRelativeVolume for a
+// SetVolume is SetVolume, held to 0-100 as sonos.py held it, or SetRelativeVolume for a
 // step.
 func (s *Speaker) SetVolume(ctx context.Context, change device.VolumeChange) error {
 	if change.Step != 0 {
@@ -124,7 +124,7 @@ func (s *Speaker) Playback(ctx context.Context) (string, error) {
 }
 
 // Status asks the volume, the mute and what plays at once, each on a connection of its
-// own, as sonos.py's status does; a part that fails is left out.
+// own, as sonos.py's status did; a part that fails is left out.
 func (s *Speaker) Status(ctx context.Context) (device.SpeakerStatus, error) {
 	var (
 		st                    device.SpeakerStatus

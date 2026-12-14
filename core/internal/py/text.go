@@ -5,9 +5,9 @@
 package py
 
 import (
+	"fmt"
 	"iter"
 	"slices"
-	"fmt"
 	"strings"
 	"unicode"
 	"unicode/utf8"

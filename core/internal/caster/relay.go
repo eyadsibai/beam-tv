@@ -159,6 +159,8 @@ func (r *relay) headersFor(home bool) (http.Header, []string) {
 		switch name := strings.ToLower(h.name); {
 		case name == "accept-encoding", name == "host", name == "content-length", name == "connection", name == "transfer-encoding":
 			// the relay's own business
+		case name == "referer", name == "origin":
+			out[http.CanonicalHeaderKey(h.name)] = []string{withoutLogin(h.value)}
 		case everywhere(name), home:
 			out[http.CanonicalHeaderKey(h.name)] = []string{h.value}
 		default:
@@ -172,6 +174,19 @@ func (r *relay) headersFor(home bool) (http.Header, []string) {
 	// nor ffmpeg (told nothing of it) could read it
 	out["Accept-Encoding"] = []string{"identity"}
 	return out, held
+}
+
+// withoutLogin is an address without the name and password in it, as a browser's Referer is.
+func withoutLogin(address string) string {
+	scheme, rest, ok := strings.Cut(address, "://")
+	if !ok {
+		return address
+	}
+	end := strings.IndexAny(rest, "/?#")
+	if end < 0 {
+		end = len(rest)
+	}
+	return scheme + "://" + rest[strings.LastIndexByte(rest[:end], '@')+1:]
 }
 
 // A media library's token in an address: Jellyfin's (both spellings) and Plex's.
@@ -420,6 +435,9 @@ func newEntries(base string, limits [3]int) *entries {
 // add takes an entry in, or says that the playlist is to be refused.
 func (e *entries) add(entry string) bool {
 	if e.named++; e.named > e.limits[2] {
+		return false
+	}
+	if len(entry) > 4*refMax { // joining it would take many times its size
 		return false
 	}
 	if _, ok := e.at[entry]; ok {

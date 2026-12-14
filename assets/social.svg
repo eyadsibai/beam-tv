@@ -4,27 +4,34 @@
        Render it with the command in docs/design.md; the text needs JetBrains Mono installed. -->
   <rect width="1280" height="640" fill="#0E0C09"/>
 
-  <!-- the mark from logo.svg, without its tile: the TV's body, the beam in front of it, the body again
-       where the beam crosses it, the screen and the source -->
-  <defs>
-    <g id="set">
-      <rect x="171" y="84" width="290" height="176" rx="15"/>
-      <rect x="303" y="258" width="26" height="19"/>
-      <rect x="276" y="275" width="80" height="11" rx="3"/>
-    </g>
-    <clipPath id="beam"><path d="M106 400 L181 95 L451 245 Z"/></clipPath>
-  </defs>
-  <g transform="translate(611.6 -20.8) scale(1.3)">
+  <!-- Tile-free logo and wordmark from logo.svg and wordmark.svg. -->
+  <g transform="translate(615 -12) scale(1.3)">
+    <defs>
+      <g id="set">
+        <rect x="152" y="72" width="304" height="188" rx="24"/>
+        <path d="M290 260H318V271H338V284H270V271H290Z"/>
+      </g>
+      <path id="light" d="M104 396 169 94 436 239Z"/>
+      <clipPath id="beam"><use href="#light"/></clipPath>
+    </defs>
     <use href="#set" fill="#646059"/>
-    <path d="M106 400 L181 95 L451 245 Z" fill="#FCBA43"/>
+    <use href="#light" fill="#FCBA43"/>
     <use href="#set" fill="#634617" clip-path="url(#beam)"/>
-    <rect x="180" y="93" width="272" height="153" rx="6" fill="#FBE6B3"/>
-    <circle cx="316" cy="253" r="2.4" fill="#FBE6B3"/>
-    <circle cx="106" cy="400" r="38" fill="#F4F0E7"/>
+    <rect x="168" y="88" width="272" height="153" rx="8" fill="#FBE6B3"/>
+    <circle cx="304" cy="250" r="4" fill="#FBE6B3"/>
+    <circle cx="104" cy="396" r="64" fill="#0E0C09"/>
+    <circle cx="104" cy="396" r="44" fill="#F4F0E7"/>
+  </g>
+  <g transform="translate(94 112)">
+    <g fill="#F4F0E7" fill-rule="evenodd">
+      <path d="M1 1H15Q26 1 26 10Q26 15 21 17Q27 19 27 25Q27 35 15 35H1ZM8 7V15L15 14Q19 13.5 19 10.5Q19 7 15 7ZM8 21V29H15Q20 29 20 24.5Q20 20 15 20Z"/>
+      <path d="M55 24H37Q37.5 30 44 30Q49 30 53 27V33Q49 35.5 43 35.5Q30 35.5 30 22Q30 8.5 43 8.5Q55 8.5 55 21ZM37 19H48Q48 14 43 14Q37.5 14 37 19Z"/>
+      <path d="M60 11Q65 8.5 71 8.5Q82 8.5 82 19V35H75.5L75 32Q72 35.5 66.5 35.5Q58 35.5 58 27Q58 18.5 69 18.5H75Q75 14.5 70 14.5Q65 14.5 60 17ZM75 23H70Q65 23 65 26.5Q65 30 69 30Q75 30 75 24Z"/>
+      <path d="M87 9H93.5L94 12Q96.5 8.5 102 8.5Q107 8.5 109 12.5Q112 8.5 118 8.5Q127 8.5 127 19V35H120V20Q120 14.5 116 14.5Q110.5 14.5 110.5 21V35H103.5V20Q103.5 14.5 99.5 14.5Q94 14.5 94 21V35H87Z"/>
+    </g>
   </g>
 
   <g font-family="JetBrains Mono, JetBrainsMono Nerd Font, DejaVu Sans Mono, monospace">
-    <text x="96" y="150" font-size="44" font-weight="700" fill="#F4F0E7" letter-spacing="-1">Beam</text>
     <text font-size="68" font-weight="700" fill="#F4F0E7" letter-spacing="-3">
       <tspan x="94" y="306">Your computer</tspan>
       <tspan x="94" y="386">is the remote.</tspan>
@@ -32,7 +39,7 @@
     <!-- the pen: the same underline as the site's headline -->
     <path d="M208 408 C252 402 318 412 376 406 S492 400 606 405 M598 414 C532 410 462 416 372 413" fill="none" stroke="#FCBA43" stroke-width="6" stroke-linecap="round"/>
     <text font-size="22" font-weight="500" fill="#9D978F">
-      <tspan x="96" y="488">LG · Samsung · Android TV · DLNA · Sonos</tspan>
+      <tspan x="96" y="488">All the TVs and speakers at home</tspan>
       <tspan x="96" y="524">Linux and macOS</tspan>
     </text>
   </g>

@@ -10,12 +10,13 @@ import re
 import tempfile
 import unittest
 
-from test_completions import cec_subcommands, help_subcommands, lg_subcommands, samsung_subcommands
+from test_completions import (android_subcommands, cec_subcommands, help_subcommands, lg_subcommands,
+                              samsung_subcommands)
 os.environ["BEAM_NO_DISCOVERY"] = "1"  # nothing here, or run from here, looks for devices on the LAN
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 SKILL = ROOT / "skills" / "beam" / "SKILL.md"
-TV_TOOLS = ["androidtv", "dlna"]
+TV_TOOLS = ["dlna"]
 
 
 class Skill(unittest.TestCase):
@@ -27,7 +28,7 @@ class Skill(unittest.TestCase):
                "XDG_STATE_HOME": str(home / "state")}
         env.pop("BEAM_TV", None)
         cls.subs = {t: help_subcommands(t, env) for t in ["beam", "cast", "tv-screen", *TV_TOOLS]}
-        cls.subs["tv"] = set().union(lg_subcommands(), samsung_subcommands(), cec_subcommands(),
+        cls.subs["tv"] = set().union(lg_subcommands(), samsung_subcommands(), android_subcommands(), cec_subcommands(),
                                      *(cls.subs[t] for t in TV_TOOLS))
         # what beam cast passes on to cast (the rest of cast is for the caster window)
         cls.subs["beam cast"] = cls.subs["cast"] - {"watch", "videos", "thumbs"}

@@ -1,0 +1,151 @@
+//go:build linux || darwin
+
+package contract
+
+import (
+	"os"
+	"strings"
+	"sync"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/eyadsibai/beam-tv/core/internal/shared/term"
+)
+
+// Terminal is beam in a pseudo-terminal, as `beam remote` runs in one (Home.Terminal). What
+// it writes there is read from the start until it ends, as a real terminal does: on macOS a
+// program can wait for that when it ends or changes the terminal's settings.
+type Terminal struct {
+	*Process
+	master *os.File // the terminal's own side: the keyboard and the screen
+	tty    *os.File // the side the program has
+	before syscall.Termios
+	screen output
+	gone   chan struct{} // closed to have the reading stop
+	read   chan struct{} // closed once it has, or the program has ended and all it wrote is in screen
+	hangUp sync.Once
+}
+
+// Terminal starts beam with these arguments in a new terminal.
+func (h *Home) Terminal(args ...string) *Terminal {
+	h.t.Helper()
+	return h.terminal(true, args)
+}
+
+// UnreadTerminal is Terminal, but nobody reads what beam writes there.
+func (h *Home) UnreadTerminal(args ...string) *Terminal {
+	h.t.Helper()
+	return h.terminal(false, args)
+}
+
+func (h *Home) terminal(reads bool, args []string) *Terminal {
+	h.t.Helper()
+	master, tty, err := openPTY()
+	if err != nil {
+		Need(h.t, false, "no pseudo-terminals: "+err.Error())
+	}
+	tm := &Terminal{master: master, tty: tty, gone: make(chan struct{}), read: make(chan struct{})}
+	h.t.Cleanup(func() { tty.Close() })
+	tm.before = settings(h.t, tty)
+	h.t.Cleanup(tm.HangUp) // the master first: closing the tty waits for its output to be read
+	if reads {
+		defer func() { go tm.reads() }()
+	} else {
+		close(tm.read)
+	}
+	tm.Process = h.start("beam "+strings.Join(args, " "), append([]string{h.Path("install/bin/beam")}, args...), files{tty, tty, tty})
+	return tm
+}
+
+func (tm *Terminal) reads() {
+	defer close(tm.read)
+	if tm.Process == nil { // it never started
+		return
+	}
+	b := make([]byte, 4096)
+	fd := int(tm.master.Fd())
+	for {
+		select {
+		case <-tm.gone:
+			return
+		default:
+		}
+		ended := tm.hasEnded() // before the look: what it wrote last is there by then
+		ready, err := term.Readable(fd, 100*time.Millisecond)
+		switch {
+		case err == syscall.EINTR:
+		case err != nil || !ready && ended:
+			return
+		case ready:
+			n, err := tm.master.Read(b)
+			if err != nil {
+				return
+			}
+			tm.screen.Write(b[:n])
+		}
+	}
+}
+
+// settings is a terminal's, without PENDIN: the kernel's own note that input is waiting
+// (macOS sets it), not something a program changes.
+func settings(t testing.TB, tty *os.File) syscall.Termios {
+	t.Helper()
+	s, err := term.Get(tty.Fd())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Lflag &^= syscall.PENDIN
+	return *s
+}
+
+// Screen is all it has written so far.
+func (tm *Terminal) Screen() string { return tm.screen.String() }
+
+// WaitFor waits until text has been written, up to 30 s.
+func (tm *Terminal) WaitFor(text string) {
+	tm.t.Helper()
+	if !wait(30*time.Second, func() bool { return strings.Contains(tm.Screen(), text) }) {
+		tm.t.Fatalf("waited 30s for %q; the terminal shows %q", text, tm.Screen())
+	}
+}
+
+// WaitRaw waits until the program reads single keys (raw mode): keys typed before are lost.
+func (tm *Terminal) WaitRaw() {
+	tm.t.Helper()
+	if !wait(30*time.Second, func() bool { return settings(tm.t, tm.tty).Lflag&(syscall.ICANON|syscall.ECHO) == 0 }) {
+		tm.t.Fatalf("waited 30s for raw mode; the terminal shows %q", tm.Screen())
+	}
+}
+
+// Type types keys.
+func (tm *Terminal) Type(keys string) {
+	tm.t.Helper()
+	tm.mayRead(keys)
+	if _, err := tm.master.WriteString(keys); err != nil {
+		tm.t.Fatal(err)
+	}
+}
+
+// HangUp takes the terminal away, as closing its window does.
+func (tm *Terminal) HangUp() {
+	tm.hangUp.Do(func() {
+		close(tm.gone)
+		<-tm.read
+		tm.master.Close()
+	})
+}
+
+// WantEnd waits for the program to end, and fails the test unless it ended with this exit
+// code and left the terminal as it found it.
+func (tm *Terminal) WantEnd(code int) {
+	tm.t.Helper()
+	r := tm.Wait()
+	<-tm.read
+	if r.Code != code {
+		tm.t.Errorf("%s: exit %d, want %d; the terminal shows %q", tm.what, r.Code, code, tm.Screen())
+	}
+	if now := settings(tm.t, tm.tty); now != tm.before {
+		tm.t.Errorf("%s didn't put the terminal back: %+v, was %+v", tm.what, now, tm.before)
+	}
+}

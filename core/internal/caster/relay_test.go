@@ -565,11 +565,13 @@ func TestAPlaylistThatStandsForTooMuch(t *testing.T) {
 		body string
 		ok   bool
 	}{
-		"the same entry over and over": {strings.Repeat("a\n", playlistMax/3), false},
-		"a tag with entry after entry": {"#X:" + strings.Repeat(`URI="",`, playlistMax/8), false},
-		"another one each time":        {manyLines(1_000_000), false},
-		"nothing but line breaks":      {strings.Repeat("\n", playlistMax/2), true},
-		"a long film":                  {manyLines(5000), true},
+		"the same entry over and over":   {strings.Repeat("a\n", playlistMax/3), false},
+		"a tag with entry after entry":   {"#X:" + strings.Repeat(`URI="",`, playlistMax/8), false},
+		"another one each time":          {manyLines(1_000_000), false},
+		"one entry as long as it can be": {strings.Repeat("/", playlistMax-100), false},
+		"one in a tag":                   {`#X:URI="` + strings.Repeat("../", playlistMax/4) + `"`, false},
+		"nothing but line breaks":        {strings.Repeat("\n", playlistMax/2), true},
+		"a long film":                    {manyLines(5000), true},
 	} {
 		onWeb(t, map[string]func(*http.Request) *http.Response{long + "v.m3u8": answer(200, "#EXTM3U\n"+c.body)})
 		path, get, _ := relaying(t, Media{URL: long + "v.m3u8"}, "")
@@ -634,6 +636,25 @@ func TestANameAndPasswordInALink(t *testing.T) {
 	}
 	if got := strings.Join(asked, "|"); got != "m.example Basic bWU6c2VjcmV0|m.example Basic bWU6c2VjcmV0|other.example " {
 		t.Error(got)
+	}
+}
+
+// yt-dlp gives the page as the Referer, the login in it included.
+func TestNoLoginInARefererOrOrigin(t *testing.T) {
+	for value, want := range map[string]string{
+		"https://me:secret@nas/page?at=me@x#a@b": "https://nas/page?at=me@x#a@b",
+		"https://me@nas":                         "https://nas",
+		"https://me:s@cret@nas:8096?q":           "https://nas:8096?q",
+		"https://nas/@me":                        "https://nas/@me",
+		"null":                                   "null",
+	} {
+		onWeb(t, map[string]func(*http.Request) *http.Response{"https://nas/v.mp4": answer(200, "v")})
+		w := relayClient.Transport.(*web)
+		path, get, _ := relaying(t, Media{URL: "https://nas/v.mp4", Headers: headers("Referer", value, "origin", value)}, "")
+		get("GET", path)
+		if len(w.asked) != 1 || w.asked[0].Header.Get("Referer") != want || w.asked[0].Header.Get("Origin") != want {
+			t.Errorf("%s: %v", value, w.asked)
+		}
 	}
 }
 

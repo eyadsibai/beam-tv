@@ -88,7 +88,7 @@ func TestItListensOnlyTowardsTheTVs(t *testing.T) {
 
 // One address, and never all of them: "" and 0.0.0.0 are what a failed look for it gives.
 func TestItNeverListensOnEveryAddress(t *testing.T) {
-	for _, a := range []string{"", "0.0.0.0", "::", "::ffff:0.0.0.0", "0", "localhost", "224.0.0.1", "ff02::1", "255.255.255.255", "127.0.0.1:80"} {
+	for _, a := range []string{"", "0.0.0.0", "::", "::ffff:0.0.0.0", "0", "localhost", "224.0.0.1", "ff02::1", "255.255.255.255", "127.0.0.1:80", "::%lo", "::%1", "::ffff:0.0.0.0%1", "ff02::1%lo"} {
 		s := &Server{Port: freePort(t)}
 		if _, done, err := s.Open(a, nil); err == nil {
 			done()
@@ -447,7 +447,8 @@ func TestAChildOfFFmpegs(t *testing.T) {
 
 // A request has to come within a time, and be of a usual size; a stranger has no say at all.
 func TestWhoHoldsTheServerUp(t *testing.T) {
-	s := &Server{Port: freePort(t), headerTime: 300 * time.Millisecond}
+	logged := make(chan string, 50)
+	s := &Server{Port: freePort(t), headerTime: 300 * time.Millisecond, Debug: true, Log: func(_, line string) { logged <- line }}
 	_, done, err := s.Open("127.0.0.1", []string{"127.0.0.3"})
 	if err != nil {
 		t.Fatal(err)
@@ -486,6 +487,13 @@ func TestWhoHoldsTheServerUp(t *testing.T) {
 	for _, text := range []string{"", start, start + "\r\n"} { // answered before it has asked
 		if got, _ := ask("127.0.0.2", text); !strings.HasPrefix(got, "HTTP/1.1 403 ") {
 			t.Errorf("a stranger: %q", got)
+		}
+		for line := ""; line != "refused 127.0.0.2, which isn't a TV being cast to"; {
+			select {
+			case line = <-logged:
+			case <-time.After(10 * time.Second):
+				t.Fatal("it isn't in the log")
+			}
 		}
 	}
 }

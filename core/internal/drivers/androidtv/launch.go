@@ -26,11 +26,11 @@ const marketLaunch = "market://launch?id="
 // androidtv's second of them, and once more as it closed.
 const refusalChecks = 21
 
-// FindApp is the app the user's words name, as androidtv's find_app: an app Beam knows
+// findApp is the app the user's words name, as androidtv's find_app: an app Beam knows
 // by name, else the only one whose name starts so (any case, spaces aside), else the words
 // as given when they look like a package or a link. Its Name is how a failure names it:
 // "" for the package itself, "the link" for a link, which may carry a token.
-func (d *Driver) FindApp(words []string) (device.App, error) {
+func (d *Driver) findApp(words []string) (device.App, error) {
 	name := strings.Join(words, " ")
 	want := strings.ReplaceAll(py.Lower(name), " ", "")
 	if a := apps.Find(name); a != nil && a.AndroidTV != "" {
@@ -52,9 +52,9 @@ func (d *Driver) FindApp(words []string) (device.App, error) {
 		}
 		return a, nil
 	}
-	return device.App{}, device.Errorf(device.ErrCantDo, fmt.Sprintf("no app called %s that androidtv knows; "+
-		"give its package name (e.g. com.example.app; see: androidtv apps), or set up network debugging "+
-		"(androidtv adb setup) so any installed app opens by name", py.Repr(name)))
+	return device.App{}, device.Errorf(device.ErrCantDo, fmt.Sprintf("no app called %s that Beam knows; "+
+		"give its package name (e.g. com.example.app; see: %s), or set up network debugging "+
+		"(%s) so any installed app opens by name", py.Repr(name), d.beam("tv apps"), d.beam("tv adb setup")))
 }
 
 // hasScheme says whether a link starts with a URL scheme, as urlparse finds one: a letter,
@@ -76,8 +76,9 @@ func hasScheme(link string) bool {
 }
 
 // launch opens an app (a package) or a link, and fails as androidtv did when the TV says
-// it can't: naming what, or else the link itself (a package's name).
-func (s *session) launch(ctx context.Context, link, what string) error {
+// it can't: naming what, or else the link itself (a package's name). fallback, when there is
+// one, is tried first then; an adb that can't open it either leaves the remote's failure.
+func (s *session) launch(ctx context.Context, link, what string, fallback func() error) error {
 	s.ev.mu.Lock()
 	s.ev.refused, s.ev.errs = 0, nil // what it said before this launch isn't this launch's
 	s.ev.mu.Unlock()
@@ -92,8 +93,17 @@ func (s *session) launch(ctx context.Context, link, what string) error {
 		sleep(ctx, pollEvery)
 		s.ev.mu.Lock()
 		refused := s.ev.refused > 0
+		if refused {
+			s.ev.refused, s.ev.errs = 0, nil // said by how this ends; one that comes later isn't
+		}
 		s.ev.mu.Unlock()
 		if refused {
+			if fallback != nil {
+				err := fallback()
+				if err == nil || ctx.Err() != nil {
+					return err
+				}
+			}
 			return failLaunch(link, what)
 		}
 	}
@@ -130,7 +140,7 @@ func (d *Driver) PlayYouTube(ctx context.Context, arg string, _ func(string)) er
 	if err != nil {
 		return err
 	}
-	err = s.launch(ctx, link, "the YouTube link")
+	err = s.launch(ctx, link, "the YouTube link", nil)
 	s.Close()
 	return err
 }

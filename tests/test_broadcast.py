@@ -4,6 +4,7 @@ its own loopback address), and its pieces in-process with stand-ins for Google C
 own tools. Nothing here reaches a real TV, the real settings or a running cast service: HOME and
 XDG_* are a sandbox, BEAM_TV, LGTV_HOST and CAST_HOST are blank, and the service listens on a
 free port of its own."""
+import atexit
 import contextlib
 import importlib.util
 import io
@@ -29,10 +30,13 @@ CAST = ROOT / ".local" / "bin" / "cast"
 SIM_DIR = ROOT / "tests" / "sim"
 sys.path.insert(0, str(SIM_DIR))
 import dlna_sim  # noqa: E402
+sys.path.insert(0, str(ROOT / "tests" / "contract"))
+import harness  # noqa: E402
 os.environ["BEAM_NO_DISCOVERY"] = "1"  # nothing here, or run from here, looks for devices on the LAN
 
 # Short: a Unix socket's path has room for 104 bytes on macOS
 _SANDBOX = tempfile.mkdtemp(prefix="bbc-", dir="/tmp" if os.path.isdir("/tmp") else None)
+atexit.register(shutil.rmtree, _SANDBOX, ignore_errors=True)  # also when this was only imported, to list its tests
 SANDBOX_ENV = {"HOME": os.path.join(_SANDBOX, "home"), "XDG_CONFIG_HOME": os.path.join(_SANDBOX, "config"),
                "XDG_STATE_HOME": os.path.join(_SANDBOX, "state"), "XDG_RUNTIME_DIR": os.path.join(_SANDBOX, "run"),
                "XDG_CACHE_HOME": os.path.join(_SANDBOX, "cache"), "XDG_DATA_HOME": os.path.join(_SANDBOX, "data"),
@@ -67,12 +71,6 @@ def wait_for(pred, timeout=30, what="the condition"):
             return v
         time.sleep(0.2)
     raise AssertionError(f"timed out waiting for {what}")
-
-
-def free_port():
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
 
 
 def ports_free(host, tcp=()):
@@ -160,7 +158,7 @@ class BroadcastOnSimulators(unittest.TestCase):
         (pathlib.Path(SANDBOX_ENV["XDG_CONFIG_HOME"]) / "beam" / "config").write_text("\n".join(lines) + "\n")
         cls.env = {k: v for k, v in os.environ.items() if not k.startswith(("BEAM_", "SAMSUNGTV_", "LGTV_"))}
         cls.env.update(SANDBOX_ENV, PATH=f"{cls.bin}{os.pathsep}{os.environ.get('PATH', '')}",
-                       DLNA_PORT=str(free_port()), NO_PROXY="*", BEAM_NO_DISCOVERY="1")
+                       DLNA_PORT=str(harness.free_port()), NO_PROXY="*", BEAM_NO_DISCOVERY="1")
 
     @classmethod
     def start_samsung(cls):

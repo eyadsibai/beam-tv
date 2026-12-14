@@ -130,19 +130,6 @@ class AppsAll(Case):
             with self.subTest(tv=tv):
                 self.fails(tv, "apps", "--all", code=2, err=f"beam: the {tv} ({kind}) can't list its apps\n".encode())
 
-    def stub(self, tool, out):
-        lg.stub(self.home.bin / tool, f"import sys\nassert sys.argv[1:2] == ['apps']\n"
-                                      f"print({out!r} if sys.argv[2:] == ['--json'] else 'Netflix   netflix-id')\n")
-        self.addCleanup((self.home.bin / tool).unlink)
-
-    def test_other_kinds_through_their_tool(self):
-        # its own table, and its JSON as [{"id", "title"}] (a Samsung's: test_beam_samsung.py)
-        self.stub("androidtv", json.dumps([{"id": "com.netflix.ninja", "name": "Netflix"}]))
-        self.home.tvs(("living", f"lg {self.sim.host}"), ("atv", "androidtv 127.0.0.9"))
-        self.ok("atv", "apps", "--all", out=b"Netflix   netflix-id\n")
-        self.ok("atv", "apps", "--all", "--json",
-                out=b'[\n  {\n    "id": "com.netflix.ninja",\n    "title": "Netflix"\n  }\n]\n')
-
     def test_plain_apps_is_still_the_favourites(self):
         p = self.beam("apps", "--json")
         self.assertEqual(p.returncode, 0, p.stderr)

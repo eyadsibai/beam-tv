@@ -24,6 +24,15 @@ type session struct {
 
 // event takes in what the TV says as it says it (the connection's reader goroutine).
 func (s *session) event(e remotev2.Event) {
+	if e.Kind == remotev2.EventPower || e.Kind == remotev2.EventApp {
+		s.ev.mu.Lock()
+		on := s.ev.on
+		s.ev.mu.Unlock()
+		if on != nil {
+			on(e)
+		}
+		return
+	}
 	if e.Kind != remotev2.EventError && e.Kind != remotev2.EventUnsupported {
 		return
 	}
@@ -36,9 +45,29 @@ func (s *session) event(e remotev2.Event) {
 	for _, text := range e.Unsupported {
 		s.ev.errs = append(s.ev.errs, ": "+text)
 	}
-	if e.Kind == remotev2.EventError {
+	switch {
+	case e.Kind != remotev2.EventError:
+	case len(e.Refused) > 0:
 		s.ev.errs = append(s.ev.errs, " (it refused "+strings.Join(e.Refused, ", ")+")")
+	default:
+		s.ev.errs = append(s.ev.errs, "") // nothing Beam knows the name of
 	}
+	if s.ev.live {
+		s.tell()
+	}
+}
+
+// tell says what the TV reported as an error so far, with s.ev.mu held.
+func (s *session) tell() {
+	if s.ev.refused > 0 { // a link (launch has taken the one it waited for)
+		s.ev.errs = append(s.ev.errs, " (it refused remote_app_link_launch_request)")
+	}
+	if s.d.stderr != nil {
+		for _, e := range s.ev.errs {
+			fmt.Fprintf(s.d.stderr, "androidtv: the TV reported an error%s\n", e)
+		}
+	}
+	s.ev.refused, s.ev.errs = 0, nil
 }
 
 // Close waits for the TV to take what was sent, closes the connection, then says what
@@ -53,14 +82,8 @@ func (s *session) Close() error {
 	time.Sleep(wait)
 	s.r.Close()
 	s.ev.mu.Lock()
-	errs := s.ev.errs
-	s.ev.errs = nil
-	s.ev.mu.Unlock()
-	if s.d.stderr != nil {
-		for _, e := range errs {
-			fmt.Fprintf(s.d.stderr, "androidtv: the TV reported an error%s\n", e)
-		}
-	}
+	defer s.ev.mu.Unlock()
+	s.tell()
 	return nil
 }
 
@@ -68,6 +91,15 @@ func (s *session) Close() error {
 func (s *session) send(code remotev2.KeyCode) error {
 	s.pressed.Store(true)
 	if err := s.r.SendKey(code, remotev2.Short); err != nil {
+		return s.lost(err)
+	}
+	return nil
+}
+
+// text puts text in the TV's focused text field.
+func (s *session) text(text string) error {
+	s.pressed.Store(true) // text too is input the TV drops if the connection closes first
+	if err := s.r.SendText(text); err != nil {
 		return s.lost(err)
 	}
 	return nil
@@ -124,6 +156,9 @@ func (s *session) Status(ctx context.Context) (device.Status, error) {
 	if v := st.Volume; v != nil {
 		out.Volume = device.Volume{Level: v.Level, Known: true, Muted: v.Muted}
 		out.Answered.Volume = true
+	}
+	if st.On && s.d.adb() {
+		out.Playing = s.d.statusPlaying(ctx)
 	}
 	s.d.remember(s.host)
 	if !st.On {
@@ -217,9 +252,17 @@ func (s *session) PacesKeys() {}
 
 // Key presses a key by beam's name for it, or Android's (keyCode), then waits keyGap.
 func (s *session) Key(ctx context.Context, k device.Key) error {
-	code, ok := keyCode(string(k))
+	if err := s.press(string(k)); err != nil {
+		return err
+	}
+	sleep(ctx, keyGap)
+	return nil
+}
+
+// press presses a key by name, and waits for nothing.
+func (s *session) press(name string) error {
+	code, ok := keyCode(name)
 	if !ok {
-		name := string(k)
 		// androidtvremote2 types what follows text: (it may be a password), however it's
 		// spelled: " text:", KEYCODE_text:
 		if strings.Contains(strings.ToLower(name), "text:") {
@@ -227,14 +270,10 @@ func (s *session) Key(ctx context.Context, k device.Key) error {
 		}
 		return device.Errorf(device.ErrCantDo, "unknown key "+py.Repr(name))
 	}
-	if err := s.send(code); err != nil {
-		return err
-	}
-	sleep(ctx, keyGap)
-	return nil
+	return s.send(code)
 }
 
-// Media presses a media key: play, pause, stop, ff or rew (device.MediaKeys).
+// Media presses a media key: play, pause, stop, ff, rew, next or prev (device.MediaKeys).
 func (s *session) Media(ctx context.Context, action string) error {
 	name, ok := mediaVerbs[action]
 	if !ok {
@@ -244,25 +283,25 @@ func (s *session) Media(ctx context.Context, action string) error {
 	return s.send(code)
 }
 
-// Apps: the remote can't list what's installed (with network debugging, the Python
-// androidtv can, until #100's part 4).
+// Apps: the remote can't list what's installed (Driver.ListApps does, over adb).
 func (s *session) Apps(ctx context.Context) ([]device.App, error) {
 	return nil, device.Unsupported("list its apps")
 }
 
-// Launch opens an app by package, or a link (Driver.FindApp's), and fails when the TV
-// says it can't.
+// Launch opens an app by package, or a link, and fails when the TV says it can't
+// (Driver.OpenApp finds the app first).
 func (s *session) Launch(ctx context.Context, a device.App, _ device.Params) error {
-	return s.launch(ctx, a.ID, a.Name)
+	return s.launch(ctx, a.ID, a.Name, nil)
 }
 
-// Quit: closing an app needs network debugging (the Python androidtv's, for now).
+// Quit: the remote can't close an app (Driver.CloseApp does, over adb).
 func (s *session) Quit(ctx context.Context, a device.App) error {
 	return device.Unsupported("close an app")
 }
 
-// Foreground is the app the TV says is in front ("" when it hasn't said).
+// Foreground is the app the TV says is in front ("" when it hasn't said, in settleWait).
 func (s *session) Foreground(ctx context.Context) (device.App, error) {
+	s.settle(ctx, func(st remotev2.State) bool { return st.App != "" })
 	app := s.r.State().App
 	return device.App{ID: app, Name: app}, nil
 }
@@ -279,7 +318,7 @@ func (s *session) InputMenu(ctx context.Context) error {
 }
 
 // inputUsage is what androidtv input said for an input it can't switch to.
-const inputUsage = "usage: androidtv input [1-4]"
+const inputUsage = "usage: beam tv input [1-4]"
 
 // SetInput switches to HDMI 1 to 4 (beam input <n> asks for "HDMI_<n>", n as typed), as
 // androidtv input <n>: TV_INPUT_HDMI_<n>, n as typed, for a number from 1 to 4.
@@ -308,5 +347,5 @@ func (s *session) SetInput(ctx context.Context, in device.Input) error {
 // Open opens a link (device.Opener), never quoting it when the TV can't: it may carry a
 // token.
 func (s *session) Open(ctx context.Context, link string) error {
-	return s.launch(ctx, link, "the link")
+	return s.launch(ctx, link, "the link", nil)
 }

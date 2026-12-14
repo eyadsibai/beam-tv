@@ -21,8 +21,9 @@ import (
 
 // server answers each path under /YamahaExtendedControl/v1/ with replies[path], the bytes
 // of a whole HTTP reply (ok makes one), and hangs up. "<hang>" says nothing and waits,
-// and "<reset>" at an answer's end breaks the connection after it
-// ("<endless>": goes on with spaces for ever). A path that isn't there gets {"response_code": 0}.
+// "<slow>" before an answer sends it 0.3 s late, and "<reset>" at its end breaks the
+// connection after it ("<endless>": goes on with spaces for ever). A path that isn't there
+// gets {"response_code": 0}.
 type server struct {
 	port int
 	mu   sync.Mutex
@@ -59,6 +60,10 @@ func serve(t *testing.T, replies map[string]string) *server {
 				if out == "<hang>" {
 					io.Copy(io.Discard, c)
 					return
+				}
+				if rest, slow := strings.CutPrefix(out, "<slow>"); slow {
+					time.Sleep(300 * time.Millisecond)
+					out = rest
 				}
 				out, endless := strings.CutSuffix(out, "<endless>")
 				out, reset := strings.CutSuffix(out, "<reset>")
@@ -365,6 +370,14 @@ func TestNoAnswer(t *testing.T) {
 	}
 }
 
+// Two answers that are each in time, and together aren't.
+func TestOneDeadlineForTheWholeCommand(t *testing.T) {
+	patient(t, 500*time.Millisecond)
+	s := serve(t, map[string]string{"main/getStatus": "<slow>" + status(`, "volume": 5`), "system/getFeatures": "<slow>" + features(`"max": 100`)})
+	_, err := open(t, "127.0.0.1", s.port, "").Volume(context.Background())
+	wantErr(t, err, device.ErrNoAnswer, "127.0.0.1 didn't answer in time (MusicCast)")
+}
+
 // A reply with no end is given up on at the size limit, not at the deadline.
 func TestEndlessReply(t *testing.T) {
 	s := serve(t, map[string]string{"main/setMute": "HTTP/1.1 200 OK\r\n\r\n<endless>"})
@@ -464,4 +477,35 @@ func TestStatus(t *testing.T) {
 	s = serve(t, map[string]string{"main/getStatus": status(`, "volume": 50, "mute": 1`), "system/getFeatures": features(`"max": 100`)})
 	_, err = open(t, "127.0.0.1", s.port, "").Status(ctx)
 	wantErr(t, err, device.ErrBadReply, "127.0.0.1 answered getStatus without its mute (MusicCast)")
+}
+
+// The mute and what plays, each asked alone (beam-core speaker).
+func TestReads(t *testing.T) {
+	ctx := context.Background()
+	reader := func(sp device.Speaker) device.SpeakerReader { return sp.(device.SpeakerReader) }
+	for _, on := range []bool{true, false} {
+		s := serve(t, map[string]string{"main/getStatus": status(fmt.Sprintf(`, "mute": %v`, on))}) // (no volume, nor asked for its range)
+		if got, err := reader(open(t, "127.0.0.1", s.port, "")).Muted(ctx); err != nil || got != on {
+			t.Errorf("%v, %v", got, err)
+		}
+	}
+	s := serve(t, map[string]string{"main/getStatus": status("")})
+	sp := reader(open(t, "127.0.0.1", s.port, ""))
+	_, err := sp.Muted(ctx)
+	wantErr(t, err, device.ErrBadReply, "127.0.0.1 answered getStatus without its mute (MusicCast)")
+	s = serve(t, map[string]string{"main/getStatus": "not json"})
+	_, err = reader(open(t, "127.0.0.1", s.port, "")).Muted(ctx)
+	if !errors.Is(err, device.ErrNoAnswer) {
+		t.Errorf("a reply that isn't HTTP: %v", err)
+	}
+	// what plays is never known, so nothing is asked: no one need be there
+	if got, err := reader(open(t, "127.0.0.1", 1, "")).Playback(ctx); got != "" || err != nil {
+		t.Errorf("%q, %v", got, err)
+	}
+	sp = reader(open(t, "127.0.0.1", 1, "nowhere"))
+	_, mErr := sp.Muted(ctx)
+	_, pErr := sp.Playback(ctx)
+	if !errors.Is(mErr, device.ErrCantDo) || !errors.Is(pErr, device.ErrCantDo) {
+		t.Errorf("a bad zone: %v, %v", mErr, pErr)
+	}
 }

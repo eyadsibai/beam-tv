@@ -18,6 +18,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import unittest
@@ -560,12 +561,12 @@ class TVCommands(BeamTestCase):
                 self.ok("tv", "unmute", impl=impl)
                 self.assertFalse(self.sim.state()["muted"])
                 self.ok("tv", "status", out=STATUS.replace(b"15", b"31"), impl=impl)
-        # and beam status, the bash beam's for its speaker, has the TV's part from beam-core
+        # and beam status, the speaker's part of it too, is Go's: nothing goes back to bash
         self.home.core_log.unlink(missing_ok=True)
         p = self.beam("status")
         self.assertEqual((p.returncode, p.stdout, p.stderr),
                          (0, STATUS.replace(b"15", b"31") + b"heos:    volume ?\n", b""))
-        self.assertEqual(harness.asked(self.home.core_log), ["beam status", "tv status"])
+        self.assertEqual(harness.asked(self.home.core_log), ["beam status"])
 
     def test_every_name_of_the_kind(self):
         for kind in ("samsung", "samsungtv", "tizen", "Samsung"):
@@ -630,11 +631,12 @@ class TVCommands(BeamTestCase):
         # Said, for each thing the bash beam does itself, rather than a command not found
         self.home.core_path.unlink()
         self.addCleanup(harness.core_shim, self.home.core_path, self.home.core_log)
-        for args in (("vol",), ("tv", "key", "up"), ("wait-tv", "1")):
+        tv = rb"an LG, Samsung, Android, Google Cast or HDMI-CEC TV's commands are"
+        for args, whose in ((("vol",), tv), (("tv", "key", "up"), tv), (("wait-tv", "1"), rb"beam wait-tv is")):
             with self.subTest(args=args):
                 p = self.beam(*args)
                 self.assertEqual((p.returncode, p.stdout), (1, b""))
-                self.assertRegex(p.stderr, rb"\Abeam: an LG, Samsung or HDMI-CEC TV's commands are in beam-core, which isn't installed")
+                self.assertRegex(p.stderr, rb"\Abeam: " + whose + rb" in beam-core, which isn't installed")
 
 
 class Remote(BeamTestCase):
@@ -751,6 +753,40 @@ class Pairing(BeamTestCase):
         self.sim.set(silent=["ws"])
         self.fails("pair", out=PROMPT, err=b"samsungtv: pairing failed: Connection timed out\n")
         self.assertEqual(sorted(p.name for p in self.home.keys_dir.iterdir()), ["living.samsung-token"])
+
+    def test_ctrl_c_stops_a_script_too(self):
+        before = self.home.token().read_text()
+        self.sim.set(silent=["ws"])
+        harness.ctrl_c_ends_a_loop(self, [self.home.beam_path, "pair"], lambda t: t.wait_for(PROMPT.strip()),
+                                   self.home.env, self.home.root)
+        self.assertEqual([(p.name, p.read_text()) for p in self.home.keys_dir.iterdir()],
+                         [("living.samsung-token", before)])   # and no file it paired into
+
+    def test_sigterm_and_sighup_leave_no_file(self):
+        before = self.home.token().read_text()
+        self.sim.set(silent=["ws"])
+        for sig in (signal.SIGTERM, signal.SIGHUP):
+            with self.subTest(sig=sig):
+                p = subprocess.Popen([str(self.home.beam_path), "pair"], env=self.home.env, cwd=self.home.root,
+                                     stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                     start_new_session=True)
+                harness.reap_on_exit(p)
+                self.addCleanup(harness.stop_group, p)
+                self.assertEqual(p.stdout.readline(), PROMPT)
+                sam.wait_for(lambda: len(list(self.home.keys_dir.iterdir())) == 2, timeout=30, what="the file it pairs into")
+                p.send_signal(sig)
+                self.assertEqual((p.communicate(timeout=30), p.returncode), ((b"", b""), -sig))
+                self.assertEqual([(f.name, f.read_text()) for f in self.home.keys_dir.iterdir()],
+                                 [("living.samsung-token", before)])
+
+    def test_an_ignored_ctrl_c(self):
+        self.sim.set(silent=["ws"])
+        p = harness.ignoring(self, "INT", [self.home.beam_path, "pair"], self.home.env, self.home.root,
+                             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        self.assertEqual(p.stdout.readline(), PROMPT)
+        harness.outlives(self, p, signal.SIGINT)
+        self.assertEqual((p.communicate(timeout=90), p.returncode),
+                         ((b"", b"samsungtv: pairing failed: Connection timed out\n"), 1))
 
     def test_a_tv_that_issues_no_token(self):
         self.sim.set(forget=True, issue_token=False)
@@ -879,70 +915,6 @@ class Pairing(BeamTestCase):
         self.ok("vol", out=b"15\n")
         self.assertEqual(self.home.token().stat().st_mode & 0o777, 0o600)
         self.assertEqual(self.home.keys_dir.stat().st_mode & 0o777, 0o700)
-
-
-class Setup(BeamTestCase):
-    """beam setup with the simulator as what it finds (a python3 that answers discover.py)."""
-
-    def setUp(self):
-        super().setUp()
-        self.addCleanup(repair, self)
-        found = [{"ip": self.sim.host, "kind": "samsung", "name": NAME, "manufacturer": "Samsung Electronics",
-                  "model": MODEL, "cast": "", "can_control": True}]
-        fake = self.home.root / "python-that-finds-it"
-        fake.write_text("#!/bin/sh\ncase \"$*\" in *discover.py*) cat <<'EOF'\n" + json.dumps(found) + "\nEOF\n;;\n"
-                        f'*) exec "{sys.executable}" "$@" ;;\nesac\n')
-        fake.chmod(0o755)
-        self.env = {"BEAM_PYTHON": str(fake)}
-
-    def setup(self, *args):
-        self.home.core_log.unlink(missing_ok=True)
-        return self.beam("setup", *args, env=self.env)
-
-    def test_a_new_tv(self):
-        self.home.config.write_text("")
-        self.home.token().unlink()
-        self.sim.set(forget=True, next_token="67890123")
-        p = self.setup()
-        self.assertEqual(p.returncode, 0, p.stderr)
-        self.assertEqual(self.home.token("samsung").read_text(), "67890123")
-        self.assertEqual(self.home.token("samsung").stat().st_mode & 0o777, 0o600)
-        self.assertEqual(sorted(self.home.config.read_text().splitlines()),
-                         ["BEAM_TV=samsung", f"BEAM_TV_samsung='samsung {self.sim.host} mac={MAC}'"])
-        self.assertEqual(self.sim.state()["prompts"], 1)
-        self.assertEqual(harness.asked(self.home.core_log),
-                         ["tv status", f"tv pair {self.sim.host}", "tv status"])
-        self.assertNotIn(b"67890123", p.stdout + p.stderr)
-
-    def test_one_set_up_already_isnt_paired_again(self):
-        # a config and token from when samsungtv saved them: kept, and the TV isn't asked
-        config, token = self.home.config.read_text(), self.home.token().read_text()
-        p = self.setup(self.sim.host)
-        self.assertEqual(p.returncode, 0, p.stderr)
-        self.assertEqual(self.home.token().read_text(), token)
-        self.assertEqual(self.sim.state()["prompts"], 0)
-        self.assertEqual(sorted(self.home.config.read_text().replace('"', "'").splitlines()),
-                         sorted(config.replace('"', "'").splitlines()))
-        self.assertEqual(harness.asked(self.home.core_log), ["tv status"] * 2)
-
-    def test_a_refused_pairing(self):
-        self.home.config.write_text("")
-        self.home.token().unlink()
-        self.sim.set(forget=True, pairing="deny")
-        p = self.setup()
-        self.assertEqual(p.returncode, 1)
-        self.assertIn(b"pairing didn't finish; run beam setup again", p.stderr)
-        self.assertNotIn("samsung", self.home.config.read_text())   # forgotten again
-        self.assertEqual(list(self.home.keys_dir.iterdir()), [])
-
-    def test_without_beam_core(self):
-        self.home.config.write_text("")
-        self.home.core_path.unlink()
-        self.addCleanup(harness.core_shim, self.home.core_path, self.home.core_log)
-        p = self.setup()
-        self.assertEqual(p.returncode, 1)
-        self.assertIn(b"beam-core, which isn't installed", p.stderr)
-        self.assertNotIn("samsung", self.home.config.read_text())
 
 
 class WhichTV(BeamTestCase):

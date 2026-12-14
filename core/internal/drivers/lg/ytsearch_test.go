@@ -167,3 +167,14 @@ func TestAwaitOnWithoutAMAC(t *testing.T) {
 		t.Errorf("%v, said %q", err, said)
 	}
 }
+
+// A launch that was given up on while the TV said what it shows isn't sent any more: it would
+// open over what's asked of the TV next.
+func TestALaunchGivenUpOn(t *testing.T) {
+	f := &fakeLauncher{app: "netflix"}
+	ctx, stop := context.WithCancel(context.Background())
+	stop()
+	if err := launcherSession(t, f).Launch(ctx, device.App{ID: youtubeApp}, nil); err != context.Canceled || len(f.launched()) != 0 {
+		t.Errorf("%v, launches %q", err, f.launched())
+	}
+}
