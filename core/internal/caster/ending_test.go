@@ -231,7 +231,120 @@ func TestOneThatHoldsTheLockOutOfReach(t *testing.T) {
 		t.Error("another service:", err)
 	}
 	h.ok("cast: can't reach the background service that's running, so it goes on as it is\nexit 1", "stop") // after its 8 s
+	h.ok("cast: can't reach the background service that's running\nexit 1", "status")
 	if !held(h.run) || held(filepath.Join(h.dir, "nothing here")) {
 		t.Error("held")
+	}
+}
+
+// TestOneThatTakesLongToEnd: whoever comes meanwhile waits for it to go, a Python client too,
+// and nothing is done twice or lost.
+func TestOneThatTakesLongToEnd(t *testing.T) {
+	t.Parallel()
+	for _, next := range []string{"go", "python"} {
+		h := newHome(t)
+		h.env = append(h.env, "CASTER_TEST_END=2500")
+		h.ok("", "play", h.path("a.mp4"))
+		old := h.pid()
+		go h.command("quit").Run()
+		h.until("it to be ending", func() bool {
+			c := h.connect()
+			if c == nil {
+				return false
+			}
+			defer c.Close()
+			io.WriteString(c, "{\"cmd\": \"hello\"}\n")
+			n, _ := c.Read(make([]byte, 1))
+			return n == 0
+		})
+		cmd := h.command("play", h.path("b.mp4"))
+		if next == "python" {
+			cmd = h.pythonCommand("play", h.path("b.mp4"))
+		}
+		if out := h.says(cmd); out != "" && next == "go" {
+			t.Error(next, out)
+		}
+		if syscall.Kill(old, 0) == nil {
+			t.Error(next, "didn't wait for the old one to go")
+		}
+		if pid := h.pid(); pid == 0 || pid == old {
+			t.Error(next, "started none:", pid)
+		}
+		if next == "go" {
+			h.ok("playing  3:20 / 10:00\n▶  1. b.mp4\n", "status")
+		}
+	}
+}
+
+// TestOneThatNeverEnds is ended, in an upgrade.
+func TestOneThatNeverEnds(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	h.install()
+	h.env = append(h.env, "CASTER_TEST_END=600000")
+	h.ok("", "play", h.path("a.mp4"))
+	old := h.pid()
+	h.upgrade()
+	if out := h.cast("play", h.path("b.mp4")); !strings.Contains(out, "restarting the background service") || strings.Contains(out, "exit") {
+		t.Error(out)
+	}
+	if pid := h.pid(); pid == 0 || pid == old {
+		t.Error("it's", pid, "and was", old)
+	}
+	syscall.Kill(h.pid(), syscall.SIGKILL)
+}
+
+// TestAWholeRuntimeFolderThatWasCleanedAway: the lock went with it, and there's still one service.
+func TestAWholeRuntimeFolderThatWasCleanedAway(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	h.ok("", "play", h.path("a.mp4"))
+	pid := h.pid()
+	if err := os.RemoveAll(h.run); err != nil {
+		t.Fatal(err)
+	}
+	h.until("its socket", func() bool { return h.pid() != 0 })
+	if h.pid() != pid || !held(h.run) {
+		t.Error("it's another service, or has no lock")
+	}
+
+	// Another that got there first has its place, and the old one ends
+	if err := os.RemoveAll(h.run); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(h.run, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	unlock, err := newService(h.run, 0, &serviceLog{w: io.Discard}).claim(0)
+	if err != nil {
+		t.Skip("the old one was faster")
+	}
+	defer unlock()
+	h.until("the old one to end", func() bool { return syscall.Kill(pid, 0) != nil })
+}
+
+// TestAskingWhetherThereIsOne: clients that ask at once don't take each other for a service.
+func TestAskingWhetherThereIsOne(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	if err := os.WriteFile(lockIn(dir), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var wrong sync.Map
+	var all sync.WaitGroup
+	for range 8 {
+		all.Add(1)
+		go func() {
+			defer all.Done()
+			for range 500 {
+				if held(dir) {
+					wrong.Store("held", true)
+				}
+			}
+		}()
+	}
+	all.Wait()
+	if _, is := wrong.Load("held"); is {
+		t.Error("there's a service, they say")
 	}
 }
