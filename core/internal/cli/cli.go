@@ -87,6 +87,7 @@ type beam struct {
 	endBy          syscall.Signal // the signal Main ends this process by, when one stopped the command
 	half           bool           // beam-core tv: the bash beam's TV half, which never hands back (TV)
 	logAs          string         // the component of the log's line ("": beam-core; "-": no line)
+	undo           *undoable      // beam setup's, while a TV is half set up
 }
 
 // Main runs beam with its arguments (without the program name) and returns the exit code.
@@ -630,7 +631,12 @@ func (c *command) dispatch(ctx context.Context, o op, rest []string, tv *config.
 // has ended included. So it's only kept from killing beam, and the failed write to stdout or
 // stderr (readerGone) is what counts.
 func (b *beam) stoppably(ctx context.Context, do func(context.Context) int) int {
-	ctx, catching := untilSignal(ctx, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	return b.stoppablyThen(ctx, func(reset func()) { reset() }, do)
+}
+
+// stoppablyThen is stoppably, with what untilSignalThen does at the first signal.
+func (b *beam) stoppablyThen(ctx context.Context, first func(reset func()), do func(context.Context) int) int {
+	ctx, catching := untilSignalThen(ctx, first, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer catching.stop()
 	pipes := make(chan os.Signal, 1) // never read
 	signal.Notify(pipes, syscall.SIGPIPE)

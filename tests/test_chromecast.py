@@ -880,12 +880,9 @@ class CastPlayerTests(unittest.TestCase):
 
 # ---------- beam with a Chromecast TV ----------
 
-CHROMECAST_FOUND = {"ip": "192.0.2.40", "kind": "chromecast", "name": "Kitchen", "manufacturer": "Google",
-                    "model": "Chromecast", "can_cast": True, "can_control": False, "cast": UUID}
-
 
 class BeamChromecastTests(unittest.TestCase):
-    """beam on a chromecast TV, and beam setup with Cast devices, with fake tools on PATH."""
+    """beam on a chromecast TV, with fake tools on PATH."""
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -934,10 +931,10 @@ class BeamChromecastTests(unittest.TestCase):
             with self.subTest(args=args):
                 self.assertEqual(self.beam(*args)[0], [want])
 
-    def test_without_beam_core_its_commands_say_so_and_setup_saves_nothing(self):
+    def test_without_beam_core_its_commands_say_so(self):
         self.env["BEAM_CORE_BIN"] = "/nonexistent/beam-core"
         want = "beam: an LG, Samsung, Android, Google Cast or HDMI-CEC TV's commands are in beam-core, which isn't installed beside "
-        for args in (["vol", "30"], ["tv", "status"], ["tv", "pause"], ["wait-tv", "1"]):
+        for args in (["vol", "30"], ["tv", "status"], ["tv", "pause"]):
             with self.subTest(args=args):
                 calls, r = self.beam(*args, ok=False)
                 self.assertEqual((r.returncode, calls), (1, []))
@@ -949,13 +946,6 @@ class BeamChromecastTests(unittest.TestCase):
                 self.assertEqual((r.returncode, calls), (1, []))
                 self.assertEqual(r.stderr, "beam: kitchen is a Google Cast device (kind chromecast): beam cast, vol, mute, and beam "
                                            f"tv play, pause, stop, youtube work; '{args[-1] if args[0] == 'tv' else args[0]}' doesn't\n")
-        self.finds([CHROMECAST_FOUND])   # with one that searches, but is from before Cast devices' commands
-        self.env.update(BEAM_CORE_BIN=STUB_CORE, STUB_CORE_API="7")
-        self.conf.write_text("")
-        _, r = self.beam("setup", "192.0.2.40", ok=False)
-        self.assertEqual(r.returncode, 1)
-        self.assertIn("beam: an LG, Samsung, Android, Google Cast or HDMI-CEC TV's commands need a newer beam-core", r.stderr)
-        self.assertNotIn("BEAM_TV_chromecast", self.conf.read_text())
 
     def test_status_json_reports_the_kind(self):
         (self.fake / "chromecast").write_text(
@@ -965,33 +955,6 @@ class BeamChromecastTests(unittest.TestCase):
         st = json.loads(r.stdout)
         self.assertEqual((st["tv"]["backend"], st["tv"]["volume"], st["tv"]["app"], st["tv"]["on"]),
                          ("chromecast", 25, "YouTube", True))
-
-    def finds(self, found):
-        """beam setup finds these on the network, as the stand-in beam-core discover says."""
-        (self.root / "found.json").write_text(json.dumps(found))
-        self.env["STUB_FOUND"] = str(self.root / "found.json")
-
-    def test_setup_notes_that_an_android_tv_takes_google_cast(self):
-        self.finds([{"ip": "192.0.2.31", "kind": "androidtv", "name": "Bedroom TV", "manufacturer": "", "model": "",
-                     "can_cast": True, "can_control": True, "cast": UUID},
-                    CHROMECAST_FOUND])
-        self.conf.write_text("")
-        calls, r = self.beam("setup", "192.0.2.31")
-        self.assertIn("androidtv status", calls)
-        self.assertIn(f"BEAM_TV_androidtv='androidtv 192.0.2.31 cast={UUID}'", self.conf.read_text())
-        self.assertIn("Google Cast", r.stdout)
-        _, r = self.beam("setup", "192.0.2.40")
-        self.assertIn("BEAM_TV_chromecast='chromecast 192.0.2.40'", self.conf.read_text())
-        self.assertIn("Google Cast device", r.stderr)
-        # Set up again: still one TV, still with cast=
-        self.beam("setup", "192.0.2.31")
-        text = self.conf.read_text()
-        self.assertEqual(text.count("192.0.2.31"), 1)
-        self.assertIn(f"cast={UUID}", text)
-        # Sent back to DLNA: setting it up again keeps that
-        self.conf.write_text(text.replace(f"cast={UUID}", "cast=no"))
-        self.beam("setup", "192.0.2.31")
-        self.assertIn("BEAM_TV_androidtv='androidtv 192.0.2.31 cast=no'", self.conf.read_text())
 
 
 class TvSetTests(unittest.TestCase):

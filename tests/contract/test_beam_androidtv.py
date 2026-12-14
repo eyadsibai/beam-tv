@@ -1924,12 +1924,13 @@ class BothWays(AdbMixin, BeamTestCase):
         # Said, for each thing the bash beam does itself, rather than a command not found
         self.home.core_path.unlink()
         self.addCleanup(harness.core_shim, self.home.core_path, self.home.core_log)
-        for args in (("vol",), ("tv", "key", "up"), ("wait-tv", "1"), ("apps", "--all")):
+        tv = b"an LG, Samsung, Android, Google Cast or HDMI-CEC TV's commands are"
+        for args, whose in ((("vol",), tv), (("tv", "key", "up"), tv), (("wait-tv", "1"), b"beam wait-tv is"),
+                            (("apps", "--all"), tv)):
             with self.subTest(args=args):
                 p = self.beam(*args)
                 self.assertEqual((p.returncode, p.stdout), (1, b""))
-                self.assertIn(b"beam: an LG, Samsung, Android, Google Cast or HDMI-CEC TV's commands are in beam-core, which isn't "
-                              b"installed", p.stderr)
+                self.assertIn(b"beam: " + whose + b" in beam-core, which isn't installed", p.stderr)
 
 
 class HandedBack(BeamTestCase):
@@ -1949,7 +1950,8 @@ class HandedBack(BeamTestCase):
 
 
 class Setup(BeamTestCase):
-    """beam setup with the simulator as what it finds (a beam-core that answers the search)."""
+    """beam setup with the address of the simulator: one on this computer is asked even under
+    BEAM_NO_DISCOVERY. On a whole network: test_beam_setup.py."""
 
     def setUp(self):
         super().setUp()
@@ -1957,13 +1959,6 @@ class Setup(BeamTestCase):
         # setup saves the address alone, so this TV is on the usual ports
         self.other = atv.Sim("--api-port", "6466", "--pair-port", "6467")
         self.addCleanup(self.other.stop)
-        found = [{"ip": self.other.host, "kind": "androidtv", "name": NAME, "manufacturer": "Sony", "model": NAME,
-                  "cast": "", "can_control": True}]
-        fake = self.home.root / "core-that-finds-it"
-        fake.write_text("#!/bin/sh\ncase \"$1\" in discover) cat <<'EOF'\n" + json.dumps(found) + "\nEOF\n;;\n"
-                        f'*) exec "{self.home.core_path}" "$@" ;;\nesac\n')
-        fake.chmod(0o755)
-        self.env = {"BEAM_CORE_BIN": str(fake)}
 
     def saved(self):
         return sorted(self.home.config.read_text().splitlines())
@@ -1971,12 +1966,11 @@ class Setup(BeamTestCase):
     def test_a_new_tv(self):
         self.home.config.write_text("")
         self.home.core_log.unlink(missing_ok=True)
-        p = self.pair_with_code(self.home, "setup", env=self.env, sim=self.other)
+        p = self.pair_with_code(self.home, "setup", self.other.host, sim=self.other)
         self.assertEqual(p.returncode, 0, p.stderr)
         self.assertIn(b"pairing: the TV shows a code; type it here\n", p.stderr)
         self.assertEqual(self.saved(), ["BEAM_TV=androidtv", f"BEAM_TV_androidtv='androidtv {self.other.host} mac={MAC}'"])
-        self.assertEqual(harness.asked(self.home.core_log),
-                         ["tv status", f"tv pair {self.other.host}", "tv status"])
+        self.assertEqual(harness.asked(self.home.core_log), [f"beam setup {self.other.host}"])
 
     def test_one_set_up_already_isnt_paired_again(self):
         self.home.config.write_text(f'BEAM_TV=den\nBEAM_TV_den="androidtv {self.other.host} adb=1 adbport=37123"\n')
@@ -1985,7 +1979,7 @@ class Setup(BeamTestCase):
         config = self.saved()
         self.other.set(clear=True)
         before = self.other.state()["pair_connections"]
-        p = self.beam("setup", self.other.host, env=self.env)
+        p = self.beam("setup", self.other.host)
         self.assertEqual(p.returncode, 0, p.stderr)
         self.assertEqual((self.saved(), self.other.state()["pair_connections"]), (config, before))
 
@@ -1997,7 +1991,7 @@ class Setup(BeamTestCase):
         self.assertEqual(p.returncode, 0, p.stderr)
         self.home.tvs(("living", self.home.line()), ("den", f"androidtv {self.other.host} mac={MAC}"))
         self.home.adb(connect=f"connected to {self.other.host}:5555")
-        t = harness.Terminal(self, self.home.argv("setup", self.other.host), self.home.beam_env(self.env), self.home.root)
+        t = harness.Terminal(self, self.home.argv("setup", self.other.host), self.home.beam_env(), self.home.root)
         t.wait_for(b"also turn on network debugging (ADB)")
         t.write(b"y\n")
         t.wait_for(b"Wireless debugging\"? [y/N] ")
@@ -2011,7 +2005,7 @@ class Setup(BeamTestCase):
 
     def test_a_pairing_that_fails(self):
         self.home.config.write_text("")
-        p = self.beam("setup", env=self.env, input=b"zz\nzz\nzz\n")
+        p = self.beam("setup", self.other.host, input=b"zz\nzz\nzz\n")
         self.assertEqual(p.returncode, 1)
         self.assertIn(b"pairing didn't finish; run beam setup again", p.stderr)
         self.assertNotIn("androidtv", self.home.config.read_text())   # forgotten again

@@ -78,7 +78,7 @@ def in_go(args):
         words = words[1:]
     if words[:1] == ["apps"]:   # plain beam apps is the favourites, the bash beam's
         return "--all" in words
-    return (bool(words) and words[0] in BEAM_WORDS - {"devmode", "cast", "screen", "wait-tv"}
+    return (bool(words) and words[0] in BEAM_WORDS - {"devmode", "cast", "screen"}
             and words[:2] != ["youtube", "search"])
 
 

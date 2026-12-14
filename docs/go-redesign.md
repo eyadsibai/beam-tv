@@ -300,6 +300,22 @@ Removed at once, not kept as aliases (decided: Beam is early, few users depend o
   - a list that can't be written (a full disk) is exit 1 for the bash `beam` and the Go one, and a signal during the search ends `beam discover` at once, with its line in the log;
   - `beam discover` with anything but `--json` after it says `usage: beam discover [--json]` (exit 2), where it was ignored.
 
+- Setting up (phase 8, #103, part A4): `beam setup [ip]`, `beam firewall [remove]` and `beam wait-tv [seconds]` run in Go, and their bash is gone. With `BEAM_NO_CORE=1`, in a scene and with a config only a shell reads, the bash `beam` has `beam-core` do them. What setup finds, asks, saves and says is as before, but for the list below. `BEAM_CORE_API` is 10.
+
+  On purpose, not as before:
+  - a TV that isn't paired in the end leaves everything as it was: its line, its key, the TVs' order and which one is the current one. That's so after a refusal, Ctrl-C, SIGTERM, a closed terminal or the end of the input. The bash `beam` left a new TV that a signal stopped in the config, not paired and the current one. What another command saved meanwhile stays;
+  - Ctrl-C works at an Android TV's `code:`, where the Python `androidtv` went on waiting for Enter;
+  - each command is shown in full before `sudo` asks for a password (`running:  sudo ufw allow from 192.168.1.20 to any port 8765 ...`, on stderr). Only the TV's address goes into one, as the numbers it was read as: a TV set up by a host name is refused, with the reason. Nothing a TV calls itself gets there;
+  - when `ufw` or `sudo` fails, `beam firewall` says that the TV still can't get in, exit 1. It was silent, with exit 0;
+  - a config only a shell reads is changed only where that loses nothing. Where it can't be, setup says which lines to add, changes nothing, and stops (exit 2);
+  - two TVs set up in one run can't have the same name: setup asks again, where the second replaced the first;
+  - while a TV is half set up, the first signal is answered with `stopping, and putting your settings back...`, and further ones are dropped until that's done (12 s at most), so a second Ctrl-C, or a closing terminal's second SIGHUP, can't leave it half done. At any other moment, and in every other command, a second Ctrl-C ends Beam at once. When the settings can't be put back (a full disk, say), it names the command that takes the TV out, `beam forget <name>`;
+  - a name another saved TV has replaces that TV only once you've said so: `you already have a TV named den (lg at 192.168.1.20). Replace it with this one? [y/N]`. For a TV of the same kind the question is `den is already saved (lg at 192.168.1.20). Is this the same TV, at a new address? [y/N]`. It was replaced without a word. It isn't asked when it's surely the same TV at a new address: the same kind, with the same MAC address or Google Cast id;
+  - the end of the input at a question stops setup with `stopped: no answer (the input ended)`, exit 1. What was set up by then stays;
+  - no config file is made when nothing is saved;
+  - `beam setup` with a loopback address (a simulated TV's) asks it, with `BEAM_NO_DISCOVERY=1` too: what's sent there never leaves the computer;
+  - `beam wait-tv` stops when its time is up (5 s at the least), where a TV that took the connection and said nothing held it up for up to 18 s more. For a TV set up with no address it says so at once, and with anything but a number of seconds `usage: beam wait-tv [seconds]`.
+
 Each step is a PR. Main keeps working throughout, because the Python `beam` handles whatever Go doesn't do yet.
 
 ## The caster in Go

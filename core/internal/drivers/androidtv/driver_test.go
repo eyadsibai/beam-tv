@@ -172,6 +172,8 @@ func TestAddressAndPorts(t *testing.T) {
 	}{
 		{nil, "127.0.0.9", 6466, 6467, ""},
 		{map[string]string{"api_port": "1", "pair_port": "65535"}, "127.0.0.9", 1, 65535, ""},
+		{map[string]string{"api_port": "", "pair_port": "7000"}, "127.0.0.9", 6466, 7000, ""},
+		{map[string]string{"api_port": "7000", "pair_port": ""}, "127.0.0.9", 7000, 6467, ""},
 		{map[string]string{"api_port": "7000"}, "127.0.0.8", 6466, 6467, ""}, // another TV's
 		{map[string]string{"api_port": "0"}, "127.0.0.9", 0, 0, "api_port=0 in the config isn't a port number"},
 		{map[string]string{"pair_port": "65536"}, "127.0.0.9", 0, 0, "pair_port=65536 in the config isn't a port number"},

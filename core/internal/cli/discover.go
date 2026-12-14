@@ -66,20 +66,7 @@ func (b *beam) discoverUntil(ctx context.Context, asJSON bool, s *config.Dict) e
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	tvNames, tvs := config.TVs(s)
-	spkNames, spks := config.Speakers(s)
-	setUpAs := func(d discover.Device) string {
-		names, set := tvNames, tvs
-		if d.Kind == "sonos" || d.Kind == "heos" || d.Kind == "musiccast" {
-			names, set = spkNames, spks
-		}
-		for _, n := range names {
-			if set[n].Value("host") == d.IP {
-				return cmp.Or(set[n].Value("name"), n)
-			}
-		}
-		return ""
-	}
+	setUpAs := namesOf(s)
 	var out string
 	switch {
 	case asJSON:
@@ -105,18 +92,42 @@ type stopped int
 
 func (stopped) Error() string { return "stopped by a signal" }
 
+// isSpeaker says whether a device found is a speaker, not a TV.
+func isSpeaker(d discover.Device) bool {
+	return d.Kind == "sonos" || d.Kind == "heos" || d.Kind == "musiccast"
+}
+
+// namesOf gives the name a device is set up under in s, "" for a new one.
+func namesOf(s *config.Dict) func(discover.Device) string {
+	tvNames, tvs := config.TVs(s)
+	spkNames, spks := config.Speakers(s)
+	return func(d discover.Device) string {
+		names, set := tvNames, tvs
+		if isSpeaker(d) {
+			names, set = spkNames, spks
+		}
+		for _, n := range names {
+			if set[n].Value("host") == d.IP {
+				return cmp.Or(set[n].Value("name"), n)
+			}
+		}
+		return ""
+	}
+}
+
 // search looks for devices, only for the one at want (wanted) when there's one, and says on
 // stderr what it couldn't do. An HDMI-CEC adapter isn't on the network.
 func search(ctx context.Context, want string, stderr io.Writer) []discover.Device {
 	if isAdapter(want) {
 		return nil
 	}
-	if discover.Off() {
+	addr, bad := netip.ParseAddr(want)
+	if discover.Off() && (bad != nil || !addr.IsLoopback()) {
 		fmt.Fprintln(stderr, "discover: not searching the network (BEAM_NO_DISCOVERY is set)")
 		return nil
 	}
 	nets, err := discover.Networks()
-	if addr, bad := netip.ParseAddr(want); bad == nil {
+	if bad == nil {
 		if nets, err = discover.At(addr); err == nil && len(nets) == 0 {
 			return nil // beam setup says that nothing answered there
 		}

@@ -1306,81 +1306,6 @@ class ExampleTests(unittest.TestCase):
                     self.assertIn(line.split()[0], commands, f"{scene.name}:{n}: {line!r}")
 
 
-class OfferBarWidgetTests(unittest.TestCase):
-    """beam setup on Omarchy, with Beam installed before its bar widget: it offers the
-    widget, only in a terminal and only on a yes. A fake omarchy records what it's asked."""
-
-    def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        root = pathlib.Path(self.tmp.name)
-        self.fake, self.log, self.list = root / "bin", root / "calls", root / "plugins.json"
-        self.fake.mkdir()
-        (self.fake / "omarchy").write_text(
-            f'#!/bin/sh\necho "omarchy $*" >>"{self.log}"\n'
-            f'[ "$1 $2" = "plugin list" ] && cat "{self.list}"\nexit 0\n')
-        (self.fake / "omarchy").chmod(0o755)
-        self.env = {"BEAM_NO_DISCOVERY": "1", "PATH": f"{self.fake}{os.pathsep}{os.environ['PATH']}", "HOME": str(root),
-                    "XDG_CONFIG_HOME": str(root / "config"), "XDG_STATE_HOME": str(root / "state"),
-                    "XDG_DATA_HOME": str(root / "data"), "XDG_CACHE_HOME": str(root / "cache"),
-                    "XDG_RUNTIME_DIR": str(root / "run")}
-        beam = (BIN_DIR / "beam").read_text()
-        self.script = "\n".join(re.search(rf"^{name}\(\) {{.*?^}}\n", beam, re.M | re.S).group(0)
-                                for name in ("ask", "offer_bar_widget"))
-        # under beam's own shell options, so an unset variable or a failed pipe would show
-        self.script = ("set -euo pipefail\n" + re.search(r"^PLUGIN_REPO=.*\n", beam, re.M).group(0)
-                       + self.script + "offer_bar_widget\n")
-
-    def tearDown(self):
-        self.tmp.cleanup()
-
-    def offer(self, plugins, answer=None, stdout_tty=True):
-        """What omarchy was asked, with stdin (and stdout, unless stdout_tty is false) a
-        terminal answering `answer` (None: no terminal at all)."""
-        self.list.write_text(json.dumps(plugins))
-        self.log.unlink(missing_ok=True)
-        if answer is None:
-            subprocess.run(["bash", "-c", self.script], env=self.env, stdin=subprocess.DEVNULL,
-                           capture_output=True, timeout=30, check=True)
-        else:
-            import pty
-            main, sub = pty.openpty()
-            try:
-                os.write(main, answer.encode() + b"\n")
-                subprocess.run(["bash", "-c", self.script], env=self.env, stdin=sub,
-                               stdout=sub if stdout_tty else subprocess.PIPE, stderr=subprocess.PIPE,
-                               timeout=30, check=True)
-            finally:
-                os.close(main)
-                os.close(sub)
-        return self.log.read_text().splitlines() if self.log.exists() else []
-
-    def test_on_a_yes_it_adds_the_widget(self):
-        self.assertEqual(self.offer([{"id": "other.thing", "enabled": True}], "y"),
-                         ["omarchy plugin list --json",
-                          "omarchy plugin add https://github.com/eyadsibai/omarchy-beam-plugin --enable"])
-        self.assertEqual(self.offer([{"id": "eyad.beam", "enabled": False}], ""),   # Enter takes the yes
-                         ["omarchy plugin list --json", "omarchy plugin enable eyad.beam"])
-
-    def test_without_a_yes_the_bar_is_left_alone(self):
-        for plugins in ([], [{"id": "eyad.beam", "enabled": False}]):
-            with self.subTest(plugins=plugins):
-                self.assertEqual(self.offer(plugins, "n"), ["omarchy plugin list --json"])
-                self.assertEqual(self.offer(plugins), [])   # no terminal: it doesn't even ask
-                self.assertEqual(self.offer(plugins, "y", stdout_tty=False), [])   # nor half a terminal
-
-    def test_beam_setup_offers_it(self):
-        beam = (BIN_DIR / "beam").read_text()
-        setup = re.search(r"^cmd_setup\(\) \{.*?^\}\n", beam, re.M | re.S).group(0)
-        self.assertRegex(setup, r"\n  offer_bar_widget\n")
-
-    def test_nothing_to_offer_when_the_widget_is_on(self):
-        self.assertEqual(self.offer([{"id": "eyad.beam", "enabled": True}], "y"), ["omarchy plugin list --json"])
-
-    def test_no_omarchy_shell_to_ask(self):
-        (self.fake / "omarchy").write_text(f'#!/bin/sh\necho "omarchy $*" >>"{self.log}"\nexit 1\n')
-        self.assertEqual(self.offer([], "y"), ["omarchy plugin list --json"])
-
-
 class BeamUseTests(unittest.TestCase):
     """beam use and beam forget with a name: a unique prefix picks a TV, and a name that's
     not there (or the prefix of several) is refused, as -t refuses it, without a change."""
@@ -2288,22 +2213,48 @@ case "$*" in *fail*) echo "beam-core: no command fail" >&2; exit 1 ;; *"apps --j
             for api in range(needs):
                 said = self.too_old(self.TV, api, needs)
                 self.api.write_text(f"{api}\n" if api else "no tool called --api\n")
-                for args in (["wait-tv", "30"], ["tv", "status"], ["vol", "5"]):
+                for args in (["tv", "status"], ["vol", "5"]):
                     with self.subTest(kind=kind, api=api, args=args):
                         self.runs.unlink(missing_ok=True)
-                        start = time.monotonic()
                         p = self.beam(*args, BEAM_NO_CORE="1")
                         self.assertEqual((p.returncode, p.stdout, self.unwarned(p)), (1, "", said))
-                        self.assertLess(time.monotonic() - start, 25)   # wait-tv doesn't wait for it
                         self.assertEqual(self.ran(), [])
                 with self.subTest(kind=kind, api=api, args="status --json"):   # only that it can't be reached
                     p = self.beam("status", "--json", BEAM_NO_CORE="1")
                     self.assertEqual((p.returncode, self.unwarned(p), json.loads(p.stdout)["tv"]["reachable"]), (0, "", False))
             with self.subTest(kind=kind, api=needs):
                 self.api.write_text(f"{needs}\n")
-                p = self.beam("wait-tv", "30", BEAM_NO_CORE="1")
-                self.assertEqual((p.returncode, p.stdout), (0, "waiting for the TV (up to 30s)...\n"), p.stderr)
-                self.assertEqual(self.ran()[-1], "tv status")
+                p = self.beam("tv", "status", BEAM_NO_CORE="1")
+                self.assertEqual((p.returncode, self.ran()[-1]), (0, "tv status"), p.stderr)
+
+    def test_setting_up_needs_the_api_that_brought_it(self):
+        # beam setup, firewall and wait-tv: beam-core's alone, so it has to be new enough, whatever the TV
+        what, needs = "beam setup, firewall and wait-tv", 10
+        # An older one hands back what it doesn't know
+        core = self.core.read_text()
+        self.core.write_text(core.replace('case "$*" in ', 'case "$*" in "beam setup"|"beam firewall"|"beam wait-tv"*) '
+                                                           'shift; BEAM_CORE_DECLINED=1 exec "$BEAM_SCRIPT" "$@" ;; ', 1))
+        for api in (0, 1, needs - 1):
+            self.api.write_text(f"{api}\n" if api else "no tool called --api\n")
+            for args in (["setup"], ["firewall"], ["wait-tv", "30"]):
+                for env in ({}, {"BEAM_NO_CORE": "1"}):
+                    with self.subTest(api=api, args=args, env=env):
+                        p = self.beam(*args, **env)
+                        self.assertEqual((p.returncode, p.stdout, self.unwarned(p)), (1, "", self.too_old(what, api, needs)))
+                with self.subTest(api=api, args=args, env="a scene"):
+                    p = self.scene(f"tvs\n{' '.join(args)}\n")
+                    self.assertEqual((p.returncode, p.stdout, self.unwarned(p)), (1, "", self.too_old(what, api, needs)))
+        self.api.write_text(self.want())
+        with self.subTest("one that hands it back all the same"):
+            p = self.beam("setup")
+            self.assertEqual((p.returncode, p.stdout), (1, ""))
+            self.assertIn(f"beam: beam setup isn't in this beam-core ({self.core}); ", p.stderr)
+        self.core.write_text(core)
+        for args in (["setup"], ["firewall"], ["wait-tv", "30"]):
+            with self.subTest(args=args):
+                self.runs.unlink(missing_ok=True)
+                p = self.beam(*args, BEAM_NO_CORE="1")
+                self.assertEqual((p.returncode, p.stderr, self.ran()), (0, "", [f"beam {' '.join(args)}"]))
 
     def scene(self, text):
         scenes = pathlib.Path(self.env["XDG_CONFIG_HOME"]) / "beam" / "scenes"
@@ -2365,7 +2316,7 @@ case "$*" in *fail*) echo "beam-core: no command fail" >&2; exit 1 ;; *"apps --j
         needing = ["key up", "on", "off", "status", "tv status", "tv off", "vol 5", "volume", "mute", "unmute", "pipe", "remote",
                    "app x", "apps --all", "close", "input 1", "notify hi", "open https://a.example", "type x", "gridtype x",
                    "shot", "peek", "play", "pause", "stop", "ff", "rew", "pair", "youtube x", "youtube search --on-tv x",
-                   "devmode", "wait-tv 1", "-t other key up", "--tv=other vol 5", "  key up  # louder", '"key" up', "-t 'other' key up"]
+                   "devmode", "-t other key up", "--tv=other vol 5", "  key up  # louder", '"key" up', "-t 'other' key up"]
         not_needing = ["tvs", "# key up", "apps --json", "off --cancel", "off --in", "off --in=", "tv off --cancel",
                        "youtube search", "youtube", "-t box vol", "-t nosuch key up", "another"]
         for kind, needs in self.TV_API.items():

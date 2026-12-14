@@ -111,7 +111,7 @@ func (d *Driver) address() (string, error) {
 var portRe = regexp.MustCompile(`^[0-9]{1,5}$`)
 
 // ports are the remote's and the pairing's ports for the TV at h: 6466 and 6467, unless
-// the TV set up at h has api_port= and pair_port= on its line.
+// the TV set up at h has api_port= and pair_port= on its line (an empty one is unset).
 func (d *Driver) ports(h string) (api, pair int, err error) {
 	api, pair = apiPort, pairPort
 	if d.host != h {
@@ -121,8 +121,8 @@ func (d *Driver) ports(h string) (api, pair int, err error) {
 		key string
 		to  *int
 	}{{"api_port", &api}, {"pair_port", &pair}} {
-		v, ok := d.fields[p.key]
-		if !ok {
+		v := d.fields[p.key]
+		if v == "" {
 			continue
 		}
 		n, _ := strconv.Atoi(v)

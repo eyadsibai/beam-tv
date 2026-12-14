@@ -466,6 +466,12 @@ func (w readerGone) Write(p []byte) (int, error) {
 // its exit code is decided by whether ctx is done, the caller calls last: a signal caught as
 // late as that counts too, and one after it isn't caught.
 func untilSignal(ctx context.Context, sigs ...os.Signal) (context.Context, *catching) {
+	return untilSignalThen(ctx, func(reset func()) { reset() }, sigs...)
+}
+
+// untilSignalThen is untilSignal, where first is called at the first signal: the next ones are
+// dropped until it, or somebody later, calls reset, which gives them back to their default handlers.
+func untilSignalThen(ctx context.Context, first func(reset func()), sigs ...os.Signal) (context.Context, *catching) {
 	ctx, cancel := context.WithCancelCause(ctx)
 	c := &catching{ch: make(chan os.Signal, 1), cancel: cancel, ended: make(chan struct{}), read: make(chan struct{})}
 	notify(c.ch, sigs...)
@@ -475,7 +481,7 @@ func untilSignal(ctx context.Context, sigs ...os.Signal) (context.Context, *catc
 		case sig := <-c.ch:
 			// Cancelled first: a second one then finds the command already told to stop
 			cancel(gotSignal{sig.(syscall.Signal)})
-			signal.Reset(sigs...)
+			first(func() { signal.Reset(sigs...) })
 		case <-c.ended:
 			select {
 			case sig := <-c.ch:

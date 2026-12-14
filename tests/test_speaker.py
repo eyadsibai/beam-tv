@@ -3,10 +3,8 @@
 How Beam finds them, keeps them in its settings and sets them up. What it does with one is
 in tests/contract/test_beam_speakers.py, and beam-core's drivers have their own tests."""
 
-import json
 import os
 import pathlib
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -211,60 +209,9 @@ class BeamSpeakerTests(unittest.TestCase):
     def calls(self):
         return self.log.read_text().splitlines() if self.log.exists() else []
 
-    def setup_with(self, found, *args):
-        """beam setup in a copy of the tree whose network discovery finds only `found`."""
-        tree = self.root / "tree"
-        if not tree.exists():
-            (tree / "bin").mkdir(parents=True)
-            shutil.copytree(SHARE, tree / "share" / "beam", ignore=shutil.ignore_patterns("__pycache__"))
-            shutil.copy2(BIN / "beam", tree / "bin" / "beam")
-        (self.root / "found.json").write_text(json.dumps(found))
-        env = {**self.env, "STUB_FOUND": str(self.root / "found.json"),
-               "BEAM_CORE_BIN": str(pathlib.Path(__file__).resolve().parent / "stubs" / "beam-core"),
-               "PATH": f"{tree / 'bin'}{os.pathsep}{self.env['PATH']}"}
-        env["PATH"] = os.pathsep.join(p for p in env["PATH"].split(os.pathsep) if not (pathlib.Path(p) / "cec-client").exists())
-        return subprocess.run([str(tree / "bin" / "beam"), "setup", *args], capture_output=True, text=True, env=env,
-                              stdin=subprocess.DEVNULL, timeout=60, check=False)
-
-    def test_setup_saves_speakers_when_no_tv_answers(self):
-        self.conf.write_text('BEAM_TV=living\nBEAM_TV_living="lg 192.0.2.20"\n')
-        found = [{"ip": "192.0.2.50", "kind": "heos", "name": "Den"},
-                 {"ip": "192.0.2.51", "kind": "musiccast", "name": "Study"}]
-        r = self.setup_with(found, "192.0.2.50")  # a speaker's address
-        self.assertEqual(r.returncode, 0, r.stderr)
-        conf = tvcommon.parse_settings(self.conf.read_text())
-        self.assertEqual(conf.get("BEAM_SPEAKER_den"), "heos 192.0.2.50")
-        self.assertNotIn("BEAM_SPEAKER_study", conf)
-        # the TV already set up gets the link (the only speaker; ask's default is yes)
-        self.assertEqual(conf["BEAM_TV_living"], "lg 192.0.2.20 speaker=den")
-        # the TV off, only the speakers answer: the new one is saved too
-        r = self.setup_with(found)
-        self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertEqual(tvcommon.parse_settings(self.conf.read_text()).get("BEAM_SPEAKER_study"), "musiccast 192.0.2.51")
-        # no speaker and no TV answers: still an error
-        r = self.setup_with([])
-        self.assertNotEqual(r.returncode, 0)
-        self.assertIn("no TV found", r.stderr)
-
-    def test_setup_with_a_beam_core_too_old_to_search_saves_nothing(self):
-        self.conf.write_text('BEAM_TV=living\nBEAM_TV_living="lg 192.0.2.20"\n')
-        before = self.conf.read_text()
-        self.env["STUB_CORE_API"] = "1"
-        r = self.setup_with([{"ip": "192.0.2.60", "kind": "samsung", "name": "Frame"}], "192.0.2.60")
-        self.assertEqual(r.returncode, 1, r.stderr)
-        self.assertRegex(r.stderr, r"beam: the searches of the network need a newer beam-core "
-                                   r"\(\S+ offers 1, they need 6\); rebuild beam-core: ")
-        self.assertEqual((self.conf.read_text(), self.calls()), (before, []))
-        self.env["STUB_CORE_API"] = "6"   # it searches, but has no Android TVs yet
-        r = self.setup_with([{"ip": "192.0.2.60", "kind": "androidtv", "name": "Bravia"}], "192.0.2.60")
-        self.assertEqual(r.returncode, 1, r.stderr)
-        self.assertRegex(r.stderr, r"beam: an LG, Samsung, Android, Google Cast or HDMI-CEC TV's commands need a newer beam-core "
-                                   r"\(\S+ offers 6, they need 7\); rebuild beam-core: ")
-        self.assertEqual((self.conf.read_text(), self.calls()), (before, []))
-
     def test_a_tv_of_another_kind_than_the_current_one(self):
-        # An LG TV can be set up, and its Developer Mode renewed (with a beam-core that does LG
-        # TVs but not HDMI-CEC ones too), with an HDMI-CEC TV the current one
+        # An LG TV's Developer Mode can be renewed (with a beam-core that does LG TVs but not
+        # HDMI-CEC ones too), with an HDMI-CEC TV the current one
         self.conf.write_text('BEAM_TV=desk\nBEAM_TV_desk="cec auto"\nBEAM_TV_living="lg 192.0.2.20"\n')
         self.env["STUB_CORE_API"] = "1"
         keys = self.conf.parent / "keys"
@@ -274,17 +221,6 @@ class BeamSpeakerTests(unittest.TestCase):
         lgtv.write_text(lgtv.read_text().replace("exit 1", "exit 0"))
         self.beam("devmode", "renew")
         self.assertEqual(self.calls(), ["lgtv devmode renew"])
-        del self.env["STUB_CORE_API"]
-        r = self.setup_with([{"ip": "192.0.2.61", "kind": "lg", "name": "Den"}], "192.0.2.61")
-        self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn("lg 192.0.2.61", self.conf.read_text())
-
-    def test_setup_with_speakers_and_no_tv_set_up(self):
-        self.conf.write_text("")
-        r = self.setup_with([{"ip": "192.0.2.50", "kind": "heos", "name": "Den"}])
-        self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertEqual(tvcommon.parse_settings(self.conf.read_text()).get("BEAM_SPEAKER_den"), "heos 192.0.2.50")
-        self.assertIn("No TV is set up yet", r.stdout)
 
     def test_speakers_lists_the_kinds(self):
         out = self.beam("speakers").stdout

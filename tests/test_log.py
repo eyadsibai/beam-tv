@@ -9,7 +9,6 @@ import json
 import os
 import pathlib
 import re
-import select
 import shutil
 import signal
 import stat
@@ -1375,54 +1374,6 @@ class CtrlC(Sandbox):
                                 "import signal\nsignal.signal(signal.SIGINT, signal.SIG_DFL)\ntime.sleep(30)\n")
         self.assertEqual((code, marks), (-2, ""))
         self.assertTrue(any("] screen status: exit 130" in ln for ln in self.lines()), self.lines())
-
-
-class CtrlCAtAPrompt(Sandbox):
-    @staticmethod
-    def asleep(pid):
-        """Whether the process waits for something: from /proc on Linux, from ps elsewhere."""
-        if os.path.isdir("/proc/self"):
-            with open(f"/proc/{pid}/stat", "rb") as f:
-                return f.read().rpartition(b") ")[2][:1] == b"S"
-        return subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True, timeout=10,
-                              check=False).stdout.strip()[:1] in ("S", "I")   # (I: macOS, asleep for long)
-
-    def test_ctrl_c_at_a_prompt_ends_beam(self):
-        import pty
-        tvs = [{"ip": f"192.0.2.{i}", "kind": "lg", "name": f"TV {i}", "cast": ""} for i in (1, 2)]   # so setup asks which
-        (self.home / "found.json").write_text(json.dumps(tvs))
-        main, child = pty.openpty()
-        self.addCleanup(os.close, main)
-        p = subprocess.Popen([str(BIN / "beam"), "setup"], stdin=child, stdout=child, stderr=child,
-                             env={**self.env, "BEAM_CORE_BIN": str(BIN.parents[1] / "tests" / "stubs" / "beam-core"),
-                                  "STUB_FOUND": str(self.home / "found.json")}, start_new_session=True)
-        os.close(child)
-
-        def stop():   # whatever happens to the test: nothing left running
-            with contextlib.suppress(ProcessLookupError, PermissionError):
-                os.killpg(p.pid, signal.SIGKILL)
-            p.wait()
-        self.addCleanup(stop)
-        seen, end = b"", time.monotonic() + 60
-        while b"Which TV?" not in seen and p.poll() is None:
-            # Wait for the prompt no longer than the time left: a read would block for good
-            left = end - time.monotonic()
-            if left <= 0 or not select.select([main], [], [], left)[0]:
-                break
-            try:
-                seen += os.read(main, 4096)
-            except OSError:   # the terminal's other side closed: setup is gone
-                break
-        self.assertIn(b"Which TV?", seen)
-        # Until bash waits for the answer. It looks for signals, then starts the read: a Ctrl-C
-        # between the two (microseconds after the prompt, more on a busy machine) is only acted
-        # on once the read returns, at the next key
-        while p.poll() is None and not self.asleep(p.pid):
-            self.assertLess(time.monotonic(), end, "bash never waited for the answer")
-            time.sleep(0.01)
-        os.killpg(p.pid, 2)
-        self.assertEqual(p.wait(timeout=30), -2)
-        self.assertTrue(any("] setup: exit 130" in ln for ln in self.lines()), self.lines())
 
 
 TVCOMMON = SHARE / "tvcommon.py"

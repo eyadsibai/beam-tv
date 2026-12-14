@@ -2,6 +2,7 @@ package cli
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -18,7 +19,7 @@ import (
 
 // ownCommands are the commands own does.
 var ownCommands = map[string]bool{"tvs": true, "speakers": true, "use": true, "link": true, "forget": true,
-	"discover": true, "log": true, "logs": true}
+	"discover": true, "setup": true, "firewall": true, "wait-tv": true, "log": true, "logs": true}
 
 // own does one of ownCommands; done is false when the words are another command's.
 func (b *beam) own(words []string) (code int, done bool) {
@@ -46,6 +47,15 @@ func (b *beam) own(words []string) (code int, done bool) {
 			fmt.Fprintf(b.stderr, "beam: usage: beam %s [--json]\n", cmd)
 			return 2, true
 		}
+	case "setup":
+		if len(args) > 0 && (args[0] == "-h" || args[0] == "--help") {
+			fmt.Fprint(b.stdout, setupHelp)
+			return 0, true
+		}
+	case "firewall":
+		if len(args) > 0 && args[0] != "add" && args[0] != "remove" {
+			return b.die("usage: beam firewall [remove]"), true
+		}
 	case "use":
 		if len(args) != 1 {
 			return b.die("usage: beam use <tv>   (see: beam tvs)"), true
@@ -67,6 +77,10 @@ func (b *beam) own(words []string) (code int, done bool) {
 		return b.failed(err), true
 	}
 	if err := b.settingsCommand(cmd, args); err != nil {
+		var quit exitCode
+		if errors.As(err, &quit) {
+			return int(quit), true
+		}
 		return b.failed(err), true
 	}
 	return 0, true
@@ -96,6 +110,14 @@ func (b *beam) complete(what string) int {
 	return 0
 }
 
+// exit is a command's exit code as an error: what it has to say, it has said.
+func exit(code int) error {
+	if code == 0 {
+		return nil
+	}
+	return exitCode(code)
+}
+
 // errNoTV is beam link's with no TV to link.
 var errNoTV = errors.New("no TV set up yet; run: beam setup")
 
@@ -123,6 +145,16 @@ func (b *beam) settingsCommand(cmd string, args []string) error {
 	os.Setenv("BEAM_TV", name)
 	os.Setenv("BEAM_TV_KIND", tv.Value("kind"))
 	switch cmd {
+	case "setup", "firewall", "wait-tv": // their programs and drivers get the settings, as from the bash beam
+		if plain, err := config.Source(); err == nil && plain { // else ReadAsBash has
+			if err := b.export(tv); err != nil {
+				return err
+			}
+		}
+	}
+	switch cmd {
+	case "setup":
+		return exit(b.setup(context.Background(), args))
 	case "use": // nor do these two: they're how a current TV that's gone is put right
 		name, err := config.UseTV(args[0])
 		if err == nil {
@@ -143,7 +175,16 @@ func (b *beam) settingsCommand(cmd string, args []string) error {
 	if _, err := config.ResolveSpeaker(want, tv, s, false); err != nil {
 		return err
 	}
-	if cmd == "discover" {
+	switch cmd {
+	case "firewall":
+		action := "add"
+		if len(args) > 0 {
+			action = args[0]
+		}
+		return exit(b.firewall(context.Background(), name, action))
+	case "wait-tv":
+		return exit(b.waitTV(context.Background(), name, args))
+	case "discover":
 		if s.Has("DLNA_PORT") { // the config's counts over the environment's, as in bash
 			os.Setenv("DLNA_PORT", s.Value("DLNA_PORT"))
 		}

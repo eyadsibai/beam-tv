@@ -47,7 +47,7 @@ STRICT = bool(os.environ.get("BEAM_CONTRACT_STRICT"))
 #   dispatch  scenes, the menu, and which command a line is: part A6
 #   library   library: part B2
 GO_PARTS = ("settings", "logs", "discover", "setup", "status", "dispatch", "library")
-GO_HAS = {"settings", "logs", "discover"}
+GO_HAS = {"settings", "logs", "discover", "setup"}
 # What the bash beam needs on its PATH for these commands, besides python3
 TOOLS = ("bash", "sh", "env", "jq", "sed", "head", "tail", "mktemp", "cat", "rm", "readlink", "dirname", "tr",
          "grep", "ls", "sleep", "mkdir", "rmdir", "mv", "cp", "awk", "seq", "find", "touch", "wc", "sort", "column",
