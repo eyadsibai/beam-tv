@@ -556,14 +556,14 @@ func TestALateStopWithNothingNewer(t *testing.T) {
 	}
 
 	// A video doesn't wait for ever for the one before it, and one that was replaced isn't sent
-	s := &stage{t: &table{}}
-	a, b := all.screen("other", s).(*inTurn), all.screen("other", &stage{t: &table{}})
+	s, won := &stage{t: &table{}}, &stage{t: &table{}}
+	a, b := all.screen("other", s).(*inTurn), all.screen("other", won)
 	a.turn.loading <- struct{}{}
 	if err := b.load(handed{}); err != nil {
 		t.Error(err)
 	}
 	a.wait = 10 * time.Second
-	said := make(chan error)
+	said, bSaid := make(chan error), make(chan error)
 	go func() { said <- a.load(handed{}) }()
 	for mine := 0; mine != 2; time.Sleep(time.Millisecond) {
 		a.turn.mu.Lock()
@@ -571,15 +571,16 @@ func TestALateStopWithNothingNewer(t *testing.T) {
 		a.turn.mu.Unlock()
 	}
 	b.(*inTurn).wait = time.Minute
-	go func() { said <- b.load(handed{}) }()
+	go func() { bSaid <- b.load(handed{}) }()
 	for now := 0; now != 3; time.Sleep(time.Millisecond) {
 		a.turn.mu.Lock()
 		now = a.turn.now
 		a.turn.mu.Unlock()
 	}
 	<-a.turn.loading
-	if one, two := <-said, <-said; one != errReplaced && two != errReplaced || one == two || len(s.told) != 0 {
-		t.Error(one, two, s.told)
+	if lost, played := <-said, <-bSaid; lost != errReplaced || played != nil || len(s.told) != 0 ||
+		!slices.Equal(won.told, []string{"load", "load"}) {
+		t.Error(lost, played, s.told, won.told)
 	}
 }
 
