@@ -201,3 +201,31 @@ func TestLockWaitsItsTurn(t *testing.T) {
 		t.Errorf("a lock that can't be made: %v", err)
 	}
 }
+
+func TestFindMakesNothing(t *testing.T) {
+	base := t.TempDir()
+	t.Setenv("XDG_RUNTIME_DIR", base)
+	if dir, err := Find("cast"); dir != "" || err != nil {
+		t.Errorf("none there: %q, %v", dir, err)
+	}
+	if left, _ := os.ReadDir(base); len(left) > 0 {
+		t.Errorf("made %v", left)
+	}
+	want := base + "/cast"
+	if err := os.Mkdir(want, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if dir, err := Find("cast"); dir != want || err != nil {
+		t.Errorf("%q, %v", dir, err)
+	}
+	if st, _ := os.Stat(want); st.Mode().Perm() != 0o755 {
+		t.Errorf("it's %v now", st.Mode())
+	}
+	if err := os.Chmod(want, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	var refused *RefusedError
+	if _, err := Find("cast"); !errors.As(err, &refused) || refused.Why != "other users can write to it" {
+		t.Errorf("%v", err)
+	}
+}

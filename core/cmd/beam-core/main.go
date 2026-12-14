@@ -85,6 +85,7 @@ func run(argv []string) int {
 }
 
 func main() {
+	cli.API = api
 	if exe, err := os.Executable(); err == nil {
 		sleeptimer.Self = []string{exe, "beam"}
 	}

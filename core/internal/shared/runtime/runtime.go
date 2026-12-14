@@ -38,9 +38,23 @@ func PrivateDir(path string) (string, error) {
 	if err := os.Mkdir(path, 0o700); err != nil && !errors.Is(err, os.ErrExist) {
 		return "", err
 	}
-	st, err := os.Lstat(path)
+	st, err := usable(path)
 	if err != nil {
 		return "", err
+	}
+	if st.Mode().Perm()&0o077 != 0 {
+		if err := os.Chmod(path, 0o700); err != nil {
+			return "", err
+		}
+	}
+	return path, nil
+}
+
+// usable is path as it is, refused (a *RefusedError) when PrivateDir would refuse it.
+func usable(path string) (os.FileInfo, error) {
+	st, err := os.Lstat(path)
+	if err != nil {
+		return nil, err
 	}
 	why := ""
 	switch sys, _ := st.Sys().(*syscall.Stat_t); {
@@ -52,21 +66,30 @@ func PrivateDir(path string) (string, error) {
 		why = "other users can write to it"
 	}
 	if why != "" {
-		return "", &RefusedError{Path: path, Why: why}
+		return nil, &RefusedError{Path: path, Why: why}
 	}
-	if st.Mode().Perm()&0o077 != 0 {
-		if err := os.Chmod(path, 0o700); err != nil {
-			return "", err
-		}
-	}
-	return path, nil
+	return st, nil
 }
 
 // Dir is a tool's private folder, $XDG_RUNTIME_DIR/<name>, made if it isn't there, as
 // tvcommon.runtime_dir("<name>") is. Without XDG_RUNTIME_DIR (always on macOS; ssh and
 // cron on Linux) it's under this user's own temp folder on macOS, and under
 // /tmp/<name>-<uid> elsewhere, checked so that another user can't have made it first.
-func Dir(name string) (string, error) {
+func Dir(name string) (string, error) { return dir(name, PrivateDir) }
+
+// Find is Dir for who only looks: it makes nothing, and is "" when the folder isn't there.
+func Find(name string) (string, error) {
+	path, err := dir(name, func(path string) (string, error) {
+		_, err := usable(path)
+		return path, err
+	})
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	}
+	return path, err
+}
+
+func dir(name string, private func(path string) (string, error)) (string, error) {
 	base := os.Getenv("XDG_RUNTIME_DIR")
 	if base == "" && goruntime.GOOS == "darwin" {
 		if tmp := tempDir(); tmp != "" {
@@ -77,11 +100,11 @@ func Dir(name string) (string, error) {
 	}
 	if base == "" {
 		var err error
-		if base, err = PrivateDir("/tmp/" + name + "-" + strconv.Itoa(os.Getuid())); err != nil {
+		if base, err = private("/tmp/" + name + "-" + strconv.Itoa(os.Getuid())); err != nil {
 			return "", err
 		}
 	}
-	return PrivateDir(join(base, name))
+	return private(join(base, name))
 }
 
 // join is os.path.join(base, name): the paths it says are the Python tools' to the letter.
