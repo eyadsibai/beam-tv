@@ -65,6 +65,9 @@ func Main(m *testing.M, programs Programs) {
 	if p, ok := programs[name]; ok {
 		os.Exit(p(os.Args[1:]))
 	}
+	if name == leaderName {
+		os.Exit(lead(os.Args[1:]))
+	}
 	if name == watchdogName {
 		watch(os.Args[1], os.Stdin)
 		os.Exit(0)

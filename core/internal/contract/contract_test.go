@@ -509,6 +509,23 @@ func TestScript_CtrlCInALoop(t *testing.T) {
 	}
 }
 
+// A Ctrl-C typed in a script's terminal reaches what it runs, which ends by it, and the
+// script with it; the terminal says so.
+func TestTerminal_CtrlCTypedInAScriptsTerminal(t *testing.T) {
+	t.Parallel()
+	h := New(t)
+	h.Stub("wait-for-ctrl-c", "echo ready; while :; do sleep 0.05; done")
+	tm := h.ScriptInTerminal(`for i in 1 2; do wait-for-ctrl-c; echo "went on: $?"; done`)
+	tm.WaitFor("ready")
+	tm.Type("\x03")
+	if r := tm.End(); r.Code != 0 {
+		t.Errorf("exit %d", r.Code)
+	}
+	if s := tm.Screen(); s != "ready\r\n^Cended -2\r\n" && s != "ready\r\nended -2\r\n" {
+		t.Errorf("the terminal shows %q", s)
+	}
+}
+
 func TestTerminal_LeftInAnotherState(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct {

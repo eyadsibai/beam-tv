@@ -45,21 +45,26 @@ func (h *Home) KeysTerminal(args ...string) *Terminal {
 	return h.terminal(true, false, beamArgv(h, args))
 }
 
-// ScriptInTerminal is Script, in a new terminal: what it runs has the terminal on stdin,
-// stdout and stderr, as a loop typed at a prompt has.
+// ScriptInTerminal is Script, in a new terminal that's its controlling one, as a loop typed
+// at a prompt is: Type("\x03") is a Ctrl-C, which reaches the script and what it runs. Once
+// the script has ended, the terminal shows "ended <exit code>" or "ended -<signal>", and Wait
+// says 0.
 func (h *Home) ScriptInTerminal(script string) *Terminal {
 	h.t.Helper()
-	return h.terminal(true, true, argv{"the script in a terminal", []string{h.Path("bin/bash"), "-c", script}})
+	os.Remove(h.Path("bin", leaderName))
+	h.must(os.Symlink(run.self, h.Path("bin", leaderName)))
+	return h.terminal(true, true, argv{"the script in a terminal", []string{h.Path("bin", leaderName), h.Path("bin/bash"), "-c", script}, true})
 }
 
 // argv is what a terminal runs, and what a test calls it.
 type argv struct {
 	what string
 	args []string
+	ctty bool // the terminal is to be its controlling one
 }
 
 func beamArgv(h *Home, args []string) argv {
-	return argv{"beam " + strings.Join(args, " "), append([]string{h.Path("install/bin/beam")}, args...)}
+	return argv{"beam " + strings.Join(args, " "), append([]string{h.Path("install/bin/beam")}, args...), false}
 }
 
 // terminal starts beam in a terminal: reads is whether what's written there is read, and
@@ -79,7 +84,7 @@ func (h *Home) terminal(reads, writes bool, cmd argv) *Terminal {
 	} else {
 		close(tm.read)
 	}
-	on := files{in: tty}
+	on := files{in: tty, ctty: cmd.ctty}
 	if writes {
 		on.out, on.err = tty, tty
 	}
@@ -165,12 +170,19 @@ func (tm *Terminal) HangUp() {
 	})
 }
 
+// End waits for it to end, and for all it wrote to be on the screen.
+func (tm *Terminal) End() *Result {
+	tm.t.Helper()
+	r := tm.Wait()
+	<-tm.read
+	return r
+}
+
 // WantEnd waits for the program to end, and fails the test unless it ended with this exit
 // code and left the terminal as it found it.
 func (tm *Terminal) WantEnd(code int) {
 	tm.t.Helper()
-	r := tm.Wait()
-	<-tm.read
+	r := tm.End()
 	if r.Code != code {
 		tm.t.Errorf("%s: exit %d, want %d; the terminal shows %q", tm.what, r.Code, code, tm.Screen())
 	}

@@ -16,8 +16,6 @@ import (
 	"syscall"
 	"testing"
 	"time"
-
-	"github.com/eyadsibai/beam-tv/core/internal/contract"
 )
 
 func decode(t *testing.T, text string, v any) {
@@ -90,21 +88,19 @@ func TestPairing_ATVThatNeverAnswers(t *testing.T) {
 }
 
 func TestPairing_CtrlCStopsAScriptToo(t *testing.T) {
-	// A Ctrl-C in the terminal where a script runs beam pair in a loop: beam pair ends by the
-	// signal, not only with exit 130, so the script ends as well
-	if !contract.InGo() {
-		// As in the HDMI-CEC suite. The Python test ran with the Go beam only
-		t.Skip("the bash beam passes beam-core a second SIGINT, which ends it at once: now and then the file it pairs into is left")
-	}
+	// A Ctrl-C typed in the terminal where a script runs beam pair in a loop: beam pair ends by
+	// the signal, not only with exit 130, so the script ends as well
 	h := newTV(t)
 	before := h.tokens()
 	h.sim.Set(to{"silent": []string{"ws"}})
 	tm := h.ScriptInTerminal(`for i in 1 2 3; do beam pair; echo "went on: $?"; done`)
 	tm.WaitFor(strings.TrimSpace(prompt))
-	tm.CtrlC()
-	tm.WantEnd(-int(syscall.SIGINT))
-	if strings.Contains(tm.Screen(), "went on") {
-		t.Errorf("the script went on: %q", tm.Screen())
+	tm.Type("\x03")
+	if r := tm.End(); r.Code != 0 {
+		t.Errorf("exit %d", r.Code)
+	}
+	if s := tm.Screen(); strings.Contains(s, "went on") || !strings.Contains(s, "ended -2\r\n") {
+		t.Errorf("the terminal shows %q, want the script ended by SIGINT (ended -2)", s)
 	}
 	h.wantTokens(before) // and no file it paired into
 }
