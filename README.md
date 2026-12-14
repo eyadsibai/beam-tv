@@ -6,7 +6,7 @@
 
 <p align="center">
   <b>Your computer is the remote.</b><br>
-  Control your LG, Samsung or Android TV, and its speakers, from Linux or macOS.<br>
+  Control your TV and speakers from Linux or macOS.<br>
   Cast a film with subtitles, type a search from your keyboard or start movie night with one command.
 </p>
 
@@ -123,9 +123,9 @@ Casting works with most smart TVs, even ones Beam has no remote for, and plays i
   <sub>The same window in the Mac app</sub>
 </p>
 
-### An LG or Android TV as a wireless 4K monitor
+### Your TV as a wireless 4K monitor
 
-`beam screen` streams your desktop to the TV over Wi-Fi.
+`beam screen` streams your desktop to an LG or Android TV over Wi-Fi.
 
 - **extend**: a separate 4K@60 monitor beside yours, with its own workspaces.
 - **mirror**: the TV shows the same thing as your screen.
