@@ -801,11 +801,16 @@ class Start(WebTestCase):
         self.assertIn(f"  http://[::1]:{self.port}/?t=", self.wait("the link", self.out.read_text))
 
     def test_a_port_that_is_taken(self):
-        with socket.create_server(("127.0.0.1", 0)) as s:
-            port = s.getsockname()[1]
-            p = self.home.beam("web", "--host", "127.0.0.1", "--port", port)
-        self.assertEqual(p.returncode, 1)
-        self.assertEqual(p.stderr.decode(), f"beam web: can't listen on 127.0.0.1:{port} (Address already in use); try --port\n")
+        """By another program: no phone is signed out, --new-token or not."""
+        self.home.state.mkdir(parents=True, exist_ok=True)
+        self.token_file.write_text("the-key-the-phones-have-now\n")
+        for args in ((), ("--new-token",)):
+            with self.subTest(args=args), socket.create_server(("127.0.0.1", 0)) as s:
+                port = s.getsockname()[1]
+                p = self.home.beam("web", "--host", "127.0.0.1", "--port", port, *args)
+                self.assertEqual((p.returncode, p.stdout), (1, b""))
+                self.assertEqual(p.stderr.decode(), f"beam web: can't listen on 127.0.0.1:{port} (Address already in use); try --port\n")
+                self.assertEqual(self.token_file.read_text(), "the-key-the-phones-have-now\n")
         self.assertIn("web: exit 1 in ", self.home.log.read_text())
 
     def test_a_tv_that_is_not_there(self):

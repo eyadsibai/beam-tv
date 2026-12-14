@@ -120,26 +120,30 @@ func (b *beam) web(ctx context.Context, tv string, args []string) int {
 	if b.wantTV == "" {
 		tv = "" // it follows the current one
 	}
-	token, err := web.LoadToken(o.newToken)
-	if err != nil {
-		return b.die("can't keep the link's key: " + config.Describe(err))
-	}
-	link := webLink(host, o.port, token.Get())
 	l, err := net.Listen("tcp", net.JoinHostPort(host, strconv.Itoa(o.port)))
-	if err != nil {
-		if webRunsAt(host, o.port) {
-			// It reads the key's file for its next request: a new one has signed the phones out
-			now := "."
-			if o.newToken {
-				now = ": it takes only this new link now, and every phone is signed out."
-			}
-			fmt.Fprintln(b.stdout, "beam web is already running"+now)
-			b.showLink(ctx, link, "")
-			return 0
-		}
+	if err != nil && !webRunsAt(host, o.port) {
 		fmt.Fprintf(b.stderr, "beam web: can't listen on %s:%d (%s); try --port\n", host, o.port, proc.Why(err))
 		b.logErr = "can't listen: " + proc.Why(err)
 		return 1
+	}
+	// Only now the key, which is sure to be used: a new one signs every phone out
+	token, kerr := web.LoadToken(o.newToken)
+	if kerr != nil {
+		if err == nil {
+			l.Close()
+		}
+		return b.die("can't keep the link's key: " + config.Describe(kerr))
+	}
+	link := webLink(host, o.port, token.Get())
+	if err != nil { // another beam web has the port
+		// It reads the key's file for its next request: a new one has signed the phones out
+		now := "."
+		if o.newToken {
+			now = ": it takes only this new link now, and every phone is signed out."
+		}
+		fmt.Fprintln(b.stdout, "beam web is already running"+now)
+		b.showLink(ctx, link, "")
+		return 0
 	}
 	b.serves = true
 	s := &web.Server{Token: token, Beam: &web.Beam{Path: b.beamNow, TV: tv, Speaker: b.wantSp, Env: b.webEnv(tv),
