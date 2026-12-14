@@ -1,0 +1,316 @@
+package dbus
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/eyadsibai/beam-tv/core/internal/shared/dbus/dbustest"
+)
+
+func TestTypes(t *testing.T) {
+	good := map[string][]string{
+		"":           nil,
+		"s":          {"s"},
+		"a{sv}":      {"a{sv}"},
+		"sa{sv}as":   {"s", "a{sv}", "as"},
+		"a(yv)u":     {"a(yv)", "u"},
+		"(i(sd))ay":  {"(i(sd))", "ay"},
+		"aa{oa{sv}}": {"aa{oa{sv}}"},
+	}
+	for sig, want := range good {
+		got, err := Signature(sig).Types()
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("Types(%q) = %q, %v; want %q", sig, got, err, want)
+		}
+	}
+	for _, sig := range []string{"a", "(", "()", "a{vs}", "a{s}", "a{sss}", "{sv}", "z", "(s", "a{sv"} {
+		if _, err := Signature(sig).Types(); err == nil {
+			t.Errorf("Types(%q) took it", sig)
+		}
+	}
+}
+
+// What dbus-send would send for a call with these arguments, byte for byte: the header's
+// fields, and the body with its padding.
+func TestMarshal_Wire(t *testing.T) {
+	m := &Message{Type: TypeCall, Serial: 7, Path: "/a", Member: "M", Signature: "yx", Body: []any{byte(1), int64(-2)}}
+	b, err := m.marshal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []byte{
+		'l', 1, 0, 1, 16, 0, 0, 0, 7, 0, 0, 0, // a little-endian call, version 1; a body of 16 bytes; serial 7
+		40, 0, 0, 0, // the header's fields: 40 bytes, from 16
+		1, 1, 'o', 0, 2, 0, 0, 0, '/', 'a', 0, 0, 0, 0, 0, 0, // PATH: "/a", then padding to 8
+		3, 1, 's', 0, 1, 0, 0, 0, 'M', 0, 0, 0, 0, 0, 0, 0, // MEMBER: "M"
+		8, 1, 'g', 0, 2, 'y', 'x', 0, // SIGNATURE: "yx"; the header ends at 56, a multiple of 8
+		1, 0, 0, 0, 0, 0, 0, 0, // the body: y 1, padding to 8
+		0xfe, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, // x -2
+	}
+	if !bytes.Equal(b, want) {
+		t.Errorf("got  % x\nwant % x", b, want)
+	}
+}
+
+func TestRoundTrip(t *testing.T) {
+	body := []any{
+		byte(200), true, int16(-3), uint16(65000), int32(-70000), uint32(4e9), int64(-1 << 40), uint64(1 << 63), 2.5,
+		"text", ObjectPath("/org/x"), Signature("a{sv}"),
+		Variant{"s", "inside"},
+		[]byte{1, 2, 3},
+		[]any{"a", "b"},
+		map[any]any{"k": Variant{"x", int64(5)}, "j": Variant{"as", []any{"x"}}},
+		[]any{int32(1), []any{"s", 2.0}},
+		[]any{},
+	}
+	m := &Message{Type: TypeSignal, Serial: 1, Path: "/p", Interface: "a.b", Member: "C",
+		Signature: "ybnqiuxtdsogvayasa{sv}(i(sd))ai", Body: body}
+	b, err := m.marshal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := readMessage(bytes.NewReader(b))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, m) {
+		t.Errorf("got  %#v\nwant %#v", got, m)
+	}
+}
+
+func TestMarshal_GoTypes(t *testing.T) {
+	// Go's own slices and maps, and an int for any integer type it fits
+	m := &Message{Type: TypeSignal, Serial: 1, Path: "/p", Interface: "a.b", Member: "C", Signature: "asa{sv}ixo",
+		Body: []any{[]string{"x", "y"}, map[string]Variant{"b": {"d", 1.0}, "a": {"b", true}}, 7, 8, "/q"}}
+	b, err := m.marshal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := readMessage(bytes.NewReader(b))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []any{[]any{"x", "y"}, map[any]any{"b": Variant{"d", 1.0}, "a": Variant{"b", true}}, int32(7), int64(8), ObjectPath("/q")}
+	if !reflect.DeepEqual(got.Body, want) {
+		t.Errorf("got %#v\nwant %#v", got.Body, want)
+	}
+}
+
+func TestMarshal_Refuses(t *testing.T) {
+	for _, c := range []struct {
+		sig Signature
+		v   any
+	}{
+		{"y", 256}, {"y", -1}, {"i", int64(1 << 40)}, {"u", -1}, {"t", -1}, {"n", 40000}, {"b", 1}, {"d", 1},
+		{"s", 5}, {"s", "a\x00b"}, {"s", "\xff"}, {"o", "x"}, {"o", "/a/"}, {"o", "/a-b"}, {"g", "a{"},
+		{"v", "plain"}, {"v", Variant{"ss", "x"}}, {"as", "x"}, {"as", []any{1}}, {"a{sv}", []any{}},
+		{"(is)", []any{int32(1)}},
+	} {
+		m := &Message{Type: TypeSignal, Path: "/p", Interface: "a.b", Member: "C", Signature: c.sig, Body: []any{c.v}}
+		if _, err := m.marshal(); err == nil {
+			t.Errorf("%q took %#v", c.sig, c.v)
+		}
+	}
+}
+
+func TestReadMessage_Bad(t *testing.T) {
+	m := &Message{Type: TypeSignal, Serial: 1, Path: "/p", Interface: "a.b", Member: "C", Signature: "s", Body: []any{"hello"}}
+	good, err := m.marshal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range good { // cut short anywhere
+		if _, err := readMessage(bytes.NewReader(good[:i])); err == nil {
+			t.Fatalf("a message cut to %d bytes was read", i)
+		}
+	}
+	bad := bytes.Clone(good)
+	bad[0] = 'x'
+	if _, err := readMessage(bytes.NewReader(bad)); err == nil {
+		t.Error("a message in no byte order was read")
+	}
+	bad = bytes.Clone(good)
+	bad[len(bad)-1] = 'x' // the string's closing NUL
+	if _, err := readMessage(bytes.NewReader(bad)); err == nil {
+		t.Error("a string with no NUL was read")
+	}
+	huge := bytes.Clone(good)
+	huge[4], huge[5], huge[6], huge[7] = 0xff, 0xff, 0xff, 0x7f
+	if _, err := readMessage(bytes.NewReader(huge)); err == nil || !strings.Contains(err.Error(), "128 MiB") {
+		t.Errorf("a 2 GiB body: %v", err)
+	}
+}
+
+func TestReadMessage_BigEndian(t *testing.T) {
+	// A signal from a big-endian computer, as the bus passes it on: member "M", body (u 1)
+	b := []byte{
+		'B', 4, 0, 1, 0, 0, 0, 4, 0, 0, 0, 9, // a body of 4 bytes, serial 9
+		0, 0, 0, 55, // the fields
+		1, 1, 'o', 0, 0, 0, 0, 2, '/', 'a', 0, 0, 0, 0, 0, 0,
+		2, 1, 's', 0, 0, 0, 0, 1, 'x', 0, 0, 0, 0, 0, 0, 0,
+		3, 1, 's', 0, 0, 0, 0, 1, 'M', 0, 0, 0, 0, 0, 0, 0,
+		8, 1, 'g', 0, 1, 'u', 0, 0, // ...and padding to 72
+		0, 0, 0, 1,
+	}
+	m, err := readMessage(bytes.NewReader(b))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.Serial != 9 || m.Path != "/a" || m.Member != "M" || !reflect.DeepEqual(m.Body, []any{uint32(1)}) {
+		t.Errorf("got %#v", m)
+	}
+}
+
+func TestSessionAddress(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("DBUS_SESSION_BUS_ADDRESS", "unix:path=/x")
+	t.Setenv("XDG_RUNTIME_DIR", dir)
+	if a, err := SessionAddress(); a != "unix:path=/x" || err != nil {
+		t.Errorf("got %q, %v", a, err)
+	}
+	t.Setenv("DBUS_SESSION_BUS_ADDRESS", "")
+	if _, err := SessionAddress(); err == nil {
+		t.Error("no bus, and no error")
+	}
+	os.WriteFile(filepath.Join(dir, "bus"), nil, 0o600)
+	if a, err := SessionAddress(); a != "unix:path="+filepath.Join(dir, "bus") || err != nil {
+		t.Errorf("got %q, %v", a, err)
+	}
+}
+
+func TestDial_Bad(t *testing.T) {
+	for _, a := range []string{"", "tcp:host=localhost,port=1", "unix:", "unix:path=" + t.TempDir() + "/none"} {
+		if c, err := Dial(a); err == nil {
+			c.Close()
+			t.Errorf("Dial(%q) connected", a)
+		}
+	}
+}
+
+// bus is a session bus of the test's own.
+func bus(t *testing.T) string {
+	dir, err := os.MkdirTemp("", "dbus") // short: a socket's path has a limit
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	return dbustest.Start(t, filepath.Join(dir, "bus"), os.Getenv("BEAM_CONTRACT_STRICT") != "").Address
+}
+
+func dial(t *testing.T, addr string) *Conn {
+	t.Helper()
+	c, err := Dial(addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { c.Close() })
+	return c
+}
+
+func TestBus(t *testing.T) {
+	addr := bus(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	server, client := dial(t, addr), dial(t, addr)
+	if !strings.HasPrefix(server.Name(), ":") || server.Name() == client.Name() {
+		t.Fatalf("names %q and %q", server.Name(), client.Name())
+	}
+	server.Handle(func(m *Message) {
+		switch {
+		case m.Type != TypeCall:
+		case m.Member == "Echo":
+			server.Reply(m, m.Signature, m.Body...)
+		case m.Member == "Ask": // a call of its own, from the handler
+			owner, err := server.NameOwner(ctx, "x.Server")
+			if err != nil {
+				server.ReplyError(m, "x.Failed", err.Error())
+				return
+			}
+			server.Reply(m, "s", owner)
+		default:
+			server.ReplyError(m, "org.freedesktop.DBus.Error.UnknownMethod", "no "+m.Member)
+		}
+	})
+	if n, err := server.RequestName(ctx, "x.Server", NameDoNotQueue); n != NamePrimaryOwner || err != nil {
+		t.Fatalf("RequestName: %d, %v", n, err)
+	}
+	if n, err := client.RequestName(ctx, "x.Server", NameDoNotQueue); n != NameExists || err != nil {
+		t.Fatalf("RequestName of a taken name: %d, %v", n, err)
+	}
+	if owner, err := client.NameOwner(ctx, "x.Server"); owner != server.Name() || err != nil {
+		t.Errorf("NameOwner: %q, %v", owner, err)
+	}
+	args := []any{"hi", map[string]Variant{"n": {"x", int64(3)}}}
+	body, err := client.Call(ctx, "x.Server", "/x", "x.I", "Echo", "sa{sv}", args...)
+	if want := []any{"hi", map[any]any{"n": Variant{"x", int64(3)}}}; err != nil || !reflect.DeepEqual(body, want) {
+		t.Errorf("Echo: %#v, %v", body, err)
+	}
+	if body, err := client.Call(ctx, "x.Server", "/x", "x.I", "Ask", ""); err != nil || body[0] != server.Name() {
+		t.Errorf("Ask: %#v, %v", body, err)
+	}
+	_, err = client.Call(ctx, "x.Server", "/x", "x.I", "Nope", "")
+	var e *Error
+	if !errors.As(err, &e) || e.Name != "org.freedesktop.DBus.Error.UnknownMethod" || e.Message != "no Nope" {
+		t.Errorf("Nope: %v", err)
+	}
+
+	// Signals, to those that asked for them
+	got := make(chan *Message, 10)
+	client.Handle(func(m *Message) {
+		if m.Type == TypeSignal && m.Interface == "x.I" {
+			got <- m
+		}
+	})
+	if err := client.AddMatch(ctx, "type='signal',interface='x.I'"); err != nil {
+		t.Fatal(err)
+	}
+	if err := server.Emit("/x", "x.I", "Changed", "x", int64(42)); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case m := <-got:
+		if m.Member != "Changed" || m.Sender != server.Name() || !reflect.DeepEqual(m.Body, []any{int64(42)}) {
+			t.Errorf("signal %#v", m)
+		}
+	case <-ctx.Done():
+		t.Fatal("no signal")
+	}
+
+	if err := server.ReleaseName(ctx, "x.Server"); err != nil {
+		t.Fatal(err)
+	}
+	if owner, err := client.NameOwner(ctx, "x.Server"); owner != "" || err != nil {
+		t.Errorf("after ReleaseName: %q, %v", owner, err)
+	}
+	server.Close()
+	<-server.Done()
+	if _, err := server.Call(ctx, BusName, BusPath, BusInterface, "ListNames", ""); err == nil {
+		t.Error("a call on a closed connection")
+	}
+}
+
+func TestBus_Gone(t *testing.T) {
+	dir, err := os.MkdirTemp("", "dbus")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(dir)
+	b := dbustest.Start(t, filepath.Join(dir, "bus"), os.Getenv("BEAM_CONTRACT_STRICT") != "")
+	c := dial(t, b.Address)
+	b.Stop()
+	select {
+	case <-c.Done():
+		if c.Err() == nil {
+			t.Error("ended with no error")
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the connection didn't end with the bus")
+	}
+}
