@@ -118,7 +118,7 @@ CONTRACT_GO_MACOS = {
     "test_beam_lg_pipe": 22,
     "test_beam_lg_screen": 37,
     "test_beam_lg_youtube": 128,
-    "test_beam_library": 10,
+    "test_beam_library": 40,
     "test_beam_samsung": 244,
     "test_beam_settings": 30,
     "test_beam_settings_go": 40,

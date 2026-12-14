@@ -13,7 +13,7 @@
 //	and beam vol, mute and unmute through a speaker (Sonos, HEOS, MusicCast), for any TV or
 //	none, its line in status, and beam sonos (speaker.go, soco.go);
 //	beam adapters [--json], with no TV at all (adapters.go); and beam tvs, speakers, use, link
-//	and forget (settings.go), log and logs (logs.go); and
+//	and forget (settings.go), log and logs (logs.go), and library (library.go); and
 //	beam screen and beam headless, the TV as a wireless second screen, for any TV or none
 //	(wireless.go); the sleep timer, beam tv off --in and --cancel (sleep.go); and beam mcp, for
 //	AI apps (mcp.go)

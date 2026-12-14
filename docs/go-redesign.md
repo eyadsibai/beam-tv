@@ -328,6 +328,25 @@ Removed at once, not kept as aliases (decided: Beam is early, few users depend o
   - `--cancel`, `beam off` and `beam forget` also stop a timer that's between two tries at turning the TV off, where it tried on;
   - a timer set by 0.8.0 is shown and can be cancelled. Where systemd has it, what it would run is gone: the first `beam status` sets it again, for the same time, if a TV has exactly its name. One that nothing asked about until its time turns nothing off. Without systemd its process still waits, and turns off the TV of exactly that name.
 
+- Media libraries (phase 8, #103, part B2): `beam library` (`add`, `list`, `remove`, `search`, `recent`) runs in Go, in `internal/cli/library.go`, over `internal/shared/library`. The Go caster will use that package too: `Play` and `Describe` for an item, `FetchSubtitles`, `ParseSrc` with `Identity` and `SameServer` for which server an item is from, and `SameOrigin` for where a token may go. The output, the config line, the token file, the thumbnails' names and the id a server lists Beam under are `library.py`'s, so either can follow the other. `library.py` stays until `cast`, which imports it, is in Go; with `BEAM_NO_CORE=1` the bash `beam` still runs it for `beam library`. A config only a shell reads is changed as `beam use` changes one, and for `list`, `search` and `recent` the bash `beam` reads it and runs `library.py`. Whatever calls the package must have the config's settings in its environment first, as `cast` has them from the `beam` that starts it: a library's line may use a variable set there, and `http_proxy` or `SSL_CERT_FILE` may be. `beam library` does that itself; a Go `cast` that isn't started by `beam` has to (`config.Source`, then every setting exported).
+
+  On purpose, not as before:
+  - `beam library` works with a current TV or speaker that isn't set up (it needs neither), where every command stopped;
+  - a redirect that leaves the server loses the token for the rest of the way, even back home, and a token in the address it names is taken out as well as the one in the headers;
+  - the log's line says why a list failed, where it said only `exit 1`, and never a library's name. What says `no library called ...` is `no such library` there;
+  - pictures that don't come hold a list up for 15 s at most. `library.py` gave up on them after 15 s too, but Python ended only when the last request had;
+  - `beam library remove` says so when it can't end Beam's session on a Jellyfin server because the token is for another address than the library's line has, where it said nothing;
+  - a reply over 64 MB, or with lists inside lists 10,000 deep or more, is refused;
+  - JSON that isn't shaped like a media server's says `... didn't answer like a media server (it sent something else)`, exit 1, where `library.py` ended in a traceback or said `nothing found`. With several libraries, the others' rows still come. One field of the wrong type in an item counts as empty, and an item whose id no command would take isn't listed;
+  - titles, and what a server calls itself, are printed as `beam discover` prints names: without control and escape characters, and on one line. `--json` has them as they came;
+  - a redirect is followed to `http` and `https` only, and one that goes round in circles says so;
+  - an address with a space or a control character in it is refused by `beam library add`: its line in the config couldn't hold it. An id from the server that has one isn't kept there;
+  - a file's path from Plex that doesn't start with `/` counts as none: after the server's address it could name another server, and the token would go there;
+  - Ctrl-C drops what's asked of a server, leaves its line in the log, and sets nothing up when it comes before the token was checked;
+  - a token with letters no header can hold is refused by the server, where `library.py` ended in a traceback;
+  - what goes wrong with a server's certificate is said in Go's words, and the log's line doesn't repeat them: they name hosts;
+  - a server on this computer (`localhost`, `127.0.0.1`) is asked directly, whatever proxy the environment names.
+
 - The MCP server (phase 8, #103, part B3): `beam mcp` runs in Go, in `internal/mcp`, and `mcp.py` is gone. It still runs `beam` as a separate program for every tool. What it says of its tools, and what it checks their arguments against, is one file, `internal/mcp/mcp.json`. It's Go's with `BEAM_NO_CORE=1` too, and reads no settings, so it starts with ones that are broken. `beam-core`'s number is 12.
 
   On purpose, not as before:
