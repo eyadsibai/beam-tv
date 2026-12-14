@@ -86,13 +86,17 @@ func (p *preparer) resumeAt(it item) int {
 
 // prepareFor gets it ready for what plays it, from `resume` seconds in. A library may know where
 // it was stopped when nothing here does, unless the place was asked for.
-func (p *preparer) prepareFor(ctx context.Context, it item, target Target, resume int, asked bool, note func(string)) (*prepared, error) {
+func (p *preparer) prepareFor(ctx context.Context, it item, target Target, resume int, asked bool, note func(string)) (v *prepared, err error) {
 	dir, err := os.MkdirTemp(p.runtime, "item")
 	if err != nil {
 		return nil, err
 	}
+	defer func() { // it's the caller's once it's ready, a fault on the way included
+		if v == nil {
+			os.RemoveAll(dir)
+		}
+	}()
 	encoder := func() *Encoder { return p.encoders.Get(ctx) }
-	var v *prepared
 	switch it.Kind {
 	case "library":
 		v, err = p.fromLibrary(ctx, it, target, asked, resume, dir, encoder, note)
@@ -106,7 +110,6 @@ func (p *preparer) prepareFor(ctx context.Context, it item, target Target, resum
 		err = ctx.Err()
 	}
 	if err != nil {
-		os.RemoveAll(dir)
 		return nil, err
 	}
 	v.dir = dir

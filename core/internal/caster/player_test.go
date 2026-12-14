@@ -856,6 +856,33 @@ func (s *oneVideo) FetchSubs(_ context.Context, _ *LibrarySubs, dir string) stri
 	return path
 }
 
+// faulty is a library whose subtitles bring out a fault in Beam.
+type faulty struct{ oneVideo }
+
+func (*faulty) FetchSubs(_ context.Context, _ *LibrarySubs, dir string) string {
+	os.WriteFile(filepath.Join(dir, "subs.srt"), []byte("1\n"), 0o600)
+	panic("a bug")
+}
+
+// A fault while a video is got ready leaves none of its files behind.
+func TestAFaultWhileGettingReady(t *testing.T) {
+	dir := t.TempDir()
+	s := &faulty{oneVideo{same: true, video: &LibraryVideo{Title: "A film", MIME: "video/mp4", Subs: &LibrarySubs{Format: "srt"}}}}
+	p := &preparer{library: s, positions: &Positions{Path: filepath.Join(dir, "positions.json")}, runtime: dir, encoders: &Encoders{},
+		kind: func(string) string { return "androidtv" }}
+	func() {
+		defer func() {
+			if recover() == nil {
+				t.Error("no fault")
+			}
+		}()
+		p.prepareFor(context.Background(), item{Src: LibraryPrefix + "films/1", Kind: "library", Subs: true}, Target{}, 0, false, func(string) {})
+	}()
+	if left, _ := filepath.Glob(filepath.Join(dir, "item*")); len(left) != 0 {
+		t.Error("left:", left)
+	}
+}
+
 func TestALibrarysVideo(t *testing.T) {
 	k := newTable(t)
 	s := &oneVideo{same: true, video: &LibraryVideo{Title: "A film", Duration: 600, Position: 120, MIME: "video/mp4",
