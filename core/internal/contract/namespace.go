@@ -57,6 +57,6 @@ func startedBy() []string {
 	if line, err := os.ReadFile("/proc/" + pid + "/cmdline"); err == nil {
 		return strings.Split(string(line), "\x00")
 	}
-	line, _ := exec.Command("/bin/ps", "-o", "args=", "-p", pid).Output() // macOS
+	line, _ := exec.Command("/bin/ps", "-ww", "-o", "args=", "-p", pid).Output() // macOS, whose ps cuts it at 79 characters without -ww
 	return strings.Fields(string(line))
 }

@@ -35,7 +35,10 @@ func Loopback(t testing.TB, ports ...int) string {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { lock.Close() })
-	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
+	for err = syscall.EINTR; err == syscall.EINTR; { // a signal to this process ends the wait
+		err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX)
+	}
+	if err != nil {
 		t.Fatal(err)
 	}
 	// The simulator before this one may take a moment to let them go
