@@ -64,8 +64,12 @@ func Screen(args []string) int {
 
 func (b *beam) screenHalf(ctx context.Context, args []string) int {
 	underBeam := os.Getenv("BEAM_ERRFILE") != ""
-	if !underBeam && (expands() || config.NeedsMigration()) {
-		// Settings only bash can read: the bash beam does, and runs this again
+	var notPlain config.NotPlain
+	if err := config.Plain(); errors.As(err, &notPlain) { // never run as shell
+		return b.screenDie(2, "tv-screen", err)
+	}
+	if !underBeam && config.NeedsMigration() {
+		// Settings to move first: the bash beam does, and runs this again
 		if st, err := os.Stat(b.script); err == nil && !st.IsDir() {
 			err := handOver(b.script, append([]string{"screen"}, args...), b.env)
 			fmt.Fprintf(b.stderr, "tv-screen: can't run %s: %v\n", b.script, err)

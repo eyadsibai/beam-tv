@@ -6,8 +6,8 @@
 // that, and tests/library_corpus.json what the caster asks.
 //
 // The libraries are read from the settings' text, where a $NAME is the environment's, as
-// library.py read them. A program that asks for them has the config's own variables there first:
-// from the beam that ran it, or with config.Source (beam library does that).
+// library.py read them. (The Go beam refuses settings with one, config.Plain; library.py and the
+// bash beam's cast still read them until PR B.)
 //
 // A token goes to the address it was saved for and nowhere else. It's in no error: an error
 // names the server's scheme and host only.

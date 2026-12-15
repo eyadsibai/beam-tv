@@ -102,5 +102,5 @@ They open a window or a terminal UI, or never return, so they're for the user, n
 - Casting serves the file from this machine on port 8765. If the TV can't reach it, the fix is `beam firewall` (ask first).
 - After Beam is upgraded or moved, `cast` restarts its background service by itself (at the next cast, if one is playing; until then it warns "the background service is out of date"). Don't kill it by hand; `beam cast quit` stops it if the user wants.
 - On LG, `beam input` without a number lists the inputs; "(nothing connected)" marks one with nothing plugged in.
-- The settings file is `~/.config/beam/config` (shell syntax). Pairing keys and media-server tokens are in `~/.config/beam/keys/`: never print or copy them, and never ask the user for their Jellyfin password or Plex token yourself.
+- The settings file is `~/.config/beam/config`: plain `NAME=value` lines, never run as shell (a `$VAR` or `$(...)` in a value stops every command, which says the line to write instead). Pairing keys and media-server tokens are in `~/.config/beam/keys/`: never print or copy them, and never ask the user for their Jellyfin password or Plex token yourself.
 - A scene is a text file in `~/.config/beam/scenes/`, one `beam` command per line (`tv on`, `wait-tv`, `vol 28`, `tv app plex`). If the user asks for a new scene, show them the file before you write it.

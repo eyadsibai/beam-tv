@@ -4,7 +4,7 @@ The settings file, every setting, and what Beam does on your network.
 
 ## Configuration
 
-Everything lives in one file, `~/.config/beam/config` (shell syntax; see [`examples/config`](../examples/config)):
+Everything lives in one file, `~/.config/beam/config`, of plain `NAME=value` lines (see [`examples/config`](../examples/config)):
 
 ```sh
 BEAM_TV=living_room                                          # the current TV
@@ -18,7 +18,7 @@ BEAM_SPEAKER_study="musiccast 192.168.1.42"                  # a Yamaha (MusicCa
 ```
 
 - `beam setup` writes the TV and speaker lines, and the tools update a TV's address and MAC there when they change.
-- The config is a shell script, but plain `NAME=value` lines are all Beam needs. With a shell's own in it (`$(...)`, an `if`), it still works, though `beam tvs` and the like take longer. Before `beam use`, `link`, `forget` or `logs --debug-on` changes such a config, Beam has bash read it as it is and as it would be, so a command in it runs twice for one change: one that asks for a password (a password manager, say) asks twice, and one that fetches a token fetches two. If the change wouldn't count or would alter another setting, Beam says which line is in the way and leaves the file for you to edit.
+- The settings are plain values, which Beam reads and never runs: each line is `NAME=value` (`export` in front, and a comment after it, are fine), a comment or a blank line. A value with spaces goes in quotes, `"..."` or `'...'`. A value can't use a variable (`$HOME`, `${TV}`) or a command (`$(...)`, backticks), and a line can't be any other shell (an `if`, `source`, two settings on one line). Beam stops at such a line and says which, with the line to write instead when it can work it out: `beam: ~/.config/beam/config:4: settings are plain values, which Beam doesn't run as shell: write it as CAST_DIR=/home/you/films`. It exits 2, and `beam doctor` names the line too. The config used to be a shell script; a value that came from a command there (a password manager's, say) now comes from the environment, with its line left out of the config (any setting can, below).
 - Pairing keys are in `~/.config/beam/keys/`, one per TV and readable only by you, so keep them out of your dotfiles and commit just `config`.
 - If `config` is a link to a file you can write (in your dotfiles, say), Beam writes through the link and it stays a link. If it's read-only (a home-manager link into the Nix store, say), what the tools learn goes to `~/.local/state/beam/learned` instead, and your file still wins (field by field; a TV's `speaker=` or `sonos=` there replaces a learned link either way it is spelled); `beam use` and `beam forget` then refuse to change what your file sets, so edit it there.
 - Any setting can also come from the environment. Run on its own, a tool (`cast`, `tv-screen`, ...) lets the environment win over both files. `beam` reads the files after the environment, so through `beam` a setting written in `config` wins. The exceptions are the TV and the speaker: `BEAM_TV` and `BEAM_SPEAKER` (or `BEAM_SONOS`) from the environment beat `config`, like `beam -t NAME` and `beam -s NAME`, for that command and the steps of any scene it runs.

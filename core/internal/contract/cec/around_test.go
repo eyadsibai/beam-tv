@@ -137,15 +137,16 @@ func TestBashsOwn_WaitTV(t *testing.T) {
 		"beam: TV didn't come up within 1s\n")
 }
 
-func TestBashsOwn_AConfigGoHandsBack(t *testing.T) {
+// Settings that aren't plain values: the Go beam says which line, and nothing reaches the TV
+func TestSettingsThatArentPlain(t *testing.T) {
+	if !contract.InGo() {
+		t.Skip("the bash beam sources the settings until PR B")
+	}
 	h := newTV(t, "auto")
 	h.Config("A=desk", "BEAM_TV=$A", `BEAM_TV_desk="cec /dev/cec0 addr=4"`)
-	h.Beam("on").Want(0, turnedOn, "")
-	h.wantRuns(onAdapter(single, "/dev/cec0"))
-	h.wantSent("on 4")
-	if runs := h.CoreRuns(); len(runs) == 0 || runs[len(runs)-1] != "tv on" {
-		t.Errorf("beam-core ran as %q, want tv on last", runs)
-	}
+	h.Beam("on").Want(2, "", "beam: "+h.Path("config/beam/config")+":2: settings are plain values, which Beam "+
+		"doesn't run as shell: write it as BEAM_TV=desk\n")
+	h.wantRuns()
 }
 
 func TestBashsOwn_TheOtherNamesOfItsKind(t *testing.T) {

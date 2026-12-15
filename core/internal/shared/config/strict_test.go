@@ -1,0 +1,67 @@
+package config
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestPlainWhy(t *testing.T) {
+	t.Setenv("HOME", "/home/me")
+	t.Setenv("NOT_ABOVE", "x")
+	for _, c := range []struct{ lines, why string }{
+		{"# a comment\n\nexport BEAM_TV=box\nBEAM_TV_box='dlna 127.0.0.9'  # mine\nX=\"a b\"\nY=a\"b c\"d\nZ=", ""},
+		{`W='C:\x'`, ""},
+		{"PORT=8799\nDLNA_PORT=$PORT", "write it as DLNA_PORT=8799"},
+		{"TV=box\nBEAM_TV=\"$TV\"", "write it as BEAM_TV=box"},
+		{`CAST_DIR="${HOME}/My Films"`, `write it as CAST_DIR="/home/me/My Films"`},
+		{`CAST_DIR=$HOME/films`, `write it as CAST_DIR=/home/me/films`},
+		{`A=a\ b`, `write it as A="a b"`},
+		{`A="it's \$5"`, "write the value out, as A=value"}, // no quotes hold it plainly
+		{`A="say \"hi\""`, `write it as A='say "hi"'`},
+		{`A=$NOT_ABOVE`, "write the value out, as A=value"},
+		{`A=$UNSET`, "write the value out, as A=value"},
+		{`A="$(touch x; echo y)"`, "write the value out, as A=value"},
+		{"A=`touch x`", "write the value out, as A=value"},
+		{`A=${B:-c}`, "write the value out, as A=value"},
+		{"touch x", notALine},
+		{"A=1 B=2", notALine},
+		{`[ -n "$X" ] && A=1`, notALine},
+		{"A=1; B=2", notALine},
+		{"HOME=/x", notALine},
+		{`A="open`, notALine},
+	} {
+		values := map[string]string{}
+		lines := strings.Split(c.lines, "\n")
+		why := ""
+		for _, l := range lines {
+			if why = plainWhy(l, values); why != "" {
+				break
+			}
+		}
+		want := c.why
+		if want != "" && want != notALine {
+			want = notRun + ": " + want
+		}
+		if why != want {
+			t.Errorf("%q:\n got %q\nwant %q", c.lines, why, want)
+		}
+	}
+}
+
+// The line suggested is itself plain, with the value meant
+func TestPlainFormIsPlain(t *testing.T) {
+	for _, v := range []string{"box", "dlna 127.0.0.9", "/home/me/My Films", `say "hi"`, "it's", `C:\x`, "a$b", "#x", ""} {
+		form, ok := plainForm(v)
+		if !ok {
+			t.Errorf("%q: no plain form", v)
+			continue
+		}
+		values := map[string]string{}
+		if why := plainWhy("A="+form, values); why != "" || values["A"] != v {
+			t.Errorf("%q: A=%s is %q, %q", v, form, why, values["A"])
+		}
+	}
+	if _, ok := plainForm(`it's "$5"`); ok {
+		t.Error(`it's "$5": a plain form`)
+	}
+}

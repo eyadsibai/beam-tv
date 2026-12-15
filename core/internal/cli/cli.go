@@ -26,7 +26,6 @@
 package cli
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"errors"
@@ -493,8 +492,12 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	if code, done := b.own(words); done { // the settings and the log (settings.go, logs.go)
 		return code
 	}
+	var notPlain config.NotPlain
+	if err := config.Plain(); errors.As(err, &notPlain) { // never run as shell: said, whatever the command
+		return b.failed(err)
+	}
 	s, err := config.Settings()
-	if err != nil || config.NeedsMigration() || expands() {
+	if err != nil || config.NeedsMigration() {
 		return b.declined()
 	}
 	b.settings = s
@@ -805,18 +808,6 @@ func (c *command) do(ctx context.Context, o op, rest []string, tv *config.Dict) 
 		return c.tvUnknown(rest)
 	}
 	return c.declined()
-}
-
-// expands says whether the learned file or the config has a $ or a backtick: the bash beam sources them
-// in order, each line seeing what the lines before it set, and reads its settings after;
-// rather than do that here, Go leaves such a setup to it.
-func expands() bool {
-	for _, f := range []string{config.LearnedFile(), config.ConfigFile()} {
-		if b, err := os.ReadFile(f); err == nil && bytes.ContainsAny(b, "$`") {
-			return true
-		}
-	}
-	return false
 }
 
 // export sets what the bash beam exports to the programs it runs: every setting in the

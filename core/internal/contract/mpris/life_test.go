@@ -5,6 +5,7 @@ package mpris
 import (
 	"context"
 	"os"
+	"regexp"
 	"strings"
 	"syscall"
 	"testing"
@@ -39,30 +40,29 @@ func TestLife_ATVByName(t *testing.T) {
 	}
 }
 
-// A config that picks the TV through a variable of its own is read as beam tv reads it,
-// sourced: the TV is the one it picks, however beam mpris is started.
-func TestLife_AConfigWithVariables(t *testing.T) {
-	for name, words := range map[string][]string{"beam mpris": {"mpris"}, "beam living mpris": {tvName, "mpris"}, "beam -t living mpris": {"-t", tvName, "mpris"}} {
+// A config that picks the TV through a variable of its own isn't plain values: beam mpris says
+// which line, and how to write it, however it's started, and isn't on the bus.
+func TestLife_SettingsThatArentPlain(t *testing.T) {
+	for name, words := range map[string][]string{"beam mpris": {"mpris"}, "beam living mpris": {tvName, "mpris"},
+		"beam -t living mpris": {"-t", tvName, "mpris"}, "beam-core beam mpris": nil} {
 		t.Run(name, func(t *testing.T) {
+			if !contract.InGo() && name != "beam-core beam mpris" {
+				t.Skip("the bash beam sources the settings until PR B")
+			}
 			d := newDesk(t, showing(netflix), expanding)
-			d.startAs(words...)
-			d.waitShown("Playing")
-			had := len(d.keys())
-			d.press("Pause", "")
-			d.waitKey(had, keyPause)
+			p := d.Script(`exec "$BEAM_CORE_BIN" beam mpris`)
+			if words != nil {
+				p = d.Start(words...)
+				p.CloseInput()
+			}
+			d.Within(20*time.Second, "beam mpris to end", p.Ended)
+			// (beam living mpris reads the settings before it's beam mpris)
+			p.Wait().WantMatch(2, "", `beam(?: mpris)?: `+regexp.QuoteMeta(d.Path("config/beam/config"))+
+				`:3: settings are plain values, which Beam doesn't run as shell: write it as BEAM_TV=`+tvName+`\n`)
+			if d.shown() {
+				t.Error("the player is on the bus")
+			}
 		})
-	}
-}
-
-// beam-core run by itself, not by beam, has no shell to read such a config: it says so, and
-// fails, rather than show another TV.
-func TestLife_AConfigWithVariablesNeedsBeam(t *testing.T) {
-	d := newDesk(t, showing(netflix), expanding)
-	p := d.Script(`exec "$BEAM_CORE_BIN" beam mpris`)
-	d.Within(20*time.Second, "beam-core to end", p.Ended)
-	p.Wait().Want(1, "", "beam mpris: the config uses $ or a backtick, which only the shell reads: run it as beam mpris\n")
-	if d.shown() {
-		t.Error("the player is on the bus")
 	}
 }
 

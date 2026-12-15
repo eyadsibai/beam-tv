@@ -38,8 +38,19 @@ func ran(t *testing.T, h *contract.Home) string {
 	return string(b)
 }
 
-// What reads the settings, Go's and the bash beam's: each says the same, exit 2
-var commands = [][]string{{"status"}, {"tvs"}, {"vol", "5"}, {"cast", "pause"}, {"-t", "box", "status"}, {"pleh"}}
+// Commands of the Go beam's that read the settings: each says the same, exit 2. (The bash
+// beam's own, cast say, still source them until PR B takes it away, with BEAM_NO_CORE=1 too.)
+var commands = [][]string{{"status"}, {"tvs"}, {"vol", "5"}, {"-t", "box", "status"}, {"use", "box"},
+	{"library", "list"}}
+
+// goOnly skips a refusal on the bash beam, which still sources the settings until PR B takes it
+// away (it runs only with BEAM_NO_CORE=1 then, or without beam-core).
+func goOnly(t *testing.T) {
+	t.Helper()
+	if !contract.InGo() {
+		t.Skip("the bash beam sources the settings until PR B")
+	}
+}
 
 func refused(t *testing.T, h *contract.Home, line int, why string) {
 	t.Helper()
@@ -57,6 +68,7 @@ func refused(t *testing.T, h *contract.Home, line int, why string) {
 
 // A value with a variable: the line it means, written plainly
 func TestAVariable(t *testing.T) {
+	goOnly(t)
 	for _, c := range []struct {
 		lines []string
 		line  int
@@ -76,6 +88,7 @@ func TestAVariable(t *testing.T) {
 
 // What only a shell could make of it: the value written out, by hand
 func TestACommand(t *testing.T) {
+	goOnly(t)
 	for _, c := range []struct {
 		lines []string
 		line  int

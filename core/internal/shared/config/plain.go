@@ -4,15 +4,13 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
-	"os"
 	"regexp"
 	"strings"
 )
 
-// The config is still a shell script, which the bash beam runs (until phase 8's part A6). Go
-// reads it only when every line is one it reads exactly as bash does: blank, a comment, or one
-// plain assignment (plainLine). Anything else is bash's to read, never a guess here: shell.go has it do so, and checks a
-// change to such a file with it.
+// The settings are plain values (strict.go): every line blank, a comment, or one plain
+// assignment (plainLine) whose value uses no variable. plainLine reads the lines a shell would
+// read as Go does; what's left of the shell's reading (shell.go) goes in a change of its own.
 
 // plainName is a setting's name: BEAM_TV_living, DLNA_PORT. The bash beam's own variables with
 // small letters (want_tv) aren't ones.
@@ -100,54 +98,6 @@ func plainLine(line string) (key string, uses []string, ok bool) {
 		}
 	}
 	return key, uses, !quoted
-}
-
-// Source reads the learned file and then the config as bash does, and sets in the environment
-// what their lines set, when one uses a variable: the $NAMEs in the settings read afterwards
-// are those. False when only bash can read them (a variable that's set again after a line used
-// it, say), with nothing to go by here then.
-func Source() (bool, error) {
-	var lines []string
-	var all []string
-	set, uses := map[string]bool{}, false
-	for _, f := range []string{LearnedFile(), ConfigFile()} {
-		text, _, err := readText(f)
-		if err != nil {
-			return false, err
-		}
-		all = append(all, strings.Split(text, "\n")...)
-		for _, l := range strings.Split(text, "\n") {
-			key, vars, ok := plainLine(l)
-			if !ok {
-				return false, nil
-			}
-			for _, v := range vars {
-				_, there := os.LookupEnv(v)
-				if !set[v] && !(there && above.MatchString(v)) {
-					return false, nil
-				}
-				uses = true
-			}
-			if key != "" {
-				set[key] = true
-				lines = append(lines, l)
-			}
-		}
-	}
-	if setAgain(all) {
-		return false, nil
-	}
-	if !uses {
-		return true, nil
-	}
-	for _, l := range lines {
-		if key, value, ok := assignment([]rune(l)); ok {
-			if words, err := shellWords(value); err == nil {
-				os.Setenv(key, strings.Join(words, " "))
-			}
-		}
-	}
-	return true, nil
 }
 
 // setAgain says whether a variable that one of these plain lines uses is set by that line or a

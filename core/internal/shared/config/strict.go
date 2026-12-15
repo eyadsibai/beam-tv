@@ -1,0 +1,137 @@
+package config
+
+import (
+	"fmt"
+	"os"
+	"regexp"
+	"strings"
+)
+
+// Settings are plain values: each line of the learned file and the config is blank, a comment,
+// or NAME=value with the value written out (quoted or not). Beam reads them and never runs
+// them as shell, so a line that a shell would make something of (a $NAME, a $(command), a
+// backtick, a \ escape, a command, two settings on a line) stops every command that reads them,
+// with the file, the line and how to write it plainly.
+
+// NotPlain is a settings line that isn't a plain value: Path's line Line, and Why.
+type NotPlain struct {
+	Path string
+	Line int
+	Why  string
+}
+
+func (e NotPlain) Error() string { return fmt.Sprintf("%s:%d: %s", e.Path, e.Line, e.Why) }
+
+const (
+	notRun     = "settings are plain values, which Beam doesn't run as shell"
+	notALine   = "settings are plain NAME=value lines, comments and blank lines, which Beam doesn't run as shell; this one isn't"
+	writeItOut = notRun + ": write the value out, as %s=value"
+	writeItAs  = notRun + ": write it as %s"
+)
+
+// startsAssignment is a line that sets NAME, whatever comes after the =.
+var startsAssignment = regexp.MustCompile(`^[ \t]*(?:export[ \t]+)?([A-Za-z_][A-Za-z0-9_]*)=`)
+
+// Plain says the first line of the learned file and then the config that isn't a plain value.
+// A file that isn't there has none.
+func Plain() error {
+	values := map[string]string{} // the settings so far, for the line a variable's makes
+	for _, path := range []string{LearnedFile(), ConfigFile()} {
+		text, _, err := readText(path)
+		if err != nil || text == "" {
+			continue // (one that can't be read is Readable's to say)
+		}
+		// \r\n and \r end a line, as where the settings are read (ParseSettings)
+		text = strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n")
+		for i, l := range strings.Split(text, "\n") {
+			why := plainWhy(l, values)
+			if why != "" {
+				return NotPlain{path, i + 1, why}
+			}
+		}
+	}
+	return nil
+}
+
+// plainWhy is why the line l isn't a plain setting, "" when it is one (or blank, or a
+// comment): its value, then, is in values.
+func plainWhy(l string, values map[string]string) string {
+	key, uses, ok := plainLine(l)
+	if !ok {
+		if m := startsAssignment.FindStringSubmatch(l); m != nil && strings.ContainsAny(l, "$`") {
+			return fmt.Sprintf(writeItOut, m[1])
+		}
+		return notALine
+	}
+	if key == "" {
+		return ""
+	}
+	_, raw, _ := assignment([]rune(l))
+	known := true
+	words, err := shellWordsWith(raw, func(v string) string {
+		if value, set := values[v]; set {
+			return value
+		}
+		if value, there := os.LookupEnv(v); there && above.MatchString(v) {
+			return value
+		}
+		known = false
+		return ""
+	})
+	if err != nil || len(words) > 1 {
+		return notALine
+	}
+	value := strings.Join(words, "")
+	values[key] = value
+	if len(uses) == 0 && !escapes(raw) {
+		return ""
+	}
+	if plain, ok := plainForm(value); known && ok {
+		return fmt.Sprintf(writeItAs, key+"="+plain)
+	}
+	return fmt.Sprintf(writeItOut, key)
+}
+
+// escapes says whether a value has a \ outside single quotes: an escape, to a shell.
+func escapes(value []rune) bool {
+	quote := rune(0)
+	for _, c := range value {
+		switch {
+		case quote == '\'':
+			if c == '\'' {
+				quote = 0
+			}
+		case c == '\\':
+			return true
+		case c == '"' && quote == '"':
+			quote = 0
+		case c == '"':
+			quote = c
+		case c == '\'' && quote == 0:
+			quote = c
+		}
+	}
+	return false
+}
+
+// plainForm is value as a plain setting writes it: bare, or in double or single quotes. ok is
+// false for one no quotes can hold plainly.
+func plainForm(value string) (string, bool) {
+	bare := value != "" && value[0] != '#'
+	for i := 0; i < len(value); i++ {
+		if c := value[i]; !(isAlpha(c) || c >= '0' && c <= '9' || strings.IndexByte("_./:,@%+=-", c) >= 0) {
+			bare = false
+		}
+	}
+	switch {
+	case bare:
+		return value, true
+	case strings.ContainsAny(value, "\n\x00"):
+		return "", false
+	case !strings.ContainsAny(value, "\"$`\\"):
+		return `"` + value + `"`, true
+	case !strings.Contains(value, "'"):
+		return "'" + value + "'", true
+	}
+	return "", false
+}
