@@ -85,7 +85,7 @@ class LibraryTestCase(BeamTestCase):
         lines = {"jf": f"BEAM_LIBRARY_jf='jellyfin {self.jf.url} user=u1 server=jf-1'\n",
                  "px": f"BEAM_LIBRARY_px='plex {self.px.url} server=px-1'\n"}
         self.write("".join(lines[n] for n in which or lines))
-        self.keys.mkdir(parents=True, mode=0o700)
+        self.keys.mkdir(parents=True, mode=0o700, exist_ok=True)
         for n in which or lines:
             url = {"jf": self.jf, "px": self.px}[n].url
             (self.keys / f"{n}.token").write_text(json.dumps({"url": url, "token": token}) + "\n")
@@ -435,9 +435,9 @@ class ListAndRemove(LibraryTestCase):
 
 
 class TheConfigsOwnSettings(LibraryTestCase):
-    """What the config sets besides the library's line counts, as when bash runs it."""
+    """What the config sets besides the library's line counts, as when bash ran it: a proxy."""
 
-    runs_bash = True   # a config only a shell reads is its to read
+    runs_bash = True   # the bash beam's library.py, with BEAM_NO_CORE=1
 
     def does(self, *args, code=0, **kw):
         p = self.home.beam("library", *args, **kw)
@@ -455,35 +455,31 @@ class TheConfigsOwnSettings(LibraryTestCase):
         lines = self.conf().replace("'", '"').replace("127.0.0.1", "$MEDIA")
         self.write(config + lines)
 
-    def each_command(self):
-        listed = json.loads(self.does("list", "--json"))
-        self.assertEqual([(r["name"], r["url"], r["signed_in"]) for r in listed],
-                         [("jf", self.jf.url, True), ("px", self.px.url, True)])
-        self.assertEqual(len(json.loads(self.does("recent", "--json"))), 5)
-        found = json.loads(self.does("search", "--json", "--stdin", input=b"zanzibar\n"))
-        self.assertEqual(len(found), 7)
-        # Beam's own session ends at the address the line comes to
-        token = self.keys / "jf.token"
-        token.write_text(json.dumps(json.loads(token.read_text()) | {"session": True}))
-        self.assertIn("removed the library jf\n", self.does("remove", "jf"))
-        self.assertEqual(self.jf.paths()[-1], "/Sessions/Logout")
-        self.assertFalse(token.exists())
-
-    def test_a_variable_in_a_librarys_line(self):
-        self.by_variable("MEDIA=127.0.0.1\n")
-        self.each_command()
-        self.by_go()
-
-    def test_a_config_only_a_shell_reads(self):
-        self.by_variable("if true; then MEDIA=127.0.0.1; fi\n")
-        self.each_command()
+    def test_settings_that_arent_plain(self):
+        # Settings are plain values (part A6): a variable or shell in them stops the command
+        if harness.IMPL != "go":
+            self.skipTest("the bash beam's library.py sources the config until PR B")
+        for config, line in (("MEDIA=127.0.0.1\n", 2), ("if true; then MEDIA=127.0.0.1; fi\n", 1)):
+            with self.subTest(config=config):
+                self.by_variable(config)
+                for args in (("list",), ("recent",), ("search", "x"), ("remove", "jf")):
+                    p = self.home.beam("library", *args)
+                    self.assertEqual((p.returncode, p.stdout), (2, b""), p.stderr)
+                    self.assertRegex(p.stderr.decode(), rf"^beam: {re.escape(str(self.home.config.resolve()))}:{line}: settings are plain ")
+                self.assertTrue((self.keys / "jf.token").exists())
 
     def test_the_caches_place(self):
+        # The environment's, as it always was; a line in the settings for it is refused
         self.put("jf")
         cache = self.home.root / "elsewhere"
-        self.write(self.conf() + f"XDG_CACHE_HOME={cache}\n")
-        thumb = json.loads(self.does("recent", "--json"))[0]["thumb"]
+        thumb = json.loads(self.does("recent", "--json", env={"XDG_CACHE_HOME": str(cache)}))[0]["thumb"]
         self.assertEqual(pathlib.Path(thumb).parent, cache / "beam" / "thumbs")
+        if harness.IMPL != "go":
+            return   # the bash beam's library.py sources the config until PR B
+        self.write(self.conf() + f"XDG_CACHE_HOME={cache}\n")
+        p = self.home.beam("library", "recent")
+        self.assertEqual(p.returncode, 2, p.stderr)
+        self.assertIn(b"XDG_CACHE_HOME is the environment's, not a setting; set it there instead\n", p.stderr)
 
     def test_a_proxy(self):
         self.put("jf")

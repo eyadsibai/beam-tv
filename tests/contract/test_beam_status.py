@@ -262,27 +262,32 @@ class Sleep(LGTestCase):
         self.assertEqual(self.fire().returncode, 0)
         self.lg.wait_for(self.off, what="the TV to turn off")
 
-    def test_a_config_only_a_shell_reads(self):
-        # It's bash's to read, and the timer reads it again when it goes off
-        self.write(f'WHERE=$(echo {self.tv.host})\nBEAM_TV_living="lg $WHERE"\n{OTHERS}')
+    def test_settings_that_arent_plain(self):
+        # Never run as shell (part A6): no timer is set, and one set before they changed turns
+        # nothing off
+        plain = f'BEAM_TV_living="lg {self.tv.host}"\n{OTHERS}'
+        self.write(f'WHERE=$(echo {self.tv.host})\n{plain}')
+        why = (f"beam: {self.home.config.resolve()}:1: settings are plain values, which Beam doesn't run as shell: "
+               "write the value out, as WHERE=value\n")
+        self.fails("-t", "living", "tv", "off", "--in", "30m", code=2, err=why)
+        self.write(plain)
         self.ok("-t", "living", "tv", "off", "--in", "30m", out=re.compile("^living turns off"))
-        self.assertEqual(self.fire().returncode, 0)
-        self.lg.wait_for(self.off, what="the TV to turn off")
+        self.write(f'WHERE=$(echo {self.tv.host})\n{plain}')
+        p = self.fire()
+        self.assertEqual((p.returncode, p.stderr), (2, why.encode()))
+        self.assertFalse(self.off())
 
     def test_the_current_tv_stays_as_it_was(self):
         # What the TV's driver learns as it turns it off is this TV's, not the default one's
-        for shell in ("", "WHERE=$(echo x)\n"):
-            with self.subTest(shell=shell):
-                self.tv.reset()
-                conf = (f'{shell}BEAM_TV=bed\nBEAM_TV_bed="lg 192.0.2.77 mac=aa:bb:cc:dd:ee:01"\n'
-                        f'BEAM_TV_living="lg {self.tv.host}"\n')
-                self.write(conf)
-                self.ok("-t", "living", "tv", "off", "--in", "30m", out=re.compile("^living turns off"))
-                self.assertEqual(self.fire().returncode, 0)
-                self.lg.wait_for(self.off, what="the TV to turn off")
-                self.assertIn('BEAM_TV=bed\nBEAM_TV_bed="lg 192.0.2.77 mac=aa:bb:cc:dd:ee:01"\n', self.home.config.read_text())
-                learned = self.home.root / "state" / "beam" / "learned"
-                self.assertNotIn("BEAM_TV_bed", learned.read_text() if learned.exists() else "")
+        conf = (f'BEAM_TV=bed\nBEAM_TV_bed="lg 192.0.2.77 mac=aa:bb:cc:dd:ee:01"\n'
+                f'BEAM_TV_living="lg {self.tv.host}"\n')
+        self.write(conf)
+        self.ok("-t", "living", "tv", "off", "--in", "30m", out=re.compile("^living turns off"))
+        self.assertEqual(self.fire().returncode, 0)
+        self.lg.wait_for(self.off, what="the TV to turn off")
+        self.assertIn('BEAM_TV=bed\nBEAM_TV_bed="lg 192.0.2.77 mac=aa:bb:cc:dd:ee:01"\n', self.home.config.read_text())
+        learned = self.home.root / "state" / "beam" / "learned"
+        self.assertNotIn("BEAM_TV_bed", learned.read_text() if learned.exists() else "")
 
     def old(self, via="systemd", **more):
         """living's timer as the Python sleep.py of Beam 0.8.0 left it."""

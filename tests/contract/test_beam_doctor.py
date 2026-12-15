@@ -247,9 +247,15 @@ class Config(DoctorCase):
                   "beam tvs   (copies them over once; the old files stay)")
         self.said(checks, "config", "commands go to", OK, "living")
 
-    def test_a_config_only_a_shell_reads(self):
-        self.write(f'ADDR=$(echo {HERE})\nBEAM_TV_living="dlna {HERE}"\nBEAM_VIDEO_DIRS="$HOME/a"\nif true; then :; fi\n')
-        self.said(self.doctor(), "config", "commands go to", OK, "living")
+    def test_settings_that_arent_plain(self):
+        # Every command stops at such a line (part A6): the doctor says which, and how to write it
+        self.write(f'BEAM_TV_living="dlna {HERE}"\nBEAM_VIDEO_DIRS="$HOME/a"\nADDR=$(echo {HERE})\n')
+        home = self.home.environ()["HOME"]
+        self.said(self.doctor(), "config", "plain settings", FAIL, f"line 2 of {self.home.config} isn't a plain value",
+                  f"write it as BEAM_VIDEO_DIRS={home}/a")
+        self.write(f'BEAM_TV_living="dlna {HERE}"\nif true; then :; fi\n')
+        self.said(self.doctor(), "config", "plain settings", FAIL, f"line 2 of {self.home.config} isn't a plain value",
+                  "make it a NAME=value line, a comment or a blank line")
 
 
 class OnlyLooks(DoctorCase):

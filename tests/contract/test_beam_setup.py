@@ -439,22 +439,20 @@ class Hostile(SetupTestCase):
 
 
 class ShellConfig(SetupTestCase):
-    """A config only a shell reads: changed where that can't lose anything, or the line to add is shown."""
+    """A config that isn't plain values (part A6): setup stops before it asks or finds anything,
+    and changes nothing."""
 
-    def test_added_to(self):
-        config = 'if [ -n "$HOME" ]; then\n  BEAM_TV_box="dlna 192.0.2.40"\nfi\nBEAM_TV=box\n'
-        self.write(config)
-        self.assertEqual(self.setup(devices=[BRAVIA]).returncode, 0)
-        self.assertEqual(self.conf(), config.replace("BEAM_TV=box", "BEAM_TV=dlna") + "BEAM_TV_dlna='dlna 192.0.2.9'\n")
-
-    def test_left_alone(self):
-        config = 'BEAM_TV=box\nBEAM_TV_box="dlna 192.0.2.40"\nreturn 0\n'
-        self.write(config)
-        p = self.setup(devices=[BRAVIA])
-        self.assertEqual((p.returncode, self.conf()), (2, config), p.stderr)
-        self.assertRegex(p.stderr, rf"beam: {re.escape(str(self.home.config.resolve()))} isn't changed: [^\n]+\n"
-                                   rf"Add this to {re.escape(str(self.home.config))} yourself, then run beam setup again:\n"
-                                   r"  BEAM_TV_dlna='dlna 192\.0\.2\.9'\n\Z")
+    def test_refused(self):
+        for config, line, why in (
+                ('if [ -n "$HOME" ]; then\n  BEAM_TV_box="dlna 192.0.2.40"\nfi\nBEAM_TV=box\n', 1,
+                 "settings are plain NAME=value lines, comments and blank lines, which Beam doesn't run as shell; this one isn't"),
+                ('BEAM_TV=box\nBEAM_TV_box="dlna $(echo 192.0.2.40)"\n', 2,
+                 "settings are plain values, which Beam doesn't run as shell: write the value out, as BEAM_TV_box=value")):
+            with self.subTest(config=config):
+                self.write(config)
+                p = self.setup(devices=[BRAVIA])
+                self.assertEqual((p.returncode, p.stdout, self.conf()), (2, "", config), p.stderr)
+                self.assertEqual(p.stderr, f"beam: {self.home.config.resolve()}:{line}: {why}\n")
 
 
 class AndroidTV(SetupTestCase):

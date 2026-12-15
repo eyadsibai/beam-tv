@@ -41,7 +41,7 @@ func ran(t *testing.T, h *contract.Home) string {
 // Commands of the Go beam's that read the settings: each says the same, exit 2. (The bash
 // beam's own, cast say, still source them until PR B takes it away, with BEAM_NO_CORE=1 too.)
 var commands = [][]string{{"status"}, {"tvs"}, {"vol", "5"}, {"-t", "box", "status"}, {"use", "box"},
-	{"library", "list"}}
+	{"library", "list"}, {"logs", "--debug-on"}}
 
 // goOnly skips a refusal on the bash beam, which still sources the settings until PR B takes it
 // away (it runs only with BEAM_NO_CORE=1 then, or without beam-core).
@@ -55,8 +55,15 @@ func goOnly(t *testing.T) {
 func refused(t *testing.T, h *contract.Home, line int, why string) {
 	t.Helper()
 	conf := h.Path("config/beam/config")
+	before, err := os.ReadFile(conf)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, args := range commands {
 		h.Beam(args...).Want(2, "", "beam: "+conf+":"+strconv.Itoa(line)+": "+why+"\n")
+	}
+	if after, _ := os.ReadFile(conf); string(after) != string(before) { // beam use, logs --debug-on
+		t.Errorf("the config is now %q", after)
 	}
 	if got := ran(t, h); got != "" {
 		t.Errorf("ran %q", got)

@@ -92,6 +92,9 @@ func (b *beam) own(words []string) (code int, done bool) {
 	if err := config.Migrate(b.stderr); err != nil {
 		return b.failed(err), true
 	}
+	if err := config.Plain(); err != nil { // what was moved over from the old layout, too
+		return b.failed(err), true
+	}
 	if err := b.settingsCommand(cmd, args); err != nil {
 		var quit exitCode
 		if errors.As(err, &quit) {

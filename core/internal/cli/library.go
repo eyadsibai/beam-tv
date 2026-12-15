@@ -101,6 +101,9 @@ func (b *beam) librarySettings() error {
 	if err := config.Migrate(b.stderr); err != nil {
 		return err
 	}
+	if err := config.Plain(); err != nil { // what was moved over from the old layout, too
+		return err
+	}
 	return b.export(nil)
 }
 

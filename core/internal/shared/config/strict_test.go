@@ -27,7 +27,13 @@ func TestPlainWhy(t *testing.T) {
 		{"A=1 B=2", notALine},
 		{`[ -n "$X" ] && A=1`, notALine},
 		{"A=1; B=2", notALine},
-		{"HOME=/x", notALine},
+		{"BEAM_VIDEO_DIRS=~/films", "write it as BEAM_VIDEO_DIRS=/home/me/films"},
+		{"BEAM_VIDEO_DIRS=~", "write it as BEAM_VIDEO_DIRS=/home/me"},
+		{"BEAM_VIDEO_DIRS=~bob/films", "write the value out, as BEAM_VIDEO_DIRS=value"},
+		{"\ufeffBEAM_TV=box", aBOM},
+		{"HOME=/x", "HOME is the environment's, not a setting; set it there instead"},
+		{"export XDG_CACHE_HOME=/tmp/c", "XDG_CACHE_HOME is the environment's, not a setting; set it there instead"},
+		{"HTTP_PROXY=http://127.0.0.1:3128", ""},
 		{`A="open`, notALine},
 	} {
 		values := map[string]string{}
@@ -39,7 +45,7 @@ func TestPlainWhy(t *testing.T) {
 			}
 		}
 		want := c.why
-		if want != "" && want != notALine {
+		if want != "" && want != notALine && want != aBOM {
 			want = notRun + ": " + want
 		}
 		if why != want {

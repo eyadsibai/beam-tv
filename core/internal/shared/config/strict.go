@@ -27,6 +27,8 @@ const (
 	notALine   = "settings are plain NAME=value lines, comments and blank lines, which Beam doesn't run as shell; this one isn't"
 	writeItOut = notRun + ": write the value out, as %s=value"
 	writeItAs  = notRun + ": write it as %s"
+	theEnvs    = notRun + ": %s is the environment's, not a setting; set it there instead"
+	aBOM       = "a byte order mark starts the file, which makes its first line no setting: save it without one"
 )
 
 // startsAssignment is a line that sets NAME, whatever comes after the =.
@@ -57,8 +59,20 @@ func Plain() error {
 // comment): its value, then, is in values.
 func plainWhy(l string, values map[string]string) string {
 	key, uses, ok := plainLine(l)
+	if strings.HasPrefix(l, "\ufeff") {
+		return aBOM
+	}
 	if !ok {
-		if m := startsAssignment.FindStringSubmatch(l); m != nil && strings.ContainsAny(l, "$`") {
+		m := startsAssignment.FindStringSubmatch(l)
+		// NAME=~/x: a shell writes the home folder there, as for $HOME (~bob's isn't known)
+		if m != nil && (strings.HasPrefix(l[len(m[0]):], "~/") || l[len(m[0]):] == "~" ||
+			strings.HasPrefix(l[len(m[0]):], "~ ") || strings.HasPrefix(l[len(m[0]):], "~\t")) {
+			return plainWhy(m[0]+"$HOME"+l[len(m[0])+1:], values)
+		}
+		switch {
+		case m != nil && shellNames.MatchString(m[1]): // what a shell, or what it runs, goes by
+			return fmt.Sprintf(theEnvs, m[1])
+		case m != nil && (strings.ContainsAny(l, "$`") || strings.HasPrefix(l[len(m[0]):], "~")):
 			return fmt.Sprintf(writeItOut, m[1])
 		}
 		return notALine
