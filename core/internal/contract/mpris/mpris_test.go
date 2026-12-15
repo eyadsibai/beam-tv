@@ -73,6 +73,7 @@ type desk struct {
 	caster string // the caster stand-in's state file
 	// extraConfig is a line for the config, after the TV's
 	extraConfig string
+	expands     bool // the config's BEAM_TV is $PICK, set in the config, after another TV
 	casterProc  *contract.Process // the caster's stand-in, once it's started
 }
 
@@ -85,12 +86,14 @@ type settings struct {
 	speaker bool   // a speaker is linked to the TV
 	raise   bool   // omarchy-shell is there (CanRaise)
 	another bool   // the TV beam picks is another, a DLNA one: the TV is only living by name
+	expands bool   // the config picks the TV through a variable of its own, after another TV
 }
 
 func dlnaTV(s *settings)      { s.kind = "dlna" }
 func withSpeaker(s *settings) { s.speaker = true }
 func withRaise(s *settings)   { s.raise = true }
 func anotherTV(s *settings)   { s.another = true }
+func expanding(s *settings)   { s.expands = true }
 func showing(app string) option {
 	return func(s *settings) { s.app = app }
 }
@@ -128,6 +131,7 @@ func newDesk(t *testing.T, opts ...option) *desk {
 		speaker = " speaker=den"
 		d.extraConfig = `BEAM_SPEAKER_den="heos 127.0.0.1 port=9"`
 	}
+	d.expands = s.expands
 	if s.another {
 		d.extraConfig += "\nBEAM_TV=other\nBEAM_TV_other=\"dlna 127.0.0.2\""
 	}
@@ -201,7 +205,11 @@ func (d *desk) androidTV(app, extra string) *contract.Sim {
 	must(d.t, os.MkdirAll(d.Path("config/beam/keys"), 0o700))
 	d.File("config/beam/keys/androidtv-cert.pem", string(certPEM), 0o600)
 	d.File("config/beam/keys/androidtv-key.pem", string(keyPEM), 0o600)
-	d.Config("BEAM_TV="+tvName, fmt.Sprintf(`BEAM_TV_%s="androidtv %s api_port=%d pair_port=%d mac=%s%s"`,
+	first, pick := "", "BEAM_TV="+tvName
+	if d.expands { // read without the shell, BEAM_TV is empty: the first TV, the other one
+		first, pick = "BEAM_TV_other=\"dlna 127.0.0.2\"\nPICK="+tvName, "BEAM_TV=$PICK"
+	}
+	d.Config(first, pick, fmt.Sprintf(`BEAM_TV_%s="androidtv %s api_port=%d pair_port=%d mac=%s%s"`,
 		tvName, host, s.APIPort(), s.PairPort(), atvremote.DefaultMAC, extra), d.extraConfig)
 	return sim
 }

@@ -310,11 +310,12 @@ core_sleep() {
   BEAM_NO_CORE="" BEAM_SCRIPT="$SELF" "$CORE" beam --sleep-timer "$@"
 }
 # core_mpris [...]: beam mpris, the media keys, which are beam-core's alone (BEAM_NO_CORE=1 too).
-# It runs this beam (beam tv, beam vol) and the cast beside it
+# It runs this beam (beam tv, beam vol) and the cast beside it. A beam-core of API 14 that
+# declined the command line (beam living mpris, with a config that has $ or a backtick) takes
+# beam mpris from here, the config sourced, the TV in BEAM_TV
 core_mpris() {
   core_ready || die "beam mpris is $NO_CORE"
   core_for 14 "the media keys (beam mpris)" || die "$CORE_WHY"
-  [[ -z $core_declined ]] || die "beam mpris isn't in this beam-core ($CORE); $REBUILD_CORE"
   # as beam's last act it becomes beam-core, which writes the log's line itself
   [[ -n ${IN_SCENE:-} ]] || BEAM_NO_CORE="" BEAM_SCRIPT="$SELF" exec "$CORE" beam mpris "$@"
   BEAM_NO_CORE="" BEAM_SCRIPT="$SELF" "$CORE" beam mpris "$@"
