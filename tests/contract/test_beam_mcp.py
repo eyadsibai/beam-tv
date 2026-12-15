@@ -36,15 +36,18 @@ MODERN_META = {"io.modelcontextprotocol/protocolVersion": "2026-07-28",
                "io.modelcontextprotocol/clientInfo": {"name": "test", "version": "1"},
                "io.modelcontextprotocol/clientCapabilities": {}}
 
-# A stand-in beam: logs its argv, and answers like beam does for the read commands.
+# A stand-in beam: logs its argv, and answers like beam does for the read commands. Its environment,
+# pid and argv go in one file, whole (written beside it, then renamed over it).
 STUB_BEAM = r'''#!{python}
 import json, os, sys
 args = sys.argv[1:]
 logged = args + (["<stdin>", sys.stdin.read()] if "--stdin" in args else [])
 with open(os.environ["STUB_LOG"], "a") as f:
     f.write(json.dumps(logged) + "\n")
-with open(os.environ["STUB_LOG"] + ".env", "w") as f:
-    json.dump({**os.environ, "pid": os.getpid()}, f)
+env = os.environ["STUB_LOG"] + ".env"
+with open(f"{env}.{os.getpid()}", "w") as f:
+    json.dump({**os.environ, "pid": os.getpid(), "argv": args}, f)
+os.replace(f"{env}.{os.getpid()}", env)
 if args[:2] == ["-t", "gone"]:
     print("beam: no TV called 'gone' (known: living_room, bedroom)", file=sys.stderr)
     sys.exit(2)
@@ -190,8 +193,21 @@ class McpTestCase(BeamTestCase):
         return self.calls()[-1]
 
     def environment(self):
-        """What the stand-in was last run with, and its pid."""
+        """What the stand-in was last run with, its pid and its argv."""
         return json.loads(pathlib.Path(f"{self.log}.env").read_text())
+
+    def running(self, argv):
+        """The pid of the stand-in run with argv, once it's the last one."""
+        deadline = time.monotonic() + 20
+        while True:
+            try:
+                env = self.environment()
+                if env["argv"] == argv:
+                    return env["pid"]
+            except FileNotFoundError:
+                pass
+            self.assertLess(time.monotonic(), deadline, f"beam {' '.join(argv)} never ran")
+            time.sleep(0.05)
 
     def ok(self, name, args=None):
         r = self.c.call(name, args)
@@ -517,12 +533,8 @@ class Tools(McpTestCase):
         self.stand_in(hangs_on=["movie"])
         self.c.send({"jsonrpc": "2.0", "id": "slow", "method": "tools/call",
                      "params": {"name": "run_scene", "arguments": {"name": "movie"}}})
-        deadline = time.monotonic() + 20
-        while ["movie"] not in self.calls():
-            self.assertLess(time.monotonic(), deadline)
-            time.sleep(0.05)
+        running = self.running(["movie"])   # not the lookup of the scenes before it
         self.assertEqual(self.c.request("ping")["result"], {})
-        running = self.environment()["pid"]
         self.c.send({"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {"requestId": "slow"}})
         self.assertEqual(self.c.request("ping")["result"], {})
         with self.assertRaises(queue.Empty):
