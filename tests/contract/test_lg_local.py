@@ -126,7 +126,9 @@ sys.exit(1)
         self.fails("ytsearch", "a", err=b"lgtv: ERROR: no results for Cats the link at the link\n")
 
     def test_search_needs_yt_dlp(self):
-        self.fails("ytsearch", "cats", err=b"lgtv: YouTube search needs yt-dlp\n")
+        p = self.lgtv("ytsearch", "cats")
+        self.assertEqual((p.returncode, p.stdout), (1, b""))
+        self.assertRegex(p.stderr, rb"\Algtv: YouTube search needs yt-dlp \([^\n]+yt-dlp[^\n]*\)\n\Z")
 
     def test_search_usage(self):
         self.fails("ytsearch", err=b"lgtv: usage: beam tv ytsearch [--on-tv] <query> | --stdin\n")
@@ -209,7 +211,8 @@ class DevMode(lg.LGTestCase):
         self.fails("devmode", "frob", err=b"lgtv: usage: beam tv devmode [renew [--quiet] | status | fetch | set <token> | gui]\n")
 
     def test_gui_needs_webos_dev_manager(self):
-        self.fails("devmode", "gui", err=b"lgtv: webos-dev-manager isn't installed (run: just switch)\n")
+        self.fails("devmode", "gui", err=b"lgtv: webos-dev-manager isn't installed. Download and open the installer for your system "
+                   b"from https://github.com/webosbrew/dev-manager-desktop/releases/latest\n")
 
     def test_fetch_needs_dev_manager_devices(self):
         nova = self.home.root / ".webos" / "ose" / "novacom-devices.json"

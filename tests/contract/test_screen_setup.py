@@ -170,9 +170,10 @@ class Checks(SetupCase):
             self.addCleanup((self.home.bin / f"{name}-gone").rename, self.home.bin / name)
         p = self.home.run("beam", "screen", "setup")
         out = re.sub(r"(?m)^  ✗ sunshine: not installed  → .+$", "  SUNSHINE", p.stdout)   # (how: by this computer's Linux)
+        out = re.sub(r"(?im)^  ✗ hyprland: not installed; extend and mirror both need it  → .*hyprland.*$",
+                     "  HYPRLAND", out)
         self.assertEqual((p.returncode, p.stderr), (1, ""))
-        self.assertEqual(out, self.lines(hyprland="  ✗ hyprland: not installed; extend and mirror both need it  → install "
-                                                  "Hyprland (Omarchy has it)\n", sunshine="  SUNSHINE\n", login="", paired="")
+        self.assertEqual(out, self.lines(hyprland="  HYPRLAND\n", sunshine="  SUNSHINE\n", login="", paired="")
                          + "2 to fix; then run beam screen setup again\n")
 
     def test_sunshines_login(self):

@@ -196,8 +196,10 @@ class Words(ScreenTestCase):
     def test_no_sunshine(self):
         (self.home.bin / "sunshine").rename(self.home.bin / "not-sunshine")
         self.addCleanup((self.home.bin / "not-sunshine").rename, self.home.bin / "sunshine")
-        self.fails("on", err="tv-screen: sunshine isn't installed\n")
-        self.fails("mirror", name="beam", err="tv-screen: sunshine isn't installed\n")
+        for cmd, name in (("on", "tv-screen"), ("mirror", "beam")):
+            p = self.screen(cmd, name=name)
+            self.assertEqual((p.returncode, p.stdout), (1, ""))
+            self.assertRegex(p.stderr, r"(?i)\Atv-screen: sunshine isn't installed\. [^\n]*sunshine[^\n]*\n\Z")
 
     def test_the_reason_goes_to_beams_log(self):
         self.fails("dance", name="beam", err="tv-screen: unknown command 'dance' (see: tv-screen --help)\n")

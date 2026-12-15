@@ -131,7 +131,11 @@ class DoctorCase(BeamTestCase):
     def said(self, checks, group, title, status, detail="", fix=""):
         c = checks.get((group, title))
         self.assertIsNotNone(c, f"no {group} / {title} in {sorted(checks)}")
-        self.assertEqual((c["status"], c["detail"], c["fix"]), (status, detail, fix))
+        self.assertEqual((c["status"], c["detail"]), (status, detail))
+        if isinstance(fix, re.Pattern):
+            self.assertRegex(c["fix"], fix)
+        else:
+            self.assertEqual(c["fix"], fix)
 
 
 class Text(DoctorCase):
@@ -146,7 +150,9 @@ class Text(DoctorCase):
             screen = ["screen:", "  - wireless screen: needs Linux"]
             if LINUX:
                 casting.append("  ✓ firewall: ufw isn't running, so nothing is blocked")
-                screen = ["screen:", "  - wireless screen: Sunshine isn't installed (only needed for beam screen)"]
+                fix = self.doctor()[("screen", "wireless screen")]["fix"]
+                self.assertRegex(fix, r"(?i)sunshine")
+                screen = ["screen:", "  - wireless screen: Sunshine isn't installed (only needed for beam screen)  → " + fix]
             self.ok("doctor", out="\n".join([
                 "config:", "  ✓ config: 2 TVs, 1 speaker", "  ✓ commands go to: bedroom",
                 "tools:", f"  ✓ {PYTHON}", "  ✓ jq", "  ✓ ffmpeg", "  ✓ yt-dlp", "  ✓ beam-core",
@@ -276,11 +282,12 @@ class Tools(DoctorCase):
         for tool in ("ffmpeg", "yt-dlp"):
             (self.home.bin / tool).unlink()
         checks = self.doctor()
-        self.said(checks, "tools", "ffmpeg", WARN, "not installed; casting needs it", "install ffmpeg")
-        self.said(checks, "tools", "yt-dlp", WARN, "not installed; casting web links and YouTube search need it", "install yt-dlp")
+        self.said(checks, "tools", "ffmpeg", WARN, "not installed; casting needs it", re.compile(r"\bffmpeg\b"))
+        self.said(checks, "tools", "yt-dlp", WARN, "not installed; casting web links and YouTube search need it", re.compile(r"\byt-dlp\b"))
         (self.home.bin / "jq").unlink()
         c = self.doctor()[("tools", "jq")]
-        self.assertEqual((c["status"], c["fix"]), (FAIL, "install jq"))
+        self.assertEqual(c["status"], FAIL)
+        self.assertRegex(c["fix"], r"\bjq\b")
         self.assertTrue(c["detail"].startswith("not installed; "), c)
 
     def test_a_beam_core_from_another_beam(self):
@@ -369,7 +376,7 @@ class Devices(DoctorCase):
         (self.home.bin / "adb").unlink()
         self.said(self.doctor(), "tv droid", "network debugging", WARN, "adb=1 is set but adb isn't installed, so shot, peek, "
                   "the installed apps and what's playing don't work",
-                  "install adb: android-tools (Arch, Nix), android-platform-tools (Homebrew), adb (Debian, Ubuntu)")
+                  re.compile(r"android-(?:platform-)?tools|install adb"))
 
     @unittest.skipUnless(LINUX, "HDMI-CEC needs Linux")
     def test_hdmi_cec(self):
@@ -382,7 +389,7 @@ class Devices(DoctorCase):
         self.said(checks, "tv rpi", "adapter", SKIP, "RPI: checked when it's used")
         (self.home.bin / "cec-client").unlink()
         self.said(self.doctor(), "tv desk", "cec-client", FAIL, "not installed; HDMI-CEC needs it",
-                  "install libcec (Arch: pacman -S libcec; Debian, Ubuntu: apt install cec-utils)")
+                  re.compile(r"libcec|cec-utils"))
 
     @unittest.skipUnless(LINUX, "a full queue drops what comes next on Linux")
     def test_tvs_that_never_answer_cost_one_wait(self):
@@ -457,7 +464,8 @@ class Screen(DoctorCase):
                   "beam screen setup   (checks Moonlight and the pairing, and pairs)")
         self.assertNotIn(("screen", "developer mode on tv"), checks)
         (self.home.bin / "hyprctl").unlink()
-        self.said(self.doctor(), "screen", "hyprland", WARN, "not installed, so beam screen extend and mirror won't work")
+        self.said(self.doctor(), "screen", "hyprland", WARN, "not installed, so beam screen extend and mirror won't work",
+                  re.compile(r"(?i)hyprland"))
 
     def test_developer_mode(self):
         title = "developer mode on tv"

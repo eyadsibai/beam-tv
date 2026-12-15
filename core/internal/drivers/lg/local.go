@@ -17,6 +17,7 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/device"
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/installhint"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/pair"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/urlopen"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/wol"
@@ -290,7 +291,7 @@ func (d *Driver) DevMode(ctx context.Context, args []string, out io.Writer) erro
 			}
 		}
 		if exe == "" {
-			return errors.New("webos-dev-manager isn't installed (run: just switch)")
+			return errors.New("webos-dev-manager isn't installed. " + installhint.WebOSDevManager.Hint())
 		}
 		cmd := exec.Command(exe)
 		cmd.Env = append(os.Environ(), "WEBKIT_DISABLE_DMABUF_RENDERER=1")

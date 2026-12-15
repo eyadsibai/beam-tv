@@ -1171,13 +1171,12 @@ class Adb(AdbMixin, BeamTestCase):
     def test_status_without_adb_installed(self):
         self.with_adb()
         (self.home.bin / "adb").unlink()
-        self.fails("tv", "adb", "status", out=f"adb:      not installed: It comes with Android's platform-tools: sudo "
-                   f"pacman -S android-tools (Arch), brew install android-platform-tools (Mac), nix profile install "
-                   f"nixpkgs#android-tools, or sudo apt install adb (Debian, Ubuntu)\nset up:   yes, {self.serial}\n"
-                   .encode(), err=b"")
-        self.fails("tv", "shot", err=err("adb isn't installed. It comes with Android's platform-tools: sudo pacman -S "
-                                         "android-tools (Arch), brew install android-platform-tools (Mac), nix profile "
-                                         "install nixpkgs#android-tools, or sudo apt install adb (Debian, Ubuntu)"))
+        hint = rb"[^\n]*(?:android-tools|android-platform-tools|install adb)[^\n]*"
+        self.fails("tv", "adb", "status", out=re.compile(
+            rb"\Aadb:      not installed: It comes with Android's platform-tools: " + hint
+            + rb"\nset up:   yes, " + re.escape(self.serial.encode()) + rb"\n\Z"), err=b"")
+        self.fails("tv", "shot", err=re.compile(
+            rb"\Aandroidtv: adb isn't installed\. It comes with Android's platform-tools: " + hint + rb"\n\Z"))
 
     def test_connect(self):
         self.ok("tv", "adb", "connect", out=f"network debugging is set up ({self.serial}). Now: beam -t living tv "
@@ -1250,7 +1249,8 @@ class Adb(AdbMixin, BeamTestCase):
                            (("tv", "seek", "10"), "seek"), (("tv", "close", "netflix"), "close")):
             with self.subTest(args=args):
                 if args == ("tv", "peek"):   # the home's PATH has no mpv, which peek asks for first
-                    self.fails(*args, err=err("peek needs mpv to show the TV's screen (install mpv)"))
+                    self.fails(*args, err=re.compile(
+                        rb"\Aandroidtv: peek needs mpv to show the TV's screen \([^\n]+mpv[^\n]*\)\n\Z"))
                     continue
                 self.fails(*args, err=needs_adb(what))
         self.assertAdb([])

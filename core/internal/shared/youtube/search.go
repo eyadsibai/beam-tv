@@ -18,6 +18,7 @@ import (
 
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/installhint"
 )
 
 // linkRe is tvcommon.LINK_RE, matched whole: what the remotes take for a pasted link.
@@ -39,6 +40,10 @@ var ErrNotJSON = errors.New("yt-dlp's answer isn't JSON")
 // (tvcommon.redact_links).
 var anyLinkRe = regexp.MustCompile(`(?i)\b[a-z][a-z0-9+.-]*://\S+`)
 
+func missingSearchTool() error {
+	return fmt.Errorf("YouTube search needs yt-dlp (%s)", installhint.YTDLP.Hint())
+}
+
 // Search searches YouTube with yt-dlp and writes one JSON line per video (id, title,
 // channel, duration, live, views) to out, n at most: tvcommon.print_youtube_search. The
 // search goes to yt-dlp on stdin as a quoted word of an options file, never on its
@@ -51,7 +56,7 @@ func Search(query string, n int, out io.Writer) error {
 	}
 	path, err := exec.LookPath("yt-dlp")
 	if err != nil {
-		return errors.New("YouTube search needs yt-dlp")
+		return missingSearchTool()
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
@@ -79,7 +84,7 @@ func Search(query string, n int, out io.Writer) error {
 	}
 	var ee *exec.ExitError
 	if err != nil && !errors.As(err, &ee) {
-		return errors.New("YouTube search needs yt-dlp")
+		return missingSearchTool()
 	}
 	if err != nil {
 		lines := py.SplitLines(py.Strip(py.DecodeIgnore([]byte(stderr.String()))))

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/installhint"
 )
 
 const rebuildCore = "./install.sh in Beam's checkout (it needs Go), or update Beam's package"
@@ -26,16 +27,16 @@ const needPython = "casting, a casting-only TV's commands, scenes, beam apps " +
 
 func (d *Doctor) checkTools(ctx context.Context, r *Report) {
 	d.checkPython(ctx, r)
-	tool := func(name, why string, without Status) {
+	tool := func(name, why string, without Status, install installhint.Commands) {
 		if d.which(name) {
 			r.add("tools", OK, name, "", "")
 		} else {
-			r.add("tools", without, name, "not installed; "+why, "install "+name)
+			r.add("tools", without, name, "not installed; "+why, install.Hint())
 		}
 	}
-	tool("jq", "scenes, beam menu and the status of a casting-only TV need it", Fail)
-	tool("ffmpeg", "casting needs it", Warn)
-	tool("yt-dlp", "casting web links and YouTube search need it", Warn)
+	tool("jq", "scenes, beam menu and the status of a casting-only TV need it", Fail, installhint.JQ)
+	tool("ffmpeg", "casting needs it", Warn, installhint.FFmpeg)
+	tool("yt-dlp", "casting web links and YouTube search need it", Warn, installhint.YTDLP)
 }
 
 var versionOf = regexp.MustCompile(`^([0-9]+)\.([0-9]+)$`)
@@ -43,7 +44,7 @@ var versionOf = regexp.MustCompile(`^([0-9]+)\.([0-9]+)$`)
 func (d *Doctor) checkPython(ctx context.Context, r *Report) {
 	const fix = "install a newer python3"
 	if !d.which(d.Python) {
-		r.add("tools", Fail, "python", "not installed; "+needPython, "install python3, 3.11 or newer")
+		r.add("tools", Fail, "python", "not installed; "+needPython, installhint.Python.Hint()+" (3.11 or newer)")
 		return
 	}
 	const ask = "import sys; print('%d.%d' % sys.version_info[:2])"
@@ -162,7 +163,7 @@ func (d *Doctor) checkCEC(r *Report, group, host string) {
 		r.add(group, OK, "cec-client", "", "")
 	} else {
 		r.add(group, Fail, "cec-client", "not installed; HDMI-CEC needs it",
-			"install libcec (Arch: pacman -S libcec; Debian, Ubuntu: apt install cec-utils)")
+			installhint.CEC.Hint())
 	}
 	const plug = "plug the adapter in (or the HDMI cable, for a graphics card with CEC); beam adapters lists them"
 	paths := []string{host}
@@ -215,14 +216,14 @@ func (d *Doctor) checkScreen(ctx context.Context, r *Report, tvs []*config.Dict)
 		skip("needs an LG or Android TV")
 		return
 	case !d.which("sunshine"):
-		skip("Sunshine isn't installed (only needed for beam screen)")
+		r.add("screen", Skip, "wireless screen", "Sunshine isn't installed (only needed for beam screen)", installhint.Sunshine.Hint())
 		return
 	}
 	r.add("screen", OK, "sunshine", "", "")
 	if d.which("hyprctl") {
 		r.add("screen", OK, "hyprland", "installed, so extend and mirror both work", "")
 	} else {
-		r.add("screen", Warn, "hyprland", "not installed, so beam screen extend and mirror won't work", "")
+		r.add("screen", Warn, "hyprland", "not installed, so beam screen extend and mirror won't work", installhint.Hyprland.Hint())
 	}
 	for _, tv := range tvs {
 		if tv.Value("kind") == "lg" {
