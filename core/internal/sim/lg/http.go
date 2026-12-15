@@ -20,7 +20,8 @@ import (
 // ----- DIAL: how a phone's cast button starts the YouTube app -----
 
 // dial is a handler for YouTube, the one app DIAL knows, when it answers at all: "standby_dial",
-// "dial_garbled" and "dial_errors" are what it does instead. h runs with s.mu held.
+// "dial_garbled" and "dial_errors" are what it does instead, and a request that waited while
+// the TV went off is reset. h runs with s.mu held.
 func (s *Sim) dial(h func(http.ResponseWriter)) func(http.ResponseWriter, *http.Request, string) {
 	return func(w http.ResponseWriter, r *http.Request, app string) {
 		if app != "YouTube" {
@@ -32,7 +33,7 @@ func (s *Sim) dial(h func(http.ResponseWriter)) func(http.ResponseWriter, *http.
 		defer s.mu.Unlock()
 		dial := &s.st.DIAL
 		switch {
-		case s.st.Power == activeStandby && !dial.Standby:
+		case s.st.Power == off, s.st.Power == activeStandby && !dial.Standby:
 			s.abort(w)
 		case dial.Garbled > 0:
 			dial.Garbled--

@@ -506,3 +506,40 @@ func within(t *testing.T, d time.Duration) context.Context {
 	t.Cleanup(cancel)
 	return ctx
 }
+
+// A DIAL request that waited for the TV while it went off isn't answered: it's reset, as one
+// that came in standby with no DIAL is.
+func TestDIAL_OffMeanwhile(t *testing.T) {
+	simtest.Turn(t)
+	s := tvOn(t)
+	var srv simkit.Server
+	defer srv.Close()
+	l, err := simkit.Listen(s.Host(), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waiting := make(chan struct{})
+	srv.Serve(l, nil, simkit.Routes{{Methods: "GET", Path: "/apps/{name}", Handle: func(w http.ResponseWriter, r *http.Request, app string) {
+		close(waiting) // and then waits for s.mu, which the test holds
+		s.dial(s.dialApp)(w, r, app)
+	}}})
+	c, err := net.Dial("tcp", l.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	s.mu.Lock()
+	io.WriteString(c, "GET /apps/YouTube HTTP/1.1\r\nHost: tv\r\n\r\n")
+	select {
+	case <-waiting:
+	case <-time.After(10 * time.Second):
+		s.mu.Unlock()
+		t.Fatal("the request never came")
+	}
+	s.turnOff()
+	s.mu.Unlock()
+	c.SetReadDeadline(time.Now().Add(5 * time.Second))
+	if b, err := io.ReadAll(c); !errors.Is(err, syscall.ECONNRESET) || len(b) > 0 {
+		t.Errorf("answered %q, %v; want a reset", b, err)
+	}
+}
