@@ -259,7 +259,7 @@ func TestBus(t *testing.T) {
 	if want := []any{"hi", map[any]any{"n": Variant{"x", int64(3)}}}; err != nil || !reflect.DeepEqual(body, want) {
 		t.Errorf("Echo: %#v, %v", body, err)
 	}
-	if body, err := client.Call(ctx, "x.Server", "/x", "x.I", "Ask", ""); err != nil || body[0] != server.Name() {
+	if body, err := client.Call(ctx, "x.Server", "/x", "x.I", "Ask", ""); err != nil || !reflect.DeepEqual(body, []any{server.Name()}) {
 		t.Errorf("Ask: %#v, %v", body, err)
 	}
 	_, err = client.Call(ctx, "x.Server", "/x", "x.I", "Nope", "")
