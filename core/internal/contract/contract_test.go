@@ -92,7 +92,7 @@ func TestARunGetsNothingOfYours(t *testing.T) {
 	h := New(t)
 	r := h.Script("env; command -v systemctl hyprctl adb curl cec-client pkill; exit 0").Wait()
 	want := []string{"BEAM_NO_DISCOVERY=1", "DBUS_SESSION_BUS_ADDRESS=unix:path=" + h.Dir + "/run/bus",
-		"DBUS_SYSTEM_BUS_ADDRESS=unix:path=" + h.Dir + "/run/bus", "HOME=" + h.Dir, "HTTPS_PROXY=" + deadProxy,
+		"DBUS_SYSTEM_BUS_ADDRESS=unix:path=" + h.Dir + "/run/bus", "GORACE=atexit_sleep_ms=0", "HOME=" + h.Dir, "HTTPS_PROXY=" + deadProxy,
 		"HTTP_PROXY=" + deadProxy, "LANG=C.UTF-8", "PATH=" + h.Dir + "/bin", "PYTHONDONTWRITEBYTECODE=1",
 		"TMPDIR=" + h.Dir + "/tmp", "XDG_CACHE_HOME=" + h.Dir + "/cache", "XDG_CONFIG_HOME=" + h.Dir + "/config",
 		"XDG_DATA_HOME=" + h.Dir + "/share", "XDG_RUNTIME_DIR=" + h.Dir + "/run", "XDG_STATE_HOME=" + h.Dir + "/state",
@@ -389,6 +389,12 @@ func TestSafeSetting(t *testing.T) {
 		"BEAM_TV_KIND=lg": true, "LGTV_HOST=": true, "BEAM_SPEAKER_den=heos 127.0.0.9": true, "CEC_STUB_VERSION=6.0.2": true,
 		"BEAM_TV_den=lg tv": false, "BEAM_SPEAKER_den=heos speaker": false, "BEAM_SONOS_den=arc": false, "BEAM_TV_HOST=tv": false,
 		"SONOS_HOST=arc": false, "BEAM_TV_den=cec tv": false,
+		// A TV's MAC may come from a setting before it: the host is still the line's own
+		"BEAM_TV_den=lg 127.0.0.2 mac=$TV_MAC": true, "BEAM_TV_den=lg 127.0.0.2 mac=${TV_MAC}": true,
+		"BEAM_TV_den=lg $TV_HOST mac=$TV_MAC": false, "BEAM_TV_den=lg 127.0.0.2 mac=$TV_MAC$X": false,
+		"BEAM_TV_den=lg 127.0.0.2 name=$N": false, "BEAM_TV_den=lg 127.0.0.2 mac=`m`": false,
+		"BEAM_TV_den=lg 127.0.0.2 mac=$(m)": false, "BEAM_SPEAKER_den=heos 127.0.0.9 mac=$M": false,
+		"BEAM_TV_den=lg 127.0.0.2xmac=$M": false,
 	} {
 		name, value, _ := strings.Cut(setting, "=")
 		if err := safeSetting(name, value); (err == nil) != ok {
@@ -458,6 +464,29 @@ func TestInstallAndStub(t *testing.T) {
 	h.Install("stand-in")
 	h.Stub("say", `echo "$@"; echo no >&2; exit 3`)
 	h.Script("stand-in; say a b").Wait().Want(3, "the stand-in\na b\n", "no\n")
+}
+
+// A stand-in ends at once, even in a test binary built with -race, whose runs would each
+// wait a second as they end (GORACE's atexit_sleep_ms): ten adb calls, ten seconds.
+func TestInstall_StandInsEndAtOnce(t *testing.T) {
+	t.Parallel()
+	h := New(t)
+	h.Install("stand-in")
+	start := time.Now()
+	h.Script("for i in 1 2 3 4 5; do stand-in; done").Wait().Want(0, strings.Repeat("the stand-in\n", 5), "")
+	if took := time.Since(start); took > 2500*time.Millisecond {
+		t.Errorf("five runs of a stand-in took %v", took)
+	}
+}
+
+// A home leaves room for a Unix socket in a folder in its TMPDIR, as beam peek's mpv has one:
+// 104 bytes at most on macOS, whose own temporary folder is long.
+func TestNew_RoomForASocket(t *testing.T) {
+	t.Parallel()
+	h := New(t)
+	if p := h.Path("tmp", "lgtv-peek-1234567890", "mpv.sock"); len(p) >= 104 {
+		t.Errorf("a socket in a folder in TMPDIR would be %d bytes: %s", len(p), p)
+	}
 }
 
 // A check that should fail the test does.

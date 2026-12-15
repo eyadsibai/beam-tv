@@ -21,8 +21,8 @@
 // Anything else (another kind of TV, a command that isn't here yet, settings it
 // can't read) goes back to the bash beam unchanged: Go hands over with BEAM_CORE_DECLINED=1 set,
 // and the bash beam never hands it to Go again. What Go does, it prints exactly as the
-// bash beam prints it, held to that by the contract tests (tests/contract/test_beam_lg.py,
-// test_beam_speakers.py, test_beam_chromecast.py, ...), which run both.
+// bash beam prints it, held to that by the contract tests (core/internal/contract/lg,
+// tests/contract/test_beam_speakers.py, test_beam_chromecast.py, ...), which run both.
 package cli
 
 import (
