@@ -502,6 +502,28 @@ func TestWhatTheRelayAnswers(t *testing.T) {
 	}
 }
 
+// A playlist at an address that doesn't say so, asked for from further in by a Range the server
+// ignores: what comes is the whole of it, and it's rewritten as any other. A part from further in
+// isn't (TestWhatTheRelayAnswers' "a part").
+func TestAWholePlaylistForAPart(t *testing.T) {
+	const at = "https://m.example/live"
+	for _, c := range []struct {
+		page      func(*http.Request) *http.Response
+		code      int
+		rewritten bool
+	}{
+		{answer(200, "#EXTM3U\nseg.ts\n"), 200, true},
+		{answer(206, "#EXTM3U\nseg.ts\n", "Content-Range", "bytes 5-19/40"), 206, false},
+	} {
+		onWeb(t, map[string]func(*http.Request) *http.Response{at: c.page})
+		path, get, _ := relaying(t, Media{URL: at}, "")
+		got := get("GET", path, "Range", "bytes=5-")
+		if got.Code != c.code || strings.Contains(got.Body.String(), "/relay/") != c.rewritten {
+			t.Errorf("%d: %d %q", c.code, got.Code, got.Body.String())
+		}
+	}
+}
+
 // A server that can't be reached, or hangs up in the middle of a playlist: never half of one.
 func TestAServerThatFails(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

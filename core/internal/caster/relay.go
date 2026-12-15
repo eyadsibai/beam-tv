@@ -454,8 +454,8 @@ func (r *relay) serve(w http.ResponseWriter, req *http.Request, name string, hel
 			is = aManifest
 		} else if isPlaylist(resp.Header.Get("Content-Type"), from) {
 			is = max(is, aPlaylist)
-		} else if is == aPlaylist && want != "" && !strings.HasPrefix(want, "bytes=0-") {
-			is = aFile // a piece of something, from further in
+		} else if is == aPlaylist && resp.StatusCode == http.StatusPartialContent && want != "" && !strings.HasPrefix(want, "bytes=0-") {
+			is = aFile // a piece of something, from further in: not a whole one that ignored the Range
 		}
 		return nil
 	}
