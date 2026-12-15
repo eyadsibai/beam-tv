@@ -243,6 +243,9 @@ func safeSetting(name, value string) error {
 	if value == "" || !namesHost(name) {
 		return nil
 	}
+	if strings.HasPrefix(name, config.TVPrefix) { // its MAC from a setting before it: the host is still its own
+		value = macFromSetting.ReplaceAllString(value, "${1}mac=${2}")
+	}
 	if strings.ContainsAny(value, "$`") {
 		return fmt.Errorf("%s isn't a loopback address: the shell would change it", value)
 	}
@@ -294,6 +297,10 @@ func safeSetting(name, value string) error {
 	}
 	return nil
 }
+
+// macFromSetting is a TV line's mac=$NAME or mac=${NAME}, a word of its own: all the shell
+// may change in a TV's line here.
+var macFromSetting = regexp.MustCompile(`(^|\s)mac=\$(?:[A-Za-z_]\w*|\{[A-Za-z_]\w*\})(\s|$)`)
 
 // safeURL is safeHost for a URL's host. A proxy may be written without http://.
 func safeURL(text string) error {
