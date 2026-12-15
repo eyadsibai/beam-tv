@@ -308,13 +308,13 @@ class Menu(BeamTestCase):
 
 
 class HandedBack(RunsTestCase):
-    """Until beam-core has them, the bash beam does these, beam-core beside it or not."""
+    """Until beam-core has them, the bash beam does these, beam-core beside it or not. (Scenes,
+    beam scenes and a word that's neither are beam-core's: core/internal/contract/scenes.)"""
 
     hands_back = True
 
     def test_the_bash_beam_does_them(self):
-        self.scene("movie", "cast pause\n-t kitchen cast next\n")
-        for args in (("scenes",), ("movie",), ("pleh",), ("cast", "pause"), ("seek", "10"), ("gui",)):
+        for args in (("cast", "pause"), ("seek", "10"), ("gui",)):
             with self.subTest(args=args):
                 self.same_both_ways(*args)
 
