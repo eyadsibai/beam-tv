@@ -266,12 +266,12 @@ func (v *Sent) Back() {
 // Done says whether a conversion has been sent to its end.
 func (v *Sent) Done() bool { return v.done.Load() }
 
-// Failed says whether ffmpeg gave up on it the last time.
-func (v *Sent) Failed() bool {
+// Failed says whether ffmpeg gave up on it the last time: for a shared one, the ffmpeg that the
+// TV at those addresses read.
+func (v *Sent) Failed(tv ...string) bool {
 	if v.Shared != nil {
-		if brokeOff, _ := v.Shared.end(nil); brokeOff {
-			return true
-		}
+		brokeOff, _ := v.Shared.end(tv)
+		return brokeOff
 	}
 	return v.failed.Load()
 }
@@ -650,7 +650,11 @@ func (v *Sent) serveStream(w http.ResponseWriter, r *http.Request, from string, 
 	}
 	wrote, err := v.Convert.run(ctx, v.server.ffmpegEnv(v.Convert), to, at, log)
 	var failed *exec.ExitError
-	v.failed.Store(errors.As(err, &failed))
+	if v.Shared != nil {
+		v.Shared.endsAlone(from, errors.As(err, &failed)) // that TV's, and no other's
+	} else {
+		v.failed.Store(errors.As(err, &failed))
+	}
 	if v.server.Debug {
 		how := "ffmpeg ended"
 		if errors.Is(err, errHungUp) {

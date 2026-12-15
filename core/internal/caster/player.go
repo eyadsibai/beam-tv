@@ -888,12 +888,12 @@ func (p *queuePlayer) over(l looked) {
 	if p.tv.cast() { // a Cast device does, but for its YouTube app, which may not
 		ended = l.why == "FINISHED" || l.why == "" && p.mode == "app" && nearEnd && !l.taken
 	}
-	if ended {
+	why := p.refused() // a refusal near the end isn't the end either, as in a broadcast
+	if ended && why == nil {
 		p.finished()
 		return
 	}
 	p.savePosition()
-	why := p.refused()
 	p.takeBack()
 	if why != nil {
 		p.fail(why)

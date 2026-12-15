@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -57,6 +59,9 @@ func TestMain(m *testing.M) {
 			s.tick, s.lookEvery = 50*time.Millisecond, 100*time.Millisecond
 			return &pretend{state: "idle", via: "dlna", index: -1}
 		}))
+	}
+	if os.Getenv("BEAM_TEST_PROXIED") == "" { // TestAProxyFromTheEnvironment's, which has one
+		proxyOf = func(*http.Request) (*url.URL, error) { return nil, nil } // not the developer's
 	}
 	os.Exit(offTheNetwork(m.Run))
 }

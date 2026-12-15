@@ -502,6 +502,28 @@ func TestWhatTheRelayAnswers(t *testing.T) {
 	}
 }
 
+// A playlist at an address that doesn't say so, asked for from further in by a Range the server
+// ignores: what comes is the whole of it, and it's rewritten as any other. A part from further in
+// isn't (TestWhatTheRelayAnswers' "a part").
+func TestAWholePlaylistForAPart(t *testing.T) {
+	const at = "https://m.example/live"
+	for _, c := range []struct {
+		page      func(*http.Request) *http.Response
+		code      int
+		rewritten bool
+	}{
+		{answer(200, "#EXTM3U\nseg.ts\n"), 200, true},
+		{answer(206, "#EXTM3U\nseg.ts\n", "Content-Range", "bytes 5-19/40"), 206, false},
+	} {
+		onWeb(t, map[string]func(*http.Request) *http.Response{at: c.page})
+		path, get, _ := relaying(t, Media{URL: at}, "")
+		got := get("GET", path, "Range", "bytes=5-")
+		if got.Code != c.code || strings.Contains(got.Body.String(), "/relay/") != c.rewritten {
+			t.Errorf("%d: %d %q", c.code, got.Code, got.Body.String())
+		}
+	}
+}
+
 // A server that can't be reached, or hangs up in the middle of a playlist: never half of one.
 func TestAServerThatFails(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -551,6 +573,42 @@ func TestAPlaylistRewritten(t *testing.T) {
 		"3": "https://other.example/b.toolongextension", "9": ""} {
 		if got, _ := r.lookup(n); got != url {
 			t.Errorf("%s is %q, want %q", n, got, url)
+		}
+	}
+}
+
+// Two playlists name the same address, one the page's own and one not: each gets an address of
+// its own on the relay, with what its playlist could vouch for, and neither changes the other's,
+// in either order.
+func TestTheSameAddressFromTwoPlaylists(t *testing.T) {
+	const seg = "https://m.example/seg.ts"
+	for _, ownFirst := range []bool{true, false} {
+		r := newRelay("KEY", Media{URL: "https://m.example/v.m3u8"}, nil, 5)
+		named := map[bool]string{}
+		for _, own := range []bool{ownFirst, !ownFirst} {
+			got, err := r.rewrite("#EXTM3U\n"+seg+"\n", "https://m.example/v.m3u8", own)
+			if err != nil {
+				t.Fatal(err)
+			}
+			named[own] = strings.TrimSuffix(strings.TrimPrefix(strings.SplitN(got, "\n", 3)[1], "http://127.0.0.1:5/relay/KEY/"), ".ts")
+		}
+		if named[true] == named[false] {
+			t.Errorf("own first %v: one address for both, %s", ownFirst, named[true])
+		}
+		for _, own := range []bool{true, false} {
+			if u, mine := r.lookup(named[own]); u != seg || mine != own {
+				t.Errorf("own first %v: the %v playlist's %s is %s, own %v", ownFirst, own, named[own], u, mine)
+			}
+		}
+		// named again by each: the same addresses, as they were
+		for _, own := range []bool{false, true} {
+			got, _ := r.rewrite("#EXTM3U\n"+seg+"\n", "https://m.example/v.m3u8", own)
+			if !strings.Contains(got, "/KEY/"+named[own]+".ts") {
+				t.Errorf("own first %v: named again by the %v one: %s", ownFirst, own, got)
+			}
+		}
+		if _, mine := r.lookup(named[false]); mine {
+			t.Errorf("own first %v: the other playlist's address came to be the page's own", ownFirst)
 		}
 	}
 }

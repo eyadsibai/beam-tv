@@ -378,6 +378,47 @@ func TestWhichAddressIsToldOf(t *testing.T) {
 	}
 }
 
+// A home server's link-local address is its own on its own network only: the same number on
+// another of this computer's networks may be another device.
+func TestTheHomeServersZone(t *testing.T) {
+	s := &step{home: netip.MustParseAddr("fe80::5%eth0")}
+	ctx := context.WithValue(context.Background(), stepKey{}, s)
+	for a, ok := range map[string]bool{"[fe80::5%eth0]:8096": true, "[fe80::5%eth1]:8096": false, "[fe80::5]:8096": false, "[fe80::6%eth0]:8096": false} {
+		if got := guard(ctx, "tcp", a, nil) == nil; got != ok {
+			t.Errorf("%s: let through %v", a, got)
+		}
+	}
+	// what visit keeps: the address with its zone
+	h := hosting(t, "::1", "0", nil)
+	if p := visit(context.Background(), h.url); p.home != netip.MustParseAddr("::1") {
+		t.Errorf("visit kept %v", p.home)
+	}
+}
+
+// Both of a dial's attempts (IPv4 and IPv6 at once) may be refused together: one that an app made
+// up is told of, however they meet.
+func TestWhichAddressIsToldOfAtOnce(t *testing.T) {
+	for range 2000 {
+		s := &step{}
+		ctx := context.WithValue(context.Background(), stepKey{}, s)
+		var wg sync.WaitGroup
+		start := make(chan struct{})
+		for _, a := range []string{"192.168.1.1:80", "[fc00::7]:80"} {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				<-start
+				guard(ctx, "tcp", a, nil)
+			}()
+		}
+		close(start)
+		wg.Wait()
+		if got := s.kept.Load(); got == nil || !isMadeUp(got.Addr()) {
+			t.Fatalf("%v", got)
+		}
+	}
+}
+
 // A request that nobody judged goes nowhere.
 func TestNoRequestWithoutAStep(t *testing.T) {
 	h := hosting(t, "127.0.0.1", "0", nil)
@@ -687,6 +728,20 @@ func TestAProxyFromTheEnvironment(t *testing.T) {
 	want := []string{"http://media.example/v.m3u8", "http://cdn.example/1.ts", "http://xn--bcher-kva.example:81/6.ts", "http://media.example/8.ts", "http://192.168.1.5:8096/v"}
 	if !slices.Equal(asked, want) {
 		t.Errorf("the proxy was asked for %q, want %q", asked, want)
+	}
+}
+
+// The developer's own proxy has no part in the tests: names that only they answer go nowhere
+// through it. In a process of its own, as Go reads the environment once.
+func TestNotTheDevelopersProxy(t *testing.T) {
+	if os.Getenv("BEAM_TEST_PROXIED") != "" {
+		t.Skip("in TestAProxyFromTheEnvironment's process")
+	}
+	cmd := exec.Command(os.Args[0], "-test.run=^(TestWhereALinkIs|TestANameThatChanges|TestWhyItIsKept)$", "-test.count=1")
+	nowhere := "http://127.0.0.1:9"
+	cmd.Env = append(os.Environ(), "http_proxy="+nowhere, "HTTP_PROXY="+nowhere, "https_proxy="+nowhere, "HTTPS_PROXY="+nowhere, "no_proxy=", "NO_PROXY=")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
 	}
 }
 
@@ -1374,6 +1429,19 @@ func TestALinkRefusedWhileItPlays(t *testing.T) {
 			k.is("stopped", "Stopped on the TV")
 		}
 	}
+
+	// Near the end too: a refusal isn't taken for the end of the video
+	k, tv = began(t)
+	k.begins(tv)
+	tv.at, tv.length = 580, 600
+	k.after(time.Second)
+	if k.at < 570 {
+		t.Fatal("not near the end:", k.at)
+	}
+	k.server.relays[0].refuse(why)
+	k.attempt.sent.failed.Store(true)
+	k.stopsBy(tv, "")
+	k.is("error", why.Message)
 }
 
 // An address that a VPN's app made up may stand for one at home: it isn't fetched, and that's said.
