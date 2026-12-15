@@ -773,6 +773,12 @@ func TestALinksOwnNameThroughAProxy(t *testing.T) {
 			io.WriteString(w, "#EXTM3U\n1.ts\n")
 		case "/redir":
 			http.Redirect(w, r, "http://"+r.Host+"/v.mp4", 302)
+		case "/hop.m3u8": // by way of another server, and back
+			w.Header().Set("Content-Type", hls)
+			io.WriteString(w, "#EXTM3U\nhttp://elsewhere.example/away.m3u8\n")
+		case "/away.m3u8":
+			w.Header().Set("Content-Type", hls)
+			io.WriteString(w, "#EXTM3U\nhttp://xn--bcher-kva.example/1.ts\n")
 		default:
 			io.WriteString(w, "by proxy")
 		}
@@ -781,7 +787,7 @@ func TestALinksOwnNameThroughAProxy(t *testing.T) {
 	was := proxyOf
 	proxyOf = func(*http.Request) (*url.URL, error) { return url.Parse(proxy.URL) }
 	defer func() { proxyOf = was }()
-	for _, name := range []string{"sneaky.example", "nas.lan", "lib.example", "films.example"} {
+	for _, name := range []string{"sneaky.example", "nas.lan", "lib.example", "films.example", "xn--bcher-kva.example"} {
 		d.set(name, "192.168.1.7")
 	}
 	for _, c := range []struct {
@@ -796,6 +802,12 @@ func TestALinksOwnNameThroughAProxy(t *testing.T) {
 		{"http://sneaky.example/w", "http://sneaky.example/redir", false, []string{"403"}, false},
 		{"http://nas.lan/w", "http://nas.lan/v.m3u8", false, []string{"by proxy"}, true},
 		{"http://lib.example/w", "http://lib.example/v.mp4", true, []string{"by proxy"}, true},
+		// The proxy is asked for its ASCII name, which the playlist's own entries then have: they're
+		// the page's all the same
+		{"http://bücher.example/w", "http://bücher.example/v.m3u8", true, []string{"by proxy"}, true},
+		{"http://bücher.example/w", "http://bücher.example/v.m3u8", false, []string{"403"}, false},
+		// The page's name in another server's playlist is that server's word only
+		{"http://bücher.example/w", "http://bücher.example/hop.m3u8", true, []string{"403"}, true},
 		{"https://films.example/w", "https://films.example/v.mp4", false, []string{"502"}, true},
 	} {
 		mu.Lock()

@@ -151,13 +151,23 @@ func leadsHome(ctx context.Context, name string, port int) (to netip.AddrPort, h
 // usersOwn says whether the user gave Beam the page's address.
 func (p *Page) usersOwn() bool { return p != nil && p.theirs }
 
-// owns says whether an address is on the page's own host.
+// owns says whether an address is on the page's own host, by its name as it was given or as
+// the proxy is asked for it (bücher.example, xn--bcher-kva.example): a playlist's own entries
+// have the second.
 func (p *Page) owns(to *url.URL) bool {
 	if p == nil {
 		return false
 	}
 	u, err := url.Parse(p.URL)
-	return err == nil && sameHost(u, to)
+	return err == nil && u.Hostname() != "" && asASCII(u.Hostname()) == asASCII(to.Hostname()) && samePort(u, to)
+}
+
+// asASCII is a name as it's looked up, or as it is when it can't be, in small letters.
+func asASCII(name string) string {
+	if ascii, ok := netdial.ASCII(name); ok {
+		name = ascii
+	}
+	return asciiLower(name)
 }
 
 // mayBe says whether an address may be the page's own server at home by another name, or by its
