@@ -364,6 +364,32 @@ func TestTheRelayNeverFetchesFromItself(t *testing.T) {
 
 // ---------- on real connections ----------
 
+// offTheNetwork runs the tests, and fails them if one had visit connect to the network: to a name
+// the test's own DNS server (named) doesn't answer, or an address not on this computer. That's
+// refused, and said at the end.
+func offTheNetwork(run func() int) int {
+	var mu sync.Mutex
+	var reached []string
+	real := visitDial
+	visitDial = func(ctx context.Context, network, address string) (net.Conn, error) {
+		host, _, _ := net.SplitHostPort(address)
+		if ip, err := netip.ParseAddr(host); !(err == nil && ip.IsLoopback()) && dns.Load() == nil {
+			mu.Lock()
+			reached = append(reached, address)
+			mu.Unlock()
+			return nil, errors.New("a test's visit to " + address + " was kept off the network")
+		}
+		return real(ctx, network, address)
+	}
+	defer func() { visitDial = real }()
+	code := run()
+	if len(reached) > 0 {
+		fmt.Println("FAIL: tests had visit connect to the network:", strings.Join(reached, ", "))
+		code = 1
+	}
+	return code
+}
+
 // names is a DNS server's answers, which a test can change. Go's own resolver is replaced once,
 // before any test: a look-up given up on may still be reading it when the next one starts.
 type names struct {
@@ -1315,6 +1341,7 @@ func wallOfLinks(t *testing.T, tvs ...string) (w *wall, to *py.Object, out, inne
 	inner = hosting(t, "127.0.0.1", "0", map[string]string{"/v.mp4": "film"})
 	out = hosting(t, web, "0", map[string]string{"/v.mp4": "film", "/to": "-> " + inner.url + "/v.mp4", "/v.mpd": mpd})
 	w, to = newWall(t, tvs...)
+	w.prep.visit = visit // its sites are on this computer
 	for _, c := range w.tvs {
 		c.off = true
 	}
@@ -1520,6 +1547,7 @@ func TestVideosFromAServerAtHome(t *testing.T) {
 		{"a home server's link to another there", nas.url + "/watch", other.url + "/v.mkv", ""},
 	} {
 		k := newTable(t)
+		k.prep.visit = visit // its servers are on this computer
 		lib := homeLibrary{LibraryVideo{Title: "Film", MIME: "video/x-matroska", TVURL: c.found, Media: Media{URL: c.found, Headers: headers("X-Plex-Token", "T")}}}
 		k.library, k.prep.library = lib, lib
 		k.links(`{"url": "` + c.found + `"}`)

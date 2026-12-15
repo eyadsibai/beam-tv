@@ -130,7 +130,7 @@ func (k *table) begin() {
 			facing: func(context.Context, string) (string, error) { return "127.0.0.1", nil },
 			stands: func(_ context.Context, host string) []string { return []string{host} },
 		},
-		prep:      &preparer{positions: positions, runtime: k.dir, encoders: &Encoders{}, kind: func(string) string { return "androidtv" }, visit: visit, resolve: ResolveLink},
+		prep:      &preparer{positions: positions, runtime: k.dir, encoders: &Encoders{}, kind: func(string) string { return "androidtv" }, visit: nowhere, resolve: ResolveLink},
 		queueFile: filepath.Join(k.dir, "queue.json"), now: func() time.Time { return k.clock },
 		nap: func(d time.Duration) { k.clock = k.clock.Add(d) },
 	})
@@ -747,7 +747,8 @@ func TestAJumpIsKeptWhenItsGotReadyAgain(t *testing.T) {
 	}
 }
 
-// nowhere is a visit that reaches nothing: no test asks a real site.
+// nowhere is a visit that reaches nothing, the tests' own (newTable): one that needs the real one, against
+// its own DNS server and sites (named), sets it.
 func nowhere(_ context.Context, link string) *Page { return &Page{URL: link} }
 
 func TestYouTubeOnACastDevice(t *testing.T) {

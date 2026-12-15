@@ -35,6 +35,9 @@ type Page struct {
 	missed bool       // it didn't answer, so there's no telling
 }
 
+// visitDial is how visit connects (a var for the tests, which see that none reaches the network).
+var visitDial = netdial.Dialer{}.DialContext
+
 // visit connects to a link's host once, to see whether it's at home. That's before anything asks
 // its server for something, so no answer of the server's has a part in it, and a name that only
 // later becomes a home address isn't let in.
@@ -53,7 +56,7 @@ func visit(ctx context.Context, link string) *Page {
 	}
 	ctx, stop := context.WithTimeout(ctx, 5*time.Second)
 	defer stop()
-	c, err := netdial.Dialer{}.DialContext(ctx, "tcp", net.JoinHostPort(u.Hostname(), portOf(u)))
+	c, err := visitDial(ctx, "tcp", net.JoinHostPort(u.Hostname(), portOf(u)))
 	if err != nil {
 		p.missed = true
 		return p

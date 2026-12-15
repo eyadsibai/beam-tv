@@ -58,7 +58,7 @@ func TestMain(m *testing.M) {
 			return &pretend{state: "idle", via: "dlna", index: -1}
 		}))
 	}
-	os.Exit(m.Run())
+	os.Exit(offTheNetwork(m.Run))
 }
 
 // pretend is a player whose videos play at once, at 3:20 of 10:00, as service.py's.
