@@ -26,7 +26,7 @@
           ldflags = [ "-s" "-w" ];
           # The tests' simulated TVs (core/cmd/*-sim): built and tested, not shipped
           postInstall = ''
-            rm $out/bin/atv-sim $out/bin/roku-sim $out/bin/samsung-sim
+            rm $out/bin/atv-sim $out/bin/lg-sim $out/bin/roku-sim $out/bin/samsung-sim
           '';
           # go test compares the Python-compatible helpers with python3 itself, and runs the
           # bash beam (core/internal/contract), which needs jq; on Linux the D-Bus client's tests
@@ -52,7 +52,7 @@
       # ffmpeg-headless: every encoder and filter cast uses (VA-API, NVENC, x264, x265,
       # subtitles) without ffplay's GUI libraries, and the build yt-dlp already pulls in.
       package = { lib, stdenvNoCC, makeWrapper, bash, python3, uv, jq, ffmpeg-headless, yt-dlp
-                , coreutils, findutils, gnugrep, gnused, gawk, iproute2, openssl, procps, beam-core }:
+                , coreutils, findutils, gnugrep, gnused, gawk, iproute2, openssl, procps, util-linux, beam-core }:
         stdenvNoCC.mkDerivation {
           pname = "beam-tv";
           inherit version;
@@ -72,12 +72,19 @@
           # openssl: test_screen_setup makes the stand-in Sunshine's certificates with it;
           # procps: test_beam_web looks for the pipes left running with pgrep
           nativeCheckInputs = [ python3 jq openssl procps ];
-          checkPhase = ''
+          # On Linux the tests run in a network of their own, where no connection out is given
+          # one of the ports Sunshine needs (beam screen refuses to start while one is taken):
+          # the sandbox's own network can't be told so. unshare and ip by path, so the tests'
+          # PATH stays as it was.
+          checkPhase = let
+            ownNetwork = lib.optionalString stdenvNoCC.hostPlatform.isLinux
+              "UNSHARE=${util-linux}/bin/unshare IP=${iproute2}/bin/ip sh tests/own-network.sh";
+          in ''
             runHook preCheck
             export BEAM_NO_DISCOVERY=1   # no test looks for devices on a network (CONTRIBUTING.md)
-            python3 -B -m unittest discover -s tests
+            ${ownNetwork} python3 -B -m unittest discover -s tests
             # The same contract tests, against the Go beam-core
-            BEAM_IMPL=go BEAM_CORE=${beam-core}/bin/beam-core python3 -B -m unittest discover -s tests/contract
+            BEAM_IMPL=go BEAM_CORE=${beam-core}/bin/beam-core ${ownNetwork} python3 -B -m unittest discover -s tests/contract
             runHook postCheck
           '';
 
