@@ -480,11 +480,24 @@ class Screen(DoctorCase):
         c = self.doctor()[("screen", title)]
         self.assertEqual((c["status"], c["fix"]), (WARN, "try again later: beam doctor"))
         self.assertRegex(c["detail"], r"^couldn't check the session with LG \(lgtv: couldn't reach developer\.lge\.com \(.*\)\)$")
+        token = self.home.keys / "tv.lg-devmode-token"
         with self.lg({"result": "success", "errorMsg": "8:00:00"}) as lg:
             self.key("tv.lg-devmode-token", text="short\n")
             self.said(self.doctor(), "screen", title, FAIL,
-                      f"lgtv: {self.home.keys / 'tv.lg-devmode-token'} doesn't look like an LG Developer Mode sessionToken",
+                      f"lgtv: {token} doesn't look like an LG Developer Mode token; "
+                      "run `beam tv devmode fetch` (after adding the TV in `beam tv devmode gui`) "
+                      "or `beam tv devmode set <token>`",
                       "beam -t tv devmode fetch")
+            self.said(self.doctor(env={**self.home.env, "LGTV_DEVMODE_TOKEN": "short"}), "screen", title, FAIL,
+                      "lgtv: LGTV_DEVMODE_TOKEN doesn't look like an LG Developer Mode token; "
+                      "unset LGTV_DEVMODE_TOKEN or set it to the token",
+                      "unset LGTV_DEVMODE_TOKEN, or set it to the token")
+            token.unlink()
+            token.mkdir()
+            c = self.doctor()[("screen", title)]
+            self.assertEqual((c["status"], c["fix"]), (FAIL, f"check permissions on {token}"))
+            self.assertIn(str(token), c["detail"])
+            token.rmdir()
             self.assertEqual(lg.asked, [])
 
 

@@ -69,7 +69,8 @@ func (c tvConf) devmodeFile() string { return pair.Path("lg", c.name, "devmode-t
 func (c tvConf) loadDevmodeToken() (string, error) {
 	if tok := py.Strip(os.Getenv("LGTV_DEVMODE_TOKEN")); tok != "" {
 		if !tokenRe.MatchString(tok) {
-			return "", errors.New("LGTV_DEVMODE_TOKEN doesn't look like an LG Developer Mode sessionToken")
+			return "", errors.New("LGTV_DEVMODE_TOKEN doesn't look like an LG Developer Mode token; " +
+				"unset LGTV_DEVMODE_TOKEN or set it to the token")
 		}
 		return tok, nil
 	}
@@ -85,7 +86,9 @@ func (c tvConf) loadDevmodeToken() (string, error) {
 		return "", nil
 	}
 	if !tokenRe.MatchString(tok) {
-		return "", fmt.Errorf("%s doesn't look like an LG Developer Mode sessionToken", c.devmodeFile())
+		return "", fmt.Errorf("%s doesn't look like an LG Developer Mode token; "+
+			"run `beam tv devmode fetch` (after adding the TV in `beam tv devmode gui`) or `beam tv devmode set <token>`",
+			c.devmodeFile())
 	}
 	return tok, nil
 }

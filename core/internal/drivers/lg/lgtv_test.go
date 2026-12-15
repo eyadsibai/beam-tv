@@ -285,6 +285,7 @@ func TestDevmodeTokenValidatedFromEnvAndFile(t *testing.T) {
 	bad := []string{"short", `bad\tok/123`, "tok\u00e9123456", "other Tok+en/1&2"}
 
 	// Bad LGTV_DEVMODE_TOKEN: refused without falling back to the file, even with --quiet
+	wantEnvErr := "LGTV_DEVMODE_TOKEN doesn't look like an LG Developer Mode token; unset LGTV_DEVMODE_TOKEN or set it to the token"
 	for _, tok := range bad {
 		t.Setenv("LGTV_DEVMODE_TOKEN", tok)
 		for _, args := range [][]string{{"status"}, {"renew", "--quiet"}} {
@@ -294,7 +295,7 @@ func TestDevmodeTokenValidatedFromEnvAndFile(t *testing.T) {
 				t.Errorf("env %q %v: nil error", tok, args)
 				continue
 			}
-			if err.Error() != "LGTV_DEVMODE_TOKEN doesn't look like an LG Developer Mode sessionToken" {
+			if err.Error() != wantEnvErr {
 				t.Errorf("env %q %v: %v", tok, args, err)
 			}
 			if strings.Contains(err.Error(), tok) {
@@ -308,7 +309,7 @@ func TestDevmodeTokenValidatedFromEnvAndFile(t *testing.T) {
 
 	// Bad token in the saved file: refused, names the file, never echoes the token
 	t.Setenv("LGTV_DEVMODE_TOKEN", "")
-	wantFileErr := file + " doesn't look like an LG Developer Mode sessionToken"
+	wantFileErr := file + " doesn't look like an LG Developer Mode token; run `beam tv devmode fetch` (after adding the TV in `beam tv devmode gui`) or `beam tv devmode set <token>`"
 	for _, tok := range bad {
 		if err := os.WriteFile(file, []byte(tok+"\n"), 0o600); err != nil {
 			t.Fatal(err)

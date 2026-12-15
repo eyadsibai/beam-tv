@@ -473,7 +473,8 @@ func TestDevMode(t *testing.T) {
 	if c := l.check("screen", title); c.Status != Warn || !strings.Contains(c.Detail, "can't renew") { // (nobody is asked)
 		t.Errorf("%+v", c)
 	}
-	l.write(config.KeysDir()+"/tv.lg-devmode-token", "secretToken1")
+	tokenFile := config.KeysDir() + "/tv.lg-devmode-token"
+	l.write(tokenFile, "secretToken1")
 	for _, c := range []struct {
 		said   string
 		ok     bool
@@ -484,8 +485,15 @@ func TestDevMode(t *testing.T) {
 		{"Developer Mode session: 31:12:00 remaining\n", true, OK, "Developer Mode session: 31:12:00 remaining", ""},
 		{"a warning\nlgtv: LG refused the Developer Mode token (expired)\n", false, Fail, "lgtv: LG refused the Developer Mode token (expired)",
 			"turn Developer Mode on again on the TV, reinstall Moonlight, then: beam -t tv devmode fetch"},
-		{"lgtv: /keys/tv.lg-devmode-token doesn't look like an LG Developer Mode sessionToken\n", false, Fail,
-			"lgtv: /keys/tv.lg-devmode-token doesn't look like an LG Developer Mode sessionToken", "beam -t tv devmode fetch"},
+		{"lgtv: LGTV_DEVMODE_TOKEN doesn't look like an LG Developer Mode token; unset LGTV_DEVMODE_TOKEN or set it to the token\n", false, Fail,
+			"lgtv: LGTV_DEVMODE_TOKEN doesn't look like an LG Developer Mode token; unset LGTV_DEVMODE_TOKEN or set it to the token",
+			"unset LGTV_DEVMODE_TOKEN, or set it to the token"},
+		{"lgtv: " + tokenFile + " doesn't look like an LG Developer Mode token; run `beam tv devmode fetch` (after adding the TV in `beam tv devmode gui`) or `beam tv devmode set <token>`\n", false, Fail,
+			"lgtv: " + tokenFile + " doesn't look like an LG Developer Mode token; run `beam tv devmode fetch` (after adding the TV in `beam tv devmode gui`) or `beam tv devmode set <token>`",
+			"beam -t tv devmode fetch"},
+		{"lgtv: [Errno 13] Permission denied: '" + tokenFile + "'\n", false, Fail,
+			"lgtv: [Errno 13] Permission denied: '" + tokenFile + "'",
+			"check permissions on " + tokenFile},
 		{"", false, Warn, "couldn't check the session with LG (no answer)", "try again later: beam doctor"}, // it took too long
 	} {
 		l.DevMode = func(ctx context.Context, tv *config.Dict) (string, bool) {

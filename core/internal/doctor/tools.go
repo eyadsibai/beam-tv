@@ -238,7 +238,8 @@ func (d *Doctor) checkScreen(ctx context.Context, r *Report, tvs []*config.Dict)
 func DevMode(ctx context.Context, tv *config.Dict, ask func(context.Context, *config.Dict) (string, bool)) Check {
 	name := tv.Value("name")
 	c := Check{Group: "screen", Title: "developer mode on " + name}
-	if !slices.Contains(files(config.KeysDir()), name+".lg-devmode-token") {
+	tokenFile := filepath.Join(config.KeysDir(), name+".lg-devmode-token")
+	if _, err := os.Stat(tokenFile); errors.Is(err, os.ErrNotExist) {
 		c.Status, c.Detail, c.Fix = Warn, "no Developer Mode token saved, so Beam can't renew the session automatically; "+
 			"when it runs out, the TV removes Moonlight", "beam -t "+name+" devmode fetch"
 		return c
@@ -254,9 +255,15 @@ func DevMode(ctx context.Context, tv *config.Dict, ask func(context.Context, *co
 	case strings.Contains(said, "LG refused"): // it answered, and turned the token down: the session is gone
 		c.Status, c.Detail = Fail, last
 		c.Fix = "turn Developer Mode on again on the TV, reinstall Moonlight, then: beam -t " + name + " devmode fetch"
-	case strings.Contains(said, "doesn't look like an LG Developer Mode sessionToken"):
+	case strings.Contains(said, "LGTV_DEVMODE_TOKEN doesn't look like"):
+		c.Status, c.Detail = Fail, last
+		c.Fix = "unset LGTV_DEVMODE_TOKEN, or set it to the token"
+	case strings.Contains(said, "doesn't look like an LG Developer Mode token"):
 		c.Status, c.Detail = Fail, last
 		c.Fix = "beam -t " + name + " devmode fetch"
+	case strings.Contains(said, name+".lg-devmode-token"):
+		c.Status, c.Detail = Fail, last
+		c.Fix = "check permissions on " + tokenFile
 	default: // it couldn't be asked, which says nothing about the session
 		if last == "" {
 			last = "no answer"
