@@ -417,6 +417,22 @@ class Shards(unittest.TestCase):
                 self.assertEqual(modules, sorted(set(modules)))
 
 
+class OtherWorkflows(unittest.TestCase):
+    """The emulator workflows run on pull requests too, and wait, as ci.yml's contract suites do,
+    for one to be ready. None of their jobs is a required check."""
+
+    def test_a_draft_runs_none_of_their_jobs_until_its_ready(self):
+        for name in ("emulators.yml", "android-tv-emulator.yml"):
+            with self.subTest(name):
+                head, jobs = (WORKFLOW.parent / name).read_text().split("\njobs:\n", 1)
+                types = re.search(r"(?m)^  pull_request:\n    types: \[(.*?)\]", head)[1].split(", ")
+                self.assertEqual(sorted(types), ["opened", "ready_for_review", "reopened", "synchronize"])
+                parts = re.split(r"^  ([a-z][a-z0-9-]*):\n", jobs, flags=re.M)
+                self.assertTrue(parts[1::2])
+                for job, body in zip(parts[1::2], parts[2::2], strict=True):
+                    self.assertRegex(body, r"^(    #.*\n)*    if: \$\{\{ !github\.event\.pull_request\.draft \}\}\n", job)
+
+
 @unittest.skipUnless(SHARDS.exists(), "a package's source without .github")
 class UnitCoversTheContractSuite(unittest.TestCase):
     def test_every_contract_module_is_in_the_unit_tests(self):
