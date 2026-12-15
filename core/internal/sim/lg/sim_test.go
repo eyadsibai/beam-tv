@@ -607,3 +607,23 @@ func TestStart_FailsAtWakeOnLAN(t *testing.T) {
 		l.Close()
 	}
 }
+
+// setMutes that take as long land in the order they were sent, however close together:
+// the TV ends as the last one said
+func TestSetMute_LandInOrder(t *testing.T) {
+	simtest.Turn(t)
+	s := tvOn(t)
+	c := dial(t, s)
+	s.Set(map[string]any{"mute_delay": 0.01})
+	for i := range 100 {
+		first := i%2 == 0
+		c.Send(request("audio/setMute", `{"mute": `+strconv.FormatBool(first)+`}`))
+		c.Send(request("audio/setMute", `{"mute": `+strconv.FormatBool(!first)+`}`))
+		hear(t, c, "returnValue")
+		hear(t, c, "returnValue")
+		time.Sleep(30 * time.Millisecond)
+		if s.State().Muted == first {
+			t.Fatalf("round %d: setMute %v, then %v: the TV ended muted: %v", i, first, !first, first)
+		}
+	}
+}
