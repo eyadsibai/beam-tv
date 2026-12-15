@@ -25,6 +25,7 @@ type ownedName struct {
 
 	mu      sync.Mutex // one at a time
 	owned   bool
+	unsure  bool // a request failed (timed out, say): the bus may have granted it all the same
 	retryAt time.Time
 	retry   func() // stops the retry that's pending
 	gen     int    // the pending retry's: one stopped as it fired does nothing
@@ -81,11 +82,11 @@ func (n *ownedName) stopRetry() {
 // settle acts on the latest wish. With mu held.
 func (n *ownedName) settle() {
 	want, closed := n.wish()
-	if closed || want == n.owned {
+	if closed || want == n.owned && (want || !n.unsure) { // (given up, an unsure request is released)
 		return
 	}
 	if !want {
-		n.owned = false
+		n.owned, n.unsure = false, false
 		if err := n.release(); err != nil { // the bus went away, say
 			n.log(fmt.Sprintf("couldn't release %s: %v", n.name, err))
 		}
@@ -96,6 +97,7 @@ func (n *ownedName) settle() {
 	}
 	ok, err := n.request()
 	why := "is taken by something else"
+	n.unsure = err != nil
 	if err != nil {
 		ok, why = false, fmt.Sprintf("couldn't be requested (%v)", err)
 	}

@@ -1,6 +1,7 @@
 package mpris
 
 import (
+	"context"
 	"errors"
 	"math"
 	"reflect"
@@ -326,6 +327,26 @@ func TestName_ARequestThatFails(t *testing.T) {
 	nt.want(true)
 	if !nt.n.owned {
 		t.Error("not owned")
+	}
+}
+
+// A request that timed out may have been granted all the same: given up, the name is
+// released, owned or not; once.
+func TestName_ARequestThatTimedOutIsReleased(t *testing.T) {
+	nt := newNameTest(t)
+	nt.n.request = func() (bool, error) { nt.requests++; return false, context.DeadlineExceeded }
+	nt.want(true)
+	nt.want(false)
+	nt.want(false)
+	if nt.releases != 1 || nt.n.owned {
+		t.Errorf("%d releases, owned %v", nt.releases, nt.n.owned)
+	}
+	// One that was answered "taken" leaves nothing to release
+	nt = newNameTest(t)
+	nt.want(true)
+	nt.want(false)
+	if nt.releases != 0 {
+		t.Errorf("%d releases of a name that was taken", nt.releases)
 	}
 }
 
