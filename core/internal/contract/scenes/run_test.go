@@ -9,6 +9,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/contract"
 )
@@ -287,18 +288,48 @@ func TestARunThatGoesRound(t *testing.T) {
 	h.With("BEAM_SCENES=a\nr").Beam("r").Want(1, "", "beam: the scene 'r' runs itself\n")
 	h.With("BEAM_SCENES=b\nc").Beam("b").Want(1, "", "beam: the scenes 'b' and 'c' run each other\n")
 	logLine(t, h, `ERROR \[\d+\] scene: exit 1 in \S+: the scene '…' runs itself`)
-	// More than 10 deep, though none runs itself
-	for i := range 11 {
-		scene(t, h, fmt.Sprintf("s%d", i), fmt.Sprintf("s%d\n", i+1))
+	// More than 10 deep, though none runs itself: said before anything runs too
+	for i := range 12 {
+		scene(t, h, fmt.Sprintf("s%d", i), fmt.Sprintf("cast next\ns%d\n", i+1))
 	}
-	scene(t, h, "s11", "cast pause\n")
-	var out strings.Builder
-	for i := 1; i <= 10; i++ {
-		fmt.Fprintf(&out, "> beam s%d\n", i)
-	}
-	h.Beam("s0").Want(1, out.String(), "beam: scenes run inside scenes more than 10 deep, at the scene 's10'\n")
+	scene(t, h, "s12", "cast pause\n")
+	h.Beam("s0").Want(1, "", "beam: "+h.Path("config/beam/scenes/s9")+
+		":2: scenes run inside scenes more than 10 deep, at the scene 's10'; nothing in the scene ran\n")
 	wantRan(t, h)
-	goRan(t, h, "beam r", "beam a", "beam s0")
+	// with the scenes it runs in, as it runs, and found then too
+	h.With("BEAM_SCENES=s0\ns1\ns2\ns3\ns4\ns5\ns6\ns7").Beam("s8").Want(1, "", "beam: "+
+		h.Path("config/beam/scenes/s9")+":2: scenes run inside scenes more than 10 deep, at the scene 's10'; nothing in the scene ran\n")
+	h.With("BEAM_SCENES=s0\ns1\ns2\ns3\ns4\ns5\ns6\ns7\ns8\ns9").Beam("s10").Want(1, "",
+		"beam: scenes run inside scenes more than 10 deep, at the scene 's10'\n")
+	wantRan(t, h)
+	// a scene read once near the top is read again when it's run deeper too
+	scene(t, h, "near", "cast next\nnearer\n")
+	scene(t, h, "nearer", "cast pause\n")
+	scene(t, h, "top", "near\nd1\n")
+	for i := 1; i <= 8; i++ {
+		scene(t, h, fmt.Sprintf("d%d", i), fmt.Sprintf("d%d\n", i+1))
+	}
+	scene(t, h, "d8", "near\n")
+	near := h.Path("config/beam/scenes/near")
+	h.Beam("top").Want(1, "", "beam: "+near+":2: scenes run inside scenes more than 10 deep, at the scene 'nearer'; nothing in the scene ran\n")
+	wantRan(t, h)
+	goRan(t, h, "beam r", "beam a", "beam s0", "beam s8", "beam s10", "beam top")
+}
+
+// A scene that many of its lines run is read once: ten wide and eight deep, read each time,
+// would be a hundred million reads before the mistake on the last line is found
+func TestAWideSceneIsReadOnce(t *testing.T) {
+	fixed260(t)
+	h := newHome(t)
+	for i := 1; i < 8; i++ {
+		scene(t, h, fmt.Sprintf("w%d", i), strings.Repeat(fmt.Sprintf("w%d\n", i+1), 10))
+	}
+	scene(t, h, "w8", "cast pause\n")
+	top := scene(t, h, "wide", "w1\npleh\n")
+	p := h.Start("wide")
+	h.Within(10*time.Second, "beam wide to find its mistake", p.Ended)
+	p.Wait().Want(1, "", "beam: "+top+":2: unknown command or scene 'pleh' (beam --help, beam scenes); nothing in the scene ran\n")
+	wantRan(t, h)
 }
 
 // BEAM_SCENE_TV, which the Go beam gives a scene's line with BEAM_TV, counts only with it: in

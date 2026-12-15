@@ -76,7 +76,7 @@ func (b *beam) sceneOrUnknown(ctx context.Context, name string, tv *config.Dict)
 		return b.die(goesRound(b.scenes[i:]))
 	}
 	if len(b.scenes) >= maxSceneDepth {
-		return b.die(fmt.Sprintf("scenes run inside scenes more than %d deep, at the scene '%s'", maxSceneDepth, name))
+		return b.die(tooDeep(name).Error())
 	}
 	if name == "youtube" {
 		b.sceneClash(name)
@@ -106,6 +106,11 @@ func (b *beam) sceneOrUnknown(ctx context.Context, name string, tv *config.Dict)
 // maxSceneDepth is how many scenes may run one inside the other. Each is a beam that waits for
 // its line, so a scene that ran itself would start them until the computer ran out.
 const maxSceneDepth = 10
+
+// tooDeep says that the scene would run inside more than maxSceneDepth others.
+func tooDeep(scene string) error {
+	return fmt.Errorf("scenes run inside scenes more than %d deep, at the scene '%s'", maxSceneDepth, scene)
+}
 
 // goesRound says that these scenes, the first run again by the last, run each other.
 func goesRound(scenes []string) string {
@@ -141,12 +146,15 @@ func (e sceneError) Error() string {
 // (with its file and line), so that a scene with one runs nothing (#260): a scene that runs
 // itself, or scenes that run each other, are one. Its lines are name's.
 func (b *beam) readScene(name string) ([]sceneLine, error) {
-	seen := map[string]bool{}
+	// how deep each scene was read: one a scene's lines run again is read again only deeper,
+	// where its own scenes may go past maxSceneDepth (read each time, ten lines that each run
+	// a scene of ten such lines would be read ten to the power of its depth times)
+	seen := map[string]int{}
 	var in []string // the scenes being read, the outermost first
 	var read func(name string) ([]sceneLine, error)
 	read = func(name string) ([]sceneLine, error) {
-		seen[name] = true
 		in = append(in, name)
+		seen[name] = len(b.scenes) + len(in)
 		defer func() { in = in[:len(in)-1] }()
 		path := filepath.Join(scenesDir(), name)
 		text, err := os.ReadFile(path)
@@ -169,15 +177,18 @@ func (b *beam) readScene(name string) ([]sceneLine, error) {
 			inner := ""
 			if w := b.sceneCommand(words); err == nil && runsScene(w) {
 				inner = w[0]
-				if at := slices.Index(in, inner); at >= 0 {
-					err = errors.New(goesRound(in[at:]))
+				chain := append(slices.Clone(b.scenes), in...) // the scenes it runs in, then these
+				if at := slices.Index(chain, inner); at >= 0 {
+					err = errors.New(goesRound(chain[at:]))
+				} else if len(chain) >= maxSceneDepth {
+					err = tooDeep(inner)
 				}
 			}
 			if err != nil {
 				return nil, sceneError{name, path, i + 1, err}
 			}
 			lines = append(lines, sceneLine{i + 1, shown, words})
-			if inner != "" && !seen[inner] {
+			if deep, ok := seen[inner]; inner != "" && (!ok || deep < len(b.scenes)+len(in)+1) {
 				if _, err := read(inner); err != nil {
 					return nil, err
 				}
