@@ -238,11 +238,13 @@ func (h *home) checked(args []string, run func() *contract.Result) *contract.Res
 	return r
 }
 
-// coreRuns is what beam-core has been run with (Home.CoreRuns), but the sleep timers and, in
-// bash, the speaker, which the bash beam's status asks beam-core for besides the TV's half.
+// coreRuns is what beam-core has been run with (Home.CoreRuns), but the sleep timers, the name
+// of the app on screen and, in bash, the speaker, which the bash beam's status asks beam-core for
+// besides the TV's half.
 func (h *home) coreRuns() []string {
 	return slices.DeleteFunc(h.CoreRuns(), func(s string) bool {
-		return strings.HasPrefix(s, "beam --sleep-timer status") || h.bash && strings.HasPrefix(s, "speaker ")
+		return strings.HasPrefix(s, "beam --sleep-timer status") || strings.HasPrefix(s, "beam --app-name ") ||
+			h.bash && strings.HasPrefix(s, "speaker ")
 	})
 }
 
@@ -265,12 +267,8 @@ func inGo(args []string) bool {
 	if len(words) > 1 && !slices.Contains(beamWords, words[0]) { // a TV's name, or the start of one
 		words = words[1:]
 	}
-	if len(words) > 0 && words[0] == "apps" { // plain beam apps is the favourites, the bash beam's
-		return slices.Contains(words, "--all")
-	}
 	return len(words) > 0 && slices.Contains(beamWords, words[0]) &&
-		!slices.Contains([]string{"devmode", "cast", "screen"}, words[0]) &&
-		!(len(words) > 1 && words[0] == "youtube" && words[1] == "search")
+		!slices.Contains([]string{"devmode", "cast", "screen"}, words[0])
 }
 
 // state is what the TV shows, and what it was sent.
