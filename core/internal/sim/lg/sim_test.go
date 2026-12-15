@@ -1,0 +1,661 @@
+//go:build linux || darwin
+
+package lg
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"math"
+	"net"
+	"net/http"
+	"reflect"
+	"runtime"
+	"strconv"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/eyadsibai/beam-tv/core/internal/shared/ws"
+	"github.com/eyadsibai/beam-tv/core/internal/sim/simkit"
+	"github.com/eyadsibai/beam-tv/core/internal/sim/simtest"
+)
+
+func tvOn(t *testing.T) *Sim {
+	t.Helper()
+	s, err := Start(Options{PromptTime: time.Millisecond})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	return s
+}
+
+// dial is Beam's own WebSocket client on SSAP, over TLS, let in.
+func dial(t *testing.T, s *Sim) *ws.Conn {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	c, err := ws.Dial(ctx, "wss://"+s.Host()+":3001/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(c.Abort)
+	stop := time.AfterFunc(20*time.Second, c.Abort) // a message that never comes
+	t.Cleanup(func() { stop.Stop() })
+	c.Send(pair)
+	hear(t, c, "PROMPT")
+	hear(t, c, "client-key")
+	return c
+}
+
+func hear(t *testing.T, c *ws.Conn, want string) string {
+	t.Helper()
+	msg, err := c.Recv()
+	if err != nil || !strings.Contains(msg, want) {
+		t.Fatalf("got %q, %v; want a message with %s", msg, err, want)
+	}
+	return msg
+}
+
+func at(s *Sim, port int) string { return net.JoinHostPort(s.Host(), strconv.Itoa(port)) }
+
+func request(uri, payload string) string {
+	return `{"id": "r", "type": "request", "uri": "ssap://` + uri + `", "payload": ` + payload + `}`
+}
+
+func eventually(t *testing.T, what string, is func() bool) {
+	t.Helper()
+	for end := time.Now().Add(5 * time.Second); !is(); time.Sleep(2 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("never: " + what)
+		}
+	}
+}
+
+// A test of Beam would use it like this: from the test's own process, through its methods.
+func TestFromGo(t *testing.T) {
+	simtest.Turn(t)
+	s := tvOn(t)
+	if err := s.Set(map[string]any{"volume": 3, "errors": map[string]string{"ssap://x": "500 no"}, "unanswered": []string{"ssap://y"}}); err != nil {
+		t.Fatal(err)
+	}
+	c := dial(t, s)
+	for _, r := range [][2]string{{"audio/volumeUp", "{}"}, {"system.launcher/launch", `{"id": "youtube.leanback.v4", "params": {"a": [1, {"b": null}]}}`},
+		{"system.launcher/launch", `{"id": "youtube.leanback.v4", "params": {"contentTarget": "https://www.youtube.com/tv?launch=search&q=cats"}}`},
+		{"system.notifications/createToast", `{"message": "hi"}`}, {"tv/executeOneShot", "{}"}, {"media.controls/play", "{}"}} {
+		c.Send(request(r[0], r[1]))
+		hear(t, c, `"returnValue": true`)
+	}
+	s.mu.Lock()
+	s.st.Pointer = append(s.st.Pointer, Pointer{Type: "move", DX: "1", DY: "2", Down: "0", said: pointerFields("type:move\ndx:1\ndy:2\ndown:0")})
+	s.mu.Unlock()
+	st := s.State()
+	if st.Power != "Active" || st.Volume != 4 || st.App != youTube || st.Paired != 1 || st.Prompts != 1 || st.Registrations != 1 || st.Shots != 1 ||
+		!reflect.DeepEqual(st.Toasts, []string{"hi"}) || !reflect.DeepEqual(st.Media, []string{"play"}) || st.YouTubeSearch != "cats" ||
+		!reflect.DeepEqual(st.Running, []string{liveTV, youTube}) || st.Errors["ssap://x"] != "500 no" || st.DLNA != nil {
+		t.Errorf("%+v", st)
+	}
+	if l := st.Launches; len(l) != 2 || l[0].ID != youTube || !reflect.DeepEqual(l[0].Params, map[string]any{"a": []any{1.0, map[string]any{"b": nil}}}) {
+		t.Errorf("launches: %+v", l)
+	}
+	st.Toasts[0], st.Inputs["HDMI_1"] = "changed", Input{} // a copy
+	if now := s.State(); now.Toasts[0] != "hi" || !now.Inputs["HDMI_1"].HDMIPlugIn {
+		t.Error("State gave its own away")
+	}
+
+	// the same, over /_sim/ as the contract harness asks
+	resp, err := (&http.Client{Timeout: 10 * time.Second}).Get(fmt.Sprintf("http://%s:%d/_sim/state", s.Host(), s.ControlPort()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var over State
+	if err := json.NewDecoder(resp.Body).Decode(&over); err != nil {
+		t.Fatal(err)
+	}
+	want := s.State()
+	for i := range want.Launches {
+		want.Launches[i].said = nil
+	}
+	want.Pointer[0].said = nil
+	if !reflect.DeepEqual(over, want) {
+		t.Errorf("over HTTP %+v\nfrom Go    %+v", over, want)
+	}
+}
+
+// What /_sim/set refuses, with nothing changed (where the Python simulator didn't refuse).
+func TestSet_Strict(t *testing.T) {
+	simtest.Turn(t)
+	s := tvOn(t)
+	before := fmt.Sprintf("%+v", s.State())
+	for name, values := range map[string][]any{
+		"power": {"standby", nil}, "volume": {"3", 1.5}, "muted": {1}, "app": {nil, ""}, "keyboard": {"yes"}, "text": {5}, "pairing": {"later", nil},
+		"sound_output": {nil}, "quick_start": {0}, "stall_handshakes": {"2"}, "launch_delay": {"1", -1, nil}, "mute_delay": {nil, true},
+		"dial_reattach": {1}, "dial_screens": {1}, "dial_stop_refused": {1}, "dial_errors": {1.5}, "dial_garbled": {nil}, "standby_dial": {"no"},
+		"devmode_token": {5}, "devmode_echo": {1}, "name": {5}, "model": {nil}, "forget": {1}, "clear": {"yes"}, "volumes": {3},
+		"inputs": {nil, []any{}, map[string]any{"HDMI_9": map[string]any{}}, map[string]any{"HDMI_1": map[string]any{"on": true}}, map[string]any{"HDMI_1": map[string]any{"connected": 1}}},
+		"errors": {nil}, "unanswered": {nil}, "screenshot": {nil, []any{1, 2, "3"}, []any{1, 2, 3, 4}},
+	} {
+		for _, bad := range values {
+			err := s.Set(map[string]any{"app": "x", name: bad, "zzz": true})
+			if err == nil {
+				t.Errorf("%s: %v was taken", name, bad)
+			} else if !strings.Contains(err.Error(), name) {
+				t.Errorf("%s: %v: %v", name, bad, err)
+			}
+		}
+	}
+	if after := fmt.Sprintf("%+v", s.State()); after != before {
+		t.Errorf("a refused change changed it:\n%s\n%s", before, after)
+	}
+}
+
+func TestStart_Refuses(t *testing.T) {
+	simtest.Turn(t)
+	for _, o := range []Options{{Host: "192.0.2.1"}, {Host: "localhost"},
+		{Host: "0.0.0.0", Join: "127.0.0.1"}, {Host: "0.0.0.0", WOL: true, MAC: "02:00:00:00:00:01"}, {Host: "198.51.100.7", Join: "127.0.0.1"}, {Pairing: "timeout"}, {Host: "127.0.0.1", WOL: true, MAC: "02:00"}} {
+		if s, err := Start(o); err == nil {
+			s.Close()
+			t.Errorf("%+v started", o)
+		}
+	}
+}
+
+// A wake with one of its ports taken leaves it off, not "Active" with nothing listening, and
+// keeps none of them; the next wake works.
+func TestWake_CantListen(t *testing.T) {
+	simtest.Turn(t)
+	s := tvOn(t)
+	for _, port := range []int{wsPort, wssPort, dialPort} {
+		s.Set(map[string]any{"power": "off"})
+		squatter, err := net.Listen("tcp4", at(s, port))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, power := range []string{"Active", "on", "Screen Off"} {
+			if s.Set(map[string]any{"power": power}); s.State().Power != "off" {
+				t.Errorf("%d taken, and %s is %s", port, power, s.State().Power)
+			}
+		}
+		squatter.Close()
+		if s.Set(map[string]any{"power": "Active"}); s.State().Power != "Active" {
+			t.Errorf("the wake after %d was taken left it %s", port, s.State().Power)
+		}
+		dial(t, s)
+	}
+}
+
+// Off, its ports are free at once, with clients still connected, and it can be on and off again
+// as fast as anyone asks.
+func TestOffAndOn(t *testing.T) {
+	simtest.Turn(t)
+	s := tvOn(t)
+	for range 20 {
+		c := dial(t, s)
+		s.Set(map[string]any{"power": "off"})
+		for _, port := range []int{wsPort, wssPort, dialPort} {
+			if c, err := net.Dial("tcp", at(s, port)); err == nil {
+				c.Close()
+				t.Fatalf("off, and %d is open", port)
+			}
+		}
+		if msg, err := c.Recv(); err == nil {
+			t.Fatalf("off, and it said %s", msg)
+		}
+		s.Set(map[string]any{"power": "on"})
+	}
+}
+
+// Ports taken are an error and leave nothing behind; Close frees them all, whatever its clients
+// are doing, and can be called again.
+func TestClose(t *testing.T) {
+	simtest.Alone(t) // it counts goroutines
+	s := tvOn(t)
+	if _, err := Start(Options{Host: s.Host()}); !errors.Is(err, syscall.EADDRINUSE) {
+		t.Errorf("a second one on %s: %v", s.Host(), err)
+	}
+	before := runtime.NumGoroutine()
+	dial(t, s)
+	s.Set(map[string]any{"stall_handshakes": 1})
+	for _, port := range []int{wsPort, wssPort, dialPort} { // a stalled handshake, half a TLS one, and half a request
+		c, err := net.Dial("tcp", at(s, port))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer c.Close()
+		if io.WriteString(c, "GET / HTTP/1.1\r\n"); port == wsPort {
+			io.WriteString(c, "Host: tv\r\n\r\n")
+		}
+	}
+	eventually(t, "a stalled handshake", func() bool { return s.State().Stalled == 1 })
+	done := make(chan bool)
+	go func() { s.Close(); s.Close(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Close is stuck")
+	}
+	eventually(t, "its goroutines gone", func() bool { return runtime.NumGoroutine() < before })
+	s.Set(map[string]any{"power": "off"}) // off and on again, once it's closed: nothing listens
+	s.Set(map[string]any{"power": "on"})
+	again, err := Start(Options{Host: s.Host()})
+	if err != nil {
+		t.Fatalf("its ports aren't free: %v", err)
+	}
+	again.Close()
+}
+
+// Close doesn't wait for the person at the TV.
+func TestClose_WhilePrompting(t *testing.T) {
+	simtest.Turn(t)
+	s, err := Start(Options{PromptTime: time.Hour})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := ws.Dial(within(t, 10*time.Second), "ws://"+s.Host()+":3000/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer time.AfterFunc(20*time.Second, c.Abort).Stop()
+	defer c.Abort()
+	c.Send(pair)
+	hear(t, c, "PROMPT")
+	done := make(chan bool)
+	go func() { s.Close(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Close is stuck")
+	}
+}
+
+// A handshake left unanswered ends when the TV goes off.
+func TestStall_Off(t *testing.T) {
+	simtest.Turn(t)
+	s := tvOn(t)
+	s.Set(map[string]any{"stall_handshakes": 1})
+	c, err := net.Dial("tcp", s.Host()+":3000")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	io.WriteString(c, "GET / HTTP/1.1\r\nHost: tv\r\n\r\n")
+	eventually(t, "a stalled handshake", func() bool { return s.State().Stalled == 1 })
+	s.Set(map[string]any{"power": "off"})
+	c.SetReadDeadline(time.Now().Add(5 * time.Second))
+	if b, err := io.ReadAll(c); err != nil && !errors.Is(err, syscall.ECONNRESET) || len(b) > 0 {
+		t.Errorf("%q, %v", b, err)
+	}
+}
+
+// offAtHijack is a connection taken over just as the TV goes off.
+type offAtHijack struct {
+	http.ResponseWriter
+	off func()
+}
+
+func (w offAtHijack) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	w.off()
+	return http.NewResponseController(w.ResponseWriter).Hijack()
+}
+
+// A handshake that comes as the TV goes off, on one of its own ports no longer: refused once
+// it's off, stalls or not, and said goodbye to when it goes off in between.
+func TestOff_Meanwhile(t *testing.T) {
+	simtest.Turn(t)
+	s := tvOn(t)
+	off := func() { s.Set(map[string]any{"power": "off"}) }
+	var srv simkit.Server
+	defer srv.Close()
+	l, err := simkit.Listen(s.Host(), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv.Serve(l, nil, simkit.Routes{{Methods: "GET", Path: "/", Handle: func(w http.ResponseWriter, r *http.Request, _ string) {
+		s.socket(0, s.ssap)(offAtHijack{w, off}, r, "")
+	}}})
+	shake := func() string {
+		c, err := net.Dial("tcp", l.Addr().String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer c.Close()
+		io.WriteString(c, "GET / HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: AAAAAAAAAAAAAAAAAAAAAA==\r\nSec-WebSocket-Version: 13\r\n\r\n")
+		c.Write([]byte{0x88, 0x80, 0, 0, 0, 0})
+		c.SetReadDeadline(time.Now().Add(5 * time.Second))
+		resp, err := http.ReadResponse(bufio.NewReader(c), nil)
+		if err != nil {
+			return err.Error()
+		}
+		return resp.Status
+	}
+	if got := shake(); got != "101 Switching Protocols" || s.State().Power != "off" {
+		t.Errorf("going off: %s", got)
+	}
+	s.Set(map[string]any{"stall_handshakes": 1})
+	if got := shake(); got != "503 Service Unavailable" || s.State().Stalled != 0 {
+		t.Errorf("off: %s, %d stalled", got, s.State().Stalled)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.sockets) != 0 {
+		t.Errorf("%d connections, and it's off", len(s.sockets))
+	}
+}
+
+// The TV waits for the person at it, and going off takes the prompt away for good.
+func TestPrompt(t *testing.T) {
+	simtest.Turn(t)
+	s, err := Start(Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if s.opts.PromptTime != 300*time.Millisecond {
+		t.Errorf("the person takes %v", s.opts.PromptTime)
+	}
+	began := time.Now()
+	dial(t, s)
+	if took := time.Since(began); took < 300*time.Millisecond {
+		t.Errorf("let in after %v", took)
+	}
+	c, err := ws.Dial(within(t, 10*time.Second), "ws://"+s.Host()+":3000/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer time.AfterFunc(20*time.Second, c.Abort).Stop()
+	defer c.Abort()
+	c.Send(pair)
+	hear(t, c, "PROMPT")
+	s.Set(map[string]any{"power": "off"})
+	s.Set(map[string]any{"power": "on"})
+	if msg, err := c.Recv(); err == nil {
+		t.Errorf("off, and it said %s", msg)
+	}
+	time.Sleep(400 * time.Millisecond) // past when the person would have said yes
+	if st := s.State(); st.Paired != 1 || st.Prompts != 2 {
+		t.Errorf("%d paired of %d prompts", st.Paired, st.Prompts)
+	}
+}
+
+// How long the delays take, which the parity tests can't compare.
+func TestDelays(t *testing.T) {
+	simtest.Turn(t)
+	s := tvOn(t)
+	c := dial(t, s)
+	s.Set(map[string]any{"launch_delay": 0.3, "mute_delay": map[string]any{"on": 0.2, "off": 0.1}})
+	for _, d := range []struct {
+		uri, payload string
+		least        time.Duration
+		is           func(State) bool
+	}{
+		{"system.launcher/launch", `{"id": "netflix"}`, 300 * time.Millisecond, func(st State) bool { return st.App == "netflix" }},
+		{"audio/setMute", `{"mute": true}`, 200 * time.Millisecond, func(st State) bool { return st.Muted }},
+		{"audio/setMute", `{"mute": false}`, 100 * time.Millisecond, func(st State) bool { return !st.Muted }},
+	} {
+		began := time.Now()
+		c.Send(request(d.uri, d.payload))
+		eventually(t, d.uri, func() bool { return d.is(s.State()) })
+		if took := time.Since(began); took < d.least || took > d.least+2*time.Second {
+			t.Errorf("%s %s took %v, not %v", d.uri, d.payload, took, d.least)
+		}
+	}
+}
+
+// A client that stops reading holds up nobody else, and one that's gone is forgotten.
+func TestStuckReader(t *testing.T) {
+	simtest.Turn(t)
+	s := tvOn(t)
+	gone := dial(t, s)
+	gone.Send(`{"id": 1, "type": "subscribe", "uri": "ssap://audio/getVolume"}`)
+	hear(t, gone, "volumeStatus")
+	gone.Abort()
+	left := func() (sockets, subs int) {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return len(s.sockets), len(s.subs)
+	}
+	eventually(t, "a gone client forgotten", func() bool { a, b := left(); return a+b == 0 })
+
+	const asks = 3000 // about 2 KB back for each, and nothing reads them
+	c := dial(t, s)
+	for range asks {
+		c.Send(request("com.webos.applicationManager/listLaunchPoints", "{}"))
+	}
+	c.Send(request("audio/setVolume", `{"volume": 77}`))
+	for end := time.Now().Add(20 * time.Second); s.State().Volume != 77; time.Sleep(time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("it's still answering")
+		}
+	}
+	began := time.Now()
+	dial(t, s)
+	s.Set(map[string]any{"power": "off"})
+	s.State()
+	s.Close()
+	if took := time.Since(began); took > 3*time.Second {
+		t.Errorf("another client, off and the end took %v", took)
+	}
+}
+
+// DIAL's connections in a standby it isn't served in are reset, not ended.
+func TestDIAL_Reset(t *testing.T) {
+	simtest.Turn(t)
+	s := tvOn(t)
+	s.Set(map[string]any{"power": "Active Standby", "standby_dial": false})
+	c, err := net.Dial("tcp", at(s, dialPort))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	io.WriteString(c, "GET /apps/YouTube HTTP/1.1\r\nHost: tv\r\n\r\n")
+	c.SetReadDeadline(time.Now().Add(5 * time.Second))
+	if b, err := io.ReadAll(c); !errors.Is(err, syscall.ECONNRESET) || len(b) > 0 {
+		t.Errorf("%q, %v", b, err)
+	}
+}
+
+// Several TVs at once, each with an address and a state of its own.
+func TestSideBySide(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("only Linux has more than one loopback address")
+	}
+	simtest.Turn(t)
+	var sims []*Sim
+	for i := range 4 {
+		s := tvOn(t)
+		if err := s.Set(map[string]any{"volume": i}); err != nil {
+			t.Fatal(err)
+		}
+		sims = append(sims, s)
+	}
+	for i, s := range sims {
+		if v := s.State().Volume; v != i {
+			t.Errorf("TV %d has volume %d", i, v)
+		}
+	}
+}
+
+// Moonlight is on the TV for the wireless screen only (tests/sim/lgtv_moonlight_sim.py).
+func TestMoonlight(t *testing.T) {
+	simtest.Turn(t)
+	s, err := Start(Options{Moonlight: true, PromptTime: time.Millisecond})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	c := dial(t, s)
+	for _, uri := range []string{"com.webos.applicationManager/listLaunchPoints", "com.webos.applicationManager/listApps"} {
+		c.Send(request(uri, "{}"))
+		hear(t, c, `"id": "com.limelight.webos", "title": "Moonlight"`)
+	}
+	c.Send(request("system.launcher/launch", `{"id": "com.limelight.webos"}`))
+	hear(t, c, `"returnValue": true`)
+	if len(launchPoints) != 5 || s.State().App != "com.limelight.webos" {
+		t.Errorf("%v, showing %s", launchPoints, s.State().App)
+	}
+}
+
+// within is a context that ends with the test, or after d: no wait in a test is without an end.
+func within(t *testing.T, d time.Duration) context.Context {
+	ctx, cancel := context.WithTimeout(context.Background(), d)
+	t.Cleanup(cancel)
+	return ctx
+}
+
+// A DIAL request that waited for the TV while it went off isn't answered: it's reset, as one
+// that came in standby with no DIAL is.
+func TestDIAL_OffMeanwhile(t *testing.T) {
+	simtest.Turn(t)
+	s := tvOn(t)
+	var srv simkit.Server
+	defer srv.Close()
+	l, err := simkit.Listen(s.Host(), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waiting := make(chan struct{})
+	srv.Serve(l, nil, simkit.Routes{{Methods: "GET", Path: "/apps/{name}", Handle: func(w http.ResponseWriter, r *http.Request, app string) {
+		close(waiting) // and then waits for s.mu, which the test holds
+		s.dial(s.dialApp)(w, r, app)
+	}}})
+	c, err := net.Dial("tcp", l.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	s.mu.Lock()
+	io.WriteString(c, "GET /apps/YouTube HTTP/1.1\r\nHost: tv\r\n\r\n")
+	select {
+	case <-waiting:
+	case <-time.After(10 * time.Second):
+		s.mu.Unlock()
+		t.Fatal("the request never came")
+	}
+	s.turnOff()
+	s.mu.Unlock()
+	c.SetReadDeadline(time.Now().Add(5 * time.Second))
+	if b, err := io.ReadAll(c); !errors.Is(err, syscall.ECONNRESET) || len(b) > 0 {
+		t.Errorf("answered %q, %v; want a reset", b, err)
+	}
+}
+
+// /_sim/state is one moment's: what a /_sim/set changes together is never half there.
+func TestStateJSON_OneMoment(t *testing.T) {
+	simtest.Turn(t)
+	s := tvOn(t)
+	stop := make(chan struct{})
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for i := 0; ; i++ {
+			select {
+			case <-stop:
+				return
+			default:
+			}
+			if i%2 == 0 {
+				s.Set(map[string]any{"volume": 20, "errors": map[string]any{"ssap://audio/getVolume": "401 no"}})
+			} else {
+				s.Set(map[string]any{"volume": 12, "errors": map[string]any{}})
+			}
+		}
+	}()
+	defer func() { close(stop); <-done }()
+	for range 3000 {
+		var got struct {
+			Volume int               `json:"volume"`
+			Errors map[string]string `json:"errors"`
+		}
+		if err := json.Unmarshal([]byte(simkit.JSON(s.stateJSON())), &got); err != nil {
+			t.Fatal(err)
+		}
+		if (got.Volume == 20) != (len(got.Errors) == 1) {
+			t.Fatalf("volume %d with errors %v: two moments", got.Volume, got.Errors)
+		}
+	}
+}
+
+// A start that fails partway, at Wake-on-LAN, leaves nothing behind: its ports free, the
+// player closed and the TV's life over.
+func TestStart_FailsAtWakeOnLAN(t *testing.T) {
+	simtest.Turn(t)
+	var s *Sim
+	err := simkit.OwnHost(func(host string) error {
+		s = newSim(Options{Host: host, WOL: true, MAC: "not a MAC", Pairing: "accept", PromptTime: time.Millisecond})
+		return s.listen()
+	})
+	if err == nil || !strings.Contains(err.Error(), "isn't a MAC address") {
+		t.Fatalf("started: %v", err)
+	}
+	if s.turnedOn == nil || s.turnedOn.Err() == nil {
+		t.Error("the TV's life goes on")
+	}
+	if !s.player.Closed() {
+		t.Error("the player is still open")
+	}
+	for _, port := range []int{wsPort, wssPort, dialPort, controlPort} {
+		l, err := net.Listen("tcp4", at(s, port))
+		if err != nil {
+			t.Errorf("%d: %v", port, err)
+			continue
+		}
+		l.Close()
+	}
+}
+
+// Set refuses what has no JSON form, or more nesting than /_sim/set takes, rather than panic;
+// and changes nothing.
+func TestSet_NoJSONForm(t *testing.T) {
+	simtest.Turn(t)
+	s := tvOn(t)
+	before := s.State()
+	deep := any("x")
+	for range 100_000 {
+		deep = []any{deep}
+	}
+	for _, v := range []any{math.NaN(), math.Inf(-1), make(chan int), func() {}, deep} {
+		if err := s.Set(map[string]any{"volume": 7, "x": v}); err == nil {
+			t.Errorf("%T was taken", v)
+		}
+	}
+	if after := s.State(); !reflect.DeepEqual(before, after) {
+		t.Errorf("it changed:\n%+v\n%+v", before, after)
+	}
+}
+
+// setMutes that take as long land in the order they were sent, however close together:
+// the TV ends as the last one said. Each round waits until both have landed (not a fixed
+// sleep, which a busy machine can outlast), with delays long enough that a sleep would fail
+func TestSetMute_LandInOrder(t *testing.T) {
+	simtest.Turn(t)
+	s := tvOn(t)
+	c := dial(t, s)
+	landed := make(chan struct{}, 2)
+	s.mu.Lock()
+	s.muteLanded = func() { landed <- struct{}{} }
+	s.mu.Unlock()
+	s.Set(map[string]any{"mute_delay": 0.05})
+	for i := range 20 {
+		first := i%2 == 0
+		c.Send(request("audio/setMute", `{"mute": `+strconv.FormatBool(first)+`}`))
+		c.Send(request("audio/setMute", `{"mute": `+strconv.FormatBool(!first)+`}`))
+		hear(t, c, "returnValue")
+		hear(t, c, "returnValue")
+		for range 2 {
+			select {
+			case <-landed:
+			case <-time.After(10 * time.Second):
+				t.Fatalf("round %d: a setMute never landed", i)
+			}
+		}
+		if s.State().Muted == first {
+			t.Fatalf("round %d: setMute %v, then %v: the TV ended muted: %v", i, first, !first, first)
+		}
+	}
+}

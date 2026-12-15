@@ -56,8 +56,8 @@ def requirement(req):
 
 class ScriptLocks(unittest.TestCase):
     def test_the_scripts_are_found(self):
-        names = {p.name for p in uv_scripts()}
-        self.assertEqual(names, {"mpris.py"})
+        # None now: the media keys (mpris.py, the last) are in Go. A new one needs its lock
+        self.assertEqual({p.name for p in uv_scripts()}, set())
 
     def test_each_script_has_a_lock_made_from_its_header(self):
         for script in uv_scripts():

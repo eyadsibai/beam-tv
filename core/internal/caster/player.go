@@ -93,7 +93,7 @@ func NewPlayer(library Library) func(s *Service, stateDir string) player {
 			post: s.Post, log: s.log.line, crash: s.log.crash, positions: positions, library: library,
 			server: &Server{Port: s.port, Log: s.log.line, Debug: os.Getenv("CAST_DEBUG") == "1"},
 			finder: newFinder(s.port, s.log.line),
-			prep: &preparer{library: library, positions: positions, runtime: s.dir, kind: kindOf, resolve: ResolveLink,
+			prep: &preparer{library: library, positions: positions, runtime: s.dir, port: s.port, kind: kindOf, visit: visit, resolve: ResolveLink,
 				encoders: &Encoders{Log: func(line string) { s.log.line("INFO", line) }}},
 			queueFile: filepath.Join(stateDir, "queue.json"), now: time.Now, nap: time.Sleep,
 			pace: pace{look: time.Second, command: 15 * time.Second, models: time.Minute},
@@ -566,6 +566,15 @@ func (p *queuePlayer) ready(a *attempt, was tv, it item) {
 		}
 		was = tv{name: name, host: host, via: (&command{stderr: os.Stderr}).via(name)}
 	}
+	var link *found
+	if it.Kind == "url" && !forApp(it, was.cast()) {
+		var err error
+		note("Looking up the link…")
+		if link, err = p.prep.lookUp(a.ctx, it.Src); err != nil {
+			failed(err)
+			return
+		}
+	}
 	t, err := p.finder.find(a.ctx, was, note)
 	if err != nil {
 		failed(err)
@@ -583,7 +592,7 @@ func (p *queuePlayer) ready(a *attempt, was tv, it item) {
 		}
 		p.tv = *t
 	})
-	v, err := p.prep.prepare(a.ctx, it, t, a.from, note)
+	v, err := p.prep.prepare(a.ctx, it, link, t, a.from, note)
 	if err != nil {
 		failed(err)
 		return
@@ -639,7 +648,7 @@ func (p *queuePlayer) serve(a *attempt) (err error) {
 		return err
 	}
 	if v.convert != nil && v.media != nil {
-		if v.convert.Inputs, err = p.server.Relay(v.media, p.current().Src); err != nil {
+		if v.convert.Inputs, err = p.server.Relay(v.media, v.page); err != nil {
 			return err
 		}
 	}
@@ -846,15 +855,28 @@ func (p *queuePlayer) pollStart(l looked, now time.Time, settled bool) {
 			p.at = to
 			p.graceEnd = p.now().Add(graceSeek)
 		}
+	case p.refused() != nil:
+		p.fail(p.refused())
 	case stopped && l.why == "ERROR":
 		if !p.inHD() {
 			p.fail(errors.New("The Cast device couldn't play the video"))
 		}
 	case stopped && l.why == "FINISHED" && p.mode != "app" && settled:
 		p.finished() // a short one, over between two looks: it's what we loaded
+	case now.After(p.deadline) && p.server.Refused() != nil:
+		p.fail(p.server.Refused())
 	case now.After(p.deadline):
 		p.fail(errors.New("The TV didn't start playing. If it never fetched the video, run: beam firewall"))
 	}
+}
+
+// refused is why ffmpeg gave up on a link: some of its media is at an address the relay doesn't
+// fetch from. nil when that isn't why, or it went on without.
+func (p *queuePlayer) refused() *Error {
+	if a := p.attempt; a != nil && a.sent != nil && a.sent.Failed() {
+		return p.server.Refused()
+	}
+	return nil
 }
 
 // over is for a TV that has stopped: at the end of the video, or because somebody stopped it or
@@ -866,12 +888,17 @@ func (p *queuePlayer) over(l looked) {
 	if p.tv.cast() { // a Cast device does, but for its YouTube app, which may not
 		ended = l.why == "FINISHED" || l.why == "" && p.mode == "app" && nearEnd && !l.taken
 	}
-	if ended {
+	why := p.refused() // a refusal near the end isn't the end either, as in a broadcast
+	if ended && why == nil {
 		p.finished()
 		return
 	}
 	p.savePosition()
 	p.takeBack()
+	if why != nil {
+		p.fail(why)
+		return
+	}
 	if p.tv.cast() && l.why == "ERROR" {
 		p.fail(errors.New("The Cast device stopped playing the video"))
 		return

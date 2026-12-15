@@ -99,6 +99,9 @@ type Seconds float64
 // MarshalJSON is repr().
 func (s Seconds) MarshalJSON() ([]byte, error) { return []byte(py.FloatRepr(float64(s))), nil }
 
+// Duration is as much time.
+func (s Seconds) Duration() time.Duration { return time.Duration(float64(s) * float64(time.Second)) }
+
 // Dict is a JSON object with its keys in this order: key, value, key, value, ...
 func Dict(kv ...any) *py.Object {
 	o := py.NewObject()
@@ -121,6 +124,21 @@ func JSON(v any) string {
 		panic(err) // a simulator's own state or reply, which always has a JSON form
 	}
 	return py.Dumps(v, true)
+}
+
+// Changes is what a simulator's Set takes, as /_sim/set would read it: an error, not a panic,
+// for a value with no JSON form (NaN, a channel, a function) or more nesting than py.Load
+// takes.
+func Changes(changes map[string]any) (*py.Object, error) {
+	b, err := json.Marshal(changes)
+	if err != nil {
+		return nil, err
+	}
+	v, err := py.Load(b)
+	if err != nil {
+		return nil, err
+	}
+	return py.AsObject(v), nil
 }
 
 // DecodeBase64 is base64.b64decode(s): what isn't in the alphabet is skipped, and so is

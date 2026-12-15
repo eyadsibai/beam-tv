@@ -237,6 +237,7 @@ type Sent struct {
 	ended  context.Context // done once it's taken back
 	end    context.CancelFunc
 	done   atomic.Bool
+	failed atomic.Bool
 }
 
 // Send makes something fetchable, at an address of its own.
@@ -264,6 +265,16 @@ func (v *Sent) Back() {
 
 // Done says whether a conversion has been sent to its end.
 func (v *Sent) Done() bool { return v.done.Load() }
+
+// Failed says whether ffmpeg gave up on it the last time: for a shared one, the ffmpeg that the
+// TV at those addresses read.
+func (v *Sent) Failed(tv ...string) bool {
+	if v.Shared != nil {
+		brokeOff, _ := v.Shared.end(tv)
+		return brokeOff
+	}
+	return v.failed.Load()
+}
 
 // FilePath and StreamPath are what follows the base in the video's address. A conversion starts
 // `at` seconds in, and n makes its address a new one for a TV that keeps what it has fetched.
@@ -301,13 +312,14 @@ func MIME(path string) string {
 	return "video/mp4"
 }
 
-// Relay gives ffmpeg an address on this computer for each of a link's media; page is the link.
-func (s *Server) Relay(media []Media, page string) ([]string, error) {
+// Relay gives ffmpeg an address on this computer for each of a link's media; page is the link,
+// visited. Without it nothing at home is fetched.
+func (s *Server) Relay(media []Media, page *Page) ([]string, error) {
 	out, err := s.addRelays(media, page)
 	return out, withHolder(err)
 }
 
-func (s *Server) addRelays(media []Media, page string) ([]string, error) {
+func (s *Server) addRelays(media []Media, page *Page) ([]string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.inside == nil {
@@ -320,6 +332,7 @@ func (s *Server) addRelays(media []Media, page string) ([]string, error) {
 	var out []string
 	for _, m := range media {
 		r := newRelay(secret(24), m, page, s.Port)
+		r.log = s.log
 		s.relays = append(s.relays, r)
 		out = append(out, r.address("v", m.URL))
 	}
@@ -337,6 +350,61 @@ func (s *Server) ForgetRelays() {
 		s.inside()
 		s.inside = nil
 	}
+}
+
+// Refused is why some of the link's media wasn't fetched, nil when nothing was refused.
+func (s *Server) Refused() (why *Error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, r := range s.relays {
+		if w := r.refused(); w != nil && (why == nil || why == errAround) {
+			why = w
+		}
+	}
+	return why
+}
+
+// wentAround notes that an ffmpeg asked for an address other than the relay's, if it's one of
+// Beam's by its login: any program here can ask.
+func (s *Server) wentAround(login string) bool {
+	s.mu.Lock()
+	relays := slices.Clone(s.relays)
+	s.mu.Unlock()
+	var from *relay
+	for _, r := range relays {
+		if subtle.ConstantTimeCompare([]byte("Basic "+base64.StdEncoding.EncodeToString([]byte("beam:"+r.login))), []byte(login)) == 1 {
+			from = r
+		}
+	}
+	if from == nil {
+		return false
+	}
+	from.refuse(errAround)
+	return true
+}
+
+// ffmpegEnv is the environment of an ffmpeg that reads a link: the relay is its proxy, for every
+// address, so one it finds in the media by itself gets no further than here. The user's own proxy
+// is the relay's to use. The login tells that it's this ffmpeg that asks; it isn't the key in the
+// relay's address, which is on the command line for all to read. nil, this program's, for a file.
+func (s *Server) ffmpegEnv(c *Conversion) []string {
+	i := slices.IndexFunc(c.Inputs, IsURL)
+	if i < 0 {
+		return nil
+	}
+	login := ""
+	if u, err := url.Parse(c.Inputs[i]); err == nil {
+		if parts := strings.Split(u.Path, "/"); len(parts) > 2 {
+			if r := s.relay(parts[2]); r != nil {
+				login = "beam:" + r.login + "@"
+			}
+		}
+	}
+	env := slices.DeleteFunc(os.Environ(), func(v string) bool {
+		name, _, _ := strings.Cut(v, "=")
+		return strings.HasSuffix(strings.ToLower(name), "_proxy")
+	})
+	return append(env, "http_proxy=http://"+login+"127.0.0.1:"+strconv.Itoa(s.Port), "no_proxy=")
 }
 
 func (s *Server) relay(key string) *relay {
@@ -397,12 +465,29 @@ var subsAtRe = regexp.MustCompile(`^t([0-9]{1,9})$`)
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	from, _, _ := net.SplitHostPort(r.RemoteAddr)
 	from = plainIP(from)
-	path, query, _ := strings.Cut(r.RequestURI, "?")
+	own, around := "127.0.0.1:"+strconv.Itoa(s.Port), false
+	asked := r.RequestURI
+	if r.URL.Host != "" { // a whole address, as a proxy is asked: ffmpeg does (ffmpegEnv)
+		around = from == "127.0.0.1" && (r.URL.Host != own || r.URL.Scheme != "http")
+		if asked = r.URL.RequestURI(); around {
+			asked = "another's" // in the log too
+		}
+	}
+	path, query, _ := strings.Cut(asked, "?")
 	parts := strings.Split(strings.Trim(path, "/"), "/")
 	if s.Debug {
 		w = &traced{w, func(code int) {
-			s.log("", fmt.Sprintf(`%s "%s %s %s" %d - [%s]`, from, r.Method, withoutToken(r.RequestURI), r.Proto, code, r.Header.Get("Range")))
+			s.log("", fmt.Sprintf(`%s "%s %s %s" %d - [%s]`, from, r.Method, withoutToken(asked), r.Proto, code, r.Header.Get("Range")))
 		}}
+	}
+	if around {
+		if !s.wentAround(r.Header.Get("Proxy-Authorization")) {
+			w.Header()["Proxy-Authenticate"] = []string{`Basic realm="beam"`} // ffmpeg waits to be asked
+			webserve.Error(w, r, 407, "")
+			return
+		}
+		webserve.Error(w, r, 403, "")
+		return
 	}
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		webserve.Error(w, r, 501, "Unsupported method ("+py.Repr(r.Method)+")")
@@ -415,7 +500,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if parts[0] == "relay" {
 		// For ffmpeg, which asks at the address it was given. Any page in a browser here can
 		// reach this port too, under a name of its own that it has pointed at 127.0.0.1
-		if from != "127.0.0.1" || r.Host != "127.0.0.1:"+strconv.Itoa(s.Port) {
+		if from != "127.0.0.1" || r.Host != own {
 			webserve.Error(w, r, 403, "")
 			return
 		}
@@ -563,7 +648,13 @@ func (v *Sent) serveStream(w http.ResponseWriter, r *http.Request, from string, 
 		v.Shared.goesAlone(from)
 		at = v.Shared.at
 	}
-	wrote, err := v.Convert.run(ctx, to, at, log)
+	wrote, err := v.Convert.run(ctx, v.server.ffmpegEnv(v.Convert), to, at, log)
+	var failed *exec.ExitError
+	if v.Shared != nil {
+		v.Shared.endsAlone(from, errors.As(err, &failed)) // that TV's, and no other's
+	} else {
+		v.failed.Store(errors.As(err, &failed))
+	}
 	if v.server.Debug {
 		how := "ffmpeg ended"
 		if errors.Is(err, errHungUp) {
@@ -603,15 +694,16 @@ var errHungUp = errors.New("the TV hung up")
 // converting counts the conversions that run: a service that ends waits for theirs to.
 var converting atomic.Int32
 
-// run converts the video into w, on the CPU when the graphics card's encoder refuses it.
-func (c *Conversion) run(ctx context.Context, w io.Writer, at float64, log func(level, line string)) (wrote int64, err error) {
+// run converts the video into w, with ffmpeg in this environment (ffmpegEnv), on the CPU when the
+// graphics card's encoder refuses it.
+func (c *Conversion) run(ctx context.Context, env []string, w io.Writer, at float64, log func(level, line string)) (wrote int64, err error) {
 	converting.Add(1)
 	defer converting.Add(-1)
-	wrote, err = c.stream(ctx, w, at, false, log)
+	wrote, err = c.stream(ctx, env, w, at, false, log)
 	var failed *exec.ExitError
 	if wrote == 0 && c.Fallback != nil && errors.As(err, &failed) { // before anything came out of it
 		log("WARN", "hardware encode produced no output; falling back to libx264")
-		wrote, err = c.stream(ctx, w, at, true, log)
+		wrote, err = c.stream(ctx, env, w, at, true, log)
 	}
 	return wrote, err
 }
@@ -619,11 +711,11 @@ func (c *Conversion) run(ctx context.Context, w io.Writer, at float64, log func(
 // stream runs ffmpeg once, its output going to w, and says how much it wrote. There's no error
 // when ffmpeg got to the end of the video. Stopped by ctx, or by w failing (errHungUp), ffmpeg
 // is killed, and it has gone when this returns.
-func (c *Conversion) stream(ctx context.Context, w io.Writer, at float64, onCPU bool, log func(level, line string)) (wrote int64, err error) {
+func (c *Conversion) stream(ctx context.Context, env []string, w io.Writer, at float64, onCPU bool, log func(level, line string)) (wrote int64, err error) {
 	ctx, stop := context.WithCancelCause(ctx)
 	defer stop(nil)
 	cmd := exec.CommandContext(ctx, "ffmpeg", c.Args(at, onCPU)...)
-	cmd.WaitDelay = time.Second
+	cmd.Env, cmd.WaitDelay = env, time.Second
 	said := &tail{}
 	cmd.Stderr = said
 	made, err := cmd.StdoutPipe()

@@ -1,0 +1,766 @@
+> reset
+200 OK
+Content-Type: application/json
+{"kind": "tv", "power": "PowerOn", "control": "enabled", "limited_allow": ["/", "/query/device-info"], "app": "", "input": "", "screensaver": false, "volume": 20, "muted": false, "text": "", "name": "Living Room Roku TV", "ssdp": true, "apps": [{"id": "tvinput.dtv", "name": "Live TV"}, {"id": "tvinput.hdmi1", "name": "HDMI 1"}, {"id": "tvinput.hdmi2", "name": "HDMI 2"}, {"id": "tvinput.hdmi3", "name": "HDMI 3"}, {"id": "tvinput.hdmi4", "name": "HDMI 4"}, {"id": "tvinput.cvbs", "name": "AV"}, {"id": "12", "name": "Netflix"}, {"id": "13", "name": "Prime Video"}, {"id": "837", "name": "YouTube"}, {"id": "2285", "name": "Hulu"}, {"id": "291097", "name": "Disney Plus"}, {"id": "151908", "name": "The Roku Channel"}, {"id": "13535", "name": "Plex - Free Movies & TV"}, {"id": "22297", "name": "Spotify Music"}], "playing": null, "keys": [], "launches": [], "inputs": [], "requests": [], "forbidden": 0}
+> POST 8060 /_sim/set {"kind": "stick"}
+200 OK
+Content-Type: application/json
+now kind: "stick"
+now name: "Bedroom Roku"
+now apps: [{"id": "12", "name": "Netflix"}, {"id": "13", "name": "Prime Video"}, {"id": "837", "name": "YouTube"}, {"id": "2285", "name": "Hulu"}, {"id": "291097", "name": "Disney Plus"}, {"id": "151908", "name": "The Roku Channel"}, {"id": "13535", "name": "Plex - Free Movies & TV"}, {"id": "22297", "name": "Spotify Music"}]
+> POST 8060 /keypress/PowerOff 
+200 OK
+
+> POST 8060 /keypress/InputHDMI1 
+200 OK
+
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+now keys: ["PowerOff", "InputHDMI1"]
+now requests: ["POST /keypress/PowerOff", "POST /keypress/InputHDMI1"]
+> POST 8060 /launch/tvinput.hdmi1 
+404 Not Found
+
+> POST 8060 /_sim/set {"power": "Asleep"}
+400 Bad Request
+Content-Type: application/json
+{"error": "power is one of PowerOn, DisplayOff"}
+> reset
+200 OK
+Content-Type: application/json
+now kind: "tv"
+now name: "Living Room Roku TV"
+now apps: [{"id": "tvinput.dtv", "name": "Live TV"}, {"id": "tvinput.hdmi1", "name": "HDMI 1"}, {"id": "tvinput.hdmi2", "name": "HDMI 2"}, {"id": "tvinput.hdmi3", "name": "HDMI 3"}, {"id": "tvinput.hdmi4", "name": "HDMI 4"}, {"id": "tvinput.cvbs", "name": "AV"}, {"id": "12", "name": "Netflix"}, {"id": "13", "name": "Prime Video"}, {"id": "837", "name": "YouTube"}, {"id": "2285", "name": "Hulu"}, {"id": "291097", "name": "Disney Plus"}, {"id": "151908", "name": "The Roku Channel"}, {"id": "13535", "name": "Plex - Free Movies & TV"}, {"id": "22297", "name": "Spotify Music"}]
+now keys: []
+now requests: []
+> GET 8060 /query/apps 
+200 OK
+Content-Type: text/xml; charset=utf-8
+<?xml version="1.0" encoding="UTF-8" ?>
+<apps>
+	<app id="tvinput.dtv" type="tvin" version="1.0.0">Live TV</app>
+	<app id="tvinput.hdmi1" type="tvin" version="1.0.0">HDMI 1</app>
+	<app id="tvinput.hdmi2" type="tvin" version="1.0.0">HDMI 2</app>
+	<app id="tvinput.hdmi3" type="tvin" version="1.0.0">HDMI 3</app>
+	<app id="tvinput.hdmi4" type="tvin" version="1.0.0">HDMI 4</app>
+	<app id="tvinput.cvbs" type="tvin" version="1.0.0">AV</app>
+	<app id="12" type="appl" version="5.2.0">Netflix</app>
+	<app id="13" type="appl" version="14.4.1">Prime Video</app>
+	<app id="837" type="appl" version="2.24.4">YouTube</app>
+	<app id="2285" type="appl" version="9.4.2">Hulu</app>
+	<app id="291097" type="appl" version="1.48.0">Disney Plus</app>
+	<app id="151908" type="appl" version="3.4.10">The Roku Channel</app>
+	<app id="13535" type="appl" version="8.4.2">Plex - Free Movies &amp; TV</app>
+	<app id="22297" type="appl" version="2024.12.1">Spotify Music</app>
+</apps>
+
+> GET 8060 /query/active-app 
+200 OK
+Content-Type: text/xml; charset=utf-8
+<?xml version="1.0" encoding="UTF-8" ?>
+<active-app>
+	<app>Roku</app>
+</active-app>
+
+> POST 8060 /_sim/set {"screensaver": true}
+200 OK
+Content-Type: application/json
+now screensaver: true
+now requests: ["GET /query/apps", "GET /query/active-app"]
+> GET 8060 /query/active-app 
+200 OK
+Content-Type: text/xml; charset=utf-8
+<?xml version="1.0" encoding="UTF-8" ?>
+<active-app>
+	<app>Roku</app>
+	<screensaver id="55545" type="ssvr" version="2.0.1">Default screensaver</screensaver>
+</active-app>
+
+> GET 8060 /query/icon/12 
+200 OK
+Content-Type: image/png
+(69 bytes, SHA-256 c9bd82008f736adc70a14a7692aa28e82beb7878bb5701374679b6067b8eb015)
+> GET 8060 /query/icon/99999 
+404 Not Found
+
+> POST 8060 /_sim/set {"kind": "stick", "apps": [{"id": "555", "name": "Test Channel"}]}
+200 OK
+Content-Type: application/json
+now kind: "stick"
+now name: "Bedroom Roku"
+now apps: [{"id": "555", "name": "Test Channel"}]
+now requests: ["GET /query/apps", "GET /query/active-app", "GET /query/active-app", "GET /query/icon/12", "GET /query/icon/99999"]
+> GET 8060 /query/apps 
+200 OK
+Content-Type: text/xml; charset=utf-8
+<?xml version="1.0" encoding="UTF-8" ?>
+<apps>
+	<app id="555" type="appl" version="1.0.0">Test Channel</app>
+</apps>
+
+> reset
+200 OK
+Content-Type: application/json
+now kind: "tv"
+now screensaver: false
+now name: "Living Room Roku TV"
+now apps: [{"id": "tvinput.dtv", "name": "Live TV"}, {"id": "tvinput.hdmi1", "name": "HDMI 1"}, {"id": "tvinput.hdmi2", "name": "HDMI 2"}, {"id": "tvinput.hdmi3", "name": "HDMI 3"}, {"id": "tvinput.hdmi4", "name": "HDMI 4"}, {"id": "tvinput.cvbs", "name": "AV"}, {"id": "12", "name": "Netflix"}, {"id": "13", "name": "Prime Video"}, {"id": "837", "name": "YouTube"}, {"id": "2285", "name": "Hulu"}, {"id": "291097", "name": "Disney Plus"}, {"id": "151908", "name": "The Roku Channel"}, {"id": "13535", "name": "Plex - Free Movies & TV"}, {"id": "22297", "name": "Spotify Music"}]
+now requests: []
+> GET 8060 / 
+200 OK
+Content-Type: text/xml; charset=utf-8
+<?xml version="1.0" encoding="UTF-8" ?>
+<root xmlns="urn:schemas-upnp-org:device-1-0">
+<specVersion><major>1</major><minor>0</minor></specVersion>
+<device>
+<deviceType>urn:roku-com:device:player:1-0</deviceType>
+<friendlyName>Living Room Roku TV</friendlyName>
+<manufacturer>Roku</manufacturer>
+<manufacturerURL>http://www.roku.com/</manufacturerURL>
+<modelDescription>Roku Streaming Player Network Media</modelDescription>
+<modelName>Roku TV</modelName>
+<modelNumber>7000X</modelNumber>
+<modelURL>http://www.roku.com/</modelURL>
+<serialNumber>X00000SIM001</serialNumber>
+<UDN>uuid:29600000-0000-1000-8000-020000000040</UDN>
+<serviceList>
+<service>
+<serviceType>urn:roku-com:service:ecp:1</serviceType>
+<serviceId>urn:roku-com:serviceId:ecp1-0</serviceId>
+<controlURL/>
+<eventSubURL/>
+<SCPDURL>ecp_SCPD.xml</SCPDURL>
+</service>
+</serviceList>
+</device>
+</root>
+
+> reset
+200 OK
+Content-Type: application/json
+> GET 8060 /query/device-info 
+200 OK
+Content-Type: text/xml; charset=utf-8
+<?xml version="1.0" encoding="UTF-8" ?>
+<device-info>
+	<udn>29600000-0000-1000-8000-020000000040</udn>
+	<serial-number>X00000SIM001</serial-number>
+	<device-id>S00000SIM001</device-id>
+	<vendor-name>Roku</vendor-name>
+	<model-name>Roku TV</model-name>
+	<model-number>7000X</model-number>
+	<model-region>US</model-region>
+	<is-tv>true</is-tv>
+	<is-stick>false</is-stick>
+	<screen-size>55</screen-size>
+	<panel-id>1</panel-id>
+	<tuner-type>ATSC</tuner-type>
+	<supports-ethernet>true</supports-ethernet>
+	<wifi-mac>02:00:00:00:00:40</wifi-mac>
+	<ethernet-mac>02:00:00:00:00:41</ethernet-mac>
+	<network-type>wifi</network-type>
+	<network-name>TestNet</network-name>
+	<friendly-device-name>Living Room Roku TV</friendly-device-name>
+	<friendly-model-name>Roku TV</friendly-model-name>
+	<default-device-name>Roku TV - X00000SIM001</default-device-name>
+	<user-device-name>Living Room Roku TV</user-device-name>
+	<user-device-location>Living room</user-device-location>
+	<build-number>EHB.10E04232A</build-number>
+	<software-version>14.1.4</software-version>
+	<software-build>4232</software-build>
+	<secure-device>true</secure-device>
+	<language>en</language>
+	<country>US</country>
+	<locale>en_US</locale>
+	<time-zone-auto>true</time-zone-auto>
+	<time-zone>US/Eastern</time-zone>
+	<time-zone-name>United States/Eastern</time-zone-name>
+	<time-zone-tz>America/New_York</time-zone-tz>
+	<time-zone-offset>-300</time-zone-offset>
+	<clock-format>12-hour</clock-format>
+	<uptime>86400</uptime>
+	<power-mode>PowerOn</power-mode>
+	<supports-suspend>true</supports-suspend>
+	<supports-find-remote>true</supports-find-remote>
+	<find-remote-is-possible>false</find-remote-is-possible>
+	<supports-audio-guide>true</supports-audio-guide>
+	<supports-rva>true</supports-rva>
+	<developer-enabled>false</developer-enabled>
+	<keyed-developer-id/>
+	<search-enabled>true</search-enabled>
+	<search-channels-enabled>true</search-channels-enabled>
+	<voice-search-enabled>true</voice-search-enabled>
+	<notifications-enabled>true</notifications-enabled>
+	<notifications-first-use>false</notifications-first-use>
+	<supports-private-listening>true</supports-private-listening>
+	<headphones-connected>false</headphones-connected>
+	<supports-warm-standby>true</supports-warm-standby>
+	<supports-ecs-textedit>true</supports-ecs-textedit>
+	<supports-ecs-microphone>true</supports-ecs-microphone>
+	<supports-wake-on-wlan>true</supports-wake-on-wlan>
+	<supports-airplay>true</supports-airplay>
+	<has-play-on-roku>true</has-play-on-roku>
+	<has-mobile-screensaver>true</has-mobile-screensaver>
+	<support-url>roku.com/support</support-url>
+	<grandcentral-version>11.3.25</grandcentral-version>
+	<trc-version>3.0</trc-version>
+	<trc-channel-version>9.3.10</trc-channel-version>
+	<davinci-version>2.8.20</davinci-version>
+	<av-sync-calibration-enabled>3.0</av-sync-calibration-enabled>
+</device-info>
+
+> POST 8060 /_sim/set {"kind": "stick", "name": "Den"}
+200 OK
+Content-Type: application/json
+now kind: "stick"
+now name: "Den"
+now apps: [{"id": "12", "name": "Netflix"}, {"id": "13", "name": "Prime Video"}, {"id": "837", "name": "YouTube"}, {"id": "2285", "name": "Hulu"}, {"id": "291097", "name": "Disney Plus"}, {"id": "151908", "name": "The Roku Channel"}, {"id": "13535", "name": "Plex - Free Movies & TV"}, {"id": "22297", "name": "Spotify Music"}]
+now requests: ["GET /query/device-info"]
+> GET 8060 /query/device-info 
+200 OK
+Content-Type: text/xml; charset=utf-8
+<?xml version="1.0" encoding="UTF-8" ?>
+<device-info>
+	<udn>29600000-0000-1000-8000-020000000040</udn>
+	<serial-number>X00000SIM001</serial-number>
+	<device-id>S00000SIM001</device-id>
+	<vendor-name>Roku</vendor-name>
+	<model-name>Roku Streaming Stick 4K</model-name>
+	<model-number>3820X</model-number>
+	<model-region>US</model-region>
+	<is-tv>false</is-tv>
+	<is-stick>true</is-stick>
+	<supports-ethernet>false</supports-ethernet>
+	<wifi-mac>02:00:00:00:00:40</wifi-mac>
+	<network-type>wifi</network-type>
+	<network-name>TestNet</network-name>
+	<friendly-device-name>Den</friendly-device-name>
+	<friendly-model-name>Roku Streaming Stick 4K</friendly-model-name>
+	<default-device-name>Roku Streaming Stick 4K - X00000SIM001</default-device-name>
+	<user-device-name>Den</user-device-name>
+	<user-device-location>Bedroom</user-device-location>
+	<build-number>EHB.10E04232A</build-number>
+	<software-version>14.1.4</software-version>
+	<software-build>4232</software-build>
+	<secure-device>true</secure-device>
+	<language>en</language>
+	<country>US</country>
+	<locale>en_US</locale>
+	<time-zone-auto>true</time-zone-auto>
+	<time-zone>US/Eastern</time-zone>
+	<time-zone-name>United States/Eastern</time-zone-name>
+	<time-zone-tz>America/New_York</time-zone-tz>
+	<time-zone-offset>-300</time-zone-offset>
+	<clock-format>12-hour</clock-format>
+	<uptime>86400</uptime>
+	<power-mode>PowerOn</power-mode>
+	<supports-suspend>false</supports-suspend>
+	<supports-find-remote>true</supports-find-remote>
+	<find-remote-is-possible>false</find-remote-is-possible>
+	<supports-audio-guide>true</supports-audio-guide>
+	<supports-rva>true</supports-rva>
+	<developer-enabled>false</developer-enabled>
+	<keyed-developer-id/>
+	<search-enabled>true</search-enabled>
+	<search-channels-enabled>true</search-channels-enabled>
+	<voice-search-enabled>true</voice-search-enabled>
+	<notifications-enabled>true</notifications-enabled>
+	<notifications-first-use>false</notifications-first-use>
+	<supports-private-listening>true</supports-private-listening>
+	<headphones-connected>false</headphones-connected>
+	<supports-ecs-textedit>true</supports-ecs-textedit>
+	<supports-ecs-microphone>true</supports-ecs-microphone>
+	<supports-wake-on-wlan>false</supports-wake-on-wlan>
+	<supports-airplay>true</supports-airplay>
+	<has-play-on-roku>true</has-play-on-roku>
+	<has-mobile-screensaver>true</has-mobile-screensaver>
+	<support-url>roku.com/support</support-url>
+	<grandcentral-version>11.3.25</grandcentral-version>
+	<trc-version>3.0</trc-version>
+	<trc-channel-version>9.3.10</trc-channel-version>
+	<davinci-version>2.8.20</davinci-version>
+	<av-sync-calibration-enabled>3.0</av-sync-calibration-enabled>
+</device-info>
+
+> reset
+200 OK
+Content-Type: application/json
+now kind: "tv"
+now name: "Living Room Roku TV"
+now apps: [{"id": "tvinput.dtv", "name": "Live TV"}, {"id": "tvinput.hdmi1", "name": "HDMI 1"}, {"id": "tvinput.hdmi2", "name": "HDMI 2"}, {"id": "tvinput.hdmi3", "name": "HDMI 3"}, {"id": "tvinput.hdmi4", "name": "HDMI 4"}, {"id": "tvinput.cvbs", "name": "AV"}, {"id": "12", "name": "Netflix"}, {"id": "13", "name": "Prime Video"}, {"id": "837", "name": "YouTube"}, {"id": "2285", "name": "Hulu"}, {"id": "291097", "name": "Disney Plus"}, {"id": "151908", "name": "The Roku Channel"}, {"id": "13535", "name": "Plex - Free Movies & TV"}, {"id": "22297", "name": "Spotify Music"}]
+now requests: []
+> POST 8060 /_sim/set {"control": "disabled"}
+200 OK
+Content-Type: application/json
+now control: "disabled"
+> GET 8060 /query/device-info 
+403 Forbidden
+
+> GET 8060 / 
+403 Forbidden
+
+> POST 8060 /keypress/Home 
+403 Forbidden
+
+> udp "M-SEARCH * HTTP/1.1\r\nHost: 239.255.255.250:1900\r\nMan: \"ssdp:discover\"\r\nST: roku:ecp\r\nMX: 2\r\n\r\n"
+HOST:1900: "HTTP/1.1 200 OK\r\nCACHE-CONTROL: max-age=1800\r\nEXT:\r\nLOCATION: http://HOST:8060/\r\nSERVER: Roku/14.1.4 UPnP/1.0 Roku/14.1.4\r\nST: roku:ecp\r\nUSN: uuid:roku:ecp:X00000SIM001\r\n\r\n"
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+now requests: ["GET /query/device-info", "GET /", "POST /keypress/Home"]
+now forbidden: 3
+> reset
+200 OK
+Content-Type: application/json
+now control: "enabled"
+now requests: []
+now forbidden: 0
+> POST 8060 /keypress/Up 
+200 OK
+
+> POST 8060 /keypress/Select 
+200 OK
+
+> POST 8060 /keypress/Back 
+200 OK
+
+> POST 8060 /keypress/Rev 
+200 OK
+
+> POST 8060 /keypress/Fwd 
+200 OK
+
+> POST 8060 /keypress/InstantReplay 
+200 OK
+
+> POST 8060 /keypress/Info 
+200 OK
+
+> POST 8060 /keydown/Right 
+200 OK
+
+> POST 8060 /keyup/Right 
+200 OK
+
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+now keys: ["Up", "Select", "Back", "Rev", "Fwd", "InstantReplay", "Info", "down:Right", "up:Right"]
+now requests: ["POST /keypress/Up", "POST /keypress/Select", "POST /keypress/Back", "POST /keypress/Rev", "POST /keypress/Fwd", "POST /keypress/InstantReplay", "POST /keypress/Info", "POST /keydown/Right", "POST /keyup/Right"]
+> POST 8060 /keypress/NoSuchKey 
+400 Bad Request
+
+> GET 8060 /keypress/Home 
+405 Method Not Allowed
+
+> POST 8060 /launch/13 
+200 OK
+
+> POST 8060 /keypress/Home 
+200 OK
+
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+now keys: ["Up", "Select", "Back", "Rev", "Fwd", "InstantReplay", "Info", "down:Right", "up:Right", "Home"]
+now launches: [{"id": "13", "params": {}}]
+now requests: ["POST /keypress/Up", "POST /keypress/Select", "POST /keypress/Back", "POST /keypress/Rev", "POST /keypress/Fwd", "POST /keypress/InstantReplay", "POST /keypress/Info", "POST /keydown/Right", "POST /keyup/Right", "POST /keypress/NoSuchKey", "GET /keypress/Home", "POST /launch/13", "POST /keypress/Home"]
+> reset
+200 OK
+Content-Type: application/json
+now keys: []
+now launches: []
+now requests: []
+> POST 8060 /launch/12 
+200 OK
+
+> GET 8060 /query/active-app 
+200 OK
+Content-Type: text/xml; charset=utf-8
+<?xml version="1.0" encoding="UTF-8" ?>
+<active-app>
+	<app id="12" type="appl" version="5.2.0">Netflix</app>
+</active-app>
+
+> GET 8060 /query/media-player 
+200 OK
+Content-Type: text/xml; charset=utf-8
+<?xml version="1.0" encoding="UTF-8" ?>
+<player error="false" state="close"/>
+
+> POST 8060 /launch/837?contentId=dQw4w9WgXcQ&mediaType=live 
+200 OK
+
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+now app: "837"
+now playing: {"app": "837", "contentId": "dQw4w9WgXcQ", "mediaType": "live", "state": "play"}
+now launches: [{"id": "12", "params": {}}, {"id": "837", "params": {"contentId": "dQw4w9WgXcQ", "mediaType": "live"}}]
+now requests: ["POST /launch/12", "GET /query/active-app", "GET /query/media-player", "POST /launch/837?contentId=dQw4w9WgXcQ&mediaType=live"]
+> GET 8060 /query/media-player 
+200 OK
+Content-Type: text/xml; charset=utf-8
+<?xml version="1.0" encoding="UTF-8" ?>
+<player error="false" state="play">
+	<plugin bandwidth="20000000 bps" id="837" name="YouTube"/>
+	<format audio="aac_adts" captions="none" container="hls" drm="none" video="mpeg4_10b"/>
+	<position>12000 ms</position>
+	<duration>212000 ms</duration>
+	<is_live>true</is_live>
+</player>
+
+> POST 8060 /keypress/Play 
+200 OK
+
+> GET 8060 /query/media-player 
+200 OK
+Content-Type: text/xml; charset=utf-8
+<?xml version="1.0" encoding="UTF-8" ?>
+<player error="false" state="pause">
+	<plugin bandwidth="20000000 bps" id="837" name="YouTube"/>
+	<format audio="aac_adts" captions="none" container="hls" drm="none" video="mpeg4_10b"/>
+	<position>12000 ms</position>
+	<duration>212000 ms</duration>
+	<is_live>true</is_live>
+</player>
+
+> POST 8060 /launch/424242 
+404 Not Found
+
+> GET 8060 /launch/12 
+405 Method Not Allowed
+
+> reset
+200 OK
+Content-Type: application/json
+now app: ""
+now playing: null
+now launches: []
+now requests: []
+> POST 8060 /_sim/set {"control": "limited"}
+200 OK
+Content-Type: application/json
+now control: "limited"
+> GET 8060 /query/device-info 
+200 OK
+Content-Type: text/xml; charset=utf-8
+(the reply at line 145)
+> POST 8060 /keypress/Home 
+403 Forbidden
+Content-Type: text/plain; charset=utf-8
+ECP command not allowed in limited mode.
+> POST 8060 /launch/12 
+403 Forbidden
+Content-Type: text/plain; charset=utf-8
+ECP command not allowed in limited mode.
+> POST 8060 /input?a=1 
+403 Forbidden
+Content-Type: text/plain; charset=utf-8
+ECP command not allowed in limited mode.
+> GET 8060 /query/apps 
+403 Forbidden
+Content-Type: text/plain; charset=utf-8
+ECP command not allowed in limited mode.
+> GET 8060 /query/active-app 
+403 Forbidden
+Content-Type: text/plain; charset=utf-8
+ECP command not allowed in limited mode.
+> GET 8060 /query/icon/12 
+403 Forbidden
+Content-Type: text/plain; charset=utf-8
+ECP command not allowed in limited mode.
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+now requests: ["GET /query/device-info", "POST /keypress/Home", "POST /launch/12", "POST /input?a=1", "GET /query/apps", "GET /query/active-app", "GET /query/icon/12"]
+now forbidden: 6
+> POST 8060 /_sim/set {"limited_allow": ["/", "/query/device-info", "/query/active-app"]}
+200 OK
+Content-Type: application/json
+now limited_allow: ["/", "/query/device-info", "/query/active-app"]
+> GET 8060 /query/active-app 
+200 OK
+Content-Type: text/xml; charset=utf-8
+<?xml version="1.0" encoding="UTF-8" ?>
+<active-app>
+	<app>Roku</app>
+</active-app>
+
+> reset
+200 OK
+Content-Type: application/json
+now control: "enabled"
+now limited_allow: ["/", "/query/device-info"]
+now requests: []
+now forbidden: 0
+> GET 8060 /query/device-info 
+200 OK
+Content-Type: text/xml; charset=utf-8
+(the reply at line 145)
+> POST 8060 /keypress/Home 
+200 OK
+
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+now keys: ["Home"]
+now requests: ["GET /query/device-info", "POST /keypress/Home"]
+> POST 8060 /_sim/set [1]
+400 Bad Request
+Content-Type: application/json
+{"error": "send a JSON object"}
+> POST 8060 /_sim/set {"kind": []}
+400 Bad Request
+Content-Type: application/json
+{"error": "kind is one of tv, stick"}
+> POST 8060 /_sim/set {"volume": "x"}
+400 Bad Request
+Content-Type: application/json
+{"error": "volume is a whole number from 0 to 100"}
+> POST 8060 /_sim/set {"volume": 1e999}
+400 Bad Request
+Content-Type: application/json
+{"error": "volume is a whole number from 0 to 100"}
+> POST 8060 /_sim/set {"apps": [1]}
+400 Bad Request
+Content-Type: application/json
+{"error": "apps is a list of {\"id\", \"name\"}, or null for the default list"}
+> POST 8060 /_sim/set {"app": 5}
+400 Bad Request
+Content-Type: application/json
+{"error": "app is a string"}
+> POST 8060 /_sim/set {"muted": "yes"}
+400 Bad Request
+Content-Type: application/json
+{"error": "muted is true or false"}
+> POST 8060 /_sim/set {"limited_allow": "/"}
+400 Bad Request
+Content-Type: application/json
+{"error": "limited_allow is a list of paths"}
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+now keys: []
+now requests: []
+> udp "M-SEARCH * HTTP/1.1\r\nHost: 239.255.255.250:1900\r\nMan: \"ssdp:discover\"\r\nST: roku:ecp\r\nMX: 2\r\n\r\n"
+HOST:1900: "HTTP/1.1 200 OK\r\nCACHE-CONTROL: max-age=1800\r\nEXT:\r\nLOCATION: http://HOST:8060/\r\nSERVER: Roku/14.1.4 UPnP/1.0 Roku/14.1.4\r\nST: roku:ecp\r\nUSN: uuid:roku:ecp:X00000SIM001\r\n\r\n"
+> udp "M-SEARCH * HTTP/1.1\r\nHost: 239.255.255.250:1900\r\nMan: \"ssdp:discover\"\r\nST: ssdp:all\r\nMX: 2\r\n\r\n"
+HOST:1900: "HTTP/1.1 200 OK\r\nCACHE-CONTROL: max-age=1800\r\nEXT:\r\nLOCATION: http://HOST:8060/\r\nSERVER: Roku/14.1.4 UPnP/1.0 Roku/14.1.4\r\nST: roku:ecp\r\nUSN: uuid:roku:ecp:X00000SIM001\r\n\r\n"
+> udp "M-SEARCH * HTTP/1.1\r\nHost: 239.255.255.250:1900\r\nMan: \"ssdp:discover\"\r\nST: urn:schemas-upnp-org:device:MediaRenderer:1\r\nMX: 2\r\n\r\n"
+> POST 8060 /_sim/set {"ssdp": false}
+200 OK
+Content-Type: application/json
+now ssdp: false
+> udp "M-SEARCH * HTTP/1.1\r\nHost: 239.255.255.250:1900\r\nMan: \"ssdp:discover\"\r\nST: roku:ecp\r\nMX: 2\r\n\r\n"
+(no answer to any search)
+> reset
+200 OK
+Content-Type: application/json
+now ssdp: true
+> POST 8060 /keypress/PowerOff 
+200 OK
+
+> GET 8060 /query/device-info 
+200 OK
+Content-Type: text/xml; charset=utf-8
+<?xml version="1.0" encoding="UTF-8" ?>
+<device-info>
+	<udn>29600000-0000-1000-8000-020000000040</udn>
+	<serial-number>X00000SIM001</serial-number>
+	<device-id>S00000SIM001</device-id>
+	<vendor-name>Roku</vendor-name>
+	<model-name>Roku TV</model-name>
+	<model-number>7000X</model-number>
+	<model-region>US</model-region>
+	<is-tv>true</is-tv>
+	<is-stick>false</is-stick>
+	<screen-size>55</screen-size>
+	<panel-id>1</panel-id>
+	<tuner-type>ATSC</tuner-type>
+	<supports-ethernet>true</supports-ethernet>
+	<wifi-mac>02:00:00:00:00:40</wifi-mac>
+	<ethernet-mac>02:00:00:00:00:41</ethernet-mac>
+	<network-type>wifi</network-type>
+	<network-name>TestNet</network-name>
+	<friendly-device-name>Living Room Roku TV</friendly-device-name>
+	<friendly-model-name>Roku TV</friendly-model-name>
+	<default-device-name>Roku TV - X00000SIM001</default-device-name>
+	<user-device-name>Living Room Roku TV</user-device-name>
+	<user-device-location>Living room</user-device-location>
+	<build-number>EHB.10E04232A</build-number>
+	<software-version>14.1.4</software-version>
+	<software-build>4232</software-build>
+	<secure-device>true</secure-device>
+	<language>en</language>
+	<country>US</country>
+	<locale>en_US</locale>
+	<time-zone-auto>true</time-zone-auto>
+	<time-zone>US/Eastern</time-zone>
+	<time-zone-name>United States/Eastern</time-zone-name>
+	<time-zone-tz>America/New_York</time-zone-tz>
+	<time-zone-offset>-300</time-zone-offset>
+	<clock-format>12-hour</clock-format>
+	<uptime>86400</uptime>
+	<power-mode>DisplayOff</power-mode>
+	<supports-suspend>true</supports-suspend>
+	<supports-find-remote>true</supports-find-remote>
+	<find-remote-is-possible>false</find-remote-is-possible>
+	<supports-audio-guide>true</supports-audio-guide>
+	<supports-rva>true</supports-rva>
+	<developer-enabled>false</developer-enabled>
+	<keyed-developer-id/>
+	<search-enabled>true</search-enabled>
+	<search-channels-enabled>true</search-channels-enabled>
+	<voice-search-enabled>true</voice-search-enabled>
+	<notifications-enabled>true</notifications-enabled>
+	<notifications-first-use>false</notifications-first-use>
+	<supports-private-listening>true</supports-private-listening>
+	<headphones-connected>false</headphones-connected>
+	<supports-warm-standby>true</supports-warm-standby>
+	<supports-ecs-textedit>true</supports-ecs-textedit>
+	<supports-ecs-microphone>true</supports-ecs-microphone>
+	<supports-wake-on-wlan>true</supports-wake-on-wlan>
+	<supports-airplay>true</supports-airplay>
+	<has-play-on-roku>true</has-play-on-roku>
+	<has-mobile-screensaver>true</has-mobile-screensaver>
+	<support-url>roku.com/support</support-url>
+	<grandcentral-version>11.3.25</grandcentral-version>
+	<trc-version>3.0</trc-version>
+	<trc-channel-version>9.3.10</trc-channel-version>
+	<davinci-version>2.8.20</davinci-version>
+	<av-sync-calibration-enabled>3.0</av-sync-calibration-enabled>
+</device-info>
+
+> POST 8060 /keypress/Up 
+200 OK
+
+> POST 8060 /keypress/Power 
+200 OK
+
+> GET 8060 /query/device-info 
+200 OK
+Content-Type: text/xml; charset=utf-8
+(the reply at line 145)
+> POST 8060 /keypress/Power 
+200 OK
+
+> GET 8060 /query/device-info 
+200 OK
+Content-Type: text/xml; charset=utf-8
+(the reply at line 571)
+> POST 8060 /keypress/PowerOn 
+200 OK
+
+> GET 8060 /query/device-info 
+200 OK
+Content-Type: text/xml; charset=utf-8
+(the reply at line 145)
+> POST 8060 /keypress/InputHDMI2 
+200 OK
+
+> GET 8060 /query/active-app 
+200 OK
+Content-Type: text/xml; charset=utf-8
+<?xml version="1.0" encoding="UTF-8" ?>
+<active-app>
+	<app id="tvinput.hdmi2" type="tvin" version="1.0.0">HDMI 2</app>
+</active-app>
+
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+now app: "tvinput.hdmi2"
+now input: "hdmi2"
+now keys: ["PowerOff", "Up", "Power", "Power", "PowerOn", "InputHDMI2"]
+now requests: ["POST /keypress/PowerOff", "GET /query/device-info", "POST /keypress/Up", "POST /keypress/Power", "GET /query/device-info", "POST /keypress/Power", "GET /query/device-info", "POST /keypress/PowerOn", "GET /query/device-info", "POST /keypress/InputHDMI2", "GET /query/active-app"]
+> POST 8060 /keypress/InputTuner 
+200 OK
+
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+now app: "tvinput.dtv"
+now input: "dtv"
+now keys: ["PowerOff", "Up", "Power", "Power", "PowerOn", "InputHDMI2", "InputTuner"]
+now requests: ["POST /keypress/PowerOff", "GET /query/device-info", "POST /keypress/Up", "POST /keypress/Power", "GET /query/device-info", "POST /keypress/Power", "GET /query/device-info", "POST /keypress/PowerOn", "GET /query/device-info", "POST /keypress/InputHDMI2", "GET /query/active-app", "POST /keypress/InputTuner"]
+> POST 8060 /keypress/PowerOff 
+200 OK
+
+> POST 8060 /launch/12 
+200 OK
+
+> GET 8060 /query/device-info 
+200 OK
+Content-Type: text/xml; charset=utf-8
+(the reply at line 145)
+> reset
+200 OK
+Content-Type: application/json
+now app: ""
+now input: ""
+now keys: []
+now requests: []
+> POST 8060 /keypress/Lit_h 
+200 OK
+
+> POST 8060 /keypress/Lit_%C3%A9 
+200 OK
+
+> POST 8060 /keypress/Lit_%20 
+200 OK
+
+> POST 8060 /keypress/Lit_x 
+200 OK
+
+> POST 8060 /keypress/Backspace 
+200 OK
+
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+now text: "h\u00e9 "
+now keys: ["Lit_h", "Lit_\u00e9", "Lit_ ", "Lit_x", "Backspace"]
+now requests: ["POST /keypress/Lit_h", "POST /keypress/Lit_%C3%A9", "POST /keypress/Lit_%20", "POST /keypress/Lit_x", "POST /keypress/Backspace"]
+> POST 8060 /input?query=hello&kind=test 
+200 OK
+
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+now inputs: [{"query": "hello", "kind": "test"}]
+now requests: ["POST /keypress/Lit_h", "POST /keypress/Lit_%C3%A9", "POST /keypress/Lit_%20", "POST /keypress/Lit_x", "POST /keypress/Backspace", "POST /input?query=hello&kind=test"]
+> reset
+200 OK
+Content-Type: application/json
+now text: ""
+now keys: []
+now inputs: []
+now requests: []
+> POST 8060 /keypress/VolumeUp 
+200 OK
+
+> POST 8060 /keypress/VolumeUp 
+200 OK
+
+> POST 8060 /keypress/VolumeDown 
+200 OK
+
+> POST 8060 /keypress/VolumeMute 
+200 OK
+
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+now volume: 21
+now muted: true
+now keys: ["VolumeUp", "VolumeUp", "VolumeDown", "VolumeMute"]
+now requests: ["POST /keypress/VolumeUp", "POST /keypress/VolumeUp", "POST /keypress/VolumeDown", "POST /keypress/VolumeMute"]
+> GET 8060 /query/device-info 
+200 OK
+Content-Type: text/xml; charset=utf-8
+(the reply at line 145)

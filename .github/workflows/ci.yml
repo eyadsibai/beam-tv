@@ -85,7 +85,7 @@ jobs:
         run: python3 -B .github/test-shards.py check
 
       - name: Shellcheck
-        run: uvx --from "shellcheck-py==${{ steps.tools.outputs.shellcheck_py }}" shellcheck .local/bin/beam .local/bin/dlna .local/bin/tv-screen scripts/tv-emulator tests/e2e/run scripts/distro-check install.sh packaging/aur/install-files.sh .local/share/bash-completion/completions/beam tests/stubs/beam-core .github/ci-plan.sh .github/apt-install.sh
+        run: uvx --from "shellcheck-py==${{ steps.tools.outputs.shellcheck_py }}" shellcheck .local/bin/beam .local/bin/dlna .local/bin/tv-screen scripts/tv-emulator tests/e2e/run scripts/distro-check install.sh packaging/aur/install-files.sh .local/share/bash-completion/completions/beam tests/stubs/beam-core tests/own-network.sh .github/ci-plan.sh .github/apt-install.sh
 
       - name: Ruff
         run: uvx "ruff==${{ steps.tools.outputs.ruff }}" check .local/bin/cast .local/share/beam/ tests/ .github/test-shards.py
@@ -117,8 +117,6 @@ jobs:
           for t in lgtv samsungtv androidtv cectv; do test ! -e "$home/.local/bin/$t" || exit 1; done
           test ! -e "$home/.local/share/beam/chromecast.py"  # and a Google Cast device's
           test -x .local/bin/beam-core  # built, so dlna runs the Go one
-          # uv reads a script's lock beside the path it runs: the lock is linked next to the script
-          test -L "$home/.local/share/beam/mpris.py.lock"
           test -L "$home/.local/share/bash-completion/completions/cast"
           test -L "$home/.config/fish/completions/beam.fish"
           # The plugin is a copy (omarchy plugin validate refuses symlinks), with the menu block
@@ -346,21 +344,20 @@ jobs:
         run: |
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           sudo sysctl -w net.ipv4.ip_local_reserved_ports=47984,47989,47990,48010
-      - name: Dev tool versions
-        id: tools
-        run: awk -F'==' '/^[a-z]/ { split($2, v, " "); k = $1; gsub("-", "_", k); print k "=" v[1] }' requirements-dev.txt | tee -a "$GITHUB_OUTPUT"
-      - uses: astral-sh/setup-uv@v6
-        with:
-          version: ${{ steps.tools.outputs.uv }}
-      # The media keys' contract tests (internal/contract/mpris) give each test a session bus of
-      # its own, and run beam mpris, still Python, with uv: with no network, so its library is
-      # fetched here first
-      - name: dbus-daemon, and the media keys' Python library
+      # The link rules are tried against the real ffmpeg; under BEAM_CONTRACT_STRICT those tests
+      # fail without one, and the runner's image has none
+      - name: ffmpeg
+        run: |
+          if ! command -v ffmpeg >/dev/null; then
+            .github/apt-install.sh --no-install-recommends ffmpeg
+          fi
+      # The media keys' tests (internal/mpris, internal/shared/dbus, internal/contract/mpris)
+      # give each test a session bus of its own
+      - name: dbus-daemon
         run: |
           if ! command -v dbus-daemon >/dev/null; then
             .github/apt-install.sh --no-install-recommends dbus-daemon
           fi
-          uv sync -q --script .local/share/beam/mpris.py
       - name: go test
         working-directory: core
         # -race: some tests (the YouTube lounge's lock) catch their bug only with it; ~15 s more
@@ -372,11 +369,17 @@ jobs:
         run: BEAM_CONTRACT_STRICT=1 BEAM_TEST_OWN_NETWORK=1 BEAM_IMPL=python go test -v ./internal/contract/...
       # The simulated TVs in Go are held to what the Python ones said (testdata); here the Python
       # ones are played the same traffic again, while anything still uses them
+      - name: Dev tool versions
+        id: tools
+        run: awk -F'==' '/^[a-z]/ { split($2, v, " "); k = $1; gsub("-", "_", k); print k "=" v[1] }' requirements-dev.txt | tee -a "$GITHUB_OUTPUT"
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: ${{ steps.tools.outputs.uv }}
       - name: The Python simulators still say that
         working-directory: core
         env:
           BEAM_PYTHON_SIM: uv run -q --with aiohttp==${{ steps.tools.outputs.aiohttp }} --script
-        run: go test -count=1 -run '^TestParity_' ./internal/sim/samsung
+        run: go test -count=1 -run '^TestParity_' ./internal/sim/samsung ./internal/sim/lg ./internal/sim/roku
       - name: Cross-compile
         working-directory: core
         run: |
@@ -424,11 +427,18 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: cachix/install-nix-action@v31
+      # The build runs its tests in a network of their own (tests/own-network.sh), where
+      # Sunshine's ports are kept from connections out; Ubuntu refuses one until this is set
+      - name: User namespaces
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Flake check
         run: nix flake check --all-systems
       - name: Build and run
         run: |
           nix build
+          # The tests did have a network of their own: own-network.sh says when they haven't
+          log=$(nix log .#checks.x86_64-linux.beam-tv)
+          if grep 'own-network.sh:' <<<"$log"; then exit 1; fi
           ./result/bin/beam help | grep -q 'beam setup'
           ./result/bin/cast --help | grep -q 'cast play'
           ./result/lib/beam-tv/bin/beam-core dlna --help | grep -q 'dlna seek'
