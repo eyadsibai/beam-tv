@@ -6,7 +6,7 @@ the LG simulator there for the TV that has to be paired. What it asks is answere
 (on_a_terminal.py); without one it takes the answer that asks least of people, and never waits.
 The menu and the bar run it in a terminal, and people run it from scripts with an address.
 
-Pairing a Samsung or an Android TV is beam-core's (test_beam_samsung.py, test_beam_androidtv.py,
+Pairing a Samsung or an Android TV is beam-core's (core/internal/contract/samsung, test_beam_androidtv.py,
 and the emulator tests), and HDMI-CEC's offer is in core/internal/contract/cec.
 """
 import functools

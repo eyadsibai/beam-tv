@@ -16,7 +16,7 @@
 
       # The Go core (core/): one program, beam-core, that dlna and beam run. Standard library only,
       # so there's nothing to vendor.
-      beamCore = { lib, buildGoModule, python3, jq }:
+      beamCore = { lib, stdenv, buildGoModule, python3, jq, dbus, ffmpeg-headless }:
         buildGoModule {
           pname = "beam-core";
           inherit version;
@@ -29,8 +29,13 @@
             rm $out/bin/atv-sim $out/bin/samsung-sim
           '';
           # go test compares the Python-compatible helpers with python3 itself, and runs the
-          # bash beam (core/internal/contract), which needs jq
-          nativeCheckInputs = [ python3 jq ];
+          # bash beam (core/internal/contract), which needs jq; on Linux the D-Bus client's tests
+          # start a session bus of their own (dbus-daemon); the caster's link rules are tried
+          # against the real ffmpeg
+          nativeCheckInputs = [ python3 jq ffmpeg-headless ] ++ lib.optionals stdenv.hostPlatform.isLinux [ dbus ];
+          # The media keys' suite runs the Python mpris.py until beam mpris is in Go (#290), and
+          # that needs uv and a download, which the build can't have: it's left out until then
+          excludedPackages = [ "internal/contract/mpris" ];
           # Without one of them its tests fail, rather than skip and leave the build green
           env.BEAM_CONTRACT_STRICT = "1";
           # They need a network of their own; a builder that can't give one (macOS) runs none of them
