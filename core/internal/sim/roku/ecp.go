@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/beam-tv/core/internal/sim/simkit"
 )
 
 // icon is /query/icon's PNG: one pixel of Roku purple, byte for byte the Python one's.
@@ -32,11 +33,11 @@ var (
 // ServeHTTP is ECP, and the endpoints for tests, as Python's http.server answered them.
 func (s *Sim) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if !methods[r.Method] {
-		unsupported(w, r.Method)
+		simkit.Unsupported(w, r.Method, server)
 		return
 	}
 	// http.server read the request line as Latin-1, and made one / of any at its start
-	target := latin1(r.RequestURI)
+	target := simkit.Latin1(r.RequestURI)
 	if strings.HasPrefix(target, "//") {
 		target = "/" + strings.TrimLeft(target, "/")
 	}
@@ -111,8 +112,8 @@ func (s *Sim) route(method, path, query string) (int, string, string) {
 	case path == "/query/apps" && get:
 		var rows []string
 		for _, a := range s.apps() {
-			rows = append(rows, fmt.Sprintf("\t<app id=%s type=%s version=%s>%s</app>", quoteAttr(a.ID), quoteAttr(a.Type),
-				quoteAttr(a.Version), escape(a.Name)))
+			rows = append(rows, fmt.Sprintf("\t<app id=%s type=%s version=%s>%s</app>", simkit.XMLQuoteAttr(a.ID), simkit.XMLQuoteAttr(a.Type),
+				simkit.XMLQuoteAttr(a.Version), simkit.EscapeXML(a.Name)))
 		}
 		return 200, xmlDoc("apps", strings.Join(rows, "\n")), ""
 	case path == "/query/active-app" && get:
@@ -274,7 +275,7 @@ func (s *Sim) deviceInfo() string {
 		if v == "" {
 			lines = append(lines, "\t<"+f.name+"/>")
 		} else {
-			lines = append(lines, "\t<"+f.name+">"+escape(v)+"</"+f.name+">")
+			lines = append(lines, "\t<"+f.name+">"+simkit.EscapeXML(v)+"</"+f.name+">")
 		}
 	}
 	return xmlDoc("device-info", strings.Join(lines, "\n"))
@@ -287,11 +288,11 @@ func (s *Sim) description() string {
 <specVersion><major>1</major><minor>0</minor></specVersion>
 <device>
 <deviceType>urn:roku-com:device:player:1-0</deviceType>
-<friendlyName>` + escape(s.theName()) + `</friendlyName>
+<friendlyName>` + simkit.EscapeXML(s.theName()) + `</friendlyName>
 <manufacturer>Roku</manufacturer>
 <manufacturerURL>http://www.roku.com/</manufacturerURL>
 <modelDescription>Roku Streaming Player Network Media</modelDescription>
-<modelName>` + escape(m.modelName) + `</modelName>
+<modelName>` + simkit.EscapeXML(m.modelName) + `</modelName>
 <modelNumber>` + m.modelNumber + `</modelNumber>
 <modelURL>http://www.roku.com/</modelURL>
 <serialNumber>` + serial + `</serialNumber>
@@ -315,8 +316,8 @@ func (s *Sim) appXML(tag, id string) string {
 	if !ok {
 		return "\t<" + tag + ">Roku</" + tag + ">"
 	}
-	return fmt.Sprintf("\t<%s id=%s type=%s version=%s>%s</%s>", tag, quoteAttr(a.ID), quoteAttr(a.Type), quoteAttr(a.Version),
-		escape(a.Name), tag)
+	return fmt.Sprintf("\t<%s id=%s type=%s version=%s>%s</%s>", tag, simkit.XMLQuoteAttr(a.ID), simkit.XMLQuoteAttr(a.Type), simkit.XMLQuoteAttr(a.Version),
+		simkit.EscapeXML(a.Name), tag)
 }
 
 func (s *Sim) activeApp() string {
@@ -338,7 +339,7 @@ func (s *Sim) mediaPlayer() string {
 		live = "true"
 	}
 	return "<?xml version=\"1.0\" encoding=\"UTF-8\" ?>\n<player error=\"false\" state=\"" + p.State + "\">\n" +
-		"\t<plugin bandwidth=\"20000000 bps\" id=" + quoteAttr(p.App) + " name=" + quoteAttr(a.Name) + "/>\n" +
+		"\t<plugin bandwidth=\"20000000 bps\" id=" + simkit.XMLQuoteAttr(p.App) + " name=" + simkit.XMLQuoteAttr(a.Name) + "/>\n" +
 		"\t<format audio=\"aac_adts\" captions=\"none\" container=\"hls\" drm=\"none\" video=\"mpeg4_10b\"/>\n" +
 		"\t<position>12000 ms</position>\n\t<duration>212000 ms</duration>\n" +
 		"\t<is_live>" + live + "</is_live>\n</player>\n"
@@ -346,23 +347,6 @@ func (s *Sim) mediaPlayer() string {
 
 func xmlDoc(root, body string) string {
 	return "<?xml version=\"1.0\" encoding=\"UTF-8\" ?>\n<" + root + ">\n" + body + "\n</" + root + ">\n"
-}
-
-// escape is xml.sax.saxutils.escape.
-func escape(s string) string {
-	return strings.NewReplacer("&", "&amp;", ">", "&gt;", "<", "&lt;").Replace(s)
-}
-
-// quoteAttr is xml.sax.saxutils.quoteattr: escaped, quoted with " unless it has one and no '.
-func quoteAttr(s string) string {
-	s = strings.NewReplacer("&", "&amp;", ">", "&gt;", "<", "&lt;", "\n", "&#10;", "\r", "&#13;", "\t", "&#9;").Replace(s)
-	if strings.Contains(s, `"`) {
-		if strings.Contains(s, "'") {
-			return `"` + strings.ReplaceAll(s, `"`, "&quot;") + `"`
-		}
-		return "'" + s + "'"
-	}
-	return `"` + s + `"`
 }
 
 // parseQS is {k: v[-1] for k, v in urllib.parse.parse_qs(query).items()}: pairs split at &,
@@ -387,15 +371,6 @@ func parseQS(query string) Params {
 	return ps
 }
 
-// latin1 is b read as ISO-8859-1, a character a byte.
-func latin1(b string) string {
-	r := make([]rune, len(b))
-	for i := range len(b) {
-		r[i] = rune(b[i])
-	}
-	return string(r)
-}
-
 // reply answers as the Python one's send did: a content type only with a body, and no body to
 // HEAD.
 func reply(w http.ResponseWriter, r *http.Request, status int, body, contentType string) {
@@ -408,38 +383,3 @@ func reply(w http.ResponseWriter, r *http.Request, status int, body, contentType
 		io.WriteString(w, body)
 	}
 }
-
-// unsupported is http.server's 501 for a method it has no handler for, as Python 3.14 writes it:
-// the reason is its own, and it hangs up.
-func unsupported(w http.ResponseWriter, method string) {
-	conn, brw, err := http.NewResponseController(w).Hijack()
-	if err != nil {
-		panic(http.ErrAbortHandler)
-	}
-	defer conn.Close()
-	message := "Unsupported method (" + py.Repr(method) + ")"
-	body := fmt.Sprintf(errorPage, 501, escape(message), 501, "Server does not support this operation")
-	fmt.Fprintf(brw, "HTTP/1.1 501 %s\r\nServer: %s\r\nConnection: close\r\nContent-Type: text/html;charset=utf-8\r\n"+
-		"Content-Length: %d\r\n\r\n%s", message, server, len(body), body)
-	brw.Flush()
-}
-
-const errorPage = `<!DOCTYPE HTML>
-<html lang="en">
-    <head>
-        <meta charset="utf-8">
-        <style type="text/css">
-            :root {
-                color-scheme: light dark;
-            }
-        </style>
-        <title>Error response</title>
-    </head>
-    <body>
-        <h1>Error response</h1>
-        <p>Error code: %d</p>
-        <p>Message: %s.</p>
-        <p>Error code explanation: %d - %s.</p>
-    </body>
-</html>
-`

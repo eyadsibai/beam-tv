@@ -379,7 +379,7 @@ jobs:
         working-directory: core
         env:
           BEAM_PYTHON_SIM: uv run -q --with aiohttp==${{ steps.tools.outputs.aiohttp }} --script
-        run: go test -count=1 -run '^TestParity_' ./internal/sim/samsung ./internal/sim/lg ./internal/sim/roku
+        run: go test -count=1 -run '^TestParity_' ./internal/sim/samsung ./internal/sim/lg ./internal/sim/roku ./internal/sim/sonos
       - name: Cross-compile
         working-directory: core
         run: |
