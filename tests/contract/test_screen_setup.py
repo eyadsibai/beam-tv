@@ -20,6 +20,7 @@ import unittest
 from unittest import mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import harness  # noqa: E402
 import lg_harness as lg  # noqa: E402
 import screen_harness as sh  # noqa: E402
 from screen_harness import HOST, ScreenHome, ScreenTestCase  # noqa: E402
@@ -38,11 +39,6 @@ PAIR_NOW = "pair now? (Beam opens Moonlight on the TV and asks for the PIN it sh
 GONE_AFTER = "so Developer Mode, and Moonlight with it, goes away after 1000 hours"
 
 
-def said(log):
-    """What each line of the log says, without its time, component, level and process id."""
-    return re.sub(r"(?m)^\S+ \S+ [A-Z]+ \[\d+\] ", "", log)
-
-
 class TheLogsWords(unittest.TestCase):
     """A secret is looked for in what the log says, not in its times and process ids: the PIN
     (7294) was "found" in a line from process 57294."""
@@ -50,8 +46,8 @@ class TheLogsWords(unittest.TestCase):
     def test_a_pid_or_time_that_holds_the_pin(self):
         log = (f"2026-12-15T11:22:12.510+0000 beam INFO [5{PIN}] screen pair: exit 0 in 6.54s\n"
                f"2026-12-15T{PIN[:2]}:{PIN[2:]}:00.000+0000 beam INFO [1] screen pair: started\n")
-        self.assertNotIn(PIN, said(log))
-        self.assertIn(PIN, said(log.replace("exit 0", f"PIN {PIN}")))
+        self.assertNotIn(PIN, harness.said(log))
+        self.assertIn(PIN, harness.said(log.replace("exit 0", f"PIN {PIN}")))
 
 
 class SetupCase(ScreenTestCase):
@@ -406,7 +402,7 @@ class Pairs(SetupCase):
         what it prints, the log, or a command line."""
         p = self.fed(lines, "pair", env=env)
         self.assertEqual(p.returncode, code, p.stdout + p.stderr)
-        log = said((self.home.root / "state" / "beam" / "beam.log").read_text())
+        log = harness.said((self.home.root / "state" / "beam" / "beam.log").read_text())
         for secret in (PASSWORD, PIN, AUTH):
             self.assertNotIn(secret, (p.stdout + p.stderr).replace(HOST, ""))
             self.assertNotIn(secret, log.replace(HOST, ""))
@@ -456,6 +452,15 @@ class Pairs(SetupCase):
         mine.mkdir(exist_ok=True)
         shutil.copy(self.cert, mine / "cert.pem")
         self.sunshine("cert = mine/cert.pem\n", cert=self.other_cert)   # the usual file is another's
+        p = self.pair(USER, PASSWORD, PIN)
+        self.assertTrue(p.stdout.endswith(PAIRED), p.stdout + p.stderr)
+
+    def test_a_log_line_whose_pid_holds_the_pin(self):
+        # How contract-go failed on #290: a line from process 87294, the PIN being 7294
+        log = self.home.root / "state" / "beam" / "beam.log"
+        log.parent.mkdir(parents=True, exist_ok=True)
+        with log.open("a") as f:
+            f.write(f"2026-12-15T11:22:12.510+0300 beam INFO [8{PIN}] screen on: exit 0 in 6.54s\n")
         p = self.pair(USER, PASSWORD, PIN)
         self.assertTrue(p.stdout.endswith(PAIRED), p.stdout + p.stderr)
 
