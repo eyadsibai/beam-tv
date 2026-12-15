@@ -62,9 +62,10 @@ struct RemoteView: View {
                 .opacity(session.connected ? 1 : 0.5)
             VStack(alignment: .leading, spacing: 1) {
                 Text(store.tvTitle).font(.title3.bold())
-                Text(!session.error.isEmpty ? session.error : (session.connected ? store.statusLine : "Connecting…"))
+                Text(!session.error.isEmpty ? session.error : !session.keyError.isEmpty ? session.keyError
+                     : (session.connected ? store.statusLine : "Connecting…"))
                     .font(.caption)
-                    .foregroundStyle(session.error.isEmpty ? Color.secondary : Color.red)
+                    .foregroundStyle(session.error.isEmpty && session.keyError.isEmpty ? Color.secondary : Color.red)
                     .lineLimit(1)
             }
             Spacer()
@@ -246,7 +247,9 @@ struct RemoteView: View {
             VStack {
                 RoundKey(symbol: "house", help: "Home", lit: session.lit == "HOME") { session.key("HOME") }
                 Spacer()
-                RoundKey(symbol: "info.circle", help: "Info", lit: session.lit == "INFO") { session.key("INFO") }
+                RoundKey(symbol: "info.circle", help: session.tvInfo ? "Info" : "Info: this TV has nothing for it",
+                         lit: session.lit == "INFO") { session.key("INFO") }
+                    .disabled(!session.tvInfo).opacity(session.tvInfo ? 1 : 0.35)
             }
             .frame(maxWidth: .infinity)
         }
