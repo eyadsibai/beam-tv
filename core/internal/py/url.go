@@ -18,7 +18,7 @@ var errInvalidIPv6 = errors.New("Invalid IPv6 URL")
 const schemeChars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789+-."
 
 // SplitURL is urllib.parse._urlsplit (CPython 3.12 to 3.14), with the same ValueErrors
-// for bad brackets. Its NFKC netloc check isn't made: Beam's URLs come from TVs as ASCII.
+// for bad brackets. Its NFKC netloc check is CheckNetloc, for a link that may not be ASCII.
 func SplitURL(url string) (URL, error) {
 	var u URL
 	url = strings.TrimLeftFunc(url, func(r rune) bool { return r <= ' ' })
@@ -289,4 +289,19 @@ func unhex(c byte) int {
 		return int(c-'A') + 10
 	}
 	return -1
+}
+
+// nfkcDelimiters are the characters that NFKC turns into text with / ? # @ or : in it (Unicode
+// 16, as CPython 3.14's unicodedata has it). Text can't make one otherwise: NFKC decomposes each
+// character by itself, and composes none into ASCII.
+const nfkcDelimiters = "\u2047\u2048\u2049\u2100\u2101\u2105\u2106\u2a74\ufe13\ufe16\ufe55\ufe56\ufe5f\ufe6b" +
+	"\uff03\uff0f\uff1a\uff1f\uff20"
+
+// CheckNetloc is urllib.parse._checknetloc, which urlsplit runs and SplitURL leaves out: a
+// host with a character that IDNA's NFKC makes into a URL's delimiter (`x\uff0fy`) is an error.
+func CheckNetloc(netloc string) error {
+	if strings.ContainsAny(netloc, nfkcDelimiters) {
+		return errors.New("netloc '" + netloc + "' contains invalid characters under NFKC normalization")
+	}
+	return nil
 }
