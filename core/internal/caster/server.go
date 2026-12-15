@@ -223,6 +223,10 @@ func (s *Server) open(address string) (close func(), err error) {
 // this server's on another address.
 var everyAddressToo = runtime.GOOS == "darwin"
 
+// lookAgainAfter is how long a look that found the port taken waits to look once more: another
+// program's look holds it for a moment too, and a listener is still there.
+var lookAgainAfter = 20 * time.Millisecond
+
 // heldOnEveryAddress is EADDRINUSE when another program listens on every address of address's
 // kind (IPv4 or IPv6) with the port: what binding a socket there says, with
 // SO_REUSEADDR as the listener would have it, so that a connection that's still closing isn't in
@@ -250,7 +254,12 @@ func heldOnEveryAddress(address string, port int) error {
 		family == syscall.AF_INET6 && syscall.SetsockoptInt(fd, syscall.IPPROTO_IPV6, syscall.IPV6_V6ONLY, 1) != nil {
 		return nil
 	}
-	if err := syscall.Bind(fd, all); errors.Is(err, syscall.EADDRINUSE) {
+	err = syscall.Bind(fd, all)
+	if errors.Is(err, syscall.EADDRINUSE) {
+		time.Sleep(lookAgainAfter)
+		err = syscall.Bind(fd, all) // a failed bind leaves the socket as it was
+	}
+	if errors.Is(err, syscall.EADDRINUSE) {
 		return os.NewSyscallError("bind", err)
 	}
 	return nil

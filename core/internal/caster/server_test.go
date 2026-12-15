@@ -138,6 +138,7 @@ func TestAnAddressItCantListenOn(t *testing.T) {
 // lets Go's listener (SO_REUSEADDR) have one of them all the same, and the TV's connections there
 // with it: on a Mac, test_its_port_is_taken saw the video play.
 func TestAPortHeldOnEveryAddress(t *testing.T) {
+	look(t, true)
 	for _, n := range []struct{ network, all, one string }{{"tcp4", "0.0.0.0", "127.0.0.1"}, {"tcp6", "::", "::1"}} {
 		l, err := net.Listen(n.network, net.JoinHostPort(n.all, "0"))
 		if err != nil {
@@ -178,10 +179,63 @@ func TestAPortHeldOnEveryAddress(t *testing.T) {
 	}
 }
 
-// Linux refuses it itself, and there the look would find a door of its own on another address
-func TestTheLookAtEveryAddressIsMacOSOnly(t *testing.T) {
-	if everyAddressToo != (runtime.GOOS == "darwin") {
-		t.Error(everyAddressToo)
+// look has a door look at every address first, or not, for the test.
+func look(t *testing.T, does bool) {
+	was := everyAddressToo
+	everyAddressToo = does
+	t.Cleanup(func() { everyAddressToo = was })
+}
+
+// What another's look holds for a moment, bound and not listening: it isn't in the way.
+func TestAnotherLookAtEveryAddress(t *testing.T) {
+	was := lookAgainAfter
+	lookAgainAfter = 500 * time.Millisecond // ten times what the other holds it for
+	defer func() { lookAgainAfter = was }()
+	port := freePort(t)
+	fd, err := syscall.Socket(syscall.AF_INET, syscall.SOCK_STREAM, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Bind(fd, &syscall.SockaddrInet4{Port: port}); err != nil { // no SO_REUSEADDR: in the way on Linux too
+		t.Fatal(err)
+	}
+	go func() {
+		time.Sleep(50 * time.Millisecond)
+		syscall.Close(fd)
+	}()
+	if err := heldOnEveryAddress("127.0.0.1", port); err != nil {
+		t.Error(err)
+	}
+}
+
+// A TV on this computer and one on the network: two doors with one port, on 127.0.0.1 and the
+// computer's own address. A look at every address that found its own doors would refuse every
+// cast but the first.
+func TestTwoDoorsOnOnePort(t *testing.T) {
+	var lan string
+	if addrs, err := net.InterfaceAddrs(); err == nil {
+		for _, a := range addrs {
+			if ip, ok := a.(*net.IPNet); ok && ip.IP.To4() != nil && !ip.IP.IsLoopback() && !ip.IP.IsLinkLocalUnicast() {
+				lan = ip.IP.String()
+				break
+			}
+		}
+	}
+	if lan == "" && runtime.GOOS == "linux" {
+		lan = "127.0.0.2" // another address all the same: all of 127/8 is the loopback's there
+	} else if lan == "" {
+		t.Skip("no address but the loopback one")
+	}
+	s := &Server{Port: freePort(t)}
+	for _, a := range []string{"127.0.0.1", lan} {
+		_, done, err := s.Open(a, []string{"192.0.2.7"})
+		if err != nil {
+			t.Fatal(a, ": ", err)
+		}
+		defer done()
+		if !listens(net.JoinHostPort(a, strconv.Itoa(s.Port))) {
+			t.Error(a, ": it doesn't listen")
+		}
 	}
 }
 
