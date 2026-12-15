@@ -205,6 +205,7 @@ do {
     e.failed("again", at: t0)
     e.clear()
     check(e.shown(at: t0) == "", "ActionError: the next action clears it")
+}
 
 // LineProcess: stderr's lines as they come, to onErrLine, and its last to onExit (#305)
 do {

@@ -308,6 +308,8 @@ Item {
     runVolume([muted ? "mute" : "unmute"])
   }
   function runVolume(args) {
+    lastError = ""   // the next action clears an earlier one's failure
+    errorHold.stop()
     if (volumeProcess.running) { _pendingVolume = args; return }
     volumeProcess.command = ["beam"].concat(args)
     volumeProcess.running = true
@@ -324,6 +326,8 @@ Item {
   // its arguments: any program on this computer can read those, and a link may carry a token.
   function castInput(args, targets) {
     if (!targets || targets.length === 0) return
+    lastError = ""   // the next action clears an earlier one's failure
+    errorHold.stop()
     // One a line: a name with a line break in it would become two (beam cast in a terminal can)
     if (targets.some(function(t) { return /[\r\n]/.test(t) })) {
       lastError = strings.t("service.castLineBreak")

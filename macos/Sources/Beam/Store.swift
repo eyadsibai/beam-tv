@@ -220,14 +220,19 @@ final class Store: ObservableObject {
     func beam(_ args: [String], saying: String) {
         busy = saying
         lastError = ""
-        actionError.clear()
-        actionErrorClear?.invalidate()
+        newAction()
         Task {
             let r = await Shell.run("beam", args, timeout: 120)
             busy = ""
             if !r.ok { failed(r.reason) }
             refresh()
         }
+    }
+
+    /// An action begins: an earlier one's failure is no longer said.
+    private func newAction() {
+        actionError.clear()
+        actionErrorClear?.invalidate()
     }
 
     /// Says why an action failed until the next one, or for ActionError.lasts seconds.
@@ -248,6 +253,7 @@ final class Store: ObservableObject {
     }
 
     func setVolume(_ value: Double) {
+        newAction()
         volume = value.rounded()
         volumeTask?.cancel()
         volumeTask = Task {
@@ -261,6 +267,7 @@ final class Store: ObservableObject {
     func nudgeVolume(_ delta: Double) { setVolume(min(100, max(0, volume + delta))) }
 
     func toggleMute() {
+        newAction()
         muted.toggle()
         Shell.fire("beam", [muted ? "mute" : "unmute"])
     }
@@ -283,6 +290,9 @@ final class Store: ObservableObject {
     func openApp(_ app: AppButton) {
         beam(pinned(["tv", "app", app.id], to: tvID), saying: "Opening \(app.label)…")
     }
-    func tvKey(_ action: String) { Shell.fire("beam", ["tv", action]) }
+    func tvKey(_ action: String) {
+        newAction()
+        Shell.fire("beam", ["tv", action])
+    }
     func setup() { Shell.inTerminal("beam setup") }
 }

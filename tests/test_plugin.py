@@ -453,9 +453,13 @@ class ActionErrorTest(unittest.TestCase):
                 self.assertIn("root.holdError(", exited)
 
     def test_the_next_action_clears_it(self):
-        for start in ("  function run(args, label, kind) {", "  function playYouTubeLink(link) {"):
+        # the volume and mute keys and casting too, which run what they run without run()
+        for start in ("  function run(args, label, kind) {", "  function playYouTubeLink(link) {",
+                      "  function runVolume(args) {", "  function castInput(args, targets) {"):
             with self.subTest(start=start.strip()):
-                self.assertIn("errorHold.stop()", self.body(start))
+                body = self.body(start)
+                self.assertIn("errorHold.stop()", body)
+                self.assertRegex(body, r'\blastError = ""')
 
 
 class ManifestTest(unittest.TestCase):
