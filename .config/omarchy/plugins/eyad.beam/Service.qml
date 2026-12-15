@@ -330,7 +330,7 @@ Item {
     errorHold.stop()
     // One a line: a name with a line break in it would become two (beam cast in a terminal can)
     if (targets.some(function(t) { return /[\r\n]/.test(t) })) {
-      lastError = strings.t("service.castLineBreak")
+      root.holdError(strings.t("service.castLineBreak"))
       return
     }
     var job = stdinJob.createObject(root, {
