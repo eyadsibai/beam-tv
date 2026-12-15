@@ -25,6 +25,7 @@ import json
 import os
 import pathlib
 import random
+import re
 import shutil
 import signal
 import socket
@@ -311,8 +312,9 @@ class CasterHome(harness.Home):
             # which -E puts after the arguments, and so only for it
             rows = subprocess.run(["ps", "-axwwE" if GO else "-axww", "-o", "pid=", "-o", "args="], capture_output=True,
                                   text=True, check=True, timeout=30).stdout.splitlines()
-            if GO:
-                return [int(r.split()[0]) for r in rows if r.split()[1:3] == ["cast", "daemon"] and f"HOME={self.root} " in r]
+            if GO:   # HOME= anywhere in it, the last too
+                home = re.compile(rf"(?:^| )HOME={re.escape(str(self.root))}(?: |$)")
+                return [int(r.split()[0]) for r in rows if r.split()[1:3] == ["cast", "daemon"] and home.search(r)]
             return [int(r.split()[0]) for r in rows if r.endswith(f" {script} daemon")]
         pids = []
         for d in pathlib.Path("/proc").iterdir():
