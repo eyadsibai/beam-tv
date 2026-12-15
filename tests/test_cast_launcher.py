@@ -18,7 +18,10 @@ class CastLauncherTests(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.root = pathlib.Path(tmp.name)
+        # Reached through a link, as macOS's /var/folders is (/private/var/folders)
+        (pathlib.Path(tmp.name) / "real").mkdir()
+        (pathlib.Path(tmp.name) / "linked").symlink_to("real")
+        self.root = pathlib.Path(tmp.name) / "linked"
         self.install = self.root / "install" / "bin"
         self.install.mkdir(parents=True)
         (self.root / "install" / "share").mkdir()
@@ -46,7 +49,9 @@ class CastLauncherTests(unittest.TestCase):
         self.core()
         p = self.run_cast("play", "a film.mkv")
         self.assertEqual((p.returncode, p.stdout, p.stderr), (3, "", ""))
-        self.assertEqual(self.ran.read_text().splitlines(), [str(self.install / "beam-core"), "cast", "play", "a film.mkv"])
+        # The one beside the file itself, wherever the links to it are: as it is, with no link in its path
+        self.assertEqual(self.ran.read_text().splitlines(),
+                         [os.path.realpath(self.install / "beam-core"), "cast", "play", "a film.mkv"])
 
     def test_the_one_beside_it_through_a_link(self):
         self.core()
@@ -59,7 +64,7 @@ class CastLauncherTests(unittest.TestCase):
     def test_without_beam_core(self):
         p = self.run_cast("status")
         self.assertEqual((p.returncode, p.stdout), (1, ""))
-        self.assertEqual(p.stderr, f"cast: it's in beam-core, which isn't installed beside {self.cast}; "
+        self.assertEqual(p.stderr, f"cast: it's in beam-core, which isn't installed beside {os.path.realpath(self.cast)}; "
                                    "install Go and run ./install.sh in the checkout, or install Beam's package\n")
 
     def test_an_older_beam_core(self):
