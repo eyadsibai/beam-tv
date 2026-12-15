@@ -131,6 +131,13 @@ type Conversion struct {
 	Audio    []string
 }
 
+func (c *Conversion) mime() string {
+	if c.MP4 {
+		return "video/mp4"
+	}
+	return "video/x-matroska"
+}
+
 // Args are ffmpeg's arguments for the stream, on its stdout, from `at` seconds into the video.
 func (c *Conversion) Args(at float64, onCPU bool) []string {
 	video, pre := c.Video, c.Pre

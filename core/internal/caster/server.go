@@ -228,6 +228,7 @@ func secret(n int) string {
 type Sent struct {
 	File    string      // sent as it is
 	Convert *Conversion // or this
+	Shared  *sharing    // one run of it, for every TV in a broadcast that plays this format
 	Subs    string      // a subtitle file, "" for none
 	Cast    bool        // for Cast devices: their web player needs to be let in from another site
 
@@ -256,6 +257,9 @@ func (v *Sent) Back() {
 	delete(v.server.sent, v.token)
 	v.server.mu.Unlock()
 	v.end()
+	if v.Shared != nil {
+		v.Shared.kill()
+	}
 }
 
 // Done says whether a conversion has been sent to its end.
@@ -444,7 +448,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			webserve.Error(w, r, 404, "")
 			return
 		}
-		v.serveStream(w, r, at)
+		v.serveStream(w, r, from, at)
 	default:
 		webserve.Error(w, r, 404, "")
 	}
@@ -496,12 +500,9 @@ func (v *Sent) serveSubs(w http.ResponseWriter, r *http.Request, path string, pa
 
 // serveStream converts the video for this one request, from `at` seconds in, until the TV hangs
 // up, the video is taken back, or the TV's door closes.
-func (v *Sent) serveStream(w http.ResponseWriter, r *http.Request, at float64) {
+func (v *Sent) serveStream(w http.ResponseWriter, r *http.Request, from string, at float64) {
 	h := w.Header()
-	h["Content-Type"] = []string{"video/x-matroska"}
-	if v.Convert.MP4 {
-		h["Content-Type"] = []string{"video/mp4"}
-	}
+	h["Content-Type"] = []string{v.Convert.mime()}
 	for k, x := range v.letIn() {
 		h[k] = []string{x}
 	}
@@ -553,13 +554,16 @@ func (v *Sent) serveStream(w http.ResponseWriter, r *http.Request, at float64) {
 			}
 		}
 	})()
-	wrote, err := v.Convert.stream(ctx, to, at, false, log)
-	var failed *exec.ExitError
-	if wrote == 0 && v.Convert.Fallback != nil && errors.As(err, &failed) {
-		// The graphics card's encoder refused this video before anything came out of it
-		log("WARN", "hardware encode produced no output; falling back to libx264")
-		wrote, err = v.Convert.stream(ctx, to, at, true, log)
+	if v.Shared != nil {
+		if rd := v.Shared.attach(from, end); rd != nil {
+			v.Shared.read(ctx, rd, to)
+			return
+		}
+		log("INFO", "a TV asked for the broadcast's stream after its start had gone; it gets one of its own")
+		v.Shared.goesAlone(from)
+		at = v.Shared.at
 	}
+	wrote, err := v.Convert.run(ctx, to, at, log)
 	if v.server.Debug {
 		how := "ffmpeg ended"
 		if errors.Is(err, errHungUp) {
@@ -567,7 +571,9 @@ func (v *Sent) serveStream(w http.ResponseWriter, r *http.Request, at float64) {
 		}
 		log("INFO", fmt.Sprintf("stream ended: %d bytes sent, %s", wrote, how))
 	}
-	if err == nil {
+	if err == nil && v.Shared != nil {
+		v.Shared.finish(from)
+	} else if err == nil {
 		v.done.Store(true)
 	}
 }
@@ -585,22 +591,35 @@ const sending = math.MaxInt64
 func (w *watched) Write(p []byte) (int, error) {
 	w.last.Store(sending)
 	defer func() { w.last.Store(time.Now().UnixNano()) }()
-	return w.ResponseWriter.Write(p)
-}
-
-// FlushError is what http.ResponseController's Flush calls.
-func (w *watched) FlushError() error {
-	w.last.Store(sending)
-	defer func() { w.last.Store(time.Now().UnixNano()) }()
-	return http.NewResponseController(w.ResponseWriter).Flush()
+	n, err := w.ResponseWriter.Write(p)
+	if err == nil {
+		err = http.NewResponseController(w.ResponseWriter).Flush()
+	}
+	return n, err
 }
 
 var errHungUp = errors.New("the TV hung up")
 
+// converting counts the conversions that run: a service that ends waits for theirs to.
+var converting atomic.Int32
+
+// run converts the video into w, on the CPU when the graphics card's encoder refuses it.
+func (c *Conversion) run(ctx context.Context, w io.Writer, at float64, log func(level, line string)) (wrote int64, err error) {
+	converting.Add(1)
+	defer converting.Add(-1)
+	wrote, err = c.stream(ctx, w, at, false, log)
+	var failed *exec.ExitError
+	if wrote == 0 && c.Fallback != nil && errors.As(err, &failed) { // before anything came out of it
+		log("WARN", "hardware encode produced no output; falling back to libx264")
+		wrote, err = c.stream(ctx, w, at, true, log)
+	}
+	return wrote, err
+}
+
 // stream runs ffmpeg once, its output going to w, and says how much it wrote. There's no error
 // when ffmpeg got to the end of the video. Stopped by ctx, or by w failing (errHungUp), ffmpeg
 // is killed, and it has gone when this returns.
-func (c *Conversion) stream(ctx context.Context, w http.ResponseWriter, at float64, onCPU bool, log func(level, line string)) (wrote int64, err error) {
+func (c *Conversion) stream(ctx context.Context, w io.Writer, at float64, onCPU bool, log func(level, line string)) (wrote int64, err error) {
 	ctx, stop := context.WithCancelCause(ctx)
 	defer stop(nil)
 	cmd := exec.CommandContext(ctx, "ffmpeg", c.Args(at, onCPU)...)
@@ -615,15 +634,12 @@ func (c *Conversion) stream(ctx context.Context, w http.ResponseWriter, at float
 		log("WARN", "ffmpeg can't run")
 		return 0, err
 	}
-	out, chunk := http.NewResponseController(w), make([]byte, 1<<16)
+	chunk := make([]byte, 1<<16)
 	for {
 		n, rerr := made.Read(chunk)
 		if n > 0 {
 			m, werr := w.Write(chunk[:n])
 			wrote += int64(m)
-			if werr == nil {
-				werr = out.Flush()
-			}
 			if werr != nil {
 				stop(errHungUp)
 				break

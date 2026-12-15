@@ -221,7 +221,7 @@ func (c *command) parse(cmd string, args []string) ([]any, *py.Object, error) {
 	}
 	if slices.Contains([]string{"play", "add", "resume", "toggle", "next", "prev", "jump", "restart"}, cmd) && !opts.Has("group") {
 		// The service may be casting to another TV: this command means this one (beam -t sets BEAM_TV)
-		name, host, err := tvTarget()
+		name, host, err := tvTarget(context.Background())
 		if tv := os.Getenv("BEAM_TV"); err != nil && tv != "" {
 			// With no address it would play on whichever TV the service has now
 			return nil, nil, fmt.Errorf("can't find the address of the TV %s%w", py.Repr(tv), err)
@@ -393,18 +393,18 @@ func (e noTV) Error() string {
 
 // tvTarget is the TV this command means, by its name, and its address. They're settled
 // together, so that a later `beam use` can't change which TV this one wakes.
-func tvTarget() (name, host string, err error) {
+func tvTarget(ctx context.Context) (name, host string, err error) {
 	name = os.Getenv("BEAM_TV") // a name that isn't set up: beam says so when it's used
 	if tv := tvLine(""); tv != nil {
 		name = tv.Value("name")
 	}
-	host, err = tvHost(name)
+	host, err = tvHost(ctx, name)
 	return name, host, err
 }
 
 // tvHost is a TV's address: a Cast device's and an Android TV's is in its line, as nothing
 // looks for one; `beam tv host` tells any other's. An error is a noTV.
-func tvHost(name string) (string, error) {
+func tvHost(ctx context.Context, name string) (string, error) {
 	if host := os.Getenv("CAST_HOST"); host != "" {
 		return host, nil
 	}
@@ -417,15 +417,15 @@ func tvHost(name string) (string, error) {
 			return host, nil
 		}
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	limited, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "beam", "tv", "host")
+	cmd := exec.CommandContext(limited, "beam", "tv", "host")
 	cmd.WaitDelay = time.Second
 	cmd.Env = beamEnv(name)
 	var said bytes.Buffer
 	cmd.Stderr = &said
 	out, err := cmd.Output()
-	if ctx.Err() != nil {
+	if limited.Err() != nil {
 		return "", noTV("beam tv host took more than 15 s")
 	}
 	if cmd.Process == nil {
