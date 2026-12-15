@@ -70,9 +70,13 @@ func ListenSSDPOn(host string, port int, join string) (*SSDP, error) {
 	return s, nil
 }
 
-// listenUDP takes a UDP port, which others may have too.
+// listenUDP takes a UDP port, which others may have too. A free one (0) is its own: with
+// SO_REUSEADDR the kernel can give two listeners the same one.
 func listenUDP(host string, port int) (net.PacketConn, error) {
 	lc := net.ListenConfig{Control: func(_, _ string, c syscall.RawConn) (err error) {
+		if port == 0 {
+			return nil
+		}
 		if cerr := c.Control(func(fd uintptr) {
 			err = syscall.SetsockoptInt(int(fd), syscall.SOL_SOCKET, syscall.SO_REUSEADDR, 1)
 		}); cerr != nil {

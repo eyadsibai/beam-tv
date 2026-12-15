@@ -277,6 +277,22 @@ func TestSSDP_OnAPortOfItsOwn(t *testing.T) {
 	}
 }
 
+// A free port is the listener's alone: two simulators that ask for one never share it.
+func TestSSDP_FreePortsDiffer(t *testing.T) {
+	ports := map[int]bool{}
+	for range 1000 {
+		s, err := ListenSSDPOn("127.0.0.1", 0, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer s.Close()
+		if ports[s.Port()] {
+			t.Fatalf("port %d was given twice (after %d)", s.Port(), len(ports))
+		}
+		ports[s.Port()] = true
+	}
+}
+
 // A media server that has 1900 on every address, and shares it, is no reason not to start.
 func TestListenSSDP_Shared(t *testing.T) {
 	simtest.Alone(t)
