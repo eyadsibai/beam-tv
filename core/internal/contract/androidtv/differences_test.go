@@ -449,6 +449,7 @@ func (h *home) nothingSecretIsLogged() {
 	if !strings.Contains(log, "androidtv") {
 		t.Errorf("nothing was logged: %q", log)
 	}
+	log = said(log)
 	secrets := []string{code, mac, strings.ReplaceAll(mac, ":", ""), video, "example.com", "s3cr3t-t0ken", "my secret", "PRIVATE KEY"}
 	for _, f := range []string{"cert", "key"} {
 		for _, l := range strings.Split(h.read(keys+"/androidtv-"+f+".pem"), "\n") {
@@ -464,6 +465,20 @@ func (h *home) nothingSecretIsLogged() {
 		if strings.Contains(stderr, s) {
 			t.Errorf("stderr had %q", s)
 		}
+	}
+}
+
+// said is what each line of beam.log says, without its time, component, level and process id,
+// as tests/contract/harness.py's said(): the pairing code is short enough to be in a pid.
+func said(log string) string { return logPrefix.ReplaceAllString(log, "") }
+
+var logPrefix = regexp.MustCompile(`(?m)^\S+ \S+ [A-Z]+ \[\d+\] `)
+
+func TestSaid_LeavesOutEachLinesTimeAndPid(t *testing.T) {
+	log := "2026-12-15T17:05:31.871+0300 beam-core INFO [123456] pair: exit 0 in 0.31s\n" +
+		"2026-12-15T17:05:32.001+0300 androidtv DEBUG [4412] key: 654321 [99]\n"
+	if got, want := said(log), "pair: exit 0 in 0.31s\nkey: 654321 [99]\n"; got != want {
+		t.Errorf("said %q, want %q", got, want)
 	}
 }
 
