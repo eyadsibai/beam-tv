@@ -389,6 +389,12 @@ func TestSafeSetting(t *testing.T) {
 		"BEAM_TV_KIND=lg": true, "LGTV_HOST=": true, "BEAM_SPEAKER_den=heos 127.0.0.9": true, "CEC_STUB_VERSION=6.0.2": true,
 		"BEAM_TV_den=lg tv": false, "BEAM_SPEAKER_den=heos speaker": false, "BEAM_SONOS_den=arc": false, "BEAM_TV_HOST=tv": false,
 		"SONOS_HOST=arc": false, "BEAM_TV_den=cec tv": false,
+		// A TV's MAC may come from a setting before it: the host is still the line's own
+		"BEAM_TV_den=lg 127.0.0.2 mac=$TV_MAC": true, "BEAM_TV_den=lg 127.0.0.2 mac=${TV_MAC}": true,
+		"BEAM_TV_den=lg $TV_HOST mac=$TV_MAC": false, "BEAM_TV_den=lg 127.0.0.2 mac=$TV_MAC$X": false,
+		"BEAM_TV_den=lg 127.0.0.2 name=$N": false, "BEAM_TV_den=lg 127.0.0.2 mac=`m`": false,
+		"BEAM_TV_den=lg 127.0.0.2 mac=$(m)": false, "BEAM_SPEAKER_den=heos 127.0.0.9 mac=$M": false,
+		"BEAM_TV_den=lg 127.0.0.2xmac=$M": false,
 	} {
 		name, value, _ := strings.Cut(setting, "=")
 		if err := safeSetting(name, value); (err == nil) != ok {

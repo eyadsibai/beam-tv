@@ -342,17 +342,24 @@ func (s *Sim) request(ws *simkit.WS, id any, uri string, p *py.Object, isObject 
 		if mute {
 			delay = s.st.MuteDelay.On
 		}
+		due := time.Now().Add(delay.Duration())
 		if delay == 0 {
 			s.setMute(mute)
+			s.muteDue = due
 			return ok()
 		}
 		ok() // now; it's applied later, and maybe after a later request
 		sent := s.muting
 		time.AfterFunc(delay.Duration(), func() {
 			s.mu.Lock()
-			defer s.mu.Unlock()
-			if sent == s.muting {
+			if sent == s.muting && !due.Before(s.muteDue) {
 				s.setMute(mute)
+				s.muteDue = due
+			}
+			landed := s.muteLanded
+			s.mu.Unlock()
+			if landed != nil {
+				landed()
 			}
 		})
 		return true
