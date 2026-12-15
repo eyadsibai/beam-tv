@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -196,6 +197,34 @@ func TestAnUnusedPipeCloses(t *testing.T) {
 	if data, _ := os.ReadFile(out); b.pipe != nil || string(data) != "tv pipe\nkey UP\n" {
 		t.Errorf("pipe %v, it got %q", b.pipe, data)
 	}
+}
+
+// A pipe that has ended is let go of whole: its end of the pipe is closed, not left to the GC.
+func TestAnEndedPipeIsClosed(t *testing.T) {
+	f, b := newFake(t)
+	beam := filepath.Join(t.TempDir(), "beam")
+	b.Path = func() string { return beam }
+	if err := os.WriteFile(beam, []byte("#!/bin/sh\nread line\n"), 0o755); err != nil { // one line, then it ends
+		t.Fatal(err)
+	}
+	f.set("living", "", "")
+	shown(t, b)
+	if !b.sendPipe("key UP") {
+		t.Fatal("no pipe")
+	}
+	p := b.pipe
+	select {
+	case <-p.ended:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the pipe still runs")
+	}
+	if !b.sendPipe("key DOWN") { // a new one
+		t.Fatal("no new pipe")
+	}
+	if _, err := p.in.Write(nil); !errors.Is(err, os.ErrClosed) {
+		t.Errorf("the ended pipe is still open: %v", err)
+	}
+	b.Close()
 }
 
 // A pipe that has stopped reading holds nothing up: a line that can't go in fails, and while it

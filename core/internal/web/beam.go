@@ -339,8 +339,8 @@ func (b *Beam) sendPipe(line string) bool {
 	}
 	if b.pipe != nil {
 		select {
-		case <-b.pipe.ended:
-			b.pipe = nil
+		case <-b.pipe.ended: // its end of the pipe is closed with it
+			b.closePipe()
 		default:
 		}
 	}
