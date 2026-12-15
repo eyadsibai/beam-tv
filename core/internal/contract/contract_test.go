@@ -698,8 +698,9 @@ func TestLoopback(t *testing.T) {
 // at once and says why. Another test still waits for the turn, and has it after.
 func TestLoopback_AskedAgainInTheSameTest(t *testing.T) {
 	t.Parallel()
+	lock := filepath.Join(t.TempDir(), "lock") // not the run's: another run may have it
 	held := &recorder{TB: t}
-	if host := loopback(held, true, nil); host != "127.0.0.1" {
+	if host := loopback(held, true, lock, nil); host != "127.0.0.1" {
 		t.Fatal(host)
 	}
 	ended := false
@@ -714,7 +715,7 @@ func TestLoopback_AskedAgainInTheSameTest(t *testing.T) {
 		as   testing.TB
 	}{{"itself", held}, {"a subtest", named{t, t.Name() + "/pair"}}} {
 		r := &recorder{TB: c.as}
-		if done := asks(r, 10*time.Second); !done {
+		if done := asks(r, lock, 10*time.Second); !done {
 			t.Fatalf("%s: it waited for its own turn", c.name)
 		}
 		if said := r.end(); said != refused {
@@ -723,12 +724,12 @@ func TestLoopback_AskedAgainInTheSameTest(t *testing.T) {
 	}
 	other := &recorder{TB: named{t, t.Name() + "Too"}}
 	defer other.end()
-	if asks(other, time.Second) {
+	if asks(other, lock, time.Second) {
 		t.Fatalf("another test didn't wait for its turn; it said %q", other.said)
 	}
 	held.end()
 	ended = true
-	if !asks(other, 10*time.Second) {
+	if !asks(other, lock, 10*time.Second) {
 		t.Fatal("another test didn't have the turn after")
 	}
 	if len(other.said) > 0 {
@@ -746,15 +747,16 @@ func (n named) Name() string { return n.name }
 
 var asking sync.Map // the recorders whose loopback hasn't returned, and the channel it closes
 
-// asks is whether r's request for 127.0.0.1, made now or before, has ended within wait.
-func asks(r *recorder, wait time.Duration) bool {
+// asks is whether r's request for 127.0.0.1 (taking turns on lock), made now or before, has
+// ended within wait.
+func asks(r *recorder, lock string, wait time.Duration) bool {
 	done := make(chan struct{})
 	if was, ok := asking.LoadOrStore(r, done); ok {
 		done = was.(chan struct{})
 	} else {
 		go func() {
 			defer close(done)
-			loopback(r, true, nil)
+			loopback(r, true, lock, nil)
 		}()
 	}
 	select {

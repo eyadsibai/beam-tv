@@ -34,10 +34,13 @@ const TwoSimulators = "two simulators need two loopback addresses, and there is 
 // there's only 127.0.0.1, so the tests that ask for it take turns, this run's and any other's.
 func Loopback(t testing.TB, ports ...int) string {
 	t.Helper()
-	return loopback(t, OneLoopback(), ports)
+	// Beside the run's folder, so every run of this user finds the same one
+	lock := filepath.Join(filepath.Dir(run.root), fmt.Sprintf("beam-contract-%d.lock", os.Getuid()))
+	return loopback(t, OneLoopback(), lock, ports)
 }
 
-func loopback(t testing.TB, one bool, ports []int) string {
+// loopback is Loopback, with the turns taken on the lock file at lockPath when one.
+func loopback(t testing.TB, one bool, lockPath string, ports []int) string {
 	t.Helper()
 	if !one {
 		for range 20 {
@@ -49,9 +52,7 @@ func loopback(t testing.TB, one bool, ports []int) string {
 		t.Fatalf("no loopback address has ports %v free", ports)
 	}
 	takeTurn(t)
-	// Beside the run's folder, so every run of this user finds the same one
-	lock, err := os.OpenFile(filepath.Join(filepath.Dir(run.root), fmt.Sprintf("beam-contract-%d.lock", os.Getuid())),
-		os.O_CREATE|os.O_RDWR, 0o600)
+	lock, err := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		t.Fatal(err)
 	}
