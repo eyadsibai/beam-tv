@@ -6,9 +6,10 @@ package lg
 
 import (
 	"os"
-	"runtime"
 	"testing"
 	"time"
+
+	"github.com/eyadsibai/beam-tv/core/internal/contract"
 )
 
 func TestPower_Off(t *testing.T) {
@@ -53,7 +54,7 @@ func TestPower_OnSendsTheWakePacket(t *testing.T) {
 	// and the run has a network of its own, so it goes to the simulator's /24 on loopback
 	// alone. macOS has no loopback address but 127.0.0.1 to send from.
 	h := newTV(t)
-	if runtime.GOOS != "linux" {
+	if contract.OneLoopback() {
 		h = h.with(noWOL)
 	}
 	h.withMAC()

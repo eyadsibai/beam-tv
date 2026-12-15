@@ -10,7 +10,7 @@
 //
 // Until every driver is in Go, it says what androidtv said, byte for byte (cli's voice
 // table holds the "androidtv: " prefix and its usage lines), but for the commands its hints
-// name, which are beam's now; tests/contract/test_beam_androidtv.py holds it to that. Its deliberate differences, each a contract
+// name, which are beam's now; core/internal/contract/androidtv holds it to that. Its deliberate differences, each a contract
 // case: what the TV reports as an error is said with the request's field names only
 // (androidtvremote2's log line carried the link or text); a link app couldn't open isn't
 // quoted; a certificate without its key is "not paired yet"; and a different device at
