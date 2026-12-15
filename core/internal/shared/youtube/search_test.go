@@ -69,3 +69,53 @@ func TestSearchError(t *testing.T) {
 		}
 	}
 }
+
+// İ (U+0130) and ı (U+0131) are cases of i, as Python's re.IGNORECASE has them: in the
+// search, in the text, in its URL-encoded forms, and in a link's scheme (#345's review).
+func TestSearchErrorDottedAndDotlessI(t *testing.T) {
+	for _, c := range []struct{ err, query, want string }{
+		{"ERROR: İSTANBUL failed", "istanbul", "ERROR: the search failed"},
+		{"ERROR: ıstanbul failed", "ISTANBUL", "ERROR: the search failed"},
+		{"ERROR: x İSTANBUL://y", "istanbul", "ERROR: x the link"},
+		{"ERROR: istanbul and ISTANBUL", "İstanbul", "ERROR: the search and the search"},
+		{"a+İ a%20ı", "a i", "the search the search"},
+		{"ERROR: x İSTANBUL://y", "cats", "ERROR: x the link"},
+		{"ERROR: aİb://y", "cats", "ERROR: the link"},
+	} {
+		if got := searchError(c.err, c.query); got != c.want {
+			t.Errorf("searchError(%q, %q) = %q, want %q", c.err, c.query, got, c.want)
+		}
+	}
+}
+
+// A line about the search is left out whatever case its i's are in. Python's str.lower made
+// İ two letters (i and a dot), so it kept such lines; Go leaves them out.
+func TestHideSearchDottedAndDotlessI(t *testing.T) {
+	for _, c := range []struct{ text, query, want string }{
+		{"ERROR: İSTANBUL failed\nok", "istanbul", "(a line about the search, left out)\nok"},
+		{"ERROR: ıstanbul failed", "ISTANBUL", "(a line about the search, left out)"},
+		{"ERROR: istanbul failed", "İstanbul", "(a line about the search, left out)"},
+		{"ERROR: x İSTANBUL://y", "cats", "ERROR: x the link"},
+		{"ERROR: kept", "istanbul", "ERROR: kept"},
+	} {
+		if got := hideSearch(c.text, c.query); got != c.want {
+			t.Errorf("hideSearch(%q, %q) = %q, want %q", c.text, c.query, got, c.want)
+		}
+	}
+}
+
+// The search is written out only as a whole word, and for that İ, ı, ſ and K (the Kelvin
+// sign) are letters, as Python's [A-Za-z0-9] has them under re.IGNORECASE: otherwise a match
+// that starts after one takes the place of the one Python makes, and leaves another form of
+// the search in the text (#345's review fuzz).
+func TestNameNoSearchWordEdges(t *testing.T) {
+	for _, c := range []struct{ text, query, want string }{
+		{"İkILO+kilo%20KİLO kılo", "kILO kilo", "İkILO+the search kılo"},
+		{"İstanbul", "stanbul", "İstanbul"},
+		{"ſcats ıcats catsK catsİ écats", "cats", "ſcats ıcats catsK catsİ éthe search"},
+	} {
+		if got := nameNoSearch(c.text, c.query); got != c.want {
+			t.Errorf("nameNoSearch(%q, %q) = %q, want %q", c.text, c.query, got, c.want)
+		}
+	}
+}

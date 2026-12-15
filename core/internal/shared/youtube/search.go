@@ -15,6 +15,7 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
@@ -37,7 +38,9 @@ var ErrNotJSON = errors.New("yt-dlp's answer isn't JSON")
 
 // anyLinkRe is a web address in yt-dlp's errors, which may quote the link it was given
 // (tvcommon.redact_links).
-var anyLinkRe = regexp.MustCompile(`(?i)\b[a-z][a-z0-9+.-]*://\S+`)
+// İ and ı are letters of a scheme as Python's re.IGNORECASE has them (cases of i); Go's \b
+// doesn't take them for letters, so one may start a link with none before it.
+var anyLinkRe = regexp.MustCompile(`(?i)(?:\b[a-z]|[İı])[a-z0-9İı+.-]*://\S+`)
 
 // Search searches YouTube with yt-dlp and writes one JSON line per video (id, title,
 // channel, duration, live, views) to out, n at most: tvcommon.print_youtube_search. The
@@ -123,12 +126,12 @@ func hideSearch(text, query string) string {
 	var forms []string
 	for _, f := range append([]string{q}, searchEncodings(q)...) {
 		if f != "" {
-			forms = append(forms, py.Lower(f))
+			forms = append(forms, foldI.Replace(py.Lower(f)))
 		}
 	}
 	lines := py.SplitLines(text)
 	for i, line := range lines {
-		low := strings.Join(py.Fields(py.Lower(line)), " ")
+		low := foldI.Replace(strings.Join(py.Fields(py.Lower(line)), " "))
 		about := strings.Contains(low, "ytsearch") || strings.Contains(low, "youtube:search")
 		for _, f := range forms {
 			about = about || strings.Contains(low, f)
@@ -139,6 +142,25 @@ func hideSearch(text, query string) string {
 		lines[i] = anyLinkRe.ReplaceAllString(line, "the link")
 	}
 	return strings.Join(lines, "\n")
+}
+
+// foldI makes the lower case of İ (i and a dot above) and ı plain i, so a line about the search
+// is left out whatever its i's are: Python's lower() didn't, and kept such lines.
+var foldI = strings.NewReplacer("i\u0307", "i", "ı", "i", "İ", "i")
+
+// quoteFoldI is s as a pattern that matches it literally, but for any of i, I, İ and ı, which
+// match each other, as they do in Python's re.IGNORECASE and not in Go's (?i).
+func quoteFoldI(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		switch r {
+		case 'i', 'I', 'İ', 'ı':
+			b.WriteString("[iIİı]")
+		default:
+			b.WriteString(regexp.QuoteMeta(string(r)))
+		}
+	}
+	return b.String()
 }
 
 // searchMark stands in for the search while links are rewritten: a word, so a link it stands
@@ -185,13 +207,13 @@ func nameNoSearchAs(text, query, name string) string {
 		return text
 	}
 	for i, w := range words {
-		words[i] = regexp.QuoteMeta(w)
+		words[i] = quoteFoldI(w)
 	}
 	q := strings.Join(strings.Fields(query), " ")
 	forms := []string{strings.Join(words, spaceRe)}
 	for _, f := range searchEncodings(q) {
 		if f != q {
-			forms = append(forms, regexp.QuoteMeta(f))
+			forms = append(forms, quoteFoldI(f))
 		}
 	}
 	// Go's regexp has no lookaround: each form is tried in turn, as Python's alternation does,
@@ -204,16 +226,17 @@ func nameNoSearchAs(text, query, name string) string {
 	last := 0
 	for i := 0; i < len(text); {
 		end := -1
-		if i == 0 || !isAlnum(text[i-1]) {
+		if before, _ := utf8.DecodeLastRuneInString(text[:i]); i == 0 || !isAlnum(before) {
 			for _, re := range res {
-				if m := re.FindStringIndex(text[i:]); m != nil && (i+m[1] == len(text) || !isAlnum(text[i+m[1]])) {
+				if m := re.FindStringIndex(text[i:]); m != nil && (i+m[1] == len(text) || !isAlnum(firstRune(text[i+m[1]:]))) {
 					end = i + m[1]
 					break
 				}
 			}
 		}
 		if end <= i {
-			i++
+			_, size := utf8.DecodeRuneInString(text[i:]) // a match starts at a letter, not inside one
+			i += size
 			continue
 		}
 		out.WriteString(text[last:i])
@@ -224,6 +247,17 @@ func nameNoSearchAs(text, query, name string) string {
 	return out.String()
 }
 
-func isAlnum(c byte) bool {
-	return c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
+// isAlnum is Python's [A-Za-z0-9] under re.IGNORECASE: with İ, ı, ſ and K (the Kelvin sign),
+// whose other case is an ASCII letter.
+func isAlnum(r rune) bool {
+	switch r {
+	case 'İ', 'ı', 'ſ', '\u212a':
+		return true
+	}
+	return r >= '0' && r <= '9' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z'
+}
+
+func firstRune(s string) rune {
+	r, _ := utf8.DecodeRuneInString(s)
+	return r
 }
