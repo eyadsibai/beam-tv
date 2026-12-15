@@ -125,7 +125,7 @@ func (b *beam) firewall(ctx context.Context, name, action string) int {
 	}
 	if runtime.GOOS == "darwin" {
 		fmt.Fprint(b.stdout, "On a Mac there's nothing to add: the first time cast serves a video, macOS asks\n"+
-			"whether python3 may accept incoming connections. Allow it.\n")
+			"whether beam-core may accept incoming connections. Allow it.\n")
 		return 0
 	}
 	if !ufwIsOn(ctx) {
