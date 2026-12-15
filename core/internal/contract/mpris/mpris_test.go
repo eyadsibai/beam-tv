@@ -84,11 +84,13 @@ type settings struct {
 	app     string // in front on the TV at the start
 	speaker bool   // a speaker is linked to the TV
 	raise   bool   // omarchy-shell is there (CanRaise)
+	another bool   // the TV beam picks is another, a DLNA one: the TV is only living by name
 }
 
 func dlnaTV(s *settings)      { s.kind = "dlna" }
 func withSpeaker(s *settings) { s.speaker = true }
 func withRaise(s *settings)   { s.raise = true }
+func anotherTV(s *settings)   { s.another = true }
 func showing(app string) option {
 	return func(s *settings) { s.app = app }
 }
@@ -125,6 +127,9 @@ func newDesk(t *testing.T, opts ...option) *desk {
 		// It's never asked: beam mpris only needs to know it's there
 		speaker = " speaker=den"
 		d.extraConfig = `BEAM_SPEAKER_den="heos 127.0.0.1 port=9"`
+	}
+	if s.another {
+		d.extraConfig += "\nBEAM_TV=other\nBEAM_TV_other=\"dlna 127.0.0.2\""
 	}
 	switch s.kind {
 	case "androidtv":
@@ -206,7 +211,13 @@ func (d *desk) androidTV(app, extra string) *contract.Sim {
 // start runs beam mpris, and waits until it's on the bus (holds its lock).
 func (d *desk) start() *contract.Process {
 	d.t.Helper()
-	p := d.Start("mpris")
+	return d.startAs("mpris")
+}
+
+// startAs is start, with these words for beam ("-t", "living", "mpris").
+func (d *desk) startAs(words ...string) *contract.Process {
+	d.t.Helper()
+	p := d.Start(words...)
 	d.Until("beam mpris to be on the bus", func() bool { return d.owner(bridgeName) != "" || p.Ended() })
 	if d.owner(bridgeName) == "" {
 		d.t.Fatalf("beam mpris ended: exit %d, stdout %q, stderr %q", p.Wait().Code, p.Out(), p.Err())

@@ -509,6 +509,9 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	if adaptersForm(words) { // beam desk adapters: the computer's, whatever the TV
 		return b.adapters(ctx, words[1:])
 	}
+	if len(words) > 0 && words[0] == "mpris" { // beam living mpris: the media keys, for that TV
+		return b.mpris(words[1:])
+	}
 	o, rest := parse(words)
 	// beam tv <command> but on and off (beam's own, for every kind): below, by kind
 	toolCmd := tvForm(words) && !tvOnOff(words)
