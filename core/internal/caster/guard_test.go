@@ -835,14 +835,14 @@ func TestANameTheDNSFailsThroughAProxy(t *testing.T) {
 		{&net.DNSError{Err: "i/o timeout", Name: "x.example", IsTimeout: true}, false, true},
 		{context.Canceled, false, true},
 	} {
-		lookupIP = func(context.Context, string, string) ([]netip.Addr, error) { return nil, c.err }
+		lookupIP = func(context.Context, string) ([]netip.Addr, error) { return nil, c.err }
 		_, home, err := leadsHome(context.Background(), "x.example", 80)
 		if home != c.home || (err != nil) != c.bad {
 			t.Errorf("%v: home %v, err %v", c.err, home, err)
 		}
 	}
 	// It doesn't wait on the DNS for long
-	lookupIP = func(ctx context.Context, _, _ string) ([]netip.Addr, error) { <-ctx.Done(); return nil, ctx.Err() }
+	lookupIP = func(ctx context.Context, _ string) ([]netip.Addr, error) { <-ctx.Done(); return nil, ctx.Err() }
 	start := time.Now()
 	if _, _, err := leadsHome(context.Background(), "x.example", 80); err == nil || time.Since(start) > lookupWait+2*time.Second {
 		t.Error(err, time.Since(start))

@@ -111,9 +111,17 @@ func showsCertificate(ctx context.Context, c net.Conn, name string) bool {
 	return t.HandshakeContext(ctx) == nil
 }
 
-// lookupIP asks the DNS, whichever resolver is Go's by then (the tests' own; a var for them too).
-var lookupIP = func(ctx context.Context, network, host string) ([]netip.Addr, error) {
-	return net.DefaultResolver.LookupNetIP(ctx, network, host)
+// lookupIP asks the DNS, as every look-up does (netdial; a var for the tests). A name that
+// doesn't exist is a *net.DNSError that says so (IsNotFound).
+var lookupIP = func(ctx context.Context, host string) ([]netip.Addr, error) {
+	found, err := netdial.LookupIPAddr(ctx, host)
+	ips := make([]netip.Addr, 0, len(found))
+	for _, a := range found {
+		if ip, ok := netip.AddrFromSlice(a.IP); ok {
+			ips = append(ips, ip.WithZone(a.Zone))
+		}
+	}
+	return ips, err
 }
 
 // lookupWait is how long a look-up has
@@ -126,7 +134,7 @@ const lookupWait = 5 * time.Second
 func leadsHome(ctx context.Context, name string, port int) (to netip.AddrPort, home bool, err error) {
 	ctx, stop := context.WithTimeout(ctx, lookupWait)
 	defer stop()
-	ips, err := lookupIP(ctx, "ip", strings.ToLower(strings.TrimRight(name, ".")))
+	ips, err := lookupIP(ctx, strings.ToLower(strings.TrimRight(name, ".")))
 	if dnsErr := (*net.DNSError)(nil); errors.As(err, &dnsErr) && dnsErr.IsNotFound {
 		return to, false, nil
 	} else if err != nil {
