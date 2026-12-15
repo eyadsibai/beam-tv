@@ -51,12 +51,16 @@ func TestStatus_Unreachable(t *testing.T) {
 
 func TestStatus_ATVThatNeverAnswers(t *testing.T) {
 	// The connection is taken but nothing said: status gives it 4 s (androidtv gave it 10)
+	// (timed from when the TV took the connection, so beam's own start isn't counted)
 	h := newTV(t)
 	h.sim.Set(to{"silent": []string{"api"}})
-	began := time.Now()
-	h.Beam("status").Want(0, "", errf("TV at %s not reachable (no answer). Is it on? Try: beam on", h.host))
-	if took := time.Since(began); took >= 9*time.Second {
-		t.Errorf("status took %v", took)
+	p := h.Start("status")
+	p.CloseInput()
+	h.Until("the connection", func() bool { return h.state().Admitted > 0 })
+	took := time.Now()
+	p.Wait().Want(0, "", errf("TV at %s not reachable (no answer). Is it on? Try: beam on", h.host))
+	if took := time.Since(took); took >= 6*time.Second {
+		t.Errorf("status took %v after the TV took the connection", took)
 	}
 }
 

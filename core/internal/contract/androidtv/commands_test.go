@@ -5,6 +5,7 @@ package androidtv
 import (
 	"slices"
 	"testing"
+	"time"
 )
 
 // ---------- power ----------
@@ -118,13 +119,28 @@ func TestVolume_NPastTheTVsOwnMax(t *testing.T) {
 	h.wantKeys(slices.Repeat([]string{"VOLUME_UP"}, 3)...)
 }
 
+// paced runs beam with these arguments, n keys, and is how long it took from the TV's first
+// key to the end: a lower bound of the time between them, which load only makes longer. (The
+// simulator's own times for each key aren't: starved of the CPU, it can read keys sent
+// apart all at once.)
+func (h *home) paced(n int, out string, args ...string) time.Duration {
+	h.t.Helper()
+	p := h.Start(args...)
+	p.CloseInput()
+	h.Until("the first key", func() bool { return len(h.state().Keys) > 0 })
+	first := time.Now()
+	p.Wait().Want(0, out, "")
+	took := time.Since(first)
+	if got := len(h.state().Keys); got != n {
+		h.t.Errorf("the TV got %d keys, want %d", got, n)
+	}
+	return took
+}
+
 func TestVolume_StepsArePaced(t *testing.T) {
-	// 60 ms between volume steps
-	h := newTV(t)
-	h.Beam("vol", "28").Want(0, "28\n", "")
-	gaps := h.keyGaps()
-	if len(gaps) != 2 || slices.ContainsFunc(gaps, func(g float64) bool { return g < 0.05 }) {
-		t.Errorf("the gaps between the steps are %v s, want two of 0.05 s or more", gaps)
+	// 60 ms between volume steps: 59 of them after the first
+	if took := newTV(t).paced(60, "85\n", "vol", "85"); took < 59*50*time.Millisecond {
+		t.Errorf("60 steps took %v after the first", took)
 	}
 }
 
@@ -205,12 +221,9 @@ func TestKeys_AndroidNamesPassThrough(t *testing.T) {
 }
 
 func TestKeys_ArePaced(t *testing.T) {
-	// 120 ms after every key
-	h := newTV(t)
-	h.Beam("key", "up", "down", "left", "right").Want(0, "", "")
-	gaps := h.keyGaps()
-	if len(gaps) != 3 || slices.ContainsFunc(gaps, func(g float64) bool { return g < 0.1 }) {
-		t.Errorf("the gaps between the keys are %v s, want three of 0.1 s or more", gaps)
+	// 120 ms after every key, the last included: 20 of them after the first arrived
+	if took := newTV(t).paced(20, "", append([]string{"key"}, slices.Repeat([]string{"up"}, 20)...)...); took < 20*95*time.Millisecond {
+		t.Errorf("20 keys took %v after the first", took)
 	}
 }
 

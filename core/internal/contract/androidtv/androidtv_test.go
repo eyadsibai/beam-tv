@@ -309,16 +309,6 @@ func (h *home) wantLaunches(links ...string) {
 	}
 }
 
-// keyGaps are the seconds between the keys the TV got.
-func (h *home) keyGaps() []float64 {
-	var gaps []float64
-	ks := h.state().Keys
-	for i := 1; i < len(ks); i++ {
-		gaps = append(gaps, ks[i].At-ks[i-1].At)
-	}
-	return gaps
-}
-
 // pair runs beam with these arguments, a pairing, typing the code the simulator (sim, nil:
 // the home's) shows when it shows it. codes: what to type for each code shown, a function of
 // the code (none: the code itself, once).
