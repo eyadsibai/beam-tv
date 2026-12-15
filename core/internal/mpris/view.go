@@ -223,8 +223,8 @@ func decide(cast castState, tv tvStatus, kind, assumed string, speaker bool) *vi
 		return &view{
 			source: "cast", status: status, title: title, artist: or(tv.name, "TV"),
 			track:    fmt.Sprintf("/org/beam_tv/cast/%d", max(0, int64(index))),
-			length:   max(0, integer(cast["duration"])) * 1_000_000,
-			position: max(0, position) * 1_000_000,
+			length:   micros(integer(cast["duration"])),
+			position: micros(position),
 			url:      url,
 			canSeek:  (state == "playing" || state == "paused") && truthy(cast["duration"]),
 			canNext:  index+1 < float64(queue),
@@ -399,11 +399,23 @@ func number(v any) float64 {
 // integer is number, as Python's int() has it: towards zero.
 func integer(v any) int64 {
 	f := number(v)
-	if math.IsNaN(f) || math.IsInf(f, 0) {
+	switch {
+	case math.IsNaN(f) || math.IsInf(f, 0):
 		return 0
+	case f >= math.MaxInt64: // (as a float64, 2^63: past what an int64 holds)
+		return math.MaxInt64
+	case f <= math.MinInt64:
+		return math.MinInt64
 	}
 	return int64(f)
 }
+
+// maxSeconds is the longest a cast's length or position is taken to be: in microseconds, with
+// the time it has played since added, it still fits an int64 (D-Bus's x).
+const maxSeconds = math.MaxInt64 / 1_000_000 / 2
+
+// micros is seconds in microseconds, from 0 to maxSeconds'.
+func micros(seconds int64) int64 { return min(max(0, seconds), maxSeconds) * 1_000_000 }
 
 func or(a, b string) string {
 	if a != "" {

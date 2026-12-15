@@ -127,6 +127,17 @@ func TestDecide_CastStates(t *testing.T) {
 	}
 }
 
+// A length or a position too long for its microseconds to fit an int64 is the longest that
+// does, never below 0.
+func TestDecide_HugeTimes(t *testing.T) {
+	for _, secs := range []float64{9223372036855, 1e13, 1e300} { // (Inf, as NaN, is no number: 0)
+		v := decide(castState{"state": "playing", "duration": secs, "position": secs}, tvStatus{}, "lg", "", false)
+		if v.length <= 0 || v.position <= 0 || v.position > v.length {
+			t.Errorf("%g s: length %d, position %d", secs, v.length, v.position)
+		}
+	}
+}
+
 func TestDecide_TheTV(t *testing.T) {
 	v := decide(nil, tvNetflix, "lg", "Paused", false)
 	want := &view{source: "tv", status: "Paused", title: "Netflix", artist: "Living room", track: "/org/beam_tv/tv",
