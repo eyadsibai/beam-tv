@@ -172,7 +172,8 @@ CORE="${BEAM_CORE_BIN:-${SELF%/*}/beam-core}"
 # 11: the sleep timer: beam tv off --in and --cancel (core_beam), and beam --sleep-timer
 # 12: beam doctor (core_beam), and beam screen setup and pair (tv-screen)
 # 13: beam mcp and beam web (core_beam)
-BEAM_CORE_API=13
+# 14: beam-core cast, the caster, which .local/bin/cast runs
+BEAM_CORE_API=14
 REBUILD_CORE="rebuild beam-core: ./install.sh in the checkout (it needs Go), or update Beam's package"
 core_ready() { # is beam-core there (asked once a run, and the answer passed on to what beam runs)
   [[ -x $CORE ]] || return 1
