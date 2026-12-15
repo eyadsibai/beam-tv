@@ -27,6 +27,44 @@ func TestLife_NoBus(t *testing.T) {
 	d.Beam("mpris").WantMatch(1, "", `beam mpris: .+\n`)
 }
 
+// The TV named before the command, either way beam takes one, is the one shown.
+func TestLife_ATVByName(t *testing.T) {
+	for name, words := range map[string][]string{"beam living mpris": {tvName, "mpris"}, "beam -t living mpris": {"-t", tvName, "mpris"}} {
+		t.Run(name, func(t *testing.T) {
+			d := newDesk(t, showing(netflix), anotherTV)
+			d.startAs(words...)
+			d.waitShown("Playing")
+		})
+	}
+}
+
+// A config that picks the TV through a variable of its own is read as beam tv reads it,
+// sourced: the TV is the one it picks, however beam mpris is started.
+func TestLife_AConfigWithVariables(t *testing.T) {
+	for name, words := range map[string][]string{"beam mpris": {"mpris"}, "beam living mpris": {tvName, "mpris"}, "beam -t living mpris": {"-t", tvName, "mpris"}} {
+		t.Run(name, func(t *testing.T) {
+			d := newDesk(t, showing(netflix), expanding)
+			d.startAs(words...)
+			d.waitShown("Playing")
+			had := len(d.keys())
+			d.press("Pause", "")
+			d.waitKey(had, keyPause)
+		})
+	}
+}
+
+// beam-core run by itself, not by beam, has no shell to read such a config: it says so, and
+// fails, rather than show another TV.
+func TestLife_AConfigWithVariablesNeedsBeam(t *testing.T) {
+	d := newDesk(t, showing(netflix), expanding)
+	p := d.Script(`exec "$BEAM_CORE_BIN" beam mpris`)
+	d.Within(20*time.Second, "beam-core to end", p.Ended)
+	p.Wait().Want(1, "", "beam mpris: the config uses $ or a backtick, which only the shell reads: run it as beam mpris\n")
+	if d.shown() {
+		t.Error("the player is on the bus")
+	}
+}
+
 // A second copy, in the same session, ends at once and says nothing: the first has the keys.
 func TestLife_ASecondCopyEndsQuietly(t *testing.T) {
 	d := newDesk(t, showing(netflix))

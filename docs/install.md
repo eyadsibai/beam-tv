@@ -20,7 +20,7 @@ Only the bar widget needs Omarchy. Pick the parts that match your setup:
 
 Packages:
 
-- **Required:** `python3` ≥ 3.11, [`uv`](https://docs.astral.sh/uv/) and `jq`. Beam fetches its few Python libraries itself the first time it needs them, at the versions locked in the repo (the `.lock` file beside each tool), so there is nothing to `pip install`
+- **Required:** `python3` ≥ 3.11 and `jq`. Beam uses no Python libraries, so there is nothing to `pip install`
 - **Casting:** `ffmpeg`, and `yt-dlp` for web links and YouTube search
 - **Building from source:** [Go](https://go.dev/dl/) 1.24 or newer. `install.sh` uses it to build `beam-core`, Beam's Go core, which runs every LG, Samsung, Android, Google Cast and HDMI-CEC TV command, the speakers and `dlna`; without Go, `install.sh` stops and installs nothing. The packages (Homebrew, the AUR, Nix) build or bring it for you
 - **Optional:** `avahi` (finds an LG TV by itself; macOS does this with Bonjour), `sunshine` and Moonlight (for `beam screen`), `ufw` (only if you run a firewall; see `beam firewall`), `libcec` (`cec-client`, for [a TV over HDMI-CEC](#a-tv-over-hdmi-cec), Linux only), `adb` (an Android TV's [network debugging](using-beam.md#android-tv-network-debugging-adb), from Android's platform-tools: `sudo pacman -S android-tools` on Arch, `brew install android-platform-tools` on a Mac, `nix profile install nixpkgs#android-tools`, `sudo apt install adb` on Debian and Ubuntu). A Sonos, a Denon/Marantz (HEOS) or a Yamaha MusicCast speaker needs nothing extra: Beam speaks to it itself
@@ -33,7 +33,6 @@ The Homebrew formula, the AUR package and the Nix flake install the same require
 |---|---|---|---|---|
 | `python3` ≥ 3.11 | every tool but the bash dispatcher | `python` | `python@3.13` | `python3` |
 | `go` ≥ 1.24 | building from source: `beam-core`, Beam's Go core (every LG, Samsung, Android, Google Cast and HDMI-CEC TV command, the speakers and `dlna`); the packages build it | `go` (build only) | `go` (build only) | (build only) |
-| `uv` | runs `beam mpris`, and installs its locked Python libraries on first use | `uv` | `uv` | `uv` |
 | `jq` | JSON in `beam` | `jq` | `jq` | `jq` |
 | `bash` ≥ 4 | `beam` (macOS ships 3.2) | `bash` | `bash` | `bash` |
 | `ffmpeg`, `ffprobe` | casting (probing, transcoding, subtitles, thumbnails) | `ffmpeg` | `ffmpeg` | `ffmpeg-headless` |
@@ -54,13 +53,13 @@ The AUR package lists the optional ones as optional dependencies; with Homebrew 
 On Arch / Omarchy:
 
 ```sh
-sudo pacman -S --needed python uv jq ffmpeg yt-dlp avahi go
+sudo pacman -S --needed python jq ffmpeg yt-dlp avahi go
 ```
 
 On macOS, [Homebrew](https://brew.sh) installs the required and casting packages for you (see [Install](../README.md#install)). Installing from source instead, `beam` needs a newer bash than the 3.2 macOS ships:
 
 ```sh
-brew install bash python uv jq ffmpeg yt-dlp go
+brew install bash python jq ffmpeg yt-dlp go
 ```
 
 On a Mac, however you install, the first time Beam casts a video, macOS asks whether `beam-core` may accept incoming connections: allow it, or the TV can't fetch the file.
@@ -71,7 +70,7 @@ There's no `.deb` or `.rpm` yet ([#105](https://github.com/eyadsibai/beam-tv/iss
 
 - **[Nix](../README.md#with-nix)**: `nix profile install github:eyadsibai/beam-tv` brings everything, casting included. Install Nix first with [its installer](https://nixos.org/download/), and turn on flakes ([Determinate's installer](https://determinate.systems/nix-installer/) does that for you).
 - **[Homebrew on Linux](https://docs.brew.sh/Homebrew-on-Linux)**: `brew install eyadsibai/tap/beam-tv` brings everything too, as on a Mac.
-- **From source, with `install.sh`**: below. Your distribution's packages, plus two things its archive doesn't have at a usable version: [`uv`](https://docs.astral.sh/uv/) (not in Ubuntu's or Debian's archive) and a current [`yt-dlp`](https://github.com/yt-dlp/yt-dlp) (apt's falls behind YouTube's changes). Both install into `~/.local/bin`, for you alone, and update with `uv self update` and `uv tool upgrade yt-dlp`.
+- **From source, with `install.sh`**: below. Your distribution's packages, plus a current [`yt-dlp`](https://github.com/yt-dlp/yt-dlp), which its archive doesn't have (apt's falls behind YouTube's changes). The commands below install it with [`uv`](https://docs.astral.sh/uv/) (Beam itself doesn't need uv; on Ubuntu and Debian it isn't in the archive either), into `~/.local/bin`, for you alone; `uv tool upgrade yt-dlp` updates it.
 
 CI runs the two blocks below, as they are, in fresh `ubuntu:24.04`, `debian:stable` and `fedora:latest` containers on every change (`scripts/distro-check`).
 

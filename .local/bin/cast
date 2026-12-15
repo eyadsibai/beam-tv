@@ -60,7 +60,7 @@ if __name__ == "__main__" and os.environ.get("BEAM_CAST_IMPL") != "python":
     except OSError:
         sys.exit(f"cast: it's in beam-core, which isn't installed beside {os.path.realpath(__file__)}; "
                  "install Go and run ./install.sh in the checkout, or install Beam's package")
-    if not api.isdigit() or int(api) < 14:
+    if not api.isdigit() or int(api) < 15:
         sys.exit("cast: it's in beam-core, and this one is too old for it; rebuild beam-core: "
                  "./install.sh in the checkout (it needs Go), or update Beam's package")
     os.execv(core, [core, "cast", *sys.argv[1:]])
