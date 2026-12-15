@@ -76,7 +76,9 @@ func TestWhatIsAtHome(t *testing.T) {
 
 // This computer's public addresses, and its neighbours', are at home as much as private ones.
 func TestPublicAddressesAtHome(t *testing.T) {
-	defer func() { ownAddresses = net.InterfaceAddrs }()
+	was := linkRoutes
+	defer func() { ownAddresses, linkRoutes = net.InterfaceAddrs, was }()
+	linkRoutes = func() []netip.Prefix { return nil }
 	var fail error
 	ownAddresses = func() (out []net.Addr, err error) {
 		for _, s := range []string{"2600:db8:1:2::10/64", "203.0.114.9/24", "9.9.9.9/8", "2a00::1/32", "::ffff:8.8.8.8/120"} {
@@ -100,6 +102,50 @@ func TestPublicAddressesAtHome(t *testing.T) {
 	fail = errors.New("no addresses")
 	if !homeAddress(netip.MustParseAddr("1.1.1.1")) {
 		t.Error("the web, with no way to tell")
+	}
+}
+
+// A home whose router hands out addresses by DHCPv6: this computer's own is a /128, and the
+// network it's on is a route to it, which says who the neighbours are.
+func TestNeighboursBehindA128(t *testing.T) {
+	was := linkRoutes
+	defer func() { ownAddresses, linkRoutes = net.InterfaceAddrs, was }()
+	ownAddresses = func() ([]net.Addr, error) {
+		ip, n, _ := net.ParseCIDR("2600:db8:1:2::10/128")
+		return []net.Addr{&net.IPNet{IP: ip, Mask: n.Mask}}, nil
+	}
+	linkRoutes = func() []netip.Prefix {
+		return prefixes("2600:db8:1:2::/64", "2a00::/32") // the second too wide to be a home's
+	}
+	for a, want := range map[string][2]bool{ // at home, and here
+		"2600:db8:1:2::10": {true, true}, "2600:db8:1:2::5": {true, false}, "2600:db8:1:3::5": {false, false}, "2a00::5": {false, false},
+	} {
+		ip := netip.MustParseAddr(a)
+		if got := [2]bool{homeAddress(ip), onThisComputer(ip)}; got != want {
+			t.Errorf("%s: at home and here %v, want %v", a, got, want)
+		}
+	}
+}
+
+// Linux's routes, as /proc/net/ipv6_route has them: those on a network of this computer's, not by
+// way of a router, nor rejected, nor the loopback's.
+func TestTheRoutesOnLinux(t *testing.T) {
+	const table = `fd7a115ca1e000000000000000000000 30 00000000000000000000000000000000 00 00000000000000000000000000000000 00000400 00000001 00000000 00000001 tailscale0
+26000db8000100020000000000000000 40 00000000000000000000000000000000 00 00000000000000000000000000000000 00000100 00000001 00000000 00000001   wlp4s0
+26000db8000100030000000000000000 40 00000000000000000000000000000000 00 fe800000000000000000000000000001 00000400 00000001 00000000 00000003   wlp4s0
+26000db8000100040000000000000000 40 00000000000000000000000000000000 00 00000000000000000000000000000000 00000400 00000001 00000000 00000003   wlp4s0
+00000000000000000000000000000000 00 00000000000000000000000000000000 00 00000000000000000000000000000000 ffffffff 00000001 00000000 00200200       lo
+26000db8000100050000000000000000 40 00000000000000000000000000000000 00 00000000000000000000000000000000 ffffffff 00000001 00000000 00000201   wlp4s0
+26000db8000100060000000000000000 40 00000000000000000000000000000000 00 00000000000000000000000000000000 00000100 00000001 00000000 00000001       lo
+26000db8000100020000000000000010 80 00000000000000000000000000000000 00 00000000000000000000000000000000 00000000 00000004 00000000 80200001   wlp4s0
+20000000000000000000000000000000 03 00000000000000000000000000000000 00 00000000000000000000000000000000 00000400 00000001 00000000 00000001      wg0
+not a route
+26000db800010007000000000000000 40 00000000000000000000000000000000 00 00000000000000000000000000000000 00000100 00000001 00000000 00000001   wlp4s0
+`
+	got := parseRoutes(table)
+	want := prefixes("fd7a:115c:a1e0::/48", "2600:db8:1:2::/64", "2000::/3")
+	if !slices.Equal(got, want) {
+		t.Errorf("%v, want %v", got, want)
 	}
 }
 

@@ -5,12 +5,14 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"encoding/hex"
 	"errors"
 	"io"
 	"net"
 	"net/http"
 	"net/netip"
 	"net/url"
+	"os"
 	"regexp"
 	"slices"
 	"strconv"
@@ -131,13 +133,13 @@ func homeAddress(ip netip.Addr) bool {
 // onOurNetwork is for addresses that anyone could have: this computer's own, and its neighbours',
 // as a home's devices have public IPv6 addresses.
 func onOurNetwork(ip netip.Addr) bool {
-	return eachOwn(func(own netip.Prefix) bool {
-		least := 48
-		if ip.Is4() {
-			least = 16 // a wider one is a provider's or a tunnel's
-		}
-		return own.Addr() == ip || own.Bits() >= least && own.Contains(ip)
-	})
+	least := 48
+	if ip.Is4() {
+		least = 16 // a wider one is a provider's or a tunnel's
+	}
+	near := func(n netip.Prefix) bool { return n.Bits() >= least && n.Contains(ip) }
+	return eachOwn(func(own netip.Prefix) bool { return own.Addr() == ip || near(own) }) ||
+		ip.Is6() && slices.ContainsFunc(linkRoutes(), near)
 }
 
 // onThisComputer says whether a connection to an address ends here.
@@ -148,6 +150,40 @@ func onThisComputer(ip netip.Addr) bool {
 
 // ownAddresses are this computer's (a var for the tests).
 var ownAddresses = net.InterfaceAddrs
+
+// linkRoutes are the IPv6 networks this computer reaches without a router (a var for the tests).
+// An address given by DHCPv6 is a /128, and the network it's on only a route: its neighbours are
+// told by that. Linux's alone; elsewhere there's no file, and an interface's prefix is all.
+var linkRoutes = func() []netip.Prefix {
+	table, err := os.ReadFile("/proc/net/ipv6_route")
+	if err != nil {
+		return nil
+	}
+	return parseRoutes(string(table))
+}
+
+// parseRoutes reads /proc/net/ipv6_route: a network, its prefix's length, a source and its, the
+// router, the metric, two counts, the flags, and the interface. What a router is needed for, a
+// network that's refused, this computer's own addresses, and the loopback's aren't neighbours.
+func parseRoutes(table string) (out []netip.Prefix) {
+	const viaRouter, refused, own = 0x2, 0x200, 0x80000000
+	for line := range strings.Lines(table) {
+		f := strings.Fields(line)
+		if len(f) != 10 || f[9] == "lo" {
+			continue
+		}
+		dst, err1 := hex.DecodeString(f[0])
+		bits, err2 := strconv.ParseUint(f[1], 16, 8)
+		flags, err3 := strconv.ParseUint(f[8], 16, 32)
+		if err1 != nil || err2 != nil || err3 != nil || len(dst) != 16 || flags&(viaRouter|refused|own) != 0 {
+			continue
+		}
+		if p, err := netip.AddrFrom16([16]byte(dst)).Prefix(int(bits)); err == nil {
+			out = append(out, p)
+		}
+	}
+	return out
+}
 
 // eachOwn asks about each of this computer's addresses, until one is. They can't be told: any may be.
 func eachOwn(is func(netip.Prefix) bool) bool {
