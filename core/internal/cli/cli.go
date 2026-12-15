@@ -16,7 +16,8 @@
 //	and forget (settings.go), log and logs (logs.go), and library (library.go); and
 //	beam screen and beam headless, the TV as a wireless second screen, for any TV or none
 //	(wireless.go); the sleep timer, beam tv off --in and --cancel (sleep.go); beam mcp, for AI
-//	apps (mcp.go); and beam mpris, the media keys (mpris.go)
+//	apps (mcp.go); beam mpris, the media keys (mpris.go); and beam help and beam menu, the
+//	Omarchy menu's rows (menu.go)
 //
 // Anything else (another kind of TV, a command that isn't here yet, settings it
 // can't read) goes back to the bash beam unchanged: Go hands over with BEAM_CORE_DECLINED=1 set,
@@ -97,6 +98,7 @@ type beam struct {
 // Main runs beam with its arguments (without the program name) and returns the exit code.
 func Main(args []string) int {
 	start := time.Now()
+	args = sleepFiring(args)
 	errs := &beamlog.LastLine{W: os.Stderr}
 	b := &beam{argv: args, env: os.Environ(), script: os.Getenv("BEAM_SCRIPT"), stdout: os.Stdout, stderr: errs,
 		pythonExe: os.Getenv("BEAM_PYTHON"), start: start}
@@ -126,6 +128,18 @@ func Main(args []string) int {
 		endBySignal(b.endBy)
 	}
 	return code
+}
+
+// sleepFiring is the command as a sleep timer of Beam 0.8.0 or older gives it, while its
+// process still waits (macOS): with BEAM_SLEEP_FIRING set, beam -t <tv> tv off is to turn off
+// the TV of exactly that name, or none, which beam --sleep-timer off <tv> does. The variable
+// goes, so that nothing beam runs takes it on.
+func sleepFiring(args []string) []string {
+	if os.Getenv("BEAM_SLEEP_FIRING") != "" && len(args) == 4 && args[0]+" "+args[2]+" "+args[3] == "-t tv off" {
+		args = []string{sleeptimer.Hidden, "off", args[1]}
+	}
+	os.Unsetenv("BEAM_SLEEP_FIRING")
+	return args
 }
 
 // bashBeam is the bash beam: the one that ran this, or, run by hand, where the one beside this
@@ -516,7 +530,8 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	// beam tv <command> but on and off (beam's own, for every kind): below, by kind
 	toolCmd := tvForm(words) && !tvOnOff(words)
 	screenCmd := screenForm(words)
-	if o == opNone && !toolCmd && !screenCmd {
+	own := ownCommand(words) // beam help, beam menu: for any TV, once the settings are read
+	if o == opNone && !toolCmd && !screenCmd && own == "" {
 		return b.declined()
 	}
 	tv, err := config.ResolveTV(b.wantTV, s)
@@ -546,6 +561,16 @@ func (b *beam) run(ctx context.Context, args []string) int {
 			return 2
 		}
 		return b.declined()
+	}
+	if own != "" {
+		if !tvKinds[kind] { // a kind that isn't one: the bash beam says so
+			return b.declined()
+		}
+		b.logAs = "beam"
+		if own == "help" {
+			return b.help()
+		}
+		return b.menu(words[1:])
 	}
 	if screenCmd { // whatever the TV: the desktop's half is the same for them all
 		if !tvKinds[kind] || b.export(tv) != nil {

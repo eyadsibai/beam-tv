@@ -92,7 +92,7 @@ func TestARunGetsNothingOfYours(t *testing.T) {
 	h := New(t)
 	r := h.Script("env; command -v systemctl hyprctl adb curl cec-client pkill; exit 0").Wait()
 	want := []string{"BEAM_NO_DISCOVERY=1", "DBUS_SESSION_BUS_ADDRESS=unix:path=" + h.Dir + "/run/bus",
-		"DBUS_SYSTEM_BUS_ADDRESS=unix:path=" + h.Dir + "/run/bus", "HOME=" + h.Dir, "HTTPS_PROXY=" + deadProxy,
+		"DBUS_SYSTEM_BUS_ADDRESS=unix:path=" + h.Dir + "/run/bus", "GORACE=atexit_sleep_ms=0", "HOME=" + h.Dir, "HTTPS_PROXY=" + deadProxy,
 		"HTTP_PROXY=" + deadProxy, "LANG=C.UTF-8", "PATH=" + h.Dir + "/bin", "PYTHONDONTWRITEBYTECODE=1",
 		"TMPDIR=" + h.Dir + "/tmp", "XDG_CACHE_HOME=" + h.Dir + "/cache", "XDG_CONFIG_HOME=" + h.Dir + "/config",
 		"XDG_DATA_HOME=" + h.Dir + "/share", "XDG_RUNTIME_DIR=" + h.Dir + "/run", "XDG_STATE_HOME=" + h.Dir + "/state",
@@ -370,12 +370,37 @@ func TestALinkInTheHome(t *testing.T) {
 	}
 }
 
+// TestInetAton holds the seal's reading of a host written as numbers to the C library's
+// (inet_aton, which getaddrinfo tries first): what it can't read goes to the resolver as a
+// name, so a careless reading could call loopback what is looked up on the network.
+func TestInetAton(t *testing.T) {
+	for host, want := range map[string]string{
+		"127.0.0.1": "127.0.0.1", "127.1": "127.0.0.1", "0177.0.0.1": "127.0.0.1", "0x7f.1": "127.0.0.1",
+		"0X7F.0.0.1": "127.0.0.1", "017700000001": "127.0.0.1", "2130706433": "127.0.0.1", "127.0.1": "127.0.0.1",
+		"0x7f000001": "127.0.0.1", "4294967295": "255.255.255.255", "3232235777": "192.168.1.1", "0": "0.0.0.0",
+		"127.65535": "127.0.255.255", "127.0.0.0377": "127.0.0.255",
+		// not numbers to the C library: a name, so never loopback
+		"08.0.0.1": "", "127.0.0.1.": "", "0x100000000": "", "4294967296": "", "127.0.0.256": "", "127.16777216": "",
+		"256.0.0.1": "", "127..1": "", ".127.0.0.1": "", "127.0.0.1.1": "", "127.0.0.1.0": "", "0.0.0.0.0": "", "0x": "", "0x7f.0x": "", "1_27.0.0.1": "",
+		"0b1.0.0.1": "", "0o177.0.0.1": "", "+127.0.0.1": "", "-1": "", "127.0.0.1 ": "", " 127.0.0.1": "", "": "",
+		"127.0.0.1x": "", "0x7g.1": "", "１２７.0.0.1": "", "127.0.0.09": "",
+	} {
+		ip, ok := inetAton(host)
+		if got := map[bool]string{true: ip.String(), false: ""}[ok]; got != want {
+			t.Errorf("%q: %q, want %q", host, got, want)
+		}
+	}
+}
+
 func TestSafeHost(t *testing.T) {
 	for host, ok := range map[string]bool{
 		"auto": false, "/dev/cec0": false, "127.0.0.1": true, "127.250.250.250:8001": true, "::1": true, "[::1]": true, "[::1]:80": true,
 		"::ffff:127.0.0.1": true,
-		"tv":               false, "localhost": false, "tv.local": false, "192.0.2.7": false, "192.0.2.7:80": false, "10.1": false, "3232235777": false,
-		"0xc0a80101": false, "0177.1": false, "fe80::1": false, "[fe80::1%eth0]:80": false, "0.0.0.0": false, "$HOST": false, "cec0": false,
+		// loopback written as the C library reads numbers, and what only looks like it
+		"127.1": true, "0177.0.0.1": true, "0x7f.1": true, "017700000001": true, "2130706433": true, "2130706433:80": true, "2130706433:080": false,
+		"4294967295": false, "08.0.0.1": false, "127.0.0.1.": false, "0x100000000": false, "0177.0.0.1.": false,
+		"tv": false, "localhost": false, "tv.local": false, "192.0.2.7": false, "192.0.2.7:80": false, "10.1": false, "3232235777": false,
+		"0xc0a80101": false, "0177.1": true, "fe80::1": false, "[fe80::1%eth0]:80": false, "0.0.0.0": false, "$HOST": false, "cec0": false,
 	} {
 		if err := safeHost(host); (err == nil) != ok {
 			t.Errorf("%q: %v", host, err)
@@ -464,6 +489,29 @@ func TestInstallAndStub(t *testing.T) {
 	h.Install("stand-in")
 	h.Stub("say", `echo "$@"; echo no >&2; exit 3`)
 	h.Script("stand-in; say a b").Wait().Want(3, "the stand-in\na b\n", "no\n")
+}
+
+// A stand-in ends at once, even in a test binary built with -race, whose runs would each
+// wait a second as they end (GORACE's atexit_sleep_ms): ten adb calls, ten seconds.
+func TestInstall_StandInsEndAtOnce(t *testing.T) {
+	t.Parallel()
+	h := New(t)
+	h.Install("stand-in")
+	start := time.Now()
+	h.Script("for i in 1 2 3 4 5; do stand-in; done").Wait().Want(0, strings.Repeat("the stand-in\n", 5), "")
+	if took := time.Since(start); took > 2500*time.Millisecond {
+		t.Errorf("five runs of a stand-in took %v", took)
+	}
+}
+
+// A home leaves room for a Unix socket in a folder in its TMPDIR, as beam peek's mpv has one:
+// 104 bytes at most on macOS, whose own temporary folder is long.
+func TestNew_RoomForASocket(t *testing.T) {
+	t.Parallel()
+	h := New(t)
+	if p := h.Path("tmp", "lgtv-peek-1234567890", "mpv.sock"); len(p) >= 104 {
+		t.Errorf("a socket in a folder in TMPDIR would be %d bytes: %s", len(p), p)
+	}
 }
 
 // A check that should fail the test does.

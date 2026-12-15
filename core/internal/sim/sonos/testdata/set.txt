@@ -1,0 +1,575 @@
+> POST 1400 /_sim/set {"volume": 0}
+200 OK
+Content-Type: application/json
+{"name": "Den", "host": "HOST", "uid": "RINCON_MACHEX01400", "volume": 0, "muted": false, "playback": "PLAYING", "errors": {}, "silent": [], "garbled": {}, "actions": [], "unknown": []}
+> GET 1400 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1400 /_sim/set {"volume": 100}
+200 OK
+Content-Type: application/json
+now volume: 100
+> GET 1400 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1400 /_sim/set {"volume": 101}
+400 Bad Request
+Content-Type: application/json
+{"error": "volume: 0-100"}
+> GET 1400 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1400 /_sim/set {"volume": -1}
+400 Bad Request
+Content-Type: application/json
+{"error": "volume: 0-100"}
+> GET 1400 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1400 /_sim/set {"volume": 25.0}
+400 Bad Request
+Content-Type: application/json
+{"error": "volume: 0-100"}
+> GET 1400 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1400 /_sim/set {"volume": "25"}
+400 Bad Request
+Content-Type: application/json
+{"error": "volume: 0-100"}
+> GET 1400 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1400 /_sim/set {"volume": null}
+400 Bad Request
+Content-Type: application/json
+{"error": "volume: 0-100"}
+> GET 1400 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1400 /_sim/set {"volume": 1e1}
+400 Bad Request
+Content-Type: application/json
+{"error": "volume: 0-100"}
+> GET 1400 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1400 /_sim/set {"volume": -0}
+200 OK
+Content-Type: application/json
+now volume: 0
+> GET 1400 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1400 /_sim/set {"volume": 100000000000000000000000}
+400 Bad Request
+Content-Type: application/json
+{"error": "volume: 0-100"}
+> GET 1400 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1400 /_sim/set {"volume": [5]}
+400 Bad Request
+Content-Type: application/json
+{"error": "volume: 0-100"}
+> GET 1400 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1400 /_sim/set {"muted": true}
+200 OK
+Content-Type: application/json
+now muted: true
+> GET 1400 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1400 /_sim/set {"muted": false}
+200 OK
+Content-Type: application/json
+now muted: false
+> GET 1400 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1400 /_sim/set {"muted": 1}
+400 Bad Request
+Content-Type: application/json
+{"error": "muted: true or false"}
+> GET 1400 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1400 /_sim/set {"muted": "true"}
+400 Bad Request
+Content-Type: application/json
+{"error": "muted: true or false"}
+> GET 1400 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1400 /_sim/set {"muted": null}
+400 Bad Request
+Content-Type: application/json
+{"error": "muted: true or false"}
+> GET 1400 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1400 /_sim/set {"playback": "PAUSED_PLAYBACK"}
+200 OK
+Content-Type: application/json
+now playback: "PAUSED_PLAYBACK"
+> GET 1400 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1400 /_sim/set {"playback": "STOPPED"}
+200 OK
+Content-Type: application/json
+now playback: "STOPPED"
+> GET 1400 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1400 /_sim/set {"playback": "TRANSITIONING"}
+200 OK
+Content-Type: application/json
+now playback: "TRANSITIONING"
+> GET 1400 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1400 /_sim/set {"playback": "PLAYING"}
+200 OK
+Content-Type: application/json
+now playback: "PLAYING"
+> GET 1400 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1400 /_sim/set {"playback": "playing"}
+400 Bad Request
+Content-Type: application/json
+{"error": "playback: one of PLAYING, PAUSED_PLAYBACK, STOPPED, TRANSITIONING"}
+> GET 1400 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1400 /_sim/set {"playback": null}
+400 Bad Request
+Content-Type: application/json
+{"error": "playback: one of PLAYING, PAUSED_PLAYBACK, STOPPED, TRANSITIONING"}
+> GET 1400 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1400 /_sim/set {"playback": ["PLAYING"]}
+400 Bad Request
+Content-Type: application/json
+{"error": "playback: one of PLAYING, PAUSED_PLAYBACK, STOPPED, TRANSITIONING"}
+> GET 1400 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1400 /_sim/set {"playback": 1}
+400 Bad Request
+Content-Type: application/json
+{"error": "playback: one of PLAYING, PAUSED_PLAYBACK, STOPPED, TRANSITIONING"}
+> GET 1400 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1400 /_sim/set {"playback": ""}
+400 Bad Request
+Content-Type: application/json
+{"error": "playback: one of PLAYING, PAUSED_PLAYBACK, STOPPED, TRANSITIONING"}
+> GET 1400 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1400 /_sim/set {"errors": {"GetVolume": 501, "SetMute": -5, "Odd é": 0}}
+200 OK
+Content-Type: application/json
+now errors: {"GetVolume": 501, "SetMute": -5, "Odd \u00e9": 0}
+> GET 1400 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1400 /_sim/set {"errors": {}}
+200 OK
+Content-Type: application/json
+now errors: {}
+> GET 1400 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1400 /_sim/set {"errors": []}
+400 Bad Request
+Content-Type: application/json
+{"error": "errors: {\"<action>\": <UPnP error code>}"}
+> GET 1400 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1400 /_sim/set {"errors": {"a": "1"}}
+400 Bad Request
+Content-Type: application/json
+{"error": "errors: {\"<action>\": <UPnP error code>}"}
+> GET 1400 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1400 /_sim/set {"errors": {"a": 1.5}}
+400 Bad Request
+Content-Type: application/json
+{"error": "errors: {\"<action>\": <UPnP error code>}"}
+> GET 1400 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1400 /_sim/set {"errors": {"a": null}}
+400 Bad Request
+Content-Type: application/json
+{"error": "errors: {\"<action>\": <UPnP error code>}"}
+> GET 1400 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1400 /_sim/set {"errors": null}
+400 Bad Request
+Content-Type: application/json
+{"error": "errors: {\"<action>\": <UPnP error code>}"}
+> GET 1400 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1400 /_sim/set {"errors": {"a": 10000000000000000000000000000}}
+200 OK
+Content-Type: application/json
+now errors: {"a": 10000000000000000000000000000}
+> GET 1400 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1400 /_sim/set {"errors": {"a": 1, "a": 2, "b": 3}}
+200 OK
+Content-Type: application/json
+now errors: {"a": 2, "b": 3}
+> GET 1400 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1400 /_sim/set {"errors": {"a": -0}}
+200 OK
+Content-Type: application/json
+now errors: {"a": 0}
+> GET 1400 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1400 /_sim/set {"name": "Kitchen"}
+200 OK
+Content-Type: application/json
+now name: "Kitchen"
+> GET 1400 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1400 /_sim/set {"name": ""}
+200 OK
+Content-Type: application/json
+now name: ""
+> GET 1400 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1400 /_sim/set {"name": 5}
+400 Bad Request
+Content-Type: application/json
+{"error": "name: a string"}
+> GET 1400 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1400 /_sim/set {"name": null}
+400 Bad Request
+Content-Type: application/json
+{"error": "name: a string"}
+> GET 1400 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1400 /_sim/set {"name": "Den"}
+200 OK
+Content-Type: application/json
+now name: "Den"
+> GET 1400 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1400 /_sim/set {"silent": ["GetVolume", "*"]}
+200 OK
+Content-Type: application/json
+now silent: ["GetVolume", "*"]
+> GET 1400 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1400 /_sim/set {"silent": []}
+200 OK
+Content-Type: application/json
+now silent: []
+> GET 1400 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1400 /_sim/set {"silent": "GetVolume"}
+400 Bad Request
+Content-Type: application/json
+{"error": "silent: [\"<action>\", ...] or [\"*\"]"}
+> GET 1400 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1400 /_sim/set {"silent": [1]}
+400 Bad Request
+Content-Type: application/json
+{"error": "silent: [\"<action>\", ...] or [\"*\"]"}
+> GET 1400 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1400 /_sim/set {"silent": ["a", null]}
+400 Bad Request
+Content-Type: application/json
+{"error": "silent: [\"<action>\", ...] or [\"*\"]"}
+> GET 1400 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1400 /_sim/set {"silent": null}
+400 Bad Request
+Content-Type: application/json
+{"error": "silent: [\"<action>\", ...] or [\"*\"]"}
+> GET 1400 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1400 /_sim/set {"silent": {}}
+400 Bad Request
+Content-Type: application/json
+{"error": "silent: [\"<action>\", ...] or [\"*\"]"}
+> GET 1400 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1400 /_sim/set {"garbled": {"GetVolume": "junk", "SetMute": "hangup"}}
+200 OK
+Content-Type: application/json
+now garbled: {"GetVolume": "junk", "SetMute": "hangup"}
+> GET 1400 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1400 /_sim/set {"garbled": {}}
+200 OK
+Content-Type: application/json
+now garbled: {}
+> GET 1400 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1400 /_sim/set {"garbled": {"a": "nope"}}
+400 Bad Request
+Content-Type: application/json
+{"error": "garbled: {\"<action>\": \"junk\", \"huge\", \"http503\", \"badstatus\", \"badversion\" or \"hangup\"}"}
+> GET 1400 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1400 /_sim/set {"garbled": {"a": 1}}
+400 Bad Request
+Content-Type: application/json
+(the reply at line 347)
+> GET 1400 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1400 /_sim/set {"garbled": {"a": null}}
+400 Bad Request
+Content-Type: application/json
+(the reply at line 347)
+> GET 1400 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1400 /_sim/set {"garbled": []}
+400 Bad Request
+Content-Type: application/json
+(the reply at line 347)
+> GET 1400 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1400 /_sim/set {"garbled": null}
+400 Bad Request
+Content-Type: application/json
+(the reply at line 347)
+> GET 1400 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1400 /_sim/set {"garbled": {"a": "JUNK"}}
+400 Bad Request
+Content-Type: application/json
+(the reply at line 347)
+> GET 1400 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1400 /_sim/set {"clear": false}
+200 OK
+Content-Type: application/json
+> GET 1400 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1400 /_sim/set {"clear": 0}
+200 OK
+Content-Type: application/json
+> GET 1400 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1400 /_sim/set {"clear": ""}
+200 OK
+Content-Type: application/json
+> GET 1400 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1400 /_sim/set {"clear": []}
+200 OK
+Content-Type: application/json
+> GET 1400 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1400 /_sim/set {"clear": {}}
+200 OK
+Content-Type: application/json
+> GET 1400 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1400 /_sim/set {"clear": null}
+200 OK
+Content-Type: application/json
+> GET 1400 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1400 /_sim/set {"clear": 1}
+200 OK
+Content-Type: application/json
+> GET 1400 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1400 /_sim/set {"clear": "x"}
+200 OK
+Content-Type: application/json
+> GET 1400 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1400 /_sim/set {"clear": [0]}
+200 OK
+Content-Type: application/json
+> GET 1400 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1400 /_sim/set {"clear": 0.0}
+200 OK
+Content-Type: application/json
+> GET 1400 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1400 /_sim/set {"clear": true}
+200 OK
+Content-Type: application/json
+> GET 1400 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1400 /_sim/set {"unknown": 1, "volume": 7}
+200 OK
+Content-Type: application/json
+now volume: 7
+> GET 1400 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1400 /_sim/set {}
+200 OK
+Content-Type: application/json
+> GET 1400 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1400 /_sim/set []
+400 Bad Request
+Content-Type: application/json
+{"error": "send a JSON object"}
+> GET 1400 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1400 /_sim/set null
+400 Bad Request
+Content-Type: application/json
+{"error": "send a JSON object"}
+> GET 1400 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1400 /_sim/set 
+400 Bad Request
+Content-Type: application/json
+{"error": "send a JSON object"}
+> GET 1400 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1400 /_sim/set 5
+400 Bad Request
+Content-Type: application/json
+{"error": "send a JSON object"}
+> GET 1400 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1400 /_sim/set "x"
+400 Bad Request
+Content-Type: application/json
+{"error": "send a JSON object"}
+> GET 1400 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1400 /_sim/set true
+400 Bad Request
+Content-Type: application/json
+{"error": "send a JSON object"}
+> GET 1400 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1400 /_sim/set {"volume": 101, "muted": 1}
+400 Bad Request
+Content-Type: application/json
+{"error": "volume: 0-100"}
+> GET 1400 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1400 /_sim/set {"muted": 1, "volume": 101}
+400 Bad Request
+Content-Type: application/json
+{"error": "volume: 0-100"}
+> GET 1400 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1400 /_sim/set {"name": 1, "errors": 1}
+400 Bad Request
+Content-Type: application/json
+{"error": "errors: {\"<action>\": <UPnP error code>}"}
+> GET 1400 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1400 /_sim/set {"garbled": 1, "silent": 1}
+400 Bad Request
+Content-Type: application/json
+{"error": "silent: [\"<action>\", ...] or [\"*\"]"}
+> GET 1400 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1400 /_sim/set {"silent": 1, "name": 1}
+400 Bad Request
+Content-Type: application/json
+{"error": "name: a string"}
+> GET 1400 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1400 /_sim/set {"playback": 1, "muted": 1}
+400 Bad Request
+Content-Type: application/json
+{"error": "muted: true or false"}
+> GET 1400 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1400 /_sim/set {"errors": 1, "playback": 1}
+400 Bad Request
+Content-Type: application/json
+{"error": "playback: one of PLAYING, PAUSED_PLAYBACK, STOPPED, TRANSITIONING"}
+> GET 1400 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1400 /_sim/set {"volume": 9, "muted": true, "playback": "STOPPED", "name": "All", "errors": {"x": 1}, "silent": ["y"], "garbled": {"z": "huge"}, "clear": true}
+200 OK
+Content-Type: application/json
+now name: "All"
+now volume: 9
+now muted: true
+now playback: "STOPPED"
+now errors: {"x": 1}
+now silent: ["y"]
+now garbled: {"z": "huge"}
+> GET 1400 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1400 /_sim/set {"volume": 10, "garbled": {"z": "nope"}}
+400 Bad Request
+Content-Type: application/json
+(the reply at line 347)
+> GET 1400 /_sim/state 
+200 OK
+Content-Type: application/json

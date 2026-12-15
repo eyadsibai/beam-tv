@@ -13,6 +13,12 @@ struct YouTubeResult: Identifiable, Hashable {
 final class RemoteSession: ObservableObject {
     @Published var connected = false
     @Published var tvKeyboard = false
+    /// Whether the TV acts on Info: the pipe's ready line says "info": false for one that has
+    /// nothing for it (HDMI-CEC), and the key greys out
+    @Published var tvInfo = true
+    /// What the pipe said last about a command the TV refused, while it went on, for a while
+    @Published var keyError = ""
+    private var keyErrorClear: Timer?
     @Published var error = ""
     @Published var playingTitle = ""
     /// "pointer": the touchpad moves the TV's pointer (LG). "dpad": a TV without one (Android
@@ -44,6 +50,7 @@ final class RemoteSession: ObservableObject {
         wanted = true
         guard pipe == nil || !(pipe?.running ?? false) else { return }
         let p = LineProcess(onLine: { [weak self] line in self?.take(line) },
+                            onErrLine: { [weak self] line in self?.refused(line) },
                             onExit: { [weak self] code, reason in self?.ended(code, reason) })
         pipe = p
         p.start("beam", ["tv", "pipe"], stdin: true)
@@ -69,6 +76,7 @@ final class RemoteSession: ObservableObject {
             connected = true
             error = ""
             padKind = m.str("pad").isEmpty ? "pointer" : m.str("pad")
+            tvInfo = (m["info"] as? Bool) != false
         }
         if let power = m["power"] as? String, !wakeDecided {
             wakeDecided = true
@@ -93,6 +101,16 @@ final class RemoteSession: ObservableObject {
         }
     }
 
+    /// A command the TV refused, said on stderr as the pipe goes on: "<tool> pipe: key: <why>"
+    private func refused(_ line: String) {
+        guard let why = pipeRefusal(line) else { return }
+        keyError = why
+        keyErrorClear?.invalidate()
+        keyErrorClear = Timer.scheduledTimer(withTimeInterval: 5, repeats: false) { [weak self] _ in
+            Task { @MainActor in self?.keyError = "" }
+        }
+    }
+
     static func clock(_ secs: Int) -> String {
         let h = secs / 3600, m = secs / 60 % 60, s = secs % 60
         return h > 0 ? String(format: "%d:%02d:%02d", h, m, s) : String(format: "%d:%02d", m, s)
@@ -100,6 +118,8 @@ final class RemoteSession: ObservableObject {
 
     private func ended(_ code: Int32, _ reason: String) {
         connected = false
+        tvInfo = true
+        keyError = ""
         if code != 0 && wanted { error = reason.isEmpty ? "Lost the TV" : reason }
     }
 
