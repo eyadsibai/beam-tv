@@ -75,6 +75,30 @@ func withDLNA() simtest.TV {
 	return dlna
 }
 
+// withMoonlight is the TV with Moonlight sideloaded, as the wireless screen's tests have it.
+func withMoonlight() simtest.TV {
+	moon := tv
+	moon.Script = "lgtv_moonlight_sim.py"
+	moon.Start = func() (simtest.Sim, error) {
+		return Start(Options{PromptTime: 20 * time.Millisecond, Moonlight: true})
+	}
+	return moon
+}
+
+// Moonlight in the apps a TV lists, and started and closed as any app is.
+func TestParity_Moonlight(t *testing.T) {
+	simtest.Turn(t)
+	steps := then(paired)
+	for _, r := range [][2]string{
+		{"com.webos.applicationManager/listLaunchPoints"}, {"com.webos.applicationManager/listApps"},
+		{"system.launcher/launch", `{"id": "com.limelight.webos"}`}, {"com.webos.applicationManager/getForegroundAppInfo"},
+		{"system.launcher/close", `{"id": "com.limelight.webos"}`}, {"com.webos.applicationManager/getForegroundAppInfo"},
+	} {
+		steps = append(steps, ask(1, r[0], r[1]), state)
+	}
+	withMoonlight().Check(t, "moonlight", steps)
+}
+
 // The traffic of the Python contract suites (tests/contract/test_lg*.py and test_beam_lg*.py),
 // as the TV got it, less the tests whose traffic was the same as another's, and those that
 // time the TV.
