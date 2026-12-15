@@ -43,7 +43,6 @@ UNIT_LINUX = {
     "contract.test_beam_lg_screen": 73,
     "contract.test_beam_lg_youtube": 83,
     "contract.test_beam_library": 42,
-    "contract.test_beam_logs": 3,
     "contract.test_beam_scenes": 18,
     "contract.test_beam_settings": 19,
     "contract.test_beam_setup": 280,
@@ -80,7 +79,6 @@ UNIT_LINUX = {
 UNIT_MACOS = {
     "contract.test_beam_doctor": 20,
     "contract.test_beam_library": 60,
-    "contract.test_beam_logs": 8,
     "contract.test_beam_settings": 42,
     "contract.test_beam_speakers": 73,
     "contract.test_beam_web": 40,
@@ -108,9 +106,7 @@ UNIT_MACOS = {
     "test_speaker": 7,
     "test_stdin": 23,
 }
-# test_beam_androidtv: half its run's, as half its tests are Go's now (internal/contract/androidtv)
 CONTRACT_GO_MACOS = {
-    "test_beam_androidtv": 265,
     "test_beam_chromecast": 98,
     "test_beam_doctor": 12,
     "test_beam_lg_apps": 49,

@@ -1,5 +1,7 @@
-"""What the Android TV contract tests (test_beam_androidtv.py) share: the remote-v2 simulator,
-a stub adb, and a scratch home with beam installed in it whose only TV is the simulator.
+"""What the Python suites that run beam on an Android TV (test_names, test_beam_setup,
+test_screen_tv) share: the remote-v2 simulator, a stub adb, and a scratch home with beam
+installed in it whose only TV is the simulator. beam's contract on an Android TV itself is
+Go's: core/internal/contract/androidtv.
 
 An Android TV's commands are beam-core's: the Go beam does them, and the bash beam has
 beam-core do the TV's part of what it keeps (beam-core tv). So the tests run the real bash
@@ -39,10 +41,6 @@ HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 ADB_STUB = ROOT / "tests" / "stubs" / "adb.py"
 FIXTURES = ROOT / "tests" / "fixtures"
-# What the Python androidtv (gone since #100's part 5) saved when it paired with the simulator
-# and set up network debugging, in a config it could write and in one it couldn't (home-manager's).
-# The certificate and key it made are made for each run, of the same kind (make_identity)
-FROM_PYTHON = FIXTURES / "androidtv-python"
 sys.path.insert(0, str(HERE))
 import harness  # noqa: E402
 import lg_harness as lg  # noqa: E402
@@ -107,12 +105,6 @@ def sim_binary():
         skip_or_fail(_sim_binary_failed)
     _sim_binary = str(out)
     return _sim_binary
-
-
-def make_identity(folder):
-    """A client's androidtv-cert.pem and androidtv-key.pem in folder, as the Python androidtv made
-    them: so no key is kept in the repo."""
-    subprocess.run([sim_binary(), "--make-identity", str(folder)], check=True, timeout=60)
 
 
 def sim_host():
@@ -267,15 +259,6 @@ class BeamHome(harness.Home):
         """The config: one Android TV, current."""
         self.config.write_text(f'BEAM_TV={name}\nBEAM_TV_{name}="{self.line(**kw)}"\n')
 
-    def tvs(self, *lines, current="living"):
-        """The config: TVs as (name, value) pairs, and BEAM_TV=current (None: no BEAM_TV line)."""
-        text = "" if current is None else f"BEAM_TV={current}\n"
-        self.config.write_text(text + "".join(f'BEAM_TV_{n}="{v}"\n' for n, v in lines))
-
-    @property
-    def keys_dir(self):
-        return self.config.parent / "keys"
-
     def beam(self, *args, env=None, impl=None, timeout=90, input=None):
         """beam <args>; impl "python" keeps the command in the bash beam (BEAM_NO_CORE=1),
         which still has beam-core do the TV's part (beam-core tv)."""
@@ -318,10 +301,6 @@ class BeamHome(harness.Home):
         log = self.adb_dir / "log"
         return [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
 
-    def adb_env(self):
-        log = self.adb_dir / "env"
-        return log.read_text().splitlines() if log.exists() else []
-
     def adb_reset(self):
         """The stub adb on PATH, knowing nothing yet."""
         shutil.rmtree(self.adb_dir, ignore_errors=True)
@@ -329,10 +308,6 @@ class BeamHome(harness.Home):
         adb = self.bin / "adb"
         adb.write_text(f'#!/bin/sh\nexec "{sys.executable}" -B "{ADB_STUB}" "$@"\n')
         adb.chmod(0o755)
-
-
-def fixture(*parts):
-    return (FIXTURES.joinpath(*parts)).read_text()
 
 
 class BeamTestCase(unittest.TestCase):
@@ -449,27 +424,3 @@ class BeamTestCase(unittest.TestCase):
         p = self.run_checked(args, kw)
         self.check(p, code, out, err, args)
         return p
-
-    def same_both_ways(self, *args, env=None, input=None, tv=None, adb=None):
-        """beam <args> the Go beam's way and the bash beam's alone (BEAM_NO_CORE=1), each on a
-        TV just reset: the same exit code and output, what the TV was sent and what adb was run
-        with. tv: the command the bash beam has beam-core tv do (None: none); adb: files for the
-        stub adb, put there before each. What beam-core ran in the first."""
-        what = f"beam {' '.join(map(str, args))}"
-        runs, seen, ran = [], [], []
-        for impl in ("go", "python"):
-            self.sim.reset()
-            self.home.adb_reset()
-            self.home.adb(**(adb or {}))
-            self.home.core_log.unlink(missing_ok=True)
-            p = self.beam(*args, env=env, input=input, impl=impl)
-            runs.append((p.returncode, p.stdout, p.stderr))
-            st = self.sim.state()
-            seen.append({k: st[k] for k in ("launches", "volume", "muted", "power", "edits")}
-                        | {"keys": self.sim.keys(), "adb": self.home.adb_calls()})
-            ran.append(harness.asked(self.home.core_log))
-        self.assertTrue(ran[0], f"{what}: beam-core never ran")
-        self.assertEqual(ran[1], [] if tv is None else [f"tv {tv}"], f"{what}: what the bash beam had beam-core do")
-        self.assertEqual(runs[0], runs[1], what)
-        self.assertEqual(seen[0], seen[1], f"{what}: what the TV and adb saw")
-        return ran[0]

@@ -6,7 +6,7 @@
 //
 // Beam ran a Python tool, androidtv, for these once. It's gone (#100, part 5), and what it
 // said is kept here byte for byte, but for the commands its hints name, which are beam's now,
-// and the places the Go driver differs on purpose (differences_test.go, leaks_test.go).
+// and the places the Go driver differs on purpose (differences_test.go).
 // Messages carrying a library's or the OS's words are pinned by their shape.
 //
 // The bash beam has beam-core do the TV's part (beam-core tv), and says and does the same:
@@ -36,7 +36,7 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/sim/atvremote"
 )
 
-func TestMain(m *testing.M) { contract.Main(m, contract.Programs{"adb": adb}) }
+func TestMain(m *testing.M) { contract.Main(m, contract.Programs{"adb": adb, "mpv": mpv}) }
 
 const (
 	mac      = atvremote.DefaultMAC
@@ -78,13 +78,17 @@ type home struct {
 // machine long ago, with adb on the PATH (a stand-in that knows of no device yet).
 func newTV(t *testing.T) *home {
 	t.Helper()
+	return newPairedTV(t, atvremote.Options{})
+}
+
+// newPairedTV is newTV with a simulator started with these options.
+func newPairedTV(t *testing.T, opts atvremote.Options) *home {
+	t.Helper()
 	t.Parallel()
 	pems, err := identity()
 	must(t, err)
-	b, _ := pem.Decode(pems[0])
-	cert, err := x509.ParseCertificate(b.Bytes)
-	must(t, err)
-	h := newHome(t, atvremote.Options{Paired: []*x509.Certificate{cert}})
+	opts.Paired = []*x509.Certificate{thisMachine(t)}
+	h := newHome(t, opts)
 	h.File(keys+"/androidtv-cert.pem", string(pems[0]), 0o600)
 	h.File(keys+"/androidtv-key.pem", string(pems[1]), 0o600)
 	return h
@@ -153,6 +157,7 @@ func thisMachine(t *testing.T) *x509.Certificate {
 type line struct {
 	host    string // "": the simulator's
 	noMAC   bool   // no MAC address saved
+	mac     string // "": the simulator's own
 	adb     bool   // adb=1: network debugging set up
 	noPorts bool   // no api_port= and pair_port= (a TV's own)
 	sim     *contract.Sim
@@ -166,7 +171,7 @@ func (h *home) line(l line) string {
 		words = append(words, "api_port="+strconv.Itoa(s.APIPort()), "pair_port="+strconv.Itoa(s.PairPort()))
 	}
 	if !l.noMAC {
-		words = append(words, "mac="+mac)
+		words = append(words, "mac="+cmpOr(l.mac, sim.Simulator.(*atvremote.Sim).MAC()))
 	}
 	if l.adb {
 		words = append(words, "adb=1")
@@ -227,7 +232,13 @@ func (h *home) checked(args []string, run func() *contract.Result) *contract.Res
 	h.t.Helper()
 	before := len(h.coreRuns())
 	r := run()
-	ran := h.coreRuns()[before:]
+	h.wantCore(args, h.coreRuns()[before:])
+	return r
+}
+
+// wantCore checks what beam-core ran as for beam <args>, as Beam does.
+func (h *home) wantCore(args, ran []string) {
+	h.t.Helper()
 	if h.bash {
 		if slices.ContainsFunc(ran, func(s string) bool { return !strings.HasPrefix(s, "tv") }) {
 			h.t.Errorf("beam %s, in bash: beam-core ran as %q", strings.Join(args, " "), ran)
@@ -235,7 +246,6 @@ func (h *home) checked(args []string, run func() *contract.Result) *contract.Res
 	} else if inGo(args) && (len(ran) != 1 || !strings.HasPrefix(ran[0], "beam ")) {
 		h.t.Errorf("beam %s: beam-core ran as %q, want once, as beam", strings.Join(args, " "), ran)
 	}
-	return r
 }
 
 // coreRuns is what beam-core has been run with (Home.CoreRuns), but the sleep timers, the name
@@ -269,6 +279,15 @@ func inGo(args []string) bool {
 	}
 	return len(words) > 0 && slices.Contains(beamWords, words[0]) &&
 		!slices.Contains([]string{"devmode", "cast", "screen"}, words[0])
+}
+
+// reset is the TV as just turned on, showing its launcher, all going well, and nothing sent
+// to it yet. It keeps its pairings.
+func (h *home) reset() {
+	h.sim.Set(to{"clear": true, "power": "on", "volume": 25, "max": 100, "muted": false, "app": launcher,
+		"vendor": atvremote.DefaultVendor, "model": atvremote.DefaultModel, "ime_field": false, "refuse_link": 0,
+		"refuse_gap": 0, "refuse_text": false, "refuse_keys": false, "silent": []string{}, "close_pairing": false,
+		"drop_pairing": false, "refuse_pairing": 0, "reject_secret": false, "ping_every": 0, "features": features})
 }
 
 // state is what the TV shows, and what it was sent.
