@@ -1,8 +1,10 @@
 package caster
 
 import (
+	"context"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -21,9 +23,19 @@ import (
 type web struct {
 	pages map[string]func(r *http.Request) *http.Response
 	asked []*http.Request
+	at    map[string]string // where each name is; nil for servers whose address is nobody's concern
 }
 
 func (w *web) RoundTrip(r *http.Request) (*http.Response, error) {
+	if w.at != nil { // as a connection of the relay's asks
+		ip := w.at[r.URL.Hostname()]
+		if ip == "" {
+			ip = r.URL.Hostname()
+		}
+		if err := guard(r.Context(), "tcp", net.JoinHostPort(ip, portOf(r.URL)), nil); err != nil {
+			return nil, err
+		}
+	}
 	w.asked = append(w.asked, r)
 	page := w.pages[r.URL.String()]
 	if page == nil {
@@ -55,11 +67,17 @@ func onWeb(t *testing.T, pages map[string]func(*http.Request) *http.Response) *w
 // relaying is a server with one link's media, and what ffmpeg gets from it at a path.
 func relaying(t *testing.T, m Media, page string) (path string, get func(method, path string, headers ...string) *httptest.ResponseRecorder, lines func() string) {
 	t.Helper()
+	s, get, lines := relayServer(t, pageFor(m, page), m)
+	u, _ := url.Parse(s.relays[0].address("v", m.URL))
+	return u.Path, get, lines
+}
+
+func relayServer(t *testing.T, page *Page, media ...Media) (s *Server, get func(method, path string, headers ...string) *httptest.ResponseRecorder, lines func() string) {
+	t.Helper()
 	var logged []string
-	s := &Server{Port: freePort(t), Log: func(level, line string) { logged = append(logged, level+" "+line) }}
+	s = &Server{Port: freePort(t), Log: func(level, line string) { logged = append(logged, level+" "+line) }}
 	t.Cleanup(s.ForgetRelays)
-	at, err := s.Relay([]Media{m}, page)
-	if err != nil {
+	if _, err := s.Relay(media, page); err != nil {
 		t.Fatal(err)
 	}
 	here := "http://127.0.0.1:" + strconv.Itoa(s.Port)
@@ -73,7 +91,18 @@ func relaying(t *testing.T, m Media, page string) (path string, get func(method,
 		s.ServeHTTP(w, r)
 		return w
 	}
-	return strings.TrimPrefix(at[0], here), get, func() string { return strings.Join(logged, "\n") }
+	return s, get, func() string { return strings.Join(logged, "\n") }
+}
+
+// pageFor is the page a test names, or its media's own address: visited when there's a server.
+func pageFor(m Media, page string) *Page {
+	if page != "" {
+		return &Page{URL: page}
+	}
+	if strings.HasPrefix(m.URL, "http://127.0.0.1:") {
+		return visit(context.Background(), m.URL)
+	}
+	return nil
 }
 
 func headers(kv ...string) *py.Object {
@@ -132,7 +161,7 @@ func TestWhereALinksHeadersGo(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := newRelay("k", Media{URL: c.media}, c.page, 1).home(to); got != c.want {
+		if got := newRelay("k", Media{URL: c.media}, &Page{URL: c.page}, 1).home(to); got != c.want {
 			t.Errorf("media %s, page %s: to %s: %v, want %v", c.media, c.page, c.to, got, c.want)
 		}
 	}
@@ -251,7 +280,7 @@ func TestWhoseHeadersGoWhere(t *testing.T) {
 	})
 	s := &Server{Port: freePort(t)}
 	defer s.ForgetRelays()
-	at, err := s.Relay([]Media{{URL: "https://pic.example/v", Headers: headers("Cookie", "PIC")}, {URL: "https://snd.example/a", Headers: headers("Cookie", "SND")}}, "https://page.example/")
+	at, err := s.Relay([]Media{{URL: "https://pic.example/v", Headers: headers("Cookie", "PIC")}, {URL: "https://snd.example/a", Headers: headers("Cookie", "SND")}}, &Page{URL: "https://page.example/"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -345,7 +374,7 @@ func TestAHeaderHeldBackIsLoggedByName(t *testing.T) {
 func TestTheRelaysDoor(t *testing.T) {
 	onWeb(t, map[string]func(*http.Request) *http.Response{"https://m.example/v.mp4": answer(200, "video", "Access-Control-Allow-Origin", "*")})
 	s := &Server{Port: freePort(t)}
-	at, err := s.Relay([]Media{{URL: "https://m.example/v.mp4"}}, "https://m.example/w")
+	at, err := s.Relay([]Media{{URL: "https://m.example/v.mp4"}}, &Page{URL: "https://m.example/w"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -402,7 +431,7 @@ func TestTheRelayForgetsTheOldestLinks(t *testing.T) {
 	s := &Server{Port: freePort(t)}
 	defer s.ForgetRelays()
 	for i := range relaysKept + 2 {
-		if _, err := s.Relay([]Media{{URL: "https://m.example/" + strconv.Itoa(i)}}, ""); err != nil {
+		if _, err := s.Relay([]Media{{URL: "https://m.example/" + strconv.Itoa(i)}}, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -495,7 +524,7 @@ func TestNoTypeIsMadeUp(t *testing.T) {
 	onWeb(t, map[string]func(*http.Request) *http.Response{"https://m.example/v": answer(200, "<html>", "Content-Length", "6")})
 	s := &Server{Port: freePort(t)}
 	defer s.ForgetRelays()
-	at, err := s.Relay([]Media{{URL: "https://m.example/v"}}, "")
+	at, err := s.Relay([]Media{{URL: "https://m.example/v"}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -510,24 +539,24 @@ func TestNoTypeIsMadeUp(t *testing.T) {
 }
 
 func TestAPlaylistRewritten(t *testing.T) {
-	r := newRelay("KEY", Media{URL: "https://m.example/a/v.m3u8"}, "", 5)
-	got, err := r.rewrite("\ufeff#EXTM3U\r\n#EXT-X-MAP:URI=\"init.mp4?t=1\",BYTERANGE=\"1@0\"\n\n  seg.ts  \n#EXT-X-KEY:URI=\"skd://k\"\n#x URI=\"\"\n#y URI=\"open\nseg.ts\ndata:,x\nhttp://[x\n//other.example/b.toolongextension", "https://m.example/b/v.m3u8")
+	r := newRelay("KEY", Media{URL: "https://m.example/a/v.m3u8"}, nil, 5)
+	got, err := r.rewrite("\ufeff#EXTM3U\r\n#EXT-X-MAP:URI=\"init.mp4?t=1\",BYTERANGE=\"1@0\"\n\n  seg.ts  \n#EXT-X-KEY:URI=\"skd://k\"\n#x:URI=\"\"\n#y URI=\"open\nseg.ts\ndata:,x\nhttp://[x\n//other.example/b.toolongextension", "https://m.example/b/v.m3u8", false)
 	const to = "http://127.0.0.1:5/relay/KEY/"
-	want := "#EXTM3U\n#EXT-X-MAP:URI=\"" + to + "0.mp4\",BYTERANGE=\"1@0\"\n\n" + to + "1.ts\n#EXT-X-KEY:URI=\"skd://k\"\n#x URI=\"" +
+	want := "#EXTM3U\n#EXT-X-MAP:URI=\"" + to + "0.mp4\",BYTERANGE=\"1@0\"\n\n" + to + "1.ts\n#EXT-X-KEY:URI=\"skd://k\"\n#x:URI=\"" +
 		to + "2.m3u8\"\n#y URI=\"open\n" + to + "1.ts\ndata:,x\nhttp://[x\n" + to + "3\n"
 	if err != nil || got != want {
 		t.Errorf("%v\n%s\nwant\n%s", err, got, want)
 	}
 	for n, url := range map[string]string{"v.m3u8": "https://m.example/a/v.m3u8", "0.mp4": "https://m.example/b/init.mp4?t=1", "1": "https://m.example/b/seg.ts",
 		"3": "https://other.example/b.toolongextension", "9": ""} {
-		if got := r.lookup(n); got != url {
+		if got, _ := r.lookup(n); got != url {
 			t.Errorf("%s is %q, want %q", n, got, url)
 		}
 	}
 }
 
 func TestTheRelayKeepsOnlySoManyAddresses(t *testing.T) {
-	r := newRelay("KEY", Media{URL: "https://m.example/v.m3u8"}, "", 5)
+	r := newRelay("KEY", Media{URL: "https://m.example/v.m3u8"}, nil, 5)
 	r.limits = [3]int{3, 100, 8}
 	kept := func() (out []string) {
 		for e := r.order.Front(); e != nil; e = e.Next() {
@@ -551,7 +580,7 @@ func TestTheRelayKeepsOnlySoManyAddresses(t *testing.T) {
 		{"x" + strings.Repeat(" x", 8), false, "a d x"},                           // too many entries, if all the same
 		{strings.Repeat("l", 60), true, "x " + strings.Repeat("l", 60)},           // room made for them
 	} {
-		_, err := r.rewrite(strings.ReplaceAll(c.names, " ", "\n"), "https://m.example/v")
+		_, err := r.rewrite(strings.ReplaceAll(c.names, " ", "\n"), "https://m.example/v", false)
 		if got := strings.Join(kept(), " "); got != c.want || (err == nil) != c.ok {
 			t.Errorf("after %s: %s (%v), want %s", c.names, got, err, c.want)
 		}
@@ -674,7 +703,7 @@ func TestTheRequestEndsWithFFmpegs(t *testing.T) {
 	defer srv.Close()
 	s := &Server{Port: freePort(t)}
 	defer s.ForgetRelays()
-	at, err := s.Relay([]Media{{URL: srv.URL + "/v.mp4"}}, "")
+	at, err := s.Relay([]Media{{URL: srv.URL + "/v.mp4"}}, visit(context.Background(), srv.URL))
 	if err != nil {
 		t.Fatal(err)
 	}

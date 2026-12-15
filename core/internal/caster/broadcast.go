@@ -38,6 +38,7 @@ type broadcast struct {
 	server    *Server
 	finder    *finder
 	prep      *preparer
+	link      func() (*found, error) // what's at it, looked up once for all; nothing for a file
 	positions *Positions
 	log       func(level, line string)
 	crash     func(what string, why any, stack []byte)
@@ -87,7 +88,7 @@ func ended(state string) bool { return state == "finished" || state == "stopped"
 
 // newBroadcast is of one video, on the TVs in to (its group, and those skipped).
 func (p *queuePlayer) newBroadcast(it item, to *py.Object, fromStart bool) *broadcast {
-	g := &broadcast{item: it, to: to, title: it.Title, server: p.server, finder: p.finder, positions: p.positions, log: p.log,
+	g := &broadcast{item: it, to: to, title: it.Title, server: p.server, finder: p.finder, prep: p.prep, positions: p.positions, log: p.log,
 		crash: p.crash, kept: p.kept, now: p.now, pace: p.pace, formats: map[bool]*format{false: {}, true: {}}, took: make(chan struct{}, 1)}
 	g.ctx, g.cancel = context.WithCancel(context.Background())
 	g.changed = func() {
@@ -105,10 +106,12 @@ func (p *queuePlayer) newBroadcast(it item, to *py.Object, fromStart bool) *broa
 	}
 	g.from = float64(g.began)
 	// Both formats are made from one look at the link
-	look := sync.OnceValues(func() (*Link, error) { return p.prep.resolve(g.ctx, it.Src, p.prep.encoders.Get(g.ctx)) })
-	prep := *p.prep
-	prep.resolve = func(context.Context, string, *Encoder) (*Link, error) { return look() }
-	g.prep = &prep
+	g.link = sync.OnceValues(func() (*found, error) {
+		if it.Kind != "url" {
+			return nil, nil
+		}
+		return g.prep.lookUp(g.ctx, it.Src)
+	})
 	for _, x := range listed(to.Get("group")) {
 		o := py.AsObject(x)
 		via := "dlna"
@@ -175,12 +178,16 @@ func (g *broadcast) make(f *format, cast bool, note func(string)) error {
 			g.mu.Unlock()
 		}
 	}
-	v, err := g.prep.prepareFor(g.ctx, g.item, target, g.began, false, note)
+	link, err := g.link()
+	if err != nil {
+		return err
+	}
+	v, err := g.prep.prepareFor(g.ctx, g.item, link, target, g.began, false, note)
 	if err != nil {
 		return err
 	}
 	if v.convert != nil && v.media != nil {
-		if v.convert.Inputs, err = g.server.Relay(v.media, g.item.Src); err != nil {
+		if v.convert.Inputs, err = g.server.Relay(v.media, v.page); err != nil {
 			os.RemoveAll(v.dir)
 			return err
 		}
@@ -213,7 +220,7 @@ func (g *broadcast) send(f *format, cast bool) {
 				expect = append(expect, m.ips)
 			}
 		}
-		s.Shared = share(s.Convert, g.from, expect, g.log)
+		s.Shared = share(s.Convert, g.server.ffmpegEnv(s.Convert), g.from, expect, g.log)
 		s.Shared.pause(g.paused)
 	}
 	g.server.Send(s)
@@ -748,6 +755,13 @@ func (m *member) begin() error {
 		m.tv.screen = nil
 		m.do(func() { m.handed, m.mode = false, "" })
 	}
+	// No TV is woken for a link that can't be fetched, but a Cast device's YouTube app may take it
+	if g.item.Kind == "url" && (g.video == "" || !m.cast()) {
+		m.note("Looking up the link…")
+		if _, err := g.link(); err != nil {
+			return err
+		}
+	}
 	t, err := g.finder.find(g.ctx, m.tv, m.note)
 	if err != nil {
 		return err
@@ -913,6 +927,7 @@ func (m *member) look() {
 	m.unknowns = 0
 	settled, stopped := g.now().After(m.graceEnd), m.cast() && l.state == "STOPPED"
 	if m.state == "starting" {
+		why := m.refused()
 		switch {
 		case l.state == "PLAYING":
 			if m.pending > 0 {
@@ -924,12 +939,19 @@ func (m *member) look() {
 			m.pending, m.owes = 0, true // and it may have been paused since
 			m.moved(m.at)
 			m.set("playing", "")
+		case why != nil:
+			m.tv.screen.stop()
+			m.fail(why, "refused")
 		case stopped && l.why == "ERROR":
 			m.fail(errors.New("The Cast device couldn't play the video"), "refused")
 		case stopped && l.why == "FINISHED" && m.mode != "app" && settled:
 			m.set("finished", "") // a short one, over between two looks
 		case g.now().After(m.deadline):
 			m.tv.screen.stop()
+			if why = g.server.Refused(); why != nil {
+				m.fail(why, "refused")
+				return
+			}
 			m.fail(errors.New("The TV didn't start playing. If it never fetched the video, run: beam firewall"), "didn't start")
 		}
 		return
@@ -964,9 +986,27 @@ func (m *member) look() {
 	}
 }
 
+// refused is why ffmpeg gave up on the link, as for the queue's player.
+func (m *member) refused() *Error {
+	m.g.mu.Lock()
+	sent := m.g.formats[m.cast()].sent
+	m.g.mu.Unlock()
+	if m.own != nil {
+		sent = m.own
+	}
+	if m.mode == "stream" && sent != nil && sent.Failed() {
+		return m.g.server.Refused()
+	}
+	return nil
+}
+
 // over is for a TV that has stopped: at the end of the video, or because somebody stopped it or
 // another app took over.
 func (m *member) over(l looked) {
+	if why := m.refused(); why != nil {
+		m.fail(why, "refused")
+		return
+	}
 	m.g.mu.Lock()
 	sent := m.g.formats[m.cast()].sent
 	m.g.mu.Unlock()

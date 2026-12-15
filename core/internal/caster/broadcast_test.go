@@ -1004,12 +1004,19 @@ func TestYouTubeInEachTVsOwnApp(t *testing.T) {
 	const link = "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
 	w, to := newWall(t, "lg lg", "sam samsung", "cc chromecast cast", "old dlna")
 	looks := 0
+	w.prep.visit = func(_ context.Context, link string) *Page {
+		w.put(func() { looks++ })
+		return nowhere(nil, link)
+	}
 	w.prep.resolve = func(context.Context, string, *Encoder) (*Link, error) {
 		w.put(func() { looks++ })
 		return &Link{Title: "A song", Info: Info{Streams: []Stream{}}}, nil
 	}
 	w.do("play", to, link)
 	w.states("lg playing", "sam playing", "cc playing", "old playing")
+	if looks != 2 {
+		t.Error("looked up", looks)
+	}
 	w.told("lg")
 	if h := w.last("cc"); h.app != "dQw4w9WgXcQ" || h.url != "" {
 		t.Error(h)
@@ -1033,7 +1040,7 @@ func TestYouTubeInEachTVsOwnApp(t *testing.T) {
 	w.ok, w.tvs["cc"].appRefuse, looks = false, true, 0
 	w.do("play", to, link)
 	w.states("lg playing", "sam playing", "cc playing", "old playing")
-	if h := w.last("lg"); h.url == "" || h != w.last("old") || w.last("cc").url == "" || looks != 1 {
+	if h := w.last("lg"); h.url == "" || h != w.last("old") || w.last("cc").url == "" || looks != 2 {
 		t.Error(h, w.last("cc"), looks)
 	}
 }
@@ -1142,7 +1149,7 @@ func sharingOf(t *testing.T, ffmpeg string, expect ...string) (*sharing, func() 
 	for _, e := range expect {
 		tvs = append(tvs, strings.Split(e, ","))
 	}
-	s := share(conversion(false), 90, tvs, func(string, string) {})
+	s := share(conversion(false), nil, 90, tvs, func(string, string) {})
 	s.tick = 5 * time.Millisecond
 	t.Cleanup(s.kill)
 	return s, ran

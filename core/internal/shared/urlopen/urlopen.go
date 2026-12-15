@@ -14,6 +14,8 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/py"
@@ -62,20 +64,65 @@ func (c deadlineConn) Write(b []byte) (int, error) {
 // Client is an HTTP client whose timeout is per operation, as a Python socket's is. It
 // takes the proxy from the environment, as urllib does, and follows the redirects urllib
 // does, except that nothing a request carries goes to another origin (redirect).
-func Client(timeout time.Duration) *http.Client {
-	dialer := netdial.Dialer{Timeout: timeout}
+func Client(timeout time.Duration) *http.Client { return ClientBy(netdial.Dialer{Timeout: timeout}) }
+
+// ClientBy is Client with a dialer of one's own, whose Timeout is the client's.
+func ClientBy(dialer netdial.Dialer) *http.Client {
+	timeout := dialer.Timeout
 	return &http.Client{CheckRedirect: redirect, Transport: &http.Transport{
 		Proxy: http.ProxyFromEnvironment,
 		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
-			c, err := dialer.DialContext(ctx, network, addr)
-			if err != nil {
-				return nil, err
-			}
-			return deadlineConn{c, timeout}, nil
+			return Track(ctx, func() (net.Conn, error) {
+				c, err := dialer.DialContext(ctx, network, addr)
+				if err != nil {
+					return nil, err
+				}
+				return deadlineConn{c, timeout}, nil
+			})
 		},
 		TLSHandshakeTimeout: timeout,
 		DisableKeepAlives:   true,
 	}}
+}
+
+// Conns counts the connections of some requests (those whose context is from In), each from before
+// it's made until it has closed. An http.Client closes one a moment after the answer's Body.
+type Conns struct{ open atomic.Int32 }
+
+type connsKey struct{}
+
+func (c *Conns) In(ctx context.Context) context.Context { return context.WithValue(ctx, connsKey{}, c) }
+
+// Wait waits until they have all closed, but not for ever.
+func (c *Conns) Wait(most time.Duration) {
+	for end := time.Now().Add(most); c.open.Load() > 0 && time.Now().Before(end); {
+		time.Sleep(time.Millisecond)
+	}
+}
+
+// Track is dial's connection, counted when ctx asks for that.
+func Track(ctx context.Context, dial func() (net.Conn, error)) (net.Conn, error) {
+	conns, _ := ctx.Value(connsKey{}).(*Conns)
+	if conns == nil {
+		return dial()
+	}
+	conns.open.Add(1)
+	c, err := dial()
+	if err != nil {
+		conns.open.Add(-1)
+		return nil, err
+	}
+	return &tracked{Conn: c, closed: sync.OnceFunc(func() { conns.open.Add(-1) })}, nil
+}
+
+type tracked struct {
+	net.Conn
+	closed func()
+}
+
+func (t *tracked) Close() error {
+	defer t.closed()
+	return t.Conn.Close()
 }
 
 // redirect is whether to follow a redirect to req, the requests so far being via. One that

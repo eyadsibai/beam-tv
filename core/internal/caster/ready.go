@@ -3,6 +3,7 @@ package caster
 import (
 	"context"
 	"errors"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -32,6 +33,7 @@ type prepared struct {
 	file    string      // sent as it is
 	convert *Conversion // or this, its Inputs filled in for a file
 	media   []Media     // or still to be relayed, for a link or a library's
+	page    *Page       // the address they're from
 	remote  string      // or fetched by the TV from a library's server: the address holds its token
 	mime    string      // the remote's
 	app     string      // or a YouTube video, for the TV's YouTube app
@@ -50,18 +52,56 @@ type preparer struct {
 	encoders  *Encoders
 	positions *Positions
 	runtime   string // the folder for its files
+	port      int    // the relay's
 	kind      func(tv string) string
+	visit     func(ctx context.Context, link string) *Page
 	resolve   func(ctx context.Context, link string, encoder *Encoder) (*Link, error)
 }
 
-func (p *preparer) prepare(ctx context.Context, it item, t *tv, from int, note func(string)) (*prepared, error) {
+// found is a link looked up.
+type found struct {
+	*Link
+	page *Page
+}
+
+// lookUp finds what's at a link, and whether it can be fetched at all. No TV is needed for that,
+// so none is woken for one that can't be.
+func (p *preparer) lookUp(ctx context.Context, link string) (*found, error) {
+	page := p.visit(ctx, link)
+	l, err := p.resolve(ctx, link, p.encoders.Get(ctx))
+	if err != nil {
+		return nil, err
+	}
+	// A server at home that was asleep is up by now. Not for a name that anyone could have: its
+	// server has had a say since, and the name may lead home only now
+	if u, err := url.Parse(link); err == nil && page.missed && looksAtHome(u.Hostname()) {
+		page = p.visit(ctx, link)
+	}
+	ctx, stop := context.WithTimeout(ctx, 15*time.Second)
+	defer stop()
+	for _, m := range l.Media {
+		if why := newRelay("", m, page, p.port).look(ctx); why != nil {
+			return nil, why
+		}
+	}
+	return &found{l, page}, nil
+}
+
+// forApp says whether a video is one for a Cast device's YouTube app.
+func forApp(it item, cast bool) bool {
+	return cast && it.Kind == "url" && !it.noApp && !it.Transcode && youtubeVideo(it.Src) != ""
+}
+
+// prepare gets it ready for a TV. link is what lookUp found, for a link that isn't for an app.
+func (p *preparer) prepare(ctx context.Context, it item, link *found, t *tv, from int, note func(string)) (*prepared, error) {
 	resume := from
 	if from < 0 {
 		resume = p.resumeAt(it)
 	}
 	target := Target{}
 	if t.cast() {
-		if id := youtubeVideo(it.Src); it.Kind == "url" && !it.noApp && !it.Transcode && id != "" {
+		if forApp(it, true) {
+			id := youtubeVideo(it.Src)
 			return &prepared{app: id, resume: resume, title: youtubeTitle(id)}, ctx.Err()
 		}
 		target = CastTarget(t.model, p.kind(t.name))
@@ -69,7 +109,7 @@ func (p *preparer) prepare(ctx context.Context, it item, t *tv, from int, note f
 			target = target.And(Target{MaxHeight: 1080})
 		}
 	}
-	return p.prepareFor(ctx, it, target, resume, from >= 0, note)
+	return p.prepareFor(ctx, it, link, target, resume, from >= 0, note)
 }
 
 // resumeAt is where a video starts: where it was stopped, else a YouTube link's own t= (the
@@ -86,7 +126,7 @@ func (p *preparer) resumeAt(it item) int {
 
 // prepareFor gets it ready for what plays it, from `resume` seconds in. A library may know where
 // it was stopped when nothing here does, unless the place was asked for.
-func (p *preparer) prepareFor(ctx context.Context, it item, target Target, resume int, asked bool, note func(string)) (v *prepared, err error) {
+func (p *preparer) prepareFor(ctx context.Context, it item, link *found, target Target, resume int, asked bool, note func(string)) (v *prepared, err error) {
 	dir, err := os.MkdirTemp(p.runtime, "item")
 	if err != nil {
 		return nil, err
@@ -101,8 +141,7 @@ func (p *preparer) prepareFor(ctx context.Context, it item, target Target, resum
 	case "library":
 		v, err = p.fromLibrary(ctx, it, target, asked, resume, dir, encoder, note)
 	case "url":
-		note("Looking up the link…")
-		v, err = p.link(ctx, it, target, resume, encoder)
+		v = p.link(it, link, target, resume, encoder)
 	default:
 		v, err = p.file(ctx, it, target, resume, dir, encoder, note)
 	}
@@ -140,16 +179,12 @@ func (p *preparer) file(ctx context.Context, it item, target Target, resume int,
 	return v, nil
 }
 
-func (p *preparer) link(ctx context.Context, it item, target Target, resume int, encoder func() *Encoder) (*prepared, error) {
-	l, err := p.resolve(ctx, it.Src, encoder())
-	if err != nil {
-		return nil, err
-	}
+func (p *preparer) link(it item, l *found, target Target, resume int, encoder func() *Encoder) *prepared {
 	if l.Live {
 		resume = 0
 	}
 	r := Prepare(Job{Info: l.Info, Stream: true, Transcode: it.Transcode, Live: l.Live}, target, encoder)
-	return &prepared{title: l.Title, length: l.Duration.Float(), resume: resume, convert: r.Convert, media: l.Media, uhd: r.UHD}, nil
+	return &prepared{title: l.Title, length: l.Duration.Float(), resume: resume, convert: r.Convert, media: l.Media, page: l.page, uhd: r.UHD}
 }
 
 // fromLibrary: the TV fetches it from the server itself when it can play the file as it is, and
@@ -197,7 +232,8 @@ func (p *preparer) fromLibrary(ctx context.Context, it item, target Target, aske
 		v.remote, v.mime = found.TVURL, found.MIME
 		return v, nil
 	}
-	v.convert, v.media = r.Convert, []Media{found.Media}
+	// The user gave Beam the library's address; it's the page of its own video
+	v.convert, v.media, v.page = r.Convert, []Media{found.Media}, p.visit(ctx, found.Media.URL)
 	return v, nil
 }
 
