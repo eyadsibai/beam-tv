@@ -43,7 +43,6 @@ UNIT_LINUX = {
     "contract.test_beam_lg_screen": 73,
     "contract.test_beam_lg_youtube": 83,
     "contract.test_beam_library": 42,
-    "contract.test_beam_logs": 3,
     "contract.test_beam_scenes": 18,
     "contract.test_beam_settings": 19,
     "contract.test_beam_setup": 280,
@@ -81,7 +80,6 @@ UNIT_LINUX = {
 UNIT_MACOS = {
     "contract.test_beam_doctor": 20,
     "contract.test_beam_library": 60,
-    "contract.test_beam_logs": 8,
     "contract.test_beam_settings": 42,
     "contract.test_beam_speakers": 73,
     "contract.test_beam_web": 40,
