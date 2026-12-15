@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -501,6 +503,56 @@ func TestValueDepth(t *testing.T) {
 		_, err := readMessage(bytes.NewReader(signal("v", e.b)))
 		if (err == nil) != ok {
 			t.Errorf("%d deep, read: %v", 2*n+1, err)
+		}
+	}
+}
+
+// A map's entries are sent as they are (a NaN key too, which can't be looked up again), and
+// two keys that are one value on the wire are refused.
+func TestMarshal_DictKeys(t *testing.T) {
+	send := func(sig Signature, v any) (body []any, err error) {
+		defer func() {
+			if p := recover(); p != nil {
+				err = fmt.Errorf("panic: %v", p)
+			}
+		}()
+		b, err := (&Message{Type: TypeSignal, Serial: 1, Path: "/p", Interface: "a.b", Member: "C", Signature: sig, Body: []any{v}}).marshal()
+		if err != nil {
+			return nil, err
+		}
+		m, err := readMessage(bytes.NewReader(b))
+		if err != nil {
+			return nil, err
+		}
+		return m.Body, nil
+	}
+	if body, err := send("a{ds}", map[float64]string{math.NaN(): "x", 1: "y"}); err != nil {
+		t.Errorf("a NaN key: %v", err)
+	} else {
+		got := body[0].(map[any]any)
+		if len(got) != 2 || got[1.0] != "y" {
+			t.Errorf("a NaN key: %#v", got)
+		}
+		for k, v := range got {
+			if f := k.(float64); f != f && v != "x" {
+				t.Errorf("NaN's value: %#v", v)
+			}
+		}
+	}
+	if _, err := send("a{us}", map[any]any{int32(7): "a", uint32(7): "b"}); err == nil {
+		t.Error("two keys of 7 were sent")
+	}
+	body, err := send("a{us}", map[any]any{int32(7): "a", uint64(8): "b"})
+	if want := (map[any]any{uint32(7): "a", uint32(8): "b"}); err != nil || !reflect.DeepEqual(body[0], want) {
+		t.Errorf("keys of two Go types: %#v, %v", body, err)
+	}
+	// The same message for the same map
+	m := map[string]int{"b": 2, "a": 1, "c": 3, "bb": 4}
+	first, _ := (&Message{Type: TypeSignal, Serial: 1, Path: "/p", Interface: "a.b", Member: "C", Signature: "a{si}", Body: []any{m}}).marshal()
+	for range 20 {
+		again, _ := (&Message{Type: TypeSignal, Serial: 1, Path: "/p", Interface: "a.b", Member: "C", Signature: "a{si}", Body: []any{m}}).marshal()
+		if !bytes.Equal(first, again) {
+			t.Fatal("the same map, sent twice, was two messages")
 		}
 	}
 }

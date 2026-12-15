@@ -1,6 +1,7 @@
 package dbus
 
 import (
+	"bytes"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -340,18 +341,32 @@ func (e *encoder) array(sig string, v any) error {
 		if r.Kind() != reflect.Map {
 			return errType{sig, v}
 		}
-		keys := r.MapKeys()
-		// The same message for the same map: keys in order
-		slices.SortFunc(keys, func(a, b reflect.Value) int {
-			return strings.Compare(fmt.Sprint(a.Interface()), fmt.Sprint(b.Interface()))
-		})
+		// Each key as it goes on the wire (an entry starts at a multiple of 8, so a key is the
+		// same bytes on its own): two that are one value there are refused, and the entries go
+		// in the keys' order, so the same map is the same message
+		type entry struct {
+			key []byte
+			v   reflect.Value
+		}
 		kt, vt := elem[1:2], elem[2:len(elem)-1]
-		for _, k := range keys {
-			e.align(8)
-			if err := e.value(kt, k.Interface()); err != nil {
+		var entries []entry
+		seen := map[string]bool{}
+		for it := r.MapRange(); it.Next(); {
+			k := &encoder{}
+			if err := k.value(kt, it.Key().Interface()); err != nil {
 				return err
 			}
-			if err := e.value(vt, r.MapIndex(k).Interface()); err != nil {
+			if seen[string(k.b)] {
+				return fmt.Errorf("dbus: two keys of a %q are one value, %v", sig, it.Key().Interface())
+			}
+			seen[string(k.b)] = true
+			entries = append(entries, entry{k.b, it.Value()})
+		}
+		slices.SortFunc(entries, func(a, b entry) int { return bytes.Compare(a.key, b.key) })
+		for _, en := range entries {
+			e.align(8)
+			e.b = append(e.b, en.key...)
+			if err := e.value(vt, en.v.Interface()); err != nil {
 				return err
 			}
 		}
