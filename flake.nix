@@ -26,7 +26,7 @@
           ldflags = [ "-s" "-w" ];
           # The tests' simulated TVs (core/cmd/*-sim): built and tested, not shipped
           postInstall = ''
-            rm $out/bin/atv-sim $out/bin/lg-sim $out/bin/samsung-sim
+            rm $out/bin/atv-sim $out/bin/lg-sim $out/bin/roku-sim $out/bin/samsung-sim
           '';
           # go test compares the Python-compatible helpers with python3 itself, and runs the
           # bash beam (core/internal/contract), which needs jq; on Linux the D-Bus client's tests

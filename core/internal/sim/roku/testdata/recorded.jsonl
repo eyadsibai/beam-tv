@@ -1,0 +1,121 @@
+{"op":"reset"}
+{"op":"http","port":8060,"method":"POST","path":"/_sim/set","body":"{\"kind\": \"stick\"}"}
+{"op":"http","port":8060,"method":"POST","path":"/keypress/PowerOff"}
+{"op":"http","port":8060,"method":"POST","path":"/keypress/InputHDMI1"}
+{"op":"http","port":8060,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":8060,"method":"POST","path":"/launch/tvinput.hdmi1"}
+{"op":"http","port":8060,"method":"POST","path":"/_sim/set","body":"{\"power\": \"Asleep\"}"}
+{"op":"reset"}
+{"op":"http","port":8060,"method":"GET","path":"/query/apps"}
+{"op":"http","port":8060,"method":"GET","path":"/query/active-app"}
+{"op":"http","port":8060,"method":"POST","path":"/_sim/set","body":"{\"screensaver\": true}"}
+{"op":"http","port":8060,"method":"GET","path":"/query/active-app"}
+{"op":"http","port":8060,"method":"GET","path":"/query/icon/12"}
+{"op":"http","port":8060,"method":"GET","path":"/query/icon/99999"}
+{"op":"http","port":8060,"method":"POST","path":"/_sim/set","body":"{\"kind\": \"stick\", \"apps\": [{\"id\": \"555\", \"name\": \"Test Channel\"}]}"}
+{"op":"http","port":8060,"method":"GET","path":"/query/apps"}
+{"op":"reset"}
+{"op":"http","port":8060,"method":"GET","path":"/"}
+{"op":"reset"}
+{"op":"http","port":8060,"method":"GET","path":"/query/device-info"}
+{"op":"http","port":8060,"method":"POST","path":"/_sim/set","body":"{\"kind\": \"stick\", \"name\": \"Den\"}"}
+{"op":"http","port":8060,"method":"GET","path":"/query/device-info"}
+{"op":"reset"}
+{"op":"http","port":8060,"method":"POST","path":"/_sim/set","body":"{\"control\": \"disabled\"}"}
+{"op":"http","port":8060,"method":"GET","path":"/query/device-info"}
+{"op":"http","port":8060,"method":"GET","path":"/"}
+{"op":"http","port":8060,"method":"POST","path":"/keypress/Home"}
+{"op":"udp","text":"M-SEARCH * HTTP/1.1\r\nHost: 239.255.255.250:1900\r\nMan: \"ssdp:discover\"\r\nST: roku:ecp\r\nMX: 2\r\n\r\n"}
+{"op":"http","port":8060,"method":"GET","path":"/_sim/state"}
+{"op":"reset"}
+{"op":"http","port":8060,"method":"POST","path":"/keypress/Up"}
+{"op":"http","port":8060,"method":"POST","path":"/keypress/Select"}
+{"op":"http","port":8060,"method":"POST","path":"/keypress/Back"}
+{"op":"http","port":8060,"method":"POST","path":"/keypress/Rev"}
+{"op":"http","port":8060,"method":"POST","path":"/keypress/Fwd"}
+{"op":"http","port":8060,"method":"POST","path":"/keypress/InstantReplay"}
+{"op":"http","port":8060,"method":"POST","path":"/keypress/Info"}
+{"op":"http","port":8060,"method":"POST","path":"/keydown/Right"}
+{"op":"http","port":8060,"method":"POST","path":"/keyup/Right"}
+{"op":"http","port":8060,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":8060,"method":"POST","path":"/keypress/NoSuchKey"}
+{"op":"http","port":8060,"method":"GET","path":"/keypress/Home"}
+{"op":"http","port":8060,"method":"POST","path":"/launch/13"}
+{"op":"http","port":8060,"method":"POST","path":"/keypress/Home"}
+{"op":"http","port":8060,"method":"GET","path":"/_sim/state"}
+{"op":"reset"}
+{"op":"http","port":8060,"method":"POST","path":"/launch/12"}
+{"op":"http","port":8060,"method":"GET","path":"/query/active-app"}
+{"op":"http","port":8060,"method":"GET","path":"/query/media-player"}
+{"op":"http","port":8060,"method":"POST","path":"/launch/837?contentId=dQw4w9WgXcQ&mediaType=live"}
+{"op":"http","port":8060,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":8060,"method":"GET","path":"/query/media-player"}
+{"op":"http","port":8060,"method":"POST","path":"/keypress/Play"}
+{"op":"http","port":8060,"method":"GET","path":"/query/media-player"}
+{"op":"http","port":8060,"method":"POST","path":"/launch/424242"}
+{"op":"http","port":8060,"method":"GET","path":"/launch/12"}
+{"op":"reset"}
+{"op":"http","port":8060,"method":"POST","path":"/_sim/set","body":"{\"control\": \"limited\"}"}
+{"op":"http","port":8060,"method":"GET","path":"/query/device-info"}
+{"op":"http","port":8060,"method":"POST","path":"/keypress/Home"}
+{"op":"http","port":8060,"method":"POST","path":"/launch/12"}
+{"op":"http","port":8060,"method":"POST","path":"/input?a=1"}
+{"op":"http","port":8060,"method":"GET","path":"/query/apps"}
+{"op":"http","port":8060,"method":"GET","path":"/query/active-app"}
+{"op":"http","port":8060,"method":"GET","path":"/query/icon/12"}
+{"op":"http","port":8060,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":8060,"method":"POST","path":"/_sim/set","body":"{\"limited_allow\": [\"/\", \"/query/device-info\", \"/query/active-app\"]}"}
+{"op":"http","port":8060,"method":"GET","path":"/query/active-app"}
+{"op":"reset"}
+{"op":"http","port":8060,"method":"GET","path":"/query/device-info"}
+{"op":"http","port":8060,"method":"POST","path":"/keypress/Home"}
+{"op":"http","port":8060,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":8060,"method":"POST","path":"/_sim/set","body":"[1]"}
+{"op":"http","port":8060,"method":"POST","path":"/_sim/set","body":"{\"kind\": []}"}
+{"op":"http","port":8060,"method":"POST","path":"/_sim/set","body":"{\"volume\": \"x\"}"}
+{"op":"http","port":8060,"method":"POST","path":"/_sim/set","body":"{\"volume\": 1e999}"}
+{"op":"http","port":8060,"method":"POST","path":"/_sim/set","body":"{\"apps\": [1]}"}
+{"op":"http","port":8060,"method":"POST","path":"/_sim/set","body":"{\"app\": 5}"}
+{"op":"http","port":8060,"method":"POST","path":"/_sim/set","body":"{\"muted\": \"yes\"}"}
+{"op":"http","port":8060,"method":"POST","path":"/_sim/set","body":"{\"limited_allow\": \"/\"}"}
+{"op":"http","port":8060,"method":"GET","path":"/_sim/state"}
+{"op":"reset"}
+{"op":"udp","text":"M-SEARCH * HTTP/1.1\r\nHost: 239.255.255.250:1900\r\nMan: \"ssdp:discover\"\r\nST: roku:ecp\r\nMX: 2\r\n\r\n"}
+{"op":"udp","text":"M-SEARCH * HTTP/1.1\r\nHost: 239.255.255.250:1900\r\nMan: \"ssdp:discover\"\r\nST: ssdp:all\r\nMX: 2\r\n\r\n"}
+{"op":"udp","text":"M-SEARCH * HTTP/1.1\r\nHost: 239.255.255.250:1900\r\nMan: \"ssdp:discover\"\r\nST: urn:schemas-upnp-org:device:MediaRenderer:1\r\nMX: 2\r\n\r\n"}
+{"op":"http","port":8060,"method":"POST","path":"/_sim/set","body":"{\"ssdp\": false}"}
+{"op":"udp","text":"M-SEARCH * HTTP/1.1\r\nHost: 239.255.255.250:1900\r\nMan: \"ssdp:discover\"\r\nST: roku:ecp\r\nMX: 2\r\n\r\n"}
+{"op":"reset"}
+{"op":"http","port":8060,"method":"POST","path":"/keypress/PowerOff"}
+{"op":"http","port":8060,"method":"GET","path":"/query/device-info"}
+{"op":"http","port":8060,"method":"POST","path":"/keypress/Up"}
+{"op":"http","port":8060,"method":"POST","path":"/keypress/Power"}
+{"op":"http","port":8060,"method":"GET","path":"/query/device-info"}
+{"op":"http","port":8060,"method":"POST","path":"/keypress/Power"}
+{"op":"http","port":8060,"method":"GET","path":"/query/device-info"}
+{"op":"http","port":8060,"method":"POST","path":"/keypress/PowerOn"}
+{"op":"http","port":8060,"method":"GET","path":"/query/device-info"}
+{"op":"http","port":8060,"method":"POST","path":"/keypress/InputHDMI2"}
+{"op":"http","port":8060,"method":"GET","path":"/query/active-app"}
+{"op":"http","port":8060,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":8060,"method":"POST","path":"/keypress/InputTuner"}
+{"op":"http","port":8060,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":8060,"method":"POST","path":"/keypress/PowerOff"}
+{"op":"http","port":8060,"method":"POST","path":"/launch/12"}
+{"op":"http","port":8060,"method":"GET","path":"/query/device-info"}
+{"op":"reset"}
+{"op":"http","port":8060,"method":"POST","path":"/keypress/Lit_h"}
+{"op":"http","port":8060,"method":"POST","path":"/keypress/Lit_%C3%A9"}
+{"op":"http","port":8060,"method":"POST","path":"/keypress/Lit_%20"}
+{"op":"http","port":8060,"method":"POST","path":"/keypress/Lit_x"}
+{"op":"http","port":8060,"method":"POST","path":"/keypress/Backspace"}
+{"op":"http","port":8060,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":8060,"method":"POST","path":"/input?query=hello&kind=test"}
+{"op":"http","port":8060,"method":"GET","path":"/_sim/state"}
+{"op":"reset"}
+{"op":"http","port":8060,"method":"POST","path":"/keypress/VolumeUp"}
+{"op":"http","port":8060,"method":"POST","path":"/keypress/VolumeUp"}
+{"op":"http","port":8060,"method":"POST","path":"/keypress/VolumeDown"}
+{"op":"http","port":8060,"method":"POST","path":"/keypress/VolumeMute"}
+{"op":"http","port":8060,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":8060,"method":"GET","path":"/query/device-info"}
