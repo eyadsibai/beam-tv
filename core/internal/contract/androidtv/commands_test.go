@@ -3,6 +3,7 @@
 package androidtv
 
 import (
+	"fmt"
 	"slices"
 	"testing"
 	"time"
@@ -128,17 +129,18 @@ func TestVolume_NPastTheTVsOwnMax(t *testing.T) {
 }
 
 // paced runs beam with these arguments, n keys, and is how long it took from the TV's first
-// key to the end: a lower bound of the time between them, which load only makes longer. (The
+// key to its last, as the test saw them come: what load makes longer, not shorter. (The
 // simulator's own times for each key aren't: starved of the CPU, it can read keys sent
-// apart all at once.)
+// apart all at once. Nor is beam's end: it waits a while after its last key.)
 func (h *home) paced(n int, out string, args ...string) time.Duration {
 	h.t.Helper()
 	p := h.Start(args...)
 	p.CloseInput()
 	h.Until("the first key", func() bool { return len(h.state().Keys) > 0 })
 	first := time.Now()
-	p.Wait().Want(0, out, "")
+	h.Until(fmt.Sprintf("key %d", n), func() bool { return len(h.state().Keys) >= n })
 	took := time.Since(first)
+	p.Wait().Want(0, out, "")
 	if got := len(h.state().Keys); got != n {
 		h.t.Errorf("the TV got %d keys, want %d", got, n)
 	}
@@ -146,9 +148,9 @@ func (h *home) paced(n int, out string, args ...string) time.Duration {
 }
 
 func TestVolume_StepsArePaced(t *testing.T) {
-	// 60 ms between volume steps: 59 of them after the first
+	// 60 ms between volume steps: 59 gaps from the first to the last
 	if took := newTV(t).paced(60, "85\n", "vol", "85"); took < 59*50*time.Millisecond {
-		t.Errorf("60 steps took %v after the first", took)
+		t.Errorf("60 steps took %v from the first to the last", took)
 	}
 }
 
@@ -229,9 +231,9 @@ func TestKeys_AndroidNamesPassThrough(t *testing.T) {
 }
 
 func TestKeys_ArePaced(t *testing.T) {
-	// 120 ms after every key, the last included: 20 of them after the first arrived
-	if took := newTV(t).paced(20, "", append([]string{"key"}, slices.Repeat([]string{"up"}, 20)...)...); took < 20*95*time.Millisecond {
-		t.Errorf("20 keys took %v after the first", took)
+	// 120 ms after every key: 19 gaps from the first to the last
+	if took := newTV(t).paced(20, "", append([]string{"key"}, slices.Repeat([]string{"up"}, 20)...)...); took < 19*95*time.Millisecond {
+		t.Errorf("20 keys took %v from the first to the last", took)
 	}
 }
 
