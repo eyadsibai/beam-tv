@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/eyadsibai/beam-tv/core/internal/contract"
@@ -17,7 +18,12 @@ import (
 
 // The stand-in adb (adb_test.go) and tests/stubs/adb.py, which the Python suites still run,
 // do the same: for each run, the same stdout, stderr and exit code, and the same files after
-// it, the log and env lines byte for byte among them.
+// it (mode and bytes), the log and env lines among them. Where Python ends in a traceback,
+// only its last line, the exception, is compared.
+//
+// Known differences, which no test writes: a position, step or slow file that isn't a
+// number, or a file that isn't UTF-8, is a traceback in Python; the stand-in reads 0, or the
+// bytes as they are.
 func TestADB_SameAsThePythonStub(t *testing.T) {
 	t.Parallel()
 	python, err := exec.LookPath("python3")
@@ -66,6 +72,22 @@ func TestADB_SameAsThePythonStub(t *testing.T) {
 				shell("input text a%sb"), {"-s", tv, "exec-out", "screencap -p"}}},
 		"not installed": {map[string]string{"devstate": "device"}, nil,
 			[][]string{shell("pm path com.a"), shell("monkey -p com.a 1")}},
+		"a big position": {map[string]string{"devstate": "device", "position": "1e16", "step": "10"}, nil,
+			[][]string{shell("cmd media_session dispatch fast-forward"), shell("cat /proc/uptime; dumpsys media_session")}},
+		"a tiny position": {map[string]string{"devstate": "device", "position": "0.00005", "step": "0.00001"}, nil,
+			[][]string{shell("cmd media_session dispatch fast-forward"), shell("cat /proc/uptime; dumpsys media_session"),
+				shell("cmd media_session dispatch rewind"), shell("cmd media_session dispatch rewind"),
+				shell("cmd media_session dispatch rewind"), shell("cat /proc/uptime; dumpsys media_session")}},
+		"mdns, unicode spaces after": {map[string]string{"mdns": "adb-1\t_adb-tls-connect._tcp\t127.0.0.31:37000\u00a0\x1c\u3000\n"},
+			nil, [][]string{{"mdns", "services"}}},
+		"CR LF": {map[string]string{"devstate": "device", "components": "com.a/.Main\r\ncom.b/.Main\r",
+			"dump": "81725.45 160532.10\r\nno sessions\r\n", "mdns": "adb-1\r\nadb-2\r"}, nil,
+			[][]string{shell("cmd package query-activities --components -a x"),
+				shell("cat /proc/uptime; dumpsys media_session"), {"mdns", "services"}}},
+		"too few words": {map[string]string{"devstate": "device"}, nil,
+			[][]string{{}, {"-s"}, {"-s", tv}, {"-s", tv, "shell"}, {"connect"}, {"pair", tv}, {"mdns"}}},
+		"too few words, no device": {nil, nil, [][]string{{"-s"}}},
+		"too few words, offline":   {map[string]string{"devstate": "offline"}, nil, [][]string{{"-s"}}},
 		"words of every kind": {map[string]string{"devstate": "device"}, []string{"ADB_MDNS=1"},
 			[][]string{shell(`input text "héllo" <a> & \b 'c'` + "\t\x01 🙂 /"), shell("\xff\xfe x"), {"version"}}},
 	} {
@@ -81,6 +103,7 @@ func TestADB_SameAsThePythonStub(t *testing.T) {
 			for i, args := range c.runs {
 				g := runADB(t, goADB, dirs["go"], c.env, args)
 				p := runADB(t, pyADB, dirs["python"], c.env, args)
+				g.err, p.err = lastIfTraceback(g.err, p.err), lastIfTraceback(p.err, p.err)
 				if g != p {
 					t.Errorf("run %d, adb %q:\n    go: %+v\npython: %+v", i, args, g, p)
 				}
@@ -116,7 +139,17 @@ func runADB(t *testing.T, argv []string, dir string, env, args []string) adbRun 
 	return adbRun{cmd.ProcessState.ExitCode(), out.String(), errs.String()}
 }
 
-// files are the files in dir, by name.
+// lastIfTraceback is stderr's last line when Python's stderr (py) is a traceback, whose
+// file names and line numbers the Go stand-in can't say: what's left is the exception.
+func lastIfTraceback(stderr, py string) string {
+	if !strings.HasPrefix(py, "Traceback (most recent call last):\n") {
+		return stderr
+	}
+	lines := strings.Split(strings.TrimSuffix(stderr, "\n"), "\n")
+	return lines[len(lines)-1]
+}
+
+// files are the files in dir, by name: their mode, and what's in them.
 func files(t *testing.T, dir string) map[string]string {
 	t.Helper()
 	entries, err := os.ReadDir(dir)
@@ -125,7 +158,9 @@ func files(t *testing.T, dir string) map[string]string {
 	for _, e := range entries {
 		b, err := os.ReadFile(filepath.Join(dir, e.Name()))
 		must(t, err)
-		all[e.Name()] = string(b)
+		info, err := e.Info()
+		must(t, err)
+		all[e.Name()] = info.Mode().String() + " " + string(b)
 	}
 	return all
 }
