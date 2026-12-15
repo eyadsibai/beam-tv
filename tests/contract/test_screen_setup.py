@@ -393,17 +393,27 @@ AUTH = "Basic " + base64.b64encode(f"{USER}:{PASSWORD}".encode()).decode()
 
 
 def on_a_command_line(cmdline, secret):
-    """Whether secret is one of a process's arguments, or a word in one; not the tests' own terminal's."""
-    word = rb"(?<![A-Za-z0-9])" + re.escape(secret.encode()) + rb"(?![A-Za-z0-9])"
-    return bool(re.search(word, cmdline)) and b"on_a_terminal.py" not in cmdline
+    """Whether secret is in a process's arguments; not the tests' own terminal's. The PIN's 4 digits can be
+    part of a runner's random temp name (lowercase hex: .../_temp/ae7294bf-...), so not there."""
+    if b"on_a_terminal.py" in cmdline:
+        return False
+    if secret != PIN:
+        return secret.encode() in cmdline
+    return bool(re.search(rb"(?<![0-9a-f])" + PIN.encode() + rb"(?![0-9a-f])", cmdline))
 
 
 class OnACommandLine(unittest.TestCase):
-    def test_a_word_in_an_argument_and_not_part_of_one(self):
+    def test_the_pin_anywhere_but_inside_a_hex_name(self):
         for cmdline, secret, on in (
                 (b"beam\0screen\0pair\0" + PIN.encode() + b"\0", PIN, True),
                 (b"curl\0-d\0pin=" + PIN.encode() + b"&x=1\0", PIN, True),
+                (b"tool\0-p" + PIN.encode() + b"\0", PIN, True),
+                (b"tool\0PIN" + PIN.encode() + b"\0", PIN, True),
+                (b"curl\0https://x/?pin%3D" + PIN.encode() + b"\0", PIN, True),
                 (b"curl\0-u\0" + f"{USER}:{PASSWORD}".encode() + b"\0", PASSWORD, True),
+                # the password and the login are looked for anywhere: no random name holds them
+                (b"x\0ab" + PASSWORD.encode() + b"cd\0", PASSWORD, True),
+                (b"x\0" + AUTH.encode().removeprefix(b"Basic ") + b"\0", AUTH.removeprefix("Basic "), True),
                 # a runner's random path with the PIN's digits in it (CI, 2026-12-15)
                 (b"/usr/bin/bash\0-e\0/home/runner/work/_temp/ae" + PIN.encode() + b"bf-f6ec-4fde.sh\0", PIN, False),
                 (b"sleep\0" + PIN.encode() + b"1\0", PIN, False),

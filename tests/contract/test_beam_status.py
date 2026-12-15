@@ -129,12 +129,17 @@ class Sleep(LGTestCase):
 
     def waiter(self):
         """The beam that waits, without systemd, to turn the TV off."""
-        return json.loads((self.home.root / "run" / "beam-sleep" / "living.json").read_text())["pid"]
+        try:
+            return json.loads((self.home.root / "run" / "beam-sleep" / "living.json").read_text())["pid"]
+        except FileNotFoundError:   # it has fired already, on a slow machine
+            return None
 
     def ended(self, pid):
+        if pid is None:
+            return True
         try:
             os.kill(pid, 0)
-        except ProcessLookupError:
+        except (ProcessLookupError, PermissionError):   # gone; or the pid is another user's process now
             return True
         try:   # ended, not yet reaped (Linux; there's no /proc on macOS, whose launchd reaps it at once)
             return pathlib.Path(f"/proc/{pid}/stat").read_text().rsplit(") ", 1)[1][0] == "Z"
