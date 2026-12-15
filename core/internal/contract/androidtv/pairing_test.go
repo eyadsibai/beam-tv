@@ -22,9 +22,14 @@ var pairings = [][]string{{"tv", "pair"}, {"pair"}}
 
 // eachPairing runs test as a subtest for each way to pair, each with a home of its own.
 func eachPairing(t *testing.T, test func(t *testing.T, h *home, args []string)) {
+	eachPairingWith(t, atvremote.Options{}, test)
+}
+
+// eachPairingWith is eachPairing with each home's simulator started with these options.
+func eachPairingWith(t *testing.T, opts atvremote.Options, test func(t *testing.T, h *home, args []string)) {
 	t.Parallel()
 	for _, args := range pairings {
-		t.Run(strings.Join(args, "_"), func(t *testing.T) { test(t, newTV(t), args) })
+		t.Run(strings.Join(args, "_"), func(t *testing.T) { test(t, newPairedTV(t, opts), args) })
 	}
 }
 
@@ -218,12 +223,13 @@ func TestPairing_AfterTheTVForgotThisMachine(t *testing.T) {
 }
 
 func TestPairing_AShieldNamesItselfInItsCommonName(t *testing.T) {
-	eachPairing(t, func(t *testing.T, h *home, args []string) {
-		other := h.newSim(atvremote.Options{CertStyle: "shield", Name: "SHIELD Android TV"})
-		h.Config("BEAM_TV=living", `BEAM_TV_living="`+h.line(line{sim: other, noMAC: true})+`"`)
-		h.pair(other, nil, args...).Want(0, "pairing with SHIELD Android TV. The TV shows a 6-character code.\ncode: "+
+	// The home's own TV is the Shield: a second simulator would need a second loopback address
+	eachPairingWith(t, atvremote.Options{CertStyle: "shield", Name: "SHIELD Android TV"}, func(t *testing.T, h *home, args []string) {
+		h.sim.Set(to{"forget_client": true}) // a TV new to this machine
+		h.Config("BEAM_TV=living", `BEAM_TV_living="`+h.line(line{noMAC: true})+`"`)
+		h.pair(nil, nil, args...).Want(0, "pairing with SHIELD Android TV. The TV shows a 6-character code.\ncode: "+
 			"paired.\n", "")
-		h.wantFile(config, "BEAM_TV=living\nBEAM_TV_living='"+h.line(line{sim: other})+"'\n")
+		h.wantFile(config, "BEAM_TV=living\nBEAM_TV_living='"+h.line(line{})+"'\n")
 	})
 }
 
