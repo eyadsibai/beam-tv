@@ -493,7 +493,7 @@ C3's cases: the same host, the page's host, a third host, a redirect from each t
 - A fault in Beam's own code is told to the client as `something went wrong in Beam; see: beam logs`, and the service goes on. `cast` gave Python's words for it.
 - A request that's JSON but no request (`[1]`, `args` that aren't a list) is a `bad request`; `cast` hung up.
 
-**The player and the queue** (C4's second part: `player.go`, `ready.go`, `tv.go`). The contract tests pass with them, but for library videos (they wait for the adapter to `shared/library`) and the differences here. A video is got ready on a goroutine of its own, which a newer command ends; everything else happens on the service's, one thing at a time. Google Cast is spoken in the service's own process, so there's no `chromecast-pipe`. Where they differ from `cast`:
+**The player and the queue** (C4's second part: `player.go`, `ready.go`, `tv.go`). The contract tests pass with them, but for the differences here. Library videos come through `shared_library.go`, from the package that `beam library` uses. A video is got ready on a goroutine of its own, which a newer command ends; everything else happens on the service's, one thing at a time. Google Cast is spoken in the service's own process, so there's no `chromecast-pipe`. Where they differ from `cast`:
 
 - `jump two` says `can't read 'two' as a video's number; cast status lists them`, `clear` clears the duration too, and a command with something missing says so. `cast` gave Python's words.
 - A jump before the video plays is made once it does. `cast` sent it to the TV, which took it or not, and then jumped to where the video had been stopped before.
