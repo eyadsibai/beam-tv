@@ -316,16 +316,23 @@ func newSim(opts Options) *Sim {
 	return s
 }
 
-// listen opens the TV's ports, and serves them.
+// listen opens the TV's ports, and serves them. When it can't, it leaves nothing open.
 func (s *Sim) listen() error {
 	opts := s.opts
+	failed := func(err error) error {
+		if s.goOff != nil {
+			s.goOff()
+		}
+		s.player.Close()
+		return err
+	}
 	control, err := simkit.Listen(opts.Host, controlPort)
 	if err != nil {
-		return err
+		return failed(err)
 	}
 	if s.ssdp, err = simkit.ListenSSDP(opts.Host, opts.Join); err != nil {
 		control.Close()
-		return err
+		return failed(err)
 	}
 	if err = s.serve(); err == nil && opts.WOL {
 		s.wol, err = simkit.ListenWakeOnLAN(opts.MAC, func() {
@@ -338,7 +345,7 @@ func (s *Sim) listen() error {
 		control.Close()
 		s.ssdp.Close()
 		s.tv.Close()
-		return err
+		return failed(err)
 	}
 	s.control.Serve(control, nil, append(simkit.Routes{
 		{Methods: "GET", Path: "/description.xml", Handle: s.description},

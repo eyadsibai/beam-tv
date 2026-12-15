@@ -579,3 +579,31 @@ func TestStateJSON_OneMoment(t *testing.T) {
 		}
 	}
 }
+
+// A start that fails partway, at Wake-on-LAN, leaves nothing behind: its ports free, the
+// player closed and the TV's life over.
+func TestStart_FailsAtWakeOnLAN(t *testing.T) {
+	simtest.Turn(t)
+	var s *Sim
+	err := simkit.OwnHost(func(host string) error {
+		s = newSim(Options{Host: host, WOL: true, MAC: "not a MAC", Pairing: "accept", PromptTime: time.Millisecond})
+		return s.listen()
+	})
+	if err == nil || !strings.Contains(err.Error(), "isn't a MAC address") {
+		t.Fatalf("started: %v", err)
+	}
+	if s.turnedOn == nil || s.turnedOn.Err() == nil {
+		t.Error("the TV's life goes on")
+	}
+	if !s.player.Closed() {
+		t.Error("the player is still open")
+	}
+	for _, port := range []int{wsPort, wssPort, dialPort, controlPort} {
+		l, err := net.Listen("tcp4", at(s, port))
+		if err != nil {
+			t.Errorf("%d: %v", port, err)
+			continue
+		}
+		l.Close()
+	}
+}

@@ -120,6 +120,9 @@ func (p *Player) Close() {
 	p.wg.Wait()
 }
 
+// Closed is whether Close was called.
+func (p *Player) Closed() bool { return p.ctx.Err() != nil }
+
 // Clear empties it and its log; a fetch still running is left out of the new one.
 func (p *Player) Clear() {
 	p.mu.Lock()
