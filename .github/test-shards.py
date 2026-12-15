@@ -38,7 +38,6 @@ UNIT_LINUX = {
     "contract.test_beam_chromecast": 89,
     "contract.test_beam_discover": 190,
     "contract.test_beam_doctor": 12,
-    "contract.test_beam_lg": 88,
     "contract.test_beam_lg_apps": 89,
     "contract.test_beam_lg_pipe": 22,
     "contract.test_beam_lg_screen": 73,
@@ -112,10 +111,8 @@ UNIT_MACOS = {
     "test_stdin": 23,
 }
 CONTRACT_GO_MACOS = {
-    "test_beam_androidtv": 530,
     "test_beam_chromecast": 98,
     "test_beam_doctor": 12,
-    "test_beam_lg": 111,
     "test_beam_lg_apps": 49,
     "test_beam_lg_pipe": 22,
     "test_beam_lg_screen": 37,

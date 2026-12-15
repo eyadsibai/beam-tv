@@ -1,0 +1,282 @@
+> POST 8060 /launch/12 
+200 OK
+
+> GET 8060 /query/active-app 
+200 OK
+Content-Type: text/xml; charset=utf-8
+<?xml version="1.0" encoding="UTF-8" ?>
+<active-app>
+	<app id="12" type="appl" version="5.2.0">Netflix</app>
+</active-app>
+
+> GET 8060 /query/media-player 
+200 OK
+Content-Type: text/xml; charset=utf-8
+<?xml version="1.0" encoding="UTF-8" ?>
+<player error="false" state="close"/>
+
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+{"kind": "tv", "power": "PowerOn", "control": "enabled", "limited_allow": ["/", "/query/device-info"], "app": "12", "input": "", "screensaver": false, "volume": 20, "muted": false, "text": "", "name": "Living Room Roku TV", "ssdp": true, "apps": [{"id": "tvinput.dtv", "name": "Live TV"}, {"id": "tvinput.hdmi1", "name": "HDMI 1"}, {"id": "tvinput.hdmi2", "name": "HDMI 2"}, {"id": "tvinput.hdmi3", "name": "HDMI 3"}, {"id": "tvinput.hdmi4", "name": "HDMI 4"}, {"id": "tvinput.cvbs", "name": "AV"}, {"id": "12", "name": "Netflix"}, {"id": "13", "name": "Prime Video"}, {"id": "837", "name": "YouTube"}, {"id": "2285", "name": "Hulu"}, {"id": "291097", "name": "Disney Plus"}, {"id": "151908", "name": "The Roku Channel"}, {"id": "13535", "name": "Plex - Free Movies & TV"}, {"id": "22297", "name": "Spotify Music"}], "playing": null, "keys": [], "launches": [{"id": "12", "params": {}}], "inputs": [], "requests": ["POST /launch/12", "GET /query/active-app", "GET /query/media-player"], "forbidden": 0}
+> POST 8060 /launch/837?contentId=dQw4w9WgXcQ&mediaType=live 
+200 OK
+
+> GET 8060 /query/media-player 
+200 OK
+Content-Type: text/xml; charset=utf-8
+<?xml version="1.0" encoding="UTF-8" ?>
+<player error="false" state="play">
+	<plugin bandwidth="20000000 bps" id="837" name="YouTube"/>
+	<format audio="aac_adts" captions="none" container="hls" drm="none" video="mpeg4_10b"/>
+	<position>12000 ms</position>
+	<duration>212000 ms</duration>
+	<is_live>true</is_live>
+</player>
+
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+now app: "837"
+now playing: {"app": "837", "contentId": "dQw4w9WgXcQ", "mediaType": "live", "state": "play"}
+now launches: [{"id": "12", "params": {}}, {"id": "837", "params": {"contentId": "dQw4w9WgXcQ", "mediaType": "live"}}]
+now requests: ["POST /launch/12", "GET /query/active-app", "GET /query/media-player", "POST /launch/837?contentId=dQw4w9WgXcQ&mediaType=live", "GET /query/media-player"]
+> POST 8060 /launch/837?contentId=a&contentId=b&mediaType=&x&=y&z=1+2&w=%41%zz&v=caf%C3%A9&u=%ff&mediaType=episode 
+200 OK
+
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+now playing: {"app": "837", "contentId": "b", "mediaType": "episode", "state": "play"}
+now launches: [{"id": "12", "params": {}}, {"id": "837", "params": {"contentId": "dQw4w9WgXcQ", "mediaType": "live"}}, {"id": "837", "params": {"contentId": "b", "": "y", "z": "1 2", "w": "A%zz", "v": "caf\u00e9", "u": "\ufffd", "mediaType": "episode"}}]
+now requests: ["POST /launch/12", "GET /query/active-app", "GET /query/media-player", "POST /launch/837?contentId=dQw4w9WgXcQ&mediaType=live", "GET /query/media-player", "POST /launch/837?contentId=a&contentId=b&mediaType=&x&=y&z=1+2&w=%41%zz&v=caf%C3%A9&u=%ff&mediaType=episode"]
+> POST 8060 /launch/837?contentId=&mediaType=movie 
+200 OK
+
+> GET 8060 /query/media-player 
+200 OK
+Content-Type: text/xml; charset=utf-8
+<?xml version="1.0" encoding="UTF-8" ?>
+<player error="false" state="close"/>
+
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+now playing: null
+now launches: [{"id": "12", "params": {}}, {"id": "837", "params": {"contentId": "dQw4w9WgXcQ", "mediaType": "live"}}, {"id": "837", "params": {"contentId": "b", "": "y", "z": "1 2", "w": "A%zz", "v": "caf\u00e9", "u": "\ufffd", "mediaType": "episode"}}, {"id": "837", "params": {"mediaType": "movie"}}]
+now requests: ["POST /launch/12", "GET /query/active-app", "GET /query/media-player", "POST /launch/837?contentId=dQw4w9WgXcQ&mediaType=live", "GET /query/media-player", "POST /launch/837?contentId=a&contentId=b&mediaType=&x&=y&z=1+2&w=%41%zz&v=caf%C3%A9&u=%ff&mediaType=episode", "POST /launch/837?contentId=&mediaType=movie", "GET /query/media-player"]
+> POST 8060 /launch/837?contentid=x 
+200 OK
+
+> GET 8060 /query/media-player 
+200 OK
+Content-Type: text/xml; charset=utf-8
+<?xml version="1.0" encoding="UTF-8" ?>
+<player error="false" state="close"/>
+
+> POST 8060 /launch/837?mediaType=movie&contentId=q 
+200 OK
+
+> GET 8060 /query/media-player 
+200 OK
+Content-Type: text/xml; charset=utf-8
+<?xml version="1.0" encoding="UTF-8" ?>
+<player error="false" state="play">
+	<plugin bandwidth="20000000 bps" id="837" name="YouTube"/>
+	<format audio="aac_adts" captions="none" container="hls" drm="none" video="mpeg4_10b"/>
+	<position>12000 ms</position>
+	<duration>212000 ms</duration>
+	<is_live>false</is_live>
+</player>
+
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+now playing: {"app": "837", "contentId": "q", "mediaType": "movie", "state": "play"}
+now launches: [{"id": "12", "params": {}}, {"id": "837", "params": {"contentId": "dQw4w9WgXcQ", "mediaType": "live"}}, {"id": "837", "params": {"contentId": "b", "": "y", "z": "1 2", "w": "A%zz", "v": "caf\u00e9", "u": "\ufffd", "mediaType": "episode"}}, {"id": "837", "params": {"mediaType": "movie"}}, {"id": "837", "params": {"contentid": "x"}}, {"id": "837", "params": {"mediaType": "movie", "contentId": "q"}}]
+now requests: ["POST /launch/12", "GET /query/active-app", "GET /query/media-player", "POST /launch/837?contentId=dQw4w9WgXcQ&mediaType=live", "GET /query/media-player", "POST /launch/837?contentId=a&contentId=b&mediaType=&x&=y&z=1+2&w=%41%zz&v=caf%C3%A9&u=%ff&mediaType=episode", "POST /launch/837?contentId=&mediaType=movie", "GET /query/media-player", "POST /launch/837?contentid=x", "GET /query/media-player", "POST /launch/837?mediaType=movie&contentId=q", "GET /query/media-player"]
+> POST 8060 /launch/837?a=1;b=2&c=3 
+200 OK
+
+> POST 8060 /launch/837?%3D=%26&+=+&a+b=c+d 
+200 OK
+
+> POST 8060 /launch/837? 
+200 OK
+
+> POST 8060 /launch/837?#x 
+200 OK
+
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+now playing: null
+now launches: [{"id": "12", "params": {}}, {"id": "837", "params": {"contentId": "dQw4w9WgXcQ", "mediaType": "live"}}, {"id": "837", "params": {"contentId": "b", "": "y", "z": "1 2", "w": "A%zz", "v": "caf\u00e9", "u": "\ufffd", "mediaType": "episode"}}, {"id": "837", "params": {"mediaType": "movie"}}, {"id": "837", "params": {"contentid": "x"}}, {"id": "837", "params": {"mediaType": "movie", "contentId": "q"}}, {"id": "837", "params": {"a": "1;b=2", "c": "3"}}, {"id": "837", "params": {"=": "&", " ": " ", "a b": "c d"}}, {"id": "837", "params": {}}, {"id": "837", "params": {}}]
+now requests: ["POST /launch/12", "GET /query/active-app", "GET /query/media-player", "POST /launch/837?contentId=dQw4w9WgXcQ&mediaType=live", "GET /query/media-player", "POST /launch/837?contentId=a&contentId=b&mediaType=&x&=y&z=1+2&w=%41%zz&v=caf%C3%A9&u=%ff&mediaType=episode", "POST /launch/837?contentId=&mediaType=movie", "GET /query/media-player", "POST /launch/837?contentid=x", "GET /query/media-player", "POST /launch/837?mediaType=movie&contentId=q", "GET /query/media-player", "POST /launch/837?a=1;b=2&c=3", "POST /launch/837?%3D=%26&+=+&a+b=c+d", "POST /launch/837?", "POST /launch/837?"]
+> POST 8060 /launch/424242 
+404 Not Found
+
+> POST 8060 /launch/ 
+404 Not Found
+
+> POST 8060 /launch 
+404 Not Found
+
+> POST 8060 /launch/12/x 
+404 Not Found
+
+> POST 8060 /launch/%31%32 
+200 OK
+
+> POST 8060 /launch/tvinput.hdmi1 
+200 OK
+
+> GET 8060 /query/active-app 
+200 OK
+Content-Type: text/xml; charset=utf-8
+<?xml version="1.0" encoding="UTF-8" ?>
+<active-app>
+	<app id="tvinput.hdmi1" type="tvin" version="1.0.0">HDMI 1</app>
+</active-app>
+
+> GET 8060 /launch/12 
+405 Method Not Allowed
+
+> HEAD 8060 /launch/12 
+405 Method Not Allowed
+
+> PUT 8060 /launch/12 
+405 Method Not Allowed
+
+> GET 8060 /launch/nope 
+405 Method Not Allowed
+
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+now app: "tvinput.hdmi1"
+now input: "hdmi1"
+now launches: [{"id": "12", "params": {}}, {"id": "837", "params": {"contentId": "dQw4w9WgXcQ", "mediaType": "live"}}, {"id": "837", "params": {"contentId": "b", "": "y", "z": "1 2", "w": "A%zz", "v": "caf\u00e9", "u": "\ufffd", "mediaType": "episode"}}, {"id": "837", "params": {"mediaType": "movie"}}, {"id": "837", "params": {"contentid": "x"}}, {"id": "837", "params": {"mediaType": "movie", "contentId": "q"}}, {"id": "837", "params": {"a": "1;b=2", "c": "3"}}, {"id": "837", "params": {"=": "&", " ": " ", "a b": "c d"}}, {"id": "837", "params": {}}, {"id": "837", "params": {}}, {"id": "12", "params": {}}, {"id": "tvinput.hdmi1", "params": {}}]
+now requests: ["POST /launch/12", "GET /query/active-app", "GET /query/media-player", "POST /launch/837?contentId=dQw4w9WgXcQ&mediaType=live", "GET /query/media-player", "POST /launch/837?contentId=a&contentId=b&mediaType=&x&=y&z=1+2&w=%41%zz&v=caf%C3%A9&u=%ff&mediaType=episode", "POST /launch/837?contentId=&mediaType=movie", "GET /query/media-player", "POST /launch/837?contentid=x", "GET /query/media-player", "POST /launch/837?mediaType=movie&contentId=q", "GET /query/media-player", "POST /launch/837?a=1;b=2&c=3", "POST /launch/837?%3D=%26&+=+&a+b=c+d", "POST /launch/837?", "POST /launch/837?", "POST /launch/424242", "POST /launch/", "POST /launch", "POST /launch/12/x", "POST /launch/%31%32", "POST /launch/tvinput.hdmi1", "GET /query/active-app", "GET /launch/12", "HEAD /launch/12", "PUT /launch/12", "GET /launch/nope"]
+> POST 8060 /_sim/set {"power": "DisplayOff", "screensaver": true, "app": ""}
+200 OK
+Content-Type: application/json
+now power: "DisplayOff"
+now app: ""
+now input: ""
+now screensaver: true
+> POST 8060 /launch/13 
+200 OK
+
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+now power: "PowerOn"
+now app: "13"
+now screensaver: false
+now launches: [{"id": "12", "params": {}}, {"id": "837", "params": {"contentId": "dQw4w9WgXcQ", "mediaType": "live"}}, {"id": "837", "params": {"contentId": "b", "": "y", "z": "1 2", "w": "A%zz", "v": "caf\u00e9", "u": "\ufffd", "mediaType": "episode"}}, {"id": "837", "params": {"mediaType": "movie"}}, {"id": "837", "params": {"contentid": "x"}}, {"id": "837", "params": {"mediaType": "movie", "contentId": "q"}}, {"id": "837", "params": {"a": "1;b=2", "c": "3"}}, {"id": "837", "params": {"=": "&", " ": " ", "a b": "c d"}}, {"id": "837", "params": {}}, {"id": "837", "params": {}}, {"id": "12", "params": {}}, {"id": "tvinput.hdmi1", "params": {}}, {"id": "13", "params": {}}]
+now requests: ["POST /launch/12", "GET /query/active-app", "GET /query/media-player", "POST /launch/837?contentId=dQw4w9WgXcQ&mediaType=live", "GET /query/media-player", "POST /launch/837?contentId=a&contentId=b&mediaType=&x&=y&z=1+2&w=%41%zz&v=caf%C3%A9&u=%ff&mediaType=episode", "POST /launch/837?contentId=&mediaType=movie", "GET /query/media-player", "POST /launch/837?contentid=x", "GET /query/media-player", "POST /launch/837?mediaType=movie&contentId=q", "GET /query/media-player", "POST /launch/837?a=1;b=2&c=3", "POST /launch/837?%3D=%26&+=+&a+b=c+d", "POST /launch/837?", "POST /launch/837?", "POST /launch/424242", "POST /launch/", "POST /launch", "POST /launch/12/x", "POST /launch/%31%32", "POST /launch/tvinput.hdmi1", "GET /query/active-app", "GET /launch/12", "HEAD /launch/12", "PUT /launch/12", "GET /launch/nope", "POST /launch/13"]
+> POST 8060 /_sim/set {"app": "12"}
+200 OK
+Content-Type: application/json
+now app: "12"
+> GET 8060 /query/media-player 
+200 OK
+Content-Type: text/xml; charset=utf-8
+<?xml version="1.0" encoding="UTF-8" ?>
+<player error="false" state="close"/>
+
+> POST 8060 /launch/12?contentId=z 
+200 OK
+
+> POST 8060 /_sim/set {"app": "13"}
+200 OK
+Content-Type: application/json
+now app: "13"
+now launches: [{"id": "12", "params": {}}, {"id": "837", "params": {"contentId": "dQw4w9WgXcQ", "mediaType": "live"}}, {"id": "837", "params": {"contentId": "b", "": "y", "z": "1 2", "w": "A%zz", "v": "caf\u00e9", "u": "\ufffd", "mediaType": "episode"}}, {"id": "837", "params": {"mediaType": "movie"}}, {"id": "837", "params": {"contentid": "x"}}, {"id": "837", "params": {"mediaType": "movie", "contentId": "q"}}, {"id": "837", "params": {"a": "1;b=2", "c": "3"}}, {"id": "837", "params": {"=": "&", " ": " ", "a b": "c d"}}, {"id": "837", "params": {}}, {"id": "837", "params": {}}, {"id": "12", "params": {}}, {"id": "tvinput.hdmi1", "params": {}}, {"id": "13", "params": {}}, {"id": "12", "params": {"contentId": "z"}}]
+now requests: ["POST /launch/12", "GET /query/active-app", "GET /query/media-player", "POST /launch/837?contentId=dQw4w9WgXcQ&mediaType=live", "GET /query/media-player", "POST /launch/837?contentId=a&contentId=b&mediaType=&x&=y&z=1+2&w=%41%zz&v=caf%C3%A9&u=%ff&mediaType=episode", "POST /launch/837?contentId=&mediaType=movie", "GET /query/media-player", "POST /launch/837?contentid=x", "GET /query/media-player", "POST /launch/837?mediaType=movie&contentId=q", "GET /query/media-player", "POST /launch/837?a=1;b=2&c=3", "POST /launch/837?%3D=%26&+=+&a+b=c+d", "POST /launch/837?", "POST /launch/837?", "POST /launch/424242", "POST /launch/", "POST /launch", "POST /launch/12/x", "POST /launch/%31%32", "POST /launch/tvinput.hdmi1", "GET /query/active-app", "GET /launch/12", "HEAD /launch/12", "PUT /launch/12", "GET /launch/nope", "POST /launch/13", "GET /query/media-player", "POST /launch/12?contentId=z"]
+> GET 8060 /query/media-player 
+200 OK
+Content-Type: text/xml; charset=utf-8
+<?xml version="1.0" encoding="UTF-8" ?>
+<player error="false" state="close"/>
+
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+now requests: ["POST /launch/12", "GET /query/active-app", "GET /query/media-player", "POST /launch/837?contentId=dQw4w9WgXcQ&mediaType=live", "GET /query/media-player", "POST /launch/837?contentId=a&contentId=b&mediaType=&x&=y&z=1+2&w=%41%zz&v=caf%C3%A9&u=%ff&mediaType=episode", "POST /launch/837?contentId=&mediaType=movie", "GET /query/media-player", "POST /launch/837?contentid=x", "GET /query/media-player", "POST /launch/837?mediaType=movie&contentId=q", "GET /query/media-player", "POST /launch/837?a=1;b=2&c=3", "POST /launch/837?%3D=%26&+=+&a+b=c+d", "POST /launch/837?", "POST /launch/837?", "POST /launch/424242", "POST /launch/", "POST /launch", "POST /launch/12/x", "POST /launch/%31%32", "POST /launch/tvinput.hdmi1", "GET /query/active-app", "GET /launch/12", "HEAD /launch/12", "PUT /launch/12", "GET /launch/nope", "POST /launch/13", "GET /query/media-player", "POST /launch/12?contentId=z", "GET /query/media-player"]
+> POST 8060 /_sim/set {"apps": [{"id": "x", "name": "X"}], "kind": "stick"}
+200 OK
+Content-Type: application/json
+now kind: "stick"
+now name: "Bedroom Roku"
+now apps: [{"id": "x", "name": "X"}]
+> POST 8060 /launch/12 
+404 Not Found
+
+> POST 8060 /launch/x?contentId=1 
+200 OK
+
+> GET 8060 /query/media-player 
+200 OK
+Content-Type: text/xml; charset=utf-8
+<?xml version="1.0" encoding="UTF-8" ?>
+<player error="false" state="play">
+	<plugin bandwidth="20000000 bps" id="x" name="X"/>
+	<format audio="aac_adts" captions="none" container="hls" drm="none" video="mpeg4_10b"/>
+	<position>12000 ms</position>
+	<duration>212000 ms</duration>
+	<is_live>false</is_live>
+</player>
+
+> POST 8060 /launch/tvinput.dtv 
+404 Not Found
+
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+now app: "x"
+now playing: {"app": "x", "contentId": "1", "mediaType": "", "state": "play"}
+now launches: [{"id": "12", "params": {}}, {"id": "837", "params": {"contentId": "dQw4w9WgXcQ", "mediaType": "live"}}, {"id": "837", "params": {"contentId": "b", "": "y", "z": "1 2", "w": "A%zz", "v": "caf\u00e9", "u": "\ufffd", "mediaType": "episode"}}, {"id": "837", "params": {"mediaType": "movie"}}, {"id": "837", "params": {"contentid": "x"}}, {"id": "837", "params": {"mediaType": "movie", "contentId": "q"}}, {"id": "837", "params": {"a": "1;b=2", "c": "3"}}, {"id": "837", "params": {"=": "&", " ": " ", "a b": "c d"}}, {"id": "837", "params": {}}, {"id": "837", "params": {}}, {"id": "12", "params": {}}, {"id": "tvinput.hdmi1", "params": {}}, {"id": "13", "params": {}}, {"id": "12", "params": {"contentId": "z"}}, {"id": "x", "params": {"contentId": "1"}}]
+now requests: ["POST /launch/12", "GET /query/active-app", "GET /query/media-player", "POST /launch/837?contentId=dQw4w9WgXcQ&mediaType=live", "GET /query/media-player", "POST /launch/837?contentId=a&contentId=b&mediaType=&x&=y&z=1+2&w=%41%zz&v=caf%C3%A9&u=%ff&mediaType=episode", "POST /launch/837?contentId=&mediaType=movie", "GET /query/media-player", "POST /launch/837?contentid=x", "GET /query/media-player", "POST /launch/837?mediaType=movie&contentId=q", "GET /query/media-player", "POST /launch/837?a=1;b=2&c=3", "POST /launch/837?%3D=%26&+=+&a+b=c+d", "POST /launch/837?", "POST /launch/837?", "POST /launch/424242", "POST /launch/", "POST /launch", "POST /launch/12/x", "POST /launch/%31%32", "POST /launch/tvinput.hdmi1", "GET /query/active-app", "GET /launch/12", "HEAD /launch/12", "PUT /launch/12", "GET /launch/nope", "POST /launch/13", "GET /query/media-player", "POST /launch/12?contentId=z", "GET /query/media-player", "POST /launch/12", "POST /launch/x?contentId=1", "GET /query/media-player", "POST /launch/tvinput.dtv"]
+> POST 8060 /input?query=hello&kind=test 
+200 OK
+
+> POST 8060 /input 
+200 OK
+
+> POST 8060 /input? 
+200 OK
+
+> POST 8060 /input?a=1&a=2&b=&c 
+200 OK
+
+> POST 8060 /input?q=%E2%82&r=a+b 
+200 OK
+
+> POST 8060 /input/ 
+404 Not Found
+
+> GET 8060 /input?a=1 
+405 Method Not Allowed
+
+> PUT 8060 /input?a=1 
+405 Method Not Allowed
+
+> POST 8060 /INPUT?a=1 
+404 Not Found
+
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+now inputs: [{"query": "hello", "kind": "test"}, {}, {}, {"a": "2"}, {"q": "\ufffd", "r": "a b"}]
+now requests: ["POST /launch/12", "GET /query/active-app", "GET /query/media-player", "POST /launch/837?contentId=dQw4w9WgXcQ&mediaType=live", "GET /query/media-player", "POST /launch/837?contentId=a&contentId=b&mediaType=&x&=y&z=1+2&w=%41%zz&v=caf%C3%A9&u=%ff&mediaType=episode", "POST /launch/837?contentId=&mediaType=movie", "GET /query/media-player", "POST /launch/837?contentid=x", "GET /query/media-player", "POST /launch/837?mediaType=movie&contentId=q", "GET /query/media-player", "POST /launch/837?a=1;b=2&c=3", "POST /launch/837?%3D=%26&+=+&a+b=c+d", "POST /launch/837?", "POST /launch/837?", "POST /launch/424242", "POST /launch/", "POST /launch", "POST /launch/12/x", "POST /launch/%31%32", "POST /launch/tvinput.hdmi1", "GET /query/active-app", "GET /launch/12", "HEAD /launch/12", "PUT /launch/12", "GET /launch/nope", "POST /launch/13", "GET /query/media-player", "POST /launch/12?contentId=z", "GET /query/media-player", "POST /launch/12", "POST /launch/x?contentId=1", "GET /query/media-player", "POST /launch/tvinput.dtv", "POST /input?query=hello&kind=test", "POST /input", "POST /input?", "POST /input?a=1&a=2&b=&c", "POST /input?q=%E2%82&r=a+b", "POST /input/", "GET /input?a=1", "PUT /input?a=1", "POST /INPUT?a=1"]
+> POST 8060 /_sim/set {"clear": true}
+200 OK
+Content-Type: application/json
+now launches: []
+now inputs: []
+now requests: []
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json

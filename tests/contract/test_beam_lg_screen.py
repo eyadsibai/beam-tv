@@ -1,7 +1,7 @@
 """beam open, type, gridtype, shot, peek, the media keys (play, pause, stop, ff, rew), pair
-and devmode on an LG TV. Like test_beam_lg.py (whose scratch install and simulator these
-share), each test runs the real `beam` against the LG simulator, with BEAM_IMPL=go: the bash beam with beam-core beside
-it, which does them in Go. The tests check that nothing ran an lgtv.
+and devmode on an LG TV. With the scratch install and simulator of beam_lg_harness.py,
+each test runs the real `beam` against the LG simulator, with BEAM_IMPL=go: the bash beam
+with beam-core beside it, which does them in Go. The tests check that nothing ran an lgtv.
 
 Every run has a scratch HOME, config, state, data and cache (lg_harness.Home), and no
 BEAM_TV or LGTV_HOST from outside: nothing here can read the real config or reach a real TV.
@@ -26,7 +26,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import harness  # noqa: E402
 import lg_harness as lg  # noqa: E402
 from lg_harness import SCREEN  # noqa: E402
-from test_beam_lg import GO, PROMPT, BeamTestCase, unreachable  # noqa: E402
+from beam_lg_harness import GO, PROMPT, BeamTestCase, unreachable  # noqa: E402
 from test_lg_screen import BLACK, NO_KEYBOARD, PEEKING, b64, png_info, solid_jpeg, solid_png  # noqa: E402
 
 TYPE_USAGE = b"lgtv: usage: beam tv type [--enter] <text> | --stdin   (with the TV's keyboard open)\n"

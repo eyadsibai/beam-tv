@@ -27,7 +27,8 @@ env:
 
 jobs:
   # What this run needs (.github/ci-plan.sh): all of it for a pull request, but only the checks
-  # job when it just changes documentation, and no macOS jobs while it's a draft; Linux's jobs for a push to main; all of it nightly.
+  # job when it just changes documentation, and no macOS jobs while it's a draft (its `macos` passes
+  # under another name); Linux's jobs for a push to main; all of it nightly.
   # GitHub takes a required check that was skipped as passed, so a job is skipped only when the
   # plan says so in so many words: if this job fails, the others run, and `test` fails.
   plan:
@@ -117,8 +118,6 @@ jobs:
           for t in lgtv samsungtv androidtv cectv; do test ! -e "$home/.local/bin/$t" || exit 1; done
           test ! -e "$home/.local/share/beam/chromecast.py"  # and a Google Cast device's
           test -x .local/bin/beam-core  # built, so dlna runs the Go one
-          # uv reads a script's lock beside the path it runs: the lock is linked next to the script
-          test -L "$home/.local/share/beam/mpris.py.lock"
           test -L "$home/.local/share/bash-completion/completions/cast"
           test -L "$home/.config/fish/completions/beam.fish"
           # The plugin is a copy (omarchy plugin validate refuses symlinks), with the menu block
@@ -353,21 +352,13 @@ jobs:
           if ! command -v ffmpeg >/dev/null; then
             .github/apt-install.sh --no-install-recommends ffmpeg
           fi
-      - name: Dev tool versions
-        id: tools
-        run: awk -F'==' '/^[a-z]/ { split($2, v, " "); k = $1; gsub("-", "_", k); print k "=" v[1] }' requirements-dev.txt | tee -a "$GITHUB_OUTPUT"
-      - uses: astral-sh/setup-uv@v6
-        with:
-          version: ${{ steps.tools.outputs.uv }}
-      # The media keys' contract tests (internal/contract/mpris) give each test a session bus of
-      # its own, and run beam mpris, still Python, with uv: with no network, so its library is
-      # fetched here first
-      - name: dbus-daemon, and the media keys' Python library
+      # The media keys' tests (internal/mpris, internal/shared/dbus, internal/contract/mpris)
+      # give each test a session bus of its own
+      - name: dbus-daemon
         run: |
           if ! command -v dbus-daemon >/dev/null; then
             .github/apt-install.sh --no-install-recommends dbus-daemon
           fi
-          uv sync -q --script .local/share/beam/mpris.py
       - name: go test
         working-directory: core
         # -race: some tests (the YouTube lounge's lock) catch their bug only with it; ~15 s more
@@ -379,11 +370,17 @@ jobs:
         run: BEAM_CONTRACT_STRICT=1 BEAM_TEST_OWN_NETWORK=1 BEAM_IMPL=python go test -v ./internal/contract/...
       # The simulated TVs in Go are held to what the Python ones said (testdata); here the Python
       # ones are played the same traffic again, while anything still uses them
+      - name: Dev tool versions
+        id: tools
+        run: awk -F'==' '/^[a-z]/ { split($2, v, " "); k = $1; gsub("-", "_", k); print k "=" v[1] }' requirements-dev.txt | tee -a "$GITHUB_OUTPUT"
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: ${{ steps.tools.outputs.uv }}
       - name: The Python simulators still say that
         working-directory: core
         env:
           BEAM_PYTHON_SIM: uv run -q --with aiohttp==${{ steps.tools.outputs.aiohttp }} --script
-        run: go test -count=1 -run '^TestParity_' ./internal/sim/samsung ./internal/sim/lg ./internal/sim/sonos ./internal/sim/heos ./internal/sim/musiccast
+        run: go test -count=1 -run '^TestParity_' ./internal/sim/samsung ./internal/sim/lg ./internal/sim/roku ./internal/sim/sonos ./internal/sim/heos ./internal/sim/musiccast
       - name: Cross-compile
         working-directory: core
         run: |
@@ -550,6 +547,12 @@ jobs:
 
   macos:
     needs: [plan, macos-unit, macos-contract-go]
+    # A draft runs no Macs, and its macos goes by another name, so it isn't the required check: it
+    # passes, showing no red for what only runs once it's ready. GitHub won't merge a draft, and
+    # marking it ready starts a new run, whose macos is the one that counts; the required check
+    # waits for that (a skipped one would count as passed, and the new run's macos only appears once
+    # its Macs are done). The name comes from the event, as it must be known before the job runs.
+    name: ${{ github.event.pull_request.draft && 'macos (runs once this is ready for review)' || 'macos' }}
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -558,14 +561,16 @@ jobs:
           PLAN: ${{ needs.plan.result }}
           PLANNED: ${{ needs.plan.outputs.mac }}
           DRAFT: ${{ needs.plan.outputs.draft }}
+          EVENT_DRAFT: ${{ github.event.pull_request.draft }}
           RESULTS: ${{ needs.macos-unit.result }} ${{ needs.macos-contract-go.result }}
         run: |
           echo "plan: $PLAN; macos-unit, macos-contract-go: $RESULTS (planned: $PLANNED)"
           [ "$PLAN" = success ] || exit 1
-          # Skipped, macos-app and homebrew count as passed: this job is what keeps a draft from
-          # being merged once it's marked ready, until the new run has had the Macs
+          # Skipped, macos-app and homebrew count as passed: this job is what keeps a pull request
+          # from being merged until its Macs have run. A draft's passes, under its other name only.
           case $DRAFT in
-            true) echo "::error::the macOS jobs run when this is ready for review"; exit 1 ;;
+            true) [ "$EVENT_DRAFT" = true ] || exit 1
+                  echo "the macOS jobs run when this is ready for review"; exit 0 ;;
             false) ;;
             *) exit 1 ;;
           esac

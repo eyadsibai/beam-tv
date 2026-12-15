@@ -25,9 +25,9 @@ import (
 	"math/rand/v2"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -39,29 +39,7 @@ import (
 )
 
 func TestMain(m *testing.M) {
-	// What the Python media keys need: uv, and its cache, filled before the run (the tests have
-	// no network). Asked here, while HOME is still yours
-	if _, err := os.Stat(pythonMpris()); err == nil {
-		for k, ask := range map[string][]string{"UV_CACHE_DIR": {"cache", "dir"}, "UV_PYTHON_INSTALL_DIR": {"python", "dir"}} {
-			if out, err := exec.Command("uv", ask...).Output(); err == nil && os.Getenv(k) == "" {
-				os.Setenv(k, strings.TrimSpace(string(out)))
-			}
-		}
-	}
 	contract.Main(m, contract.Programs{"cast-service": castStub})
-}
-
-// pythonMpris is the Python media keys, while they're there.
-func pythonMpris() string { return filepath.Join(repoRoot(), ".local/share/beam/mpris.py") }
-
-func repoRoot() string {
-	dir, _ := os.Getwd()
-	for d := dir; d != filepath.Dir(d); d = filepath.Dir(d) {
-		if _, err := os.Stat(filepath.Join(d, "core", "go.mod")); err == nil {
-			return d
-		}
-	}
-	return dir
 }
 
 const (
@@ -96,6 +74,7 @@ type desk struct {
 	caster string // the caster stand-in's state file
 	// extraConfig is a line for the config, after the TV's
 	extraConfig string
+	expands     bool              // the config's BEAM_TV is $PICK, set in the config, after another TV
 	casterProc  *contract.Process // the caster's stand-in, once it's started
 }
 
@@ -107,11 +86,15 @@ type settings struct {
 	app     string // in front on the TV at the start
 	speaker bool   // a speaker is linked to the TV
 	raise   bool   // omarchy-shell is there (CanRaise)
+	another bool   // the TV beam picks is another, a DLNA one: the TV is only living by name
+	expands bool   // the config picks the TV through a variable of its own, after another TV
 }
 
 func dlnaTV(s *settings)      { s.kind = "dlna" }
 func withSpeaker(s *settings) { s.speaker = true }
 func withRaise(s *settings)   { s.raise = true }
+func anotherTV(s *settings)   { s.another = true }
+func expanding(s *settings)   { s.expands = true }
 func showing(app string) option {
 	return func(s *settings) { s.app = app }
 }
@@ -139,18 +122,19 @@ func newDesk(t *testing.T, opts ...option) *desk {
 	d.conn = c
 
 	// beam's own tools, as an install has them beside beam: cast, and beam-core for the
-	// bash beam a Python tool runs by its whole path
-	must(t, os.Symlink(contract.Repo(".local/bin/cast"), h.Path("install/bin/cast")))
+	// bash beam the media keys run by its whole path (beam tv)
+	d.installCast()
 	d.Home = d.With("BEAM_CORE_BIN=" + h.Path("install/bin/beam-core"))
-	if _, err := os.Stat(pythonMpris()); err == nil {
-		d.pythonTools()
-	}
 
 	speaker := ""
 	if s.speaker {
 		// It's never asked: beam mpris only needs to know it's there
 		speaker = " speaker=den"
 		d.extraConfig = `BEAM_SPEAKER_den="heos 127.0.0.1 port=9"`
+	}
+	d.expands = s.expands
+	if s.another {
+		d.extraConfig += "\nBEAM_TV=other\nBEAM_TV_other=\"dlna 127.0.0.2\""
 	}
 	switch s.kind {
 	case "androidtv":
@@ -164,34 +148,22 @@ func newDesk(t *testing.T, opts ...option) *desk {
 	return d
 }
 
-// pythonTools puts uv on the PATH, with its cache (filled outside the run: no test has a
-// network), for the Python media keys.
-func (d *desk) pythonTools() {
-	uv, err := exec.LookPath("uv")
-	contract.Need(d.t, err == nil, "the Python media keys need uv")
-	contract.Need(d.t, os.Getenv("UV_CACHE_DIR") != "", "uv's cache wasn't found")
-	d.Stub("uv", "exec '"+uv+`' "$@"`)
-	env := []string{"UV_CACHE_DIR=" + os.Getenv("UV_CACHE_DIR"), "UV_OFFLINE=1", "UV_NO_PROGRESS=1"}
-	if dir := os.Getenv("UV_PYTHON_INSTALL_DIR"); dir != "" {
-		env = append(env, "UV_PYTHON_INSTALL_DIR="+dir)
+// installCast puts the repo's cast beside beam, as an install has it. Its first line is
+// #!/usr/bin/env python3; where there's no /usr/bin/env (a Nix build's sandbox) it names the
+// python3 on the PATH instead, as the harness does for beam's bash. (Its share/beam is the
+// install's, beside it, either way.)
+func (d *desk) installCast() {
+	cast := contract.Repo(".local/bin/cast")
+	if _, err := os.Stat("/usr/bin/env"); err == nil {
+		must(d.t, os.Symlink(cast, d.Path("install/bin/cast")))
+		return
 	}
-	d.Home = d.With(env...)
-
-	// mpris.py runs the cast beside its real file: a copy of it in the install's share/beam (the
-	// rest linked) has it run the install's cast, as the Go beam does, which a test can stand in for
-	share := d.Path("install/share/beam")
-	must(d.t, os.Remove(share))
-	must(d.t, os.Mkdir(share, 0o755))
-	entries, err := os.ReadDir(filepath.Dir(pythonMpris()))
+	python, err := exec.LookPath("python3")
 	must(d.t, err)
-	for _, e := range entries {
-		if e.Name() != "mpris.py" {
-			must(d.t, os.Symlink(filepath.Join(filepath.Dir(pythonMpris()), e.Name()), filepath.Join(share, e.Name())))
-		}
-	}
-	text, err := os.ReadFile(pythonMpris())
+	text, err := os.ReadFile(cast)
 	must(d.t, err)
-	must(d.t, os.WriteFile(filepath.Join(share, "mpris.py"), text, 0o755))
+	_, rest, _ := strings.Cut(string(text), "\n")
+	d.File("install/bin/cast", "#!"+python+"\n"+rest, 0o755)
 }
 
 // stubCast puts a stand-in for cast beside beam, which keeps what it was run with (castRuns).
@@ -234,7 +206,11 @@ func (d *desk) androidTV(app, extra string) *contract.Sim {
 	must(d.t, os.MkdirAll(d.Path("config/beam/keys"), 0o700))
 	d.File("config/beam/keys/androidtv-cert.pem", string(certPEM), 0o600)
 	d.File("config/beam/keys/androidtv-key.pem", string(keyPEM), 0o600)
-	d.Config("BEAM_TV="+tvName, fmt.Sprintf(`BEAM_TV_%s="androidtv %s api_port=%d pair_port=%d mac=%s%s"`,
+	first, pick := "", "BEAM_TV="+tvName
+	if d.expands { // read without the shell, BEAM_TV is empty: the first TV, the other one
+		first, pick = "BEAM_TV_other=\"dlna 127.0.0.2\"\nPICK="+tvName, "BEAM_TV=$PICK"
+	}
+	d.Config(first, pick, fmt.Sprintf(`BEAM_TV_%s="androidtv %s api_port=%d pair_port=%d mac=%s%s"`,
 		tvName, host, s.APIPort(), s.PairPort(), atvremote.DefaultMAC, extra), d.extraConfig)
 	return sim
 }
@@ -244,7 +220,24 @@ func (d *desk) androidTV(app, extra string) *contract.Sim {
 // start runs beam mpris, and waits until it's on the bus (holds its lock).
 func (d *desk) start() *contract.Process {
 	d.t.Helper()
-	p := d.Start("mpris")
+	return d.startAs("mpris")
+}
+
+// startAs is start, with these words for beam ("-t", "living", "mpris").
+func (d *desk) startAs(words ...string) *contract.Process {
+	d.t.Helper()
+	p := d.Start(words...)
+	// At the end it's stopped as a session stops it, so that it ends what it runs (each in a
+	// session of its own, which the harness's kill of its group doesn't reach). Before that kill:
+	// cleanups run last first
+	d.t.Cleanup(func() {
+		if !p.Ended() {
+			p.Signal(syscall.SIGTERM)
+			for end := time.Now().Add(10 * time.Second); !p.Ended() && time.Now().Before(end); {
+				time.Sleep(10 * time.Millisecond)
+			}
+		}
+	})
 	d.Until("beam mpris to be on the bus", func() bool { return d.owner(bridgeName) != "" || p.Ended() })
 	if d.owner(bridgeName) == "" {
 		d.t.Fatalf("beam mpris ended: exit %d, stdout %q, stderr %q", p.Wait().Code, p.Out(), p.Err())

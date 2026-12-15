@@ -86,7 +86,7 @@ enum Shell {
                 child.wait { _ in done.leave() }
 
                 // Not just the process we started: `beam` is a bash script, and
-                // what it runs (beam-core, or a Python tool via uv) holds our pipes open, so
+                // what it runs (beam-core, or a Python tool such as cast) holds our pipes open, so
                 // they would never reach their end.
                 let killer = DispatchWorkItem {
                     // Claim before signalling: a command that exits 0 on SIGTERM
@@ -368,11 +368,17 @@ final class LineProcess {
     private var run = 0
     private var input: FileHandle?
     private var buffer = Data()
+    private var errBuffer = Data()
     private let onLine: (String) -> Void
+    private let onErrLine: ((String) -> Void)?
     private let onExit: (Int32, String) -> Void
 
-    init(onLine: @escaping (String) -> Void, onExit: @escaping (Int32, String) -> Void = { _, _ in }) {
+    /// onErrLine, when given, hears each line on stderr as it comes (a pipe that says why a
+    /// command failed and goes on); onExit still gets the last one.
+    init(onLine: @escaping (String) -> Void, onErrLine: ((String) -> Void)? = nil,
+         onExit: @escaping (Int32, String) -> Void = { _, _ in }) {
         self.onLine = onLine
+        self.onErrLine = onErrLine
         self.onExit = onExit
     }
 
@@ -411,7 +417,15 @@ final class LineProcess {
                 self.take(chunk)
             }
         }, eof: { ended.leave() })
-        err.stream({ lastErr.append($0) }, eof: { ended.leave() })
+        let errLines = onErrLine != nil
+        err.stream({ [weak self] chunk in
+            lastErr.append(chunk)
+            guard errLines else { return }
+            DispatchQueue.main.async {
+                guard let self, self.run == run else { return }
+                self.takeErr(chunk)
+            }
+        }, eof: { ended.leave() })
         child.wait { _ in ended.leave() }
         ended.notify(queue: .main) { [weak self] in
             // The pipes are ours until both have ended.
@@ -427,6 +441,15 @@ final class LineProcess {
             let line = String(decoding: buffer[buffer.startIndex..<nl], as: UTF8.self)
             buffer.removeSubrange(buffer.startIndex...nl)
             if !line.isEmpty { onLine(line) }
+        }
+    }
+
+    private func takeErr(_ chunk: Data) {
+        errBuffer.append(chunk)
+        while let nl = errBuffer.firstIndex(of: 0x0A) {
+            let line = String(decoding: errBuffer[errBuffer.startIndex..<nl], as: UTF8.self)
+            errBuffer.removeSubrange(errBuffer.startIndex...nl)
+            if !line.isEmpty { onErrLine?(line) }
         }
     }
 
@@ -447,6 +470,7 @@ final class LineProcess {
         end()
         child = nil
         buffer.removeAll()
+        errBuffer.removeAll()
     }
 
     /// Ends it, and what it started, and the owner hears about it from onExit.
@@ -459,6 +483,15 @@ final class LineProcess {
     }
 
     deinit { stop() }
+}
+
+/// Why, in a pipe's "<tool> pipe: <command>: <why>" line (a command the TV refused, said on
+/// stderr as the pipe goes on); nil for any other line.
+func pipeRefusal(_ line: String) -> String? {
+    let parts = line.components(separatedBy: ": ")
+    guard parts.count >= 3, parts[0].hasSuffix(" pipe"), !parts[0].dropLast(5).contains(" "),
+          !parts[1].contains(" ") else { return nil }
+    return parts[2...].joined(separator: ": ")
 }
 
 /// JSON helpers: the commands print JSON, and a field may be missing or null.

@@ -90,6 +90,17 @@ func Main(m *testing.M, programs Programs) {
 	os.Exit(code)
 }
 
+// shortTemp is where the run's folder goes: the system's temporary folder, or /tmp when that
+// is long (macOS's: /var/folders/xx/<30 characters>/T), as a Unix socket's path in a home
+// has a limit (104 bytes on macOS) and beam makes some (beam peek's mpv) in TMPDIR.
+func shortTemp() string {
+	dir := os.TempDir()
+	if len(dir) > 20 && syscall.Access("/tmp", 2 /* W_OK */) == nil {
+		return "/tmp"
+	}
+	return dir
+}
+
 func setUp(programs Programs) (err error) {
 	if impl := os.Getenv("BEAM_IMPL"); impl != "" && impl != "go" && impl != "python" {
 		return fmt.Errorf("BEAM_IMPL must be go or python, not %q", impl)
@@ -104,7 +115,7 @@ func setUp(programs Programs) (err error) {
 	if run.repo, err = findRepo(); err != nil {
 		return err
 	}
-	if run.root, err = os.MkdirTemp("", "beam-contract-"); err != nil {
+	if run.root, err = os.MkdirTemp(shortTemp(), "beam-contract-"); err != nil {
 		return err
 	}
 	if run.root, err = filepath.EvalSymlinks(run.root); err != nil { // macOS: /var is a link
