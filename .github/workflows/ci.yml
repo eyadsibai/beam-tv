@@ -513,6 +513,12 @@ jobs:
             BEAM_CONTRACT_STRICT=1 BEAM_IMPL=$impl go test -v ./internal/contract/...
           done
 
+      # The caster's own: its doors' look at every address is macOS's only
+      - name: The caster's Go tests
+        if: strategy.job-index == 1
+        working-directory: core
+        run: go test -race ./internal/caster/
+
       - name: macOS app's Shell against real commands
         if: strategy.job-index == 1
         run: macos/test-shell.sh
