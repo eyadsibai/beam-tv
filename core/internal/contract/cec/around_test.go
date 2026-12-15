@@ -81,14 +81,19 @@ func TestSpeakerLinked_Keys(t *testing.T) {
 	h.wantSent(keyed("01")...)
 }
 
-func TestBashsOwn_AScene(t *testing.T) {
+// A scene: the bash beam's, which ran each line's TV half; the Go beam's, whose lines are
+// runs of beam-core of their own (each its own Go run, not the bash beam's half)
+func TestAScene(t *testing.T) {
 	h := newTV(t, "auto")
 	must(t, os.Mkdir(h.Path("config/beam/scenes"), 0o700))
 	h.File("config/beam/scenes/evening", "on\nkey up\nadapters\ntv app x\n", 0o600)
 	h.Beam("evening").Want(2, "> beam on\n"+turnedOn+"> beam key up\n> beam adapters\n"+usb+"> beam tv app x\n",
 		"beam: the desk (cec) can't open apps\n")
 	want := []string{"tv on", "tv key up", "beam adapters", "tv app x"}
-	if runs := h.CoreRuns(); len(runs) < 4 || !slices.Equal(runs[len(runs)-4:], want) {
+	if contract.InGo() {
+		want = []string{"beam evening"}
+	}
+	if runs := h.CoreRuns(); len(runs) < len(want) || !slices.Equal(runs[len(runs)-len(want):], want) {
 		t.Errorf("beam-core ran as %q, want %q last", runs, want)
 	}
 }
