@@ -238,11 +238,11 @@ func (h *home) checked(args []string, run func() *contract.Result) *contract.Res
 	return r
 }
 
-// coreRuns is what beam-core has been run with (Home.CoreRuns), but the sleep timers and the
-// speaker, which the bash beam's status asks beam-core for besides the TV's half.
+// coreRuns is what beam-core has been run with (Home.CoreRuns), but the sleep timers and, in
+// bash, the speaker, which the bash beam's status asks beam-core for besides the TV's half.
 func (h *home) coreRuns() []string {
 	return slices.DeleteFunc(h.CoreRuns(), func(s string) bool {
-		return strings.HasPrefix(s, "beam --sleep-timer status") || strings.HasPrefix(s, "speaker ")
+		return strings.HasPrefix(s, "beam --sleep-timer status") || h.bash && strings.HasPrefix(s, "speaker ")
 	})
 }
 
