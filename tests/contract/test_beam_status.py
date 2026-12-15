@@ -140,6 +140,25 @@ class Sleep(LGTestCase):
         for word in (self.tv.host, *private):
             self.assertNotIn(word, line)
 
+    def waiter(self):
+        """The beam that waits, without systemd, to turn the TV off."""
+        try:
+            return json.loads((self.home.root / "run" / "beam-sleep" / "living.json").read_text())["pid"]
+        except FileNotFoundError:   # it has fired already, on a slow machine
+            return None
+
+    def ended(self, pid):
+        if pid is None:
+            return True
+        try:
+            os.kill(pid, 0)
+        except (ProcessLookupError, PermissionError):   # gone; or the pid is another user's process now
+            return True
+        try:   # ended, not yet reaped (Linux; there's no /proc on macOS, whose launchd reaps it at once)
+            return pathlib.Path(f"/proc/{pid}/stat").read_text().rsplit(") ", 1)[1][0] == "Z"
+        except FileNotFoundError:
+            return pathlib.Path("/proc/self").exists()   # Linux: reaped meanwhile; macOS: it runs
+
     def sleeping(self, tv="living"):
         got = json.loads(self.home.beam("-t", "living", "status", "--json").stdout)
         return next((t["sleep_at"], t["sleep_in"]) for t in got["tvs"] if t["id"] == tv)
@@ -333,14 +352,20 @@ class Sleep(LGTestCase):
         self.assertGreater(self.sleeping()[1], 3500)
         self.ok("tv", "off", "--cancel", out="cancelled living's sleep timer\n")
         self.ok("tv", "off", "--in", "2s", out=re.compile("^living turns off in 2 s,"))
+        waiter = self.waiter()
         self.lg.wait_for(self.off, timeout=30, what="the TV to turn off")
+        # it still writes in the home (the log, its lock) for a moment after the TV is off
+        self.lg.wait_for(lambda: self.ended(waiter), timeout=30, what="the sleep timer's beam to end")
         self.assertEqual(self.sleeping(), (None, None))
 
     def test_without_systemd_and_beam_no_core_in_the_config(self):
         self.home.stub("systemd-run", "exit 1")
         self.config(OTHERS + "BEAM_NO_CORE=1\n")
         self.ok("tv", "off", "--in", "2s", out=re.compile("^living turns off in 2 s,"))
+        waiter = self.waiter()
         self.lg.wait_for(self.off, timeout=30, what="the TV to turn off")
+        # it still writes in the home (the log, its lock) for a moment after the TV is off
+        self.lg.wait_for(lambda: self.ended(waiter), timeout=30, what="the sleep timer's beam to end")
 
 
 class SleepInAScene(LGTestCase):
