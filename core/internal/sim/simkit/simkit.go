@@ -126,6 +126,21 @@ func JSON(v any) string {
 	return py.Dumps(v, true)
 }
 
+// Changes is what a simulator's Set takes, as /_sim/set would read it: an error, not a panic,
+// for a value with no JSON form (NaN, a channel, a function) or more nesting than py.Load
+// takes.
+func Changes(changes map[string]any) (*py.Object, error) {
+	b, err := json.Marshal(changes)
+	if err != nil {
+		return nil, err
+	}
+	v, err := py.Load(b)
+	if err != nil {
+		return nil, err
+	}
+	return py.AsObject(v), nil
+}
+
 // DecodeBase64 is base64.b64decode(s): what isn't in the alphabet is skipped, and so is
 // padding with more after it. Missing padding is an error.
 func DecodeBase64(s string) ([]byte, bool) {
