@@ -872,8 +872,10 @@ func (p *player) line(s Step) {
 		line, err := c.br.ReadString('\n')
 		if line != "" {
 			p.learn(line)
-			if text := p.name(line); len(text) > 1500 || !utf8.ValidString(text) {
+			if text := p.name(line); !utf8.ValidString(text) { // not text: its bytes
 				p.say("(%d bytes, SHA-256 %x)", len(line), sha256.Sum256([]byte(line)))
+			} else if len(text) > 1500 { // named, as what changes from run to run is
+				p.say("(%d bytes, SHA-256 %x)", len(text), sha256.Sum256([]byte(text)))
 			} else {
 				p.say("%s", strconv.Quote(text))
 			}
