@@ -843,7 +843,7 @@ class HandedBack(BeamTestCase):
     hands_back = True
 
     def test_another_kind_of_tv(self):
-        # (Samsung's and Android TV's are Go's now: core/internal/contract/samsung and test_beam_androidtv.py)
+        # (Samsung's and Android TV's are Go's now: core/internal/contract/samsung and androidtv)
         self.home.tvs(("living", f"lg {self.sim.host}"), ("box", "dlna 127.0.0.9"))
         for args in (("-t", "box", "status"), ("box", "vol", "5"), ("-t", "box", "on"), ("box", "off")):
             with self.subTest(args=args):

@@ -1,7 +1,7 @@
 """An Android TV in the parts of Beam that aren't beam-core's: its line in the config (the
 fields tvcommon sets and removes), and what beam status --json says plays. The TV's own
 commands are the Go beam's: core/internal/drivers/androidtv, and
-tests/contract/test_beam_androidtv.py."""
+core/internal/contract/androidtv."""
 
 import json
 import os

@@ -6,7 +6,7 @@
 //
 // Beam ran a Python tool, androidtv, for these once. It's gone (#100, part 5), and what it
 // said is kept here byte for byte, but for the commands its hints name, which are beam's now,
-// and the places the Go driver differs on purpose (differences_test.go, leaks_test.go).
+// and the places the Go driver differs on purpose (differences_test.go).
 // Messages carrying a library's or the OS's words are pinned by their shape.
 //
 // The bash beam has beam-core do the TV's part (beam-core tv), and says and does the same:
