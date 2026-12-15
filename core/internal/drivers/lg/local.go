@@ -66,15 +66,28 @@ func devmodeReset() string { return devmodeURL() + "/secure/ResetDevModeSession.
 // devmodeFile is where this TV's Developer Mode token is kept (keys/<tv>.lg-devmode-token).
 func (c tvConf) devmodeFile() string { return pair.Path("lg", c.name, "devmode-token") }
 
-func (c tvConf) loadDevmodeToken() string {
+func (c tvConf) loadDevmodeToken() (string, error) {
 	if tok := py.Strip(os.Getenv("LGTV_DEVMODE_TOKEN")); tok != "" {
-		return tok
+		if !tokenRe.MatchString(tok) {
+			return "", errors.New("LGTV_DEVMODE_TOKEN doesn't look like an LG Developer Mode sessionToken")
+		}
+		return tok, nil
 	}
 	data, err := os.ReadFile(c.devmodeFile())
 	if err != nil {
-		return ""
+		if errors.Is(err, os.ErrNotExist) {
+			return "", nil
+		}
+		return "", errors.New(oserr(err, c.devmodeFile()))
 	}
-	return py.Strip(string(data))
+	tok := py.Strip(string(data))
+	if tok == "" {
+		return "", nil
+	}
+	if !tokenRe.MatchString(tok) {
+		return "", fmt.Errorf("%s doesn't look like an LG Developer Mode sessionToken", c.devmodeFile())
+	}
+	return tok, nil
 }
 
 var tokenRe = regexp.MustCompile(`^[A-Za-z0-9_-]{8,}$`)
@@ -317,7 +330,10 @@ func (d *Driver) DevMode(ctx context.Context, args []string, out io.Writer) erro
 	if sub != "renew" && sub != "status" {
 		return errors.New("usage: beam tv devmode [renew [--quiet] | status | fetch | set <token> | gui]")
 	}
-	tok := c.loadDevmodeToken()
+	tok, err := c.loadDevmodeToken()
+	if err != nil {
+		return err
+	}
 	if tok == "" {
 		if quiet {
 			return nil

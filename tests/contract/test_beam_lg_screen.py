@@ -377,7 +377,7 @@ class DevMode(BeamTestCase):
         # LG's server saying the token back in its refusal: not in the journal, in any spelling
         self.sim.set(devmode_token=self.TOKEN, devmode_echo=True)
         self.addCleanup(self.sim.set, devmode_echo=False)
-        for tok, asked in (("otherToken123", b"sessionToken=..."), ("other Tok+en/1&2", b"sessionToken=...")):
+        for tok, asked in (("otherToken123", b"sessionToken=..."), ("other_Tok-en123", b"sessionToken=...")):
             with self.subTest(tok=tok):
                 self.fails("devmode", "status", env={**self.url, "LGTV_DEVMODE_TOKEN": tok},
                            err=b"lgtv: LG refused the Developer Mode token (Invalid session token ... (" + asked + b"))\n")
@@ -422,6 +422,15 @@ class DevMode(BeamTestCase):
         for tok in ("short", "has space in it", "semi;colon;s"):
             with self.subTest(tok=tok):
                 self.fails("devmode", "set", tok, err=b"lgtv: that doesn't look like an LG Developer Mode sessionToken\n")
+        for tok in ("short", "other Tok+en/1&2", r"bad\tok/123", "toké123456"):
+            with self.subTest(env_tok=tok):
+                self.fails("devmode", "status", env={**self.url, "LGTV_DEVMODE_TOKEN": tok},
+                           err=b"lgtv: LGTV_DEVMODE_TOKEN doesn't look like an LG Developer Mode sessionToken\n")
+        self.token_file().parent.mkdir(parents=True, exist_ok=True)
+        self.token_file().write_text("bad\\tok/123\n")
+        self.fails("devmode", "status", env=self.url,
+                   err=f"lgtv: {self.token_file()} doesn't look like an LG Developer Mode sessionToken\n".encode())
+        self.token_file().unlink()
         self.fails("devmode", "set", err=b"lgtv: usage: beam tv devmode set <sessionToken>\n")
         self.fails("devmode", "frob",
                    err=b"lgtv: usage: beam tv devmode [renew [--quiet] | status | fetch | set <token> | gui]\n")

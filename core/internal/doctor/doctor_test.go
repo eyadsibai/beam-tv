@@ -479,10 +479,14 @@ func TestDevMode(t *testing.T) {
 		ok     bool
 		status Status
 		detail string
+		fix    string
 	}{
-		{"Developer Mode session: 31:12:00 remaining\n", true, OK, "Developer Mode session: 31:12:00 remaining"},
-		{"a warning\nlgtv: LG refused the Developer Mode token (expired)\n", false, Fail, "lgtv: LG refused the Developer Mode token (expired)"},
-		{"", false, Warn, "couldn't check the session with LG (no answer)"}, // it took too long
+		{"Developer Mode session: 31:12:00 remaining\n", true, OK, "Developer Mode session: 31:12:00 remaining", ""},
+		{"a warning\nlgtv: LG refused the Developer Mode token (expired)\n", false, Fail, "lgtv: LG refused the Developer Mode token (expired)",
+			"turn Developer Mode on again on the TV, reinstall Moonlight, then: beam -t tv devmode fetch"},
+		{"lgtv: /keys/tv.lg-devmode-token doesn't look like an LG Developer Mode sessionToken\n", false, Fail,
+			"lgtv: /keys/tv.lg-devmode-token doesn't look like an LG Developer Mode sessionToken", "beam -t tv devmode fetch"},
+		{"", false, Warn, "couldn't check the session with LG (no answer)", "try again later: beam doctor"}, // it took too long
 	} {
 		l.DevMode = func(ctx context.Context, tv *config.Dict) (string, bool) {
 			if at, ok := ctx.Deadline(); !ok || time.Until(at) > lgLimit || tv.Value("name") != "tv" {
@@ -490,7 +494,7 @@ func TestDevMode(t *testing.T) {
 			}
 			return c.said, c.ok
 		}
-		if got := l.check("screen", title); got.Status != c.status || got.Detail != c.detail {
+		if got := l.check("screen", title); got.Status != c.status || got.Detail != c.detail || got.Fix != c.fix {
 			t.Errorf("%q: %+v", c.said, got)
 		}
 	}

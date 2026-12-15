@@ -254,6 +254,9 @@ func DevMode(ctx context.Context, tv *config.Dict, ask func(context.Context, *co
 	case strings.Contains(said, "LG refused"): // it answered, and turned the token down: the session is gone
 		c.Status, c.Detail = Fail, last
 		c.Fix = "turn Developer Mode on again on the TV, reinstall Moonlight, then: beam -t " + name + " devmode fetch"
+	case strings.Contains(said, "doesn't look like an LG Developer Mode sessionToken"):
+		c.Status, c.Detail = Fail, last
+		c.Fix = "beam -t " + name + " devmode fetch"
 	default: // it couldn't be asked, which says nothing about the session
 		if last == "" {
 			last = "no answer"

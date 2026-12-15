@@ -97,9 +97,9 @@ class DoctorCase(BeamTestCase):
             self.home.stub(tool, "exit 99")
         self.home.keys.mkdir(mode=0o700)
 
-    def key(self, name, mode=0o600):
+    def key(self, name, mode=0o600, text="k\n"):
         f = self.home.keys / name
-        f.write_text("k\n")
+        f.write_text(text)
         f.chmod(mode)
 
     def scene(self, name):
@@ -465,7 +465,7 @@ class Screen(DoctorCase):
             self.said(self.doctor(), "screen", title, WARN, "no Developer Mode token saved, so Beam can't renew the session "
                       "automatically; when it runs out, the TV removes Moonlight", "beam -t tv devmode fetch")
             self.assertEqual(lg.asked, [])
-            self.key("tv.lg-devmode-token")
+            self.key("tv.lg-devmode-token", text="validToken123\n")
             self.said(self.doctor(), "screen", title, OK, "Developer Mode session: 31:12:00 remaining")
             self.assertEqual(len(lg.asked), 1)
             self.assertIn("/secure/CheckDevModeSession.dev?", lg.asked[0])   # never the one that renews
@@ -480,6 +480,12 @@ class Screen(DoctorCase):
         c = self.doctor()[("screen", title)]
         self.assertEqual((c["status"], c["fix"]), (WARN, "try again later: beam doctor"))
         self.assertRegex(c["detail"], r"^couldn't check the session with LG \(lgtv: couldn't reach developer\.lge\.com \(.*\)\)$")
+        with self.lg({"result": "success", "errorMsg": "8:00:00"}) as lg:
+            self.key("tv.lg-devmode-token", text="short\n")
+            self.said(self.doctor(), "screen", title, FAIL,
+                      f"lgtv: {self.home.keys / 'tv.lg-devmode-token'} doesn't look like an LG Developer Mode sessionToken",
+                      "beam -t tv devmode fetch")
+            self.assertEqual(lg.asked, [])
 
 
 class Log(DoctorCase):

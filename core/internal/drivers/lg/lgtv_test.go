@@ -2,6 +2,7 @@ package lg
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net"
 	"net/http"
@@ -11,9 +12,11 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/wol"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/youtube"
 )
@@ -255,6 +258,107 @@ func TestDevmodeErrorsKeepTheTokenOut(t *testing.T) {
 		}
 		if c.want != "" && err.Error() != c.want {
 			t.Errorf("%s: %q, want %q", c.base, err, c.want)
+		}
+	}
+}
+
+// A Developer Mode token from LGTV_DEVMODE_TOKEN or a hand-edited file is checked with
+// tokenRe before any call to LG's server, and never echoed in the error.
+func TestDevmodeTokenValidatedFromEnvAndFile(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, "config"))
+	t.Setenv("XDG_STATE_HOME", filepath.Join(home, "state"))
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		json.NewEncoder(w).Encode(map[string]any{"result": "success", "errorMsg": "512:00:00"})
+	}))
+	defer srv.Close()
+	t.Setenv("LGTV_DEVMODE_URL", srv.URL)
+
+	d := &Driver{conf: tvConf{name: "living", host: "127.0.0.1"}}
+	file := d.conf.devmodeFile()
+	if err := config.WritePrivate(file, []byte("goodToken123\n")); err != nil {
+		t.Fatal(err)
+	}
+	bad := []string{"short", `bad\tok/123`, "tok\u00e9123456", "other Tok+en/1&2"}
+
+	// Bad LGTV_DEVMODE_TOKEN: refused without falling back to the file, even with --quiet
+	for _, tok := range bad {
+		t.Setenv("LGTV_DEVMODE_TOKEN", tok)
+		for _, args := range [][]string{{"status"}, {"renew", "--quiet"}} {
+			var out strings.Builder
+			err := d.DevMode(context.Background(), args, &out)
+			if err == nil {
+				t.Errorf("env %q %v: nil error", tok, args)
+				continue
+			}
+			if err.Error() != "LGTV_DEVMODE_TOKEN doesn't look like an LG Developer Mode sessionToken" {
+				t.Errorf("env %q %v: %v", tok, args, err)
+			}
+			if strings.Contains(err.Error(), tok) {
+				t.Errorf("env %q echoed in %q", tok, err)
+			}
+		}
+	}
+	if n := hits.Load(); n != 0 {
+		t.Fatalf("bad env token hit server %d times", n)
+	}
+
+	// Bad token in the saved file: refused, names the file, never echoes the token
+	t.Setenv("LGTV_DEVMODE_TOKEN", "")
+	wantFileErr := file + " doesn't look like an LG Developer Mode sessionToken"
+	for _, tok := range bad {
+		if err := os.WriteFile(file, []byte(tok+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		for _, args := range [][]string{{"status"}, {"renew", "--quiet"}} {
+			var out strings.Builder
+			err := d.DevMode(context.Background(), args, &out)
+			if err == nil {
+				t.Errorf("file %q %v: nil error", tok, args)
+				continue
+			}
+			if err.Error() != wantFileErr {
+				t.Errorf("file %q %v: %v", tok, args, err)
+			}
+			if strings.Contains(err.Error(), tok) {
+				t.Errorf("file %q echoed in %q", tok, err)
+			}
+		}
+	}
+	if n := hits.Load(); n != 0 {
+		t.Fatalf("bad file token hit server %d times", n)
+	}
+
+	// Valid token in file works; whitespace-only file counts as no token (--quiet succeeds)
+	if err := os.WriteFile(file, []byte("  good_Token-123  \n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var out strings.Builder
+	if err := d.DevMode(context.Background(), []string{"status"}, &out); err != nil || out.String() != "Developer Mode session: 512:00:00 remaining\n" {
+		t.Errorf("valid file: %v %q", err, out.String())
+	}
+	if err := os.WriteFile(file, []byte("  \n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	if err := d.DevMode(context.Background(), []string{"renew", "--quiet"}, &out); err != nil || out.Len() != 0 {
+		t.Errorf("empty file --quiet: %v %q", err, out.String())
+	}
+
+	// Unreadable token file surfaces its read error instead of pretending no token is saved
+	if err := os.Remove(file); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(file, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"status"}, {"renew", "--quiet"}} {
+		out.Reset()
+		if err := d.DevMode(context.Background(), args, &out); err == nil || !strings.Contains(err.Error(), file) {
+			t.Errorf("directory at token path %v: %v", args, err)
 		}
 	}
 }
