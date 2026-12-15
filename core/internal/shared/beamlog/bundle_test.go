@@ -34,6 +34,8 @@ func TestBundleLines(t *testing.T) {
 		{"living living_room livings arc", "tv1 tv2 livings speaker1"},
 		{"receiver RECEIVER big-receiver xreceiver localhost", "tvhost1 tvhost1 tvhost2 xreceiver localhost"},
 		{"192.0.2.9,192.0.2.9:80 192.0.2.8", "ip1,ip1:80 ip2"},
+		// a LAN's own: what the contract suite can't log (its seal takes loopback only)
+		{"192.168.1.20 10.0.0.5 172.16.4.2 100.64.0.1", "ip1 ip2 ip3 ip4"},
 		{"1.2.3.4.5 v1.2.3.4 1.2.3.4567", "1.2.3.4.5 v1.2.3.4 1.2.3.4567"},
 		{"fe80::1 FE80::1 1:2:3:4 :: ::1", "ipv6-1 ipv6-1 ipv6-2 :: ipv6-3"},
 		{"12:30:45 12:30 1:2:3", "12:30:45 12:30 1:2:3"},
@@ -50,8 +52,11 @@ func TestBundleLines(t *testing.T) {
 			t.Errorf("%q\n got %q\nwant %q", c.in, got, head+c.want)
 		}
 	}
-	if got := bundled(head+"192.0.2.9 and fe80::1", true)[0]; got != head+"192.0.2.9 and ipv6-1" {
-		t.Errorf("--keep-ips: %q", got)
+	for in, want := range map[string]string{"192.0.2.9 and fe80::1": "192.0.2.9 and ipv6-1",
+		"192.168.1.20 and fe80::1c2b%en0": "192.168.1.20 and ipv6-1"} {
+		if got := bundled(head+in, true)[0]; got != head+want {
+			t.Errorf("--keep-ips: %q, want %q", got, head+want)
+		}
 	}
 	// A web request's path is the web's own words; anywhere else it's a file
 	for part, want := range map[string]string{"web": "GET /api/key 200 in a file", "cast": "GET a file 200 in a file"} {
