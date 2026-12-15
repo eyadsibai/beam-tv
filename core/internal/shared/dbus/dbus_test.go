@@ -3,6 +3,7 @@ package dbus
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"errors"
 	"os"
 	"path/filepath"
@@ -312,5 +313,60 @@ func TestBus_Gone(t *testing.T) {
 		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("the connection didn't end with the bus")
+	}
+}
+
+// raw is a little-endian message with these header fields ([]any{code, Variant}) and body,
+// as it is: no field is checked, so a test can send what marshal wouldn't.
+func raw(t *testing.T, typ byte, fields []any, body []byte) []byte {
+	t.Helper()
+	e := &encoder{b: []byte{'l', typ, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0}}
+	if err := e.value("a(yv)", fields); err != nil {
+		t.Fatal(err)
+	}
+	e.align(8)
+	binary.LittleEndian.PutUint32(e.b[4:], uint32(len(body)))
+	return append(e.b, body...)
+}
+
+func field(code byte, sig Signature, v any) []any { return []any{code, Variant{sig, v}} }
+
+// The header's fields are read by their wire types, UNIX_FDS of 0 is no file descriptors, and
+// the padding after the fields is zeros.
+func TestReadMessage_Header(t *testing.T) {
+	reply := func(fs ...[]any) []byte {
+		all := []any{field(fieldReplySerial, "u", uint32(5))}
+		for _, f := range fs {
+			all = append(all, f)
+		}
+		return raw(t, TypeReturn, all, nil)
+	}
+	if m, err := readMessage(bytes.NewReader(reply())); err != nil || m.ReplySerial != 5 {
+		t.Errorf("a reply to 5: %#v, %v", m, err)
+	}
+	if m, err := readMessage(bytes.NewReader(reply(field(fieldUnixFDs, "u", uint32(0))))); err != nil || m.ReplySerial != 5 {
+		t.Errorf("UNIX_FDS 0: %#v, %v", m, err)
+	}
+	for name, b := range map[string][]byte{
+		"REPLY_SERIAL of type h": raw(t, TypeReturn, []any{field(fieldReplySerial, "h", uint32(5))}, nil),
+		"UNIX_FDS 1":             reply(field(fieldUnixFDs, "u", uint32(1))),
+		"UNIX_FDS of type i":     reply(field(fieldUnixFDs, "i", int32(0))),
+	} {
+		if _, err := readMessage(bytes.NewReader(b)); err == nil {
+			t.Errorf("%s was read", name)
+		}
+	}
+
+	// PATH "/ab" is 12 bytes of fields, from 16 to 28; then 4 of padding, to 32
+	b := raw(t, TypeSignal, []any{field(fieldPath, "o", ObjectPath("/ab"))}, nil)
+	if len(b) != 32 {
+		t.Fatalf("% x", b)
+	}
+	if _, err := readMessage(bytes.NewReader(b)); err != nil {
+		t.Fatal(err)
+	}
+	b[29] = 1
+	if _, err := readMessage(bytes.NewReader(b)); err == nil {
+		t.Error("padding that isn't zero, after the header's fields, was read")
 	}
 }

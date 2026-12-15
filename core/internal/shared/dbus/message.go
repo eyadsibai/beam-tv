@@ -140,6 +140,11 @@ func readMessage(r io.Reader) (*Message, error) {
 	if err != nil {
 		return nil, err
 	}
+	for _, pad := range b[d.pos:headLen] {
+		if pad != 0 {
+			return nil, errors.New("dbus: padding that isn't zero, after the header's fields")
+		}
+	}
 	for _, field := range f.([]any) {
 		pair := field.([]any)
 		v := pair[1].(Variant)
@@ -155,6 +160,7 @@ func readMessage(r io.Reader) (*Message, error) {
 			m.ErrorName, ok = v.Value.(string)
 		case fieldReplySerial:
 			m.ReplySerial, ok = v.Value.(uint32)
+			ok = ok && v.Sig == "u" // (an h is a uint32 too)
 		case fieldDestination:
 			m.Destination, ok = v.Value.(string)
 		case fieldSender:
@@ -162,7 +168,11 @@ func readMessage(r io.Reader) (*Message, error) {
 		case fieldSignature:
 			m.Signature, ok = v.Value.(Signature)
 		case fieldUnixFDs:
-			return nil, errors.New("dbus: a message with file descriptors, which weren't asked for")
+			var n uint32
+			n, ok = v.Value.(uint32)
+			if ok = ok && v.Sig == "u"; ok && n > 0 {
+				return nil, errors.New("dbus: a message with file descriptors, which weren't asked for")
+			}
 		}
 		if !ok {
 			return nil, fmt.Errorf("dbus: header field %d of type %q", pair[0], v.Sig)
