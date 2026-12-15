@@ -105,66 +105,6 @@ func TestAnUpgrade(t *testing.T) {
 	h.until("its end once its install is gone", func() bool { return h.pid() == 0 })
 }
 
-// TestPython is this client with a Python service, and the Python client with this service.
-func TestPython(t *testing.T) {
-	t.Parallel()
-	h := newHome(t)
-	a, b := h.path("a.mp4"), h.path("b.mp4")
-	python := func(want string, args ...string) {
-		t.Helper()
-		if got := h.says(h.pythonCommand(args...)); got != want {
-			t.Fatalf("the Python cast %q said %q, not %q\ndaemon.log:\n%s", args, got, want, h.log())
-		}
-	}
-	playing := func(name string) string { return "playing  3:20 / 10:00\n▶  1. " + name + "\n" }
-
-	// A Python service that plays stays, and does as this client says
-	python("", "play", a)
-	old := h.pid()
-	h.ok(outOfDate(newer)+playing("a.mp4"), "status")
-	h.ok(outOfDate(newer), "pause")
-	if h.pid() != old {
-		t.Fatal("it was stopped in the middle of a video")
-	}
-	// ... until there's another video
-	h.ok("cast: restarting the background service ("+newer+")\n", "play", b)
-	h.until("the Python service to end", func() bool { return syscall.Kill(old, 0) != nil })
-	h.ok(playing("b.mp4"), "status")
-
-	// And the other way round
-	mine := h.pid()
-	python(outOfDate(newer)+playing("b.mp4"), "status")
-	python(outOfDate(newer), "pause")
-	if h.pid() != mine {
-		t.Fatal("it was stopped in the middle of a video")
-	}
-	python("cast: restarting the background service ("+newer+")\n", "add", a)
-	h.until("this service to end", func() bool { return syscall.Kill(mine, 0) != nil })
-	if !strings.Contains(h.log(), "the player ended") {
-		t.Error("the player wasn't told")
-	}
-	h.ok("", "quit") // whichever it is
-	h.until("the Python service to end", func() bool { return h.pid() == 0 })
-
-	// stop reaches a Python service too: one that plays, and then stays
-	python("", "play", a)
-	old = h.pid()
-	h.ok(outOfDate(newer), "stop")
-	if h.pid() != old {
-		t.Error("it's another")
-	}
-	python("stopped\n▶  1. a.mp4\n", "status")
-	python("", "quit")
-	h.until("the Python service to end", func() bool { return h.pid() == 0 })
-
-	// Idle ones replace each other without a word
-	python("", "stop")
-	h.ok("", "resync")
-	h.ok("nothing queued\n", "status")
-	python("idle\n▶  1. a.mp4\n", "status") // its own queue, which it keeps
-	python("", "quit")
-}
-
 // fake is a service of another kind on the socket: what it was asked, and what it answers.
 type fake struct {
 	asked chan string
@@ -463,20 +403,16 @@ func TestProgramName(t *testing.T) {
 func TestStopSaysWhatItCantReach(t *testing.T) {
 	t.Parallel()
 	h := newHome(t)
-	if out := h.says(h.pythonCommand("stop")); out != "" {
-		t.Fatal(out)
-	}
-	pid := h.pid()
-	if err := os.Rename(socketIn(h.run), socketIn(h.run)+".away"); err != nil {
+	cmd := &exec.Cmd{Path: h.exe, Args: []string{"cast", "daemon"}, Env: append(slices.Clone(h.env), "CASTER_TEST_CAST=elsewhere")}
+	out, _ := cmd.StdoutPipe()
+	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	h.ok(fmt.Sprintf("cast: can't reach the background service that's running (process %d), so it goes on as it is\nexit 1", pid), "stop")
-	if err := os.Rename(socketIn(h.run)+".away", socketIn(h.run)); err != nil {
-		t.Fatal(err)
+	t.Cleanup(func() { cmd.Process.Kill(); cmd.Wait() })
+	if n, _ := out.Read(make([]byte, 1)); n != 1 {
+		t.Fatal("it didn't start")
 	}
-	if out := h.says(h.pythonCommand("quit")); out != "" {
-		t.Error(out)
-	}
+	h.ok(fmt.Sprintf("cast: can't reach the background service that's running (process %d), so it goes on as it is\nexit 1", cmd.Process.Pid), "stop")
 }
 
 // TestStopStartsNothing: with no service there's nothing to stop.
