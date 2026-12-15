@@ -24,7 +24,9 @@ func TestSceneWords(t *testing.T) {
 		// #260: a # in quotes is the word's; a comment's quotes are the comment's
 		{`cast "a # b.mkv" 'c #d'  # it's`, `cast "a # b.mkv" 'c #d' `, []string{"cast", "a # b.mkv", "c #d"}, ""},
 		{`cast "a \" # b"`, `cast "a \" # b"`, []string{"cast", `a " # b`}, ""},
-		{`cast a\ #b`, `cast a\`, []string{"cast", `a\`}, ""},
+		{`cast a\ #b`, `cast a\`, []string{"cast", `a\`}, ""},                   // no quote: read -r's, the \ is itself
+		{`cast "a" b\ #c`, `cast "a" b\ #c`, []string{"cast", "a", "b #c"}, ""}, // a quote: an escaped space starts no word
+		{`cast a\"b # c`, `cast a\"b`, []string{"cast", `a"b`}, ""},
 		{`cast 'it`, `cast 'it`, nil, "a quote that isn't closed"},
 		{`cast "it # a`, `cast "it # a`, nil, "a quote that isn't closed"},
 		{`cast "it\`, `cast "it\`, nil, `a \ at the end of the line`},

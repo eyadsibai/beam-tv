@@ -83,7 +83,12 @@ func (b *beam) sceneOrUnknown(ctx context.Context, name string, tv *config.Dict)
 	}
 	lines, err := b.readScene(name)
 	if err != nil {
-		return b.die(err.Error())
+		code := b.die(err.Error())
+		var mistake sceneError
+		if errors.As(err, &mistake) { // the log has no paths: which scene's line, by name
+			b.logErr = fmt.Sprintf("line %d of the scene '%s': %v; nothing in the scene ran", mistake.line, mistake.scene, mistake.err)
+		}
+		return code
 	}
 	for _, l := range lines {
 		fmt.Fprintf(b.stdout, "> beam %s\n", l.shown)
@@ -121,13 +126,28 @@ type sceneLine struct {
 	words []string
 }
 
+// sceneError is a mistake in a scene's line, found before anything in the scene ran.
+type sceneError struct {
+	scene, path string
+	line        int
+	err         error
+}
+
+func (e sceneError) Error() string {
+	return fmt.Sprintf("%s:%d: %v; nothing in the scene ran", e.path, e.line, e.err)
+}
+
 // readScene reads the scene name, and the scenes it runs, and says the first mistake in them
-// (with its file and line), so that a scene with one runs nothing (#260). Its lines are name's.
+// (with its file and line), so that a scene with one runs nothing (#260): a scene that runs
+// itself, or scenes that run each other, are one. Its lines are name's.
 func (b *beam) readScene(name string) ([]sceneLine, error) {
 	seen := map[string]bool{}
+	var in []string // the scenes being read, the outermost first
 	var read func(name string) ([]sceneLine, error)
 	read = func(name string) ([]sceneLine, error) {
 		seen[name] = true
+		in = append(in, name)
+		defer func() { in = in[:len(in)-1] }()
 		path := filepath.Join(scenesDir(), name)
 		text, err := os.ReadFile(path)
 		if err != nil {
@@ -146,13 +166,19 @@ func (b *beam) readScene(name string) ([]sceneLine, error) {
 			if err == nil {
 				err = b.sceneMistake(words)
 			}
+			inner := ""
+			if w := b.sceneCommand(words); err == nil && runsScene(w) {
+				inner = w[0]
+				if at := slices.Index(in, inner); at >= 0 {
+					err = errors.New(goesRound(in[at:]))
+				}
+			}
 			if err != nil {
-				return nil, fmt.Errorf("%s:%d: %v; nothing in the scene ran", path, i+1, err)
+				return nil, sceneError{name, path, i + 1, err}
 			}
 			lines = append(lines, sceneLine{i + 1, shown, words})
-			// A scene it runs, once: one that runs itself, or one that runs it, runs on as before
-			if w := pastOptions(words); len(w) > 0 && !isBashCommand(w[0]) && !seen[w[0]] && isScene(w[0]) {
-				if _, err := read(w[0]); err != nil {
+			if inner != "" && !seen[inner] {
+				if _, err := read(inner); err != nil {
 					return nil, err
 				}
 			}
@@ -162,31 +188,59 @@ func (b *beam) readScene(name string) ([]sceneLine, error) {
 	return read(name)
 }
 
-// sceneMistake says what's wrong with a scene's line before anything runs: an option with no
-// name after it, or a first word that's neither a command nor a scene. A TV's name before the
-// command is for beam's command line, and for a line's own run of beam (-t, -s), not a scene's.
-func (b *beam) sceneMistake(words []string) error {
-	own := ownRun(words[0])
-	for len(words) > 0 && ownRun(words[0]) {
-		if !strings.Contains(words[0], "=") {
-			if len(words) < 2 {
-				what := "speaker"
-				if words[0] == "-t" || words[0] == "--tv" {
-					what = "TV"
-				}
-				return fmt.Errorf("%s needs a %s name", words[0], what)
-			}
-			words = words[1:]
+// runsScene says whether a line's command words (sceneCommand) run a scene: one that isn't a
+// command's name, or youtube alone, a scene from before that was a command.
+func runsScene(words []string) bool {
+	return len(words) > 0 && isScene(words[0]) && (!isBashCommand(words[0]) || words[0] == "youtube" && len(words) == 1)
+}
+
+// sceneCommand is a line's words from its command on: past its -t and -s, and past a TV's name
+// before the command on a line of its own run of beam (-t kitchen box inner: inner, for box).
+func (b *beam) sceneCommand(words []string) []string {
+	own := len(words) > 0 && ownRun(words[0])
+	words = pastOptions(words)
+	if own && len(words) > 1 && !isBashCommand(words[0]) && !isScene(words[0]) && b.settings != nil {
+		if _, ok := config.TVNamed(words[0], b.settings); ok {
+			return words[1:]
 		}
-		words = words[1:]
 	}
+	return words
+}
+
+// sceneMistake says what's wrong with a scene's line before anything runs: an option with no
+// name after it, or with one that isn't there, or a command that's neither a command nor a
+// scene. A TV's name before the command is for beam's command line, and for a line's own run
+// of beam (-t, -s), not a scene's.
+func (b *beam) sceneMistake(words []string) error {
+	for opts := words; len(opts) > 0 && ownRun(opts[0]); {
+		opt, name := opts[0], ""
+		if i := strings.IndexByte(opt, '='); i >= 0 {
+			opt, name, opts = opt[:i], opt[i+1:], opts[1:]
+		} else if len(opts) < 2 {
+			what := "speaker"
+			if opt == "-t" || opt == "--tv" {
+				what = "TV"
+			}
+			return fmt.Errorf("%s needs a %s name", opt, what)
+		} else {
+			name, opts = opts[1], opts[2:]
+		}
+		if name == "" || b.settings == nil { // the default one
+			continue
+		}
+		var err error
+		if opt == "-t" || opt == "--tv" {
+			_, err = config.ResolveTV(name, b.settings)
+		} else {
+			_, err = config.ResolveSpeaker(name, nil, b.settings, false)
+		}
+		if err != nil {
+			return errors.New(strings.Trim(err.Error(), "'"))
+		}
+	}
+	words = b.sceneCommand(words)
 	if len(words) == 0 || isBashCommand(words[0]) || isScene(words[0]) {
 		return nil
-	}
-	if own && len(words) > 1 && b.settings != nil {
-		if _, ok := config.TVNamed(words[0], b.settings); ok {
-			return nil
-		}
 	}
 	return fmt.Errorf("unknown command or scene '%s' (beam --help, beam scenes)", words[0])
 }
@@ -297,6 +351,10 @@ func contains(list []string, s string) bool {
 // bash beam's read -ra did. shown is the line as it's said, its comment cut off.
 func sceneWords(line string) (shown string, words []string, ok bool, err error) {
 	quote := byte(0)
+	// With a quote in the line, shlex reads it, and an escaped space is the word's: a # after
+	// one starts no comment. Without, read -r's \ is itself, and such a # does
+	shlexed := strings.ContainsAny(line, `'"`)
+	escaped := -1 // where the last character a \ escaped is
 	for i := 0; i < len(line); i++ {
 		c := line[i]
 		switch {
@@ -312,9 +370,10 @@ func sceneWords(line string) (shown string, words []string, ok bool, err error) 
 			}
 		case c == '\\':
 			i++
+			escaped = i
 		case c == '\'' || c == '"':
 			quote = c
-		case c == '#' && (i == 0 || isSpace(line[i-1])):
+		case c == '#' && (i == 0 || isSpace(line[i-1]) && !(shlexed && escaped == i-1)):
 			line = line[:max(i-1, 0)]
 			i = len(line)
 		}

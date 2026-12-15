@@ -84,6 +84,13 @@ func TestAMistakeStopsItBeforeItsFirstLine(t *testing.T) {
 		{"cast pause\n-t kitchen pleh\n", "2: unknown command or scene 'pleh' (beam --help, beam scenes)"},
 		{"cast pause\n-t\n", "2: -t needs a TV name"},
 		{"cast pause\n--speaker\n", "2: --speaker needs a speaker name"},
+		// the TV or speaker a line names is there
+		{"cast pause\n-t gone cast next\n", "2: no TV called 'gone' (known: box, kitchen)"},
+		{"cast pause\n--tv=gone cast next\n", "2: no TV called 'gone' (known: box, kitchen)"},
+		{"cast pause\n-s nowhere cast next\n", "2: no speaker called 'nowhere' (known: arc, den)"},
+		{"cast pause\n--sonos=nowhere cast next\n", "2: no speaker called 'nowhere' (known: arc, den)"},
+		// after a TV's name on a line of its own run, the command is checked too
+		{"cast pause\n-t kitchen box pleh\n", "2: unknown command or scene 'pleh' (beam --help, beam scenes)"},
 	} {
 		path := scene(t, h, "movie", c.text)
 		h.Beam("movie").Want(1, "", "beam: "+path+":"+c.why+"; nothing in the scene ran\n")
@@ -93,13 +100,35 @@ func TestAMistakeStopsItBeforeItsFirstLine(t *testing.T) {
 	inner := scene(t, h, "inner", "cast next\n\npleh\n")
 	h.Beam("movie").Want(1, "", "beam: "+inner+":3: unknown command or scene 'pleh' (beam --help, beam scenes); "+
 		"nothing in the scene ran\n")
+	logLine(t, h, `ERROR \[\d+\] scene: exit 1 in \S+: line 3 of the scene '…': unknown command or scene '…' `+
+		`\(beam --help, beam scenes\); nothing in the scene ran`)
+	// past a TV's name, and a scene with a command's name that runs as one (youtube alone)
+	scene(t, h, "movie", "cast pause\n-t kitchen box inner\n")
+	h.Beam("movie").Want(1, "", "beam: "+inner+":3: unknown command or scene 'pleh' (beam --help, beam scenes); "+
+		"nothing in the scene ran\n")
+	scene(t, h, "movie", "cast pause\nyoutube\n")
+	youtube := scene(t, h, "youtube", "cast next\npleh\n")
+	h.Beam("movie").Want(1, "", "beam: "+youtube+":2: unknown command or scene 'pleh' (beam --help, beam scenes); "+
+		"nothing in the scene ran\n")
 	wantRan(t, h)
 	goRan(t, h, "beam movie")
-	logLine(t, h, `ERROR \[\d+\] scene: exit 1 in \S+: .*nothing in the scene ran`)
-	// A scene that runs itself, or one that runs it, is read once
-	scene(t, h, "movie", "cast pause\nmovie\n")
-	h.With("STUB_EXIT=4").Beam("movie").Want(4, "> beam cast pause\n"+cast, castErr)
-	wantRan(t, h, box+"pause")
+	// a quote left open: the log says which line, of which scene
+	scene(t, h, "movie", "cast pause\ncast 'it\n")
+	h.Beam("movie").Want(1, "", "beam: "+h.Path("config/beam/scenes/movie")+":2: a quote that isn't closed; nothing in the scene ran\n")
+	logLine(t, h, `ERROR \[\d+\] scene: exit 1 in \S+: line 2 of the scene '…': a quote that isn't closed; nothing in the scene ran`)
+	// A scene that runs itself, read once: it's said before anything runs (TestARunThatGoesRound)
+	path := scene(t, h, "movie", "cast pause\nmovie\n")
+	h.With("STUB_EXIT=4").Beam("movie").Want(1, "", "beam: "+path+":2: the scene 'movie' runs itself; nothing in the scene ran\n")
+	wantRan(t, h)
+}
+
+// An empty --tv= or --speaker= is the default one, and fine; a speaker's address is too
+func TestAnEmptyName(t *testing.T) {
+	fixed260(t)
+	h := newHome(t)
+	scene(t, h, "movie", "--tv= cast pause\n--speaker=127.0.0.12 cast next\n")
+	h.Beam("movie").Want(0, "> beam --tv= cast pause\n"+cast+"> beam --speaker=127.0.0.12 cast next\n"+cast, castErr+castErr)
+	wantRan(t, h, box+"pause", "cast [box dlna 127.0.0.9 127.0.0.12] next")
 }
 
 // A line for another TV or speaker is its own run; the scene's -t and -s are the rest's
@@ -143,6 +172,12 @@ func TestALineThatFails(t *testing.T) {
 	wantRan(t, h, kitchen+"pause")
 	goRan(t, h, "beam movie", "beam other")
 	logLine(t, h, `ERROR \[\d+\] scene: exit 7 in \S+(?:: .*)?`)
+	// its line by the file's lines, comments and blank ones too
+	scene(t, h, "third", "# the film\n\ncast pause\n")
+	h.With("STUB_EXIT=5").Beam("third").Want(5, "> beam cast pause\n"+cast, castErr)
+	if contract.InGo() {
+		logLine(t, h, `ERROR \[\d+\] scene: exit 5 in \S+: its line 3 \(beam cast pause\) ended with exit 5`)
+	}
 }
 
 // A scene runs another; a scene's name wins over a TV's
@@ -232,23 +267,25 @@ func TestStopped(t *testing.T) {
 	goRan(t, h, "beam movie")
 }
 
-// A scene that runs itself, or scenes that run each other, stop at the first time round with
-// beam's word for it, exit 1, instead of running ever more copies of beam until the computer
-// runs out. (The bash beam ran them in one process until bash crashed.)
+// A scene that runs itself, or scenes that run each other, are said before anything runs,
+// exit 1, as is a scene run inside a scene it's already in (BEAM_SCENES: the scene file
+// changed meanwhile), instead of running ever more copies of beam until the computer runs
+// out. (The bash beam ran them in one process until bash crashed.)
 func TestARunThatGoesRound(t *testing.T) {
 	if !contract.InGo() {
 		t.Skip("the bash beam runs such a scene until bash runs out of memory")
 	}
 	h := newHome(t)
-	scene(t, h, "r", "cast pause\nr\ncast next\n")
-	h.Beam("r").Want(1, "> beam cast pause\n"+cast+"> beam r\n", castErr+"beam: the scene 'r' runs itself\n")
-	wantRan(t, h, box+"pause")
+	r := scene(t, h, "r", "cast pause\nr\ncast next\n")
+	h.Beam("r").Want(1, "", "beam: "+r+":2: the scene 'r' runs itself; nothing in the scene ran\n")
 	scene(t, h, "a", "b\n")
 	scene(t, h, "b", "-t kitchen c\n")
-	scene(t, h, "c", "cast pause\na\n")
-	h.Beam("a").Want(1, "> beam b\n> beam -t kitchen c\n> beam cast pause\n"+cast+"> beam a\n",
-		castErr+"beam: the scenes 'a', 'b' and 'c' run each other\n")
-	wantRan(t, h, kitchen+"pause")
+	c := scene(t, h, "c", "cast pause\na\n")
+	h.Beam("a").Want(1, "", "beam: "+c+":2: the scenes 'a', 'b' and 'c' run each other; nothing in the scene ran\n")
+	wantRan(t, h)
+	// Found as it runs: the scenes it runs in come with it
+	h.With("BEAM_SCENES=a\nr").Beam("r").Want(1, "", "beam: the scene 'r' runs itself\n")
+	h.With("BEAM_SCENES=b\nc").Beam("b").Want(1, "", "beam: the scenes 'b' and 'c' run each other\n")
 	logLine(t, h, `ERROR \[\d+\] scene: exit 1 in \S+: the scene '…' runs itself`)
 	// More than 10 deep, though none runs itself
 	for i := range 11 {
