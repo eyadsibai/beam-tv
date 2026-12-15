@@ -171,7 +171,7 @@ func TestPipe(t *testing.T) {
 	// The keys are sent by now, but the TV may not have read them. A key after them on the same
 	// connection, which is still open, comes last
 	last := codes(t, "INFO")[0]
-	if err := p.s.press("INFO"); err != nil {
+	if err := p.s.press("KEYCODE_INFO"); err != nil {
 		t.Error(err)
 	}
 	eventually(t, "the wake, then the last key", func() bool { return slices.Contains(pressed(sim)[n:], last) })
