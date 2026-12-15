@@ -294,6 +294,15 @@ func Start(opts Options) (*Sim, error) {
 }
 
 func start(opts Options) (*Sim, error) {
+	s := newSim(opts)
+	if err := s.listen(); err != nil {
+		return nil, err
+	}
+	return s, nil
+}
+
+// newSim is the TV as it starts, not listening yet.
+func newSim(opts Options) *Sim {
 	s := &Sim{opts: opts, pointer: "/resources/" + randomHex(20) + "/netinput.pointer.sock", player: simkit.NewPlayer(opts.Host),
 		done: make(chan struct{}), running: map[string]bool{}, keys: map[string]bool{}, sockets: map[*simkit.WS]bool{},
 		more: settings{errors: py.NewObject(), screen: solidJPEG(24, 32, 48), name: opts.Name, model: opts.Model},
@@ -304,13 +313,26 @@ func start(opts Options) (*Sim, error) {
 		s.st.Inputs[in.id] = in.Input
 	}
 	s.clear()
+	return s
+}
+
+// listen opens the TV's ports, and serves them. When it can't, it leaves nothing open.
+func (s *Sim) listen() error {
+	opts := s.opts
+	failed := func(err error) error {
+		if s.goOff != nil {
+			s.goOff()
+		}
+		s.player.Close()
+		return err
+	}
 	control, err := simkit.Listen(opts.Host, controlPort)
 	if err != nil {
-		return nil, err
+		return failed(err)
 	}
 	if s.ssdp, err = simkit.ListenSSDP(opts.Host, opts.Join); err != nil {
 		control.Close()
-		return nil, err
+		return failed(err)
 	}
 	if err = s.serve(); err == nil && opts.WOL {
 		s.wol, err = simkit.ListenWakeOnLAN(opts.MAC, func() {
@@ -323,7 +345,7 @@ func start(opts Options) (*Sim, error) {
 		control.Close()
 		s.ssdp.Close()
 		s.tv.Close()
-		return nil, err
+		return failed(err)
 	}
 	s.control.Serve(control, nil, append(simkit.Routes{
 		{Methods: "GET", Path: "/description.xml", Handle: s.description},
@@ -340,7 +362,7 @@ func start(opts Options) (*Sim, error) {
 		}
 	}
 	s.ssdp.Serve("WebOS/4.1.0 UPnP/1.0 webOSTV/1.0", answers...)
-	return s, nil
+	return nil
 }
 
 // serve listens on 3000, 3001 and DIAL's 36866, or on none of them.
@@ -405,6 +427,11 @@ func (s *Sim) Close() error {
 func (s *Sim) State() State {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.state()
+}
+
+// state is State, with s.mu held.
+func (s *Sim) state() State {
 	st := s.st
 	st.Paired = len(s.keys)
 	st.Keys, st.Pointer, st.Toasts = slices.Clone(st.Keys), slices.Clone(st.Pointer), slices.Clone(st.Toasts)
@@ -427,14 +454,15 @@ func (s *Sim) State() State {
 	return st
 }
 
-// stateJSON is State with null for what there's none of, and the errors in their order.
+// stateJSON is State with null for what there's none of, and the errors in their order: all
+// of one moment.
 func (s *Sim) stateJSON() any {
-	st := s.State()
-	v, _ := py.Load([]byte(simkit.JSON(st)))
-	o := py.AsObject(v)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	o.Set("errors", s.more.errors)
+	st := s.state()
+	v, _ := py.Load([]byte(simkit.JSON(st)))
+	o := py.AsObject(v)
+	o.Set("errors", s.more.errors) // replaced whole by a set, never changed in place
 	if !s.searched {
 		o.Set("youtube_search", nil)
 	}

@@ -506,3 +506,104 @@ func within(t *testing.T, d time.Duration) context.Context {
 	t.Cleanup(cancel)
 	return ctx
 }
+
+// A DIAL request that waited for the TV while it went off isn't answered: it's reset, as one
+// that came in standby with no DIAL is.
+func TestDIAL_OffMeanwhile(t *testing.T) {
+	simtest.Turn(t)
+	s := tvOn(t)
+	var srv simkit.Server
+	defer srv.Close()
+	l, err := simkit.Listen(s.Host(), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waiting := make(chan struct{})
+	srv.Serve(l, nil, simkit.Routes{{Methods: "GET", Path: "/apps/{name}", Handle: func(w http.ResponseWriter, r *http.Request, app string) {
+		close(waiting) // and then waits for s.mu, which the test holds
+		s.dial(s.dialApp)(w, r, app)
+	}}})
+	c, err := net.Dial("tcp", l.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	s.mu.Lock()
+	io.WriteString(c, "GET /apps/YouTube HTTP/1.1\r\nHost: tv\r\n\r\n")
+	select {
+	case <-waiting:
+	case <-time.After(10 * time.Second):
+		s.mu.Unlock()
+		t.Fatal("the request never came")
+	}
+	s.turnOff()
+	s.mu.Unlock()
+	c.SetReadDeadline(time.Now().Add(5 * time.Second))
+	if b, err := io.ReadAll(c); !errors.Is(err, syscall.ECONNRESET) || len(b) > 0 {
+		t.Errorf("answered %q, %v; want a reset", b, err)
+	}
+}
+
+// /_sim/state is one moment's: what a /_sim/set changes together is never half there.
+func TestStateJSON_OneMoment(t *testing.T) {
+	simtest.Turn(t)
+	s := tvOn(t)
+	stop := make(chan struct{})
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for i := 0; ; i++ {
+			select {
+			case <-stop:
+				return
+			default:
+			}
+			if i%2 == 0 {
+				s.Set(map[string]any{"volume": 20, "errors": map[string]any{"ssap://audio/getVolume": "401 no"}})
+			} else {
+				s.Set(map[string]any{"volume": 12, "errors": map[string]any{}})
+			}
+		}
+	}()
+	defer func() { close(stop); <-done }()
+	for range 3000 {
+		var got struct {
+			Volume int               `json:"volume"`
+			Errors map[string]string `json:"errors"`
+		}
+		if err := json.Unmarshal([]byte(simkit.JSON(s.stateJSON())), &got); err != nil {
+			t.Fatal(err)
+		}
+		if (got.Volume == 20) != (len(got.Errors) == 1) {
+			t.Fatalf("volume %d with errors %v: two moments", got.Volume, got.Errors)
+		}
+	}
+}
+
+// A start that fails partway, at Wake-on-LAN, leaves nothing behind: its ports free, the
+// player closed and the TV's life over.
+func TestStart_FailsAtWakeOnLAN(t *testing.T) {
+	simtest.Turn(t)
+	var s *Sim
+	err := simkit.OwnHost(func(host string) error {
+		s = newSim(Options{Host: host, WOL: true, MAC: "not a MAC", Pairing: "accept", PromptTime: time.Millisecond})
+		return s.listen()
+	})
+	if err == nil || !strings.Contains(err.Error(), "isn't a MAC address") {
+		t.Fatalf("started: %v", err)
+	}
+	if s.turnedOn == nil || s.turnedOn.Err() == nil {
+		t.Error("the TV's life goes on")
+	}
+	if !s.player.Closed() {
+		t.Error("the player is still open")
+	}
+	for _, port := range []int{wsPort, wssPort, dialPort, controlPort} {
+		l, err := net.Listen("tcp4", at(s, port))
+		if err != nil {
+			t.Errorf("%d: %v", port, err)
+			continue
+		}
+		l.Close()
+	}
+}
