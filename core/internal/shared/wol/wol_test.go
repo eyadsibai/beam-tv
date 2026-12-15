@@ -30,6 +30,13 @@ func TestTargets(t *testing.T) {
 		"tv.local":       {"255.255.255.255"},
 		"lg.tv.home.lan": {"255.255.255.255"}, // three dots, but a host name
 		"":               {"255.255.255.255"},
+		// an address written as the C library and Beam's dialer read it (#333)
+		"3232235796":     {"192.168.1.255", "255.255.255.255"},
+		"192.168.276":    {"192.168.1.255", "255.255.255.255"},
+		"0xc0.0xa8.1.20": {"192.168.1.255", "255.255.255.255"},
+		"127.1":          {"127.0.0.255", "255.255.255.255"},
+		"2130706433":     {"127.0.0.255", "255.255.255.255"},
+		"::1":            {"255.255.255.255"}, // IPv6 has no broadcast
 	} {
 		if got := Targets(host); !reflect.DeepEqual(got, want) {
 			t.Errorf("Targets(%q) = %q, want %q", host, got, want)

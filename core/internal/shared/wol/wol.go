@@ -15,6 +15,7 @@ import (
 
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/discover"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/netdial"
 )
 
 var notHex = regexp.MustCompile(`[^0-9a-fA-F]`)
@@ -37,10 +38,11 @@ func Packet(mac string) ([]byte, error) {
 }
 
 // Targets are where the packet goes for a TV at host: 255.255.255.255, and host's /24
-// broadcast address when host is an IPv4 address.
+// broadcast address when host is an IPv4 address, written in any way the dialer reads one
+// (192.168.1.20, 3232235796, 192.168.276).
 func Targets(host string) []string {
 	targets := map[string]bool{"255.255.255.255": true}
-	if ip, err := netip.ParseAddr(host); err == nil && ip.Is4() { // a host name has no /24 to derive
+	if ip, ok := netdial.Literal(host); ok && ip.Is4() { // a host name has no /24 to derive
 		b := ip.As4()
 		targets[netip.AddrFrom4([4]byte{b[0], b[1], b[2], 255}).String()] = true
 	}
