@@ -148,9 +148,10 @@ SHARE="${SELF%/*}/../share/beam"
 # and unmute through a speaker of any kind (Sonos, HEOS, MusicCast), for any TV, and that
 # speaker's line in status; and beam sonos; and beam screen and beam headless,
 # for any TV; beam tvs, speakers, use, link, forget, log, logs and discover; and beam doctor, setup,
-# firewall, wait-tv, the sleep timer (beam tv off --in), beam mcp and beam web, which only it has. It
-# hands the rest back with BEAM_CORE_DECLINED set: other kinds of TV, scenes. A speaker here (a
-# scene's lines, status on another kind of TV) is beam-core's too (core_speaker), with BEAM_NO_CORE=1 as without.
+# firewall, wait-tv, the sleep timer (beam tv off --in), beam mcp and beam web, which only it has; and
+# scenes, beam scenes, and a word that's neither a command nor a scene. It hands the rest back with
+# BEAM_CORE_DECLINED set: other kinds of TV, cast, seek, gui. A speaker here (a scene's lines,
+# status on another kind of TV) is beam-core's too (core_speaker), with BEAM_NO_CORE=1 as without.
 # What this script does for an LG, Samsung, Android, Google Cast or HDMI-CEC TV itself goes to
 # beam-core too (core_tv), so Beam needs it. BEAM_NO_CORE=1 keeps whole commands here; the
 # TV's half is still beam-core's.
@@ -226,13 +227,13 @@ elif [[ -z ${BEAM_NO_CORE:-} ]] && core_ready; then
       status|on|off|vol|volume|mute|unmute|pipe|remote|app|close|input|key|notify) return 0 ;;
       open|type|gridtype|shot|peek|play|pause|stop|ff|rew|pair|devmode|youtube|sonos) return 0 ;;
       screen|headless) return 0 ;;
-      tvs|speakers|use|link|forget|discover|log|logs|library|--complete) return 0 ;;   # the settings, the search, the log, media libraries
+      tvs|speakers|scenes|use|link|forget|discover|log|logs|library|--complete) return 0 ;;   # the settings, the search, the log, media libraries
       setup|firewall|wait-tv|doctor|--sleep-timer) return 0 ;;   # (--sleep-timer: what a sleep timer runs)
       mcp|web) return 0 ;;
       # beam tv [<command>]: on and off, for any TV; the rest when the config has a TV Go does it for
       tv) [[ ${2:-} == @(on|off) ]] || go_tv_set_up "${2:-}" ;;
       apps) shift; [[ " $* " == *" --all "* ]] ;;   # beam apps --all; plain beam apps stays here
-      *) (($# > 1)) && ! is_command "$1" ;;
+      *) (($#)) && ! is_command "$1" ;;   # a scene, a TV's name before the command, or neither
     esac
   }
   # exec'd, matching or not (the warning's been said): a signal to beam's pid reaches it
@@ -822,6 +823,9 @@ else
 fi
 eval "$resolved"
 export BEAM_TV BEAM_TV_KIND BEAM_TV_HOST
+# A scene's line that the Go beam ran, for the scene's TV, and handed here: its commands go by
+# the TV the scene was told (none for the current one), as a line run in the scene's beam did
+if [[ -n ${BEAM_SCENE_TV+set} ]]; then want_tv="$BEAM_SCENE_TV"; unset BEAM_SCENE_TV; fi
 CONFIGURED="$BEAM_CONFIGURED"   # has `beam setup` run?
 SONOS="$BEAM_SONOS_HOST"              # the speaker's address, whatever its kind
 SPEAKER_KIND="${BEAM_SPEAKER_KIND:-sonos}"

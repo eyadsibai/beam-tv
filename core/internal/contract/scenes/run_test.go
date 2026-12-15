@@ -1,0 +1,198 @@
+//go:build linux || darwin
+
+package scenes
+
+import (
+	"os"
+	"regexp"
+	"syscall"
+	"testing"
+)
+
+var regexpMust = regexp.MustCompile
+
+const (
+	box     = "cast [box dlna 127.0.0.9 ] "
+	kitchen = "cast [kitchen chromecast 127.0.0.10 ] "
+	cast    = "out of cast\n"
+	castErr = "err of cast\n"
+)
+
+// Comments, also after a space, but not a # inside a word; blank lines; the last line needs no
+// newline. Each line is said first, as it's written but for its comment
+func TestLines(t *testing.T) {
+	h := newHome(t)
+	scene(t, h, "movie", "# Film night\n\n  # further in\ncast pause   # not this\n"+
+		"cast https://example.com/v#t=10\n   \n  cast stop")
+	h.Beam("movie").Want(0, "> beam cast pause  \n"+cast+"> beam cast https://example.com/v#t=10\n"+cast+
+		"> beam   cast stop\n"+cast, castErr+castErr+castErr)
+	wantRan(t, h, box+"pause", box+"play https://example.com/v#t=10", box+"stop")
+	goRan(t, h, "beam movie")
+	logLine(t, h, `INFO \[\d+\] scene: exit 0 in \S+`)
+}
+
+// Words are split at spaces and tabs, not at a carriage return; with a quote in the line, as a
+// shell would (Python's shlex)
+func TestWords(t *testing.T) {
+	h := newHome(t)
+	scene(t, h, "plain", "cast pause\r\ncast x\tz\\ w\n")
+	h.Beam("plain").Want(0, "> beam cast pause\r\n"+cast+"> beam cast x\tz\\ w\n"+cast, castErr+castErr)
+	wantRan(t, h, box+"play pause\r", box+"play x z\\ w") // pause and a CR is no action of cast's
+	scene(t, h, "quoted", "cast '/tmp/My Film.mkv' \"it's.mkv\"\ncast a\\ b 'c\\d' \"e\\\"f\\g\" ''\r\n")
+	h.Beam("quoted").Want(0, "> beam cast '/tmp/My Film.mkv' \"it's.mkv\"\n"+cast+
+		"> beam cast a\\ b 'c\\d' \"e\\\"f\\g\" ''\r\n"+cast, castErr+castErr)
+	wantRan(t, h, box+"play /tmp/My Film.mkv it's.mkv", box+"play a b c\\d e\"f\\g ")
+	goRan(t, h, "beam plain", "beam quoted")
+}
+
+// Two faults of today's, which #260 puts right: a # after a space is a comment inside quotes
+// too, and the quote that leaves open stops the scene, with nothing run
+func TestToday_AHashInQuotesEndsTheLine(t *testing.T) {
+	h := newHome(t)
+	scene(t, h, "movie", "cast \"a # b.mkv\"\ncast pause\n")
+	r := h.Beam("movie")
+	if r.Code != 1 || r.Out != "> beam cast \"a\n" || !regexpMust(`No closing quotation`).MatchString(r.Err) {
+		t.Errorf("beam movie: exit %d, stdout %q, stderr %q", r.Code, r.Out, r.Err)
+	}
+	wantRan(t, h)
+	goRan(t, h, "beam movie")
+}
+
+// A line for another TV or speaker is its own run; the scene's -t and -s are the rest's
+func TestAnotherTV(t *testing.T) {
+	h := newHome(t)
+	scene(t, h, "movie", "cast pause\n-t kitchen cast next\n--tv=box cast stop\n")
+	h.Beam("movie").Want(0, "> beam cast pause\n"+cast+"> beam -t kitchen cast next\n"+cast+
+		"> beam --tv=box cast stop\n"+cast, castErr+castErr+castErr)
+	wantRan(t, h, box+"pause", kitchen+"next", box+"stop")
+	h.Beam("-t", "kitchen", "movie").Want(0, "> beam cast pause\n"+cast+"> beam -t kitchen cast next\n"+cast+
+		"> beam --tv=box cast stop\n"+cast, castErr+castErr+castErr)
+	wantRan(t, h, kitchen+"pause", kitchen+"next", box+"stop")
+	h.Beam("kitchen", "movie").Want(0, "> beam cast pause\n"+cast+"> beam -t kitchen cast next\n"+cast+
+		"> beam --tv=box cast stop\n"+cast, castErr+castErr+castErr)
+	wantRan(t, h, kitchen+"pause", kitchen+"next", box+"stop")
+	goRan(t, h, "beam movie", "beam -t kitchen movie", "beam kitchen movie")
+}
+
+func TestAnotherSpeaker(t *testing.T) {
+	h := newHome(t)
+	scene(t, h, "movie", "cast pause\n-s den cast next\n--speaker=arc cast stop\n-t kitchen cast play\n")
+	out := "> beam cast pause\n" + cast + "> beam -s den cast next\n" + cast + "> beam --speaker=arc cast stop\n" + cast +
+		"> beam -t kitchen cast play\n" + cast
+	h.Beam("movie").Want(0, out, castErr+castErr+castErr+castErr)
+	wantRan(t, h, box+"pause", "cast [box dlna 127.0.0.9 den] next", "cast [box dlna 127.0.0.9 arc] stop",
+		kitchen+"play")
+	h.Beam("-s", "arc", "movie").Want(0, out, castErr+castErr+castErr+castErr)
+	wantRan(t, h, "cast [box dlna 127.0.0.9 arc] pause", "cast [box dlna 127.0.0.9 den] next",
+		"cast [box dlna 127.0.0.9 arc] stop", "cast [kitchen chromecast 127.0.0.10 arc] play")
+	goRan(t, h, "beam movie", "beam -s arc movie")
+}
+
+// A line that fails stops the scene, with its exit code
+func TestALineThatFails(t *testing.T) {
+	h := newHome(t)
+	scene(t, h, "movie", "cast pause\ncast next\n")
+	h.With("STUB_EXIT=7").Beam("movie").Want(7, "> beam cast pause\n"+cast, castErr)
+	wantRan(t, h, box+"pause")
+	scene(t, h, "other", "-t kitchen cast pause\ncast next\n")
+	h.With("STUB_EXIT=3").Beam("other").Want(3, "> beam -t kitchen cast pause\n"+cast, castErr)
+	wantRan(t, h, kitchen+"pause")
+	// beam's own word for a line it doesn't know
+	scene(t, h, "typo", "pleh\ncast next\n")
+	h.Beam("typo").Want(1, "> beam pleh\n", "beam: unknown command or scene 'pleh' (beam --help, beam scenes)\n")
+	// A TV's name before the command is for beam's command line, not a scene's
+	scene(t, h, "named", "kitchen cast pause\ncast next\n")
+	h.Beam("named").Want(1, "> beam kitchen cast pause\n",
+		"beam: unknown command or scene 'kitchen' (beam --help, beam scenes)\n")
+	wantRan(t, h)
+	goRan(t, h, "beam movie", "beam other", "beam typo", "beam named")
+	logLine(t, h, `ERROR \[\d+\] scene: exit 7 in \S+(?:: .*)?`)
+	logLine(t, h, `ERROR \[\d+\] scene: exit 1 in \S+: unknown command or scene '…' \(beam --help, beam scenes\)`)
+}
+
+// A scene runs another; a scene's name wins over a TV's
+func TestScenesInScenes(t *testing.T) {
+	h := newHome(t)
+	scene(t, h, "a", "b\ncast stop\n")
+	scene(t, h, "b", "cast pause\n")
+	h.Beam("a").Want(0, "> beam b\n> beam cast pause\n"+cast+"> beam cast stop\n"+cast, castErr+castErr)
+	wantRan(t, h, box+"pause", box+"stop")
+	scene(t, h, "kitchen", "cast pause\n")
+	h.Beam("kitchen").Want(0, "> beam cast pause\n"+cast, castErr)
+	h.Beam("kitchen", "extra").Want(0, "> beam cast pause\n"+cast, castErr)
+	wantRan(t, h, box+"pause", box+"pause")
+	goRan(t, h, "beam a", "beam kitchen", "beam kitchen extra")
+}
+
+// The TV and speaker are worked out first: one that isn't there stops it before its first line
+func TestATVThatsNotThere(t *testing.T) {
+	h := newHome(t)
+	scene(t, h, "movie", "cast pause\n")
+	h.Beam("-t", "garage", "movie").Want(2, "", "beam: no TV called 'garage' (known: box, kitchen)\n")
+	h.Beam("-s", "nowhere", "movie").Want(2, "", "beam: no speaker called 'nowhere' (known: arc, den)\n")
+	wantRan(t, h)
+}
+
+// A word that's neither a command nor a scene
+func TestUnknown(t *testing.T) {
+	h := newHome(t)
+	for _, args := range [][]string{{"pleh"}, {"pleh", "x"}, {"-t", "kitchen", "pleh"}, {"kitchen", "pleh"}} {
+		h.Beam(args...).Want(1, "", "beam: unknown command or scene 'pleh' (beam --help, beam scenes)\n")
+	}
+	goRan(t, h, "beam pleh", "beam pleh x", "beam -t kitchen pleh", "beam kitchen pleh")
+	logLine(t, h, `ERROR \[\d+\] unknown: exit 1 in \S+: unknown command or scene '…' \(beam --help, beam scenes\)`)
+}
+
+// A scene called youtube, from before that was a command: beam youtube alone runs it
+func TestYoutube(t *testing.T) {
+	h := newHome(t)
+	path := scene(t, h, "youtube", "cast pause\n")
+	h.Beam("youtube").Want(0, "> beam cast pause\n"+cast, "beam: the scene 'youtube' has the name of a beam command: "+
+		"'beam youtube' with nothing after it still runs it, but beam web and the MCP server hide it; rename it: mv "+
+		path+" "+path+"-scene\n"+castErr)
+	wantRan(t, h, box+"pause")
+	goRan(t, h, "beam youtube")
+}
+
+// beam use in a scene changes the current TV for what runs after the scene, not for the
+// scene's other lines: the scene's TV is worked out once, before its first line
+func TestALineThatChangesTheTV(t *testing.T) {
+	h := newHome(t)
+	scene(t, h, "movie", "tvs\nuse kitchen\ntvs\ncast pause\n")
+	listed := "* box            dlna       127.0.0.9\n  kitchen        chromecast 127.0.0.10\n"
+	h.Beam("movie").Want(0, "> beam tvs\n"+listed+"> beam use kitchen\ncommands now go to kitchen\n> beam tvs\n"+listed+
+		"> beam cast pause\n"+cast, castErr)
+	wantRan(t, h, box+"pause")
+	h.Beam("tvs").Want(0, "  box            dlna       127.0.0.9\n* kitchen        chromecast 127.0.0.10\n", "")
+	goRan(t, h, "beam movie")
+}
+
+// The lines that aren't for another TV or speaker are for the one the scene was told, which
+// is none when it wasn't: beam devmode renew in one is then every LG TV's, as on its own
+func TestTheScenesTV(t *testing.T) {
+	h := newHome(t)
+	h.Config("BEAM_TV=box", `BEAM_TV_box="dlna 127.0.0.9"`, `BEAM_TV_lg1="lg 127.0.0.13"`)
+	must(t, os.MkdirAll(h.Path("config/beam/keys"), 0o700))
+	h.File("config/beam/keys/lg1.lg-devmode-token", "abc\n", 0o600)
+	scene(t, h, "renew", "devmode renew\n")
+	h.Beam("renew").WantMatch(1, `> beam devmode renew\n`, `(?s).*developer\.lge\.com.*`) // lg1's, not box's
+	h.Beam("-t", "box", "renew").Want(1, "> beam devmode renew\n", "beam: devmode is for LG webOS TVs only\n")
+	goRan(t, h, "beam renew", "beam -t box renew")
+}
+
+// A scene stopped (a TERM) goes on to no other line, and ends by that signal
+func TestStopped(t *testing.T) {
+	h := newHome(t)
+	h.Stub("cast", `echo "cast $*" >>'`+h.Path("runs")+`'; [ "$2" = slow ] && sleep 2; exit 0`)
+	scene(t, h, "movie", "cast slow\ncast next\n")
+	p := h.Start("movie")
+	p.CloseInput()
+	h.Until("the first line runs", func() bool { _, err := os.Stat(h.Path("runs")); return err == nil })
+	p.Signal(syscall.SIGTERM)
+	r := p.Wait()
+	if r.Code != -int(syscall.SIGTERM) {
+		t.Errorf("beam movie, stopped: exit %d, want the TERM's; stdout %q, stderr %q", r.Code, r.Out, r.Err)
+	}
+	wantRan(t, h, "cast play slow")
+	goRan(t, h, "beam movie")
+}

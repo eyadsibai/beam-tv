@@ -409,6 +409,13 @@ Each step is a PR. Main keeps working throughout, because the Python `beam` hand
   - without `beam-core`, `beam mpris` says that it needs it, as `beam adapters` does.
   - what it runs (`beam tv …`, `beam vol`, `cast`) runs with `BEAM_NO_CORE` empty: a `BEAM_NO_CORE=1` given to `beam mpris` doesn't reach them, where `mpris.py` passed it on;
   - `beam doctor` no longer asks about uv, and doesn't count `beam mpris` among what needs Python.
+- Scenes (phase 8, #103, part A): `beam <scene>`, `beam scenes`, and a word that's neither a command nor a scene are `beam-core`'s (`internal/cli/scenes.go`). A scene is read as the bash `beam` read it, with its faults: a `#` after a space starts a comment inside quotes too, and a quote left open then stops the scene (#260 is what puts that right). The TV and the speaker are worked out before the first line; each line is said (`> beam <line>`), and the first that fails stops the scene with its exit code. Each line is a run of `beam-core` of its own: one for another TV or speaker (`-t`, `-s`) as before, and the others with the scene's TV in `BEAM_TV` and the TV the scene was told in `BEAM_SCENE_TV` (none for the current one), so `beam use` in a scene changes the TV for after it, not for its other lines, and `beam devmode renew` in one renews every LG TV's session when no TV was named, as before. A line `beam-core` hands to the bash `beam` (`cast`) goes by `BEAM_SCENE_TV` there too. With `BEAM_NO_CORE=1`, a config only a shell reads, or a `beam-core` from before this, the bash `beam` still runs them. [core/internal/contract/scenes](../core/internal/contract/scenes) ran against both.
+
+  On purpose, not as before:
+  - a line's stdin is `beam`'s own, where the bash `beam`'s lines read the rest of the scene file (a line that read stdin ate the lines after it);
+  - each line writes its own line in the log, as the `-t` and `-s` lines did; the scene's line says which of its lines failed, with that line's exit code;
+  - a TERM or HUP for `beam` goes on to the line that's running, where the bash `beam` waited for it to end; either way no other line runs and `beam` ends by the signal;
+  - `beam scenes` lists them in byte order, where `ls` followed the locale.
 
 ## The caster in Go
 

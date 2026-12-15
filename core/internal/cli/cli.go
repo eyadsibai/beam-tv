@@ -83,15 +83,19 @@ type beam struct {
 	serves         bool     // it runs until it's stopped: a signal is how it ends, and no error
 	stdout, stderr io.Writer
 	wantTV, wantSp string
-	settings       *config.Dict
-	pythonExe      string // BEAM_PYTHON as it came, before the config is exported (as the bash beam's PYTHON)
-	start          time.Time
-	words          []string       // the command, past the options and a TV's name: for the log's line
-	logErr         string         // the error for the log's line, when stderr's names what mustn't be logged
-	endBy          syscall.Signal // the signal Main ends this process by, when one stopped the command
-	half           bool           // beam-core tv: the bash beam's TV half, which never hands back (TV)
-	logAs          string         // the component of the log's line ("": beam-core; "-": no line)
-	undo           *undoable      // beam setup's, while a TV is half set up
+	// A scene's line for the scene's TV (BEAM_SCENE_TV, from sceneLine): sceneTV is the TV the
+	// scene was told, none for the current one, which its commands go by once BEAM_TV's found
+	inScene   bool
+	sceneTV   string
+	settings  *config.Dict
+	pythonExe string // BEAM_PYTHON as it came, before the config is exported (as the bash beam's PYTHON)
+	start     time.Time
+	words     []string       // the command, past the options and a TV's name: for the log's line
+	logErr    string         // the error for the log's line, when stderr's names what mustn't be logged
+	endBy     syscall.Signal // the signal Main ends this process by, when one stopped the command
+	half      bool           // beam-core tv: the bash beam's TV half, which never hands back (TV)
+	logAs     string         // the component of the log's line ("": beam-core; "-": no line)
+	undo      *undoable      // beam setup's, while a TV is half set up
 }
 
 // Main runs beam with its arguments (without the program name) and returns the exit code.
@@ -105,6 +109,8 @@ func Main(args []string) int {
 	}
 	os.Unsetenv("BEAM_SCRIPT")
 	os.Unsetenv("BEAM_STARTED_AS")
+	b.sceneTV, b.inScene = os.LookupEnv("BEAM_SCENE_TV")
+	os.Unsetenv("BEAM_SCENE_TV") // (still in b.env: the bash beam, handed the line, goes by it too)
 	if os.Getenv("BEAM_CORE_DECLINED") != "" {
 		// handed back already, and back here: the beam beside this program is this program
 		fmt.Fprintln(b.stderr, "beam: the bash beam ran the Go beam again; reinstall Beam")
@@ -446,7 +452,7 @@ func parse(words []string) (op, []string) {
 		if len(args) > 0 && args[0] == "search" {
 			return opYoutubeSearch, args[1:]
 		}
-		if len(args) == 0 && isScene("youtube") { // a scene from before this was a command: bash runs it
+		if len(args) == 0 && isScene("youtube") { // a scene from before this was a command: it runs (run)
 			return opNone, nil
 		}
 		return opYoutube, args
@@ -506,6 +512,9 @@ func (b *beam) run(ctx context.Context, args []string) int {
 		}
 	}
 	b.words = words
+	if len(words) > 0 && words[0] == "scenes" { // before the TV: it needs none, nor one that's there
+		return b.listScenes()
+	}
 	if adaptersForm(words) { // beam desk adapters: the computer's, whatever the TV
 		return b.adapters(ctx, words[1:])
 	}
@@ -516,12 +525,20 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	// beam tv <command> but on and off (beam's own, for every kind): below, by kind
 	toolCmd := tvForm(words) && !tvOnOff(words)
 	screenCmd := screenForm(words)
-	if o == opNone && !toolCmd && !screenCmd {
+	// beam <scene>, or a word that's neither a command nor a scene: said once the TV and the
+	// speaker are worked out, as the bash beam does. (beam youtube alone, with a scene called
+	// youtube, runs it)
+	scene := o == opNone && !toolCmd && !screenCmd && len(words) > 0 &&
+		(!isBashCommand(words[0]) || words[0] == "youtube" && len(words) == 1)
+	if o == opNone && !toolCmd && !screenCmd && !scene {
 		return b.declined()
 	}
 	tv, err := config.ResolveTV(b.wantTV, s)
 	if err != nil {
 		return b.declined()
+	}
+	if b.inScene {
+		b.wantTV = b.sceneTV
 	}
 	// With no -s and none in the environment, the bash beam's resolution sees the speaker
 	// the config (or the learned file) names, as it has sourced them by then
@@ -546,6 +563,9 @@ func (b *beam) run(ctx context.Context, args []string) int {
 			return 2
 		}
 		return b.declined()
+	}
+	if scene {
+		return b.sceneOrUnknown(ctx, words[0], tv)
 	}
 	if screenCmd { // whatever the TV: the desktop's half is the same for them all
 		if !tvKinds[kind] || b.export(tv) != nil {
