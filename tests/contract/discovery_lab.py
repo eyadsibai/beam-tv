@@ -1,5 +1,6 @@
 """A network of its own for `beam discover` and `beam setup`, with devices on it that can lose the
-first request or answer late (test_beam_discover.py, test_beam_setup.py). Linux only.
+first request or answer late (test_beam_setup.py). Linux only. The Go suite of beam discover has a
+lab of its own, core/internal/contract/lab_linux.go.
 
 Lab() starts this file in new user, network and mount namespaces (unshare, no root) that hold
 only loopback and dummy interfaces on TEST-NET-1 (192.0.2.0/24, on no real network), with the

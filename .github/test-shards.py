@@ -32,11 +32,10 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # Seconds per module, by suite, a line each and sorted by name: branches that add or remove
-# test modules then rarely conflict here. Linux's are main run 49053882370's (test_beam_discover, _logs and _settings: run
+# test modules then rarely conflict here. Linux's are main run 49053882370's (test_beam_logs and _settings: run
 # 49110723421's, with the tests added since; _scenes, _setup and _status: on a developer's computer)
 UNIT_LINUX = {
     "contract.test_beam_chromecast": 89,
-    "contract.test_beam_discover": 190,
     "contract.test_beam_doctor": 12,
     "contract.test_beam_lg_apps": 89,
     "contract.test_beam_lg_pipe": 22,

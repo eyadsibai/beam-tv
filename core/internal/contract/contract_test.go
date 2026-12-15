@@ -377,7 +377,7 @@ func TestSafeHost(t *testing.T) {
 		"tv":               false, "localhost": false, "tv.local": false, "192.0.2.7": false, "192.0.2.7:80": false, "10.1": false, "3232235777": false,
 		"0xc0a80101": false, "0177.1": false, "fe80::1": false, "[fe80::1%eth0]:80": false, "0.0.0.0": false, "$HOST": false, "cec0": false,
 	} {
-		if err := safeHost(host); (err == nil) != ok {
+		if err := ordinary.safeHost(host); (err == nil) != ok {
 			t.Errorf("%q: %v", host, err)
 		}
 	}
@@ -397,7 +397,7 @@ func TestSafeSetting(t *testing.T) {
 		"BEAM_TV_den=lg 127.0.0.2xmac=$M": false,
 	} {
 		name, value, _ := strings.Cut(setting, "=")
-		if err := safeSetting(name, value); (err == nil) != ok {
+		if err := ordinary.safeSetting(name, value); (err == nil) != ok {
 			t.Errorf("%s: %v", setting, err)
 		}
 	}
@@ -410,7 +410,7 @@ func TestSafeInput(t *testing.T) {
 		"10.1": false, "10.1.": false, "10.1\v": false, "a\v10.1": false, "a\u00a010.1": false, "\uff11\uff10.1": false, "10\u30021": false, "10\u200b.1": false, "\u0661\u0660.1": false,
 		"lg:tv": false, "lg\uff1atv": false, "lg:auto": false, "cec:auto": true, "hdmi:/dev/cec1": true, "cec:tv": false,
 	} {
-		if err := safeInput(text); (err == nil) != ok {
+		if err := ordinary.safeInput(text); (err == nil) != ok {
 			t.Errorf("%q: %v", text, err)
 		}
 	}
@@ -452,7 +452,7 @@ func TestOnlyLoopback(t *testing.T) {
 		"::ffff:192.0.2.1": false, "fe80::1%eth0": false, "tv.local": false, "http://TV.LOCAL.:80/": false, "lg:tv.local": false,
 		"lg:fe80::1": false, "tv.lan:3000": false, "tv.home.arpa": false, "config.local/x": false, "02:00:00:00:00:01": true,
 	} {
-		if err := onlyLoopback(text); (err == nil) != ok {
+		if err := ordinary.onlyLoopback(text); (err == nil) != ok {
 			t.Errorf("%q: %v", text, err)
 		}
 	}

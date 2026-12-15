@@ -244,7 +244,7 @@ class Guard(unittest.TestCase):
         return link
 
     # beam discover and beam tv find (and beam setup's search): SSDP, mDNS and the TVs' ports.
-    # That not a packet goes out is test_beam_discover.py's, on a network with devices to hear it
+    # That not a packet goes out is core/internal/contract/discover's, on a network with devices to hear it
 
     def test_go_searches_nothing(self):
         prefix = self.need_netns()
