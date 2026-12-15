@@ -78,7 +78,7 @@ func (s *stage) seek(to float64) bool {
 
 const probed = `case "$*" in
 *broken*) echo "broken: Invalid data found" >&2; exit 1 ;;
-*slow*) exec sleep 30 ;;
+*slow*) : >"${0%/*}/probing"; exec sleep 30 ;;
 *old*) v='"codec_name":"mpeg4","width":640,"height":480' ;;
 *tall*) v='"codec_name":"h264","pix_fmt":"yuv420p","width":3840,"height":2160' ;;
 *) v='"codec_name":"h264","pix_fmt":"yuv420p","width":1920,"height":1080' ;;
@@ -528,6 +528,16 @@ func TestANewerCommand(t *testing.T) {
 	k.do("play", cast(on("192.0.2.1")), k.film("slow.mp4"))
 	for k.tv.screen == nil {
 		(<-k.posted)()
+	}
+	// The older one's ffprobe is under way: one that was never started can't be left running
+	probing := filepath.Join(k.dir, "bin", "probing")
+	for end := time.Now().Add(10 * time.Second); ; time.Sleep(time.Millisecond) {
+		if _, err := os.Stat(probing); err == nil {
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatal("ffprobe never started")
+		}
 	}
 	began := time.Now()
 	k.do("play", on("192.0.2.2"), k.film("b.mp4"))
