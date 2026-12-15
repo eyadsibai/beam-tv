@@ -52,7 +52,7 @@ type relay struct {
 	since    int    // the pieces that were, since then
 	logged   string
 	refs     map[string]*list.Element // n -> ref
-	ids      map[string]*list.Element // its address -> the same
+	ids      map[refID]*list.Element  // its address, and whose -> the same
 	order    *list.List               // the refs, the longest unnamed first
 	next     int
 	refBytes int
@@ -63,11 +63,18 @@ type header struct{ name, value string }
 
 type ref struct {
 	n, url string
-	own    bool // named by the page's own host, which may name more of its own
+	own    bool // named by the page's own host, which may name more of its own: fixed for the ref
+}
+
+// refID is what one ref stands for: an address that another playlist names too gets a ref of its
+// own unless both are the page's own, or neither is.
+type refID struct {
+	url string
+	own bool
 }
 
 func newRelay(key string, m Media, page *Page, port int) *relay {
-	r := &relay{key: key, url: m.URL, port: port, refs: map[string]*list.Element{}, ids: map[string]*list.Element{},
+	r := &relay{key: key, url: m.URL, port: port, refs: map[string]*list.Element{}, ids: map[refID]*list.Element{},
 		order: list.New(), limits: [3]int{refsKept, refsBytes, entriesMax}, page: page, log: func(string, string) {}, login: secret(24)}
 	hosts := []string{m.URL}
 	if page != nil {
@@ -681,22 +688,22 @@ func (r *relay) refsFor(urls []string, own bool) map[string]string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for _, u := range urls {
-		e := r.ids[u]
+		id := refID{u, own}
+		e := r.ids[id]
 		if e == nil {
-			e = r.order.PushBack(&ref{n: strconv.Itoa(r.next), url: u})
+			e = r.order.PushBack(&ref{n: strconv.Itoa(r.next), url: u, own: own})
 			r.next++
-			r.ids[u], r.refs[e.Value.(*ref).n] = e, e
+			r.ids[id], r.refs[e.Value.(*ref).n] = e, e
 			r.refBytes += len(u)
 		} else {
 			r.order.MoveToBack(e) // named again: now among the newest, kept the longest
 		}
-		e.Value.(*ref).own = e.Value.(*ref).own || own
 		names[u] = r.address(e.Value.(*ref).n, u)
 	}
 	for r.order.Len() > r.limits[0] || r.refBytes > r.limits[1] && r.order.Len() > 1 {
 		old := r.order.Remove(r.order.Front()).(*ref) // the oldest: never one of these
 		delete(r.refs, old.n)
-		delete(r.ids, old.url)
+		delete(r.ids, refID{old.url, old.own})
 		r.refBytes -= len(old.url)
 	}
 	return names

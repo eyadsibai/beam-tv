@@ -555,6 +555,42 @@ func TestAPlaylistRewritten(t *testing.T) {
 	}
 }
 
+// Two playlists name the same address, one the page's own and one not: each gets an address of
+// its own on the relay, with what its playlist could vouch for, and neither changes the other's,
+// in either order.
+func TestTheSameAddressFromTwoPlaylists(t *testing.T) {
+	const seg = "https://m.example/seg.ts"
+	for _, ownFirst := range []bool{true, false} {
+		r := newRelay("KEY", Media{URL: "https://m.example/v.m3u8"}, nil, 5)
+		named := map[bool]string{}
+		for _, own := range []bool{ownFirst, !ownFirst} {
+			got, err := r.rewrite("#EXTM3U\n"+seg+"\n", "https://m.example/v.m3u8", own)
+			if err != nil {
+				t.Fatal(err)
+			}
+			named[own] = strings.TrimSuffix(strings.TrimPrefix(strings.SplitN(got, "\n", 3)[1], "http://127.0.0.1:5/relay/KEY/"), ".ts")
+		}
+		if named[true] == named[false] {
+			t.Errorf("own first %v: one address for both, %s", ownFirst, named[true])
+		}
+		for _, own := range []bool{true, false} {
+			if u, mine := r.lookup(named[own]); u != seg || mine != own {
+				t.Errorf("own first %v: the %v playlist's %s is %s, own %v", ownFirst, own, named[own], u, mine)
+			}
+		}
+		// named again by each: the same addresses, as they were
+		for _, own := range []bool{false, true} {
+			got, _ := r.rewrite("#EXTM3U\n"+seg+"\n", "https://m.example/v.m3u8", own)
+			if !strings.Contains(got, "/KEY/"+named[own]+".ts") {
+				t.Errorf("own first %v: named again by the %v one: %s", ownFirst, own, got)
+			}
+		}
+		if _, mine := r.lookup(named[false]); mine {
+			t.Errorf("own first %v: the other playlist's address came to be the page's own", ownFirst)
+		}
+	}
+}
+
 func TestTheRelayKeepsOnlySoManyAddresses(t *testing.T) {
 	r := newRelay("KEY", Media{URL: "https://m.example/v.m3u8"}, nil, 5)
 	r.limits = [3]int{3, 100, 8}
