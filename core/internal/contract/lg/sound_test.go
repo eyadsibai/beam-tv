@@ -47,9 +47,9 @@ func TestSound_Steps(t *testing.T) {
 
 func TestSound_ABadLevel(t *testing.T) {
 	h := newTV(t)
-	// 127.5 is a decimal that the seal lets through: 1.5 reads as an address, 1.0.0.5, which it
-	// refuses
-	for _, arg := range []string{"loud", "-5", "127.5", ""} {
+	// Decimals the seal lets through, above 100 and below: 1.5 reads as an address, 1.0.0.5,
+	// which it refuses (0.5 would be 0.0.0.5, which leads nowhere)
+	for _, arg := range []string{"loud", "-5", "127.5", "0.5", ""} {
 		h.Beam("vol", arg).Want(1, "", "lgtv: usage: beam tv vol [N|up|down]\n")
 	}
 	h.wantVolume(12, false)
