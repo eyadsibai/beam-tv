@@ -237,7 +237,7 @@ func (s *Screen) Help() { io.WriteString(s.Out, help) }
 
 // Run does beam screen <args> and returns its exit code. A signal is ctx done: a screen
 // being started is undone, one being stopped is stopped all the same, and Run returns 1 (the
-// caller ends by the signal). setup and pair, but pair --web, aren't here (Elsewhere).
+// caller ends by the signal). setup and pair, but pair --web, are internal/screensetup's.
 func (s *Screen) Run(ctx context.Context, args []string) int {
 	cmd := "on"
 	if len(args) > 0 {
@@ -264,7 +264,7 @@ func (s *Screen) Run(ctx context.Context, args []string) int {
 	case "status":
 		s.status(ctx, len(args) > 0 && args[0] == "--json")
 	case "setup":
-		err = failure("usage: tv-screen setup") // (with no arguments it's elsewhere)
+		err = failure("usage: tv-screen setup") // (with no arguments it's internal/screensetup's)
 	case "pair":
 		if len(args) == 0 || args[0] != "--web" {
 			err = failure("usage: tv-screen pair [--web]")
@@ -283,12 +283,6 @@ func (s *Screen) Run(ctx context.Context, args []string) int {
 		return 1
 	}
 	return 0
-}
-
-// Elsewhere says whether the command is one that isn't here yet: the guided setup, and
-// pairing from the terminal (screensetup.py).
-func Elsewhere(args []string) bool {
-	return len(args) == 1 && (args[0] == "setup" || args[0] == "pair") || len(args) > 1 && args[0] == "pair" && args[1] == ""
 }
 
 // parse reads the options of on (and headless, whose action is the word among them).

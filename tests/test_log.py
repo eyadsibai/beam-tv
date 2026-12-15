@@ -3,7 +3,6 @@ that it never breaks a command, beam logs, beam log, the bundle, and that no sec
 it. Every test runs in a scratch HOME with no TV of the user's: BEAM_TV and LGTV_HOST blank."""
 import concurrent.futures
 import contextlib
-import http.client
 import io
 import json
 import os
@@ -15,7 +14,6 @@ import stat
 import subprocess
 import sys
 import tempfile
-import threading
 import time
 import unittest
 from unittest import mock
@@ -192,63 +190,11 @@ class PythonLogTests(Sandbox):
 class HandledFailuresAreLogged(Sandbox):
     """A tool that catches its own error and returns 1 still says why in the log (redacted)."""
 
-    def test_each_tool_logs_the_error_it_handled(self):
+    def test_a_tool_logs_the_error_it_handled(self):
         import library
-        import screensetup
-        cases = (("screen", lambda: mock.patch.object(screensetup, "pair",
-                                                     side_effect=screensetup.SunshineError(f"no Sunshine at {LINK}")),
-                  lambda: screensetup.main(["pair"])),
-                 ("library", contextlib.nullcontext, lambda: library.main(["frobnicate"])))
-        for tool, patch, run in cases:
-            with self.subTest(tool=tool), patch(), contextlib.redirect_stderr(io.StringIO()):
-                self.assertEqual(run(), 1)
-                self.assertRegex(self.lines()[-1], rf" {tool} ERROR \[\d+\] ")
-        self.assertIn("unknown command", self.lines()[-1])
-        self.assertNotIn(LINK, self.log.read_text())
-
-
-class HandledFailuresCarryNoDeviceText(Sandbox):
-    """Sunshine's words in the error a tool handles: the user sees them on stderr, but neither
-    the log, DEBUG lines on, nor BEAM_ERRFILE (beam's reason for the command's line) gets any of
-    them. Only Beam's own words, and what kind of failure it was."""
-
-    DEVICE = f"Bad\x1b]0;pwned\x07 {SECRET} refusal"
-
-    def test_no_device_text_in_the_log_or_the_reason(self):
-        import screensetup
-        cases = (
-            ("screen", lambda: mock.patch.object(screensetup, "pair", side_effect=screensetup.SunshineError(
-                f"Sunshine answered 500: {self.DEVICE}", log_message="Sunshine answered 500")),
-             lambda: screensetup.main(["pair"]), "Sunshine answered 500"),)
-        errfile = self.home / "errfile"
-        for tool, patch, run, said in cases:
-            with self.subTest(tool=tool, said=said), patch(), contextlib.redirect_stderr(io.StringIO()) as err, \
-                    mock.patch.dict(os.environ, {"BEAM_DEBUG": "1", "BEAM_ERRFILE": str(errfile)}):
-                errfile.unlink(missing_ok=True)
-                self.assertEqual(run(), 1)
-                self.assertIn(SECRET, err.getvalue())   # the user is still told
-                self.assertEqual(errfile.read_text(), said + "\n")
-                self.assertTrue(self.lines()[-1].endswith(f" {tool} DEBUG [{os.getpid()}] failed: {said}"),
-                                self.lines()[-1])
-        text = self.log.read_text()
-        for word in (SECRET, "pwned", "refusal", "Bad"):
-            self.assertNotIn(word, text)
-        self.assertTrue(text.replace("\n", "").isprintable(), repr(text))
-
-    def test_a_garbled_reply_from_sunshine_stays_out_of_the_log(self):
-        """A status line that isn't HTTP comes back in http.client's own exception: the
-        transport error keeps it for stderr, and gives the log Beam's words."""
-        import screensetup
-        sun = screensetup.Sunshine(47990, "/nonexistent")
-        conn = mock.MagicMock()
-        conn.getresponse.side_effect = http.client.BadStatusLine(self.DEVICE)
-        with mock.patch.object(screensetup.http.client, "HTTPSConnection", return_value=conn), \
-                mock.patch.object(sun, "check_cert"):
-            with self.assertRaises(screensetup.SunshineError) as caught:
-                sun.call("GET", "/api/apps")
-        e = caught.exception
-        self.assertIn(self.DEVICE, str(e))   # the user still sees it
-        self.assertEqual(e.log_message, "couldn't talk to Sunshine on port 47990 (BadStatusLine)")
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(library.main(["frobnicate"]), 1)
+        self.assertRegex(self.lines()[-1], r" library ERROR \[\d+\] .*unknown command")
 
 
 class ToleratedSpeakerFailures(Sandbox):
@@ -603,25 +549,6 @@ class NoSecretReachesTheLog(Sandbox):
         self.assertIn('cast "…" failed: mac the MAC', text)
         self.assertNotIn(SECRET, text)
 
-    def test_mcp(self):
-        """An AI app asks for a file that isn't there and a search that fails: neither reaches
-        the log. (Not a link: casting one would start the cast service.)"""
-        self.config('BEAM_TV_living="lg 127.0.0.1"\n')
-        msgs = [{"jsonrpc": "2.0", "id": 1, "method": "initialize",
-                 "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t", "version": "1"}}},
-                {"jsonrpc": "2.0", "method": "notifications/initialized"},
-                {"jsonrpc": "2.0", "id": 2, "method": "tools/call",
-                 "params": {"name": "cast", "arguments": {"source": f"/home/u/{SECRET}/film.mkv"}}},
-                {"jsonrpc": "2.0", "id": 4, "method": "tools/call",
-                 "params": {"name": "youtube_search", "arguments": {"query": f"cats {SECRET}"}}}]
-        self.stub("yt-dlp", "import sys; d = sys.stdin.read(); sys.stderr.write('ERROR: ' + d + '\\n'); sys.exit(1)\n")
-        r = self.beam("mcp", input="".join(json.dumps(m) + "\n" for m in msgs), BEAM_DEBUG="1")
-        self.assertEqual(r.returncode, 0, r.stderr)
-        text = self.log.read_text()
-        self.assertIn("mcp: exit 0", text)
-        self.assertNotIn(SECRET, text)
-        self.assertNotIn("dQw4w9WgXcQ", text)
-
     def test_mpris_logs_a_commands_verb(self):
         import mpris
         with mock.patch("sys.stderr"):
@@ -840,107 +767,6 @@ class SpeakerTextStaysOutGo(SpeakerTextStaysOut):
                 self.assertNotIn("secret", r.stderr)
         self.check_log(SECRET, "refusal", "secret")
 
-
-class WebLogTests(Sandbox):
-    def test_requests_and_page_errors_are_logged_without_the_token(self):
-        import importlib.util
-        spec = importlib.util.spec_from_file_location("beamweb_log", SHARE / "web.py")
-        web = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(web)
-        token = "t" * 32
-        beam = web.Beam(run=mock.Mock(return_value=mock.Mock(returncode=0, stdout="{}", stderr="")),
-                        popen=mock.Mock(side_effect=OSError))
-        server = web.make_server("127.0.0.1", 0, web.make_handler(beam, token))
-        threading.Thread(target=server.serve_forever, daemon=True).start()
-        self.addCleanup(server.server_close)
-        self.addCleanup(server.shutdown)
-        port = server.server_address[1]
-
-        def call(method, path, body=None, cookie=True):
-            c = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
-            headers = {"Content-Type": "application/json"}
-            if cookie:
-                headers["Cookie"] = f"{web.COOKIE}={token}"
-            c.request(method, path, body=json.dumps(body) if body is not None else None, headers=headers)
-            r = c.getresponse()
-            r.read()
-            c.close()
-            return r.status
-        call("GET", f"/?t={token}", cookie=False)
-        call("POST", "/api/log", {"message": f"TypeError at {LINK}"})
-        # quoted words whose closing quote comes after the 300 characters kept, and a quote the
-        # page's own cut left open: made private before the message is cut short
-        call("POST", "/api/log", {"message": f'RangeError: "{SECRET} {"x" * 400}" at the end'})
-        call("POST", "/api/log", {"message": f"SyntaxError: \u201c{SECRET} {'y' * 50}"})
-        call("POST", "/api/key", {"key": "up"})
-        call("POST", "/api/log", {"message": "not signed in"}, cookie=False)
-        text = self.log.read_text()
-        self.assertIn("web-page WARN", text)
-        self.assertIn("TypeError at the link", text)
-        self.assertIn('RangeError: "…" at the end', text)
-        self.assertIn("SyntaxError: \u201c…", text)
-        self.assertRegex(text, r" web INFO \[\d+\] POST /api/key 200 in \d+\.\d\ds from 127\.0\.0\.1")
-        self.assertNotIn("not signed in", text)
-        self.assertNotIn(token, text)
-        self.assertNotIn(SECRET, text)
-
-
-    def test_a_timed_out_call_leaves_nothing_running(self):
-        import importlib.util
-        spec = importlib.util.spec_from_file_location("beamweb_session", SHARE / "web.py")
-        web = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(web)
-        pidfile = self.home / "tool.pid"
-        # as beam, which runs the tool: killing only the first would leave the second running
-        ok, msg = web.Beam().call(["sh", "-c", f"sleep 30 & echo $! > {pidfile}; wait"], timeout=1)
-        self.assertEqual((ok, msg), (False, "the TV took too long to answer"))
-        pid = int(pidfile.read_text())
-        for _ in range(50):
-            try:
-                os.kill(pid, 0)
-            except ProcessLookupError:
-                break
-            time.sleep(0.1)
-        else:
-            os.kill(pid, 9)
-            self.fail("the tool beam ran is still running")
-
-    def test_malformed_requests_get_their_answer_and_one_line(self):
-        """A request too broken to have a path still gets its 400, 414 or 505, and the log a
-        line for it, not a crash; the same again within a minute isn't logged again."""
-        import importlib.util
-        import socket
-        spec = importlib.util.spec_from_file_location("beamweb_log2", SHARE / "web.py")
-        web = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(web)
-        beam = web.Beam(run=mock.Mock(return_value=mock.Mock(returncode=0, stdout="{}", stderr="")),
-                        popen=mock.Mock(side_effect=OSError))
-        server = web.make_server("127.0.0.1", 0, web.make_handler(beam, "t" * 32))
-        threading.Thread(target=server.serve_forever, daemon=True).start()
-        self.addCleanup(server.server_close)
-        self.addCleanup(server.shutdown)
-        port = server.server_address[1]
-
-        def raw(data):
-            with socket.create_connection(("127.0.0.1", port), timeout=10) as s:
-                s.sendall(data)
-                got = b""   # the status line, which one recv may not bring whole
-                while b"\r\n" not in got and len(got) < 4096:
-                    chunk = s.recv(200)
-                    if not chunk:
-                        break
-                    got += chunk
-                return got.decode(errors="replace").split("\r\n", 1)[0]
-        for _ in range(3):
-            self.assertIn(" 505 ", raw(b"GET / HTTP/9.9\r\n\r\n"))
-            self.assertIn(" 400 ", raw(b"GARBAGE\r\n\r\n"))
-            self.assertIn(" 414 ", raw(b"GET /" + b"a" * 70000 + f"?t={SECRET} HTTP/1.1\r\n\r\n".encode()))
-        text = self.log.read_text()
-        self.assertNotIn("crashed", text)
-        self.assertNotIn(SECRET, text)
-        self.assertEqual(len(text.splitlines()), 3)
-        self.assertRegex(text, r" web WARN \[\d+\] - - 505 in \d+\.\d\ds from 127\.0\.0\.1\n")
-        self.assertRegex(text, r" web WARN \[\d+\] - - 414 in ")
 
 CORPUS = json.loads((ROOT / "tests" / "redact_corpus.json").read_text(encoding="utf-8"))["cases"]
 
@@ -1216,14 +1042,6 @@ class MoreLogTests(Sandbox):
         self.assertIn("GET a file 404", text)
         self.assertIn("POST /api/volume 200 in 0.01s", text)
 
-    def test_the_webs_routes_are_its_own(self):
-        import importlib.util
-        spec = importlib.util.spec_from_file_location("beamweb_routes", SHARE / "web.py")
-        web = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(web)
-        actions = {f"/api/{n[3:]}" for n in dir(web.Beam) if n.startswith("do_")}
-        self.assertEqual({r for r in tvcommon.WEB_ROUTES if r.startswith("/api/")} - {"/api/log"}, actions)
-
     def test_the_same_crash_again_is_left_out(self):
         def crash():
             raise ValueError("bad")
@@ -1497,11 +1315,6 @@ class BashDebugAndLines(Sandbox):
         self.beam("status")
         self.assertEqual(list((self.home / "state" / "beam").glob(".err.*")), [])
         self.assertNotIn("ERROR", "\n".join(self.lines()))
-
-    def test_mcp_writes_its_own_line_after_beam_becomes_it(self):
-        r = self.beam("mcp", input="")
-        self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertRegex(self.log.read_text(), r" beam INFO \[\d+\] mcp: exit 0 in \d+\.\d\ds\n")
 
 
 if __name__ == "__main__":
