@@ -1782,7 +1782,7 @@ class Log(BeamTestCase):
             stderr += self.beam("key", key, env=debug).stderr
         self.sim.set(forget_client=True)
         stderr += self.beam("key", "up", env=debug).stderr
-        text = (self.home.state / "beam.log").read_text()
+        text = harness.said((self.home.state / "beam.log").read_text())
         self.assertIn("androidtv", text)   # it did log
         pems = "".join((self.home.keys_dir / f"androidtv-{f}.pem").read_text() for f in ("cert", "key"))
         secrets = [codes[0], MAC, MAC.replace(":", ""), video, "example.com", "s3cr3t-t0ken", "my secret", "PRIVATE KEY",
