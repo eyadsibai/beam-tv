@@ -15,7 +15,8 @@
 // tests run under BEAM_IMPL=python, and TestHandedBack holds the Go beam to handing them
 // back.
 //
-// It was tests/contract/test_beam_status.py.
+// It was tests/contract/test_beam_status.py, which keeps one test: a TV whose host comes from
+// the shell ("lg $WHERE"), as the seal takes no $ in a host.
 package status
 
 import (

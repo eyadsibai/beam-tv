@@ -129,6 +129,9 @@ func TestApps_OtherKinds(t *testing.T) {
 	if got.TV != "" || got.Kind != "" {
 		t.Errorf("with no TV: tv %q, kind %q", got.TV, got.Kind)
 	}
+	if len(got.Apps) == 0 {
+		t.Error("with no TV, no favourites: want each, saying why it can't open")
+	}
 	for _, a := range got.Apps {
 		if a.Reason != "no TV set up (beam setup)" {
 			t.Errorf("with no TV, %s: %q", a.Name, a.Reason)

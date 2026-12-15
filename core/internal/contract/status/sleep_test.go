@@ -8,6 +8,7 @@ package status
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -58,8 +59,9 @@ func (h sleepHome) fire() *contract.Result {
 // runAsSystemd runs what a unit was given after its --, as systemd's user manager starts
 // it: from /, with its --setenv variables, and not the home's locale and time zone. (The
 // rest of the home's environment stays: what keeps a test's beam from the network and the
-// desktop, and the bash beam alone under BEAM_IMPL=python.) The folders it passes must be
-// the home's own.
+// desktop, and the bash beam alone under BEAM_IMPL=python.) It must pass each of the home's
+// folders, as the home has it: systemd's manager has none of them, and the seal won't have a
+// script set them, so one the unit left out is a failure here, not left to the home's.
 func (h sleepHome) runAsSystemd(args []string) *contract.Result {
 	h.t.Helper()
 	at := slices.Index(args, "--")
@@ -77,15 +79,22 @@ func (h sleepHome) runAsSystemd(args []string) *contract.Result {
 		}
 	}
 	sort.Strings(env)
+	passed := map[string]bool{}
 	for _, kv := range env {
 		k, v, _ := strings.Cut(kv, "=")
 		if home, ok := folders[k]; ok {
 			if v != home {
 				h.t.Errorf("the timer has %s=%s, want the home's %s", k, v, home)
 			}
+			passed[k] = true
 			continue
 		}
 		script += " && export " + k + "=" + quote(v)
+	}
+	for _, k := range slices.Sorted(maps.Keys(folders)) {
+		if !passed[k] {
+			h.t.Errorf("the timer isn't given %s: systemd's manager hasn't the home's", k)
+		}
 	}
 	script += " && exec"
 	for _, a := range args[at+1:] {
@@ -416,16 +425,6 @@ func TestSleep_ANewAddressDoesntMakeItAnotherTV(t *testing.T) {
 	h.write(`BEAM_TV_living="lg 127.0.0.77` + mac + `"` + "\n" + others)
 	h.Beam("-t", "living", "tv", "off", "--in", "30m").WantMatch(0, "living turns off(?s:.*)", "")
 	h.config(others, mac)
-	h.wantFired(0)
-	h.untilOff()
-}
-
-func TestSleep_AConfigOnlyAShellReads(t *testing.T) {
-	// It's bash's to read, and the timer reads it again when it goes off. (The Python test had
-	// the host itself from the shell, BEAM_TV_living="lg $WHERE": the seal takes no $ in a host.)
-	h := newSleep(t)
-	h.write("WHERE=$(echo x)\nBEAM_TV_living=\"lg " + h.host + "\"\n" + others)
-	h.Beam("-t", "living", "tv", "off", "--in", "30m").WantMatch(0, "living turns off(?s:.*)", "")
 	h.wantFired(0)
 	h.untilOff()
 }
