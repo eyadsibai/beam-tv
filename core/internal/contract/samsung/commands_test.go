@@ -258,11 +258,13 @@ func TestKeys_RawCodesPassThrough(t *testing.T) {
 }
 
 func TestKeys_AGapBetweenKeys(t *testing.T) {
-	// 200 ms between presses, so the TV takes each one
+	// 200 ms between presses, so the TV takes each one. The times are when the simulated TV
+	// read them, and a busy machine may read one late, the next on time: a gap can look 20 ms
+	// short (CI saw 0.178). Keys sent with no wait, or half of it, still fail.
 	h := newTV(t)
 	h.Beam("key", "up", "down", "left").Want(0, "", "")
 	times := h.state().KeyTimes
-	if len(times) != 3 || times[1]-times[0] < 0.18 || times[2]-times[1] < 0.18 {
+	if len(times) != 3 || times[1]-times[0] < 0.12 || times[2]-times[1] < 0.12 || times[2]-times[0] < 0.35 {
 		t.Errorf("the keys came at %v", times)
 	}
 }
