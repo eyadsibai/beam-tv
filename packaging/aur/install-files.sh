@@ -11,6 +11,7 @@ lib="$pkgdir/usr/lib/$name"
 install -Dm644 -t "$lib/share/beam" .local/share/beam/*.py .local/share/beam/*.html
 install -d "$pkgdir/usr/bin"
 for f in .local/bin/*; do
+  [[ -f $f ]] || continue   # a program is a file: no folder (a __pycache__) goes in
   t=${f##*/}
   install -Dm755 "$f" "$lib/bin/$t"
   ln -s "/usr/lib/$name/bin/$t" "$pkgdir/usr/bin/$t"
