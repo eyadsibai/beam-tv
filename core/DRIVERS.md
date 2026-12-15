@@ -208,7 +208,7 @@ To see that a suite would catch a mistake, make one: change a line of the driver
 
 One suite a kind in `tests/contract/`, run against both implementations:
 
-- **`<kind>_harness.py`**, modelled on `lg_harness.py` and `samsung_harness.py`:
+- **`<kind>_harness.py`**, modelled on `lg_harness.py`:
   - it starts the simulator (`tests/sim/<kind>_sim.py`) on a loopback address of its own (any free `127.x.y.z` on Linux, so two runs at once don't collide);
   - it makes a scratch `Home` with that TV set up.
 - **`test_beam_<kind>.py`** drives the real bash `beam` two ways:
