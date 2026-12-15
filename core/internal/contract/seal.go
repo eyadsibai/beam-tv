@@ -529,6 +529,9 @@ func onlyLoopback(text string) error {
 // last filling the bytes left. Anything else (a dot at the end, 08, a number too big for its
 // bytes) isn't an address to it but a name, so it's false here: never taken for loopback.
 // (inet_aton takes white space and what follows after the address too; this doesn't.)
+//
+// It isn't netdial's reading (netdial.Literal and its inetAton), though that's the same: the
+// seal stays apart from the code it checks, so a fault there can't open it too.
 func inetAton(host string) (netip.Addr, bool) {
 	parts := strings.Split(host, ".")
 	if len(parts) > 4 {
