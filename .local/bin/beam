@@ -1039,7 +1039,7 @@ status_json() {
   sonos_field() { sed -n "s/^$1 //p" "$tmp/sonos" | head -1 | tr -d '[:space:]'; }
   local tvvol screen_json sleep_json app_name; tvvol="$(field volume)"
   # What to call the app on screen, the same in every remote
-  app_name="$(core_app_name "$(field app)")"
+  app_name="$(BEAM_ERRFILE="$tmp/name.err" core_app_name "$(field app)")"
   [[ -n $app_name ]] || app_name='{}'
   screen_json="$(cat "$tmp/screen")"
   [[ -n $screen_json ]] || screen_json='{}'
