@@ -66,7 +66,9 @@ func visit(ctx context.Context, link string) *Page {
 	c.Close()
 	to, err := netip.ParseAddrPort(c.RemoteAddr().String())
 	if err == nil && atHome(to.Addr()) {
-		p.home = plain(to.Addr()) // this one alone: the rest of what a name is answered with may be anybody's
+		// this one alone: the rest of what a name is answered with may be anybody's. Its zone
+		// stays: the same number on another network may be another device
+		p.home = to.Addr().Unmap()
 	}
 	return p
 }
@@ -251,19 +253,23 @@ func guard(ctx context.Context, _, address string, _ syscall.RawConn) error {
 	if err != nil {
 		return errKept
 	}
-	ip := plain(to.Addr())
-	if (!atHome(ip) || ip == s.home) && !(int(to.Port()) == s.port && onThisComputer(ip)) {
-		if ip != s.home {
+	ip := plain(to.Addr())                // what kind of address it is
+	itself := to.Addr().Unmap() == s.home // the home server, on its own network (its zone too)
+	if (!atHome(ip) || itself) && !(int(to.Port()) == s.port && onThisComputer(ip)) {
+		if !itself {
 			s.toWeb.Store(true)
 		}
 		return nil
 	}
-	// The first is the one told of; but one that an app made up explains the others
+	// The first is the one told of; but one that an app made up explains the others. A dial's
+	// IPv4 and IPv6 attempts may be here at once
 	to = netip.AddrPortFrom(ip, to.Port())
-	if was := s.kept.Load(); was == nil || isMadeUp(ip) && !isMadeUp(was.Addr()) {
-		s.kept.Store(&to)
+	for {
+		was := s.kept.Load()
+		if was != nil && !(isMadeUp(ip) && !isMadeUp(was.Addr())) || s.kept.CompareAndSwap(was, &to) {
+			return errKept
+		}
 	}
-	return errKept
 }
 
 // madeUp are the addresses that some VPN and proxy apps answer every name with ("fake IP"). What a
@@ -290,7 +296,7 @@ func (p *Page) whyKept(asked *url.URL, to netip.AddrPort) *Error {
 	case p != nil && p.missed && p.owns(asked):
 		return &Error{"the link's server, " + ip.String() + ", didn't answer when Beam first tried it, so Beam couldn't tell that it's the link's own; try again",
 			"the link's server didn't answer at first"}
-	case p != nil && p.home == ip:
+	case p != nil && plain(p.home) == ip: // (for the words: guard told the zones apart)
 		if u, err := url.Parse(p.URL); err == nil && portOf(u) != strconv.Itoa(int(to.Port())) {
 			return &Error{"the link's video leads to port " + strconv.Itoa(int(to.Port())) + " of " + ip.String() + ". For a link to a server at home " +
 				"Beam goes to that server and the link's own port only, here " + portOf(u), "the link's video leads to another port at home"}
