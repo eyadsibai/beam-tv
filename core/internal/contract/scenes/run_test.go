@@ -7,6 +7,8 @@ import (
 	"regexp"
 	"syscall"
 	"testing"
+
+	"github.com/eyadsibai/beam-tv/core/internal/contract"
 )
 
 var regexpMust = regexp.MustCompile
@@ -45,17 +47,57 @@ func TestWords(t *testing.T) {
 	goRan(t, h, "beam plain", "beam quoted")
 }
 
-// Two faults of today's, which #260 puts right: a # after a space is a comment inside quotes
-// too, and the quote that leaves open stops the scene, with nothing run
-func TestToday_AHashInQuotesEndsTheLine(t *testing.T) {
-	h := newHome(t)
-	scene(t, h, "movie", "cast \"a # b.mkv\"\ncast pause\n")
-	r := h.Beam("movie")
-	if r.Code != 1 || r.Out != "> beam cast \"a\n" || !regexpMust(`No closing quotation`).MatchString(r.Err) {
-		t.Errorf("beam movie: exit %d, stdout %q, stderr %q", r.Code, r.Out, r.Err)
+// fixed260 skips a test of what #260 put right in the Go beam: the bash beam, which runs a
+// scene only without beam-core (BEAM_NO_CORE=1, one from before), keeps the faults.
+func fixed260(t *testing.T) {
+	t.Helper()
+	if !contract.InGo() {
+		t.Skip("#260: the bash beam reads a comment before the quotes, and runs a scene's lines before it reads the rest")
 	}
+}
+
+// A # inside quotes is part of the word; one that starts a word outside them is a comment,
+// quotes in it too (#260)
+func TestAHashInQuotes(t *testing.T) {
+	fixed260(t)
+	h := newHome(t)
+	scene(t, h, "movie", "cast \"Movie #1.mkv\" 'a #b'   # the film\ncast pause # it's on\n")
+	h.Beam("movie").Want(0, "> beam cast \"Movie #1.mkv\" 'a #b'  \n"+cast+"> beam cast pause\n"+cast, castErr+castErr)
+	wantRan(t, h, box+"play Movie #1.mkv a #b", box+"pause")
+	goRan(t, h, "beam movie")
+}
+
+// A mistake in any line of a scene, or of a scene it runs, stops it before its first line,
+// naming the file and the line (#260)
+func TestAMistakeStopsItBeforeItsFirstLine(t *testing.T) {
+	fixed260(t)
+	h := newHome(t)
+	for _, c := range []struct{ text, why string }{
+		{"cast pause\ncast \"Movie #1.mkv\ncast next\n", "2: a quote that isn't closed"},
+		{"cast pause\n\n# the rest\ncast 'it\n", "4: a quote that isn't closed"},
+		{"cast pause\ncast 'next' \\\n", "2: a \\ at the end of the line"}, // (with a quote: as a shell reads it)
+		{"cast pause\npleh\ncast next\n", "2: unknown command or scene 'pleh' (beam --help, beam scenes)"},
+		// a TV's name before the command is for beam's command line, not a scene's
+		{"cast pause\nkitchen cast pause\n", "2: unknown command or scene 'kitchen' (beam --help, beam scenes)"},
+		{"cast pause\n-t kitchen pleh\n", "2: unknown command or scene 'pleh' (beam --help, beam scenes)"},
+		{"cast pause\n-t\n", "2: -t needs a TV name"},
+		{"cast pause\n--speaker\n", "2: --speaker needs a speaker name"},
+	} {
+		path := scene(t, h, "movie", c.text)
+		h.Beam("movie").Want(1, "", "beam: "+path+":"+c.why+"; nothing in the scene ran\n")
+	}
+	// In a scene it runs: that one's file and line
+	scene(t, h, "movie", "cast pause\ninner\n")
+	inner := scene(t, h, "inner", "cast next\n\npleh\n")
+	h.Beam("movie").Want(1, "", "beam: "+inner+":3: unknown command or scene 'pleh' (beam --help, beam scenes); "+
+		"nothing in the scene ran\n")
 	wantRan(t, h)
 	goRan(t, h, "beam movie")
+	logLine(t, h, `ERROR \[\d+\] scene: exit 1 in \S+: .*nothing in the scene ran`)
+	// A scene that runs itself, or one that runs it, is read once
+	scene(t, h, "movie", "cast pause\nmovie\n")
+	h.With("STUB_EXIT=4").Beam("movie").Want(4, "> beam cast pause\n"+cast, castErr)
+	wantRan(t, h, box+"pause")
 }
 
 // A line for another TV or speaker is its own run; the scene's -t and -s are the rest's
@@ -97,17 +139,8 @@ func TestALineThatFails(t *testing.T) {
 	scene(t, h, "other", "-t kitchen cast pause\ncast next\n")
 	h.With("STUB_EXIT=3").Beam("other").Want(3, "> beam -t kitchen cast pause\n"+cast, castErr)
 	wantRan(t, h, kitchen+"pause")
-	// beam's own word for a line it doesn't know
-	scene(t, h, "typo", "pleh\ncast next\n")
-	h.Beam("typo").Want(1, "> beam pleh\n", "beam: unknown command or scene 'pleh' (beam --help, beam scenes)\n")
-	// A TV's name before the command is for beam's command line, not a scene's
-	scene(t, h, "named", "kitchen cast pause\ncast next\n")
-	h.Beam("named").Want(1, "> beam kitchen cast pause\n",
-		"beam: unknown command or scene 'kitchen' (beam --help, beam scenes)\n")
-	wantRan(t, h)
-	goRan(t, h, "beam movie", "beam other", "beam typo", "beam named")
+	goRan(t, h, "beam movie", "beam other")
 	logLine(t, h, `ERROR \[\d+\] scene: exit 7 in \S+(?:: .*)?`)
-	logLine(t, h, `ERROR \[\d+\] scene: exit 1 in \S+: unknown command or scene '…' \(beam --help, beam scenes\)`)
 }
 
 // A scene runs another; a scene's name wins over a TV's
