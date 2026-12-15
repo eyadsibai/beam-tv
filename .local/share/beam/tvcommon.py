@@ -1111,6 +1111,8 @@ LINK_RE = re.compile(r"(?i)https?://\S+")   # what the remotes take for a pasted
 
 
 _ANY_LINK_RE = re.compile(r"(?i)\b[a-z][a-z0-9+.-]*://\S+")
+_AFTER_SEARCH_LINK_RE = re.compile(r"://\S+")
+_LINK_TAIL_PUNCT = frozenset("'\"’”)]}>.,;")
 
 
 def redact_links(text):
@@ -1165,12 +1167,24 @@ def name_no_search(text, query, name="the search"):
 
 def search_error(text, query):
     """yt-dlp's error, to show: the search and the links in it gone. Spans are matched on the
-    original text and merged: a search that covers a whole link becomes "the search", while any
-    link only partly matched by the search (e.g. a search of "https://" or "://") stays "the link"."""
+    original text and merged: a search that covers a whole link (even when followed by a closing
+    quote or bracket) becomes "the search", while any link only partly matched by the search
+    (e.g. a search of "https://" or "://") or immediately following a search (`<search>://...`)
+    becomes "the link"."""
     text = str(text or "")
     pat = _search_pattern(query)
-    spans = [(m.start(), m.end(), False) for m in (pat.finditer(text) if pat else ())]
-    spans += [(m.start(), m.end(), True) for m in _ANY_LINK_RE.finditer(text)]
+    searches = [(m.start(), m.end()) for m in (pat.finditer(text) if pat else ())]
+    spans = [(s, e, False) for s, e in searches]
+    for s, e in searches:
+        after = _AFTER_SEARCH_LINK_RE.match(text, e)
+        if after:
+            spans.append((s, after.end(), True))
+    for m in _ANY_LINK_RE.finditer(text):
+        ls, le = m.start(), m.end()
+        if any(ss <= ls < se <= le and all(c in _LINK_TAIL_PUNCT for c in text[se:le])
+               for ss, se in searches):
+            continue
+        spans.append((ls, le, True))
     if not spans:
         return text
     spans.sort(key=lambda s: (s[0], -s[1], s[2]))
@@ -1183,6 +1197,9 @@ def search_error(text, query):
             if spans[i][1] > e:
                 e = spans[i][1]
             i += 1
+            if is_link or e > orig_end:
+                while e < len(text) and not text[e].isspace():
+                    e += 1
         out.append(text[pos:s])
         out.append("the search" if not is_link and e == orig_end else "the link")
         pos = e

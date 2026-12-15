@@ -39,7 +39,24 @@ var ErrNotJSON = errors.New("yt-dlp's answer isn't JSON")
 
 // anyLinkRe is a web address in yt-dlp's errors, which may quote the link it was given
 // (tvcommon.redact_links).
-var anyLinkRe = regexp.MustCompile(`(?i)\b[a-z][a-z0-9+.-]*://\S+`)
+var (
+	anyLinkRe         = regexp.MustCompile(`(?i)\b[a-z][a-z0-9+.-]*://\S+`)
+	afterSearchLinkRe = regexp.MustCompile(`^://\S+`)
+)
+
+func isLinkTailPunct(s string) bool {
+	for _, r := range s {
+		if !strings.ContainsRune("'\"’”)]}>.,;", r) {
+			return false
+		}
+	}
+	return true
+}
+
+// isLinkSpace matches RE2's \s (what anyLinkRe's \S+ stops at).
+func isLinkSpace(c byte) bool {
+	return c == ' ' || c == '\t' || c == '\n' || c == '\f' || c == '\r'
+}
 
 // Search searches YouTube with yt-dlp and writes one JSON line per video (id, title,
 // channel, duration, live, views) to out, n at most: tvcommon.print_youtube_search. The
@@ -150,15 +167,31 @@ type span struct {
 
 // searchError is yt-dlp's error, to show, with the search and the links in it gone
 // (tvcommon.search_error). Spans are matched on the original text and merged: a search that
-// covers a whole link becomes "the search", while any link only partly matched by the search
-// (e.g. a search of "https://" or "://") stays "the link".
+// covers a whole link (even when followed by a closing quote or bracket) becomes "the search",
+// while any link only partly matched by the search (e.g. a search of "https://" or "://") or
+// immediately following a search (<search>://...) becomes "the link".
 func searchError(text, query string) string {
+	searches := searchSpans(text, query)
 	var spans []span
-	for _, m := range searchSpans(text, query) {
+	for _, m := range searches {
 		spans = append(spans, span{m[0], m[1], false})
+		if after := afterSearchLinkRe.FindStringIndex(text[m[1]:]); after != nil {
+			spans = append(spans, span{m[0], m[1] + after[1], true})
+		}
 	}
 	for _, m := range anyLinkRe.FindAllStringIndex(text, -1) {
-		spans = append(spans, span{m[0], m[1], true})
+		ls, le := m[0], m[1]
+		covered := false
+		for _, sm := range searches {
+			if sm[0] <= ls && ls < sm[1] && sm[1] <= le && isLinkTailPunct(text[sm[1]:le]) {
+				covered = true
+				break
+			}
+		}
+		if covered {
+			continue
+		}
+		spans = append(spans, span{ls, le, true})
 	}
 	if len(spans) == 0 {
 		return text
@@ -186,6 +219,11 @@ func searchError(text, query string) string {
 		for i++; i < len(spans) && spans[i].start < e; i++ {
 			if spans[i].end > e {
 				e = spans[i].end
+			}
+			if isLink || e > origEnd {
+				for e < len(text) && !isLinkSpace(text[e]) {
+					e++
+				}
 			}
 		}
 		out.WriteString(text[pos:s])
