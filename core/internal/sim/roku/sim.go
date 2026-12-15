@@ -400,13 +400,13 @@ func (s *Sim) stateJSON() string {
 //
 // A stick has no power or inputs of its own: setting one keeps it on, and off an input.
 func (s *Sim) Set(changes map[string]any) error {
-	v, err := py.Load([]byte(simkit.JSON(changes)))
+	o, err := simkit.Changes(changes)
 	if err != nil {
 		return err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.set(py.AsObject(v))
+	return s.set(o)
 }
 
 // set is Set, in the order the Python one checked and changed things (s.mu held).
