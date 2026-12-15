@@ -478,6 +478,11 @@ func (p *player) request(s Step) {
 	for k, v := range s.Headers {
 		req.Header.Set(k, v)
 	}
+	if !slices.Contains([]string{"GET", "HEAD", "OPTIONS", "TRACE"}, s.Method) {
+		// On a new connection: the transport sends a GET again when a kept one has gone, but not
+		// a POST, and a simulator may hang up after a reply that didn't say it would
+		p.http.CloseIdleConnections()
+	}
 	resp, err := p.http.RoundTrip(req)
 	if err != nil {
 		p.say("%s", noReply(err))
