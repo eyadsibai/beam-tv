@@ -119,6 +119,19 @@ type TV struct {
 	Answered func(line string) bool
 }
 
+// StopIfRunning kills cmd and waits for it, unless it has ended: a test's cleanup, for when it
+// fails before it stops the simulator it started.
+//
+//	t.Cleanup(simtest.StopIfRunning(cmd))
+func StopIfRunning(cmd *exec.Cmd) func() {
+	return func() {
+		if cmd.ProcessState == nil {
+			cmd.Process.Kill()
+			cmd.Wait()
+		}
+	}
+}
+
 // Load reads a scenario from a file: a step a line.
 func Load(t *testing.T, path string) []Step {
 	t.Helper()

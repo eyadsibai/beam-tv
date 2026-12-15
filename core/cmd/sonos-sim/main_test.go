@@ -63,6 +63,7 @@ func TestAsThePythonOne(t *testing.T) {
 		if err := cmd.Start(); err != nil {
 			t.Fatal(err)
 		}
+		t.Cleanup(simtest.StopIfRunning(cmd))
 		line, _ := bufio.NewReader(out).ReadString('\n')
 		m := regexp.MustCompile(`^Sonos simulator on 127\.0\.0\.1:(\d+) \((.*)\); state on :(\d+)/_sim/state\n$`).FindStringSubmatch(line)
 		if m == nil || m[1] != m[3] || m[1] == "1400" || m[2] != c.name {
@@ -98,6 +99,7 @@ func TestDefaults(t *testing.T) {
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(simtest.StopIfRunning(cmd))
 	line, _ := bufio.NewReader(out).ReadString('\n')
 	if want := "Sonos simulator on " + host + ":1400 (Den); state on :1400/_sim/state\n"; line != want {
 		t.Errorf("first line %q, want %q", line, want)
