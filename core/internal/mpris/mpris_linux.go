@@ -26,15 +26,6 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/shared/runtime"
 )
 
-// Options are what beam mpris is run with.
-type Options struct {
-	Stdout, Stderr io.Writer
-	Beam           string // the beam it runs: beam tv <key>, beam tv status, beam vol
-	Cast           string // the cast it runs, for the caster's keys
-	Kind           string // the TV's kind (lg when none is set up)
-	Speaker        bool   // a speaker is linked: beam vol is the speaker's, so no volume is offered
-}
-
 // How often, and how long.
 var (
 	tvOnEvery    = 10 * time.Second // between looks at the TV while it's on
