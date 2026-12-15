@@ -139,6 +139,7 @@ func (b *beam) searchHere(in io.Reader) int {
 	}
 	if err := youtube.Search(query, 15, b.stdout); err != nil {
 		fmt.Fprintf(b.stderr, "beam: %v\n", err)
+		b.logErr = searchFailed
 		if errors.Is(err, youtube.ErrNotJSON) { // tvcommon: a ValueError, exit 2
 			return 2
 		}
@@ -146,6 +147,10 @@ func (b *beam) searchHere(in io.Reader) int {
 	}
 	return 0
 }
+
+// searchFailed is the log line's reason when a search fails: a fixed one, as yt-dlp's error
+// may quote the search.
+const searchFailed = "YouTube search failed"
 
 // searchOnTV shows a search's results on the TV, waking it first if it's off. Ctrl-C
 // stops it, and beam ends by it.

@@ -6,6 +6,8 @@ import (
 
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/apps"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 )
 
 // What the bash beam asks beam-core for where it still does a command itself (in a scene, with
@@ -26,7 +28,13 @@ func (b *beam) forBash(words []string) int {
 		fmt.Fprintln(b.stdout, py.Dumps(py.NewObject().Set("name", name).Set("builtin", builtin), false))
 		return 0
 	case words[0] == searchHidden && len(words) == 1:
-		return b.searchHere(os.Stdin)
+		// Why it failed goes where the bash beam's line reads it from, as for beam-core tv
+		errfile := os.Getenv("BEAM_ERRFILE")
+		code := b.searchHere(os.Stdin)
+		if code != 0 && errfile != "" && b.logErr != "" {
+			_ = config.WritePrivate(errfile, []byte(beamlog.Redact(b.logErr)+"\n"))
+		}
+		return code
 	}
 	fmt.Fprintln(b.stderr, "beam: usage: beam-core beam --app-name <id> | --youtube-search")
 	return 2
