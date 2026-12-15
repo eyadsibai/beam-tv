@@ -39,9 +39,6 @@ import androidtv_harness as atv  # noqa: E402
 import harness  # noqa: E402
 from androidtv_harness import LAUNCHER, MAC, NAME, BeamTestCase, fixture, wait_for  # noqa: E402
 
-sys.path.insert(0, str(harness.SHARE))
-import tvapps  # noqa: E402
-
 STATUS = b"tv:      Sony BRAVIA 4K VH2\npower:   Active\napp:     com.google.android.tvlauncher\nvolume:  25\n"
 STANDBY = b"tv:      Sony BRAVIA 4K VH2\npower:   Standby\napp:     ?\nvolume:  25\n"
 NOWHERE = "127.0.0.9"   # a loopback address nothing answers on
@@ -50,7 +47,16 @@ PLAYING_13 = (b"title:   Stranger Things, Chapter One: The Vanishing\nchannel: S
 MARKET = "market://launch?id="
 PLAY_STORE_HINT = ("; Android TV opens apps by package through the Play Store, so it has to be there and know "
                    "the app")
-KNOWN = tvapps.known("androidtv")
+# The apps Beam knows on an Android TV, by name (core/internal/shared/apps), as beam apps --all
+# lists them without network debugging
+KNOWN = {"Netflix": "com.netflix.ninja", "YouTube": "com.google.android.youtube.tv",
+         "Prime Video": "com.amazon.amazonvideo.livingroom", "Plex": "com.plexapp.android", "Shahid": "net.mbc.shahidTV",
+         "OSN+": "com.osn.go", "Disney+": "com.disney.disneyplus", "Max": "com.wbd.stream",
+         "Apple TV": "com.apple.atve.androidtv.appletv", "Crunchyroll": "com.crunchyroll.crunchyroid",
+         "Paramount+": "com.cbs.ott", "Hulu": "com.hulu.livingroomplus", "DAZN": "com.dazn", "Pluto TV": "tv.pluto.android",
+         "MUBI": "com.mubi", "Twitch": "tv.twitch.android.app", "Spotify": "com.spotify.tv.android", "Anghami": "com.anghami",
+         "YouTube Music": "com.google.android.youtube.tvmusic", "Jellyfin": "org.jellyfin.androidtv",
+         "Kodi": "org.xbmc.kodi", "VLC": "org.videolan.vlc", "Moonlight": "com.limelight"}
 TOKEN_LINK = "https://example.com/watch?token=s3cr3t-t0ken"
 # The stub adb's player (position=, step=): one session, com.example.player's
 PLAYER = {"dump_head": "  Sessions Stack - have 1 sessions:\n    Player com.example.player/Player (userId=0)\n"}
@@ -1937,7 +1943,7 @@ class HandedBack(BeamTestCase):
     """What beam-core hands back to the bash beam on an Android TV: the same as without it."""
 
     def test_what_only_bash_says(self):
-        for args in (("devmode",), ("youtube", "search", "--on-tv", "cats")):
+        for args in (("devmode",),):
             with self.subTest(args=args):
                 self.assertEqual(self.same_both_ways(*args), [f"beam {' '.join(args)}"])
                 self.assertNotEqual(self.beam(*args).returncode, 0)

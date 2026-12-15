@@ -423,10 +423,10 @@ class Apps(LGTestCase):
         self.assertEqual((got["tv"], got["kind"]), ("", ""))
         self.assertEqual({a["reason"] for a in got["apps"]}, {"no TV set up (beam setup)"})
 
-    def test_today_a_google_cast_device_is_an_unknown_kind(self):
-        # A fault of the bash beam's, which part A5 puts right: Beam knows the kind
+    def test_a_google_cast_device(self):
+        # The bash beam called it an unknown kind of TV; part A5 put that right
         self.assertEqual([a["reason"] for a in self.apps("-t", "kitchen", "apps")["apps"]],
-                         ["unknown kind of TV 'chromecast'"] * 3)
+                         ["a Google Cast device can't open apps"] * 3)
 
     def test_the_favourites_by_default(self):
         self.config(OTHERS)
@@ -439,6 +439,7 @@ class Apps(LGTestCase):
 
 class Videos(BeamTestCase):
     part = "status"
+    core = True   # beam videos is beam-core's, from the bash beam too
 
     def video(self, path, mtime, size=3):
         f = self.home.root / path
@@ -502,18 +503,17 @@ class Videos(BeamTestCase):
 
 
 class HandedBack(LGTestCase):
-    """Until beam-core has them, the bash beam does these, beam-core beside it or not."""
+    """The status of a TV of a kind beam-core doesn't drive yet (DLNA) is the bash beam's,
+    beam-core beside it or not, until the dispatch is all Go's (part A6)."""
 
-    part = "status"
+    part = "dispatch"
     hands_back = True
 
-    def test_the_bash_beam_does_them(self):
+    def test_the_bash_beam_does_it(self):
         self.config(OTHERS)
         self.home.stub("tv-screen", "echo '{}'")
         self.home.stub("dlna", "exit 1")   # box's off
-        for args in (("-t", "box", "status", "--json"), ("apps",), ("apps", "--json"), ("videos",)):
-            with self.subTest(args=args):
-                self.same_both_ways(*args)
+        self.same_both_ways("-t", "box", "status", "--json")
 
 
 if __name__ == "__main__":

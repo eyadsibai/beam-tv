@@ -43,9 +43,6 @@ import speaker_harness as sh  # noqa: E402
 from lg_harness import LIVETV  # noqa: E402
 from speaker_harness import GO, LOOPBACK, SpeakerTestCase  # noqa: E402
 
-sys.path.insert(0, str(harness.SHARE))
-import tvapps  # noqa: E402
-
 TV_STATUS = b"power:   Active\napp:     com.webos.app.livetv\nvolume:  12 \n"
 NOT_SONOS = b"beam: den is a heos speaker, not a Sonos; beam vol and beam mute work on it\n"
 BAD_VOLUME = b"speaker: the volume is a number from 0 to 100\n"
@@ -73,11 +70,10 @@ class Case(SpeakerTestCase):
         """beam status --json with the TV as the simulator leaves it and `speaker` (the
         "speaker" object, or its id/kind/host and what it says) as the speaker."""
         link = self.link if link is None else link
-        name = tvapps.screen_name(LIVETV)
         ids = [("arc", "sonos"), ("den", "heos"), ("study", "musiccast"), ("upstairs", "musiccast")]
         return {
             "tv": {"id": "living", "backend": "lg", "reachable": True, "power": "Active", "app": LIVETV, "name": "",
-                   "app_name": name["name"], "app_builtin": name["builtin"], "on": True, "screen_off": False,
+                   "app_name": "Live TV", "app_builtin": "liveTv", "on": True, "screen_off": False,
                    "volume": 12, "muted": False, "sleep_at": None, "sleep_in": None, "playing": None},
             "speaker": speaker, "screen": {}, "setup": {"configured": True},
             "tvs": [{"id": "living", "kind": "lg", "host": self.tv.host, "speaker": tv_speaker or link,

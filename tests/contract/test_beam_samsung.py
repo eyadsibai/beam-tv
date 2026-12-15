@@ -29,9 +29,6 @@ import harness  # noqa: E402
 import samsung_harness as sam  # noqa: E402
 from samsung_harness import MAC, MODEL, NAME, BeamTestCase  # noqa: E402
 
-sys.path.insert(0, str(harness.SHARE))
-import tvapps  # noqa: E402
-
 STATUS = f"tv:      {NAME} {MODEL}\npower:   on\nvolume: 15\n".encode()
 STANDBY = f"tv:      {NAME} {MODEL}\npower:   standby\n".encode()
 WAKE = b"wake packet sent (needs TV setting: General > Network > Expert Settings > Power On with Mobile)\n"
@@ -43,7 +40,14 @@ DLNA_DOWN = ("dlna: {host} didn't answer DLNA discovery. Is the TV on? If it is,
 # The simulator's own apps, as the TV lists them (sorted by name), and Beam's known IDs
 LISTED = [("org.tizen.browser", "Internet"), ("3201907018807", "Netflix"), ("3201512006963", "Plex"),
           ("3201910019365", "Prime Video"), ("111299001912", "YouTube")]
-KNOWN = [(i, n) for n, ids in tvapps.known("samsung").items() for i in ids]
+KNOWN = [("3201907018807", "Netflix"), ("11101200001", "Netflix"), ("111299001912", "YouTube"),
+         ("3201910019365", "Prime Video"), ("3201512006785", "Prime Video"), ("3201512006963", "Plex"),
+         ("3202204027038", "Disney+"), ("3202009021709", "Disney+"), ("3201901017640", "Disney+"),
+         ("3202301029760", "Max"), ("3201807016597", "Apple TV"), ("3202110025305", "Paramount+"),
+         ("3201710014981", "Paramount+"), ("3201601007625", "Hulu"), ("3202006020991", "Peacock"),
+         ("3201806016390", "DAZN"), ("3201808016802", "Pluto TV"), ("3202203026841", "Twitch"),
+         ("3201606009684", "Spotify"), ("3201908019041", "Apple Music"), ("3201606009872", "Emby"),
+         ("3201702011851", "Steam Link"), ("org.tizen.browser", "Internet")]   # core/internal/shared/apps
 NO_EDEN = {"eden_update": False}   # a TV that sends no ed.edenTV.update after the connect
 UNLISTED = {"list_apps": False}   # a TV that won't list its apps (many 2020+ models)
 VIDEO = "dQw4w9WgXcQ"
@@ -618,7 +622,7 @@ class TVCommands(BeamTestCase):
         self.fails("wait-tv", "1", out=b"waiting for the TV (up to 1s)...\n", err=b"beam: TV didn't come up within 1s\n")
 
     def test_the_favourites_ask_the_tv(self):
-        # beam apps (tvapps.py) has beam tv apps --json list them
+        # beam apps asks the TV for its list (the bash beam had beam tv apps --json do it)
         (self.home.bin / "beam").symlink_to(self.home.beam_path)
         self.addCleanup((self.home.bin / "beam").unlink)
         p = self.beam("apps", "--json", "--refresh")

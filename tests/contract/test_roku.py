@@ -179,7 +179,7 @@ class RokuContract(unittest.TestCase):
         out = self.rokutv("status").stdout
         self.assertIn("Living Room Roku TV", field(out, "tv"))
         self.assertEqual(field(out, "power"), "on")
-        self.assertEqual(field(out, "app"), "12")       # the id: beam's tvapps names it
+        self.assertEqual(field(out, "app"), "12")       # the id: beam names it (core/internal/shared/apps)
         self.sim.set(app="tvinput.hdmi3")
         self.assertEqual(field(self.rokutv("status").stdout, "input"), "HDMI 3")
 

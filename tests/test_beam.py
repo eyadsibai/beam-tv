@@ -1678,41 +1678,6 @@ echo "{name} $*"
         self.assertIn("night", lines)
         self.assertIn("living#room", out.stderr)
 
-    def test_videos_lists_newest_first_with_subtitles(self):
-        vids = self.home / "Videos"
-        (vids / "show").mkdir(parents=True)
-        (vids / ".hidden").mkdir()
-        (vids / "a" / "b" / "c" / "d").mkdir(parents=True)
-        for rel, mtime in [("old.mp4", 1000), ("show/ep1.MKV", 3000), (".hidden/x.mp4", 4000),
-                           ("a/b/c/deep.mp4", 2000), ("a/b/c/d/too-deep.mp4", 5000), ("notes.txt", 6000)]:
-            (vids / rel).write_bytes(b"12345")
-            os.utime(vids / rel, (mtime, mtime))
-        (vids / "old.srt").write_text("")
-        (vids / "show" / "ep1.en.srt").write_text("")
-        out = self.run_beam("videos")
-        self.assertEqual(out.returncode, 0, out.stderr)
-        rows = json.loads(out.stdout)
-        self.assertEqual([r["name"] for r in rows], ["ep1.MKV", "deep.mp4", "old.mp4"])
-        self.assertEqual(rows[0], {"mtime": 3000, "size": 5, "subtitles": True, "path": str(vids / "show" / "ep1.MKV"),
-                                   "name": "ep1.MKV", "folder": "~/Videos/show"})
-        self.assertEqual([r["subtitles"] for r in rows], [True, False, True])
-
-    def test_videos_stops_at_500_without_failing(self):
-        vids = self.home / "Videos"
-        vids.mkdir()
-        pad = "x" * 230  # past the 500th, more than a pipe holds: head exiting once failed the command
-        for n in range(900):
-            (vids / f"{n:03}{pad}.mp4").write_bytes(b"")
-            os.utime(vids / f"{n:03}{pad}.mp4", (n, n))
-        out = self.run_beam("videos")
-        self.assertEqual(out.returncode, 0, out.stderr)
-        rows = json.loads(out.stdout)
-        self.assertEqual((len(rows), rows[0]["name"]), (500, f"899{pad}.mp4"))
-
-    def test_videos_without_folders_is_empty(self):
-        out = self.run_beam("videos")
-        self.assertEqual((out.returncode, json.loads(out.stdout)), (0, []))
-
     def test_menu_writes_through_a_link_and_keeps_its_mode(self):
         dotfiles = self.home / "dotfiles"
         dotfiles.mkdir()
@@ -2096,8 +2061,7 @@ case "$*" in *fail*) echo "beam-core: no command fail" >&2; exit 1 ;; *"apps --j
                    "app x", "apps --all", "close", "input 1", "notify hi", "open https://a.example", "type x", "gridtype x",
                    "shot", "peek", "play", "pause", "stop", "ff", "rew", "pair", "youtube x", "youtube search --on-tv x",
                    "devmode", "-t other key up", "--tv=other vol 5", "  key up  # louder", '"key" up', "-t 'other' key up"]
-        not_needing = ["tvs", "# key up", "apps --json",
-                       "youtube search", "youtube", "-t box vol", "-t nosuch key up", "another"]
+        not_needing = ["tvs", "# key up", "youtube", "-t box vol", "-t nosuch key up", "another"]
         for kind, needs in self.TV_API.items():
             host = "auto" if kind == "cec" else "127.250.250.250"
             self.conf(f'BEAM_TV=den\nBEAM_TV_den="{kind} {host}"\nBEAM_TV_other="{kind} {host}"\n'
@@ -2121,6 +2085,18 @@ case "$*" in *fail*) echo "beam-core: no command fail" >&2; exit 1 ;; *"apps --j
                 self.api.write_text(f"{needs}\n")
                 p = self.scene("key up\n")
                 self.assertEqual((p.returncode, p.stdout, self.ran()), (0, "> beam key up\n", ["tv key up"]), p.stderr)
+
+    def test_a_scene_with_beam_apps_videos_or_a_search_needs_the_beam_core_that_has_them(self):
+        # Whatever the TV, or none: they're beam-core's for every kind
+        for conf in ('BEAM_TV_den="lg 127.250.250.250"\n', 'BEAM_TV_box="dlna 127.250.250.250"\n', ""):
+            for line in ("apps", "apps --json", "apps --refresh", "videos", "youtube search", "youtube search cats") + \
+                    (("-t den apps",) if "den" in conf else ()):
+                with self.subTest(conf=conf, line=line):
+                    self.conf(conf)
+                    self.api.write_text("15\n")
+                    p = self.scene(f"tvs\n{line}\n")
+                    self.assertEqual((p.returncode, p.stdout, self.unwarned(p), self.ran()),
+                                     (1, "", self.too_old("beam apps, videos and a YouTube search", 15, 16), []))
 
     def test_a_scene_with_a_sleep_timer_needs_the_beam_core_that_has_it(self):
         self.conf('BEAM_TV_den="lg 127.250.250.250"\n')

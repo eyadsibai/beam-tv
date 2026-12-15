@@ -76,10 +76,7 @@ def in_go(args):
         words = words[2:] if words[0] in ("-t", "--tv") else words[1:]
     if len(words) > 1 and words[0] not in BEAM_WORDS:   # a TV's name, or the start of one
         words = words[1:]
-    if words[:1] == ["apps"]:   # plain beam apps is the favourites, the bash beam's
-        return "--all" in words
-    return (bool(words) and words[0] in BEAM_WORDS - {"devmode", "cast", "screen"}
-            and words[:2] != ["youtube", "search"])
+    return bool(words) and words[0] in BEAM_WORDS - {"devmode", "cast", "screen"}
 
 
 _sim_binary = None

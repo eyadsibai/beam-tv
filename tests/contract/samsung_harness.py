@@ -193,8 +193,7 @@ def in_go(args):
         words = words[1:]
     if words[:1] == ["tv"]:   # beam tv alone is the bash beam's way to its help (go_might_do)
         return len(words) > 1 and words[1] != "find"
-    return (bool(words) and words[0] in BEAM_WORDS - {"devmode", "cast", "screen", "wait-tv"}
-            and words[:2] != ["youtube", "search"])
+    return bool(words) and words[0] in BEAM_WORDS - {"devmode", "cast", "screen", "wait-tv"}
 
 
 class BeamHome(harness.Home):

@@ -29,9 +29,6 @@ import harness  # noqa: E402
 import lg_harness as lg  # noqa: E402
 from lg_harness import LIVETV  # noqa: E402
 
-sys.path.insert(0, str(harness.SHARE))
-import tvapps  # noqa: E402
-
 MAC = "02:00:00:00:00:20"   # the simulator's
 STATUS = b"power:   Active\napp:     com.webos.app.livetv\nvolume:  12 \n"
 WAKE = b"wake packet sent (needs TV setting: General > Devices > TV Management/Mobile TV On > Turn on via Wi-Fi)\n"
@@ -237,9 +234,8 @@ class Status(BeamTestCase):
         self.ok("status", out=STATUS)
 
     def json(self, **tv):
-        name = tvapps.screen_name(LIVETV)
         want = {"tv": {"id": "living", "backend": "lg", "reachable": True, "power": "Active", "app": LIVETV,
-                       "name": "", "app_name": name["name"], "app_builtin": name["builtin"], "on": True,
+                       "name": "", "app_name": "Live TV", "app_builtin": "liveTv", "on": True,
                        "screen_off": False, "volume": 12, "muted": False, "sleep_at": None, "sleep_in": None, "playing": None},
                 "speaker": no_speaker(), "screen": {}, "setup": {"configured": True},
                 "tvs": [{"id": "living", "kind": "lg", "host": self.sim.host, "speaker": "", "sonos": "",
