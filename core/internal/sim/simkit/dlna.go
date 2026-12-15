@@ -86,6 +86,10 @@ type Fetch struct {
 // stands still while paused. Play fetches the whole video, as a TV does, from the TV's own
 // address.
 type Player struct {
+	// Get, set before it's used, fetches a video instead, in a way of the TV's own. It returns
+	// the HTTP status (0: no answer).
+	Get func(ctx context.Context, link string) int
+
 	host   string
 	now    func() time.Time // playback's clock
 	ctx    context.Context
@@ -115,6 +119,9 @@ func (p *Player) Close() {
 	p.cancel()
 	p.wg.Wait()
 }
+
+// Closed is whether Close was called.
+func (p *Player) Closed() bool { return p.ctx.Err() != nil }
 
 // Clear empties it and its log; a fetch still running is left out of the new one.
 func (p *Player) Clear() {
@@ -260,6 +267,13 @@ func (p *Player) fetch(link string, f *Fetch) {
 		f.Done = true
 		p.mu.Unlock()
 	}()
+	if p.Get != nil {
+		status := p.Get(p.ctx, link)
+		p.mu.Lock()
+		f.Status = status
+		p.mu.Unlock()
+		return
+	}
 	u, err := url.Parse(link)
 	if err != nil || u.Hostname() == "" {
 		return

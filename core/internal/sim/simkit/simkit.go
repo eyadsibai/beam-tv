@@ -99,6 +99,9 @@ type Seconds float64
 // MarshalJSON is repr().
 func (s Seconds) MarshalJSON() ([]byte, error) { return []byte(py.FloatRepr(float64(s))), nil }
 
+// Duration is as much time.
+func (s Seconds) Duration() time.Duration { return time.Duration(float64(s) * float64(time.Second)) }
+
 // Dict is a JSON object with its keys in this order: key, value, key, value, ...
 func Dict(kv ...any) *py.Object {
 	o := py.NewObject()
