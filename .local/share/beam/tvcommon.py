@@ -1111,7 +1111,7 @@ LINK_RE = re.compile(r"(?i)https?://\S+")   # what the remotes take for a pasted
 
 
 _ANY_LINK_RE = re.compile(r"(?i)\b[a-z][a-z0-9+.-]*://\S+")
-_AFTER_SEARCH_LINK_RE = re.compile(r"://\S+")
+_AFTER_SEARCH_LINK_RE = re.compile(r"\S*?://\S+")
 _LINK_TAIL_PUNCT = frozenset("'\"’”)]}>.,;")
 
 

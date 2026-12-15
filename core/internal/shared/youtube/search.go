@@ -41,7 +41,7 @@ var ErrNotJSON = errors.New("yt-dlp's answer isn't JSON")
 // (tvcommon.redact_links).
 var (
 	anyLinkRe         = regexp.MustCompile(`(?i)\b[a-z][a-z0-9+.-]*://\S+`)
-	afterSearchLinkRe = regexp.MustCompile(`^://\S+`)
+	afterSearchLinkRe = regexp.MustCompile(`^\S*?://\S+`)
 )
 
 func isLinkTailPunct(s string) bool {
