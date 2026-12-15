@@ -67,6 +67,7 @@ func (f *fake) set(tv, more, apps string) {
 
 func newFake(t *testing.T) (*fake, *Beam) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir()) // no TVs, whatever yours are called
 	f := &fake{at: time.Unix(1000, 0)}
 	return f, &Beam{Path: func() string { return "beam" }, run1: f.run, now: func() time.Time { return f.at }, IsCommand: func(string) bool { return false }}
 }
@@ -485,7 +486,8 @@ func TestAnOldKeyIsMadePrivate(t *testing.T) {
 
 // beam logs --bundle keeps the web's own paths, and no other.
 func TestTheBundleKnowsTheRoutes(t *testing.T) {
-	newFake(t) // (a state folder of its own)
+	newFake(t)                 // (folders of its own: no TV's name to replace)
+	t.Setenv("LOGNAME", "pat") // and a user's name that's no word in a path
 	for _, path := range append([]string{"(a path)"}, slices.Collect(maps.Keys(routes))...) {
 		line := "2026-12-11T10:00:02.000+0000 web INFO [1] POST " + path + " 200 in 0.01s from 10.0.0.9"
 		got, err := beamlog.BundleLines(line+"\n", false)
