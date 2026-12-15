@@ -114,7 +114,13 @@ func newHome(t *testing.T, opts atvremote.Options) *home {
 func (h *home) newSim(opts atvremote.Options) *contract.Sim {
 	h.t.Helper()
 	return contract.NewSim(h.t, func() (contract.Simulator, error) {
-		opts.Host = contract.Loopback(h.t)
+		var ports []int // a TV's own, which need an address they're free on
+		for _, p := range []int{opts.APIPort, opts.PairPort} {
+			if p != 0 {
+				ports = append(ports, p)
+			}
+		}
+		opts.Host = contract.Loopback(h.t, ports...)
 		return atvremote.Start(opts)
 	})
 }
@@ -124,6 +130,7 @@ func (h *home) newSim(opts atvremote.Options) *contract.Sim {
 type line struct {
 	host    string // "": the simulator's
 	noMAC   bool   // no MAC address saved
+	mac     string // "": the simulator's own
 	adb     bool   // adb=1: network debugging set up
 	noPorts bool   // no api_port= and pair_port= (a TV's own)
 	sim     *contract.Sim
@@ -137,7 +144,7 @@ func (h *home) line(l line) string {
 		words = append(words, "api_port="+strconv.Itoa(s.APIPort()), "pair_port="+strconv.Itoa(s.PairPort()))
 	}
 	if !l.noMAC {
-		words = append(words, "mac="+mac)
+		words = append(words, "mac="+cmpOr(l.mac, sim.Simulator.(*atvremote.Sim).MAC()))
 	}
 	if l.adb {
 		words = append(words, "adb=1")
@@ -247,6 +254,15 @@ func inGo(args []string) bool {
 	return len(words) > 0 && slices.Contains(beamWords, words[0]) &&
 		!slices.Contains([]string{"devmode", "cast", "screen"}, words[0]) &&
 		!(len(words) > 1 && words[0] == "youtube" && words[1] == "search")
+}
+
+// reset is the TV as just turned on, showing its launcher, all going well, and nothing sent
+// to it yet. It keeps its pairings.
+func (h *home) reset() {
+	h.sim.Set(to{"clear": true, "power": "on", "volume": 25, "max": 100, "muted": false, "app": launcher,
+		"vendor": atvremote.DefaultVendor, "model": atvremote.DefaultModel, "ime_field": false, "refuse_link": 0,
+		"refuse_gap": 0, "refuse_text": false, "refuse_keys": false, "silent": []string{}, "close_pairing": false,
+		"drop_pairing": false, "refuse_pairing": 0, "reject_secret": false, "ping_every": 0, "features": features})
 }
 
 // state is what the TV shows, and what it was sent.
