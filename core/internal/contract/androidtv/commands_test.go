@@ -104,6 +104,14 @@ func TestVolume_NAlreadyThere(t *testing.T) {
 	h.wantKeys()
 }
 
+func TestVolume_NToZero(t *testing.T) {
+	// vol 0 goes all the way down
+	h := newTV(t)
+	h.sim.Set(to{"volume": 2})
+	h.Beam("vol", "0").Want(0, "0\n", "")
+	h.wantKeys("VOLUME_DOWN", "VOLUME_DOWN")
+}
+
 func TestVolume_NPastTheMax(t *testing.T) {
 	h := newTV(t)
 	h.sim.Set(to{"volume": 97})

@@ -24,6 +24,7 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -114,9 +115,37 @@ func newHome(t *testing.T, opts atvremote.Options) *home {
 func (h *home) newSim(opts atvremote.Options) *contract.Sim {
 	h.t.Helper()
 	return contract.NewSim(h.t, func() (contract.Simulator, error) {
-		opts.Host = contract.Loopback(h.t)
+		var ports []int // a TV's own, which need an address they're free on
+		for _, p := range []int{opts.APIPort, opts.PairPort} {
+			if p != 0 {
+				ports = append(ports, p)
+			}
+		}
+		opts.Host = contract.Loopback(h.t, ports...)
 		return atvremote.Start(opts)
 	})
+}
+
+// usualPorts is another TV, on a TV's own ports (6466 and 6467), as beam pair <address> and
+// setup find one, started with these options.
+func (h *home) usualPorts(opts atvremote.Options) *contract.Sim {
+	h.t.Helper()
+	if runtime.GOOS != "linux" { // not a test's want: the system's (as Python's skipUnless was)
+		h.t.Skip("two simulators need two loopback addresses, and only Linux has more than 127.0.0.1")
+	}
+	opts.APIPort, opts.PairPort = 6466, 6467
+	return h.newSim(opts)
+}
+
+// thisMachine is the certificate this machine pairs with (identity's), for a TV that knows it.
+func thisMachine(t *testing.T) *x509.Certificate {
+	t.Helper()
+	pems, err := identity()
+	must(t, err)
+	b, _ := pem.Decode(pems[0])
+	cert, err := x509.ParseCertificate(b.Bytes)
+	must(t, err)
+	return cert
 }
 
 // line is a TV's line in the config: the simulator, at its ports, with its MAC address saved,

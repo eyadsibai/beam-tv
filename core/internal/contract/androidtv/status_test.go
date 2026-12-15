@@ -3,12 +3,15 @@
 package androidtv
 
 import (
+	"crypto/x509"
 	"encoding/json"
 	"os"
 	"reflect"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/eyadsibai/beam-tv/core/internal/sim/atvremote"
 )
 
 // playing13 is what plays in dumpsys-media_session-13.txt, as status prints it.
@@ -111,13 +114,27 @@ func TestStatus_ATVThatForgotThisMachine(t *testing.T) {
 }
 
 func TestStatus_AndroidTVHostPointsItElsewhere(t *testing.T) {
-	// ANDROIDTV_HOST is for one run: status doesn't save it as the TV's address. Ports come
-	// from the TV's line only for the TV at that line's address
+	// ANDROIDTV_HOST is for one run: status doesn't save it as the TV's address (another TV
+	// that answers: below)
 	h := newTV(t)
 	before := h.read(config)
 	h.with("ANDROIDTV_HOST="+h.host).Beam("status").Want(0, status, "")
 	h.with("ANDROIDTV_HOST="+nowhere).Beam("tv", "status").WantMatch(1, "", notReachable(nowhere))
 	h.wantFile(config, before)
+}
+
+func TestStatus_AndroidTVHostNamesAnotherTV(t *testing.T) {
+	// Another TV that answers, on a TV's own ports: status reaches it there, not at the ports
+	// on the line, which are the set-up TV's alone; and its address isn't saved as the set-up TV's
+	h := newTV(t)
+	other := h.usualPorts(atvremote.Options{Paired: []*x509.Certificate{thisMachine(t)}})
+	other.Set(to{"features": features})
+	before := h.read(config)
+	h.with("ANDROIDTV_HOST="+other.Host()).Beam("status").Want(0, status, "")
+	h.wantFile(config, before)
+	if n := h.state().Connections; n != 0 {
+		t.Errorf("the set-up TV had %d connections, want none", n)
+	}
 }
 
 func TestStatus_WithADBWhatsPlaying(t *testing.T) {
