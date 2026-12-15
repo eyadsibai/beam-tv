@@ -123,7 +123,7 @@ func (s *Setup) steps(ctx context.Context) error {
 		s.add(doctor.OK, "sunshine", "installed", "")
 		s.checkLogin()
 	} else {
-		s.add(doctor.Fail, "sunshine", "not installed", installhint.Sunshine.Hint())
+		s.add(doctor.Fail, "sunshine", "not installed", installhint.SunshineHint())
 	}
 	if s.TV == nil {
 		s.add(doctor.Fail, "tv", "no TV set up yet", "beam setup")

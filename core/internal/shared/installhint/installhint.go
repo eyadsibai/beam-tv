@@ -3,6 +3,7 @@ package installhint
 
 import (
 	"os"
+	"os/exec"
 	"runtime"
 	"strings"
 )
@@ -17,6 +18,7 @@ const (
 	debian
 	fedora
 	nixos
+	enterpriseLinux
 )
 
 // Commands holds the installation instructions for one dependency. Omarchy
@@ -28,7 +30,11 @@ type Commands struct {
 
 // Hint gives the host's command, or a labeled list if the host is unknown.
 func (c Commands) Hint() string {
-	return c.forSystem(hostSystem(runtime.GOOS, "/etc/os-release", "/usr/lib/os-release"))
+	return c.forSystem(currentSystem())
+}
+
+func currentSystem() system {
+	return hostSystem(runtime.GOOS, "/etc/os-release", "/usr/lib/os-release")
 }
 
 func (c Commands) forSystem(host system) string {
@@ -43,7 +49,7 @@ func (c Commands) forSystem(host system) string {
 	if host == omarchy && c.Omarchy == "" {
 		host = arch
 	}
-	if host != unknown {
+	if host != unknown && host != enterpriseLinux {
 		if command := options[host].command; command != "" {
 			return command
 		}
@@ -55,10 +61,10 @@ func (c Commands) forSystem(host system) string {
 			hints = append(hints, option.command+" ("+option.name+")")
 		}
 	}
-	if len(hints) == 0 {
-		return c.Help
+	if c.Help != "" {
+		hints = append(hints, c.Help)
 	}
-	return strings.Join(hints, "; ")
+	return strings.Join(hints, " | ")
 }
 
 func hostSystem(goos string, releasePaths ...string) system {
@@ -78,7 +84,7 @@ func hostSystem(goos string, releasePaths ...string) system {
 func linuxSystem(release string) system {
 	ids := map[string]system{
 		"omarchy": omarchy, "arch": arch, "debian": debian, "ubuntu": debian,
-		"fedora": fedora, "rhel": fedora, "centos": fedora, "nixos": nixos,
+		"fedora": fedora, "rhel": enterpriseLinux, "centos": enterpriseLinux, "nixos": nixos,
 	}
 	var id, like string
 	for _, line := range strings.Split(release, "\n") {
@@ -118,17 +124,18 @@ var (
 	CEC    = packages("libcec", "libcec", "cec-utils", "libcec", "libcec")
 	MPV    = packages("mpv", "mpv", "mpv", "mpv", "mpv")
 	JQ     = packages("jq", "jq", "jq", "jq", "jq")
-	FFmpeg = packages("ffmpeg", "ffmpeg", "ffmpeg", "ffmpeg", "ffmpeg")
+	FFmpeg = packages("ffmpeg", "ffmpeg", "ffmpeg", "ffmpeg (enable RPM Fusion first at https://rpmfusion.org/Configuration. If ffmpeg-free is installed, run sudo dnf swap ffmpeg-free ffmpeg --allowerasing)", "ffmpeg")
 	YTDLP  = packages("yt-dlp", "yt-dlp", "yt-dlp", "yt-dlp", "yt-dlp")
 	Python = packages("python", "python", "python3", "python3", "python3")
 
-	Sunshine = Commands{
+	sunshine = Commands{
 		Mac:     "brew install lizardbyte/homebrew/sunshine",
 		Omarchy: "sudo pacman -S sunshine",
 		Arch:    "yay -S sunshine",
 		Debian:  "download the .deb for your release from https://github.com/LizardByte/Sunshine/releases, then run: sudo apt install ./sunshine-*.deb",
 		Fedora:  "sudo dnf copr enable lizardbyte/stable && sudo dnf install Sunshine",
 		Nix:     "set services.sunshine.enable = true; in your NixOS configuration",
+		Help:    "see https://docs.lizardbyte.dev/projects/sunshine/ for your distribution",
 	}
 	Hyprland = Commands{
 		Arch: "sudo pacman -S hyprland", Fedora: "sudo dnf install hyprland",
@@ -136,6 +143,24 @@ var (
 		Help: "see the Hyprland installation guide for your distribution at https://wiki.hypr.land/Getting-Started/Installation/",
 	}
 	WebOSDevManager = Commands{
-		Help: "Download and open the installer for your system from https://github.com/webosbrew/dev-manager-desktop/releases/latest",
+		Help: "Download and open the app from https://github.com/webosbrew/dev-manager-desktop/releases/latest. To launch it with Beam, put webos-dev-manager or dev-manager-desktop on your PATH",
 	}
 )
+
+// SunshineHint uses Homebrew where the distro has no recipe and brew is available.
+func SunshineHint() string {
+	return sunshineHint(currentSystem(), func() bool {
+		_, err := exec.LookPath("brew")
+		return err == nil
+	})
+}
+
+func sunshineHint(host system, hasBrew func() bool) string {
+	if host == unknown || host == enterpriseLinux {
+		if hasBrew() {
+			return sunshine.Mac
+		}
+		return sunshine.Help
+	}
+	return sunshine.forSystem(host)
+}

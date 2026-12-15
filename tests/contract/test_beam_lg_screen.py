@@ -425,8 +425,9 @@ class DevMode(BeamTestCase):
         self.fails("devmode", "set", err=b"lgtv: usage: beam tv devmode set <sessionToken>\n")
         self.fails("devmode", "frob",
                    err=b"lgtv: usage: beam tv devmode [renew [--quiet] | status | fetch | set <token> | gui]\n")
-        self.fails("devmode", "gui", err=b"lgtv: webos-dev-manager isn't installed. Download and open the installer for your system "
-                   b"from https://github.com/webosbrew/dev-manager-desktop/releases/latest\n")
+        self.fails("devmode", "gui", err=b"lgtv: webos-dev-manager isn't installed. Download and open the app "
+                   b"from https://github.com/webosbrew/dev-manager-desktop/releases/latest. "
+                   b"To launch it with Beam, put webos-dev-manager or dev-manager-desktop on your PATH\n")
         self.assertFalse(self.token_file().exists())
 
     def test_fetch_needs_dev_manager_devices(self):

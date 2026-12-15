@@ -65,7 +65,7 @@ func (s *Screen) start(ctx context.Context, o Options, letGo func()) error {
 		return failf("TV_SCREEN_LAYOUT must be extend or mirror, not '%s'", o.Layout)
 	}
 	if !s.Sun.Installed() {
-		return failf("sunshine isn't installed. %s", installhint.Sunshine.Hint())
+		return failf("sunshine isn't installed. %s", installhint.SunshineHint())
 	}
 	s.stale = !exists(s.streamFile()) && s.waitsForMoonlight()
 	undo := s.begin(ctx)

@@ -44,7 +44,7 @@ var versionOf = regexp.MustCompile(`^([0-9]+)\.([0-9]+)$`)
 func (d *Doctor) checkPython(ctx context.Context, r *Report) {
 	const fix = "install a newer python3"
 	if !d.which(d.Python) {
-		r.add("tools", Fail, "python", "not installed; "+needPython, installhint.Python.Hint()+" (3.11 or newer)")
+		r.add("tools", Fail, "python", "not installed; "+needPython, installhint.Python.Hint()+". Use Python 3.11 or newer")
 		return
 	}
 	const ask = "import sys; print('%d.%d' % sys.version_info[:2])"
@@ -216,7 +216,7 @@ func (d *Doctor) checkScreen(ctx context.Context, r *Report, tvs []*config.Dict)
 		skip("needs an LG or Android TV")
 		return
 	case !d.which("sunshine"):
-		r.add("screen", Skip, "wireless screen", "Sunshine isn't installed (only needed for beam screen)", installhint.Sunshine.Hint())
+		r.add("screen", Skip, "wireless screen", "Sunshine isn't installed (only needed for beam screen)", installhint.SunshineHint())
 		return
 	}
 	r.add("screen", OK, "sunshine", "", "")
