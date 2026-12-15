@@ -438,23 +438,6 @@ class Hostile(SetupTestCase):
                                                           "BEAM_TV_den2='chromecast 192.0.2.15'\n"), p.stdout)
 
 
-class ShellConfig(SetupTestCase):
-    """A config that isn't plain values (part A6): setup stops before it asks or finds anything,
-    and changes nothing."""
-
-    def test_refused(self):
-        for config, line, why in (
-                ('if [ -n "$HOME" ]; then\n  BEAM_TV_box="dlna 192.0.2.40"\nfi\nBEAM_TV=box\n', 1,
-                 "settings are plain NAME=value lines, comments and blank lines, which Beam doesn't run as shell; this one isn't"),
-                ('BEAM_TV=box\nBEAM_TV_box="dlna $(echo 192.0.2.40)"\n', 2,
-                 "settings are plain values, which Beam doesn't run as shell: write the value out, as BEAM_TV_box=value")):
-            with self.subTest(config=config):
-                self.write(config)
-                p = self.setup(devices=[BRAVIA])
-                self.assertEqual((p.returncode, p.stdout, self.conf()), (2, "", config), p.stderr)
-                self.assertEqual(p.stderr, f"beam: {self.home.config.resolve()}:{line}: {why}\n")
-
-
 class AndroidTV(SetupTestCase):
     """Pairing the simulated Android TV (core/cmd/atv-sim) by the code it shows, and adb's offer."""
 

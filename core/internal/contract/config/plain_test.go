@@ -8,6 +8,7 @@ package config
 
 import (
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -125,5 +126,164 @@ func TestPlain(t *testing.T) {
 	h.Beam("cast", "pause").Want(0, "", "")
 	if got := ran(t, h); got != "cast pause\n" {
 		t.Errorf("ran %q", got)
+	}
+}
+
+const tvA = `BEAM_TV_a="lg 127.0.0.20"` + "\n"
+
+// Configs that aren't plain values, and the first line that isn't one. (What the seal won't have
+// in a TV's host, a $ say, is in a setting that isn't one.)
+var notPlain = []struct {
+	name, text string
+	line       int
+}{
+	{"a variable", "R=den\nBEAM_VIDEO_DIRS=\"$R/x\"\nCAST_DIR=\"${R}2\"\n", 2},
+	{"home", "BEAM_VIDEO_DIRS=\"$HOME\"\n", 1},
+	{"escapes", "BEAM_TV_a=\"lg 127.0.0.20 x=\\\"q\\\" y=\\\\z\"\nBEAM_VIDEO_DIRS=a\\ b\\$R\n", 1},
+	{"a command", "H=$(echo 127.0.0.20)\nBEAM_VIDEO_DIRS=\"$H\"\n", 1},
+	{"a command, the old way", "H=`echo 127.0.0.20`\nBEAM_VIDEO_DIRS=\"$H\"\n", 1},
+	{"more than a name", "H=films-x\nBEAM_VIDEO_DIRS=\"${H%-x}\"\nCAST_DIR=\"${N:-x}\"\n", 2},
+	{"a variable set nowhere", "BEAM_VIDEO_DIRS=\"$NOWHERE\"\n", 1},
+	{"a variable only beam has", "BEAM_VIDEO_DIRS=\"$CONF\"\n", 1},
+	{"one set after it", "BEAM_VIDEO_DIRS=\"$R\"\nR=tv\n", 1},
+	{"one of bash's own", "BEAM_VIDEO_DIRS=\"$UID\"\n", 1},
+	{"an if", "if [ -n \"$HOME\" ]; then\n  H=one\nelse\n  H=two\nfi\nBEAM_VIDEO_DIRS=\"$H\"\n", 1},
+	{"a test", tvA + "[ -f /nowhere ] || H=one\n", 2},
+	{"two on a line", tvA + "BEAM_TV=a H=b\n", 2},
+	{"two with a semicolon", tvA + "BEAM_TV=a; H=b\n", 2},
+	{"a line that goes on", "BEAM_VIDEO_DIRS=\"/a \\\n/b\"\n", 1},
+	{"a quote that goes on", "BEAM_TV_a=\"lg\n127.0.0.20\"\n", 1},
+	{"a quote with no end", tvA + "X=\"a\n", 2},
+	{"a tilde", tvA + "BEAM_VIDEO_DIRS=~/films\n", 2},
+	{"bash's own quotes", "BEAM_VIDEO_DIRS=$'a b'\n", 1},
+	{"a list", tvA + "L=(a b)\n", 2},
+	{"added to", tvA + "BEAM_VIDEO_DIRS+=/x\n", 2},
+	{"source", tvA + ". /dev/null\n", 2},
+	{"a BOM", "\ufeffBEAM_TV_a=\"lg 127.0.0.20\"\nBEAM_TV_b=\"lg 127.0.0.21\"\n", 1},
+	{"a space that isn't one", "BEAM_TV_a=lg\u00a0127.0.0.20\n", 1},
+	{"a form feed", "# one\fBEAM_TV=x\n" + tvA, 1},
+}
+
+// refusedAt is a refusal of the settings at path's line, with nothing run and nothing changed.
+func refusedAt(t *testing.T, h *contract.Home, path string, line int, args ...string) {
+	t.Helper()
+	conf := read(t, h, configFile)
+	h.Beam(args...).WantMatch(2, "", "beam: "+regexp.QuoteMeta(path)+":"+strconv.Itoa(line)+
+		": (settings are plain |a byte order mark)[^\n]*\n")
+	if got := read(t, h, configFile); got != conf {
+		t.Errorf("beam %s changed the config to %q", args, got)
+	}
+}
+
+// Any config that isn't plain values stops every command that reads it, at its first such line
+func TestAnyOtherIsRefusedWhateverTheCommand(t *testing.T) {
+	goOnly(t)
+	for _, c := range notPlain {
+		t.Run(c.name, func(t *testing.T) {
+			h := newSameHome(t)
+			settle(t, h, c.text+`BEAM_SPEAKER_den="heos 127.0.0.41"`+"\n", nil)
+			for _, args := range [][]string{{"tvs"}, {"speakers", "--json"}, {"use", "a"}, {"link", "none"}, {"forget", "a"},
+				{"logs", "--debug-on"}, {"status"}} {
+				refusedAt(t, h, h.Path(configFile), c.line, args...)
+			}
+		})
+	}
+}
+
+func TestTheLearnedFileToo(t *testing.T) {
+	goOnly(t)
+	h := newSameHome(t)
+	learned := "X=$(echo tv)\n"
+	settle(t, h, tvA, &learned)
+	refusedAt(t, h, h.Path(learnedFile), 1, "tvs")
+	refusedAt(t, h, h.Path(learnedFile), 1, "use", "a")
+}
+
+func TestItsFirstLineThatIsnt(t *testing.T) {
+	goOnly(t)
+	h := newSameHome(t)
+	settle(t, h, tvA+"A=\"$HOME/x\"\nB=$(echo x)\n", nil)
+	h.Beam("tvs").Want(2, "", "beam: "+h.Path(configFile)+":2: settings are plain values, which Beam doesn't run as shell: "+
+		"write it as A="+h.Path()+"/x\n")
+}
+
+func TestACommandInItNeverRuns(t *testing.T) {
+	goOnly(t)
+	h := newSameHome(t)
+	settle(t, h, tvA+"BEAM_TV_b=\"lg 127.0.0.21\"\nTOKEN=$(echo x >>'"+h.Path("ran-it")+"'; echo secret)\necho hello\n", nil)
+	for _, args := range [][]string{{"use", "b"}, {"tvs"}, {"status"}} {
+		refusedAt(t, h, h.Path(configFile), 3, args...)
+	}
+	if _, err := os.Stat(h.Path("ran-it")); err == nil {
+		t.Error("the config ran")
+	}
+}
+
+// beam doctor says which line, and how to write it
+func TestTheDoctorSaysWhichLine(t *testing.T) {
+	h := newSameHome(t)
+	for _, tool := range []string{"ffmpeg", "yt-dlp"} {
+		h.Stub(tool, "exit 99")
+	}
+	must(t, os.MkdirAll(h.Path("config/beam/keys"), 0o700))
+	for _, c := range []struct{ more, fix string }{
+		{"BEAM_VIDEO_DIRS=\"$HOME/a\"\nADDR=$(echo 127.0.0.9)\n", "write it as BEAM_VIDEO_DIRS=" + h.Path() + "/a"},
+		{"if true; then :; fi\n", "make it a NAME=value line, a comment or a blank line"},
+	} {
+		settle(t, h, "BEAM_TV_living=\"dlna 127.0.0.9\"\n"+c.more, nil)
+		got := doctorSaid(t, h, "config", "plain settings")
+		want := check{"config", "plain settings", "fail", "line 2 of " + h.Path(configFile) + " isn't a plain value", c.fix}
+		if got != want {
+			t.Errorf("beam doctor's plain settings: %+v, want %+v", got, want)
+		}
+	}
+}
+
+// The library's commands too, with its sign-in left as it was
+func TestTheLibrary(t *testing.T) {
+	goOnly(t)
+	lines := "BEAM_LIBRARY_jf='jellyfin http://127.0.0.1:8096 user=u1 server=jf-1'\n" +
+		"BEAM_LIBRARY_px='plex http://127.0.0.1:32400 server=px-1'\n"
+	for _, c := range []struct {
+		before string
+		line   int
+	}{{"MEDIA=127.0.0.1\nBEAM_VIDEO_DIRS=\"$MEDIA\"\n", 2}, {"if true; then MEDIA=127.0.0.1; fi\n", 1}} {
+		t.Run(c.before, func(t *testing.T) {
+			h := newSameHome(t)
+			must(t, os.MkdirAll(h.Path("config/beam/keys"), 0o700))
+			token := `{"url": "http://127.0.0.1:8096", "token": "t"}` + "\n"
+			h.File("config/beam/keys/jf.token", token, 0o600)
+			settle(t, h, c.before+lines, nil)
+			for _, args := range [][]string{{"library", "list"}, {"library", "recent"}, {"library", "search", "x"},
+				{"library", "remove", "jf"}} {
+				refusedAt(t, h, h.Path(configFile), c.line, args...)
+			}
+			if got := read(t, h, "config/beam/keys/jf.token"); got != token {
+				t.Errorf("the token is now %q", got)
+			}
+		})
+	}
+}
+
+// beam setup stops before it asks or finds anything, and changes nothing
+func TestSetup(t *testing.T) {
+	for _, c := range []struct {
+		text string
+		line int
+		why  string
+	}{
+		{"if [ -n \"$HOME\" ]; then\n  BEAM_TV_box=\"dlna 127.0.0.40\"\nfi\nBEAM_TV=box\n", 1,
+			"settings are plain NAME=value lines, comments and blank lines, which Beam doesn't run as shell; this one isn't"},
+		{"BEAM_TV=box\nBEAM_TV_box=\"dlna 127.0.0.40\"\nCAST_DIR=\"$(echo x)\"\n", 3,
+			"settings are plain values, which Beam doesn't run as shell: write the value out, as CAST_DIR=value"},
+	} {
+		t.Run(strconv.Itoa(c.line), func(t *testing.T) {
+			h := newSameHome(t)
+			settle(t, h, c.text, nil)
+			h.Beam("setup").Want(2, "", "beam: "+h.Path(configFile)+":"+strconv.Itoa(c.line)+": "+c.why+"\n")
+			if got := read(t, h, configFile); got != c.text {
+				t.Errorf("the config is now %q", got)
+			}
+		})
 	}
 }
