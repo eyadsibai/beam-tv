@@ -148,9 +148,9 @@ SHARE="${SELF%/*}/../share/beam"
 # and unmute through a speaker of any kind (Sonos, HEOS, MusicCast), for any TV, and that
 # speaker's line in status; and beam sonos; and beam screen and beam headless,
 # for any TV; beam tvs, speakers, use, link, forget, log, logs and discover; and beam doctor, setup,
-# firewall, wait-tv, the sleep timer (beam tv off --in), beam mcp and beam web, which only it has. It
-# hands the rest back with BEAM_CORE_DECLINED set: other kinds of TV, scenes. A speaker here (a
-# scene's lines, status on another kind of TV) is beam-core's too (core_speaker), with BEAM_NO_CORE=1 as without.
+# firewall, wait-tv, the sleep timer (beam tv off --in), beam mcp and beam web, which only it has; and
+# beam help and beam menu. It hands the rest back with BEAM_CORE_DECLINED set: other kinds of TV,
+# scenes. A speaker here (a scene's lines, status on another kind of TV) is beam-core's too (core_speaker), with BEAM_NO_CORE=1 as without.
 # What this script does for an LG, Samsung, Android, Google Cast or HDMI-CEC TV itself goes to
 # beam-core too (core_tv), so Beam needs it. BEAM_NO_CORE=1 keeps whole commands here; the
 # TV's half is still beam-core's.
@@ -229,6 +229,7 @@ elif [[ -z ${BEAM_NO_CORE:-} ]] && core_ready; then
       tvs|speakers|use|link|forget|discover|log|logs|library|--complete) return 0 ;;   # the settings, the search, the log, media libraries
       setup|firewall|wait-tv|doctor|--sleep-timer) return 0 ;;   # (--sleep-timer: what a sleep timer runs)
       mcp|web) return 0 ;;
+      ""|-h|--help|help|menu) return 0 ;;   # beam's help, the Omarchy menu's rows
       # beam tv [<command>]: on and off, for any TV; the rest when the config has a TV Go does it for
       tv) [[ ${2:-} == @(on|off) ]] || go_tv_set_up "${2:-}" ;;
       apps) shift; [[ " $* " == *" --all "* ]] ;;   # beam apps --all; plain beam apps stays here
