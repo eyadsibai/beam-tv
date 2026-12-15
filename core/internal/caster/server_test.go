@@ -134,6 +134,57 @@ func TestAnAddressItCantListenOn(t *testing.T) {
 	}
 }
 
+// Another program that listens on every address with the port, as Python's servers do. macOS
+// lets Go's listener (SO_REUSEADDR) have one of them all the same, and the TV's connections there
+// with it: on a Mac, test_its_port_is_taken saw the video play.
+func TestAPortHeldOnEveryAddress(t *testing.T) {
+	for _, n := range []struct{ network, all, one string }{{"tcp4", "0.0.0.0", "127.0.0.1"}, {"tcp6", "::", "::1"}} {
+		l, err := net.Listen(n.network, net.JoinHostPort(n.all, "0"))
+		if err != nil {
+			t.Log(n.network, err) // no IPv6 here
+			continue
+		}
+		port := l.Addr().(*net.TCPAddr).Port
+		if err := heldOnEveryAddress(n.one, port); !errors.Is(err, syscall.EADDRINUSE) {
+			t.Errorf("%s: %v", n.all, err)
+		}
+		s := &Server{Port: port}
+		_, _, err = s.Open(n.one, []string{"192.0.2.7"})
+		var cant *CannotListen
+		if !errors.As(err, &cant) || !errors.Is(err, syscall.EADDRINUSE) || cant.Address != n.one || len(s.doors) != 0 {
+			t.Errorf("%s: %v", n.one, err)
+		}
+		// A connection this end closed first: it stays a while, in the way of a socket without
+		// SO_REUSEADDR
+		c, err := net.Dial(n.network, net.JoinHostPort(n.one, strconv.Itoa(port)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		ours, err := l.Accept()
+		if err != nil {
+			t.Fatal(err)
+		}
+		ours.Close()
+		io.Copy(io.Discard, c)
+		c.Close()
+		l.Close()
+		if err := heldOnEveryAddress(n.one, port); err != nil {
+			t.Errorf("%s once it's free: %v", n.one, err)
+		}
+	}
+	// Nothing to tell from
+	if err := heldOnEveryAddress("not an address", 1); err != nil {
+		t.Error(err)
+	}
+}
+
+// Linux refuses it itself, and there the look would find a door of its own on another address
+func TestTheLookAtEveryAddressIsMacOSOnly(t *testing.T) {
+	if everyAddressToo != (runtime.GOOS == "darwin") {
+		t.Error(everyAddressToo)
+	}
+}
+
 // serving is a server with something to send, and a GET from it.
 func serving(t *testing.T, v *Sent) (s *Server, get func(method, path string, headers ...string) (*http.Response, string), lines func() string) {
 	t.Helper()

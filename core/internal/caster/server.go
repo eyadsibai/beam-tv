@@ -18,6 +18,7 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -181,7 +182,14 @@ func (s *Server) open(address string) (close func(), err error) {
 	d := s.doors[address]
 	if d == nil {
 		// This address alone, never every one of them
-		l, err := net.Listen("tcp", net.JoinHostPort(address, strconv.Itoa(s.Port)))
+		var l net.Listener
+		var err error
+		if everyAddressToo {
+			err = heldOnEveryAddress(address, s.Port)
+		}
+		if err == nil {
+			l, err = net.Listen("tcp", net.JoinHostPort(address, strconv.Itoa(s.Port)))
+		}
 		if err != nil {
 			return nil, &CannotListen{Address: address, Port: s.Port, Err: err}
 		}
@@ -206,6 +214,46 @@ func (s *Server) open(address string) (close func(), err error) {
 			d.close()
 		}
 	}, nil
+}
+
+// everyAddressToo is whether a door looks first for another program that listens on every
+// address with its port. macOS lets a listener with SO_REUSEADDR, as Go's always are, have one
+// address while another program has them all: the TV's connections there would come here, and
+// neither would say a word. Linux refuses it itself, and there the look would find a door of
+// this server's on another address.
+var everyAddressToo = runtime.GOOS == "darwin"
+
+// heldOnEveryAddress is EADDRINUSE when another program listens on every address of address's
+// kind (IPv4 or IPv6) with the port: what binding a socket there says, with
+// SO_REUSEADDR as the listener would have it, so that a connection that's still closing isn't in
+// the way. Nothing is listened on. An error that doesn't tell is none: listening says it then.
+func heldOnEveryAddress(address string, port int) error {
+	ip, err := netip.ParseAddr(address)
+	if err != nil {
+		return nil
+	}
+	family, all := syscall.AF_INET, syscall.Sockaddr(&syscall.SockaddrInet4{Port: port})
+	if ip = ip.Unmap(); ip.Is6() {
+		family, all = syscall.AF_INET6, &syscall.SockaddrInet6{Port: port}
+	}
+	syscall.ForkLock.RLock() // as the net package does: not to be passed to a program started meanwhile
+	fd, err := syscall.Socket(family, syscall.SOCK_STREAM, 0)
+	if err == nil {
+		syscall.CloseOnExec(fd)
+	}
+	syscall.ForkLock.RUnlock()
+	if err != nil {
+		return nil
+	}
+	defer syscall.Close(fd)
+	if syscall.SetsockoptInt(fd, syscall.SOL_SOCKET, syscall.SO_REUSEADDR, 1) != nil ||
+		family == syscall.AF_INET6 && syscall.SetsockoptInt(fd, syscall.IPPROTO_IPV6, syscall.IPV6_V6ONLY, 1) != nil {
+		return nil
+	}
+	if err := syscall.Bind(fd, all); errors.Is(err, syscall.EADDRINUSE) {
+		return os.NewSyscallError("bind", err)
+	}
+	return nil
 }
 
 // plainIP is an address as a connection's is written: an IPv4 one never as IPv6, and no zone.
