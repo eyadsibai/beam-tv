@@ -6,9 +6,9 @@ use it as its users do: `beam cast ...`, `cast ...`, the service's control socke
 Mac app, the media keys and the web remote are its clients) and its HTTP server (the TV is).
 They check what each prints, its exit code, the files it leaves and what the TV was told.
 
-  BEAM_IMPL=python (the default)  the Python cast
-  BEAM_IMPL=go                    skipped until beam-core has the caster (CASTER_IN_GO, which part
-                                  C5 of #215 sets); then the same tests run against it
+  BEAM_IMPL=python (the default)  the Python cast (BEAM_CAST_IMPL=python), until it's gone
+  BEAM_IMPL=go                    the Go one: .local/bin/cast runs the beam-core beside it, a copy
+                                  of the one tested, so that an upgrade can change it
 
 WHAT IS REAL. The TVs are simulators (tests/sim): they fetch what they're told to play, each from
 its own address, and keep a clock. ffmpeg, ffprobe and yt-dlp are stand-ins (tests/stubs/
@@ -45,8 +45,8 @@ import lg_harness as lg  # noqa: E402
 import media_tools  # noqa: E402,F401
 
 GO = harness.IMPL == "go"
-# Whether beam-core has the caster. An explicit switch, not a probe: C5 of #215 sets it.
-CASTER_IN_GO = False
+# Whether beam-core has the caster. An explicit switch, not a probe: C5 of #215 set it.
+CASTER_IN_GO = True
 LINUX = sys.platform.startswith("linux")
 # What the bash beam needs on its PATH for `beam cast`
 TOOLS = ("bash", "sh", "env", "jq", "sed", "head", "mktemp", "cat", "rm", "readlink", "dirname", "tr", "grep", "ls",
@@ -146,6 +146,10 @@ class CasterHome(harness.Home):
         self.port = harness.free_port()
         self.env.update(PATH=str(self.bin), LANG="C.UTF-8", XDG_RUNTIME_DIR=str(run), DLNA_PORT=str(self.port),
                         CAST_HWENC="off", BEAM_NO_CORE="1")
+        if GO:   # a copy: upgraded() changes it
+            shutil.copy2(harness.core(), self.install / "bin" / "beam-core")
+        else:
+            self.env.update(BEAM_CAST_IMPL="python")
         # No test reaches the internet, even one that goes wrong: HTTPS goes to a proxy that isn't
         # there. Plain HTTP, the TVs' and this service's, goes straight.
         self.env.update(https_proxy=lg.DEAD_PROXY, HTTPS_PROXY=lg.DEAD_PROXY)
@@ -159,8 +163,14 @@ class CasterHome(harness.Home):
         path.chmod(0o755)
 
     def with_core(self):
-        """beam-core beside cast, which sends to a Google Cast device through it."""
-        (self.install / "bin" / "beam-core").symlink_to(harness.core())
+        """beam-core beside cast, which sends to a Google Cast device through it (the Go one is
+        beam-core itself)."""
+        if not GO:
+            (self.install / "bin" / "beam-core").symlink_to(harness.core())
+
+    def program(self):
+        """The file the service runs from: the one an upgrade changes."""
+        return self.install / "bin" / ("beam-core" if GO else "cast")
 
     def cleanup(self):
         self.end()
@@ -296,16 +306,22 @@ class CasterHome(harness.Home):
     def services(self):
         """Every service process of this home. There can be more than the one that answers: of several
         clients at once each starts one, and those that lose the port end when they find it taken."""
-        script = str(self.install / "bin" / "cast")
-        if not LINUX:
-            rows = subprocess.run(["ps", "-axww", "-o", "pid=", "-o", "args="], capture_output=True, text=True, check=True,
-                                  timeout=30).stdout.splitlines()
+        script = str(self.program())
+        if not LINUX:   # the Go one is "cast daemon", whatever runs it: this home's is in its environment
+            rows = subprocess.run(["ps", "-axwwE", "-o", "pid=", "-o", "args="], capture_output=True, text=True,
+                                  check=True, timeout=30).stdout.splitlines()
+            if GO:
+                return [int(r.split()[0]) for r in rows if r.split()[1:3] == ["cast", "daemon"] and f"HOME={self.root} " in r]
             return [int(r.split()[0]) for r in rows if r.endswith(f" {script} daemon")]
         pids = []
         for d in pathlib.Path("/proc").iterdir():
             try:
-                if d.name.isdigit() and (d / "cmdline").read_bytes().endswith(f"\0{script}\0daemon\0".encode()) \
-                        and self.mine(int(d.name)):
+                if not d.name.isdigit():
+                    continue
+                cmd = (d / "cmdline").read_bytes()
+                ours = cmd == b"cast\0daemon\0" and os.readlink(d / "exe") == script if GO \
+                    else cmd.endswith(f"\0{script}\0daemon\0".encode())
+                if ours and self.mine(int(d.name)):
                     pids.append(int(d.name))
             except OSError:   # ended meanwhile, or another user's
                 pass

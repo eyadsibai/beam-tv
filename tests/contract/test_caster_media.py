@@ -58,6 +58,9 @@ def info(fmt="mov,mp4,m4a,3gp,3g2,mj2", v="h264", a="aac", pix="yuv420p", size=(
 
 MKV, AVI, TS = "matroska,webm", "avi", "mpegts"
 
+# What a DLNA TV is sent for its player: Go sends it to Cast devices only
+CORS = {} if ch.GO else {"Access-Control-Allow-Origin": "*"}
+
 
 class MediaCase(CasterTestCase):
     """A CasterTestCase that fetches what the service serves, as the TV or anyone else."""
@@ -100,11 +103,12 @@ class Files(MediaCase):
         status, headers, body = self.get(self.url)
         self.assertEqual((status, body), (200, self.data))
         headers.pop("Date")
-        headers.pop("Server")
+        # Go's name no server, and give a DLNA TV no CORS: only a Cast device's player needs it
+        self.assertEqual(headers.pop("Server", None) is None, ch.GO)
         self.assertEqual(headers, {
             "Content-Type": "video/mp4", "Accept-Ranges": "bytes", "Content-Length": str(len(self.data)),
             "transferMode.dlna.org": "Streaming", "contentFeatures.dlna.org": f"DLNA.ORG_OP=01;{FLAGS}",
-            "Access-Control-Allow-Origin": "*"})
+            **CORS})
 
     def test_ranges(self):
         n = len(self.data)
@@ -264,7 +268,8 @@ class Subtitles(MediaCase):
         self.play(self.film(srt="﻿" + SRT.replace("\n", "\r\n")))
         token = self.path().split("/")[2]
         status, headers, body = self.get(f"/subs/{token}/subtitles.vtt")
-        self.assertEqual((status, headers["Content-Type"], headers["Access-Control-Allow-Origin"]), (200, "text/vtt", "*"))
+        self.assertEqual((status, headers["Content-Type"], headers.get("Access-Control-Allow-Origin")),
+                         (200, "text/vtt", CORS.get("Access-Control-Allow-Origin")))
         self.assertEqual(body.decode(), "WEBVTT\n\n" + SRT.replace("01,000 -->", "01.000 -->").replace("02,500", "02.500")
                          .replace("40,000", "40.000").replace("45,000", "45.000"))
 
@@ -338,9 +343,9 @@ class Streams(MediaCase):
         status, headers, body = self.get(self.path())
         self.assertEqual((status, body), (200, ch.media_tools.stream_bytes(BYTES)))
         headers.pop("Date")
-        headers.pop("Server")
+        self.assertEqual(headers.pop("Server", None) is None, ch.GO)
         self.assertEqual(headers, {
-            "Content-Type": "video/x-matroska", "Access-Control-Allow-Origin": "*", "Connection": "close",
+            "Content-Type": "video/x-matroska", **CORS, "Connection": "close",
             "transferMode.dlna.org": "Streaming", "contentFeatures.dlna.org": f"DLNA.ORG_OP=00;{FLAGS}"})
 
     def test_head_converts_nothing(self):
@@ -780,6 +785,10 @@ class Links(MediaCase):
 
     def test_the_newest_eight_links_are_kept(self):
         first, = self.play_link()
+        if ch.GO:   # Go's relay forgets a link once something else plays
+            self.play_link()
+            self.assertEqual(self.relay(first)[0], 404)
+            return
         for _ in range(7):
             self.play_link()
         self.assertEqual(self.relay(first)[0], 200)
