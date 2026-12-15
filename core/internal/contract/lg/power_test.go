@@ -134,10 +134,27 @@ func TestPower_OnWithAKeyTheTVForgotHangsUp(t *testing.T) {
 }
 
 func TestPower_OnDoesntWaitLongForATVThatWontConnect(t *testing.T) {
+	// It gives the TV 2 s to connect, then sends the wake packet. Timed from when the TV took
+	// the connection it never answers, so how long beam takes to start isn't counted (the
+	// bash beam's, on a loaded machine, can be seconds)
 	h := newTV(t)
+	h.withMAC()
 	h.sim.Set(to{"power": "Screen Off", "stall_handshakes": 4})
-	if took := h.on(woken, "tv", "on"); took >= 4500*time.Millisecond { // 2 s to connect, and a moment to start
-		t.Errorf("beam tv on took %v, want under 4.5 s", took)
+	p := h.with(noWOL).start("tv", "on")
+	var stalled time.Time
+	h.Until("the TV to take the connection", func() bool {
+		if h.state().Stalled > 0 {
+			stalled = time.Now()
+			return true
+		}
+		return p.Ended()
+	})
+	p.Wait().Want(0, woken, "")
+	if stalled.IsZero() {
+		t.Fatal("beam tv on never tried to connect")
+	}
+	if took := time.Since(stalled); took >= 3*time.Second {
+		t.Errorf("beam tv on took %v after the TV took the connection, want under 3 s", took)
 	}
 }
 
