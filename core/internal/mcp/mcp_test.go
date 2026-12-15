@@ -156,6 +156,12 @@ func (r *replies) Write(p []byte) (int, error) {
 	return r.bytes.Write(p)
 }
 
+func (r *replies) String() string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.bytes.String()
+}
+
 // A fault in a tool is that call's alone, and is told nobody but the log.
 func TestAFaultInATool(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
@@ -170,16 +176,41 @@ func TestAFaultInATool(t *testing.T) {
 }
 
 // Every call that started before the app hung up is answered: the end of stdin waits for them.
+// The calls that run wait for the gate, which opens once the one too many has been told it's busy.
 func TestTheEndWaitsForTheCalls(t *testing.T) {
-	b := stubBeam(t, "sleep 0.3; echo $1")
+	gate := filepath.Join(t.TempDir(), "gate")
+	b := stubBeam(t, `while [ ! -e "$GATE" ]; do sleep 0.01; done; echo $1`)
+	b.Env = append(b.Env, "GATE="+gate)
 	var in strings.Builder
 	for i := range maxCalls + 1 {
 		fmt.Fprintf(&in, `{"jsonrpc":"2.0","id":%d,"method":"tools/call","params":{"name":"list_tvs"}}`+"\n", i)
 	}
 	var out replies
-	(&Server{Beam: b, Out: &out}).Serve(strings.NewReader(in.String()))
+	ended := make(chan struct{})
+	go func() {
+		defer close(ended)
+		(&Server{Beam: b, Out: &out}).Serve(strings.NewReader(in.String()))
+	}()
+	for began := time.Now(); !strings.Contains(out.String(), "busy"); time.Sleep(10 * time.Millisecond) {
+		if time.Since(began) > 10*time.Second {
+			t.Fatalf("nobody was told it's busy: %s", out.String())
+		}
+	}
+	select {
+	case <-ended:
+		t.Fatal("it ended before the calls did")
+	default:
+	}
+	if err := os.WriteFile(gate, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-ended:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the calls weren't answered")
+	}
 	answered, busy := map[int]bool{}, 0
-	for _, line := range strings.Split(strings.TrimSpace(out.bytes.String()), "\n") {
+	for _, line := range strings.Split(strings.TrimSpace(out.String()), "\n") {
 		var m struct {
 			ID     int
 			Result struct{ IsError bool }
@@ -193,7 +224,7 @@ func TestTheEndWaitsForTheCalls(t *testing.T) {
 		}
 	}
 	if len(answered) != maxCalls+1 || busy != 1 {
-		t.Errorf("%d answered, %d busy: %s", len(answered), busy, out.bytes.String())
+		t.Errorf("%d answered, %d busy: %s", len(answered), busy, out.String())
 	}
 }
 
