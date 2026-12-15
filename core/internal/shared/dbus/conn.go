@@ -68,10 +68,25 @@ func SessionAddress() (string, error) {
 	if dir := os.Getenv("XDG_RUNTIME_DIR"); dir != "" {
 		path := filepath.Join(dir, "bus")
 		if _, err := os.Stat(path); err == nil {
-			return "unix:path=" + path, nil
+			return "unix:path=" + escapeValue(path), nil
 		}
 	}
 	return "", errors.New("there's no session bus: DBUS_SESSION_BUS_ADDRESS isn't set, and $XDG_RUNTIME_DIR/bus isn't there")
+}
+
+// escapeValue is s as a value in a D-Bus address: every byte but [-0-9A-Za-z_/.\\*] as %xx.
+func escapeValue(s string) string {
+	var b strings.Builder
+	for i := range len(s) {
+		c := s[i]
+		if c == '-' || c == '_' || c == '/' || c == '.' || c == '\\' || c == '*' ||
+			c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' {
+			b.WriteByte(c)
+		} else {
+			fmt.Fprintf(&b, "%%%02x", c)
+		}
+	}
+	return b.String()
 }
 
 // Session connects to the session bus.

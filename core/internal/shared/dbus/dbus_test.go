@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"net"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -554,5 +555,37 @@ func TestMarshal_DictKeys(t *testing.T) {
 		if !bytes.Equal(first, again) {
 			t.Fatal("the same map, sent twice, was two messages")
 		}
+	}
+}
+
+// $XDG_RUNTIME_DIR/bus is written as a D-Bus address: a folder with a % or a , in its name
+// is still dialled; $DBUS_SESSION_BUS_ADDRESS is taken as it is, already an address.
+func TestSessionAddress_Escaped(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "a%b,c d")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	l, err := net.Listen("unix", filepath.Join(dir, "bus"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	t.Setenv("DBUS_SESSION_BUS_ADDRESS", "")
+	t.Setenv("XDG_RUNTIME_DIR", dir)
+	a, err := SessionAddress()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(a, "unix:path=") || strings.ContainsAny(a, ", ") {
+		t.Errorf("address %q", a)
+	}
+	nc, err := dialOne(a)
+	if err != nil {
+		t.Fatalf("%q: %v", a, err)
+	}
+	nc.Close()
+	t.Setenv("DBUS_SESSION_BUS_ADDRESS", "unix:path=/x%2cy")
+	if a, err := SessionAddress(); a != "unix:path=/x%2cy" || err != nil {
+		t.Errorf("got %q, %v", a, err)
 	}
 }
