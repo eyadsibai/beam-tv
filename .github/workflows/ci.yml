@@ -344,6 +344,13 @@ jobs:
         run: |
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           sudo sysctl -w net.ipv4.ip_local_reserved_ports=47984,47989,47990,48010
+      # The link rules are tried against the real ffmpeg; under BEAM_CONTRACT_STRICT those tests
+      # fail without one, and the runner's image has none
+      - name: ffmpeg
+        run: |
+          if ! command -v ffmpeg >/dev/null; then
+            .github/apt-install.sh --no-install-recommends ffmpeg
+          fi
       # The media keys' tests (internal/mpris, internal/shared/dbus, internal/contract/mpris)
       # give each test a session bus of its own
       - name: dbus-daemon
