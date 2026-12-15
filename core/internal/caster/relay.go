@@ -340,7 +340,13 @@ func (r *relay) fetch(ctx context.Context, method, address string, own bool, byt
 			if !own && looksAtHome(u.Hostname()) {
 				return nil, r.refuse(errLeadsHome("an address"))
 			}
-			if name, ok := netdial.ASCII(u.Hostname()); ok && name != u.Hostname() { // sent as it was judged
+			name, _ := netdial.ASCII(u.Hostname())
+			if port, _ := strconv.Atoi(portOf(u)); !own {
+				if to, home := leadsHome(ctx, name, port); home {
+					return nil, r.refuse(r.page.whyKept(u, to))
+				}
+			}
+			if name != u.Hostname() { // sent as it was judged
 				req.URL.Host = strings.Replace(req.URL.Host, u.Hostname(), name, 1)
 				req.Host = req.URL.Host
 			}

@@ -349,6 +349,8 @@ func TestWhyItIsKept(t *testing.T) {
 		{"https://cdn.example/v", "fc00:4000::7", nil, "leads to fc00:4000::7, on this", "the link's video leads to this computer or the home network"},
 		{"http://nas.example:8096/v", "192.168.1.5", &Page{URL: "http://nas.example:8096/w", missed: true}, "the link's server, 192.168.1.5, didn't answer when Beam first tried it", "the link's server didn't answer at first"},
 		{"http://tv.example:8096/v", "192.168.1.7", &Page{URL: "http://nas.example:8096/w", missed: true}, "leads to 192.168.1.7, on this computer", "the link's video leads to this computer or the home network"},
+		{"http://nas.example:8096/v", "192.168.1.5", &Page{URL: "http://nas.example:8096/w", public: true}, "the link's server, nas.example, is at 192.168.1.5 on the home network, but by a name that anyone could have",
+			"the link's server is at home by a name that anyone could have"},
 		{"http://:8096/v", "", nil, "at an address with no server's name in it", "the link's video is at an address with no server's name in it"},
 		{"http://:8096/v", "", &Page{URL: "http://:8096/w"}, "at an address with no server's name in it", "the link's video is at an address with no server's name in it"},
 	} {
@@ -609,15 +611,20 @@ func TestWhereALinkIs(t *testing.T) {
 	home := hosting(t, "127.0.0.1", "0", nil)
 	out := hosting(t, web, "0", nil)
 	d.set("nas.test", "127.0.0.1", "10.255.0.9")
+	d.set("nas.lan", "127.0.0.1", "10.255.0.9")
+	d.set("nas.home.arpa", "127.0.0.1")
 	d.set("page.test", web)
 	for link, want := range map[string]string{
-		home.url + "/w":                          "127.0.0.1",
-		"http://127.1:" + home.port:              "127.0.0.1",
-		"http://me:secret@nas.test:" + home.port: "127.0.0.1", // and not all that the name says
-		out.url + "/w":                           "",
-		"http://page.test:" + out.port + "/w":    "",
-		"http://gone.test/":                      "",
-		"http://127.0.0.1:1/":                    "", // nothing there
+		home.url + "/w":                         "127.0.0.1",
+		"http://127.1:" + home.port:             "127.0.0.1",
+		"http://me:secret@nas.lan:" + home.port: "127.0.0.1", // and not all that the name says
+		"http://nas.home.arpa:" + home.port:     "127.0.0.1",
+		// A name that anyone could have isn't at home, wherever its DNS says it is: its owner says
+		"http://nas.test:" + home.port:        "",
+		out.url + "/w":                        "",
+		"http://page.test:" + out.port + "/w": "",
+		"http://gone.test/":                   "",
+		"http://127.0.0.1:1/":                 "", // nothing there
 	} {
 		p := visit(context.Background(), link)
 		got := ""
@@ -625,8 +632,8 @@ func TestWhereALinkIs(t *testing.T) {
 			got = p.home.String()
 		}
 		missed := strings.Contains(link, "gone.test") || strings.HasSuffix(link, ":1/")
-		if got != want || p.URL != link || p.missed != missed {
-			t.Errorf("%s: at home at %s, want %s; missed %v", link, got, want, p.missed)
+		if got != want || p.URL != link || p.missed != missed || p.public != strings.Contains(link, "nas.test") {
+			t.Errorf("%s: at home at %s, want %s; missed %v; public %v", link, got, want, p.missed, p.public)
 		}
 	}
 	if len(home.was())+len(out.was()) != 0 {
@@ -664,10 +671,13 @@ func TestANameThatChanges(t *testing.T) {
 		}
 	}
 
-	// And a library's name that's at home plays, until it's somewhere else there
-	page = visit(context.Background(), link)
+	// And a library's name that's at home plays, until it's somewhere else there: the user gave it
 	d.set("page.test", "127.0.0.1")
 	_, play = ask(visit(context.Background(), link))
+	if got := play(); !slices.Equal(got, []string{"403"}) || len(home.was()) != 0 {
+		t.Errorf("a link's: %q, %q", got, home.was())
+	}
+	_, play = ask(visit(theUsersOwn(context.Background()), link))
 	if got := play(); !slices.Equal(got, []string{"seg"}) || len(home.was()) != 2 {
 		t.Errorf("at home: %q, %q", got, home.was())
 	}
@@ -696,6 +706,48 @@ func TestAHomeServerOverHTTPS(t *testing.T) {
 		if got := follow(get, s.relays[0].address("v", "v")); got[0] != map[bool]string{true: "film", false: "403"}[visited] {
 			t.Errorf("visited %v: %q", visited, got)
 		}
+	}
+}
+
+// Through the user's proxy, a name whose DNS leads home isn't fetched from: the proxy would go
+// there. One the DNS doesn't answer is the proxy's to find; an address that a VPN or proxy app
+// made up for every name is its own, as that app is the proxy.
+func TestANameThatLeadsHomeThroughAProxy(t *testing.T) {
+	d := named(t)
+	var mu sync.Mutex
+	var asked []string
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		asked = append(asked, r.URL.Host)
+		mu.Unlock()
+		if r.URL.Path == "/v.m3u8" {
+			w.Header().Set("Content-Type", hls)
+			io.WriteString(w, "#EXTM3U\nhttp://sneaky.example/1.ts\nhttp://cdn.example/2.ts\nhttp://faked.example/3.ts\nhttp://unknown.example/4.ts\nhttp://both.example/5.ts\nhttp://blocked.example/6.ts\n")
+			return
+		}
+		io.WriteString(w, "by proxy")
+	}))
+	defer proxy.Close()
+	was := proxyOf
+	proxyOf = func(*http.Request) (*url.URL, error) { return url.Parse(proxy.URL) }
+	defer func() { proxyOf = was }()
+	d.set("sneaky.example", "192.168.1.7")
+	d.set("cdn.example", "93.184.216.34")
+	d.set("faked.example", "198.18.0.5")
+	d.set("both.example", "93.184.216.34", "10.0.0.8") // the proxy may take either
+	d.set("blocked.example", "0.0.0.0")
+	s, get, _ := relayServer(t, &Page{URL: "http://media.example/w"}, Media{URL: "http://media.example/v.m3u8"})
+	got := follow(get, s.relays[0].address("v", "v.m3u8"))
+	if want := []string{"403", "by proxy", "by proxy", "by proxy", "403", "403"}; !slices.Equal(got, want) {
+		t.Errorf("%q, want %q", got, want)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if want := []string{"media.example", "cdn.example", "faked.example", "unknown.example"}; !slices.Equal(asked, want) {
+		t.Errorf("the proxy was asked for %q, want %q", asked, want)
+	}
+	if why := s.Refused(); why == nil || !strings.Contains(why.Message, "192.168.1.7") {
+		t.Errorf("%v", why)
 	}
 }
 

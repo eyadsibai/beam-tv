@@ -35,6 +35,7 @@ type Page struct {
 	URL    string
 	home   netip.Addr // its address at home; none (not valid) when it's on the web
 	missed bool       // it didn't answer, so there's no telling
+	public bool       // it was at home, but by a name that anyone could have (visit)
 }
 
 // visitDial is how visit connects (a var for the tests, which see that none reaches the network).
@@ -46,7 +47,9 @@ var proxyOf = http.ProxyFromEnvironment
 
 // visit connects to a link's host once, to see whether it's at home. That's before anything asks
 // its server for something, so no answer of the server's has a part in it, and a name that only
-// later becomes a home address isn't let in.
+// later becomes a home address isn't let in. Nor is a name that anyone could have: its owner says
+// where it leads, and may say a home address. It's at home only as an address, a name that only a
+// home network has (nas.local, nas), or one the user gave Beam (theUsersOwn).
 func visit(ctx context.Context, link string) *Page {
 	p := &Page{URL: link}
 	req, err := http.NewRequest(http.MethodGet, link, nil)
@@ -69,12 +72,46 @@ func visit(ctx context.Context, link string) *Page {
 	}
 	c.Close()
 	to, err := netip.ParseAddrPort(c.RemoteAddr().String())
-	if err == nil && atHome(to.Addr()) {
+	switch {
+	case err != nil || !atHome(to.Addr()):
+	case looksAtHome(u.Hostname()) || ctx.Value(usersOwn{}) != nil:
 		// this one alone: the rest of what a name is answered with may be anybody's. Its zone
 		// stays: the same number on another network may be another device
 		p.home = to.Addr().Unmap()
+	default:
+		p.public = true
 	}
 	return p
+}
+
+type usersOwn struct{}
+
+// theUsersOwn is for a visit to an address that the user gave Beam (a library's): its name is
+// theirs, so it's at home if their DNS says so.
+func theUsersOwn(ctx context.Context) context.Context {
+	return context.WithValue(ctx, usersOwn{}, true)
+}
+
+// lookupIP asks the DNS, whichever resolver is Go's by then (the tests' own).
+func lookupIP(ctx context.Context, network, host string) ([]netip.Addr, error) {
+	return net.DefaultResolver.LookupNetIP(ctx, network, host)
+}
+
+// leadsHome says whether a name a proxy is asked for has an address at home: the proxy may well
+// connect there. One that the DNS doesn't answer is the proxy's to find, and an address that a VPN
+// or proxy app made up is the app's own (it's the proxy). All the answers count, as the proxy may
+// take any.
+func leadsHome(ctx context.Context, name string, port int) (to netip.AddrPort, home bool) {
+	ips, err := lookupIP(ctx, "ip", name)
+	if err != nil {
+		return to, false
+	}
+	for _, ip := range ips {
+		if ip = plain(ip); atHome(ip) && !isMadeUp(ip) {
+			return netip.AddrPortFrom(ip, uint16(port)), true
+		}
+	}
+	return to, false
 }
 
 // owns says whether an address is on the page's own host.
@@ -300,6 +337,10 @@ func (p *Page) whyKept(asked *url.URL, to netip.AddrPort) *Error {
 	case p != nil && p.missed && p.owns(asked):
 		return &Error{"the link's server, " + ip.String() + ", didn't answer when Beam first tried it, so Beam couldn't tell that it's the link's own; try again",
 			"the link's server didn't answer at first"}
+	case p != nil && p.public && p.owns(asked):
+		return &Error{"the link's server, " + asked.Hostname() + ", is at " + ip.String() + " on the home network, but by a name that anyone could have, " +
+			"which its owner may point anywhere. If it's your own server, give its link with its address in numbers, or its .local name",
+			"the link's server is at home by a name that anyone could have"}
 	case p != nil && plain(p.home) == ip: // (for the words: guard told the zones apart)
 		if u, err := url.Parse(p.URL); err == nil && portOf(u) != strconv.Itoa(int(to.Port())) {
 			return &Error{"the link's video leads to port " + strconv.Itoa(int(to.Port())) + " of " + ip.String() + ". For a link to a server at home " +
