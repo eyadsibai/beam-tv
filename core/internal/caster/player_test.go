@@ -387,6 +387,40 @@ func TestATVThatDoesntStart(t *testing.T) {
 	k.told(k.tvs["192.0.2.1"], "load", "stop")
 }
 
+// A TV playing a stream that comes slower than it plays (a 4K60 link converted) may never say
+// PLAYING, only TRANSITIONING, as the LG did in the trial; its clock moving is what says it plays.
+func TestATVThatPlaysButSaysTransitioning(t *testing.T) {
+	k := newTable(t)
+	k.do("play", on("192.0.2.1"), k.film("a.mp4"))
+	k.settle()
+	tv := k.tvs["192.0.2.1"]
+	k.after(5 * time.Second)
+	k.is("starting", "Starting on the TV…")
+	for range 2 {
+		tv.at++
+		k.after(time.Second)
+	}
+	k.is("playing", "")
+	if k.at != 2 { // where the TV's clock was
+		t.Errorf("the player at %v", k.at)
+	}
+}
+
+// A clock that stands still, or comes back to 0 as a TV's does while it fetches, isn't playing.
+func TestATVWhoseClockStandsStill(t *testing.T) {
+	k := newTable(t)
+	k.do("play", on("192.0.2.1"), k.film("a.mp4"))
+	k.settle()
+	tv := k.tvs["192.0.2.1"]
+	tv.at = 4
+	k.after(10 * time.Second)
+	tv.at = 0
+	k.after(10 * time.Second)
+	tv.at = 1
+	k.after(time.Second)
+	k.is("starting", "Starting on the TV…")
+}
+
 func TestATVThatIsLost(t *testing.T) {
 	k := newTable(t)
 	a := k.film("a.mp4")

@@ -1366,3 +1366,20 @@ func TestASharedConversionOverTheServer(t *testing.T) {
 		t.Error("it goes on once it's taken back")
 	}
 }
+
+// A TV in a broadcast that plays but says TRANSITIONING all along (fed a stream slower than it
+// plays) is playing once its clock moves; one whose clock stands still is still starting.
+func TestATVInABroadcastThatSaysTransitioning(t *testing.T) {
+	w, to := newWall(t, "a dlna", "b dlna")
+	w.tvs["a"].stays, w.tvs["b"].stays = true, true
+	w.do("play", to, w.film("a.mp4"))
+	w.states("a starting", "b starting")
+	w.put(func() { w.tvs["a"].say.state, w.tvs["b"].say.state = "TRANSITIONING", "TRANSITIONING" })
+	w.until("a playing", func() bool {
+		w.put(func() { w.tvs["a"].at += 0.25 })
+		return text(w.row("a").Get("state")) == "playing"
+	})
+	if s := text(w.row("b").Get("state")); s != "starting" {
+		t.Error("b is", s)
+	}
+}

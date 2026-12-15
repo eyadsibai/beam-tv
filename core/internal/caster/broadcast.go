@@ -521,6 +521,7 @@ type member struct {
 	owes      bool // it's to be paused, or to go on, once it plays
 	pauses    int  // the broadcast's, when it last looked
 	deadline  time.Time
+	clock     clockWatch // while starting
 	graceEnd  time.Time
 	idles     int
 	unknowns  int
@@ -799,7 +800,7 @@ func (m *member) begin() error {
 
 func (m *member) starting() {
 	m.idles, m.unknowns = 0, 0
-	m.deadline, m.graceEnd = m.g.now().Add(startWait), m.g.now().Add(graceLoad)
+	m.deadline, m.graceEnd, m.clock = m.g.now().Add(startWait), m.g.now().Add(graceLoad), clockWatch{}
 	m.set("starting", "Starting on the TV…")
 }
 
@@ -929,7 +930,7 @@ func (m *member) look() {
 	if m.state == "starting" {
 		why := m.refused()
 		switch {
-		case l.state == "PLAYING":
+		case l.state == "PLAYING" || m.clock.movesOn(m.tv.screen, l):
 			if m.pending > 0 {
 				for try := 0; try < 3 && !m.tv.screen.seek(m.pending); try++ {
 					pause(g.ctx, g.pace.look)

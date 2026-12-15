@@ -46,6 +46,35 @@ type looked struct {
 	gone  bool   // it can't be reached again on this connection
 }
 
+// clockWatch tells a TV that plays from one still getting ready by its clock, while starting:
+// one fed a stream slower than it plays (a 4K60 link converted) may say TRANSITIONING all
+// along, never PLAYING. The first position it gives only sets where it starts from; one that
+// goes back (a TV fetching from the start again) starts it over.
+type clockWatch struct {
+	from, moved float64
+	have        bool
+}
+
+// movesOn is whether the screen's clock has gone on 2 s since the start, asked only of a TV
+// that says it's neither playing nor stopped.
+func (c *clockWatch) movesOn(s screen, l looked) bool {
+	switch l.state {
+	case "PLAYING", "STOPPED", "NO_MEDIA_PRESENT", "PAUSED_PLAYBACK", "?":
+		return false
+	}
+	at, known, _ := s.place()
+	switch {
+	case !known:
+		return false
+	case !c.have || at < c.from:
+		c.moved = 0
+	default:
+		c.moved += at - c.from
+	}
+	c.from, c.have = at, true
+	return c.moved >= 2
+}
+
 // ---------- DLNA ----------
 
 type dlnaScreen struct {

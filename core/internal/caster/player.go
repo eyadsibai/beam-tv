@@ -62,6 +62,7 @@ type queuePlayer struct {
 	idles, unknowns int  // looks in a row that found the TV stopped, or got no answer
 	graceEnd        time.Time
 	deadline        time.Time
+	clock           clockWatch // while starting
 	saved           time.Time
 	saveFailed      bool
 }
@@ -634,7 +635,7 @@ func (p *queuePlayer) send(a *attempt) {
 	}
 	if p.load() {
 		p.set("starting", "Starting on the TV…")
-		p.deadline = p.now().Add(startWait)
+		p.deadline, p.clock = p.now().Add(startWait), clockWatch{}
 	}
 }
 
@@ -755,7 +756,7 @@ func (p *queuePlayer) seek(where string) error {
 		if p.load() {
 			p.idles, p.unknowns = 0, 0
 			p.set("starting", "Jumping…")
-			p.deadline = p.now().Add(jumpWait)
+			p.deadline, p.clock = p.now().Add(jumpWait), clockWatch{}
 		}
 	case p.state == "starting": // once it plays: before that a TV takes no seek
 		p.at = to
@@ -843,9 +844,12 @@ func (p *queuePlayer) Poll() {
 func (p *queuePlayer) pollStart(l looked, now time.Time, settled bool) {
 	stopped := p.tv.cast() && l.state == "STOPPED"
 	switch {
-	case l.state == "PLAYING":
+	case l.state == "PLAYING" || p.clock.movesOn(p.tv.screen, l):
 		p.set("playing", "")
 		p.seen = true
+		if p.clock.have && !p.jumps { // where its clock is now
+			p.at = p.offset + p.clock.from
+		}
 		if p.jumps {
 			to := p.pending
 			p.jumps = false
