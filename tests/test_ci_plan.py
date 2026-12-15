@@ -506,11 +506,40 @@ class Parallel(unittest.TestCase):
                 self.assertRegex(out, r"===== bad: FAILED \(")
                 self.assertIn("===== a: ok", out)
 
-    def test_a_module_that_runs_fewer_tests_than_discover_found_fails(self):
-        start = self.suite(a=self.PASS)
-        ok, out = self.run_them(start, {"a": 3})
+    def test_a_class_skipped_whole_passes(self):
+        # unittest counts a class whose setUpClass skips as one skip and none run: the module's
+        # verdict is unittest's own, not a count of its tests
+        start = self.suite(whole="""
+            import unittest
+            class T(unittest.TestCase):
+                @classmethod
+                def setUpClass(cls): raise unittest.SkipTest("not here")
+                def test_one(self): pass
+                def test_two(self): pass
+            """, part="""
+            import unittest
+            class T(unittest.TestCase):
+                def test_one(self): pass
+                @unittest.skip("not here")
+                def test_two(self): pass
+            class U(unittest.TestCase):
+                @classmethod
+                def setUpClass(cls): raise unittest.SkipTest("not here")
+                def test_three(self): pass
+            """, skipped="""
+            import unittest
+            raise unittest.SkipTest("the whole module")
+            """)
+        ok, out = self.run_them(start, {"whole": 2, "part": 3, "skipped": 1})
+        self.assertTrue(ok, out)
+        for m in ("whole", "part", "skipped"):
+            self.assertIn(f"===== {m}: ok,", out)
+
+    def test_a_module_that_ran_nothing_fails(self):
+        start = self.suite(empty="import unittest\n")
+        ok, out = self.run_them(start, {"empty": 1})
         self.assertFalse(ok)
-        self.assertIn("a: FAILED (ran 2 of its 3 tests)", out)
+        self.assertIn("empty: FAILED (ran nothing)", out)
 
     def test_a_module_in_alone_runs_with_nothing_beside_it(self):
         marks = pathlib.Path(tempfile.mkdtemp())

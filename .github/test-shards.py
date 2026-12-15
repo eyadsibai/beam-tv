@@ -8,7 +8,8 @@
 --parallel runs the shard's modules side by side, each in a process of its own, N at a time (the
 computer's CPUs when N isn't given), heaviest first, then those in ALONE one at a time with nothing
 beside them. Each module's output is printed together when it ends, and a table of them at the
-end. It fails if any module fails, or runs another number of tests than discover finds in it.
+end. A module's verdict is unittest's (a class whose setUpClass skips is one skip); it fails
+too when it runs and skips nothing, or ends before unittest says how it went.
 
 SHARD is I/N, shard I of N counted from 1, or job:J/T, a matrix job's strategy.job-index and
 strategy.job-total, as CI passes it, so the matrix's real length is what's checked against the
@@ -37,47 +38,68 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # Seconds per module, by suite, a line each and sorted by name: branches that add or remove
-# test modules then rarely conflict here. Linux's are main run 49053882370's (test_beam_discover, _logs and _settings: run
-# 49110723421's, with the tests added since; _scenes, _setup and _status: on a developer's computer)
+# test modules then rarely conflict here. Linux's are run 49663837248's, modules side by side, 4 at
+# a time (the table at the end of a --parallel job's log)
 UNIT_LINUX = {
-    "contract.test_beam_chromecast": 89,
-    "contract.test_beam_discover": 190,
-    "contract.test_beam_doctor": 12,
-    "contract.test_beam_lg_apps": 89,
-    "contract.test_beam_lg_pipe": 22,
-    "contract.test_beam_lg_screen": 73,
-    "contract.test_beam_lg_youtube": 83,
-    "contract.test_beam_library": 42,
-    "contract.test_beam_scenes": 18,
-    "contract.test_beam_settings": 19,
-    "contract.test_beam_setup": 280,
-    "contract.test_beam_speakers": 93,
-    "contract.test_beam_status": 25,
-    "contract.test_cast_pipe": 100,
-    "contract.test_caster": 260,
-    "contract.test_caster_media": 190,
-    "contract.test_config": 12,
-    "contract.test_lg": 108,
-    "contract.test_lg_local": 11,
-    "contract.test_lg_screen": 23,
-    "contract.test_screen": 120,
-    "contract.test_screen_setup": 130,
-    "contract.test_screen_tv": 20,
-    "test_androidtv": 2,
-    "test_apps": 2,
-    "test_beam": 45,
-    "test_broadcast": 68,
-    "test_cast_service": 10,
-    "test_chromecast": 11,
-    "test_completions": 43,
+    "contract.test_beam_chromecast": 47,
+    "contract.test_beam_discover": 234,
+    "contract.test_beam_doctor": 6,
+    "contract.test_beam_lg_apps": 1,
+    "contract.test_beam_lg_pipe": 1,
+    "contract.test_beam_lg_screen": 1,
+    "contract.test_beam_lg_youtube": 1,
+    "contract.test_beam_library": 48,
+    "contract.test_beam_mcp": 8,
+    "contract.test_beam_scenes": 10,
+    "contract.test_beam_settings": 15,
+    "contract.test_beam_settings_go": 1,
+    "contract.test_beam_setup": 612,
+    "contract.test_beam_speakers": 81,
+    "contract.test_beam_status": 32,
+    "contract.test_beam_web": 31,
+    "contract.test_cast_pipe": 76,
+    "contract.test_caster": 267,
+    "contract.test_caster_media": 155,
+    "contract.test_config": 9,
+    "contract.test_dlna": 1,
+    "contract.test_harness": 1,
+    "contract.test_lg": 1,
+    "contract.test_lg_local": 1,
+    "contract.test_lg_screen": 1,
+    "contract.test_names": 6,
+    "contract.test_roku": 1,
+    "contract.test_screen": 237,
+    "contract.test_screen_setup": 202,
+    "contract.test_screen_tv": 408,
+    "contract.test_web_send": 1,
+    "test_androidtv": 1,
+    "test_apps": 1,
+    "test_apt_install": 1,
+    "test_aur_packages": 1,
+    "test_beam": 66,
+    "test_broadcast": 69,
+    "test_cast_service": 13,
+    "test_cast_sim": 1,
+    "test_chromecast": 8,
+    "test_ci_plan": 5,
+    "test_completions": 21,
+    "test_distro_check": 1,
+    "test_dlna_wrapper": 1,
     "test_emulator_script": 28,
-    "test_library": 6,
-    "test_links": 5,
-    "test_log": 38,
-    "test_no_discovery": 6,
-    "test_speaker": 5,
+    "test_extension": 1,
+    "test_heos_sim": 1,
+    "test_library": 5,
+    "test_links": 6,
+    "test_locks": 1,
+    "test_log": 30,
+    "test_no_discovery": 3,
+    "test_plugin": 1,
+    "test_roku_sim": 2,
+    "test_skill": 1,
+    "test_speaker": 1,
     "test_stdin": 21,
     "test_tv_emulator": 7,
+    "test_web": 1,
 }
 # macOS's are medians of the runs 49118506740, 49118571661, 49119684366 and 49122516858
 # (test_cast_pipe against beam-core: 49119684366 only, the one that ran it). test_caster and
@@ -113,35 +135,40 @@ UNIT_MACOS = {
     "test_speaker": 7,
     "test_stdin": 23,
 }
-# The contract suite against beam-core on Linux, run --parallel: for now the larger of the Python
-# suite's seconds and macOS's, until a run's table (the end of its log) gives its own
+# The contract suite against beam-core on Linux, run --parallel: seconds a module, from the table
+# at the end of a run's log
 CONTRACT_GO_LINUX = {
-    "test_beam_chromecast": 98,
-    "test_beam_discover": 190,
-    "test_beam_doctor": 12,
-    "test_beam_lg_apps": 89,
-    "test_beam_lg_pipe": 22,
-    "test_beam_lg_screen": 73,
-    "test_beam_lg_youtube": 128,
-    "test_beam_library": 42,
-    "test_beam_scenes": 18,
-    "test_beam_settings": 30,
-    "test_beam_settings_go": 40,
-    "test_beam_setup": 280,
-    "test_beam_speakers": 93,
-    "test_beam_status": 25,
-    "test_cast_pipe": 100,
-    "test_caster": 260,
-    "test_caster_media": 190,
-    "test_config": 12,
-    "test_dlna": 35,
-    "test_lg": 108,
-    "test_lg_local": 11,
-    "test_lg_screen": 23,
-    "test_names": 187,
-    "test_screen": 120,
-    "test_screen_setup": 130,
-    "test_screen_tv": 20,
+    "test_beam_chromecast": 27,
+    "test_beam_discover": 198,
+    "test_beam_doctor": 5,
+    "test_beam_lg_apps": 40,
+    "test_beam_lg_pipe": 19,
+    "test_beam_lg_screen": 34,
+    "test_beam_lg_youtube": 60,
+    "test_beam_library": 34,
+    "test_beam_mcp": 7,
+    "test_beam_scenes": 1,
+    "test_beam_settings": 5,
+    "test_beam_settings_go": 52,
+    "test_beam_setup": 585,
+    "test_beam_speakers": 46,
+    "test_beam_status": 18,
+    "test_beam_web": 27,
+    "test_cast_pipe": 75,
+    "test_caster": 1,
+    "test_caster_media": 1,
+    "test_config": 1,
+    "test_dlna": 45,
+    "test_harness": 1,
+    "test_lg": 72,
+    "test_lg_local": 2,
+    "test_lg_screen": 11,
+    "test_names": 28,
+    "test_roku": 1,
+    "test_screen": 228,
+    "test_screen_setup": 201,
+    "test_screen_tv": 406,
+    "test_web_send": 1,
 }
 CONTRACT_GO_MACOS = {
     "test_beam_chromecast": 98,
@@ -354,13 +381,28 @@ def load_module(start, module):
         if path in sys.path:
             sys.path.remove(path)
         sys.path.insert(0, path)
-    return unittest.TestLoader().loadTestsFromName(module)
+    loader = unittest.TestLoader()
+    try:
+        return loader.loadTestsFromName(module)
+    except unittest.SkipTest as e:   # a module skipped whole, as discover has it
+        return unittest.loader._make_skipped_test(module, e, loader.suiteClass)
 
 
 def run_tests(suite, verbosity):
     # What `python3 -m unittest` does: warnings shown once each, unless -W was given
     runner = unittest.TextTestRunner(verbosity=verbosity, warnings=None if sys.warnoptions else "default")
-    return runner.run(suite).wasSuccessful()
+    return runner.run(suite)
+
+
+DONE = "test-shards module: {} run, {} skipped"   # the last line `module` prints, for --parallel
+
+
+def run_module(start, module, verbosity):
+    """One module, as --parallel runs it: unittest's verdict, and a run that did nothing fails."""
+    result = run_tests(load_module(start, module), verbosity)
+    sys.stdout.flush()
+    print(DONE.format(result.testsRun, len(result.skipped)), flush=True)
+    return result.wasSuccessful() and (result.testsRun > 0 or len(result.skipped) > 0)
 
 
 def run_parallel(start, modules, jobs, verbosity, out=sys.stdout):
@@ -389,11 +431,18 @@ def run_parallel(start, modules, jobs, verbosity, out=sys.stdout):
     done = []
 
     def report(module, code, text, secs):
-        ran = re.findall(r"(?m)^Ran (\d+) tests? in ", text)
+        # unittest's verdict (a class or module skipped whole counts as one skip, not its tests),
+        # as long as the module got as far as saying so, and did something
+        said = re.search(r"\Atest-shards module: (\d+) run, (\d+) skipped\Z", text.rstrip().rpartition("\n")[2])
         want = modules[module]
-        why = "" if code == 0 else f"exit {code}"
-        if not why and (len(ran) != 1 or int(ran[0]) != want):
-            why = f"ran {ran[-1] if ran else 'no'} of its {want} tests"
+        if said and said[1] == said[2] == "0":
+            why = "ran nothing"
+        elif code != 0:
+            why = f"exit {code}"
+        elif not said:
+            why = "it ended before its tests did"
+        else:
+            why = ""
         status = f"FAILED ({why})" if why else "ok"
         head = f"{module}: {status}, {want} tests in {secs:.0f} s"
         if on_github and not why:
@@ -420,7 +469,7 @@ def main(argv):
     if argv[:1] == ["check"] and len(argv) == 1:
         return check()
     if len(argv) >= 3 and argv[0] == "module":   # what --parallel runs for each module
-        sys.exit(0 if run_tests(load_module(argv[1], argv[2]), 2 if "-v" in argv[3:] else 1) else 1)
+        sys.exit(0 if run_module(argv[1], argv[2], 2 if "-v" in argv[3:] else 1) else 1)
     if len(argv) >= 3 and argv[0] in ("run", "list"):
         suite = shard_suite(argv[1], argv[2])
         if suite is None:
@@ -435,7 +484,7 @@ def main(argv):
         if set(options) - {"-v"} - set(parallel):
             sys.exit(__doc__)
         if not parallel:
-            sys.exit(0 if run_tests(suite, verbosity) else 1)
+            sys.exit(0 if run_tests(suite, verbosity).wasSuccessful() else 1)
         jobs = int(parallel[-1].partition("=")[2] or os.cpu_count() or 1)
         start, _, weights = SUITES[argv[1]]
         counts = collections.Counter(module_of(t) for t in leaves(suite))
