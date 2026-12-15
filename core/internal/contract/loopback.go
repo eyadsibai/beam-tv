@@ -9,17 +9,37 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
 )
 
+// oneLoopbackVar has a Linux run act as macOS does, with only 127.0.0.1: a test that starts
+// two simulators then fails there too (it would wait for its own turn on a Mac), and CI's
+// Linux jobs can say so before a Mac does.
+const oneLoopbackVar = "BEAM_TEST_ONE_LOOPBACK"
+
+// OneLoopback is whether simulators have only 127.0.0.1, one test at a time: on macOS, and
+// on Linux with BEAM_TEST_ONE_LOOPBACK=1. A test with two simulators can't run then.
+func OneLoopback() bool { return runtime.GOOS != "linux" || os.Getenv(oneLoopbackVar) == "1" }
+
+// TwoSimulators is the reason a test with two simulators skips when there's one loopback
+// address.
+const TwoSimulators = "two simulators need two loopback addresses, and there is only 127.0.0.1 (macOS, or " + oneLoopbackVar + "=1)"
+
 // Loopback is an address for a simulator that needs a TV's own fixed ports, free on it for
-// TCP and UDP. On Linux it's the test's own, anywhere in 127.0.0.0/8. Elsewhere there's only
-// 127.0.0.1, so the tests that ask for it take turns, this run's and any other's.
+// TCP and UDP. On Linux it's the test's own, anywhere in 127.0.0.0/8. With OneLoopback
+// there's only 127.0.0.1, so the tests that ask for it take turns, this run's and any other's.
 func Loopback(t testing.TB, ports ...int) string {
 	t.Helper()
-	if runtime.GOOS == "linux" {
+	return loopback(t, OneLoopback(), ports)
+}
+
+func loopback(t testing.TB, one bool, ports []int) string {
+	t.Helper()
+	if !one {
 		for range 20 {
 			host := fmt.Sprintf("127.%d.%d.%d", 64+rand.IntN(180), rand.IntN(256), 1+rand.IntN(254))
 			if portsFree(host, ports) {
@@ -28,6 +48,7 @@ func Loopback(t testing.TB, ports ...int) string {
 		}
 		t.Fatalf("no loopback address has ports %v free", ports)
 	}
+	takeTurn(t)
 	// Beside the run's folder, so every run of this user finds the same one
 	lock, err := os.OpenFile(filepath.Join(filepath.Dir(run.root), fmt.Sprintf("beam-contract-%d.lock", os.Getuid())),
 		os.O_CREATE|os.O_RDWR, 0o600)
@@ -45,6 +66,33 @@ func Loopback(t testing.TB, ports ...int) string {
 	free := wait(5*time.Second, func() bool { return portsFree("127.0.0.1", ports) })
 	Need(t, free, fmt.Sprintf("needs ports %v on 127.0.0.1, and they're taken", ports))
 	return "127.0.0.1"
+}
+
+// holding is the tests of this process that have 127.0.0.1 now, by name.
+var holding = struct {
+	sync.Mutex
+	names map[string]bool
+}{names: map[string]bool{}}
+
+// takeTurn notes that t has 127.0.0.1 until it ends, or fails it if t, or a test t is a
+// subtest of, has it already: t would wait for its own turn forever, and so would every
+// test that asks after it.
+func takeTurn(t testing.TB) {
+	t.Helper()
+	name := t.Name()
+	holding.Lock()
+	defer holding.Unlock()
+	for held := range holding.names {
+		if name == held || strings.HasPrefix(name, held+"/") {
+			t.Fatalf("%s already has 127.0.0.1, and would wait for its own turn forever: %s", held, TwoSimulators)
+		}
+	}
+	holding.names[name] = true
+	t.Cleanup(func() {
+		holding.Lock()
+		defer holding.Unlock()
+		delete(holding.names, name)
+	})
 }
 
 // portsFree is whether the ports can be had on host, for TCP and UDP. No program is started
