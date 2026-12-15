@@ -24,7 +24,7 @@
 <meta name="twitter:image" content="https://eyadsibai.github.io/beam-tv/assets/social.png">
 <meta name="twitter:image:alt" content="The Beam logo, a beam of light landing on a TV screen, with the line: Your computer is the remote.">
 <script type="application/ld+json">
-{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Beam","description":"Control all the TVs and speakers at home from Linux or macOS. Cast a film to one TV or to every TV, and start movie night with one command. Free and open source.","url":"https://eyadsibai.github.io/beam-tv/","image":"https://eyadsibai.github.io/beam-tv/assets/social.png","applicationCategory":"MultimediaApplication","operatingSystem":"Linux, macOS 13 or newer","softwareRequirements":"python3 3.11 or newer, uv, jq","license":"https://opensource.org/licenses/MIT","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"downloadUrl":"https://github.com/eyadsibai/beam-tv/releases","sameAs":"https://github.com/eyadsibai/beam-tv"}
+{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Beam","description":"Control all the TVs and speakers at home from Linux or macOS. Cast a film to one TV or to every TV, and start movie night with one command. Free and open source.","url":"https://eyadsibai.github.io/beam-tv/","image":"https://eyadsibai.github.io/beam-tv/assets/social.png","applicationCategory":"MultimediaApplication","operatingSystem":"Linux, macOS 13 or newer","softwareRequirements":"python3 3.11 or newer, jq","license":"https://opensource.org/licenses/MIT","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"downloadUrl":"https://github.com/eyadsibai/beam-tv/releases","sameAs":"https://github.com/eyadsibai/beam-tv"}
 </script>
 <style>
 :root{
@@ -757,7 +757,7 @@ beam setup</pre>
       <dl>
       <div><dt>Homebrew, the AUR, Nix</dt><dd>Nothing more: they install what Beam needs, casting included.</dd></div>
       <div><dt>From source</dt><dd>Go 1.24 or newer (<code>install.sh</code> builds Beam's core with it), Python 3.11 or newer and a few common packages, listed in <a href="https://github.com/eyadsibai/beam-tv/blob/main/docs/install.md#what-you-need">the installation guide</a>. There is nothing to <code>pip install</code>.</dd></div>
-      <div><dt>Ubuntu, Debian, Fedora</dt><dd>No <code>.deb</code> or <code>.rpm</code> yet: use Nix, Homebrew on Linux, or the source with <a href="https://github.com/eyadsibai/beam-tv/blob/main/docs/install.md#ubuntu-debian-fedora">these exact commands</a> for Go, uv and a current yt-dlp. CI runs them in fresh containers of each.</dd></div>
+      <div><dt>Ubuntu, Debian, Fedora</dt><dd>No <code>.deb</code> or <code>.rpm</code> yet: use Nix, Homebrew on Linux, or the source with <a href="https://github.com/eyadsibai/beam-tv/blob/main/docs/install.md#ubuntu-debian-fedora">these exact commands</a> for Go and a current yt-dlp. CI runs them in fresh containers of each.</dd></div>
       <div><dt>Optional</dt><dd>The wireless screen and HDMI-CEC each need one more package; Beam tells you which the first time you use them. A Sonos, HEOS or MusicCast speaker needs nothing extra.</dd></div>
       <div><dt>Bar widget</dt><dd>Omarchy 4.6 or newer.</dd></div>
       </dl>

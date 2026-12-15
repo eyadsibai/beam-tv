@@ -1,6 +1,6 @@
 mpris — show the living-room TV as a media player (MPRIS) on the session bus.
 
-  mpris.py            run in the foreground until SIGTERM / Ctrl-C
+  beam mpris          run in the foreground until SIGTERM / Ctrl-C
 
 Desktop media keys, playerctl, and bar media widgets (Omarchy's included) then
 control what's on the TV:
