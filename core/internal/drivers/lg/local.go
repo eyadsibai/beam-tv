@@ -31,11 +31,15 @@ func sendWOL(mac, host string) error { return wol.Send(mac, host) }
 
 const wakeSent = "wake packet sent (needs TV setting: General > Devices > TV Management/Mobile TV On > Turn on via Wi-Fi)"
 
+func wakeOverrideError(host string) error {
+	return device.Errorf(device.ErrCantDo, fmt.Sprintf("Wake-on-LAN needs the MAC address of the TV at %s, which is only "+
+		"saved for the configured TV (LGTV_HOST points elsewhere)", host))
+}
+
 // wake sends the TV the Wake-on-LAN packet saved for it, and says so.
 func (c tvConf) wake() (string, error) {
 	if c.elsewhere() {
-		return "", device.Errorf(device.ErrCantDo, fmt.Sprintf("Wake-on-LAN needs the MAC address of the TV at %s, which is only "+
-			"saved for the configured TV (LGTV_HOST points elsewhere)", override()))
+		return "", wakeOverrideError(override())
 	}
 	if c.mac == "" {
 		return "", device.Errorf(device.ErrCantDo, "no MAC address saved yet; run any beam command once while the TV is on")

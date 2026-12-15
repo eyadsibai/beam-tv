@@ -404,13 +404,19 @@ func TestPeekKeepsThePowerStateAtItsDeadline(t *testing.T) {
 
 func TestAwaitOnUsesTheStateOfAnAnsweringTV(t *testing.T) {
 	for _, tc := range []struct {
-		power string
-		want  error
+		power     string
+		elsewhere bool
+		want      error
 	}{
-		{"Active", nil}, {"Screen Off", nil}, {"", nil},
-		{"Active Standby", errNoAnswerOff}, {"Suspend", errNoAnswerOff},
+		{"Active", false, nil}, {"Screen Off", false, nil}, {"", false, nil},
+		{"Active Standby", false, errNoAnswerOff}, {"Suspend", false, errNoAnswerOff},
+		{"Active Standby", true, device.ErrCantDo},
 	} {
-		t.Run(tc.power, func(t *testing.T) {
+		name := tc.power
+		if tc.elsewhere {
+			name += " at override address"
+		}
+		t.Run(name, func(t *testing.T) {
 			ssap := wstest.NewTLS(t, func(c *wstest.Conn, text string) {
 				var req struct{ ID, Type, URI string }
 				json.Unmarshal([]byte(text), &req)
@@ -424,8 +430,14 @@ func TestAwaitOnUsesTheStateOfAnAnsweringTV(t *testing.T) {
 			host, port, _ := net.SplitHostPort(strings.TrimPrefix(ssap.URL, "https://"))
 			t.Setenv("LGTV_HOST", host)
 			d := &Driver{conf: tvConf{name: "standby", host: host}, port: port}
+			if tc.elsewhere {
+				t.Setenv("BEAM_TEST_NO_WOL", "1")
+				d.conf.host, d.conf.mac = "127.0.0.2", "02:00:00:00:00:01"
+			}
 			freshKey(t, d.conf, time.Now().Add(-2*keyFresh))
-			if err := d.AwaitOn(context.Background(), func(msg string) { t.Errorf("unexpected wake: %s", msg) }); err != tc.want {
+			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			defer cancel()
+			if err := d.AwaitOn(ctx, func(msg string) { t.Errorf("unexpected wake: %s", msg) }); !errors.Is(err, tc.want) {
 				t.Errorf("got %v, want %v", err, tc.want)
 			}
 		})

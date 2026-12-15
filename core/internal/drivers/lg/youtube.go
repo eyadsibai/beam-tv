@@ -637,6 +637,9 @@ func (d *Driver) AwaitOn(ctx context.Context, say func(string)) error {
 	if ctx.Err() != nil || ready {
 		return ctx.Err()
 	}
+	if d.conf.elsewhere() {
+		return wakeOverrideError(host)
+	}
 	if d.conf.mac == "" {
 		return errNoAnswerOff
 	}
