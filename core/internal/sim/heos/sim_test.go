@@ -1,0 +1,212 @@
+//go:build linux || darwin
+
+package heos
+
+import (
+	"bufio"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"reflect"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/eyadsibai/beam-tv/core/internal/sim/simtest"
+)
+
+func heosOn(t *testing.T, opts Options) *Sim {
+	t.Helper()
+	s, err := Start(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	return s
+}
+
+// dial is a CLI connection.
+func dial(t *testing.T, s *Sim) (net.Conn, *bufio.Reader) {
+	t.Helper()
+	c, err := net.Dial("tcp", net.JoinHostPort(s.Host(), strconv.Itoa(s.Port())))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { c.Close() })
+	c.SetDeadline(time.Now().Add(10 * time.Second))
+	return c, bufio.NewReader(c)
+}
+
+// ask is one command's answer: its heos part, and its payload.
+func ask(t *testing.T, s *Sim, command string) (map[string]string, json.RawMessage) {
+	t.Helper()
+	c, br := dial(t, s)
+	fmt.Fprintf(c, "heos://%s\r\n", command)
+	line, err := br.ReadString('\n')
+	if err != nil {
+		t.Fatalf("%s: %q %v", command, line, err)
+	}
+	var r struct {
+		HEOS    map[string]string `json:"heos"`
+		Payload json.RawMessage
+	}
+	if err := json.Unmarshal([]byte(line), &r); err != nil {
+		t.Fatalf("%s: %q %v", command, line, err)
+	}
+	return r.HEOS, r.Payload
+}
+
+// A test of Beam would use it like this: from the test's own process, through its methods.
+func TestFromGo(t *testing.T) {
+	simtest.Turn(t)
+	s := heosOn(t, Options{})
+	if err := s.Set(map[string]any{"players": []any{map[string]any{"name": "Study", "pid": 5, "ip": "192.0.2.5"},
+		map[string]any{"name": "Den", "pid": -1234}}, "volume": map[string]any{"5": 44}}); err != nil {
+		t.Fatal(err)
+	}
+	if h, _ := ask(t, s, "player/volume_up?pid=5&step=3"); h["message"] != "pid=5&step=3" || h["command"] != " player/ volume_up " {
+		t.Errorf("%v", h)
+	}
+	if h, _ := ask(t, s, "player/get_volume?pid=77"); h["result"] != "fail" || h["message"] != "eid=2&text=ID Not Valid&pid=77" {
+		t.Errorf("%v", h)
+	}
+	// (A map's keys come in order: what Set gets has no other)
+	if _, p := ask(t, s, "player/get_players"); string(p) != `[{"ip": "192.0.2.5", "name": "Study", "pid": 5}, {"name": "Den", "pid": -1234}]` {
+		t.Errorf("%s", p)
+	}
+	st := s.State()
+	want := []Player{{Name: "Study", PID: "5", IP: "192.0.2.5"}, {Name: "Den", PID: "-1234"}}
+	if !reflect.DeepEqual(st.Players, want) || !reflect.DeepEqual(st.Volume, map[string]int{"5": 47, "-1234": 30}) ||
+		!reflect.DeepEqual(st.Muted, map[string]bool{"5": false, "-1234": false}) || st.Play != "play" || st.Mode != "ok" ||
+		st.Refuse != nil || len(st.Calls) != 3 || st.Calls[0] != "heos://player/volume_up?pid=5&step=3" {
+		t.Errorf("%+v", st)
+	}
+	// It's a copy
+	st.Calls[0], st.Volume["5"] = "x", 1
+	if again := s.State(); again.Calls[0] == "x" || again.Volume["5"] != 47 {
+		t.Errorf("the state was shared: %+v", again)
+	}
+	if err := s.Set(map[string]any{"refuse": map[string]any{"eid": 12, "text": "a&b"}, "clear": true}); err != nil {
+		t.Fatal(err)
+	}
+	if h, _ := ask(t, s, "player/get_mute?pid=5"); h["message"] != "eid=12&text=a%26b" {
+		t.Errorf("%v", h)
+	}
+	if st := s.State(); !reflect.DeepEqual(st.Refuse, map[string]string{"eid": "12", "text": "a&b"}) || len(st.Calls) != 1 {
+		t.Errorf("%+v", st)
+	}
+	for _, bad := range []map[string]any{{"volume": map[string]any{"5": true}}, {"mode": "loud"}, {"volume": map[string]any{"99": 1}}} {
+		if err := s.Set(bad); err == nil {
+			t.Errorf("%v was taken", bad)
+		}
+	}
+	if err := s.Set(map[string]any{"reset": true}); err != nil || len(s.State().Players) != 2 || s.State().Players[0].IP != s.Host() {
+		t.Errorf("reset: %v %+v", err, s.State())
+	}
+}
+
+// Its ports, and the addresses it refuses.
+func TestOptions(t *testing.T) {
+	simtest.Turn(t)
+	s := heosOn(t, Options{})
+	if s.Port() != DefaultPort || s.ControlPort() != ControlPort {
+		t.Errorf("ports %d and %d", s.Port(), s.ControlPort())
+	}
+	free := heosOn(t, Options{Host: "127.0.0.1", Port: FreePort, ControlPort: FreePort})
+	if free.Port() == 0 || free.Port() == DefaultPort || free.ControlPort() == 0 || free.ControlPort() == ControlPort {
+		t.Errorf("free ports %d and %d", free.Port(), free.ControlPort())
+	}
+	if h, _ := ask(t, free, "player/get_volume?pid=-1234"); h["message"] != "pid=-1234&level=30" {
+		t.Errorf("%v", h)
+	}
+	for _, opts := range []Options{{Host: "192.0.2.1"}, {Host: "0.0.0.0"}, {Host: "localhost"}, {Port: 65536}, {ControlPort: -2}} {
+		if s, err := Start(opts); err == nil {
+			s.Close()
+			t.Errorf("%+v was taken", opts)
+		}
+	}
+}
+
+// A silent connection, and one past what any client reads, end when the simulator closes; and
+// Close doesn't wait for the client.
+func TestClose(t *testing.T) {
+	simtest.Turn(t)
+	s, err := Start(Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Set(map[string]any{"mode": "silent"}); err != nil {
+		t.Fatal(err)
+	}
+	quiet, qr := dial(t, s)
+	io.WriteString(quiet, "heos://player/get_players\r\n")
+	quiet.SetReadDeadline(time.Now().Add(300 * time.Millisecond))
+	if n, err := qr.Read(make([]byte, 1)); n != 0 || err == nil {
+		t.Fatalf("it answered: %d %v", n, err)
+	}
+	idle, _ := dial(t, s)
+	closed := make(chan struct{})
+	go func() { s.Close(); close(closed) }()
+	select {
+	case <-closed:
+	case <-time.After(10 * time.Second):
+		t.Fatal("Close waited for the clients")
+	}
+	for _, c := range []net.Conn{quiet, idle} {
+		c.SetReadDeadline(time.Now().Add(5 * time.Second))
+		if n, err := c.Read(make([]byte, 1)); n != 0 || err != io.EOF {
+			t.Errorf("after Close: %d %v", n, err)
+		}
+	}
+	if st := s.State(); !reflect.DeepEqual(st.Calls, []string{"heos://player/get_players"}) {
+		t.Errorf("%+v", st.Calls)
+	}
+}
+
+// A method http.server had no handler for gets its 501 on /_sim/'s port, and the connection
+// ends; HEAD's has no body.
+func TestUnsupportedMethod(t *testing.T) {
+	simtest.Turn(t)
+	s := heosOn(t, Options{})
+	for _, method := range []string{"PUT", "DELETE", "OPTIONS", "HEAD"} {
+		c, err := net.Dial("tcp", net.JoinHostPort(s.Host(), strconv.Itoa(s.ControlPort())))
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.SetDeadline(time.Now().Add(10 * time.Second))
+		fmt.Fprintf(c, "%s /_sim/state HTTP/1.1\r\nHost: s\r\n\r\n", method)
+		br := bufio.NewReader(c)
+		resp, err := http.ReadResponse(br, &http.Request{Method: method})
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _ := io.ReadAll(resp.Body)
+		rest, _ := io.ReadAll(br)
+		message := "Unsupported method ('" + method + "')"
+		if resp.Status != "501 "+message || !resp.Close || resp.Header.Get("Content-Type") != "text/html;charset=utf-8" || len(rest) != 0 {
+			t.Errorf("%s: %s %v %q", method, resp.Status, resp.Header, rest)
+		}
+		if method != "HEAD" && !strings.Contains(string(body), "<p>Message: "+message+".</p>") {
+			t.Errorf("%s: %s", method, body)
+		}
+		c.Close()
+	}
+}
+
+func TestParseQSL(t *testing.T) {
+	for query, want := range map[string]map[string]string{
+		"pid=1&level=2":        {"pid": "1", "level": "2"},
+		"pid=1&pid=2":          {"pid": "2"},
+		"pid=&level&=3&&a=b+c": {"": "3", "a": "b c"},
+		"a=%41%2&b=%ff":        {"a": "A%2", "b": "�"},
+		"a=1;b=2":              {"a": "1;b=2"},
+		"":                     {},
+	} {
+		if got := parseQSL(query); !reflect.DeepEqual(got, want) {
+			t.Errorf("%q: %v, want %v", query, got, want)
+		}
+	}
+}
