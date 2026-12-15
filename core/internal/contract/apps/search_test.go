@@ -73,6 +73,20 @@ func TestSearch_ListedWhateverTheTV(t *testing.T) {
 	}
 }
 
+// A search writes one line in the log, the bash beam's or beam-core's (never both), with
+// nothing of the search in it; test_log.py's YouTubeSearchLog, moved here.
+func TestSearch_OneLineInTheLog(t *testing.T) {
+	t.Parallel()
+	h := searcher(t, "")
+	h.Beam("-t", "sam", "youtube", "search", "rain", "s3cret").Want(0, found, "")
+	log, _ := os.ReadFile(h.Path("state/beam/beam.log"))
+	lines := strings.Split(strings.TrimSuffix(string(log), "\n"), "\n") // a new home: this run's lines alone
+	if len(lines) != 1 || !regexp.MustCompile(` beam(-core)? INFO \[\d+\] youtube search: exit 0 in \S+$`).MatchString(lines[0]) ||
+		strings.Contains(string(log), "s3cret") {
+		t.Errorf("beam.log:\n%s", log)
+	}
+}
+
 // With no TV set up at all, too.
 func TestSearch_ListedWithNoTV(t *testing.T) {
 	t.Parallel()
