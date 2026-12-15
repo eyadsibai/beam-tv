@@ -422,8 +422,10 @@ class Encoders(MediaCase):
         self.assertEqual(run[run.index("-vf"):run.index("-c:a")],
                          ["-vf", "scale='min(3840,iw)':-2,format=nv12,hwupload", "-c:v", "hevc_vaapi", "-qp", "20"])
         trial = self.home.tool_runs("ffmpeg")[0]["args"]
+        # Go's try is on a bigger picture: AMD's hevc_vaapi takes nothing under 130 wide
+        black = "color=c=black:s=640x360:d=0.1" if ch.GO else "color=c=black:s=128x128:d=0.1"
         self.assertEqual(trial, ["-hide_banner", "-loglevel", "error", "-vaapi_device", self.node, "-f", "lavfi", "-i",
-                                 "color=c=black:s=128x128:d=0.1", "-frames:v", "1", "-vf", "format=nv12,hwupload",
+                                 black, "-frames:v", "1", "-vf", "format=nv12,hwupload",
                                  "-c:v", "hevc_vaapi", "-f", "null", "-"])
 
     def test_ten_bits_stay_ten(self):

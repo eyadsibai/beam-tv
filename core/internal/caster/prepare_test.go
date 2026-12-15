@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -38,7 +39,7 @@ func TestTheFirstEncoderThatWorks(t *testing.T) {
 	for _, f := range []string{nvidia, dri + "/card1", dri + "/renderD129", dri + "/renderD128"} {
 		os.WriteFile(f, nil, 0o600)
 	}
-	black := "-f lavfi -i color=c=black:s=128x128:d=0.1 -frames:v 1"
+	black := "-f lavfi -i color=c=black:s=640x360:d=0.1 -frames:v 1"
 	plain := func(name string) string {
 		return "-hide_banner -loglevel error " + black + " -c:v " + name + " -f null -"
 	}
@@ -89,6 +90,27 @@ func TestTheFirstEncoderThatWorks(t *testing.T) {
 				t.Errorf("log: %q, want %q", log, c.log)
 			}
 		})
+	}
+}
+
+// An encoder is tried on a picture it can take: AMD's hevc_vaapi wants one at least 130 wide,
+// so a 128x128 try found only h264_vaapi, and a 4K video went to a DLNA TV at 1080p.
+func TestAnEncoderWithALeastSize(t *testing.T) {
+	dir := t.TempDir()
+	dri := filepath.Join(dir, "dri")
+	os.Mkdir(dri, 0o755)
+	os.WriteFile(dri+"/renderD128", nil, 0o600)
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	t.Setenv("CAST_HWENC", "vaapi")
+	size := regexp.MustCompile(`:s=(\d+)x(\d+)`)
+	e := &Encoders{goos: "linux", dri: dri, works: func(_ context.Context, args ...string) bool {
+		m := size.FindStringSubmatch(strings.Join(args, " "))
+		w, _ := strconv.Atoi(m[1])
+		h, _ := strconv.Atoi(m[2])
+		return w >= 130 && w <= 8192 && h >= 128 && h <= 4352
+	}}
+	if got := e.Get(context.Background()); got == nil || got.Name != "hevc_vaapi" {
+		t.Errorf("got %v", got)
 	}
 }
 
