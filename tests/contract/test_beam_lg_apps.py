@@ -1,6 +1,6 @@
 """beam app, close, input, key and notify on an LG TV: open and close apps (going back to
-what was on), the inputs, remote keys and messages on the screen. Like test_beam_lg.py
-(whose scratch install and simulator these share), each test runs the real `beam`
+what was on), the inputs, remote keys and messages on the screen. With the scratch install
+and simulator of beam_lg_harness.py, each test runs the real `beam`
 against the LG simulator, with BEAM_IMPL=go: the bash beam with beam-core beside
 it, which does them in Go. The tests check that nothing ran an lgtv.
 
@@ -16,7 +16,7 @@ import urllib.request
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import lg_harness as lg  # noqa: E402
 from lg_harness import HOME_APP, LIVETV  # noqa: E402
-from test_beam_lg import GO, BeamTestCase, unreachable  # noqa: E402
+from beam_lg_harness import GO, BeamTestCase, unreachable  # noqa: E402
 
 APPS = (b"Netflix                      netflix\n"
         b"Plex                         cdp-30\n"
