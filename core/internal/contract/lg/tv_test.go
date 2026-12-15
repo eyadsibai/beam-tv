@@ -58,7 +58,7 @@ func TestHandedBack_AnotherKindOfTV(t *testing.T) {
 
 func TestHandedBack_AConfigThatUsesItsOwnSettings(t *testing.T) {
 	// $TV, set on the line before: the bash beam sources the config in order, so the Go beam
-	// hands it back. (A $ in a TV's line, a host the seal can't check, isn't run here.)
+	// hands it back. (A $ in a TV's own line: ADollarInATVsLine.)
 	h := newTV(t)
 	h.Config("TV=living", `BEAM_TV="$TV"`, `BEAM_TV_living="lg `+h.host+` mac=`+mac+`"`, `BEAM_TV_box="dlna 127.0.0.9"`)
 	for _, c := range []struct {
@@ -76,6 +76,20 @@ func TestHandedBack_AConfigThatUsesItsOwnSettings(t *testing.T) {
 			t.Errorf("beam %s: beam-core ran as %q, want %q", name(c.args), ran, want)
 		}
 	}
+}
+
+func TestHandedBack_ADollarInATVsLine(t *testing.T) {
+	// The TV's MAC from a setting before it ($TV_MAC): the Go beam hands it back, as it can't
+	// expand it, and both beams do the same with it (the seal lets a $ through in mac= alone:
+	// the host is still the line's own, and checked)
+	h := newTV(t)
+	h.Config("TV_MAC="+mac, "BEAM_TV=living", `BEAM_TV_living="lg `+h.host+` mac=$TV_MAC"`)
+	before := len(h.coreRuns())
+	h.bothWays("vol")
+	if ran := h.coreRuns()[before:]; !slices.Equal(ran, []string{"beam vol", "tv vol", "tv vol"}) {
+		t.Errorf("beam vol: beam-core ran as %q, want handed back", ran)
+	}
+	h.with(noWOL).bothWays("on")
 }
 
 func TestHandedBack_TheRest(t *testing.T) {
