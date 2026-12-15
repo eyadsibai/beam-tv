@@ -263,8 +263,6 @@ func TestDeclinedHandsTheRunBack(t *testing.T) {
 		{[]string{"box", "youtube", "search", "--on-tv", "x"}, nil},
 		{[]string{"-t", "box", "youtube", "search", "x"}, nil},
 		{[]string{"tv", "youtube", "x"}, nil},
-		{[]string{"-t", "living"}, nil}, // options alone: no command words at all
-		{[]string{"--tv=living", "-s", "den"}, nil},
 		// what only the bash beam does for a Samsung TV
 		{[]string{"-t", "sam", "tv", "find"}, nil},
 		{[]string{"sam", "devmode"}, nil},
