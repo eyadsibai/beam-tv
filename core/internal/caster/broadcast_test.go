@@ -1403,20 +1403,29 @@ func TestWhatATVInABroadcastSaysWhileItStarts(t *testing.T) {
 	w.tvs["a"].stays = true
 	w.do("play", to, w.film("a.mp4"))
 	w.states("a starting")
-	w.put(func() { w.tvs["a"].say.state = "TRANSITIONING" })
-	w.until("a playing", func() bool {
-		w.put(func() { w.tvs["a"].at += 0.25 })
-		return text(w.row("a").Get("state")) == "playing"
-	})
-	var said []string
-	w.put(func() {
-		for _, l := range w.log {
-			if strings.HasPrefix(l, "broadcast: a: starting: the TV says ") {
-				said = append(said, l)
+	said := func() (lines []string) {
+		w.put(func() {
+			for _, l := range w.log {
+				if strings.HasPrefix(l, "broadcast: a: starting: the TV says TRANSITIONING") {
+					lines = append(lines, l)
+				}
 			}
+		})
+		return lines
+	}
+	// Its clock moves a second at a time, each once the TV has been looked at: however often
+	// that is, each second is said once, and the third look (2 s on) has it playing
+	w.put(func() { w.tvs["a"].say.state = "TRANSITIONING" })
+	for n := 1; n <= 3; n++ {
+		w.until(fmt.Sprintf("line %d", n), func() bool { return len(said()) >= n })
+		if n < 3 {
+			w.put(func() { w.tvs["a"].at++ })
 		}
-	})
-	if len(said) < 2 || said[len(said)-2] != "broadcast: a: starting: the TV says TRANSITIONING, at 0:01" {
-		t.Errorf("%q", said)
+	}
+	w.states("a playing")
+	want := []string{"broadcast: a: starting: the TV says TRANSITIONING, at 0:00", "broadcast: a: starting: the TV says TRANSITIONING, at 0:01",
+		"broadcast: a: starting: the TV says TRANSITIONING, at 0:02"}
+	if got := said(); !slices.Equal(got, want) {
+		t.Errorf("%q", got)
 	}
 }
