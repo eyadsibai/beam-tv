@@ -133,7 +133,27 @@ func alignOf(c byte) int {
 // ---------- encoding ----------
 
 type encoder struct {
-	b []byte
+	b     []byte
+	depth int // containers around this value
+}
+
+// maxDepth is the most containers (arrays, structs and variants) a value may be in: a
+// signature's 32 arrays and 32 structs; a variant counts toward it too, so a value nested
+// through variants ends there as well (and a Go value that contains itself, going out).
+const maxDepth = 2 * maxNesting
+
+var errDeep = errors.New("dbus: a value nested more than 64 deep")
+
+// container counts a value of type c on the way in, if it's a container; out undoes it.
+func container(c byte, depth *int) (out func(), err error) {
+	if c != 'a' && c != '(' && c != 'v' {
+		return func() {}, nil
+	}
+	if *depth++; *depth > maxDepth {
+		*depth--
+		return nil, errDeep
+	}
+	return func() { *depth-- }, nil
 }
 
 func (e *encoder) align(n int) {
@@ -186,6 +206,11 @@ func asInt(v any) int64 {
 
 func (e *encoder) value(sig string, v any) error {
 	c := sig[0]
+	out, err := container(c, &e.depth)
+	if err != nil {
+		return err
+	}
+	defer out()
 	e.align(alignOf(c))
 	switch c {
 	case 'y':
@@ -377,7 +402,7 @@ func validPath(p string) bool {
 type decoder struct {
 	b     []byte
 	pos   int
-	depth int
+	depth int              // containers around this value
 	order binary.ByteOrder // nil: little-endian
 }
 
@@ -460,6 +485,11 @@ func (d *decoder) sig() (string, error) {
 
 func (d *decoder) value(sig string) (any, error) {
 	c := sig[0]
+	out, err := container(c, &d.depth)
+	if err != nil {
+		return nil, err
+	}
+	defer out()
 	if err := d.align(alignOf(c)); err != nil {
 		return nil, err
 	}
@@ -526,11 +556,7 @@ func (d *decoder) value(sig string) (any, error) {
 		if t, err := Signature(s).Types(); err != nil || len(t) != 1 {
 			return nil, fmt.Errorf("dbus: a variant of type %q", s)
 		}
-		if d.depth++; d.depth > 64 {
-			return nil, errors.New("dbus: variants nested too deep")
-		}
 		v, err := d.value(s)
-		d.depth--
 		return Variant{Signature(s), v}, err
 	case 'a':
 		return d.array(sig[1:])

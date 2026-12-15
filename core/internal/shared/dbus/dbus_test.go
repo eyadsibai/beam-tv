@@ -429,3 +429,78 @@ func TestTypes_Depth(t *testing.T) {
 		}
 	}
 }
+
+// A value nests at most 64 containers (arrays, structs and variants), going out and coming in.
+func TestValueDepth(t *testing.T) {
+	r := strings.Repeat
+	signal := func(sig Signature, body []byte) []byte {
+		return raw(t, TypeSignal, []any{field(fieldPath, "o", ObjectPath("/p")), field(fieldInterface, "s", "a.b"),
+			field(fieldMember, "s", "C"), field(fieldSignature, "g", sig)}, body)
+	}
+	roundTrip := func(sig Signature, v any) error {
+		b, err := (&Message{Type: TypeSignal, Serial: 1, Path: "/p", Interface: "a.b", Member: "C", Signature: sig, Body: []any{v}}).marshal()
+		if err != nil {
+			return err
+		}
+		_, err = readMessage(bytes.NewReader(b))
+		return err
+	}
+	// At the limit: 32 arrays around 32 structs
+	var deep any = byte(1)
+	for range 32 {
+		deep = []any{deep}
+	}
+	for range 32 {
+		deep = []any{deep}
+	}
+	deepSig := Signature(r("a", 32) + r("(", 32) + "y" + r(")", 32))
+	if err := roundTrip(deepSig, deep); err != nil {
+		t.Errorf("64 deep: %v", err)
+	}
+	if err := roundTrip("v", Variant{deepSig, deep}); err == nil {
+		t.Error("65 deep, in a variant, was sent")
+	}
+
+	// Variants of arrays of variants...: each signature is short, but the value is deep. n of
+	// them is 2n+1 deep: 31 is 63, 32 is 65.
+	nested := func(n int) any {
+		var v any = Variant{"y", byte(7)}
+		for range n {
+			v = Variant{"av", []any{v}}
+		}
+		return v
+	}
+	if err := roundTrip("v", nested(31)); err != nil {
+		t.Errorf("63 deep: %v", err)
+	}
+	if err := roundTrip("v", nested(32)); err == nil {
+		t.Error("65 deep was sent")
+	}
+	// A Go value that contains itself: an error, not a stack that grows until it's fatal
+	loop := []any{nil}
+	loop[0] = Variant{"av", loop}
+	if err := roundTrip("av", loop); err == nil {
+		t.Error("a value that contains itself was sent")
+	}
+	// ...and the same, as the bus would pass it on
+	var write func(e *encoder, n int)
+	write = func(e *encoder, n int) {
+		if n == 0 {
+			e.b = append(e.b, 1, 'y', 0, 7)
+			return
+		}
+		e.b = append(e.b, 2, 'a', 'v', 0)
+		e.u32(0)
+		at := len(e.b) - 4
+		write(e, n-1)
+		binary.LittleEndian.PutUint32(e.b[at:], uint32(len(e.b)-at-4))
+	}
+	for n, ok := range map[int]bool{31: true, 32: false} {
+		e := &encoder{}
+		write(e, n)
+		_, err := readMessage(bytes.NewReader(signal("v", e.b)))
+		if (err == nil) != ok {
+			t.Errorf("%d deep, read: %v", 2*n+1, err)
+		}
+	}
+}
