@@ -89,7 +89,9 @@ func TestFromGo(t *testing.T) {
 		t.Errorf("%+v", st)
 	}
 	st.Keys[0], st.Launches[0].Params[0].Value, st.Playing.State = "changed", "changed", "changed" // a copy
-	if st := s.State(); st.Keys[0] != "VolumeUp" || st.Launches[0].Params[0].Value != "dQw4w9WgXcQ" || st.Playing.State != "play" {
+	st.Inputs[0][0].Value = "changed"
+	if st := s.State(); st.Keys[0] != "VolumeUp" || st.Launches[0].Params[0].Value != "dQw4w9WgXcQ" || st.Playing.State != "play" ||
+		st.Inputs[0][0].Value != "a" {
 		t.Errorf("not a copy: %+v", st)
 	}
 	for _, bad := range []map[string]any{{"kind": "box"}, {"volume": 101}, {"apps": []any{map[string]any{"id": "x", "name": "y", "version": 2}}}} {

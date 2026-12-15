@@ -347,6 +347,9 @@ func (s *Sim) state() State {
 		p := *s.playing
 		st.Playing = &p
 	}
+	for i, in := range st.Inputs { // each its own, as the launches' are
+		st.Inputs[i] = slices.Clone(in)
+	}
 	for _, l := range s.launches {
 		st.Launches = append(st.Launches, Launch{l.ID, slices.Clone(l.Params)})
 	}
