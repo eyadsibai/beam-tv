@@ -408,3 +408,24 @@ func TestReadMessage_Text(t *testing.T) {
 		}
 	}
 }
+
+// A signature nests at most 32 arrays and 32 structs.
+func TestTypes_Depth(t *testing.T) {
+	r := strings.Repeat
+	for _, sig := range []string{
+		r("a", 32) + "y", r("(", 32) + "y" + r(")", 32), r("a", 32) + r("(", 32) + "y" + r(")", 32),
+		r("a{s", 32) + "y" + r("}", 32), r("(a", 32) + "y" + r(")", 32), r("a{s(", 32) + "y" + r(")}", 32),
+	} {
+		if _, err := Signature(sig).Types(); err != nil {
+			t.Errorf("%q: %v", sig, err)
+		}
+	}
+	for _, sig := range []string{
+		r("a", 33) + "y", r("(", 33) + "y" + r(")", 33), r("a{s", 33) + "y" + r("}", 33), r("(a", 33) + "y" + r(")", 33),
+		"y" + r("a", 33) + "y", r("a", 256),
+	} {
+		if _, err := Signature(sig).Types(); err == nil {
+			t.Errorf("%q was taken", sig)
+		}
+	}
+}

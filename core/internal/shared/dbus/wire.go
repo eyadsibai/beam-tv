@@ -42,8 +42,17 @@ type errType struct {
 
 func (e errType) Error() string { return fmt.Sprintf("dbus: %T doesn't fit the type %q", e.v, e.sig) }
 
+// The spec's limits on a signature: 255 bytes, and 32 arrays and 32 structs nested.
+const (
+	maxSignature = 255
+	maxNesting   = 32
+)
+
 // nextType is the length of the first complete type in sig, 0 if sig starts with none.
-func nextType(sig string) int {
+func nextType(sig string) int { return nextTypeIn(sig, 0, 0) }
+
+// nextTypeIn is nextType inside arrays arrays and structs structs; 0 past the limits.
+func nextTypeIn(sig string, arrays, structs int) int {
 	if sig == "" {
 		return 0
 	}
@@ -51,26 +60,32 @@ func nextType(sig string) int {
 	case 'y', 'b', 'n', 'q', 'i', 'u', 'x', 't', 'd', 's', 'o', 'g', 'v', 'h':
 		return 1
 	case 'a':
-		if len(sig) > 1 && sig[1] == '{' {
-			k := nextType(sig[2:])
+		if arrays++; arrays > maxNesting {
+			return 0
+		}
+		if len(sig) > 1 && sig[1] == '{' { // (a dict entry is within its array's count)
+			k := nextTypeIn(sig[2:], arrays, structs)
 			if k != 1 || !basic(sig[2]) {
 				return 0
 			}
-			v := nextType(sig[3:])
+			v := nextTypeIn(sig[3:], arrays, structs)
 			if v == 0 || len(sig) <= 3+v || sig[3+v] != '}' {
 				return 0
 			}
 			return 4 + v
 		}
-		n := nextType(sig[1:])
+		n := nextTypeIn(sig[1:], arrays, structs)
 		if n == 0 {
 			return 0
 		}
 		return 1 + n
 	case '(':
+		if structs++; structs > maxNesting {
+			return 0
+		}
 		i := 1
 		for i < len(sig) && sig[i] != ')' {
-			n := nextType(sig[i:])
+			n := nextTypeIn(sig[i:], arrays, structs)
 			if n == 0 {
 				return 0
 			}
@@ -88,6 +103,9 @@ func basic(c byte) bool { return strings.IndexByte("ybnqiuxtdsogh", c) >= 0 }
 
 // Types splits a signature into its complete types; an error if it isn't one.
 func (s Signature) Types() ([]string, error) {
+	if len(s) > maxSignature {
+		return nil, fmt.Errorf("dbus: signature %q is too long", s)
+	}
 	var out []string
 	for rest := string(s); rest != ""; {
 		n := nextType(rest)
@@ -96,9 +114,6 @@ func (s Signature) Types() ([]string, error) {
 		}
 		out = append(out, rest[:n])
 		rest = rest[n:]
-	}
-	if len(s) > 255 {
-		return nil, fmt.Errorf("dbus: signature %q is too long", s)
 	}
 	return out, nil
 }
