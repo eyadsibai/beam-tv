@@ -823,3 +823,55 @@ func TestQueue_Bytes(t *testing.T) {
 		t.Errorf("%d waiting, %d bytes", len(c.queue), c.queuedBytes)
 	}
 }
+
+// A call ends with its context, even while the bus takes nothing it writes: one waiting to
+// write, or one stuck writing. One that wrote part of a message ends the connection (the
+// rest of what's sent couldn't be read); one that wrote nothing doesn't.
+func TestCall_WriteBlocked(t *testing.T) {
+	c, _, err := dialFake(t, "s", ":1.7") // the fake bus reads nothing more
+	if err != nil {
+		t.Fatal(err)
+	}
+	call := func(ctx context.Context, member string, sig Signature, args ...any) <-chan error {
+		done := make(chan error, 1)
+		go func() {
+			_, err := c.Call(ctx, "x.Y", "/x", "x.I", member, sig, args...)
+			done <- err
+		}()
+		return done
+	}
+	wait := func(what string, done <-chan error, want error) {
+		t.Helper()
+		select {
+		case err := <-done:
+			if !errors.Is(err, want) {
+				t.Errorf("%s: %v, want %v", what, err, want)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("%s didn't end with its context", what)
+		}
+	}
+	stuckCtx, cancelStuck := context.WithCancel(context.Background())
+	defer cancelStuck()
+	stuck := call(stuckCtx, "Big", "ay", make([]byte, 8<<20)) // far more than a socket holds
+	time.Sleep(200 * time.Millisecond)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	wait("a call waiting to write", call(ctx, "Small", ""), context.DeadlineExceeded)
+	select {
+	case <-c.Done():
+		t.Fatalf("a call that wrote nothing ended the connection: %v", c.Err())
+	default:
+	}
+	cancelStuck()
+	wait("a call stuck writing", stuck, context.Canceled)
+	select {
+	case <-c.Done():
+		if c.Err() == nil {
+			t.Error("the connection ended with no error")
+		}
+	case <-time.After(5 * time.Second):
+		t.Error("a message half written, and the connection went on")
+	}
+}

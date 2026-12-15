@@ -46,7 +46,7 @@ type Conn struct {
 	r    *bufio.Reader
 	name string // the bus's name for us
 
-	wmu    sync.Mutex
+	wsem   chan struct{} // held while a message is written; a channel, so a call can stop waiting
 	serial atomic.Uint32
 
 	mu          sync.Mutex
@@ -56,6 +56,7 @@ type Conn struct {
 	more        *sync.Cond
 	handle      func(*Message)
 	err         error
+	werr        error // why a write ended the connection
 	done        chan struct{}
 	closing     bool
 
@@ -76,6 +77,10 @@ const (
 	maxQueued      = 1024
 	maxQueuedBytes = 32 << 20
 )
+
+// writeTimeout is how long a message may take to be written, at most: a bus that takes none of
+// it for that long is stuck, and the connection ends.
+const writeTimeout = 30 * time.Second
 
 // SessionAddress is the session bus's address: $DBUS_SESSION_BUS_ADDRESS, else
 // $XDG_RUNTIME_DIR/bus, where systemd's user session puts it.
@@ -186,7 +191,7 @@ func start(nc net.Conn) (*Conn, error) {
 		return nil, err
 	}
 	nc.SetDeadline(time.Time{})
-	c := &Conn{nc: nc, r: r, calls: map[uint32]chan *Message{}, done: make(chan struct{}),
+	c := &Conn{nc: nc, r: r, wsem: make(chan struct{}, 1), calls: map[uint32]chan *Message{}, done: make(chan struct{}),
 		maxQueued: maxQueued, maxQueuedBytes: maxQueuedBytes}
 	c.more = sync.NewCond(&c.mu)
 	go c.read()
@@ -267,6 +272,8 @@ func (c *Conn) read() {
 	c.mu.Lock()
 	if c.closing {
 		err = net.ErrClosed
+	} else if c.werr != nil {
+		err = c.werr
 	} else if errors.Is(err, io.EOF) {
 		err = errors.New("dbus: the bus closed the connection")
 	}
@@ -308,14 +315,26 @@ func (c *Conn) dispatch() {
 	}
 }
 
-// Send sends a message as it is, but for its serial, which it's given; that serial.
+// Send sends a message as it is, but for its serial, which it's given; that serial. A message
+// the bus takes none of in 30 s ends the connection.
 func (c *Conn) Send(m *Message) (uint32, error) {
-	return c.send(m, nil)
+	return c.send(context.Background(), m, nil)
 }
 
-func (c *Conn) send(m *Message, reply chan *Message) (uint32, error) {
-	c.wmu.Lock()
-	defer c.wmu.Unlock()
+// send sends m, for as long as ctx lasts (and 30 s at most); reply, if it's given, gets the
+// answer.
+func (c *Conn) send(ctx context.Context, m *Message, reply chan *Message) (uint32, error) {
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
+	select {
+	case c.wsem <- struct{}{}:
+	case <-ctx.Done():
+		return 0, ctx.Err()
+	case <-c.done:
+		return 0, c.Err()
+	}
+	defer func() { <-c.wsem }()
 	m.Serial = c.serial.Add(1)
 	b, err := m.marshal()
 	if err != nil {
@@ -330,7 +349,7 @@ func (c *Conn) send(m *Message, reply chan *Message) (uint32, error) {
 		c.calls[m.Serial] = reply
 		c.mu.Unlock()
 	}
-	if _, err := c.nc.Write(b); err != nil {
+	if err := c.write(ctx, b); err != nil {
 		if reply != nil {
 			c.mu.Lock()
 			delete(c.calls, m.Serial)
@@ -341,12 +360,47 @@ func (c *Conn) send(m *Message, reply chan *Message) (uint32, error) {
 	return m.Serial, nil
 }
 
+// write writes a message, until ctx ends or 30 s pass. If any of it was written and not all,
+// what follows couldn't be read: the connection ends.
+func (c *Conn) write(ctx context.Context, b []byte) error {
+	deadline := time.Now().Add(writeTimeout)
+	if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
+		deadline = d
+	}
+	c.nc.SetWriteDeadline(deadline)
+	interrupted := make(chan struct{})
+	stop := context.AfterFunc(ctx, func() {
+		c.nc.SetWriteDeadline(time.Now())
+		close(interrupted)
+	})
+	n, err := c.nc.Write(b)
+	if !stop() {
+		<-interrupted // (so it can't cut short the next message's write)
+	}
+	switch {
+	case err == nil:
+		return nil
+	case n == 0 && ctx.Err() != nil: // none of it went: the connection is as it was
+		return ctx.Err()
+	}
+	c.mu.Lock()
+	if c.werr == nil {
+		c.werr = fmt.Errorf("dbus: writing to the bus: %w", err)
+	}
+	c.mu.Unlock()
+	c.nc.Close()
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	return err
+}
+
 // Call calls a method and waits for its answer: what it returned, or its error (an *Error
-// when it answered with one).
+// when it answered with one). ctx bounds all of it, the wait to write the call included.
 func (c *Conn) Call(ctx context.Context, dest string, path ObjectPath, iface, member string, sig Signature, args ...any) ([]any, error) {
 	reply := make(chan *Message, 1)
 	m := &Message{Type: TypeCall, Destination: dest, Path: path, Interface: iface, Member: member, Signature: sig, Body: args}
-	serial, err := c.send(m, reply)
+	serial, err := c.send(ctx, m, reply)
 	if err != nil {
 		return nil, err
 	}
