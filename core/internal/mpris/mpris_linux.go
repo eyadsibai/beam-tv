@@ -144,6 +144,7 @@ type bridge struct {
 	app     string // the app in front when last asked ("" before the TV was asked)
 	view    *view
 	posAt   time.Time         // when the view was made: the cast's position counts on from then
+	moving  bool              // and whether it does: the caster said playing, then
 	last    map[string]string // what each property was last said to be
 }
 
@@ -171,9 +172,9 @@ func (b *bridge) update() {
 	if app != b.app { // a new app in front: assume it's playing until a key says otherwise
 		b.app, b.assumed = app, "Playing"
 	}
-	expected := b.position()
+	expected := b.position() // where the last report has it now (b.cast is already the next)
 	v := decide(b.cast, b.tv, b.o.Kind, b.assumed, b.o.Speaker)
-	b.view, b.posAt = v, time.Now()
+	b.view, b.posAt, b.moving = v, time.Now(), b.cast.state() == "playing"
 	snap := b.snapshot()
 	changed, said := map[string]dbus.Variant{}, map[string]string{}
 	for _, k := range changing {
@@ -249,7 +250,7 @@ func (b *bridge) position() int64 {
 		return 0
 	}
 	pos := v.position
-	if v.status == "Playing" && b.cast.state() == "playing" {
+	if v.status == "Playing" && b.moving {
 		pos += time.Since(b.posAt).Microseconds()
 	}
 	if v.length != 0 {

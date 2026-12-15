@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -61,5 +62,54 @@ func TestUpdate_AChangeThatWasntSent(t *testing.T) {
 	b.mu.Unlock()
 	if len(b.last) != 0 {
 		t.Errorf("said, but not sent: %q", b.last)
+	}
+}
+
+// seekeds counts the Seeked signals the caller is sent: the count, once it's want or more,
+// or after a while.
+func seekeds(t *testing.T, caller *dbus.Conn) func(want int) int {
+	t.Helper()
+	var n atomic.Int32
+	caller.Handle(func(m *dbus.Message) {
+		if m.Type == dbus.TypeSignal && m.Member == "Seeked" {
+			n.Add(1)
+		}
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := caller.AddMatch(ctx, "type='signal',member='Seeked'"); err != nil {
+		t.Fatal(err)
+	}
+	return func(want int) int {
+		for end := time.Now().Add(time.Second); time.Now().Before(end) && int(n.Load()) < max(want, 1); {
+			time.Sleep(10 * time.Millisecond)
+		}
+		return int(n.Load())
+	}
+}
+
+// castReport is the caster saying it's in state at position (seconds) of a 100 s video, the
+// report before it made ago.
+func castReport(b *bridge, state string, position int, ago time.Duration) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.posAt = b.posAt.Add(-ago)
+	b.cast = castState{"state": state, "title": "Movie", "src": "/v/a.mkv", "duration": 100.0, "position": float64(position)}
+	b.update()
+}
+
+// A pause comes after the time played: it's no seek. A jump is.
+func TestUpdate_PausedIsNoSeek(t *testing.T) {
+	b, caller := onABus(t)
+	b.o.Kind = "lg"
+	got := seekeds(t, caller)
+	castReport(b, "playing", 10, 0)
+	castReport(b, "paused", 15, 5*time.Second) // played 5 s, then paused
+	if n := got(0); n != 0 {
+		t.Errorf("%d Seeked for a pause", n)
+	}
+	castReport(b, "paused", 60, 5*time.Second) // paused, it went on to 60 s: a seek
+	if n := got(1); n != 1 {
+		t.Errorf("%d Seeked for a jump, not 1", n)
 	}
 }
