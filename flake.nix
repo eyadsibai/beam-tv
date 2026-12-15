@@ -32,9 +32,6 @@
           # bash beam (core/internal/contract), which needs jq; on Linux the D-Bus client's tests
           # start a session bus of their own (dbus-daemon)
           nativeCheckInputs = [ python3 jq ] ++ lib.optionals stdenv.hostPlatform.isLinux [ dbus ];
-          # The media keys' suite runs the Python mpris.py until beam mpris is in Go (#290), and
-          # that needs uv and a download, which the build can't have: it's left out until then
-          excludedPackages = [ "internal/contract/mpris" ];
           # Without one of them its tests fail, rather than skip and leave the build green
           env.BEAM_CONTRACT_STRICT = "1";
           # They need a network of their own; a builder that can't give one (macOS) runs none of them
