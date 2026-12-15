@@ -52,8 +52,9 @@ def note(what):
     with open(here + "/calls", "a") as f:
         f.write(json.dumps(what) + "\n")
 argv = [os.path.basename(sys.argv[0]), *sys.argv[1:]]
-with open(here + "/env", "w") as f:
+with open(here + "/.env-%d" % os.getpid(), "w") as f:   # whole, for a test reading it while others run
     json.dump(dict(os.environ), f)
+os.replace(f.name, here + "/env")
 if argv[-2:] == ["tv", "pipe"]:
     note([argv, None])
     for line in sys.stdin:
@@ -867,6 +868,34 @@ class Start(WebTestCase):
                 return False
             time.sleep(0.05)
         return True
+
+
+class StandIn(WebTestCase):
+    """The stand-in itself: the server runs it from several threads at once (the status, the pipe,
+    a key), and a test reads what the last one was run with while the others go on."""
+
+    def test_its_env_is_whole_while_other_runs_write_it(self):
+        self.stand_in()
+        stop = time.monotonic() + 3
+
+        def runs():
+            while time.monotonic() < stop:
+                subprocess.run([str(self.home.beam_path), "status", "--json"], env=self.home.environ(),
+                               stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, check=True)
+
+        with concurrent.futures.ThreadPoolExecutor(4) as pool:
+            running = [pool.submit(runs) for _ in range(4)]
+            while not (self.here / "env").exists():
+                time.sleep(0.001)
+            broken = 0
+            while time.monotonic() < stop:
+                try:
+                    json.loads((self.here / "env").read_text())
+                except ValueError:
+                    broken += 1
+            for r in running:
+                r.result()
+        self.assertEqual(broken, 0, "reads of env that found it half written")
 
 
 class NoCore(WebTestCase):
