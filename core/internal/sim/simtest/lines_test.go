@@ -45,3 +45,18 @@ func TestLongLineNamed(t *testing.T) {
 		t.Errorf("not the same twice:\n%s\n%s", first, second)
 	}
 }
+
+// A simulator that doesn't start is reported with what it wrote to stderr, all of it, and with
+// no race on the buffer (under -race).
+func TestPythonDidntStart(t *testing.T) {
+	tv := TV{Script: "nothing.py"}
+	cmd, err := tv.startPython([]string{"sh", "-c", "echo it went wrong >&2; exit 3", "sh"}, "127.0.0.1")
+	if err == nil {
+		cmd.Process.Kill()
+		cmd.Wait()
+		t.Fatal("it started")
+	}
+	if !strings.Contains(err.Error(), "it went wrong") {
+		t.Errorf("%v", err)
+	}
+}
