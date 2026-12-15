@@ -195,7 +195,7 @@ printf '%s\n' "$QUERY" | beam youtube search --on-tv --stdin   # kept out of the
 beam tv key DOWN ENTER                                         # then pick one
 ```
 
-It works on LG TVs: their YouTube app takes a search link when it's launched. If YouTube wasn't open, it starts it and asks again once it's up (about ten seconds), unless you've switched to another app by then; if the TV is off and its MAC address is saved, it wakes it first. Other kinds of TV say it isn't supported (exit status 2). A link isn't searched for: pasted into the remote's box, it plays (a YouTube video in the TV's YouTube app), and `--on-tv` refuses one. Without `--on-tv`, `beam youtube search "query"` lists the results in the terminal, one JSON line per video, with any kind of TV or none (it needs only yt-dlp).
+It works on LG TVs: their YouTube app takes a search link when it's launched. If YouTube wasn't open, it starts it and asks again once it's up (about ten seconds), unless you've switched to another app by then; if the TV is off and its MAC address is saved, it wakes it first. This includes an LG that reports Quick Start+ standby. Other kinds of TV say it isn't supported (exit status 2). A link isn't searched for: pasted into the remote's box, it plays (a YouTube video in the TV's YouTube app), and `--on-tv` refuses one. Without `--on-tv`, `beam youtube search "query"` lists the results in the terminal, one JSON line per video, with any kind of TV or none (it needs only yt-dlp).
 
 ### Screen off (LG)
 

@@ -1,6 +1,7 @@
 package lg
 
 import (
+	"context"
 	"crypto/sha1"
 	"encoding/base64"
 	"io"
@@ -56,7 +57,7 @@ func TestPeekForegroundKeepsToItsLimitWhenTheCloseStalls(t *testing.T) {
 	conf := tvConf{"living", host, ""}
 	freshKey(t, conf, time.Now()) // a key used lately, so it does connect
 	start := time.Now()
-	if _, app := peekOn(&TV{conf: conf, host: host, port: port, say: io.Discard}, 300*time.Millisecond, false); app != "" {
+	if _, app := peekOn(context.Background(), &TV{conf: conf, host: host, port: port, say: io.Discard}, 300*time.Millisecond, false, true); app != "" {
 		t.Errorf("app %q", app)
 	}
 	if took := time.Since(start); took > 1500*time.Millisecond {

@@ -388,9 +388,9 @@ type YouTubePlayer interface {
 	PlayYouTube(ctx context.Context, link string, say func(string)) error
 }
 
-// AwaitOner is a Driver that, before a session, turns on a TV that doesn't answer and
-// waits until it does (saying so with say first); nil at once for a TV that answers. Its
-// errors are said as they are; ctx's end stops the wait.
+// AwaitOner is a Driver that, before a session, turns on a TV that is off and waits for
+// it to wake (saying so with say first). Its errors are said as they are; ctx's end
+// stops the wait.
 type AwaitOner interface {
 	AwaitOn(ctx context.Context, say func(string)) error
 }

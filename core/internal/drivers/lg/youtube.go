@@ -17,6 +17,7 @@ import (
 
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/discover"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/pair"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/urlopen"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/youtube"
 )
@@ -493,10 +494,10 @@ func peekTV(c tvConf, host string, wait time.Duration, power bool) (string, stri
 	if !keyRecentlyTaken(c) {
 		return "", ""
 	}
-	return peekOn(&TV{conf: c, host: host, port: "3001", say: io.Discard}, wait, power)
+	return peekOn(context.Background(), &TV{conf: c, host: host, port: "3001", say: io.Discard}, wait, power, true)
 }
 
-func peekOn(tv *TV, wait time.Duration, power bool) (string, string) {
+func peekOn(ctx context.Context, tv *TV, wait time.Duration, power, app bool) (string, string) {
 	type answer struct{ power, app string }
 	result := make(chan answer, 1)
 	var mu sync.Mutex
@@ -512,8 +513,10 @@ func peekOn(tv *TV, wait time.Duration, power bool) (string, string) {
 		// at the deadline the connection goes, wherever this is (register can wait 120 s)
 		stop := time.AfterFunc(time.Until(deadline), tv.ws.Abort)
 		defer stop.Stop()
+		stopOnCancel := context.AfterFunc(ctx, tv.ws.Abort)
+		defer stopOnCancel()
 		var a answer
-		if !time.Now().After(deadline) && tv.register(true) == nil && !time.Now().After(deadline) {
+		if ctx.Err() == nil && !time.Now().After(deadline) && tv.register(true) == nil && !time.Now().After(deadline) {
 			if power {
 				if p, err := tv.call("ssap://com.webos.service.tvpower/power/getPowerState", nil); err == nil && py.Truthy(p.Get("state")) {
 					a.power = py.Str(p.Get("state"))
@@ -522,8 +525,8 @@ func peekOn(tv *TV, wait time.Duration, power bool) (string, string) {
 					mu.Unlock()
 				}
 			}
-			if app, err := foregroundApp(tv); err == nil {
-				a.app = app
+			if app {
+				a.app, _ = foregroundApp(tv)
 			}
 		}
 		result <- a // the answer first, then the goodbye
@@ -537,6 +540,8 @@ func peekOn(tv *TV, wait time.Duration, power bool) (string, string) {
 	select {
 	case a := <-result:
 		return a.power, a.app
+	case <-ctx.Done():
+		return "", ""
 	case <-time.After(time.Until(deadline)):
 		mu.Lock()
 		defer mu.Unlock()
@@ -600,23 +605,44 @@ func sleepCtx(ctx context.Context, d time.Duration) error {
 	}
 }
 
-// AwaitOn wakes a TV that doesn't answer (with the MAC saved for it) and waits until it
-// does, for up to a minute: nil at once for a TV that answers.
+// AwaitOn wakes a TV that is off, including Quick Start+ standby, and waits for it to be on.
 func (d *Driver) AwaitOn(ctx context.Context, say func(string)) error {
 	host, err := d.conf.findHost()
 	if err != nil {
 		return err
 	}
-	answers := func() bool { return discover.Knock(host, d.port, 700*time.Millisecond) }
-	if answers() {
-		return nil
+	keyfile, err := d.conf.keyFile()
+	if err != nil {
+		return err
+	}
+	key, _ := pair.Load(keyfile)
+	standby := false
+	on := func() bool {
+		if !discover.Knock(host, d.port, 700*time.Millisecond) {
+			return false
+		}
+		if key == "" {
+			return true // a search can still connect and pair
+		}
+		power, _ := peekOn(ctx, &TV{conf: d.conf, host: host, port: d.port, say: io.Discard}, 3*time.Second, true, false)
+		switch strings.ToLower(power) {
+		case "active", "screen off":
+			return true
+		case "active standby", "standby", "suspend", "power off", "off":
+			standby = true
+		}
+		return !standby // an unknown state can still be searched unless the TV said it was off
+	}
+	ready := on()
+	if ctx.Err() != nil || ready {
+		return ctx.Err()
 	}
 	if d.conf.mac == "" {
 		return errNoAnswerOff
 	}
 	say(wakingUp)
 	deadline := time.Now().Add(wakeWait)
-	for !answers() {
+	for {
 		if time.Now().After(deadline) {
 			return errDidntWake
 		}
@@ -626,8 +652,11 @@ func (d *Driver) AwaitOn(ctx context.Context, say func(string)) error {
 		if err := sleepCtx(ctx, 2*time.Second); err != nil {
 			return err
 		}
+		ready := on()
+		if ctx.Err() != nil || ready {
+			return ctx.Err()
+		}
 	}
-	return nil
 }
 
 // SearchYouTube launches the YouTube app with the search's link; once more after it has

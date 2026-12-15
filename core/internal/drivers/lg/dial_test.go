@@ -394,11 +394,41 @@ func TestPeekKeepsThePowerStateAtItsDeadline(t *testing.T) {
 			t.Fatal(err)
 		}
 		tv := &TV{conf: conf, host: host, port: port}
-		power, app := peekOn(tv, 1500*time.Millisecond, true)
+		power, app := peekOn(context.Background(), tv, 1500*time.Millisecond, true, true)
 		want := map[bool]string{false: "", true: "netflix"}[answerApp]
 		if power != "Active" || app != want {
 			t.Errorf("app answered %v: %q %q", answerApp, power, app)
 		}
+	}
+}
+
+func TestAwaitOnUsesTheStateOfAnAnsweringTV(t *testing.T) {
+	for _, tc := range []struct {
+		power string
+		want  error
+	}{
+		{"Active", nil}, {"Screen Off", nil}, {"", nil},
+		{"Active Standby", errNoAnswerOff}, {"Suspend", errNoAnswerOff},
+	} {
+		t.Run(tc.power, func(t *testing.T) {
+			ssap := wstest.NewTLS(t, func(c *wstest.Conn, text string) {
+				var req struct{ ID, Type, URI string }
+				json.Unmarshal([]byte(text), &req)
+				switch {
+				case req.Type == "register":
+					c.Text(`{"id":"register","type":"registered","payload":{"client-key":"k"}}`)
+				case strings.HasSuffix(req.URI, "/getPowerState"):
+					c.Text(fmt.Sprintf(`{"id":%q,"type":"response","payload":{"returnValue":true,"state":%q}}`, req.ID, tc.power))
+				}
+			})
+			host, port, _ := net.SplitHostPort(strings.TrimPrefix(ssap.URL, "https://"))
+			t.Setenv("LGTV_HOST", host)
+			d := &Driver{conf: tvConf{name: "standby", host: host}, port: port}
+			freshKey(t, d.conf, time.Now().Add(-2*keyFresh))
+			if err := d.AwaitOn(context.Background(), func(msg string) { t.Errorf("unexpected wake: %s", msg) }); err != tc.want {
+				t.Errorf("got %v, want %v", err, tc.want)
+			}
+		})
 	}
 }
 

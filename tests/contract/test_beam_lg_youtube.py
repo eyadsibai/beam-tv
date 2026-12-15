@@ -17,6 +17,7 @@ import subprocess
 import sys
 import time
 import unittest
+from select import select
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import harness  # noqa: E402
@@ -215,6 +216,33 @@ class SearchOnTV(YouTubeCase):
         self.assertEqual((p.returncode, out, err), (0, DONE, b""))
         self.assertEqual(self.sim.state()["youtube_search"], "rain")
         self.no_lgtv()
+
+    def test_quick_start_standby_is_woken_before_search(self):
+        self.home.tvs(("living", f"lg {self.sim.host} mac={MAC}"))
+        self.sim.set(quick_start=True, power="Active Standby")
+        p = self.popen("youtube", "search", "--on-tv", "rain", env={**FAST, **NO_WOL}, stdout=subprocess.PIPE,
+                       stderr=subprocess.PIPE)
+        try:
+            readable, _, _ = select([p.stdout], [], [], 10)
+            self.assertTrue(readable, "beam did not report waking the TV")
+            self.assertEqual(p.stdout.readline(), WAKING)
+            st = self.sim.state()
+            self.assertEqual((st["power"], st["launches"]), ("Active Standby", []))
+            self.sim.set(power="on")
+            out, err = p.communicate(timeout=20)
+        finally:
+            self.stop(p)
+            p.wait(10)
+            p.stdout.close()
+            p.stderr.close()
+        self.assertEqual((p.returncode, out, err), (0, DONE, b""))
+        self.assertEqual(self.sim.state()["youtube_search"], "rain")
+        self.no_lgtv()
+
+    def test_quick_start_standby_without_mac_cannot_be_woken(self):
+        self.sim.set(quick_start=True, power="Active Standby")
+        self.fails("youtube", "search", "--on-tv", "rain", err=NOT_ON)
+        self.assertEqual(self.sim.state()["launches"], [])
 
     def test_ctrl_c_while_it_settles(self):
         p = self.popen("youtube", "search", "--on-tv", "rain", env={"LGTV_YT_SETTLE": "30"},
