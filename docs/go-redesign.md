@@ -365,7 +365,39 @@ Removed at once, not kept as aliases (decided: Beam is early, few users depend o
   - it asks the TV for its apps itself, so there's no `beam isn't installed, so Beam can't ask the TV`;
   - with DEBUG lines on, the log has only the command's own line, as for Beam's other commands in Go: no `started` and `failed` lines of setup's or pair's own.
 
+- The MCP server (phase 8, #103, part B3): `beam mcp` runs in Go, in `internal/mcp`, and `mcp.py` is gone. It still runs `beam` as a separate program for every tool. What it says of its tools, and what it checks their arguments against, is one file, `internal/mcp/mcp.json`. It's Go's with `BEAM_NO_CORE=1` too, and reads no settings, so it starts with ones that are broken. `beam-core`'s number is 12.
+
+  On purpose, not as before:
+  - text to type goes to `beam` on stdin, where `mcp.py` put it in the command's line, which any program on the computer can read;
+  - a server that runs on while Beam is updated asks the new `beam-core` what it offers, where it passed on the old one's answer and every tool failed until the app was started again. When the update took the folder of the `beam` that started it away, as Homebrew's does, it runs the one at the path it was started by (`BEAM_STARTED_AS`); so does `beam web`;
+  - an id that has just been answered can be used again at once, where a quick app could be told it's still in use;
+  - a command that left its output open in something it started is answered for once it ends, where the tool failed at its time limit;
+  - a YouTube id with a line break after it is refused;
+  - `NaN` and `Infinity`, which aren't JSON, are a parse error;
+  - Ctrl-C ends it as a signal ends any command, where it exited 0. Stopped by a signal, it's an `INFO` line in the log, no error (so is `beam web`);
+  - a file to cast is looked for as it's written: a path with a slash after the file's name, or through a folder that isn't there and back out of it, is refused, where it was tidied first;
+  - JSON nested thousands deep is a parse error, with no id, where the tool failed;
+  - half a surrogate pair in a text is an unknown character (U+FFFD), where most tools said `internal error`;
+  - the options that the bash `beam` gave `mcp.py` (`--beam`, `--tv`, `--sonos`, never in its help) are gone: `beam -t bedroom mcp`.
+
 Each step is a PR. Main keeps working throughout, because the Python `beam` handles whatever Go doesn't do yet.
+
+- The phone remote (phase 8, #103, part B4): `beam web` runs in Go, in `internal/web`, with its two pages built into the program; `web.py` is gone. It still runs `beam` and `cast` as separate programs, from the same fixed list, and the link, the cookie, who may ask what, and the limits on a request are as they were. It's Go's with `BEAM_NO_CORE=1` too, and what it runs then gets `BEAM_NO_CORE=1`, as from `web.py` (the bash `beam` hands it over as `BEAM_WEB_NO_CORE`). `beam-core`'s number is 13.
+
+  On purpose, not as before:
+  - the link goes to `qrencode` on stdin: it's the key to the remote, and `web.py` put it in the command's line;
+  - the folder the key is kept in is made readable only by you, as the key is, when a key from before is read too;
+  - the key can't get into Beam's log, whatever an error says;
+  - a request reads the key once: one let in with the old key just as `beam web --new-token` replaced it could get the new key back in the home-screen app's link (the manifest's `start_url`), and keep the access the new key was meant to end; `web.py` read it twice;
+  - `beam web --new-token` that can't listen (another program has the port, or `--host` is wrong) leaves the key as it was, so no phone is signed out; `web.py` made the new key first;
+  - a request too broken to read gets HTTP/1.1's short answer, with no page in it; one whose first line is too long gets 431, not 414; one cut short before its headers end gets 400, not silence;
+  - a command that takes too long is asked to end, and killed three seconds later, not at once, with what it started;
+  - what runs when the server stops (TERM, HUP or Ctrl-C) is ended the same way, and the server waits for it, 5 s at most; `web.py` left it running, with no time limit;
+  - a `beam tv pipe` that stops reading keys (its 64 KiB fill up) holds up nothing: a line that waits 2 s for it fails, the pipe is closed, and the key goes as a command; meanwhile the status and the rest are answered, and TERM or Ctrl-C ends the server at once. `web.py` froze until a second Ctrl-C;
+  - keys and text go to the TV pinned with `beam -t`, by its full name: `beam -t bed web` no longer takes the bedroom for another TV when the extension names it;
+  - `beam web --help` and wrong options need no settings; a port that can't be one (70000, `BEAM_WEB_PORT=x`) says so, where it ended in a traceback, and so does 0;
+  - options are written out whole (`--port`, not `--po`), and the ones that the bash `beam` gave `web.py` (`--tv`, `--sonos`, never in its help) are gone: `beam -t bedroom web`;
+  - requests that `web.py` took otherwise, all of them refused now or harmless: a sign-in link whose key can't be read (`/?t=KEY;x`, `/?t=%zz`) counts as none, so a phone with the cookie gets the page, where `web.py` said the link was out of date; no `Host`, two, or one that's malformed, and two different `Content-Length`s, are 400, where `web.py` answered or took one; a negative, huge or non-numeric `Content-Length` is 400, not 413; a chunked body is read, to the same 8192 bytes, where `web.py` ignored it; JSON with a BOM, in UTF-16 or with `NaN` is bad JSON; half a surrogate pair in text is typed as U+FFFD, where `web.py` dropped the connection; a video id with a line break after it is refused, and so is `start` for a host that only looks like YouTube's to Unicode (`é.youtube.com`).
 
 ## The caster in Go
 
@@ -437,6 +469,7 @@ C3's cases: the same host, the page's host, a third host, a redirect from each t
 - A conversion ends when its TV's door closes. When the TV has shut its side of the connection, it also ends once ffmpeg has had nothing to send for 30 seconds: the TV has probably hung up. `cast` noticed only when it next sent something, so an ffmpeg that waited for a silent server was left running.
 - A playlist with too many addresses (over 20,000, or 16 MiB of them, as with `cast`) is refused as soon as that shows, and so is one with over 80,000 entries. `cast` counted at the end, when a small playlist could already have taken gigabytes.
 - ffmpeg's last line is in the log without any address in it: the relay's has its key.
+- Answers have no `Server` header: `cast`'s named Python and its version.
 - `Access-Control-Allow-Origin: *` goes to Cast devices only, whose player needs it. It's on their SRT subtitles too, where `cast` had it on WebVTT alone.
 - A start that isn't a time (`?t=x`), or subtitles that have gone, is a 404, where `cast` dropped the connection.
 - A playlist that starts with a byte order mark plays. `cast` took its first line for an address.
@@ -459,6 +492,40 @@ C3's cases: the same host, the page's host, a third host, a redirect from each t
 - A service that can't start is said as soon as it has ended, not after five seconds.
 - A fault in Beam's own code is told to the client as `something went wrong in Beam; see: beam logs`, and the service goes on. `cast` gave Python's words for it.
 - A request that's JSON but no request (`[1]`, `args` that aren't a list) is a `bad request`; `cast` hung up.
+
+**The player and the queue** (C4's second part: `player.go`, `ready.go`, `tv.go`). The contract tests pass with them, but for the differences here. Library videos come through `shared_library.go`, from the package that `beam library` uses. A video is got ready on a goroutine of its own, which a newer command ends; everything else happens on the service's, one thing at a time. Google Cast is spoken in the service's own process, so there's no `chromecast-pipe`. Where they differ from `cast`:
+
+- `jump two` says `can't read 'two' as a video's number; cast status lists them`, `clear` clears the duration too, and a command with something missing says so. `cast` gave Python's words.
+- A jump before the video plays is made once it does. `cast` sent it to the TV, which took it or not, and then jumped to where the video had been stopped before.
+- A jump in a video whose length isn't known goes where it's asked to, where `cast` went two seconds before.
+- After a pause or a resume the TV has four seconds to say so, as after a jump. With a slow TV `cast`'s status went back and forth.
+- `play`, and `remove` of the video that plays, remember where the old video was. `cast` did for `next`, `prev`, `jump`, `clear` and `stop` only.
+- A Cast device whose connection is lost and can't be made again counts as lost at once, not after half a minute.
+- `restart` starts over too when the video has to be converted to 1080p after all, or a YouTube link is streamed instead of opened in the app.
+- A video that has ended, failed or been stopped can't be fetched any more, by its TV either, and the service stops listening. `cast` served the last one until the next.
+- Playing something else forgets a link's addresses on the relay. `cast` kept the last eight links'.
+- The queue's file has the server a library's video is from, so one whose library's name means another server by then isn't played after a restart either.
+- A queue or a position that can't be written (a full disk) is logged once, and the video goes on.
+- A service that's told to end waits up to three seconds for ffprobe, yt-dlp and ffmpeg, so it leaves none running.
+- When a video has to be got ready again for another way of playing it (1080p, or a link instead of the YouTube app), it goes on from where it was to be, a jump meanwhile included.
+- Looking for several DLNA TVs at once, each search waits for its turn on `DLNA_PORT`: it's the port the firewall lets the replies in to. `cast`'s took any other port when that one was busy.
+- A jump the TV refuses leaves the video where it was, and that's where it goes on from. `cast` kept the place it was asked to go to.
+- A jump in a live stream starts it over where the stream is now, and its place is counted from there. `cast` added the place it was asked to go to, which the stream never went to.
+
+**Several TVs at once** (C5's first part: `broadcast.go`, `sharing.go`). Commands don't call the TVs. They say what all of them should be doing (playing or paused, and from where), and each TV's goroutine, the only one that talks to it, brings its TV in line. So the newest command wins, and a slow TV holds up no other; a command waits up to 15 seconds for them all. The video is got ready once for DLNA and once for Google Cast, from one look at a link, and `sharing` runs one ffmpeg for all the TVs of a format. It keeps the start for half a minute (a minute while a TV is still to come, 256 MB at most), then what the slowest TV still has to read, up to 64 MB; a TV that reads nothing for 20 seconds while the others wait is let go. A TV that comes late starts where the leader is, with a conversion of its own. A broadcast that was stopped starts again as a new one, from where it was. Where it differs from `cast`:
+
+- `stop` ends the getting ready of a TV at once, a search or a lookup too. `cast` let those finish first.
+- `resume` while some TVs play and another was paused from its own remote has that one go on. `cast` started the whole broadcast over.
+- `resync`, and a TV that joins late, go where the leader is at that moment, not where it was a second before.
+- A jump while a TV is starting is made once it plays, as in the queue.
+- A Cast device that says it finished a short video, or that playing it failed, counts as that, as in the queue.
+- A DLNA TV that's off is woken whatever its kind, as in the queue.
+- When every TV has finished, failed or been stopped from its remote, the conversion and its files go at once, not at the next command.
+- A shared conversion that no TV reads any more ends 20 seconds after the last one left; a TV that comes back then gets one of its own. And a TV with one of its own isn't told the shared one broke off.
+- `restart` forgets where the video was once the broadcast has stopped. `cast` forgot it first, and the stop remembered it again, so a restart that didn't get to play went back there.
+- A jump in a live stream starts it over where the stream is now, as in the queue.
+
+A TV belongs to whoever handed it a video last (`turn.go`), in the queue too. A TV may take half a minute to answer, so a play that was given up can still be waiting for it when the next one starts; the next video waits for it, 45 seconds at most, and its late stop isn't sent then, unless the next video is given up on or not taken after all. And a DLNA TV that was stopped while it was still opening its player is told to stop once more when it has.
 
 What the service asks of Beam's media libraries is in `library.go`, and of its player in `service.go` (`player`).
 

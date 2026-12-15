@@ -177,6 +177,8 @@ jobs:
           .github/apt-install.sh fish zsh  # so the completion tests cover them too
           # tests/test_no_discovery.py runs tools in a network and mount namespace (unshare)
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          # Sunshine's ports kept free, as in the jobs below: the screen tests run here too
+          sudo sysctl -w net.ipv4.ip_local_reserved_ports=47984,47989,47990,48010
           python3 -B .github/test-shards.py run unit-linux job:${{ strategy.job-index }}/${{ strategy.job-total }} -v
 
   # The contract tests against beam-core, strict, beside the unit shards

@@ -1,41 +1,53 @@
-"""beam mcp: the MCP server, driven over pipes as a client would, with a stand-in beam
-(or the real beam with stand-in TV tools) so nothing reaches a TV."""
-import importlib.util
+"""beam mcp: the MCP server an AI app starts, driven over its stdin and stdout as an app would.
+Part B3 of Go core phase 8 (#103); see beam_harness.py.
+
+`beam mcp` starts as installed. Then, for most of these, a stand-in takes beam's place, which
+notes what it's run with: the server runs the beam it came from for every tool, so that shows
+each command, and what goes on its stdin, with no TV anywhere. RealBeam has the real beam run,
+on the LG simulator.
+"""
 import json
 import os
 import pathlib
 import queue
-import re
-import shutil
+import signal
 import subprocess
 import sys
-import tempfile
 import threading
 import time
 import unittest
-import unittest.mock
 
-ROOT = pathlib.Path(__file__).resolve().parents[1]
-MCP = ROOT / ".local" / "share" / "beam" / "mcp.py"
-# The bash beam runs beam-core tv for an LG, Samsung or Android TV: here, a stand-in that runs
-# the lgtv, samsungtv or androidtv stub on PATH
-STUB_CORE = str(ROOT / "tests" / "stubs" / "beam-core")
-spec = importlib.util.spec_from_file_location("beammcp", MCP)
-mcp = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(mcp)
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import harness  # noqa: E402  (it sets BEAM_NO_DISCOVERY for every tool)
+from beam_harness import BeamTestCase, LGTestCase  # noqa: E402
+
+MAX_CALLS = 4        # tool calls at once
+MAX_LINE = 1 << 20   # bytes in a message
+WORDS = harness.ROOT / "core" / "internal" / "mcp" / "mcp.json"   # what the server says of itself and its tools
+
+
+def typed(text, *options):
+    """The command that types text: not with the text in it, as any program on the computer can
+    read a command, and it may be a password."""
+    return ["tv", "type", *options, "--stdin", "<stdin>", text + "\n"]
+
 
 MODERN_META = {"io.modelcontextprotocol/protocolVersion": "2026-07-28",
                "io.modelcontextprotocol/clientInfo": {"name": "test", "version": "1"},
                "io.modelcontextprotocol/clientCapabilities": {}}
 
-# A stand-in beam: logs its argv, and answers like beam does for the read commands.
+# A stand-in beam: logs its argv, and answers like beam does for the read commands. Its environment,
+# pid and argv go in one file, whole (written beside it, then renamed over it).
 STUB_BEAM = r'''#!{python}
 import json, os, sys
-os.environ["BEAM_NO_DISCOVERY"] = "1"  # nothing here, or run from here, looks for devices on the LAN
 args = sys.argv[1:]
 logged = args + (["<stdin>", sys.stdin.read()] if "--stdin" in args else [])
 with open(os.environ["STUB_LOG"], "a") as f:
     f.write(json.dumps(logged) + "\n")
+env = os.environ["STUB_LOG"] + ".env"
+with open(f"{env}.{os.getpid()}", "w") as f:
+    json.dump({**os.environ, "pid": os.getpid(), "argv": args}, f)
+os.replace(f"{env}.{os.getpid()}", env)
 if args[:2] == ["-t", "gone"]:
     print("beam: no TV called 'gone' (known: living_room, bedroom)", file=sys.stderr)
     sys.exit(2)
@@ -66,8 +78,6 @@ elif args[:3] == ["tv", "app", "broken"]:
 else:
     print("ok: " + " ".join(args))
 '''
-
-TV_TOOLS = ("lgtv", "samsungtv", "androidtv", "cast", "dlna", "tv-screen", "sonos", "mpris")
 
 
 class Client:
@@ -137,57 +147,67 @@ class Client:
                 self.p.stderr.close()
 
 
-class Scratch(unittest.TestCase):
-    """A scratch HOME with every TV tool on PATH a stub that fails, so nothing real runs."""
-
-    def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.tmp.cleanup)
-        self.root = pathlib.Path(self.tmp.name)
-        self.stubs = self.root / "stubs"
-        self.stubs.mkdir()
-        for tool in TV_TOOLS:
-            self.stub(tool, "#!/bin/sh\nexit 1\n")
-        self.env = {**os.environ, "BEAM_NO_CORE": "1", "BEAM_CORE_BIN": STUB_CORE,
-                    "HOME": str(self.root), "XDG_CONFIG_HOME": str(self.root / "config"),
-                    "XDG_STATE_HOME": str(self.root / "state"),
-                    "PATH": f"{self.stubs}{os.pathsep}{os.environ['PATH']}"}
-        for var in ("BEAM_TV", "BEAM_SONOS", "BEAM_PYTHON", "CAST_HOST", "LGTV_HOST", "SAMSUNGTV_HOST",
-                    "ANDROIDTV_HOST"):
-            self.env.pop(var, None)
-
-    def stub(self, name, text, where=None):
-        path = (where or self.stubs) / name
-        path.write_text(text)
-        path.chmod(0o755)
-        return path
-
-    def client(self, *args, beam=None):
-        c = Client([sys.executable, "-B", str(MCP), "--beam", str(beam or self.beam), *args], self.env)
-        self.addCleanup(lambda: c.p.poll() is None and c.p.kill())
-        return c
 
 
-class StubBeamTests(Scratch):
+class McpTestCase(BeamTestCase):
+    part = "mcp"
+    core = True
+
     def setUp(self):
         super().setUp()
+        self.root = self.home.root
         self.log = self.root / "beam-calls"
-        self.env["STUB_LOG"] = str(self.log)
-        self.beam = self.stub("beam", STUB_BEAM.replace("{python}", sys.executable))
-        self.c = self.client()
-        self.addCleanup(self.c.close)
-        init = self.c.request("initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
-                                             "clientInfo": {"name": "test", "version": "1"}})
-        self.assertEqual(init["result"]["protocolVersion"], "2025-06-18")
-        self.c.send({"jsonrpc": "2.0", "method": "notifications/initialized"})
+        self.beam = self.home.beam_path.read_text()
+        self.home.env["STUB_LOG"] = str(self.log)
+        self.home.env["BEAM_DEBUG"] = "1"   # every line there is, to look for what mustn't be in it
+
+    def client(self, *options, env=None, stub=True):
+        """`beam <options> mcp`, started and answering. Then the stand-in takes beam's place."""
+        c = Client(self.home.argv(*options, "mcp"), self.home.environ(env))
+        self.addCleanup(lambda: c.p.poll() is None and c.p.kill())
+        self.addCleanup(c.close)
+        self.assertEqual(c.request("ping")["result"], {})
+        if stub:
+            self.stand_in()
+        return c
+
+    def installed(self):
+        """beam back in its place."""
+        self.home.beam_path.write_text(self.beam)
+
+    def stand_in(self, hangs_on=None):
+        """The stand-in beam; `hangs_on` is a command it takes a minute over."""
+        text = STUB_BEAM.replace("{python}", sys.executable)
+        if hangs_on:
+            text = text.replace('else:\n    print("ok: "', f'elif args == {hangs_on!r}:\n    import time; time.sleep(60)\n'
+                                                           'else:\n    print("ok: "')
+        new = self.home.beam_path.with_name(".beam.new")
+        new.write_text(text)
+        new.chmod(0o755)
+        os.replace(new, self.home.beam_path)
 
     def calls(self):
-        if not self.log.exists():
-            return []
-        return [json.loads(line) for line in self.log.read_text().splitlines()]
+        return [json.loads(line) for line in self.home.ran(self.log)]
 
     def last_call(self):
         return self.calls()[-1]
+
+    def environment(self):
+        """What the stand-in was last run with, its pid and its argv."""
+        return json.loads(pathlib.Path(f"{self.log}.env").read_text())
+
+    def running(self, argv):
+        """The pid of the stand-in run with argv, once it's the last one."""
+        deadline = time.monotonic() + 20
+        while True:
+            try:
+                env = self.environment()
+                if env["argv"] == argv:
+                    return env["pid"]
+            except FileNotFoundError:
+                pass
+            self.assertLess(time.monotonic(), deadline, f"beam {' '.join(argv)} never ran")
+            time.sleep(0.05)
 
     def ok(self, name, args=None):
         r = self.c.call(name, args)
@@ -203,6 +223,18 @@ class StubBeamTests(Scratch):
         for argv in self.calls()[before:]:
             self.assertTrue(argv[-2:] == ["tvs", "--json"] or argv[-1:] == ["scenes"], argv)
         return r
+
+
+class Tools(McpTestCase):
+    """Each tool, with the stand-in beam."""
+
+    def setUp(self):
+        super().setUp()
+        self.c = self.client()
+        init = self.c.request("initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
+                                             "clientInfo": {"name": "test", "version": "1"}})
+        self.assertEqual(init["result"]["protocolVersion"], "2025-06-18")
+        self.c.send({"jsonrpc": "2.0", "method": "notifications/initialized"})
 
     # ---- handshake ----
     def test_initialize_negotiates_the_version(self):
@@ -332,47 +364,57 @@ class StubBeamTests(Scratch):
         for word in ("screen", "devmode", "setup", "firewall", "forget", "use"):
             self.assertFalse([n for n in tools if word in n.split("_")], word)
 
+    def test_the_tools_and_the_instructions_word_for_word(self):
+        words = json.loads(WORDS.read_text())
+        self.assertEqual(self.c.request("initialize", {})["result"]["instructions"], words["instructions"])
+        self.assertEqual(self.c.request("tools/list")["result"], {"tools": words["tools"]})
+        now = {"resultType": "complete", "ttlMs": 3600000, "cacheScope": "public", "_meta": {
+            "io.modelcontextprotocol/serverInfo": {"name": "beam", "title": "Beam", "version": "1.0.0"}}}
+        self.assertEqual(self.c.request("tools/list", modern=True)["result"], {"tools": words["tools"], **now})
+        self.assertEqual(self.c.request("server/discover", modern=True)["result"], {
+            "supportedVersions": ["2026-07-28"], "capabilities": {"tools": {"listChanged": False}},
+            "instructions": words["instructions"], **now})
+
     # ---- the commands each tool runs ----
     def test_tools_run_these_beam_commands(self):
-        video = self.root / "film.mkv"
+        video = self.home.root / "film.mkv"
         video.write_bytes(b"x")
-        b = str(self.beam)
         cases = [
-            ("status", {}, [b, "status", "--json"]),
-            ("list_tvs", {}, [b, "tvs", "--json"]),
-            ("list_speakers", {}, [b, "speakers", "--json"]),
-            ("power_on", {}, [b, "tv", "on"]),
-            ("power_on", {"wait": False}, [b, "tv", "on"]),
-            ("power_off", {"tv": "bedroom"}, [b, "-t", "bedroom", "tv", "off"]),
-            ("power_on", {"wait": True}, [b, "wait-tv", "40"]),
-            ("volume", {"action": "set", "level": 0}, [b, "vol", "0"]),
-            ("volume", {"action": "set", "level": 100}, [b, "vol", "100"]),
-            ("volume", {"action": "up"}, [b, "vol", "up"]),
-            ("volume", {"action": "down"}, [b, "vol", "down"]),
-            ("volume", {"action": "mute"}, [b, "mute"]),
-            ("volume", {"action": "unmute", "tv": "living_room"}, [b, "-t", "living_room", "unmute"]),
-            ("open_app", {"app": "prime video"}, [b, "tv", "app", "prime video"]),
-            ("press_key", {"keys": ["DOWN", "DOWN", "ENTER"]}, [b, "tv", "key", "DOWN", "DOWN", "ENTER"]),
-            ("type_text", {"text": "dune part two"}, [b, "tv", "type", "dune part two"]),
-            ("type_text", {"text": "dune", "enter": True}, [b, "tv", "type", "--enter", "dune"]),
-            ("run_scene", {"name": "movie"}, [b, "movie"]),
-            ("cast", {"source": str(video)}, [b, "cast", "--stdin", "<stdin>", f"{os.path.realpath(video)}\n"]),
+            ("status", {}, ["status", "--json"]),
+            ("list_tvs", {}, ["tvs", "--json"]),
+            ("list_speakers", {}, ["speakers", "--json"]),
+            ("power_on", {}, ["tv", "on"]),
+            ("power_on", {"wait": False}, ["tv", "on"]),
+            ("power_off", {"tv": "bedroom"}, ["-t", "bedroom", "tv", "off"]),
+            ("power_on", {"wait": True}, ["wait-tv", "40"]),
+            ("volume", {"action": "set", "level": 0}, ["vol", "0"]),
+            ("volume", {"action": "set", "level": 100}, ["vol", "100"]),
+            ("volume", {"action": "up"}, ["vol", "up"]),
+            ("volume", {"action": "down"}, ["vol", "down"]),
+            ("volume", {"action": "mute"}, ["mute"]),
+            ("volume", {"action": "unmute", "tv": "living_room"}, ["-t", "living_room", "unmute"]),
+            ("open_app", {"app": "prime video"}, ["tv", "app", "prime video"]),
+            ("press_key", {"keys": ["DOWN", "DOWN", "ENTER"]}, ["tv", "key", "DOWN", "DOWN", "ENTER"]),
+            ("type_text", {"text": "dune part two"}, typed("dune part two")),
+            ("type_text", {"text": "dune ", "enter": True}, typed("dune ", "--enter")),
+            ("run_scene", {"name": "movie"}, ["movie"]),
+            ("cast", {"source": str(video)}, ["cast", "--stdin", "<stdin>", f"{os.path.realpath(video)}\n"]),
             ("cast", {"source": "https://example.com/v?a=1&b=2"},
-             [b, "cast", "--stdin", "<stdin>", "https://example.com/v?a=1&b=2\n"]),
-            ("cast_control", {"action": "pause"}, [b, "cast", "pause"]),
-            ("cast_control", {"action": "next"}, [b, "cast", "next"]),
-            ("cast_control", {"action": "stop"}, [b, "cast", "stop"]),
-            ("cast_control", {"action": "status"}, [b, "cast", "status", "--json"]),
+             ["cast", "--stdin", "<stdin>", "https://example.com/v?a=1&b=2\n"]),
+            ("cast_control", {"action": "pause"}, ["cast", "pause"]),
+            ("cast_control", {"action": "next"}, ["cast", "next"]),
+            ("cast_control", {"action": "stop"}, ["cast", "stop"]),
+            ("cast_control", {"action": "status"}, ["cast", "status", "--json"]),
             # Links, paths and searches go on stdin, never in a command line (any program can read those)
-            ("youtube_search", {"query": "lofi"}, [b, "tv", "ytsearch", "--stdin", "<stdin>", "lofi\n"]),
-            ("youtube_play", {"video": "dQw4w9WgXcQ"}, [b, "tv", "youtube", "--stdin", "<stdin>", "dQw4w9WgXcQ\n"]),
+            ("youtube_search", {"query": "lofi"}, ["tv", "ytsearch", "--stdin", "<stdin>", "lofi\n"]),
+            ("youtube_play", {"video": "dQw4w9WgXcQ"}, ["tv", "youtube", "--stdin", "<stdin>", "dQw4w9WgXcQ\n"]),
             ("youtube_play", {"video": "https://youtu.be/dQw4w9WgXcQ"},
-             [b, "tv", "youtube", "--stdin", "<stdin>", "https://youtu.be/dQw4w9WgXcQ\n"]),
+             ["tv", "youtube", "--stdin", "<stdin>", "https://youtu.be/dQw4w9WgXcQ\n"]),
         ]
         for name, args, argv in cases:
             with self.subTest(tool=name, args=args):
                 self.ok(name, args)
-                self.assertEqual(self.last_call(), argv[1:])
+                self.assertEqual(self.last_call(), argv)
 
     def test_tv_maps_to_beam_t_and_is_checked_against_the_tvs(self):
         self.ok("status", {"tv": "bedroom"})
@@ -397,20 +439,20 @@ class StubBeamTests(Scratch):
         self.assertIn("lgtv: no app called broken", r["content"][0]["text"])
 
     def test_a_missing_beam_is_an_error_result_not_a_crash(self):
-        c = self.client(beam=self.root / "nowhere" / "beam")
-        self.addCleanup(c.close)
+        c = self.c
+        self.home.beam_path.unlink()
         r = c.call("status")
         self.assertTrue(r["isError"])
         self.assertIn("can't run", r["content"][0]["text"])
         self.assertEqual(c.request("ping")["result"], {})
 
     def test_argument_checks(self):
-        video = self.root / "film.mkv"
+        video = self.home.root / "film.mkv"
         video.write_bytes(b"x")
-        (self.root / "folder").mkdir()
-        (self.root / "notes.txt").write_text("secret")
-        (self.root / "film.mkv.key").write_text("secret")
-        os.symlink(video, self.root / "link.mkv")
+        (self.home.root / "folder").mkdir()
+        (self.home.root / "notes.txt").write_text("secret")
+        (self.home.root / "film.mkv.key").write_text("secret")
+        os.symlink(video, self.home.root / "link.mkv")
         cases = [
             ("status", {"nope": 1}, "unknown argument"),
             ("list_tvs", {"tv": "bedroom"}, "unknown argument"),
@@ -447,11 +489,11 @@ class StubBeamTests(Scratch):
             ("run_scene", {"name": "-t"}, "name isn't a valid value"),
             ("cast", {"source": "film.mkv"}, "absolute path"),
             ("cast", {"source": "-x"}, "can't start with '-'"),
-            ("cast", {"source": str(self.root / "missing.mkv")}, "no such file"),
-            ("cast", {"source": str(self.root / "folder")}, "not a regular file"),
+            ("cast", {"source": str(self.home.root / "missing.mkv")}, "no such file"),
+            ("cast", {"source": str(self.home.root / "folder")}, "not a regular file"),
             ("cast", {"source": "/dev/null"}, "not a regular file"),
-            ("cast", {"source": str(self.root / "notes.txt")}, "not a video file"),
-            ("cast", {"source": str(self.root / "film.mkv.key")}, "not a video file"),
+            ("cast", {"source": str(self.home.root / "notes.txt")}, "not a video file"),
+            ("cast", {"source": str(self.home.root / "film.mkv.key")}, "not a video file"),
             ("cast", {"source": "ftp://example.com/v"}, "absolute path"),
             ("cast", {"source": "file:///etc/passwd"}, "absolute path"),
             ("cast", {"source": "https://exa mple.com"}, "absolute path"),
@@ -469,7 +511,7 @@ class StubBeamTests(Scratch):
             with self.subTest(tool=name, args=args):
                 self.rejected(name, args, says)
         # a link to a regular file is fine: it's cast by the path given
-        self.ok("cast", {"source": str(self.root / "link.mkv")})
+        self.ok("cast", {"source": str(self.home.root / "link.mkv")})
         self.assertEqual(self.last_call(), ["cast", "--stdin", "<stdin>", f"{os.path.realpath(video)}\n"])
 
     def test_only_json_rpc_goes_to_stdout(self):
@@ -488,24 +530,27 @@ class StubBeamTests(Scratch):
 
     def test_calls_run_side_by_side_and_cancel(self):
         # a scene that hangs: the server still answers ping, and a cancel stops it with no reply
-        self.stub("beam", STUB_BEAM.replace("{python}", sys.executable).replace(
-            'else:\n    print("ok: "', 'elif args == ["movie"]:\n    import time; time.sleep(60)\nelse:\n    print("ok: "'))
+        self.stand_in(hangs_on=["movie"])
         self.c.send({"jsonrpc": "2.0", "id": "slow", "method": "tools/call",
                      "params": {"name": "run_scene", "arguments": {"name": "movie"}}})
-        deadline = time.monotonic() + 20
-        while ["movie"] not in self.calls():
-            self.assertLess(time.monotonic(), deadline)
-            time.sleep(0.05)
+        running = self.running(["movie"])   # not the lookup of the scenes before it
         self.assertEqual(self.c.request("ping")["result"], {})
         self.c.send({"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {"requestId": "slow"}})
         self.assertEqual(self.c.request("ping")["result"], {})
         with self.assertRaises(queue.Empty):
             self.c.recv(timeout=1)
+        deadline = time.monotonic() + 10
+        while True:
+            try:
+                os.kill(running, 0)
+            except ProcessLookupError:
+                break
+            self.assertLess(time.monotonic(), deadline, "the cancelled command still runs")
+            time.sleep(0.05)
 
     def test_a_cancel_stops_the_rest_of_a_call(self):
         # power on, then wait-tv: cancelled while the TV turns on, wait-tv never starts
-        self.stub("beam", STUB_BEAM.replace("{python}", sys.executable).replace(
-            'else:\n    print("ok: "', 'elif args == ["tv", "on"]:\n    import time; time.sleep(60)\nelse:\n    print("ok: "'))
+        self.stand_in(hangs_on=["tv", "on"])
         self.c.send({"jsonrpc": "2.0", "id": 77, "method": "tools/call",
                      "params": {"name": "power_on", "arguments": {"wait": True}}})
         deadline = time.monotonic() + 20
@@ -525,21 +570,21 @@ class StubBeamTests(Scratch):
 
     def test_cast_gets_the_file_that_was_checked(self):
         # media -> real/sub, so media/../clip.mkv is real/clip.mkv, not the clip.mkv beside media
-        real = self.root / "real"
+        real = self.home.root / "real"
         (real / "sub").mkdir(parents=True)
         (real / "clip.mkv").write_bytes(b"x")
-        (self.root / "clip.mkv").write_bytes(b"decoy")
-        os.symlink(real / "sub", self.root / "media")
-        self.ok("cast", {"source": f"{self.root}/media/../clip.mkv"})
+        (self.home.root / "clip.mkv").write_bytes(b"decoy")
+        os.symlink(real / "sub", self.home.root / "media")
+        self.ok("cast", {"source": f"{self.home.root}/media/../clip.mkv"})
         self.assertEqual(self.last_call(), ["cast", "--stdin", "<stdin>", f"{os.path.realpath(real / 'clip.mkv')}\n"])
         # a link to something that isn't a video is checked as what it points to
-        (self.root / "key").write_text("secret")
-        os.symlink(self.root / "key", self.root / "key.mkv")
-        self.rejected("cast", {"source": str(self.root / "key.mkv")}, "not a video file")
+        (self.home.root / "key").write_text("secret")
+        os.symlink(self.home.root / "key", self.home.root / "key.mkv")
+        self.rejected("cast", {"source": str(self.home.root / "key.mkv")}, "not a video file")
         # a link to a name with a line break: cast reads one path a line, so it would be two
-        (self.root / "two\nlines.mkv").write_bytes(b"x")
-        os.symlink(self.root / "two\nlines.mkv", self.root / "link.mkv")
-        self.rejected("cast", {"source": str(self.root / "link.mkv")}, "control characters")
+        (self.home.root / "two\nlines.mkv").write_bytes(b"x")
+        os.symlink(self.home.root / "two\nlines.mkv", self.home.root / "link.mkv")
+        self.rejected("cast", {"source": str(self.home.root / "link.mkv")}, "control characters")
 
     def test_a_youtube_id_starting_with_a_dash_goes_as_a_link(self):
         self.ok("youtube_play", {"video": "-dQw4w9WgXc"})
@@ -577,21 +622,17 @@ class StubBeamTests(Scratch):
             self.assertLess(time.monotonic(), deadline)
             time.sleep(0.05)
 
-    def slow_scenes(self):
-        self.stub("beam", STUB_BEAM.replace("{python}", sys.executable).replace(
-            'else:\n    print("ok: "', 'elif args == ["movie"]:\n    import time; time.sleep(60)\nelse:\n    print("ok: "'))
-
     def test_at_most_four_calls_run_at_once(self):
-        self.slow_scenes()
-        for i in range(mcp.MAX_CALLS):
+        self.stand_in(hangs_on=["movie"])
+        for i in range(MAX_CALLS):
             self.c.send({"jsonrpc": "2.0", "id": f"s{i}", "method": "tools/call",
                          "params": {"name": "run_scene", "arguments": {"name": "movie"}}})
-        self.wait_for(["movie"], mcp.MAX_CALLS)
+        self.wait_for(["movie"], MAX_CALLS)
         r = self.c.call("status")
         self.assertTrue(r["isError"])
         self.assertIn("busy", r["content"][0]["text"])
         self.assertEqual(self.c.request("ping")["result"], {})   # the reader isn't blocked
-        for i in range(mcp.MAX_CALLS):
+        for i in range(MAX_CALLS):
             self.c.send({"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {"requestId": f"s{i}"}})
         deadline = time.monotonic() + 20
         while True:   # once the cancelled ones have ended, calls run again
@@ -623,223 +664,200 @@ class StubBeamTests(Scratch):
             time.sleep(0.2)
         self.assertNotIn(["-t", "bedroom", "status", "--json"], self.calls())
 
-    def test_a_call_that_cant_get_a_thread_frees_its_slot(self):
-        server = mcp.Server(mcp.Beam(beam=str(self.beam)), open(os.devnull, "wb"))
-        self.addCleanup(server.out.close)
-        with unittest.mock.patch.object(mcp.threading.Thread, "start", side_effect=RuntimeError):
-            with self.assertRaises(mcp.RpcError):
-                server.start_call(1, {"name": "status", "arguments": {}}, None)
-        self.assertEqual(server.inflight, set())
+    def test_a_message_that_is_too_long(self):
+        padding = b" " * (MAX_LINE - 1 - len(b'{"jsonrpc":"2.0","id":1,"method":"ping"}'))
+        self.c.write(b'{"jsonrpc":"2.0","id":1,' + padding + b'"method":"ping"}\n')   # as long as one may be
+        self.assertEqual(self.c.recv()["result"], {})
+        self.c.write(b'{"jsonrpc":"2.0","id":2,' + b" " * 3 * MAX_LINE + b'"method":"ping"}\n')
+        self.assertEqual(self.c.recv(), {"jsonrpc": "2.0", "id": None, "error": {
+            "code": -32600, "message": "Invalid request: message too large"}})
+        self.assertEqual(self.c.request("ping")["result"], {})
 
-    def test_a_call_is_in_flight_until_its_reply_is_written(self):
-        class Out:   # records whether serve() would still be waiting while the reply goes out
-            def __init__(self):
-                self.seen = []
+    def test_the_environment_a_tool_runs_in(self):
+        """The one the app gave the server, and beam's own folder on PATH, after the rest: an app's
+        PATH may not have Beam's other tools."""
+        self.ok("list_tvs")
+        env = self.environment()
+        self.assertEqual(env["PATH"], f"{self.home.env['PATH']}{os.pathsep}{self.home.beam_path.parent}")
+        self.assertEqual(env["HOME"], str(self.root))
+        for var in ("BEAM_SCRIPT", "BEAM_CORE_DECLINED", "BEAM_ERRFILE", "BEAM_LOG_CMD", "BEAM_LOG_START",
+                    "BEAM_CORE_API_SEEN"):   # each run asks: the server may outlive an update of beam-core
+            self.assertNotIn(var, env)
 
-            def write(self, data):
-                self.seen.append((json.loads(data)["id"], set(server.inflight)))
+    def test_a_long_answer_is_cut_short(self):
+        self.home.beam_path.write_text("#!/bin/sh\nhead -c 200000 /dev/zero | tr '\\0' x\n")
+        self.assertEqual(self.ok("status"), "x" * 65536 + "\n[cut short]")
 
-            def flush(self):
-                pass
-        server = mcp.Server(mcp.Beam(beam=str(self.beam)), Out())
-        server.inflight.add(9)
-        server.do_call(9, "list_tvs", {}, None)
-        self.assertEqual(server.out.seen, [(9, {9})])
-        self.assertEqual(server.inflight, set())
-        # a cancelled call: no reply, and nothing left behind
-        server.inflight.add(10)
-        server.beam.cancelled.add(10)
-        server.do_call(10, "list_tvs", {}, None)
-        self.assertEqual(len(server.out.seen), 1)
-        self.assertEqual((server.inflight, server.beam.cancelled), (set(), set()))
-
-    def test_one_request_then_eof_still_gets_its_reply(self):
-        for _ in range(20):
-            p = subprocess.run([sys.executable, "-B", str(MCP), "--beam", str(self.beam)], input=json.dumps(
-                {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "list_tvs"}}).encode() + b"\n",
-                capture_output=True, timeout=60, env=self.env, check=True)
-            self.assertEqual(json.loads(p.stdout)["id"], 1)
-
-    def test_the_server_exits_when_stdin_closes(self):
-        self.c.close()
-        self.assertEqual(self.c.p.returncode, 0)
+    def test_what_a_failure_says(self):
+        for script, says in (
+                ("seq 30 >&2; exit 3", "beam status --json failed: " + "\n".join(map(str, range(11, 31)))),
+                ("echo on stdout; exit 1", "beam status --json failed: on stdout"),
+                ("exit 7", "beam status --json failed: exit status 7"),
+                ("kill -9 $$", "beam status --json failed: exit status -9"),
+                ("exit 0", "done")):
+            with self.subTest(script=script):
+                self.home.beam_path.write_text(f"#!/bin/sh\n{script}\n")
+                self.assertEqual(self.c.call("status")["content"], [{"type": "text", "text": says}])
 
 
-class BeamPinTests(Scratch):
-    def test_beam_t_pins_the_default_tv(self):
-        log = self.root / "beam-calls"
-        self.env["STUB_LOG"] = str(log)
-        self.beam = self.stub("beam", STUB_BEAM.replace("{python}", sys.executable))
-        c = self.client("--tv", "bedroom", "--sonos", "arc")
-        self.addCleanup(c.close)
-        self.assertFalse(c.call("volume", {"action": "up"})["isError"])
-        self.assertEqual(json.loads(log.read_text().splitlines()[-1]), ["-t", "bedroom", "-s", "arc", "vol", "up"])
-        self.assertFalse(c.call("volume", {"action": "up", "tv": "living_room"})["isError"])
-        self.assertEqual(json.loads(log.read_text().splitlines()[-1]), ["-t", "living_room", "-s", "arc", "vol", "up"])
+class Start(McpTestCase):
+    """What `beam mcp` starts with, and how it ends."""
 
-    def test_a_tv_named_in_the_call_beats_a_pin_that_is_gone(self):
-        log = self.root / "beam-calls"
-        self.env["STUB_LOG"] = str(log)
-        self.beam = self.stub("beam", STUB_BEAM.replace("{python}", sys.executable))
-        c = self.client("--tv", "gone")
-        self.addCleanup(c.close)
-        r = c.call("status")   # the pin alone: beam says what's wrong
+    def test_the_tv_and_the_speaker_it_is_started_for(self):
+        for options, env in (("-t bedroom -s arc", {}), ("", {"BEAM_TV": "bedroom", "BEAM_SPEAKER": "arc"})):
+            with self.subTest(options=options, env=env):
+                c = self.client(*options.split(), env=env)
+                self.assertFalse(c.call("volume", {"action": "up"})["isError"])
+                self.assertEqual(self.last_call(), ["-t", "bedroom", "-s", "arc", "vol", "up"])
+                self.assertFalse(c.call("volume", {"action": "up", "tv": "living_room"})["isError"])
+                self.assertEqual(self.last_call(), ["-t", "living_room", "-s", "arc", "vol", "up"])
+                c.close()
+                self.installed()
+
+    def test_a_tvs_name_before_the_command(self):
+        self.write('BEAM_TV=living\nBEAM_TV_living="lg 192.0.2.20"\nBEAM_TV_bedroom="lg 192.0.2.30"\n')
+        c = self.client("bed")
+        self.assertFalse(c.call("power_off")["isError"])
+        self.assertEqual(self.last_call(), ["-t", "bedroom", "tv", "off"])
+
+    def test_a_tv_named_in_the_call_beats_one_that_is_gone(self):
+        c = self.client("-t", "gone")
+        r = c.call("status")   # beam says what's wrong
         self.assertTrue(r["isError"])
         self.assertIn("no TV called 'gone'", r["content"][0]["text"])
-        r = c.call("status", {"tv": "bedroom"})
-        self.assertFalse(r["isError"], r)
-        self.assertEqual(json.loads(log.read_text().splitlines()[-1]), ["-t", "bedroom", "status", "--json"])
+        self.assertFalse(c.call("status", {"tv": "bedroom"})["isError"])
+        self.assertEqual(self.last_call(), ["-t", "bedroom", "status", "--json"])
+
+    def test_it_starts_with_a_config_that_is_broken(self):
+        self.write("if then (\n")
+        self.assertFalse(self.client().call("list_tvs")["isError"])
+
+    def test_one_request_then_the_end_still_gets_its_reply(self):
+        self.write('BEAM_TV_a="lg 192.0.2.20"\n')
+        msg = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "list_tvs"}}
+        for end in (b"\n", b""):
+            with self.subTest(end=end):
+                p = subprocess.run(self.home.argv("mcp"), input=json.dumps(msg).encode() + end, capture_output=True,
+                                   timeout=60, env=self.home.environ(), check=False)
+                self.assertEqual((p.returncode, p.stderr), (0, b""))
+                (line,) = p.stdout.splitlines()
+                self.assertEqual(json.loads(json.loads(line)["result"]["content"][0]["text"]),
+                                 [{"name": "a", "kind": "lg", "host": "192.0.2.20", "current": True}])
+
+    def test_the_help(self):
+        p = self.home.beam("mcp", "--help", env={"COLUMNS": "80"})
+        self.assertEqual((p.returncode, p.stderr), (0, b""))
+        for words in (b"usage: beam mcp [-h]\n", b"MCP server", b"`beam` with the argument", b"youtube_play"):
+            self.assertIn(words, p.stdout)
+        p = self.home.beam("mcp", "serve", env={"COLUMNS": "80"})
+        self.assertEqual((p.returncode, p.stdout, p.stderr),
+                         (2, b"", b"usage: beam mcp [-h]\nbeam mcp: error: unrecognized arguments: serve\n"))
+
+    def test_the_log_has_the_commands_line_and_nothing_private(self):
+        c = self.client()
+        for name, args in (("cast", {"source": "/home/u/zanzibar/film.mkv"}), ("youtube_search", {"query": "zanzibar"}),
+                           ("type_text", {"text": "zanzibar"}), ("run_scene", {"name": "zanzibar"}),
+                           ("cast", {"source": "https://example.com/zanzibar"}), ("zanzibar", {})):
+            c.request("tools/call", {"name": name, "arguments": args})
+        c.write(b"zanzibar\n")
+        c.recv()
+        c.close()
+        log = self.home.log.read_text()
+        self.assertRegex(log, r" beam INFO \[\d+\] mcp: exit 0 in \d+\.\d\ds \(tv ")
+        self.assertNotIn("zanzibar", log + c.stderr)
+
+    def test_a_signal_ends_it(self):
+        for sig in (signal.SIGTERM, signal.SIGHUP):
+            with self.subTest(signal=sig):
+                c = self.client(stub=False)
+                c.p.send_signal(sig)
+                self.assertEqual(c.p.wait(timeout=30), -sig)
+                self.assertRegex(self.home.log.read_text(), rf" beam INFO \[\d+\] mcp: exit {128 + sig} in .*: stopped by a signal\n")
+                self.assertNotIn(" ERROR ", self.home.log.read_text())   # (beam doctor shows those)
+
+    def test_an_app_that_stops_reading_ends_it(self):
+        """It closed its end of stdout and not stdin: the next reply finds nobody, and the server ends."""
+        r, w = os.pipe()
+        p = subprocess.Popen(self.home.argv("mcp"), stdin=subprocess.PIPE, stdout=w, stderr=subprocess.DEVNULL,
+                             env=self.home.environ())
+        os.close(w)
+        os.close(r)
+        self.addCleanup(p.stdin.close)
+        self.addCleanup(p.wait, 10)
+        self.addCleanup(lambda: p.poll() is None and p.kill())
+        p.stdin.write(b'{"jsonrpc": "2.0", "id": 1, "method": "ping"}\n')
+        p.stdin.flush()
+        self.assertEqual(p.wait(timeout=30), 128 + signal.SIGPIPE)   # with stdin still open
+
+    def test_an_update_that_moves_beam(self):
+        """The folder of the version that started it goes, as Homebrew's does, and the link it was
+        started by leads to the new one."""
+        link = self.home.bin / "beam"
+        c = Client([str(link), "mcp"], self.home.environ())
+        self.addCleanup(lambda: c.p.poll() is None and c.p.kill())
+        self.addCleanup(c.close)
+        self.assertEqual(c.request("ping")["result"], {})
+        self.stand_in()
+        self.assertEqual(c.call("power_on")["content"][0]["text"], "ok: tv on")
+        old = self.home.beam_path.parent.parent
+        new = old.with_name("install-2")
+        old.rename(new)
+        self.assertIn("No such file or directory", c.call("power_on")["content"][0]["text"])   # no new one yet
+        link.unlink()
+        link.symlink_to(new / "bin" / "beam")
+        self.assertEqual(c.call("power_on")["content"][0]["text"], "ok: tv on")
 
 
-class RealBeamTests(Scratch):
-    """The real beam (a copy, in the scratch dir) with stand-in TV tools that record what
-    they're asked: what the issue asks for, an MCP client listing the TVs, turning one on
-    and casting a file."""
+class RealBeam(LGTestCase):
+    """The whole way to a TV, for what people ask of it: the TVs, the volume, a file cast, a scene."""
+
+    part = "mcp"
+    runs_bash = True   # for the scene, and cast
 
     def setUp(self):
         super().setUp()
-        tree = self.root / "beam"
-        shutil.copytree(ROOT / ".local" / "share" / "beam", tree / "share" / "beam",
-                        ignore=shutil.ignore_patterns("__pycache__"))
-        (tree / "bin").mkdir()
-        shutil.copy2(ROOT / ".local" / "bin" / "beam", tree / "bin" / "beam")
-        self.beam = tree / "bin" / "beam"
-        self.tool_log = self.root / "tool-calls"
-        for tool in TV_TOOLS:
-            self.stub(tool, f'#!/bin/sh\necho "$BEAM_TV {tool} $* $(cat)" >>"{self.tool_log}"\n')
-        conf = self.root / "config" / "beam"
-        conf.mkdir(parents=True)
-        (conf / "config").write_text('BEAM_TV=living_room\nBEAM_TV_living_room="lg 192.0.2.20"\n'
-                                     'BEAM_TV_bedroom="lg 192.0.2.30"\n')
+        self.tool_log = self.home.root / "tool-calls"
+        self.home.stub("cast", f'echo "$BEAM_TV cast $* $(cat)" >>"{self.tool_log}"')
+        self.config('BEAM_TV_bedroom="lg 192.0.2.30"\n')
 
-    def test_list_the_tvs_turn_one_on_and_cast_a_file(self):
-        video = self.root / "Videos" / "film.mkv"
-        video.parent.mkdir()
+    def client(self, *options):
+        c = Client(self.home.argv(*options, "mcp"), self.home.environ())
+        self.addCleanup(lambda: c.p.poll() is None and c.p.kill())
+        self.addCleanup(c.close)
+        return c
+
+    def test_the_tvs_the_volume_and_a_file(self):
+        video = self.home.root / "film.mkv"
         video.write_bytes(b"x")
         c = self.client()
-        self.addCleanup(c.close)
-        init = c.request("initialize", {"protocolVersion": "2025-11-25", "capabilities": {},
-                                        "clientInfo": {"name": "test", "version": "1"}})
-        self.assertEqual(init["result"]["protocolVersion"], "2025-11-25")
-        c.send({"jsonrpc": "2.0", "method": "notifications/initialized"})
-        self.assertIn("cast", [t["name"] for t in c.request("tools/list")["result"]["tools"]])
-
         r = c.call("list_tvs")
         self.assertFalse(r["isError"], r)
-        tvs = {t["name"]: t for t in json.loads(r["content"][0]["text"])}
-        self.assertEqual(set(tvs), {"living_room", "bedroom"})
-        self.assertTrue(tvs["living_room"]["current"])
-
-        r = c.call("power_on", {"tv": "bedroom"})
+        self.assertEqual({t["name"]: t["current"] for t in json.loads(r["content"][0]["text"])},
+                         {"living": True, "bedroom": False})
+        r = c.call("volume", {"action": "set", "level": 23, "tv": "living"})
         self.assertFalse(r["isError"], r)
+        self.assertEqual(self.tv.state()["volume"], 23)
         r = c.call("cast", {"source": str(video), "tv": "bedroom"})
         self.assertFalse(r["isError"], r)
-        self.assertEqual(self.tool_log.read_text().splitlines(),
-                         ["bedroom lgtv on ", f"bedroom cast play --stdin {os.path.realpath(video)}"])
+        self.assertEqual(self.home.ran(self.tool_log), [f"bedroom cast play --stdin {os.path.realpath(video)}"])
 
-    def test_a_default_tv_that_is_gone_does_not_stop_a_pinned_or_named_tv(self):
-        conf = self.root / "config" / "beam"
-        (conf / "config").write_text('BEAM_TV=gone\nBEAM_TV_living_room="lg 192.0.2.20"\n'
-                                     'BEAM_TV_bedroom="lg 192.0.2.30"\n')
-        (conf / "scenes").mkdir()
-        (conf / "scenes" / "night").write_text("tv off\n")
-        c = self.client("--tv", "bedroom")
-        self.addCleanup(c.close)
-        r = c.call("list_tvs")
-        self.assertFalse(r["isError"], r)
-        self.assertEqual({t["name"] for t in json.loads(r["content"][0]["text"])}, {"living_room", "bedroom"})
-        r = c.call("power_on", {"tv": "bedroom"})
-        self.assertFalse(r["isError"], r)
-        r = c.call("power_on", {"tv": "nope"})
-        self.assertTrue(r["isError"], r)
-        self.assertIn("no TV called 'nope'", r["content"][0]["text"])
+    def test_a_current_tv_that_is_gone_does_not_stop_one_that_is_named(self):
+        self.write(self.conf().replace("BEAM_TV=living", "BEAM_TV=gone"))
+        scenes = self.home.config.parent / "scenes"
+        scenes.mkdir()
+        (scenes / "night").write_text("tv off\n")
+        (scenes / "off").write_text("tv on\n")
+        c = self.client("-t", "living")
+        self.assertFalse(c.call("list_tvs")["isError"])
+        r = c.call("volume", {"action": "up", "tv": "nope"})
+        self.assertIn("no TV called 'nope'; the TVs are: bedroom, living", r["content"][0]["text"])
+        # a scene called as one of beam's commands would run the command: turn the TV off, here
+        r = c.call("run_scene", {"name": "off"})
+        self.assertTrue(r["isError"])
+        self.assertFalse(self.off())
         r = c.call("run_scene", {"name": "night"})
         self.assertFalse(r["isError"], r)
-        self.assertEqual(self.tool_log.read_text().splitlines(), ["bedroom lgtv on ", "bedroom lgtv off "])
-
-    def test_beam_lists_without_picking_a_tv(self):
-        conf = self.root / "config" / "beam"
-        (conf / "config").write_text('BEAM_TV=gone\nBEAM_TV_a="lg 192.0.2.20"\nBEAM_SONOS_arc=192.0.2.40\n')
-        (conf / "scenes").mkdir()
-        (conf / "scenes" / "night").write_text("tv off\n")
-
-        def beam(*args):
-            return subprocess.run([str(self.beam), *args], capture_output=True, text=True, timeout=60,
-                                  env=self.env, check=False)
-        for args in (("tvs", "--json"), ("-t", "gone", "tvs", "--json")):
-            p = beam(*args)
-            self.assertEqual(p.returncode, 0, p.stderr)
-            self.assertEqual(json.loads(p.stdout), [{"name": "a", "kind": "lg", "host": "192.0.2.20", "current": False}])
-        p = beam("-t", "a", "tvs", "--json")
-        self.assertTrue(json.loads(p.stdout)[0]["current"])
-        self.assertEqual(beam("scenes").stdout.split(), ["night"])
-        self.assertIn("arc", beam("speakers").stdout)
-        p = beam("status")   # a command that needs the TV still says it's gone
-        self.assertNotEqual(p.returncode, 0)
-        self.assertIn("no TV called 'gone'", p.stderr)
-
-    def test_beam_mcp_help_and_dispatch(self):
-        out = subprocess.run([str(self.beam), "mcp", "--help"], capture_output=True, text=True, timeout=60,
-                             env=self.env, check=True).stdout
-        self.assertIn("MCP server", out)
-        self.assertIn("youtube_play", out)
-        self.assertIn("beam mcp", subprocess.run([str(self.beam), "--help"], capture_output=True, text=True,
-                                                 timeout=60, env=self.env, check=True).stdout)
-        # beam mcp starts even when the config is broken; the tools say what's wrong
-        (self.root / "config" / "beam" / "config").write_text('BEAM_TV=gone\nBEAM_TV_a="lg 192.0.2.20"\n')
-        p = subprocess.run([str(self.beam), "mcp"], input=json.dumps(
-            {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "status", "arguments": {}}}) + "\n",
-            capture_output=True, text=True, timeout=60, env=self.env, check=True)
-        msg = json.loads(p.stdout)
-        self.assertTrue(msg["result"]["isError"])
-        self.assertIn("no TV called 'gone'", msg["result"]["content"][0]["text"])
-        self.assertFalse(self.tool_log.exists())
-
-
-class InProcessTests(unittest.TestCase):
-    def test_a_command_that_takes_too_long_is_stopped(self):
-        beam = mcp.Beam(beam=sys.executable)
-        start = time.monotonic()
-        code, _, err = beam.run([sys.executable, "-c", "import time; time.sleep(30)"], 0.5)
-        self.assertIsNone(code)
-        self.assertIn("no answer within 0.5 s", err)
-        self.assertLess(time.monotonic() - start, 10)
-        r = mcp.outcome(code, "", err, "beam status")
-        self.assertTrue(r.error)
-
-    def test_long_output_is_cut(self):
-        r = mcp.outcome(0, "x" * (mcp.MAX_OUTPUT + 10), "", "beam status")
-        self.assertTrue(r.text.endswith("[cut short]"))
-
-    def test_every_schema_is_one_the_checker_understands(self):
-        allowed = {"type", "properties", "required", "additionalProperties", "description", "enum", "pattern",
-                   "minLength", "maxLength", "minimum", "maximum", "items", "minItems", "maxItems"}
-
-        def walk(s):
-            self.assertLessEqual(set(s), allowed)
-            for v in s.get("properties", {}).values():
-                walk(v)
-            if "items" in s:
-                walk(s["items"])
-        for t in mcp.TOOLS:
-            walk(t["inputSchema"])
-            self.assertIn(t["name"], mcp.TIMEOUTS)
-
-    def test_scene_builtins_match_beam_web(self):
-        spec = importlib.util.spec_from_file_location("beamweb_for_mcp", ROOT / ".local" / "share" / "beam" / "web.py")
-        web = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(web)
-        self.assertEqual(mcp.BUILTINS, web.BUILTINS)
-
-
-class BuiltinsTests(unittest.TestCase):
-    def test_builtins_are_the_bash_beams_commands(self):
-        # A scene named like a command can't be run (beam runs the command), so mcp must
-        # refuse every word the bash beam's is_command takes (but the help flags, which
-        # can't name a scene anyway)
-        src = (ROOT / ".local" / "bin" / "beam").read_text(encoding="utf-8")
-        words = re.search(r"^is_command\(\) {\n  \[\[ \$1 == @\(([^)]*)\) \]\]", src, re.M).group(1).split("|")
-        self.assertEqual(mcp.BUILTINS - {"-h", "--help"}, set(words) - {"", "-h", "--help"})
+        self.assertTrue(self.off())
 
 
 if __name__ == "__main__":

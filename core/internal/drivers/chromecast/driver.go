@@ -271,7 +271,7 @@ func playYouTube(ctx context.Context, c *castv2.Conn, vid string) error {
 		return didnt(why("get screen id", err), err)
 	}
 	// Told once, as pychromecast did: it doesn't wait for the app to say it plays
-	if err := youtube.PlayOnce(screen, vid); err != nil {
+	if err := youtube.PlayOnce(ctx, screen, vid); err != nil {
 		return didnt(err.Error(), err)
 	}
 	return nil

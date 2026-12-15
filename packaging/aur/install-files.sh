@@ -8,9 +8,10 @@ name=beam-tv
 # The scripts find their shared modules at ../share/beam next to their real path,
 # so they live together under /usr/lib and /usr/bin holds links to them.
 lib="$pkgdir/usr/lib/$name"
-install -Dm644 -t "$lib/share/beam" .local/share/beam/*.py .local/share/beam/*.html .local/share/beam/*.lock
+install -Dm644 -t "$lib/share/beam" .local/share/beam/*.py .local/share/beam/*.lock
 install -d "$pkgdir/usr/bin"
 for f in .local/bin/*; do
+  [[ -f $f ]] || continue   # a program is a file: no folder (a __pycache__) goes in
   t=${f##*/}
   if [[ $t == *.lock ]]; then install -Dm644 "$f" "$lib/bin/$t"; continue; fi
   install -Dm755 "$f" "$lib/bin/$t"
