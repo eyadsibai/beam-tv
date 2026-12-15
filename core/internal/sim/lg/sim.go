@@ -241,11 +241,13 @@ type Sim struct {
 	muting   int // counts what setMutes on their way are dropped by
 	// muteDue is when the last setMute to land was due: one due before it lands too late, as
 	// though in its place, and changes nothing (timers due close together fire in any order)
-	muteDue  time.Time
-	captures []capture
-	actions  []string // the SOAP actions of both DLNA services
-	sockets  map[*simkit.WS]bool
-	subs     []subscription
+	muteDue time.Time
+	// muteLanded, for tests, hears each delayed setMute land (or be dropped), after it has
+	muteLanded func()
+	captures   []capture
+	actions    []string // the SOAP actions of both DLNA services
+	sockets    map[*simkit.WS]bool
+	subs       []subscription
 }
 
 // settings are what only /_sim/set sees.
