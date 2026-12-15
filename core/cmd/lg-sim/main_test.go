@@ -13,6 +13,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/sim/lg"
 	"github.com/eyadsibai/beam-tv/core/internal/sim/simtest"
@@ -58,7 +59,7 @@ func TestAsThePythonOne(t *testing.T) {
 		":1817/_sim/state": {`"pairing": "deny"`, `"dlna": {"state": "NO_MEDIA_PRESENT"`, `"mac": "02:00:00:00:00:99"`},
 		":1817/dmr.xml":    {`<friendlyName>Den<`, `<modelName>X1<`},
 	} {
-		resp, err := http.Get("http://" + host + path)
+		resp, err := (&http.Client{Timeout: 10 * time.Second}).Get("http://" + host + path)
 		if err != nil {
 			t.Fatal(err)
 		}

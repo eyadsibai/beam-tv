@@ -5,9 +5,8 @@ Content-Type: application/json; charset=utf-8
 > GET 1817 /_sim/state 
 200 OK
 Content-Type: application/json; charset=utf-8
-now muted: true
 now app: "com.webos.app.home"
-now keys: ["UP", "VOLUMEUP", "VOLUMEDOWN", "MUTE", "HOME", ""]
+now keys: ["UP", "VOLUMEUP", "VOLUMEDOWN", "MUTE", "MUTE", "HOME", ""]
 now pointer: [{"type": "move", "dx": "3", "dy": "-4", "down": "0"}, {"type": "click"}, {"type": "scroll", "dx": "0", "dy": "5"}, {}, {}, {"name": "UP"}, {"type": "button\r", "name": "UP"}, {"type": "move", "dx": "2", "odd": "a:b"}]
 now paired: 1
 now prompts: 1
@@ -64,7 +63,7 @@ now power: "Screen Off"
 200 OK
 Content-Type: application/json; charset=utf-8
 now power: "off"
-now keys: ["UP", "VOLUMEUP", "VOLUMEDOWN", "MUTE", "HOME", "", "OK"]
+now keys: ["UP", "VOLUMEUP", "VOLUMEDOWN", "MUTE", "MUTE", "HOME", "", "OK"]
 now registrations: 3
 > POST 1817 /_sim/set {"power": "on"}
 200 OK
@@ -113,6 +112,9 @@ Upgrade: websocket
 {"type": "response", "id": "s com.webos.service.apiadapter/audio/getSoundOutput", "payload": {"returnValue": true, "subscribed": true, "soundOutput": "tv_speaker"}}
 {"type": "response", "id": "s audio/getVolume", "payload": {"returnValue": true, "subscribed": true, "callerId": "secondscreen.client", "volumeStatus": {"activeStatus": true, "adjustVolume": true, "maxVolume": 100, "muteStatus": true, "volume": 12, "mode": "normal", "soundOutput": "tv_speaker"}}}
 {"type": "response", "id": "s audio/getStatus", "payload": {"returnValue": true, "subscribed": true, "callerId": "com.webos.service.apiadapter", "volumeStatus": {"activeStatus": true, "adjustVolume": true, "maxVolume": 100, "muteStatus": true, "volume": 12, "mode": "normal", "soundOutput": "tv_speaker"}, "volume": 12, "mute": true}}
+{"type": "response", "id": "s com.webos.service.apiadapter/audio/getSoundOutput", "payload": {"returnValue": true, "subscribed": true, "soundOutput": "tv_speaker"}}
+{"type": "response", "id": "s audio/getVolume", "payload": {"returnValue": true, "subscribed": true, "callerId": "secondscreen.client", "volumeStatus": {"activeStatus": true, "adjustVolume": true, "maxVolume": 100, "muteStatus": false, "volume": 12, "mode": "normal", "soundOutput": "tv_speaker"}}}
+{"type": "response", "id": "s audio/getStatus", "payload": {"returnValue": true, "subscribed": true, "callerId": "com.webos.service.apiadapter", "volumeStatus": {"activeStatus": true, "adjustVolume": true, "maxVolume": 100, "muteStatus": false, "volume": 12, "mode": "normal", "soundOutput": "tv_speaker"}, "volume": 12, "mute": false}}
 {"type": "response", "id": "s com.webos.service.apiadapter/audio/getSoundOutput", "payload": {"returnValue": true, "subscribed": true, "soundOutput": "tv_speaker"}}
 {"type": "response", "id": "s com.webos.applicationManager/getForegroundAppInfo", "payload": {"returnValue": true, "subscribed": true, "appId": "com.webos.app.home", "processId": "", "windowId": ""}}
 {"type": "response", "id": "s com.webos.service.tvpower/power/getPowerState", "payload": {"returnValue": true, "subscribed": true, "state": "Active", "processing": "Request Power Off"}}

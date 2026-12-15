@@ -355,7 +355,7 @@ func TestParity_PointerAndPower(t *testing.T) {
 	}
 	steps := then(paired, subscribeAll()...)
 	steps = append(steps, ask(1, "com.webos.service.networkinput/getPointerInputSocket", ""), pointer(3))
-	for _, msg := range []string{"type:button\nname:UP\n\n", "type:button\nname:VOLUMEUP\n\n", "type:button\nname:VOLUMEDOWN\n\n", "type:button\nname:MUTE\n\n",
+	for _, msg := range []string{"type:button\nname:UP\n\n", "type:button\nname:VOLUMEUP\n\n", "type:button\nname:VOLUMEDOWN\n\n", "type:button\nname:MUTE\n\n", "type:button\nname:MUTE\n\n",
 		"type:button\nname:HOME\n\n", "type:button\n\n", "type:move\ndx:3\ndy:-4\ndown:0\n\n", "type:click\n\n", "type:scroll\ndx:0\ndy:5\n\n",
 		"", "nonsense", "name:UP", "type:button\r\nname:UP", "type:move\ndx:1\ndx:2\nodd:a:b"} {
 		steps = append(steps, say(3, msg))

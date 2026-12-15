@@ -108,7 +108,7 @@ func TestFromGo(t *testing.T) {
 	}
 
 	// the same, over /_sim/ as the contract harness asks
-	resp, err := http.Get(fmt.Sprintf("http://%s:%d/_sim/state", s.Host(), s.ControlPort()))
+	resp, err := (&http.Client{Timeout: 10 * time.Second}).Get(fmt.Sprintf("http://%s:%d/_sim/state", s.Host(), s.ControlPort()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -256,7 +256,7 @@ func TestClose_WhilePrompting(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c, err := ws.Dial(context.Background(), "ws://"+s.Host()+":3000/")
+	c, err := ws.Dial(within(t, 10*time.Second), "ws://"+s.Host()+":3000/")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -363,7 +363,7 @@ func TestPrompt(t *testing.T) {
 	if took := time.Since(began); took < 300*time.Millisecond {
 		t.Errorf("let in after %v", took)
 	}
-	c, err := ws.Dial(context.Background(), "ws://"+s.Host()+":3000/")
+	c, err := ws.Dial(within(t, 10*time.Second), "ws://"+s.Host()+":3000/")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -498,4 +498,11 @@ func TestMoonlight(t *testing.T) {
 	if len(launchPoints) != 5 || s.State().App != "com.limelight.webos" {
 		t.Errorf("%v, showing %s", launchPoints, s.State().App)
 	}
+}
+
+// within is a context that ends with the test, or after d: no wait in a test is without an end.
+func within(t *testing.T, d time.Duration) context.Context {
+	ctx, cancel := context.WithTimeout(context.Background(), d)
+	t.Cleanup(cancel)
+	return ctx
 }
