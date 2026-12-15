@@ -920,8 +920,9 @@ func TestAPublicNameAtHomeOverHTTPS(t *testing.T) {
 		says  string
 	}{
 		{"https://example.com:" + port + "/w", trusted, true, ""},
-		{"https://films.example:" + port + "/w", trusted, false, "its certificate isn't for that name"},          // another name's
-		{"https://example.com:" + port + "/w", x509.NewCertPool(), false, "its certificate isn't for that name"}, // nobody's
+		// The advice works over HTTPS too (#325): not a link by address, whose certificate won't be for it
+		{"https://films.example:" + port + "/w", trusted, false, "its certificate isn't for that name. If it's your own server, give its http:// link with its address in numbers or its .local name (its certificate can't be for those), or, for Jellyfin or Plex, add it as a media library: beam library add"},          // another name's
+		{"https://example.com:" + port + "/w", x509.NewCertPool(), false, "its certificate isn't for that name. If it's your own server, give its http:// link with its address in numbers or its .local name (its certificate can't be for those), or, for Jellyfin or Plex, add it as a media library: beam library add"}, // nobody's
 		{"http://example.com:" + port + "/w", trusted, false, "or its https:// link"},
 	} {
 		visitRoots = c.roots

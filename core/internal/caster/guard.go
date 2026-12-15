@@ -388,7 +388,9 @@ func (p *Page) whyKept(asked *url.URL, to netip.AddrPort) *Error {
 		said := "the link's server, " + asked.Hostname() + ", is at " + ip.String() + " on the home network, but by a name that anyone could have, " +
 			"which its owner may point anywhere"
 		if u, err := url.Parse(p.URL); err == nil && u.Scheme == "https" {
-			said += ", and its certificate isn't for that name. If it's your own server, give its link with its address in numbers, or its .local name"
+			// Over HTTPS a link by its address or .local name fails the certificate check in turn
+			said += ", and its certificate isn't for that name. If it's your own server, give its http:// link with its address in " +
+				"numbers or its .local name (its certificate can't be for those), or, for Jellyfin or Plex, add it as a media library: beam library add"
 		} else {
 			said += ". If it's your own server, give its link with its address in numbers or its .local name, or its https:// link if it has a certificate for that name"
 		}
