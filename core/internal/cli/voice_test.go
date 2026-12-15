@@ -914,18 +914,19 @@ func TestPairWithAnAddress(t *testing.T) {
 
 // What isn't the HDMI-CEC tool's own command isn't refused as one, though its first word is
 // one the TV can't do: beam youtube search (listed on the computer; on the TV's screen, an LG
-// TV's alone) and beam apps (the favourites) are beam's own, and beam launch (no beam command)
-// goes to the bash beam.
+// TV's alone) and beam apps (the favourites) are beam's own. beam launch is no beam command,
+// whatever the TV: Go says so.
 func TestCECNotTheToolsCommands(t *testing.T) {
 	sandbox(t, "BEAM_TV=desk\nBEAM_TV_desk=\"cec auto\"\n")
 	script := filepath.Join(t.TempDir(), "beam")
 	if err := os.WriteFile(script, []byte("#!/bin/sh\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	got := handedOver(t)
-	b := &beam{argv: []string{"launch", "x"}, script: script, stdout: &bytes.Buffer{}, stderr: &bytes.Buffer{}}
-	if code := b.run(context.Background(), b.argv); code != 127 || len(*got) != 2 {
-		t.Errorf("launch: exit %d, handed over %q", code, *got)
+	var launchOut, launchErr bytes.Buffer
+	b := &beam{argv: []string{"launch", "x"}, script: script, stdout: &launchOut, stderr: &launchErr}
+	if code := b.run(context.Background(), b.argv); code != 1 || launchOut.String() != "" ||
+		launchErr.String() != "beam: unknown command or scene 'launch' (beam --help, beam scenes)\n" {
+		t.Errorf("beam launch x: exit %d, said %q %q", code, launchOut.String(), launchErr.String())
 	}
 	for _, c := range []struct {
 		args      []string

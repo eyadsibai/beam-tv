@@ -1821,8 +1821,11 @@ class CoreApiTests(unittest.TestCase):
         self.api.write_text(self.want())
         self.runs = root / "runs"
         self.asked = root / "asked"
+        # A scene, beam movie: one from before Go ran them hands it back, and the bash beam asks
+        # whether it has what the scene's lines need
         self.core.write_text(f"""#!/bin/sh
 if [ "$1" = --api ]; then echo asked >> '{self.asked}'; cat '{self.api}'; exit; fi
+case "$*" in "beam movie"|"beam -t "*" movie") shift; BEAM_CORE_DECLINED=1 exec "$BEAM_SCRIPT" "$@" ;; esac
 echo "$*" >> '{self.runs}'
 case "$*" in *fail*) echo "beam-core: no command fail" >&2; exit 1 ;; *"apps --json"*) echo '[]' ;; *pid*) echo $$ ;;
   "beam status") BEAM_CORE_DECLINED=1 exec "$BEAM_SCRIPT" status ;; speaker*) exit 1 ;; esac

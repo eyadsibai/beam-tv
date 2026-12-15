@@ -33,7 +33,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # Seconds per module, by suite, a line each and sorted by name: branches that add or remove
 # test modules then rarely conflict here. Linux's are main run 49053882370's (test_beam_discover, _logs and _settings: run
-# 49110723421's, with the tests added since; _scenes, _setup and _status: on a developer's computer)
+# 49110723421's, with the tests added since; _scenes and _setup: on a developer's computer)
 UNIT_LINUX = {
     "contract.test_beam_chromecast": 89,
     "contract.test_beam_discover": 190,
@@ -47,7 +47,7 @@ UNIT_LINUX = {
     "contract.test_beam_settings": 19,
     "contract.test_beam_setup": 280,
     "contract.test_beam_speakers": 93,
-    "contract.test_beam_status": 25,
+    "contract.test_beam_status": 3,
     "contract.test_cast_pipe": 100,
     "contract.test_caster": 260,
     "contract.test_caster_media": 190,

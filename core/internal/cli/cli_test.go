@@ -225,13 +225,9 @@ func TestBashCommandsAreTheBashBeams(t *testing.T) {
 }
 
 func TestDeclinedHandsTheRunBack(t *testing.T) {
-	home := sandbox(t, "BEAM_TV_box=\"dlna 127.0.0.9\"\nBEAM_TV_living=\"lg 127.0.0.8\"\n"+
+	sandbox(t, "BEAM_TV_box=\"dlna 127.0.0.9\"\nBEAM_TV_living=\"lg 127.0.0.8\"\n"+
 		"BEAM_TV_den=\"lg 127.0.0.7 speaker=bar\"\nBEAM_SPEAKER_bar=\"heos 127.0.0.6\"\n"+
 		"BEAM_TV_sam=\"samsung 127.0.0.5\"\n")
-	// a scene from before youtube was a command: beam youtube alone still runs it, in bash
-	if err := os.WriteFile(filepath.Join(home, "config", "beam", "scenes", "youtube"), []byte("vol 20\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
 	script := filepath.Join(t.TempDir(), "beam")
 	if err := os.WriteFile(script, []byte("#!/bin/sh\n"), 0o755); err != nil {
 		t.Fatal(err)
@@ -246,7 +242,6 @@ func TestDeclinedHandsTheRunBack(t *testing.T) {
 		{[]string{"-t"}, nil},
 		{[]string{"-t", "kitchen", "vol"}, nil}, // the bash beam says there's no such TV
 		{[]string{"vol"}, map[string]string{"BEAM_NO_CORE": "1"}},
-		{[]string{"nope", "vol"}, nil},
 		{[]string{"box", "pipe"}, nil}, // another kind of TV
 		{[]string{"remote"}, map[string]string{"BEAM_TV": "box"}},
 		{[]string{"tv", "pipe"}, map[string]string{"BEAM_TV": "box"}},
@@ -262,8 +257,7 @@ func TestDeclinedHandsTheRunBack(t *testing.T) {
 		{[]string{"box", "pair"}, nil},
 		{[]string{"box", "devmode", "renew"}, nil},
 		{[]string{"tv", "play"}, nil},
-		{[]string{"box", "youtube", "x"}, nil},                        // another kind of TV
-		{[]string{"youtube"}, map[string]string{"BEAM_TV": "living"}}, // the scene called youtube
+		{[]string{"box", "youtube", "x"}, nil}, // another kind of TV
 		{[]string{"tv", "youtube", "x"}, nil},
 		// what only the bash beam does for a Samsung TV
 		{[]string{"-t", "sam", "tv", "find"}, nil},
