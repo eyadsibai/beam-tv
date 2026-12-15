@@ -247,6 +247,10 @@ func (s *session) Mute(ctx context.Context, on bool) error {
 // keyGap is the wait after every key, the last included, as androidtv key's.
 var keyGap = 120 * time.Millisecond
 
+// infoHold is how long Info holds OK down: longer than Android's long-press timeout (400 ms;
+// 500 before Android 12).
+var infoHold = time.Second
+
 // PacesKeys: Key waits keyGap itself (device.KeyPacer).
 func (s *session) PacesKeys() {}
 
@@ -259,8 +263,11 @@ func (s *session) Key(ctx context.Context, k device.Key) error {
 	return nil
 }
 
-// press presses a key by name, and waits for nothing.
+// press presses a key by name, and waits for nothing but a long press's hold.
 func (s *session) press(name string) error {
+	if isInfo(name) {
+		return s.longPress(remotev2.KeyDpadCenter)
+	}
 	code, ok := keyCode(name)
 	if !ok {
 		// androidtvremote2 types what follows text: (it may be a password), however it's
@@ -271,6 +278,29 @@ func (s *session) press(name string) error {
 		return device.Errorf(device.ErrCantDo, "unknown key "+py.Repr(name))
 	}
 	return s.send(code)
+}
+
+// isInfo says whether a key name is beam's INFO (any case, spaces around), which is a long
+// press of OK: Google's own remotes have no Info key, and their help says "Long press the
+// select button to view details and actions"; few apps act on KEYCODE_INFO, which is still
+// sent by that name (KEYCODE_INFO). On a real TV, not yet checked.
+func isInfo(name string) bool {
+	n := strings.ToUpper(py.Strip(name))
+	return !strings.HasPrefix(n, "KEYCODE_") && strings.ReplaceAll(n, "_", "") == "INFO"
+}
+
+// longPress holds a key down for infoHold. It isn't cut short, even when beam is stopped
+// meanwhile, so the TV never keeps a key held.
+func (s *session) longPress(code remotev2.KeyCode) error {
+	s.pressed.Store(true)
+	if err := s.r.SendKey(code, remotev2.StartLong); err != nil {
+		return s.lost(err)
+	}
+	time.Sleep(infoHold)
+	if err := s.r.SendKey(code, remotev2.EndLong); err != nil {
+		return s.lost(err)
+	}
+	return nil
 }
 
 // Media presses a media key: play, pause, stop, ff, rew, next or prev (device.MediaKeys).
