@@ -131,6 +131,10 @@ type Conversion struct {
 	Audio    []string
 }
 
+// relayOnly is what ffmpeg may read a link by: HTTP, which only the relay answers (ffmpegEnv), and
+// an encrypted playlist's pieces. Nothing on this computer, and nothing that a proxy can't stop.
+var relayOnly = []string{"-protocol_whitelist", "http,tcp,crypto,data"}
+
 func (c *Conversion) mime() string {
 	if c.MP4 {
 		return "video/mp4"
@@ -150,6 +154,7 @@ func (c *Conversion) Args(at float64, onCPU bool) []string {
 	args := slices.Concat([]string{"-hide_banner", "-loglevel", "error", "-nostdin"}, pre)
 	for _, in := range c.Inputs {
 		if IsURL(in) {
+			args = append(args, relayOnly...)
 			args = append(args, "-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "5")
 		}
 		if at != 0 && !c.Live {
