@@ -843,8 +843,12 @@ func (p *queuePlayer) Poll() {
 
 func (p *queuePlayer) pollStart(l looked, now time.Time, settled bool) {
 	stopped := p.tv.cast() && l.state == "STOPPED"
+	plays := l.state == "PLAYING" || p.clock.movesOn(p.tv.screen, l)
+	if p.server.Debug {
+		p.clock.note(l, p.log)
+	}
 	switch {
-	case l.state == "PLAYING" || p.clock.movesOn(p.tv.screen, l):
+	case plays:
 		p.set("playing", "")
 		p.seen = true
 		if p.clock.have && !p.jumps { // where its clock is now

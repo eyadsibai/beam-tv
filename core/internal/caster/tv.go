@@ -52,7 +52,8 @@ type looked struct {
 // goes back (a TV fetching from the start again) starts it over.
 type clockWatch struct {
 	from, moved float64
-	have        bool
+	have, asked bool   // asked: where it is, this look
+	said        string // what it last said, as logged (CAST_DEBUG)
 }
 
 // movesOn is whether the screen's clock has gone on 2 s since the start, asked only of a TV
@@ -63,6 +64,7 @@ func (c *clockWatch) movesOn(s screen, l looked) bool {
 		return false
 	}
 	at, known, _ := s.place()
+	c.asked = known
 	switch {
 	case !known:
 		return false
@@ -73,6 +75,18 @@ func (c *clockWatch) movesOn(s screen, l looked) bool {
 	}
 	c.from, c.have = at, true
 	return c.moved >= 2
+}
+
+// note logs what the TV says while it starts when that changes, for CAST_DEBUG.
+func (c *clockWatch) note(l looked, log func(level, line string)) {
+	said := "starting: the TV says " + l.state
+	if c.asked {
+		said += ", at " + clock(c.from)
+	}
+	if c.asked = false; said != c.said {
+		c.said = said
+		log("DEBUG", said)
+	}
 }
 
 // ---------- DLNA ----------

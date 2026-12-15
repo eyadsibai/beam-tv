@@ -1382,4 +1382,40 @@ func TestATVInABroadcastThatSaysTransitioning(t *testing.T) {
 	if s := text(w.row("b").Get("state")); s != "starting" {
 		t.Error("b is", s)
 	}
+	var said []string
+	w.put(func() {
+		for _, l := range w.log {
+			if strings.HasPrefix(l, "broadcast: a: starting: ") {
+				said = append(said, l)
+			}
+		}
+	})
+	if len(said) != 0 { // CAST_DEBUG isn't on
+		t.Errorf("%q", said)
+	}
+}
+
+// With CAST_DEBUG=1, what each TV says while it starts is logged as it changes.
+func TestWhatATVInABroadcastSaysWhileItStarts(t *testing.T) {
+	w, to := newWall(t, "a dlna")
+	w.server.Debug = true
+	w.tvs["a"].stays = true
+	w.do("play", to, w.film("a.mp4"))
+	w.states("a starting")
+	w.put(func() { w.tvs["a"].say.state = "TRANSITIONING" })
+	w.until("a playing", func() bool {
+		w.put(func() { w.tvs["a"].at += 0.25 })
+		return text(w.row("a").Get("state")) == "playing"
+	})
+	var said []string
+	w.put(func() {
+		for _, l := range w.log {
+			if strings.HasPrefix(l, "broadcast: a: starting: the TV says ") {
+				said = append(said, l)
+			}
+		}
+	})
+	if len(said) < 2 || said[len(said)-2] != "broadcast: a: starting: the TV says TRANSITIONING, at 0:01" {
+		t.Errorf("%q", said)
+	}
 }

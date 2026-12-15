@@ -929,8 +929,12 @@ func (m *member) look() {
 	settled, stopped := g.now().After(m.graceEnd), m.cast() && l.state == "STOPPED"
 	if m.state == "starting" {
 		why := m.refused()
+		plays := l.state == "PLAYING" || m.clock.movesOn(m.tv.screen, l)
+		if g.server.Debug {
+			m.clock.note(l, func(level, line string) { g.log(level, "broadcast: "+m.name+": "+line) })
+		}
 		switch {
-		case l.state == "PLAYING" || m.clock.movesOn(m.tv.screen, l):
+		case plays:
 			if m.pending > 0 {
 				for try := 0; try < 3 && !m.tv.screen.seek(m.pending); try++ {
 					pause(g.ctx, g.pace.look)

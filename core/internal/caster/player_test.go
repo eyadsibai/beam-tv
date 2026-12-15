@@ -406,6 +406,35 @@ func TestATVThatPlaysButSaysTransitioning(t *testing.T) {
 	}
 }
 
+// With CAST_DEBUG=1, what a TV says while it starts is logged as it changes, to see why one
+// that plays isn't taken for playing.
+func TestWhatATVSaysWhileItStarts(t *testing.T) {
+	k := newTable(t)
+	k.server.Debug = true
+	k.do("play", on("192.0.2.1"), k.film("a.mp4"))
+	k.settle()
+	tv := k.tvs["192.0.2.1"]
+	k.after(time.Second)
+	k.after(time.Second)
+	tv.say.state = "LG_TRANSITIONING"
+	k.after(time.Second)
+	tv.at = 1
+	k.after(time.Second)
+	tv.say.state = "PLAYING"
+	k.after(time.Second)
+	var said []string
+	for _, l := range k.lines {
+		if strings.HasPrefix(l, "starting: ") {
+			said = append(said, l)
+		}
+	}
+	want := []string{"starting: the TV says TRANSITIONING, at 0:00", "starting: the TV says LG_TRANSITIONING, at 0:00",
+		"starting: the TV says LG_TRANSITIONING, at 0:01", "starting: the TV says PLAYING"}
+	if !slices.Equal(said, want) {
+		t.Errorf("%q", said)
+	}
+}
+
 // A clock that stands still, or comes back to 0 as a TV's does while it fetches, isn't playing.
 func TestATVWhoseClockStandsStill(t *testing.T) {
 	k := newTable(t)
