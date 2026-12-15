@@ -94,6 +94,18 @@ class SearchOnTV(YouTubeCase):
         self.assertEqual((st["app"], st["youtube_search"]), (YT, "nature documentary"))
         self.assertEqual(st["launches"], [launch("nature%20documentary")] * 2)
 
+    def test_search_on_an_awake_tv_registers_once(self):
+        before = self.sim.state()["registrations"]
+        self.ok("youtube", "search", "--on-tv", "rain", out=DONE, env=FAST)
+        self.assertEqual(self.sim.state()["registrations"], before + 1)
+
+    def test_an_awake_tv_that_forgot_its_key_prompts_once(self):
+        self.sim.set(forget=True)
+        before = self.sim.state()["prompts"]
+        self.ok("youtube", "search", "--on-tv", "rain", out=DONE,
+                err=b"Accept the pairing prompt on the TV...\n", env=FAST)
+        self.assertEqual(self.sim.state()["prompts"], before + 1)
+
     def test_youtube_on_screen_takes_it_at_once(self):
         self.sim.set(app=YT)
         self.ok("youtube", "search", "--on-tv", "--stdin", out=DONE, input=b"cats  &  dogs #shorts/~x\n")
@@ -219,7 +231,7 @@ class SearchOnTV(YouTubeCase):
 
     def test_quick_start_standby_is_woken_before_search(self):
         self.home.tvs(("living", f"lg {self.sim.host} mac={MAC}"))
-        self.sim.set(quick_start=True, power="Active Standby")
+        self.sim.set(quick_start=True, power="Active Standby", standby_dial=False)
         p = self.popen("youtube", "search", "--on-tv", "rain", env={**FAST, **NO_WOL}, stdout=subprocess.PIPE,
                        stderr=subprocess.PIPE)
         try:
@@ -240,7 +252,7 @@ class SearchOnTV(YouTubeCase):
         self.no_lgtv()
 
     def test_quick_start_standby_without_mac_cannot_be_woken(self):
-        self.sim.set(quick_start=True, power="Active Standby")
+        self.sim.set(quick_start=True, power="Active Standby", standby_dial=False)
         self.fails("youtube", "search", "--on-tv", "rain", err=NOT_ON)
         self.assertEqual(self.sim.state()["launches"], [])
 

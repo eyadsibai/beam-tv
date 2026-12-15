@@ -92,15 +92,15 @@ func TestPeekForegroundNeverConnectsWithoutAFreshKey(t *testing.T) {
 		}
 	}()
 	conf := tvConf{"living", "127.31.7.9", ""}
-	if app := peekForeground(conf, conf.host, time.Second); app != "" || accepts.Load() != 0 {
+	if app := peekForeground(t.Context(), conf, conf.host, time.Second); app != "" || accepts.Load() != 0 {
 		t.Errorf("not paired: %q, %d connections", app, accepts.Load())
 	}
 	freshKey(t, conf, time.Now().Add(-keyFresh-time.Minute))
-	if app := peekForeground(conf, conf.host, time.Second); app != "" || accepts.Load() != 0 {
+	if app := peekForeground(t.Context(), conf, conf.host, time.Second); app != "" || accepts.Load() != 0 {
 		t.Errorf("key not used lately: %q, %d connections", app, accepts.Load())
 	}
 	freshKey(t, conf, time.Now())
-	peekForeground(conf, conf.host, time.Second)
+	peekForeground(t.Context(), conf, conf.host, time.Second)
 	if accepts.Load() == 0 {
 		t.Error("a fresh key: never connected (so the checks above prove nothing)")
 	}

@@ -17,7 +17,6 @@ import (
 
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/discover"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/pair"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/urlopen"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/youtube"
 )
@@ -68,7 +67,11 @@ func dialYoutube(host string) (state, screen string, err error) {
 }
 
 func dialYoutubeIn(host string, timeout time.Duration) (state, screen string, err error) {
-	xml, err := urlopen.Text(dialURL(host, "YouTube"), nil, ytOrigin, timeout)
+	return dialYoutubeContext(context.Background(), host, timeout)
+}
+
+func dialYoutubeContext(ctx context.Context, host string, timeout time.Duration) (state, screen string, err error) {
+	xml, err := urlopen.TextContext(ctx, dialURL(host, "YouTube"), nil, ytOrigin, timeout)
 	if err != nil {
 		return "", "", err
 	}
@@ -380,12 +383,9 @@ func (d *Driver) PlayYouTube(ctx context.Context, link string, say func(string))
 	if err != nil {
 		return err
 	}
-	on, before := youtubeTVOn(d.conf, host)
-	if !on {
-		if err := wakeForYoutube(d.conf, host, say); err != nil {
-			return err
-		}
-		before = ""
+	before, err := d.awaitYoutubeTV(ctx, host, true, say)
+	if err != nil {
+		return err
 	}
 	noteLaunch(d.conf, youtubeApp, before)
 	return playVideo(host, vid, youtube.Start(link), say)
@@ -404,9 +404,12 @@ func ytDialWait() time.Duration {
 var (
 	dialRetries   = 2
 	dialRetryWait = time.Second
-	knockSSAP     = func(host string) bool { return discover.Knock(host, "3001", 700*time.Millisecond) }
-	peekPower     = func(c tvConf, host string) (power, app string) { return peekTV(c, host, 3*time.Second, true) }
-	peekApp       = func(c tvConf, host string) string { return peekForeground(c, host, 3*time.Second) }
+	peekPower     = func(ctx context.Context, c tvConf, host, port string, app bool) (string, string) {
+		return peekTV(ctx, c, host, port, 3*time.Second, true, app)
+	}
+	peekApp = func(ctx context.Context, c tvConf, host string) string {
+		return peekForeground(ctx, c, host, 3*time.Second)
+	}
 )
 
 // youtubeTVOn is whether the TV is on, for beam youtube (one that isn't is woken), and the
@@ -414,26 +417,39 @@ var (
 // stumbled on a TV that's on (#148), or a TV that's off with Quick Start+, which still
 // answers SSAP (and may not DIAL): its power state says which. When it won't say, DIAL is
 // asked again a couple of times first, and a TV whose DIAL still doesn't answer is woken.
-func youtubeTVOn(c tvConf, host string) (bool, string) {
-	if _, _, err := dialYoutube(host); err == nil {
-		return true, peekApp(c, host)
+func (d *Driver) youtubeTVOn(ctx context.Context, host string, foreground bool) (bool, string) {
+	if _, _, err := dialYoutubeContext(ctx, host, 5*time.Second); err == nil {
+		if foreground {
+			return true, peekApp(ctx, d.conf, host)
+		}
+		return true, ""
 	}
-	if !knockSSAP(host) {
+	if ctx.Err() != nil || !discover.Knock(host, d.port, 700*time.Millisecond) {
 		return false, ""
 	}
-	power, app := peekPower(c, host)
+	power, app := peekPower(ctx, d.conf, host, d.port, foreground)
 	switch power {
 	case "Active", "Screen Off":
 		return true, app
 	case "": // it won't say (no key used lately: DIAL needs none): ask DIAL again before waking
 		for i := 0; i < dialRetries; i++ {
-			time.Sleep(dialRetryWait)
-			if _, _, err := dialYoutube(host); err == nil {
+			if sleepCtx(ctx, dialRetryWait) != nil {
+				break
+			}
+			if _, _, err := dialYoutubeContext(ctx, host, 5*time.Second); err == nil {
 				return true, app
 			}
 		}
 	}
 	return false, ""
+}
+
+func (d *Driver) awaitYoutubeTV(ctx context.Context, host string, foreground bool, say func(string)) (string, error) {
+	on, app := d.youtubeTVOn(ctx, host, foreground)
+	if ctx.Err() != nil || on {
+		return app, ctx.Err()
+	}
+	return "", wakeForYoutube(ctx, d.conf, host, say)
 }
 
 // wakeWait is how long a TV that's woken has to answer.
@@ -446,23 +462,32 @@ var errDidntWake = errors.New("the TV didn't turn on; is Turn on via Wi-Fi on in
 const wakingUp = "the TV is off: turning it on"
 
 // wakeForYoutube wakes a TV that doesn't answer and waits until its YouTube app can be asked.
-func wakeForYoutube(c tvConf, host string, say func(string)) error {
+func wakeForYoutube(ctx context.Context, c tvConf, host string, say func(string)) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if c.elsewhere() {
+		return wakeOverrideError(host)
+	}
 	if c.mac == "" {
 		return errNoAnswerOff
 	}
+	wait, cancel := context.WithTimeout(ctx, wakeWait)
+	defer cancel()
 	say(wakingUp)
-	if err := sendWOL(c.mac, host); err != nil {
-		return err
-	}
-	deadline := time.Now().Add(wakeWait)
-	for time.Now().Before(deadline) {
-		time.Sleep(2 * time.Second)
-		if _, _, err := dialYoutube(host); err == nil {
-			return nil
-		}
+	for wait.Err() == nil {
 		if err := sendWOL(c.mac, host); err != nil {
 			return err
 		}
+		if sleepCtx(wait, 2*time.Second) != nil {
+			break
+		}
+		if _, _, err := dialYoutubeContext(wait, host, 5*time.Second); err == nil {
+			return ctx.Err()
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	return errDidntWake
 }
@@ -482,19 +507,19 @@ func keyRecentlyTaken(c tvConf) bool {
 
 // peekForeground is the app on screen, asked quietly: "" when the TV isn't paired (or its
 // key hasn't been used lately) or doesn't answer within wait.
-func peekForeground(c tvConf, host string, wait time.Duration) string {
-	_, app := peekTV(c, host, wait, false)
+func peekForeground(ctx context.Context, c tvConf, host string, wait time.Duration) string {
+	_, app := peekTV(ctx, c, host, "3001", wait, false, true)
 	return app
 }
 
 // peekTV is the TV's power state (with power) and the app on screen, asked quietly as
 // peekForeground does: "" for each it doesn't say. A power state it said before the wait
 // ran out is kept, as the Python lgtv did.
-func peekTV(c tvConf, host string, wait time.Duration, power bool) (string, string) {
-	if !keyRecentlyTaken(c) {
+func peekTV(ctx context.Context, c tvConf, host, port string, wait time.Duration, power, app bool) (string, string) {
+	if ctx.Err() != nil || !keyRecentlyTaken(c) {
 		return "", ""
 	}
-	return peekOn(context.Background(), &TV{conf: c, host: host, port: "3001", say: io.Discard}, wait, power, true)
+	return peekOn(ctx, &TV{conf: c, host: host, port: port, say: io.Discard}, wait, power, app)
 }
 
 func peekOn(ctx context.Context, tv *TV, wait time.Duration, power, app bool) (string, string) {
@@ -611,55 +636,8 @@ func (d *Driver) AwaitOn(ctx context.Context, say func(string)) error {
 	if err != nil {
 		return err
 	}
-	keyfile, err := d.conf.keyFile()
-	if err != nil {
-		return err
-	}
-	key, _ := pair.Load(keyfile)
-	standby := false
-	on := func() bool {
-		if !discover.Knock(host, d.port, 700*time.Millisecond) {
-			return false
-		}
-		if key == "" {
-			return true // a search can still connect and pair
-		}
-		power, _ := peekOn(ctx, &TV{conf: d.conf, host: host, port: d.port, say: io.Discard}, 3*time.Second, true, false)
-		switch strings.ToLower(power) {
-		case "active", "screen off":
-			return true
-		case "active standby", "standby", "suspend", "power off", "off":
-			standby = true
-		}
-		return !standby // an unknown state can still be searched unless the TV said it was off
-	}
-	ready := on()
-	if ctx.Err() != nil || ready {
-		return ctx.Err()
-	}
-	if d.conf.elsewhere() {
-		return wakeOverrideError(host)
-	}
-	if d.conf.mac == "" {
-		return errNoAnswerOff
-	}
-	say(wakingUp)
-	deadline := time.Now().Add(wakeWait)
-	for {
-		if time.Now().After(deadline) {
-			return errDidntWake
-		}
-		if err := sendWOL(d.conf.mac, host); err != nil {
-			return err
-		}
-		if err := sleepCtx(ctx, 2*time.Second); err != nil {
-			return err
-		}
-		ready := on()
-		if ctx.Err() != nil || ready {
-			return ctx.Err()
-		}
-	}
+	_, err = d.awaitYoutubeTV(ctx, host, false, say)
+	return err
 }
 
 // SearchYouTube launches the YouTube app with the search's link; once more after it has
