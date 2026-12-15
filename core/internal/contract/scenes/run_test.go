@@ -3,8 +3,10 @@
 package scenes
 
 import (
+	"fmt"
 	"os"
 	"regexp"
+	"strings"
 	"syscall"
 	"testing"
 
@@ -228,4 +230,50 @@ func TestStopped(t *testing.T) {
 	}
 	wantRan(t, h, "cast play slow")
 	goRan(t, h, "beam movie")
+}
+
+// A scene that runs itself, or scenes that run each other, stop at the first time round with
+// beam's word for it, exit 1, instead of running ever more copies of beam until the computer
+// runs out. (The bash beam ran them in one process until bash crashed.)
+func TestARunThatGoesRound(t *testing.T) {
+	if !contract.InGo() {
+		t.Skip("the bash beam runs such a scene until bash runs out of memory")
+	}
+	h := newHome(t)
+	scene(t, h, "r", "cast pause\nr\ncast next\n")
+	h.Beam("r").Want(1, "> beam cast pause\n"+cast+"> beam r\n", castErr+"beam: the scene 'r' runs itself\n")
+	wantRan(t, h, box+"pause")
+	scene(t, h, "a", "b\n")
+	scene(t, h, "b", "-t kitchen c\n")
+	scene(t, h, "c", "cast pause\na\n")
+	h.Beam("a").Want(1, "> beam b\n> beam -t kitchen c\n> beam cast pause\n"+cast+"> beam a\n",
+		castErr+"beam: the scenes 'a', 'b' and 'c' run each other\n")
+	wantRan(t, h, kitchen+"pause")
+	logLine(t, h, `ERROR \[\d+\] scene: exit 1 in \S+: the scene '…' runs itself`)
+	// More than 10 deep, though none runs itself
+	for i := range 11 {
+		scene(t, h, fmt.Sprintf("s%d", i), fmt.Sprintf("s%d\n", i+1))
+	}
+	scene(t, h, "s11", "cast pause\n")
+	var out strings.Builder
+	for i := 1; i <= 10; i++ {
+		fmt.Fprintf(&out, "> beam s%d\n", i)
+	}
+	h.Beam("s0").Want(1, out.String(), "beam: scenes run inside scenes more than 10 deep, at the scene 's10'\n")
+	wantRan(t, h)
+	goRan(t, h, "beam r", "beam a", "beam s0")
+}
+
+// BEAM_SCENE_TV, which the Go beam gives a scene's line with BEAM_TV, counts only with it: in
+// the environment of a command of one's own it's nothing (it would make devmode renew every
+// LG TV's, whatever -t says)
+func TestASceneTVOfOnesOwn(t *testing.T) {
+	h := newHome(t)
+	h.Config("BEAM_TV=lg1", `BEAM_TV_lg1="lg 127.0.0.13"`, `BEAM_TV_lg2="lg 127.0.0.14"`)
+	must(t, os.MkdirAll(h.Path("config/beam/keys"), 0o700))
+	h.File("config/beam/keys/lg1.lg-devmode-token", "abc\n", 0o600)
+	h.File("config/beam/keys/lg2.lg-devmode-token", "def\n", 0o600)
+	lg2 := "lgtv: couldn't reach developer.lge.com (<urlopen error [Errno 111] Connection refused>)\n" // lg2's alone
+	h.Beam("-t", "lg2", "devmode", "renew").Want(1, "", lg2)
+	h.With("BEAM_SCENE_TV=").Beam("-t", "lg2", "devmode", "renew").Want(1, "", lg2)
 }

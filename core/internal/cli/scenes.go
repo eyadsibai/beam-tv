@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"syscall"
@@ -71,6 +72,12 @@ func (b *beam) sceneOrUnknown(ctx context.Context, name string, tv *config.Dict)
 	if !isScene(name) {
 		return b.die(fmt.Sprintf("unknown command or scene '%s' (beam --help, beam scenes)", name))
 	}
+	if i := slices.Index(b.scenes, name); i >= 0 {
+		return b.die(goesRound(b.scenes[i:]))
+	}
+	if len(b.scenes) >= maxSceneDepth {
+		return b.die(fmt.Sprintf("scenes run inside scenes more than %d deep, at the scene '%s'", maxSceneDepth, name))
+	}
 	if name == "youtube" {
 		b.sceneClash(name)
 	}
@@ -80,7 +87,7 @@ func (b *beam) sceneOrUnknown(ctx context.Context, name string, tv *config.Dict)
 	}
 	for _, l := range lines {
 		fmt.Fprintf(b.stdout, "> beam %s\n", l.shown)
-		if code := b.sceneLine(l.words, ownRun(l.words[0]), tv); code != 0 {
+		if code := b.sceneLine(name, l.words, ownRun(l.words[0]), tv); code != 0 {
 			if b.endBy == 0 {
 				verb, _ := beamlog.Name(pastOptions(l.words), isScene)
 				b.logErr = fmt.Sprintf("its line %d (beam %s) ended with exit %d", l.n, verb, code)
@@ -89,6 +96,22 @@ func (b *beam) sceneOrUnknown(ctx context.Context, name string, tv *config.Dict)
 		}
 	}
 	return 0
+}
+
+// maxSceneDepth is how many scenes may run one inside the other. Each is a beam that waits for
+// its line, so a scene that ran itself would start them until the computer ran out.
+const maxSceneDepth = 10
+
+// goesRound says that these scenes, the first run again by the last, run each other.
+func goesRound(scenes []string) string {
+	if len(scenes) == 1 {
+		return fmt.Sprintf("the scene '%s' runs itself", scenes[0])
+	}
+	quoted := make([]string, len(scenes))
+	for i, s := range scenes {
+		quoted[i] = "'" + s + "'"
+	}
+	return fmt.Sprintf("the scenes %s and %s run each other", strings.Join(quoted[:len(quoted)-1], ", "), quoted[len(quoted)-1])
 }
 
 // sceneLine is a line of a scene that runs: its number in the file, how it's said, its words.
@@ -195,14 +218,14 @@ func pastOptions(words []string) []string {
 // each is its own, and those for the scene's TV are told it (BEAM_TV), and which TV the scene
 // was told (BEAM_SCENE_TV: none for the current one), as the bash beam's own lines saw them
 // (beam devmode renew renews every LG TV's session when none was named).
-func (b *beam) sceneLine(words []string, own bool, tv *config.Dict) int {
+func (b *beam) sceneLine(scene string, words []string, own bool, tv *config.Dict) int {
 	exe, err := os.Executable()
 	if err != nil {
 		return b.die(fmt.Sprintf("can't run beam for the scene's line: %v", err))
 	}
 	cmd := exec.Command(exe, append([]string{"beam"}, words...)...)
 	drop := []string{"BEAM_SCRIPT", "BEAM_STARTED_AS", "BEAM_CORE_DECLINED", "BEAM_LOG_START", "BEAM_LOG_CMD",
-		"BEAM_LOG_QUIET", "BEAM_SCENE_TV", "BEAM_TV"}
+		"BEAM_LOG_QUIET", "BEAM_SCENE_TV", "BEAM_TV", "BEAM_SCENES"}
 	if b.wantSp != "" {
 		drop = append(drop, "BEAM_SPEAKER", "BEAM_SONOS")
 	}
@@ -227,6 +250,7 @@ func (b *beam) sceneLine(words []string, own bool, tv *config.Dict) int {
 	if !own {
 		cmd.Env = append(cmd.Env, "BEAM_SCENE_TV="+b.wantTV)
 	}
+	cmd.Env = append(cmd.Env, "BEAM_SCENES="+strings.Join(append(slices.Clone(b.scenes), scene), "\n"))
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, b.stdout, b.stderr
 	if ll, ok := b.stderr.(*beamlog.LastLine); ok { // its own stderr, a terminal's, not a pipe
 		cmd.Stderr = ll.W

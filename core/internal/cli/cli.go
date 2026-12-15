@@ -87,6 +87,7 @@ type beam struct {
 	// scene was told, none for the current one, which its commands go by once BEAM_TV's found
 	inScene   bool
 	sceneTV   string
+	scenes    []string // the scenes this runs in, outermost first: BEAM_SCENES
 	settings  *config.Dict
 	pythonExe string // BEAM_PYTHON as it came, before the config is exported (as the bash beam's PYTHON)
 	start     time.Time
@@ -109,8 +110,15 @@ func Main(args []string) int {
 	}
 	os.Unsetenv("BEAM_SCRIPT")
 	os.Unsetenv("BEAM_STARTED_AS")
+	// A scene's line has both (sceneLine); BEAM_SCENE_TV alone is someone's own, and nothing
 	b.sceneTV, b.inScene = os.LookupEnv("BEAM_SCENE_TV")
-	os.Unsetenv("BEAM_SCENE_TV") // (still in b.env: the bash beam, handed the line, goes by it too)
+	_, tvToo := os.LookupEnv("BEAM_TV")
+	b.inScene = b.inScene && tvToo
+	os.Unsetenv("BEAM_SCENE_TV")                  // (still in b.env: the bash beam, handed the line, goes by it too)
+	if s, ok := os.LookupEnv("BEAM_SCENES"); ok { // the scenes this one runs in (sceneLine)
+		b.scenes = strings.Split(s, "\n")
+		os.Unsetenv("BEAM_SCENES")
+	}
 	if os.Getenv("BEAM_CORE_DECLINED") != "" {
 		// handed back already, and back here: the beam beside this program is this program
 		fmt.Fprintln(b.stderr, "beam: the bash beam ran the Go beam again; reinstall Beam")

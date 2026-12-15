@@ -824,8 +824,10 @@ fi
 eval "$resolved"
 export BEAM_TV BEAM_TV_KIND BEAM_TV_HOST
 # A scene's line that the Go beam ran, for the scene's TV, and handed here: its commands go by
-# the TV the scene was told (none for the current one), as a line run in the scene's beam did
-if [[ -n ${BEAM_SCENE_TV+set} ]]; then want_tv="$BEAM_SCENE_TV"; unset BEAM_SCENE_TV; fi
+# the TV the scene was told (none for the current one), as a line run in the scene's beam did.
+# Only then: one in the environment of a beam of one's own is nothing
+if [[ -n $core_declined && -n ${BEAM_SCENE_TV+set} ]]; then want_tv="$BEAM_SCENE_TV"; fi
+unset BEAM_SCENE_TV BEAM_SCENES
 CONFIGURED="$BEAM_CONFIGURED"   # has `beam setup` run?
 SONOS="$BEAM_SONOS_HOST"              # the speaker's address, whatever its kind
 SPEAKER_KIND="${BEAM_SPEAKER_KIND:-sonos}"
