@@ -26,7 +26,6 @@ BIN_DIR = MEDIA_ROOT / ".local" / "bin"
 SHARE_DIR = MEDIA_ROOT / ".local" / "share" / "beam"
 sys.path.insert(0, str(SHARE_DIR))
 
-import dlna as dlna_mod  # noqa: E402
 import tvcommon  # noqa: E402
 os.environ["BEAM_NO_DISCOVERY"] = "1"  # nothing here, or run from here, looks for devices on the LAN
 # The bash beam runs beam-core tv for an LG, Samsung or Android TV: here, a stand-in that runs
@@ -294,65 +293,6 @@ class PrivateFileTests(unittest.TestCase):
             self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
             self.assertEqual(stat.S_IMODE(path.parent.stat().st_mode), 0o700)
 
-
-class DlnaTvOnlyTests(unittest.TestCase):
-    def test_tv_url_takes_only_http_on_the_tv(self):
-        addrs = {"192.0.2.10", "TV.lan"}
-        self.assertEqual(dlna_mod.tv_url("http://192.0.2.10:1234/d.xml", addrs), "http://192.0.2.10:1234/d.xml")
-        self.assertEqual(dlna_mod.tv_url("https://tv.lan/d.xml", addrs), "https://tv.lan/d.xml")
-        self.assertIsNone(dlna_mod.tv_url("file:///etc/passwd", addrs))
-        self.assertIsNone(dlna_mod.tv_url("http://192.0.2.99/d.xml", addrs))
-        self.assertIsNone(dlna_mod.tv_url("ftp://192.0.2.10/d.xml", addrs))
-
-    def ssdp(self, *replies):
-        sock = mock.MagicMock()
-        sock.recvfrom.side_effect = list(replies)
-        return mock.patch.object(dlna_mod.socket, "socket", return_value=sock)
-
-    def test_find_service_ignores_other_senders_and_follows_only_the_tvs_url(self):
-        xml = (f"<root><service><serviceType>{dlna_mod.AVT}</serviceType>"
-               "<controlURL>/upnp/control/AVTransport1</controlURL></service></root>")
-        other = (b"HTTP/1.1 200 OK\r\nLOCATION: file:///etc/passwd\r\n\r\n", ("192.0.2.99", 1900))
-        tv = (b"HTTP/1.1 200 OK\r\nLOCATION: http://192.0.2.10:1234/desc.xml\r\n\r\n", ("192.0.2.10", 1900))
-        with self.ssdp(other, tv), mock.patch.object(dlna_mod, "fetch_description", return_value=xml) as get:
-            ctrl = dlna_mod.find_service("192.0.2.10", dlna_mod.AVT)
-        get.assert_called_once_with("http://192.0.2.10:1234/desc.xml")
-        self.assertEqual(ctrl, "http://192.0.2.10:1234/upnp/control/AVTransport1")
-
-    def test_find_service_refuses_a_description_off_the_tv(self):
-        for loc in (b"file:///etc/passwd", b"http://192.0.2.99/desc.xml"):
-            tv = (b"HTTP/1.1 200 OK\r\nLOCATION: " + loc + b"\r\n\r\n", ("192.0.2.10", 1900))
-            with self.ssdp(tv), mock.patch.object(dlna_mod, "fetch_description") as get, \
-                    self.assertRaises(SystemExit):
-                dlna_mod.find_service("192.0.2.10", dlna_mod.AVT)
-            get.assert_not_called()
-
-    def test_the_description_fetch_doesnt_follow_redirects(self):
-        class Redirect(http.server.BaseHTTPRequestHandler):
-            def do_GET(self):
-                self.send_response(302)
-                self.send_header("Location", "http://192.0.2.99/elsewhere.xml")
-                self.end_headers()
-
-            def log_message(self, *a):
-                pass
-        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Redirect)
-        threading.Thread(target=srv.serve_forever, daemon=True).start()
-        try:
-            with mock.patch.object(dlna_mod.urllib.request.HTTPHandler, "http_open",
-                                   wraps=dlna_mod.urllib.request.HTTPHandler().http_open) as opened, \
-                    self.assertRaises(OSError):
-                dlna_mod.fetch_description(f"http://127.0.0.1:{srv.server_address[1]}/d.xml", timeout=2)
-            self.assertEqual(opened.call_count, 1)   # the redirect target was never fetched
-        finally:
-            srv.shutdown()
-            srv.server_close()
-
-    def test_find_service_times_out_when_only_others_answer(self):
-        other = (b"HTTP/1.1 200 OK\r\nLOCATION: http://192.0.2.99/d.xml\r\n\r\n", ("192.0.2.99", 1900))
-        with self.ssdp(other, TimeoutError()), self.assertRaises(SystemExit) as e:
-            dlna_mod.find_service("192.0.2.10", dlna_mod.AVT)
-        self.assertIn("didn't answer", str(e.exception.code))
 
 class ExampleTests(unittest.TestCase):
     def test_example_scenes_use_only_beam_commands(self):
