@@ -69,6 +69,7 @@ type Server struct {
 	Token *Token
 
 	patience time.Duration // for a connection that sends nothing, or less than it said (10 s)
+	keyNow   func() string // the key as it is now, instead of Token's (a test's)
 
 	mu     sync.Mutex
 	broken map[int]time.Time // status -> when a broken request with it was last logged
@@ -201,6 +202,9 @@ type request struct {
 	path  string // as it was sent, without the query
 	began time.Time
 	cors  bool // the answer may be for an extension: /cast and /tvs
+
+	theKey  string // the key as this request first read it (key)
+	keyRead bool
 }
 
 type object = map[string]any
@@ -293,6 +297,21 @@ func (q *request) answer(a answer) {
 
 func same(a, b string) bool { return subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1 }
 
+// key is the link's key for this request, read once: beam web --new-token may replace it at any
+// moment, and the key a request was let in with is the only one it may give out (the manifest's
+// start_url, the cookie). Read twice, one checked with the old key could hand out the new one.
+func (q *request) key() string {
+	if !q.keyRead {
+		if q.s.keyNow != nil {
+			q.theKey = q.s.keyNow()
+		} else {
+			q.theKey = q.s.Token.Get()
+		}
+		q.keyRead = true
+	}
+	return q.theKey
+}
+
 // authorized says whether the request has the key: in the header, or without one in the cookie.
 func (q *request) authorized() bool {
 	sent := q.Header.Get("X-Beam-Token")
@@ -303,7 +322,7 @@ func (q *request) authorized() bool {
 			}
 		}
 	}
-	return same(sent, q.s.Token.Get())
+	return same(sent, q.key())
 }
 
 // extension is the origin of the extension that the request comes from, or "".
@@ -330,7 +349,7 @@ func (q *request) maySend() bool {
 		return false
 	}
 	// From an extension only the header counts (it never has the cookie)
-	if ext != "" && !same(q.Header.Get("X-Beam-Token"), q.s.Token.Get()) || !q.authorized() {
+	if ext != "" && !same(q.Header.Get("X-Beam-Token"), q.key()) || !q.authorized() {
 		q.refuse(403, "pairing rejected: the key is wrong or out of date")
 		return false
 	}
@@ -369,7 +388,7 @@ func (q *request) get() {
 		// its own cookies, apart from Safari's, so it starts from the link itself
 		start := "/"
 		if q.authorized() {
-			start = "/?t=" + q.s.Token.Get()
+			start = "/?t=" + q.key()
 		}
 		body, _ := json.Marshal(object{"name": "Beam", "short_name": "Beam", "start_url": start, "display": "standalone",
 			"background_color": "#080b17", "theme_color": "#080b17",
@@ -388,7 +407,7 @@ func (q *request) get() {
 // bar and the history.
 func (q *request) home() {
 	if given := q.URL.Query().Get("t"); given != "" {
-		current := q.s.Token.Get()
+		current := q.key()
 		if !same(given, current) {
 			q.text(403, "That link is out of date. Run beam web and open the new one.")
 			return

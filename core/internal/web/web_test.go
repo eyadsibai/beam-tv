@@ -4,15 +4,18 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"maps"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -356,6 +359,75 @@ func TestAFaultInARequestIsLoggedWithoutIt(t *testing.T) {
 	} else {
 		a.Body.Close()
 	}
+}
+
+// A request reads the key once: one let in with the key there was gets that key back, never one
+// that beam web --new-token put in its place meanwhile. Here the key changes at every read.
+func TestARequestReadsTheKeyOnce(t *testing.T) {
+	_, b := newFake(t)
+	var reads atomic.Int32
+	keyAt := func(n int32) string { return fmt.Sprintf("key-%d-of-more-than-20-characters", n) }
+	s := &Server{Beam: b, keyNow: func() string { return keyAt(reads.Add(1)) }}
+	for _, c := range []struct {
+		method, target, how string
+		code                int
+		check               func(w *httptest.ResponseRecorder, sent string) string
+	}{
+		{"GET", "/manifest.webmanifest", "cookie", 200, func(w *httptest.ResponseRecorder, sent string) string {
+			var m struct {
+				StartURL string `json:"start_url"`
+			}
+			json.Unmarshal(w.Body.Bytes(), &m)
+			return cmpStr(m.StartURL, "/?t="+sent)
+		}},
+		{"GET", "/?t=", "query", 303, func(w *httptest.ResponseRecorder, sent string) string {
+			return cmpStr(strings.Split(w.Header().Get("Set-Cookie"), ";")[0], cookie+"="+sent)
+		}},
+		{"GET", "/", "cookie", 200, nil},
+		{"GET", "/tvs", "extension", 200, nil},
+		{"POST", "/api/key", "header", 200, nil},
+	} {
+		sent := keyAt(reads.Load() + 1) // the key as the request will find it
+		target, body := c.target, io.Reader(nil)
+		if c.how == "query" {
+			target += sent
+		}
+		if c.method == "POST" {
+			body = strings.NewReader(`{"key": "up"}`)
+		}
+		r := httptest.NewRequest(c.method, target, body)
+		switch c.how {
+		case "cookie":
+			r.Header.Set("Cookie", cookie+"="+sent)
+		case "header":
+			r.Header.Set("X-Beam-Token", sent)
+			r.Header.Set("Content-Type", "application/json")
+		case "extension":
+			r.Header.Set("X-Beam-Token", sent)
+			r.Header.Set("Origin", "chrome-extension://abcdefghijklmnop")
+		}
+		w := httptest.NewRecorder()
+		before := reads.Load()
+		s.handle(w, r)
+		if w.Code != c.code {
+			t.Errorf("%s %s: %d %s", c.method, c.target, w.Code, w.Body)
+		}
+		if n := reads.Load() - before; n != 1 {
+			t.Errorf("%s %s: the key was read %d times", c.method, c.target, n)
+		}
+		if c.check != nil {
+			if why := c.check(w, sent); why != "" {
+				t.Errorf("%s %s: %s", c.method, c.target, why)
+			}
+		}
+	}
+}
+
+func cmpStr(got, want string) string {
+	if got != want {
+		return fmt.Sprintf("%q, want %q", got, want)
+	}
+	return ""
 }
 
 // A key kept before, in a file and a folder that others could read, is made private.
