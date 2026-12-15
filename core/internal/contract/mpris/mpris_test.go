@@ -73,7 +73,7 @@ type desk struct {
 	caster string // the caster stand-in's state file
 	// extraConfig is a line for the config, after the TV's
 	extraConfig string
-	expands     bool // the config's BEAM_TV is $PICK, set in the config, after another TV
+	expands     bool              // the config's BEAM_TV is $PICK, set in the config, after another TV
 	casterProc  *contract.Process // the caster's stand-in, once it's started
 }
 
