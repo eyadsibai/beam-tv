@@ -18,6 +18,7 @@ import (
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
 	"github.com/eyadsibai/beam-tv/core/internal/dlna"
+	"github.com/eyadsibai/beam-tv/core/internal/drivers/samsung"
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/discover"
@@ -603,6 +604,8 @@ func (b *beam) pairAt(ctx context.Context, name, address string) bool {
 		switch p := c.drv.(type) { // not c.pair, which ends quietly at a signal: as if it had paired
 		case device.CodePairer:
 			line, err = p.PairWithCode(ctx, address, os.Stdin, b.stderr)
+		case *samsung.Driver:
+			line, err = p.PairForSetup(ctx, address, b.stderr)
 		case device.AddressPairer:
 			line, err = p.PairAt(ctx, address, b.stderr)
 		default:

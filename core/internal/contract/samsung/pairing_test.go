@@ -61,28 +61,38 @@ func TestPairing_AForgottenTokenAsksAgainAndIsSaved(t *testing.T) {
 
 func TestSetupChecksSamsungPairing(t *testing.T) {
 	for _, tc := range []struct {
-		name    string
-		changes to
-		code    int
-		prompts int
-		token   string
-		err     string
+		name     string
+		changes  to
+		override string
+		code     int
+		prompts  int
+		token    string
+		err      string
 	}{
-		{"known token", to{}, 0, 0, "10203040", ""},
+		{"known token", to{}, "", 0, 0, "10203040", ""},
 		{"replaced token", to{"forget": true, "reject_unknown_token": true, "next_token": "34567890"},
-			0, 1, "34567890", "accept the prompt on the TV"},
+			"", 0, 1, "34567890", "accept the prompt on the TV"},
+		{"replaced token with matching override", to{"forget": true, "reject_unknown_token": true, "next_token": "34567890"},
+			"same TV", 0, 1, "34567890", "accept the prompt on the TV"},
 		{"refused pairing", to{"forget": true, "reject_unknown_token": true, "pairing": "deny"},
-			1, 1, "10203040", "pairing failed"},
+			"", 1, 1, "10203040", "pairing failed"},
+		{"refused pairing with matching override", to{"forget": true, "reject_unknown_token": true, "pairing": "deny"},
+			"same TV", 1, 1, "10203040", "pairing failed"},
+		{"different override", to{}, nowhere, 1, 0, "10203040", "SAMSUNGTV_HOST points at a different TV"},
 		{"timed out", to{"refusal": to{"event": "ms.channel.timeOut"}},
-			1, 0, "10203040", "couldn't check pairing"},
-		{"closed remote", to{"power": "standby"}, 1, 0, "10203040", "couldn't check pairing"},
+			"", 1, 0, "10203040", "couldn't check pairing"},
+		{"closed remote", to{"power": "standby"}, "", 1, 0, "10203040", "couldn't check pairing"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := newTV(t)
 			h.sim.Set(tc.changes)
+			override := tc.override
+			if override == "same TV" {
+				override = h.host
+			}
 			// The Bash dispatcher also runs setup through the Go beam.
 			before := len(h.coreRuns())
-			h.Home.Beam("setup", h.host).WantMatch(tc.code, "(?s).*", "(?s).*"+regexp.QuoteMeta(tc.err)+".*")
+			h.Home.With("SAMSUNGTV_HOST="+override).Beam("setup", h.host).WantMatch(tc.code, "(?s).*", "(?s).*"+regexp.QuoteMeta(tc.err)+".*")
 			if ran := h.coreRuns()[before:]; !slices.Equal(ran, []string{"beam setup " + h.host}) {
 				t.Errorf("beam setup ran beam-core as %q, want one Go setup", ran)
 			}
