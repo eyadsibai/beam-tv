@@ -137,18 +137,14 @@ jobs:
         run: uv run -q --script tests/fixtures/atvremote/make.py --check
 
   # The unit tests (tests/, with the contract tests against the Python tools in tests/contract),
-  # in shards by test module: .github/test-shards.py splits them, and the checks job above
-  # fails if a module is in no shard or two. Strict: a port the contract tests need being
-  # taken, or a simulator's library missing, fails instead of skipping.
+  # their modules side by side, each in a process of its own, as many at once as the runner has
+  # CPUs (.github/test-shards.py --parallel; the checks job above fails if a module is in no
+  # shard or two). Strict: a port the contract tests need being taken, or a simulator's library
+  # missing, fails instead of skipping.
   unit:
-    name: unit (linux ${{ matrix.shard }}/4)
     needs: plan
     if: ${{ !cancelled() && needs.plan.outputs.code != 'false' }}
     runs-on: ubuntu-24.04
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v4
 
@@ -178,9 +174,10 @@ jobs:
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           # Sunshine's ports kept free, as in the jobs below: the screen tests run here too
           sudo sysctl -w net.ipv4.ip_local_reserved_ports=47984,47989,47990,48010
-          python3 -B .github/test-shards.py run unit-linux job:${{ strategy.job-index }}/${{ strategy.job-total }} -v
+          python3 -B .github/test-shards.py run unit-linux job:${{ strategy.job-index }}/${{ strategy.job-total }} -v --parallel
 
-  # The contract tests against beam-core, strict, beside the unit shards
+  # The contract tests against beam-core, strict, beside the unit tests: their modules side by
+  # side, as the unit tests'
   contract-go:
     needs: plan
     if: ${{ !cancelled() && needs.plan.outputs.code != 'false' }}
@@ -213,7 +210,7 @@ jobs:
           sudo sysctl -w net.ipv4.ip_local_reserved_ports=47984,47989,47990,48010
 
       - name: Contract tests against beam-core
-        run: BEAM_CONTRACT_STRICT=1 BEAM_IMPL=go BEAM_CORE=$PWD/.local/bin/beam-core python3 -B -m unittest discover -s tests/contract -v
+        run: BEAM_CONTRACT_STRICT=1 BEAM_IMPL=go BEAM_CORE=$PWD/.local/bin/beam-core python3 -B .github/test-shards.py run contract-go job:${{ strategy.job-index }}/${{ strategy.job-total }} -v --parallel
 
   # The check branch protection requires: Linux's checks, every unit shard and the Go contract
   # tests passed. A failed or cancelled one fails it, and so does a skipped one, unless the
@@ -428,6 +425,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: cachix/install-nix-action@v31
+      # What the build fetched and built is kept in the Actions cache for the next run (no
+      # FlakeHub, nothing sent to Determinate Systems)
+      - uses: DeterminateSystems/magic-nix-cache-action@v15
+        with:
+          use-flakehub: false
+          diagnostic-endpoint: ""
       # The build runs its tests in a network of their own (tests/own-network.sh), where
       # Sunshine's ports are kept from connections out; Ubuntu refuses one until this is set
       - name: User namespaces

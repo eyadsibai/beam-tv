@@ -1,14 +1,18 @@
 """What CI runs for each event (.github/ci-plan.sh), and that ci.yml's required checks can't
 pass because a job was skipped for any other reason."""
 
+import importlib.util
+import io
 import os
 import pathlib
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import textwrap
 import unittest
+from unittest import mock
 
 os.environ["BEAM_NO_DISCOVERY"] = "1"  # these tests never look for devices on the LAN
 
@@ -294,11 +298,123 @@ class Shards(unittest.TestCase):
     def test_the_tables_have_a_module_a_line_sorted(self):
         # so branches that add or remove test modules rarely conflict there
         tables = re.findall(r"(?ms)^([A-Z_]+) = \{\n(.*?)^\}", SHARDS.read_text())
-        self.assertEqual([name for name, _ in tables], ["UNIT_LINUX", "UNIT_MACOS", "CONTRACT_GO_MACOS", "SUITES"])
-        for name, body in tables[:-1]:
+        self.assertEqual([name for name, _ in tables],
+                         ["UNIT_LINUX", "UNIT_MACOS", "CONTRACT_GO_LINUX", "CONTRACT_GO_MACOS", "SUITES", "ALONE"])
+        for name, body in tables:
+            if name == "SUITES":
+                continue
             with self.subTest(name):
-                modules = [re.fullmatch(r'    "([\w.]+)": \d+,', line)[1] for line in body.splitlines()]
+                line = r'    "([\w.]+)": "[^"]+",' if name == "ALONE" else r'    "([\w.]+)": \d+,'
+                modules = [re.fullmatch(line, text)[1] for text in body.splitlines()]
                 self.assertEqual(modules, sorted(set(modules)))
+
+
+@unittest.skipUnless(SHARDS.exists(), "a package's source without .github")
+class Parallel(unittest.TestCase):
+    """test-shards.py run --parallel: each module in a process of its own, side by side."""
+
+    @classmethod
+    def setUpClass(cls):
+        spec = importlib.util.spec_from_file_location("test_shards", SHARDS)
+        cls.shards = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cls.shards)
+
+    def suite(self, **modules):
+        """A suite of its own, in a folder of its own: each module's text."""
+        start = pathlib.Path(tempfile.mkdtemp(prefix="shards-"))
+        self.addCleanup(shutil.rmtree, start)
+        for name, text in modules.items():
+            (start / f"{name}.py").write_text(textwrap.dedent(text))
+        return str(start)
+
+    def run_them(self, start, modules, jobs=2, alone=()):
+        out = io.StringIO()
+        with mock.patch.dict(self.shards.ALONE, {self.shards.alone_name(start, m): "a test" for m in alone}), \
+                mock.patch.dict(os.environ, {"GITHUB_ACTIONS": ""}):
+            ok = self.shards.run_parallel(start, modules, jobs, 2, out=out)
+        return ok, out.getvalue()
+
+    PASS = """
+        import unittest
+        class T(unittest.TestCase):
+            def test_one(self): print("one of {name}")
+            def test_two(self): pass
+        """
+
+    def test_every_module_runs_and_its_output_stays_together(self):
+        start = self.suite(a=self.PASS.replace("{name}", "a"), b=self.PASS.replace("{name}", "b"),
+                              c=self.PASS.replace("{name}", "c"))
+        ok, out = self.run_them(start, {"a": 2, "b": 2, "c": 2})
+        self.assertTrue(ok, out)
+        for m in "abc":
+            block = re.search(rf"(?s)===== {m}: ok, 2 tests in \d+ s\n(.*?)===== end of {m}\n", out)
+            self.assertIsNotNone(block, out)
+            self.assertIn(f"one of {m}", block[1])
+            self.assertNotRegex(block[1], f"one of [^{m}]")
+            self.assertIn("Ran 2 tests", block[1])
+        self.assertIn("3 modules, 6 tests, 2 at a time:", out)
+
+    def test_a_module_that_fails_fails_the_run(self):
+        for text in ("import unittest\nclass T(unittest.TestCase):\n    def test_x(self): self.fail('no')\n",
+                     "import nothing_by_this_name\n",
+                     "import unittest\nclass T(unittest.TestCase):\n    def test_x(self): raise SystemExit(3)\n",
+                     "import os\nos._exit(0)\n"):
+            with self.subTest(text=text):
+                start = self.suite(a=self.PASS, bad=text)
+                ok, out = self.run_them(start, {"a": 2, "bad": 1})
+                self.assertFalse(ok, out)
+                self.assertRegex(out, r"===== bad: FAILED \(")
+                self.assertIn("===== a: ok", out)
+
+    def test_a_module_that_runs_fewer_tests_than_discover_found_fails(self):
+        start = self.suite(a=self.PASS)
+        ok, out = self.run_them(start, {"a": 3})
+        self.assertFalse(ok)
+        self.assertIn("a: FAILED (ran 2 of its 3 tests)", out)
+
+    def test_a_module_in_alone_runs_with_nothing_beside_it(self):
+        marks = pathlib.Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, marks)
+        busy = f"""
+            import os, pathlib, time, unittest
+            class T(unittest.TestCase):
+                def test_busy(self):
+                    mark = pathlib.Path({str(marks)!r}, str(os.getpid()))
+                    mark.touch()
+                    time.sleep(1)
+                    mark.unlink()
+            """
+        lonely = f"""
+            import os, unittest
+            class T(unittest.TestCase):
+                def test_alone(self):
+                    self.assertEqual(os.listdir({str(marks)!r}), [])
+            """
+        start = self.suite(b1=busy, b2=busy, b3=busy, lonely=lonely)
+        ok, out = self.run_them(start, {"lonely": 1, "b1": 1, "b2": 1, "b3": 1}, jobs=4, alone=["lonely"])
+        self.assertTrue(ok, out)
+        self.assertLess(out.index("===== b3:"), out.index("===== lonely:"))
+        self.assertIn(", then 1 alone:", out)
+
+    def test_on_github_a_passing_module_is_a_group_and_a_failing_one_an_error(self):
+        start = self.suite(a=self.PASS, bad="import nothing_by_this_name\n")
+        out = io.StringIO()
+        with mock.patch.dict(os.environ, {"GITHUB_ACTIONS": "true"}):
+            self.assertFalse(self.shards.run_parallel(start, {"a": 2, "bad": 1}, 2, 1, out=out))
+        self.assertRegex(out.getvalue(), r"::group::a: ok, 2 tests in \d+ s\n")
+        self.assertRegex(out.getvalue(), r"::error::bad: FAILED")
+
+    def test_the_command_line(self):
+        def run(*args):
+            return subprocess.run([sys.executable, "-B", str(SHARDS), *args], capture_output=True, text=True,
+                                  cwd=ROOT, check=False)
+        for bad in ("--parallel=0", "--parallel=x", "--parallell", "-j"):
+            with self.subTest(bad):
+                self.assertNotEqual(run("run", "unit-linux", "1/1", bad).returncode, 0)
+        start = self.suite(a=self.PASS)
+        r = run("module", start, "a", "-v")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("test_one (a.T.test_one)", r.stderr)
 
 
 if __name__ == "__main__":

@@ -1,9 +1,14 @@
 #!/usr/bin/env python3
 """Split a unittest suite into CI shards by test module.
 
-    python3 -B .github/test-shards.py run SUITE SHARD [-v]   run a shard
-    python3 -B .github/test-shards.py list SUITE SHARD       print its test ids
-    python3 -B .github/test-shards.py check                  check every suite's shards (below)
+    python3 -B .github/test-shards.py run SUITE SHARD [-v] [--parallel[=N]]   run a shard
+    python3 -B .github/test-shards.py list SUITE SHARD                         print its test ids
+    python3 -B .github/test-shards.py check                    check every suite's shards (below)
+
+--parallel runs the shard's modules side by side, each in a process of its own, N at a time (the
+computer's CPUs when N isn't given), heaviest first, then those in ALONE one at a time with nothing
+beside them. Each module's output is printed together when it ends, and a table of them at the
+end. It fails if any module fails, or runs another number of tests than discover finds in it.
 
 SHARD is I/N, shard I of N counted from 1, or job:J/T, a matrix job's strategy.job-index and
 strategy.job-total, as CI passes it, so the matrix's real length is what's checked against the
@@ -108,6 +113,36 @@ UNIT_MACOS = {
     "test_speaker": 7,
     "test_stdin": 23,
 }
+# The contract suite against beam-core on Linux, run --parallel: for now the larger of the Python
+# suite's seconds and macOS's, until a run's table (the end of its log) gives its own
+CONTRACT_GO_LINUX = {
+    "test_beam_chromecast": 98,
+    "test_beam_discover": 190,
+    "test_beam_doctor": 12,
+    "test_beam_lg_apps": 89,
+    "test_beam_lg_pipe": 22,
+    "test_beam_lg_screen": 73,
+    "test_beam_lg_youtube": 128,
+    "test_beam_library": 42,
+    "test_beam_scenes": 18,
+    "test_beam_settings": 30,
+    "test_beam_settings_go": 40,
+    "test_beam_setup": 280,
+    "test_beam_speakers": 93,
+    "test_beam_status": 25,
+    "test_cast_pipe": 100,
+    "test_caster": 260,
+    "test_caster_media": 190,
+    "test_config": 12,
+    "test_dlna": 35,
+    "test_lg": 108,
+    "test_lg_local": 11,
+    "test_lg_screen": 23,
+    "test_names": 187,
+    "test_screen": 120,
+    "test_screen_setup": 130,
+    "test_screen_tv": 20,
+}
 CONTRACT_GO_MACOS = {
     "test_beam_chromecast": 98,
     "test_beam_doctor": 12,
@@ -129,14 +164,21 @@ CONTRACT_GO_MACOS = {
 CONTRACT_PYTHON = {m.removeprefix("contract."): s for m, s in UNIT_LINUX.items() if m.startswith("contract.")}
 
 # name: (the directory discover starts at, shards, seconds per module). The shard counts must
-# match the matrices in .github/workflows/ci.yml: `run` refuses any other.
+# match the matrices in .github/workflows/ci.yml (a job with none is one shard): `run` refuses
+# any other. Linux's unit tests and contract suite run as one job each, --parallel.
 SUITES = {
-    "unit-linux": ("tests", 4, UNIT_LINUX),
+    "unit-linux": ("tests", 1, UNIT_LINUX),
     "unit-macos": ("tests", 3, UNIT_MACOS),
+    "contract-go": ("tests/contract", 1, CONTRACT_GO_LINUX),
     "contract-go-macos": ("tests/contract", 3, CONTRACT_GO_MACOS),
     "contract-twice": ("tests/contract", 2, CONTRACT_PYTHON),
 }
 UNLISTED = 1  # seconds, for a module not in the table
+
+# Modules that can't run beside others (--parallel runs them after the rest, one at a time), named
+# from tests/, and why. check fails when one is no module any suite discovers.
+ALONE = {
+}
 
 
 def leaves(suite):
@@ -221,9 +263,9 @@ def shard_suite(name, arg):
 
 MATRIX_ARG = "job:${{ strategy.job-index }}/${{ strategy.job-total }}"
 # The only if a suite's job may have: the plan job's word that it isn't needed
-IF_CODE = "${{ !cancelled() && needs.plan.outputs.code != 'false' }}"
-IF_MAC = "${{ !cancelled() && needs.plan.outputs.mac != 'false' }}"
-PLANNED = {"unit-linux": IF_CODE, "contract-twice": IF_CODE, "unit-macos": IF_MAC, "contract-go-macos": IF_MAC}
+PLANNED = {suite: "${{ !cancelled() && needs.plan.outputs." + out + " != 'false' }}" for suite, out in (
+    ("unit-linux", "code"), ("contract-go", "code"), ("contract-twice", "code"), ("unit-macos", "mac"),
+    ("contract-go-macos", "mac"))}
 
 
 def workflow_runs():
@@ -264,6 +306,7 @@ def check():
     for name in sorted(set(SUITES) - {r[1] for r in runs}):
         print(f"ci.yml doesn't run {name}")
         bad = True
+    alone = set()
     for name, (start, shards, _) in SUITES.items():
         whole = collections.Counter(t.id() for t in leaves(discover(start)))
         # Each shard as `run` makes it, numbered both ways: I/N by hand and job:J/T in CI
@@ -283,12 +326,101 @@ def check():
             for t in (missing + extra)[:10]:
                 print(f"  {t}")
             bad |= bool(missing or extra or empty)
+        # --parallel loads each module by its name: the same tests as discover finds in it
+        suite = discover(start)
+        for module in sorted({module_of(t) for t in leaves(suite)}):
+            alone.add(alone_name(start, module))
+            found = [t.id() for t in leaves(keep(suite, {module}))]
+            loaded = [t.id() for t in leaves(load_module(start, module))]
+            if found != loaded:
+                print(f"{name}: {module} loaded by its name has {len(loaded)} tests, discover finds {len(found)}")
+                bad = True
+    for module in sorted(set(ALONE) - alone):
+        print(f"ALONE has {module}, which no suite discovers")
+        bad = True
     sys.exit(1 if bad else 0)
+
+
+def alone_name(start, module):
+    """The module as ALONE names it: from tests/."""
+    prefix = os.path.relpath(os.path.join(ROOT, start), os.path.join(ROOT, "tests")).replace(os.sep, ".")
+    return module if prefix == "." else f"{prefix}.{module}"
+
+
+def load_module(start, module):
+    """The module's tests as discover loads them: START first on sys.path, then the checkout. One
+    that fails to import is a test that fails and says why, as in discover."""
+    for path in (ROOT, os.path.join(ROOT, start)):
+        if path in sys.path:
+            sys.path.remove(path)
+        sys.path.insert(0, path)
+    return unittest.TestLoader().loadTestsFromName(module)
+
+
+def run_tests(suite, verbosity):
+    # What `python3 -m unittest` does: warnings shown once each, unless -W was given
+    runner = unittest.TextTestRunner(verbosity=verbosity, warnings=None if sys.warnoptions else "default")
+    return runner.run(suite).wasSuccessful()
+
+
+def run_parallel(start, modules, jobs, verbosity, out=sys.stdout):
+    """Run each of modules ({name: tests discover finds in it}, heaviest first) in a process of its
+    own, jobs at a time, then those in ALONE one at a time; print each one's output whole as it
+    ends, and a table at the end. True when every one passed and ran all its tests."""
+    import concurrent.futures
+    import subprocess
+    import tempfile
+    import time
+
+    on_github = os.environ.get("GITHUB_ACTIONS") == "true"
+    together = [m for m in modules if alone_name(start, m) not in ALONE]
+    by_itself = [m for m in modules if alone_name(start, m) in ALONE]
+
+    def one(module):
+        began = time.monotonic()
+        with tempfile.TemporaryFile() as log:
+            code = subprocess.run([sys.executable, "-B", os.path.abspath(__file__), "module", start, module]
+                                  + (["-v"] if verbosity > 1 else []), stdin=subprocess.DEVNULL, stdout=log,
+                                  stderr=subprocess.STDOUT, cwd=ROOT, check=False).returncode
+            log.seek(0)
+            text = log.read().decode(errors="replace")
+        return module, code, text, time.monotonic() - began
+
+    done = []
+
+    def report(module, code, text, secs):
+        ran = re.findall(r"(?m)^Ran (\d+) tests? in ", text)
+        want = modules[module]
+        why = "" if code == 0 else f"exit {code}"
+        if not why and (len(ran) != 1 or int(ran[0]) != want):
+            why = f"ran {ran[-1] if ran else 'no'} of its {want} tests"
+        status = f"FAILED ({why})" if why else "ok"
+        head = f"{module}: {status}, {want} tests in {secs:.0f} s"
+        if on_github and not why:
+            print(f"::group::{head}\n{text.rstrip()}\n::endgroup::", file=out, flush=True)
+        else:
+            if on_github:
+                print(f"::error::{head}", file=out)
+            print(f"===== {head}\n{text.rstrip()}\n===== end of {module}", file=out, flush=True)
+        done.append((module, status, secs))
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, jobs)) as pool:
+        for future in concurrent.futures.as_completed([pool.submit(one, m) for m in together]):
+            report(*future.result())
+    for m in by_itself:
+        report(*one(m))
+    print(f"\n{len(done)} modules, {sum(modules.values())} tests, {jobs} at a time"
+          + (f", then {len(by_itself)} alone" if by_itself else "") + ":", file=out)
+    for module, status, secs in sorted(done, key=lambda d: -d[2]):
+        print(f"  {secs:6.0f} s  {module}: {status}", file=out)
+    return all(status == "ok" for _, status, _ in done)
 
 
 def main(argv):
     if argv[:1] == ["check"] and len(argv) == 1:
         return check()
+    if len(argv) >= 3 and argv[0] == "module":   # what --parallel runs for each module
+        sys.exit(0 if run_tests(load_module(argv[1], argv[2]), 2 if "-v" in argv[3:] else 1) else 1)
     if len(argv) >= 3 and argv[0] in ("run", "list"):
         suite = shard_suite(argv[1], argv[2])
         if suite is None:
@@ -297,11 +429,18 @@ def main(argv):
             for t in leaves(suite):
                 print(t.id())
             return
-        verbosity = 2 if "-v" in argv[3:] else 1
-        # What `python3 -m unittest` does: warnings shown once each, unless -W was given
-        runner = unittest.TextTestRunner(verbosity=verbosity, warnings=None if sys.warnoptions else "default")
-        result = runner.run(suite)
-        sys.exit(0 if result.wasSuccessful() else 1)
+        options = argv[3:]
+        verbosity = 2 if "-v" in options else 1
+        parallel = [o for o in options if re.fullmatch(r"--parallel(=[1-9]\d*)?", o)]
+        if set(options) - {"-v"} - set(parallel):
+            sys.exit(__doc__)
+        if not parallel:
+            sys.exit(0 if run_tests(suite, verbosity) else 1)
+        jobs = int(parallel[-1].partition("=")[2] or os.cpu_count() or 1)
+        start, _, weights = SUITES[argv[1]]
+        counts = collections.Counter(module_of(t) for t in leaves(suite))
+        modules = {m: counts[m] for m in sorted(counts, key=lambda m: (-weights.get(m, UNLISTED), m))}
+        sys.exit(0 if run_parallel(start, modules, jobs, verbosity) else 1)
     sys.exit(__doc__)
 
 
