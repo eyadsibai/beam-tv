@@ -10,6 +10,7 @@ package apps
 
 import (
 	"encoding/json"
+	"os"
 	"strings"
 	"testing"
 
@@ -52,6 +53,7 @@ func TestStatus_TheAppOnScreen(t *testing.T) {
 	} {
 		// (its dots written as % in the file, which the harness's seal would take for a name on the network)
 		h.File("dlna-state", strings.ReplaceAll(c.app, ".", "%")+"\n", 0o600)
+		os.Remove(h.Path("core-runs")) // what beam-core was last run with, the ID among it
 		r := h.Beam("status", "--json")
 		var raw struct {
 			TV map[string]any `json:"tv"`
