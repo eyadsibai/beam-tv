@@ -5,6 +5,7 @@ package dbustest
 
 import (
 	"bufio"
+	"encoding/xml"
 	"errors"
 	"fmt"
 	"os"
@@ -32,7 +33,7 @@ const config = `<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-BUS Bus Config
  "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
 <busconfig>
   <type>session</type>
-  <listen>unix:path=%s</listen>
+  <listen>%s</listen>
   <auth>EXTERNAL</auth>
   <policy context="default">
     <allow send_destination="*" eavesdrop="true"/>
@@ -44,7 +45,7 @@ const config = `<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-BUS Bus Config
 
 // Bus is a dbus-daemon that's running.
 type Bus struct {
-	Address string // unix:path=<the socket>
+	Address string // the daemon's: unix:path=<the socket, escaped>,guid=...
 	Socket  string
 	cmd     *exec.Cmd
 	stop    sync.Once
@@ -71,10 +72,13 @@ func Start(t testing.TB, socket string, strict bool) *Bus {
 
 func start(daemon, socket string) (*Bus, error) {
 	conf := filepath.Join(filepath.Dir(socket), filepath.Base(socket)+".conf")
-	if strings.ContainsAny(socket, "<>&,;=%'\"") {
-		return nil, fmt.Errorf("dbustest: %q won't do as a bus's socket", socket)
+	// The socket as an address (unix:path=, its bytes escaped as an address's value are), and
+	// that as XML's text
+	var listen strings.Builder
+	if err := xml.EscapeText(&listen, []byte("unix:path="+escapeValue(socket))); err != nil {
+		return nil, err
 	}
-	if err := os.WriteFile(conf, []byte(fmt.Sprintf(config, socket)), 0o600); err != nil {
+	if err := os.WriteFile(conf, []byte(fmt.Sprintf(config, listen.String())), 0o600); err != nil {
 		return nil, err
 	}
 	cmd := exec.Command(daemon, "--config-file="+conf, "--nofork", "--nopidfile", "--print-address=1", "--nosyslog")
@@ -101,12 +105,28 @@ func start(daemon, socket string) (*Bus, error) {
 			b.Stop()
 			return nil, fmt.Errorf("dbus-daemon didn't start: %s", strings.TrimSpace(stderr.String()))
 		}
-		b.Address = "unix:path=" + socket
+		b.Address = addr
 	case <-time.After(20 * time.Second):
 		b.Stop()
 		return nil, errors.New("dbus-daemon didn't start in 20 s")
 	}
 	return b, nil
+}
+
+// escapeValue is s as a value in a D-Bus address: every byte but [-0-9A-Za-z_/.\\*] as %xx.
+// (dbus's own, which this can't import: dbus's tests import this.)
+func escapeValue(s string) string {
+	var b strings.Builder
+	for i := range len(s) {
+		c := s[i]
+		if c == '-' || c == '_' || c == '/' || c == '.' || c == '\\' || c == '*' ||
+			c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' {
+			b.WriteByte(c)
+		} else {
+			fmt.Fprintf(&b, "%%%02x", c)
+		}
+	}
+	return b.String()
 }
 
 // Stop stops the bus: every connection to it ends.

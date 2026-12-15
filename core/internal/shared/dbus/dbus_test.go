@@ -589,3 +589,17 @@ func TestSessionAddress_Escaped(t *testing.T) {
 		t.Errorf("got %q, %v", a, err)
 	}
 }
+
+// A test's bus can be in a folder whose name has what an address or the daemon's config
+// would need escaped.
+func TestBus_OddFolder(t *testing.T) {
+	dir, err := os.MkdirTemp("", "dbus&%,;= <'\">")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	b := dbustest.Start(t, filepath.Join(dir, "bus"), os.Getenv("BEAM_CONTRACT_STRICT") != "")
+	if c := dial(t, b.Address); !strings.HasPrefix(c.Name(), ":") {
+		t.Errorf("name %q", c.Name())
+	}
+}
