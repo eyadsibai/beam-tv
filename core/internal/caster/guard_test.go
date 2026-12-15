@@ -1040,12 +1040,22 @@ func TestTheLoginStaysOutOfTheLog(t *testing.T) {
 
 var ffmpegLog func(level, line string) // runFFmpeg's, when a test wants it
 
+// needFFmpeg skips a test that runs the real ffmpeg when there's none, or fails it on CI
+// (BEAM_CONTRACT_STRICT), where the link rules must have been tried against it.
+func needFFmpeg(t *testing.T) {
+	t.Helper()
+	if _, err := exec.LookPath("ffmpeg"); err != nil {
+		if os.Getenv("BEAM_CONTRACT_STRICT") != "" {
+			t.Fatal("no ffmpeg (BEAM_CONTRACT_STRICT is set)")
+		}
+		t.Skip("no ffmpeg")
+	}
+}
+
 // runFFmpeg converts a link with the real ffmpeg, as a TV would have it done, until it ends.
 func runFFmpeg(t *testing.T, page *Page, media ...Media) (s *Server, made []byte, failed bool) {
 	t.Helper()
-	if _, err := exec.LookPath("ffmpeg"); err != nil {
-		t.Skip("no ffmpeg")
-	}
+	needFFmpeg(t)
 	s = &Server{Port: freePort(t), Log: ffmpegLog, Debug: ffmpegLog != nil}
 	t.Cleanup(s.ForgetRelays)
 	at, err := s.Relay(media, page)
@@ -1098,9 +1108,7 @@ func film(t *testing.T) map[string]string {
 // playlist, with keys that have quotes, and that don't, and segments on another host; a picture
 // and its sound apart.
 func TestTheRealFFmpegPlaysLinks(t *testing.T) {
-	if _, err := exec.LookPath("ffmpeg"); err != nil {
-		t.Skip("no ffmpeg")
-	}
+	needFFmpeg(t)
 	files := film(t)
 	web := onTheWeb(t)
 	cdn := hosting(t, web, "0", files)
