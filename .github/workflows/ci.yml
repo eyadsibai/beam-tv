@@ -552,8 +552,9 @@ jobs:
     # saying draft skips it; a plan that failed says nothing, so this runs, and fails.
     # A draft's goes by another name: a skipped required check counts as passed, and after the draft
     # is marked ready, the new run's macos only appears once its Macs are done (half an hour). With
-    # no macos of the draft's, the required one waits for it.
-    name: ${{ needs.plan.outputs.draft == 'true' && 'macos (runs once this is ready for review)' || 'macos' }}
+    # no macos of the draft's, the required one waits for it. (From the event, not the plan: GitHub
+    # leaves a skipped job's name unworked when it reads needs.)
+    name: ${{ github.event.pull_request.draft && 'macos (runs once this is ready for review)' || 'macos' }}
     if: ${{ always() && needs.plan.outputs.draft != 'true' }}
     runs-on: ubuntu-latest
     steps:

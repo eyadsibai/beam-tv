@@ -22,8 +22,8 @@ ALL, LINUX, CHECKS = ("true", "true", "false"), ("true", "false", "false"), ("fa
 DRAFT, DRAFT_CHECKS = ("true", "false", "true"), ("false", "false", "true")
 # Only a plan that says draft in so many words skips macos: a failed plan says nothing, so it runs
 DRAFT_SKIPS_MACOS = "${{ always() && needs.plan.outputs.draft != 'true' }}"
-# ... and names it so it isn't the required macos: a failed plan says nothing, so that's macos
-DRAFT_MACOS_NAME = "${{ needs.plan.outputs.draft == 'true' && 'macos (runs once this is ready for review)' || 'macos' }}"
+# ... and a draft's goes by another name, so it isn't the required macos
+DRAFT_MACOS_NAME = "${{ github.event.pull_request.draft && 'macos (runs once this is ready for review)' || 'macos' }}"
 
 
 @unittest.skipUnless(PLAN.exists() and WORKFLOW.exists(), "a package's source without .github")
