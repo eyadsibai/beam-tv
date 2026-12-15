@@ -163,6 +163,9 @@ func (p *Process) signalGroup(s syscall.Signal) error {
 	return syscall.Kill(-p.cmd.Process.Pid, s)
 }
 
+// Ended is whether it has ended by now.
+func (p *Process) Ended() bool { return p.hasEnded() }
+
 func (p *Process) hasEnded() bool {
 	select {
 	case <-p.ended:
