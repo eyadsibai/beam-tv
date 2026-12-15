@@ -5,10 +5,11 @@
 //
 // A scenario is a list of steps, a JSON object each. Its transcript is what came back, in
 // order: every HTTP reply (status and its text, headers, body), every WebSocket reply to a
-// handshake and every frame, every SSDP answer, how each connection ended, and a request that
-// got nothing: hung up on, or only silence. What can't be the same twice is given a name (see
-// player.name): the address and the ids made from it, and random ids and tokens, each by its
-// number, so that two that are the same, or aren't, show.
+// handshake and every frame, every line a connection of lines answers with, every SSDP
+// answer, how each connection ended, and a request that got nothing: hung up on, or only
+// silence. What can't be the same twice is given a name (see player.name): the address and the
+// ids made from it, and random ids and tokens, each by its number, so that two that are the
+// same, or aren't, show.
 //
 // Not compared, so each simulator's own Go tests must look at what matters of it:
 //   - times, but that they never go back; how long anything takes, up to the second an HTTP
@@ -79,8 +80,11 @@ type Step struct {
 	//	udp     a datagram to 1900
 	//	reset   POST /_sim/set with the TV's Reset
 	//	until   wait till /_sim/state matches Text
+	//	line    Text on a TCP connection of lines (HEOS's CLI, say), which is ID from now on; then
+	//	        the lines it answers, up to the one TV.Answered says ends the answer
+	//	lineend it hangs up on that connection
 	Op      string            `json:"op"`
-	ID      int               `json:"id,omitempty"` // the WebSocket, of those open
+	ID      int               `json:"id,omitempty"` // the WebSocket or connection of lines, of those open
 	Port    int               `json:"port,omitempty"`
 	Method  string            `json:"method,omitempty"`
 	Path    string            `json:"path,omitempty"`
@@ -109,6 +113,10 @@ type TV struct {
 	// regexp whose group 1 is one, in a frame or a reply. The first is then {token:1} in a step,
 	// and TOKEN1 in the transcript.
 	Random map[string]*regexp.Regexp
+	// Answered says whether a line a TV sent on a connection of lines ends its answer: lines
+	// before it are events and the like (nil: every line ends one). With none that does, the
+	// step waits a second.
+	Answered func(line string) bool
 }
 
 // Load reads a scenario from a file: a step a line.
@@ -227,6 +235,7 @@ type player struct {
 	out   strings.Builder
 	conns map[int]*conn
 	order []int
+	lines map[int]*lineConn
 	names *strings.Replacer
 	said  map[string]int // long replies, by the line each was first written on
 	last  *py.Object     // the state, when it was last asked
@@ -253,7 +262,8 @@ func (tv TV) play(t *testing.T, host string, steps []Step) string {
 	})}
 	go srv.Serve(media)
 	defer srv.Close()
-	p := &player{tv: tv, t: t, host: host, media: media.Addr().String(), conns: map[int]*conn{}, said: map[string]int{},
+	p := &player{tv: tv, t: t, host: host, media: media.Addr().String(), conns: map[int]*conn{}, lines: map[int]*lineConn{},
+		said:   map[string]int{},
 		random: map[string][]string{},
 		http: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}, DisableCompression: true,
 			DialContext: netdial.Dialer{}.DialContext}}
@@ -266,6 +276,9 @@ func (tv TV) play(t *testing.T, host string, steps []Step) string {
 	for _, s := range steps {
 		s.Path, s.Body, s.Text = p.fill(s.Path), p.fill(s.Body), p.fill(s.Text)
 		p.step(s)
+	}
+	for _, c := range p.lines {
+		c.conn.Close()
 	}
 	for _, id := range p.order {
 		p.conns[id].close()
@@ -404,6 +417,13 @@ func (p *player) step(s Step) {
 		p.search(s.Text)
 	case "until":
 		p.until(regexp.MustCompile(s.Text))
+	case "line":
+		p.line(s)
+	case "lineend":
+		if c := p.lines[s.ID]; c != nil {
+			c.conn.Close()
+			delete(p.lines, s.ID)
+		}
 	default:
 		p.t.Fatalf("no such step as %q", s.Op)
 	}
@@ -809,4 +829,57 @@ func readFrame(br *bufio.Reader) (op byte, payload []byte, err error) {
 		_, err = io.ReadFull(br, payload)
 	}
 	return
+}
+
+// lineConn is a TCP connection of lines: a request a line, and an answer of one or more.
+type lineConn struct {
+	conn net.Conn
+	br   *bufio.Reader
+	gone bool // it hung up
+}
+
+// line sends a request on a connection of lines (opening it, the first time), and says the
+// lines that answer it, each quoted; one that's very long, by its length.
+func (p *player) line(s Step) {
+	p.t.Helper()
+	p.say("> %d #%d %s", s.Port, s.ID, strconv.Quote(s.Text))
+	c := p.lines[s.ID]
+	if c == nil {
+		conn := p.dial(s.Port)
+		c = &lineConn{conn: conn, br: bufio.NewReader(conn)}
+		p.lines[s.ID] = c
+	}
+	if c.gone {
+		p.say("(it had hung up)")
+		return
+	}
+	io.WriteString(c.conn, s.Text)
+	for heard := false; ; heard = true {
+		c.conn.SetReadDeadline(time.Now().Add(time.Second))
+		line, err := c.br.ReadString('\n')
+		if line != "" {
+			p.learn(line)
+			if text := p.name(line); len(text) > 1500 || !utf8.ValidString(text) {
+				p.say("(%d bytes, SHA-256 %x)", len(line), sha256.Sum256([]byte(line)))
+			} else {
+				p.say("%s", strconv.Quote(text))
+			}
+		}
+		var ne net.Error
+		switch {
+		case errors.As(err, &ne) && ne.Timeout():
+			if !heard && line == "" {
+				p.say("silence")
+			} else {
+				p.say("(and then silence)")
+			}
+			return
+		case err != nil:
+			p.say("hung up on")
+			c.gone = true
+			return
+		case p.tv.Answered == nil || p.tv.Answered(line):
+			return
+		}
+	}
 }
