@@ -1,5 +1,5 @@
 """What the contract tests of beam's own commands share (test_beam_settings.py,
-test_beam_discover.py, test_beam_setup.py, test_beam_status.py,
+test_beam_discover.py, test_beam_setup.py,
 test_beam_scenes.py, test_beam_library.py, test_beam_doctor.py, test_beam_mcp.py): a scratch home with beam installed in it. They are
 part A1 (the library, B2) of Go core phase 8 (#103): what today's bash beam and its Python do,
 held for the Go beam that takes each command over.
@@ -49,8 +49,9 @@ STRICT = bool(os.environ.get("BEAM_CONTRACT_STRICT"))
 #   library   library: part B2
 #   doctor    doctor: part B1
 #   mcp       mcp: part B3
-GO_PARTS = ("settings", "logs", "discover", "setup", "sleep", "status", "dispatch", "library", "doctor", "mcp", "web")
-GO_HAS = {"settings", "logs", "discover", "setup", "sleep", "library", "doctor", "mcp", "web"}
+GO_PARTS = ("settings", "logs", "discover", "setup", "sleep", "status", "dispatch", "library", "doctor", "mcp", "web",
+            "help", "menu")
+GO_HAS = {"settings", "logs", "discover", "setup", "sleep", "library", "doctor", "mcp", "web", "help", "menu"}
 # What the bash beam needs on its PATH for these commands, besides python3
 TOOLS = ("bash", "sh", "env", "jq", "sed", "head", "tail", "mktemp", "cat", "rm", "readlink", "dirname", "tr",
          "grep", "ls", "sleep", "mkdir", "rmdir", "mv", "cp", "awk", "seq", "find", "touch", "wc", "sort", "column",

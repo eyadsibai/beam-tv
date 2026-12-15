@@ -14,7 +14,7 @@ import (
 )
 
 // The timer itself is tested in internal/sleeptimer, and what it does to a TV in
-// tests/contract/test_beam_status.py. Here: what the words say, and what off refuses.
+// internal/contract/status. Here: what the words say, and what off refuses.
 
 // sleepHome is a home whose systemd is a stand-in that notes what it's asked, on a PATH with
 // nothing else, so a timer set here never reaches the user's systemd.
