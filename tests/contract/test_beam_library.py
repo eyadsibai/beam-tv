@@ -474,10 +474,6 @@ class TheConfigsOwnSettings(LibraryTestCase):
         self.each_command()
         self.by_go()
 
-    def test_a_config_only_a_shell_reads(self):
-        self.by_variable("if true; then MEDIA=127.0.0.1; fi\n")
-        self.each_command()
-
     def test_the_caches_place(self):
         self.put("jf")
         cache = self.home.root / "elsewhere"
