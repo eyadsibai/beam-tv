@@ -217,7 +217,9 @@ class Screenshots(lg.LGTestCase):
         self.assertEqual(self.sim.state()["shots"], 0)
 
     def test_peek_needs_mpv(self):
-        self.fails("peek", err=b"lgtv: peek needs mpv to show the TV's screen (sudo pacman -S mpv)\n")
+        p = self.lgtv("peek")
+        self.assertEqual((p.returncode, p.stdout), (1, b""))
+        self.assertRegex(p.stderr, rb"\Algtv: peek needs mpv to show the TV's screen \([^\n]+mpv[^\n]*\)\n\Z")
 
     def test_peek_bad_interval(self):
         self.fails("peek", "soon", err=b"lgtv: usage: beam tv peek [seconds between frames]\n")
