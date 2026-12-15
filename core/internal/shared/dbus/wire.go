@@ -1,6 +1,7 @@
 package dbus
 
 import (
+	"bytes"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -42,8 +43,17 @@ type errType struct {
 
 func (e errType) Error() string { return fmt.Sprintf("dbus: %T doesn't fit the type %q", e.v, e.sig) }
 
+// The spec's limits on a signature: 255 bytes, and 32 arrays and 32 structs nested.
+const (
+	maxSignature = 255
+	maxNesting   = 32
+)
+
 // nextType is the length of the first complete type in sig, 0 if sig starts with none.
-func nextType(sig string) int {
+func nextType(sig string) int { return nextTypeIn(sig, 0, 0) }
+
+// nextTypeIn is nextType inside arrays arrays and structs structs; 0 past the limits.
+func nextTypeIn(sig string, arrays, structs int) int {
 	if sig == "" {
 		return 0
 	}
@@ -51,26 +61,32 @@ func nextType(sig string) int {
 	case 'y', 'b', 'n', 'q', 'i', 'u', 'x', 't', 'd', 's', 'o', 'g', 'v', 'h':
 		return 1
 	case 'a':
-		if len(sig) > 1 && sig[1] == '{' {
-			k := nextType(sig[2:])
+		if arrays++; arrays > maxNesting {
+			return 0
+		}
+		if len(sig) > 1 && sig[1] == '{' { // (a dict entry is within its array's count)
+			k := nextTypeIn(sig[2:], arrays, structs)
 			if k != 1 || !basic(sig[2]) {
 				return 0
 			}
-			v := nextType(sig[3:])
+			v := nextTypeIn(sig[3:], arrays, structs)
 			if v == 0 || len(sig) <= 3+v || sig[3+v] != '}' {
 				return 0
 			}
 			return 4 + v
 		}
-		n := nextType(sig[1:])
+		n := nextTypeIn(sig[1:], arrays, structs)
 		if n == 0 {
 			return 0
 		}
 		return 1 + n
 	case '(':
+		if structs++; structs > maxNesting {
+			return 0
+		}
 		i := 1
 		for i < len(sig) && sig[i] != ')' {
-			n := nextType(sig[i:])
+			n := nextTypeIn(sig[i:], arrays, structs)
 			if n == 0 {
 				return 0
 			}
@@ -88,6 +104,9 @@ func basic(c byte) bool { return strings.IndexByte("ybnqiuxtdsogh", c) >= 0 }
 
 // Types splits a signature into its complete types; an error if it isn't one.
 func (s Signature) Types() ([]string, error) {
+	if len(s) > maxSignature {
+		return nil, fmt.Errorf("dbus: signature %q is too long", s)
+	}
 	var out []string
 	for rest := string(s); rest != ""; {
 		n := nextType(rest)
@@ -96,9 +115,6 @@ func (s Signature) Types() ([]string, error) {
 		}
 		out = append(out, rest[:n])
 		rest = rest[n:]
-	}
-	if len(s) > 255 {
-		return nil, fmt.Errorf("dbus: signature %q is too long", s)
 	}
 	return out, nil
 }
@@ -118,7 +134,27 @@ func alignOf(c byte) int {
 // ---------- encoding ----------
 
 type encoder struct {
-	b []byte
+	b     []byte
+	depth int // containers around this value
+}
+
+// maxDepth is the most containers (arrays, structs and variants) a value may be in: a
+// signature's 32 arrays and 32 structs; a variant counts toward it too, so a value nested
+// through variants ends there as well (and a Go value that contains itself, going out).
+const maxDepth = 2 * maxNesting
+
+var errDeep = errors.New("dbus: a value nested more than 64 deep")
+
+// container counts a value of type c on the way in, if it's a container; out undoes it.
+func container(c byte, depth *int) (out func(), err error) {
+	if c != 'a' && c != '(' && c != 'v' {
+		return func() {}, nil
+	}
+	if *depth++; *depth > maxDepth {
+		*depth--
+		return nil, errDeep
+	}
+	return func() { *depth-- }, nil
 }
 
 func (e *encoder) align(n int) {
@@ -171,6 +207,11 @@ func asInt(v any) int64 {
 
 func (e *encoder) value(sig string, v any) error {
 	c := sig[0]
+	out, err := container(c, &e.depth)
+	if err != nil {
+		return err
+	}
+	defer out()
 	e.align(alignOf(c))
 	switch c {
 	case 'y':
@@ -300,18 +341,32 @@ func (e *encoder) array(sig string, v any) error {
 		if r.Kind() != reflect.Map {
 			return errType{sig, v}
 		}
-		keys := r.MapKeys()
-		// The same message for the same map: keys in order
-		slices.SortFunc(keys, func(a, b reflect.Value) int {
-			return strings.Compare(fmt.Sprint(a.Interface()), fmt.Sprint(b.Interface()))
-		})
+		// Each key as it goes on the wire (an entry starts at a multiple of 8, so a key is the
+		// same bytes on its own): two that are one value there are refused, and the entries go
+		// in the keys' order, so the same map is the same message
+		type entry struct {
+			key []byte
+			v   reflect.Value
+		}
 		kt, vt := elem[1:2], elem[2:len(elem)-1]
-		for _, k := range keys {
-			e.align(8)
-			if err := e.value(kt, k.Interface()); err != nil {
+		var entries []entry
+		seen := map[string]bool{}
+		for it := r.MapRange(); it.Next(); {
+			k := &encoder{}
+			if err := k.value(kt, it.Key().Interface()); err != nil {
 				return err
 			}
-			if err := e.value(vt, r.MapIndex(k).Interface()); err != nil {
+			if seen[string(k.b)] {
+				return fmt.Errorf("dbus: two keys of a %q are one value, %v", sig, it.Key().Interface())
+			}
+			seen[string(k.b)] = true
+			entries = append(entries, entry{k.b, it.Value()})
+		}
+		slices.SortFunc(entries, func(a, b entry) int { return bytes.Compare(a.key, b.key) })
+		for _, en := range entries {
+			e.align(8)
+			e.b = append(e.b, en.key...)
+			if err := e.value(vt, en.v.Interface()); err != nil {
 				return err
 			}
 		}
@@ -362,7 +417,7 @@ func validPath(p string) bool {
 type decoder struct {
 	b     []byte
 	pos   int
-	depth int
+	depth int              // containers around this value
 	order binary.ByteOrder // nil: little-endian
 }
 
@@ -417,12 +472,13 @@ func (d *decoder) str() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if b[n] != 0 || !utf8.Valid(b[:n]) {
+	if b[n] != 0 || !utf8.Valid(b[:n]) || slices.Contains(b[:n], 0) {
 		return "", errors.New("dbus: a string that isn't one")
 	}
 	return string(b[:n]), nil
 }
 
+// sig is a signature (g, or a variant's type): its length, it, and a NUL; one that's valid.
 func (d *decoder) sig() (string, error) {
 	b, err := d.take(1)
 	if err != nil {
@@ -432,11 +488,23 @@ func (d *decoder) sig() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return string(s[:b[0]]), nil
+	sig := string(s[:b[0]])
+	if s[b[0]] != 0 {
+		return "", fmt.Errorf("dbus: the signature %q has no NUL after it", sig)
+	}
+	if _, err := Signature(sig).Types(); err != nil {
+		return "", err
+	}
+	return sig, nil
 }
 
 func (d *decoder) value(sig string) (any, error) {
 	c := sig[0]
+	out, err := container(c, &d.depth)
+	if err != nil {
+		return nil, err
+	}
+	defer out()
 	if err := d.align(alignOf(c)); err != nil {
 		return nil, err
 	}
@@ -503,11 +571,7 @@ func (d *decoder) value(sig string) (any, error) {
 		if t, err := Signature(s).Types(); err != nil || len(t) != 1 {
 			return nil, fmt.Errorf("dbus: a variant of type %q", s)
 		}
-		if d.depth++; d.depth > 64 {
-			return nil, errors.New("dbus: variants nested too deep")
-		}
 		v, err := d.value(s)
-		d.depth--
 		return Variant{Signature(s), v}, err
 	case 'a':
 		return d.array(sig[1:])

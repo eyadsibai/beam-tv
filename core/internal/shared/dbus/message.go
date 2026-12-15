@@ -107,9 +107,15 @@ func (m *Message) marshal() ([]byte, error) {
 
 // readMessage reads one message.
 func readMessage(r io.Reader) (*Message, error) {
+	m, _, err := readSized(r)
+	return m, err
+}
+
+// readSized reads one message, and says how many bytes it was.
+func readSized(r io.Reader) (*Message, int, error) {
 	head := make([]byte, 16)
 	if _, err := io.ReadFull(r, head); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	var order binary.ByteOrder
 	switch head[0] {
@@ -118,27 +124,32 @@ func readMessage(r io.Reader) (*Message, error) {
 	case 'B':
 		order = binary.BigEndian
 	default:
-		return nil, fmt.Errorf("dbus: a message in no byte order (%q)", head[0])
+		return nil, 0, fmt.Errorf("dbus: a message in no byte order (%q)", head[0])
 	}
 	if head[3] != 1 {
-		return nil, fmt.Errorf("dbus: a message of protocol version %d", head[3])
+		return nil, 0, fmt.Errorf("dbus: a message of protocol version %d", head[3])
 	}
 	bodyLen, serial, fieldsLen := order.Uint32(head[4:]), order.Uint32(head[8:]), order.Uint32(head[12:])
 	headLen := 16 + int(fieldsLen)
 	headLen += (8 - headLen%8) % 8
 	if int64(headLen)+int64(bodyLen) > maxMessage {
-		return nil, errors.New("dbus: a message over 128 MiB")
+		return nil, 0, errors.New("dbus: a message over 128 MiB")
 	}
 	b := make([]byte, headLen+int(bodyLen))
 	copy(b, head)
 	if _, err := io.ReadFull(r, b[16:]); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	m := &Message{Type: b[1], Flags: b[2], Serial: serial}
 	d := &decoder{b: b[:headLen], pos: 12, order: order}
 	f, err := d.value("a(yv)")
 	if err != nil {
-		return nil, err
+		return nil, 0, err
+	}
+	for _, pad := range b[d.pos:headLen] {
+		if pad != 0 {
+			return nil, 0, errors.New("dbus: padding that isn't zero, after the header's fields")
+		}
 	}
 	for _, field := range f.([]any) {
 		pair := field.([]any)
@@ -155,6 +166,7 @@ func readMessage(r io.Reader) (*Message, error) {
 			m.ErrorName, ok = v.Value.(string)
 		case fieldReplySerial:
 			m.ReplySerial, ok = v.Value.(uint32)
+			ok = ok && v.Sig == "u" // (an h is a uint32 too)
 		case fieldDestination:
 			m.Destination, ok = v.Value.(string)
 		case fieldSender:
@@ -162,28 +174,32 @@ func readMessage(r io.Reader) (*Message, error) {
 		case fieldSignature:
 			m.Signature, ok = v.Value.(Signature)
 		case fieldUnixFDs:
-			return nil, errors.New("dbus: a message with file descriptors, which weren't asked for")
+			var n uint32
+			n, ok = v.Value.(uint32)
+			if ok = ok && v.Sig == "u"; ok && n > 0 {
+				return nil, 0, errors.New("dbus: a message with file descriptors, which weren't asked for")
+			}
 		}
 		if !ok {
-			return nil, fmt.Errorf("dbus: header field %d of type %q", pair[0], v.Sig)
+			return nil, 0, fmt.Errorf("dbus: header field %d of type %q", pair[0], v.Sig)
 		}
 	}
 	types, err := m.Signature.Types()
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	body := &decoder{b: b[headLen:], order: order}
 	for _, t := range types {
 		v, err := body.value(t)
 		if err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		m.Body = append(m.Body, v)
 	}
 	if body.pos != len(body.b) {
-		return nil, errors.New("dbus: a body longer than its signature")
+		return nil, 0, errors.New("dbus: a body longer than its signature")
 	}
-	return m, nil
+	return m, len(b), nil
 }
 
 // Error is an error reply.

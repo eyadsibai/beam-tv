@@ -419,5 +419,3 @@ func must(t testing.TB, err error) {
 		t.Fatal(err)
 	}
 }
-
-func approx(got, want, within int64) bool { return got >= want-within && got <= want+within }
