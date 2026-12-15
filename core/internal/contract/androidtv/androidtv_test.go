@@ -35,7 +35,7 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/sim/atvremote"
 )
 
-func TestMain(m *testing.M) { contract.Main(m, contract.Programs{"adb": adb}) }
+func TestMain(m *testing.M) { contract.Main(m, contract.Programs{"adb": adb, "mpv": mpv}) }
 
 const (
 	mac      = atvremote.DefaultMAC
@@ -198,7 +198,13 @@ func (h *home) checked(args []string, run func() *contract.Result) *contract.Res
 	h.t.Helper()
 	before := len(h.coreRuns())
 	r := run()
-	ran := h.coreRuns()[before:]
+	h.wantCore(args, h.coreRuns()[before:])
+	return r
+}
+
+// wantCore checks what beam-core ran as for beam <args>, as Beam does.
+func (h *home) wantCore(args, ran []string) {
+	h.t.Helper()
 	if h.bash {
 		if slices.ContainsFunc(ran, func(s string) bool { return !strings.HasPrefix(s, "tv") }) {
 			h.t.Errorf("beam %s, in bash: beam-core ran as %q", strings.Join(args, " "), ran)
@@ -206,7 +212,6 @@ func (h *home) checked(args []string, run func() *contract.Result) *contract.Res
 	} else if inGo(args) && (len(ran) != 1 || !strings.HasPrefix(ran[0], "beam ")) {
 		h.t.Errorf("beam %s: beam-core ran as %q, want once, as beam", strings.Join(args, " "), ran)
 	}
-	return r
 }
 
 // coreRuns is what beam-core has been run with (Home.CoreRuns), but the sleep timers and the
