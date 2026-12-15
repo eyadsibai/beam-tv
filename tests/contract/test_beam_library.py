@@ -1,9 +1,11 @@
 """beam library: Jellyfin and Plex set up, listed, searched and removed, against a server of
 each kind on 127.0.0.1 (library_stub.py). Part B2 of Go core phase 8 (#103); see
-beam_harness.py.
+beam_harness.py. It's beam-core's both ways: the bash beam hands it on. What of it has
+moved to Go is in core/internal/contract/library (#351 moves the rest).
 
-What playing an item needs (cast asks library.py for it) isn't a command's output: that is
-the corpus's (tests/library_corpus.json), which tests/test_library.py holds library.py to.
+What playing an item needs isn't a command's output: that is the corpus's
+(tests/library_corpus.json), which core/internal/shared/library's tests hold the caster's
+library to.
 
 After each test the token, the password, the titles and the searches are looked for where
 they mustn't be: the token and the password in anything beam printed or saved (but the
@@ -37,6 +39,7 @@ PRIVATE = ("Arrival", "Severance", "Dune", "The Bear", "Chapter", "zanzibar")   
 
 class LibraryTestCase(BeamTestCase):
     part = "library"
+    core = True   # the bash beam runs beam-core's too
 
     def setUp(self):
         super().setUp()

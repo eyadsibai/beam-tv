@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -122,6 +123,12 @@ func (l *libraries) eachCommand() {
 	if _, err := os.Stat(l.keys("jf.token")); !os.IsNotExist(err) {
 		t.Errorf("jf's token is still there (%v)", err)
 	}
+	// beam-core did each, whichever beam was asked (BEAM_NO_CORE=1 too)
+	want := []string{"beam library list --json", "beam library recent --json", "beam library search --stdin --json",
+		"beam library remove jf"}
+	if runs := l.h.CoreRuns(); !slices.Equal(runs, want) {
+		t.Errorf("beam-core ran %q, want %q", runs, want)
+	}
 }
 
 func equal(a, b [][3]any) bool {
@@ -181,5 +188,54 @@ func TestOneNotEvenAShellReads(t *testing.T) {
 	}
 	if _, err := os.Stat(l.keys("jf.token")); err != nil {
 		t.Errorf("jf's token: %v", err)
+	}
+}
+
+// ---------- beam-core's alone ----------
+
+// tooOld is what beam says when its beam-core is older than library needs.
+func tooOld(h *contract.Home, api string) string {
+	return "beam: the media libraries (beam library) need a newer beam-core (" + h.Path("install", "bin", "beam-core") +
+		" offers " + api + ", they need 17); rebuild beam-core: ./install.sh in the checkout (it needs Go), or update " +
+		"Beam's package\n"
+}
+
+// An older beam-core, which hands a config only a shell reads back: beam says to rebuild it.
+// One that hands it back all the same isn't run again.
+func TestTheLibraryNeedsTheAPIThatBroughtAllOfIt(t *testing.T) {
+	l := newLibraries(t)
+	l.put("if true; then WHO=u1; fi")
+	older := func(api string) {
+		l.h.File("install/bin/beam-core", "#!/bin/sh\n"+
+			`[ "$1" != --api ] || { echo '`+api+`'; exit; }`+"\n"+
+			`echo "$*" >>'`+l.h.Path("core-runs")+"'\n"+
+			`case "$*" in "beam library"*) shift; BEAM_CORE_DECLINED=1 exec "$BEAM_SCRIPT" "$@" ;; esac`+"\n"+
+			"exit 127\n", 0o755)
+	}
+	for _, api := range []string{"no tool called --api", "13", "16"} {
+		older(api)
+		r := l.beam(l.h, "list")
+		seen := api
+		if api[0] == 'n' {
+			seen = "0"
+		}
+		var said []string
+		for _, line := range strings.SplitAfter(r.Err, "\n") {
+			if !strings.Contains(line, "is from a different Beam") {
+				said = append(said, line)
+			}
+		}
+		if r.Code != 1 || r.Out != "" || strings.Count(r.Err, "is from a different Beam") != 1 ||
+			strings.Join(said, "") != tooOld(l.h, seen) {
+			t.Errorf("a beam-core of API %s: exit %d, stdout %q, stderr %q", api, r.Code, r.Out, r.Err)
+		}
+	}
+	older("17")
+	os.Remove(l.h.Path("core-runs"))
+	r := l.beam(l.h, "list")
+	if r.Code != 1 || r.Out != "" || !strings.HasPrefix(r.Err, "beam: beam library can't read the settings (") ||
+		!slices.Equal(l.h.CoreRuns(), []string{"beam library list"}) {
+		t.Errorf("one that hands it back all the same: exit %d, stdout %q, stderr %q, beam-core ran %q",
+			r.Code, r.Out, r.Err, l.h.CoreRuns())
 	}
 }

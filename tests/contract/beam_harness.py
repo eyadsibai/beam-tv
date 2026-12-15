@@ -5,8 +5,8 @@ part A1 (the library, B2) of Go core phase 8 (#103): what today's bash beam and 
 held for the Go beam that takes each command over.
 
   BEAM_IMPL=python (the default)  the bash beam with BEAM_NO_CORE=1, which runs tvcommon.py,
-                                  and library.py, and beam-core discover for a search of the
-                                  network
+                                  and beam-core for beam library, and beam-core discover for
+                                  a search of the network
   BEAM_IMPL=go                    the bash beam with beam-core beside it. What beam-core
                                   doesn't do yet (GO_HAS below, which each part of phase 8
                                   adds to) skips, saying so (not a failure, even under

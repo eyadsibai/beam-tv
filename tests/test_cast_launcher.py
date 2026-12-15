@@ -102,10 +102,6 @@ class CastLauncherTests(unittest.TestCase):
         self.core(api=str(int(API) + 1))
         self.assertEqual(self.run_cast("status").returncode, 3)
 
-    def test_the_bash_beam_agrees(self):
-        beam = (ROOT / ".local" / "bin" / "beam").read_text()
-        self.assertIn(f"\nBEAM_CORE_API={API}\n", beam)
-
 
 if __name__ == "__main__":
     unittest.main()

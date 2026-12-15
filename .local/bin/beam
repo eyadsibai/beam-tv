@@ -174,7 +174,8 @@ CORE="${BEAM_CORE_BIN:-${SELF%/*}/beam-core}"
 # 13: beam mcp and beam web (core_beam)
 # 14: beam mpris, the media keys (core_mpris)
 # 15: beam-core cast, the caster, which .local/bin/cast runs
-BEAM_CORE_API=15
+# 17: beam library, a config only a shell reads too (core_library)
+BEAM_CORE_API=17
 REBUILD_CORE="rebuild beam-core: ./install.sh in the checkout (it needs Go), or update Beam's package"
 core_ready() { # is beam-core there (asked once a run, and the answer passed on to what beam runs)
   [[ -x $CORE ]] || return 1
@@ -320,6 +321,14 @@ core_mpris() {
   # as beam's last act it becomes beam-core, which writes the log's line itself
   [[ -n ${IN_SCENE:-} ]] || BEAM_NO_CORE="" BEAM_SCRIPT="$SELF" exec "$CORE" beam mpris "$@"
   BEAM_NO_CORE="" BEAM_SCRIPT="$SELF" "$CORE" beam mpris "$@"
+}
+# core_library [...]: beam library, Jellyfin and Plex, which is beam-core's alone (BEAM_NO_CORE=1
+# too). It hands it back only when bash couldn't read the settings for it either: then not again
+core_library() {
+  core_for 17 "the media libraries (beam library)" || die "$CORE_WHY"
+  [[ -z $core_declined ]] || die "beam library can't read the settings ($CONF)"
+  [[ -n ${IN_SCENE:-} ]] || BEAM_NO_CORE="" BEAM_SCRIPT="$SELF" exec "$CORE" beam library "$@"
+  BEAM_NO_CORE="" BEAM_SCRIPT="$SELF" "$CORE" beam library "$@"
 }
 # core_adapters [--json]: beam adapters, which is beam-core's alone, with no TV set up too
 core_adapters() {
@@ -1411,7 +1420,7 @@ main() {
     seek)    [[ $# -eq 1 ]] || die "usage: beam seek <secs|H:MM:SS>"
              cast seek "$1" ;;
     videos)  videos_json ;;
-    library) "$PYTHON" -B "$SHARE/library.py" "$@" ;;
+    library) core_library "$@" ;;
     gui)     omarchy-shell eyad.beam caster ;;
     screen)  [[ $OSTYPE == linux* ]] || die "beam screen needs Linux (Hyprland, Sunshine and Moonlight)"
              tv-screen "$@" ;;
