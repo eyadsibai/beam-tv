@@ -994,7 +994,7 @@ func (m *member) refused() *Error {
 	if m.own != nil {
 		sent = m.own
 	}
-	if m.mode == "stream" && sent != nil && sent.Failed() {
+	if m.mode == "stream" && sent != nil && sent.Failed(m.ips...) {
 		return m.g.server.Refused()
 	}
 	return nil

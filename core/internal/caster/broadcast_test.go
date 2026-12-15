@@ -1301,6 +1301,28 @@ func TestAConversionThatBreaksOffForAll(t *testing.T) {
 	}
 }
 
+// A TV's own conversion that breaks off is that TV's, and none of the others'.
+func TestAConversionOfItsOwnThatBreaksOff(t *testing.T) {
+	s, _ := sharingOf(t, `if [ -e "$0.once" ]; then echo cut; exit 1; fi; : > "$0.once"; echo converted`, "127.0.0.1")
+	v := &Sent{Convert: s.convert, Shared: s}
+	_, get, _ := serving(t, v)
+	if _, body := get("GET", v.StreamPath(90, 0)); body != "converted\n" {
+		t.Errorf("%q", body)
+	}
+	s.mu.Lock()
+	s.base, s.finished = 5, map[string]bool{}
+	s.mu.Unlock()
+	if _, body := get("GET", v.StreamPath(90, 0)); body != "cut\n" {
+		t.Errorf("%q", body)
+	}
+	if !v.Failed("127.0.0.1") || v.Failed("192.0.2.9") {
+		t.Error("failed for the TV with its own:", v.Failed("127.0.0.1"), "and for the others:", v.Failed("192.0.2.9"))
+	}
+	if broke, all := s.end([]string{"127.0.0.1"}); !broke || all {
+		t.Error("its own conversion:", broke, all)
+	}
+}
+
 // Over the server: one ffmpeg, and one of its own for a TV that asks when the start has gone.
 func TestASharedConversionOverTheServer(t *testing.T) {
 	s, ran := sharingOf(t, "echo converted", "127.0.0.1")
@@ -1335,6 +1357,9 @@ func TestASharedConversionOverTheServer(t *testing.T) {
 	}
 	if broke, _ := s.end([]string{"192.0.2.9"}); !broke {
 		t.Error("the shared one didn't break off")
+	}
+	if v.Failed("127.0.0.1") || !v.Failed("192.0.2.9") {
+		t.Error("failed for the TV with its own:", v.Failed("127.0.0.1"), "and for the others:", v.Failed("192.0.2.9"))
 	}
 	v.Back()
 	if !s.is(func() bool { return s.killed }) {
