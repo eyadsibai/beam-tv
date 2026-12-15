@@ -103,7 +103,7 @@ BEAM_IMPL=go python3 -B -m unittest discover -s tests/contract -v     # beam-cor
 BEAM_IMPL=go BEAM_CORE=path/to/beam-core python3 -B -m unittest discover -s tests/contract -v
 ```
 
-Build a `BEAM_CORE` of your own for Linux with `CGO_ENABLED=0`, as the releases are: `test_names.py`, which sets each device up by a `.local` name, skips any other build (and fails it under `BEAM_CONTRACT_STRICT=1`).
+Build a `BEAM_CORE` of your own for Linux with `CGO_ENABLED=0`, as the releases are: `test_names.py`, which sets each device up by a `.local` name, skips any other build (and fails it under `BEAM_CONTRACT_STRICT=1`). A device set up by an address written as one number (127.0.0.1 as `2130706433`, as the C library reads it) is each Go suite's `TestNames_ANumber` (LG, a Sonos linked to it, Samsung, Android TV); `test_names.py` keeps it for the kinds without a Go simulator yet. The Go suites' seal reads such a host as `inet_aton` does (`inetAton` in [seal.go](core/internal/contract/seal.go)) and takes it only when that's a loopback address: what the C library wouldn't read as an address (`127.0.0.1.`, `08.0.0.1`) is a name to it, and refused.
 
 CI runs both, with `BEAM_CONTRACT_STRICT=1` so a taken port 1900 fails the run instead of skipping the dlna tests, and runs the Python suite twice at once as well, so nothing in it comes to depend on a fixed port again.
 
