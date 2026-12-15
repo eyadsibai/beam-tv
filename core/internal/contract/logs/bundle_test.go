@@ -22,8 +22,10 @@ const head = `# Beam log bundle, \d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}\+0000\n` 
 
 // withBundle is a home with two TVs and a speaker set up, and both logs naming them. The seal
 // takes loopback addresses only, in the config and the logs (test_beam_logs.py had TEST-NET's,
-// a TV whose host was the name Receiver, tv.lan and fe80::1c2b): a TV's host name (tvhost1) is
-// held by internal/shared/beamlog's TestBundleLines instead.
+// a TV whose host was the name Receiver, tv.lan and fe80::1c2b). So these are proven only by
+// unit tests (internal/shared/beamlog's TestBundleLines), not end to end here: a TV's host name
+// from the config as tvhost1, a zoned link-local IPv6 address (fe80::1%eth0), .lan and .local
+// names, and IPv4 addresses that aren't loopback (a LAN's own, 192.168.x, 10.x, ...).
 func withBundle(t *testing.T) *home {
 	h := newHome(t)
 	h.Config(`BEAM_TV_living="lg 127.0.0.20"`, `BEAM_TV_den="lg 127.0.0.30"`, "BEAM_SONOS_arc=127.0.0.40")
