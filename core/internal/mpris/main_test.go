@@ -17,8 +17,8 @@ const leaverEnv = "BEAM_MPRIS_TEST_LEAVER"
 // scratch folder's.
 func TestMain(m *testing.M) {
 	if pidFile := os.Getenv(leaverEnv); pidFile != "" {
-		syscall.Setsid()
-		os.WriteFile(pidFile, []byte(strconv.Itoa(os.Getpid())), 0o600)
+		_, _ = syscall.Setsid()                                             // if it can't, the kill reaches it, and the test's Kill says so
+		_ = os.WriteFile(pidFile, []byte(strconv.Itoa(os.Getpid())), 0o600) // if it can't, the test says the child never said its pid
 		time.Sleep(60 * time.Second)
 		os.Exit(0)
 	}
