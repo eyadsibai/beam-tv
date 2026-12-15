@@ -129,8 +129,6 @@ var stillPython = map[string][2]string{
 	"casting":                      {".local/bin/cast", "#!/usr/bin/env python3"},
 	"a casting-only TV's commands": {".local/bin/beam", `"${SETTINGS[@]}" env`},
 	"scenes":                       {".local/bin/beam", `"$PYTHON" -c 'import shlex`},
-	"beam apps":                    {".local/bin/beam", `"$SHARE/tvapps.py" apps`},
-	"beam videos":                  {".local/bin/beam", `"$PYTHON" -I -B - "$HOME"`},
 }
 
 func TestWhatNeedsPython(t *testing.T) {

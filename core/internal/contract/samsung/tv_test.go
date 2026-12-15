@@ -214,7 +214,7 @@ func TestTVCommands_WaitTV(t *testing.T) {
 }
 
 func TestTVCommands_TheFavouritesAskTheTV(t *testing.T) {
-	// beam apps (tvapps.py) has beam tv apps --json list them
+	// beam apps asks the TV for its list (the bash beam had beam tv apps --json do it)
 	h := newTV(t)
 	r := h.Home.Beam("apps", "--json", "--refresh")
 	var said struct {
