@@ -1,5 +1,5 @@
 """cast runs the Go caster: .local/bin/cast hands its arguments to the beam-core beside it, which
-must be new enough (BEAM_CORE_API 14). BEAM_CAST_IMPL=python runs the Python one instead, until
+must be new enough (BEAM_CORE_API 15). BEAM_CAST_IMPL=python runs the Python one instead, until
 it's gone. The beam-core here is a stand-in that says what it was run with; nothing casts."""
 import os
 import pathlib
@@ -32,7 +32,7 @@ class CastLauncherTests(unittest.TestCase):
                     "XDG_RUNTIME_DIR": str(self.root / "run"), "XDG_STATE_HOME": str(self.root / "state"),
                     "XDG_CONFIG_HOME": str(self.root / "config"), "BEAM_NO_DISCOVERY": "1"}
 
-    def core(self, api="14"):
+    def core(self, api="15"):
         core = self.install / "beam-core"
         core.write_text(f'#!/bin/sh\nif [ "$*" = --api ]; then echo {api}; exit; fi\n'
                         f'printf "%s\\n" "$0" "$@" > "{self.ran}"\nexit 3\n')
@@ -63,7 +63,7 @@ class CastLauncherTests(unittest.TestCase):
                                    "install Go and run ./install.sh in the checkout, or install Beam's package\n")
 
     def test_an_older_beam_core(self):
-        self.core(api="13")
+        self.core(api="14")   # mpris, from before the caster
         p = self.run_cast("status")
         self.assertEqual((p.returncode, p.stdout), (1, ""))
         self.assertEqual(p.stderr, "cast: it's in beam-core, and this one is too old for it; rebuild beam-core: "

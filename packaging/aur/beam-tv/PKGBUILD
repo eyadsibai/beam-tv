@@ -8,7 +8,7 @@ pkgdesc="Beam: control LG, Samsung, Android/Google, Chromecast and DLNA TVs, Son
 arch=('x86_64' 'aarch64')
 url="https://github.com/eyadsibai/beam-tv"
 license=('MIT')
-depends=('python' 'uv' 'jq' 'bash' 'ffmpeg' 'yt-dlp' 'iproute2')
+depends=('python' 'jq' 'bash' 'ffmpeg' 'yt-dlp' 'iproute2')
 optdepends=(
   'avahi: find LG TVs automatically (LGwebOSTV.local)'
   'sunshine: use the TV as a wireless Hyprland monitor (tv-screen)'

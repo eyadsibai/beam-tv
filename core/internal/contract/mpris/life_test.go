@@ -4,6 +4,7 @@ package mpris
 
 import (
 	"context"
+	"os"
 	"strings"
 	"syscall"
 	"testing"
@@ -25,6 +26,44 @@ func TestLife_NoBus(t *testing.T) {
 	d := newDesk(t)
 	d.bus.Stop()
 	d.Beam("mpris").WantMatch(1, "", `beam mpris: .+\n`)
+}
+
+// The TV named before the command, either way beam takes one, is the one shown.
+func TestLife_ATVByName(t *testing.T) {
+	for name, words := range map[string][]string{"beam living mpris": {tvName, "mpris"}, "beam -t living mpris": {"-t", tvName, "mpris"}} {
+		t.Run(name, func(t *testing.T) {
+			d := newDesk(t, showing(netflix), anotherTV)
+			d.startAs(words...)
+			d.waitShown("Playing")
+		})
+	}
+}
+
+// A config that picks the TV through a variable of its own is read as beam tv reads it,
+// sourced: the TV is the one it picks, however beam mpris is started.
+func TestLife_AConfigWithVariables(t *testing.T) {
+	for name, words := range map[string][]string{"beam mpris": {"mpris"}, "beam living mpris": {tvName, "mpris"}, "beam -t living mpris": {"-t", tvName, "mpris"}} {
+		t.Run(name, func(t *testing.T) {
+			d := newDesk(t, showing(netflix), expanding)
+			d.startAs(words...)
+			d.waitShown("Playing")
+			had := len(d.keys())
+			d.press("Pause", "")
+			d.waitKey(had, keyPause)
+		})
+	}
+}
+
+// beam-core run by itself, not by beam, has no shell to read such a config: it says so, and
+// fails, rather than show another TV.
+func TestLife_AConfigWithVariablesNeedsBeam(t *testing.T) {
+	d := newDesk(t, showing(netflix), expanding)
+	p := d.Script(`exec "$BEAM_CORE_BIN" beam mpris`)
+	d.Within(20*time.Second, "beam-core to end", p.Ended)
+	p.Wait().Want(1, "", "beam mpris: the config uses $ or a backtick, which only the shell reads: run it as beam mpris\n")
+	if d.shown() {
+		t.Error("the player is on the bus")
+	}
 }
 
 // A second copy, in the same session, ends at once and says nothing: the first has the keys.
@@ -56,6 +95,27 @@ func TestLife_Signals(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A look at the TV that's still going when a test ends is ended with beam mpris, as when the
+// session stops it: nothing it ran is left running (the harness checks).
+func TestLife_ALookAtTheTVAsItEnds(t *testing.T) {
+	d := newDesk(t, showing(netflix))
+	core := d.Path("install/bin/beam-core")
+	text, err := os.ReadFile(core)
+	must(t, err)
+	lines := strings.SplitAfterN(string(text), "\n", 3) // #!/bin/sh, the note of the run, the run
+	slow := `[ "$*" = "beam tv status" ] && [ -e "$HOME/slow" ] && exec sleep 60` + "\n"
+	d.File("install/bin/beam-core", lines[0]+lines[1]+slow+lines[2], 0o755)
+	d.start()
+	d.waitShown("Playing")
+	looks := func() int {
+		b, _ := os.ReadFile(d.Path("core-runs"))
+		return strings.Count(string(b), "beam tv status\n")
+	}
+	was := looks()
+	d.File("slow", "", 0o600)
+	d.Within(15*time.Second, "another look at the TV", func() bool { return looks() > was })
 }
 
 // When the session's bus goes (the session ends), so does it, cleanly.
