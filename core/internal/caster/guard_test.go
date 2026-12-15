@@ -898,6 +898,41 @@ func TestAPublicNameAtHomeOverHTTPS(t *testing.T) {
 	}
 }
 
+// The certificate is asked of the address visit connected to, not of the name again: a name that
+// answers a second look-up with another address (a server on the web with a certificate for it)
+// doesn't vouch for the device at home.
+func TestACertificateFromTheVisitedAddress(t *testing.T) {
+	web, d := onTheWeb(t), named(t)
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, "film") }))
+	l, err := net.Listen("tcp", net.JoinHostPort(web, "0"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv.Listener = l
+	srv.StartTLS()
+	defer srv.Close()
+	_, port, _ := net.SplitHostPort(l.Addr().String())
+	home := hosting(t, "127.0.0.1", port, nil) // a device at home, with no certificate for the name
+	trusted := x509.NewCertPool()
+	trusted.AddCert(srv.Certificate())
+	wasRoots, wasDial := visitRoots, visitDial
+	defer func() { visitRoots, visitDial = wasRoots, wasDial }()
+	visitRoots = trusted
+	d.set("example.com", "127.0.0.1")
+	visitDial = func(ctx context.Context, network, address string) (net.Conn, error) {
+		c, err := wasDial(ctx, network, address)
+		d.set("example.com", web) // from now on, the name is on the web
+		return c, err
+	}
+	page := visit(context.Background(), "https://example.com:"+port+"/w")
+	if page.home.IsValid() || !page.public {
+		t.Errorf("at home at %v, public %v", page.home, page.public)
+	}
+	if home.conns.Load() != 1 {
+		t.Errorf("%d connections to the device at home", home.conns.Load())
+	}
+}
+
 // The user's own proxy, from the environment, which Go reads once: so in a process of its own.
 func TestAProxyFromTheEnvironment(t *testing.T) {
 	if os.Getenv("BEAM_TEST_PROXIED") != "" {
