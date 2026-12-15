@@ -57,11 +57,11 @@ func (c *change) file(path string) (*changed, error) {
 			return f, nil
 		}
 	}
-	text, mode, err := readText(path)
+	text, mode, there, err := readFileText(path)
 	if err != nil {
 		return nil, err // unreadable: never written over
 	}
-	f := &changed{path: path, old: text, mode: mode, there: exists(path), lines: textLines(text), want: map[string]*string{}}
+	f := &changed{path: path, old: text, mode: mode, there: there, lines: textLines(text), want: map[string]*string{}}
 	c.files = append(c.files, f)
 	return f, nil
 }
@@ -238,12 +238,24 @@ func (c *change) commit() error {
 	return nil
 }
 
-// rollback puts the files commit moved into place back as they were.
+// rollback puts the files commit moved into place back as they were, unless something else
+// changed a file since commit (in which case that edit is kept and reported).
 func (c *change) rollback() error {
 	var errs []error
 	for i := len(c.done) - 1; i >= 0; i-- {
 		f := c.done[i]
-		var err error
+		now, err := os.ReadFile(f.path)
+		if err != nil {
+			if errors.Is(err, fs.ErrNotExist) && !f.there {
+				continue // already gone
+			}
+			errs = append(errs, err)
+			continue
+		}
+		if string(now) != f.text() {
+			errs = append(errs, fmt.Errorf("%s changed meanwhile", f.path))
+			continue
+		}
 		if !f.there {
 			err = os.Remove(f.path)
 			if errors.Is(err, fs.ErrNotExist) {
@@ -366,21 +378,26 @@ func changeHeld(do func(*change) error) error {
 // readText is a settings file's text and mode: none, and a new file's mode, when it isn't
 // there. One that can't be read, or isn't text, is an error: it's never written over.
 func readText(path string) (string, fs.FileMode, error) {
+	text, mode, _, err := readFileText(path)
+	return text, mode, err
+}
+
+func readFileText(path string) (string, fs.FileMode, bool, error) {
 	data, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
-		return "", 0o644, nil
+		return "", 0o644, false, nil
 	}
 	if err != nil {
-		return "", 0, err
+		return "", 0, false, err
 	}
 	if start, _, _ := utf8Error(data); start < len(data) {
-		return "", 0, NotUTF8{path, data}
+		return "", 0, true, NotUTF8{path, data}
 	}
 	st, err := os.Stat(path)
 	if err != nil {
-		return "", 0, err
+		return "", 0, true, err
 	}
-	return string(data), st.Mode().Perm(), nil
+	return string(data), st.Mode().Perm(), true, nil
 }
 
 // unsafeAt is an Unsafe about a line (counted from 0) of the file as it was; setting is what

@@ -49,9 +49,10 @@ type Unremovable struct {
 
 func (e Unremovable) Error() string {
 	if e.Rollback != nil {
-		return fmt.Sprintf("can't remove %s: %s (and couldn't put the settings back: %s)", e.Path, pathErr(e.Err), e.Rollback)
+		return fmt.Sprintf("can't remove %s: %s (and couldn't put the settings back: %s; remove %s yourself before setting up a TV with that name)",
+			e.Path, pathErr(e.Err), e.Rollback, e.Path)
 	}
-	return fmt.Sprintf("can't remove %s: %s", e.Path, pathErr(e.Err))
+	return fmt.Sprintf("can't remove %s: %s; fix that and run beam forget again", e.Path, pathErr(e.Err))
 }
 
 func (e Unremovable) Unwrap() []error {
@@ -225,13 +226,18 @@ func tvKeys(name string) ([]string, error) {
 		}
 		return nil, Unreadable{dir, err}
 	}
-	var paths []string
+	var dirs, files []string
 	for _, e := range entries { // <name>.<kind>-<key>: never den_2's or living_room's when den or living goes
 		if strings.HasPrefix(e.Name(), name+".") {
-			paths = append(paths, filepath.Join(dir, e.Name()))
+			p := filepath.Join(dir, e.Name())
+			if e.IsDir() {
+				dirs = append(dirs, p) // try directories first so a non-empty dir fails before unlinking a sibling key
+			} else {
+				files = append(files, p)
+			}
 		}
 	}
-	return paths, nil
+	return append(dirs, files...), nil
 }
 
 // ForgetTV removes a TV's line and its pairing keys; the first TV left becomes the current

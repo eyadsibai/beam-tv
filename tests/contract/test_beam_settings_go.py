@@ -259,7 +259,8 @@ class OnPurpose(GoTestCase):
         den_key.mkdir()
         (den_key / "stuck").write_text("block")
         den_2_key.write_text("other")
-        self.fails("forget", "den", err=re.compile(r"^beam: can't remove " + re.escape(str(den_key)) + r": .+\n$"))
+        self.fails("forget", "den", err=re.compile(
+            r"^beam: can't remove " + re.escape(str(den_key)) + r": .+; fix that and run beam forget again\n$"))
         self.assertEqual(self.conf(), conf)
         log = self.home.log.read_text()
         self.assertNotIn("den.my", log)
@@ -281,8 +282,9 @@ class OnPurpose(GoTestCase):
                 den_2_key.write_text("other")
                 self.home.keys.chmod(mode)
                 try:
-                    verb = "read" if mode == 0 else "remove"
-                    self.fails("forget", "den", err=f"beam: can't {verb} {want_path}: permission denied\n")
+                    want_err = (f"beam: can't read {want_path}: permission denied\n" if mode == 0
+                                else f"beam: can't remove {want_path}: permission denied; fix that and run beam forget again\n")
+                    self.fails("forget", "den", err=want_err)
                     self.assertEqual(self.conf(), conf)
                 finally:
                     self.home.keys.chmod(0o700)

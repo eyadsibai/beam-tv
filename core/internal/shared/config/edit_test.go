@@ -124,7 +124,7 @@ func TestForgetTVUnremovableKey(t *testing.T) {
 		t.Cleanup(func() { os.Chmod(KeysDir(), 0o700) })
 
 		_, err := ForgetTV("den")
-		if err == nil || !errors.Is(err, fs.ErrPermission) || err.Error() != "can't remove "+denKey+": permission denied" {
+		if err == nil || !errors.Is(err, fs.ErrPermission) || err.Error() != "can't remove "+denKey+": permission denied; fix that and run beam forget again" {
 			t.Fatalf("err = %v", err)
 		}
 		if got := read(t, ConfigFile()); got != conf {
@@ -210,7 +210,7 @@ func TestForgetTVUnremovableKey(t *testing.T) {
 			return os.Remove(p)
 		}
 		_, err := ForgetTV("den")
-		if err == nil || err.Error() != "can't remove "+k2+": busy" {
+		if err == nil || err.Error() != "can't remove "+k2+": busy; fix that and run beam forget again" {
 			t.Fatalf("err = %v", err)
 		}
 		if exists(ConfigFile()) {
@@ -319,7 +319,7 @@ func TestForgetTVUnremovableKey(t *testing.T) {
 		if strings.Contains(err.Error(), "\n") {
 			t.Errorf("multi-line rollback error breaks beam.log LastLine: %q", err.Error())
 		}
-		want := "can't remove " + denKey + ": key busy (and couldn't put the settings back: learned disk full; config disk full)"
+		want := "can't remove " + denKey + ": key busy (and couldn't put the settings back: learned disk full; config disk full; remove " + denKey + " yourself before setting up a TV with that name)"
 		if err.Error() != want {
 			t.Errorf("err = %q, want %q", err.Error(), want)
 		}
@@ -336,6 +336,28 @@ func TestForgetTVUnremovableKey(t *testing.T) {
 			if strings.Contains(forLog, leak) {
 				t.Errorf("ForLog leaked %q: %q", leak, forLog)
 			}
+		}
+	})
+
+	t.Run("rollback keeps external edit made since commit", func(t *testing.T) {
+		t.Cleanup(func() { removeFile = os.Remove })
+		sandbox(t)
+		write(t, ConfigFile(), conf)
+		denKey := filepath.Join(KeysDir(), "den.lg-client-key")
+		write(t, denKey, "den-secret")
+
+		external := "BEAM_TV=den_2\nBEAM_TV_den_2='lg 192.0.2.2'\n# edited in another window\n"
+		removeFile = func(string) error {
+			write(t, ConfigFile(), external)
+			return errors.New("busy")
+		}
+		_, err := ForgetTV("den")
+		if err == nil || !strings.Contains(err.Error(), "changed meanwhile") ||
+			!strings.Contains(err.Error(), "remove "+denKey+" yourself before setting up a TV with that name") {
+			t.Fatalf("err = %v", err)
+		}
+		if got := read(t, ConfigFile()); got != external {
+			t.Errorf("rollback overwrote external edit:\n%s", got)
 		}
 	})
 }
