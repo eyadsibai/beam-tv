@@ -1,0 +1,269 @@
+{
+  "instructions": "Controls the user's TVs (LG, Samsung, Android TV, DLNA, or one plugged in over HDMI-CEC) and speakers (Sonos, HEOS, MusicCast) through Beam. Look first: status and list_tvs. Commands go to the current TV unless `tv` names another from list_tvs; if the user names a TV that isn't there, ask rather than guess. Ask the user before turning a TV off when they didn't ask for it, and before running a scene. If a call fails, tell the user what it said; `beam doctor` (run by the user) explains the setup.",
+  "tools": [
+    {
+      "name": "status",
+      "title": "TV status",
+      "description": "What the TV is doing: power, the app on screen, volume, the linked speaker, the TVs and scenes set up (JSON).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tv": {
+            "type": "string",
+            "pattern": "^[a-z0-9_]+$",
+            "maxLength": 256,
+            "description": "A TV's name from list_tvs. Default: the current TV."
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "annotations": {"readOnlyHint": true, "openWorldHint": false}
+    },
+    {
+      "name": "list_tvs",
+      "title": "List TVs",
+      "description": "The TVs set up, as JSON: name, kind, host, and which is current.",
+      "inputSchema": {"type": "object", "properties": {}, "additionalProperties": false},
+      "annotations": {"readOnlyHint": true, "openWorldHint": false}
+    },
+    {
+      "name": "list_speakers",
+      "title": "List speakers",
+      "description": "The speakers set up (Sonos, HEOS, MusicCast), as JSON: name, kind and host.",
+      "inputSchema": {"type": "object", "properties": {}, "additionalProperties": false},
+      "annotations": {"readOnlyHint": true, "openWorldHint": false}
+    },
+    {
+      "name": "power_on",
+      "title": "Turn the TV on",
+      "description": "Turn the TV on, and optionally wait until it answers. An LG TV in Screen Off (status says screen_off: true, the sound on and the picture dark) gets its screen back on.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "wait": {"type": "boolean", "description": "Wait (up to 40 s) until the TV answers. Default false."},
+          "tv": {
+            "type": "string",
+            "pattern": "^[a-z0-9_]+$",
+            "maxLength": 256,
+            "description": "A TV's name from list_tvs. Default: the current TV."
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
+    },
+    {
+      "name": "power_off",
+      "title": "Turn the TV off",
+      "description": "Turn the TV off. Confirm with the user first unless they asked for that.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tv": {
+            "type": "string",
+            "pattern": "^[a-z0-9_]+$",
+            "maxLength": 256,
+            "description": "A TV's name from list_tvs. Default: the current TV."
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "annotations": {"readOnlyHint": false, "destructiveHint": true, "idempotentHint": true, "openWorldHint": false}
+    },
+    {
+      "name": "volume",
+      "title": "Volume",
+      "description": "Set the volume (0-100), step it up or down, mute or unmute: the TV's speaker, or the speaker linked to it.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": {"type": "string", "enum": ["set", "up", "down", "mute", "unmute"]},
+          "level": {"type": "integer", "minimum": 0, "maximum": 100, "description": "For set: the volume, 0 to 100."},
+          "tv": {
+            "type": "string",
+            "pattern": "^[a-z0-9_]+$",
+            "maxLength": 256,
+            "description": "A TV's name from list_tvs. Default: the current TV."
+          }
+        },
+        "required": ["action"],
+        "additionalProperties": false
+      },
+      "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false}
+    },
+    {
+      "name": "open_app",
+      "title": "Open an app",
+      "description": "Open an app on the TV by name, e.g. netflix, youtube, plex.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "app": {"type": "string", "minLength": 1, "maxLength": 100},
+          "tv": {
+            "type": "string",
+            "pattern": "^[a-z0-9_]+$",
+            "maxLength": 256,
+            "description": "A TV's name from list_tvs. Default: the current TV."
+          }
+        },
+        "required": ["app"],
+        "additionalProperties": false
+      },
+      "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
+    },
+    {
+      "name": "press_key",
+      "title": "Press remote keys",
+      "description": "Press remote-control keys on the TV, in order.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "keys": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "UP", "DOWN", "LEFT", "RIGHT", "ENTER", "BACK", "HOME", "EXIT", "MENU", "INFO", "VOLUMEUP",
+                "VOLUMEDOWN", "MUTE", "CHANNELUP", "CHANNELDOWN", "PLAY", "PAUSE", "STOP", "FASTFORWARD", "REWIND",
+                "RED", "GREEN", "YELLOW", "BLUE", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9"
+              ]
+            },
+            "minItems": 1,
+            "maxItems": 20
+          },
+          "tv": {
+            "type": "string",
+            "pattern": "^[a-z0-9_]+$",
+            "maxLength": 256,
+            "description": "A TV's name from list_tvs. Default: the current TV."
+          }
+        },
+        "required": ["keys"],
+        "additionalProperties": false
+      },
+      "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false}
+    },
+    {
+      "name": "type_text",
+      "title": "Type text",
+      "description": "Type text into the search box open on the TV (LG and Android TV), optionally pressing Enter.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "text": {"type": "string", "minLength": 1, "maxLength": 300},
+          "enter": {"type": "boolean", "description": "Press Enter after typing. Default false."},
+          "tv": {
+            "type": "string",
+            "pattern": "^[a-z0-9_]+$",
+            "maxLength": 256,
+            "description": "A TV's name from list_tvs. Default: the current TV."
+          }
+        },
+        "required": ["text"],
+        "additionalProperties": false
+      },
+      "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false}
+    },
+    {
+      "name": "run_scene",
+      "title": "Run a scene",
+      "description": "Run one of the user's scenes (names in status). A scene can run any beam command, turning TVs off included: confirm with the user first.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "name": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$"},
+          "tv": {
+            "type": "string",
+            "pattern": "^[a-z0-9_]+$",
+            "maxLength": 256,
+            "description": "A TV's name from list_tvs. Default: the current TV."
+          }
+        },
+        "required": ["name"],
+        "additionalProperties": false
+      },
+      "annotations": {"readOnlyHint": false, "destructiveHint": true, "idempotentHint": false, "openWorldHint": false}
+    },
+    {
+      "name": "cast",
+      "title": "Cast a video",
+      "description": "Play a video file (an absolute path on this machine) or a web link on the TV. It replaces what's being cast.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096,
+            "description": "An absolute path to a video file, or an http(s) link."
+          },
+          "tv": {
+            "type": "string",
+            "pattern": "^[a-z0-9_]+$",
+            "maxLength": 256,
+            "description": "A TV's name from list_tvs. Default: the current TV."
+          }
+        },
+        "required": ["source"],
+        "additionalProperties": false
+      },
+      "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": true}
+    },
+    {
+      "name": "cast_control",
+      "title": "Control the cast",
+      "description": "Control the cast queue (there's one, whichever TV it plays on): pause, resume, next, prev, stop, or status (JSON). A queue that's playing or paused stays on its own TV, whichever TV is current; resume, next and prev move it to the current TV only when it had stopped, finished or failed.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {"action": {"type": "string", "enum": ["pause", "resume", "next", "prev", "stop", "status"]}},
+        "required": ["action"],
+        "additionalProperties": false
+      },
+      "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false}
+    },
+    {
+      "name": "youtube_search",
+      "title": "Search YouTube",
+      "description": "Search YouTube; returns a JSON list of videos (id, title, channel, duration) to play with youtube_play.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": {"type": "string", "minLength": 1, "maxLength": 120},
+          "limit": {"type": "integer", "minimum": 1, "maximum": 15, "description": "Default 10."},
+          "tv": {
+            "type": "string",
+            "pattern": "^[a-z0-9_]+$",
+            "maxLength": 256,
+            "description": "A TV's name from list_tvs. Default: the current TV."
+          }
+        },
+        "required": ["query"],
+        "additionalProperties": false
+      },
+      "annotations": {"readOnlyHint": true, "openWorldHint": true}
+    },
+    {
+      "name": "youtube_play",
+      "title": "Play a YouTube video",
+      "description": "Play a YouTube video on the TV, by its 11-character id or its link.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "video": {"type": "string", "minLength": 1, "maxLength": 300},
+          "tv": {
+            "type": "string",
+            "pattern": "^[a-z0-9_]+$",
+            "maxLength": 256,
+            "description": "A TV's name from list_tvs. Default: the current TV."
+          }
+        },
+        "required": ["video"],
+        "additionalProperties": false
+      },
+      "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": true}
+    }
+  ]
+}

@@ -46,7 +46,7 @@ var (
 	clockRe   = regexp.MustCompile(`^\p{Nd}{1,2}:\p{Nd}{2}(?::\p{Nd}{2})?$`)
 	hexCharRe = regexp.MustCompile(`[0-9a-fA-F]`)
 	entryRe   = regexp.MustCompile(`^(\S+) (\S+) (\S+) (\[\p{Nd}+\]) ?(.*)$`)
-	// What beam web answers: the paths its log lines may name (tvcommon.WEB_ROUTES)
+	// What beam web answers: the paths its log lines may name (internal/web's routes)
 	webLineRe = regexp.MustCompile(`^(?:GET|POST|HEAD|PUT|DELETE|OPTIONS|PATCH|-) (?:/api/(?:app|cast|key|link|log|` +
 		`media|power|scene|search|sleep|status|tvsearch|type|use|volume|youtube)|/manifest\.webmanifest|/icon\.svg|` +
 		`/cast|/send|/tvs|/|\(a path\)|-) \p{Nd}{3} in `)

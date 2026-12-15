@@ -8,6 +8,9 @@ import importlib.util
 import os
 import sys
 
+# The service it starts runs this without -B: no __pycache__ beside the cast it loads (in a
+# package, it would be packed in with it)
+sys.dont_write_bytecode = True
 path = os.path.realpath(sys.argv[1])
 sys.argv = sys.argv[1:]
 loader = importlib.machinery.SourceFileLoader("cast", path)

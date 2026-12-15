@@ -365,7 +365,39 @@ Removed at once, not kept as aliases (decided: Beam is early, few users depend o
   - it asks the TV for its apps itself, so there's no `beam isn't installed, so Beam can't ask the TV`;
   - with DEBUG lines on, the log has only the command's own line, as for Beam's other commands in Go: no `started` and `failed` lines of setup's or pair's own.
 
+- The MCP server (phase 8, #103, part B3): `beam mcp` runs in Go, in `internal/mcp`, and `mcp.py` is gone. It still runs `beam` as a separate program for every tool. What it says of its tools, and what it checks their arguments against, is one file, `internal/mcp/mcp.json`. It's Go's with `BEAM_NO_CORE=1` too, and reads no settings, so it starts with ones that are broken. `beam-core`'s number is 12.
+
+  On purpose, not as before:
+  - text to type goes to `beam` on stdin, where `mcp.py` put it in the command's line, which any program on the computer can read;
+  - a server that runs on while Beam is updated asks the new `beam-core` what it offers, where it passed on the old one's answer and every tool failed until the app was started again. When the update took the folder of the `beam` that started it away, as Homebrew's does, it runs the one at the path it was started by (`BEAM_STARTED_AS`); so does `beam web`;
+  - an id that has just been answered can be used again at once, where a quick app could be told it's still in use;
+  - a command that left its output open in something it started is answered for once it ends, where the tool failed at its time limit;
+  - a YouTube id with a line break after it is refused;
+  - `NaN` and `Infinity`, which aren't JSON, are a parse error;
+  - Ctrl-C ends it as a signal ends any command, where it exited 0. Stopped by a signal, it's an `INFO` line in the log, no error (so is `beam web`);
+  - a file to cast is looked for as it's written: a path with a slash after the file's name, or through a folder that isn't there and back out of it, is refused, where it was tidied first;
+  - JSON nested thousands deep is a parse error, with no id, where the tool failed;
+  - half a surrogate pair in a text is an unknown character (U+FFFD), where most tools said `internal error`;
+  - the options that the bash `beam` gave `mcp.py` (`--beam`, `--tv`, `--sonos`, never in its help) are gone: `beam -t bedroom mcp`.
+
 Each step is a PR. Main keeps working throughout, because the Python `beam` handles whatever Go doesn't do yet.
+
+- The phone remote (phase 8, #103, part B4): `beam web` runs in Go, in `internal/web`, with its two pages built into the program; `web.py` is gone. It still runs `beam` and `cast` as separate programs, from the same fixed list, and the link, the cookie, who may ask what, and the limits on a request are as they were. It's Go's with `BEAM_NO_CORE=1` too, and what it runs then gets `BEAM_NO_CORE=1`, as from `web.py` (the bash `beam` hands it over as `BEAM_WEB_NO_CORE`). `beam-core`'s number is 13.
+
+  On purpose, not as before:
+  - the link goes to `qrencode` on stdin: it's the key to the remote, and `web.py` put it in the command's line;
+  - the folder the key is kept in is made readable only by you, as the key is, when a key from before is read too;
+  - the key can't get into Beam's log, whatever an error says;
+  - a request reads the key once: one let in with the old key just as `beam web --new-token` replaced it could get the new key back in the home-screen app's link (the manifest's `start_url`), and keep the access the new key was meant to end; `web.py` read it twice;
+  - `beam web --new-token` that can't listen (another program has the port, or `--host` is wrong) leaves the key as it was, so no phone is signed out; `web.py` made the new key first;
+  - a request too broken to read gets HTTP/1.1's short answer, with no page in it; one whose first line is too long gets 431, not 414; one cut short before its headers end gets 400, not silence;
+  - a command that takes too long is asked to end, and killed three seconds later, not at once, with what it started;
+  - what runs when the server stops (TERM, HUP or Ctrl-C) is ended the same way, and the server waits for it, 5 s at most; `web.py` left it running, with no time limit;
+  - a `beam tv pipe` that stops reading keys (its 64 KiB fill up) holds up nothing: a line that waits 2 s for it fails, the pipe is closed, and the key goes as a command; meanwhile the status and the rest are answered, and TERM or Ctrl-C ends the server at once. `web.py` froze until a second Ctrl-C;
+  - keys and text go to the TV pinned with `beam -t`, by its full name: `beam -t bed web` no longer takes the bedroom for another TV when the extension names it;
+  - `beam web --help` and wrong options need no settings; a port that can't be one (70000, `BEAM_WEB_PORT=x`) says so, where it ended in a traceback, and so does 0;
+  - options are written out whole (`--port`, not `--po`), and the ones that the bash `beam` gave `web.py` (`--tv`, `--sonos`, never in its help) are gone: `beam -t bedroom web`;
+  - requests that `web.py` took otherwise, all of them refused now or harmless: a sign-in link whose key can't be read (`/?t=KEY;x`, `/?t=%zz`) counts as none, so a phone with the cookie gets the page, where `web.py` said the link was out of date; no `Host`, two, or one that's malformed, and two different `Content-Length`s, are 400, where `web.py` answered or took one; a negative, huge or non-numeric `Content-Length` is 400, not 413; a chunked body is read, to the same 8192 bytes, where `web.py` ignored it; JSON with a BOM, in UTF-16 or with `NaN` is bad JSON; half a surrogate pair in text is typed as U+FFFD, where `web.py` dropped the connection; a video id with a line break after it is refused, and so is `start` for a host that only looks like YouTube's to Unicode (`é.youtube.com`).
 
 ## The caster in Go
 

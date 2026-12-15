@@ -497,6 +497,9 @@ func TestScript_CtrlCInALoop(t *testing.T) {
 					b, _ := os.ReadFile(h.Path("started"))
 					return len(b) >= 2*n || p.hasEnded()
 				})
+				// The shell running the loop goes on after a Ctrl-C only if it's waiting for the
+				// command by then: a moment after the command has started, it is
+				time.Sleep(150 * time.Millisecond)
 				if !p.hasEnded() {
 					p.signalGroup(syscall.SIGINT)
 				}
