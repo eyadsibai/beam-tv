@@ -5,6 +5,8 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/hex"
 	"errors"
 	"io"
@@ -36,6 +38,7 @@ type Page struct {
 	home   netip.Addr // its address at home; none (not valid) when it's on the web
 	missed bool       // it didn't answer, so there's no telling
 	public bool       // it was at home, but by a name that anyone could have (visit)
+	theirs bool       // the user gave Beam this address (theUsersOwn): a library's
 }
 
 // visitDial is how visit connects (a var for the tests, which see that none reaches the network).
@@ -49,9 +52,11 @@ var proxyOf = http.ProxyFromEnvironment
 // its server for something, so no answer of the server's has a part in it, and a name that only
 // later becomes a home address isn't let in. Nor is a name that anyone could have: its owner says
 // where it leads, and may say a home address. It's at home only as an address, a name that only a
-// home network has (nas.local, nas), or one the user gave Beam (theUsersOwn).
+// home network has (nas.local, nas), one the user gave Beam (theUsersOwn), or, over HTTPS, a
+// name whose certificate the server there shows: whoever points a name at a home address can't
+// have a device there show one.
 func visit(ctx context.Context, link string) *Page {
-	p := &Page{URL: link}
+	p := &Page{URL: link, theirs: ctx.Value(usersOwn{}) != nil}
 	req, err := http.NewRequest(http.MethodGet, link, nil)
 	if err != nil {
 		return p
@@ -70,11 +75,11 @@ func visit(ctx context.Context, link string) *Page {
 		p.missed = true
 		return p
 	}
-	c.Close()
+	defer c.Close()
 	to, err := netip.ParseAddrPort(c.RemoteAddr().String())
 	switch {
 	case err != nil || !atHome(to.Addr()):
-	case looksAtHome(u.Hostname()) || ctx.Value(usersOwn{}) != nil:
+	case looksAtHome(u.Hostname()) || p.theirs || u.Scheme == "https" && showsCertificate(ctx, c, u.Hostname()):
 		// this one alone: the rest of what a name is answered with may be anybody's. Its zone
 		// stays: the same number on another network may be another device
 		p.home = to.Addr().Unmap()
@@ -92,27 +97,51 @@ func theUsersOwn(ctx context.Context) context.Context {
 	return context.WithValue(ctx, usersOwn{}, true)
 }
 
-// lookupIP asks the DNS, whichever resolver is Go's by then (the tests' own).
-func lookupIP(ctx context.Context, network, host string) ([]netip.Addr, error) {
+// visitRoots are the certificate authorities a server at home is checked by (the system's when
+// nil; a var for the tests).
+var visitRoots *x509.CertPool
+
+// showsCertificate says whether the server at the other end of c has a valid certificate for name.
+func showsCertificate(ctx context.Context, c net.Conn, name string) bool {
+	name, ok := netdial.ASCII(name)
+	if !ok {
+		return false
+	}
+	t := tls.Client(c, &tls.Config{ServerName: strings.TrimRight(name, "."), RootCAs: visitRoots, MinVersion: tls.VersionTLS12})
+	return t.HandshakeContext(ctx) == nil
+}
+
+// lookupIP asks the DNS, whichever resolver is Go's by then (the tests' own; a var for them too).
+var lookupIP = func(ctx context.Context, network, host string) ([]netip.Addr, error) {
 	return net.DefaultResolver.LookupNetIP(ctx, network, host)
 }
 
+// lookupWait is how long a look-up has
+const lookupWait = 5 * time.Second
+
 // leadsHome says whether a name a proxy is asked for has an address at home: the proxy may well
-// connect there. One that the DNS doesn't answer is the proxy's to find, and an address that a VPN
-// or proxy app made up is the app's own (it's the proxy). All the answers count, as the proxy may
-// take any.
-func leadsHome(ctx context.Context, name string, port int) (to netip.AddrPort, home bool) {
-	ips, err := lookupIP(ctx, "ip", name)
-	if err != nil {
-		return to, false
+// connect there. A name the DNS says there's no such name for is the proxy's to find, and an
+// address that a VPN or proxy app made up is the app's own (it's the proxy). All the answers
+// count, as the proxy may take any. When the DNS fails to answer, there's no telling: err.
+func leadsHome(ctx context.Context, name string, port int) (to netip.AddrPort, home bool, err error) {
+	ctx, stop := context.WithTimeout(ctx, lookupWait)
+	defer stop()
+	ips, err := lookupIP(ctx, "ip", strings.ToLower(strings.TrimRight(name, ".")))
+	if dnsErr := (*net.DNSError)(nil); errors.As(err, &dnsErr) && dnsErr.IsNotFound {
+		return to, false, nil
+	} else if err != nil {
+		return to, false, err
 	}
 	for _, ip := range ips {
 		if ip = plain(ip); atHome(ip) && !isMadeUp(ip) {
-			return netip.AddrPortFrom(ip, uint16(port)), true
+			return netip.AddrPortFrom(ip, uint16(port)), true, nil
 		}
 	}
-	return to, false
+	return to, false, nil
 }
+
+// usersOwn says whether the user gave Beam the page's address.
+func (p *Page) usersOwn() bool { return p != nil && p.theirs }
 
 // owns says whether an address is on the page's own host.
 func (p *Page) owns(to *url.URL) bool {
@@ -338,9 +367,14 @@ func (p *Page) whyKept(asked *url.URL, to netip.AddrPort) *Error {
 		return &Error{"the link's server, " + ip.String() + ", didn't answer when Beam first tried it, so Beam couldn't tell that it's the link's own; try again",
 			"the link's server didn't answer at first"}
 	case p != nil && p.public && p.owns(asked):
-		return &Error{"the link's server, " + asked.Hostname() + ", is at " + ip.String() + " on the home network, but by a name that anyone could have, " +
-			"which its owner may point anywhere. If it's your own server, give its link with its address in numbers, or its .local name",
-			"the link's server is at home by a name that anyone could have"}
+		said := "the link's server, " + asked.Hostname() + ", is at " + ip.String() + " on the home network, but by a name that anyone could have, " +
+			"which its owner may point anywhere"
+		if u, err := url.Parse(p.URL); err == nil && u.Scheme == "https" {
+			said += ", and its certificate isn't for that name. If it's your own server, give its link with its address in numbers, or its .local name"
+		} else {
+			said += ". If it's your own server, give its link with its address in numbers or its .local name, or its https:// link if it has a certificate for that name"
+		}
+		return &Error{said, "the link's server is at home by a name that anyone could have"}
 	case p != nil && plain(p.home) == ip: // (for the words: guard told the zones apart)
 		if u, err := url.Parse(p.URL); err == nil && portOf(u) != strconv.Itoa(int(to.Port())) {
 			return &Error{"the link's video leads to port " + strconv.Itoa(int(to.Port())) + " of " + ip.String() + ". For a link to a server at home " +

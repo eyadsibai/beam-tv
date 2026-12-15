@@ -751,6 +751,153 @@ func TestANameThatLeadsHomeThroughAProxy(t *testing.T) {
 	}
 }
 
+// Through a proxy, the link's own host is judged too: by a name that anyone could have, it may
+// lead home only because its owner says so (as for a link without a proxy, visit). By a name that
+// only a home network has, or the user's own (a library's), it plays; and over HTTPS, where the
+// name's certificate says who's there.
+func TestALinksOwnNameThroughAProxy(t *testing.T) {
+	d := named(t)
+	var mu sync.Mutex
+	var asked []string
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		asked = append(asked, r.Method+" "+r.Host)
+		mu.Unlock()
+		if r.Method == http.MethodConnect {
+			w.WriteHeader(502) // no tunnel: what matters is that it was asked
+			return
+		}
+		switch r.URL.Path {
+		case "/v.m3u8":
+			w.Header().Set("Content-Type", hls)
+			io.WriteString(w, "#EXTM3U\n1.ts\n")
+		case "/redir":
+			http.Redirect(w, r, "http://"+r.Host+"/v.mp4", 302)
+		default:
+			io.WriteString(w, "by proxy")
+		}
+	}))
+	defer proxy.Close()
+	was := proxyOf
+	proxyOf = func(*http.Request) (*url.URL, error) { return url.Parse(proxy.URL) }
+	defer func() { proxyOf = was }()
+	for _, name := range []string{"sneaky.example", "nas.lan", "lib.example", "films.example"} {
+		d.set(name, "192.168.1.7")
+	}
+	for _, c := range []struct {
+		page, media string
+		own         bool
+		want        []string
+		proxied     bool
+	}{
+		{"http://sneaky.example/w", "http://sneaky.example/v.mp4", false, []string{"403"}, false},
+		{"http://SNEAKY.example./w", "http://SNEAKY.example./v.mp4", false, []string{"403"}, false},
+		{"http://sneaky.example/w", "http://sneaky.example/v.m3u8", false, []string{"403"}, false},
+		{"http://sneaky.example/w", "http://sneaky.example/redir", false, []string{"403"}, false},
+		{"http://nas.lan/w", "http://nas.lan/v.m3u8", false, []string{"by proxy"}, true},
+		{"http://lib.example/w", "http://lib.example/v.mp4", true, []string{"by proxy"}, true},
+		{"https://films.example/w", "https://films.example/v.mp4", false, []string{"502"}, true},
+	} {
+		mu.Lock()
+		asked = nil
+		mu.Unlock()
+		ctx := context.Background()
+		if c.own {
+			ctx = theUsersOwn(ctx)
+		}
+		s, get, _ := relayServer(t, visit(ctx, c.page), Media{URL: c.media})
+		got := follow(get, s.relays[0].address("v", mediaExt(c.media)))
+		mu.Lock()
+		proxied := len(asked) > 0
+		mu.Unlock()
+		if len(got) > 0 && c.want[0] == "502" && got[0] != "403" {
+			got = []string{"502"} // whatever the failed tunnel made of it
+		}
+		if !slices.Equal(got, c.want) || proxied != c.proxied {
+			t.Errorf("%s: %q, proxied %v (%q)", c.media, got, proxied, asked)
+		}
+	}
+}
+
+// What the DNS says when a name a proxy is asked for is looked up: a name it has no such name for
+// is the proxy's to find; one it fails to answer isn't fetched, as it may lead home.
+func TestANameTheDNSFailsThroughAProxy(t *testing.T) {
+	was, wasLookup := proxyOf, lookupIP
+	proxyOf = func(*http.Request) (*url.URL, error) { return url.Parse("http://127.0.0.1:9") }
+	defer func() { proxyOf, lookupIP = was, wasLookup }()
+	for _, c := range []struct {
+		err  error
+		home bool
+		bad  bool
+	}{
+		{&net.DNSError{Err: "no such host", Name: "x.example", IsNotFound: true}, false, false},
+		{&net.DNSError{Err: "server misbehaving", Name: "x.example", IsTemporary: true}, false, true},
+		{&net.DNSError{Err: "i/o timeout", Name: "x.example", IsTimeout: true}, false, true},
+		{context.Canceled, false, true},
+	} {
+		lookupIP = func(context.Context, string, string) ([]netip.Addr, error) { return nil, c.err }
+		_, home, err := leadsHome(context.Background(), "x.example", 80)
+		if home != c.home || (err != nil) != c.bad {
+			t.Errorf("%v: home %v, err %v", c.err, home, err)
+		}
+	}
+	// It doesn't wait on the DNS for long
+	lookupIP = func(ctx context.Context, _, _ string) ([]netip.Addr, error) { <-ctx.Done(); return nil, ctx.Err() }
+	start := time.Now()
+	if _, _, err := leadsHome(context.Background(), "x.example", 80); err == nil || time.Since(start) > lookupWait+2*time.Second {
+		t.Error(err, time.Since(start))
+	}
+}
+
+// An HTTPS link by a public name at home (split DNS: films.mydomain.com, with its certificate,
+// behind Caddy) is at home when the address visit connected to shows a certificate for that
+// name: whoever points a name at a home address can't have a device there show one.
+func TestAPublicNameAtHomeOverHTTPS(t *testing.T) {
+	d := named(t)
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, "film") }))
+	defer srv.Close()
+	_, port, _ := net.SplitHostPort(srv.Listener.Addr().String())
+	trusted := x509.NewCertPool()
+	trusted.AddCert(srv.Certificate()) // it's for example.com (and 127.0.0.1)
+	wasRoots, wasClient := visitRoots, relayClient
+	defer func() { visitRoots, relayClient = wasRoots, wasClient }()
+	tr := wasClient.Transport.(*http.Transport).Clone()
+	tr.TLSClientConfig = &tls.Config{RootCAs: trusted}
+	relayClient = &http.Client{Transport: tr, CheckRedirect: wasClient.CheckRedirect}
+	d.set("example.com", "127.0.0.1")
+	d.set("films.example", "127.0.0.1")
+	for _, c := range []struct {
+		link  string
+		roots *x509.CertPool
+		home  bool
+		says  string
+	}{
+		{"https://example.com:" + port + "/w", trusted, true, ""},
+		{"https://films.example:" + port + "/w", trusted, false, "its certificate isn't for that name"},          // another name's
+		{"https://example.com:" + port + "/w", x509.NewCertPool(), false, "its certificate isn't for that name"}, // nobody's
+		{"http://example.com:" + port + "/w", trusted, false, "or its https:// link"},
+	} {
+		visitRoots = c.roots
+		page := visit(context.Background(), c.link)
+		if page.home.IsValid() != c.home {
+			t.Errorf("%s: at home %v", c.link, page.home)
+			continue
+		}
+		u, _ := url.Parse(c.link)
+		s, get, _ := relayServer(t, page, Media{URL: u.Scheme + "://" + u.Host + "/v"})
+		got := follow(get, s.relays[0].address("v", "v"))
+		if c.home {
+			if !slices.Equal(got, []string{"film"}) {
+				t.Errorf("%s: %q, %v", c.link, got, s.Refused())
+			}
+			continue
+		}
+		if why := s.Refused(); !slices.Equal(got, []string{"403"}) || why == nil || !strings.Contains(why.Message, c.says) {
+			t.Errorf("%s: %q, %v", c.link, got, why)
+		}
+	}
+}
+
 // The user's own proxy, from the environment, which Go reads once: so in a process of its own.
 func TestAProxyFromTheEnvironment(t *testing.T) {
 	if os.Getenv("BEAM_TEST_PROXIED") != "" {
@@ -798,6 +945,7 @@ func TestNotTheDevelopersProxy(t *testing.T) {
 }
 
 func proxied(t *testing.T) {
+	named(t) // a DNS that knows none of the names: the proxy finds them
 	page := visit(context.Background(), "http://media.example/w")
 	s, get, _ := relayServer(t, page, Media{URL: "http://media.example/v.m3u8"})
 	if got := follow(get, s.relays[0].address("v", "v.m3u8")); !slices.Equal(got, []string{"by proxy", "403", "403", "403", "403", "by proxy", "403", "by proxy"}) || s.Refused() == nil {

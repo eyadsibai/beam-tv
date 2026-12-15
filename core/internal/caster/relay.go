@@ -340,9 +340,16 @@ func (r *relay) fetch(ctx context.Context, method, address string, own bool, byt
 			if !own && looksAtHome(u.Hostname()) {
 				return nil, r.refuse(errLeadsHome("an address"))
 			}
+			// The link's own host too, by a name anyone could have: but not one the user gave, or
+			// over HTTPS, where its certificate says who's there
 			name, ok := netdial.ASCII(u.Hostname())
-			if port, _ := strconv.Atoi(portOf(u)); ok && !own {
-				if to, home := leadsHome(ctx, name, port); home {
+			mine := own && (looksAtHome(u.Hostname()) || r.page.usersOwn() || u.Scheme == "https")
+			if port, _ := strconv.Atoi(portOf(u)); ok && !mine {
+				to, home, err := leadsHome(ctx, name, port)
+				if err != nil {
+					return nil, errBadUpstream
+				}
+				if home {
 					return nil, r.refuse(r.page.whyKept(u, to))
 				}
 			}
