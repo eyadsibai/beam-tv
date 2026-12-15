@@ -19,8 +19,9 @@ import (
 //     took it, and then failed every request that listed the app, hanging up.
 //   - A request package http refuses gets its 400 before the simulator sees it: an HTTP/1.1 one
 //     with no Host, a path with a % that isn't an escape (/keypress/Lit_%zz), or a Content-Length
-//     that isn't a number. A chunked body is read; the Python
-//     one read only what Content-Length said.
+//     that isn't a number. A chunked body is skipped: only a Content-Length that's a number above
+//     0 is read, as the Python one did, and package http reads past the chunks, so the connection
+//     stays in step (the Python one read them as what came next on it).
 //   - A request with no HTTP version (HTTP/0.9's GET /path) gets a 400; the Python one answered it,
 //     and took a request line cut short by a hang-up as one.
 //   - An address past this machine is refused, but for tv-emulator's 192.0.2.0/24 with Join.
