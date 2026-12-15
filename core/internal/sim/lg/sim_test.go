@@ -543,3 +543,39 @@ func TestDIAL_OffMeanwhile(t *testing.T) {
 		t.Errorf("answered %q, %v; want a reset", b, err)
 	}
 }
+
+// /_sim/state is one moment's: what a /_sim/set changes together is never half there.
+func TestStateJSON_OneMoment(t *testing.T) {
+	simtest.Turn(t)
+	s := tvOn(t)
+	stop := make(chan struct{})
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for i := 0; ; i++ {
+			select {
+			case <-stop:
+				return
+			default:
+			}
+			if i%2 == 0 {
+				s.Set(map[string]any{"volume": 20, "errors": map[string]any{"ssap://audio/getVolume": "401 no"}})
+			} else {
+				s.Set(map[string]any{"volume": 12, "errors": map[string]any{}})
+			}
+		}
+	}()
+	defer func() { close(stop); <-done }()
+	for range 3000 {
+		var got struct {
+			Volume int               `json:"volume"`
+			Errors map[string]string `json:"errors"`
+		}
+		if err := json.Unmarshal([]byte(simkit.JSON(s.stateJSON())), &got); err != nil {
+			t.Fatal(err)
+		}
+		if (got.Volume == 20) != (len(got.Errors) == 1) {
+			t.Fatalf("volume %d with errors %v: two moments", got.Volume, got.Errors)
+		}
+	}
+}

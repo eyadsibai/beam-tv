@@ -405,6 +405,11 @@ func (s *Sim) Close() error {
 func (s *Sim) State() State {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.state()
+}
+
+// state is State, with s.mu held.
+func (s *Sim) state() State {
 	st := s.st
 	st.Paired = len(s.keys)
 	st.Keys, st.Pointer, st.Toasts = slices.Clone(st.Keys), slices.Clone(st.Pointer), slices.Clone(st.Toasts)
@@ -427,14 +432,15 @@ func (s *Sim) State() State {
 	return st
 }
 
-// stateJSON is State with null for what there's none of, and the errors in their order.
+// stateJSON is State with null for what there's none of, and the errors in their order: all
+// of one moment.
 func (s *Sim) stateJSON() any {
-	st := s.State()
-	v, _ := py.Load([]byte(simkit.JSON(st)))
-	o := py.AsObject(v)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	o.Set("errors", s.more.errors)
+	st := s.state()
+	v, _ := py.Load([]byte(simkit.JSON(st)))
+	o := py.AsObject(v)
+	o.Set("errors", s.more.errors) // replaced whole by a set, never changed in place
 	if !s.searched {
 		o.Set("youtube_search", nil)
 	}
