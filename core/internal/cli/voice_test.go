@@ -450,7 +450,7 @@ func TestParseToolChromecast(t *testing.T) {
 		}
 	}
 	for o, want := range map[op]bool{opStatus: true, opVol: true, opKey: true, opYoutube: true, opDevmode: false,
-		opYoutubeSearch: false} {
+		opYoutubeSearch: true} {
 		if inGo("chromecast", o) != want {
 			t.Errorf("inGo(chromecast, %v) = %v", o, !want)
 		}
@@ -912,21 +912,38 @@ func TestPairWithAnAddress(t *testing.T) {
 	}
 }
 
-// What isn't the HDMI-CEC tool's own command stays with the bash beam, though its first
-// word is one the TV can't do: beam youtube search (played on the computer), beam launch
-// (no beam command), beam apps (the favourites).
+// What isn't the HDMI-CEC tool's own command isn't refused as one, though its first word is
+// one the TV can't do: beam youtube search (listed on the computer; on the TV's screen, an LG
+// TV's alone) and beam apps (the favourites) are beam's own, and beam launch (no beam command)
+// goes to the bash beam.
 func TestCECNotTheToolsCommands(t *testing.T) {
 	sandbox(t, "BEAM_TV=desk\nBEAM_TV_desk=\"cec auto\"\n")
 	script := filepath.Join(t.TempDir(), "beam")
 	if err := os.WriteFile(script, []byte("#!/bin/sh\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	for _, args := range [][]string{{"youtube", "search", "x"}, {"launch", "x"}, {"apps"}, {"desk", "apps", "--json"}} {
+	got := handedOver(t)
+	b := &beam{argv: []string{"launch", "x"}, script: script, stdout: &bytes.Buffer{}, stderr: &bytes.Buffer{}}
+	if code := b.run(context.Background(), b.argv); code != 127 || len(*got) != 2 {
+		t.Errorf("launch: exit %d, handed over %q", code, *got)
+	}
+	for _, c := range []struct {
+		args      []string
+		code      int
+		out, errs string
+	}{
+		{[]string{"youtube", "search", "--on-tv", "x"}, 2, "", "beam: YouTube search on the TV isn't supported for cec TVs " +
+			"(LG only); without --on-tv it lists the results here\n"},
+		{[]string{"desk", "apps"}, 0, "favourites (BEAM_APPS) on desk (cec)\n" +
+			"  --  Netflix          HDMI-CEC can't open apps\n  --  YouTube          HDMI-CEC can't open apps\n" +
+			"  --  Prime Video      HDMI-CEC can't open apps\n  --  Plex             HDMI-CEC can't open apps\n", ""},
+	} {
 		got := handedOver(t)
 		var out, errOut bytes.Buffer
-		b := &beam{argv: args, script: script, stdout: &out, stderr: &errOut}
-		if code := b.run(context.Background(), args); code != 127 || len(*got) != 2 {
-			t.Errorf("%q: exit %d, handed over %q, said %q %q", args, code, *got, out.String(), errOut.String())
+		b := &beam{argv: c.args, script: script, stdout: &out, stderr: &errOut}
+		if code := b.run(context.Background(), c.args); code != c.code || len(*got) != 0 || out.String() != c.out ||
+			errOut.String() != c.errs {
+			t.Errorf("%q: exit %d, handed over %q, said %q %q", c.args, code, *got, out.String(), errOut.String())
 		}
 	}
 }

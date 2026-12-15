@@ -14,18 +14,21 @@ import (
 
 // beam's own commands that read or change its settings and its log, not a TV: tvs, speakers,
 // use, link and forget here, discover in discover.go, log and logs in logs.go, library in
-// library.go. They print what the bash beam and tvcommon.py printed, and leave the same files,
+// library.go; and the lists the remotes ask for, apps (the favourites) in favourites.go and
+// videos in videos.go. They print what the bash beam and tvcommon.py printed, and leave the same files,
 // but for what docs/go-redesign.md lists ("The settings and the log"); tests/contract/test_beam_settings.py and test_beam_logs.py
 // hold both to it. Their log lines are beam's, as they always were.
 
 // ownCommands are the commands own does.
 var ownCommands = map[string]bool{"tvs": true, "speakers": true, "use": true, "link": true, "forget": true,
-	"discover": true, "setup": true, "firewall": true, "wait-tv": true, "log": true, "logs": true, "library": true}
+	"discover": true, "setup": true, "firewall": true, "wait-tv": true, "log": true, "logs": true, "library": true,
+	"videos": true}
 
-// isOwn says whether the words are one of ownCommands, or set or cancel a sleep timer.
+// isOwn says whether the words are one of ownCommands, or set or cancel a sleep timer, or are
+// beam apps but --all (the TV's own list, apps.go).
 func isOwn(words []string) bool {
 	_, sleep := sleepArgs(words)
-	return sleep || len(words) > 0 && ownCommands[words[0]]
+	return sleep || isFavourites(words) || len(words) > 0 && ownCommands[words[0]]
 }
 
 // own does one of isOwn's commands; done is false when the words are another command's.
@@ -163,7 +166,7 @@ func (b *beam) settingsCommand(cmd string, args []string) error {
 	os.Setenv("BEAM_TV", name)
 	os.Setenv("BEAM_TV_KIND", tv.Value("kind"))
 	switch cmd {
-	case "setup", "firewall", "wait-tv", "sleep": // their programs and drivers get the settings, as from the bash beam
+	case "setup", "firewall", "wait-tv", "sleep", "apps", "videos": // their programs and drivers get the settings, as from the bash beam
 		if plain, err := config.Source(); err == nil && plain { // else ReadAsBash has
 			if err := b.export(tv); err != nil {
 				return err
@@ -206,6 +209,10 @@ func (b *beam) settingsCommand(cmd string, args []string) error {
 		return exit(b.firewall(context.Background(), name, action))
 	case "sleep":
 		return exit(b.sleepOf(context.Background(), tv, args))
+	case "apps":
+		return exit(b.favourites(context.Background(), tv, args))
+	case "videos":
+		return exit(b.videos())
 	case "wait-tv":
 		return exit(b.waitTV(context.Background(), name, args))
 	case "discover":

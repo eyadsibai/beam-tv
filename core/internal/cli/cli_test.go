@@ -136,7 +136,7 @@ func TestParse(t *testing.T) {
 		{[]string{"notify", "hi"}, opNotify, []string{"hi"}},
 		{[]string{"tv", "app", "netflix"}, opApp, []string{"netflix"}},
 		{[]string{"tv", "input"}, opInput, []string{}},
-		{[]string{"apps"}, opNone, nil}, // the favourites (tvapps.py), not the TV's list
+		{[]string{"apps"}, opNone, nil}, // the favourites (an own command: favourites.go), not the TV's list
 		{[]string{"apps", "--json"}, opNone, nil},
 		{[]string{"apps", "--refresh"}, opNone, nil},
 		{[]string{"apps", "--all"}, opAppsAll, []string{"--all"}},
@@ -240,7 +240,6 @@ func TestDeclinedHandsTheRunBack(t *testing.T) {
 		args []string
 		env  map[string]string
 	}{
-		{[]string{"apps"}, nil},
 		{[]string{"-t", "box", "vol"}, nil},
 		{[]string{"box", "vol", "3"}, nil},
 		{[]string{"vol"}, map[string]string{"BEAM_TV": "box"}},
@@ -256,7 +255,6 @@ func TestDeclinedHandsTheRunBack(t *testing.T) {
 		{[]string{"key", "up"}, map[string]string{"BEAM_TV": "box"}},
 		{[]string{"tv", "notify", "x"}, nil},
 		{[]string{"box", "apps", "--all"}, nil},
-		{[]string{"apps", "--json"}, nil},
 		{[]string{"box", "open", "https://example.com"}, nil}, // another kind of TV
 		{[]string{"-t", "box", "type", "hi"}, nil},
 		{[]string{"shot"}, map[string]string{"BEAM_TV": "box"}},
@@ -264,9 +262,7 @@ func TestDeclinedHandsTheRunBack(t *testing.T) {
 		{[]string{"box", "pair"}, nil},
 		{[]string{"box", "devmode", "renew"}, nil},
 		{[]string{"tv", "play"}, nil},
-		{[]string{"box", "youtube", "x"}, nil}, // another kind of TV
-		{[]string{"box", "youtube", "search", "--on-tv", "x"}, nil},
-		{[]string{"-t", "box", "youtube", "search", "x"}, nil},
+		{[]string{"box", "youtube", "x"}, nil},                        // another kind of TV
 		{[]string{"youtube"}, map[string]string{"BEAM_TV": "living"}}, // the scene called youtube
 		{[]string{"tv", "youtube", "x"}, nil},
 		{[]string{"-t", "living"}, nil}, // options alone: no command words at all
@@ -274,7 +270,6 @@ func TestDeclinedHandsTheRunBack(t *testing.T) {
 		// what only the bash beam does for a Samsung TV
 		{[]string{"-t", "sam", "tv", "find"}, nil},
 		{[]string{"sam", "devmode"}, nil},
-		{[]string{"-t", "sam", "youtube", "search", "--on-tv", "x"}, nil},
 	} {
 		got := handedOver(t)
 		for k, v := range c.env {

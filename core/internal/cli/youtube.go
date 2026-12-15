@@ -60,12 +60,48 @@ func (c *command) youtube(ctx context.Context, args []string) int {
 
 const searchUsage = "usage: beam youtube search [--on-tv] <query> | --stdin"
 
-// youtubeSearch is beam youtube search [--on-tv] <query> | --stdin: the results listed
-// here, one JSON line per video (no TV needed), or with --on-tv on the TV's own screen.
-// It reads its arguments as the bash beam did, then the search as what the bash beam
-// handed on did (tvcommon, or lgtv with --on-tv), so each says what it said.
+// youtubeSearch is beam youtube search --on-tv <query> | --stdin on an LG TV: the results on
+// the TV's own screen. (Listed here, and for every other kind, it's searchAnywhere's.) It reads
+// its arguments as the bash beam did, then the search as lgtv did, so each says what it said.
 func (c *command) youtubeSearch(ctx context.Context, args []string) int {
-	onTV, fromStdin := false, false
+	q, onTV, ok := c.searchArgs(args)
+	if !ok {
+		return 1
+	}
+	if !onTV {
+		return c.searchHere(strings.NewReader(q + "\n"))
+	}
+	// The bash beam handed q on on stdin (<<<"$q"), whose first line was read
+	query, err := py.StdinLine(strings.NewReader(q+"\n"), false)
+	if err != nil {
+		return c.usage(err.Error())
+	}
+	if youtube.IsLink(query) { // the TV's YouTube app would search for the words of the link
+		return c.say(youtube.ErrLink)
+	}
+	return c.searchOnTV(ctx, query)
+}
+
+// searchAnywhere is beam youtube search for any TV, or none, but --on-tv on an LG TV
+// (youtubeSearch's): the results listed here, or that another kind's screen can't show them.
+func (b *beam) searchAnywhere(args []string, kind string) int {
+	q, onTV, ok := b.searchArgs(args)
+	if !ok {
+		return 1
+	}
+	if onTV {
+		fmt.Fprintf(b.stderr, "beam: YouTube search on the TV isn't supported for %s TVs (LG only); "+
+			"without --on-tv it lists the results here\n", kind)
+		return 2
+	}
+	return b.searchHere(strings.NewReader(q + "\n"))
+}
+
+// searchArgs reads beam youtube search's arguments as the bash beam did: the search (from
+// stdin with --stdin), and whether it's for the TV's screen. ok is false once it has said the
+// usage.
+func (b *beam) searchArgs(args []string) (q string, onTV, ok bool) {
+	fromStdin := false
 	var words []string
 	for _, a := range args {
 		switch a {
@@ -77,39 +113,38 @@ func (c *command) youtubeSearch(ctx context.Context, args []string) int {
 			words = append(words, a)
 		}
 	}
-	q := strings.Join(words, " ")
+	q = strings.Join(words, " ")
 	if fromStdin {
 		if len(words) > 0 {
-			return c.bashDie(searchUsage)
+			b.bashDie(searchUsage)
+			return "", false, false
 		}
 		q = bashReadLine(os.Stdin)
 	}
 	if strings.TrimFunc(q, bashSpace()) == "" {
-		return c.bashDie(searchUsage)
+		b.bashDie(searchUsage)
+		return "", false, false
 	}
-	// The bash beam handed q on on stdin (<<<"$q"), whose first line was read
-	query, err := py.StdinLine(strings.NewReader(q+"\n"), false)
-	if !onTV {
-		if err != nil { // tvcommon: a ValueError, exit 2
-			fmt.Fprintf(c.stderr, "beam: %v\n", err)
+	return q, onTV, true
+}
+
+// searchHere lists the results of the search on in's first line here, one JSON line a video
+// (no TV needed): what tvcommon's ytsearch --stdin did, and beam-core beam --youtube-search
+// does for the bash beam.
+func (b *beam) searchHere(in io.Reader) int {
+	query, err := py.StdinLine(in, false)
+	if err != nil { // tvcommon: a ValueError, exit 2
+		fmt.Fprintf(b.stderr, "beam: %v\n", err)
+		return 2
+	}
+	if err := youtube.Search(query, 15, b.stdout); err != nil {
+		fmt.Fprintf(b.stderr, "beam: %v\n", err)
+		if errors.Is(err, youtube.ErrNotJSON) { // tvcommon: a ValueError, exit 2
 			return 2
 		}
-		if err := youtube.Search(query, 15, c.stdout); err != nil {
-			fmt.Fprintf(c.stderr, "beam: %v\n", err)
-			if errors.Is(err, youtube.ErrNotJSON) { // tvcommon: a ValueError, exit 2
-				return 2
-			}
-			return 1
-		}
-		return 0
+		return 1
 	}
-	if err != nil {
-		return c.usage(err.Error())
-	}
-	if youtube.IsLink(query) { // the TV's YouTube app would search for the words of the link
-		return c.say(youtube.ErrLink)
-	}
-	return c.searchOnTV(ctx, query)
+	return 0
 }
 
 // searchOnTV shows a search's results on the TV, waking it first if it's off. Ctrl-C
@@ -191,8 +226,8 @@ func (c *command) searchOn(ctx context.Context, catching *catching, s device.Ses
 }
 
 // bashDie is the bash beam's die: "beam: msg", exit 1.
-func (c *command) bashDie(msg string) int {
-	fmt.Fprintf(c.stderr, "beam: %s\n", msg)
+func (b *beam) bashDie(msg string) int {
+	fmt.Fprintf(b.stderr, "beam: %s\n", msg)
 	return 1
 }
 
