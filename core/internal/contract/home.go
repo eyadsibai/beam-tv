@@ -24,7 +24,7 @@ var tools = []string{"awk", "bash", "cat", "chmod", "cmp", "column", "comm", "cp
 	"sleep", "sort", "stat", "tail", "timeout", "touch", "tr", "uname", "uniq", "wc"}
 
 // gone are Beam's tools that beam-core replaced: a test in which anything runs one fails.
-var gone = []string{"cectv", "lgtv", "samsungtv"}
+var gone = []string{"androidtv", "cectv", "lgtv", "samsungtv"}
 
 // Home is a scratch home with beam installed in it, for one test. Nothing of yours is in
 // it, and nothing but plain tools and the test's stand-ins is on its PATH.
