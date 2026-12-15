@@ -29,7 +29,6 @@ package androidtv
 //	screen.png    what `exec-out screencap -p` sends
 
 import (
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -37,6 +36,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf16"
+	"unicode/utf8"
 )
 
 func adb(args []string) int {
@@ -48,8 +49,7 @@ func adb(args []string) int {
 			f.Close()
 		}
 	}
-	logged, _ := json.Marshal(append([]string{}, args...))
-	appendTo("log", string(logged))
+	appendTo("log", pyJSON(args))
 	mdns, ok := os.LookupEnv("ADB_MDNS")
 	if !ok {
 		mdns = "-"
@@ -170,6 +170,55 @@ func adbShell(args []string, state string, read func(string, string) string, wri
 		}
 	}
 	return 0
+}
+
+// pyJSON is a list of strings as Python's json.dumps writes it: ", " between items, and
+// what isn't printable ASCII as \\uXXXX (a byte that isn't UTF-8 as the surrogate
+// Python's argv has for it).
+func pyJSON(list []string) string {
+	var b strings.Builder
+	b.WriteByte('[')
+	for i, s := range list {
+		if i > 0 {
+			b.WriteString(", ")
+		}
+		b.WriteByte('"')
+		for len(s) > 0 {
+			r, size := utf8.DecodeRuneInString(s)
+			if r == utf8.RuneError && size == 1 {
+				r = 0xdc00 + rune(s[0]) // surrogateescape
+			}
+			s = s[size:]
+			switch {
+			case r == '"' || r == '\\':
+				b.WriteByte('\\')
+				b.WriteRune(r)
+			case r == '\n':
+				b.WriteString(`\n`)
+			case r == '\r':
+				b.WriteString(`\r`)
+			case r == '\t':
+				b.WriteString(`\t`)
+			case r == '\b':
+				b.WriteString(`\b`)
+			case r == '\f':
+				b.WriteString(`\f`)
+			case r < 0x20 || r > 0x7e:
+				units := []uint16{uint16(r)} // (the surrogate too, which utf16 won't take)
+				if r > 0xffff {
+					units = utf16.Encode([]rune{r})
+				}
+				for _, u := range units {
+					fmt.Fprintf(&b, `\u%04x`, u)
+				}
+			default:
+				b.WriteRune(r)
+			}
+		}
+		b.WriteByte('"')
+	}
+	b.WriteByte(']')
+	return b.String()
 }
 
 // pyFloat is a float as Python's str() writes it: 40.0, 12.5.
