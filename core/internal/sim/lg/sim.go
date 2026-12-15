@@ -1,0 +1,801 @@
+//go:build linux || darwin
+
+// Package lg is a simulated LG webOS TV: the TV's side of SSAP, its second-screen API, for
+// testing Beam's LG support without a TV. Test-only: nothing shipped uses it.
+//
+//	sim, err := lg.Start(lg.Options{})                  // on an address of its own
+//	sim.Set(map[string]any{"app": "netflix"})           // as POST /_sim/set
+//	sim.State().Launches                                // as GET /_sim/state
+//	sim.Close()
+//
+// It serves what LG's phone apps and Beam talk to:
+//   - SSAP over WebSocket on 3000 (ws) and 3001 (wss, self-signed): the register handshake, with
+//     a pairing PROMPT that issues a client-key, then requests and subscriptions to ssap:// URIs
+//     (volume, power, apps, inputs, toasts, the keyboard, media keys), and the read-only ones a
+//     real TV answers (getCurrentSWInformation is refused with a 401, as current firmware does);
+//   - the pointer input socket getPointerInputSocket hands out (button, move, click, scroll);
+//   - screenshots: ssap://tv/executeOneShot answers an imageUri on 3000, a 960x540 JPEG;
+//   - power: ssap://system/turnOff closes 3000, 3001 and 36866 until a magic packet for MAC, or
+//     with Quick Start+ leaves them answering, in "Active Standby";
+//   - the YouTube app's search link: launched again while it's started, with contentTarget
+//     https://www.youtube.com/tv?launch=search&q=<search>, it shows that search's results, as
+//     the real app does; the launch that starts it only starts it;
+//   - DIAL on 36866, the way a phone's cast button starts the YouTube app. GET /apps/YouTube says
+//     its state and, once DIAL has launched it, its lounge screenId; POST launches it (201);
+//     DELETE /apps/YouTube/run stops it. As on a real TV (#147, #148), a YouTube started over
+//     SSAP is "running" with an empty <additionalData> until a DIAL POST, which re-attaches it
+//     and names its screen; and what DIAL launched, SSAP's system.launcher/close is refused
+//     with "403 access denied", while DIAL's DELETE stops it;
+//   - SSDP answers for webos-second-screen, and its device description on 1817;
+//   - with Options.DLNA, the MediaRenderer every webOS TV has, which `beam cast` sends videos to:
+//     SSDP answers for it, and its description and SOAP control on 1817. Play fetches the
+//     video's first bytes, as a TV does.
+//
+// And for tests, on 1817: GET /_sim/state (State) and POST /_sim/set (Set), and what stands in
+// for developer.lge.com's Developer Mode session calls (/secure/CheckDevModeSession.dev and
+// ResetDevModeSession.dev, with LGTV_DEVMODE_URL=http://<host>:1817).
+//
+// The message shapes follow the client libraries that speak this protocol to real TVs, and the
+// responses they captured: aiowebostv (github.com/home-assistant-libs/aiowebostv), pywebostv
+// (github.com/supersaiyanmode/PyWebOSTV) and LGWebOSRemote (github.com/klattimer/LGWebOSRemote),
+// and were checked against a real webOS TV's replies (#91; the values here are generic). This
+// tests Beam's side of the protocol; it isn't LG's firmware. It was Python first
+// (tests/sim/lgtv_sim.py), and answers as that did: testdata has the Python one's replies, and
+// parity_test.go says where this one differs on purpose.
+package lg
+
+import (
+	"context"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"maps"
+	"net"
+	"os"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/beam-tv/core/internal/sim/simkit"
+)
+
+// The TCP ports it serves on, a real TV's own but for controlPort. SSDP's UDP 1900 is the
+// other one it needs.
+const (
+	wsPort, wssPort = 3000, 3001 // SSAP
+	dialPort        = 36866
+	controlPort     = 1817 // the descriptions, DLNA, and the endpoints for tests
+)
+
+// Ports are every port it needs on its address.
+var Ports = []int{wsPort, wssPort, controlPort, dialPort, 1900}
+
+// Options: who the simulated TV is. The zero value is a TV on an address of its own.
+type Options struct {
+	Host    string // "": on Linux an address of its own in 127.0.0.0/8, elsewhere 127.0.0.1
+	Join    string // the interface address to hear SSDP's multicast on ("": unicast only)
+	MAC     string // the one Wake-on-LAN wakes
+	Name    string
+	Model   string
+	Pairing string // what the person at the TV does with the prompt: "accept" (default) or "deny"
+	// PromptTime is how long that person takes (0: 0.3 s)
+	PromptTime time.Duration
+	DLNA       bool // also the TV's DLNA MediaRenderer
+	Moonlight  bool // Moonlight is sideloaded on it (com.limelight.webos), as the wireless screen needs
+	WOL        bool // hear Wake-on-LAN on UDP 9 and 7, on every address (scripts/tv-emulator's network only)
+}
+
+// Defaults for Options' empty fields.
+const (
+	DefaultMAC   = "02:00:00:00:00:20"
+	DefaultName  = "[LG] webOS TV OLED55C1PVA"
+	DefaultModel = "OLED55C1PVA"
+)
+
+// Power is a power state the TV reports; off, it isn't there to report any.
+const (
+	active, screenOff, activeStandby, off = "Active", "Screen Off", "Active Standby", "off"
+)
+
+const (
+	homeApp = "com.webos.app.home"
+	liveTV  = "com.webos.app.livetv"
+	browser = "com.webos.app.browser"
+	youTube = "youtube.leanback.v4"
+)
+
+// Launch is an app launched over SSAP.
+type Launch struct {
+	ID     string         `json:"id"`
+	Params map[string]any `json:"params"`
+	said   any            // the params, as the client wrote them
+}
+
+// MarshalJSON is the launch with what the client said of it.
+func (l Launch) MarshalJSON() ([]byte, error) {
+	return []byte(simkit.JSON(simkit.Dict("id", l.ID, "params", l.said))), nil
+}
+
+// Pointer is a message on the pointer input socket that isn't a button: a move, click or scroll.
+type Pointer struct {
+	Type string     `json:"type"`
+	DX   string     `json:"dx"`
+	DY   string     `json:"dy"`
+	Down string     `json:"down"`
+	said *py.Object // every field of it
+}
+
+// MarshalJSON is the fields the client sent.
+func (p Pointer) MarshalJSON() ([]byte, error) {
+	if p.said == nil { // not one the simulator noted
+		return nil, errors.New("a Pointer is for reading")
+	}
+	return []byte(simkit.JSON(p.said)), nil
+}
+
+// Input is whether an HDMI input has a signal, and whether it has a cable. They differ: as on
+// real firmware, HDMI_1 has a device plugged in, yet isn't connected.
+type Input struct {
+	Connected  bool `json:"connected"`
+	HDMIPlugIn bool `json:"hdmiPlugIn"`
+}
+
+// Seconds is simkit's.
+type Seconds = simkit.Seconds
+
+// State is the simulated TV, and what clients did to it.
+type State struct {
+	Power         string    `json:"power"` // "Active", "Screen Off", "Active Standby" or "off"
+	Volume        int       `json:"volume"`
+	Muted         bool      `json:"muted"`
+	App           string    `json:"app"`      // the app on screen
+	Keyboard      bool      `json:"keyboard"` // the webOS system keyboard has focus
+	Text          string    `json:"text"`     // what was typed there
+	Keys          []string  `json:"keys"`     // the pointer socket's buttons, and the keyboard's "ENTER"
+	Pointer       []Pointer `json:"pointer"`
+	Toasts        []string  `json:"toasts"`
+	Launches      []Launch  `json:"launches"`
+	Media         []string  `json:"media"` // "play", "pause", ...
+	Paired        int       `json:"paired"`
+	Prompts       int       `json:"prompts"`
+	Registrations int       `json:"registrations"`
+	Pairing       string    `json:"pairing"`
+	MAC           string    `json:"mac"`
+
+	Inputs        map[string]Input `json:"inputs"`
+	SoundOutput   string           `json:"sound_output"`
+	Shots         int              `json:"shots"`          // screenshots taken
+	Fetches       int              `json:"fetches"`        // and fetched
+	Running       []string         `json:"running"`        // the apps started, sorted
+	YouTubeSearch string           `json:"youtube_search"` // the search YouTube shows its results for ("", null in JSON: none)
+	LaunchDelay   Seconds          `json:"launch_delay"`
+	// StallHandshakes is how many WebSocket handshakes it will leave unanswered
+	StallHandshakes int               `json:"stall_handshakes"`
+	DIAL            DIALState         `json:"dial"`
+	Stalled         int               `json:"stalled"` // how many it has
+	Errors          map[string]string `json:"errors"`
+	Unanswered      []string          `json:"unanswered"`
+	MuteDelay       MuteDelay         `json:"mute_delay"`
+	QuickStart      bool              `json:"quick_start"`
+	DevMode         DevModeState      `json:"devmode"`
+	DLNA            *DLNAState        `json:"dlna"` // nil without Options.DLNA
+}
+
+// DIALState is the DIAL server's, and YouTube's as it knows it.
+type DIALState struct {
+	Started     bool     `json:"started"` // DIAL launched YouTube
+	Screen      string   `json:"screen"`  // the screen id it gives for YouTube ("", null in JSON: none)
+	Log         []string `json:"log"`     // the requests that change things: "POST", "DELETE"
+	Reattach    bool     `json:"reattach"`
+	Errors      int      `json:"errors"`
+	Garbled     int      `json:"garbled"`
+	Screens     bool     `json:"screens"`
+	Standby     bool     `json:"standby"`
+	StopRefused bool     `json:"stop_refused"`
+}
+
+// MuteDelay is how long setMute takes to take effect.
+type MuteDelay struct {
+	On  Seconds `json:"on"`
+	Off Seconds `json:"off"`
+}
+
+// DevModeState counts the Developer Mode session calls.
+type DevModeState struct {
+	Checks int `json:"checks"`
+	Resets int `json:"resets"`
+}
+
+// DLNAState is the MediaRenderer's.
+type DLNAState struct {
+	State   string   `json:"state"`
+	URI     string   `json:"uri"`
+	Actions []string `json:"actions"`
+	Fetches []int    `json:"fetches"` // the HTTP status of each video fetched (0: no answer)
+}
+
+// Sim is a running simulated TV.
+type Sim struct {
+	opts    Options
+	pointer string        // the pointer input socket's path
+	tv      simkit.Server // 3000, 3001 and 36866: what goes when the TV is off
+	control simkit.Server // 1817, which stays
+	ssdp    *simkit.SSDP
+	wol     *simkit.WakeOnLAN
+	player  *simkit.Player
+	done    chan struct{}
+	close   sync.Once
+
+	mu       sync.Mutex
+	st       State
+	more     settings
+	closed   bool
+	turnedOn context.Context // until it turns off
+	goOff    func()
+	running  map[string]bool
+	searched bool // YouTubeSearch is one, though it may be ""
+	fresh    bool // YouTube's current run began with a DIAL launch
+	keys     map[string]bool
+	muting   int // counts what setMutes on their way are dropped by
+	captures []capture
+	actions  []string // the SOAP actions of both DLNA services
+	sockets  map[*simkit.WS]bool
+	subs     []subscription
+}
+
+// settings are what only /_sim/set sees.
+type settings struct {
+	errors      *py.Object // State.Errors, in the order they were given
+	screen      string     // the image on screen
+	name, model string
+	devToken    string
+	devEcho     bool
+}
+
+type capture struct{ path, image string }
+
+type subscription struct {
+	ws  *simkit.WS
+	id  any
+	uri string
+}
+
+// Start starts the TV; it's listening once Start returns.
+func Start(opts Options) (*Sim, error) {
+	for _, d := range []struct {
+		field *string
+		value string
+	}{{&opts.MAC, DefaultMAC}, {&opts.Name, DefaultName}, {&opts.Model, DefaultModel}, {&opts.Pairing, "accept"}} {
+		if *d.field == "" {
+			*d.field = d.value
+		}
+	}
+	if err := checkPairing(opts.Pairing); err != nil {
+		return nil, err
+	}
+	if opts.PromptTime == 0 {
+		opts.PromptTime = 300 * time.Millisecond
+	}
+	if opts.Host != "" {
+		if err := simkit.CheckHost(opts.Host, opts.Join != "" || opts.WOL); err != nil {
+			return nil, err
+		}
+		return start(opts)
+	}
+	var s *Sim
+	err := simkit.OwnHost(func(host string) (err error) {
+		opts.Host = host
+		s, err = start(opts)
+		return err
+	})
+	return s, err
+}
+
+func start(opts Options) (*Sim, error) {
+	s := &Sim{opts: opts, pointer: "/resources/" + randomHex(20) + "/netinput.pointer.sock", player: simkit.NewPlayer(opts.Host),
+		done: make(chan struct{}), running: map[string]bool{}, keys: map[string]bool{}, sockets: map[*simkit.WS]bool{},
+		more: settings{errors: py.NewObject(), screen: solidJPEG(24, 32, 48), name: opts.Name, model: opts.Model},
+		st: State{Power: active, Volume: 12, App: liveTV, Pairing: opts.Pairing, MAC: opts.MAC, Inputs: map[string]Input{},
+			SoundOutput: "tv_speaker", DIAL: DIALState{Reattach: true, Screens: true, Standby: true}}}
+	s.player.Get = s.fetchVideo
+	for _, in := range inputs {
+		s.st.Inputs[in.id] = in.Input
+	}
+	s.clear()
+	control, err := simkit.Listen(opts.Host, controlPort)
+	if err != nil {
+		return nil, err
+	}
+	if s.ssdp, err = simkit.ListenSSDP(opts.Host, opts.Join); err != nil {
+		control.Close()
+		return nil, err
+	}
+	if err = s.serve(); err == nil && opts.WOL {
+		s.wol, err = simkit.ListenWakeOnLAN(opts.MAC, func() {
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			s.wake()
+		})
+	}
+	if err != nil {
+		control.Close()
+		s.ssdp.Close()
+		s.tv.Close()
+		return nil, err
+	}
+	s.control.Serve(control, nil, append(simkit.Routes{
+		{Methods: "GET", Path: "/description.xml", Handle: s.description},
+		{Methods: "GET", Path: "/dmr.xml", Handle: s.dmr},
+		{Methods: "POST", Path: "/dmr/control/{service}", Handle: s.dmrControl},
+		{Methods: "GET", Path: "/secure/CheckDevModeSession.dev", Handle: s.devMode(false)},
+		{Methods: "GET", Path: "/secure/ResetDevModeSession.dev", Handle: s.devMode(true)},
+	}, simkit.ControlRoutes(s.stateJSON, s.set)...))
+	base := fmt.Sprintf("http://%s:%d", opts.Host, controlPort)
+	answers := []simkit.SSDPAnswer{{ST: secondScreen, Location: base + "/description.xml", USN: s.udn("lg-")}}
+	if opts.DLNA {
+		for _, st := range []string{simkit.AVTransport, simkit.RenderingControl} {
+			answers = append(answers, simkit.SSDPAnswer{ST: st, Location: base + "/dmr.xml", USN: s.udn("lg-dmr-")})
+		}
+	}
+	s.ssdp.Serve("WebOS/4.1.0 UPnP/1.0 webOSTV/1.0", answers...)
+	return s, nil
+}
+
+// serve listens on 3000, 3001 and DIAL's 36866, or on none of them.
+func (s *Sim) serve() error {
+	cert, err := simkit.Certificate(s.opts.Host)
+	if err != nil {
+		return err
+	}
+	var ls []net.Listener
+	for _, port := range []int{wsPort, wssPort, dialPort} {
+		l, err := simkit.Listen(s.opts.Host, port)
+		if err != nil {
+			for _, l := range ls {
+				l.Close()
+			}
+			return err
+		}
+		ls = append(ls, l)
+	}
+	s.turnedOn, s.goOff = context.WithCancel(context.Background())
+	ssap := simkit.Routes{
+		{Methods: "GET", Path: "/", Handle: s.socket(-1, s.ssap)},
+		{Methods: "GET", Path: s.pointer, Handle: s.socket(0, s.pointerInput)},
+		{Methods: "GET", Path: "/resources/{token}/capture.jpg", Handle: s.capture},
+	}
+	s.tv.Serve(ls[0], nil, ssap)
+	s.tv.Serve(ls[1], &cert, ssap)
+	s.tv.Serve(ls[2], nil, simkit.Routes{
+		{Methods: "GET", Path: "/apps/{name}", Handle: s.dial(s.dialApp)},
+		{Methods: "POST", Path: "/apps/{name}", Handle: s.dial(s.dialLaunch)},
+		{Methods: "DELETE", Path: "/apps/{name}/run", Handle: s.dial(s.dialStop)},
+	})
+	return nil
+}
+
+// Host is the address it serves on.
+func (s *Sim) Host() string { return s.opts.Host }
+
+// ControlPort is the port of /_sim/state and /_sim/set.
+func (s *Sim) ControlPort() int { return controlPort }
+
+// Close ends every connection, and returns once its ports are free.
+func (s *Sim) Close() error {
+	s.close.Do(func() {
+		close(s.done)
+		s.mu.Lock()
+		s.closed = true
+		s.goOff()
+		s.mu.Unlock()
+		s.control.Close()
+		s.tv.Close()
+		s.ssdp.Close()
+		s.player.Close()
+		if s.wol != nil {
+			s.wol.Close()
+		}
+	})
+	return nil
+}
+
+// State is a copy of its state.
+func (s *Sim) State() State {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	st := s.st
+	st.Paired = len(s.keys)
+	st.Keys, st.Pointer, st.Toasts = slices.Clone(st.Keys), slices.Clone(st.Pointer), slices.Clone(st.Toasts)
+	st.Launches, st.Media, st.Inputs = slices.Clone(st.Launches), slices.Clone(st.Media), maps.Clone(st.Inputs)
+	st.DIAL.Log, st.Unanswered = slices.Clone(st.DIAL.Log), append([]string{}, st.Unanswered...)
+	st.Running = slices.Sorted(maps.Keys(s.running))
+	st.Errors = map[string]string{}
+	for _, uri := range s.more.errors.Keys {
+		st.Errors[uri] = s.more.errors.Get(uri).(string)
+	}
+	if s.opts.DLNA {
+		p := s.player.State()
+		st.DLNA = &DLNAState{State: p.State, URI: p.URI, Actions: slices.Clone(s.actions), Fetches: []int{}}
+		for _, f := range p.Fetches {
+			if f.Done {
+				st.DLNA.Fetches = append(st.DLNA.Fetches, f.Status)
+			}
+		}
+	}
+	return st
+}
+
+// stateJSON is State with null for what there's none of, and the errors in their order.
+func (s *Sim) stateJSON() any {
+	st := s.State()
+	v, _ := py.Load([]byte(simkit.JSON(st)))
+	o := py.AsObject(v)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	o.Set("errors", s.more.errors)
+	if !s.searched {
+		o.Set("youtube_search", nil)
+	}
+	if st.DIAL.Screen == "" {
+		py.AsObject(o.Get("dial")).Set("screen", nil)
+	}
+	return o
+}
+
+// clear forgets what clients did (s.mu held).
+func (s *Sim) clear() {
+	s.st.Keys, s.st.Pointer, s.st.Toasts = []string{}, []Pointer{}, []string{}
+	s.st.Launches, s.st.Media = []Launch{}, []string{}
+	s.st.Shots, s.st.Fetches, s.st.Stalled = 0, 0, 0
+	clear(s.running)
+	s.running[s.st.App] = true
+	s.st.LaunchDelay = 0
+	s.st.DIAL.Log = []string{}
+	s.forgetYouTube()
+	s.st.DevMode, s.more.devEcho = DevModeState{}, false
+	s.actions = []string{}
+	s.player.Clear()
+}
+
+// forgetYouTube is what's left of it once it stops.
+func (s *Sim) forgetYouTube() {
+	s.st.YouTubeSearch, s.searched = "", false
+	s.st.DIAL.Started, s.st.DIAL.Screen, s.fresh = false, "", false
+}
+
+func checkPairing(v string) error {
+	if v != "accept" && v != "deny" {
+		return errors.New("pairing is accept or deny")
+	}
+	return nil
+}
+
+// Set changes the TV, as POST /_sim/set does: all of it, or, when a value is wrong or a name
+// unknown, none. It takes State's volume, muted, app, keyboard, text, pairing, sound_output and
+// inputs ({"HDMI_1": {"connected": true}}), and:
+//   - "power": "off" turns it off and "on" wakes it; "Active", "Screen Off" or "Active Standby"
+//     is a state it reports while it answers;
+//   - "quick_start": true: off (ssap://system/turnOff) leaves it answering, in "Active Standby";
+//   - "screenshot": [r, g, b] is the screen, a JPEG of that colour; "<base64>", a JPEG or PNG of
+//     your own;
+//   - "errors": {"<uri>": "<text>"}: requests to that URI answer an error with that text, as
+//     current firmware refuses some with "401 insufficient permissions"; "unanswered":
+//     ["<uri>"]: they get no answer at all, as from a TV too busy to reply;
+//   - "stall_handshakes": N: the next N WebSocket handshakes (SSAP or the pointer socket) are
+//     taken but never answered, as a real TV now and then drops one;
+//   - "launch_delay": secs: an app that isn't running comes on screen that long after its launch
+//     is answered, as a slow-starting app does;
+//   - "mute_delay": secs, or {"on": secs, "off": secs}: setMute answers at once but takes effect
+//     later, as a busy TV may: a mute held longer than the unmute sent after it lands last
+//     (#132). Setting "muted" drops the changes still on their way;
+//   - "dial_reattach": false: a DIAL POST to a YouTube started over SSAP doesn't give it a screen
+//     id (only a fresh start does); "dial_screens": false: YouTube never names one over DIAL, an
+//     app stuck starting; "dial_stop_refused": true: DIAL's DELETE answers 403;
+//   - "dial_errors": N: the next N DIAL requests answer 503; "dial_garbled": N: they get a reply
+//     that isn't HTTP; "standby_dial": false: in Quick Start+ standby DIAL's connections are
+//     dropped, while SSAP answers;
+//   - "devmode_token": "<token>": the Developer Mode session token LG's server accepts;
+//     "devmode_echo": true: its refusal says the token back, as sent and as the link spelled it;
+//   - "name" and "model": the ones in its descriptions;
+//   - "forget": true: every client it knew is a new one; "clear": true: what clients did goes.
+func (s *Sim) Set(changes map[string]any) error {
+	v, err := py.Load([]byte(simkit.JSON(changes)))
+	if err != nil {
+		return err
+	}
+	return s.set(py.AsObject(v))
+}
+
+func (s *Sim) set(changes *py.Object) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	st, more := s.st, s.more
+	st.Inputs = maps.Clone(st.Inputs)
+	var power, app string
+	var forget, clearLog bool
+	for _, k := range changes.Keys {
+		var err error
+		v := changes.Get(k)
+		switch k {
+		case "power":
+			power, _ = v.(string)
+			if !slices.Contains([]string{off, "on", active, screenOff, activeStandby}, power) {
+				err = errors.New(`power: "off", "on", "Active", "Screen Off" or "Active Standby"`)
+			}
+		case "volume":
+			err = simkit.SetInt(k, v, &st.Volume)
+		case "muted":
+			err = simkit.SetBool(k, v, &st.Muted)
+		case "app":
+			if err = simkit.SetText(k, v, &app); err == nil && app == "" {
+				err = errors.New("app is the id of an app")
+			}
+		case "keyboard":
+			err = simkit.SetBool(k, v, &st.Keyboard)
+		case "text":
+			err = simkit.SetText(k, v, &st.Text)
+		case "pairing":
+			st.Pairing, _ = v.(string)
+			err = checkPairing(st.Pairing)
+		case "sound_output":
+			err = simkit.SetText(k, v, &st.SoundOutput)
+		case "inputs":
+			err = setInputs(v, st.Inputs)
+		case "quick_start":
+			err = simkit.SetBool(k, v, &st.QuickStart)
+		case "screenshot":
+			more.screen, err = screenFrom(v)
+		case "errors":
+			more.errors, err = errorTexts(v)
+		case "unanswered":
+			st.Unanswered, err = uris(v)
+		case "stall_handshakes":
+			err = count(k, v, &st.StallHandshakes)
+		case "launch_delay":
+			err = seconds(v, &st.LaunchDelay, "launch_delay: seconds")
+		case "mute_delay":
+			st.MuteDelay, err = muteDelay(v)
+		case "dial_reattach":
+			err = simkit.SetBool(k, v, &st.DIAL.Reattach)
+		case "dial_screens":
+			err = simkit.SetBool(k, v, &st.DIAL.Screens)
+		case "dial_stop_refused":
+			err = simkit.SetBool(k, v, &st.DIAL.StopRefused)
+		case "dial_errors":
+			err = count(k, v, &st.DIAL.Errors)
+		case "dial_garbled":
+			err = count(k, v, &st.DIAL.Garbled)
+		case "standby_dial":
+			err = simkit.SetBool(k, v, &st.DIAL.Standby)
+		case "devmode_token":
+			err = simkit.SetText(k, v, &more.devToken)
+		case "devmode_echo":
+			err = simkit.SetBool(k, v, &more.devEcho)
+		case "name":
+			err = simkit.SetText(k, v, &more.name)
+		case "model":
+			err = simkit.SetText(k, v, &more.model)
+		case "forget":
+			err = simkit.SetBool(k, v, &forget)
+		case "clear":
+			err = simkit.SetBool(k, v, &clearLog)
+		default:
+			err = fmt.Errorf("there is no %s to set", k)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	s.st, s.more = st, more
+	if changes.Has("muted") {
+		s.muting++
+	}
+	if changes.Has("sound_output") {
+		s.notifyVolume()
+	}
+	if changes.Has("keyboard") {
+		s.notify(remoteKeyboard)
+	}
+	if app != "" {
+		s.foreground(app)
+	}
+	switch power {
+	case "":
+	case off:
+		s.turnOff()
+	default:
+		s.wake()
+		// A wake that couldn't listen (a port in use) leaves it off, so a later one tries again
+		if power != "on" && s.st.Power != off && s.st.Power != power {
+			s.st.Power = power
+			s.notify(powerState)
+		}
+	}
+	if forget {
+		clear(s.keys)
+	}
+	if clearLog {
+		s.clear()
+	}
+	return nil
+}
+
+// count is simkit.SetInt for how many: none, when it's less.
+func count(name string, v any, to *int) error {
+	err := simkit.SetInt(name, v, to)
+	*to = max(*to, 0)
+	return err
+}
+
+func seconds(v any, to *Seconds, usage string) error {
+	n, ok := v.(py.Number)
+	if f := n.Float(); ok && f >= 0 && f < 1e6 {
+		*to = Seconds(f)
+		return nil
+	}
+	return errors.New(usage)
+}
+
+func muteDelay(v any) (d MuteDelay, err error) {
+	const usage = `mute_delay: seconds, or {"on": seconds, "off": seconds}`
+	o := py.AsObject(v)
+	if o == nil {
+		err = seconds(v, &d.On, usage)
+		d.Off = d.On
+		return d, err
+	}
+	for _, k := range o.Keys {
+		switch {
+		case k == "on" && err == nil:
+			err = seconds(o.Get(k), &d.On, usage)
+		case k == "off" && err == nil:
+			err = seconds(o.Get(k), &d.Off, usage)
+		default:
+			err = errors.New(usage)
+		}
+	}
+	return d, err
+}
+
+func setInputs(v any, to map[string]Input) error {
+	bad := errors.New(`inputs is {"HDMI_1": {"connected": true, "hdmiPlugIn": true}, ...}`)
+	o := py.AsObject(v)
+	if o == nil {
+		return bad
+	}
+	for _, id := range o.Keys {
+		in, ok := to[id]
+		flags := py.AsObject(o.Get(id))
+		if !ok || flags == nil {
+			return bad
+		}
+		for _, k := range flags.Keys {
+			b, ok := flags.Get(k).(bool)
+			switch {
+			case k == "connected" && ok:
+				in.Connected = b
+			case k == "hdmiPlugIn" && ok:
+				in.HDMIPlugIn = b
+			default:
+				return bad
+			}
+		}
+		to[id] = in
+	}
+	return nil
+}
+
+func errorTexts(v any) (*py.Object, error) {
+	o := py.AsObject(v)
+	ok := o != nil
+	if ok {
+		for _, k := range o.Keys {
+			_, isText := o.Get(k).(string)
+			ok = ok && isText
+		}
+	}
+	if !ok {
+		return nil, errors.New(`errors is {"ssap://...": "401 insufficient permissions", ...}`)
+	}
+	return o, nil
+}
+
+// uris is a list of them, sorted, each once.
+func uris(v any) ([]string, error) {
+	l, ok := v.([]any)
+	var out []string
+	for _, x := range l {
+		uri, isText := x.(string)
+		out, ok = append(out, uri), ok && isText
+	}
+	if !ok {
+		return nil, errors.New(`unanswered is ["ssap://...", ...]`)
+	}
+	slices.Sort(out)
+	return slices.Compact(out), nil
+}
+
+// screenFrom is the image [r, g, b], or a base64 JPEG or PNG, asks for.
+func screenFrom(v any) (string, error) {
+	switch v := v.(type) {
+	case []any:
+		var rgb [3]int
+		ok := len(v) == 3
+		for i := 0; ok && i < 3; i++ {
+			ok = simkit.SetInt("", v[i], &rgb[i]) == nil
+		}
+		if ok {
+			return solidJPEG(rgb[0], rgb[1], rgb[2]), nil
+		}
+	case string:
+		b, err := base64.StdEncoding.DecodeString(v)
+		if err == nil && !strings.ContainsAny(v, "\r\n") && imageType(string(b)) != "" {
+			return string(b), nil
+		}
+	}
+	return "", errors.New("screenshot: [r, g, b] or a base64 JPEG or PNG")
+}
+
+// ----- power (s.mu held) -----
+
+// turnOff is the TV off: gone from the network, or with Quick Start+ still there.
+func (s *Sim) turnOff() {
+	if s.st.Power == off {
+		return
+	}
+	// What a real TV's power subscribers hear on the way down
+	s.tell(powerState, "state", active, "processing", "Request Power Off")
+	s.tell(powerState, "state", activeStandby)
+	if s.st.QuickStart {
+		s.st.Power = activeStandby
+		return
+	}
+	s.st.Power = off
+	s.ssdp.Enable(false)
+	for ws := range s.sockets {
+		ws.Close()
+		delete(s.sockets, ws)
+	}
+	s.goOff()
+	s.tv.Stop()
+}
+
+// wake turns it on, if it's off or in standby.
+func (s *Sim) wake() {
+	if s.st.Power == activeStandby {
+		s.st.Power = active
+		s.notify(powerState)
+	}
+	if s.st.Power != off || s.closed {
+		return
+	}
+	if err := s.serve(); err != nil { // still off; the next wake tries again
+		fmt.Fprintln(os.Stderr, "couldn't wake:", err)
+		return
+	}
+	s.st.Power = active
+	s.ssdp.Enable(true)
+}
+
+// ----- apps (s.mu held) -----
+
+func (s *Sim) foreground(app string) {
+	s.running[app] = true
+	if app != s.st.App {
+		s.st.App = app
+		s.notify(foregroundApp)
+	}
+}
+
+// stopApp closes an app: the TV shows its launcher if it was on screen, not what was on before.
+func (s *Sim) stopApp(app string) {
+	if app == s.st.App {
+		s.foreground(homeApp)
+	}
+	delete(s.running, app)
+	if app == youTube {
+		s.forgetYouTube()
+	}
+}
