@@ -467,7 +467,7 @@ class HandedBack(YouTubeCase):
 
     def test_another_kind_of_tv(self):
         # (Samsung's and Android TV's youtube are Go's now: core/internal/contract/samsung and
-        # test_beam_androidtv.py have them; their search --on-tv isn't)
+        # core/internal/contract/androidtv have them; their search --on-tv isn't)
         self.home.tvs(("living", f"lg {self.sim.host}"), ("sam", "samsung 127.0.0.9"), ("box", "dlna 127.0.0.9"),
                       ("atv", "androidtv 127.0.0.9"))
         p = self.same_both_ways("box", "youtube", VIDEO)
