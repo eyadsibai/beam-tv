@@ -53,8 +53,8 @@ var tv = simtest.TV{
 	},
 }
 
-// The traffic of the whole Python contract suite (tests/contract/test_beam_samsung.py), as the
-// TV got it, less the tests whose traffic was the same as another's.
+// The traffic of the whole Python contract suite (tests/contract/test_beam_samsung.py, now
+// core/internal/contract/samsung), as the TV got it, less the tests whose traffic was the same as another's.
 func TestParity_ContractSuite(t *testing.T) {
 	simtest.Turn(t)
 	tv.Check(t, "recorded", simtest.Load(t, "testdata/recorded.jsonl"))
