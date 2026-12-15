@@ -417,12 +417,13 @@ func (d *decoder) str() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if b[n] != 0 || !utf8.Valid(b[:n]) {
+	if b[n] != 0 || !utf8.Valid(b[:n]) || slices.Contains(b[:n], 0) {
 		return "", errors.New("dbus: a string that isn't one")
 	}
 	return string(b[:n]), nil
 }
 
+// sig is a signature (g, or a variant's type): its length, it, and a NUL; one that's valid.
 func (d *decoder) sig() (string, error) {
 	b, err := d.take(1)
 	if err != nil {
@@ -432,7 +433,14 @@ func (d *decoder) sig() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return string(s[:b[0]]), nil
+	sig := string(s[:b[0]])
+	if s[b[0]] != 0 {
+		return "", fmt.Errorf("dbus: the signature %q has no NUL after it", sig)
+	}
+	if _, err := Signature(sig).Types(); err != nil {
+		return "", err
+	}
+	return sig, nil
 }
 
 func (d *decoder) value(sig string) (any, error) {

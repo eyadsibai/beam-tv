@@ -370,3 +370,41 @@ func TestReadMessage_Header(t *testing.T) {
 		t.Error("padding that isn't zero, after the header's fields, was read")
 	}
 }
+
+// A decoded string has no NUL inside, and a decoded signature ends with its NUL and is one.
+func TestReadMessage_Text(t *testing.T) {
+	signal := func(sig Signature, body ...any) []byte {
+		t.Helper()
+		b, err := (&Message{Type: TypeSignal, Serial: 1, Path: "/p", Interface: "a.b", Member: "C", Signature: sig, Body: body}).marshal()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	// Still read: an empty string, an empty signature
+	good := signal("sgv", "", Signature(""), Variant{"s", "x"})
+	if m, err := readMessage(bytes.NewReader(good)); err != nil || !reflect.DeepEqual(m.Body, []any{"", Signature(""), Variant{"s", "x"}}) {
+		t.Fatalf("%#v, %v", m, err)
+	}
+	patch := func(b []byte, old, new string) []byte {
+		t.Helper()
+		i := bytes.LastIndex(b, []byte(old))
+		if i < 0 {
+			t.Fatalf("no %q in % x", old, b)
+		}
+		b = bytes.Clone(b)
+		copy(b[i:], new)
+		return b
+	}
+	for name, b := range map[string][]byte{
+		"a NUL in a string":             patch(signal("s", "a_b"), "a_b", "a\x00b"),
+		"a signature with no NUL":       patch(signal("g", Signature("as")), "as\x00", "asx"),
+		"a signature that isn't one":    patch(signal("g", Signature("as")), "as\x00", "a{\x00"),
+		"a variant's type with no NUL":  patch(signal("v", Variant{"s", "x"}), "\x01s\x00", "\x01sx"),
+		"a NUL in a signature's middle": patch(signal("g", Signature("as")), "as\x00", "\x00s\x00"),
+	} {
+		if m, err := readMessage(bytes.NewReader(b)); err == nil {
+			t.Errorf("%s was read: %#v", name, m.Body)
+		}
+	}
+}
