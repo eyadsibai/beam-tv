@@ -3,8 +3,11 @@ package androidtv
 import (
 	"context"
 	"fmt"
+	"os"
+	"os/signal"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
@@ -249,7 +252,7 @@ var keyGap = 120 * time.Millisecond
 
 // infoHold is how long Info holds OK down: longer than Android's long-press timeout (400 ms;
 // 500 before Android 12).
-var infoHold = time.Second
+var infoHold = 700 * time.Millisecond
 
 // PacesKeys: Key waits keyGap itself (device.KeyPacer).
 func (s *session) PacesKeys() {}
@@ -285,13 +288,28 @@ func (s *session) press(name string) error {
 // select button to view details and actions"; few apps act on KEYCODE_INFO, which is still
 // sent by that name (KEYCODE_INFO). On a real TV, not yet checked.
 func isInfo(name string) bool {
-	n := strings.ToUpper(py.Strip(name))
-	return !strings.HasPrefix(n, "KEYCODE_") && strings.ReplaceAll(n, "_", "") == "INFO"
+	n, android := keyName(name)
+	return !android && strings.ReplaceAll(n, "_", "") == "INFO"
 }
 
-// longPress holds a key down for infoHold. It isn't cut short, even when beam is stopped
-// meanwhile, so the TV never keeps a key held.
+// longPress holds a key down for infoHold. Beam ended meanwhile (Ctrl-C, SIGTERM as the Mac
+// remote ends its pipe, SIGHUP from a closed terminal) lets go of the key first, so the TV isn't
+// left with it held: the signal is held back until then, and then ends beam as it would have.
+// The hold isn't cut short, which the TV would take for a press of the key.
 func (s *session) longPress(code remotev2.KeyCode) error {
+	caught := make(chan os.Signal, len(holdSignals))
+	signal.Notify(caught, holdSignals...)
+	defer func() {
+		signal.Stop(caught)
+		for {
+			select {
+			case sig := <-caught:
+				raise(sig.(syscall.Signal))
+			default:
+				return
+			}
+		}
+	}()
 	s.pressed.Store(true)
 	if err := s.r.SendKey(code, remotev2.StartLong); err != nil {
 		return s.lost(err)
@@ -302,6 +320,12 @@ func (s *session) longPress(code remotev2.KeyCode) error {
 	}
 	return nil
 }
+
+// holdSignals are those held back while a key is held down.
+var holdSignals = []os.Signal{syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP}
+
+// raise sends this process a signal held back while a key was held down.
+func raise(sig syscall.Signal) { _ = syscall.Kill(os.Getpid(), sig) } // (it can't fail for itself)
 
 // Media presses a media key: play, pause, stop, ff, rew, next or prev (device.MediaKeys).
 func (s *session) Media(ctx context.Context, action string) error {
