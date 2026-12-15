@@ -6,6 +6,7 @@ package lg
 // search in the LG TV's own YouTube app.
 
 import (
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -101,6 +102,7 @@ func TestYouTubeSearch_ASearchListedHereForAnyKindOfTV(t *testing.T) {
 	h.tvs("living", "living", "lg "+h.host, "sam", "samsung 127.0.0.9", "cc", "chromecast 127.0.0.9", "box", "dlna 127.0.0.9")
 	const line = `{"id": "aaaaaaaaaaa", "title": "Rain", "channel": "C", "duration": 60, "live": false, "views": null}` + "\n"
 	for _, tv := range []string{"living", "sam", "cc", "box"} {
+		os.Remove(h.Path(seen)) // what yt-dlp read for the TV before
 		h.yt().Beam(tv, "youtube", "search", "rain", "s3cret").Want(0, line, "")
 		if got := h.read(seen); got != "'ytsearch15:rain s3cret'\n" {
 			t.Errorf("%s: yt-dlp read %q", tv, got)
