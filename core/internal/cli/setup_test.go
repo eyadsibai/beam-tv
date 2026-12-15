@@ -190,10 +190,42 @@ func TestFreshName(t *testing.T) {
 		taken      []string
 	}{
 		{"Living Room", "living_room", nil}, {"Living Room", "living_room3", []string{"living_room", "living_room2"}},
-		{"", "tv", nil}, {"$(id)", "id", nil}, {"客厅", "tv", nil}, {"../x\n", "x", nil},
+		{"Salon d'été", "salon_d_ete", nil}, {"Küche", "kuche", nil},
+		{"", "tv", nil}, {"$(id)", "id", nil}, {"客厅", "tv", nil}, {"غرفة", "tv", nil}, {"../x\n", "x", nil},
 	} {
 		if got := freshName(c.text, "tv", c.taken); got != c.want {
 			t.Errorf("%q: %q", c.text, got)
+		}
+	}
+}
+
+func TestSetupName(t *testing.T) {
+	for _, c := range []struct {
+		in                         string
+		want                       string
+		folded, dropped, truncated bool
+	}{
+		{"den", "den", false, false, false},
+		{"Den Screen", "den_screen", false, false, false},
+		{"Salon d'été", "salon_d_ete", true, false, false},
+		{"Salon d'e\u0301te\u0301", "salon_d_ete", true, false, false}, // NFD
+		{"Küche", "kuche", true, false, false},
+		{"Straße", "strasse", true, false, false},
+		{"Łódź", "lodz", true, false, false},
+		{"客厅", "", false, true, false},
+		{"غرفة", "", false, true, false},
+		{"кухня", "", false, true, false},
+		{"!!!", "", false, false, false},
+		{"TV 客厅", "tv", false, true, false},
+		{"غرفة 1", "1", false, true, false},
+		{"Salon d'été 客厅", "salon_d_ete", true, true, false},
+		{"a_very_long_living_room_tv", "a_very_long_living_room", false, false, true},
+		{"a_very_long_living_room_tv 客厅", "a_very_long_living_room", false, true, true},
+	} {
+		got, folded, dropped, truncated := setupName(c.in)
+		if got != c.want || folded != c.folded || dropped != c.dropped || truncated != c.truncated {
+			t.Errorf("setupName(%q) = (%q, folded=%v, dropped=%v, truncated=%v), want (%q, folded=%v, dropped=%v, truncated=%v)",
+				c.in, got, folded, dropped, truncated, c.want, c.folded, c.dropped, c.truncated)
 		}
 	}
 }
