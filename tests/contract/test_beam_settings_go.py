@@ -2,7 +2,7 @@
 tvcommon.py) are both there: until the bash beam is gone, both change the same files, so they
 must write the same bytes and wait for each other; and what beam-core does on purpose that
 they didn't (docs/go-redesign.md, "The settings and the log"). Go core phase 8, part A2 (#103).
-What both do alike is test_beam_settings.py's and test_beam_logs.py's.
+What both do alike is test_beam_settings.py's and core/internal/contract/logs's.
 """
 import os
 import pathlib
