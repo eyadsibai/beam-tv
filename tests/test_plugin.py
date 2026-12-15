@@ -104,7 +104,7 @@ class TranslationTest(unittest.TestCase):
             self.assertNotIn(word, lines["ytShown"])
         qml = (PLUGIN / "RemoteWindow.qml").read_text(encoding="utf-8")
         mac = (ROOT / "macos" / "Sources" / "Beam" / "RemoteSession.swift").read_text(encoding="utf-8")
-        web = (ROOT / ".local" / "share" / "beam" / "web.py").read_text(encoding="utf-8")
+        web = (ROOT / "core" / "internal" / "web" / "actions.go").read_text(encoding="utf-8")
         self.assertIn("/wasn't sent again/.test(ytTv.outcome)", qml)
         self.assertIn("/didn't say what's on screen/.test(ytTv.outcome)", qml)
         for src in (mac, web):

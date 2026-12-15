@@ -1,0 +1,237 @@
+package caster
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/urlopen"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/youtube"
+)
+
+// item is a video in the queue.
+type item struct {
+	Src, Kind, Title string // Kind: file, url or library
+	Server           string // which server a library's is from: the library's name may later mean another
+	Transcode, Subs  bool
+	Duration         int // seconds, 0 when unknown
+
+	hd    bool // a Cast device didn't play it above 1080p
+	noApp bool // nor did its YouTube app take it
+}
+
+// prepared is a video ready to send.
+type prepared struct {
+	title   string // "" keeps the one it has
+	length  float64
+	resume  int
+	file    string      // sent as it is
+	convert *Conversion // or this, its Inputs filled in for a file
+	media   []Media     // or still to be relayed, for a link or a library's
+	remote  string      // or fetched by the TV from a library's server: the address holds its token
+	mime    string      // the remote's
+	app     string      // or a YouTube video, for the TV's YouTube app
+	subs    string      // a file in dir, or beside the video
+	dir     string      // its own files, removed with it
+	uhd     bool
+}
+
+// live is for a live stream's conversion: it can't start further in, so it only starts over
+// where the stream is now.
+func (v *prepared) live() bool { return v != nil && v.convert != nil && v.convert.Live }
+
+// preparer gets one video ready for one TV, away from the player's goroutine.
+type preparer struct {
+	library   Library // nil for none
+	encoders  *Encoders
+	positions *Positions
+	runtime   string // the folder for its files
+	kind      func(tv string) string
+	resolve   func(ctx context.Context, link string, encoder *Encoder) (*Link, error)
+}
+
+func (p *preparer) prepare(ctx context.Context, it item, t *tv, from int, note func(string)) (*prepared, error) {
+	resume := from
+	if from < 0 {
+		resume = p.resumeAt(it)
+	}
+	target := Target{}
+	if t.cast() {
+		if id := youtubeVideo(it.Src); it.Kind == "url" && !it.noApp && !it.Transcode && id != "" {
+			return &prepared{app: id, resume: resume, title: youtubeTitle(id)}, ctx.Err()
+		}
+		target = CastTarget(t.model, p.kind(t.name))
+		if it.hd {
+			target = target.And(Target{MaxHeight: 1080})
+		}
+	}
+	return p.prepareFor(ctx, it, target, resume, from >= 0, note)
+}
+
+// resumeAt is where a video starts: where it was stopped, else a YouTube link's own t= (the
+// browser extension sends one).
+func (p *preparer) resumeAt(it item) int {
+	switch {
+	case p.positions.Has(it.Src):
+		return p.positions.Saved(it.Src)
+	case it.Kind == "url":
+		return youtube.Start(it.Src)
+	}
+	return 0
+}
+
+// prepareFor gets it ready for what plays it, from `resume` seconds in. A library may know where
+// it was stopped when nothing here does, unless the place was asked for.
+func (p *preparer) prepareFor(ctx context.Context, it item, target Target, resume int, asked bool, note func(string)) (v *prepared, err error) {
+	dir, err := os.MkdirTemp(p.runtime, "item")
+	if err != nil {
+		return nil, err
+	}
+	defer func() { // it's the caller's once it's ready, a fault on the way included
+		if v == nil {
+			os.RemoveAll(dir)
+		}
+	}()
+	encoder := func() *Encoder { return p.encoders.Get(ctx) }
+	switch it.Kind {
+	case "library":
+		v, err = p.fromLibrary(ctx, it, target, asked, resume, dir, encoder, note)
+	case "url":
+		note("Looking up the link…")
+		v, err = p.link(ctx, it, target, resume, encoder)
+	default:
+		v, err = p.file(ctx, it, target, resume, dir, encoder, note)
+	}
+	if err == nil {
+		err = ctx.Err()
+	}
+	if err != nil {
+		return nil, err
+	}
+	v.dir = dir
+	return v, nil
+}
+
+func (p *preparer) file(ctx context.Context, it item, target Target, resume int, dir string, encoder func() *Encoder, note func(string)) (*prepared, error) {
+	if st, err := os.Stat(it.Src); err != nil || !st.Mode().IsRegular() {
+		return nil, &Error{"file is gone: " + it.Src, "the file is gone"}
+	}
+	info, err := Probe(ctx, it.Src)
+	if err != nil {
+		return nil, err
+	}
+	v := &prepared{length: info.Duration, resume: resume}
+	if it.Subs {
+		note("Looking for subtitles…")
+		v.subs = FindSubs(ctx, it.Src, info, dir)
+	}
+	_, ext := py.Splitext(it.Src)
+	r := Prepare(Job{Info: info, Ext: ext, Transcode: it.Transcode}, target, encoder)
+	v.uhd = r.UHD
+	if v.convert = r.Convert; r.Convert == nil {
+		v.file = it.Src
+	} else {
+		r.Convert.Inputs = []string{it.Src}
+	}
+	return v, nil
+}
+
+func (p *preparer) link(ctx context.Context, it item, target Target, resume int, encoder func() *Encoder) (*prepared, error) {
+	l, err := p.resolve(ctx, it.Src, encoder())
+	if err != nil {
+		return nil, err
+	}
+	if l.Live {
+		resume = 0
+	}
+	r := Prepare(Job{Info: l.Info, Stream: true, Transcode: it.Transcode, Live: l.Live}, target, encoder)
+	return &prepared{title: l.Title, length: l.Duration.Float(), resume: resume, convert: r.Convert, media: l.Media, uhd: r.UHD}, nil
+}
+
+// fromLibrary: the TV fetches it from the server itself when it can play the file as it is, and
+// can reach the server. Otherwise ffmpeg converts it as for a link, through the relay, which
+// adds the token: no other program's command line or environment ever holds it.
+func (p *preparer) fromLibrary(ctx context.Context, it item, target Target, asked bool, resume int, dir string, encoder func() *Encoder, note func(string)) (*prepared, error) {
+	if p.library == nil {
+		return nil, errors.New("this cast can't play from a media library")
+	}
+	note("Asking the library…")
+	if it.Server != "" {
+		same, name, err := p.library.SameServer(it.Src, it.Server)
+		if err != nil {
+			return nil, err
+		}
+		if !same {
+			return nil, errors.New("the library " + name + " is another server now; find this video there again")
+		}
+	}
+	found, err := p.library.Playable(ctx, it.Src)
+	if err != nil {
+		return nil, err
+	}
+	if !asked && !p.positions.Has(it.Src) {
+		resume = int(found.Position) // nothing remembered here: where the server says it was stopped
+	}
+	v := &prepared{title: found.Title, length: found.Duration, resume: resume}
+	if it.Subs && found.Subs != nil {
+		note("Fetching subtitles…")
+		v.subs = p.library.FetchSubs(ctx, found.Subs, dir)
+		if srt := filepath.Join(dir, "subs.srt"); v.subs != "" && !strings.HasSuffix(v.subs, ".srt") {
+			if !ToSRT(ctx, v.subs, srt) {
+				srt = ""
+			}
+			v.subs = srt
+		}
+	}
+	// A Cast device goes by the file's extension: the one its container's type has
+	j := Job{Ext: extOf(found.MIME), Transcode: it.Transcode, Stream: found.Info == nil || !TVCanReach(found.TVURL)}
+	if found.Info != nil {
+		j.Info = *found.Info
+	}
+	r := Prepare(j, target, encoder)
+	if v.uhd = r.UHD; r.Convert == nil {
+		v.remote, v.mime = found.TVURL, found.MIME
+		return v, nil
+	}
+	v.convert, v.media = r.Convert, []Media{found.Media}
+	return v, nil
+}
+
+// extOf is the extension of a container's type, "" for one Beam has none for.
+func extOf(mime string) string {
+	for _, ext := range []string{".mp4", ".mov", ".mkv", ".webm", ".ts", ".avi"} {
+		if mediaMIME[ext] == mime {
+			return ext
+		}
+	}
+	return ""
+}
+
+// youtubeVideo is the YouTube video a link is of, "" for any other link.
+func youtubeVideo(link string) string {
+	if !youtube.LinkRe.MatchString(link) {
+		return ""
+	}
+	id, err := youtube.ParseID(py.Strip(link))
+	if err != nil {
+		return ""
+	}
+	return id
+}
+
+// oembed says what a YouTube video is called (a var for the tests).
+var oembed = "https://www.youtube.com/oembed?format=json&url="
+
+// youtubeTitle is a YouTube video's title, "" when it can't be had: it's only shown.
+func youtubeTitle(id string) string {
+	answer, err := urlopen.Text(oembed+py.QuoteSafe("https://www.youtube.com/watch?v="+id, ""), nil, nil, 5*time.Second)
+	if err != nil {
+		return ""
+	}
+	said, _ := py.LoadText([]byte(answer))
+	return py.Head(text(py.AsObject(said).Get("title")), 300)
+}
