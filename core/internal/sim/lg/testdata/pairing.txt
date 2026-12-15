@@ -1,0 +1,248 @@
+> again 1817 /_sim/state
+200 OK, all of it true
+200 OK, all of it true
+> again 1817 /description.xml
+200 OK, all of it true
+200 OK, all of it true
+> again 3000 /nowhere
+404 Not Found, all of it true
+404 Not Found, all of it true
+> again 3001 /nowhere
+certificate of HOST, by HOST
+404 Not Found, all of it true
+404 Not Found, all of it true
+> again 36866 /apps/YouTube
+200 OK, all of it true
+200 OK, all of it true
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+{"power": "Active", "volume": 12, "muted": false, "app": "com.webos.app.livetv", "keyboard": false, "text": "", "keys": [], "pointer": [], "toasts": [], "launches": [], "media": [], "paired": 0, "prompts": 0, "registrations": 0, "pairing": "accept", "mac": "02:00:00:00:00:20", "inputs": {"HDMI_1": {"connected": false, "hdmiPlugIn": true}, "HDMI_2": {"connected": true, "hdmiPlugIn": true}, "HDMI_3": {"connected": false, "hdmiPlugIn": false}, "HDMI_4": {"connected": false, "hdmiPlugIn": false}}, "sound_output": "tv_speaker", "shots": 0, "fetches": 0, "running": ["com.webos.app.livetv"], "youtube_search": null, "launch_delay": 0.0, "stall_handshakes": 0, "dial": {"started": false, "screen": null, "log": [], "reattach": true, "errors": 0, "garbled": 0, "screens": true, "standby": true, "stop_refused": false}, "stalled": 0, "errors": {}, "unanswered": [], "mute_delay": {"on": 0.0, "off": 0.0}, "quick_start": false, "devmode": {"checks": 0, "resets": 0}, "dlna": null}
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+now paired: 1
+now prompts: 1
+now registrations: 1
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+now paired: 4
+now prompts: 4
+now registrations: 5
+> POST 1817 /_sim/set {"pairing": "deny"}
+200 OK
+Content-Type: application/json; charset=utf-8
+now paired: 6
+now prompts: 6
+now registrations: 8
+now pairing: "deny"
+> POST 1817 /_sim/set {"forget": true}
+200 OK
+Content-Type: application/json; charset=utf-8
+now paired: 0
+now prompts: 8
+now registrations: 11
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+now prompts: 9
+now registrations: 12
+> POST 1817 /_sim/set {"pairing": "accept"}
+200 OK
+Content-Type: application/json; charset=utf-8
+now pairing: "accept"
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+now paired: 2
+now prompts: 11
+now registrations: 14
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+now registrations: 17
+> GET 3000 / 
+400 Bad Request
+Content-Type: text/plain; charset=utf-8
+No WebSocket UPGRADE hdr: None
+ Can "Upgrade" only to "WebSocket".
+> POST 3000 / 
+405 Method Not Allowed
+Allow: GET,HEAD
+Content-Type: text/plain; charset=utf-8
+405: Method Not Allowed
+> GET 3001 /nowhere 
+404 Not Found
+Content-Type: text/plain; charset=utf-8
+404: Not Found
+== WebSocket 1, /
+101 Switching Protocols
+Connection: upgrade
+Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
+Upgrade: websocket
+{"type": "error", "id": "r", "error": "401 insufficient permissions (not registered)", "payload": {}}
+{"type": "error", "id": 7, "error": "401 insufficient permissions (not registered)", "payload": {}}
+{"type": "response", "id": "reg", "payload": {"returnValue": true, "pairingType": "PROMPT"}}
+{"type": "registered", "id": "reg", "payload": {"client-key": "KEY1"}}
+{"type": "response", "id": "r", "payload": {"returnValue": true, "callerId": "secondscreen.client", "volumeStatus": {"activeStatus": true, "adjustVolume": true, "maxVolume": 100, "muteStatus": false, "volume": 12, "mode": "normal", "soundOutput": "tv_speaker"}}}
+{"type": "response", "id": "reg", "payload": {"returnValue": true, "pairingType": "PROMPT"}}
+{"type": "error", "id": "reg", "error": "403 User denied access", "payload": {}}
+{"type": "error", "id": "r", "error": "401 insufficient permissions (not registered)", "payload": {}}
+{"type": "registered", "id": "reg", "payload": {"client-key": "KEY1"}}
+{"type": "response", "id": "r", "payload": {"returnValue": true, "callerId": "secondscreen.client", "volumeStatus": {"activeStatus": true, "adjustVolume": true, "maxVolume": 100, "muteStatus": false, "volume": 12, "mode": "normal", "soundOutput": "tv_speaker"}}}
+goodbye
+close 03e8
+the end
+== WebSocket 2, /
+101 Switching Protocols
+Connection: upgrade
+Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
+Upgrade: websocket
+{"type": "registered", "id": "reg", "payload": {"client-key": "KEY1"}}
+{"type": "response", "id": "r", "payload": {"returnValue": true, "callerId": "secondscreen.client", "volumeStatus": {"activeStatus": true, "adjustVolume": true, "maxVolume": 100, "muteStatus": false, "volume": 12, "mode": "normal", "soundOutput": "tv_speaker"}}}
+goodbye
+close 03e8
+the end
+== WebSocket 3, /
+101 Switching Protocols
+Connection: upgrade
+Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
+Upgrade: websocket
+{"type": "response", "id": "reg", "payload": {"returnValue": true, "pairingType": "PROMPT"}}
+{"type": "registered", "id": "reg", "payload": {"client-key": "KEY2"}}
+goodbye
+close 03e8
+the end
+== WebSocket 4, /
+101 Switching Protocols
+Connection: upgrade
+Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
+Upgrade: websocket
+{"type": "response", "id": "reg", "payload": {"returnValue": true, "pairingType": "PROMPT"}}
+{"type": "registered", "id": "reg", "payload": {"client-key": "KEY3"}}
+goodbye
+close 03e8
+the end
+== WebSocket 5, /
+101 Switching Protocols
+Connection: upgrade
+Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
+Upgrade: websocket
+{"type": "response", "id": "reg", "payload": {"returnValue": true, "pairingType": "PROMPT"}}
+{"type": "registered", "id": "reg", "payload": {"client-key": "KEY4"}}
+goodbye
+close 03e8
+the end
+== WebSocket 6, /
+101 Switching Protocols
+Connection: upgrade
+Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
+Upgrade: websocket
+{"type": "response", "id": "", "payload": {"returnValue": true, "pairingType": "PROMPT"}}
+{"type": "registered", "id": "", "payload": {"client-key": "KEY5"}}
+goodbye
+close 03e8
+the end
+== WebSocket 7, /
+101 Switching Protocols
+Connection: upgrade
+Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
+Upgrade: websocket
+{"type": "response", "id": null, "payload": {"returnValue": true, "pairingType": "PROMPT"}}
+{"type": "registered", "id": null, "payload": {"client-key": "KEY6"}}
+goodbye
+close 03e8
+the end
+== WebSocket 8, /
+101 Switching Protocols
+Connection: upgrade
+Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
+Upgrade: websocket
+{"type": "registered", "id": "reg", "payload": {"client-key": "KEY1"}}
+{"type": "response", "id": "r", "payload": {"returnValue": true, "callerId": "secondscreen.client", "volumeStatus": {"activeStatus": true, "adjustVolume": true, "maxVolume": 100, "muteStatus": false, "volume": 12, "mode": "normal", "soundOutput": "tv_speaker"}}}
+goodbye
+close 03e8
+the end
+== WebSocket 9, /
+101 Switching Protocols
+Connection: upgrade
+Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
+Upgrade: websocket
+{"type": "response", "id": "reg", "payload": {"returnValue": true, "pairingType": "PROMPT"}}
+{"type": "error", "id": "reg", "error": "403 User denied access", "payload": {}}
+{"type": "error", "id": "r", "error": "401 insufficient permissions (not registered)", "payload": {}}
+goodbye
+close 03e8
+the end
+== WebSocket 10, /
+101 Switching Protocols
+Connection: upgrade
+Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
+Upgrade: websocket
+{"type": "response", "id": "reg", "payload": {"returnValue": true, "pairingType": "PROMPT"}}
+{"type": "error", "id": "reg", "error": "403 User denied access", "payload": {}}
+goodbye
+close 03e8
+the end
+== WebSocket 11, /
+101 Switching Protocols
+Connection: upgrade
+Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
+Upgrade: websocket
+{"type": "response", "id": "reg", "payload": {"returnValue": true, "pairingType": "PROMPT"}}
+{"type": "registered", "id": "reg", "payload": {"client-key": "KEY7"}}
+goodbye
+close 03e8
+the end
+== WebSocket 12, /
+101 Switching Protocols
+Connection: upgrade
+Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
+Upgrade: websocket
+{"type": "response", "id": "reg", "payload": {"returnValue": true, "pairingType": "PROMPT"}}
+{"type": "registered", "id": "reg", "payload": {"client-key": "KEY8"}}
+goodbye
+close 03e8
+the end
+== WebSocket 13, /
+101 Switching Protocols
+Connection: upgrade
+Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
+Upgrade: websocket
+the end
+goodbye
+== WebSocket 14, /
+101 Switching Protocols
+Connection: upgrade
+Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
+Upgrade: websocket
+the end
+goodbye
+== WebSocket 15, /
+101 Switching Protocols
+Connection: upgrade
+Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
+Upgrade: websocket
+the end
+goodbye
+== WebSocket 16, /resources/nonsense/netinput.pointer.sock
+404 Not Found
+Content-Type: text/plain; charset=utf-8
+404: Not Found
+goodbye
+== WebSocket 17, /x
+404 Not Found
+Content-Type: text/plain; charset=utf-8
+404: Not Found
+goodbye
+== WebSocket 18, /
+400 Bad Request
+Content-Type: text/plain; charset=utf-8
+Unsupported version: 12
+goodbye
+== WebSocket 19, /
+400 Bad Request
+Content-Type: text/plain; charset=utf-8
+Handshake error: None
+goodbye
