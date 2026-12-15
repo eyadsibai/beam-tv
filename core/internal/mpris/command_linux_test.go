@@ -55,8 +55,12 @@ func TestCommand_AChildThatLeftTheGroup(t *testing.T) {
 	var out strings.Builder
 	start := time.Now()
 	// The child holds the output open, in a session of its own, which the kill doesn't reach
-	b.command(300*time.Millisecond, &out, io.Discard, "sh", "-c",
-		`setsid sh -c 'echo $$ >"$0"; exec sleep 60' "$1" & sleep 60`, "sh", pidFile)
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(leaverEnv, pidFile) // this program again, as the child (TestMain)
+	b.command(300*time.Millisecond, &out, io.Discard, "sh", "-c", `"$0" & sleep 60`, self)
 	if took := time.Since(start); took > 5*time.Second {
 		t.Errorf("took %v", took)
 	}
