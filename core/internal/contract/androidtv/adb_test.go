@@ -30,20 +30,28 @@ package androidtv
 
 import (
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf16"
 	"unicode/utf8"
 )
 
-func adb(args []string) int {
+func adb(args []string) (code int) {
+	defer func() { // too few words: Python's IndexError, which ends it with 1
+		if r := recover(); r != nil {
+			fmt.Fprintln(os.Stderr, "IndexError: list index out of range")
+			code = 1
+		}
+	}()
 	d := os.Getenv("ADB_STUB")
 	appendTo := func(name, line string) {
-		f, err := os.OpenFile(filepath.Join(d, name), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+		f, err := os.OpenFile(filepath.Join(d, name), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o666) // as open() does: the umask decides
 		if err == nil {
 			f.WriteString(line + "\n")
 			f.Close()
@@ -60,9 +68,10 @@ func adb(args []string) int {
 		if err != nil {
 			return def
 		}
-		return string(b)
+		// as Python's read_text: a text file, whose \r\n and \r are \n
+		return strings.NewReplacer("\r\n", "\n", "\r", "\n").Replace(string(b))
 	}
-	write := func(name, text string) { os.WriteFile(filepath.Join(d, name), []byte(text), 0o600) }
+	write := func(name, text string) { os.WriteFile(filepath.Join(d, name), []byte(text), 0o666) }
 	has := func(name string) bool { _, err := os.Stat(filepath.Join(d, name)); return err == nil }
 	if has("hang") {
 		time.Sleep(30 * time.Second)
@@ -97,7 +106,7 @@ func adb(args []string) int {
 		return 0
 	case len(args) > 1 && args[0] == "mdns" && args[1] == "services":
 		fmt.Println("List of discovered mdns services")
-		fmt.Println(strings.TrimRight(read("mdns", ""), " \t\n\r\v\f"))
+		fmt.Println(strings.TrimRightFunc(read("mdns", ""), pySpace))
 		return 0
 	case len(args) > 0 && args[0] == "disconnect":
 		return 0
@@ -114,10 +123,11 @@ func adbShell(args []string, state string, read func(string, string) string, wri
 		time.Sleep(time.Duration(secs * float64(time.Second)))
 	}
 	if state != "device" {
+		notFound := fmt.Sprintf("error: device '%s' not found\n", args[1]) // (Python's says it first, whatever the state)
 		why, ok := map[string]string{"unauthorized": "error: device unauthorized.\n", "offline": "error: device offline\n",
 			"gone": "adb: error: failed to get feature set: device offline\n"}[state]
 		if !ok {
-			why = fmt.Sprintf("error: device '%s' not found\n", args[1])
+			why = notFound
 		}
 		os.Stderr.WriteString(why)
 		return 1
@@ -137,9 +147,9 @@ func adbShell(args []string, state string, read func(string, string) string, wri
 			fmt.Println("81725.45 160532.10")
 			fmt.Print(read("dump_head", ""))
 			fmt.Println("      active=true")
-			fmt.Printf("      state=PlaybackState {state=%s, position=%d, buffered position=0, "+
+			fmt.Printf("      state=PlaybackState {state=%s, position=%s, buffered position=0, "+
 				"speed=0.0, updated=81725450, actions=3669, custom actions=[], active item id=-1, error=null}\n",
-				strings.TrimSpace(read("player_state", "PAUSED(2)")), int(p*1000))
+				strings.TrimSpace(read("player_state", "PAUSED(2)")), pyInt(p*1000))
 			fmt.Printf("      metadata: size=3, description=%s, null, null\n", read("title", "A Film"))
 		} else {
 			fmt.Print(read("dump", ""))
@@ -221,11 +231,21 @@ func pyJSON(list []string) string {
 	return b.String()
 }
 
-// pyFloat is a float as Python's str() writes it: 40.0, 12.5.
+// pyFloat is a float as Python's str() writes it: 40.0, 12.5, and from 1e16 up or under
+// 0.0001, 1e+16 and 1e-05.
 func pyFloat(f float64) string {
+	if a := math.Abs(f); a != 0 && (a >= 1e16 || a < 1e-4) {
+		return strconv.FormatFloat(f, 'e', -1, 64)
+	}
 	s := strconv.FormatFloat(f, 'f', -1, 64)
 	if !strings.Contains(s, ".") {
 		s += ".0"
 	}
 	return s
 }
+
+// pyInt is Python's int(f), however big: f without what's after its point.
+func pyInt(f float64) string { return strconv.FormatFloat(math.Trunc(f)+0, 'f', 0, 64) } // (+0: -0 is 0)
+
+// pySpace is what Python's str.isspace takes: Go's spaces, and the separators 0x1c to 0x1f.
+func pySpace(r rune) bool { return unicode.IsSpace(r) || r >= 0x1c && r <= 0x1f }

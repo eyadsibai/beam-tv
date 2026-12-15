@@ -370,7 +370,7 @@ func TestSetup_OneSetUpAlreadyIsntPairedAgain(t *testing.T) {
 func TestSetup_NetworkDebuggingIsSetUpOnTheTVFound(t *testing.T) {
 	// ...and not on the current one, another Android TV
 	h := newTV(t)
-	other := h.usualPorts("")
+	other := h.usualPorts(atvremote.Options{})
 	h.Config("BEAM_TV=den", `BEAM_TV_living="`+h.line(line{})+`"`, `BEAM_TV_den="androidtv `+other.Host()+`"`)
 	if r := h.pair(other, nil, "pair"); r.Code != 0 {
 		t.Fatalf("pair: exit %d, stderr %q", r.Code, r.Err)

@@ -9,7 +9,6 @@ package androidtv
 import (
 	"os"
 	"regexp"
-	"runtime"
 	"slices"
 	"strings"
 	"syscall"
@@ -127,16 +126,6 @@ func TestDifferences_ADifferentDeviceAtTheAddress(t *testing.T) {
 	h.wantKeys()
 }
 
-// usualPorts is another TV, on a TV's own ports (6466 and 6467), as beam pair <address> and
-// setup find one, with this MAC address ("": the default).
-func (h *home) usualPorts(mac string) *contract.Sim {
-	h.t.Helper()
-	if runtime.GOOS != "linux" { // not a test's want: the system's (as Python's skipUnless was)
-		h.t.Skip("two simulators need two loopback addresses, and only Linux has more than 127.0.0.1")
-	}
-	return h.newSim(atvremote.Options{APIPort: 6466, PairPort: 6467, MAC: mac})
-}
-
 // settings are the config's lines as name: value, the value's quotes gone.
 func (h *home) settings() map[string]string {
 	h.t.Helper()
@@ -153,7 +142,7 @@ func TestDifferences_PairingASecondTV(t *testing.T) {
 	// that was current before: the second TV's MAC on the first one's line
 	eachPairing(t, func(t *testing.T, h *home, args []string) {
 		const otherMAC = "02:00:00:00:00:41"
-		other := h.usualPorts(otherMAC)
+		other := h.usualPorts(atvremote.Options{MAC: otherMAC})
 		r := h.pair(other, nil, slices.Concat(args, []string{other.Host()})...)
 		if r.Code != 0 || r.Err != "" {
 			t.Fatalf("exit %d, stderr %q", r.Code, r.Err)
@@ -194,7 +183,7 @@ func TestDifferences_AMACSavedOnTheWrongTV(t *testing.T) {
 	// What androidtv left (above), and no other TV to be refused for: the command the refusal
 	// gives puts it right, whichever TV is current, and both work
 	h := newTV(t)
-	other := h.usualPorts("02:00:00:00:00:41")
+	other := h.usualPorts(atvremote.Options{MAC: "02:00:00:00:00:41"})
 	if r := h.pair(other, nil, "pair", other.Host()); r.Code != 0 {
 		t.Fatalf("exit %d, stderr %q", r.Code, r.Err)
 	}

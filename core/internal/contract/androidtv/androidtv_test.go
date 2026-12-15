@@ -24,6 +24,7 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -86,10 +87,7 @@ func newPairedTV(t *testing.T, opts atvremote.Options) *home {
 	t.Parallel()
 	pems, err := identity()
 	must(t, err)
-	b, _ := pem.Decode(pems[0])
-	cert, err := x509.ParseCertificate(b.Bytes)
-	must(t, err)
-	opts.Paired = []*x509.Certificate{cert}
+	opts.Paired = []*x509.Certificate{thisMachine(t)}
 	h := newHome(t, opts)
 	h.File(keys+"/androidtv-cert.pem", string(pems[0]), 0o600)
 	h.File(keys+"/androidtv-key.pem", string(pems[1]), 0o600)
@@ -130,6 +128,28 @@ func (h *home) newSim(opts atvremote.Options) *contract.Sim {
 		opts.Host = contract.Loopback(h.t, ports...)
 		return atvremote.Start(opts)
 	})
+}
+
+// usualPorts is another TV, on a TV's own ports (6466 and 6467), as beam pair <address> and
+// setup find one, started with these options.
+func (h *home) usualPorts(opts atvremote.Options) *contract.Sim {
+	h.t.Helper()
+	if runtime.GOOS != "linux" { // not a test's want: the system's (as Python's skipUnless was)
+		h.t.Skip("two simulators need two loopback addresses, and only Linux has more than 127.0.0.1")
+	}
+	opts.APIPort, opts.PairPort = 6466, 6467
+	return h.newSim(opts)
+}
+
+// thisMachine is the certificate this machine pairs with (identity's), for a TV that knows it.
+func thisMachine(t *testing.T) *x509.Certificate {
+	t.Helper()
+	pems, err := identity()
+	must(t, err)
+	b, _ := pem.Decode(pems[0])
+	cert, err := x509.ParseCertificate(b.Bytes)
+	must(t, err)
+	return cert
 }
 
 // line is a TV's line in the config: the simulator, at its ports, with its MAC address saved,
@@ -228,11 +248,11 @@ func (h *home) wantCore(args, ran []string) {
 	}
 }
 
-// coreRuns is what beam-core has been run with (Home.CoreRuns), but the sleep timers and the
-// speaker, which the bash beam's status asks beam-core for besides the TV's half.
+// coreRuns is what beam-core has been run with (Home.CoreRuns), but the sleep timers and, in
+// bash, the speaker, which the bash beam's status asks beam-core for besides the TV's half.
 func (h *home) coreRuns() []string {
 	return slices.DeleteFunc(h.CoreRuns(), func(s string) bool {
-		return strings.HasPrefix(s, "beam --sleep-timer status") || strings.HasPrefix(s, "speaker ")
+		return strings.HasPrefix(s, "beam --sleep-timer status") || h.bash && strings.HasPrefix(s, "speaker ")
 	})
 }
 
