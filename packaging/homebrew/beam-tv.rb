@@ -23,15 +23,14 @@ class BeamTv < Formula
     # The same layout install.sh links: the tools find ../share/beam beside them
     libexec.install ".local"
     bin_dir = libexec/".local/bin"
-    # beam needs bash 4+ and cast Python 3.11+; macOS's own are older
+    # beam needs bash 4+ and Python 3.11+; macOS's own are older
     python = Formula["python@3.13"].opt_bin/"python3.13"
     inreplace bin_dir/"beam" do |s|
       s.gsub! "#!/usr/bin/env bash", "#!#{Formula["bash"].opt_bin}/bash"
       s.gsub! "${BEAM_PYTHON:-python3}", "${BEAM_PYTHON:-#{python}}"
     end
-    inreplace bin_dir/"cast", "#!/usr/bin/env python3", "#!#{python}"
-    # dlna is a small sh script that runs the Go beam-core beside it, and beam runs it for the
-    # commands Go has
+    # cast and dlna are small sh scripts that run the Go beam-core beside them, and beam runs
+    # it for the commands Go has
     cd "core" do
       system "go", "build", *std_go_args(output: bin_dir/"beam-core", ldflags: "-s -w"), "./cmd/beam-core"
     end
