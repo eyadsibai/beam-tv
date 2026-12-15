@@ -99,7 +99,7 @@ class CasterHome(harness.Home):
         (self.install / "share").mkdir()
         (self.install / "share" / "beam").symlink_to(harness.SHARE)
         # With interpreters that are there: a Nix build has no /usr/bin/env
-        for name, interpreter in (("beam", shutil.which("bash")), ("cast", sys.executable)):
+        for name, interpreter in (("beam", shutil.which("bash")), ("cast", shutil.which("sh"))):
             copy = self.install / "bin" / name
             shutil.copy2(ROOT / ".local" / "bin" / name, copy)
             copy.write_bytes(f"#!{interpreter}\n".encode() + copy.read_bytes().partition(b"\n")[2])
@@ -220,7 +220,7 @@ class CasterHome(harness.Home):
 
     def argv(self, tool):
         if tool == "cast":
-            return [sys.executable, "-B", str(self.bin / "cast")]
+            return [str(self.bin / "cast")]
         if tool in ("beam-cast", "installed-beam"):
             return [str(self.install / "bin" / "beam"), *(["cast"] if tool == "beam-cast" else [])]
         return super().argv(tool)

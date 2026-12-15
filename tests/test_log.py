@@ -560,74 +560,6 @@ class NoSecretReachesTheLog(Sandbox):
         self.assertIn("] cast play: exit 1: cast: no such file: …", text)
         self.assertNotIn(SECRET, text)
 
-    def test_a_library_title_never(self):
-        import importlib.machinery
-        import importlib.util
-        import types
-        loader = importlib.machinery.SourceFileLoader("beamcast_log", str(BIN / "cast"))
-        spec = importlib.util.spec_from_loader("beamcast_log", loader)
-        cast = importlib.util.module_from_spec(spec)
-        loader.exec_module(cast)
-        import library
-        e = library.LibraryError(f"{SECRET} Movie is split into 2 files on home; Beam plays videos that are one file",
-                                 log_message="library: the item is split into 2 files")
-        player = types.SimpleNamespace(state="playing", index=0, items=[{"kind": "library"}], message="")
-        cast.Player.set_state(player, "error", str(e), e.log_message)
-        other = library.LibraryError(f"home has no file for {SECRET} Movie")
-        cast.Player.set_state(player, "error", str(other))
-        text = self.log.read_text()
-        self.assertIn("] error (library, 1 of 1): library: the item is split into 2 files\n", text)
-        self.assertIn("] error (library, 1 of 1): home has no file for …\n", text)
-        self.assertNotIn(SECRET, text)
-
-    def load_cast(self):
-        import importlib.machinery
-        import importlib.util
-        loader = importlib.machinery.SourceFileLoader("beamcast_log2", str(BIN / "cast"))
-        spec = importlib.util.spec_from_loader("beamcast_log2", loader)
-        cast = importlib.util.module_from_spec(spec)
-        loader.exec_module(cast)
-        return cast
-
-    def test_a_video_or_file_cast_cant_play_isnt_named(self):
-        import types
-        cast = self.load_cast()
-        os.environ["CAST_HWENC"] = "off"
-        vid = f"{SECRET[:5]}Ab_12"
-        self.stub("yt-dlp", f"import sys\nsys.stdin.read()\nprint('ERROR: [youtube] {vid}: Private video', "
-                            f"file=sys.stderr)\nsys.exit(1)\n")
-        self.stub("ffprobe", "import sys\nprint('Invalid data found', file=sys.stderr)\nsys.exit(1)\n")
-        player = types.SimpleNamespace(state="playing", index=0, items=[{"kind": "link"}], message="")
-        with self.assertRaises(cast.NamedError) as e:
-            cast.resolve_link(f"https://youtu.be/{vid}")
-        self.assertIn(vid, str(e.exception))   # the status says which
-        cast.Player.set_state(player, "error", str(e.exception), e.exception.log_message)
-        with self.assertRaises(cast.NamedError) as e:
-            cast.probe(str(self.home / f"The {SECRET} Part II.rmvb"))
-        cast.Player.set_state(player, "error", str(e.exception), e.exception.log_message)
-        text = self.log.read_text()
-        self.assertIn(": the link couldn't be played\n", text)
-        self.assertIn(": can't read the file\n", text)
-        self.assertNotIn(SECRET, text)
-        self.assertNotIn(vid, text)
-
-    def test_started_names_only_a_command_word(self):
-        os.environ["BEAM_LOG_DEBUG"] = "1"
-        cast = self.load_cast()
-        for argv, word in ((["cast", f"{SECRET} movie"], "…"), (["cast", "movie"], "…"), (["cast", "play"], "play"),
-                           (["cast"], "(no arguments)")):
-            with mock.patch.object(sys, "argv", argv):
-                # a main that does nothing, of cast's code (its globals)
-                tvcommon.run_logged("cast", type(lambda: 0)((lambda: 0).__code__, vars(cast)))
-                self.assertTrue(self.lines()[-1].endswith(f"] started: {word}"), self.lines()[-1])
-        # A TV tool's words are its COMMANDS
-        g = {"COMMANDS": {"vol": None}}
-        main = type(lambda: 0)((lambda: 0).__code__, g)
-        with mock.patch.object(sys, "argv", ["lgtv", "vol"]):
-            tvcommon.run_logged("lgtv", main)
-        self.assertTrue(self.lines()[-1].endswith("] started: vol"), self.lines()[-1])
-        self.assertNotIn(SECRET, self.log.read_text())
-
     def test_beam_tv_names_only_a_tv_command(self):
         r = self.beam("tv", f"cats{SECRET}")
         self.assertNotEqual(r.returncode, 0)
@@ -793,7 +725,6 @@ class RedactorTests(Sandbox):
                 self.assertEqual(r.returncode, 0, r.stderr)
                 (line,) = [ln for ln in self.lines() if f" c{i} INFO [" in ln]
                 self.assertEqual(line.split("] ", 1)[1] if "] " in line else "", c["out"])
-
 
     def test_corpus_bash_in_a_c_locale(self):
         self.test_corpus_bash(LC_ALL="C", LANG="C")

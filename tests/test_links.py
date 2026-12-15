@@ -6,18 +6,13 @@ pasted link is: a YouTube video, a YouTube link with no video in it (and why), o
 link. tests/link_cases.json says what each should make of the same links; this runs the
 Python, the JavaScript copies and the Go one on it. The Mac app's copy runs it in
 macos/test-shell.sh (macOS only)."""
-import atexit
-import importlib.util
 import json
 import os
 import pathlib
 import shutil
 import subprocess
 import sys
-import tempfile
 import unittest
-from importlib.machinery import SourceFileLoader
-from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / ".local" / "share" / "beam"))
@@ -37,22 +32,6 @@ def block(path):
     lines = text[start:text.index(END) + len(END)].split("\n")
     pad = len(lines[0]) - len(lines[0].lstrip())
     return "\n".join(line[pad:] for line in lines)
-
-
-def load_cast():
-    """.local/bin/cast as a module, its XDG folders in a scratch one (never the real home's)."""
-    tmp = tempfile.mkdtemp(prefix="beam-links-")
-    atexit.register(shutil.rmtree, tmp, ignore_errors=True)
-    run = os.path.join(tmp, "run")
-    os.makedirs(run, mode=0o700)
-    env = {"HOME": tmp, "XDG_CONFIG_HOME": os.path.join(tmp, "config"), "XDG_STATE_HOME": os.path.join(tmp, "state"),
-           "XDG_CACHE_HOME": os.path.join(tmp, "cache"), "XDG_RUNTIME_DIR": run, "BEAM_TV": "", "LGTV_HOST": ""}
-    with mock.patch.dict(os.environ, env):
-        path = str(ROOT / ".local" / "bin" / "cast")
-        spec = importlib.util.spec_from_loader("cast_links", SourceFileLoader("cast_links", path))
-        mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
-    return mod
 
 
 def want(case):
@@ -91,20 +70,6 @@ class PythonRules(unittest.TestCase):
         self.assertEqual(tvcommon.parse_youtube_id("dQw4w9WgXcQ"), "dQw4w9WgXcQ")
         with self.assertRaises(ValueError):
             tvcommon.parse_youtube_id("dQw4w9WgXcé")
-
-
-class CastsCopy(unittest.TestCase):
-    """cast's Chromecast app mode: the YouTube app gets a video a link names, as the remotes do."""
-
-    def test_cases(self):
-        cast = load_cast()
-        for case in CASES:
-            link = case["link"]
-            if not tvcommon.LINK_RE.fullmatch(link.strip()):
-                continue   # cast only ever gets links here
-            with self.subTest(link=link):
-                self.assertEqual(cast.youtube_video(link), case["id"] or None)
-                self.assertEqual(cast.link_start(link), case["start"])
 
 
 @unittest.skipUnless(shutil.which("node"), "needs node")

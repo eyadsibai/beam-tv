@@ -1,9 +1,9 @@
-"""Jellyfin and Plex libraries (library.py) and casting from them, against stub servers on
-localhost that answer like each server's HTTP API. Nothing here reaches a real server or TV."""
+"""Jellyfin and Plex libraries (library.py), against stub servers on localhost that answer like
+each server's HTTP API. Casting from them is beam-core's (core/internal/caster). Nothing here
+reaches a real server or TV."""
 
 import contextlib
 import http.server
-import importlib.util
 import io
 import json
 import os
@@ -19,7 +19,6 @@ import unittest
 import urllib.error
 import urllib.parse
 import urllib.request
-from importlib.machinery import SourceFileLoader
 from unittest import mock
 
 sys.dont_write_bytecode = True
@@ -30,10 +29,6 @@ sys.path.insert(0, str(ROOT / ".local" / "share" / "beam"))
 import library  # noqa: E402
 import tvcommon  # noqa: E402
 os.environ["BEAM_NO_DISCOVERY"] = "1"  # nothing here, or run from here, looks for devices on the LAN
-
-_spec = importlib.util.spec_from_loader("cast_for_library", SourceFileLoader("cast_for_library", str(BIN / "cast")))
-cast_mod = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(cast_mod)
 
 TOKEN = "tok-3f9a1c0d5e7b4a2f"
 PASSWORD = "pw-correct-horse"
@@ -684,19 +679,17 @@ class PlayableTests(LibraryTestCase):
         self.assertNotIn(TOKEN, p["url"])
         self.assertIn(TOKEN, p["headers"]["Authorization"])
         self.assertEqual((p["title"], p["duration"], p["position"], p["mime"]), ("Arrival (2016)", 6960, 600, "video/x-matroska"))
-        self.assertEqual(cast_mod.direct_ok(p["info"])[0], True)
         self.assertEqual(p["subs"]["url"], f"{self.jf.url}/Videos/m1/srcm1/Subtitles/3/0/Stream.srt")  # the external one
         with tempfile.TemporaryDirectory() as d:
             self.assertEqual(pathlib.Path(library.fetch_subs(p["subs"], d)).read_bytes(), SRT)
 
     def test_jellyfin_pixel_format_wins_over_bit_depth(self):
-        """8-bit 4:2:2 H.264 in an MP4: a Cast device can't decode it, so it isn't sent as it is."""
+        """8-bit 4:2:2 H.264 in an MP4: the pixel format the server says is the one given."""
         item = jf_movie(container="mp4")
         item["MediaSources"][0]["MediaStreams"][0]["PixelFormat"] = "yuv422p"
         with mock.patch.object(library.Jellyfin, "lookup", return_value=item):
             p = library.playable("library:jf:m1")
         self.assertEqual(p["info"]["streams"][0]["pix_fmt"], "yuv422p")
-        self.assertFalse(cast_mod.cast_direct_ok(p["info"], "video.mp4")[0])
 
     def test_plex_direct_url_and_subtitles(self):
         p = library.playable("px:100")
@@ -705,7 +698,6 @@ class PlayableTests(LibraryTestCase):
         self.assertEqual(p["headers"]["X-Plex-Token"], TOKEN)
         self.assertEqual(p["info"]["streams"][0], {"index": 0, "codec_type": "video", "codec_name": "hevc", "pix_fmt": "yuv420p10le",
                                                     "width": 1920, "height": 1080, "fps": 23.976})
-        self.assertTrue(cast_mod.direct_ok(p["info"])[0])
         self.assertEqual((p["subs"]["url"], p["subs"]["format"]), (self.px.url + "/library/streams/5", "srt"))
 
     def test_a_plex_movie_in_several_files_is_refused(self):
@@ -775,239 +767,6 @@ class CorpusTests(unittest.TestCase):
             with self.subTest(case=case):
                 self.assertEqual(library.identity(case), case["identity"])
                 self.assertIs(library.same_server(case, case["recorded"]), case["same"])
-
-
-class CastLibraryTests(LibraryTestCase):
-    """cast plays library items: the TV gets the server's URL with the token, and nothing the
-    user sees (status, the saved queue, the log) holds it."""
-
-    def setUp(self):
-        super().setUp()
-        self.add_both()
-        self.soaps = []
-        self.patches = [mock.patch.object(cast_mod, "QUEUE_FILE", str(self.root / "queue.json")),
-                        mock.patch.object(cast_mod, "POSITIONS", str(self.root / "state" / "cast" / "positions.json")),
-                        mock.patch.object(cast_mod, "RUNTIME", str(self.root / "run")),
-                        mock.patch.object(cast_mod.dlna, "soap", side_effect=lambda ctrl, svc, action, args, **kw:
-                                          self.soaps.append((action, args)) or {}),
-                        mock.patch.object(cast_mod.MEDIA, "kill_streams"),
-                        mock.patch.object(cast_mod, "hw_encoder", return_value=None),
-                        mock.patch.object(cast_mod, "log")]
-        for p in self.patches:
-            p.start()
-        os.makedirs(self.root / "run", exist_ok=True)
-        self.player = cast_mod.Player()
-        self.player.ctrl, self.player.my_ip = "ctrl", "192.168.1.5"
-
-    def tearDown(self):
-        for p in self.patches:
-            p.stop()
-        super().tearDown()
-
-    def prepare(self, src, transcode=False):
-        item = self.player.make_item(src, {"transcode": transcode, "titles": {src: "Queued title"}})
-        self.assertEqual(item["kind"], "library")
-        self.player.items, self.player.index = [item], 0
-        with mock.patch.object(cast_mod.Player, "ensure_tv"):
-            self.player.prepare(self.player.gen, item, from_start=False)
-        kind, _, prep = self.result()
-        self.assertEqual(kind, "_prepared", prep)
-        return prep
-
-    def result(self):
-        """The prepare thread's answer, past its progress notes."""
-        while True:
-            kind, a, b = self.player.actions.get_nowait()
-            if kind != "_call":
-                return kind, a, b
-
-    def test_direct_play_hands_the_tv_the_servers_url(self):
-        with mock.patch.object(cast_mod, "tv_can_reach", return_value=True):  # the stub stands in for a LAN server
-            prep = self.prepare("library:jf:m1")
-        self.assertEqual((prep["mode"], prep["resume"], prep["title"]), ("direct", 600, "Arrival (2016)"))
-        self.assertTrue(prep["subs"].endswith(".srt"))
-        self.player.prepared(self.player.gen, prep)
-        uri = next(a for action, a in self.soaps if action == "SetAVTransportURI")["CurrentURI"]
-        self.assertIn(f"ApiKey={TOKEN}", uri)
-        self.assertTrue(uri.startswith(f"{self.jf.url}/Videos/m1/stream.mkv"))
-        snap = json.dumps(self.player.snapshot())
-        self.assertNotIn(TOKEN, snap)
-        self.assertEqual(self.player.snapshot()["src"], "library:jf:m1")
-        self.assertNotIn(TOKEN, pathlib.Path(cast_mod.QUEUE_FILE).read_text())
-
-    def test_ffmpeg_reads_through_cast_and_never_sees_the_token(self):
-        # cast's own HTTP server, and a stand-in ffmpeg that records its argv and environment
-        httpd = cast_mod.HTTPServer(("127.0.0.1", 0), cast_mod.Handler)
-        threading.Thread(target=httpd.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
-        self.addCleanup(httpd.server_close)
-        self.addCleanup(httpd.shutdown)
-        fake = self.root / "fakebin"
-        fake.mkdir()
-        seen = self.root / "ffmpeg-seen"
-        (fake / "ffmpeg").write_text(f'#!/bin/sh\nprintf "%s\\n" "$@" >"{seen}.argv"\nenv >"{seen}.env"\nprintf converted\n')
-        (fake / "ffmpeg").chmod(0o755)
-        with mock.patch.object(cast_mod, "PORT", httpd.server_address[1]), \
-                mock.patch.dict(os.environ, {"PATH": f"{fake}{os.pathsep}{os.environ['PATH']}"}):
-            prep = self.prepare("library:px:32")  # MPEG-4 Part 2 in AVI: converted
-            self.assertEqual(prep["mode"], "stream")
-            (url, headers), = prep["stream"]["inputs"]
-            self.assertTrue(url.startswith(f"http://127.0.0.1:{httpd.server_address[1]}/relay/"), url)
-            self.assertEqual(headers, {})
-            cast_mod.MEDIA.set("tok", stream=prep["stream"])
-            with urllib.request.urlopen(f"http://127.0.0.1:{httpd.server_address[1]}/stream/tok/video.mkv", timeout=10) as r:
-                self.assertEqual(r.read(), b"converted")
-            argv = pathlib.Path(f"{seen}.argv").read_text()
-            self.assertIn(url, argv.splitlines())
-            self.assertNotIn(TOKEN, argv)
-            self.assertNotIn(TOKEN, pathlib.Path(f"{seen}.env").read_text())
-
-            # The relay fetches the video with the token in a header, ranges and all
-            req = urllib.request.Request(url, headers={"Range": "bytes=2-4"})
-            with urllib.request.urlopen(req, timeout=10) as r:
-                self.assertEqual((r.status, r.read(), r.headers["Content-Range"]), (206, b"IDA", "bytes 2-4/7"))
-            sent = [rq for rq in self.px.requests if rq[1] == "/library/parts/32/1/file.avi"][-1]
-            self.assertEqual((sent[2]["X-Plex-Token"], sent[2]["Range"]), (TOKEN, "bytes=2-4"))
-            with urllib.request.urlopen(url, timeout=10) as r:
-                self.assertEqual(r.read(), b"AVIDATA")
-            bad = url.replace("/relay/", "/relay/x")
-            with self.assertRaises(urllib.error.HTTPError) as e:
-                urllib.request.urlopen(bad, timeout=10)
-            self.assertEqual(e.exception.code, 404)
-
-    def test_a_superseded_command_registers_no_relay(self):
-        before = dict(cast_mod.MEDIA.relays)
-        item = self.player.make_item("library:px:32", {})
-        self.player.items, self.player.index = [item], 0
-        with mock.patch.object(cast_mod.Player, "ensure_tv"):
-            self.player.prepare(self.player.gen - 1, item, from_start=False)  # a newer command took over
-        self.assertEqual(cast_mod.MEDIA.relays, before)
-        with self.assertRaises(cast_mod.queue.Empty):
-            self.result()  # nothing reported: the newer command reports for itself
-
-    def test_relays_keep_a_few_videos(self):
-        urls = [cast_mod.MEDIA.relay_url(f"http://h/{n}.mkv", {"X-Plex-Token": TOKEN}) for n in range(cast_mod.RELAYS_KEPT + 2)]
-        self.assertTrue(all(u.endswith("/v.mkv") for u in urls))
-        keys = [u.split("/")[4] for u in urls]
-        self.assertEqual(list(cast_mod.MEDIA.relays)[-cast_mod.RELAYS_KEPT:], keys[-cast_mod.RELAYS_KEPT:])
-        self.assertNotIn(keys[0], cast_mod.MEDIA.relays)
-
-    def test_transcode_https_and_localhost_go_through_ffmpeg(self):
-        self.assertEqual(self.prepare("library:jf:m1")["mode"], "stream")  # the stub is on 127.0.0.1
-        with mock.patch.object(cast_mod, "tv_can_reach", return_value=True):
-            self.assertEqual(self.prepare("library:jf:m1", transcode=True)["mode"], "stream")
-        p = library.playable("library:jf:m1") | {"tv_url": "https://jf.example/Videos/m1/stream.mkv?ApiKey=x"}
-        with mock.patch.object(library, "playable", return_value=p):
-            self.assertEqual(self.prepare("library:jf:m1")["mode"], "stream")
-
-    def test_on_a_google_cast_device_by_its_rules(self):
-        # m1 is H.264 and AAC in Matroska: a DLNA TV fetches it as it is, a Cast device can't play
-        # Matroska, so it gets the video copied into an MP4 stream
-        with mock.patch.object(cast_mod, "tv_can_reach", return_value=True):
-            self.assertEqual(self.prepare("library:jf:m1")["mode"], "direct")
-            self.player.via = "chromecast"
-            try:
-                prep = self.prepare("library:jf:m1")
-            finally:
-                self.player.via = "dlna"
-        self.assertEqual(prep["mode"], "stream")
-        self.assertEqual(prep["stream"]["mime"], cast_mod.CAST_STREAM_MIME)
-        self.assertEqual(prep["stream"]["vargs"][-1:], ["copy"])
-        self.assertEqual(prep["stream"]["aargs"], ["-c:a", "copy"])
-        self.assertTrue(prep["uhd"])  # 3840x1600: converted to 1080p if the device can't play it
-        # A Nest Hub plays 720p at most: the server's size says this one is bigger, so it's scaled
-        self.player.via, self.player.ctrl = "chromecast", mock.Mock(model="Google Nest Hub")
-        try:
-            with mock.patch.object(cast_mod, "hw_encoder", return_value=None):
-                prep = self.prepare("library:jf:m1")
-        finally:
-            self.player.via, self.player.ctrl = "dlna", None
-        self.assertEqual(prep["stream"]["vargs"][-2:], ["-vf", cast_mod.scale_into(720)])
-
-    def test_the_tv_fetches_only_a_lan_address_over_http(self):
-        for url, ok in (("http://192.168.1.10:8096/x", True), ("http://media.lan/x", True), ("https://jf.example/x", False),
-                        ("http://localhost:8096/x", False), ("http://localhost.:8096/x", False),
-                        ("http://LocalHost.:8096/x", False), ("http://media.localhost./x", False),
-                        ("http://127.0.0.1:8096/x", False), ("http://[::1]:8096/x", False)):
-            with self.subTest(url=url):
-                self.assertEqual(cast_mod.tv_can_reach(url), ok)
-
-    def test_a_place_remembered_here_beats_the_servers_even_the_start(self):
-        with mock.patch.object(cast_mod, "tv_can_reach", return_value=True):
-            self.assertEqual(self.prepare("library:jf:m1")["resume"], 600)  # nothing here: the server's
-            cast_mod.remember_position("library:jf:m1", 20, 6960)  # stopped near the start, in Beam
-            self.assertEqual(self.prepare("library:jf:m1")["resume"], 0)
-            cast_mod.remember_position("library:jf:m1", 1234, 6960)
-            self.assertEqual(self.prepare("library:jf:m1")["resume"], 1234)
-
-    def test_an_item_queued_from_a_server_the_name_no_longer_means(self):
-        item = self.player.make_item("library:px:32", {})
-        self.assertEqual(item["server"], "px-1")
-        SERVER_IDS["plex"] = "px-2"
-        self.assertEqual(self.run_main("add", "plex", self.px.url, "--name", "px", stdin=TOKEN + "\n")[0], 0)
-        self.player.items, self.player.index = [item], 0
-        before = len(self.px.requests)
-        with mock.patch.object(cast_mod.Player, "ensure_tv"):
-            self.player.prepare(self.player.gen, item, from_start=False)
-        kind, _, msg = self.result()
-        self.assertEqual(kind, "_failed")
-        self.assertIn("another server now", msg)
-        self.assertEqual(len(self.px.requests), before)  # its id wasn't looked up on the new server
-
-    def test_finishing_a_library_item_remembers_the_start(self):
-        cast_mod.remember_position("library:jf:m1", 900, 6960)
-        cast_mod.remember_position("/v/a.mkv", 900, 6960)
-        cast_mod.forget_position("library:jf:m1")
-        cast_mod.forget_position("/v/a.mkv")
-        saved = tvcommon.read_json(cast_mod.POSITIONS)
-        self.assertEqual(saved["library:jf:m1"]["pos"], 0)  # not the server's place again
-        self.assertNotIn("/v/a.mkv", saved)
-        self.assertEqual(library.local_position("library:jf:m1"), 0)
-
-    def test_halt_waits_for_a_relay_being_registered(self):
-        # prepare_library checks its command is current and registers its relay under the
-        # player's lock; a newer command (halt) can't slip in between
-        held, release = threading.Event(), threading.Event()
-
-        def hold():
-            with self.player.lock:
-                held.set()
-                release.wait(5)
-        t = threading.Thread(target=hold)
-        t.start()
-        held.wait(5)
-        gen = self.player.gen
-        h = threading.Thread(target=self.player.halt)
-        h.start()
-        time.sleep(0.1)
-        self.assertEqual(self.player.gen, gen)
-        release.set()
-        t.join(5)
-        h.join(5)
-        self.assertEqual(self.player.gen, gen + 1)
-
-    def test_library_items_queued_by_an_older_caster_are_library_items(self):
-        pathlib.Path(cast_mod.QUEUE_FILE).write_text(json.dumps({"items": [
-            {"src": "library:jf:m1", "kind": "file", "title": "library:jf:m1"},
-            {"src": "/videos/a.mkv", "kind": "file", "title": "a.mkv"}], "index": 0}))
-        self.assertEqual([i["kind"] for i in cast_mod.Player().items], ["library", "file"])
-
-    def test_a_server_error_is_the_players_message(self):
-        item = self.player.make_item("library:jf:gone", {})
-        self.player.items, self.player.index = [item], 0
-        with mock.patch.object(cast_mod.Player, "ensure_tv"):
-            self.player.prepare(self.player.gen, item, from_start=False)
-        kind, _, msg = self.result()
-        self.assertEqual((kind, msg), ("_failed", "jf has no item gone"))
-
-    def test_expand_resolves_ids_titles_and_seasons(self):
-        titles = {}
-        out, start = cast_mod.expand(["jf:m1"], from_library=True, titles=titles)
-        self.assertEqual((out, start, titles), (["library:jf:m1"], 0, {"library:jf:m1": "Arrival (2016)"}))
-        out, _ = cast_mod.expand(["library:jf:e2"], folder=True)
-        self.assertEqual(out, ["library:jf:e2", "library:jf:e3"])
-        with self.assertRaises(SystemExit) as e:
-            cast_mod.expand(["library:jf:gone"])
-        self.assertIn("jf has no item gone", str(e.exception.code))
 
 
 class BeamLibraryShellTests(unittest.TestCase):
