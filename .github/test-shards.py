@@ -49,7 +49,6 @@ UNIT_LINUX = {
     "contract.test_beam_setup": 280,
     "contract.test_beam_speakers": 93,
     "contract.test_beam_status": 25,
-    "contract.test_cast_pipe": 100,
     "contract.test_caster": 260,
     "contract.test_caster_media": 190,
     "contract.test_config": 12,
@@ -72,8 +71,7 @@ UNIT_LINUX = {
     "test_stdin": 21,
     "test_tv_emulator": 7,
 }
-# macOS's are medians of the runs 49118506740, 49118571661, 49119684366 and 49122516858
-# (test_cast_pipe against beam-core: 49119684366 only, the one that ran it). test_caster and
+# macOS's are medians of the runs 49118506740, 49118571661, 49119684366 and 49122516858. test_caster and
 # test_caster_media are estimates, from Linux's: no macOS run has finished with them yet
 UNIT_MACOS = {
     "contract.test_beam_doctor": 20,
@@ -116,7 +114,6 @@ CONTRACT_GO_MACOS = {
     "test_beam_settings": 30,
     "test_beam_settings_go": 40,
     "test_beam_speakers": 43,
-    "test_cast_pipe": 80,
     "test_dlna": 35,
     "test_lg": 72,
     "test_lg_local": 2,

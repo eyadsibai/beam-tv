@@ -2,8 +2,8 @@
 // name, it runs that tool. `beam-core <tool> ...` works too.
 //
 // It has beam (the Go beam, which the bash beam runs for the commands it has: see
-// internal/cli), dlna, cast (the caster, and its background service), what reaches a Google
-// Cast device for the Python cast (chromecast-pipe) and tvcommon's read-only settings commands.
+// internal/cli), dlna, cast (the caster, and its background service) and tvcommon's read-only
+// settings commands.
 // Once Go does all of beam, this program is beam.
 package main
 
@@ -17,7 +17,6 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/caster"
 	"github.com/eyadsibai/beam-tv/core/internal/cli"
 	"github.com/eyadsibai/beam-tv/core/internal/dlna"
-	"github.com/eyadsibai/beam-tv/core/internal/drivers/chromecast"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 	"github.com/eyadsibai/beam-tv/core/internal/sleeptimer"
 )
@@ -30,10 +29,8 @@ var tools = map[string]func(args []string) int{
 	"speaker": cli.Speaker, // the bash beam's: one command for the speaker it has worked out
 	// the wireless screen under its own name, until a release after the bar and the menu ask beam
 	"tv-screen": cli.Screen,
-	// what cast drives a Google Cast device through, in a process of its own
-	"chromecast-pipe": chromecast.PipeMain,
-	"tvcommon":        func(args []string) int { return config.Main(args, os.Stdout, os.Stderr) },
-	"discover":        cli.Discover, // the bash beam's, and beam setup's: what's on the network
+	"tvcommon":  func(args []string) int { return config.Main(args, os.Stdout, os.Stderr) },
+	"discover":  cli.Discover, // the bash beam's, and beam setup's: what's on the network
 }
 
 // api is what this beam-core offers the bash beam, which says which it needs in

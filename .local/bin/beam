@@ -162,7 +162,7 @@ CORE="${BEAM_CORE_BIN:-${SELF%/*}/beam-core}"
 # (a run's first core_ready, before any subshell, so the answer is passed on): only what it
 # lacks fails.
 # 3: beam-core tv for an HDMI-CEC TV, and beam adapters
-# 4: beam-core chromecast-pipe, which cast runs for a Google Cast device
+# 4: beam-core chromecast-pipe, which the Python cast ran for a Google Cast device (gone with it)
 # 5: beam-core speaker, one command for a speaker of any kind (core_speaker)
 # 6: beam-core discover, the search of the network
 # 7: beam-core tv for an Android TV

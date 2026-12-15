@@ -1,4 +1,4 @@
-"""What the Google Cast contract tests (test_beam_chromecast.py, test_cast_pipe.py) share: the
+"""What the Google Cast contract tests (test_beam_chromecast.py) share: the
 Cast simulator, and a scratch home with beam and beam-core installed in it whose only TV is the
 simulator.
 
@@ -29,7 +29,6 @@ import shutil
 import socket
 import subprocess
 import sys
-import tempfile
 import threading
 import unittest
 import urllib.error
@@ -207,17 +206,6 @@ class CastHome(harness.Home):
         return subprocess.run([str(self.beam_path), *map(str, args)], capture_output=True, env=env,
                               timeout=timeout, cwd=self.root, check=False, input=input)
 
-    def pipe(self, host=None, env=None):
-        """`beam-core chromecast-pipe <host>` as a child, its stdin and stdout pipes, stderr
-        captured to a file."""
-        err = tempfile.TemporaryFile()
-        p = subprocess.Popen([harness.core(), "chromecast-pipe", host or self.host],
-                             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=err,
-                             env={**self.env, **(env or {})}, cwd=self.root, text=True, start_new_session=True)
-        harness.reap_on_exit(p)
-        p.err_file = err
-        return p
-
     def uv_runs(self):
         return harness.runs(self.uv_log)
 
@@ -231,11 +219,9 @@ class CastHome(harness.Home):
 class CastTestCase(unittest.TestCase):
     """The simulator as the Cast device called kitchen, reset before each test."""
 
-    needs = "driver"     # what of beam-core's the class tests: "driver" (through beam) or "pipe"
-
     @classmethod
     def setUpClass(cls):
-        if cls.needs == "driver" and not shutil.which("jq"):
+        if not shutil.which("jq"):
             skip_or_fail("beam needs jq")
         cls.sim = sim()
         cls.sim.reset()

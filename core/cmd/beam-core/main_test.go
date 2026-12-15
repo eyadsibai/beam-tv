@@ -34,11 +34,10 @@ func TestDispatch(t *testing.T) {
 		{[]string{"beam-core", "lgtv", "status"}, 127},
 		{[]string{"/x/androidtv", "on"}, 127}, // gone too
 		{[]string{"/x/samsungtv", "on"}, 127},
-		{[]string{"beam-core", "cast", "--help"}, 0}, // the caster (C5)
+		{[]string{"beam-core", "chromecast-pipe", "--help"}, 127}, // gone with the Python cast (C6)
+		{[]string{"beam-core", "cast", "--help"}, 0},              // the caster (C5)
 		{[]string{"/x/cast", "--help"}, 0},
 		{[]string{"beam-core", "cast", "nope"}, 1},
-		{[]string{"beam-core", "chromecast-pipe", "--help"}, 0},
-		{[]string{"beam-core", "chromecast-pipe"}, 2},
 		{[]string{"beam-core", "nope"}, 127},
 		{[]string{"tvcommon", "slug", "A b"}, 0},
 		{[]string{"beam-core", "beam", "status"}, 127},
