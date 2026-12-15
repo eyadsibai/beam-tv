@@ -566,8 +566,12 @@ func (b *bridge) watchCast() {
 		stop()
 		c.Close()
 		b.mu.Lock()
+		was := b.cast.active() // the caster went while it played, without saying it stopped
 		b.cast = nil
 		b.update()
+		if was {
+			b.poke() // see what the TV went back to
+		}
 		b.mu.Unlock()
 		b.sleep(castLook)
 	}

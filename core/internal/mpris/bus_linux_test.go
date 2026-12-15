@@ -1,8 +1,11 @@
 package mpris
 
 import (
+	"bufio"
 	"context"
 	"errors"
+	"io"
+	"net"
 	"os"
 	"path/filepath"
 	"sync/atomic"
@@ -111,5 +114,73 @@ func TestUpdate_PausedIsNoSeek(t *testing.T) {
 	castReport(b, "paused", 60, 5*time.Second) // paused, it went on to 60 s: a seek
 	if n := got(1); n != 1 {
 		t.Errorf("%d Seeked for a jump, not 1", n)
+	}
+}
+
+// caster is a caster's service the bridge follows (watchCast): each connection is handed to
+// the test, once the bridge has asked to watch.
+func caster(t *testing.T, b *bridge) <-chan net.Conn {
+	t.Helper()
+	dir, err := os.MkdirTemp("", "cast") // short: a socket's path has a limit
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	b.castSock = filepath.Join(dir, "control.sock")
+	l, err := net.Listen("unix", b.castSock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { l.Close() })
+	conns := make(chan net.Conn, 4)
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			t.Cleanup(func() { c.Close() })
+			bufio.NewReader(c).ReadString('\n') // {"cmd": "watch"}
+			conns <- c
+		}
+	}()
+	b.wake = make(chan struct{}, 1)
+	b.work.Add(1)
+	go b.watchCast()
+	t.Cleanup(func() { b.stop(); b.work.Wait() })
+	return conns
+}
+
+// pokes counts the bridge's asks to see what the TV is doing, for a while.
+func pokes(b *bridge, within time.Duration) int {
+	n := 0
+	for end := time.After(within); ; {
+		select {
+		case <-b.wake:
+			n++
+		case <-end:
+			return n
+		}
+	}
+}
+
+// When the cast ends, the TV is asked what it went back to: once, whether the caster said
+// so or just went.
+func TestWatchCast_TheEndAsksTheTV(t *testing.T) {
+	for name, last := range map[string]string{"said": `{"state": "idle"}` + "\n", "went": ""} {
+		t.Run(name, func(t *testing.T) {
+			b, _ := onABus(t)
+			b.o.Kind = "lg"
+			c := <-caster(t, b)
+			io.WriteString(c, `{"state": "playing", "src": "/v/a.mkv", "duration": 100, "position": 1}`+"\n")
+			if n := pokes(b, 300*time.Millisecond); n != 0 {
+				t.Fatalf("%d asks while it plays", n)
+			}
+			io.WriteString(c, last)
+			c.Close()
+			if n := pokes(b, 500*time.Millisecond); n != 1 {
+				t.Errorf("%d asks once it ended, not 1", n)
+			}
+		})
 	}
 }
