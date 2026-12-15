@@ -3,6 +3,7 @@ package mpris
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -14,10 +15,8 @@ import (
 // onABus is a bridge with a connection to a bus of the test's own, and a caller's connection.
 func onABus(t *testing.T) (*bridge, *dbus.Conn) {
 	t.Helper()
-	if dbustest.Daemon() == "" {
-		t.Skip("no dbus-daemon")
-	}
-	bus := dbustest.Start(t, filepath.Join(t.TempDir(), "bus"), false)
+	// No dbus-daemon skips the test, or fails it under BEAM_CONTRACT_STRICT=1
+	bus := dbustest.Start(t, filepath.Join(t.TempDir(), "bus"), os.Getenv("BEAM_CONTRACT_STRICT") != "")
 	dial := func() *dbus.Conn {
 		c, err := dbus.Dial(bus.Address)
 		if err != nil {
