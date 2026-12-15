@@ -59,3 +59,11 @@ func TestSunshineTracksHowTheSystemShipsIt(t *testing.T) {
 		}
 	}
 }
+
+func TestUbuntuHyprlandHintNamesTheInstallationGuide(t *testing.T) {
+	host := linuxSystem("ID=ubuntu\nID_LIKE=debian\n")
+	got := Hyprland.forSystem(host)
+	if !strings.Contains(got, "Hyprland") || !strings.Contains(got, "https://wiki.hypr.land/Getting-Started/Installation/") {
+		t.Errorf("Ubuntu hint should name the Hyprland installation guide, got %q", got)
+	}
+}

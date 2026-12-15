@@ -133,7 +133,7 @@ var (
 	Hyprland = Commands{
 		Arch: "sudo pacman -S hyprland", Fedora: "sudo dnf install hyprland",
 		Nix:  "set programs.hyprland.enable = true; in your NixOS configuration",
-		Help: "see https://wiki.hypr.land/Getting-Started/Installation/ for your distribution",
+		Help: "see the Hyprland installation guide for your distribution at https://wiki.hypr.land/Getting-Started/Installation/",
 	}
 	WebOSDevManager = Commands{
 		Help: "Download and open the installer for your system from https://github.com/webosbrew/dev-manager-desktop/releases/latest",
