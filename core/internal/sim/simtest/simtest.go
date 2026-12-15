@@ -18,6 +18,8 @@
 //   - the form of random ids and tokens, past what TV.Random's regexps say;
 //   - the Date and Server headers, and the order of an HTTP reply's;
 //   - how a frame, or a reply, is cut into packets, and a hang-up from a reset;
+//   - what came of a reply before the second it has ran out;
+//   - a reply or a line past 64 KiB or 1500 bytes, but for its length and hash;
 //   - the certificate, but for the name on it.
 //
 // testdata/<scenario>.txt is the Python simulator's transcript (go test -args -update writes
@@ -487,6 +489,11 @@ func (p *player) request(s Step) {
 	p.say("%s", resp.Status)
 	p.headers(resp.Header)
 	switch {
+	case errors.Is(err, context.DeadlineExceeded) || isTimeout(err): // what came in the second depends on the machine
+		p.say("cut short by the deadline")
+		return
+	case err != nil && resp.ContentLength >= 0:
+		p.say("cut short, at %d of the %d bytes it said", len(body), resp.ContentLength)
 	case err != nil:
 		p.say("cut short")
 	case resp.Close:
@@ -500,7 +507,7 @@ func (p *player) request(s Step) {
 	}
 	// A long reply that came before is only named, by where it was
 	text := p.name(string(body))
-	if !utf8.ValidString(text) {
+	if !utf8.ValidString(text) || len(text) > 64<<10 {
 		text = fmt.Sprintf("(%d bytes, SHA-256 %x)", len(body), sha256.Sum256(body))
 	}
 	if line, ok := p.said[text]; ok {
@@ -882,4 +889,9 @@ func (p *player) line(s Step) {
 			return
 		}
 	}
+}
+
+func isTimeout(err error) bool {
+	var ne net.Error
+	return errors.As(err, &ne) && ne.Timeout()
 }
