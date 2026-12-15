@@ -363,6 +363,12 @@ jobs:
         working-directory: core
         # -race: some tests (the YouTube lounge's lock) catch their bug only with it; ~15 s more
         run: BEAM_CONTRACT_STRICT=1 BEAM_TEST_OWN_NETWORK=1 go test -race ./...
+      # Releases are built without cgo: there, what the C library knows of a name (/etc/hosts,
+      # mDNS) comes from getent. The caster's and the dialer's tests again, as such a build
+      # (without -race, which needs cgo)
+      - name: go test, as releases are built (no cgo)
+        working-directory: core
+        run: CGO_ENABLED=0 BEAM_CONTRACT_STRICT=1 go test ./internal/caster ./internal/shared/netdial
       # The contract tests written in Go (internal/contract) ran above against the Go beam.
       # -v: it says whether the run got a network of its own, and what it skipped
       - name: Contract tests in Go, against the bash beam
