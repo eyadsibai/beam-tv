@@ -285,6 +285,8 @@ var relayClient = func() *http.Client {
 	t := c.Transport.(*http.Transport)
 	t.DisableCompression = true
 	t.DisableKeepAlives = true // guard is asked as a connection is made, not when one is used again
+	// the proxy that fetch judges by (proxyOf is the tests' to change)
+	t.Proxy = func(r *http.Request) (*url.URL, error) { return proxyOf(r) }
 	return c
 }()
 
@@ -327,7 +329,7 @@ func (r *relay) fetch(ctx context.Context, method, address string, own bool, byt
 		if err != nil {
 			return nil, errBadUpstream
 		}
-		if s.proxy, err = http.ProxyFromEnvironment(req); err != nil {
+		if s.proxy, err = proxyOf(req); err != nil {
 			return nil, errBadUpstream
 		}
 		named := r.page.owns(u)

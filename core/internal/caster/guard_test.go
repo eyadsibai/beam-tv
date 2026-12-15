@@ -731,6 +731,20 @@ func TestAProxyFromTheEnvironment(t *testing.T) {
 	}
 }
 
+// The developer's own proxy has no part in the tests: names that only they answer go nowhere
+// through it. In a process of its own, as Go reads the environment once.
+func TestNotTheDevelopersProxy(t *testing.T) {
+	if os.Getenv("BEAM_TEST_PROXIED") != "" {
+		t.Skip("in TestAProxyFromTheEnvironment's process")
+	}
+	cmd := exec.Command(os.Args[0], "-test.run=^(TestWhereALinkIs|TestANameThatChanges|TestWhyItIsKept)$", "-test.count=1")
+	nowhere := "http://127.0.0.1:9"
+	cmd.Env = append(os.Environ(), "http_proxy="+nowhere, "HTTP_PROXY="+nowhere, "https_proxy="+nowhere, "HTTPS_PROXY="+nowhere, "no_proxy=", "NO_PROXY=")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+}
+
 func proxied(t *testing.T) {
 	page := visit(context.Background(), "http://media.example/w")
 	s, get, _ := relayServer(t, page, Media{URL: "http://media.example/v.m3u8"})

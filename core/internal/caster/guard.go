@@ -40,6 +40,10 @@ type Page struct {
 // visitDial is how visit connects (a var for the tests, which see that none reaches the network).
 var visitDial = netdial.Dialer{}.DialContext
 
+// proxyOf is the user's proxy for a request, from the environment (a var for the tests, which
+// aren't the developer's to proxy).
+var proxyOf = http.ProxyFromEnvironment
+
 // visit connects to a link's host once, to see whether it's at home. That's before anything asks
 // its server for something, so no answer of the server's has a part in it, and a name that only
 // later becomes a home address isn't let in.
@@ -49,7 +53,7 @@ func visit(ctx context.Context, link string) *Page {
 	if err != nil {
 		return p
 	}
-	if proxy, err := http.ProxyFromEnvironment(req); proxy != nil || err != nil {
+	if proxy, err := proxyOf(req); proxy != nil || err != nil {
 		return p // the proxy connects, and Beam never sees where to
 	}
 	u := req.URL
