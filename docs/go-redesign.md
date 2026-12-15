@@ -399,6 +399,17 @@ Each step is a PR. Main keeps working throughout, because the Python `beam` hand
   - options are written out whole (`--port`, not `--po`), and the ones that the bash `beam` gave `web.py` (`--tv`, `--sonos`, never in its help) are gone: `beam -t bedroom web`;
   - requests that `web.py` took otherwise, all of them refused now or harmless: a sign-in link whose key can't be read (`/?t=KEY;x`, `/?t=%zz`) counts as none, so a phone with the cookie gets the page, where `web.py` said the link was out of date; no `Host`, two, or one that's malformed, and two different `Content-Length`s, are 400, where `web.py` answered or took one; a negative, huge or non-numeric `Content-Length` is 400, not 413; a chunked body is read, to the same 8192 bytes, where `web.py` ignored it; JSON with a BOM, in UTF-16 or with `NaN` is bad JSON; half a surrogate pair in text is typed as U+FFFD, where `web.py` dropped the connection; a video id with a line break after it is refused, and so is `start` for a host that only looks like YouTube's to Unicode (`é.youtube.com`).
 
+- The media keys (phase 8, #103, part B5): `beam mpris` is `beam-core`'s (`internal/mpris`), on a small D-Bus client of Beam's own (`internal/shared/dbus`, the standard library only), and `mpris.py`, its lock and uv are gone: Beam no longer needs uv. The bash `beam` hands `beam mpris` to `beam-core`, `BEAM_NO_CORE=1` or not, since there's no other copy of it; `BEAM_CORE_API` is 14. What the desktop sees (the player, its properties and signals, when it's there), what its keys run (`cast …`, `beam tv …`, `beam vol`), how often the TV is asked, a second copy ending quietly, a name someone else holds, and the signals and the bus ending it are as `mpris.py` had them: [core/internal/contract/mpris](../core/internal/contract/mpris) ran against both.
+
+  On purpose, not as before:
+  - `beam mpris --help` says `beam mpris` where it said `mpris.py`;
+  - with no `DBUS_SESSION_BUS_ADDRESS`, it looks for the session bus at `$XDG_RUNTIME_DIR/bus`, where it stopped;
+  - the error when there's no session bus at all is in Go's words (`beam mpris: <why>`, exit 1, as before);
+  - `BEAM_MPRIS_FAKE_TV`, which tests used to stand in for `beam tv status`, is gone: the tests run the real `beam` against a simulated TV;
+  - without `beam-core`, `beam mpris` says that it needs it, as `beam adapters` does.
+  - what it runs (`beam tv …`, `beam vol`, `cast`) runs with `BEAM_NO_CORE` empty: a `BEAM_NO_CORE=1` given to `beam mpris` doesn't reach them, where `mpris.py` passed it on;
+  - `beam doctor` no longer asks about uv, and doesn't count `beam mpris` among what needs Python.
+
 ## The caster in Go
 
 Phase 8's track C: what `cast` does moves to Go in five parts. Nothing uses the Go code until the last, as one background service does all of it, and it can't be half Go.

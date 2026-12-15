@@ -172,7 +172,8 @@ CORE="${BEAM_CORE_BIN:-${SELF%/*}/beam-core}"
 # 11: the sleep timer: beam tv off --in and --cancel (core_beam), and beam --sleep-timer
 # 12: beam doctor (core_beam), and beam screen setup and pair (tv-screen)
 # 13: beam mcp and beam web (core_beam)
-BEAM_CORE_API=13
+# 14: beam mpris, the media keys (core_mpris)
+BEAM_CORE_API=14
 REBUILD_CORE="rebuild beam-core: ./install.sh in the checkout (it needs Go), or update Beam's package"
 core_ready() { # is beam-core there (asked once a run, and the answer passed on to what beam runs)
   [[ -x $CORE ]] || return 1
@@ -307,6 +308,17 @@ core_beam() {
 core_sleep() {
   core_for_sleep || return 0
   BEAM_NO_CORE="" BEAM_SCRIPT="$SELF" "$CORE" beam --sleep-timer "$@"
+}
+# core_mpris [...]: beam mpris, the media keys, which are beam-core's alone (BEAM_NO_CORE=1 too).
+# It runs this beam (beam tv, beam vol) and the cast beside it. A beam-core of API 14 that
+# declined the command line (beam living mpris, with a config that has $ or a backtick) takes
+# beam mpris from here, the config sourced, the TV in BEAM_TV
+core_mpris() {
+  core_ready || die "beam mpris is $NO_CORE"
+  core_for 14 "the media keys (beam mpris)" || die "$CORE_WHY"
+  # as beam's last act it becomes beam-core, which writes the log's line itself
+  [[ -n ${IN_SCENE:-} ]] || BEAM_NO_CORE="" BEAM_SCRIPT="$SELF" exec "$CORE" beam mpris "$@"
+  BEAM_NO_CORE="" BEAM_SCRIPT="$SELF" "$CORE" beam mpris "$@"
 }
 # core_adapters [--json]: beam adapters, which is beam-core's alone, with no TV set up too
 core_adapters() {
@@ -589,8 +601,8 @@ log_handoff() {
   unset BEAM_ERRFILE
 }
 # beam's last act: it becomes tvcommon's supervise, which runs the program and writes this
-# command's line however it ends, as log_exit would have (one that never starts too: uv or
-# its Python failing). A TERM or HUP for beam goes on to the program.
+# command's line however it ends, as log_exit would have (one that never starts too: its
+# Python failing). A TERM or HUP for beam goes on to the program.
 exec_logged() {
   trap - EXIT
   rm -f "$BEAM_ERRFILE" 2>/dev/null
@@ -1409,7 +1421,7 @@ main() {
              if [[ $# -eq 0 && -f $SCENES/youtube ]]; then scene_clash youtube; run_scene youtube
              else youtube "$@"; fi ;;
     mpris)   [[ $OSTYPE == linux* ]] || die "beam mpris needs Linux (MPRIS is a D-Bus interface)"
-             exec_logged uv run -q --script "$SHARE/mpris.py" "$@" ;;
+             core_mpris "$@" ;;
     menu)    if [[ ${1:-} == print ]]; then menu_rows; else cmd_menu "$@"; fi ;;
     web)     # for the TV and the speaker it was told, if any: BEAM_TV is the current one's name by now.
              # beam-core runs with BEAM_NO_CORE="", and gives what the page runs this one back
