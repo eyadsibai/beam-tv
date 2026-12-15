@@ -449,7 +449,7 @@ func (b *beam) askName(ctx context.Context, d discover.Device, taken []string) (
 		name := fresh
 		var folded, dropped, truncated bool
 		if answer != "" {
-			name, folded, dropped, truncated = setupName(answer)
+			name, folded, dropped, truncated = config.SlugInfo(answer)
 			if name == "" {
 				fmt.Fprintln(b.stderr, "names are a-z, 0-9 and _; pick another name")
 				continue
@@ -476,26 +476,25 @@ func (b *beam) askName(ctx context.Context, d discover.Device, taken []string) (
 			}
 		}
 		old := all[name]
-		if old == nil || sameTV(old, d) {
-			if folded && !dropped && !truncated {
-				fmt.Fprintf(b.stderr, "using %s (names are a-z, 0-9 and _)\n", name)
+		if old != nil && !sameTV(old, d) {
+			yes, err := b.yes(ctx, nameTaken(name, old, d), false)
+			if err != nil {
+				return "", err
 			}
-			return name, nil
+			if !yes {
+				continue
+			}
 		}
-		yes, err := b.yes(ctx, nameTaken(name, old, d), false)
-		if err != nil {
-			return "", err
+		if folded && !dropped && !truncated {
+			fmt.Fprintf(b.stderr, "using %s (names are a-z, 0-9 and _)\n", name)
 		}
-		if yes {
-			return name, nil
-		}
+		return name, nil
 	}
 }
 
 // freshName is a name nobody has yet, from what the device calls itself: "Living Room" is living_room.
 func freshName(text, def string, taken []string) string {
-	plain, _, _ := foldLatin(text)
-	base := config.Slug(plain, def)
+	base := config.Slug(text, def)
 	name := base
 	for n := 2; slices.Contains(taken, name); n++ {
 		name = base + strconv.Itoa(n)

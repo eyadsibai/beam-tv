@@ -155,12 +155,34 @@ func TestAskNameNonASCII(t *testing.T) {
 			absent: []string{"use tv?"},
 		},
 		{
-			name:   "folded name colliding with saved TV asks overwrite without saying using",
+			name:  "emoji with ASCII asks before dropping",
+			input: "📺 tv\ny\n",
+			want:  "tv",
+			says:  []string{"names are a-z, 0-9 and _; use tv? [y/N] "},
+		},
+		{
+			name:  "emoji alone asks again instead of using kind",
+			input: "📺\nden\n",
+			want:  "den",
+			says:  []string{"names are a-z, 0-9 and _; pick another name\n"},
+		},
+		{
+			name:   "folded name colliding with saved TV asks overwrite without saying using when declined",
 			conf:   "BEAM_TV_kuche='lg 192.0.2.8'\n",
 			input:  "Küche\nn\nliving\n",
 			want:   "living",
 			says:   []string{"you already have a TV named kuche (lg at 192.0.2.8). Replace it with this one? [y/N] "},
 			absent: []string{"using kuche"},
+		},
+		{
+			name:  "folded name replacing saved TV prints using after confirmation",
+			conf:  "BEAM_TV_kuche='lg 192.0.2.8'\n",
+			input: "Küche\ny\n",
+			want:  "kuche",
+			says: []string{
+				"you already have a TV named kuche (lg at 192.0.2.8). Replace it with this one? [y/N] ",
+				"using kuche (names are a-z, 0-9 and _)\n",
+			},
 		},
 	} {
 		t.Run(c.name, func(t *testing.T) {

@@ -212,6 +212,10 @@ func TestSetupName(t *testing.T) {
 		{"Küche", "kuche", true, false, false},
 		{"Straße", "strasse", true, false, false},
 		{"Łódź", "lodz", true, false, false},
+		{"Ǿ ŀ ŋ ǽ ſ ƒ Ǳ ǉ ǌ", "o_l_n_ae_s_f_dz_lj_nj", true, false, false},
+		{"ﬁlm ﬂoor ＴＶ", "film_floor_tv", true, false, false},
+		{"📺 tv", "tv", false, true, false},
+		{"📺", "", false, true, false},
 		{"客厅", "", false, true, false},
 		{"غرفة", "", false, true, false},
 		{"кухня", "", false, true, false},
@@ -222,9 +226,9 @@ func TestSetupName(t *testing.T) {
 		{"a_very_long_living_room_tv", "a_very_long_living_room", false, false, true},
 		{"a_very_long_living_room_tv 客厅", "a_very_long_living_room", false, true, true},
 	} {
-		got, folded, dropped, truncated := setupName(c.in)
+		got, folded, dropped, truncated := config.SlugInfo(c.in)
 		if got != c.want || folded != c.folded || dropped != c.dropped || truncated != c.truncated {
-			t.Errorf("setupName(%q) = (%q, folded=%v, dropped=%v, truncated=%v), want (%q, folded=%v, dropped=%v, truncated=%v)",
+			t.Errorf("SlugInfo(%q) = (%q, folded=%v, dropped=%v, truncated=%v), want (%q, folded=%v, dropped=%v, truncated=%v)",
 				c.in, got, folded, dropped, truncated, c.want, c.folded, c.dropped, c.truncated)
 		}
 	}
