@@ -42,7 +42,8 @@ const (
 	name     = atvremote.DefaultName // the name in the TV's certificate
 	launcher = "com.google.android.tvlauncher"
 	nowhere  = "127.0.0.9" // a loopback address nothing answers on
-	// features are what the TV says it supports: ping, key, IME, power, volume, app links
+	// features are what the TV says it supports: ping, key, IME, power, volume, app links (the
+	// simulator says more by itself)
 	features = 0x1 | 0x2 | 0x4 | 0x20 | 0x40 | 0x200
 	status   = "tv:      Sony BRAVIA 4K VH2\npower:   Active\napp:     " + launcher + "\nvolume:  25\n"
 	standby  = "tv:      Sony BRAVIA 4K VH2\npower:   Standby\napp:     ?\nvolume:  25\n"
@@ -100,6 +101,7 @@ func newHome(t *testing.T, opts atvremote.Options) *home {
 	h := &home{Home: contract.New(t), t: t, bash: !contract.InGo()}
 	h.sim = h.newSim(opts)
 	h.host = h.sim.Host()
+	h.sim.Set(to{"features": features}) // as the Python tests' TV had it
 	must(t, os.MkdirAll(h.Path(keys), 0o700))
 	h.Install("adb")
 	h.Home = h.With("ADB_STUB=" + h.Path("adb"))
