@@ -142,7 +142,6 @@ class Text(DoctorCase):
             self.key("androidtv-cert.pem")
             self.key("androidtv-key.pem")
             last = [f"  ✓ log: {self.home.log}  (beam logs; beam logs --bundle for a bug report)", "all good", ""]
-            uv = ["  ✓ uv"] if LINUX else []   # beam-core's doctor, whichever beam: only beam mpris needs uv, on Linux
             casting = ["casting:", "  ✓ cast service: not running; it starts with the next cast"]
             screen = ["screen:", "  - wireless screen: needs Linux"]
             if LINUX:
@@ -150,7 +149,7 @@ class Text(DoctorCase):
                 screen = ["screen:", "  - wireless screen: Sunshine isn't installed (only needed for beam screen)"]
             self.ok("doctor", out="\n".join([
                 "config:", "  ✓ config: 2 TVs, 1 speaker", "  ✓ commands go to: bedroom",
-                "tools:", f"  ✓ {PYTHON}", *uv, "  ✓ jq", "  ✓ ffmpeg", "  ✓ yt-dlp", "  ✓ beam-core",
+                "tools:", f"  ✓ {PYTHON}", "  ✓ jq", "  ✓ ffmpeg", "  ✓ yt-dlp", "  ✓ beam-core",
                 "tv bedroom:", "  ✓ paired", f"  ✓ answers: {HERE}",
                 "tv box:", f"  - answers: {HERE}: a casting-only TV is checked when you cast",
                 "speaker den:", f"  ✓ answers: {HERE} (heos)", *casting, *screen, "log:", *last]))

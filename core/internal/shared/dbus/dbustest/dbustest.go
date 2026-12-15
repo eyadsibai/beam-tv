@@ -132,7 +132,15 @@ func escapeValue(s string) string {
 // Stop stops the bus: every connection to it ends.
 func (b *Bus) Stop() { b.stop.Do(b.end) }
 
+// Freeze stops the daemon where it is (SIGSTOP): what's sent to the bus waits, unanswered,
+// until Thaw or Stop.
+func (b *Bus) Freeze() error { return b.cmd.Process.Signal(syscall.SIGSTOP) }
+
+// Thaw lets a frozen bus go on.
+func (b *Bus) Thaw() error { return b.cmd.Process.Signal(syscall.SIGCONT) }
+
 func (b *Bus) end() {
+	b.cmd.Process.Signal(syscall.SIGCONT) // a frozen one too
 	b.cmd.Process.Signal(syscall.SIGTERM)
 	done := make(chan struct{})
 	go func() { b.cmd.Wait(); close(done) }()

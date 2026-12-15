@@ -239,10 +239,15 @@ type Sim struct {
 	fresh    bool // YouTube's current run began with a DIAL launch
 	keys     map[string]bool
 	muting   int // counts what setMutes on their way are dropped by
-	captures []capture
-	actions  []string // the SOAP actions of both DLNA services
-	sockets  map[*simkit.WS]bool
-	subs     []subscription
+	// muteDue is when the last setMute to land was due: one due before it lands too late, as
+	// though in its place, and changes nothing (timers due close together fire in any order)
+	muteDue time.Time
+	// muteLanded, for tests, hears each delayed setMute land (or be dropped), after it has
+	muteLanded func()
+	captures   []capture
+	actions    []string // the SOAP actions of both DLNA services
+	sockets    map[*simkit.WS]bool
+	subs       []subscription
 }
 
 // settings are what only /_sim/set sees.

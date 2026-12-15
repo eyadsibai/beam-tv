@@ -1,7 +1,7 @@
 """Shared helpers for Beam's tools (beam, dlna, cast).
 
-Kept dependency-free (stdlib only) so both plain Python scripts (`dlna`, `cast`)
-and `uv run --script` tools (`mpris.py`) can import it directly.
+Kept dependency-free (stdlib only) so the plain Python scripts (`cast`, beam's own)
+can import it directly.
 
 Run as a script, it is the settings helper the shell tools use:
   tvcommon.py env [--tv NAME] [--sonos NAME]   the chosen TV and speaker, as shell lines
@@ -21,7 +21,7 @@ import sys
 def _supervise(argv):
     """beam's last act (run_last, and the servers it starts): it becomes this, which runs the
     program and writes the command's line as the bash beam would have (BEAM_LOG_CMD), however
-    the program ends: one that never started (its interpreter or uv couldn't) gets its line too.
+    the program ends: one that never started (its interpreter couldn't) gets its line too.
 
     Only os, signal and sys until the program has ended (the rest of this module, ssl and
     urllib among it, costs tens of milliseconds; it's loaded for the line, afterwards).

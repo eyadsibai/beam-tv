@@ -15,14 +15,14 @@
 //	beam adapters [--json], with no TV at all (adapters.go); and beam tvs, speakers, use, link
 //	and forget (settings.go), log and logs (logs.go), and library (library.go); and
 //	beam screen and beam headless, the TV as a wireless second screen, for any TV or none
-//	(wireless.go); the sleep timer, beam tv off --in and --cancel (sleep.go); and beam mcp, for
-//	AI apps (mcp.go)
+//	(wireless.go); the sleep timer, beam tv off --in and --cancel (sleep.go); beam mcp, for AI
+//	apps (mcp.go); and beam mpris, the media keys (mpris.go)
 //
 // Anything else (another kind of TV, a command that isn't here yet, settings it
 // can't read) goes back to the bash beam unchanged: Go hands over with BEAM_CORE_DECLINED=1 set,
 // and the bash beam never hands it to Go again. What Go does, it prints exactly as the
-// bash beam prints it, held to that by the contract tests (tests/contract/test_beam_lg.py,
-// test_beam_speakers.py, test_beam_chromecast.py, ...), which run both.
+// bash beam prints it, held to that by the contract tests (core/internal/contract/lg,
+// tests/contract/test_beam_speakers.py, test_beam_chromecast.py, ...), which run both.
 package cli
 
 import (
@@ -481,6 +481,9 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	if len(words) > 0 && words[0] == sleeptimer.Hidden { // nor has the bash beam this
 		return b.sleepHidden(ctx, words[1:])
 	}
+	if len(words) > 0 && words[0] == "mpris" { // the media keys: beam-core's alone (mpris.go)
+		return b.mpris(words[1:])
+	}
 	if os.Getenv("BEAM_NO_CORE") != "" {
 		return b.declined()
 	}
@@ -505,6 +508,9 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	b.words = words
 	if adaptersForm(words) { // beam desk adapters: the computer's, whatever the TV
 		return b.adapters(ctx, words[1:])
+	}
+	if len(words) > 0 && words[0] == "mpris" { // beam living mpris: the media keys, for that TV
+		return b.mpris(words[1:])
 	}
 	o, rest := parse(words)
 	// beam tv <command> but on and off (beam's own, for every kind): below, by kind
