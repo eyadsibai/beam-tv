@@ -58,7 +58,7 @@ func TestCommand_AChildThatLeftTheGroup(t *testing.T) {
 	t.Cleanup(func() { reapWait = old })
 	b := newBridge(t)
 	pidFile := filepath.Join(t.TempDir(), "pid")
-	var out strings.Builder
+	var out, errs strings.Builder // errs: why it never started, if it didn't
 	start := time.Now()
 	// The child holds the output open, in a session of its own, which the kill doesn't reach
 	self, err := os.Executable()
@@ -66,7 +66,7 @@ func TestCommand_AChildThatLeftTheGroup(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv(leaverEnv, pidFile) // this program again, as the child (TestMain)
-	b.command(300*time.Millisecond, &out, io.Discard, "sh", "-c", `"$0" & sleep 60`, self)
+	b.command(300*time.Millisecond, &out, &errs, "sh", "-c", `"$0" & sleep 60`, self)
 	if took := time.Since(start); took > 5*time.Second {
 		t.Errorf("took %v", took)
 	}
@@ -80,7 +80,7 @@ func TestCommand_AChildThatLeftTheGroup(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 	if pid <= 0 {
-		t.Fatal("the child never said its pid")
+		t.Fatalf("the child never said its pid; its stderr: %q", errs.String())
 	}
 	if err := syscall.Kill(pid, syscall.SIGKILL); err != nil {
 		t.Errorf("the child: %v", err)

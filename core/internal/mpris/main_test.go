@@ -1,6 +1,7 @@
 package mpris
 
 import (
+	"fmt"
 	"os"
 	"strconv"
 	"syscall"
@@ -17,8 +18,11 @@ const leaverEnv = "BEAM_MPRIS_TEST_LEAVER"
 // scratch folder's.
 func TestMain(m *testing.M) {
 	if pidFile := os.Getenv(leaverEnv); pidFile != "" {
-		_, _ = syscall.Setsid()                                             // if it can't, the kill reaches it, and the test's Kill says so
-		_ = os.WriteFile(pidFile, []byte(strconv.Itoa(os.Getpid())), 0o600) // if it can't, the test says the child never said its pid
+		_, _ = syscall.Setsid() // if it can't, the kill reaches it, and the test's Kill says so
+		if err := os.WriteFile(pidFile, []byte(strconv.Itoa(os.Getpid())), 0o600); err != nil {
+			fmt.Fprintln(os.Stderr, err) // the test says it never said its pid, and shows this
+			os.Exit(1)
+		}
 		time.Sleep(60 * time.Second)
 		os.Exit(0)
 	}
