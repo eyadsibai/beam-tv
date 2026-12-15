@@ -99,9 +99,9 @@ func TestParity_Moonlight(t *testing.T) {
 	withMoonlight().Check(t, "moonlight", steps)
 }
 
-// The traffic of the Python contract suites (tests/contract/test_lg*.py and test_beam_lg*.py),
-// as the TV got it, less the tests whose traffic was the same as another's, and those that
-// time the TV.
+// The traffic of the Python contract suites (tests/contract/test_lg*.py and test_beam_lg*.py,
+// test_beam_lg.py among them then: its tests are core/internal/contract/lg's now), as the TV
+// got it, less the tests whose traffic was the same as another's, and those that time the TV.
 func TestParity_ContractSuites(t *testing.T) {
 	simtest.Turn(t)
 	tv.Check(t, "recorded", simtest.Load(t, "testdata/recorded.jsonl"))

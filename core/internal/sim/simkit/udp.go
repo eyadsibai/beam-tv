@@ -27,6 +27,10 @@ type SSDPAnswer struct{ ST, Location, USN string }
 // SSDP answers M-SEARCH as a UPnP device does. A search for one of its answers, or for
 // ssdp:all, gets those that match; upnp:rootdevice gets the first.
 type SSDP struct {
+	// BareUSN, set before Serve, has each answer's USN as given, as Roku's is
+	// ("uuid:roku:ecp:<serial>"); a UPnP device's is "<USN>::<ST>".
+	BareUSN bool
+
 	off     atomic.Bool
 	conns   []net.PacketConn
 	server  string
@@ -38,9 +42,13 @@ type SSDP struct {
 // join if it isn't "". The port is shared, as every UPnP program shares it: a media server on
 // this machine may have 1900 on every address. So it doesn't keep two simulators off one
 // address; their TCP ports do.
-func ListenSSDP(host, join string) (*SSDP, error) {
+func ListenSSDP(host, join string) (*SSDP, error) { return ListenSSDPOn(host, ssdpPort, join) }
+
+// ListenSSDPOn is ListenSSDP on another port (0: a free one, which Port then says), for a
+// simulator that runs beside others on 127.0.0.1. The multicast group is heard on it too.
+func ListenSSDPOn(host string, port int, join string) (*SSDP, error) {
 	s := &SSDP{}
-	uni, err := listenUDP(host, ssdpPort)
+	uni, err := listenUDP(host, port)
 	if err != nil {
 		return nil, err
 	}
@@ -52,7 +60,7 @@ func ListenSSDP(host, join string) (*SSDP, error) {
 			s.Close()
 			return nil, fmt.Errorf("joining the multicast group: %w", err)
 		}
-		multi, err := listenGroup([4]byte(net.ParseIP(join).To4()))
+		multi, err := listenGroup([4]byte(net.ParseIP(join).To4()), s.Port())
 		if err != nil {
 			s.Close()
 			return nil, err
@@ -62,9 +70,13 @@ func ListenSSDP(host, join string) (*SSDP, error) {
 	return s, nil
 }
 
-// listenUDP takes a UDP port, which others may have too.
+// listenUDP takes a UDP port, which others may have too. A free one (0) is its own: with
+// SO_REUSEADDR the kernel can give two listeners the same one.
 func listenUDP(host string, port int) (net.PacketConn, error) {
 	lc := net.ListenConfig{Control: func(_, _ string, c syscall.RawConn) (err error) {
+		if port == 0 {
+			return nil
+		}
 		if cerr := c.Control(func(fd uintptr) {
 			err = syscall.SetsockoptInt(int(fd), syscall.SOL_SOCKET, syscall.SO_REUSEADDR, 1)
 		}); cerr != nil {
@@ -78,7 +90,7 @@ func listenUDP(host string, port int) (net.PacketConn, error) {
 // listenGroup joins SSDP's multicast group on the interface with this address. The socket is
 // the group's alone: package net would bind one to every address, and take searches sent to
 // another simulator on this machine.
-func listenGroup(on [4]byte) (net.PacketConn, error) {
+func listenGroup(on [4]byte, port int) (net.PacketConn, error) {
 	group := [4]byte(net.ParseIP(ssdpGroup).To4())
 	syscall.ForkLock.RLock()
 	fd, err := syscall.Socket(syscall.AF_INET, syscall.SOCK_DGRAM, 0)
@@ -92,7 +104,7 @@ func listenGroup(on [4]byte) (net.PacketConn, error) {
 	f := os.NewFile(uintptr(fd), "ssdp")
 	defer f.Close() // FilePacketConn has a copy
 	if err = syscall.SetsockoptInt(fd, syscall.SOL_SOCKET, syscall.SO_REUSEADDR, 1); err == nil {
-		if err = syscall.Bind(fd, &syscall.SockaddrInet4{Port: ssdpPort, Addr: group}); err == nil {
+		if err = syscall.Bind(fd, &syscall.SockaddrInet4{Port: port, Addr: group}); err == nil {
 			err = syscall.SetsockoptIPMreq(fd, syscall.IPPROTO_IP, syscall.IP_ADD_MEMBERSHIP,
 				&syscall.IPMreq{Multiaddr: group, Interface: on})
 		}
@@ -102,6 +114,9 @@ func listenGroup(on [4]byte) (net.PacketConn, error) {
 	}
 	return net.FilePacketConn(f)
 }
+
+// Port is the UDP port it hears searches on.
+func (s *SSDP) Port() int { return s.conns[0].LocalAddr().(*net.UDPAddr).Port }
 
 // Serve answers searches from now on. server is its SERVER header.
 func (s *SSDP) Serve(server string, answers ...SSDPAnswer) {
@@ -117,6 +132,9 @@ func (s *SSDP) Serve(server string, answers ...SSDPAnswer) {
 
 // Enable has it answer, or keep quiet (a TV that's off).
 func (s *SSDP) Enable(on bool) { s.off.Store(!on) }
+
+// Enabled is whether it answers.
+func (s *SSDP) Enabled() bool { return !s.off.Load() }
 
 // Close frees the port.
 func (s *SSDP) Close() {
@@ -152,9 +170,13 @@ func (s *SSDP) search(data []byte, from net.Addr) {
 	}
 	for _, a := range s.answers {
 		if st == a.ST || st == "ssdp:all" || st == "upnp:rootdevice" && a.ST == s.answers[0].ST {
+			usn := a.USN + "::" + a.ST
+			if s.BareUSN {
+				usn = a.USN
+			}
 			// From the device's own address, multicast search or not: Beam checks it
 			s.conns[0].WriteTo(fmt.Appendf(nil, "HTTP/1.1 200 OK\r\nCACHE-CONTROL: max-age=1800\r\nEXT:\r\n"+
-				"LOCATION: %s\r\nSERVER: %s\r\nST: %s\r\nUSN: %s::%s\r\n\r\n", a.Location, s.server, a.ST, a.USN, a.ST), from)
+				"LOCATION: %s\r\nSERVER: %s\r\nST: %s\r\nUSN: %s\r\n\r\n", a.Location, s.server, a.ST, usn), from)
 		}
 	}
 }
