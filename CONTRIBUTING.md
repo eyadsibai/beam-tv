@@ -115,13 +115,13 @@ What a CI run does is decided by its `plan` job, with [`.github/ci-plan.sh`](.gi
 |---|---|
 | A pull request into main | Linux's jobs |
 | One that changes something of macOS's own: the app in `macos/`, the Homebrew formula, a Go file only a Mac builds (`*_darwin.go`), or `ci.yml` | everything |
-| A draft pull request | Linux's jobs, and `macos` fails |
+| A draft pull request | Linux's jobs, and `macos` is skipped |
 | A pull request into main that only adds to or changes documentation (`docs/*.md` but `docs/install.md`, which CI runs, and the `.md` files at the top) | the `checks` job |
 | A pull request into another branch | everything |
 | A push to main | Linux's jobs |
 | Every night on main, or by hand (`gh workflow run ci.yml`) | everything |
 
-The macOS runners are few, and a fault that only they find is rare, so most pull requests do without: main has them every night. If yours could behave differently on a Mac, run everything on its branch by hand: `gh workflow run ci.yml --ref <branch>`. Open a pull request as a draft while you work on it (a red `macos` is expected: "the macOS jobs run when this is ready for review"), and mark it ready once Linux's jobs pass. That starts a new run, with the macOS jobs if it needs them, in place of one still going, and until its `macos` passes the pull request can't be merged.
+The macOS runners are few, and a fault that only they find is rare, so most pull requests do without: main has them every night. If yours could behave differently on a Mac, run everything on its branch by hand: `gh workflow run ci.yml --ref <branch>`. Open a pull request as a draft while you work on it (its `macos` is skipped: the macOS jobs run when it's ready for review), and mark it ready once Linux's jobs pass. That starts a new run, with the macOS jobs if it needs them, in place of one still going. Wait for that run's `macos` to pass before merging: GitHub counts the draft's skipped one as passed until the new one reports.
 
 Before a release, start one by hand on main and wait for it: no version goes out whose own commit hasn't passed on macOS. GitHub takes a skipped required check as passed, so `test` and `macos` accept a skipped job only when the plan skipped it; if the plan job itself fails, the others run and `test` fails.
 

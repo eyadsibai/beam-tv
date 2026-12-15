@@ -27,7 +27,8 @@ env:
 
 jobs:
   # What this run needs (.github/ci-plan.sh): all of it for a pull request, but only the checks
-  # job when it just changes documentation, and no macOS jobs while it's a draft; Linux's jobs for a push to main; all of it nightly.
+  # job when it just changes documentation, and no macOS jobs while it's a draft (its `macos` is
+  # skipped); Linux's jobs for a push to main; all of it nightly.
   # GitHub takes a required check that was skipped as passed, so a job is skipped only when the
   # plan says so in so many words: if this job fails, the others run, and `test` fails.
   plan:
@@ -546,7 +547,10 @@ jobs:
 
   macos:
     needs: [plan, macos-unit, macos-contract-go]
-    if: always()
+    # Skipped for a draft, which shows no red for the Macs it doesn't run yet: GitHub won't merge a
+    # draft, and marking it ready starts a new run, whose macos is the one that counts. Only the plan
+    # saying draft skips it; a plan that failed says nothing, so this runs, and fails.
+    if: ${{ always() && needs.plan.outputs.draft != 'true' }}
     runs-on: ubuntu-latest
     steps:
       - name: All of macOS's test jobs passed
@@ -558,13 +562,9 @@ jobs:
         run: |
           echo "plan: $PLAN; macos-unit, macos-contract-go: $RESULTS (planned: $PLANNED)"
           [ "$PLAN" = success ] || exit 1
-          # Skipped, macos-app and homebrew count as passed: this job is what keeps a draft from
-          # being merged once it's marked ready, until the new run has had the Macs
-          case $DRAFT in
-            true) echo "::error::the macOS jobs run when this is ready for review"; exit 1 ;;
-            false) ;;
-            *) exit 1 ;;
-          esac
+          # Skipped, macos-app and homebrew count as passed: this job is what keeps a pull request
+          # from being merged until its Macs have run. A draft's is skipped (above), never passed.
+          [ "$DRAFT" = false ] || exit 1
           case $PLANNED in true) want=success ;; false) want=skipped ;; *) exit 1 ;; esac
           for r in $RESULTS; do [ "$r" = "$want" ] || exit 1; done
 

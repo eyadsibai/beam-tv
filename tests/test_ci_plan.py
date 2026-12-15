@@ -20,6 +20,8 @@ WORKFLOW = ROOT / ".github" / "workflows" / "ci.yml"
 # (code, mac, draft)
 ALL, LINUX, CHECKS = ("true", "true", "false"), ("true", "false", "false"), ("false", "false", "false")
 DRAFT, DRAFT_CHECKS = ("true", "false", "true"), ("false", "false", "true")
+# Only a plan that says draft in so many words skips macos: a failed plan says nothing, so it runs
+DRAFT_SKIPS_MACOS = "${{ always() && needs.plan.outputs.draft != 'true' }}"
 
 
 @unittest.skipUnless(PLAN.exists() and WORKFLOW.exists(), "a package's source without .github")
@@ -113,7 +115,7 @@ class Workflow(unittest.TestCase):
         cls.jobs = dict(zip(parts[1::2], parts[2::2], strict=True))
 
     def test_marking_it_ready_starts_a_run(self):
-        # The three it has by default, and that: without it, a draft's macos would stay failed
+        # The three it has by default, and that: without it, a draft would never get its Macs
         types = re.search(r"(?m)^  pull_request:\n    types: \[(.*?)\]", self.head)[1].split(", ")
         self.assertEqual(sorted(types), ["opened", "ready_for_review", "reopened", "synchronize"])
         # ... which takes the draft's run's place: one group a pull request
@@ -121,7 +123,7 @@ class Workflow(unittest.TestCase):
         self.assertIn("\n  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\n", self.head)
 
     def test_jobs_are_skipped_only_by_the_plan(self):
-        want = {"plan": None, "checks": None, "test": "always()", "macos": "always()"}
+        want = {"plan": None, "checks": None, "test": "always()", "macos": DRAFT_SKIPS_MACOS}
         for name, body in self.jobs.items():
             out = "mac" if name.startswith("macos-") or name == "homebrew" else "code"
             found = re.findall(r"^    if: (.*)$", body, re.M)
@@ -258,15 +260,15 @@ class Workflow(unittest.TestCase):
         for results in (ok, off):   # a plan that doesn't say
             self.assertFalse(self.passes("macos", **dict(results, draft="")))
 
-    def test_a_drafts_macos_fails_and_says_why(self):
-        # macos-app and homebrew are skipped, which counts as passed: macos alone holds it back
-        for job in ("success", "skipped", "cancelled"):
-            for mac in ("true", "false"):
-                with self.subTest(job=job, mac=mac):
-                    r = self.ran("macos", plan="success", macos_unit=job, macos_contract_go=job, mac=mac, draft="true")
-                    self.assertNotEqual(r.returncode, 0)
-                    self.assertIn("the macOS jobs run when this is ready for review", r.stdout)
-
+    def test_a_drafts_macos_is_skipped(self):
+        # Skipped, not failed: a draft shows no red for what only runs once it's ready. GitHub won't
+        # merge a draft, and marking it ready starts a new run whose macos is the one that counts.
+        self.assertIn("\n    if: " + DRAFT_SKIPS_MACOS + "\n", self.jobs["macos"])
+        # ... and should the job run for a draft all the same, it fails rather than pass unrun Macs
+        for job in ("success", "skipped"):
+            with self.subTest(job=job):
+                self.assertFalse(self.passes("macos", plan="success", macos_unit=job, macos_contract_go=job,
+                                             mac="false", draft="true"))
 
 @unittest.skipUnless(SHARDS.exists(), "a package's source without .github")
 class Shards(unittest.TestCase):
