@@ -44,6 +44,7 @@ func TestAsThePythonOne(t *testing.T) {
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(simtest.StopIfRunning(cmd))
 	line, _ := bufio.NewReader(out).ReadString('\n')
 	m := regexp.MustCompile(`^Roku simulator \(stick\) on 127\.0\.0\.1: ECP (\d+), SSDP (\d+); state on :(\d+)/_sim/state\n$`).FindStringSubmatch(line)
 	if m == nil || m[1] != m[3] || m[1] == "8060" || m[2] == "1900" {
@@ -83,6 +84,7 @@ func TestDefaultPorts(t *testing.T) {
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(simtest.StopIfRunning(cmd))
 	line, _ := bufio.NewReader(out).ReadString('\n')
 	if want := "Roku simulator (tv) on " + host + ": ECP 8060, SSDP 1900; state on :8060/_sim/state\n"; line != want {
 		t.Errorf("first line %q, want %q", line, want)
@@ -100,4 +102,22 @@ func TestRefuses(t *testing.T) {
 			t.Errorf("%v: %v %s", args, err, out)
 		}
 	}
+}
+
+// A program a test started ends with the test, even one that failed before it stopped it.
+func TestStopIfRunning(t *testing.T) {
+	cmd := command("--host", "127.0.0.1", "--port", "0", "--ssdp-port", "0")
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	bufio.NewReader(out).ReadString('\n') // it's listening
+	simtest.StopIfRunning(cmd)()
+	if cmd.ProcessState == nil || cmd.ProcessState.Exited() {
+		t.Errorf("not killed: %v", cmd.ProcessState)
+	}
+	simtest.StopIfRunning(cmd)() // and once it has ended, nothing more
 }
