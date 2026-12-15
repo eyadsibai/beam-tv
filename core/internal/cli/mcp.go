@@ -70,9 +70,11 @@ func (b *beam) mcp(ctx context.Context) int {
 		beamlog.LogSafe("mcp", "WARN", "started in a terminal", "")
 	}
 	b.serves = true
-	s := &mcp.Server{Out: b.stdout, Beam: mcp.Beam{Path: b.beamNow, TV: b.wantTV, Speaker: b.wantSp,
-		Env: b.childEnv(), IsCommand: isBashCommand}}
 	return b.stoppably(ctx, func(ctx context.Context) int {
+		// Made here, it replies to the stdout that stoppably watches: an app that stops reading it
+		// ends the server, and no call goes on with nobody to hear it
+		s := &mcp.Server{Out: b.stdout, Beam: mcp.Beam{Path: b.beamNow, TV: b.wantTV, Speaker: b.wantSp,
+			Env: b.childEnv(), IsCommand: isBashCommand}}
 		ended := make(chan struct{})
 		go func() {
 			defer close(ended)

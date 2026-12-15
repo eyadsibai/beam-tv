@@ -763,6 +763,20 @@ class Start(McpTestCase):
                 self.assertRegex(self.home.log.read_text(), rf" beam INFO \[\d+\] mcp: exit {128 + sig} in .*: stopped by a signal\n")
                 self.assertNotIn(" ERROR ", self.home.log.read_text())   # (beam doctor shows those)
 
+    def test_an_app_that_stops_reading_ends_it(self):
+        """It closed its end of stdout and not stdin: the next reply finds nobody, and the server ends."""
+        r, w = os.pipe()
+        p = subprocess.Popen(self.home.argv("mcp"), stdin=subprocess.PIPE, stdout=w, stderr=subprocess.DEVNULL,
+                             env=self.home.environ())
+        os.close(w)
+        os.close(r)
+        self.addCleanup(p.stdin.close)
+        self.addCleanup(p.wait, 10)
+        self.addCleanup(lambda: p.poll() is None and p.kill())
+        p.stdin.write(b'{"jsonrpc": "2.0", "id": 1, "method": "ping"}\n')
+        p.stdin.flush()
+        self.assertEqual(p.wait(timeout=30), 128 + signal.SIGPIPE)   # with stdin still open
+
     def test_an_update_that_moves_beam(self):
         """The folder of the version that started it goes, as Homebrew's does, and the link it was
         started by leads to the new one."""
