@@ -16,7 +16,7 @@
 
       # The Go core (core/): one program, beam-core, that dlna and beam run. Standard library only,
       # so there's nothing to vendor.
-      beamCore = { lib, buildGoModule, python3, jq }:
+      beamCore = { lib, stdenv, buildGoModule, python3, jq, dbus }:
         buildGoModule {
           pname = "beam-core";
           inherit version;
@@ -29,8 +29,12 @@
             rm $out/bin/atv-sim $out/bin/lg-sim $out/bin/samsung-sim
           '';
           # go test compares the Python-compatible helpers with python3 itself, and runs the
-          # bash beam (core/internal/contract), which needs jq
-          nativeCheckInputs = [ python3 jq ];
+          # bash beam (core/internal/contract), which needs jq; on Linux the D-Bus client's tests
+          # start a session bus of their own (dbus-daemon)
+          nativeCheckInputs = [ python3 jq ] ++ lib.optionals stdenv.hostPlatform.isLinux [ dbus ];
+          # The media keys' suite runs the Python mpris.py until beam mpris is in Go (#290), and
+          # that needs uv and a download, which the build can't have: it's left out until then
+          excludedPackages = [ "internal/contract/mpris" ];
           # Without one of them its tests fail, rather than skip and leave the build green
           env.BEAM_CONTRACT_STRICT = "1";
           # They need a network of their own; a builder that can't give one (macOS) runs none of them
@@ -48,7 +52,7 @@
       # ffmpeg-headless: every encoder and filter cast uses (VA-API, NVENC, x264, x265,
       # subtitles) without ffplay's GUI libraries, and the build yt-dlp already pulls in.
       package = { lib, stdenvNoCC, makeWrapper, bash, python3, uv, jq, ffmpeg-headless, yt-dlp
-                , coreutils, findutils, gnugrep, gnused, gawk, iproute2, openssl, procps, beam-core }:
+                , coreutils, findutils, gnugrep, gnused, gawk, iproute2, openssl, procps, util-linux, beam-core }:
         stdenvNoCC.mkDerivation {
           pname = "beam-tv";
           inherit version;
@@ -68,12 +72,19 @@
           # openssl: test_screen_setup makes the stand-in Sunshine's certificates with it;
           # procps: test_beam_web looks for the pipes left running with pgrep
           nativeCheckInputs = [ python3 jq openssl procps ];
-          checkPhase = ''
+          # On Linux the tests run in a network of their own, where no connection out is given
+          # one of the ports Sunshine needs (beam screen refuses to start while one is taken):
+          # the sandbox's own network can't be told so. unshare and ip by path, so the tests'
+          # PATH stays as it was.
+          checkPhase = let
+            ownNetwork = lib.optionalString stdenvNoCC.hostPlatform.isLinux
+              "UNSHARE=${util-linux}/bin/unshare IP=${iproute2}/bin/ip sh tests/own-network.sh";
+          in ''
             runHook preCheck
             export BEAM_NO_DISCOVERY=1   # no test looks for devices on a network (CONTRIBUTING.md)
-            python3 -B -m unittest discover -s tests
+            ${ownNetwork} python3 -B -m unittest discover -s tests
             # The same contract tests, against the Go beam-core
-            BEAM_IMPL=go BEAM_CORE=${beam-core}/bin/beam-core python3 -B -m unittest discover -s tests/contract
+            BEAM_IMPL=go BEAM_CORE=${beam-core}/bin/beam-core ${ownNetwork} python3 -B -m unittest discover -s tests/contract
             runHook postCheck
           '';
 
