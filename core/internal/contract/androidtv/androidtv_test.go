@@ -190,8 +190,14 @@ func (h *home) input(text string) *home {
 // beam-core than the TV's part). Use h.Home.Beam for what the Go beam hands back.
 func (h *home) Beam(args ...string) *contract.Result {
 	h.t.Helper()
+	return h.checked(args, func() *contract.Result { return h.Home.Beam(args...) })
+}
+
+// checked is run, which runs beam with these arguments, checked as Beam checks it.
+func (h *home) checked(args []string, run func() *contract.Result) *contract.Result {
+	h.t.Helper()
 	before := len(h.coreRuns())
-	r := h.Home.Beam(args...)
+	r := run()
 	ran := h.coreRuns()[before:]
 	if h.bash {
 		if slices.ContainsFunc(ran, func(s string) bool { return !strings.HasPrefix(s, "tv") }) {
@@ -322,6 +328,11 @@ func (h *home) pair(sim *contract.Sim, codes []func(string) string, args ...stri
 	if len(codes) == 0 {
 		codes = []func(string) string{same}
 	}
+	return h.checked(args, func() *contract.Result { return h.typeCodes(sim, codes, args) })
+}
+
+func (h *home) typeCodes(sim *contract.Sim, codes []func(string) string, args []string) *contract.Result {
+	h.t.Helper()
 	before := state(h.t, sim).PairConnections
 	p := h.Start(args...)
 	for i, answer := range codes {
