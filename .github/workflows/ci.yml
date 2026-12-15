@@ -346,6 +346,13 @@ jobs:
         run: |
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           sudo sysctl -w net.ipv4.ip_local_reserved_ports=47984,47989,47990,48010
+      # The link rules are tried against the real ffmpeg; under BEAM_CONTRACT_STRICT those tests
+      # fail without one, and the runner's image has none
+      - name: ffmpeg
+        run: |
+          if ! command -v ffmpeg >/dev/null; then
+            .github/apt-install.sh --no-install-recommends ffmpeg
+          fi
       - name: Dev tool versions
         id: tools
         run: awk -F'==' '/^[a-z]/ { split($2, v, " "); k = $1; gsub("-", "_", k); print k "=" v[1] }' requirements-dev.txt | tee -a "$GITHUB_OUTPUT"

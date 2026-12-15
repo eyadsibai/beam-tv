@@ -130,7 +130,7 @@ func (k *table) begin() {
 			facing: func(context.Context, string) (string, error) { return "127.0.0.1", nil },
 			stands: func(_ context.Context, host string) []string { return []string{host} },
 		},
-		prep:      &preparer{positions: positions, runtime: k.dir, encoders: &Encoders{}, kind: func(string) string { return "androidtv" }, resolve: ResolveLink},
+		prep:      &preparer{positions: positions, runtime: k.dir, encoders: &Encoders{}, kind: func(string) string { return "androidtv" }, visit: nowhere, resolve: ResolveLink},
 		queueFile: filepath.Join(k.dir, "queue.json"), now: func() time.Time { return k.clock },
 		nap: func(d time.Duration) { k.clock = k.clock.Add(d) },
 	})
@@ -747,12 +747,17 @@ func TestAJumpIsKeptWhenItsGotReadyAgain(t *testing.T) {
 	}
 }
 
+// nowhere is a visit that reaches nothing, the tests' own (newTable): one that needs the real one, against
+// its own DNS server and sites (named), sets it.
+func nowhere(_ context.Context, link string) *Page { return &Page{URL: link} }
+
 func TestYouTubeOnACastDevice(t *testing.T) {
 	was := oembed
 	oembed = "http://127.0.0.1:9/?"
 	defer func() { oembed = was }()
 	const link = "https://youtu.be/dQw4w9WgXcQ?t=70"
 	k := newTable(t)
+	k.prep.visit = nowhere
 	looks := 0
 	k.prep.resolve = func(context.Context, string, *Encoder) (*Link, error) {
 		looks++
@@ -886,7 +891,7 @@ func TestAFaultWhileGettingReady(t *testing.T) {
 				t.Error("no fault")
 			}
 		}()
-		p.prepareFor(context.Background(), item{Src: LibraryPrefix + "films/1", Kind: "library", Subs: true}, Target{}, 0, false, func(string) {})
+		p.prepareFor(context.Background(), item{Src: LibraryPrefix + "films/1", Kind: "library", Subs: true}, nil, Target{}, 0, false, func(string) {})
 	}()
 	if left, _ := filepath.Glob(filepath.Join(dir, "item*")); len(left) != 0 {
 		t.Error("left:", left)

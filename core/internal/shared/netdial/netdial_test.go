@@ -321,18 +321,18 @@ func TestDialEach(t *testing.T) {
 	_, hung, _ := net.SplitHostPort(full)
 	ips := []net.IPAddr{{IP: net.ParseIP("127.0.0.1")}, {IP: net.ParseIP("127.0.0.2")}} // hangs, refuses
 	start := time.Now()
-	_, err := dialEach(ctx, "tcp", ips, hung)
+	_, err := (Dialer{}).dialEach(ctx, "tcp", ips, hung)
 	if s, _ := py.OSError(err); s != "[Errno 111] Connection refused" || time.Since(start) > 1900*time.Millisecond {
 		t.Errorf("%q after %v", s, time.Since(start))
 	}
 	ctx2, cancel2 := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel2()
-	c, err := dialEach(ctx2, "tcp4", []net.IPAddr{{IP: net.IPv6loopback}, {IP: net.ParseIP("127.0.0.1")}}, port)
+	c, err := (Dialer{}).dialEach(ctx2, "tcp4", []net.IPAddr{{IP: net.IPv6loopback}, {IP: net.ParseIP("127.0.0.1")}}, port)
 	if err != nil {
 		t.Fatal(err)
 	}
 	c.Close()
-	if _, err := dialEach(ctx2, "udp4", []net.IPAddr{{IP: net.IPv6loopback}}, port); err == nil {
+	if _, err := (Dialer{}).dialEach(ctx2, "udp4", []net.IPAddr{{IP: net.IPv6loopback}}, port); err == nil {
 		t.Error("udp4 to an IPv6 address")
 	}
 }
@@ -630,5 +630,65 @@ func TestEveryDialIsHere(t *testing.T) {
 	})
 	if err != nil || files < 50 {
 		t.Errorf("%d files read, %v", files, err)
+	}
+}
+
+// ControlContext is asked about each address that's about to be connected to, however it was
+// found, and one it refuses isn't connected to.
+func TestControl(t *testing.T) {
+	port := listen(t)
+	for _, c := range []struct{ name, host, want string }{
+		{"net's own way", "indns.test", "127.0.0.1"},
+		{"an address", "127.1", "127.0.0.1"},
+		{"getent's answers", "two.local", "127.0.0.9 127.0.0.1"},
+		{"getent's, after DNS", "den", "127.0.0.1"},
+	} {
+		for _, refuse := range []bool{false, true} {
+			useDNS(t, &dns{names: map[string]string{"indns.test": "127.0.0.1"}})
+			useGetent(t, hasDen)
+			var asked []string
+			no := errors.New("not there")
+			conn, err := Dialer{Timeout: 5 * time.Second, ControlContext: func(_ context.Context, _, address string, _ syscall.RawConn) error {
+				host, _, _ := net.SplitHostPort(address)
+				asked = append(asked, host)
+				if refuse {
+					return no
+				}
+				return nil
+			}}.DialContext(context.Background(), "tcp", net.JoinHostPort(c.host, port))
+			if conn != nil {
+				conn.Close()
+			}
+			if refuse && !errors.Is(err, no) || !refuse && err != nil {
+				t.Errorf("%s, refused: %v: %v", c.name, refuse, err)
+			}
+			if got := strings.Join(asked, " "); got != c.want {
+				t.Errorf("%s: asked about %s, want %s", c.name, got, c.want)
+			}
+		}
+	}
+}
+
+func TestLiteral(t *testing.T) {
+	for host, want := range map[string]string{"127.1": "127.0.0.1", "0x7f000001": "127.0.0.1", "::1": "::1", "10.0.0.5": "10.0.0.5", "den": "", "1.2.3.4.5": "", "": ""} {
+		ip, ok := Literal(host)
+		if ok != (want != "") || ok && ip.String() != want {
+			t.Errorf("%s: %s, %v", host, ip, ok)
+		}
+	}
+}
+
+// ASCII is what DNS is asked for, as net/http reads a name.
+func TestASCII(t *testing.T) {
+	for host, want := range map[string]string{"nas.local": "nas.local", "A.b": "A.b", "": "", "bücher.example": "xn--bcher-kva.example", "Bücher.Example.": "xn--bcher-kva.example.",
+		"１２７.0.0.1": "127.0.0.1", "nas。local": "nas.local", "localhoſt": "localhost"} {
+		if got, ok := ASCII(host); !ok || got != want {
+			t.Errorf("%q: %q, %v; want %q", host, got, ok, want)
+		}
+	}
+	for _, host := range []string{"ü x.example", "a/ü"} {
+		if got, ok := ASCII(host); ok {
+			t.Errorf("%q is %q", host, got)
+		}
 	}
 }

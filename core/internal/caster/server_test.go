@@ -129,7 +129,7 @@ func TestAnAddressItCantListenOn(t *testing.T) {
 	if len(s.doors) != 0 || len(s.tvs) != 0 {
 		t.Error("the TV was let in, or another door opened")
 	}
-	if _, err := s.Relay([]Media{{URL: "http://x/"}}, ""); !errors.As(err, &cant) || len(s.relays) != 0 {
+	if _, err := s.Relay([]Media{{URL: "http://x/"}}, nil); !errors.As(err, &cant) || len(s.relays) != 0 {
 		t.Error("the relay: ", err)
 	}
 }

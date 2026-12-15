@@ -1,6 +1,8 @@
 package urlopen
 
 import (
+	"context"
+	"errors"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -261,5 +263,42 @@ func TestOrigin(t *testing.T) {
 		if of(s) == of("https://a.test/x") {
 			t.Errorf("%s is the same origin", s)
 		}
+	}
+}
+
+// Conns waits for a connection to have closed, not for what told it to.
+func TestConns(t *testing.T) {
+	var conns Conns
+	ctx := conns.In(context.Background())
+	mine, theirs := net.Pipe()
+	defer theirs.Close()
+	c, _ := Track(ctx, func() (net.Conn, error) { return mine, nil })
+	if _, err := Track(ctx, func() (net.Conn, error) { return nil, errors.New("no") }); err == nil {
+		t.Error("no error")
+	}
+	start := time.Now()
+	conns.Wait(50 * time.Millisecond)
+	if time.Since(start) < 50*time.Millisecond || conns.open.Load() != 1 {
+		t.Error("it didn't wait for the one that's open")
+	}
+	c.Close()
+	c.Close()
+	if conns.Wait(time.Minute); conns.open.Load() != 0 {
+		t.Error(conns.open.Load(), "open")
+	}
+	// And a client's are counted
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.(http.Flusher).Flush() // and no end to it
+		<-r.Context().Done()
+	}))
+	defer srv.Close()
+	req, _ := http.NewRequestWithContext(ctx, "GET", srv.URL, nil)
+	resp, err := Client(5 * time.Second).Do(req)
+	if err != nil || conns.open.Load() != 1 {
+		t.Fatal(err, conns.open.Load())
+	}
+	resp.Body.Close()
+	if conns.Wait(time.Minute); conns.open.Load() != 0 {
+		t.Error("the client's is open")
 	}
 }
