@@ -230,6 +230,7 @@
   "service.action.headlessOff": "جارٍ إزالة الشاشة الافتراضية",
   "service.action.headlessOn": "جارٍ إنشاء شاشة افتراضية",
   "service.action.mirror": "جارٍ عرض الشاشة على التلفاز",
+  "service.action.openApp": "جارٍ فتح %1",
   "service.action.scene": "مشهد: %1",
   "service.action.screenOff": "جارٍ إيقاف شاشة التلفاز اللاسلكية",
   "service.action.screenOn": "جارٍ تشغيل شاشة التلفاز اللاسلكية",

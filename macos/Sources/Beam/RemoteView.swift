@@ -56,6 +56,11 @@ struct RemoteView: View {
 
     // MARK: sections
 
+    /// The header's line is a failure: the remote's own, or an action's (an app that didn't open)
+    private var failed: Bool {
+        !session.error.isEmpty || (session.connected && store.busy.isEmpty && !store.lastError.isEmpty)
+    }
+
     private var header: some View {
         HStack(spacing: 12) {
             Image(systemName: "tv").font(.system(size: 24))
@@ -64,7 +69,7 @@ struct RemoteView: View {
                 Text(store.tvTitle).font(.title3.bold())
                 Text(!session.error.isEmpty ? session.error : (session.connected ? store.statusLine : "Connecting…"))
                     .font(.caption)
-                    .foregroundStyle(session.error.isEmpty ? Color.secondary : Color.red)
+                    .foregroundStyle(failed ? Color.red : Color.secondary)
                     .lineLimit(1)
             }
             Spacer()
@@ -207,7 +212,7 @@ struct RemoteView: View {
             ForEach(rows, id: \.self) { row in
                 HStack(spacing: 6) {
                     ForEach(row) { app in
-                        Button { store.openApp(app.id) } label: {
+                        Button { store.openApp(app) } label: {
                             Text(app.label).lineLimit(1).frame(maxWidth: .infinity)
                         }
                         .help("Open \(app.label)")

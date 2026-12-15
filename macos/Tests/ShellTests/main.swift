@@ -187,5 +187,10 @@ do {
     check(false, "tests/link_cases.json: \(error)")
 }
 
+// pinned: an app button goes to the TV its list was made for (#303)
+check(pinned(["tv", "app", "com.netflix.ninja"], to: "living") == ["-t", "living", "tv", "app", "com.netflix.ninja"],
+      "pinned: -t and the TV first (got \(pinned(["tv", "app", "com.netflix.ninja"], to: "living")))")
+check(pinned(["apps", "--json"], to: "") == ["apps", "--json"], "pinned: no TV named, beam's own (got \(pinned(["apps", "--json"], to: "")))")
+
 print(failures == 0 ? "all passed" : "\(failures) failed")
 exit(failures == 0 ? 0 : 1)

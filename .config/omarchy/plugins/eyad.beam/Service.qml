@@ -256,6 +256,11 @@ Item {
     powerSettle.restart()
   }
   function toggleTvPower() { setTvPower(!tvOn) }
+  // An app button: opened on the TV its list was made for (refreshApps pins it the same
+  // way), and a failure said, as any action's
+  function openApp(id, label) {
+    run(tv.id ? ["-t", String(tv.id), "tv", "app", id] : ["tv", "app", id], strings.t("service.action.openApp").arg(label), "app")
+  }
   function setScreen(on) {
     if (!run(["screen", on ? "on" : "off"], strings.t(on ? "service.action.screenOn" : "service.action.screenOff"), "screen")) return
     _screenActive = on ? 1 : 0

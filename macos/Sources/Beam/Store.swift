@@ -186,9 +186,9 @@ final class Store: ObservableObject {
         loadingApps = true
         let madeReachable = reachable
         // Pinned to the TV the status named, so a switch in the meantime can't answer for another
-        let pin = tvID.isEmpty ? [] : ["-t", tvID]
+        let args = pinned(["apps", "--json"], to: tvID)
         Task {
-            let r = await Shell.run("beam", pin + ["apps", "--json"], timeout: 40)
+            let r = await Shell.run("beam", args, timeout: 40)
             loadingApps = false
             let again = forcePending
             forcePending = false
@@ -260,7 +260,11 @@ final class Store: ObservableObject {
 
     func runScene(_ scene: Scene) { beam([scene.name], saying: "\(scene.title)…") }
     func useTV(_ tv: TVEntry) { beam(["use", tv.id], saying: "Switching to \(tv.title)…") }
-    func openApp(_ name: String) { Shell.fire("beam", ["tv", "app", name]) }
+    /// On the TV its button was listed for (refreshApps pins the list the same way), saying
+    /// why when it can't
+    func openApp(_ app: AppButton) {
+        beam(pinned(["tv", "app", app.id], to: tvID), saying: "Opening \(app.label)…")
+    }
     func tvKey(_ action: String) { Shell.fire("beam", ["tv", action]) }
     func setup() { Shell.inTerminal("beam setup") }
 }
