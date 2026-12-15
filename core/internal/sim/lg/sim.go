@@ -294,6 +294,15 @@ func Start(opts Options) (*Sim, error) {
 }
 
 func start(opts Options) (*Sim, error) {
+	s := newSim(opts)
+	if err := s.listen(); err != nil {
+		return nil, err
+	}
+	return s, nil
+}
+
+// newSim is the TV as it starts, not listening yet.
+func newSim(opts Options) *Sim {
 	s := &Sim{opts: opts, pointer: "/resources/" + randomHex(20) + "/netinput.pointer.sock", player: simkit.NewPlayer(opts.Host),
 		done: make(chan struct{}), running: map[string]bool{}, keys: map[string]bool{}, sockets: map[*simkit.WS]bool{},
 		more: settings{errors: py.NewObject(), screen: solidJPEG(24, 32, 48), name: opts.Name, model: opts.Model},
@@ -304,13 +313,19 @@ func start(opts Options) (*Sim, error) {
 		s.st.Inputs[in.id] = in.Input
 	}
 	s.clear()
+	return s
+}
+
+// listen opens the TV's ports, and serves them.
+func (s *Sim) listen() error {
+	opts := s.opts
 	control, err := simkit.Listen(opts.Host, controlPort)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if s.ssdp, err = simkit.ListenSSDP(opts.Host, opts.Join); err != nil {
 		control.Close()
-		return nil, err
+		return err
 	}
 	if err = s.serve(); err == nil && opts.WOL {
 		s.wol, err = simkit.ListenWakeOnLAN(opts.MAC, func() {
@@ -323,7 +338,7 @@ func start(opts Options) (*Sim, error) {
 		control.Close()
 		s.ssdp.Close()
 		s.tv.Close()
-		return nil, err
+		return err
 	}
 	s.control.Serve(control, nil, append(simkit.Routes{
 		{Methods: "GET", Path: "/description.xml", Handle: s.description},
@@ -340,7 +355,7 @@ func start(opts Options) (*Sim, error) {
 		}
 	}
 	s.ssdp.Serve("WebOS/4.1.0 UPnP/1.0 webOSTV/1.0", answers...)
-	return s, nil
+	return nil
 }
 
 // serve listens on 3000, 3001 and DIAL's 36866, or on none of them.
