@@ -94,6 +94,25 @@ func TestVideos_LinksAndFolders(t *testing.T) {
 			`    "name": "in.mkv",\n    "folder": "~/Videos"\n  \},\n(?s:.*)`, "")
 }
 
+// Three folders down at most, in a folder it's given: a video deeper isn't listed.
+func TestVideos_ThreeFoldersDownAtMost(t *testing.T) {
+	t.Parallel()
+	h := contract.New(t)
+	video(t, h, "Downloads/a/b/c/in.mkv", 2000, 1)
+	video(t, h, "Downloads/a/b/c/d/deep.mkv", 3000, 1)
+	h.Beam("videos").Want(0, `[
+  {
+    "mtime": 2000,
+    "size": 1,
+    "subtitles": false,
+    "path": "`+h.Dir+`/Downloads/a/b/c/in.mkv",
+    "name": "in.mkv",
+    "folder": "~/Downloads/a/b/c"
+  }
+]
+`, "")
+}
+
 // A folder it can't read is passed over; the rest are listed.
 func TestVideos_AFolderItCantRead(t *testing.T) {
 	t.Parallel()

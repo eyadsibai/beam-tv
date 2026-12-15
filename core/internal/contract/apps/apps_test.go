@@ -473,16 +473,17 @@ func TestApps_SamsungThatWontListThem(t *testing.T) {
 	sim := samsungTV(t)
 	h := contract.New(t)
 	h.Config(`BEAM_TV=sam`, `BEAM_TV_sam="samsung `+sim.Host()+`"`,
-		`BEAM_APPS="Netflix, 3201910019365, 32019999999, org.example.app, Jellyfin, nosuchapp"`)
+		`BEAM_APPS="Netflix, 3201910019365, 32019999999, org.example.app, Jellyfin, nosuchapp, 11101200001"`)
 	sim.Set(map[string]any{"list_apps": false})
 	got := favourites(t, h, "apps")
 	if got.Checked {
 		t.Error("checked")
 	}
 	unknown := "the TV didn't list its apps, and Beam doesn't know this one's ID"
-	// An app Beam knows is offered by its name, and beam app tries each of its IDs
+	// An app Beam knows is offered by its name, and beam app tries each of its IDs; another of
+	// its IDs, by itself, is the same app: one button an app
 	wantList(t, "rows", idOrReason(got.Apps), []string{"Netflix", "3201910019365", "32019999999", "org.example.app",
-		unknown, unknown})
+		unknown, unknown, "the same app as Netflix"})
 	if _, ok := readSaved(t, h, "sam"); ok {
 		t.Error("saved a list it didn't get")
 	}

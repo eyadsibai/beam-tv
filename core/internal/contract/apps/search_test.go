@@ -9,6 +9,7 @@ package apps
 
 import (
 	"os"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -138,6 +139,13 @@ func TestSearch_WhenYtDlpFails(t *testing.T) {
 	h := searcher(t, `printf 'WARNING: x\nERROR: [youtube:search] query %s page 1 via https://www.youtube.com/s?q=s3cret failed\n' "'rain s3cret'" >&2; exit 1`)
 	h.Beam("-t", "sam", "youtube", "search", "rain", "s3cret").
 		Want(1, "", "beam: ERROR: [youtube:search] query 'the search' page 1 via the link failed\n")
+	// The log's line has a fixed reason, never yt-dlp's words, which may hold the search (the
+	// bash beam's line or beam-core's, as each command run in Go has)
+	log, _ := os.ReadFile(h.Path("state/beam/beam.log"))
+	if !regexp.MustCompile(`(?m) beam(-core)? ERROR \[\d+\] youtube search: exit 1 in \S+: YouTube search failed$`).Match(log) ||
+		strings.Contains(string(log), "s3cret") {
+		t.Errorf("beam.log:\n%s", log)
+	}
 	// An answer that isn't JSON: exit 2, and what's said of it is Beam's own
 	h.Stub("yt-dlp", "cat >/dev/null; echo notjson")
 	r := h.Beam("-t", "kitchen", "youtube", "search", "rain")
