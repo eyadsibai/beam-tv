@@ -370,12 +370,37 @@ func TestALinkInTheHome(t *testing.T) {
 	}
 }
 
+// TestInetAton holds the seal's reading of a host written as numbers to the C library's
+// (inet_aton, which getaddrinfo tries first): what it can't read goes to the resolver as a
+// name, so a careless reading could call loopback what is looked up on the network.
+func TestInetAton(t *testing.T) {
+	for host, want := range map[string]string{
+		"127.0.0.1": "127.0.0.1", "127.1": "127.0.0.1", "0177.0.0.1": "127.0.0.1", "0x7f.1": "127.0.0.1",
+		"0X7F.0.0.1": "127.0.0.1", "017700000001": "127.0.0.1", "2130706433": "127.0.0.1", "127.0.1": "127.0.0.1",
+		"0x7f000001": "127.0.0.1", "4294967295": "255.255.255.255", "3232235777": "192.168.1.1", "0": "0.0.0.0",
+		"127.65535": "127.0.255.255", "127.0.0.0377": "127.0.0.255",
+		// not numbers to the C library: a name, so never loopback
+		"08.0.0.1": "", "127.0.0.1.": "", "0x100000000": "", "4294967296": "", "127.0.0.256": "", "127.16777216": "",
+		"256.0.0.1": "", "127..1": "", ".127.0.0.1": "", "127.0.0.1.1": "", "127.0.0.1.0": "", "0.0.0.0.0": "", "0x": "", "0x7f.0x": "", "1_27.0.0.1": "",
+		"0b1.0.0.1": "", "0o177.0.0.1": "", "+127.0.0.1": "", "-1": "", "127.0.0.1 ": "", " 127.0.0.1": "", "": "",
+		"127.0.0.1x": "", "0x7g.1": "", "１２７.0.0.1": "", "127.0.0.09": "",
+	} {
+		ip, ok := inetAton(host)
+		if got := map[bool]string{true: ip.String(), false: ""}[ok]; got != want {
+			t.Errorf("%q: %q, want %q", host, got, want)
+		}
+	}
+}
+
 func TestSafeHost(t *testing.T) {
 	for host, ok := range map[string]bool{
 		"auto": false, "/dev/cec0": false, "127.0.0.1": true, "127.250.250.250:8001": true, "::1": true, "[::1]": true, "[::1]:80": true,
 		"::ffff:127.0.0.1": true,
-		"tv":               false, "localhost": false, "tv.local": false, "192.0.2.7": false, "192.0.2.7:80": false, "10.1": false, "3232235777": false,
-		"0xc0a80101": false, "0177.1": false, "fe80::1": false, "[fe80::1%eth0]:80": false, "0.0.0.0": false, "$HOST": false, "cec0": false,
+		// loopback written as the C library reads numbers, and what only looks like it
+		"127.1": true, "0177.0.0.1": true, "0x7f.1": true, "017700000001": true, "2130706433": true, "2130706433:80": true, "2130706433:080": false,
+		"4294967295": false, "08.0.0.1": false, "127.0.0.1.": false, "0x100000000": false, "0177.0.0.1.": false,
+		"tv": false, "localhost": false, "tv.local": false, "192.0.2.7": false, "192.0.2.7:80": false, "10.1": false, "3232235777": false,
+		"0xc0a80101": false, "0177.1": true, "fe80::1": false, "[fe80::1%eth0]:80": false, "0.0.0.0": false, "$HOST": false, "cec0": false,
 	} {
 		if err := safeHost(host); (err == nil) != ok {
 			t.Errorf("%q: %v", host, err)
@@ -709,6 +734,80 @@ func TestLoopback(t *testing.T) {
 	}
 }
 
+// With only 127.0.0.1 (macOS), a test that has it and asks again, itself or in a subtest,
+// would wait for its own turn forever, and every test that asks after it with it. It fails
+// at once and says why. Another test still waits for the turn, and has it after.
+func TestLoopback_AskedAgainInTheSameTest(t *testing.T) {
+	t.Parallel()
+	lock := filepath.Join(t.TempDir(), "lock") // not the run's: another run may have it
+	held := &recorder{TB: t}
+	if host := loopback(held, true, lock, nil); host != "127.0.0.1" {
+		t.Fatal(host)
+	}
+	ended := false
+	defer func() {
+		if !ended {
+			held.end()
+		}
+	}()
+	refused := t.Name() + " already has 127.0.0.1, and would wait for its own turn forever: " + TwoSimulators
+	for _, c := range []struct {
+		name string
+		as   testing.TB
+	}{{"itself", held}, {"a subtest", named{t, t.Name() + "/pair"}}} {
+		r := &recorder{TB: c.as}
+		if done := asks(r, lock, 10*time.Second); !done {
+			t.Fatalf("%s: it waited for its own turn", c.name)
+		}
+		if said := r.end(); said != refused {
+			t.Errorf("%s: it said %q", c.name, said)
+		}
+	}
+	other := &recorder{TB: named{t, t.Name() + "Too"}}
+	defer other.end()
+	if asks(other, lock, time.Second) {
+		t.Fatalf("another test didn't wait for its turn; it said %q", other.said)
+	}
+	held.end()
+	ended = true
+	if !asks(other, lock, 10*time.Second) {
+		t.Fatal("another test didn't have the turn after")
+	}
+	if len(other.said) > 0 {
+		t.Errorf("another test had the turn, and it said %q", other.said)
+	}
+}
+
+// named is t, by another name.
+type named struct {
+	testing.TB
+	name string
+}
+
+func (n named) Name() string { return n.name }
+
+var asking sync.Map // the recorders whose loopback hasn't returned, and the channel it closes
+
+// asks is whether r's request for 127.0.0.1 (taking turns on lock), made now or before, has
+// ended within wait.
+func asks(r *recorder, lock string, wait time.Duration) bool {
+	done := make(chan struct{})
+	if was, ok := asking.LoadOrStore(r, done); ok {
+		done = was.(chan struct{})
+	} else {
+		go func() {
+			defer close(done)
+			loopback(r, true, lock, nil)
+		}()
+	}
+	select {
+	case <-done:
+		return true
+	case <-time.After(wait):
+		return false
+	}
+}
+
 // A process that another test starts just then must not be left holding a port that Loopback
 // looked at: the simulator would find it taken.
 func TestLoopback_WhileOthersStartPrograms(t *testing.T) {
@@ -731,7 +830,7 @@ func TestLoopback_WhileOthersStartPrograms(t *testing.T) {
 	}
 	defer starting.Wait()
 	defer close(done)
-	if runtime.GOOS != "linux" {
+	if OneLoopback() {
 		Loopback(t, 3000) // one turn's worth: the next is this test's end
 		return
 	}

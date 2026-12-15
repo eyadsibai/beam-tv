@@ -24,7 +24,6 @@ import (
 	"fmt"
 	"os"
 	"regexp"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -134,8 +133,8 @@ func (h *home) newSim(opts atvremote.Options) *contract.Sim {
 // setup find one, started with these options.
 func (h *home) usualPorts(opts atvremote.Options) *contract.Sim {
 	h.t.Helper()
-	if runtime.GOOS != "linux" { // not a test's want: the system's (as Python's skipUnless was)
-		h.t.Skip("two simulators need two loopback addresses, and only Linux has more than 127.0.0.1")
+	if contract.OneLoopback() { // not a test's want: the system's (as Python's skipUnless was)
+		h.t.Skip(contract.TwoSimulators)
 	}
 	opts.APIPort, opts.PairPort = 6466, 6467
 	return h.newSim(opts)
