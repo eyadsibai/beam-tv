@@ -249,7 +249,8 @@ class Installed(unittest.TestCase):
             shutil.copy2(ROOT / ".local" / "bin" / tool, self.bin)
         shutil.copytree(ROOT / ".local" / "share" / "beam", os.path.join(self.dir, "inst", ".local", "share", "beam"))
         self.env = {k: v for k, v in os.environ.items() if not k.startswith(("CAST_", "BEAM_", "DLNA_"))}
-        self.env.update({"HOME": self.dir, "DLNA_PORT": "0", "BEAM_NO_DISCOVERY": "1",
+        # the Python cast's own service, until it's gone: Go's is the contract tests' (test_caster.py)
+        self.env.update({"HOME": self.dir, "DLNA_PORT": "0", "BEAM_NO_DISCOVERY": "1", "BEAM_CAST_IMPL": "python",
                          "XDG_CONFIG_HOME": os.path.join(self.dir, "config"),
                          "XDG_STATE_HOME": os.path.join(self.dir, "state"),
                          "XDG_CACHE_HOME": os.path.join(self.dir, "cache"),

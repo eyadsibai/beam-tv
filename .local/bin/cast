@@ -48,12 +48,28 @@ TCP $DLNA_PORT (default 8765), the port `beam firewall` opens for the TV.
 Settings: CAST_HOST (the TV's address; default: `beam tv host`),
 CAST_HWENC (auto|vaapi|nvenc|videotoolbox|off; default: auto).
 """
+import os
+import sys
+
+# The caster is beam-core's (Go), beside this file; BEAM_CAST_IMPL=python runs this one, until it's gone
+if __name__ == "__main__" and os.environ.get("BEAM_CAST_IMPL") != "python":
+    import subprocess
+    core = os.path.join(os.path.dirname(os.path.realpath(__file__)), "beam-core")
+    try:
+        api = subprocess.run([core, "--api"], check=False, capture_output=True, text=True, timeout=30).stdout.strip()
+    except OSError:
+        sys.exit(f"cast: it's in beam-core, which isn't installed beside {os.path.realpath(__file__)}; "
+                 "install Go and run ./install.sh in the checkout, or install Beam's package")
+    if not api.isdigit() or int(api) < 14:
+        sys.exit("cast: it's in beam-core, and this one is too old for it; rebuild beam-core: "
+                 "./install.sh in the checkout (it needs Go), or update Beam's package")
+    os.execv(core, [core, "cast", *sys.argv[1:]])
+
 import hashlib
 import http.client
 import http.server
 import ipaddress
 import json
-import os
 import queue
 import re
 import secrets
@@ -64,7 +80,6 @@ import socketserver
 import struct
 import subprocess
 import tempfile
-import sys
 import threading
 import time
 import urllib.error

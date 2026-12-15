@@ -438,6 +438,8 @@ class Journeys:
     # ---------- casting ----------
 
     def cast_needs(self):
+        if not e2e.beam_core():
+            e2e.lg.skip_or_fail("casting is beam-core's, and there's no Go here to build it")
         video = test_video()
         if self.real and not self.tv.cast_port_free:
             self.skipTest("port 8765 (the one beam firewall opens for casting) is taken, probably by your "
