@@ -307,9 +307,10 @@ class CasterHome(harness.Home):
         """Every service process of this home. There can be more than the one that answers: of several
         clients at once each starts one, and those that lose the port end when they find it taken."""
         script = str(self.program())
-        if not LINUX:   # the Go one is "cast daemon", whatever runs it: this home's is in its environment
-            rows = subprocess.run(["ps", "-axwwE", "-o", "pid=", "-o", "args="], capture_output=True, text=True,
-                                  check=True, timeout=30).stdout.splitlines()
+        if not LINUX:   # the Go one is "cast daemon", whatever runs it: this home's is in its environment,
+            # which -E puts after the arguments, and so only for it
+            rows = subprocess.run(["ps", "-axwwE" if GO else "-axww", "-o", "pid=", "-o", "args="], capture_output=True,
+                                  text=True, check=True, timeout=30).stdout.splitlines()
             if GO:
                 return [int(r.split()[0]) for r in rows if r.split()[1:3] == ["cast", "daemon"] and f"HOME={self.root} " in r]
             return [int(r.split()[0]) for r in rows if r.endswith(f" {script} daemon")]
