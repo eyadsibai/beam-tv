@@ -1415,6 +1415,19 @@ func TestALinkRefusedWhileItPlays(t *testing.T) {
 			k.is("stopped", "Stopped on the TV")
 		}
 	}
+
+	// Near the end too: a refusal isn't taken for the end of the video
+	k, tv = began(t)
+	k.begins(tv)
+	tv.at, tv.length = 580, 600
+	k.after(time.Second)
+	if k.at < 570 {
+		t.Fatal("not near the end:", k.at)
+	}
+	k.server.relays[0].refuse(why)
+	k.attempt.sent.failed.Store(true)
+	k.stopsBy(tv, "")
+	k.is("error", why.Message)
 }
 
 // An address that a VPN's app made up may stand for one at home: it isn't fetched, and that's said.
