@@ -1,0 +1,437 @@
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+{"power": "Active", "volume": 12, "muted": false, "app": "com.webos.app.livetv", "keyboard": false, "text": "", "keys": [], "pointer": [], "toasts": [], "launches": [], "media": [], "paired": 0, "prompts": 0, "registrations": 0, "pairing": "accept", "mac": "02:00:00:00:00:20", "inputs": {"HDMI_1": {"connected": false, "hdmiPlugIn": true}, "HDMI_2": {"connected": true, "hdmiPlugIn": true}, "HDMI_3": {"connected": false, "hdmiPlugIn": false}, "HDMI_4": {"connected": false, "hdmiPlugIn": false}}, "sound_output": "tv_speaker", "shots": 0, "fetches": 0, "running": ["com.webos.app.livetv"], "youtube_search": null, "launch_delay": 0.0, "stall_handshakes": 0, "dial": {"started": false, "screen": null, "log": [], "reattach": true, "errors": 0, "garbled": 0, "screens": true, "standby": true, "stop_refused": false}, "stalled": 0, "errors": {}, "unanswered": [], "mute_delay": {"on": 0.0, "off": 0.0}, "quick_start": false, "devmode": {"checks": 0, "resets": 0}, "dlna": null}
+> POST 1817 /_sim/set {}
+200 OK
+Content-Type: application/json; charset=utf-8
+now paired: 1
+now prompts: 1
+now registrations: 2
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+> POST 1817 /_sim/set []
+400 Bad Request
+Content-Type: application/json; charset=utf-8
+{"error": "send a JSON object"}
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+> POST 1817 /_sim/set null
+400 Bad Request
+Content-Type: application/json; charset=utf-8
+{"error": "send a JSON object"}
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+> POST 1817 /_sim/set nonsense
+400 Bad Request
+Content-Type: application/json; charset=utf-8
+{"error": "send a JSON object"}
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+> POST 1817 /_sim/set 
+400 Bad Request
+Content-Type: application/json; charset=utf-8
+{"error": "send a JSON object"}
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+> POST 1817 /_sim/set {"volume": 45, "muted": true}
+200 OK
+Content-Type: application/json; charset=utf-8
+now volume: 45
+now muted: true
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+> POST 1817 /_sim/set {"text": "é"}
+200 OK
+Content-Type: application/json; charset=utf-8
+now text: "\u00e9"
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+> POST 1817 /_sim/set {"keyboard": true}
+200 OK
+Content-Type: application/json; charset=utf-8
+now keyboard: true
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+> POST 1817 /_sim/set {"app": "netflix"}
+200 OK
+Content-Type: application/json; charset=utf-8
+now app: "netflix"
+now running: ["com.webos.app.livetv", "netflix"]
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+> POST 1817 /_sim/set {"app": "not.one.it.has"}
+200 OK
+Content-Type: application/json; charset=utf-8
+now app: "not.one.it.has"
+now running: ["com.webos.app.livetv", "netflix", "not.one.it.has"]
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+> POST 1817 /_sim/set {"sound_output": "external_arc"}
+200 OK
+Content-Type: application/json; charset=utf-8
+now sound_output: "external_arc"
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+> POST 1817 /_sim/set {"inputs": {"HDMI_1": {"connected": true}, "HDMI_3": {"hdmiPlugIn": true}}}
+200 OK
+Content-Type: application/json; charset=utf-8
+now inputs: {"HDMI_1": {"connected": true, "hdmiPlugIn": true}, "HDMI_2": {"connected": true, "hdmiPlugIn": true}, "HDMI_3": {"connected": false, "hdmiPlugIn": true}, "HDMI_4": {"connected": false, "hdmiPlugIn": false}}
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+> POST 1817 /_sim/set {"inputs": {"HDMI_1": true}}
+400 Bad Request
+Content-Type: application/json; charset=utf-8
+{"error": "inputs is {\"HDMI_1\": {\"connected\": true, \"hdmiPlugIn\": true}, ...}"}
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+> POST 1817 /_sim/set {"inputs": {}}
+200 OK
+Content-Type: application/json; charset=utf-8
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+> POST 1817 /_sim/set {"power": "nonsense"}
+400 Bad Request
+Content-Type: application/json; charset=utf-8
+{"error": "power: \"off\", \"on\", \"Active\", \"Screen Off\" or \"Active Standby\""}
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+> POST 1817 /_sim/set {"volume": 3, "power": 5}
+400 Bad Request
+Content-Type: application/json; charset=utf-8
+{"error": "power: \"off\", \"on\", \"Active\", \"Screen Off\" or \"Active Standby\""}
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+> POST 1817 /_sim/set {"power": "Screen Off"}
+200 OK
+Content-Type: application/json; charset=utf-8
+now power: "Screen Off"
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+> POST 1817 /_sim/set {"power": "on"}
+200 OK
+Content-Type: application/json; charset=utf-8
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+> POST 1817 /_sim/set {"power": "Active"}
+200 OK
+Content-Type: application/json; charset=utf-8
+now power: "Active"
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+> POST 1817 /_sim/set {"power": "Active Standby"}
+200 OK
+Content-Type: application/json; charset=utf-8
+now power: "Active Standby"
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+> POST 1817 /_sim/set {"power": "on"}
+200 OK
+Content-Type: application/json; charset=utf-8
+now power: "Active"
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+> POST 1817 /_sim/set {"stall_handshakes": -4}
+200 OK
+Content-Type: application/json; charset=utf-8
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+> POST 1817 /_sim/set {"dial_errors": 3, "dial_garbled": -1}
+200 OK
+Content-Type: application/json; charset=utf-8
+now dial: {"started": false, "screen": null, "log": [], "reattach": true, "errors": 3, "garbled": 0, "screens": true, "standby": true, "stop_refused": false}
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+> POST 1817 /_sim/set {"dial_errors": 0}
+200 OK
+Content-Type: application/json; charset=utf-8
+now dial: {"started": false, "screen": null, "log": [], "reattach": true, "errors": 0, "garbled": 0, "screens": true, "standby": true, "stop_refused": false}
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+> POST 1817 /_sim/set {"launch_delay": 1.5}
+200 OK
+Content-Type: application/json; charset=utf-8
+now launch_delay: 1.5
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+> POST 1817 /_sim/set {"launch_delay": 0}
+200 OK
+Content-Type: application/json; charset=utf-8
+now launch_delay: 0.0
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+> POST 1817 /_sim/set {"mute_delay": 2}
+200 OK
+Content-Type: application/json; charset=utf-8
+now mute_delay: {"on": 2.0, "off": 2.0}
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+> POST 1817 /_sim/set {"mute_delay": {"on": 0.25}}
+200 OK
+Content-Type: application/json; charset=utf-8
+now mute_delay: {"on": 0.25, "off": 0.0}
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+> POST 1817 /_sim/set {"mute_delay": {"on": 1, "up": 2}}
+400 Bad Request
+Content-Type: application/json; charset=utf-8
+{"error": "mute_delay: seconds, or {\"on\": seconds, \"off\": seconds}"}
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+> POST 1817 /_sim/set {"mute_delay": -1}
+400 Bad Request
+Content-Type: application/json; charset=utf-8
+{"error": "mute_delay: seconds, or {\"on\": seconds, \"off\": seconds}"}
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+> POST 1817 /_sim/set {"mute_delay": {"off": "x"}}
+400 Bad Request
+Content-Type: application/json; charset=utf-8
+{"error": "mute_delay: seconds, or {\"on\": seconds, \"off\": seconds}"}
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+> POST 1817 /_sim/set {"mute_delay": 0}
+200 OK
+Content-Type: application/json; charset=utf-8
+now mute_delay: {"on": 0.0, "off": 0.0}
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+> POST 1817 /_sim/set {"errors": {"ssap://b": "500 b", "ssap://a": "401 a"}}
+200 OK
+Content-Type: application/json; charset=utf-8
+now errors: {"ssap://b": "500 b", "ssap://a": "401 a"}
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+> POST 1817 /_sim/set {"errors": []}
+400 Bad Request
+Content-Type: application/json; charset=utf-8
+{"error": "errors is {\"ssap://...\": \"401 insufficient permissions\", ...}"}
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+> POST 1817 /_sim/set {"errors": {"ssap://b": 5}}
+400 Bad Request
+Content-Type: application/json; charset=utf-8
+{"error": "errors is {\"ssap://...\": \"401 insufficient permissions\", ...}"}
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+> POST 1817 /_sim/set {"errors": {}}
+200 OK
+Content-Type: application/json; charset=utf-8
+now errors: {}
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+> POST 1817 /_sim/set {"unanswered": ["ssap://b", "ssap://a", "ssap://b"]}
+200 OK
+Content-Type: application/json; charset=utf-8
+now unanswered: ["ssap://a", "ssap://b"]
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+> POST 1817 /_sim/set {"unanswered": "ssap://b"}
+400 Bad Request
+Content-Type: application/json; charset=utf-8
+{"error": "unanswered is [\"ssap://...\", ...]"}
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+> POST 1817 /_sim/set {"unanswered": [5]}
+400 Bad Request
+Content-Type: application/json; charset=utf-8
+{"error": "unanswered is [\"ssap://...\", ...]"}
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+> POST 1817 /_sim/set {"unanswered": []}
+200 OK
+Content-Type: application/json; charset=utf-8
+now unanswered: []
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+> POST 1817 /_sim/set {"dial_reattach": false, "dial_screens": false, "standby_dial": false, "dial_stop_refused": true}
+200 OK
+Content-Type: application/json; charset=utf-8
+now dial: {"started": false, "screen": null, "log": [], "reattach": false, "errors": 0, "garbled": 0, "screens": false, "standby": false, "stop_refused": true}
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+> POST 1817 /_sim/set {"screenshot": [1, 2]}
+400 Bad Request
+Content-Type: application/json; charset=utf-8
+{"error": "screenshot: [r, g, b] or a base64 JPEG or PNG"}
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+> POST 1817 /_sim/set {"screenshot": "not an image"}
+400 Bad Request
+Content-Type: application/json; charset=utf-8
+{"error": "screenshot: [r, g, b] or a base64 JPEG or PNG"}
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+> POST 1817 /_sim/set {"screenshot": "bm90IGFuIGltYWdl"}
+400 Bad Request
+Content-Type: application/json; charset=utf-8
+{"error": "screenshot: [r, g, b] or a base64 JPEG or PNG"}
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+> POST 1817 /_sim/set {"screenshot": 5}
+400 Bad Request
+Content-Type: application/json; charset=utf-8
+{"error": "screenshot: [r, g, b] or a base64 JPEG or PNG"}
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+> POST 1817 /_sim/set {"screenshot": "iVBORw0KGgpyZXN0"}
+200 OK
+Content-Type: application/json; charset=utf-8
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+> POST 1817 /_sim/set {"screenshot": "iVBORw0K\nGgpyZXN0"}
+400 Bad Request
+Content-Type: application/json; charset=utf-8
+{"error": "screenshot: [r, g, b] or a base64 JPEG or PNG"}
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+> POST 1817 /_sim/set {"screenshot": [300, -5, 7]}
+200 OK
+Content-Type: application/json; charset=utf-8
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+> POST 1817 /_sim/set {"quick_start": true}
+200 OK
+Content-Type: application/json; charset=utf-8
+now quick_start: true
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+> POST 1817 /_sim/set {"name": "A & B", "model": "<C>"}
+200 OK
+Content-Type: application/json; charset=utf-8
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+> POST 1817 /_sim/set {"clear": true, "launch_delay": 3}
+200 OK
+Content-Type: application/json; charset=utf-8
+now running: ["not.one.it.has"]
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+> POST 1817 /_sim/set {"forget": true}
+200 OK
+Content-Type: application/json; charset=utf-8
+now paired: 0
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+> POST 1817 /_sim/set {"forget": false, "clear": false}
+200 OK
+Content-Type: application/json; charset=utf-8
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+> GET 1817 /description.xml 
+200 OK
+Content-Type: text/xml; charset=utf-8
+<?xml version="1.0" encoding="utf-8"?>
+<root xmlns="urn:schemas-upnp-org:device-1-0"><specVersion><major>1</major><minor>0</minor></specVersion>
+<device><deviceType>urn:schemas-upnp-org:device:Basic:1</deviceType>
+<friendlyName>A &amp; B</friendlyName><manufacturer>LG Electronics</manufacturer>
+<modelName>&lt;C&gt;</modelName><UDN>uuid:UUID</UDN>
+<serviceList><service><serviceType>urn:lge-com:service:webos-second-screen:1</serviceType><serviceId>urn:lge-com:serviceId:webos-second-screen-3000-3001</serviceId>
+<SCPDURL>/webos-second-screen.xml</SCPDURL><controlURL>/</controlURL><eventSubURL></eventSubURL></service></serviceList>
+</device></root>
+> GET 1817 /_sim/set 
+405 Method Not Allowed
+Allow: POST
+Content-Type: text/plain; charset=utf-8
+405: Method Not Allowed
+> POST 1817 /_sim/state 
+405 Method Not Allowed
+Allow: GET,HEAD
+Content-Type: text/plain; charset=utf-8
+405: Method Not Allowed
+> GET 1817 /dmr.xml 
+404 Not Found
+Content-Type: text/plain; charset=utf-8
+404: Not Found
+> POST 1817 /dmr/control/AVTransport x
+404 Not Found
+Content-Type: text/plain; charset=utf-8
+404: Not Found
+== WebSocket 1, /
+101 Switching Protocols
+Connection: upgrade
+Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
+Upgrade: websocket
+{"type": "response", "id": "reg", "payload": {"returnValue": true, "pairingType": "PROMPT"}}
+{"type": "registered", "id": "reg", "payload": {"client-key": "KEY1"}}
+goodbye
+close 03e8
+the end
+== WebSocket 2, /
+101 Switching Protocols
+Connection: upgrade
+Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
+Upgrade: websocket
+{"type": "registered", "id": "reg", "payload": {"client-key": "KEY1"}}
+{"type": "response", "id": "s audio/getVolume", "payload": {"returnValue": true, "subscribed": true, "callerId": "secondscreen.client", "volumeStatus": {"activeStatus": true, "adjustVolume": true, "maxVolume": 100, "muteStatus": false, "volume": 12, "mode": "normal", "soundOutput": "tv_speaker"}}}
+{"type": "response", "id": "s audio/getStatus", "payload": {"returnValue": true, "subscribed": true, "callerId": "com.webos.service.apiadapter", "volumeStatus": {"activeStatus": true, "adjustVolume": true, "maxVolume": 100, "muteStatus": false, "volume": 12, "mode": "normal", "soundOutput": "tv_speaker"}, "volume": 12, "mute": false}}
+{"type": "response", "id": "s com.webos.service.apiadapter/audio/getSoundOutput", "payload": {"returnValue": true, "subscribed": true, "soundOutput": "tv_speaker"}}
+{"type": "response", "id": "s com.webos.service.tvpower/power/getPowerState", "payload": {"returnValue": true, "subscribed": true, "state": "Active"}}
+{"type": "response", "id": "s com.webos.applicationManager/getForegroundAppInfo", "payload": {"returnValue": true, "subscribed": true, "appId": "com.webos.app.livetv", "processId": "", "windowId": ""}}
+{"type": "response", "id": "s com.webos.service.ime/registerRemoteKeyboard", "payload": {"returnValue": true, "subscribed": true, "currentWidget": {"focus": false, "contentType": "text", "cursorPosition": 0, "hasSurroundingText": false, "isHiddenText": false, "surroundingTextLength": 0}}}
+{"type": "response", "id": "s com.webos.service.ime/registerRemoteKeyboard", "payload": {"returnValue": true, "subscribed": true, "currentWidget": {"focus": true, "contentType": "text", "cursorPosition": 1, "hasSurroundingText": true, "isHiddenText": false, "surroundingTextLength": 1}}}
+{"type": "response", "id": "s com.webos.applicationManager/getForegroundAppInfo", "payload": {"returnValue": true, "subscribed": true, "appId": "netflix", "processId": "", "windowId": ""}}
+{"type": "response", "id": "s com.webos.applicationManager/getForegroundAppInfo", "payload": {"returnValue": true, "subscribed": true, "appId": "not.one.it.has", "processId": "", "windowId": ""}}
+{"type": "response", "id": "s audio/getVolume", "payload": {"returnValue": true, "subscribed": true, "callerId": "secondscreen.client", "volumeStatus": {"activeStatus": true, "adjustVolume": true, "maxVolume": 100, "muteStatus": true, "volume": 45, "mode": "normal", "soundOutput": "external_arc"}}}
+{"type": "response", "id": "s audio/getStatus", "payload": {"returnValue": true, "subscribed": true, "callerId": "com.webos.service.apiadapter", "volumeStatus": {"activeStatus": true, "adjustVolume": true, "maxVolume": 100, "muteStatus": true, "volume": 45, "mode": "normal", "soundOutput": "external_arc"}, "volume": 45, "mute": true}}
+{"type": "response", "id": "s com.webos.service.apiadapter/audio/getSoundOutput", "payload": {"returnValue": true, "subscribed": true, "soundOutput": "external_arc"}}
+{"type": "response", "id": "s com.webos.service.tvpower/power/getPowerState", "payload": {"returnValue": true, "subscribed": true, "state": "Screen Off"}}
+{"type": "response", "id": "s com.webos.service.tvpower/power/getPowerState", "payload": {"returnValue": true, "subscribed": true, "state": "Active"}}
+{"type": "response", "id": "s com.webos.service.tvpower/power/getPowerState", "payload": {"returnValue": true, "subscribed": true, "state": "Active Standby"}}
+{"type": "response", "id": "s com.webos.service.tvpower/power/getPowerState", "payload": {"returnValue": true, "subscribed": true, "state": "Active"}}
+goodbye
+close 03e8
+the end

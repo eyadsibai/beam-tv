@@ -1,0 +1,372 @@
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+{"power": "Active", "volume": 12, "muted": false, "app": "com.webos.app.livetv", "keyboard": false, "text": "", "keys": [], "pointer": [], "toasts": [], "launches": [], "media": [], "paired": 0, "prompts": 0, "registrations": 0, "pairing": "accept", "mac": "02:00:00:00:00:20", "inputs": {"HDMI_1": {"connected": false, "hdmiPlugIn": true}, "HDMI_2": {"connected": true, "hdmiPlugIn": true}, "HDMI_3": {"connected": false, "hdmiPlugIn": false}, "HDMI_4": {"connected": false, "hdmiPlugIn": false}}, "sound_output": "tv_speaker", "shots": 0, "fetches": 0, "running": ["com.webos.app.livetv"], "youtube_search": null, "launch_delay": 0.0, "stall_handshakes": 0, "dial": {"started": false, "screen": null, "log": [], "reattach": true, "errors": 0, "garbled": 0, "screens": true, "standby": true, "stop_refused": false}, "stalled": 0, "errors": {}, "unanswered": [], "mute_delay": {"on": 0.0, "off": 0.0}, "quick_start": false, "devmode": {"checks": 0, "resets": 0}, "dlna": {"state": "NO_MEDIA_PRESENT", "uri": "", "actions": [], "fetches": []}}
+> GET 1817 /dmr.xml 
+200 OK
+Content-Type: text/xml; charset=utf-8
+<?xml version="1.0" encoding="utf-8"?>
+<root xmlns="urn:schemas-upnp-org:device-1-0"><specVersion><major>1</major><minor>0</minor></specVersion>
+<device><deviceType>urn:schemas-upnp-org:device:MediaRenderer:1</deviceType>
+<friendlyName>Tom &amp; Jerry's &lt;Den&gt;</friendlyName><manufacturer>LG Electronics</manufacturer>
+<modelName>X&lt;1&gt;</modelName><UDN>uuid:DMR-UUID</UDN><serviceList><service><serviceType>urn:schemas-upnp-org:service:AVTransport:1</serviceType><serviceId>urn:upnp-org:serviceId:AVTransport</serviceId><SCPDURL>/dmr/AVTransport.xml</SCPDURL><controlURL>/dmr/control/AVTransport</controlURL><eventSubURL>/dmr/event/AVTransport</eventSubURL></service><service><serviceType>urn:schemas-upnp-org:service:RenderingControl:1</serviceType><serviceId>urn:upnp-org:serviceId:RenderingControl</serviceId><SCPDURL>/dmr/RenderingControl.xml</SCPDURL><controlURL>/dmr/control/RenderingControl</controlURL><eventSubURL>/dmr/event/RenderingControl</eventSubURL></service></serviceList></device></root>
+> GET 1817 /description.xml 
+200 OK
+Content-Type: text/xml; charset=utf-8
+<?xml version="1.0" encoding="utf-8"?>
+<root xmlns="urn:schemas-upnp-org:device-1-0"><specVersion><major>1</major><minor>0</minor></specVersion>
+<device><deviceType>urn:schemas-upnp-org:device:Basic:1</deviceType>
+<friendlyName>Tom &amp; Jerry's &lt;Den&gt;</friendlyName><manufacturer>LG Electronics</manufacturer>
+<modelName>X&lt;1&gt;</modelName><UDN>uuid:UUID</UDN>
+<serviceList><service><serviceType>urn:lge-com:service:webos-second-screen:1</serviceType><serviceId>urn:lge-com:serviceId:webos-second-screen-3000-3001</serviceId>
+<SCPDURL>/webos-second-screen.xml</SCPDURL><controlURL>/</controlURL><eventSubURL></eventSubURL></service></serviceList>
+</device></root>
+> udp "M-SEARCH * HTTP/1.1\r\nST: ssdp:all\r\n\r\n"
+HOST:1900: "HTTP/1.1 200 OK\r\nCACHE-CONTROL: max-age=1800\r\nEXT:\r\nLOCATION: http://HOST:1817/description.xml\r\nSERVER: WebOS/4.1.0 UPnP/1.0 webOSTV/1.0\r\nST: urn:lge-com:service:webos-second-screen:1\r\nUSN: uuid:UUID::urn:lge-com:service:webos-second-screen:1\r\n\r\n"
+HOST:1900: "HTTP/1.1 200 OK\r\nCACHE-CONTROL: max-age=1800\r\nEXT:\r\nLOCATION: http://HOST:1817/dmr.xml\r\nSERVER: WebOS/4.1.0 UPnP/1.0 webOSTV/1.0\r\nST: urn:schemas-upnp-org:service:AVTransport:1\r\nUSN: uuid:DMR-UUID::urn:schemas-upnp-org:service:AVTransport:1\r\n\r\n"
+HOST:1900: "HTTP/1.1 200 OK\r\nCACHE-CONTROL: max-age=1800\r\nEXT:\r\nLOCATION: http://HOST:1817/dmr.xml\r\nSERVER: WebOS/4.1.0 UPnP/1.0 webOSTV/1.0\r\nST: urn:schemas-upnp-org:service:RenderingControl:1\r\nUSN: uuid:DMR-UUID::urn:schemas-upnp-org:service:RenderingControl:1\r\n\r\n"
+> udp "M-SEARCH * HTTP/1.1\r\nST: urn:schemas-upnp-org:service:AVTransport:1\r\n\r\n"
+HOST:1900: "HTTP/1.1 200 OK\r\nCACHE-CONTROL: max-age=1800\r\nEXT:\r\nLOCATION: http://HOST:1817/dmr.xml\r\nSERVER: WebOS/4.1.0 UPnP/1.0 webOSTV/1.0\r\nST: urn:schemas-upnp-org:service:AVTransport:1\r\nUSN: uuid:DMR-UUID::urn:schemas-upnp-org:service:AVTransport:1\r\n\r\n"
+> udp "M-SEARCH * HTTP/1.1\r\nST: urn:schemas-upnp-org:service:RenderingControl:1\r\n\r\n"
+HOST:1900: "HTTP/1.1 200 OK\r\nCACHE-CONTROL: max-age=1800\r\nEXT:\r\nLOCATION: http://HOST:1817/dmr.xml\r\nSERVER: WebOS/4.1.0 UPnP/1.0 webOSTV/1.0\r\nST: urn:schemas-upnp-org:service:RenderingControl:1\r\nUSN: uuid:DMR-UUID::urn:schemas-upnp-org:service:RenderingControl:1\r\n\r\n"
+> POST 1817 /dmr/control/AVTransport <u:GetTransportInfo xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><InstanceID>0</InstanceID></u:GetTransportInfo>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetTransportInfoResponse xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><CurrentTransportState>NO_MEDIA_PRESENT</CurrentTransportState><CurrentTransportStatus>OK</CurrentTransportStatus><CurrentSpeed>1</CurrentSpeed></u:GetTransportInfoResponse></s:Body></s:Envelope>
+> POST 1817 /dmr/control/AVTransport <u:GetMediaInfo xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><InstanceID>0</InstanceID></u:GetMediaInfo>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetMediaInfoResponse xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><NrTracks>0</NrTracks><CurrentURI></CurrentURI></u:GetMediaInfoResponse></s:Body></s:Envelope>
+> POST 1817 /dmr/control/AVTransport <u:Play xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><InstanceID>0</InstanceID></u:Play>
+500 Internal Server Error
+Content-Type: text/xml; charset=utf-8
+<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><s:Fault><faultcode>s:Client</faultcode><faultstring>UPnPError</faultstring><detail><UPnPError xmlns="urn:schemas-upnp-org:control-1-0"><errorCode>701</errorCode><errorDescription>Transition not available</errorDescription></UPnPError></detail></s:Fault></s:Body></s:Envelope>
+> POST 1817 /dmr/control/AVTransport <u:Pause xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><InstanceID>0</InstanceID></u:Pause>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:PauseResponse xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"></u:PauseResponse></s:Body></s:Envelope>
+> POST 1817 /dmr/control/AVTransport <u:Stop xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><InstanceID>0</InstanceID></u:Stop>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:StopResponse xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"></u:StopResponse></s:Body></s:Envelope>
+> POST 1817 /dmr/control/AVTransport <u:Seek xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><InstanceID>0</InstanceID><Unit>REL_TIME</Unit><Target>0:00:05</Target></u:Seek>
+500 Internal Server Error
+Content-Type: text/xml; charset=utf-8
+<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><s:Fault><faultcode>s:Client</faultcode><faultstring>UPnPError</faultstring><detail><UPnPError xmlns="urn:schemas-upnp-org:control-1-0"><errorCode>711</errorCode><errorDescription>Illegal seek target</errorDescription></UPnPError></detail></s:Fault></s:Body></s:Envelope>
+> POST 1817 /dmr/control/AVTransport <u:SetAVTransportURI xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><InstanceID>0</InstanceID><CurrentURI>http://MEDIA/video.mp4?a=1&amp;b=2</CurrentURI><CurrentURIMetaData>&lt;res duration=&quot;1:02:03.000&quot;&gt;x&lt;/res&gt;</CurrentURIMetaData></u:SetAVTransportURI>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:SetAVTransportURIResponse xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"></u:SetAVTransportURIResponse></s:Body></s:Envelope>
+> POST 1817 /dmr/control/AVTransport <u:GetMediaInfo xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><InstanceID>0</InstanceID></u:GetMediaInfo>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetMediaInfoResponse xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><NrTracks>1</NrTracks><CurrentURI>http://MEDIA/video.mp4?a=1&amp;b=2</CurrentURI></u:GetMediaInfoResponse></s:Body></s:Envelope>
+> POST 1817 /dmr/control/AVTransport <u:GetPositionInfo xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><InstanceID>0</InstanceID></u:GetPositionInfo>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetPositionInfoResponse xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><Track>1</Track><TrackDuration>1:02:03.000</TrackDuration><TrackURI>http://MEDIA/video.mp4?a=1&amp;b=2</TrackURI><RelTime>0:00:00</RelTime></u:GetPositionInfoResponse></s:Body></s:Envelope>
+> POST 1817 /dmr/control/AVTransport <u:Play xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><InstanceID>0</InstanceID><Speed>1</Speed></u:Play>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:PlayResponse xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"></u:PlayResponse></s:Body></s:Envelope>
+> POST 1817 /dmr/control/AVTransport <u:GetTransportInfo xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><InstanceID>0</InstanceID></u:GetTransportInfo>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetTransportInfoResponse xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><CurrentTransportState>PLAYING</CurrentTransportState><CurrentTransportStatus>OK</CurrentTransportStatus><CurrentSpeed>1</CurrentSpeed></u:GetTransportInfoResponse></s:Body></s:Envelope>
+> POST 1817 /dmr/control/AVTransport <u:Pause xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><InstanceID>0</InstanceID></u:Pause>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+(the reply at line 50)
+> POST 1817 /dmr/control/AVTransport <u:Seek xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><InstanceID>0</InstanceID><Unit>REL_TIME</Unit><Target>0:10:00</Target></u:Seek>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:SeekResponse xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"></u:SeekResponse></s:Body></s:Envelope>
+> POST 1817 /dmr/control/AVTransport <u:GetPositionInfo xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><InstanceID>0</InstanceID></u:GetPositionInfo>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetPositionInfoResponse xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><Track>1</Track><TrackDuration>1:02:03.000</TrackDuration><TrackURI>http://MEDIA/video.mp4?a=1&amp;b=2</TrackURI><RelTime>0:10:00</RelTime></u:GetPositionInfoResponse></s:Body></s:Envelope>
+> POST 1817 /dmr/control/AVTransport <u:Play xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><InstanceID>0</InstanceID></u:Play>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+(the reply at line 79)
+> POST 1817 /dmr/control/AVTransport <u:Pause xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><InstanceID>0</InstanceID></u:Pause>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+(the reply at line 50)
+> POST 1817 /dmr/control/AVTransport <u:Seek xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><InstanceID>0</InstanceID><Unit>REL_TIME</Unit><Target>9:00:00</Target></u:Seek>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+(the reply at line 94)
+> POST 1817 /dmr/control/AVTransport <u:GetPositionInfo xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><InstanceID>0</InstanceID></u:GetPositionInfo>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetPositionInfoResponse xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><Track>1</Track><TrackDuration>1:02:03.000</TrackDuration><TrackURI>http://MEDIA/video.mp4?a=1&amp;b=2</TrackURI><RelTime>1:02:03</RelTime></u:GetPositionInfoResponse></s:Body></s:Envelope>
+> POST 1817 /dmr/control/AVTransport <u:Seek xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><InstanceID>0</InstanceID><Unit>TRACK_NR</Unit><Target>1</Target></u:Seek>
+500 Internal Server Error
+Content-Type: text/xml; charset=utf-8
+<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><s:Fault><faultcode>s:Client</faultcode><faultstring>UPnPError</faultstring><detail><UPnPError xmlns="urn:schemas-upnp-org:control-1-0"><errorCode>710</errorCode><errorDescription>Seek mode not supported</errorDescription></UPnPError></detail></s:Fault></s:Body></s:Envelope>
+> POST 1817 /dmr/control/AVTransport <u:Seek xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><InstanceID>0</InstanceID><Unit>REL_TIME</Unit><Target>soon</Target></u:Seek>
+500 Internal Server Error
+Content-Type: text/xml; charset=utf-8
+(the reply at line 59)
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+now paired: 1
+now prompts: 1
+now registrations: 2
+now dlna: {"state": "PAUSED_PLAYBACK", "uri": "http://MEDIA/video.mp4?a=1&b=2", "actions": ["GetTransportInfo", "GetMediaInfo", "Play", "Pause", "Stop", "Seek", "SetAVTransportURI", "GetMediaInfo", "GetPositionInfo", "Play", "GetTransportInfo", "Pause", "Seek", "GetPositionInfo", "Play", "Pause", "Seek", "GetPositionInfo", "Seek", "Seek"], "fetches": [200]}
+> POST 1817 /dmr/control/AVTransport <u:Stop xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><InstanceID>0</InstanceID></u:Stop>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+(the reply at line 55)
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+now dlna: {"state": "STOPPED", "uri": "http://MEDIA/video.mp4?a=1&b=2", "actions": ["GetTransportInfo", "GetMediaInfo", "Play", "Pause", "Stop", "Seek", "SetAVTransportURI", "GetMediaInfo", "GetPositionInfo", "Play", "GetTransportInfo", "Pause", "Seek", "GetPositionInfo", "Play", "Pause", "Seek", "GetPositionInfo", "Seek", "Seek", "Stop"], "fetches": [200]}
+> POST 1817 /dmr/control/AVTransport <u:SetAVTransportURI xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><InstanceID>0</InstanceID><CurrentURI>http://MEDIA/missing</CurrentURI><CurrentURIMetaData></CurrentURIMetaData></u:SetAVTransportURI>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+(the reply at line 64)
+> POST 1817 /dmr/control/AVTransport <u:Play xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><InstanceID>0</InstanceID></u:Play>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+(the reply at line 79)
+> POST 1817 /dmr/control/AVTransport <u:Stop xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><InstanceID>0</InstanceID></u:Stop>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+(the reply at line 55)
+> POST 1817 /dmr/control/AVTransport <u:SetAVTransportURI xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><InstanceID>0</InstanceID><CurrentURI>http://127.0.0.1:1/none</CurrentURI><CurrentURIMetaData></CurrentURIMetaData></u:SetAVTransportURI>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+(the reply at line 64)
+> POST 1817 /dmr/control/AVTransport <u:Play xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><InstanceID>0</InstanceID></u:Play>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+(the reply at line 79)
+> POST 1817 /dmr/control/AVTransport <u:Stop xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><InstanceID>0</InstanceID></u:Stop>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+(the reply at line 55)
+> POST 1817 /dmr/control/AVTransport <u:SetAVTransportURI xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><InstanceID>0</InstanceID><CurrentURI>https://MEDIA/video.mp4</CurrentURI><CurrentURIMetaData></CurrentURIMetaData></u:SetAVTransportURI>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+(the reply at line 64)
+> POST 1817 /dmr/control/AVTransport <u:Play xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><InstanceID>0</InstanceID></u:Play>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+(the reply at line 79)
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+now dlna: {"state": "PLAYING", "uri": "https://MEDIA/video.mp4", "actions": ["GetTransportInfo", "GetMediaInfo", "Play", "Pause", "Stop", "Seek", "SetAVTransportURI", "GetMediaInfo", "GetPositionInfo", "Play", "GetTransportInfo", "Pause", "Seek", "GetPositionInfo", "Play", "Pause", "Seek", "GetPositionInfo", "Seek", "Seek", "Stop", "SetAVTransportURI", "Play", "Stop", "SetAVTransportURI", "Play", "Stop", "SetAVTransportURI", "Play"], "fetches": [200, 404, 0, 0]}
+> POST 1817 /dmr/control/RenderingControl <u:GetVolume xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><InstanceID>0</InstanceID></u:GetVolume>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetVolumeResponse xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><CurrentVolume>12</CurrentVolume></u:GetVolumeResponse></s:Body></s:Envelope>
+> POST 1817 /dmr/control/RenderingControl <u:SetVolume xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><InstanceID>0</InstanceID><Channel>Master</Channel><DesiredVolume>33</DesiredVolume></u:SetVolume>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:SetVolumeResponse xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"></u:SetVolumeResponse></s:Body></s:Envelope>
+> POST 1817 /dmr/control/RenderingControl <u:SetVolume xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><InstanceID>0</InstanceID><DesiredVolume>loud</DesiredVolume></u:SetVolume>
+500 Internal Server Error
+Content-Type: text/xml; charset=utf-8
+<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><s:Fault><faultcode>s:Client</faultcode><faultstring>UPnPError</faultstring><detail><UPnPError xmlns="urn:schemas-upnp-org:control-1-0"><errorCode>402</errorCode><errorDescription>Invalid Args</errorDescription></UPnPError></detail></s:Fault></s:Body></s:Envelope>
+> POST 1817 /dmr/control/RenderingControl <u:SetVolume xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><InstanceID>0</InstanceID><DesiredVolume>99999999999999999999999</DesiredVolume></u:SetVolume>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+(the reply at line 197)
+> POST 1817 /dmr/control/RenderingControl <u:GetVolume xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><InstanceID>0</InstanceID></u:GetVolume>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetVolumeResponse xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><CurrentVolume>100</CurrentVolume></u:GetVolumeResponse></s:Body></s:Envelope>
+> POST 1817 /dmr/control/RenderingControl <u:SetVolume xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><InstanceID>0</InstanceID></u:SetVolume>
+500 Internal Server Error
+Content-Type: text/xml; charset=utf-8
+(the reply at line 201)
+> POST 1817 /dmr/control/RenderingControl <u:SetRelativeVolume xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><InstanceID>0</InstanceID><Adjustment>-40</Adjustment></u:SetRelativeVolume>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:SetRelativeVolumeResponse xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><NewVolume>60</NewVolume></u:SetRelativeVolumeResponse></s:Body></s:Envelope>
+> POST 1817 /dmr/control/RenderingControl <u:SetRelativeVolume xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><InstanceID>0</InstanceID><Adjustment>+3</Adjustment></u:SetRelativeVolume>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:SetRelativeVolumeResponse xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><NewVolume>63</NewVolume></u:SetRelativeVolumeResponse></s:Body></s:Envelope>
+> POST 1817 /dmr/control/RenderingControl <u:SetRelativeVolume xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><InstanceID>0</InstanceID><Adjustment>3.5</Adjustment></u:SetRelativeVolume>
+500 Internal Server Error
+Content-Type: text/xml; charset=utf-8
+(the reply at line 201)
+> POST 1817 /dmr/control/RenderingControl <u:SetRelativeVolume xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><InstanceID>0</InstanceID><Adjustment>-99999999999999999999999</Adjustment></u:SetRelativeVolume>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:SetRelativeVolumeResponse xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><NewVolume>0</NewVolume></u:SetRelativeVolumeResponse></s:Body></s:Envelope>
+> POST 1817 /dmr/control/RenderingControl <u:GetMute xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><InstanceID>0</InstanceID></u:GetMute>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetMuteResponse xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><CurrentMute>0</CurrentMute></u:GetMuteResponse></s:Body></s:Envelope>
+> POST 1817 /dmr/control/RenderingControl <u:SetMute xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><InstanceID>0</InstanceID><DesiredMute>true</DesiredMute></u:SetMute>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:SetMuteResponse xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"></u:SetMuteResponse></s:Body></s:Envelope>
+> POST 1817 /dmr/control/RenderingControl <u:GetMute xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><InstanceID>0</InstanceID></u:GetMute>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetMuteResponse xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><CurrentMute>1</CurrentMute></u:GetMuteResponse></s:Body></s:Envelope>
+> POST 1817 /dmr/control/RenderingControl <u:SetMute xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><InstanceID>0</InstanceID><DesiredMute>0</DesiredMute></u:SetMute>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+(the reply at line 244)
+> POST 1817 /dmr/control/RenderingControl <u:SetMute xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><InstanceID>0</InstanceID><DesiredMute>yes</DesiredMute></u:SetMute>
+500 Internal Server Error
+Content-Type: text/xml; charset=utf-8
+(the reply at line 201)
+> POST 1817 /dmr/control/RenderingControl <u:Play xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><InstanceID>0</InstanceID></u:Play>
+500 Internal Server Error
+Content-Type: text/xml; charset=utf-8
+<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><s:Fault><faultcode>s:Client</faultcode><faultstring>UPnPError</faultstring><detail><UPnPError xmlns="urn:schemas-upnp-org:control-1-0"><errorCode>401</errorCode><errorDescription>Invalid Action</errorDescription></UPnPError></detail></s:Fault></s:Body></s:Envelope>
+> POST 1817 /dmr/control/AVTransport <u:GetVolume xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><InstanceID>0</InstanceID></u:GetVolume>
+500 Internal Server Error
+Content-Type: text/xml; charset=utf-8
+(the reply at line 262)
+> POST 1817 /dmr/control/AVTransport <u:Nonsense xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><InstanceID>0</InstanceID></u:Nonsense>
+500 Internal Server Error
+Content-Type: text/xml; charset=utf-8
+(the reply at line 262)
+> POST 1817 /dmr/control/ConnectionManager <u:GetProtocolInfo xmlns:u="urn:schemas-upnp-org:service:ConnectionManager:1"><InstanceID>0</InstanceID></u:GetProtocolInfo>
+404 Not Found
+Content-Type: text/plain; charset=utf-8
+404: Not Found
+> GET 1817 /dmr/control/AVTransport 
+405 Method Not Allowed
+Allow: POST
+Content-Type: text/plain; charset=utf-8
+405: Method Not Allowed
+> POST 1817 /dmr/control/AVTransport 
+500 Internal Server Error
+Content-Type: text/xml; charset=utf-8
+(the reply at line 262)
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+now volume: 0
+now dlna: {"state": "PLAYING", "uri": "https://MEDIA/video.mp4", "actions": ["GetTransportInfo", "GetMediaInfo", "Play", "Pause", "Stop", "Seek", "SetAVTransportURI", "GetMediaInfo", "GetPositionInfo", "Play", "GetTransportInfo", "Pause", "Seek", "GetPositionInfo", "Play", "Pause", "Seek", "GetPositionInfo", "Seek", "Seek", "Stop", "SetAVTransportURI", "Play", "Stop", "SetAVTransportURI", "Play", "Stop", "SetAVTransportURI", "Play", "GetVolume", "SetVolume", "SetVolume", "SetVolume", "GetVolume", "SetVolume", "SetRelativeVolume", "SetRelativeVolume", "SetRelativeVolume", "SetRelativeVolume", "GetMute", "SetMute", "GetMute", "SetMute", "SetMute", "Play", "GetVolume", "Nonsense", ""], "fetches": [200, 404, 0, 0]}
+> POST 1817 /_sim/set {"clear": true}
+200 OK
+Content-Type: application/json; charset=utf-8
+now dlna: {"state": "NO_MEDIA_PRESENT", "uri": "", "actions": [], "fetches": []}
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+> POST 1817 /dmr/control/AVTransport <u:GetMediaInfo xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><InstanceID>0</InstanceID></u:GetMediaInfo>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+(the reply at line 41)
+> POST 1817 /_sim/set {"power": "off"}
+200 OK
+Content-Type: application/json; charset=utf-8
+now power: "off"
+now dlna: {"state": "NO_MEDIA_PRESENT", "uri": "", "actions": ["GetMediaInfo"], "fetches": []}
+> GET 1817 /dmr.xml 
+404 Not Found
+Content-Type: text/plain; charset=utf-8
+404: Not Found
+> POST 1817 /dmr/control/AVTransport <u:GetMediaInfo xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><InstanceID>0</InstanceID></u:GetMediaInfo>
+404 Not Found
+Content-Type: text/plain; charset=utf-8
+404: Not Found
+> POST 1817 /_sim/set {"power": "on"}
+200 OK
+Content-Type: application/json; charset=utf-8
+now power: "Active"
+> POST 1817 /dmr/control/AVTransport <u:GetMediaInfo xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><InstanceID>0</InstanceID></u:GetMediaInfo>
+200 OK
+Content-Type: text/xml; charset=utf-8
+Ext: 
+(the reply at line 41)
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+now dlna: {"state": "NO_MEDIA_PRESENT", "uri": "", "actions": ["GetMediaInfo", "GetMediaInfo"], "fetches": []}
+== WebSocket 1, /
+101 Switching Protocols
+Connection: upgrade
+Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
+Upgrade: websocket
+{"type": "response", "id": "reg", "payload": {"returnValue": true, "pairingType": "PROMPT"}}
+{"type": "registered", "id": "reg", "payload": {"client-key": "KEY1"}}
+close 03e8
+the end
+== WebSocket 2, /
+101 Switching Protocols
+Connection: upgrade
+Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
+Upgrade: websocket
+{"type": "registered", "id": "reg", "payload": {"client-key": "KEY1"}}
+{"type": "response", "id": "s audio/getVolume", "payload": {"returnValue": true, "subscribed": true, "callerId": "secondscreen.client", "volumeStatus": {"activeStatus": true, "adjustVolume": true, "maxVolume": 100, "muteStatus": false, "volume": 12, "mode": "normal", "soundOutput": "tv_speaker"}}}
+{"type": "response", "id": "s audio/getStatus", "payload": {"returnValue": true, "subscribed": true, "callerId": "com.webos.service.apiadapter", "volumeStatus": {"activeStatus": true, "adjustVolume": true, "maxVolume": 100, "muteStatus": false, "volume": 12, "mode": "normal", "soundOutput": "tv_speaker"}, "volume": 12, "mute": false}}
+{"type": "response", "id": "s com.webos.service.apiadapter/audio/getSoundOutput", "payload": {"returnValue": true, "subscribed": true, "soundOutput": "tv_speaker"}}
+{"type": "response", "id": "s com.webos.service.tvpower/power/getPowerState", "payload": {"returnValue": true, "subscribed": true, "state": "Active"}}
+{"type": "response", "id": "s com.webos.applicationManager/getForegroundAppInfo", "payload": {"returnValue": true, "subscribed": true, "appId": "com.webos.app.livetv", "processId": "", "windowId": ""}}
+{"type": "response", "id": "s com.webos.service.ime/registerRemoteKeyboard", "payload": {"returnValue": true, "subscribed": true, "currentWidget": {"focus": false, "contentType": "text", "cursorPosition": 0, "hasSurroundingText": false, "isHiddenText": false, "surroundingTextLength": 0}}}
+{"type": "response", "id": "s audio/getVolume", "payload": {"returnValue": true, "subscribed": true, "callerId": "secondscreen.client", "volumeStatus": {"activeStatus": true, "adjustVolume": true, "maxVolume": 100, "muteStatus": false, "volume": 33, "mode": "normal", "soundOutput": "tv_speaker"}}}
+{"type": "response", "id": "s audio/getStatus", "payload": {"returnValue": true, "subscribed": true, "callerId": "com.webos.service.apiadapter", "volumeStatus": {"activeStatus": true, "adjustVolume": true, "maxVolume": 100, "muteStatus": false, "volume": 33, "mode": "normal", "soundOutput": "tv_speaker"}, "volume": 33, "mute": false}}
+{"type": "response", "id": "s com.webos.service.apiadapter/audio/getSoundOutput", "payload": {"returnValue": true, "subscribed": true, "soundOutput": "tv_speaker"}}
+{"type": "response", "id": "s audio/getVolume", "payload": {"returnValue": true, "subscribed": true, "callerId": "secondscreen.client", "volumeStatus": {"activeStatus": true, "adjustVolume": true, "maxVolume": 100, "muteStatus": false, "volume": 100, "mode": "normal", "soundOutput": "tv_speaker"}}}
+{"type": "response", "id": "s audio/getStatus", "payload": {"returnValue": true, "subscribed": true, "callerId": "com.webos.service.apiadapter", "volumeStatus": {"activeStatus": true, "adjustVolume": true, "maxVolume": 100, "muteStatus": false, "volume": 100, "mode": "normal", "soundOutput": "tv_speaker"}, "volume": 100, "mute": false}}
+{"type": "response", "id": "s com.webos.service.apiadapter/audio/getSoundOutput", "payload": {"returnValue": true, "subscribed": true, "soundOutput": "tv_speaker"}}
+{"type": "response", "id": "s audio/getVolume", "payload": {"returnValue": true, "subscribed": true, "callerId": "secondscreen.client", "volumeStatus": {"activeStatus": true, "adjustVolume": true, "maxVolume": 100, "muteStatus": false, "volume": 60, "mode": "normal", "soundOutput": "tv_speaker"}}}
+{"type": "response", "id": "s audio/getStatus", "payload": {"returnValue": true, "subscribed": true, "callerId": "com.webos.service.apiadapter", "volumeStatus": {"activeStatus": true, "adjustVolume": true, "maxVolume": 100, "muteStatus": false, "volume": 60, "mode": "normal", "soundOutput": "tv_speaker"}, "volume": 60, "mute": false}}
+{"type": "response", "id": "s com.webos.service.apiadapter/audio/getSoundOutput", "payload": {"returnValue": true, "subscribed": true, "soundOutput": "tv_speaker"}}
+{"type": "response", "id": "s audio/getVolume", "payload": {"returnValue": true, "subscribed": true, "callerId": "secondscreen.client", "volumeStatus": {"activeStatus": true, "adjustVolume": true, "maxVolume": 100, "muteStatus": false, "volume": 63, "mode": "normal", "soundOutput": "tv_speaker"}}}
+{"type": "response", "id": "s audio/getStatus", "payload": {"returnValue": true, "subscribed": true, "callerId": "com.webos.service.apiadapter", "volumeStatus": {"activeStatus": true, "adjustVolume": true, "maxVolume": 100, "muteStatus": false, "volume": 63, "mode": "normal", "soundOutput": "tv_speaker"}, "volume": 63, "mute": false}}
+{"type": "response", "id": "s com.webos.service.apiadapter/audio/getSoundOutput", "payload": {"returnValue": true, "subscribed": true, "soundOutput": "tv_speaker"}}
+{"type": "response", "id": "s audio/getVolume", "payload": {"returnValue": true, "subscribed": true, "callerId": "secondscreen.client", "volumeStatus": {"activeStatus": true, "adjustVolume": true, "maxVolume": 100, "muteStatus": false, "volume": 0, "mode": "normal", "soundOutput": "tv_speaker"}}}
+{"type": "response", "id": "s audio/getStatus", "payload": {"returnValue": true, "subscribed": true, "callerId": "com.webos.service.apiadapter", "volumeStatus": {"activeStatus": true, "adjustVolume": true, "maxVolume": 100, "muteStatus": false, "volume": 0, "mode": "normal", "soundOutput": "tv_speaker"}, "volume": 0, "mute": false}}
+{"type": "response", "id": "s com.webos.service.apiadapter/audio/getSoundOutput", "payload": {"returnValue": true, "subscribed": true, "soundOutput": "tv_speaker"}}
+{"type": "response", "id": "s audio/getVolume", "payload": {"returnValue": true, "subscribed": true, "callerId": "secondscreen.client", "volumeStatus": {"activeStatus": true, "adjustVolume": true, "maxVolume": 100, "muteStatus": true, "volume": 0, "mode": "normal", "soundOutput": "tv_speaker"}}}
+{"type": "response", "id": "s audio/getStatus", "payload": {"returnValue": true, "subscribed": true, "callerId": "com.webos.service.apiadapter", "volumeStatus": {"activeStatus": true, "adjustVolume": true, "maxVolume": 100, "muteStatus": true, "volume": 0, "mode": "normal", "soundOutput": "tv_speaker"}, "volume": 0, "mute": true}}
+{"type": "response", "id": "s com.webos.service.apiadapter/audio/getSoundOutput", "payload": {"returnValue": true, "subscribed": true, "soundOutput": "tv_speaker"}}
+{"type": "response", "id": "s audio/getVolume", "payload": {"returnValue": true, "subscribed": true, "callerId": "secondscreen.client", "volumeStatus": {"activeStatus": true, "adjustVolume": true, "maxVolume": 100, "muteStatus": false, "volume": 0, "mode": "normal", "soundOutput": "tv_speaker"}}}
+{"type": "response", "id": "s audio/getStatus", "payload": {"returnValue": true, "subscribed": true, "callerId": "com.webos.service.apiadapter", "volumeStatus": {"activeStatus": true, "adjustVolume": true, "maxVolume": 100, "muteStatus": false, "volume": 0, "mode": "normal", "soundOutput": "tv_speaker"}, "volume": 0, "mute": false}}
+{"type": "response", "id": "s com.webos.service.apiadapter/audio/getSoundOutput", "payload": {"returnValue": true, "subscribed": true, "soundOutput": "tv_speaker"}}
+{"type": "response", "id": "s com.webos.service.tvpower/power/getPowerState", "payload": {"returnValue": true, "subscribed": true, "state": "Active", "processing": "Request Power Off"}}
+{"type": "response", "id": "s com.webos.service.tvpower/power/getPowerState", "payload": {"returnValue": true, "subscribed": true, "state": "Active Standby"}}
+close 03e8
+the end

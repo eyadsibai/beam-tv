@@ -1,0 +1,330 @@
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+{"power": "Active", "volume": 12, "muted": false, "app": "com.webos.app.livetv", "keyboard": false, "text": "", "keys": [], "pointer": [], "toasts": [], "launches": [], "media": [], "paired": 0, "prompts": 0, "registrations": 0, "pairing": "accept", "mac": "02:00:00:00:00:20", "inputs": {"HDMI_1": {"connected": false, "hdmiPlugIn": true}, "HDMI_2": {"connected": true, "hdmiPlugIn": true}, "HDMI_3": {"connected": false, "hdmiPlugIn": false}, "HDMI_4": {"connected": false, "hdmiPlugIn": false}}, "sound_output": "tv_speaker", "shots": 0, "fetches": 0, "running": ["com.webos.app.livetv"], "youtube_search": null, "launch_delay": 0.0, "stall_handshakes": 0, "dial": {"started": false, "screen": null, "log": [], "reattach": true, "errors": 0, "garbled": 0, "screens": true, "standby": true, "stop_refused": false}, "stalled": 0, "errors": {}, "unanswered": [], "mute_delay": {"on": 0.0, "off": 0.0}, "quick_start": false, "devmode": {"checks": 0, "resets": 0}, "dlna": null}
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+now app: "youtube.leanback.v4"
+now launches: [{"id": "youtube.leanback.v4", "params": {"contentTarget": "https://www.youtube.com/tv?launch=search&q=first"}}]
+now paired: 1
+now prompts: 1
+now registrations: 2
+now running: ["com.webos.app.livetv", "youtube.leanback.v4"]
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+now launches: [{"id": "youtube.leanback.v4", "params": {"contentTarget": "https://www.youtube.com/tv?launch=search&q=first"}}, {"id": "youtube.leanback.v4", "params": {"contentTarget": "https://www.youtube.com/tv?launch=search&q=two+w%C3%A9rds%26"}}]
+now youtube_search: "two w\u00e9rds&"
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+now launches: [{"id": "youtube.leanback.v4", "params": {"contentTarget": "https://www.youtube.com/tv?launch=search&q=first"}}, {"id": "youtube.leanback.v4", "params": {"contentTarget": "https://www.youtube.com/tv?launch=search&q=two+w%C3%A9rds%26"}}, {"id": "youtube.leanback.v4", "params": {"contentTarget": "https://www.youtube.com/tv?launch=search"}}]
+now youtube_search: ""
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+now launches: [{"id": "youtube.leanback.v4", "params": {"contentTarget": "https://www.youtube.com/tv?launch=search&q=first"}}, {"id": "youtube.leanback.v4", "params": {"contentTarget": "https://www.youtube.com/tv?launch=search&q=two+w%C3%A9rds%26"}}, {"id": "youtube.leanback.v4", "params": {"contentTarget": "https://www.youtube.com/tv?launch=search"}}, {"id": "youtube.leanback.v4", "params": {"contentTarget": "https://www.youtube.com/tv?q=x"}}, {"id": "youtube.leanback.v4", "params": {"contentTarget": "http://www.youtube.com/tv?launch=search&q=http"}}]
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+now launches: [{"id": "youtube.leanback.v4", "params": {"contentTarget": "https://www.youtube.com/tv?launch=search&q=first"}}, {"id": "youtube.leanback.v4", "params": {"contentTarget": "https://www.youtube.com/tv?launch=search&q=two+w%C3%A9rds%26"}}, {"id": "youtube.leanback.v4", "params": {"contentTarget": "https://www.youtube.com/tv?launch=search"}}, {"id": "youtube.leanback.v4", "params": {"contentTarget": "https://www.youtube.com/tv?q=x"}}, {"id": "youtube.leanback.v4", "params": {"contentTarget": "http://www.youtube.com/tv?launch=search&q=http"}}, {"id": "youtube.leanback.v4", "params": {"contentTarget": "https://www.youtube.com/watch?launch=search&q=watch"}}]
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+now launches: [{"id": "youtube.leanback.v4", "params": {"contentTarget": "https://www.youtube.com/tv?launch=search&q=first"}}, {"id": "youtube.leanback.v4", "params": {"contentTarget": "https://www.youtube.com/tv?launch=search&q=two+w%C3%A9rds%26"}}, {"id": "youtube.leanback.v4", "params": {"contentTarget": "https://www.youtube.com/tv?launch=search"}}, {"id": "youtube.leanback.v4", "params": {"contentTarget": "https://www.youtube.com/tv?q=x"}}, {"id": "youtube.leanback.v4", "params": {"contentTarget": "http://www.youtube.com/tv?launch=search&q=http"}}, {"id": "youtube.leanback.v4", "params": {"contentTarget": "https://www.youtube.com/watch?launch=search&q=watch"}}, {"id": "youtube.leanback.v4", "params": {"contentTarget": "https://example.org/tv?launch=search&q=other"}}]
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+now launches: [{"id": "youtube.leanback.v4", "params": {"contentTarget": "https://www.youtube.com/tv?launch=search&q=first"}}, {"id": "youtube.leanback.v4", "params": {"contentTarget": "https://www.youtube.com/tv?launch=search&q=two+w%C3%A9rds%26"}}, {"id": "youtube.leanback.v4", "params": {"contentTarget": "https://www.youtube.com/tv?launch=search"}}, {"id": "youtube.leanback.v4", "params": {"contentTarget": "https://www.youtube.com/tv?q=x"}}, {"id": "youtube.leanback.v4", "params": {"contentTarget": "http://www.youtube.com/tv?launch=search&q=http"}}, {"id": "youtube.leanback.v4", "params": {"contentTarget": "https://www.youtube.com/watch?launch=search&q=watch"}}, {"id": "youtube.leanback.v4", "params": {"contentTarget": "https://example.org/tv?launch=search&q=other"}}, {"id": "youtube.leanback.v4", "params": {"contentTarget": 5}}, {"id": "youtube.leanback.v4", "params": {"contentTarget": "https://www.youtube.com/tv?launch=search&launch=search&q=twice"}}]
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+now launches: [{"id": "youtube.leanback.v4", "params": {"contentTarget": "https://www.youtube.com/tv?launch=search&q=first"}}, {"id": "youtube.leanback.v4", "params": {"contentTarget": "https://www.youtube.com/tv?launch=search&q=two+w%C3%A9rds%26"}}, {"id": "youtube.leanback.v4", "params": {"contentTarget": "https://www.youtube.com/tv?launch=search"}}, {"id": "youtube.leanback.v4", "params": {"contentTarget": "https://www.youtube.com/tv?q=x"}}, {"id": "youtube.leanback.v4", "params": {"contentTarget": "http://www.youtube.com/tv?launch=search&q=http"}}, {"id": "youtube.leanback.v4", "params": {"contentTarget": "https://www.youtube.com/watch?launch=search&q=watch"}}, {"id": "youtube.leanback.v4", "params": {"contentTarget": "https://example.org/tv?launch=search&q=other"}}, {"id": "youtube.leanback.v4", "params": {"contentTarget": 5}}, {"id": "youtube.leanback.v4", "params": {"contentTarget": "https://www.youtube.com/tv?launch=search&launch=search&q=twice"}}, {"id": "youtube.leanback.v4", "params": {"contentTarget": "https://www.youtube.com/tv?launch=&launch=search&q=&q=blank"}}]
+now youtube_search: "blank"
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+now launches: [{"id": "youtube.leanback.v4", "params": {"contentTarget": "https://www.youtube.com/tv?launch=search&q=first"}}, {"id": "youtube.leanback.v4", "params": {"contentTarget": "https://www.youtube.com/tv?launch=search&q=two+w%C3%A9rds%26"}}, {"id": "youtube.leanback.v4", "params": {"contentTarget": "https://www.youtube.com/tv?launch=search"}}, {"id": "youtube.leanback.v4", "params": {"contentTarget": "https://www.youtube.com/tv?q=x"}}, {"id": "youtube.leanback.v4", "params": {"contentTarget": "http://www.youtube.com/tv?launch=search&q=http"}}, {"id": "youtube.leanback.v4", "params": {"contentTarget": "https://www.youtube.com/watch?launch=search&q=watch"}}, {"id": "youtube.leanback.v4", "params": {"contentTarget": "https://example.org/tv?launch=search&q=other"}}, {"id": "youtube.leanback.v4", "params": {"contentTarget": 5}}, {"id": "youtube.leanback.v4", "params": {"contentTarget": "https://www.youtube.com/tv?launch=search&launch=search&q=twice"}}, {"id": "youtube.leanback.v4", "params": {"contentTarget": "https://www.youtube.com/tv?launch=&launch=search&q=&q=blank"}}, {"id": "youtube.leanback.v4", "params": {"contentTarget": "HTTPS://www.youtube.com/tv?q=a&launch=search&q=b#x"}}]
+now youtube_search: "a"
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+now app: "com.webos.app.home"
+now launches: [{"id": "youtube.leanback.v4", "params": {"contentTarget": "https://www.youtube.com/tv?launch=search&q=first"}}, {"id": "youtube.leanback.v4", "params": {"contentTarget": "https://www.youtube.com/tv?launch=search&q=two+w%C3%A9rds%26"}}, {"id": "youtube.leanback.v4", "params": {"contentTarget": "https://www.youtube.com/tv?launch=search"}}, {"id": "youtube.leanback.v4", "params": {"contentTarget": "https://www.youtube.com/tv?q=x"}}, {"id": "youtube.leanback.v4", "params": {"contentTarget": "http://www.youtube.com/tv?launch=search&q=http"}}, {"id": "youtube.leanback.v4", "params": {"contentTarget": "https://www.youtube.com/watch?launch=search&q=watch"}}, {"id": "youtube.leanback.v4", "params": {"contentTarget": "https://example.org/tv?launch=search&q=other"}}, {"id": "youtube.leanback.v4", "params": {"contentTarget": 5}}, {"id": "youtube.leanback.v4", "params": {"contentTarget": "https://www.youtube.com/tv?launch=search&launch=search&q=twice"}}, {"id": "youtube.leanback.v4", "params": {"contentTarget": "https://www.youtube.com/tv?launch=&launch=search&q=&q=blank"}}, {"id": "youtube.leanback.v4", "params": {"contentTarget": "HTTPS://www.youtube.com/tv?q=a&launch=search&q=b#x"}}, {"id": "youtube.leanback.v4", "params": ["x"]}]
+now running: ["com.webos.app.home", "com.webos.app.livetv"]
+now youtube_search: null
+> GET 36866 /apps/YouTube 
+200 OK
+Content-Type: text/xml; charset=utf-8
+<?xml version="1.0" encoding="UTF-8"?>
+<service xmlns="urn:dial-multiscreen-org:schemas:dial" dialVer="1.7"><name>YouTube</name><options allowStop="true"/><state>stopped</state></service>
+> POST 36866 /apps/YouTube pairingCode=x
+201 Created
+Location: http://HOST:36866/apps/YouTube/run
+
+> GET 36866 /apps/YouTube 
+200 OK
+Content-Type: text/xml; charset=utf-8
+<?xml version="1.0" encoding="UTF-8"?>
+<service xmlns="urn:dial-multiscreen-org:schemas:dial" dialVer="1.7"><name>YouTube</name><options allowStop="true"/><state>running</state><link rel="run" href="run"/><additionalData><screenId>SCREEN1</screenId></additionalData></service>
+> POST 36866 /apps/YouTube pairingCode=x
+201 Created
+Location: http://HOST:36866/apps/YouTube/run
+
+> GET 36866 /apps/YouTube 
+200 OK
+Content-Type: text/xml; charset=utf-8
+(the reply at line 69)
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+now app: "youtube.leanback.v4"
+now running: ["com.webos.app.home", "com.webos.app.livetv", "youtube.leanback.v4"]
+now dial: {"started": true, "screen": "SCREEN1", "log": ["POST", "POST"], "reattach": true, "errors": 0, "garbled": 0, "screens": true, "standby": true, "stop_refused": false}
+> DELETE 36866 /apps/YouTube/run 
+200 OK
+
+> GET 36866 /apps/YouTube 
+200 OK
+Content-Type: text/xml; charset=utf-8
+(the reply at line 60)
+> DELETE 36866 /apps/YouTube/run 
+404 Not Found
+Content-Type: text/plain; charset=utf-8
+404: Not Found
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+now app: "com.webos.app.home"
+now running: ["com.webos.app.home", "com.webos.app.livetv"]
+now dial: {"started": false, "screen": null, "log": ["POST", "POST", "DELETE", "DELETE"], "reattach": true, "errors": 0, "garbled": 0, "screens": true, "standby": true, "stop_refused": false}
+> GET 36866 /apps/YouTube 
+200 OK
+Content-Type: text/xml; charset=utf-8
+<?xml version="1.0" encoding="UTF-8"?>
+<service xmlns="urn:dial-multiscreen-org:schemas:dial" dialVer="1.7"><name>YouTube</name><options allowStop="true"/><state>running</state><link rel="run" href="run"/><additionalData></additionalData></service>
+> POST 36866 /apps/YouTube pairingCode=x
+201 Created
+Location: http://HOST:36866/apps/YouTube/run
+
+> GET 36866 /apps/YouTube 
+200 OK
+Content-Type: text/xml; charset=utf-8
+<?xml version="1.0" encoding="UTF-8"?>
+<service xmlns="urn:dial-multiscreen-org:schemas:dial" dialVer="1.7"><name>YouTube</name><options allowStop="true"/><state>running</state><link rel="run" href="run"/><additionalData><screenId>SCREEN2</screenId></additionalData></service>
+> DELETE 36866 /apps/YouTube/run 
+200 OK
+
+> POST 1817 /_sim/set {"dial_reattach": false}
+200 OK
+Content-Type: application/json; charset=utf-8
+now launches: [{"id": "youtube.leanback.v4", "params": {"contentTarget": "https://www.youtube.com/tv?launch=search&q=first"}}, {"id": "youtube.leanback.v4", "params": {"contentTarget": "https://www.youtube.com/tv?launch=search&q=two+w%C3%A9rds%26"}}, {"id": "youtube.leanback.v4", "params": {"contentTarget": "https://www.youtube.com/tv?launch=search"}}, {"id": "youtube.leanback.v4", "params": {"contentTarget": "https://www.youtube.com/tv?q=x"}}, {"id": "youtube.leanback.v4", "params": {"contentTarget": "http://www.youtube.com/tv?launch=search&q=http"}}, {"id": "youtube.leanback.v4", "params": {"contentTarget": "https://www.youtube.com/watch?launch=search&q=watch"}}, {"id": "youtube.leanback.v4", "params": {"contentTarget": "https://example.org/tv?launch=search&q=other"}}, {"id": "youtube.leanback.v4", "params": {"contentTarget": 5}}, {"id": "youtube.leanback.v4", "params": {"contentTarget": "https://www.youtube.com/tv?launch=search&launch=search&q=twice"}}, {"id": "youtube.leanback.v4", "params": {"contentTarget": "https://www.youtube.com/tv?launch=&launch=search&q=&q=blank"}}, {"id": "youtube.leanback.v4", "params": {"contentTarget": "HTTPS://www.youtube.com/tv?q=a&launch=search&q=b#x"}}, {"id": "youtube.leanback.v4", "params": ["x"]}, {"id": "youtube.leanback.v4", "params": null}, {"id": "youtube.leanback.v4", "params": null}]
+now dial: {"started": false, "screen": null, "log": ["POST", "POST", "DELETE", "DELETE", "POST", "DELETE"], "reattach": false, "errors": 0, "garbled": 0, "screens": true, "standby": true, "stop_refused": false}
+> POST 36866 /apps/YouTube pairingCode=x
+201 Created
+Location: http://HOST:36866/apps/YouTube/run
+
+> GET 36866 /apps/YouTube 
+200 OK
+Content-Type: text/xml; charset=utf-8
+(the reply at line 105)
+> POST 36866 /apps/YouTube pairingCode=x
+201 Created
+Location: http://HOST:36866/apps/YouTube/run
+
+> GET 36866 /apps/YouTube 
+200 OK
+Content-Type: text/xml; charset=utf-8
+(the reply at line 105)
+> DELETE 36866 /apps/YouTube/run 
+200 OK
+
+> POST 36866 /apps/YouTube pairingCode=x
+201 Created
+Location: http://HOST:36866/apps/YouTube/run
+
+> GET 36866 /apps/YouTube 
+200 OK
+Content-Type: text/xml; charset=utf-8
+<?xml version="1.0" encoding="UTF-8"?>
+<service xmlns="urn:dial-multiscreen-org:schemas:dial" dialVer="1.7"><name>YouTube</name><options allowStop="true"/><state>running</state><link rel="run" href="run"/><additionalData><screenId>SCREEN3</screenId></additionalData></service>
+> DELETE 36866 /apps/YouTube/run 
+200 OK
+
+> POST 1817 /_sim/set {"dial_reattach": true, "dial_screens": false}
+200 OK
+Content-Type: application/json; charset=utf-8
+now launches: [{"id": "youtube.leanback.v4", "params": {"contentTarget": "https://www.youtube.com/tv?launch=search&q=first"}}, {"id": "youtube.leanback.v4", "params": {"contentTarget": "https://www.youtube.com/tv?launch=search&q=two+w%C3%A9rds%26"}}, {"id": "youtube.leanback.v4", "params": {"contentTarget": "https://www.youtube.com/tv?launch=search"}}, {"id": "youtube.leanback.v4", "params": {"contentTarget": "https://www.youtube.com/tv?q=x"}}, {"id": "youtube.leanback.v4", "params": {"contentTarget": "http://www.youtube.com/tv?launch=search&q=http"}}, {"id": "youtube.leanback.v4", "params": {"contentTarget": "https://www.youtube.com/watch?launch=search&q=watch"}}, {"id": "youtube.leanback.v4", "params": {"contentTarget": "https://example.org/tv?launch=search&q=other"}}, {"id": "youtube.leanback.v4", "params": {"contentTarget": 5}}, {"id": "youtube.leanback.v4", "params": {"contentTarget": "https://www.youtube.com/tv?launch=search&launch=search&q=twice"}}, {"id": "youtube.leanback.v4", "params": {"contentTarget": "https://www.youtube.com/tv?launch=&launch=search&q=&q=blank"}}, {"id": "youtube.leanback.v4", "params": {"contentTarget": "HTTPS://www.youtube.com/tv?q=a&launch=search&q=b#x"}}, {"id": "youtube.leanback.v4", "params": ["x"]}, {"id": "youtube.leanback.v4", "params": null}, {"id": "youtube.leanback.v4", "params": null}, {"id": "youtube.leanback.v4", "params": null}]
+now dial: {"started": false, "screen": null, "log": ["POST", "POST", "DELETE", "DELETE", "POST", "DELETE", "POST", "POST", "DELETE", "POST", "DELETE"], "reattach": true, "errors": 0, "garbled": 0, "screens": false, "standby": true, "stop_refused": false}
+> POST 36866 /apps/YouTube pairingCode=x
+201 Created
+Location: http://HOST:36866/apps/YouTube/run
+
+> GET 36866 /apps/YouTube 
+200 OK
+Content-Type: text/xml; charset=utf-8
+(the reply at line 105)
+> POST 1817 /_sim/set {"dial_screens": true, "dial_stop_refused": true}
+200 OK
+Content-Type: application/json; charset=utf-8
+now app: "youtube.leanback.v4"
+now running: ["com.webos.app.home", "com.webos.app.livetv", "youtube.leanback.v4"]
+now dial: {"started": true, "screen": null, "log": ["POST", "POST", "DELETE", "DELETE", "POST", "DELETE", "POST", "POST", "DELETE", "POST", "DELETE", "POST"], "reattach": true, "errors": 0, "garbled": 0, "screens": true, "standby": true, "stop_refused": true}
+> DELETE 36866 /apps/YouTube/run 
+403 Forbidden
+Content-Type: text/plain; charset=utf-8
+Forbidden
+> GET 36866 /apps/YouTube 
+200 OK
+Content-Type: text/xml; charset=utf-8
+(the reply at line 105)
+> POST 1817 /_sim/set {"dial_stop_refused": false}
+200 OK
+Content-Type: application/json; charset=utf-8
+now dial: {"started": true, "screen": null, "log": ["POST", "POST", "DELETE", "DELETE", "POST", "DELETE", "POST", "POST", "DELETE", "POST", "DELETE", "POST", "DELETE"], "reattach": true, "errors": 0, "garbled": 0, "screens": true, "standby": true, "stop_refused": false}
+> DELETE 36866 /apps/YouTube/run 
+200 OK
+
+> POST 1817 /_sim/set {"dial_errors": 2, "dial_garbled": 1}
+200 OK
+Content-Type: application/json; charset=utf-8
+now app: "com.webos.app.home"
+now running: ["com.webos.app.home", "com.webos.app.livetv"]
+now dial: {"started": false, "screen": null, "log": ["POST", "POST", "DELETE", "DELETE", "POST", "DELETE", "POST", "POST", "DELETE", "POST", "DELETE", "POST", "DELETE", "DELETE"], "reattach": true, "errors": 2, "garbled": 1, "screens": true, "standby": true, "stop_refused": false}
+> GET 36866 /apps/YouTube 
+not HTTP
+> GET 36866 /apps/YouTube 
+503 Service Unavailable
+Content-Type: text/plain; charset=utf-8
+Service Unavailable
+> POST 36866 /apps/YouTube pairingCode=x
+503 Service Unavailable
+Content-Type: text/plain; charset=utf-8
+Service Unavailable
+> GET 36866 /apps/YouTube 
+200 OK
+Content-Type: text/xml; charset=utf-8
+(the reply at line 60)
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+now dial: {"started": false, "screen": null, "log": ["POST", "POST", "DELETE", "DELETE", "POST", "DELETE", "POST", "POST", "DELETE", "POST", "DELETE", "POST", "DELETE", "DELETE"], "reattach": true, "errors": 0, "garbled": 0, "screens": true, "standby": true, "stop_refused": false}
+> 36866 "GET /apps/YouTube HTTP/1.1\r\nHost: tv\r\nConnection: close\r\n\r\n"
+200
+> GET 36866 /apps/Netflix 
+404 Not Found
+Content-Type: text/plain; charset=utf-8
+404: Not Found
+> POST 36866 /apps/Netflix 
+404 Not Found
+Content-Type: text/plain; charset=utf-8
+404: Not Found
+> DELETE 36866 /apps/Netflix/run 
+404 Not Found
+Content-Type: text/plain; charset=utf-8
+404: Not Found
+> DELETE 36866 /apps/YouTube 
+405 Method Not Allowed
+Allow: GET,HEAD,POST
+Content-Type: text/plain; charset=utf-8
+405: Method Not Allowed
+> GET 36866 /apps/YouTube/run 
+405 Method Not Allowed
+Allow: DELETE
+Content-Type: text/plain; charset=utf-8
+405: Method Not Allowed
+> GET 36866 / 
+404 Not Found
+Content-Type: text/plain; charset=utf-8
+404: Not Found
+> POST 1817 /_sim/set {"power": "Active Standby"}
+200 OK
+Content-Type: application/json; charset=utf-8
+now power: "Active Standby"
+> GET 36866 /apps/YouTube 
+200 OK
+Content-Type: text/xml; charset=utf-8
+(the reply at line 60)
+> POST 1817 /_sim/set {"standby_dial": false}
+200 OK
+Content-Type: application/json; charset=utf-8
+now dial: {"started": false, "screen": null, "log": ["POST", "POST", "DELETE", "DELETE", "POST", "DELETE", "POST", "POST", "DELETE", "POST", "DELETE", "POST", "DELETE", "DELETE"], "reattach": true, "errors": 0, "garbled": 0, "screens": true, "standby": false, "stop_refused": false}
+> GET 36866 /apps/YouTube 
+hung up on
+> POST 36866 /apps/YouTube pairingCode=x
+hung up on
+> DELETE 36866 /apps/YouTube/run 
+hung up on
+> POST 1817 /_sim/set {"power": "on"}
+200 OK
+Content-Type: application/json; charset=utf-8
+now power: "Active"
+> GET 36866 /apps/YouTube 
+200 OK
+Content-Type: text/xml; charset=utf-8
+(the reply at line 60)
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+== WebSocket 1, /
+101 Switching Protocols
+Connection: upgrade
+Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
+Upgrade: websocket
+{"type": "response", "id": "reg", "payload": {"returnValue": true, "pairingType": "PROMPT"}}
+{"type": "registered", "id": "reg", "payload": {"client-key": "KEY1"}}
+{"type": "response", "id": "r", "payload": {"returnValue": true, "id": "youtube.leanback.v4", "sessionId": "SESSION1"}}
+{"type": "response", "id": "r", "payload": {"returnValue": true, "id": "youtube.leanback.v4", "sessionId": "SESSION2"}}
+{"type": "response", "id": "r", "payload": {"returnValue": true, "id": "youtube.leanback.v4", "sessionId": "SESSION3"}}
+{"type": "response", "id": "r", "payload": {"returnValue": true, "id": "youtube.leanback.v4", "sessionId": "SESSION4"}}
+{"type": "response", "id": "r", "payload": {"returnValue": true, "id": "youtube.leanback.v4", "sessionId": "SESSION5"}}
+{"type": "response", "id": "r", "payload": {"returnValue": true, "id": "youtube.leanback.v4", "sessionId": "SESSION6"}}
+{"type": "response", "id": "r", "payload": {"returnValue": true, "id": "youtube.leanback.v4", "sessionId": "SESSION7"}}
+{"type": "response", "id": "r", "payload": {"returnValue": true, "id": "youtube.leanback.v4", "sessionId": "SESSION8"}}
+{"type": "response", "id": "r", "payload": {"returnValue": true, "id": "youtube.leanback.v4", "sessionId": "SESSION9"}}
+{"type": "response", "id": "r", "payload": {"returnValue": true, "id": "youtube.leanback.v4", "sessionId": "SESSION10"}}
+{"type": "response", "id": "r", "payload": {"returnValue": true, "id": "youtube.leanback.v4", "sessionId": "SESSION11"}}
+{"type": "response", "id": "r", "payload": {"returnValue": true, "id": "youtube.leanback.v4", "sessionId": "SESSION12"}}
+{"type": "response", "id": "r", "payload": {"returnValue": true}}
+{"type": "error", "id": "r", "error": "403 access denied", "payload": {}}
+{"type": "response", "id": "r", "payload": {"returnValue": true, "id": "youtube.leanback.v4", "sessionId": "SESSION13"}}
+{"type": "response", "id": "r", "payload": {"returnValue": true}}
+{"type": "response", "id": "r", "payload": {"returnValue": true, "id": "youtube.leanback.v4", "sessionId": "SESSION14"}}
+{"type": "error", "id": "r", "error": "403 access denied", "payload": {}}
+{"type": "response", "id": "r", "payload": {"returnValue": true, "id": "youtube.leanback.v4", "sessionId": "SESSION15"}}
+{"type": "response", "id": "r", "payload": {"returnValue": true, "callerId": "secondscreen.client", "volumeStatus": {"activeStatus": true, "adjustVolume": true, "maxVolume": 100, "muteStatus": false, "volume": 12, "mode": "normal", "soundOutput": "tv_speaker"}}}
+goodbye
+close 03e8
+the end
+== WebSocket 2, /
+101 Switching Protocols
+Connection: upgrade
+Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
+Upgrade: websocket
+{"type": "registered", "id": "reg", "payload": {"client-key": "KEY1"}}
+{"type": "response", "id": "s audio/getVolume", "payload": {"returnValue": true, "subscribed": true, "callerId": "secondscreen.client", "volumeStatus": {"activeStatus": true, "adjustVolume": true, "maxVolume": 100, "muteStatus": false, "volume": 12, "mode": "normal", "soundOutput": "tv_speaker"}}}
+{"type": "response", "id": "s audio/getStatus", "payload": {"returnValue": true, "subscribed": true, "callerId": "com.webos.service.apiadapter", "volumeStatus": {"activeStatus": true, "adjustVolume": true, "maxVolume": 100, "muteStatus": false, "volume": 12, "mode": "normal", "soundOutput": "tv_speaker"}, "volume": 12, "mute": false}}
+{"type": "response", "id": "s com.webos.service.apiadapter/audio/getSoundOutput", "payload": {"returnValue": true, "subscribed": true, "soundOutput": "tv_speaker"}}
+{"type": "response", "id": "s com.webos.service.tvpower/power/getPowerState", "payload": {"returnValue": true, "subscribed": true, "state": "Active"}}
+{"type": "response", "id": "s com.webos.applicationManager/getForegroundAppInfo", "payload": {"returnValue": true, "subscribed": true, "appId": "com.webos.app.livetv", "processId": "", "windowId": ""}}
+{"type": "response", "id": "s com.webos.service.ime/registerRemoteKeyboard", "payload": {"returnValue": true, "subscribed": true, "currentWidget": {"focus": false, "contentType": "text", "cursorPosition": 0, "hasSurroundingText": false, "isHiddenText": false, "surroundingTextLength": 0}}}
+{"type": "response", "id": "s com.webos.applicationManager/getForegroundAppInfo", "payload": {"returnValue": true, "subscribed": true, "appId": "youtube.leanback.v4", "processId": "", "windowId": ""}}
+{"type": "response", "id": "s com.webos.applicationManager/getForegroundAppInfo", "payload": {"returnValue": true, "subscribed": true, "appId": "com.webos.app.home", "processId": "", "windowId": ""}}
+{"type": "response", "id": "s com.webos.applicationManager/getForegroundAppInfo", "payload": {"returnValue": true, "subscribed": true, "appId": "youtube.leanback.v4", "processId": "", "windowId": ""}}
+{"type": "response", "id": "s com.webos.applicationManager/getForegroundAppInfo", "payload": {"returnValue": true, "subscribed": true, "appId": "com.webos.app.home", "processId": "", "windowId": ""}}
+{"type": "response", "id": "s com.webos.applicationManager/getForegroundAppInfo", "payload": {"returnValue": true, "subscribed": true, "appId": "youtube.leanback.v4", "processId": "", "windowId": ""}}
+{"type": "response", "id": "s com.webos.applicationManager/getForegroundAppInfo", "payload": {"returnValue": true, "subscribed": true, "appId": "com.webos.app.home", "processId": "", "windowId": ""}}
+{"type": "response", "id": "s com.webos.applicationManager/getForegroundAppInfo", "payload": {"returnValue": true, "subscribed": true, "appId": "youtube.leanback.v4", "processId": "", "windowId": ""}}
+{"type": "response", "id": "s com.webos.applicationManager/getForegroundAppInfo", "payload": {"returnValue": true, "subscribed": true, "appId": "com.webos.app.home", "processId": "", "windowId": ""}}
+{"type": "response", "id": "s com.webos.applicationManager/getForegroundAppInfo", "payload": {"returnValue": true, "subscribed": true, "appId": "youtube.leanback.v4", "processId": "", "windowId": ""}}
+{"type": "response", "id": "s com.webos.applicationManager/getForegroundAppInfo", "payload": {"returnValue": true, "subscribed": true, "appId": "com.webos.app.home", "processId": "", "windowId": ""}}
+{"type": "response", "id": "s com.webos.applicationManager/getForegroundAppInfo", "payload": {"returnValue": true, "subscribed": true, "appId": "youtube.leanback.v4", "processId": "", "windowId": ""}}
+{"type": "response", "id": "s com.webos.applicationManager/getForegroundAppInfo", "payload": {"returnValue": true, "subscribed": true, "appId": "com.webos.app.home", "processId": "", "windowId": ""}}
+{"type": "response", "id": "s com.webos.applicationManager/getForegroundAppInfo", "payload": {"returnValue": true, "subscribed": true, "appId": "youtube.leanback.v4", "processId": "", "windowId": ""}}
+{"type": "response", "id": "s com.webos.applicationManager/getForegroundAppInfo", "payload": {"returnValue": true, "subscribed": true, "appId": "com.webos.app.home", "processId": "", "windowId": ""}}
+{"type": "response", "id": "s com.webos.service.tvpower/power/getPowerState", "payload": {"returnValue": true, "subscribed": true, "state": "Active Standby"}}
+{"type": "response", "id": "s com.webos.service.tvpower/power/getPowerState", "payload": {"returnValue": true, "subscribed": true, "state": "Active"}}
+goodbye
+close 03e8
+the end
