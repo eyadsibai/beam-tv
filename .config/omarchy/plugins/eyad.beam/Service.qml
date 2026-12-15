@@ -224,7 +224,8 @@ Item {
     if (_volume >= 0 && !volumeProcess.running && !volumeDebounce.running) _volume = -1
     if (_tvPower !== -1 && (tv.on === true) === (_tvPower === 1)) _tvPower = -1
     if (_screenActive !== -1 && (screen.active === true) === (_screenActive === 1)) _screenActive = -1
-    if (!actionProcess.running && !volumeProcess.running) lastError = ""
+    // An action's failure stays said for a while (holdError): the status doesn't clear it
+    if (!actionProcess.running && !volumeProcess.running && !errorHold.running) lastError = ""
     refreshApps(false)
     // Nothing answered: ask less and less often (see the poll timer), from home or not.
     missedPolls = anyReachable ? 0 : Math.min(missedPolls + 1, 5)
@@ -242,6 +243,7 @@ Item {
     actionKind = kind || ""
     actionStatus = strings.t("service.running").arg(runningLabel)
     lastError = ""
+    errorHold.stop()
     actionProcess.command = ["beam"].concat(args)
     actionProcess.running = true
     return true
@@ -476,6 +478,7 @@ Item {
     }
     youtubeStatus = strings.t("remote.yt.startingLink")
     lastError = ""
+    errorHold.stop()
     youtubeProcess.input = link
     youtubeProcess.stdinEnabled = true
     youtubeProcess.running = true
@@ -617,6 +620,14 @@ Item {
   Timer { id: statusClear; interval: 3000; onTriggered: root.actionStatus = "" }
   Timer { id: delayedRefresh; interval: 1500; onTriggered: root.refresh() }
 
+  // Why an action failed (an app that didn't open), said until the next action or for 8 s:
+  // the status that follows it doesn't clear it (#303)
+  function holdError(text) {
+    lastError = text
+    errorHold.restart()
+  }
+  Timer { id: errorHold; interval: 8000; onTriggered: if (!actionProcess.running) root.lastError = "" }
+
   Process {
     id: statusProcess
     property bool exited: false
@@ -678,7 +689,7 @@ Item {
         root.actionStatus = ""
       } else {
         let lines = String(actionErr.text || "").trim().split("\n")
-        root.lastError = lines[lines.length - 1] || strings.t("service.failed").arg(root.runningLabel)
+        root.holdError(lines[lines.length - 1] || strings.t("service.failed").arg(root.runningLabel))
         root.actionStatus = ""
         root._tvPower = -1
         root._screenActive = -1
@@ -705,7 +716,7 @@ Item {
       if (code !== 0) root.logFailure(command, code, youtubeErr.text)
       if (code !== 0) {
         let lines = String(youtubeErr.text || "").trim().split("\n")
-        root.lastError = lines[lines.length - 1] || strings.t("service.failed").arg(strings.t("service.action.youtube"))
+        root.holdError(lines[lines.length - 1] || strings.t("service.failed").arg(strings.t("service.action.youtube")))
         root.youtubeStatus = ""
       } else {
         root.youtubeStatus = strings.t("remote.yt.playing")
@@ -722,7 +733,7 @@ Item {
       if (code !== 0) root.logFailure(command, code, volumeErr.text)
       if (code !== 0) {
         let lines = String(volumeErr.text || "").trim().split("\n")
-        root.lastError = lines[lines.length - 1] || (root.hasSonos ? strings.t("service.speakerNoAnswer").arg(root.speakerBrand) : strings.t("service.tvNoAnswer"))
+        root.holdError(lines[lines.length - 1] || (root.hasSonos ? strings.t("service.speakerNoAnswer").arg(root.speakerBrand) : strings.t("service.tvNoAnswer")))
       }
       if (root._pendingVolume) {
         let next = root._pendingVolume

@@ -58,7 +58,7 @@ struct RemoteView: View {
 
     /// The header's line is a failure: the remote's own, or an action's (an app that didn't open)
     private var failed: Bool {
-        !session.error.isEmpty || (session.connected && store.busy.isEmpty && !store.lastError.isEmpty)
+        !session.error.isEmpty || (session.connected && store.busy.isEmpty && store.failing)
     }
 
     private var header: some View {

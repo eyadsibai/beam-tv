@@ -54,6 +54,9 @@ final class Store: ObservableObject {
     @Published var tvs: [TVEntry] = []
     @Published var busy = ""          // what's being done, shown under the TV's name
     @Published var lastError = ""
+    /// Why the last action failed, for a while (ActionError); apply() leaves it be
+    @Published var actionError = ActionError()
+    private var actionErrorClear: Timer?
     @Published var loaded = false
     /// When the sleep timer (`beam tv off --in 45m`) turns the TV off, or nil
     @Published var sleepEnd: Date?
@@ -82,9 +85,13 @@ final class Store: ObservableObject {
         return max(1, Int((end.timeIntervalSinceNow / 60).rounded(.up)))
     }
 
+    /// Whether the status line is a failure: an action's, or the status's own
+    var failing: Bool { !actionError.shown().isEmpty || !lastError.isEmpty }
+
     var statusLine: String {
         if missingCLI { return "The beam command isn't installed" }
         if !busy.isEmpty { return busy }
+        if !actionError.shown().isEmpty { return actionError.shown() }
         if !lastError.isEmpty { return lastError }
         if !loaded { return "Looking for the TV…" }
         if !reachable { return "Can't reach the TV" }
@@ -213,11 +220,22 @@ final class Store: ObservableObject {
     func beam(_ args: [String], saying: String) {
         busy = saying
         lastError = ""
+        actionError.clear()
+        actionErrorClear?.invalidate()
         Task {
             let r = await Shell.run("beam", args, timeout: 120)
             busy = ""
-            if !r.ok { lastError = r.reason }
+            if !r.ok { failed(r.reason) }
             refresh()
+        }
+    }
+
+    /// Says why an action failed until the next one, or for ActionError.lasts seconds.
+    private func failed(_ why: String) {
+        actionError.failed(why)
+        actionErrorClear?.invalidate()
+        actionErrorClear = Timer.scheduledTimer(withTimeInterval: ActionError.lasts, repeats: false) { [weak self] _ in
+            Task { @MainActor in self?.actionError.clear() }
         }
     }
 
