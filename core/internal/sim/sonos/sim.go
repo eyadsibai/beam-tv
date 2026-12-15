@@ -287,13 +287,13 @@ func (s *Sim) stateJSON() string {
 //     a number; "hangup", no answer, the connection closed;
 //   - "clear": true: the actions asked for, and the unknown ones, go.
 func (s *Sim) Set(changes map[string]any) error {
-	v, err := py.Load([]byte(simkit.JSON(changes)))
+	o, err := simkit.Changes(changes)
 	if err != nil {
 		return err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.set(py.AsObject(v))
+	return s.set(o)
 }
 
 // set is Set, in the order the Python one checked things (s.mu held).

@@ -46,6 +46,7 @@ func TestAsThePythonOne(t *testing.T) {
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(simtest.StopIfRunning(cmd))
 	line, _ := bufio.NewReader(out).ReadString('\n')
 	m := regexp.MustCompile(`^HEOS simulator on 127\.0\.0\.1: CLI (\d+), /_sim/ (\d+)\n$`).FindStringSubmatch(line)
 	if m == nil || m[1] == "1255" || m[2] == "1256" || m[1] == m[2] {
@@ -94,6 +95,7 @@ func TestPorts(t *testing.T) {
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(simtest.StopIfRunning(cmd))
 	line, _ := bufio.NewReader(out).ReadString('\n')
 	if want := "HEOS simulator on " + host + ": CLI 1255, /_sim/ 1256\n"; line != want {
 		t.Errorf("first line %q, want %q", line, want)

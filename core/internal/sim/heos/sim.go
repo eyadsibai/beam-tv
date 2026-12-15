@@ -260,13 +260,13 @@ func (s *Sim) stateJSON() string {
 //   - "reset": true: as it started (applied first, so the rest changes that);
 //   - "clear": true: the calls go.
 func (s *Sim) Set(changes map[string]any) error {
-	v, err := py.Load([]byte(simkit.JSON(changes)))
+	o, err := simkit.Changes(changes)
 	if err != nil {
 		return err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.set(py.AsObject(v))
+	return s.set(o)
 }
 
 // set is Set, in the order the Python one checked things (s.mu held).

@@ -216,6 +216,21 @@ func (tv TV) python(t *testing.T, argv []string, steps []Step) string {
 	}
 	host := sim.Host()
 	sim.Close()
+	cmd, err := tv.startPython(argv, host)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		cmd.Process.Signal(os.Interrupt)
+		time.AfterFunc(10*time.Second, func() { cmd.Process.Kill() })
+		cmd.Wait()
+	}()
+	return tv.play(t, host, steps)
+}
+
+// startPython starts the Python simulator on host, and returns once it has written its first
+// line; or, when it doesn't, an error with what it wrote to stderr.
+func (tv TV) startPython(argv []string, host string) (*exec.Cmd, error) {
 	argv = append(append(argv, filepath.Join("..", "..", "..", "..", "tests", "sim", tv.Script), "--host", host), tv.Python...)
 	cmd := exec.Command(argv[0], argv[1:]...)
 	var stderr bytes.Buffer
@@ -225,19 +240,16 @@ func (tv TV) python(t *testing.T, argv []string, steps []Step) string {
 		err = cmd.Start()
 	}
 	if err != nil {
-		t.Fatal(err)
+		return nil, err
 	}
-	defer func() {
-		cmd.Process.Signal(os.Interrupt)
-		time.AfterFunc(10*time.Second, func() { cmd.Process.Kill() })
-		cmd.Wait()
-	}()
 	r := bufio.NewReader(out)
 	if line, err := r.ReadString('\n'); err != nil {
-		t.Fatalf("%s didn't start: %q %s", tv.Script, line, stderr.String())
+		cmd.Process.Kill()
+		cmd.Wait() // and so all its stderr is in, and no longer being written
+		return nil, fmt.Errorf("%s didn't start: %q %s", tv.Script, line, stderr.String())
 	}
 	go io.Copy(io.Discard, r)
-	return tv.play(t, host, steps)
+	return cmd, nil
 }
 
 // player is a scenario being played to one simulator.
@@ -884,8 +896,10 @@ func (p *player) line(s Step) {
 		line, err := c.br.ReadString('\n')
 		if line != "" {
 			p.learn(line)
-			if text := p.name(line); len(text) > 1500 || !utf8.ValidString(text) {
+			if text := p.name(line); !utf8.ValidString(text) { // not text: its bytes
 				p.say("(%d bytes, SHA-256 %x)", len(line), sha256.Sum256([]byte(line)))
+			} else if len(text) > 1500 { // named, as what changes from run to run is
+				p.say("(%d bytes, SHA-256 %x)", len(text), sha256.Sum256([]byte(text)))
 			} else {
 				p.say("%s", strconv.Quote(text))
 			}

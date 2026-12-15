@@ -7,9 +7,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"net"
 	"net/http"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -130,8 +132,8 @@ func TestOptions(t *testing.T) {
 	}
 }
 
-// A silent connection, and one past what any client reads, end when the simulator closes; and
-// Close doesn't wait for the client.
+// A silent connection, one whose answers are more than its client has read, and an idle one end
+// when the simulator closes; and Close doesn't wait for their clients.
 func TestClose(t *testing.T) {
 	simtest.Turn(t)
 	s, err := Start(Options{})
@@ -147,6 +149,18 @@ func TestClose(t *testing.T) {
 	if n, err := qr.Read(make([]byte, 1)); n != 0 || err == nil {
 		t.Fatalf("it answered: %d %v", n, err)
 	}
+	// 20 answers of 300 KiB, which no socket's buffers hold: its writing waits on the client
+	if err := s.Set(map[string]any{"mode": "huge"}); err != nil {
+		t.Fatal(err)
+	}
+	full, _ := dial(t, s)
+	io.WriteString(full, strings.Repeat("heos://player/get_players\r\n", 20))
+	for deadline := time.Now().Add(10 * time.Second); len(s.State().Calls) < 2; {
+		if time.Now().After(deadline) {
+			t.Fatal("the huge one's request never came")
+		}
+		time.Sleep(time.Millisecond)
+	}
 	idle, _ := dial(t, s)
 	closed := make(chan struct{})
 	go func() { s.Close(); close(closed) }()
@@ -161,8 +175,14 @@ func TestClose(t *testing.T) {
 			t.Errorf("after Close: %d %v", n, err)
 		}
 	}
-	if st := s.State(); !reflect.DeepEqual(st.Calls, []string{"heos://player/get_players"}) {
-		t.Errorf("%+v", st.Calls)
+	full.SetReadDeadline(time.Now().Add(5 * time.Second))
+	if n, err := io.Copy(io.Discard, full); err != nil || n >= 20*huge {
+		t.Errorf("the huge one after Close: %d bytes, %v", n, err)
+	}
+	if st := s.State(); len(st.Calls) < 2 || len(st.Calls) == 21 || slices.ContainsFunc(st.Calls, func(c string) bool {
+		return c != "heos://player/get_players"
+	}) {
+		t.Errorf("%d calls: %.200v", len(st.Calls), st.Calls)
 	}
 }
 
@@ -193,5 +213,25 @@ func TestUnsupportedMethod(t *testing.T) {
 			t.Errorf("%s: %s", method, body)
 		}
 		c.Close()
+	}
+}
+
+// Set refuses what has no JSON form, or more nesting than /_sim/set takes, rather than panic;
+// and changes nothing.
+func TestSet_NoJSONForm(t *testing.T) {
+	simtest.Turn(t)
+	s := heosOn(t, Options{})
+	before := s.State()
+	deep := any("x")
+	for range 100_000 {
+		deep = []any{deep}
+	}
+	for _, v := range []any{math.NaN(), math.Inf(-1), make(chan int), func() {}, deep} {
+		if err := s.Set(map[string]any{"mode": "terse", "x": v}); err == nil {
+			t.Errorf("%T was taken", v)
+		}
+	}
+	if after := s.State(); !reflect.DeepEqual(before, after) {
+		t.Errorf("it changed:\n%+v\n%+v", before, after)
 	}
 }
