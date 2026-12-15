@@ -110,9 +110,7 @@ UNIT_MACOS = {
     "test_speaker": 7,
     "test_stdin": 23,
 }
-# test_beam_androidtv: half its run's, as half its tests are Go's now (internal/contract/androidtv)
 CONTRACT_GO_MACOS = {
-    "test_beam_androidtv": 265,
     "test_beam_chromecast": 98,
     "test_beam_doctor": 12,
     "test_beam_lg_apps": 49,
