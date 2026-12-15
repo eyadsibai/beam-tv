@@ -240,6 +240,58 @@ class OnPurpose(GoTestCase):
         self.ok("forget", "a", out="forgot a\n")
         self.assertEqual(self.conf(), 'BEAM_TV_b="lg 192.0.2.21"\nBEAM_SONOS_arc=192.0.2.60\nBEAM_TV=b\n')
 
+    def test_forget_when_keys_cant_be_listed_or_removed(self):
+        conf = 'BEAM_TV=den\nBEAM_TV_den="lg 192.0.2.20"\nBEAM_TV_den_2="lg 192.0.2.21"\n'
+        after = 'BEAM_TV=den_2\nBEAM_TV_den_2="lg 192.0.2.21"\n'
+
+        # A missing keys folder counts as empty
+        self.write(conf)
+        self.assertFalse(self.home.keys.exists())
+        self.ok("forget", "den", out="forgot den\n")
+        self.assertEqual(self.conf(), after)
+
+        # A key that can't be removed (a non-empty directory works even as root), including
+        # spaces in its filename so beam.log must not leak any part of the name
+        self.write(conf)
+        self.home.keys.mkdir(exist_ok=True)
+        den_key = self.home.keys / "den.my backup"
+        den_2_key = self.home.keys / "den_2.lg-client-key"
+        den_key.mkdir()
+        (den_key / "stuck").write_text("block")
+        den_2_key.write_text("other")
+        self.fails("forget", "den", err=re.compile(r"^beam: can't remove " + re.escape(str(den_key)) + r": .+\n$"))
+        self.assertEqual(self.conf(), conf)
+        log = self.home.log.read_text()
+        self.assertNotIn("den.my", log)
+        self.assertNotIn("backup", log)
+        (den_key / "stuck").unlink()
+        self.ok("forget", "den", out="forgot den\n")
+        self.assertEqual(self.conf(), after)
+        self.assertFalse(den_key.exists())
+        self.assertEqual(den_2_key.read_text(), "other")
+
+        if os.geteuid() == 0:
+            return
+        # Unreadable (0000) and read-only (0500) keys folders
+        den_key = self.home.keys / "den.lg-client-key"
+        for mode, want_path in ((0, self.home.keys), (0o500, den_key)):
+            with self.subTest(mode=oct(mode)):
+                self.write(conf)
+                den_key.write_text("secret")
+                den_2_key.write_text("other")
+                self.home.keys.chmod(mode)
+                try:
+                    verb = "read" if mode == 0 else "remove"
+                    self.fails("forget", "den", err=f"beam: can't {verb} {want_path}: permission denied\n")
+                    self.assertEqual(self.conf(), conf)
+                finally:
+                    self.home.keys.chmod(0o700)
+                self.assertEqual((den_key.read_text(), den_2_key.read_text()), ("secret", "other"))
+                self.ok("forget", "den", out="forgot den\n")
+                self.assertEqual(self.conf(), after)
+                self.assertFalse(den_key.exists())
+                self.assertEqual(den_2_key.read_text(), "other")
+
     def test_old_settings_that_dont_say_the_tv(self):
         # tvcommon.py stopped at a config.json that isn't an object
         for text in ("[]", "{bad", "null"):

@@ -20,13 +20,17 @@ import (
 // config and the learned file. They're worked out on the files' text, checked (check, in
 // shell.go), and only then moved into place, all of them or none. Its caller holds the
 // settings lock until commit returns.
-type change struct{ files []*changed }
+type change struct {
+	files []*changed
+	done  []*changed // files commit moved into place, for rollback
+}
 
 // changed is a settings file in a change.
 type changed struct {
 	path  string // where it is, links followed
 	old   string
 	mode  fs.FileMode
+	there bool
 	lines []line
 	want  map[string]*string // the settings changed: what each is then, nil for none
 }
@@ -57,7 +61,7 @@ func (c *change) file(path string) (*changed, error) {
 	if err != nil {
 		return nil, err // unreadable: never written over
 	}
-	f := &changed{path: path, old: text, mode: mode, lines: textLines(text), want: map[string]*string{}}
+	f := &changed{path: path, old: text, mode: mode, there: exists(path), lines: textLines(text), want: map[string]*string{}}
 	c.files = append(c.files, f)
 	return f, nil
 }
@@ -229,9 +233,47 @@ func (c *change) commit() error {
 			}
 			return err
 		}
+		c.done = append(c.done, f)
 	}
 	return nil
 }
+
+// rollback puts the files commit moved into place back as they were.
+func (c *change) rollback() error {
+	var errs []error
+	for i := len(c.done) - 1; i >= 0; i-- {
+		f := c.done[i]
+		var err error
+		if !f.there {
+			err = os.Remove(f.path)
+			if errors.Is(err, fs.ErrNotExist) {
+				err = nil
+			}
+		} else {
+			err = put(f.path, f.old, f.mode)
+		}
+		if err != nil {
+			errs = append(errs, err)
+		}
+	}
+	if len(errs) == 0 {
+		return nil
+	}
+	return rollbackErr(errs)
+}
+
+// rollbackErr joins rollback errors on one line so beam.log's LastLine keeps the full message.
+type rollbackErr []error
+
+func (e rollbackErr) Error() string {
+	parts := make([]string, len(e))
+	for i, err := range e {
+		parts[i] = err.Error()
+	}
+	return strings.Join(parts, "; ")
+}
+
+func (e rollbackErr) Unwrap() []error { return e }
 
 // rename is os.Rename, but in the tests of one that fails.
 var rename = os.Rename

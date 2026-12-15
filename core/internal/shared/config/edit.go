@@ -25,20 +25,57 @@ func readOnly(sets string) error {
 		ConfigFile(), sets))
 }
 
-// Unreadable is the error for a config or a learned file that's there and can't be opened.
-// ReadSettings takes one for empty, as tvcommon does; the bash beam stopped at it.
+// Unreadable is the error for a file or folder that's there and can't be read.
+// ReadSettings takes a config or learned file that can't be read for empty, as tvcommon does;
+// the bash beam stopped at it.
 type Unreadable struct {
 	Path string
 	Err  error
 }
 
 func (e Unreadable) Error() string {
-	why := e.Err.Error()
-	var pe *fs.PathError
-	if errors.As(e.Err, &pe) {
-		why = pe.Err.Error()
+	return fmt.Sprintf("can't read %s: %s", e.Path, pathErr(e.Err))
+}
+
+func (e Unreadable) Unwrap() error { return e.Err }
+
+// Unremovable is the error for a pairing key that couldn't be removed, with any error from
+// putting the settings back.
+type Unremovable struct {
+	Path     string
+	Err      error
+	Rollback error
+}
+
+func (e Unremovable) Error() string {
+	if e.Rollback != nil {
+		return fmt.Sprintf("can't remove %s: %s (and couldn't put the settings back: %s)", e.Path, pathErr(e.Err), e.Rollback)
 	}
-	return fmt.Sprintf("can't read %s: %s", e.Path, why)
+	return fmt.Sprintf("can't remove %s: %s", e.Path, pathErr(e.Err))
+}
+
+func (e Unremovable) Unwrap() []error {
+	if e.Rollback != nil {
+		return []error{e.Err, e.Rollback}
+	}
+	return []error{e.Err}
+}
+
+// ForLog is the error without paths or key filenames, for beam.log.
+func (e Unremovable) ForLog() string {
+	if e.Rollback != nil {
+		return fmt.Sprintf("can't remove a pairing key: %s (and couldn't put the settings back)", pathErr(e.Err))
+	}
+	return fmt.Sprintf("can't remove a pairing key: %s", pathErr(e.Err))
+}
+
+// pathErr is the underlying reason of a *fs.PathError, or err itself.
+func pathErr(err error) error {
+	var pe *fs.PathError
+	if errors.As(err, &pe) {
+		return pe.Err
+	}
+	return err
 }
 
 // Readable says whether the settings files can be read: nil, or an Unreadable.
@@ -174,39 +211,83 @@ func (c *change) unlearnLink(name string) error {
 	return nil
 }
 
+// removeFile is os.Remove, but in the tests of a key that can't be removed.
+var removeFile = os.Remove
+
+// tvKeys are a TV's pairing keys (<name>.<kind>-<key>) in KeysDir(). A folder that isn't
+// there counts as empty; one that can't be listed is an Unreadable.
+func tvKeys(name string) ([]string, error) {
+	dir := KeysDir()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, nil
+		}
+		return nil, Unreadable{dir, err}
+	}
+	var paths []string
+	for _, e := range entries { // <name>.<kind>-<key>: never den_2's or living_room's when den or living goes
+		if strings.HasPrefix(e.Name(), name+".") {
+			paths = append(paths, filepath.Join(dir, e.Name()))
+		}
+	}
+	return paths, nil
+}
+
 // ForgetTV removes a TV's line and its pairing keys; the first TV left becomes the current
-// one when it was: its name.
+// one when it was: its name. The keys folder is read before anything changes, and if a key
+// can't be removed the settings are put back so the same command can finish the job later.
 func ForgetTV(want string) (string, error) {
-	name, err := changeTV(want, func(c *change, name string, s *Dict) error {
-		if err := requireEditable(TVPrefix + name); err != nil {
-			return err
-		}
-		if s.Value("BEAM_TV") == name {
-			if err := requireEditable("BEAM_TV"); err != nil {
-				return err
-			}
-		}
-		if err := c.remove(TVPrefix+name, ""); err != nil {
-			return err
-		}
-		s, err := c.settings()
-		if err != nil || s.Value("BEAM_TV") != name {
-			return err
-		}
-		if rest, _ := TVs(s); len(rest) > 0 {
-			return c.save("BEAM_TV", rest[0])
-		}
-		return c.remove("BEAM_TV", name)
-	})
+	unlock, err := lockSettings()
 	if err != nil {
 		return "", err
 	}
-	keys, _ := os.ReadDir(KeysDir())
-	for _, k := range keys { // <name>.<kind>-<key>: never living_room's when living goes
-		if strings.HasPrefix(k.Name(), name+".") {
-			if err := os.Remove(filepath.Join(KeysDir(), k.Name())); err != nil {
-				return "", err
-			}
+	defer unlock()
+	c := &change{}
+	s, err := c.settings()
+	if err != nil {
+		return "", err
+	}
+	names, _ := TVs(s)
+	name, err := Pick(want, names, "TV")
+	if err != nil {
+		return "", err
+	}
+	if err := requireEditable(TVPrefix + name); err != nil {
+		return "", err
+	}
+	if s.Value("BEAM_TV") == name {
+		if err := requireEditable("BEAM_TV"); err != nil {
+			return "", err
+		}
+	}
+	keys, err := tvKeys(name)
+	if err != nil {
+		return "", err
+	}
+	if err := c.remove(TVPrefix+name, ""); err != nil {
+		return "", err
+	}
+	s, err = c.settings()
+	if err != nil {
+		return "", err
+	}
+	if s.Value("BEAM_TV") == name {
+		if rest, _ := TVs(s); len(rest) > 0 {
+			err = c.save("BEAM_TV", rest[0])
+		} else {
+			err = c.remove("BEAM_TV", name)
+		}
+		if err != nil {
+			return "", err
+		}
+	}
+	if err := c.commit(); err != nil {
+		return "", err
+	}
+	for _, p := range keys {
+		if err := removeFile(p); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return "", Unremovable{Path: p, Err: err, Rollback: c.rollback()}
 		}
 	}
 	return name, nil
