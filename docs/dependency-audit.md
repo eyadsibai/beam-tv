@@ -315,7 +315,7 @@ Each phase ends with the Python tool deleted, the packaging updated in all three
 | 7 | **CEC** (`cectv` 646 lines), still driving `cec-client` | `tests/emulator/test_cec_vivid.py` (#76) | the protocol stays in libcec; just the wrapper moves |
 | 8 | **`beam` itself** (bash, 755 lines) and the parts of `tvcommon.py` (934), `discover.py` (291) and `sleep.py` (330) it needs: dispatch, `status --json`, `setup`, `discover`, `tvs`, `use`, `link`, `forget`, the sleep timer | `tests/test_beam.py` and the simulators | removes jq and the second Python start from every command; last, because everything above must be in Go first |
 
-After phase 8, uv is only needed by `mpris.py` (dbus-fast). Python is still needed for `cast`, `web.py`, `mcp.py`, `doctor.py`, `library.py` (#71) and `tvapps.py` (#69). Those either keep calling `beam`, or import `tvcommon.py` for the config, which can stay until they move (if they ever do).
+After phase 8, uv is only needed by `mpris.py` (dbus-fast). Python is still needed for `cast`, `web.py`, `mcp.py`, `doctor.py` and `library.py` (#71); `tvapps.py` (#69) moved to Go in phase 8 (#103, part A5). Those either keep calling `beam`, or import `tvcommon.py` for the config, which can stay until they move (if they ever do).
 
 ### 4.4.1 Phase 0: what was done
 
@@ -351,7 +351,7 @@ These are estimates for one developer who knows Go and has the simulators. They 
 
 ### 4.6 What stays in shell, Python, QML and Swift
 
-- **Python:** `cast` (the queue, resume, the HTTP server the TV pulls from, and the ffmpeg and yt-dlp glue: probing, transcoding with VA-API, NVENC or VideoToolbox, subtitles, thumbnails), `beam web`, `beam mcp`, `beam doctor`, `beam library` (#71), `beam mpris` (dbus-fast) and `tvapps.py` (#69).
+- **Python:** `cast` (the queue, resume, the HTTP server the TV pulls from, and the ffmpeg and yt-dlp glue: probing, transcoding with VA-API, NVENC or VideoToolbox, subtitles, thumbnails), `beam web`, `beam mcp`, `beam doctor`, `beam library` (#71) and `beam mpris` (dbus-fast). (`tvapps.py`, #69, is Go's since phase 8, part A5.)
 - **Bash:** `tv-screen` (Hyprland, Sunshine, PipeWire), and `install.sh`.
 - **QML:** the Omarchy plugin, unchanged. It runs `beam`.
 - **Swift:** the Mac app, unchanged. It runs `beam` and `cast`.
