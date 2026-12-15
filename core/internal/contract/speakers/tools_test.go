@@ -4,6 +4,7 @@ package speakers
 
 import (
 	"encoding/json"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -93,16 +94,26 @@ func (h *home) box(speaker string) {
 	h.Config(append([]string{"BEAM_TV=box", `BEAM_TV_box="dlna 127.0.0.9 speaker=` + speaker + `"`}, h.speakerLines()...)...)
 }
 
-// statusSpeaker is beam status --json's "speaker".
-func (h *home) statusSpeaker() speakerJSON {
+// statusSpeaker is beam status --json's "speaker", as it is: every key and null.
+func (h *home) statusSpeaker() map[string]any {
 	h.t.Helper()
 	r := h.Beam("status", "--json")
 	r.WantMatch(0, anything, "")
-	var s struct{ Speaker speakerJSON }
-	if err := json.Unmarshal([]byte(r.Out), &s); err != nil {
-		h.t.Fatalf("beam status --json: %v: %q", err, r.Out)
+	var s struct{ Speaker map[string]any }
+	if err := json.Unmarshal([]byte(r.Out), &s); err != nil || s.Speaker == nil {
+		h.t.Fatalf("beam status --json: no speaker (%v): %q", err, r.Out)
 	}
 	return s.Speaker
+}
+
+// asMap is the "speaker" object s, as statusSpeaker reads one.
+func asMap(t *testing.T, s speakerJSON) map[string]any {
+	t.Helper()
+	b, err := json.Marshal(s)
+	must(t, err)
+	var m map[string]any
+	must(t, json.Unmarshal(b, &m))
+	return m
 }
 
 func newBashsOwn(t *testing.T) *home {
@@ -123,7 +134,7 @@ func TestBashsOwn_Status(t *testing.T) {
 		{"upstairs", "musiccast", "musiccast: volume 50\n", 50, ""}} {
 		h.box(c.speaker)
 		h.ok(c.line, "status")
-		want(t, c.speaker, h.statusSpeaker(), speaker(c.speaker, c.kind, c.volume, false, c.playback))
+		want(t, c.speaker, h.statusSpeaker(), asMap(t, speaker(c.speaker, c.kind, c.volume, false, c.playback)))
 	}
 }
 
@@ -132,25 +143,34 @@ func TestBashsOwn_ASpeakerThatDoesntAnswer(t *testing.T) {
 	h.box("den")
 	set(t, h.heos, to{"mode": "hangup"})
 	h.ok("heos:    volume ?\n", "status")
-	want(t, "den", h.statusSpeaker(), speaker("den", "heos", -1, false, ""))
+	want(t, "den", h.statusSpeaker(), asMap(t, speaker("den", "heos", -1, false, "")))
 	h.box("arc")
 	set(t, h.sonos, to{"errors": to{"GetVolume": 501, "GetMute": 501, "GetTransportInfo": 501}})
 	h.ok("sonos:   volume ?, ?\n", "status")
 }
 
 func TestTools_AHostThatIsntOne(t *testing.T) {
-	// A speaker line's, through beam-core speaker: the seal runs no beam whose config names a
-	// host that isn't loopback, even one refused before it's looked up
+	// A speaker line's, through beam-core speaker, with the five commands the bash beam sends
+	// it for vol, vol 20, vol up, mute and unmute: the seal runs no beam whose config names a
+	// host past loopback, even one refused before it's looked up. A volume that isn't one is
+	// said first (exit 2), and a zone that isn't one before the host
 	h := newSpeakers(t)
-	for _, host := range []string{"a..b", "-x"} {
-		for _, kind := range []string{"heos", "musiccast"} {
-			for _, args := range [][]string{{"volume"}, {"volume", "20"}, {"up"}, {"mute", "on"}, {"mute"}} {
-				h.tool(append([]string{kind, host}, args...)...).Want(1, "", "speaker: not a host name or IP address: '"+host+"'\n")
-			}
+	commands := [][]string{{"volume"}, {"volume", "20"}, {"up"}, {"mute", "on"}, {"mute", "off"}}
+	for _, c := range []struct {
+		kind string
+		line []string
+		err  string
+	}{{"heos", []string{"a..b"}, "speaker: not a host name or IP address: 'a..b'\n"},
+		{"heos", []string{"-x"}, "speaker: not a host name or IP address: '-x'\n"},
+		{"musiccast", []string{"a..b"}, "speaker: not a host name or IP address: 'a..b'\n"},
+		{"musiccast", []string{"-x"}, "speaker: not a host name or IP address: '-x'\n"},
+		{"musiccast", []string{"a..b", "zone=zone9"}, "speaker: not a MusicCast zone: 'zone9' (main, zone2, zone3 or zone4)\n"}} {
+		line := append([]string{c.kind}, c.line...)
+		for _, args := range commands {
+			h.tool(append(slices.Clone(line), args...)...).Want(1, "", c.err)
 		}
+		h.tool(append(slices.Clone(line), "volume", "abc")...).Want(2, "", "speaker: the volume is a number from 0 to 100\n")
 	}
-	h.tool("musiccast", "a..b", "zone=zone9", "volume").Want(1, "",
-		"speaker: not a MusicCast zone: 'zone9' (main, zone2, zone3 or zone4)\n")
 	want(t, "calls", calls(h.heos), []string{})
 	want(t, "requests", paths(h.mc), []string{})
 }

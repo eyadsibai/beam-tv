@@ -244,6 +244,7 @@ func TestSonosPassthrough_ItStreams(t *testing.T) {
 	h := newHome(t)
 	h.installSoco(socoSays{Do: "stream"})
 	before := len(h.coreRuns())
+	h.freshBash()
 	tm := h.Terminal("sonos", "track_follow")
 	tm.WaitFor("first")
 	if strings.Contains(tm.Screen(), "second") {
@@ -255,6 +256,7 @@ func TestSonosPassthrough_ItStreams(t *testing.T) {
 	if got := tm.Screen(); got != "first\r\nsecond\r\n" {
 		t.Errorf("the terminal shows %q", got)
 	}
+	h.whoDid("beam sonos track_follow")
 	if ran := h.coreRuns()[before:]; contract.InGo() && (len(ran) != 1 || !strings.HasPrefix(ran[0], "beam ")) {
 		t.Errorf("beam sonos track_follow: beam-core ran as %q, want once, as beam", ran)
 	}

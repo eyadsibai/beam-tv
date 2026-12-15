@@ -29,6 +29,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net"
+	"os"
 	"slices"
 	"sort"
 	"strconv"
@@ -110,6 +111,7 @@ func newSpeakers(t *testing.T) *home {
 	must(t, err)
 	t.Cleanup(func() { h.mc.Close() })
 	h.Home = h.With("BEAM_SONOS_PORT=" + strconv.Itoa(h.sonos.Port()))
+	h.markHandOver()
 	return h
 }
 
@@ -169,7 +171,9 @@ func (h *home) input(text string) *home {
 func (h *home) Beam(args ...string) *contract.Result {
 	h.t.Helper()
 	before := len(h.coreRuns())
+	h.freshBash()
 	r := h.Home.Beam(args...)
+	h.whoDid("beam " + name(args))
 	ran := h.coreRuns()[before:]
 	bashOnly := !slices.ContainsFunc(ran, func(s string) bool {
 		return !strings.HasPrefix(s, "tv ") && !strings.HasPrefix(s, "speaker ")
@@ -187,6 +191,40 @@ func (h *home) Beam(args ...string) *contract.Result {
 		h.t.Errorf("beam %s: beam-core ran as %q, want once, as beam", name(args), ran)
 	}
 	return r
+}
+
+// handOverEnd is the bash beam's line after its hand-over to beam-core: a run that gets past
+// it is the bash beam's own, as beam-core handed it back (BEAM_CORE_DECLINED) or never took it.
+const handOverEnd = "# ---------- the log: ~/.local/state/beam/beam.log (beam logs) ----------\n"
+
+// markHandOver has the home's bash beam note each run past the hand-over in bash-runs.
+func (h *home) markHandOver() {
+	h.t.Helper()
+	b, err := os.ReadFile(h.Path("install/bin/beam"))
+	must(h.t, err)
+	script := string(b)
+	if strings.Count(script, handOverEnd) != 1 {
+		h.t.Fatalf("beam has changed: no single %q line after the hand-over to beam-core", handOverEnd)
+	}
+	mark := `printf '%s\n' "$*" >>'` + h.Path("bash-runs") + "'\n"
+	h.File("install/bin/beam", strings.Replace(script, handOverEnd, mark+handOverEnd, 1), 0o755)
+}
+
+// freshBash forgets the bash beam's runs so far.
+func (h *home) freshBash() { os.Remove(h.Path("bash-runs")) }
+
+// whoDid fails the test unless the beam that ran (what) did it as it should: in Go, beam-core
+// and never the bash beam past its hand-over; in bash, or what the bash beam keeps either way
+// (handsBack), the bash beam.
+func (h *home) whoDid(what string) {
+	h.t.Helper()
+	b, _ := os.ReadFile(h.Path("bash-runs"))
+	switch ran := len(b) > 0; {
+	case contract.InGo() && !h.handsBack && ran:
+		h.t.Errorf("%s was done by the bash beam (handed back, or never sent to beam-core): %q", what, b)
+	case (!contract.InGo() || h.handsBack) && !ran:
+		h.t.Errorf("%s: the bash beam didn't do it", what)
+	}
 }
 
 // ok is beam <args> exiting 0, printing out and nothing on stderr.
