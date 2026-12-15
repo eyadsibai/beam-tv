@@ -357,7 +357,9 @@ jobs:
       # fetched here first
       - name: dbus-daemon, and the media keys' Python library
         run: |
-          command -v dbus-daemon >/dev/null || .github/apt-install.sh --no-install-recommends dbus-daemon
+          if ! command -v dbus-daemon >/dev/null; then
+            .github/apt-install.sh --no-install-recommends dbus-daemon
+          fi
           uv sync -q --script .local/share/beam/mpris.py
       - name: go test
         working-directory: core
