@@ -360,4 +360,25 @@ func TestForgetTVUnremovableKey(t *testing.T) {
 			t.Errorf("rollback overwrote external edit:\n%s", got)
 		}
 	})
+
+	t.Run("directories tried before regular key files", func(t *testing.T) {
+		sandbox(t)
+		write(t, ConfigFile(), conf)
+		fileKey := filepath.Join(KeysDir(), "den.a")
+		dirKey := filepath.Join(KeysDir(), "den.z")
+		stuck := filepath.Join(dirKey, "stuck")
+		write(t, fileKey, "client-secret")
+		write(t, stuck, "block")
+
+		_, err := ForgetTV("den")
+		if err == nil || !strings.HasPrefix(err.Error(), "can't remove "+dirKey+": ") {
+			t.Fatalf("err = %v", err)
+		}
+		if got := read(t, fileKey); got != "client-secret" {
+			t.Errorf("regular key removed before directory failed: %q", got)
+		}
+		if got := read(t, ConfigFile()); got != conf {
+			t.Errorf("config not restored:\n%s", got)
+		}
+	})
 }
