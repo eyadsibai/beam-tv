@@ -259,12 +259,18 @@ func TestSSDP_OnAPortOfItsOwn(t *testing.T) {
 	if join == "" {
 		return
 	}
-	raw, _ := c.SyscallConn()
-	raw.Control(func(fd uintptr) {
-		err = syscall.SetsockoptInet4Addr(int(fd), syscall.IPPROTO_IP, syscall.IP_MULTICAST_IF, [4]byte{127, 0, 0, 1})
-	})
+	raw, err := c.SyscallConn()
 	if err != nil {
 		t.Fatal(err)
+	}
+	var serr error
+	if err := raw.Control(func(fd uintptr) {
+		serr = syscall.SetsockoptInet4Addr(int(fd), syscall.IPPROTO_IP, syscall.IP_MULTICAST_IF, [4]byte{127, 0, 0, 1})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if serr != nil {
+		t.Fatal(serr)
 	}
 	if got := search(net.ParseIP(ssdpGroup)); !strings.Contains(got, "USN: uuid:roku:ecp:1\r\n") {
 		t.Errorf("multicast: %q", got)
