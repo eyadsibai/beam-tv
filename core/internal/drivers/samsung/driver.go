@@ -13,7 +13,7 @@
 //
 // Until every driver is in Go, it says what samsungtv said, but for the commands its hints
 // name (cli's voice table holds the "samsungtv: " prefix and its usage lines);
-// tests/contract/test_beam_samsung.py holds it to that. Of what the TV sends, its
+// core/internal/contract/samsung holds it to that. Of what the TV sends, its
 // errors repeat only an event's name in a known shape and an HTTP status code (remote.go's
 // said), and dlna's what DLNA answered; the TV's tokens are taken out of all that's said on
 // stderr or logged (beamlog.NoteSecret).
