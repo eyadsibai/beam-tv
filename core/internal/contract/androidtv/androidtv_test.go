@@ -77,13 +77,20 @@ type home struct {
 // machine long ago, with adb on the PATH (a stand-in that knows of no device yet).
 func newTV(t *testing.T) *home {
 	t.Helper()
+	return newPairedTV(t, atvremote.Options{})
+}
+
+// newPairedTV is newTV with a simulator started with these options.
+func newPairedTV(t *testing.T, opts atvremote.Options) *home {
+	t.Helper()
 	t.Parallel()
 	pems, err := identity()
 	must(t, err)
 	b, _ := pem.Decode(pems[0])
 	cert, err := x509.ParseCertificate(b.Bytes)
 	must(t, err)
-	h := newHome(t, atvremote.Options{Paired: []*x509.Certificate{cert}})
+	opts.Paired = []*x509.Certificate{cert}
+	h := newHome(t, opts)
 	h.File(keys+"/androidtv-cert.pem", string(pems[0]), 0o600)
 	h.File(keys+"/androidtv-key.pem", string(pems[1]), 0o600)
 	return h
