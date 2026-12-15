@@ -67,7 +67,7 @@ func (s *Sim) answer(line string) ([]byte, how) {
 	case "terse": // an event says no result
 		pre = py.Dumps(simkit.Dict("heos", simkit.Dict("command", "event/player_volume_changed", "message", "pid=1&level=5&mute=off")), true) + "\r\n"
 	}
-	out := s.respond(name, parseQSL(u.Query), pad)
+	out := s.respond(name, simkit.ParseQSL(u.Query), pad)
 	if s.mode == "nan" {
 		return []byte(strings.Replace(out, "{", `{"x": NaN, `, 1)), answered
 	}
@@ -164,20 +164,6 @@ func reply(message string, payload any, result, command string) string {
 // quote is '&', '=' and '%' encoded in a message's values, as the spec has them (3.1).
 func quote(value string) string {
 	return strings.NewReplacer("%", "%25", "&", "%26", "=", "%3D").Replace(value)
-}
-
-// parseQSL is dict(urllib.parse.parse_qsl(query)): pairs split at &, + a space, %XX decoded,
-// and a pair with no = or an empty value left out; a name given twice has its last value.
-func parseQSL(query string) map[string]string {
-	q := map[string]string{}
-	for _, pair := range strings.Split(query, "&") {
-		name, value, ok := strings.Cut(pair, "=")
-		if !ok || value == "" {
-			continue
-		}
-		q[py.Unquote(strings.ReplaceAll(name, "+", " "))] = py.Unquote(strings.ReplaceAll(value, "+", " "))
-	}
-	return q
 }
 
 // errNotJSON is /_sim/set's answer to a body JSON doesn't read, or that isn't an object. (The
