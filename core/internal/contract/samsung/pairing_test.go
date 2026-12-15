@@ -80,7 +80,12 @@ func TestSetupChecksSamsungPairing(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			h := newTV(t)
 			h.sim.Set(tc.changes)
-			h.Beam("setup", h.host).WantMatch(tc.code, "(?s).*", "(?s).*"+regexp.QuoteMeta(tc.err)+".*")
+			// The Bash dispatcher also runs setup through the Go beam.
+			before := len(h.coreRuns())
+			h.Home.Beam("setup", h.host).WantMatch(tc.code, "(?s).*", "(?s).*"+regexp.QuoteMeta(tc.err)+".*")
+			if ran := h.coreRuns()[before:]; !slices.Equal(ran, []string{"beam setup " + h.host}) {
+				t.Errorf("beam setup ran beam-core as %q, want one Go setup", ran)
+			}
 			h.wantPrompts(tc.prompts)
 			h.wantTokens(map[string]string{"living.samsung-token": tc.token})
 			if tc.code == 0 {
