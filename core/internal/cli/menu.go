@@ -116,8 +116,8 @@ func menuFile() string {
 
 // menu is beam menu [install|remove|print]: what follows the action is never looked at.
 func (b *beam) menu(args []string) int {
-	action := "install"
-	if len(args) > 0 {
+	action := "install" // also for an empty word, as bash's ${1:-install}
+	if len(args) > 0 && args[0] != "" {
 		action = args[0]
 	}
 	if action == "print" {

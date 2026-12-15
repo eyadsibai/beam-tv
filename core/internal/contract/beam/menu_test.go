@@ -64,7 +64,12 @@ func TestMenu_InstallIntoNothing(t *testing.T) {
 	if got := menu(t, h); got != want {
 		t.Errorf("installed twice, the menu is\n%s\nwant\n%s", got, want)
 	}
-	goDid(t, h, "beam menu", "beam menu install")
+	// An empty word is install too (bash's ${1:-install})
+	h.Beam("menu", "").Want(0, added, "")
+	if got := menu(t, h); got != want {
+		t.Errorf("installed with an empty word, the menu is\n%s\nwant\n%s", got, want)
+	}
+	goDid(t, h, "beam menu", "beam menu install", "beam menu ")
 	// An empty file is as none
 	withMenu(t, h, "")
 	h.Beam("menu").Want(0, added, "")
