@@ -20,7 +20,7 @@ import (
 // tools are this computer's programs that a home's PATH has: they read and write files and
 // text, no more. Anything else a test needs there is a stand-in (Stub, Install).
 var tools = []string{"awk", "bash", "cat", "chmod", "cmp", "column", "comm", "cp", "cut", "date", "dirname", "env",
-	"find", "grep", "head", "jq", "ln", "ls", "mkdir", "mktemp", "mv", "python3", "readlink", "rm", "sed", "seq", "sh",
+	"find", "grep", "head", "jq", "ln", "ls", "mkdir", "mktemp", "mv", "python3", "readlink", "rm", "rmdir", "sed", "seq", "sh",
 	"sleep", "sort", "stat", "tail", "timeout", "touch", "tr", "uname", "uniq", "wc"}
 
 // gone are Beam's tools that beam-core replaced: a test in which anything runs one fails.
