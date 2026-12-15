@@ -52,7 +52,7 @@ func TestWords(t *testing.T) {
 func fixed260(t *testing.T) {
 	t.Helper()
 	if !contract.InGo() {
-		t.Skip("#260: the bash beam reads a comment before the quotes, and runs a scene's lines before it reads the rest")
+		t.Skip("#260 is fixed in Go only: the bash beam reads a comment before the quotes and runs a line before it reads the rest, until its scene runner goes with PR B")
 	}
 }
 
