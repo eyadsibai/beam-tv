@@ -201,10 +201,11 @@ type Sim struct {
 
 // words are what it says instead of doing as it's asked.
 type words struct {
-	nextToken string     // the token the next pairing gets ("": a random one)
-	refusal   *py.Object // what it says instead of letting a client in (nil: as usual)
-	reason    string     // the remote channel's handshake is refused with 403 and this reason
-	fault     string     // DLNA volume requests fail, saying this
+	nextToken          string     // the token the next pairing gets ("": a random one)
+	refusal            *py.Object // what it says instead of letting a client in (nil: as usual)
+	reason             string     // the remote channel's handshake is refused with 403 and this reason
+	fault              string     // DLNA volume requests fail, saying this
+	rejectUnknownToken bool       // refuse an unknown token before accepting a new pairing
 }
 
 // Start starts the TV; it's listening once Start returns.
@@ -356,6 +357,7 @@ func checkPairing(v string) error {
 //     the token it was sent in any of them;
 //   - "refuse": true: the DLNA player refuses every video;
 //   - "forget": true: every client it knew is a new one; "clear": true: what clients did goes.
+//   - "reject_unknown_token": true: reject an unknown token, but permit pairing without one.
 func (s *Sim) Set(changes map[string]any) error {
 	v, err := py.Load([]byte(simkit.JSON(changes)))
 	if err != nil {
@@ -410,6 +412,8 @@ func (s *Sim) set(changes *py.Object) error {
 			apps, err = appList(v)
 		case "next_token":
 			err = simkit.SetText(k, v, &says.nextToken)
+		case "reject_unknown_token":
+			err = simkit.SetBool(k, v, &says.rejectUnknownToken)
 		case "refusal":
 			if says.refusal = py.AsObject(v); says.refusal == nil && v != "" {
 				err = errors.New(`refusal is an object, or ""`)
@@ -667,6 +671,11 @@ func (s *Sim) letIn(ws *simkit.WS, name64, token string) bool {
 
 	s.mu.Lock()
 	known := token != "" && s.tokens[token] || !s.st.IssueToken && s.allowed[name]
+	if !known && token != "" && s.says.rejectUnknownToken {
+		s.mu.Unlock()
+		ws.SendJSON(simkit.Dict("event", "ms.channel.unauthorized", "from", "host"))
+		return false
+	}
 	if !known {
 		s.st.Prompts++ // the TV shows "Allow <name> to connect?"
 		s.mu.Unlock()

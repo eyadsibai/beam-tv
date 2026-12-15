@@ -493,13 +493,24 @@ func (b *beam) pairNew(ctx context.Context, d discover.Device, name string) erro
 			return b.quit("couldn't connect to %s; run beam setup again", d.Name)
 		}
 	case "samsung":
-		token, err := os.Stat(config.SecretFile(name + ".samsung-token"))
-		if !b.answers(ctx, name, io.Discard) || err != nil || token.Size() == 0 {
-			if ctx.Err() != nil {
-				return ctx.Err()
-			}
+		if host := os.Getenv("SAMSUNGTV_HOST"); host != "" && host != d.IP {
+			return b.quit("SAMSUNGTV_HOST points at a different TV; unset it, then run beam setup again")
+		}
+		c := b.openTV(name)
+		if c == nil {
+			return b.quit("couldn't open %s; run beam setup again", d.Name)
+		}
+		s, err := c.drv.Connect(ctx, device.PairNever)
+		switch {
+		case err == nil:
+			s.Close()
+		case ctx.Err() != nil:
+			return ctx.Err()
+		case errors.Is(err, device.ErrNotPaired):
 			fmt.Fprintln(b.stderr, "accept the prompt on the TV to let this machine control it...")
 			return pair()
+		default:
+			return b.quit("couldn't check pairing with %s (%s). Is it on? Turn it on, then run beam setup again", d.Name, err)
 		}
 	case "androidtv":
 		if !b.paired(ctx, name) {

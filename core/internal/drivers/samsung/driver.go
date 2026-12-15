@@ -102,11 +102,17 @@ func (d *Driver) remember(dev *py.Object) {
 	}
 }
 
-// Connect opens a session. It's lazy: nothing reaches the TV until a request needs it,
-// so a TV that's off or not set up says so at its first request, in that request's words.
+// Connect opens a session. PairNever checks the saved token on the remote WebSocket.
+// Other modes are lazy, so a TV that's off says so in the first request's words.
 func (d *Driver) Connect(ctx context.Context, mode device.PairMode) (device.Session, error) {
 	d.tighten()
-	return &session{d: d, mode: mode}, nil
+	s := &session{d: d, mode: mode}
+	if mode == device.PairNever {
+		if _, err := s.open(ctx); err != nil {
+			return nil, err
+		}
+	}
+	return s, nil
 }
 
 // Wake turns the TV on with Wake-on-LAN, unless it says it's on already: a TV in standby

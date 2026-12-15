@@ -59,6 +59,40 @@ func TestPairing_AForgottenTokenAsksAgainAndIsSaved(t *testing.T) {
 	h.wantKeys("KEY_UP")
 }
 
+func TestSetupChecksSamsungPairing(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		changes to
+		code    int
+		prompts int
+		token   string
+		err     string
+	}{
+		{"known token", to{}, 0, 0, "10203040", ""},
+		{"replaced token", to{"forget": true, "reject_unknown_token": true, "next_token": "34567890"},
+			0, 1, "34567890", "accept the prompt on the TV"},
+		{"refused pairing", to{"forget": true, "reject_unknown_token": true, "pairing": "deny"},
+			1, 1, "10203040", "pairing failed"},
+		{"timed out", to{"refusal": to{"event": "ms.channel.timeOut"}},
+			1, 0, "10203040", "couldn't check pairing"},
+		{"closed remote", to{"power": "standby"}, 1, 0, "10203040", "couldn't check pairing"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newTV(t)
+			h.sim.Set(tc.changes)
+			h.Beam("setup", h.host).WantMatch(tc.code, "(?s).*", "(?s).*"+regexp.QuoteMeta(tc.err)+".*")
+			h.wantPrompts(tc.prompts)
+			h.wantTokens(map[string]string{"living.samsung-token": tc.token})
+			if tc.code == 0 {
+				h.Beam("key", "up").Want(0, "", "")
+				h.wantPrompts(tc.prompts)
+			} else {
+				h.wantFile(config, "BEAM_TV=living\nBEAM_TV_living=\"samsung "+h.host+" mac="+mac+"\"\n")
+			}
+		})
+	}
+}
+
 func TestPairing_ARefusedPairingKeepsTheOldToken(t *testing.T) {
 	const why = "{'event': 'ms.channel.unauthorized', 'from': 'host'}"
 	h := newTV(t)
