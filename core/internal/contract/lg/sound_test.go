@@ -6,6 +6,7 @@ package lg
 
 import (
 	"os"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -121,6 +122,30 @@ func TestSound_ASlowMuteIsntAskedTwice(t *testing.T) {
 	h.wantMuted(false)
 }
 
+// asked is how many mutes and unmutes have been asked for this TV: the number in
+// lg-<host>.want ("<n> <pid> <what>"), which each notes before it waits its turn.
+func (h *home) asked() int {
+	b, err := os.ReadFile(h.Path("state/beam/lg-" + h.host + ".want"))
+	if err != nil {
+		return 0
+	}
+	n, _ := strconv.Atoi(strings.Fields(string(b) + " 0")[0])
+	return n
+}
+
+// startAsked starts beam with these arguments, a mute or unmute, and waits until it has
+// asked: so the next one started asks after it, however loaded the machine is.
+func (h *home) startAsked(args ...string) *contract.Process {
+	h.t.Helper()
+	before := h.asked()
+	p := h.start(args...)
+	h.Until("beam "+strings.Join(args, " ")+" to ask", func() bool { return h.asked() > before || p.Ended() })
+	if p.Ended() {
+		h.t.Fatalf("beam %s ended before it asked: %+v", strings.Join(args, " "), p.Wait())
+	}
+	return p
+}
+
 // lock holds lg-<host>.lock, as another mute or unmute for this TV does, until unlock.
 func (h *home) lock() (unlock func()) {
 	h.t.Helper()
@@ -135,7 +160,7 @@ func TestSound_MuteWaitsItsTurn(t *testing.T) {
 	// Another mute or unmute for this TV holds lg-<host>.lock: this one waits for it
 	h := newTV(t)
 	unlock := h.lock()
-	p := h.start("mute")
+	p := h.startAsked("mute")
 	time.Sleep(1500 * time.Millisecond)
 	if p.Ended() {
 		t.Error("beam mute didn't wait for the lock")
@@ -157,8 +182,7 @@ func TestSound_TheLastOneAskedWins(t *testing.T) {
 			unlock := h.lock()
 			var procs []*contract.Process
 			for _, cmd := range cmds {
-				procs = append(procs, h.start(cmd))
-				time.Sleep(300 * time.Millisecond)
+				procs = append(procs, h.startAsked(cmd))
 			}
 			unlock()
 			for _, p := range procs {
@@ -176,10 +200,8 @@ func TestSound_ALaterRequestKilledWhileItWaitsDoesntCount(t *testing.T) {
 	// the mute still happens
 	h := newTV(t)
 	unlock := h.lock()
-	a := h.start("mute")
-	time.Sleep(500 * time.Millisecond)
-	b := h.start("unmute")
-	time.Sleep(time.Second)
+	a := h.startAsked("mute")
+	b := h.startAsked("unmute")
 	b.CtrlC()
 	b.Wait()
 	time.Sleep(300 * time.Millisecond)
