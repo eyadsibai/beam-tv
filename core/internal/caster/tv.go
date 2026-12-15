@@ -58,9 +58,18 @@ type clockWatch struct {
 
 // movesOn is whether the screen's clock has gone on 2 s since the start, asked only of a TV
 // that says it's neither playing nor stopped.
-func (c *clockWatch) movesOn(s screen, l looked) bool {
-	switch l.state {
+// loading: what a TV says may be while it gets ready to play, or while it plays without saying so
+// (an LG's TRANSITIONING, then LG_TRANSITIONING, with a 4K conversion).
+func loading(state string) bool {
+	switch state {
 	case "PLAYING", "STOPPED", "NO_MEDIA_PRESENT", "PAUSED_PLAYBACK", "?":
+		return false
+	}
+	return true
+}
+
+func (c *clockWatch) movesOn(s screen, l looked) bool {
+	if !loading(l.state) {
 		return false
 	}
 	at, known, _ := s.place()

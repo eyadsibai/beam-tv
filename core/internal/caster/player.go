@@ -63,6 +63,8 @@ type queuePlayer struct {
 	graceEnd        time.Time
 	deadline        time.Time
 	clock           clockWatch // while starting
+	stuck           bool       // its TV's clock stands still as it plays, so at is the stream's own (tick)
+	ticked          time.Time  // when at was last moved on, for that
 	saved           time.Time
 	saveFailed      bool
 }
@@ -276,6 +278,7 @@ func (p *queuePlayer) Do(cmd string, args []any, opts *py.Object) error {
 		return p.add(cmd == "play", args, opts)
 	case "pause":
 		if p.state == "playing" {
+			p.tick()
 			p.tv.screen.pause()
 			p.set("paused", "")
 			p.graceEnd = p.now().Add(graceSeek)
@@ -283,6 +286,7 @@ func (p *queuePlayer) Do(cmd string, args []any, opts *py.Object) error {
 	case "resume":
 		switch {
 		case p.state == "paused":
+			p.tick()
 			p.tv.screen.play(30 * time.Second)
 			p.set("playing", "")
 			p.graceEnd = p.now().Add(graceSeek)
@@ -635,7 +639,7 @@ func (p *queuePlayer) send(a *attempt) {
 	}
 	if p.load() {
 		p.set("starting", "Starting on the TV…")
-		p.deadline, p.clock = p.now().Add(startWait), clockWatch{}
+		p.deadline, p.clock, p.stuck = p.now().Add(startWait), clockWatch{}, false
 	}
 }
 
@@ -756,7 +760,7 @@ func (p *queuePlayer) seek(where string) error {
 		if p.load() {
 			p.idles, p.unknowns = 0, 0
 			p.set("starting", "Jumping…")
-			p.deadline, p.clock = p.now().Add(jumpWait), clockWatch{}
+			p.deadline, p.clock, p.stuck = p.now().Add(jumpWait), clockWatch{}, false
 		}
 	case p.state == "starting": // once it plays: before that a TV takes no seek
 		p.at = to
@@ -793,6 +797,9 @@ func (p *queuePlayer) Poll() {
 		return
 	}
 	now := p.now()
+	if p.state != "starting" {
+		p.tick()
+	}
 	l := p.tv.screen.look()
 	if l.state == "?" {
 		if p.unknowns++; p.unknowns > looksLost || l.gone {
@@ -820,7 +827,10 @@ func (p *queuePlayer) Poll() {
 			p.set("paused", "")
 		}
 		at, known, length := p.tv.screen.place()
-		if known {
+		if known && p.stuck && at-p.clock.from >= 2 {
+			p.stuck = false // its clock runs after all
+		}
+		if known && !p.stuck {
 			p.at = p.offset + at
 		}
 		if length > 0 && p.mode != "stream" {
@@ -847,7 +857,16 @@ func (p *queuePlayer) pollStart(l looked, now time.Time, settled bool) {
 	if p.server.Debug {
 		p.clock.note(l, p.log)
 	}
+	fetched := p.fetched()
+	flows := !plays && loading(l.state) && fetched.flowing(now)
 	switch {
+	case flows: // it plays, though its clock stands still: where it is goes by the stream
+		p.set("playing", "")
+		p.seen, p.stuck, p.ticked = true, true, now
+		p.at = p.offset + now.Sub(fetched.First).Seconds()
+		if p.server.Debug {
+			p.log("INFO", "starting: the TV fetches the stream as it plays it, so it plays")
+		}
 	case plays:
 		p.set("playing", "")
 		p.seen = true
@@ -873,9 +892,32 @@ func (p *queuePlayer) pollStart(l looked, now time.Time, settled bool) {
 		p.finished() // a short one, over between two looks: it's what we loaded
 	case now.After(p.deadline) && p.server.Refused() != nil:
 		p.fail(p.server.Refused())
+	case now.After(p.deadline) && fetched.Bytes > 0: // so it isn't the firewall
+		p.fail(errors.New("The TV fetched the start of the video but didn't play it"))
 	case now.After(p.deadline):
 		p.fail(errors.New("The TV didn't start playing. If it never fetched the video, run: beam firewall"))
 	}
+}
+
+// fetched is what the TV has fetched of the conversion it was given (nothing when it was given a
+// file, which it fetches in parts as it likes).
+func (p *queuePlayer) fetched() Fetch {
+	if a := p.attempt; p.mode == "stream" && a != nil && a.sent != nil {
+		return a.sent.Fetched()
+	}
+	return Fetch{}
+}
+
+// tick moves on where a TV whose clock stands still is, by how long it has played since.
+func (p *queuePlayer) tick() {
+	now := p.now()
+	if p.stuck && p.state == "playing" {
+		p.at += max(0, now.Sub(p.ticked).Seconds())
+		if p.length > 0 {
+			p.at = min(p.at, p.length)
+		}
+	}
+	p.ticked = now
 }
 
 // refused is why ffmpeg gave up on a link: some of its media is at an address the relay doesn't

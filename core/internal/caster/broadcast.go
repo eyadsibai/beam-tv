@@ -522,6 +522,7 @@ type member struct {
 	pauses    int  // the broadcast's, when it last looked
 	deadline  time.Time
 	clock     clockWatch // while starting
+	stuck     bool       // its clock stands still as it plays: where it is goes by the time (where)
 	graceEnd  time.Time
 	idles     int
 	unknowns  int
@@ -800,7 +801,7 @@ func (m *member) begin() error {
 
 func (m *member) starting() {
 	m.idles, m.unknowns = 0, 0
-	m.deadline, m.graceEnd, m.clock = m.g.now().Add(startWait), m.g.now().Add(graceLoad), clockWatch{}
+	m.deadline, m.graceEnd, m.clock, m.stuck = m.g.now().Add(startWait), m.g.now().Add(graceLoad), clockWatch{}, false
 	m.set("starting", "Starting on the TV…")
 }
 
@@ -933,7 +934,17 @@ func (m *member) look() {
 		if g.server.Debug {
 			m.clock.note(l, func(level, line string) { g.log(level, "broadcast: "+m.name+": "+line) })
 		}
+		fetched := m.fetched()
 		switch {
+		case !plays && loading(l.state) && fetched.flowing(g.now()): // it plays, as the player's
+			m.stuck = true
+			var offset float64
+			m.do(func() { offset, m.pending, m.owes = m.offset, 0, true })
+			m.moved(offset + g.now().Sub(fetched.First).Seconds())
+			m.set("playing", "")
+			if g.server.Debug {
+				g.log("INFO", "broadcast: "+m.name+": starting: the TV fetches the stream as it plays it, so it plays")
+			}
 		case plays:
 			if m.pending > 0 {
 				for try := 0; try < 3 && !m.tv.screen.seek(m.pending); try++ {
@@ -957,9 +968,16 @@ func (m *member) look() {
 				m.fail(why, "refused")
 				return
 			}
+			if fetched.Bytes > 0 { // so it isn't the firewall
+				m.fail(errors.New("The TV fetched the start of the video but didn't play it"), "didn't start")
+				return
+			}
 			m.fail(errors.New("The TV didn't start playing. If it never fetched the video, run: beam firewall"), "didn't start")
 		}
 		return
+	}
+	if m.stuck { // where it is goes by the time it has played (where), whatever it says
+		m.do(func() { m.at, m.seen = m.where(), g.now() })
 	}
 	switch l.state {
 	case "PLAYING", "PAUSED_PLAYBACK", "TRANSITIONING":
@@ -968,13 +986,16 @@ func (m *member) look() {
 			return
 		}
 		at, known, length := m.tv.screen.place()
+		if known && m.stuck && at-m.clock.from >= 2 {
+			m.stuck = false // its clock runs after all
+		}
 		m.do(func() {
 			if l.state == "PLAYING" { // or from its own remote
 				m.state = "playing"
 			} else if l.state == "PAUSED_PLAYBACK" {
 				m.state = "paused"
 			}
-			if known {
+			if known && !m.stuck {
 				m.at, m.seen = m.offset+at, g.now()
 			}
 			if length > 0 && m.mode != "stream" {
@@ -989,6 +1010,20 @@ func (m *member) look() {
 			m.over(l)
 		}
 	}
+}
+
+// fetched is what the TV has fetched of its conversion, as for the queue's player.
+func (m *member) fetched() Fetch {
+	m.g.mu.Lock()
+	sent := m.g.formats[m.cast()].sent
+	m.g.mu.Unlock()
+	if m.own != nil {
+		sent = m.own
+	}
+	if m.mode == "stream" && sent != nil {
+		return sent.Fetched(m.ips...)
+	}
+	return Fetch{}
 }
 
 // refused is why ffmpeg gave up on the link, as for the queue's player.

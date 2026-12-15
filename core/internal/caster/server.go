@@ -41,8 +41,9 @@ type Server struct {
 	Log   func(level, line string)
 	Debug bool // log what the TVs ask for (CAST_DEBUG=1), to see why one won't play something
 
-	headerTime time.Duration // a TV has to send its request's headers in; 10 s when it's 0
-	quietTime  time.Duration // a conversion may say nothing once its TV may have hung up; 30 s when it's 0
+	headerTime time.Duration    // a TV has to send its request's headers in; 10 s when it's 0
+	quietTime  time.Duration    // a conversion may say nothing once its TV may have hung up; 30 s when it's 0
+	now        func() time.Time // the clock what a TV fetched is timed by (the tests'); time.Now when nil
 
 	mu     sync.Mutex
 	doors  map[string]*door // by the address they listen on
@@ -238,6 +239,74 @@ type Sent struct {
 	end    context.CancelFunc
 	done   atomic.Bool
 	failed atomic.Bool
+
+	mu      sync.Mutex
+	fetches map[string]*Fetch // of a conversion, by the address of the TV that fetched it
+}
+
+// Fetch is how a TV fetched a conversion: how much it has taken, and when.
+type Fetch struct {
+	Bytes       int64
+	First, Last time.Time // when it took its first and (so far) last part
+}
+
+// Fetched is what these addresses fetched of a conversion (any, when none is given), together.
+func (v *Sent) Fetched(ips ...string) (f Fetch) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	for ip, one := range v.fetches {
+		if len(ips) > 0 && !slices.Contains(ips, ip) {
+			continue
+		}
+		if f.Bytes == 0 || one.First.Before(f.First) {
+			f.First = one.First
+		}
+		if one.Last.After(f.Last) {
+			f.Last = one.Last
+		}
+		f.Bytes += one.Bytes
+	}
+	return f
+}
+
+// took notes that the TV at this address has taken n more bytes of it.
+func (v *Sent) took(from string, n int) {
+	if n <= 0 {
+		return
+	}
+	now := v.server.clock()
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if v.fetches == nil {
+		v.fetches = map[string]*Fetch{}
+	}
+	f := v.fetches[from]
+	if f == nil {
+		f = &Fetch{First: now}
+		v.fetches[from] = f
+	}
+	f.Bytes, f.Last = f.Bytes+int64(n), now
+}
+
+// flowing: a TV that has taken the conversion for a while, and still takes more, plays it, as a
+// TV only takes what it has room for. (One that fills its buffer and plays nothing stops taking
+// any.) For a TV that never says that it plays (an LG, given a 4K one).
+func (f Fetch) flowing(now time.Time) bool {
+	return f.Bytes > 0 && now.Sub(f.First) >= flowFor && now.Sub(f.Last) <= flowGap
+}
+
+// How long a TV takes a conversion for before that says it plays it, and the longest it may take
+// nothing in between
+const (
+	flowFor = 15 * time.Second
+	flowGap = 3 * time.Second
+)
+
+func (s *Server) clock() time.Time {
+	if s.now != nil {
+		return s.now()
+	}
+	return time.Now()
 }
 
 // Send makes something fetchable, at an address of its own.
@@ -617,7 +686,7 @@ func (v *Sent) serveStream(w http.ResponseWriter, r *http.Request, from string, 
 		defer context.AfterFunc(closed, end)()
 	}
 	log := v.server.log
-	to := &watched{ResponseWriter: w}
+	to := &watched{ResponseWriter: w, took: func(n int) { v.took(from, n) }}
 	// Once the TV has shut its side it may have hung up, which shows only when something is sent
 	// to it. ffmpeg may have nothing to send for as long as it likes (a server that doesn't
 	// answer), so then it has some time to say something
@@ -673,6 +742,7 @@ func (v *Sent) serveStream(w http.ResponseWriter, r *http.Request, from string, 
 type watched struct {
 	http.ResponseWriter
 	last atomic.Int64 // or sending
+	took func(n int)  // for each part the TV has taken
 }
 
 // sending is while the TV takes what it's sent, which can be long when it's paused. One that has
@@ -685,6 +755,9 @@ func (w *watched) Write(p []byte) (int, error) {
 	n, err := w.ResponseWriter.Write(p)
 	if err == nil {
 		err = http.NewResponseController(w.ResponseWriter).Flush()
+	}
+	if err == nil && w.took != nil {
+		w.took(n)
 	}
 	return n, err
 }

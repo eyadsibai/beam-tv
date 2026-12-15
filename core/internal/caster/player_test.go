@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -29,6 +30,7 @@ type table struct {
 	dir    string
 	posted chan func()
 	clock  time.Time
+	shown  atomic.Int64      // the clock, for the server's goroutines
 	tvs    map[string]*stage // by address
 	model  string
 	runs   []string // of beam
@@ -98,6 +100,7 @@ func newTable(t *testing.T) *table {
 	for _, host := range []string{"192.0.2.1", "192.0.2.2", "192.0.2.3"} {
 		k.tvs[host] = &stage{t: k, closed: make(chan bool, 9)}
 	}
+	k.shown.Store(k.clock.UnixNano())
 	k.begin()
 	return k
 }
@@ -115,7 +118,7 @@ func (k *table) begin() {
 		post: func(_ string, do func()) { k.posted <- do }, positions: positions,
 		log:    func(_, line string) { k.lines = append(k.lines, line) },
 		crash:  func(what string, why any, stack []byte) { k.t.Errorf("%s crashed: %v\n%s", what, why, stack) },
-		server: &Server{Port: freePort(k.t)},
+		server: &Server{Port: freePort(k.t), now: func() time.Time { return time.Unix(0, k.shown.Load()) }},
 		finder: &finder{
 			dlna: func(_ context.Context, host string, _ int) (screen, error) { return open(host) },
 			cast: func(_ context.Context, host string) (screen, string, error) {
@@ -132,7 +135,7 @@ func (k *table) begin() {
 		},
 		prep:      &preparer{positions: positions, runtime: k.dir, encoders: &Encoders{}, kind: func(string) string { return "androidtv" }, visit: nowhere, resolve: ResolveLink},
 		queueFile: filepath.Join(k.dir, "queue.json"), now: func() time.Time { return k.clock },
-		nap: func(d time.Duration) { k.clock = k.clock.Add(d) },
+		nap: func(d time.Duration) { k.clock = k.clock.Add(d); k.shown.Store(k.clock.UnixNano()) },
 	})
 	k.pace = pace{look: 2 * time.Millisecond, command: 2 * time.Second, models: time.Second}
 	k.t.Cleanup(k.queuePlayer.End)
@@ -176,7 +179,11 @@ func (k *table) settle() {
 }
 
 // after has time go by, and then one look at the TV.
-func (k *table) after(d time.Duration) { k.clock = k.clock.Add(d); k.Poll() }
+func (k *table) after(d time.Duration) {
+	k.clock = k.clock.Add(d)
+	k.shown.Store(k.clock.UnixNano())
+	k.Poll()
+}
 
 // plays starts these on a TV, and has the first playing there.
 func (k *table) plays(opts *py.Object, films ...string) *stage {

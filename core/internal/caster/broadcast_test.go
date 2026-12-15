@@ -151,6 +151,7 @@ func newWall(t *testing.T, tvs ...string) (*wall, *py.Object) {
 		return ok
 	}
 	w.queuePlayer.now = func() (at time.Time) { w.put(func() { at = w.at }); return at }
+	w.server.now = w.queuePlayer.now
 	w.queuePlayer.log = func(_, line string) { w.put(func() { w.log = append(w.log, line) }) }
 	// What's posted is done by whoever waits for something: the test
 	posts := make(chan func(), 100000)
