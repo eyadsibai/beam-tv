@@ -14,8 +14,14 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 )
 
+// The help's one paragraph of Go's own, since the switch (C5): which commands start no service.
+const (
+	helpNow = "owns the TV. A command starts it when there's something\nfor it to do (`status`, `stop`, `quit`, `videos` and `thumbs` start none), and one that starts\nplaying moves it"
+	helpWas = "owns the TV; any command starts it, and one that\nstarts playing moves it"
+)
+
 // TestWordsAsThePythonCast: what cast says by itself, with no service to ask, is the Python one's
-// to the letter.
+// to the letter, but for that paragraph of the help.
 func TestWordsAsThePythonCast(t *testing.T) {
 	t.Parallel()
 	h := newHome(t)
@@ -45,6 +51,12 @@ func TestWordsAsThePythonCast(t *testing.T) {
 		goCmd.Stdin, pyCmd.Stdin = strings.NewReader(stdin), strings.NewReader(stdin)
 		goCmd.Dir, pyCmd.Dir = h.dir, h.dir
 		got, want := h.says(goCmd), h.says(pyCmd)
+		if len(args) == 0 || args[0] == "-h" || args[0] == "--help" || args[0] == "help" {
+			if !strings.Contains(got, helpNow) {
+				t.Errorf("cast %q: the help doesn't say which commands start no service:\n%s", args, got)
+			}
+			got = strings.Replace(got, helpNow, helpWas, 1)
+		}
 		if got != want {
 			t.Errorf("cast %q %q %q\nGo:     %s\nPython: %s", args, env, stdin, got, want)
 		}
