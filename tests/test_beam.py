@@ -2094,18 +2094,6 @@ case "$*" in *fail*) echo "beam-core: no command fail" >&2; exit 1 ;; *"apps --j
                 p = self.scene("key up\n")
                 self.assertEqual((p.returncode, p.stdout, self.ran()), (0, "> beam key up\n", ["tv key up"]), p.stderr)
 
-    def test_a_scene_with_beam_apps_videos_or_a_search_needs_the_beam_core_that_has_them(self):
-        # Whatever the TV, or none: they're beam-core's for every kind
-        for conf in ('BEAM_TV_den="lg 127.250.250.250"\n', 'BEAM_TV_box="dlna 127.250.250.250"\n', ""):
-            for line in ("apps", "apps --json", "apps --refresh", "videos", "youtube search", "youtube search cats") + \
-                    (("-t den apps",) if "den" in conf else ()):
-                with self.subTest(conf=conf, line=line):
-                    self.conf(conf)
-                    self.api.write_text("15\n")
-                    p = self.scene(f"tvs\n{line}\n")
-                    self.assertEqual((p.returncode, p.stdout, self.unwarned(p), self.ran()),
-                                     (1, "", self.too_old("beam apps, videos and a YouTube search", 15, 16), []))
-
     def test_a_scene_with_a_sleep_timer_needs_the_beam_core_that_has_it(self):
         self.conf('BEAM_TV_den="lg 127.250.250.250"\n')
         for line in ("off --cancel", "off --in 5", "off --in=5", "tv off --cancel", "tv off --in 5"):

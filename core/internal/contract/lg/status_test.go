@@ -66,6 +66,20 @@ func TestStatus_JSON(t *testing.T) {
 	h.Beam("status", "--json").Want(0, h.statusJSON(), "")
 }
 
+// The app on screen by name, the same in every remote; for a webOS screen that isn't an app,
+// the key the bar translates (core/internal/contract/apps has the rest, through a DLNA TV)
+func TestStatus_JSONNamesTheAppOnScreen(t *testing.T) {
+	h := newTV(t)
+	for _, c := range [][3]string{{"youtube.leanback.v4", "YouTube", ""}, {"netflix", "Netflix", ""}, {"cdp-30", "Plex", ""},
+		{"com.webos.app.home", "Home", "home"}, {"com.webos.app.hdmi2", "HDMI 2", ""},
+		{"com.webos.app.mediadiscovery", "Media player", "mediaPlayer"}} {
+		h.sim.Set(to{"app": c[0]})
+		os.Remove(h.Path("core-runs")) // the bash beam's beam-core --app-name <id>: the seal takes some IDs for names
+		h.Beam("status", "--json").Want(0, h.statusJSON(`"app": "`+liveTV+`"`, `"app": "`+c[0]+`"`,
+			`"app_name": "Live TV"`, `"app_name": "`+c[1]+`"`, `"app_builtin": "liveTv"`, `"app_builtin": "`+c[2]+`"`), "")
+	}
+}
+
 func TestStatus_JSONInStandbyIsntOn(t *testing.T) {
 	h := newTV(t)
 	h.sim.Set(to{"power": "Active Standby", "muted": true})

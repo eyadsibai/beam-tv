@@ -86,20 +86,6 @@ class StatusOfAHouse(LGTestCase):
             "scenes": [{"name": "movie", "description": "Lights down\\, sound up"}, {"name": "plain", "description": ""}],
             "sonos": speaker})
 
-    def test_the_app_on_screen_by_name(self):
-        # The same name in every remote; for a webOS screen that isn't an app, the key the bar
-        # translates. (core/internal/contract/apps has the rest, through a DLNA TV's status.)
-        self.home.stub("tv-screen", "exit 1")
-        for app, name, builtin in (("youtube.leanback.v4", "YouTube", ""), ("netflix", "Netflix", ""),
-                                   ("cdp-30", "Plex", ""), ("com.webos.app.home", "Home", "home"),
-                                   ("com.webos.app.hdmi2", "HDMI 2", ""),
-                                   ("com.webos.app.mediadiscovery", "Media player", "mediaPlayer")):
-            with self.subTest(app=app):
-                self.tv.set(app=app)
-                tv = json.loads(self.ok("status", "--json", out=re.compile(r"\A\{\n")).stdout)["tv"]
-                self.assertEqual((tv["app"], tv["app_name"], tv["app_builtin"]), (app, name, builtin))
-
-
 class Sleep(LGTestCase):
     """beam tv off --in and --cancel. systemd-run and systemctl are stubs: what the timer runs
     is run by the test."""
@@ -447,11 +433,6 @@ class Apps(LGTestCase):
         got = self.apps("apps")
         self.assertEqual((got["tv"], got["kind"]), ("", ""))
         self.assertEqual({a["reason"] for a in got["apps"]}, {"no TV set up (beam setup)"})
-
-    def test_a_google_cast_device(self):
-        # The bash beam called it an unknown kind of TV; part A5 put that right
-        self.assertEqual([a["reason"] for a in self.apps("-t", "kitchen", "apps")["apps"]],
-                         ["a Google Cast device can't open apps"] * 3)
 
     def test_the_favourites_by_default(self):
         self.config(OTHERS)

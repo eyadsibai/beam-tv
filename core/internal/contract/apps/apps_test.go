@@ -199,7 +199,8 @@ func TestApps_KindsThatCantOpenApps(t *testing.T) {
 	t.Parallel()
 	h := contract.New(t)
 	h.Config(append([]string{`BEAM_APPS="Netflix, nosuchapp"`}, others...)...)
-	for tv, reason := range map[string]string{"box": "this TV is for casting only", "desk": "HDMI-CEC can't open apps"} {
+	for tv, reason := range map[string]string{"box": "this TV is for casting only", "desk": "HDMI-CEC can't open apps",
+		"kitchen": "a Google Cast device can't open apps"} {
 		got := favourites(t, h, "-t", tv, "apps")
 		if got.TV != tv || !got.Checked {
 			t.Errorf("%s: tv %q, checked %v", tv, got.TV, got.Checked)
