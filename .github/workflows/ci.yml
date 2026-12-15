@@ -468,6 +468,11 @@ jobs:
       - name: Bash 4+ and jq
         run: brew install bash jq
 
+      # beam-core beside cast, dlna and beam, as on Linux: cast is beam-core's
+      - name: Build beam-core, as the releases are
+        working-directory: core
+        run: CGO_ENABLED=0 go build -trimpath -o ../.local/bin/beam-core ./cmd/beam-core
+
       - name: Unit tests
         run: python3 -B .github/test-shards.py run unit-macos job:${{ strategy.job-index }}/${{ strategy.job-total }} -v
 
@@ -512,6 +517,12 @@ jobs:
           for impl in go python; do
             BEAM_CONTRACT_STRICT=1 BEAM_IMPL=$impl go test -v ./internal/contract/...
           done
+
+      # The caster's own: its doors' look at every address is macOS's only
+      - name: The caster's Go tests
+        if: strategy.job-index == 1
+        working-directory: core
+        run: go test -race ./internal/caster/
 
       - name: macOS app's Shell against real commands
         if: strategy.job-index == 1
