@@ -498,6 +498,14 @@ class Screen(DoctorCase):
             self.assertEqual((c["status"], c["fix"]), (FAIL, f"check permissions on {token}"))
             self.assertIn(str(token), c["detail"])
             token.rmdir()
+            if os.geteuid() != 0:
+                self.home.keys.chmod(0)
+                try:
+                    c = self.doctor()[("screen", title)]
+                    self.assertEqual((c["status"], c["fix"]), (FAIL, f"check permissions on {token}"))
+                    self.assertIn(str(token), c["detail"])
+                finally:
+                    self.home.keys.chmod(0o700)
             self.assertEqual(lg.asked, [])
 
 

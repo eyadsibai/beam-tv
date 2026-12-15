@@ -506,6 +506,20 @@ func TestDevMode(t *testing.T) {
 			t.Errorf("%q: %+v", c.said, got)
 		}
 	}
+	if os.Getuid() != 0 {
+		keysDir := config.KeysDir()
+		if err := os.Chmod(keysDir, 0); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { os.Chmod(keysDir, 0o700) })
+		l.DevMode = func(context.Context, *config.Dict) (string, bool) {
+			return "lgtv: [Errno 13] Permission denied: '" + tokenFile + "'\n", false
+		}
+		got := l.check("screen", title)
+		if got.Status != Fail || got.Fix != "check permissions on "+tokenFile {
+			t.Errorf("unsearchable keys folder: %+v", got)
+		}
+	}
 }
 
 func TestUnitsThatRunACommandThatsGone(t *testing.T) {
