@@ -460,6 +460,19 @@ func TestInstallAndStub(t *testing.T) {
 	h.Script("stand-in; say a b").Wait().Want(3, "the stand-in\na b\n", "no\n")
 }
 
+// A stand-in ends at once, even in a test binary built with -race, whose runs would each
+// wait a second as they end (GORACE's atexit_sleep_ms): ten adb calls, ten seconds.
+func TestInstall_StandInsEndAtOnce(t *testing.T) {
+	t.Parallel()
+	h := New(t)
+	h.Install("stand-in")
+	start := time.Now()
+	h.Script("for i in 1 2 3 4 5; do stand-in; done").Wait().Want(0, strings.Repeat("the stand-in\n", 5), "")
+	if took := time.Since(start); took > 2500*time.Millisecond {
+		t.Errorf("five runs of a stand-in took %v", took)
+	}
+}
+
 // A check that should fail the test does.
 func TestWhatFails(t *testing.T) {
 	t.Parallel()
