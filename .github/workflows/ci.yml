@@ -27,8 +27,8 @@ env:
 
 jobs:
   # What this run needs (.github/ci-plan.sh): all of it for a pull request, but only the checks
-  # job when it just changes documentation, and no macOS jobs while it's a draft (its `macos` is
-  # skipped); Linux's jobs for a push to main; all of it nightly.
+  # job when it just changes documentation, and no macOS jobs while it's a draft (its `macos` passes
+  # under another name); Linux's jobs for a push to main; all of it nightly.
   # GitHub takes a required check that was skipped as passed, so a job is skipped only when the
   # plan says so in so many words: if this job fails, the others run, and `test` fails.
   plan:
@@ -547,15 +547,13 @@ jobs:
 
   macos:
     needs: [plan, macos-unit, macos-contract-go]
-    # Skipped for a draft, which shows no red for the Macs it doesn't run yet: GitHub won't merge a
-    # draft, and marking it ready starts a new run, whose macos is the one that counts. Only the plan
-    # saying draft skips it; a plan that failed says nothing, so this runs, and fails.
-    # A draft's goes by another name: a skipped required check counts as passed, and after the draft
-    # is marked ready, the new run's macos only appears once its Macs are done (half an hour). With
-    # no macos of the draft's, the required one waits for it. (From the event, not the plan: GitHub
-    # leaves a skipped job's name unworked when it reads needs.)
+    # A draft runs no Macs, and its macos goes by another name, so it isn't the required check: it
+    # passes, showing no red for what only runs once it's ready. GitHub won't merge a draft, and
+    # marking it ready starts a new run, whose macos is the one that counts; the required check
+    # waits for that (a skipped one would count as passed, and the new run's macos only appears once
+    # its Macs are done). The name comes from the event, as it must be known before the job runs.
     name: ${{ github.event.pull_request.draft && 'macos (runs once this is ready for review)' || 'macos' }}
-    if: ${{ always() && needs.plan.outputs.draft != 'true' }}
+    if: always()
     runs-on: ubuntu-latest
     steps:
       - name: All of macOS's test jobs passed
@@ -563,13 +561,19 @@ jobs:
           PLAN: ${{ needs.plan.result }}
           PLANNED: ${{ needs.plan.outputs.mac }}
           DRAFT: ${{ needs.plan.outputs.draft }}
+          EVENT_DRAFT: ${{ github.event.pull_request.draft }}
           RESULTS: ${{ needs.macos-unit.result }} ${{ needs.macos-contract-go.result }}
         run: |
           echo "plan: $PLAN; macos-unit, macos-contract-go: $RESULTS (planned: $PLANNED)"
           [ "$PLAN" = success ] || exit 1
           # Skipped, macos-app and homebrew count as passed: this job is what keeps a pull request
-          # from being merged until its Macs have run. A draft's is skipped (above), never passed.
-          [ "$DRAFT" = false ] || exit 1
+          # from being merged until its Macs have run. A draft's passes, under its other name only.
+          case $DRAFT in
+            true) [ "$EVENT_DRAFT" = true ] || exit 1
+                  echo "the macOS jobs run when this is ready for review"; exit 0 ;;
+            false) ;;
+            *) exit 1 ;;
+          esac
           case $PLANNED in true) want=success ;; false) want=skipped ;; *) exit 1 ;; esac
           for r in $RESULTS; do [ "$r" = "$want" ] || exit 1; done
 
