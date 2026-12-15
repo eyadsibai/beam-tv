@@ -1,8 +1,6 @@
-import http.client
 import json
 import re
 import stat
-import http.server
 import importlib.util
 import os
 import pathlib
@@ -10,7 +8,6 @@ import shutil
 import sys
 import subprocess
 import tempfile
-import threading
 import time
 import unittest
 from unittest import mock
@@ -34,28 +31,7 @@ STUB_CORE = str(pathlib.Path(__file__).resolve().parent / "stubs" / "beam-core")
 
 
 class TvCommonTests(unittest.TestCase):
-    def test_parse_youtube_id(self):
-        self.assertEqual(tvcommon.parse_youtube_id("dQw4w9WgXcQ"), "dQw4w9WgXcQ")
-        self.assertEqual(tvcommon.parse_youtube_id("https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=42s"), "dQw4w9WgXcQ")
-        self.assertEqual(tvcommon.parse_youtube_id("https://youtu.be/dQw4w9WgXcQ"), "dQw4w9WgXcQ")
-        self.assertEqual(tvcommon.parse_youtube_id("https://www.youtube.com/shorts/dQw4w9WgXcQ"), "dQw4w9WgXcQ")
-        with self.assertRaises(ValueError):
-            tvcommon.parse_youtube_id("https://example.com/video")
-        self.assertEqual(tvcommon.parse_youtube_id("https://music.youtube.com/watch?v=dQw4w9WgXcQ&list=RDx"),
-                         "dQw4w9WgXcQ")
-        self.assertEqual(tvcommon.parse_youtube_id("https://m.youtube.com/live/dQw4w9WgXcQ?si=x"), "dQw4w9WgXcQ")
 
-    def test_a_youtube_link_with_no_video_says_what_it_is(self):
-        # Never quoting the link: it may carry a token
-        for link, says in (("https://www.youtube.com/playlist?list=PLs3cret", "a playlist with no video picked"),
-                           ("https://youtube.com/@s3cret", "a channel, not a video"),
-                           ("https://www.youtube.com/channel/UCs3cret", "a channel, not a video"),
-                           ("https://www.youtube.com/feed/s3cret", "isn't a video"),
-                           ("https://example.com/s3cret", "can't find a YouTube video id")):
-            with self.subTest(link=link), self.assertRaises(ValueError) as e:
-                tvcommon.parse_youtube_id(link)
-            self.assertIn(says, str(e.exception))
-            self.assertNotIn("s3cret", str(e.exception))
 
     def test_json_roundtrip(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -64,77 +40,6 @@ class TvCommonTests(unittest.TestCase):
             tvcommon.write_json(p, {"host": "192.0.2.10"}, indent=2)
             self.assertEqual(tvcommon.read_json(p), {"host": "192.0.2.10"})
             self.assertTrue(p.read_text().endswith("\n"))
-
-    def test_didl_truncates_utf8_on_char_boundary(self):
-        arabic = "حلقة طويلة جداً " * 10
-        xml = tvcommon.didl_video_metadata(
-            arabic,
-            "http://192.0.2.2:8765/file/tok/v.mp4",
-            "video/mp4",
-            subs_url="http://192.0.2.2:8765/subs/tok/subtitles.srt",
-        )
-        self.assertIn("CaptionInfoEx", xml)
-        self.assertIn("…", xml)
-        # Ensure UTF-8 encoding didn't split a multi-byte codepoint
-        xml.encode("utf-8")
-
-    def test_parse_byte_range(self):
-        self.assertEqual(tvcommon.parse_byte_range(None, 100), ("full", 0, 99))
-        self.assertEqual(tvcommon.parse_byte_range("bytes=10-19", 100), ("partial", 10, 19))
-        self.assertEqual(tvcommon.parse_byte_range("bytes=90-", 100), ("partial", 90, 99))
-        self.assertEqual(tvcommon.parse_byte_range("bytes=-15", 100), ("partial", 85, 99))
-        self.assertEqual(tvcommon.parse_byte_range("bytes=100-120", 100), ("invalid", 0, -1))
-        self.assertEqual(tvcommon.parse_byte_range("bytes=50-20", 100), ("invalid", 0, -1))
-        self.assertEqual(tvcommon.parse_byte_range("bytes=0-10", 0), ("invalid", 0, -1))
-
-
-class RangeHttpTests(unittest.TestCase):
-    def test_serves_ranges_subs_and_416(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            vid = os.path.join(tmp, "clip.mp4")
-            srt = os.path.join(tmp, "clip.srt")
-            payload = b"0123456789abcdef"
-            with open(vid, "wb") as f:
-                f.write(payload)
-            with open(srt, "wb") as f:
-                f.write(b"1\n00:00:01,000 --> 00:00:02,000\nHello\n")
-
-            class Handler(http.server.BaseHTTPRequestHandler):
-                def do_GET(self):
-                    tvcommon.serve_range_file(self, vid, "video/mp4", subs_url="http://127.0.0.1/subtitles.srt")
-
-                def do_HEAD(self):
-                    tvcommon.serve_bytes(self, pathlib.Path(srt).read_bytes(), "text/srt", body=False)
-
-                def log_message(self, *a):
-                    pass
-            srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-            port = srv.server_address[1]
-            t = threading.Thread(target=srv.serve_forever, daemon=True)
-            t.start()
-            try:
-                conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
-                conn.request("GET", "/clip.mp4", headers={"Range": "bytes=4-9"})
-                r = conn.getresponse()
-                self.assertEqual(r.status, 206)
-                self.assertEqual(r.getheader("Content-Range"), "bytes 4-9/16")
-                self.assertEqual(r.getheader("CaptionInfo.sec"), "http://127.0.0.1/subtitles.srt")
-                self.assertEqual(r.read(), b"456789")
-
-                conn.request("GET", "/clip.mp4", headers={"Range": "bytes=50-60"})
-                r = conn.getresponse()
-                self.assertEqual(r.status, 416)
-                r.read()
-
-                conn.request("HEAD", "/subtitles.srt")
-                r = conn.getresponse()
-                self.assertEqual(r.status, 200)
-                self.assertEqual(r.getheader("Content-Type"), "text/srt")
-                self.assertEqual(r.read(), b"")
-                conn.close()
-            finally:
-                srv.shutdown()
-                srv.server_close()
 
 
 class RuntimeDirTests(unittest.TestCase):

@@ -1,28 +1,24 @@
 """One set of rules for a pasted link, checked in every copy of it.
 
-tvcommon (the Python tools and beam web's server), the Go LG driver, the bar plugin
-(Service.qml), beam web's page (web.html) and the Mac app (Shell.swift) each decide what a
-pasted link is: a YouTube video, a YouTube link with no video in it (and why), or any other
-link. tests/link_cases.json says what each should make of the same links; this runs the
-Python, the JavaScript copies and the Go one on it. The Mac app's copy runs it in
+beam-core (core/internal/shared/youtube), the bar plugin (Service.qml), beam web's page
+(web.html) and the Mac app (Shell.swift) each decide what a pasted link is: a YouTube video, a
+YouTube link with no video in it (and why), or any other link. tests/link_cases.json says what
+each should make of the same links; this runs the JavaScript copies and the Go one on it. The Mac app's copy runs it in
 macos/test-shell.sh (macOS only)."""
 import json
 import os
 import pathlib
 import shutil
 import subprocess
-import sys
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / ".local" / "share" / "beam"))
-import tvcommon  # noqa: E402
 os.environ["BEAM_NO_DISCOVERY"] = "1"  # nothing here, or run from here, looks for devices on the LAN
 
 CASES = json.loads((ROOT / "tests" / "link_cases.json").read_text(encoding="utf-8"))
 SERVICE = ROOT / ".config" / "omarchy" / "plugins" / "eyad.beam" / "Service.qml"
 WEB = ROOT / "core" / "internal" / "web" / "web.html"
-BEGIN, END = "// ---- pasted links: tvcommon", "// ---- pasted links: end ----"
+BEGIN, END = "// ---- pasted links: core/internal/shared/youtube", "// ---- pasted links: end ----"
 
 
 def block(path):
@@ -37,39 +33,6 @@ def block(path):
 def want(case):
     """What every copy must say about a link: its kind, and the id or the reason."""
     return {"kind": case["kind"], "id": case["id"], "reason": case["reason"]}
-
-
-class PythonRules(unittest.TestCase):
-    def test_cases(self):
-        for case in CASES:
-            link = case["link"]
-            with self.subTest(link=link):
-                kind = tvcommon.link_kind(link)
-                self.assertEqual(kind, case["kind"])
-                if kind == "youtube":
-                    self.assertEqual(tvcommon.parse_youtube_id(link.strip()), case["id"])
-                    self.assertEqual(tvcommon.youtube_start(link), case["start"])
-                if kind == "youtubeNoVideo":
-                    self.assertEqual(tvcommon.youtube_no_video_reason(link.strip()), case["reason"])
-                    with self.assertRaises(ValueError) as e:
-                        tvcommon.parse_youtube_id(link.strip())
-                    self.assertEqual(str(e.exception), tvcommon.YT_NO_VIDEO[case["reason"]])
-
-    def test_the_no_video_message_never_quotes_the_link(self):
-        for reason, message in tvcommon.YT_NO_VIDEO.items():
-            with self.subTest(reason):
-                self.assertNotIn("http", message)
-
-    def test_a_start_past_a_day_or_too_big_for_a_number_is_none(self):
-        for t in ("86401", "25h", "99999999999999999999h", "9223372036854775807"):
-            with self.subTest(t=t):
-                self.assertEqual(tvcommon.youtube_start(f"https://youtu.be/dQw4w9WgXcQ?t={t}"), 0)
-        self.assertEqual(tvcommon.youtube_start("https://youtu.be/dQw4w9WgXcQ?t=24h"), 86400)
-
-    def test_a_bare_id_still_plays(self):
-        self.assertEqual(tvcommon.parse_youtube_id("dQw4w9WgXcQ"), "dQw4w9WgXcQ")
-        with self.assertRaises(ValueError):
-            tvcommon.parse_youtube_id("dQw4w9WgXcé")
 
 
 @unittest.skipUnless(shutil.which("node"), "needs node")

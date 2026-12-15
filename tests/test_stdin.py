@@ -122,32 +122,16 @@ class StdinReadingTests(unittest.TestCase):
                 tvcommon.stdin_line(stream=io.BytesIO(data))
             self.assertIn("16 KB", str(e.exception))
 
-    def test_lines_and_their_limits(self):
-        self.assertEqual(tvcommon.stdin_lines(stream=io.BytesIO(b"a\n\n  b \r\nc\n \n")), ["a", "  b ", "c"])
-        # Only LF ends a line: a path may hold U+2028 (which splitlines() would cut at) or a form feed
-        odd = "part\u2028one \x0c.mkv"
-        self.assertEqual(tvcommon.stdin_lines(stream=io.BytesIO(f"{odd}\r\n/b.mkv".encode())), [odd, "/b.mkv"])
-        with self.assertRaises(tvcommon.StdinError):
-            tvcommon.stdin_lines(stream=io.BytesIO(b"a\n" * (tvcommon.STDIN_MAX // 2 + 1)))
-        with self.assertRaises(tvcommon.StdinError):
-            tvcommon.stdin_lines(stream=io.BytesIO(b"x" * (tvcommon.STDIN_LINE_MAX + 1)))
-        self.assertEqual(len(tvcommon.stdin_lines(stream=io.BytesIO(b"x\n" * 1000))), 1000)
-
     def test_nothing_or_not_text_is_refused_without_quoting_it(self):
         for data in (b"", b"\n\n", b"  \n"):
             with self.subTest(data=data), self.assertRaises(tvcommon.StdinError):
                 tvcommon.stdin_line(stream=io.BytesIO(data))
-            with self.subTest(data=data), self.assertRaises(tvcommon.StdinError):
-                tvcommon.stdin_lines(stream=io.BytesIO(data))
         with self.assertRaises(tvcommon.StdinError) as e:
             tvcommon.stdin_line(stream=io.BytesIO(SECRET.encode() + b"\xff\n"))
         self.assertNotIn(SECRET, str(e.exception))
 
     def test_errors_never_quote_a_link(self):
         self.assertEqual(tvcommon.redact_links(f"Unsupported URL: {LINK} (oops)"), "Unsupported URL: the link (oops)")
-        with self.assertRaises(ValueError) as e:
-            tvcommon.parse_youtube_id(LINK.replace("dQw4w9WgXcQ", "short"))
-        self.assertNotIn(SECRET, str(e.exception))
 
 
 class YouTubeSearchTests(unittest.TestCase):

@@ -423,7 +423,7 @@ Item {
   }
 
   function cast(path) { if (path) castInput(["play"], [path]) }
-  // ---- pasted links: tvcommon.link_kind's rules; tests/test_links.py checks every copy agrees ----
+  // ---- pasted links: core/internal/shared/youtube's rules; tests/test_links.py checks every copy agrees ----
   // What a box holds: "" (not a link), "web" (any other link: cast it), "youtube" (a video:
   // the TV's YouTube app) or "youtubeNoVideo" (a YouTube link with no video in it).
   function linkKind(text) {
