@@ -473,6 +473,16 @@ func TestInstall_StandInsEndAtOnce(t *testing.T) {
 	}
 }
 
+// A home leaves room for a Unix socket in a folder in its TMPDIR, as beam peek's mpv has one:
+// 104 bytes at most on macOS, whose own temporary folder is long.
+func TestNew_RoomForASocket(t *testing.T) {
+	t.Parallel()
+	h := New(t)
+	if p := h.Path("tmp", "lgtv-peek-1234567890", "mpv.sock"); len(p) >= 104 {
+		t.Errorf("a socket in a folder in TMPDIR would be %d bytes: %s", len(p), p)
+	}
+}
+
 // A check that should fail the test does.
 func TestWhatFails(t *testing.T) {
 	t.Parallel()
