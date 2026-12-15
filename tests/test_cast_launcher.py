@@ -1,5 +1,5 @@
 """`.local/bin/cast` is a small sh script, as `dlna` is: the caster is beam-core's, so it runs the
-beam-core beside its real file, which must be new enough (BEAM_CORE_API 14), and says so when
+beam-core beside its real file, which must be new enough (BEAM_CORE_API 15), and says so when
 there's none. The beam-core here is a stand-in that says what it was run with; nothing casts."""
 import os
 import pathlib
@@ -10,7 +10,7 @@ import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 CAST = ROOT / ".local" / "bin" / "cast"
-API = "14"
+API = "15"
 os.environ["BEAM_NO_DISCOVERY"] = "1"  # nothing here, or run from here, looks for devices on the LAN
 
 

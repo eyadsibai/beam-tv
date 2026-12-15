@@ -25,11 +25,11 @@ say() {
 }
 [ -x "$dir/beam-core" ] ||
   say "it's in beam-core, which isn't installed beside $self; install Go and run ./install.sh in the checkout, or install Beam's package"
-# BEAM_CORE_API 14 brought it (.local/bin/beam)
+# BEAM_CORE_API 15 brought it (.local/bin/beam)
 api=$("$dir/beam-core" --api 2>/dev/null)
 case $api in
   '' | *[!0-9]*) api=0 ;;
 esac
-[ "$api" -ge 14 ] ||
+[ "$api" -ge 15 ] ||
   say "it's in beam-core, and this one is too old for it; rebuild beam-core: ./install.sh in the checkout (it needs Go), or update Beam's package"
 exec "$dir/beam-core" cast "$@"

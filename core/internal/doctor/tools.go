@@ -21,7 +21,7 @@ const rebuildCore = "./install.sh in Beam's checkout (it needs Go), or update Be
 
 // needPython is what of Beam is still Python. Its line goes as each does, and Python's check
 // with the last (docs/go-redesign.md).
-const needPython = "a casting-only TV's commands, scenes, beam apps, beam videos and beam mpris need it"
+const needPython = "a casting-only TV's commands, scenes, beam apps and beam videos need it"
 
 func (d *Doctor) checkTools(ctx context.Context, r *Report) {
 	d.checkPython(ctx, r)
@@ -31,9 +31,6 @@ func (d *Doctor) checkTools(ctx context.Context, r *Report) {
 		} else {
 			r.add("tools", without, name, "not installed; "+why, "install "+name)
 		}
-	}
-	if d.linux { // beam mpris alone runs by it, and needs Linux
-		tool("uv", "beam mpris (the TV in your desktop's media keys) needs it", Warn)
 	}
 	tool("jq", "scenes, beam menu and the status of a casting-only TV need it", Fail)
 	tool("ffmpeg", "casting needs it", Warn)
