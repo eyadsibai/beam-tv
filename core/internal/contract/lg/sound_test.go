@@ -211,29 +211,19 @@ func TestSound_ALaterRequestKilledWhileItWaitsDoesntCount(t *testing.T) {
 }
 
 func TestSound_AnEarlierOneLeavesTheTVBeOnceTheLaterOneIsGone(t *testing.T) {
-	// unmute waits, mute asks after it; when mute has its turn first, sends and ends, unmute
-	// still leaves the TV be (mute marked itself sent). Which has its turn first is the
-	// lock's to say: a round in which unmute does checks nothing, so it goes again
+	// unmute waits, mute asks after it; mute has its turn first, sends and ends, and only then
+	// unmute has its turn: it leaves the TV be (mute marked itself sent). unmute is stopped
+	// (SIGSTOP) meanwhile, so the lock goes to mute
 	h := newTV(t)
-	checked := 0
-	for round := 0; checked < 2; round++ {
-		if round == 20 {
-			t.Fatalf("in %d rounds, the later mute never had its turn first", round)
-		}
-		h.sim.Set(to{"muted": false})
-		unlock := h.lock()
-		a := h.startAsked("unmute")
-		b := h.startAsked("mute")
-		unlock()
-		h.Until("one to end", func() bool { return a.Ended() || b.Ended() })
-		muteFirst := b.Ended() && !a.Ended()
-		a.Wait().Want(0, "", "")
-		b.Wait().Want(0, "", "")
-		h.wantMuted(true)
-		if muteFirst {
-			checked++
-		}
-	}
+	unlock := h.lock()
+	a := h.startAsked("unmute")
+	b := h.startAsked("mute")
+	must(t, syscall.Kill(-a.PID(), syscall.SIGSTOP))
+	unlock()
+	b.Wait().Want(0, "", "")
+	must(t, syscall.Kill(-a.PID(), syscall.SIGCONT))
+	a.Wait().Want(0, "", "")
+	h.wantMuted(true)
 }
 
 func TestSound_MuteAndUnmuteAtOnce(t *testing.T) {
