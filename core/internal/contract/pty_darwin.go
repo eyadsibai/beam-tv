@@ -28,3 +28,8 @@ func openPTY() (master, tty *os.File, err error) {
 	}
 	return master, tty, err
 }
+
+// drain waits until what's been written to a terminal has been sent (tcdrain).
+func drain(tty *os.File) {
+	syscall.Syscall(syscall.SYS_IOCTL, tty.Fd(), syscall.TIOCDRAIN, 0)
+}

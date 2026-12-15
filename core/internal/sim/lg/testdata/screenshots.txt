@@ -1,0 +1,163 @@
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+{"power": "Active", "volume": 12, "muted": false, "app": "com.webos.app.livetv", "keyboard": false, "text": "", "keys": [], "pointer": [], "toasts": [], "launches": [], "media": [], "paired": 0, "prompts": 0, "registrations": 0, "pairing": "accept", "mac": "02:00:00:00:00:20", "inputs": {"HDMI_1": {"connected": false, "hdmiPlugIn": true}, "HDMI_2": {"connected": true, "hdmiPlugIn": true}, "HDMI_3": {"connected": false, "hdmiPlugIn": false}, "HDMI_4": {"connected": false, "hdmiPlugIn": false}}, "sound_output": "tv_speaker", "shots": 0, "fetches": 0, "running": ["com.webos.app.livetv"], "youtube_search": null, "launch_delay": 0.0, "stall_handshakes": 0, "dial": {"started": false, "screen": null, "log": [], "reattach": true, "errors": 0, "garbled": 0, "screens": true, "standby": true, "stop_refused": false}, "stalled": 0, "errors": {}, "unanswered": [], "mute_delay": {"on": 0.0, "off": 0.0}, "quick_start": false, "devmode": {"checks": 0, "resets": 0}, "dlna": null}
+> GET 3000 /resources/SHOT1/capture.jpg 
+200 OK
+Content-Type: image/jpeg
+(9364 bytes, SHA-256 c0dd01929d705f4da29e20d3790c019b5e5b8874a19bff618c4b1bb91f650814)
+> POST 1817 /_sim/set {"screenshot": [200, 30, 30]}
+200 OK
+Content-Type: application/json; charset=utf-8
+now paired: 1
+now prompts: 1
+now registrations: 1
+now shots: 1
+now fetches: 1
+> GET 3000 /resources/SHOT2/capture.jpg 
+200 OK
+Content-Type: image/jpeg
+(9365 bytes, SHA-256 4593865015b6eb3f4f481df05aaeaf4e19b82ea1f66f64f38f8bbf06aeec0cde)
+> GET 3000 /resources/SHOT1/capture.jpg 
+200 OK
+Content-Type: image/jpeg
+(9364 bytes, SHA-256 c0dd01929d705f4da29e20d3790c019b5e5b8874a19bff618c4b1bb91f650814)
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+now shots: 2
+now fetches: 3
+> POST 1817 /_sim/set {"screenshot": [0, 0, 0]}
+200 OK
+Content-Type: application/json; charset=utf-8
+> GET 3000 /resources/SHOT3/capture.jpg 
+200 OK
+Content-Type: image/jpeg
+(9363 bytes, SHA-256 0261e37c498f114e12a6b3ac914f733e323de62a31322d24ae8c959ac0ed06c4)
+> POST 1817 /_sim/set {"screenshot": [255, 255, 255]}
+200 OK
+Content-Type: application/json; charset=utf-8
+now shots: 3
+now fetches: 4
+> GET 3000 /resources/SHOT4/capture.jpg 
+200 OK
+Content-Type: image/jpeg
+(9361 bytes, SHA-256 76616868ba3fc276571939e8b1b2ece7d0c557945880f8c0f38316ed5d1d96a3)
+> POST 1817 /_sim/set {"screenshot": [255, 0, 0]}
+200 OK
+Content-Type: application/json; charset=utf-8
+now shots: 4
+now fetches: 5
+> GET 3000 /resources/SHOT5/capture.jpg 
+200 OK
+Content-Type: image/jpeg
+(9365 bytes, SHA-256 04b5af0b3d0a8c5d942f0a824d7ea6e327ef7798096c89399b5612bd8a14cbd4)
+> POST 1817 /_sim/set {"screenshot": [0, 255, 0]}
+200 OK
+Content-Type: application/json; charset=utf-8
+now shots: 5
+now fetches: 6
+> GET 3000 /resources/SHOT6/capture.jpg 
+200 OK
+Content-Type: image/jpeg
+(9365 bytes, SHA-256 be19097adcd55fbdeb8d1280d0a2b9cebefd7c6b9ea2e709d3e7202f9c7e56b6)
+> POST 1817 /_sim/set {"screenshot": [0, 0, 255]}
+200 OK
+Content-Type: application/json; charset=utf-8
+now shots: 6
+now fetches: 7
+> GET 3000 /resources/SHOT7/capture.jpg 
+200 OK
+Content-Type: image/jpeg
+(9365 bytes, SHA-256 d1829a4b9a739af0385cace3e19f704745686f552050f40cfdf13e3996c75c2a)
+> POST 1817 /_sim/set {"screenshot": [1, 2, 3]}
+200 OK
+Content-Type: application/json; charset=utf-8
+now shots: 7
+now fetches: 8
+> GET 3000 /resources/SHOT8/capture.jpg 
+200 OK
+Content-Type: image/jpeg
+(9362 bytes, SHA-256 6bac0591b45db9f9edcbee53cf60440c8291cb6be6a3ad779def54d6427ee290)
+> POST 1817 /_sim/set {"screenshot": [127, 128, 129]}
+200 OK
+Content-Type: application/json; charset=utf-8
+now shots: 8
+now fetches: 9
+> GET 3000 /resources/SHOT9/capture.jpg 
+200 OK
+Content-Type: image/jpeg
+(9361 bytes, SHA-256 a82716fa340b336f67c068dd2a35c6edc4cbee11a7d091bd7877876586a5e2e0)
+> POST 1817 /_sim/set {"screenshot": [254, 1, 77]}
+200 OK
+Content-Type: application/json; charset=utf-8
+now shots: 9
+now fetches: 10
+> GET 3000 /resources/SHOT10/capture.jpg 
+200 OK
+Content-Type: image/jpeg
+(9364 bytes, SHA-256 0fca63419a5a4f14361dcb73a0b1d06ba3c61676629a5b83e76f5c09158fc51b)
+> GET 3000 /resources/SHOT1/capture.jpg 
+200 OK
+Content-Type: image/jpeg
+(9364 bytes, SHA-256 c0dd01929d705f4da29e20d3790c019b5e5b8874a19bff618c4b1bb91f650814)
+> POST 1817 /_sim/set {"screenshot": "iVBORw0KGgpub3QgbXVjaCBvZiBvbmU="}
+200 OK
+Content-Type: application/json; charset=utf-8
+now shots: 10
+now fetches: 12
+> GET 3000 /resources/SHOT11/capture.jpg 
+200 OK
+Content-Type: image/png
+(23 bytes, SHA-256 3b634558fa76eefb4682acc08011d8b171bf4107e9df763610c285d3c9a01807)
+> GET 3000 /resources/SHOT1/capture.jpg 
+404 Not Found
+Content-Type: text/plain; charset=utf-8
+404: Not Found
+> GET 3000 /resources/SHOT2/capture.jpg 
+200 OK
+Content-Type: image/jpeg
+(9365 bytes, SHA-256 4593865015b6eb3f4f481df05aaeaf4e19b82ea1f66f64f38f8bbf06aeec0cde)
+> HEAD 3000 /resources/SHOT11/capture.jpg 
+200 OK
+Content-Type: image/png
+
+> GET 3000 /resources/nonsense/capture.jpg 
+404 Not Found
+Content-Type: text/plain; charset=utf-8
+404: Not Found
+> POST 3000 /resources/SHOT11/capture.jpg 
+405 Method Not Allowed
+Allow: GET,HEAD
+Content-Type: text/plain; charset=utf-8
+405: Method Not Allowed
+> GET 3001 /resources/SHOT11/capture.jpg 
+200 OK
+Content-Type: image/png
+(23 bytes, SHA-256 3b634558fa76eefb4682acc08011d8b171bf4107e9df763610c285d3c9a01807)
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+now shots: 11
+now fetches: 16
+== WebSocket 1, /
+101 Switching Protocols
+Connection: upgrade
+Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
+Upgrade: websocket
+{"type": "response", "id": "reg", "payload": {"returnValue": true, "pairingType": "PROMPT"}}
+{"type": "registered", "id": "reg", "payload": {"client-key": "KEY1"}}
+{"type": "response", "id": "r", "payload": {"returnValue": true, "imageUri": "http://HOST:3000/resources/SHOT1/capture.jpg"}}
+{"type": "response", "id": "r", "payload": {"returnValue": true, "imageUri": "http://HOST:3000/resources/SHOT2/capture.jpg"}}
+{"type": "response", "id": "r", "payload": {"returnValue": true, "imageUri": "http://HOST:3000/resources/SHOT3/capture.jpg"}}
+{"type": "response", "id": "r", "payload": {"returnValue": true, "imageUri": "http://HOST:3000/resources/SHOT4/capture.jpg"}}
+{"type": "response", "id": "r", "payload": {"returnValue": true, "imageUri": "http://HOST:3000/resources/SHOT5/capture.jpg"}}
+{"type": "response", "id": "r", "payload": {"returnValue": true, "imageUri": "http://HOST:3000/resources/SHOT6/capture.jpg"}}
+{"type": "response", "id": "r", "payload": {"returnValue": true, "imageUri": "http://HOST:3000/resources/SHOT7/capture.jpg"}}
+{"type": "response", "id": "r", "payload": {"returnValue": true, "imageUri": "http://HOST:3000/resources/SHOT8/capture.jpg"}}
+{"type": "response", "id": "r", "payload": {"returnValue": true, "imageUri": "http://HOST:3000/resources/SHOT9/capture.jpg"}}
+{"type": "response", "id": "r", "payload": {"returnValue": true, "imageUri": "http://HOST:3000/resources/SHOT10/capture.jpg"}}
+{"type": "response", "id": "r", "payload": {"returnValue": true, "imageUri": "http://HOST:3000/resources/SHOT11/capture.jpg"}}
+goodbye
+close 03e8
+the end

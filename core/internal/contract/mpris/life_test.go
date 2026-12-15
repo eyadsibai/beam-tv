@@ -1,0 +1,130 @@
+//go:build linux
+
+package mpris
+
+import (
+	"context"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/eyadsibai/beam-tv/core/internal/contract"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/dbus"
+)
+
+func TestLife_Help(t *testing.T) {
+	d := newDesk(t)
+	for _, arg := range []string{"--help", "-h", "help"} {
+		d.Beam("mpris", arg).Want(0, contract.Golden(t, "help.txt"), "")
+	}
+}
+
+// Without a session bus it says so, and fails (systemd starts it again later).
+func TestLife_NoBus(t *testing.T) {
+	d := newDesk(t)
+	d.bus.Stop()
+	d.Beam("mpris").WantMatch(1, "", `beam mpris: .+\n`)
+}
+
+// The TV named before the command, either way beam takes one, is the one shown.
+func TestLife_ATVByName(t *testing.T) {
+	for name, words := range map[string][]string{"beam living mpris": {tvName, "mpris"}, "beam -t living mpris": {"-t", tvName, "mpris"}} {
+		t.Run(name, func(t *testing.T) {
+			d := newDesk(t, showing(netflix), anotherTV)
+			d.startAs(words...)
+			d.waitShown("Playing")
+		})
+	}
+}
+
+// A config that picks the TV through a variable of its own is read as beam tv reads it,
+// sourced: the TV is the one it picks, however beam mpris is started.
+func TestLife_AConfigWithVariables(t *testing.T) {
+	for name, words := range map[string][]string{"beam mpris": {"mpris"}, "beam living mpris": {tvName, "mpris"}, "beam -t living mpris": {"-t", tvName, "mpris"}} {
+		t.Run(name, func(t *testing.T) {
+			d := newDesk(t, showing(netflix), expanding)
+			d.startAs(words...)
+			d.waitShown("Playing")
+			had := len(d.keys())
+			d.press("Pause", "")
+			d.waitKey(had, keyPause)
+		})
+	}
+}
+
+// beam-core run by itself, not by beam, has no shell to read such a config: it says so, and
+// fails, rather than show another TV.
+func TestLife_AConfigWithVariablesNeedsBeam(t *testing.T) {
+	d := newDesk(t, showing(netflix), expanding)
+	p := d.Script(`exec "$BEAM_CORE_BIN" beam mpris`)
+	d.Within(20*time.Second, "beam-core to end", p.Ended)
+	p.Wait().Want(1, "", "beam mpris: the config uses $ or a backtick, which only the shell reads: run it as beam mpris\n")
+	if d.shown() {
+		t.Error("the player is on the bus")
+	}
+}
+
+// A second copy, in the same session, ends at once and says nothing: the first has the keys.
+func TestLife_ASecondCopyEndsQuietly(t *testing.T) {
+	d := newDesk(t, showing(netflix))
+	first := d.start()
+	d.waitShown("Playing")
+	second := d.Start("mpris")
+	d.Within(20*time.Second, "the second copy to end", second.Ended)
+	second.Wait().Want(0, "", "")
+	if first.Ended() || !d.shown() {
+		t.Errorf("the first copy ended, or left the bus: %q", first.Err())
+	}
+}
+
+// SIGTERM (systemctl stop), Ctrl-C and SIGHUP end it, at once and cleanly: off the bus,
+// with exit 0.
+func TestLife_Signals(t *testing.T) {
+	for name, s := range map[string]syscall.Signal{"TERM": syscall.SIGTERM, "INT": syscall.SIGINT, "HUP": syscall.SIGHUP} {
+		t.Run(name, func(t *testing.T) {
+			d := newDesk(t, showing(netflix))
+			p := d.start()
+			d.waitShown("Playing")
+			p.Signal(s)
+			d.Within(10*time.Second, "beam mpris to end", p.Ended)
+			p.Wait().Want(0, "", "")
+			if d.owner(playerName) != "" || d.owner(bridgeName) != "" {
+				t.Error("it ended, and its names are still on the bus")
+			}
+		})
+	}
+}
+
+// When the session's bus goes (the session ends), so does it, cleanly.
+func TestLife_TheBusGoes(t *testing.T) {
+	d := newDesk(t, showing(netflix))
+	p := d.start()
+	d.waitShown("Playing")
+	d.bus.Stop()
+	d.Within(10*time.Second, "beam mpris to end", p.Ended)
+	p.Wait().Want(0, "", "")
+}
+
+// Another program with the player's name: it says so once, in its output and in beam's log,
+// and runs on (asking again now and then).
+func TestLife_TheNameIsTaken(t *testing.T) {
+	d := newDesk(t, showing(netflix))
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if n, err := d.conn.RequestName(ctx, playerName, dbus.NameDoNotQueue); n != dbus.NamePrimaryOwner || err != nil {
+		t.Fatalf("RequestName: %d, %v", n, err)
+	}
+	p := d.start()
+	const taken = "beam mpris: " + playerName + " is taken by something else; trying again now and then\n"
+	d.Until("it to say the name is taken", func() bool { return p.Err() != "" })
+	quiet(12 * time.Second) // past the next look at the TV
+	if p.Err() != taken {
+		t.Errorf("stderr %q, want %q", p.Err(), taken)
+	}
+	if !strings.Contains(d.logged(), "mpris WARN") || !strings.Contains(d.logged(), "is taken by something else") {
+		t.Errorf("beam's log:\n%s", d.logged())
+	}
+	p.Signal(syscall.SIGTERM)
+	p.Wait().Want(0, "", taken)
+}

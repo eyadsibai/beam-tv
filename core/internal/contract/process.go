@@ -57,7 +57,10 @@ func (h *Home) Unread(args ...string) *Process {
 }
 
 // files are what a program is started on, where it isn't a pipe the test has the other end of.
-type files struct{ in, out, err *os.File }
+type files struct {
+	in, out, err *os.File
+	ctty         bool // in is a terminal, to be the controlling one of a session it leads
+}
 
 // start runs argv in the home.
 func (h *Home) start(what string, argv []string, on files) *Process {
@@ -83,6 +86,9 @@ func (h *Home) startIfSealed(what string, argv []string, on files) (*Process, er
 	// A group, not a session: on macOS the end of a session's leader takes its terminal away,
 	// and a test couldn't look at the terminal's settings any more
 	p.cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if on.ctty { // a session's leader leads its process group too
+		p.cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true, Ctty: 0}
+	}
 	p.cmd.WaitDelay = 10 * time.Second // for what it started and left holding its output
 	p.cmd.Stdout, p.cmd.Stderr = &p.out, &p.err
 	if on.out != nil {
@@ -162,6 +168,9 @@ func (p *Process) signalGroup(s syscall.Signal) error {
 	}
 	return syscall.Kill(-p.cmd.Process.Pid, s)
 }
+
+// Ended is whether it has ended by now.
+func (p *Process) Ended() bool { return p.hasEnded() }
 
 func (p *Process) hasEnded() bool {
 	select {

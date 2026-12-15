@@ -133,6 +133,8 @@ is_command() {
   [[ $1 == @(|-h|--help|help|setup|discover|tvs|speakers|scenes|use|link|forget|status|tv|on|off|apps|app|close|input|key|notify|open|type|gridtype|shot|peek|play|pause|stop|ff|rew|pair|sonos|vol|volume|mute|unmute|pipe|remote|cast|seek|videos|library|gui|screen|headless|devmode|wait-tv|firewall|mpris|menu|web|doctor|mcp|youtube|logs|log|adapters) ]]
 }
 SELF="$(readlink -f "$0")"
+# $0 goes to beam-core too (BEAM_STARTED_AS): an update may take SELF's folder away under a server that
+# runs on (beam mcp, beam web), and leave the link to the new one where it was
 SHARE="${SELF%/*}/../share/beam"
 # The Go beam, beam-core, built beside this file (BEAM_CORE_BIN names another, for tests). It
 # does every LG TV command (status, on, off, vol, mute, unmute, pipe, remote, app, close,
@@ -144,9 +146,9 @@ SHARE="${SELF%/*}/../share/beam"
 # pause, stop and youtube on a Google Cast device (beam tv <them>, status and host too);
 # LG's but devmode and youtube search, and beam tv [<command>], on an Android TV; vol, mute
 # and unmute through a speaker of any kind (Sonos, HEOS, MusicCast), for any TV, and that
-# speaker's line in status; and beam sonos; and beam screen (but setup and pair) and
-# beam headless, for any TV; beam tvs, speakers, use, link, forget, log, logs and discover;
-# and beam setup, firewall, wait-tv and the sleep timer (beam tv off --in), which only it has. It
+# speaker's line in status; and beam sonos; and beam screen and beam headless,
+# for any TV; beam tvs, speakers, use, link, forget, log, logs and discover; and beam doctor, setup,
+# firewall, wait-tv, the sleep timer (beam tv off --in), beam mcp and beam web, which only it has. It
 # hands the rest back with BEAM_CORE_DECLINED set: other kinds of TV, scenes. A speaker here (a
 # scene's lines, status on another kind of TV) is beam-core's too (core_speaker), with BEAM_NO_CORE=1 as without.
 # What this script does for an LG, Samsung, Android, Google Cast or HDMI-CEC TV itself goes to
@@ -168,7 +170,10 @@ CORE="${BEAM_CORE_BIN:-${SELF%/*}/beam-core}"
 # 9: beam screen, for .local/bin/tv-screen
 # 10: beam setup, beam firewall and beam wait-tv (core_beam)
 # 11: the sleep timer: beam tv off --in and --cancel (core_beam), and beam --sleep-timer
-BEAM_CORE_API=11
+# 12: beam doctor (core_beam), and beam screen setup and pair (tv-screen)
+# 13: beam mcp and beam web (core_beam)
+# 14: beam mpris, the media keys (core_mpris)
+BEAM_CORE_API=14
 REBUILD_CORE="rebuild beam-core: ./install.sh in the checkout (it needs Go), or update Beam's package"
 core_ready() { # is beam-core there (asked once a run, and the answer passed on to what beam runs)
   [[ -x $CORE ]] || return 1
@@ -222,7 +227,8 @@ elif [[ -z ${BEAM_NO_CORE:-} ]] && core_ready; then
       open|type|gridtype|shot|peek|play|pause|stop|ff|rew|pair|devmode|youtube|sonos) return 0 ;;
       screen|headless) return 0 ;;
       tvs|speakers|use|link|forget|discover|log|logs|library|--complete) return 0 ;;   # the settings, the search, the log, media libraries
-      setup|firewall|wait-tv|--sleep-timer) return 0 ;;   # (--sleep-timer: what a sleep timer runs)
+      setup|firewall|wait-tv|doctor|--sleep-timer) return 0 ;;   # (--sleep-timer: what a sleep timer runs)
+      mcp|web) return 0 ;;
       # beam tv [<command>]: on and off, for any TV; the rest when the config has a TV Go does it for
       tv) [[ ${2:-} == @(on|off) ]] || go_tv_set_up "${2:-}" ;;
       apps) shift; [[ " $* " == *" --all "* ]] ;;   # beam apps --all; plain beam apps stays here
@@ -230,7 +236,7 @@ elif [[ -z ${BEAM_NO_CORE:-} ]] && core_ready; then
     esac
   }
   # exec'd, matching or not (the warning's been said): a signal to beam's pid reaches it
-  if go_might_do "$@"; then BEAM_SCRIPT="$SELF" exec "$CORE" beam "$@"; fi
+  if go_might_do "$@"; then BEAM_SCRIPT="$SELF" BEAM_STARTED_AS="$0" exec "$CORE" beam "$@"; fi
 fi
 NO_CORE="in beam-core, which isn't installed beside $SELF; install Go and run ./install.sh in the checkout, or install Beam's package"
 # core_for <API> <what>: whether beam-core is there and offers at least API, the number that
@@ -279,7 +285,7 @@ core_tv() {
   fi
   BEAM_SCRIPT="$SELF" "$CORE" tv "$@"
 }
-# core_beam setup|firewall|wait-tv|tv off --in|--sleep-timer [...]: what only beam-core has, where this
+# core_beam setup|firewall|wait-tv|doctor|web|tv off --in|--sleep-timer [...]: what only beam-core has, where this
 # script runs (a scene's line, BEAM_NO_CORE=1). One that hands it back all the same would be asked
 # again without end
 SETUP_COMMANDS="beam setup, firewall and wait-tv"
@@ -288,11 +294,13 @@ core_beam() {
   core_ready || die "beam $1 is $NO_CORE"
   case "$1" in
     tv|--sleep-timer) core_for_sleep || die "$CORE_WHY" ;;
+    doctor) core_for 12 "beam doctor's checks" || die "$CORE_WHY" ;;
+    web) core_for 13 "beam web's commands" || die "$CORE_WHY" ;;
     *) core_for 10 "$SETUP_COMMANDS" || die "$CORE_WHY" ;;
   esac
   [[ -z $core_declined ]] || die "beam $1 isn't in this beam-core ($CORE); $REBUILD_CORE"
   # as beam's last act it becomes beam-core, which writes the log's line itself
-  [[ -n ${IN_SCENE:-} ]] || BEAM_NO_CORE="" BEAM_SCRIPT="$SELF" exec "$CORE" beam "$@"
+  [[ -n ${IN_SCENE:-} ]] || BEAM_NO_CORE="" BEAM_SCRIPT="$SELF" BEAM_STARTED_AS="$0" exec "$CORE" beam "$@"
   BEAM_NO_CORE="" BEAM_SCRIPT="$SELF" "$CORE" beam "$@"
 }
 # core_sleep status [--json]|cancel <tv>: the sleep timers, for what this script does itself.
@@ -300,6 +308,17 @@ core_beam() {
 core_sleep() {
   core_for_sleep || return 0
   BEAM_NO_CORE="" BEAM_SCRIPT="$SELF" "$CORE" beam --sleep-timer "$@"
+}
+# core_mpris [...]: beam mpris, the media keys, which are beam-core's alone (BEAM_NO_CORE=1 too).
+# It runs this beam (beam tv, beam vol) and the cast beside it. A beam-core of API 14 that
+# declined the command line (beam living mpris, with a config that has $ or a backtick) takes
+# beam mpris from here, the config sourced, the TV in BEAM_TV
+core_mpris() {
+  core_ready || die "beam mpris is $NO_CORE"
+  core_for 14 "the media keys (beam mpris)" || die "$CORE_WHY"
+  # as beam's last act it becomes beam-core, which writes the log's line itself
+  [[ -n ${IN_SCENE:-} ]] || BEAM_NO_CORE="" BEAM_SCRIPT="$SELF" exec "$CORE" beam mpris "$@"
+  BEAM_NO_CORE="" BEAM_SCRIPT="$SELF" "$CORE" beam mpris "$@"
 }
 # core_adapters [--json]: beam adapters, which is beam-core's alone, with no TV set up too
 core_adapters() {
@@ -582,8 +601,8 @@ log_handoff() {
   unset BEAM_ERRFILE
 }
 # beam's last act: it becomes tvcommon's supervise, which runs the program and writes this
-# command's line however it ends, as log_exit would have (one that never starts too: uv or
-# its Python failing). A TERM or HUP for beam goes on to the program.
+# command's line however it ends, as log_exit would have (one that never starts too: its
+# Python failing). A TERM or HUP for beam goes on to the program.
 exec_logged() {
   trap - EXIT
   rm -f "$BEAM_ERRFILE" 2>/dev/null
@@ -720,13 +739,11 @@ if [[ ${1:-} == log ]]; then
   cmd_log "$@"
   exit
 fi
-# doctor reads the config itself, and runs before it's resolved so it can say what's wrong
-# with a config that stops every other command.
+# doctor is beam-core's too, before the config is resolved: it says what's wrong with one that
+# stops every other command.
 if [[ ${1:-} == doctor ]]; then
-  shift
   [[ -z $want_tv ]] || export BEAM_TV="$want_tv"
-  # It checks the beam-core this beam runs, by the API this beam needs
-  BEAM_CORE_BIN="$CORE" BEAM_CORE_API="$BEAM_CORE_API" "$PYTHON" -B "$SHARE/doctor.py" "$@"
+  core_beam "$@"
   exit
 fi
 # beam adapters needs no config either; it's beam-core's alone, with BEAM_NO_CORE=1 too.
@@ -741,8 +758,11 @@ fi
 # The MCP server too: it starts even when the config is broken, and each tool runs beam
 # (this beam, by its path: an AI app's PATH may not have it) and reports what that says.
 if [[ ${1:-} == mcp ]]; then
-  shift
-  exec_logged "$PYTHON" -B "$SHARE/mcp.py" --beam "$(readlink -f "$0")" --tv "$want_tv" --sonos "$want_sonos" "$@"
+  core_ready || die "beam mcp is $NO_CORE"
+  core_for 13 "beam mcp's commands" || die "$CORE_WHY"
+  [[ -z $core_declined ]] || die "beam mcp isn't in this beam-core ($CORE); $REBUILD_CORE"
+  log_handoff   # beam becomes beam-core, which writes the log's line itself
+  BEAM_SCRIPT="$SELF" BEAM_STARTED_AS="$0" exec "$CORE" beam ${want_tv:+-t "$want_tv"} ${want_sonos:+-s "$want_sonos"} "$@"
 fi
 
 # set -a exports what the files set (DLNA_PORT, CAST_HWENC, TV_SCREEN_*, ...) to cast, tv-screen
@@ -1172,6 +1192,7 @@ scene_line_can_run() {
   case "${1:-} ${2:-}" in
     "vol "*|"volume "*|"mute "*|"unmute "*) if [[ -n $linked ]]; then core_for_speaker; return; fi ;;
     "setup "*|"firewall "*|"wait-tv "*) core_for 10 "$SETUP_COMMANDS"; return ;;
+    "web "*) core_for 13 "beam web's commands"; return ;;
     "sonos volume"|"sonos relative_volume"|"sonos mute"|"sonos playback") core_for_speaker; return ;;
     "off --in"|"off --in="*|"off --cancel") core_for_sleep; return ;;
     "tv off") if [[ ${3:-} == @(--in|--in=*|--cancel) ]]; then core_for_sleep; return; fi ;;
@@ -1400,9 +1421,12 @@ main() {
              if [[ $# -eq 0 && -f $SCENES/youtube ]]; then scene_clash youtube; run_scene youtube
              else youtube "$@"; fi ;;
     mpris)   [[ $OSTYPE == linux* ]] || die "beam mpris needs Linux (MPRIS is a D-Bus interface)"
-             exec_logged uv run -q --script "$SHARE/mpris.py" "$@" ;;
+             core_mpris "$@" ;;
     menu)    if [[ ${1:-} == print ]]; then menu_rows; else cmd_menu "$@"; fi ;;
-    web)     exec_logged "$PYTHON" -B "$SHARE/web.py" --tv "$want_tv" --sonos "$want_sonos" "$@" ;;
+    web)     # for the TV and the speaker it was told, if any: BEAM_TV is the current one's name by now.
+             # beam-core runs with BEAM_NO_CORE="", and gives what the page runs this one back
+             BEAM_TV="$want_tv" BEAM_SPEAKER="$want_sonos" BEAM_SONOS="$want_sonos" \
+               BEAM_WEB_NO_CORE="${BEAM_NO_CORE:-}" core_beam web "$@" ;;
     *)       [[ -f $SCENES/$cmd ]] || die "unknown command or scene '$cmd' (beam --help, beam scenes)"
              run_scene "$cmd" ;;
   esac

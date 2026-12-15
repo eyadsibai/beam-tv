@@ -26,7 +26,7 @@ os.environ["BEAM_NO_DISCOVERY"] = "1"  # nothing here, or run from here, looks f
 
 CASES = json.loads((ROOT / "tests" / "link_cases.json").read_text(encoding="utf-8"))
 SERVICE = ROOT / ".config" / "omarchy" / "plugins" / "eyad.beam" / "Service.qml"
-WEB = ROOT / ".local" / "share" / "beam" / "web.html"
+WEB = ROOT / "core" / "internal" / "web" / "web.html"
 BEGIN, END = "// ---- pasted links: tvcommon", "// ---- pasted links: end ----"
 
 

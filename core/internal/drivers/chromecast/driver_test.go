@@ -366,3 +366,41 @@ func TestRefusalReasonIsntSaid(t *testing.T) {
 		}
 	}
 }
+
+// A connection given up on while the device's name is still being asked for is closed, not kept
+// with no name.
+func TestConnectGivenUpWhileItsNameIsAsked(t *testing.T) {
+	d, _ := fakeDevice(t)
+	asked := make(chan struct{}, 9)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked <- struct{}{}
+		<-r.Context().Done()
+	}))
+	defer srv.Close()
+	castv2.EurekaHTTPPort, _ = strconv.Atoi(srv.URL[strings.LastIndex(srv.URL, ":")+1:])
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		s, err := Connect(ctx, "127.0.0.1")
+		if s != nil {
+			s.Close()
+		}
+		done <- err
+	}()
+	<-asked
+	for end := time.Now().Add(5 * time.Second); len(d.Payloads("receiver", "GET_STATUS")) == 0; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("it never connected")
+		}
+	}
+	time.Sleep(100 * time.Millisecond) // the connection is made, and only its name is waited for
+	cancel()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Error("it connected:", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("it waits on")
+	}
+}

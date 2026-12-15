@@ -5,7 +5,7 @@ beam_harness.py.
 Who depends on it: the Omarchy bar, the Mac app, beam web and the MCP server all draw their
 remote from `beam status --json` and `beam apps --json`, the caster lists `beam videos`, and
 each sets the timer with `beam tv off --in` and `--cancel`. Each kind of TV's own half of the
-status is in its own suite (test_beam_lg.py, test_beam_samsung.py, ...), and so is a search on
+status is in its own suite (test_beam_lg.py, core/internal/contract/samsung, ...), and so is a search on
 YouTube (test_beam_lg_youtube.py).
 """
 import datetime
