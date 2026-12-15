@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"syscall"
 	"testing"
 
 	"github.com/eyadsibai/beam-tv/core/internal/contract"
@@ -138,13 +139,22 @@ func TestMenu_Refused(t *testing.T) {
 	if got := menu(t, h); got != text {
 		t.Errorf("the menu is now %q", got)
 	}
-	// One another tool keeps, read-only: its rows to add by hand
+	goDid(t, h, "beam menu add", "beam menu")
+}
+
+// One another tool keeps, read-only: its rows to add by hand
+func TestMenu_ReadOnly(t *testing.T) {
+	t.Parallel()
+	h := contract.New(t)
 	withMenu(t, h, "{\n}\n")
 	must(t, os.Chmod(h.Path(menuFile), 0o444))
+	if syscall.Access(h.Path(menuFile), 2) == nil { // W_OK: root writes it all the same, in a namespace too
+		t.Skip("this user can write a read-only file (root)")
+	}
 	h.Beam("menu").Want(1, "", "beam: "+h.Path(menuFile)+" isn't writable (managed by another tool?); add the rows from: "+
 		"beam menu print\n")
 	h.Beam("menu", "remove").Want(0, noRows, "") // (nothing to take out comes first)
-	goDid(t, h, "beam menu add", "beam menu", "beam menu", "beam menu remove")
+	goDid(t, h, "beam menu", "beam menu remove")
 }
 
 // A menu file that's a link (to a dotfiles checkout, say) stays one: what it points at
