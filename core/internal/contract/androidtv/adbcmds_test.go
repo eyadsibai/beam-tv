@@ -335,6 +335,20 @@ func TestPeek_SigtermAndSighup(t *testing.T) {
 	}
 }
 
+func TestPeek_ABlackScreen(t *testing.T) {
+	// said once, however many frames come black (no test in Python had it)
+	h := peeking(t)
+	h.adb(map[string]string{"screen.png": black})
+	p := h.Start("peek", "0.3")
+	h.Until("two frames", func() bool { b, _ := os.ReadFile(h.Path("frames")); return bytes.Count(b, []byte("\n")) >= 2 })
+	p.Signal(syscall.SIGTERM)
+	r := p.Wait()
+	if note := "watching the TV; close the window or press Ctrl+C to stop\nnote: the screenshot is black: the TV hides protected video (Netflix, Prime Video, live TV, HDMI " +
+		"inputs) from screenshots\n"; r.Code != -int(syscall.SIGTERM) || r.Out != "" || r.Err != note {
+		t.Errorf("exit %d, stdout %q, stderr %q; want the note once", r.Code, r.Out, r.Err)
+	}
+}
+
 func TestPeek_BeforeItsWindowOpens(t *testing.T) {
 	// adb is still being asked whether the TV is there
 	t.Parallel()
