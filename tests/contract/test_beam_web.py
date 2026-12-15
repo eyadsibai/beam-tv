@@ -88,11 +88,20 @@ class WebTestCase(BeamTestCase):
         self.answer()
         self.home.env["BEAM_DEBUG"] = "1"   # every line there is, to look for what mustn't be in it
         self.token_file = self.home.state / "web-token"
+        self.keys = []   # every key the test has had: one that was replaced mustn't leak either
         self.beam = self.home.beam_path.read_text()
         self.addCleanup(self.nothing_leaked)   # before the home goes
 
+    @property
+    def token(self):
+        return self.keys[-1]
+
+    @token.setter
+    def token(self, key):
+        self.keys.append(key)
+
     def nothing_leaked(self):
-        secrets = ["s3cret"]
+        secrets = ["s3cret", *self.keys]
         if self.token_file.exists():
             secrets.append(self.token_file.read_text().strip())
         for argv, _ in self.calls():
