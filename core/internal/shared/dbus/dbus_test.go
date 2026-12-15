@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -734,5 +735,91 @@ func TestBusAnswers_Malformed(t *testing.T) {
 		} else if err == nil {
 			t.Errorf("GetNameOwner's answer was %s, and NameOwner said %q", name, owner)
 		}
+	}
+}
+
+// While the handler is slow, what waits for it is kept within limits (more is dropped), and
+// once it has all been handled the queue holds none of it.
+func TestQueue(t *testing.T) {
+	c, b, err := dialFake(t, "s", ":1.7")
+	if err != nil {
+		t.Fatal(err)
+	}
+	release := make(chan struct{})
+	var handled atomic.Int32
+	c.Handle(func(*Message) { <-release; handled.Add(1) })
+	for range 5000 {
+		b.send(&Message{Type: TypeSignal, Path: "/x", Interface: "x.I", Member: "S", Sender: ":1.2"})
+	}
+	// An answer after them: once it's here, they've all been read
+	go func() {
+		if call := b.next(); call != nil {
+			b.reply(call, "s", ":1.2")
+		}
+	}()
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	if _, err := c.NameOwner(ctx, "x.Y"); err != nil {
+		t.Fatal(err)
+	}
+	c.mu.Lock()
+	queued := len(c.queue)
+	c.mu.Unlock()
+	if queued != maxQueued {
+		t.Errorf("%d waiting", queued)
+	}
+	close(release)
+	for end := time.Now().Add(20 * time.Second); int(handled.Load()) < queued+1; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatalf("%d of %d handled", handled.Load(), queued+1)
+		}
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.queue != nil {
+		t.Errorf("the queue, handled, still has its array: %d of %d", len(c.queue), cap(c.queue))
+	}
+}
+
+// Big messages are held back by their size: one always waits, however big.
+func TestQueue_Bytes(t *testing.T) {
+	c, b, err := dialFake(t, "s", ":1.7")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.mu.Lock()
+	c.maxQueuedBytes = 10_000
+	c.mu.Unlock()
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	busy := make(chan struct{}, 1)
+	c.Handle(func(*Message) {
+		select {
+		case busy <- struct{}{}:
+		default:
+		}
+		<-release
+	})
+	big := strings.Repeat("x", 20_000)
+	b.send(&Message{Type: TypeSignal, Path: "/x", Interface: "x.I", Member: "Busy", Sender: ":1.2"})
+	<-busy // the handler has it: nothing waits now
+	b.send(&Message{Type: TypeSignal, Path: "/x", Interface: "x.I", Member: "Big", Sender: ":1.2", Signature: "s", Body: []any{big}})
+	for range 50 {
+		b.send(&Message{Type: TypeSignal, Path: "/x", Interface: "x.I", Member: "S", Sender: ":1.2", Signature: "s", Body: []any{big[:1000]}})
+	}
+	go func() {
+		if call := b.next(); call != nil {
+			b.reply(call, "s", ":1.2")
+		}
+	}()
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	if _, err := c.NameOwner(ctx, "x.Y"); err != nil {
+		t.Fatal(err)
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if len(c.queue) != 1 || c.queue[0].m.Member != "Big" || c.queuedBytes != c.queue[0].size {
+		t.Errorf("%d waiting, %d bytes", len(c.queue), c.queuedBytes)
 	}
 }

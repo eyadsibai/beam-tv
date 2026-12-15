@@ -49,15 +49,33 @@ type Conn struct {
 	wmu    sync.Mutex
 	serial atomic.Uint32
 
-	mu      sync.Mutex
-	calls   map[uint32]chan *Message
-	queue   []*Message // calls and signals for handle, in order
-	more    *sync.Cond
-	handle  func(*Message)
-	err     error
-	done    chan struct{}
-	closing bool
+	mu          sync.Mutex
+	calls       map[uint32]chan *Message
+	queue       []queued // calls and signals for handle, in order
+	queuedBytes int      // their size
+	more        *sync.Cond
+	handle      func(*Message)
+	err         error
+	done        chan struct{}
+	closing     bool
+
+	// What may wait for handle: past either, what comes is dropped. (The reader goes on
+	// reading, for the answers to calls, so the bus's own limits don't hold the queue back.)
+	maxQueued, maxQueuedBytes int
 }
+
+// queued is a message waiting for handle, and its size.
+type queued struct {
+	m    *Message
+	size int
+}
+
+// The most calls and signals that wait for a handler, and the most bytes they may be. A
+// handler that far behind is stuck; what comes then is dropped (a call isn't answered).
+const (
+	maxQueued      = 1024
+	maxQueuedBytes = 32 << 20
+)
 
 // SessionAddress is the session bus's address: $DBUS_SESSION_BUS_ADDRESS, else
 // $XDG_RUNTIME_DIR/bus, where systemd's user session puts it.
@@ -168,7 +186,8 @@ func start(nc net.Conn) (*Conn, error) {
 		return nil, err
 	}
 	nc.SetDeadline(time.Time{})
-	c := &Conn{nc: nc, r: r, calls: map[uint32]chan *Message{}, done: make(chan struct{})}
+	c := &Conn{nc: nc, r: r, calls: map[uint32]chan *Message{}, done: make(chan struct{}),
+		maxQueued: maxQueued, maxQueuedBytes: maxQueuedBytes}
 	c.more = sync.NewCond(&c.mu)
 	go c.read()
 	go c.dispatch()
@@ -193,7 +212,8 @@ func (c *Conn) Name() string { return c.name }
 
 // Handle sets what's done with the calls made to this connection and the signals it gets,
 // one at a time, in order. Until it's set, calls are answered with an error and signals are
-// dropped. f may make calls of its own.
+// dropped. f may make calls of its own. While f is busy, what comes waits for it, up to 1024
+// messages or 32 MiB; past that it's dropped (and such a call gets no answer).
 func (c *Conn) Handle(f func(*Message)) {
 	c.mu.Lock()
 	c.handle = f
@@ -222,7 +242,8 @@ func (c *Conn) read() {
 	var err error
 	for {
 		var m *Message
-		if m, err = readMessage(c.r); err != nil {
+		var size int
+		if m, size, err = readSized(c.r); err != nil {
 			break
 		}
 		c.mu.Lock()
@@ -233,7 +254,12 @@ func (c *Conn) read() {
 				ch <- m
 			}
 		case TypeCall, TypeSignal:
-			c.queue = append(c.queue, m)
+			// One always fits, whatever its size
+			if len(c.queue) > 0 && (len(c.queue) >= c.maxQueued || c.queuedBytes+size > c.maxQueuedBytes) {
+				break
+			}
+			c.queue = append(c.queue, queued{m, size})
+			c.queuedBytes += size
 			c.more.Signal()
 		}
 		c.mu.Unlock()
@@ -265,8 +291,12 @@ func (c *Conn) dispatch() {
 			c.mu.Unlock()
 			return
 		}
-		m := c.queue[0]
-		c.queue = c.queue[1:]
+		m := c.queue[0].m
+		c.queuedBytes -= c.queue[0].size
+		c.queue[0] = queued{} // handled, it's let go
+		if c.queue = c.queue[1:]; len(c.queue) == 0 {
+			c.queue = nil // and so is the array, once all of it has been
+		}
 		f := c.handle
 		c.mu.Unlock()
 		switch {
