@@ -167,7 +167,7 @@ func TestAnUnusedPipeCloses(t *testing.T) {
 	out := filepath.Join(dir, "out")
 	beam := filepath.Join(dir, "beam")
 	b.Path = func() string { return beam }
-	if err := os.WriteFile(beam, []byte("#!/bin/sh\necho \"$*\" >>"+out+"\nexec cat >>"+out+"\n"), 0o755); err != nil {
+	if err := os.WriteFile(beam, []byte("#!/bin/sh\nout=\"${0%/*}/out\"\necho \"$*\" >>\"$out\"\nexec cat >>\"$out\"\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	f.set("living", "", "")
@@ -327,7 +327,7 @@ func TestAStopEndsWhatRuns(t *testing.T) {
 	dir := t.TempDir()
 	beam, pidFile := filepath.Join(dir, "beam"), filepath.Join(dir, "pid")
 	b.Path = func() string { return beam }
-	if err := os.WriteFile(beam, []byte("#!/bin/sh\necho $$ >"+pidFile+".new\nmv "+pidFile+".new "+pidFile+"\nexec sleep 60\n"), 0o755); err != nil {
+	if err := os.WriteFile(beam, []byte("#!/bin/sh\npid=\"${0%/*}/pid\"\necho $$ >\"$pid.new\"\nmv \"$pid.new\" \"$pid\"\nexec sleep 60\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	token, _ := LoadToken(false)
