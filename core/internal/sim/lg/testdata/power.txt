@@ -1,0 +1,156 @@
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+{"power": "Active", "volume": 12, "muted": false, "app": "com.webos.app.livetv", "keyboard": false, "text": "", "keys": [], "pointer": [], "toasts": [], "launches": [], "media": [], "paired": 0, "prompts": 0, "registrations": 0, "pairing": "accept", "mac": "02:00:00:00:00:20", "inputs": {"HDMI_1": {"connected": false, "hdmiPlugIn": true}, "HDMI_2": {"connected": true, "hdmiPlugIn": true}, "HDMI_3": {"connected": false, "hdmiPlugIn": false}, "HDMI_4": {"connected": false, "hdmiPlugIn": false}}, "sound_output": "tv_speaker", "shots": 0, "fetches": 0, "running": ["com.webos.app.livetv"], "youtube_search": null, "launch_delay": 0.0, "stall_handshakes": 0, "dial": {"started": false, "screen": null, "log": [], "reattach": true, "errors": 0, "garbled": 0, "screens": true, "standby": true, "stop_refused": false}, "stalled": 0, "errors": {}, "unanswered": [], "mute_delay": {"on": 0.0, "off": 0.0}, "quick_start": false, "devmode": {"checks": 0, "resets": 0}, "dlna": null}
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+now app: "com.webos.app.home"
+now keys: ["UP", "VOLUMEUP", "VOLUMEDOWN", "MUTE", "MUTE", "HOME", ""]
+now pointer: [{"type": "move", "dx": "3", "dy": "-4", "down": "0"}, {"type": "click"}, {"type": "scroll", "dx": "0", "dy": "5"}, {}, {}, {"name": "UP"}, {"type": "button\r", "name": "UP"}, {"type": "move", "dx": "2", "odd": "a:b"}]
+now paired: 1
+now prompts: 1
+now registrations: 2
+now running: ["com.webos.app.home", "com.webos.app.livetv"]
+> POST 1817 /_sim/set {"quick_start": true}
+200 OK
+Content-Type: application/json; charset=utf-8
+now quick_start: true
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+now power: "Active Standby"
+> POST 1817 /_sim/set {"power": "on"}
+200 OK
+Content-Type: application/json; charset=utf-8
+now power: "Active"
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+> POST 1817 /_sim/set {"quick_start": false}
+200 OK
+Content-Type: application/json; charset=utf-8
+now quick_start: false
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+now power: "off"
+> GET 3000 / 
+nothing there
+> GET 36866 /apps/YouTube 
+nothing there
+> GET 1817 /description.xml 
+200 OK
+Content-Type: text/xml; charset=utf-8
+<?xml version="1.0" encoding="utf-8"?>
+<root xmlns="urn:schemas-upnp-org:device-1-0"><specVersion><major>1</major><minor>0</minor></specVersion>
+<device><deviceType>urn:schemas-upnp-org:device:Basic:1</deviceType>
+<friendlyName>[LG] webOS TV OLED55C1PVA</friendlyName><manufacturer>LG Electronics</manufacturer>
+<modelName>OLED55C1PVA</modelName><UDN>uuid:UUID</UDN>
+<serviceList><service><serviceType>urn:lge-com:service:webos-second-screen:1</serviceType><serviceId>urn:lge-com:serviceId:webos-second-screen-3000-3001</serviceId>
+<SCPDURL>/webos-second-screen.xml</SCPDURL><controlURL>/</controlURL><eventSubURL></eventSubURL></service></serviceList>
+</device></root>
+> POST 1817 /_sim/set {"power": "off"}
+200 OK
+Content-Type: application/json; charset=utf-8
+> udp "M-SEARCH * HTTP/1.1\r\nST: ssdp:all\r\n\r\n"
+(no answer to any search)
+> POST 1817 /_sim/set {"power": "Screen Off"}
+200 OK
+Content-Type: application/json; charset=utf-8
+now power: "Screen Off"
+> POST 1817 /_sim/set {"power": "off"}
+200 OK
+Content-Type: application/json; charset=utf-8
+now power: "off"
+now keys: ["UP", "VOLUMEUP", "VOLUMEDOWN", "MUTE", "MUTE", "HOME", "", "OK"]
+now registrations: 3
+> POST 1817 /_sim/set {"power": "on"}
+200 OK
+Content-Type: application/json; charset=utf-8
+now power: "Active"
+> GET 36866 /apps/YouTube 
+200 OK
+Content-Type: text/xml; charset=utf-8
+<?xml version="1.0" encoding="UTF-8"?>
+<service xmlns="urn:dial-multiscreen-org:schemas:dial" dialVer="1.7"><name>YouTube</name><options allowStop="true"/><state>stopped</state></service>
+> udp "M-SEARCH * HTTP/1.1\r\nST: ssdp:all\r\n\r\n"
+HOST:1900: "HTTP/1.1 200 OK\r\nCACHE-CONTROL: max-age=1800\r\nEXT:\r\nLOCATION: http://HOST:1817/description.xml\r\nSERVER: WebOS/4.1.0 UPnP/1.0 webOSTV/1.0\r\nST: urn:lge-com:service:webos-second-screen:1\r\nUSN: uuid:UUID::urn:lge-com:service:webos-second-screen:1\r\n\r\n"
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+== WebSocket 1, /
+101 Switching Protocols
+Connection: upgrade
+Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
+Upgrade: websocket
+{"type": "response", "id": "reg", "payload": {"returnValue": true, "pairingType": "PROMPT"}}
+{"type": "registered", "id": "reg", "payload": {"client-key": "KEY1"}}
+{"type": "response", "id": "r", "payload": {"returnValue": true, "socketPath": "ws://HOST:3000/resources/POINTER1/netinput.pointer.sock"}}
+{"type": "response", "id": "r", "payload": {"returnValue": true}}
+{"type": "response", "id": "r", "payload": {"returnValue": true, "state": "Active Standby"}}
+{"type": "response", "id": "r", "payload": {"returnValue": true}}
+close 03e8
+the end
+== WebSocket 2, /
+101 Switching Protocols
+Connection: upgrade
+Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
+Upgrade: websocket
+{"type": "registered", "id": "reg", "payload": {"client-key": "KEY1"}}
+{"type": "response", "id": "s audio/getVolume", "payload": {"returnValue": true, "subscribed": true, "callerId": "secondscreen.client", "volumeStatus": {"activeStatus": true, "adjustVolume": true, "maxVolume": 100, "muteStatus": false, "volume": 12, "mode": "normal", "soundOutput": "tv_speaker"}}}
+{"type": "response", "id": "s audio/getStatus", "payload": {"returnValue": true, "subscribed": true, "callerId": "com.webos.service.apiadapter", "volumeStatus": {"activeStatus": true, "adjustVolume": true, "maxVolume": 100, "muteStatus": false, "volume": 12, "mode": "normal", "soundOutput": "tv_speaker"}, "volume": 12, "mute": false}}
+{"type": "response", "id": "s com.webos.service.apiadapter/audio/getSoundOutput", "payload": {"returnValue": true, "subscribed": true, "soundOutput": "tv_speaker"}}
+{"type": "response", "id": "s com.webos.service.tvpower/power/getPowerState", "payload": {"returnValue": true, "subscribed": true, "state": "Active"}}
+{"type": "response", "id": "s com.webos.applicationManager/getForegroundAppInfo", "payload": {"returnValue": true, "subscribed": true, "appId": "com.webos.app.livetv", "processId": "", "windowId": ""}}
+{"type": "response", "id": "s com.webos.service.ime/registerRemoteKeyboard", "payload": {"returnValue": true, "subscribed": true, "currentWidget": {"focus": false, "contentType": "text", "cursorPosition": 0, "hasSurroundingText": false, "isHiddenText": false, "surroundingTextLength": 0}}}
+{"type": "response", "id": "s audio/getVolume", "payload": {"returnValue": true, "subscribed": true, "callerId": "secondscreen.client", "volumeStatus": {"activeStatus": true, "adjustVolume": true, "maxVolume": 100, "muteStatus": false, "volume": 13, "mode": "normal", "soundOutput": "tv_speaker"}}}
+{"type": "response", "id": "s audio/getStatus", "payload": {"returnValue": true, "subscribed": true, "callerId": "com.webos.service.apiadapter", "volumeStatus": {"activeStatus": true, "adjustVolume": true, "maxVolume": 100, "muteStatus": false, "volume": 13, "mode": "normal", "soundOutput": "tv_speaker"}, "volume": 13, "mute": false}}
+{"type": "response", "id": "s com.webos.service.apiadapter/audio/getSoundOutput", "payload": {"returnValue": true, "subscribed": true, "soundOutput": "tv_speaker"}}
+{"type": "response", "id": "s audio/getVolume", "payload": {"returnValue": true, "subscribed": true, "callerId": "secondscreen.client", "volumeStatus": {"activeStatus": true, "adjustVolume": true, "maxVolume": 100, "muteStatus": false, "volume": 12, "mode": "normal", "soundOutput": "tv_speaker"}}}
+{"type": "response", "id": "s audio/getStatus", "payload": {"returnValue": true, "subscribed": true, "callerId": "com.webos.service.apiadapter", "volumeStatus": {"activeStatus": true, "adjustVolume": true, "maxVolume": 100, "muteStatus": false, "volume": 12, "mode": "normal", "soundOutput": "tv_speaker"}, "volume": 12, "mute": false}}
+{"type": "response", "id": "s com.webos.service.apiadapter/audio/getSoundOutput", "payload": {"returnValue": true, "subscribed": true, "soundOutput": "tv_speaker"}}
+{"type": "response", "id": "s audio/getVolume", "payload": {"returnValue": true, "subscribed": true, "callerId": "secondscreen.client", "volumeStatus": {"activeStatus": true, "adjustVolume": true, "maxVolume": 100, "muteStatus": true, "volume": 12, "mode": "normal", "soundOutput": "tv_speaker"}}}
+{"type": "response", "id": "s audio/getStatus", "payload": {"returnValue": true, "subscribed": true, "callerId": "com.webos.service.apiadapter", "volumeStatus": {"activeStatus": true, "adjustVolume": true, "maxVolume": 100, "muteStatus": true, "volume": 12, "mode": "normal", "soundOutput": "tv_speaker"}, "volume": 12, "mute": true}}
+{"type": "response", "id": "s com.webos.service.apiadapter/audio/getSoundOutput", "payload": {"returnValue": true, "subscribed": true, "soundOutput": "tv_speaker"}}
+{"type": "response", "id": "s audio/getVolume", "payload": {"returnValue": true, "subscribed": true, "callerId": "secondscreen.client", "volumeStatus": {"activeStatus": true, "adjustVolume": true, "maxVolume": 100, "muteStatus": false, "volume": 12, "mode": "normal", "soundOutput": "tv_speaker"}}}
+{"type": "response", "id": "s audio/getStatus", "payload": {"returnValue": true, "subscribed": true, "callerId": "com.webos.service.apiadapter", "volumeStatus": {"activeStatus": true, "adjustVolume": true, "maxVolume": 100, "muteStatus": false, "volume": 12, "mode": "normal", "soundOutput": "tv_speaker"}, "volume": 12, "mute": false}}
+{"type": "response", "id": "s com.webos.service.apiadapter/audio/getSoundOutput", "payload": {"returnValue": true, "subscribed": true, "soundOutput": "tv_speaker"}}
+{"type": "response", "id": "s com.webos.applicationManager/getForegroundAppInfo", "payload": {"returnValue": true, "subscribed": true, "appId": "com.webos.app.home", "processId": "", "windowId": ""}}
+{"type": "response", "id": "s com.webos.service.tvpower/power/getPowerState", "payload": {"returnValue": true, "subscribed": true, "state": "Active", "processing": "Request Power Off"}}
+{"type": "response", "id": "s com.webos.service.tvpower/power/getPowerState", "payload": {"returnValue": true, "subscribed": true, "state": "Active Standby"}}
+{"type": "response", "id": "s com.webos.service.tvpower/power/getPowerState", "payload": {"returnValue": true, "subscribed": true, "state": "Active"}}
+{"type": "response", "id": "s com.webos.service.tvpower/power/getPowerState", "payload": {"returnValue": true, "subscribed": true, "state": "Active", "processing": "Request Power Off"}}
+{"type": "response", "id": "s com.webos.service.tvpower/power/getPowerState", "payload": {"returnValue": true, "subscribed": true, "state": "Active Standby"}}
+close 03e8
+the end
+== WebSocket 3, /resources/POINTER1/netinput.pointer.sock
+101 Switching Protocols
+Connection: upgrade
+Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
+Upgrade: websocket
+close 03f1
+the end
+== WebSocket 4, /resources/POINTER1/netinput.pointer.sock
+101 Switching Protocols
+Connection: upgrade
+Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
+Upgrade: websocket
+close 03e8
+the end
+== WebSocket 5, /
+101 Switching Protocols
+Connection: upgrade
+Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
+Upgrade: websocket
+{"type": "registered", "id": "reg", "payload": {"client-key": "KEY1"}}
+{"type": "response", "id": "r", "payload": {"returnValue": true, "state": "Screen Off"}}
+close 03e8
+the end
+== WebSocket 6, /resources/POINTER1/netinput.pointer.sock
+101 Switching Protocols
+Connection: upgrade
+Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
+Upgrade: websocket
+close 03e8
+the end
