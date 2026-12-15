@@ -1,8 +1,7 @@
-// Package apps is the apps Beam knows by name, and their IDs on each kind of TV: the Go
-// copy of tvapps.py's CATALOG, which apps_test.go holds equal to it. A driver resolves an
-// app the user names with Find and the IDs its kind has (Samsung's known-ID fallback, say).
-//
-// Change an app in both places; the test says which differs.
+// Package apps is the apps Beam knows by name, and their IDs on each kind of TV; your
+// favourites among them (BEAM_APPS) and which of them a TV can open; and what to call the app
+// on a TV's screen (favourites.go). A driver resolves an app the user names with Find and the
+// IDs its kind has (Samsung's known-ID fallback, say). It was tvapps.py's, in Python, first.
 package apps
 
 import (
@@ -11,7 +10,7 @@ import (
 )
 
 // App is one app: the name people know, other names they type, and its ID on each kind
-// of TV (tvapps.App).
+// of TV.
 type App struct {
 	Label   string
 	Aliases []string
@@ -30,7 +29,7 @@ type App struct {
 func (a *App) Names() []string { return append([]string{a.Label}, a.Aliases...) }
 
 // IDs are the app's IDs on a kind of TV, nil when it has none: samsung's, androidtv's,
-// and for any other kind LG's (as tvapps.known does).
+// and for any other kind LG's.
 func (a *App) IDs(kind string) []string {
 	switch kind {
 	case "samsung":
@@ -44,7 +43,7 @@ func (a *App) IDs(kind string) []string {
 	return a.LG
 }
 
-// Catalog is every app Beam knows, in tvapps.py's order. Samsung IDs: the community list
+// Catalog is every app Beam knows. Samsung IDs: the community list
 // samsungtvws publishes (github.com/xchwarze/samsung-tv-ws-api, APPLICATIONS.md); Android
 // packages: each one's Google Play page.
 var Catalog = []App{
@@ -78,7 +77,7 @@ var Catalog = []App{
 	{Label: "Internet", Aliases: []string{"Browser", "Internet (browser)"}, Samsung: []string{"org.tizen.browser"}},
 }
 
-// Norm is what's compared when matching names (tvapps.norm): the text case-folded as
+// Norm is what's compared when matching names: the text case-folded as
 // Python's str.casefold does it (casefold.go: ß to ss, ﬁ to fi, ı kept), then only its
 // letters and digits (any script), and +.
 func Norm(text string) string {
@@ -102,7 +101,7 @@ func Norm(text string) string {
 }
 
 // Find is the app called name (its label or another name, any case or spacing), else
-// the one with name as one of its IDs; nil when Beam doesn't know it (tvapps.find).
+// the one with name as one of its IDs; nil when Beam doesn't know it.
 func Find(name string) *App {
 	want := Norm(name)
 	if want == "" {
@@ -134,7 +133,7 @@ func contains(list []string, s string) bool {
 }
 
 // Known are the apps with an ID on a kind of TV (any kind but samsung and androidtv
-// being LG), in the catalog's order (tvapps.known, whose dict keeps that order).
+// being LG), in the catalog's order.
 func Known(kind string) []*App {
 	var out []*App
 	for i := range Catalog {
