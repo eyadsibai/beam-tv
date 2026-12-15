@@ -14,9 +14,8 @@
 # pointed at main, as GitHub doesn't run them again: so there it gets everything.)
 # A draft gets no macOS jobs: the few Macs are for what's ready. Its `macos` is skipped, so it shows
 # no red for them; GitHub won't merge a draft. Marking it ready starts a new run, with those it
-# needs, whose `macos` is the one that counts. (A skipped required check counts as passed, so in
-# the minutes before that run's `macos` reports, only the merge tools' wait for the run holds a
-# Mac pull request back: don't merge one by hand then.)
+# needs, whose `macos` is the one that counts. The draft's goes by another name (ci.yml), as a
+# skipped required check counts as passed: so the required `macos` waits for the new run's.
 # A DRAFT that's neither true nor false counts as ready.
 # A push to main gets Linux's. The nightly run, one started by hand, and anything this doesn't
 # know get everything.

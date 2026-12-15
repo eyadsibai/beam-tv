@@ -550,6 +550,10 @@ jobs:
     # Skipped for a draft, which shows no red for the Macs it doesn't run yet: GitHub won't merge a
     # draft, and marking it ready starts a new run, whose macos is the one that counts. Only the plan
     # saying draft skips it; a plan that failed says nothing, so this runs, and fails.
+    # A draft's goes by another name: a skipped required check counts as passed, and after the draft
+    # is marked ready, the new run's macos only appears once its Macs are done (half an hour). With
+    # no macos of the draft's, the required one waits for it.
+    name: ${{ needs.plan.outputs.draft == 'true' && 'macos (runs once this is ready for review)' || 'macos' }}
     if: ${{ always() && needs.plan.outputs.draft != 'true' }}
     runs-on: ubuntu-latest
     steps:

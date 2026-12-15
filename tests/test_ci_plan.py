@@ -22,6 +22,8 @@ ALL, LINUX, CHECKS = ("true", "true", "false"), ("true", "false", "false"), ("fa
 DRAFT, DRAFT_CHECKS = ("true", "false", "true"), ("false", "false", "true")
 # Only a plan that says draft in so many words skips macos: a failed plan says nothing, so it runs
 DRAFT_SKIPS_MACOS = "${{ always() && needs.plan.outputs.draft != 'true' }}"
+# ... and names it so it isn't the required macos: a failed plan says nothing, so that's macos
+DRAFT_MACOS_NAME = "${{ needs.plan.outputs.draft == 'true' && 'macos (runs once this is ready for review)' || 'macos' }}"
 
 
 @unittest.skipUnless(PLAN.exists() and WORKFLOW.exists(), "a package's source without .github")
@@ -139,7 +141,15 @@ class Workflow(unittest.TestCase):
         # Under their own names, and failing when they fail
         for name in ("plan", "checks", "test", "macos", "nix", "macos-app", "homebrew"):
             job = self.jobs[name].split("    steps:\n", 1)[0]
+            if name == "macos":
+                job = job.replace("\n    name: " + DRAFT_MACOS_NAME + "\n", "\n")
             self.assertNotRegex(job, r"(?m)^    (name|continue-on-error|strategy):", name)
+
+    def test_a_drafts_macos_goes_by_another_name(self):
+        # A draft's skipped macos would count as passed after it's marked ready, until the new run's
+        # Macs are done (half an hour): under another name, the required macos waits for that run
+        self.assertIn("\n    name: " + DRAFT_MACOS_NAME + "\n", self.jobs["macos"])
+        self.assertIn("&& 'macos (runs once this is ready for review)' || 'macos' }}", DRAFT_MACOS_NAME)
 
     def test_plan_gets_the_event(self):
         job = self.jobs["plan"]
@@ -266,9 +276,10 @@ class Workflow(unittest.TestCase):
         self.assertIn("\n    if: " + DRAFT_SKIPS_MACOS + "\n", self.jobs["macos"])
         # ... and should the job run for a draft all the same, it fails rather than pass unrun Macs
         for job in ("success", "skipped"):
-            with self.subTest(job=job):
-                self.assertFalse(self.passes("macos", plan="success", macos_unit=job, macos_contract_go=job,
-                                             mac="false", draft="true"))
+            for mac in ("true", "false"):
+                with self.subTest(job=job, mac=mac):
+                    self.assertFalse(self.passes("macos", plan="success", macos_unit=job, macos_contract_go=job,
+                                                 mac=mac, draft="true"))
 
 @unittest.skipUnless(SHARDS.exists(), "a package's source without .github")
 class Shards(unittest.TestCase):
