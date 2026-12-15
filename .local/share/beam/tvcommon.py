@@ -1110,7 +1110,7 @@ def stdin_lines(limit=STDIN_MAX, stream=None):
 LINK_RE = re.compile(r"(?i)https?://\S+")   # what the remotes take for a pasted link
 
 
-_ANY_LINK_RE = re.compile(r"(?i)\b[a-z][a-z0-9+.-]*://\S+")
+_ANY_LINK_RE = re.compile(r"(?i)(?<![A-Za-z0-9_])[a-z][a-z0-9+.-]*://\S+")
 _AFTER_SEARCH_LINK_RE = re.compile(r"\S*?://\S+")
 _LINK_TAIL_PUNCT = frozenset("'\"’”)]}>.,;")
 

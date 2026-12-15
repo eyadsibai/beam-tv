@@ -1136,6 +1136,7 @@ class MoreLogTests(Sandbox):
                 ("ERROR: https://x.test/?q=top 10&t=SeCrEt9", "top 10", "ERROR: the link"),
                 ("ERROR: café://x.test/?t=SeCrEt9", "café", "ERROR: the link"),
                 ("ERROR: café.://x.test/?t=SeCrEt9", "café", "ERROR: the link"),
+                ("catséhttps://x.test/?t=SeCrEt9", "dogs", "catséthe link"),
                 ("ERROR: cats https://example.test/a/SeCrEt9",
                  "cats https://example.test/a", "ERROR: the link"),
                 ("ERROR: no results for cats beamsearchmark0 at https://x.test/?q=cats%20dogs&k=SeCrEt9",
