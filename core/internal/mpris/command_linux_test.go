@@ -34,14 +34,20 @@ func gone(t *testing.T, pid int) {
 // A beam tv ... that hangs is killed, with what it started, not left to pile up.
 func TestCommand_TooLong(t *testing.T) {
 	b := newBridge(t)
-	pidFile := t.TempDir() + "/pid"
+	pidFile := filepath.Join(t.TempDir(), "pid")
 	start := time.Now()
-	code, err := b.command(300*time.Millisecond, io.Discard, io.Discard, "sh", "-c", "sleep 60 & echo $! >"+pidFile+"; wait")
+	code, err := b.command(300*time.Millisecond, io.Discard, io.Discard, "sh", "-c", `sleep 60 & echo $! >"$0"; wait`, pidFile)
 	if err == nil || code != -1 || time.Since(start) > 5*time.Second {
 		t.Fatalf("exit %d, %v, after %v", code, err, time.Since(start))
 	}
-	b2, _ := os.ReadFile(pidFile)
-	pid, _ := strconv.Atoi(strings.TrimSpace(string(b2)))
+	text, err := os.ReadFile(pidFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(text)))
+	if err != nil || pid <= 0 {
+		t.Fatalf("the pid file has %q", text)
+	}
 	gone(t, pid)
 }
 
