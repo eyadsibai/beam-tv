@@ -64,7 +64,7 @@ class CastLauncherTests(unittest.TestCase):
         self.core()
         p = self.run_cast("status", path=self.home_bin / "cast")
         self.assertEqual((p.returncode, p.stderr), (3, ""))
-        self.assertEqual(self.ran.read_text().splitlines(), [str(self.install / "beam-core"), "cast", "status"])
+        self.assertEqual(self.ran.read_text().splitlines(), [os.path.realpath(self.install / "beam-core"), "cast", "status"])
 
     def test_run_from_its_own_folder(self):
         self.core()
