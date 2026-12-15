@@ -981,12 +981,29 @@ func TestBusy(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer l.Close()
-	c, err := net.Dial("tcp4", l.Addr().String()) // a program's connection out, on a port it was given
+	// A program's connection out, from a port that it and Busy's others (-5, +1, +21) are free
+	// on. Below the range connections out are given ports from, so no other program's can be
+	// there, also when it has just ended (TIME-WAIT holds a port for a minute)
+	port := 0
+	for p := 20005; p < 32000 && port == 0; p += 30 {
+		port = p
+		for _, off := range []int{-5, 0, 1, 21} {
+			if f, err := net.Listen("tcp4", ":"+strconv.Itoa(p+off)); err != nil {
+				port = 0
+			} else {
+				f.Close()
+			}
+		}
+	}
+	if port == 0 {
+		t.Skip("no free ports for it")
+	}
+	d := net.Dialer{LocalAddr: &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: port}}
+	c, err := d.Dial("tcp4", l.Addr().String())
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer c.Close()
-	port := c.LocalAddr().(*net.TCPAddr).Port
 	said := func(ss string) string {
 		dir := t.TempDir()
 		if err := os.WriteFile(dir+"/ss", []byte("#!/bin/sh\n"+ss+"\n"), 0o700); err != nil {
@@ -1007,9 +1024,16 @@ func TestBusy(t *testing.T) {
 	if got := said("exit 1"); !strings.HasSuffix(got, "in use by another program") {
 		t.Errorf("ss says nothing: %q", got)
 	}
-	c.Close()
+	// The listener first: the connection it never took is reset, so this end doesn't wait in
+	// FIN-WAIT-2 for an answer (a minute), when the port really is still taken
 	l.Close()
-	if got := said(only + "TIME-WAIT"); got != "" {
+	c.Close()
+	// Once the closing is done, which a busy computer may take a moment for
+	got := said(only + "TIME-WAIT")
+	for end := time.Now().Add(2 * time.Second); got != "" && time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+		got = said(only + "TIME-WAIT")
+	}
+	if got != "" {
 		t.Errorf("one that has ended: %q", got)
 	}
 }

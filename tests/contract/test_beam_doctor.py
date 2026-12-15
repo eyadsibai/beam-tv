@@ -23,6 +23,23 @@ from beam_harness import BeamTestCase, GO  # noqa: E402
 os.environ["BEAM_NO_DISCOVERY"] = "1"
 LINUX = sys.platform.startswith("linux")
 HERE = "127.0.0.9" if LINUX else "127.0.0.1"   # this computer, where nothing has a TV's port
+
+
+def setUpModule():
+    """On a Mac, HERE is the address the simulators other tests in this run share are on, and
+    they stay up till the end: they go now, and the next test that needs one starts it again."""
+    if LINUX:
+        return
+    for name in ("cast_harness", "lg_harness", "androidtv_harness", "samsung_harness"):
+        m = sys.modules.get(name)
+        if m is not None and getattr(m, "_sim", None) is not None:
+            m._sim.stop()
+            m._sim = None
+    m = sys.modules.get("speaker_harness")
+    for sim in getattr(m, "_sims", {}).values():
+        sim.stop()
+    if m is not None:
+        m._sims.clear()
 OK, WARN, FAIL, SKIP = "ok", "warn", "fail", "skip"
 PYTHON = f"python {sys.version_info[0]}.{sys.version_info[1]}"
 
@@ -125,7 +142,7 @@ class Text(DoctorCase):
             self.key("androidtv-cert.pem")
             self.key("androidtv-key.pem")
             last = [f"  ✓ log: {self.home.log}  (beam logs; beam logs --bundle for a bug report)", "all good", ""]
-            uv = ["  ✓ uv"] if LINUX or not GO else []
+            uv = ["  ✓ uv"] if LINUX else []   # beam-core's doctor, whichever beam: only beam mpris needs uv, on Linux
             casting = ["casting:", "  ✓ cast service: not running; it starts with the next cast"]
             screen = ["screen:", "  - wireless screen: needs Linux"]
             if LINUX:

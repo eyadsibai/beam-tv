@@ -16,7 +16,7 @@
 
       # The Go core (core/): one program, beam-core, that dlna and beam run. Standard library only,
       # so there's nothing to vendor.
-      beamCore = { lib, buildGoModule, python3, jq }:
+      beamCore = { lib, stdenv, buildGoModule, python3, jq, dbus }:
         buildGoModule {
           pname = "beam-core";
           inherit version;
@@ -29,8 +29,12 @@
             rm $out/bin/atv-sim $out/bin/samsung-sim
           '';
           # go test compares the Python-compatible helpers with python3 itself, and runs the
-          # bash beam (core/internal/contract), which needs jq
-          nativeCheckInputs = [ python3 jq ];
+          # bash beam (core/internal/contract), which needs jq; on Linux the D-Bus client's tests
+          # start a session bus of their own (dbus-daemon)
+          nativeCheckInputs = [ python3 jq ] ++ lib.optionals stdenv.hostPlatform.isLinux [ dbus ];
+          # The media keys' suite runs the Python mpris.py until beam mpris is in Go (#290), and
+          # that needs uv and a download, which the build can't have: it's left out until then
+          excludedPackages = [ "internal/contract/mpris" ];
           # Without one of them its tests fail, rather than skip and leave the build green
           env.BEAM_CONTRACT_STRICT = "1";
           # They need a network of their own; a builder that can't give one (macOS) runs none of them
@@ -48,7 +52,7 @@
       # ffmpeg-headless: every encoder and filter cast uses (VA-API, NVENC, x264, x265,
       # subtitles) without ffplay's GUI libraries, and the build yt-dlp already pulls in.
       package = { lib, stdenvNoCC, makeWrapper, bash, python3, uv, jq, ffmpeg-headless, yt-dlp
-                , coreutils, findutils, gnugrep, gnused, gawk, iproute2, openssl, util-linux, beam-core }:
+                , coreutils, findutils, gnugrep, gnused, gawk, iproute2, openssl, procps, util-linux, beam-core }:
         stdenvNoCC.mkDerivation {
           pname = "beam-tv";
           inherit version;
@@ -65,8 +69,9 @@
           doCheck = true;
           # The tests start HTTP servers on 127.0.0.1, which the macOS sandbox blocks otherwise
           __darwinAllowLocalNetworking = true;
-          # openssl: test_screen_setup makes the stand-in Sunshine's certificates with it
-          nativeCheckInputs = [ python3 jq openssl ];
+          # openssl: test_screen_setup makes the stand-in Sunshine's certificates with it;
+          # procps: test_beam_web looks for the pipes left running with pgrep
+          nativeCheckInputs = [ python3 jq openssl procps ];
           # On Linux the tests run in a network of their own, where no connection out is given
           # one of the ports Sunshine needs (beam screen refuses to start while one is taken):
           # the sandbox's own network can't be told so. unshare and ip by path, so the tests'
@@ -94,7 +99,7 @@
             for f in .local/bin/*; do
               case $f in *.lock) install -Dm644 -t $lib/bin "$f" ;; *) install -Dm755 -t $lib/bin "$f" ;; esac
             done
-            # Every shared file (modules, mpris.py's lock, and data such as beam web's page), not caches
+            # Every shared file (modules, mpris.py's lock, and data), not caches
             find .local/share/beam -maxdepth 1 -type f ! -name '*.pyc' \
               -exec install -Dm644 -t $lib/share/beam {} +
             ${lib.optionalString stdenvNoCC.hostPlatform.isDarwin ''

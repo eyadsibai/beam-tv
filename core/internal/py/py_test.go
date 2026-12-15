@@ -127,6 +127,40 @@ print(json.dumps(out))`, urls)
 	}
 }
 
+// Every character past ASCII, in a host, as urlsplit takes it.
+func TestCheckNetlocMatchesPython(t *testing.T) {
+	var hosts []string
+	for c := rune(0x80); c <= 0x10ffff; c++ {
+		if c < 0xd800 || c > 0xdfff {
+			hosts = append(hosts, "a"+string(c)+"b")
+		}
+	}
+	want := python(t, `
+import json, sys, urllib.parse as u
+out = []
+for host in json.load(sys.stdin):
+    try:
+        u.urlsplit("http://" + host + "/")
+        out.append(True)
+    except ValueError:
+        out.append(False)
+print(json.dumps(out))`, hosts)
+	for i, host := range hosts {
+		if got := CheckNetloc(host) == nil; got != want[i] {
+			t.Errorf("%q: %v, python %v", host, got, want[i])
+		}
+	}
+}
+
+func TestCheckNetloc(t *testing.T) {
+	for host, ok := range map[string]bool{"x\uff0fy": false, "a\u2100b": false, "\ufe6bx": false, "b\u00fccher.de": true,
+		"tv.local:8080": true, "user@host": true, "": true} {
+		if err := CheckNetloc(host); (err == nil) != ok {
+			t.Errorf("%q: %v", host, err)
+		}
+	}
+}
+
 func TestDecodeIgnore(t *testing.T) {
 	for in, want := range map[string]string{"ok": "ok", "a\xe2\x82b": "ab", "\xff\xfeA\xed\xa0\x80": "A", "\xc3\xa9": "\u00e9"} {
 		if got := DecodeIgnore([]byte(in)); got != want {

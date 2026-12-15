@@ -30,16 +30,46 @@ type Terminal struct {
 // Terminal starts beam with these arguments in a new terminal.
 func (h *Home) Terminal(args ...string) *Terminal {
 	h.t.Helper()
-	return h.terminal(true, args)
+	return h.terminal(true, true, beamArgv(h, args))
 }
 
 // UnreadTerminal is Terminal, but nobody reads what beam writes there.
 func (h *Home) UnreadTerminal(args ...string) *Terminal {
 	h.t.Helper()
-	return h.terminal(false, args)
+	return h.terminal(false, true, beamArgv(h, args))
 }
 
-func (h *Home) terminal(reads bool, args []string) *Terminal {
+// KeysTerminal is Terminal, but beam only reads it: what it writes is in Out and Err.
+func (h *Home) KeysTerminal(args ...string) *Terminal {
+	h.t.Helper()
+	return h.terminal(true, false, beamArgv(h, args))
+}
+
+// ScriptInTerminal is Script, in a new terminal that's its controlling one, as a loop typed
+// at a prompt is: Type("\x03") is a Ctrl-C, which reaches the script and what it runs. Once
+// the script has ended, the terminal shows "ended <exit code>" or "ended -<signal>", and Wait
+// says 0.
+func (h *Home) ScriptInTerminal(script string) *Terminal {
+	h.t.Helper()
+	os.Remove(h.Path("bin", leaderName))
+	h.must(os.Symlink(run.self, h.Path("bin", leaderName)))
+	return h.terminal(true, true, argv{"the script in a terminal", []string{h.Path("bin", leaderName), h.Path("bin/bash"), "-c", script}, true})
+}
+
+// argv is what a terminal runs, and what a test calls it.
+type argv struct {
+	what string
+	args []string
+	ctty bool // the terminal is to be its controlling one
+}
+
+func beamArgv(h *Home, args []string) argv {
+	return argv{"beam " + strings.Join(args, " "), append([]string{h.Path("install/bin/beam")}, args...), false}
+}
+
+// terminal starts beam in a terminal: reads is whether what's written there is read, and
+// writes whether beam's output goes there.
+func (h *Home) terminal(reads, writes bool, cmd argv) *Terminal {
 	h.t.Helper()
 	master, tty, err := openPTY()
 	if err != nil {
@@ -54,7 +84,11 @@ func (h *Home) terminal(reads bool, args []string) *Terminal {
 	} else {
 		close(tm.read)
 	}
-	tm.Process = h.start("beam "+strings.Join(args, " "), append([]string{h.Path("install/bin/beam")}, args...), files{tty, tty, tty})
+	on := files{in: tty, ctty: cmd.ctty}
+	if writes {
+		on.out, on.err = tty, tty
+	}
+	tm.Process = h.start(cmd.what, cmd.args, on)
 	return tm
 }
 
@@ -136,12 +170,19 @@ func (tm *Terminal) HangUp() {
 	})
 }
 
+// End waits for it to end, and for all it wrote to be on the screen.
+func (tm *Terminal) End() *Result {
+	tm.t.Helper()
+	r := tm.Wait()
+	<-tm.read
+	return r
+}
+
 // WantEnd waits for the program to end, and fails the test unless it ended with this exit
 // code and left the terminal as it found it.
 func (tm *Terminal) WantEnd(code int) {
 	tm.t.Helper()
-	r := tm.Wait()
-	<-tm.read
+	r := tm.End()
 	if r.Code != code {
 		tm.t.Errorf("%s: exit %d, want %d; the terminal shows %q", tm.what, r.Code, code, tm.Screen())
 	}
