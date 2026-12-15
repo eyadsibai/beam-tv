@@ -18,14 +18,17 @@ import (
 func TestCast_ShowsWhatPlays(t *testing.T) {
 	d := newDesk(t)
 	d.startCaster(casting("playing"))
+	started := time.Now()
 	d.start()
 	d.waitShown("Playing")
 	// The TV's name, once it has been asked
 	d.Until("the TV's name", func() bool { return d.prop(rootIface, "Identity") == simName })
 	props := d.all(playerIface)
+	// 1:00 when beam mpris last heard from the caster, which was after it started; counted on
+	// from then, as it plays
 	pos, _ := props["Position"].Value.(int64)
-	if props["Position"].Sig != "x" || !approx(pos, 62_000_000, 2_000_000) {
-		t.Errorf("Position %#v, about 1:00", props["Position"])
+	if since := time.Since(started).Microseconds(); props["Position"].Sig != "x" || pos < 60_000_000 || pos > 60_000_000+since {
+		t.Errorf("Position %#v, from 1:00 to %d µs past it", props["Position"], since)
 	}
 	delete(props, "Position")
 	wantProps(t, props, map[string]prop{
@@ -49,10 +52,19 @@ func TestCast_Position(t *testing.T) {
 	d.startCaster(casting("playing"))
 	d.start()
 	d.waitShown("Playing")
+	// It moves as much as the time between the two samples: each is taken while its call is
+	// on the way, so between the end of the first and the start of the second at least, and
+	// the start of the first and the end of the second at most (and 50 ms either way, for
+	// rounding)
+	asked := time.Now()
 	first := d.position()
+	answered := time.Now()
 	time.Sleep(1500 * time.Millisecond)
-	if moved := d.position() - first; !approx(moved, 1_500_000, 500_000) {
-		t.Errorf("in 1.5 s it moved %d µs", moved)
+	askedAgain := time.Now()
+	moved := d.position() - first
+	lo, hi := askedAgain.Sub(answered)-50*time.Millisecond, time.Since(asked)+50*time.Millisecond
+	if moved < lo.Microseconds() || moved > hi.Microseconds() {
+		t.Errorf("it moved %d µs, in from %v to %v", moved, lo, hi)
 	}
 	d.setCast(casting("paused", "position", 600))
 	d.waitShown("Paused")
@@ -111,15 +123,18 @@ func TestCast_Seek(t *testing.T) {
 	quiet(2 * time.Second)
 	d.waitCastSent("seek 90", "seek 0", "seek 1234")
 
-	// While it plays, from the position it has reached
+	// While it plays, from the position it has reached: 1:40 when beam mpris heard it, after
+	// it was said, and on from there
+	said := time.Now()
 	d.setCast(casting("playing", "position", 100))
 	d.waitShown("Playing")
 	d.press("Seek", "x", int64(10_000_000))
+	since := int(time.Since(said).Seconds())
 	d.Until("a seek", func() bool { return len(d.castSent()) == 4 })
 	last := d.castSent()[3]
 	secs, err := strconv.Atoi(strings.TrimPrefix(last, "seek "))
-	if err != nil || secs < 110 || secs > 113 {
-		t.Errorf("sent %q, about seek 110", last)
+	if err != nil || secs < 110 || secs > 110+since {
+		t.Errorf("sent %q, from seek 110 to seek %d", last, 110+since)
 	}
 }
 
