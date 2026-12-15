@@ -27,9 +27,15 @@ type ran struct {
 // run runs ffmpeg, ffprobe or yt-dlp to its end, with this on its stdin. Past its time, or
 // once ctx is done, it's killed: that program only, the one started here.
 func run(ctx context.Context, timeout time.Duration, stdin, name string, args ...string) (ran, error) {
+	return runIn(ctx, nil, timeout, stdin, name, args...)
+}
+
+// runIn is run with another environment; nil is this program's.
+func runIn(ctx context.Context, env []string, timeout time.Duration, stdin, name string, args ...string) (ran, error) {
 	limited, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	cmd := exec.CommandContext(limited, name, args...)
+	cmd.Env = env
 	cmd.WaitDelay = time.Second // a child of its own holding its output doesn't hold us
 	if stdin != "" {
 		cmd.Stdin = strings.NewReader(stdin)

@@ -44,6 +44,9 @@ func TestMain(m *testing.M) {
 			time.Sleep(time.Minute)
 			os.Exit(0)
 		}
+		if ms, _ := strconv.Atoi(os.Getenv("CASTER_TEST_LATE")); ms > 0 && len(os.Args) > 1 && os.Args[1] == "daemon" {
+			time.Sleep(time.Duration(ms) * time.Millisecond) // a service slow to start, as on a busy machine
+		}
 		os.Exit(Main(os.Args[1:], nil, func(s *Service, _ string) player {
 			if ms, _ := strconv.Atoi(os.Getenv("CASTER_TEST_IDLE")); ms > 0 {
 				s.idleEnd = time.Duration(ms) * time.Millisecond
@@ -348,11 +351,34 @@ func TestSeveralClientsAtOnceStartOneService(t *testing.T) {
 	if n := strings.Count(h.log(), "cast daemon on :"); n != 1 {
 		t.Errorf("%d services\n%s", n, h.log())
 	}
-	// Nor is another left waiting for this one's end
+	// Nor is another left waiting for this one's end: once it's gone, none comes
+	pid := h.pid()
 	h.ok("", "quit")
+	h.until("it to end", func() bool { return syscall.Kill(pid, 0) != nil })
 	time.Sleep(500 * time.Millisecond)
-	if h.pid() != 0 {
-		t.Error("another service took over after quit")
+	if h.pid() != 0 || strings.Count(h.log(), "cast daemon on :") != 1 {
+		t.Errorf("another service took over after quit\n%s", h.log())
+	}
+}
+
+// A command whose service was slow to start, while another's answered, leaves none behind: it
+// would take over once that one had gone.
+func TestAServiceStartedTooLateIsntLeft(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	late := h.command("resync")
+	late.Env = append(slices.Clip(h.env), "CASTER_TEST_LATE=1500")
+	said := make(chan string)
+	go func() { said <- h.says(late) }()
+	time.Sleep(300 * time.Millisecond) // its service is asleep: this one's starts first
+	h.ok("", "resync")
+	if s := <-said; s != "" {
+		t.Error(s)
+	}
+	h.ok("", "quit")
+	time.Sleep(2500 * time.Millisecond) // the late one's would have woken by now
+	if h.pid() != 0 || strings.Count(h.log(), "cast daemon on :") != 1 {
+		t.Errorf("the late service took over after quit\n%s", h.log())
 	}
 }
 

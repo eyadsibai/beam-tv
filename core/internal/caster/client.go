@@ -264,6 +264,11 @@ func (c *client) startService() (*net.UnixConn, error) {
 		case <-time.After(50 * time.Millisecond):
 		}
 		if conn, _ := connect(c.dir, time.Second); conn != nil {
+			// Another client's answered first. This one's, still starting, would wait for that
+			// one's lock, and take its place once it had gone (a quit, say): it ends now.
+			if pid := peerPID(conn); !last && pid != 0 && pid != cmd.Process.Pid {
+				_ = cmd.Process.Signal(syscall.SIGTERM) // not the service yet; one that has ended already needs nothing
+			}
 			return conn, nil
 		}
 		if last {
