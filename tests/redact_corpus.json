@@ -71,6 +71,9 @@
     {"in": "invalid token: the TV refused, token: abcdef, token: 12345", "out": "invalid token: the TV refused, token: abcdef, token: 12345"},
     {"in": "token:   87651234, refused; Access_Token: abc_DEF-123x ok", "out": "token:   …, refused; Access_Token: … ok"},
     {"in": "{\"token\":87651234} and {'token': 99887766}", "out": "{\"…\":…} and {'…': …}"},
+    {"in": "token: x-token: 12345678", "out": "token: x-token: …"},
+    {"in": "token: token: 12345678", "out": "token: token: …"},
+    {"in": "token: 12345é and deadbeefcafé stays", "out": "token: 12345é and deadbeefcafé stays"},
     {"in": "", "out": ""}
   ]
 }

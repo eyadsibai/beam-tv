@@ -13,8 +13,10 @@ import (
 	"net/url"
 	"os/exec"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
@@ -141,26 +143,79 @@ func hideSearch(text, query string) string {
 	return strings.Join(lines, "\n")
 }
 
-// searchMark stands in for the search while links are rewritten: a word, so a link it stands
-// in stays one (a search of "https" makes the scheme the mark: still a link). Any copy of it
-// already in the text goes first.
-const searchMark = "beamsearchmark0"
-
-var searchMarkRe = regexp.MustCompile("(?i)" + searchMark)
+type span struct {
+	start, end int
+	link       bool
+}
 
 // searchError is yt-dlp's error, to show, with the search and the links in it gone
-// (tvcommon.search_error). The search first (one with a link in it no longer matches once the
-// link is rewritten), as a mark with no space, so a link with the search in it
-// (?search_query=cats&sp=...) is still rewritten whole.
+// (tvcommon.search_error). Spans are matched on the original text and merged: a search that
+// covers a whole link becomes "the search", while any link only partly matched by the search
+// (e.g. a search of "https://" or "://") stays "the link".
 func searchError(text, query string) string {
-	marked := nameNoSearchAs(searchMarkRe.ReplaceAllLiteralString(text, ""), query, searchMark)
-	return strings.ReplaceAll(anyLinkRe.ReplaceAllLiteralString(marked, "the link"), searchMark, "the search")
+	var spans []span
+	for _, m := range searchSpans(text, query) {
+		spans = append(spans, span{m[0], m[1], false})
+	}
+	for _, m := range anyLinkRe.FindAllStringIndex(text, -1) {
+		spans = append(spans, span{m[0], m[1], true})
+	}
+	if len(spans) == 0 {
+		return text
+	}
+	slices.SortFunc(spans, func(a, b span) int {
+		if a.start != b.start {
+			return a.start - b.start
+		}
+		if a.end != b.end {
+			return b.end - a.end // longer span first so a covering search precedes its link
+		}
+		if a.link != b.link {
+			if !a.link {
+				return -1
+			}
+			return 1
+		}
+		return 0
+	})
+	var out strings.Builder
+	pos := 0
+	for i := 0; i < len(spans); {
+		s, e, isLink := spans[i].start, spans[i].end, spans[i].link
+		origEnd := e
+		for i++; i < len(spans) && spans[i].start < e; i++ {
+			if spans[i].end > e {
+				e = spans[i].end
+			}
+		}
+		out.WriteString(text[pos:s])
+		if !isLink && e == origEnd {
+			out.WriteString("the search")
+		} else {
+			out.WriteString("the link")
+		}
+		pos = e
+	}
+	out.WriteString(text[pos:])
+	return out.String()
 }
 
 // nameNoSearch is yt-dlp's error, to show, with every form of the search in it, as given (its
 // words with any spacing, any case) or URL-encoded, written "the search" (tvcommon.name_no_search).
 func nameNoSearch(text, query string) string {
-	return nameNoSearchAs(text, query, "the search")
+	spans := searchSpans(text, query)
+	if len(spans) == 0 {
+		return text
+	}
+	var out strings.Builder
+	last := 0
+	for _, m := range spans {
+		out.WriteString(text[last:m[0]])
+		out.WriteString("the search")
+		last = m[1]
+	}
+	out.WriteString(text[last:])
+	return out.String()
 }
 
 // searchEncodings is the search as a link would carry it: a space as + or %20, and / as %2F
@@ -174,20 +229,21 @@ func searchEncodings(q string) []string {
 	return forms
 }
 
-// spaceRe is Python's \s between the words: any space, NBSP and the like too
-const spaceRe = `[\s\p{Z}\x{85}]+`
+// spaceRe is Python's \s between the words: any space, \v, \x1c-\x1f, NBSP and the like too
+const spaceRe = `[\s\x0b\x1c-\x1f\p{Z}\x{85}]+`
 
-// nameNoSearchAs writes every form of the search as name, as a whole word (not next to a
-// letter or digit), so a search of one letter doesn't take it out of every word.
-func nameNoSearchAs(text, query, name string) string {
-	words := strings.Fields(query)
+// searchSpans finds every non-overlapping match of query in text (as given with any spacing,
+// any case, or URL-encoded), checking whole-word boundaries only on edges of query that are
+// ASCII letters or digits so a search starting or ending with punctuation still matches.
+func searchSpans(text, query string) [][2]int {
+	words := py.Fields(query)
 	if len(words) == 0 {
-		return text
+		return nil
 	}
+	q := strings.Join(words, " ")
 	for i, w := range words {
 		words[i] = regexp.QuoteMeta(w)
 	}
-	q := strings.Join(strings.Fields(query), " ")
 	forms := []string{strings.Join(words, spaceRe)}
 	for _, f := range searchEncodings(q) {
 		if f != q {
@@ -195,33 +251,32 @@ func nameNoSearchAs(text, query, name string) string {
 		}
 	}
 	// Go's regexp has no lookaround: each form is tried in turn, as Python's alternation does,
-	// where the byte before isn't a letter or digit, and kept where the byte after isn't either
+	// checking the neighbouring byte only on edges of q that are ASCII letters or digits
+	lead, trail := isAlnum(q[0]), isAlnum(q[len(q)-1])
 	res := make([]*regexp.Regexp, len(forms))
 	for i, f := range forms {
 		res[i] = regexp.MustCompile("(?i)^(?:" + f + ")")
 	}
-	var out strings.Builder
-	last := 0
+	var spans [][2]int
 	for i := 0; i < len(text); {
 		end := -1
-		if i == 0 || !isAlnum(text[i-1]) {
+		if !lead || i == 0 || !isAlnum(text[i-1]) {
 			for _, re := range res {
-				if m := re.FindStringIndex(text[i:]); m != nil && (i+m[1] == len(text) || !isAlnum(text[i+m[1]])) {
+				if m := re.FindStringIndex(text[i:]); m != nil && (!trail || i+m[1] == len(text) || !isAlnum(text[i+m[1]])) {
 					end = i + m[1]
 					break
 				}
 			}
 		}
 		if end <= i {
-			i++
+			_, size := utf8.DecodeRuneInString(text[i:])
+			i += size
 			continue
 		}
-		out.WriteString(text[last:i])
-		out.WriteString(name)
-		last, i = end, end
+		spans = append(spans, [2]int{i, end})
+		i = end
 	}
-	out.WriteString(text[last:])
-	return out.String()
+	return spans
 }
 
 func isAlnum(c byte) bool {
