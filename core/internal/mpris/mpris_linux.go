@@ -89,19 +89,7 @@ func Run(args []string, o Options) int {
 	signal.Notify(signals, syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP)
 	defer signal.Stop(signals)
 	b.ctx, b.stop = context.WithCancel(context.Background())
-	b.name = &ownedName{name: busName, log: b.log, backoff: newBackoff(nameRetry[0], nameRetry[1]),
-		clock: time.Now, schedule: afterFunc,
-		request: func() (bool, error) {
-			ctx, cancel := context.WithTimeout(b.ctx, 30*time.Second)
-			defer cancel()
-			got, err := conn.RequestName(ctx, busName, dbus.NameDoNotQueue)
-			return got == dbus.NamePrimaryOwner || got == dbus.NameAlreadyOwner, err
-		},
-		release: func() error {
-			ctx, cancel := context.WithTimeout(b.ctx, 30*time.Second)
-			defer cancel()
-			return conn.ReleaseName(ctx, busName)
-		}}
+	b.name = b.ownName(conn)
 	conn.Handle(b.handle)
 
 	b.mu.Lock()
@@ -158,6 +146,24 @@ func (b *bridge) logSafe(note, safe, detail string) {
 	fmt.Fprintln(b.o.Stderr, "beam mpris: "+note)
 	b.errMu.Unlock()
 	beamlog.LogSafe("mpris", "WARN", safe, detail)
+}
+
+// ownName is the player's name on the bus, held while there's something to control.
+func (b *bridge) ownName(conn *dbus.Conn) *ownedName {
+	asking, abort := context.WithCancel(b.ctx) // ended by close, before b.ctx is
+	return &ownedName{name: busName, log: b.log, backoff: newBackoff(nameRetry[0], nameRetry[1]),
+		clock: time.Now, schedule: afterFunc, abort: abort,
+		request: func() (bool, error) {
+			ctx, cancel := context.WithTimeout(asking, 30*time.Second)
+			defer cancel()
+			got, err := conn.RequestName(ctx, busName, dbus.NameDoNotQueue)
+			return got == dbus.NamePrimaryOwner || got == dbus.NameAlreadyOwner, err
+		},
+		release: func() error {
+			ctx, cancel := context.WithTimeout(asking, 30*time.Second)
+			defer cancel()
+			return conn.ReleaseName(ctx, busName)
+		}}
 }
 
 // ---------- what's shown ----------

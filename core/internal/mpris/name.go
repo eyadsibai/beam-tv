@@ -18,6 +18,7 @@ type ownedName struct {
 	backoff  *backoff
 	clock    func() time.Time
 	schedule func(time.Duration, func()) (stop func()) // time.AfterFunc
+	abort    func()                                    // ends a request or a release that's out (nil: none to end)
 
 	wmu    sync.Mutex
 	wanted bool
@@ -55,17 +56,26 @@ func (n *ownedName) wish() (wanted, closed bool) {
 	return n.wanted, n.closed
 }
 
+func (n *ownedName) isClosed() bool {
+	_, closed := n.wish()
+	return closed
+}
+
 func (n *ownedName) settleNow() {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	n.settle()
 }
 
-// close drops a pending retry (at the end).
+// close drops a pending retry (at the end), and doesn't wait for the bus to answer a request
+// or a release that's out: it's ended, and nothing is said of it.
 func (n *ownedName) close() {
 	n.wmu.Lock()
 	n.closed = true
 	n.wmu.Unlock()
+	if n.abort != nil {
+		n.abort()
+	}
 	n.mu.Lock()
 	n.stopRetry()
 	n.mu.Unlock()
@@ -87,7 +97,7 @@ func (n *ownedName) settle() {
 	}
 	if !want {
 		n.owned, n.unsure = false, false
-		if err := n.release(); err != nil { // the bus went away, say
+		if err := n.release(); err != nil && !n.isClosed() { // the bus went away, say
 			n.log(fmt.Sprintf("couldn't release %s: %v", n.name, err))
 		}
 		return
@@ -96,6 +106,9 @@ func (n *ownedName) settle() {
 		return
 	}
 	ok, err := n.request()
+	if n.isClosed() { // ended while it was out
+		return
+	}
 	why := "is taken by something else"
 	n.unsure = err != nil
 	if err != nil {

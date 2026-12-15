@@ -8,6 +8,8 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -182,5 +184,61 @@ func TestWatchCast_TheEndAsksTheTV(t *testing.T) {
 				t.Errorf("%d asks once it ended, not 1", n)
 			}
 		})
+	}
+}
+
+// lockedBuilder is a strings.Builder that's written and read from more than one goroutine.
+type lockedBuilder struct {
+	mu sync.Mutex
+	b  strings.Builder
+}
+
+func (l *lockedBuilder) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.Write(p)
+}
+
+func (l *lockedBuilder) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.String()
+}
+
+// The end doesn't wait for a name request the bus hasn't answered (up to 30 s, with the
+// bridge's lock held), and says nothing of it, or of a release after it.
+func TestName_TheEndWithARequestOut(t *testing.T) {
+	dir, err := os.MkdirTemp("", "dbus") // short: a socket's path has a limit
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	bus := dbustest.Start(t, filepath.Join(dir, "bus"), os.Getenv("BEAM_CONTRACT_STRICT") != "")
+	conn, err := dbus.Dial(bus.Address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { conn.Close() })
+	b := newBridge(t)
+	var errs lockedBuilder
+	b.o.Stderr, b.conn = &errs, conn
+	b.name = b.ownName(conn)
+	if err := bus.Freeze(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { bus.Thaw() })
+	b.name.want(true)
+	time.Sleep(200 * time.Millisecond) // the request is out
+	closed := make(chan struct{})
+	go func() { b.name.close(); close(closed) }()
+	select {
+	case <-closed:
+	case <-time.After(3 * time.Second):
+		t.Fatal("the end waited for the bus to answer the request")
+	}
+	b.name.want(false)
+	time.Sleep(200 * time.Millisecond)
+	if e := errs.String(); e != "" {
+		t.Errorf("it said %q", e)
 	}
 }
