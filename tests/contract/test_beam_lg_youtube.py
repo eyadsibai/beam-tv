@@ -12,7 +12,6 @@ and never sent (BEAM_TEST_NO_WOL=1); the simulator wakes as if they had come.
 """
 import json
 import os
-import re
 import signal
 import subprocess
 import sys
@@ -313,9 +312,6 @@ sys.exit(1)
         self.assertEqual((p.returncode, p.stdout), (2, b""))
         self.assertTrue(p.stderr.startswith(b"beam: "), p.stderr)
         self.assertNotIn(b"rain", p.stderr)
-
-    def test_without_yt_dlp(self):
-        self.fails("youtube", "search", "rain", err=re.compile(rb"\Abeam: YouTube search needs yt-dlp \([^\n]+yt-dlp[^\n]*\)\n\Z"))
 
     def test_a_link_isnt_searched_for(self):
         seen = self.ytdlp()

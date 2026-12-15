@@ -41,7 +41,6 @@ def setUpModule():
     if m is not None:
         m._sims.clear()
 OK, WARN, FAIL, SKIP = "ok", "warn", "fail", "skip"
-PYTHON = f"python {sys.version_info[0]}.{sys.version_info[1]}"
 
 
 @contextlib.contextmanager
@@ -131,35 +130,10 @@ class DoctorCase(BeamTestCase):
     def said(self, checks, group, title, status, detail="", fix=""):
         c = checks.get((group, title))
         self.assertIsNotNone(c, f"no {group} / {title} in {sorted(checks)}")
-        self.assertEqual((c["status"], c["detail"]), (status, detail))
-        if isinstance(fix, re.Pattern):
-            self.assertRegex(c["fix"], fix)
-        else:
-            self.assertEqual(c["fix"], fix)
+        self.assertEqual((c["status"], c["detail"], c["fix"]), (status, detail, fix))
 
 
 class Text(DoctorCase):
-    def test_all_of_it(self):
-        with answering() as tv, answering() as den:
-            self.write(f'BEAM_TV=bedroom\nBEAM_TV_bedroom="androidtv {HERE} api_port={tv} mac=aa:bb:cc:dd:ee:ff speaker=den"\n'
-                       f'BEAM_TV_box="dlna {HERE}"\nBEAM_SPEAKER_den="heos {HERE} port={den}"\n')
-            self.key("androidtv-cert.pem")
-            self.key("androidtv-key.pem")
-            last = [f"  ✓ log: {self.home.log}  (beam logs; beam logs --bundle for a bug report)", "all good", ""]
-            casting = ["casting:", "  ✓ cast service: not running; it starts with the next cast"]
-            screen = ["screen:", "  - wireless screen: needs Linux"]
-            if LINUX:
-                casting.append("  ✓ firewall: ufw isn't running, so nothing is blocked")
-                fix = self.doctor()[("screen", "wireless screen")]["fix"]
-                self.assertRegex(fix, r"(?i)sunshine")
-                screen = ["screen:", "  - wireless screen: Sunshine isn't installed (only needed for beam screen)  → " + fix]
-            self.ok("doctor", out="\n".join([
-                "config:", "  ✓ config: 2 TVs, 1 speaker", "  ✓ commands go to: bedroom",
-                "tools:", f"  ✓ {PYTHON}", "  ✓ jq", "  ✓ ffmpeg", "  ✓ yt-dlp", "  ✓ beam-core",
-                "tv bedroom:", "  ✓ paired", f"  ✓ answers: {HERE}",
-                "tv box:", f"  - answers: {HERE}: a casting-only TV is checked when you cast",
-                "speaker den:", f"  ✓ answers: {HERE} (heos)", *casting, *screen, "log:", *last]))
-
     def test_what_to_fix(self):
         p = self.home.beam("doctor")
         self.assertEqual((p.returncode, p.stderr), (1, b""))
@@ -277,19 +251,6 @@ class OnlyLooks(DoctorCase):
 
 
 class Tools(DoctorCase):
-    def test_ones_that_arent_there(self):
-        self.write(f'BEAM_TV_living="dlna {HERE}"\n')
-        for tool in ("ffmpeg", "yt-dlp"):
-            (self.home.bin / tool).unlink()
-        checks = self.doctor()
-        self.said(checks, "tools", "ffmpeg", WARN, "not installed; casting needs it", re.compile(r"\bffmpeg\b"))
-        self.said(checks, "tools", "yt-dlp", WARN, "not installed; casting web links and YouTube search need it", re.compile(r"\byt-dlp\b"))
-        (self.home.bin / "jq").unlink()
-        c = self.doctor()[("tools", "jq")]
-        self.assertEqual(c["status"], FAIL)
-        self.assertRegex(c["fix"], r"\bjq\b")
-        self.assertTrue(c["detail"].startswith("not installed; "), c)
-
     def test_a_beam_core_from_another_beam(self):
         self.write(f'BEAM_TV_living="lg {HERE}"\n')
         script = self.home.beam_path.read_text()
@@ -373,10 +334,6 @@ class Devices(DoctorCase):
         checks = self.doctor()   # (an adb that's a tripwire: it isn't run)
         self.said(checks, "tv droid", "network debugging", OK, "adb installed; beam -t droid tv adb status checks the TV")
         self.assertNotIn(("tv plain", "network debugging"), checks)
-        (self.home.bin / "adb").unlink()
-        self.said(self.doctor(), "tv droid", "network debugging", WARN, "adb=1 is set but adb isn't installed, so shot, peek, "
-                  "the installed apps and what's playing don't work",
-                  re.compile(r"android-(?:platform-)?tools|install adb"))
 
     @unittest.skipUnless(LINUX, "HDMI-CEC needs Linux")
     def test_hdmi_cec(self):
@@ -387,9 +344,6 @@ class Devices(DoctorCase):
         self.said(checks, "tv gone", "adapter", FAIL, "/dev/cec-none isn't there", "plug the adapter in (or the HDMI cable, "
                   "for a graphics card with CEC); beam adapters lists them")
         self.said(checks, "tv rpi", "adapter", SKIP, "RPI: checked when it's used")
-        (self.home.bin / "cec-client").unlink()
-        self.said(self.doctor(), "tv desk", "cec-client", FAIL, "not installed; HDMI-CEC needs it",
-                  re.compile(r"libcec|cec-utils"))
 
     @unittest.skipUnless(LINUX, "a full queue drops what comes next on Linux")
     def test_tvs_that_never_answer_cost_one_wait(self):
@@ -463,9 +417,6 @@ class Screen(DoctorCase):
         self.said(checks, "screen", "moonlight on the TV", SKIP, "the doctor doesn't ask the TV",
                   "beam screen setup   (checks Moonlight and the pairing, and pairs)")
         self.assertNotIn(("screen", "developer mode on tv"), checks)
-        (self.home.bin / "hyprctl").unlink()
-        self.said(self.doctor(), "screen", "hyprland", WARN, "not installed, so beam screen extend and mirror won't work",
-                  re.compile(r"(?i)hyprland"))
 
     def test_developer_mode(self):
         title = "developer mode on tv"

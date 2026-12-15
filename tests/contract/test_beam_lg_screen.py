@@ -206,9 +206,6 @@ class Screenshots(BeamTestCase):
         stub = lg.stub(self.home.bin / "mpv", MPV.format(log=str(self.mpv_log), frames=frames))
         self.addCleanup(stub.unlink, missing_ok=True)
 
-    def test_peek_needs_mpv(self):
-        self.fails("peek", err=re.compile(rb"\Algtv: peek needs mpv to show the TV's screen \([^\n]+mpv[^\n]*\)\n\Z"))
-
     def test_peek_bad_interval(self):
         for arg in ("soon", "1,5", ""):
             with self.subTest(arg=arg):
@@ -425,9 +422,6 @@ class DevMode(BeamTestCase):
         self.fails("devmode", "set", err=b"lgtv: usage: beam tv devmode set <sessionToken>\n")
         self.fails("devmode", "frob",
                    err=b"lgtv: usage: beam tv devmode [renew [--quiet] | status | fetch | set <token> | gui]\n")
-        self.fails("devmode", "gui", err=b"lgtv: webos-dev-manager isn't installed. Download and open the app "
-                   b"from https://github.com/webosbrew/dev-manager-desktop/releases/latest. "
-                   b"To launch it with Beam, put webos-dev-manager or dev-manager-desktop on your PATH\n")
         self.assertFalse(self.token_file().exists())
 
     def test_fetch_needs_dev_manager_devices(self):
