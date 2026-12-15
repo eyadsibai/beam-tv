@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -38,6 +39,15 @@ func newLibraries(t *testing.T) *libraries {
 	l := &libraries{t: t, jf: jellyfin(t), px: plex(t)}
 	// The servers are on loopback, which the bash beam's Python reaches only past no proxy
 	l.h = contract.New(t).With("no_proxy=127.0.0.1", "NO_PROXY=127.0.0.1")
+	// python3 notes each time it's asked to run library.py, which the Go beam never hands it
+	python, err := exec.LookPath("python3")
+	contract.Need(t, err == nil, "the bash beam needs python3")
+	l.h.Stub("python3", `case "$*" in *library.py*) echo "$*" >>'`+l.h.Path("library-py-runs")+`' ;; esac; exec '`+python+`' "$@"`)
+	t.Cleanup(func() {
+		if b, _ := os.ReadFile(l.h.Path("library-py-runs")); contract.InGo() && len(b) > 0 {
+			t.Errorf("the Go beam handed beam library back, and library.py ran:\n%s", b)
+		}
+	})
 	t.Cleanup(l.nothingLeaked)
 	return l
 }
@@ -157,4 +167,19 @@ func TestAConfigOnlyAShellReads(t *testing.T) {
 	l := newLibraries(t)
 	l.put("if true; then WHO=u1; fi")
 	l.eachCommand()
+}
+
+// One not even bash can read: it says why, both ways, and nothing is changed.
+func TestOneNotEvenAShellReads(t *testing.T) {
+	l := newLibraries(t)
+	l.put("if then")
+	for _, args := range [][]string{{"list"}, {"recent"}, {"search", "x"}, {"remove", "jf"}} {
+		r := l.beam(l.h, args...)
+		if r.Code == 0 || r.Out != "" || !strings.Contains(r.Err, "syntax error") || strings.Contains(r.Err, "Traceback") {
+			t.Errorf("beam library %s: exit %d, stdout %q, stderr %q", strings.Join(args, " "), r.Code, r.Out, r.Err)
+		}
+	}
+	if _, err := os.Stat(l.keys("jf.token")); err != nil {
+		t.Errorf("jf's token: %v", err)
+	}
 }

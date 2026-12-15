@@ -861,18 +861,5 @@ class GoOnly(LibraryTestCase):
         self.assertLess(time.monotonic() - start, 19)
 
 
-class HandedBack(LibraryTestCase):
-    """Until beam-core has it, the bash beam runs library.py under the Go beam too."""
-
-    hands_back = True
-
-    def test_the_bash_beam_does_it(self):
-        self.put()
-        for args in (("--help",), ("list",), ("list", "--json"), ("recent",), ("search", "--json", "zanzibar"),
-                     ("remove", "nope"), ("zanzibar",)):
-            with self.subTest(args=args):
-                self.same_both_ways("library", *args)
-
-
 if __name__ == "__main__":
     unittest.main()

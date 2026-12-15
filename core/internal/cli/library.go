@@ -20,7 +20,7 @@ import (
 )
 
 // beam library: media servers set up, searched and forgotten, as library.py did it but for
-// what docs/go-redesign.md lists; tests/contract/test_beam_library.py holds both to it.
+// what docs/go-redesign.md lists; tests/contract/test_beam_library.py holds both beams to it.
 
 const libraryHelp = `  beam library add jellyfin URL [--name NAME] [--user USER] [--api-key]
                                  sign in once (the password is asked without echo and never
@@ -36,8 +36,8 @@ const libraryHelp = `  beam library add jellyfin URL [--name NAME] [--user USER]
                                  query is all words, even ones that start with -
 `
 
-// errHandBack is a config only a shell can read, which it doesn't: the bash beam says why.
-var errHandBack = errors.New("the bash beam does it")
+// errHandBack is a config only a shell can read, which bash couldn't: the bash beam says why.
+var errHandBack = errors.New("the bash beam says why")
 
 func (b *beam) library(args []string) int {
 	cmd := ""
@@ -48,8 +48,7 @@ func (b *beam) library(args []string) int {
 	var err error
 	switch cmd {
 	case "add", "remove", "forget", "list", "search", "recent":
-		change := cmd == "add" || cmd == "remove" || cmd == "forget"
-		if err := b.librarySettings(change); errors.Is(err, errHandBack) {
+		if err := b.librarySettings(); errors.Is(err, errHandBack) {
 			return b.declined()
 		} else if err != nil {
 			return b.failed(err)
@@ -100,8 +99,8 @@ func (b *beam) untilStopped(ctx context.Context, do func(context.Context) error)
 
 // librarySettings readies the settings before anything else is read: a library's line may use a
 // variable the config sets, and a proxy, a certificate's file or the cache's place set there
-// counts, as when the bash beam ran the config. change: the command changes them, as beam use does.
-func (b *beam) librarySettings(change bool) error {
+// counts, as when the bash beam ran the config. One only a shell can read, bash reads.
+func (b *beam) librarySettings() error {
 	if err := config.Readable(); err != nil {
 		return err
 	}
@@ -109,7 +108,7 @@ func (b *beam) librarySettings(change bool) error {
 	if err != nil {
 		return err
 	}
-	if !plain && !(change && config.ReadAsBash(b.stdout, b.stderr)) {
+	if !plain && !config.ReadAsBash(b.stdout, b.stderr) {
 		return errHandBack
 	}
 	if err := config.Migrate(b.stderr); err != nil || !plain { // ReadAsBash has put them in the environment
