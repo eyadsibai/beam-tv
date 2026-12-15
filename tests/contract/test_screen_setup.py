@@ -392,6 +392,26 @@ WRONG = ("Sunshine didn't take it: the PIN was wrong, or Moonlight stopped waiti
 AUTH = "Basic " + base64.b64encode(f"{USER}:{PASSWORD}".encode()).decode()
 
 
+def on_a_command_line(cmdline, secret):
+    """Whether secret is one of a process's arguments, or a word in one; not the tests' own terminal's."""
+    word = rb"(?<![A-Za-z0-9])" + re.escape(secret.encode()) + rb"(?![A-Za-z0-9])"
+    return bool(re.search(word, cmdline)) and b"on_a_terminal.py" not in cmdline
+
+
+class OnACommandLine(unittest.TestCase):
+    def test_a_word_in_an_argument_and_not_part_of_one(self):
+        for cmdline, secret, on in (
+                (b"beam\0screen\0pair\0" + PIN.encode() + b"\0", PIN, True),
+                (b"curl\0-d\0pin=" + PIN.encode() + b"&x=1\0", PIN, True),
+                (b"curl\0-u\0" + f"{USER}:{PASSWORD}".encode() + b"\0", PASSWORD, True),
+                # a runner's random path with the PIN's digits in it (CI, 2026-12-15)
+                (b"/usr/bin/bash\0-e\0/home/runner/work/_temp/ae" + PIN.encode() + b"bf-f6ec-4fde.sh\0", PIN, False),
+                (b"sleep\0" + PIN.encode() + b"1\0", PIN, False),
+                (b"python3\0on_a_terminal.py\0" + PIN.encode() + b"\0", PIN, False)):
+            with self.subTest(cmdline=cmdline):
+                self.assertIs(on_a_command_line(cmdline, secret), on)
+
+
 class Pairs(SetupCase):
     def setUp(self):
         super().setUp()
@@ -407,7 +427,7 @@ class Pairs(SetupCase):
             self.assertNotIn(secret, (p.stdout + p.stderr).replace(HOST, ""))
             self.assertNotIn(secret, log.replace(HOST, ""))
             # the tests' own terminal has the answers on its command line, this run's or another's
-            self.assertFalse([c for c in self.sun.cmdlines if secret.encode() in c and b"on_a_terminal.py" not in c])
+            self.assertFalse([c for c in self.sun.cmdlines if on_a_command_line(c, secret)])
         before, on, rest = p.stdout.partition(EXTENDED)
         self.assertEqual((before, on), (OPENING, EXTENDED), p.stdout + p.stderr)
         p.stdout = rest.split("\n", 1)[1] if rest.startswith("Moonlight opened") else rest
