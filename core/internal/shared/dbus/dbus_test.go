@@ -1,11 +1,13 @@
 package dbus
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"net"
 	"os"
@@ -601,5 +603,136 @@ func TestBus_OddFolder(t *testing.T) {
 	b := dbustest.Start(t, filepath.Join(dir, "bus"), os.Getenv("BEAM_CONTRACT_STRICT") != "")
 	if c := dial(t, b.Address); !strings.HasPrefix(c.Name(), ":") {
 		t.Errorf("name %q", c.Name())
+	}
+}
+
+// fakeBus is the other end of a connection, played by the test: it lets the client log in,
+// answers its Hello with hello's body, and then does only what the test does.
+type fakeBus struct {
+	t  *testing.T
+	nc net.Conn
+	r  *bufio.Reader
+}
+
+// dialFake is a Conn to a fakeBus, and the bus; err is Dial's.
+func dialFake(t *testing.T, sig Signature, hello ...any) (*Conn, *fakeBus, error) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "bus")
+	l, err := net.Listen("unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	served := make(chan *fakeBus, 1)
+	go func() {
+		defer close(served)
+		nc, err := l.Accept()
+		if err != nil {
+			return
+		}
+		t.Cleanup(func() { nc.Close() })
+		b := &fakeBus{t: t, nc: nc, r: bufio.NewReader(nc)}
+		nul := make([]byte, 1)
+		if _, err := io.ReadFull(b.r, nul); err != nil {
+			return
+		}
+		if line, err := b.r.ReadString('\n'); err != nil || !strings.HasPrefix(line, "AUTH EXTERNAL ") {
+			return
+		}
+		io.WriteString(nc, "OK 0123456789abcdef0123456789abcdef\r\n")
+		if line, err := b.r.ReadString('\n'); err != nil || line != "BEGIN\r\n" {
+			return
+		}
+		m, err := readMessage(b.r)
+		if err != nil || m.Member != "Hello" {
+			return
+		}
+		served <- b
+		b.reply(m, sig, hello...)
+	}()
+	c, err := Dial("unix:path=" + escapeValue(path))
+	b := <-served
+	if b == nil && err == nil {
+		t.Fatal("the fake bus wasn't dialled")
+	}
+	if c != nil {
+		t.Cleanup(func() { c.Close() })
+	}
+	return c, b, err
+}
+
+// next is the next message the client sent (nil, and an error for the test, if there's none).
+// Like send, it may be called from any goroutine.
+func (b *fakeBus) next() *Message {
+	m, err := readMessage(b.r)
+	if err != nil {
+		b.t.Errorf("the fake bus read: %v", err)
+	}
+	return m
+}
+
+func (b *fakeBus) send(m *Message) {
+	m.Serial = 1
+	out, err := m.marshal()
+	if err == nil {
+		_, err = b.nc.Write(out)
+	}
+	if err != nil {
+		b.t.Errorf("the fake bus sent: %v", err)
+	}
+}
+
+func (b *fakeBus) reply(call *Message, sig Signature, body ...any) {
+	b.send(&Message{Type: TypeReturn, ReplySerial: call.Serial, Sender: BusName, Signature: sig, Body: body})
+}
+
+// A bus's answer that isn't what it should be is an error: Hello's must be a unique name, and
+// GetNameOwner's one; only NameHasNoOwner is nobody.
+func TestBusAnswers_Malformed(t *testing.T) {
+	if c, _, err := dialFake(t, "s", ":1.7"); err != nil || c.Name() != ":1.7" {
+		t.Fatalf("Hello: %v", err)
+	}
+	for name, hello := range map[string][]any{"a number": {uint32(5)}, "an empty name": {""}, "a well-known name": {"x.Y"}} {
+		sig := Signature("s")
+		if _, ok := hello[0].(uint32); ok {
+			sig = "u"
+		}
+		if c, _, err := dialFake(t, sig, hello...); err == nil {
+			t.Errorf("Hello's answer was %s, and Dial connected as %q", name, c.Name())
+		}
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	for name, answer := range map[string]func(b *fakeBus, call *Message){
+		"a number":       func(b *fakeBus, call *Message) { b.reply(call, "u", uint32(5)) },
+		"an empty name":  func(b *fakeBus, call *Message) { b.reply(call, "s", "") },
+		"nothing":        func(b *fakeBus, call *Message) { b.reply(call, "") },
+		"two names":      func(b *fakeBus, call *Message) { b.reply(call, "ss", ":1.2", ":1.3") },
+		"a name, and ok": nil,
+	} {
+		c, b, err := dialFake(t, "s", ":1.7")
+		if err != nil {
+			t.Fatal(err)
+		}
+		go func() {
+			call := b.next()
+			if call == nil {
+				return
+			}
+			if answer == nil {
+				b.reply(call, "s", ":1.2")
+				return
+			}
+			answer(b, call)
+		}()
+		owner, err := c.NameOwner(ctx, "x.Y")
+		if answer == nil {
+			if owner != ":1.2" || err != nil {
+				t.Errorf("NameOwner: %q, %v", owner, err)
+			}
+		} else if err == nil {
+			t.Errorf("GetNameOwner's answer was %s, and NameOwner said %q", name, owner)
+		}
 	}
 }

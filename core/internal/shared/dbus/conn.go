@@ -179,11 +179,12 @@ func start(nc net.Conn) (*Conn, error) {
 		c.Close()
 		return nil, err
 	}
-	if len(body) != 1 {
+	name, ok := uniqueName(body)
+	if !ok {
 		c.Close()
-		return nil, errors.New("dbus: Hello's answer had no name")
+		return nil, fmt.Errorf("dbus: Hello's answer wasn't a unique name: %#v", body)
 	}
-	c.name, _ = body[0].(string)
+	c.name = name
 	return c, nil
 }
 
@@ -400,8 +401,16 @@ func (c *Conn) NameOwner(ctx context.Context, name string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	s, _ := one[string](body)
-	return s, nil
+	if s, ok := uniqueName(body); ok {
+		return s, nil
+	}
+	return "", fmt.Errorf("dbus: GetNameOwner's answer wasn't a unique name: %#v", body)
+}
+
+// uniqueName is the one value of a bus's answer, if it's a unique name (":1.42").
+func uniqueName(body []any) (string, bool) {
+	s, ok := one[string](body)
+	return s, ok && len(s) > 1 && s[0] == ':'
 }
 
 func one[T any](body []any) (T, bool) {
