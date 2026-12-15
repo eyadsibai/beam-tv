@@ -150,6 +150,7 @@
   "remote.key.forward": "تقديم سريع",
   "remote.key.home": "الرئيسية (h)",
   "remote.key.info": "معلومات",
+  "remote.key.infoNone": "معلومات: لا يستجيب لها هذا التلفاز",
   "remote.key.left": "يسار",
   "remote.key.mute": "كتم صوت التلفاز",
   "remote.key.ok": "موافق (Enter)",

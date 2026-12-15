@@ -142,6 +142,7 @@
   "remote.key.forward": "Fast forward",
   "remote.key.home": "Home (h)",
   "remote.key.info": "Info",
+  "remote.key.infoNone": "Info: this TV has nothing for it",
   "remote.key.left": "Left",
   "remote.key.mute": "TV mute",
   "remote.key.ok": "OK (Enter)",

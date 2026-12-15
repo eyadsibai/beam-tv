@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net"
 	"net/http"
 	"reflect"
@@ -605,6 +606,26 @@ func TestStart_FailsAtWakeOnLAN(t *testing.T) {
 			continue
 		}
 		l.Close()
+	}
+}
+
+// Set refuses what has no JSON form, or more nesting than /_sim/set takes, rather than panic;
+// and changes nothing.
+func TestSet_NoJSONForm(t *testing.T) {
+	simtest.Turn(t)
+	s := tvOn(t)
+	before := s.State()
+	deep := any("x")
+	for range 100_000 {
+		deep = []any{deep}
+	}
+	for _, v := range []any{math.NaN(), math.Inf(-1), make(chan int), func() {}, deep} {
+		if err := s.Set(map[string]any{"volume": 7, "x": v}); err == nil {
+			t.Errorf("%T was taken", v)
+		}
+	}
+	if after := s.State(); !reflect.DeepEqual(before, after) {
+		t.Errorf("it changed:\n%+v\n%+v", before, after)
 	}
 }
 

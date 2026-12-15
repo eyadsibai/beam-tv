@@ -251,6 +251,13 @@ func TestKeys_SharedNamesBecomeSamsungs(t *testing.T) {
 		"KEY_FF", "KEY_REWIND", "KEY_CYAN", "KEY_UP", "KEY_HOME")
 }
 
+func TestKeys_Info(t *testing.T) {
+	// KEY_INFO, which Samsung lists (Info, 457): what it does on a Tizen TV is unverified (#305)
+	h := newTV(t)
+	h.Beam("key", "info").Want(0, "", "")
+	h.wantKeys("KEY_INFO")
+}
+
 func TestKeys_RawCodesPassThrough(t *testing.T) {
 	h := newTV(t)
 	h.Beam("key", "KEY_MENU", "key_tools").Want(0, "", "")

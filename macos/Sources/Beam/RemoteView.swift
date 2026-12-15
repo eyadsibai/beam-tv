@@ -58,7 +58,7 @@ struct RemoteView: View {
 
     /// The header's line is a failure: the remote's own, or an action's (an app that didn't open)
     private var failed: Bool {
-        !session.error.isEmpty || (session.connected && store.busy.isEmpty && store.failing)
+        !session.error.isEmpty || !session.keyError.isEmpty || (session.connected && store.busy.isEmpty && store.failing)
     }
 
     private var header: some View {
@@ -67,7 +67,8 @@ struct RemoteView: View {
                 .opacity(session.connected ? 1 : 0.5)
             VStack(alignment: .leading, spacing: 1) {
                 Text(store.tvTitle).font(.title3.bold())
-                Text(!session.error.isEmpty ? session.error : (session.connected ? store.statusLine : "Connecting…"))
+                Text(!session.error.isEmpty ? session.error : !session.keyError.isEmpty ? session.keyError
+                     : (session.connected ? store.statusLine : "Connecting…"))
                     .font(.caption)
                     .foregroundStyle(failed ? Color.red : Color.secondary)
                     .lineLimit(1)
@@ -251,7 +252,9 @@ struct RemoteView: View {
             VStack {
                 RoundKey(symbol: "house", help: "Home", lit: session.lit == "HOME") { session.key("HOME") }
                 Spacer()
-                RoundKey(symbol: "info.circle", help: "Info", lit: session.lit == "INFO") { session.key("INFO") }
+                RoundKey(symbol: "info.circle", help: session.tvInfo ? "Info" : "Info: this TV has nothing for it",
+                         lit: session.lit == "INFO") { session.key("INFO") }
+                    .disabled(!session.tvInfo).opacity(session.tvInfo ? 1 : 0.35)
             }
             .frame(maxWidth: .infinity)
         }
