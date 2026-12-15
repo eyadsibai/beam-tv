@@ -142,7 +142,7 @@ class Text(DoctorCase):
             self.key("androidtv-cert.pem")
             self.key("androidtv-key.pem")
             last = [f"  ✓ log: {self.home.log}  (beam logs; beam logs --bundle for a bug report)", "all good", ""]
-            uv = ["  ✓ uv"] if LINUX or not GO else []
+            uv = ["  ✓ uv"] if LINUX else []   # beam-core's doctor, whichever beam: only beam mpris needs uv, on Linux
             casting = ["casting:", "  ✓ cast service: not running; it starts with the next cast"]
             screen = ["screen:", "  - wireless screen: needs Linux"]
             if LINUX:
