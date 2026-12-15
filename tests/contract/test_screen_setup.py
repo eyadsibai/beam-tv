@@ -38,6 +38,22 @@ PAIR_NOW = "pair now? (Beam opens Moonlight on the TV and asks for the PIN it sh
 GONE_AFTER = "so Developer Mode, and Moonlight with it, goes away after 1000 hours"
 
 
+def said(log):
+    """What each line of the log says, without its time, component, level and process id."""
+    return re.sub(r"(?m)^\S+ \S+ [A-Z]+ \[\d+\] ", "", log)
+
+
+class TheLogsWords(unittest.TestCase):
+    """A secret is looked for in what the log says, not in its times and process ids: the PIN
+    (7294) was "found" in a line from process 57294."""
+
+    def test_a_pid_or_time_that_holds_the_pin(self):
+        log = (f"2026-12-15T11:22:12.510+0000 beam INFO [5{PIN}] screen pair: exit 0 in 6.54s\n"
+               f"2026-12-15T{PIN[:2]}:{PIN[2:]}:00.000+0000 beam INFO [1] screen pair: started\n")
+        self.assertNotIn(PIN, said(log))
+        self.assertIn(PIN, said(log.replace("exit 0", f"PIN {PIN}")))
+
+
 class SetupCase(ScreenTestCase):
     @classmethod
     def setUpClass(cls):
@@ -390,7 +406,7 @@ class Pairs(SetupCase):
         what it prints, the log, or a command line."""
         p = self.fed(lines, "pair", env=env)
         self.assertEqual(p.returncode, code, p.stdout + p.stderr)
-        log = (self.home.root / "state" / "beam" / "beam.log").read_text()
+        log = said((self.home.root / "state" / "beam" / "beam.log").read_text())
         for secret in (PASSWORD, PIN, AUTH):
             self.assertNotIn(secret, (p.stdout + p.stderr).replace(HOST, ""))
             self.assertNotIn(secret, log.replace(HOST, ""))
