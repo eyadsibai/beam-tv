@@ -403,6 +403,13 @@ func (p *Page) whyKept(asked *url.URL, to netip.AddrPort) *Error {
 }
 
 // Why a link's media wasn't fetched. The user is told where it led; the log isn't.
+// errNoDNS is a proxied link whose name the DNS didn't answer for: where the proxy would take
+// it can't be told, so it isn't fetched.
+func errNoDNS(host string) *Error {
+	return &Error{"the DNS didn't answer for " + host + ", so Beam can't tell where the proxy would take the link, and doesn't " +
+		"fetch it; check this computer's DNS settings, or try again", "the DNS didn't answer for the link's server"}
+}
+
 func errLeadsHome(where string) *Error {
 	return &Error{"the link's video leads to " + where + ", on this computer or the home network. Beam goes there only for a link " +
 		"that is at that address itself; if it's your own server, give its link", "the link's video leads to this computer or the home network"}

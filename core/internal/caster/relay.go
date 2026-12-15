@@ -346,7 +346,9 @@ func (r *relay) fetch(ctx context.Context, method, address string, own bool, byt
 			mine := own && (looksAtHome(u.Hostname()) || r.page.usersOwn() || u.Scheme == "https")
 			if port, _ := strconv.Atoi(portOf(u)); ok && !mine {
 				to, home, err := leadsHome(ctx, name, port)
-				if err != nil {
+				if err != nil && ctx.Err() == nil { // SERVFAIL, REFUSED, a time-out: not "no such name"
+					return nil, r.refuse(errNoDNS(u.Hostname()))
+				} else if err != nil {
 					return nil, errBadUpstream
 				}
 				if home {

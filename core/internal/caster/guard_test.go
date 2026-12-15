@@ -861,6 +861,41 @@ func TestANameTheDNSFailsThroughAProxy(t *testing.T) {
 	}
 }
 
+// Through a proxy, a link whose name the DNS fails to answer for (SERVFAIL, REFUSED, a time-out)
+// isn't fetched, and says why (#325); one the DNS says doesn't exist is the proxy's to find.
+func TestANameTheDNSFailsThroughAProxySaysWhy(t *testing.T) {
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, "by proxy") }))
+	defer proxy.Close()
+	was, wasLookup := proxyOf, lookupIP
+	proxyOf = func(*http.Request) (*url.URL, error) { return url.Parse(proxy.URL) }
+	defer func() { proxyOf, lookupIP = was, wasLookup }()
+	for _, c := range []struct {
+		err  error
+		want []string
+		says string
+	}{
+		{&net.DNSError{Err: "server misbehaving", Name: "cdn.example", IsTemporary: true}, []string{"403"},
+			"the DNS didn't answer for cdn.example, so Beam can't tell where the proxy would take the link"},
+		{&net.DNSError{Err: "i/o timeout", Name: "cdn.example", IsTimeout: true}, []string{"403"},
+			"the DNS didn't answer for cdn.example, so Beam can't tell where the proxy would take the link"},
+		{&net.DNSError{Err: "no such host", Name: "cdn.example", IsNotFound: true}, []string{"by proxy"}, ""},
+	} {
+		lookupIP = func(context.Context, string) ([]netip.Addr, error) { return nil, c.err }
+		s, get, log := relayServer(t, nil, Media{URL: "http://cdn.example/v.mp4"})
+		if got := follow(get, s.relays[0].address("v", ".mp4")); !slices.Equal(got, c.want) {
+			t.Errorf("%v: %q", c.err, got)
+		}
+		why := s.Refused()
+		switch {
+		case c.says == "" && why != nil:
+			t.Errorf("%v: refused: %v", c.err, why)
+		case c.says != "" && (why == nil || !strings.Contains(why.Message, c.says) ||
+			log() != "WARN the DNS didn't answer for the link's server"):
+			t.Errorf("%v: %v; log: %s", c.err, why, log())
+		}
+	}
+}
+
 // An HTTPS link by a public name at home (split DNS: films.mydomain.com, with its certificate,
 // behind Caddy) is at home when the address visit connected to shows a certificate for that
 // name: whoever points a name at a home address can't have a device there show one.
