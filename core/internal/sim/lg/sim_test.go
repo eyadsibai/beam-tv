@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net"
 	"net/http"
 	"reflect"
@@ -605,5 +606,56 @@ func TestStart_FailsAtWakeOnLAN(t *testing.T) {
 			continue
 		}
 		l.Close()
+	}
+}
+
+// Set refuses what has no JSON form, or more nesting than /_sim/set takes, rather than panic;
+// and changes nothing.
+func TestSet_NoJSONForm(t *testing.T) {
+	simtest.Turn(t)
+	s := tvOn(t)
+	before := s.State()
+	deep := any("x")
+	for range 100_000 {
+		deep = []any{deep}
+	}
+	for _, v := range []any{math.NaN(), math.Inf(-1), make(chan int), func() {}, deep} {
+		if err := s.Set(map[string]any{"volume": 7, "x": v}); err == nil {
+			t.Errorf("%T was taken", v)
+		}
+	}
+	if after := s.State(); !reflect.DeepEqual(before, after) {
+		t.Errorf("it changed:\n%+v\n%+v", before, after)
+	}
+}
+
+// setMutes that take as long land in the order they were sent, however close together:
+// the TV ends as the last one said. Each round waits until both have landed (not a fixed
+// sleep, which a busy machine can outlast), with delays long enough that a sleep would fail
+func TestSetMute_LandInOrder(t *testing.T) {
+	simtest.Turn(t)
+	s := tvOn(t)
+	c := dial(t, s)
+	landed := make(chan struct{}, 2)
+	s.mu.Lock()
+	s.muteLanded = func() { landed <- struct{}{} }
+	s.mu.Unlock()
+	s.Set(map[string]any{"mute_delay": 0.05})
+	for i := range 20 {
+		first := i%2 == 0
+		c.Send(request("audio/setMute", `{"mute": `+strconv.FormatBool(first)+`}`))
+		c.Send(request("audio/setMute", `{"mute": `+strconv.FormatBool(!first)+`}`))
+		hear(t, c, "returnValue")
+		hear(t, c, "returnValue")
+		for range 2 {
+			select {
+			case <-landed:
+			case <-time.After(10 * time.Second):
+				t.Fatalf("round %d: a setMute never landed", i)
+			}
+		}
+		if s.State().Muted == first {
+			t.Fatalf("round %d: setMute %v, then %v: the TV ended muted: %v", i, first, !first, first)
+		}
 	}
 }

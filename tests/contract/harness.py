@@ -23,6 +23,7 @@ import os
 import pathlib
 import pty
 import random
+import re
 import select
 import shlex
 import shutil
@@ -51,6 +52,12 @@ if IMPL not in ("python", "go"):
     raise SystemExit(f"BEAM_IMPL must be python or go, not {IMPL!r}")
 
 _core = None
+
+
+def said(log):
+    """What each line of beam.log says, without its time, component, level and process id: a
+    secret is looked for in that, as a short one (a PIN, a pairing code) may be in a pid."""
+    return re.sub(r"(?m)^\S+ \S+ [A-Z]+ \[\d+\] ", "", log)
 
 
 def core():

@@ -26,16 +26,13 @@
           ldflags = [ "-s" "-w" ];
           # The tests' simulated TVs (core/cmd/*-sim): built and tested, not shipped
           postInstall = ''
-            rm $out/bin/atv-sim $out/bin/lg-sim $out/bin/samsung-sim $out/bin/sonos-sim
+            rm $out/bin/atv-sim $out/bin/lg-sim $out/bin/roku-sim $out/bin/samsung-sim $out/bin/sonos-sim
           '';
           # go test compares the Python-compatible helpers with python3 itself, and runs the
           # bash beam (core/internal/contract), which needs jq; on Linux the D-Bus client's tests
           # start a session bus of their own (dbus-daemon); the caster's link rules are tried
           # against the real ffmpeg
           nativeCheckInputs = [ python3 jq ffmpeg-headless ] ++ lib.optionals stdenv.hostPlatform.isLinux [ dbus ];
-          # The media keys' suite runs the Python mpris.py until beam mpris is in Go (#290), and
-          # that needs uv and a download, which the build can't have: it's left out until then
-          excludedPackages = [ "internal/contract/mpris" ];
           # Without one of them its tests fail, rather than skip and leave the build green
           env.BEAM_CONTRACT_STRICT = "1";
           # They need a network of their own; a builder that can't give one (macOS) runs none of them
@@ -52,7 +49,7 @@
 
       # ffmpeg-headless: every encoder and filter cast uses (VA-API, NVENC, x264, x265,
       # subtitles) without ffplay's GUI libraries, and the build yt-dlp already pulls in.
-      package = { lib, stdenvNoCC, makeWrapper, bash, python3, uv, jq, ffmpeg-headless, yt-dlp
+      package = { lib, stdenvNoCC, makeWrapper, bash, python3, jq, ffmpeg-headless, yt-dlp
                 , coreutils, findutils, gnugrep, gnused, gawk, iproute2, openssl, procps, util-linux, beam-core }:
         stdenvNoCC.mkDerivation {
           pname = "beam-tv";
@@ -60,8 +57,8 @@
           src = lib.cleanSource ./.;
 
           nativeBuildInputs = [ makeWrapper ];
-          # patchShebangs points the scripts at these (env -S uv run ... included)
-          buildInputs = [ bash python3 uv ];
+          # patchShebangs points the scripts at these
+          buildInputs = [ bash python3 ];
 
           postPatch = ''
             patchShebangs --host .local/bin
@@ -95,33 +92,24 @@
             # The scripts find their shared modules at ../share/beam next to their
             # real path, so they live together and $out/bin holds wrappers for them.
             lib=$out/lib/beam-tv
-            # The uv scripts' locks sit beside them: uv runs a script with the versions in
-            # <script>.lock next to the path it's given, which here is $lib/bin's
-            for f in .local/bin/*; do
-              case $f in *.lock) install -Dm644 -t $lib/bin "$f" ;; *) install -Dm755 -t $lib/bin "$f" ;; esac
-            done
-            # Every shared file (modules, mpris.py's lock, and data), not caches
+            install -Dm755 -t $lib/bin .local/bin/*
+            # Every shared file (modules, and data), not caches
             find .local/share/beam -maxdepth 1 -type f ! -name '*.pyc' \
               -exec install -Dm644 -t $lib/share/beam {} +
             ${lib.optionalString stdenvNoCC.hostPlatform.isDarwin ''
               rm $lib/bin/tv-screen # Linux only (Hyprland, Sunshine)
             ''}
 
-            # share/beam/mpris.py is a uv script: uv fetches its few Python libraries, at the
-            # versions in its lock, the first time it runs. Point it at Nix's Python,
-            # since the Pythons uv downloads don't run on NixOS.
             # beam runs its sibling tools (beam-core, cast, ...) by name, so this package's
             # bin comes first. The basic tools come last on PATH, so they're there for
             # the systemd units (whose PATH has no Nix profile) without replacing the user's.
-            tools=$(cd $lib/bin && ls | grep -v '\.lock$')
+            tools=$(cd $lib/bin && ls)
             for t in $tools; do
               f=$lib/bin/$t
               makeWrapper "$f" "$out/bin/''${f##*/}" \
-                --prefix PATH : $out/bin:${lib.makeBinPath [ bash python3 uv jq ffmpeg-headless yt-dlp ]} \
+                --prefix PATH : $out/bin:${lib.makeBinPath [ bash python3 jq ffmpeg-headless yt-dlp ]} \
                 --suffix PATH : ${lib.makeBinPath ([ coreutils findutils gnugrep gnused gawk ]
-                  ++ lib.optional stdenvNoCC.hostPlatform.isLinux iproute2)} \
-                --set-default UV_PYTHON ${python3}/bin/python3 \
-                --set-default UV_PYTHON_DOWNLOADS never
+                  ++ lib.optional stdenvNoCC.hostPlatform.isLinux iproute2)}
             done
             # dlna, cast and beam run beam-core when it's beside them (not a command of its own: $tools was listed before)
             ln -s ${beam-core}/bin/beam-core $lib/bin/beam-core

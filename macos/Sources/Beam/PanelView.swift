@@ -152,7 +152,7 @@ struct PanelView: View {
                 .font(.headline)
             Text("This app runs the beam command. Install it with Homebrew's bash, then the repo's install.sh:")
                 .font(.callout).foregroundStyle(.secondary)
-            Text("brew install bash python uv jq ffmpeg yt-dlp\ngit clone https://github.com/eyadsibai/beam-tv\n./beam-tv/install.sh")
+            Text("brew install bash python jq ffmpeg yt-dlp go\ngit clone https://github.com/eyadsibai/beam-tv\n./beam-tv/install.sh")
                 .font(.system(.caption, design: .monospaced))
                 .textSelection(.enabled)
                 .padding(8)
