@@ -26,9 +26,11 @@ env:
   BEAM_NO_DISCOVERY: "1"
 
 jobs:
-  # What this run needs (.github/ci-plan.sh): all of it for a pull request, but only the checks
-  # job when it just changes documentation, and no macOS jobs while it's a draft (its `macos` passes
-  # under another name); Linux's jobs for a push to main; all of it nightly.
+  # What this run needs (.github/ci-plan.sh): Linux's jobs for a pull request, the packages only when
+  # it changes them and the Macs only when it changes something of theirs, and only the checks job
+  # when it just changes documentation; a draft gets the checks, the unit tests and the Go core's
+  # (its `test` and `macos` pass under other names); Linux's jobs, the packages and contract-twice
+  # for a push to main; all of it nightly.
   # GitHub takes a required check that was skipped as passed, so a job is skipped only when the
   # plan says so in so many words: if this job fails, the others run, and `test` fails.
   plan:
@@ -38,6 +40,9 @@ jobs:
       code: ${{ steps.plan.outputs.code }}
       mac: ${{ steps.plan.outputs.mac }}
       draft: ${{ steps.plan.outputs.draft }}
+      full: ${{ steps.plan.outputs.full }}
+      pkg: ${{ steps.plan.outputs.pkg }}
+      twice: ${{ steps.plan.outputs.twice }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -177,10 +182,10 @@ jobs:
           python3 -B .github/test-shards.py run unit-linux job:${{ strategy.job-index }}/${{ strategy.job-total }} -v --parallel
 
   # The contract tests against beam-core, strict, beside the unit tests: their modules side by
-  # side, as the unit tests'
+  # side, as the unit tests'. Not for a draft
   contract-go:
     needs: plan
-    if: ${{ !cancelled() && needs.plan.outputs.code != 'false' }}
+    if: ${{ !cancelled() && needs.plan.outputs.full != 'false' }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -212,33 +217,50 @@ jobs:
       - name: Contract tests against beam-core
         run: BEAM_CONTRACT_STRICT=1 BEAM_IMPL=go BEAM_CORE=$PWD/.local/bin/beam-core python3 -B .github/test-shards.py run contract-go job:${{ strategy.job-index }}/${{ strategy.job-total }} -v --parallel
 
-  # The check branch protection requires: Linux's checks, every unit shard and the Go contract
+  # The check branch protection requires: Linux's checks, the unit tests and the Go contract
   # tests passed. A failed or cancelled one fails it, and so does a skipped one, unless the
-  # plan skipped it.
+  # plan skipped it. A draft runs no contract suites, so its test goes by another name and
+  # passes, as its macos does (below): marking it ready starts a new run, whose test is the one
+  # that counts, and the required test waits for it.
   test:
     needs: [plan, checks, unit, contract-go]
+    name: ${{ github.event.pull_request.draft && 'test (the contract suites run once this is ready for review)' || 'test' }}
     if: always()
     runs-on: ubuntu-latest
     steps:
       - name: All of Linux's test jobs passed
         env:
           ALWAYS: ${{ needs.plan.result }} ${{ needs.checks.result }}
-          PLANNED: ${{ needs.plan.outputs.code }}
-          RESULTS: ${{ needs.unit.result }} ${{ needs.contract-go.result }}
+          CODE: ${{ needs.plan.outputs.code }}
+          FULL: ${{ needs.plan.outputs.full }}
+          DRAFT: ${{ needs.plan.outputs.draft }}
+          EVENT_DRAFT: ${{ github.event.pull_request.draft }}
+          UNIT: ${{ needs.unit.result }}
+          CONTRACT: ${{ needs.contract-go.result }}
         run: |
-          echo "plan, checks: $ALWAYS; unit, contract-go: $RESULTS (planned: $PLANNED)"
+          echo "plan, checks: $ALWAYS; unit: $UNIT (planned: $CODE); contract-go: $CONTRACT (planned: $FULL)"
           for r in $ALWAYS; do [ "$r" = success ] || exit 1; done
-          case $PLANNED in true) want=success ;; false) want=skipped ;; *) exit 1 ;; esac
-          for r in $RESULTS; do [ "$r" = "$want" ] || exit 1; done
+          case $DRAFT in
+            true) [ "$EVENT_DRAFT" = true ] || exit 1
+                  echo "the contract suites run when this is ready for review" ;;
+            false) ;;
+            *) exit 1 ;;
+          esac
+          for pair in "$UNIT:$CODE" "$CONTRACT:$FULL"; do
+            case ${pair#*:} in true) want=success ;; false) want=skipped ;; *) exit 1 ;; esac
+            [ "${pair%%:*}" = "$want" ] || exit 1
+          done
 
   # The contract suite twice at once on one machine, as parallel worktrees run it: each
   # simulator and stub has an address of its own, so neither run takes the other's ports
   # (#143). In two shards, each run twice at once, beside the other jobs: a shard's modules
   # still run alongside themselves, but modules in different shards no longer run together.
+  # On main (pushes, nightly, by hand): a pull request's unit tests run these modules side by
+  # side already.
   contract-twice:
     name: contract-twice (${{ matrix.shard }}/2)
     needs: plan
-    if: ${{ !cancelled() && needs.plan.outputs.code != 'false' }}
+    if: ${{ !cancelled() && needs.plan.outputs.twice != 'false' }}
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -285,9 +307,10 @@ jobs:
   # End-to-end journeys through beam (tests/e2e), both with beam-core beside it and without,
   # against the LG simulator, in a network namespace that can't reach anything (so Wake-on-LAN
   # runs too). Never a real TV: that needs BEAM_E2E_REAL=1 and BEAM_E2E_HOST, set by hand.
+  # Not for a draft.
   e2e:
     needs: plan
-    if: ${{ !cancelled() && needs.plan.outputs.code != 'false' }}
+    if: ${{ !cancelled() && needs.plan.outputs.full != 'false' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -391,9 +414,11 @@ jobs:
   # section's own commands, unchanged but for cloning this checkout, as a new user with sudo
   # in a fresh container, then beam --help, beam doctor (which must find nothing wrong but
   # the missing TV) and `beam setup` and beam tv against the LG simulator on 127.0.0.1.
+  # Only when a pull request changes how Beam is packaged or installed (.github/ci-plan.sh), and
+  # on main.
   distros:
     needs: plan
-    if: ${{ !cancelled() && needs.plan.outputs.code != 'false' }}
+    if: ${{ !cancelled() && needs.plan.outputs.pkg != 'false' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
@@ -417,10 +442,11 @@ jobs:
         run: scripts/distro-check
 
   # The Nix flake: builds the package (which runs the unit tests) and checks
-  # every system's outputs evaluate.
+  # every system's outputs evaluate. Only when a pull request changes how Beam is packaged or
+  # installed (.github/ci-plan.sh), and on main.
   nix:
     needs: plan
-    if: ${{ !cancelled() && needs.plan.outputs.code != 'false' }}
+    if: ${{ !cancelled() && needs.plan.outputs.pkg != 'false' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

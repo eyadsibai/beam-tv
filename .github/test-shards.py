@@ -264,7 +264,7 @@ def shard_suite(name, arg):
 MATRIX_ARG = "job:${{ strategy.job-index }}/${{ strategy.job-total }}"
 # The only if a suite's job may have: the plan job's word that it isn't needed
 PLANNED = {suite: "${{ !cancelled() && needs.plan.outputs." + out + " != 'false' }}" for suite, out in (
-    ("unit-linux", "code"), ("contract-go", "code"), ("contract-twice", "code"), ("unit-macos", "mac"),
+    ("unit-linux", "code"), ("contract-go", "full"), ("contract-twice", "twice"), ("unit-macos", "mac"),
     ("contract-go-macos", "mac"))}
 
 

@@ -21,12 +21,31 @@ PLAN = ROOT / ".github" / "ci-plan.sh"
 SHARDS = ROOT / ".github" / "test-shards.py"
 WORKFLOW = ROOT / ".github" / "workflows" / "ci.yml"
 
-# (code, mac, draft)
-ALL, LINUX, CHECKS = ("true", "true", "false"), ("true", "false", "false"), ("false", "false", "false")
-DRAFT, DRAFT_CHECKS = ("true", "false", "true"), ("false", "false", "true")
-# A draft's macos goes by another name, so it isn't the required check. (A name is worked out only
-# for a job that runs: a skipped one shows the expression itself.)
+# What the plan says, in its order: code, mac, draft, full, pkg, twice
+OUTPUTS = ("code", "mac", "draft", "full", "pkg", "twice")
+
+
+def said(code="true", mac="true", draft="false", full="true", pkg="true", twice="true"):
+    return (code, mac, draft, full, pkg, twice)
+
+
+ALL = said()
+# A push to main: Linux's jobs, the packages, and the contract suite twice at once, as two merged
+# changes first meet there
+PUSH = said(mac="false")
+# A pull request into main that's ready: Linux's jobs; the packages only for a change to them
+PR = said(mac="false", pkg="false", twice="false")
+PR_PKG = said(mac="false", twice="false")
+PR_MAC = said(pkg="false", twice="false")
+PR_MAC_PKG = said(twice="false")
+CHECKS = said(code="false", mac="false", full="false", pkg="false", twice="false")
+# A draft: the checks, the unit tests and the Go core's
+DRAFT = said(mac="false", draft="true", full="false", pkg="false", twice="false")
+DRAFT_CHECKS = said(code="false", mac="false", draft="true", full="false", pkg="false", twice="false")
+# A draft's test and macos go by other names, so they aren't the required checks. (A name is worked
+# out only for a job that runs: a skipped one shows the expression itself.)
 DRAFT_MACOS_NAME = "${{ github.event.pull_request.draft && 'macos (runs once this is ready for review)' || 'macos' }}"
+DRAFT_TEST_NAME = "${{ github.event.pull_request.draft && 'test (the contract suites run once this is ready for review)' || 'test' }}"
 
 
 @unittest.skipUnless(PLAN.exists() and WORKFLOW.exists(), "a package's source without .github")
@@ -34,17 +53,17 @@ class Plan(unittest.TestCase):
     def plan(self, event, *changes, base="main", draft=None):
         """Each change is "STATUS<tab>file", a plain file's, or a whole raw line."""
         modes = {"M": ":100644 100644 1a2b 3c4d", "A": ":000000 100644 0000 3c4d", "D": ":100644 000000 1a2b 0000",
-                 "T": ":100644 120000 1a2b 3c4d"}
-        lines = [c if c[1:2] != "\t" else f"{modes[c[0]]} {c}" for c in changes]
+                 "T": ":100644 120000 1a2b 3c4d", "X": ":100755 100755 1a2b 3c4d"}
+        lines = [c if c[1:2] != "\t" else f"{modes[c[0]]} {'M' if c[0] == 'X' else c[0]}\t{c[2:]}" for c in changes]
         args = ([event, base] if event else []) + ([] if draft is None else [draft])
         r = subprocess.run(["bash", str(PLAN), *args], text=True, capture_output=True,
                            input="".join(f"{line}\n" for line in lines), check=True)
         out = dict(line.split("=") for line in r.stdout.splitlines())
-        self.assertEqual(set(out), {"code", "mac", "draft"})
-        return out["code"], out["mac"], out["draft"]
+        self.assertEqual(list(out), list(OUTPUTS))
+        return tuple(out[k] for k in OUTPUTS)
 
     def test_events(self):
-        self.assertEqual(self.plan("push"), LINUX)
+        self.assertEqual(self.plan("push"), PUSH)
         for event in ("schedule", "workflow_dispatch", "merge_group", None):
             self.assertEqual(self.plan(event), ALL, event)
 
@@ -52,36 +71,76 @@ class Plan(unittest.TestCase):
         self.assertEqual(self.plan("pull_request", "M\tdocs/go-redesign.md"), CHECKS)
         self.assertEqual(self.plan("pull_request", "M\tREADME.md", "A\tdocs/new.md"), CHECKS)
 
-    def test_a_draft_gets_no_macs(self):
-        for change, base in (("M\t.local/bin/beam", "main"), ("M\tdocs/install.md", "main"), ("M\tREADME.md", "other")):
+    def test_a_draft_gets_the_checks_unit_and_go_alone(self):
+        for change, base in (("M\t.local/bin/beam", "main"), ("M\tdocs/install.md", "main"), ("M\tREADME.md", "other"),
+                             ("M\tflake.nix", "main"), ("M\tmacos/Package.swift", "main")):
             with self.subTest(change):
                 self.assertEqual(self.plan("pull_request", change, base=base, draft="true"), DRAFT)
-                self.assertEqual(self.plan("pull_request", change, base=base, draft="false"),
-                                 LINUX if base == "main" else ALL)
+        self.assertEqual(self.plan("pull_request", "M\t.local/bin/beam", draft="false"), PR)
+        self.assertEqual(self.plan("pull_request", "M\tREADME.md", base="other", draft="false"), ALL)
         self.assertEqual(self.plan("pull_request", draft="true"), DRAFT)
-        self.assertEqual(self.plan("pull_request", "M\tmacos/Package.swift", draft="true"), DRAFT)
         self.assertEqual(self.plan("pull_request", "M\tREADME.md", draft="true"), DRAFT_CHECKS)
         self.assertEqual(self.plan("pull_request", "M\tREADME.md", draft="false"), CHECKS)
 
     def test_a_draft_state_it_doesnt_know_is_none(self):
         for draft in ("", "True", "null", "1", "draft"):
-            self.assertEqual(self.plan("pull_request", "M\t.local/bin/beam", draft=draft), LINUX, draft)
-            self.assertEqual(self.plan("pull_request", "M\tmacos/Package.swift", draft=draft), ALL, draft)
+            self.assertEqual(self.plan("pull_request", "M\t.local/bin/beam", draft=draft), PR, draft)
+            self.assertEqual(self.plan("pull_request", "M\tmacos/Package.swift", draft=draft), PR_MAC, draft)
 
     def test_what_is_macos_own_gets_the_macs(self):
         for change in ("M\tmacos/Sources/Beam/Shell.swift", "A\tmacos/README.md", "D\tmacos/test-shell.sh",
-                       "M\tpackaging/homebrew/beam.rb", "M\tcore/internal/shared/term/term_darwin.go",
-                       "A\tcore/internal/contract/cec/offlinux_darwin_test.go", "M\t.github/workflows/ci.yml",
-                       "M\tdocs/macOS.sh", "M\tapps/Panel.swift",
+                       "M\tcore/internal/shared/term/term_darwin.go",
+                       "A\tcore/internal/contract/cec/offlinux_darwin_test.go",
+                       "M\tdocs/macOS.sh", "M\tapps/Panel.swift"):
+            with self.subTest(change):
+                self.assertEqual(self.plan("pull_request", change), PR_MAC)
+                self.assertEqual(self.plan("pull_request", "M\tREADME.md", change, "M\tcore/go.sum"), PR_MAC)
+        # The formula and the jobs are the packages' too; a name it can't read, anything's
+        for change in ("M\tpackaging/homebrew/beam.rb", "M\t.github/workflows/ci.yml",
                        ':100644 100644 1a2b 3c4d M\t"docs/caf\\303\\251.md"', "README.md", ""):  # not known
             with self.subTest(change):
-                self.assertEqual(self.plan("pull_request", change), ALL)
-                self.assertEqual(self.plan("pull_request", "M\tREADME.md", change, "M\tcore/go.mod"), ALL)
+                self.assertEqual(self.plan("pull_request", change), PR_MAC_PKG)
         # A document about it is still only a document
         self.assertEqual(self.plan("pull_request", "M\tdocs/macos.md"), CHECKS)
 
+    def test_what_is_the_packages_own_builds_them(self):
+        for change in ("M\tflake.nix", "M\tflake.lock", "M\tinstall.sh", "M\t.stow-local-ignore",
+                       "M\tdocs/install.md", "M\tscripts/distro-check", "A\tnix/module.nix",
+                       "M\tpackaging/aur/beam-tv/PKGBUILD", "M\tpackaging/aur/install-files.sh",
+                       "M\tpackaging/aur/beam-tv-bin/PKGBUILD", "M\tcore/go.mod", "M\ttests/own-network.sh",
+                       "M\t.github/ci-plan.sh", "M\t.github/apt-install.sh",
+                       # what the packages copy: a file more or less, or one that's now a program or a link
+                       "A\t.local/bin/newtool", "D\t.local/share/beam/tvcommon.py", "A\t.config/fish/completions/x.fish",
+                       "D\t.config/omarchy/plugins/eyad.beam/Old.qml", "A\texamples/scenes/movie",
+                       "A\tskills/beam/extra.md", "T\t.local/bin/cast",
+                       ":100644 100755 1a2b 3c4d M\t.local/share/beam/tvcommon.py",
+                       ":100755 100644 1a2b 3c4d M\t.local/bin/beam"):
+            with self.subTest(change):
+                self.assertEqual(self.plan("pull_request", change), PR_PKG)
+                self.assertEqual(self.plan("pull_request", "M\tREADME.md", change, "M\tcore/internal/cli/cli.go"), PR_PKG)
+                self.assertEqual(self.plan("pull_request", change, draft="true"), DRAFT)
+
+    def test_what_is_in_a_file_the_packages_copy_is_the_tests(self):
+        for change in ("M\t.local/share/beam/tvcommon.py", "X\t.local/bin/beam", "M\t.config/fish/completions/beam.fish",
+                       "M\t.config/omarchy/plugins/eyad.beam/Service.qml", "M\texamples/config",
+                       "M\tskills/beam/SKILL.md", "M\tcore/internal/cli/cli.go", "M\tcore/go.sum", "A\tcore/x.go",
+                       "M\ttests/test_beam.py", "M\tscripts/tv-emulator", "M\trequirements-dev.txt",
+                       "M\t.github/test-shards.py", "M\t.github/workflows/emulators.yml", "M\tLICENSE"):
+            with self.subTest(change):
+                self.assertEqual(self.plan("pull_request", change), PR)
+
+    def test_marking_a_draft_ready_gets_the_full_run(self):
+        # ready_for_review is a pull_request event whose draft is false: the same changes, planned
+        # again, now get the contract suites (and the packages and Macs, when they're due)
+        for change, ready in (("M\tcore/internal/cli/cli.go", PR), ("M\tinstall.sh", PR_PKG),
+                              ("M\tmacos/Sources/Beam/Shell.swift", PR_MAC), ("M\t.github/workflows/ci.yml", PR_MAC_PKG)):
+            with self.subTest(change):
+                self.assertEqual(self.plan("pull_request", change, draft="true"), DRAFT)
+                self.assertEqual(self.plan("pull_request", change, draft="false"), ready)
+                self.assertEqual(ready[OUTPUTS.index("full")], "true")
+
     def test_only_a_pull_request_is_a_draft(self):
-        self.assertEqual(self.plan("push", draft="true"), LINUX)
+        self.assertEqual(self.plan("push", draft="true"), PUSH)
         for event in ("schedule", "workflow_dispatch", "merge_group"):
             self.assertEqual(self.plan(event, draft="true"), ALL, event)
 
@@ -91,9 +150,7 @@ class Plan(unittest.TestCase):
             self.assertEqual(self.plan("pull_request", "M\tdocs/go-redesign.md", base=base), ALL, base)
 
     def test_anything_else_gets_linux(self):
-        for change in ("M\tcore/internal/cli/cli.go", "M\t.local/bin/beam", "M\t.github/ci-plan.sh",
-                       "M\tflake.nix", "M\tinstall.sh", "M\trequirements-dev.txt", "M\tLICENSE",
-                       "M\tdocs/install.md",          # CI runs its commands
+        for change in ("M\tcore/internal/cli/cli.go", "M\t.local/bin/beam", "M\trequirements-dev.txt", "M\tLICENSE",
                        "M\tskills/beam/SKILL.md",     # tests read it
                        "M\ttests/README.md", "M\tdocs/x.sh", "M\tdocs/md", "D\tREADME.md",
                        "D\tdocs/configuration.md", "T\tREADME.md",
@@ -102,11 +159,12 @@ class Plan(unittest.TestCase):
                        ":100644 100755 1a2b 3c4d M\tREADME.md",          # a program
                        ":100755 100644 1a2b 3c4d M\tREADME.md"):
             with self.subTest(change):
-                self.assertEqual(self.plan("pull_request", change), LINUX)
-                self.assertEqual(self.plan("pull_request", "M\tREADME.md", change, "M\tdocs/a.md"), LINUX)
+                self.assertEqual(self.plan("pull_request", change), PR)
+                self.assertEqual(self.plan("pull_request", "M\tREADME.md", change, "M\tdocs/a.md"), PR)
 
     def test_no_changes_listed_gets_everything(self):
         self.assertEqual(self.plan("pull_request"), ALL)
+        self.assertEqual(self.plan("pull_request", draft="false"), ALL)
 
 
 @unittest.skipUnless(WORKFLOW.exists(), "a package's source without .github")
@@ -127,10 +185,16 @@ class Workflow(unittest.TestCase):
         self.assertIn("\n  group: ${{ github.workflow }}-${{ github.event.pull_request.number || ", self.head)
         self.assertIn("\n  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\n", self.head)
 
+    # Which of the plan's outputs each job runs by
+    BY = {"unit": "code", "go": "code", "contract-go": "full", "e2e": "full", "contract-twice": "twice",
+          "nix": "pkg", "distros": "pkg", "macos-unit": "mac", "macos-contract-go": "mac", "macos-app": "mac",
+          "homebrew": "mac"}
+
     def test_jobs_are_skipped_only_by_the_plan(self):
         want = {"plan": None, "checks": None, "test": "always()", "macos": "always()"}
+        self.assertEqual(set(self.jobs), set(want) | set(self.BY))
         for name, body in self.jobs.items():
-            out = "mac" if name.startswith("macos-") or name == "homebrew" else "code"
+            out = self.BY.get(name)
             found = re.findall(r"^    if: (.*)$", body, re.M)
             with self.subTest(name):
                 if name in want:
@@ -146,6 +210,8 @@ class Workflow(unittest.TestCase):
             job = self.jobs[name].split("    steps:\n", 1)[0]
             if name == "macos":
                 job = job.replace("\n    name: " + DRAFT_MACOS_NAME + "\n", "\n")
+            if name == "test":
+                job = job.replace("\n    name: " + DRAFT_TEST_NAME + "\n", "\n")
             self.assertNotRegex(job, r"(?m)^    (name|continue-on-error|strategy):", name)
 
     def test_a_drafts_macos_goes_by_another_name(self):
@@ -154,11 +220,27 @@ class Workflow(unittest.TestCase):
         self.assertIn("\n    name: " + DRAFT_MACOS_NAME + "\n", self.jobs["macos"])
         self.assertIn("&& 'macos (runs once this is ready for review)' || 'macos' }}", DRAFT_MACOS_NAME)
 
+    def test_a_drafts_test_goes_by_another_name(self):
+        # A draft's test passes without the contract suites (the plan skips them): under the required
+        # name it would count after the pull request is marked ready, until the new run's test is
+        # done. Under another, the required test waits for the run that has them.
+        self.assertIn("\n    name: " + DRAFT_TEST_NAME + "\n", self.jobs["test"])
+        self.assertIn("&& 'test (the contract suites run once this is ready for review)' || 'test' }}", DRAFT_TEST_NAME)
+
+    def test_marking_ready_starts_a_run_that_replaces_the_drafts(self):
+        # So a draft's light test is never the one that counts: marking it ready runs CI again
+        # (ready_for_review), with the event's own draft flag, cancelling a draft run still going;
+        # that run's test is the one named test, and the plan can't make it light (test_linux)
+        self.assertIn("ready_for_review", re.search(r"(?m)^  pull_request:\n    types: \[(.*?)\]", self.head)[1])
+        self.assertIn("\n  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\n", self.head)
+        self.assertIn("\n  group: ${{ github.workflow }}-${{ github.event.pull_request.number || ", self.head)
+        self.assertIn('          DRAFT: ${{ github.event.pull_request.draft }}\n', self.jobs["plan"])
+        self.assertIn("          EVENT_DRAFT: ${{ github.event.pull_request.draft }}\n", self.jobs["test"])
+
     def test_plan_gets_the_event(self):
         job = self.jobs["plan"]
         self.assertEqual(re.findall(r"^      (\w+): (.*)$", job.split("    steps:\n")[0], re.M),
-                         [("code", "${{ steps.plan.outputs.code }}"), ("mac", "${{ steps.plan.outputs.mac }}"),
-                          ("draft", "${{ steps.plan.outputs.draft }}")])
+                         [(k, "${{ steps.plan.outputs." + k + " }}") for k in OUTPUTS])
         self.assertEqual(re.findall(r"^          ([A-Z]+): (.*)$", job, re.M),
                          [("EVENT", "${{ github.event_name }}"), ("BASE", "${{ github.base_ref }}"),
                           ("DRAFT", "${{ github.event.pull_request.draft }}")])
@@ -207,18 +289,22 @@ class Workflow(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("git"), "needs git, which the Nix build hasn't")
     def test_plan_step(self):
-        said = {p: (0, f"code={p[0]}\nmac={p[1]}\ndraft={p[2]}\n") for p in (ALL, LINUX, CHECKS, DRAFT)}
+        said = {p: (0, "".join(f"{k}={v}\n" for k, v in zip(OUTPUTS, p, strict=True)))
+                for p in (ALL, PUSH, PR, PR_PKG, PR_MAC, CHECKS, DRAFT)}
         docs = lambda write, git: write("docs/new.md", "b\n")  # noqa: E731
         self.assertEqual(self.planned("pull_request", docs), said[CHECKS])
         self.assertEqual(self.planned("pull_request", docs, base="other"), said[ALL])
-        self.assertEqual(self.planned("pull_request", lambda write, git: write("code.sh", "b\n")), said[LINUX])
-        self.assertEqual(self.planned("pull_request", lambda write, git: git("mv", "code.sh", "CODE.md")), said[LINUX])
+        self.assertEqual(self.planned("pull_request", lambda write, git: write("code.sh", "b\n")), said[PR])
+        self.assertEqual(self.planned("pull_request", lambda write, git: git("mv", "code.sh", "CODE.md")), said[PR])
         code = lambda write, git: write("code.sh", "b\n")  # noqa: E731
-        self.assertEqual(self.planned("pull_request", code, draft="false"), said[LINUX])
+        self.assertEqual(self.planned("pull_request", code, draft="false"), said[PR])
         mac = lambda write, git: write("macos/app.swift", "b\n")  # noqa: E731
-        self.assertEqual(self.planned("pull_request", mac, draft="false"), said[ALL])
+        self.assertEqual(self.planned("pull_request", mac, draft="false"), said[PR_MAC])
+        package = lambda write, git: write("install.sh", "b\n")  # noqa: E731
+        self.assertEqual(self.planned("pull_request", package, draft="false"), said[PR_PKG])
         self.assertEqual(self.planned("pull_request", code, draft="true"), said[DRAFT])
-        self.assertEqual(self.planned("push", base=""), said[LINUX])
+        self.assertEqual(self.planned("pull_request", package, draft="true"), said[DRAFT])
+        self.assertEqual(self.planned("push", base=""), said[PUSH])
         self.assertEqual(self.planned("schedule", base=""), said[ALL])
 
     @unittest.skipUnless(shutil.which("git"), "needs git, which the Nix build hasn't")
@@ -248,18 +334,40 @@ class Workflow(unittest.TestCase):
         return subprocess.run(["bash", "-e", "-c", script], env=env, capture_output=True, text=True, check=False)
 
     def test_linux(self):
-        ok = dict(plan="success", checks="success", unit="success", contract_go="success", code="true")
+        ok = dict(plan="success", checks="success", unit="success", contract_go="success", code="true", full="true",
+                  draft="false")
         self.assertTrue(self.passes("test", **ok))
-        docs = dict(ok, unit="skipped", contract_go="skipped", code="false")
+        docs = dict(ok, unit="skipped", contract_go="skipped", code="false", full="false")
         self.assertTrue(self.passes("test", **docs))
+        draft = dict(ok, contract_go="skipped", full="false", draft="true", event_draft="true")
+        self.assertTrue(self.passes("test", **draft))
         for job in ("plan", "checks", "unit", "contract_go"):
-            for result in ("failure", "cancelled", "skipped"):
+            for result in ("failure", "cancelled", "skipped", "success"):
                 with self.subTest(job=job, result=result):
-                    self.assertFalse(self.passes("test", **dict(ok, **{job: result})))
-                    if (job, result) not in (("unit", "skipped"), ("contract_go", "skipped")):
-                        self.assertFalse(self.passes("test", **dict(docs, **{job: result})))
-        self.assertFalse(self.passes("test", **dict(ok, code="")))
-        self.assertFalse(self.passes("test", **dict(docs, code="")))
+                    for case, skipped in ((ok, ()), (docs, ("unit", "contract_go")), (draft, ("contract_go",))):
+                        if (case[job] if job in ("plan", "checks") else ("skipped" if job in skipped else "success")) \
+                                == result:
+                            continue
+                        self.assertFalse(self.passes("test", **dict(case, **{job: result})))
+        for case in (ok, docs, draft):   # a plan that doesn't say
+            for out in ("code", "full", "draft"):
+                self.assertFalse(self.passes("test", **dict(case, **{out: ""})), out)
+        # The contract suites are planned without the unit tests: neither may be skipped unasked
+        self.assertFalse(self.passes("test", **dict(ok, code="false")))
+        self.assertFalse(self.passes("test", **dict(docs, full="true")))
+
+    def test_a_drafts_test_passes_under_its_other_name_only(self):
+        r = self.ran("test", plan="success", checks="success", unit="success", contract_go="skipped", code="true",
+                     full="false", draft="true", event_draft="true")
+        self.assertEqual(r.returncode, 0)
+        self.assertIn("the contract suites run when this is ready for review", r.stdout)
+        # A plan that says draft for a job named test (the event says it isn't one) fails, rather
+        # than pass unrun contract suites under the required name
+        for event_draft in ("false", ""):
+            with self.subTest(event_draft=event_draft):
+                self.assertFalse(self.passes("test", plan="success", checks="success", unit="success",
+                                             contract_go="skipped", code="true", full="false", draft="true",
+                                             event_draft=event_draft))
 
     def test_macos(self):
         ok = dict(plan="success", macos_unit="success", macos_contract_go="success", mac="true", draft="false")
@@ -307,6 +415,22 @@ class Shards(unittest.TestCase):
                 line = r'    "([\w.]+)": "[^"]+",' if name == "ALONE" else r'    "([\w.]+)": \d+,'
                 modules = [re.fullmatch(line, text)[1] for text in body.splitlines()]
                 self.assertEqual(modules, sorted(set(modules)))
+
+
+@unittest.skipUnless(SHARDS.exists(), "a package's source without .github")
+class UnitCoversTheContractSuite(unittest.TestCase):
+    def test_every_contract_module_is_in_the_unit_tests(self):
+        # Pull requests run no contract-twice: Linux's unit job, its modules side by side, runs
+        # each of these beside the others instead. That holds only while unit's discover finds them all
+        spec = importlib.util.spec_from_file_location("test_shards", SHARDS)
+        shards = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(shards)
+        self.assertEqual(shards.SUITES["unit-linux"][0], "tests")
+        self.assertEqual(shards.SUITES["contract-twice"][0], "tests/contract")
+        modules = {p.stem for p in (ROOT / "tests" / "contract").glob("test*.py")}
+        self.assertGreater(len(modules), 20)
+        unit = {shards.module_of(t) for t in shards.leaves(shards.discover("tests"))}
+        self.assertLessEqual({f"contract.{m}" for m in modules}, unit)
 
 
 @unittest.skipUnless(SHARDS.exists(), "a package's source without .github")
