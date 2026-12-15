@@ -414,6 +414,14 @@ class TvScreenLauncher(unittest.TestCase):
             self.assertEqual(r.returncode, 1)
             self.assertTrue(r.stderr.endswith("\ntv-screen: to stop a screen that's on by hand: systemctl --user stop "
                                               "tv-sunshine; hyprctl output remove TV\n"), r.stderr)
+        for word in ("setup", "pair"):   # these came later than the rest
+            self.core("echo 11")
+            r = self.run_it(word)
+            self.assertEqual((r.returncode, r.stdout), (1, ""))
+            self.assertIn(f"is from an older Beam, without beam screen {word}; install Go", r.stderr)
+            self.assertEqual(self.run_it("pair", "--web").returncode, 7)
+            self.core("echo 12")
+            self.assertEqual(self.run_it(word).returncode, 7)
         self.core("false")   # the bash beam asked already, and passes the answer on
         self.assertEqual(self.run_it("on", BEAM_CORE_API_SEEN="9").returncode, 7)
         self.assertEqual(self.run_it("on", BEAM_CORE_API_SEEN="8").returncode, 1)
@@ -2107,6 +2115,13 @@ case "$*" in *fail*) echo "beam-core: no command fail" >&2; exit 1 ;; *"apps --j
                 self.assertEqual((p.returncode, p.stdout, self.unwarned(p), self.ran()),
                                  (1, "", self.too_old("the sleep timer's commands", 10, 11), []))
 
+    def test_doctor_needs_the_beam_core_that_has_it(self):
+        self.conf('BEAM_TV_den="lg 127.250.250.250"\n')
+        self.api.write_text("11\n")
+        for env in ({}, {"BEAM_NO_CORE": "1"}):
+            p = self.beam("doctor", BEAM_CORE_DECLINED="1", **env)
+            self.assertEqual((p.returncode, p.stdout, self.unwarned(p)), (1, "", self.too_old("beam doctor's checks", 11, 12)))
+
     def test_a_scenes_devmode_renew_is_for_the_lg_tvs(self):
         # With no TV named it renews every LG TV that has a token, whatever the default TV is
         conf = pathlib.Path(self.env["XDG_CONFIG_HOME"]) / "beam"
@@ -2193,9 +2208,8 @@ case "$*" in *fail*) echo "beam-core: no command fail" >&2; exit 1 ;; *"apps --j
             p = self.beam(*args)
             self.assertEqual(p.returncode, 0, (args, p.stderr))
         p = self.beam("doctor", "--json")
-        core = [c for c in json.loads(p.stdout)["checks"] if c["title"] == "beam-core"]
-        self.assertEqual(core[0]["status"], "fail")
-        self.assertIn("not installed", core[0]["detail"])
+        self.assertEqual((p.returncode, p.stdout), (1, ""))
+        self.assertIn(f"beam: beam doctor is in beam-core, which isn't installed beside {self.script}; install Go", p.stderr)
 
     def test_escape_hatches(self):
         # BEAM_NO_CORE keeps the command here (the TV's half still beam-core's); BEAM_CORE_BIN names another

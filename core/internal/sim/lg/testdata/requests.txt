@@ -1,0 +1,416 @@
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+{"power": "Active", "volume": 12, "muted": false, "app": "com.webos.app.livetv", "keyboard": false, "text": "", "keys": [], "pointer": [], "toasts": [], "launches": [], "media": [], "paired": 0, "prompts": 0, "registrations": 0, "pairing": "accept", "mac": "02:00:00:00:00:20", "inputs": {"HDMI_1": {"connected": false, "hdmiPlugIn": true}, "HDMI_2": {"connected": true, "hdmiPlugIn": true}, "HDMI_3": {"connected": false, "hdmiPlugIn": false}, "HDMI_4": {"connected": false, "hdmiPlugIn": false}}, "sound_output": "tv_speaker", "shots": 0, "fetches": 0, "running": ["com.webos.app.livetv"], "youtube_search": null, "launch_delay": 0.0, "stall_handshakes": 0, "dial": {"started": false, "screen": null, "log": [], "reattach": true, "errors": 0, "garbled": 0, "screens": true, "standby": true, "stop_refused": false}, "stalled": 0, "errors": {}, "unanswered": [], "mute_delay": {"on": 0.0, "off": 0.0}, "quick_start": false, "devmode": {"checks": 0, "resets": 0}, "dlna": null}
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+now paired: 1
+now prompts: 1
+now registrations: 2
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+now volume: 30
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+now volume: 100
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+now volume: 0
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+now volume: 41
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+now volume: 1
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+now volume: 100
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+now volume: 99
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+now volume: 100
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+now volume: 1
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+now volume: 0
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+now muted: true
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+now muted: false
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+now muted: true
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+now muted: false
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+now power: "Screen Off"
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+now power: "Active"
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+now app: "netflix"
+now launches: [{"id": "netflix", "params": null}]
+now running: ["com.webos.app.livetv", "netflix"]
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+now launches: [{"id": "netflix", "params": null}, {"id": "netflix", "params": {"b": [1, 2.5, {"a": null}], "a": "\u00e9"}}]
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+now app: "com.webos.app.hdmi2"
+now launches: [{"id": "netflix", "params": null}, {"id": "netflix", "params": {"b": [1, 2.5, {"a": null}], "a": "\u00e9"}}, {"id": "com.webos.app.hdmi2", "params": "text"}]
+now running: ["com.webos.app.hdmi2", "com.webos.app.livetv", "netflix"]
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+now running: ["com.webos.app.hdmi2", "com.webos.app.livetv"]
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+now app: "com.webos.app.home"
+now running: ["com.webos.app.home", "com.webos.app.livetv"]
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+now app: "com.webos.app.browser"
+now launches: [{"id": "netflix", "params": null}, {"id": "netflix", "params": {"b": [1, 2.5, {"a": null}], "a": "\u00e9"}}, {"id": "com.webos.app.hdmi2", "params": "text"}, {"id": "com.webos.app.browser", "params": {"target": "https://example.org/"}}]
+now running: ["com.webos.app.browser", "com.webos.app.home", "com.webos.app.livetv"]
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+now launches: [{"id": "netflix", "params": null}, {"id": "netflix", "params": {"b": [1, 2.5, {"a": null}], "a": "\u00e9"}}, {"id": "com.webos.app.hdmi2", "params": "text"}, {"id": "com.webos.app.browser", "params": {"target": "https://example.org/"}}, {"id": "com.webos.app.browser", "params": {"target": null}}]
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+now app: "com.webos.app.hdmi3"
+now running: ["com.webos.app.browser", "com.webos.app.hdmi3", "com.webos.app.home", "com.webos.app.livetv"]
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+now toasts: ["hello \u00e9 <b>"]
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+now toasts: ["hello \u00e9 <b>", ""]
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+now media: ["play"]
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+now media: ["play", "b"]
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+now media: ["play", "b", ""]
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+now text: "n\u00e9"
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+now text: "n\u00e9t \"x\""
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+now text: "n\u00e9t "
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+now text: "n\u00e9t"
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+now text: ""
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+now text: "new"
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+now text: "a\u00e9\u00e9"
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+now text: "a\u00e9"
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+now text: ""
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+now keys: ["ENTER"]
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+== WebSocket 1, /
+101 Switching Protocols
+Connection: upgrade
+Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
+Upgrade: websocket
+{"type": "response", "id": "reg", "payload": {"returnValue": true, "pairingType": "PROMPT"}}
+{"type": "registered", "id": "reg", "payload": {"client-key": "KEY1"}}
+{"type": "response", "id": "r", "payload": {"returnValue": true, "callerId": "secondscreen.client", "volumeStatus": {"activeStatus": true, "adjustVolume": true, "maxVolume": 100, "muteStatus": false, "volume": 12, "mode": "normal", "soundOutput": "tv_speaker"}}}
+{"type": "response", "id": "r", "payload": {"returnValue": true, "callerId": "com.webos.service.apiadapter", "volumeStatus": {"activeStatus": true, "adjustVolume": true, "maxVolume": 100, "muteStatus": false, "volume": 12, "mode": "normal", "soundOutput": "tv_speaker"}, "volume": 12, "mute": false}}
+{"type": "response", "id": "r", "payload": {"returnValue": true, "soundOutput": "tv_speaker"}}
+{"type": "response", "id": "r", "payload": {"returnValue": true}}
+{"type": "response", "id": "r", "payload": {"returnValue": true}}
+{"type": "response", "id": "r", "payload": {"returnValue": true}}
+{"type": "response", "id": "r", "payload": {"returnValue": true}}
+{"type": "response", "id": "r", "payload": {"returnValue": true}}
+{"type": "response", "id": "r", "payload": {"returnValue": true}}
+{"type": "response", "id": "r", "payload": {"returnValue": true}}
+{"type": "response", "id": "r", "payload": {"returnValue": true}}
+{"type": "response", "id": "r", "payload": {"returnValue": true}}
+{"type": "response", "id": "r", "payload": {"returnValue": true}}
+{"type": "response", "id": "r", "payload": {"returnValue": true}}
+{"type": "response", "id": "r", "payload": {"returnValue": true}}
+{"type": "response", "id": "r", "payload": {"returnValue": true}}
+{"type": "response", "id": "r", "payload": {"returnValue": true}}
+{"type": "response", "id": "r", "payload": {"returnValue": true}}
+{"type": "response", "id": "r", "payload": {"returnValue": true}}
+{"type": "response", "id": "r", "payload": {"returnValue": true}}
+{"type": "response", "id": "r", "payload": {"returnValue": true}}
+{"type": "response", "id": "r", "payload": {"returnValue": true}}
+{"type": "response", "id": "r", "payload": {"returnValue": true, "state": "Screen Off"}}
+{"type": "response", "id": "r", "payload": {"returnValue": true}}
+{"type": "response", "id": "r", "payload": {"returnValue": true, "state": "Active"}}
+{"type": "response", "id": "r", "payload": {"returnValue": true, "appId": "com.webos.app.livetv", "processId": "", "windowId": ""}}
+{"type": "response", "id": "r", "payload": {"returnValue": true, "subscribed": false, "caseDetail": {"change": []}, "launchPoints": [{"id": "youtube.leanback.v4", "title": "YouTube", "launchPointId": "youtube.leanback.v4_default", "removable": true, "systemApp": false, "relaunch": false, "unmovable": false, "lptype": "default", "params": {}, "icon": "http://HOST:3000/resources/apps/youtube.leanback.v4/icon.png", "largeIcon": "http://HOST:3000/resources/apps/youtube.leanback.v4/largeIcon.png", "mediumLargeIcon": "http://HOST:3000/resources/apps/youtube.leanback.v4/mediumLargeIcon.png", "extraLargeIcon": "http://HOST:3000/resources/apps/youtube.leanback.v4/extraLargeIcon.png", "bgImage": "http://HOST:3000/resources/apps/youtube.leanback.v4/bg.png", "bgImages": [], "bgColor": "#202020", "iconColor": "#202020", "miniicon": "http://HOST:3000/resources/apps/youtube.leanback.v4/miniicon.png", "favicon": "", "imageForRecents": "", "userData": "", "appDescription": "", "tileSize": "normal", "installTime": 1700000000}, {"id": "netflix", "title": "Netflix", "launchPointId": "netflix_default", "removable": true, "systemApp": false, "relaunch": false, "unmovable": false, "lptype": "default", "params": {}, "icon": "http://HOST:3000/resources/apps/netflix/icon.png", "largeIcon": "http://HOST:3000/resources/apps/netflix/largeIcon.png", "mediumLargeIcon": "http://HOST:3000/resources/apps/netflix/mediumLargeIcon.png", "extraLargeIcon": "http://HOST:3000/resources/apps/netflix/extraLargeIcon.png", "bgImage": "http://HOST:3000/resources/apps/netflix/bg.png", "bgImages": [], "bgColor": "#202020", "iconColor": "#202020", "miniicon": "http://HOST:3000/resources/apps/netflix/miniicon.png", "favicon": "", "imageForRecents": "", "userData": "", "appDescription": "", "tileSize": "normal", "installTime": 1700086400}, {"id": "amazon", "title": "Prime Video", "launchPointId": "amazon_default", "removable": true, "systemApp": false, "relaunch": false, "unmovable": false, "lptype": "default", "params": {}, "icon": "http://HOST:3000/resources/apps/amazon/icon.png", "largeIcon": "http://HOST:3000/resources/apps/amazon/largeIcon.png", "mediumLargeIcon": "http://HOST:3000/resources/apps/amazon/mediumLargeIcon.png", "extraLargeIcon": "http://HOST:3000/resources/apps/amazon/extraLargeIcon.png", "bgImage": "http://HOST:3000/resources/apps/amazon/bg.png", "bgImages": [], "bgColor": "#202020", "iconColor": "#202020", "miniicon": "http://HOST:3000/resources/apps/amazon/miniicon.png", "favicon": "", "imageForRecents": "", "userData": "", "appDescription": "", "tileSize": "normal", "installTime": 1700172800}, {"id": "cdp-30", "title": "Plex", "launchPointId": "cdp-30_default", "removable": true, "systemApp": false, "relaunch": false, "unmovable": false, "lptype": "default", "params": {}, "icon": "http://HOST:3000/resources/apps/cdp-30/icon.png", "largeIcon": "http://HOST:3000/resources/apps/cdp-30/largeIcon.png", "mediumLargeIcon": "http://HOST:3000/resources/apps/cdp-30/mediumLargeIcon.png", "extraLargeIcon": "http://HOST:3000/resources/apps/cdp-30/extraLargeIcon.png", "bgImage": "http://HOST:3000/resources/apps/cdp-30/bg.png", "bgImages": [], "bgColor": "#202020", "iconColor": "#202020", "miniicon": "http://HOST:3000/resources/apps/cdp-30/miniicon.png", "favicon": "", "imageForRecents": "", "userData": "", "appDescription": "", "tileSize": "normal", "installTime": 1700259200}, {"id": "com.webos.app.browser", "title": "Web Browser", "launchPointId": "com.webos.app.browser_default", "removable": false, "systemApp": true, "relaunch": false, "unmovable": false, "lptype": "default", "params": {}, "icon": "http://HOST:3000/resources/apps/com.webos.app.browser/icon.png", "largeIcon": "http://HOST:3000/resources/apps/com.webos.app.browser/largeIcon.png", "mediumLargeIcon": "http://HOST:3000/resources/apps/com.webos.app.browser/mediumLargeIcon.png", "extraLargeIcon": "http://HOST:3000/resources/apps/com.webos.app.browser/extraLargeIcon.png", "bgImage": "http://HOST:3000/resources/apps/com.webos.app.browser/bg.png", "bgImages": [], "bgColor": "#202020", "iconColor": "#202020", "miniicon": "http://HOST:3000/resources/apps/com.webos.app.browser/miniicon.png", "favicon": "", "imageForRecents": "", "userData": "", "appDescription": "", "tileSize": "normal", "installTime": 1700345600}]}}
+{"type": "response", "id": "r", "payload": {"returnValue": true, "subscribed": false, "apps": [{"id": "youtube.leanback.v4", "title": "YouTube", "version": "1.0.0", "vendor": "Example", "type": "web", "systemApp": false, "visible": true, "removable": true}, {"id": "netflix", "title": "Netflix", "version": "1.0.0", "vendor": "Example", "type": "web", "systemApp": false, "visible": true, "removable": true}, {"id": "amazon", "title": "Prime Video", "version": "1.0.0", "vendor": "Example", "type": "web", "systemApp": false, "visible": true, "removable": true}, {"id": "cdp-30", "title": "Plex", "version": "1.0.0", "vendor": "Example", "type": "web", "systemApp": false, "visible": true, "removable": true}, {"id": "com.webos.app.browser", "title": "Web Browser", "version": "1.0.0", "vendor": "LGE", "type": "web", "systemApp": true, "visible": true, "removable": false}, {"id": "com.webos.app.home", "title": "Home", "version": "1.0.0", "vendor": "LGE", "type": "web", "systemApp": true, "visible": false, "removable": false}, {"id": "com.webos.app.livetv", "title": "Live TV", "version": "1.0.0", "vendor": "LGE", "type": "web", "systemApp": true, "visible": false, "removable": false}, {"id": "com.webos.app.hdmi1", "title": "HDMI 1", "version": "1.0.0", "vendor": "LGE", "type": "web", "systemApp": true, "visible": false, "removable": false}, {"id": "com.webos.app.hdmi2", "title": "HDMI 2", "version": "1.0.0", "vendor": "LGE", "type": "web", "systemApp": true, "visible": false, "removable": false}, {"id": "com.webos.app.hdmi3", "title": "HDMI 3", "version": "1.0.0", "vendor": "LGE", "type": "web", "systemApp": true, "visible": false, "removable": false}, {"id": "com.webos.app.hdmi4", "title": "HDMI 4", "version": "1.0.0", "vendor": "LGE", "type": "web", "systemApp": true, "visible": false, "removable": false}, {"id": "com.webos.app.mediadiscovery", "title": "Media Player", "version": "1.0.0", "vendor": "LGE", "type": "web", "systemApp": true, "visible": false, "removable": false}]}}
+{"type": "response", "id": "r", "payload": {"returnValue": true, "id": "netflix", "sessionId": "SESSION1"}}
+{"type": "response", "id": "r", "payload": {"returnValue": true, "id": "netflix", "sessionId": "SESSION2"}}
+{"type": "response", "id": "r", "payload": {"returnValue": true, "id": "com.webos.app.hdmi2", "sessionId": "SESSION3"}}
+{"type": "response", "id": "r", "payload": {"returnValue": false, "errorCode": -101, "errorText": "\"nothing\" was not found OR Unsupported Application Type"}}
+{"type": "response", "id": "r", "payload": {"returnValue": false, "errorCode": -101, "errorText": "\"com.limelight.webos\" was not found OR Unsupported Application Type"}}
+{"type": "response", "id": "r", "payload": {"returnValue": false, "errorCode": -101, "errorText": "\"5\" was not found OR Unsupported Application Type"}}
+{"type": "response", "id": "r", "payload": {"returnValue": false, "errorCode": -101, "errorText": "\"None\" was not found OR Unsupported Application Type"}}
+{"type": "response", "id": "r", "payload": {"returnValue": false, "errorCode": -101, "errorText": "\"\" was not found OR Unsupported Application Type"}}
+{"type": "response", "id": "r", "payload": {"returnValue": true}}
+{"type": "response", "id": "r", "payload": {"returnValue": true}}
+{"type": "response", "id": "r", "payload": {"returnValue": true}}
+{"type": "response", "id": "r", "payload": {"returnValue": true}}
+{"type": "response", "id": "r", "payload": {"returnValue": true, "id": "com.webos.app.browser", "sessionId": "SESSION4"}}
+{"type": "response", "id": "r", "payload": {"returnValue": true, "id": "com.webos.app.browser", "sessionId": "SESSION5"}}
+{"type": "response", "id": "r", "payload": {"returnValue": true, "features": {"dvr": false}, "receiverType": "dvb", "modelName": "OLED55C1PVA", "serialNumber": "SIM000000000", "programMode": false}}
+{"type": "response", "id": "r", "payload": {"returnValue": true, "services": [{"name": "api", "version": 1}, {"name": "audio", "version": 1}, {"name": "config", "version": 1}, {"name": "externalpq", "version": 1}, {"name": "media.controls", "version": 1}, {"name": "media.viewer", "version": 1}, {"name": "pairing", "version": 1}, {"name": "settings", "version": 1}, {"name": "system", "version": 1}, {"name": "system.launcher", "version": 1}, {"name": "system.notifications", "version": 1}, {"name": "timer", "version": 1}, {"name": "tv", "version": 1}, {"name": "user", "version": 1}, {"name": "webapp", "version": 1}]}}
+{"type": "error", "id": "r", "error": "401 insufficient permissions", "payload": {}}
+{"type": "response", "id": "r", "payload": {"returnValue": true, "devices": [{"id": "HDMI_1", "label": "Game Console", "port": 1, "connected": false, "appId": "com.webos.app.hdmi1", "icon": "http://HOST:3000/resources/hdmi_1.png", "modified": true, "favorite": false, "forceIcon": false, "lastUniqueId": -1, "hdmiPlugIn": true, "subCount": 1, "subList": [{"id": "CEC_HDMI_1_0", "serviceType": "cec", "connectedInput": "HDMI_1", "brandName": "", "labelName": "Playback device", "detectedMethod": "cec", "isMainSTB": false, "priorityOverCEC": false, "hasPowerKey": true}]}, {"id": "HDMI_2", "label": "PC", "port": 2, "connected": true, "appId": "com.webos.app.hdmi2", "icon": "http://HOST:3000/resources/hdmi_2.png", "modified": true, "favorite": false, "forceIcon": false, "lastUniqueId": -1, "hdmiPlugIn": true, "subCount": 0, "subList": []}, {"id": "HDMI_3", "label": "HDMI 3", "port": 3, "connected": false, "appId": "com.webos.app.hdmi3", "icon": "http://HOST:3000/resources/hdmi_3.png", "modified": false, "favorite": false, "forceIcon": false, "lastUniqueId": -1, "hdmiPlugIn": false, "subCount": 0, "subList": []}, {"id": "HDMI_4", "label": "HDMI 4", "port": 4, "connected": false, "appId": "com.webos.app.hdmi4", "icon": "http://HOST:3000/resources/hdmi_4.png", "modified": false, "favorite": false, "forceIcon": false, "lastUniqueId": -1, "hdmiPlugIn": false, "subCount": 0, "subList": []}]}}
+{"type": "response", "id": "r", "payload": {"returnValue": true}}
+{"type": "response", "id": "r", "payload": {"returnValue": false, "errorCode": -1, "errorText": "Invalid inputId"}}
+{"type": "response", "id": "r", "payload": {"returnValue": false, "errorCode": -1, "errorText": "Invalid inputId"}}
+{"type": "response", "id": "r", "payload": {"returnValue": true, "toastId": "com.webos.service.apiadapter-1"}}
+{"type": "response", "id": "r", "payload": {"returnValue": true, "toastId": "com.webos.service.apiadapter-2"}}
+{"type": "response", "id": "r", "payload": {"returnValue": true}}
+{"type": "response", "id": "r", "payload": {"returnValue": true}}
+{"type": "response", "id": "r", "payload": {"returnValue": true}}
+{"type": "response", "id": "r", "payload": {"returnValue": true}}
+{"type": "response", "id": "r", "payload": {"returnValue": true}}
+{"type": "error", "id": "r", "error": "404 no such service or method", "payload": {}}
+{"type": "response", "id": "r", "payload": {"returnValue": true}}
+{"type": "response", "id": "r", "payload": {"returnValue": true}}
+{"type": "response", "id": "r", "payload": {"returnValue": true}}
+{"type": "response", "id": "r", "payload": {"returnValue": true}}
+{"type": "response", "id": "r", "payload": {"returnValue": true}}
+{"type": "response", "id": "r", "payload": {"returnValue": true}}
+{"type": "response", "id": "r", "payload": {"returnValue": true}}
+{"type": "response", "id": "r", "payload": {"returnValue": true}}
+{"type": "response", "id": "r", "payload": {"returnValue": true}}
+{"type": "response", "id": "r", "payload": {"returnValue": true}}
+{"type": "error", "id": "r", "error": "404 no such service or method", "payload": {}}
+{"type": "error", "id": "r", "error": "404 no such service or method", "payload": {}}
+goodbye
+close 03e8
+the end
+== WebSocket 2, /
+101 Switching Protocols
+Connection: upgrade
+Sec-Websocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=
+Upgrade: websocket
+{"type": "registered", "id": "reg", "payload": {"client-key": "KEY1"}}
+{"type": "response", "id": "s audio/getVolume", "payload": {"returnValue": true, "subscribed": true, "callerId": "secondscreen.client", "volumeStatus": {"activeStatus": true, "adjustVolume": true, "maxVolume": 100, "muteStatus": false, "volume": 12, "mode": "normal", "soundOutput": "tv_speaker"}}}
+{"type": "response", "id": "s audio/getStatus", "payload": {"returnValue": true, "subscribed": true, "callerId": "com.webos.service.apiadapter", "volumeStatus": {"activeStatus": true, "adjustVolume": true, "maxVolume": 100, "muteStatus": false, "volume": 12, "mode": "normal", "soundOutput": "tv_speaker"}, "volume": 12, "mute": false}}
+{"type": "response", "id": "s com.webos.service.apiadapter/audio/getSoundOutput", "payload": {"returnValue": true, "subscribed": true, "soundOutput": "tv_speaker"}}
+{"type": "response", "id": "s com.webos.service.tvpower/power/getPowerState", "payload": {"returnValue": true, "subscribed": true, "state": "Active"}}
+{"type": "response", "id": "s com.webos.applicationManager/getForegroundAppInfo", "payload": {"returnValue": true, "subscribed": true, "appId": "com.webos.app.livetv", "processId": "", "windowId": ""}}
+{"type": "response", "id": "s com.webos.service.ime/registerRemoteKeyboard", "payload": {"returnValue": true, "subscribed": true, "currentWidget": {"focus": false, "contentType": "text", "cursorPosition": 0, "hasSurroundingText": false, "isHiddenText": false, "surroundingTextLength": 0}}}
+{"type": "response", "id": "s audio/getVolume", "payload": {"returnValue": true, "subscribed": true, "callerId": "secondscreen.client", "volumeStatus": {"activeStatus": true, "adjustVolume": true, "maxVolume": 100, "muteStatus": false, "volume": 30, "mode": "normal", "soundOutput": "tv_speaker"}}}
+{"type": "response", "id": "s audio/getStatus", "payload": {"returnValue": true, "subscribed": true, "callerId": "com.webos.service.apiadapter", "volumeStatus": {"activeStatus": true, "adjustVolume": true, "maxVolume": 100, "muteStatus": false, "volume": 30, "mode": "normal", "soundOutput": "tv_speaker"}, "volume": 30, "mute": false}}
+{"type": "response", "id": "s com.webos.service.apiadapter/audio/getSoundOutput", "payload": {"returnValue": true, "subscribed": true, "soundOutput": "tv_speaker"}}
+{"type": "response", "id": "s audio/getVolume", "payload": {"returnValue": true, "subscribed": true, "callerId": "secondscreen.client", "volumeStatus": {"activeStatus": true, "adjustVolume": true, "maxVolume": 100, "muteStatus": false, "volume": 100, "mode": "normal", "soundOutput": "tv_speaker"}}}
+{"type": "response", "id": "s audio/getStatus", "payload": {"returnValue": true, "subscribed": true, "callerId": "com.webos.service.apiadapter", "volumeStatus": {"activeStatus": true, "adjustVolume": true, "maxVolume": 100, "muteStatus": false, "volume": 100, "mode": "normal", "soundOutput": "tv_speaker"}, "volume": 100, "mute": false}}
+{"type": "response", "id": "s com.webos.service.apiadapter/audio/getSoundOutput", "payload": {"returnValue": true, "subscribed": true, "soundOutput": "tv_speaker"}}
+{"type": "response", "id": "s audio/getVolume", "payload": {"returnValue": true, "subscribed": true, "callerId": "secondscreen.client", "volumeStatus": {"activeStatus": true, "adjustVolume": true, "maxVolume": 100, "muteStatus": false, "volume": 0, "mode": "normal", "soundOutput": "tv_speaker"}}}
+{"type": "response", "id": "s audio/getStatus", "payload": {"returnValue": true, "subscribed": true, "callerId": "com.webos.service.apiadapter", "volumeStatus": {"activeStatus": true, "adjustVolume": true, "maxVolume": 100, "muteStatus": false, "volume": 0, "mode": "normal", "soundOutput": "tv_speaker"}, "volume": 0, "mute": false}}
+{"type": "response", "id": "s com.webos.service.apiadapter/audio/getSoundOutput", "payload": {"returnValue": true, "subscribed": true, "soundOutput": "tv_speaker"}}
+{"type": "response", "id": "s audio/getVolume", "payload": {"returnValue": true, "subscribed": true, "callerId": "secondscreen.client", "volumeStatus": {"activeStatus": true, "adjustVolume": true, "maxVolume": 100, "muteStatus": false, "volume": 41, "mode": "normal", "soundOutput": "tv_speaker"}}}
+{"type": "response", "id": "s audio/getStatus", "payload": {"returnValue": true, "subscribed": true, "callerId": "com.webos.service.apiadapter", "volumeStatus": {"activeStatus": true, "adjustVolume": true, "maxVolume": 100, "muteStatus": false, "volume": 41, "mode": "normal", "soundOutput": "tv_speaker"}, "volume": 41, "mute": false}}
+{"type": "response", "id": "s com.webos.service.apiadapter/audio/getSoundOutput", "payload": {"returnValue": true, "subscribed": true, "soundOutput": "tv_speaker"}}
+{"type": "response", "id": "s audio/getVolume", "payload": {"returnValue": true, "subscribed": true, "callerId": "secondscreen.client", "volumeStatus": {"activeStatus": true, "adjustVolume": true, "maxVolume": 100, "muteStatus": false, "volume": 41, "mode": "normal", "soundOutput": "tv_speaker"}}}
+{"type": "response", "id": "s audio/getStatus", "payload": {"returnValue": true, "subscribed": true, "callerId": "com.webos.service.apiadapter", "volumeStatus": {"activeStatus": true, "adjustVolume": true, "maxVolume": 100, "muteStatus": false, "volume": 41, "mode": "normal", "soundOutput": "tv_speaker"}, "volume": 41, "mute": false}}
+{"type": "response", "id": "s com.webos.service.apiadapter/audio/getSoundOutput", "payload": {"returnValue": true, "subscribed": true, "soundOutput": "tv_speaker"}}
+{"type": "response", "id": "s audio/getVolume", "payload": {"returnValue": true, "subscribed": true, "callerId": "secondscreen.client", "volumeStatus": {"activeStatus": true, "adjustVolume": true, "maxVolume": 100, "muteStatus": false, "volume": 1, "mode": "normal", "soundOutput": "tv_speaker"}}}
+{"type": "response", "id": "s audio/getStatus", "payload": {"returnValue": true, "subscribed": true, "callerId": "com.webos.service.apiadapter", "volumeStatus": {"activeStatus": true, "adjustVolume": true, "maxVolume": 100, "muteStatus": false, "volume": 1, "mode": "normal", "soundOutput": "tv_speaker"}, "volume": 1, "mute": false}}
+{"type": "response", "id": "s com.webos.service.apiadapter/audio/getSoundOutput", "payload": {"returnValue": true, "subscribed": true, "soundOutput": "tv_speaker"}}
+{"type": "response", "id": "s audio/getVolume", "payload": {"returnValue": true, "subscribed": true, "callerId": "secondscreen.client", "volumeStatus": {"activeStatus": true, "adjustVolume": true, "maxVolume": 100, "muteStatus": false, "volume": 100, "mode": "normal", "soundOutput": "tv_speaker"}}}
+{"type": "response", "id": "s audio/getStatus", "payload": {"returnValue": true, "subscribed": true, "callerId": "com.webos.service.apiadapter", "volumeStatus": {"activeStatus": true, "adjustVolume": true, "maxVolume": 100, "muteStatus": false, "volume": 100, "mode": "normal", "soundOutput": "tv_speaker"}, "volume": 100, "mute": false}}
+{"type": "response", "id": "s com.webos.service.apiadapter/audio/getSoundOutput", "payload": {"returnValue": true, "subscribed": true, "soundOutput": "tv_speaker"}}
+{"type": "response", "id": "s audio/getVolume", "payload": {"returnValue": true, "subscribed": true, "callerId": "secondscreen.client", "volumeStatus": {"activeStatus": true, "adjustVolume": true, "maxVolume": 100, "muteStatus": false, "volume": 99, "mode": "normal", "soundOutput": "tv_speaker"}}}
+{"type": "response", "id": "s audio/getStatus", "payload": {"returnValue": true, "subscribed": true, "callerId": "com.webos.service.apiadapter", "volumeStatus": {"activeStatus": true, "adjustVolume": true, "maxVolume": 100, "muteStatus": false, "volume": 99, "mode": "normal", "soundOutput": "tv_speaker"}, "volume": 99, "mute": false}}
+{"type": "response", "id": "s com.webos.service.apiadapter/audio/getSoundOutput", "payload": {"returnValue": true, "subscribed": true, "soundOutput": "tv_speaker"}}
+{"type": "response", "id": "s audio/getVolume", "payload": {"returnValue": true, "subscribed": true, "callerId": "secondscreen.client", "volumeStatus": {"activeStatus": true, "adjustVolume": true, "maxVolume": 100, "muteStatus": false, "volume": 99, "mode": "normal", "soundOutput": "tv_speaker"}}}
+{"type": "response", "id": "s audio/getStatus", "payload": {"returnValue": true, "subscribed": true, "callerId": "com.webos.service.apiadapter", "volumeStatus": {"activeStatus": true, "adjustVolume": true, "maxVolume": 100, "muteStatus": false, "volume": 99, "mode": "normal", "soundOutput": "tv_speaker"}, "volume": 99, "mute": false}}
+{"type": "response", "id": "s com.webos.service.apiadapter/audio/getSoundOutput", "payload": {"returnValue": true, "subscribed": true, "soundOutput": "tv_speaker"}}
+{"type": "response", "id": "s audio/getVolume", "payload": {"returnValue": true, "subscribed": true, "callerId": "secondscreen.client", "volumeStatus": {"activeStatus": true, "adjustVolume": true, "maxVolume": 100, "muteStatus": false, "volume": 100, "mode": "normal", "soundOutput": "tv_speaker"}}}
+{"type": "response", "id": "s audio/getStatus", "payload": {"returnValue": true, "subscribed": true, "callerId": "com.webos.service.apiadapter", "volumeStatus": {"activeStatus": true, "adjustVolume": true, "maxVolume": 100, "muteStatus": false, "volume": 100, "mode": "normal", "soundOutput": "tv_speaker"}, "volume": 100, "mute": false}}
+{"type": "response", "id": "s com.webos.service.apiadapter/audio/getSoundOutput", "payload": {"returnValue": true, "subscribed": true, "soundOutput": "tv_speaker"}}
+{"type": "response", "id": "s audio/getVolume", "payload": {"returnValue": true, "subscribed": true, "callerId": "secondscreen.client", "volumeStatus": {"activeStatus": true, "adjustVolume": true, "maxVolume": 100, "muteStatus": false, "volume": 100, "mode": "normal", "soundOutput": "tv_speaker"}}}
+{"type": "response", "id": "s audio/getStatus", "payload": {"returnValue": true, "subscribed": true, "callerId": "com.webos.service.apiadapter", "volumeStatus": {"activeStatus": true, "adjustVolume": true, "maxVolume": 100, "muteStatus": false, "volume": 100, "mode": "normal", "soundOutput": "tv_speaker"}, "volume": 100, "mute": false}}
+{"type": "response", "id": "s com.webos.service.apiadapter/audio/getSoundOutput", "payload": {"returnValue": true, "subscribed": true, "soundOutput": "tv_speaker"}}
+{"type": "response", "id": "s audio/getVolume", "payload": {"returnValue": true, "subscribed": true, "callerId": "secondscreen.client", "volumeStatus": {"activeStatus": true, "adjustVolume": true, "maxVolume": 100, "muteStatus": false, "volume": 1, "mode": "normal", "soundOutput": "tv_speaker"}}}
+{"type": "response", "id": "s audio/getStatus", "payload": {"returnValue": true, "subscribed": true, "callerId": "com.webos.service.apiadapter", "volumeStatus": {"activeStatus": true, "adjustVolume": true, "maxVolume": 100, "muteStatus": false, "volume": 1, "mode": "normal", "soundOutput": "tv_speaker"}, "volume": 1, "mute": false}}
+{"type": "response", "id": "s com.webos.service.apiadapter/audio/getSoundOutput", "payload": {"returnValue": true, "subscribed": true, "soundOutput": "tv_speaker"}}
+{"type": "response", "id": "s audio/getVolume", "payload": {"returnValue": true, "subscribed": true, "callerId": "secondscreen.client", "volumeStatus": {"activeStatus": true, "adjustVolume": true, "maxVolume": 100, "muteStatus": false, "volume": 0, "mode": "normal", "soundOutput": "tv_speaker"}}}
+{"type": "response", "id": "s audio/getStatus", "payload": {"returnValue": true, "subscribed": true, "callerId": "com.webos.service.apiadapter", "volumeStatus": {"activeStatus": true, "adjustVolume": true, "maxVolume": 100, "muteStatus": false, "volume": 0, "mode": "normal", "soundOutput": "tv_speaker"}, "volume": 0, "mute": false}}
+{"type": "response", "id": "s com.webos.service.apiadapter/audio/getSoundOutput", "payload": {"returnValue": true, "subscribed": true, "soundOutput": "tv_speaker"}}
+{"type": "response", "id": "s audio/getVolume", "payload": {"returnValue": true, "subscribed": true, "callerId": "secondscreen.client", "volumeStatus": {"activeStatus": true, "adjustVolume": true, "maxVolume": 100, "muteStatus": false, "volume": 0, "mode": "normal", "soundOutput": "tv_speaker"}}}
+{"type": "response", "id": "s audio/getStatus", "payload": {"returnValue": true, "subscribed": true, "callerId": "com.webos.service.apiadapter", "volumeStatus": {"activeStatus": true, "adjustVolume": true, "maxVolume": 100, "muteStatus": false, "volume": 0, "mode": "normal", "soundOutput": "tv_speaker"}, "volume": 0, "mute": false}}
+{"type": "response", "id": "s com.webos.service.apiadapter/audio/getSoundOutput", "payload": {"returnValue": true, "subscribed": true, "soundOutput": "tv_speaker"}}
+{"type": "response", "id": "s audio/getVolume", "payload": {"returnValue": true, "subscribed": true, "callerId": "secondscreen.client", "volumeStatus": {"activeStatus": true, "adjustVolume": true, "maxVolume": 100, "muteStatus": true, "volume": 0, "mode": "normal", "soundOutput": "tv_speaker"}}}
+{"type": "response", "id": "s audio/getStatus", "payload": {"returnValue": true, "subscribed": true, "callerId": "com.webos.service.apiadapter", "volumeStatus": {"activeStatus": true, "adjustVolume": true, "maxVolume": 100, "muteStatus": true, "volume": 0, "mode": "normal", "soundOutput": "tv_speaker"}, "volume": 0, "mute": true}}
+{"type": "response", "id": "s com.webos.service.apiadapter/audio/getSoundOutput", "payload": {"returnValue": true, "subscribed": true, "soundOutput": "tv_speaker"}}
+{"type": "response", "id": "s audio/getVolume", "payload": {"returnValue": true, "subscribed": true, "callerId": "secondscreen.client", "volumeStatus": {"activeStatus": true, "adjustVolume": true, "maxVolume": 100, "muteStatus": false, "volume": 0, "mode": "normal", "soundOutput": "tv_speaker"}}}
+{"type": "response", "id": "s audio/getStatus", "payload": {"returnValue": true, "subscribed": true, "callerId": "com.webos.service.apiadapter", "volumeStatus": {"activeStatus": true, "adjustVolume": true, "maxVolume": 100, "muteStatus": false, "volume": 0, "mode": "normal", "soundOutput": "tv_speaker"}, "volume": 0, "mute": false}}
+{"type": "response", "id": "s com.webos.service.apiadapter/audio/getSoundOutput", "payload": {"returnValue": true, "subscribed": true, "soundOutput": "tv_speaker"}}
+{"type": "response", "id": "s audio/getVolume", "payload": {"returnValue": true, "subscribed": true, "callerId": "secondscreen.client", "volumeStatus": {"activeStatus": true, "adjustVolume": true, "maxVolume": 100, "muteStatus": true, "volume": 0, "mode": "normal", "soundOutput": "tv_speaker"}}}
+{"type": "response", "id": "s audio/getStatus", "payload": {"returnValue": true, "subscribed": true, "callerId": "com.webos.service.apiadapter", "volumeStatus": {"activeStatus": true, "adjustVolume": true, "maxVolume": 100, "muteStatus": true, "volume": 0, "mode": "normal", "soundOutput": "tv_speaker"}, "volume": 0, "mute": true}}
+{"type": "response", "id": "s com.webos.service.apiadapter/audio/getSoundOutput", "payload": {"returnValue": true, "subscribed": true, "soundOutput": "tv_speaker"}}
+{"type": "response", "id": "s audio/getVolume", "payload": {"returnValue": true, "subscribed": true, "callerId": "secondscreen.client", "volumeStatus": {"activeStatus": true, "adjustVolume": true, "maxVolume": 100, "muteStatus": false, "volume": 0, "mode": "normal", "soundOutput": "tv_speaker"}}}
+{"type": "response", "id": "s audio/getStatus", "payload": {"returnValue": true, "subscribed": true, "callerId": "com.webos.service.apiadapter", "volumeStatus": {"activeStatus": true, "adjustVolume": true, "maxVolume": 100, "muteStatus": false, "volume": 0, "mode": "normal", "soundOutput": "tv_speaker"}, "volume": 0, "mute": false}}
+{"type": "response", "id": "s com.webos.service.apiadapter/audio/getSoundOutput", "payload": {"returnValue": true, "subscribed": true, "soundOutput": "tv_speaker"}}
+{"type": "response", "id": "s com.webos.service.tvpower/power/getPowerState", "payload": {"returnValue": true, "subscribed": true, "state": "Screen Off"}}
+{"type": "response", "id": "s com.webos.service.tvpower/power/getPowerState", "payload": {"returnValue": true, "subscribed": true, "state": "Active"}}
+{"type": "response", "id": "s com.webos.applicationManager/getForegroundAppInfo", "payload": {"returnValue": true, "subscribed": true, "appId": "netflix", "processId": "", "windowId": ""}}
+{"type": "response", "id": "s com.webos.applicationManager/getForegroundAppInfo", "payload": {"returnValue": true, "subscribed": true, "appId": "com.webos.app.hdmi2", "processId": "", "windowId": ""}}
+{"type": "response", "id": "s com.webos.applicationManager/getForegroundAppInfo", "payload": {"returnValue": true, "subscribed": true, "appId": "com.webos.app.home", "processId": "", "windowId": ""}}
+{"type": "response", "id": "s com.webos.applicationManager/getForegroundAppInfo", "payload": {"returnValue": true, "subscribed": true, "appId": "com.webos.app.browser", "processId": "", "windowId": ""}}
+{"type": "response", "id": "s com.webos.applicationManager/getForegroundAppInfo", "payload": {"returnValue": true, "subscribed": true, "appId": "com.webos.app.hdmi3", "processId": "", "windowId": ""}}
+goodbye
+close 03e8
+the end

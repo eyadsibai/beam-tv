@@ -1,7 +1,7 @@
 """Shared helpers for Beam's tools (beam, dlna, cast).
 
-Kept dependency-free (stdlib only) so both plain Python scripts (`dlna`, `cast`)
-and `uv run --script` tools (`mpris.py`) can import it directly.
+Kept dependency-free (stdlib only) so the plain Python scripts (`cast`, beam's own)
+can import it directly.
 
 Run as a script, it is the settings helper the shell tools use:
   tvcommon.py env [--tv NAME] [--sonos NAME]   the chosen TV and speaker, as shell lines
@@ -21,7 +21,7 @@ import sys
 def _supervise(argv):
     """beam's last act (run_last, and the servers it starts): it becomes this, which runs the
     program and writes the command's line as the bash beam would have (BEAM_LOG_CMD), however
-    the program ends: one that never started (its interpreter or uv couldn't) gets its line too.
+    the program ends: one that never started (its interpreter couldn't) gets its line too.
 
     Only os, signal and sys until the program has ended (the rest of this module, ssl and
     urllib among it, costs tens of milliseconds; it's loaded for the line, afterwards).
@@ -870,7 +870,7 @@ def migrate():
 
 DLNA_FLAGS = "01700000000000000000000000000000"
 # The rules for a pasted YouTube link. The bar plugin (Service.qml linkKind), the Mac app
-# (Shell.swift PastedLink), beam web (web.html linkKind) and the Go LG driver copy them; the
+# (Shell.swift PastedLink), beam web's page (core/internal/web/web.html linkKind) and the Go LG driver copy them; the
 # test in tests/test_links.py runs every copy on the same links and checks they agree.
 # Ids are ASCII: JavaScript's \w is, and Python's, Go's and Swift's would take "é" too.
 # The key before an id is matched in any case, as the host is; the id itself keeps its case.
@@ -1714,7 +1714,7 @@ _HOST_TLDS = ("local|lan|home|arpa|internal|localdomain|intranet|corp|box|router
               "me|co|info|app|dev|cloud|eu|us|uk|de|fr|nl|it|es|se|no|dk|fi|ch|at|be|pl|ca|au|jp|br|in")
 _HOST_RE = re.compile(rf"(?<![\w.-])[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9-]+)*\.(?:{_HOST_TLDS})"
                       r"(?![\w.-])")
-# What beam web answers, the paths its log lines may name (web.py: every Beam.do_X is /api/X)
+# What beam web answers, the paths its log lines may name (core/internal/web/actions.go: each of its actions is /api/<name>)
 WEB_ROUTES = frozenset(("/", "/tvs", "/send", "/manifest.webmanifest", "/icon.svg", "/cast", "/api/log",
                         *(f"/api/{a}" for a in ("app", "cast", "key", "link", "media", "power", "scene", "search",
                                                  "sleep", "status", "tvsearch", "type", "use", "volume", "youtube"))))
