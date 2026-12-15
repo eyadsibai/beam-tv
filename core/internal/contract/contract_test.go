@@ -403,6 +403,22 @@ func TestSafeSetting(t *testing.T) {
 	}
 }
 
+// A file's settings, wherever they are in a line, as bash would read them: an unquoted value
+// ends where bash's word does
+func TestSafeSettings(t *testing.T) {
+	for text, ok := range map[string]bool{
+		// beam's log, saying where an address goes
+		"... beam ERROR [1] vol: exit 1 in 0.1s: set BEAM_TV_HOST=<tv ip> in /h/config (or run: beam setup)\n": true,
+		"x BEAM_TV_HOST=>f\n": true, "x BEAM_TV_HOST=|f\n": true, "x BEAM_TV_HOST=&\n": true, "x BEAM_TV_HOST=(\n": true,
+		"x BEAM_TV_HOST=192.0.2.7<f\n": false, "x BEAM_TV_HOST=tv|f\n": false, "x BEAM_TV_HOST=tv;f\n": false,
+		"x BEAM_TV_HOST='<tv'\n": false,
+	} {
+		if err := safeSettings(text); (err == nil) != ok {
+			t.Errorf("%q: %v", text, err)
+		}
+	}
+}
+
 // An address is one however its characters are written.
 func TestSafeInput(t *testing.T) {
 	for text, ok := range map[string]bool{

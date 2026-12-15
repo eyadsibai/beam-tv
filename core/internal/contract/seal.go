@@ -194,7 +194,7 @@ func safeFile(text string) error {
 }
 
 // assignments are the settings in a file, wherever in a line they are.
-var assignments = regexp.MustCompile(`(?m)(?:^|[\s;])(\w+\+?)=("[^"]*"|'[^']*'|[^\s;]*)`)
+var assignments = regexp.MustCompile(`(?m)(?:^|[\s;])(\w+\+?)=("[^"]*"|'[^']*'|[^\s;<>|&()]*)`)
 
 // safeSettings checks the hosts in a file of settings, read by Beam's own parser and then, in
 // case that has a fault or the bash beam (which sources the file) sees more, by a rougher look.

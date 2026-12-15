@@ -241,34 +241,17 @@ func TestDeclinedHandsTheRunBack(t *testing.T) {
 		env  map[string]string
 	}{
 		{[]string{"apps"}, nil},
-		{[]string{"-t", "box", "vol"}, nil},
-		{[]string{"box", "vol", "3"}, nil},
-		{[]string{"vol"}, map[string]string{"BEAM_TV": "box"}},
 		{[]string{"-t"}, nil},
 		{[]string{"-t", "kitchen", "vol"}, nil}, // the bash beam says there's no such TV
 		{[]string{"vol"}, map[string]string{"BEAM_NO_CORE": "1"}},
 		{[]string{"nope", "vol"}, nil},
-		{[]string{"box", "pipe"}, nil}, // another kind of TV
-		{[]string{"remote"}, map[string]string{"BEAM_TV": "box"}},
-		{[]string{"tv", "pipe"}, map[string]string{"BEAM_TV": "box"}},
-		{[]string{"box", "app", "netflix"}, nil}, // another kind of TV
-		{[]string{"-t", "box", "input"}, nil},
-		{[]string{"key", "up"}, map[string]string{"BEAM_TV": "box"}},
-		{[]string{"tv", "notify", "x"}, nil},
-		{[]string{"box", "apps", "--all"}, nil},
 		{[]string{"apps", "--json"}, nil},
-		{[]string{"box", "open", "https://example.com"}, nil}, // another kind of TV
-		{[]string{"-t", "box", "type", "hi"}, nil},
-		{[]string{"shot"}, map[string]string{"BEAM_TV": "box"}},
-		{[]string{"box", "play"}, nil},
-		{[]string{"box", "pair"}, nil},
+		// what only the bash beam does for a TV set up for casting only (box)
 		{[]string{"box", "devmode", "renew"}, nil},
-		{[]string{"tv", "play"}, nil},
-		{[]string{"box", "youtube", "x"}, nil}, // another kind of TV
 		{[]string{"box", "youtube", "search", "--on-tv", "x"}, nil},
 		{[]string{"-t", "box", "youtube", "search", "x"}, nil},
+		{[]string{"-t", "box", "tv", "cast", "x.mkv"}, nil},
 		{[]string{"youtube"}, map[string]string{"BEAM_TV": "living"}}, // the scene called youtube
-		{[]string{"tv", "youtube", "x"}, nil},
 		{[]string{"-t", "living"}, nil}, // options alone: no command words at all
 		{[]string{"--tv=living", "-s", "den"}, nil},
 		// what only the bash beam does for a Samsung TV

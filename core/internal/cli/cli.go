@@ -44,6 +44,7 @@ import (
 	_ "github.com/eyadsibai/beam-tv/core/internal/drivers/androidtv"  // registers the androidtv driver
 	_ "github.com/eyadsibai/beam-tv/core/internal/drivers/cec"        // registers the cec driver
 	_ "github.com/eyadsibai/beam-tv/core/internal/drivers/chromecast" // registers the chromecast driver
+	_ "github.com/eyadsibai/beam-tv/core/internal/drivers/dlnatv"     // registers the dlna driver
 	_ "github.com/eyadsibai/beam-tv/core/internal/drivers/lg"         // registers the lg driver
 	_ "github.com/eyadsibai/beam-tv/core/internal/drivers/samsung"    // registers the samsung driver
 	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
@@ -290,6 +291,9 @@ var goKinds = map[string]map[op]bool{
 	// Google Cast (#101): all a Cast device can do, and the rest said as the bash beam said
 	// it (voice.wrapper), but its notYet
 	"chromecast": nil,
+	// A TV set up for casting only (kind dlna): status, vol, mute, unmute and host, and the
+	// rest said as the bash beam said it (voice.wrapper), but its notYet
+	"dlna": nil,
 	// HDMI-CEC (#102): all a cec TV can do; what it can't is said by name (voice.refuses), and
 	// off Linux that it needs Linux (device.Supporter)
 	"cec": {opStatus: true, opStatusJSON: true, opToolStatus: true, opOn: true, opOff: true, opVol: true,
@@ -299,7 +303,7 @@ var goKinds = map[string]map[op]bool{
 
 // notYet are the commands Go hands back to the bash beam for a kind whose goKinds entry
 // is nil (all the rest): what the bash beam says itself.
-var notYet = map[string][]op{"chromecast": {opDevmode, opYoutubeSearch}}
+var notYet = map[string][]op{"chromecast": {opDevmode, opYoutubeSearch}, "dlna": {opDevmode, opYoutubeSearch}}
 
 // inGo says whether the Go beam does o for a kind of TV.
 func inGo(kind string, o op) bool {
@@ -319,7 +323,8 @@ func toWrapper(o op) bool {
 
 // toolKinds are the kinds whose beam tv <command> Go does, as the TV's tool did it
 // (parseTool): for the others the bash beam still runs the tool.
-var toolKinds = map[string]bool{"lg": true, "samsung": true, "androidtv": true, "cec": true, "chromecast": true}
+var toolKinds = map[string]bool{"lg": true, "samsung": true, "androidtv": true, "cec": true, "chromecast": true,
+	"dlna": true}
 
 // reachesTool says whether the bash beam runs o as the TV's tool's own command of the
 // same name (beam app x is cectv app x), so a tool that refused that command by name
@@ -345,7 +350,7 @@ func parseTool(kind string, words []string) (op, []string) {
 		switch kind {
 		case "samsung":
 			return opTVHelp, nil
-		case "chromecast":
+		case "chromecast", "dlna":
 			return opTVUnknown, []string{""} // no help of its own: voice.wrapper says what works
 		}
 		return opToolHelp, nil
@@ -358,6 +363,9 @@ func parseTool(kind string, words []string) (op, []string) {
 	}
 	if kind == "chromecast" {
 		return parseChromecast(words)
+	}
+	if kind == "dlna" {
+		return parseDLNA(words)
 	}
 	switch words[0] {
 	case "-h", "--help", "help":
@@ -653,8 +661,8 @@ func (c *command) dispatch(ctx context.Context, o op, rest []string, tv *config.
 		// The bash beam's function for this kind wanted an address first,
 		// then said what it didn't pass on to the tool
 		if c.drv.Info().Host == "" {
-			fmt.Fprintf(c.stderr, "beam: set BEAM_TV_HOST=<ip> in %s (or run: beam setup)\n",
-				filepath.Join(config.ConfigDir(), "config"))
+			fmt.Fprintf(c.stderr, "beam: set BEAM_TV_HOST=<%s> in %s (or run: beam setup)\n",
+				or(v.noHost, "ip"), filepath.Join(config.ConfigDir(), "config"))
 			return 1
 		}
 		if !v.wraps[verb] {

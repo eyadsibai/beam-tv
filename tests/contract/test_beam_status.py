@@ -497,8 +497,7 @@ class HandedBack(LGTestCase):
     def test_the_bash_beam_does_them(self):
         self.config(OTHERS)
         self.home.stub("tv-screen", "echo '{}'")
-        self.home.stub("dlna", "exit 1")   # box's off
-        for args in (("-t", "box", "status", "--json"), ("apps",), ("apps", "--json"), ("videos",)):
+        for args in (("apps",), ("apps", "--json"), ("videos",)):
             with self.subTest(args=args):
                 self.same_both_ways(*args)
 
