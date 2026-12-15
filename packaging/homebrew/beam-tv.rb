@@ -61,7 +61,7 @@ class BeamTv < Formula
       Find and pair your TVs and speakers:
         beam setup
 
-      The first time cast serves a video, macOS asks whether python3 may accept
+      The first time cast serves a video, macOS asks whether beam-core may accept
       incoming connections: allow it, or the TV can't fetch the file.
 
       The menu-bar app: brew install --cask eyadsibai/tap/beam
