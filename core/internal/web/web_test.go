@@ -321,14 +321,14 @@ func TestALongCommandIsAnswered(t *testing.T) {
 	}
 }
 
-// What runs as the server stops is ended, and waited for.
+// What runs as the server stops is ended, and waited for: the command and what it started.
 func TestAStopEndsWhatRuns(t *testing.T) {
 	_, b := newFake(t)
 	b.run1 = nil
 	dir := t.TempDir()
 	beam, pidFile := filepath.Join(dir, "beam"), filepath.Join(dir, "pid")
 	b.Path = func() string { return beam }
-	if err := os.WriteFile(beam, []byte("#!/bin/sh\npid=\"${0%/*}/pid\"\necho $$ >\"$pid.new\"\nmv \"$pid.new\" \"$pid\"\nexec sleep 60\n"), 0o755); err != nil {
+	if err := os.WriteFile(beam, []byte("#!/bin/sh\nsleep 60 &\npid=\"${0%/*}/pid\"\necho $$ $! >\"$pid.new\"\nmv \"$pid.new\" \"$pid\"\nwait\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	token, _ := LoadToken(false)
@@ -345,13 +345,13 @@ func TestAStopEndsWhatRuns(t *testing.T) {
 			a.Body.Close()
 		}
 	}()
-	var pid int
-	for began := time.Now(); pid == 0; time.Sleep(10 * time.Millisecond) {
+	var pid, child int // beam tv on, and what it started
+	for began := time.Now(); child == 0; time.Sleep(10 * time.Millisecond) {
 		if time.Since(began) > 10*time.Second {
 			t.Fatal("beam tv on never started")
 		}
 		data, _ := os.ReadFile(pidFile)
-		fmt.Sscan(string(data), &pid)
+		fmt.Sscan(string(data), &pid, &child)
 	}
 	stop()
 	select {
@@ -359,9 +359,11 @@ func TestAStopEndsWhatRuns(t *testing.T) {
 	case <-time.After(20 * time.Second):
 		t.Fatal("the server didn't end")
 	}
-	if syscall.Kill(pid, 0) == nil {
-		syscall.Kill(pid, syscall.SIGKILL)
-		t.Error("beam tv on still runs")
+	for what, pid := range map[string]int{"beam tv on": pid, "what beam tv on started": child} {
+		if syscall.Kill(pid, 0) == nil {
+			syscall.Kill(pid, syscall.SIGKILL)
+			t.Errorf("%s still runs", what)
+		}
 	}
 }
 
