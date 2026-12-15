@@ -111,6 +111,19 @@ type TV struct {
 	Random map[string]*regexp.Regexp
 }
 
+// StopIfRunning kills cmd and waits for it, unless it has ended: a test's cleanup, for when it
+// fails before it stops the simulator it started.
+//
+//	t.Cleanup(simtest.StopIfRunning(cmd))
+func StopIfRunning(cmd *exec.Cmd) func() {
+	return func() {
+		if cmd.ProcessState == nil {
+			cmd.Process.Kill()
+			cmd.Wait()
+		}
+	}
+}
+
 // Load reads a scenario from a file: a step a line.
 func Load(t *testing.T, path string) []Step {
 	t.Helper()
@@ -621,7 +634,8 @@ func (p *player) clocks(state *py.Object) {
 func (p *player) until(want *regexp.Regexp) {
 	p.t.Helper()
 	for end := time.Now().Add(20 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-		req, err := http.NewRequest("GET", fmt.Sprintf("http://%s:%d/_sim/state", p.host, p.tv.Control), nil)
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second) // no wait without an end
+		req, err := http.NewRequestWithContext(ctx, "GET", fmt.Sprintf("http://%s:%d/_sim/state", p.host, p.tv.Control), nil)
 		if err != nil {
 			p.t.Fatal(err)
 		}
@@ -631,6 +645,7 @@ func (p *player) until(want *regexp.Regexp) {
 		}
 		b, _ := io.ReadAll(resp.Body)
 		resp.Body.Close()
+		cancel()
 		if want.Match(b) {
 			return
 		}

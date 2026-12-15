@@ -1,0 +1,74 @@
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+{"power": "Active", "volume": 12, "muted": false, "app": "com.webos.app.livetv", "keyboard": false, "text": "", "keys": [], "pointer": [], "toasts": [], "launches": [], "media": [], "paired": 0, "prompts": 0, "registrations": 0, "pairing": "accept", "mac": "02:00:00:00:00:20", "inputs": {"HDMI_1": {"connected": false, "hdmiPlugIn": true}, "HDMI_2": {"connected": true, "hdmiPlugIn": true}, "HDMI_3": {"connected": false, "hdmiPlugIn": false}, "HDMI_4": {"connected": false, "hdmiPlugIn": false}}, "sound_output": "tv_speaker", "shots": 0, "fetches": 0, "running": ["com.webos.app.livetv"], "youtube_search": null, "launch_delay": 0.0, "stall_handshakes": 0, "dial": {"started": false, "screen": null, "log": [], "reattach": true, "errors": 0, "garbled": 0, "screens": true, "standby": true, "stop_refused": false}, "stalled": 0, "errors": {}, "unanswered": [], "mute_delay": {"on": 0.0, "off": 0.0}, "quick_start": false, "devmode": {"checks": 0, "resets": 0}, "dlna": null}
+> GET 1817 /secure/CheckDevModeSession.dev 
+200 OK
+Content-Type: application/json; charset=utf-8
+{"result": "fail", "errorMsg": "Invalid session token"}
+> GET 1817 /secure/CheckDevModeSession.dev?sessionToken=abc 
+200 OK
+Content-Type: application/json; charset=utf-8
+{"result": "fail", "errorMsg": "Invalid session token"}
+> POST 1817 /_sim/set {"devmode_token": "a b+c"}
+200 OK
+Content-Type: application/json; charset=utf-8
+> GET 1817 /secure/CheckDevModeSession.dev?sessionToken=a%20b%2Bc 
+200 OK
+Content-Type: application/json; charset=utf-8
+{"result": "success", "errorMsg": "512:00:00"}
+> GET 1817 /secure/ResetDevModeSession.dev?sessionToken=a+b%2Bc 
+200 OK
+Content-Type: application/json; charset=utf-8
+{"result": "success", "errorMsg": "999:59:59"}
+> GET 1817 /secure/CheckDevModeSession.dev?sessionToken=wrong 
+200 OK
+Content-Type: application/json; charset=utf-8
+{"result": "fail", "errorMsg": "Invalid session token"}
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+now devmode: {"checks": 1, "resets": 1}
+> POST 1817 /_sim/set {"devmode_echo": true}
+200 OK
+Content-Type: application/json; charset=utf-8
+> GET 1817 /secure/ResetDevModeSession.dev?sessionToken=wr%20ong&x=1 
+200 OK
+Content-Type: application/json; charset=utf-8
+{"result": "fail", "errorMsg": "Invalid session token wr ong (sessionToken=wr%20ong&x=1)"}
+> POST 1817 /secure/CheckDevModeSession.dev 
+405 Method Not Allowed
+Allow: GET,HEAD
+Content-Type: text/plain; charset=utf-8
+405: Method Not Allowed
+> GET 1817 /_sim/state 
+200 OK
+Content-Type: application/json; charset=utf-8
+> POST 1817 /_sim/set {"clear": true}
+200 OK
+Content-Type: application/json; charset=utf-8
+now devmode: {"checks": 0, "resets": 0}
+> GET 1817 /secure/CheckDevModeSession.dev?sessionToken=wrong 
+200 OK
+Content-Type: application/json; charset=utf-8
+{"result": "fail", "errorMsg": "Invalid session token"}
+> udp "M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 1\r\nST: urn:lge-com:service:webos-second-screen:1\r\n\r\n"
+HOST:1900: "HTTP/1.1 200 OK\r\nCACHE-CONTROL: max-age=1800\r\nEXT:\r\nLOCATION: http://HOST:1817/description.xml\r\nSERVER: WebOS/4.1.0 UPnP/1.0 webOSTV/1.0\r\nST: urn:lge-com:service:webos-second-screen:1\r\nUSN: uuid:UUID::urn:lge-com:service:webos-second-screen:1\r\n\r\n"
+> udp "M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 1\r\nST: ssdp:all\r\n\r\n"
+HOST:1900: "HTTP/1.1 200 OK\r\nCACHE-CONTROL: max-age=1800\r\nEXT:\r\nLOCATION: http://HOST:1817/description.xml\r\nSERVER: WebOS/4.1.0 UPnP/1.0 webOSTV/1.0\r\nST: urn:lge-com:service:webos-second-screen:1\r\nUSN: uuid:UUID::urn:lge-com:service:webos-second-screen:1\r\n\r\n"
+> udp "M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 1\r\nST: upnp:rootdevice\r\n\r\n"
+HOST:1900: "HTTP/1.1 200 OK\r\nCACHE-CONTROL: max-age=1800\r\nEXT:\r\nLOCATION: http://HOST:1817/description.xml\r\nSERVER: WebOS/4.1.0 UPnP/1.0 webOSTV/1.0\r\nST: urn:lge-com:service:webos-second-screen:1\r\nUSN: uuid:UUID::urn:lge-com:service:webos-second-screen:1\r\n\r\n"
+> udp "M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 1\r\nST: urn:schemas-upnp-org:service:AVTransport:1\r\n\r\n"
+> udp "M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 1\r\nST: urn:nothing\r\n\r\n"
+> udp "NOTIFY * HTTP/1.1\r\n\r\n"
+> GET 1817 /description.xml 
+200 OK
+Content-Type: text/xml; charset=utf-8
+<?xml version="1.0" encoding="utf-8"?>
+<root xmlns="urn:schemas-upnp-org:device-1-0"><specVersion><major>1</major><minor>0</minor></specVersion>
+<device><deviceType>urn:schemas-upnp-org:device:Basic:1</deviceType>
+<friendlyName>[LG] webOS TV OLED55C1PVA</friendlyName><manufacturer>LG Electronics</manufacturer>
+<modelName>OLED55C1PVA</modelName><UDN>uuid:UUID</UDN>
+<serviceList><service><serviceType>urn:lge-com:service:webos-second-screen:1</serviceType><serviceId>urn:lge-com:serviceId:webos-second-screen-3000-3001</serviceId>
+<SCPDURL>/webos-second-screen.xml</SCPDURL><controlURL>/</controlURL><eventSubURL></eventSubURL></service></serviceList>
+</device></root>

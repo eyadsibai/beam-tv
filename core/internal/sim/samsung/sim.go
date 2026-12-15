@@ -357,11 +357,11 @@ func checkPairing(v string) error {
 //   - "refuse": true: the DLNA player refuses every video;
 //   - "forget": true: every client it knew is a new one; "clear": true: what clients did goes.
 func (s *Sim) Set(changes map[string]any) error {
-	v, err := py.Load([]byte(simkit.JSON(changes)))
+	o, err := simkit.Changes(changes)
 	if err != nil {
 		return err
 	}
-	return s.set(py.AsObject(v))
+	return s.set(o)
 }
 
 func (s *Sim) set(changes *py.Object) error {
@@ -379,14 +379,11 @@ func (s *Sim) set(changes *py.Object) error {
 				err = errors.New("power is on or standby")
 			}
 		case "volume":
-			n, ok := v.(py.Number)
-			if st.Volume, err = strconv.Atoi(string(n)); !ok || err != nil {
-				err = errors.New("volume is a whole number")
-			}
+			err = simkit.SetInt(k, v, &st.Volume)
 		case "muted":
-			err = boolean(k, v, &st.Muted)
+			err = simkit.SetBool(k, v, &st.Muted)
 		case "app":
-			err = text(k, v, &st.App)
+			err = simkit.SetText(k, v, &st.App)
 		case "pairing":
 			st.Pairing, _ = v.(string)
 			err = checkPairing(st.Pairing)
@@ -395,7 +392,7 @@ func (s *Sim) set(changes *py.Object) error {
 				err = errors.New("list_apps is true, false or error")
 			}
 		case "issue_token":
-			err = boolean(k, v, &st.IssueToken)
+			err = simkit.SetBool(k, v, &st.IssueToken)
 		case "garbled":
 			st.Garbled = nil
 			if g, _ := v.(string); g == "text" || g == "no_device" {
@@ -406,29 +403,29 @@ func (s *Sim) set(changes *py.Object) error {
 		case "silent":
 			st.Silent, err = silences(v)
 		case "eden_update":
-			err = boolean(k, v, &st.EdenUpdate)
+			err = simkit.SetBool(k, v, &st.EdenUpdate)
 		case "noise":
-			err = boolean(k, v, &st.Noise)
+			err = simkit.SetBool(k, v, &st.Noise)
 		case "apps":
 			apps, err = appList(v)
 		case "next_token":
-			err = text(k, v, &says.nextToken)
+			err = simkit.SetText(k, v, &says.nextToken)
 		case "refusal":
 			if says.refusal = py.AsObject(v); says.refusal == nil && v != "" {
 				err = errors.New(`refusal is an object, or ""`)
 			}
 		case "reason":
-			if err = text(k, v, &says.reason); err == nil && strings.ContainsAny(says.reason, "\r\n") {
+			if err = simkit.SetText(k, v, &says.reason); err == nil && strings.ContainsAny(says.reason, "\r\n") {
 				err = errors.New("reason is one line")
 			}
 		case "fault":
-			err = text(k, v, &says.fault)
+			err = simkit.SetText(k, v, &says.fault)
 		case "refuse":
-			err = boolean(k, v, &refuse)
+			err = simkit.SetBool(k, v, &refuse)
 		case "forget":
-			err = boolean(k, v, &forget)
+			err = simkit.SetBool(k, v, &forget)
 		case "clear":
-			err = boolean(k, v, &clearLog)
+			err = simkit.SetBool(k, v, &clearLog)
 		default:
 			err = fmt.Errorf("there is no %s to set", k)
 		}
@@ -448,24 +445,6 @@ func (s *Sim) set(changes *py.Object) error {
 	if clearLog {
 		s.clear()
 	}
-	return nil
-}
-
-func boolean(name string, v any, to *bool) error {
-	b, ok := v.(bool)
-	if !ok {
-		return errors.New(name + " is true or false")
-	}
-	*to = b
-	return nil
-}
-
-func text(name string, v any, to *string) error {
-	s, ok := v.(string)
-	if !ok {
-		return errors.New(name + " is a string")
-	}
-	*to = s
 	return nil
 }
 

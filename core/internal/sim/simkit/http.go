@@ -3,6 +3,7 @@
 package simkit
 
 import (
+	"context"
 	"crypto/tls"
 	"errors"
 	"fmt"
@@ -119,13 +120,45 @@ func ControlRoutes(state func() any, set func(changes *py.Object) error) Routes 
 	}
 }
 
+// SetBool puts one of /_sim/set's values in to, or says that it's the wrong type.
+func SetBool(name string, v any, to *bool) error {
+	b, ok := v.(bool)
+	if !ok {
+		return errors.New(name + " is true or false")
+	}
+	*to = b
+	return nil
+}
+
+// SetText is SetBool for a string.
+func SetText(name string, v any, to *string) error {
+	s, ok := v.(string)
+	if !ok {
+		return errors.New(name + " is a string")
+	}
+	*to = s
+	return nil
+}
+
+// SetInt is SetBool for a whole number.
+func SetInt(name string, v any, to *int) error {
+	number, _ := v.(py.Number)
+	n, err := strconv.Atoi(string(number))
+	if err != nil {
+		return errors.New(name + " is a whole number")
+	}
+	*to = n
+	return nil
+}
+
 // Server is the HTTP servers of one simulator, and the connections on them.
 type Server struct {
-	mu      sync.Mutex
-	closed  bool
-	servers []*http.Server
-	conns   map[net.Conn]bool // taken over from HTTP: the WebSockets
-	wg      sync.WaitGroup
+	mu        sync.Mutex
+	closed    bool
+	servers   []*http.Server
+	listeners []net.Listener    // since the last Stop
+	conns     map[net.Conn]bool // taken over from HTTP: the WebSockets
+	wg        sync.WaitGroup
 
 	closeWait time.Duration // 0: the constant's
 }
@@ -137,6 +170,15 @@ func Listen(host string, port int) (net.Listener, error) {
 
 // Serve serves routes on l, over TLS when cert isn't nil.
 func (s *Server) Serve(l net.Listener, cert *tls.Certificate, routes Routes) {
+	s.ServeHandler(l, cert, routes)
+}
+
+// ServeHandler is Serve for a simulator that answers every path itself: one whose Python
+// server wasn't aiohttp, and said other things for what it doesn't serve.
+func (s *Server) ServeHandler(l net.Listener, cert *tls.Certificate, h http.Handler) {
+	s.mu.Lock()
+	s.listeners = append(s.listeners, l)
+	s.mu.Unlock()
 	if cert != nil {
 		// Our own TLS listener, not ServeTLS: that would offer HTTP/2, which these TVs don't
 		l = tls.NewListener(l, &tls.Config{Certificates: []tls.Certificate{*cert}})
@@ -145,7 +187,7 @@ func (s *Server) Serve(l net.Listener, cert *tls.Certificate, routes Routes) {
 		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if s.begin() {
 				defer s.wg.Done()
-				routes.ServeHTTP(w, r)
+				h.ServeHTTP(w, r)
 			}
 		})}
 	s.mu.Lock()
@@ -190,6 +232,22 @@ func (s *Server) Hijack(w http.ResponseWriter) (conn net.Conn, buffered io.Reade
 		delete(s.conns, conn)
 		s.mu.Unlock()
 	}, nil
+}
+
+// Stop stops listening, and ends the connections nothing is under way on. The ports are free
+// once it returns, for another Serve.
+func (s *Server) Stop() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, l := range s.listeners {
+		l.Close()
+	}
+	s.listeners = nil
+	now, cancel := context.WithCancel(context.Background())
+	cancel()
+	for _, srv := range s.servers {
+		srv.Shutdown(now)
+	}
 }
 
 // Close ends every listener and connection, and waits for what was serving them.

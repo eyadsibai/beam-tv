@@ -24,7 +24,7 @@ import unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import androidtv_harness as atv  # noqa: E402
-import harness  # noqa: E402,F401  (it sets BEAM_NO_DISCOVERY for every tool)
+import harness  # noqa: E402  (it sets BEAM_NO_DISCOVERY for every tool)
 import lg_harness  # noqa: E402
 import samsung_harness as samsung  # noqa: E402
 from beam_harness import LGTestCase  # noqa: E402
@@ -648,7 +648,7 @@ class SamsungTV(SetupTestCase):
         self.assertEqual(self.token.stat().st_mode & 0o777, 0o600)
         token = self.token.read_text()
         self.assertTrue(token)
-        self.assertNotIn(token, p.stdout + p.stderr + self.home.log.read_text())
+        self.assertNotIn(token, p.stdout + p.stderr + harness.said(self.home.log.read_text()))
 
     def test_one_that_refuses(self):
         p = self.setup(devices=[self.tv("deny")])
