@@ -110,6 +110,14 @@ func TestVolume_NPastTheMax(t *testing.T) {
 	h.wantKeys(slices.Repeat([]string{"VOLUME_UP"}, 3)...)
 }
 
+func TestVolume_NPastTheTVsOwnMax(t *testing.T) {
+	// A TV whose volume goes to 60: vol 80 steps to 60, not past it
+	h := newTV(t)
+	h.sim.Set(to{"max": 60, "volume": 57})
+	h.Beam("vol", "80").Want(0, "60\n", "")
+	h.wantKeys(slices.Repeat([]string{"VOLUME_UP"}, 3)...)
+}
+
 func TestVolume_StepsArePaced(t *testing.T) {
 	// 60 ms between volume steps
 	h := newTV(t)
