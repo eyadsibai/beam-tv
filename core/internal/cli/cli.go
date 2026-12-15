@@ -15,7 +15,8 @@
 //	beam adapters [--json], with no TV at all (adapters.go); and beam tvs, speakers, use, link
 //	and forget (settings.go), log and logs (logs.go), and library (library.go); and
 //	beam screen and beam headless, the TV as a wireless second screen, for any TV or none
-//	(wireless.go); and the sleep timer, beam tv off --in and --cancel (sleep.go)
+//	(wireless.go); the sleep timer, beam tv off --in and --cancel (sleep.go); and beam mcp, for
+//	AI apps (mcp.go)
 //
 // Anything else (another kind of TV, a command that isn't here yet, settings it
 // can't read) goes back to the bash beam unchanged: Go hands over with BEAM_CORE_DECLINED=1 set,
@@ -78,6 +79,8 @@ type beam struct {
 	argv           []string // as given, for handing over
 	env            []string // the environment as it came, for handing over
 	script         string   // the bash beam (BEAM_SCRIPT), "" when not run by it
+	startedAs      string   // what it was started as (BEAM_STARTED_AS): a link to it, most often
+	serves         bool     // it runs until it's stopped: a signal is how it ends, and no error
 	stdout, stderr io.Writer
 	wantTV, wantSp string
 	settings       *config.Dict
@@ -97,7 +100,11 @@ func Main(args []string) int {
 	errs := &beamlog.LastLine{W: os.Stderr}
 	b := &beam{argv: args, env: os.Environ(), script: os.Getenv("BEAM_SCRIPT"), stdout: os.Stdout, stderr: errs,
 		pythonExe: os.Getenv("BEAM_PYTHON"), start: start}
+	if as := os.Getenv("BEAM_STARTED_AS"); as != "" {
+		b.startedAs, _ = filepath.Abs(as)
+	}
 	os.Unsetenv("BEAM_SCRIPT")
+	os.Unsetenv("BEAM_STARTED_AS")
 	if os.Getenv("BEAM_CORE_DECLINED") != "" {
 		// handed back already, and back here: the beam beside this program is this program
 		fmt.Fprintln(b.stderr, "beam: the bash beam ran the Go beam again; reinstall Beam")
@@ -110,7 +117,9 @@ func Main(args []string) int {
 	if lastErr == "" {
 		lastErr = strings.TrimPrefix(errs.Last(), "beam: ") // redacted by beamlog
 	}
-	if b.logAs != "-" {
+	if b.serves && b.endBy != 0 {
+		beamlog.Stopped(b.logAs, name, code, time.Since(start))
+	} else if b.logAs != "-" {
 		beamlog.CommandBy(cmp.Or(b.logAs, "beam-core"), name, code, time.Since(start), lastErr, quiet)
 	}
 	if b.endBy != 0 {
@@ -135,6 +144,19 @@ func (b *beam) bashBeam() string {
 	return filepath.Join(filepath.Dir(exe), "beam")
 }
 
+// beamNow is the bash beam for a server to run, which may go on for days. An update of Beam can
+// take the folder of the one that started it away (Homebrew has one for each version): then it's
+// what's at the path that beam was started by, the new one's.
+func (b *beam) beamNow() string {
+	self := b.bashBeam()
+	if _, err := os.Stat(self); err != nil && b.startedAs != "" {
+		if _, err := os.Stat(b.startedAs); err == nil {
+			return b.startedAs
+		}
+	}
+	return self
+}
+
 // declined hands the command to the bash beam: it isn't one Go has yet, or not for this TV.
 func (b *beam) declined() int {
 	if b.half {
@@ -151,7 +173,7 @@ func (b *beam) declined() int {
 	}
 	var env []string
 	for _, kv := range b.env {
-		if !strings.HasPrefix(kv, "BEAM_SCRIPT=") && !strings.HasPrefix(kv, "BEAM_CORE_DECLINED=") &&
+		if !strings.HasPrefix(kv, "BEAM_SCRIPT=") && !strings.HasPrefix(kv, "BEAM_STARTED_AS=") && !strings.HasPrefix(kv, "BEAM_CORE_DECLINED=") &&
 			!strings.HasPrefix(kv, "BEAM_LOG_START=") {
 			env = append(env, kv)
 		}
@@ -452,6 +474,9 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	}
 	if adaptersForm(words) { // before BEAM_NO_CORE and the settings: it needs neither
 		return b.adapters(ctx, words[1:])
+	}
+	if b.mcpForm(words) {
+		return b.mcp(ctx)
 	}
 	if len(words) > 0 && words[0] == sleeptimer.Hidden { // nor has the bash beam this
 		return b.sleepHidden(ctx, words[1:])

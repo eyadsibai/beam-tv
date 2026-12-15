@@ -37,6 +37,10 @@ func truncateUTF8(text string, max int) string {
 }
 
 func didlVideoMetadata(title, url, mime, subsURL string) string {
+	return didlVideo(title, url, "http-get:*:"+mime+":*", subsURL)
+}
+
+func didlVideo(title, url, protocol, subsURL string) string {
 	sub := ""
 	if subsURL != "" {
 		sub = `<res protocolInfo="http-get:*:text/srt:*">` + escape(subsURL) + `</res>` +
@@ -47,7 +51,7 @@ func didlVideoMetadata(title, url, mime, subsURL string) string {
 		`xmlns:sec="http://www.sec.co.kr/">` +
 		`<item id="0" parentID="-1" restricted="1"><dc:title>` + escape(truncateUTF8(title, 110)) + `</dc:title>` +
 		`<upnp:class>object.item.videoItem</upnp:class>` +
-		`<res protocolInfo="http-get:*:` + mime + `:*">` + escape(url) + `</res>` + sub + `</item></DIDL-Lite>`
+		`<res protocolInfo="` + protocol + `">` + escape(url) + `</res>` + sub + `</item></DIDL-Lite>`
 }
 
 func isFile(path string) bool {
