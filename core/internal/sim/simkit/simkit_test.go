@@ -205,6 +205,72 @@ func TestSSDP_Multicast(t *testing.T) {
 	}
 }
 
+// On a port of its own, 1900's searches go by; its answers can have the USN as given; and on
+// Linux it hears the multicast group on that port too.
+func TestSSDP_OnAPortOfItsOwn(t *testing.T) {
+	join := ""
+	if runtime.GOOS == "linux" {
+		join = "127.0.0.1"
+	}
+	var s *SSDP
+	var at string
+	if err := OwnHost(func(host string) (err error) {
+		s, err = ListenSSDPOn(host, 0, join)
+		at = host
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if s.Port() == 0 || s.Port() == ssdpPort {
+		t.Fatalf("port %d", s.Port())
+	}
+	s.BareUSN = true
+	s.Serve("sim", SSDPAnswer{"roku:ecp", "http://x/", "uuid:roku:ecp:1"})
+	c, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	search := func(to net.IP) string {
+		t.Helper()
+		if _, err := c.WriteTo([]byte("M-SEARCH * HTTP/1.1\r\nST: roku:ecp\r\n\r\n"), &net.UDPAddr{IP: to, Port: s.Port()}); err != nil {
+			t.Fatal(err)
+		}
+		c.SetReadDeadline(time.Now().Add(time.Second))
+		buf := make([]byte, 2048)
+		n, _, err := c.ReadFrom(buf)
+		if err != nil {
+			return ""
+		}
+		return string(buf[:n])
+	}
+	if got := search(net.ParseIP(at)); !strings.Contains(got, "\r\nUSN: uuid:roku:ecp:1\r\n") {
+		t.Errorf("%q", got)
+	}
+	if !s.Enabled() {
+		t.Error("not enabled")
+	}
+	s.Enable(false)
+	if got := search(net.ParseIP(at)); got != "" || s.Enabled() {
+		t.Errorf("off, it said %q", got)
+	}
+	s.Enable(true)
+	if join == "" {
+		return
+	}
+	raw, _ := c.SyscallConn()
+	raw.Control(func(fd uintptr) {
+		err = syscall.SetsockoptInet4Addr(int(fd), syscall.IPPROTO_IP, syscall.IP_MULTICAST_IF, [4]byte{127, 0, 0, 1})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := search(net.ParseIP(ssdpGroup)); !strings.Contains(got, "USN: uuid:roku:ecp:1\r\n") {
+		t.Errorf("multicast: %q", got)
+	}
+}
+
 // A media server that has 1900 on every address, and shares it, is no reason not to start.
 func TestListenSSDP_Shared(t *testing.T) {
 	simtest.Alone(t)
