@@ -73,7 +73,6 @@ type home struct {
 	heos           *heos.Sim
 	mc             *musiccast.Sim
 	link, spelling string
-	handsBack      bool // the bash beam does it either way, with beam-core speaker
 	bash           bool // the bash beam keeps the command (BEAM_NO_CORE=1)
 }
 
@@ -166,8 +165,7 @@ func (h *home) input(text string) *home {
 
 // Beam runs beam with these arguments, and fails the test unless the beam it's for did it:
 // the Go beam itself (beam-core ran once, as beam), or, in bash, the bash beam with beam-core
-// for no more than the TV's half and the speaker's. With handsBack, the bash beam did it
-// either way, asking beam-core speaker.
+// for no more than the TV's half and the speaker's.
 func (h *home) Beam(args ...string) *contract.Result {
 	h.t.Helper()
 	before := len(h.coreRuns())
@@ -179,10 +177,6 @@ func (h *home) Beam(args ...string) *contract.Result {
 		return !strings.HasPrefix(s, "tv ") && !strings.HasPrefix(s, "speaker ")
 	})
 	switch {
-	case h.handsBack:
-		if !slices.ContainsFunc(ran, func(s string) bool { return strings.HasPrefix(s, "speaker ") }) {
-			h.t.Errorf("beam %s: the bash beam didn't ask beam-core speaker: beam-core ran as %q", name(args), ran)
-		}
 	case h.bash:
 		if !bashOnly {
 			h.t.Errorf("beam %s, in bash: beam-core ran as %q", name(args), ran)
@@ -214,15 +208,14 @@ func (h *home) markHandOver() {
 func (h *home) freshBash() { os.Remove(h.Path("bash-runs")) }
 
 // whoDid fails the test unless the beam that ran (what) did it as it should: in Go, beam-core
-// and never the bash beam past its hand-over; in bash, or what the bash beam keeps either way
-// (handsBack), the bash beam.
+// and never the bash beam past its hand-over; in bash, the bash beam.
 func (h *home) whoDid(what string) {
 	h.t.Helper()
 	b, _ := os.ReadFile(h.Path("bash-runs"))
 	switch ran := len(b) > 0; {
-	case contract.InGo() && !h.handsBack && ran:
+	case contract.InGo() && ran:
 		h.t.Errorf("%s was done by the bash beam (handed back, or never sent to beam-core): %q", what, b)
-	case (!contract.InGo() || h.handsBack) && !ran:
+	case !contract.InGo() && !ran:
 		h.t.Errorf("%s: the bash beam didn't do it", what)
 	}
 }

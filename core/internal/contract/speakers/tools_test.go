@@ -86,8 +86,9 @@ func TestTools_SonosUnknownCommand(t *testing.T) {
 		"sonos: unknown command 'dance'; it knows volume, relative_volume, mute, playback, status\n")
 }
 
-// beam status on a TV of a kind the Go beam hands back (dlna): the bash beam asks the speaker
-// through beam-core speaker, whichever beam the tests are for.
+// beam status on a TV set up for casting only (dlna) that doesn't answer, with a speaker: the
+// speaker's line alone. The Go beam's, and in bash (BEAM_NO_CORE=1) the bash beam's, which asks
+// the speaker through beam-core speaker (#330).
 
 func (h *home) box(speaker string) {
 	h.t.Helper()
@@ -116,14 +117,8 @@ func asMap(t *testing.T, s speakerJSON) map[string]any {
 	return m
 }
 
-func newBashsOwn(t *testing.T) *home {
+func TestCastingOnly_Status(t *testing.T) {
 	h := newHome(t)
-	h.handsBack = true
-	return h
-}
-
-func TestBashsOwn_Status(t *testing.T) {
-	h := newBashsOwn(t)
 	for _, c := range []struct {
 		speaker, kind, line string
 		volume              int
@@ -138,8 +133,8 @@ func TestBashsOwn_Status(t *testing.T) {
 	}
 }
 
-func TestBashsOwn_ASpeakerThatDoesntAnswer(t *testing.T) {
-	h := newBashsOwn(t)
+func TestCastingOnly_ASpeakerThatDoesntAnswer(t *testing.T) {
+	h := newHome(t)
 	h.box("den")
 	set(t, h.heos, to{"mode": "hangup"})
 	h.ok("heos:    volume ?\n", "status")
