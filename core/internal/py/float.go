@@ -7,11 +7,12 @@ import (
 	"strings"
 )
 
-// ParseFloat is float(s) for a command-line argument: white space around it, any
-// script's decimal digits (٠.٣ is 0.3), digits grouped with _, inf. NaN, signed or not,
+// ParseFloat is float(s) for a command-line argument: white space around it (unicode.IsSpace,
+// as Python's float() strips — not \x1c-\x1f, which str.strip() strips and float() refuses),
+// any script's decimal digits (٠.٣ is 0.3), digits grouped with _, inf. NaN, signed or not,
 // comes back as -Inf (as max(0.3, nan) is 0.3); false for what float() refuses.
 func ParseFloat(s string) (float64, bool) {
-	t := ASCIIDigits(Strip(s))
+	t := ASCIIDigits(strings.TrimSpace(s))
 	if t == "" || strings.ContainsAny(t, "xXpP") {
 		return 0, false
 	}

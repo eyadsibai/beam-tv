@@ -74,15 +74,6 @@ class Scenes(RunsTestCase):
                                         r"out of cast\n> beam   cast stop\nout of cast\n\Z"),
                 err="err of cast\n" * 3)
 
-    def test_today_a_hash_in_quotes_ends_the_line(self):
-        # Two faults of the bash beam's, which part A6 puts right: a # after a space is a comment
-        # inside quotes too, and the quote that leaves open stops the scene with Python's words
-        self.scene("movie", 'cast "a # b.mkv"\ncast pause\n')
-        p = self.home.beam("movie")
-        self.assertNotEqual(p.returncode, 0)
-        self.assertIn(b"No closing quotation", p.stderr)
-        self.assertEqual(self.home.ran(self.log), [])
-
     def test_quoted_words(self):
         self.scene("movie", "cast '/tmp/My Film.mkv' \"it's.mkv\"\n")
         p = self.home.beam("movie")
