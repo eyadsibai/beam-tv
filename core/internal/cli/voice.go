@@ -98,16 +98,17 @@ type voice struct {
 
 // usages are what each command takes, as its usage line says after "usage: <tool> ".
 var usages = map[string]string{
-	"vol":      "vol [N|up|down]",
-	"app":      "app <name|id> [--params JSON]",
-	"close":    "close [--home] <name|id>",
-	"key":      "key UP|DOWN|LEFT|RIGHT|ENTER|BACK|HOME|EXIT|MENU|INFO|VOLUMEUP|... (several allowed)",
-	"notify":   "notify <message>",
-	"open":     "open <url> | --stdin",
-	"type":     "type [--enter] <text> | --stdin   (with the TV's keyboard open)",
-	"gridtype": "gridtype [--replace] <text>   (Plex, Prime Video or Shahid, search open)",
-	"peek":     "peek [seconds between frames]",
-	"youtube":  "youtube <url|id> | --stdin",
+	"vol":        "vol [N|up|down]",
+	"app":        "app <name|id> [--params JSON]",
+	"close":      "close [--home] <name|id>",
+	"key":        "key UP|DOWN|LEFT|RIGHT|ENTER|BACK|HOME|EXIT|MENU|INFO|VOLUMEUP|... (several allowed)",
+	"key --hold": "key --hold <duration> <key> (for example: --hold 1s RIGHT; up to 30s)",
+	"notify":     "notify <message>",
+	"open":       "open <url> | --stdin",
+	"type":       "type [--enter] <text> | --stdin   (with the TV's keyboard open)",
+	"gridtype":   "gridtype [--replace] <text>   (Plex, Prime Video or Shahid, search open)",
+	"peek":       "peek [seconds between frames]",
+	"youtube":    "youtube <url|id> | --stdin",
 }
 
 // voices are the voices by kind. A kind with none (one whose driver isn't ported from a

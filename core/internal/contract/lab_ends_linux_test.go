@@ -1,8 +1,10 @@
 package contract
 
 import (
+	"bufio"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -44,6 +46,62 @@ func TestLab_ARunsHelperThatKeepsItsOutput(t *testing.T) {
 	}
 	if took := time.Since(start); took > limit/3 {
 		t.Errorf("it took %v", took)
+	}
+}
+
+// A device's program that leaves something holding its output fails the run soon after the
+// device is stopped, without waiting for that to end.
+func TestLab_ADevicesHelperThatKeepsItsOutput(t *testing.T) {
+	t.Parallel()
+	n := Lab(t)
+	h := New(t)
+	start := time.Now()
+	leaves := Device{IP: "192.0.2.9", Run: []string{"leaves-one"}, Ready: "ready"}
+	said := failures(t, h, func(h *Home) { n.Run(h, []Device{leaves}, "bash", "-c", "true") })
+	if !strings.Contains(said, "its device at 192.0.2.9: leaves-one left something running that kept its output open") {
+		t.Errorf("it said %q", said)
+	}
+	if took := time.Since(start); took > 15*time.Second {
+		t.Errorf("it took %v", took)
+	}
+}
+
+// The device above runs until it's stopped: one that ended by itself would leave the lab
+// nothing to stop, and the test above would pass without the lab's part.
+func TestLab_LeavesOneRunsUntilStopped(t *testing.T) {
+	t.Parallel()
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	said, err := os.Create(filepath.Join(t.TempDir(), "stderr")) // a file: nothing copies it
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer said.Close()
+	c := &exec.Cmd{Path: exe, Args: []string{"leaves-one"}, Stderr: said}
+	out, err := c.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Start(); err != nil {
+		t.Fatal(err)
+	}
+	if line, _ := bufio.NewReader(out).ReadString('\n'); line != "ready\n" {
+		t.Errorf("it said %q, want ready", line)
+	}
+	ended := make(chan struct{})
+	go func() {
+		c.Wait()
+		close(ended)
+	}()
+	select {
+	case <-ended:
+		b, _ := os.ReadFile(said.Name())
+		t.Errorf("it ended by itself: %q", b)
+	case <-time.After(time.Second):
+		c.Process.Kill()
+		<-ended
 	}
 }
 

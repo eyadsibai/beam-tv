@@ -3,11 +3,15 @@
 package contract
 
 import (
+	"cmp"
 	"maps"
 	"os"
+	"os/exec"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 )
 
 // sealCase is a run to try under the lab's rules: in a new home, spoilt so, with these arguments
@@ -75,7 +79,38 @@ func TestTheLabsRules(t *testing.T) {
 		})
 	}
 	outside := t.TempDir()
+	// The stand-ins for what setup runs as root, or that changes this computer, are the only
+	// ones a run can reach: the real one in their place, or a folder of real ones on the PATH
+	// ahead of them, is refused. A computer without one (CI has no omarchy, nor ufw) has a
+	// real program out of the home under its name, which is refused the same, whatever it's
+	// called
+	real := func(name string) func(h *Home) *Home {
+		return func(h *Home) *Home {
+			path, err := exec.LookPath(name)
+			if err != nil {
+				path = "/bin/sh"
+			}
+			h.Stub(name, "exit 0")
+			h.must(os.Remove(h.Path("bin", name)))
+			h.must(os.Symlink(path, h.Path("bin", name)))
+			return h
+		}
+	}
+	// Behind them too: a program without a stand-in would be the real one
+	path := func(dirs ...string) func(h *Home) *Home {
+		return func(h *Home) *Home {
+			h.Stub("sudo", "exit 0")
+			return h.With("PATH=" + strings.ReplaceAll(strings.Join(dirs, ":"), "BIN", h.Path("bin")))
+		}
+	}
 	for name, c := range map[string]sealCase{
+		"the real sudo":                  {real("sudo"), nil},
+		"the real systemctl":             {real("systemctl"), nil},
+		"the real ufw":                   {real("ufw"), nil},
+		"the real omarchy":               {real("omarchy"), nil},
+		"one this computer hasn't":       {real("beam-contract-no-such-program"), nil},
+		"real ones ahead on the PATH":    {path("/usr/bin", "/bin", "BIN"), nil},
+		"real ones behind on the PATH":   {path("BIN", "/usr/bin", "/bin"), nil},
 		"10.x":                           {nil, []string{"setup", "10.0.0.5"}},
 		"192.168.x":                      {nil, []string{"setup", "192.168.1.20"}},
 		"100.64.x":                       {nil, []string{"setup", "100.64.0.1"}},
@@ -184,3 +219,126 @@ type asTest struct {
 }
 
 func (a asTest) Name() string { return a.name }
+
+// A device can be one of the suite's programs, on its own address in the lab; one that isn't
+// the suite's isn't run, and one that ends before it's ready says why.
+func TestLab_ADeviceThatsAProgram(t *testing.T) {
+	t.Parallel()
+	n := Lab(t)
+	h := New(t)
+	greets := Device{IP: "192.0.2.9", Run: []string{"greeter", "192.0.2.9:7000"}, Ready: "ready on 192.0.2.9:7000"}
+	n.Run(h, []Device{greets}, "bash", "-c", "exec 3<>/dev/tcp/192.0.2.9/7000 && cat <&3").Want(0, "hello\n", "")
+	if r := n.Run(h, nil, "bash", "-c", "exec 3<>/dev/tcp/192.0.2.9/7000"); r.Code != 1 || !strings.Contains(r.Err, "Connection refused") {
+		t.Errorf("after its run, the device is still there: exit %d, stderr %q", r.Code, r.Err)
+	}
+	for _, c := range []struct {
+		device Device
+		said   string
+	}{
+		{Device{IP: "192.0.2.9", Run: []string{"bash", "-c", "true"}}, `its device at 192.0.2.9 runs "bash", which isn't one of the suite's programs`},
+		{Device{IP: "192.0.2.9", Run: []string{"greeter", "192.0.2.200:7000"}, Ready: "ready"}, `greeter ended before it said "ready": listen tcp 192.0.2.200:7000: bind: cannot assign requested address`},
+	} {
+		r := &recorder{TB: t}
+		as := *h
+		as.t = r
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			n.Run(&as, []Device{c.device}, "bash", "-c", "true")
+		}()
+		<-done
+		if said := strings.Join(r.said, "\n"); !strings.Contains(said, c.said) {
+			t.Errorf("%v: it said %q", c.device.Run, said)
+		}
+	}
+}
+
+// A run in a lab on a terminal of its own: what's asked is answered, and each way it can end.
+func TestLab_OnATerminal(t *testing.T) {
+	t.Parallel()
+	n := Lab(t)
+	h := New(t)
+	asks := `read -p "name? " a && echo "got $a" && read -p "again? " b && echo "and $b"`
+	// One that ignores Ctrl-C, so the terminal shows each one typed (two signals close together
+	// can arrive as one), and ends by itself
+	counts := `trap '' INT; read -t 3 -p "name? " a; exit 3`
+	for _, c := range []struct {
+		name    string
+		answers []Answer
+		code    int
+		out     string
+		script  string
+	}{
+		{"both", []Answer{{After: "name? ", Type: "den"}, {After: "again? ", Type: "x"}}, 0, "name? den\ngot den\nagain? x\nand x\n", ""},
+		{"Ctrl-C", []Answer{{After: "name? ", Type: "\x03"}}, 130, "name? ^C", ""},
+		{"the end of input", []Answer{{After: "name? ", Type: "\x04"}}, 1, "name? ", ""},
+		{"SIGTERM", []Answer{{After: "name? ", Signal: syscall.SIGTERM}}, 143, "name? ", ""},
+		{"Ctrl-C twice", []Answer{{After: "name? ", Type: "\x03", Twice: true}}, 130, "name? ^C", ""},
+		{"Ctrl-C twice, both seen", []Answer{{After: "name? ", Type: "\x03", Twice: true}}, 3, "name? ^C^C", counts},
+		{"a closed terminal", []Answer{{After: "name? ", Close: true}}, 129, "name? ", ""},
+	} {
+		r := n.RunOnATerminal(h, nil, c.answers, "bash", "-c", cmp.Or(c.script, asks))
+		// A closed terminal is the end of the input and SIGHUP together: either may end it first
+		if c.name == "a closed terminal" && r.Code == 1 {
+			r.Code = 129
+		}
+		if r.Code != c.code || r.Out != c.out {
+			t.Errorf("%s: exit %d, %q; want %d, %q (stderr %q)", c.name, r.Code, r.Out, c.code, c.out, r.Err)
+		}
+	}
+}
+
+// Each question has its time, whatever a run's limit: three questions that each take most of
+// theirs aren't cut short at the limit, which a run that asks nothing has. (CI asked three
+// 50 s apart, and the run was killed at 90 s with nothing of what it had shown.)
+func TestLab_OnATerminal_QuestionsPastARunsLimit(t *testing.T) {
+	t.Parallel()
+	n := Lab(t)
+	n.limit = 5 * time.Second
+	h := New(t).With(questionWait + "=4s")
+	asks := `read -p "one? " a; sleep 3; read -p "two? " b; sleep 3; read -p "three? " c; echo "got $a$b$c"`
+	answers := []Answer{{After: "one? ", Type: "x"}, {After: "two? ", Type: "y"}, {After: "three? ", Type: "z"}}
+	n.RunOnATerminal(h, nil, answers, "bash", "-c", asks).Want(0, "one? x\ntwo? y\nthree? z\ngot xyz\n", "")
+}
+
+// A run killed at its limit says so, with what it had printed; on a terminal, with what the
+// terminal had shown, and what it was waiting for.
+func TestLab_ARunKilledAtItsLimitSaysSo(t *testing.T) {
+	t.Parallel()
+	n := Lab(t)
+	n.limit = 2 * time.Second
+	h := New(t)
+	r := n.Run(h, nil, "bash", "-c", "echo before; exec sleep 30")
+	if r.Out != "before\n" || !strings.Contains(r.Err, "killed at the lab's limit for a run, 2s") {
+		t.Errorf("exit %d, stdout %q, stderr %q", r.Code, r.Out, r.Err)
+	}
+	// It asks late, is answered, and then goes on past the limit (2 s, and 5 s for the question)
+	h = h.With(questionWait + "=5s")
+	r = n.RunOnATerminal(h, nil, []Answer{{After: "one? ", Type: "x"}}, "bash", "-c",
+		`sleep 4; read -p "one? " a; echo "got $a"; exec sleep 30`)
+	for _, part := range []string{"killed at the lab's limit for a run, 7s", "while it waited for the command to end"} {
+		if !strings.Contains(r.Err, part) {
+			t.Errorf("no %q in stderr %q", part, r.Err)
+		}
+	}
+	if r.Out != "one? x\ngot x\n" {
+		t.Errorf("stdout %q", r.Out)
+	}
+}
+
+// Each question has its time: a run that asks slowly, but asks, isn't given up on, however
+// long all of them take (pairing a TV is a round trip a question, and CI can be slow).
+func TestLab_OnATerminal_EachQuestionHasItsTime(t *testing.T) {
+	t.Parallel()
+	n := Lab(t)
+	h := New(t).With(questionWait + "=3s")
+	asks := `read -p "one? " a; sleep 2; read -p "two? " b; sleep 2; read -p "three? " c; echo "got $a$b$c"`
+	answers := []Answer{{After: "one? ", Type: "x"}, {After: "two? ", Type: "y"}, {After: "three? ", Type: "z"}}
+	n.RunOnATerminal(h, nil, answers, "bash", "-c", asks).Want(0, "one? x\ntwo? y\nthree? z\ngot xyz\n", "")
+	// One that never comes is given up on in that time
+	start := time.Now()
+	r := n.RunOnATerminal(h, nil, []Answer{{After: "four? ", Type: "w"}}, "bash", "-c", "sleep 30")
+	if took := time.Since(start); r.Code != 97 || took > 15*time.Second {
+		t.Errorf("a question that never comes: exit %d after %v; stderr %q", r.Code, took, r.Err)
+	}
+}

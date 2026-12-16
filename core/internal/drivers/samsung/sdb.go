@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"os/exec"
 	"regexp"
@@ -35,6 +36,9 @@ func sdbApps(ctx context.Context, host string) ([]device.App, error) {
 	var out sdbOutput
 	cmd.Stdout = &out
 	if err := cmd.Run(); err != nil {
+		if out.tooLarge {
+			return nil, device.Errorf(device.ErrCantDo, fmt.Sprintf("sdb's app list is larger than Beam reads (%d MiB)", sdbMaxList>>20))
+		}
 		return nil, device.Errorf(device.ErrCantDo, "sdb couldn't list apps; check Developer Mode and make sure this TV is connected in sdb")
 	}
 	list, err := parseSDBApps(out.buf.String())
@@ -44,10 +48,14 @@ func sdbApps(ctx context.Context, host string) ([]device.App, error) {
 	return list, nil
 }
 
-type sdbOutput struct{ buf bytes.Buffer }
+type sdbOutput struct {
+	buf      bytes.Buffer
+	tooLarge bool // it wrote more than sdbMaxList
+}
 
 func (b *sdbOutput) Write(p []byte) (int, error) {
 	if len(p) > sdbMaxList-b.buf.Len() {
+		b.tooLarge = true
 		return 0, errors.New("sdb app list is too large")
 	}
 	return b.buf.Write(p)
