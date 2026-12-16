@@ -448,7 +448,7 @@ func (c *command) remote(ctx context.Context) int {
 }
 
 func (c *command) runRemote(ctx context.Context, r device.Remoter) int {
-	ctx, catching := untilSignal(ctx, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	ctx, catching := untilSignalWithCleanUp(ctx, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP) // the terminal
 	defer catching.stop()
 	err := r.Remote(ctx, os.Stdin, c.stdout)
 	catching.last()
@@ -473,9 +473,20 @@ func (w readerGone) Write(p []byte) (int, error) {
 // That signal is the last one caught: the next goes to its default handler, so a second
 // Ctrl-C ends beam outright should the first not have. Once the command has ended, and before
 // its exit code is decided by whether ctx is done, the caller calls last: a signal caught as
-// late as that counts too, and one after it isn't caught.
+// late as that counts too, and one after it isn't caught. It's for a command with nothing to
+// put back once stopped; one with something uses untilSignalWithCleanUp.
 func untilSignal(ctx context.Context, sigs ...os.Signal) (context.Context, *catching) {
 	return untilSignalThen(ctx, func(reset func()) { reset() }, sigs...)
+}
+
+// untilSignalWithCleanUp is untilSignal for a command that has something to put back once
+// stopped (a terminal, a window, files): the signals after the first are dropped until last,
+// so they wait for that, and beam then ends by the first. One Ctrl-C can come twice (from the
+// terminal's process group, and from a parent that passes it on, as the bash beam's
+// supervisor does with no terminal), and the second, at SIGINT's default, used to end beam
+// before its clean-up (#418). So what's put back must take a limited time.
+func untilSignalWithCleanUp(ctx context.Context, sigs ...os.Signal) (context.Context, *catching) {
+	return untilSignalThen(ctx, func(func()) {}, sigs...)
 }
 
 // untilSignalThen is untilSignal, where first is called at the first signal: the next ones are
