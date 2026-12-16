@@ -95,7 +95,7 @@ func watch(root string, pipe io.Reader) {
 		}
 	}
 	stopAll(root, 0)
-	os.RemoveAll(root)
+	removeAll(root)
 }
 
 // startTime is when pid started, "" if it isn't running (macOS).
@@ -104,14 +104,28 @@ func startTime(pid int) string {
 	return strings.TrimSpace(string(out))
 }
 
+// kill is SIGKILL, unless a test has it otherwise.
+var kill = func(p *os.Process) error { return p.Kill() }
+
 // stopAll kills the processes whose HOME is dir, or a folder in it, that don't end by
-// themselves within grace. It returns their command lines. (Linux: see above.)
+// themselves within grace, and waits for them to go. It returns their command lines, each
+// once. (Linux: see above.)
 func stopAll(dir string, grace time.Duration) (killed []string) {
 	wait(grace, func() bool { return len(homed(dir)) == 0 })
-	for range 10 { // again: one may have started another as it was killed
+	told := map[int]bool{}
+	// Until none is left: one may take a while to end after SIGKILL on a loaded machine, or
+	// have started another as it was killed (#324). Up to stopLimit, and what's still there
+	// then is said
+	for end := time.Now().Add(stopLimit); ; time.Sleep(20 * time.Millisecond) {
 		left := homed(dir)
 		if len(left) == 0 {
-			break
+			return killed
+		}
+		if time.Now().After(end) {
+			for _, pid := range left {
+				killed = append(killed, fmt.Sprintf("%s (pid %d), still running %v after SIGKILL", cmdline(pid), pid, stopLimit))
+			}
+			return killed
 		}
 		for _, pid := range left {
 			// Found first, then looked at again: the signal is for this very process (a pidfd),
@@ -120,14 +134,37 @@ func stopAll(dir string, grace time.Duration) (killed []string) {
 			if err != nil || !homeIn(pid, dir) {
 				continue
 			}
-			line, _ := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", pid))
-			if p.Kill() == nil {
-				killed = append(killed, fmt.Sprintf("%s (pid %d)", bytes.ReplaceAll(bytes.Trim(line, "\x00"), []byte{0}, []byte(" ")), pid))
+			line := cmdline(pid)
+			if kill(p) == nil && !told[pid] {
+				told[pid] = true
+				killed = append(killed, fmt.Sprintf("%s (pid %d)", line, pid))
 			}
 		}
-		time.Sleep(20 * time.Millisecond)
 	}
-	return killed
+}
+
+// stopLimit is how long stopAll goes on killing what a home left.
+const stopLimit = 10 * time.Second
+
+// cmdline is pid's command line, its words joined by spaces.
+func cmdline(pid int) string {
+	line, _ := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", pid))
+	return string(bytes.ReplaceAll(bytes.Trim(line, "\x00"), []byte{0}, []byte(" ")))
+}
+
+// removeAll is os.RemoveAll, with each folder made writable first where that's what stops
+// it: a test's read-only config, say.
+func removeAll(dir string) error {
+	if os.RemoveAll(dir) == nil {
+		return nil
+	}
+	filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
+		if err == nil && d.IsDir() {
+			os.Chmod(path, 0o700) // what can't be is said below
+		}
+		return nil
+	})
+	return os.RemoveAll(dir)
 }
 
 // homed are the processes whose HOME is dir or in it.
