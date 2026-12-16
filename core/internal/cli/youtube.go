@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"syscall"
 	"unicode"
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
@@ -112,10 +113,10 @@ func (c *command) youtubeSearch(ctx context.Context, args []string) int {
 	return c.searchOnTV(ctx, query)
 }
 
-// searchOnTV shows a search's results on the TV, waking it first if it's off. Ctrl-C
-// stops it, and beam ends by it.
+// searchOnTV shows a search's results on the TV, waking it first if it's off. Ctrl-C, a
+// SIGTERM or a SIGHUP stops it, and beam ends by it.
 func (c *command) searchOnTV(ctx context.Context, query string) int {
-	ctx, catching := untilSignal(ctx, os.Interrupt)
+	ctx, catching := untilSignal(ctx, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer catching.stop()
 	if a, ok := c.drv.(device.AwaitOner); ok {
 		if err := a.AwaitOn(ctx, func(msg string) { fmt.Fprintln(c.stdout, msg) }); err != nil {

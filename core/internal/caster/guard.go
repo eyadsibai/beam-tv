@@ -23,6 +23,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/netdial"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/urlopen"
 )
@@ -127,25 +128,58 @@ var lookupIP = func(ctx context.Context, host string) ([]netip.Addr, error) {
 // lookupWait is how long a look-up has
 const lookupWait = 5 * time.Second
 
-// leadsHome says whether a name a proxy is asked for has an address at home: the proxy may well
-// connect there. A name the DNS says there's no such name for is the proxy's to find, and an
-// address that a VPN or proxy app made up is the app's own (it's the proxy). All the answers
-// count, as the proxy may take any. When the DNS fails to answer, there's no telling: err.
-func leadsHome(ctx context.Context, name string, port int) (to netip.AddrPort, home bool, err error) {
+// lookedUp is what this computer's DNS answers for a name a proxy is asked for.
+type lookedUp struct {
+	home   netip.AddrPort // an answer at home, where the proxy may well connect
+	pin    netip.AddrPort // else the address the proxy is to connect to, the first answer
+	madeUp bool           // there's none, as every answer is one a VPN or proxy app made up
+}
+
+// leadsHome says whether a name a proxy is asked for has an address at home: all the answers
+// count, as the proxy may take any. Otherwise it's the address the proxy is to connect to: the
+// proxy isn't given the name to look up again, as its answer may have changed by then (DNS
+// rebinding, #358). There's none to give for a name the DNS says there's no such name for, or an
+// address that a VPN or proxy app made up: the proxy alone knows where those go. When the DNS
+// fails to answer, there's no telling: err.
+func leadsHome(ctx context.Context, name string, port int) (lookedUp, error) {
 	ctx, stop := context.WithTimeout(ctx, lookupWait)
 	defer stop()
 	ips, err := lookupIP(ctx, strings.ToLower(strings.TrimRight(name, ".")))
 	if dnsErr := (*net.DNSError)(nil); errors.As(err, &dnsErr) && dnsErr.IsNotFound {
-		return to, false, nil
+		return lookedUp{}, nil
 	} else if err != nil {
-		return to, false, err
+		return lookedUp{}, err
 	}
 	for _, ip := range ips {
 		if ip = plain(ip); atHome(ip) && !isMadeUp(ip) {
-			return netip.AddrPortFrom(ip, uint16(port)), true, nil
+			return lookedUp{home: netip.AddrPortFrom(ip, uint16(port))}, nil
 		}
 	}
-	return to, false, nil
+	for _, ip := range ips {
+		if ip = plain(ip); !isMadeUp(ip) && !ip.IsUnspecified() {
+			return lookedUp{pin: netip.AddrPortFrom(ip, uint16(port))}, nil
+		}
+	}
+	return lookedUp{madeUp: len(ips) > 0}, nil
+}
+
+// proxyLooksUp is whether the user says that their proxy looks names up itself, and knows names
+// this computer's DNS has no answer for (CAST_PROXY_DNS=1: a company's proxy, split DNS, a proxy
+// app that answers made-up addresses). Then such a name goes to the proxy, which looks it up
+// itself, as before #358. A name this computer's DNS answers is still given as its address.
+func proxyLooksUp() bool {
+	v, _ := config.Setting("CAST_PROXY_DNS", "")
+	return v == "1"
+}
+
+// errProxyOnly is a name that the proxy alone could find an address for.
+func errProxyOnly(host string, madeUp bool) *Error {
+	why := "Beam found no address of its own for " + host + ", so it can't tell where the proxy would take it. "
+	if madeUp {
+		why = "Beam got a made-up address for " + host + ": your proxy app answers made-up addresses, and finds the real one itself, so Beam can't tell where it would take it. "
+	}
+	return &Error{why + "If your proxy looks names up itself (a proxy app, a company's proxy, or split DNS), set CAST_PROXY_DNS=1 in Beam's config, then run: cast quit",
+		"a proxied cast's name has no address but the proxy's"}
 }
 
 // usersOwn says whether the user gave Beam the page's address.

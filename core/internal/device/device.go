@@ -148,6 +148,19 @@ type KeyChecker interface {
 	CheckKeys(keys []Key) error
 }
 
+// Identifier is a Driver that can ask the TV at its address which TV it is: the MAC address
+// it gives, got the way its line's mac= was, so that the two compare. Beam setup tells by it
+// a TV that got another's old address from that one. "" when the TV doesn't say.
+type Identifier interface {
+	Identity(ctx context.Context) string
+}
+
+// KeyHolder is a Driver that can hold a key down until the duration elapses or
+// ctx ends, then release it on the same connection.
+type KeyHolder interface {
+	HoldKey(ctx context.Context, key Key, duration time.Duration) error
+}
+
 // Leveler is a Session whose volume is set a step at a time (an HDMI-CEC audio system):
 // it may stop short of to (a level it can't reach, or a volume that doesn't move), and
 // returns the level it got to, which beam vol N prints.
@@ -296,6 +309,11 @@ type CodePairer interface {
 // given, at least one of them.
 type AppOpener interface {
 	OpenApp(ctx context.Context, words []string) error
+}
+
+// AppLaunchPreparer wakes a TV, if needed, before beam app looks up and launches an app.
+type AppLaunchPreparer interface {
+	PrepareAppLaunch(ctx context.Context, say func(string)) error
 }
 
 // AppCloser is a Driver that closes the app the user's words name, at least one of them:

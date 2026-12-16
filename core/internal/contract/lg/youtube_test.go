@@ -7,8 +7,10 @@ package lg
 
 import (
 	"os"
+	"regexp"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -42,6 +44,22 @@ func TestYouTubeSearch_OnTheTV(t *testing.T) {
 	h := newTV(t)
 	h.yt().Beam("youtube", "search", "--on-tv", "nature", "documentary").Want(0, searched, "")
 	h.wantSearch("nature documentary")
+}
+
+func TestYouTubeSearch_ASIGTERMWhileTheTVWakes(t *testing.T) {
+	// It ends by the signal, with its line in the log (exit 143)
+	h := newTV(t)
+	h.withMAC()
+	h.sim.Set(to{"power": "off"})
+	p := h.yt().Start("youtube", "search", "--on-tv", "rain")
+	const waking = "the TV is off: turning it on\n"
+	h.Until("the TV to be woken", func() bool { return p.Out() == waking })
+	p.Signal(syscall.SIGTERM)
+	p.Wait().Want(-int(syscall.SIGTERM), waking, "")
+	logged := regexp.MustCompile(` ERROR \[\d+\] youtube search: exit 143 in \S+(: stopped by a signal)?\n\z`)
+	if b, _ := os.ReadFile(h.Path("state/beam/beam.log")); !logged.Match(b) {
+		t.Errorf("beam.log is %q", b)
+	}
 }
 
 func TestYouTubeSearch_OnTheTVFromTheBashBeam(t *testing.T) {
@@ -214,6 +232,88 @@ exit 1`)
 		{[]string{"a"}, "Cats the link at the link"}} {
 		h.yt().Beam(append([]string{"youtube", "search"}, c.search...)...).Want(1, "", "beam: ERROR: no results for "+c.said+"\n")
 	}
+}
+
+func TestYouTubeSearch_AFailedSearchEdgeCases(t *testing.T) {
+	h := newTV(t)
+	h.Stub("yt-dlp", `cat >/dev/null
+cat "$HOME/yt-dlp-err" >&2
+exit 1`)
+	h.tvs("living", "living", "lg "+h.host)
+	run := func(t *testing.T, errLine, query, want string) {
+		t.Helper()
+		h.File("yt-dlp-err", errLine+"\n", 0o600)
+		h.yt().input(query+"\n").Beam("youtube", "search", "--stdin").Want(1, "", "beam: "+want+"\n")
+	}
+
+	t.Run("Baseline", func(t *testing.T) {
+		for _, c := range []struct{ err, query, want string }{
+			{"ERROR: no results at https://www.youtube.com/results?search_query=cats&sp=SeCrEt9 now",
+				"cats", "ERROR: no results at the link now"},
+			{"ERROR: no results for cats at https://www.youtube.com/results?q=cats",
+				"cats", "ERROR: no results for the search at the link"},
+			{"ERROR: no results for Cats https://example.test/?t=SeCrEt9",
+				"cats  https://example.test/?t=SeCrEt9", "ERROR: no results for the search"},
+			{"ERROR: bad https://x.test/?token=SeCrEt9", "https", "ERROR: bad the link"},
+			{"ERROR: no results for a at https://x.test/?a=1&k=SeCrEt9", "a",
+				"ERROR: no results for the search at the link"},
+			{"q=a%2Fb%20c a/b+c a%2fb+C a/b\u00a0c", "a/b c", "q=the search the search the search the search"},
+			{"no results for cats dogs (catsdogs)", "cats dogs", "no results for the search (catsdogs)"},
+		} {
+			run(t, c.err, c.query, c.want)
+		}
+	})
+
+	t.Run("EdgeCases", func(t *testing.T) {
+		for _, c := range []struct{ err, query, want string }{
+			{"ERROR: Unsupported URL: 'ytsearch15:cats https://example.test/?t=SeCrEt9'",
+				"cats https://example.test/?t=SeCrEt9", "ERROR: Unsupported URL: 'ytsearch15:the search'"},
+			{"ERROR: (cats)://x.test/?t=SeCrEt9", "(cats)", "ERROR: the link"},
+			{"ERROR: (cats)+://x.test/?t=SeCrEt9", "(cats)", "ERROR: the link"},
+			{"ERROR: top 10://x.test/?t=SeCrEt9", "top 10", "ERROR: the link"},
+			{"ERROR: top 10-://x.test/?t=SeCrEt9", "top 10", "ERROR: the link"},
+			{"ERROR: top 10.1://x.test/?t=SeCrEt9", "top 10", "ERROR: the link"},
+			{"ERROR: https://x.test/?q=top 10&t=SeCrEt9", "top 10", "ERROR: the link"},
+			{"ERROR: café://x.test/?t=SeCrEt9", "café", "ERROR: the link"},
+			{"ERROR: café.://x.test/?t=SeCrEt9", "café", "ERROR: the link"},
+			{"catséhttps://x.test/?t=SeCrEt9", "dogs", "catséthe link"},
+			{"ERROR: cats https://example.test/a/SeCrEt9",
+				"cats https://example.test/a", "ERROR: the link"},
+			{"ERROR: no results for cats beamsearchmark0 at https://x.test/?q=cats%20dogs&k=SeCrEt9",
+				"cats dogs", "ERROR: no results for cats beamsearchmark0 at the link"},
+			{"ERROR: bad beamsearchmark0://x.test/?t=SeCrEt9 and BEAMSEARCHMARK0://y.test/?k=1",
+				"cats", "ERROR: bad the link and the link"},
+			{"ERROR: bad https://x.test/?t=SeCrEt9", "https://", "ERROR: bad the link"},
+			{"ERROR: bad https://x.test/?t=SeCrEt9", "://", "ERROR: bad the link"},
+			{"ERROR: bad https://x.test/?t=SeCrEt9", ":", "ERRORthe search bad the link"},
+			{"ERROR: bad https://x.test/?t=SeCrEt9", "//", "ERROR: bad the link"},
+			{"ERROR: bad https://x.test/?t=SeCrEt9", "://x.test", "ERROR: bad the link"},
+			{"ERROR: bad cats https://x.test/?t=SeCrEt9", "cats https://", "ERROR: bad the link"},
+			{"ERROR: bad https://x.test/?q=cats now", "cats now", "ERROR: bad the link"},
+			{"a b", "a\x1cb", "the search"},
+			{"x(cats)y and x%28cats%29y", "(cats)", "xthe searchy and xthe searchy"},
+			{"x(cats) (catsy and (cats)y xcats)y", "(cats", "xthe search) (catsy and the search)y xcats)y"},
+			{"(cats)y xcats)y", "cats)", "(the searchy xcats)y"},
+			{"caféa", "\ufffd", "caféa"},
+			{"ERROR: no results for ŞAHİD+cats and ŞAHİD%20cats", "ŞAHİD cats", "ERROR: no results for the search and the search"},
+			{"ERROR: ŞAHİD+cats://x.test/?t=SeCrEt9", "ŞAHİD cats", "ERROR: the link"},
+			{"ERROR: no results for café+bar and café%20bar", "café bar", "ERROR: no results for the search and the search"},
+			{"ERROR: no results for 日本+語 and 日本%20語", "日本 語", "ERROR: no results for the search and the search"},
+			{"ERROR: no results for naïve+x+y and naïve%20x%20y", "naïve x y", "ERROR: no results for the search and the search"},
+		} {
+			run(t, c.err, c.query, c.want)
+		}
+
+		// Debug logging hides raw non-ASCII +/%20 forms too (hide_search / hideSearch).
+		_ = os.Remove(h.Path("state/beam/beam.log"))
+		h.File("yt-dlp-err", "ERROR: no results for ŞAHİD+cats\nERROR: no results for ŞAHİD%20cats\n", 0o600)
+		h.yt().with("BEAM_DEBUG=1").input("ŞAHİD cats\n").Beam("youtube", "search", "--stdin").
+			Want(1, "", "beam: ERROR: no results for the search\n")
+		logText := h.read("state/beam/beam.log")
+		if strings.Contains(logText, "ŞAHİD") || strings.Contains(logText, "cats") {
+			t.Errorf("search leaked into beam.log:\n%s", logText)
+		}
+	})
 }
 
 func TestYouTubeSearch_OtherKindsOfTVSayOnTheTVIsntSupported(t *testing.T) {

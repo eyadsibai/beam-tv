@@ -1,7 +1,7 @@
 """beam setup, beam firewall and beam wait-tv. Part A1 of Go core phase 8 (#103), for part A4;
 see beam_harness.py.
 
-setup runs on the discovery lab's network, as beam discover does in test_beam_discover.py, with
+setup runs on the discovery lab's network, as beam discover does in core/internal/contract/discover, with
 the LG simulator there for the TV that has to be paired. What it asks is answered on a terminal
 (on_a_terminal.py); without one it takes the answer that asks least of people, and never waits.
 The menu and the bar run it in a terminal, and people run it from scripts with an address.
@@ -28,8 +28,8 @@ import harness  # noqa: E402  (it sets BEAM_NO_DISCOVERY for every tool)
 import lg_harness  # noqa: E402
 import samsung_harness as samsung  # noqa: E402
 from beam_harness import LGTestCase  # noqa: E402
-from test_beam_discover import (BRAVIA, CHROMECAST, RENDERER, SAMSUNG,  # noqa: E402
-                                DiscoverTestCase, cast_answer, description, upnp)
+from discover_harness import (BRAVIA, CHROMECAST, RENDERER, SAMSUNG,  # noqa: E402
+                              DiscoverTestCase, cast_answer, description, upnp)
 
 ON_A_TERMINAL = str(pathlib.Path(__file__).resolve().parent / "on_a_terminal.py")
 SEARCH = "searching the network for TVs and speakers...\n"
@@ -533,7 +533,8 @@ class AndroidTV(SetupTestCase):
             "a closed terminal": ({"close": True}, [1, 129])}
 
     def test_one_set_up_before_is_kept_however_it_ends(self):
-        old = f'BEAM_TV=box\nBEAM_TV_attic="androidtv {self.IP} mac=02:00:00:00:00:09 speaker=den"\n' \
+        # The TV is the one saved: its MAC is the one the simulated TV gives (#252)
+        old = f'BEAM_TV=box\nBEAM_TV_attic="androidtv {self.IP} mac=02:00:00:00:00:40 speaker=den"\n' \
               'BEAM_TV_box="dlna 192.0.2.40"\n'
         for name, (end, codes) in self.ENDS.items():
             with self.subTest(end=name):
@@ -658,7 +659,8 @@ class SamsungTV(SetupTestCase):
 
     def test_one_set_up_before_that_refuses(self):
         # Its key is gone, or empty: its line, the TVs' order and the current one stay as they were
-        old = f"# mine\nBEAM_TV=box\nBEAM_TV_samsung='samsung {self.IP} mac=02:00:00:00:00:09 speaker=den'   # the den's\n" \
+        # The TV is the one saved: its MAC is the one the simulated TV gives (#252)
+        old = f"# mine\nBEAM_TV=box\nBEAM_TV_samsung='samsung {self.IP} mac={samsung.MAC} speaker=den'   # the den's\n" \
               "BEAM_TV_box='dlna 192.0.2.40'\n"
         for token in (None, ""):
             with self.subTest(token=token):

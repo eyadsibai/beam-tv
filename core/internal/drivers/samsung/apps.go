@@ -2,6 +2,8 @@ package samsung
 
 import (
 	"context"
+	"fmt"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -13,6 +15,7 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/apps"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/netdial"
 )
 
 // unlistedFor is how long beam app remembers that a TV wouldn't list its apps (many 2020+
@@ -64,8 +67,12 @@ func (s *session) appList(ctx context.Context) ([]device.App, bool) {
 // Apps is the TV's own list of apps. A TV that won't give one (or doesn't answer) can't
 // list its apps: what FallbackApps gives is a guess, not what's installed.
 func (s *session) Apps(ctx context.Context) ([]device.App, error) {
-	if _, err := s.d.address(); err != nil { // no TV set up: nothing to guess for
+	h, err := s.d.address()
+	if err != nil { // no TV set up: nothing to guess for
 		return nil, err
+	}
+	if s.d.sdb && !s.d.elsewhere() {
+		return sdbApps(ctx, h)
 	}
 	list, listed := s.appList(ctx)
 	if !listed {
@@ -83,6 +90,65 @@ func (s *session) FallbackApps() []device.App {
 		}
 	}
 	return out
+}
+
+// wakeAnswerWait is how long a TV that answered nothing before its wake packet gets to
+// answer at all, before beam app gives up on it: it may be in deep standby, or there may be no
+// TV there (a wrong address, a network that's down). One that answered gets wakeWait to come on.
+var wakeAnswerWait, wakeWait = 20 * time.Second, time.Minute
+
+// PrepareAppLaunch wakes the TV before looking up the app. After Wake-on-LAN,
+// wait for both its power state and the port that serves its app API.
+//
+// A TV that answers nothing, with no MAC saved to wake it by, isn't woken: the launch then says
+// it can't reach it, as it did before beam app woke a TV, rather than that a MAC is missing.
+func (d *Driver) PrepareAppLaunch(ctx context.Context, say func(string)) error {
+	h, err := d.address()
+	if err != nil {
+		return err
+	}
+	in, answered := d.deviceInfo(ctx, h, 2*time.Second)
+	if answered && (!in.described || poweredOn(in.dev)) {
+		return nil
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if !answered && (d.mac == "" || d.elsewhere()) {
+		return nil
+	}
+	if err := d.sendWake(h); err != nil {
+		return err
+	}
+	say("the TV is off: turning it on")
+	wait, cancel := context.WithTimeout(ctx, wakeWait)
+	defer cancel()
+	answerBy := time.Now().Add(wakeAnswerWait)
+	poll := time.NewTicker(500 * time.Millisecond)
+	defer poll.Stop()
+	for {
+		in, ok := d.deviceInfo(wait, h, 2*time.Second)
+		answered = answered || ok
+		if ok && in.described && poweredOn(in.dev) {
+			dial := netdial.Dialer{Timeout: time.Second}
+			if conn, err := dial.DialContext(wait, "tcp", net.JoinHostPort(h, d.tlsPort)); err == nil {
+				conn.Close()
+				return nil
+			}
+		}
+		if !answered && time.Now().After(answerBy) {
+			return device.Errorf(device.ErrUnreachable, fmt.Sprintf("the TV at %s didn't answer, even after Wake-on-LAN; "+
+				"check its address, and that it's on the network", h))
+		}
+		select {
+		case <-poll.C:
+		case <-wait.Done():
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			return device.Errorf(device.ErrCantDo, "the TV didn't turn on; check Power On with Mobile in the TV's settings")
+		}
+	}
 }
 
 // Resolve finds the app the words name (device.AppResolver). Beam's own IDs for it first,

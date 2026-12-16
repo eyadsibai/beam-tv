@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/installhint"
 )
 
 // ytDriver is a TV that plays YouTube and searches it on screen, noting what it's asked.
@@ -246,7 +247,7 @@ func TestSearchListedHere(t *testing.T) {
 	}
 	t.Setenv("PATH", t.TempDir())
 	if code, _, errOut := runYT(t, ytDriver{did: &did}, func(c *command) int { return c.youtubeSearch(context.Background(), []string{"x"}) }); code != 1 ||
-		errOut != "beam: YouTube search needs yt-dlp\n" {
+		errOut != "beam: YouTube search needs yt-dlp ("+installhint.YTDLP.Hint()+")\n" {
 		t.Errorf("no yt-dlp: %d %q", code, errOut)
 	}
 }

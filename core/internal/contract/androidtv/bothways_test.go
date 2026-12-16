@@ -293,7 +293,7 @@ func TestBothWays_WithoutBeamCore(t *testing.T) {
 // ---------- what beam-core hands back to the bash beam: the same as without it ----------
 
 func TestHandedBack_WhatOnlyBashSays(t *testing.T) {
-	eachArgs(t, [][]string{{"devmode"}, {"youtube", "search", "--on-tv", "cats"}}, func(t *testing.T, args []string) {
+	eachArgs(t, [][]string{{"youtube", "search", "--on-tv", "cats"}}, func(t *testing.T, args []string) {
 		h := newTV(t)
 		h.wantBothWays(nil, "", []string{"beam " + strings.Join(args, " ")}, args...)
 		if r := h.Home.Beam(args...); r.Code == 0 {
@@ -362,8 +362,9 @@ func TestSetup_OneSetUpAlreadyIsntPairedAgain(t *testing.T) {
 	if got := h.saved(); !slices.Equal(got, config) {
 		t.Errorf("the config is %q, was %q", got, config)
 	}
-	if n := h.state().PairConnections; n != 0 {
-		t.Errorf("%d pairing connections", n)
+	// Setup may read which TV is there at the pair port (#252); it asks no pairing
+	if n := h.state().PairRequests; n != 0 {
+		t.Errorf("%d pairing requests", n)
 	}
 }
 

@@ -16,6 +16,7 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/discover"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/installhint"
 )
 
 // Android TV over ADB on the network: the optional extras for a TV whose network debugging
@@ -51,10 +52,11 @@ var (
 // dumpsys a few hundred KB.
 var adbMaxOutput = 64 << 20
 
-const installHint = "adb isn't installed. " + adbComesWith
-const adbComesWith = "It comes with Android's platform-tools: sudo pacman -S android-tools " +
-	"(Arch), brew install android-platform-tools (Mac), nix profile install nixpkgs#android-tools, " +
-	"or sudo apt install adb (Debian, Ubuntu)"
+func adbInstallHint() string { return "adb isn't installed. " + adbComesWith() }
+
+func adbComesWith() string {
+	return "It comes with Android's platform-tools: " + installhint.ADB.Hint()
+}
 
 var (
 	packageRe  = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)+$`)
@@ -118,7 +120,7 @@ func (o adbOut) both() string { return py.DecodeReplace(o.stdout) + py.DecodeRep
 func runAdb(ctx context.Context, timeout time.Duration, argv ...string) (adbOut, error) {
 	exe := adbBinary()
 	if exe == "" {
-		return adbOut{}, errAdbMissing(installHint)
+		return adbOut{}, errAdbMissing(adbInstallHint())
 	}
 	tctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
@@ -148,7 +150,7 @@ func runAdb(ctx context.Context, timeout time.Duration, argv ...string) (adbOut,
 		beamlog.LogSafe("beam-core", "DEBUG", fmt.Sprintf("androidtv: adb exited %d", exit.ExitCode()), "")
 		return adbOut{out.buf.Bytes(), errs.buf.Bytes(), false}, nil
 	}
-	return adbOut{}, errAdbMissing(fmt.Sprintf("can't run adb (%s). %s", osText(err), installHint))
+	return adbOut{}, errAdbMissing(fmt.Sprintf("can't run adb (%s). %s", osText(err), adbInstallHint()))
 }
 
 func checkAdbHost(h string) error {
