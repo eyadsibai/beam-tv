@@ -1,6 +1,7 @@
 package config
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -80,5 +81,36 @@ func TestPlainFormIsPlain(t *testing.T) {
 	}
 	if _, ok := plainForm(`it's "$5"`); ok {
 		t.Error(`it's "$5": a plain form`)
+	}
+}
+
+// Reading the settings (linesAsRead) and changing them (textLines) see the same lines: a
+// lone \r ends one as \n and \r\n do, and only the file's last line end makes no line.
+func TestTextLinesAreTheLinesAsRead(t *testing.T) {
+	for text, want := range map[string][]string{
+		"a\rb\r":     {"a", "b", ""},
+		"\r\n\r\n":   {"", "", ""},
+		"\n":         {"", ""},
+		"a\r\nb\n":   {"a", "b", ""},
+		"a\n\rb":     {"a", "", "b"},
+		"no end\r\n": {"no end", ""},
+	} {
+		read := linesAsRead(text)
+		if !slices.Equal(read, want) {
+			t.Errorf("linesAsRead(%q) = %q, want %q", text, read, want)
+		}
+		var changed []string
+		for i, l := range textLines(text) {
+			if l.was != i {
+				t.Errorf("textLines(%q): line %d says it was %d", text, i, l.was)
+			}
+			changed = append(changed, l.text)
+		}
+		if read[len(read)-1] == "" {
+			read = read[:len(read)-1]
+		}
+		if !slices.Equal(changed, read) {
+			t.Errorf("textLines(%q) = %q, but the lines as read are %q", text, changed, read)
+		}
 	}
 }
