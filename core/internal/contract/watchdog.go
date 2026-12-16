@@ -109,9 +109,10 @@ var kill = func(p *os.Process) error { return p.Kill() }
 
 // stopAll kills the processes whose HOME is dir, or a folder in it, that don't end by
 // themselves within grace, and waits for them to go. It returns their command lines, each
-// once. (Linux: see above.)
+// once. One still starting, whose HOME can't be seen yet, is waited for within grace too.
+// (Linux: see above.)
 func stopAll(dir string, grace time.Duration) (killed []string) {
-	wait(grace, func() bool { return len(homed(dir)) == 0 })
+	wait(grace, func() bool { left, starting := look(dir); return len(left) == 0 && starting == 0 })
 	told := map[int]bool{}
 	// Until none is left: one may take a while to end after SIGKILL on a loaded machine, or
 	// have started another as it was killed (#324). Up to stopLimit, and what's still there
@@ -131,7 +132,7 @@ func stopAll(dir string, grace time.Duration) (killed []string) {
 			// Found first, then looked at again: the signal is for this very process (a pidfd),
 			// whoever has its number later
 			p, err := os.FindProcess(pid)
-			if err != nil || !homeIn(pid, dir) {
+			if in, _ := homeIn(pid, dir); err != nil || !in {
 				continue
 			}
 			line := cmdline(pid)
@@ -168,22 +169,66 @@ func removeAll(dir string) error {
 }
 
 // homed are the processes whose HOME is dir or in it.
-func homed(dir string) (pids []int) {
-	procs, _ := filepath.Glob("/proc/[0-9]*")
-	for _, p := range procs {
-		if pid, err := strconv.Atoi(filepath.Base(p)); err == nil && pid != os.Getpid() && homeIn(pid, dir) {
-			pids = append(pids, pid)
-		}
-	}
+func homed(dir string) []int {
+	pids, _ := look(dir)
 	return pids
 }
 
-func homeIn(pid int, dir string) bool {
-	env, _ := os.ReadFile(fmt.Sprintf("/proc/%d/environ", pid)) // a zombie's is empty
-	for _, kv := range bytes.Split(env, []byte{0}) {
-		if home, ok := bytes.CutPrefix(kv, []byte("HOME=")); ok {
-			return string(home) == dir || bytes.HasPrefix(home, []byte(dir+"/"))
+// look is homed, and how many processes may be in dir but can't be told yet.
+func look(dir string) (pids []int, starting int) {
+	procs, _ := filepath.Glob("/proc/[0-9]*")
+	for _, p := range procs {
+		pid, err := strconv.Atoi(filepath.Base(p))
+		if err != nil || pid == os.Getpid() {
+			continue
+		}
+		if in, sure := homeIn(pid, dir); in {
+			pids = append(pids, pid)
+		} else if !sure {
+			starting++
 		}
 	}
-	return false
+	return pids, starting
+}
+
+// homeIn is whether pid's HOME is dir or in it; sure is false while that can't be told. In
+// its exec, /proc shows a process's environment empty or cut short for a moment (#394), so
+// only one shown whole, or a HOME in it shown whole, says no.
+func homeIn(pid int, dir string) (in, sure bool) {
+	env, err := environ(pid)
+	if err != nil {
+		return false, true // gone, or another user's
+	}
+	vars := bytes.Split(env, []byte{0})
+	for _, kv := range vars[:len(vars)-1] { // the last is "" when whole, or else cut short
+		if home, ok := bytes.CutPrefix(kv, []byte("HOME=")); ok {
+			return string(home) == dir || bytes.HasPrefix(home, []byte(dir+"/")), true
+		}
+	}
+	whole := len(env) > 0 && env[len(env)-1] == 0
+	return false, whole || !running(pid)
+}
+
+// running is whether pid is a program running, one that can be in an exec: not a zombie
+// (whose environment is empty), not the kernel's own, and not ending.
+func running(pid int) bool {
+	stat, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
+	i := bytes.LastIndexByte(stat, ')') // after the name, which may have spaces in it
+	if err != nil || i < 0 {
+		return false
+	}
+	f := strings.Fields(string(stat[i+1:])) // state, ppid, pgrp, session, tty, tpgid, flags
+	if len(f) < 7 || f[0] == "Z" || f[0] == "X" {
+		return false
+	}
+	flags, err := strconv.ParseUint(f[6], 10, 64)
+	const kernels, exiting = 0x200000, 0x4 // PF_KTHREAD, PF_EXITING
+	return err == nil && flags&(kernels|exiting) == 0
+}
+
+// environ is pid's environment, as /proc shows it; a test's to change.
+var environ = readEnviron
+
+func readEnviron(pid int) ([]byte, error) {
+	return os.ReadFile(fmt.Sprintf("/proc/%d/environ", pid))
 }

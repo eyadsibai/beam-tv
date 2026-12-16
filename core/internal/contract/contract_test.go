@@ -1041,6 +1041,145 @@ func TestTheEndOfATest_ASlowDeath(t *testing.T) {
 	}
 }
 
+// A process still starting as its test ends: the script has gone, and what it put in the
+// background is in its exec, where /proc shows its environment empty (or cut short) for a
+// moment. The end waits to see whose it is, and stops it (#394). Not parallel: environ is the
+// package's.
+func TestTheEndOfATest_AProcessStillStarting(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("macOS doesn't show another process's HOME")
+	}
+	r := &recorder{TB: t}
+	h := New(r)
+	h.Script("sleep 122 >/dev/null 2>&1 & echo $! >'" + h.Path("sleep.pid") + "'").Wait()
+	b, err := os.ReadFile(h.Path("sleep.pid"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(b)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	looks := 0
+	environ = func(p int) ([]byte, error) {
+		if p == pid && looks < 10 { // in its exec for 10 looks: about 200 ms
+			looks++
+			return nil, nil
+		}
+		return readEnviron(p)
+	}
+	defer func() { environ = readEnviron }()
+	if said := r.end(); strings.Count(said, "sleep 122") != 1 {
+		t.Errorf("it said %q", said)
+	}
+	if left := homed(h.Dir); len(left) > 0 {
+		t.Errorf("still running: %v", left)
+	}
+	if looks < 10 {
+		t.Errorf("looked at it %d times while it started", looks)
+	}
+}
+
+// A process with no environment at all, outside the home, can't be told from one in its exec:
+// the end waits for it no longer than its grace, says nothing of it and leaves it running.
+// Not parallel: no test's end is to wait for it.
+func TestTheEndOfATest_AProcessWithoutEnvironment(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("macOS doesn't show another process's HOME")
+	}
+	other := exec.Command("env", "-i", "sleep", "123")
+	if err := other.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { other.Process.Kill(); other.Wait() }()
+	if !wait(5*time.Second, func() bool { return cmdline(other.Process.Pid) == "sleep 123" }) {
+		t.Fatal("sleep didn't start")
+	}
+	r := &recorder{TB: t}
+	New(r)
+	began := time.Now()
+	if said := r.end(); said != "" {
+		t.Errorf("it said %q", said)
+	}
+	if took := time.Since(began); took > 5*time.Second {
+		t.Errorf("the end took %v", took)
+	}
+	if !running(other.Process.Pid) {
+		t.Error("it stopped a process that isn't the home's")
+	}
+}
+
+// Whose a process is, from its environment as /proc shows it: whole, or cut short or empty
+// as it is for a moment in an exec (#394). Not parallel: environ is the package's.
+func TestHomeIn(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("macOS has no /proc")
+	}
+	zombie := exec.Command("true")
+	if err := zombie.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer zombie.Wait()
+	if !wait(5*time.Second, func() bool {
+		stat, _ := os.ReadFile(fmt.Sprintf("/proc/%d/stat", zombie.Process.Pid))
+		return strings.Contains(string(stat), ") Z ")
+	}) {
+		t.Fatal("true didn't end")
+	}
+	defer func() { environ = readEnviron }()
+	for _, c := range []struct {
+		env      string
+		pid      int // whose stat is read: this test's, running, or a zombie
+		in, sure bool
+	}{
+		{"HOME=/h\x00", os.Getpid(), true, true},
+		{"A=1\x00HOME=/h/x\x00B=2\x00", os.Getpid(), true, true},
+		{"HOME=/hx\x00", os.Getpid(), false, true},
+		{"HOME=/e\x00", os.Getpid(), false, true},
+		{"A=1\x00", os.Getpid(), false, true}, // whole, without a HOME
+		{"HOME=/h\x00A=", os.Getpid(), true, true},
+		{"A=1\x00HOME=/h", os.Getpid(), false, false}, // HOME=/hx, cut short
+		{"A=1\x00HO", os.Getpid(), false, false},
+		{"", os.Getpid(), false, false}, // in its exec
+		{"", zombie.Process.Pid, false, true},
+	} {
+		environ = func(int) ([]byte, error) { return []byte(c.env), nil }
+		if in, sure := homeIn(c.pid, "/h"); in != c.in || sure != c.sure {
+			t.Errorf("%q (pid %d): in %t, sure %t", c.env, c.pid, in, sure)
+		}
+	}
+	environ = func(int) ([]byte, error) { return nil, os.ErrPermission } // another user's
+	if in, sure := homeIn(os.Getpid(), "/h"); in || !sure {
+		t.Errorf("unreadable: in %t, sure %t", in, sure)
+	}
+}
+
+// Which processes can be in an exec: a program running, not a zombie, the kernel's or one gone.
+func TestRunning(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS != "linux" {
+		t.Skip("macOS has no /proc")
+	}
+	if !running(os.Getpid()) {
+		t.Error("this test isn't running")
+	}
+	zombie := exec.Command("true")
+	if err := zombie.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer zombie.Wait()
+	if !wait(5*time.Second, func() bool { return !running(zombie.Process.Pid) }) {
+		t.Error("a zombie is running")
+	}
+	if running(1 << 30) {
+		t.Error("a process that isn't there is running")
+	}
+	// The kernel's threads, where this run can see them (not in a PID namespace of its own)
+	if stat, err := os.ReadFile("/proc/2/stat"); err == nil && strings.Contains(string(stat), "(kthreadd)") && running(2) {
+		t.Error("kthreadd is running")
+	}
+}
+
 // A folder a test made read-only (a config beam can't write) is removed with the rest.
 func TestTheEndOfATest_AReadOnlyFolder(t *testing.T) {
 	t.Parallel()
