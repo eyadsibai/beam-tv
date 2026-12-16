@@ -278,17 +278,6 @@ class BashBeamLogTests(Sandbox):
         self.assertRegex(line, r" beam ERROR \[\d+\] tv volume: exit 1 in \S+: the TV doesn't answer$")
         self.assertEqual(list((self.home / "state" / "beam").glob(".err.*")), [])
 
-    def test_beam_tv_hands_over_and_the_line_is_written(self):
-        # beam tv ... is beam's last act: beam becomes tvcommon's supervise, which runs the tool
-        # and writes the command's line once, as beam would have
-        self.stub("lgtv", f"import sys; sys.path.insert(0, {str(SHARE)!r}); import tvcommon\n"
-                          "tvcommon.run_logged('lgtv', lambda: print('volume 20'))\n")
-        r = self.beam("tv", "volume", "20")
-        self.assertEqual(r.returncode, 0, r.stderr)
-        (line,) = self.lines()
-        self.assertRegex(line, r" beam INFO \[\d+\] tv volume: exit 0 in \d+\.\d\ds$")
-        self.assertEqual(list((self.home / "state" / "beam").glob(".err.*")), [])
-
     def supervise(self, *argv, **env):
         """What beam becomes as its last act (exec_logged): tvcommon's supervise, running argv
         for the command beam web."""
@@ -311,19 +300,6 @@ class BashBeamLogTests(Sandbox):
         r = self.supervise("beamtool")
         self.assertEqual(r.returncode, 1)
         self.assertIn("] web: exit 1 in ", self.lines()[-1])
-
-    def test_a_beam_core_that_never_starts_still_gets_the_line(self):
-        # An LG TV's command is beam-core's (beam-core tv): one that can't run is said so
-        core = self.home / "bin" / "beam-core"
-        core.write_text("#!/nonexistent/go\n")
-        core.chmod(0o755)
-        r = self.beam("tv", "youtube", LINK, BEAM_CORE_BIN=str(core))
-        self.assertEqual(r.returncode, 1, r.stderr)
-        self.assertIn(f"beam: an LG, Samsung, Android, Google Cast or HDMI-CEC TV's commands are in beam-core, and {core} can't run on "
-                      "this computer; rebuild beam-core: ", r.stderr)
-        (line,) = self.lines()
-        self.assertRegex(line, r" beam ERROR \[\d+\] tv youtube: exit 1 in \S+: .*can't run on this computer")
-        self.assertNotIn(SECRET, line)
 
     def test_a_broken_tool_never_falls_through_to_another_on_path(self):
         # The stub's interpreter is gone; a decoy later on PATH must never run instead

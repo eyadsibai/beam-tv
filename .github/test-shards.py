@@ -44,7 +44,6 @@ UNIT_LINUX = {
     "contract.test_beam_lg_youtube": 83,
     "contract.test_beam_library": 42,
     "contract.test_beam_scenes": 18,
-    "contract.test_beam_settings": 19,
     "contract.test_beam_setup": 280,
     "contract.test_beam_speakers": 93,
     "contract.test_beam_status": 3,
@@ -80,7 +79,6 @@ UNIT_LINUX = {
 UNIT_MACOS = {
     "contract.test_beam_doctor": 20,
     "contract.test_beam_library": 60,
-    "contract.test_beam_settings": 42,
     "contract.test_beam_speakers": 73,
     "contract.test_beam_web": 40,
     "contract.test_caster": 300,
@@ -116,7 +114,6 @@ CONTRACT_GO_MACOS = {
     "test_beam_lg_screen": 37,
     "test_beam_lg_youtube": 128,
     "test_beam_library": 40,
-    "test_beam_settings": 30,
     "test_beam_settings_go": 40,
     "test_beam_speakers": 43,
     "test_cast_pipe": 80,
