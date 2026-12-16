@@ -469,6 +469,7 @@ class Shards(unittest.TestCase):
                 self.assertEqual(modules, sorted(set(modules)))
 
 
+@unittest.skipUnless(WORKFLOW.exists(), "a package's source without .github")
 class OtherWorkflows(unittest.TestCase):
     """The emulator workflows run on pull requests too, and wait, as ci.yml's contract suites do,
     for one to be ready. None of their jobs is a required check."""
