@@ -10,6 +10,11 @@ CI build it that way, and test_local_name checks it was.
               on Linux only (Python asks the C library itself, and so does macOS's Go)
 
 What a driver says and sends must be what it does with the address itself.
+
+A number for an LG, a Samsung, an Android TV and a Sonos is in their Go suites now
+(core/internal/contract/lg, samsung and androidtv: TestNames_*). What's left here waits for Go
+simulators (Google Cast, HEOS, MusicCast, a DLNA renderer), and den.local for every kind: the
+Go suites' seal takes no name a local network's resolver would answer.
 """
 import ipaddress
 import pathlib
@@ -55,9 +60,6 @@ class Names:
         self.assertTrue(all(code == 0 for code, *_ in want[0]), want)
         self.assertEqual(got, want)
 
-    def test_number(self):
-        self.same(number(self.address()))
-
     @unittest.skipUnless(GO and sys.platform.startswith("linux"), "the Go beam's own lookup, on Linux")
     def test_local_name(self):
         if b"CGO_ENABLED=0" not in pathlib.Path(harness.core()).read_bytes():
@@ -69,6 +71,13 @@ class Names:
         self.getent.chmod(0o755)
         self.same("den.local")
         self.assertEqual(set(log.read_text().splitlines()), {"ahosts -- den.local"})
+
+
+class Number:
+    """A number, for the kinds the Go suites don't have yet."""
+
+    def test_number(self):
+        self.same(number(self.address()))
 
 
 def ran(p):
@@ -118,7 +127,7 @@ class AndroidTV(Names, androidtv_harness.BeamTestCase):
         return [ran(self.beam("vol", "27")), ran(self.beam("vol")), ran(self.beam("key", "up"))], self.sim.keys()
 
 
-class Cast(Names, cast_harness.CastTestCase):
+class Cast(Number, Names, cast_harness.CastTestCase):
     """status asks the device its name over HTTPS, the rest is the Cast protocol."""
 
     def address(self):
@@ -151,15 +160,15 @@ class Sonos(Names, speaker_harness.SpeakerTestCase):
             self.sonos.actions(), self.heos.calls(), self.mc.paths()
 
 
-class Heos(Sonos):
+class Heos(Number, Sonos):
     line = "BEAM_SPEAKER_room=\"heos {host} port={heos}\"\n"
 
 
-class MusicCast(Sonos):
+class MusicCast(Number, Sonos):
     line = "BEAM_SPEAKER_room=\"musiccast {host} port={mc}\"\n"
 
 
-class Dlna(Names, unittest.TestCase):
+class Dlna(Number, Names, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         samsung_harness.release_sim()   # off Linux each has 127.0.0.1's port 1900

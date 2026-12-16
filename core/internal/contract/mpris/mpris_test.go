@@ -27,6 +27,7 @@ import (
 	"os/exec"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -226,6 +227,17 @@ func (d *desk) start() *contract.Process {
 func (d *desk) startAs(words ...string) *contract.Process {
 	d.t.Helper()
 	p := d.Start(words...)
+	// At the end it's stopped as a session stops it, so that it ends what it runs (each in a
+	// session of its own, which the harness's kill of its group doesn't reach). Before that kill:
+	// cleanups run last first
+	d.t.Cleanup(func() {
+		if !p.Ended() {
+			p.Signal(syscall.SIGTERM)
+			for end := time.Now().Add(10 * time.Second); !p.Ended() && time.Now().Before(end); {
+				time.Sleep(10 * time.Millisecond)
+			}
+		}
+	})
 	d.Until("beam mpris to be on the bus", func() bool { return d.owner(bridgeName) != "" || p.Ended() })
 	if d.owner(bridgeName) == "" {
 		d.t.Fatalf("beam mpris ended: exit %d, stdout %q, stderr %q", p.Wait().Code, p.Out(), p.Err())

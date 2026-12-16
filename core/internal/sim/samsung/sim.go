@@ -359,11 +359,11 @@ func checkPairing(v string) error {
 //   - "forget": true: every client it knew is a new one; "clear": true: what clients did goes.
 //   - "reject_unknown_token": true: reject an unknown token, but permit pairing without one.
 func (s *Sim) Set(changes map[string]any) error {
-	v, err := py.Load([]byte(simkit.JSON(changes)))
+	o, err := simkit.Changes(changes)
 	if err != nil {
 		return err
 	}
-	return s.set(py.AsObject(v))
+	return s.set(o)
 }
 
 func (s *Sim) set(changes *py.Object) error {

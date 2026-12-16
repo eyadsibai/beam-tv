@@ -20,7 +20,7 @@ import (
 //	in, a command a line:  key NAME · enter · wake
 //	out, a JSON object a line:  {"power": "Active"|"Standby"} each time it changes (asked
 //	at once, then every PollEvery), and {"ready": true, "keyboard": false} once, after the
-//	first answer
+//	first answer, with "info": false for a TV that doesn't act on INFO (device.InfoKeyer)
 //
 // What this protocol can't drive yet (text, del, move, click, scroll, seek) is skipped, as
 // is any line it doesn't know. A command that fails is said on stderr ("<tool> pipe:
@@ -92,7 +92,11 @@ func (c *command) sessionPipe(ctx context.Context, s device.Session, p device.Po
 	if err := poll(); err != nil {
 		return err
 	}
-	emit(`{"ready": true, "keyboard": false}`)
+	if k, ok := s.(device.InfoKeyer); ok && !k.InfoKey() {
+		emit(`{"ready": true, "keyboard": false, "info": false}`)
+	} else {
+		emit(`{"ready": true, "keyboard": false}`)
+	}
 
 	next := time.NewTimer(p.PollEvery())
 	defer next.Stop()

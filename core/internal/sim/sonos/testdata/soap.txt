@@ -1,0 +1,305 @@
+> POST 1400 /MediaRenderer/RenderingControl/Control <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetVolume xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><InstanceID>0</InstanceID><Channel>Master</Channel></u:GetVolume></s:Body></s:Envelope>
+200 OK
+Content-Type: text/xml; charset="utf-8"
+<?xml version="1.0"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetVolumeResponse xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><CurrentVolume>25</CurrentVolume></u:GetVolumeResponse></s:Body></s:Envelope>
+> POST 1400 /MediaRenderer/RenderingControl/Control <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetVolume xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><InstanceID>0</InstanceID><Channel>Master</Channel></u:GetVolume></s:Body></s:Envelope>
+200 OK
+Content-Type: text/xml; charset="utf-8"
+(the reply at line 4)
+> POST 1400 /MediaRenderer/RenderingControl/Control <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetVolume xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><InstanceID>0</InstanceID><Channel>Master</Channel></u:GetVolume></s:Body></s:Envelope>
+200 OK
+Content-Type: text/xml; charset="utf-8"
+(the reply at line 4)
+> POST 1400 /MediaRenderer/RenderingControl/Control <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetVolume xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><InstanceID>0</InstanceID><Channel>Master</Channel></u:GetVolume></s:Body></s:Envelope>
+200 OK
+Content-Type: text/xml; charset="utf-8"
+(the reply at line 4)
+> POST 1400 /MediaRenderer/RenderingControl/Control <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetVolume xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><InstanceID>0</InstanceID><Channel>Master</Channel></u:GetVolume></s:Body></s:Envelope>
+200 OK
+Content-Type: text/xml; charset="utf-8"
+(the reply at line 4)
+> POST 1400 /MediaRenderer/RenderingControl/Control <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetVolume xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><InstanceID>0</InstanceID><Channel>Master</Channel></u:GetVolume></s:Body></s:Envelope>
+500 Internal Server Error
+Content-Type: text/xml; charset="utf-8"
+
+> POST 1400 /MediaRenderer/RenderingControl/Control <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetVolume xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><InstanceID>0</InstanceID><Channel>Master</Channel></u:GetVolume></s:Body></s:Envelope>
+500 Internal Server Error
+Content-Type: text/xml; charset="utf-8"
+
+> POST 1400 /MediaRenderer/RenderingControl/Control <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetVolume xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><InstanceID>0</InstanceID><Channel>Master</Channel></u:GetVolume></s:Body></s:Envelope>
+500 Internal Server Error
+Content-Type: text/xml; charset="utf-8"
+
+> POST 1400 /MediaRenderer/RenderingControl/Control <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetVolume xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><InstanceID>0</InstanceID><Channel>Master</Channel></u:GetVolume></s:Body></s:Envelope>
+500 Internal Server Error
+Content-Type: text/xml; charset="utf-8"
+
+> POST 1400 /MediaRenderer/RenderingControl/Control <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetVolume xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><InstanceID>0</InstanceID><Channel>Master</Channel></u:GetVolume></s:Body></s:Envelope>
+500 Internal Server Error
+Content-Type: text/xml; charset="utf-8"
+
+> POST 1400 /MediaRenderer/RenderingControl/Control <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetVolume xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><InstanceID>0</InstanceID><Channel>Master</Channel></u:GetVolume></s:Body></s:Envelope>
+500 Internal Server Error
+Content-Type: text/xml; charset="utf-8"
+
+> POST 1400 /MediaRenderer/RenderingControl/Control <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetVolume xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><InstanceID>0</InstanceID><Channel>Master</Channel></u:GetVolume></s:Body></s:Envelope>
+500 Internal Server Error
+Content-Type: text/xml; charset="utf-8"
+
+> POST 1400 /MediaRenderer/RenderingControl/Control <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetVolume xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><InstanceID>0</InstanceID><Channel>Master</Channel></u:GetVolume></s:Body></s:Envelope>
+500 Internal Server Error
+Content-Type: text/xml; charset="utf-8"
+
+> POST 1400 /MediaRenderer/RenderingControl/Control <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetVolume xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><InstanceID>0</InstanceID><Channel>Master</Channel></u:GetVolume></s:Body></s:Envelope>
+500 Internal Server Error
+Content-Type: text/xml; charset="utf-8"
+
+> POST 1400 /MediaRenderer/RenderingControl/Control <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetVolume xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><InstanceID>0</InstanceID><Channel>Master</Channel></u:GetVolume></s:Body></s:Envelope>
+500 Internal Server Error
+Content-Type: text/xml; charset="utf-8"
+
+> POST 1400 /MediaRenderer/RenderingControl/Control <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetVolume xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><InstanceID>0</InstanceID><Channel>Master</Channel></u:GetVolume></s:Body></s:Envelope>
+500 Internal Server Error
+Content-Type: text/xml; charset="utf-8"
+
+> POST 1400 /MediaRenderer/RenderingControl/Control <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetVolume xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><InstanceID>0</InstanceID><Channel>Master</Channel></u:GetVolume></s:Body></s:Envelope>
+500 Internal Server Error
+Content-Type: text/xml; charset="utf-8"
+
+> POST 1400 /MediaRenderer/RenderingControl/Control <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetVolume xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><InstanceID>0</InstanceID><Channel>Master</Channel></u:GetVolume></s:Body></s:Envelope>
+500 Internal Server Error
+Content-Type: text/xml; charset="utf-8"
+
+> POST 1400 /MediaRenderer/RenderingControl/Control <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetVolume xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><InstanceID>0</InstanceID><Channel>Master</Channel></u:GetVolume></s:Body></s:Envelope>
+500 Internal Server Error
+Content-Type: text/xml; charset="utf-8"
+
+> POST 1400 /MediaRenderer/RenderingControl/Control <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetVolume xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><InstanceID>0</InstanceID><Channel>Master</Channel></u:GetVolume></s:Body></s:Envelope>
+500 Internal Server Error
+Content-Type: text/xml; charset="utf-8"
+<?xml version="1.0"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><s:Fault><faultcode>s:Client</faultcode><faultstring>UPnPError</faultstring><detail><UPnPError xmlns="urn:schemas-upnp-org:control-1-0"><errorCode>401</errorCode></UPnPError></detail></s:Fault></s:Body></s:Envelope>
+> POST 1400 /MediaRenderer/RenderingControl/Control <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetVolume xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><InstanceID>0</InstanceID><Channel>Master</Channel></u:GetVolume></s:Body></s:Envelope>
+500 Internal Server Error
+Content-Type: text/xml; charset="utf-8"
+
+> POST 1400 /MediaRenderer/RenderingControl/Control <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:SetVolume xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><InstanceID>0</InstanceID><Channel>Master</Channel><DesiredVolume>11</DesiredVolume></u:SetVolume></s:Body></s:Envelope>
+200 OK
+Content-Type: text/xml; charset="utf-8"
+<?xml version="1.0"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:SetVolumeResponse xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"></u:SetVolumeResponse></s:Body></s:Envelope>
+> POST 1400 /MediaRenderer/RenderingControl/Control <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetVolume xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><InstanceID>0</InstanceID><Channel>Master</Channel></u:GetVolume></s:Body></s:Envelope>
+200 OK
+Content-Type: text/xml; charset="utf-8"
+<?xml version="1.0"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetVolumeResponse xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><CurrentVolume>11</CurrentVolume></u:GetVolumeResponse></s:Body></s:Envelope>
+> POST 1400 /MediaRenderer/RenderingControl/Control <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:SetVolume xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><InstanceID>0</InstanceID><Channel>Master</Channel><DesiredVolume>1</DesiredVolume><DesiredVolume>12</DesiredVolume></u:SetVolume></s:Body></s:Envelope>
+200 OK
+Content-Type: text/xml; charset="utf-8"
+(the reply at line 88)
+> POST 1400 /MediaRenderer/RenderingControl/Control <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetVolume xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><InstanceID>0</InstanceID><Channel>Master</Channel></u:GetVolume></s:Body></s:Envelope>
+200 OK
+Content-Type: text/xml; charset="utf-8"
+<?xml version="1.0"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetVolumeResponse xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><CurrentVolume>12</CurrentVolume></u:GetVolumeResponse></s:Body></s:Envelope>
+> POST 1400 /MediaRenderer/RenderingControl/Control <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:SetVolume xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><DesiredVolume>13</DesiredVolume><InstanceID>0</InstanceID><Channel>Master</Channel></u:SetVolume></s:Body></s:Envelope>
+200 OK
+Content-Type: text/xml; charset="utf-8"
+(the reply at line 88)
+> POST 1400 /MediaRenderer/RenderingControl/Control <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetVolume xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><InstanceID>0</InstanceID><Channel>Master</Channel></u:GetVolume></s:Body></s:Envelope>
+200 OK
+Content-Type: text/xml; charset="utf-8"
+<?xml version="1.0"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetVolumeResponse xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><CurrentVolume>13</CurrentVolume></u:GetVolumeResponse></s:Body></s:Envelope>
+> POST 1400 /MediaRenderer/RenderingControl/Control <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:SetVolume xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><InstanceID>0</InstanceID><Channel>Master</Channel><DesiredVolume><b>14</b></DesiredVolume></u:SetVolume></s:Body></s:Envelope>
+500 Internal Server Error
+Content-Type: text/xml; charset="utf-8"
+<?xml version="1.0"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><s:Fault><faultcode>s:Client</faultcode><faultstring>UPnPError</faultstring><detail><UPnPError xmlns="urn:schemas-upnp-org:control-1-0"><errorCode>402</errorCode></UPnPError></detail></s:Fault></s:Body></s:Envelope>
+> POST 1400 /MediaRenderer/RenderingControl/Control <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetVolume xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><InstanceID>0</InstanceID><Channel>Master</Channel></u:GetVolume></s:Body></s:Envelope>
+200 OK
+Content-Type: text/xml; charset="utf-8"
+(the reply at line 108)
+> POST 1400 /MediaRenderer/RenderingControl/Control <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:SetVolume xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><InstanceID>0</InstanceID><Channel>Master</Channel><DesiredVolume>15</desiredvolume></u:SetVolume></s:Body></s:Envelope>
+500 Internal Server Error
+Content-Type: text/xml; charset="utf-8"
+(the reply at line 112)
+> POST 1400 /MediaRenderer/RenderingControl/Control <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetVolume xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><InstanceID>0</InstanceID><Channel>Master</Channel></u:GetVolume></s:Body></s:Envelope>
+200 OK
+Content-Type: text/xml; charset="utf-8"
+(the reply at line 108)
+> POST 1400 /MediaRenderer/RenderingControl/Control <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:SetVolume xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><InstanceID>0</InstanceID><Channel>Master</Channel><DesiredVolume a="1">16</DesiredVolume></u:SetVolume></s:Body></s:Envelope>
+500 Internal Server Error
+Content-Type: text/xml; charset="utf-8"
+(the reply at line 112)
+> POST 1400 /MediaRenderer/RenderingControl/Control <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetVolume xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><InstanceID>0</InstanceID><Channel>Master</Channel></u:GetVolume></s:Body></s:Envelope>
+200 OK
+Content-Type: text/xml; charset="utf-8"
+(the reply at line 108)
+> POST 1400 /MediaRenderer/RenderingControl/Control <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:SetVolume xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><InstanceID>0</InstanceID><Channel>Master</Channel><x:DesiredVolume>17</x:DesiredVolume></u:SetVolume></s:Body></s:Envelope>
+500 Internal Server Error
+Content-Type: text/xml; charset="utf-8"
+(the reply at line 112)
+> POST 1400 /MediaRenderer/RenderingControl/Control <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetVolume xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><InstanceID>0</InstanceID><Channel>Master</Channel></u:GetVolume></s:Body></s:Envelope>
+200 OK
+Content-Type: text/xml; charset="utf-8"
+(the reply at line 108)
+> POST 1400 /MediaRenderer/RenderingControl/Control <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:SetVolume xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><InstanceID>0</InstanceID><Channel>Master</Channel><DesiredVolume>1&amp;8</DesiredVolume></u:SetVolume></s:Body></s:Envelope>
+500 Internal Server Error
+Content-Type: text/xml; charset="utf-8"
+(the reply at line 112)
+> POST 1400 /MediaRenderer/RenderingControl/Control <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetVolume xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><InstanceID>0</InstanceID><Channel>Master</Channel></u:GetVolume></s:Body></s:Envelope>
+200 OK
+Content-Type: text/xml; charset="utf-8"
+(the reply at line 108)
+> POST 1400 /MediaRenderer/RenderingControl/Control <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:SetVolume xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><InstanceID>0</InstanceID><Channel>Master</Channel><Désiré>x</Désiré><DesiredVolume>19</DesiredVolume></u:SetVolume></s:Body></s:Envelope>
+200 OK
+Content-Type: text/xml; charset="utf-8"
+(the reply at line 88)
+> POST 1400 /MediaRenderer/RenderingControl/Control <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetVolume xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><InstanceID>0</InstanceID><Channel>Master</Channel></u:GetVolume></s:Body></s:Envelope>
+200 OK
+Content-Type: text/xml; charset="utf-8"
+<?xml version="1.0"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetVolumeResponse xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><CurrentVolume>19</CurrentVolume></u:GetVolumeResponse></s:Body></s:Envelope>
+> POST 1400 /MediaRenderer/RenderingControl/Control <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:SetVolume xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><<InstanceID>0</InstanceID><Channel>Master</Channel>><DesiredVolume>20</DesiredVolume></u:SetVolume></s:Body></s:Envelope>
+200 OK
+Content-Type: text/xml; charset="utf-8"
+(the reply at line 88)
+> POST 1400 /MediaRenderer/RenderingControl/Control <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetVolume xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><InstanceID>0</InstanceID><Channel>Master</Channel></u:GetVolume></s:Body></s:Envelope>
+200 OK
+Content-Type: text/xml; charset="utf-8"
+<?xml version="1.0"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetVolumeResponse xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><CurrentVolume>20</CurrentVolume></u:GetVolumeResponse></s:Body></s:Envelope>
+> POST 1400 /MediaRenderer/RenderingControl/Control <SetVolume><InstanceID>0</InstanceID><Channel>Master</Channel><DesiredVolume>30</DesiredVolume></SetVolume>
+200 OK
+Content-Type: text/xml; charset="utf-8"
+(the reply at line 88)
+> POST 1400 /MediaRenderer/RenderingControl/Control <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetVolume xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><InstanceID>0</InstanceID><Channel>Master</Channel></u:GetVolume></s:Body></s:Envelope>
+200 OK
+Content-Type: text/xml; charset="utf-8"
+<?xml version="1.0"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetVolumeResponse xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><CurrentVolume>30</CurrentVolume></u:GetVolumeResponse></s:Body></s:Envelope>
+> POST 1400 /MediaRenderer/RenderingControl/Control <u:SetVolume><InstanceID>0</InstanceID><Channel>Master</Channel><DesiredVolume>31</DesiredVolume></u:SetVolume>
+200 OK
+Content-Type: text/xml; charset="utf-8"
+(the reply at line 88)
+> POST 1400 /MediaRenderer/RenderingControl/Control <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetVolume xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><InstanceID>0</InstanceID><Channel>Master</Channel></u:GetVolume></s:Body></s:Envelope>
+200 OK
+Content-Type: text/xml; charset="utf-8"
+<?xml version="1.0"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetVolumeResponse xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><CurrentVolume>31</CurrentVolume></u:GetVolumeResponse></s:Body></s:Envelope>
+> POST 1400 /MediaRenderer/RenderingControl/Control <SetVolume xmlns="x"><InstanceID>0</InstanceID><Channel>Master</Channel><DesiredVolume>32</DesiredVolume></v:SetVolume>
+200 OK
+Content-Type: text/xml; charset="utf-8"
+(the reply at line 88)
+> POST 1400 /MediaRenderer/RenderingControl/Control <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetVolume xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><InstanceID>0</InstanceID><Channel>Master</Channel></u:GetVolume></s:Body></s:Envelope>
+200 OK
+Content-Type: text/xml; charset="utf-8"
+<?xml version="1.0"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetVolumeResponse xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><CurrentVolume>32</CurrentVolume></u:GetVolumeResponse></s:Body></s:Envelope>
+> POST 1400 /MediaRenderer/RenderingControl/Control <SetVolumeX><InstanceID>0</InstanceID><Channel>Master</Channel><DesiredVolume>33</DesiredVolume></SetVolumeX>
+500 Internal Server Error
+Content-Type: text/xml; charset="utf-8"
+(the reply at line 112)
+> POST 1400 /MediaRenderer/RenderingControl/Control <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetVolume xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><InstanceID>0</InstanceID><Channel>Master</Channel></u:GetVolume></s:Body></s:Envelope>
+200 OK
+Content-Type: text/xml; charset="utf-8"
+(the reply at line 188)
+> POST 1400 /MediaRenderer/RenderingControl/Control <SetVolume><InstanceID>0</InstanceID><Channel>Master</Channel><DesiredVolume>34</DesiredVolume></SetVolumeX>
+500 Internal Server Error
+Content-Type: text/xml; charset="utf-8"
+(the reply at line 112)
+> POST 1400 /MediaRenderer/RenderingControl/Control <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetVolume xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><InstanceID>0</InstanceID><Channel>Master</Channel></u:GetVolume></s:Body></s:Envelope>
+200 OK
+Content-Type: text/xml; charset="utf-8"
+(the reply at line 188)
+> POST 1400 /MediaRenderer/RenderingControl/Control <u:SetVolume><InstanceID>0</InstanceID><Channel>Master</Channel><DesiredVolume>35</DesiredVolume></u:SetVolume><u:SetVolume><DesiredVolume>99</DesiredVolume></u:SetVolume>
+200 OK
+Content-Type: text/xml; charset="utf-8"
+(the reply at line 88)
+> POST 1400 /MediaRenderer/RenderingControl/Control <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetVolume xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><InstanceID>0</InstanceID><Channel>Master</Channel></u:GetVolume></s:Body></s:Envelope>
+200 OK
+Content-Type: text/xml; charset="utf-8"
+<?xml version="1.0"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetVolumeResponse xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><CurrentVolume>99</CurrentVolume></u:GetVolumeResponse></s:Body></s:Envelope>
+> POST 1400 /MediaRenderer/RenderingControl/Control <SetVolume><DesiredVolume>98</DesiredVolume></SetVolume>junk<SetVolume><InstanceID>0</InstanceID><Channel>Master</Channel><DesiredVolume>36</DesiredVolume></SetVolume>
+200 OK
+Content-Type: text/xml; charset="utf-8"
+(the reply at line 88)
+> POST 1400 /MediaRenderer/RenderingControl/Control <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetVolume xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><InstanceID>0</InstanceID><Channel>Master</Channel></u:GetVolume></s:Body></s:Envelope>
+200 OK
+Content-Type: text/xml; charset="utf-8"
+<?xml version="1.0"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetVolumeResponse xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><CurrentVolume>36</CurrentVolume></u:GetVolumeResponse></s:Body></s:Envelope>
+> POST 1400 /MediaRenderer/RenderingControl/Control <a:b:SetVolume><InstanceID>0</InstanceID><Channel>Master</Channel><DesiredVolume>37</DesiredVolume></a:b:SetVolume>
+500 Internal Server Error
+Content-Type: text/xml; charset="utf-8"
+(the reply at line 112)
+> POST 1400 /MediaRenderer/RenderingControl/Control <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetVolume xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><InstanceID>0</InstanceID><Channel>Master</Channel></u:GetVolume></s:Body></s:Envelope>
+200 OK
+Content-Type: text/xml; charset="utf-8"
+(the reply at line 220)
+> POST 1400 /MediaRenderer/RenderingControl/Control <é:SetVolume><InstanceID>0</InstanceID><Channel>Master</Channel><DesiredVolume>38</DesiredVolume></é:SetVolume>
+200 OK
+Content-Type: text/xml; charset="utf-8"
+(the reply at line 88)
+> POST 1400 /MediaRenderer/RenderingControl/Control <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetVolume xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><InstanceID>0</InstanceID><Channel>Master</Channel></u:GetVolume></s:Body></s:Envelope>
+200 OK
+Content-Type: text/xml; charset="utf-8"
+<?xml version="1.0"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetVolumeResponse xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><CurrentVolume>38</CurrentVolume></u:GetVolumeResponse></s:Body></s:Envelope>
+> POST 1400 /MediaRenderer/RenderingControl/Control <SetVolumeé><InstanceID>0</InstanceID><Channel>Master</Channel><DesiredVolume>39</DesiredVolume></SetVolumeé>
+500 Internal Server Error
+Content-Type: text/xml; charset="utf-8"
+(the reply at line 112)
+> POST 1400 /MediaRenderer/RenderingControl/Control <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetVolume xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><InstanceID>0</InstanceID><Channel>Master</Channel></u:GetVolume></s:Body></s:Envelope>
+200 OK
+Content-Type: text/xml; charset="utf-8"
+(the reply at line 236)
+> POST 1400 /MediaRenderer/RenderingControl/Control <SetVolume/><InstanceID>0</InstanceID><Channel>Master</Channel><DesiredVolume>40</DesiredVolume></SetVolume>
+200 OK
+Content-Type: text/xml; charset="utf-8"
+(the reply at line 88)
+> POST 1400 /MediaRenderer/RenderingControl/Control <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetVolume xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><InstanceID>0</InstanceID><Channel>Master</Channel></u:GetVolume></s:Body></s:Envelope>
+200 OK
+Content-Type: text/xml; charset="utf-8"
+<?xml version="1.0"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetVolumeResponse xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><CurrentVolume>40</CurrentVolume></u:GetVolumeResponse></s:Body></s:Envelope>
+> POST 1400 /MediaRenderer/RenderingControl/Control <SetVolume
+><InstanceID>0</InstanceID><Channel>Master</Channel><DesiredVolume>41</DesiredVolume></SetVolume>
+200 OK
+Content-Type: text/xml; charset="utf-8"
+(the reply at line 88)
+> POST 1400 /MediaRenderer/RenderingControl/Control <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetVolume xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><InstanceID>0</InstanceID><Channel>Master</Channel></u:GetVolume></s:Body></s:Envelope>
+200 OK
+Content-Type: text/xml; charset="utf-8"
+<?xml version="1.0"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetVolumeResponse xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><CurrentVolume>41</CurrentVolume></u:GetVolumeResponse></s:Body></s:Envelope>
+> POST 1400 /MediaRenderer/RenderingControl/Control <SetVolume><InstanceID>0</InstanceID><Channel>Master</Channel><DesiredVolume>42</DesiredVolume>
+500 Internal Server Error
+Content-Type: text/xml; charset="utf-8"
+(the reply at line 112)
+> POST 1400 /MediaRenderer/RenderingControl/Control <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetVolume xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><InstanceID>0</InstanceID><Channel>Master</Channel></u:GetVolume></s:Body></s:Envelope>
+200 OK
+Content-Type: text/xml; charset="utf-8"
+(the reply at line 261)
+> POST 1400 /MediaRenderer/RenderingControl/Control <InstanceID>0</InstanceID><Channel>Master</Channel><DesiredVolume>43</DesiredVolume>
+500 Internal Server Error
+Content-Type: text/xml; charset="utf-8"
+(the reply at line 112)
+> POST 1400 /MediaRenderer/RenderingControl/Control <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetVolume xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><InstanceID>0</InstanceID><Channel>Master</Channel></u:GetVolume></s:Body></s:Envelope>
+200 OK
+Content-Type: text/xml; charset="utf-8"
+(the reply at line 261)
+> POST 1400 /MediaRenderer/RenderingControl/Control 
+500 Internal Server Error
+Content-Type: text/xml; charset="utf-8"
+(the reply at line 112)
+> POST 1400 /MediaRenderer/RenderingControl/Control <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetVolume xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><InstanceID>0</InstanceID><Channel>Master</Channel></u:GetVolume></s:Body></s:Envelope>
+200 OK
+Content-Type: text/xml; charset="utf-8"
+(the reply at line 261)
+> POST 1400 /MediaRenderer/RenderingControl/Control ��<SetVolume><InstanceID>0</InstanceID><Channel>Master</Channel><DesiredVolume>45</DesiredVolume></SetVolume>�
+200 OK
+Content-Type: text/xml; charset="utf-8"
+(the reply at line 88)
+> POST 1400 /MediaRenderer/RenderingControl/Control <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetVolume xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><InstanceID>0</InstanceID><Channel>Master</Channel></u:GetVolume></s:Body></s:Envelope>
+200 OK
+Content-Type: text/xml; charset="utf-8"
+<?xml version="1.0"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetVolumeResponse xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><CurrentVolume>45</CurrentVolume></u:GetVolumeResponse></s:Body></s:Envelope>
+> POST 1400 /MediaRenderer/RenderingControl/Control <SetVolume><InstanceID>0</InstanceID><Channel>Mas�ter</Channel><DesiredVolume>46</DesiredVolume></SetVolume>
+500 Internal Server Error
+Content-Type: text/xml; charset="utf-8"
+(the reply at line 112)
+> POST 1400 /MediaRenderer/RenderingControl/Control <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetVolume xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><InstanceID>0</InstanceID><Channel>Master</Channel></u:GetVolume></s:Body></s:Envelope>
+200 OK
+Content-Type: text/xml; charset="utf-8"
+(the reply at line 293)
+> GET 1400 /_sim/state 
+200 OK
+Content-Type: application/json
+{"name": "Den", "host": "HOST", "uid": "RINCON_MACHEX01400", "volume": 45, "muted": false, "playback": "PLAYING", "errors": {}, "silent": [], "garbled": {}, "actions": [{"service": "RenderingControl", "action": "GetVolume", "args": {"InstanceID": "0", "Channel": "Master"}, "agent": "Go-http-client/1.1"}, {"service": "RenderingControl", "action": "GetVolume", "args": {"InstanceID": "0", "Channel": "Master"}, "agent": "Go-http-client/1.1"}, {"service": "RenderingControl", "action": "GetVolume", "args": {"InstanceID": "0", "Channel": "Master"}, "agent": "Go-http-client/1.1"}, {"service": "RenderingControl", "action": "GetVolume", "args": {"InstanceID": "0", "Channel": "Master"}, "agent": "Go-http-client/1.1"}, {"service": "RenderingControl", "action": "GetVolume", "args": {"InstanceID": "0", "Channel": "Master"}, "agent": "Go-http-client/1.1"}, {"service": "RenderingControl", "action": "GetVolume\u00c2", "args": {}, "agent": "Go-http-client/1.1"}, {"service": "RenderingControl", "action": "SetVolume", "args": {"InstanceID": "0", "Channel": "Master", "DesiredVolume": "11"}, "agent": "Go-http-client/1.1"}, {"service": "RenderingControl", "action": "GetVolume", "args": {"InstanceID": "0", "Channel": "Master"}, "agent": "Go-http-client/1.1"}, {"service": "RenderingControl", "action": "SetVolume", "args": {"InstanceID": "0", "Channel": "Master", "DesiredVolume": "12"}, "agent": "Go-http-client/1.1"}, {"service": "RenderingControl", "action": "GetVolume", "args": {"InstanceID": "0", "Channel": "Master"}, "agent": "Go-http-client/1.1"}, {"service": "RenderingControl", "action": "SetVolume", "args": {"DesiredVolume": "13", "InstanceID": "0", "Channel": "Master"}, "agent": "Go-http-client/1.1"}, {"service": "RenderingControl", "action": "GetVolume", "args": {"InstanceID": "0", "Channel": "Master"}, "agent": "Go-http-client/1.1"}, {"service": "RenderingControl", "action": "SetVolume", "args": {"InstanceID": "0", "Channel": "Master", "b": "14"}, "agent": "Go-http-client/1.1"}, {"service": "RenderingControl", "action": "GetVolume", "args": {"InstanceID": "0", "Channel": "Master"}, "agent": "Go-http-client/1.1"}, {"service": "RenderingControl", "action": "SetVolume", "args": {"InstanceID": "0", "Channel": "Master"}, "agent": "Go-http-client/1.1"}, {"service": "RenderingControl", "action": "GetVolume", "args": {"InstanceID": "0", "Channel": "Master"}, "agent": "Go-http-client/1.1"}, {"service": "RenderingControl", "action": "SetVolume", "args": {"InstanceID": "0", "Channel": "Master"}, "agent": "Go-http-client/1.1"}, {"service": "RenderingControl", "action": "GetVolume", "args": {"InstanceID": "0", "Channel": "Master"}, "agent": "Go-http-client/1.1"}, {"service": "RenderingControl", "action": "SetVolume", "args": {"InstanceID": "0", "Channel": "Master"}, "agent": "Go-http-client/1.1"}, {"service": "RenderingControl", "action": "GetVolume", "args": {"InstanceID": "0", "Channel": "Master"}, "agent": "Go-http-client/1.1"}, {"service": "RenderingControl", "action": "SetVolume", "args": {"InstanceID": "0", "Channel": "Master", "DesiredVolume": "1&amp;8"}, "agent": "Go-http-client/1.1"}, {"service": "RenderingControl", "action": "GetVolume", "args": {"InstanceID": "0", "Channel": "Master"}, "agent": "Go-http-client/1.1"}, {"service": "RenderingControl", "action": "SetVolume", "args": {"InstanceID": "0", "Channel": "Master", "D\u00e9sir\u00e9": "x", "DesiredVolume": "19"}, "agent": "Go-http-client/1.1"}, {"service": "RenderingControl", "action": "GetVolume", "args": {"InstanceID": "0", "Channel": "Master"}, "agent": "Go-http-client/1.1"}, {"service": "RenderingControl", "action": "SetVolume", "args": {"InstanceID": "0", "Channel": "Master", "DesiredVolume": "20"}, "agent": "Go-http-client/1.1"}, {"service": "RenderingControl", "action": "GetVolume", "args": {"InstanceID": "0", "Channel": "Master"}, "agent": "Go-http-client/1.1"}, {"service": "RenderingControl", "action": "SetVolume", "args": {"InstanceID": "0", "Channel": "Master", "DesiredVolume": "30"}, "agent": "Go-http-client/1.1"}, {"service": "RenderingControl", "action": "GetVolume", "args": {"InstanceID": "0", "Channel": "Master"}, "agent": "Go-http-client/1.1"}, {"service": "RenderingControl", "action": "SetVolume", "args": {"InstanceID": "0", "Channel": "Master", "DesiredVolume": "31"}, "agent": "Go-http-client/1.1"}, {"service": "RenderingControl", "action": "GetVolume", "args": {"InstanceID": "0", "Channel": "Master"}, "agent": "Go-http-client/1.1"}, {"service": "RenderingControl", "action": "SetVolume", "args": {"InstanceID": "0", "Channel": "Master", "DesiredVolume": "32"}, "agent": "Go-http-client/1.1"}, {"service": "RenderingControl", "action": "GetVolume", "args": {"InstanceID": "0", "Channel": "Master"}, "agent": "Go-http-client/1.1"}, {"service": "RenderingControl", "action": "SetVolume", "args": {}, "agent": "Go-http-client/1.1"}, {"service": "RenderingControl", "action": "GetVolume", "args": {"InstanceID": "0", "Channel": "Master"}, "agent": "Go-http-client/1.1"}, {"service": "RenderingControl", "action": "SetVolume", "args": {}, "agent": "Go-http-client/1.1"}, {"service": "RenderingControl", "action": "GetVolume", "args": {"InstanceID": "0", "Channel": "Master"}, "agent": "Go-http-client/1.1"}, {"service": "RenderingControl", "action": "SetVolume", "args": {"InstanceID": "0", "Channel": "Master", "DesiredVolume": "99"}, "agent": "Go-http-client/1.1"}, {"service": "RenderingControl", "action": "GetVolume", "args": {"InstanceID": "0", "Channel": "Master"}, "agent": "Go-http-client/1.1"}, {"service": "RenderingControl", "action": "SetVolume", "args": {"DesiredVolume": "36", "InstanceID": "0", "Channel": "Master"}, "agent": "Go-http-client/1.1"}, {"service": "RenderingControl", "action": "GetVolume", "args": {"InstanceID": "0", "Channel": "Master"}, "agent": "Go-http-client/1.1"}, {"service": "RenderingControl", "action": "SetVolume", "args": {}, "agent": "Go-http-client/1.1"}, {"service": "RenderingControl", "action": "GetVolume", "args": {"InstanceID": "0", "Channel": "Master"}, "agent": "Go-http-client/1.1"}, {"service": "RenderingControl", "action": "SetVolume", "args": {"InstanceID": "0", "Channel": "Master", "DesiredVolume": "38"}, "agent": "Go-http-client/1.1"}, {"service": "RenderingControl", "action": "GetVolume", "args": {"InstanceID": "0", "Channel": "Master"}, "agent": "Go-http-client/1.1"}, {"service": "RenderingControl", "action": "SetVolume", "args": {}, "agent": "Go-http-client/1.1"}, {"service": "RenderingControl", "action": "GetVolume", "args": {"InstanceID": "0", "Channel": "Master"}, "agent": "Go-http-client/1.1"}, {"service": "RenderingControl", "action": "SetVolume", "args": {"InstanceID": "0", "Channel": "Master", "DesiredVolume": "40"}, "agent": "Go-http-client/1.1"}, {"service": "RenderingControl", "action": "GetVolume", "args": {"InstanceID": "0", "Channel": "Master"}, "agent": "Go-http-client/1.1"}, {"service": "RenderingControl", "action": "SetVolume", "args": {"InstanceID": "0", "Channel": "Master", "DesiredVolume": "41"}, "agent": "Go-http-client/1.1"}, {"service": "RenderingControl", "action": "GetVolume", "args": {"InstanceID": "0", "Channel": "Master"}, "agent": "Go-http-client/1.1"}, {"service": "RenderingControl", "action": "SetVolume", "args": {}, "agent": "Go-http-client/1.1"}, {"service": "RenderingControl", "action": "GetVolume", "args": {"InstanceID": "0", "Channel": "Master"}, "agent": "Go-http-client/1.1"}, {"service": "RenderingControl", "action": "SetVolume", "args": {}, "agent": "Go-http-client/1.1"}, {"service": "RenderingControl", "action": "GetVolume", "args": {"InstanceID": "0", "Channel": "Master"}, "agent": "Go-http-client/1.1"}, {"service": "RenderingControl", "action": "SetVolume", "args": {}, "agent": "Go-http-client/1.1"}, {"service": "RenderingControl", "action": "GetVolume", "args": {"InstanceID": "0", "Channel": "Master"}, "agent": "Go-http-client/1.1"}, {"service": "RenderingControl", "action": "SetVolume", "args": {"InstanceID": "0", "Channel": "Master", "DesiredVolume": "45"}, "agent": "Go-http-client/1.1"}, {"service": "RenderingControl", "action": "GetVolume", "args": {"InstanceID": "0", "Channel": "Master"}, "agent": "Go-http-client/1.1"}, {"service": "RenderingControl", "action": "SetVolume", "args": {"InstanceID": "0", "Channel": "Mas\ufffdter", "DesiredVolume": "46"}, "agent": "Go-http-client/1.1"}, {"service": "RenderingControl", "action": "GetVolume", "args": {"InstanceID": "0", "Channel": "Master"}, "agent": "Go-http-client/1.1"}], "unknown": ["RenderingControl#GetVolume\u00c2"]}

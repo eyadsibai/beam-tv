@@ -1,0 +1,208 @@
+> GET 1400 /xml/device_description.xml 
+200 OK
+Content-Type: text/xml; charset="utf-8"
+<?xml version="1.0" encoding="utf-8" ?><root xmlns="urn:schemas-upnp-org:device-1-0"><specVersion><major>1</major><minor>0</minor></specVersion><device><deviceType>urn:schemas-upnp-org:device:ZonePlayer:1</deviceType><friendlyName>HOST - Sonos One - RINCON_MACHEX01400</friendlyName><manufacturer>Sonos, Inc.</manufacturer><manufacturerURL>http://www.sonos.com</manufacturerURL><modelNumber>S18</modelNumber><modelDescription>Sonos One</modelDescription><modelName>Sonos One</modelName><modelURL>http://www.sonos.com/products/zoneplayers/S18</modelURL><softwareVersion>80.1-55014</softwareVersion><swGen>2</swGen><hardwareVersion>1.20.1.6-2.0</hardwareVersion><serialNum>MAC-:9</serialNum><MACAddress>MAC</MACAddress><UDN>uuid:RINCON_MACHEX01400</UDN><iconList><icon><id>0</id><mimetype>image/png</mimetype><width>48</width><height>48</height><depth>24</depth><url>/img/icon-S18.png</url></icon></iconList><minCompatibleVersion>79.0-00000</minCompatibleVersion><displayVersion>16.4</displayVersion><roomName>Den</roomName><displayName>One</displayName><serviceList><service><serviceType>urn:schemas-upnp-org:service:RenderingControl:1</serviceType><serviceId>urn:upnp-org:serviceId:RenderingControl</serviceId><controlURL>/MediaRenderer/RenderingControl/Control</controlURL><eventSubURL>/MediaRenderer/RenderingEvent/Event</eventSubURL><SCPDURL>/xml/RenderingControl1.xml</SCPDURL></service><service><serviceType>urn:schemas-upnp-org:service:AVTransport:1</serviceType><serviceId>urn:upnp-org:serviceId:AVTransport</serviceId><controlURL>/MediaRenderer/AVTransport/Control</controlURL><eventSubURL>/MediaRenderer/AVTransport/Event</eventSubURL><SCPDURL>/xml/AVTransport1.xml</SCPDURL></service><service><serviceType>urn:schemas-upnp-org:service:ZoneGroupTopology:1</serviceType><serviceId>urn:upnp-org:serviceId:ZoneGroupTopology</serviceId><controlURL>/ZoneGroupTopology/Control</controlURL><eventSubURL>/ZoneGroupTopology/Event</eventSubURL><SCPDURL>/xml/ZoneGroupTopology1.xml</SCPDURL></service><service><serviceType>urn:schemas-upnp-org:service:DeviceProperties:1</serviceType><serviceId>urn:upnp-org:serviceId:DeviceProperties</serviceId><controlURL>/DeviceProperties/Control</controlURL><eventSubURL>/DeviceProperties/Event</eventSubURL><SCPDURL>/xml/DeviceProperties1.xml</SCPDURL></service></serviceList></device></root>
+> GET 1400 /xml/RenderingControl1.xml 
+200 OK
+Content-Type: text/xml; charset="utf-8"
+<?xml version="1.0" encoding="utf-8" ?><scpd xmlns="urn:schemas-upnp-org:service-1-0"><specVersion><major>1</major><minor>0</minor></specVersion><actionList><action><name>GetVolume</name><argumentList><argument><name>InstanceID</name><direction>in</direction><relatedStateVariable>A_ARG_TYPE_InstanceID</relatedStateVariable></argument><argument><name>Channel</name><direction>in</direction><relatedStateVariable>A_ARG_TYPE_Channel</relatedStateVariable></argument><argument><name>CurrentVolume</name><direction>out</direction><relatedStateVariable>A_ARG_TYPE_CurrentVolume</relatedStateVariable></argument></argumentList></action><action><name>SetVolume</name><argumentList><argument><name>InstanceID</name><direction>in</direction><relatedStateVariable>A_ARG_TYPE_InstanceID</relatedStateVariable></argument><argument><name>Channel</name><direction>in</direction><relatedStateVariable>A_ARG_TYPE_Channel</relatedStateVariable></argument><argument><name>DesiredVolume</name><direction>in</direction><relatedStateVariable>A_ARG_TYPE_DesiredVolume</relatedStateVariable></argument></argumentList></action><action><name>SetRelativeVolume</name><argumentList><argument><name>InstanceID</name><direction>in</direction><relatedStateVariable>A_ARG_TYPE_InstanceID</relatedStateVariable></argument><argument><name>Channel</name><direction>in</direction><relatedStateVariable>A_ARG_TYPE_Channel</relatedStateVariable></argument><argument><name>Adjustment</name><direction>in</direction><relatedStateVariable>A_ARG_TYPE_Adjustment</relatedStateVariable></argument><argument><name>NewVolume</name><direction>out</direction><relatedStateVariable>A_ARG_TYPE_NewVolume</relatedStateVariable></argument></argumentList></action><action><name>GetMute</name><argumentList><argument><name>InstanceID</name><direction>in</direction><relatedStateVariable>A_ARG_TYPE_InstanceID</relatedStateVariable></argument><argument><name>Channel</name><direction>in</direction><relatedStateVariable>A_ARG_TYPE_Channel</relatedStateVariable></argument><argument><name>CurrentMute</name><direction>out</direction><relatedStateVariable>A_ARG_TYPE_CurrentMute</relatedStateVariable></argument></argumentList></action><action><name>SetMute</name><argumentList><argument><name>InstanceID</name><direction>in</direction><relatedStateVariable>A_ARG_TYPE_InstanceID</relatedStateVariable></argument><argument><name>Channel</name><direction>in</direction><relatedStateVariable>A_ARG_TYPE_Channel</relatedStateVariable></argument><argument><name>DesiredMute</name><direction>in</direction><relatedStateVariable>A_ARG_TYPE_DesiredMute</relatedStateVariable></argument></argumentList></action></actionList><serviceStateTable><stateVariable sendEvents="no"><name>A_ARG_TYPE_Adjustment</name><dataType>string</dataType></stateVariable><stateVariable sendEvents="no"><name>A_ARG_TYPE_Channel</name><dataType>string</dataType></stateVariable><stateVariable sendEvents="no"><name>A_ARG_TYPE_CurrentMute</name><dataType>string</dataType></stateVariable><stateVariable sendEvents="no"><name>A_ARG_TYPE_CurrentVolume</name><dataType>string</dataType></stateVariable><stateVariable sendEvents="no"><name>A_ARG_TYPE_DesiredMute</name><dataType>string</dataType></stateVariable><stateVariable sendEvents="no"><name>A_ARG_TYPE_DesiredVolume</name><dataType>string</dataType></stateVariable><stateVariable sendEvents="no"><name>A_ARG_TYPE_InstanceID</name><dataType>string</dataType></stateVariable><stateVariable sendEvents="no"><name>A_ARG_TYPE_NewVolume</name><dataType>string</dataType></stateVariable></serviceStateTable></scpd>
+> GET 1400 /xml/AVTransport1.xml 
+200 OK
+Content-Type: text/xml; charset="utf-8"
+<?xml version="1.0" encoding="utf-8" ?><scpd xmlns="urn:schemas-upnp-org:service-1-0"><specVersion><major>1</major><minor>0</minor></specVersion><actionList><action><name>Play</name><argumentList><argument><name>InstanceID</name><direction>in</direction><relatedStateVariable>A_ARG_TYPE_InstanceID</relatedStateVariable></argument><argument><name>Speed</name><direction>in</direction><relatedStateVariable>A_ARG_TYPE_Speed</relatedStateVariable></argument></argumentList></action><action><name>Pause</name><argumentList><argument><name>InstanceID</name><direction>in</direction><relatedStateVariable>A_ARG_TYPE_InstanceID</relatedStateVariable></argument></argumentList></action><action><name>Stop</name><argumentList><argument><name>InstanceID</name><direction>in</direction><relatedStateVariable>A_ARG_TYPE_InstanceID</relatedStateVariable></argument></argumentList></action><action><name>GetTransportInfo</name><argumentList><argument><name>InstanceID</name><direction>in</direction><relatedStateVariable>A_ARG_TYPE_InstanceID</relatedStateVariable></argument><argument><name>CurrentTransportState</name><direction>out</direction><relatedStateVariable>A_ARG_TYPE_CurrentTransportState</relatedStateVariable></argument><argument><name>CurrentTransportStatus</name><direction>out</direction><relatedStateVariable>A_ARG_TYPE_CurrentTransportStatus</relatedStateVariable></argument><argument><name>CurrentSpeed</name><direction>out</direction><relatedStateVariable>A_ARG_TYPE_CurrentSpeed</relatedStateVariable></argument></argumentList></action><action><name>GetPositionInfo</name><argumentList><argument><name>InstanceID</name><direction>in</direction><relatedStateVariable>A_ARG_TYPE_InstanceID</relatedStateVariable></argument><argument><name>Track</name><direction>out</direction><relatedStateVariable>A_ARG_TYPE_Track</relatedStateVariable></argument><argument><name>TrackDuration</name><direction>out</direction><relatedStateVariable>A_ARG_TYPE_TrackDuration</relatedStateVariable></argument><argument><name>TrackMetaData</name><direction>out</direction><relatedStateVariable>A_ARG_TYPE_TrackMetaData</relatedStateVariable></argument><argument><name>TrackURI</name><direction>out</direction><relatedStateVariable>A_ARG_TYPE_TrackURI</relatedStateVariable></argument><argument><name>RelTime</name><direction>out</direction><relatedStateVariable>A_ARG_TYPE_RelTime</relatedStateVariable></argument><argument><name>AbsTime</name><direction>out</direction><relatedStateVariable>A_ARG_TYPE_AbsTime</relatedStateVariable></argument><argument><name>RelCount</name><direction>out</direction><relatedStateVariable>A_ARG_TYPE_RelCount</relatedStateVariable></argument><argument><name>AbsCount</name><direction>out</direction><relatedStateVariable>A_ARG_TYPE_AbsCount</relatedStateVariable></argument></argumentList></action><action><name>GetMediaInfo</name><argumentList><argument><name>InstanceID</name><direction>in</direction><relatedStateVariable>A_ARG_TYPE_InstanceID</relatedStateVariable></argument><argument><name>NrTracks</name><direction>out</direction><relatedStateVariable>A_ARG_TYPE_NrTracks</relatedStateVariable></argument><argument><name>MediaDuration</name><direction>out</direction><relatedStateVariable>A_ARG_TYPE_MediaDuration</relatedStateVariable></argument><argument><name>CurrentURI</name><direction>out</direction><relatedStateVariable>A_ARG_TYPE_CurrentURI</relatedStateVariable></argument><argument><name>CurrentURIMetaData</name><direction>out</direction><relatedStateVariable>A_ARG_TYPE_CurrentURIMetaData</relatedStateVariable></argument><argument><name>NextURI</name><direction>out</direction><relatedStateVariable>A_ARG_TYPE_NextURI</relatedStateVariable></argument><argument><name>NextURIMetaData</name><direction>out</direction><relatedStateVariable>A_ARG_TYPE_NextURIMetaData</relatedStateVariable></argument><argument><name>PlayMedium</name><direction>out</direction><relatedStateVariable>A_ARG_TYPE_PlayMedium</relatedStateVariable></argument><argument><name>RecordMedium</name><direction>out</direction><relatedStateVariable>A_ARG_TYPE_RecordMedium</relatedStateVariable></argument><argument><name>WriteStatus</name><direction>out</direction><relatedStateVariable>A_ARG_TYPE_WriteStatus</relatedStateVariable></argument></argumentList></action></actionList><serviceStateTable><stateVariable sendEvents="no"><name>A_ARG_TYPE_AbsCount</name><dataType>string</dataType></stateVariable><stateVariable sendEvents="no"><name>A_ARG_TYPE_AbsTime</name><dataType>string</dataType></stateVariable><stateVariable sendEvents="no"><name>A_ARG_TYPE_CurrentSpeed</name><dataType>string</dataType></stateVariable><stateVariable sendEvents="no"><name>A_ARG_TYPE_CurrentTransportState</name><dataType>string</dataType></stateVariable><stateVariable sendEvents="no"><name>A_ARG_TYPE_CurrentTransportStatus</name><dataType>string</dataType></stateVariable><stateVariable sendEvents="no"><name>A_ARG_TYPE_CurrentURI</name><dataType>string</dataType></stateVariable><stateVariable sendEvents="no"><name>A_ARG_TYPE_CurrentURIMetaData</name><dataType>string</dataType></stateVariable><stateVariable sendEvents="no"><name>A_ARG_TYPE_InstanceID</name><dataType>string</dataType></stateVariable><stateVariable sendEvents="no"><name>A_ARG_TYPE_MediaDuration</name><dataType>string</dataType></stateVariable><stateVariable sendEvents="no"><name>A_ARG_TYPE_NextURI</name><dataType>string</dataType></stateVariable><stateVariable sendEvents="no"><name>A_ARG_TYPE_NextURIMetaData</name><dataType>string</dataType></stateVariable><stateVariable sendEvents="no"><name>A_ARG_TYPE_NrTracks</name><dataType>string</dataType></stateVariable><stateVariable sendEvents="no"><name>A_ARG_TYPE_PlayMedium</name><dataType>string</dataType></stateVariable><stateVariable sendEvents="no"><name>A_ARG_TYPE_RecordMedium</name><dataType>string</dataType></stateVariable><stateVariable sendEvents="no"><name>A_ARG_TYPE_RelCount</name><dataType>string</dataType></stateVariable><stateVariable sendEvents="no"><name>A_ARG_TYPE_RelTime</name><dataType>string</dataType></stateVariable><stateVariable sendEvents="no"><name>A_ARG_TYPE_Speed</name><dataType>string</dataType></stateVariable><stateVariable sendEvents="no"><name>A_ARG_TYPE_Track</name><dataType>string</dataType></stateVariable><stateVariable sendEvents="no"><name>A_ARG_TYPE_TrackDuration</name><dataType>string</dataType></stateVariable><stateVariable sendEvents="no"><name>A_ARG_TYPE_TrackMetaData</name><dataType>string</dataType></stateVariable><stateVariable sendEvents="no"><name>A_ARG_TYPE_TrackURI</name><dataType>string</dataType></stateVariable><stateVariable sendEvents="no"><name>A_ARG_TYPE_WriteStatus</name><dataType>string</dataType></stateVariable></serviceStateTable></scpd>
+> GET 1400 /xml/ZoneGroupTopology1.xml 
+200 OK
+Content-Type: text/xml; charset="utf-8"
+<?xml version="1.0" encoding="utf-8" ?><scpd xmlns="urn:schemas-upnp-org:service-1-0"><specVersion><major>1</major><minor>0</minor></specVersion><actionList><action><name>GetZoneGroupState</name><argumentList><argument><name>ZoneGroupState</name><direction>out</direction><relatedStateVariable>A_ARG_TYPE_ZoneGroupState</relatedStateVariable></argument></argumentList></action><action><name>GetZoneGroupAttributes</name><argumentList><argument><name>CurrentZoneGroupName</name><direction>out</direction><relatedStateVariable>A_ARG_TYPE_CurrentZoneGroupName</relatedStateVariable></argument><argument><name>CurrentZoneGroupID</name><direction>out</direction><relatedStateVariable>A_ARG_TYPE_CurrentZoneGroupID</relatedStateVariable></argument><argument><name>CurrentZonePlayerUUIDsInGroup</name><direction>out</direction><relatedStateVariable>A_ARG_TYPE_CurrentZonePlayerUUIDsInGroup</relatedStateVariable></argument><argument><name>CurrentMuseHouseholdId</name><direction>out</direction><relatedStateVariable>A_ARG_TYPE_CurrentMuseHouseholdId</relatedStateVariable></argument></argumentList></action></actionList><serviceStateTable><stateVariable sendEvents="no"><name>A_ARG_TYPE_CurrentMuseHouseholdId</name><dataType>string</dataType></stateVariable><stateVariable sendEvents="no"><name>A_ARG_TYPE_CurrentZoneGroupID</name><dataType>string</dataType></stateVariable><stateVariable sendEvents="no"><name>A_ARG_TYPE_CurrentZoneGroupName</name><dataType>string</dataType></stateVariable><stateVariable sendEvents="no"><name>A_ARG_TYPE_CurrentZonePlayerUUIDsInGroup</name><dataType>string</dataType></stateVariable><stateVariable sendEvents="no"><name>A_ARG_TYPE_ZoneGroupState</name><dataType>string</dataType></stateVariable></serviceStateTable></scpd>
+> GET 1400 /xml/DeviceProperties1.xml 
+200 OK
+Content-Type: text/xml; charset="utf-8"
+<?xml version="1.0" encoding="utf-8" ?><scpd xmlns="urn:schemas-upnp-org:service-1-0"><specVersion><major>1</major><minor>0</minor></specVersion><actionList><action><name>GetHouseholdID</name><argumentList><argument><name>CurrentHouseholdID</name><direction>out</direction><relatedStateVariable>A_ARG_TYPE_CurrentHouseholdID</relatedStateVariable></argument></argumentList></action><action><name>GetZoneAttributes</name><argumentList><argument><name>CurrentZoneName</name><direction>out</direction><relatedStateVariable>A_ARG_TYPE_CurrentZoneName</relatedStateVariable></argument><argument><name>CurrentIcon</name><direction>out</direction><relatedStateVariable>A_ARG_TYPE_CurrentIcon</relatedStateVariable></argument><argument><name>CurrentConfiguration</name><direction>out</direction><relatedStateVariable>A_ARG_TYPE_CurrentConfiguration</relatedStateVariable></argument><argument><name>CurrentTargetRoomName</name><direction>out</direction><relatedStateVariable>A_ARG_TYPE_CurrentTargetRoomName</relatedStateVariable></argument></argumentList></action><action><name>GetZoneInfo</name><argumentList><argument><name>SerialNumber</name><direction>out</direction><relatedStateVariable>A_ARG_TYPE_SerialNumber</relatedStateVariable></argument><argument><name>SoftwareVersion</name><direction>out</direction><relatedStateVariable>A_ARG_TYPE_SoftwareVersion</relatedStateVariable></argument><argument><name>DisplaySoftwareVersion</name><direction>out</direction><relatedStateVariable>A_ARG_TYPE_DisplaySoftwareVersion</relatedStateVariable></argument><argument><name>HardwareVersion</name><direction>out</direction><relatedStateVariable>A_ARG_TYPE_HardwareVersion</relatedStateVariable></argument><argument><name>IPAddress</name><direction>out</direction><relatedStateVariable>A_ARG_TYPE_IPAddress</relatedStateVariable></argument><argument><name>MACAddress</name><direction>out</direction><relatedStateVariable>A_ARG_TYPE_MACAddress</relatedStateVariable></argument><argument><name>CopyrightInfo</name><direction>out</direction><relatedStateVariable>A_ARG_TYPE_CopyrightInfo</relatedStateVariable></argument><argument><name>ExtraInfo</name><direction>out</direction><relatedStateVariable>A_ARG_TYPE_ExtraInfo</relatedStateVariable></argument><argument><name>HTAudioIn</name><direction>out</direction><relatedStateVariable>A_ARG_TYPE_HTAudioIn</relatedStateVariable></argument><argument><name>Flags</name><direction>out</direction><relatedStateVariable>A_ARG_TYPE_Flags</relatedStateVariable></argument></argumentList></action></actionList><serviceStateTable><stateVariable sendEvents="no"><name>A_ARG_TYPE_CopyrightInfo</name><dataType>string</dataType></stateVariable><stateVariable sendEvents="no"><name>A_ARG_TYPE_CurrentConfiguration</name><dataType>string</dataType></stateVariable><stateVariable sendEvents="no"><name>A_ARG_TYPE_CurrentHouseholdID</name><dataType>string</dataType></stateVariable><stateVariable sendEvents="no"><name>A_ARG_TYPE_CurrentIcon</name><dataType>string</dataType></stateVariable><stateVariable sendEvents="no"><name>A_ARG_TYPE_CurrentTargetRoomName</name><dataType>string</dataType></stateVariable><stateVariable sendEvents="no"><name>A_ARG_TYPE_CurrentZoneName</name><dataType>string</dataType></stateVariable><stateVariable sendEvents="no"><name>A_ARG_TYPE_DisplaySoftwareVersion</name><dataType>string</dataType></stateVariable><stateVariable sendEvents="no"><name>A_ARG_TYPE_ExtraInfo</name><dataType>string</dataType></stateVariable><stateVariable sendEvents="no"><name>A_ARG_TYPE_Flags</name><dataType>string</dataType></stateVariable><stateVariable sendEvents="no"><name>A_ARG_TYPE_HTAudioIn</name><dataType>string</dataType></stateVariable><stateVariable sendEvents="no"><name>A_ARG_TYPE_HardwareVersion</name><dataType>string</dataType></stateVariable><stateVariable sendEvents="no"><name>A_ARG_TYPE_IPAddress</name><dataType>string</dataType></stateVariable><stateVariable sendEvents="no"><name>A_ARG_TYPE_MACAddress</name><dataType>string</dataType></stateVariable><stateVariable sendEvents="no"><name>A_ARG_TYPE_SerialNumber</name><dataType>string</dataType></stateVariable><stateVariable sendEvents="no"><name>A_ARG_TYPE_SoftwareVersion</name><dataType>string</dataType></stateVariable></serviceStateTable></scpd>
+> GET 1400 /xml/Foo1.xml 
+404 Not Found
+Content-Type: text/xml; charset="utf-8"
+
+> GET 1400 /xml/AVTransport.xml 
+404 Not Found
+Content-Type: text/xml; charset="utf-8"
+
+> GET 1400 /xml/AVTransport11.xml 
+404 Not Found
+Content-Type: text/xml; charset="utf-8"
+
+> GET 1400 /xml/AVTransport1.xml?x=1 
+404 Not Found
+Content-Type: text/xml; charset="utf-8"
+
+> GET 1400 /xml/AVTransport1.xmlx 
+404 Not Found
+Content-Type: text/xml; charset="utf-8"
+
+> GET 1400 /xml/1.xml 
+404 Not Found
+Content-Type: text/xml; charset="utf-8"
+
+> GET 1400 /xml/avtransport1.xml 
+404 Not Found
+Content-Type: text/xml; charset="utf-8"
+
+> GET 1400 /xml/AV%54ransport1.xml 
+404 Not Found
+Content-Type: text/xml; charset="utf-8"
+
+> GET 1400 //xml/device_description.xml 
+200 OK
+Content-Type: text/xml; charset="utf-8"
+(the reply at line 4)
+> GET 1400 ///xml/AVTransport1.xml 
+200 OK
+Content-Type: text/xml; charset="utf-8"
+(the reply at line 12)
+> GET 1400 /xml/device_description.xml/ 
+404 Not Found
+Content-Type: text/xml; charset="utf-8"
+
+> GET 1400 /xml/device_description.xml?x 
+404 Not Found
+Content-Type: text/xml; charset="utf-8"
+
+> GET 1400 / 
+404 Not Found
+Content-Type: text/xml; charset="utf-8"
+
+> GET 1400 /nothing 
+404 Not Found
+Content-Type: text/xml; charset="utf-8"
+
+> GET 1400 /_sim/state?x=1 
+404 Not Found
+Content-Type: text/xml; charset="utf-8"
+
+> GET 1400 /_sim/state/ 
+404 Not Found
+Content-Type: text/xml; charset="utf-8"
+
+> GET 1400 /_sim/set 
+404 Not Found
+Content-Type: text/xml; charset="utf-8"
+
+> GET 1400 /_sim/ 
+404 Not Found
+Content-Type: text/xml; charset="utf-8"
+
+> GET 1400 /MediaRenderer/RenderingControl/Control 
+404 Not Found
+Content-Type: text/xml; charset="utf-8"
+
+> GET 1400 /img/icon-S18.png 
+404 Not Found
+Content-Type: text/xml; charset="utf-8"
+
+> POST 1400 /_sim/state 
+404 Not Found
+Content-Type: text/xml; charset="utf-8"
+
+> POST 1400 / 
+404 Not Found
+Content-Type: text/xml; charset="utf-8"
+
+> POST 1400 /nothing 
+404 Not Found
+Content-Type: text/xml; charset="utf-8"
+
+> POST 1400 /MediaRenderer/RenderingControl/Control/ 
+404 Not Found
+Content-Type: text/xml; charset="utf-8"
+
+> POST 1400 //ZoneGroupTopology/Control 
+500 Internal Server Error
+Content-Type: text/xml; charset="utf-8"
+
+> POST 1400 /mediarenderer/renderingcontrol/control 
+404 Not Found
+Content-Type: text/xml; charset="utf-8"
+
+> POST 1400 /MediaRenderer/RenderingControl/Event 
+404 Not Found
+Content-Type: text/xml; charset="utf-8"
+
+> POST 1400 /MediaRenderer/RenderingControl/Control?x=1 
+404 Not Found
+Content-Type: text/xml; charset="utf-8"
+
+> POST 1400 /_sim/set {"name": "Den & <Kitchen> \"Sonos\" 'é' 🔊"}
+200 OK
+Content-Type: application/json
+{"name": "Den & <Kitchen> \"Sonos\" '\u00e9' \ud83d\udd0a", "host": "HOST", "uid": "RINCON_MACHEX01400", "volume": 25, "muted": false, "playback": "PLAYING", "errors": {}, "silent": [], "garbled": {}, "actions": [], "unknown": []}
+> GET 1400 /xml/device_description.xml 
+200 OK
+Content-Type: text/xml; charset="utf-8"
+<?xml version="1.0" encoding="utf-8" ?><root xmlns="urn:schemas-upnp-org:device-1-0"><specVersion><major>1</major><minor>0</minor></specVersion><device><deviceType>urn:schemas-upnp-org:device:ZonePlayer:1</deviceType><friendlyName>HOST - Sonos One - RINCON_MACHEX01400</friendlyName><manufacturer>Sonos, Inc.</manufacturer><manufacturerURL>http://www.sonos.com</manufacturerURL><modelNumber>S18</modelNumber><modelDescription>Sonos One</modelDescription><modelName>Sonos One</modelName><modelURL>http://www.sonos.com/products/zoneplayers/S18</modelURL><softwareVersion>80.1-55014</softwareVersion><swGen>2</swGen><hardwareVersion>1.20.1.6-2.0</hardwareVersion><serialNum>MAC-:9</serialNum><MACAddress>MAC</MACAddress><UDN>uuid:RINCON_MACHEX01400</UDN><iconList><icon><id>0</id><mimetype>image/png</mimetype><width>48</width><height>48</height><depth>24</depth><url>/img/icon-S18.png</url></icon></iconList><minCompatibleVersion>79.0-00000</minCompatibleVersion><displayVersion>16.4</displayVersion><roomName>Den &amp; &lt;Kitchen&gt; "Sonos" 'é' 🔊</roomName><displayName>One</displayName><serviceList><service><serviceType>urn:schemas-upnp-org:service:RenderingControl:1</serviceType><serviceId>urn:upnp-org:serviceId:RenderingControl</serviceId><controlURL>/MediaRenderer/RenderingControl/Control</controlURL><eventSubURL>/MediaRenderer/RenderingEvent/Event</eventSubURL><SCPDURL>/xml/RenderingControl1.xml</SCPDURL></service><service><serviceType>urn:schemas-upnp-org:service:AVTransport:1</serviceType><serviceId>urn:upnp-org:serviceId:AVTransport</serviceId><controlURL>/MediaRenderer/AVTransport/Control</controlURL><eventSubURL>/MediaRenderer/AVTransport/Event</eventSubURL><SCPDURL>/xml/AVTransport1.xml</SCPDURL></service><service><serviceType>urn:schemas-upnp-org:service:ZoneGroupTopology:1</serviceType><serviceId>urn:upnp-org:serviceId:ZoneGroupTopology</serviceId><controlURL>/ZoneGroupTopology/Control</controlURL><eventSubURL>/ZoneGroupTopology/Event</eventSubURL><SCPDURL>/xml/ZoneGroupTopology1.xml</SCPDURL></service><service><serviceType>urn:schemas-upnp-org:service:DeviceProperties:1</serviceType><serviceId>urn:upnp-org:serviceId:DeviceProperties</serviceId><controlURL>/DeviceProperties/Control</controlURL><eventSubURL>/DeviceProperties/Event</eventSubURL><SCPDURL>/xml/DeviceProperties1.xml</SCPDURL></service></serviceList></device></root>
+> POST 1400 /ZoneGroupTopology/Control <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetZoneGroupState xmlns:u="urn:schemas-upnp-org:service:ZoneGroupTopology:1"></u:GetZoneGroupState></s:Body></s:Envelope>
+200 OK
+Content-Type: text/xml; charset="utf-8"
+<?xml version="1.0"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetZoneGroupStateResponse xmlns:u="urn:schemas-upnp-org:service:ZoneGroupTopology:1"><ZoneGroupState>&lt;ZoneGroupState&gt;&lt;ZoneGroups&gt;&lt;ZoneGroup Coordinator="RINCON_MACHEX01400" ID="RINCON_MACHEX01400:1"&gt;&lt;ZoneGroupMember UUID="RINCON_MACHEX01400" Location="http://HOST:1400/xml/device_description.xml" ZoneName="Den &amp;amp; &amp;lt;Kitchen&amp;gt; &amp;quot;Sonos&amp;quot; 'é' 🔊" Icon="" Configuration="1" SoftwareVersion="80.1-55014" SWGen="2" MinCompatibleVersion="79.0-00000" LegacyCompatibleVersion="58.0-00000" BootSeq="42" TVConfigurationError="0" HdmiCecAvailable="0" WirelessMode="0" WirelessLeafOnly="0" ChannelFreq="2412" BehindWifiExtender="0" WifiEnabled="1" EthLink="1" Orientation="0" RoomCalibrationState="4" SecureRegState="3" VoiceConfigState="0" MicEnabled="0" AirPlayEnabled="0" IdleState="0" MoreInfo="" SSLPort="1443" HHSSLPort="1843"/&gt;&lt;/ZoneGroup&gt;&lt;/ZoneGroups&gt;&lt;VanishedDevices&gt;&lt;/VanishedDevices&gt;&lt;/ZoneGroupState&gt;</ZoneGroupState></u:GetZoneGroupStateResponse></s:Body></s:Envelope>
+> POST 1400 /ZoneGroupTopology/Control <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetZoneGroupAttributes xmlns:u="urn:schemas-upnp-org:service:ZoneGroupTopology:1"></u:GetZoneGroupAttributes></s:Body></s:Envelope>
+200 OK
+Content-Type: text/xml; charset="utf-8"
+<?xml version="1.0"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetZoneGroupAttributesResponse xmlns:u="urn:schemas-upnp-org:service:ZoneGroupTopology:1"><CurrentZoneGroupName>Den &amp; &lt;Kitchen&gt; "Sonos" 'é' 🔊</CurrentZoneGroupName><CurrentZoneGroupID>RINCON_MACHEX01400:1</CurrentZoneGroupID><CurrentZonePlayerUUIDsInGroup>RINCON_MACHEX01400</CurrentZonePlayerUUIDsInGroup><CurrentMuseHouseholdId>Sonos_simulatedhousehold0000.0</CurrentMuseHouseholdId></u:GetZoneGroupAttributesResponse></s:Body></s:Envelope>
+> POST 1400 /DeviceProperties/Control <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetZoneAttributes xmlns:u="urn:schemas-upnp-org:service:DeviceProperties:1"></u:GetZoneAttributes></s:Body></s:Envelope>
+200 OK
+Content-Type: text/xml; charset="utf-8"
+<?xml version="1.0"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetZoneAttributesResponse xmlns:u="urn:schemas-upnp-org:service:DeviceProperties:1"><CurrentZoneName>Den &amp; &lt;Kitchen&gt; "Sonos" 'é' 🔊</CurrentZoneName><CurrentIcon>x-rincon-roomicon:living</CurrentIcon><CurrentConfiguration>1</CurrentConfiguration><CurrentTargetRoomName>Den &amp; &lt;Kitchen&gt; "Sonos" 'é' 🔊</CurrentTargetRoomName></u:GetZoneAttributesResponse></s:Body></s:Envelope>
+> GET 1400 /_sim/state 
+200 OK
+Content-Type: application/json
+now actions: [{"service": "ZoneGroupTopology", "action": "GetZoneGroupState", "args": {}, "agent": "Go-http-client/1.1"}, {"service": "ZoneGroupTopology", "action": "GetZoneGroupAttributes", "args": {}, "agent": "Go-http-client/1.1"}, {"service": "DeviceProperties", "action": "GetZoneAttributes", "args": {}, "agent": "Go-http-client/1.1"}]
+> POST 1400 /_sim/set {"name": "it's"}
+200 OK
+Content-Type: application/json
+now name: "it's"
+> POST 1400 /ZoneGroupTopology/Control <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetZoneGroupState xmlns:u="urn:schemas-upnp-org:service:ZoneGroupTopology:1"></u:GetZoneGroupState></s:Body></s:Envelope>
+200 OK
+Content-Type: text/xml; charset="utf-8"
+<?xml version="1.0"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetZoneGroupStateResponse xmlns:u="urn:schemas-upnp-org:service:ZoneGroupTopology:1"><ZoneGroupState>&lt;ZoneGroupState&gt;&lt;ZoneGroups&gt;&lt;ZoneGroup Coordinator="RINCON_MACHEX01400" ID="RINCON_MACHEX01400:1"&gt;&lt;ZoneGroupMember UUID="RINCON_MACHEX01400" Location="http://HOST:1400/xml/device_description.xml" ZoneName="it's" Icon="" Configuration="1" SoftwareVersion="80.1-55014" SWGen="2" MinCompatibleVersion="79.0-00000" LegacyCompatibleVersion="58.0-00000" BootSeq="42" TVConfigurationError="0" HdmiCecAvailable="0" WirelessMode="0" WirelessLeafOnly="0" ChannelFreq="2412" BehindWifiExtender="0" WifiEnabled="1" EthLink="1" Orientation="0" RoomCalibrationState="4" SecureRegState="3" VoiceConfigState="0" MicEnabled="0" AirPlayEnabled="0" IdleState="0" MoreInfo="" SSLPort="1443" HHSSLPort="1843"/&gt;&lt;/ZoneGroup&gt;&lt;/ZoneGroups&gt;&lt;VanishedDevices&gt;&lt;/VanishedDevices&gt;&lt;/ZoneGroupState&gt;</ZoneGroupState></u:GetZoneGroupStateResponse></s:Body></s:Envelope>
+> POST 1400 /_sim/set {"name": "a\"b'c\n\t\r"}
+200 OK
+Content-Type: application/json
+now name: "a\"b'c\n\t\r"
+now actions: [{"service": "ZoneGroupTopology", "action": "GetZoneGroupState", "args": {}, "agent": "Go-http-client/1.1"}, {"service": "ZoneGroupTopology", "action": "GetZoneGroupAttributes", "args": {}, "agent": "Go-http-client/1.1"}, {"service": "DeviceProperties", "action": "GetZoneAttributes", "args": {}, "agent": "Go-http-client/1.1"}, {"service": "ZoneGroupTopology", "action": "GetZoneGroupState", "args": {}, "agent": "Go-http-client/1.1"}]
+> POST 1400 /ZoneGroupTopology/Control <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetZoneGroupState xmlns:u="urn:schemas-upnp-org:service:ZoneGroupTopology:1"></u:GetZoneGroupState></s:Body></s:Envelope>
+200 OK
+Content-Type: text/xml; charset="utf-8"
+<?xml version="1.0"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetZoneGroupStateResponse xmlns:u="urn:schemas-upnp-org:service:ZoneGroupTopology:1"><ZoneGroupState>&lt;ZoneGroupState&gt;&lt;ZoneGroups&gt;&lt;ZoneGroup Coordinator="RINCON_MACHEX01400" ID="RINCON_MACHEX01400:1"&gt;&lt;ZoneGroupMember UUID="RINCON_MACHEX01400" Location="http://HOST:1400/xml/device_description.xml" ZoneName="a&amp;quot;b'c&amp;#10;&amp;#9;&amp;#13;" Icon="" Configuration="1" SoftwareVersion="80.1-55014" SWGen="2" MinCompatibleVersion="79.0-00000" LegacyCompatibleVersion="58.0-00000" BootSeq="42" TVConfigurationError="0" HdmiCecAvailable="0" WirelessMode="0" WirelessLeafOnly="0" ChannelFreq="2412" BehindWifiExtender="0" WifiEnabled="1" EthLink="1" Orientation="0" RoomCalibrationState="4" SecureRegState="3" VoiceConfigState="0" MicEnabled="0" AirPlayEnabled="0" IdleState="0" MoreInfo="" SSLPort="1443" HHSSLPort="1843"/&gt;&lt;/ZoneGroup&gt;&lt;/ZoneGroups&gt;&lt;VanishedDevices&gt;&lt;/VanishedDevices&gt;&lt;/ZoneGroupState&gt;</ZoneGroupState></u:GetZoneGroupStateResponse></s:Body></s:Envelope>
+> GET 1400 /xml/device_description.xml 
+200 OK
+Content-Type: text/xml; charset="utf-8"
+<?xml version="1.0" encoding="utf-8" ?><root xmlns="urn:schemas-upnp-org:device-1-0"><specVersion><major>1</major><minor>0</minor></specVersion><device><deviceType>urn:schemas-upnp-org:device:ZonePlayer:1</deviceType><friendlyName>HOST - Sonos One - RINCON_MACHEX01400</friendlyName><manufacturer>Sonos, Inc.</manufacturer><manufacturerURL>http://www.sonos.com</manufacturerURL><modelNumber>S18</modelNumber><modelDescription>Sonos One</modelDescription><modelName>Sonos One</modelName><modelURL>http://www.sonos.com/products/zoneplayers/S18</modelURL><softwareVersion>80.1-55014</softwareVersion><swGen>2</swGen><hardwareVersion>1.20.1.6-2.0</hardwareVersion><serialNum>MAC-:9</serialNum><MACAddress>MAC</MACAddress><UDN>uuid:RINCON_MACHEX01400</UDN><iconList><icon><id>0</id><mimetype>image/png</mimetype><width>48</width><height>48</height><depth>24</depth><url>/img/icon-S18.png</url></icon></iconList><minCompatibleVersion>79.0-00000</minCompatibleVersion><displayVersion>16.4</displayVersion><roomName>a"b'c
+	</roomName><displayName>One</displayName><serviceList><service><serviceType>urn:schemas-upnp-org:service:RenderingControl:1</serviceType><serviceId>urn:upnp-org:serviceId:RenderingControl</serviceId><controlURL>/MediaRenderer/RenderingControl/Control</controlURL><eventSubURL>/MediaRenderer/RenderingEvent/Event</eventSubURL><SCPDURL>/xml/RenderingControl1.xml</SCPDURL></service><service><serviceType>urn:schemas-upnp-org:service:AVTransport:1</serviceType><serviceId>urn:upnp-org:serviceId:AVTransport</serviceId><controlURL>/MediaRenderer/AVTransport/Control</controlURL><eventSubURL>/MediaRenderer/AVTransport/Event</eventSubURL><SCPDURL>/xml/AVTransport1.xml</SCPDURL></service><service><serviceType>urn:schemas-upnp-org:service:ZoneGroupTopology:1</serviceType><serviceId>urn:upnp-org:serviceId:ZoneGroupTopology</serviceId><controlURL>/ZoneGroupTopology/Control</controlURL><eventSubURL>/ZoneGroupTopology/Event</eventSubURL><SCPDURL>/xml/ZoneGroupTopology1.xml</SCPDURL></service><service><serviceType>urn:schemas-upnp-org:service:DeviceProperties:1</serviceType><serviceId>urn:upnp-org:serviceId:DeviceProperties</serviceId><controlURL>/DeviceProperties/Control</controlURL><eventSubURL>/DeviceProperties/Event</eventSubURL><SCPDURL>/xml/DeviceProperties1.xml</SCPDURL></service></serviceList></device></root>
+> POST 1400 /_sim/set {"name": ""}
+200 OK
+Content-Type: application/json
+now name: ""
+now actions: [{"service": "ZoneGroupTopology", "action": "GetZoneGroupState", "args": {}, "agent": "Go-http-client/1.1"}, {"service": "ZoneGroupTopology", "action": "GetZoneGroupAttributes", "args": {}, "agent": "Go-http-client/1.1"}, {"service": "DeviceProperties", "action": "GetZoneAttributes", "args": {}, "agent": "Go-http-client/1.1"}, {"service": "ZoneGroupTopology", "action": "GetZoneGroupState", "args": {}, "agent": "Go-http-client/1.1"}, {"service": "ZoneGroupTopology", "action": "GetZoneGroupState", "args": {}, "agent": "Go-http-client/1.1"}]
+> POST 1400 /ZoneGroupTopology/Control <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetZoneGroupState xmlns:u="urn:schemas-upnp-org:service:ZoneGroupTopology:1"></u:GetZoneGroupState></s:Body></s:Envelope>
+200 OK
+Content-Type: text/xml; charset="utf-8"
+<?xml version="1.0"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetZoneGroupStateResponse xmlns:u="urn:schemas-upnp-org:service:ZoneGroupTopology:1"><ZoneGroupState>&lt;ZoneGroupState&gt;&lt;ZoneGroups&gt;&lt;ZoneGroup Coordinator="RINCON_MACHEX01400" ID="RINCON_MACHEX01400:1"&gt;&lt;ZoneGroupMember UUID="RINCON_MACHEX01400" Location="http://HOST:1400/xml/device_description.xml" ZoneName="" Icon="" Configuration="1" SoftwareVersion="80.1-55014" SWGen="2" MinCompatibleVersion="79.0-00000" LegacyCompatibleVersion="58.0-00000" BootSeq="42" TVConfigurationError="0" HdmiCecAvailable="0" WirelessMode="0" WirelessLeafOnly="0" ChannelFreq="2412" BehindWifiExtender="0" WifiEnabled="1" EthLink="1" Orientation="0" RoomCalibrationState="4" SecureRegState="3" VoiceConfigState="0" MicEnabled="0" AirPlayEnabled="0" IdleState="0" MoreInfo="" SSLPort="1443" HHSSLPort="1843"/&gt;&lt;/ZoneGroup&gt;&lt;/ZoneGroups&gt;&lt;VanishedDevices&gt;&lt;/VanishedDevices&gt;&lt;/ZoneGroupState&gt;</ZoneGroupState></u:GetZoneGroupStateResponse></s:Body></s:Envelope>
+> GET 1400 /_sim/state 
+200 OK
+Content-Type: application/json
+now actions: [{"service": "ZoneGroupTopology", "action": "GetZoneGroupState", "args": {}, "agent": "Go-http-client/1.1"}, {"service": "ZoneGroupTopology", "action": "GetZoneGroupAttributes", "args": {}, "agent": "Go-http-client/1.1"}, {"service": "DeviceProperties", "action": "GetZoneAttributes", "args": {}, "agent": "Go-http-client/1.1"}, {"service": "ZoneGroupTopology", "action": "GetZoneGroupState", "args": {}, "agent": "Go-http-client/1.1"}, {"service": "ZoneGroupTopology", "action": "GetZoneGroupState", "args": {}, "agent": "Go-http-client/1.1"}, {"service": "ZoneGroupTopology", "action": "GetZoneGroupState", "args": {}, "agent": "Go-http-client/1.1"}]
+> again 1400 /xml/device_description.xml
+200 OK, all of it true
+200 OK, all of it true
+> again 1400 /_sim/state
+200 OK, all of it true
+200 OK, all of it true
+> 1400 "GET /xml/device_description.xml HTTP/1.1\r\nHost: s\r\nConnection: close\r\n\r\n"
+200
+> 1400 "GET /_sim/state HTTP/1.0\r\n\r\n"
+200
+> 1400 "POST /_sim/set HTTP/1.1\r\nHost: s\r\nContent-Length: 13\r\nConnection: close\r\n\r\n{\"volume\": 3}"
+200
+> 1400 "GET /xml/device_d"
+> GET 1400 /_sim/state 
+200 OK
+Content-Type: application/json
+now volume: 3

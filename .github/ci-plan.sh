@@ -2,7 +2,7 @@
 # ci-plan.sh EVENT [BASE [DRAFT]] — what ci.yml runs for this event, as GitHub job outputs:
 #   code=false  only documentation changed: the long tests don't run
 #   mac=false   the macOS jobs don't run
-#   draft=true  it's a draft pull request, so the required job `macos` fails
+#   draft=true  it's a draft pull request: `macos` passes under another name, not the required one
 # BASE is the branch a pull request goes into; DRAFT is true for one that's a draft.
 # Its changes come on stdin, as `git diff --raw --no-renames` prints them.
 #
@@ -12,9 +12,9 @@
 # add to or change documentation, the long tests don't run at all. (Into another branch, its
 # changes aren't all that it would bring to main, and its checks would still count if it was then
 # pointed at main, as GitHub doesn't run them again: so there it gets everything.)
-# A draft gets no macOS jobs: the few Macs are for what's ready. Marking it ready starts a new
-# run, with those it needs. Until that run's `macos` passes, the draft's stands, which failed: a
-# skipped required check counts as passed, so nothing else would keep it from being merged.
+# A draft gets no macOS jobs: the few Macs are for what's ready. Its `macos` goes by another name
+# (ci.yml) and passes, so it shows no red for them; GitHub won't merge a draft. Marking it ready
+# starts a new run, with those it needs, and the required `macos` waits for that run's.
 # A DRAFT that's neither true nor false counts as ready.
 # A push to main gets Linux's. The nightly run, one started by hand, and anything this doesn't
 # know get everything.

@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -35,6 +34,29 @@ func (b *beam) soco(host string, args []string) int {
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, withoutControls{b.stdout}, withoutControls{b.stderr}
 	// What it says is the speaker's: never in the log
 	b.logErr = "soco-cli's sonos failed (its message is on stderr)"
+	sig, started, err := runStoppable(cmd)
+	if sig != 0 {
+		return b.stoppedBy(sig)
+	}
+	if !started {
+		why := err.Error()
+		if s, ok := py.OSError(err); ok {
+			why = s
+		}
+		b.logErr = ""
+		return b.die("can't run soco-cli's sonos: " + why)
+	}
+	if err == nil {
+		b.logErr = ""
+	}
+	return codeOf(err)
+}
+
+// runStoppable starts cmd and waits for its end. A TERM or a HUP for beam goes on to it, and a
+// SIGINT too, but for a Ctrl-C at the terminal, which reached it already: twice would cut its
+// own clean-up short. (A SIGINT for beam alone looks the same, so it waits for its end.) sig is
+// the first signal beam got, 0 for none; started is false when cmd couldn't start (err why).
+func runStoppable(cmd *exec.Cmd) (sig syscall.Signal, started bool, err error) {
 	sigs := make(chan os.Signal, 4)
 	notify(sigs, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	// caught is every signal beam got that hasn't been read yet, once there will be no more
@@ -44,15 +66,8 @@ func (b *beam) soco(host string, args []string) int {
 	}
 	if err := cmd.Start(); err != nil {
 		caught()
-		if sig, ok := (<-sigs).(syscall.Signal); ok {
-			return b.stoppedBy(sig)
-		}
-		why := err.Error()
-		if s, ok := py.OSError(err); ok {
-			why = s
-		}
-		b.logErr = ""
-		return b.die("can't run soco-cli's sonos: " + why)
+		sig, _ := (<-sigs).(syscall.Signal)
+		return sig, false, err
 	}
 	first := make(chan os.Signal, 1) // the signal that stopped beam; nil when none did
 	go func() {
@@ -61,8 +76,6 @@ func (b *beam) soco(host string, args []string) int {
 			if sig == nil {
 				sig = s
 			}
-			// A Ctrl-C at the terminal reached it too: twice would cut short its own clean-up.
-			// (A SIGINT for beam alone looks the same, so it waits for soco-cli's end.)
 			if s != os.Interrupt || !inForeground() {
 				cmd.Process.Signal(s)
 			}
@@ -71,21 +84,8 @@ func (b *beam) soco(host string, args []string) int {
 	}()
 	err = cmd.Wait()
 	caught()
-	if sig, ok := (<-first).(syscall.Signal); ok {
-		return b.stoppedBy(sig)
-	}
-	var exit *exec.ExitError
-	switch {
-	case err == nil:
-		b.logErr = ""
-		return 0
-	case errors.As(err, &exit):
-		if st, ok := exit.Sys().(syscall.WaitStatus); ok && st.Signaled() {
-			return 128 + int(st.Signal())
-		}
-		return exit.ExitCode()
-	}
-	return 1 // beam's own output went away
+	sig, _ = (<-first).(syscall.Signal)
+	return sig, true, err
 }
 
 // notify is signal.Notify for those of sigs that aren't ignored: one ignored since beam
