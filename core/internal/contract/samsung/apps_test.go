@@ -177,6 +177,47 @@ func TestApps_TheTVOff(t *testing.T) {
 	h.wantLaunches()
 }
 
+// A TV that answers nothing at all, at an address where there's none, with no MAC to wake it
+// by: the launch says so at once, as it did before beam app woke a TV (#391), not that the
+// MAC is missing.
+func TestApps_ATVThatIsntThere(t *testing.T) {
+	h := newTV(t)
+	h.Config("BEAM_TV=living", `BEAM_TV_living="samsung `+nowhere+`"`)
+	began := time.Now()
+	h.with(noWOL).Beam("app", "netflix").Want(1, "", "samsungtv: couldn't launch Netflix: TV unreachable or feature not supported on this model.\n")
+	if took := time.Since(began); took > 15*time.Second {
+		t.Errorf("it took %v to say so", took)
+	}
+}
+
+// With a MAC saved, a TV that answers nothing may be in deep standby: it's woken, but if it
+// still answers nothing, beam gives up long before the minute a TV that answered gets to come
+// on (#391).
+func TestApps_ATVThatIsntThereWithAMAC(t *testing.T) {
+	h := newTV(t)
+	h.tv(nowhere)
+	began := time.Now()
+	h.with(noWOL).Beam("app", "netflix").Want(1, "the TV is off: turning it on\n", "samsungtv: the TV at "+nowhere+
+		" didn't answer, even after Wake-on-LAN; check its address, and that it's on the network\n")
+	if took := time.Since(began); took > 40*time.Second {
+		t.Errorf("it took %v to give up", took)
+	}
+}
+
+// After waking, the app is looked for only once the TV's remote (TLS) port, which also serves
+// its apps, takes connections: a TV coming on answers REST before that (#391).
+func TestApps_WaitsForTheAppPortAfterWaking(t *testing.T) {
+	h := newTV(t)
+	h.sim.Set(to{"power": "standby", "tls_delay_ms": 2500})
+	p := h.with(noWOL).Start("app", "netflix")
+	p.CloseInput()
+	const waking = "the TV is off: turning it on\n"
+	h.Until("the wake notice", func() bool { return p.Out() == waking || p.Ended() })
+	h.sim.Set(to{"power": "on"})
+	p.Wait().Want(0, waking+"launched Netflix\n", "")
+	h.wantLaunches(overREST("3201907018807"))
+}
+
 func TestApps_WakesBeforeLookingForTheApp(t *testing.T) {
 	h := newTV(t)
 	h.sim.Set(to{"power": "standby"})
@@ -241,6 +282,15 @@ func TestApps_SDBDoesNotTreatAClosedConnectionAsAnEmptyList(t *testing.T) {
 	h.Beam("tv", "apps", "--all").Want(1, "", "samsungtv: sdb didn't return a complete app list; check that the TV supports vd_applist\n")
 	h.Stub("sdb", "echo 'apps count: 0'")
 	h.Beam("tv", "apps", "--all").Want(0, "", "")
+	h.wantListAsks(0)
+}
+
+// A list larger than Beam reads is said as such, not as sdb failing (#391).
+func TestApps_SDBListTooLarge(t *testing.T) {
+	h := newTV(t)
+	h.Config("BEAM_TV=living", `BEAM_TV_living="samsung `+h.host+` sdb=1"`)
+	h.Stub("sdb", `head -c 3000000 /dev/zero | tr '\0' x`)
+	h.Beam("tv", "apps", "--all").Want(1, "", "samsungtv: sdb's app list is larger than Beam reads (2 MiB)\n")
 	h.wantListAsks(0)
 }
 

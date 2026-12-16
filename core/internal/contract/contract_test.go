@@ -32,7 +32,52 @@ func TestMain(m *testing.M) {
 		os.Exit(code)
 	}
 	Main(m, Programs{"killed-run": killedRun, "which-network": whichNetwork,
-		"stand-in": func([]string) int { fmt.Println("the stand-in"); return 0 }})
+		"stand-in": func([]string) int { fmt.Println("the stand-in"); return 0 }, "greeter": greeter, "leaves-one": leavesOne, "stray": stray})
+}
+
+// leavesOne is a lab's device that starts a program in a session of its own, which keeps its
+// stderr open after the device is stopped, as a daemon that forgets to let go of it would. The
+// program is this one again (stray): no other is there in every build, the Nix sandbox's has
+// only /bin/sh.
+func leavesOne([]string) int {
+	exe, err := os.Executable()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	stray := &exec.Cmd{Path: exe, Args: []string{"stray"}, Stderr: os.Stderr, SysProcAttr: &syscall.SysProcAttr{Setsid: true}}
+	if err := stray.Start(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	fmt.Println("ready")
+	time.Sleep(time.Hour) // until it's stopped
+	return 0
+}
+
+// stray is what leavesOne leaves: it outlives the lab's wait for a device's output by far.
+func stray([]string) int {
+	time.Sleep(20 * time.Second)
+	return 0
+}
+
+// greeter is a lab's device: it says hello on each connection to the address it's given, once
+// it has said it's ready.
+func greeter(args []string) int {
+	l, err := net.Listen("tcp", args[0])
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	fmt.Println("ready on", l.Addr())
+	for {
+		c, err := l.Accept()
+		if err != nil {
+			return 1
+		}
+		fmt.Fprintln(c, "hello")
+		c.Close()
+	}
 }
 
 // whichNetwork is a test run that says which network it's in (Linux).
@@ -1088,7 +1133,13 @@ func TestTheEndOfATest_AProcessWithoutEnvironment(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("macOS doesn't show another process's HOME")
 	}
-	other := exec.Command("env", "-i", "sleep", "123")
+	// sleep by its path, with an empty environment: not env -i, which looks sleep up in /bin
+	// and /usr/bin, where the Nix build has no sleep
+	sleep, err := exec.LookPath("sleep")
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := &exec.Cmd{Path: sleep, Args: []string{"sleep", "123"}, Env: []string{}}
 	if err := other.Start(); err != nil {
 		t.Fatal(err)
 	}

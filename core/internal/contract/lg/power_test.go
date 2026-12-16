@@ -6,6 +6,7 @@ package lg
 
 import (
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -150,26 +151,46 @@ func TestPower_OnWithAKeyTheTVForgotHangsUp(t *testing.T) {
 
 func TestPower_OnDoesntWaitLongForATVThatWontConnect(t *testing.T) {
 	// It gives the TV 2 s to connect, then sends the wake packet. Timed from when the TV took
-	// the connection it never answers, so how long beam takes to start isn't counted (the
-	// bash beam's, on a loaded machine, can be seconds)
+	// the connection it never answers to when beam says it sent the packet: how long beam
+	// takes to start isn't counted (the bash beam's, on a loaded machine, can be seconds).
+	// Then the Go beam ends at once. The bash beam's end isn't timed: its line in the log is
+	// written after the TV's tool has ended, by Python, which loads ssl and urllib for it,
+	// and on a loaded machine that took a second (#384); it goes with the bash beam.
 	h := newTV(t)
 	h.withMAC()
 	h.sim.Set(to{"power": "Screen Off", "stall_handshakes": 4})
 	p := h.with(noWOL).start("tv", "on")
-	var stalled time.Time
+	var stalled, said time.Time
+	// Each looks whether beam has ended before it looks for what it waits for: a beam that has
+	// ended has done (and written) all it does, so what came just before its end is seen.
 	h.Until("the TV to take the connection", func() bool {
+		ended := p.Ended()
 		if h.state().Stalled > 0 {
 			stalled = time.Now()
 			return true
 		}
-		return p.Ended()
+		return ended
+	})
+	h.Until("beam to say it sent the wake packet", func() bool {
+		ended := p.Ended()
+		if strings.Contains(p.Out(), woken) {
+			said = time.Now()
+			return true
+		}
+		return ended
 	})
 	p.Wait().Want(0, woken, "")
-	if stalled.IsZero() {
-		t.Fatal("beam tv on never tried to connect")
+	ended := time.Since(said)
+	if stalled.IsZero() || said.IsZero() {
+		t.Fatalf("beam tv on never tried to connect (%v), or ended before it said it woke the TV (%v)",
+			!stalled.IsZero(), !said.IsZero())
 	}
-	if took := time.Since(stalled); took >= 3*time.Second {
-		t.Errorf("beam tv on took %v after the TV took the connection, want under 3 s", took)
+	if took := said.Sub(stalled); took >= 3*time.Second {
+		t.Errorf("beam tv on sent the wake packet %v after the TV took the connection, want under 3 s "+
+			"(then it ended %v later)", took, ended)
+	}
+	if !h.bash && ended >= time.Second {
+		t.Errorf("beam tv on ended %v after it said it sent the wake packet, want under 1 s", ended)
 	}
 }
 

@@ -5,7 +5,6 @@ package settings
 import (
 	"os"
 	"path/filepath"
-
 	"testing"
 	"time"
 )
