@@ -94,7 +94,7 @@ class Plan(unittest.TestCase):
                        "M\tdocs/macOS.sh", "M\tapps/Panel.swift"):
             with self.subTest(change):
                 self.assertEqual(self.plan("pull_request", change), PR_MAC)
-                self.assertEqual(self.plan("pull_request", "M\tREADME.md", change, "M\tcore/go.sum"), PR_MAC)
+                self.assertEqual(self.plan("pull_request", "M\tREADME.md", change, "M\tcore/internal/cli/cli.go"), PR_MAC)
         # The formula and the jobs are the packages' too; a name it can't read, anything's
         for change in ("M\tpackaging/homebrew/beam.rb", "M\t.github/workflows/ci.yml",
                        ':100644 100644 1a2b 3c4d M\t"docs/caf\\303\\251.md"', "README.md", ""):  # not known
@@ -107,7 +107,9 @@ class Plan(unittest.TestCase):
         for change in ("M\tflake.nix", "M\tflake.lock", "M\tinstall.sh", "M\t.stow-local-ignore",
                        "M\tdocs/install.md", "M\tscripts/distro-check", "A\tnix/module.nix",
                        "M\tpackaging/aur/beam-tv/PKGBUILD", "M\tpackaging/aur/install-files.sh",
-                       "M\tpackaging/aur/beam-tv-bin/PKGBUILD", "M\tcore/go.mod", "M\ttests/own-network.sh",
+                       "M\tpackaging/aur/beam-tv-bin/PKGBUILD", "M\tcore/go.mod",
+                       "M\tcore/go.sum",  # Nix's vendor hash
+                       "M\ttests/own-network.sh",
                        "M\t.github/ci-plan.sh", "M\t.github/apt-install.sh",
                        # what the packages copy: a file more or less, or one that's now a program or a link
                        "A\t.local/bin/newtool", "D\t.local/share/beam/tvcommon.py", "A\t.config/fish/completions/x.fish",
@@ -123,7 +125,7 @@ class Plan(unittest.TestCase):
     def test_what_is_in_a_file_the_packages_copy_is_the_tests(self):
         for change in ("M\t.local/share/beam/tvcommon.py", "X\t.local/bin/beam", "M\t.config/fish/completions/beam.fish",
                        "M\t.config/omarchy/plugins/eyad.beam/Service.qml", "M\texamples/config",
-                       "M\tskills/beam/SKILL.md", "M\tcore/internal/cli/cli.go", "M\tcore/go.sum", "A\tcore/x.go",
+                       "M\tskills/beam/SKILL.md", "M\tcore/internal/cli/cli.go", "A\tcore/x.go",
                        "M\ttests/test_beam.py", "M\tscripts/tv-emulator", "M\trequirements-dev.txt",
                        "M\t.github/test-shards.py", "M\t.github/workflows/emulators.yml", "M\tLICENSE"):
             with self.subTest(change):
@@ -226,6 +228,16 @@ class Workflow(unittest.TestCase):
         # done. Under another, the required test waits for the run that has them.
         self.assertIn("\n    name: " + DRAFT_TEST_NAME + "\n", self.jobs["test"])
         self.assertIn("&& 'test (the contract suites run once this is ready for review)' || 'test' }}", DRAFT_TEST_NAME)
+
+    def test_go_runs_the_contract_tests_the_macs_way_on_a_pull_request(self):
+        # macOS has one loopback address: a test that starts two simulators must skip there. A
+        # pull request runs no Mac jobs, so a Linux run with one address checks it first
+        step = self.jobs["go"].split("      - name: Contract tests in Go, with one loopback address, as on a Mac\n")[1]
+        step = step.split("\n      - ")[0]
+        self.assertIn("        if: github.event_name == 'pull_request'\n", step)
+        self.assertIn("        working-directory: core\n", step)
+        self.assertRegex(step, r"(?m)^        run: BEAM_CONTRACT_STRICT=1 BEAM_TEST_OWN_NETWORK=1 BEAM_TEST_ONE_LOOPBACK=1 "
+                               r"go test \./internal/contract/\.\.\.$")
 
     def test_marking_ready_starts_a_run_that_replaces_the_drafts(self):
         # So a draft's light test is never the one that counts: marking it ready runs CI again

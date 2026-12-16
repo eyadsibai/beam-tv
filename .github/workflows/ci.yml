@@ -388,6 +388,13 @@ jobs:
       - name: Contract tests in Go, against the bash beam
         working-directory: core
         run: BEAM_CONTRACT_STRICT=1 BEAM_TEST_OWN_NETWORK=1 BEAM_IMPL=python go test -v ./internal/contract/...
+      # macOS has one loopback address, so a test with two simulators must skip there. A pull
+      # request runs no Mac jobs (unless it changes something of theirs): this finds such a test
+      # first, the Go beam alone
+      - name: Contract tests in Go, with one loopback address, as on a Mac
+        if: github.event_name == 'pull_request'
+        working-directory: core
+        run: BEAM_CONTRACT_STRICT=1 BEAM_TEST_OWN_NETWORK=1 BEAM_TEST_ONE_LOOPBACK=1 go test ./internal/contract/...
       # The simulated TVs in Go are held to what the Python ones said (testdata); here the Python
       # ones are played the same traffic again, while anything still uses them
       - name: Dev tool versions
