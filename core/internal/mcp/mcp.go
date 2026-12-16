@@ -8,7 +8,7 @@
 // carries its version in _meta, and server/discover says what there is), and the earlier ones
 // that start with an initialize handshake (2024-11-05 to 2025-11-25).
 //
-// tests/contract/test_beam_mcp.py holds it to what it was in Python, but for what
+// core/internal/contract/mcp holds it to what it was in Python, but for what
 // docs/go-redesign.md lists.
 package mcp
 
