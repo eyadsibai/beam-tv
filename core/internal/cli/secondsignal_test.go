@@ -19,12 +19,14 @@ import (
 // it was done (#418). These tests send the second signal while the clean-up runs: it's
 // finished all the same, and beam still ends by the signal.
 
-// slowTerminal is a remote whose terminal takes a moment to be put back once ctx ends.
+// slowTerminal is a remote whose terminal takes a moment to be put back once ctx ends. It says
+// so a moment after ctx ends: whatever the first signal does is done by then.
 type slowTerminal struct{ fakeDriver }
 
 func (slowTerminal) Remote(ctx context.Context, tty *os.File, out io.Writer) error {
 	fmt.Println("in raw mode")
 	<-ctx.Done()
+	time.Sleep(100 * time.Millisecond)
 	fmt.Println("putting the terminal back")
 	time.Sleep(300 * time.Millisecond)
 	fmt.Println("put back")
@@ -32,30 +34,42 @@ func (slowTerminal) Remote(ctx context.Context, tty *os.File, out io.Writer) err
 }
 
 // beam remote puts the terminal back before it ends: one left in raw mode echoes nothing, and
-// takes no Ctrl-C.
+// takes no Ctrl-C. An HDMI-CEC TV's commands run stoppably (cli.go), and the remote's catching
+// holds in there too: the first signal ends stoppably's, not every one.
 func TestASecondSignalWaitsForTheRemotesTerminal(t *testing.T) {
-	if os.Getenv("BEAM_TEST_SIGNAL_CHILD") == "1" {
-		c := &command{beam: &beam{stdout: os.Stdout, stderr: os.Stderr}, kind: "lg", drv: slowTerminal{}}
-		code := c.remote(context.Background())
-		fmt.Printf("code %d, to end by %v\n", code, c.endBy)
-		os.Exit(0)
-	}
-	next, send, exited := signalChild(t)
-	next("in raw mode")
-	send(syscall.SIGINT)
-	next("putting the terminal back")
-	send(syscall.SIGINT)
-	next("put back")
-	next(fmt.Sprintf("code 130, to end by %v", syscall.SIGINT))
-	if err := <-exited(); err != nil {
-		t.Errorf("exit: %v", err)
+	for _, how := range []string{"alone", "stoppably"} {
+		t.Run(how, func(t *testing.T) {
+			if os.Getenv("BEAM_TEST_SIGNAL_CHILD") == "1" {
+				c := &command{beam: &beam{stdout: os.Stdout, stderr: os.Stderr}, kind: "lg", drv: slowTerminal{}}
+				var code int
+				if how == "stoppably" {
+					c.kind = "cec"
+					code = c.stoppably(context.Background(), c.remote)
+				} else {
+					code = c.remote(context.Background())
+				}
+				fmt.Printf("code %d, to end by %v\n", code, c.endBy)
+				os.Exit(0)
+			}
+			next, send, exited := signalChild(t)
+			next("in raw mode")
+			send(syscall.SIGINT)
+			next("putting the terminal back")
+			send(syscall.SIGINT)
+			next("put back")
+			next(fmt.Sprintf("code 130, to end by %v", syscall.SIGINT))
+			if err := <-exited(); err != nil {
+				t.Errorf("exit: %v", err)
+			}
+		})
 	}
 }
 
-// slowMpv is a stand-in mpv that takes a moment to close once asked (SIGTERM). It never
-// makes its socket: peek waits for that, and the signal comes meanwhile.
+// slowMpv is a stand-in mpv that takes a moment to close once asked (SIGTERM), and says so
+// a moment after it's asked. It never makes its socket: peek waits for that, and the signal
+// comes meanwhile.
 const slowMpv = `#!/bin/sh
-trap 'echo "mpv closing"; sleep 0.3; echo "mpv closed"; exit 0' TERM
+trap 'sleep 0.1; echo "mpv closing"; sleep 0.3; echo "mpv closed"; exit 0' TERM
 echo "mpv up"
 while :; do sleep 0.05; done
 `

@@ -470,8 +470,9 @@ func (w readerGone) Write(p []byte) (int, error) {
 }
 
 // untilSignal is ctx, done at the first of these signals, its cause that signal (stopped).
-// That signal is the last one caught: the next goes to its default handler, so a second
-// Ctrl-C ends beam outright should the first not have. Once the command has ended, and before
+// That signal is the last one caught here: the next goes to its default handler (unless
+// something else in beam catches it still), so a second Ctrl-C ends beam outright should the
+// first not have. Once the command has ended, and before
 // its exit code is decided by whether ctx is done, the caller calls last: a signal caught as
 // late as that counts too, and one after it isn't caught. It's for a command with nothing to
 // put back once stopped; one with something uses untilSignalWithCleanUp.
@@ -490,7 +491,11 @@ func untilSignalWithCleanUp(ctx context.Context, sigs ...os.Signal) (context.Con
 }
 
 // untilSignalThen is untilSignal, where first is called at the first signal: the next ones are
-// dropped until it, or somebody later, calls reset, which gives them back to their default handlers.
+// dropped until it, or somebody later, calls reset, which stops catching them here. They go
+// back to their default handlers then, unless something else still catches them: a command
+// with clean-up to do, run by one that ends at the first signal (an HDMI-CEC TV's run
+// stoppably), keeps catching through its clean-up all the same. (signal.Reset would have
+// ended that too.)
 func untilSignalThen(ctx context.Context, first func(reset func()), sigs ...os.Signal) (context.Context, *catching) {
 	ctx, cancel := context.WithCancelCause(ctx)
 	c := &catching{ch: make(chan os.Signal, 1), cancel: cancel, ended: make(chan struct{}), read: make(chan struct{})}
@@ -501,7 +506,7 @@ func untilSignalThen(ctx context.Context, first func(reset func()), sigs ...os.S
 		case sig := <-c.ch:
 			// Cancelled first: a second one then finds the command already told to stop
 			cancel(gotSignal{sig.(syscall.Signal)})
-			first(func() { signal.Reset(sigs...) })
+			first(func() { signal.Stop(c.ch) })
 		case <-c.ended:
 			select {
 			case sig := <-c.ch:
