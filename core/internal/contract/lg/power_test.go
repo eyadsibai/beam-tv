@@ -6,6 +6,7 @@ package lg
 
 import (
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -150,13 +151,15 @@ func TestPower_OnWithAKeyTheTVForgotHangsUp(t *testing.T) {
 
 func TestPower_OnDoesntWaitLongForATVThatWontConnect(t *testing.T) {
 	// It gives the TV 2 s to connect, then sends the wake packet. Timed from when the TV took
-	// the connection it never answers, so how long beam takes to start isn't counted (the
-	// bash beam's, on a loaded machine, can be seconds)
+	// the connection it never answers to when beam says it sent the packet: how long beam
+	// takes to start isn't counted (the bash beam's, on a loaded machine, can be seconds), nor
+	// what it does once it has said so (the bash beam's line in the log, written by Python,
+	// which on a loaded machine took a second: #384)
 	h := newTV(t)
 	h.withMAC()
 	h.sim.Set(to{"power": "Screen Off", "stall_handshakes": 4})
 	p := h.with(noWOL).start("tv", "on")
-	var stalled time.Time
+	var stalled, said time.Time
 	h.Until("the TV to take the connection", func() bool {
 		if h.state().Stalled > 0 {
 			stalled = time.Now()
@@ -164,12 +167,21 @@ func TestPower_OnDoesntWaitLongForATVThatWontConnect(t *testing.T) {
 		}
 		return p.Ended()
 	})
+	h.Until("beam to say it sent the wake packet", func() bool {
+		if strings.Contains(p.Out(), woken) {
+			said = time.Now()
+			return true
+		}
+		return p.Ended()
+	})
 	p.Wait().Want(0, woken, "")
-	if stalled.IsZero() {
-		t.Fatal("beam tv on never tried to connect")
+	if stalled.IsZero() || said.IsZero() {
+		t.Fatalf("beam tv on never tried to connect (%v), or ended before it said it woke the TV (%v)",
+			!stalled.IsZero(), !said.IsZero())
 	}
-	if took := time.Since(stalled); took >= 3*time.Second {
-		t.Errorf("beam tv on took %v after the TV took the connection, want under 3 s", took)
+	if took := said.Sub(stalled); took >= 3*time.Second {
+		t.Errorf("beam tv on sent the wake packet %v after the TV took the connection, want under 3 s "+
+			"(then it ended %v later)", took, time.Since(said))
 	}
 }
 
