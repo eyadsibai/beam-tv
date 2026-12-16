@@ -74,10 +74,18 @@ func labRun(ask labAsk) (labGot, error) {
 	if err := cmd.Start(); err != nil {
 		return labGot{}, err
 	}
+	// Its group is killed when it has taken too long, and when it has ended: a helper it left
+	// in the background doesn't keep a port, or send into the next run. One that keeps the
+	// run's output open is given a moment once the run has ended, and fails it
+	cmd.WaitDelay = helperGrace
 	timer := time.AfterFunc(ask.Timeout, func() { syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) })
-	cmd.Wait()
+	waited := cmd.Wait()
 	timer.Stop()
+	syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 	got := labGot{Out: stdout.String(), Err: stderr.String(), UDPSent: udpSent() - before, Heard: map[string]Heard{}}
+	if errors.Is(waited, exec.ErrWaitDelay) {
+		got.Error = fmt.Sprintf("%s left something running that kept its output open %v after it ended", ask.Argv[0], helperGrace)
+	}
 	if ws := cmd.ProcessState.Sys().(syscall.WaitStatus); ws.Signaled() {
 		got.Code = -int(ws.Signal())
 	} else {
@@ -90,6 +98,9 @@ func labRun(ask labAsk) (labGot, error) {
 	devices = nil
 	return got, nil
 }
+
+// helperGrace is how long what a run left may keep its output open once the run has ended.
+const helperGrace = 5 * time.Second
 
 // udpSent is how many UDP packets the network has sent (its OutDatagrams).
 func udpSent() int {

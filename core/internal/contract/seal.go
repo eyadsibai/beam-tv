@@ -536,9 +536,13 @@ func (r rules) onlyLoopback(text string) error {
 				}
 			}
 		}
-		// An IPv6 address, perhaps, after a kind (lg:fe80::1) or not
+		// An IPv6 address, perhaps, after a kind (lg:fe80::1) or not. The first that reads as one,
+		// whole, is the address: the groups after its own colons (1::2 of fe80:1::2) aren't others
 		for more := true; more; _, word, more = strings.Cut(word, ":") {
 			found = append(found, word)
+			if ip, err := netip.ParseAddr(word); err == nil && ip.Is6() {
+				break
+			}
 		}
 	}
 	for _, f := range found {

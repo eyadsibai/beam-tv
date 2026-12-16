@@ -27,7 +27,7 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/sim/lg"
 )
 
-func TestMain(m *testing.M) { contract.Main(m, nil) }
+func TestMain(m *testing.M) { contract.Main(m, contract.Programs{"mpv": fakeMPV}) }
 
 const (
 	mac     = lg.DefaultMAC

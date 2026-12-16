@@ -56,6 +56,15 @@ func newLab(t testing.TB, layout string) *Network {
 	t.Helper()
 	ip, err := exec.LookPath("ip")
 	Need(t, err == nil, "the lab needs ip (iproute2)")
+	return startLab(t, layout, ip, labReady)
+}
+
+// labReady is how long a lab may take to make its network and check it: far longer than one
+// does, so only a stuck one (an ip that never returns) meets it.
+const labReady = time.Minute
+
+func startLab(t testing.TB, layout, ip string, ready time.Duration) *Network {
+	t.Helper()
 	// Its HOME is in the run's folder, so whatever ends the run ends it (watchdog.go)
 	home := filepath.Join(run.root, "lab"+strconv.FormatInt(labs.Add(1), 10))
 	if err := os.Mkdir(home, 0o700); err != nil {
@@ -87,7 +96,19 @@ func newLab(t testing.TB, layout string) *Network {
 		Need(t, false, "can't make a network namespace for the lab: "+err.Error())
 	}
 	t.Cleanup(n.close)
-	first, err := n.out.ReadString('\n')
+	line := make(chan string, 1)
+	go func() {
+		first, _ := n.out.ReadString('\n')
+		line <- first
+	}()
+	var first string
+	select {
+	case first = <-line:
+	case <-time.After(ready):
+		syscall.Kill(-n.cmd.Process.Pid, syscall.SIGKILL)
+		n.close()
+		t.Fatalf("the lab wasn't ready in %v, and was ended: %s", ready, n.said.String())
+	}
 	switch {
 	case first == "ready\n":
 		n.checked = true
