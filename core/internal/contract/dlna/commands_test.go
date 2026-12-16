@@ -149,20 +149,30 @@ func TestAppsAll(t *testing.T) {
 	goDid(t, h, "beam apps --all", "beam apps --all --json")
 }
 
-// beam status --json: the TV's half as beam status has it, a volume it doesn't say is null; one
-// that doesn't answer isn't reachable
+// beam status --json: the TV's half as beam status has it, a volume it doesn't say is null
 func TestStatusJSON(t *testing.T) {
 	t.Parallel()
 	tv := newRenderer(t)
 	h := newHome(t, tv.host)
-	json := func(name, host string) string { return strings.ReplaceAll(contract.Golden(t, name), "HOST", host) }
-	h.Beam("status", "--json").Want(0, json("status-stopped.json", tv.host), "")
+	h.Beam("status", "--json").Want(0, statusJSON(t, "status-stopped.json", tv.host), "")
 	tv.set("PLAYING", "")
-	h.Beam("status", "--json").Want(0, json("status-playing.json", tv.host), "")
+	h.Beam("status", "--json").Want(0, statusJSON(t, "status-playing.json", tv.host), "")
+	goDid(t, h, "beam status --json", "beam status --json")
+}
+
+// beam status --json for a TV that doesn't answer: it isn't reachable. A test of its own, as
+// each test may have 127.0.0.1 only once (on macOS it's the one loopback address).
+func TestStatusJSON_Unreachable(t *testing.T) {
+	t.Parallel()
 	off := contract.Loopback(t, 1900)
-	h.Config("BEAM_TV=box", `BEAM_TV_box="dlna `+off+`"`)
-	h.Beam("status", "--json").Want(0, json("status-off.json", off), "")
-	goDid(t, h, "beam status --json", "beam status --json", "beam status --json")
+	h := newHome(t, off)
+	h.Beam("status", "--json").Want(0, statusJSON(t, "status-off.json", off), "")
+	goDid(t, h, "beam status --json")
+}
+
+func statusJSON(t *testing.T, name, host string) string {
+	t.Helper()
+	return strings.ReplaceAll(contract.Golden(t, name), "HOST", host)
 }
 
 // A TV that answers its player's state but not its volume (many do, unless they're playing):
