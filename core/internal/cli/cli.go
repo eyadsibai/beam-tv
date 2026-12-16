@@ -19,9 +19,10 @@
 //	apps (mcp.go); beam mpris, the media keys (mpris.go); and beam help and beam menu, the
 //	Omarchy menu's rows (menu.go)
 //
-// Anything else (another kind of TV, a command that isn't here yet, settings it
-// can't read) goes back to the bash beam unchanged: Go hands over with BEAM_CORE_DECLINED=1 set,
-// and the bash beam never hands it to Go again. What Go does, it prints exactly as the
+// Settings it can't read, or in the old layout, are Go's for every command (settingsReady).
+// Anything else (another kind of TV, a command that isn't here yet) goes back to the bash
+// beam unchanged: Go hands over with BEAM_CORE_DECLINED=1 set, and the bash beam never hands
+// it to Go again. What Go does, it prints exactly as the
 // bash beam prints it, held to that by the contract tests (core/internal/contract/lg,
 // tests/contract/test_beam_speakers.py, test_beam_chromecast.py, ...), which run both.
 package cli
@@ -520,13 +521,14 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	if code, done := b.own(words); done { // the settings and the log (settings.go, logs.go)
 		return code
 	}
-	var notPlain config.NotPlain
-	if err := config.Plain(); errors.As(err, &notPlain) { // never run as shell: said, whatever the command
+	// Settings it can't read, that aren't plain, or in the old layout (moved over): said, or
+	// done, whatever the command
+	if err := b.settingsReady(); err != nil {
 		return b.failed(err)
 	}
 	s, err := config.Settings()
-	if err != nil || config.NeedsMigration() {
-		return b.declined()
+	if err != nil {
+		return b.failed(err)
 	}
 	b.settings = s
 	// beam <tv> <command>: a TV's name (or a unique prefix of one) before the command,
@@ -604,8 +606,11 @@ func (b *beam) run(ctx context.Context, args []string) int {
 		return b.sceneOrUnknown(ctx, words[0], tv)
 	}
 	if screenCmd { // whatever the TV: the desktop's half is the same for them all
-		if !tvKinds[kind] || b.export(tv) != nil {
+		if !tvKinds[kind] {
 			return b.declined()
+		}
+		if err := b.export(tv); err != nil {
+			return b.failed(err)
 		}
 		return b.screenOn(ctx, words, tv)
 	}
@@ -614,7 +619,7 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	spkCfg, hasSpeaker := speakerOf(spk)
 	if tvKinds[kind] && (o == opSonos || hasSpeaker && (o == opVol || o == opMute || o == opUnmute)) {
 		if err := b.export(tv); err != nil {
-			return b.declined()
+			return b.failed(err)
 		}
 		if o == opSonos {
 			return b.sonos(ctx, rest, spk)
@@ -663,7 +668,7 @@ func (b *beam) run(ctx context.Context, args []string) int {
 		return b.declined()
 	}
 	if err := b.export(tv); err != nil {
-		return b.declined()
+		return b.failed(err)
 	}
 	cfg := device.Config{Kind: "lg"}
 	if kind != "" {

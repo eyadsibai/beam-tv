@@ -86,13 +86,7 @@ func (b *beam) own(words []string) (code int, done bool) {
 			return b.die("usage: beam forget <tv>"), true
 		}
 	}
-	if err := b.readSettings(); err != nil {
-		return b.failed(err), true
-	}
-	if err := config.Migrate(b.stderr); err != nil {
-		return b.failed(err), true
-	}
-	if err := config.Plain(); err != nil { // what was moved over from the old layout, too
+	if err := b.settingsReady(); err != nil {
 		return b.failed(err), true
 	}
 	if err := b.settingsCommand(cmd, args); err != nil {
@@ -109,6 +103,19 @@ func (b *beam) own(words []string) (code int, done bool) {
 // isn't a plain value (config.Plain).
 func (b *beam) readSettings() error {
 	if err := config.Readable(); err != nil {
+		return err
+	}
+	return config.Plain()
+}
+
+// settingsReady is what every command does before it reads the settings: they can be read
+// and are plain values, the layout from before Beam is moved over (saying so), and what was
+// moved is plain too. Its error is for failed, which says it.
+func (b *beam) settingsReady() error {
+	if err := b.readSettings(); err != nil {
+		return err
+	}
+	if err := config.Migrate(b.stderr); err != nil {
 		return err
 	}
 	return config.Plain()
