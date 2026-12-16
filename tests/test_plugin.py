@@ -446,6 +446,13 @@ class ActionErrorTest(unittest.TestCase):
     def test_an_actions_failure_is_held_for_8_seconds(self):
         self.assertRegex(self.qml, r"Timer \{ id: errorHold; interval: 8000;")
         self.assertIn("errorHold.restart()", self.body("  function holdError(text) {"))
+
+    def test_a_held_errors_timer_leaves_a_newer_error_be(self):
+        # An app fails at 0 s, the status fails at 4 s: at 8 s the app's timer clears only its own
+        self.assertRegex(self.body("  function holdError(text) {"), r"\bheldError = text\b")
+        self.assertRegex(self.qml, r"Timer \{ id: errorHold; interval: 8000; onTriggered: if "
+                                   r"\(!actionProcess\.running && root\.lastError === root\.heldError\) "
+                                   r'root\.lastError = "" \}')
         for process in ("actionProcess", "youtubeProcess", "volumeProcess"):
             with self.subTest(process=process):
                 exited = self.body(f"  Process {{\n    id: {process}\n").split("onExited", 1)[1]
@@ -460,6 +467,27 @@ class ActionErrorTest(unittest.TestCase):
                 body = self.body(start)
                 self.assertIn("errorHold.stop()", body)
                 self.assertRegex(body, r'\blastError = ""')
+
+    def test_cast_input_holds_the_line_break_error(self):
+        cast = self.body("  function castInput(args, targets) {")
+        self.assertRegex(cast, r'root\.holdError\(strings\.t\("service\.castLineBreak"\)\)\s*\n\s*return')
+
+    def test_macos_remote_actions_clear_the_previous_error(self):
+        sources = ROOT / "macos" / "Sources" / "Beam"
+        for name, actions in {
+            "RemoteSession": ("send", "searchYouTube", "searchYouTubeOnTV", "startYouTube", "playLink"),
+            "Caster": ("command", "cast", "playYouTube"),
+        }.items():
+            swift = (sources / f"{name}.swift").read_text()
+            for action in actions:
+                with self.subTest(source=name, action=action):
+                    body = re.search(rf"(?ms)^    (?:private )?func {action}\(.*?(?=^    (?:private )?func |^}})", swift)
+                    self.assertIsNotNone(body)
+                    self.assertRegex(body[0], r"store\??\.newAction\(\)")
+        remote = (sources / "RemoteView.swift").read_text()
+        self.assertIn("session.store = store", remote)
+        self.assertRegex(remote, r'store\.newAction\(\)\s+Shell\.fire\("beam", \["tv", "peek"\]')
+        self.assertIn("Caster(store: store)", (sources / "BeamApp.swift").read_text())
 
 
 class ManifestTest(unittest.TestCase):

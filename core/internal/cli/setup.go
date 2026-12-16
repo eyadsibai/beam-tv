@@ -18,9 +18,11 @@ import (
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
 	"github.com/eyadsibai/beam-tv/core/internal/dlna"
+	"github.com/eyadsibai/beam-tv/core/internal/drivers/samsung"
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/discover"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/pair"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/term"
 )
 
@@ -504,7 +506,7 @@ func freshName(text, def string, taken []string) string {
 
 // pairNew pairs a TV that's just been saved, when it isn't yet.
 func (b *beam) pairNew(ctx context.Context, d discover.Device, name string) error {
-	pair := func() error {
+	pairTV := func() error {
 		if b.pairAt(ctx, name, d.IP) {
 			return nil
 		}
@@ -520,13 +522,32 @@ func (b *beam) pairNew(ctx context.Context, d discover.Device, name string) erro
 			return b.quit("couldn't connect to %s; run beam setup again", d.Name)
 		}
 	case "samsung":
-		token, err := os.Stat(config.SecretFile(name + ".samsung-token"))
-		if !b.answers(ctx, name, io.Discard) || err != nil || token.Size() == 0 {
-			if ctx.Err() != nil {
-				return ctx.Err()
-			}
-			fmt.Fprintln(b.stderr, "accept the prompt on the TV to let this machine control it...")
-			return pair()
+		if host := os.Getenv("SAMSUNGTV_HOST"); host != "" && host != d.IP {
+			return b.quit("SAMSUNGTV_HOST points at a different TV; unset it, then run beam setup again")
+		}
+		c := b.openTV(name)
+		if c == nil {
+			return b.quit("couldn't open %s; run beam setup again", d.Name)
+		}
+		// A TV that has forgotten its token can ask for approval during the check.
+		const prompt = "accept the prompt on the TV to let this machine control it..."
+		token, _ := pair.Load(pair.Path("samsung", name, "token"))
+		if token != "" {
+			fmt.Fprintln(b.stderr, "checking pairing: if the TV asks,", prompt)
+		}
+		s, err := c.drv.Connect(ctx, device.PairNever)
+		switch {
+		case err == nil:
+			s.Close()
+		case ctx.Err() != nil:
+			return ctx.Err()
+		case errors.Is(err, samsung.ErrPairPromptTimeout):
+			return b.quit("pairing prompt on %s timed out; run beam setup again and accept it on the TV", d.Name)
+		case errors.Is(err, device.ErrNotPaired):
+			fmt.Fprintln(b.stderr, prompt)
+			return pairTV()
+		default:
+			return b.quit("couldn't check pairing with %s (%s). Is it on? Turn it on, then run beam setup again", d.Name, err)
 		}
 	case "androidtv":
 		if !b.paired(ctx, name) {
@@ -534,7 +555,7 @@ func (b *beam) pairNew(ctx context.Context, d discover.Device, name string) erro
 				return ctx.Err()
 			}
 			fmt.Fprintln(b.stderr, "pairing: the TV shows a code; type it here")
-			return pair()
+			return pairTV()
 		}
 	case "chromecast":
 		fmt.Fprintf(b.stderr, "%s is a Google Cast device: beam cast, vol and mute work\n", d.Name)
@@ -619,6 +640,8 @@ func (b *beam) pairAt(ctx context.Context, name, address string) bool {
 		switch p := c.drv.(type) { // not c.pair, which ends quietly at a signal: as if it had paired
 		case device.CodePairer:
 			line, err = p.PairWithCode(ctx, address, os.Stdin, b.stderr)
+		case *samsung.Driver:
+			line, err = p.PairForSetup(ctx, address, b.stderr)
 		case device.AddressPairer:
 			line, err = p.PairAt(ctx, address, b.stderr)
 		default:

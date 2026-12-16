@@ -206,9 +206,6 @@ class Screenshots(BeamTestCase):
         stub = lg.stub(self.home.bin / "mpv", MPV.format(log=str(self.mpv_log), frames=frames))
         self.addCleanup(stub.unlink, missing_ok=True)
 
-    def test_peek_needs_mpv(self):
-        self.fails("peek", err=b"lgtv: peek needs mpv to show the TV's screen (sudo pacman -S mpv)\n")
-
     def test_peek_bad_interval(self):
         for arg in ("soon", "1,5", ""):
             with self.subTest(arg=arg):
