@@ -1,6 +1,7 @@
 package lg
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -134,3 +135,12 @@ func (c tvConf) previous() previous.Store {
 func noteLaunch(c tvConf, app, before string) { c.previous().Note(app, before) }
 
 func takePrevious(c tvConf, app string) string { return c.previous().Take(app) }
+
+// Identity is the MAC address of the TV at the address set up, from this computer's neighbour
+// table, as remember saves it (device.Identifier): it asks the TV nothing.
+func (d *Driver) Identity(context.Context) string {
+	if d.conf.host == "" {
+		return ""
+	}
+	return macOf(d.conf.host)
+}

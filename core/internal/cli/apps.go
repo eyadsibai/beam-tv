@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
@@ -214,6 +216,18 @@ func (c *command) app(ctx context.Context, args []string) int {
 	if r, ok := s.(device.AppResolver); ok { // the driver's own way of finding it
 		if py.Strip(strings.Join(args, " ")) == "" { // as findApp says it
 			return c.usage("no app named; see: " + c.voice().named() + " apps")
+		}
+		if prep, ok := c.drv.(device.AppLaunchPreparer); ok {
+			waking, catching := untilSignal(ctx, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+			defer catching.stop()
+			err := prep.PrepareAppLaunch(waking, func(line string) { fmt.Fprintln(c.stdout, line) })
+			catching.last()
+			if waking.Err() != nil {
+				return c.stopped(waking)
+			}
+			if err != nil {
+				return c.gone("app", err)
+			}
 		}
 		var err error
 		if a, err = r.Resolve(ctx, args); err != nil {
@@ -435,6 +449,9 @@ func (c *command) inputUnlisted(ctx context.Context, s device.Session, args []st
 // says a missing key first, and a driver that can (device.KeyChecker) checks every name
 // before any is sent.
 func (c *command) key(ctx context.Context, args []string) int {
+	if len(args) != 0 && args[0] == "--hold" {
+		return c.holdKey(ctx, args[1:])
+	}
 	if c.voice().first("key") && len(args) == 0 {
 		return c.usage(c.voice().usage("key"))
 	}
@@ -463,6 +480,37 @@ func (c *command) key(ctx context.Context, args []string) int {
 		if !paced { // lgtv waited 0.15 s after each key, the last too
 			time.Sleep(150 * time.Millisecond)
 		}
+	}
+	return 0
+}
+
+func (c *command) holdKey(ctx context.Context, args []string) int {
+	const usage = "usage: beam tv key --hold <duration> <key> (for example: --hold 1s RIGHT; up to 30s)"
+	if len(args) != 2 || strings.TrimSpace(args[1]) == "" {
+		return c.usage(usage)
+	}
+	duration, err := time.ParseDuration(args[0])
+	if err != nil || duration <= 0 || duration > 30*time.Second {
+		return c.usage(usage)
+	}
+	holder, ok := c.drv.(device.KeyHolder)
+	if !ok {
+		return c.say(device.Unsupported("hold a remote key"))
+	}
+	// The first signal ends the hold, and the next ones wait until the key is up: a key left
+	// pressed keeps repeating on the TV. One Ctrl-C can come twice (from the terminal's process
+	// group and from a parent that passes it on), and the second, at SIGINT's default, used to
+	// end beam before the release (#413). The release is one message, and closing waits a second
+	// at most; beam still ends by the signal then.
+	ctx, catching := untilSignalThen(ctx, func(func()) {}, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	defer catching.stop()
+	err = holder.HoldKey(ctx, device.Key(args[1]), duration)
+	catching.last()
+	if ctx.Err() != nil {
+		return c.stopped(ctx)
+	}
+	if err != nil {
+		return c.gone("key", err)
 	}
 	return 0
 }

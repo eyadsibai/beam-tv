@@ -178,20 +178,29 @@ func SaveTVConf(kind, host, mac string) error {
 	return saveTV(tv.Value("name"), nt)
 }
 
-// SaveTVMAC saves the MAC address of the TV of this kind at host, on each line that's it,
-// whichever TV is current. (SaveTVConf is about the current one, which $BEAM_TV may still
-// say is the TV before the one a pairing just made current.) A read-only config's own mac=
-// wins over the one saved, which goes to the learned file: then it's an error saying what
-// to put there, as tvcommon.set_tv_fields words it.
-func SaveTVMAC(kind, host, mac string) error {
+// SaveTVMAC saves the MAC address of the TV of this kind at host on the line named, and on
+// each other line there that may be it, whichever TV is current. (SaveTVConf is about the
+// current one, which $BEAM_TV may still say is the TV before the one a pairing just made
+// current.) A line there that has another MAC address saved is another TV, which had the
+// address before this one: it's left alone (#252). A read-only config's own mac= wins over
+// the one saved, which goes to the learned file: then it's an error saying what to put
+// there, as tvcommon.set_tv_fields words it.
+func SaveTVMAC(named, kind, host, mac string) error {
 	s, err := Settings()
 	if err != nil {
 		return err
 	}
 	names, all := TVs(s)
+	var its []string // the lines that are this TV, or may be
 	for _, name := range names {
 		tv := all[name]
-		if mac == "" || tv.Value("kind") != kind || tv.Value("host") != host || tv.Value("mac") == mac {
+		if tv.Value("kind") == kind && tv.Value("host") == host && (name == named || NormMAC(tv.Value("mac")) == "") {
+			its = append(its, name)
+		}
+	}
+	for _, name := range its {
+		tv := all[name]
+		if mac == "" || tv.Value("mac") == mac {
 			continue
 		}
 		nt := tv.Copy()
@@ -205,7 +214,7 @@ func SaveTVMAC(kind, host, mac string) error {
 	}
 	_, all = TVs(s)
 	var fixed []string
-	for _, name := range names {
+	for _, name := range its {
 		tv := all[name]
 		if tv != nil && tv.Value("kind") == kind && tv.Value("host") == host &&
 			NormMAC(tv.Value("mac")) != "" && NormMAC(tv.Value("mac")) != NormMAC(mac) {

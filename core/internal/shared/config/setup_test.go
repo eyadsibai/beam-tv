@@ -82,7 +82,7 @@ func TestRestore(t *testing.T) {
 		{"the first, and made the current one meanwhile", den, func(t *testing.T) { use(t, "den") }, den},
 		{"made the current one meanwhile, not by setup", box + den, func(t *testing.T) { use(t, "den") },
 			strings.Replace(box, "BEAM_TV=box", "BEAM_TV=den", 1) + den},
-		{"its mac learned", box + den, func(t *testing.T) { SaveTVMAC("lg", "192.0.2.9", "02:00:00:00:00:01") }, box + den},
+		{"its mac learned", box + den, func(t *testing.T) { SaveTVMAC("den", "lg", "192.0.2.9", "02:00:00:00:00:01") }, box + den},
 		{"nothing changed but a speaker saved meanwhile", box, func(t *testing.T) { speaker(t) }, box + "BEAM_SPEAKER_kit='heos 192.0.2.7'\n"},
 		{"a speaker saved meanwhile, and it's the current one", den + box, func(t *testing.T) { speaker(t); use(t, "den") },
 			den + strings.Replace(box, "BEAM_TV=box", "BEAM_TV=den", 1) + "BEAM_SPEAKER_kit='heos 192.0.2.7'\n"},

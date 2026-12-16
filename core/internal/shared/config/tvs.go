@@ -130,8 +130,7 @@ func LinkedSpeaker(tv *Dict) string {
 	return tv.Value("sonos")
 }
 
-// Slug makes a TV or speaker name from free text: "Living Room" -> living_room.
-func Slug(text, def string) string {
+func slugRaw(text string) string {
 	var b strings.Builder
 	run := false
 	for _, r := range py.Lower(text) {
@@ -143,23 +142,72 @@ func Slug(text, def string) string {
 			run = true
 		}
 	}
-	s := strings.Trim(b.String(), "_")
+	return strings.Trim(b.String(), "_")
+}
+
+// Slug makes a TV or speaker name from free text: "Living Room" -> living_room,
+// "Salon d'été" -> salon_d_ete.
+func Slug(text, def string) string {
+	plain, _, _ := FoldName(text)
+	s := slugRaw(plain)
 	if len(s) > 24 {
-		s = s[:24]
+		s = strings.Trim(s[:24], "_")
 	}
-	s = strings.Trim(s, "_")
 	if s == "" {
 		return def
 	}
 	return s
 }
 
-// LookupError is tvcommon's LookupError: a name that isn't there.
-type LookupError string
+// unfoldedSlug is how Slug used to spell a name before accent folding ("Küche" -> "k_che",
+// "Salon d'été" -> "salon_d_t"), so Pick still finds TVs and speakers saved earlier.
+func unfoldedSlug(text string) string {
+	s := slugRaw(text)
+	if len(s) > 24 {
+		s = strings.Trim(s[:24], "_")
+	}
+	return s
+}
 
-func (e LookupError) Error() string { return string(e) }
+// SlugInfo is Slug with no fallback, plus whether letters were folded, non-ASCII characters
+// were dropped, or the result was cut to 24 characters.
+func SlugInfo(text string) (name string, folded, dropped, truncated bool) {
+	plain, folded, dropped := FoldName(text)
+	full := slugRaw(plain)
+	if len(full) > 24 {
+		return strings.Trim(full[:24], "_"), folded, dropped, true
+	}
+	return full, folded, dropped, false
+}
 
-// Pick finds want among names by exact name, then by unique prefix.
+// LookupError is tvcommon's LookupError: a name that isn't there. With What, it's "no <What>
+// called <Name> (<Why>)"; without, Text says it all.
+type LookupError struct {
+	What string // TV or speaker
+	Name string // the word given, quoted as Python's repr quotes it
+	Why  string // "known: ..." or "several match: ..."
+	Text string
+}
+
+func (e LookupError) Error() string {
+	if e.What == "" {
+		return e.Text
+	}
+	return fmt.Sprintf("no %s called %s (%s)", e.What, e.Name, e.Why)
+}
+
+// ForLog is what the log's line says: the name given as one whole quoted string, which the
+// log's redaction takes whole, and never those there are. (Cutting Error at " (" would cut a
+// name with one in it, and leave the rest of the name unquoted, so in the clear.)
+func (e LookupError) ForLog() string {
+	if e.What == "" {
+		return e.Text
+	}
+	return "no " + e.What + " called " + e.Name
+}
+
+// Pick finds want among names by exact name, then by unique prefix (trying the old
+// unfolded slug too, so a TV saved earlier as k_che still answers to "Küche").
 func Pick(want string, names []string, what string) (string, error) {
 	for _, n := range names {
 		if n == want {
@@ -175,6 +223,15 @@ func Pick(want string, names []string, what string) (string, error) {
 			}
 		}
 	}
+	if len(starts) == 0 {
+		if old := unfoldedSlug(want); old != "" && old != w {
+			for _, n := range names {
+				if strings.HasPrefix(n, old) {
+					starts = append(starts, n)
+				}
+			}
+		}
+	}
 	if len(starts) == 1 {
 		return starts[0], nil
 	}
@@ -186,7 +243,7 @@ func Pick(want string, names []string, what string) (string, error) {
 		}
 		why = "known: " + known
 	}
-	return "", LookupError(fmt.Sprintf("no %s called %s (%s)", what, py.Repr(want), why))
+	return "", LookupError{What: what, Name: py.Repr(want), Why: why}
 }
 
 // TVNamed is the TV word names, exactly or by a unique prefix (beam bedroom vol 20, beam
@@ -296,7 +353,7 @@ func speakerAddress(want string) (kind, host string, isAddr bool, err error) {
 		if isHostname(h) && !strings.Contains(h, "..") {
 			return kind, h, true, nil
 		}
-		return "", "", false, LookupError("not a host name or IP address: " + py.Repr(h))
+		return "", "", false, LookupError{Text: "not a host name or IP address: " + py.Repr(h)}
 	}
 	if looksLikeAddress(want) {
 		return "", want, true, nil
