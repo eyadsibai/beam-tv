@@ -9,10 +9,13 @@ package lastact
 
 import (
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 
@@ -112,6 +115,52 @@ func TestLastAct_ASIGTERMOrSIGHUPEndsItWithItsLine(t *testing.T) {
 				t.Errorf("beam pipe, stopped: exit %d, %q", r.Code, r.Err)
 			}
 			h.wantLog(fmt.Sprintf("%s ERROR pipe: exit %d in T: stopped by a signal", part(), 128+int(sig)))
+		})
+	}
+}
+
+// newSilentTV is a home whose TV, living, takes beam's connections and never answers: a command
+// for it waits until it's stopped. accepted counts the connections.
+func newSilentTV(t *testing.T) (*home, *atomic.Int32) {
+	t.Helper()
+	t.Parallel()
+	h := &home{Home: contract.New(t).With("TZ=UTC"), t: t}
+	host := contract.Loopback(t, lg.Ports...)
+	accepted := &atomic.Int32{}
+	for _, port := range lg.Ports[:2] { // ws and wss
+		l, err := net.Listen("tcp", net.JoinHostPort(host, strconv.Itoa(port)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { l.Close() })
+		go func() {
+			for {
+				c, err := l.Accept()
+				if err != nil {
+					return
+				}
+				accepted.Add(1)
+				t.Cleanup(func() { c.Close() })
+			}
+		}()
+	}
+	h.Config("BEAM_TV=living", `BEAM_TV_living="lg `+host+`"`)
+	return h, accepted
+}
+
+// A TV command that doesn't catch a SIGTERM or a SIGHUP itself still ends by it with its line,
+// as the bash beam's supervise wrote it: beam play, waiting for a TV that never answers.
+func TestLastAct_AShortCommandStoppedWhileItWaits(t *testing.T) {
+	for _, sig := range []syscall.Signal{syscall.SIGTERM, syscall.SIGHUP} {
+		t.Run(sig.String(), func(t *testing.T) {
+			h, accepted := newSilentTV(t)
+			p := h.Start("play")
+			h.Until("beam to connect to the TV", func() bool { return accepted.Load() > 0 })
+			p.Signal(sig)
+			if r := p.Wait(); r.Code != -int(sig) {
+				t.Errorf("beam play, stopped: exit %d, %q", r.Code, r.Err)
+			}
+			h.wantLog(fmt.Sprintf("%s ERROR play: exit %d in T: stopped by a signal", part(), 128+int(sig)))
 		})
 	}
 }

@@ -716,9 +716,52 @@ func (c *command) dispatch(ctx context.Context, o op, rest []string, tv *config.
 		}
 	}
 	if !stoppable[c.kind] {
-		return c.do(ctx, o, rest, tv)
+		return c.signalled(ctx, func(ctx context.Context) int { return c.do(ctx, o, rest, tv) })
 	}
 	return c.stoppably(ctx, func(ctx context.Context) int { return c.do(ctx, o, rest, tv) })
+}
+
+// giveUpAfter is how long a TV command has to end once a SIGTERM or a SIGHUP has ended its
+// context (signalled): beam then ends by the signal all the same. An LG TV's connection, which
+// isn't given the context, ends so; Android TV's Info key (held 700 ms) has time to let go.
+var giveUpAfter = 2 * time.Second
+
+// signalled runs do, a TV command, so that a SIGTERM or a SIGHUP that it doesn't catch itself
+// still leaves its line in the log, as the bash beam's last act (tvcommon.py's supervise)
+// wrote it: exit 143 or 129, "stopped by a signal", and beam then ends by the signal. The
+// signal ends do's context; a command that hasn't ended within giveUpAfter is left as it is.
+// The signals stay caught until do ends, so one a command holds back and sends again (Android
+// TV's Info key, held down) ends it the same way. A command that catches them itself (pipe,
+// remote, pair, ...) does as it says: untilSignal's first signal gives them back.
+func (c *command) signalled(ctx context.Context, do func(context.Context) int) int {
+	ctx, catching := untilSignalThen(ctx, func(func()) {}, syscall.SIGTERM, syscall.SIGHUP)
+	defer catching.stop()
+	done := make(chan int, 1)
+	go func() { done <- do(ctx) }()
+	var code int
+	select {
+	case code = <-done:
+	case <-ctx.Done():
+		if !byASignal(ctx) { // whoever made ctx ended it: as without signalled
+			code = <-done
+			break
+		}
+		select {
+		case code = <-done:
+		case <-time.After(giveUpAfter):
+		}
+	}
+	catching.last()
+	if byASignal(ctx) {
+		return c.stopped(ctx)
+	}
+	return code
+}
+
+// byASignal says whether ctx ended by a signal untilSignal caught.
+func byASignal(ctx context.Context) bool {
+	var g gotSignal
+	return errors.As(context.Cause(ctx), &g)
 }
 
 // stoppably runs do until it ends, or a signal ends it and then beam. Whoever read beam's
