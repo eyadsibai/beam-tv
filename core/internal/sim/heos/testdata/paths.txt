@@ -1,0 +1,78 @@
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+{"host": "HOST", "players": [{"name": "Den", "pid": -1234, "model": "HEOS 1", "ip": "HOST"}, {"name": "Kitchen", "pid": 77, "model": "HEOS 3", "ip": "192.0.2.77"}], "volume": {"-1234": 30, "77": 10}, "muted": {"-1234": false, "77": false}, "play": "play", "mode": "ok", "refuse": null, "string_pids": false, "calls": []}
+> GET 1256 /_sim/state?x=1 
+404 Not Found
+Content-Type: application/json
+{"error": "not found"}
+> GET 1256 /_sim/state/ 
+404 Not Found
+Content-Type: application/json
+{"error": "not found"}
+> GET 1256 //_sim/state 
+200 OK
+Content-Type: application/json
+{"host": "HOST", "players": [{"name": "Den", "pid": -1234, "model": "HEOS 1", "ip": "HOST"}, {"name": "Kitchen", "pid": 77, "model": "HEOS 3", "ip": "192.0.2.77"}], "volume": {"-1234": 30, "77": 10}, "muted": {"-1234": false, "77": false}, "play": "play", "mode": "ok", "refuse": null, "string_pids": false, "calls": []}
+> GET 1256 ///_sim/state 
+200 OK
+Content-Type: application/json
+(the reply at line 16)
+> GET 1256 /_sim/set 
+404 Not Found
+Content-Type: application/json
+{"error": "not found"}
+> GET 1256 / 
+404 Not Found
+Content-Type: application/json
+{"error": "not found"}
+> GET 1256 /_sim/ 
+404 Not Found
+Content-Type: application/json
+{"error": "not found"}
+> GET 1256 /_SIM/STATE 
+404 Not Found
+Content-Type: application/json
+{"error": "not found"}
+> GET 1256 /_sim/st%61te 
+404 Not Found
+Content-Type: application/json
+{"error": "not found"}
+> POST 1256 /_sim/state {"mode": "chatty"}
+404 Not Found
+Content-Type: application/json
+{"error": "not found"}
+> POST 1256 / 
+404 Not Found
+Content-Type: application/json
+{"error": "not found"}
+> POST 1256 /_sim/set/ {"mode": "chatty"}
+404 Not Found
+Content-Type: application/json
+{"error": "not found"}
+> POST 1256 //_sim/set {"mode": "terse"}
+200 OK
+Content-Type: application/json
+{"host": "HOST", "players": [{"name": "Den", "pid": -1234, "model": "HEOS 1", "ip": "HOST"}, {"name": "Kitchen", "pid": 77, "model": "HEOS 3", "ip": "192.0.2.77"}], "volume": {"-1234": 30, "77": 10}, "muted": {"-1234": false, "77": false}, "play": "play", "mode": "terse", "refuse": null, "string_pids": false, "calls": []}
+> POST 1256 /_sim/set?x=1 {"mode": "chatty"}
+404 Not Found
+Content-Type: application/json
+{"error": "not found"}
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+now mode: "terse"
+> again 1256 /_sim/state
+200 OK, all of it true
+200 OK, all of it true
+> 1256 "GET /_sim/state HTTP/1.1\r\nHost: s\r\nConnection: close\r\n\r\n"
+200
+> 1256 "GET /_sim/state HTTP/1.0\r\n\r\n"
+200
+> 1256 "POST /_sim/set HTTP/1.1\r\nHost: s\r\nContent-Length: 16\r\nConnection: close\r\n\r\n{\"play\": \"stop\"}"
+200
+> 1256 "GET /_sim/sta"
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+now play: "stop"
