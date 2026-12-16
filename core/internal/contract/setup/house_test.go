@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/eyadsibai/beam-tv/core/internal/contract"
+	"github.com/eyadsibai/beam-tv/core/internal/sim/lg"
 )
 
 func TestSetup_OneTV(t *testing.T) {
@@ -54,7 +55,7 @@ func TestSetup_ATVThatRefusesIsForgotten(t *testing.T) {
 func TestSetup_ATVSetUpBeforeThatRefusesIsKept(t *testing.T) {
 	// Its line, its key and the TVs' order, as they were: it worked until today, say
 	h := newHome(t)
-	before := "BEAM_TV=box\nBEAM_TV_den='lg " + lgIP + " mac=02:00:00:00:00:09 speaker=arc'\nBEAM_TV_box='dlna 192.0.2.40'\n" +
+	before := "BEAM_TV=box\nBEAM_TV_den='lg " + lgIP + " mac=" + lg.DefaultMAC + " speaker=arc'\nBEAM_TV_box='dlna 192.0.2.40'\n" +
 		"BEAM_SONOS_arc=192.0.2.50\n"
 	h.write(before)
 	must(t, os.MkdirAll(h.Path(keys), 0o700))

@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/eyadsibai/beam-tv/core/internal/contract"
+	"github.com/eyadsibai/beam-tv/core/internal/sim/atvremote"
 	"github.com/eyadsibai/beam-tv/core/internal/sim/samsung"
 )
 
@@ -142,7 +143,7 @@ var atvEnds = []struct {
 
 func TestAndroidTV_OneSetUpBeforeIsKeptHoweverItEnds(t *testing.T) {
 	h := newHome(t)
-	old := "BEAM_TV=box\nBEAM_TV_attic=\"androidtv " + atvIP + " mac=02:00:00:00:00:09 speaker=den\"\nBEAM_TV_box=\"dlna 192.0.2.40\"\n"
+	old := "BEAM_TV=box\nBEAM_TV_attic=\"androidtv " + atvIP + " mac=" + atvremote.DefaultMAC + " speaker=den\"\nBEAM_TV_box=\"dlna 192.0.2.40\"\n"
 	for _, e := range atvEnds {
 		h.write(old)
 		a := e.answer
@@ -338,7 +339,7 @@ func TestSamsungTV_OneThatRefuses(t *testing.T) {
 func TestSamsungTV_OneSetUpBeforeThatRefuses(t *testing.T) {
 	// Its key is gone, or empty: its line, the TVs' order and the current one stay as they were
 	h := newHome(t)
-	old := "# mine\nBEAM_TV=box\nBEAM_TV_samsung='samsung " + samsungIP + " mac=02:00:00:00:00:09 speaker=den'   # the den's\n" +
+	old := "# mine\nBEAM_TV=box\nBEAM_TV_samsung='samsung " + samsungIP + " mac=" + samsung.DefaultMAC + " speaker=den'   # the den's\n" +
 		"BEAM_TV_box='dlna 192.0.2.40'\n"
 	must(t, os.MkdirAll(h.Path(keys), 0o700))
 	for _, saved := range []*string{nil, new(string)} {
