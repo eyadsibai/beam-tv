@@ -30,12 +30,35 @@ func TestAPlainOneIsReadAsBashReadsIt(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			h := newSameHome(t)
 			settle(t, h, text, nil)
-			for _, args := range [][]string{{"tvs"}, {"tvs", "--json"}, {"speakers", "--json"}} {
+			for _, args := range [][]string{{"tvs"}, {"tvs", "--json"}} {
 				got := run(t, h, args...)
 				g.check(t, name+": "+strings.Join(args, " "), got)
 				if contract.InGo() && (got.Code != 0 || got.Err != "") {
 					t.Errorf("%s: %s: exit %d: %q", name, args, got.Code, got.Err)
 				}
+			}
+		})
+	}
+}
+
+// A value is what's written, as bash reads it: in single quotes, $, $() and backticks are
+// its own, and a # after a space starts a comment, one inside a word doesn't. What Beam runs
+// (here a TV's dlna, for beam vol) has it so.
+func TestAValueAsWritten(t *testing.T) {
+	for _, c := range []struct{ line, want string }{
+		{"BEAM_VIDEO_DIRS='$NOWHERE $(x) `y`'", "$NOWHERE $(x) `y`"},
+		{"BEAM_VIDEO_DIRS=a#b # c", "a#b"},
+		{`BEAM_VIDEO_DIRS="/films"  # one`, "/films"},
+		{`BEAM_VIDEO_DIRS='it'"'"'s'`, "it's"},
+	} {
+		t.Run(c.line, func(t *testing.T) {
+			h := newSameHome(t)
+			seen := h.Path("seen")
+			h.Stub("dlna", `printf '%s\n' "$BEAM_VIDEO_DIRS" >'`+seen+`'; echo 20`)
+			settle(t, h, "BEAM_TV=box\nBEAM_TV_box='dlna 127.0.0.9'\n"+c.line+"\n", nil)
+			h.Beam("vol").Want(0, "20\n", "")
+			if got := read(t, h, "seen"); got != c.want+"\n" {
+				t.Errorf("dlna had %q, want %q", got, c.want)
 			}
 		})
 	}

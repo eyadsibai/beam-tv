@@ -92,8 +92,8 @@ func (b *beam) untilStopped(ctx context.Context, do func(context.Context) error)
 	return err
 }
 
-// librarySettings readies the settings before anything else is read: a proxy, a certificate's
-// file or the cache's place set there counts, as when the bash beam ran the config.
+// librarySettings readies the settings before anything else is read: a proxy or a certificate's
+// file set there counts, as when the bash beam ran the config.
 func (b *beam) librarySettings() error {
 	if err := b.readSettings(); err != nil {
 		return err

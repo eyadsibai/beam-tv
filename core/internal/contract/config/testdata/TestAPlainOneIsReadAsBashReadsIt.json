@@ -1,10 +1,4 @@
 {
-  "a comment after a value: speakers --json": {
-    "Code": 0,
-    "Out": "[]\n",
-    "Err": "",
-    "Config": "BEAM_TV_a=\"lg 127.0.0.20\"  # one\nBEAM_VIDEO_DIRS=a#b # c\n"
-  },
   "a comment after a value: tvs": {
     "Code": 0,
     "Out": "* a              lg         127.0.0.20\n",
@@ -16,12 +10,6 @@
     "Out": "[{\"name\": \"a\", \"kind\": \"lg\", \"host\": \"127.0.0.20\", \"current\": true}]\n",
     "Err": "",
     "Config": "BEAM_TV_a=\"lg 127.0.0.20\"  # one\nBEAM_VIDEO_DIRS=a#b # c\n"
-  },
-  "a shell's words in a comment: speakers --json": {
-    "Code": 0,
-    "Out": "[]\n",
-    "Err": "",
-    "Config": "# X=$(pass show tv) `x` \"\nBEAM_TV_a='lg 127.0.0.20'\n"
   },
   "a shell's words in a comment: tvs": {
     "Code": 0,
@@ -35,12 +23,6 @@
     "Err": "",
     "Config": "# X=$(pass show tv) `x` \"\nBEAM_TV_a='lg 127.0.0.20'\n"
   },
-  "a variable in single quotes: speakers --json": {
-    "Code": 0,
-    "Out": "[]\n",
-    "Err": "",
-    "Config": "BEAM_VIDEO_DIRS='$NOWHERE $(x) `y`'\nBEAM_TV_a='lg 127.0.0.20'\n"
-  },
   "a variable in single quotes: tvs": {
     "Code": 0,
     "Out": "* a              lg         127.0.0.20\n",
@@ -52,12 +34,6 @@
     "Out": "[{\"name\": \"a\", \"kind\": \"lg\", \"host\": \"127.0.0.20\", \"current\": true}]\n",
     "Err": "",
     "Config": "BEAM_VIDEO_DIRS='$NOWHERE $(x) `y`'\nBEAM_TV_a='lg 127.0.0.20'\n"
-  },
-  "export and tabs: speakers --json": {
-    "Code": 0,
-    "Out": "[]\n",
-    "Err": "",
-    "Config": "\texport\tBEAM_TV_a=\"lg 127.0.0.20\"\t# a note with a '\n  BEAM_TV=a  \n"
   },
   "export and tabs: tvs": {
     "Code": 0,
@@ -71,12 +47,6 @@
     "Err": "",
     "Config": "\texport\tBEAM_TV_a=\"lg 127.0.0.20\"\t# a note with a '\n  BEAM_TV=a  \n"
   },
-  "no newline at the end: speakers --json": {
-    "Code": 0,
-    "Out": "[]\n",
-    "Err": "",
-    "Config": "BEAM_TV_a=\"lg 127.0.0.20\"\nBEAM_TV=a"
-  },
   "no newline at the end: tvs": {
     "Code": 0,
     "Out": "* a              lg         127.0.0.20\n",
@@ -88,12 +58,6 @@
     "Out": "[{\"name\": \"a\", \"kind\": \"lg\", \"host\": \"127.0.0.20\", \"current\": true}]\n",
     "Err": "",
     "Config": "BEAM_TV_a=\"lg 127.0.0.20\"\nBEAM_TV=a"
-  },
-  "quotes side by side: speakers --json": {
-    "Code": 0,
-    "Out": "[]\n",
-    "Err": "",
-    "Config": "BEAM_TV_a='lg '\"127.0.0.20\"\nBEAM_TV_b='lg 127.0.0.21 name=it'\"'\"'s'\n"
   },
   "quotes side by side: tvs": {
     "Code": 0,

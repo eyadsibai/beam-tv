@@ -44,16 +44,28 @@ func Plain() error {
 		if err != nil || text == "" {
 			continue // (one that can't be read is Readable's to say)
 		}
-		// \r\n and \r end a line, as where the settings are read (ParseSettings)
-		text = strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n")
-		for i, l := range strings.Split(text, "\n") {
-			why := plainWhy(l, values)
-			if why != "" {
-				return NotPlain{path, i + 1, why}
-			}
+		if i, why := firstNotPlain(text, values); why != "" {
+			return NotPlain{path, i + 1, why}
 		}
 	}
 	return nil
+}
+
+// firstNotPlain is the first line of a settings file's text that isn't a plain value (counted
+// from 0), and why; "" when there's none. The values of those before it are put in values.
+func firstNotPlain(text string, values map[string]string) (int, string) {
+	for i, l := range linesAsRead(text) {
+		if why := plainWhy(l, values); why != "" {
+			return i, why
+		}
+	}
+	return -1, ""
+}
+
+// linesAsRead are a settings file's lines: \r\n and \r end one too, as where the settings are
+// read (ParseSettings).
+func linesAsRead(text string) []string {
+	return strings.Split(strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n"), "\n")
 }
 
 // plainWhy is why the line l isn't a plain setting, "" when it is one (or blank, or a

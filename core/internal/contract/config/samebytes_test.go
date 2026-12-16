@@ -7,6 +7,7 @@ package config
 // testdata/<test>.json is what the bash beam did (golden_test.go); both beams are held to it.
 
 import (
+	"maps"
 	"strings"
 	"testing"
 
@@ -40,6 +41,24 @@ var configs = map[string]string{
 		"BEAM_SPEAKER_s=\"YAMAHA 127.0.0.41 zone=zone2\"\n",
 }
 
+// crlfConfigs are plain ones with Windows' line ends, which Beam reads as plain too: a change
+// that changes nothing leaves them as they are.
+var crlfConfigs = map[string]string{
+	"CRLF": "BEAM_TV_a=\"lg 127.0.0.20\" # x\r\nBEAM_TV_b=lg\r\nBEAM_TV=b\r\nBEAM_SONOS_s=127.0.0.40\r\n" +
+		"BEAM_SPEAKER_den=\"heos 127.0.0.41\"\r\n",
+	// (a blank line is a \r alone, which stops bash: "$'\r': command not found")
+	"CRLF, the usual": strings.ReplaceAll(strings.Replace(usual, "\n\n", "\n", 1), "\n", "\r\n"),
+}
+
+// changeConfigs are the configs a change is held on: configs, plainConfigs and crlfConfigs.
+func changeConfigs() map[string]string {
+	all := map[string]string{}
+	for _, m := range []map[string]string{configs, plainConfigs, crlfConfigs} {
+		maps.Copy(all, m)
+	}
+	return all
+}
+
 func newSameHome(t *testing.T) *contract.Home {
 	t.Helper()
 	t.Parallel()
@@ -67,13 +86,13 @@ func TestTheLists(t *testing.T) {
 func TestTheFilesAChangeLeaves(t *testing.T) {
 	g := loadGolden(t)
 	learned := "BEAM_TV_z=\"lg 127.0.0.50 mac=aa:bb:cc:dd:ee:ff\"\n# BEAM_TV=z"
-	for name, text := range configs {
+	for name, text := range changeConfigs() {
 		for _, l := range []*string{nil, &learned} {
 			with := map[bool]string{false: "", true: ", learned"}[l != nil]
 			t.Run(name+with, func(t *testing.T) {
 				h := newSameHome(t)
 				for _, args := range [][]string{{"use", "a"}, {"use", "living"}, {"-t", "a", "link", "s"}, {"link", "den"},
-					{"link", "none"}, {"forget", "a"}, {"forget", "living"}, {"logs", "--debug-on"}} {
+					{"link", "none"}, {"use", "b"}, {"forget", "a"}, {"forget", "living"}, {"logs", "--debug-on"}} {
 					settle(t, h, text, l)
 					g.check(t, name+with+": "+strings.Join(args, " "), run(t, h, args...))
 				}

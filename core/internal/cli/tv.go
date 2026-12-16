@@ -210,6 +210,10 @@ func halfOp(kind string, args []string) (op, []string) {
 
 func (b *beam) tvHalf(ctx context.Context, args []string) int {
 	b.wantTV = os.Getenv("BEAM_TV")
+	var notPlain config.NotPlain
+	if err := config.Plain(); errors.As(err, &notPlain) { // never run as shell: said, as by beam
+		return b.failed(err)
+	}
 	s, err := config.Settings()
 	if err != nil {
 		voiceOf("lg").say(b.stderr, err)

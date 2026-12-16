@@ -312,3 +312,49 @@ func TestTheScreen(t *testing.T) {
 		t.Errorf("ran %q", got)
 	}
 }
+
+// The proxies, which curl and Python read in small letters (http_proxy, https_proxy, ftp_proxy,
+// all_proxy, no_proxy, in any case), are settings too: what Beam runs has them as written.
+func TestTheProxiesInSmallLetters(t *testing.T) {
+	h := newSameHome(t)
+	seen := h.Path("seen")
+	h.Stub("dlna", `printf '%s|%s|%s|%s|%s|%s\n' "$http_proxy" "$https_proxy" "$ftp_proxy" "$all_proxy" "$no_proxy" "$Https_Proxy" >'`+seen+`'; echo 20`)
+	settle(t, h, "BEAM_TV=box\nBEAM_TV_box='dlna 127.0.0.9'\nhttp_proxy=http://127.0.0.1:3128\n"+
+		"export https_proxy='http://127.0.0.1:3129'\nftp_proxy=http://127.0.0.1:3130\nall_proxy=socks5://127.0.0.1:1080\n"+
+		"no_proxy=localhost,.lan\nHttps_Proxy=http://127.0.0.1:3131\n", nil)
+	h.Beam("vol").Want(0, "20\n", "")
+	if got := read(t, h, "seen"); got != "http://127.0.0.1:3128|http://127.0.0.1:3129|http://127.0.0.1:3130|"+
+		"socks5://127.0.0.1:1080|localhost,.lan|http://127.0.0.1:3131\n" {
+		t.Errorf("dlna had %q", got)
+	}
+}
+
+// beam-core tv, which the bash beam runs for a TV's command once it has read the config as
+// shell (BEAM_NO_CORE=1 too), stops at settings that aren't plain values as every command does
+func TestTheTVsHalf(t *testing.T) {
+	h := newSameHome(t)
+	settle(t, h, "A=desk\nBEAM_TV=$A\nBEAM_TV_desk='lg 127.0.0.9'\n", nil)
+	said := regexp.QuoteMeta(h.Path(configFile)) + `:2: settings are plain values, which Beam doesn't run as shell: write it as BEAM_TV=desk\n`
+	p := h.Script(`BEAM_TV=desk exec '` + h.Path("install/bin/beam-core") + `' tv on`)
+	p.Wait().WantMatch(2, "", `beam: (?:[^\n]*/)?`+said)
+	h.With("BEAM_NO_CORE=1").Beam("on").WantMatch(2, "", `(?:[^\n]*\n)*beam: (?:[^\n]*/)?`+said)
+}
+
+// What a refusal says of the line (its value, written out) is for the terminal: the log's line
+// says which line, never what's in it.
+func TestARefusalsLineInTheLogHasNoValue(t *testing.T) {
+	goOnly(t)
+	h := newSameHome(t)
+	const secret = "s3cretT0ken"
+	settle(t, h, "BEAM_TV_a='lg 127.0.0.20'\nA="+secret+"\nB=\"$A\"\n", nil)
+	for _, args := range [][]string{{"tvs"}, {"on"}, {"use", "a"}, {"library", "list"}, {"logs", "--debug-on"}} {
+		r := h.Beam(args...)
+		if r.Code != 2 || !strings.Contains(r.Err, "write it as B="+secret) {
+			t.Errorf("beam %s: exit %d, %q", strings.Join(args, " "), r.Code, r.Err)
+		}
+	}
+	log := read(t, h, "state/beam/beam.log")
+	if strings.Contains(log, secret) || !strings.Contains(log, "line 3 of the settings isn't a plain value") {
+		t.Errorf("the log is %q", log)
+	}
+}

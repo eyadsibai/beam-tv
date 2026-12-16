@@ -87,7 +87,8 @@ func TestAChangeBesideShellCode(t *testing.T) {
 		{"plain lines, its variable set again", "R=1\nA=$R\nR=3\n", "2", "", "line 2 sets this in a way only a shell reads"},
 		{"plain lines, set again but not its own", "R=1\nB=$R\nR=3\nA=1\n", "2", "R=1\nB=$R\nR=3\nA=2\n", ""},
 		{"used in a comment", "A=1\n# $A\n", "", "# $A\n", ""},
-		{"and an empty line, which stops bash", "A=1\r\n\r\n", "2", "", "line 2 stops bash"},
+		// plain with Windows' line ends, as Beam reads them: bash, which an empty one stops, isn't asked
+		{"and an empty line", "A=1\r\n\r\n", "2", "A=2\n\n", ""},
 		{"and shell code", "A=1\r\ntrue || x\r\n", "2", "", "line 2 is shell code, with line ends that aren't Unix's"},
 		{"a line that stops bash", "A=1\nfalse\nB=$(x)\n", "2", "", "bash can't read it as it is"},
 		{"an unset variable", "A=1\nB=$NOWHERE; C=1\n", "2", "", "line 2 stops bash"},

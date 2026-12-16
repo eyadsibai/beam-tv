@@ -419,9 +419,10 @@ func followsTV(lines []line, key string) bool {
 	return follows
 }
 
-// plain says whether every line of the file as it was is a plain one.
+// plain says whether every line of the file as it was is a plain one, its lines as Plain reads
+// them (a CRLF file's too): bash, then, has nothing to say of it.
 func (f *changed) plain() bool {
-	return !slices.ContainsFunc(strings.Split(f.old, "\n"), func(l string) bool {
+	return !slices.ContainsFunc(linesAsRead(f.old), func(l string) bool {
 		_, _, ok := plainLine(l)
 		return !ok
 	})
