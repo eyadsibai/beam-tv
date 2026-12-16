@@ -34,18 +34,21 @@ func (slowTerminal) Remote(ctx context.Context, tty *os.File, out io.Writer) err
 }
 
 // beam remote puts the terminal back before it ends: one left in raw mode echoes nothing, and
-// takes no Ctrl-C. An HDMI-CEC TV's commands run stoppably (cli.go), and the remote's catching
-// holds in there too: the first signal ends stoppably's, not every one.
+// takes no Ctrl-C. A TV's commands run signalled, an HDMI-CEC TV's stoppably (cli.go), and the
+// remote's catching holds in there too: the first signal ends theirs, not every one.
 func TestASecondSignalWaitsForTheRemotesTerminal(t *testing.T) {
-	for _, how := range []string{"alone", "stoppably"} {
+	for _, how := range []string{"alone", "signalled", "stoppably"} {
 		t.Run(how, func(t *testing.T) {
 			if os.Getenv("BEAM_TEST_SIGNAL_CHILD") == "1" {
 				c := &command{beam: &beam{stdout: os.Stdout, stderr: os.Stderr}, kind: "lg", drv: slowTerminal{}}
 				var code int
-				if how == "stoppably" {
+				switch how {
+				case "signalled":
+					code = c.signalled(context.Background(), c.remote)
+				case "stoppably":
 					c.kind = "cec"
 					code = c.stoppably(context.Background(), c.remote)
-				} else {
+				default:
 					code = c.remote(context.Background())
 				}
 				fmt.Printf("code %d, to end by %v\n", code, c.endBy)
@@ -145,4 +148,34 @@ func TestASecondSignalWaitsForLibrarysTerminal(t *testing.T) {
 	if err := <-exited(); err != nil {
 		t.Errorf("exit: %v", err)
 	}
+}
+
+// A TV command runs signalled, which leaves a signal to a command that catches it itself.
+// One with nothing to clean up (untilSignal) still ends at a second Ctrl-C, outright, should
+// the first not have stopped it: signalled's own catching mustn't keep that one.
+func TestASecondCtrlCStillEndsATVCommandOutright(t *testing.T) {
+	if os.Getenv("BEAM_TEST_SIGNAL_CHILD") == "1" {
+		c := &command{beam: &beam{stdout: os.Stdout, stderr: os.Stderr}, kind: "lg", drv: fakeDriver{}}
+		c.signalled(context.Background(), func(ctx context.Context) int {
+			ctx, catching := untilSignal(ctx, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+			defer catching.stop()
+			fmt.Println("ready")
+			<-ctx.Done()
+			fmt.Println("cancelled")
+			time.Sleep(time.Minute) // a step that doesn't stop
+			return 0
+		})
+		os.Exit(0)
+	}
+	next, send, exited := signalChild(t)
+	next("ready")
+	send(syscall.SIGINT)
+	next("cancelled")
+	select {
+	case err := <-exited():
+		t.Fatalf("the first SIGINT ended it: %v", err)
+	case <-time.After(300 * time.Millisecond):
+	}
+	send(syscall.SIGINT)
+	endedBy(t, exited(), syscall.SIGINT)
 }
