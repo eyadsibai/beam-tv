@@ -173,3 +173,27 @@ func or(s, def string) string {
 	}
 	return s
 }
+
+// Identity is the MAC address in the certificate of the TV at the address set up, read at its
+// pairing port without pairing, as pairing saves it (device.Identifier). A computer that has
+// no certificate of its own yet has never paired a TV, and doesn't make one for this.
+func (d *Driver) Identity(ctx context.Context) string {
+	tighten()
+	if d.host == "" {
+		return ""
+	}
+	_, pairPort, err := d.ports(d.host)
+	if err != nil {
+		return ""
+	}
+	c, err := d.client()
+	if err != nil {
+		return ""
+	}
+	c.StepTimeout = stepTimeout
+	_, mac, err := c.PeerIdentity(ctx, net.JoinHostPort(d.host, strconv.Itoa(pairPort)))
+	if err != nil {
+		return ""
+	}
+	return mac
+}
