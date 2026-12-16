@@ -115,10 +115,12 @@ func (e *tunnelRefused) Error() string {
 	return "the proxy answered " + strconv.Itoa(e.status) + " to CONNECT " + e.to.String()
 }
 
-// why is what the user is told: some proxies connect to a name only, or to port 443 only.
+// why is what the user is told: some proxies connect to names only, or to port 443 only. For a
+// name this computer's DNS answers, the proxy gets the address whatever the settings say, so the
+// way past such a proxy is around it, where the relay checks each connection itself.
 func (e *tunnelRefused) why(host string) *Error {
 	return &Error{"the proxy wouldn't connect to " + e.to.String() + " for " + host + " (it answered " + strconv.Itoa(e.status) + "). " +
 		"Beam gives the proxy the address it checked, not the name, which the proxy would look up again and might find at home. " +
-		"If your proxy only connects to names, set CAST_PROXY_DNS=1 in Beam's config, then run: cast quit",
+		"If " + host + " can be reached without the proxy, add it to NO_PROXY, then run: cast quit",
 		"the proxy wouldn't connect to the address Beam checked"}
 }

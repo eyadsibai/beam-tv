@@ -714,17 +714,40 @@ func TestAHomeServerOverHTTPS(t *testing.T) {
 // Through the user's proxy, a name whose DNS leads home isn't fetched from: the proxy would go
 // there. With CAST_PROXY_DNS=1, where the user says the proxy looks names up itself, one the DNS
 // doesn't answer is the proxy's to find, and an address that a VPN or proxy app made up for
-// every name is its own, as that app is the proxy; and the proxy is given the names. (Without it,
-// the proxy is given the addresses that were checked: guard_rebind_test.go.)
+// every name is its own, as that app is the proxy: the proxy is given those names. A name the
+// DNS answers is given as its address, a CONNECT, as without the setting (guard_rebind_test.go).
 func TestANameThatLeadsHomeThroughAProxy(t *testing.T) {
 	t.Setenv("CAST_PROXY_DNS", "1")
 	d := named(t)
 	var mu sync.Mutex
 	var asked []string
-	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		mu.Lock()
-		asked = append(asked, r.URL.Host)
-		mu.Unlock()
+	var proxy *httptest.Server
+	proxy = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodConnect { // to this server itself
+			mu.Lock()
+			asked = append(asked, "CONNECT "+r.Host)
+			mu.Unlock()
+			out, err := net.Dial("tcp", proxy.Listener.Addr().String())
+			if err != nil {
+				w.WriteHeader(http.StatusBadGateway)
+				return
+			}
+			defer out.Close()
+			w.WriteHeader(http.StatusOK)
+			in, rw, err := http.NewResponseController(w).Hijack()
+			if err != nil {
+				return
+			}
+			defer in.Close()
+			go io.Copy(out, rw)
+			io.Copy(in, out)
+			return
+		}
+		if r.URL.Host != "" { // not through a CONNECT
+			mu.Lock()
+			asked = append(asked, r.URL.Host)
+			mu.Unlock()
+		}
 		if r.URL.Path == "/v.m3u8" {
 			w.Header().Set("Content-Type", hls)
 			io.WriteString(w, "#EXTM3U\nhttp://sneaky.example/1.ts\nhttp://cdn.example/2.ts\nhttp://faked.example/3.ts\nhttp://unknown.example/4.ts\nhttp://both.example/5.ts\nhttp://blocked.example/6.ts\n")
@@ -748,7 +771,7 @@ func TestANameThatLeadsHomeThroughAProxy(t *testing.T) {
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	if want := []string{"media.example", "cdn.example", "faked.example", "unknown.example"}; !slices.Equal(asked, want) {
+	if want := []string{"media.example", "CONNECT 93.184.216.34:80", "faked.example", "unknown.example"}; !slices.Equal(asked, want) {
 		t.Errorf("the proxy was asked for %q, want %q", asked, want)
 	}
 	if why := s.Refused(); why == nil || !strings.Contains(why.Message, "192.168.1.7") {
@@ -853,7 +876,8 @@ func TestANameTheDNSFailsThroughAProxy(t *testing.T) {
 		{context.Canceled, false, true},
 	} {
 		lookupIP = func(context.Context, string) ([]netip.Addr, error) { return nil, c.err }
-		_, home, _, err := leadsHome(context.Background(), "x.example", 80)
+		ans, err := leadsHome(context.Background(), "x.example", 80)
+		home := ans.home.IsValid()
 		if home != c.home || (err != nil) != c.bad {
 			t.Errorf("%v: home %v, err %v", c.err, home, err)
 		}
@@ -873,7 +897,7 @@ func TestANameTheDNSFailsThroughAProxy(t *testing.T) {
 	// It doesn't wait on the DNS for long
 	lookupIP = func(ctx context.Context, _ string) ([]netip.Addr, error) { <-ctx.Done(); return nil, ctx.Err() }
 	start := time.Now()
-	if _, _, _, err := leadsHome(context.Background(), "x.example", 80); err == nil || time.Since(start) > lookupWait+2*time.Second {
+	if _, err := leadsHome(context.Background(), "x.example", 80); err == nil || time.Since(start) > lookupWait+2*time.Second {
 		t.Error(err, time.Since(start))
 	}
 }

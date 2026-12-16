@@ -14,6 +14,7 @@ import (
 	"net/netip"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -122,7 +123,27 @@ func rebound(t *testing.T) *rebinding {
 
 // Plain HTTP: a CONNECT to the address checked too, and the request through it says the name in
 // its Host header. (A plain request to a proxy for the address would have it send the address.)
+// CAST_PROXY_DNS=1 changes nothing for a name this computer's DNS answers: it's for names that
+// only the proxy knows.
 func TestARebindingNameThroughAProxy(t *testing.T) {
+	origin := byName(t)
+	for _, says := range []string{"", "1"} {
+		t.Setenv("CAST_PROXY_DNS", says)
+		d := rebound(t)
+		connected := aProxy(t, d.lookup, origin)
+		s, get, _ := relayServer(t, &Page{URL: "http://page.example/w"}, Media{URL: "http://rebind.example/v.mp4"})
+		got := follow(get, s.relays[0].address("v", "v.mp4"))
+		if want := []string{"by proxy"}; !slices.Equal(got, want) {
+			t.Errorf("CAST_PROXY_DNS=%q: %q, want %q", says, got, want)
+		}
+		if to, want := connected(), []string{"93.184.216.34:80"}; !slices.Equal(to, want) {
+			t.Errorf("CAST_PROXY_DNS=%q: the proxy connected to %q, want %q", says, to, want)
+		}
+	}
+}
+
+// byName is the server the proxy connects to, which answers a request for rebind.example.
+func byName(t *testing.T) *httptest.Server {
 	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Host != "rebind.example" {
 			http.Error(w, "host "+r.Host, http.StatusBadRequest)
@@ -130,45 +151,156 @@ func TestARebindingNameThroughAProxy(t *testing.T) {
 		}
 		io.WriteString(w, "by proxy")
 	}))
-	defer origin.Close()
-	d := rebound(t)
-	connected := aProxy(t, d.lookup, origin)
-	s, get, _ := relayServer(t, &Page{URL: "http://page.example/w"}, Media{URL: "http://rebind.example/v.mp4"})
-	got := follow(get, s.relays[0].address("v", "v.mp4"))
-	if want := []string{"by proxy"}; !slices.Equal(got, want) {
-		t.Errorf("%q, want %q", got, want)
-	}
-	if to, want := connected(), []string{"93.184.216.34:80"}; !slices.Equal(to, want) {
-		t.Errorf("the proxy connected to %q, want %q", to, want)
-	}
+	t.Cleanup(origin.Close)
+	return origin
 }
 
 // HTTPS: a CONNECT to the address checked, and a TLS handshake for the name, whose certificate
-// the server there has to show.
+// the server there has to show: one for another name, or that nobody trusts, gets nothing.
 func TestARebindingNameThroughAProxyOverHTTPS(t *testing.T) {
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Host != "example.com" || r.TLS == nil || r.TLS.ServerName != "example.com" {
+		if r.TLS == nil || r.Host != r.TLS.ServerName {
 			http.Error(w, "host "+r.Host, http.StatusBadRequest)
 			return
 		}
 		io.WriteString(w, "film")
 	}))
 	defer srv.Close()
-	was := relayClient
-	t.Cleanup(func() { relayClient = was })
-	tr := was.Transport.(*http.Transport).Clone()
-	tr.TLSClientConfig = &tls.Config{RootCAs: x509.NewCertPool()} // (httptest's certificate is for example.com)
-	tr.TLSClientConfig.RootCAs.AppendCertsFromPEM(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw}))
-	relayClient = &http.Client{Transport: tr, CheckRedirect: was.CheckRedirect}
-	d := rebound(t)
-	connected := aProxy(t, d.lookup, srv)
-	s, get, _ := relayServer(t, &Page{URL: "http://page.example/w"}, Media{URL: "https://example.com/v.mp4"})
-	got := follow(get, s.relays[0].address("v", "v.mp4"))
-	if want := []string{"film"}; !slices.Equal(got, want) {
-		t.Errorf("%q, want %q", got, want)
+	for _, c := range []struct {
+		name, media string
+		trusted     bool // httptest's certificate, for example.com
+		want        string
+	}{
+		{"its own", "https://example.com/v.mp4", true, "film"},
+		{"another name's", "https://rebind.example/v.mp4", true, "502"},
+		{"nobody's", "https://example.com/v.mp4", false, "502"},
+	} {
+		was := relayClient
+		tr := was.Transport.(*http.Transport).Clone()
+		tr.TLSClientConfig = &tls.Config{RootCAs: x509.NewCertPool()}
+		if c.trusted {
+			tr.TLSClientConfig.RootCAs.AppendCertsFromPEM(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw}))
+		}
+		relayClient = &http.Client{Transport: tr, CheckRedirect: was.CheckRedirect}
+		d := rebound(t)
+		connected := aProxy(t, d.lookup, srv)
+		s, get, _ := relayServer(t, &Page{URL: "http://page.example/w"}, Media{URL: c.media})
+		got := follow(get, s.relays[0].address("v", "v.mp4"))
+		relayClient = was
+		if want := []string{c.want}; !slices.Equal(got, want) {
+			t.Errorf("%s certificate: %q, want %q", c.name, got, want)
+		}
+		if to, want := connected(), []string{"93.184.216.34:443"}; !slices.Equal(to, want) {
+			t.Errorf("%s certificate: the proxy connected to %q, want %q", c.name, to, want)
+		}
 	}
-	if to, want := connected(), []string{"93.184.216.34:443"}; !slices.Equal(to, want) {
-		t.Errorf("the proxy connected to %q, want %q", to, want)
+}
+
+// A SOCKS proxy is given the address checked, as it is; and NO_PROXY, which the relay judges by
+// the name, isn't judged again against the address put in for it (a NO_PROXY that has the
+// address would send it around the proxy, to wherever this computer's own route goes).
+func TestARebindingNameThroughASOCKSProxy(t *testing.T) {
+	origin := byName(t)
+	for _, c := range []struct {
+		kind         string
+		noProxyHasIt bool
+	}{{"socks5", false}, {"socks5", true}, {"http", true}} {
+		d := rebound(t)
+		var connected func() []string
+		if c.kind == "socks5" {
+			connected = aSOCKSProxy(t, origin)
+		} else {
+			connected = aProxy(t, d.lookup, origin)
+		}
+		if c.noProxyHasIt {
+			via := proxyOf
+			proxyOf = func(r *http.Request) (*url.URL, error) {
+				if _, err := netip.ParseAddr(r.URL.Hostname()); err == nil {
+					return nil, nil
+				}
+				return via(r)
+			}
+		}
+		s, get, _ := relayServer(t, &Page{URL: "http://page.example/w"}, Media{URL: "http://rebind.example/v.mp4"})
+		got := follow(get, s.relays[0].address("v", "v.mp4"))
+		if want := []string{"by proxy"}; !slices.Equal(got, want) {
+			t.Errorf("%s, NO_PROXY has the address %v: %q, want %q", c.kind, c.noProxyHasIt, got, want)
+		}
+		if to, want := connected(), []string{"93.184.216.34:80"}; !slices.Equal(to, want) {
+			t.Errorf("%s, NO_PROXY has the address %v: the proxy connected to %q, want %q", c.kind, c.noProxyHasIt, to, want)
+		}
+	}
+}
+
+// aSOCKSProxy is a SOCKS5 proxy, which takes no password: where it was asked to connect, for each
+// connection, as it was given (a name or an address). Each goes to origin.
+func aSOCKSProxy(t *testing.T, origin *httptest.Server) (connected func() []string) {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { l.Close() })
+	var mu sync.Mutex
+	var to []string
+	serve := func(c net.Conn) {
+		defer c.Close()
+		r := bufio.NewReader(c)
+		read := func(n int) []byte {
+			b := make([]byte, n)
+			if _, err := io.ReadFull(r, b); err != nil {
+				return nil
+			}
+			return b
+		}
+		hello := read(2)
+		if hello == nil || hello[0] != 5 || read(int(hello[1])) == nil {
+			return
+		}
+		c.Write([]byte{5, 0})
+		req := read(4)
+		if req == nil || req[1] != 1 {
+			return
+		}
+		var host string
+		switch req[3] {
+		case 1:
+			host = netip.AddrFrom4([4]byte(read(4))).String()
+		case 4:
+			host = netip.AddrFrom16([16]byte(read(16))).String()
+		case 3:
+			host = string(read(int(read(1)[0])))
+		}
+		port := read(2)
+		mu.Lock()
+		to = append(to, net.JoinHostPort(host, strconv.Itoa(int(port[0])<<8|int(port[1]))))
+		mu.Unlock()
+		out, err := net.Dial("tcp", origin.Listener.Addr().String())
+		if err != nil {
+			c.Write([]byte{5, 1, 0, 1, 0, 0, 0, 0, 0, 0})
+			return
+		}
+		defer out.Close()
+		c.Write([]byte{5, 0, 0, 1, 0, 0, 0, 0, 0, 0})
+		go io.Copy(out, r)
+		io.Copy(c, out)
+	}
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			go serve(c)
+		}
+	}()
+	was := proxyOf
+	proxyOf = func(*http.Request) (*url.URL, error) { return url.Parse("socks5://" + l.Addr().String()) }
+	t.Cleanup(func() { proxyOf = was })
+	return func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.Clone(to)
 	}
 }
 
@@ -209,12 +341,16 @@ func TestANameOnlyTheProxyKnows(t *testing.T) {
 			if !byName && (why == nil || name != "home.example" && !strings.Contains(why.Message, "CAST_PROXY_DNS=1")) {
 				t.Errorf("CAST_PROXY_DNS=%q, %s: refused with %v", says, name, why)
 			}
+			if madeUp := "made-up addresses"; !byName && why != nil && strings.Contains(why.Message, madeUp) != (name == "faked.example") {
+				t.Errorf("CAST_PROXY_DNS=%q, %s: refused with %q: %q only for a made-up address", says, name, why.Message, madeUp)
+			}
 		}
 	}
 }
 
 // The CONNECT itself: with the proxy's user and password when it has them; a proxy's no is one the
-// user is told how to get past, and a proxy that says more than yes isn't used.
+// user is told how to get past (the host around the proxy: CAST_PROXY_DNS doesn't give the proxy
+// a name this computer's DNS answers), and a proxy that says more than yes isn't used.
 func TestATunnel(t *testing.T) {
 	to := netip.MustParseAddrPort("93.184.216.34:80")
 	for _, c := range []struct {
@@ -252,7 +388,7 @@ func TestATunnel(t *testing.T) {
 		case c.ok && err != nil, !c.ok && err == nil:
 			t.Errorf("%s: %v", c.name, err)
 		case c.refused != 0 && (!errors.As(err, &refused) || refused.status != c.refused ||
-			!strings.Contains(refused.why("x.example").Message, "CAST_PROXY_DNS=1")):
+			!strings.Contains(refused.why("x.example").Message, "NO_PROXY") || strings.Contains(refused.why("x.example").Message, "CAST_PROXY_DNS")):
 			t.Errorf("%s: %v", c.name, err)
 		}
 		if conn != nil {

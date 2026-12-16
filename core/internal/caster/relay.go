@@ -355,26 +355,26 @@ func (r *relay) fetch(ctx context.Context, method, address string, own bool, byt
 			name, ok := netdial.ASCII(u.Hostname())
 			mine := own && (looksAtHome(u.Hostname()) || r.page.usersOwn() || u.Scheme == "https")
 			if port, _ := strconv.Atoi(portOf(u)); ok && !mine {
-				to, home, at, err := leadsHome(ctx, name, port)
+				ans, err := leadsHome(ctx, name, port)
 				if err != nil {
 					if ctx.Err() != nil {
 						return nil, ctx.Err()
 					}
 					return nil, r.refuse(errProxyDNS(u.Hostname()))
 				}
-				if home {
-					return nil, r.refuse(r.page.whyKept(u, to))
+				if ans.home.IsValid() {
+					return nil, r.refuse(r.page.whyKept(u, ans.home))
 				}
-				if !at.IsValid() && !proxyLooksUp() {
-					return nil, r.refuse(errProxyOnly(u.Hostname()))
+				if !ans.pin.IsValid() && !proxyLooksUp() {
+					return nil, r.refuse(errProxyOnly(u.Hostname(), ans.madeUp))
 				}
-				pin = at
+				pin = ans.pin
 			}
 			if ok && name != u.Hostname() { // sent as it was judged
 				req.URL.Host = strings.Replace(req.URL.Host, u.Hostname(), name, 1)
 				req.Host = req.URL.Host
 			}
-			if pin.IsValid() && !proxyLooksUp() { // to the address judged, by the name (#358)
+			if pin.IsValid() { // to the address judged, by the name (#358)
 				judged = *req.URL
 				req.Host = req.URL.Host
 				req.URL.Host = pin.String()
