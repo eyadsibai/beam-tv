@@ -5,12 +5,16 @@ package samsung
 // Apps and links.
 
 import (
+	"net"
 	"slices"
+	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
 
+	"github.com/eyadsibai/beam-tv/core/internal/contract"
 	"github.com/eyadsibai/beam-tv/core/internal/sim/samsung"
 )
 
@@ -181,12 +185,17 @@ func TestApps_TheTVOff(t *testing.T) {
 // by: the launch says so at once, as it did before beam app woke a TV (#391), not that the
 // MAC is missing.
 func TestApps_ATVThatIsntThere(t *testing.T) {
-	h := newTV(t)
-	h.Config("BEAM_TV=living", `BEAM_TV_living="samsung `+nowhere+`"`)
-	began := time.Now()
-	h.with(noWOL).Beam("app", "netflix").Want(1, "", "samsungtv: couldn't launch Netflix: TV unreachable or feature not supported on this model.\n")
-	if took := time.Since(began); took > 15*time.Second {
-		t.Errorf("it took %v to say so", took)
+	for name, host := range map[string]func(*testing.T) string{"refused": refused, "dropped": dropped} {
+		t.Run(name, func(t *testing.T) {
+			h := newTV(t)
+			at := host(t)
+			h.Config("BEAM_TV=living", `BEAM_TV_living="samsung `+at+`"`)
+			began := time.Now()
+			h.with(noWOL).Beam("app", "netflix").Want(1, "", "samsungtv: couldn't launch Netflix: TV unreachable or feature not supported on this model.\n")
+			if took := time.Since(began); took > 15*time.Second {
+				t.Errorf("it took %v to say so", took)
+			}
+		})
 	}
 }
 
@@ -194,14 +203,59 @@ func TestApps_ATVThatIsntThere(t *testing.T) {
 // still answers nothing, beam gives up long before the minute a TV that answered gets to come
 // on (#391).
 func TestApps_ATVThatIsntThereWithAMAC(t *testing.T) {
-	h := newTV(t)
-	h.tv(nowhere)
-	began := time.Now()
-	h.with(noWOL).Beam("app", "netflix").Want(1, "the TV is off: turning it on\n", "samsungtv: the TV at "+nowhere+
-		" didn't answer, even after Wake-on-LAN; check its address, and that it's on the network\n")
-	if took := time.Since(began); took > 40*time.Second {
-		t.Errorf("it took %v to give up", took)
+	for name, host := range map[string]func(*testing.T) string{"refused": refused, "dropped": dropped} {
+		t.Run(name, func(t *testing.T) {
+			h := newTV(t)
+			at := host(t)
+			h.tv(at)
+			began := time.Now()
+			h.with(noWOL).Beam("app", "netflix").Want(1, "the TV is off: turning it on\n", "samsungtv: the TV at "+at+
+				" didn't answer, even after Wake-on-LAN; check its address, and that it's on the network\n")
+			if took := time.Since(began); took > 30*time.Second {
+				t.Errorf("it took %v to give up", took)
+			}
+		})
 	}
+}
+
+// refused is an address where nothing listens: a connection is refused at once (Linux's
+// loopback; a host that's up without the TV's ports).
+func refused(*testing.T) string { return nowhere }
+
+// dropped is an address where nothing ever answers, as a TV at an old DHCP address that
+// packets now go nowhere for (macOS's 127.0.0.9 isn't on lo0, so it drops them): its ports
+// take connections and never say anything, so each request waits for its timeout.
+func dropped(t *testing.T) string {
+	t.Helper()
+	host := contract.Loopback(t, samsung.Ports[:3]...)
+	for _, port := range samsung.Ports[:3] {
+		l, err := net.Listen("tcp", net.JoinHostPort(host, strconv.Itoa(port)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var mu sync.Mutex
+		var held []net.Conn
+		go func() {
+			for {
+				c, err := l.Accept()
+				if err != nil {
+					return
+				}
+				mu.Lock()
+				held = append(held, c)
+				mu.Unlock()
+			}
+		}()
+		t.Cleanup(func() {
+			l.Close()
+			mu.Lock()
+			defer mu.Unlock()
+			for _, c := range held {
+				c.Close()
+			}
+		})
+	}
+	return host
 }
 
 // After waking, the app is looked for only once the TV's remote (TLS) port, which also serves

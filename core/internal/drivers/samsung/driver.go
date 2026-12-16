@@ -58,6 +58,9 @@ type Driver struct {
 	volume    func(ctx context.Context, host string) (level int, known bool, err error)
 	setVolume func(ctx context.Context, host string, level int) error
 	setMute   func(ctx context.Context, host string, on bool) error
+	// silent: beam app found nothing answering at the TV's address, and had no way to wake it
+	// (PrepareAppLaunch): the launch says it can't reach the TV without asking it again
+	silent bool
 }
 
 // New is the driver for a Samsung TV as set up.
