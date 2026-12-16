@@ -2,7 +2,7 @@
 
 package apps
 
-// A scene's beam apps, beam videos and beam youtube search are beam-core's, whatever the TV
+// Bash-only (goes with the bash beam, #353). A scene's beam apps, beam videos and beam youtube search are beam-core's, whatever the TV
 // or none: with a beam-core older than the one that has them, the scene stops before its first
 // line, says why, and runs nothing (test_beam.py's CoreApiTests has the rest of the numbers).
 
@@ -16,6 +16,11 @@ import (
 
 func TestScene_ABeamCoreWithoutThemStopsTheScene(t *testing.T) {
 	t.Parallel()
+	if contract.InGo() {
+		// Bash-only: the bash beam's own scenes (BEAM_NO_CORE=1) and their core_for gate. In Go a
+		// scene is beam-core's (#335). This goes with the bash beam (#353).
+		t.Skip("the bash beam's scenes alone (BEAM_IMPL=python)")
+	}
 	for _, conf := range []string{`BEAM_TV_den="lg ` + lgOff + `"`, `BEAM_TV_box="dlna ` + boxHost + `"`, ""} {
 		h := contract.New(t)
 		h.Config(conf)

@@ -14,12 +14,8 @@ func TestMissingLGTools(t *testing.T) {
 	h.Beam("peek").Want(1, "", peek)
 	h.Beam("tv", "peek").Want(1, "", peek)
 	search := "YouTube search needs yt-dlp (" + installhint.YTDLP.Hint() + ")\n"
-	listed := search
-	if h.bash {
-		// With BEAM_NO_CORE, the terminal listing still runs through the Python tvcommon.
-		listed = "YouTube search needs yt-dlp\n"
-	}
-	h.Beam("youtube", "search", "rain").Want(1, "", "beam: "+listed)
+	// The listing is beam-core's both ways: with BEAM_NO_CORE the bash beam has it do the search
+	h.Beam("youtube", "search", "rain").Want(1, "", "beam: "+search)
 	h.Beam("tv", "ytsearch", "cats").Want(1, "", "lgtv: "+search)
 	h.Beam("tv", "devmode", "gui").Want(1, "", "lgtv: webos-dev-manager isn't installed. "+installhint.WebOSDevManager.Hint()+"\n")
 }

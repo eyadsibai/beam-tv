@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/eyadsibai/beam-tv/core/internal/contract"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/installhint"
 )
 
 const (
@@ -167,5 +168,5 @@ func TestSearch_WhenYtDlpFails(t *testing.T) {
 		t.Errorf("not JSON: exit %d, stdout %q, stderr %q", r.Code, r.Out, r.Err)
 	}
 	os.Remove(h.Path("bin", "yt-dlp"))
-	h.Beam("-t", "box", "youtube", "search", "rain").Want(1, "", "beam: YouTube search needs yt-dlp\n")
+	h.Beam("-t", "box", "youtube", "search", "rain").Want(1, "", "beam: YouTube search needs yt-dlp ("+installhint.YTDLP.Hint()+")\n")
 }
