@@ -4,7 +4,7 @@
 #
 # beam screen won't start Sunshine while a port it needs (47984, 47989, 47990, 48010) is taken,
 # and those lie in the range the system gives to connections out: a test's own connection on
-# 127.0.0.1 that happens to be given one fails test_screen.py. CI's runners reserve them with
+# 127.0.0.1 that happens to be given one fails the screen's tests. CI's runners reserve them with
 # sysctl (.github/workflows/ci.yml); the Nix build can't, as its network is the sandbox's, so it
 # runs its tests through this, which makes a network of its own (user and network namespaces,
 # no root needed) and reserves them there.
