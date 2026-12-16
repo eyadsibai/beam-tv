@@ -1,6 +1,7 @@
 package contract
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -40,6 +41,18 @@ func TestPowersLeft(t *testing.T) {
 	} {
 		if err := powersLeft(c.status); err == nil || !strings.Contains(err.Error(), c.says) {
 			t.Errorf("%s: %v, want an error about %s", c.name, err, c.says)
+		}
+	}
+}
+
+// winbind looks names up for the host too (nss_winbind, and NetBIOS on its network).
+func TestCoveredHasWinbind(t *testing.T) {
+	if !slices.Contains(covered(), "/run/samba/winbindd") {
+		t.Errorf("covered: %q", covered())
+	}
+	for _, socket := range []string{"/run/samba/winbindd/pipe", "/var/run/samba/winbindd/pipe"} {
+		if !slices.Contains(hostSockets, socket) {
+			t.Errorf("hostSockets has no %s", socket)
 		}
 	}
 }

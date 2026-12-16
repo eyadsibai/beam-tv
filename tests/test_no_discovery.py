@@ -117,7 +117,7 @@ STUB = '#!/bin/sh\necho "BLOCKED exec $(basename "$0") $*" >>"$BEAM_NET_LOG"\nec
 
 # In the namespace: loopback up, and the host's name-service sockets hidden (a network
 # namespace doesn't hide Unix sockets, through which an mDNS lookup would still get out)
-NETNS_SETUP = ("ip link set lo up && for d in /run/avahi-daemon /run/dbus /run/systemd/resolve /run/nscd /run/mdnsd; "
+NETNS_SETUP = ("ip link set lo up && for d in /run/avahi-daemon /run/dbus /run/systemd/resolve /run/nscd /run/mdnsd /run/samba/winbindd; "
                'do if [ -d "$d" ]; then mount -t tmpfs tmpfs "$d" || exit 1; '
                'elif [ -e "$d" ]; then mount --bind /dev/null "$d" || exit 1; fi; done')
 

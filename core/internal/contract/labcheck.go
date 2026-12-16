@@ -37,10 +37,11 @@ type labRoute struct {
 }
 
 // hostSockets are the daemons that would look up a .local name for a process on the host's
-// network (mDNSResponder's is /var/run/mdnsd, where it's the system's mDNS).
+// network (mDNSResponder's is /var/run/mdnsd, where it's the system's mDNS; winbind's looks up
+// NetBIOS names there).
 var hostSockets = []string{"/run/avahi-daemon/socket", "/var/run/avahi-daemon/socket", "/run/dbus/system_bus_socket",
 	"/var/run/dbus/system_bus_socket", "/run/systemd/resolve/io.systemd.Resolve", "/run/nscd/socket", "/run/mdnsd",
-	"/var/run/mdnsd"}
+	"/var/run/mdnsd", "/run/samba/winbindd/pipe", "/var/run/samba/winbindd/pipe"}
 
 // labNets are where a route may go.
 var labNets = []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8"), testNet, netip.MustParsePrefix("224.0.0.0/4"),

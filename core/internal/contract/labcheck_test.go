@@ -76,7 +76,7 @@ func TestTheLabsCheck(t *testing.T) {
 		}
 	}
 	for _, socket := range []string{"/run/avahi-daemon/socket", "/run/dbus/system_bus_socket", "/run/systemd/resolve/io.systemd.Resolve",
-		"/run/nscd/socket", "/var/run/mdnsd"} {
+		"/run/nscd/socket", "/var/run/mdnsd", "/run/samba/winbindd/pipe"} {
 		err := whyNotSealed(links, routes, func(path string) bool { return path == socket })
 		if err == nil || !strings.Contains(err.Error(), socket+" answers") {
 			t.Errorf("%s answering: %v", socket, err)
