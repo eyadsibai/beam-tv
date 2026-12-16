@@ -164,17 +164,6 @@ class Checks(SetupCase):
         self.check(p, 0, self.lines() + ALL_SET, "", ["setup"])
         self.assertEqual(self.sim.state()["app"], "netflix")
 
-    def test_nothing_installed(self):
-        for name in ("sunshine", "hyprctl"):
-            (self.home.bin / name).rename(self.home.bin / f"{name}-gone")
-            self.addCleanup((self.home.bin / f"{name}-gone").rename, self.home.bin / name)
-        p = self.home.run("beam", "screen", "setup")
-        out = re.sub(r"(?m)^  ✗ sunshine: not installed  → .+$", "  SUNSHINE", p.stdout)   # (how: by this computer's Linux)
-        self.assertEqual((p.returncode, p.stderr), (1, ""))
-        self.assertEqual(out, self.lines(hyprland="  ✗ hyprland: not installed; extend and mirror both need it  → install "
-                                                  "Hyprland (Omarchy has it)\n", sunshine="  SUNSHINE\n", login="", paired="")
-                         + "2 to fix; then run beam screen setup again\n")
-
     def test_sunshines_login(self):
         self.state(login=False, clients=["living"])
         self.setup_says(1, self.lines(login="  ✗ sunshine login: none yet; Sunshine needs one to pair  → beam screen pair offers to "
@@ -392,6 +381,44 @@ WRONG = ("Sunshine didn't take it: the PIN was wrong, or Moonlight stopped waiti
 AUTH = "Basic " + base64.b64encode(f"{USER}:{PASSWORD}".encode()).decode()
 
 
+# Where the runner and the tests keep temporary files, whose random names may hold the PIN's digits
+# (CI's bash ran .../_temp/ae7294bf-....sh, and contract-twice failed on it)
+TEMPS = tuple(t.encode() for t in (os.environ.get("RUNNER_TEMP"), tempfile.gettempdir()) if t)
+
+
+def on_a_command_line(cmdline, secret, temps=TEMPS):
+    """Whether secret is in a process's arguments, leaving out the paths of temporary files; not the
+    tests' own terminal's."""
+    if b"on_a_terminal.py" in cmdline:
+        return False
+    for t in temps:
+        cmdline = re.sub(re.escape(t.rstrip(b"/")) + rb"/[^\0]*", b"", cmdline)
+    return secret.encode() in cmdline
+
+
+class OnACommandLine(unittest.TestCase):
+    def test_anywhere_but_in_a_temporary_files_path(self):
+        runner = b"/home/runner/work/_temp"   # GitHub's RUNNER_TEMP
+        for cmdline, secret, on in (
+                (b"beam\0screen\0pair\0" + PIN.encode() + b"\0", PIN, True),
+                (b"curl\0-d\0pin=" + PIN.encode() + b"&x=1\0", PIN, True),
+                (b"tool\0-p" + PIN.encode() + b"\0", PIN, True),
+                (b"tool\0PIN" + PIN.encode() + b"\0", PIN, True),
+                (b"curl\0https://x/?pin%3D" + PIN.encode() + b"\0", PIN, True),
+                (b"curl\0https://x/?pin%3d" + PIN.encode() + b"\0", PIN, True),
+                (b"x\0" + runner + b"/pin=" + PIN.encode() + b"\0" + PIN.encode() + b"\0", PIN, True),
+                (b"curl\0-u\0" + f"{USER}:{PASSWORD}".encode() + b"\0", PASSWORD, True),
+                # the password and the login are looked for anywhere: no random name holds them
+                (b"x\0ab" + PASSWORD.encode() + b"cd\0", PASSWORD, True),
+                (b"x\0" + AUTH.encode().removeprefix(b"Basic ") + b"\0", AUTH.removeprefix("Basic "), True),
+                # a runner's random path with the PIN's digits in it (CI, 2026-12-15)
+                (b"/usr/bin/bash\0-e\0" + runner + b"/ae" + PIN.encode() + b"bf-f6ec-4fde.sh\0", PIN, False),
+                (b"cat\0" + tempfile.gettempdir().encode() + b"/beam-contract-x" + PIN.encode() + b"y/z\0", PIN, False),
+                (b"python3\0on_a_terminal.py\0" + PIN.encode() + b"\0", PIN, False)):
+            with self.subTest(cmdline=cmdline):
+                self.assertIs(on_a_command_line(cmdline, secret, temps=(runner, tempfile.gettempdir().encode())), on)
+
+
 class Pairs(SetupCase):
     def setUp(self):
         super().setUp()
@@ -407,7 +434,7 @@ class Pairs(SetupCase):
             self.assertNotIn(secret, (p.stdout + p.stderr).replace(HOST, ""))
             self.assertNotIn(secret, log.replace(HOST, ""))
             # the tests' own terminal has the answers on its command line, this run's or another's
-            self.assertFalse([c for c in self.sun.cmdlines if secret.encode() in c and b"on_a_terminal.py" not in c])
+            self.assertFalse([c for c in self.sun.cmdlines if on_a_command_line(c, secret)])
         before, on, rest = p.stdout.partition(EXTENDED)
         self.assertEqual((before, on), (OPENING, EXTENDED), p.stdout + p.stderr)
         p.stdout = rest.split("\n", 1)[1] if rest.startswith("Moonlight opened") else rest

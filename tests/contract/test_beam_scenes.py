@@ -74,15 +74,6 @@ class Scenes(RunsTestCase):
                                         r"out of cast\n> beam   cast stop\nout of cast\n\Z"),
                 err="err of cast\n" * 3)
 
-    def test_today_a_hash_in_quotes_ends_the_line(self):
-        # Two faults of the bash beam's, which part A6 puts right: a # after a space is a comment
-        # inside quotes too, and the quote that leaves open stops the scene with Python's words
-        self.scene("movie", 'cast "a # b.mkv"\ncast pause\n')
-        p = self.home.beam("movie")
-        self.assertNotEqual(p.returncode, 0)
-        self.assertIn(b"No closing quotation", p.stderr)
-        self.assertEqual(self.home.ran(self.log), [])
-
     def test_quoted_words(self):
         self.scene("movie", "cast '/tmp/My Film.mkv' \"it's.mkv\"\n")
         p = self.home.beam("movie")
@@ -201,6 +192,10 @@ class Dispatch(RunsTestCase):
         self.fails("-t", code=2, err="beam: -t needs a TV name\n")
         self.fails("-s", code=2, err="beam: -s needs a speaker name\n")
 
+
+class Help(RunsTestCase):
+    part = "help"
+
     def test_help(self):
         # Its words are beam --help's own matter (#158): every way to ask gives the same
         first = self.ok("--help", out=re.compile(r"\S")).stdout.decode()
@@ -213,7 +208,7 @@ class Menu(BeamTestCase):
     """A block of beam's in Omarchy's menu file. Omarchy reads it from ~/.config, wherever
     XDG_CONFIG_HOME says."""
 
-    part = "dispatch"
+    part = "menu"
     BEGIN = "  // >>> beam-tv — managed by `beam menu`, do not edit between the markers\n"
     END = "  // <<< beam-tv\n"
 
@@ -304,14 +299,13 @@ class Menu(BeamTestCase):
 
 
 class HandedBack(RunsTestCase):
-    """Until beam-core has them, the bash beam does these, beam-core beside it or not."""
+    """Until beam-core has them, the bash beam does these, beam-core beside it or not. (Scenes,
+    beam scenes and a word that's neither are beam-core's: core/internal/contract/scenes.)"""
 
     hands_back = True
 
     def test_the_bash_beam_does_them(self):
-        self.scene("movie", "cast pause\n-t kitchen cast next\n")
-        for args in (("scenes",), ("movie",), ("pleh",), ("menu", "print"), ("menu", "install"),
-                     ("menu", "add"), ("cast", "pause"), ("seek", "10"), ("gui",), ("--help",)):
+        for args in (("cast", "pause"), ("seek", "10"), ("gui",)):
             with self.subTest(args=args):
                 self.same_both_ways(*args)
 

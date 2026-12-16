@@ -370,7 +370,8 @@ class WhichTV(Case):
 
 
 class HandedBack(BeamTestCase):
-    """Another kind of TV: the bash beam does it, as before."""
+    """Another kind of TV (one set up for casting only, which beam-core has too): what it can't
+    do is said as the bash beam says it."""
 
     hands_back = True
 

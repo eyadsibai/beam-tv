@@ -1,4 +1,4 @@
-"""What the Python suites that run beam on an Android TV (test_names, test_beam_setup,
+"""What the Python suites that run beam on an Android TV (test_names,
 test_screen_tv) share: the remote-v2 simulator, a stub adb, and a scratch home with beam
 installed in it whose only TV is the simulator. beam's contract on an Android TV itself is
 Go's: core/internal/contract/androidtv.

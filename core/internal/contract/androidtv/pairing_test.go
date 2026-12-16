@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"reflect"
+	"regexp"
 	"strconv"
 	"strings"
 	"syscall"
@@ -22,9 +23,14 @@ var pairings = [][]string{{"tv", "pair"}, {"pair"}}
 
 // eachPairing runs test as a subtest for each way to pair, each with a home of its own.
 func eachPairing(t *testing.T, test func(t *testing.T, h *home, args []string)) {
+	eachPairingWith(t, atvremote.Options{}, test)
+}
+
+// eachPairingWith is eachPairing with each home's simulator started with these options.
+func eachPairingWith(t *testing.T, opts atvremote.Options, test func(t *testing.T, h *home, args []string)) {
 	t.Parallel()
 	for _, args := range pairings {
-		t.Run(strings.Join(args, "_"), func(t *testing.T) { test(t, newTV(t), args) })
+		t.Run(strings.Join(args, "_"), func(t *testing.T) { test(t, newPairedTV(t, opts), args) })
 	}
 }
 
@@ -145,6 +151,26 @@ func TestPairing_CtrlCAtThePrompt(t *testing.T) {
 	})
 }
 
+func TestPairing_ASIGTERMOrSIGHUPAtThePrompt(t *testing.T) {
+	// as for a Ctrl-C: it ends by the signal, with its line in the log (exit 143 or 129)
+	t.Parallel()
+	for _, sig := range []syscall.Signal{syscall.SIGTERM, syscall.SIGHUP} {
+		t.Run(sig.String(), func(t *testing.T) {
+			eachPairing(t, func(t *testing.T, h *home, args []string) {
+				p := h.Start(args...)
+				h.Until("the prompt", func() bool { return p.Out() == prompt })
+				p.Signal(sig)
+				p.Wait().Want(-int(sig), prompt, "")
+				h.wantPairings()
+				logged := regexp.MustCompile(fmt.Sprintf(` ERROR \[\d+\] (tv )?pair: exit %d in \S+(: stopped by a signal)?\n\z`, 128+int(sig)))
+				if log := h.read("state/beam/beam.log"); !logged.MatchString(log) {
+					t.Errorf("%s: beam.log ends %q", sig, log[max(0, len(log)-200):])
+				}
+			})
+		})
+	}
+}
+
 func TestPairing_CtrlCStopsAScriptToo(t *testing.T) {
 	// A Ctrl-C typed in the terminal where a script pairs in a loop: the pairing ends by the
 	// signal, not only with exit 130, so the script ends as well. Both beams
@@ -218,12 +244,13 @@ func TestPairing_AfterTheTVForgotThisMachine(t *testing.T) {
 }
 
 func TestPairing_AShieldNamesItselfInItsCommonName(t *testing.T) {
-	eachPairing(t, func(t *testing.T, h *home, args []string) {
-		other := h.newSim(atvremote.Options{CertStyle: "shield", Name: "SHIELD Android TV"})
-		h.Config("BEAM_TV=living", `BEAM_TV_living="`+h.line(line{sim: other, noMAC: true})+`"`)
-		h.pair(other, nil, args...).Want(0, "pairing with SHIELD Android TV. The TV shows a 6-character code.\ncode: "+
+	// The home's own TV is the Shield: a second simulator would need a second loopback address
+	eachPairingWith(t, atvremote.Options{CertStyle: "shield", Name: "SHIELD Android TV"}, func(t *testing.T, h *home, args []string) {
+		h.sim.Set(to{"forget_client": true}) // a TV new to this machine
+		h.Config("BEAM_TV=living", `BEAM_TV_living="`+h.line(line{noMAC: true})+`"`)
+		h.pair(nil, nil, args...).Want(0, "pairing with SHIELD Android TV. The TV shows a 6-character code.\ncode: "+
 			"paired.\n", "")
-		h.wantFile(config, "BEAM_TV=living\nBEAM_TV_living='"+h.line(line{sim: other})+"'\n")
+		h.wantFile(config, "BEAM_TV=living\nBEAM_TV_living='"+h.line(line{})+"'\n")
 	})
 }
 
