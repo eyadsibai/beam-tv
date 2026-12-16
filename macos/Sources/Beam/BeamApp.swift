@@ -2,11 +2,15 @@ import AppKit
 import SwiftUI
 
 @main
+@MainActor
 struct BeamApp: App {
-    @StateObject private var store = Store()
-    @StateObject private var caster = Caster()
+    @StateObject private var store: Store
+    @StateObject private var caster: Caster
 
     init() {
+        let store = Store()
+        _store = StateObject(wrappedValue: store)
+        _caster = StateObject(wrappedValue: Caster(store: store))
         // A write to a command that has gone (the remote's `beam tv pipe`) must
         // fail, not kill the app.
         signal(SIGPIPE, SIG_IGN)

@@ -62,11 +62,11 @@ func (b *beam) discover(asJSON bool, s *config.Dict) error {
 
 func (b *beam) discoverUntil(ctx context.Context, asJSON bool, s *config.Dict) error {
 	fmt.Fprintln(b.stderr, "searching the network...")
-	devices := search(ctx, "", b.stderr)
+	devices := findDevices(ctx, "", b.stderr)
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	setUpAs := namesOf(s)
+	setUpAs := knownAs(ctx, s)
 	var out string
 	switch {
 	case asJSON:

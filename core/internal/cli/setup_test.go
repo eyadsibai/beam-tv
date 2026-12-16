@@ -157,8 +157,9 @@ func TestSetupOfASlowAndroidTV(t *testing.T) {
 		}
 	}
 	code, _, errs, _, _ := runBeam(t, "setup")
-	if got := configNow(t); code != 0 || got != conf || strings.Contains(errs, "pairing") || tv.State().PairConnections != 0 {
-		t.Errorf("exit %d, %d pairings\n%s\n%s", code, tv.State().PairConnections, errs, got)
+	// Setup may read which TV is there at the pair port (#252); it asks no pairing
+	if got := configNow(t); code != 0 || got != conf || strings.Contains(errs, "pairing") || tv.State().PairRequests != 0 {
+		t.Errorf("exit %d, %d pairing requests\n%s\n%s", code, tv.State().PairRequests, errs, got)
 	}
 }
 

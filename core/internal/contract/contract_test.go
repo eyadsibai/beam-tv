@@ -402,7 +402,7 @@ func TestSafeHost(t *testing.T) {
 		"tv": false, "localhost": false, "tv.local": false, "192.0.2.7": false, "192.0.2.7:80": false, "10.1": false, "3232235777": false,
 		"0xc0a80101": false, "0177.1": true, "fe80::1": false, "[fe80::1%eth0]:80": false, "0.0.0.0": false, "$HOST": false, "cec0": false,
 	} {
-		if err := safeHost(host); (err == nil) != ok {
+		if err := ordinary.safeHost(host); (err == nil) != ok {
 			t.Errorf("%q: %v", host, err)
 		}
 	}
@@ -422,7 +422,7 @@ func TestSafeSetting(t *testing.T) {
 		"BEAM_TV_den=lg 127.0.0.2xmac=$M": false,
 	} {
 		name, value, _ := strings.Cut(setting, "=")
-		if err := safeSetting(name, value); (err == nil) != ok {
+		if err := ordinary.safeSetting(name, value); (err == nil) != ok {
 			t.Errorf("%s: %v", setting, err)
 		}
 	}
@@ -438,11 +438,90 @@ func TestSafeSettings(t *testing.T) {
 		`true&&BEAM_TV_HOST=127.0.0.1`:           true,
 		`true; BEAM_TV_den=dlna\ 127.0.0.1`:      true,
 		`true; BEAM_TV_den='dlna 127.0.'0.1`:     true,
+		// beam's log, saying where an address goes: an unquoted value ends where bash's word does
+		"... beam ERROR [1] vol: exit 1 in 0.1s: set BEAM_TV_HOST=<tv ip> in /h/config (or run: beam setup)\n": true,
+		"x BEAM_TV_HOST=>f\n": true, "x BEAM_TV_HOST=|f\n": true, "x BEAM_TV_HOST=&\n": true, "x BEAM_TV_HOST=(\n": true,
+		"x BEAM_TV_HOST=192.0.2.7<f\n": false, "x BEAM_TV_HOST=tv|f\n": false, "x BEAM_TV_HOST=tv;f\n": false,
+		"x BEAM_TV_HOST='<tv'\n": false,
 	} {
-		if err := safeSettings(line); (err == nil) != ok {
+		if err := ordinary.safeSettings(line); (err == nil) != ok {
 			t.Errorf("%q: %v", line, err)
 		}
 	}
+	// What bash, sourcing the config or what beam learned, can set a host with (#369): each
+	// line sets BEAM_TV_HOST (or BEAM_TV_den) to mytv
+	for line, ok := range map[string]bool{
+		`BEAM_TV_HOST[0]=mytv`:                                false,
+		`BEAM_TV_den[0]="dlna mytv"`:                          false,
+		`eval "BEAM_TV_HOST=mytv"`:                            false,
+		`eval 'BEAM_TV_HOST=mytv'`:                            false,
+		`eval BEAM_TV_HOS''T=mytv`:                            false,
+		`eval BEAM_TV_HOS\T=mytv`:                             false,
+		`: ${BEAM_TV_HOST:=mytv}`:                             false,
+		`printf -v BEAM_TV_HOST mytv`:                         false,
+		`printf -v BEAM_TV_HO"ST" mytv`:                       false,
+		`read -r BEAM_TV_HOST <<< mytv`:                       false,
+		`declare -n R=BEAM_TV_HOST; R=mytv`:                   false,
+		`declare -n R=BEAM_TV_HO''ST; R=mytv`:                 false,
+		`for BEAM_TV_HOST in mytv; do :; done`:                false,
+		`BEAM_TV_HOST[0]=127.0.0.1`:                           true,
+		`BEAM_TV=den` + "\n" + `BEAM_TV_den="dlna 127.0.0.1"`: true,
+		"# a comment\nBEAM_TV_HOST=127.0.0.1":                 true,
+		// A subscript bash works out, a comment that ends in \, a # in a quoted value, an array
+		`X[(BEAM_TV_HOST=3232235777)]=x`:         false,
+		`X[i]=1`:                                 false,
+		`X[0]=1`:                                 true,
+		"# note \\\nprintf -v BEAM_TV_HOST mytv": false,
+		"X=1 # note \\\nprintf -v BEAM_TV_HOST mytv": false,
+		"X='\n#'; printf -v BEAM_TV_HOST mytv":       false,
+		"X=\"\n#\"; printf -v BEAM_TV_HOST mytv":     false,
+		`true; BEAM_TV_HOST=(mytv)`:                  false,
+		`BEAM_TV_den=(dlna mytv)`:                    false,
+		`X=a\;# ; printf -v BEAM_TV_HOST mytv`:       false,
+		"# it's\nBEAM_TV_HOST=127.0.0.1":             true,
+		"X='a # b'\nBEAM_TV_HOST=127.0.0.1":          true,
+		// An array is set where a word is an assignment: at a command's start, after other
+		// assignments, redirections, a reserved word, or declare and the like with options.
+		// After a command's name it's an argument, and the ( a syntax error: no host is set
+		`X=1 BEAM_TV_HOST=(mytv)`:               false,
+		`{ BEAM_TV_HOST=(mytv); }`:              false,
+		`>/dev/null BEAM_TV_HOST=(mytv)`:        false,
+		`> /dev/null BEAM_TV_HOST=(mytv)`:       false,
+		`2>&1 BEAM_TV_HOST=(mytv)`:              false,
+		`declare -g BEAM_TV_HOST=(mytv)`:        false,
+		`export BEAM_TV_HOST=(mytv)`:            false,
+		`X="a b" BEAM_TV_HOST=(mytv)`:           false,
+		`X='a;b c' BEAM_TV_HOST=(mytv)`:         false,
+		`if true; then BEAM_TV_HOST=(mytv); fi`: false,
+		`! BEAM_TV_HOST=(mytv)`:                 false,
+		`time BEAM_TV_HOST=(mytv)`:              false,
+		`f() { BEAM_TV_HOST=(mytv); }`:          false,
+		`true && BEAM_TV_HOST=(mytv)`:           false,
+		"X='a\nb c' BEAM_TV_HOST=(mytv)":        false,
+		`x BEAM_TV_HOST=(`:                      true,
+		`echo BEAM_TV_HOST=(a)`:                 true,
+		`cat >f BEAM_TV_HOST=(a)`:               true,
+		`command declare BEAM_TV_HOST=(a)`:      true,
+	} {
+		for _, name := range []string{"config", "learned"} {
+			if err := sourced(t, name, line); (err == nil) != ok {
+				t.Errorf("%s %q: %v", name, line, err)
+			}
+		}
+	}
+}
+
+// sourced is what the seal says of a home whose config, or what beam learned, is text.
+func sourced(t *testing.T, name, text string) error {
+	home := t.TempDir()
+	dir := filepath.Join(home, "config", "beam")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, name), []byte(text+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return ordinary.sealedFiles(home)
 }
 
 // An address is one however its characters are written.
@@ -452,7 +531,7 @@ func TestSafeInput(t *testing.T) {
 		"10.1": false, "10.1.": false, "10.1\v": false, "a\v10.1": false, "a\u00a010.1": false, "\uff11\uff10.1": false, "10\u30021": false, "10\u200b.1": false, "\u0661\u0660.1": false,
 		"lg:tv": false, "lg\uff1atv": false, "lg:auto": false, "cec:auto": true, "hdmi:/dev/cec1": true, "cec:tv": false,
 	} {
-		if err := safeInput(text); (err == nil) != ok {
+		if err := ordinary.safeInput(text); (err == nil) != ok {
 			t.Errorf("%q: %v", text, err)
 		}
 	}
@@ -491,10 +570,10 @@ func TestOnlyLoopback(t *testing.T) {
 		"lg 127.250.250.250 mac=02:00:00:00:00:01 api_port=6466": true, "http://127.0.0.1:9": true, "::1": true, "[::1]:80": true,
 		"7.1.1": true, "/dev/cec0": true, "12:30:45": true, "~/.local/bin": true,
 		"lg 10.0.0.1": false, "heos:192.0.2.1:1255": false, "http://u@192.0.2.1/x": false, "a=0.0.0.0": false,
-		"::ffff:192.0.2.1": false, "fe80::1%eth0": false, "tv.local": false, "http://TV.LOCAL.:80/": false, "lg:tv.local": false,
+		"::ffff:192.0.2.1": false, "fe80::1%eth0": false, "1::2": false, "fe80:1::2": false, "lg:2001:db8:1::2": false, "::1:2001:db8::1": false, "tv.local": false, "http://TV.LOCAL.:80/": false, "lg:tv.local": false,
 		"lg:fe80::1": false, "tv.lan:3000": false, "tv.home.arpa": false, "config.local/x": false, "02:00:00:00:00:01": true,
 	} {
-		if err := onlyLoopback(text); (err == nil) != ok {
+		if err := ordinary.onlyLoopback(text); (err == nil) != ok {
 			t.Errorf("%q: %v", text, err)
 		}
 	}
