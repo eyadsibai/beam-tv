@@ -87,9 +87,15 @@ func (c *client) open() (*net.UnixConn, error) {
 // ask sends a request and reads the answer. One that hangs up without a word gives {}, as quit
 // does, and so does one that isn't JSON.
 func ask(conn *net.UnixConn, req *py.Object) (*py.Object, error) {
+	answer, _, err := askWhether(conn, req)
+	return answer, err
+}
+
+// askWhether is ask, and whether anything at all was said.
+func askWhether(conn *net.UnixConn, req *py.Object) (answer *py.Object, said bool, err error) {
 	defer conn.Close()
 	if _, err := io.WriteString(conn, py.Dumps(req, true)+"\n"); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	// Up to the line's end: whoever runs the service keeps the connection open past it
 	var data []byte
@@ -98,7 +104,7 @@ func ask(conn *net.UnixConn, req *py.Object) (*py.Object, error) {
 		n, err := conn.Read(buf)
 		data = append(data, buf[:n]...)
 		if errors.Is(err, os.ErrDeadlineExceeded) {
-			return nil, err
+			return nil, len(data) > 0, err
 		}
 		if err != nil {
 			break
@@ -106,9 +112,9 @@ func ask(conn *net.UnixConn, req *py.Object) (*py.Object, error) {
 	}
 	v, _ := py.LoadText(data)
 	if o := py.AsObject(v); o != nil {
-		return o, nil
+		return o, true, nil
 	}
-	return py.NewObject(), nil
+	return py.NewObject(), len(data) > 0, nil
 }
 
 func request(cmd string, args []any, opts *py.Object) *py.Object {
@@ -148,11 +154,11 @@ func (c *client) hello(conn *net.UnixConn) *other {
 		o.proc, _ = os.FindProcess(o.pid)
 	}
 	conn.SetDeadline(time.Now().Add(c.helloWait))
-	says, err := ask(conn, py.NewObject().Set("cmd", "hello"))
+	says, said, err := askWhether(conn, py.NewObject().Set("cmd", "hello"))
 	if o.says = says; says == nil {
 		o.says = py.NewObject()
 	}
-	o.silent = err == nil && len(o.says.Keys) == 0
+	o.silent = err == nil && !said
 	switch st := o.says.Get("state").(type) {
 	case string:
 		o.state = st
@@ -320,8 +326,10 @@ func (c *client) send(cmd string, args []any, opts *py.Object, via func(tv strin
 		return nil, err
 	}
 	if conn == nil {
-		if replaced != nil && replaced.state != "idle" && replaced.state != "stopped" {
-			return py.NewObject(), nil // it's stopped now, and may have been playing
+		// It's stopped now, and may have been playing; not one that was ending by itself already,
+		// which hung up without a word
+		if replaced != nil && !replaced.silent && replaced.state != "idle" && replaced.state != "stopped" {
+			return py.NewObject(), nil
 		}
 		return nil, nil
 	}
