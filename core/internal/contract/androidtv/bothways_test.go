@@ -362,8 +362,9 @@ func TestSetup_OneSetUpAlreadyIsntPairedAgain(t *testing.T) {
 	if got := h.saved(); !slices.Equal(got, config) {
 		t.Errorf("the config is %q, was %q", got, config)
 	}
-	if n := h.state().PairConnections; n != 0 {
-		t.Errorf("%d pairing connections", n)
+	// Setup may read which TV is there at the pair port (#252); it asks no pairing
+	if n := h.state().PairRequests; n != 0 {
+		t.Errorf("%d pairing requests", n)
 	}
 }
 

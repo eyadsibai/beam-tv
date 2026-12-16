@@ -533,7 +533,8 @@ class AndroidTV(SetupTestCase):
             "a closed terminal": ({"close": True}, [1, 129])}
 
     def test_one_set_up_before_is_kept_however_it_ends(self):
-        old = f'BEAM_TV=box\nBEAM_TV_attic="androidtv {self.IP} mac=02:00:00:00:00:09 speaker=den"\n' \
+        # The TV is the one saved: its MAC is the one the simulated TV gives (#252)
+        old = f'BEAM_TV=box\nBEAM_TV_attic="androidtv {self.IP} mac=02:00:00:00:00:40 speaker=den"\n' \
               'BEAM_TV_box="dlna 192.0.2.40"\n'
         for name, (end, codes) in self.ENDS.items():
             with self.subTest(end=name):
@@ -658,7 +659,8 @@ class SamsungTV(SetupTestCase):
 
     def test_one_set_up_before_that_refuses(self):
         # Its key is gone, or empty: its line, the TVs' order and the current one stay as they were
-        old = f"# mine\nBEAM_TV=box\nBEAM_TV_samsung='samsung {self.IP} mac=02:00:00:00:00:09 speaker=den'   # the den's\n" \
+        # The TV is the one saved: its MAC is the one the simulated TV gives (#252)
+        old = f"# mine\nBEAM_TV=box\nBEAM_TV_samsung='samsung {self.IP} mac={samsung.MAC} speaker=den'   # the den's\n" \
               "BEAM_TV_box='dlna 192.0.2.40'\n"
         for token in (None, ""):
             with self.subTest(token=token):
