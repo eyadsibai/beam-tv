@@ -146,6 +146,11 @@ func TestNameNoSearchWordEdges(t *testing.T) {
 		{"İkILO+kilo%20KİLO kılo", "kILO kilo", "İkILO+the search kılo"},
 		{"İstanbul", "stanbul", "İstanbul"},
 		{"ſcats ıcats catsK catsİ écats", "cats", "ſcats ıcats catsK catsİ éthe search"},
+		// Whether an edge is checked at all goes by the search's own letter there, an ASCII
+		// letter or digit only, as tvcommon's _search_pattern has it
+		{"éi- İi i", "ı", "éthe search- the searchthe search the search"},
+		{"1ı.y/z", "İ", "1the search.y/z"},
+		{" İI+ı%20SİGMa%20iI+I SıGMA", "ıI+I SIGMa", " the search%20the search"},
 	} {
 		if got := nameNoSearch(c.text, c.query); got != c.want {
 			t.Errorf("nameNoSearch(%q, %q) = %q, want %q", c.text, c.query, got, c.want)

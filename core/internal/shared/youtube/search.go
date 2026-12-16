@@ -320,8 +320,9 @@ func searchSpans(text, query string) [][2]int {
 	}
 	// Go's regexp has no lookaround: each form is tried in turn, as Python's alternation does,
 	// checking the neighbouring letter only on edges of q that are letters or digits (isAlnum)
-	last, _ := utf8.DecodeLastRuneInString(q)
-	lead, trail := isAlnum(firstRune(q)), isAlnum(last)
+	// (whether an edge is checked goes by the search's own byte there, an ASCII letter or digit,
+	// as tvcommon's _search_pattern has it; what's next to it, by isAlnum)
+	lead, trail := isASCIIAlnum(q[0]), isASCIIAlnum(q[len(q)-1])
 	res := make([]*regexp.Regexp, len(forms))
 	for i, f := range forms {
 		res[i] = regexp.MustCompile("(?i)^(?:" + f + ")")
@@ -356,6 +357,10 @@ func isAlnum(r rune) bool {
 		return true
 	}
 	return r >= '0' && r <= '9' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z'
+}
+
+func isASCIIAlnum(c byte) bool {
+	return c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
 }
 
 func firstRune(s string) rune {
