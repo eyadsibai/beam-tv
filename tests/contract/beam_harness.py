@@ -1,6 +1,6 @@
 """What the contract tests of beam's own commands share (test_beam_settings.py,
 test_beam_discover.py, test_beam_setup.py, test_beam_status.py,
-test_beam_scenes.py, test_beam_library.py, test_beam_doctor.py, test_beam_mcp.py): a scratch home with beam installed in it. They are
+test_beam_scenes.py, test_beam_library.py): a scratch home with beam installed in it. They are
 part A1 (the library, B2) of Go core phase 8 (#103): what today's bash beam and its Python do,
 held for the Go beam that takes each command over.
 

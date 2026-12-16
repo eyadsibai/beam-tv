@@ -16,8 +16,8 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 )
 
-// What an app sees of the server is tests/contract/test_beam_mcp.py's, which runs all of it. These
-// are what that can't make happen, or not soon.
+// The tests in core/internal/contract/mcp run the server end to end. These cover failures
+// and timing that are hard to drive through the protocol.
 
 // stubBeam is a beam that runs script.
 func stubBeam(t *testing.T, script string) Beam {

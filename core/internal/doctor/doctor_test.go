@@ -16,7 +16,7 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 )
 
-// The checks of what a contract test (tests/contract/test_beam_doctor.py) can't have: files of
+// The checks of what a contract test (core/internal/contract/beam) can't have: files of
 // root's, devices, other versions of a program.
 
 // lab is a Doctor for a computer of the test's own: a scratch home and root, and programs and

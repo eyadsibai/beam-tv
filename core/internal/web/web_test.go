@@ -25,7 +25,7 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 )
 
-// What the server does for a phone is in tests/contract/test_beam_web.py. Here is what takes a
+// What the server does for a phone is in core/internal/contract/web. Here is what takes a
 // minute, or a moment that's hard to hit.
 
 // fake answers for beam and cast, and has the clock.

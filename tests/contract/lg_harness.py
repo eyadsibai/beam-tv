@@ -14,8 +14,7 @@ aren't, the tests skip; BEAM_CONTRACT_STRICT=1 (CI) fails instead.
 beam-core tv runs with a PATH of its own (Home.bin): stubs for what it would otherwise find
 on this computer. avahi-resolve answers nothing, so a test can't
 find a real TV through mDNS; mpv, yt-dlp and cast are stubs a test puts there when it needs
-them. Nothing here reaches past loopback, except the Wake-on-LAN test, which only runs where
-a broadcast can't wake anything real (see test_lg.py).
+them. The remaining Python tests use loopback.
 """
 import atexit
 import json
