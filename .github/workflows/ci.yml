@@ -107,6 +107,14 @@ jobs:
           jq -e '.id and .entryPoints' .config/omarchy/plugins/*/manifest.json >/dev/null
           jq -e . .config/omarchy/plugins/*/i18n/*.json >/dev/null
 
+      - name: install.sh --build-only builds the program and touches nothing in HOME
+        run: |
+          home=$(mktemp -d)
+          rm -f .local/bin/beam-core
+          HOME=$home ./install.sh --build-only
+          test -x .local/bin/beam-core
+          test -z "$(ls -A "$home")"
+
       - name: Install script round-trip
         run: |
           home=$(mktemp -d)
