@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -15,6 +16,7 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/contract"
 	"github.com/eyadsibai/beam-tv/core/internal/doctor"
 	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/installhint"
 )
 
 type report struct {
@@ -71,12 +73,12 @@ func TestDoctor_MissingTools(t *testing.T) {
 	h.Stub("jq", "exit 99")
 	rows := readDoctorReport(t, h)
 	expectDoctorCheck(t, rows, doctor.Check{Group: "tools", Title: "ffmpeg", Status: doctor.Warn,
-		Detail: "not installed; casting needs it", Fix: "install ffmpeg"})
+		Detail: "not installed; casting needs it", Fix: installhint.FFmpeg.Hint()})
 	expectDoctorCheck(t, rows, doctor.Check{Group: "tools", Title: "yt-dlp", Status: doctor.Warn,
-		Detail: "not installed; casting web links and YouTube search need it", Fix: "install yt-dlp"})
+		Detail: "not installed; casting web links and YouTube search need it", Fix: installhint.YTDLP.Hint()})
 	must(t, os.Remove(h.Path("bin/jq")))
 	expectDoctorCheck(t, readDoctorReport(t, h), doctor.Check{Group: "tools", Title: "jq", Status: doctor.Fail,
-		Detail: "not installed; scenes, beam menu and the status of a casting-only TV need it", Fix: "install jq"})
+		Detail: "not installed; scenes, beam menu and the status of a casting-only TV need it", Fix: installhint.JQ.Hint()})
 }
 
 func TestDoctor_MissingADB(t *testing.T) {
@@ -90,7 +92,7 @@ func TestDoctor_MissingADB(t *testing.T) {
 	must(t, os.Remove(h.Path("bin/adb")))
 	expectDoctorCheck(t, readDoctorReport(t, h), doctor.Check{Group: "tv droid", Title: "network debugging", Status: doctor.Warn,
 		Detail: "adb=1 is set but adb isn't installed, so shot, peek, the installed apps and what's playing don't work",
-		Fix:    "install adb: android-tools (Arch, Nix), android-platform-tools (Homebrew), adb (Debian, Ubuntu)"})
+		Fix:    installhint.ADB.Hint()})
 	if _, err := os.Stat(h.Path("asked-adb")); !os.IsNotExist(err) {
 		t.Error("doctor ran adb")
 	}
@@ -112,7 +114,7 @@ func TestDoctor_MissingCECClient(t *testing.T) {
 	must(t, os.Remove(h.Path("bin/cec-client")))
 	expectDoctorCheck(t, readDoctorReport(t, h), doctor.Check{Group: "tv desk", Title: "cec-client", Status: doctor.Fail,
 		Detail: "not installed; HDMI-CEC needs it",
-		Fix:    "install libcec (Arch: pacman -S libcec; Debian, Ubuntu: apt install cec-utils)"})
+		Fix:    installhint.CEC.Hint()})
 	if _, err := os.Stat(h.Path("asked-cec")); !os.IsNotExist(err) {
 		t.Error("doctor ran cec-client")
 	}
@@ -140,7 +142,7 @@ func TestDoctor_MissingHyprland(t *testing.T) {
 	noDoctorCheck(t, rows, "screen", "developer mode on tv")
 	must(t, os.Remove(h.Path("bin/hyprctl")))
 	expectDoctorCheck(t, readDoctorReport(t, h), doctor.Check{Group: "screen", Title: "hyprland", Status: doctor.Warn,
-		Detail: "not installed, so beam screen extend and mirror won't work"})
+		Detail: "not installed, so beam screen extend and mirror won't work", Fix: installhint.Hyprland.Hint()})
 	if _, err := os.Stat(h.Path("asked-screen")); !os.IsNotExist(err) {
 		t.Error("doctor ran a screen program")
 	}
@@ -168,7 +170,17 @@ func TestDoctor_AllOfIt(t *testing.T) {
 	screen := "screen:\n  - wireless screen: needs Linux\n"
 	if runtime.GOOS == "linux" {
 		casting += "  ✓ firewall: ufw isn't running, so nothing is blocked\n"
-		screen = "screen:\n  - wireless screen: Sunshine isn't installed (only needed for beam screen)\n"
+		const detail = "Sunshine isn't installed (only needed for beam screen)"
+		fix := ""
+		for _, row := range readDoctorReport(t, h) {
+			if row.Group == "screen" && row.Title == "wireless screen" {
+				fix = row.Fix
+			}
+		}
+		if !regexp.MustCompile(`(?i)sunshine`).MatchString(fix) {
+			t.Fatalf("doctor did not give installation instructions for Sunshine: %q", fix)
+		}
+		screen = "screen:\n  - wireless screen: " + detail + "  → " + fix + "\n"
 	}
 	h.Beam("doctor").Want(0, "config:\n  ✓ config: 2 TVs, 1 speaker\n  ✓ commands go to: bedroom\n"+
 		"tools:\n  ✓ python "+strings.TrimSpace(version.Out)+"\n  ✓ jq\n  ✓ ffmpeg\n  ✓ yt-dlp\n  ✓ beam-core\n"+

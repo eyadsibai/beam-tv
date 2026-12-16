@@ -82,7 +82,7 @@ func Redact(s string) string {
 	}
 	s = controlRe.ReplaceAllString(s, " ")
 	s = tokenRe.ReplaceAllString(s, "${1}…")
-	s = tokenFieldRe.ReplaceAllStringFunc(s, tokenField)
+	s = redactTokenFields(s)
 	s = withoutSecrets(HideSecrets(s))
 	// After each word that names a file, the text up to ": " (or the end) is "…"
 	var tails strings.Builder
@@ -293,13 +293,27 @@ func withoutSecrets(s string) string {
 	return s
 }
 
-// tokenField is rule 1b': "token: …" when the value looks like a token, else as it was
-func tokenField(m string) string {
-	sm := tokenFieldRe.FindStringSubmatch(m)
-	if len(sm[2]) < 6 || !strings.ContainsAny(sm[2], "0123456789") {
-		return m
+// redactTokenFields is rule 1b': "token: …" when the value looks like a token (6+ of
+// [A-Za-z0-9_-] with a digit). A rejected value rescans from its start so a "token:" inside
+// it (token: x-token: 12345678) is still seen, as Python and Swift's lookahead does.
+func redactTokenFields(s string) string {
+	var out strings.Builder
+	for {
+		m := tokenFieldRe.FindStringSubmatchIndex(s)
+		if m == nil {
+			break
+		}
+		val := s[m[4]:m[5]]
+		if len(val) >= 6 && strings.ContainsAny(val, "0123456789") {
+			out.WriteString(s[:m[3]])
+			out.WriteString("…")
+			s = s[m[5]:]
+		} else {
+			out.WriteString(s[:m[4]])
+			s = s[m[4]:]
+		}
 	}
-	return sm[1] + "…"
+	return out.String() + s
 }
 
 func cut(s string) string {

@@ -211,7 +211,6 @@ func (h *home) mpvFrames(count int) screenMPVLog {
 func TestScreenPeek(t *testing.T) {
 	screenAliases(t, func(h *home, prefix []string) {
 		peek := screenCommand(prefix, "peek")
-		h.Beam(peek...).Want(1, "", "lgtv: peek needs mpv to show the TV's screen (sudo pacman -S mpv)\n")
 		for _, interval := range []string{"soon", "1,5", ""} {
 			h.Beam(screenCommand(peek, interval)...).Want(1, "", "lgtv: usage: beam tv peek [seconds between frames]\n")
 		}

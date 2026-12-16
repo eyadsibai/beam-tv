@@ -5,8 +5,8 @@ import (
 	"testing"
 )
 
-// A scene's line read as the bash beam read it: comments, then Python's shlex.split with a
-// quote in the line, read -ra without
+// A scene's line: its comment, then Python's shlex.split's words with a quote in the line,
+// read -ra's without, as the bash beam had them, but for a # in quotes (#260)
 func TestSceneWords(t *testing.T) {
 	for _, c := range []struct {
 		line, shown string
@@ -21,10 +21,22 @@ func TestSceneWords(t *testing.T) {
 		{`cast 'a b' "c d"`, `cast 'a b' "c d"`, []string{"cast", "a b", "c d"}, ""},
 		{`cast a\ b 'c\d' "e\"f\g" ''` + "\r", `cast a\ b 'c\d' "e\"f\g" ''` + "\r", []string{"cast", "a b", `c\d`, `e"f\g`, ""}, ""},
 		{`cast x'y z'w "a\\b"`, `cast x'y z'w "a\\b"`, []string{"cast", "xy zw", `a\b`}, ""},
-		{`cast "a # b.mkv"`, `cast "a`, nil, "No closing quotation"}, // #260
-		{`cast 'it`, `cast 'it`, nil, "No closing quotation"},
-		{`cast "it\`, `cast "it\`, nil, "No escaped character"},
-		{`cast 'a' \`, `cast 'a' \`, nil, "No escaped character"},
+		// #260: a # in quotes is the word's; a comment's quotes are the comment's
+		{`cast "a # b.mkv" 'c #d'  # it's`, `cast "a # b.mkv" 'c #d' `, []string{"cast", "a # b.mkv", "c #d"}, ""},
+		{`cast "a \" # b"`, `cast "a \" # b"`, []string{"cast", `a " # b`}, ""},
+		{`cast a\ #b`, `cast a\`, []string{"cast", `a\`}, ""},                   // no quote: read -r's, the \ is itself
+		{`cast "a" b\ #c`, `cast "a" b\ #c`, []string{"cast", "a", "b #c"}, ""}, // a quote: an escaped space starts no word
+		// Which of the two it is, the command says, not its comment: a quote in the comment is the
+		// comment's, so this is read -r's as `cast a\ # comment` is
+		{`cast a\ # it's`, `cast a\`, []string{"cast", `a\`}, ""},
+		{`cast a\ #"b"`, `cast a\`, []string{"cast", `a\`}, ""},
+		// and with a quote in the command, the # after an escaped space is the word's, as a shell has it
+		{`cast "x" a\ # it's`, `cast "x" a\ # it's`, nil, "a quote that isn't closed"},
+		{`cast a\"b # c`, `cast a\"b`, []string{"cast", `a"b`}, ""},
+		{`cast 'it`, `cast 'it`, nil, "a quote that isn't closed"},
+		{`cast "it # a`, `cast "it # a`, nil, "a quote that isn't closed"},
+		{`cast "it\`, `cast "it\`, nil, `a \ at the end of the line`},
+		{`cast 'a' \`, `cast 'a' \`, nil, `a \ at the end of the line`},
 	} {
 		shown, words, ok, err := sceneWords(c.line)
 		if !ok || shown != c.shown || !slices.Equal(words, c.words) || (err == nil) != (c.err == "") ||
@@ -32,7 +44,7 @@ func TestSceneWords(t *testing.T) {
 			t.Errorf("%q: %v %q %q %v", c.line, ok, shown, words, err)
 		}
 	}
-	for _, line := range []string{"", "   ", "\t\r", "# a film", "#", "  # further in", "\v\f"} {
+	for _, line := range []string{"", "   ", "\t\r", "# a film", "#", "  # further in", "\v\f", "# it's"} {
 		if _, _, ok, _ := sceneWords(line); ok {
 			t.Errorf("%q: read as a line", line)
 		}
