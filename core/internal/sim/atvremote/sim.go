@@ -132,6 +132,7 @@ type State struct {
 	Refused         int       `json:"refused"`          // remote connections refused: a client it doesn't know
 	PairOpen        int       `json:"pair_open"`        // connections to the pair port open now
 	PairConnections int       `json:"pair_connections"` // connections to the pair port
+	PairRequests    int       `json:"pair_requests"`    // pairing requests: connections that asked to pair, not only read the certificate
 	Pongs           int       `json:"pongs"`
 	Paired          int       `json:"paired"`      // client certificates it knows
 	Open            int       `json:"open"`        // remote connections open now
@@ -177,7 +178,7 @@ type Sim struct {
 }
 
 // testNet is TEST-NET-1 (RFC 5737), on no real network: the addresses of the discovery lab's
-// devices (tests/contract/discovery_lab.py), and of nothing a computer has outside it.
+// devices (contract.Lab), and of nothing a computer has outside it.
 var testNet = net.IPNet{IP: net.IPv4(192, 0, 2, 0).To4(), Mask: net.CIDRMask(24, 32)}
 
 // Start makes the TV's certificate and listens on its three ports.
@@ -429,6 +430,7 @@ func (s *Sim) servePairing(c net.Conn) {
 		switch {
 		case m.has(poloPairingRequest):
 			s.mu.Lock()
+			s.st.PairRequests++
 			drop, refuse := s.st.DropPairing, s.st.RefusePairing
 			s.mu.Unlock()
 			if refuse != 0 {
@@ -789,7 +791,7 @@ func (s *Sim) Set(changes map[string]json.RawMessage) error {
 			var clear bool
 			if err = decode(raw, &clear); err == nil && clear {
 				st.Keys, st.Launches, st.Edits, st.Pairings = []Key{}, []string{}, []Edit{}, []Pairing{}
-				st.Connections, st.Refused, st.PairConnections, st.Pongs, st.Code = 0, 0, 0, 0, ""
+				st.Connections, st.Refused, st.PairConnections, st.PairRequests, st.Pongs, st.Code = 0, 0, 0, 0, 0, ""
 			}
 		case "forget_client":
 			err = decode(raw, &forget)

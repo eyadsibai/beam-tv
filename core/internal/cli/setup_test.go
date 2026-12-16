@@ -9,6 +9,7 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"runtime"
 	"strconv"
@@ -25,7 +26,7 @@ import (
 
 // setupBox is a home with conf for its config, a network with only these devices, and none of
 // the programs setup may run: not this computer's firewall, sudo or bar. Every question needs a
-// terminal, which a go test's stdin isn't; tests/contract/test_beam_setup.py answers them.
+// terminal, which a go test's stdin isn't; core/internal/contract/setup answers them.
 func setupBox(t *testing.T, conf string, devices ...discover.Device) {
 	t.Helper()
 	sandbox(t, conf)
@@ -157,8 +158,9 @@ func TestSetupOfASlowAndroidTV(t *testing.T) {
 		}
 	}
 	code, _, errs, _, _ := runBeam(t, "setup")
-	if got := configNow(t); code != 0 || got != conf || strings.Contains(errs, "pairing") || tv.State().PairConnections != 0 {
-		t.Errorf("exit %d, %d pairings\n%s\n%s", code, tv.State().PairConnections, errs, got)
+	// Setup may read which TV is there at the pair port (#252); it asks no pairing
+	if got := configNow(t); code != 0 || got != conf || strings.Contains(errs, "pairing") || tv.State().PairRequests != 0 {
+		t.Errorf("exit %d, %d pairing requests\n%s\n%s", code, tv.State().PairRequests, errs, got)
 	}
 }
 
@@ -258,9 +260,40 @@ func TestFirewallWithoutUfw(t *testing.T) {
 		{[]string{"-t", "desk", "firewall"}, 0, "desk is controlled over HDMI-CEC, with no network, so there's nothing to let through.\n", ""},
 		{[]string{"firewall", "open"}, 1, "", "beam: usage: beam firewall [remove]\n"},
 		{[]string{"wait-tv", "-1"}, 1, "", "beam: usage: beam wait-tv [seconds]\n"},
+		{[]string{"wait-tv", "1.5"}, 1, "", "beam: usage: beam wait-tv [seconds]\n"}, // the contract tests' seal reads 1.5 as 1.0.0.5
 	} {
 		if code, out, errs, _, handed := runBeam(t, c.args...); code != c.code || out != c.want || errs != c.says || handed {
 			t.Errorf("%v: exit %d, %q %q", c.args, code, out, errs)
+		}
+	}
+}
+
+// Only an address in numbers goes to sudo: a TV set up by name, or with what the shell would run,
+// is said instead. Here, not in the contract tests (core/internal/contract/setup), whose seal
+// refuses a config with such a TV in it.
+func TestFirewallOnlyAnAddressInNumbers(t *testing.T) {
+	if runtime.GOOS == "darwin" {
+		t.Skip("on a Mac there's no ufw")
+	}
+	setupBox(t, "")
+	bin := os.Getenv("PATH")
+	ran := filepath.Join(t.TempDir(), "ran")
+	for name, script := range map[string]string{"ufw": "exit 1", "systemctl": `[ "$*" = "is-active -q ufw" ]`,
+		"sudo": `echo "$*" >> '` + ran + "'"} {
+		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"+script+"\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, host := range []string{"den.local", "192.0.2.9;id", "$(id)", "--help", "fe80::1%eth0"} {
+		if err := os.WriteFile(config.ConfigFile(), []byte("BEAM_TV_box='dlna "+host+"'\nBEAM_TV=box\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		code, out, errs, _, _ := runBeam(t, "firewall")
+		if want := "beam: box is set up as " + host + "; a firewall rule needs its address, in numbers (or run: beam setup)\n"; code != 1 || out != "" || errs != want {
+			t.Errorf("%s: exit %d, %q %q", host, code, out, errs)
+		}
+		if _, err := os.Stat(ran); err == nil {
+			t.Fatalf("%s: sudo ran", host)
 		}
 	}
 }

@@ -34,6 +34,7 @@ package samsung
 
 import (
 	crand "crypto/rand"
+	"crypto/tls"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -206,6 +207,11 @@ type Sim struct {
 	sockets map[*simkit.WS]bool
 	prompt  chan struct{} // closed when another connection dismisses this pairing prompt
 	says    words
+	asked   int // GET /api/v2/s, for a test that the TV wasn't asked; not in State, which parity holds
+
+	tls  net.Listener // the TLS port's, nil while it's shut (tls_delay_ms)
+	cert tls.Certificate
+	api  simkit.Routes
 }
 
 // words are what it says instead of doing as it's asked.
@@ -219,6 +225,7 @@ type words struct {
 	reason             string     // the remote channel's handshake is refused with 403 and this reason
 	fault              string     // DLNA volume requests fail, saying this
 	rejectUnknownToken bool       // refuse an unknown token before accepting a new pairing
+	tlsDelayMS         int        // after coming on, its TLS port opens this much later
 }
 
 // Start starts the TV; it's listening once Start returns.
@@ -294,6 +301,7 @@ func start(opts Options) (s *Sim, err error) {
 		{Path: "/api/v2/applications/{id}", Handle: s.application},
 		{Methods: "GET", Path: "/api/v2/channels/{name}", Handle: s.channel},
 	}
+	s.tls, s.cert, s.api = ls[1], cert, api
 	s.server.Serve(ls[0], nil, api)
 	s.server.Serve(ls[1], &cert, api)
 	s.server.Serve(ls[2], nil, append(simkit.Routes{
@@ -314,13 +322,22 @@ func start(opts Options) (s *Sim, err error) {
 // Host is the address it serves on.
 func (s *Sim) Host() string { return s.opts.Host }
 
+// InfoAsks is how many times its device info (GET /api/v2/) was asked for.
+func (s *Sim) InfoAsks() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.asked
+}
+
 // ControlPort is the port of /_sim/state and /_sim/set.
 func (s *Sim) ControlPort() int { return dlnaPort }
 
 // Close ends every connection, and returns once its ports are free.
 func (s *Sim) Close() error {
 	s.close.Do(func() {
+		s.mu.Lock()
 		close(s.done)
+		s.mu.Unlock()
 		s.server.Close()
 		s.ssdp.Close()
 		s.player.Close()
@@ -377,6 +394,8 @@ func checkPairing(v string) error {
 //   - "refuse": true: the DLNA player refuses every video;
 //   - "forget": true: every client it knew is a new one; "clear": true: what clients did goes.
 //   - "reject_unknown_token": true: reject an unknown token, but permit pairing without one.
+//   - "tls_delay_ms": n: when it comes on from standby, its TLS port (the remote, and the REST
+//     app API on it) takes connections only n ms later, as a TV that's still starting.
 func (s *Sim) Set(changes map[string]any) error {
 	o, err := simkit.Changes(changes)
 	if err != nil {
@@ -444,6 +463,11 @@ func (s *Sim) set(changes *py.Object) error {
 			err = simkit.SetText(k, v, &says.nextToken)
 		case "reject_unknown_token":
 			err = simkit.SetBool(k, v, &says.rejectUnknownToken)
+		case "tls_delay_ms":
+			err = simkit.SetInt(k, v, &says.tlsDelayMS)
+			if err == nil && (says.tlsDelayMS < 0 || says.tlsDelayMS > 120000) {
+				err = errors.New("tls_delay_ms must be between 0 and 120000")
+			}
 		case "refusal":
 			if says.refusal = py.AsObject(v); says.refusal == nil && v != "" {
 				err = errors.New(`refusal is an object, or ""`)
@@ -527,6 +551,11 @@ func appList(v any) ([]App, error) {
 
 // setPower puts it in standby, where only REST answers, or wakes it (s.mu held).
 func (s *Sim) setPower(power string) {
+	if power == "on" && s.st.Power != "on" && s.says.tlsDelayMS > 0 && s.tls != nil {
+		s.tls.Close() // its server stops with it
+		s.tls = nil
+		go s.openTLS(time.Duration(s.says.tlsDelayMS) * time.Millisecond)
+	}
 	s.st.Power = power
 	s.ssdp.Enable(power == "on")
 	if power != "on" {
@@ -536,6 +565,31 @@ func (s *Sim) setPower(power string) {
 			delete(s.sockets, ws)
 		}
 	}
+}
+
+// openTLS opens the TLS port again after a while, if it's still on then and still shut.
+func (s *Sim) openTLS(after time.Duration) {
+	select {
+	case <-time.After(after):
+	case <-s.done:
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	select {
+	case <-s.done: // closed meanwhile (Close closes done with mu held)
+		return
+	default:
+	}
+	if s.tls != nil {
+		return
+	}
+	l, err := simkit.Listen(s.opts.Host, wssPort)
+	if err != nil {
+		return
+	}
+	s.tls = l
+	s.server.Serve(l, &s.cert, s.api)
 }
 
 func (s *Sim) wake() {
@@ -548,6 +602,7 @@ func (s *Sim) wake() {
 
 func (s *Sim) deviceInfo(w http.ResponseWriter, r *http.Request, _ string) {
 	s.mu.Lock()
+	s.asked++
 	silent, garbled, power := slices.Contains(s.st.Silent, "rest"), s.st.Garbled, s.st.Power
 	s.mu.Unlock()
 	if silent { // until the client gives up

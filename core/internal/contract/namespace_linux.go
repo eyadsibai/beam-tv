@@ -107,7 +107,7 @@ func covered() []string {
 	adapters, _ := filepath.Glob("/dev/cec*")
 	usb, _ := filepath.Glob("/dev/ttyACM*")
 	return slices.Concat([]string{"/run/avahi-daemon", "/run/dbus", "/run/systemd/resolve", "/run/nscd", "/run/mdnsd",
-		sessionDir()}, adapters, usb)
+		"/run/samba/winbindd", sessionDir()}, adapters, usb)
 }
 
 func sessionDir() string { return fmt.Sprintf("/run/user/%d", os.Getuid()) }

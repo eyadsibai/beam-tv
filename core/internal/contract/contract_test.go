@@ -32,7 +32,52 @@ func TestMain(m *testing.M) {
 		os.Exit(code)
 	}
 	Main(m, Programs{"killed-run": killedRun, "which-network": whichNetwork,
-		"stand-in": func([]string) int { fmt.Println("the stand-in"); return 0 }})
+		"stand-in": func([]string) int { fmt.Println("the stand-in"); return 0 }, "greeter": greeter, "leaves-one": leavesOne, "stray": stray})
+}
+
+// leavesOne is a lab's device that starts a program in a session of its own, which keeps its
+// stderr open after the device is stopped, as a daemon that forgets to let go of it would. The
+// program is this one again (stray): no other is there in every build, the Nix sandbox's has
+// only /bin/sh.
+func leavesOne([]string) int {
+	exe, err := os.Executable()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	stray := &exec.Cmd{Path: exe, Args: []string{"stray"}, Stderr: os.Stderr, SysProcAttr: &syscall.SysProcAttr{Setsid: true}}
+	if err := stray.Start(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	fmt.Println("ready")
+	time.Sleep(time.Hour) // until it's stopped
+	return 0
+}
+
+// stray is what leavesOne leaves: it outlives the lab's wait for a device's output by far.
+func stray([]string) int {
+	time.Sleep(20 * time.Second)
+	return 0
+}
+
+// greeter is a lab's device: it says hello on each connection to the address it's given, once
+// it has said it's ready.
+func greeter(args []string) int {
+	l, err := net.Listen("tcp", args[0])
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	fmt.Println("ready on", l.Addr())
+	for {
+		c, err := l.Accept()
+		if err != nil {
+			return 1
+		}
+		fmt.Fprintln(c, "hello")
+		c.Close()
+	}
 }
 
 // whichNetwork is a test run that says which network it's in (Linux).
@@ -389,7 +434,7 @@ func TestSafeHost(t *testing.T) {
 		"tv": false, "localhost": false, "tv.local": false, "192.0.2.7": false, "192.0.2.7:80": false, "10.1": false, "3232235777": false,
 		"0xc0a80101": false, "0177.1": true, "fe80::1": false, "[fe80::1%eth0]:80": false, "0.0.0.0": false, "$HOST": false, "cec0": false,
 	} {
-		if err := safeHost(host); (err == nil) != ok {
+		if err := ordinary.safeHost(host); (err == nil) != ok {
 			t.Errorf("%q: %v", host, err)
 		}
 	}
@@ -409,7 +454,7 @@ func TestSafeSetting(t *testing.T) {
 		"BEAM_TV_den=lg 127.0.0.2xmac=$M": false,
 	} {
 		name, value, _ := strings.Cut(setting, "=")
-		if err := safeSetting(name, value); (err == nil) != ok {
+		if err := ordinary.safeSetting(name, value); (err == nil) != ok {
 			t.Errorf("%s: %v", setting, err)
 		}
 	}
@@ -431,7 +476,7 @@ func TestSafeSettings(t *testing.T) {
 		"x BEAM_TV_HOST=192.0.2.7<f\n": false, "x BEAM_TV_HOST=tv|f\n": false, "x BEAM_TV_HOST=tv;f\n": false,
 		"x BEAM_TV_HOST='<tv'\n": false,
 	} {
-		if err := safeSettings(line); (err == nil) != ok {
+		if err := ordinary.safeSettings(line); (err == nil) != ok {
 			t.Errorf("%q: %v", line, err)
 		}
 	}
@@ -508,7 +553,7 @@ func sourced(t *testing.T, name, text string) error {
 	if err := os.WriteFile(filepath.Join(dir, name), []byte(text+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	return sealedFiles(home)
+	return ordinary.sealedFiles(home)
 }
 
 // An address is one however its characters are written.
@@ -518,7 +563,7 @@ func TestSafeInput(t *testing.T) {
 		"10.1": false, "10.1.": false, "10.1\v": false, "a\v10.1": false, "a\u00a010.1": false, "\uff11\uff10.1": false, "10\u30021": false, "10\u200b.1": false, "\u0661\u0660.1": false,
 		"lg:tv": false, "lg\uff1atv": false, "lg:auto": false, "cec:auto": true, "hdmi:/dev/cec1": true, "cec:tv": false,
 	} {
-		if err := safeInput(text); (err == nil) != ok {
+		if err := ordinary.safeInput(text); (err == nil) != ok {
 			t.Errorf("%q: %v", text, err)
 		}
 	}
@@ -557,14 +602,14 @@ func TestOnlyLoopback(t *testing.T) {
 		"lg 127.250.250.250 mac=02:00:00:00:00:01 api_port=6466": true, "http://127.0.0.1:9": true, "::1": true, "[::1]:80": true,
 		"7.1.1": true, "/dev/cec0": true, "12:30:45": true, "~/.local/bin": true,
 		"lg 10.0.0.1": false, "heos:192.0.2.1:1255": false, "http://u@192.0.2.1/x": false, "a=0.0.0.0": false,
-		"::ffff:192.0.2.1": false, "fe80::1%eth0": false, "tv.local": false, "http://TV.LOCAL.:80/": false, "lg:tv.local": false,
+		"::ffff:192.0.2.1": false, "fe80::1%eth0": false, "1::2": false, "fe80:1::2": false, "lg:2001:db8:1::2": false, "::1:2001:db8::1": false, "tv.local": false, "http://TV.LOCAL.:80/": false, "lg:tv.local": false,
 		"lg:fe80::1": false, "tv.lan:3000": false, "tv.home.arpa": false, "config.local/x": false, "02:00:00:00:00:01": true,
 		// An LG TV's Home screen, as Beam notes what a TV showed: an app, never a host. Only it
 		`{"living": {"com.limelight.webos": {"prev": "com.webos.app.home", "at": 1}}}`: true, "com.webos.app.home": true,
 		"COM.WEBOS.APP.HOME": true, "tv.home": false, "app.home": false, "webos.app.home": false, "x.com.webos.app.home": false,
 		"com.webos.app.home.local": false, "lg:com.webos.app.home": true,
 	} {
-		if err := onlyLoopback(text); (err == nil) != ok {
+		if err := ordinary.onlyLoopback(text); (err == nil) != ok {
 			t.Errorf("%q: %v", text, err)
 		}
 	}
@@ -1029,6 +1074,194 @@ func TestTheEndOfATest_ASlowDeath(t *testing.T) {
 	}
 	if _, err := os.Stat(h.Dir); err == nil {
 		t.Errorf("%s is still there", h.Dir)
+	}
+}
+
+// A process still starting as its test ends: the script has gone, and what it put in the
+// background is in its exec, where /proc shows its environment empty (or cut short) for a
+// moment. The end waits to see whose it is, and stops it (#394). Not parallel: environ is the
+// package's.
+func TestTheEndOfATest_AProcessStillStarting(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("macOS doesn't show another process's HOME")
+	}
+	r := &recorder{TB: t}
+	h := New(r)
+	h.Script("sleep 122 >/dev/null 2>&1 & echo $! >'" + h.Path("sleep.pid") + "'").Wait()
+	b, err := os.ReadFile(h.Path("sleep.pid"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(b)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	looks := 0
+	environ = func(p int) ([]byte, error) {
+		if p == pid && looks < 10 { // in its exec for 10 looks: about 200 ms
+			looks++
+			return nil, nil
+		}
+		return readEnviron(p)
+	}
+	defer func() { environ = readEnviron }()
+	if said := r.end(); strings.Count(said, "sleep 122") != 1 {
+		t.Errorf("it said %q", said)
+	}
+	if left := homed(h.Dir); len(left) > 0 {
+		t.Errorf("still running: %v", left)
+	}
+	if looks < 10 {
+		t.Errorf("looked at it %d times while it started", looks)
+	}
+}
+
+// A process with no environment at all, outside the home: just started, it can't be told
+// from one in its exec, and the end waits for it no longer than its grace; older than an exec
+// takes, it adds no wait. Either way the end says nothing of it and leaves it running. Not
+// parallel: age is the package's, and no other test's end is to wait for it.
+func TestTheEndOfATest_AProcessWithoutEnvironment(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("macOS doesn't show another process's HOME")
+	}
+	// sleep by its path, with an empty environment: not env -i, which looks sleep up in /bin
+	// and /usr/bin, where the Nix build has no sleep
+	sleep, err := exec.LookPath("sleep")
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := &exec.Cmd{Path: sleep, Args: []string{"sleep", "123"}, Env: []string{}}
+	if err := other.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { other.Process.Kill(); other.Wait() }()
+	if !wait(5*time.Second, func() bool { return cmdline(other.Process.Pid) == "sleep 123" }) {
+		t.Fatal("sleep didn't start")
+	}
+	defer func() { age = sinceStart }()
+	for _, c := range []struct {
+		what   string
+		old    bool
+		within time.Duration
+	}{{"just started", false, 5 * time.Second}, {"an hour old", true, time.Second}} {
+		age = func(pid int) time.Duration {
+			if pid == other.Process.Pid && c.old {
+				return time.Hour
+			}
+			return sinceStart(pid)
+		}
+		r := &recorder{TB: t}
+		New(r)
+		began := time.Now()
+		if said := r.end(); said != "" {
+			t.Errorf("%s: it said %q", c.what, said)
+		}
+		if took := time.Since(began); took > c.within {
+			t.Errorf("%s: the end took %v", c.what, took)
+		}
+		if !aRunningProgram(other.Process.Pid) {
+			t.Fatalf("%s: it stopped a process that isn't the home's", c.what)
+		}
+	}
+}
+
+// Whose a process is, from its environment as /proc shows it: whole, or cut short or empty
+// as it is for a moment in an exec (#394). Not parallel: environ is the package's.
+func TestHomeIn(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("macOS has no /proc")
+	}
+	zombie := exec.Command("true")
+	if err := zombie.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer zombie.Wait()
+	if !wait(5*time.Second, func() bool {
+		stat, _ := os.ReadFile(fmt.Sprintf("/proc/%d/stat", zombie.Process.Pid))
+		return strings.Contains(string(stat), ") Z ")
+	}) {
+		t.Fatal("true didn't end")
+	}
+	defer func() { environ, age = readEnviron, sinceStart }()
+	for _, c := range []struct {
+		env      string
+		pid      int // whose stat is read: this test's, running, or a zombie
+		in, sure bool
+		old      bool // started longer ago than an exec takes
+	}{
+		{"HOME=/h\x00", os.Getpid(), true, true, false},
+		{"A=1\x00HOME=/h/x\x00B=2\x00", os.Getpid(), true, true, false},
+		{"HOME=/hx\x00", os.Getpid(), false, true, false},
+		{"HOME=/e\x00", os.Getpid(), false, true, false},
+		{"A=1\x00", os.Getpid(), false, true, false}, // whole, without a HOME
+		{"HOME=/h\x00A=", os.Getpid(), true, true, false},
+		{"A=1\x00HOME=/h", os.Getpid(), false, false, false}, // HOME=/hx, cut short
+		{"A=1\x00HO", os.Getpid(), false, false, false},
+		{"", os.Getpid(), false, false, false}, // in its exec
+		{"", os.Getpid(), false, true, true},   // without an environment, long since started
+		{"A=1\x00HOME=/h", os.Getpid(), false, true, true},
+		{"", zombie.Process.Pid, false, true, false},
+	} {
+		environ = func(int) ([]byte, error) { return []byte(c.env), nil }
+		age = func(int) time.Duration {
+			if c.old {
+				return time.Hour
+			}
+			return 0
+		}
+		if in, sure := homeIn(c.pid, "/h"); in != c.in || sure != c.sure {
+			t.Errorf("%q (pid %d, old %t): in %t, sure %t", c.env, c.pid, c.old, in, sure)
+		}
+	}
+	environ = func(int) ([]byte, error) { return nil, os.ErrPermission } // another user's
+	if in, sure := homeIn(os.Getpid(), "/h"); in || !sure {
+		t.Errorf("unreadable: in %t, sure %t", in, sure)
+	}
+}
+
+// How long ago a process started, as /proc has it: a sleep started 300 ms ago, about that.
+func TestSinceStart(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS != "linux" {
+		t.Skip("macOS has no /proc")
+	}
+	sleep := exec.Command("sleep", "124")
+	if err := sleep.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { sleep.Process.Kill(); sleep.Wait() }()
+	time.Sleep(300 * time.Millisecond)
+	if ago := sinceStart(sleep.Process.Pid); ago < 200*time.Millisecond || ago > 3*time.Second {
+		t.Errorf("started %v ago", ago)
+	}
+	if ago := sinceStart(1 << 30); ago != 0 {
+		t.Errorf("one that isn't there started %v ago", ago)
+	}
+}
+
+// Which processes can be in an exec: a program running, not a zombie, the kernel's or one gone.
+func TestARunningProgram(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS != "linux" {
+		t.Skip("macOS has no /proc")
+	}
+	if !aRunningProgram(os.Getpid()) {
+		t.Error("this test isn't running")
+	}
+	zombie := exec.Command("true")
+	if err := zombie.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer zombie.Wait()
+	if !wait(5*time.Second, func() bool { return !aRunningProgram(zombie.Process.Pid) }) {
+		t.Error("a zombie is running")
+	}
+	if aRunningProgram(1 << 30) {
+		t.Error("a process that isn't there is running")
+	}
+	// The kernel's threads, where this run can see them (not in a PID namespace of its own)
+	if stat, err := os.ReadFile("/proc/2/stat"); err == nil && strings.Contains(string(stat), "(kthreadd)") && aRunningProgram(2) {
+		t.Error("kthreadd is running")
 	}
 }
 

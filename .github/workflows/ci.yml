@@ -302,7 +302,6 @@ jobs:
           go-version-file: core/go.mod
           cache: false
 
-      # test_beam_discover.py puts its devices on a network of its own (unshare)
       # Sunshine's ports lie among those the system gives to connections out: a test's own
       # connection on one of them fails another test of beam screen
       - name: User namespaces, and Sunshine's ports kept free

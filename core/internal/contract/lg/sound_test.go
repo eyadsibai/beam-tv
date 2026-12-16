@@ -147,13 +147,20 @@ func (h *home) startAsked(args ...string) *contract.Process {
 	return p
 }
 
-// signal sends sig to p's process group. Once, on a loaded runner, unmute had ended by the
-// time the test let it go on, and all the test said was "no such process" (#384): so it says how
-// and when p ended, and what it left behind.
+// signal sends sig to p's process group, and fails the test, saying how and when p ended and
+// what it left behind, when p had ended before it. Once, on a loaded runner, all the test said
+// was "no such process" (#384).
 func (h *home) signal(p *contract.Process, what string, sig syscall.Signal) {
 	h.t.Helper()
+	before := p.Ended()
 	err := syscall.Kill(-p.PID(), sig)
-	if err == nil && !p.Ended() {
+	if h.afterKill != nil {
+		h.afterKill()
+	}
+	// The kill reached it (it was there, or had ended and not been waited for yet). Ended
+	// now, it had ended before only for a stop: once stopped, a process can't end by itself,
+	// but once continued it may end at once, before this looks (#384)
+	if err == nil && !before && (sig == syscall.SIGCONT || !p.Ended()) {
 		return
 	}
 	if err != nil && err != syscall.ESRCH {
@@ -173,6 +180,17 @@ func (h *home) signal(p *contract.Process, what string, sig syscall.Signal) {
 	}
 	h.t.Fatalf("%s had ended before the test could send it %q: %s, %v after it started\nstdout: %q\nstderr: %q\nleft: %q",
 		what, sig.String(), how, p.Lasted(), r.Out, r.Err, left)
+}
+
+// signal says a process the signal reached was there, though it ends straight after, before
+// signal looks: as unmute does once continued, when a later mute has had its turn (#384).
+func TestSignal_AProcessThatEndsOnceTheSignalComes(t *testing.T) {
+	h := newTV(t)
+	p := h.Script(`trap 'exit 0' CONT; : >ready; while :; do sleep 0.01; done`)
+	h.Until("the script to be ready", func() bool { _, err := os.Stat(h.Path("ready")); return err == nil })
+	h.afterKill = func() { time.Sleep(300 * time.Millisecond) } // this test's home alone
+	h.signal(p, "the script", syscall.SIGCONT)
+	p.Wait().Want(0, "", "")
 }
 
 // lock holds lg-<host>.lock, as another mute or unmute for this TV does, until unlock.
@@ -225,18 +243,31 @@ func TestSound_TheLastOneAskedWins(t *testing.T) {
 }
 
 func TestSound_ALaterRequestKilledWhileItWaitsDoesntCount(t *testing.T) {
-	// mute waits; unmute asks after it, then is stopped (Ctrl-C, a timeout) before its turn:
-	// the mute still happens
-	h := newTV(t)
-	unlock := h.lock()
-	a := h.startAsked("mute")
-	b := h.startAsked("unmute")
-	b.CtrlC()
-	b.Wait()
-	time.Sleep(300 * time.Millisecond)
-	unlock()
-	a.Wait().Want(0, "", "")
-	h.wantMuted(true)
+	// mute waits; unmute asks after it, then is stopped (Ctrl-C, a SIGTERM from a timeout)
+	// before its turn: the mute still happens, and the unmute never does
+	for _, sig := range []syscall.Signal{syscall.SIGINT, syscall.SIGTERM} {
+		t.Run(sig.String(), func(t *testing.T) {
+			if sig == syscall.SIGTERM && !contract.InGo() {
+				t.Skip("the bash beam runs mute as a child, not as its last act: a SIGTERM ends bash, and the child unmutes")
+			}
+			h := newTV(t)
+			unlock := h.lock()
+			a := h.startAsked("mute")
+			b := h.startAsked("unmute")
+			if sig == syscall.SIGINT {
+				b.CtrlC()
+			} else {
+				b.Signal(sig)
+			}
+			// The lock is let go while unmute could still be waiting for it, had the signal
+			// not ended it at once (it once waited 2 s before ending)
+			time.Sleep(300 * time.Millisecond)
+			unlock()
+			b.Wait()
+			a.Wait().Want(0, "", "")
+			h.wantMuted(true)
+		})
+	}
 }
 
 func TestSound_AnEarlierOneLeavesTheTVBeOnceTheLaterOneIsGone(t *testing.T) {

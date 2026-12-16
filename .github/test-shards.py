@@ -42,7 +42,6 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # a time (the table at the end of a --parallel job's log)
 UNIT_LINUX = {
     "contract.test_beam_chromecast": 47,
-    "contract.test_beam_discover": 234,
     "contract.test_beam_doctor": 6,
     "contract.test_beam_lg_apps": 1,
     "contract.test_beam_lg_pipe": 1,
@@ -51,9 +50,7 @@ UNIT_LINUX = {
     "contract.test_beam_library": 48,
     "contract.test_beam_mcp": 8,
     "contract.test_beam_scenes": 10,
-    "contract.test_beam_settings": 15,
     "contract.test_beam_settings_go": 1,
-    "contract.test_beam_setup": 612,
     "contract.test_beam_speakers": 81,
     "contract.test_beam_status": 32,
     "contract.test_beam_web": 31,
@@ -106,7 +103,6 @@ UNIT_LINUX = {
 UNIT_MACOS = {
     "contract.test_beam_doctor": 20,
     "contract.test_beam_library": 60,
-    "contract.test_beam_settings": 42,
     "contract.test_beam_speakers": 73,
     "contract.test_beam_web": 40,
     "contract.test_caster": 300,
@@ -137,7 +133,6 @@ UNIT_MACOS = {
 # at the end of a run's log
 CONTRACT_GO_LINUX = {
     "test_beam_chromecast": 27,
-    "test_beam_discover": 198,
     "test_beam_doctor": 5,
     "test_beam_lg_apps": 40,
     "test_beam_lg_pipe": 19,
@@ -146,9 +141,7 @@ CONTRACT_GO_LINUX = {
     "test_beam_library": 34,
     "test_beam_mcp": 7,
     "test_beam_scenes": 1,
-    "test_beam_settings": 5,
     "test_beam_settings_go": 52,
-    "test_beam_setup": 585,
     "test_beam_speakers": 46,
     "test_beam_status": 18,
     "test_beam_web": 27,
@@ -175,7 +168,6 @@ CONTRACT_GO_MACOS = {
     "test_beam_lg_screen": 37,
     "test_beam_lg_youtube": 128,
     "test_beam_library": 40,
-    "test_beam_settings": 30,
     "test_beam_settings_go": 40,
     "test_beam_speakers": 43,
     "test_cast_pipe": 80,
@@ -202,6 +194,9 @@ UNLISTED = 1  # seconds, for a module not in the table
 # Modules that can't run beside others (--parallel runs them after the rest, one at a time), named
 # from tests/, and why. check fails when one is no module any suite discovers.
 ALONE = {
+    "contract.test_screen": "Sunshine's own ports: beam screen on fails when another module's Sunshine has them",
+    "contract.test_screen_setup": "Sunshine's own ports: beam screen on fails when another module's Sunshine has them",
+    "contract.test_screen_tv": "Sunshine's own ports: beam screen on fails when another module's Sunshine has them",
 }
 
 

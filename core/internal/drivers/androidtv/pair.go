@@ -126,10 +126,11 @@ func (d *Driver) PairWithCode(ctx context.Context, address string, in io.Reader,
 		return "paired; not saved, since ANDROIDTV_HOST names a TV other than the one set up " +
 			"(beam setup <ip> sets it up)", nil
 	}
-	if _, err := config.AdoptTV("androidtv", h, d.info.Name); err != nil {
+	saved, err := config.AdoptTV("androidtv", h, d.info.Name)
+	if err != nil {
 		return "", device.Wrap(device.ErrCantDo, "paired, but the TV couldn't be saved: "+err.Error(), err)
 	}
-	if err := config.SaveTVMAC("androidtv", h, mac); err != nil {
+	if err := config.SaveTVMAC(saved, "androidtv", h, mac); err != nil {
 		return "", device.Wrap(device.ErrCantDo, "paired, but the TV's MAC address couldn't be saved: "+err.Error(), err)
 	}
 	return "paired.", nil
@@ -171,4 +172,28 @@ func or(s, def string) string {
 		return def
 	}
 	return s
+}
+
+// Identity is the MAC address in the certificate of the TV at the address set up, read at its
+// pairing port without pairing, as pairing saves it (device.Identifier). A computer that has
+// no certificate of its own yet has never paired a TV, and doesn't make one for this.
+func (d *Driver) Identity(ctx context.Context) string {
+	tighten()
+	if d.host == "" {
+		return ""
+	}
+	_, pairPort, err := d.ports(d.host)
+	if err != nil {
+		return ""
+	}
+	c, err := d.client()
+	if err != nil {
+		return ""
+	}
+	c.StepTimeout = stepTimeout
+	_, mac, err := c.PeerIdentity(ctx, net.JoinHostPort(d.host, strconv.Itoa(pairPort)))
+	if err != nil {
+		return ""
+	}
+	return mac
 }
