@@ -2,6 +2,7 @@ package samsung
 
 import (
 	"context"
+	"fmt"
 	"net"
 	"net/http"
 	"os"
@@ -91,34 +92,53 @@ func (s *session) FallbackApps() []device.App {
 	return out
 }
 
+// wakeAnswerWait is how long a TV that answered nothing before its wake packet gets to
+// answer at all, before beam app gives up on it: it may be in deep standby, or there may be no
+// TV there (a wrong address, a network that's down). One that answered gets wakeWait to come on.
+var wakeAnswerWait, wakeWait = 20 * time.Second, time.Minute
+
 // PrepareAppLaunch wakes the TV before looking up the app. After Wake-on-LAN,
 // wait for both its power state and the port that serves its app API.
+//
+// A TV that answers nothing, with no MAC saved to wake it by, isn't woken: the launch then says
+// it can't reach it, as it did before beam app woke a TV, rather than that a MAC is missing.
 func (d *Driver) PrepareAppLaunch(ctx context.Context, say func(string)) error {
 	h, err := d.address()
 	if err != nil {
 		return err
 	}
-	if in, ok := d.deviceInfo(ctx, h, 2*time.Second); ok && (!in.described || poweredOn(in.dev)) {
+	in, answered := d.deviceInfo(ctx, h, 2*time.Second)
+	if answered && (!in.described || poweredOn(in.dev)) {
 		return nil
 	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	if !answered && (d.mac == "" || d.elsewhere()) {
+		return nil
+	}
 	if err := d.sendWake(h); err != nil {
 		return err
 	}
 	say("the TV is off: turning it on")
-	wait, cancel := context.WithTimeout(ctx, time.Minute)
+	wait, cancel := context.WithTimeout(ctx, wakeWait)
 	defer cancel()
+	answerBy := time.Now().Add(wakeAnswerWait)
 	poll := time.NewTicker(500 * time.Millisecond)
 	defer poll.Stop()
 	for {
-		if in, ok := d.deviceInfo(wait, h, 2*time.Second); ok && in.described && poweredOn(in.dev) {
+		in, ok := d.deviceInfo(wait, h, 2*time.Second)
+		answered = answered || ok
+		if ok && in.described && poweredOn(in.dev) {
 			dial := netdial.Dialer{Timeout: time.Second}
 			if conn, err := dial.DialContext(wait, "tcp", net.JoinHostPort(h, d.tlsPort)); err == nil {
 				conn.Close()
 				return nil
 			}
+		}
+		if !answered && time.Now().After(answerBy) {
+			return device.Errorf(device.ErrUnreachable, fmt.Sprintf("the TV at %s didn't answer, even after Wake-on-LAN; "+
+				"check its address, and that it's on the network", h))
 		}
 		select {
 		case <-poll.C:

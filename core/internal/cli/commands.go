@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
@@ -402,7 +403,8 @@ func (c *command) mute(ctx context.Context, on bool) int {
 // pipe is beam pipe, the bar's live connection: commands on stdin, one a line, and what
 // changes on the TV on stdout, as JSON lines: the driver's own (Piper), or beam's. A TV that doesn't answer at once is said
 // to be off first ({"power": "off"}), before connecting gives up on it. It exits 0 when
-// stdin ends and 1 when the TV goes away, and ends by the signal on Ctrl-C.
+// stdin ends and 1 when the TV goes away, and ends by the signal on Ctrl-C, a SIGTERM (as the bar
+// and the Mac app stop it) or a SIGHUP, with its line in the log.
 func (c *command) pipe(ctx context.Context) int {
 	if k, ok := c.drv.(device.Knocker); ok && k.Off(ctx) {
 		fmt.Fprintln(c.stdout, `{"power": "off"}`)
@@ -412,7 +414,7 @@ func (c *command) pipe(ctx context.Context) int {
 		return code
 	}
 	defer s.Close()
-	ctx, catching := untilSignal(ctx, os.Interrupt)
+	ctx, catching := untilSignal(ctx, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer catching.stop()
 	var err error
 	if p, ok := s.(device.Piper); ok {
@@ -499,6 +501,7 @@ func untilSignalWithCleanUp(ctx context.Context, sigs ...os.Signal) (context.Con
 func untilSignalThen(ctx context.Context, first func(reset func()), sigs ...os.Signal) (context.Context, *catching) {
 	ctx, cancel := context.WithCancelCause(ctx)
 	c := &catching{ch: make(chan os.Signal, 1), cancel: cancel, ended: make(chan struct{}), read: make(chan struct{})}
+	catchers.Add(1)
 	notify(c.ch, sigs...)
 	go func() {
 		defer close(c.read)
@@ -518,6 +521,10 @@ func untilSignalThen(ctx context.Context, first func(reset func()), sigs ...os.S
 	return ctx, c
 }
 
+// catchers counts the untilSignals in force: while there's one, the command catches its signals
+// itself (signalled leaves them to it).
+var catchers atomic.Int32
+
 // catching is untilSignal's hold on its signals.
 type catching struct {
 	ch          chan os.Signal
@@ -531,6 +538,7 @@ func (c *catching) last() {
 	c.once.Do(func() {
 		signal.Stop(c.ch) // nothing is sent to ch once this returns
 		close(c.ended)
+		catchers.Add(-1)
 	})
 	<-c.read
 }

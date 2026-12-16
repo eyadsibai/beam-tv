@@ -744,9 +744,37 @@ func (c *command) dispatch(ctx context.Context, o op, rest []string, tv *config.
 		}
 	}
 	if !stoppable[c.kind] {
-		return c.do(ctx, o, rest, tv)
+		return c.signalled(ctx, func(ctx context.Context) int { return c.do(ctx, o, rest, tv) })
 	}
 	return c.stoppably(ctx, func(ctx context.Context) int { return c.do(ctx, o, rest, tv) })
+}
+
+// signalled runs do, a TV command, so that a Ctrl-C, a SIGTERM or a SIGHUP that it doesn't catch
+// itself still leaves its line in the log, as the bash beam's last act (tvcommon.py's supervise)
+// wrote it: exit 130, 143 or 129, "stopped by a signal". beam then ends by the signal at once,
+// as the tool supervise ran did, so what the command was waiting to do (its turn to mute, say)
+// isn't done. A command that catches the signal itself (untilSignal: pipe, remote, pair, ...)
+// does as it says, and a moment a driver holds signals back for (device.HoldSignals: Android
+// TV's Info key, held down) is waited for. One ignored since beam started (nohup, a script's
+// `beam ... &`) stays ignored.
+func (c *command) signalled(ctx context.Context, do func(context.Context) int) int {
+	ch := make(chan os.Signal, 1)
+	notify(ch, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	defer signal.Stop(ch)
+	done := make(chan int, 1)
+	go func() { done <- do(ctx) }()
+	select {
+	case code := <-done:
+		return code
+	case sig := <-ch:
+		if catchers.Load() > 0 { // the command's own to say
+			return <-done
+		}
+		for device.SignalsHeld() {
+			time.Sleep(20 * time.Millisecond)
+		}
+		return c.stoppedBy(sig.(syscall.Signal))
+	}
 }
 
 // stoppably runs do until it ends, or a signal ends it and then beam. Whoever read beam's

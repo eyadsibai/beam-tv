@@ -485,7 +485,7 @@ func (c *command) key(ctx context.Context, args []string) int {
 }
 
 func (c *command) holdKey(ctx context.Context, args []string) int {
-	const usage = "usage: beam tv key --hold <duration> <key> (for example: --hold 1s RIGHT; up to 30s)"
+	usage := c.voice().usage("key --hold")
 	if len(args) != 2 || strings.TrimSpace(args[1]) == "" {
 		return c.usage(usage)
 	}
@@ -496,6 +496,11 @@ func (c *command) holdKey(ctx context.Context, args []string) int {
 	holder, ok := c.drv.(device.KeyHolder)
 	if !ok {
 		return c.say(device.Unsupported("hold a remote key"))
+	}
+	if k, ok := c.drv.(device.KeyChecker); ok { // as beam key: a key the TV hasn't is never pressed
+		if err := k.CheckKeys([]device.Key{device.Key(args[1])}); err != nil {
+			return c.say(err)
+		}
 	}
 	// The first signal ends the hold, and the next ones wait until the key is up: a key left
 	// pressed keeps repeating on the TV. One Ctrl-C can come twice (from the terminal's process
