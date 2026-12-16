@@ -30,6 +30,8 @@ type Process struct {
 	ended    chan struct{} // closed once it has, and all it wrote is in out and err
 	typed    string        // all that Write has sent
 	failed   error         // why it has no exit code, then
+	// when it started, and when it ended (once ended is closed)
+	began, endedAt time.Time
 }
 
 // Start starts beam with these arguments. Its stdin stays open: Write to it, or CloseInput.
@@ -108,12 +110,14 @@ func (h *Home) startIfSealed(what string, argv []string, on files) (*Process, er
 	if err := p.cmd.Start(); err != nil {
 		return nil, err
 	}
+	p.began = time.Now()
 	run.watchdog.started(p.cmd.Process.Pid)
 	go func() {
 		if err := p.cmd.Wait(); errors.Is(err, exec.ErrWaitDelay) {
 			p.failed = errors.New("it ended, and left something running that holds its output")
 		}
 		run.watchdog.stopped(p.cmd.Process.Pid)
+		p.endedAt = time.Now()
 		close(p.ended)
 	}()
 	return p, nil
@@ -171,6 +175,14 @@ func (p *Process) signalGroup(s syscall.Signal) error {
 
 // Ended is whether it has ended by now.
 func (p *Process) Ended() bool { return p.hasEnded() }
+
+// Lasted is how long it ran, from its start to its end; 0 while it runs.
+func (p *Process) Lasted() time.Duration {
+	if !p.hasEnded() {
+		return 0
+	}
+	return p.endedAt.Sub(p.began)
+}
 
 func (p *Process) hasEnded() bool {
 	select {

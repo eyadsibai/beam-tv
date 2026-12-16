@@ -85,7 +85,7 @@ func TestDevMode_BadTokensAndUsage(t *testing.T) {
 		}
 		h.Beam("devmode", "set").Want(1, "", "lgtv: usage: beam tv devmode set <sessionToken>\n")
 		h.Beam("devmode", "frob").Want(1, "", "lgtv: usage: beam tv devmode [renew [--quiet] | status | fetch | set <token> | gui]\n")
-		h.Beam("devmode", "gui").Want(1, "", "lgtv: webos-dev-manager isn't installed (run: just switch)\n")
+		// devmode gui without webos-dev-manager: install_test.go, with its install hint
 		if _, err := os.Stat(tokenPath); !os.IsNotExist(err) {
 			t.Errorf("token file exists after bad set/usage: err=%v", err)
 		}

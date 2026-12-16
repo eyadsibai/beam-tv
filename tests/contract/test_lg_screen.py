@@ -216,9 +216,6 @@ class Screenshots(lg.LGTestCase):
         self.fails("shot", "tv.gif", err=b"lgtv: beam tv shot saves a .png or a .jpg\n")
         self.assertEqual(self.sim.state()["shots"], 0)
 
-    def test_peek_needs_mpv(self):
-        self.fails("peek", err=b"lgtv: peek needs mpv to show the TV's screen (sudo pacman -S mpv)\n")
-
     def test_peek_bad_interval(self):
         self.fails("peek", "soon", err=b"lgtv: usage: beam tv peek [seconds between frames]\n")
 

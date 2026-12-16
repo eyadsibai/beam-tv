@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"os"
 	"regexp"
 	"time"
 
@@ -59,7 +60,10 @@ type remoteErr struct {
 
 func (e *remoteErr) Error() string { return e.why }
 
-func (e *remoteErr) Is(target error) bool { return target == e.kind }
+func (e *remoteErr) Unwrap() error { return e.kind }
+
+// ErrPairPromptTimeout means the TV showed a prompt and received no answer.
+var ErrPairPromptTimeout = fmt.Errorf("pairing prompt timed out: %w", device.ErrNotPaired)
 
 // channel is an open remote WebSocket, read by a goroutine of its own.
 type channel struct {
@@ -171,18 +175,31 @@ func (s *session) open(ctx context.Context) (*channel, error) {
 	}
 	tokenFile := s.pairInto
 	if tokenFile == "" {
-		if tokenFile, err = s.d.tokenFile(); err != nil {
+		if s.mode == device.PairNever {
+			// A pairing check must not move a saved token to a new path.
+			tokenFile = s.d.mainToken()
+			if s.d.elsewhere() {
+				tokenFile = overrideToken(h)
+			}
+		} else if tokenFile, err = s.d.tokenFile(); err != nil {
 			return nil, &remoteErr{device.ErrCantDo, err.Error()}
 		}
 	}
 	token := ""
-	if s.mode != device.PairAgain {
+	switch s.mode {
+	case device.PairNever:
+		data, err := os.ReadFile(tokenFile)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return nil, &remoteErr{device.ErrCantDo, "can't read the saved pairing token: " + osText(err)}
+		}
+		token = py.Strip(string(data))
+		if token == "" {
+			return nil, &remoteErr{device.ErrNotPaired, "not paired"}
+		}
+	case device.PairIfNeeded:
 		token, _ = pair.Load(tokenFile)
 	}
 	beamlog.NoteSecret(token)
-	if token == "" && s.mode == device.PairNever {
-		return nil, &remoteErr{device.ErrNotPaired, "not paired"}
-	}
 	c, issued, err := s.connectRemote(ctx, h, token, tokenFile)
 	if err != nil {
 		return nil, err
@@ -293,7 +310,9 @@ func (s *session) handshake(ctx context.Context, c *channel, wait time.Duration,
 				}
 			}
 			return "", nil
-		case "ms.channel.unauthorized", "ms.channel.timeOut":
+		case "ms.channel.timeOut":
+			return "", &remoteErr{ErrPairPromptTimeout, said(msg)}
+		case "ms.channel.unauthorized":
 			return "", &remoteErr{device.ErrNotPaired, said(msg)}
 		}
 		return "", &remoteErr{device.ErrRefused, said(msg)}

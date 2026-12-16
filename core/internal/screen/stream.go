@@ -12,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/eyadsibai/beam-tv/core/internal/shared/installhint"
 )
 
 // on starts the screen, or switches the one that's on.
@@ -63,7 +65,7 @@ func (s *Screen) start(ctx context.Context, o Options, letGo func()) error {
 		return failf("TV_SCREEN_LAYOUT must be extend or mirror, not '%s'", o.Layout)
 	}
 	if !s.Sun.Installed() {
-		return failure("sunshine isn't installed")
+		return failf("sunshine isn't installed. %s", installhint.SunshineHint())
 	}
 	s.stale = !exists(s.streamFile()) && s.waitsForMoonlight()
 	undo := s.begin(ctx)
