@@ -372,7 +372,8 @@ func TestOnAndOff_WhatToMirror(t *testing.T) {
 
 func TestOnAndOff_OptionsAndSettings(t *testing.T) {
 	h := newHome(t)
-	// (scale 3, where test_screen.py had 1.5: the seal takes an argument 1.5 for 1.0.0.5)
+	// (scale 3, where test_screen.py had 1.5: the seal takes an argument 1.5 for 1.0.0.5. A
+	// scale that isn't whole is internal/screen's TestAFractionalScale)
 	line := "TV is an extra screen: TV (1920x1080, scale 3) beside your display, audio: tv\n"
 	rule := "hyprctl keyword monitor TV,1920x1080@120,0x0,3"
 	mine := []string{"TV_SCREEN_MODE=1920x1080@120", "TV_SCREEN_POS=0x0", "TV_SCREEN_SCALE=3"}

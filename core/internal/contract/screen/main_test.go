@@ -2,8 +2,9 @@
 
 // Package screen is beam screen's contract, the desktop's half (#216): what it prints and exits
 // with, what it does to Hyprland, Sunshine and PipeWire, the files it leaves, and what it puts
-// back when it fails partway or is stopped. The TV's half is in contract/screentv, and beam
-// screen setup and pair in contract/screensetup. It was tests/contract/test_screen.py.
+// back when it fails partway or is stopped. The TV's half is in contract/screentv; beam screen
+// setup and pair are still tests/contract/test_screen_setup.py's. It was
+// tests/contract/test_screen.py.
 //
 // Every program that acts on a desktop is a stand-in (contract/desktop, which says how this is
 // kept off the real one). What the bash tv-screen of 0.7 did otherwise is in
