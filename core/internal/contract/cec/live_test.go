@@ -379,7 +379,7 @@ func TestRemote_ATerminalNobodyReads(t *testing.T) {
 const (
 	active  = `{"power": "Active"}` + "\n"
 	standby = `{"power": "Standby"}` + "\n"
-	ready   = `{"ready": true, "keyboard": false}` + "\n"
+	ready   = `{"ready": true, "keyboard": false, "info": false}` + "\n" // no TV is documented to act on Info (#305)
 )
 
 func TestPipe_LinesInJSONOut(t *testing.T) {

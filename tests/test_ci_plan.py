@@ -20,6 +20,9 @@ WORKFLOW = ROOT / ".github" / "workflows" / "ci.yml"
 # (code, mac, draft)
 ALL, LINUX, CHECKS = ("true", "true", "false"), ("true", "false", "false"), ("false", "false", "false")
 DRAFT, DRAFT_CHECKS = ("true", "false", "true"), ("false", "false", "true")
+# A draft's macos goes by another name, so it isn't the required check. (A name is worked out only
+# for a job that runs: a skipped one shows the expression itself.)
+DRAFT_MACOS_NAME = "${{ github.event.pull_request.draft && 'macos (runs once this is ready for review)' || 'macos' }}"
 
 
 @unittest.skipUnless(PLAN.exists() and WORKFLOW.exists(), "a package's source without .github")
@@ -113,7 +116,7 @@ class Workflow(unittest.TestCase):
         cls.jobs = dict(zip(parts[1::2], parts[2::2], strict=True))
 
     def test_marking_it_ready_starts_a_run(self):
-        # The three it has by default, and that: without it, a draft's macos would stay failed
+        # The three it has by default, and that: without it, a draft would never get its Macs
         types = re.search(r"(?m)^  pull_request:\n    types: \[(.*?)\]", self.head)[1].split(", ")
         self.assertEqual(sorted(types), ["opened", "ready_for_review", "reopened", "synchronize"])
         # ... which takes the draft's run's place: one group a pull request
@@ -137,7 +140,15 @@ class Workflow(unittest.TestCase):
         # Under their own names, and failing when they fail
         for name in ("plan", "checks", "test", "macos", "nix", "macos-app", "homebrew"):
             job = self.jobs[name].split("    steps:\n", 1)[0]
+            if name == "macos":
+                job = job.replace("\n    name: " + DRAFT_MACOS_NAME + "\n", "\n")
             self.assertNotRegex(job, r"(?m)^    (name|continue-on-error|strategy):", name)
+
+    def test_a_drafts_macos_goes_by_another_name(self):
+        # A draft's skipped macos would count as passed after it's marked ready, until the new run's
+        # Macs are done (half an hour): under another name, the required macos waits for that run
+        self.assertIn("\n    name: " + DRAFT_MACOS_NAME + "\n", self.jobs["macos"])
+        self.assertIn("&& 'macos (runs once this is ready for review)' || 'macos' }}", DRAFT_MACOS_NAME)
 
     def test_plan_gets_the_event(self):
         job = self.jobs["plan"]
@@ -218,10 +229,12 @@ class Workflow(unittest.TestCase):
     def ran(self, job, **results):
         """The job's own script, run with these results, put in as GitHub does."""
         body = self.jobs[job]
-        env = dict(re.findall(r"^          ([A-Z]+): (.*)$", body, re.M))
+        env = dict(re.findall(r"^          ([A-Z_]+): (.*)$", body, re.M))
         needs = re.search(r"^    needs: \[(.*)\]$", body, re.M)[1].split(", ")
 
         def value(m):
+            if m[1] == "github.event.pull_request.draft":
+                return results.get("event_draft", "")
             name, _, rest = m[1].removeprefix("needs.").partition(".")
             self.assertIn(name, needs)  # GitHub gives an empty string for a job not in needs
             return results.get(rest.removeprefix("outputs."), "") if rest != "result" else results[name.replace("-", "_")]
@@ -258,15 +271,23 @@ class Workflow(unittest.TestCase):
         for results in (ok, off):   # a plan that doesn't say
             self.assertFalse(self.passes("macos", **dict(results, draft="")))
 
-    def test_a_drafts_macos_fails_and_says_why(self):
-        # macos-app and homebrew are skipped, which counts as passed: macos alone holds it back
-        for job in ("success", "skipped", "cancelled"):
+    def test_a_drafts_macos_passes_under_its_other_name(self):
+        # No red for what only runs once it's ready: under its draft name, which isn't the required
+        # macos, it passes. GitHub won't merge a draft, and marking it ready starts a new run whose
+        # macos is the one that counts.
+        for job in ("success", "skipped"):
             for mac in ("true", "false"):
                 with self.subTest(job=job, mac=mac):
-                    r = self.ran("macos", plan="success", macos_unit=job, macos_contract_go=job, mac=mac, draft="true")
-                    self.assertNotEqual(r.returncode, 0)
+                    r = self.ran("macos", plan="success", macos_unit=job, macos_contract_go=job, mac=mac,
+                                 draft="true", event_draft="true")
+                    self.assertEqual(r.returncode, 0)
                     self.assertIn("the macOS jobs run when this is ready for review", r.stdout)
-
+        # ... and only then: a plan that says draft for a job named macos (the event says it isn't
+        # one) fails, rather than pass unrun Macs under the required name
+        for event_draft in ("false", ""):
+            with self.subTest(event_draft=event_draft):
+                self.assertFalse(self.passes("macos", plan="success", macos_unit="skipped", macos_contract_go="skipped",
+                                             mac="false", draft="true", event_draft=event_draft))
 
 @unittest.skipUnless(SHARDS.exists(), "a package's source without .github")
 class Shards(unittest.TestCase):

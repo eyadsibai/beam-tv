@@ -33,11 +33,17 @@ var mediaVerbs = map[string]string{"play": "PLAY", "pause": "PAUSE", "stop": "ST
 // it: beam's name (any case, with or without _), else Android's own (KEYCODE_ optional).
 // ok is false for a name the protocol hasn't got.
 func keyCode(name string) (remotev2.KeyCode, bool) {
-	n := strings.TrimPrefix(strings.ToUpper(py.Strip(name)), "KEYCODE_")
+	n, _ := keyName(name)
 	if k, ok := keys[strings.ReplaceAll(n, "_", "")]; ok {
 		n = k
 	} else if k, ok := keys[n]; ok {
 		n = k
 	}
 	return remotev2.Key(n)
+}
+
+// keyName is a key's name as keyCode and isInfo read it: upper case, without the spaces around
+// it, and without KEYCODE_, which android says it had (Android's own name, then).
+func keyName(name string) (n string, android bool) {
+	return strings.CutPrefix(strings.ToUpper(py.Strip(name)), "KEYCODE_")
 }

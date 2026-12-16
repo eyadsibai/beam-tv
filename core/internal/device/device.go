@@ -206,6 +206,13 @@ type Idler interface {
 	Release()
 }
 
+// InfoKeyer is a Session that says whether its TV acts on beam's INFO key, the remotes'
+// (i). One that doesn't (HDMI-CEC: no TV is documented to act on DISPLAY_INFORMATION) has
+// beam's pipe say "info": false, and the remotes grey theirs; INFO is still sent when asked.
+type InfoKeyer interface {
+	InfoKey() bool
+}
+
 // Supporter is a Driver that works on some systems only (HDMI-CEC: Linux): Supported is nil,
 // or why it can't here, said before anything else about the command.
 type Supporter interface {

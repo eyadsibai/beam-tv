@@ -1,0 +1,620 @@
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+{"kind": "tv", "power": "PowerOn", "control": "enabled", "limited_allow": ["/", "/query/device-info"], "app": "", "input": "", "screensaver": false, "volume": 20, "muted": false, "text": "", "name": "Living Room Roku TV", "ssdp": true, "apps": [{"id": "tvinput.dtv", "name": "Live TV"}, {"id": "tvinput.hdmi1", "name": "HDMI 1"}, {"id": "tvinput.hdmi2", "name": "HDMI 2"}, {"id": "tvinput.hdmi3", "name": "HDMI 3"}, {"id": "tvinput.hdmi4", "name": "HDMI 4"}, {"id": "tvinput.cvbs", "name": "AV"}, {"id": "12", "name": "Netflix"}, {"id": "13", "name": "Prime Video"}, {"id": "837", "name": "YouTube"}, {"id": "2285", "name": "Hulu"}, {"id": "291097", "name": "Disney Plus"}, {"id": "151908", "name": "The Roku Channel"}, {"id": "13535", "name": "Plex - Free Movies & TV"}, {"id": "22297", "name": "Spotify Music"}], "playing": null, "keys": [], "launches": [], "inputs": [], "requests": [], "forbidden": 0}
+> POST 8060 /_sim/set {}
+200 OK
+Content-Type: application/json
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8060 /_sim/set 
+400 Bad Request
+Content-Type: application/json
+{"error": "send a JSON object"}
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8060 /_sim/set []
+400 Bad Request
+Content-Type: application/json
+{"error": "send a JSON object"}
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8060 /_sim/set [1]
+400 Bad Request
+Content-Type: application/json
+{"error": "send a JSON object"}
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8060 /_sim/set 5
+400 Bad Request
+Content-Type: application/json
+{"error": "send a JSON object"}
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8060 /_sim/set "on"
+400 Bad Request
+Content-Type: application/json
+{"error": "send a JSON object"}
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8060 /_sim/set null
+400 Bad Request
+Content-Type: application/json
+{"error": "send a JSON object"}
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8060 /_sim/set true
+400 Bad Request
+Content-Type: application/json
+{"error": "send a JSON object"}
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8060 /_sim/set {"unknown": 1}
+200 OK
+Content-Type: application/json
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8060 /_sim/set {"kind": "box"}
+400 Bad Request
+Content-Type: application/json
+{"error": "kind is one of tv, stick"}
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8060 /_sim/set {"kind": []}
+400 Bad Request
+Content-Type: application/json
+{"error": "kind is one of tv, stick"}
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8060 /_sim/set {"kind": null}
+400 Bad Request
+Content-Type: application/json
+{"error": "kind is one of tv, stick"}
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8060 /_sim/set {"kind": "TV"}
+400 Bad Request
+Content-Type: application/json
+{"error": "kind is one of tv, stick"}
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8060 /_sim/set {"control": "off"}
+400 Bad Request
+Content-Type: application/json
+{"error": "control is one of enabled, limited, disabled"}
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8060 /_sim/set {"control": 1}
+400 Bad Request
+Content-Type: application/json
+{"error": "control is one of enabled, limited, disabled"}
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8060 /_sim/set {"power": "Asleep"}
+400 Bad Request
+Content-Type: application/json
+{"error": "power is one of PowerOn, DisplayOff"}
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8060 /_sim/set {"power": "on"}
+400 Bad Request
+Content-Type: application/json
+{"error": "power is one of PowerOn, DisplayOff"}
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8060 /_sim/set {"power": null}
+400 Bad Request
+Content-Type: application/json
+{"error": "power is one of PowerOn, DisplayOff"}
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8060 /_sim/set {"app": 5}
+400 Bad Request
+Content-Type: application/json
+{"error": "app is a string"}
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8060 /_sim/set {"app": null}
+400 Bad Request
+Content-Type: application/json
+{"error": "app is a string"}
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8060 /_sim/set {"text": ["a"]}
+400 Bad Request
+Content-Type: application/json
+{"error": "text is a string"}
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8060 /_sim/set {"text": null}
+400 Bad Request
+Content-Type: application/json
+{"error": "text is a string"}
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8060 /_sim/set {"name": 5}
+400 Bad Request
+Content-Type: application/json
+{"error": "name is a string, or null for the model's"}
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8060 /_sim/set {"name": false}
+400 Bad Request
+Content-Type: application/json
+{"error": "name is a string, or null for the model's"}
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8060 /_sim/set {"volume": -1}
+400 Bad Request
+Content-Type: application/json
+{"error": "volume is a whole number from 0 to 100"}
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8060 /_sim/set {"volume": 101}
+400 Bad Request
+Content-Type: application/json
+{"error": "volume is a whole number from 0 to 100"}
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8060 /_sim/set {"volume": 50.0}
+400 Bad Request
+Content-Type: application/json
+{"error": "volume is a whole number from 0 to 100"}
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8060 /_sim/set {"volume": 5e1}
+400 Bad Request
+Content-Type: application/json
+{"error": "volume is a whole number from 0 to 100"}
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8060 /_sim/set {"volume": true}
+400 Bad Request
+Content-Type: application/json
+{"error": "volume is a whole number from 0 to 100"}
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8060 /_sim/set {"volume": "5"}
+400 Bad Request
+Content-Type: application/json
+{"error": "volume is a whole number from 0 to 100"}
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8060 /_sim/set {"volume": null}
+400 Bad Request
+Content-Type: application/json
+{"error": "volume is a whole number from 0 to 100"}
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8060 /_sim/set {"volume": 1e999}
+400 Bad Request
+Content-Type: application/json
+{"error": "volume is a whole number from 0 to 100"}
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8060 /_sim/set {"volume": 100000000000000000000000}
+400 Bad Request
+Content-Type: application/json
+{"error": "volume is a whole number from 0 to 100"}
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8060 /_sim/set {"screensaver": 1}
+400 Bad Request
+Content-Type: application/json
+{"error": "screensaver is true or false"}
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8060 /_sim/set {"screensaver": null}
+400 Bad Request
+Content-Type: application/json
+{"error": "screensaver is true or false"}
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8060 /_sim/set {"muted": "yes"}
+400 Bad Request
+Content-Type: application/json
+{"error": "muted is true or false"}
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8060 /_sim/set {"muted": 0}
+400 Bad Request
+Content-Type: application/json
+{"error": "muted is true or false"}
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8060 /_sim/set {"limited_allow": "/"}
+400 Bad Request
+Content-Type: application/json
+{"error": "limited_allow is a list of paths"}
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8060 /_sim/set {"limited_allow": [1]}
+400 Bad Request
+Content-Type: application/json
+{"error": "limited_allow is a list of paths"}
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8060 /_sim/set {"limited_allow": ["/", null]}
+400 Bad Request
+Content-Type: application/json
+{"error": "limited_allow is a list of paths"}
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8060 /_sim/set {"limited_allow": null}
+400 Bad Request
+Content-Type: application/json
+{"error": "limited_allow is a list of paths"}
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8060 /_sim/set {"apps": [1]}
+400 Bad Request
+Content-Type: application/json
+{"error": "apps is a list of {\"id\", \"name\"}, or null for the default list"}
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8060 /_sim/set {"apps": {}}
+400 Bad Request
+Content-Type: application/json
+{"error": "apps is a list of {\"id\", \"name\"}, or null for the default list"}
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8060 /_sim/set {"apps": "x"}
+400 Bad Request
+Content-Type: application/json
+{"error": "apps is a list of {\"id\", \"name\"}, or null for the default list"}
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8060 /_sim/set {"apps": [{"name": "x"}]}
+400 Bad Request
+Content-Type: application/json
+{"error": "apps is a list of {\"id\", \"name\"}, or null for the default list"}
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8060 /_sim/set {"apps": [{"id": "x"}]}
+400 Bad Request
+Content-Type: application/json
+{"error": "apps is a list of {\"id\", \"name\"}, or null for the default list"}
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8060 /_sim/set {"apps": [{"id": 1.5, "name": "x"}]}
+400 Bad Request
+Content-Type: application/json
+{"error": "apps is a list of {\"id\", \"name\"}, or null for the default list"}
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8060 /_sim/set {"apps": [{"id": 1e2, "name": "x"}]}
+400 Bad Request
+Content-Type: application/json
+{"error": "apps is a list of {\"id\", \"name\"}, or null for the default list"}
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8060 /_sim/set {"apps": [{"id": null, "name": "x"}]}
+400 Bad Request
+Content-Type: application/json
+{"error": "apps is a list of {\"id\", \"name\"}, or null for the default list"}
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8060 /_sim/set {"apps": [{"id": "x", "name": 5}]}
+400 Bad Request
+Content-Type: application/json
+{"error": "apps is a list of {\"id\", \"name\"}, or null for the default list"}
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8060 /_sim/set {"apps": [{"id": ["x"], "name": "x"}]}
+400 Bad Request
+Content-Type: application/json
+{"error": "apps is a list of {\"id\", \"name\"}, or null for the default list"}
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8060 /_sim/set {"volume": 7, "muted": true, "apps": [1]}
+400 Bad Request
+Content-Type: application/json
+{"error": "apps is a list of {\"id\", \"name\"}, or null for the default list"}
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8060 /_sim/set {"apps": [1], "kind": "box", "volume": -1, "app": 5}
+400 Bad Request
+Content-Type: application/json
+{"error": "kind is one of tv, stick"}
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8060 /_sim/set {"volume": -1, "screensaver": 1, "app": 5, "name": 5}
+400 Bad Request
+Content-Type: application/json
+{"error": "app is a string"}
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8060 /_sim/set {"limited_allow": 1, "muted": 1}
+400 Bad Request
+Content-Type: application/json
+{"error": "muted is true or false"}
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8060 /_sim/set {"volume": 0}
+200 OK
+Content-Type: application/json
+now volume: 0
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8060 /_sim/set {"volume": 100}
+200 OK
+Content-Type: application/json
+now volume: 100
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8060 /_sim/set {"volume": -0}
+200 OK
+Content-Type: application/json
+now volume: 0
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8060 /_sim/set {"volume": 1, "volume": 2}
+200 OK
+Content-Type: application/json
+now volume: 2
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8060 /_sim/set {"kind": "stick", "power": "DisplayOff", "app": "tvinput.hdmi1"}
+200 OK
+Content-Type: application/json
+now kind: "stick"
+now name: "Bedroom Roku"
+now apps: [{"id": "12", "name": "Netflix"}, {"id": "13", "name": "Prime Video"}, {"id": "837", "name": "YouTube"}, {"id": "2285", "name": "Hulu"}, {"id": "291097", "name": "Disney Plus"}, {"id": "151908", "name": "The Roku Channel"}, {"id": "13535", "name": "Plex - Free Movies & TV"}, {"id": "22297", "name": "Spotify Music"}]
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8060 /_sim/set {"power": "DisplayOff"}
+200 OK
+Content-Type: application/json
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8060 /_sim/set {"app": "tvinput.dtv"}
+200 OK
+Content-Type: application/json
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8060 /_sim/set {"kind": "tv", "power": "DisplayOff", "app": "tvinput.hdmi1"}
+200 OK
+Content-Type: application/json
+now kind: "tv"
+now power: "DisplayOff"
+now app: "tvinput.hdmi1"
+now input: "hdmi1"
+now name: "Living Room Roku TV"
+now apps: [{"id": "tvinput.dtv", "name": "Live TV"}, {"id": "tvinput.hdmi1", "name": "HDMI 1"}, {"id": "tvinput.hdmi2", "name": "HDMI 2"}, {"id": "tvinput.hdmi3", "name": "HDMI 3"}, {"id": "tvinput.hdmi4", "name": "HDMI 4"}, {"id": "tvinput.cvbs", "name": "AV"}, {"id": "12", "name": "Netflix"}, {"id": "13", "name": "Prime Video"}, {"id": "837", "name": "YouTube"}, {"id": "2285", "name": "Hulu"}, {"id": "291097", "name": "Disney Plus"}, {"id": "151908", "name": "The Roku Channel"}, {"id": "13535", "name": "Plex - Free Movies & TV"}, {"id": "22297", "name": "Spotify Music"}]
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8060 /_sim/set {"kind": "stick"}
+200 OK
+Content-Type: application/json
+now kind: "stick"
+now power: "PowerOn"
+now app: ""
+now input: ""
+now name: "Bedroom Roku"
+now apps: [{"id": "12", "name": "Netflix"}, {"id": "13", "name": "Prime Video"}, {"id": "837", "name": "YouTube"}, {"id": "2285", "name": "Hulu"}, {"id": "291097", "name": "Disney Plus"}, {"id": "151908", "name": "The Roku Channel"}, {"id": "13535", "name": "Plex - Free Movies & TV"}, {"id": "22297", "name": "Spotify Music"}]
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8060 /_sim/set {"kind": "tv", "control": "limited", "power": "PowerOn", "app": "12", "screensaver": true, "muted": true, "text": "typed", "name": "Den"}
+200 OK
+Content-Type: application/json
+now kind: "tv"
+now control: "limited"
+now app: "12"
+now screensaver: true
+now muted: true
+now text: "typed"
+now name: "Den"
+now apps: [{"id": "tvinput.dtv", "name": "Live TV"}, {"id": "tvinput.hdmi1", "name": "HDMI 1"}, {"id": "tvinput.hdmi2", "name": "HDMI 2"}, {"id": "tvinput.hdmi3", "name": "HDMI 3"}, {"id": "tvinput.hdmi4", "name": "HDMI 4"}, {"id": "tvinput.cvbs", "name": "AV"}, {"id": "12", "name": "Netflix"}, {"id": "13", "name": "Prime Video"}, {"id": "837", "name": "YouTube"}, {"id": "2285", "name": "Hulu"}, {"id": "291097", "name": "Disney Plus"}, {"id": "151908", "name": "The Roku Channel"}, {"id": "13535", "name": "Plex - Free Movies & TV"}, {"id": "22297", "name": "Spotify Music"}]
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8060 /_sim/set {"ssdp": false}
+200 OK
+Content-Type: application/json
+now ssdp: false
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8060 /_sim/set {"ssdp": "no"}
+200 OK
+Content-Type: application/json
+now ssdp: true
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8060 /_sim/set {"ssdp": 0}
+200 OK
+Content-Type: application/json
+now ssdp: false
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8060 /_sim/set {"ssdp": []}
+200 OK
+Content-Type: application/json
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8060 /_sim/set {"ssdp": {}}
+200 OK
+Content-Type: application/json
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8060 /_sim/set {"ssdp": ""}
+200 OK
+Content-Type: application/json
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8060 /_sim/set {"ssdp": [0]}
+200 OK
+Content-Type: application/json
+now ssdp: true
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8060 /_sim/set {"ssdp": null}
+200 OK
+Content-Type: application/json
+now ssdp: false
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8060 /_sim/set {"ssdp": 0.0}
+200 OK
+Content-Type: application/json
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8060 /_sim/set {"ssdp": 2}
+200 OK
+Content-Type: application/json
+now ssdp: true
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8060 /_sim/set {"ssdp": true}
+200 OK
+Content-Type: application/json
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8060 /_sim/set {"clear": false}
+200 OK
+Content-Type: application/json
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8060 /_sim/set {"clear": 0}
+200 OK
+Content-Type: application/json
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8060 /_sim/set {"clear": "yes"}
+200 OK
+Content-Type: application/json
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8060 /_sim/set {"clear": 1}
+200 OK
+Content-Type: application/json
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8060 /_sim/set {"limited_allow": []}
+200 OK
+Content-Type: application/json
+now limited_allow: []
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8060 /_sim/set {"limited_allow": ["/a", "/a", "é"]}
+200 OK
+Content-Type: application/json
+now limited_allow: ["/a", "/a", "\u00e9"]
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8060 /_sim/set {"apps": [{"id": "1", "name": "One", "version": "2"}]}
+200 OK
+Content-Type: application/json
+now apps: [{"id": "tvinput.dtv", "name": "Live TV"}, {"id": "tvinput.hdmi1", "name": "HDMI 1"}, {"id": "tvinput.hdmi2", "name": "HDMI 2"}, {"id": "tvinput.hdmi3", "name": "HDMI 3"}, {"id": "tvinput.hdmi4", "name": "HDMI 4"}, {"id": "tvinput.cvbs", "name": "AV"}, {"id": "1", "name": "One"}]
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8060 /_sim/set {"apps": null}
+200 OK
+Content-Type: application/json
+now apps: [{"id": "tvinput.dtv", "name": "Live TV"}, {"id": "tvinput.hdmi1", "name": "HDMI 1"}, {"id": "tvinput.hdmi2", "name": "HDMI 2"}, {"id": "tvinput.hdmi3", "name": "HDMI 3"}, {"id": "tvinput.hdmi4", "name": "HDMI 4"}, {"id": "tvinput.cvbs", "name": "AV"}, {"id": "12", "name": "Netflix"}, {"id": "13", "name": "Prime Video"}, {"id": "837", "name": "YouTube"}, {"id": "2285", "name": "Hulu"}, {"id": "291097", "name": "Disney Plus"}, {"id": "151908", "name": "The Roku Channel"}, {"id": "13535", "name": "Plex - Free Movies & TV"}, {"id": "22297", "name": "Spotify Music"}]
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8060 /_sim/set {"name": null, "control": "enabled"}
+200 OK
+Content-Type: application/json
+now control: "enabled"
+now name: "Living Room Roku TV"
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8060 /_sim/set {"text": "é📺"}
+200 OK
+Content-Type: application/json
+now text: "\u00e9\ud83d\udcfa"
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8060 /_sim/set {"text": ""}
+200 OK
+Content-Type: application/json
+now text: ""
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
