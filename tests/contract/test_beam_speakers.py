@@ -1315,11 +1315,10 @@ class Tools(unittest.TestCase):
 ANYTHING = re.compile(rb"")
 
 
-class BashsOwn(Case):
-    """beam status on a TV of a kind beam-core hands back (dlna): the bash beam asks the
-    speaker through beam-core speaker, with or without BEAM_NO_CORE=1."""
-
-    hands_back = True
+class CastingOnly(Case):
+    """beam status on a TV set up for casting only (dlna) that doesn't answer, with a speaker:
+    the speaker's line alone. The Go beam's, and with BEAM_NO_CORE=1 the bash beam's, which
+    asks the speaker through beam-core speaker."""
 
     def box(self, speaker):
         self.home.write(f'BEAM_TV=box\nBEAM_TV_box="dlna 127.0.0.9 speaker={speaker}"\n' + self.speaker_lines())

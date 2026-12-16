@@ -69,7 +69,11 @@ func New(t testing.TB) *Home {
 	for _, d := range []string{"bin", "tmp", "run", "config/beam", "install/bin", "install/share"} {
 		h.must(os.MkdirAll(h.Path(d), 0o700))
 	}
-	t.Cleanup(func() { os.RemoveAll(dir) })
+	t.Cleanup(func() {
+		if err := removeAll(dir); err != nil {
+			t.Errorf("the test's home isn't removed: %v", err)
+		}
+	})
 	t.Cleanup(h.check)
 
 	beam, err := os.ReadFile(filepath.Join(run.repo, ".local/bin/beam"))
