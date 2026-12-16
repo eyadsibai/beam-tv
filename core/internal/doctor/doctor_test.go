@@ -233,6 +233,17 @@ func TestOnlyPulseEightsSerialPortsAreAdapters(t *testing.T) {
 	}
 }
 
+func TestRPiAdapterIsCheckedOnlyWhenUsed(t *testing.T) {
+	// RPI is an actual local adapter selector. Exercise the report without
+	// granting a subprocess access to that adapter.
+	l := newLab(t, `BEAM_TV_rpi="cec RPI"`)
+	l.tools["cec-client"] = true
+	want := Check{Group: "tv rpi", Title: "adapter", Status: Skip, Detail: "RPI: checked when it's used"}
+	if got := l.check(want.Group, want.Title); got != want {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+}
+
 func TestWhichPortsAreKnockedOn(t *testing.T) {
 	l := newLab(t, `BEAM_TV_a="lg 192.0.2.1"
 BEAM_TV_b="samsung 192.0.2.2"
