@@ -438,11 +438,90 @@ func TestSafeSettings(t *testing.T) {
 		`true&&BEAM_TV_HOST=127.0.0.1`:           true,
 		`true; BEAM_TV_den=dlna\ 127.0.0.1`:      true,
 		`true; BEAM_TV_den='dlna 127.0.'0.1`:     true,
+		// beam's log, saying where an address goes: an unquoted value ends where bash's word does
+		"... beam ERROR [1] vol: exit 1 in 0.1s: set BEAM_TV_HOST=<tv ip> in /h/config (or run: beam setup)\n": true,
+		"x BEAM_TV_HOST=>f\n": true, "x BEAM_TV_HOST=|f\n": true, "x BEAM_TV_HOST=&\n": true, "x BEAM_TV_HOST=(\n": true,
+		"x BEAM_TV_HOST=192.0.2.7<f\n": false, "x BEAM_TV_HOST=tv|f\n": false, "x BEAM_TV_HOST=tv;f\n": false,
+		"x BEAM_TV_HOST='<tv'\n": false,
 	} {
 		if err := safeSettings(line); (err == nil) != ok {
 			t.Errorf("%q: %v", line, err)
 		}
 	}
+	// What bash, sourcing the config or what beam learned, can set a host with (#369): each
+	// line sets BEAM_TV_HOST (or BEAM_TV_den) to mytv
+	for line, ok := range map[string]bool{
+		`BEAM_TV_HOST[0]=mytv`:                                false,
+		`BEAM_TV_den[0]="dlna mytv"`:                          false,
+		`eval "BEAM_TV_HOST=mytv"`:                            false,
+		`eval 'BEAM_TV_HOST=mytv'`:                            false,
+		`eval BEAM_TV_HOS''T=mytv`:                            false,
+		`eval BEAM_TV_HOS\T=mytv`:                             false,
+		`: ${BEAM_TV_HOST:=mytv}`:                             false,
+		`printf -v BEAM_TV_HOST mytv`:                         false,
+		`printf -v BEAM_TV_HO"ST" mytv`:                       false,
+		`read -r BEAM_TV_HOST <<< mytv`:                       false,
+		`declare -n R=BEAM_TV_HOST; R=mytv`:                   false,
+		`declare -n R=BEAM_TV_HO''ST; R=mytv`:                 false,
+		`for BEAM_TV_HOST in mytv; do :; done`:                false,
+		`BEAM_TV_HOST[0]=127.0.0.1`:                           true,
+		`BEAM_TV=den` + "\n" + `BEAM_TV_den="dlna 127.0.0.1"`: true,
+		"# a comment\nBEAM_TV_HOST=127.0.0.1":                 true,
+		// A subscript bash works out, a comment that ends in \, a # in a quoted value, an array
+		`X[(BEAM_TV_HOST=3232235777)]=x`:         false,
+		`X[i]=1`:                                 false,
+		`X[0]=1`:                                 true,
+		"# note \\\nprintf -v BEAM_TV_HOST mytv": false,
+		"X=1 # note \\\nprintf -v BEAM_TV_HOST mytv": false,
+		"X='\n#'; printf -v BEAM_TV_HOST mytv":       false,
+		"X=\"\n#\"; printf -v BEAM_TV_HOST mytv":     false,
+		`true; BEAM_TV_HOST=(mytv)`:                  false,
+		`BEAM_TV_den=(dlna mytv)`:                    false,
+		`X=a\;# ; printf -v BEAM_TV_HOST mytv`:       false,
+		"# it's\nBEAM_TV_HOST=127.0.0.1":             true,
+		"X='a # b'\nBEAM_TV_HOST=127.0.0.1":          true,
+		// An array is set where a word is an assignment: at a command's start, after other
+		// assignments, redirections, a reserved word, or declare and the like with options.
+		// After a command's name it's an argument, and the ( a syntax error: no host is set
+		`X=1 BEAM_TV_HOST=(mytv)`:               false,
+		`{ BEAM_TV_HOST=(mytv); }`:              false,
+		`>/dev/null BEAM_TV_HOST=(mytv)`:        false,
+		`> /dev/null BEAM_TV_HOST=(mytv)`:       false,
+		`2>&1 BEAM_TV_HOST=(mytv)`:              false,
+		`declare -g BEAM_TV_HOST=(mytv)`:        false,
+		`export BEAM_TV_HOST=(mytv)`:            false,
+		`X="a b" BEAM_TV_HOST=(mytv)`:           false,
+		`X='a;b c' BEAM_TV_HOST=(mytv)`:         false,
+		`if true; then BEAM_TV_HOST=(mytv); fi`: false,
+		`! BEAM_TV_HOST=(mytv)`:                 false,
+		`time BEAM_TV_HOST=(mytv)`:              false,
+		`f() { BEAM_TV_HOST=(mytv); }`:          false,
+		`true && BEAM_TV_HOST=(mytv)`:           false,
+		"X='a\nb c' BEAM_TV_HOST=(mytv)":        false,
+		`x BEAM_TV_HOST=(`:                      true,
+		`echo BEAM_TV_HOST=(a)`:                 true,
+		`cat >f BEAM_TV_HOST=(a)`:               true,
+		`command declare BEAM_TV_HOST=(a)`:      true,
+	} {
+		for _, name := range []string{"config", "learned"} {
+			if err := sourced(t, name, line); (err == nil) != ok {
+				t.Errorf("%s %q: %v", name, line, err)
+			}
+		}
+	}
+}
+
+// sourced is what the seal says of a home whose config, or what beam learned, is text.
+func sourced(t *testing.T, name, text string) error {
+	home := t.TempDir()
+	dir := filepath.Join(home, "config", "beam")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, name), []byte(text+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return sealedFiles(home)
 }
 
 // An address is one however its characters are written.

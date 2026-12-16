@@ -1,0 +1,55 @@
+{
+  "tv": {
+    "id": "box",
+    "backend": "dlna",
+    "reachable": false,
+    "power": "",
+    "app": "",
+    "name": "",
+    "app_name": "",
+    "app_builtin": "",
+    "on": false,
+    "screen_off": false,
+    "volume": null,
+    "muted": false,
+    "sleep_at": null,
+    "sleep_in": null,
+    "playing": null
+  },
+  "speaker": {
+    "id": "",
+    "kind": "",
+    "host": "",
+    "reachable": false,
+    "volume": null,
+    "muted": false,
+    "playback": ""
+  },
+  "screen": {},
+  "setup": {
+    "configured": true
+  },
+  "tvs": [
+    {
+      "id": "box",
+      "kind": "dlna",
+      "host": "HOST",
+      "speaker": "",
+      "sonos": "",
+      "current": true,
+      "sleep_at": null,
+      "sleep_in": null
+    }
+  ],
+  "speakers": [],
+  "scenes": [],
+  "sonos": {
+    "id": "",
+    "kind": "",
+    "host": "",
+    "reachable": false,
+    "volume": null,
+    "muted": false,
+    "playback": ""
+  }
+}

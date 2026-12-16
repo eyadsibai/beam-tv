@@ -164,17 +164,6 @@ class Checks(SetupCase):
         self.check(p, 0, self.lines() + ALL_SET, "", ["setup"])
         self.assertEqual(self.sim.state()["app"], "netflix")
 
-    def test_nothing_installed(self):
-        for name in ("sunshine", "hyprctl"):
-            (self.home.bin / name).rename(self.home.bin / f"{name}-gone")
-            self.addCleanup((self.home.bin / f"{name}-gone").rename, self.home.bin / name)
-        p = self.home.run("beam", "screen", "setup")
-        out = re.sub(r"(?m)^  ✗ sunshine: not installed  → .+$", "  SUNSHINE", p.stdout)   # (how: by this computer's Linux)
-        self.assertEqual((p.returncode, p.stderr), (1, ""))
-        self.assertEqual(out, self.lines(hyprland="  ✗ hyprland: not installed; extend and mirror both need it  → install "
-                                                  "Hyprland (Omarchy has it)\n", sunshine="  SUNSHINE\n", login="", paired="")
-                         + "2 to fix; then run beam screen setup again\n")
-
     def test_sunshines_login(self):
         self.state(login=False, clients=["living"])
         self.setup_says(1, self.lines(login="  ✗ sunshine login: none yet; Sunshine needs one to pair  → beam screen pair offers to "

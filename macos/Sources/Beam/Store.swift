@@ -230,7 +230,7 @@ final class Store: ObservableObject {
     }
 
     /// An action begins: an earlier one's failure is no longer said.
-    private func newAction() {
+    func newAction() {
         actionError.clear()
         actionErrorClear?.invalidate()
     }
