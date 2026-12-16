@@ -162,6 +162,7 @@ var notPlain = []struct {
 	{"a BOM", "\ufeffBEAM_TV_a=\"lg 127.0.0.20\"\nBEAM_TV_b=\"lg 127.0.0.21\"\n", 1},
 	{"a space that isn't one", "BEAM_TV_a=lg\u00a0127.0.0.20\n", 1},
 	{"a form feed", "# one\fBEAM_TV=x\n" + tvA, 1},
+	{"a shell's own variable", tvA + "kind=samsung\n", 2},
 }
 
 // refusedAt is a refusal of the settings at path's line, with nothing run and nothing changed.
@@ -285,5 +286,29 @@ func TestSetup(t *testing.T) {
 				t.Errorf("the config is now %q", got)
 			}
 		})
+	}
+}
+
+// beam screen, and tv-screen, which the bash beam runs for it, say which line too, before
+// they touch the desktop
+func TestTheScreen(t *testing.T) {
+	h := newSameHome(t)
+	for _, tool := range []string{"hyprctl", "pactl", "sunshine", "systemctl", "systemd-run"} {
+		h.Stub(tool, `echo "`+tool+` $*" >>'`+h.Path("runs")+`'; exit 1`)
+	}
+	h.Stub("tv-screen", `exec '`+h.Path("install/bin/beam-core")+`' tv-screen "$@"`)
+	settle(t, h, "BEAM_TV=desk\nBEAM_TV_desk=\"samsung 127.0.0.25\"\nSIZE=1920x1080\nTV_SCREEN_MODE=\"${SIZE}@$(echo 120)\"\n", nil)
+	why := h.Path(configFile) + ":4: settings are plain values, which Beam doesn't run as shell: " +
+		"write the value out, as TV_SCREEN_MODE=value\n"
+	by := "tv-screen: " // the bash beam's beam screen runs it
+	if contract.InGo() {
+		by = "beam: "
+	}
+	for _, args := range []string{"on", "mirror", "off"} {
+		h.Beam("screen", args).Want(2, "", by+why)
+		h.Script("tv-screen "+args).Wait().Want(2, "", "tv-screen: "+why)
+	}
+	if got := ran(t, h); got != "" {
+		t.Errorf("ran %q", got)
 	}
 }

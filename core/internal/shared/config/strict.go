@@ -23,12 +23,13 @@ type NotPlain struct {
 func (e NotPlain) Error() string { return fmt.Sprintf("%s:%d: %s", e.Path, e.Line, e.Why) }
 
 const (
-	notRun     = "settings are plain values, which Beam doesn't run as shell"
-	notALine   = "settings are plain NAME=value lines, comments and blank lines, which Beam doesn't run as shell; this one isn't"
-	writeItOut = notRun + ": write the value out, as %s=value"
-	writeItAs  = notRun + ": write it as %s"
-	theEnvs    = notRun + ": %s is the environment's, not a setting; set it there instead"
-	aBOM       = "a byte order mark starts the file, which makes its first line no setting: save it without one"
+	notRun      = "settings are plain values, which Beam doesn't run as shell"
+	notALine    = "settings are plain NAME=value lines, comments and blank lines, which Beam doesn't run as shell; this one isn't"
+	writeItOut  = notRun + ": write the value out, as %s=value"
+	writeItAs   = notRun + ": write it as %s"
+	theEnvs     = notRun + ": %s is the environment's, not a setting; set it there instead"
+	notASetting = notRun + ": %s isn't a setting, as settings' names are in capitals (CAST_HWENC): remove the line"
+	aBOM        = "a byte order mark starts the file, which makes its first line no setting: save it without one"
 )
 
 // startsAssignment is a line that sets NAME, whatever comes after the =.
@@ -72,6 +73,8 @@ func plainWhy(l string, values map[string]string) string {
 		switch {
 		case m != nil && shellNames.MatchString(m[1]): // what a shell, or what it runs, goes by
 			return fmt.Sprintf(theEnvs, m[1])
+		case m != nil && !plainName.MatchString(m[1]): // a shell's own variable, size=1920x1080
+			return fmt.Sprintf(notASetting, m[1])
 		case m != nil && (strings.ContainsAny(l, "$`") || strings.HasPrefix(l[len(m[0]):], "~")):
 			return fmt.Sprintf(writeItOut, m[1])
 		}

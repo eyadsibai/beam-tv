@@ -35,6 +35,9 @@ func TestPlainWhy(t *testing.T) {
 		{"export XDG_CACHE_HOME=/tmp/c", "XDG_CACHE_HOME is the environment's, not a setting; set it there instead"},
 		{"HTTP_PROXY=http://127.0.0.1:3128", ""},
 		{`A="open`, notALine},
+		{"size=1920x1080", "size isn't a setting, as settings' names are in capitals (CAST_HWENC): remove the line"},
+		{"export kind=lg", "kind isn't a setting, as settings' names are in capitals (CAST_HWENC): remove the line"},
+		{"BEAM_tv=x", ""},
 	} {
 		values := map[string]string{}
 		lines := strings.Split(c.lines, "\n")

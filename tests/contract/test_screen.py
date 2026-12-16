@@ -403,17 +403,6 @@ class OnAndOff(ScreenTestCase):
         self.ok("on", "--extend", "--audio", env={"TV_SCREEN_LAYOUT": "mirror"}, out=EXTENDED)
 
 
-    def test_settings_only_a_shell_can_read(self):
-        # The config is bash's to source: what Go can't work out, the bash beam does for it
-        self.home.reset('BEAM_TV=desk\nkind=samsung\nBEAM_TV_desk="$kind 127.250.250.250"\nsize=1920x1080\n'
-                        'TV_SCREEN_MODE="${size}@$(echo 120)"\n')
-        for name in ("tv-screen", "beam"):
-            self.ok("on", name=name, out=EXTENDED.replace("3840x2160", "1920x1080"))
-            self.assertIn(RULE.replace("3840x2160@60", "1920x1080@120"), self.home.acts())
-            self.ok("off", name=name, out=OFF)
-        self.fails("dance", err="tv-screen: unknown command 'dance' (see: tv-screen --help)\n")
-
-
 HEADLESS = ("virtual screen TV active (3840x2160@60, scale 2) — run 'beam headless' again or 'beam screen off' to "
             "remove it\n")
 
