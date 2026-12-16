@@ -7,6 +7,7 @@ name: Android TV emulator
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]  # a draft runs nothing here until it's ready
     paths:
       - .local/bin/beam
       - core/**
@@ -42,6 +43,8 @@ env:
 
 jobs:
   emulator:
+    # Not for a draft: marking it ready runs it (ready_for_review)
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:
