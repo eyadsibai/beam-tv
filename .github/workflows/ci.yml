@@ -111,9 +111,18 @@ jobs:
         run: |
           home=$(mktemp -d)
           rm -f .local/bin/beam-core
-          HOME=$home ./install.sh --build-only
+          # Go's own files go elsewhere: its caches, and its telemetry (in the config folder,
+          # which must then hold Go's alone). The check is for what install.sh puts in HOME
+          go=$RUNNER_TEMP/go-build-only
+          HOME=$home XDG_CONFIG_HOME=$go/config GOCACHE=$go/cache GOMODCACHE=$go/mod GOPATH=$go/path \
+            ./install.sh --build-only
           test -x .local/bin/beam-core
-          test -z "$(ls -A "$home")"
+          left=$(find "$home" -mindepth 1; find "$go/config" -mindepth 1 -maxdepth 1 ! -name go 2>/dev/null || true)
+          if [ -n "$left" ]; then
+            echo "::error::install.sh --build-only left this in HOME (or in its config folder):"
+            echo "$left" | head -50
+            exit 1
+          fi
 
       - name: Install script round-trip
         run: |
