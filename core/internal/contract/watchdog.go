@@ -207,15 +207,15 @@ func homeIn(pid int, dir string) (in, sure bool) {
 		}
 	}
 	whole := len(env) > 0 && env[len(env)-1] == 0
-	return false, whole || !running(pid) || age(pid) > execTime
+	return false, whole || !aRunningProgram(pid) || age(pid) > execTime
 }
 
 // execTime is longer than any exec takes, even on a loaded machine.
 const execTime = 2 * time.Second
 
-// running is whether pid is a program running, one that can be in an exec: not a zombie
-// (whose environment is empty), not the kernel's own, and not ending.
-func running(pid int) bool {
+// aRunningProgram is whether pid is a program running, one that can be in an exec: not a
+// zombie (whose environment is empty), not the kernel's own, and not ending.
+func aRunningProgram(pid int) bool {
 	stat, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
 	i := bytes.LastIndexByte(stat, ')') // after the name, which may have spaces in it
 	if err != nil || i < 0 {

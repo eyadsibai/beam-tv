@@ -1117,7 +1117,7 @@ func TestTheEndOfATest_AProcessWithoutEnvironment(t *testing.T) {
 		if took := time.Since(began); took > c.within {
 			t.Errorf("%s: the end took %v", c.what, took)
 		}
-		if !running(other.Process.Pid) {
+		if !aRunningProgram(other.Process.Pid) {
 			t.Fatalf("%s: it stopped a process that isn't the home's", c.what)
 		}
 	}
@@ -1198,12 +1198,12 @@ func TestSinceStart(t *testing.T) {
 }
 
 // Which processes can be in an exec: a program running, not a zombie, the kernel's or one gone.
-func TestRunning(t *testing.T) {
+func TestARunningProgram(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS != "linux" {
 		t.Skip("macOS has no /proc")
 	}
-	if !running(os.Getpid()) {
+	if !aRunningProgram(os.Getpid()) {
 		t.Error("this test isn't running")
 	}
 	zombie := exec.Command("true")
@@ -1211,14 +1211,14 @@ func TestRunning(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer zombie.Wait()
-	if !wait(5*time.Second, func() bool { return !running(zombie.Process.Pid) }) {
+	if !wait(5*time.Second, func() bool { return !aRunningProgram(zombie.Process.Pid) }) {
 		t.Error("a zombie is running")
 	}
-	if running(1 << 30) {
+	if aRunningProgram(1 << 30) {
 		t.Error("a process that isn't there is running")
 	}
 	// The kernel's threads, where this run can see them (not in a PID namespace of its own)
-	if stat, err := os.ReadFile("/proc/2/stat"); err == nil && strings.Contains(string(stat), "(kthreadd)") && running(2) {
+	if stat, err := os.ReadFile("/proc/2/stat"); err == nil && strings.Contains(string(stat), "(kthreadd)") && aRunningProgram(2) {
 		t.Error("kthreadd is running")
 	}
 }
