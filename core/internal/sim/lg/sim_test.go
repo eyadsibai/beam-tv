@@ -13,7 +13,9 @@ import (
 	"net"
 	"net/http"
 	"reflect"
+	"regexp"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -77,6 +79,42 @@ func eventually(t *testing.T, what string, is func() bool) {
 	}
 }
 
+// button_delay holds a button on the pointer socket back, so what comes over SSAP after it is
+// pressed first: two connections, which the TV needn't take in the order they were sent.
+func TestButtonDelay(t *testing.T) {
+	simtest.Turn(t)
+	s := tvOn(t)
+	if err := s.Set(map[string]any{"button_delay": 0.3}); err != nil {
+		t.Fatal(err)
+	}
+	c := dial(t, s)
+	c.Send(request("com.webos.service.networkinput/getPointerInputSocket", "{}"))
+	path := regexp.MustCompile(`"socketPath": ?"([^"]+)"`).FindStringSubmatch(hear(t, c, "socketPath"))
+	if path == nil {
+		t.Fatal("no socketPath")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	p, err := ws.Dial(ctx, path[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Abort()
+	p.Send("type:button\nname:UP\n\n")
+	c.Send(request("com.webos.service.ime/sendEnterKey", "{}"))
+	hear(t, c, `"returnValue"`)
+	eventually(t, "both keys", func() bool { return len(s.State().Keys) == 2 })
+	if keys := s.State().Keys; !slices.Equal(keys, []string{"ENTER", "UP"}) {
+		t.Errorf("keys %q, want ENTER first", keys)
+	}
+	s.Set(map[string]any{"clear": true})
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.more.buttonDelay != 0 {
+		t.Error("clear kept button_delay")
+	}
+}
+
 // A test of Beam would use it like this: from the test's own process, through its methods.
 func TestFromGo(t *testing.T) {
 	simtest.Turn(t)
@@ -135,7 +173,7 @@ func TestSet_Strict(t *testing.T) {
 	before := fmt.Sprintf("%+v", s.State())
 	for name, values := range map[string][]any{
 		"power": {"standby", nil}, "volume": {"3", 1.5}, "muted": {1}, "app": {nil, ""}, "keyboard": {"yes"}, "text": {5}, "pairing": {"later", nil},
-		"sound_output": {nil}, "quick_start": {0}, "stall_handshakes": {"2"}, "launch_delay": {"1", -1, nil}, "mute_delay": {nil, true},
+		"sound_output": {nil}, "quick_start": {0}, "stall_handshakes": {"2"}, "launch_delay": {"1", -1, nil}, "button_delay": {"1", -1}, "mute_delay": {nil, true},
 		"dial_reattach": {1}, "dial_screens": {1}, "dial_stop_refused": {1}, "dial_errors": {1.5}, "dial_garbled": {nil}, "standby_dial": {"no"},
 		"devmode_token": {5}, "devmode_echo": {1}, "name": {5}, "model": {nil}, "forget": {1}, "clear": {"yes"}, "volumes": {3},
 		"inputs": {nil, []any{}, map[string]any{"HDMI_9": map[string]any{}}, map[string]any{"HDMI_1": map[string]any{"on": true}}, map[string]any{"HDMI_1": map[string]any{"connected": 1}}},

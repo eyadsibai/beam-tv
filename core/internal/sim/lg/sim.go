@@ -257,6 +257,7 @@ type settings struct {
 	name, model string
 	devToken    string
 	devEcho     bool
+	buttonDelay Seconds // how long a button on the pointer socket takes to be pressed
 }
 
 type capture struct{ path, image string }
@@ -484,7 +485,7 @@ func (s *Sim) clear() {
 	s.st.Shots, s.st.Fetches, s.st.Stalled = 0, 0, 0
 	clear(s.running)
 	s.running[s.st.App] = true
-	s.st.LaunchDelay = 0
+	s.st.LaunchDelay, s.more.buttonDelay = 0, 0
 	s.st.DIAL.Log = []string{}
 	s.forgetYouTube()
 	s.st.DevMode, s.more.devEcho = DevModeState{}, false
@@ -588,6 +589,8 @@ func (s *Sim) set(changes *py.Object) error {
 			err = count(k, v, &st.StallHandshakes)
 		case "launch_delay":
 			err = seconds(v, &st.LaunchDelay, "launch_delay: seconds")
+		case "button_delay":
+			err = seconds(v, &more.buttonDelay, "button_delay: seconds")
 		case "mute_delay":
 			st.MuteDelay, err = muteDelay(v)
 		case "dial_reattach":
