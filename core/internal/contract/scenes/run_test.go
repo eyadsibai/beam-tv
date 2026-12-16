@@ -168,6 +168,14 @@ func TestALineThatFails(t *testing.T) {
 	scene(t, h, "movie", "cast pause\ncast next\n")
 	h.With("STUB_EXIT=7").Beam("movie").Want(7, "> beam cast pause\n"+cast, castErr)
 	wantRan(t, h, box+"pause")
+	typo := scene(t, h, "typo", "pleh\ncast next\n")
+	const unknown = "unknown command or scene 'pleh' (beam --help, beam scenes)"
+	if contract.InGo() {
+		h.Beam("typo").Want(1, "", "beam: "+typo+":1: "+unknown+"; nothing in the scene ran\n")
+	} else {
+		h.Beam("typo").Want(1, "> beam pleh\n", "beam: "+unknown+"\n")
+	}
+	wantRan(t, h)
 	scene(t, h, "other", "-t kitchen cast pause\ncast next\n")
 	h.With("STUB_EXIT=3").Beam("other").Want(3, "> beam -t kitchen cast pause\n"+cast, castErr)
 	wantRan(t, h, kitchen+"pause")
