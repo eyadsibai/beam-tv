@@ -194,14 +194,15 @@ func safeFile(text string) error {
 }
 
 // assignments are the settings in a file, wherever in a line they are.
-var assignments = regexp.MustCompile(`(?m)(?:^|[\s;])(\w+\+?)=("[^"]*"|'[^']*'|[^\s;]*)`)
+var assignments = regexp.MustCompile(`(?m)(?:^|[\s;&|()<>!{}])([A-Za-z_]\w*\+?)=((?:"(?:[^"\\]|\\.)*"|'[^']*'|\\.|[^\s;<>|&()"'\\])*)`)
 
 // safeSettings checks the hosts in a file of settings, read by Beam's own parser and then, in
 // case that has a fault or the bash beam (which sources the file) sees more, by a rougher look.
 func safeSettings(text string) error {
 	// A $ is kept, not replaced with this process's variables: safeSetting refuses it in a host
 	const dollar = "\ue000"
-	read := config.ParseSettings(strings.ReplaceAll(text, "$", dollar))
+	text = strings.ReplaceAll(text, "$", dollar)
+	read := config.ParseSettings(text)
 	for _, name := range read.Keys() {
 		if err := safeSetting(name, strings.ReplaceAll(read.Value(name), dollar, "$")); err != nil {
 			return err
@@ -209,10 +210,15 @@ func safeSettings(text string) error {
 	}
 	for _, m := range assignments.FindAllStringSubmatch(text, -1) {
 		name, adds := strings.CutSuffix(m[1], "+")
-		if adds && namesHost(name) {
+		if !namesHost(name) {
+			continue
+		}
+		if adds {
 			return fmt.Errorf("%s+= adds to a host", name)
 		}
-		if err := safeSetting(name, strings.Trim(m[2], `"'`)); err != nil {
+		// Decode the shell quoting with the same parser, with variables still masked.
+		value := config.ParseSettings(name + "=" + m[2])
+		if err := safeSetting(name, strings.ReplaceAll(value.Value(name), dollar, "$")); err != nil {
 			return err
 		}
 	}
