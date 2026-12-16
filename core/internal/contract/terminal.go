@@ -21,6 +21,7 @@ type Terminal struct {
 	master *os.File // the terminal's own side: the keyboard and the screen
 	tty    *os.File // the side the program has
 	before syscall.Termios
+	ctty   bool // the terminal is its session's: on macOS it goes when the session's leader does
 	screen output
 	gone   chan struct{} // closed to have the reading stop
 	read   chan struct{} // closed once it has, or the program has ended and all it wrote is in screen
@@ -75,7 +76,7 @@ func (h *Home) terminal(reads, writes bool, cmd argv) *Terminal {
 	if err != nil {
 		Need(h.t, false, "no pseudo-terminals: "+err.Error())
 	}
-	tm := &Terminal{master: master, tty: tty, gone: make(chan struct{}), read: make(chan struct{})}
+	tm := &Terminal{master: master, tty: tty, ctty: cmd.ctty, gone: make(chan struct{}), read: make(chan struct{})}
 	h.t.Cleanup(func() { tty.Close() })
 	tm.before = settings(h.t, tty)
 	h.t.Cleanup(tm.HangUp) // the master first: closing the tty waits for its output to be read
@@ -129,8 +130,12 @@ func settings(t testing.TB, tty *os.File) syscall.Termios {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return unpended(*s)
+}
+
+func unpended(s syscall.Termios) syscall.Termios {
 	s.Lflag &^= syscall.PENDIN
-	return *s
+	return s
 }
 
 // Screen is all it has written so far.
@@ -179,14 +184,19 @@ func (tm *Terminal) End() *Result {
 }
 
 // WantEnd waits for the program to end, and fails the test unless it ended with this exit
-// code and left the terminal as it found it.
+// code and left the terminal as it found it. A script's terminal (ScriptInTerminal) is gone
+// by then on macOS, so its leader says that.
 func (tm *Terminal) WantEnd(code int) {
 	tm.t.Helper()
 	r := tm.End()
 	if r.Code != code {
 		tm.t.Errorf("%s: exit %d, want %d; the terminal shows %q", tm.what, r.Code, code, tm.Screen())
 	}
-	if now := settings(tm.t, tm.tty); now != tm.before {
+	if tm.ctty {
+		if strings.Contains(tm.Screen(), leftChanged) {
+			tm.t.Errorf("%s didn't put the terminal back; the terminal shows %q", tm.what, tm.Screen())
+		}
+	} else if now := settings(tm.t, tm.tty); now != tm.before {
 		tm.t.Errorf("%s didn't put the terminal back: %+v, was %+v", tm.what, now, tm.before)
 	}
 }
