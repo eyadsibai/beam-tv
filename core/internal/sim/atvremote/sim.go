@@ -177,7 +177,7 @@ type Sim struct {
 }
 
 // testNet is TEST-NET-1 (RFC 5737), on no real network: the addresses of the discovery lab's
-// devices (tests/contract/discovery_lab.py), and of nothing a computer has outside it.
+// devices (contract.Lab), and of nothing a computer has outside it.
 var testNet = net.IPNet{IP: net.IPv4(192, 0, 2, 0).To4(), Mask: net.CIDRMask(24, 32)}
 
 // Start makes the TV's certificate and listens on its three ports.

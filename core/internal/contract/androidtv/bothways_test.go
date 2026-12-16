@@ -314,7 +314,7 @@ func TestHandedBack_NoBeamCoreFailsIt(t *testing.T) {
 // ---------- beam setup with the simulator's address ----------
 //
 // One on this computer is asked even under BEAM_NO_DISCOVERY. On a whole network:
-// test_beam_setup.py.
+// core/internal/contract/setup.
 
 // newSetup is a home whose TV is on a TV's own ports, as setup saves an address alone, and
 // knows no client; its config empty.
