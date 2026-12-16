@@ -48,7 +48,7 @@ var folders = []string{"HOME", "PATH", "TMPDIR", "XDG_CONFIG_HOME", "XDG_STATE_H
 	"XDG_RUNTIME_DIR"}
 
 // leadsOut are variables that lead to a desktop session, or have a program run code of its own.
-var leadsOut = []string{"DISPLAY", "WAYLAND_DISPLAY", "WAYLAND_SOCKET", "HYPRLAND_INSTANCE_SIGNATURE", "SWAYSOCK",
+var leadsOut = []string{"DISPLAY", "WAYLAND_DISPLAY", "WAYLAND_SOCKET", "SWAYSOCK",
 	"PULSE_SERVER", "PIPEWIRE_REMOTE", "PIPEWIRE_RUNTIME_DIR", "PULSE_RUNTIME_PATH", "SSH_AUTH_SOCK", "BASH_ENV", "ENV",
 	"LD_PRELOAD", "DYLD_INSERT_LIBRARIES", "PYTHONPATH", "PYTHONSTARTUP"}
 
@@ -58,7 +58,11 @@ var buses = []string{"DBUS_SESSION_BUS_ADDRESS", "DBUS_SYSTEM_BUS_ADDRESS"}
 // unseals is a script that changes what is checked here, for what it runs.
 var unseals = regexp.MustCompile(`\b(?:` + sealedNames + `)\+?=`)
 
-var sealedNames = strings.Join(slices.Concat(folders, buses, leadsOut, []string{"BEAM_NO_DISCOVERY"}), "|")
+var sealedNames = strings.Join(slices.Concat(folders, buses, leadsOut, []string{"BEAM_NO_DISCOVERY", hyprland}), "|")
+
+// The wireless screen's tests run on a pretend desktop (contract/desktop), with a Hyprland whose
+// instance is named sim-<n>.
+const hyprland = "HYPRLAND_INSTANCE_SIGNATURE"
 
 // changes is a line of settings that sets, unsets or exports one of those.
 var changes = regexp.MustCompile(unseals.String() + `|\b(?:unset|export|declare|typeset|readonly)\b[^\n;]*\b(?:` + sealedNames + `)\b`)
@@ -92,6 +96,9 @@ func sealed(home string, args []string, input string, env map[string]string) err
 		if _, ok := env[name]; ok {
 			return fmt.Errorf("%s is set: it leads out of the scratch home", name)
 		}
+	}
+	if sig, ok := env[hyprland]; ok && !strings.HasPrefix(sig, "sim-") {
+		return fmt.Errorf("%s is %q, not a stand-in's: it may lead to the real one", hyprland, sig)
 	}
 	if env["BEAM_NO_DISCOVERY"] != "1" {
 		return fmt.Errorf("BEAM_NO_DISCOVERY is %q: beam would search the network", env["BEAM_NO_DISCOVERY"])
