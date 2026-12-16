@@ -114,3 +114,24 @@ func TestDevmodeIsLGsAlone(t *testing.T) {
 		h.Beam("devmode", "renew").WantMatch(1, "", `lgtv: \S+/living\.lg-devmode-token doesn't look like an LG Developer Mode token; [^\n]*\n`)
 	}
 }
+
+// A name that isn't there is never in the log, whatever it holds: one with " (" or "' (" in
+// it is still one quoted name, which the log's redaction takes whole.
+func TestANameWithAParenthesisIsntLogged(t *testing.T) {
+	h := newHome(t)
+	for _, name := range []string{"Private Room (east)", "Bob's Den (west)"} {
+		for _, args := range [][]string{{"-t", name, "vol"}, {"-s", name, "vol"}, {"use", name}} {
+			before := len(h.lines(logFile))
+			if r := h.Beam(args...); r.Code != 2 {
+				t.Errorf("beam %q: exit %d, want 2 (stderr %q)", args, r.Code, r.Err)
+			}
+			for _, l := range h.lines(logFile)[before:] {
+				for _, word := range strings.Fields(strings.NewReplacer("(", " ", ")", " ", "'", " ").Replace(name)) {
+					if len(word) > 2 && strings.Contains(l, word) {
+						t.Errorf("beam %q: the log has %q of the name: %q", args, word, l)
+					}
+				}
+			}
+		}
+	}
+}
