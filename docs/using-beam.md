@@ -115,6 +115,12 @@ favourites (BEAM_APPS) on living_room (lg)
 
 `beam app NAME` opens any app the same way, favourite or not. `beam apps --all` lists the apps on the TV (`--json`: `[{"id", "title"}]`), and on LG `beam app` alone does too. On LG that's every app. On Samsung it's the TV's own list, and when the TV won't give one, `beam apps --all` says it can't list its apps rather than guess. On Android TV it needs network debugging (`beam tv adb setup`) and lists the apps with a TV launcher entry (before Android 9, the apps installed beside the system's); without it, `beam apps --all` lists only the apps Beam knows by name, and `--json` fails.
 
+On Samsung, `beam app NAME` wakes a TV with a saved MAC address before looking up the app. Turn on **Power On with Mobile** in the TV's network settings. Use `beam tv key --hold 1s RIGHT` to let the TV repeat a key for a second. The duration accepts units such as `ms` and `s`, up to 30 seconds.
+
+If a Samsung pairing prompt doesn't appear, open **Settings > General > External Device Manager > Device Connect Manager > Device List**, remove Beam, then run `beam pair` again. Beam gives you up to 45 seconds to answer after the remote connection opens.
+
+On Samsung models that provide an app inventory in Developer Mode, add `sdb=1` to the TV's config line to have `beam apps --all` read it. Put Tizen Studio's `sdb` on `PATH` and connect from that computer with `sdb connect TV_IP:26101` using the address in Beam's config. This uses your existing SDB connection. Some sideloaded apps have only a Tizen ID in the inventory.
+
 ### Scenes
 
 A scene is a file in `~/.config/beam/scenes/` with one `beam` command per line; run it with `beam <name>`. Give it a name that isn't one of beam's commands (`status`, `web`, `mcp`, `youtube`, ...): the command would run instead. `beam scenes` and `beam doctor` say when a scene's name is a command (newer ones include `app`, `close`, `input`, `key`, `notify`, `pipe` and `remote`), so you can rename it. A scene called `youtube`, from before that was a command, still runs as `beam youtube` with nothing after it. See [`examples/scenes/movie`](../examples/scenes/movie):
