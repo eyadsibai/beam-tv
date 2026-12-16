@@ -507,7 +507,7 @@ func (c *command) holdKey(ctx context.Context, args []string) int {
 	// group and from a parent that passes it on), and the second, at SIGINT's default, used to
 	// end beam before the release (#413). The release is one message, and closing waits a second
 	// at most; beam still ends by the signal then.
-	ctx, catching := untilSignalThen(ctx, func(func()) {}, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	ctx, catching := untilSignalWithCleanUp(ctx, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer catching.stop()
 	err = holder.HoldKey(ctx, device.Key(args[1]), duration)
 	catching.last()
