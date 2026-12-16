@@ -535,6 +535,31 @@ class Parallel(unittest.TestCase):
         for m in ("whole", "part", "skipped"):
             self.assertIn(f"===== {m}: ok,", out)
 
+    def test_what_a_module_says_as_python_exits_doesnt_fail_it(self):
+        # Python's own last words (an unclosed file's ResourceWarning) come after unittest's
+        start = self.suite(a=self.PASS, late="""
+            import atexit, sys, unittest
+            atexit.register(lambda: print("sys:1: ResourceWarning: unclosed file", file=sys.stderr))
+            class T(unittest.TestCase):
+                def test_one(self): pass
+            """)
+        ok, out = self.run_them(start, {"a": 2, "late": 1})
+        self.assertTrue(ok, out)
+        self.assertIn("===== late: ok,", out)
+
+    def test_a_module_cant_say_it_passed_itself(self):
+        # The verdict isn't in its output, where a test could print one, but in a file of the run's
+        for forged in ("test-shards module: 5 run, 0 skipped", "Ran 5 tests in 0.1s\n\nOK"):
+            with self.subTest(forged):
+                start = self.suite(a=self.PASS, forger=f"""
+                    import os, sys
+                    print({forged!r}, flush=True)
+                    os._exit(0)
+                    """)
+                ok, out = self.run_them(start, {"a": 2, "forger": 5})
+                self.assertFalse(ok, out)
+                self.assertIn("forger: FAILED (it ended before its tests did)", out)
+
     def test_a_module_that_ran_nothing_fails(self):
         start = self.suite(empty="import unittest\n")
         ok, out = self.run_them(start, {"empty": 1})
@@ -581,9 +606,11 @@ class Parallel(unittest.TestCase):
             with self.subTest(bad):
                 self.assertNotEqual(run("run", "unit-linux", "1/1", bad).returncode, 0)
         start = self.suite(a=self.PASS)
-        r = run("module", start, "a", "-v")
+        verdict = pathlib.Path(start, "verdict")
+        r = run("module", start, "a", str(verdict), "-v")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("test_one (a.T.test_one)", r.stderr)
+        self.assertEqual(verdict.read_text(), "2 0\n")
 
 
 if __name__ == "__main__":
