@@ -142,6 +142,7 @@ To update: `git pull && ./install.sh`. The commands update with the pull; runnin
 - Running it again removes files that were deleted from the repo.
 - `./install.sh --dev` links the plugin's files instead of copying them, so your edits show up on the bar as you save (for working on the plugin).
 - `./install.sh --uninstall` removes what it installed, menu entries included. Your settings in `~/.config/beam` are kept.
+- `./install.sh --build-only` only builds the Go program into the checkout's `.local/bin`, and touches nothing in your home folder: for a setup (such as home-manager) that links the checkout's files itself, to run after a `git pull`.
 
 ## Tab completion
 
