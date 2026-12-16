@@ -187,6 +187,12 @@ func (s *Sim) ssap() func(ws *simkit.WS, msg string) bool {
 			ws.SendJSON(failure(id, "401 insufficient permissions (not registered)"))
 			return true
 		}
+		if kind == "request" && uri == foregroundApp {
+			s.mu.Lock()
+			delay := s.more.foregroundDelay
+			s.mu.Unlock()
+			time.Sleep(delay.Duration()) // a slow answer, with what's on screen by then
+		}
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		switch kind {
@@ -318,8 +324,15 @@ func (s *Sim) request(ws *simkit.WS, id any, uri string, p *py.Object, isObject 
 		return false
 	}
 	switch uri {
-	case getVolume, getStatus, getSoundOutput, powerState, foregroundApp:
+	case getVolume, getStatus, getSoundOutput, powerState:
 		return ok(s.says(uri)...)
+	case foregroundApp:
+		ok(s.says(uri)...)
+		if seen := s.more.leaveOnceSeen; seen[0] != "" && seen[0] == s.st.App { // the viewer switches
+			s.more.leaveOnceSeen = [2]string{}
+			s.foreground(seen[1])
+		}
+		return true
 	case "ssap://audio/setVolume":
 		volume := s.st.Volume
 		if p.Has("volume") {

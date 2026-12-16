@@ -80,12 +80,15 @@ func TestLGYouTubeSearch_TimedOutStartStillGoesBackOnClose(t *testing.T) {
 	h.Beam("tv", "close", "youtube").Want(0, "closed YouTube\nback to Live TV\n", "")
 }
 
+// The viewer switches apps once beam has seen YouTube come on screen, while it waits for the
+// app to settle. The switch is the simulator's, right after its answer that named YouTube:
+// one made when the test saw YouTube on screen could come before beam had (and the TV's
+// answers here are slow, which made that likely).
 func TestLGYouTubeSearch_ViewerSwitchesAppsDuringSettle(t *testing.T) {
 	h := newTV(t)
-	p := h.with("LGTV_YT_SETTLE=3").start("tv", "ytsearch", "--on-tv", "rain")
-	h.Until("YouTube on screen", func() bool { return h.state().App == baseYouTube })
-	h.sim.Set(to{"app": "netflix"})
-	p.Wait().Want(0, "you left YouTube on the TV, so the search wasn't sent again\n", "")
+	h.sim.Set(to{"foreground_delay": 0.3, "leave_once_seen": to{baseYouTube: "netflix"}})
+	h.with("LGTV_YT_SETTLE=3").Beam("tv", "ytsearch", "--on-tv", "rain").
+		Want(0, "you left YouTube on the TV, so the search wasn't sent again\n", "")
 	h.baseWantApp("netflix")
 	h.baseWantLaunches(baseSearchLaunch("rain"))
 }

@@ -115,6 +115,41 @@ func TestButtonDelay(t *testing.T) {
 	}
 }
 
+// foreground_delay answers an ask for the app on screen late, with the app on screen then;
+// leave_once_seen switches apps once an answer has named the first (once), as a viewer would
+// once Beam has seen it.
+func TestForegroundDelayAndLeaveOnceSeen(t *testing.T) {
+	simtest.Turn(t)
+	s := tvOn(t)
+	first := s.State().App
+	if err := s.Set(map[string]any{"foreground_delay": 0.3, "leave_once_seen": map[string]any{first: "netflix"}}); err != nil {
+		t.Fatal(err)
+	}
+	c := dial(t, s)
+	ask := request("com.webos.applicationManager/getForegroundAppInfo", "{}")
+	start := time.Now()
+	c.Send(ask)
+	hear(t, c, first)
+	if took := time.Since(start); took < 300*time.Millisecond {
+		t.Errorf("answered in %v", took)
+	}
+	if app := s.State().App; app != "netflix" {
+		t.Errorf("on screen once seen: %q", app)
+	}
+	s.Set(map[string]any{"app": first})
+	c.Send(ask)
+	hear(t, c, first)
+	if app := s.State().App; app != first {
+		t.Errorf("switched twice: %q", app)
+	}
+	s.Set(map[string]any{"leave_once_seen": map[string]any{first: "netflix"}, "clear": true})
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.more.foregroundDelay != 0 || s.more.leaveOnceSeen != [2]string{} {
+		t.Errorf("clear kept %v, %q", s.more.foregroundDelay, s.more.leaveOnceSeen)
+	}
+}
+
 // A test of Beam would use it like this: from the test's own process, through its methods.
 func TestFromGo(t *testing.T) {
 	simtest.Turn(t)
@@ -173,7 +208,8 @@ func TestSet_Strict(t *testing.T) {
 	before := fmt.Sprintf("%+v", s.State())
 	for name, values := range map[string][]any{
 		"power": {"standby", nil}, "volume": {"3", 1.5}, "muted": {1}, "app": {nil, ""}, "keyboard": {"yes"}, "text": {5}, "pairing": {"later", nil},
-		"sound_output": {nil}, "quick_start": {0}, "stall_handshakes": {"2"}, "launch_delay": {"1", -1, nil}, "button_delay": {"1", -1}, "mute_delay": {nil, true},
+		"sound_output": {nil}, "quick_start": {0}, "stall_handshakes": {"2"}, "launch_delay": {"1", -1, nil}, "button_delay": {"1", -1}, "foreground_delay": {"1", -1},
+		"leave_once_seen": {nil, "netflix", map[string]any{}, map[string]any{"a": 1}, map[string]any{"a": ""}, map[string]any{"": "b"}, map[string]any{"a": "b", "c": "d"}}, "mute_delay": {nil, true},
 		"dial_reattach": {1}, "dial_screens": {1}, "dial_stop_refused": {1}, "dial_errors": {1.5}, "dial_garbled": {nil}, "standby_dial": {"no"},
 		"devmode_token": {5}, "devmode_echo": {1}, "name": {5}, "model": {nil}, "forget": {1}, "clear": {"yes"}, "volumes": {3},
 		"inputs": {nil, []any{}, map[string]any{"HDMI_9": map[string]any{}}, map[string]any{"HDMI_1": map[string]any{"on": true}}, map[string]any{"HDMI_1": map[string]any{"connected": 1}}},
