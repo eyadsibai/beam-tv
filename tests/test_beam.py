@@ -1890,7 +1890,7 @@ case "$*" in *fail*) echo "beam-core: no command fail" >&2; exit 1 ;; *"apps --j
             return []
 
     def test_go_has_the_same_number(self):
-        main = (MEDIA_ROOT / "core" / "cmd" / "beam-core" / "main.go").read_text()
+        main = (MEDIA_ROOT / "core" / "cmd" / "beam" / "main.go").read_text()
         self.assertEqual(re.search(r"(?m)^const api = (\d+)$", main).group(1), self.want())
 
     def test_the_files_times_dont_matter(self):

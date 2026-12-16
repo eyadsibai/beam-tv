@@ -25,8 +25,10 @@
           vendorHash = null;
           ldflags = [ "-s" "-w" ];
           # The tests' simulated TVs (core/cmd/*-sim): built and tested, not shipped
+          # cmd/beam is built as beam-core while the bash beam has the name beam (#353)
           postInstall = ''
             rm $out/bin/atv-sim $out/bin/lg-sim $out/bin/roku-sim $out/bin/samsung-sim $out/bin/sonos-sim
+            mv $out/bin/beam $out/bin/beam-core
           '';
           # go test compares the Python-compatible helpers with python3 itself, and runs the
           # bash beam (core/internal/contract), which needs jq; on Linux the D-Bus client's tests

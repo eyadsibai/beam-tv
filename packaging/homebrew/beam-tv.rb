@@ -32,7 +32,7 @@ class BeamTv < Formula
     # dlna is a small sh script that runs the Go beam-core beside it, and beam runs it for the
     # commands Go has
     cd "core" do
-      system "go", "build", *std_go_args(output: bin_dir/"beam-core", ldflags: "-s -w"), "./cmd/beam-core"
+      system "go", "build", *std_go_args(output: bin_dir/"beam-core", ldflags: "-s -w"), "./cmd/beam"
     end
     rm bin_dir/"tv-screen" # Linux only (Hyprland, Sunshine)
     tools.each { |t| bin.install_symlink bin_dir/t }

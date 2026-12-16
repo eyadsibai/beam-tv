@@ -239,7 +239,7 @@ var beamCore = sync.OnceValues(func() (string, error) {
 		return path, err
 	}
 	out := filepath.Join(run.root, "beam-core")
-	cmd := exec.Command("go", "build", "-o", out, "./cmd/beam-core")
+	cmd := exec.Command("go", "build", "-o", out, "./cmd/beam")
 	cmd.Dir = filepath.Join(run.repo, "core")
 	// Not a packager's GOFLAGS: -linkmode=external (the AUR's) needs cgo
 	cmd.Env = append(run.hostEnv, "CGO_ENABLED=0", "GOFLAGS=-mod=readonly", "GOPROXY=off")

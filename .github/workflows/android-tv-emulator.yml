@@ -112,7 +112,7 @@ jobs:
           BEAM_EMULATOR: "1"
           BEAM_IMPL: go
         run: |
-          (cd core && go build -o "$RUNNER_TEMP/beam-core" ./cmd/beam-core)
+          (cd core && go build -o "$RUNNER_TEMP/beam-core" ./cmd/beam)
           echo "BEAM_CORE=$RUNNER_TEMP/beam-core" >> "$GITHUB_ENV"
           echo "BEAM_EMULATOR_HOME=$RUNNER_TEMP/beam-emulator" >> "$GITHUB_ENV"
           BEAM_CORE=$RUNNER_TEMP/beam-core BEAM_EMULATOR_HOME=$RUNNER_TEMP/beam-emulator \

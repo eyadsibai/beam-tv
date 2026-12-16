@@ -112,7 +112,7 @@ def beam_core(base):
     if os.environ.get("BEAM_CORE"):
         return os.path.abspath(os.environ["BEAM_CORE"])
     out = base / "beam-core"
-    subprocess.run(["go", "build", "-o", str(out), "./cmd/beam-core"], cwd=ROOT / "core", check=True, timeout=600)
+    subprocess.run(["go", "build", "-o", str(out), "./cmd/beam"], cwd=ROOT / "core", check=True, timeout=600)
     return out
 
 

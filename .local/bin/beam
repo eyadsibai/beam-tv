@@ -157,7 +157,7 @@ SHARE="${SELF%/*}/../share/beam"
 # TV's half is still beam-core's.
 CORE="${BEAM_CORE_BIN:-${SELF%/*}/beam-core}"
 # What this beam needs of beam-core: beam-core --api says what it offers (the same number
-# as api in core/cmd/beam-core/main.go). It goes up only when this script, or a tool beside
+# as api in core/cmd/beam/main.go). It goes up only when this script, or a tool beside
 # it (cast, tv-screen), starts running something an older beam-core lacks, so a git pull that leaves
 # beam-core behind mostly changes nothing. A different one is still used, with a warning once
 # (a run's first core_ready, before any subshell, so the answer is passed on): only what it
