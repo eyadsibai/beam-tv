@@ -20,7 +20,7 @@ import (
 // tools are this computer's programs that a home's PATH has: they read and write files and
 // text, no more. Anything else a test needs there is a stand-in (Stub, Install).
 var tools = []string{"awk", "bash", "cat", "chmod", "cmp", "column", "comm", "cp", "cut", "date", "dirname", "env",
-	"find", "grep", "head", "jq", "ln", "ls", "mkdir", "mktemp", "mv", "python3", "readlink", "rm", "sed", "seq", "sh",
+	"find", "grep", "head", "jq", "ln", "ls", "mkdir", "mktemp", "mv", "python3", "readlink", "rm", "rmdir", "sed", "seq", "sh",
 	"sleep", "sort", "stat", "tail", "timeout", "touch", "tr", "uname", "uniq", "wc"}
 
 // gone are Beam's tools that beam-core replaced: a test in which anything runs one fails.
@@ -69,7 +69,11 @@ func New(t testing.TB) *Home {
 	for _, d := range []string{"bin", "tmp", "run", "config/beam", "install/bin", "install/share"} {
 		h.must(os.MkdirAll(h.Path(d), 0o700))
 	}
-	t.Cleanup(func() { os.RemoveAll(dir) })
+	t.Cleanup(func() {
+		if err := removeAll(dir); err != nil {
+			t.Errorf("the test's home isn't removed: %v", err)
+		}
+	})
 	t.Cleanup(h.check)
 
 	beam, err := os.ReadFile(filepath.Join(run.repo, ".local/bin/beam"))

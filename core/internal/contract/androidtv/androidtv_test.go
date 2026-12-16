@@ -6,7 +6,7 @@
 //
 // Beam ran a Python tool, androidtv, for these once. It's gone (#100, part 5), and what it
 // said is kept here byte for byte, but for the commands its hints name, which are beam's now,
-// and the places the Go driver differs on purpose (differences_test.go, leaks_test.go).
+// and the places the Go driver differs on purpose (differences_test.go).
 // Messages carrying a library's or the OS's words are pinned by their shape.
 //
 // The bash beam has beam-core do the TV's part (beam-core tv), and says and does the same:
@@ -24,7 +24,6 @@ import (
 	"fmt"
 	"os"
 	"regexp"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -36,7 +35,7 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/sim/atvremote"
 )
 
-func TestMain(m *testing.M) { contract.Main(m, contract.Programs{"adb": adb}) }
+func TestMain(m *testing.M) { contract.Main(m, contract.Programs{"adb": adb, "mpv": mpv}) }
 
 const (
 	mac      = atvremote.DefaultMAC
@@ -78,13 +77,17 @@ type home struct {
 // machine long ago, with adb on the PATH (a stand-in that knows of no device yet).
 func newTV(t *testing.T) *home {
 	t.Helper()
+	return newPairedTV(t, atvremote.Options{})
+}
+
+// newPairedTV is newTV with a simulator started with these options.
+func newPairedTV(t *testing.T, opts atvremote.Options) *home {
+	t.Helper()
 	t.Parallel()
 	pems, err := identity()
 	must(t, err)
-	b, _ := pem.Decode(pems[0])
-	cert, err := x509.ParseCertificate(b.Bytes)
-	must(t, err)
-	h := newHome(t, atvremote.Options{Paired: []*x509.Certificate{cert}})
+	opts.Paired = []*x509.Certificate{thisMachine(t)}
+	h := newHome(t, opts)
 	h.File(keys+"/androidtv-cert.pem", string(pems[0]), 0o600)
 	h.File(keys+"/androidtv-key.pem", string(pems[1]), 0o600)
 	return h
@@ -130,8 +133,8 @@ func (h *home) newSim(opts atvremote.Options) *contract.Sim {
 // setup find one, started with these options.
 func (h *home) usualPorts(opts atvremote.Options) *contract.Sim {
 	h.t.Helper()
-	if runtime.GOOS != "linux" { // not a test's want: the system's (as Python's skipUnless was)
-		h.t.Skip("two simulators need two loopback addresses, and only Linux has more than 127.0.0.1")
+	if contract.OneLoopback() { // not a test's want: the system's (as Python's skipUnless was)
+		h.t.Skip(contract.TwoSimulators)
 	}
 	opts.APIPort, opts.PairPort = 6466, 6467
 	return h.newSim(opts)
@@ -153,6 +156,7 @@ func thisMachine(t *testing.T) *x509.Certificate {
 type line struct {
 	host    string // "": the simulator's
 	noMAC   bool   // no MAC address saved
+	mac     string // "": the simulator's own
 	adb     bool   // adb=1: network debugging set up
 	noPorts bool   // no api_port= and pair_port= (a TV's own)
 	sim     *contract.Sim
@@ -166,7 +170,7 @@ func (h *home) line(l line) string {
 		words = append(words, "api_port="+strconv.Itoa(s.APIPort()), "pair_port="+strconv.Itoa(s.PairPort()))
 	}
 	if !l.noMAC {
-		words = append(words, "mac="+mac)
+		words = append(words, "mac="+cmpOr(l.mac, sim.Simulator.(*atvremote.Sim).MAC()))
 	}
 	if l.adb {
 		words = append(words, "adb=1")
@@ -227,7 +231,13 @@ func (h *home) checked(args []string, run func() *contract.Result) *contract.Res
 	h.t.Helper()
 	before := len(h.coreRuns())
 	r := run()
-	ran := h.coreRuns()[before:]
+	h.wantCore(args, h.coreRuns()[before:])
+	return r
+}
+
+// wantCore checks what beam-core ran as for beam <args>, as Beam does.
+func (h *home) wantCore(args, ran []string) {
+	h.t.Helper()
 	if h.bash {
 		if slices.ContainsFunc(ran, func(s string) bool { return !strings.HasPrefix(s, "tv") }) {
 			h.t.Errorf("beam %s, in bash: beam-core ran as %q", strings.Join(args, " "), ran)
@@ -235,7 +245,6 @@ func (h *home) checked(args []string, run func() *contract.Result) *contract.Res
 	} else if inGo(args) && (len(ran) != 1 || !strings.HasPrefix(ran[0], "beam ")) {
 		h.t.Errorf("beam %s: beam-core ran as %q, want once, as beam", strings.Join(args, " "), ran)
 	}
-	return r
 }
 
 // coreRuns is what beam-core has been run with (Home.CoreRuns), but the sleep timers and, in
@@ -271,6 +280,15 @@ func inGo(args []string) bool {
 	return len(words) > 0 && slices.Contains(beamWords, words[0]) &&
 		!slices.Contains([]string{"devmode", "cast", "screen"}, words[0]) &&
 		!(len(words) > 1 && words[0] == "youtube" && words[1] == "search")
+}
+
+// reset is the TV as just turned on, showing its launcher, all going well, and nothing sent
+// to it yet. It keeps its pairings.
+func (h *home) reset() {
+	h.sim.Set(to{"clear": true, "power": "on", "volume": 25, "max": 100, "muted": false, "app": launcher,
+		"vendor": atvremote.DefaultVendor, "model": atvremote.DefaultModel, "ime_field": false, "refuse_link": 0,
+		"refuse_gap": 0, "refuse_text": false, "refuse_keys": false, "silent": []string{}, "close_pairing": false,
+		"drop_pairing": false, "refuse_pairing": 0, "reject_secret": false, "ping_every": 0, "features": features})
 }
 
 // state is what the TV shows, and what it was sent.
@@ -418,20 +436,48 @@ func (h *home) connectCalls() [][]string {
 
 func (h *home) shell(cmd string) []string { return []string{"-s", h.serial(), "shell", cmd} }
 
-// adbCalls are what adb was run with, one list a run.
-func (h *home) adbCalls() [][]string {
-	b, err := os.ReadFile(h.Path("adb", "log"))
+// adbLines are the lines the adb stub has written to one of its files so far: one it's still
+// writing (the file made, its line not yet all there) isn't one yet.
+func (h *home) adbLines(name string) []string {
+	h.t.Helper()
+	b, err := os.ReadFile(h.Path("adb", name))
 	if os.IsNotExist(err) {
-		return [][]string{}
+		return nil
 	}
 	must(h.t, err)
+	lines := strings.Split(string(b), "\n")
+	return lines[:len(lines)-1]
+}
+
+// adbCalls are what adb was run with, one list a run.
+func (h *home) adbCalls() [][]string {
 	calls := [][]string{}
-	for _, l := range strings.Split(strings.TrimSuffix(string(b), "\n"), "\n") {
+	for _, l := range h.adbLines("log") {
 		var call []string
 		must(h.t, json.Unmarshal([]byte(l), &call))
 		calls = append(calls, call)
 	}
 	return calls
+}
+
+// The adb stub makes its log and then writes the line: a test that polls adbCalls meanwhile
+// finds the file empty, or the line half written, which isn't a run yet (#371).
+func TestADBCalls_ALineStillBeingWritten(t *testing.T) {
+	h := newTV(t)
+	for _, c := range []struct {
+		log  string
+		want [][]string
+	}{
+		{"", [][]string{}},
+		{`["connect", "1`, [][]string{}},
+		{"[\"connect\"]\n[\"-s\", \"x\", \"sh", [][]string{{"connect"}}},
+		{"[\"connect\"]\n[\"-s\", \"x\"]\n", [][]string{{"connect"}, {"-s", "x"}}},
+	} {
+		must(t, os.WriteFile(h.Path("adb", "log"), []byte(c.log), 0o600))
+		if got := h.adbCalls(); !slices.EqualFunc(got, c.want, slices.Equal) {
+			t.Errorf("%q: adbCalls is %q, want %q", c.log, got, c.want)
+		}
+	}
 }
 
 // wantADB checks every adb run, and that each had ADB_MDNS=0 (under BEAM_NO_DISCOVERY).
@@ -443,8 +489,7 @@ func (h *home) wantADB(calls ...[]string) {
 	if got := h.adbCalls(); !slices.EqualFunc(got, calls, slices.Equal) {
 		h.t.Errorf("adb was run with %q, want %q", got, calls)
 	}
-	env, _ := os.ReadFile(h.Path("adb", "env"))
-	for _, l := range strings.Fields(string(env)) {
+	for _, l := range h.adbLines("env") {
 		if l != "ADB_MDNS=0" {
 			h.t.Errorf("adb ran with %s, want ADB_MDNS=0 under BEAM_NO_DISCOVERY", l)
 		}

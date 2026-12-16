@@ -233,7 +233,7 @@ func (p *preparer) fromLibrary(ctx context.Context, it item, target Target, aske
 		return v, nil
 	}
 	// The user gave Beam the library's address; it's the page of its own video
-	v.convert, v.media, v.page = r.Convert, []Media{found.Media}, p.visit(ctx, found.Media.URL)
+	v.convert, v.media, v.page = r.Convert, []Media{found.Media}, p.visit(theUsersOwn(ctx), found.Media.URL)
 	return v, nil
 }
 

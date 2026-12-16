@@ -33,7 +33,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # Seconds per module, by suite, a line each and sorted by name: branches that add or remove
 # test modules then rarely conflict here. Linux's are main run 49053882370's (test_beam_discover, _logs and _settings: run
-# 49110723421's, with the tests added since; _scenes, _setup and _status: on a developer's computer)
+# 49110723421's, with the tests added since; _scenes and _setup: on a developer's computer)
 UNIT_LINUX = {
     "contract.test_beam_chromecast": 89,
     "contract.test_beam_discover": 190,
@@ -43,12 +43,11 @@ UNIT_LINUX = {
     "contract.test_beam_lg_screen": 73,
     "contract.test_beam_lg_youtube": 83,
     "contract.test_beam_library": 42,
-    "contract.test_beam_logs": 3,
     "contract.test_beam_scenes": 18,
     "contract.test_beam_settings": 19,
     "contract.test_beam_setup": 280,
     "contract.test_beam_speakers": 93,
-    "contract.test_beam_status": 25,
+    "contract.test_beam_status": 3,
     "contract.test_cast_pipe": 100,
     "contract.test_caster": 260,
     "contract.test_caster_media": 190,
@@ -81,7 +80,6 @@ UNIT_LINUX = {
 UNIT_MACOS = {
     "contract.test_beam_doctor": 20,
     "contract.test_beam_library": 60,
-    "contract.test_beam_logs": 8,
     "contract.test_beam_settings": 42,
     "contract.test_beam_speakers": 73,
     "contract.test_beam_web": 40,
@@ -110,9 +108,7 @@ UNIT_MACOS = {
     "test_speaker": 7,
     "test_stdin": 23,
 }
-# test_beam_androidtv: half its run's, as half its tests are Go's now (internal/contract/androidtv)
 CONTRACT_GO_MACOS = {
-    "test_beam_androidtv": 265,
     "test_beam_chromecast": 98,
     "test_beam_doctor": 12,
     "test_beam_lg_apps": 49,

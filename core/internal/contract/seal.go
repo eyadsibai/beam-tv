@@ -194,14 +194,15 @@ func safeFile(text string) error {
 }
 
 // assignments are the settings in a file, wherever in a line they are.
-var assignments = regexp.MustCompile(`(?m)(?:^|[\s;])(\w+\+?)=("[^"]*"|'[^']*'|[^\s;]*)`)
+var assignments = regexp.MustCompile(`(?m)(?:^|[\s;&|()<>!{}])([A-Za-z_]\w*\+?)=((?:"(?:[^"\\]|\\.)*"|'[^']*'|\\.|[^\s;<>|&()"'\\])*)`)
 
 // safeSettings checks the hosts in a file of settings, read by Beam's own parser and then, in
 // case that has a fault or the bash beam (which sources the file) sees more, by a rougher look.
 func safeSettings(text string) error {
 	// A $ is kept, not replaced with this process's variables: safeSetting refuses it in a host
 	const dollar = "\ue000"
-	read := config.ParseSettings(strings.ReplaceAll(text, "$", dollar))
+	text = strings.ReplaceAll(text, "$", dollar)
+	read := config.ParseSettings(text)
 	for _, name := range read.Keys() {
 		if err := safeSetting(name, strings.ReplaceAll(read.Value(name), dollar, "$")); err != nil {
 			return err
@@ -209,10 +210,15 @@ func safeSettings(text string) error {
 	}
 	for _, m := range assignments.FindAllStringSubmatch(text, -1) {
 		name, adds := strings.CutSuffix(m[1], "+")
-		if adds && namesHost(name) {
+		if !namesHost(name) {
+			continue
+		}
+		if adds {
 			return fmt.Errorf("%s+= adds to a host", name)
 		}
-		if err := safeSetting(name, strings.Trim(m[2], `"'`)); err != nil {
+		// Decode the shell quoting with the same parser, with variables still masked.
+		value := config.ParseSettings(name + "=" + m[2])
+		if err := safeSetting(name, strings.ReplaceAll(value.Value(name), dollar, "$")); err != nil {
 			return err
 		}
 	}
@@ -363,13 +369,22 @@ func safeAdapter(host string) error {
 	return safeHost(host)
 }
 
-// safeHost is an error unless host is a loopback address, with a port or not.
+// safeHost is an error unless host is a loopback address, with a port or not: written as
+// Go writes one, or as the C library reads numbers (inetAton: 127.1, 2130706433).
 func safeHost(host string) error {
 	ip, err := netip.ParseAddr(strings.TrimSuffix(strings.TrimPrefix(host, "["), "]"))
 	if err != nil {
 		var with netip.AddrPort
 		with, err = netip.ParseAddrPort(host)
 		ip = with.Addr()
+	}
+	if err != nil {
+		name, port, found := strings.Cut(host, ":")
+		if n, perr := strconv.ParseUint(port, 10, 16); !found || perr == nil && n > 0 && port[0] != '0' {
+			if aton, ok := inetAton(name); ok {
+				ip, err = aton, nil
+			}
+		}
 	}
 	if err != nil || !ip.Unmap().IsLoopback() {
 		return fmt.Errorf("%s isn't a loopback address", host)
@@ -513,4 +528,73 @@ func onlyLoopback(text string) error {
 		}
 	}
 	return nil
+}
+
+// inetAton is host as the C library's inet_aton reads it, which getaddrinfo tries before it
+// looks a name up: one to four numbers between dots, each decimal, 0x hex or 0 octal, the
+// last filling the bytes left. Anything else (a dot at the end, 08, a number too big for its
+// bytes) isn't an address to it but a name, so it's false here: never taken for loopback.
+// (inet_aton takes white space and what follows after the address too; this doesn't.)
+//
+// It isn't netdial's reading (netdial.Literal and its inetAton), though that's the same: the
+// seal stays apart from the code it checks, so a fault there can't open it too.
+func inetAton(host string) (netip.Addr, bool) {
+	parts := strings.Split(host, ".")
+	if len(parts) > 4 {
+		return netip.Addr{}, false
+	}
+	var all uint64
+	for i, part := range parts {
+		n, ok := atonPart(part)
+		left := uint(8 * (4 - i)) // bits: the last number fills what's left
+		if i < len(parts)-1 {
+			left = 8
+		}
+		if !ok || n >= 1<<left {
+			return netip.Addr{}, false
+		}
+		if i < len(parts)-1 {
+			all |= n << (24 - 8*i)
+		} else {
+			all |= n
+		}
+	}
+	return netip.AddrFrom4([4]byte{byte(all >> 24), byte(all >> 16), byte(all >> 8), byte(all)}), true
+}
+
+// atonPart is one of inet_aton's numbers: 0x (or 0X) and hex digits, 0 and octal ones, or
+// decimal; at least one digit, and nothing else.
+func atonPart(s string) (uint64, bool) {
+	base, digits := uint64(10), s
+	switch {
+	case len(s) >= 2 && s[0] == '0' && (s[1] == 'x' || s[1] == 'X'):
+		base, digits = 16, s[2:]
+	case len(s) >= 1 && s[0] == '0':
+		base, digits = 8, s // "0" alone is octal 0
+	}
+	if digits == "" {
+		return 0, false
+	}
+	var n uint64
+	for _, c := range []byte(digits) {
+		var d uint64
+		switch {
+		case c >= '0' && c <= '9':
+			d = uint64(c - '0')
+		case c >= 'a' && c <= 'f':
+			d = uint64(c-'a') + 10
+		case c >= 'A' && c <= 'F':
+			d = uint64(c-'A') + 10
+		default:
+			return 0, false
+		}
+		if d >= base {
+			return 0, false
+		}
+		n = n*base + d
+		if n > 1<<32 { // too big for any part: stop before it can wrap
+			return 0, false
+		}
+	}
+	return n, true
 }
