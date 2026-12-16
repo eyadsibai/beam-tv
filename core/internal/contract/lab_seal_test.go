@@ -5,6 +5,7 @@ package contract
 import (
 	"maps"
 	"os"
+	"os/exec"
 	"slices"
 	"strings"
 	"syscall"
@@ -72,7 +73,35 @@ func TestTheLabsRules(t *testing.T) {
 		})
 	}
 	outside := t.TempDir()
+	// The stand-ins for what setup runs as root, or that changes this computer, are the only
+	// ones a run can reach: the real one in their place, or a folder of real ones on the PATH
+	// ahead of them, is refused
+	real := func(name string) func(h *Home) *Home {
+		return func(h *Home) *Home {
+			path, err := exec.LookPath(name)
+			if err != nil {
+				h.t.Skipf("this computer has no %s", name)
+			}
+			h.Stub(name, "exit 0")
+			h.must(os.Remove(h.Path("bin", name)))
+			h.must(os.Symlink(path, h.Path("bin", name)))
+			return h
+		}
+	}
+	// Behind them too: a program without a stand-in would be the real one
+	path := func(dirs ...string) func(h *Home) *Home {
+		return func(h *Home) *Home {
+			h.Stub("sudo", "exit 0")
+			return h.With("PATH=" + strings.ReplaceAll(strings.Join(dirs, ":"), "BIN", h.Path("bin")))
+		}
+	}
 	for name, c := range map[string]sealCase{
+		"the real sudo":                  {real("sudo"), nil},
+		"the real systemctl":             {real("systemctl"), nil},
+		"the real ufw":                   {real("ufw"), nil},
+		"the real omarchy":               {real("omarchy"), nil},
+		"real ones ahead on the PATH":    {path("/usr/bin", "/bin", "BIN"), nil},
+		"real ones behind on the PATH":   {path("BIN", "/usr/bin", "/bin"), nil},
 		"10.x":                           {nil, []string{"setup", "10.0.0.5"}},
 		"192.168.x":                      {nil, []string{"setup", "192.168.1.20"}},
 		"100.64.x":                       {nil, []string{"setup", "100.64.0.1"}},
