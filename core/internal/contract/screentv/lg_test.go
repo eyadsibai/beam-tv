@@ -301,6 +301,33 @@ func TestLG_MoonlightLeftOpenIsStartedAgain(t *testing.T) {
 	h.wantApp(lgHome)
 }
 
+func TestLG_MoonlightBehindAnotherAppIsStartedAgain(t *testing.T) {
+	// An LG TV keeps apps running behind the one shown: here Moonlight, since an off that didn't
+	// close it. Launched as it is, it would only come to the front; it reads where to go as it
+	// starts, so it's closed first
+	h, tv := newLG(t)
+	h.paired()
+	tv.show(lgMoonlight)
+	tv.show("netflix")
+	if st := tv.state(); st.App != "netflix" || !slices.Contains(st.Running, lgMoonlight) {
+		t.Fatalf("the TV shows %s, running %v: want Netflix, with Moonlight behind it", st.App, st.Running)
+	}
+	started := false // since the test began: only a Moonlight that started connects
+	over := h.moonlight(func() bool {
+		st := tv.state()
+		if !slices.Contains(st.Running, lgMoonlight) {
+			started = true
+		}
+		return started && st.App == lgMoonlight
+	})
+	h.ok(extended+streaming, "", "on")
+	tv.wantLaunches(intoTheStream)
+	h.ok(off, "", "off")
+	over()
+	h.wantApp("netflix")
+	h.untouched()
+}
+
 func TestLG_OffLeavesAnotherAppAlone(t *testing.T) {
 	h, tv := newLG(t)
 	h.paired()
