@@ -7,6 +7,7 @@ package samsung
 import (
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -168,8 +169,79 @@ func TestApps_ARawID(t *testing.T) {
 
 func TestApps_TheTVOff(t *testing.T) {
 	h := newTV(t)
-	h.tv(nowhere)
-	h.Beam("app", "netflix").Want(1, "", "samsungtv: couldn't launch Netflix: TV unreachable or feature not supported on this model.\n")
+	h.noMAC()
+	h.sim.Set(to{"power": "standby"})
+	h.with(noWOL).Beam("app", "netflix").Want(1, "",
+		"samsungtv: no MAC address saved yet; run beam status once while the TV is on\n")
+	h.wantProbes()
+	h.wantLaunches()
+}
+
+func TestApps_WakesBeforeLookingForTheApp(t *testing.T) {
+	h := newTV(t)
+	h.sim.Set(to{"power": "standby"})
+	p := h.with(noWOL).Start("tv", "app", "netflix")
+	p.CloseInput()
+	const waking = "the TV is off: turning it on\n"
+	h.Until("the wake notice", func() bool { return p.Out() == waking || p.Ended() })
+	if p.Out() != waking {
+		t.Fatalf("stdout %q, stderr %q; want %q", p.Out(), p.Err(), waking)
+	}
+	h.wantProbes()
+	h.wantLaunches()
+	h.sim.Set(to{"power": "on"})
+	p.Wait().Want(0, waking+"launched Netflix\n", "")
+	h.wantProbes("3201907018807")
+	h.wantLaunches(overREST("3201907018807"))
+}
+
+func TestApps_InterruptWhileWakingDoesNotLaunch(t *testing.T) {
+	h := newTV(t)
+	h.sim.Set(to{"power": "standby"})
+	p := h.with(noWOL).Start("tv", "app", "netflix")
+	p.CloseInput()
+	const waking = "the TV is off: turning it on\n"
+	h.Until("the wake notice", func() bool { return p.Out() == waking || p.Ended() })
+	if p.Out() != waking {
+		t.Fatalf("stdout %q, stderr %q; want %q", p.Out(), p.Err(), waking)
+	}
+	p.CtrlC()
+	p.Wait().Want(-int(syscall.SIGINT), waking, "")
+	h.wantProbes()
+	h.wantLaunches()
+}
+
+func TestApps_SDBListsOnlyTheConfiguredDevice(t *testing.T) {
+	h := newTV(t)
+	h.Config("BEAM_TV=living", `BEAM_TV_living="samsung `+h.host+` sdb=1"`)
+	h.sim.Set(to{"list_apps": false})
+	h.Stub("sdb", `[ "$*" = "-s `+h.host+`:26101 shell 0 vd_applist" ] || exit 2
+cat <<'LIST'
+get app list...
+apps count: 2
+------------------------------------
+--------------app_id =756200000001-------------
+--------------app_title =Cinema-------------
+--------------app_tizen_id =ExampleOne.Cinema-------------
+------------------------------------
+--------------app_id =-------------
+--------------app_title =-------------
+--------------app_tizen_id =ExampleTwo.SideLoad-------------
+------------------------------------
+LIST`)
+	h.Beam("tv", "apps", "--all").Want(0, table([]app{{"756200000001", "Cinema"},
+		{"ExampleTwo.SideLoad", "ExampleTwo.SideLoad"}}), "")
+	h.wantListAsks(0)
+}
+
+func TestApps_SDBDoesNotTreatAClosedConnectionAsAnEmptyList(t *testing.T) {
+	h := newTV(t)
+	h.Config("BEAM_TV=living", `BEAM_TV_living="samsung `+h.host+` sdb=1"`)
+	h.Stub("sdb", "echo closed")
+	h.Beam("tv", "apps", "--all").Want(1, "", "samsungtv: sdb didn't return a complete app list; check that the TV supports vd_applist\n")
+	h.Stub("sdb", "echo 'apps count: 0'")
+	h.Beam("tv", "apps", "--all").Want(0, "", "")
+	h.wantListAsks(0)
 }
 
 var playsVideo = samsung.Launch{AppID: "111299001912", ActionType: "DEEP_LINK", MetaTag: "v=" + video}

@@ -28,11 +28,12 @@ var clientName = base64.StdEncoding.EncodeToString([]byte("Beam"))
 var (
 	// dialWait is how long the connection itself may take.
 	dialWait = 10 * time.Second
+	// Without a token the TV may take longer to decide whether to ask.
+	pairDialWait = 25 * time.Second
 	// connectWait is how long the TV may take to say the connection's in, with a token it
-	// knows; pairWait without one, while the person at the TV allows it. Both are
-	// samsungtvws's 10 s (a longer first pairing is for after the port, #98).
+	// knows; pairWait without one, while the person at the TV allows it.
 	connectWait = 10 * time.Second
-	pairWait    = 10 * time.Second
+	pairWait    = 45 * time.Second
 	// closeWait is how long a goodbye waits for the TV's close: websocket-client waited up
 	// to 3 s; a TV answers at once or not at all.
 	closeWait = time.Second
@@ -182,6 +183,24 @@ func (s *session) open(ctx context.Context) (*channel, error) {
 	if token == "" && s.mode == device.PairNever {
 		return nil, &remoteErr{device.ErrNotPaired, "not paired"}
 	}
+	c, issued, err := s.connectRemote(ctx, h, token, tokenFile)
+	if err != nil {
+		return nil, err
+	}
+	if s.mode == device.PairIfNeeded && issued != "" && issued != token {
+		// Some TVs close the socket that raised the prompt as soon as they issue a
+		// token. Start the command on one authenticated connection after pairing.
+		c.close()
+		c, _, err = s.connectRemote(ctx, h, issued, tokenFile)
+		if err != nil {
+			return nil, err
+		}
+	}
+	s.ch = c
+	return c, nil
+}
+
+func (s *session) connectRemote(ctx context.Context, h, token, tokenFile string) (*channel, string, error) {
 	q := url.Values{"name": {clientName}}
 	if token != "" {
 		q.Set("token", token)
@@ -190,24 +209,24 @@ func (s *session) open(ctx context.Context) (*channel, error) {
 	u := &url.URL{Scheme: "wss", Host: net.JoinHostPort(h, s.d.tlsPort),
 		Path: "/api/v2/channels/samsung.remote.control", RawQuery: q.Encode()}
 	beamlog.LogSafe("beam-core", "DEBUG", "samsung: connecting", h)
-	dctx, cancel := context.WithTimeout(ctx, dialWait)
+	dial, wait := dialWait, connectWait
+	if token == "" {
+		dial, wait = pairDialWait, pairWait
+	}
+	dctx, cancel := context.WithTimeout(ctx, dial)
 	conn, err := ws.DialURL(dctx, u, tlsConfig(h))
 	cancel()
 	if err != nil {
-		return nil, dialErr(err)
+		return nil, "", dialErr(err)
 	}
 	c := &channel{conn: conn, msgs: make(chan string, 256), done: make(chan struct{})}
 	go c.read()
-	wait := connectWait
-	if token == "" {
-		wait = pairWait
-	}
-	if err := s.handshake(ctx, c, wait, tokenFile); err != nil {
+	issued, err := s.handshake(ctx, c, wait, tokenFile)
+	if err != nil {
 		c.conn.Abort()
-		return nil, err
+		return nil, "", err
 	}
-	s.ch = c
-	return c, nil
+	return c, issued, nil
 }
 
 // dialErr is a connection that didn't open, said as websocket-client said it: the OS's
@@ -232,20 +251,20 @@ func dialErr(err error) error {
 // handshake reads what the TV says first, past the events it sends on the way: the
 // connection's in (saving the token it issues, if any), or not (refused at the TV, the
 // prompt timed out, or anything else, said as samsungtvws said it).
-func (s *session) handshake(ctx context.Context, c *channel, wait time.Duration, tokenFile string) error {
+func (s *session) handshake(ctx context.Context, c *channel, wait time.Duration, tokenFile string) (string, error) {
 	end := time.Now().Add(wait)
 	for {
 		raw, err := c.next(ctx, time.Until(end))
 		if err != nil {
-			return err
+			return "", err
 		}
 		v, err := py.Load([]byte(raw))
 		if err != nil {
-			return &remoteErr{device.ErrRefused, restNotJSON}
+			return "", &remoteErr{device.ErrRefused, restNotJSON}
 		}
 		msg, ok := v.(*py.Object)
 		if !ok {
-			return &remoteErr{device.ErrRefused, fmt.Sprintf("'%s' object has no attribute 'get'", pyType(v))}
+			return "", &remoteErr{device.ErrRefused, fmt.Sprintf("'%s' object has no attribute 'get'", pyType(v))}
 		}
 		event := any("*")
 		if msg.Has("event") {
@@ -266,17 +285,18 @@ func (s *session) handshake(ctx context.Context, c *channel, wait time.Duration,
 		switch event {
 		case "ms.channel.connect":
 			if data != nil {
-				if t := tokenText(data.Get("token")); t != "" {
+				if t := py.Strip(tokenText(data.Get("token"))); t != "" {
 					if err := config.WritePrivate(tokenFile, []byte(t)); err != nil {
-						return &remoteErr{device.ErrCantDo, "can't save the TV's token: " + osText(err)}
+						return "", &remoteErr{device.ErrCantDo, "can't save the TV's token: " + osText(err)}
 					}
+					return t, nil
 				}
 			}
-			return nil
+			return "", nil
 		case "ms.channel.unauthorized", "ms.channel.timeOut":
-			return &remoteErr{device.ErrNotPaired, said(msg)}
+			return "", &remoteErr{device.ErrNotPaired, said(msg)}
 		}
-		return &remoteErr{device.ErrRefused, said(msg)}
+		return "", &remoteErr{device.ErrRefused, said(msg)}
 	}
 }
 
@@ -337,20 +357,32 @@ func (s *session) PacesKeys() {}
 
 // press sends one key, at least keyGap after the one before.
 func (s *session) press(ctx context.Context, code string) error {
-	c, err := s.open(ctx)
-	if err == nil {
-		if wait := keyGap - time.Since(s.lastKey); !s.lastKey.IsZero() && wait > 0 {
-			select {
-			case <-time.After(wait):
-			case <-ctx.Done():
-				return ctx.Err()
-			}
-		}
-		err = c.send(request("ms.remote.control",
-			"Cmd", "Click", "DataOfCmd", code, "Option", "false", "TypeOfRemote", "SendRemoteKey"))
-		s.lastKey = time.Now()
-	}
+	_, err := s.sendKey(ctx, "Click", code)
 	return s.keyErr(err)
+}
+
+func (s *session) sendKey(ctx context.Context, cmd, code string) (*channel, error) {
+	c, err := s.open(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if wait := keyGap - time.Since(s.lastKey); !s.lastKey.IsZero() && wait > 0 {
+		select {
+		case <-time.After(wait):
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	err = c.send(remoteKey(cmd, code))
+	s.lastKey = time.Now()
+	return c, err
+}
+
+func remoteKey(cmd, code string) *py.Object {
+	return request("ms.remote.control", "Cmd", cmd, "DataOfCmd", code, "Option", "false", "TypeOfRemote", "SendRemoteKey")
 }
 
 // keyErr is a key that didn't go, said as samsungtv said it.
