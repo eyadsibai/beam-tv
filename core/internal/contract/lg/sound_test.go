@@ -212,9 +212,11 @@ func TestSound_ALaterRequestKilledWhileItWaitsDoesntCount(t *testing.T) {
 			} else {
 				b.Signal(sig)
 			}
-			b.Wait()
+			// The lock is let go while unmute could still be waiting for it, had the signal
+			// not ended it at once (it once waited 2 s before ending)
 			time.Sleep(300 * time.Millisecond)
 			unlock()
+			b.Wait()
 			a.Wait().Want(0, "", "")
 			h.wantMuted(true)
 		})
