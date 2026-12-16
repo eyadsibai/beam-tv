@@ -532,17 +532,7 @@ class AndroidTV(SetupTestCase):
             # The end of the input and the signal come together: either may be first
             "a closed terminal": ({"close": True}, [1, 129])}
 
-    def test_one_set_up_before_is_kept_however_it_ends(self):
-        old = f'BEAM_TV=box\nBEAM_TV_attic="androidtv {self.IP} mac=02:00:00:00:00:09 speaker=den"\n' \
-              'BEAM_TV_box="dlna 192.0.2.40"\n'
-        for name, (end, codes) in self.ENDS.items():
-            with self.subTest(end=name):
-                self.write(old)
-                p = self.setup(devices=[self.tv()], answers=[["code: ", end]])
-                self.assertIn(p.returncode, codes, p.stdout)
-                self.assertEqual(self.conf(), old, p.stdout)
-                if name in ("Ctrl-C", "Ctrl-C twice", "SIGTERM twice"):
-                    self.assertEqual(p.stdout.count("\nstopping, and putting your settings back...\n"), 1, p.stdout)
+    # test_one_set_up_before_is_kept_however_it_ends: in Go, contract/androidtv/setup_ends_test.go
 
     def test_a_name_of_another_tv(self):
         # Never replaced without a word: no is the answer to nothing, and then it asks for a name again
@@ -656,20 +646,7 @@ class SamsungTV(SetupTestCase):
         self.assertTrue(p.stderr.endswith("\nbeam: pairing didn't finish; run beam setup again\n"), p.stderr)
         self.assertEqual((self.home.config.exists(), self.token.exists()), (False, False))
 
-    def test_one_set_up_before_that_refuses(self):
-        # Its key is gone, or empty: its line, the TVs' order and the current one stay as they were
-        old = f"# mine\nBEAM_TV=box\nBEAM_TV_samsung='samsung {self.IP} mac=02:00:00:00:00:09 speaker=den'   # the den's\n" \
-              "BEAM_TV_box='dlna 192.0.2.40'\n"
-        for token in (None, ""):
-            with self.subTest(token=token):
-                self.write(old)
-                self.token.parent.mkdir(exist_ok=True)
-                if token is not None:
-                    self.token.write_text(token)
-                p = self.setup(devices=[self.tv("deny")])
-                self.assertEqual((p.returncode, self.conf()), (1, old), p.stderr)
-                self.assertIn("[set up as samsung]", p.stdout)
-                self.assertEqual(self.token.exists() and self.token.read_text(), False if token is None else token)
+    # test_one_set_up_before_that_refuses: in Go, cli/setup_sameaddress_linux_test.go
 
 
 class Firewall(SetupTestCase):

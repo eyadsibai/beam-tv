@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"os"
 	"strings"
 	"testing"
 
@@ -53,5 +54,37 @@ func TestSetupOfAnotherSamsungAtTheAddress(t *testing.T) {
 				t.Errorf("the current TV is %q", s.Value("BEAM_TV"))
 			}
 		})
+	}
+}
+
+// A Samsung set up before that refuses this time (its key is gone, or empty) leaves its line,
+// the TVs' order and the current one as they were. (From test_beam_setup.py's SamsungTV.)
+func TestSetupOfASamsungSetUpBeforeThatRefuses(t *testing.T) {
+	for _, token := range []*string{nil, new(string)} {
+		tv, err := samsung.Start(samsung.Options{MAC: "02:00:00:00:00:31", Name: "TV Samsung Q60 Series (55)", Pairing: "deny"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tv.Close()
+		old := "# mine\nBEAM_TV=box\nBEAM_TV_samsung='samsung " + tv.Host() + " mac=02:00:00:00:00:31 speaker=den'   # the den's\n" +
+			"BEAM_TV_box='dlna 192.0.2.40'\n"
+		setupBox(t, old, discover.Device{IP: tv.Host(), Kind: "samsung", Name: "TV Samsung Q60 Series (55)"})
+		key := config.SecretFile("samsung.samsung-token")
+		if token != nil {
+			if err := os.MkdirAll(config.KeysDir(), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(key, []byte(*token), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		code, out, errs, _, _ := runBeam(t, "setup")
+		if code != 1 || configNow(t) != old || !strings.Contains(out, "[set up as samsung]") {
+			t.Errorf("token %v: exit %d\n%s\n%s\n%s", token != nil, code, out, errs, configNow(t))
+		}
+		data, err := os.ReadFile(key)
+		if token == nil && !os.IsNotExist(err) || token != nil && (err != nil || string(data) != *token) {
+			t.Errorf("token %v: the key is %q, %v", token != nil, data, err)
+		}
 	}
 }
