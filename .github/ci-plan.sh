@@ -56,8 +56,9 @@ for_macs() {
 
 # The change ($1, the line up to its tab) to the file ($2) has to do with how Beam is packaged or
 # installed: the Nix flake, the AUR and Homebrew packages, install.sh and the install guide the
-# distros job runs, the Go toolchain they build beam-core with, what the Nix build runs its tests
-# in, and the jobs themselves. Of what the packages and install.sh copy (.local, .config, the
+# distros job runs, the Go toolchain and modules they build beam-core with (go.sum is in Nix's
+# vendor hash), what the Nix build runs its tests in, and the jobs themselves. Of what the
+# packages and install.sh copy (.local, .config, the
 # examples, the skill), a file added or deleted, or one that's no longer a plain file or a program
 # as it was: their lists of files may need changing. What's in such a file is the tests' to check.
 # A name git had to quote, or none, counts too.
@@ -66,7 +67,7 @@ packaging() {
     '' | \"*) return 0 ;;
     flake.nix | flake.lock | install.sh | .stow-local-ignore | docs/install.md | scripts/distro-check) return 0 ;;
     nix/* | packaging/*) return 0 ;;
-    core/go.mod | tests/own-network.sh) return 0 ;;
+    core/go.mod | core/go.sum | tests/own-network.sh) return 0 ;;
     .github/workflows/ci.yml | .github/ci-plan.sh | .github/apt-install.sh) return 0 ;;
     .local/* | .config/* | examples/* | skills/*)
       [[ ! $1 =~ ^:(100644\ 100644|100755\ 100755)\ [0-9a-f]+\ [0-9a-f]+\ M$ ]] ;;
