@@ -23,7 +23,7 @@ type report struct {
 	Checks []doctor.Check
 }
 
-func doctorReport(t *testing.T, h *contract.Home) []doctor.Check {
+func doctorChecks(t *testing.T, h *contract.Home) []doctor.Check {
 	t.Helper()
 	r := h.Beam("doctor", "--json")
 	var data report
@@ -36,7 +36,7 @@ func doctorReport(t *testing.T, h *contract.Home) []doctor.Check {
 	return data.Checks
 }
 
-func wantDoctorCheck(t *testing.T, checks []doctor.Check, want doctor.Check) {
+func wantDoctorRow(t *testing.T, checks []doctor.Check, want doctor.Check) {
 	t.Helper()
 	for _, got := range checks {
 		if got.Group == want.Group && got.Title == want.Title {
@@ -53,13 +53,13 @@ func TestDoctor_MissingTools(t *testing.T) {
 	t.Parallel()
 	h := contract.New(t)
 	h.Stub("jq", "exit 99")
-	rows := doctorReport(t, h)
-	wantDoctorCheck(t, rows, doctor.Check{Group: "tools", Title: "ffmpeg", Status: doctor.Warn,
+	rows := doctorChecks(t, h)
+	wantDoctorRow(t, rows, doctor.Check{Group: "tools", Title: "ffmpeg", Status: doctor.Warn,
 		Detail: "not installed; casting needs it", Fix: installhint.FFmpeg.Hint()})
-	wantDoctorCheck(t, rows, doctor.Check{Group: "tools", Title: "yt-dlp", Status: doctor.Warn,
+	wantDoctorRow(t, rows, doctor.Check{Group: "tools", Title: "yt-dlp", Status: doctor.Warn,
 		Detail: "not installed; casting web links and YouTube search need it", Fix: installhint.YTDLP.Hint()})
 	must(t, os.Remove(h.Path("bin/jq")))
-	wantDoctorCheck(t, doctorReport(t, h), doctor.Check{Group: "tools", Title: "jq", Status: doctor.Fail,
+	wantDoctorRow(t, doctorChecks(t, h), doctor.Check{Group: "tools", Title: "jq", Status: doctor.Fail,
 		Detail: "not installed; scenes, beam menu and the status of a casting-only TV need it", Fix: installhint.JQ.Hint()})
 }
 
@@ -67,7 +67,7 @@ func TestDoctor_MissingADB(t *testing.T) {
 	t.Parallel()
 	h := contract.New(t)
 	h.Config(`BEAM_TV_droid="androidtv 127.0.0.1 api_port=x adb=1"`)
-	wantDoctorCheck(t, doctorReport(t, h), doctor.Check{Group: "tv droid", Title: "network debugging", Status: doctor.Warn,
+	wantDoctorRow(t, doctorChecks(t, h), doctor.Check{Group: "tv droid", Title: "network debugging", Status: doctor.Warn,
 		Detail: "adb=1 is set but adb isn't installed, so shot, peek, the installed apps and what's playing don't work",
 		Fix:    installhint.ADB.Hint()})
 }
@@ -79,7 +79,7 @@ func TestDoctor_MissingCECClient(t *testing.T) {
 	t.Parallel()
 	h := contract.New(t)
 	h.Config(`BEAM_TV_desk="cec /dev/null"`)
-	wantDoctorCheck(t, doctorReport(t, h), doctor.Check{Group: "tv desk", Title: "cec-client", Status: doctor.Fail,
+	wantDoctorRow(t, doctorChecks(t, h), doctor.Check{Group: "tv desk", Title: "cec-client", Status: doctor.Fail,
 		Detail: "not installed; HDMI-CEC needs it",
 		Fix:    installhint.CEC.Hint()})
 }
@@ -92,7 +92,7 @@ func TestDoctor_MissingHyprland(t *testing.T) {
 	h := contract.New(t)
 	h.Config(`BEAM_TV_droid="androidtv 127.0.0.1 api_port=x"`)
 	h.Stub("sunshine", "exit 99")
-	wantDoctorCheck(t, doctorReport(t, h), doctor.Check{Group: "screen", Title: "hyprland", Status: doctor.Warn,
+	wantDoctorRow(t, doctorChecks(t, h), doctor.Check{Group: "screen", Title: "hyprland", Status: doctor.Warn,
 		Detail: "not installed, so beam screen extend and mirror won't work", Fix: installhint.Hyprland.Hint()})
 }
 
@@ -120,7 +120,7 @@ func TestDoctor_AllOfIt(t *testing.T) {
 		casting += "  ✓ firewall: ufw isn't running, so nothing is blocked\n"
 		const detail = "Sunshine isn't installed (only needed for beam screen)"
 		fix := ""
-		for _, row := range doctorReport(t, h) {
+		for _, row := range doctorChecks(t, h) {
 			if row.Group == "screen" && row.Title == "wireless screen" {
 				fix = row.Fix
 			}

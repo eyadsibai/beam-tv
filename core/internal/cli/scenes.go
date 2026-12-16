@@ -17,8 +17,8 @@ import (
 )
 
 // Scenes: ~/.config/beam/scenes/<name>, a beam command a line, run by beam <name>, and listed by
-// beam scenes. As the bash beam's (run_scene, scene_words, list_setup scenes), faults and all:
-// #260 is what puts its reading of quotes and comments right.
+// beam scenes, as the bash beam's (run_scene, scene_words, list_setup scenes), but for #260: a
+// # in quotes is part of the word, and a mistake in any line stops the scene before its first.
 
 // scenesDir is where they are.
 func scenesDir() string { return filepath.Join(config.ConfigDir(), "scenes") }
@@ -76,40 +76,26 @@ func (b *beam) sceneOrUnknown(ctx context.Context, name string, tv *config.Dict)
 		return b.die(goesRound(b.scenes[i:]))
 	}
 	if len(b.scenes) >= maxSceneDepth {
-		return b.die(fmt.Sprintf("scenes run inside scenes more than %d deep, at the scene '%s'", maxSceneDepth, name))
+		return b.die(tooDeep(name).Error())
 	}
 	if name == "youtube" {
 		b.sceneClash(name)
 	}
-	text, err := os.ReadFile(filepath.Join(scenesDir(), name))
+	lines, err := b.readScene(name)
 	if err != nil {
-		return b.die(fmt.Sprintf("can't read the scene '%s': %v", name, errors.Unwrap(err)))
+		code := b.die(err.Error())
+		var mistake sceneError
+		if errors.As(err, &mistake) { // the log has no paths: which scene's line, by name
+			b.logErr = fmt.Sprintf("line %d of the scene '%s': %v; nothing in the scene ran", mistake.line, mistake.scene, mistake.err)
+		}
+		return code
 	}
-	lines := strings.Split(string(text), "\n")
-	if lines[len(lines)-1] == "" { // the newline that ends the last line; one without is a line too
-		lines = lines[:len(lines)-1]
-	}
-	n := 0
-	for _, line := range lines {
-		shown, words, ok, err := sceneWords(line)
-		if !ok {
-			continue
-		}
-		n++
-		fmt.Fprintf(b.stdout, "> beam %s\n", shown)
-		if err != nil {
-			return b.die(fmt.Sprintf("%v, in the scene '%s'", err, name))
-		}
-		own := ownRun(words[0])
-		// What isn't a command or a scene, the bash beam's main said, as here; a TV's name first
-		// is for beam's command line, not a scene's
-		if !own && !isBashCommand(words[0]) && !isScene(words[0]) {
-			return b.die(fmt.Sprintf("unknown command or scene '%s' (beam --help, beam scenes)", words[0]))
-		}
-		if code := b.sceneLine(name, words, own, tv); code != 0 {
+	for _, l := range lines {
+		fmt.Fprintf(b.stdout, "> beam %s\n", l.shown)
+		if code := b.sceneLine(name, l.words, ownRun(l.words[0]), tv); code != 0 {
 			if b.endBy == 0 {
-				verb, _ := beamlog.Name(pastOptions(words), isScene)
-				b.logErr = fmt.Sprintf("its line %d (beam %s) ended with exit %d", n, verb, code)
+				verb, _ := beamlog.Name(pastOptions(l.words), isScene)
+				b.logErr = fmt.Sprintf("its line %d (beam %s) ended with exit %d", l.n, verb, code)
 			}
 			return code
 		}
@@ -121,6 +107,11 @@ func (b *beam) sceneOrUnknown(ctx context.Context, name string, tv *config.Dict)
 // its line, so a scene that ran itself would start them until the computer ran out.
 const maxSceneDepth = 10
 
+// tooDeep says that the scene would run inside more than maxSceneDepth others.
+func tooDeep(scene string) error {
+	return fmt.Errorf("scenes run inside scenes more than %d deep, at the scene '%s'", maxSceneDepth, scene)
+}
+
 // goesRound says that these scenes, the first run again by the last, run each other.
 func goesRound(scenes []string) string {
 	if len(scenes) == 1 {
@@ -131,6 +122,138 @@ func goesRound(scenes []string) string {
 		quoted[i] = "'" + s + "'"
 	}
 	return fmt.Sprintf("the scenes %s and %s run each other", strings.Join(quoted[:len(quoted)-1], ", "), quoted[len(quoted)-1])
+}
+
+// sceneLine is a line of a scene that runs: its number in the file, how it's said, its words.
+type sceneLine struct {
+	n     int
+	shown string
+	words []string
+}
+
+// sceneError is a mistake in a scene's line, found before anything in the scene ran.
+type sceneError struct {
+	scene, path string
+	line        int
+	err         error
+}
+
+func (e sceneError) Error() string {
+	return fmt.Sprintf("%s:%d: %v; nothing in the scene ran", e.path, e.line, e.err)
+}
+
+// readScene reads the scene name, and the scenes it runs, and says the first mistake in them
+// (with its file and line), so that a scene with one runs nothing (#260): a scene that runs
+// itself, or scenes that run each other, are one. Its lines are name's.
+func (b *beam) readScene(name string) ([]sceneLine, error) {
+	// how deep each scene was read: one a scene's lines run again is read again only deeper,
+	// where its own scenes may go past maxSceneDepth (read each time, ten lines that each run
+	// a scene of ten such lines would be read ten to the power of its depth times)
+	seen := map[string]int{}
+	var in []string // the scenes being read, the outermost first
+	var read func(name string) ([]sceneLine, error)
+	read = func(name string) ([]sceneLine, error) {
+		in = append(in, name)
+		seen[name] = len(b.scenes) + len(in)
+		defer func() { in = in[:len(in)-1] }()
+		path := filepath.Join(scenesDir(), name)
+		text, err := os.ReadFile(path)
+		if err != nil {
+			return nil, fmt.Errorf("can't read the scene '%s': %v", name, errors.Unwrap(err))
+		}
+		all := strings.Split(string(text), "\n")
+		if all[len(all)-1] == "" { // the newline that ends the last line; one without is a line too
+			all = all[:len(all)-1]
+		}
+		var lines []sceneLine
+		for i, line := range all {
+			shown, words, ok, err := sceneWords(line)
+			if !ok {
+				continue
+			}
+			if err == nil {
+				err = b.sceneMistake(words)
+			}
+			inner := ""
+			if w := b.sceneCommand(words); err == nil && runsScene(w) {
+				inner = w[0]
+				chain := append(slices.Clone(b.scenes), in...) // the scenes it runs in, then these
+				if at := slices.Index(chain, inner); at >= 0 {
+					err = errors.New(goesRound(chain[at:]))
+				} else if len(chain) >= maxSceneDepth {
+					err = tooDeep(inner)
+				}
+			}
+			if err != nil {
+				return nil, sceneError{name, path, i + 1, err}
+			}
+			lines = append(lines, sceneLine{i + 1, shown, words})
+			if deep, ok := seen[inner]; inner != "" && (!ok || deep < len(b.scenes)+len(in)+1) {
+				if _, err := read(inner); err != nil {
+					return nil, err
+				}
+			}
+		}
+		return lines, nil
+	}
+	return read(name)
+}
+
+// runsScene says whether a line's command words (sceneCommand) run a scene: one that isn't a
+// command's name, or youtube alone, a scene from before that was a command.
+func runsScene(words []string) bool {
+	return len(words) > 0 && isScene(words[0]) && (!isBashCommand(words[0]) || words[0] == "youtube" && len(words) == 1)
+}
+
+// sceneCommand is a line's words from its command on: past its -t and -s, and past a TV's name
+// before the command on a line of its own run of beam (-t kitchen box inner: inner, for box).
+func (b *beam) sceneCommand(words []string) []string {
+	own := len(words) > 0 && ownRun(words[0])
+	words = pastOptions(words)
+	if own && len(words) > 1 && !isBashCommand(words[0]) && !isScene(words[0]) && b.settings != nil {
+		if _, ok := config.TVNamed(words[0], b.settings); ok {
+			return words[1:]
+		}
+	}
+	return words
+}
+
+// sceneMistake says what's wrong with a scene's line before anything runs: an option with no
+// name after it, or with one that isn't there, or a command that's neither a command nor a
+// scene. A TV's name before the command is for beam's command line, and for a line's own run
+// of beam (-t, -s), not a scene's.
+func (b *beam) sceneMistake(words []string) error {
+	for opts := words; len(opts) > 0 && ownRun(opts[0]); {
+		opt, name := opts[0], ""
+		if i := strings.IndexByte(opt, '='); i >= 0 {
+			opt, name, opts = opt[:i], opt[i+1:], opts[1:]
+		} else if len(opts) < 2 {
+			what := "speaker"
+			if opt == "-t" || opt == "--tv" {
+				what = "TV"
+			}
+			return fmt.Errorf("%s needs a %s name", opt, what)
+		} else {
+			name, opts = opts[1], opts[2:]
+		}
+		if name == "" || b.settings == nil { // the default one
+			continue
+		}
+		var err error
+		if opt == "-t" || opt == "--tv" {
+			_, err = config.ResolveTV(name, b.settings)
+		} else {
+			_, err = config.ResolveSpeaker(name, nil, b.settings, false)
+		}
+		if err != nil {
+			return errors.New(strings.Trim(err.Error(), "'"))
+		}
+	}
+	words = b.sceneCommand(words)
+	if len(words) == 0 || isBashCommand(words[0]) || isScene(words[0]) {
+		return nil
+	}
+	return fmt.Errorf("unknown command or scene '%s' (beam --help, beam scenes)", words[0])
 }
 
 // ownRun says whether a scene's line, by its first word, is for another TV or speaker: its
@@ -232,29 +355,58 @@ func contains(list []string, s string) bool {
 	return false
 }
 
-// sceneWords reads a scene's line as the bash beam's scene_words: ok is false for a comment
-// or a blank line. A comment starts the line or follows a space (a # inside a word, a URL's,
-// stays), even inside quotes (#260). With a quote in what's left, its words are as Python's
-// shlex.split has them; without, split at spaces and tabs (read -ra). shown is the line as
-// it's said, its comment cut off.
-func sceneWords(line string) (shown string, words []string, ok bool, err error) {
-	if strings.HasPrefix(line, "#") {
-		return "", nil, false, nil
-	}
-	for i := 0; i+1 < len(line); i++ {
-		if isSpace(line[i]) && line[i+1] == '#' {
-			line = line[:i]
-			break
-		}
+// sceneWords reads a scene's line: ok is false for a comment or a blank line. A comment is
+// a # that starts the line or follows a space, outside quotes: a # inside a word (a URL's) or
+// inside quotes is the word's (#260). With a quote in what's left, its words are as a shell
+// (and Python's shlex.split) has them; without, split at spaces and tabs, a \ as itself, as the
+// bash beam's read -ra did. shown is the line as it's said, its comment cut off.
+func sceneWords(full string) (shown string, words []string, ok bool, err error) {
+	// Which reading it is, the command says, not its comment (a comment's quote is the
+	// comment's): first the line as read -r has it, where an escaped space is a space and a #
+	// after it starts a comment. With a quote in what's left, shlex reads it, and the # after
+	// an escaped space is the word's, so the comment is found again that way
+	line, shlexed := uncommented(full, false), false
+	if strings.ContainsAny(line, `'"`) {
+		line, shlexed = uncommented(full, true), true
 	}
 	if strings.TrimFunc(line, func(r rune) bool { return r < 0x80 && isSpace(byte(r)) }) == "" {
 		return "", nil, false, nil
 	}
-	if strings.ContainsAny(line, `'"`) {
+	if shlexed {
 		words, err = shlexSplit(line)
 		return line, words, true, err
 	}
 	return line, strings.FieldsFunc(line, func(r rune) bool { return r == ' ' || r == '\t' || r == '\n' }), true, nil
+}
+
+// uncommented is the line with its comment cut off: a # that starts it or follows a space,
+// outside quotes, and with shlexed, not after a space a \ escapes.
+func uncommented(line string, shlexed bool) string {
+	quote := byte(0)
+	escaped := -1 // where the last character a \ escaped is
+	for i := 0; i < len(line); i++ {
+		c := line[i]
+		switch {
+		case quote == '\'':
+			if c == '\'' {
+				quote = 0
+			}
+		case quote == '"':
+			if c == '\\' {
+				i++
+			} else if c == '"' {
+				quote = 0
+			}
+		case c == '\\':
+			i++
+			escaped = i
+		case c == '\'' || c == '"':
+			quote = c
+		case c == '#' && (i == 0 || isSpace(line[i-1]) && !(shlexed && escaped == i-1)):
+			return line[:max(i-1, 0)]
+		}
+	}
+	return line
 }
 
 // isSpace is [[:space:]] in the C locale.
@@ -279,7 +431,7 @@ func shlexSplit(s string) ([]string, error) {
 			}
 		case c == '\\':
 			if i+1 >= len(s) {
-				return nil, errors.New("No escaped character")
+				return nil, errors.New("a \\ at the end of the line")
 			}
 			i++
 			token.WriteByte(s[i])
@@ -287,7 +439,7 @@ func shlexSplit(s string) ([]string, error) {
 		case c == '\'':
 			end := strings.IndexByte(s[i+1:], '\'')
 			if end < 0 {
-				return nil, errors.New("No closing quotation")
+				return nil, errors.New("a quote that isn't closed")
 			}
 			token.WriteString(s[i+1 : i+1+end])
 			i += end + 1
@@ -296,7 +448,7 @@ func shlexSplit(s string) ([]string, error) {
 			i++
 			for ; i < len(s) && s[i] != '"'; i++ {
 				if s[i] == '\\' && i+1 >= len(s) {
-					return nil, errors.New("No escaped character")
+					return nil, errors.New("a \\ at the end of the line")
 				}
 				if s[i] == '\\' && (s[i+1] == '"' || s[i+1] == '\\') {
 					i++
@@ -304,7 +456,7 @@ func shlexSplit(s string) ([]string, error) {
 				token.WriteByte(s[i])
 			}
 			if i >= len(s) {
-				return nil, errors.New("No closing quotation")
+				return nil, errors.New("a quote that isn't closed")
 			}
 			quoted = true
 		default:
