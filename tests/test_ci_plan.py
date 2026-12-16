@@ -289,6 +289,36 @@ class Workflow(unittest.TestCase):
                 self.assertFalse(self.passes("macos", plan="success", macos_unit="skipped", macos_contract_go="skipped",
                                              mac="false", draft="true", event_draft=event_draft))
 
+@unittest.skipUnless(WORKFLOW.exists(), "a package's source without .github")
+class MacGoContract(unittest.TestCase):
+    """A Mac has one loopback address, which the Go contract suites' simulators take turns at
+    (contract.Loopback): there they take a while, so against each beam in a shard of its own, a
+    package at a time and with time enough."""
+
+    def steps(self):
+        job = re.search(r"(?ms)^  macos-contract-go:\n(.*?)(?=^  [a-z][\w-]*:\n)", WORKFLOW.read_text())[1]
+        return [step for step in re.split(r"\n      - ", job) if "./internal/contract/..." in step]
+
+    def test_each_beam_in_a_shard_of_its_own(self):
+        shards = {}
+        for step in self.steps():
+            impl = re.findall(r"BEAM_IMPL=(\w+)", step)
+            index = re.findall(r"(?m)^        if: strategy\.job-index == (\d+)$", step)
+            self.assertEqual((len(impl), len(index)), (1, 1), step)
+            shards[impl[0]] = index[0]
+        self.assertEqual(shards, {"go": "1", "python": "2"})
+
+    def test_a_package_at_a_time_with_time_enough(self):
+        steps = self.steps()
+        self.assertEqual(len(steps), 2)
+        for step in steps:
+            with self.subTest(step.splitlines()[0]):
+                run = re.search(r"(?m)^        run: (.*go test .*)$", step)
+                self.assertIsNotNone(run, step)
+                self.assertRegex(run[1], r" -p 1 ")
+                self.assertRegex(run[1], r" -timeout 30m ")
+
+
 @unittest.skipUnless(SHARDS.exists(), "a package's source without .github")
 class Shards(unittest.TestCase):
     def test_the_tables_have_a_module_a_line_sorted(self):

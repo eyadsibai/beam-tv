@@ -446,22 +446,49 @@ func (b *beam) askName(ctx context.Context, d discover.Device, taken []string) (
 		if err != nil {
 			return "", err
 		}
-		name := config.Slug(cmp.Or(answer, fresh), fresh)
+		name := fresh
+		var folded, dropped, truncated bool
+		if answer != "" {
+			name, folded, dropped, truncated = config.SlugInfo(answer)
+			if name == "" {
+				fmt.Fprintln(b.stderr, "names are a-z, 0-9 and _; pick another name")
+				continue
+			}
+		}
 		if slices.Contains(taken, name) {
 			fmt.Fprintf(b.stderr, "%s is the TV you've just set up; give this one another name\n", name)
 			continue
 		}
+		if dropped || truncated {
+			why := "names are a-z, 0-9 and _"
+			switch {
+			case dropped && truncated:
+				why = "names are a-z, 0-9 and _ (up to 24 characters)"
+			case truncated:
+				why = "names are at most 24 characters"
+			}
+			yes, err := b.yes(ctx, fmt.Sprintf("%s; use %s?", why, name), false)
+			if err != nil {
+				return "", err
+			}
+			if !yes {
+				continue
+			}
+		}
 		old := all[name]
-		if old == nil || sameTV(old, d) {
-			return name, nil
+		if old != nil && !sameTV(old, d) {
+			yes, err := b.yes(ctx, nameTaken(name, old, d), false)
+			if err != nil {
+				return "", err
+			}
+			if !yes {
+				continue
+			}
 		}
-		yes, err := b.yes(ctx, nameTaken(name, old, d), false)
-		if err != nil {
-			return "", err
+		if folded && !dropped && !truncated {
+			fmt.Fprintf(b.stderr, "using %s (names are a-z, 0-9 and _)\n", name)
 		}
-		if yes {
-			return name, nil
-		}
+		return name, nil
 	}
 }
 
