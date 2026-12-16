@@ -5,6 +5,7 @@ package contract
 import (
 	"cmp"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"net/netip"
@@ -155,6 +156,8 @@ func sealedFiles(home string) error {
 		if name := filepath.Base(path); err == nil && (name == "config" || name == "learned") { // bash sources them
 			if found := changes.FindString(string(b)); found != "" {
 				err = fmt.Errorf("%q changes what is checked here: use With", found)
+			} else {
+				err = safeSourced(string(b))
 			}
 		}
 		if err == nil && filepath.Base(filepath.Dir(path)) == "scenes" { // beam's arguments, a command a line
@@ -189,12 +192,18 @@ var ipv4 = regexp.MustCompile(`[0-9]+(\.[0-9]+){3,}`)
 
 // safeFile checks a file of Beam's: settings, or JSON, or neither.
 func safeFile(text string) error {
-	joined := strings.ReplaceAll(text, "\\\n", "") // as bash reads a line that ends in \, if it isn't a comment
+	joined := strings.Join(shellLines(text), "\n") // as bash reads it: a line that ends in \ joined, no comments
 	return cmp.Or(onlyLoopback(text), safeTVs(text), safeJSON(text), safeSettings(text), safeSettings(joined))
 }
 
-// assignments are the settings in a file, wherever in a line they are.
-var assignments = regexp.MustCompile(`(?m)(?:^|[\s;&|()<>!{}])([A-Za-z_]\w*\+?)=((?:"(?:[^"\\]|\\.)*"|'[^']*'|\\.|[^\s;<>|&()"'\\])*)`)
+// assignments are the settings in a file, wherever in a line they are: an array's element
+// (NAME[0]=) too, by a number. Bash works out any other subscript, which may set a host
+// (X[(BEAM_TV_HOST=...)]): that's no setting here, so what's in it is read as one, and
+// safeSourced refuses it in what bash sources.
+var assignments = regexp.MustCompile(`(?m)(?:^|[\s;&|()<>!{}])([A-Za-z_]\w*(?:\[[0-9]+\])?\+?)=((?:"(?:[^"\\]|\\.)*"|'[^']*'|\\.|[^\s;<>|&()"'\\])*)`)
+
+// subscript is an array's element by anything but a number: X[i]=, X[$(...)]=.
+var subscript = regexp.MustCompile(`[A-Za-z_]\w*\[([^\]\n]*[^0-9\]\n][^\]\n]*|)\]\+?=`)
 
 // safeSettings checks the hosts in a file of settings, read by Beam's own parser and then, in
 // case that has a fault or the bash beam (which sources the file) sees more, by a rougher look.
@@ -208,13 +217,18 @@ func safeSettings(text string) error {
 			return err
 		}
 	}
-	for _, m := range assignments.FindAllStringSubmatch(text, -1) {
+	for _, at := range assignments.FindAllStringSubmatchIndex(text, -1) {
+		m := []string{text[at[0]:at[1]], text[at[2]:at[3]], text[at[4]:at[5]]}
 		name, adds := strings.CutSuffix(m[1], "+")
+		name, _, _ = strings.Cut(name, "[") // an element is the setting: bash's NAME is NAME[0]
 		if !namesHost(name) {
 			continue
 		}
 		if adds {
 			return fmt.Errorf("%s+= adds to a host", name)
+		}
+		if m[2] == "" && strings.HasPrefix(text[at[5]:], "(") {
+			return fmt.Errorf("%s=(...) sets a host as an array", name)
 		}
 		// Decode the shell quoting with the same parser, with variables still masked.
 		value := config.ParseSettings(name + "=" + m[2])
@@ -223,6 +237,95 @@ func safeSettings(text string) error {
 		}
 	}
 	return nil
+}
+
+// safeSourced checks a file that the bash beam sources (the config, what it learned) for
+// what safeSettings doesn't read as a setting but bash would still run (#369): a name that's
+// a host's anywhere but where safeSettings read it as one (for NAME in, printf -v NAME,
+// read NAME, declare -n R=NAME, ${NAME:=...}), however it's quoted, and eval, and $'...',
+// which could spell either. A name made of other variables' values it can't see: the
+// network the tests run in is the guard for that.
+func safeSourced(text string) error {
+	var b strings.Builder
+	for _, line := range shellLines(text) { // as bash reads them: no comments
+		if m := subscript.FindString(line); m != "" {
+			return fmt.Errorf("%q: bash works out the subscript, which could set a host", m)
+		}
+		if strings.Contains(line, "$'") {
+			return fmt.Errorf("%q: $'...' could spell a host's setting", strings.TrimSpace(line))
+		}
+		// The names safeSettings read, left out: what's left of each is checked as a word
+		at := 0
+		for _, m := range assignments.FindAllStringSubmatchIndex(line, -1) {
+			b.WriteString(line[at:m[2]])
+			at = m[3]
+		}
+		b.WriteString(line[at:])
+		b.WriteString("\n")
+	}
+	unquoted := strings.NewReplacer(`'`, "", `"`, "", `\`, "").Replace(b.String())
+	for _, word := range shellWord.FindAllString(unquoted, -1) {
+		if word == "eval" {
+			return errors.New("eval could set a host's setting")
+		}
+		if namesHost(word) {
+			return fmt.Errorf("%s is there, but not as a setting the seal can read", word)
+		}
+	}
+	return nil
+}
+
+var shellWord = regexp.MustCompile(`[A-Za-z_][A-Za-z0-9_]*`)
+
+// shellLines are text's lines as bash reads them: a line that ends in \ outside single quotes
+// is joined to the next, a quoted value's newlines stay in its line, and comments are left out
+// (a # that starts a word, outside quotes, to the end of its line, whatever ends it).
+func shellLines(text string) []string {
+	var lines []string
+	var line strings.Builder
+	var quote byte // ' or ", or 0 outside quotes
+	wordStart := true
+	for i := 0; i < len(text); i++ {
+		c := text[i]
+		switch {
+		case quote == '\'':
+			if c == '\'' {
+				quote = 0
+			}
+		case c == '\\' && i+1 < len(text): // outside quotes, or in double ones
+			if text[i+1] == '\n' {
+				i++
+				continue
+			}
+			line.WriteByte(c)
+			i++
+			line.WriteByte(text[i])
+			wordStart = false // an escaped ; or space ends no word
+			continue
+		case quote == '"':
+			if c == '"' {
+				quote = 0
+			}
+		case c == '\'' || c == '"':
+			quote = c
+		case c == '#' && wordStart:
+			for i+1 < len(text) && text[i+1] != '\n' {
+				i++
+			}
+			continue
+		case c == '\n':
+			lines = append(lines, line.String())
+			line.Reset()
+			wordStart = true
+			continue
+		}
+		line.WriteByte(c)
+		wordStart = quote == 0 && strings.IndexByte(" \t;&|()<>", c) >= 0
+	}
+	if line.Len() > 0 {
+		lines = append(lines, line.String())
+	}
+	return lines
 }
 
 // The settings that are a host and nothing else, and those that are a URL.
