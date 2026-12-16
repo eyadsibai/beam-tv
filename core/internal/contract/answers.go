@@ -43,8 +43,9 @@ type Answer struct {
 
 // OnATerminal runs beam in the lab on a terminal of its own, with these devices on its
 // network, and gives these answers: what the terminal showed is in Out ("\r\n" as "\n"), and
-// the exit code is 128 and the signal for one that ended it. A question that never comes ends
-// it after 60 s, with exit 97 and the question in Err.
+// the exit code is 128 and the signal for one that ended it. Each question may take 60 s to
+// come, counted from the answer before it, however long they all take; one that never comes
+// ends the run then, with exit 97 and the question in Err.
 func (n *Network) OnATerminal(h *Home, devices []Device, answers []Answer, args ...string) *LabResult {
 	h.t.Helper()
 	return n.RunOnATerminal(h, devices, answers, append([]string{"beam"}, args...)...)
@@ -80,6 +81,10 @@ func (h *Home) OnATerminal(answers []Answer, args ...string) *Result {
 	return h.start("beam "+strings.Join(args, " ")+" (on a terminal)",
 		append([]string{h.Path("bin", answersName), string(b), h.Path("install/bin/beam")}, args...), files{}).Wait()
 }
+
+// questionWait is how long the answers program waits for each question (60 s when unset): a
+// test of that limit sets it shorter.
+const questionWait = "BEAM_CONTRACT_QUESTION_WAIT"
 
 // onATerminal is the program: on_a_terminal.py's, in Go.
 func onATerminal(args []string) int {
@@ -120,7 +125,11 @@ func onATerminal(args []string) int {
 		}
 	}()
 	var shown []byte
-	since, end := 0, time.Now().Add(60*time.Second)
+	wait := 60 * time.Second
+	if d, err := time.ParseDuration(os.Getenv(questionWait)); err == nil && d > 0 {
+		wait = d
+	}
+	since, end := 0, time.Now().Add(wait)
 	closed := false
 reading:
 	for !closed {
@@ -134,6 +143,7 @@ reading:
 				a := answers[0]
 				answers = answers[1:]
 				since = len(shown)
+				end = time.Now().Add(wait) // the next question has its own time, as has the end
 				closed = give(a, pid, master, func(wait time.Duration) {
 					for until := time.After(wait); ; {
 						select {

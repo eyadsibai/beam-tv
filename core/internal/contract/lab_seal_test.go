@@ -11,6 +11,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 )
 
 // sealCase is a run to try under the lab's rules: in a new home, spoilt so, with these arguments
@@ -274,5 +275,22 @@ func TestLab_OnATerminal(t *testing.T) {
 		if r.Code != c.code || r.Out != c.out {
 			t.Errorf("%s: exit %d, %q; want %d, %q (stderr %q)", c.name, r.Code, r.Out, c.code, c.out, r.Err)
 		}
+	}
+}
+
+// Each question has its time: a run that asks slowly, but asks, isn't given up on, however
+// long all of them take (pairing a TV is a round trip a question, and CI can be slow).
+func TestLab_OnATerminal_EachQuestionHasItsTime(t *testing.T) {
+	t.Parallel()
+	n := Lab(t)
+	h := New(t).With(questionWait + "=3s")
+	asks := `read -p "one? " a; sleep 2; read -p "two? " b; sleep 2; read -p "three? " c; echo "got $a$b$c"`
+	answers := []Answer{{After: "one? ", Type: "x"}, {After: "two? ", Type: "y"}, {After: "three? ", Type: "z"}}
+	n.RunOnATerminal(h, nil, answers, "bash", "-c", asks).Want(0, "one? x\ntwo? y\nthree? z\ngot xyz\n", "")
+	// One that never comes is given up on in that time
+	start := time.Now()
+	r := n.RunOnATerminal(h, nil, []Answer{{After: "four? ", Type: "w"}}, "bash", "-c", "sleep 30")
+	if took := time.Since(start); r.Code != 97 || took > 15*time.Second {
+		t.Errorf("a question that never comes: exit %d after %v; stderr %q", r.Code, took, r.Err)
 	}
 }
