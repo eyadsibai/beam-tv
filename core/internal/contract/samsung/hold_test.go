@@ -66,3 +66,18 @@ func (h *home) wantKeyActions(want ...samsung.KeyAction) []samsung.KeyAction {
 	}
 	return got
 }
+
+// A TERM (the session ending, a service stopping) releases the key as Ctrl-C does (#391).
+func TestHoldKey_TermReleasesTheKey(t *testing.T) {
+	h := newTV(t)
+	h.sim.Set(to{"record_key_actions": true})
+	p := h.Start("key", "--hold", "30s", "enter")
+	p.CloseInput()
+	h.Until("the key to be pressed", func() bool { return len(h.state().KeyActions) > 0 })
+	p.Signal(syscall.SIGTERM)
+	p.Wait().Want(-int(syscall.SIGTERM), "", "")
+	h.wantKeyActions(
+		samsung.KeyAction{Command: "Press", Key: "KEY_ENTER"},
+		samsung.KeyAction{Command: "Release", Key: "KEY_ENTER"},
+	)
+}

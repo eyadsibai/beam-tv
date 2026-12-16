@@ -1,6 +1,5 @@
-"""What the contract tests of beam's own commands share (test_beam_setup.py,
-test_beam_status.py, test_beam_scenes.py, test_beam_library.py): a scratch home with
-beam installed in it. They are
+"""What the contract tests of beam's own commands share (test_beam_status.py,
+test_beam_scenes.py, test_beam_library.py): a scratch home with beam installed in it. They are
 part A1 (the library, B2) of Go core phase 8 (#103): what today's bash beam and its Python do,
 held for the Go beam that takes each command over.
 
@@ -20,8 +19,8 @@ No device is on the other end of most of these: the addresses in their configs a
 (192.0.2.0/24, on no real network), and no command in them opens a connection to one. A class
 that needs a TV has the LG simulator on loopback (LGTestCase), which the bash beam too reaches
 through beam-core, and test_beam_library.py's two servers are on loopback. The home has
-BEAM_NO_DISCOVERY=1 (harness.Home); only test_beam_setup.py turns discovery on here, inside a
-network of its own (discovery_lab.py). (beam discover's suite is core/internal/contract/discover.)
+BEAM_NO_DISCOVERY=1 (harness.Home). (The suites that search a network, in a network of their
+own, are core/internal/contract/discover and core/internal/contract/setup.)
 """
 import os
 import pathlib

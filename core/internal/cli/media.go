@@ -59,8 +59,11 @@ func (c *command) pair(ctx context.Context, args []string) int {
 			pair = func(ctx context.Context, out io.Writer) (string, error) { return a.PairAt(ctx, args[0], out) }
 		}
 		// Ctrl-C, a SIGTERM or a SIGHUP ends the pairing, so its own clean-up runs (the
-		// file it pairs into, which may hold the new token), then beam
-		ctx, catching := untilSignal(ctx, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+		// file it pairs into, which may hold the new token), then beam. The next signals wait
+		// for that clean-up: one Ctrl-C can come twice (from the process group, and from the
+		// bash beam's supervisor passing it on), and the second at SIGINT's default used to end
+		// beam before it (#391)
+		ctx, catching := untilSignalWithCleanUp(ctx, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 		defer catching.stop()
 		line, err := pair(ctx, c.stdout)
 		if err != nil {
@@ -100,10 +103,10 @@ func (c *command) tvAt(address string) string {
 }
 
 // pairWithCode is beam pair [address] on a TV that shows a code to type (device.
-// CodePairer): the code is read from stdin. Ctrl-C ends it, then beam by the
+// CodePairer): the code is read from stdin. Ctrl-C, a SIGTERM or a SIGHUP ends it, then beam by the
 // signal, so that beam setup and a script's loop around it don't go on as if the TV were paired.
 func (c *command) pairWithCode(ctx context.Context, p device.CodePairer, args []string) int {
-	ctx, catching := untilSignal(ctx, os.Interrupt)
+	ctx, catching := untilSignal(ctx, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer catching.stop()
 	address := ""
 	if len(args) > 0 {

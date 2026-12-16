@@ -18,6 +18,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 )
@@ -78,8 +79,21 @@ func labRun(ask labAsk) (labGot, error) {
 	// in the background doesn't keep a port, or send into the next run. One that keeps the
 	// run's output open is given a moment once the run has ended, and fails it
 	cmd.WaitDelay = helperGrace
-	timer := time.AfterFunc(ask.Timeout, func() { syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) })
+	// At its limit: SIGTERM to the run alone first (the answers program then says what its
+	// terminal showed), and SIGKILL to its group a moment later
+	var timedOut atomic.Bool
+	over := make(chan struct{})
+	timer := time.AfterFunc(ask.Timeout, func() {
+		timedOut.Store(true)
+		syscall.Kill(cmd.Process.Pid, syscall.SIGTERM)
+		select {
+		case <-over:
+		case <-time.After(2 * time.Second):
+			syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		}
+	})
 	waited := cmd.Wait()
+	close(over)
 	timer.Stop()
 	syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 	got := labGot{Out: stdout.String(), Err: stderr.String(), UDPSent: udpSent() - before, Heard: map[string]Heard{}}
@@ -91,9 +105,16 @@ func labRun(ask labAsk) (labGot, error) {
 	} else {
 		got.Code = ws.ExitStatus()
 	}
+	if timedOut.Load() {
+		got.Err += fmt.Sprintf("the lab: %s was killed at the lab's limit for a run, %v\n", ask.Argv[0], ask.Timeout)
+	}
 	for _, d := range devices {
 		d.close()
 		got.Heard[d.spec.IP] = d.heard
+		if d.leftOpen && got.Error == "" {
+			got.Error = fmt.Sprintf("its device at %s: %s left something running that kept its output open %v after it "+
+				"was stopped", d.spec.IP, d.spec.Run[0], helperGrace)
+		}
 	}
 	devices = nil
 	return got, nil
@@ -131,6 +152,9 @@ type labDevice struct {
 	timers    []*time.Timer
 	done      sync.WaitGroup
 	closed    bool
+	program   *exec.Cmd // the device's Run
+	said      output    // its stderr
+	leftOpen  bool      // something it started kept its output open after it was stopped
 }
 
 func startDevice(spec Device) (d *labDevice, err error) {
@@ -170,6 +194,11 @@ func startDevice(spec Device) (d *labDevice, err error) {
 			return d, err
 		}
 		d.listeners[port] = fd
+	}
+	if len(spec.Run) > 0 {
+		if err := d.start(); err != nil {
+			return d, err
+		}
 	}
 	if len(spec.Pages) > 0 {
 		if d.http, err = net.Listen("tcp4", net.JoinHostPort(spec.IP, strconv.Itoa(d.spec.HTTPPort))); err != nil {
@@ -453,7 +482,60 @@ func (d *labDevice) close() {
 	if d.http != nil {
 		d.http.Close()
 	}
+	if d.program != nil { // its group: whatever it started goes too
+		syscall.Kill(-d.program.Process.Pid, syscall.SIGKILL)
+		// Killed, it isn't a clean exit, so Wait doesn't say ErrWaitDelay: what kept its output
+		// open is that Wait took the whole delay
+		start := time.Now()
+		d.program.Wait()
+		d.leftOpen = time.Since(start) >= helperGrace
+	}
 	d.done.Wait()
+}
+
+// start runs the device's program, this binary under the program's name (contract.Main runs
+// it), and waits for its ready line.
+func (d *labDevice) start() error {
+	cmd := exec.Command("/proc/self/exe", d.spec.Run[1:]...)
+	cmd.Args[0] = d.spec.Run[0]
+	cmd.Env = []string{"HOME=" + os.Getenv("HOME"), "PATH=/usr/bin:/bin", "BEAM_NO_DISCOVERY=1"}
+	cmd.Dir = "/"
+	cmd.Stderr = &d.said
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.WaitDelay = helperGrace // for what it started in a session of its own, holding its output
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		return err
+	}
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	d.program = cmd
+	ready := make(chan bool, 1)
+	d.done.Add(1)
+	go func() {
+		defer d.done.Done()
+		lines := bufio.NewScanner(out)
+		said := false
+		for lines.Scan() {
+			if !said && strings.HasPrefix(lines.Text(), d.spec.Ready) {
+				said = true
+				ready <- true
+			}
+		}
+		if !said {
+			ready <- false
+		}
+	}()
+	select {
+	case ok := <-ready:
+		if ok {
+			return nil
+		}
+		return fmt.Errorf("%s ended before it said %q: %s", d.spec.Run[0], d.spec.Ready, d.said.String())
+	case <-time.After(30 * time.Second):
+		return fmt.Errorf("%s didn't say %q in 30 s: %s", d.spec.Run[0], d.spec.Ready, d.said.String())
+	}
 }
 
 // fillsABuffer is more datagrams than a socket here holds unread. How many that is depends
