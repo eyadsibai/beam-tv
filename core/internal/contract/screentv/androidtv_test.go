@@ -191,7 +191,7 @@ func (tv *atvTV) shell() []string {
 	}
 	must(tv.t, err)
 	var ran []string
-	for _, l := range strings.Split(strings.TrimSuffix(string(b), "\n"), "\n") {
+	for _, l := range desktop.Whole(b) {
 		var call []string
 		must(tv.t, json.Unmarshal([]byte(l), &call))
 		if len(call) > 3 && call[0] == "-s" && call[2] == "shell" {
@@ -199,6 +199,22 @@ func (tv *atvTV) shell() []string {
 		}
 	}
 	return ran
+}
+
+// A log adb is writing has only its whole calls: it makes the file, then writes the call.
+func TestATV_AnADBLogBeingWrittenHasOnlyItsWholeCalls(t *testing.T) {
+	d := newHome(t)
+	tv := &atvTV{t: t, h: &home{d, t, nil}}
+	must(t, os.MkdirAll(d.Path("adb"), 0o700))
+	for _, c := range []struct {
+		text string
+		want []string
+	}{{"", nil}, {`["-s", "tv", "shell", "am", "start"]` + "\n" + `["-s", "t`, []string{"am start"}}} {
+		must(t, os.WriteFile(d.Path("adb", "log"), []byte(c.text), 0o600))
+		if got := tv.shell(); !slices.Equal(got, c.want) {
+			t.Errorf("%q has the calls %q, want %q", c.text, got, c.want)
+		}
+	}
 }
 
 // am is what adb ran on the TV that was am's.

@@ -5,7 +5,9 @@ package screen
 import (
 	"net"
 	"os"
+	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -190,6 +192,22 @@ func TestPages_ThePageOverSSH(t *testing.T) {
 	h.Until("the browser", func() bool { return len(h.Lines("acts")) > 0 })
 	if got := h.State().Wayland; got == nil || *got != "wayland-7" {
 		t.Errorf("the browser was opened on %v", got)
+	}
+}
+
+// A log a stand-in is writing has only its whole lines: it makes the file, then writes the line.
+func TestPages_ALogBeingWrittenHasOnlyItsWholeLines(t *testing.T) {
+	h := newHome(t)
+	for _, c := range []struct {
+		text string
+		want []string
+	}{{"", nil}, {`["xdg-open", "https://localhost:47990"]` + "\n" + `["xdg-o`, []string{"xdg-open https://localhost:47990"}}} {
+		if err := os.WriteFile(filepath.Join(h.Desk, "acts"), []byte(c.text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got := h.Lines("acts"); !slices.Equal(got, c.want) {
+			t.Errorf("%q has the lines %q, want %q", c.text, got, c.want)
+		}
 	}
 }
 

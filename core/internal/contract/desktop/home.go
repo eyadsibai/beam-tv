@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"os"
@@ -160,12 +161,21 @@ func (h *Home) Lines(log string) []string {
 	}
 	h.must(err)
 	var lines []string
-	for _, line := range strings.Split(strings.TrimSuffix(string(b), "\n"), "\n") {
+	for _, line := range Whole(b) {
 		var argv []string
 		h.must(json.Unmarshal([]byte(line), &argv))
 		lines = append(lines, strings.Join(argv, " "))
 	}
 	return lines
+}
+
+// Whole are the lines of a log a stand-in may be writing as it's read: none in a file it has
+// made but not yet written to, and not a last line it hasn't finished.
+func Whole(log []byte) []string {
+	if i := bytes.LastIndexByte(log, '\n'); i >= 0 {
+		return strings.Split(string(log[:i]), "\n")
+	}
+	return nil
 }
 
 // Acts is what was changed on the desktop since the last look, in order (the runs that changed
