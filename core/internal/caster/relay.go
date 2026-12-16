@@ -347,7 +347,10 @@ func (r *relay) fetch(ctx context.Context, method, address string, own bool, byt
 			if port, _ := strconv.Atoi(portOf(u)); ok && !mine {
 				to, home, err := leadsHome(ctx, name, port)
 				if err != nil {
-					return nil, errBadUpstream
+					if ctx.Err() != nil {
+						return nil, ctx.Err()
+					}
+					return nil, r.refuse(errProxyDNS(u.Hostname()))
 				}
 				if home {
 					return nil, r.refuse(r.page.whyKept(u, to))

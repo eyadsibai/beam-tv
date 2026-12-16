@@ -590,21 +590,60 @@ func (p *player) search(text string) {
 		socks[i] = c
 	}
 	// The TV takes searches in turn. So once it has answered a second one, from a socket of
-	// its own, it has said all it has to say to the first. (A TV in standby answers neither.)
+	// its own, it has said all it has to say to the first: every answer is already queued
+	// there, and is read without a deadline, which a slow reader (a loaded CI runner, -race)
+	// would pass between two answers (#348). A TV in standby answers neither; one that's slow
+	// gets a few seconds.
 	socks[0].WriteTo([]byte(text), to)
 	socks[1].WriteTo([]byte("M-SEARCH * HTTP/1.1\r\nST: upnp:rootdevice\r\n\r\n"), to)
 	buf := make([]byte, 4096)
-	socks[1].SetReadDeadline(time.Now().Add(time.Second))
+	socks[1].SetReadDeadline(time.Now().Add(5 * time.Second))
 	if _, _, err := socks[1].ReadFrom(buf); err != nil {
 		p.say("(no answer to any search)")
 	}
-	socks[0].SetReadDeadline(time.Now().Add(20 * time.Millisecond))
 	for {
-		n, from, err := socks[0].ReadFrom(buf)
+		n, from, err := queued(socks[0], buf)
 		if err != nil {
+			p.t.Fatal(err)
+		}
+		if from == nil {
 			return
 		}
 		p.say("%s: %s", from, strconv.Quote(string(buf[:n])))
+		if readPause != nil {
+			readPause()
+		}
+	}
+}
+
+// readPause, if set, is a test's: a reader slowed between one answer and the next.
+var readPause func()
+
+// queued is the next datagram already waiting on c, without waiting for one: from is nil when
+// there's none.
+func queued(c net.PacketConn, buf []byte) (n int, from net.Addr, err error) {
+	raw, err := c.(*net.UDPConn).SyscallConn()
+	if err != nil {
+		return 0, nil, err
+	}
+	var sa syscall.Sockaddr
+	var rerr error
+	if err := raw.Read(func(fd uintptr) bool {
+		n, sa, rerr = syscall.Recvfrom(int(fd), buf, syscall.MSG_DONTWAIT)
+		return true // done either way: nothing waiting isn't a reason to wait
+	}); err != nil {
+		return 0, nil, err
+	}
+	switch a := sa.(type) {
+	case nil:
+		if rerr == syscall.EAGAIN || rerr == syscall.EWOULDBLOCK {
+			return 0, nil, nil
+		}
+		return 0, nil, rerr
+	case *syscall.SockaddrInet4:
+		return n, &net.UDPAddr{IP: net.IP(a.Addr[:]), Port: a.Port}, rerr
+	default:
+		return 0, nil, fmt.Errorf("an answer from %T", sa)
 	}
 }
 
