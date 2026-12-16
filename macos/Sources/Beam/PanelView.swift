@@ -49,7 +49,7 @@ struct PanelView: View {
                 Text(store.tvTitle).font(.headline)
                 Text(store.statusLine)
                     .font(.caption)
-                    .foregroundStyle(store.lastError.isEmpty ? Color.secondary : Color.red)
+                    .foregroundStyle(store.busy.isEmpty && store.failing ? Color.red : Color.secondary)
                     .lineLimit(1)
             }
             Spacer()
