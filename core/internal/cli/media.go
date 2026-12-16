@@ -59,8 +59,11 @@ func (c *command) pair(ctx context.Context, args []string) int {
 			pair = func(ctx context.Context, out io.Writer) (string, error) { return a.PairAt(ctx, args[0], out) }
 		}
 		// Ctrl-C, a SIGTERM or a SIGHUP ends the pairing, so its own clean-up runs (the
-		// file it pairs into, which may hold the new token), then beam
-		ctx, catching := untilSignal(ctx, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+		// file it pairs into, which may hold the new token), then beam. The next signals wait
+		// for that clean-up: one Ctrl-C can come twice (from the process group, and from the
+		// bash beam's supervisor passing it on), and the second at SIGINT's default used to end
+		// beam before it (#391)
+		ctx, catching := untilSignalThen(ctx, func(func()) {}, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 		defer catching.stop()
 		line, err := pair(ctx, c.stdout)
 		if err != nil {
