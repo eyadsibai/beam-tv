@@ -817,3 +817,30 @@ func endedBy(t *testing.T, exited <-chan error, sig syscall.Signal) {
 		t.Fatalf("%v didn't end it", sig)
 	}
 }
+
+// A signal that comes while a command is taking its signals (untilSignal) is never lost:
+// beam ends by it, or the command has it; it isn't left to a command that never got it (#386).
+func TestASignalWhileACommandTakesItsSignals(t *testing.T) {
+	if os.Getenv("BEAM_TEST_SIGNAL_CHILD") == "1" {
+		registering = func() {
+			syscall.Kill(os.Getpid(), syscall.SIGTERM)
+			time.Sleep(300 * time.Millisecond) // it has come by now
+		}
+		c := &command{beam: &beam{stdout: io.Discard, stderr: io.Discard}}
+		code := c.signalled(context.Background(), func(ctx context.Context) int {
+			ctx, catching := untilSignal(ctx, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+			defer catching.stop()
+			select {
+			case <-ctx.Done():
+				return c.stopped(ctx)
+			case <-time.After(3 * time.Second):
+				fmt.Println("swallowed")
+				return 0
+			}
+		})
+		fmt.Println("exit", code)
+		os.Exit(0)
+	}
+	next, _, _ := signalChild(t)
+	next("exit 143")
+}

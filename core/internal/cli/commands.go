@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"syscall"
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
@@ -485,8 +484,11 @@ func untilSignal(ctx context.Context, sigs ...os.Signal) (context.Context, *catc
 func untilSignalThen(ctx context.Context, first func(reset func()), sigs ...os.Signal) (context.Context, *catching) {
 	ctx, cancel := context.WithCancelCause(ctx)
 	c := &catching{ch: make(chan os.Signal, 1), cancel: cancel, ended: make(chan struct{}), read: make(chan struct{})}
-	catchers.Add(1)
+	catchers.Lock()
+	registering()
 	notify(c.ch, sigs...)
+	catchers.in[c] = true
+	catchers.Unlock()
 	go func() {
 		defer close(c.read)
 		select {
@@ -505,9 +507,31 @@ func untilSignalThen(ctx context.Context, first func(reset func()), sigs ...os.S
 	return ctx, c
 }
 
-// catchers counts the untilSignals in force: while there's one, the command catches its signals
-// itself (signalled leaves them to it).
-var catchers atomic.Int32
+// registering runs while untilSignal takes its signals: tests hold it there, as a loaded
+// machine may, to send a signal at that moment.
+var registering = func() {}
+
+// catchers are the untilSignals in force: while there's one, the command catches its signals
+// itself, and signalled hands each it gets to them. Taking signals, giving them back and
+// signalled's choice are made under its lock, so a signal that comes meanwhile is either
+// before the catcher (beam ends by it) or the catcher's (it has it, sent or handed on), never
+// left to a catcher that didn't get it (#386).
+var catchers = struct {
+	sync.Mutex
+	in map[*catching]bool
+}{in: map[*catching]bool{}}
+
+// handTo sends sig to each catcher in force, unless it has one waiting already (this very
+// signal, which came to it too); held under catchers' lock. Whether any was there.
+func handTo(sig os.Signal) bool {
+	for c := range catchers.in {
+		select {
+		case c.ch <- sig:
+		default:
+		}
+	}
+	return len(catchers.in) > 0
+}
 
 // catching is untilSignal's hold on its signals.
 type catching struct {
@@ -520,9 +544,11 @@ type catching struct {
 // last stops catching the signals. One caught by now has ended the context when it returns.
 func (c *catching) last() {
 	c.once.Do(func() {
-		signal.Stop(c.ch) // nothing is sent to ch once this returns
+		catchers.Lock()
+		signal.Stop(c.ch) // nothing is sent to ch once this returns, nor handed on
+		delete(catchers.in, c)
+		catchers.Unlock()
 		close(c.ended)
-		catchers.Add(-1)
 	})
 	<-c.read
 }

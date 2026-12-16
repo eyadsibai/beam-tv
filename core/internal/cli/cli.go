@@ -767,7 +767,10 @@ func (c *command) signalled(ctx context.Context, do func(context.Context) int) i
 	case code := <-done:
 		return code
 	case sig := <-ch:
-		if catchers.Load() > 0 { // the command's own to say
+		catchers.Lock()
+		theirs := handTo(sig) // the command's own to say
+		catchers.Unlock()
+		if theirs {
 			return <-done
 		}
 		for device.SignalsHeld() {
