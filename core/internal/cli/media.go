@@ -63,7 +63,7 @@ func (c *command) pair(ctx context.Context, args []string) int {
 		// for that clean-up: one Ctrl-C can come twice (from the process group, and from the
 		// bash beam's supervisor passing it on), and the second at SIGINT's default used to end
 		// beam before it (#391)
-		ctx, catching := untilSignalThen(ctx, func(func()) {}, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+		ctx, catching := untilSignalWithCleanUp(ctx, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 		defer catching.stop()
 		line, err := pair(ctx, c.stdout)
 		if err != nil {
