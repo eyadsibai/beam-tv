@@ -7,6 +7,7 @@ package contract
 
 import (
 	"bufio"
+	"context"
 	"flag"
 	"fmt"
 	"net"
@@ -21,6 +22,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/eyadsibai/beam-tv/core/internal/screen"
 )
 
 // stands names the program this binary is, where its own name can't say so.
@@ -32,7 +35,8 @@ func TestMain(m *testing.M) {
 		os.Exit(code)
 	}
 	Main(m, Programs{"killed-run": killedRun, "which-network": whichNetwork,
-		"stand-in": func([]string) int { fmt.Println("the stand-in"); return 0 }, "greeter": greeter, "leaves-one": leavesOne, "stray": stray})
+		"stand-in": func([]string) int { fmt.Println("the stand-in"); return 0 }, "greeter": greeter, "leaves-one": leavesOne, "stray": stray,
+		"sunshine-ports": holdsTheRange})
 }
 
 // leavesOne is a lab's device that starts a program in a session of its own, which keeps its
@@ -58,6 +62,27 @@ func leavesOne([]string) int {
 // stray is what leavesOne leaves: it outlives the lab's wait for a device's output by far.
 func stray([]string) int {
 	time.Sleep(20 * time.Second)
+	return 0
+}
+
+// holdsTheRange is a run in a network of its own that holds open as many connections as it's
+// given ports for them, and says what beam screen's check of Sunshine's ports finds.
+func holdsTheRange([]string) int {
+	if code, ran := runInNamespace(); ran {
+		return code
+	}
+	l, err := net.Listen("tcp4", "127.0.0.1:21000") // not port 0: that's from the range too
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	var held []net.Conn
+	for range 16 { // more than the range has
+		if c, err := net.Dial("tcp4", l.Addr().String()); err == nil {
+			held = append(held, c)
+		}
+	}
+	fmt.Printf("%d connections held; screen's check: %q\n", len(held), screen.SunshineUnit{}.Busy(context.Background(), 47989))
 	return 0
 }
 

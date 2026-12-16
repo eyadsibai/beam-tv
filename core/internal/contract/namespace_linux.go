@@ -33,6 +33,8 @@ const (
 	clearAll  = 4                         // PR_CAP_AMBIENT_CLEAR_ALL
 	// Sunshine's ports, as tests/own-network.sh and ci.yml have them
 	sunshinePorts = "47984,47989,47990,48010"
+	// "<low> <high>": a test's narrower range of ports for connections out, in its network only
+	portRangeVar = "BEAM_CONTRACT_PORT_RANGE"
 )
 
 // runInNamespace runs this whole test binary in a network of its own and returns its exit
@@ -159,6 +161,11 @@ func enterNamespace() error {
 	// network's own, so the runner's (ci.yml) or own-network.sh's doesn't reach this one
 	if err := os.WriteFile("/proc/sys/net/ipv4/ip_local_reserved_ports", []byte(sunshinePorts), 0); err != nil {
 		return fmt.Errorf("reserving Sunshine's ports: %w", err)
+	}
+	if ports := os.Getenv(portRangeVar); ports != "" { // a test's: connections out take these few ports
+		if err := os.WriteFile("/proc/sys/net/ipv4/ip_local_port_range", []byte(ports), 0); err != nil {
+			return fmt.Errorf("the ports for connections out: %w", err)
+		}
 	}
 	if _, _, e := syscall.RawSyscall6(syscall.SYS_PRCTL, prAmbient, clearAll, 0, 0, 0, 0); e != 0 {
 		return fmt.Errorf("prctl: %w", e)

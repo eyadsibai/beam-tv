@@ -77,6 +77,23 @@ func TestNamespace(t *testing.T) {
 	}
 }
 
+// Sunshine's ports are free for beam screen however few ports connections out are given: with
+// a range around them, each connection would take one in turn (they're held open), and
+// screen's own check would find 47989 in use. sunshine-ports runs in a network of its own,
+// narrowed so.
+func TestNamespace_SunshinesPortsUnderANarrowRange(t *testing.T) {
+	if links, _ := net.Interfaces(); len(links) != 1 {
+		t.Skip("this run has no network of its own")
+	}
+	cmd := exec.Command(run.self)
+	cmd.Args = []string{"sunshine-ports"}
+	cmd.Env = append(os.Environ(), portRangeVar+"=47985 47995")
+	out, err := cmd.CombinedOutput()
+	if err != nil || !strings.HasSuffix(string(out), "; screen's check: \"\"\n") {
+		t.Errorf("it ended with %v and said %q", err, out)
+	}
+}
+
 // inPortList is whether list, as ip_local_reserved_ports has it ("47984,47989-47990"), has port.
 func inPortList(list string, port int) bool {
 	for _, item := range strings.Split(list, ",") {
