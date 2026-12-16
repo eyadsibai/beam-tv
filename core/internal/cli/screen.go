@@ -501,6 +501,11 @@ func peekEvery(secs float64) time.Duration {
 
 const peekLongest = 1e6
 
+// mpvStartTime is how long peek waits for mpv to make its socket, while it runs: its first start
+// builds its font cache, and a busy computer is slow to start anything (#405: a loaded test
+// runner took more than 5 s). One that ends before is waited for no longer.
+const mpvStartTime = 30 * time.Second
+
 // peekIn runs mpv and feeds it a frame every so often. Each screenshot is a file that mpv
 // is told to load: fed as a stream on stdin, mpv stays on the first frame, as the frames
 // carry no usable timestamps.
@@ -528,12 +533,14 @@ func (c *command) peekIn(ctx context.Context, sh peeker, mpv string, every time.
 			<-exited
 		}
 	}()
-	for i := 0; i < 100; i++ { // mpv makes its socket as it starts
+	gaveUp := time.After(mpvStartTime)
+	for { // mpv makes its socket as it starts
 		if _, err := os.Stat(sockPath); err == nil {
 			break
 		}
 		select {
 		case <-exited:
+		case <-gaveUp:
 		case <-ctx.Done():
 			return 0, nil
 		case <-time.After(50 * time.Millisecond):
