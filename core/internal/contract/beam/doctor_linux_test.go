@@ -20,7 +20,7 @@ func TestDoctor_SilentDevicesCostOneWait(t *testing.T) {
 	}
 	h.Config(lines...)
 	start := time.Now()
-	rows := doctorReport(t, h)
+	rows := readDoctorReport(t, h)
 	if took := time.Since(start); took <= 1400*time.Millisecond || took >= 6*time.Second {
 		t.Errorf("six silent TVs took %v, want a single probe's wait", took)
 	}
