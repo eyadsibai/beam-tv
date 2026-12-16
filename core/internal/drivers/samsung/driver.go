@@ -58,6 +58,11 @@ type Driver struct {
 	volume    func(ctx context.Context, host string) (level int, known bool, err error)
 	setVolume func(ctx context.Context, host string, level int) error
 	setMute   func(ctx context.Context, host string, on bool) error
+	// silent: the last PrepareAppLaunch found nothing answering at the TV's address, and had
+	// no way to wake it: the launch says it can't reach the TV without asking it again. Set
+	// by every PrepareAppLaunch, so a TV that's back is asked. 1 for silent; read and written
+	// atomically, for a shared driver (an int32, not an atomic.Bool: PairAt copies the driver).
+	silent int32
 }
 
 // New is the driver for a Samsung TV as set up.
