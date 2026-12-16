@@ -236,32 +236,12 @@ func TestDeclinedHandsTheRunBack(t *testing.T) {
 		args []string
 		env  map[string]string
 	}{
-		{[]string{"-t", "box", "vol"}, nil},
-		{[]string{"box", "vol", "3"}, nil},
-		{[]string{"vol"}, map[string]string{"BEAM_TV": "box"}},
 		{[]string{"-t"}, nil},
-		{[]string{"-t", "kitchen", "vol"}, nil}, // the bash beam says there's no such TV
 		{[]string{"vol"}, map[string]string{"BEAM_NO_CORE": "1"}},
-		{[]string{"box", "pipe"}, nil}, // another kind of TV
-		{[]string{"remote"}, map[string]string{"BEAM_TV": "box"}},
-		{[]string{"tv", "pipe"}, map[string]string{"BEAM_TV": "box"}},
-		{[]string{"box", "app", "netflix"}, nil}, // another kind of TV
-		{[]string{"-t", "box", "input"}, nil},
-		{[]string{"key", "up"}, map[string]string{"BEAM_TV": "box"}},
-		{[]string{"tv", "notify", "x"}, nil},
-		{[]string{"box", "apps", "--all"}, nil},
-		{[]string{"box", "open", "https://example.com"}, nil}, // another kind of TV
-		{[]string{"-t", "box", "type", "hi"}, nil},
-		{[]string{"shot"}, map[string]string{"BEAM_TV": "box"}},
-		{[]string{"box", "play"}, nil},
-		{[]string{"box", "pair"}, nil},
-		{[]string{"box", "devmode", "renew"}, nil},
-		{[]string{"tv", "play"}, nil},
-		{[]string{"box", "youtube", "x"}, nil}, // another kind of TV
-		{[]string{"tv", "youtube", "x"}, nil},
+		// what only the bash beam does for a TV set up for casting only (box)
+		{[]string{"-t", "box", "tv", "cast", "x.mkv"}, nil},
 		// what only the bash beam does for a Samsung TV
 		{[]string{"-t", "sam", "tv", "find"}, nil},
-		{[]string{"sam", "devmode"}, nil},
 	} {
 		got := handedOver(t)
 		for k, v := range c.env {

@@ -421,6 +421,75 @@ class LinkTest(unittest.TestCase):
                     self.assertIn(f"remote.link.noVideo.{reason}", catalog(lang))
 
 
+class ActionErrorTest(unittest.TestCase):
+    """Why an action failed (an app that didn't open, #303) stays said until the next action or for
+    8 s: the status that the action's end asks for doesn't clear it. Quickshell isn't here to run
+    Service.qml, so this reads it."""
+
+    def setUp(self):
+        self.qml = (PLUGIN / "Service.qml").read_text(encoding="utf-8")
+
+    def body(self, start):
+        """The lines from `start` to the next line at its indent."""
+        i = self.qml.index(start)
+        indent = len(start) - len(start.lstrip())
+        lines = self.qml[i:].split("\n")
+        end = next(n for n, line in enumerate(lines[1:], 1) if line.strip() and len(line) - len(line.lstrip()) <= indent)
+        return "\n".join(lines[:end])
+
+    def test_the_status_leaves_an_actions_error_be(self):
+        status = self.body("  function applyStatus(text) {")
+        for line in status.splitlines():
+            if re.search(r'\blastError = ""', line):
+                self.assertIn("!errorHold.running", line)
+
+    def test_an_actions_failure_is_held_for_8_seconds(self):
+        self.assertRegex(self.qml, r"Timer \{ id: errorHold; interval: 8000;")
+        self.assertIn("errorHold.restart()", self.body("  function holdError(text) {"))
+
+    def test_a_held_errors_timer_leaves_a_newer_error_be(self):
+        # An app fails at 0 s, the status fails at 4 s: at 8 s the app's timer clears only its own
+        self.assertRegex(self.body("  function holdError(text) {"), r"\bheldError = text\b")
+        self.assertRegex(self.qml, r"Timer \{ id: errorHold; interval: 8000; onTriggered: if "
+                                   r"\(!actionProcess\.running && root\.lastError === root\.heldError\) "
+                                   r'root\.lastError = "" \}')
+        for process in ("actionProcess", "youtubeProcess", "volumeProcess"):
+            with self.subTest(process=process):
+                exited = self.body(f"  Process {{\n    id: {process}\n").split("onExited", 1)[1]
+                self.assertNotRegex(exited, r"root\.lastError =")
+                self.assertIn("root.holdError(", exited)
+
+    def test_the_next_action_clears_it(self):
+        # the volume and mute keys and casting too, which run what they run without run()
+        for start in ("  function run(args, label, kind) {", "  function playYouTubeLink(link) {",
+                      "  function runVolume(args) {", "  function castInput(args, targets) {"):
+            with self.subTest(start=start.strip()):
+                body = self.body(start)
+                self.assertIn("errorHold.stop()", body)
+                self.assertRegex(body, r'\blastError = ""')
+
+    def test_cast_input_holds_the_line_break_error(self):
+        cast = self.body("  function castInput(args, targets) {")
+        self.assertRegex(cast, r'root\.holdError\(strings\.t\("service\.castLineBreak"\)\)\s*\n\s*return')
+
+    def test_macos_remote_actions_clear_the_previous_error(self):
+        sources = ROOT / "macos" / "Sources" / "Beam"
+        for name, actions in {
+            "RemoteSession": ("send", "searchYouTube", "searchYouTubeOnTV", "startYouTube", "playLink"),
+            "Caster": ("command", "cast", "playYouTube"),
+        }.items():
+            swift = (sources / f"{name}.swift").read_text()
+            for action in actions:
+                with self.subTest(source=name, action=action):
+                    body = re.search(rf"(?ms)^    (?:private )?func {action}\(.*?(?=^    (?:private )?func |^}})", swift)
+                    self.assertIsNotNone(body)
+                    self.assertRegex(body[0], r"store\??\.newAction\(\)")
+        remote = (sources / "RemoteView.swift").read_text()
+        self.assertIn("session.store = store", remote)
+        self.assertRegex(remote, r'store\.newAction\(\)\s+Shell\.fire\("beam", \["tv", "peek"\]')
+        self.assertIn("Caster(store: store)", (sources / "BeamApp.swift").read_text())
+
+
 class ManifestTest(unittest.TestCase):
     """What omarchy-plugin-validate checks, for CI where Omarchy isn't installed."""
 

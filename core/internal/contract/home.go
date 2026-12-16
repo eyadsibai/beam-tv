@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -69,7 +70,11 @@ func New(t testing.TB) *Home {
 	for _, d := range []string{"bin", "tmp", "run", "config/beam", "install/bin", "install/share"} {
 		h.must(os.MkdirAll(h.Path(d), 0o700))
 	}
-	t.Cleanup(func() { os.RemoveAll(dir) })
+	t.Cleanup(func() {
+		if err := removeAll(dir); err != nil {
+			t.Errorf("the test's home isn't removed: %v", err)
+		}
+	})
 	t.Cleanup(h.check)
 
 	beam, err := os.ReadFile(filepath.Join(run.repo, ".local/bin/beam"))
@@ -246,5 +251,17 @@ func (h *Home) File(name, text string, mode os.FileMode) {
 	if err := os.Remove(h.Path(name)); err != nil && !os.IsNotExist(err) {
 		h.t.Fatal(err)
 	}
-	h.must(os.WriteFile(h.Path(name), []byte(text), mode))
+	h.must(writeFile(h.Path(name), []byte(text), mode))
+}
+
+// writeFile is os.WriteFile, but a program is written under syscall.ForkLock, from open to
+// close: a child forked meanwhile (os/exec takes the lock to read around a fork) would hold
+// the file open for writing until it execs, and running the program then fails with "text
+// file busy" (golang/go#22315, #393).
+func writeFile(path string, data []byte, mode os.FileMode) error {
+	if mode&0o111 != 0 {
+		syscall.ForkLock.Lock()
+		defer syscall.ForkLock.Unlock()
+	}
+	return os.WriteFile(path, data, mode)
 }

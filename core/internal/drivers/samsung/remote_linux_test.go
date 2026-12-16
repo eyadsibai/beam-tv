@@ -221,7 +221,7 @@ func TestRemoteReadGivesEIO(t *testing.T) {
 		tv.mu.Lock()
 		opens, closes := tv.opens, tv.closes
 		tv.mu.Unlock()
-		if opens == 1 && closes == 1 {
+		if opens == 2 && closes == 2 { // the pairing connection and the one that sent the key
 			break
 		}
 		if time.Now().After(end) {

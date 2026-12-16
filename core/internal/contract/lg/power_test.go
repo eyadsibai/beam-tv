@@ -6,9 +6,10 @@ package lg
 
 import (
 	"os"
-	"runtime"
 	"testing"
 	"time"
+
+	"github.com/eyadsibai/beam-tv/core/internal/contract"
 )
 
 func TestPower_Off(t *testing.T) {
@@ -53,7 +54,7 @@ func TestPower_OnSendsTheWakePacket(t *testing.T) {
 	// and the run has a network of its own, so it goes to the simulator's /24 on loopback
 	// alone. macOS has no loopback address but 127.0.0.1 to send from.
 	h := newTV(t)
-	if runtime.GOOS != "linux" {
+	if contract.OneLoopback() {
 		h = h.with(noWOL)
 	}
 	h.withMAC()
@@ -119,13 +120,27 @@ func TestPower_OnWithAKeyNotUsedForAWeekAsksNothing(t *testing.T) {
 }
 
 func TestPower_OnWithAKeyTheTVForgotHangsUp(t *testing.T) {
-	// The TV shows its prompt for an unknown key; beam hangs up at once, keeps its key
+	// The TV shows its prompt for an unknown key; beam hangs up at once, keeps its key. (Had it
+	// waited, the TV's answer, 0.3 s later, would have given it another key, and lit the screen.)
+	// Timed from the prompt, so how long beam takes to start isn't counted (the bash beam's, on
+	// a loaded machine, can be seconds): beam doesn't wait out its 6 s for an answer
 	h := newTV(t)
+	h.withMAC()
 	h.sim.Set(to{"power": "Screen Off", "forget": true})
 	saved := h.read(key)
 	prompts := h.state().Prompts
-	if took := h.on(woken, "tv", "on"); took >= 4*time.Second {
-		t.Errorf("beam tv on took %v, want under 4 s", took)
+	p := h.with(noWOL).start("tv", "on")
+	var prompted time.Time
+	h.Until("the TV's prompt", func() bool {
+		if h.state().Prompts > prompts {
+			prompted = time.Now()
+			return true
+		}
+		return p.Ended()
+	})
+	p.Wait().Want(0, woken, "")
+	if took := time.Since(prompted); !prompted.IsZero() && took >= 4*time.Second {
+		t.Errorf("beam tv on took %v after the TV's prompt, want under 4 s", took)
 	}
 	if s := h.state(); s.Prompts != prompts+1 || h.read(key) != saved || s.Power != "Screen Off" {
 		t.Errorf("prompts %d, power %q, key changed: %v; want %d, Screen Off, unchanged", s.Prompts, s.Power,

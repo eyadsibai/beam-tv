@@ -1,5 +1,6 @@
 """A network of its own for `beam discover` and `beam setup`, with devices on it that can lose the
-first request or answer late (test_beam_discover.py, test_beam_setup.py). Linux only.
+first request or answer late (test_beam_setup.py). Linux only. The Go suite of beam discover has a
+lab of its own, core/internal/contract/lab_linux.go.
 
 Lab() starts this file in new user, network and mount namespaces (unshare, no root) that hold
 only loopback and dummy interfaces on TEST-NET-1 (192.0.2.0/24, on no real network), with the
@@ -103,7 +104,7 @@ done
 # The way to docker0's device starts at this computer's address on lan0, as it would to a TV
 # behind a router: beam searches no network that device is on
 ip route change local 192.0.2.50 dev tv50 table local scope host src 192.0.2.1
-for d in /run/avahi-daemon /run/dbus /run/systemd/resolve /run/nscd /run/mdnsd /etc/ufw; do
+for d in /run/avahi-daemon /run/dbus /run/systemd/resolve /run/nscd /run/mdnsd /run/samba/winbindd /etc/ufw; do
   if [ -d "$d" ]; then mount -t tmpfs tmpfs "$d"
   elif [ -e "$d" ]; then mount --bind /dev/null "$d"
   fi

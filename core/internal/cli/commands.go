@@ -14,6 +14,7 @@ import (
 	"syscall"
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
+	"github.com/eyadsibai/beam-tv/core/internal/dlna"
 	"github.com/eyadsibai/beam-tv/core/internal/drivers/lg"
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
@@ -117,6 +118,8 @@ func statusLines(st device.Status, v voice) string {
 	}
 	if st.Answered.Volume {
 		fmt.Fprintln(&b, v.volumeLine(st.Volume))
+	} else if v.volumeAlways && st.Answered.Power {
+		fmt.Fprintln(&b, "volume:  ")
 	}
 	if p := st.Playing; p != nil {
 		fmt.Fprintln(&b, "title:  ", or(p.Title, p.App))
@@ -155,6 +158,9 @@ func or(s, def string) string {
 // tvStatus asks the TV, and prints its lines to out and what went wrong to stderr; ok is
 // false when it didn't answer it all.
 func (c *command) tvStatus(ctx context.Context, out, stderr io.Writer) (device.Status, bool) {
+	if c.voice().quietStatus {
+		stderr = io.Discard
+	}
 	open := func(ctx context.Context) (device.Session, error) { return c.drv.Connect(ctx, device.PairIfNeeded) }
 	if d, ok := c.drv.(device.StatusConnector); ok {
 		open = d.ConnectForStatus
@@ -194,13 +200,14 @@ func (c *command) status(ctx context.Context) int {
 }
 
 // on is beam on: a driver that can wake its TV does; one that can't checks that it
-// answers (a Chromecast is on while its TV is), and says so when it doesn't.
+// answers (a Chromecast is on while its TV is), and says so when it doesn't. A kind with no
+// words for that can't turn its TV on, and says so.
 func (c *command) on(ctx context.Context) int {
 	w, ok := c.drv.(device.Waker)
 	if !ok {
 		v := c.voice()
 		if v.notOn == "" {
-			return c.declined()
+			return c.cantDo("turn on")
 		}
 		s, code := c.connect(ctx, c.stderr)
 		if code != 0 {
@@ -265,6 +272,14 @@ func (c *command) vol(ctx context.Context, args []string) int {
 	v := c.voice()
 	if v.badVolume != "" && len(args) > 1 {
 		fmt.Fprintln(c.stderr, "beam: usage: beam vol [N|up|down]") // the tool printed its whole help
+		return 2
+	}
+	if v.toolVol && !(len(args) == 0 || len(args) == 1 && py.IsDigits(args[0])) {
+		if err := dlna.CheckPort(); err != nil {
+			v.say(c.stderr, err)
+			return 1
+		}
+		io.WriteString(c.stdout, dlna.Usage())
 		return 2
 	}
 	if len(args) > 0 && v.argsFirst && args[0] != "up" && args[0] != "+" && args[0] != "down" && args[0] != "-" {
