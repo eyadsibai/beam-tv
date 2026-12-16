@@ -17,7 +17,7 @@ func TestLab_ARunsHelperEndsWithIt(t *testing.T) {
 	t.Parallel()
 	n := Lab(t)
 	h := New(t)
-	r := n.Run(h, nil, "bash", "-c", "sleep 300 </dev/null >/dev/null 2>&1 & echo $!")
+	r := n.Run(h, nil, "bash", "-c", "{ read -r x <'"+hang(t, h.Path("tmp", "hang"))+"'; } </dev/null >/dev/null 2>&1 & echo $!")
 	pid, err := strconv.Atoi(strings.TrimSpace(r.Out))
 	if r.Code != 0 || err != nil {
 		t.Fatalf("a run in the lab: exit %d, %q", r.Code, r.Out)
@@ -37,7 +37,8 @@ func TestLab_ARunsHelperThatKeepsItsOutput(t *testing.T) {
 	n := Lab(t)
 	h := New(t)
 	start := time.Now()
-	said := failures(t, h, func(h *Home) { n.Run(h, nil, "bash", "-c", "sleep 300 & echo started") })
+	fifo := hang(t, h.Path("tmp", "hang"))
+	said := failures(t, h, func(h *Home) { n.Run(h, nil, "bash", "-c", "read -r x <'"+fifo+"' & echo started") })
 	if !strings.Contains(said, "left something running that kept its output") {
 		t.Errorf("it said %q", said)
 	}
@@ -51,7 +52,7 @@ func TestLab_NotReadyInTime(t *testing.T) {
 	t.Parallel()
 	Lab(t) // one can be made here at all
 	hung := filepath.Join(t.TempDir(), "ip")
-	if err := os.WriteFile(hung, []byte("#!/bin/sh\nexec sleep 300\n"), 0o755); err != nil {
+	if err := os.WriteFile(hung, []byte("#!/bin/sh\nread -r x <'"+hang(t, hung+".fifo")+"'\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	r := &recorder{TB: t}
@@ -75,6 +76,16 @@ func TestLab_NotReadyInTime(t *testing.T) {
 	if took := time.Since(start); took > 15*time.Second {
 		t.Errorf("it took %v", took)
 	}
+}
+
+// hang is a FIFO at path that nothing writes to: opening it to read waits for ever, with sh's
+// read alone (a Nix build has no sleep where the lab looks, /usr/bin and /bin).
+func hang(t *testing.T, path string) string {
+	t.Helper()
+	if err := syscall.Mkfifo(path, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
 }
 
 // running is whether pid is there, and not just waiting to be reaped.
