@@ -248,6 +248,10 @@ func mpv(args []string) int {
 			sock = s
 		}
 	}
+	if slow, err := os.ReadFile(filepath.Join(os.Getenv("HOME"), "mpv-slow")); err == nil { // an mpv slow to start
+		d, _ := time.ParseDuration(strings.TrimSpace(string(slow)))
+		time.Sleep(d)
+	}
 	l, err := net.Listen("unix", sock)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "mpv:", err)
@@ -315,6 +319,27 @@ func TestPeek_CtrlCStopsAScriptToo(t *testing.T) {
 	}
 	if s := tm.Screen(); strings.Contains(s, "went on") || !strings.Contains(s, "ended -2\r\n") {
 		t.Errorf("the terminal shows %q, want the script ended by SIGINT (ended -2)", s)
+	}
+	h.wantTidy()
+}
+
+// An mpv slow to start (its first start, building its font cache; a busy computer) is waited
+// for while it runs: #405, where a loaded runner's took more than the 5 s peek gave it.
+func TestPeek_AnMpvSlowToStart(t *testing.T) {
+	h := peeking(t)
+	h.File("mpv-slow", "6s", 0o600)
+	p := h.Start("peek", "0.3")
+	h.Within(30*time.Second, "a frame, or peek's end", func() bool {
+		b, _ := os.ReadFile(h.Path("frames"))
+		return bytes.HasSuffix(b, []byte("\n")) || p.Ended()
+	})
+	if p.Ended() {
+		r := p.Wait()
+		t.Fatalf("peek ended before mpv showed a frame: exit %d, stderr %q", r.Code, r.Err)
+	}
+	p.Signal(syscall.SIGTERM)
+	if r := p.Wait(); r.Code != -int(syscall.SIGTERM) || r.Out != "" {
+		t.Errorf("exit %d, stdout %q; stderr %q", r.Code, r.Out, r.Err)
 	}
 	h.wantTidy()
 }
