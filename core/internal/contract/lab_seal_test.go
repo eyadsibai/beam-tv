@@ -3,6 +3,7 @@
 package contract
 
 import (
+	"cmp"
 	"maps"
 	"os"
 	"os/exec"
@@ -245,20 +246,24 @@ func TestLab_OnATerminal(t *testing.T) {
 	n := Lab(t)
 	h := New(t)
 	asks := `read -p "name? " a && echo "got $a" && read -p "again? " b && echo "and $b"`
+	// One that counts the Ctrl-Cs, and ends at the second
+	counts := `trap 'n=$((n+1)); echo " $n"; [ "$n" = 2 ] && exit 3' INT; read -p "name? " a; while sleep 0.05; do :; done`
 	for _, c := range []struct {
 		name    string
 		answers []Answer
 		code    int
 		out     string
+		script  string
 	}{
-		{"both", []Answer{{After: "name? ", Type: "den"}, {After: "again? ", Type: "x"}}, 0, "name? den\ngot den\nagain? x\nand x\n"},
-		{"Ctrl-C", []Answer{{After: "name? ", Type: "\x03"}}, 130, "name? ^C"},
-		{"the end of input", []Answer{{After: "name? ", Type: "\x04"}}, 1, "name? "},
-		{"SIGTERM", []Answer{{After: "name? ", Signal: syscall.SIGTERM}}, 143, "name? "},
-		{"Ctrl-C twice", []Answer{{After: "name? ", Type: "\x03", Twice: true}}, 130, "name? ^C"},
-		{"a closed terminal", []Answer{{After: "name? ", Close: true}}, 129, "name? "},
+		{"both", []Answer{{After: "name? ", Type: "den"}, {After: "again? ", Type: "x"}}, 0, "name? den\ngot den\nagain? x\nand x\n", ""},
+		{"Ctrl-C", []Answer{{After: "name? ", Type: "\x03"}}, 130, "name? ^C", ""},
+		{"the end of input", []Answer{{After: "name? ", Type: "\x04"}}, 1, "name? ", ""},
+		{"SIGTERM", []Answer{{After: "name? ", Signal: syscall.SIGTERM}}, 143, "name? ", ""},
+		{"Ctrl-C twice", []Answer{{After: "name? ", Type: "\x03", Twice: true}}, 130, "name? ^C", ""},
+		{"Ctrl-C twice, both seen", []Answer{{After: "name? ", Type: "\x03", Twice: true}}, 3, "name? ^C 1\n^C 2\n", counts},
+		{"a closed terminal", []Answer{{After: "name? ", Close: true}}, 129, "name? ", ""},
 	} {
-		r := n.RunOnATerminal(h, nil, c.answers, "bash", "-c", asks)
+		r := n.RunOnATerminal(h, nil, c.answers, "bash", "-c", cmp.Or(c.script, asks))
 		if r.Code != c.code || r.Out != c.out {
 			t.Errorf("%s: exit %d, %q; want %d, %q (stderr %q)", c.name, r.Code, r.Out, c.code, c.out, r.Err)
 		}
