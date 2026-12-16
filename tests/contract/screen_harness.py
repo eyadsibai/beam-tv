@@ -1,7 +1,7 @@
-"""What the wireless screen's Python contract tests (test_screen_tv.py, test_screen_setup.py)
-share: a scratch home with beam and tv-screen installed in it, on a pretend desktop. The
-desktop's half is in Go now (core/internal/contract/screen, with core/internal/contract/desktop,
-this file's Go counterpart).
+"""What the wireless screen's last Python contract tests (test_screen_setup.py) need: a scratch
+home with beam and tv-screen installed in it, on a pretend desktop. The desktop's half and the
+TV's are in Go now (core/internal/contract/screen and screentv, with
+core/internal/contract/desktop, this file's Go counterpart).
 
 beam-core does it (core/internal/screen). The tests run it as its users do, `beam screen ...`
 and `tv-screen ...`, and check what it prints, its exit code, the files it leaves and what
@@ -41,7 +41,6 @@ import signal
 import socket
 import subprocess
 import sys
-import threading
 import unittest
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -69,7 +68,6 @@ DANGEROUS = (*STAND_INS, "hyprland", "Hyprland", "hyprmoncfg", "hyprlock", "wlr-
 OTHER_TV = 'BEAM_TV=desk\nBEAM_TV_desk="samsung 127.250.250.250"\n'
 HOST = socket.gethostname().split(".")[0]
 UUID = "8D2F5E6A-1B2C-4D3E-9F00-112233445566"
-APP_ID = 958645192      # what Sunshine calls an app named "Desktop" with no image: the CRC32 of its name, signed, without the sign
 
 
 class NotSealed(AssertionError):
@@ -398,30 +396,6 @@ class ScreenTestCase(unittest.TestCase):
 
 
 WAITS = "tv-screen: waiting for another beam screen command to finish\n"
-
-
-class Moonlight:
-    """The TV's end of the stream: while this is on, Moonlight connects to Sunshine a moment
-    after it's on the TV's screen, and leaves when it isn't there any more.
-    on_screen() says whether it is."""
-
-    def __init__(self, home, on_screen):
-        self.home, self.on_screen, self.over = home, on_screen, threading.Event()
-        self.thread = threading.Thread(target=self.watch, daemon=True)
-
-    def watch(self):
-        while not self.over.wait(0.05):
-            there = self.on_screen()
-            if there != self.home.connected() and self.home.sunshine_runs():
-                self.home.connect(there)
-
-    def __enter__(self):
-        self.thread.start()
-        return self
-
-    def __exit__(self, *exc):
-        self.over.set()
-        self.thread.join(20)
 
 
 SIGNALS = ((signal.SIGINT, 130), (signal.SIGTERM, 143), (signal.SIGHUP, 129))

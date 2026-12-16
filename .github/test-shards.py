@@ -70,7 +70,6 @@ UNIT_LINUX = {
     "contract.test_roku": 1,
     "contract.test_screen_sealed": 6,
     "contract.test_screen_setup": 202,
-    "contract.test_screen_tv": 408,
     "contract.test_web_send": 1,
     "test_androidtv": 1,
     "test_apps": 1,
@@ -117,7 +116,6 @@ UNIT_MACOS = {
     "contract.test_names": 38,
     "contract.test_screen_sealed": 2,
     "contract.test_screen_setup": 2,
-    "contract.test_screen_tv": 2,
     "contract.test_web_send": 2,
     "test_androidtv": 3,
     "test_apps": 4,
@@ -167,7 +165,6 @@ CONTRACT_GO_LINUX = {
     "test_roku": 1,
     "test_screen_sealed": 6,
     "test_screen_setup": 201,
-    "test_screen_tv": 406,
     "test_web_send": 1,
 }
 CONTRACT_GO_MACOS = {

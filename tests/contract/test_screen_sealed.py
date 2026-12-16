@@ -1,5 +1,5 @@
 """The Python screen harness's own safety tests (screen_harness.py): nothing a run of
-test_screen_tv.py or test_screen_setup.py makes reaches this computer's own desktop. They were
+test_screen_setup.py makes reaches this computer's own desktop. They were
 test_screen.py's Sealed tests, kept as they were while the harness is; ScreenTestCase runs
 them before any other test of the screen, and none of those run if one fails (prove_sealed).
 The Go suites' own are TestSealed_* in core/internal/contract/screen.
