@@ -351,6 +351,8 @@ func TestWhyItIsKept(t *testing.T) {
 		{"http://tv.example:8096/v", "192.168.1.7", &Page{URL: "http://nas.example:8096/w", missed: true}, "leads to 192.168.1.7, on this computer", "the link's video leads to this computer or the home network"},
 		{"http://nas.example:8096/v", "192.168.1.5", &Page{URL: "http://nas.example:8096/w", public: true}, "the link's server, nas.example, is at 192.168.1.5 on the home network, but by a name that anyone could have",
 			"the link's server is at home by a name that anyone could have"},
+		{"https://nas.example:8096/v", "192.168.1.5", &Page{URL: "https://nas.example:8096/w", public: true},
+			"add it as a media library", "the link's server is at home by a name that anyone could have"},
 		{"http://:8096/v", "", nil, "at an address with no server's name in it", "the link's video is at an address with no server's name in it"},
 		{"http://:8096/v", "", &Page{URL: "http://:8096/w"}, "at an address with no server's name in it", "the link's video is at an address with no server's name in it"},
 	} {
@@ -852,6 +854,18 @@ func TestANameTheDNSFailsThroughAProxy(t *testing.T) {
 		if home != c.home || (err != nil) != c.bad {
 			t.Errorf("%v: home %v, err %v", c.err, home, err)
 		}
+		if c.bad && !errors.Is(c.err, context.Canceled) {
+			const address = "http://x.example/v?token=an-example-token"
+			s, _, log := relayServer(t, &Page{URL: "http://page.example/"}, Media{URL: address})
+			why := s.relays[0].look(t.Context())
+			if why == nil || !strings.Contains(why.Message, "DNS lookup for x.example failed") ||
+				!strings.Contains(why.Message, "NO_PROXY") || strings.Contains(why.Message, "an-example-token") {
+				t.Errorf("%v: refusal = %v", c.err, why)
+			}
+			if got := log(); got != "WARN a DNS lookup failed while checking a proxied cast" {
+				t.Errorf("%v: log = %q", c.err, got)
+			}
+		}
 	}
 	// It doesn't wait on the DNS for long
 	lookupIP = func(ctx context.Context, _ string) ([]netip.Addr, error) { <-ctx.Done(); return nil, ctx.Err() }
@@ -885,8 +899,8 @@ func TestAPublicNameAtHomeOverHTTPS(t *testing.T) {
 		says  string
 	}{
 		{"https://example.com:" + port + "/w", trusted, true, ""},
-		{"https://films.example:" + port + "/w", trusted, false, "its certificate isn't for that name"},          // another name's
-		{"https://example.com:" + port + "/w", x509.NewCertPool(), false, "its certificate isn't for that name"}, // nobody's
+		{"https://films.example:" + port + "/w", trusted, false, "couldn't verify its certificate for that name"},          // another name's
+		{"https://example.com:" + port + "/w", x509.NewCertPool(), false, "couldn't verify its certificate for that name"}, // nobody's
 		{"http://example.com:" + port + "/w", trusted, false, "or its https:// link"},
 	} {
 		visitRoots = c.roots
