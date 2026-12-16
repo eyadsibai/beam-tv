@@ -1088,7 +1088,13 @@ func TestTheEndOfATest_AProcessWithoutEnvironment(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("macOS doesn't show another process's HOME")
 	}
-	other := exec.Command("env", "-i", "sleep", "123")
+	// sleep by its path, with an empty environment: not env -i, which looks sleep up in /bin
+	// and /usr/bin, where the Nix build has no sleep
+	sleep, err := exec.LookPath("sleep")
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := &exec.Cmd{Path: sleep, Args: []string{"sleep", "123"}, Env: []string{}}
 	if err := other.Start(); err != nil {
 		t.Fatal(err)
 	}
