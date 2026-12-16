@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"strings"
 	"syscall"
@@ -65,7 +66,9 @@ func (n *Network) RunOnATerminal(h *Home, devices []Device, answers []Answer, ar
 	case !filepath.IsAbs(path):
 		path = h.Path("bin", path)
 	}
-	r := n.Run(h, devices, append([]string{answersName, string(b), path}, argv[1:]...)...)
+	// Each question may take its whole wait: the run's limit is on top of those
+	wait := time.Duration(len(answers)) * questionWaitIn(h.env)
+	r := n.run(h, devices, wait, append([]string{answersName, string(b), path}, argv[1:]...))
 	r.what = strings.Join(argv, " ") + " (on a terminal)"
 	return r
 }
@@ -86,7 +89,16 @@ func (h *Home) OnATerminal(answers []Answer, args ...string) *Result {
 // test of that limit sets it shorter.
 const questionWait = "BEAM_CONTRACT_QUESTION_WAIT"
 
-// onATerminal is the program: on_a_terminal.py's, in Go.
+// questionWaitIn is the wait for each question that env gives the answers program.
+func questionWaitIn(env map[string]string) time.Duration {
+	if d, err := time.ParseDuration(env[questionWait]); err == nil && d > 0 {
+		return d
+	}
+	return 60 * time.Second
+}
+
+// onATerminal is the program: on_a_terminal.py's, in Go. A SIGTERM (the lab's, at a run's
+// limit) ends its command, and it says what the terminal had shown and what it waited for.
 func onATerminal(args []string) int {
 	var answers []Answer
 	if len(args) < 2 || json.Unmarshal([]byte(args[0]), &answers) != nil {
@@ -125,12 +137,16 @@ func onATerminal(args []string) int {
 		}
 	}()
 	var shown []byte
-	wait := 60 * time.Second
-	if d, err := time.ParseDuration(os.Getenv(questionWait)); err == nil && d > 0 {
-		wait = d
-	}
+	wait := questionWaitIn(map[string]string{questionWait: os.Getenv(questionWait)})
 	since, end := 0, time.Now().Add(wait)
-	closed := false
+	closed, stopped := false, make(chan os.Signal, 1)
+	signal.Notify(stopped, syscall.SIGTERM)
+	waitedFor := func() string {
+		if len(answers) > 0 {
+			return fmt.Sprintf("%q", answers[0].After)
+		}
+		return "the command to end"
+	}
 reading:
 	for !closed {
 		select {
@@ -161,6 +177,12 @@ reading:
 			}
 		case <-time.After(time.Until(end)):
 			break reading
+		case <-stopped:
+			syscall.Kill(-pid, syscall.SIGKILL)
+			<-ended
+			os.Stdout.Write(bytes.ReplaceAll(shown, []byte("\r\n"), []byte("\n")))
+			fmt.Fprintf(os.Stderr, "%s: stopped while it waited for %s\n", answersName, waitedFor())
+			return 128 + int(syscall.SIGTERM)
 		}
 	}
 	select { // it may go on after its terminal is closed: that has the same time
@@ -168,6 +190,12 @@ reading:
 	case <-time.After(time.Until(end)):
 		syscall.Kill(-pid, syscall.SIGKILL)
 		<-ended
+	case <-stopped:
+		syscall.Kill(-pid, syscall.SIGKILL)
+		<-ended
+		os.Stdout.Write(bytes.ReplaceAll(shown, []byte("\r\n"), []byte("\n")))
+		fmt.Fprintf(os.Stderr, "%s: stopped while it waited for %s\n", answersName, waitedFor())
+		return 128 + int(syscall.SIGTERM)
 	}
 	os.Stdout.Write(bytes.ReplaceAll(shown, []byte("\r\n"), []byte("\n")))
 	if len(answers) > 0 {

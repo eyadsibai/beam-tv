@@ -18,6 +18,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 )
@@ -78,8 +79,21 @@ func labRun(ask labAsk) (labGot, error) {
 	// in the background doesn't keep a port, or send into the next run. One that keeps the
 	// run's output open is given a moment once the run has ended, and fails it
 	cmd.WaitDelay = helperGrace
-	timer := time.AfterFunc(ask.Timeout, func() { syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) })
+	// At its limit: SIGTERM to the run alone first (the answers program then says what its
+	// terminal showed), and SIGKILL to its group a moment later
+	var timedOut atomic.Bool
+	over := make(chan struct{})
+	timer := time.AfterFunc(ask.Timeout, func() {
+		timedOut.Store(true)
+		syscall.Kill(cmd.Process.Pid, syscall.SIGTERM)
+		select {
+		case <-over:
+		case <-time.After(2 * time.Second):
+			syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		}
+	})
 	waited := cmd.Wait()
+	close(over)
 	timer.Stop()
 	syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 	got := labGot{Out: stdout.String(), Err: stderr.String(), UDPSent: udpSent() - before, Heard: map[string]Heard{}}
@@ -90,6 +104,9 @@ func labRun(ask labAsk) (labGot, error) {
 		got.Code = -int(ws.Signal())
 	} else {
 		got.Code = ws.ExitStatus()
+	}
+	if timedOut.Load() {
+		got.Err += fmt.Sprintf("the lab: %s was killed at the lab's limit for a run, %v\n", ask.Argv[0], ask.Timeout)
 	}
 	for _, d := range devices {
 		d.close()

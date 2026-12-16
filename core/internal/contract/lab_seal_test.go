@@ -285,6 +285,44 @@ func TestLab_OnATerminal(t *testing.T) {
 	}
 }
 
+// Each question has its time, whatever a run's limit: three questions that each take most of
+// theirs aren't cut short at the limit, which a run that asks nothing has. (CI asked three
+// 50 s apart, and the run was killed at 90 s with nothing of what it had shown.)
+func TestLab_OnATerminal_QuestionsPastARunsLimit(t *testing.T) {
+	t.Parallel()
+	n := Lab(t)
+	n.limit = 5 * time.Second
+	h := New(t).With(questionWait + "=4s")
+	asks := `read -p "one? " a; sleep 3; read -p "two? " b; sleep 3; read -p "three? " c; echo "got $a$b$c"`
+	answers := []Answer{{After: "one? ", Type: "x"}, {After: "two? ", Type: "y"}, {After: "three? ", Type: "z"}}
+	n.RunOnATerminal(h, nil, answers, "bash", "-c", asks).Want(0, "one? x\ntwo? y\nthree? z\ngot xyz\n", "")
+}
+
+// A run killed at its limit says so, with what it had printed; on a terminal, with what the
+// terminal had shown, and what it was waiting for.
+func TestLab_ARunKilledAtItsLimitSaysSo(t *testing.T) {
+	t.Parallel()
+	n := Lab(t)
+	n.limit = 2 * time.Second
+	h := New(t)
+	r := n.Run(h, nil, "bash", "-c", "echo before; exec sleep 30")
+	if r.Out != "before\n" || !strings.Contains(r.Err, "killed at the lab's limit for a run, 2s") {
+		t.Errorf("exit %d, stdout %q, stderr %q", r.Code, r.Out, r.Err)
+	}
+	// It asks late, is answered, and then goes on past the limit (2 s, and 5 s for the question)
+	h = h.With(questionWait + "=5s")
+	r = n.RunOnATerminal(h, nil, []Answer{{After: "one? ", Type: "x"}}, "bash", "-c",
+		`sleep 4; read -p "one? " a; echo "got $a"; exec sleep 30`)
+	for _, part := range []string{"killed at the lab's limit for a run, 7s", "while it waited for the command to end"} {
+		if !strings.Contains(r.Err, part) {
+			t.Errorf("no %q in stderr %q", part, r.Err)
+		}
+	}
+	if r.Out != "one? x\ngot x\n" {
+		t.Errorf("stdout %q", r.Out)
+	}
+}
+
 // Each question has its time: a run that asks slowly, but asks, isn't given up on, however
 // long all of them take (pairing a TV is a round trip a question, and CI can be slow).
 func TestLab_OnATerminal_EachQuestionHasItsTime(t *testing.T) {

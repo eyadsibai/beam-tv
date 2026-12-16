@@ -4,6 +4,7 @@ package contract
 
 import (
 	"bufio"
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -32,7 +33,8 @@ type Network struct {
 	cmd     *exec.Cmd
 	in      io.WriteCloser
 	out     *bufio.Reader
-	said    output // the lab's stderr
+	said    output        // the lab's stderr
+	limit   time.Duration // a run's, which a test of it makes shorter (0: limit)
 }
 
 // LabNets are the house's networks: this computer's address on each, and whether it's up.
@@ -164,6 +166,12 @@ func (n *Network) Beam(h *Home, devices []Device, args ...string) *LabResult {
 // home's PATH (beam is the installed one), or a path in the home.
 func (n *Network) Run(h *Home, devices []Device, argv ...string) *LabResult {
 	h.t.Helper()
+	return n.run(h, devices, 0, argv)
+}
+
+// run is Run, given more time than a run's limit (more for the questions it's asked).
+func (n *Network) run(h *Home, devices []Device, more time.Duration, argv []string) *LabResult {
+	h.t.Helper()
 	path := argv[0]
 	switch {
 	case path == "beam":
@@ -186,7 +194,8 @@ func (n *Network) Run(h *Home, devices []Device, argv ...string) *LabResult {
 	if err := sealed(h.Dir, argv[1:], h.input, h.env, n); err != nil {
 		h.t.Fatalf("%s wasn't run in the lab, as it isn't sealed: %v", what, err)
 	}
-	ask := labAsk{Argv: append([]string{path}, argv[1:]...), Dir: h.Dir, Input: h.input, Devices: devices, Timeout: limit}
+	ask := labAsk{Argv: append([]string{path}, argv[1:]...), Dir: h.Dir, Input: h.input, Devices: devices,
+		Timeout: cmp.Or(n.limit, limit) + more}
 	for k, v := range h.env {
 		ask.Env = append(ask.Env, k+"="+v)
 	}
