@@ -446,6 +446,13 @@ class ActionErrorTest(unittest.TestCase):
     def test_an_actions_failure_is_held_for_8_seconds(self):
         self.assertRegex(self.qml, r"Timer \{ id: errorHold; interval: 8000;")
         self.assertIn("errorHold.restart()", self.body("  function holdError(text) {"))
+
+    def test_a_held_errors_timer_leaves_a_newer_error_be(self):
+        # An app fails at 0 s, the status fails at 4 s: at 8 s the app's timer clears only its own
+        self.assertRegex(self.body("  function holdError(text) {"), r"\bheldError = text\b")
+        self.assertRegex(self.qml, r"Timer \{ id: errorHold; interval: 8000; onTriggered: if "
+                                   r"\(!actionProcess\.running && root\.lastError === root\.heldError\) "
+                                   r'root\.lastError = "" \}')
         for process in ("actionProcess", "youtubeProcess", "volumeProcess"):
             with self.subTest(process=process):
                 exited = self.body(f"  Process {{\n    id: {process}\n").split("onExited", 1)[1]

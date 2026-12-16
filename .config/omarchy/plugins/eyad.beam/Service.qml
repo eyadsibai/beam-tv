@@ -20,6 +20,7 @@ Item {
   property var screen: ({})
   property var scenes: []
   property string lastError: ""
+  property string heldError: ""   // the failure holdError says, which its timer may clear
   property string actionStatus: ""
   // The `beam` command isn't on PATH (the plugin was installed without the CLI tools).
   property bool missingCli: false
@@ -628,9 +629,10 @@ Item {
   // the status that follows it doesn't clear it (#303)
   function holdError(text) {
     lastError = text
+    heldError = text
     errorHold.restart()
   }
-  Timer { id: errorHold; interval: 8000; onTriggered: if (!actionProcess.running) root.lastError = "" }
+  Timer { id: errorHold; interval: 8000; onTriggered: if (!actionProcess.running && root.lastError === root.heldError) root.lastError = "" }
 
   Process {
     id: statusProcess
