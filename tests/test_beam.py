@@ -1602,7 +1602,8 @@ if __name__ == "__main__":
 
 class BeamShellTests(unittest.TestCase):
     """Runs beam and install.sh in a scratch HOME. Every TV, cast and desktop tool on PATH
-    is a stub that fails, so nothing here reaches a real TV or the desktop."""
+    is a stub that fails, so nothing here reaches a real TV or the desktop. install.sh runs
+    only where Omarchy isn't installed (CI): see skip_on_omarchy."""
 
     STUBS = ["lgtv", "samsungtv", "androidtv", "cec-client", "cast", "dlna", "tv-screen", "sonos", "sudo",
              "omarchy", "omarchy-shell", "omarchy-restart-shell", "notify-send"]
@@ -1784,6 +1785,7 @@ echo "{name} $*"
         self.assertTrue(mine.is_symlink())
 
     def run_install(self, *args):
+        self.skip_on_omarchy()
         return subprocess.run(["bash", str(MEDIA_ROOT / "install.sh"), *args], capture_output=True,
                               text=True, timeout=120, env=self.env, check=False)
 
@@ -1797,8 +1799,9 @@ echo "{name} $*"
         self.assertIn("--build-only", self.run_install("--help").stdout)
 
     def skip_on_omarchy(self):
-        """These take omarchy stubs away, so they run only where no real omarchy command is
-        on PATH: never on an Omarchy machine, whose bar install.sh would restart."""
+        """Every test that runs install.sh (run_install calls this) runs only where no real
+        omarchy command is on PATH: never on an Omarchy machine, whose bar install.sh would
+        restart if a stub were missed or taken away. CI has no Omarchy, so CI runs them all."""
         real = [n for n in ("omarchy", "omarchy-shell", "omarchy-restart-shell")
                 if shutil.which(n, path=os.environ.get("PATH", ""))]
         if real or os.environ.get("OMARCHY_PATH"):
