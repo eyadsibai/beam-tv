@@ -21,6 +21,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/eyadsibai/beam-tv/core/internal/shared/installhint"
 )
 
 const adbHelp = "beam tv adb [status|setup|pair|connect|off]   network debugging (ADB) on the TV\n" +
@@ -39,9 +41,6 @@ const adbHelp = "beam tv adb [status|setup|pair|connect|off]   network debugging
 	"Optional. It adds screenshots (shot, peek), the installed apps, what's playing and where,\n" +
 	"seeking, typing into any field, and Moonlight opening straight into beam screen.\n" +
 	"It needs adb, from Android's platform-tools; adb keeps its key in ~/.android.\n"
-
-const noADB = "It comes with Android's platform-tools: sudo pacman -S android-tools (Arch), brew install " +
-	"android-platform-tools (Mac), nix profile install nixpkgs#android-tools, or sudo apt install adb (Debian, Ubuntu)"
 
 // pngOf is a small PNG of one colour, as screencap writes.
 func pngOf(width, height int, c color.NRGBA) string {
@@ -100,6 +99,7 @@ func TestADB_StatusWithoutADBInstalled(t *testing.T) {
 	h := newTV(t)
 	h.withADB(nil)
 	must(t, os.Remove(h.Path("bin/adb")))
+	noADB := "It comes with Android's platform-tools: " + installhint.ADB.Hint()
 	h.Beam("tv", "adb", "status").Want(1, "adb:      not installed: "+noADB+"\nset up:   yes, "+h.serial()+"\n", "")
 	h.Beam("tv", "shot").Want(1, "", errf("adb isn't installed. %s", noADB))
 }
@@ -192,7 +192,7 @@ func TestADB_Needed(t *testing.T) {
 		h.Beam(strings.Fields(args)...).Want(1, "", needsADB(what))
 	}
 	// (the home's PATH has no mpv, which peek asks for first)
-	h.Beam("tv", "peek").Want(1, "", errf("peek needs mpv to show the TV's screen (install mpv)"))
+	h.Beam("tv", "peek").Want(1, "", errf("peek needs mpv to show the TV's screen (%s)", installhint.MPV.Hint()))
 	h.wantADB()
 }
 
