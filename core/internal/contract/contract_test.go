@@ -45,44 +45,6 @@ func whichNetwork([]string) int {
 	return 0
 }
 
-// recorder is a test whose failures are noted, not failures.
-type recorder struct {
-	testing.TB
-	said []string
-	ends []func()
-}
-
-// Cleanup keeps what it's given for end.
-func (r *recorder) Cleanup(f func()) { r.ends = append(r.ends, f) }
-
-// end is the noted test's end: its clean-ups, and what they said.
-func (r *recorder) end() string {
-	for _, f := range slices.Backward(r.ends) {
-		f()
-	}
-	return strings.Join(r.said, "\n")
-}
-
-func (r *recorder) Errorf(format string, args ...any) {
-	r.said = append(r.said, fmt.Sprintf(format, args...))
-}
-func (r *recorder) Fatal(args ...any)                 { r.Errorf("%s", fmt.Sprint(args...)); runtime.Goexit() }
-func (r *recorder) Fatalf(format string, args ...any) { r.Errorf(format, args...); runtime.Goexit() }
-
-// failures is what do says when it's given h with its test's failures noted.
-func failures(t *testing.T, h *Home, do func(h *Home)) string {
-	r := &recorder{TB: t}
-	noted := *h
-	noted.t = r
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		do(&noted)
-	}()
-	<-done
-	return r.end()
-}
-
 // What a run is given is the home's, whatever the run of the tests was started with.
 func TestARunGetsNothingOfYours(t *testing.T) {
 	for k, v := range map[string]string{"DISPLAY": ":77", "WAYLAND_DISPLAY": "wayland-77", "LGTV_HOST": "127.0.0.77",
@@ -227,6 +189,8 @@ func TestAnUnsealedRunIsRefused(t *testing.T) {
 				"Start":    func(h *Home) { h.Start("status") },
 				"Terminal": func(h *Home) { h.Terminal("remote") },
 				"Script":   func(h *Home) { h.Script("beam status") },
+				"Program":  func(h *Home) { h.Program("cat") },
+				"Run":      func(h *Home) { h.Run("cat") },
 			} {
 				if said := failures(t, bad, start); !strings.Contains(said, c.says) || !strings.Contains(said, "wasn't run") {
 					t.Errorf("%s said %q, want %q", way, said, c.says)
