@@ -13,6 +13,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"syscall"
+	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
 	"github.com/eyadsibai/beam-tv/core/internal/dlna"
@@ -487,10 +488,18 @@ func untilSignal(ctx context.Context, sigs ...os.Signal) (context.Context, *catc
 // so they wait for that, and beam then ends by the first. One Ctrl-C can come twice (from the
 // terminal's process group, and from a parent that passes it on, as the bash beam's
 // supervisor does with no terminal), and the second, at SIGINT's default, used to end beam
-// before its clean-up (#418). So what's put back must take a limited time.
+// before its clean-up (#418). They wait cleanUpGrace at most, though: a clean-up that hangs
+// (on a TV that stopped answering, say) can still be ended by the next, as untilSignal's can.
 func untilSignalWithCleanUp(ctx context.Context, sigs ...os.Signal) (context.Context, *catching) {
-	return untilSignalThen(ctx, func(func()) {}, sigs...)
+	return untilSignalThen(ctx, holdForCleanUp, sigs...)
 }
+
+// holdForCleanUp is untilSignalThen's first for a command with clean-up to do: the next
+// signals are dropped for cleanUpGrace, or until last, when it's done.
+func holdForCleanUp(reset func()) { time.AfterFunc(cleanUpGrace, reset) }
+
+// cleanUpGrace is how long the signals after the first wait for a clean-up.
+var cleanUpGrace = 5 * time.Second
 
 // untilSignalThen is untilSignal, where first is called at the first signal: the next ones are
 // dropped until it, or somebody later, calls reset, which stops catching them here. They go

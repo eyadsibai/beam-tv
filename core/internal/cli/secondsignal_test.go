@@ -179,3 +179,42 @@ func TestASecondCtrlCStillEndsATVCommandOutright(t *testing.T) {
 	send(syscall.SIGINT)
 	endedBy(t, exited(), syscall.SIGINT)
 }
+
+// The signals after the first wait for a clean-up for cleanUpGrace at most: one that hangs (a
+// TV that stopped answering) can still be ended by the next, as before #418, and not only by
+// kill -9.
+func TestAHungCleanUpCanStillBeEnded(t *testing.T) {
+	for _, how := range []string{"untilSignalWithCleanUp", "untilStopped"} {
+		t.Run(how, func(t *testing.T) {
+			if os.Getenv("BEAM_TEST_SIGNAL_CHILD") == "1" {
+				cleanUpGrace = 300 * time.Millisecond
+				hang := func(ctx context.Context) {
+					fmt.Println("ready")
+					<-ctx.Done()
+					fmt.Println("cancelled")
+					time.Sleep(time.Minute) // a clean-up that never ends
+				}
+				if how == "untilStopped" {
+					b := &beam{stdout: os.Stdout, stderr: os.Stderr}
+					b.untilStopped(context.Background(), func(ctx context.Context) error { hang(ctx); return nil })
+				} else {
+					ctx, catching := untilSignalWithCleanUp(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+					defer catching.stop()
+					hang(ctx)
+				}
+				os.Exit(0)
+			}
+			next, send, exited := signalChild(t)
+			next("ready")
+			send(syscall.SIGINT)
+			next("cancelled")
+			select {
+			case err := <-exited():
+				t.Fatalf("the first SIGINT ended it: %v", err)
+			case <-time.After(time.Second): // past the grace
+			}
+			send(syscall.SIGINT)
+			endedBy(t, exited(), syscall.SIGINT)
+		})
+	}
+}
