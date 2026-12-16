@@ -617,6 +617,8 @@ func Main(name string, args []string) int {
 	}
 	argv := append([]string{name}, args...)
 	hang := func(when string) {
+		// What ran it, before "hanging" says it waits: one killed after that is seen to go
+		parent := syscall.Getppid()
 		var wait time.Duration
 		err := Locked(folder, func() error {
 			st, err := Load(folder)
@@ -639,7 +641,6 @@ func Main(name string, args []string) int {
 			fmt.Fprintln(os.Stderr, name+":", err)
 			os.Exit(2)
 		}
-		parent := syscall.Getppid()
 		for end := time.Now().Add(wait); time.Now().Before(end); {
 			time.Sleep(20 * time.Millisecond)
 			if syscall.Getppid() != parent { // what ran it was killed outright: so is this
