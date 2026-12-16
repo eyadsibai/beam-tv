@@ -82,6 +82,15 @@ func TestWhatItPrints(t *testing.T) {
 		"the home screen. To send pages from a browser, paste it into the Send to TV extension.\n" +
 		"\x60beam web --new-token\x60 signs every phone and browser out. Ctrl+C stops it.\n\n"
 	w.Until("all of the startup text", func() bool { return w.proc.Out() == said })
+	equals(t, w.proc.Err(), "")
+}
+
+// The options in one word each, as argparse takes them too.
+func TestTheHostAndPortInOneWord(t *testing.T) {
+	w := newRemote(t)
+	w.start(startWeb{oneWord: true})
+	w.Until("the link", func() bool { return strings.Contains(w.proc.Out(), "  "+w.baseURL()+"/?t="+w.token+"\n") })
+	equals(t, w.proc.Err(), "")
 }
 
 func TestAQRCodeAndTheFirewall(t *testing.T) {
@@ -97,6 +106,7 @@ func TestAQRCodeAndTheFirewall(t *testing.T) {
 	}
 	w.Until("the startup text", func() bool { return strings.Contains(w.proc.Out(), end) })
 	out := w.proc.Out()
+	equals(t, w.proc.Err(), "")
 	if !strings.Contains(out, "QR-CODE\n") {
 		t.Fatal("startup text is missing the QR code")
 	}
@@ -122,6 +132,8 @@ func TestThePortFromTheConfig(t *testing.T) {
 	must(t, err)
 	w.File("config/beam/config", config+"BEAM_WEB_PORT="+port+"\n", 0o600)
 	w.start(startWeb{address: address})
+	w.Until("the startup text", func() bool { return strings.Contains(w.proc.Out(), "Ctrl+C stops it.") })
+	equals(t, w.proc.Err(), "")
 }
 
 func TestIPv6(t *testing.T) {
@@ -133,6 +145,8 @@ func TestIPv6(t *testing.T) {
 	w := newRemote(t)
 	w.start(startWeb{host: "::1"})
 	w.Until("the IPv6 link", func() bool { return strings.Contains(w.proc.Out(), "  http://[::1]:"+w.port()+"/?t=") })
+	w.Until("the startup text", func() bool { return strings.Contains(w.proc.Out(), "Ctrl+C stops it.") })
+	equals(t, w.proc.Err(), "")
 }
 
 func TestAPortThatIsTaken(t *testing.T) {
