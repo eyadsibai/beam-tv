@@ -201,6 +201,10 @@ class Dispatch(RunsTestCase):
         self.fails("-t", code=2, err="beam: -t needs a TV name\n")
         self.fails("-s", code=2, err="beam: -s needs a speaker name\n")
 
+
+class Help(RunsTestCase):
+    part = "help"
+
     def test_help(self):
         # Its words are beam --help's own matter (#158): every way to ask gives the same
         first = self.ok("--help", out=re.compile(r"\S")).stdout.decode()
@@ -213,7 +217,7 @@ class Menu(BeamTestCase):
     """A block of beam's in Omarchy's menu file. Omarchy reads it from ~/.config, wherever
     XDG_CONFIG_HOME says."""
 
-    part = "dispatch"
+    part = "menu"
     BEGIN = "  // >>> beam-tv — managed by `beam menu`, do not edit between the markers\n"
     END = "  // <<< beam-tv\n"
 
@@ -304,14 +308,13 @@ class Menu(BeamTestCase):
 
 
 class HandedBack(RunsTestCase):
-    """Until beam-core has them, the bash beam does these, beam-core beside it or not."""
+    """Until beam-core has them, the bash beam does these, beam-core beside it or not. (Scenes,
+    beam scenes and a word that's neither are beam-core's: core/internal/contract/scenes.)"""
 
     hands_back = True
 
     def test_the_bash_beam_does_them(self):
-        self.scene("movie", "cast pause\n-t kitchen cast next\n")
-        for args in (("scenes",), ("movie",), ("pleh",), ("menu", "print"), ("menu", "install"),
-                     ("menu", "add"), ("cast", "pause"), ("seek", "10"), ("gui",), ("--help",)):
+        for args in (("cast", "pause"), ("seek", "10"), ("gui",)):
             with self.subTest(args=args):
                 self.same_both_ways(*args)
 
