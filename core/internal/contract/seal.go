@@ -5,6 +5,7 @@ package contract
 import (
 	"cmp"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"net/netip"
@@ -155,6 +156,8 @@ func sealedFiles(home string) error {
 		if name := filepath.Base(path); err == nil && (name == "config" || name == "learned") { // bash sources them
 			if found := changes.FindString(string(b)); found != "" {
 				err = fmt.Errorf("%q changes what is checked here: use With", found)
+			} else {
+				err = safeSourced(string(b))
 			}
 		}
 		if err == nil && filepath.Base(filepath.Dir(path)) == "scenes" { // beam's arguments, a command a line
@@ -193,8 +196,9 @@ func safeFile(text string) error {
 	return cmp.Or(onlyLoopback(text), safeTVs(text), safeJSON(text), safeSettings(text), safeSettings(joined))
 }
 
-// assignments are the settings in a file, wherever in a line they are.
-var assignments = regexp.MustCompile(`(?m)(?:^|[\s;&|()<>!{}])([A-Za-z_]\w*\+?)=((?:"(?:[^"\\]|\\.)*"|'[^']*'|\\.|[^\s;<>|&()"'\\])*)`)
+// assignments are the settings in a file, wherever in a line they are: an array's element
+// (NAME[0]=) too.
+var assignments = regexp.MustCompile(`(?m)(?:^|[\s;&|()<>!{}])([A-Za-z_]\w*(?:\[[^\]\n]*\])?\+?)=((?:"(?:[^"\\]|\\.)*"|'[^']*'|\\.|[^\s;<>|&()"'\\])*)`)
 
 // safeSettings checks the hosts in a file of settings, read by Beam's own parser and then, in
 // case that has a fault or the bash beam (which sources the file) sees more, by a rougher look.
@@ -210,6 +214,7 @@ func safeSettings(text string) error {
 	}
 	for _, m := range assignments.FindAllStringSubmatch(text, -1) {
 		name, adds := strings.CutSuffix(m[1], "+")
+		name, _, _ = strings.Cut(name, "[") // an element is the setting: bash's NAME is NAME[0]
 		if !namesHost(name) {
 			continue
 		}
@@ -224,6 +229,44 @@ func safeSettings(text string) error {
 	}
 	return nil
 }
+
+// safeSourced checks a file that the bash beam sources (the config, what it learned) for
+// what safeSettings doesn't read as a setting but bash would still run (#369): a name that's
+// a host's anywhere but where safeSettings read it as one (for NAME in, printf -v NAME,
+// read NAME, declare -n R=NAME, ${NAME:=...}), however it's quoted, and eval, and $'...',
+// which could spell either. A name made of other variables' values it can't see: the
+// network the tests run in is the guard for that.
+func safeSourced(text string) error {
+	text = strings.ReplaceAll(text, "\\\n", "") // as bash reads a line that ends in \
+	var b strings.Builder
+	for line := range strings.Lines(text) {
+		if strings.HasPrefix(strings.TrimLeft(line, " \t"), "#") {
+			continue
+		}
+		if strings.Contains(line, "$'") {
+			return fmt.Errorf("%q: $'...' could spell a host's setting", strings.TrimSpace(line))
+		}
+		// The names safeSettings read, left out: what's left of each is checked as a word
+		at := 0
+		for _, m := range assignments.FindAllStringSubmatchIndex(line, -1) {
+			b.WriteString(line[at:m[2]])
+			at = m[3]
+		}
+		b.WriteString(line[at:])
+	}
+	unquoted := strings.NewReplacer(`'`, "", `"`, "", `\`, "").Replace(b.String())
+	for _, word := range shellWord.FindAllString(unquoted, -1) {
+		if word == "eval" {
+			return errors.New("eval could set a host's setting")
+		}
+		if namesHost(word) {
+			return fmt.Errorf("%s is there, but not as a setting the seal can read", word)
+		}
+	}
+	return nil
+}
+
+var shellWord = regexp.MustCompile(`[A-Za-z_][A-Za-z0-9_]*`)
 
 // The settings that are a host and nothing else, and those that are a URL.
 func isHost(name string) bool {

@@ -443,6 +443,45 @@ func TestSafeSettings(t *testing.T) {
 			t.Errorf("%q: %v", line, err)
 		}
 	}
+	// What bash, sourcing the config or what beam learned, can set a host with (#369): each
+	// line sets BEAM_TV_HOST (or BEAM_TV_den) to mytv
+	for line, ok := range map[string]bool{
+		`BEAM_TV_HOST[0]=mytv`:                                false,
+		`BEAM_TV_den[0]="dlna mytv"`:                          false,
+		`eval "BEAM_TV_HOST=mytv"`:                            false,
+		`eval 'BEAM_TV_HOST=mytv'`:                            false,
+		`eval BEAM_TV_HOS''T=mytv`:                            false,
+		`eval BEAM_TV_HOS\T=mytv`:                             false,
+		`: ${BEAM_TV_HOST:=mytv}`:                             false,
+		`printf -v BEAM_TV_HOST mytv`:                         false,
+		`printf -v BEAM_TV_HO"ST" mytv`:                       false,
+		`read -r BEAM_TV_HOST <<< mytv`:                       false,
+		`declare -n R=BEAM_TV_HOST; R=mytv`:                   false,
+		`declare -n R=BEAM_TV_HO''ST; R=mytv`:                 false,
+		`for BEAM_TV_HOST in mytv; do :; done`:                false,
+		`BEAM_TV_HOST[0]=127.0.0.1`:                           true,
+		`BEAM_TV=den` + "\n" + `BEAM_TV_den="dlna 127.0.0.1"`: true,
+		"# a comment\nBEAM_TV_HOST=127.0.0.1":                 true,
+	} {
+		for _, name := range []string{"config", "learned"} {
+			if err := sourced(t, name, line); (err == nil) != ok {
+				t.Errorf("%s %q: %v", name, line, err)
+			}
+		}
+	}
+}
+
+// sourced is what the seal says of a home whose config, or what beam learned, is text.
+func sourced(t *testing.T, name, text string) error {
+	home := t.TempDir()
+	dir := filepath.Join(home, "config", "beam")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, name), []byte(text+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return sealedFiles(home)
 }
 
 // An address is one however its characters are written.
