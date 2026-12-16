@@ -197,9 +197,10 @@ if [[ -n ${BEAM_CORE_DECLINED:-} ]]; then
   unset BEAM_CORE_DECLINED
 elif [[ -z ${BEAM_NO_CORE:-} ]] && core_ready; then
   # go_tv_set_up <command>: whether the config sets up a TV whose beam tv <command> Go may do
-  # ("" is beam tv alone, the tool's help: Go's for Android TV and HDMI-CEC, bash's way for the others)
-  # (BEAM_TV_<name>="lg ...", or any of TV_KINDS' names for LG, Samsung, Android TV, Google Cast and
-  # HDMI-CEC), read without sourcing it: it goes to Go only then (Go hands back any it doesn't take, or
+  # ("" is beam tv alone, the tool's help: Go's for Android TV, HDMI-CEC and a TV for casting only
+  # (dlna), bash's way for the others)
+  # (BEAM_TV_<name>="lg ...", or any of TV_KINDS' names for LG, Samsung, Android TV, Google Cast,
+  # HDMI-CEC and casting only), read without sourcing it: it goes to Go only then (Go hands back any it doesn't take, or
   # that isn't its TV's; below, such a TV's goes to beam-core tv all the same). The config only, not the
   # learned file: safe, as a beam tv this misses still reaches beam-core tv from bash (core_tv) on those
   # TVs, and bash's own way for the others
@@ -210,7 +211,7 @@ elif [[ -z ${BEAM_NO_CORE:-} ]] && core_ready; then
     while IFS= read -r line || [[ -n $line ]]; do
       # its kind, any case, as TV_KINDS takes it (only ever compared)
       [[ $line =~ $re ]] || continue
-      [[ ${BASH_REMATCH[2],,} == @(cec|hdmi|hdmicec|androidtv|android|googletv) ]] && return 0
+      [[ ${BASH_REMATCH[2],,} == @(cec|hdmi|hdmicec|androidtv|android|googletv|dlna|other) ]] && return 0
       [[ ${BASH_REMATCH[2],,} == @(lg|lgtv|webos|samsung|samsungtv|tizen|chromecast|googlecast|nest) && -n $1 ]] && return 0
     done <"$f"
     return 1
