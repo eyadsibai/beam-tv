@@ -405,6 +405,25 @@ func TestHang(t *testing.T) {
 	}
 }
 
+// Sunshine that can't make its log didn't start: nothing is noted of it.
+func TestSunshineWithoutItsLog(t *testing.T) {
+	m := newMachine(t, "")
+	conf := filepath.Join(m.home, "tv-screen.conf")
+	if err := os.WriteFile(conf, []byte("log_path = "+filepath.Join(m.home, "missing", "sunshine.log")+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code, _, _ := m.run("systemd-run", "--user", "--unit=tv-sunshine", "sunshine", conf); code == 0 {
+		t.Error("it started")
+	}
+	st, err := Load(m.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, there := st.Units[Unit]; there || st.Run != nil {
+		t.Errorf("noted as started: units %v, run %+v", st.Units, st.Run)
+	}
+}
+
 // What a test sets is read back whole (Ordered keeps its order; numbers as Python wrote them).
 func TestStateRoundTrip(t *testing.T) {
 	dir := t.TempDir()

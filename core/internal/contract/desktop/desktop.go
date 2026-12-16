@@ -440,6 +440,10 @@ func (d *desktop) systemdRun(args []string) result {
 	if home := resolve(os.Getenv("HOME")); !strings.HasPrefix(log, home+"/") {
 		return result{1, fmt.Sprintf("a stand-in: log_path %s is outside HOME", log), ""}
 	}
+	// A new log each run; one it can't make, and it didn't start
+	if err := os.WriteFile(log, []byte("Info: Sunshine, a stand-in\n"), 0o600); err != nil {
+		return result{1, "", err.Error()}
+	}
 	d.st.Run = &Run{Options: slices.Clone(args[:cut]), Conf: conf, Text: string(text)}
 	dies := ""
 	if len(d.st.Dies) > 0 {
@@ -448,7 +452,6 @@ func (d *desktop) systemdRun(args []string) result {
 	if dies != "gone" {
 		d.st.Units[Unit] = dies == ""
 	}
-	os.WriteFile(log, []byte("Info: Sunshine, a stand-in\n"), 0o600) // a new log each run
 	d.acted = true
 	return result{0, "", Running}
 }
