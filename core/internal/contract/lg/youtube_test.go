@@ -7,8 +7,10 @@ package lg
 
 import (
 	"os"
+	"regexp"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -41,6 +43,22 @@ func TestYouTubeSearch_OnTheTV(t *testing.T) {
 	h := newTV(t)
 	h.yt().Beam("youtube", "search", "--on-tv", "nature", "documentary").Want(0, searched, "")
 	h.wantSearch("nature documentary")
+}
+
+func TestYouTubeSearch_ASIGTERMWhileTheTVWakes(t *testing.T) {
+	// It ends by the signal, with its line in the log (exit 143)
+	h := newTV(t)
+	h.withMAC()
+	h.sim.Set(to{"power": "off"})
+	p := h.yt().Start("youtube", "search", "--on-tv", "rain")
+	const waking = "the TV is off: turning it on\n"
+	h.Until("the TV to be woken", func() bool { return p.Out() == waking })
+	p.Signal(syscall.SIGTERM)
+	p.Wait().Want(-int(syscall.SIGTERM), waking, "")
+	logged := regexp.MustCompile(` ERROR \[\d+\] youtube search: exit 143 in \S+(: stopped by a signal)?\n\z`)
+	if b, _ := os.ReadFile(h.Path("state/beam/beam.log")); !logged.Match(b) {
+		t.Errorf("beam.log is %q", b)
+	}
 }
 
 func TestYouTubeSearch_OnTheTVFromTheBashBeam(t *testing.T) {

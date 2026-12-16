@@ -100,10 +100,10 @@ func (c *command) tvAt(address string) string {
 }
 
 // pairWithCode is beam pair [address] on a TV that shows a code to type (device.
-// CodePairer): the code is read from stdin. Ctrl-C ends it, then beam by the
+// CodePairer): the code is read from stdin. Ctrl-C, a SIGTERM or a SIGHUP ends it, then beam by the
 // signal, so that beam setup and a script's loop around it don't go on as if the TV were paired.
 func (c *command) pairWithCode(ctx context.Context, p device.CodePairer, args []string) int {
-	ctx, catching := untilSignal(ctx, os.Interrupt)
+	ctx, catching := untilSignal(ctx, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer catching.stop()
 	address := ""
 	if len(args) > 0 {

@@ -8,6 +8,7 @@
 package lastact
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -97,19 +98,22 @@ func TestLastAct_ATVCommandThatFails(t *testing.T) {
 	h.wantLog(part() + " ERROR app: exit 1 in T: lgtv: no app matching '…'; see: beam tv apps")
 }
 
-// A SIGTERM for beam (the bar stops its pipe so) reaches the TV's command, and the line has 143
-func TestLastAct_ASIGTERMEndsItWithItsLine(t *testing.T) {
-	if contract.InGo() {
-		t.Skip("the Go beam ends by a SIGTERM before it writes the line, but for HDMI-CEC (stoppable, cli.go)")
+// A SIGTERM for beam (the bar and the Mac app stop their pipe so), or a SIGHUP (its terminal
+// closed), ends the TV's command and then beam by it, with its line: exit 143 or 129, and why,
+// as for a Ctrl-C. (The bash beam's TV commands are beam-core's, which says why to supervise.)
+func TestLastAct_ASIGTERMOrSIGHUPEndsItWithItsLine(t *testing.T) {
+	for _, sig := range []syscall.Signal{syscall.SIGTERM, syscall.SIGHUP} {
+		t.Run(sig.String(), func(t *testing.T) {
+			h := newTV(t)
+			p := h.Start("pipe")
+			h.Until("the pipe to say the TV is on", func() bool { return strings.Contains(p.Out(), `{"power": "Active"}`) })
+			p.Signal(sig)
+			if r := p.Wait(); r.Code != -int(sig) || r.Err != "" {
+				t.Errorf("beam pipe, stopped: exit %d, %q", r.Code, r.Err)
+			}
+			h.wantLog(fmt.Sprintf("%s ERROR pipe: exit %d in T: stopped by a signal", part(), 128+int(sig)))
+		})
 	}
-	h := newTV(t)
-	p := h.Start("pipe")
-	h.Until("the pipe to say the TV is on", func() bool { return strings.Contains(p.Out(), `{"power": "Active"}`) })
-	p.Signal(syscall.SIGTERM)
-	if r := p.Wait(); r.Code != -int(syscall.SIGTERM) || r.Err != "" {
-		t.Errorf("beam pipe, stopped: exit %d, %q", r.Code, r.Err)
-	}
-	h.wantLog(part() + " ERROR pipe: exit 143 in T")
 }
 
 // The bash beam's TV commands go through beam-core: one that can't run (its interpreter is gone)
