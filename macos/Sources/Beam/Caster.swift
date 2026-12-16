@@ -60,6 +60,10 @@ struct GroupTV: Hashable {
 /// thumbnails (`cast thumbs`), and the cast commands.
 @MainActor
 final class Caster: ObservableObject {
+    private let store: Store
+
+    init(store: Store) { self.store = store }
+
     @Published var state = "idle"
     @Published var title = ""
     @Published var src = ""
@@ -215,6 +219,7 @@ final class Caster: ObservableObject {
     }
 
     func command(_ args: [String], input: String? = nil) {
+        store.newAction()
         Task {
             let r = await Shell.run("cast", args, timeout: 120, input: input)
             if !r.ok { error = r.reason }
@@ -228,6 +233,7 @@ final class Caster: ObservableObject {
         // One a line: a name with a line break in it would become two
         // (by scalar: "\r\n" is one Character, which contains("\n") wouldn't find)
         if targets.contains(where: { path in path.unicodeScalars.contains { $0 == "\n" || $0 == "\r" } }) {
+            store.newAction()
             error = "A file name with a line break in it can't be cast from here; use beam cast in Terminal"
             return
         }
@@ -238,6 +244,7 @@ final class Caster: ObservableObject {
     /// arguments). How it goes shows in ytStatus: the TV turning on, "pick an account". A newer
     /// one stops it, and its end is then ignored, so it can't overwrite the newer one's status.
     func playYouTube(_ link: String) {
+        store.newAction()
         error = ""
         ytStatus = "Starting it on the TV…"
         ytRun += 1

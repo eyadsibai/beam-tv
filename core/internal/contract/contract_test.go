@@ -402,7 +402,7 @@ func TestSafeHost(t *testing.T) {
 		"tv": false, "localhost": false, "tv.local": false, "192.0.2.7": false, "192.0.2.7:80": false, "10.1": false, "3232235777": false,
 		"0xc0a80101": false, "0177.1": true, "fe80::1": false, "[fe80::1%eth0]:80": false, "0.0.0.0": false, "$HOST": false, "cec0": false,
 	} {
-		if err := safeHost(host); (err == nil) != ok {
+		if err := ordinary.safeHost(host); (err == nil) != ok {
 			t.Errorf("%q: %v", host, err)
 		}
 	}
@@ -422,10 +422,106 @@ func TestSafeSetting(t *testing.T) {
 		"BEAM_TV_den=lg 127.0.0.2xmac=$M": false,
 	} {
 		name, value, _ := strings.Cut(setting, "=")
-		if err := safeSetting(name, value); (err == nil) != ok {
+		if err := ordinary.safeSetting(name, value); (err == nil) != ok {
 			t.Errorf("%s: %v", setting, err)
 		}
 	}
+}
+
+func TestSafeSettings(t *testing.T) {
+	for line, ok := range map[string]bool{
+		`true&&BEAM_TV_HOST=mytv`:                false,
+		`true&BEAM_TV_HOST=mytv`:                 false,
+		`false||BEAM_TV_HOST=mytv`:               false,
+		`true; BEAM_TV_den=dlna\ mytv`:           false,
+		`true; BEAM_TV_den="dlna 127.0.0.1"mytv`: false,
+		`true&&BEAM_TV_HOST=127.0.0.1`:           true,
+		`true; BEAM_TV_den=dlna\ 127.0.0.1`:      true,
+		`true; BEAM_TV_den='dlna 127.0.'0.1`:     true,
+		// beam's log, saying where an address goes: an unquoted value ends where bash's word does
+		"... beam ERROR [1] vol: exit 1 in 0.1s: set BEAM_TV_HOST=<tv ip> in /h/config (or run: beam setup)\n": true,
+		"x BEAM_TV_HOST=>f\n": true, "x BEAM_TV_HOST=|f\n": true, "x BEAM_TV_HOST=&\n": true, "x BEAM_TV_HOST=(\n": true,
+		"x BEAM_TV_HOST=192.0.2.7<f\n": false, "x BEAM_TV_HOST=tv|f\n": false, "x BEAM_TV_HOST=tv;f\n": false,
+		"x BEAM_TV_HOST='<tv'\n": false,
+	} {
+		if err := ordinary.safeSettings(line); (err == nil) != ok {
+			t.Errorf("%q: %v", line, err)
+		}
+	}
+	// What bash, sourcing the config or what beam learned, can set a host with (#369): each
+	// line sets BEAM_TV_HOST (or BEAM_TV_den) to mytv
+	for line, ok := range map[string]bool{
+		`BEAM_TV_HOST[0]=mytv`:                                false,
+		`BEAM_TV_den[0]="dlna mytv"`:                          false,
+		`eval "BEAM_TV_HOST=mytv"`:                            false,
+		`eval 'BEAM_TV_HOST=mytv'`:                            false,
+		`eval BEAM_TV_HOS''T=mytv`:                            false,
+		`eval BEAM_TV_HOS\T=mytv`:                             false,
+		`: ${BEAM_TV_HOST:=mytv}`:                             false,
+		`printf -v BEAM_TV_HOST mytv`:                         false,
+		`printf -v BEAM_TV_HO"ST" mytv`:                       false,
+		`read -r BEAM_TV_HOST <<< mytv`:                       false,
+		`declare -n R=BEAM_TV_HOST; R=mytv`:                   false,
+		`declare -n R=BEAM_TV_HO''ST; R=mytv`:                 false,
+		`for BEAM_TV_HOST in mytv; do :; done`:                false,
+		`BEAM_TV_HOST[0]=127.0.0.1`:                           true,
+		`BEAM_TV=den` + "\n" + `BEAM_TV_den="dlna 127.0.0.1"`: true,
+		"# a comment\nBEAM_TV_HOST=127.0.0.1":                 true,
+		// A subscript bash works out, a comment that ends in \, a # in a quoted value, an array
+		`X[(BEAM_TV_HOST=3232235777)]=x`:         false,
+		`X[i]=1`:                                 false,
+		`X[0]=1`:                                 true,
+		"# note \\\nprintf -v BEAM_TV_HOST mytv": false,
+		"X=1 # note \\\nprintf -v BEAM_TV_HOST mytv": false,
+		"X='\n#'; printf -v BEAM_TV_HOST mytv":       false,
+		"X=\"\n#\"; printf -v BEAM_TV_HOST mytv":     false,
+		`true; BEAM_TV_HOST=(mytv)`:                  false,
+		`BEAM_TV_den=(dlna mytv)`:                    false,
+		`X=a\;# ; printf -v BEAM_TV_HOST mytv`:       false,
+		"# it's\nBEAM_TV_HOST=127.0.0.1":             true,
+		"X='a # b'\nBEAM_TV_HOST=127.0.0.1":          true,
+		// An array is set where a word is an assignment: at a command's start, after other
+		// assignments, redirections, a reserved word, or declare and the like with options.
+		// After a command's name it's an argument, and the ( a syntax error: no host is set
+		`X=1 BEAM_TV_HOST=(mytv)`:               false,
+		`{ BEAM_TV_HOST=(mytv); }`:              false,
+		`>/dev/null BEAM_TV_HOST=(mytv)`:        false,
+		`> /dev/null BEAM_TV_HOST=(mytv)`:       false,
+		`2>&1 BEAM_TV_HOST=(mytv)`:              false,
+		`declare -g BEAM_TV_HOST=(mytv)`:        false,
+		`export BEAM_TV_HOST=(mytv)`:            false,
+		`X="a b" BEAM_TV_HOST=(mytv)`:           false,
+		`X='a;b c' BEAM_TV_HOST=(mytv)`:         false,
+		`if true; then BEAM_TV_HOST=(mytv); fi`: false,
+		`! BEAM_TV_HOST=(mytv)`:                 false,
+		`time BEAM_TV_HOST=(mytv)`:              false,
+		`f() { BEAM_TV_HOST=(mytv); }`:          false,
+		`true && BEAM_TV_HOST=(mytv)`:           false,
+		"X='a\nb c' BEAM_TV_HOST=(mytv)":        false,
+		`x BEAM_TV_HOST=(`:                      true,
+		`echo BEAM_TV_HOST=(a)`:                 true,
+		`cat >f BEAM_TV_HOST=(a)`:               true,
+		`command declare BEAM_TV_HOST=(a)`:      true,
+	} {
+		for _, name := range []string{"config", "learned"} {
+			if err := sourced(t, name, line); (err == nil) != ok {
+				t.Errorf("%s %q: %v", name, line, err)
+			}
+		}
+	}
+}
+
+// sourced is what the seal says of a home whose config, or what beam learned, is text.
+func sourced(t *testing.T, name, text string) error {
+	home := t.TempDir()
+	dir := filepath.Join(home, "config", "beam")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, name), []byte(text+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return ordinary.sealedFiles(home)
 }
 
 // An address is one however its characters are written.
@@ -435,7 +531,7 @@ func TestSafeInput(t *testing.T) {
 		"10.1": false, "10.1.": false, "10.1\v": false, "a\v10.1": false, "a\u00a010.1": false, "\uff11\uff10.1": false, "10\u30021": false, "10\u200b.1": false, "\u0661\u0660.1": false,
 		"lg:tv": false, "lg\uff1atv": false, "lg:auto": false, "cec:auto": true, "hdmi:/dev/cec1": true, "cec:tv": false,
 	} {
-		if err := safeInput(text); (err == nil) != ok {
+		if err := ordinary.safeInput(text); (err == nil) != ok {
 			t.Errorf("%q: %v", text, err)
 		}
 	}
@@ -474,10 +570,10 @@ func TestOnlyLoopback(t *testing.T) {
 		"lg 127.250.250.250 mac=02:00:00:00:00:01 api_port=6466": true, "http://127.0.0.1:9": true, "::1": true, "[::1]:80": true,
 		"7.1.1": true, "/dev/cec0": true, "12:30:45": true, "~/.local/bin": true,
 		"lg 10.0.0.1": false, "heos:192.0.2.1:1255": false, "http://u@192.0.2.1/x": false, "a=0.0.0.0": false,
-		"::ffff:192.0.2.1": false, "fe80::1%eth0": false, "tv.local": false, "http://TV.LOCAL.:80/": false, "lg:tv.local": false,
+		"::ffff:192.0.2.1": false, "fe80::1%eth0": false, "1::2": false, "fe80:1::2": false, "lg:2001:db8:1::2": false, "::1:2001:db8::1": false, "tv.local": false, "http://TV.LOCAL.:80/": false, "lg:tv.local": false,
 		"lg:fe80::1": false, "tv.lan:3000": false, "tv.home.arpa": false, "config.local/x": false, "02:00:00:00:00:01": true,
 	} {
-		if err := onlyLoopback(text); (err == nil) != ok {
+		if err := ordinary.onlyLoopback(text); (err == nil) != ok {
 			t.Errorf("%q: %v", text, err)
 		}
 	}
@@ -724,8 +820,9 @@ func TestLoopback(t *testing.T) {
 func TestLoopback_AskedAgainInTheSameTest(t *testing.T) {
 	t.Parallel()
 	lock := filepath.Join(t.TempDir(), "lock") // not the run's: another run may have it
+	ports := []int{freePort(t)}                // a TV's own, as it were: one with none needs no turn
 	held := &recorder{TB: t}
-	if host := loopback(held, true, lock, nil); host != "127.0.0.1" {
+	if host := loopback(held, true, lock, ports); host != "127.0.0.1" {
 		t.Fatal(host)
 	}
 	ended := false
@@ -740,7 +837,7 @@ func TestLoopback_AskedAgainInTheSameTest(t *testing.T) {
 		as   testing.TB
 	}{{"itself", held}, {"a subtest", named{t, t.Name() + "/pair"}}} {
 		r := &recorder{TB: c.as}
-		if done := asks(r, lock, 10*time.Second); !done {
+		if done := asks(r, lock, ports, 10*time.Second); !done {
 			t.Fatalf("%s: it waited for its own turn", c.name)
 		}
 		if said := r.end(); said != refused {
@@ -749,17 +846,47 @@ func TestLoopback_AskedAgainInTheSameTest(t *testing.T) {
 	}
 	other := &recorder{TB: named{t, t.Name() + "Too"}}
 	defer other.end()
-	if asks(other, lock, time.Second) {
+	if asks(other, lock, ports, time.Second) {
 		t.Fatalf("another test didn't wait for its turn; it said %q", other.said)
 	}
 	held.end()
 	ended = true
-	if !asks(other, lock, 10*time.Second) {
+	if !asks(other, lock, ports, 10*time.Second) {
 		t.Fatal("another test didn't have the turn after")
 	}
 	if len(other.said) > 0 {
 		t.Errorf("another test had the turn, and it said %q", other.said)
 	}
+}
+
+// A simulator on random ports can't clash with another on 127.0.0.1, so with only that address
+// it takes no turn: not while another test has it, nor in the test that has it.
+func TestLoopback_NoPortsNoTurn(t *testing.T) {
+	t.Parallel()
+	lock := filepath.Join(t.TempDir(), "lock")
+	held := &recorder{TB: t}
+	loopback(held, true, lock, []int{freePort(t)})
+	defer held.end()
+	for _, as := range []testing.TB{named{t, t.Name() + "Too"}, held} {
+		r := &recorder{TB: as}
+		if !asks(r, lock, nil, 10*time.Second) {
+			t.Fatalf("%s waited for a turn", as.Name())
+		}
+		if said := r.end(); said != "" {
+			t.Errorf("%s: it said %q", as.Name(), said)
+		}
+	}
+}
+
+// freePort is a port free on 127.0.0.1 just now.
+func freePort(t *testing.T) int {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	return l.Addr().(*net.TCPAddr).Port
 }
 
 // named is t, by another name.
@@ -772,16 +899,16 @@ func (n named) Name() string { return n.name }
 
 var asking sync.Map // the recorders whose loopback hasn't returned, and the channel it closes
 
-// asks is whether r's request for 127.0.0.1 (taking turns on lock), made now or before, has
-// ended within wait.
-func asks(r *recorder, lock string, wait time.Duration) bool {
+// asks is whether r's request for 127.0.0.1 with ports (taking turns on lock), made now or
+// before, has ended within wait.
+func asks(r *recorder, lock string, ports []int, wait time.Duration) bool {
 	done := make(chan struct{})
 	if was, ok := asking.LoadOrStore(r, done); ok {
 		done = was.(chan struct{})
 	} else {
 		go func() {
 			defer close(done)
-			loopback(r, true, lock, nil)
+			loopback(r, true, lock, ports)
 		}()
 	}
 	select {
@@ -881,5 +1008,54 @@ func TestWithoutNamespace(t *testing.T) {
 			strings.Contains(string(out), "\ntesting: warning: no tests to run\n") != (c.code == 0) {
 			t.Errorf("%s=%s go test %s: %v, and it said %q", needVar, c.need, c.pattern, err, out)
 		}
+	}
+}
+
+// A process that SIGKILL takes a while to end (a loaded runner): the test's end waits for it
+// to go, so nothing of the home is left running after it (#324). Not parallel: kill is the
+// package's, so nothing else may run meanwhile.
+func TestTheEndOfATest_ASlowDeath(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("macOS doesn't show another process's HOME")
+	}
+	ignored := 0
+	kill = func(p *os.Process) error {
+		if ignored < 15 { // 15 rounds of 20 ms, about 300 ms: past the 10 rounds of before
+			ignored++
+			return nil // said, not yet done
+		}
+		return p.Kill()
+	}
+	defer func() { kill = func(p *os.Process) error { return p.Kill() } }()
+	r := &recorder{TB: t}
+	h := New(r)
+	h.Script("sleep 121 >/dev/null 2>&1 &").Wait()
+	if said := r.end(); strings.Count(said, "sleep 121") != 1 {
+		t.Errorf("it said %q", said)
+	}
+	if left := homed(h.Dir); len(left) > 0 {
+		t.Errorf("still running: %v", left)
+	}
+	if _, err := os.Stat(h.Dir); err == nil {
+		t.Errorf("%s is still there", h.Dir)
+	}
+}
+
+// A folder a test made read-only (a config beam can't write) is removed with the rest.
+func TestTheEndOfATest_AReadOnlyFolder(t *testing.T) {
+	t.Parallel()
+	r := &recorder{TB: t}
+	h := New(r)
+	h.File("config/beam/config", "BEAM_TV=x\n", 0o400)
+	if err := os.Chmod(h.Path("config/beam"), 0o500); err != nil {
+		t.Fatal(err)
+	}
+	if said := r.end(); said != "" {
+		t.Errorf("it said %q", said)
+	}
+	if _, err := os.Stat(h.Dir); err == nil {
+		os.Chmod(h.Path("config/beam"), 0o700)
+		os.RemoveAll(h.Dir)
+		t.Errorf("%s was still there", h.Dir)
 	}
 }

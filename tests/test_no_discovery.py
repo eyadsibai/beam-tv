@@ -117,7 +117,7 @@ STUB = '#!/bin/sh\necho "BLOCKED exec $(basename "$0") $*" >>"$BEAM_NET_LOG"\nec
 
 # In the namespace: loopback up, and the host's name-service sockets hidden (a network
 # namespace doesn't hide Unix sockets, through which an mDNS lookup would still get out)
-NETNS_SETUP = ("ip link set lo up && for d in /run/avahi-daemon /run/dbus /run/systemd/resolve /run/nscd /run/mdnsd; "
+NETNS_SETUP = ("ip link set lo up && for d in /run/avahi-daemon /run/dbus /run/systemd/resolve /run/nscd /run/mdnsd /run/samba/winbindd; "
                'do if [ -d "$d" ]; then mount -t tmpfs tmpfs "$d" || exit 1; '
                'elif [ -e "$d" ]; then mount --bind /dev/null "$d" || exit 1; fi; done')
 
@@ -244,7 +244,7 @@ class Guard(unittest.TestCase):
         return link
 
     # beam discover and beam tv find (and beam setup's search): SSDP, mDNS and the TVs' ports.
-    # That not a packet goes out is test_beam_discover.py's, on a network with devices to hear it
+    # That not a packet goes out is core/internal/contract/discover's, on a network with devices to hear it
 
     def test_go_searches_nothing(self):
         prefix = self.need_netns()
