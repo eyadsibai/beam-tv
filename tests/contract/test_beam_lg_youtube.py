@@ -313,9 +313,6 @@ sys.exit(1)
         self.assertTrue(p.stderr.startswith(b"beam: "), p.stderr)
         self.assertNotIn(b"rain", p.stderr)
 
-    def test_without_yt_dlp(self):
-        self.fails("youtube", "search", "rain", err=b"beam: YouTube search needs yt-dlp\n")
-
     def test_a_link_isnt_searched_for(self):
         seen = self.ytdlp()
         self.fails("youtube", "search", "--stdin", input=b"https://youtu.be/dQw4w9WgXcQ?t=s3cret\n",

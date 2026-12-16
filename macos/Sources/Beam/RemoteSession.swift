@@ -37,6 +37,7 @@ final class RemoteSession: ObservableObject {
     private var linkRun = 0                 // the current video or link: older ones' ends are ignored
     /// The TV's kind (beam status's backend), from the view: whether it has a YouTube app
     var tvKind = ""
+    weak var store: Store?
     private var pendingX: Double = 0
     private var pendingY: Double = 0
     private var flush: Timer?
@@ -84,7 +85,7 @@ final class RemoteSession: ObservableObject {
             // Screen Off the TV is on with its panel dark (#131): that stays as it is
             if power != "Active" && power != "Screen Off" {
                 Shell.fire("beam", ["tv", "on"])
-                send("wake")
+                pipe?.write("wake")
             }
         }
         if let k = m["keyboard"] as? Bool { tvKeyboard = k }
@@ -123,7 +124,10 @@ final class RemoteSession: ObservableObject {
         if code != 0 && wanted { error = reason.isEmpty ? "Lost the TV" : reason }
     }
 
-    func send(_ line: String) { pipe?.write(line) }
+    func send(_ line: String) {
+        store?.newAction()
+        pipe?.write(line)
+    }
 
     func key(_ name: String) {
         light(name)
@@ -155,7 +159,7 @@ final class RemoteSession: ObservableObject {
     private func flushPointer() {
         let dx = pendingX.rounded(.towardZero), dy = pendingY.rounded(.towardZero)
         if dx != 0 || dy != 0 {
-            send("move \(Int(dx)) \(Int(dy))")
+            pipe?.write("move \(Int(dx)) \(Int(dy))")
             pendingX -= dx
             pendingY -= dy
         }
@@ -190,6 +194,7 @@ final class RemoteSession: ObservableObject {
         guard !q.isEmpty else { return }
         // A link isn't searched for (yt-dlp would find junk): it plays
         if PastedLink.kind(q) != .notLink { playLink(q); return }
+        store?.newAction()
         ytResults = []
         ytStatus = "Searching YouTube…"
         search?.stop()
@@ -211,6 +216,7 @@ final class RemoteSession: ObservableObject {
     func searchYouTubeOnTV(_ query: String) {
         let q = query.trimmingCharacters(in: .whitespaces)
         guard !q.isEmpty else { return }
+        store?.newAction()
         search?.stop()
         ytResults = []
         ytStatus = "Searching in the TV's YouTube app…"
@@ -235,6 +241,7 @@ final class RemoteSession: ObservableObject {
     /// account"). A newer one stops it; anything newer makes its end ignored, so an older run
     /// can't overwrite a newer status.
     private func startYouTube(_ input: String, status: String) {
+        store?.newAction()
         linkRun += 1
         let run = linkRun
         ytStatus = status
@@ -264,11 +271,13 @@ final class RemoteSession: ObservableObject {
         case .notLink:
             return
         case .youtubeNoVideo:
+            store?.newAction()
             linkRun += 1   // what an older run says now would hide why
             ytStatus = PastedLink.noVideo(link)
         case .youtube where PastedLink.hasYouTubeApp(tvKind):
             startYouTube(link, status: "Starting it on the TV…")
         default:
+            store?.newAction()
             linkRun += 1
             let run = linkRun
             ytStatus = "Casting the link…"

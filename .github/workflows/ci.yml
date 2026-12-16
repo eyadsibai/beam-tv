@@ -26,9 +26,11 @@ env:
   BEAM_NO_DISCOVERY: "1"
 
 jobs:
-  # What this run needs (.github/ci-plan.sh): all of it for a pull request, but only the checks
-  # job when it just changes documentation, and no macOS jobs while it's a draft (its `macos` passes
-  # under another name); Linux's jobs for a push to main; all of it nightly.
+  # What this run needs (.github/ci-plan.sh): Linux's jobs for a pull request, the packages only when
+  # it changes them and the Macs only when it changes something of theirs, and only the checks job
+  # when it just changes documentation; a draft gets the checks, the unit tests and the Go core's
+  # (its `test` and `macos` pass under other names); Linux's jobs, the packages and contract-twice
+  # for a push to main; all of it nightly.
   # GitHub takes a required check that was skipped as passed, so a job is skipped only when the
   # plan says so in so many words: if this job fails, the others run, and `test` fails.
   plan:
@@ -38,6 +40,9 @@ jobs:
       code: ${{ steps.plan.outputs.code }}
       mac: ${{ steps.plan.outputs.mac }}
       draft: ${{ steps.plan.outputs.draft }}
+      full: ${{ steps.plan.outputs.full }}
+      pkg: ${{ steps.plan.outputs.pkg }}
+      twice: ${{ steps.plan.outputs.twice }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -107,6 +112,23 @@ jobs:
           jq -e '.id and .entryPoints' .config/omarchy/plugins/*/manifest.json >/dev/null
           jq -e . .config/omarchy/plugins/*/i18n/*.json >/dev/null
 
+      - name: install.sh --build-only builds the program and touches nothing in HOME
+        run: |
+          home=$(mktemp -d)
+          rm -f .local/bin/beam-core
+          # Go's own files go elsewhere: its caches, and its telemetry (in the config folder,
+          # which must then hold Go's alone). The check is for what install.sh puts in HOME
+          go=$RUNNER_TEMP/go-build-only
+          HOME=$home XDG_CONFIG_HOME=$go/config GOCACHE=$go/cache GOMODCACHE=$go/mod GOPATH=$go/path \
+            ./install.sh --build-only
+          test -x .local/bin/beam-core
+          left=$(find "$home" -mindepth 1; find "$go/config" -mindepth 1 -maxdepth 1 ! -name go 2>/dev/null || true)
+          if [ -n "$left" ]; then
+            echo "::error::install.sh --build-only left this in HOME (or in its config folder):"
+            echo "$left" | head -50
+            exit 1
+          fi
+
       - name: Install script round-trip
         run: |
           home=$(mktemp -d)
@@ -137,18 +159,14 @@ jobs:
         run: uv run -q --script tests/fixtures/atvremote/make.py --check
 
   # The unit tests (tests/, with the contract tests against the Python tools in tests/contract),
-  # in shards by test module: .github/test-shards.py splits them, and the checks job above
-  # fails if a module is in no shard or two. Strict: a port the contract tests need being
-  # taken, or a simulator's library missing, fails instead of skipping.
+  # their modules side by side, each in a process of its own, as many at once as the runner has
+  # CPUs (.github/test-shards.py --parallel; the checks job above fails if a module is in no
+  # shard or two). Strict: a port the contract tests need being taken, or a simulator's library
+  # missing, fails instead of skipping.
   unit:
-    name: unit (linux ${{ matrix.shard }}/4)
     needs: plan
     if: ${{ !cancelled() && needs.plan.outputs.code != 'false' }}
     runs-on: ubuntu-24.04
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v4
 
@@ -178,12 +196,13 @@ jobs:
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           # Sunshine's ports kept free, as in the jobs below: the screen tests run here too
           sudo sysctl -w net.ipv4.ip_local_reserved_ports=47984,47989,47990,48010
-          python3 -B .github/test-shards.py run unit-linux job:${{ strategy.job-index }}/${{ strategy.job-total }} -v
+          python3 -B .github/test-shards.py run unit-linux job:${{ strategy.job-index }}/${{ strategy.job-total }} -v --parallel
 
-  # The contract tests against beam-core, strict, beside the unit shards
+  # The contract tests against beam-core, strict, beside the unit tests: their modules side by
+  # side, as the unit tests'. Not for a draft
   contract-go:
     needs: plan
-    if: ${{ !cancelled() && needs.plan.outputs.code != 'false' }}
+    if: ${{ !cancelled() && needs.plan.outputs.full != 'false' }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -213,35 +232,54 @@ jobs:
           sudo sysctl -w net.ipv4.ip_local_reserved_ports=47984,47989,47990,48010
 
       - name: Contract tests against beam-core
-        run: BEAM_CONTRACT_STRICT=1 BEAM_IMPL=go BEAM_CORE=$PWD/.local/bin/beam-core python3 -B -m unittest discover -s tests/contract -v
+        run: BEAM_CONTRACT_STRICT=1 BEAM_IMPL=go BEAM_CORE=$PWD/.local/bin/beam-core python3 -B .github/test-shards.py run contract-go job:${{ strategy.job-index }}/${{ strategy.job-total }} -v --parallel
 
-  # The check branch protection requires: Linux's checks, every unit shard and the Go contract
+  # The check branch protection requires: Linux's checks, the unit tests and the Go contract
   # tests passed. A failed or cancelled one fails it, and so does a skipped one, unless the
-  # plan skipped it.
+  # plan skipped it. A draft runs no contract suites, so its test goes by another name and
+  # passes, as its macos does (below): marking it ready starts a new run, whose test is the one
+  # that counts, and the required test waits for it.
   test:
-    needs: [plan, checks, unit, contract-go]
+    needs: [plan, checks, unit, contract-go, contract-one-loopback]
+    name: ${{ github.event.pull_request.draft && 'test (the contract suites run once this is ready for review)' || 'test' }}
     if: always()
     runs-on: ubuntu-latest
     steps:
       - name: All of Linux's test jobs passed
         env:
           ALWAYS: ${{ needs.plan.result }} ${{ needs.checks.result }}
-          PLANNED: ${{ needs.plan.outputs.code }}
-          RESULTS: ${{ needs.unit.result }} ${{ needs.contract-go.result }}
+          CODE: ${{ needs.plan.outputs.code }}
+          FULL: ${{ needs.plan.outputs.full }}
+          DRAFT: ${{ needs.plan.outputs.draft }}
+          EVENT_DRAFT: ${{ github.event.pull_request.draft }}
+          UNIT: ${{ needs.unit.result }}
+          CONTRACT: ${{ needs.contract-go.result }}
+          LOOPBACK: ${{ needs.contract-one-loopback.result }}
         run: |
-          echo "plan, checks: $ALWAYS; unit, contract-go: $RESULTS (planned: $PLANNED)"
+          echo "plan, checks: $ALWAYS; unit: $UNIT, contract-one-loopback: $LOOPBACK (planned: $CODE);" \
+            "contract-go: $CONTRACT (planned: $FULL)"
           for r in $ALWAYS; do [ "$r" = success ] || exit 1; done
-          case $PLANNED in true) want=success ;; false) want=skipped ;; *) exit 1 ;; esac
-          for r in $RESULTS; do [ "$r" = "$want" ] || exit 1; done
+          case $DRAFT in
+            true) [ "$EVENT_DRAFT" = true ] || exit 1
+                  echo "the contract suites run when this is ready for review" ;;
+            false) ;;
+            *) exit 1 ;;
+          esac
+          for pair in "$UNIT:$CODE" "$LOOPBACK:$CODE" "$CONTRACT:$FULL"; do
+            case ${pair#*:} in true) want=success ;; false) want=skipped ;; *) exit 1 ;; esac
+            [ "${pair%%:*}" = "$want" ] || exit 1
+          done
 
   # The contract suite twice at once on one machine, as parallel worktrees run it: each
   # simulator and stub has an address of its own, so neither run takes the other's ports
   # (#143). In two shards, each run twice at once, beside the other jobs: a shard's modules
   # still run alongside themselves, but modules in different shards no longer run together.
+  # On main (pushes, nightly, by hand): a pull request's unit tests run these modules side by
+  # side already.
   contract-twice:
     name: contract-twice (${{ matrix.shard }}/2)
     needs: plan
-    if: ${{ !cancelled() && needs.plan.outputs.code != 'false' }}
+    if: ${{ !cancelled() && needs.plan.outputs.twice != 'false' }}
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -264,7 +302,6 @@ jobs:
           go-version-file: core/go.mod
           cache: false
 
-      # test_beam_discover.py puts its devices on a network of its own (unshare)
       # Sunshine's ports lie among those the system gives to connections out: a test's own
       # connection on one of them fails another test of beam screen
       - name: User namespaces, and Sunshine's ports kept free
@@ -288,9 +325,10 @@ jobs:
   # End-to-end journeys through beam (tests/e2e), both with beam-core beside it and without,
   # against the LG simulator, in a network namespace that can't reach anything (so Wake-on-LAN
   # runs too). Never a real TV: that needs BEAM_E2E_REAL=1 and BEAM_E2E_HOST, set by hand.
+  # Not for a draft.
   e2e:
     needs: plan
-    if: ${{ !cancelled() && needs.plan.outputs.code != 'false' }}
+    if: ${{ !cancelled() && needs.plan.outputs.full != 'false' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -393,13 +431,43 @@ jobs:
           done
           ls -l ../dist
 
+  # macOS has one loopback address, so a test with two simulators must skip there. Most pull
+  # requests run no Mac jobs (only those that change something of theirs): this finds such a test
+  # first, the Go beam alone. A job of its own beside go, the longest, so it adds no time
+  contract-one-loopback:
+    needs: plan
+    if: ${{ !cancelled() && needs.plan.outputs.code != 'false' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: core/go.mod
+          cache: false
+      # What go's contract tests need: a network of their own, Sunshine's ports kept free, and a
+      # session bus for the media keys' (go, above, says why)
+      - name: User namespaces, and Sunshine's ports kept free
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          sudo sysctl -w net.ipv4.ip_local_reserved_ports=47984,47989,47990,48010
+      - name: dbus-daemon
+        run: |
+          if ! command -v dbus-daemon >/dev/null; then
+            .github/apt-install.sh --no-install-recommends dbus-daemon
+          fi
+      - name: Contract tests in Go, with one loopback address, as on a Mac
+        working-directory: core
+        run: BEAM_CONTRACT_STRICT=1 BEAM_TEST_OWN_NETWORK=1 BEAM_TEST_ONE_LOOPBACK=1 go test ./internal/contract/...
+
   # Mirrors docs/install.md, "Ubuntu, Debian, Fedora": scripts/distro-check runs that
   # section's own commands, unchanged but for cloning this checkout, as a new user with sudo
   # in a fresh container, then beam --help, beam doctor (which must find nothing wrong but
   # the missing TV) and `beam setup` and beam tv against the LG simulator on 127.0.0.1.
+  # Only when a pull request changes how Beam is packaged or installed (.github/ci-plan.sh), and
+  # on main.
   distros:
     needs: plan
-    if: ${{ !cancelled() && needs.plan.outputs.code != 'false' }}
+    if: ${{ !cancelled() && needs.plan.outputs.pkg != 'false' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
@@ -423,14 +491,21 @@ jobs:
         run: scripts/distro-check
 
   # The Nix flake: builds the package (which runs the unit tests) and checks
-  # every system's outputs evaluate.
+  # every system's outputs evaluate. Only when a pull request changes how Beam is packaged or
+  # installed (.github/ci-plan.sh), and on main.
   nix:
     needs: plan
-    if: ${{ !cancelled() && needs.plan.outputs.code != 'false' }}
+    if: ${{ !cancelled() && needs.plan.outputs.pkg != 'false' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: cachix/install-nix-action@v31
+      # What the build fetched and built is kept in the Actions cache for the next run (no
+      # FlakeHub, nothing sent to Determinate Systems)
+      - uses: DeterminateSystems/magic-nix-cache-action@v15
+        with:
+          use-flakehub: false
+          diagnostic-endpoint: ""
       # The build runs its tests in a network of their own (tests/own-network.sh), where
       # Sunshine's ports are kept from connections out; Ubuntu refuses one until this is set
       - name: User namespaces

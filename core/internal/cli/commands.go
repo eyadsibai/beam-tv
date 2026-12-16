@@ -11,9 +11,11 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
+	"github.com/eyadsibai/beam-tv/core/internal/dlna"
 	"github.com/eyadsibai/beam-tv/core/internal/drivers/lg"
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
@@ -117,6 +119,8 @@ func statusLines(st device.Status, v voice) string {
 	}
 	if st.Answered.Volume {
 		fmt.Fprintln(&b, v.volumeLine(st.Volume))
+	} else if v.volumeAlways && st.Answered.Power {
+		fmt.Fprintln(&b, "volume:  ")
 	}
 	if p := st.Playing; p != nil {
 		fmt.Fprintln(&b, "title:  ", or(p.Title, p.App))
@@ -155,6 +159,9 @@ func or(s, def string) string {
 // tvStatus asks the TV, and prints its lines to out and what went wrong to stderr; ok is
 // false when it didn't answer it all.
 func (c *command) tvStatus(ctx context.Context, out, stderr io.Writer) (device.Status, bool) {
+	if c.voice().quietStatus {
+		stderr = io.Discard
+	}
 	open := func(ctx context.Context) (device.Session, error) { return c.drv.Connect(ctx, device.PairIfNeeded) }
 	if d, ok := c.drv.(device.StatusConnector); ok {
 		open = d.ConnectForStatus
@@ -194,13 +201,14 @@ func (c *command) status(ctx context.Context) int {
 }
 
 // on is beam on: a driver that can wake its TV does; one that can't checks that it
-// answers (a Chromecast is on while its TV is), and says so when it doesn't.
+// answers (a Chromecast is on while its TV is), and says so when it doesn't. A kind with no
+// words for that can't turn its TV on, and says so.
 func (c *command) on(ctx context.Context) int {
 	w, ok := c.drv.(device.Waker)
 	if !ok {
 		v := c.voice()
 		if v.notOn == "" {
-			return c.declined()
+			return c.cantDo("turn on")
 		}
 		s, code := c.connect(ctx, c.stderr)
 		if code != 0 {
@@ -265,6 +273,14 @@ func (c *command) vol(ctx context.Context, args []string) int {
 	v := c.voice()
 	if v.badVolume != "" && len(args) > 1 {
 		fmt.Fprintln(c.stderr, "beam: usage: beam vol [N|up|down]") // the tool printed its whole help
+		return 2
+	}
+	if v.toolVol && !(len(args) == 0 || len(args) == 1 && py.IsDigits(args[0])) {
+		if err := dlna.CheckPort(); err != nil {
+			v.say(c.stderr, err)
+			return 1
+		}
+		io.WriteString(c.stdout, dlna.Usage())
 		return 2
 	}
 	if len(args) > 0 && v.argsFirst && args[0] != "up" && args[0] != "+" && args[0] != "down" && args[0] != "-" {
@@ -387,7 +403,8 @@ func (c *command) mute(ctx context.Context, on bool) int {
 // pipe is beam pipe, the bar's live connection: commands on stdin, one a line, and what
 // changes on the TV on stdout, as JSON lines: the driver's own (Piper), or beam's. A TV that doesn't answer at once is said
 // to be off first ({"power": "off"}), before connecting gives up on it. It exits 0 when
-// stdin ends and 1 when the TV goes away, and ends by the signal on Ctrl-C.
+// stdin ends and 1 when the TV goes away, and ends by the signal on Ctrl-C, a SIGTERM (as the bar
+// and the Mac app stop it) or a SIGHUP, with its line in the log.
 func (c *command) pipe(ctx context.Context) int {
 	if k, ok := c.drv.(device.Knocker); ok && k.Off(ctx) {
 		fmt.Fprintln(c.stdout, `{"power": "off"}`)
@@ -397,7 +414,7 @@ func (c *command) pipe(ctx context.Context) int {
 		return code
 	}
 	defer s.Close()
-	ctx, catching := untilSignal(ctx, os.Interrupt)
+	ctx, catching := untilSignal(ctx, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer catching.stop()
 	var err error
 	if p, ok := s.(device.Piper); ok {
@@ -468,6 +485,7 @@ func untilSignal(ctx context.Context, sigs ...os.Signal) (context.Context, *catc
 func untilSignalThen(ctx context.Context, first func(reset func()), sigs ...os.Signal) (context.Context, *catching) {
 	ctx, cancel := context.WithCancelCause(ctx)
 	c := &catching{ch: make(chan os.Signal, 1), cancel: cancel, ended: make(chan struct{}), read: make(chan struct{})}
+	catchers.Add(1)
 	notify(c.ch, sigs...)
 	go func() {
 		defer close(c.read)
@@ -487,6 +505,10 @@ func untilSignalThen(ctx context.Context, first func(reset func()), sigs ...os.S
 	return ctx, c
 }
 
+// catchers counts the untilSignals in force: while there's one, the command catches its signals
+// itself (signalled leaves them to it).
+var catchers atomic.Int32
+
 // catching is untilSignal's hold on its signals.
 type catching struct {
 	ch          chan os.Signal
@@ -500,6 +522,7 @@ func (c *catching) last() {
 	c.once.Do(func() {
 		signal.Stop(c.ch) // nothing is sent to ch once this returns
 		close(c.ended)
+		catchers.Add(-1)
 	})
 	<-c.read
 }

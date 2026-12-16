@@ -18,9 +18,11 @@ import (
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
 	"github.com/eyadsibai/beam-tv/core/internal/dlna"
+	"github.com/eyadsibai/beam-tv/core/internal/drivers/samsung"
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/discover"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/pair"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/term"
 )
 
@@ -159,7 +161,7 @@ func (b *beam) setUp(ctx context.Context, want string) error {
 	}
 	var names []string
 	if len(tvs) > 0 {
-		if names, err = b.setUpTVs(ctx, tvs, setUpAs); err != nil {
+		if names, err = b.setUpTVs(ctx, tvs, s); err != nil {
 			return err
 		}
 	} else if len(found) == 0 {
@@ -222,8 +224,16 @@ func (b *beam) setUp(ctx context.Context, want string) error {
 }
 
 // setUpTVs lists the TVs found, asks which to set up, and does: their names, the first of them
-// the current TV now.
-func (b *beam) setUpTVs(ctx context.Context, tvs []discover.Device, setUpAs func(discover.Device) string) ([]string, error) {
+// the current TV now. s are the settings they're known by.
+func (b *beam) setUpTVs(ctx context.Context, tvs []discover.Device, s *config.Dict) ([]string, error) {
+	as := make([]string, len(tvs))
+	others := make([][]string, len(tvs))
+	for i, d := range tvs {
+		as[i], others[i] = savedAs(ctx, s, d)
+	}
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
 	fmt.Fprintln(b.stdout)
 	for i, d := range tvs {
 		what := cmp.Or(kindWords[d.Kind], "casting only")
@@ -231,13 +241,16 @@ func (b *beam) setUpTVs(ctx context.Context, tvs []discover.Device, setUpAs func
 			what += ", Google Cast"
 		}
 		row := fmt.Sprintf("  %d) %s — %s  (%s)", i+1, d.Name, d.IP, what)
-		if n := setUpAs(d); n != "" {
-			row += "  [set up as " + n + "]"
+		if as[i] != "" {
+			row += "  [set up as " + as[i] + "]"
 		}
 		fmt.Fprintln(b.stdout, row)
 	}
 	fmt.Fprintln(b.stdout)
-	picked := tvs
+	var picked []int // all of them, but for one picked
+	for i := range tvs {
+		picked = append(picked, i)
+	}
 	if len(tvs) > 1 {
 		if !onTerminal(os.Stdin) {
 			return nil, b.quit("found %d TVs; pick one: beam setup <ip>", len(tvs))
@@ -251,12 +264,17 @@ func (b *beam) setUpTVs(ctx context.Context, tvs []discover.Device, setUpAs func
 			if i < 0 {
 				return nil, b.quit("no TV %s", discover.Clean(answer))
 			}
-			picked = tvs[i : i+1]
+			picked = []int{i}
 		}
 	}
 	var names []string
-	for _, d := range picked {
-		name, err := b.setUpTV(ctx, d, setUpAs(d), names)
+	for _, i := range picked {
+		if as[i] == "" {
+			for _, n := range others[i] {
+				fmt.Fprintf(b.stderr, "%s was at this address, but this looks like another TV\n", n)
+			}
+		}
+		name, err := b.setUpTV(ctx, tvs[i], as[i], names)
 		if err != nil {
 			return nil, err
 		}
@@ -504,7 +522,7 @@ func freshName(text, def string, taken []string) string {
 
 // pairNew pairs a TV that's just been saved, when it isn't yet.
 func (b *beam) pairNew(ctx context.Context, d discover.Device, name string) error {
-	pair := func() error {
+	pairTV := func() error {
 		if b.pairAt(ctx, name, d.IP) {
 			return nil
 		}
@@ -520,13 +538,32 @@ func (b *beam) pairNew(ctx context.Context, d discover.Device, name string) erro
 			return b.quit("couldn't connect to %s; run beam setup again", d.Name)
 		}
 	case "samsung":
-		token, err := os.Stat(config.SecretFile(name + ".samsung-token"))
-		if !b.answers(ctx, name, io.Discard) || err != nil || token.Size() == 0 {
-			if ctx.Err() != nil {
-				return ctx.Err()
-			}
-			fmt.Fprintln(b.stderr, "accept the prompt on the TV to let this machine control it...")
-			return pair()
+		if host := os.Getenv("SAMSUNGTV_HOST"); host != "" && host != d.IP {
+			return b.quit("SAMSUNGTV_HOST points at a different TV; unset it, then run beam setup again")
+		}
+		c := b.openTV(name)
+		if c == nil {
+			return b.quit("couldn't open %s; run beam setup again", d.Name)
+		}
+		// A TV that has forgotten its token can ask for approval during the check.
+		const prompt = "accept the prompt on the TV to let this machine control it..."
+		token, _ := pair.Load(pair.Path("samsung", name, "token"))
+		if token != "" {
+			fmt.Fprintln(b.stderr, "checking pairing: if the TV asks,", prompt)
+		}
+		s, err := c.drv.Connect(ctx, device.PairNever)
+		switch {
+		case err == nil:
+			s.Close()
+		case ctx.Err() != nil:
+			return ctx.Err()
+		case errors.Is(err, samsung.ErrPairPromptTimeout):
+			return b.quit("pairing prompt on %s timed out; run beam setup again and accept it on the TV", d.Name)
+		case errors.Is(err, device.ErrNotPaired):
+			fmt.Fprintln(b.stderr, prompt)
+			return pairTV()
+		default:
+			return b.quit("couldn't check pairing with %s (%s). Is it on? Turn it on, then run beam setup again", d.Name, err)
 		}
 	case "androidtv":
 		if !b.paired(ctx, name) {
@@ -534,7 +571,7 @@ func (b *beam) pairNew(ctx context.Context, d discover.Device, name string) erro
 				return ctx.Err()
 			}
 			fmt.Fprintln(b.stderr, "pairing: the TV shows a code; type it here")
-			return pair()
+			return pairTV()
 		}
 	case "chromecast":
 		fmt.Fprintf(b.stderr, "%s is a Google Cast device: beam cast, vol and mute work\n", d.Name)
@@ -559,10 +596,7 @@ func (b *beam) openTV(name string) *command {
 	_, all := config.TVs(s)
 	cfg := device.Config{Kind: "lg"}
 	if tv := all[name]; tv != nil {
-		cfg = device.Config{Name: name, Kind: tv.Value("kind"), Host: tv.Value("host"), Fields: map[string]string{}}
-		for _, k := range tv.Keys() {
-			cfg.Fields[k] = tv.Value(k)
-		}
+		cfg = tvConfig(name, tv)
 	}
 	drv, err := device.Open(cfg)
 	if err != nil {
@@ -619,6 +653,8 @@ func (b *beam) pairAt(ctx context.Context, name, address string) bool {
 		switch p := c.drv.(type) { // not c.pair, which ends quietly at a signal: as if it had paired
 		case device.CodePairer:
 			line, err = p.PairWithCode(ctx, address, os.Stdin, b.stderr)
+		case *samsung.Driver:
+			line, err = p.PairForSetup(ctx, address, b.stderr)
 		case device.AddressPairer:
 			line, err = p.PairAt(ctx, address, b.stderr)
 		default:

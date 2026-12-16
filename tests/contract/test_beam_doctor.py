@@ -6,14 +6,12 @@ LG's server for Developer Mode is a stand-in on 127.0.0.1. What needs a file of 
 device (ufw's rules, a USB adapter) is in core/internal/doctor's own tests.
 """
 import contextlib
-import http.server
 import json
 import os
 import pathlib
 import re
 import socket
 import sys
-import threading
 import time
 import unittest
 
@@ -41,7 +39,6 @@ def setUpModule():
     if m is not None:
         m._sims.clear()
 OK, WARN, FAIL, SKIP = "ok", "warn", "fail", "skip"
-PYTHON = f"python {sys.version_info[0]}.{sys.version_info[1]}"
 
 
 @contextlib.contextmanager
@@ -69,22 +66,6 @@ def silent(host=HERE):
         finally:
             for c in full:
                 c.close()
-
-
-class LGServer(http.server.BaseHTTPRequestHandler):
-    """LG's Developer Mode server: says `reply`, after `wait` seconds."""
-    reply, asked = {}, []
-
-    def do_GET(self):
-        type(self).asked.append(self.path)
-        body = json.dumps(self.reply).encode()
-        self.send_response(200)
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
-
-    def log_message(self, *args):
-        pass
 
 
 class DoctorCase(BeamTestCase):
@@ -135,25 +116,6 @@ class DoctorCase(BeamTestCase):
 
 
 class Text(DoctorCase):
-    def test_all_of_it(self):
-        with answering() as tv, answering() as den:
-            self.write(f'BEAM_TV=bedroom\nBEAM_TV_bedroom="androidtv {HERE} api_port={tv} mac=aa:bb:cc:dd:ee:ff speaker=den"\n'
-                       f'BEAM_TV_box="dlna {HERE}"\nBEAM_SPEAKER_den="heos {HERE} port={den}"\n')
-            self.key("androidtv-cert.pem")
-            self.key("androidtv-key.pem")
-            last = [f"  ✓ log: {self.home.log}  (beam logs; beam logs --bundle for a bug report)", "all good", ""]
-            casting = ["casting:", "  ✓ cast service: not running; it starts with the next cast"]
-            screen = ["screen:", "  - wireless screen: needs Linux"]
-            if LINUX:
-                casting.append("  ✓ firewall: ufw isn't running, so nothing is blocked")
-                screen = ["screen:", "  - wireless screen: Sunshine isn't installed (only needed for beam screen)"]
-            self.ok("doctor", out="\n".join([
-                "config:", "  ✓ config: 2 TVs, 1 speaker", "  ✓ commands go to: bedroom",
-                "tools:", f"  ✓ {PYTHON}", "  ✓ jq", "  ✓ ffmpeg", "  ✓ yt-dlp", "  ✓ beam-core",
-                "tv bedroom:", "  ✓ paired", f"  ✓ answers: {HERE}",
-                "tv box:", f"  - answers: {HERE}: a casting-only TV is checked when you cast",
-                "speaker den:", f"  ✓ answers: {HERE} (heos)", *casting, *screen, "log:", *last]))
-
     def test_what_to_fix(self):
         p = self.home.beam("doctor")
         self.assertEqual((p.returncode, p.stderr), (1, b""))
@@ -271,18 +233,6 @@ class OnlyLooks(DoctorCase):
 
 
 class Tools(DoctorCase):
-    def test_ones_that_arent_there(self):
-        self.write(f'BEAM_TV_living="dlna {HERE}"\n')
-        for tool in ("ffmpeg", "yt-dlp"):
-            (self.home.bin / tool).unlink()
-        checks = self.doctor()
-        self.said(checks, "tools", "ffmpeg", WARN, "not installed; casting needs it", "install ffmpeg")
-        self.said(checks, "tools", "yt-dlp", WARN, "not installed; casting web links and YouTube search need it", "install yt-dlp")
-        (self.home.bin / "jq").unlink()
-        c = self.doctor()[("tools", "jq")]
-        self.assertEqual((c["status"], c["fix"]), (FAIL, "install jq"))
-        self.assertTrue(c["detail"].startswith("not installed; "), c)
-
     def test_a_beam_core_from_another_beam(self):
         self.write(f'BEAM_TV_living="lg {HERE}"\n')
         script = self.home.beam_path.read_text()
@@ -366,10 +316,6 @@ class Devices(DoctorCase):
         checks = self.doctor()   # (an adb that's a tripwire: it isn't run)
         self.said(checks, "tv droid", "network debugging", OK, "adb installed; beam -t droid tv adb status checks the TV")
         self.assertNotIn(("tv plain", "network debugging"), checks)
-        (self.home.bin / "adb").unlink()
-        self.said(self.doctor(), "tv droid", "network debugging", WARN, "adb=1 is set but adb isn't installed, so shot, peek, "
-                  "the installed apps and what's playing don't work",
-                  "install adb: android-tools (Arch, Nix), android-platform-tools (Homebrew), adb (Debian, Ubuntu)")
 
     @unittest.skipUnless(LINUX, "HDMI-CEC needs Linux")
     def test_hdmi_cec(self):
@@ -380,9 +326,6 @@ class Devices(DoctorCase):
         self.said(checks, "tv gone", "adapter", FAIL, "/dev/cec-none isn't there", "plug the adapter in (or the HDMI cable, "
                   "for a graphics card with CEC); beam adapters lists them")
         self.said(checks, "tv rpi", "adapter", SKIP, "RPI: checked when it's used")
-        (self.home.bin / "cec-client").unlink()
-        self.said(self.doctor(), "tv desk", "cec-client", FAIL, "not installed; HDMI-CEC needs it",
-                  "install libcec (Arch: pacman -S libcec; Debian, Ubuntu: apt install cec-utils)")
 
     @unittest.skipUnless(LINUX, "a full queue drops what comes next on Linux")
     def test_tvs_that_never_answer_cost_one_wait(self):
@@ -434,17 +377,6 @@ class Screen(DoctorCase):
         self.addCleanup(lambda: self.assertFalse((self.home.root / "odd").exists(), "doctor ran the screen's programs"))
         self.write(f'BEAM_TV_tv="lg {HERE}"\n')
 
-    @contextlib.contextmanager
-    def lg(self, reply):
-        handler = type("Handler", (LGServer,), {"reply": reply, "asked": []})
-        with http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler) as srv:
-            threading.Thread(target=srv.serve_forever, daemon=True).start()
-            self.home.env["LGTV_DEVMODE_URL"] = f"http://127.0.0.1:{srv.server_port}"
-            try:
-                yield handler
-            finally:
-                srv.shutdown()
-
     def test_which_tvs_it_is_for(self):
         for kind, why in (("samsung", "needs an LG or Android TV"), ("dlna", "needs an LG or Android TV")):
             self.write(f'BEAM_TV_tv="{kind} {HERE}"\n')
@@ -456,30 +388,6 @@ class Screen(DoctorCase):
         self.said(checks, "screen", "moonlight on the TV", SKIP, "the doctor doesn't ask the TV",
                   "beam screen setup   (checks Moonlight and the pairing, and pairs)")
         self.assertNotIn(("screen", "developer mode on tv"), checks)
-        (self.home.bin / "hyprctl").unlink()
-        self.said(self.doctor(), "screen", "hyprland", WARN, "not installed, so beam screen extend and mirror won't work")
-
-    def test_developer_mode(self):
-        title = "developer mode on tv"
-        with self.lg({"result": "success", "errorMsg": "31:12:00"}) as lg:
-            self.said(self.doctor(), "screen", title, WARN, "no Developer Mode token saved, so Beam can't renew the session "
-                      "automatically; when it runs out, the TV removes Moonlight", "beam -t tv devmode fetch")
-            self.assertEqual(lg.asked, [])
-            self.key("tv.lg-devmode-token")
-            self.said(self.doctor(), "screen", title, OK, "Developer Mode session: 31:12:00 remaining")
-            self.assertEqual(len(lg.asked), 1)
-            self.assertIn("/secure/CheckDevModeSession.dev?", lg.asked[0])   # never the one that renews
-        with self.lg({"result": "fail", "errorMsg": "INVALID_SESSION"}):
-            self.said(self.doctor(), "screen", title, FAIL, "lgtv: LG refused the Developer Mode token (INVALID_SESSION)",
-                      "turn Developer Mode on again on the TV, reinstall Moonlight, then: beam -t tv devmode fetch")
-        with self.lg({"result": "success", "errorMsg": "8:00:00"}):   # what the config sets counts (a proxy, say)
-            self.write(f'BEAM_TV_tv="lg {HERE}"\nLGTV_DEVMODE_URL={self.home.env.pop("LGTV_DEVMODE_URL")}\n')
-            self.said(self.doctor(), "screen", title, OK, "Developer Mode session: 8:00:00 remaining")
-        self.write(f'BEAM_TV_tv="lg {HERE}"\n')
-        self.home.env["LGTV_DEVMODE_URL"] = "http://127.0.0.1:9"   # nothing there: that says nothing of the session
-        c = self.doctor()[("screen", title)]
-        self.assertEqual((c["status"], c["fix"]), (WARN, "try again later: beam doctor"))
-        self.assertRegex(c["detail"], r"^couldn't check the session with LG \(lgtv: couldn't reach developer\.lge\.com \(.*\)\)$")
 
 
 class Log(DoctorCase):

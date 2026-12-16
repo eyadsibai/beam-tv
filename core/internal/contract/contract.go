@@ -24,7 +24,8 @@
 // skips it, or fails it under BEAM_CONTRACT_STRICT=1 (CI).
 //
 // Nothing a test runs can reach you or your TVs: see namespace.go and seal.go. Nothing
-// it starts outlives the run, however that ends: see watchdog.go.
+// it starts outlives the run, however that ends: see watchdog.go. The one suite that turns
+// Beam's searches of the network on (discover) runs them in a lab of its own: see lab.go.
 package contract
 
 import (
@@ -67,6 +68,12 @@ func Main(m *testing.M, programs Programs) {
 	}
 	if name == leaderName {
 		os.Exit(lead(os.Args[1:]))
+	}
+	if name == answersName {
+		os.Exit(onATerminal(os.Args[1:]))
+	}
+	if name == labName {
+		os.Exit(lab(os.Args[1:]))
 	}
 	if name == watchdogName {
 		watch(os.Args[1], os.Stdin)
