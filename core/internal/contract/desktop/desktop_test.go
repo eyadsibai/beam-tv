@@ -10,7 +10,9 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -427,10 +429,23 @@ func TestStateRoundTrip(t *testing.T) {
 	}
 }
 
-// inGroup is the processes in the process group pgid, from /proc: no program (pgrep) is needed,
-// which the Nix build's sandbox hasn't.
+// inGroup is the processes in the process group pgid: on Linux from /proc, as the Nix build's
+// sandbox has no pgrep; on macOS, which has no /proc, from pgrep. Never none without a word.
 func inGroup(t *testing.T, pgid int) []int {
 	t.Helper()
+	if runtime.GOOS != "linux" {
+		out, err := exec.Command("pgrep", "-g", strconv.Itoa(pgid)).Output()
+		if err != nil {
+			t.Fatalf("pgrep -g %d: %v", pgid, err)
+		}
+		var pids []int
+		for _, field := range strings.Fields(string(out)) {
+			if pid, err := strconv.Atoi(field); err == nil {
+				pids = append(pids, pid)
+			}
+		}
+		return pids
+	}
 	stats, err := filepath.Glob("/proc/[0-9]*/stat")
 	if err != nil {
 		t.Fatal(err)
