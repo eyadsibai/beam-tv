@@ -75,8 +75,14 @@ func TestWords_ATVThatIsntSetUp(t *testing.T) {
 func TestWords_NoSunshine(t *testing.T) {
 	h := words(t)
 	os.Remove(h.Path("bin", "sunshine"))
-	h.Screen("on").Want(1, "", "tv-screen: sunshine isn't installed\n")
-	h.Beam("screen", "mirror").Want(1, "", "tv-screen: sunshine isn't installed\n")
+	// After the words, how to install it: a command that depends on the computer the tests run on.
+	said := regexp.MustCompile(`\Atv-screen: sunshine isn't installed\. \S[^\n]*\n\z`)
+	for _, r := range []*contract.Result{h.Screen("on"), h.Beam("screen", "mirror")} {
+		if r.Code != 1 || r.Out != "" || !said.MatchString(r.Err) {
+			t.Errorf("without sunshine: exit %d, out %q, err %q; want exit 1, no out, and an err that matches %s",
+				r.Code, r.Out, r.Err, said)
+		}
+	}
 }
 
 func TestWords_TheReasonGoesToBeamsLog(t *testing.T) {
