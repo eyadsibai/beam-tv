@@ -350,17 +350,23 @@ func TestANameOnlyTheProxyKnows(t *testing.T) {
 
 // The CONNECT itself: with the proxy's user and password when it has them; a proxy's no is one the
 // user is told how to get past (the host around the proxy: CAST_PROXY_DNS doesn't give the proxy
-// a name this computer's DNS answers), and a proxy that says more than yes isn't used.
+// a name this computer's DNS answers), or, for a 407, that it wants a user name and password
+// (or other ones); and a proxy that says more than yes isn't used.
 func TestATunnel(t *testing.T) {
 	to := netip.MustParseAddrPort("93.184.216.34:80")
+	const password = "HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Basic realm=\"p\"\r\nContent-Length: 0\r\n\r\n"
 	for _, c := range []struct {
 		name, answer string
 		ok           bool
 		refused      int
+		anonymous    bool   // the proxy's setting has no user name or password
+		says         string // what the user is told, for a no
 	}{
-		{"yes", "HTTP/1.1 200 Connection established\r\n\r\n", true, 0},
-		{"no", "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n", false, 403},
-		{"more", "HTTP/1.1 200 OK\r\n\r\nHTTP/1.1 200 OK\r\n\r\n", false, 0},
+		{"yes", "HTTP/1.1 200 Connection established\r\n\r\n", true, 0, false, ""},
+		{"no", "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n", false, 403, false, "add it to NO_PROXY"},
+		{"a password wanted", password, false, 407, true, "the proxy wants a user name and password (it answered 407): put them in its setting, as http://user:password@"},
+		{"another password wanted", password, false, 407, false, "the proxy didn't take the user name and password in its setting (it answered 407)"},
+		{"more", "HTTP/1.1 200 OK\r\n\r\nHTTP/1.1 200 OK\r\n\r\n", false, 0, false, ""},
 	} {
 		l, err := net.Listen("tcp", "127.0.0.1:0")
 		if err != nil {
@@ -382,20 +388,28 @@ func TestATunnel(t *testing.T) {
 			io.Copy(io.Discard, c2)
 		}()
 		proxy := &url.URL{Scheme: "http", User: url.UserPassword("me", "secret"), Host: l.Addr().String()}
+		if c.anonymous {
+			proxy.User = nil
+		}
 		conn, err := tunnel(t.Context(), (&net.Dialer{}).DialContext, nil, proxy, to)
 		var refused *tunnelRefused
 		switch {
 		case c.ok && err != nil, !c.ok && err == nil:
 			t.Errorf("%s: %v", c.name, err)
-		case c.refused != 0 && (!errors.As(err, &refused) || refused.status != c.refused ||
-			!strings.Contains(refused.why("x.example").Message, "NO_PROXY") || strings.Contains(refused.why("x.example").Message, "CAST_PROXY_DNS")):
+		case c.refused != 0 && (!errors.As(err, &refused) || refused.status != c.refused):
 			t.Errorf("%s: %v", c.name, err)
+		case c.refused != 0:
+			if why := refused.why("x.example").Message; !strings.Contains(why, c.says) || strings.Contains(why, "CAST_PROXY_DNS") ||
+				strings.Contains(why, "NO_PROXY") == (c.refused == 407) || strings.Contains(why, "secret") {
+				t.Errorf("%s: told %q", c.name, why)
+			}
 		}
 		if conn != nil {
 			conn.Close()
 		}
 		r := <-got
-		if r.Method != http.MethodConnect || r.Host != "93.184.216.34:80" || r.Header.Get("Proxy-Authorization") != "Basic bWU6c2VjcmV0" {
+		if r.Method != http.MethodConnect || r.Host != "93.184.216.34:80" ||
+			r.Header.Get("Proxy-Authorization") != map[bool]string{false: "Basic bWU6c2VjcmV0", true: ""}[c.anonymous] {
 			t.Errorf("%s: the proxy was asked %s %s, %q", c.name, r.Method, r.Host, r.Header)
 		}
 		l.Close()

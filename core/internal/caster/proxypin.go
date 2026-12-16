@@ -95,7 +95,7 @@ func tunnel(ctx context.Context, dial func(context.Context, string, string) (net
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		c.Close()
-		return nil, &tunnelRefused{to: to, status: resp.StatusCode}
+		return nil, &tunnelRefused{to: to, status: resp.StatusCode, proxy: proxy.Host, sentPassword: proxy.User != nil}
 	}
 	c.SetDeadline(time.Time{})
 	if r.Buffered() > 0 { // nothing comes before the request: a proxy that sent more isn't one to trust
@@ -107,8 +107,10 @@ func tunnel(ctx context.Context, dial func(context.Context, string, string) (net
 
 // tunnelRefused is a proxy's no to a CONNECT.
 type tunnelRefused struct {
-	to     netip.AddrPort
-	status int
+	to           netip.AddrPort
+	status       int
+	proxy        string // its host and port, for the setting the user is told to write
+	sentPassword bool   // the proxy's setting had a user name, so a 407 refused that one
 }
 
 func (e *tunnelRefused) Error() string {
@@ -118,7 +120,17 @@ func (e *tunnelRefused) Error() string {
 // why is what the user is told: some proxies connect to names only, or to port 443 only. For a
 // name this computer's DNS answers, the proxy gets the address whatever the settings say, so the
 // way past such a proxy is around it, where the relay checks each connection itself.
+//
+// A 407 is the proxy wanting a user name and password, or other ones: NO_PROXY isn't the way there.
 func (e *tunnelRefused) why(host string) *Error {
+	if e.status == http.StatusProxyAuthRequired {
+		if e.sentPassword {
+			return &Error{"the proxy didn't take the user name and password in its setting (it answered 407). " +
+				"Check them in https_proxy or http_proxy, then run: cast quit", "the proxy didn't take its password"}
+		}
+		return &Error{"the proxy wants a user name and password (it answered 407): put them in its setting, as http://user:password@" +
+			e.proxy + " in https_proxy or http_proxy, then run: cast quit", "the proxy wants a password"}
+	}
 	return &Error{"the proxy wouldn't connect to " + e.to.String() + " for " + host + " (it answered " + strconv.Itoa(e.status) + "). " +
 		"Beam gives the proxy the address it checked, not the name, which the proxy would look up again and might find at home. " +
 		"If " + host + " can be reached without the proxy, add it to NO_PROXY, then run: cast quit",
