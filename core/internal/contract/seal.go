@@ -691,6 +691,11 @@ func numeric(text string) (netip.Addr, bool) {
 // localNames are the endings of names that a local network's own name service answers for.
 var localNames = []string{".local", ".lan", ".home", ".internal", ".localdomain", ".home.arpa", ".box"}
 
+// lgHomeScreen is an LG TV's Home screen, an app, which Beam notes as what a TV showed
+// (~/.local/state/beam/lg-previous.json): its name ends as a local one's does, but nothing
+// looks it up.
+const lgHomeScreen = "com.webos.app.home"
+
 func words(text string) []string {
 	return strings.FieldsFunc(text, func(r rune) bool {
 		return unicode.IsSpace(r) || unicode.IsControl(r) || strings.ContainsRune("\"'=/@,;()<>[]", r)
@@ -706,7 +711,7 @@ func onlyLoopback(text string) error {
 		for _, part := range strings.Split(word, ":") {
 			name := strings.ToLower(strings.TrimSuffix(part, "."))
 			for _, ending := range localNames {
-				if strings.HasSuffix(name, ending) && name != ending {
+				if strings.HasSuffix(name, ending) && name != ending && name != lgHomeScreen {
 					return fmt.Errorf("%s would be looked up on the local network", part)
 				}
 			}

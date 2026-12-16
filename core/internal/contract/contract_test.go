@@ -559,6 +559,10 @@ func TestOnlyLoopback(t *testing.T) {
 		"lg 10.0.0.1": false, "heos:192.0.2.1:1255": false, "http://u@192.0.2.1/x": false, "a=0.0.0.0": false,
 		"::ffff:192.0.2.1": false, "fe80::1%eth0": false, "tv.local": false, "http://TV.LOCAL.:80/": false, "lg:tv.local": false,
 		"lg:fe80::1": false, "tv.lan:3000": false, "tv.home.arpa": false, "config.local/x": false, "02:00:00:00:00:01": true,
+		// An LG TV's Home screen, as Beam notes what a TV showed: an app, never a host. Only it
+		`{"living": {"com.limelight.webos": {"prev": "com.webos.app.home", "at": 1}}}`: true, "com.webos.app.home": true,
+		"COM.WEBOS.APP.HOME": true, "tv.home": false, "app.home": false, "webos.app.home": false, "x.com.webos.app.home": false,
+		"com.webos.app.home.local": false, "lg:com.webos.app.home": true,
 	} {
 		if err := onlyLoopback(text); (err == nil) != ok {
 			t.Errorf("%q: %v", text, err)
