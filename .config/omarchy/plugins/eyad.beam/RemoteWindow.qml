@@ -1222,7 +1222,7 @@ FloatingWindow {
                 bordered: true
                 foreground: win.foreground
                 fontFamily: win.fontFamily
-                onClicked: win.run(["beam", "tv", "app", modelData.id])
+                onClicked: win.svc.openApp(modelData.id, modelData.label)
               }
             }
           }
