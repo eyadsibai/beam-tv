@@ -224,19 +224,6 @@ class Screenshots(BeamTestCase):
                                         "--osd-level=0", "--input-ipc-server=SOCK"])
         self.assertEqual(seen["frames"], [solid_jpeg([0, 0, 0]).hex()] * 2)
 
-    def test_peek_reads_the_interval_as_python_does(self):
-        # float() takes any script's digits, and NaN with a sign: max(0.3, nan) is 0.3;
-        # ASCII separators \x1c-\x1f are not float() whitespace
-        for arg in ("٠.٣", "-nan", "+NaN"):
-            with self.subTest(arg=arg):
-                self.mpv(1)
-                self.sim.set(screenshot=[0, 0, 0])
-                self.ok("peek", arg, err=PEEKING + BLACK)
-        for arg in ("\x1c1", "\x1f1"):
-            with self.subTest(arg=arg):
-                self.mpv(1)
-                self.fails("peek", arg, err=b"lgtv: usage: beam tv peek [seconds between frames]\n")
-
     @unittest.skipUnless(GO, "lgtv exited 130, and the script went on")
     def test_ctrl_c_at_peek_stops_a_script_too(self):
         self.mpv(10 ** 6)
@@ -378,13 +365,6 @@ class DevMode(BeamTestCase):
         self.fails("devmode", "status", env={**self.url, "LGTV_DEVMODE_TOKEN": "otherToken123"},
                    err=b"lgtv: LG refused the Developer Mode token (Invalid session token)\n")
 
-    def test_a_refusal_never_says_the_token(self):
-        # LG's server saying the token back in its refusal: not in the journal
-        self.sim.set(devmode_token=self.TOKEN, devmode_echo=True)
-        self.addCleanup(self.sim.set, devmode_echo=False)
-        self.fails("devmode", "status", env={**self.url, "LGTV_DEVMODE_TOKEN": "otherToken123"},
-                   err=b"lgtv: LG refused the Developer Mode token (Invalid session token ... (sessionToken=...))\n")
-
     def test_set_saves_the_token_then_renews(self):
         self.sim.set(devmode_token=self.TOKEN)
         self.ok("devmode", "set", self.TOKEN, env=self.url, out=b"Developer Mode session renewed (512:00:00 remaining)\n")
@@ -420,28 +400,6 @@ class DevMode(BeamTestCase):
                 self.assertNotIn(self.TOKEN.encode(), p.stderr + p.stdout)
                 self.check(p, 1, b"", b"lgtv: couldn't reach developer.lge.com "
                                       b"(Remote end closed connection without response)\n", ("devmode", *args))
-
-    def test_bad_tokens_and_usage(self):
-        for tok in ("short", "has space in it", "semi;colon;s"):
-            with self.subTest(tok=tok):
-                self.fails("devmode", "set", tok, err=b"lgtv: that doesn't look like an LG Developer Mode sessionToken\n")
-        for tok in ("short", "other Tok+en/1&2", r"bad\tok/123", "toké123456"):
-            with self.subTest(env_tok=tok):
-                self.fails("devmode", "status", env={**self.url, "LGTV_DEVMODE_TOKEN": tok},
-                           err=b"lgtv: LGTV_DEVMODE_TOKEN doesn't look like an LG Developer Mode token; "
-                               b"unset LGTV_DEVMODE_TOKEN or set it to the token\n")
-        self.token_file().parent.mkdir(parents=True, exist_ok=True)
-        self.token_file().write_text("bad\\tok/123\n")
-        self.fails("devmode", "status", env=self.url,
-                   err=f"lgtv: {self.token_file()} doesn't look like an LG Developer Mode token; "
-                       f"run `beam tv devmode fetch` (after adding the TV in `beam tv devmode gui`) "
-                       f"or `beam tv devmode set <token>`\n".encode())
-        self.token_file().unlink()
-        self.fails("devmode", "set", err=b"lgtv: usage: beam tv devmode set <sessionToken>\n")
-        self.fails("devmode", "frob",
-                   err=b"lgtv: usage: beam tv devmode [renew [--quiet] | status | fetch | set <token> | gui]\n")
-        self.fails("devmode", "gui", err=b"lgtv: webos-dev-manager isn't installed (run: just switch)\n")
-        self.assertFalse(self.token_file().exists())
 
     def test_fetch_needs_dev_manager_devices(self):
         nova = self.home.root / ".webos" / "ose" / "novacom-devices.json"

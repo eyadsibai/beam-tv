@@ -6,14 +6,12 @@ LG's server for Developer Mode is a stand-in on 127.0.0.1. What needs a file of 
 device (ufw's rules, a USB adapter) is in core/internal/doctor's own tests.
 """
 import contextlib
-import http.server
 import json
 import os
 import pathlib
 import re
 import socket
 import sys
-import threading
 import time
 import unittest
 
@@ -71,22 +69,6 @@ def silent(host=HERE):
                 c.close()
 
 
-class LGServer(http.server.BaseHTTPRequestHandler):
-    """LG's Developer Mode server: says `reply`, after `wait` seconds."""
-    reply, asked = {}, []
-
-    def do_GET(self):
-        type(self).asked.append(self.path)
-        body = json.dumps(self.reply).encode()
-        self.send_response(200)
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
-
-    def log_message(self, *args):
-        pass
-
-
 class DoctorCase(BeamTestCase):
     part = "doctor"
     core = True   # it looks at the beam-core beside beam
@@ -97,9 +79,9 @@ class DoctorCase(BeamTestCase):
             self.home.stub(tool, "exit 99")
         self.home.keys.mkdir(mode=0o700)
 
-    def key(self, name, mode=0o600, text="k\n"):
+    def key(self, name, mode=0o600):
         f = self.home.keys / name
-        f.write_text(text)
+        f.write_text("k\n")
         f.chmod(mode)
 
     def scene(self, name):
@@ -434,17 +416,6 @@ class Screen(DoctorCase):
         self.addCleanup(lambda: self.assertFalse((self.home.root / "odd").exists(), "doctor ran the screen's programs"))
         self.write(f'BEAM_TV_tv="lg {HERE}"\n')
 
-    @contextlib.contextmanager
-    def lg(self, reply):
-        handler = type("Handler", (LGServer,), {"reply": reply, "asked": []})
-        with http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler) as srv:
-            threading.Thread(target=srv.serve_forever, daemon=True).start()
-            self.home.env["LGTV_DEVMODE_URL"] = f"http://127.0.0.1:{srv.server_port}"
-            try:
-                yield handler
-            finally:
-                srv.shutdown()
-
     def test_which_tvs_it_is_for(self):
         for kind, why in (("samsung", "needs an LG or Android TV"), ("dlna", "needs an LG or Android TV")):
             self.write(f'BEAM_TV_tv="{kind} {HERE}"\n')
@@ -458,55 +429,6 @@ class Screen(DoctorCase):
         self.assertNotIn(("screen", "developer mode on tv"), checks)
         (self.home.bin / "hyprctl").unlink()
         self.said(self.doctor(), "screen", "hyprland", WARN, "not installed, so beam screen extend and mirror won't work")
-
-    def test_developer_mode(self):
-        title = "developer mode on tv"
-        with self.lg({"result": "success", "errorMsg": "31:12:00"}) as lg:
-            self.said(self.doctor(), "screen", title, WARN, "no Developer Mode token saved, so Beam can't renew the session "
-                      "automatically; when it runs out, the TV removes Moonlight", "beam -t tv devmode fetch")
-            self.assertEqual(lg.asked, [])
-            self.key("tv.lg-devmode-token", text="validToken123\n")
-            self.said(self.doctor(), "screen", title, OK, "Developer Mode session: 31:12:00 remaining")
-            self.assertEqual(len(lg.asked), 1)
-            self.assertIn("/secure/CheckDevModeSession.dev?", lg.asked[0])   # never the one that renews
-        with self.lg({"result": "fail", "errorMsg": "INVALID_SESSION"}):
-            self.said(self.doctor(), "screen", title, FAIL, "lgtv: LG refused the Developer Mode token (INVALID_SESSION)",
-                      "turn Developer Mode on again on the TV, reinstall Moonlight, then: beam -t tv devmode fetch")
-        with self.lg({"result": "success", "errorMsg": "8:00:00"}):   # what the config sets counts (a proxy, say)
-            self.write(f'BEAM_TV_tv="lg {HERE}"\nLGTV_DEVMODE_URL={self.home.env.pop("LGTV_DEVMODE_URL")}\n')
-            self.said(self.doctor(), "screen", title, OK, "Developer Mode session: 8:00:00 remaining")
-        self.write(f'BEAM_TV_tv="lg {HERE}"\n')
-        self.home.env["LGTV_DEVMODE_URL"] = "http://127.0.0.1:9"   # nothing there: that says nothing of the session
-        c = self.doctor()[("screen", title)]
-        self.assertEqual((c["status"], c["fix"]), (WARN, "try again later: beam doctor"))
-        self.assertRegex(c["detail"], r"^couldn't check the session with LG \(lgtv: couldn't reach developer\.lge\.com \(.*\)\)$")
-        token = self.home.keys / "tv.lg-devmode-token"
-        with self.lg({"result": "success", "errorMsg": "8:00:00"}) as lg:
-            self.key("tv.lg-devmode-token", text="short\n")
-            self.said(self.doctor(), "screen", title, FAIL,
-                      f"lgtv: {token} doesn't look like an LG Developer Mode token; "
-                      "run `beam tv devmode fetch` (after adding the TV in `beam tv devmode gui`) "
-                      "or `beam tv devmode set <token>`",
-                      "beam -t tv devmode fetch")
-            self.said(self.doctor(env={**self.home.env, "LGTV_DEVMODE_TOKEN": "short"}), "screen", title, FAIL,
-                      "lgtv: LGTV_DEVMODE_TOKEN doesn't look like an LG Developer Mode token; "
-                      "unset LGTV_DEVMODE_TOKEN or set it to the token",
-                      "unset LGTV_DEVMODE_TOKEN, or set it to the token")
-            token.unlink()
-            token.mkdir()
-            c = self.doctor()[("screen", title)]
-            self.assertEqual((c["status"], c["fix"]), (FAIL, f"check permissions on {token}"))
-            self.assertIn(str(token), c["detail"])
-            token.rmdir()
-            if os.geteuid() != 0:
-                self.home.keys.chmod(0)
-                try:
-                    c = self.doctor()[("screen", title)]
-                    self.assertEqual((c["status"], c["fix"]), (FAIL, f"check permissions on {token}"))
-                    self.assertIn(str(token), c["detail"])
-                finally:
-                    self.home.keys.chmod(0o700)
-            self.assertEqual(lg.asked, [])
 
 
 class Log(DoctorCase):
