@@ -404,9 +404,10 @@ type AwaitOner interface {
 
 // YouTubeSearcher is a Session that shows a YouTube search's results on the TV's own
 // screen (the TV's YouTube app). It returns the line to tell the user: the results are
-// on screen, or the TV didn't say. ctx's end stops its waits.
+// on screen, or the TV didn't say. A TV it finds off is woken first (LG: Quick Start+
+// standby), saying so with say. ctx's end stops its waits.
 type YouTubeSearcher interface {
-	SearchYouTube(ctx context.Context, query string) (string, error)
+	SearchYouTube(ctx context.Context, query string, say func(string)) (string, error)
 }
 
 // MediaKeys is a Session with media controls apart from its remote keys: play, pause,

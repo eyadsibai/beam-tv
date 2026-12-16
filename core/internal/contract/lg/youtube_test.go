@@ -16,6 +16,7 @@ const (
 	fast     = "LGTV_YT_SETTLE=0"
 	searched = "the results are on the TV: pick one with the arrows\n"
 	notOn    = "lgtv: the TV doesn't answer; is it on?\n"
+	waking   = "the TV is off: turning it on\n"
 )
 
 // yt is the home with YouTube's settling time left out.
@@ -80,6 +81,89 @@ func TestYouTubeSearch_AnLGTVGivenByLgtvHostWithNoneSetUp(t *testing.T) {
 	h.tvs("")
 	h.yt().with("LGTV_HOST="+h.host).Beam("youtube", "search", "--on-tv", "rain").Want(0, searched, prompt)
 	h.wantSearch("rain")
+}
+
+func TestYouTubeSearch_OnAnAwakeTVRegistersOnce(t *testing.T) {
+	h := newTV(t)
+	before := h.state().Registrations
+	h.yt().Beam("youtube", "search", "--on-tv", "rain").Want(0, searched, "")
+	if got := h.state().Registrations; got != before+1 {
+		t.Errorf("the TV was registered with %d times, want once", got-before)
+	}
+}
+
+func TestYouTubeSearch_AnAwakeTVThatForgotItsKeyPromptsOnce(t *testing.T) {
+	h := newTV(t)
+	h.sim.Set(to{"forget": true})
+	before := h.state().Prompts
+	h.yt().Beam("youtube", "search", "--on-tv", "rain").Want(0, searched, prompt)
+	if got := h.state().Prompts; got != before+1 {
+		t.Errorf("the TV prompted %d times, want once", got-before)
+	}
+}
+
+// standbys are the two ways a TV in Quick Start+ standby answers: DIAL as well as SSAP (as a
+// real LG TV does), or SSAP only.
+var standbys = []struct {
+	name string
+	dial bool
+}{{"DIAL answers", true}, {"DIAL doesn't answer", false}}
+
+func TestYouTubeSearch_QuickStartStandbyIsWokenBeforeTheSearch(t *testing.T) {
+	for _, c := range standbys {
+		t.Run(c.name, func(t *testing.T) {
+			h := newTV(t)
+			h.withMAC()
+			h.sim.Set(to{"quick_start": true, "power": "Active Standby", "standby_dial": c.dial})
+			p := h.yt().with(noWOL).start("youtube", "search", "--on-tv", "rain")
+			h.Until("beam to say it wakes the TV", func() bool { return p.Out() != "" || p.Ended() })
+			if s := h.state(); p.Out() != waking || s.Power != "Active Standby" || len(s.Launches) != 0 {
+				t.Fatalf("before the TV woke: stdout %q, stderr %q, power %q, launches %v; want %q, Active Standby, none",
+					p.Out(), p.Err(), s.Power, s.Launches, waking)
+			}
+			h.sim.Set(to{"power": "on"}) // the wake packet isn't sent (noWOL): the TV wakes here
+			p.Wait().Want(0, waking+searched, "")
+			h.wantSearch("rain")
+		})
+	}
+}
+
+func TestYouTubeSearch_QuickStartStandbyWithoutAMACCantBeWoken(t *testing.T) {
+	for _, c := range standbys {
+		t.Run(c.name, func(t *testing.T) {
+			h := newTV(t)
+			h.sim.Set(to{"quick_start": true, "power": "Active Standby", "standby_dial": c.dial})
+			h.yt().with(noWOL).Beam("youtube", "search", "--on-tv", "rain").Want(1, "", notOn)
+			if got := h.state().Launches; len(got) != 0 {
+				t.Errorf("launched %v", got)
+			}
+		})
+	}
+}
+
+func TestYouTubeSearch_QuickStartStandbyGivenByLgtvHostIsntWoken(t *testing.T) {
+	// The MAC saved is the configured TV's, not the one LGTV_HOST points at
+	h := newTV(t)
+	h.tvs("living", "living", "lg "+nowhere+" mac="+mac)
+	h.sim.Set(to{"quick_start": true, "power": "Active Standby"})
+	h.yt().with(noWOL, "LGTV_HOST="+h.host).Beam("youtube", "search", "--on-tv", "rain").Want(1, "",
+		prompt+"lgtv: Wake-on-LAN needs the MAC address of the TV at "+h.host+
+			", which is only saved for the configured TV (LGTV_HOST points elsewhere)\n")
+	if got := h.state().Launches; len(got) != 0 {
+		t.Errorf("launched %v", got)
+	}
+}
+
+func TestYouTubeSearch_AnAwakeTVWithQuickStartIsntWoken(t *testing.T) {
+	for _, power := range []string{"Active", "Screen Off"} {
+		t.Run(power, func(t *testing.T) {
+			h := newTV(t)
+			h.withMAC()
+			h.sim.Set(to{"quick_start": true, "power": power})
+			h.yt().with(noWOL).Beam("youtube", "search", "--on-tv", "rain").Want(0, searched, "")
+			h.wantSearch("rain")
+		})
+	}
 }
 
 func TestYouTubeSearch_Usage(t *testing.T) {
