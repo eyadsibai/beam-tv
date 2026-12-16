@@ -5,6 +5,7 @@ package lg
 // beam vol, mute and unmute.
 
 import (
+	"fmt"
 	"os"
 	"strconv"
 	"strings"
@@ -146,6 +147,34 @@ func (h *home) startAsked(args ...string) *contract.Process {
 	return p
 }
 
+// signal sends sig to p's process group. Once, on a loaded runner, unmute had ended by the
+// time the test let it go on, and all the test said was "no such process" (#384): so it says how
+// and when p ended, and what it left behind.
+func (h *home) signal(p *contract.Process, what string, sig syscall.Signal) {
+	h.t.Helper()
+	err := syscall.Kill(-p.PID(), sig)
+	if err == nil && !p.Ended() {
+		return
+	}
+	if err != nil && err != syscall.ESRCH {
+		h.t.Fatalf("%s: %v: %v", what, sig, err)
+	}
+	r := p.Wait()
+	how := fmt.Sprintf("exit status %d", r.Code)
+	if r.Code < 0 {
+		how = "ended by signal " + syscall.Signal(-r.Code).String()
+	}
+	left := map[string]string{}
+	for _, f := range []string{"state/beam/lg-" + h.host + ".want", "state/beam/beam.log"} {
+		if b, err := os.ReadFile(h.Path(f)); err == nil {
+			lines := strings.Split(strings.TrimSpace(string(b)), "\n")
+			left[f] = strings.Join(lines[max(0, len(lines)-20):], "\n")
+		}
+	}
+	h.t.Fatalf("%s had ended before the test could send it %q: %s, %v after it started\nstdout: %q\nstderr: %q\nleft: %q",
+		what, sig.String(), how, p.Lasted(), r.Out, r.Err, left)
+}
+
 // lock holds lg-<host>.lock, as another mute or unmute for this TV does, until unlock.
 func (h *home) lock() (unlock func()) {
 	h.t.Helper()
@@ -218,10 +247,10 @@ func TestSound_AnEarlierOneLeavesTheTVBeOnceTheLaterOneIsGone(t *testing.T) {
 	unlock := h.lock()
 	a := h.startAsked("unmute")
 	b := h.startAsked("mute")
-	must(t, syscall.Kill(-a.PID(), syscall.SIGSTOP))
+	h.signal(a, "beam unmute", syscall.SIGSTOP)
 	unlock()
 	b.Wait().Want(0, "", "")
-	must(t, syscall.Kill(-a.PID(), syscall.SIGCONT))
+	h.signal(a, "beam unmute", syscall.SIGCONT)
 	a.Wait().Want(0, "", "")
 	h.wantMuted(true)
 }
