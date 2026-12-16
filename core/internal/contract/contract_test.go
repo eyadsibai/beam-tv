@@ -463,6 +463,29 @@ func TestSafeInput(t *testing.T) {
 	}
 }
 
+// A line of JSON on stdin (an MCP client's message) is checked by its strings, keys and values:
+// its numbers aren't hosts, nor is the JSON-RPC version ("jsonrpc": "2.0", or the "1.0" a test
+// sends as a bad one). Any other line is checked as before.
+func TestSafeStdin(t *testing.T) {
+	for text, ok := range map[string]bool{
+		`{"jsonrpc": "2.0", "id": 1, "method": "ping"}` + "\n":               true,
+		`{"jsonrpc":"2.0","id":1,"method":"ping"}` + "\n":                    true,
+		`{"jsonrpc": "1.0", "id": 5, "method": "ping"}` + "\n":               true,
+		`{"jsonrpc": "2.0", "params": {"arguments": {"level": 5.5}}}` + "\n": true,
+		`{"jsonrpc": "2.0", "params": {"source": "/h/film.mkv"}}` + "\n":     true,
+		`[1, 2]` + "\n": true, "{not json\n": true, "127.0.0.1\n": true,
+		`{"jsonrpc": "2.0", "params": {"arguments": {"tv": "192.0.2.1"}}}` + "\n":         false,
+		`{"jsonrpc": "2.0", "params": {"arguments": {"source": "http://10.1/v"}}}` + "\n": false,
+		`{"jsonrpc": "192.0.2.1"}` + "\n":                                                 false, `{"jsonrpc": "10.1"}` + "\n": false,
+		`{"192.0.2.1": 1}` + "\n": false, `["tv.local"]` + "\n": false, `"10.1"` + "\n": false,
+		"{not json 10.1\n": false, "tv.example\n": false,
+	} {
+		if err := safeStdin(text); (err == nil) != ok {
+			t.Errorf("%q: %v", text, err)
+		}
+	}
+}
+
 func TestNumeric(t *testing.T) {
 	for text, want := range map[string]string{
 		"3232235777": "192.168.1.1", "0xc0a80101": "192.168.1.1", "10.1": "10.0.0.1", "192.168.257": "192.168.1.1", "0300.0250.1.1": "192.168.1.1",

@@ -430,7 +430,68 @@ func safeInput(text string) error {
 // safeStdin is safeInput for what a run reads, where an answer to a question can be a host: a
 // line that's only a name with a dot in it is refused. A name without one (tv) isn't: it can't
 // be told from what tests do type (a command, a name, a code), so there a test has to take care.
+//
+// A line of JSON (an MCP client's message) is checked by its strings, keys and values, each with
+// safeInput: its numbers aren't hosts ("level": 5.5 isn't 5.0.0.5), nor is the JSON-RPC version
+// ("jsonrpc": "2.0", or "1.0").
 func safeStdin(text string) error {
+	var rest []string
+	for _, line := range strings.SplitAfter(text, "\n") {
+		strs, ok := jsonStrings(line)
+		if !ok {
+			rest = append(rest, line)
+			continue
+		}
+		for _, s := range strs {
+			if err := safeInput(s); err != nil {
+				return err
+			}
+		}
+	}
+	return safeLines(strings.Join(rest, ""))
+}
+
+// jsonRPCVersion is the value of a JSON-RPC message's "jsonrpc" member: a version, as a client
+// sends one.
+var jsonRPCVersion = regexp.MustCompile(`^[12]\.0$`)
+
+// jsonStrings are the strings in a line that's an array or an object in JSON, its keys among them,
+// but the JSON-RPC version; false for a line that isn't one.
+func jsonStrings(line string) ([]string, bool) {
+	line = strings.TrimSpace(line)
+	if !strings.HasPrefix(line, "{") && !strings.HasPrefix(line, "[") {
+		return nil, false
+	}
+	var v any
+	if json.Unmarshal([]byte(line), &v) != nil {
+		return nil, false
+	}
+	var strs []string
+	var walk func(v any)
+	walk = func(v any) {
+		switch v := v.(type) {
+		case string:
+			strs = append(strs, v)
+		case []any:
+			for _, e := range v {
+				walk(e)
+			}
+		case map[string]any:
+			for k, e := range v {
+				strs = append(strs, k)
+				if s, ok := e.(string); k == "jsonrpc" && ok && jsonRPCVersion.MatchString(s) {
+					continue
+				}
+				walk(e)
+			}
+		}
+	}
+	walk(v)
+	return strs, true
+}
+
+// safeLines is safeStdin for lines that aren't JSON.
+func safeLines(text string) error {
 	if err := safeInput(text); err != nil {
 		return err
 	}

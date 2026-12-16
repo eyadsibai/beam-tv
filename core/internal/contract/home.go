@@ -136,6 +136,21 @@ func (h *Home) Install(name string) {
 	h.must(os.Symlink(run.self, h.Path("bin", name)))
 }
 
+// InstallAt puts one of the suite's Programs at path in the home, in place of what's there (a
+// link to the test binary, made beside it and renamed over it, so that what runs it at that moment
+// finds one or the other): a stand-in for beam itself, say. path's last part is the name.
+func (h *Home) InstallAt(path string) {
+	h.t.Helper()
+	name := filepath.Base(path)
+	if run.programs[name] == nil {
+		h.t.Fatalf("%s isn't one of the Programs Main was given", name)
+	}
+	next := filepath.Join(filepath.Dir(h.Path(path)), "."+name+".new")
+	os.Remove(next)
+	h.must(os.Symlink(run.self, next))
+	h.must(os.Rename(next, h.Path(path)))
+}
+
 // With is the home with these variables set too ("NAME=value"), for the runs made through
 // it. It's the same folder: a Config or a Stub made through either is there for both.
 func (h *Home) With(env ...string) *Home {
