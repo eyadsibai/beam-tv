@@ -20,6 +20,7 @@ Item {
   property var screen: ({})
   property var scenes: []
   property string lastError: ""
+  property string heldError: ""   // the failure holdError says, which its timer may clear
   property string actionStatus: ""
   // The `beam` command isn't on PATH (the plugin was installed without the CLI tools).
   property bool missingCli: false
@@ -330,7 +331,7 @@ Item {
     errorHold.stop()
     // One a line: a name with a line break in it would become two (beam cast in a terminal can)
     if (targets.some(function(t) { return /[\r\n]/.test(t) })) {
-      lastError = strings.t("service.castLineBreak")
+      root.holdError(strings.t("service.castLineBreak"))
       return
     }
     var job = stdinJob.createObject(root, {
@@ -628,9 +629,10 @@ Item {
   // the status that follows it doesn't clear it (#303)
   function holdError(text) {
     lastError = text
+    heldError = text
     errorHold.restart()
   }
-  Timer { id: errorHold; interval: 8000; onTriggered: if (!actionProcess.running) root.lastError = "" }
+  Timer { id: errorHold; interval: 8000; onTriggered: if (!actionProcess.running && root.lastError === root.heldError) root.lastError = "" }
 
   Process {
     id: statusProcess

@@ -227,7 +227,7 @@ func safeSettings(text string) error {
 		if adds {
 			return fmt.Errorf("%s+= adds to a host", name)
 		}
-		if m[2] == "" && strings.HasPrefix(text[at[5]:], "(") {
+		if m[2] == "" && strings.HasPrefix(text[at[5]:], "(") && assigns(text, at[2]) {
 			return fmt.Errorf("%s=(...) sets a host as an array", name)
 		}
 		// Decode the shell quoting with the same parser, with variables still masked.
@@ -237,6 +237,84 @@ func safeSettings(text string) error {
 		}
 	}
 	return nil
+}
+
+// assignWord is a word bash may read as an assignment: NAME=, NAME+=, NAME[...]=.
+var assignWord = regexp.MustCompile(`^[A-Za-z_]\w*(\[[^\]]*\])?\+?=`)
+
+// redirection is a redirection's operator, at the start of what's left of a line.
+var redirection = regexp.MustCompile(`^(&>>?|[<>]&|>>|>\||<<<|<<-?|<>|[<>])`)
+
+// reserved are the words after which a command, or an assignment, still starts.
+var reserved = []string{"!", "{", "}", "if", "then", "else", "elif", "fi", "do", "done", "while", "until", "time", "coproc", "esac"}
+
+// declarers take assignments as arguments, NAME=(...) among them.
+var declarers = []string{"declare", "typeset", "local", "export", "readonly"}
+
+// assigns is whether the word at i in text is where bash reads an assignment, which is where
+// NAME=(...) sets an array: a simple command's first word, or after other assignments,
+// redirections, a reserved word or options, or any word after declare and the like. After a
+// command's name it's an argument (and the ( a syntax error), and in quotes it's a string.
+func assigns(text string, i int) bool {
+	inCommand, declaring, target := false, false, false
+	var word strings.Builder
+	var quote byte
+	end := func() {
+		w := word.String()
+		word.Reset()
+		switch {
+		case w == "":
+		case target: // a redirection's file
+			target = false
+		case declaring, inCommand:
+		case assignWord.MatchString(w), slices.Contains(reserved, w), strings.HasPrefix(w, "-"):
+		case slices.Contains(declarers, w):
+			inCommand, declaring = true, true
+		default:
+			inCommand = true
+		}
+	}
+	for j := 0; j < i; j++ {
+		c := text[j]
+		switch {
+		case quote == '\'':
+			if c == '\'' {
+				quote = 0
+			}
+		case c == '\\' && j+1 < i:
+			word.WriteByte(c)
+			j++
+		case quote == '"':
+			if c == '"' {
+				quote = 0
+			}
+		case c == '\'' || c == '"':
+			quote = c
+		case c == '#' && word.Len() == 0:
+			for j+1 < i && text[j+1] != '\n' {
+				j++
+			}
+			continue
+		case redirection.MatchString(text[j:]) && (c != '&' || strings.HasPrefix(text[j:], "&>")):
+			if strings.Trim(word.String(), "0123456789") != "" { // a word before it; digits are its fd
+				end()
+			}
+			word.Reset()
+			j += len(redirection.FindString(text[j:])) - 1
+			target = true
+			continue
+		case strings.IndexByte(" \t", c) >= 0:
+			end()
+			continue
+		case strings.IndexByte(";&|()\n", c) >= 0:
+			end()
+			inCommand, declaring, target = false, false, false
+			continue
+		}
+		word.WriteByte(c)
+	}
+	end()
+	return quote == 0 && !target && (!inCommand || declaring)
 }
 
 // safeSourced checks a file that the bash beam sources (the config, what it learned) for

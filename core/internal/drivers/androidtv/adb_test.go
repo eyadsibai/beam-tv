@@ -319,7 +319,7 @@ func TestConnect(t *testing.T) {
 func TestRunningAdb(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	_, err := runAdb(bg, time.Second, "devices")
-	says(t, err, device.ErrCantDo, installHint)
+	says(t, err, device.ErrCantDo, adbInstallHint())
 	a := withAdb(t, map[string][]adbSays{"slow": {{Wait: 5 * time.Second}}, "x": {{Out: "o", Err: "e", Code: 3}}, "server": {{Out: "up", Hold: true}}})
 	start := time.Now()
 	_, err = runAdb(bg, 200*time.Millisecond, "slow")
@@ -856,8 +856,8 @@ func TestAdbCommand(t *testing.T) {
 	none := New(device.Config{Kind: "androidtv"}).(*Driver)
 	says(t, none.ToolCommand(bg, "adb", []string{"connect"}, io.Discard), device.ErrCantDo, "no Android TV set up yet. Run: beam setup")
 	t.Setenv("PATH", t.TempDir())
-	says(t, second(run("", off, "connect")), device.ErrCantDo, installHint)
-	if out, err := run("", nil); out != "adb:      not installed: "+adbComesWith+"\nset up:   yes, 127.0.0.9:5555\n" || !errors.Is(err, device.ErrSaid) {
+	says(t, second(run("", off, "connect")), device.ErrCantDo, adbInstallHint())
+	if out, err := run("", nil); out != "adb:      not installed: "+adbComesWith()+"\nset up:   yes, 127.0.0.9:5555\n" || !errors.Is(err, device.ErrSaid) {
 		t.Errorf("status with no adb: %q %v", out, err)
 	}
 }

@@ -17,6 +17,7 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/device"
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/image"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/installhint"
 )
 
 // What goes to the TV's screen and comes back from it: beam open, type, gridtype, shot
@@ -414,7 +415,7 @@ func (c *command) driverPeek(ctx context.Context, sh device.Screenshotter, args 
 	}
 	mpv, err := exec.LookPath("mpv")
 	if err != nil {
-		return c.usage("peek needs mpv to show the TV's screen (install mpv)")
+		return c.usage("peek needs mpv to show the TV's screen (" + installhint.MPV.Hint() + ")")
 	}
 	ctx, catching := untilSignal(ctx, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer catching.stop()
@@ -470,7 +471,7 @@ func (c *command) peek(ctx context.Context, args []string) int {
 	}
 	mpv, err := exec.LookPath("mpv")
 	if err != nil {
-		return c.usage("peek needs mpv to show the TV's screen (sudo pacman -S mpv)")
+		return c.usage("peek needs mpv to show the TV's screen (" + installhint.MPV.Hint() + ")")
 	}
 	ctx, catching := untilSignal(ctx, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer catching.stop()

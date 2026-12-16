@@ -480,6 +480,28 @@ func TestSafeSettings(t *testing.T) {
 		`X=a\;# ; printf -v BEAM_TV_HOST mytv`:       false,
 		"# it's\nBEAM_TV_HOST=127.0.0.1":             true,
 		"X='a # b'\nBEAM_TV_HOST=127.0.0.1":          true,
+		// An array is set where a word is an assignment: at a command's start, after other
+		// assignments, redirections, a reserved word, or declare and the like with options.
+		// After a command's name it's an argument, and the ( a syntax error: no host is set
+		`X=1 BEAM_TV_HOST=(mytv)`:               false,
+		`{ BEAM_TV_HOST=(mytv); }`:              false,
+		`>/dev/null BEAM_TV_HOST=(mytv)`:        false,
+		`> /dev/null BEAM_TV_HOST=(mytv)`:       false,
+		`2>&1 BEAM_TV_HOST=(mytv)`:              false,
+		`declare -g BEAM_TV_HOST=(mytv)`:        false,
+		`export BEAM_TV_HOST=(mytv)`:            false,
+		`X="a b" BEAM_TV_HOST=(mytv)`:           false,
+		`X='a;b c' BEAM_TV_HOST=(mytv)`:         false,
+		`if true; then BEAM_TV_HOST=(mytv); fi`: false,
+		`! BEAM_TV_HOST=(mytv)`:                 false,
+		`time BEAM_TV_HOST=(mytv)`:              false,
+		`f() { BEAM_TV_HOST=(mytv); }`:          false,
+		`true && BEAM_TV_HOST=(mytv)`:           false,
+		"X='a\nb c' BEAM_TV_HOST=(mytv)":        false,
+		`x BEAM_TV_HOST=(`:                      true,
+		`echo BEAM_TV_HOST=(a)`:                 true,
+		`cat >f BEAM_TV_HOST=(a)`:               true,
+		`command declare BEAM_TV_HOST=(a)`:      true,
 	} {
 		for _, name := range []string{"config", "learned"} {
 			if err := sourced(t, name, line); (err == nil) != ok {
