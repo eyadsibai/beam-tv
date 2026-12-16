@@ -29,9 +29,10 @@ func OneLoopback() bool { return runtime.GOOS != "linux" || os.Getenv(oneLoopbac
 // address.
 const TwoSimulators = "two simulators need two loopback addresses, and there is only 127.0.0.1 (macOS, or " + oneLoopbackVar + "=1)"
 
-// Loopback is an address for a simulator that needs a TV's own fixed ports, free on it for
+// Loopback is an address for a simulator, with ports (a TV's own fixed ones) free on it for
 // TCP and UDP. On Linux it's the test's own, anywhere in 127.0.0.0/8. With OneLoopback
-// there's only 127.0.0.1, so the tests that ask for it take turns, this run's and any other's.
+// there's only 127.0.0.1, so the tests that ask for it with ports take turns, this run's and
+// any other's; one on random ports (no ports) needs no turn.
 func Loopback(t testing.TB, ports ...int) string {
 	t.Helper()
 	// Beside the run's folder, so every run of this user finds the same one
@@ -50,6 +51,9 @@ func loopback(t testing.TB, one bool, lockPath string, ports []int) string {
 			}
 		}
 		t.Fatalf("no loopback address has ports %v free", ports)
+	}
+	if len(ports) == 0 { // random ports: nothing to clash with, so no turn
+		return "127.0.0.1"
 	}
 	takeTurn(t)
 	lock, err := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR, 0o600)
