@@ -41,25 +41,29 @@ func ConfigWritable() bool {
 
 // resolve is pathlib's resolve(): links followed as far as they go, the rest kept.
 func resolve(p string) string {
+	p = resolveLinks(p, 40)
+	if abs, err := filepath.Abs(p); err == nil {
+		return abs
+	}
+	return p
+}
+
+func resolveLinks(p string, remaining int) string {
 	if r, err := filepath.EvalSymlinks(p); err == nil {
-		if abs, err := filepath.Abs(r); err == nil {
-			return abs
-		}
 		return r
 	}
-	// A link to a file that isn't there yet: follow it by hand
-	for i := 0; i < 40; i++ {
-		t, err := os.Readlink(p)
-		if err != nil {
-			break
-		}
+	if remaining == 0 {
+		return p
+	}
+	if t, err := os.Readlink(p); err == nil {
 		if !filepath.IsAbs(t) {
 			t = filepath.Join(filepath.Dir(p), t)
 		}
-		p = t
+		return resolveLinks(t, remaining-1)
 	}
-	if abs, err := filepath.Abs(p); err == nil {
-		return abs
+	// The path can be missing below a symlink whose target doesn't exist yet.
+	if parent := filepath.Dir(p); parent != p && parent != "." {
+		return filepath.Join(resolveLinks(parent, remaining), filepath.Base(p))
 	}
 	return p
 }
