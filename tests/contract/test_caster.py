@@ -952,8 +952,8 @@ class OnACastDevice(CasterTestCase):
     def test_a_youtube_link_its_app_doesnt_take_is_streamed(self):
         # YouTube's own servers, which its app is asked through, are never reached here
         self.home.set_plan(link={"title": "A song", "duration": 100, "requested_formats": [
-            {"url": "https://media.invalid/v", "vcodec": "avc1.64", "acodec": "none", "width": 1280, "height": 720},
-            {"url": "https://media.invalid/a", "vcodec": "none", "acodec": "mp4a.40.2"}]})
+            {"url": "https://192.0.2.10/v", "vcodec": "avc1.64", "acodec": "none", "width": 1280, "height": 720},
+            {"url": "https://192.0.2.10/a", "vcodec": "none", "acodec": "mp4a.40.2"}]})
         self.ok("play", "https://www.youtube.com/watch?v=dQw4w9WgXcQ")
         st = self.until(state="playing", timeout=120)
         self.assertEqual((st["mode"], st["title"]), ("stream", "A song"))
@@ -1027,8 +1027,8 @@ class Broadcast(CasterTestCase):
     def test_youtube_opens_in_an_lgs_own_app(self):
         self.home.tvs(("living", f"lg {self.tv.host}"), ("bedroom", f"dlna {self.sims['bedroom'].host}"))
         self.home.set_plan(link={"title": "A song", "duration": 100, "requested_formats": [
-            {"url": "https://media.invalid/v", "vcodec": "avc1.64", "acodec": "none", "width": 1280, "height": 720},
-            {"url": "https://media.invalid/a", "vcodec": "none", "acodec": "mp4a.40.2"}]})
+            {"url": "https://192.0.2.10/v", "vcodec": "avc1.64", "acodec": "none", "width": 1280, "height": 720},
+            {"url": "https://192.0.2.10/a", "vcodec": "none", "acodec": "mp4a.40.2"}]})
         link = "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
         self.ok("play", link, "--all")
         tvs = self.states(living="playing", bedroom="playing")
