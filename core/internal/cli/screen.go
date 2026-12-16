@@ -417,7 +417,7 @@ func (c *command) driverPeek(ctx context.Context, sh device.Screenshotter, args 
 	if err != nil {
 		return c.usage("peek needs mpv to show the TV's screen (" + installhint.MPV.Hint() + ")")
 	}
-	ctx, catching := untilSignal(ctx, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	ctx, catching := untilSignalWithCleanUp(ctx, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP) // mpv, the frames
 	defer catching.stop()
 	code := 0
 	if p, ok := c.drv.(device.PeekChecker); ok { // before a window opens
@@ -473,7 +473,7 @@ func (c *command) peek(ctx context.Context, args []string) int {
 	if err != nil {
 		return c.usage("peek needs mpv to show the TV's screen (" + installhint.MPV.Hint() + ")")
 	}
-	ctx, catching := untilSignal(ctx, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	ctx, catching := untilSignalWithCleanUp(ctx, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP) // mpv, the frames
 	defer catching.stop()
 	code, err = c.peekIn(ctx, peeker{sh, "LG TV", "jpg", image.LooksBlack, func(err error) bool {
 		return errors.Is(err, device.ErrRefused) || errors.Is(err, device.ErrUnreachable)

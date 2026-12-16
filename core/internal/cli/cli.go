@@ -767,7 +767,8 @@ func (c *command) signalled(ctx context.Context, do func(context.Context) int) i
 	case code := <-done:
 		return code
 	case sig := <-ch:
-		if catchers.Load() > 0 { // the command's own to say
+		if catchers.Load() > 0 { // the command's own to say, the next signals too
+			signal.Stop(ch)
 			return <-done
 		}
 		for device.SignalsHeld() {
