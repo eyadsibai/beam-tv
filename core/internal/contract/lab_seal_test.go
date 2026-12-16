@@ -48,15 +48,19 @@ func TestTheLabsRules(t *testing.T) {
 			delete(without.env, "BEAM_NO_DISCOVERY")
 			return &without
 		}, nil},
-		"a TEST-NET argument":     {nil, []string{"setup", "192.0.2.50"}},
-		"a TV as an argument":     {nil, []string{"-t", "lg:192.0.2.10", "status"}},
-		"a number":                {nil, []string{"setup", "0xc0000209"}}, // 192.0.2.9
-		"a link-local argument":   {nil, []string{"setup", "fe80::1"}},
-		"a TEST-NET TV":           {config(`BEAM_TV_living="lg 192.0.2.10"` + "\n"), nil},
-		"a speaker":               {config("BEAM_SONOS_arc=192.0.2.16\n"), nil},
-		"a TV in the environment": {env("LGTV_HOST=192.0.2.10"), nil},
-		"stdin":                   {stdin("192.0.2.9\n"), nil},
-		"JSON":                    {config(`{"host": "192.0.2.9"}`), nil},
+		"a TEST-NET argument":   {nil, []string{"setup", "192.0.2.50"}},
+		"a TV as an argument":   {nil, []string{"-t", "lg:192.0.2.10", "status"}},
+		"a number":              {nil, []string{"setup", "0xc0000209"}}, // 192.0.2.9
+		"a link-local argument": {nil, []string{"setup", "fe80::1"}},
+		// One address, read whole: 1::2, the groups after its first colon, isn't another
+		"link-local, groups after fe80": {nil, []string{"setup", "fe80:1::2"}},
+		"link-local, a kind before it":  {nil, []string{"-t", "lg:fe80:1::2", "status"}},
+		"link-local, written in full":   {nil, []string{"setup", "fe80:0:0:0:0:0:0:2"}},
+		"a TEST-NET TV":                 {config(`BEAM_TV_living="lg 192.0.2.10"` + "\n"), nil},
+		"a speaker":                     {config("BEAM_SONOS_arc=192.0.2.16\n"), nil},
+		"a TV in the environment":       {env("LGTV_HOST=192.0.2.10"), nil},
+		"stdin":                         {stdin("192.0.2.9\n"), nil},
+		"JSON":                          {config(`{"host": "192.0.2.9"}`), nil},
 	} {
 		t.Run("taken in a lab: "+name, func(t *testing.T) {
 			t.Parallel()
@@ -81,6 +85,9 @@ func TestTheLabsRules(t *testing.T) {
 		"a number":                       {nil, []string{"setup", "0x0a000001"}},
 		"global IPv6":                    {nil, []string{"setup", "2001:db8::1"}},
 		"unique local IPv6":              {nil, []string{"setup", "fd00::9"}},
+		"global IPv6, groups after 2001": {nil, []string{"setup", "2001:db8:1::2"}},
+		"unique local, a kind before it": {nil, []string{"-t", "lg:fd00:1::2", "status"}},
+		"global IPv6 after a loopback":   {nil, []string{"setup", "::1:2001:db8::1"}},
 		"IPv4 link-local":                {nil, []string{"setup", "169.254.1.1"}},
 		"the search on, as 0":            {env("BEAM_NO_DISCOVERY=0"), nil},
 		"a .local name":                  {nil, []string{"setup", "tv.local"}},
