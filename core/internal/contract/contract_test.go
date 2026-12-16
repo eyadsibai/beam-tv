@@ -376,8 +376,8 @@ func TestSafeHost(t *testing.T) {
 		"::ffff:127.0.0.1": true,
 		"tv":               false, "localhost": false, "tv.local": false, "192.0.2.7": false, "192.0.2.7:80": false, "10.1": false, "3232235777": false,
 		"0xc0a80101": false, "0177.1": false, "fe80::1": false, "[fe80::1%eth0]:80": false, "0.0.0.0": false, "$HOST": false, "cec0": false,
-		// A name nothing looks up: an empty label, or a hyphen first (Beam refuses it as no host)
-		"a..b": true, "-x": true, "a.b": false, "x-": false, "a-.b": false,
+		// A name nothing looks up: an empty label. Not a hyphen first, which glibc would ask DNS for
+		"a..b": true, "..x": true, "-x": false, "a.b": false, "x-": false, "a-.b": false,
 	} {
 		if err := safeHost(host); (err == nil) != ok {
 			t.Errorf("%q: %v", host, err)
@@ -397,7 +397,7 @@ func TestSafeSetting(t *testing.T) {
 		"BEAM_TV_den=lg 127.0.0.2 name=$N": false, "BEAM_TV_den=lg 127.0.0.2 mac=`m`": false,
 		"BEAM_TV_den=lg 127.0.0.2 mac=$(m)": false, "BEAM_SPEAKER_den=heos 127.0.0.9 mac=$M": false,
 		"BEAM_TV_den=lg 127.0.0.2xmac=$M": false,
-		"BEAM_SPEAKER_den=heos a..b":      true, "BEAM_SPEAKER_den=heos -x": true, "BEAM_SPEAKER_den=musiccast a..b zone=zone9": true,
+		"BEAM_SPEAKER_den=heos a..b":      true, "BEAM_SPEAKER_den=heos -x": false, "BEAM_SPEAKER_den=heos ..x": true, "BEAM_SPEAKER_den=musiccast a..b zone=zone9": true,
 	} {
 		name, value, _ := strings.Cut(setting, "=")
 		if err := safeSetting(name, value); (err == nil) != ok {
