@@ -175,7 +175,15 @@ type State struct {
 	AppProbes   []string         `json:"app_probes"`    // each REST status request for an app
 	AppListAsks int              `json:"app_list_asks"` // each ed.installedApp.get
 	// Noise: before its app list, a frame that isn't JSON and an unrelated event
-	Noise bool `json:"noise"`
+	Noise      bool        `json:"noise"`
+	KeyActions []KeyAction `json:"key_actions,omitempty"`
+}
+
+// KeyAction records an edge of a held remote key.
+type KeyAction struct {
+	Command string         `json:"command"`
+	Key     string         `json:"key"`
+	At      simkit.Seconds `json:"at"` // since the simulator started
 }
 
 // Sim is a running simulated TV.
@@ -196,15 +204,20 @@ type Sim struct {
 	allowed map[string]bool // the names a TV that issues no token has let in
 	apps    []App
 	sockets map[*simkit.WS]bool
+	prompt  chan struct{} // closed when another connection dismisses this pairing prompt
 	says    words
 }
 
 // words are what it says instead of doing as it's asked.
 type words struct {
-	nextToken string     // the token the next pairing gets ("": a random one)
-	refusal   *py.Object // what it says instead of letting a client in (nil: as usual)
-	reason    string     // the remote channel's handshake is refused with 403 and this reason
-	fault     string     // DLNA volume requests fail, saying this
+	pairDelayMS    int // time to answer (0: Options.PromptTime)
+	singlePrompt   bool
+	closeAfterPair bool
+	recordKeys     bool
+	nextToken      string     // the token the next pairing gets ("": a random one)
+	refusal        *py.Object // what it says instead of letting a client in (nil: as usual)
+	reason         string     // the remote channel's handshake is refused with 403 and this reason
+	fault          string     // DLNA volume requests fail, saying this
 }
 
 // Start starts the TV; it's listening once Start returns.
@@ -327,6 +340,7 @@ func (s *Sim) State() State {
 	st.Keys, st.Texts, st.Clients = slices.Clone(st.Keys), slices.Clone(st.Texts), slices.Clone(st.Clients)
 	st.Launches, st.AppProbes = slices.Clone(st.Launches), slices.Clone(st.AppProbes)
 	st.KeyTimes, st.Silent = slices.Clone(st.KeyTimes), slices.Clone(st.Silent)
+	st.KeyActions = slices.Clone(st.KeyActions)
 	return st
 }
 
@@ -335,6 +349,7 @@ func (s *Sim) clear() {
 	s.st.Keys, s.st.Launches, s.st.Texts, s.st.Clients = []string{}, []Launch{}, []string{}, []string{}
 	s.st.KeyTimes, s.st.AppProbes = []simkit.Seconds{}, []string{}
 	s.st.Prompts, s.st.AppListAsks = 0, 0
+	s.st.KeyActions = nil
 	s.player.Clear()
 }
 
@@ -349,6 +364,10 @@ func checkPairing(v string) error {
 // unknown, none. It takes State's power, volume, muted, app, pairing, list_apps, issue_token,
 // garbled, silent, eden_update and noise, and:
 //   - "apps": [[id, name, type], ...]: the apps it has (nil: the usual five);
+//   - "pairing_delay_ms": how long the person at the TV takes to answer (0: the default);
+//     "single_pairing_prompt": true makes another remote connection dismiss the prompt;
+//     "close_after_pair": true makes the TV close the connection after sending a new token;
+//   - "record_key_actions": true records Press and Release edges in the state;
 //   - "next_token": "12345678": the token the next pairing gets, so a test can look for it;
 //   - "refusal": {"event": ..., ...}: what the TV says instead of letting a client in, as sent
 //     ("": as usual); "reason": "...": the remote channel's handshake is refused with 403 and
@@ -408,6 +427,17 @@ func (s *Sim) set(changes *py.Object) error {
 			err = simkit.SetBool(k, v, &st.Noise)
 		case "apps":
 			apps, err = appList(v)
+		case "pairing_delay_ms":
+			err = simkit.SetInt(k, v, &says.pairDelayMS)
+			if err == nil && (says.pairDelayMS < 0 || says.pairDelayMS > 120000) {
+				err = errors.New("pairing_delay_ms must be between 0 and 120000")
+			}
+		case "single_pairing_prompt":
+			err = simkit.SetBool(k, v, &says.singlePrompt)
+		case "close_after_pair":
+			err = simkit.SetBool(k, v, &says.closeAfterPair)
+		case "record_key_actions":
+			err = simkit.SetBool(k, v, &says.recordKeys)
 		case "next_token":
 			err = simkit.SetText(k, v, &says.nextToken)
 		case "refusal":
@@ -496,6 +526,7 @@ func (s *Sim) setPower(power string) {
 	s.st.Power = power
 	s.ssdp.Enable(power == "on")
 	if power != "on" {
+		s.dismissPrompt()
 		for ws := range s.sockets {
 			ws.Close()
 			delete(s.sockets, ws)
@@ -649,6 +680,14 @@ func (s *Sim) remote(ws *simkit.WS, r *http.Request) {
 	}
 }
 
+// dismissPrompt cancels the on-screen prompt, with s.mu held.
+func (s *Sim) dismissPrompt() {
+	if s.prompt != nil {
+		close(s.prompt)
+		s.prompt = nil
+	}
+}
+
 var edenUpdate = simkit.Dict("data", simkit.Dict("update_type", "ed.edenApp.update"), "event", "ed.edenTV.update")
 
 // letIn says whether the client is in: at once when the TV knows it, or once the person at the
@@ -666,19 +705,37 @@ func (s *Sim) letIn(ws *simkit.WS, name64, token string) bool {
 	}
 
 	s.mu.Lock()
+	if s.says.singlePrompt {
+		s.dismissPrompt()
+	}
 	known := token != "" && s.tokens[token] || !s.st.IssueToken && s.allowed[name]
+	closeAfterPair := false
 	if !known {
 		s.st.Prompts++ // the TV shows "Allow <name> to connect?"
+		delay := s.opts.PromptTime
+		if s.says.pairDelayMS != 0 {
+			delay = time.Duration(s.says.pairDelayMS) * time.Millisecond
+		}
+		var prompt chan struct{}
+		if s.says.singlePrompt {
+			prompt = make(chan struct{})
+			s.prompt = prompt
+		}
 		s.mu.Unlock()
 		select {
-		case <-time.After(s.opts.PromptTime):
+		case <-time.After(delay):
+		case <-prompt:
+			return false
 		case <-s.done:
 			return false
 		}
 		s.mu.Lock()
-		if !s.sockets[ws] { // standby came meanwhile, and the prompt went with it
+		if !s.sockets[ws] || prompt != nil && s.prompt != prompt {
 			s.mu.Unlock()
 			return false
+		}
+		if prompt != nil {
+			s.prompt = nil
 		}
 		if s.st.Pairing != "accept" {
 			event := "ms.channel.unauthorized"
@@ -695,6 +752,7 @@ func (s *Sim) letIn(ws *simkit.WS, name64, token string) bool {
 			}
 			s.tokens[token] = true
 			data.Set("token", token)
+			closeAfterPair = s.says.closeAfterPair
 		} else {
 			s.allowed[name] = true
 		}
@@ -704,6 +762,9 @@ func (s *Sim) letIn(ws *simkit.WS, name64, token string) bool {
 		return false
 	}
 	s.st.Clients = append(s.st.Clients, name)
+	if closeAfterPair {
+		return false // Finish queues the close after the token event.
+	}
 	if s.st.EdenUpdate {
 		ws.SendJSON(edenUpdate)
 	}
@@ -733,12 +794,20 @@ func (s *Sim) command(ws *simkit.WS, raw string) bool {
 	case "ms.remote.control":
 		switch params.Get("TypeOfRemote") {
 		case "SendRemoteKey":
-			if cmd := params.Get("Cmd"); cmd == "Click" || cmd == "Press" {
+			cmd, _ := params.Get("Cmd").(string)
+			if cmd == "Click" || cmd == "Press" || cmd == "Release" {
 				key, ok := params.Get("DataOfCmd").(string)
 				if !ok && params.Has("DataOfCmd") {
 					return false
 				}
-				s.key(key)
+				if cmd != "Click" && s.says.recordKeys {
+					s.st.KeyActions = append(s.st.KeyActions, KeyAction{
+						Command: cmd, Key: key, At: simkit.Seconds(time.Since(s.started).Seconds()),
+					})
+				}
+				if cmd != "Release" {
+					s.key(key)
+				}
 			}
 		case "SendInputString":
 			text64, ok := params.Get("Cmd").(string)
