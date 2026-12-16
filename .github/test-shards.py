@@ -43,7 +43,6 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 UNIT_LINUX = {
     "contract.test_beam_chromecast": 47,
     "contract.test_beam_discover": 234,
-    "contract.test_beam_doctor": 6,
     "contract.test_beam_lg_apps": 1,
     "contract.test_beam_lg_pipe": 1,
     "contract.test_beam_lg_screen": 1,
@@ -105,7 +104,6 @@ UNIT_LINUX = {
 # (test_cast_pipe against beam-core: 49119684366 only, the one that ran it). test_caster and
 # test_caster_media are estimates, from Linux's: no macOS run has finished with them yet
 UNIT_MACOS = {
-    "contract.test_beam_doctor": 20,
     "contract.test_beam_library": 60,
     "contract.test_beam_settings": 42,
     "contract.test_beam_speakers": 73,
@@ -140,7 +138,6 @@ UNIT_MACOS = {
 CONTRACT_GO_LINUX = {
     "test_beam_chromecast": 27,
     "test_beam_discover": 198,
-    "test_beam_doctor": 5,
     "test_beam_lg_apps": 40,
     "test_beam_lg_pipe": 19,
     "test_beam_lg_screen": 34,
@@ -172,7 +169,6 @@ CONTRACT_GO_LINUX = {
 }
 CONTRACT_GO_MACOS = {
     "test_beam_chromecast": 98,
-    "test_beam_doctor": 12,
     "test_beam_lg_apps": 49,
     "test_beam_lg_pipe": 22,
     "test_beam_lg_screen": 37,
