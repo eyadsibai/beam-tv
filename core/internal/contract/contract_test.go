@@ -36,7 +36,7 @@ func TestMain(m *testing.M) {
 	}
 	Main(m, Programs{"killed-run": killedRun, "which-network": whichNetwork,
 		"stand-in": func([]string) int { fmt.Println("the stand-in"); return 0 }, "greeter": greeter, "leaves-one": leavesOne, "stray": stray,
-		"sunshine-ports": holdsTheRange})
+		"sunshine-ports": holdsTheRange, "says-why-late": saysWhyLate})
 }
 
 // leavesOne is a lab's device that starts a program in a session of its own, which keeps its
@@ -84,6 +84,15 @@ func holdsTheRange([]string) int {
 	}
 	fmt.Printf("%d connections held; screen's check: %q\n", len(held), screen.SunshineUnit{}.Busy(context.Background(), 47989))
 	return 0
+}
+
+// saysWhyLate is a lab's device that fails as a program can: its stdout ends first, and why it
+// ended comes on stderr a moment after.
+func saysWhyLate([]string) int {
+	os.Stdout.Close()
+	time.Sleep(200 * time.Millisecond)
+	fmt.Fprintln(os.Stderr, "the reason it ended")
+	return 1
 }
 
 // greeter is a lab's device: it says hello on each connection to the address it's given, once
