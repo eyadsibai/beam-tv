@@ -26,7 +26,7 @@ done. Try: beam status
 ```
 
 - **Accept the prompt on the TV** the first time. An Android TV shows a code to type instead.
-- Setup gives each TV a short name (you can pick your own, like `living_room`), saves every speaker under its room name, and asks which speaker plays each TV's sound.
+- Setup gives each TV a short name (you can pick your own, like `living_room`; names are `a-z`, `0-9` and `_`, and accented letters become plain ones), saves every speaker under its room name (folding accents there too), and asks which speaker plays each TV's sound.
 - It writes it all to `~/.config/beam/config` ([Configuration](configuration.md#configuration)).
 - It works with a host firewall on, and it is safe to run again, to add another TV, say.
 - Nothing found? See [Troubleshooting](troubleshooting.md#troubleshooting); you can also give the TV's address: `beam setup 192.168.1.20`. `beam discover` just lists what's on the network.

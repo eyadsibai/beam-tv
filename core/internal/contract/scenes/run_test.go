@@ -341,7 +341,8 @@ func TestASceneTVOfOnesOwn(t *testing.T) {
 	must(t, os.MkdirAll(h.Path("config/beam/keys"), 0o700))
 	h.File("config/beam/keys/lg1.lg-devmode-token", "abc\n", 0o600)
 	h.File("config/beam/keys/lg2.lg-devmode-token", "def\n", 0o600)
-	lg2 := "lgtv: couldn't reach developer.lge.com (<urlopen error [Errno 111] Connection refused>)\n" // lg2's alone
+	// lg2's alone; the number is the system's (111 on Linux, 61 on macOS)
+	lg2 := fmt.Sprintf("lgtv: couldn't reach developer.lge.com (<urlopen error [Errno %d] Connection refused>)\n", int(syscall.ECONNREFUSED))
 	h.Beam("-t", "lg2", "devmode", "renew").Want(1, "", lg2)
 	h.With("BEAM_SCENE_TV=").Beam("-t", "lg2", "devmode", "renew").Want(1, "", lg2)
 }
