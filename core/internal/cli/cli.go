@@ -721,47 +721,32 @@ func (c *command) dispatch(ctx context.Context, o op, rest []string, tv *config.
 	return c.stoppably(ctx, func(ctx context.Context) int { return c.do(ctx, o, rest, tv) })
 }
 
-// giveUpAfter is how long a TV command has to end once a SIGTERM or a SIGHUP has ended its
-// context (signalled): beam then ends by the signal all the same. An LG TV's connection, which
-// isn't given the context, ends so; Android TV's Info key (held 700 ms) has time to let go.
-var giveUpAfter = 2 * time.Second
-
-// signalled runs do, a TV command, so that a SIGTERM or a SIGHUP that it doesn't catch itself
-// still leaves its line in the log, as the bash beam's last act (tvcommon.py's supervise)
-// wrote it: exit 143 or 129, "stopped by a signal", and beam then ends by the signal. The
-// signal ends do's context; a command that hasn't ended within giveUpAfter is left as it is.
-// The signals stay caught until do ends, so one a command holds back and sends again (Android
-// TV's Info key, held down) ends it the same way. A command that catches them itself (pipe,
-// remote, pair, ...) does as it says: untilSignal's first signal gives them back.
+// signalled runs do, a TV command, so that a Ctrl-C, a SIGTERM or a SIGHUP that it doesn't catch
+// itself still leaves its line in the log, as the bash beam's last act (tvcommon.py's supervise)
+// wrote it: exit 130, 143 or 129, "stopped by a signal". beam then ends by the signal at once,
+// as the tool supervise ran did, so what the command was waiting to do (its turn to mute, say)
+// isn't done. A command that catches the signal itself (untilSignal: pipe, remote, pair, ...)
+// does as it says, and a moment a driver holds signals back for (device.HoldSignals: Android
+// TV's Info key, held down) is waited for. One ignored since beam started (nohup, a script's
+// `beam ... &`) stays ignored.
 func (c *command) signalled(ctx context.Context, do func(context.Context) int) int {
-	ctx, catching := untilSignalThen(ctx, func(func()) {}, syscall.SIGTERM, syscall.SIGHUP)
-	defer catching.stop()
+	ch := make(chan os.Signal, 1)
+	notify(ch, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	defer signal.Stop(ch)
 	done := make(chan int, 1)
 	go func() { done <- do(ctx) }()
-	var code int
 	select {
-	case code = <-done:
-	case <-ctx.Done():
-		if !byASignal(ctx) { // whoever made ctx ended it: as without signalled
-			code = <-done
-			break
+	case code := <-done:
+		return code
+	case sig := <-ch:
+		if catchers.Load() > 0 { // the command's own to say
+			return <-done
 		}
-		select {
-		case code = <-done:
-		case <-time.After(giveUpAfter):
+		for device.SignalsHeld() {
+			time.Sleep(20 * time.Millisecond)
 		}
+		return c.stoppedBy(sig.(syscall.Signal))
 	}
-	catching.last()
-	if byASignal(ctx) {
-		return c.stopped(ctx)
-	}
-	return code
-}
-
-// byASignal says whether ctx ended by a signal untilSignal caught.
-func byASignal(ctx context.Context) bool {
-	var g gotSignal
-	return errors.As(context.Cause(ctx), &g)
 }
 
 // stoppably runs do until it ends, or a signal ends it and then beam. Whoever read beam's

@@ -148,10 +148,11 @@ func newSilentTV(t *testing.T) (*home, *atomic.Int32) {
 	return h, accepted
 }
 
-// A TV command that doesn't catch a SIGTERM or a SIGHUP itself still ends by it with its line,
-// as the bash beam's supervise wrote it: beam play, waiting for a TV that never answers.
+// A TV command that doesn't catch a SIGINT, a SIGTERM or a SIGHUP itself still ends by it with
+// its line, as the bash beam's supervise wrote it (exit 130, 143 or 129): beam play, waiting
+// for a TV that never answers.
 func TestLastAct_AShortCommandStoppedWhileItWaits(t *testing.T) {
-	for _, sig := range []syscall.Signal{syscall.SIGTERM, syscall.SIGHUP} {
+	for _, sig := range []syscall.Signal{syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP} {
 		t.Run(sig.String(), func(t *testing.T) {
 			h, accepted := newSilentTV(t)
 			p := h.Start("play")

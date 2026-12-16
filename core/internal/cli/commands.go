@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
@@ -469,6 +470,7 @@ func untilSignal(ctx context.Context, sigs ...os.Signal) (context.Context, *catc
 func untilSignalThen(ctx context.Context, first func(reset func()), sigs ...os.Signal) (context.Context, *catching) {
 	ctx, cancel := context.WithCancelCause(ctx)
 	c := &catching{ch: make(chan os.Signal, 1), cancel: cancel, ended: make(chan struct{}), read: make(chan struct{})}
+	catchers.Add(1)
 	notify(c.ch, sigs...)
 	go func() {
 		defer close(c.read)
@@ -488,6 +490,10 @@ func untilSignalThen(ctx context.Context, first func(reset func()), sigs ...os.S
 	return ctx, c
 }
 
+// catchers counts the untilSignals in force: while there's one, the command catches its signals
+// itself (signalled leaves them to it).
+var catchers atomic.Int32
+
 // catching is untilSignal's hold on its signals.
 type catching struct {
 	ch          chan os.Signal
@@ -501,6 +507,7 @@ func (c *catching) last() {
 	c.once.Do(func() {
 		signal.Stop(c.ch) // nothing is sent to ch once this returns
 		close(c.ended)
+		catchers.Add(-1)
 	})
 	<-c.read
 }
