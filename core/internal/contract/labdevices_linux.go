@@ -94,6 +94,10 @@ func labRun(ask labAsk) (labGot, error) {
 	for _, d := range devices {
 		d.close()
 		got.Heard[d.spec.IP] = d.heard
+		if d.leftOpen && got.Error == "" {
+			got.Error = fmt.Sprintf("its device at %s: %s left something running that kept its output open %v after it "+
+				"was stopped", d.spec.IP, d.spec.Run[0], helperGrace)
+		}
 	}
 	devices = nil
 	return got, nil
@@ -133,6 +137,7 @@ type labDevice struct {
 	closed    bool
 	program   *exec.Cmd // the device's Run
 	said      output    // its stderr
+	leftOpen  bool      // something it started kept its output open after it was stopped
 }
 
 func startDevice(spec Device) (d *labDevice, err error) {
@@ -462,7 +467,11 @@ func (d *labDevice) close() {
 	}
 	if d.program != nil { // its group: whatever it started goes too
 		syscall.Kill(-d.program.Process.Pid, syscall.SIGKILL)
+		// Killed, it isn't a clean exit, so Wait doesn't say ErrWaitDelay: what kept its output
+		// open is that Wait took the whole delay
+		start := time.Now()
 		d.program.Wait()
+		d.leftOpen = time.Since(start) >= helperGrace
 	}
 	d.done.Wait()
 }
@@ -476,6 +485,7 @@ func (d *labDevice) start() error {
 	cmd.Dir = "/"
 	cmd.Stderr = &d.said
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.WaitDelay = helperGrace // for what it started in a session of its own, holding its output
 	out, err := cmd.StdoutPipe()
 	if err != nil {
 		return err

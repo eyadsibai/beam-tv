@@ -32,7 +32,21 @@ func TestMain(m *testing.M) {
 		os.Exit(code)
 	}
 	Main(m, Programs{"killed-run": killedRun, "which-network": whichNetwork,
-		"stand-in": func([]string) int { fmt.Println("the stand-in"); return 0 }, "greeter": greeter})
+		"stand-in": func([]string) int { fmt.Println("the stand-in"); return 0 }, "greeter": greeter, "leaves-one": leavesOne})
+}
+
+// leavesOne is a lab's device that starts a program in a session of its own, which keeps its
+// stderr open after the device is stopped, as a daemon that forgets to let go of it would.
+func leavesOne([]string) int {
+	stray := exec.Command("/bin/sleep", "20")
+	stray.Stderr = os.Stderr
+	stray.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	if err := stray.Start(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	fmt.Println("ready")
+	select {}
 }
 
 // greeter is a lab's device: it says hello on each connection to the address it's given, once

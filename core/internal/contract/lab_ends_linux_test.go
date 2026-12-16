@@ -46,6 +46,23 @@ func TestLab_ARunsHelperThatKeepsItsOutput(t *testing.T) {
 	}
 }
 
+// A device's program that leaves something holding its output fails the run soon after the
+// device is stopped, without waiting for that to end.
+func TestLab_ADevicesHelperThatKeepsItsOutput(t *testing.T) {
+	t.Parallel()
+	n := Lab(t)
+	h := New(t)
+	start := time.Now()
+	leaves := Device{IP: "192.0.2.9", Run: []string{"leaves-one"}, Ready: "ready"}
+	said := failures(t, h, func(h *Home) { n.Run(h, []Device{leaves}, "bash", "-c", "true") })
+	if !strings.Contains(said, "its device at 192.0.2.9: leaves-one left something running that kept its output open") {
+		t.Errorf("it said %q", said)
+	}
+	if took := time.Since(start); took > 15*time.Second {
+		t.Errorf("it took %v", took)
+	}
+}
+
 // A lab that isn't ready in time, as when ip never returns, is ended and fails its test.
 func TestLab_NotReadyInTime(t *testing.T) {
 	t.Parallel()
