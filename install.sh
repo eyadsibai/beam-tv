@@ -6,6 +6,9 @@
 #   ./install.sh --dev        link the plugin's files too, so edits show up live (`omarchy
 #                             plugin validate` refuses linked plugins; the bar loads them)
 #   ./install.sh --uninstall  remove what it installed (your TV settings are kept)
+#   ./install.sh --build-only build the Go program in this checkout, and nothing else: nothing in
+#                             $HOME is linked, copied or restarted (for a home-manager setup
+#                             that links the checkout's files itself, after a git pull)
 #
 # The plugin is copied because Omarchy won't validate or update a plugin folder that
 # holds symlinks. A copy carries a .installed-from file naming this checkout.
@@ -16,9 +19,10 @@ mode=install force=0 dev=0
 for arg in "$@"; do
   case "$arg" in
     --uninstall) mode=uninstall ;;
+    --build-only) mode=build ;;
     --force) force=1 ;;
     --dev) dev=1 ;;
-    -h|--help) sed -n '2,11s/^# \{0,1\}//p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,14s/^# \{0,1\}//p' "$0"; exit 0 ;;
     *) echo "install.sh: unknown option '$arg' (see --help)" >&2; exit 2 ;;
   esac
 done
@@ -194,6 +198,9 @@ if [[ $mode == uninstall ]]; then
 fi
 
 build_core
+if [[ $mode == build ]]; then
+  exit 0
+fi
 skipped=0
 # --dev links the plugin files: first take away a copy an earlier install made
 if (( dev )); then
