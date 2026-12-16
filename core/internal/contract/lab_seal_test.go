@@ -81,12 +81,14 @@ func TestTheLabsRules(t *testing.T) {
 	outside := t.TempDir()
 	// The stand-ins for what setup runs as root, or that changes this computer, are the only
 	// ones a run can reach: the real one in their place, or a folder of real ones on the PATH
-	// ahead of them, is refused
+	// ahead of them, is refused. A computer without one (CI has no omarchy, nor ufw) has a
+	// real program out of the home under its name, which is refused the same, whatever it's
+	// called
 	real := func(name string) func(h *Home) *Home {
 		return func(h *Home) *Home {
 			path, err := exec.LookPath(name)
 			if err != nil {
-				h.t.Skipf("this computer has no %s", name)
+				path = "/bin/sh"
 			}
 			h.Stub(name, "exit 0")
 			h.must(os.Remove(h.Path("bin", name)))
@@ -106,6 +108,7 @@ func TestTheLabsRules(t *testing.T) {
 		"the real systemctl":             {real("systemctl"), nil},
 		"the real ufw":                   {real("ufw"), nil},
 		"the real omarchy":               {real("omarchy"), nil},
+		"one this computer hasn't":       {real("beam-contract-no-such-program"), nil},
 		"real ones ahead on the PATH":    {path("/usr/bin", "/bin", "BIN"), nil},
 		"real ones behind on the PATH":   {path("BIN", "/usr/bin", "/bin"), nil},
 		"10.x":                           {nil, []string{"setup", "10.0.0.5"}},
