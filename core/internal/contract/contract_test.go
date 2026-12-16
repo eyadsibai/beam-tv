@@ -32,21 +32,33 @@ func TestMain(m *testing.M) {
 		os.Exit(code)
 	}
 	Main(m, Programs{"killed-run": killedRun, "which-network": whichNetwork,
-		"stand-in": func([]string) int { fmt.Println("the stand-in"); return 0 }, "greeter": greeter, "leaves-one": leavesOne})
+		"stand-in": func([]string) int { fmt.Println("the stand-in"); return 0 }, "greeter": greeter, "leaves-one": leavesOne, "stray": stray})
 }
 
 // leavesOne is a lab's device that starts a program in a session of its own, which keeps its
-// stderr open after the device is stopped, as a daemon that forgets to let go of it would.
+// stderr open after the device is stopped, as a daemon that forgets to let go of it would. The
+// program is this one again (stray): no other is there in every build, the Nix sandbox's has
+// only /bin/sh.
 func leavesOne([]string) int {
-	stray := exec.Command("/bin/sleep", "20")
-	stray.Stderr = os.Stderr
-	stray.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	exe, err := os.Executable()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	stray := &exec.Cmd{Path: exe, Args: []string{"stray"}, Stderr: os.Stderr, SysProcAttr: &syscall.SysProcAttr{Setsid: true}}
 	if err := stray.Start(); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
 	fmt.Println("ready")
-	select {}
+	time.Sleep(time.Hour) // until it's stopped
+	return 0
+}
+
+// stray is what leavesOne leaves: it outlives the lab's wait for a device's output by far.
+func stray([]string) int {
+	time.Sleep(20 * time.Second)
+	return 0
 }
 
 // greeter is a lab's device: it says hello on each connection to the address it's given, once

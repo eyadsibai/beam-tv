@@ -1,8 +1,10 @@
 package contract
 
 import (
+	"bufio"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -61,6 +63,45 @@ func TestLab_ADevicesHelperThatKeepsItsOutput(t *testing.T) {
 	}
 	if took := time.Since(start); took > 15*time.Second {
 		t.Errorf("it took %v", took)
+	}
+}
+
+// The device above runs until it's stopped: one that ended by itself would leave the lab
+// nothing to stop, and the test above would pass without the lab's part.
+func TestLab_LeavesOneRunsUntilStopped(t *testing.T) {
+	t.Parallel()
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	said, err := os.Create(filepath.Join(t.TempDir(), "stderr")) // a file: nothing copies it
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer said.Close()
+	c := &exec.Cmd{Path: exe, Args: []string{"leaves-one"}, Stderr: said}
+	out, err := c.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Start(); err != nil {
+		t.Fatal(err)
+	}
+	if line, _ := bufio.NewReader(out).ReadString('\n'); line != "ready\n" {
+		t.Errorf("it said %q, want ready", line)
+	}
+	ended := make(chan struct{})
+	go func() {
+		c.Wait()
+		close(ended)
+	}()
+	select {
+	case <-ended:
+		b, _ := os.ReadFile(said.Name())
+		t.Errorf("it ended by itself: %q", b)
+	case <-time.After(time.Second):
+		c.Process.Kill()
+		<-ended
 	}
 }
 
