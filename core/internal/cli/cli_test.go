@@ -241,7 +241,6 @@ func TestDeclinedHandsTheRunBack(t *testing.T) {
 		{[]string{"box", "vol", "3"}, nil},
 		{[]string{"vol"}, map[string]string{"BEAM_TV": "box"}},
 		{[]string{"-t"}, nil},
-		{[]string{"-t", "kitchen", "vol"}, nil}, // the bash beam says there's no such TV
 		{[]string{"vol"}, map[string]string{"BEAM_NO_CORE": "1"}},
 		{[]string{"box", "pipe"}, nil}, // another kind of TV
 		{[]string{"remote"}, map[string]string{"BEAM_TV": "box"}},
@@ -257,7 +256,6 @@ func TestDeclinedHandsTheRunBack(t *testing.T) {
 		{[]string{"shot"}, map[string]string{"BEAM_TV": "box"}},
 		{[]string{"box", "play"}, nil},
 		{[]string{"box", "pair"}, nil},
-		{[]string{"box", "devmode", "renew"}, nil},
 		{[]string{"tv", "play"}, nil},
 		{[]string{"box", "youtube", "x"}, nil}, // another kind of TV
 		{[]string{"box", "youtube", "search", "--on-tv", "x"}, nil},
@@ -265,7 +263,6 @@ func TestDeclinedHandsTheRunBack(t *testing.T) {
 		{[]string{"tv", "youtube", "x"}, nil},
 		// what only the bash beam does for a Samsung TV
 		{[]string{"-t", "sam", "tv", "find"}, nil},
-		{[]string{"sam", "devmode"}, nil},
 		{[]string{"-t", "sam", "youtube", "search", "--on-tv", "x"}, nil},
 	} {
 		got := handedOver(t)

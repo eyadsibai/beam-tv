@@ -194,13 +194,14 @@ func (c *command) status(ctx context.Context) int {
 }
 
 // on is beam on: a driver that can wake its TV does; one that can't checks that it
-// answers (a Chromecast is on while its TV is), and says so when it doesn't.
+// answers (a Chromecast is on while its TV is), and says so when it doesn't. A kind with no
+// words for that can't turn its TV on, and says so.
 func (c *command) on(ctx context.Context) int {
 	w, ok := c.drv.(device.Waker)
 	if !ok {
 		v := c.voice()
 		if v.notOn == "" {
-			return c.declined()
+			return c.cantDo("turn on")
 		}
 		s, code := c.connect(ctx, c.stderr)
 		if code != 0 {

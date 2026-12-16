@@ -293,7 +293,7 @@ func TestBothWays_WithoutBeamCore(t *testing.T) {
 // ---------- what beam-core hands back to the bash beam: the same as without it ----------
 
 func TestHandedBack_WhatOnlyBashSays(t *testing.T) {
-	eachArgs(t, [][]string{{"devmode"}, {"youtube", "search", "--on-tv", "cats"}}, func(t *testing.T, args []string) {
+	eachArgs(t, [][]string{{"youtube", "search", "--on-tv", "cats"}}, func(t *testing.T, args []string) {
 		h := newTV(t)
 		h.wantBothWays(nil, "", []string{"beam " + strings.Join(args, " ")}, args...)
 		if r := h.Home.Beam(args...); r.Code == 0 {

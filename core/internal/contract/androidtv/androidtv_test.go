@@ -278,7 +278,7 @@ func inGo(args []string) bool {
 		return slices.Contains(words, "--all")
 	}
 	return len(words) > 0 && slices.Contains(beamWords, words[0]) &&
-		!slices.Contains([]string{"devmode", "cast", "screen"}, words[0]) &&
+		!slices.Contains([]string{"cast", "screen"}, words[0]) &&
 		!(len(words) > 1 && words[0] == "youtube" && words[1] == "search")
 }
 

@@ -154,6 +154,9 @@ func (c *command) devmode(ctx context.Context, args []string) int {
 			return code
 		}
 	}
+	if c.kind != "" && c.kind != "lg" {
+		return c.die("devmode is for LG webOS TVs only")
+	}
 	return c.devmodeOn(ctx, c.drv, args)
 }
 
