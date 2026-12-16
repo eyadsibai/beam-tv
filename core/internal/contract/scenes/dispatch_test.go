@@ -76,11 +76,12 @@ func TestScreenDispatch(t *testing.T) {
 	if contract.InGo() {
 		// The Go launcher runs the screen code in-process. With the desktop
 		// helpers absent, each form still reaches its own operation.
-		const sunshine = "tv-screen: sunshine isn't installed. sudo pacman -S sunshine\n"
-		h.Beam("screen", "extend").Want(1, "", sunshine)
+		// The rest of the diagnostic is the distribution's installation hint.
+		const sunshine = `tv-screen: sunshine isn't installed\. [^\n]+\n`
+		h.Beam("screen", "extend").WantMatch(1, "", sunshine)
 		h.Beam("screen", "status", "--json").Want(0, "{\n  \"active\": false,\n  \"mode\": \"\",\n"+
 			"  \"layout\": \"\",\n  \"output\": \"\",\n  \"sunshine\": false,\n  \"streaming\": false,\n  \"audio\": \"tv\"\n}\n", "")
-		h.Beam("screen").Want(1, "", sunshine)
+		h.Beam("screen").WantMatch(1, "", sunshine)
 		h.Beam("headless", "on").Want(1, "", "tv-screen: hyprctl not found (needs Hyprland)\n"+
 			"tv-screen: couldn't add the virtual screen\n")
 		goRan(t, h, "beam screen extend", "beam screen status --json", "beam screen", "beam headless on")
