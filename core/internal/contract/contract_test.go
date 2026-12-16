@@ -724,8 +724,9 @@ func TestLoopback(t *testing.T) {
 func TestLoopback_AskedAgainInTheSameTest(t *testing.T) {
 	t.Parallel()
 	lock := filepath.Join(t.TempDir(), "lock") // not the run's: another run may have it
+	ports := []int{freePort(t)}                // a TV's own, as it were: one with none needs no turn
 	held := &recorder{TB: t}
-	if host := loopback(held, true, lock, nil); host != "127.0.0.1" {
+	if host := loopback(held, true, lock, ports); host != "127.0.0.1" {
 		t.Fatal(host)
 	}
 	ended := false
@@ -740,7 +741,7 @@ func TestLoopback_AskedAgainInTheSameTest(t *testing.T) {
 		as   testing.TB
 	}{{"itself", held}, {"a subtest", named{t, t.Name() + "/pair"}}} {
 		r := &recorder{TB: c.as}
-		if done := asks(r, lock, 10*time.Second); !done {
+		if done := asks(r, lock, ports, 10*time.Second); !done {
 			t.Fatalf("%s: it waited for its own turn", c.name)
 		}
 		if said := r.end(); said != refused {
@@ -749,17 +750,47 @@ func TestLoopback_AskedAgainInTheSameTest(t *testing.T) {
 	}
 	other := &recorder{TB: named{t, t.Name() + "Too"}}
 	defer other.end()
-	if asks(other, lock, time.Second) {
+	if asks(other, lock, ports, time.Second) {
 		t.Fatalf("another test didn't wait for its turn; it said %q", other.said)
 	}
 	held.end()
 	ended = true
-	if !asks(other, lock, 10*time.Second) {
+	if !asks(other, lock, ports, 10*time.Second) {
 		t.Fatal("another test didn't have the turn after")
 	}
 	if len(other.said) > 0 {
 		t.Errorf("another test had the turn, and it said %q", other.said)
 	}
+}
+
+// A simulator on random ports can't clash with another on 127.0.0.1, so with only that address
+// it takes no turn: not while another test has it, nor in the test that has it.
+func TestLoopback_NoPortsNoTurn(t *testing.T) {
+	t.Parallel()
+	lock := filepath.Join(t.TempDir(), "lock")
+	held := &recorder{TB: t}
+	loopback(held, true, lock, []int{freePort(t)})
+	defer held.end()
+	for _, as := range []testing.TB{named{t, t.Name() + "Too"}, held} {
+		r := &recorder{TB: as}
+		if !asks(r, lock, nil, 10*time.Second) {
+			t.Fatalf("%s waited for a turn", as.Name())
+		}
+		if said := r.end(); said != "" {
+			t.Errorf("%s: it said %q", as.Name(), said)
+		}
+	}
+}
+
+// freePort is a port free on 127.0.0.1 just now.
+func freePort(t *testing.T) int {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	return l.Addr().(*net.TCPAddr).Port
 }
 
 // named is t, by another name.
@@ -772,16 +803,16 @@ func (n named) Name() string { return n.name }
 
 var asking sync.Map // the recorders whose loopback hasn't returned, and the channel it closes
 
-// asks is whether r's request for 127.0.0.1 (taking turns on lock), made now or before, has
-// ended within wait.
-func asks(r *recorder, lock string, wait time.Duration) bool {
+// asks is whether r's request for 127.0.0.1 with ports (taking turns on lock), made now or
+// before, has ended within wait.
+func asks(r *recorder, lock string, ports []int, wait time.Duration) bool {
 	done := make(chan struct{})
 	if was, ok := asking.LoadOrStore(r, done); ok {
 		done = was.(chan struct{})
 	} else {
 		go func() {
 			defer close(done)
-			loopback(r, true, lock, nil)
+			loopback(r, true, lock, ports)
 		}()
 	}
 	select {
