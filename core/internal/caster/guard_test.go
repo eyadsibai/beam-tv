@@ -712,9 +712,12 @@ func TestAHomeServerOverHTTPS(t *testing.T) {
 }
 
 // Through the user's proxy, a name whose DNS leads home isn't fetched from: the proxy would go
-// there. One the DNS doesn't answer is the proxy's to find; an address that a VPN or proxy app
-// made up for every name is its own, as that app is the proxy.
+// there. With CAST_PROXY_DNS=1, where the user says the proxy looks names up itself, one the DNS
+// doesn't answer is the proxy's to find, and an address that a VPN or proxy app made up for
+// every name is its own, as that app is the proxy; and the proxy is given the names. (Without it,
+// the proxy is given the addresses that were checked: guard_rebind_test.go.)
 func TestANameThatLeadsHomeThroughAProxy(t *testing.T) {
+	t.Setenv("CAST_PROXY_DNS", "1")
 	d := named(t)
 	var mu sync.Mutex
 	var asked []string
@@ -850,7 +853,7 @@ func TestANameTheDNSFailsThroughAProxy(t *testing.T) {
 		{context.Canceled, false, true},
 	} {
 		lookupIP = func(context.Context, string) ([]netip.Addr, error) { return nil, c.err }
-		_, home, err := leadsHome(context.Background(), "x.example", 80)
+		_, home, _, err := leadsHome(context.Background(), "x.example", 80)
 		if home != c.home || (err != nil) != c.bad {
 			t.Errorf("%v: home %v, err %v", c.err, home, err)
 		}
@@ -870,7 +873,7 @@ func TestANameTheDNSFailsThroughAProxy(t *testing.T) {
 	// It doesn't wait on the DNS for long
 	lookupIP = func(ctx context.Context, _ string) ([]netip.Addr, error) { <-ctx.Done(); return nil, ctx.Err() }
 	start := time.Now()
-	if _, _, err := leadsHome(context.Background(), "x.example", 80); err == nil || time.Since(start) > lookupWait+2*time.Second {
+	if _, _, _, err := leadsHome(context.Background(), "x.example", 80); err == nil || time.Since(start) > lookupWait+2*time.Second {
 		t.Error(err, time.Since(start))
 	}
 }
@@ -981,7 +984,8 @@ func TestAProxyFromTheEnvironment(t *testing.T) {
 	}))
 	defer proxy.Close()
 	cmd := exec.Command(os.Args[0], "-test.run=^TestAProxyFromTheEnvironment$", "-test.v")
-	cmd.Env = append(os.Environ(), "BEAM_TEST_PROXIED=1", "http_proxy="+proxy.URL, "HTTP_PROXY="+proxy.URL, "no_proxy=", "NO_PROXY=")
+	// (CAST_PROXY_DNS=1: the proxy finds the names, which this computer's DNS doesn't know)
+	cmd.Env = append(os.Environ(), "BEAM_TEST_PROXIED=1", "http_proxy="+proxy.URL, "HTTP_PROXY="+proxy.URL, "no_proxy=", "NO_PROXY=", "CAST_PROXY_DNS=1")
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
