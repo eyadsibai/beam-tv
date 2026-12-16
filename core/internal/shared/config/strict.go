@@ -29,6 +29,7 @@ const (
 	writeItAs   = notRun + ": write it as %s"
 	theEnvs     = notRun + ": %s is the environment's, not a setting; set it there instead"
 	notASetting = notRun + ": %s isn't a setting, as settings' names are in capitals (CAST_HWENC): remove the line"
+	proxyCase   = notRun + ": %s is read in small letters or in capitals: write it as %s or %s"
 	aBOM        = "a byte order mark starts the file, which makes its first line no setting: save it without one"
 )
 
@@ -63,7 +64,8 @@ func firstNotPlain(text string, values map[string]string) (int, string) {
 }
 
 // linesAsRead are a settings file's lines: \r\n and \r end one too, as where the settings are
-// read (ParseSettings).
+// read (ParseSettings), and as the bash beam's Python read them. A change splits them the
+// same way (textLines).
 func linesAsRead(text string) []string {
 	return strings.Split(strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n"), "\n")
 }
@@ -85,6 +87,8 @@ func plainWhy(l string, values map[string]string) string {
 		switch {
 		case m != nil && shellNames.MatchString(m[1]): // what a shell, or what it runs, goes by
 			return fmt.Sprintf(theEnvs, m[1])
+		case m != nil && aProxy.MatchString(m[1]) && !plainName.MatchString(m[1]): // Https_Proxy
+			return fmt.Sprintf(proxyCase, m[1], strings.ToLower(m[1]), strings.ToUpper(m[1]))
 		case m != nil && !plainName.MatchString(m[1]): // a shell's own variable, size=1920x1080
 			return fmt.Sprintf(notASetting, m[1])
 		case m != nil && (strings.ContainsAny(l, "$`") || strings.HasPrefix(l[len(m[0]):], "~")):

@@ -163,6 +163,7 @@ var notPlain = []struct {
 	{"a space that isn't one", "BEAM_TV_a=lg\u00a0127.0.0.20\n", 1},
 	{"a form feed", "# one\fBEAM_TV=x\n" + tvA, 1},
 	{"a shell's own variable", tvA + "kind=samsung\n", 2},
+	{"a proxy as nothing reads it", tvA + "Https_Proxy=http://127.0.0.1:3128\n", 2},
 }
 
 // refusedAt is a refusal of the settings at path's line, with nothing run and nothing changed.
@@ -314,14 +315,14 @@ func TestTheScreen(t *testing.T) {
 }
 
 // The proxies, which curl and Python read in small letters (http_proxy, https_proxy, ftp_proxy,
-// all_proxy, no_proxy, in any case), are settings too: what Beam runs has them as written.
+// all_proxy, no_proxy; or in capitals), are settings too: what Beam runs has them as written.
 func TestTheProxiesInSmallLetters(t *testing.T) {
 	h := newSameHome(t)
 	seen := h.Path("seen")
-	h.Stub("dlna", `printf '%s|%s|%s|%s|%s|%s\n' "$http_proxy" "$https_proxy" "$ftp_proxy" "$all_proxy" "$no_proxy" "$Https_Proxy" >'`+seen+`'; echo 20`)
+	h.Stub("dlna", `printf '%s|%s|%s|%s|%s|%s\n' "$http_proxy" "$https_proxy" "$ftp_proxy" "$all_proxy" "$no_proxy" "$HTTPS_PROXY" >'`+seen+`'; echo 20`)
 	settle(t, h, "BEAM_TV=box\nBEAM_TV_box='dlna 127.0.0.9'\nhttp_proxy=http://127.0.0.1:3128\n"+
 		"export https_proxy='http://127.0.0.1:3129'\nftp_proxy=http://127.0.0.1:3130\nall_proxy=socks5://127.0.0.1:1080\n"+
-		"no_proxy=localhost,.lan\nHttps_Proxy=http://127.0.0.1:3131\n", nil)
+		"no_proxy=localhost,.lan\nHTTPS_PROXY=http://127.0.0.1:3131\n", nil)
 	h.Beam("vol").Want(0, "20\n", "")
 	if got := read(t, h, "seen"); got != "http://127.0.0.1:3128|http://127.0.0.1:3129|http://127.0.0.1:3130|"+
 		"socks5://127.0.0.1:1080|localhost,.lan|http://127.0.0.1:3131\n" {

@@ -35,7 +35,11 @@ func TestPlainWhy(t *testing.T) {
 		{"export XDG_CACHE_HOME=/tmp/c", "XDG_CACHE_HOME is the environment's, not a setting; set it there instead"},
 		{"HTTP_PROXY=http://127.0.0.1:3128", ""},
 		{"http_proxy=http://127.0.0.1:3128\nhttps_proxy=http://127.0.0.1:3128\nftp_proxy=x\nall_proxy=socks5://127.0.0.1:1080\nno_proxy=localhost,.lan", ""},
-		{"export Https_Proxy=http://127.0.0.1:3128", ""}, // the five proxies, in any case
+		{"export HTTPS_PROXY=http://127.0.0.1:3128\nNO_PROXY=localhost", ""}, // or in capitals
+		// but not as curl, Python and Go never read them
+		{"export Https_Proxy=http://127.0.0.1:3128", "Https_Proxy is read in small letters or in capitals: " +
+			"write it as https_proxy or HTTPS_PROXY"},
+		{"No_proxy=x", "No_proxy is read in small letters or in capitals: write it as no_proxy or NO_PROXY"},
 		{"http_proxy=$PROXY", "write the value out, as http_proxy=value"},
 		{"socks_proxy=x", "socks_proxy isn't a setting, as settings' names are in capitals (CAST_HWENC): remove the line"},
 		{`A="open`, notALine},

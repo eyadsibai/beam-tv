@@ -1,4 +1,154 @@
 {
+  "CR, learned: -t a link den": {
+    "Code": 0,
+    "Out": "",
+    "Err": "",
+    "Config": "BEAM_TV_a='lg 127.0.0.20 speaker=den'\nBEAM_TV_b='lg 127.0.0.21'\nBEAM_SPEAKER_den=\"heos 127.0.0.41\"\nBEAM_TV=a\n",
+    "Learned": "BEAM_TV_z=\"lg 127.0.0.50 mac=aa:bb:cc:dd:ee:ff\"\n# BEAM_TV=z"
+  },
+  "CR, learned: -t a link s": {
+    "Code": 2,
+    "Out": "",
+    "Err": "beam: no speaker called 's' (known: den)\n",
+    "Config": "BEAM_TV_a=\"lg 127.0.0.20\"\rBEAM_TV_b='lg 127.0.0.21'\rBEAM_SPEAKER_den=\"heos 127.0.0.41\"\rBEAM_TV=a\r",
+    "Learned": "BEAM_TV_z=\"lg 127.0.0.50 mac=aa:bb:cc:dd:ee:ff\"\n# BEAM_TV=z"
+  },
+  "CR, learned: forget a": {
+    "Code": 0,
+    "Out": "forgot a\n",
+    "Err": "",
+    "Config": "BEAM_TV_b='lg 127.0.0.21'\nBEAM_SPEAKER_den=\"heos 127.0.0.41\"\nBEAM_TV=z\n",
+    "Learned": "BEAM_TV_z=\"lg 127.0.0.50 mac=aa:bb:cc:dd:ee:ff\"\n# BEAM_TV=z"
+  },
+  "CR, learned: forget b": {
+    "Code": 0,
+    "Out": "forgot b\n",
+    "Err": "",
+    "Config": "BEAM_TV_a=\"lg 127.0.0.20\"\nBEAM_SPEAKER_den=\"heos 127.0.0.41\"\nBEAM_TV=a\n",
+    "Learned": "BEAM_TV_z=\"lg 127.0.0.50 mac=aa:bb:cc:dd:ee:ff\"\n# BEAM_TV=z"
+  },
+  "CR, learned: forget living": {
+    "Code": 2,
+    "Out": "",
+    "Err": "beam: no TV called 'living' (known: z, a, b)\n",
+    "Config": "BEAM_TV_a=\"lg 127.0.0.20\"\rBEAM_TV_b='lg 127.0.0.21'\rBEAM_SPEAKER_den=\"heos 127.0.0.41\"\rBEAM_TV=a\r",
+    "Learned": "BEAM_TV_z=\"lg 127.0.0.50 mac=aa:bb:cc:dd:ee:ff\"\n# BEAM_TV=z"
+  },
+  "CR, learned: link den": {
+    "Code": 0,
+    "Out": "",
+    "Err": "",
+    "Config": "BEAM_TV_a='lg 127.0.0.20 speaker=den'\nBEAM_TV_b='lg 127.0.0.21'\nBEAM_SPEAKER_den=\"heos 127.0.0.41\"\nBEAM_TV=a\n",
+    "Learned": "BEAM_TV_z=\"lg 127.0.0.50 mac=aa:bb:cc:dd:ee:ff\"\n# BEAM_TV=z"
+  },
+  "CR, learned: link none": {
+    "Code": 0,
+    "Out": "",
+    "Err": "",
+    "Config": "BEAM_TV_a=\"lg 127.0.0.20\"\rBEAM_TV_b='lg 127.0.0.21'\rBEAM_SPEAKER_den=\"heos 127.0.0.41\"\rBEAM_TV=a\r",
+    "Learned": "BEAM_TV_z=\"lg 127.0.0.50 mac=aa:bb:cc:dd:ee:ff\"\n# BEAM_TV=z"
+  },
+  "CR, learned: logs --debug-on": {
+    "Code": 0,
+    "Out": "DEBUG lines are now on (BEAM_LOG_DEBUG in ~/config/beam/config)\n",
+    "Err": "",
+    "Config": "BEAM_TV_a=\"lg 127.0.0.20\"\nBEAM_TV_b='lg 127.0.0.21'\nBEAM_SPEAKER_den=\"heos 127.0.0.41\"\nBEAM_TV=a\nBEAM_LOG_DEBUG=1\n",
+    "Learned": "BEAM_TV_z=\"lg 127.0.0.50 mac=aa:bb:cc:dd:ee:ff\"\n# BEAM_TV=z"
+  },
+  "CR, learned: use a": {
+    "Code": 0,
+    "Out": "commands now go to a\n",
+    "Err": "",
+    "Config": "BEAM_TV_a=\"lg 127.0.0.20\"\rBEAM_TV_b='lg 127.0.0.21'\rBEAM_SPEAKER_den=\"heos 127.0.0.41\"\rBEAM_TV=a\r",
+    "Learned": "BEAM_TV_z=\"lg 127.0.0.50 mac=aa:bb:cc:dd:ee:ff\"\n# BEAM_TV=z"
+  },
+  "CR, learned: use b": {
+    "Code": 0,
+    "Out": "commands now go to b\n",
+    "Err": "",
+    "Config": "BEAM_TV_a=\"lg 127.0.0.20\"\nBEAM_TV_b='lg 127.0.0.21'\nBEAM_SPEAKER_den=\"heos 127.0.0.41\"\nBEAM_TV=b\n",
+    "Learned": "BEAM_TV_z=\"lg 127.0.0.50 mac=aa:bb:cc:dd:ee:ff\"\n# BEAM_TV=z"
+  },
+  "CR, learned: use living": {
+    "Code": 2,
+    "Out": "",
+    "Err": "beam: no TV called 'living' (known: z, a, b)\n",
+    "Config": "BEAM_TV_a=\"lg 127.0.0.20\"\rBEAM_TV_b='lg 127.0.0.21'\rBEAM_SPEAKER_den=\"heos 127.0.0.41\"\rBEAM_TV=a\r",
+    "Learned": "BEAM_TV_z=\"lg 127.0.0.50 mac=aa:bb:cc:dd:ee:ff\"\n# BEAM_TV=z"
+  },
+  "CR: -t a link den": {
+    "Code": 0,
+    "Out": "",
+    "Err": "",
+    "Config": "BEAM_TV_a='lg 127.0.0.20 speaker=den'\nBEAM_TV_b='lg 127.0.0.21'\nBEAM_SPEAKER_den=\"heos 127.0.0.41\"\nBEAM_TV=a\n"
+  },
+  "CR: -t a link s": {
+    "Code": 2,
+    "Out": "",
+    "Err": "beam: no speaker called 's' (known: den)\n",
+    "Config": "BEAM_TV_a=\"lg 127.0.0.20\"\rBEAM_TV_b='lg 127.0.0.21'\rBEAM_SPEAKER_den=\"heos 127.0.0.41\"\rBEAM_TV=a\r"
+  },
+  "CR: forget a": {
+    "Code": 0,
+    "Out": "forgot a\n",
+    "Err": "",
+    "Config": "BEAM_TV_b='lg 127.0.0.21'\nBEAM_SPEAKER_den=\"heos 127.0.0.41\"\nBEAM_TV=b\n"
+  },
+  "CR: forget b": {
+    "Code": 0,
+    "Out": "forgot b\n",
+    "Err": "",
+    "Config": "BEAM_TV_a=\"lg 127.0.0.20\"\nBEAM_SPEAKER_den=\"heos 127.0.0.41\"\nBEAM_TV=a\n"
+  },
+  "CR: forget living": {
+    "Code": 2,
+    "Out": "",
+    "Err": "beam: no TV called 'living' (known: a, b)\n",
+    "Config": "BEAM_TV_a=\"lg 127.0.0.20\"\rBEAM_TV_b='lg 127.0.0.21'\rBEAM_SPEAKER_den=\"heos 127.0.0.41\"\rBEAM_TV=a\r"
+  },
+  "CR: link den": {
+    "Code": 0,
+    "Out": "",
+    "Err": "",
+    "Config": "BEAM_TV_a='lg 127.0.0.20 speaker=den'\nBEAM_TV_b='lg 127.0.0.21'\nBEAM_SPEAKER_den=\"heos 127.0.0.41\"\nBEAM_TV=a\n"
+  },
+  "CR: link none": {
+    "Code": 0,
+    "Out": "",
+    "Err": "",
+    "Config": "BEAM_TV_a=\"lg 127.0.0.20\"\rBEAM_TV_b='lg 127.0.0.21'\rBEAM_SPEAKER_den=\"heos 127.0.0.41\"\rBEAM_TV=a\r"
+  },
+  "CR: logs --debug-on": {
+    "Code": 0,
+    "Out": "DEBUG lines are now on (BEAM_LOG_DEBUG in ~/config/beam/config)\n",
+    "Err": "",
+    "Config": "BEAM_TV_a=\"lg 127.0.0.20\"\nBEAM_TV_b='lg 127.0.0.21'\nBEAM_SPEAKER_den=\"heos 127.0.0.41\"\nBEAM_TV=a\nBEAM_LOG_DEBUG=1\n"
+  },
+  "CR: use a": {
+    "Code": 0,
+    "Out": "commands now go to a\n",
+    "Err": "",
+    "Config": "BEAM_TV_a=\"lg 127.0.0.20\"\rBEAM_TV_b='lg 127.0.0.21'\rBEAM_SPEAKER_den=\"heos 127.0.0.41\"\rBEAM_TV=a\r"
+  },
+  "CR: use b": {
+    "Code": 0,
+    "Out": "commands now go to b\n",
+    "Err": "",
+    "Config": "BEAM_TV_a=\"lg 127.0.0.20\"\nBEAM_TV_b='lg 127.0.0.21'\nBEAM_SPEAKER_den=\"heos 127.0.0.41\"\nBEAM_TV=b\n"
+  },
+  "CR: use living": {
+    "Code": 2,
+    "Out": "",
+    "Err": "beam: no TV called 'living' (known: a, b)\n",
+    "Config": "BEAM_TV_a=\"lg 127.0.0.20\"\rBEAM_TV_b='lg 127.0.0.21'\rBEAM_SPEAKER_den=\"heos 127.0.0.41\"\rBEAM_TV=a\r"
+  },
+  "CRLF, learned: -t a link den": {
+    "Code": 0,
+    "Out": "",
+    "Err": "",
+    "Config": "BEAM_TV_a='lg 127.0.0.20 speaker=den'\nBEAM_TV_b=lg\nBEAM_TV=b\nBEAM_SONOS_s=127.0.0.40\nBEAM_SPEAKER_den=\"heos 127.0.0.41\"\n",
+    "Learned": "BEAM_TV_z=\"lg 127.0.0.50 mac=aa:bb:cc:dd:ee:ff\"\n# BEAM_TV=z"
+  },
   "CRLF, learned: -t a link s": {
     "Code": 0,
     "Out": "",
@@ -11,6 +161,13 @@
     "Out": "forgot a\n",
     "Err": "",
     "Config": "BEAM_TV_b=lg\nBEAM_TV=b\nBEAM_SONOS_s=127.0.0.40\nBEAM_SPEAKER_den=\"heos 127.0.0.41\"\n",
+    "Learned": "BEAM_TV_z=\"lg 127.0.0.50 mac=aa:bb:cc:dd:ee:ff\"\n# BEAM_TV=z"
+  },
+  "CRLF, learned: forget b": {
+    "Code": 0,
+    "Out": "forgot b\n",
+    "Err": "",
+    "Config": "BEAM_TV_a=\"lg 127.0.0.20\" # x\nBEAM_TV=z\nBEAM_SONOS_s=127.0.0.40\nBEAM_SPEAKER_den=\"heos 127.0.0.41\"\n",
     "Learned": "BEAM_TV_z=\"lg 127.0.0.50 mac=aa:bb:cc:dd:ee:ff\"\n# BEAM_TV=z"
   },
   "CRLF, learned: forget living": {
@@ -62,6 +219,13 @@
     "Config": "BEAM_TV_a=\"lg 127.0.0.20\" # x\r\nBEAM_TV_b=lg\r\nBEAM_TV=b\r\nBEAM_SONOS_s=127.0.0.40\r\nBEAM_SPEAKER_den=\"heos 127.0.0.41\"\r\n",
     "Learned": "BEAM_TV_z=\"lg 127.0.0.50 mac=aa:bb:cc:dd:ee:ff\"\n# BEAM_TV=z"
   },
+  "CRLF, the usual, learned: -t a link den": {
+    "Code": 2,
+    "Out": "",
+    "Err": "beam: no TV called 'a' (known: z, living, bedroom, bed2)\n",
+    "Config": "# The TVs at home\r\nBEAM_TV=living\r\nBEAM_TV_living=\"lg 127.0.0.20 mac=aa:bb:cc:dd:ee:ff sonos=arc\"   # the big one\r\nexport BEAM_TV_bedroom=\"androidtv 127.0.0.30 cast=abc-1\"\r\nBEAM_TV_bed2='samsung 127.0.0.31'\r\n#BEAM_TV_attic=\"lg 127.0.0.99\"\r\nBEAM_SONOS_arc=127.0.0.40\r\nBEAM_SPEAKER_den=\"heos 127.0.0.41 pid=5\"\r\nDLNA_PORT=8765\r\n",
+    "Learned": "BEAM_TV_z=\"lg 127.0.0.50 mac=aa:bb:cc:dd:ee:ff\"\n# BEAM_TV=z"
+  },
   "CRLF, the usual, learned: -t a link s": {
     "Code": 2,
     "Out": "",
@@ -73,6 +237,13 @@
     "Code": 2,
     "Out": "",
     "Err": "beam: no TV called 'a' (known: z, living, bedroom, bed2)\n",
+    "Config": "# The TVs at home\r\nBEAM_TV=living\r\nBEAM_TV_living=\"lg 127.0.0.20 mac=aa:bb:cc:dd:ee:ff sonos=arc\"   # the big one\r\nexport BEAM_TV_bedroom=\"androidtv 127.0.0.30 cast=abc-1\"\r\nBEAM_TV_bed2='samsung 127.0.0.31'\r\n#BEAM_TV_attic=\"lg 127.0.0.99\"\r\nBEAM_SONOS_arc=127.0.0.40\r\nBEAM_SPEAKER_den=\"heos 127.0.0.41 pid=5\"\r\nDLNA_PORT=8765\r\n",
+    "Learned": "BEAM_TV_z=\"lg 127.0.0.50 mac=aa:bb:cc:dd:ee:ff\"\n# BEAM_TV=z"
+  },
+  "CRLF, the usual, learned: forget b": {
+    "Code": 2,
+    "Out": "",
+    "Err": "beam: no TV called 'b' (several match: bedroom, bed2)\n",
     "Config": "# The TVs at home\r\nBEAM_TV=living\r\nBEAM_TV_living=\"lg 127.0.0.20 mac=aa:bb:cc:dd:ee:ff sonos=arc\"   # the big one\r\nexport BEAM_TV_bedroom=\"androidtv 127.0.0.30 cast=abc-1\"\r\nBEAM_TV_bed2='samsung 127.0.0.31'\r\n#BEAM_TV_attic=\"lg 127.0.0.99\"\r\nBEAM_SONOS_arc=127.0.0.40\r\nBEAM_SPEAKER_den=\"heos 127.0.0.41 pid=5\"\r\nDLNA_PORT=8765\r\n",
     "Learned": "BEAM_TV_z=\"lg 127.0.0.50 mac=aa:bb:cc:dd:ee:ff\"\n# BEAM_TV=z"
   },
@@ -125,6 +296,12 @@
     "Config": "# The TVs at home\r\nBEAM_TV=living\r\nBEAM_TV_living=\"lg 127.0.0.20 mac=aa:bb:cc:dd:ee:ff sonos=arc\"   # the big one\r\nexport BEAM_TV_bedroom=\"androidtv 127.0.0.30 cast=abc-1\"\r\nBEAM_TV_bed2='samsung 127.0.0.31'\r\n#BEAM_TV_attic=\"lg 127.0.0.99\"\r\nBEAM_SONOS_arc=127.0.0.40\r\nBEAM_SPEAKER_den=\"heos 127.0.0.41 pid=5\"\r\nDLNA_PORT=8765\r\n",
     "Learned": "BEAM_TV_z=\"lg 127.0.0.50 mac=aa:bb:cc:dd:ee:ff\"\n# BEAM_TV=z"
   },
+  "CRLF, the usual: -t a link den": {
+    "Code": 2,
+    "Out": "",
+    "Err": "beam: no TV called 'a' (known: living, bedroom, bed2)\n",
+    "Config": "# The TVs at home\r\nBEAM_TV=living\r\nBEAM_TV_living=\"lg 127.0.0.20 mac=aa:bb:cc:dd:ee:ff sonos=arc\"   # the big one\r\nexport BEAM_TV_bedroom=\"androidtv 127.0.0.30 cast=abc-1\"\r\nBEAM_TV_bed2='samsung 127.0.0.31'\r\n#BEAM_TV_attic=\"lg 127.0.0.99\"\r\nBEAM_SONOS_arc=127.0.0.40\r\nBEAM_SPEAKER_den=\"heos 127.0.0.41 pid=5\"\r\nDLNA_PORT=8765\r\n"
+  },
   "CRLF, the usual: -t a link s": {
     "Code": 2,
     "Out": "",
@@ -135,6 +312,12 @@
     "Code": 2,
     "Out": "",
     "Err": "beam: no TV called 'a' (known: living, bedroom, bed2)\n",
+    "Config": "# The TVs at home\r\nBEAM_TV=living\r\nBEAM_TV_living=\"lg 127.0.0.20 mac=aa:bb:cc:dd:ee:ff sonos=arc\"   # the big one\r\nexport BEAM_TV_bedroom=\"androidtv 127.0.0.30 cast=abc-1\"\r\nBEAM_TV_bed2='samsung 127.0.0.31'\r\n#BEAM_TV_attic=\"lg 127.0.0.99\"\r\nBEAM_SONOS_arc=127.0.0.40\r\nBEAM_SPEAKER_den=\"heos 127.0.0.41 pid=5\"\r\nDLNA_PORT=8765\r\n"
+  },
+  "CRLF, the usual: forget b": {
+    "Code": 2,
+    "Out": "",
+    "Err": "beam: no TV called 'b' (several match: bedroom, bed2)\n",
     "Config": "# The TVs at home\r\nBEAM_TV=living\r\nBEAM_TV_living=\"lg 127.0.0.20 mac=aa:bb:cc:dd:ee:ff sonos=arc\"   # the big one\r\nexport BEAM_TV_bedroom=\"androidtv 127.0.0.30 cast=abc-1\"\r\nBEAM_TV_bed2='samsung 127.0.0.31'\r\n#BEAM_TV_attic=\"lg 127.0.0.99\"\r\nBEAM_SONOS_arc=127.0.0.40\r\nBEAM_SPEAKER_den=\"heos 127.0.0.41 pid=5\"\r\nDLNA_PORT=8765\r\n"
   },
   "CRLF, the usual: forget living": {
@@ -179,6 +362,12 @@
     "Err": "",
     "Config": "# The TVs at home\r\nBEAM_TV=living\r\nBEAM_TV_living=\"lg 127.0.0.20 mac=aa:bb:cc:dd:ee:ff sonos=arc\"   # the big one\r\nexport BEAM_TV_bedroom=\"androidtv 127.0.0.30 cast=abc-1\"\r\nBEAM_TV_bed2='samsung 127.0.0.31'\r\n#BEAM_TV_attic=\"lg 127.0.0.99\"\r\nBEAM_SONOS_arc=127.0.0.40\r\nBEAM_SPEAKER_den=\"heos 127.0.0.41 pid=5\"\r\nDLNA_PORT=8765\r\n"
   },
+  "CRLF: -t a link den": {
+    "Code": 0,
+    "Out": "",
+    "Err": "",
+    "Config": "BEAM_TV_a='lg 127.0.0.20 speaker=den'\nBEAM_TV_b=lg\nBEAM_TV=b\nBEAM_SONOS_s=127.0.0.40\nBEAM_SPEAKER_den=\"heos 127.0.0.41\"\n"
+  },
   "CRLF: -t a link s": {
     "Code": 0,
     "Out": "",
@@ -190,6 +379,12 @@
     "Out": "forgot a\n",
     "Err": "",
     "Config": "BEAM_TV_b=lg\nBEAM_TV=b\nBEAM_SONOS_s=127.0.0.40\nBEAM_SPEAKER_den=\"heos 127.0.0.41\"\n"
+  },
+  "CRLF: forget b": {
+    "Code": 0,
+    "Out": "forgot b\n",
+    "Err": "",
+    "Config": "BEAM_TV_a=\"lg 127.0.0.20\" # x\nBEAM_TV=a\nBEAM_SONOS_s=127.0.0.40\nBEAM_SPEAKER_den=\"heos 127.0.0.41\"\n"
   },
   "CRLF: forget living": {
     "Code": 2,
@@ -233,6 +428,13 @@
     "Err": "beam: no TV called 'living' (known: a, b)\n",
     "Config": "BEAM_TV_a=\"lg 127.0.0.20\" # x\r\nBEAM_TV_b=lg\r\nBEAM_TV=b\r\nBEAM_SONOS_s=127.0.0.40\r\nBEAM_SPEAKER_den=\"heos 127.0.0.41\"\r\n"
   },
+  "a comment after a value, learned: -t a link den": {
+    "Code": 2,
+    "Out": "",
+    "Err": "beam: no speaker called 'den' (known: none yet; run: beam setup)\n",
+    "Config": "BEAM_TV_a=\"lg 127.0.0.20\"  # one\nBEAM_VIDEO_DIRS=a#b # c\n",
+    "Learned": "BEAM_TV_z=\"lg 127.0.0.50 mac=aa:bb:cc:dd:ee:ff\"\n# BEAM_TV=z"
+  },
   "a comment after a value, learned: -t a link s": {
     "Code": 2,
     "Out": "",
@@ -245,6 +447,13 @@
     "Out": "forgot a\n",
     "Err": "",
     "Config": "BEAM_VIDEO_DIRS=a#b # c\n",
+    "Learned": "BEAM_TV_z=\"lg 127.0.0.50 mac=aa:bb:cc:dd:ee:ff\"\n# BEAM_TV=z"
+  },
+  "a comment after a value, learned: forget b": {
+    "Code": 2,
+    "Out": "",
+    "Err": "beam: no TV called 'b' (known: z, a)\n",
+    "Config": "BEAM_TV_a=\"lg 127.0.0.20\"  # one\nBEAM_VIDEO_DIRS=a#b # c\n",
     "Learned": "BEAM_TV_z=\"lg 127.0.0.50 mac=aa:bb:cc:dd:ee:ff\"\n# BEAM_TV=z"
   },
   "a comment after a value, learned: forget living": {
@@ -296,6 +505,12 @@
     "Config": "BEAM_TV_a=\"lg 127.0.0.20\"  # one\nBEAM_VIDEO_DIRS=a#b # c\n",
     "Learned": "BEAM_TV_z=\"lg 127.0.0.50 mac=aa:bb:cc:dd:ee:ff\"\n# BEAM_TV=z"
   },
+  "a comment after a value: -t a link den": {
+    "Code": 2,
+    "Out": "",
+    "Err": "beam: no speaker called 'den' (known: none yet; run: beam setup)\n",
+    "Config": "BEAM_TV_a=\"lg 127.0.0.20\"  # one\nBEAM_VIDEO_DIRS=a#b # c\n"
+  },
   "a comment after a value: -t a link s": {
     "Code": 2,
     "Out": "",
@@ -307,6 +522,12 @@
     "Out": "forgot a\n",
     "Err": "",
     "Config": "BEAM_VIDEO_DIRS=a#b # c\n"
+  },
+  "a comment after a value: forget b": {
+    "Code": 2,
+    "Out": "",
+    "Err": "beam: no TV called 'b' (known: a)\n",
+    "Config": "BEAM_TV_a=\"lg 127.0.0.20\"  # one\nBEAM_VIDEO_DIRS=a#b # c\n"
   },
   "a comment after a value: forget living": {
     "Code": 2,
@@ -350,6 +571,13 @@
     "Err": "beam: no TV called 'living' (known: a)\n",
     "Config": "BEAM_TV_a=\"lg 127.0.0.20\"  # one\nBEAM_VIDEO_DIRS=a#b # c\n"
   },
+  "a shell's words in a comment, learned: -t a link den": {
+    "Code": 2,
+    "Out": "",
+    "Err": "beam: no speaker called 'den' (known: none yet; run: beam setup)\n",
+    "Config": "# X=$(pass show tv) `x` \"\nBEAM_TV_a='lg 127.0.0.20'\n",
+    "Learned": "BEAM_TV_z=\"lg 127.0.0.50 mac=aa:bb:cc:dd:ee:ff\"\n# BEAM_TV=z"
+  },
   "a shell's words in a comment, learned: -t a link s": {
     "Code": 2,
     "Out": "",
@@ -362,6 +590,13 @@
     "Out": "forgot a\n",
     "Err": "",
     "Config": "# X=$(pass show tv) `x` \"\n",
+    "Learned": "BEAM_TV_z=\"lg 127.0.0.50 mac=aa:bb:cc:dd:ee:ff\"\n# BEAM_TV=z"
+  },
+  "a shell's words in a comment, learned: forget b": {
+    "Code": 2,
+    "Out": "",
+    "Err": "beam: no TV called 'b' (known: z, a)\n",
+    "Config": "# X=$(pass show tv) `x` \"\nBEAM_TV_a='lg 127.0.0.20'\n",
     "Learned": "BEAM_TV_z=\"lg 127.0.0.50 mac=aa:bb:cc:dd:ee:ff\"\n# BEAM_TV=z"
   },
   "a shell's words in a comment, learned: forget living": {
@@ -413,6 +648,12 @@
     "Config": "# X=$(pass show tv) `x` \"\nBEAM_TV_a='lg 127.0.0.20'\n",
     "Learned": "BEAM_TV_z=\"lg 127.0.0.50 mac=aa:bb:cc:dd:ee:ff\"\n# BEAM_TV=z"
   },
+  "a shell's words in a comment: -t a link den": {
+    "Code": 2,
+    "Out": "",
+    "Err": "beam: no speaker called 'den' (known: none yet; run: beam setup)\n",
+    "Config": "# X=$(pass show tv) `x` \"\nBEAM_TV_a='lg 127.0.0.20'\n"
+  },
   "a shell's words in a comment: -t a link s": {
     "Code": 2,
     "Out": "",
@@ -424,6 +665,12 @@
     "Out": "forgot a\n",
     "Err": "",
     "Config": "# X=$(pass show tv) `x` \"\n"
+  },
+  "a shell's words in a comment: forget b": {
+    "Code": 2,
+    "Out": "",
+    "Err": "beam: no TV called 'b' (known: a)\n",
+    "Config": "# X=$(pass show tv) `x` \"\nBEAM_TV_a='lg 127.0.0.20'\n"
   },
   "a shell's words in a comment: forget living": {
     "Code": 2,
@@ -467,6 +714,13 @@
     "Err": "beam: no TV called 'living' (known: a)\n",
     "Config": "# X=$(pass show tv) `x` \"\nBEAM_TV_a='lg 127.0.0.20'\n"
   },
+  "a variable in single quotes, learned: -t a link den": {
+    "Code": 2,
+    "Out": "",
+    "Err": "beam: no speaker called 'den' (known: none yet; run: beam setup)\n",
+    "Config": "BEAM_VIDEO_DIRS='$NOWHERE $(x) `y`'\nBEAM_TV_a='lg 127.0.0.20'\n",
+    "Learned": "BEAM_TV_z=\"lg 127.0.0.50 mac=aa:bb:cc:dd:ee:ff\"\n# BEAM_TV=z"
+  },
   "a variable in single quotes, learned: -t a link s": {
     "Code": 2,
     "Out": "",
@@ -479,6 +733,13 @@
     "Out": "forgot a\n",
     "Err": "",
     "Config": "BEAM_VIDEO_DIRS='$NOWHERE $(x) `y`'\n",
+    "Learned": "BEAM_TV_z=\"lg 127.0.0.50 mac=aa:bb:cc:dd:ee:ff\"\n# BEAM_TV=z"
+  },
+  "a variable in single quotes, learned: forget b": {
+    "Code": 2,
+    "Out": "",
+    "Err": "beam: no TV called 'b' (known: z, a)\n",
+    "Config": "BEAM_VIDEO_DIRS='$NOWHERE $(x) `y`'\nBEAM_TV_a='lg 127.0.0.20'\n",
     "Learned": "BEAM_TV_z=\"lg 127.0.0.50 mac=aa:bb:cc:dd:ee:ff\"\n# BEAM_TV=z"
   },
   "a variable in single quotes, learned: forget living": {
@@ -530,6 +791,12 @@
     "Config": "BEAM_VIDEO_DIRS='$NOWHERE $(x) `y`'\nBEAM_TV_a='lg 127.0.0.20'\n",
     "Learned": "BEAM_TV_z=\"lg 127.0.0.50 mac=aa:bb:cc:dd:ee:ff\"\n# BEAM_TV=z"
   },
+  "a variable in single quotes: -t a link den": {
+    "Code": 2,
+    "Out": "",
+    "Err": "beam: no speaker called 'den' (known: none yet; run: beam setup)\n",
+    "Config": "BEAM_VIDEO_DIRS='$NOWHERE $(x) `y`'\nBEAM_TV_a='lg 127.0.0.20'\n"
+  },
   "a variable in single quotes: -t a link s": {
     "Code": 2,
     "Out": "",
@@ -541,6 +808,12 @@
     "Out": "forgot a\n",
     "Err": "",
     "Config": "BEAM_VIDEO_DIRS='$NOWHERE $(x) `y`'\n"
+  },
+  "a variable in single quotes: forget b": {
+    "Code": 2,
+    "Out": "",
+    "Err": "beam: no TV called 'b' (known: a)\n",
+    "Config": "BEAM_VIDEO_DIRS='$NOWHERE $(x) `y`'\nBEAM_TV_a='lg 127.0.0.20'\n"
   },
   "a variable in single quotes: forget living": {
     "Code": 2,
@@ -584,6 +857,13 @@
     "Err": "beam: no TV called 'living' (known: a)\n",
     "Config": "BEAM_VIDEO_DIRS='$NOWHERE $(x) `y`'\nBEAM_TV_a='lg 127.0.0.20'\n"
   },
+  "aliases and case, learned: -t a link den": {
+    "Code": 2,
+    "Out": "",
+    "Err": "beam: no speaker called 'den' (known: none yet; run: beam setup)\n",
+    "Config": "BEAM_TV_a=\"webOS 127.0.0.32\"\nBEAM_TV_b=\"TIZEN 127.0.0.31\"\nBEAM_TV_c=\"hdmi\"\nBEAM_TV=webos\n",
+    "Learned": "BEAM_TV_z=\"lg 127.0.0.50 mac=aa:bb:cc:dd:ee:ff\"\n# BEAM_TV=z"
+  },
   "aliases and case, learned: -t a link s": {
     "Code": 2,
     "Out": "",
@@ -596,6 +876,13 @@
     "Out": "forgot a\n",
     "Err": "",
     "Config": "BEAM_TV_b=\"TIZEN 127.0.0.31\"\nBEAM_TV_c=\"hdmi\"\nBEAM_TV=webos\n",
+    "Learned": "BEAM_TV_z=\"lg 127.0.0.50 mac=aa:bb:cc:dd:ee:ff\"\n# BEAM_TV=z"
+  },
+  "aliases and case, learned: forget b": {
+    "Code": 0,
+    "Out": "forgot b\n",
+    "Err": "",
+    "Config": "BEAM_TV_a=\"webOS 127.0.0.32\"\nBEAM_TV_c=\"hdmi\"\nBEAM_TV=webos\n",
     "Learned": "BEAM_TV_z=\"lg 127.0.0.50 mac=aa:bb:cc:dd:ee:ff\"\n# BEAM_TV=z"
   },
   "aliases and case, learned: forget living": {
@@ -647,6 +934,12 @@
     "Config": "BEAM_TV_a=\"webOS 127.0.0.32\"\nBEAM_TV_b=\"TIZEN 127.0.0.31\"\nBEAM_TV_c=\"hdmi\"\nBEAM_TV=webos\n",
     "Learned": "BEAM_TV_z=\"lg 127.0.0.50 mac=aa:bb:cc:dd:ee:ff\"\n# BEAM_TV=z"
   },
+  "aliases and case: -t a link den": {
+    "Code": 2,
+    "Out": "",
+    "Err": "beam: no speaker called 'den' (known: none yet; run: beam setup)\n",
+    "Config": "BEAM_TV_a=\"webOS 127.0.0.32\"\nBEAM_TV_b=\"TIZEN 127.0.0.31\"\nBEAM_TV_c=\"hdmi\"\nBEAM_TV=webos\n"
+  },
   "aliases and case: -t a link s": {
     "Code": 2,
     "Out": "",
@@ -658,6 +951,12 @@
     "Out": "forgot a\n",
     "Err": "",
     "Config": "BEAM_TV_b=\"TIZEN 127.0.0.31\"\nBEAM_TV_c=\"hdmi\"\nBEAM_TV=webos\n"
+  },
+  "aliases and case: forget b": {
+    "Code": 0,
+    "Out": "forgot b\n",
+    "Err": "",
+    "Config": "BEAM_TV_a=\"webOS 127.0.0.32\"\nBEAM_TV_c=\"hdmi\"\nBEAM_TV=webos\n"
   },
   "aliases and case: forget living": {
     "Code": 2,
@@ -701,6 +1000,13 @@
     "Err": "beam: no TV called 'living' (known: a, b, c)\n",
     "Config": "BEAM_TV_a=\"webOS 127.0.0.32\"\nBEAM_TV_b=\"TIZEN 127.0.0.31\"\nBEAM_TV_c=\"hdmi\"\nBEAM_TV=webos\n"
   },
+  "export and tabs, learned: -t a link den": {
+    "Code": 2,
+    "Out": "",
+    "Err": "beam: no speaker called 'den' (known: none yet; run: beam setup)\n",
+    "Config": "\texport\tBEAM_TV_a=\"lg 127.0.0.20\"\t# a note with a '\n  BEAM_TV=a  \n",
+    "Learned": "BEAM_TV_z=\"lg 127.0.0.50 mac=aa:bb:cc:dd:ee:ff\"\n# BEAM_TV=z"
+  },
   "export and tabs, learned: -t a link s": {
     "Code": 2,
     "Out": "",
@@ -713,6 +1019,13 @@
     "Out": "forgot a\n",
     "Err": "",
     "Config": "BEAM_TV=z\n",
+    "Learned": "BEAM_TV_z=\"lg 127.0.0.50 mac=aa:bb:cc:dd:ee:ff\"\n# BEAM_TV=z"
+  },
+  "export and tabs, learned: forget b": {
+    "Code": 2,
+    "Out": "",
+    "Err": "beam: no TV called 'b' (known: z, a)\n",
+    "Config": "\texport\tBEAM_TV_a=\"lg 127.0.0.20\"\t# a note with a '\n  BEAM_TV=a  \n",
     "Learned": "BEAM_TV_z=\"lg 127.0.0.50 mac=aa:bb:cc:dd:ee:ff\"\n# BEAM_TV=z"
   },
   "export and tabs, learned: forget living": {
@@ -764,6 +1077,12 @@
     "Config": "\texport\tBEAM_TV_a=\"lg 127.0.0.20\"\t# a note with a '\n  BEAM_TV=a  \n",
     "Learned": "BEAM_TV_z=\"lg 127.0.0.50 mac=aa:bb:cc:dd:ee:ff\"\n# BEAM_TV=z"
   },
+  "export and tabs: -t a link den": {
+    "Code": 2,
+    "Out": "",
+    "Err": "beam: no speaker called 'den' (known: none yet; run: beam setup)\n",
+    "Config": "\texport\tBEAM_TV_a=\"lg 127.0.0.20\"\t# a note with a '\n  BEAM_TV=a  \n"
+  },
   "export and tabs: -t a link s": {
     "Code": 2,
     "Out": "",
@@ -775,6 +1094,12 @@
     "Out": "forgot a\n",
     "Err": "",
     "Config": "\n"
+  },
+  "export and tabs: forget b": {
+    "Code": 2,
+    "Out": "",
+    "Err": "beam: no TV called 'b' (known: a)\n",
+    "Config": "\texport\tBEAM_TV_a=\"lg 127.0.0.20\"\t# a note with a '\n  BEAM_TV=a  \n"
   },
   "export and tabs: forget living": {
     "Code": 2,
@@ -818,6 +1143,13 @@
     "Err": "beam: no TV called 'living' (known: a)\n",
     "Config": "\texport\tBEAM_TV_a=\"lg 127.0.0.20\"\t# a note with a '\n  BEAM_TV=a  \n"
   },
+  "no newline at the end, learned: -t a link den": {
+    "Code": 2,
+    "Out": "",
+    "Err": "beam: no speaker called 'den' (known: none yet; run: beam setup)\n",
+    "Config": "BEAM_TV_a=\"lg 127.0.0.20\"\nBEAM_TV=a",
+    "Learned": "BEAM_TV_z=\"lg 127.0.0.50 mac=aa:bb:cc:dd:ee:ff\"\n# BEAM_TV=z"
+  },
   "no newline at the end, learned: -t a link s": {
     "Code": 2,
     "Out": "",
@@ -830,6 +1162,13 @@
     "Out": "forgot a\n",
     "Err": "",
     "Config": "BEAM_TV=z\n",
+    "Learned": "BEAM_TV_z=\"lg 127.0.0.50 mac=aa:bb:cc:dd:ee:ff\"\n# BEAM_TV=z"
+  },
+  "no newline at the end, learned: forget b": {
+    "Code": 2,
+    "Out": "",
+    "Err": "beam: no TV called 'b' (known: z, a)\n",
+    "Config": "BEAM_TV_a=\"lg 127.0.0.20\"\nBEAM_TV=a",
     "Learned": "BEAM_TV_z=\"lg 127.0.0.50 mac=aa:bb:cc:dd:ee:ff\"\n# BEAM_TV=z"
   },
   "no newline at the end, learned: forget living": {
@@ -881,6 +1220,12 @@
     "Config": "BEAM_TV_a=\"lg 127.0.0.20\"\nBEAM_TV=a",
     "Learned": "BEAM_TV_z=\"lg 127.0.0.50 mac=aa:bb:cc:dd:ee:ff\"\n# BEAM_TV=z"
   },
+  "no newline at the end: -t a link den": {
+    "Code": 2,
+    "Out": "",
+    "Err": "beam: no speaker called 'den' (known: none yet; run: beam setup)\n",
+    "Config": "BEAM_TV_a=\"lg 127.0.0.20\"\nBEAM_TV=a"
+  },
   "no newline at the end: -t a link s": {
     "Code": 2,
     "Out": "",
@@ -892,6 +1237,12 @@
     "Out": "forgot a\n",
     "Err": "",
     "Config": "\n"
+  },
+  "no newline at the end: forget b": {
+    "Code": 2,
+    "Out": "",
+    "Err": "beam: no TV called 'b' (known: a)\n",
+    "Config": "BEAM_TV_a=\"lg 127.0.0.20\"\nBEAM_TV=a"
   },
   "no newline at the end: forget living": {
     "Code": 2,
@@ -935,6 +1286,13 @@
     "Err": "beam: no TV called 'living' (known: a)\n",
     "Config": "BEAM_TV_a=\"lg 127.0.0.20\"\nBEAM_TV=a"
   },
+  "nothing to say, learned: -t a link den": {
+    "Code": 2,
+    "Out": "",
+    "Err": "beam: no speaker called 'den' (known: y, x)\n",
+    "Config": "BEAM_TV_a=\"\"\nBEAM_TV_B=\"lg 127.0.0.20\"\nBEAM_SPEAKER_x=\"\"\nBEAM_SONOS_y=\"\"\n",
+    "Learned": "BEAM_TV_z=\"lg 127.0.0.50 mac=aa:bb:cc:dd:ee:ff\"\n# BEAM_TV=z"
+  },
   "nothing to say, learned: -t a link s": {
     "Code": 2,
     "Out": "",
@@ -947,6 +1305,13 @@
     "Out": "forgot a\n",
     "Err": "",
     "Config": "BEAM_TV_B=\"lg 127.0.0.20\"\nBEAM_SPEAKER_x=\"\"\nBEAM_SONOS_y=\"\"\n",
+    "Learned": "BEAM_TV_z=\"lg 127.0.0.50 mac=aa:bb:cc:dd:ee:ff\"\n# BEAM_TV=z"
+  },
+  "nothing to say, learned: forget b": {
+    "Code": 2,
+    "Out": "",
+    "Err": "beam: no TV called 'b' (known: z, a)\n",
+    "Config": "BEAM_TV_a=\"\"\nBEAM_TV_B=\"lg 127.0.0.20\"\nBEAM_SPEAKER_x=\"\"\nBEAM_SONOS_y=\"\"\n",
     "Learned": "BEAM_TV_z=\"lg 127.0.0.50 mac=aa:bb:cc:dd:ee:ff\"\n# BEAM_TV=z"
   },
   "nothing to say, learned: forget living": {
@@ -998,6 +1363,12 @@
     "Config": "BEAM_TV_a=\"\"\nBEAM_TV_B=\"lg 127.0.0.20\"\nBEAM_SPEAKER_x=\"\"\nBEAM_SONOS_y=\"\"\n",
     "Learned": "BEAM_TV_z=\"lg 127.0.0.50 mac=aa:bb:cc:dd:ee:ff\"\n# BEAM_TV=z"
   },
+  "nothing to say: -t a link den": {
+    "Code": 2,
+    "Out": "",
+    "Err": "beam: no speaker called 'den' (known: y, x)\n",
+    "Config": "BEAM_TV_a=\"\"\nBEAM_TV_B=\"lg 127.0.0.20\"\nBEAM_SPEAKER_x=\"\"\nBEAM_SONOS_y=\"\"\n"
+  },
   "nothing to say: -t a link s": {
     "Code": 2,
     "Out": "",
@@ -1009,6 +1380,12 @@
     "Out": "forgot a\n",
     "Err": "",
     "Config": "BEAM_TV_B=\"lg 127.0.0.20\"\nBEAM_SPEAKER_x=\"\"\nBEAM_SONOS_y=\"\"\n"
+  },
+  "nothing to say: forget b": {
+    "Code": 2,
+    "Out": "",
+    "Err": "beam: no TV called 'b' (known: a)\n",
+    "Config": "BEAM_TV_a=\"\"\nBEAM_TV_B=\"lg 127.0.0.20\"\nBEAM_SPEAKER_x=\"\"\nBEAM_SONOS_y=\"\"\n"
   },
   "nothing to say: forget living": {
     "Code": 2,
@@ -1052,6 +1429,13 @@
     "Err": "beam: no TV called 'living' (known: a)\n",
     "Config": "BEAM_TV_a=\"\"\nBEAM_TV_B=\"lg 127.0.0.20\"\nBEAM_SPEAKER_x=\"\"\nBEAM_SONOS_y=\"\"\n"
   },
+  "other fields, learned: -t a link den": {
+    "Code": 2,
+    "Out": "",
+    "Err": "beam: no TV called 'odd' (known: z, a)\n",
+    "Config": "BEAM_TV_a='lg 127.0.0.20 name=odd current=x zz=1 mac= cast=c-1 speaker=s sonos=t'\n",
+    "Learned": "BEAM_TV_z=\"lg 127.0.0.50 mac=aa:bb:cc:dd:ee:ff\"\n# BEAM_TV=z"
+  },
   "other fields, learned: -t a link s": {
     "Code": 2,
     "Out": "",
@@ -1064,6 +1448,13 @@
     "Out": "forgot a\n",
     "Err": "",
     "Config": "\n",
+    "Learned": "BEAM_TV_z=\"lg 127.0.0.50 mac=aa:bb:cc:dd:ee:ff\"\n# BEAM_TV=z"
+  },
+  "other fields, learned: forget b": {
+    "Code": 2,
+    "Out": "",
+    "Err": "beam: no TV called 'b' (known: z, a)\n",
+    "Config": "BEAM_TV_a='lg 127.0.0.20 name=odd current=x zz=1 mac= cast=c-1 speaker=s sonos=t'\n",
     "Learned": "BEAM_TV_z=\"lg 127.0.0.50 mac=aa:bb:cc:dd:ee:ff\"\n# BEAM_TV=z"
   },
   "other fields, learned: forget living": {
@@ -1115,6 +1506,12 @@
     "Config": "BEAM_TV_a='lg 127.0.0.20 name=odd current=x zz=1 mac= cast=c-1 speaker=s sonos=t'\n",
     "Learned": "BEAM_TV_z=\"lg 127.0.0.50 mac=aa:bb:cc:dd:ee:ff\"\n# BEAM_TV=z"
   },
+  "other fields: -t a link den": {
+    "Code": 2,
+    "Out": "",
+    "Err": "beam: no TV called 'odd' (known: a)\n",
+    "Config": "BEAM_TV_a='lg 127.0.0.20 name=odd current=x zz=1 mac= cast=c-1 speaker=s sonos=t'\n"
+  },
   "other fields: -t a link s": {
     "Code": 2,
     "Out": "",
@@ -1126,6 +1523,12 @@
     "Out": "forgot a\n",
     "Err": "",
     "Config": "\n"
+  },
+  "other fields: forget b": {
+    "Code": 2,
+    "Out": "",
+    "Err": "beam: no TV called 'b' (known: a)\n",
+    "Config": "BEAM_TV_a='lg 127.0.0.20 name=odd current=x zz=1 mac= cast=c-1 speaker=s sonos=t'\n"
   },
   "other fields: forget living": {
     "Code": 2,
@@ -1169,6 +1572,13 @@
     "Err": "beam: no TV called 'living' (known: a)\n",
     "Config": "BEAM_TV_a='lg 127.0.0.20 name=odd current=x zz=1 mac= cast=c-1 speaker=s sonos=t'\n"
   },
+  "quotes side by side, learned: -t a link den": {
+    "Code": 2,
+    "Out": "",
+    "Err": "beam: no speaker called 'den' (known: none yet; run: beam setup)\n",
+    "Config": "BEAM_TV_a='lg '\"127.0.0.20\"\nBEAM_TV_b='lg 127.0.0.21 name=it'\"'\"'s'\n",
+    "Learned": "BEAM_TV_z=\"lg 127.0.0.50 mac=aa:bb:cc:dd:ee:ff\"\n# BEAM_TV=z"
+  },
   "quotes side by side, learned: -t a link s": {
     "Code": 2,
     "Out": "",
@@ -1181,6 +1591,13 @@
     "Out": "forgot a\n",
     "Err": "",
     "Config": "BEAM_TV_b='lg 127.0.0.21 name=it'\"'\"'s'\n",
+    "Learned": "BEAM_TV_z=\"lg 127.0.0.50 mac=aa:bb:cc:dd:ee:ff\"\n# BEAM_TV=z"
+  },
+  "quotes side by side, learned: forget b": {
+    "Code": 0,
+    "Out": "forgot b\n",
+    "Err": "",
+    "Config": "BEAM_TV_a='lg '\"127.0.0.20\"\n",
     "Learned": "BEAM_TV_z=\"lg 127.0.0.50 mac=aa:bb:cc:dd:ee:ff\"\n# BEAM_TV=z"
   },
   "quotes side by side, learned: forget living": {
@@ -1232,6 +1649,12 @@
     "Config": "BEAM_TV_a='lg '\"127.0.0.20\"\nBEAM_TV_b='lg 127.0.0.21 name=it'\"'\"'s'\n",
     "Learned": "BEAM_TV_z=\"lg 127.0.0.50 mac=aa:bb:cc:dd:ee:ff\"\n# BEAM_TV=z"
   },
+  "quotes side by side: -t a link den": {
+    "Code": 2,
+    "Out": "",
+    "Err": "beam: no speaker called 'den' (known: none yet; run: beam setup)\n",
+    "Config": "BEAM_TV_a='lg '\"127.0.0.20\"\nBEAM_TV_b='lg 127.0.0.21 name=it'\"'\"'s'\n"
+  },
   "quotes side by side: -t a link s": {
     "Code": 2,
     "Out": "",
@@ -1243,6 +1666,12 @@
     "Out": "forgot a\n",
     "Err": "",
     "Config": "BEAM_TV_b='lg 127.0.0.21 name=it'\"'\"'s'\n"
+  },
+  "quotes side by side: forget b": {
+    "Code": 0,
+    "Out": "forgot b\n",
+    "Err": "",
+    "Config": "BEAM_TV_a='lg '\"127.0.0.20\"\n"
   },
   "quotes side by side: forget living": {
     "Code": 2,
@@ -1286,6 +1715,13 @@
     "Err": "beam: no TV called 'living' (known: a, b)\n",
     "Config": "BEAM_TV_a='lg '\"127.0.0.20\"\nBEAM_TV_b='lg 127.0.0.21 name=it'\"'\"'s'\n"
   },
+  "text, learned: -t a link den": {
+    "Code": 2,
+    "Out": "",
+    "Err": "beam: no speaker called 'den' (known: s)\n",
+    "Config": "BEAM_TV_a='lg 127.0.0.33 room=télé x=\"q\" y=\\z'   # a note, é ü\nBEAM_SONOS_s=\"127.0.0.42\"\nBEAM_SPEAKER_s=\"YAMAHA 127.0.0.41 zone=zone2\"\n",
+    "Learned": "BEAM_TV_z=\"lg 127.0.0.50 mac=aa:bb:cc:dd:ee:ff\"\n# BEAM_TV=z"
+  },
   "text, learned: -t a link s": {
     "Code": 0,
     "Out": "",
@@ -1298,6 +1734,13 @@
     "Out": "forgot a\n",
     "Err": "",
     "Config": "BEAM_SONOS_s=\"127.0.0.42\"\nBEAM_SPEAKER_s=\"YAMAHA 127.0.0.41 zone=zone2\"\n",
+    "Learned": "BEAM_TV_z=\"lg 127.0.0.50 mac=aa:bb:cc:dd:ee:ff\"\n# BEAM_TV=z"
+  },
+  "text, learned: forget b": {
+    "Code": 2,
+    "Out": "",
+    "Err": "beam: no TV called 'b' (known: z, a)\n",
+    "Config": "BEAM_TV_a='lg 127.0.0.33 room=télé x=\"q\" y=\\z'   # a note, é ü\nBEAM_SONOS_s=\"127.0.0.42\"\nBEAM_SPEAKER_s=\"YAMAHA 127.0.0.41 zone=zone2\"\n",
     "Learned": "BEAM_TV_z=\"lg 127.0.0.50 mac=aa:bb:cc:dd:ee:ff\"\n# BEAM_TV=z"
   },
   "text, learned: forget living": {
@@ -1349,6 +1792,12 @@
     "Config": "BEAM_TV_a='lg 127.0.0.33 room=télé x=\"q\" y=\\z'   # a note, é ü\nBEAM_SONOS_s=\"127.0.0.42\"\nBEAM_SPEAKER_s=\"YAMAHA 127.0.0.41 zone=zone2\"\n",
     "Learned": "BEAM_TV_z=\"lg 127.0.0.50 mac=aa:bb:cc:dd:ee:ff\"\n# BEAM_TV=z"
   },
+  "text: -t a link den": {
+    "Code": 2,
+    "Out": "",
+    "Err": "beam: no speaker called 'den' (known: s)\n",
+    "Config": "BEAM_TV_a='lg 127.0.0.33 room=télé x=\"q\" y=\\z'   # a note, é ü\nBEAM_SONOS_s=\"127.0.0.42\"\nBEAM_SPEAKER_s=\"YAMAHA 127.0.0.41 zone=zone2\"\n"
+  },
   "text: -t a link s": {
     "Code": 0,
     "Out": "",
@@ -1360,6 +1809,12 @@
     "Out": "forgot a\n",
     "Err": "",
     "Config": "BEAM_SONOS_s=\"127.0.0.42\"\nBEAM_SPEAKER_s=\"YAMAHA 127.0.0.41 zone=zone2\"\n"
+  },
+  "text: forget b": {
+    "Code": 2,
+    "Out": "",
+    "Err": "beam: no TV called 'b' (known: a)\n",
+    "Config": "BEAM_TV_a='lg 127.0.0.33 room=télé x=\"q\" y=\\z'   # a note, é ü\nBEAM_SONOS_s=\"127.0.0.42\"\nBEAM_SPEAKER_s=\"YAMAHA 127.0.0.41 zone=zone2\"\n"
   },
   "text: forget living": {
     "Code": 2,
@@ -1403,6 +1858,13 @@
     "Err": "beam: no TV called 'living' (known: a)\n",
     "Config": "BEAM_TV_a='lg 127.0.0.33 room=télé x=\"q\" y=\\z'   # a note, é ü\nBEAM_SONOS_s=\"127.0.0.42\"\nBEAM_SPEAKER_s=\"YAMAHA 127.0.0.41 zone=zone2\"\n"
   },
+  "the usual, learned: -t a link den": {
+    "Code": 2,
+    "Out": "",
+    "Err": "beam: no TV called 'a' (known: z, living, bedroom, bed2)\n",
+    "Config": "# The TVs at home\nBEAM_TV=living\nBEAM_TV_living=\"lg 127.0.0.20 mac=aa:bb:cc:dd:ee:ff sonos=arc\"   # the big one\n\nexport BEAM_TV_bedroom=\"androidtv 127.0.0.30 cast=abc-1\"\nBEAM_TV_bed2='samsung 127.0.0.31'\n#BEAM_TV_attic=\"lg 127.0.0.99\"\nBEAM_SONOS_arc=127.0.0.40\nBEAM_SPEAKER_den=\"heos 127.0.0.41 pid=5\"\nDLNA_PORT=8765\n",
+    "Learned": "BEAM_TV_z=\"lg 127.0.0.50 mac=aa:bb:cc:dd:ee:ff\"\n# BEAM_TV=z"
+  },
   "the usual, learned: -t a link s": {
     "Code": 2,
     "Out": "",
@@ -1414,6 +1876,13 @@
     "Code": 2,
     "Out": "",
     "Err": "beam: no TV called 'a' (known: z, living, bedroom, bed2)\n",
+    "Config": "# The TVs at home\nBEAM_TV=living\nBEAM_TV_living=\"lg 127.0.0.20 mac=aa:bb:cc:dd:ee:ff sonos=arc\"   # the big one\n\nexport BEAM_TV_bedroom=\"androidtv 127.0.0.30 cast=abc-1\"\nBEAM_TV_bed2='samsung 127.0.0.31'\n#BEAM_TV_attic=\"lg 127.0.0.99\"\nBEAM_SONOS_arc=127.0.0.40\nBEAM_SPEAKER_den=\"heos 127.0.0.41 pid=5\"\nDLNA_PORT=8765\n",
+    "Learned": "BEAM_TV_z=\"lg 127.0.0.50 mac=aa:bb:cc:dd:ee:ff\"\n# BEAM_TV=z"
+  },
+  "the usual, learned: forget b": {
+    "Code": 2,
+    "Out": "",
+    "Err": "beam: no TV called 'b' (several match: bedroom, bed2)\n",
     "Config": "# The TVs at home\nBEAM_TV=living\nBEAM_TV_living=\"lg 127.0.0.20 mac=aa:bb:cc:dd:ee:ff sonos=arc\"   # the big one\n\nexport BEAM_TV_bedroom=\"androidtv 127.0.0.30 cast=abc-1\"\nBEAM_TV_bed2='samsung 127.0.0.31'\n#BEAM_TV_attic=\"lg 127.0.0.99\"\nBEAM_SONOS_arc=127.0.0.40\nBEAM_SPEAKER_den=\"heos 127.0.0.41 pid=5\"\nDLNA_PORT=8765\n",
     "Learned": "BEAM_TV_z=\"lg 127.0.0.50 mac=aa:bb:cc:dd:ee:ff\"\n# BEAM_TV=z"
   },
@@ -1466,6 +1935,12 @@
     "Config": "# The TVs at home\nBEAM_TV=living\nBEAM_TV_living=\"lg 127.0.0.20 mac=aa:bb:cc:dd:ee:ff sonos=arc\"   # the big one\n\nexport BEAM_TV_bedroom=\"androidtv 127.0.0.30 cast=abc-1\"\nBEAM_TV_bed2='samsung 127.0.0.31'\n#BEAM_TV_attic=\"lg 127.0.0.99\"\nBEAM_SONOS_arc=127.0.0.40\nBEAM_SPEAKER_den=\"heos 127.0.0.41 pid=5\"\nDLNA_PORT=8765\n",
     "Learned": "BEAM_TV_z=\"lg 127.0.0.50 mac=aa:bb:cc:dd:ee:ff\"\n# BEAM_TV=z"
   },
+  "the usual: -t a link den": {
+    "Code": 2,
+    "Out": "",
+    "Err": "beam: no TV called 'a' (known: living, bedroom, bed2)\n",
+    "Config": "# The TVs at home\nBEAM_TV=living\nBEAM_TV_living=\"lg 127.0.0.20 mac=aa:bb:cc:dd:ee:ff sonos=arc\"   # the big one\n\nexport BEAM_TV_bedroom=\"androidtv 127.0.0.30 cast=abc-1\"\nBEAM_TV_bed2='samsung 127.0.0.31'\n#BEAM_TV_attic=\"lg 127.0.0.99\"\nBEAM_SONOS_arc=127.0.0.40\nBEAM_SPEAKER_den=\"heos 127.0.0.41 pid=5\"\nDLNA_PORT=8765\n"
+  },
   "the usual: -t a link s": {
     "Code": 2,
     "Out": "",
@@ -1476,6 +1951,12 @@
     "Code": 2,
     "Out": "",
     "Err": "beam: no TV called 'a' (known: living, bedroom, bed2)\n",
+    "Config": "# The TVs at home\nBEAM_TV=living\nBEAM_TV_living=\"lg 127.0.0.20 mac=aa:bb:cc:dd:ee:ff sonos=arc\"   # the big one\n\nexport BEAM_TV_bedroom=\"androidtv 127.0.0.30 cast=abc-1\"\nBEAM_TV_bed2='samsung 127.0.0.31'\n#BEAM_TV_attic=\"lg 127.0.0.99\"\nBEAM_SONOS_arc=127.0.0.40\nBEAM_SPEAKER_den=\"heos 127.0.0.41 pid=5\"\nDLNA_PORT=8765\n"
+  },
+  "the usual: forget b": {
+    "Code": 2,
+    "Out": "",
+    "Err": "beam: no TV called 'b' (several match: bedroom, bed2)\n",
     "Config": "# The TVs at home\nBEAM_TV=living\nBEAM_TV_living=\"lg 127.0.0.20 mac=aa:bb:cc:dd:ee:ff sonos=arc\"   # the big one\n\nexport BEAM_TV_bedroom=\"androidtv 127.0.0.30 cast=abc-1\"\nBEAM_TV_bed2='samsung 127.0.0.31'\n#BEAM_TV_attic=\"lg 127.0.0.99\"\nBEAM_SONOS_arc=127.0.0.40\nBEAM_SPEAKER_den=\"heos 127.0.0.41 pid=5\"\nDLNA_PORT=8765\n"
   },
   "the usual: forget living": {
@@ -1520,6 +2001,13 @@
     "Err": "",
     "Config": "# The TVs at home\nBEAM_TV=living\nBEAM_TV_living=\"lg 127.0.0.20 mac=aa:bb:cc:dd:ee:ff sonos=arc\"   # the big one\n\nexport BEAM_TV_bedroom=\"androidtv 127.0.0.30 cast=abc-1\"\nBEAM_TV_bed2='samsung 127.0.0.31'\n#BEAM_TV_attic=\"lg 127.0.0.99\"\nBEAM_SONOS_arc=127.0.0.40\nBEAM_SPEAKER_den=\"heos 127.0.0.41 pid=5\"\nDLNA_PORT=8765\n"
   },
+  "twice, learned: -t a link den": {
+    "Code": 2,
+    "Out": "",
+    "Err": "beam: no speaker called 'den' (known: none yet; run: beam setup)\n",
+    "Config": "BEAM_TV_a=\"lg 127.0.0.20\"\nBEAM_TV_b=\"lg 127.0.0.21\"\nBEAM_TV_a=\"samsung 127.0.0.22\"\n  export BEAM_TV=b\n",
+    "Learned": "BEAM_TV_z=\"lg 127.0.0.50 mac=aa:bb:cc:dd:ee:ff\"\n# BEAM_TV=z"
+  },
   "twice, learned: -t a link s": {
     "Code": 2,
     "Out": "",
@@ -1532,6 +2020,13 @@
     "Out": "forgot a\n",
     "Err": "",
     "Config": "BEAM_TV_b=\"lg 127.0.0.21\"\n  export BEAM_TV=b\n",
+    "Learned": "BEAM_TV_z=\"lg 127.0.0.50 mac=aa:bb:cc:dd:ee:ff\"\n# BEAM_TV=z"
+  },
+  "twice, learned: forget b": {
+    "Code": 0,
+    "Out": "forgot b\n",
+    "Err": "",
+    "Config": "BEAM_TV_a=\"lg 127.0.0.20\"\nBEAM_TV_a=\"samsung 127.0.0.22\"\nBEAM_TV=z\n",
     "Learned": "BEAM_TV_z=\"lg 127.0.0.50 mac=aa:bb:cc:dd:ee:ff\"\n# BEAM_TV=z"
   },
   "twice, learned: forget living": {
@@ -1583,6 +2078,12 @@
     "Config": "BEAM_TV_a=\"lg 127.0.0.20\"\nBEAM_TV_b=\"lg 127.0.0.21\"\nBEAM_TV_a=\"samsung 127.0.0.22\"\n  export BEAM_TV=b\n",
     "Learned": "BEAM_TV_z=\"lg 127.0.0.50 mac=aa:bb:cc:dd:ee:ff\"\n# BEAM_TV=z"
   },
+  "twice: -t a link den": {
+    "Code": 2,
+    "Out": "",
+    "Err": "beam: no speaker called 'den' (known: none yet; run: beam setup)\n",
+    "Config": "BEAM_TV_a=\"lg 127.0.0.20\"\nBEAM_TV_b=\"lg 127.0.0.21\"\nBEAM_TV_a=\"samsung 127.0.0.22\"\n  export BEAM_TV=b\n"
+  },
   "twice: -t a link s": {
     "Code": 2,
     "Out": "",
@@ -1594,6 +2095,12 @@
     "Out": "forgot a\n",
     "Err": "",
     "Config": "BEAM_TV_b=\"lg 127.0.0.21\"\n  export BEAM_TV=b\n"
+  },
+  "twice: forget b": {
+    "Code": 0,
+    "Out": "forgot b\n",
+    "Err": "",
+    "Config": "BEAM_TV_a=\"lg 127.0.0.20\"\nBEAM_TV_a=\"samsung 127.0.0.22\"\nBEAM_TV=a\n"
   },
   "twice: forget living": {
     "Code": 2,

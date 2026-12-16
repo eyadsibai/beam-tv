@@ -103,14 +103,15 @@ type line struct {
 	was  int
 }
 
-// textLines are a settings file's lines, whatever its line ends.
+// textLines are a settings file's lines, whatever its line ends: split as they're read
+// (linesAsRead), so that a change sees the lines the check for plain ones saw.
 func textLines(text string) []line {
-	text = strings.TrimSuffix(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
-	if text == "" {
-		return nil
+	all := linesAsRead(text)
+	if all[len(all)-1] == "" { // the last line's end
+		all = all[:len(all)-1]
 	}
 	var lines []line
-	for i, l := range strings.Split(text, "\n") {
+	for i, l := range all {
 		lines = append(lines, line{l, i})
 	}
 	return lines

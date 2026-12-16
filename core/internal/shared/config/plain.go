@@ -13,9 +13,14 @@ import (
 // read as Go does; what's left of the shell's reading (shell.go) goes in a change of its own.
 
 // plainName is a setting's name: BEAM_TV_living, DLNA_PORT, and the proxies that curl and
-// Python read in small letters (http_proxy, https_proxy, ftp_proxy, all_proxy, no_proxy, in
-// any case). The bash beam's own variables with small letters (want_tv) aren't ones.
-var plainName = regexp.MustCompile(`^(?:BEAM_[A-Za-z0-9_]+|[A-Z][A-Z0-9_]*|(?i:(?:https?|ftp|all|no)_proxy))$`)
+// Python read in small letters (http_proxy, https_proxy, ftp_proxy, all_proxy, no_proxy; in
+// capitals, HTTPS_PROXY, they're the line before). The bash beam's own variables with small
+// letters (want_tv) aren't ones.
+var plainName = regexp.MustCompile(`^(?:BEAM_[A-Za-z0-9_]+|[A-Z][A-Z0-9_]*|(?:https?|ftp|all|no)_proxy)$`)
+
+// aProxy is a proxy's name in any case: one neither in small letters nor in capitals
+// (Https_Proxy) is one that curl, Python and Go never read.
+var aProxy = regexp.MustCompile(`^(?i:(?:https?|ftp|all|no)_proxy)$`)
 
 // shellNames are the names that aren't just a setting when bash runs the config: what bash
 // itself or the programs it starts go by, and the bash beam's own variables set before it.

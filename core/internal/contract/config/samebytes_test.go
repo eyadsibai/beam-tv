@@ -41,13 +41,14 @@ var configs = map[string]string{
 		"BEAM_SPEAKER_s=\"YAMAHA 127.0.0.41 zone=zone2\"\n",
 }
 
-// crlfConfigs are plain ones with Windows' line ends, which Beam reads as plain too: a change
-// that changes nothing leaves them as they are.
+// crlfConfigs are plain ones with Windows' line ends, or old Macs' (\r alone), which Beam reads
+// as plain too: a change that changes nothing leaves them as they are.
 var crlfConfigs = map[string]string{
 	"CRLF": "BEAM_TV_a=\"lg 127.0.0.20\" # x\r\nBEAM_TV_b=lg\r\nBEAM_TV=b\r\nBEAM_SONOS_s=127.0.0.40\r\n" +
 		"BEAM_SPEAKER_den=\"heos 127.0.0.41\"\r\n",
 	// (a blank line is a \r alone, which stops bash: "$'\r': command not found")
 	"CRLF, the usual": strings.ReplaceAll(strings.Replace(usual, "\n\n", "\n", 1), "\n", "\r\n"),
+	"CR":              "BEAM_TV_a=\"lg 127.0.0.20\"\rBEAM_TV_b='lg 127.0.0.21'\rBEAM_SPEAKER_den=\"heos 127.0.0.41\"\rBEAM_TV=a\r",
 }
 
 // changeConfigs are the configs a change is held on: configs, plainConfigs and crlfConfigs.
@@ -92,7 +93,8 @@ func TestTheFilesAChangeLeaves(t *testing.T) {
 			t.Run(name+with, func(t *testing.T) {
 				h := newSameHome(t)
 				for _, args := range [][]string{{"use", "a"}, {"use", "living"}, {"-t", "a", "link", "s"}, {"link", "den"},
-					{"link", "none"}, {"use", "b"}, {"forget", "a"}, {"forget", "living"}, {"logs", "--debug-on"}} {
+					{"link", "none"}, {"use", "b"}, {"forget", "a"}, {"forget", "living"}, {"logs", "--debug-on"},
+					{"forget", "b"}, {"-t", "a", "link", "den"}} {
 					settle(t, h, text, l)
 					g.check(t, name+with+": "+strings.Join(args, " "), run(t, h, args...))
 				}
