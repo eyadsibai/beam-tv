@@ -128,18 +128,29 @@ func TestVolume_NPastTheTVsOwnMax(t *testing.T) {
 	h.wantKeys(slices.Repeat([]string{"VOLUME_UP"}, 3)...)
 }
 
-// paced runs beam with these arguments, n keys, and is how long it took from the TV's first
-// key to its last, as the test saw them come: what load makes longer, not shorter. (The
-// simulator's own times for each key aren't: starved of the CPU, it can read keys sent
-// apart all at once. Nor is beam's end: it waits a while after its last key.)
+// paced runs beam with these arguments, n keys, and is at least how long it took from the TV's
+// first key to its last: what load can make longer, never shorter. It's timed from the last look
+// that found beam not yet connected, which is before its first key (beam needs the volume the TV
+// says once it's connected), to the first look that found the last key. Seeing a key late, the
+// test or the simulator starved of the CPU, only adds to it; and so does beam's start, which
+// isn't counted at all. (Timed from the first key the test saw, a first key seen late made the
+// keys look closer together than they were: 2.6 s for 60 keys 60 ms apart, on a Mac runner.)
 func (h *home) paced(n int, out string, args ...string) time.Duration {
 	h.t.Helper()
+	before := h.state().Connections
+	since := time.Now()
 	p := h.Start(args...)
 	p.CloseInput()
-	h.Until("the first key", func() bool { return len(h.state().Keys) > 0 })
-	first := time.Now()
+	h.Until("beam to connect", func() bool {
+		looked := time.Now()
+		if h.state().Connections == before {
+			since = looked
+			return false
+		}
+		return true
+	})
 	h.Until(fmt.Sprintf("key %d", n), func() bool { return len(h.state().Keys) >= n })
-	took := time.Since(first)
+	took := time.Since(since)
 	p.Wait().Want(0, out, "")
 	if got := len(h.state().Keys); got != n {
 		h.t.Errorf("the TV got %d keys, want %d", got, n)
