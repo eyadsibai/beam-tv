@@ -563,6 +563,7 @@ func (b *beam) run(ctx context.Context, args []string) int {
 		// A TV that isn't there (a LookupError, its only error): the bash beam says so before
 		// any command (tvcommon env), a scene's too, and before a speaker that isn't there
 		fmt.Fprintf(b.stderr, "beam: %s\n", err)
+		b.logErr, _, _ = strings.Cut(err.Error(), " (") // the log's line doesn't list the TVs there are
 		return 2
 	}
 	if b.inScene {
@@ -588,6 +589,7 @@ func (b *beam) run(ctx context.Context, args []string) int {
 		var lookup config.LookupError
 		if errors.As(err, &lookup) {
 			fmt.Fprintf(b.stderr, "beam: %s\n", strings.Trim(err.Error(), "'"))
+			b.logErr, _, _ = strings.Cut(strings.Trim(err.Error(), "'"), " (") // nor the speakers
 			return 2
 		}
 		return b.declined()

@@ -23,7 +23,11 @@ func TestATVThatIsntThere(t *testing.T) {
 	h := newHome(t)
 	h.scene()
 	said := "beam: no TV called 'nosuch' (" + known + ")\n"
-	why := "no TV called '…' (" + known + ")"
+	// Go's line doesn't list the TVs there are, as for any name that's nobody's
+	why := "no TV called '…'"
+	if !contract.InGo() {
+		why += " (" + known + ")"
+	}
 	for _, c := range []struct {
 		cmd  string
 		args []string
@@ -40,6 +44,26 @@ func TestATVThatIsntThere(t *testing.T) {
 	h.With("BEAM_TV=nosuch").Beam("vol").Want(2, "", said)
 	h.Config(tvs + "\nBEAM_TV=nosuch")
 	h.refused(2, said, "mute", why, "mute")
+}
+
+// A speaker beam can't find is said before any command, and Go's line in the log doesn't
+// list the speakers there are.
+func TestASpeakerThatIsntThere(t *testing.T) {
+	h := newHome(t)
+	said := "beam: no speaker called 'nosuch' (known: arc)\n"
+	why := "no speaker called '…'"
+	if !contract.InGo() {
+		why += " (known: arc)"
+	}
+	for _, c := range []struct {
+		cmd  string
+		args []string
+	}{
+		{"vol", []string{"-s", "nosuch", "vol"}},
+		{"sonos volume", []string{"-s", "nosuch", "sonos", "volume"}},
+	} {
+		h.refused(2, said, c.cmd, why, c.args...)
+	}
 }
 
 // A TV of a kind beam doesn't know is said before any command, a scene's too: no line of the
