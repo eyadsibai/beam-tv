@@ -223,7 +223,7 @@ jobs:
   # passes, as its macos does (below): marking it ready starts a new run, whose test is the one
   # that counts, and the required test waits for it.
   test:
-    needs: [plan, checks, unit, contract-go]
+    needs: [plan, checks, unit, contract-go, contract-one-loopback]
     name: ${{ github.event.pull_request.draft && 'test (the contract suites run once this is ready for review)' || 'test' }}
     if: always()
     runs-on: ubuntu-latest
@@ -237,8 +237,10 @@ jobs:
           EVENT_DRAFT: ${{ github.event.pull_request.draft }}
           UNIT: ${{ needs.unit.result }}
           CONTRACT: ${{ needs.contract-go.result }}
+          LOOPBACK: ${{ needs.contract-one-loopback.result }}
         run: |
-          echo "plan, checks: $ALWAYS; unit: $UNIT (planned: $CODE); contract-go: $CONTRACT (planned: $FULL)"
+          echo "plan, checks: $ALWAYS; unit: $UNIT, contract-one-loopback: $LOOPBACK (planned: $CODE);" \
+            "contract-go: $CONTRACT (planned: $FULL)"
           for r in $ALWAYS; do [ "$r" = success ] || exit 1; done
           case $DRAFT in
             true) [ "$EVENT_DRAFT" = true ] || exit 1
@@ -246,7 +248,7 @@ jobs:
             false) ;;
             *) exit 1 ;;
           esac
-          for pair in "$UNIT:$CODE" "$CONTRACT:$FULL"; do
+          for pair in "$UNIT:$CODE" "$LOOPBACK:$CODE" "$CONTRACT:$FULL"; do
             case ${pair#*:} in true) want=success ;; false) want=skipped ;; *) exit 1 ;; esac
             [ "${pair%%:*}" = "$want" ] || exit 1
           done
@@ -388,13 +390,6 @@ jobs:
       - name: Contract tests in Go, against the bash beam
         working-directory: core
         run: BEAM_CONTRACT_STRICT=1 BEAM_TEST_OWN_NETWORK=1 BEAM_IMPL=python go test -v ./internal/contract/...
-      # macOS has one loopback address, so a test with two simulators must skip there. A pull
-      # request runs no Mac jobs (unless it changes something of theirs): this finds such a test
-      # first, the Go beam alone
-      - name: Contract tests in Go, with one loopback address, as on a Mac
-        if: github.event_name == 'pull_request'
-        working-directory: core
-        run: BEAM_CONTRACT_STRICT=1 BEAM_TEST_OWN_NETWORK=1 BEAM_TEST_ONE_LOOPBACK=1 go test ./internal/contract/...
       # The simulated TVs in Go are held to what the Python ones said (testdata); here the Python
       # ones are played the same traffic again, while anything still uses them
       - name: Dev tool versions
@@ -416,6 +411,34 @@ jobs:
               -o "../dist/beam-core-${target%/*}-${target#*/}" ./cmd/beam-core
           done
           ls -l ../dist
+
+  # macOS has one loopback address, so a test with two simulators must skip there. Most pull
+  # requests run no Mac jobs (only those that change something of theirs): this finds such a test
+  # first, the Go beam alone. A job of its own beside go, the longest, so it adds no time
+  contract-one-loopback:
+    needs: plan
+    if: ${{ !cancelled() && needs.plan.outputs.code != 'false' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: core/go.mod
+          cache: false
+      # What go's contract tests need: a network of their own, Sunshine's ports kept free, and a
+      # session bus for the media keys' (go, above, says why)
+      - name: User namespaces, and Sunshine's ports kept free
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          sudo sysctl -w net.ipv4.ip_local_reserved_ports=47984,47989,47990,48010
+      - name: dbus-daemon
+        run: |
+          if ! command -v dbus-daemon >/dev/null; then
+            .github/apt-install.sh --no-install-recommends dbus-daemon
+          fi
+      - name: Contract tests in Go, with one loopback address, as on a Mac
+        working-directory: core
+        run: BEAM_CONTRACT_STRICT=1 BEAM_TEST_OWN_NETWORK=1 BEAM_TEST_ONE_LOOPBACK=1 go test ./internal/contract/...
 
   # Mirrors docs/install.md, "Ubuntu, Debian, Fedora": scripts/distro-check runs that
   # section's own commands, unchanged but for cloning this checkout, as a new user with sudo
