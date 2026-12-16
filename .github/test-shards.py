@@ -394,14 +394,13 @@ def run_tests(suite, verbosity):
     return runner.run(suite)
 
 
-DONE = "test-shards module: {} run, {} skipped"   # the last line `module` prints, for --parallel
-
-
-def run_module(start, module, verbosity):
-    """One module, as --parallel runs it: unittest's verdict, and a run that did nothing fails."""
+def run_module(start, module, verbosity, verdict):
+    """One module, as --parallel runs it: unittest's verdict, and a run that did nothing fails.
+    How many tests ran and were skipped go to the file verdict, which --parallel made for this run
+    alone, not to the output, where a test could write the same."""
     result = run_tests(load_module(start, module), verbosity)
-    sys.stdout.flush()
-    print(DONE.format(result.testsRun, len(result.skipped)), flush=True)
+    with open(verdict, "w") as f:
+        f.write(f"{result.testsRun} {len(result.skipped)}\n")
     return result.wasSuccessful() and (result.testsRun > 0 or len(result.skipped) > 0)
 
 
@@ -420,22 +419,27 @@ def run_parallel(start, modules, jobs, verbosity, out=sys.stdout):
 
     def one(module):
         began = time.monotonic()
-        with tempfile.TemporaryFile() as log:
-            code = subprocess.run([sys.executable, "-B", os.path.abspath(__file__), "module", start, module]
+        with tempfile.TemporaryFile() as log, tempfile.TemporaryDirectory(prefix="test-shards-") as scratch:
+            verdict = os.path.join(scratch, "verdict")   # a name nothing but this run knows
+            code = subprocess.run([sys.executable, "-B", os.path.abspath(__file__), "module", start, module, verdict]
                                   + (["-v"] if verbosity > 1 else []), stdin=subprocess.DEVNULL, stdout=log,
                                   stderr=subprocess.STDOUT, cwd=ROOT, check=False).returncode
             log.seek(0)
             text = log.read().decode(errors="replace")
-        return module, code, text, time.monotonic() - began
+            try:
+                with open(verdict) as f:
+                    said = re.fullmatch(r"(\d+) (\d+)\n", f.read())
+            except FileNotFoundError:
+                said = None
+        return module, code, text, said and said.groups(), time.monotonic() - began
 
     done = []
 
-    def report(module, code, text, secs):
+    def report(module, code, text, said, secs):
         # unittest's verdict (a class or module skipped whole counts as one skip, not its tests),
-        # as long as the module got as far as saying so, and did something
-        said = re.search(r"\Atest-shards module: (\d+) run, (\d+) skipped\Z", text.rstrip().rpartition("\n")[2])
+        # as long as the module got as far as saying so in its verdict file, and did something
         want = modules[module]
-        if said and said[1] == said[2] == "0":
+        if said and said[0] == said[1] == "0":
             why = "ran nothing"
         elif code != 0:
             why = f"exit {code}"
@@ -468,8 +472,8 @@ def run_parallel(start, modules, jobs, verbosity, out=sys.stdout):
 def main(argv):
     if argv[:1] == ["check"] and len(argv) == 1:
         return check()
-    if len(argv) >= 3 and argv[0] == "module":   # what --parallel runs for each module
-        sys.exit(0 if run_module(argv[1], argv[2], 2 if "-v" in argv[3:] else 1) else 1)
+    if len(argv) >= 4 and argv[0] == "module":   # what --parallel runs for each module
+        sys.exit(0 if run_module(argv[1], argv[2], 2 if "-v" in argv[4:] else 1, argv[3]) else 1)
     if len(argv) >= 3 and argv[0] in ("run", "list"):
         suite = shard_suite(argv[1], argv[2])
         if suite is None:
