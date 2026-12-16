@@ -274,6 +274,17 @@ func TestWhatAToolFailureSays(t *testing.T) {
 	}
 }
 
+// A failure with nothing on stderr says the last 2000 characters of what it printed (#408).
+func TestAFailureSaysTheEndOfItsOutput(t *testing.T) {
+	t.Parallel()
+	f, c := newTools(t)
+	end := strings.Repeat("é", 1999) + "b"
+	f.replaceBeam("#!/bin/sh\nprintf '%s' '" + strings.Repeat("a", 500) + end + "'\nexit 1\n")
+	r := c.call("status", nil)
+	same(t, r["content"], []object{{"type": "text", "text": "beam status --json failed: " + end}})
+	same(t, r["isError"], true)
+}
+
 func TestCallsRunAlongsideOneAnotherAndCancel(t *testing.T) {
 	t.Parallel()
 	f, c := newTools(t)
