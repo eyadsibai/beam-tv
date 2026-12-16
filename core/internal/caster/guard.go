@@ -164,8 +164,9 @@ func leadsHome(ctx context.Context, name string, port int) (lookedUp, error) {
 }
 
 // proxyLooksUp is whether the user says that their proxy looks names up itself, and knows names
-// this computer's DNS has no answer for (CAST_PROXY_DNS=1: a company's proxy, split DNS, a proxy
-// app that answers made-up addresses). Then such a name goes to the proxy, which looks it up
+// this computer's DNS has no answer for, or fails to look up (CAST_PROXY_DNS=1: a company's
+// proxy, split DNS, a proxy app that answers made-up addresses, a network where only the proxy
+// resolves names). Then such a name goes to the proxy, which looks it up
 // itself, as before #358. A name this computer's DNS answers is still given as its address.
 func proxyLooksUp() bool {
 	v, _ := config.Setting("CAST_PROXY_DNS", "")
@@ -439,7 +440,8 @@ func (p *Page) whyKept(asked *url.URL, to netip.AddrPort) *Error {
 // errProxyDNS is a failed local lookup for a host the proxy would resolve again.
 func errProxyDNS(host string) *Error {
 	return &Error{"the DNS lookup for " + host + " failed, so Beam can't tell where the proxy would take it. " +
-		"Check your local DNS. If the host is reachable directly, you can add it to NO_PROXY",
+		"Check your local DNS. If your proxy looks names up itself (a proxy app, a company's proxy, or split DNS), " +
+		"set CAST_PROXY_DNS=1 in Beam's config, then run: cast quit. If the host is reachable directly, you can add it to NO_PROXY",
 		"a DNS lookup failed while checking a proxied cast"}
 }
 

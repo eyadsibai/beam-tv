@@ -304,10 +304,11 @@ func aSOCKSProxy(t *testing.T, origin *httptest.Server) (connected func() []stri
 	}
 }
 
-// Where there's no address to give the proxy (the DNS has no such name, or a VPN or proxy app
-// made up its address), it isn't fetched, unless the user says that the proxy looks names up
-// itself (CAST_PROXY_DNS=1: a company's proxy, split DNS). Then the proxy is given the name, as
-// before #358, and an address at home is still refused.
+// Where there's no address to give the proxy (the DNS has no such name, fails to answer, or a
+// VPN or proxy app made up its address), it isn't fetched, unless the user says that the proxy
+// looks names up itself (CAST_PROXY_DNS=1: a company's proxy, split DNS, a network where only
+// the proxy resolves names, #434). Then the proxy is given the name, as before #358, and an
+// address at home is still refused.
 func TestANameOnlyTheProxyKnows(t *testing.T) {
 	answers := map[string][]netip.Addr{
 		"faked.example": {netip.MustParseAddr("198.18.0.5")},
@@ -318,12 +319,15 @@ func TestANameOnlyTheProxyKnows(t *testing.T) {
 		if ips, ok := answers[host]; ok {
 			return ips, nil
 		}
+		if host == "failing.example" { // no resolver to ask, or one that can't answer
+			return nil, &net.DNSError{Err: "server misbehaving", Name: host, IsTemporary: true}
+		}
 		return nil, &net.DNSError{Err: "no such host", Name: host, IsNotFound: true}
 	}
 	t.Cleanup(func() { lookupIP = was })
 	for _, says := range []string{"", "1"} {
 		t.Setenv("CAST_PROXY_DNS", says)
-		for _, name := range []string{"unknown.example", "faked.example", "home.example"} {
+		for _, name := range []string{"unknown.example", "faked.example", "failing.example", "home.example"} {
 			connected := aProxy(t, func(context.Context, string) ([]netip.Addr, error) {
 				return []netip.Addr{netip.MustParseAddr("93.184.216.34")}, nil // the proxy's DNS knows it
 			}, nil)
@@ -340,6 +344,9 @@ func TestANameOnlyTheProxyKnows(t *testing.T) {
 			why := s.Refused()
 			if !byName && (why == nil || name != "home.example" && !strings.Contains(why.Message, "CAST_PROXY_DNS=1")) {
 				t.Errorf("CAST_PROXY_DNS=%q, %s: refused with %v", says, name, why)
+			}
+			if !byName && name == "failing.example" && why != nil && !strings.Contains(why.Message, "NO_PROXY") {
+				t.Errorf("CAST_PROXY_DNS=%q, %s: refused with %q: the host around the proxy is a way too", says, name, why.Message)
 			}
 			if madeUp := "made-up addresses"; !byName && why != nil && strings.Contains(why.Message, madeUp) != (name == "faked.example") {
 				t.Errorf("CAST_PROXY_DNS=%q, %s: refused with %q: %q only for a made-up address", says, name, why.Message, madeUp)
