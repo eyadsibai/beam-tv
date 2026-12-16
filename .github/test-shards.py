@@ -35,12 +35,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # test modules then rarely conflict here. Linux's are main run 49053882370's (test_beam_discover, _logs and _settings: run
 # 49110723421's, with the tests added since; _scenes and _setup: on a developer's computer)
 UNIT_LINUX = {
-    "contract.test_beam_chromecast": 89,
     "contract.test_beam_discover": 190,
-    "contract.test_beam_doctor": 12,
     "contract.test_beam_lg_apps": 89,
-    "contract.test_beam_lg_pipe": 22,
-    "contract.test_beam_lg_screen": 73,
     "contract.test_beam_lg_youtube": 83,
     "contract.test_beam_library": 42,
     "contract.test_beam_scenes": 18,
@@ -52,9 +48,7 @@ UNIT_LINUX = {
     "contract.test_caster": 260,
     "contract.test_caster_media": 190,
     "contract.test_config": 12,
-    "contract.test_lg": 108,
     "contract.test_lg_local": 11,
-    "contract.test_lg_screen": 23,
     "contract.test_screen": 120,
     "contract.test_screen_setup": 130,
     "contract.test_screen_tv": 20,
@@ -78,15 +72,12 @@ UNIT_LINUX = {
 # (test_cast_pipe against beam-core: 49119684366 only, the one that ran it). test_caster and
 # test_caster_media are estimates, from Linux's: no macOS run has finished with them yet
 UNIT_MACOS = {
-    "contract.test_beam_doctor": 20,
     "contract.test_beam_library": 60,
     "contract.test_beam_settings": 42,
     "contract.test_beam_speakers": 73,
-    "contract.test_beam_web": 40,
     "contract.test_caster": 300,
     "contract.test_caster_media": 230,
     "contract.test_config": 28,
-    "contract.test_lg_screen": 18,
     "contract.test_names": 38,
     "contract.test_screen": 36,
     "contract.test_screen_setup": 2,
@@ -109,11 +100,7 @@ UNIT_MACOS = {
     "test_stdin": 23,
 }
 CONTRACT_GO_MACOS = {
-    "test_beam_chromecast": 98,
-    "test_beam_doctor": 12,
     "test_beam_lg_apps": 49,
-    "test_beam_lg_pipe": 22,
-    "test_beam_lg_screen": 37,
     "test_beam_lg_youtube": 128,
     "test_beam_library": 40,
     "test_beam_settings": 30,
@@ -121,9 +108,7 @@ CONTRACT_GO_MACOS = {
     "test_beam_speakers": 43,
     "test_cast_pipe": 80,
     "test_dlna": 35,
-    "test_lg": 72,
     "test_lg_local": 2,
-    "test_lg_screen": 12,
     "test_names": 187,
 }
 CONTRACT_PYTHON = {m.removeprefix("contract."): s for m, s in UNIT_LINUX.items() if m.startswith("contract.")}
