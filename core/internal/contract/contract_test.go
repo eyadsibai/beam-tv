@@ -462,6 +462,19 @@ func TestSafeSettings(t *testing.T) {
 		`BEAM_TV_HOST[0]=127.0.0.1`:                           true,
 		`BEAM_TV=den` + "\n" + `BEAM_TV_den="dlna 127.0.0.1"`: true,
 		"# a comment\nBEAM_TV_HOST=127.0.0.1":                 true,
+		// A subscript bash works out, a comment that ends in \, a # in a quoted value, an array
+		`X[(BEAM_TV_HOST=3232235777)]=x`:         false,
+		`X[i]=1`:                                 false,
+		`X[0]=1`:                                 true,
+		"# note \\\nprintf -v BEAM_TV_HOST mytv": false,
+		"X=1 # note \\\nprintf -v BEAM_TV_HOST mytv": false,
+		"X='\n#'; printf -v BEAM_TV_HOST mytv":       false,
+		"X=\"\n#\"; printf -v BEAM_TV_HOST mytv":     false,
+		`true; BEAM_TV_HOST=(mytv)`:                  false,
+		`BEAM_TV_den=(dlna mytv)`:                    false,
+		`X=a\;# ; printf -v BEAM_TV_HOST mytv`:       false,
+		"# it's\nBEAM_TV_HOST=127.0.0.1":             true,
+		"X='a # b'\nBEAM_TV_HOST=127.0.0.1":          true,
 	} {
 		for _, name := range []string{"config", "learned"} {
 			if err := sourced(t, name, line); (err == nil) != ok {
