@@ -64,7 +64,7 @@ jobs:
           mkdir dist
           for arch in amd64 arm64; do
             (cd core && CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -trimpath -ldflags='-s -w' \
-              -o "../dist/beam-core-linux-$arch" ./cmd/beam)
+              -o "../dist/beam-core-linux-$arch" ./cmd/beam-core)
           done
           (cd dist && sha256sum beam-core-linux-* > SHA256SUMS && cat SHA256SUMS)
           gh release upload "$TAG" dist/* --clobber

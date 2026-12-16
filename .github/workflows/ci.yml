@@ -175,7 +175,7 @@ jobs:
       # beam-core beside dlna and beam, as install.sh builds it (the checks job runs install.sh)
       - name: Build beam-core, as the releases are
         working-directory: core
-        run: CGO_ENABLED=0 go build -trimpath -o ../.local/bin/beam-core ./cmd/beam
+        run: CGO_ENABLED=0 go build -trimpath -o ../.local/bin/beam-core ./cmd/beam-core
 
       - name: Unit tests
         env:
@@ -210,7 +210,7 @@ jobs:
 
       - name: Build beam-core, as the releases are
         working-directory: core
-        run: CGO_ENABLED=0 go build -trimpath -o ../.local/bin/beam-core ./cmd/beam
+        run: CGO_ENABLED=0 go build -trimpath -o ../.local/bin/beam-core ./cmd/beam-core
 
       # As the unit tests have it
       # Sunshine's ports lie among those the system gives to connections out: a test's own
@@ -394,7 +394,7 @@ jobs:
         run: |
           for target in linux/amd64 linux/arm64 darwin/arm64 darwin/amd64; do
             CGO_ENABLED=0 GOOS=${target%/*} GOARCH=${target#*/} go build -trimpath -ldflags='-s -w' \
-              -o "../dist/beam-core-${target%/*}-${target#*/}" ./cmd/beam
+              -o "../dist/beam-core-${target%/*}-${target#*/}" ./cmd/beam-core
           done
           ls -l ../dist
 
@@ -530,7 +530,7 @@ jobs:
       - name: beam runs
         if: strategy.job-index == 1
         run: |
-          (cd core && CGO_ENABLED=0 go build -trimpath -o ../.local/bin/beam-core ./cmd/beam)
+          (cd core && CGO_ENABLED=0 go build -trimpath -o ../.local/bin/beam-core ./cmd/beam-core)
           export HOME=$(mktemp -d)
           .local/bin/beam help | grep -q 'beam setup'
           .local/bin/beam tvs

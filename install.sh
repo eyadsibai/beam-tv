@@ -149,7 +149,7 @@ build_core() {
   fi
   # Built beside it and moved over it only once built: a failed build never takes away a
   # beam-core that works
-  if (cd "$src/core" && go build -trimpath -o "$CORE.new" ./cmd/beam) && mv -f -- "$CORE.new" "$CORE"; then
+  if (cd "$src/core" && go build -trimpath -o "$CORE.new" ./cmd/beam-core) && mv -f -- "$CORE.new" "$CORE"; then
     echo "built beam-core"
   else
     rm -f -- "$CORE.new"

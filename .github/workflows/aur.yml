@@ -47,7 +47,7 @@ jobs:
           # tarball has it, and beam-core built as the release workflow builds it
           v=0.0.1
           git archive --prefix=beam-tv-$v/ -o /home/builder/beam-tv-$v.tar.gz HEAD
-          (cd core && CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o /home/builder/beam-core-$v-x86_64 ./cmd/beam)
+          (cd core && CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o /home/builder/beam-core-$v-x86_64 ./cmd/beam-core)
           for p in beam-tv beam-tv-bin; do
             cp -RL packaging/aur/$p /home/builder/$p
             cp /home/builder/beam-tv-$v.tar.gz /home/builder/beam-core-$v-x86_64 /home/builder/$p/
