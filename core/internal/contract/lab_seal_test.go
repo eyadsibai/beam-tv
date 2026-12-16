@@ -112,6 +112,8 @@ func TestTheLabsRules(t *testing.T) {
 		"a number":                       {nil, []string{"setup", "0x0a000001"}},
 		"global IPv6":                    {nil, []string{"setup", "2001:db8::1"}},
 		"unique local IPv6":              {nil, []string{"setup", "fd00::9"}},
+		"IPv4 link-local":                {nil, []string{"setup", "169.254.1.1"}},
+		"the search on, as 0":            {env("BEAM_NO_DISCOVERY=0"), nil},
 		"a .local name":                  {nil, []string{"setup", "tv.local"}},
 		"a .lan name":                    {nil, []string{"-t", "lg:tv.lan", "status"}},
 		"a name":                         {config(`BEAM_TV_living="lg tv"` + "\n"), nil},

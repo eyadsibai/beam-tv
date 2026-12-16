@@ -10,12 +10,14 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
+	"unsafe"
 )
 
 // The lab is this test binary again, as labName, in new user, network and mount namespaces
@@ -123,7 +125,15 @@ func lab(args []string) int {
 		fmt.Fprintln(os.Stderr, "the lab's network:", err)
 		return 1
 	}
-	links, routes, err := labRead(ip)
+	status, err := os.ReadFile("/proc/self/status")
+	if err == nil {
+		err = powersLeft(string(status))
+	}
+	var links []labLink
+	var routes []labRoute
+	if err == nil {
+		links, routes, err = labRead(ip)
+	}
 	if err == nil {
 		err = whyNotSealed(links, routes, answers)
 	}
@@ -168,6 +178,10 @@ func labSetUp(layout, ip string) error {
 	if !ok {
 		return fmt.Errorf("no layout %q", layout)
 	}
+	// A thread's powers are its own: what gives them up below has to be on the thread that
+	// execs, or the lab's last stage would start with them (and could uncover the host's
+	// sockets). That stage checks they're gone, too (powersLeft).
+	runtime.LockOSThread()
 	if err := syscall.Mount("none", "/", "", syscall.MS_REC|syscall.MS_PRIVATE, ""); err != nil {
 		return fmt.Errorf("mount: %w", err)
 	}
@@ -198,11 +212,41 @@ func labSetUp(layout, ip string) error {
 	if _, _, e := syscall.RawSyscall6(syscall.SYS_PRCTL, prAmbient, clearAll, 0, 0, 0, 0); e != 0 {
 		return fmt.Errorf("prctl: %w", e)
 	}
+	// None kept to be inherited either: an executable with file capabilities could take them
+	header := struct{ version, pid uint32 }{capabilityV3, 0}
+	var none [2]struct{ effective, permitted, inheritable uint32 }
+	if _, _, e := syscall.RawSyscall(syscall.SYS_CAPSET, uintptr(unsafe.Pointer(&header)), uintptr(unsafe.Pointer(&none[0])), 0); e != 0 {
+		return fmt.Errorf("capset: %w", e)
+	}
 	self, err := os.Executable()
 	if err != nil {
 		return err
 	}
 	return syscall.Exec(self, []string{labName, layout, ip, "in"}, os.Environ())
+}
+
+// capabilityV3 is _LINUX_CAPABILITY_VERSION_3, capset's: two words of each set.
+const capabilityV3 = 0x20080522
+
+// powersLeft is an error unless /proc/self/status (status) says this process has no powers
+// and can't get any: no capability in any set, and no_new_privs on. What isn't said counts
+// as there.
+func powersLeft(status string) error {
+	said := map[string]string{}
+	for line := range strings.Lines(status) {
+		if k, v, ok := strings.Cut(strings.TrimSuffix(line, "\n"), ":"); ok {
+			said[k] = strings.TrimSpace(v)
+		}
+	}
+	for _, set := range []string{"CapEff", "CapPrm", "CapInh", "CapAmb"} {
+		if said[set] != "0000000000000000" {
+			return fmt.Errorf("the lab still has powers: %s is %q", set, said[set])
+		}
+	}
+	if said["NoNewPrivs"] != "1" {
+		return fmt.Errorf("the lab could still get powers: NoNewPrivs is %q", said["NoNewPrivs"])
+	}
+	return nil
 }
 
 // labRead is the namespace's interfaces and routes, as ip shows them.
