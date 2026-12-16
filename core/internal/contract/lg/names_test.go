@@ -66,6 +66,9 @@ func TestNames_ANumber(t *testing.T) {
 
 func TestNames_ASpeakerAsANumber(t *testing.T) {
 	// A Sonos linked to living, over UPnP
+	if contract.OneLoopback() { // not a test's want: the system's
+		t.Skip(contract.TwoSimulators)
+	}
 	h := newTV(t)
 	s, err := sonos.Start(sonos.Options{Host: contract.Loopback(t, sonos.DefaultPort)})
 	must(t, err)

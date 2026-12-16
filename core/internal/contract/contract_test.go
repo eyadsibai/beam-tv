@@ -428,6 +428,23 @@ func TestSafeSetting(t *testing.T) {
 	}
 }
 
+func TestSafeSettings(t *testing.T) {
+	for line, ok := range map[string]bool{
+		`true&&BEAM_TV_HOST=mytv`:                false,
+		`true&BEAM_TV_HOST=mytv`:                 false,
+		`false||BEAM_TV_HOST=mytv`:               false,
+		`true; BEAM_TV_den=dlna\ mytv`:           false,
+		`true; BEAM_TV_den="dlna 127.0.0.1"mytv`: false,
+		`true&&BEAM_TV_HOST=127.0.0.1`:           true,
+		`true; BEAM_TV_den=dlna\ 127.0.0.1`:      true,
+		`true; BEAM_TV_den='dlna 127.0.'0.1`:     true,
+	} {
+		if err := safeSettings(line); (err == nil) != ok {
+			t.Errorf("%q: %v", line, err)
+		}
+	}
+}
+
 // An address is one however its characters are written.
 func TestSafeInput(t *testing.T) {
 	for text, ok := range map[string]bool{
