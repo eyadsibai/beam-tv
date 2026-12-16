@@ -902,6 +902,39 @@ func TestANameTheDNSFailsThroughAProxy(t *testing.T) {
 	}
 }
 
+// A cast stopped while the name a proxy is asked for is being looked up is stopped: the lookup's
+// failure is the stop's, not the DNS's, so nothing is refused, said or logged (#367).
+func TestACastStoppedDuringAProxiedNamesLookup(t *testing.T) {
+	was, wasLookup := proxyOf, lookupIP
+	proxyOf = func(*http.Request) (*url.URL, error) { return url.Parse("http://127.0.0.1:9") }
+	defer func() { proxyOf, lookupIP = was, wasLookup }()
+	asked := make(chan struct{})
+	lookupIP = func(ctx context.Context, _ string) ([]netip.Addr, error) {
+		close(asked)
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	s, _, log := relayServer(t, &Page{URL: "http://page.example/"}, Media{URL: "http://x.example/v"})
+	ctx, stop := context.WithCancel(t.Context())
+	go func() {
+		<-asked
+		stop()
+	}()
+	why := s.relays[0].look(ctx)
+	select {
+	case <-asked:
+	default:
+		stop()
+		t.Fatal("the name was never looked up")
+	}
+	if why != nil {
+		t.Errorf("refused %v", why)
+	}
+	if got := log(); got != "" {
+		t.Errorf("log = %q", got)
+	}
+}
+
 // An HTTPS link by a public name at home (split DNS: films.mydomain.com, with its certificate,
 // behind Caddy) is at home when the address visit connected to shows a certificate for that
 // name: whoever points a name at a home address can't have a device there show one.
