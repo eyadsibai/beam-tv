@@ -16,7 +16,7 @@ import (
 // use, link and forget here, discover in discover.go, log and logs in logs.go, library in
 // library.go, doctor in doctor.go. They print what the bash beam and tvcommon.py printed, and leave
 // the same files, but for what docs/go-redesign.md lists ("The settings and the log");
-// tests/contract/test_beam_settings.py and test_beam_logs.py
+// tests/contract/test_beam_settings.py and core/internal/contract/logs
 // hold both to it. Their log lines are beam's, as they always were.
 
 // ownCommands are the commands own does.

@@ -534,11 +534,11 @@ func checkPairing(v string) error {
 //   - "name" and "model": the ones in its descriptions;
 //   - "forget": true: every client it knew is a new one; "clear": true: what clients did goes.
 func (s *Sim) Set(changes map[string]any) error {
-	v, err := py.Load([]byte(simkit.JSON(changes)))
+	o, err := simkit.Changes(changes)
 	if err != nil {
 		return err
 	}
-	return s.set(py.AsObject(v))
+	return s.set(o)
 }
 
 func (s *Sim) set(changes *py.Object) error {

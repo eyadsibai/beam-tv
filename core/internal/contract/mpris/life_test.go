@@ -4,6 +4,7 @@ package mpris
 
 import (
 	"context"
+	"os"
 	"strings"
 	"syscall"
 	"testing"
@@ -94,6 +95,27 @@ func TestLife_Signals(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A look at the TV that's still going when a test ends is ended with beam mpris, as when the
+// session stops it: nothing it ran is left running (the harness checks).
+func TestLife_ALookAtTheTVAsItEnds(t *testing.T) {
+	d := newDesk(t, showing(netflix))
+	core := d.Path("install/bin/beam-core")
+	text, err := os.ReadFile(core)
+	must(t, err)
+	lines := strings.SplitAfterN(string(text), "\n", 3) // #!/bin/sh, the note of the run, the run
+	slow := `[ "$*" = "beam tv status" ] && [ -e "$HOME/slow" ] && exec sleep 60` + "\n"
+	d.File("install/bin/beam-core", lines[0]+lines[1]+slow+lines[2], 0o755)
+	d.start()
+	d.waitShown("Playing")
+	looks := func() int {
+		b, _ := os.ReadFile(d.Path("core-runs"))
+		return strings.Count(string(b), "beam tv status\n")
+	}
+	was := looks()
+	d.File("slow", "", 0o600)
+	d.Within(15*time.Second, "another look at the TV", func() bool { return looks() > was })
 }
 
 // When the session's bus goes (the session ends), so does it, cleanly.
