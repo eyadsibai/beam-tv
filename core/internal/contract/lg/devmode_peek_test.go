@@ -3,11 +3,8 @@
 package lg
 
 import (
-	"bufio"
 	"fmt"
-	"net"
 	"os"
-	"strings"
 	"testing"
 )
 
@@ -15,35 +12,6 @@ const (
 	peeking = "watching the TV; close the window or press Ctrl+C to stop\n"
 	black   = "note: the screenshot is black: the TV hides protected video (Netflix, Prime Video, live TV, HDMI inputs) from screenshots\n"
 )
-
-// fakeMPV stands in for mpv: it binds --input-ipc-server, accepts one frame, replies
-// success, and closes so beam peek exits cleanly.
-func fakeMPV(args []string) int {
-	var sock string
-	for _, a := range args {
-		if s, ok := strings.CutPrefix(a, "--input-ipc-server="); ok {
-			sock = s
-		}
-	}
-	l, err := net.Listen("unix", sock)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "mpv:", err)
-		return 1
-	}
-	defer l.Close()
-	conn, err := l.Accept()
-	if err != nil {
-		return 1
-	}
-	defer conn.Close()
-	for lines := bufio.NewScanner(conn); lines.Scan(); {
-		if strings.Contains(lines.Text(), "loadfile") {
-			_, _ = conn.Write([]byte("{\"request_id\": 0, \"error\": \"success\"}\n"))
-			return 0
-		}
-	}
-	return 0
-}
 
 func TestPeek_ReadsTheIntervalAsPythonDoes(t *testing.T) {
 	h := newTV(t)
