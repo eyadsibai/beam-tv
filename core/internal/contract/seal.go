@@ -365,6 +365,9 @@ func safeAdapter(host string) error {
 
 // safeHost is an error unless host is a loopback address, with a port or not.
 func safeHost(host string) error {
+	if unresolvable(host) {
+		return nil
+	}
 	ip, err := netip.ParseAddr(strings.TrimSuffix(strings.TrimPrefix(host, "["), "]"))
 	if err != nil {
 		var with netip.AddrPort
@@ -375,6 +378,14 @@ func safeHost(host string) error {
 		return fmt.Errorf("%s isn't a loopback address", host)
 	}
 	return nil
+}
+
+// unresolvable is a host name nothing looks up, so it reaches no network: one with an empty
+// label (a..b), which no resolver puts in a query, or a hyphen first (-x), which Go's resolver
+// refuses and Beam refuses as no host name before any lookup. A test may give one to see Beam
+// refuse it.
+func unresolvable(host string) bool {
+	return strings.Contains(host, "..") || strings.HasPrefix(host, "-")
 }
 
 // kindAndHost is a TV or a speaker as an argument names one: lg:<host>.

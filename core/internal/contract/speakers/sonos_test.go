@@ -111,9 +111,9 @@ func TestSonos_SetPast100IsHeldTo100(t *testing.T) {
 
 func TestSonos_AVolumeThatIsntANumber(t *testing.T) {
 	h := newHome(t)
-	// (127.5 for a decimal: the seal reads 1.5 as the address 1.0.0.5, and runs nothing with
+	// (.5 and 1.5e0 for a decimal: the seal reads 1.5 as the address 1.0.0.5, and runs nothing with
 	// one past loopback. It's refused as no number: 150 is held to 100, not refused)
-	for _, n := range []string{"-5", "abc", "127.5"} {
+	for _, n := range []string{"-5", "abc", ".5", "1.5e0"} {
 		h.fails("sonos: usage: volume [0-100]\n", "vol", n)
 	}
 	want(t, "actions", actions(h.sonos), []string{})

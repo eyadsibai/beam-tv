@@ -15,7 +15,7 @@
 //
 // The same tests run both ways: BEAM_IMPL=go, the Go beam doing it all, and
 // BEAM_IMPL=python, the bash beam keeping the command and having beam-core do the TV's and
-// the speaker's half (beam-core tv, beam-core speaker). bash_test.go has what the bash beam
+// the speaker's half (beam-core tv, beam-core speaker). tools_test.go has what the bash beam
 // does itself either way.
 //
 // This file is what the tests share. The Sonos's commands are in sonos_test.go; beam sonos

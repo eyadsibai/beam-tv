@@ -121,7 +121,9 @@ func TestMusicCast_ASpeakerLineThatCantBeUsed(t *testing.T) {
 		err  string
 	}{{"127.0.0.1 port=x", 2, "speaker: not a port: 'x'\n"},
 		{"127.0.0.1 zone=zone9 port=-1", 2, "speaker: not a port: '-1'\n"},
-		{"127.0.0.1 zone=zone9", 1, "speaker: not a MusicCast zone: 'zone9' (main, zone2, zone3 or zone4)\n"}} {
+		{"127.0.0.1 zone=zone9", 1, "speaker: not a MusicCast zone: 'zone9' (main, zone2, zone3 or zone4)\n"},
+		{"a..b zone=zone9", 1, "speaker: not a MusicCast zone: 'zone9' (main, zone2, zone3 or zone4)\n"},
+		{"a..b", 1, "speaker: not a host name or IP address: 'a..b'\n"}} {
 		h.configured("study", "speaker", []string{`BEAM_SPEAKER_study="musiccast ` + c.line + `"`})
 		for _, args := range [][]string{{"vol"}, {"vol", "20"}, {"vol", "up"}, {"mute"}, {"unmute"}} {
 			h.failsWith(c.code, c.err, args...)

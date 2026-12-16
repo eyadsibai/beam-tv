@@ -41,9 +41,9 @@ func TestHEOS_Set(t *testing.T) {
 }
 
 func TestHEOS_AVolumeOutOfRangeIsRefusedBeforeAsking(t *testing.T) {
-	// (127.5 for a decimal: the seal reads 1.5 as the address 1.0.0.5)
+	// (.5 and 1.5e0 for a decimal: the seal reads 1.5 as the address 1.0.0.5)
 	h := newHEOS(t)
-	for _, n := range []string{"150", "101", "-5", "abc", "127.5", "0100"} {
+	for _, n := range []string{"150", "101", "-5", "abc", ".5", "1.5e0", "0100"} {
 		h.failsWith(2, badVolume, "vol", n)
 	}
 	want(t, "calls", calls(h.heos), []string{})
@@ -216,7 +216,9 @@ func TestHEOS_ASpeakerLineThatCantBeUsed(t *testing.T) {
 	}{{"127.0.0.1 port=x", 2, "speaker: not a port: 'x'\n"},
 		{"127.0.0.1 port=0 pid=x", 2, "speaker: not a port: '0'\n"},
 		{"127.0.0.1 port=70000", 2, "speaker: not a port: '70000'\n"},
-		{fmt.Sprintf("127.0.0.1 port=%d pid=x", h.heos.Port()), 2, "speaker: not a HEOS player id: 'x'\n"}} {
+		{fmt.Sprintf("127.0.0.1 port=%d pid=x", h.heos.Port()), 2, "speaker: not a HEOS player id: 'x'\n"},
+		{"a..b", 1, "speaker: not a host name or IP address: 'a..b'\n"},
+		{"-x", 1, "speaker: not a host name or IP address: '-x'\n"}} {
 		h.configured("den", "speaker", []string{`BEAM_SPEAKER_den="heos ` + c.line + `"`})
 		for _, args := range [][]string{{"vol"}, {"vol", "20"}, {"vol", "up"}, {"mute"}, {"unmute"}} {
 			h.failsWith(c.code, c.err, args...)
