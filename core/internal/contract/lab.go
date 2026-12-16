@@ -84,6 +84,11 @@ type Device struct {
 	// this system's are, so what comes while nobody reads is lost, as on a busy network.
 	Copies int
 	Fill   bool
+	// A program of the suite's (its Programs) that is the device too, run in the lab with
+	// these arguments while the run takes; it's ready once it has printed a line that starts
+	// with Ready. It has the device's address, and nothing else answers there unless asked.
+	Run   []string
+	Ready string
 }
 
 // SSDP is an answer to a search. ST is matched as a UPnP device does (ssdp:all too). A
@@ -172,6 +177,11 @@ func (n *Network) Run(h *Home, devices []Device, argv ...string) *LabResult {
 	}
 	if !strings.HasPrefix(filepath.Clean(path), h.Dir+"/") { // a link on its PATH is checked by sealed
 		h.t.Fatalf("%s wasn't run in the lab: %s isn't in the home", what, path)
+	}
+	for _, d := range devices {
+		if len(d.Run) > 0 && run.programs[d.Run[0]] == nil {
+			h.t.Fatalf("%s wasn't run in the lab: its device at %s runs %q, which isn't one of the suite's programs", what, d.IP, d.Run[0])
+		}
 	}
 	if err := sealed(h.Dir, argv[1:], h.input, h.env, n); err != nil {
 		h.t.Fatalf("%s wasn't run in the lab, as it isn't sealed: %v", what, err)

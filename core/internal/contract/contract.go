@@ -69,6 +69,9 @@ func Main(m *testing.M, programs Programs) {
 	if name == leaderName {
 		os.Exit(lead(os.Args[1:]))
 	}
+	if name == answersName {
+		os.Exit(onATerminal(os.Args[1:]))
+	}
 	if name == labName {
 		os.Exit(lab(os.Args[1:]))
 	}

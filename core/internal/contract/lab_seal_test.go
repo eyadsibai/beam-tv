@@ -7,6 +7,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -175,3 +176,62 @@ type asTest struct {
 }
 
 func (a asTest) Name() string { return a.name }
+
+// A device can be one of the suite's programs, on its own address in the lab; one that isn't
+// the suite's isn't run, and one that ends before it's ready says why.
+func TestLab_ADeviceThatsAProgram(t *testing.T) {
+	t.Parallel()
+	n := Lab(t)
+	h := New(t)
+	greets := Device{IP: "192.0.2.9", Run: []string{"greeter", "192.0.2.9:7000"}, Ready: "ready on 192.0.2.9:7000"}
+	n.Run(h, []Device{greets}, "bash", "-c", "exec 3<>/dev/tcp/192.0.2.9/7000 && cat <&3").Want(0, "hello\n", "")
+	if r := n.Run(h, nil, "bash", "-c", "exec 3<>/dev/tcp/192.0.2.9/7000"); r.Code != 1 || !strings.Contains(r.Err, "Connection refused") {
+		t.Errorf("after its run, the device is still there: exit %d, stderr %q", r.Code, r.Err)
+	}
+	for _, c := range []struct {
+		device Device
+		said   string
+	}{
+		{Device{IP: "192.0.2.9", Run: []string{"bash", "-c", "true"}}, `its device at 192.0.2.9 runs "bash", which isn't one of the suite's programs`},
+		{Device{IP: "192.0.2.9", Run: []string{"greeter", "192.0.2.200:7000"}, Ready: "ready"}, `greeter ended before it said "ready": listen tcp 192.0.2.200:7000: bind: cannot assign requested address`},
+	} {
+		r := &recorder{TB: t}
+		as := *h
+		as.t = r
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			n.Run(&as, []Device{c.device}, "bash", "-c", "true")
+		}()
+		<-done
+		if said := strings.Join(r.said, "\n"); !strings.Contains(said, c.said) {
+			t.Errorf("%v: it said %q", c.device.Run, said)
+		}
+	}
+}
+
+// A run in a lab on a terminal of its own: what's asked is answered, and each way it can end.
+func TestLab_OnATerminal(t *testing.T) {
+	t.Parallel()
+	n := Lab(t)
+	h := New(t)
+	asks := `read -p "name? " a && echo "got $a" && read -p "again? " b && echo "and $b"`
+	for _, c := range []struct {
+		name    string
+		answers []Answer
+		code    int
+		out     string
+	}{
+		{"both", []Answer{{After: "name? ", Type: "den"}, {After: "again? ", Type: "x"}}, 0, "name? den\ngot den\nagain? x\nand x\n"},
+		{"Ctrl-C", []Answer{{After: "name? ", Type: "\x03"}}, 130, "name? ^C"},
+		{"the end of input", []Answer{{After: "name? ", Type: "\x04"}}, 1, "name? "},
+		{"SIGTERM", []Answer{{After: "name? ", Signal: syscall.SIGTERM}}, 143, "name? "},
+		{"Ctrl-C twice", []Answer{{After: "name? ", Type: "\x03", Twice: true}}, 130, "name? ^C"},
+		{"a closed terminal", []Answer{{After: "name? ", Close: true}}, 129, "name? "},
+	} {
+		r := n.RunOnATerminal(h, nil, c.answers, "bash", "-c", asks)
+		if r.Code != c.code || r.Out != c.out {
+			t.Errorf("%s: exit %d, %q; want %d, %q (stderr %q)", c.name, r.Code, r.Out, c.code, c.out, r.Err)
+		}
+	}
+}

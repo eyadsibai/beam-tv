@@ -120,6 +120,8 @@ type labDevice struct {
 	timers    []*time.Timer
 	done      sync.WaitGroup
 	closed    bool
+	program   *exec.Cmd // the device's Run
+	said      output    // its stderr
 }
 
 func startDevice(spec Device) (d *labDevice, err error) {
@@ -159,6 +161,11 @@ func startDevice(spec Device) (d *labDevice, err error) {
 			return d, err
 		}
 		d.listeners[port] = fd
+	}
+	if len(spec.Run) > 0 {
+		if err := d.start(); err != nil {
+			return d, err
+		}
 	}
 	if len(spec.Pages) > 0 {
 		if d.http, err = net.Listen("tcp4", net.JoinHostPort(spec.IP, strconv.Itoa(d.spec.HTTPPort))); err != nil {
@@ -442,7 +449,55 @@ func (d *labDevice) close() {
 	if d.http != nil {
 		d.http.Close()
 	}
+	if d.program != nil { // its group: whatever it started goes too
+		syscall.Kill(-d.program.Process.Pid, syscall.SIGKILL)
+		d.program.Wait()
+	}
 	d.done.Wait()
+}
+
+// start runs the device's program, this binary under the program's name (contract.Main runs
+// it), and waits for its ready line.
+func (d *labDevice) start() error {
+	cmd := exec.Command("/proc/self/exe", d.spec.Run[1:]...)
+	cmd.Args[0] = d.spec.Run[0]
+	cmd.Env = []string{"HOME=" + os.Getenv("HOME"), "PATH=/usr/bin:/bin", "BEAM_NO_DISCOVERY=1"}
+	cmd.Dir = "/"
+	cmd.Stderr = &d.said
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		return err
+	}
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	d.program = cmd
+	ready := make(chan bool, 1)
+	d.done.Add(1)
+	go func() {
+		defer d.done.Done()
+		lines := bufio.NewScanner(out)
+		said := false
+		for lines.Scan() {
+			if !said && strings.HasPrefix(lines.Text(), d.spec.Ready) {
+				said = true
+				ready <- true
+			}
+		}
+		if !said {
+			ready <- false
+		}
+	}()
+	select {
+	case ok := <-ready:
+		if ok {
+			return nil
+		}
+		return fmt.Errorf("%s ended before it said %q: %s", d.spec.Run[0], d.spec.Ready, d.said.String())
+	case <-time.After(30 * time.Second):
+		return fmt.Errorf("%s didn't say %q in 30 s: %s", d.spec.Run[0], d.spec.Ready, d.said.String())
+	}
 }
 
 // fillsABuffer is more datagrams than a socket here holds unread. How many that is depends
