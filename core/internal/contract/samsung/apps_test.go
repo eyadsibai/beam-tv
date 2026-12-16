@@ -6,6 +6,7 @@ package samsung
 
 import (
 	"net"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -227,6 +228,12 @@ func refused(*testing.T) string { return nowhere }
 // take connections and never say anything, so each request waits for its timeout.
 func dropped(t *testing.T) string {
 	t.Helper()
+	if contract.OneLoopback() { // the simulator has 127.0.0.1's ports
+		if runtime.GOOS == "darwin" {
+			return nowhere // not on lo0: macOS drops what's sent to it
+		}
+		t.Skip(contract.TwoSimulators)
+	}
 	host := contract.Loopback(t, samsung.Ports[:3]...)
 	for _, port := range samsung.Ports[:3] {
 		l, err := net.Listen("tcp", net.JoinHostPort(host, strconv.Itoa(port)))
