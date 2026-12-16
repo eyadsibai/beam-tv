@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
@@ -109,14 +110,16 @@ func (d *Driver) PrepareAppLaunch(ctx context.Context, say func(string)) error {
 		return err
 	}
 	in, answered := d.deviceInfo(ctx, h, 2*time.Second)
+	// Silent, this launch only: said by Launch, in its words, before anything waits on the TV
+	silent := !answered && (d.mac == "" || d.elsewhere())
+	d.setSilent(silent)
 	if answered && (!in.described || poweredOn(in.dev)) {
 		return nil
 	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if !answered && (d.mac == "" || d.elsewhere()) {
-		d.silent = true // said by Launch, in its words, before anything else waits on the TV
+	if silent {
 		return nil
 	}
 	if err := d.sendWake(h); err != nil {
@@ -153,6 +156,17 @@ func (d *Driver) PrepareAppLaunch(ctx context.Context, say func(string)) error {
 	}
 }
 
+// setSilent and isSilent are the driver's silent flag.
+func (d *Driver) setSilent(on bool) {
+	var v int32
+	if on {
+		v = 1
+	}
+	atomic.StoreInt32(&d.silent, v)
+}
+
+func (d *Driver) isSilent() bool { return atomic.LoadInt32(&d.silent) == 1 }
+
 // Resolve finds the app the words name (device.AppResolver). Beam's own IDs for it first,
 // asked of the TV over REST (quick, and no list to wait for); then the TV's list, unless
 // it said lately it won't give one, matching an exact id or name, then a part of one; else
@@ -178,7 +192,7 @@ func (s *session) Resolve(ctx context.Context, words []string) (device.App, erro
 		}
 		ids = known.Samsung
 	}
-	if !s.d.silent { // nothing answers there: each request would only wait out its timeout
+	if !s.d.isSilent() { // nothing answers there: each request would only wait out its timeout
 		for _, id := range ids {
 			if s.d.installed(ctx, h, id) {
 				return device.App{ID: id, Name: known.Label}, nil
@@ -232,7 +246,7 @@ func (s *session) Launch(ctx context.Context, a device.App, params device.Params
 	if asked == "" {
 		asked = a.Name
 	}
-	if s.d.silent { // as a request to it would have said, once its timeouts ran out
+	if s.d.isSilent() { // as a request to it would have said, once its timeouts ran out
 		return device.Wrap(device.ErrUnreachable, "couldn't launch "+asked+": "+restUnreachable, errors.New(restUnreachable))
 	}
 	v, err := s.d.appRequest(ctx, http.MethodPost, h, a.ID)
