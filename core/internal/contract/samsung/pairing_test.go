@@ -25,6 +25,9 @@ func decode(t *testing.T, text string, v any) {
 	}
 }
 
+const deviceListHelp = "If the prompt didn't appear, remove Beam from the TV's Settings > General > External Device Manager > " +
+	"Device Connect Manager > Device List, then pair again. Deleting Beam's token doesn't clear that list.\n"
+
 func TestPairing_PairSavesAPrivateToken(t *testing.T) {
 	h := newTV(t) // over the token it had
 	h.sim.Set(to{"forget": true, "next_token": "12345678"})
@@ -50,6 +53,32 @@ func TestPairing_TheFirstConnectPairsToo(t *testing.T) {
 	h.wantPrompts(1)
 }
 
+func TestPairing_ASlowPromptThatClosesAfterTheToken(t *testing.T) {
+	h := newUnpaired(t)
+	h.sim.Set(to{"pairing_delay_ms": 11000, "single_pairing_prompt": true, "close_after_pair": true, "next_token": "39274615"})
+	h.Beam("pair").Want(0, prompt+"paired.\n", "")
+	h.wantTokens(map[string]string{"living.samsung-token": "39274615"})
+	h.wantPrompts(1)
+	if got := h.state().Clients; !slices.Equal(got, []string{"Beam"}) {
+		t.Errorf("pairing opened more than one connection: %v", got)
+	}
+	h.Beam("key", "up").Want(0, "", "")
+	h.wantKeys("KEY_UP")
+	h.wantPrompts(1)
+}
+
+func TestPairing_TheFirstKeyUsesTheNewTokenAfterTheSocketCloses(t *testing.T) {
+	h := newUnpaired(t)
+	h.sim.Set(to{"single_pairing_prompt": true, "close_after_pair": true, "next_token": "60492183"})
+	h.Beam("key", "up", "down").Want(0, "", "")
+	h.wantTokens(map[string]string{"living.samsung-token": "60492183"})
+	h.wantPrompts(1)
+	h.wantKeys("KEY_UP", "KEY_DOWN")
+	if got := h.state().Clients; !slices.Equal(got, []string{"Beam", "Beam"}) {
+		t.Errorf("want one pairing and one authenticated connection, got %v", got)
+	}
+}
+
 func TestPairing_AForgottenTokenAsksAgainAndIsSaved(t *testing.T) {
 	h := newTV(t)
 	h.sim.Set(to{"forget": true, "next_token": "34567890"})
@@ -64,7 +93,7 @@ func TestPairing_ARefusedPairingKeepsTheOldToken(t *testing.T) {
 	h := newTV(t)
 	before := h.tokens()
 	h.sim.Set(to{"forget": true, "pairing": "deny"})
-	h.Beam("pair").Want(1, prompt, "samsungtv: pairing failed: "+why+"\n")
+	h.Beam("pair").Want(1, prompt, "samsungtv: pairing failed: "+why+"\n"+deviceListHelp)
 	h.Beam("key", "up").WantMatch(1, "", didntTake(h.host, regexp.QuoteMeta(why)))
 	h.wantTokens(before)
 }
@@ -74,7 +103,7 @@ func TestPairing_APromptNobodyAnswers(t *testing.T) {
 	h := newTV(t)
 	before := h.tokens()
 	h.sim.Set(to{"forget": true, "pairing": "timeout"})
-	h.Beam("pair").Want(1, prompt, "samsungtv: pairing failed: "+why+"\n")
+	h.Beam("pair").Want(1, prompt, "samsungtv: pairing failed: "+why+"\n"+deviceListHelp)
 	h.Beam("key", "up").WantMatch(1, "", didntTake(h.host, regexp.QuoteMeta(why)))
 	h.wantTokens(before)
 }
@@ -83,7 +112,7 @@ func TestPairing_ATVThatNeverAnswers(t *testing.T) {
 	h := newTV(t)
 	before := h.tokens()
 	h.sim.Set(to{"silent": []string{"ws"}})
-	h.Beam("pair").Want(1, prompt, "samsungtv: pairing failed: Connection timed out\n")
+	h.Beam("pair").Want(1, prompt, "samsungtv: pairing failed: Connection timed out\n"+deviceListHelp)
 	h.wantTokens(before)
 }
 
@@ -127,7 +156,7 @@ func TestPairing_AnIgnoredCtrlC(t *testing.T) {
 	// Ignored since its start, as a script ignores SIGINT for what it runs in the background:
 	// beam pair goes on, and gives up when it would have
 	h := newTV(t)
-	h.sim.Set(to{"silent": []string{"ws"}})
+	h.sim.Set(to{"pairing": "timeout", "pairing_delay_ms": 1500})
 	p := h.Script(`trap '' INT; exec beam pair`)
 	p.CloseInput()
 	h.Until("the prompt", func() bool { return p.Out() == prompt })
@@ -136,7 +165,7 @@ func TestPairing_AnIgnoredCtrlC(t *testing.T) {
 	if p.Ended() {
 		t.Error("it ended by a signal ignored since its start")
 	}
-	p.Wait().Want(1, prompt, "samsungtv: pairing failed: Connection timed out\n")
+	p.Wait().Want(1, prompt, "samsungtv: pairing failed: {'event': 'ms.channel.timeOut', 'from': 'host'}\n"+deviceListHelp)
 }
 
 func TestPairing_ATVThatIssuesNoToken(t *testing.T) {
@@ -213,7 +242,7 @@ func TestPairing_PairWithAnAddressChangesNothingWhenItFails(t *testing.T) {
 	}{
 		"in standby":   {to{"power": "standby"}, "", ""},
 		"not a device": {to{"garbled": "no_device"}, "", ""},
-		"refused":      {to{"pairing": "deny"}, prompt, "samsungtv: pairing failed: {'event': 'ms.channel.unauthorized', 'from': 'host'}\n"},
+		"refused":      {to{"pairing": "deny"}, prompt, "samsungtv: pairing failed: {'event': 'ms.channel.unauthorized', 'from': 'host'}\n" + deviceListHelp},
 	} {
 		t.Run(what, func(t *testing.T) {
 			h := newTV(t)

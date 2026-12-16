@@ -1192,10 +1192,15 @@ def stdin_lines(limit=STDIN_MAX, stream=None):
 LINK_RE = re.compile(r"(?i)https?://\S+")   # what the remotes take for a pasted link
 
 
+_ANY_LINK_RE = re.compile(r"(?i)(?<![A-Za-z0-9_])[a-z][a-z0-9+.-]*://\S+")
+_AFTER_SEARCH_LINK_RE = re.compile(r"\S*?://\S+")
+_LINK_TAIL_PUNCT = frozenset("'\"’”)]}>.,;")
+
+
 def redact_links(text):
     """`text` with every web address in it replaced by "the link": for errors from yt-dlp,
     which may quote the link it was given, before they're shown or logged."""
-    return re.sub(r"(?i)\b[a-z][a-z0-9+.-]*://\S+", "the link", text or "")
+    return _ANY_LINK_RE.sub("the link", text or "")
 
 
 def hide_search(text, query):
@@ -1215,38 +1220,76 @@ def hide_search(text, query):
 
 
 def search_encodings(q):
-    """The search as a link would carry it: a space as + or %20, and / as %2F or kept
-    (the Go driver's searchEncodings makes the same)."""
+    """The search as a link would carry it: a space as + or %20 (encoded or raw), and / as
+    %2F or kept (the Go driver's searchEncodings makes the same)."""
     plus = urllib.parse.quote_plus(q, safe="")
     forms = {plus, plus.replace("+", "%20")}
-    return sorted(forms | {f.replace("%2F", "/") for f in forms})
+    forms |= {f.replace("%2F", "/") for f in forms}
+    if " " in q:
+        forms |= {q.replace(" ", "+"), q.replace(" ", "%20")}
+    return sorted(forms)
+
+
+def _search_pattern(query):
+    q = " ".join(str(query or "").split())
+    if not q:
+        return None
+    forms = [r"\s+".join(map(re.escape, q.split()))]
+    forms += [re.escape(f) for f in search_encodings(q) if f != q]
+    lead = r"(?<![A-Za-z0-9])" if q[0].isascii() and q[0].isalnum() else ""
+    trail = r"(?![A-Za-z0-9])" if q[-1].isascii() and q[-1].isalnum() else ""
+    return re.compile(f"{lead}(?:{'|'.join(forms)}){trail}", flags=re.IGNORECASE)
 
 
 def name_no_search(text, query, name="the search"):
     """`text` (yt-dlp's error, to show) with every form of the search in it, as given (its words
-    with any spacing, any case) or URL-encoded, written "the search": as a whole word (not next
-    to a letter or digit), so a search of one letter doesn't take it out of every word."""
-    q = " ".join(str(query or "").split())
-    if not q:
-        return text
-    forms = [r"\s+".join(map(re.escape, q.split()))]
-    forms += [re.escape(f) for f in search_encodings(q) if f != q]
-    return re.sub(f"(?<![A-Za-z0-9])(?:{'|'.join(forms)})(?![A-Za-z0-9])", lambda _: name, text,
-                  flags=re.IGNORECASE)
-
-
-# A word, so that a link it stands in stays one (a search of "https" makes the scheme the mark:
-# still a link). Any copy of it already in the text goes first.
-_SEARCH_MARK = "beamsearchmark0"
+    with any spacing, any case) or URL-encoded, written "the search": as a whole word on any
+    edge of the search that is a letter or digit, so a search of one letter doesn't take it out
+    of every word while one starting or ending with punctuation still matches."""
+    pat = _search_pattern(query)
+    return pat.sub(lambda _: name, text) if pat else text
 
 
 def search_error(text, query):
-    """yt-dlp's error, to show: the search and the links in it gone. The search first (one
-    with a link in it no longer matches once the link is rewritten), as a mark with no space,
-    so a link with the search in it (?search_query=cats&sp=...) is still rewritten whole."""
-    text = re.sub(_SEARCH_MARK, "", str(text or ""), flags=re.IGNORECASE)
-    marked = name_no_search(text, query, _SEARCH_MARK)
-    return redact_links(marked).replace(_SEARCH_MARK, "the search")
+    """yt-dlp's error, to show: the search and the links in it gone. Spans are matched on the
+    original text and merged: a search that covers a whole link (even when followed by a closing
+    quote or bracket) becomes "the search", while any link only partly matched by the search
+    (e.g. a search of "https://" or "://") or immediately following a search (`<search>://...`)
+    becomes "the link"."""
+    text = str(text or "")
+    pat = _search_pattern(query)
+    searches = [(m.start(), m.end()) for m in (pat.finditer(text) if pat else ())]
+    spans = [(s, e, False) for s, e in searches]
+    for s, e in searches:
+        after = _AFTER_SEARCH_LINK_RE.match(text, e)
+        if after:
+            spans.append((s, after.end(), True))
+    for m in _ANY_LINK_RE.finditer(text):
+        ls, le = m.start(), m.end()
+        if any(ss <= ls < se <= le and all(c in _LINK_TAIL_PUNCT for c in text[se:le])
+               for ss, se in searches):
+            continue
+        spans.append((ls, le, True))
+    if not spans:
+        return text
+    spans.sort(key=lambda s: (s[0], -s[1], s[2]))
+    out, pos, i, n = [], 0, 0, len(spans)
+    while i < n:
+        s, e, is_link = spans[i]
+        orig_end = e
+        i += 1
+        while i < n and spans[i][0] < e:
+            if spans[i][1] > e:
+                e = spans[i][1]
+            i += 1
+            if is_link or e > orig_end:
+                while e < len(text) and not text[e].isspace():
+                    e += 1
+        out.append(text[pos:s])
+        out.append("the search" if not is_link and e == orig_end else "the link")
+        pos = e
+    out.append(text[pos:])
+    return "".join(out)
 
 
 # ---------- the log: ~/.local/state/beam/beam.log ----------
