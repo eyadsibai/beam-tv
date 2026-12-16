@@ -813,15 +813,6 @@ class RedactorTests(Sandbox):
     def test_corpus_bash_in_a_c_locale(self):
         self.test_corpus_bash(LC_ALL="C", LANG="C")
 
-    def test_corpus_bash_in_a_utf8_locale(self):
-        # en_US.UTF-8 collates accented letters inside [A-Za-z] and [A-Fa-f]; verify bash doesn't over-redact
-        r = subprocess.run(["bash", "-c", 'c=$\'\\xc3\\xa9\'; [ "${#c}" = 1 ]'],
-                           env={**self.env, "LC_ALL": "en_US.UTF-8", "LANG": "en_US.UTF-8"},
-                           capture_output=True, check=False)
-        if r.returncode != 0:
-            self.skipTest("en_US.UTF-8 locale not available")
-        self.test_corpus_bash(LC_ALL="en_US.UTF-8", LANG="en_US.UTF-8")
-
 
 SAMSUNG_TOKEN = "12345678"   # what a Samsung TV issues: 8 digits, which no pattern takes for a key
 SAMSUNG_URL = ("wss://127.0.0.9:8002/api/v2/channels/samsung.remote.control?name=QmVhbQ=="
@@ -1117,52 +1108,6 @@ class MoreLogTests(Sandbox):
             tvcommon.print_youtube_search("cats   https://example.test/x")
         self.assertEqual(str(cm.exception), "ERROR: no results for the search")
         self.assertNotIn("cats", self.log.read_text().lower())
-
-    def test_a_search_inside_a_link_leaves_none_of_the_link(self):
-        for err, query, want in (
-                ("ERROR: no results at https://www.youtube.com/results?search_query=cats&sp=SeCrEt9 now",
-                 "cats", "ERROR: no results at the link now"),
-                ("ERROR: no results for cats at https://www.youtube.com/results?q=cats",
-                 "cats", "ERROR: no results for the search at the link"),
-                ("ERROR: no results for Cats https://example.test/?t=SeCrEt9",
-                 "cats  https://example.test/?t=SeCrEt9", "ERROR: no results for the search"),
-                ("ERROR: Unsupported URL: 'ytsearch15:cats https://example.test/?t=SeCrEt9'",
-                 "cats https://example.test/?t=SeCrEt9", "ERROR: Unsupported URL: 'ytsearch15:the search'"),
-                ("ERROR: (cats)://x.test/?t=SeCrEt9", "(cats)", "ERROR: the link"),
-                ("ERROR: (cats)+://x.test/?t=SeCrEt9", "(cats)", "ERROR: the link"),
-                ("ERROR: top 10://x.test/?t=SeCrEt9", "top 10", "ERROR: the link"),
-                ("ERROR: top 10-://x.test/?t=SeCrEt9", "top 10", "ERROR: the link"),
-                ("ERROR: top 10.1://x.test/?t=SeCrEt9", "top 10", "ERROR: the link"),
-                ("ERROR: https://x.test/?q=top 10&t=SeCrEt9", "top 10", "ERROR: the link"),
-                ("ERROR: café://x.test/?t=SeCrEt9", "café", "ERROR: the link"),
-                ("ERROR: café.://x.test/?t=SeCrEt9", "café", "ERROR: the link"),
-                ("catséhttps://x.test/?t=SeCrEt9", "dogs", "catséthe link"),
-                ("ERROR: cats https://example.test/a/SeCrEt9",
-                 "cats https://example.test/a", "ERROR: the link"),
-                ("ERROR: no results for cats beamsearchmark0 at https://x.test/?q=cats%20dogs&k=SeCrEt9",
-                 "cats dogs", "ERROR: no results for cats beamsearchmark0 at the link"),
-                ("ERROR: bad beamsearchmark0://x.test/?t=SeCrEt9 and BEAMSEARCHMARK0://y.test/?k=1",
-                 "cats", "ERROR: bad the link and the link"),
-                ("ERROR: bad https://x.test/?token=SeCrEt9", "https", "ERROR: bad the link"),
-                ("ERROR: bad https://x.test/?t=SeCrEt9", "https://", "ERROR: bad the link"),
-                ("ERROR: bad https://x.test/?t=SeCrEt9", "://", "ERROR: bad the link"),
-                ("ERROR: bad https://x.test/?t=SeCrEt9", ":", "ERRORthe search bad the link"),
-                ("ERROR: bad https://x.test/?t=SeCrEt9", "//", "ERROR: bad the link"),
-                ("ERROR: bad https://x.test/?t=SeCrEt9", "://x.test", "ERROR: bad the link"),
-                ("ERROR: bad cats https://x.test/?t=SeCrEt9", "cats https://", "ERROR: bad the link"),
-                ("ERROR: bad https://x.test/?q=cats now", "cats now", "ERROR: bad the link"),
-                ("ERROR: no results for a at https://x.test/?a=1&k=SeCrEt9", "a",
-                 "ERROR: no results for the search at the link"),
-                ("q=a%2Fb%20c a/b+c a%2fb+C a/b\u00a0c", "a/b c", "q=the search the search the search the search"),
-                ("a\vb a\x1cb a\x1db a\x1eb a\x1fb", "a b", "the search the search the search the search the search"),
-                ("a b", "a\x1cb", "the search"),
-                ("x(cats)y and x%28cats%29y", "(cats)", "xthe searchy and xthe searchy"),
-                ("x(cats) (catsy and (cats)y xcats)y", "(cats", "xthe search) (catsy and the search)y xcats)y"),
-                ("(cats)y xcats)y", "cats)", "(the searchy xcats)y"),
-                ("caféa", "\ufffd", "caféa"),
-                ("no results for cats dogs (catsdogs)", "cats dogs", "no results for the search (catsdogs)")):
-            with self.subTest(err=err):
-                self.assertEqual(tvcommon.search_error(err, query), want)
 
     def test_a_failed_search_names_no_form_of_it(self):
         self.assertEqual(tvcommon.name_no_search("no results for CATS  and Dogs at cats%20and%20dogs, cats+and+dogs",

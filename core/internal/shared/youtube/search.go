@@ -256,15 +256,19 @@ func nameNoSearch(text, query string) string {
 	return out.String()
 }
 
-// searchEncodings is the search as a link would carry it: a space as + or %20, and / as %2F
-// or kept (tvcommon.search_encodings).
+// searchEncodings is the search as a link would carry it: a space as + or %20 (encoded or
+// raw), and / as %2F or kept (tvcommon.search_encodings).
 func searchEncodings(q string) []string {
 	plus := url.QueryEscape(q)
 	forms := []string{plus, strings.ReplaceAll(plus, "+", "%20")}
 	for _, f := range forms[:2] {
 		forms = append(forms, strings.ReplaceAll(f, "%2F", "/"))
 	}
-	return forms
+	if strings.Contains(q, " ") {
+		forms = append(forms, strings.ReplaceAll(q, " ", "+"), strings.ReplaceAll(q, " ", "%20"))
+	}
+	slices.Sort(forms)
+	return slices.Compact(forms)
 }
 
 // spaceRe is Python's \s between the words: any space, \v, \x1c-\x1f, NBSP and the like too

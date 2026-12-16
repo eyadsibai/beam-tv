@@ -1138,11 +1138,14 @@ def hide_search(text, query):
 
 
 def search_encodings(q):
-    """The search as a link would carry it: a space as + or %20, and / as %2F or kept
-    (the Go driver's searchEncodings makes the same)."""
+    """The search as a link would carry it: a space as + or %20 (encoded or raw), and / as
+    %2F or kept (the Go driver's searchEncodings makes the same)."""
     plus = urllib.parse.quote_plus(q, safe="")
     forms = {plus, plus.replace("+", "%20")}
-    return sorted(forms | {f.replace("%2F", "/") for f in forms})
+    forms |= {f.replace("%2F", "/") for f in forms}
+    if " " in q:
+        forms |= {q.replace(" ", "+"), q.replace(" ", "%20")}
+    return sorted(forms)
 
 
 def _search_pattern(query):

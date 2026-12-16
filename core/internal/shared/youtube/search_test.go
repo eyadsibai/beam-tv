@@ -91,9 +91,29 @@ func TestSearchError(t *testing.T) {
 		{"(cats)y xcats)y", "cats)", "(the searchy xcats)y"},
 		{"caféa", "\ufffd", "caféa"},
 		{"no results for cats dogs (catsdogs)", "cats dogs", "no results for the search (catsdogs)"},
+		{"ERROR: no results for ŞAHİD+cats and ŞAHİD%20cats", "ŞAHİD cats", "ERROR: no results for the search and the search"},
+		{"ERROR: ŞAHİD+cats://x.test/?t=SeCrEt9", "ŞAHİD cats", "ERROR: the link"},
+		{"ERROR: no results for café+bar and café%20bar", "café bar", "ERROR: no results for the search and the search"},
+		{"ERROR: no results for 日本+語 and 日本%20語", "日本 語", "ERROR: no results for the search and the search"},
+		{"ERROR: no results for naïve+x+y and naïve%20x%20y", "naïve x y", "ERROR: no results for the search and the search"},
 	} {
 		if got := searchError(c.err, c.query); got != c.want {
 			t.Errorf("searchError(%q, %q) = %q, want %q", c.err, c.query, got, c.want)
+		}
+	}
+}
+
+func TestHideSearch(t *testing.T) {
+	for _, c := range []struct{ text, query string }{
+		{"ERROR: no results for ŞAHİD+cats\nERROR: done", "ŞAHİD cats"},
+		{"ERROR: no results for ŞAHİD%20cats\nERROR: done", "ŞAHİD cats"},
+		{"ERROR: no results for café+bar\nERROR: done", "café bar"},
+		{"ERROR: no results for 日本+語\nERROR: done", "日本 語"},
+		{"ERROR: no results for naïve+x+y\nERROR: done", "naïve x y"},
+	} {
+		got := hideSearch(c.text, c.query)
+		if want := "(a line about the search, left out)\nERROR: done"; got != want {
+			t.Errorf("hideSearch(%q, %q) = %q, want %q", c.text, c.query, got, want)
 		}
 	}
 }
