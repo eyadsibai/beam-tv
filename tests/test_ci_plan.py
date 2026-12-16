@@ -94,7 +94,7 @@ class Plan(unittest.TestCase):
                        "M\tdocs/macOS.sh", "M\tapps/Panel.swift"):
             with self.subTest(change):
                 self.assertEqual(self.plan("pull_request", change), PR_MAC)
-                self.assertEqual(self.plan("pull_request", "M\tREADME.md", change, "M\tcore/go.sum"), PR_MAC)
+                self.assertEqual(self.plan("pull_request", "M\tREADME.md", change, "M\tcore/internal/cli/cli.go"), PR_MAC)
         # The formula and the jobs are the packages' too; a name it can't read, anything's
         for change in ("M\tpackaging/homebrew/beam.rb", "M\t.github/workflows/ci.yml",
                        ':100644 100644 1a2b 3c4d M\t"docs/caf\\303\\251.md"', "README.md", ""):  # not known
@@ -107,7 +107,9 @@ class Plan(unittest.TestCase):
         for change in ("M\tflake.nix", "M\tflake.lock", "M\tinstall.sh", "M\t.stow-local-ignore",
                        "M\tdocs/install.md", "M\tscripts/distro-check", "A\tnix/module.nix",
                        "M\tpackaging/aur/beam-tv/PKGBUILD", "M\tpackaging/aur/install-files.sh",
-                       "M\tpackaging/aur/beam-tv-bin/PKGBUILD", "M\tcore/go.mod", "M\ttests/own-network.sh",
+                       "M\tpackaging/aur/beam-tv-bin/PKGBUILD", "M\tcore/go.mod",
+                       "M\tcore/go.sum",  # Nix's vendor hash
+                       "M\ttests/own-network.sh",
                        "M\t.github/ci-plan.sh", "M\t.github/apt-install.sh",
                        # what the packages copy: a file more or less, or one that's now a program or a link
                        "A\t.local/bin/newtool", "D\t.local/share/beam/tvcommon.py", "A\t.config/fish/completions/x.fish",
@@ -123,7 +125,7 @@ class Plan(unittest.TestCase):
     def test_what_is_in_a_file_the_packages_copy_is_the_tests(self):
         for change in ("M\t.local/share/beam/tvcommon.py", "X\t.local/bin/beam", "M\t.config/fish/completions/beam.fish",
                        "M\t.config/omarchy/plugins/eyad.beam/Service.qml", "M\texamples/config",
-                       "M\tskills/beam/SKILL.md", "M\tcore/internal/cli/cli.go", "M\tcore/go.sum", "A\tcore/x.go",
+                       "M\tskills/beam/SKILL.md", "M\tcore/internal/cli/cli.go", "A\tcore/x.go",
                        "M\ttests/test_beam.py", "M\tscripts/tv-emulator", "M\trequirements-dev.txt",
                        "M\t.github/test-shards.py", "M\t.github/workflows/emulators.yml", "M\tLICENSE"):
             with self.subTest(change):
@@ -186,7 +188,7 @@ class Workflow(unittest.TestCase):
         self.assertIn("\n  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\n", self.head)
 
     # Which of the plan's outputs each job runs by
-    BY = {"unit": "code", "go": "code", "contract-go": "full", "e2e": "full", "contract-twice": "twice",
+    BY = {"unit": "code", "go": "code", "contract-one-loopback": "code", "contract-go": "full", "e2e": "full", "contract-twice": "twice",
           "nix": "pkg", "distros": "pkg", "macos-unit": "mac", "macos-contract-go": "mac", "macos-app": "mac",
           "homebrew": "mac"}
 
@@ -226,6 +228,24 @@ class Workflow(unittest.TestCase):
         # done. Under another, the required test waits for the run that has them.
         self.assertIn("\n    name: " + DRAFT_TEST_NAME + "\n", self.jobs["test"])
         self.assertIn("&& 'test (the contract suites run once this is ready for review)' || 'test' }}", DRAFT_TEST_NAME)
+
+    def test_the_contract_tests_run_the_macs_way_beside_go(self):
+        # macOS has one loopback address: a test that starts two simulators must skip there. Most
+        # pull requests run no Mac jobs, so a Linux run with one address checks it first: in a job
+        # of its own, beside go (the longest), so it adds no time; one that blocks a merge (test)
+        job = self.jobs["contract-one-loopback"]
+        self.assertNotIn("BEAM_TEST_ONE_LOOPBACK", self.jobs["go"])
+        self.assertRegex(job, r"(?m)^        run: BEAM_CONTRACT_STRICT=1 BEAM_TEST_OWN_NETWORK=1 BEAM_TEST_ONE_LOOPBACK=1 "
+                              r"go test \./internal/contract/\.\.\.$")
+        self.assertIn("        working-directory: core\n", job)
+        # Only what it needs: what go's contract tests need, and none of go's other steps
+        for step in ("sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0\n",
+                     "sudo sysctl -w net.ipv4.ip_local_reserved_ports=47984,47989,47990,48010\n",
+                     ".github/apt-install.sh --no-install-recommends dbus-daemon\n"):
+            self.assertIn(step, job)
+        for step in ("go vet", "ffmpeg", "setup-uv", "TestParity_", "go build", "-race"):
+            self.assertNotIn(step, job)
+        self.assertIn("contract-one-loopback", re.search(r"(?m)^    needs: \[(.*)\]$", self.jobs["test"])[1].split(", "))
 
     def test_marking_ready_starts_a_run_that_replaces_the_drafts(self):
         # So a draft's light test is never the one that counts: marking it ready runs CI again
@@ -334,17 +354,18 @@ class Workflow(unittest.TestCase):
         return subprocess.run(["bash", "-e", "-c", script], env=env, capture_output=True, text=True, check=False)
 
     def test_linux(self):
-        ok = dict(plan="success", checks="success", unit="success", contract_go="success", code="true", full="true",
-                  draft="false")
+        ok = dict(plan="success", checks="success", unit="success", contract_go="success", contract_one_loopback="success",
+                  code="true", full="true", draft="false")
         self.assertTrue(self.passes("test", **ok))
-        docs = dict(ok, unit="skipped", contract_go="skipped", code="false", full="false")
+        docs = dict(ok, unit="skipped", contract_go="skipped", contract_one_loopback="skipped", code="false", full="false")
         self.assertTrue(self.passes("test", **docs))
         draft = dict(ok, contract_go="skipped", full="false", draft="true", event_draft="true")
         self.assertTrue(self.passes("test", **draft))
-        for job in ("plan", "checks", "unit", "contract_go"):
+        for job in ("plan", "checks", "unit", "contract_go", "contract_one_loopback"):
             for result in ("failure", "cancelled", "skipped", "success"):
                 with self.subTest(job=job, result=result):
-                    for case, skipped in ((ok, ()), (docs, ("unit", "contract_go")), (draft, ("contract_go",))):
+                    for case, skipped in ((ok, ()), (docs, ("unit", "contract_go", "contract_one_loopback")),
+                                          (draft, ("contract_go",))):
                         if (case[job] if job in ("plan", "checks") else ("skipped" if job in skipped else "success")) \
                                 == result:
                             continue
@@ -357,8 +378,8 @@ class Workflow(unittest.TestCase):
         self.assertFalse(self.passes("test", **dict(docs, full="true")))
 
     def test_a_drafts_test_passes_under_its_other_name_only(self):
-        r = self.ran("test", plan="success", checks="success", unit="success", contract_go="skipped", code="true",
-                     full="false", draft="true", event_draft="true")
+        r = self.ran("test", plan="success", checks="success", unit="success", contract_go="skipped",
+                     contract_one_loopback="success", code="true", full="false", draft="true", event_draft="true")
         self.assertEqual(r.returncode, 0)
         self.assertIn("the contract suites run when this is ready for review", r.stdout)
         # A plan that says draft for a job named test (the event says it isn't one) fails, rather
@@ -366,7 +387,8 @@ class Workflow(unittest.TestCase):
         for event_draft in ("false", ""):
             with self.subTest(event_draft=event_draft):
                 self.assertFalse(self.passes("test", plan="success", checks="success", unit="success",
-                                             contract_go="skipped", code="true", full="false", draft="true",
+                                             contract_go="skipped", contract_one_loopback="success", code="true",
+                                             full="false", draft="true",
                                              event_draft=event_draft))
 
     def test_macos(self):
@@ -458,6 +480,7 @@ class Shards(unittest.TestCase):
                     self.assertIn(module, alone)
 
 
+@unittest.skipUnless(WORKFLOW.exists(), "a package's source without .github")
 class OtherWorkflows(unittest.TestCase):
     """The emulator workflows run on pull requests too, and wait, as ci.yml's contract suites do,
     for one to be ready. None of their jobs is a required check."""

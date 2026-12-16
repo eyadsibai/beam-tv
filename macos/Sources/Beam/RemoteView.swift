@@ -43,6 +43,7 @@ struct RemoteView: View {
         }
         .background(KeyMonitor(handle: handleKey))
         .onAppear {
+            session.store = store
             session.start()
             session.tvKind = store.tvKind
             store.watching += 1
@@ -75,7 +76,10 @@ struct RemoteView: View {
             }
             Spacer()
             if !cec {
-                Button { Shell.fire("beam", ["tv", "peek"], timeout: nil) } label: { Image(systemName: "eye") }
+                Button {
+                    store.newAction()
+                    Shell.fire("beam", ["tv", "peek"], timeout: nil)
+                } label: { Image(systemName: "eye") }
                     .buttonStyle(.borderless).help("See the TV's screen")
             }
             Toggle("", isOn: Binding(get: { store.tvOn }, set: { store.setPower($0) }))

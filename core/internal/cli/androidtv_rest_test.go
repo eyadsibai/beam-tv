@@ -21,6 +21,7 @@ import (
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/image"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/installhint"
 )
 
 // adbDriver is a driver that does everything itself, with no session of beam's, as Android
@@ -178,7 +179,7 @@ func TestPeekOnADriver(t *testing.T) {
 		return code, errOut.String()
 	}
 	d := &adbDriver{}
-	if code, said := run(d); code != 1 || said != "androidtv: peek needs mpv to show the TV's screen (install mpv)\n" || len(*d.did) != 0 {
+	if code, said := run(d); code != 1 || said != "androidtv: peek needs mpv to show the TV's screen ("+installhint.MPV.Hint()+")\n" || len(*d.did) != 0 {
 		t.Errorf("no mpv: %d %q %v", code, said, *d.did)
 	}
 	os.WriteFile(filepath.Join(os.Getenv("PATH"), "mpv"), []byte("#!/bin/sh\nexit 3\n"), 0o755)
