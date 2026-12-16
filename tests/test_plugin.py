@@ -421,6 +421,47 @@ class LinkTest(unittest.TestCase):
                     self.assertIn(f"remote.link.noVideo.{reason}", catalog(lang))
 
 
+class ActionErrorTest(unittest.TestCase):
+    """Why an action failed (an app that didn't open, #303) stays said until the next action or for
+    8 s: the status that the action's end asks for doesn't clear it. Quickshell isn't here to run
+    Service.qml, so this reads it."""
+
+    def setUp(self):
+        self.qml = (PLUGIN / "Service.qml").read_text(encoding="utf-8")
+
+    def body(self, start):
+        """The lines from `start` to the next line at its indent."""
+        i = self.qml.index(start)
+        indent = len(start) - len(start.lstrip())
+        lines = self.qml[i:].split("\n")
+        end = next(n for n, line in enumerate(lines[1:], 1) if line.strip() and len(line) - len(line.lstrip()) <= indent)
+        return "\n".join(lines[:end])
+
+    def test_the_status_leaves_an_actions_error_be(self):
+        status = self.body("  function applyStatus(text) {")
+        for line in status.splitlines():
+            if re.search(r'\blastError = ""', line):
+                self.assertIn("!errorHold.running", line)
+
+    def test_an_actions_failure_is_held_for_8_seconds(self):
+        self.assertRegex(self.qml, r"Timer \{ id: errorHold; interval: 8000;")
+        self.assertIn("errorHold.restart()", self.body("  function holdError(text) {"))
+        for process in ("actionProcess", "youtubeProcess", "volumeProcess"):
+            with self.subTest(process=process):
+                exited = self.body(f"  Process {{\n    id: {process}\n").split("onExited", 1)[1]
+                self.assertNotRegex(exited, r"root\.lastError =")
+                self.assertIn("root.holdError(", exited)
+
+    def test_the_next_action_clears_it(self):
+        # the volume and mute keys and casting too, which run what they run without run()
+        for start in ("  function run(args, label, kind) {", "  function playYouTubeLink(link) {",
+                      "  function runVolume(args) {", "  function castInput(args, targets) {"):
+            with self.subTest(start=start.strip()):
+                body = self.body(start)
+                self.assertIn("errorHold.stop()", body)
+                self.assertRegex(body, r'\blastError = ""')
+
+
 class ManifestTest(unittest.TestCase):
     """What omarchy-plugin-validate checks, for CI where Omarchy isn't installed."""
 
