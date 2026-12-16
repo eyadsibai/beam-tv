@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
 	"github.com/eyadsibai/beam-tv/core/internal/dlna"
@@ -449,7 +450,7 @@ func (c *command) remote(ctx context.Context) int {
 }
 
 func (c *command) runRemote(ctx context.Context, r device.Remoter) int {
-	ctx, catching := untilSignal(ctx, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	ctx, catching := untilSignalWithCleanUp(ctx, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP) // the terminal
 	defer catching.stop()
 	err := r.Remote(ctx, os.Stdin, c.stdout)
 	catching.last()
@@ -471,16 +472,40 @@ func (w readerGone) Write(p []byte) (int, error) {
 }
 
 // untilSignal is ctx, done at the first of these signals, its cause that signal (stopped).
-// That signal is the last one caught: the next goes to its default handler, so a second
-// Ctrl-C ends beam outright should the first not have. Once the command has ended, and before
+// That signal is the last one caught here: the next goes to its default handler (unless
+// something else in beam catches it still), so a second Ctrl-C ends beam outright should the
+// first not have. Once the command has ended, and before
 // its exit code is decided by whether ctx is done, the caller calls last: a signal caught as
-// late as that counts too, and one after it isn't caught.
+// late as that counts too, and one after it isn't caught. It's for a command with nothing to
+// put back once stopped; one with something uses untilSignalWithCleanUp.
 func untilSignal(ctx context.Context, sigs ...os.Signal) (context.Context, *catching) {
 	return untilSignalThen(ctx, func(reset func()) { reset() }, sigs...)
 }
 
+// untilSignalWithCleanUp is untilSignal for a command that has something to put back once
+// stopped (a terminal, a window, files): the signals after the first are dropped until last,
+// so they wait for that, and beam then ends by the first. One Ctrl-C can come twice (from the
+// terminal's process group, and from a parent that passes it on, as the bash beam's
+// supervisor does with no terminal), and the second, at SIGINT's default, used to end beam
+// before its clean-up (#418). They wait cleanUpGrace at most, though: a clean-up that hangs
+// (on a TV that stopped answering, say) can still be ended by the next, as untilSignal's can.
+func untilSignalWithCleanUp(ctx context.Context, sigs ...os.Signal) (context.Context, *catching) {
+	return untilSignalThen(ctx, holdForCleanUp, sigs...)
+}
+
+// holdForCleanUp is untilSignalThen's first for a command with clean-up to do: the next
+// signals are dropped for cleanUpGrace, or until last, when it's done.
+func holdForCleanUp(reset func()) { time.AfterFunc(cleanUpGrace, reset) }
+
+// cleanUpGrace is how long the signals after the first wait for a clean-up.
+var cleanUpGrace = 5 * time.Second
+
 // untilSignalThen is untilSignal, where first is called at the first signal: the next ones are
-// dropped until it, or somebody later, calls reset, which gives them back to their default handlers.
+// dropped until it, or somebody later, calls reset, which stops catching them here. They go
+// back to their default handlers then, unless something else still catches them: a command
+// with clean-up to do, run by one that ends at the first signal (an HDMI-CEC TV's run
+// stoppably), keeps catching through its clean-up all the same. (signal.Reset would have
+// ended that too.)
 func untilSignalThen(ctx context.Context, first func(reset func()), sigs ...os.Signal) (context.Context, *catching) {
 	ctx, cancel := context.WithCancelCause(ctx)
 	c := &catching{ch: make(chan os.Signal, 1), cancel: cancel, ended: make(chan struct{}), read: make(chan struct{})}
@@ -495,7 +520,7 @@ func untilSignalThen(ctx context.Context, first func(reset func()), sigs ...os.S
 		case sig := <-c.ch:
 			// Cancelled first: a second one then finds the command already told to stop
 			cancel(gotSignal{sig.(syscall.Signal)})
-			first(func() { signal.Reset(sigs...) })
+			first(func() { signal.Stop(c.ch) })
 		case <-c.ended:
 			select {
 			case sig := <-c.ch:
@@ -512,10 +537,12 @@ func untilSignalThen(ctx context.Context, first func(reset func()), sigs ...os.S
 var registering = func() {}
 
 // catchers are the untilSignals in force: while there's one, the command catches its signals
-// itself, and signalled hands each it gets to them. Taking signals, giving them back and
-// signalled's choice are made under its lock, so a signal that comes meanwhile is either
-// before the catcher (beam ends by it) or the catcher's (it has it, sent or handed on), never
-// left to a catcher that didn't get it (#386).
+// itself, and signalled hands the first it gets to them, and leaves them the next. Taking
+// signals, giving them back and signalled's choice are made under its lock, so a signal that
+// comes meanwhile is either before the catcher (beam ends by it) or the catcher's (it has it,
+// sent or handed on), never left to a catcher that didn't get it (#386). A catcher stays in
+// until last, its grace for a clean-up over or not: signalled hands on only its first signal,
+// which every catcher, taking the same ones, got too, so none is past its grace by then.
 var catchers = struct {
 	sync.Mutex
 	in map[*catching]bool
