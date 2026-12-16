@@ -35,6 +35,20 @@ func XMLQuoteAttr(s string) string {
 	return `"` + s + `"`
 }
 
+// ParseQSL is dict(urllib.parse.parse_qsl(query)): pairs split at &, + a space, %XX decoded,
+// and a pair with no = or an empty value left out; a name given twice has its last value.
+func ParseQSL(query string) map[string]string {
+	q := map[string]string{}
+	for _, pair := range strings.Split(query, "&") {
+		name, value, ok := strings.Cut(pair, "=")
+		if !ok || value == "" {
+			continue
+		}
+		q[py.Unquote(strings.ReplaceAll(name, "+", " "))] = py.Unquote(strings.ReplaceAll(value, "+", " "))
+	}
+	return q
+}
+
 // Unsupported is http.server's 501 for a method it has no handler for, as Python 3.14 writes
 // it: the reason is its own, and it hangs up. A HEAD gets the headers alone.
 func Unsupported(w http.ResponseWriter, method, server string) {

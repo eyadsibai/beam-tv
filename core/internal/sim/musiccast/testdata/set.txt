@@ -1,0 +1,371 @@
+> POST 8080 /_sim/set {"zones": {"main": {"volume": 0}}}
+200 OK
+Content-Type: application/json
+{"host": "HOST", "zones": {"main": {"min": 0, "max": 161, "step": 1, "volume": 0, "mute": false}, "zone2": {"min": 0, "max": 60, "step": 2, "volume": 30, "mute": false}}, "mode": "ok", "code": 0, "no_range": false, "requests": [], "redirected": 0}
+> GET 8080 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8080 /_sim/set {"zones": {"main": {"mute": true, "volume": 161}}}
+200 OK
+Content-Type: application/json
+now zones: {"main": {"min": 0, "max": 161, "step": 1, "volume": 161, "mute": true}, "zone2": {"min": 0, "max": 60, "step": 2, "volume": 30, "mute": false}}
+> GET 8080 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8080 /_sim/set {"zones": {}}
+200 OK
+Content-Type: application/json
+> GET 8080 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8080 /_sim/set {"zones": {"zone3": {"volume": 5}}}
+200 OK
+Content-Type: application/json
+now zones: {"main": {"min": 0, "max": 161, "step": 1, "volume": 161, "mute": true}, "zone2": {"min": 0, "max": 60, "step": 2, "volume": 30, "mute": false}, "zone3": {"min": 0, "max": 161, "step": 1, "volume": 5, "mute": false}}
+> GET 8080 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8080 /_sim/set {"zones": {"zone4": {}}}
+200 OK
+Content-Type: application/json
+now zones: {"main": {"min": 0, "max": 161, "step": 1, "volume": 161, "mute": true}, "zone2": {"min": 0, "max": 60, "step": 2, "volume": 30, "mute": false}, "zone3": {"min": 0, "max": 161, "step": 1, "volume": 5, "mute": false}, "zone4": {"min": 0, "max": 161, "step": 1, "volume": 80, "mute": false}}
+> GET 8080 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8080 /_sim/set {"zones": {"main": {"extra": [1, {"a": null}], "min": 10}}}
+200 OK
+Content-Type: application/json
+now zones: {"main": {"min": 10, "max": 161, "step": 1, "volume": 161, "mute": true, "extra": [1, {"a": null}]}, "zone2": {"min": 0, "max": 60, "step": 2, "volume": 30, "mute": false}, "zone3": {"min": 0, "max": 161, "step": 1, "volume": 5, "mute": false}, "zone4": {"min": 0, "max": 161, "step": 1, "volume": 80, "mute": false}}
+> GET 8080 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8080 /_sim/set {"zones": {"main": {"max": 10000000000000000000000000}}}
+200 OK
+Content-Type: application/json
+now zones: {"main": {"min": 10, "max": 10000000000000000000000000, "step": 1, "volume": 161, "mute": true, "extra": [1, {"a": null}]}, "zone2": {"min": 0, "max": 60, "step": 2, "volume": 30, "mute": false}, "zone3": {"min": 0, "max": 161, "step": 1, "volume": 5, "mute": false}, "zone4": {"min": 0, "max": 161, "step": 1, "volume": 80, "mute": false}}
+> GET 8080 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8080 /_sim/set {"zones": {"main": {"min": -0, "step": -5}}}
+200 OK
+Content-Type: application/json
+now zones: {"main": {"min": 0, "max": 10000000000000000000000000, "step": -5, "volume": 161, "mute": true, "extra": [1, {"a": null}]}, "zone2": {"min": 0, "max": 60, "step": 2, "volume": 30, "mute": false}, "zone3": {"min": 0, "max": 161, "step": 1, "volume": 5, "mute": false}, "zone4": {"min": 0, "max": 161, "step": 1, "volume": 80, "mute": false}}
+> GET 8080 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8080 /_sim/set {"zones": {"main": {"volume": 1.0}}}
+400 Bad Request
+Content-Type: application/json
+{"error": "zones: min, max, step and volume are whole numbers, mute true or false"}
+> GET 8080 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8080 /_sim/set {"zones": {"main": {"volume": true}}}
+400 Bad Request
+Content-Type: application/json
+{"error": "zones: min, max, step and volume are whole numbers, mute true or false"}
+> GET 8080 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8080 /_sim/set {"zones": {"main": {"volume": null}}}
+400 Bad Request
+Content-Type: application/json
+{"error": "zones: min, max, step and volume are whole numbers, mute true or false"}
+> GET 8080 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8080 /_sim/set {"zones": {"main": {"volume": "1"}}}
+400 Bad Request
+Content-Type: application/json
+{"error": "zones: min, max, step and volume are whole numbers, mute true or false"}
+> GET 8080 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8080 /_sim/set {"zones": {"main": {"mute": 1}}}
+400 Bad Request
+Content-Type: application/json
+{"error": "zones: min, max, step and volume are whole numbers, mute true or false"}
+> GET 8080 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8080 /_sim/set {"zones": {"main": {"mute": null}}}
+400 Bad Request
+Content-Type: application/json
+{"error": "zones: min, max, step and volume are whole numbers, mute true or false"}
+> GET 8080 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8080 /_sim/set {"zones": {"main": 5}}
+400 Bad Request
+Content-Type: application/json
+{"error": "zones: {\"<zone>\": {\"min\", \"max\", \"step\", \"volume\", \"mute\"}}"}
+> GET 8080 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8080 /_sim/set {"zones": []}
+400 Bad Request
+Content-Type: application/json
+{"error": "zones: {\"<zone>\": {\"min\", \"max\", \"step\", \"volume\", \"mute\"}}"}
+> GET 8080 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8080 /_sim/set {"zones": null}
+400 Bad Request
+Content-Type: application/json
+{"error": "zones: {\"<zone>\": {\"min\", \"max\", \"step\", \"volume\", \"mute\"}}"}
+> GET 8080 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8080 /_sim/set {"zones": {"main": {"min": 1}, "zone2": {"max": "x"}}}
+400 Bad Request
+Content-Type: application/json
+{"error": "zones: min, max, step and volume are whole numbers, mute true or false"}
+> GET 8080 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8080 /_sim/set {"mode": "drip"}
+200 OK
+Content-Type: application/json
+now mode: "drip"
+> GET 8080 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8080 /_sim/set {"mode": "loud"}
+400 Bad Request
+Content-Type: application/json
+{"error": "mode: one of ok, drip, silent, redirect, http500, not-json, huge, bad-status, hangup, short, cut-chunk, bad-header, many-headers, nan"}
+> GET 8080 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8080 /_sim/set {"mode": null}
+400 Bad Request
+Content-Type: application/json
+(the reply at line 136)
+> GET 8080 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8080 /_sim/set {"mode": ["ok"]}
+400 Bad Request
+Content-Type: application/json
+(the reply at line 136)
+> GET 8080 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8080 /_sim/set {"mode": "ok"}
+200 OK
+Content-Type: application/json
+now mode: "ok"
+> GET 8080 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8080 /_sim/set {"code": 3}
+200 OK
+Content-Type: application/json
+now code: 3
+> GET 8080 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8080 /_sim/set {"code": 1.5}
+400 Bad Request
+Content-Type: application/json
+{"error": "code: a whole number"}
+> GET 8080 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8080 /_sim/set {"code": "3"}
+400 Bad Request
+Content-Type: application/json
+{"error": "code: a whole number"}
+> GET 8080 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8080 /_sim/set {"code": null}
+400 Bad Request
+Content-Type: application/json
+{"error": "code: a whole number"}
+> GET 8080 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8080 /_sim/set {"code": 0}
+200 OK
+Content-Type: application/json
+now code: 0
+> GET 8080 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8080 /_sim/set {"no_range": true}
+200 OK
+Content-Type: application/json
+now no_range: true
+> GET 8080 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8080 /_sim/set {"no_range": ""}
+200 OK
+Content-Type: application/json
+now no_range: false
+> GET 8080 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8080 /_sim/set {"no_range": [0]}
+200 OK
+Content-Type: application/json
+now no_range: true
+> GET 8080 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8080 /_sim/set {"no_range": null}
+200 OK
+Content-Type: application/json
+now no_range: false
+> GET 8080 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8080 /_sim/set {"no_range": false}
+200 OK
+Content-Type: application/json
+> GET 8080 /_sim/state 
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+now zones: {"main": {"min": 0, "max": 161, "step": 1, "volume": 80, "mute": false}, "zone2": {"min": 0, "max": 60, "step": 2, "volume": 30, "mute": false}}
+> GET 8080 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8080 /_sim/set {"reset": true, "mode": "nope"}
+400 Bad Request
+Content-Type: application/json
+(the reply at line 136)
+> GET 8080 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8080 /_sim/set {"mode": "huge", "reset": true}
+200 OK
+Content-Type: application/json
+now mode: "huge"
+> GET 8080 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8080 /_sim/set {"reset": 0, "code": 2}
+200 OK
+Content-Type: application/json
+now code: 2
+> GET 8080 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8080 /_sim/set {"clear": true}
+200 OK
+Content-Type: application/json
+> GET 8080 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8080 /_sim/set {"clear": 0}
+200 OK
+Content-Type: application/json
+> GET 8080 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8080 /_sim/set {"unknown": 1}
+200 OK
+Content-Type: application/json
+> GET 8080 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8080 /_sim/set {}
+200 OK
+Content-Type: application/json
+> GET 8080 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8080 /_sim/set []
+400 Bad Request
+Content-Type: application/json
+{"error": "send a JSON object"}
+> GET 8080 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8080 /_sim/set null
+400 Bad Request
+Content-Type: application/json
+{"error": "send a JSON object"}
+> GET 8080 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8080 /_sim/set 
+400 Bad Request
+Content-Type: application/json
+{"error": "send a JSON object"}
+> GET 8080 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8080 /_sim/set 5
+400 Bad Request
+Content-Type: application/json
+{"error": "send a JSON object"}
+> GET 8080 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8080 /_sim/set "x"
+400 Bad Request
+Content-Type: application/json
+{"error": "send a JSON object"}
+> GET 8080 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8080 /_sim/set {"code": "x", "zones": 1}
+400 Bad Request
+Content-Type: application/json
+{"error": "zones: {\"<zone>\": {\"min\", \"max\", \"step\", \"volume\", \"mute\"}}"}
+> GET 8080 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8080 /_sim/set {"mode": 1, "code": "x"}
+400 Bad Request
+Content-Type: application/json
+(the reply at line 136)
+> GET 8080 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8080 /_sim/set {"zones": {"main": {"volume": 5}}, "mode": 1}
+400 Bad Request
+Content-Type: application/json
+(the reply at line 136)
+> GET 8080 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 8080 /_sim/set {"zones": {"zone7": {"volume": 3, "mute": true}, "main": {"step": 4}}, "code": 0, "mode": "ok", "no_range": false, "clear": true}
+200 OK
+Content-Type: application/json
+now zones: {"main": {"min": 0, "max": 161, "step": 4, "volume": 80, "mute": false}, "zone2": {"min": 0, "max": 60, "step": 2, "volume": 30, "mute": false}, "zone7": {"min": 0, "max": 161, "step": 1, "volume": 3, "mute": true}}
+now mode: "ok"
+now code: 0
+> GET 8080 /_sim/state 
+200 OK
+Content-Type: application/json
+> GET 8080 /YamahaExtendedControl/v1/system/getFeatures 
+200 OK
+Content-Type: application/json
+{"response_code": 0, "system": {"func_list": []}, "zone": [{"id": "main", "func_list": ["power", "volume", "mute"], "range_step": [{"id": "volume", "min": 0, "max": 161, "step": 4}]}, {"id": "zone2", "func_list": ["power", "volume", "mute"], "range_step": [{"id": "volume", "min": 0, "max": 60, "step": 2}]}, {"id": "zone7", "func_list": ["power", "volume", "mute"], "range_step": [{"id": "volume", "min": 0, "max": 161, "step": 1}]}]}
+> GET 8080 /YamahaExtendedControl/v1/zone7/getStatus 
+200 OK
+Content-Type: application/json
+{"response_code": 0, "power": "on", "sleep": 0, "volume": 3, "mute": true, "max_volume": 161, "input": "hdmi1"}
+> GET 8080 /YamahaExtendedControl/v1/zone7/setVolume?volume=161 
+200 OK
+Content-Type: application/json
+{"response_code": 0}
+> GET 8080 /YamahaExtendedControl/v1/zone7/setVolume?volume=162 
+200 OK
+Content-Type: application/json
+{"response_code": 4}
+> GET 8080 /YamahaExtendedControl/v1/zone3/getStatus 
+200 OK
+Content-Type: application/json
+{"response_code": 3}
+> GET 8080 /_sim/state 
+200 OK
+Content-Type: application/json
+now zones: {"main": {"min": 0, "max": 161, "step": 4, "volume": 80, "mute": false}, "zone2": {"min": 0, "max": 60, "step": 2, "volume": 30, "mute": false}, "zone7": {"min": 0, "max": 161, "step": 1, "volume": 161, "mute": true}}
+now requests: [{"path": "/YamahaExtendedControl/v1/system/getFeatures", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone7/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone7/setVolume?volume=161", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone7/setVolume?volume=162", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone3/getStatus", "agent": "Go-http-client/1.1"}]
