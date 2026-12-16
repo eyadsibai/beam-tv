@@ -141,12 +141,15 @@ func (c *command) devmode(ctx context.Context, args []string) int {
 			for _, k := range tv.Keys() {
 				cfg.Fields[k] = tv.Value(k)
 			}
+			// Said as this LG TV's (lgtv's words), whatever the current TV is
+			lg := &command{beam: c.beam, tv: name, kind: "lg", spk: c.spk}
 			drv, err := device.Open(cfg)
 			if err != nil {
-				code = max(code, c.say(err))
+				code = max(code, lg.say(err))
 				continue
 			}
-			if c.devmodeOn(ctx, drv, args) != 0 {
+			lg.drv = drv
+			if lg.devmodeOn(ctx, drv, args) != 0 {
 				code = 1
 			}
 		}
