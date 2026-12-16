@@ -360,11 +360,29 @@ func contains(list []string, s string) bool {
 // inside quotes is the word's (#260). With a quote in what's left, its words are as a shell
 // (and Python's shlex.split) has them; without, split at spaces and tabs, a \ as itself, as the
 // bash beam's read -ra did. shown is the line as it's said, its comment cut off.
-func sceneWords(line string) (shown string, words []string, ok bool, err error) {
+func sceneWords(full string) (shown string, words []string, ok bool, err error) {
+	// Which reading it is, the command says, not its comment (a comment's quote is the
+	// comment's): first the line as read -r has it, where an escaped space is a space and a #
+	// after it starts a comment. With a quote in what's left, shlex reads it, and the # after
+	// an escaped space is the word's, so the comment is found again that way
+	line, shlexed := uncommented(full, false), false
+	if strings.ContainsAny(line, `'"`) {
+		line, shlexed = uncommented(full, true), true
+	}
+	if strings.TrimFunc(line, func(r rune) bool { return r < 0x80 && isSpace(byte(r)) }) == "" {
+		return "", nil, false, nil
+	}
+	if shlexed {
+		words, err = shlexSplit(line)
+		return line, words, true, err
+	}
+	return line, strings.FieldsFunc(line, func(r rune) bool { return r == ' ' || r == '\t' || r == '\n' }), true, nil
+}
+
+// uncommented is the line with its comment cut off: a # that starts it or follows a space,
+// outside quotes, and with shlexed, not after a space a \ escapes.
+func uncommented(line string, shlexed bool) string {
 	quote := byte(0)
-	// With a quote in the line, shlex reads it, and an escaped space is the word's: a # after
-	// one starts no comment. Without, read -r's \ is itself, and such a # does
-	shlexed := strings.ContainsAny(line, `'"`)
 	escaped := -1 // where the last character a \ escaped is
 	for i := 0; i < len(line); i++ {
 		c := line[i]
@@ -385,18 +403,10 @@ func sceneWords(line string) (shown string, words []string, ok bool, err error) 
 		case c == '\'' || c == '"':
 			quote = c
 		case c == '#' && (i == 0 || isSpace(line[i-1]) && !(shlexed && escaped == i-1)):
-			line = line[:max(i-1, 0)]
-			i = len(line)
+			return line[:max(i-1, 0)]
 		}
 	}
-	if strings.TrimFunc(line, func(r rune) bool { return r < 0x80 && isSpace(byte(r)) }) == "" {
-		return "", nil, false, nil
-	}
-	if strings.ContainsAny(line, `'"`) {
-		words, err = shlexSplit(line)
-		return line, words, true, err
-	}
-	return line, strings.FieldsFunc(line, func(r rune) bool { return r == ' ' || r == '\t' || r == '\n' }), true, nil
+	return line
 }
 
 // isSpace is [[:space:]] in the C locale.

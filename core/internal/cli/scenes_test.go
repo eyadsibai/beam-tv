@@ -26,6 +26,12 @@ func TestSceneWords(t *testing.T) {
 		{`cast "a \" # b"`, `cast "a \" # b"`, []string{"cast", `a " # b`}, ""},
 		{`cast a\ #b`, `cast a\`, []string{"cast", `a\`}, ""},                   // no quote: read -r's, the \ is itself
 		{`cast "a" b\ #c`, `cast "a" b\ #c`, []string{"cast", "a", "b #c"}, ""}, // a quote: an escaped space starts no word
+		// Which of the two it is, the command says, not its comment: a quote in the comment is the
+		// comment's, so this is read -r's as `cast a\ # comment` is
+		{`cast a\ # it's`, `cast a\`, []string{"cast", `a\`}, ""},
+		{`cast a\ #"b"`, `cast a\`, []string{"cast", `a\`}, ""},
+		// and with a quote in the command, the # after an escaped space is the word's, as a shell has it
+		{`cast "x" a\ # it's`, `cast "x" a\ # it's`, nil, "a quote that isn't closed"},
 		{`cast a\"b # c`, `cast a\"b`, []string{"cast", `a"b`}, ""},
 		{`cast 'it`, `cast 'it`, nil, "a quote that isn't closed"},
 		{`cast "it # a`, `cast "it # a`, nil, "a quote that isn't closed"},
