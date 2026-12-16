@@ -1080,9 +1080,10 @@ func TestTheEndOfATest_AProcessStillStarting(t *testing.T) {
 	}
 }
 
-// A process with no environment at all, outside the home, can't be told from one in its exec:
-// the end waits for it no longer than its grace, says nothing of it and leaves it running.
-// Not parallel: no test's end is to wait for it.
+// A process with no environment at all, outside the home: just started, it can't be told
+// from one in its exec, and the end waits for it no longer than its grace; older than an exec
+// takes, it adds no wait. Either way the end says nothing of it and leaves it running. Not
+// parallel: age is the package's, and no other test's end is to wait for it.
 func TestTheEndOfATest_AProcessWithoutEnvironment(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("macOS doesn't show another process's HOME")
@@ -1095,17 +1096,30 @@ func TestTheEndOfATest_AProcessWithoutEnvironment(t *testing.T) {
 	if !wait(5*time.Second, func() bool { return cmdline(other.Process.Pid) == "sleep 123" }) {
 		t.Fatal("sleep didn't start")
 	}
-	r := &recorder{TB: t}
-	New(r)
-	began := time.Now()
-	if said := r.end(); said != "" {
-		t.Errorf("it said %q", said)
-	}
-	if took := time.Since(began); took > 5*time.Second {
-		t.Errorf("the end took %v", took)
-	}
-	if !running(other.Process.Pid) {
-		t.Error("it stopped a process that isn't the home's")
+	defer func() { age = sinceStart }()
+	for _, c := range []struct {
+		what   string
+		old    bool
+		within time.Duration
+	}{{"just started", false, 5 * time.Second}, {"an hour old", true, time.Second}} {
+		age = func(pid int) time.Duration {
+			if pid == other.Process.Pid && c.old {
+				return time.Hour
+			}
+			return sinceStart(pid)
+		}
+		r := &recorder{TB: t}
+		New(r)
+		began := time.Now()
+		if said := r.end(); said != "" {
+			t.Errorf("%s: it said %q", c.what, said)
+		}
+		if took := time.Since(began); took > c.within {
+			t.Errorf("%s: the end took %v", c.what, took)
+		}
+		if !running(other.Process.Pid) {
+			t.Fatalf("%s: it stopped a process that isn't the home's", c.what)
+		}
 	}
 }
 
@@ -1126,31 +1140,60 @@ func TestHomeIn(t *testing.T) {
 	}) {
 		t.Fatal("true didn't end")
 	}
-	defer func() { environ = readEnviron }()
+	defer func() { environ, age = readEnviron, sinceStart }()
 	for _, c := range []struct {
 		env      string
 		pid      int // whose stat is read: this test's, running, or a zombie
 		in, sure bool
+		old      bool // started longer ago than an exec takes
 	}{
-		{"HOME=/h\x00", os.Getpid(), true, true},
-		{"A=1\x00HOME=/h/x\x00B=2\x00", os.Getpid(), true, true},
-		{"HOME=/hx\x00", os.Getpid(), false, true},
-		{"HOME=/e\x00", os.Getpid(), false, true},
-		{"A=1\x00", os.Getpid(), false, true}, // whole, without a HOME
-		{"HOME=/h\x00A=", os.Getpid(), true, true},
-		{"A=1\x00HOME=/h", os.Getpid(), false, false}, // HOME=/hx, cut short
-		{"A=1\x00HO", os.Getpid(), false, false},
-		{"", os.Getpid(), false, false}, // in its exec
-		{"", zombie.Process.Pid, false, true},
+		{"HOME=/h\x00", os.Getpid(), true, true, false},
+		{"A=1\x00HOME=/h/x\x00B=2\x00", os.Getpid(), true, true, false},
+		{"HOME=/hx\x00", os.Getpid(), false, true, false},
+		{"HOME=/e\x00", os.Getpid(), false, true, false},
+		{"A=1\x00", os.Getpid(), false, true, false}, // whole, without a HOME
+		{"HOME=/h\x00A=", os.Getpid(), true, true, false},
+		{"A=1\x00HOME=/h", os.Getpid(), false, false, false}, // HOME=/hx, cut short
+		{"A=1\x00HO", os.Getpid(), false, false, false},
+		{"", os.Getpid(), false, false, false}, // in its exec
+		{"", os.Getpid(), false, true, true},   // without an environment, long since started
+		{"A=1\x00HOME=/h", os.Getpid(), false, true, true},
+		{"", zombie.Process.Pid, false, true, false},
 	} {
 		environ = func(int) ([]byte, error) { return []byte(c.env), nil }
+		age = func(int) time.Duration {
+			if c.old {
+				return time.Hour
+			}
+			return 0
+		}
 		if in, sure := homeIn(c.pid, "/h"); in != c.in || sure != c.sure {
-			t.Errorf("%q (pid %d): in %t, sure %t", c.env, c.pid, in, sure)
+			t.Errorf("%q (pid %d, old %t): in %t, sure %t", c.env, c.pid, c.old, in, sure)
 		}
 	}
 	environ = func(int) ([]byte, error) { return nil, os.ErrPermission } // another user's
 	if in, sure := homeIn(os.Getpid(), "/h"); in || !sure {
 		t.Errorf("unreadable: in %t, sure %t", in, sure)
+	}
+}
+
+// How long ago a process started, as /proc has it: a sleep started 300 ms ago, about that.
+func TestSinceStart(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS != "linux" {
+		t.Skip("macOS has no /proc")
+	}
+	sleep := exec.Command("sleep", "124")
+	if err := sleep.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { sleep.Process.Kill(); sleep.Wait() }()
+	time.Sleep(300 * time.Millisecond)
+	if ago := sinceStart(sleep.Process.Pid); ago < 200*time.Millisecond || ago > 3*time.Second {
+		t.Errorf("started %v ago", ago)
+	}
+	if ago := sinceStart(1 << 30); ago != 0 {
+		t.Errorf("one that isn't there started %v ago", ago)
 	}
 }
 

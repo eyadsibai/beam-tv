@@ -193,7 +193,8 @@ func look(dir string) (pids []int, starting int) {
 
 // homeIn is whether pid's HOME is dir or in it; sure is false while that can't be told. In
 // its exec, /proc shows a process's environment empty or cut short for a moment (#394), so
-// only one shown whole, or a HOME in it shown whole, says no.
+// only one shown whole, or a HOME in it shown whole, says no; or that it started too long
+// ago to be in an exec, which takes milliseconds.
 func homeIn(pid int, dir string) (in, sure bool) {
 	env, err := environ(pid)
 	if err != nil {
@@ -206,8 +207,11 @@ func homeIn(pid int, dir string) (in, sure bool) {
 		}
 	}
 	whole := len(env) > 0 && env[len(env)-1] == 0
-	return false, whole || !running(pid)
+	return false, whole || !running(pid) || age(pid) > execTime
 }
+
+// execTime is longer than any exec takes, even on a loaded machine.
+const execTime = 2 * time.Second
 
 // running is whether pid is a program running, one that can be in an exec: not a zombie
 // (whose environment is empty), not the kernel's own, and not ending.
@@ -231,4 +235,29 @@ var environ = readEnviron
 
 func readEnviron(pid int) ([]byte, error) {
 	return os.ReadFile(fmt.Sprintf("/proc/%d/environ", pid))
+}
+
+// age is how long ago pid started; a test's to change.
+var age = sinceStart
+
+// sinceStart is how long ago pid started: its start in /proc/pid/stat (clock ticks since boot,
+// USER_HZ: 100 on Linux) against /proc/uptime; 0 if either can't be read.
+func sinceStart(pid int) time.Duration {
+	stat, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
+	up, upErr := os.ReadFile("/proc/uptime")
+	i := bytes.LastIndexByte(stat, ')')
+	if err != nil || upErr != nil || i < 0 {
+		return 0
+	}
+	f, u := strings.Fields(string(stat[i+1:])), strings.Fields(string(up)) // f[19] is its start
+	if len(f) < 20 || len(u) < 1 {
+		return 0
+	}
+	ticks, err := strconv.ParseUint(f[19], 10, 64)
+	secs, upErr := strconv.ParseFloat(u[0], 64)
+	if err != nil || upErr != nil {
+		return 0
+	}
+	const userHZ = 100
+	return time.Duration(secs*float64(time.Second)) - time.Duration(ticks)*time.Second/userHZ
 }
