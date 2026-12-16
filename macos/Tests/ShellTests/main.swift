@@ -187,5 +187,23 @@ do {
     check(false, "tests/link_cases.json: \(error)")
 }
 
+// LineProcess: stderr's lines as they come, to onErrLine, and its last to onExit (#305)
+do {
+    let seen = Seen(), errs = Seen()
+    let p = LineProcess(onLine: { seen.lines.append($0) }, onErrLine: { errs.lines.append($0) },
+                        onExit: { seen.exit = ($0, $1) })
+    p.start("sh", ["-c", "echo 'cectv pipe: key: no such key' >&2; echo a; printf 'last' >&2"])
+    check(await eventually(5) { seen.exit != nil }, "LineProcess onErrLine: onExit comes")
+    check(errs.lines == ["cectv pipe: key: no such key"], "LineProcess: stderr's whole lines, as they come (got \(errs.lines))")
+    check(seen.lines == ["a"] && seen.exit?.1 == "last", "LineProcess: stdout and stderr's last line as before (got \(seen.lines), \(String(describing: seen.exit)))")
+}
+
+// pipeRefusal: what a pipe says when the TV refuses a command, and nothing else (#305)
+for (line, want) in [("cectv pipe: key: unknown key 'x'", "unknown key 'x'"),
+                     ("androidtv pipe: move: could not convert string to float: 'x'", "could not convert string to float: 'x'"),
+                     ("beam: something else", nil), ("warning: a note: here", nil), ("lgtv pipe: key", nil)] as [(String, String?)] {
+    check(pipeRefusal(line) == want, "pipeRefusal(\(line.debugDescription)) is \(String(describing: want)) (got \(String(describing: pipeRefusal(line))))")
+}
+
 print(failures == 0 ? "all passed" : "\(failures) failed")
 exit(failures == 0 ? 0 : 1)

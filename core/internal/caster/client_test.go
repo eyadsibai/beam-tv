@@ -429,11 +429,13 @@ func TestThePortIsForCastingOnly(t *testing.T) {
 	t.Parallel()
 	h := newHome(t)
 	i := slices.IndexFunc(h.env, func(e string) bool { return strings.HasPrefix(e, "DLNA_PORT=") })
-	l, err := net.Listen("tcp", "0.0.0.0:"+strings.TrimPrefix(h.env[i], "DLNA_PORT="))
+	// A port this test has, and then the home's: the one newHome picked may be another test's by now
+	l, err := net.Listen("tcp", "0.0.0.0:0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer l.Close()
+	h.env[i] = "DLNA_PORT=" + strconv.Itoa(l.Addr().(*net.TCPAddr).Port)
 	h.ok("", "resync")
 	if h.pid() == 0 {
 		t.Error(h.log())

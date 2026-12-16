@@ -502,4 +502,8 @@ func (s *session) PollEvery() time.Duration { return s.d.waits.poll.dur() }
 // (device.Idler), as cectv's Link did; the next call opens it again.
 func (s *session) IdleAfter() time.Duration { return idle }
 
+// InfoKey is false (device.InfoKeyer): INFO is DISPLAY_INFORMATION (0x35), which no TV is
+// documented to act on, so the remotes grey their (i). beam tv key info still sends it.
+func (s *session) InfoKey() bool { return false }
+
 func (s *session) Release() { s.Close() }

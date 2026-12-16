@@ -27,7 +27,8 @@ env:
 
 jobs:
   # What this run needs (.github/ci-plan.sh): all of it for a pull request, but only the checks
-  # job when it just changes documentation, and no macOS jobs while it's a draft; Linux's jobs for a push to main; all of it nightly.
+  # job when it just changes documentation, and no macOS jobs while it's a draft (its `macos` passes
+  # under another name); Linux's jobs for a push to main; all of it nightly.
   # GitHub takes a required check that was skipped as passed, so a job is skipped only when the
   # plan says so in so many words: if this job fails, the others run, and `test` fails.
   plan:
@@ -379,7 +380,7 @@ jobs:
         working-directory: core
         env:
           BEAM_PYTHON_SIM: uv run -q --with aiohttp==${{ steps.tools.outputs.aiohttp }} --script
-        run: go test -count=1 -run '^TestParity_' ./internal/sim/samsung ./internal/sim/lg
+        run: go test -count=1 -run '^TestParity_' ./internal/sim/samsung ./internal/sim/lg ./internal/sim/roku ./internal/sim/sonos
       - name: Cross-compile
         working-directory: core
         run: |
@@ -508,22 +509,28 @@ jobs:
       - name: Contract tests against beam-core
         run: BEAM_CONTRACT_STRICT=1 BEAM_IMPL=go python3 -B .github/test-shards.py run contract-go-macos job:${{ strategy.job-index }}/${{ strategy.job-total }} -v
 
-      # The rest of the macOS checks, in one shard only: a macOS runner fewer. The second, as
-      # the first has the longest module, which no split makes shorter
-      - name: Contract tests in Go, against both beams
+      # The Go contract suites, in the second and third shards: the first has the longest
+      # module, which no split makes shorter. A Mac has one loopback address, which their
+      # simulators take turns at (contract.Loopback), so they take a while: against each beam in
+      # a shard of its own, a package at a time, with time enough
+      - name: Contract tests in Go, against the Go beam
         if: strategy.job-index == 1
         working-directory: core
-        run: |
-          for impl in go python; do
-            BEAM_CONTRACT_STRICT=1 BEAM_IMPL=$impl go test -v ./internal/contract/...
-          done
+        run: BEAM_CONTRACT_STRICT=1 BEAM_IMPL=go go test -p 1 -timeout 30m -v ./internal/contract/...
 
-      # The caster's own: its doors' look at every address is macOS's only
+      - name: Contract tests in Go, against the bash beam
+        if: strategy.job-index == 2
+        working-directory: core
+        run: BEAM_CONTRACT_STRICT=1 BEAM_IMPL=python go test -p 1 -timeout 30m -v ./internal/contract/...
+
+      # The caster's own: its doors' look at every address is macOS's only (the third shard, as
+      # the second has the Go beam's contract suites)
       - name: The caster's Go tests
-        if: strategy.job-index == 1
+        if: strategy.job-index == 2
         working-directory: core
         run: go test -race ./internal/caster/
 
+      # The rest of the macOS checks, in one shard only: a macOS runner fewer
       - name: macOS app's Shell against real commands
         if: strategy.job-index == 1
         run: macos/test-shell.sh
@@ -557,6 +564,12 @@ jobs:
 
   macos:
     needs: [plan, macos-unit, macos-contract-go]
+    # A draft runs no Macs, and its macos goes by another name, so it isn't the required check: it
+    # passes, showing no red for what only runs once it's ready. GitHub won't merge a draft, and
+    # marking it ready starts a new run, whose macos is the one that counts; the required check
+    # waits for that (a skipped one would count as passed, and the new run's macos only appears once
+    # its Macs are done). The name comes from the event, as it must be known before the job runs.
+    name: ${{ github.event.pull_request.draft && 'macos (runs once this is ready for review)' || 'macos' }}
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -565,14 +578,16 @@ jobs:
           PLAN: ${{ needs.plan.result }}
           PLANNED: ${{ needs.plan.outputs.mac }}
           DRAFT: ${{ needs.plan.outputs.draft }}
+          EVENT_DRAFT: ${{ github.event.pull_request.draft }}
           RESULTS: ${{ needs.macos-unit.result }} ${{ needs.macos-contract-go.result }}
         run: |
           echo "plan: $PLAN; macos-unit, macos-contract-go: $RESULTS (planned: $PLANNED)"
           [ "$PLAN" = success ] || exit 1
-          # Skipped, macos-app and homebrew count as passed: this job is what keeps a draft from
-          # being merged once it's marked ready, until the new run has had the Macs
+          # Skipped, macos-app and homebrew count as passed: this job is what keeps a pull request
+          # from being merged until its Macs have run. A draft's passes, under its other name only.
           case $DRAFT in
-            true) echo "::error::the macOS jobs run when this is ready for review"; exit 1 ;;
+            true) [ "$EVENT_DRAFT" = true ] || exit 1
+                  echo "the macOS jobs run when this is ready for review"; exit 0 ;;
             false) ;;
             *) exit 1 ;;
           esac

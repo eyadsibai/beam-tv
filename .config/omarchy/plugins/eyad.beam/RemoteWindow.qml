@@ -73,6 +73,13 @@ FloatingWindow {
 
   property bool connected: false
   property bool tvKeyboard: false
+  // Whether the TV acts on Info: the pipe's ready line says "info": false for one that has
+  // nothing for it (HDMI-CEC), and the key greys out
+  property bool tvInfo: true
+  // What the pipe said last on stderr while it went on (a key the TV refused), for a while
+  property string keyError: ""
+  property string pipeErrors: ""   // all it said there, for when it ends
+  Timer { id: keyErrorClear; interval: 5000; onTriggered: win.keyError = "" }
   property string tvGrid: ""      // "Prime Video" or "Shahid" while that app is on screen
   property string gridError: ""
   property int gridLeft: 0        // keystrokes still being walked on the app's letters
@@ -455,7 +462,7 @@ FloatingWindow {
       onRead: function(line) {
         try {
           let m = JSON.parse(line)
-          if (m.ready) { win.connected = true; win.everConnected = true; win.error = ""; win.padKind = m.pad || "pointer" }
+          if (m.ready) { win.connected = true; win.everConnected = true; win.error = ""; win.padKind = m.pad || "pointer"; win.tvInfo = m.info !== false }
           if (m.power !== undefined) {
             let wasDark = win.tvOff || win.screenOff
             win.power = m.power
@@ -476,18 +483,27 @@ FloatingWindow {
         } catch (e) {}
       }
     }
-    stderr: StdioCollector { id: pipeErr; waitForEnd: true }
-    onRunningChanged: if (running) win.error = ""
+    stderr: SplitParser {
+      onRead: function(line) {
+        win.pipeErrors = (win.pipeErrors + line + "\n").slice(-4000)
+        // A command the TV refused, said as the pipe goes on: "<tool> pipe: key: <why>"
+        let said = /^\S+ pipe: \S+: (.*)$/.exec(line)
+        if (said) { win.keyError = said[1]; keyErrorClear.restart() }
+      }
+    }
+    onRunningChanged: if (running) { win.error = ""; win.pipeErrors = "" }
     onExited: function(code) {
-      if (code !== 0) win.svc.logFailure(command, code, pipeErr.text)
+      if (code !== 0) win.svc.logFailure(command, code, win.pipeErrors)
       win.connected = false
       win.tvKeyboard = false
+      win.tvInfo = true
+      win.keyError = ""
       win.tvGrid = ""
       win.gridLeft = 0
       win.playing = null
       if (win.restarting) { win.restarting = false; if (win.visible) pipe.running = true; return }
       if (code !== 0) {
-        let lines = String(pipeErr.text || "").trim().split("\n")
+        let lines = String(win.pipeErrors || "").trim().split("\n")
         win.error = lines[lines.length - 1] || strings.t("remote.lostTv")
         // Unreachable from the start: most likely off, so wake it (once)
         if (!win.everConnected) win.autoWake(true)
@@ -625,13 +641,14 @@ FloatingWindow {
                 text: win.waking && (win.tvOff || !win.connected) ? strings.t("remote.status.waking")
                     : win.tvOff ? (win.power === "off" ? strings.t("remote.status.offUnreachable") : strings.t("remote.status.off").arg(win.power))
                     : win.error !== "" ? win.error
+                    : win.keyError !== "" ? win.keyError
                     : win.svc.lastError !== "" ? win.svc.lastError
                     : win.svc.actionStatus !== "" ? win.svc.actionStatus
                     : win.screenOff ? strings.t("remote.status.screenOff")
                     : win.connected ? (win.svc.appName ? strings.t("remote.status.onApp").arg(win.svc.appName) : strings.t("remote.status.on"))
                     : strings.t("remote.status.connecting")
                 color: win.waking && (win.tvOff || !win.connected) ? win.accent
-                     : win.error !== "" || win.tvOff || win.svc.lastError !== "" ? win.urgent : win.dim
+                     : win.error !== "" || win.keyError !== "" || win.tvOff || win.svc.lastError !== "" ? win.urgent : win.dim
                 font.family: win.fontFamily
                 font.pixelSize: Style.font.bodySmall
               }
@@ -1278,7 +1295,8 @@ FloatingWindow {
               Layout.preferredHeight: dpad.height
               RoundKey { Layout.alignment: Qt.AlignHCenter; glyph: "󰋜"; tip: strings.t("remote.key.home"); keyName: "HOME"; onClicked: win.key("HOME") }
               Item { Layout.fillHeight: true }
-              RoundKey { Layout.alignment: Qt.AlignHCenter; glyph: "󰋽"; tip: strings.t("remote.key.info"); keyName: "INFO"; onClicked: win.key("INFO") }
+              RoundKey { Layout.alignment: Qt.AlignHCenter; glyph: "󰋽"; keyName: "INFO"; opacity: win.tvInfo ? 1 : 0.35
+                tip: strings.t(win.tvInfo ? "remote.key.info" : "remote.key.infoNone"); onClicked: if (win.tvInfo) win.key("INFO") }
             }
           }
 

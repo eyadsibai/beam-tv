@@ -1,0 +1,172 @@
+> POST 1400 /_sim/set {"errors": {"GetVolume": 501, "Seek": 714, "GetZoneInfo": 0, "SetMute": -1}}
+200 OK
+Content-Type: application/json
+{"name": "Den", "host": "HOST", "uid": "RINCON_MACHEX01400", "volume": 25, "muted": false, "playback": "PLAYING", "errors": {"GetVolume": 501, "Seek": 714, "GetZoneInfo": 0, "SetMute": -1}, "silent": [], "garbled": {}, "actions": [], "unknown": []}
+> POST 1400 /MediaRenderer/RenderingControl/Control <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetVolume xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><InstanceID>0</InstanceID><Channel>Master</Channel></u:GetVolume></s:Body></s:Envelope>
+500 Internal Server Error
+Content-Type: text/xml; charset="utf-8"
+<?xml version="1.0"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><s:Fault><faultcode>s:Client</faultcode><faultstring>UPnPError</faultstring><detail><UPnPError xmlns="urn:schemas-upnp-org:control-1-0"><errorCode>501</errorCode></UPnPError></detail></s:Fault></s:Body></s:Envelope>
+> POST 1400 /MediaRenderer/AVTransport/Control <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:Seek xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"></u:Seek></s:Body></s:Envelope>
+500 Internal Server Error
+Content-Type: text/xml; charset="utf-8"
+<?xml version="1.0"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><s:Fault><faultcode>s:Client</faultcode><faultstring>UPnPError</faultstring><detail><UPnPError xmlns="urn:schemas-upnp-org:control-1-0"><errorCode>714</errorCode></UPnPError></detail></s:Fault></s:Body></s:Envelope>
+> POST 1400 /DeviceProperties/Control <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetZoneInfo xmlns:u="urn:schemas-upnp-org:service:DeviceProperties:1"></u:GetZoneInfo></s:Body></s:Envelope>
+500 Internal Server Error
+Content-Type: text/xml; charset="utf-8"
+<?xml version="1.0"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><s:Fault><faultcode>s:Client</faultcode><faultstring>UPnPError</faultstring><detail><UPnPError xmlns="urn:schemas-upnp-org:control-1-0"><errorCode>0</errorCode></UPnPError></detail></s:Fault></s:Body></s:Envelope>
+> POST 1400 /MediaRenderer/RenderingControl/Control <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:SetMute xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"></u:SetMute></s:Body></s:Envelope>
+500 Internal Server Error
+Content-Type: text/xml; charset="utf-8"
+<?xml version="1.0"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><s:Fault><faultcode>s:Client</faultcode><faultstring>UPnPError</faultstring><detail><UPnPError xmlns="urn:schemas-upnp-org:control-1-0"><errorCode>-1</errorCode></UPnPError></detail></s:Fault></s:Body></s:Envelope>
+> POST 1400 /MediaRenderer/RenderingControl/Control <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetMute xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><InstanceID>0</InstanceID><Channel>Master</Channel></u:GetMute></s:Body></s:Envelope>
+200 OK
+Content-Type: text/xml; charset="utf-8"
+<?xml version="1.0"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetMuteResponse xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><CurrentMute>0</CurrentMute></u:GetMuteResponse></s:Body></s:Envelope>
+> POST 1400 /MediaRenderer/AVTransport/Control <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetVolume xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"></u:GetVolume></s:Body></s:Envelope>
+500 Internal Server Error
+Content-Type: text/xml; charset="utf-8"
+(the reply at line 8)
+> GET 1400 /_sim/state 
+200 OK
+Content-Type: application/json
+now actions: [{"service": "RenderingControl", "action": "GetVolume", "args": {"InstanceID": "0", "Channel": "Master"}, "agent": "Go-http-client/1.1"}, {"service": "AVTransport", "action": "Seek", "args": {}, "agent": "Go-http-client/1.1"}, {"service": "DeviceProperties", "action": "GetZoneInfo", "args": {}, "agent": "Go-http-client/1.1"}, {"service": "RenderingControl", "action": "SetMute", "args": {}, "agent": "Go-http-client/1.1"}, {"service": "RenderingControl", "action": "GetMute", "args": {"InstanceID": "0", "Channel": "Master"}, "agent": "Go-http-client/1.1"}, {"service": "AVTransport", "action": "GetVolume", "args": {}, "agent": "Go-http-client/1.1"}]
+> POST 1400 /_sim/set {"errors": {}, "clear": true}
+200 OK
+Content-Type: application/json
+now errors: {}
+now actions: []
+> POST 1400 /_sim/set {"garbled": {"GetMute": "junk", "Nope": "junk"}}
+200 OK
+Content-Type: application/json
+now garbled: {"GetMute": "junk", "Nope": "junk"}
+> POST 1400 /MediaRenderer/RenderingControl/Control <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetMute xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><InstanceID>0</InstanceID><Channel>Master</Channel></u:GetMute></s:Body></s:Envelope>
+200 OK
+Content-Type: text/xml; charset="utf-8"
+<html>[2J]0;ownednot a Sonos</html>
+> POST 1400 /MediaRenderer/AVTransport/Control <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:Nope xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"></u:Nope></s:Body></s:Envelope>
+200 OK
+Content-Type: text/xml; charset="utf-8"
+<html>[2J]0;ownednot a Sonos</html>
+> POST 1400 /MediaRenderer/RenderingControl/Control <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetVolume xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><InstanceID>0</InstanceID><Channel>Master</Channel></u:GetVolume></s:Body></s:Envelope>
+200 OK
+Content-Type: text/xml; charset="utf-8"
+<?xml version="1.0"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetVolumeResponse xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><CurrentVolume>25</CurrentVolume></u:GetVolumeResponse></s:Body></s:Envelope>
+> POST 1400 /_sim/set {"garbled": {"GetMute": "http503", "Nope": "http503"}}
+200 OK
+Content-Type: application/json
+now garbled: {"GetMute": "http503", "Nope": "http503"}
+now actions: [{"service": "RenderingControl", "action": "GetMute", "args": {"InstanceID": "0", "Channel": "Master"}, "agent": "Go-http-client/1.1"}, {"service": "AVTransport", "action": "Nope", "args": {}, "agent": "Go-http-client/1.1"}, {"service": "RenderingControl", "action": "GetVolume", "args": {"InstanceID": "0", "Channel": "Master"}, "agent": "Go-http-client/1.1"}]
+> POST 1400 /MediaRenderer/RenderingControl/Control <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetMute xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><InstanceID>0</InstanceID><Channel>Master</Channel></u:GetMute></s:Body></s:Envelope>
+503 Service Unavailable
+Content-Type: text/plain
+Service Unavailable
+> POST 1400 /MediaRenderer/AVTransport/Control <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:Nope xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"></u:Nope></s:Body></s:Envelope>
+503 Service Unavailable
+Content-Type: text/plain
+Service Unavailable
+> POST 1400 /MediaRenderer/RenderingControl/Control <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetVolume xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><InstanceID>0</InstanceID><Channel>Master</Channel></u:GetVolume></s:Body></s:Envelope>
+200 OK
+Content-Type: text/xml; charset="utf-8"
+(the reply at line 53)
+> POST 1400 /_sim/set {"garbled": {"GetMute": "badstatus", "Nope": "badstatus"}}
+200 OK
+Content-Type: application/json
+now garbled: {"GetMute": "badstatus", "Nope": "badstatus"}
+now actions: [{"service": "RenderingControl", "action": "GetMute", "args": {"InstanceID": "0", "Channel": "Master"}, "agent": "Go-http-client/1.1"}, {"service": "AVTransport", "action": "Nope", "args": {}, "agent": "Go-http-client/1.1"}, {"service": "RenderingControl", "action": "GetVolume", "args": {"InstanceID": "0", "Channel": "Master"}, "agent": "Go-http-client/1.1"}, {"service": "RenderingControl", "action": "GetMute", "args": {"InstanceID": "0", "Channel": "Master"}, "agent": "Go-http-client/1.1"}, {"service": "AVTransport", "action": "Nope", "args": {}, "agent": "Go-http-client/1.1"}, {"service": "RenderingControl", "action": "GetVolume", "args": {"InstanceID": "0", "Channel": "Master"}, "agent": "Go-http-client/1.1"}]
+> POST 1400 /MediaRenderer/RenderingControl/Control <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetMute xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><InstanceID>0</InstanceID><Channel>Master</Channel></u:GetMute></s:Body></s:Envelope>
+not HTTP
+> POST 1400 /MediaRenderer/AVTransport/Control <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:Nope xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"></u:Nope></s:Body></s:Envelope>
+not HTTP
+> POST 1400 /MediaRenderer/RenderingControl/Control <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetVolume xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><InstanceID>0</InstanceID><Channel>Master</Channel></u:GetVolume></s:Body></s:Envelope>
+200 OK
+Content-Type: text/xml; charset="utf-8"
+(the reply at line 53)
+> POST 1400 /_sim/set {"garbled": {"GetMute": "badversion", "Nope": "badversion"}}
+200 OK
+Content-Type: application/json
+now garbled: {"GetMute": "badversion", "Nope": "badversion"}
+now actions: [{"service": "RenderingControl", "action": "GetMute", "args": {"InstanceID": "0", "Channel": "Master"}, "agent": "Go-http-client/1.1"}, {"service": "AVTransport", "action": "Nope", "args": {}, "agent": "Go-http-client/1.1"}, {"service": "RenderingControl", "action": "GetVolume", "args": {"InstanceID": "0", "Channel": "Master"}, "agent": "Go-http-client/1.1"}, {"service": "RenderingControl", "action": "GetMute", "args": {"InstanceID": "0", "Channel": "Master"}, "agent": "Go-http-client/1.1"}, {"service": "AVTransport", "action": "Nope", "args": {}, "agent": "Go-http-client/1.1"}, {"service": "RenderingControl", "action": "GetVolume", "args": {"InstanceID": "0", "Channel": "Master"}, "agent": "Go-http-client/1.1"}, {"service": "RenderingControl", "action": "GetMute", "args": {"InstanceID": "0", "Channel": "Master"}, "agent": "Go-http-client/1.1"}, {"service": "AVTransport", "action": "Nope", "args": {}, "agent": "Go-http-client/1.1"}, {"service": "RenderingControl", "action": "GetVolume", "args": {"InstanceID": "0", "Channel": "Master"}, "agent": "Go-http-client/1.1"}]
+> POST 1400 /MediaRenderer/RenderingControl/Control <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetMute xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><InstanceID>0</InstanceID><Channel>Master</Channel></u:GetMute></s:Body></s:Envelope>
+not HTTP
+> POST 1400 /MediaRenderer/AVTransport/Control <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:Nope xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"></u:Nope></s:Body></s:Envelope>
+not HTTP
+> POST 1400 /MediaRenderer/RenderingControl/Control <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetVolume xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><InstanceID>0</InstanceID><Channel>Master</Channel></u:GetVolume></s:Body></s:Envelope>
+200 OK
+Content-Type: text/xml; charset="utf-8"
+(the reply at line 53)
+> POST 1400 /_sim/set {"garbled": {"GetMute": "hangup", "Nope": "hangup"}}
+200 OK
+Content-Type: application/json
+now garbled: {"GetMute": "hangup", "Nope": "hangup"}
+now actions: [{"service": "RenderingControl", "action": "GetMute", "args": {"InstanceID": "0", "Channel": "Master"}, "agent": "Go-http-client/1.1"}, {"service": "AVTransport", "action": "Nope", "args": {}, "agent": "Go-http-client/1.1"}, {"service": "RenderingControl", "action": "GetVolume", "args": {"InstanceID": "0", "Channel": "Master"}, "agent": "Go-http-client/1.1"}, {"service": "RenderingControl", "action": "GetMute", "args": {"InstanceID": "0", "Channel": "Master"}, "agent": "Go-http-client/1.1"}, {"service": "AVTransport", "action": "Nope", "args": {}, "agent": "Go-http-client/1.1"}, {"service": "RenderingControl", "action": "GetVolume", "args": {"InstanceID": "0", "Channel": "Master"}, "agent": "Go-http-client/1.1"}, {"service": "RenderingControl", "action": "GetMute", "args": {"InstanceID": "0", "Channel": "Master"}, "agent": "Go-http-client/1.1"}, {"service": "AVTransport", "action": "Nope", "args": {}, "agent": "Go-http-client/1.1"}, {"service": "RenderingControl", "action": "GetVolume", "args": {"InstanceID": "0", "Channel": "Master"}, "agent": "Go-http-client/1.1"}, {"service": "RenderingControl", "action": "GetMute", "args": {"InstanceID": "0", "Channel": "Master"}, "agent": "Go-http-client/1.1"}, {"service": "AVTransport", "action": "Nope", "args": {}, "agent": "Go-http-client/1.1"}, {"service": "RenderingControl", "action": "GetVolume", "args": {"InstanceID": "0", "Channel": "Master"}, "agent": "Go-http-client/1.1"}]
+> POST 1400 /MediaRenderer/RenderingControl/Control <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetMute xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><InstanceID>0</InstanceID><Channel>Master</Channel></u:GetMute></s:Body></s:Envelope>
+hung up on
+> POST 1400 /MediaRenderer/AVTransport/Control <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:Nope xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"></u:Nope></s:Body></s:Envelope>
+hung up on
+> POST 1400 /MediaRenderer/RenderingControl/Control <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetVolume xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><InstanceID>0</InstanceID><Channel>Master</Channel></u:GetVolume></s:Body></s:Envelope>
+200 OK
+Content-Type: text/xml; charset="utf-8"
+(the reply at line 53)
+> GET 1400 /_sim/state 
+200 OK
+Content-Type: application/json
+now actions: [{"service": "RenderingControl", "action": "GetMute", "args": {"InstanceID": "0", "Channel": "Master"}, "agent": "Go-http-client/1.1"}, {"service": "AVTransport", "action": "Nope", "args": {}, "agent": "Go-http-client/1.1"}, {"service": "RenderingControl", "action": "GetVolume", "args": {"InstanceID": "0", "Channel": "Master"}, "agent": "Go-http-client/1.1"}, {"service": "RenderingControl", "action": "GetMute", "args": {"InstanceID": "0", "Channel": "Master"}, "agent": "Go-http-client/1.1"}, {"service": "AVTransport", "action": "Nope", "args": {}, "agent": "Go-http-client/1.1"}, {"service": "RenderingControl", "action": "GetVolume", "args": {"InstanceID": "0", "Channel": "Master"}, "agent": "Go-http-client/1.1"}, {"service": "RenderingControl", "action": "GetMute", "args": {"InstanceID": "0", "Channel": "Master"}, "agent": "Go-http-client/1.1"}, {"service": "AVTransport", "action": "Nope", "args": {}, "agent": "Go-http-client/1.1"}, {"service": "RenderingControl", "action": "GetVolume", "args": {"InstanceID": "0", "Channel": "Master"}, "agent": "Go-http-client/1.1"}, {"service": "RenderingControl", "action": "GetMute", "args": {"InstanceID": "0", "Channel": "Master"}, "agent": "Go-http-client/1.1"}, {"service": "AVTransport", "action": "Nope", "args": {}, "agent": "Go-http-client/1.1"}, {"service": "RenderingControl", "action": "GetVolume", "args": {"InstanceID": "0", "Channel": "Master"}, "agent": "Go-http-client/1.1"}, {"service": "RenderingControl", "action": "GetMute", "args": {"InstanceID": "0", "Channel": "Master"}, "agent": "Go-http-client/1.1"}, {"service": "AVTransport", "action": "Nope", "args": {}, "agent": "Go-http-client/1.1"}, {"service": "RenderingControl", "action": "GetVolume", "args": {"InstanceID": "0", "Channel": "Master"}, "agent": "Go-http-client/1.1"}]
+> POST 1400 /_sim/set {"garbled": {}, "silent": ["GetVolume"], "clear": true}
+200 OK
+Content-Type: application/json
+now silent: ["GetVolume"]
+now garbled: {}
+now actions: []
+> POST 1400 /MediaRenderer/RenderingControl/Control <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetVolume xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><InstanceID>0</InstanceID><Channel>Master</Channel></u:GetVolume></s:Body></s:Envelope>
+silence
+> POST 1400 /MediaRenderer/RenderingControl/Control <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetMute xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><InstanceID>0</InstanceID><Channel>Master</Channel></u:GetMute></s:Body></s:Envelope>
+200 OK
+Content-Type: text/xml; charset="utf-8"
+(the reply at line 24)
+> POST 1400 /_sim/set {"silent": ["*"], "errors": {"GetMute": 501}}
+200 OK
+Content-Type: application/json
+now errors: {"GetMute": 501}
+now silent: ["*"]
+now actions: [{"service": "RenderingControl", "action": "GetVolume", "args": {"InstanceID": "0", "Channel": "Master"}, "agent": "Go-http-client/1.1"}, {"service": "RenderingControl", "action": "GetMute", "args": {"InstanceID": "0", "Channel": "Master"}, "agent": "Go-http-client/1.1"}]
+> POST 1400 /MediaRenderer/RenderingControl/Control <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetMute xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><InstanceID>0</InstanceID><Channel>Master</Channel></u:GetMute></s:Body></s:Envelope>
+silence
+> POST 1400 /DeviceProperties/Control <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:Nope xmlns:u="urn:schemas-upnp-org:service:DeviceProperties:1"></u:Nope></s:Body></s:Envelope>
+silence
+> POST 1400 /MediaRenderer/RenderingControl/Control 
+500 Internal Server Error
+Content-Type: text/xml; charset="utf-8"
+
+> POST 1400 /nothing 
+404 Not Found
+Content-Type: text/xml; charset="utf-8"
+
+> GET 1400 /xml/device_description.xml 
+200 OK
+Content-Type: text/xml; charset="utf-8"
+<?xml version="1.0" encoding="utf-8" ?><root xmlns="urn:schemas-upnp-org:device-1-0"><specVersion><major>1</major><minor>0</minor></specVersion><device><deviceType>urn:schemas-upnp-org:device:ZonePlayer:1</deviceType><friendlyName>HOST - Sonos One - RINCON_MACHEX01400</friendlyName><manufacturer>Sonos, Inc.</manufacturer><manufacturerURL>http://www.sonos.com</manufacturerURL><modelNumber>S18</modelNumber><modelDescription>Sonos One</modelDescription><modelName>Sonos One</modelName><modelURL>http://www.sonos.com/products/zoneplayers/S18</modelURL><softwareVersion>80.1-55014</softwareVersion><swGen>2</swGen><hardwareVersion>1.20.1.6-2.0</hardwareVersion><serialNum>MAC-:9</serialNum><MACAddress>MAC</MACAddress><UDN>uuid:RINCON_MACHEX01400</UDN><iconList><icon><id>0</id><mimetype>image/png</mimetype><width>48</width><height>48</height><depth>24</depth><url>/img/icon-S18.png</url></icon></iconList><minCompatibleVersion>79.0-00000</minCompatibleVersion><displayVersion>16.4</displayVersion><roomName>Den</roomName><displayName>One</displayName><serviceList><service><serviceType>urn:schemas-upnp-org:service:RenderingControl:1</serviceType><serviceId>urn:upnp-org:serviceId:RenderingControl</serviceId><controlURL>/MediaRenderer/RenderingControl/Control</controlURL><eventSubURL>/MediaRenderer/RenderingEvent/Event</eventSubURL><SCPDURL>/xml/RenderingControl1.xml</SCPDURL></service><service><serviceType>urn:schemas-upnp-org:service:AVTransport:1</serviceType><serviceId>urn:upnp-org:serviceId:AVTransport</serviceId><controlURL>/MediaRenderer/AVTransport/Control</controlURL><eventSubURL>/MediaRenderer/AVTransport/Event</eventSubURL><SCPDURL>/xml/AVTransport1.xml</SCPDURL></service><service><serviceType>urn:schemas-upnp-org:service:ZoneGroupTopology:1</serviceType><serviceId>urn:upnp-org:serviceId:ZoneGroupTopology</serviceId><controlURL>/ZoneGroupTopology/Control</controlURL><eventSubURL>/ZoneGroupTopology/Event</eventSubURL><SCPDURL>/xml/ZoneGroupTopology1.xml</SCPDURL></service><service><serviceType>urn:schemas-upnp-org:service:DeviceProperties:1</serviceType><serviceId>urn:upnp-org:serviceId:DeviceProperties</serviceId><controlURL>/DeviceProperties/Control</controlURL><eventSubURL>/DeviceProperties/Event</eventSubURL><SCPDURL>/xml/DeviceProperties1.xml</SCPDURL></service></serviceList></device></root>
+> GET 1400 /_sim/state 
+200 OK
+Content-Type: application/json
+now actions: [{"service": "RenderingControl", "action": "GetVolume", "args": {"InstanceID": "0", "Channel": "Master"}, "agent": "Go-http-client/1.1"}, {"service": "RenderingControl", "action": "GetMute", "args": {"InstanceID": "0", "Channel": "Master"}, "agent": "Go-http-client/1.1"}, {"service": "RenderingControl", "action": "GetMute", "args": {"InstanceID": "0", "Channel": "Master"}, "agent": "Go-http-client/1.1"}, {"service": "DeviceProperties", "action": "Nope", "args": {}, "agent": "Go-http-client/1.1"}]
+> POST 1400 /_sim/set {"silent": [], "garbled": {"GetVolume": "junk"}, "errors": {"GetVolume": 1}}
+200 OK
+Content-Type: application/json
+now errors: {"GetVolume": 1}
+now silent: []
+now garbled: {"GetVolume": "junk"}
+> POST 1400 /MediaRenderer/RenderingControl/Control <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetVolume xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><InstanceID>0</InstanceID><Channel>Master</Channel></u:GetVolume></s:Body></s:Envelope>
+200 OK
+Content-Type: text/xml; charset="utf-8"
+<html>[2J]0;ownednot a Sonos</html>
+> POST 1400 /_sim/set {"silent": ["GetVolume"]}
+200 OK
+Content-Type: application/json
+now silent: ["GetVolume"]
+now actions: [{"service": "RenderingControl", "action": "GetVolume", "args": {"InstanceID": "0", "Channel": "Master"}, "agent": "Go-http-client/1.1"}, {"service": "RenderingControl", "action": "GetMute", "args": {"InstanceID": "0", "Channel": "Master"}, "agent": "Go-http-client/1.1"}, {"service": "RenderingControl", "action": "GetMute", "args": {"InstanceID": "0", "Channel": "Master"}, "agent": "Go-http-client/1.1"}, {"service": "DeviceProperties", "action": "Nope", "args": {}, "agent": "Go-http-client/1.1"}, {"service": "RenderingControl", "action": "GetVolume", "args": {"InstanceID": "0", "Channel": "Master"}, "agent": "Go-http-client/1.1"}]
+> POST 1400 /MediaRenderer/RenderingControl/Control <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetVolume xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1"><InstanceID>0</InstanceID><Channel>Master</Channel></u:GetVolume></s:Body></s:Envelope>
+silence
+> GET 1400 /_sim/state 
+200 OK
+Content-Type: application/json
+now actions: [{"service": "RenderingControl", "action": "GetVolume", "args": {"InstanceID": "0", "Channel": "Master"}, "agent": "Go-http-client/1.1"}, {"service": "RenderingControl", "action": "GetMute", "args": {"InstanceID": "0", "Channel": "Master"}, "agent": "Go-http-client/1.1"}, {"service": "RenderingControl", "action": "GetMute", "args": {"InstanceID": "0", "Channel": "Master"}, "agent": "Go-http-client/1.1"}, {"service": "DeviceProperties", "action": "Nope", "args": {}, "agent": "Go-http-client/1.1"}, {"service": "RenderingControl", "action": "GetVolume", "args": {"InstanceID": "0", "Channel": "Master"}, "agent": "Go-http-client/1.1"}, {"service": "RenderingControl", "action": "GetVolume", "args": {"InstanceID": "0", "Channel": "Master"}, "agent": "Go-http-client/1.1"}]
