@@ -438,6 +438,11 @@ func TestSafeSettings(t *testing.T) {
 		`true&&BEAM_TV_HOST=127.0.0.1`:           true,
 		`true; BEAM_TV_den=dlna\ 127.0.0.1`:      true,
 		`true; BEAM_TV_den='dlna 127.0.'0.1`:     true,
+		// beam's log, saying where an address goes: an unquoted value ends where bash's word does
+		"... beam ERROR [1] vol: exit 1 in 0.1s: set BEAM_TV_HOST=<tv ip> in /h/config (or run: beam setup)\n": true,
+		"x BEAM_TV_HOST=>f\n": true, "x BEAM_TV_HOST=|f\n": true, "x BEAM_TV_HOST=&\n": true, "x BEAM_TV_HOST=(\n": true,
+		"x BEAM_TV_HOST=192.0.2.7<f\n": false, "x BEAM_TV_HOST=tv|f\n": false, "x BEAM_TV_HOST=tv;f\n": false,
+		"x BEAM_TV_HOST='<tv'\n": false,
 	} {
 		if err := ordinary.safeSettings(line); (err == nil) != ok {
 			t.Errorf("%q: %v", line, err)

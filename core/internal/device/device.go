@@ -148,6 +148,12 @@ type KeyChecker interface {
 	CheckKeys(keys []Key) error
 }
 
+// KeyHolder is a Driver that can hold a key down until the duration elapses or
+// ctx ends, then release it on the same connection.
+type KeyHolder interface {
+	HoldKey(ctx context.Context, key Key, duration time.Duration) error
+}
+
 // Leveler is a Session whose volume is set a step at a time (an HDMI-CEC audio system):
 // it may stop short of to (a level it can't reach, or a volume that doesn't move), and
 // returns the level it got to, which beam vol N prints.
@@ -296,6 +302,11 @@ type CodePairer interface {
 // given, at least one of them.
 type AppOpener interface {
 	OpenApp(ctx context.Context, words []string) error
+}
+
+// AppLaunchPreparer wakes a TV, if needed, before beam app looks up and launches an app.
+type AppLaunchPreparer interface {
+	PrepareAppLaunch(ctx context.Context, say func(string)) error
 }
 
 // AppCloser is a Driver that closes the app the user's words name, at least one of them:
