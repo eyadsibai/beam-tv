@@ -12,6 +12,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 )
 
 const (
@@ -144,6 +145,23 @@ func TestYouTubeSearch_QuickStartStandbyIsWokenBeforeTheSearch(t *testing.T) {
 			h.wantSearch("rain")
 		})
 	}
+}
+
+func TestYouTubeSearch_ATVWokenWhoseDIALStaysSilentIsOnOnceItsPowerSaysSo(t *testing.T) {
+	// Off, woken, and then on over SSAP while DIAL doesn't answer: the search goes on once the
+	// TV's power state is Active, as it did when SSAP answering was enough
+	h := newTV(t)
+	h.withMAC()
+	h.sim.Set(to{"power": "off"})
+	p := h.yt().with(noWOL).start("youtube", "search", "--on-tv", "rain")
+	h.Until("beam to say it wakes the TV", func() bool { return p.Out() != "" || p.Ended() })
+	if p.Out() != waking {
+		t.Fatalf("stdout %q, stderr %q; want %q", p.Out(), p.Err(), waking)
+	}
+	h.sim.Set(to{"power": "on", "dial_errors": 100000}) // DIAL answers 503 from now on
+	h.Within(20*time.Second, "the search to end", p.Ended)
+	p.Wait().Want(0, waking+searched, "")
+	h.wantSearch("rain")
 }
 
 func TestYouTubeSearch_QuickStartStandbyWithoutAMACCantBeWoken(t *testing.T) {

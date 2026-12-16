@@ -450,13 +450,27 @@ func (d *Driver) awaitYoutubeTV(ctx context.Context, host string, foreground boo
 		return app, ctx.Err()
 	}
 	return "", wakeForYoutube(ctx, d.conf, host, say, func(ctx context.Context) (bool, error) {
-		_, _, err := dialYoutubeContext(ctx, host, 5*time.Second)
-		return err == nil, nil
+		return d.wokenUp(ctx, host, foreground), nil
 	})
 }
 
-// wakeWait is how long a TV that's woken has to answer.
-const wakeWait = 60 * time.Second
+// wokenUp says whether a TV that was woken is on: DIAL answering, which playing a video needs.
+// A search (not foreground) needs only SSAP, and a TV that may not DIAL once it's on (the
+// Quick Start+ kind youtubeTVOn tells of) is on once its power state says so, Active
+// Standby not.
+func (d *Driver) wokenUp(ctx context.Context, host string, foreground bool) bool {
+	if _, _, err := dialYoutubeContext(ctx, host, 5*time.Second); err == nil {
+		return true
+	}
+	if foreground || ctx.Err() != nil || !discover.Knock(host, d.port, 700*time.Millisecond) {
+		return false
+	}
+	power, _ := peekPower(ctx, d.conf, host, d.port, false)
+	return power == "Active" || power == "Screen Off"
+}
+
+// wakeWait is how long a TV that's woken has to answer, asked wakeEvery (tests change them).
+var wakeWait, wakeEvery = 60 * time.Second, 2 * time.Second
 
 var errNoAnswerOff = errors.New("the TV doesn't answer; is it on?")
 var errDidntWake = errors.New("the TV didn't turn on; is Turn on via Wi-Fi on in its settings " +
@@ -483,7 +497,7 @@ func wakeForYoutube(ctx context.Context, c tvConf, host string, say func(string)
 		if err := sendWOL(c.mac, host); err != nil {
 			return err
 		}
-		if sleepCtx(wait, 2*time.Second) != nil {
+		if sleepCtx(wait, wakeEvery) != nil {
 			break
 		}
 		on, err := up(wait)
