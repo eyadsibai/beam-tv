@@ -388,7 +388,7 @@ func (p *Page) whyKept(asked *url.URL, to netip.AddrPort) *Error {
 		said := "the link's server, " + asked.Hostname() + ", is at " + ip.String() + " on the home network, but by a name that anyone could have, " +
 			"which its owner may point anywhere"
 		if u, err := url.Parse(p.URL); err == nil && u.Scheme == "https" {
-			said += ", and its certificate isn't for that name. If it's your own server, give its link with its address in numbers, or its .local name"
+			said += ", and Beam couldn't verify its certificate for that name. If it's your own server, add it as a media library with beam library add"
 		} else {
 			said += ". If it's your own server, give its link with its address in numbers or its .local name, or its https:// link if it has a certificate for that name"
 		}
@@ -400,6 +400,13 @@ func (p *Page) whyKept(asked *url.URL, to netip.AddrPort) *Error {
 		}
 	}
 	return errLeadsHome(ip.String())
+}
+
+// errProxyDNS is a failed local lookup for a host the proxy would resolve again.
+func errProxyDNS(host string) *Error {
+	return &Error{"the DNS lookup for " + host + " failed, so Beam can't tell where the proxy would take it. " +
+		"Check your local DNS. If the host is reachable directly, you can add it to NO_PROXY",
+		"a DNS lookup failed while checking a proxied cast"}
 }
 
 // Why a link's media wasn't fetched. The user is told where it led; the log isn't.

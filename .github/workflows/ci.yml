@@ -362,6 +362,9 @@ jobs:
         working-directory: core
         # -race: some tests (the YouTube lounge's lock) catch their bug only with it; ~15 s more
         run: BEAM_CONTRACT_STRICT=1 BEAM_TEST_OWN_NETWORK=1 go test -race ./...
+      - name: Proxy DNS lookup in the Linux release build
+        working-directory: core
+        run: CGO_ENABLED=0 go test ./internal/caster -run '^TestProxyDNSWithGetent$' -v
       # The contract tests written in Go (internal/contract) ran above against the Go beam.
       # -v: it says whether the run got a network of its own, and what it skipped
       - name: Contract tests in Go, against the bash beam
@@ -503,16 +506,21 @@ jobs:
       - name: Contract tests against beam-core
         run: BEAM_CONTRACT_STRICT=1 BEAM_IMPL=go python3 -B .github/test-shards.py run contract-go-macos job:${{ strategy.job-index }}/${{ strategy.job-total }} -v
 
-      # The rest of the macOS checks, in one shard only: a macOS runner fewer. The second, as
-      # the first has the longest module, which no split makes shorter
-      - name: Contract tests in Go, against both beams
+      # The Go contract suites, in the second and third shards: the first has the longest
+      # module, which no split makes shorter. A Mac has one loopback address, which their
+      # simulators take turns at (contract.Loopback), so they take a while: against each beam in
+      # a shard of its own, a package at a time, with time enough
+      - name: Contract tests in Go, against the Go beam
         if: strategy.job-index == 1
         working-directory: core
-        run: |
-          for impl in go python; do
-            BEAM_CONTRACT_STRICT=1 BEAM_IMPL=$impl go test -v ./internal/contract/...
-          done
+        run: BEAM_CONTRACT_STRICT=1 BEAM_IMPL=go go test -p 1 -timeout 30m -v ./internal/contract/...
 
+      - name: Contract tests in Go, against the bash beam
+        if: strategy.job-index == 2
+        working-directory: core
+        run: BEAM_CONTRACT_STRICT=1 BEAM_IMPL=python go test -p 1 -timeout 30m -v ./internal/contract/...
+
+      # The rest of the macOS checks, in one shard only: a macOS runner fewer
       - name: macOS app's Shell against real commands
         if: strategy.job-index == 1
         run: macos/test-shell.sh

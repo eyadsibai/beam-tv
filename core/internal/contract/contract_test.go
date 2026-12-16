@@ -950,3 +950,52 @@ func TestWithoutNamespace(t *testing.T) {
 		}
 	}
 }
+
+// A process that SIGKILL takes a while to end (a loaded runner): the test's end waits for it
+// to go, so nothing of the home is left running after it (#324). Not parallel: kill is the
+// package's, so nothing else may run meanwhile.
+func TestTheEndOfATest_ASlowDeath(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("macOS doesn't show another process's HOME")
+	}
+	ignored := 0
+	kill = func(p *os.Process) error {
+		if ignored < 15 { // 15 rounds of 20 ms, about 300 ms: past the 10 rounds of before
+			ignored++
+			return nil // said, not yet done
+		}
+		return p.Kill()
+	}
+	defer func() { kill = func(p *os.Process) error { return p.Kill() } }()
+	r := &recorder{TB: t}
+	h := New(r)
+	h.Script("sleep 121 >/dev/null 2>&1 &").Wait()
+	if said := r.end(); strings.Count(said, "sleep 121") != 1 {
+		t.Errorf("it said %q", said)
+	}
+	if left := homed(h.Dir); len(left) > 0 {
+		t.Errorf("still running: %v", left)
+	}
+	if _, err := os.Stat(h.Dir); err == nil {
+		t.Errorf("%s is still there", h.Dir)
+	}
+}
+
+// A folder a test made read-only (a config beam can't write) is removed with the rest.
+func TestTheEndOfATest_AReadOnlyFolder(t *testing.T) {
+	t.Parallel()
+	r := &recorder{TB: t}
+	h := New(r)
+	h.File("config/beam/config", "BEAM_TV=x\n", 0o400)
+	if err := os.Chmod(h.Path("config/beam"), 0o500); err != nil {
+		t.Fatal(err)
+	}
+	if said := r.end(); said != "" {
+		t.Errorf("it said %q", said)
+	}
+	if _, err := os.Stat(h.Dir); err == nil {
+		os.Chmod(h.Path("config/beam"), 0o700)
+		os.RemoveAll(h.Dir)
+		t.Errorf("%s was still there", h.Dir)
+	}
+}

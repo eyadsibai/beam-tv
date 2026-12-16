@@ -129,12 +129,40 @@ func take(ports []int) map[int]int {
 func stopped(args []string) int {
 	sig, _ := strconv.Atoi(args[0])
 	cmd := exec.Command(args[1], args[2:]...)
-	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+	cmd.Stdout = os.Stdout
+	said, err := cmd.StderrPipe()
+	if err != nil {
+		return fail(err)
+	}
 	if err := cmd.Start(); err != nil {
 		return fail(err)
 	}
-	time.Sleep(1500 * time.Millisecond)
+	// The signal comes while it searches: once it has said so, however slow it was to start
+	searching := make(chan struct{})
+	copied := make(chan struct{})
+	go func() {
+		defer close(copied)
+		var all []byte
+		buf, seen := make([]byte, 4096), false
+		for {
+			n, err := said.Read(buf)
+			os.Stderr.Write(buf[:n])
+			if all = append(all, buf[:n]...); !seen && bytes.Contains(all, []byte("searching the network...\n")) {
+				close(searching)
+				seen = true
+			}
+			if err != nil {
+				return
+			}
+		}
+	}()
+	select {
+	case <-searching:
+	case <-copied:
+	case <-time.After(30 * time.Second):
+	}
 	cmd.Process.Signal(syscall.Signal(sig))
+	<-copied
 	cmd.Wait()
 	code := cmd.ProcessState.ExitCode()
 	if ws := cmd.ProcessState.Sys().(syscall.WaitStatus); ws.Signaled() {
