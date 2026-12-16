@@ -62,7 +62,7 @@ func TestASettingsFileThatIsAFolder(t *testing.T) {
 			must(t, os.MkdirAll(h.Path(c.folder), 0o700))
 			withScene(t, h)
 			if !contract.InGo() {
-				t.Skip("the bash beam sources what's in the folder's place, says so, and goes on")
+				t.Skip("the bash beam takes the folder for an empty file, says nothing, and goes on")
 			}
 			said := "beam: can't read " + h.Path(c.folder) + ": is a directory\n"
 			for _, args := range [][]string{{"vol", "5"}, {"help"}, {"night"}, {"tvs"}, {"z", "mcp"}} {
@@ -73,6 +73,20 @@ func TestASettingsFileThatIsAFolder(t *testing.T) {
 				h.Beam("--complete", what).Want(1, "", "")
 			}
 		})
+	}
+}
+
+// Tab's lists come from the settings' text, a config that isn't plain values included: it
+// lists them, and nothing of it is run (only a file it can't read leaves them empty).
+func TestTabWithAConfigThatIsntPlain(t *testing.T) {
+	h := bashMarked(t)
+	ran := h.Path("ran")
+	settle(t, h, `touch "`+ran+`"`+"\nBEAM_TV=den\nBEAM_TV_den=\"lg 127.0.0.20\"\nBEAM_TV_kit=\"samsung 127.0.0.21\"\n"+
+		"BEAM_SONOS_arc=127.0.0.40\n", nil)
+	h.Beam("--complete", "tvs").Want(0, "* den            lg         127.0.0.20\n  kit            samsung    127.0.0.21\n", "")
+	h.Beam("--complete", "speakers").Want(0, "  arc            sonos      127.0.0.40\n", "")
+	if _, err := os.Stat(ran); err == nil {
+		t.Error("a press of Tab ran the config")
 	}
 }
 
