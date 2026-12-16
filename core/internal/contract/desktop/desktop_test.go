@@ -378,15 +378,16 @@ func TestHang(t *testing.T) {
 		}
 	}
 	// What ran it is killed outright: so is the stand-in, soon
-	pids, _ := exec.Command("pgrep", "-g", fmt.Sprint(c.Process.Pid)).Output()
+	pids := slices.DeleteFunc(inGroup(t, c.Process.Pid), func(pid int) bool { return pid == c.Process.Pid })
+	if len(pids) == 0 {
+		t.Fatal("no stand-in in the group of what ran it")
+	}
 	c.Process.Kill()
 	c.Wait()
 	for end := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
 		alive := false
-		for _, pid := range strings.Fields(string(pids)) {
-			var n int
-			fmt.Sscan(pid, &n)
-			if n != c.Process.Pid && syscall.Kill(n, 0) == nil {
+		for _, pid := range pids {
+			if syscall.Kill(pid, 0) == nil {
 				alive = true
 			}
 		}
@@ -424,4 +425,33 @@ func TestStateRoundTrip(t *testing.T) {
 	if !reflect.DeepEqual(back, st) {
 		t.Fatalf("read back:\n%+v\nwant\n%+v", back, st)
 	}
+}
+
+// inGroup is the processes in the process group pgid, from /proc: no program (pgrep) is needed,
+// which the Nix build's sandbox hasn't.
+func inGroup(t *testing.T, pgid int) []int {
+	t.Helper()
+	stats, err := filepath.Glob("/proc/[0-9]*/stat")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var pids []int
+	for _, path := range stats {
+		b, err := os.ReadFile(path)
+		if err != nil {
+			continue // it ended
+		}
+		// pid (name) state ppid pgrp ...: the name may have spaces and parentheses in it
+		i := strings.LastIndex(string(b), ") ")
+		if i < 0 {
+			continue
+		}
+		var state string
+		var pid, ppid, group int
+		fmt.Sscan(string(b), &pid)
+		if n, _ := fmt.Sscan(string(b)[i+2:], &state, &ppid, &group); n == 3 && group == pgid {
+			pids = append(pids, pid)
+		}
+	}
+	return pids
 }
