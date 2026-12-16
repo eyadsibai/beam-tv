@@ -159,6 +159,16 @@ func Slug(text, def string) string {
 	return s
 }
 
+// unfoldedSlug is how Slug used to spell a name before accent folding ("Küche" -> "k_che",
+// "Salon d'été" -> "salon_d_t"), so Pick still finds TVs and speakers saved earlier.
+func unfoldedSlug(text string) string {
+	s := slugRaw(text)
+	if len(s) > 24 {
+		s = strings.Trim(s[:24], "_")
+	}
+	return s
+}
+
 // SlugInfo is Slug with no fallback, plus whether letters were folded, non-ASCII characters
 // were dropped, or the result was cut to 24 characters.
 func SlugInfo(text string) (name string, folded, dropped, truncated bool) {
@@ -175,7 +185,8 @@ type LookupError string
 
 func (e LookupError) Error() string { return string(e) }
 
-// Pick finds want among names by exact name, then by unique prefix.
+// Pick finds want among names by exact name, then by unique prefix (trying the old
+// unfolded slug too, so a TV saved earlier as k_che still answers to "Küche").
 func Pick(want string, names []string, what string) (string, error) {
 	for _, n := range names {
 		if n == want {
@@ -188,6 +199,15 @@ func Pick(want string, names []string, what string) (string, error) {
 		for _, n := range names {
 			if strings.HasPrefix(n, w) {
 				starts = append(starts, n)
+			}
+		}
+	}
+	if len(starts) == 0 {
+		if old := unfoldedSlug(want); old != "" && old != w {
+			for _, n := range names {
+				if strings.HasPrefix(n, old) {
+					starts = append(starts, n)
+				}
 			}
 		}
 	}

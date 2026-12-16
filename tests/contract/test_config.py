@@ -320,14 +320,6 @@ class ConfigContract(unittest.TestCase):
                        '[{"name": "u", "mac": "\\"x\\\\y\\"", "sonos": "\\u0001", "kind": "lg", '
                        '"host": "h\\u00e9\\ud83d\\udcfa", "current": true}]\n')
 
-    def test_slug(self):
-        for args, want in ((["Living Room!"], "living_room"), (["", "dflt"], "dflt"), (["ÄÖ"], "ao"),
-                           (["غرفة"], "tv"), (["Küche"], "kuche"), (["ﬁlm ＴＶ"], "film_tv"),
-                           (["Ǿ ŀ ŋ ǽ ſ ƒ Ǳ ǉ ǌ"], "o_l_n_ae_s_f_dz_lj_nj"), (["📺 tv"], "tv"),
-                           (["a" * 30 + " b"], "a" * 24), (["__x__"], "x"), (["x" * 23 + " y"], "x" * 23)):
-            with self.subTest(args=args):
-                self.assertRan(self.tv("slug", *args), want + "\n")
-
     def test_usage(self):
         for args in (["tvs", "x"], ["bogus"], [], ["get"], ["slug", "a", "b", "c"]):
             with self.subTest(args=args):

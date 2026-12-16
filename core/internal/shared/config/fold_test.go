@@ -60,6 +60,31 @@ func TestSlugFoldsAndPicksAccentedNames(t *testing.T) {
 			}
 		}
 	}
+
+	// TVs saved under the old unfolded slug (e.g. k_che for Küche) still resolve when no folded name matches
+	for _, c := range []struct {
+		want  string
+		names []string
+		match string
+	}{
+		{"Küche", []string{"k_che", "den"}, "k_che"},
+		{"Küc", []string{"k_che", "den"}, "k_che"},
+		{"Salon d'été", []string{"salon_d_t", "den"}, "salon_d_t"},
+		{"Café", []string{"caf", "den"}, "caf"},
+		{"Küche", []string{"k_che", "kuche"}, "kuche"}, // folded wins when both exist
+		{"k_che", []string{"k_che", "kuche"}, "k_che"}, // exact match still picks old name
+	} {
+		got, err := Pick(c.want, c.names, "TV")
+		if err != nil || got != c.match {
+			t.Errorf("Pick(%q, %q) = (%q, %v), want (%q, nil)", c.want, c.names, got, err, c.match)
+		}
+	}
+	if _, err := Pick("Ü", []string{"k_che"}, "TV"); err == nil {
+		t.Errorf("Pick(\"Ü\", [k_che]) unexpectedly matched")
+	}
+	if _, err := Pick("Küche", []string{"k_che", "k_che_2"}, "TV"); err == nil {
+		t.Errorf("Pick(\"Küche\", [k_che, k_che_2]) should be ambiguous")
+	}
 }
 
 // TestSlugMatchesPython checks that config.Slug agrees with tvcommon.slug on every BMP code

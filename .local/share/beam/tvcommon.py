@@ -341,6 +341,12 @@ def _fold_latin(text):
     return "".join(out)
 
 
+def _unfolded_slug(text):
+    """How slug() used to spell a name before accent folding ("Küche" -> "k_che"), so _pick()
+    still finds TVs and speakers saved earlier."""
+    return re.sub(r"[^a-z0-9]+", "_", (text or "").lower()).strip("_")[:24].strip("_")
+
+
 def slug(text, default="tv"):
     """A TV or speaker name from free text: "Living Room" -> living_room."""
     s = re.sub(r"[^a-z0-9]+", "_", _fold_latin(text or "").lower()).strip("_")[:24].strip("_")
@@ -546,11 +552,16 @@ def tv_named(word, s=None):
 
 
 def _pick(want, names, what):
-    """A name from `names` by exact name, then unique prefix; LookupError otherwise."""
+    """A name from `names` by exact name, then unique prefix (trying the old unfolded slug
+    too, so a TV saved earlier as k_che still answers to "Küche"); LookupError otherwise."""
     if want in names:
         return want
     w = slug(want, "")
     starts = [n for n in names if n.startswith(w)] if w else []
+    if not starts:
+        old = _unfolded_slug(want)
+        if old and old != w:
+            starts = [n for n in names if n.startswith(old)]
     if len(starts) == 1:
         return starts[0]
     known = ", ".join(names) or "none yet; run: beam setup"

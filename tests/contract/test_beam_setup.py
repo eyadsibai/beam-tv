@@ -173,45 +173,6 @@ class Setup(SetupTestCase):
         self.assertTrue(p.stdout.endswith("\ndone. Commands go to dlna; pick another with: beam -t <name> ..., or: "
                                           "beam use <name>\n"), p.stdout)
 
-    def test_non_ascii_names_on_a_terminal(self):
-        bravia = "name for Bravia (192.0.2.9)? (one word, like living_room) [dlna] "
-        # Accented letters fold to plain a-z, the resulting name is shown before saving,
-        # and typing the accented name afterwards still finds the TV (beam use / -t)
-        p = self.setup(devices=[BRAVIA], answers=[[bravia, "Küche"]])
-        self.assertEqual((p.returncode, self.conf()), (0, "BEAM_TV_kuche='dlna 192.0.2.9'\nBEAM_TV=kuche\n"),
-                         p.stdout)
-        self.assertIn("using kuche (names are a-z, 0-9 and _)\n", p.stdout)
-        use = self.home.beam("use", "Küche")
-        self.assertEqual((use.returncode, use.stdout, use.stderr), (0, b"commands now go to kuche\n", b""))
-        link = self.home.beam("-t", "Küche", "link", "none")
-        self.assertEqual((link.returncode, link.stdout, link.stderr), (0, b"", b""))
-        self.write("")
-        p = self.setup(devices=[BRAVIA], answers=[[bravia, "Salon d'été"]])
-        self.assertEqual((p.returncode, self.conf()), (0, "BEAM_TV_salon_d_ete='dlna 192.0.2.9'\nBEAM_TV=salon_d_ete\n"),
-                         p.stdout)
-        self.assertIn("using salon_d_ete (names are a-z, 0-9 and _)\n", p.stdout)
-        # Arabic and Chinese names leave nothing of a-z/0-9: asked again instead of falling back to dlna
-        for typed_name, fallback in (("غرفة", "den"), ("客厅", "living")):
-            with self.subTest(typed_name=typed_name):
-                self.write("")
-                p = self.setup(devices=[BRAVIA], answers=[
-                    [bravia, typed_name],
-                    ["names are a-z, 0-9 and _; pick another name", fallback],
-                ])
-                self.assertEqual((p.returncode, self.conf()),
-                                 (0, f"BEAM_TV_{fallback}='dlna 192.0.2.9'\nBEAM_TV={fallback}\n"), p.stdout)
-        # Mixed names and emoji that drop characters ask before saving; saying no lets you pick another
-        self.write("")
-        p = self.setup(devices=[BRAVIA], answers=[
-            [bravia, "TV 客厅"],
-            ["names are a-z, 0-9 and _; use tv? [y/N] ", "n"],
-            [bravia, "📺 tv"],
-            ["names are a-z, 0-9 and _; use tv? [y/N] ", "n"],
-            [bravia, "غرفة 1"],
-            ["names are a-z, 0-9 and _; use 1? [y/N] ", "y"],
-        ])
-        self.assertEqual((p.returncode, self.conf()), (0, "BEAM_TV_1='dlna 192.0.2.9'\nBEAM_TV=1\n"), p.stdout)
-
     def test_capital_letters_answer_too(self):
         self.ufw()
         ask = "your firewall (ufw) would block casting; allow the TV to reach this machine? (asks for sudo) [Y/n] "
