@@ -117,3 +117,32 @@ func TestASecondSignalWaitsForPeeksCleanUp(t *testing.T) {
 		})
 	}
 }
+
+// beam library puts the terminal back before it ends: its question for a password or an API
+// key turns off what's typed being shown.
+func TestASecondSignalWaitsForLibrarysTerminal(t *testing.T) {
+	if os.Getenv("BEAM_TEST_SIGNAL_CHILD") == "1" {
+		b := &beam{stdout: os.Stdout, stderr: os.Stderr}
+		err := b.untilStopped(context.Background(), func(ctx context.Context) error {
+			fmt.Println("asking, unseen")
+			<-ctx.Done()
+			time.Sleep(100 * time.Millisecond)
+			fmt.Println("putting the terminal back")
+			time.Sleep(300 * time.Millisecond)
+			fmt.Println("put back")
+			return errCancelled
+		})
+		fmt.Printf("stopped %v, to end by %v\n", err != nil, b.endBy)
+		os.Exit(0)
+	}
+	next, send, exited := signalChild(t)
+	next("asking, unseen")
+	send(syscall.SIGINT)
+	next("putting the terminal back")
+	send(syscall.SIGINT)
+	next("put back")
+	next(fmt.Sprintf("stopped true, to end by %v", syscall.SIGINT))
+	if err := <-exited(); err != nil {
+		t.Errorf("exit: %v", err)
+	}
+}
