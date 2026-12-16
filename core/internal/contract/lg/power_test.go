@@ -161,19 +161,23 @@ func TestPower_OnDoesntWaitLongForATVThatWontConnect(t *testing.T) {
 	h.sim.Set(to{"power": "Screen Off", "stall_handshakes": 4})
 	p := h.with(noWOL).start("tv", "on")
 	var stalled, said time.Time
+	// Each looks whether beam has ended before it looks for what it waits for: a beam that has
+	// ended has done (and written) all it does, so what came just before its end is seen.
 	h.Until("the TV to take the connection", func() bool {
+		ended := p.Ended()
 		if h.state().Stalled > 0 {
 			stalled = time.Now()
 			return true
 		}
-		return p.Ended()
+		return ended
 	})
 	h.Until("beam to say it sent the wake packet", func() bool {
+		ended := p.Ended()
 		if strings.Contains(p.Out(), woken) {
 			said = time.Now()
 			return true
 		}
-		return p.Ended()
+		return ended
 	})
 	p.Wait().Want(0, woken, "")
 	ended := time.Since(said)
