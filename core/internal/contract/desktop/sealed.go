@@ -1,22 +1,32 @@
 package desktop
 
 import (
+	"flag"
+	"fmt"
 	"net"
 	"os"
 	"path/filepath"
 	"runtime"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/eyadsibai/beam-tv/core/internal/contract"
 )
 
 // What every suite on the pretend desktop runs first: its TestSealed_ tests, one at a time,
 // before its other tests, which are parallel and wait for them. If one fails, no other test
 // of the suite runs a screen command, as nothing else matters then. The first is the decoy
-// session (NeverReached).
+// session (NeverReached). A run that may have left some out (go test -run or -skip) runs
+// them all again first, as a run of their own.
 
 // Gate shuts once one of a suite's TestSealed_ tests fails.
-type Gate struct{ shut atomic.Bool }
+type Gate struct {
+	shut     atomic.Bool
+	alone    sync.Once
+	unproved string // what the TestSealed_ tests said, run alone, when they failed
+}
 
 // Prove is a TestSealed_ test's start: Linux only, and the gate shuts if it fails.
 func (g *Gate) Prove(t *testing.T) {
@@ -31,12 +41,33 @@ func (g *Gate) Prove(t *testing.T) {
 	})
 }
 
-// Pass fails the test, before it runs anything, if the gate is shut.
+// Pass fails the test, before it runs anything, if the gate is shut. In a run that may have
+// left out some of the TestSealed_ tests, the first test to pass runs them all first, alone,
+// and the others wait for them.
 func (g *Gate) Pass(t testing.TB) {
 	t.Helper()
+	g.alone.Do(func() {
+		if runtime.GOOS != "linux" || !focused() {
+			return
+		}
+		if said, err := contract.Alone("^TestSealed_"); err != nil {
+			g.unproved = fmt.Sprintf(", run alone (%v):\n%s", err, said)
+			g.shut.Store(true)
+		}
+	})
 	if g.shut.Load() {
-		t.Fatal("the TestSealed_ tests failed, so no screen command is run")
+		t.Fatal("the TestSealed_ tests failed, so no screen command is run" + g.unproved)
 	}
+}
+
+// focused is whether go test was told to run only some of the tests.
+func focused() bool {
+	for _, name := range []string{"test.run", "test.skip"} {
+		if f := flag.Lookup(name); f != nil && f.Value.String() != "" {
+			return true
+		}
+	}
+	return false
 }
 
 // NeverReached is a pretend session around this process: sockets that count who connects, and

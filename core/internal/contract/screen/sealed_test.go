@@ -5,9 +5,11 @@ package screen
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
+	"github.com/eyadsibai/beam-tv/core/internal/contract"
 	"github.com/eyadsibai/beam-tv/core/internal/contract/desktop"
 )
 
@@ -143,6 +145,37 @@ func TestSealed_ARealProgramOnItsPathIsRefused(t *testing.T) {
 			h.Install(name)
 		}
 	}
+}
+
+// unsealed has TestSealed_NotPlantedBroken fail: in the run TestGate_AFocusedRunIsSealedFirst
+// starts, and so in the one that starts, alone.
+const unsealed = "BEAM_CONTRACT_PLANT_UNSEALED"
+
+func TestSealed_NotPlantedBroken(t *testing.T) {
+	gate.Prove(t)
+	if os.Getenv(unsealed) != "" {
+		t.Fatal("planted: a seal that doesn't hold")
+	}
+}
+
+// A run that leaves out the TestSealed_ tests (go test -run, focused on one test) still runs
+// no screen command before they have passed: here one of them fails.
+func TestGate_AFocusedRunIsSealedFirst(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("the wireless screen is Linux only")
+	}
+	said, err := contract.Alone("^TestGate_Focused$", unsealed+"=1")
+	if err == nil || !strings.Contains(said, "the TestSealed_ tests failed") || !strings.Contains(said, "planted") {
+		t.Errorf("a focused run, with a seal that doesn't hold: %v\n%s", err, said)
+	}
+}
+
+// TestGate_Focused is the focused run of TestGate_AFocusedRunIsSealedFirst.
+func TestGate_Focused(t *testing.T) {
+	if os.Getenv(unsealed) == "" {
+		t.Skip("TestGate_AFocusedRunIsSealedFirst runs it")
+	}
+	newHome(t).Screen("status").Want(0, "screen:  off\n", "")
 }
 
 // Sunshine's stand-in won't write a log outside the home.
