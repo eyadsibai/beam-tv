@@ -187,6 +187,7 @@ The rest of what a test needs:
 | another environment, or something to read on stdin | `h.With("NAME=value").Beam(...)`, `h.Input("text\n").Beam(...)` |
 | text that isn't the same everywhere | `WantMatch(code, outPattern, errPattern)`; a pattern is for the whole text |
 | long output | `Golden(t, "help.txt")`, from the suite's `testdata` |
+| a second simulator in one test, at an address of its own or on a TV's own ports | skip first with `if contract.OneLoopback() { t.Skip(contract.TwoSimulators) }`: macOS has only 127.0.0.1, and the second would wait for the first's turn forever (the harness fails it at once). `BEAM_TEST_ONE_LOOPBACK=1 go test ...` checks this on Linux |
 | `beam pipe`, or a command to interrupt | `p := h.Start("pipe")`, then `p.Write`, `p.Out`, `p.Signal`, `p.CtrlC`, `p.Wait` |
 | output nobody reads, as after `\| head -1` | `h.Unread("status")`, a `Process` as `Start`'s |
 | `beam remote` | `tm := h.Terminal("remote")`, then `tm.WaitFor`, `tm.WaitRaw`, `tm.Type`, `tm.WantEnd` (the exit code, and the terminal's settings put back) |

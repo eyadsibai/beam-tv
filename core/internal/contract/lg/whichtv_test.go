@@ -7,7 +7,6 @@ package lg
 
 import (
 	"encoding/json"
-	"runtime"
 	"slices"
 	"testing"
 
@@ -23,8 +22,8 @@ type twoTVs struct {
 
 func newTwoTVs(t *testing.T) *twoTVs {
 	t.Helper()
-	if runtime.GOOS != "linux" { // not a test's want: the system's (as Python's skipUnless was)
-		t.Skip("two simulators need two loopback addresses, and only Linux has more than 127.0.0.1")
+	if contract.OneLoopback() { // not a test's want: the system's (as Python's skipUnless was)
+		t.Skip(contract.TwoSimulators)
 	}
 	h := &twoTVs{home: newTV(t)}
 	h.sim2 = h.newSim()

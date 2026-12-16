@@ -428,6 +428,23 @@ func TestSafeSetting(t *testing.T) {
 	}
 }
 
+func TestSafeSettings(t *testing.T) {
+	for line, ok := range map[string]bool{
+		`true&&BEAM_TV_HOST=mytv`:                false,
+		`true&BEAM_TV_HOST=mytv`:                 false,
+		`false||BEAM_TV_HOST=mytv`:               false,
+		`true; BEAM_TV_den=dlna\ mytv`:           false,
+		`true; BEAM_TV_den="dlna 127.0.0.1"mytv`: false,
+		`true&&BEAM_TV_HOST=127.0.0.1`:           true,
+		`true; BEAM_TV_den=dlna\ 127.0.0.1`:      true,
+		`true; BEAM_TV_den='dlna 127.0.'0.1`:     true,
+	} {
+		if err := safeSettings(line); (err == nil) != ok {
+			t.Errorf("%q: %v", line, err)
+		}
+	}
+}
+
 // An address is one however its characters are written.
 func TestSafeInput(t *testing.T) {
 	for text, ok := range map[string]bool{
@@ -718,6 +735,111 @@ func TestLoopback(t *testing.T) {
 	}
 }
 
+// With only 127.0.0.1 (macOS), a test that has it and asks again, itself or in a subtest,
+// would wait for its own turn forever, and every test that asks after it with it. It fails
+// at once and says why. Another test still waits for the turn, and has it after.
+func TestLoopback_AskedAgainInTheSameTest(t *testing.T) {
+	t.Parallel()
+	lock := filepath.Join(t.TempDir(), "lock") // not the run's: another run may have it
+	ports := []int{freePort(t)}                // a TV's own, as it were: one with none needs no turn
+	held := &recorder{TB: t}
+	if host := loopback(held, true, lock, ports); host != "127.0.0.1" {
+		t.Fatal(host)
+	}
+	ended := false
+	defer func() {
+		if !ended {
+			held.end()
+		}
+	}()
+	refused := t.Name() + " already has 127.0.0.1, and would wait for its own turn forever: " + TwoSimulators
+	for _, c := range []struct {
+		name string
+		as   testing.TB
+	}{{"itself", held}, {"a subtest", named{t, t.Name() + "/pair"}}} {
+		r := &recorder{TB: c.as}
+		if done := asks(r, lock, ports, 10*time.Second); !done {
+			t.Fatalf("%s: it waited for its own turn", c.name)
+		}
+		if said := r.end(); said != refused {
+			t.Errorf("%s: it said %q", c.name, said)
+		}
+	}
+	other := &recorder{TB: named{t, t.Name() + "Too"}}
+	defer other.end()
+	if asks(other, lock, ports, time.Second) {
+		t.Fatalf("another test didn't wait for its turn; it said %q", other.said)
+	}
+	held.end()
+	ended = true
+	if !asks(other, lock, ports, 10*time.Second) {
+		t.Fatal("another test didn't have the turn after")
+	}
+	if len(other.said) > 0 {
+		t.Errorf("another test had the turn, and it said %q", other.said)
+	}
+}
+
+// A simulator on random ports can't clash with another on 127.0.0.1, so with only that address
+// it takes no turn: not while another test has it, nor in the test that has it.
+func TestLoopback_NoPortsNoTurn(t *testing.T) {
+	t.Parallel()
+	lock := filepath.Join(t.TempDir(), "lock")
+	held := &recorder{TB: t}
+	loopback(held, true, lock, []int{freePort(t)})
+	defer held.end()
+	for _, as := range []testing.TB{named{t, t.Name() + "Too"}, held} {
+		r := &recorder{TB: as}
+		if !asks(r, lock, nil, 10*time.Second) {
+			t.Fatalf("%s waited for a turn", as.Name())
+		}
+		if said := r.end(); said != "" {
+			t.Errorf("%s: it said %q", as.Name(), said)
+		}
+	}
+}
+
+// freePort is a port free on 127.0.0.1 just now.
+func freePort(t *testing.T) int {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	return l.Addr().(*net.TCPAddr).Port
+}
+
+// named is t, by another name.
+type named struct {
+	testing.TB
+	name string
+}
+
+func (n named) Name() string { return n.name }
+
+var asking sync.Map // the recorders whose loopback hasn't returned, and the channel it closes
+
+// asks is whether r's request for 127.0.0.1 with ports (taking turns on lock), made now or
+// before, has ended within wait.
+func asks(r *recorder, lock string, ports []int, wait time.Duration) bool {
+	done := make(chan struct{})
+	if was, ok := asking.LoadOrStore(r, done); ok {
+		done = was.(chan struct{})
+	} else {
+		go func() {
+			defer close(done)
+			loopback(r, true, lock, ports)
+		}()
+	}
+	select {
+	case <-done:
+		return true
+	case <-time.After(wait):
+		return false
+	}
+}
+
 // A process that another test starts just then must not be left holding a port that Loopback
 // looked at: the simulator would find it taken.
 func TestLoopback_WhileOthersStartPrograms(t *testing.T) {
@@ -740,7 +862,7 @@ func TestLoopback_WhileOthersStartPrograms(t *testing.T) {
 	}
 	defer starting.Wait()
 	defer close(done)
-	if runtime.GOOS != "linux" {
+	if OneLoopback() {
 		Loopback(t, 3000) // one turn's worth: the next is this test's end
 		return
 	}
