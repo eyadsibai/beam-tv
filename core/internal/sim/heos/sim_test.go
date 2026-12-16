@@ -186,6 +186,24 @@ func TestClose(t *testing.T) {
 	}
 }
 
+// A second Close, while the first is still at it, returns only once the ports are free too.
+func TestCloseTwiceAtOnce(t *testing.T) {
+	simtest.Turn(t)
+	s, err := Start(Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := make(chan struct{})
+	s.closing = func() { close(first); time.Sleep(300 * time.Millisecond) } // the first, held after its lock
+	go s.Close()
+	<-first
+	s.Close()
+	if c, err := net.DialTimeout("tcp", net.JoinHostPort(s.host, fmt.Sprint(s.ControlPort())), time.Second); err == nil {
+		c.Close()
+		t.Error("the second Close returned with the control port still taken")
+	}
+}
+
 // A method http.server had no handler for gets its 501 on /_sim/'s port, and the connection
 // ends; HEAD's has no body.
 func TestUnsupportedMethod(t *testing.T) {

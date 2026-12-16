@@ -89,14 +89,16 @@ func TestStdinLine(t *testing.T) {
 }
 
 func TestParseFloat(t *testing.T) {
-	for in, want := range map[string]float64{"0.3": 0.3, " 2 ": 2, "1_0.5": 10.5, "-0": 0, ".5": 0.5, "5.": 5, "1e3": 1000,
+	for in, want := range map[string]float64{"0.3": 0.3, " 2 ": 2, "\t1.5\n": 1.5, "\v1.5\f": 1.5,
+		"\u00851.5\u00a0": 1.5, "\u20001.5\u3000": 1.5, "1_0.5": 10.5, "-0": 0, ".5": 0.5, "5.": 5, "1e3": 1000,
 		"٠.٣": 0.3, "１.５": 1.5, "١_٢": 12, "1_٢": 12, "٣e٢": 300, "𝟏.5": 1.5, "+٠.٣": 0.3,
 		"+inf": math.Inf(1), "-Infinity": math.Inf(-1), "nan": math.Inf(-1), "+nan": math.Inf(-1), "-NaN": math.Inf(-1)} {
 		if got, ok := ParseFloat(in); !ok || got != want {
 			t.Errorf("ParseFloat(%q) = %v %v, want %v", in, got, ok, want)
 		}
 	}
-	for _, in := range []string{"", "x", "0x10", "_1", "1_", "soon", "1__0", "nan(1)", "++nan", "+-nan", "infinit", "1,5"} {
+	for _, in := range []string{"", "x", "0x10", "_1", "1_", "soon", "1__0", "nan(1)", "++nan", "+-nan", "infinit", "1,5",
+		"\x1c1", "1\x1c", "\x1d1.5", "1.5\x1d", "\x1e1", "\x1f1", "1\x1f", "\x1cinf", "\x1cnan"} {
 		if _, ok := ParseFloat(in); ok {
 			t.Errorf("ParseFloat(%q) is a number", in)
 		}

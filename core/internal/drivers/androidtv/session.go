@@ -297,6 +297,7 @@ func isInfo(name string) bool {
 // left with it held: the signal is held back until then, and then ends beam as it would have.
 // The hold isn't cut short, which the TV would take for a press of the key.
 func (s *session) longPress(code remotev2.KeyCode) error {
+	defer device.HoldSignals()() // (let go of after the signal held back is sent again)
 	caught := make(chan os.Signal, len(holdSignals))
 	signal.Notify(caught, holdSignals...)
 	defer func() {

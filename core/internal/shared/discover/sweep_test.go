@@ -145,6 +145,7 @@ func TestAt(t *testing.T) {
 		{"192.168.9.9", "192.168.9.9", nil, false}, // on an interface that isn't searched
 		{"192.168.8.2", "192.168.8.2", nil, false},
 		{"8.8.8.8", "10.0.0.2", nil, false},
+		{"203.0.113.9", "10.0.0.2", nil, false}, // TEST-NET-3: public, as no LAN has it
 		{"127.0.0.1", "127.0.0.1", nil, false},
 		{"fd00::9", "10.0.0.2", nil, false},
 	} {

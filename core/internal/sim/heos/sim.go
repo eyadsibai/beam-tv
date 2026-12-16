@@ -101,6 +101,8 @@ type Sim struct {
 
 	mu         sync.Mutex
 	closed     bool
+	closing    func()        // a test's: run by the first Close, after its lock
+	done       chan struct{} // closed once the first Close has freed the ports
 	conns      map[net.Conn]bool
 	players    []*py.Object // each as given, its pid a py.Number or a string
 	volume     *py.Object   // pid: py.Number, in the players' order
@@ -153,7 +155,7 @@ func start(opts Options) (*Sim, error) {
 		cli.Close()
 		return nil, err
 	}
-	s := &Sim{host: opts.Host, cli: cli, controlPort: control.Addr().(*net.TCPAddr).Port, conns: map[net.Conn]bool{}}
+	s := &Sim{host: opts.Host, cli: cli, controlPort: control.Addr().(*net.TCPAddr).Port, conns: map[net.Conn]bool{}, done: make(chan struct{})}
 	s.reset()
 	s.control.ServeHandler(control, nil, s)
 	s.wg.Add(1)
@@ -175,6 +177,7 @@ func (s *Sim) Close() error {
 	s.mu.Lock()
 	if s.closed {
 		s.mu.Unlock()
+		<-s.done // another Close is at it: returns once it has freed them
 		return nil
 	}
 	s.closed = true
@@ -183,8 +186,12 @@ func (s *Sim) Close() error {
 		c.Close()
 	}
 	s.mu.Unlock()
+	if s.closing != nil {
+		s.closing()
+	}
 	s.control.Close()
 	s.wg.Wait()
+	close(s.done)
 	return nil
 }
 
