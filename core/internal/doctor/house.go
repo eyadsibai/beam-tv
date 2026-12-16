@@ -88,20 +88,6 @@ func speakerPort(sp *config.Dict) int {
 	return p
 }
 
-// readable is config.Readable, and also says when a file opens but can't be read (a folder),
-// which config.Settings takes for an empty one.
-func readable() error {
-	if err := config.Readable(); err != nil {
-		return err
-	}
-	for _, p := range []string{config.LearnedFile(), config.ConfigFile()} {
-		if _, err := os.ReadFile(p); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return config.Unreadable{Path: p, Err: err}
-		}
-	}
-	return nil
-}
-
 func count(n int, what string) string {
 	if n != 1 {
 		what += "s"
@@ -113,7 +99,7 @@ func count(n int, what string) string {
 func (d *Doctor) checkConfig(r *Report) house {
 	conf := config.ConfigFile()
 	var unreadable config.Unreadable
-	if err := readable(); errors.As(err, &unreadable) {
+	if err := config.Readable(); errors.As(err, &unreadable) {
 		detail, fix := unreadable.Path+" isn't readable", "chmod u+r "+unreadable.Path
 		if !errors.Is(unreadable.Err, fs.ErrPermission) { // a folder, say
 			detail, fix = unreadable.Error(), "make "+unreadable.Path+" a file you can read"

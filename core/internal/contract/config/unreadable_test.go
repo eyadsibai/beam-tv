@@ -45,6 +45,37 @@ func bashMarked(t *testing.T) *contract.Home {
 	return h
 }
 
+// A folder where a settings file should be is one Beam can't read: every command stops and
+// says so, and none goes to a TV the other file names (#387). (The Go beam's words; the bash
+// beam's are its own, and it goes on, so it isn't held to them.)
+func TestASettingsFileThatIsAFolder(t *testing.T) {
+	for _, c := range []struct{ folder, other, text string }{
+		{configFile, learnedFile, "BEAM_TV_z=\"lg 127.0.0.20\"\nBEAM_TV=z\n"},
+		{learnedFile, configFile, "BEAM_TV_z=\"lg 127.0.0.20\"\nBEAM_TV=z\n"},
+	} {
+		t.Run(c.folder, func(t *testing.T) {
+			h := bashMarked(t)
+			for _, dir := range []string{"config/beam", "state/beam"} {
+				must(t, os.MkdirAll(h.Path(dir), 0o700))
+			}
+			h.File(c.other, c.text, 0o600)
+			must(t, os.MkdirAll(h.Path(c.folder), 0o700))
+			withScene(t, h)
+			if !contract.InGo() {
+				t.Skip("the bash beam sources what's in the folder's place, says so, and goes on")
+			}
+			said := "beam: can't read " + h.Path(c.folder) + ": is a directory\n"
+			for _, args := range [][]string{{"vol", "5"}, {"help"}, {"night"}, {"tvs"}, {"z", "mcp"}} {
+				h.Beam(args...).Want(1, "", said)
+			}
+			// Tab's lists are empty, with nothing said (the bash beam's listed the other file's)
+			for _, what := range []string{"tvs", "speakers"} {
+				h.Beam("--complete", what).Want(1, "", "")
+			}
+		})
+	}
+}
+
 // The commands each case is tried with: a TV's, one's own (help) and a scene's.
 var anyCommand = [][]string{{"-t", "a", "vol", "5"}, {"help"}, {"night"}}
 

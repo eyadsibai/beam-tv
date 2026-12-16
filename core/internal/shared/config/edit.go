@@ -41,17 +41,13 @@ func (e Unreadable) Error() string {
 	return fmt.Sprintf("can't read %s: %s", e.Path, why)
 }
 
-// Readable says whether the settings files can be read: nil, or an Unreadable.
+// Readable says whether the settings files can be read: nil, or an Unreadable. Each is read,
+// not only opened: a folder where one should be opens, but can't be read (#387).
 func Readable() error {
 	for _, p := range []string{LearnedFile(), ConfigFile()} {
-		f, err := os.Open(p)
-		if err != nil {
-			if errors.Is(err, fs.ErrNotExist) {
-				continue
-			}
+		if _, err := os.ReadFile(p); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return Unreadable{p, err}
 		}
-		f.Close()
 	}
 	return nil
 }

@@ -38,6 +38,11 @@ https://github.com/eyadsibai/beam-tv/blob/main/docs/using-beam.md#from-an-ai-age
 // command's words from here on.
 func (b *beam) mcpForm(words []string) bool {
 	if len(words) > 1 && words[1] == "mcp" && !isBashCommand(words[0]) && !isScene(words[0]) {
+		// The TV's name is in the settings: when they can't be read, it isn't this form, and
+		// settingsReady says why, as for any command
+		if b.readSettings() != nil {
+			return false
+		}
 		s, err := config.Settings()
 		if err != nil {
 			return false

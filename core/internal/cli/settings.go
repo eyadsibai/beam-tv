@@ -126,6 +126,9 @@ func (b *beam) settingsReady() error {
 // settings or logs a line.
 func (b *beam) complete(what string) int {
 	b.logAs = "-"
+	if b.readSettings() != nil { // nothing to offer, and nothing said: a list from half of them would mislead
+		return 1
+	}
 	s, err := config.Settings()
 	if err != nil {
 		return 1
