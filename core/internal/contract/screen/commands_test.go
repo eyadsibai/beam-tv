@@ -372,14 +372,14 @@ func TestOnAndOff_WhatToMirror(t *testing.T) {
 
 func TestOnAndOff_OptionsAndSettings(t *testing.T) {
 	h := newHome(t)
-	// (scale 3, where test_screen.py had 1.5: the seal takes an argument 1.5 for 1.0.0.5. A
-	// scale that isn't whole is internal/screen's TestAFractionalScale)
-	line := "TV is an extra screen: TV (1920x1080, scale 3) beside your display, audio: tv\n"
-	rule := "hyprctl keyword monitor TV,1920x1080@120,0x0,3"
-	mine := []string{"TV_SCREEN_MODE=1920x1080@120", "TV_SCREEN_POS=0x0", "TV_SCREEN_SCALE=3"}
+	// A scale that isn't whole: 0.75, where test_screen.py had 1.5, which the seal takes for an
+	// address, 1.0.0.5 (0.75 would be 0.0.0.75, which leads nowhere)
+	line := "TV is an extra screen: TV (1920x1080, scale 0.75) beside your display, audio: tv\n"
+	rule := "hyprctl keyword monitor TV,1920x1080@120,0x0,0.75"
+	mine := []string{"TV_SCREEN_MODE=1920x1080@120", "TV_SCREEN_POS=0x0", "TV_SCREEN_SCALE=0.75"}
 	other := []string{"TV_SCREEN_MODE=1280x720@60", "TV_SCREEN_POS=auto-left", "TV_SCREEN_SCALE=1"}
 	nines := []string{"TV_SCREEN_MODE=9", "TV_SCREEN_POS=9", "TV_SCREEN_SCALE=9"}
-	flags := []string{"--mode", "1920x1080@120", "--pos", "0x0", "--scale", "3"}
+	flags := []string{"--mode", "1920x1080@120", "--pos", "0x0", "--scale", "0.75"}
 	for _, c := range []struct { // an option, else the environment, else the config
 		config, env, args []string
 	}{{mine, nil, nil}, {other, mine, nil}, {other, nil, flags}, {other, nines, flags}} {
