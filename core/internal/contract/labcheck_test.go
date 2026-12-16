@@ -75,8 +75,11 @@ func TestTheLabsCheck(t *testing.T) {
 			t.Errorf("%s: %v, want %q", c.fault, err, c.says)
 		}
 	}
-	for _, socket := range []string{"/run/avahi-daemon/socket", "/run/dbus/system_bus_socket", "/run/systemd/resolve/io.systemd.Resolve",
-		"/run/nscd/socket", "/var/run/mdnsd", "/run/samba/winbindd/pipe"} {
+	// Each daemon's socket, in both its /run and /var/run forms: one the checker stopped asking
+	// about fails here, though it's still listed
+	for _, socket := range []string{"/run/avahi-daemon/socket", "/var/run/avahi-daemon/socket", "/run/dbus/system_bus_socket",
+		"/var/run/dbus/system_bus_socket", "/run/systemd/resolve/io.systemd.Resolve", "/run/nscd/socket", "/run/mdnsd",
+		"/var/run/mdnsd", "/run/samba/winbindd/pipe", "/var/run/samba/winbindd/pipe"} {
 		err := whyNotSealed(links, routes, func(path string) bool { return path == socket })
 		if err == nil || !strings.Contains(err.Error(), socket+" answers") {
 			t.Errorf("%s answering: %v", socket, err)
