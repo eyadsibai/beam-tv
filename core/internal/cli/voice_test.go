@@ -449,7 +449,7 @@ func TestParseToolChromecast(t *testing.T) {
 			t.Errorf("parseTool(chromecast, %q) = %v %q, want %v %q", c.words, o, rest, c.op, c.rest)
 		}
 	}
-	for o, want := range map[op]bool{opStatus: true, opVol: true, opKey: true, opYoutube: true, opDevmode: false,
+	for o, want := range map[op]bool{opStatus: true, opVol: true, opKey: true, opYoutube: true, opDevmode: true,
 		opYoutubeSearch: false} {
 		if inGo("chromecast", o) != want {
 			t.Errorf("inGo(chromecast, %v) = %v", o, !want)

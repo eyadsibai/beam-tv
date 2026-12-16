@@ -402,7 +402,7 @@ func TestSafeHost(t *testing.T) {
 		"tv": false, "localhost": false, "tv.local": false, "192.0.2.7": false, "192.0.2.7:80": false, "10.1": false, "3232235777": false,
 		"0xc0a80101": false, "0177.1": true, "fe80::1": false, "[fe80::1%eth0]:80": false, "0.0.0.0": false, "$HOST": false, "cec0": false,
 	} {
-		if err := safeHost(host); (err == nil) != ok {
+		if err := ordinary.safeHost(host); (err == nil) != ok {
 			t.Errorf("%q: %v", host, err)
 		}
 	}
@@ -422,7 +422,7 @@ func TestSafeSetting(t *testing.T) {
 		"BEAM_TV_den=lg 127.0.0.2xmac=$M": false,
 	} {
 		name, value, _ := strings.Cut(setting, "=")
-		if err := safeSetting(name, value); (err == nil) != ok {
+		if err := ordinary.safeSetting(name, value); (err == nil) != ok {
 			t.Errorf("%s: %v", setting, err)
 		}
 	}
@@ -444,7 +444,7 @@ func TestSafeSettings(t *testing.T) {
 		"x BEAM_TV_HOST=192.0.2.7<f\n": false, "x BEAM_TV_HOST=tv|f\n": false, "x BEAM_TV_HOST=tv;f\n": false,
 		"x BEAM_TV_HOST='<tv'\n": false,
 	} {
-		if err := safeSettings(line); (err == nil) != ok {
+		if err := ordinary.safeSettings(line); (err == nil) != ok {
 			t.Errorf("%q: %v", line, err)
 		}
 	}
@@ -521,7 +521,7 @@ func sourced(t *testing.T, name, text string) error {
 	if err := os.WriteFile(filepath.Join(dir, name), []byte(text+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	return sealedFiles(home)
+	return ordinary.sealedFiles(home)
 }
 
 // An address is one however its characters are written.
@@ -531,7 +531,7 @@ func TestSafeInput(t *testing.T) {
 		"10.1": false, "10.1.": false, "10.1\v": false, "a\v10.1": false, "a\u00a010.1": false, "\uff11\uff10.1": false, "10\u30021": false, "10\u200b.1": false, "\u0661\u0660.1": false,
 		"lg:tv": false, "lg\uff1atv": false, "lg:auto": false, "cec:auto": true, "hdmi:/dev/cec1": true, "cec:tv": false,
 	} {
-		if err := safeInput(text); (err == nil) != ok {
+		if err := ordinary.safeInput(text); (err == nil) != ok {
 			t.Errorf("%q: %v", text, err)
 		}
 	}
@@ -570,10 +570,10 @@ func TestOnlyLoopback(t *testing.T) {
 		"lg 127.250.250.250 mac=02:00:00:00:00:01 api_port=6466": true, "http://127.0.0.1:9": true, "::1": true, "[::1]:80": true,
 		"7.1.1": true, "/dev/cec0": true, "12:30:45": true, "~/.local/bin": true,
 		"lg 10.0.0.1": false, "heos:192.0.2.1:1255": false, "http://u@192.0.2.1/x": false, "a=0.0.0.0": false,
-		"::ffff:192.0.2.1": false, "fe80::1%eth0": false, "tv.local": false, "http://TV.LOCAL.:80/": false, "lg:tv.local": false,
+		"::ffff:192.0.2.1": false, "fe80::1%eth0": false, "1::2": false, "fe80:1::2": false, "lg:2001:db8:1::2": false, "::1:2001:db8::1": false, "tv.local": false, "http://TV.LOCAL.:80/": false, "lg:tv.local": false,
 		"lg:fe80::1": false, "tv.lan:3000": false, "tv.home.arpa": false, "config.local/x": false, "02:00:00:00:00:01": true,
 	} {
-		if err := onlyLoopback(text); (err == nil) != ok {
+		if err := ordinary.onlyLoopback(text); (err == nil) != ok {
 			t.Errorf("%q: %v", text, err)
 		}
 	}

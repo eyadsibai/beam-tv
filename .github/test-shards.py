@@ -42,7 +42,6 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # a time (the table at the end of a --parallel job's log)
 UNIT_LINUX = {
     "contract.test_beam_chromecast": 47,
-    "contract.test_beam_discover": 234,
     "contract.test_beam_doctor": 6,
     "contract.test_beam_lg_apps": 1,
     "contract.test_beam_lg_pipe": 1,
@@ -139,7 +138,6 @@ UNIT_MACOS = {
 # at the end of a run's log
 CONTRACT_GO_LINUX = {
     "test_beam_chromecast": 27,
-    "test_beam_discover": 198,
     "test_beam_doctor": 5,
     "test_beam_lg_apps": 40,
     "test_beam_lg_pipe": 19,

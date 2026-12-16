@@ -358,11 +358,11 @@ func TestSpeakerPyErrorsLogBeamsWordsOnly(t *testing.T) {
 	}
 }
 
-// What isn't Go's goes back to the bash beam: a kind of TV it stops at, and a Sonos port that
-// isn't one.
+// A kind of TV there isn't is said before the speaker's commands too, as the bash beam says
+// it; what isn't Go's goes back to the bash beam: a Sonos port that isn't one.
 func TestSpeakerCommandsHandedBack(t *testing.T) {
 	sandbox(t, "BEAM_TV=living\nBEAM_TV_living=\"lg 127.0.0.9 sonos=arc\"\n"+
-		"BEAM_TV_odd=\"roku 127.0.0.7 sonos=arc\"\n"+speakers)
+		"BEAM_TV_odd=\"toaster 127.0.0.7 sonos=arc\"\n"+speakers)
 	newSonosFake(t)
 	for _, args := range [][]string{
 		{"odd", "vol"},
@@ -370,7 +370,8 @@ func TestSpeakerCommandsHandedBack(t *testing.T) {
 		{"-t", "odd", "sonos", "volume"},
 	} {
 		code, _, errs, _, handed := runBeam(t, args...)
-		if !handed || code != 127 {
+		if handed || code != 1 || errs != "beam: TV 'odd' has an unknown kind 'toaster' "+
+			"(lg, samsung, androidtv, chromecast, dlna or cec)\n" {
 			t.Errorf("%q: exit %d %q, handed back %v", args, code, errs, handed)
 		}
 	}

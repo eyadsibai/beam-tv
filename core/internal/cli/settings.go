@@ -258,7 +258,7 @@ func (b *beam) failed(err error) int {
 		b.logErr = unremovable.ForLog()
 	}
 	if errors.As(err, &lookup) { // it names those there are
-		b.logErr, _, _ = strings.Cut(err.Error(), " (")
+		b.logErr = lookup.ForLog()
 	}
 	if errors.As(err, &lookup) || errors.As(err, &readOnly) || errors.As(err, &notText) ||
 		errors.As(err, &unsafe) {

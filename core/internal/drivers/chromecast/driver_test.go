@@ -169,6 +169,38 @@ func TestVolume(t *testing.T) {
 	}
 }
 
+// A step goes from the level the device has, rounded to the nearest: 45.6 is 46, so up is 51
+// and down is 41, not 50 and 40 as a level cut short would have it (#408).
+func TestVolumeStepsFromTheNearestLevel(t *testing.T) {
+	for _, c := range []struct {
+		step int
+		want int
+	}{{1, 51}, {-1, 41}} {
+		d, drv := fakeDevice(t)
+		s := connect(t, drv)
+		d.Mu.Lock()
+		d.Level = 0.456
+		d.Mu.Unlock()
+		d.SayStatus()
+		deadline := time.Now().Add(5 * time.Second)
+		for v, _ := s.Volume(context.Background()); v.Level != 46; v, _ = s.Volume(context.Background()) {
+			if time.Now().After(deadline) {
+				t.Fatalf("the device's 0.456 is %d, not 46", v.Level)
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		if err := s.SetVolume(context.Background(), device.VolumeChange{Step: c.step}); err != nil {
+			t.Fatal(err)
+		}
+		d.Mu.Lock()
+		got := d.Level
+		d.Mu.Unlock()
+		if int(got*100+0.5) != c.want {
+			t.Errorf("step %d from 45.6: the device has %v, want %d", c.step, got, c.want)
+		}
+	}
+}
+
 // connect2 connects to a device that's gone silent: it answers the connection's first
 // status, then nothing.
 func connect2(t *testing.T, drv *Driver, d *casttest.Device) *session {

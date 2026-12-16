@@ -76,7 +76,7 @@ func (h *Home) start(what string, argv []string, on files) *Process {
 }
 
 func (h *Home) startIfSealed(what string, argv []string, on files) (*Process, error) {
-	if err := sealed(h.Dir, argv[1:], h.input, h.env); err != nil {
+	if err := sealed(h.Dir, argv[1:], h.input, h.env, nil); err != nil {
 		return nil, fmt.Errorf("%s wasn't run, as it isn't sealed: %w", what, err)
 	}
 	p := &Process{t: h.t, what: what, ended: make(chan struct{})}
@@ -135,7 +135,7 @@ func (p *Process) Write(text string) {
 func (p *Process) mayRead(text string) {
 	p.t.Helper()
 	p.typed += text
-	if err := safeStdin(p.typed); err != nil {
+	if err := ordinary.safeStdin(p.typed); err != nil {
 		p.t.Fatalf("%s wasn't sent %q: %v", p.what, text, err)
 	}
 }
