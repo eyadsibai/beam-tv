@@ -63,6 +63,18 @@ func (d *Driver) PairAt(ctx context.Context, addr string, out io.Writer) (string
 		return "", device.Errorf(device.ErrCantDo, "SAMSUNGTV_HOST and an address to pair both name a TV; "+
 			"unset SAMSUNGTV_HOST, or run beam pair without an address")
 	}
+	return d.pairAt(ctx, addr, out)
+}
+
+// PairForSetup pairs the TV that setup found. A matching override still names that TV.
+func (d *Driver) PairForSetup(ctx context.Context, addr string, out io.Writer) (string, error) {
+	if host := override(); host != "" && host != addr {
+		return "", device.Errorf(device.ErrCantDo, "SAMSUNGTV_HOST points at a different TV; unset it, then run beam setup again")
+	}
+	return d.pairAt(ctx, addr, out)
+}
+
+func (d *Driver) pairAt(ctx context.Context, addr string, out io.Writer) (string, error) {
 	d.tighten()
 	in, ok := d.deviceInfo(ctx, addr, 3*time.Second)
 	if !ok || !in.described || !poweredOn(in.dev) {

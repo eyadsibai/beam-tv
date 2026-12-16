@@ -16,6 +16,7 @@ import (
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
 	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/installhint"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/runtime"
 )
 
@@ -82,8 +83,7 @@ func execError(err error) string {
 func cecClientPath() (string, error) {
 	path, err := exec.LookPath("cec-client")
 	if err != nil {
-		return "", device.Errorf(device.ErrCantDo, "cec-client isn't installed. It comes with libcec: sudo pacman -S "+
-			"libcec (Arch), sudo apt install cec-utils (Debian, Ubuntu), sudo dnf install libcec (Fedora)")
+		return "", device.Errorf(device.ErrCantDo, "cec-client isn't installed. It comes with libcec: "+installhint.CEC.Hint())
 	}
 	return path, nil
 }

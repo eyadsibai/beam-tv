@@ -20,6 +20,7 @@ import (
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/image"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/installhint"
 )
 
 // fakeDriver connects to its session, whatever the mode, noting the mode.
@@ -220,7 +221,7 @@ func TestPeekUsage(t *testing.T) {
 	if code, _, errOut := runOn(t, tv, func(c *command) int { return c.peek(bg, []string{"soon"}) }); code != 1 || errOut != "lgtv: usage: beam tv peek [seconds between frames]\n" {
 		t.Errorf("exit %d, %q", code, errOut)
 	}
-	if code, _, errOut := runOn(t, tv, func(c *command) int { return c.peek(bg, nil) }); code != 1 || errOut != "lgtv: peek needs mpv to show the TV's screen (sudo pacman -S mpv)\n" {
+	if code, _, errOut := runOn(t, tv, func(c *command) int { return c.peek(bg, nil) }); code != 1 || errOut != "lgtv: peek needs mpv to show the TV's screen ("+installhint.MPV.Hint()+")\n" {
 		t.Errorf("exit %d, %q", code, errOut)
 	}
 }

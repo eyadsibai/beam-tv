@@ -88,6 +88,57 @@ func TestPairing_AForgottenTokenAsksAgainAndIsSaved(t *testing.T) {
 	h.wantKeys("KEY_UP")
 }
 
+func TestSetupChecksSamsungPairing(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		changes  to
+		override string
+		code     int
+		prompts  int
+		token    string
+		err      string
+	}{
+		{"known token", to{}, "", 0, 0, "10203040", ""},
+		{"forgotten token prompts during the check", to{"forget": true, "next_token": "34567890"},
+			"", 0, 1, "34567890", "accept the prompt on the TV"},
+		{"replaced token", to{"forget": true, "reject_unknown_token": true, "next_token": "34567890"},
+			"", 0, 1, "34567890", "accept the prompt on the TV"},
+		{"replaced token with matching override", to{"forget": true, "reject_unknown_token": true, "next_token": "34567890"},
+			"same TV", 0, 1, "34567890", "accept the prompt on the TV"},
+		{"refused pairing", to{"forget": true, "reject_unknown_token": true, "pairing": "deny"},
+			"", 1, 1, "10203040", "pairing failed"},
+		{"refused pairing with matching override", to{"forget": true, "reject_unknown_token": true, "pairing": "deny"},
+			"same TV", 1, 1, "10203040", "pairing failed"},
+		{"different override", to{}, nowhere, 1, 0, "10203040", "SAMSUNGTV_HOST points at a different TV"},
+		{"unanswered prompt", to{"forget": true, "pairing": "timeout"},
+			"", 1, 1, "10203040", "timed out; run beam setup again and accept it on the TV"},
+		{"closed remote", to{"power": "standby"}, "", 1, 0, "10203040", "couldn't check pairing"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newTV(t)
+			h.sim.Set(tc.changes)
+			override := tc.override
+			if override == "same TV" {
+				override = h.host
+			}
+			// The Bash dispatcher also runs setup through the Go beam.
+			before := len(h.coreRuns())
+			h.Home.With("SAMSUNGTV_HOST="+override).Beam("setup", h.host).WantMatch(tc.code, "(?s).*", "(?s).*"+regexp.QuoteMeta(tc.err)+".*")
+			if ran := h.coreRuns()[before:]; !slices.Equal(ran, []string{"beam setup " + h.host}) {
+				t.Errorf("beam setup ran beam-core as %q, want one Go setup", ran)
+			}
+			h.wantPrompts(tc.prompts)
+			h.wantTokens(map[string]string{"living.samsung-token": tc.token})
+			if tc.code == 0 {
+				h.Beam("key", "up").Want(0, "", "")
+				h.wantPrompts(tc.prompts)
+			} else {
+				h.wantFile(config, "BEAM_TV=living\nBEAM_TV_living=\"samsung "+h.host+" mac="+mac+"\"\n")
+			}
+		})
+	}
+}
+
 func TestPairing_ARefusedPairingKeepsTheOldToken(t *testing.T) {
 	const why = "{'event': 'ms.channel.unauthorized', 'from': 'host'}"
 	h := newTV(t)
