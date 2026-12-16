@@ -378,6 +378,9 @@ func TestSafeHost(t *testing.T) {
 		"0xc0a80101": false, "0177.1": false, "fe80::1": false, "[fe80::1%eth0]:80": false, "0.0.0.0": false, "$HOST": false, "cec0": false,
 		// A name nothing looks up: an empty label. Not a hyphen first, which glibc would ask DNS for
 		"a..b": true, "..x": true, "-x": false, "a.b": false, "x-": false, "a-.b": false,
+		// ...and nothing else: no more than a name's letters, digits, dots and hyphens
+		"192.0.2.1/..": false, "x..@192.0.2.1": false, "192.0.2.1#..": false, "192.0.2.1:80..": false, "[::1]..": false,
+		"a..b c": false,
 	} {
 		if err := safeHost(host); (err == nil) != ok {
 			t.Errorf("%q: %v", host, err)
