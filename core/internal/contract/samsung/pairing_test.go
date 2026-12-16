@@ -185,6 +185,27 @@ func TestPairing_CtrlCStopsAScriptToo(t *testing.T) {
 	h.wantTokens(before) // and no file it paired into
 }
 
+// Ctrl-C while the TV shows its prompt, which pairing waits on for up to 45 seconds:
+// beam ends at once, by the signal, and keeps no token (#391).
+func TestPairing_CtrlCWhileThePromptIsUp(t *testing.T) {
+	h := newTV(t) // over the token it had, which it keeps
+	before := h.tokens()
+	h.sim.Set(to{"forget": true, "pairing_delay_ms": 60000})
+	p := h.Start("pair")
+	p.CloseInput()
+	h.Until("the prompt on the TV", func() bool { return p.Out() == prompt && h.state().Prompts == 1 })
+	began := time.Now()
+	p.CtrlC()
+	p.Wait().Want(-int(syscall.SIGINT), prompt, "")
+	if took := time.Since(began); took > 5*time.Second {
+		t.Errorf("it took %v to stop", took)
+	}
+	h.wantTokens(before)
+	if got := h.state().Paired; got != 0 {
+		t.Errorf("%d tokens were issued", got)
+	}
+}
+
 func TestPairing_SigtermAndSighupLeaveNoFile(t *testing.T) {
 	t.Parallel()
 	for _, s := range []syscall.Signal{syscall.SIGTERM, syscall.SIGHUP} {

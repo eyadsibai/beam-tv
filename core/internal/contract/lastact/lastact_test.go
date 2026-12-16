@@ -8,10 +8,14 @@
 package lastact
 
 import (
+	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 
@@ -97,19 +101,69 @@ func TestLastAct_ATVCommandThatFails(t *testing.T) {
 	h.wantLog(part() + " ERROR app: exit 1 in T: lgtv: no app matching '…'; see: beam tv apps")
 }
 
-// A SIGTERM for beam (the bar stops its pipe so) reaches the TV's command, and the line has 143
-func TestLastAct_ASIGTERMEndsItWithItsLine(t *testing.T) {
-	if contract.InGo() {
-		t.Skip("the Go beam ends by a SIGTERM before it writes the line, but for HDMI-CEC (stoppable, cli.go)")
+// A SIGTERM for beam (the bar and the Mac app stop their pipe so), or a SIGHUP (its terminal
+// closed), ends the TV's command and then beam by it, with its line: exit 143 or 129, and why,
+// as for a Ctrl-C. (The bash beam's TV commands are beam-core's, which says why to supervise.)
+func TestLastAct_ASIGTERMOrSIGHUPEndsItWithItsLine(t *testing.T) {
+	for _, sig := range []syscall.Signal{syscall.SIGTERM, syscall.SIGHUP} {
+		t.Run(sig.String(), func(t *testing.T) {
+			h := newTV(t)
+			p := h.Start("pipe")
+			h.Until("the pipe to say the TV is on", func() bool { return strings.Contains(p.Out(), `{"power": "Active"}`) })
+			p.Signal(sig)
+			if r := p.Wait(); r.Code != -int(sig) || r.Err != "" {
+				t.Errorf("beam pipe, stopped: exit %d, %q", r.Code, r.Err)
+			}
+			h.wantLog(fmt.Sprintf("%s ERROR pipe: exit %d in T: stopped by a signal", part(), 128+int(sig)))
+		})
 	}
-	h := newTV(t)
-	p := h.Start("pipe")
-	h.Until("the pipe to say the TV is on", func() bool { return strings.Contains(p.Out(), `{"power": "Active"}`) })
-	p.Signal(syscall.SIGTERM)
-	if r := p.Wait(); r.Code != -int(syscall.SIGTERM) || r.Err != "" {
-		t.Errorf("beam pipe, stopped: exit %d, %q", r.Code, r.Err)
+}
+
+// newSilentTV is a home whose TV, living, takes beam's connections and never answers: a command
+// for it waits until it's stopped. accepted counts the connections.
+func newSilentTV(t *testing.T) (*home, *atomic.Int32) {
+	t.Helper()
+	t.Parallel()
+	h := &home{Home: contract.New(t).With("TZ=UTC"), t: t}
+	host := contract.Loopback(t, lg.Ports...)
+	accepted := &atomic.Int32{}
+	for _, port := range lg.Ports[:2] { // ws and wss
+		l, err := net.Listen("tcp", net.JoinHostPort(host, strconv.Itoa(port)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { l.Close() })
+		go func() {
+			for {
+				c, err := l.Accept()
+				if err != nil {
+					return
+				}
+				accepted.Add(1)
+				t.Cleanup(func() { c.Close() })
+			}
+		}()
 	}
-	h.wantLog(part() + " ERROR pipe: exit 143 in T")
+	h.Config("BEAM_TV=living", `BEAM_TV_living="lg `+host+`"`)
+	return h, accepted
+}
+
+// A TV command that doesn't catch a SIGINT, a SIGTERM or a SIGHUP itself still ends by it with
+// its line, as the bash beam's supervise wrote it (exit 130, 143 or 129): beam play, waiting
+// for a TV that never answers.
+func TestLastAct_AShortCommandStoppedWhileItWaits(t *testing.T) {
+	for _, sig := range []syscall.Signal{syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP} {
+		t.Run(sig.String(), func(t *testing.T) {
+			h, accepted := newSilentTV(t)
+			p := h.Start("play")
+			h.Until("beam to connect to the TV", func() bool { return accepted.Load() > 0 })
+			p.Signal(sig)
+			if r := p.Wait(); r.Code != -int(sig) {
+				t.Errorf("beam play, stopped: exit %d, %q", r.Code, r.Err)
+			}
+			h.wantLog(fmt.Sprintf("%s ERROR play: exit %d in T: stopped by a signal", part(), 128+int(sig)))
+		})
+	}
 }
 
 // The bash beam's TV commands go through beam-core: one that can't run (its interpreter is gone)
