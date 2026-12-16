@@ -85,7 +85,7 @@ func (d *Driver) adbCommand(ctx context.Context, args []string, out io.Writer) e
 		return d.adbOff(ctx, out)
 	}
 	if adbBinary() == "" {
-		return errAdbMissing(installHint)
+		return errAdbMissing(adbInstallHint())
 	}
 	if d.host == "" {
 		return sayf("no Android TV set up yet. Run: beam setup")
@@ -162,7 +162,11 @@ func (d *Driver) adbCommand(ctx context.Context, args []string, out io.Writer) e
 // answers. Not being set up (or no adb) is exit 1 with nothing more said.
 func (d *Driver) adbStatus(ctx context.Context, out io.Writer) error {
 	exe := adbBinary()
-	fmt.Fprintln(out, "adb:     ", or(exe, "not installed: "+adbComesWith))
+	if exe == "" {
+		fmt.Fprintln(out, "adb:      not installed: "+adbComesWith())
+	} else {
+		fmt.Fprintln(out, "adb:     ", exe)
+	}
 	if !d.adb() {
 		fmt.Fprintf(out, "set up:   no (%s)\n", d.beam("tv adb setup"))
 		return device.ErrSaid

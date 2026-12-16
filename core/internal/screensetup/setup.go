@@ -22,6 +22,7 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/doctor"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/discover"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/installhint"
 )
 
 // How long each thing may take; the tests' are shorter.
@@ -114,7 +115,7 @@ func (s *Setup) steps(ctx context.Context) error {
 	if doctor.Installed("hyprctl") {
 		s.add(doctor.OK, "hyprland", "", "")
 	} else {
-		s.add(doctor.Fail, "hyprland", "not installed; extend and mirror both need it", "install Hyprland (Omarchy has it)")
+		s.add(doctor.Fail, "hyprland", "not installed; extend and mirror both need it", installhint.Hyprland.Hint())
 	}
 	s.conf = sunshineConf(s.Sunshine)
 	sunshine := doctor.Installed("sunshine")
@@ -122,8 +123,7 @@ func (s *Setup) steps(ctx context.Context) error {
 		s.add(doctor.OK, "sunshine", "installed", "")
 		s.checkLogin()
 	} else {
-		release, _ := os.ReadFile("/etc/os-release")
-		s.add(doctor.Fail, "sunshine", "not installed", installHint(string(release), doctor.Installed("brew")))
+		s.add(doctor.Fail, "sunshine", "not installed", installhint.SunshineHint())
 	}
 	if s.TV == nil {
 		s.add(doctor.Fail, "tv", "no TV set up yet", "beam setup")
@@ -175,36 +175,6 @@ func (s *Setup) checkLogin() {
 		s.add(doctor.Fail, title, "none yet; Sunshine needs one to pair",
 			"beam screen pair offers to make one (or open https://localhost:47990 while the screen is on)")
 	}
-}
-
-// installHint is how to install Sunshine on this Linux, from its /etc/os-release.
-func installHint(release string, brew bool) string {
-	field := func(key string) string {
-		for _, line := range strings.Split(release, "\n") {
-			if v, ok := strings.CutPrefix(line, key+"="); ok {
-				return strings.Trim(strings.TrimSpace(v), `"'`)
-			}
-		}
-		return ""
-	}
-	like := append(strings.Fields(field("ID_LIKE")), field("ID"))
-	is := func(ids ...string) bool {
-		return slices.ContainsFunc(ids, func(id string) bool { return slices.Contains(like, id) })
-	}
-	switch {
-	case field("ID") == "nixos":
-		return "services.sunshine.enable = true; in your NixOS configuration (it sets up what Sunshine needs)"
-	case is("arch"):
-		return "sudo pacman -S sunshine on Omarchy; on other Arch Linux, the AUR's sunshine (yay -S sunshine)"
-	case is("fedora", "rhel"):
-		return "sudo dnf copr enable lizardbyte/stable && sudo dnf install Sunshine"
-	case is("debian", "ubuntu"):
-		return "download the .deb for your release from https://github.com/LizardByte/Sunshine/releases, " +
-			"then: sudo apt install ./sunshine-*.deb"
-	case brew:
-		return "brew install lizardbyte/homebrew/sunshine"
-	}
-	return "see https://docs.lizardbyte.dev/projects/sunshine/ for your distribution"
 }
 
 func (s *Setup) checkMoonlight(ctx context.Context, name, kind string) error {

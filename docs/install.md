@@ -25,6 +25,8 @@ Packages:
 - **Building from source:** [Go](https://go.dev/dl/) 1.24 or newer. `install.sh` uses it to build `beam-core`, Beam's Go core, which runs every LG, Samsung, Android, Google Cast and HDMI-CEC TV command, the speakers and `dlna`; without Go, `install.sh` stops and installs nothing. The packages (Homebrew, the AUR, Nix) build or bring it for you
 - **Optional:** `avahi` (finds an LG TV by itself; macOS does this with Bonjour), `sunshine` and Moonlight (for `beam screen`), `ufw` (only if you run a firewall; see `beam firewall`), `libcec` (`cec-client`, for [a TV over HDMI-CEC](#a-tv-over-hdmi-cec), Linux only), `adb` (an Android TV's [network debugging](using-beam.md#android-tv-network-debugging-adb), from Android's platform-tools: `sudo pacman -S android-tools` on Arch, `brew install android-platform-tools` on a Mac, `nix profile install nixpkgs#android-tools`, `sudo apt install adb` on Debian and Ubuntu). A Sonos, a Denon/Marantz (HEOS) or a Yamaha MusicCast speaker needs nothing extra: Beam speaks to it itself
 
+Beam and `beam doctor` suggest how to install a missing tool on your system. If Beam can't identify your distribution, it shows the commands it knows for that tool.
+
 The Homebrew formula, the AUR package and the Nix flake install the same required programs. What each one is for:
 
 ### What each program is for

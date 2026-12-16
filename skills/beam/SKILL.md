@@ -20,6 +20,8 @@ beam scenes            # the user's scenes, one name per line
 beam status            # power, app on screen, volume (and the linked speaker's)
 ```
 
+For a missing tool, use the install hint that Beam or `beam doctor` gives for this computer. If Beam lists several commands, first identify the system and then use its command.
+
 When a command fails, run `beam doctor --json` before trying anything else. It's read-only (it never wakes or shows anything on a TV) and returns `{"ok", "checks": [{"group", "status", "title", "detail", "fix"}]}`, where `status` is `ok`, `warn`, `fail` or `skip`. Tell the user what failed and its `fix`; ask before running a fix that changes something (`beam firewall`, `beam setup`). A `warn` that says it couldn't check something (LG's server didn't answer, or ufw's rules don't settle it) isn't a failure: say so, and run `beam doctor` again later rather than acting on it.
 
 - Commands go to the TV marked `"current": true`. To aim one command at another TV, put its name first (`beam NAME off`) or `-t NAME` before the command (`beam -t bedroom off`); a unique prefix of the name works. A command word always wins over a TV named like it; reach such a TV with `-t`. `-s NAME` picks a speaker the same way. A TV's linked speaker is its `speaker` (or, written the older way, `sonos`) field.
