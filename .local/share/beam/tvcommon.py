@@ -173,6 +173,7 @@ import subprocess  # noqa: E402
 import tempfile  # noqa: E402
 import threading  # noqa: E402
 import time  # noqa: E402
+import unicodedata  # noqa: E402
 import urllib.parse  # noqa: E402
 import urllib.request  # noqa: E402
 from xml.sax.saxutils import escape  # noqa: E402
@@ -270,9 +271,85 @@ def secret_file(name):
     return config_dir() / "keys" / name
 
 
+_FOLD_EXTRA = {
+    "ß": "ss", "ẞ": "ss",
+    "æ": "ae", "Æ": "ae", "ǽ": "ae", "Ǽ": "ae", "ǣ": "ae", "Ǣ": "ae",
+    "œ": "oe", "Œ": "oe",
+    "ø": "o", "Ø": "o", "ǿ": "o", "Ǿ": "o",
+    "đ": "d", "Đ": "d", "ð": "d", "Ð": "d",
+    "ł": "l", "Ł": "l", "ŀ": "l", "Ŀ": "l",
+    "ħ": "h", "Ħ": "h",
+    "þ": "th", "Þ": "th",
+    "ı": "i", "İ": "i",
+    "ŋ": "n", "Ŋ": "n",
+    "ƒ": "f", "Ƒ": "f",
+    "ŧ": "t", "Ŧ": "t",
+    "ſ": "s", "ẛ": "s",
+    "\u212a": "k",
+}
+
+
+def _fold_latin(text):
+    """Fold accented Latin letters, common ligatures and fullwidth ASCII to plain ASCII
+    (matches Go's config.FoldName)."""
+    out = []
+    after_latin = False
+    for ch in text:
+        code = ord(ch)
+        if "a" <= ch <= "z" or "A" <= ch <= "Z":
+            out.append(ch)
+            after_latin = True
+        elif "0" <= ch <= "9":
+            out.append(ch)
+            after_latin = False
+        elif 0xFF10 <= code <= 0xFF19:
+            out.append(chr(code - 0xFF10 + ord("0")))
+            after_latin = False
+        elif 0xFF21 <= code <= 0xFF3A:
+            out.append(chr(code - 0xFF21 + ord("a")))
+            after_latin = True
+        elif 0xFF41 <= code <= 0xFF5A:
+            out.append(chr(code - 0xFF41 + ord("a")))
+            after_latin = True
+        elif ch in _FOLD_EXTRA:
+            out.append(_FOLD_EXTRA[ch])
+            after_latin = True
+        elif 0x0300 <= code <= 0x036F and after_latin:
+            continue
+        elif ((0x00C0 <= code <= 0x024F or 0x1E00 <= code <= 0x1EFF or 0xFB00 <= code <= 0xFB06)
+              and unicodedata.category(ch).startswith("L")):
+            parts = []
+            for c in unicodedata.normalize("NFKD", ch):
+                if unicodedata.category(c) == "Mn":
+                    continue
+                if c in _FOLD_EXTRA:
+                    parts.append(_FOLD_EXTRA[c])
+                elif "a" <= c <= "z" or "A" <= c <= "Z":
+                    parts.append(c.lower())
+                else:
+                    parts = []
+                    break
+            if parts:
+                out.append("".join(parts))
+                after_latin = True
+            else:
+                out.append(" ")
+                after_latin = False
+        else:
+            out.append(ch)
+            after_latin = False
+    return "".join(out)
+
+
+def _unfolded_slug(text):
+    """How slug() used to spell a name before accent folding ("Küche" -> "k_che"), so _pick()
+    still finds TVs and speakers saved earlier."""
+    return re.sub(r"[^a-z0-9]+", "_", (text or "").lower()).strip("_")[:24].strip("_")
+
+
 def slug(text, default="tv"):
     """A TV or speaker name from free text: "Living Room" -> living_room."""
-    s = re.sub(r"[^a-z0-9]+", "_", (text or "").lower()).strip("_")[:24].strip("_")
+    s = re.sub(r"[^a-z0-9]+", "_", _fold_latin(text or "").lower()).strip("_")[:24].strip("_")
     return s or default
 
 
@@ -475,11 +552,16 @@ def tv_named(word, s=None):
 
 
 def _pick(want, names, what):
-    """A name from `names` by exact name, then unique prefix; LookupError otherwise."""
+    """A name from `names` by exact name, then unique prefix (trying the old unfolded slug
+    too, so a TV saved earlier as k_che still answers to "Küche"); LookupError otherwise."""
     if want in names:
         return want
     w = slug(want, "")
     starts = [n for n in names if n.startswith(w)] if w else []
+    if not starts:
+        old = _unfolded_slug(want)
+        if old and old != w:
+            starts = [n for n in names if n.startswith(old)]
     if len(starts) == 1:
         return starts[0]
     known = ", ".join(names) or "none yet; run: beam setup"
