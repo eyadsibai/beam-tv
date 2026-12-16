@@ -1,7 +1,7 @@
 """beam setup, beam firewall and beam wait-tv. Part A1 of Go core phase 8 (#103), for part A4;
 see beam_harness.py.
 
-setup runs on the discovery lab's network, as beam discover does in test_beam_discover.py, with
+setup runs on the discovery lab's network, as beam discover does in core/internal/contract/discover, with
 the LG simulator there for the TV that has to be paired. What it asks is answered on a terminal
 (on_a_terminal.py); without one it takes the answer that asks least of people, and never waits.
 The menu and the bar run it in a terminal, and people run it from scripts with an address.
@@ -28,8 +28,8 @@ import harness  # noqa: E402  (it sets BEAM_NO_DISCOVERY for every tool)
 import lg_harness  # noqa: E402
 import samsung_harness as samsung  # noqa: E402
 from beam_harness import LGTestCase  # noqa: E402
-from test_beam_discover import (BRAVIA, CHROMECAST, RENDERER, SAMSUNG,  # noqa: E402
-                                DiscoverTestCase, cast_answer, description, upnp)
+from discover_harness import (BRAVIA, CHROMECAST, RENDERER, SAMSUNG,  # noqa: E402
+                              DiscoverTestCase, cast_answer, description, upnp)
 
 ON_A_TERMINAL = str(pathlib.Path(__file__).resolve().parent / "on_a_terminal.py")
 SEARCH = "searching the network for TVs and speakers...\n"
