@@ -200,8 +200,6 @@ func TestOffLinux_ItNeedsLinux(t *testing.T) {
 		t.Skip("what beam screen says off Linux")
 	}
 	t.Parallel()
-	if unsealed.Load() {
-		t.Fatal("the TestSealed_ tests failed, so no screen command is run")
-	}
+	gate.Pass(t)
 	desktop.NewHome(t).Beam("screen", "on").Want(1, "", "beam: beam screen needs Linux (Hyprland, Sunshine and Moonlight)\n")
 }

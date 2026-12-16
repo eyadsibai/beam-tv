@@ -79,9 +79,7 @@ func newHome(t *testing.T) *desktop.Home {
 		t.Skip("the wireless screen is Linux only")
 	}
 	t.Parallel() // after the TestSealed_, which run alone
-	if unsealed.Load() {
-		t.Fatal("the TestSealed_ tests failed, so no screen command is run")
-	}
+	gate.Pass(t)
 	return desktop.NewHome(t)
 }
 

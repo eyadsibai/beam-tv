@@ -3,103 +3,32 @@
 package screen
 
 import (
-	"net"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
-	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/contract/desktop"
 )
 
 // Nothing here reaches this computer's own desktop. (contract's own tests check the seal
 // itself, for every suite; these check it holds for a home on the pretend desktop.)
-// These run first, one at a time, before any other test of the screen: the others are parallel,
-// and wait for them. If one fails, no other runs a screen command (newHome), as nothing else
-// matters then. The first is the decoy session.
+// These run first, one at a time, before any other test of the screen (desktop.Gate). The
+// first is the decoy session.
 
-// unsealed is whether one of the TestSealed_ failed.
-var unsealed atomic.Bool
-
-// proved notes the end of a TestSealed_: if it failed, no other test runs a screen command.
-func proved(t *testing.T) {
-	if t.Failed() {
-		unsealed.Store(true)
-	}
-}
+// gate is the suite's: newHome lets no test on once a TestSealed_ failed.
+var gate desktop.Gate
 
 // sealedHome is a home for a TestSealed_, which runs alone.
 func sealedHome(t *testing.T) *desktop.Home {
 	t.Helper()
-	if runtime.GOOS != "linux" {
-		t.Skip("the wireless screen is Linux only")
-	}
-	t.Cleanup(func() { proved(t) })
+	gate.Prove(t)
 	return desktop.NewHome(t)
 }
 
-// A pretend session around this process: sockets that count who connects, and programs first
-// on PATH that note each run. A whole round of commands reaches none of it.
 func TestSealed_TheSessionAroundItIsNeverReached(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("the wireless screen is Linux only")
-	}
-	t.Cleanup(func() { proved(t) })
-	root, err := os.MkdirTemp("", "beam-decoy-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(root) })
-	for _, d := range []string{"bin", "pulse", "hypr/decoy"} {
-		if err := os.MkdirAll(filepath.Join(root, d), 0o700); err != nil {
-			t.Fatal(err)
-		}
-	}
-	for _, name := range dangerous {
-		script := "#!/bin/sh\necho \"" + name + " $*\" >> '" + root + "/reached'\n"
-		if err := os.WriteFile(filepath.Join(root, "bin", name), []byte(script), 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	var socks []*net.UnixListener
-	for _, path := range []string{"hypr/decoy/.socket.sock", "hypr/decoy/.socket2.sock", "wayland-1", "bus", "pipewire-0", "pulse/native"} {
-		l, err := net.ListenUnix("unix", &net.UnixAddr{Name: filepath.Join(root, path), Net: "unix"})
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { l.Close() })
-		socks = append(socks, l)
-	}
-	for k, v := range map[string]string{"PATH": filepath.Join(root, "bin") + ":" + os.Getenv("PATH"), "XDG_RUNTIME_DIR": root,
-		"HYPRLAND_INSTANCE_SIGNATURE": "decoy", "WAYLAND_DISPLAY": "wayland-1",
-		"DBUS_SESSION_BUS_ADDRESS": "unix:path=" + root + "/bus", "PULSE_SERVER": "unix:" + root + "/pulse/native"} {
-		t.Setenv(k, v)
-	}
-	// (the plain tools are looked up on this PATH too: none of the decoys is one)
-	h := desktop.NewHome(t)
-	for _, args := range [][]string{{"on"}, {"status"}, {"mirror"}, {"audio", "local"}, {"off"}, {"headless", "on"}, {"toggle"},
-		{"pair", "--web"}} {
-		if r := h.Screen(args...); r.Code != 0 {
-			t.Errorf("%s: exit %d, %q", args, r.Code, r.Err)
-		}
-	}
-	h.Beam("screen", "status").Want(0, "screen:  off\n", "")
-	if len(h.Lines("acts")) == 0 { // they did run, against the stand-ins
-		t.Error("nothing was done to the pretend desktop")
-	}
-	if b, err := os.ReadFile(filepath.Join(root, "reached")); err == nil {
-		t.Errorf("a program outside the home was run: %s", b)
-	}
-	for _, l := range socks {
-		l.SetDeadline(time.Now().Add(10 * time.Millisecond))
-		if c, err := l.Accept(); err == nil {
-			c.Close()
-			t.Errorf("something connected to %s", l.Addr())
-		}
-	}
+	gate.Prove(t)
+	desktop.NeverReached(t)
 }
 
 func TestSealed_AHomeIs(t *testing.T) {
@@ -233,8 +162,3 @@ func TestSealed_SunshinesStandInWritesNoLogOutside(t *testing.T) {
 		t.Error("Sunshine runs")
 	}
 }
-
-// dangerous are what must never be found on a home's PATH, unless it's a stand-in.
-var dangerous = append(append([]string{}, desktop.Names...), "hyprland", "Hyprland", "hyprmoncfg", "hyprlock", "wlr-randr",
-	"swaymsg", "notify-send", "dbus-send", "busctl", "gdbus", "loginctl", "journalctl", "pw-cli", "pw-link", "pw-metadata",
-	"pipewire", "wpctl", "pacmd", "pulseaudio", "moonlight", "omarchy-shell", "sudo", "pkexec", "ufw", "ip", "curl", "adb")
