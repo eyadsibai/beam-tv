@@ -136,12 +136,14 @@ func TestAnUnsealedRunIsRefused(t *testing.T) {
 		"desktop": {func(h *Home) *Home {
 			return h.With("HYPRLAND_INSTANCE_SIGNATURE=59f9f2688ac508a0584d1462151195a6c4992f99_17")
 		}, "HYPRLAND_INSTANCE_SIGNATURE is \"59f9f2688ac508a0584d1462151195a6c4992f99_17\", not a stand-in's"},
-		"an empty desktop": {func(h *Home) *Home { return h.With("HYPRLAND_INSTANCE_SIGNATURE=") }, "not a stand-in's"},
-		"discovery":        {func(h *Home) *Home { return h.With("BEAM_NO_DISCOVERY=0") }, "would search the network"},
-		"a TV's":           {func(h *Home) *Home { return h.With("LGTV_HOST=192.0.2.7") }, "LGTV_HOST: 192.0.2.7 isn't"},
-		"a web proxy":      {func(h *Home) *Home { return h.With("https_proxy=http://192.0.2.7:8080") }, "https_proxy: 192.0.2.7 isn't"},
-		"a .local name":    {func(h *Home) *Home { return h.With("LGTV_HOST=LGwebOSTV.local") }, "looked up on the local network"},
-		"an IPv6 one":      {func(h *Home) *Home { return h.With("LGTV_HOST=[fe80::1%eth0]:3000") }, "isn't a loopback address"},
+		"an empty desktop":            {func(h *Home) *Home { return h.With("HYPRLAND_INSTANCE_SIGNATURE=") }, "not a stand-in's"},
+		"a pretend desktop elsewhere": {func(h *Home) *Home { return h.With("SCREEN_DESKTOP=" + outside) }, "SCREEN_DESKTOP is"},
+		"a pretend desktop nowhere":   {func(h *Home) *Home { return h.With("SCREEN_DESKTOP=") }, "SCREEN_DESKTOP is"},
+		"discovery":                   {func(h *Home) *Home { return h.With("BEAM_NO_DISCOVERY=0") }, "would search the network"},
+		"a TV's":                      {func(h *Home) *Home { return h.With("LGTV_HOST=192.0.2.7") }, "LGTV_HOST: 192.0.2.7 isn't"},
+		"a web proxy":                 {func(h *Home) *Home { return h.With("https_proxy=http://192.0.2.7:8080") }, "https_proxy: 192.0.2.7 isn't"},
+		"a .local name":               {func(h *Home) *Home { return h.With("LGTV_HOST=LGwebOSTV.local") }, "looked up on the local network"},
+		"an IPv6 one":                 {func(h *Home) *Home { return h.With("LGTV_HOST=[fe80::1%eth0]:3000") }, "isn't a loopback address"},
 		"the config": {func(h *Home) *Home {
 			h.Config("BEAM_TV=den", `BEAM_TV_den="lg 192.0.2.7 mac=02:00:00:00:00:01"`)
 			return h
@@ -251,12 +253,14 @@ func TestAnUnsealedRunIsRefused(t *testing.T) {
 	})
 }
 
-// The wireless screen's stand-in Hyprland is let through, by the name its instance has
-// (sim-<n>).
+// The wireless screen's stand-ins are let through: a pretend Hyprland, by the name its
+// instance has (sim-<n>), and the pretend desktop's folder in the home.
 func TestAPretendDesktop(t *testing.T) {
 	t.Parallel()
 	h := New(t)
-	h.With("HYPRLAND_INSTANCE_SIGNATURE=sim-1").Run("sh", "-c", `echo "$HYPRLAND_INSTANCE_SIGNATURE"`).Want(0, "sim-1\n", "")
+	h.must(os.Mkdir(h.Path("desktop"), 0o700))
+	h.With("HYPRLAND_INSTANCE_SIGNATURE=sim-1", "SCREEN_DESKTOP="+h.Path("desktop")).
+		Run("sh", "-c", `echo "$HYPRLAND_INSTANCE_SIGNATURE $SCREEN_DESKTOP"`).Want(0, "sim-1 "+h.Path("desktop")+"\n", "")
 }
 
 // A host Beam would find is refused, however the setting is written, and one that's loopback

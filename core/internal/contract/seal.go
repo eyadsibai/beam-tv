@@ -58,11 +58,14 @@ var buses = []string{"DBUS_SESSION_BUS_ADDRESS", "DBUS_SYSTEM_BUS_ADDRESS"}
 // unseals is a script that changes what is checked here, for what it runs.
 var unseals = regexp.MustCompile(`\b(?:` + sealedNames + `)\+?=`)
 
-var sealedNames = strings.Join(slices.Concat(folders, buses, leadsOut, []string{"BEAM_NO_DISCOVERY", hyprland}), "|")
+var sealedNames = strings.Join(slices.Concat(folders, buses, leadsOut, []string{"BEAM_NO_DISCOVERY", hyprland, pretendDesktop}), "|")
 
-// The wireless screen's tests run on a pretend desktop (contract/desktop), with a Hyprland whose
-// instance is named sim-<n>.
-const hyprland = "HYPRLAND_INSTANCE_SIGNATURE"
+// The wireless screen's tests run on a pretend desktop (contract/desktop): a Hyprland whose
+// instance is named sim-<n>, and the folder its state is in, which is the home's.
+const (
+	hyprland       = "HYPRLAND_INSTANCE_SIGNATURE"
+	pretendDesktop = "SCREEN_DESKTOP"
+)
 
 // changes is a line of settings that sets, unsets or exports one of those.
 var changes = regexp.MustCompile(unseals.String() + `|\b(?:unset|export|declare|typeset|readonly)\b[^\n;]*\b(?:` + sealedNames + `)\b`)
@@ -99,6 +102,9 @@ func sealed(home string, args []string, input string, env map[string]string) err
 	}
 	if sig, ok := env[hyprland]; ok && !strings.HasPrefix(sig, "sim-") {
 		return fmt.Errorf("%s is %q, not a stand-in's: it may lead to the real one", hyprland, sig)
+	}
+	if dir, ok := env[pretendDesktop]; ok && !inside(home, dir) {
+		return fmt.Errorf("%s is %q, outside the scratch home", pretendDesktop, dir)
 	}
 	if env["BEAM_NO_DISCOVERY"] != "1" {
 		return fmt.Errorf("BEAM_NO_DISCOVERY is %q: beam would search the network", env["BEAM_NO_DISCOVERY"])
