@@ -248,8 +248,9 @@ func TestLab_OnATerminal(t *testing.T) {
 	n := Lab(t)
 	h := New(t)
 	asks := `read -p "name? " a && echo "got $a" && read -p "again? " b && echo "and $b"`
-	// One that counts the Ctrl-Cs, and ends at the second
-	counts := `trap 'n=$((n+1)); echo " $n"; [ "$n" = 2 ] && exit 3' INT; read -p "name? " a; while sleep 0.05; do :; done`
+	// One that ignores Ctrl-C, so the terminal shows each one typed (two signals close together
+	// can arrive as one), and ends by itself
+	counts := `trap '' INT; read -t 3 -p "name? " a; exit 3`
 	for _, c := range []struct {
 		name    string
 		answers []Answer
@@ -262,10 +263,14 @@ func TestLab_OnATerminal(t *testing.T) {
 		{"the end of input", []Answer{{After: "name? ", Type: "\x04"}}, 1, "name? ", ""},
 		{"SIGTERM", []Answer{{After: "name? ", Signal: syscall.SIGTERM}}, 143, "name? ", ""},
 		{"Ctrl-C twice", []Answer{{After: "name? ", Type: "\x03", Twice: true}}, 130, "name? ^C", ""},
-		{"Ctrl-C twice, both seen", []Answer{{After: "name? ", Type: "\x03", Twice: true}}, 3, "name? ^C 1\n^C 2\n", counts},
+		{"Ctrl-C twice, both seen", []Answer{{After: "name? ", Type: "\x03", Twice: true}}, 3, "name? ^C^C", counts},
 		{"a closed terminal", []Answer{{After: "name? ", Close: true}}, 129, "name? ", ""},
 	} {
 		r := n.RunOnATerminal(h, nil, c.answers, "bash", "-c", cmp.Or(c.script, asks))
+		// A closed terminal is the end of the input and SIGHUP together: either may end it first
+		if c.name == "a closed terminal" && r.Code == 1 {
+			r.Code = 129
+		}
 		if r.Code != c.code || r.Out != c.out {
 			t.Errorf("%s: exit %d, %q; want %d, %q (stderr %q)", c.name, r.Code, r.Out, c.code, c.out, r.Err)
 		}
