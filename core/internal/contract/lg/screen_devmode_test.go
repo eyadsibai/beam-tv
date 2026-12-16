@@ -40,10 +40,10 @@ func (h *home) wantDevMode(checks, resets int) {
 func TestScreenDevModeMissingToken(t *testing.T) {
 	h := newTV(t)
 	for _, args := range [][]string{{"devmode"}, {"devmode", "renew"}, {"devmode", "status"}} {
-		h.Home.Beam(args...).Want(1, "", screenDevNoToken)
+		h.Beam(args...).Want(1, "", screenDevNoToken)
 	}
-	h.Home.Beam("devmode", "--quiet").Want(0, "", "")
-	h.Home.Beam("devmode", "renew", "--quiet").Want(0, "", "")
+	h.Beam("devmode", "--quiet").Want(0, "", "")
+	h.Beam("devmode", "renew", "--quiet").Want(0, "", "")
 }
 
 func TestScreenDevModeStatusAndRenew(t *testing.T) {
