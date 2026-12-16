@@ -686,6 +686,12 @@ func (s *Sim) pointerInput() func(ws *simkit.WS, msg string) bool {
 		fields := pointerFields(msg)
 		field := func(name string) string { v, _ := fields.Get(name).(string); return v }
 		s.mu.Lock()
+		delay := s.more.buttonDelay
+		s.mu.Unlock()
+		if field("type") == "button" && delay > 0 { // a slow socket: what's on others goes first
+			time.Sleep(delay.Duration())
+		}
+		s.mu.Lock()
 		defer s.mu.Unlock()
 		if field("type") != "button" {
 			s.st.Pointer = append(s.st.Pointer, Pointer{field("type"), field("dx"), field("dy"), field("down"), fields})

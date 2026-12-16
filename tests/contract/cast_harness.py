@@ -1,4 +1,4 @@
-"""What the Google Cast contract tests (test_beam_chromecast.py, test_cast_pipe.py) share: the
+"""What the Google Cast contract tests in Python (test_cast_pipe.py) share: the
 Cast simulator, and a scratch home with beam and beam-core installed in it whose only TV is the
 simulator.
 

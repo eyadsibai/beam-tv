@@ -69,28 +69,28 @@ func expectDoctorCheck(t *testing.T, checks []doctor.Check, want doctor.Check) {
 
 func TestDoctor_MissingTools(t *testing.T) {
 	t.Parallel()
-	h := contract.New(t)
+	h := newDoctorHome(t)
 	h.Stub("jq", "exit 99")
-	rows := readDoctorReport(t, h)
+	rows := readDoctorReport(t, h.Home)
 	expectDoctorCheck(t, rows, doctor.Check{Group: "tools", Title: "ffmpeg", Status: doctor.Warn,
 		Detail: "not installed; casting needs it", Fix: installhint.FFmpeg.Hint()})
 	expectDoctorCheck(t, rows, doctor.Check{Group: "tools", Title: "yt-dlp", Status: doctor.Warn,
 		Detail: "not installed; casting web links and YouTube search need it", Fix: installhint.YTDLP.Hint()})
 	must(t, os.Remove(h.Path("bin/jq")))
-	expectDoctorCheck(t, readDoctorReport(t, h), doctor.Check{Group: "tools", Title: "jq", Status: doctor.Fail,
+	expectDoctorCheck(t, readDoctorReport(t, h.Home), doctor.Check{Group: "tools", Title: "jq", Status: doctor.Fail,
 		Detail: "not installed; scenes, beam menu and the status of a casting-only TV need it", Fix: installhint.JQ.Hint()})
 }
 
 func TestDoctor_MissingADB(t *testing.T) {
 	t.Parallel()
-	h := contract.New(t)
-	h.Config(`BEAM_TV_droid="androidtv 127.0.0.1 adb=1"`, `BEAM_TV_plain="androidtv 127.0.0.1"`)
+	h := newDoctorHome(t)
+	h.config(`BEAM_TV_droid="androidtv HERE adb=1"`, `BEAM_TV_plain="androidtv HERE"`)
 	h.Stub("adb", `echo ran >>"$HOME/asked-adb"; exit 99`)
-	rows := readDoctorReport(t, h)
+	rows := readDoctorReport(t, h.Home)
 	checkDoctor(t, rows, "tv droid", "network debugging", doctor.OK, "adb installed; beam -t droid tv adb status checks the TV", "")
 	noDoctorCheck(t, rows, "tv plain", "network debugging")
 	must(t, os.Remove(h.Path("bin/adb")))
-	expectDoctorCheck(t, readDoctorReport(t, h), doctor.Check{Group: "tv droid", Title: "network debugging", Status: doctor.Warn,
+	expectDoctorCheck(t, readDoctorReport(t, h.Home), doctor.Check{Group: "tv droid", Title: "network debugging", Status: doctor.Warn,
 		Detail: "adb=1 is set but adb isn't installed, so shot, peek, the installed apps and what's playing don't work",
 		Fix:    installhint.ADB.Hint()})
 	if _, err := os.Stat(h.Path("asked-adb")); !os.IsNotExist(err) {
@@ -103,16 +103,16 @@ func TestDoctor_MissingCECClient(t *testing.T) {
 		t.Skip("HDMI-CEC needs Linux")
 	}
 	t.Parallel()
-	h := contract.New(t)
-	h.Config(`BEAM_TV_desk="cec /dev/null"`, `BEAM_TV_gone="cec /dev/cec-none"`)
+	h := newDoctorHome(t)
+	h.config(`BEAM_TV_desk="cec /dev/null"`, `BEAM_TV_gone="cec /dev/cec-none"`)
 	h.Stub("cec-client", `echo ran >>"$HOME/asked-cec"; exit 99`)
-	rows := readDoctorReport(t, h)
+	rows := readDoctorReport(t, h.Home)
 	checkDoctor(t, rows, "tv desk", "cec-client", doctor.OK, "", "")
 	checkDoctor(t, rows, "tv desk", "adapter", doctor.OK, "/dev/null", "")
 	checkDoctor(t, rows, "tv gone", "adapter", doctor.Fail, "/dev/cec-none isn't there",
 		"plug the adapter in (or the HDMI cable, for a graphics card with CEC); beam adapters lists them")
 	must(t, os.Remove(h.Path("bin/cec-client")))
-	expectDoctorCheck(t, readDoctorReport(t, h), doctor.Check{Group: "tv desk", Title: "cec-client", Status: doctor.Fail,
+	expectDoctorCheck(t, readDoctorReport(t, h.Home), doctor.Check{Group: "tv desk", Title: "cec-client", Status: doctor.Fail,
 		Detail: "not installed; HDMI-CEC needs it",
 		Fix:    installhint.CEC.Hint()})
 	if _, err := os.Stat(h.Path("asked-cec")); !os.IsNotExist(err) {
@@ -125,23 +125,23 @@ func TestDoctor_MissingHyprland(t *testing.T) {
 		t.Skip("the wireless screen needs Linux")
 	}
 	t.Parallel()
-	h := contract.New(t)
+	h := newDoctorHome(t)
 	for _, tool := range []string{"sunshine", "hyprctl"} {
 		h.Stub(tool, `echo ran >>"$HOME/asked-screen"; exit 99`)
 	}
 	for _, kind := range []string{"samsung", "dlna"} {
-		h.Config(fmt.Sprintf(`BEAM_TV_tv="%s 127.0.0.1"`, kind))
-		checkDoctor(t, readDoctorReport(t, h), "screen", "wireless screen", doctor.Skip, "needs an LG or Android TV", "")
+		h.config(`BEAM_TV_tv="` + kind + ` HERE"`)
+		checkDoctor(t, readDoctorReport(t, h.Home), "screen", "wireless screen", doctor.Skip, "needs an LG or Android TV", "")
 	}
-	h.Config(`BEAM_TV_tv="androidtv 127.0.0.1"`)
-	rows := readDoctorReport(t, h)
+	h.config(`BEAM_TV_tv="androidtv HERE"`)
+	rows := readDoctorReport(t, h.Home)
 	checkDoctor(t, rows, "screen", "sunshine", doctor.OK, "", "")
 	checkDoctor(t, rows, "screen", "hyprland", doctor.OK, "installed, so extend and mirror both work", "")
 	checkDoctor(t, rows, "screen", "moonlight on the TV", doctor.Skip, "the doctor doesn't ask the TV",
 		"beam screen setup   (checks Moonlight and the pairing, and pairs)")
 	noDoctorCheck(t, rows, "screen", "developer mode on tv")
 	must(t, os.Remove(h.Path("bin/hyprctl")))
-	expectDoctorCheck(t, readDoctorReport(t, h), doctor.Check{Group: "screen", Title: "hyprland", Status: doctor.Warn,
+	expectDoctorCheck(t, readDoctorReport(t, h.Home), doctor.Check{Group: "screen", Title: "hyprland", Status: doctor.Warn,
 		Detail: "not installed, so beam screen extend and mirror won't work", Fix: installhint.Hyprland.Hint()})
 	if _, err := os.Stat(h.Path("asked-screen")); !os.IsNotExist(err) {
 		t.Error("doctor ran a screen program")
@@ -150,12 +150,12 @@ func TestDoctor_MissingHyprland(t *testing.T) {
 
 func TestDoctor_AllOfIt(t *testing.T) {
 	t.Parallel()
-	h := contract.New(t)
-	tv := answeringPort(t)
-	speaker := answeringPort(t)
-	h.Config("BEAM_TV=bedroom",
-		fmt.Sprintf(`BEAM_TV_bedroom="androidtv 127.0.0.1 api_port=%d mac=aa:bb:cc:dd:ee:ff speaker=den"`, tv),
-		`BEAM_TV_box="dlna 127.0.0.1"`, fmt.Sprintf(`BEAM_SPEAKER_den="heos 127.0.0.1 port=%d"`, speaker))
+	h := newDoctorHome(t)
+	tv := answeringPort(t, h.here)
+	speaker := answeringPort(t, h.here)
+	h.config("BEAM_TV=bedroom",
+		fmt.Sprintf(`BEAM_TV_bedroom="androidtv HERE api_port=%d mac=aa:bb:cc:dd:ee:ff speaker=den"`, tv),
+		`BEAM_TV_box="dlna HERE"`, fmt.Sprintf(`BEAM_SPEAKER_den="heos HERE port=%d"`, speaker))
 	must(t, os.Mkdir(h.Path("config/beam/keys"), 0o700))
 	h.File("config/beam/keys/androidtv-cert.pem", "k\n", 0o600)
 	h.File("config/beam/keys/androidtv-key.pem", "k\n", 0o600)
@@ -172,7 +172,7 @@ func TestDoctor_AllOfIt(t *testing.T) {
 		casting += "  ✓ firewall: ufw isn't running, so nothing is blocked\n"
 		const detail = "Sunshine isn't installed (only needed for beam screen)"
 		fix := ""
-		for _, row := range readDoctorReport(t, h) {
+		for _, row := range readDoctorReport(t, h.Home) {
 			if row.Group == "screen" && row.Title == "wireless screen" {
 				fix = row.Fix
 			}
@@ -184,16 +184,17 @@ func TestDoctor_AllOfIt(t *testing.T) {
 	}
 	h.Beam("doctor").Want(0, "config:\n  ✓ config: 2 TVs, 1 speaker\n  ✓ commands go to: bedroom\n"+
 		"tools:\n  ✓ python "+strings.TrimSpace(version.Out)+"\n  ✓ jq\n  ✓ ffmpeg\n  ✓ yt-dlp\n  ✓ beam-core\n"+
-		"tv bedroom:\n  ✓ paired\n  ✓ answers: 127.0.0.1\n"+
-		"tv box:\n  - answers: 127.0.0.1: a casting-only TV is checked when you cast\n"+
-		"speaker den:\n  ✓ answers: 127.0.0.1 (heos)\n"+casting+screen+
+		"tv bedroom:\n  ✓ paired\n  ✓ answers: "+h.here+"\n"+
+		"tv box:\n  - answers: "+h.here+": a casting-only TV is checked when you cast\n"+
+		"speaker den:\n  ✓ answers: "+h.here+" (heos)\n"+casting+screen+
 		"log:\n  ✓ log: "+h.Path("state/beam/beam.log")+"  (beam logs; beam logs --bundle for a bug report)\nall good\n", "")
-	goDid(t, h, "beam doctor")
+	goDid(t, h.Home, "beam doctor")
 }
 
-func answeringPort(t *testing.T) int {
+// answeringPort is a port on host where something takes connections.
+func answeringPort(t *testing.T, host string) int {
 	t.Helper()
-	l, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	l, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.ParseIP(host)})
 	must(t, err)
 	t.Cleanup(func() { l.Close() })
 	return l.Addr().(*net.TCPAddr).Port

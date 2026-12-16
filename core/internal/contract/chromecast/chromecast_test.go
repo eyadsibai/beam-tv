@@ -61,8 +61,12 @@ func newCast(t *testing.T) *home {
 		contract.Need(t, err == nil, "the Cast simulator needs "+tool)
 		if tool == "openssl" {
 			// Keep the general contract home allowlist unchanged. Only the
-			// simulator uses this stand-in, to make its throwaway certificate.
-			h.Stub(tool, "exec "+py.ShellQuote(path)+` "$@"`)
+			// simulator uses this stand-in, to make its throwaway certificate:
+			// anything else is refused, and said at the end.
+			h.Stub(tool, `[ "$1" = req ] && exec `+py.ShellQuote(path)+` "$@"
+printf '%s\n' "$*" >>"$HOME/openssl-runs"
+echo "openssl $*: only the Cast simulator's openssl req" >&2
+exit 127`)
 		}
 	}
 	host := contract.Loopback(t, 8009, 8443, 8008)
@@ -81,14 +85,30 @@ func newCast(t *testing.T) *home {
 	h.Stub("avahi-resolve", "exit 1")
 	h.Stub("uv", `printf '%s\n' "$*" >>"$HOME/uv-runs"; exit 127`)
 	t.Cleanup(func() {
-		if out, err := os.ReadFile(h.Path("uv-runs")); err == nil {
-			t.Errorf("a Cast command ran uv: %q", out)
-		} else if !os.IsNotExist(err) {
-			t.Error(err)
+		for tool, runs := range map[string]string{"uv": "uv-runs", "openssl": "openssl-runs"} {
+			if out, err := os.ReadFile(h.Path(runs)); err == nil {
+				t.Errorf("a Cast command ran %s: %q", tool, out)
+			} else if !os.IsNotExist(err) {
+				t.Error(err)
+			}
 		}
 	})
 	h.tv(h.sim.Host())
 	return h
+}
+
+// openssl is in the home for the simulator's certificate (openssl req) and nothing else:
+// anything else that runs it, as beam might, is refused and said.
+func TestOpensslIsTheSimulatorsOnly(t *testing.T) {
+	h := newCast(t)
+	r := h.Script("openssl version").Wait()
+	if r.Code != 127 || !strings.Contains(r.Err, "openssl version: only the Cast simulator's openssl req") {
+		t.Errorf("openssl version: code %d, said %q", r.Code, r.Err)
+	}
+	if runs, err := os.ReadFile(h.Path("openssl-runs")); err != nil || string(runs) != "version\n" {
+		t.Errorf("noted %q, %v", runs, err)
+	}
+	os.Remove(h.Path("openssl-runs")) // said here, not again at the end
 }
 
 func (h *home) tv(host string) {

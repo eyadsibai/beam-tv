@@ -392,6 +392,7 @@ func freeAddress(t *testing.T, host string) string {
 type startWeb struct {
 	host, address string
 	stub, link    bool
+	oneWord       bool // --host=HOST and --port=PORT
 	before, env   []string
 }
 
@@ -408,7 +409,12 @@ func (w *remote) start(opts startWeb) {
 	_, port, err := net.SplitHostPort(w.address)
 	must(w.t, err)
 	args := append(slices.Clone(opts.before), "web", "--host", host)
-	if opts.address == "" {
+	if opts.oneWord {
+		args = append(slices.Clone(opts.before), "web", "--host="+host)
+	}
+	if opts.address == "" && opts.oneWord {
+		args = append(args, "--port="+port)
+	} else if opts.address == "" {
 		args = append(args, "--port", port)
 	}
 	home := w.Home.With(opts.env...)

@@ -2,6 +2,7 @@ package beam
 
 import (
 	"fmt"
+	"net/netip"
 	"slices"
 	"syscall"
 	"testing"
@@ -15,12 +16,12 @@ func TestDoctor_SilentDevicesCostOneWait(t *testing.T) {
 	h := doctorHome(t)
 	var lines []string
 	for i := range 6 {
-		port := fullDoctorQueue(t)
-		lines = append(lines, fmt.Sprintf(`BEAM_TV_t%d="androidtv 127.0.0.1 api_port=%d"`, i, port))
+		port := fullDoctorQueue(t, h.here)
+		lines = append(lines, fmt.Sprintf(`BEAM_TV_t%d="androidtv HERE api_port=%d"`, i, port))
 	}
-	h.Config(lines...)
+	h.config(lines...)
 	start := time.Now()
-	rows := readDoctorReport(t, h)
+	rows := readDoctorReport(t, h.Home)
 	if took := time.Since(start); took <= 1400*time.Millisecond || took >= 6*time.Second {
 		t.Errorf("six silent TVs took %v, want a single probe's wait", took)
 	}
@@ -35,12 +36,12 @@ func TestDoctor_SilentDevicesCostOneWait(t *testing.T) {
 }
 
 // Linux drops new connection requests when this listener's accept queue is full.
-func fullDoctorQueue(t *testing.T) int {
+func fullDoctorQueue(t *testing.T, host string) int {
 	t.Helper()
 	s, err := syscall.Socket(syscall.AF_INET, syscall.SOCK_STREAM|syscall.SOCK_CLOEXEC, 0)
 	must(t, err)
 	t.Cleanup(func() { syscall.Close(s) })
-	must(t, syscall.Bind(s, &syscall.SockaddrInet4{Addr: [4]byte{127, 0, 0, 1}}))
+	must(t, syscall.Bind(s, &syscall.SockaddrInet4{Addr: netip.MustParseAddr(host).As4()}))
 	must(t, syscall.Listen(s, 0))
 	addr, err := syscall.Getsockname(s)
 	must(t, err)

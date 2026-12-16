@@ -271,6 +271,21 @@ func TestLoneSurrogateAndUnicodeIDs(t *testing.T) {
 	same(t, c.recv().ID, "télé 📺")
 }
 
+// A message of exactly the most a line may hold is taken; one byte more is refused (#408).
+func TestTheLongestMessage(t *testing.T) {
+	t.Parallel()
+	_, c := newTools(t)
+	const maxLine = 1 << 20
+	const first, last = `{"jsonrpc":"2\u002e0","id":1,`, `"method":"ping"}`
+	c.p.Write(first + strings.Repeat(" ", maxLine-len(first)-len(last)) + last + "\n")
+	same(t, c.recv().Result, object{})
+	c.p.Write(first + strings.Repeat(" ", maxLine+1-len(first)-len(last)) + last + "\n")
+	r := c.recv()
+	wantError(t, r, -32600)
+	same(t, r.Error.Message, "Invalid request: message too large")
+	c.ping()
+}
+
 func TestOversizeMessageAndSessionGoesOn(t *testing.T) {
 	t.Parallel()
 	_, c := newTools(t)

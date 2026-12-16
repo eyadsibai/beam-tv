@@ -85,13 +85,13 @@ func (p *screenPipe) close() {
 func TestScreenPipeInput(t *testing.T) {
 	screenAliases(t, func(h *home, prefix []string) {
 		p := h.pipe(prefix...).opened()
+		h.sim.Set(to{"button_delay": 0.3}) // the pointer socket's buttons come late
 		// .26e1 is 2.6 without looking like the short IP address 2.0.0.6 to the seal.
-		p.send("key up", "key Back", "move 3 -4", "move .26e1 1", "click", "scroll -5",
-			"text héllo", "del 2")
-		// Enter uses the SSAP connection. Let the simulator finish reading the
-		// earlier keyboard buttons and scroll from its separate pointer socket.
-		h.Until("pipe pointer input", func() bool { return len(h.state().Pointer) >= 4 })
-		p.send("enter", "key")
+		p.send("key up", "key Back", "move 3 -4", "move .26e1 1", "click", "scroll -5")
+		// What goes by the pointer socket is there before enter (by SSAP) is sent: the pipe
+		// doesn't keep the order across the two yet (#416), so the test waits for it.
+		h.Until("the pointer socket's input", func() bool { s := h.state(); return len(s.Keys) == 2 && len(s.Pointer) == 4 })
+		p.send("text héllo", "del 2", "enter", "key")
 		h.Until("pipe enter", func() bool { return slices.Contains(h.state().Keys, "ENTER") })
 		s := h.state()
 		wantPointer := []lg.Pointer{
