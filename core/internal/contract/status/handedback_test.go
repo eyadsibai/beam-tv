@@ -19,8 +19,7 @@ func TestHandedBack_TheBashBeamDoesThem(t *testing.T) {
 	h := newTV(t, bashRuns)
 	h.config(others, "")
 	h.Stub("tv-screen", "echo '{}'")
-	h.Stub("dlna", "exit 1") // box's off
-	for _, args := range [][]string{{"-t", "box", "status", "--json"}, {"apps"}, {"apps", "--json"}, {"videos"}} {
+	for _, args := range [][]string{{"apps"}, {"apps", "--json"}, {"videos"}} {
 		what := "beam " + strings.Join(args, " ")
 		h.remove("bash-runs")
 		inGo := h.Beam(args...)

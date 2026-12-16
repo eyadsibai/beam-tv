@@ -558,6 +558,26 @@ func Volume(ctx context.Context, host string) (level int, known bool, err error)
 	return clampVolume(digitsValue(v)), true, nil
 }
 
+// VolumeText is the TV's volume as the dlna tool prints it: the digits of its
+// CurrentVolume, or "?" when its reply has none.
+func VolumeText(ctx context.Context, host string) (string, error) {
+	port, err := readPort()
+	if err != nil {
+		return "", err
+	}
+	return volumeText(ctx, host, port)
+}
+
+// Usage is the dlna tool's help, which it prints for arguments it doesn't take.
+func Usage() string { return usage }
+
+// CheckPort is what the dlna tool says of DLNA_PORT before anything else, nil when it's
+// a port.
+func CheckPort() error {
+	_, err := readPort()
+	return err
+}
+
 // SetVolume sets the TV's volume to level, held to 0-100.
 func SetVolume(ctx context.Context, host string, level int) error {
 	port, err := readPort()

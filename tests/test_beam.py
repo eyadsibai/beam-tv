@@ -1646,11 +1646,12 @@ echo "{name} $*"
         conf.parent.mkdir(parents=True)
         env = {**self.env, "PATH": f"{bindir}{os.pathsep}{self.env['PATH']}"}
         del env["BEAM_NO_CORE"], env["BEAM_CORE_BIN"]
-        den = 'BEAM_TV=den\nBEAM_TV_den="dlna 127.250.250.250"\n'   # bash's own way: dlna_tv
+        # a kind no beam has: the bash beam says so, as it would for a TV Go doesn't do
+        den = 'BEAM_TV=den\nBEAM_TV_den="bose 127.250.250.250"\n'
         vol, other, alone = ("tv", "vol"), ("-t", "den", "tv", "find"), ("tv",)
         for config, go in ((den, ()),
                            (den + '# BEAM_TV_desk="cec auto"\n', ()),
-                           (den + 'BEAM_TV_desk="dlna cec"\n', ()),
+                           (den + 'BEAM_TV_desk="bose cec"\n', ()),
                            (den + 'BEAM_TV_desk="cec auto"\n', (vol, other, alone)),
                            (den + "  export BEAM_TV_desk='HDMI'", (vol, other, alone)),
                            (den + "BEAM_TV_desk=hdmicec\n", (vol, other, alone)),
@@ -1661,7 +1662,9 @@ echo "{name} $*"
                            (den + "  export BEAM_TV_desk='Tizen 127.250.250.251'", (vol, other)),
                            (den + "BEAM_TV_desk=samsungtv\n", (vol, other)),
                            (den + '# BEAM_TV_desk="samsung 127.250.250.251"\n', ()),
-                           (den + 'BEAM_TV_desk="dlna samsung"\n', ()),
+                           (den + 'BEAM_TV_desk="bose samsung"\n', ()),
+                           (den + 'BEAM_TV_desk="dlna 127.250.250.251"\n', (vol, other, alone)),
+                           (den + "BEAM_TV_desk='Other 127.250.250.251'\n", (vol, other, alone)),
                            (den + 'BEAM_TV_desk="chromecast 127.250.250.251"\n', (vol, other)),
                            (den + 'BEAM_TV_desk="Nest 127.250.250.251"\n', (vol, other))):
             conf.write_text(config)
@@ -1670,10 +1673,9 @@ echo "{name} $*"
                     p = subprocess.run([str(bindir / "beam"), *args], capture_output=True, text=True, timeout=60,
                                        env=env, check=False)
                     in_go = args in go or args[-1] in ("on", "off")
-                    self.assertEqual(p.stdout, f"beam-core beam {' '.join(args)}\n" if in_go else
-                                     "dlna volume 127.250.250.250\n" if args == vol else "", p.stderr)
-                    if not in_go and args != vol:
-                        self.assertIn("den is set up for casting only (kind dlna)", p.stderr)
+                    self.assertEqual(p.stdout, f"beam-core beam {' '.join(args)}\n" if in_go else "", p.stderr)
+                    if not in_go:
+                        self.assertIn("TV 'den' has an unknown kind 'bose'", p.stderr)
 
     def test_scene_skips_blank_and_comment_lines_and_keeps_a_hash_inside_a_word(self):
         scenes = self.home / ".config" / "beam" / "scenes"
