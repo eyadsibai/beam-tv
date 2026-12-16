@@ -154,7 +154,9 @@ func (h *home) signal(p *contract.Process, what string, sig syscall.Signal) {
 	h.t.Helper()
 	before := p.Ended()
 	err := syscall.Kill(-p.PID(), sig)
-	afterKill()
+	if h.afterKill != nil {
+		h.afterKill()
+	}
 	// The kill reached it (it was there, or had ended and not been waited for yet). Ended
 	// now, it had ended before only for a stop: once stopped, a process can't end by itself,
 	// but once continued it may end at once, before this looks (#384)
@@ -180,18 +182,13 @@ func (h *home) signal(p *contract.Process, what string, sig syscall.Signal) {
 		what, sig.String(), how, p.Lasted(), r.Out, r.Err, left)
 }
 
-// afterKill runs in signal between the kill and what it checks after: a test's stand-in for a
-// loaded machine, where the test can be held there while the process goes on.
-var afterKill = func() {}
-
 // signal says a process the signal reached was there, though it ends straight after, before
 // signal looks: as unmute does once continued, when a later mute has had its turn (#384).
 func TestSignal_AProcessThatEndsOnceTheSignalComes(t *testing.T) {
 	h := newTV(t)
 	p := h.Script(`trap 'exit 0' CONT; : >ready; while :; do sleep 0.01; done`)
 	h.Until("the script to be ready", func() bool { _, err := os.Stat(h.Path("ready")); return err == nil })
-	afterKill = func() { time.Sleep(300 * time.Millisecond) }
-	t.Cleanup(func() { afterKill = func() {} })
+	h.afterKill = func() { time.Sleep(300 * time.Millisecond) } // this test's home alone
 	h.signal(p, "the script", syscall.SIGCONT)
 	p.Wait().Want(0, "", "")
 }
