@@ -55,3 +55,23 @@ func TestSetupOfAnotherSamsungAtTheAddress(t *testing.T) {
 		})
 	}
 }
+
+// A TV found isn't asked which it is by a line of another kind: an LG found where a Samsung is
+// saved, with the Samsung's MAC, is the Samsung's line, though a Samsung there would give
+// another MAC. (TestSavedAs's Samsung is at an address nobody answers, so it can't tell.)
+func TestSavedAsNeverAsksALineOfAnotherKind(t *testing.T) {
+	t.Setenv("PATH", t.TempDir()) // no neighbour table: an LG doesn't say
+	tv, err := samsung.Start(samsung.Options{MAC: "02:00:00:00:00:09"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tv.Close()
+	s := config.ParseSettings("BEAM_TV_hall='samsung " + tv.Host() + " mac=02:00:00:00:00:31'\n")
+	got, others := savedAs(t.Context(), s, discover.Device{IP: tv.Host(), Kind: "lg"})
+	if got != "hall" || others != nil {
+		t.Errorf("%q %q", got, others)
+	}
+	if n := tv.InfoAsks(); n != 0 {
+		t.Errorf("the Samsung was asked for its device info %d times", n)
+	}
+}

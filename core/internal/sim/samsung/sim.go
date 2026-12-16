@@ -197,6 +197,7 @@ type Sim struct {
 	apps    []App
 	sockets map[*simkit.WS]bool
 	says    words
+	asked   int // GET /api/v2/s, for a test that the TV wasn't asked; not in State, which parity holds
 }
 
 // words are what it says instead of doing as it's asked.
@@ -299,6 +300,13 @@ func start(opts Options) (s *Sim, err error) {
 
 // Host is the address it serves on.
 func (s *Sim) Host() string { return s.opts.Host }
+
+// InfoAsks is how many times its device info (GET /api/v2/) was asked for.
+func (s *Sim) InfoAsks() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.asked
+}
 
 // ControlPort is the port of /_sim/state and /_sim/set.
 func (s *Sim) ControlPort() int { return dlnaPort }
@@ -513,6 +521,7 @@ func (s *Sim) wake() {
 
 func (s *Sim) deviceInfo(w http.ResponseWriter, r *http.Request, _ string) {
 	s.mu.Lock()
+	s.asked++
 	silent, garbled, power := slices.Contains(s.st.Silent, "rest"), s.st.Garbled, s.st.Power
 	s.mu.Unlock()
 	if silent { // until the client gives up
