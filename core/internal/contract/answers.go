@@ -67,7 +67,7 @@ func (n *Network) RunOnATerminal(h *Home, devices []Device, answers []Answer, ar
 		path = h.Path("bin", path)
 	}
 	// Each question may take its whole wait: the run's limit is on top of those
-	wait := time.Duration(len(answers)) * questionWaitIn(h.env)
+	wait := questionsTime(len(answers), questionWaitIn(h.env))
 	r := n.run(h, devices, wait, append([]string{answersName, string(b), path}, argv[1:]...))
 	r.what = strings.Join(argv, " ") + " (on a terminal)"
 	return r
@@ -88,6 +88,20 @@ func (h *Home) OnATerminal(answers []Answer, args ...string) *Result {
 // questionWait is how long the answers program waits for each question (60 s when unset): a
 // test of that limit sets it shorter.
 const questionWait = "BEAM_CONTRACT_QUESTION_WAIT"
+
+// questionsMax is the most the questions may add to a run's limit.
+const questionsMax = 24 * time.Hour
+
+// questionsTime is how long n questions may take, each its wait, and at most questionsMax.
+func questionsTime(n int, each time.Duration) time.Duration {
+	if n <= 0 {
+		return 0
+	}
+	if each > questionsMax/time.Duration(n) {
+		return questionsMax
+	}
+	return time.Duration(n) * each
+}
 
 // questionWaitIn is the wait for each question that env gives the answers program.
 func questionWaitIn(env map[string]string) time.Duration {
