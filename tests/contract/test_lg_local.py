@@ -1,5 +1,5 @@
 """An LG TV's commands (beam tv), part 3: the commands that don't hold an SSAP connection.
-Help and usage, host, YouTube links and search, cast, and Developer Mode. See lg_harness.py for
+Help and usage, host, YouTube links and search, cast, and Developer Mode. See test_lg.py for
 how these run.
 
 Not covered, because they leave this computer: playing a YouTube video (DIAL on the TV's

@@ -1,7 +1,7 @@
 """Google Cast (#16): finding Cast devices, the cast service's CastLink against a fake helper
 process, the player over a fake link, and beam's chromecast TVs with fake tools. The helper and
 the commands themselves are beam-core's (core/internal/drivers/chromecast, and
-core/internal/contract/chromecast and tests/contract/test_cast_pipe.py). Nothing here talks to a real device."""
+contract/test_beam_chromecast.py and test_cast_pipe.py). Nothing here talks to a real device."""
 
 import contextlib
 import http.client

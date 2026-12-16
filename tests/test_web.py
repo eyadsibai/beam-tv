@@ -1,5 +1,5 @@
 """beam web's page (core/internal/web/web.html): what its JavaScript does with a link, and with the
-lists as the status comes in. What the server does is in core/internal/contract/web."""
+lists as the status comes in. What the server does is in tests/contract/test_beam_web.py."""
 import json
 import os
 import pathlib
