@@ -3,7 +3,9 @@
 package screen
 
 import (
+	"encoding/json"
 	"os"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -141,8 +143,16 @@ func TestFromBeam_BeamStatusHasIt(t *testing.T) {
     "streaming": true,
     "audio": "tv"
   }`
-	if !strings.Contains(r.Out, want) {
+	if !strings.Contains(r.Out, want) { // the keys, in this order
 		t.Errorf("beam status --json:\n%s\nwant in it\n%s", r.Out, want)
+	}
+	var got struct{ Screen map[string]any }
+	if err := json.Unmarshal([]byte(r.Out), &got); err != nil {
+		t.Fatalf("beam status --json isn't JSON: %v\n%s", err, r.Out)
+	}
+	if w := (map[string]any{"active": true, "mode": "sunshine", "layout": "extend", "output": "TV", "sunshine": true,
+		"streaming": true, "audio": "tv"}); !reflect.DeepEqual(got.Screen, w) {
+		t.Errorf("its screen is %v, want %v", got.Screen, w)
 	}
 }
 
