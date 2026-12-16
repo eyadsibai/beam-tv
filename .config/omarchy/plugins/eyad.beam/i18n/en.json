@@ -219,6 +219,7 @@
   "service.action.headlessOff": "Removing virtual screen",
   "service.action.headlessOn": "Creating virtual screen",
   "service.action.mirror": "Mirroring to the TV screen",
+  "service.action.openApp": "Opening %1",
   "service.action.scene": "Scene: %1",
   "service.action.screenOff": "Stopping wireless TV screen",
   "service.action.screenOn": "Starting wireless TV screen",

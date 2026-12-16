@@ -428,6 +428,23 @@ func TestSafeSetting(t *testing.T) {
 	}
 }
 
+func TestSafeSettings(t *testing.T) {
+	for line, ok := range map[string]bool{
+		`true&&BEAM_TV_HOST=mytv`:                false,
+		`true&BEAM_TV_HOST=mytv`:                 false,
+		`false||BEAM_TV_HOST=mytv`:               false,
+		`true; BEAM_TV_den=dlna\ mytv`:           false,
+		`true; BEAM_TV_den="dlna 127.0.0.1"mytv`: false,
+		`true&&BEAM_TV_HOST=127.0.0.1`:           true,
+		`true; BEAM_TV_den=dlna\ 127.0.0.1`:      true,
+		`true; BEAM_TV_den='dlna 127.0.'0.1`:     true,
+	} {
+		if err := safeSettings(line); (err == nil) != ok {
+			t.Errorf("%q: %v", line, err)
+		}
+	}
+}
+
 // An address is one however its characters are written.
 func TestSafeInput(t *testing.T) {
 	for text, ok := range map[string]bool{
@@ -724,8 +741,9 @@ func TestLoopback(t *testing.T) {
 func TestLoopback_AskedAgainInTheSameTest(t *testing.T) {
 	t.Parallel()
 	lock := filepath.Join(t.TempDir(), "lock") // not the run's: another run may have it
+	ports := []int{freePort(t)}                // a TV's own, as it were: one with none needs no turn
 	held := &recorder{TB: t}
-	if host := loopback(held, true, lock, nil); host != "127.0.0.1" {
+	if host := loopback(held, true, lock, ports); host != "127.0.0.1" {
 		t.Fatal(host)
 	}
 	ended := false
@@ -740,7 +758,7 @@ func TestLoopback_AskedAgainInTheSameTest(t *testing.T) {
 		as   testing.TB
 	}{{"itself", held}, {"a subtest", named{t, t.Name() + "/pair"}}} {
 		r := &recorder{TB: c.as}
-		if done := asks(r, lock, 10*time.Second); !done {
+		if done := asks(r, lock, ports, 10*time.Second); !done {
 			t.Fatalf("%s: it waited for its own turn", c.name)
 		}
 		if said := r.end(); said != refused {
@@ -749,17 +767,47 @@ func TestLoopback_AskedAgainInTheSameTest(t *testing.T) {
 	}
 	other := &recorder{TB: named{t, t.Name() + "Too"}}
 	defer other.end()
-	if asks(other, lock, time.Second) {
+	if asks(other, lock, ports, time.Second) {
 		t.Fatalf("another test didn't wait for its turn; it said %q", other.said)
 	}
 	held.end()
 	ended = true
-	if !asks(other, lock, 10*time.Second) {
+	if !asks(other, lock, ports, 10*time.Second) {
 		t.Fatal("another test didn't have the turn after")
 	}
 	if len(other.said) > 0 {
 		t.Errorf("another test had the turn, and it said %q", other.said)
 	}
+}
+
+// A simulator on random ports can't clash with another on 127.0.0.1, so with only that address
+// it takes no turn: not while another test has it, nor in the test that has it.
+func TestLoopback_NoPortsNoTurn(t *testing.T) {
+	t.Parallel()
+	lock := filepath.Join(t.TempDir(), "lock")
+	held := &recorder{TB: t}
+	loopback(held, true, lock, []int{freePort(t)})
+	defer held.end()
+	for _, as := range []testing.TB{named{t, t.Name() + "Too"}, held} {
+		r := &recorder{TB: as}
+		if !asks(r, lock, nil, 10*time.Second) {
+			t.Fatalf("%s waited for a turn", as.Name())
+		}
+		if said := r.end(); said != "" {
+			t.Errorf("%s: it said %q", as.Name(), said)
+		}
+	}
+}
+
+// freePort is a port free on 127.0.0.1 just now.
+func freePort(t *testing.T) int {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	return l.Addr().(*net.TCPAddr).Port
 }
 
 // named is t, by another name.
@@ -772,16 +820,16 @@ func (n named) Name() string { return n.name }
 
 var asking sync.Map // the recorders whose loopback hasn't returned, and the channel it closes
 
-// asks is whether r's request for 127.0.0.1 (taking turns on lock), made now or before, has
-// ended within wait.
-func asks(r *recorder, lock string, wait time.Duration) bool {
+// asks is whether r's request for 127.0.0.1 with ports (taking turns on lock), made now or
+// before, has ended within wait.
+func asks(r *recorder, lock string, ports []int, wait time.Duration) bool {
 	done := make(chan struct{})
 	if was, ok := asking.LoadOrStore(r, done); ok {
 		done = was.(chan struct{})
 	} else {
 		go func() {
 			defer close(done)
-			loopback(r, true, lock, nil)
+			loopback(r, true, lock, ports)
 		}()
 	}
 	select {
@@ -881,5 +929,54 @@ func TestWithoutNamespace(t *testing.T) {
 			strings.Contains(string(out), "\ntesting: warning: no tests to run\n") != (c.code == 0) {
 			t.Errorf("%s=%s go test %s: %v, and it said %q", needVar, c.need, c.pattern, err, out)
 		}
+	}
+}
+
+// A process that SIGKILL takes a while to end (a loaded runner): the test's end waits for it
+// to go, so nothing of the home is left running after it (#324). Not parallel: kill is the
+// package's, so nothing else may run meanwhile.
+func TestTheEndOfATest_ASlowDeath(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("macOS doesn't show another process's HOME")
+	}
+	ignored := 0
+	kill = func(p *os.Process) error {
+		if ignored < 15 { // 15 rounds of 20 ms, about 300 ms: past the 10 rounds of before
+			ignored++
+			return nil // said, not yet done
+		}
+		return p.Kill()
+	}
+	defer func() { kill = func(p *os.Process) error { return p.Kill() } }()
+	r := &recorder{TB: t}
+	h := New(r)
+	h.Script("sleep 121 >/dev/null 2>&1 &").Wait()
+	if said := r.end(); strings.Count(said, "sleep 121") != 1 {
+		t.Errorf("it said %q", said)
+	}
+	if left := homed(h.Dir); len(left) > 0 {
+		t.Errorf("still running: %v", left)
+	}
+	if _, err := os.Stat(h.Dir); err == nil {
+		t.Errorf("%s is still there", h.Dir)
+	}
+}
+
+// A folder a test made read-only (a config beam can't write) is removed with the rest.
+func TestTheEndOfATest_AReadOnlyFolder(t *testing.T) {
+	t.Parallel()
+	r := &recorder{TB: t}
+	h := New(r)
+	h.File("config/beam/config", "BEAM_TV=x\n", 0o400)
+	if err := os.Chmod(h.Path("config/beam"), 0o500); err != nil {
+		t.Fatal(err)
+	}
+	if said := r.end(); said != "" {
+		t.Errorf("it said %q", said)
+	}
+	if _, err := os.Stat(h.Dir); err == nil {
+		os.Chmod(h.Path("config/beam"), 0o700)
+		os.RemoveAll(h.Dir)
+		t.Errorf("%s was still there", h.Dir)
 	}
 }
