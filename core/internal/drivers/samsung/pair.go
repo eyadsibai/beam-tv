@@ -17,6 +17,9 @@ import (
 
 // beam pair: pair with the TV again, as samsungtv pair did.
 
+const pairingHelp = "If the prompt didn't appear, remove Beam from the TV's Settings > General > External Device Manager > " +
+	"Device Connect Manager > Device List, then pair again. Deleting Beam's token doesn't clear that list."
+
 // Pair pairs with the TV (device.Pairer): it checks the TV answers REST, says to accept
 // the prompt on out, and pairs into a file of this attempt's own, which replaces the
 // TV's token only once the TV has let Beam in, so a pairing that fails leaves the old
@@ -140,7 +143,11 @@ func (d *Driver) pairTemp(ctx context.Context, token string, out io.Writer) (tmp
 	s.Close()
 	var re *remoteErr
 	if errors.As(err, &re) {
-		return "", false, device.Wrap(re.kind, "pairing failed: "+re.why, err)
+		message := "pairing failed: " + re.why
+		if errors.Is(err, device.ErrNotPaired) || errors.Is(err, device.ErrNoAnswer) {
+			message += "\n" + pairingHelp
+		}
+		return "", false, device.Wrap(re.kind, message, err)
 	}
 	if err != nil {
 		return "", false, err
