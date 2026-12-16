@@ -312,13 +312,18 @@ func TestLG_MoonlightBehindAnotherAppIsStartedAgain(t *testing.T) {
 	if st := tv.state(); st.App != "netflix" || !slices.Contains(st.Running, lgMoonlight) {
 		t.Fatalf("the TV shows %s, running %v: want Netflix, with Moonlight behind it", st.App, st.Running)
 	}
-	started := false // since the test began: only a Moonlight that started connects
+	// Only a Moonlight that started connects. One that isn't running comes on screen only once
+	// this test puts it there, so its close is seen however late the test looks.
+	tv.sim.Set(to{"launch_delay": 3600})
+	closed, shown := false, false
 	over := h.moonlight(func() bool {
 		st := tv.state()
-		if !slices.Contains(st.Running, lgMoonlight) {
-			started = true
+		closed = closed || !slices.Contains(st.Running, lgMoonlight)
+		if closed && !shown && len(st.Launches) > 0 { // and launched since: it's done starting
+			tv.show(lgMoonlight)
+			shown, st.App = true, lgMoonlight
 		}
-		return started && st.App == lgMoonlight
+		return closed && st.App == lgMoonlight
 	})
 	h.ok(extended+streaming, "", "on")
 	tv.wantLaunches(intoTheStream)
