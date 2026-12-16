@@ -161,7 +161,7 @@ func (b *beam) setUp(ctx context.Context, want string) error {
 	}
 	var names []string
 	if len(tvs) > 0 {
-		if names, err = b.setUpTVs(ctx, tvs, setUpAs); err != nil {
+		if names, err = b.setUpTVs(ctx, tvs, s); err != nil {
 			return err
 		}
 	} else if len(found) == 0 {
@@ -224,8 +224,16 @@ func (b *beam) setUp(ctx context.Context, want string) error {
 }
 
 // setUpTVs lists the TVs found, asks which to set up, and does: their names, the first of them
-// the current TV now.
-func (b *beam) setUpTVs(ctx context.Context, tvs []discover.Device, setUpAs func(discover.Device) string) ([]string, error) {
+// the current TV now. s are the settings they're known by.
+func (b *beam) setUpTVs(ctx context.Context, tvs []discover.Device, s *config.Dict) ([]string, error) {
+	as := make([]string, len(tvs))
+	others := make([][]string, len(tvs))
+	for i, d := range tvs {
+		as[i], others[i] = savedAs(ctx, s, d)
+	}
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
 	fmt.Fprintln(b.stdout)
 	for i, d := range tvs {
 		what := cmp.Or(kindWords[d.Kind], "casting only")
@@ -233,13 +241,16 @@ func (b *beam) setUpTVs(ctx context.Context, tvs []discover.Device, setUpAs func
 			what += ", Google Cast"
 		}
 		row := fmt.Sprintf("  %d) %s — %s  (%s)", i+1, d.Name, d.IP, what)
-		if n := setUpAs(d); n != "" {
-			row += "  [set up as " + n + "]"
+		if as[i] != "" {
+			row += "  [set up as " + as[i] + "]"
 		}
 		fmt.Fprintln(b.stdout, row)
 	}
 	fmt.Fprintln(b.stdout)
-	picked := tvs
+	var picked []int // all of them, but for one picked
+	for i := range tvs {
+		picked = append(picked, i)
+	}
 	if len(tvs) > 1 {
 		if !onTerminal(os.Stdin) {
 			return nil, b.quit("found %d TVs; pick one: beam setup <ip>", len(tvs))
@@ -253,12 +264,17 @@ func (b *beam) setUpTVs(ctx context.Context, tvs []discover.Device, setUpAs func
 			if i < 0 {
 				return nil, b.quit("no TV %s", discover.Clean(answer))
 			}
-			picked = tvs[i : i+1]
+			picked = []int{i}
 		}
 	}
 	var names []string
-	for _, d := range picked {
-		name, err := b.setUpTV(ctx, d, setUpAs(d), names)
+	for _, i := range picked {
+		if as[i] == "" {
+			for _, n := range others[i] {
+				fmt.Fprintf(b.stderr, "%s was at this address, but this looks like another TV\n", n)
+			}
+		}
+		name, err := b.setUpTV(ctx, tvs[i], as[i], names)
 		if err != nil {
 			return nil, err
 		}
@@ -580,10 +596,7 @@ func (b *beam) openTV(name string) *command {
 	_, all := config.TVs(s)
 	cfg := device.Config{Kind: "lg"}
 	if tv := all[name]; tv != nil {
-		cfg = device.Config{Name: name, Kind: tv.Value("kind"), Host: tv.Value("host"), Fields: map[string]string{}}
-		for _, k := range tv.Keys() {
-			cfg.Fields[k] = tv.Value(k)
-		}
+		cfg = tvConfig(name, tv)
 	}
 	drv, err := device.Open(cfg)
 	if err != nil {

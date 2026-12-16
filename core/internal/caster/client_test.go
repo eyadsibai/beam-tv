@@ -335,6 +335,19 @@ func TestOnlyAddGoesOn(t *testing.T) {
 	}
 }
 
+// TestStopAServiceThatsEnding: a service of another install (an upgrade) that is ending by
+// itself hangs up without a word, and has let go of its lock by the time it's looked at. It
+// isn't playing, and nothing was stopped: stop says nothing is playing (#383).
+func TestStopAServiceThatsEnding(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	h.fake(func(string) string { return "" })
+	answer, err := h.client(io.Discard).send("stop", nil, nil, nil)
+	if err != nil || answer != nil {
+		t.Errorf("stop: %v, %v; want no answer, as from no service", answer, err)
+	}
+}
+
 func (h *home) client(stderr io.Writer) *client {
 	c := newClient(h.run, h.state, stderr)
 	c.helloWait, c.stopWait, c.startWait = 300*time.Millisecond, 300*time.Millisecond, 2*time.Second

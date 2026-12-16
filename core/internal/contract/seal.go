@@ -63,6 +63,24 @@ var sealedNames = strings.Join(slices.Concat(folders, buses, leadsOut, []string{
 // changes is a line of settings that sets, unsets or exports one of those.
 var changes = regexp.MustCompile(unseals.String() + `|\b(?:unset|export|declare|typeset|readonly)\b[^\n;]*\b(?:` + sealedNames + `)\b`)
 
+// rules are what a run may reach. The zero value, ordinary, is the seal's own: loopback alone,
+// with Beam's searches of the network off. A run in a lab whose check passed (lab_linux.go)
+// may search, and may be given TEST-NET-1's addresses (192.0.2.0/24) and IPv6 link-local
+// ones, which are all the lab's network has. Nothing else changes for it. Only sealed makes
+// rules for a lab, and only from the *Network that Lab(t) gives the test that asked for it:
+// no variable, file or argument can.
+type rules struct{ lab bool }
+
+var ordinary rules
+
+var testNet = netip.MustParsePrefix("192.0.2.0/24")
+
+// mayHave is whether a run may be given this address.
+func (r rules) mayHave(ip netip.Addr) bool {
+	ip = ip.Unmap()
+	return ip.IsLoopback() || r.lab && (testNet.Contains(ip) || ip.Is6() && ip.IsLinkLocalUnicast())
+}
+
 // realTools is where each of the plain tools really is.
 var realTools = sync.OnceValue(func() map[string]string {
 	at := map[string]string{}
@@ -76,7 +94,8 @@ var realTools = sync.OnceValue(func() map[string]string {
 
 // sealed is nil when a run in this home with these arguments, this on stdin and this
 // environment can reach only the home and loopback.
-func sealed(home string, args []string, input string, env map[string]string) error {
+func sealed(home string, args []string, input string, env map[string]string, lab *Network) error {
+	r := rules{lab: lab != nil && lab.checked}
 	for _, name := range folders {
 		if !inside(home, env[name]) || strings.Contains(env[name], ":") {
 			return fmt.Errorf("%s is %q, outside the scratch home", name, env[name])
@@ -93,7 +112,7 @@ func sealed(home string, args []string, input string, env map[string]string) err
 			return fmt.Errorf("%s is set: it leads out of the scratch home", name)
 		}
 	}
-	if env["BEAM_NO_DISCOVERY"] != "1" {
+	if off := env["BEAM_NO_DISCOVERY"]; off != "1" && !(r.lab && off == "") {
 		return fmt.Errorf("BEAM_NO_DISCOVERY is %q: beam would search the network", env["BEAM_NO_DISCOVERY"])
 	}
 	programs, err := os.ReadDir(env["PATH"])
@@ -108,7 +127,7 @@ func sealed(home string, args []string, input string, env map[string]string) err
 		return fmt.Errorf("%s on the PATH is %s, neither the plain tool of that name nor a stand-in", p.Name(), path)
 	}
 	for name, value := range env {
-		if err := cmp.Or(onlyLoopback(value), safeSetting(name, value)); err != nil {
+		if err := cmp.Or(r.onlyLoopback(value), r.safeSetting(name, value)); err != nil {
 			return fmt.Errorf("%s: %w", name, err)
 		}
 	}
@@ -116,18 +135,18 @@ func sealed(home string, args []string, input string, env map[string]string) err
 		if name := unseals.FindString(arg); name != "" {
 			return fmt.Errorf("it sets %s for what it runs: use With", strings.TrimRight(name, "+="))
 		}
-		if err := safeInput(arg); err != nil {
+		if err := r.safeInput(arg); err != nil {
 			return err
 		}
 	}
-	if err := safeStdin(input); err != nil {
+	if err := r.safeStdin(input); err != nil {
 		return fmt.Errorf("stdin: %w", err)
 	}
-	return sealedFiles(home)
+	return r.sealedFiles(home)
 }
 
 // sealedFiles checks what's in the home: the config, and what beam has learned and kept.
-func sealedFiles(home string) error {
+func (r rules) sealedFiles(home string) error {
 	programs := []string{filepath.Join(home, "bin"), filepath.Join(home, "install")} // checked above, or the checkout's
 	return filepath.WalkDir(home, func(path string, d os.DirEntry, err error) error {
 		switch {
@@ -151,7 +170,7 @@ func sealedFiles(home string) error {
 			return nil
 		}
 		if err == nil {
-			err = safeFile(string(b))
+			err = r.safeFile(string(b))
 		}
 		if name := filepath.Base(path); err == nil && (name == "config" || name == "learned") { // bash sources them
 			if found := changes.FindString(string(b)); found != "" {
@@ -161,7 +180,7 @@ func sealedFiles(home string) error {
 			}
 		}
 		if err == nil && filepath.Base(filepath.Dir(path)) == "scenes" { // beam's arguments, a command a line
-			err = safeInput(string(b))
+			err = r.safeInput(string(b))
 		}
 		if err != nil {
 			return fmt.Errorf("%s: %w", path, err)
@@ -191,9 +210,9 @@ func inside(home, path string) bool {
 var ipv4 = regexp.MustCompile(`[0-9]+(\.[0-9]+){3,}`)
 
 // safeFile checks a file of Beam's: settings, or JSON, or neither.
-func safeFile(text string) error {
+func (r rules) safeFile(text string) error {
 	joined := strings.Join(shellLines(text), "\n") // as bash reads it: a line that ends in \ joined, no comments
-	return cmp.Or(onlyLoopback(text), safeTVs(text), safeJSON(text), safeSettings(text), safeSettings(joined))
+	return cmp.Or(r.onlyLoopback(text), r.safeTVs(text), r.safeJSON(text), r.safeSettings(text), r.safeSettings(joined))
 }
 
 // assignments are the settings in a file, wherever in a line they are: an array's element
@@ -207,13 +226,13 @@ var subscript = regexp.MustCompile(`[A-Za-z_]\w*\[([^\]\n]*[^0-9\]\n][^\]\n]*|)\
 
 // safeSettings checks the hosts in a file of settings, read by Beam's own parser and then, in
 // case that has a fault or the bash beam (which sources the file) sees more, by a rougher look.
-func safeSettings(text string) error {
+func (r rules) safeSettings(text string) error {
 	// A $ is kept, not replaced with this process's variables: safeSetting refuses it in a host
 	const dollar = "\ue000"
 	text = strings.ReplaceAll(text, "$", dollar)
 	read := config.ParseSettings(text)
 	for _, name := range read.Keys() {
-		if err := safeSetting(name, strings.ReplaceAll(read.Value(name), dollar, "$")); err != nil {
+		if err := r.safeSetting(name, strings.ReplaceAll(read.Value(name), dollar, "$")); err != nil {
 			return err
 		}
 	}
@@ -232,7 +251,7 @@ func safeSettings(text string) error {
 		}
 		// Decode the shell quoting with the same parser, with variables still masked.
 		value := config.ParseSettings(name + "=" + m[2])
-		if err := safeSetting(name, strings.ReplaceAll(value.Value(name), dollar, "$")); err != nil {
+		if err := r.safeSetting(name, strings.ReplaceAll(value.Value(name), dollar, "$")); err != nil {
 			return err
 		}
 	}
@@ -426,7 +445,7 @@ func namesHost(name string) bool {
 
 // safeSetting checks the host in a setting that has one, found as Beam finds it:
 // BEAM_TV_den="lg <host> ...", BEAM_SPEAKER_den, BEAM_SPEAKER=heos:<host>, LGTV_HOST, https_proxy.
-func safeSetting(name, value string) error {
+func (r rules) safeSetting(name, value string) error {
 	if value == "" || !namesHost(name) {
 		return nil
 	}
@@ -437,7 +456,7 @@ func safeSetting(name, value string) error {
 		return fmt.Errorf("%s isn't a loopback address: the shell would change it", value)
 	}
 	var hosts []string
-	safe := safeHost
+	safe := r.safeHost
 	var plain []string // a rougher look at the same: kind, host
 	for _, word := range strings.Fields(value) {
 		if !strings.Contains(word, "=") {
@@ -448,11 +467,11 @@ func safeSetting(name, value string) error {
 	case isHost(name):
 		hosts = []string{value}
 	case isURL(name):
-		return safeURL(value)
+		return r.safeURL(value)
 	case strings.HasPrefix(name, "BEAM_LIBRARY_"): // "<kind> <url> [user=<id>]"
 		for i, word := range strings.Fields(value) {
 			if i == 1 || strings.Contains(word, "://") {
-				if err := safeURL(word); err != nil {
+				if err := r.safeURL(word); err != nil {
 					return err
 				}
 			}
@@ -472,7 +491,7 @@ func safeSetting(name, value string) error {
 			hosts = append(hosts, plain[1])
 		}
 		if parsed.Value("kind") == "cec" {
-			safe = safeAdapter
+			safe = r.safeAdapter
 		}
 	}
 	for _, host := range hosts {
@@ -490,7 +509,7 @@ func safeSetting(name, value string) error {
 var macFromSetting = regexp.MustCompile(`(^|\s)mac=\$(?:[A-Za-z_]\w*|\{[A-Za-z_]\w*\})(\s|$)`)
 
 // safeURL is safeHost for a URL's host. A proxy may be written without http://.
-func safeURL(text string) error {
+func (r rules) safeURL(text string) error {
 	if !strings.Contains(text, "://") {
 		text = "http://" + text
 	}
@@ -498,15 +517,15 @@ func safeURL(text string) error {
 	if err != nil {
 		return fmt.Errorf("%s isn't a URL whose host is known to be safe", text)
 	}
-	return safeHost(u.Host)
+	return r.safeHost(u.Host)
 }
 
 // safeJSON checks each host in a JSON file, or in one with a JSON value a line.
-func safeJSON(text string) error {
+func (r rules) safeJSON(text string) error {
 	for _, part := range append(strings.Split(text, "\n"), text) {
 		var v any
 		if json.Unmarshal([]byte(part), &v) == nil {
-			if err := safeValue(v); err != nil {
+			if err := r.safeValue(v); err != nil {
 				return err
 			}
 		}
@@ -514,11 +533,11 @@ func safeJSON(text string) error {
 	return nil
 }
 
-func safeValue(v any) error {
+func (r rules) safeValue(v any) error {
 	switch v := v.(type) {
 	case []any:
 		for _, x := range v {
-			if err := safeValue(x); err != nil {
+			if err := r.safeValue(x); err != nil {
 				return err
 			}
 		}
@@ -527,12 +546,12 @@ func safeValue(v any) error {
 			switch strings.ToLower(k) {
 			case "host", "hostname", "ip", "addr", "address":
 				if x != nil && x != "" {
-					if err := safeHost(fmt.Sprint(x)); err != nil {
+					if err := r.safeHost(fmt.Sprint(x)); err != nil {
 						return err
 					}
 				}
 			}
-			if err := safeValue(x); err != nil {
+			if err := r.safeValue(x); err != nil {
 				return err
 			}
 		}
@@ -543,16 +562,16 @@ func safeValue(v any) error {
 // safeAdapter is an error unless host is what a TV over HDMI-CEC has for one: "auto" or an
 // adapter (/dev/cec0). One that begins with - is a test's: a name that looks like an option,
 // which no host does.
-func safeAdapter(host string) error {
+func (r rules) safeAdapter(host string) error {
 	if host == "auto" || strings.HasPrefix(host, "/dev/") || strings.HasPrefix(host, "-") {
 		return nil
 	}
-	return safeHost(host)
+	return r.safeHost(host)
 }
 
 // safeHost is an error unless host is a loopback address, with a port or not: written as
 // Go writes one, or as the C library reads numbers (inetAton: 127.1, 2130706433).
-func safeHost(host string) error {
+func (r rules) safeHost(host string) error {
 	ip, err := netip.ParseAddr(strings.TrimSuffix(strings.TrimPrefix(host, "["), "]"))
 	if err != nil {
 		var with netip.AddrPort
@@ -567,7 +586,7 @@ func safeHost(host string) error {
 			}
 		}
 	}
-	if err != nil || !ip.Unmap().IsLoopback() {
+	if err != nil || !r.mayHave(ip) {
 		return fmt.Errorf("%s isn't a loopback address", host)
 	}
 	return nil
@@ -579,11 +598,11 @@ var kindAndHost = regexp.MustCompile(`(?i)(?:^|[\s"'=])(` + strings.Join(slices.
 
 // safeTVs checks the host of each TV or speaker that text names as lg:<host>: an argument, or
 // a scene's line.
-func safeTVs(text string) error {
+func (r rules) safeTVs(text string) error {
 	for _, m := range kindAndHost.FindAllStringSubmatch(ascii(text), -1) {
-		safe := safeHost
+		safe := r.safeHost
 		if config.TVKinds[strings.ToLower(m[1])] == "cec" {
-			safe = safeAdapter
+			safe = r.safeAdapter
 		}
 		if err := safe(m[2]); err != nil {
 			return err
@@ -594,13 +613,13 @@ func safeTVs(text string) error {
 
 // safeInput is onlyLoopback for what a run is told, its arguments and stdin. There a TV may be
 // lg:<host>, and a number may be an address.
-func safeInput(text string) error {
-	if err := cmp.Or(onlyLoopback(text), safeTVs(text)); err != nil {
+func (r rules) safeInput(text string) error {
+	if err := cmp.Or(r.onlyLoopback(text), r.safeTVs(text)); err != nil {
 		return err
 	}
 	for _, word := range words(ascii(text)) {
 		for _, part := range strings.Split(word, ":") {
-			if ip, ok := numeric(part); ok && !ip.IsLoopback() {
+			if ip, ok := numeric(part); ok && !r.mayHave(ip) {
 				return fmt.Errorf("%s is %s, which isn't a loopback address", part, ip)
 			}
 		}
@@ -611,16 +630,16 @@ func safeInput(text string) error {
 // safeStdin is safeInput for what a run reads, where an answer to a question can be a host: a
 // line that's only a name with a dot in it is refused. A name without one (tv) isn't: it can't
 // be told from what tests do type (a command, a name, a code), so there a test has to take care.
-func safeStdin(text string) error {
-	if err := safeInput(text); err != nil {
+func (r rules) safeStdin(text string) error {
+	if err := r.safeInput(text); err != nil {
 		return err
 	}
 	for _, line := range strings.FieldsFunc(ascii(text), func(r rune) bool { return r == '\n' || r == '\r' }) {
 		name := strings.Trim(strings.TrimSpace(line), ".")
-		if !strings.Contains(name, ".") || strings.ContainsAny(name, " \t/") || safeHost(name) == nil {
+		if !strings.Contains(name, ".") || strings.ContainsAny(name, " \t/") || r.safeHost(name) == nil {
 			continue
 		}
-		if ip, ok := numeric(name); !ok || !ip.IsLoopback() { // 127.0.0 is, while 127.0.0.1 is being typed
+		if ip, ok := numeric(name); !ok || !r.mayHave(ip) { // 127.0.0 is, while 127.0.0.1 is being typed
 			return fmt.Errorf("%s may be a host that isn't a loopback address", name)
 		}
 	}
@@ -686,7 +705,7 @@ func words(text string) []string {
 
 // onlyLoopback is an error when text has an IP address that isn't loopback, or a name that
 // would be looked up on the local network.
-func onlyLoopback(text string) error {
+func (r rules) onlyLoopback(text string) error {
 	text = ascii(text)
 	found := ipv4.FindAllString(text, -1)
 	for _, word := range words(text) {
@@ -698,13 +717,17 @@ func onlyLoopback(text string) error {
 				}
 			}
 		}
-		// An IPv6 address, perhaps, after a kind (lg:fe80::1) or not
+		// An IPv6 address, perhaps, after a kind (lg:fe80::1) or not. The first that reads as one,
+		// whole, is the address: the groups after its own colons (1::2 of fe80:1::2) aren't others
 		for more := true; more; _, word, more = strings.Cut(word, ":") {
 			found = append(found, word)
+			if ip, err := netip.ParseAddr(word); err == nil && ip.Is6() {
+				break
+			}
 		}
 	}
 	for _, f := range found {
-		if ip, err := netip.ParseAddr(f); err == nil && !ip.Unmap().IsLoopback() {
+		if ip, err := netip.ParseAddr(f); err == nil && !r.mayHave(ip) {
 			return fmt.Errorf("%s isn't a loopback address", ip)
 		}
 	}

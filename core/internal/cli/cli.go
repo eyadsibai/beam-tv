@@ -19,7 +19,9 @@
 //	apps (mcp.go); beam mpris, the media keys (mpris.go); and beam help and beam menu, the
 //	Omarchy menu's rows (menu.go)
 //
-// Anything else (another kind of TV, a command that isn't here yet, settings it
+// What no TV can be reached for, Go says itself, for any command: a TV that isn't there, a
+// kind there isn't, and devmode on a TV that isn't LG's (core/internal/contract/refusals).
+// Anything else (a kind Go hasn't yet, a command that isn't here yet, settings it
 // can't read) goes back to the bash beam unchanged: Go hands over with BEAM_CORE_DECLINED=1 set,
 // and the bash beam never hands it to Go again. What Go does, it prints exactly as the
 // bash beam prints it, held to that by the contract tests (core/internal/contract/lg,
@@ -300,7 +302,7 @@ const (
 // joins once its driver is in, with the commands it doesn't do yet still declined to bash.
 var goKinds = map[string]map[op]bool{
 	"lg": nil,
-	// Samsung (Go core phase 3): all but devmode (LG's alone, said so by the bash beam) and
+	// Samsung (Go core phase 3): all but devmode (LG's alone, said so before these: run) and
 	// youtube search, whose --on-tv the bash beam refuses for any TV but LG's
 	"samsung": {opStatus: true, opStatusJSON: true, opOn: true, opOff: true, opVol: true, opMute: true,
 		opUnmute: true, opPipe: true, opRemote: true, opApp: true, opClose: true, opInput: true, opKey: true,
@@ -331,7 +333,7 @@ var goKinds = map[string]map[op]bool{
 
 // notYet are the commands Go hands back to the bash beam for a kind whose goKinds entry
 // is nil (all the rest): what the bash beam says itself.
-var notYet = map[string][]op{"chromecast": {opDevmode, opYoutubeSearch}, "dlna": {opDevmode, opYoutubeSearch}}
+var notYet = map[string][]op{"chromecast": {opYoutubeSearch}, "dlna": {opYoutubeSearch}}
 
 // inGo says whether the Go beam does o for a kind of TV.
 func inGo(kind string, o op) bool {
@@ -566,7 +568,14 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	}
 	tv, err := config.ResolveTV(b.wantTV, s)
 	if err != nil {
-		return b.declined()
+		// A TV that isn't there (a LookupError, its only error): the bash beam says so before
+		// any command (tvcommon env), a scene's too, and before a speaker that isn't there
+		fmt.Fprintf(b.stderr, "beam: %s\n", err)
+		var lookup config.LookupError
+		if errors.As(err, &lookup) {
+			b.logErr = lookup.ForLog() // the log's line doesn't list the TVs there are
+		}
+		return 2
 	}
 	if b.inScene {
 		b.wantTV = b.sceneTV
@@ -591,14 +600,17 @@ func (b *beam) run(ctx context.Context, args []string) int {
 		var lookup config.LookupError
 		if errors.As(err, &lookup) {
 			fmt.Fprintf(b.stderr, "beam: %s\n", strings.Trim(err.Error(), "'"))
+			b.logErr = lookup.ForLog() // nor the speakers
 			return 2
 		}
 		return b.declined()
 	}
+	if !tvKinds[kind] { // a kind there isn't: said before any command, a scene's too
+		fmt.Fprintf(b.stderr, "beam: TV '%s' has an unknown kind '%s' (lg, samsung, androidtv, chromecast, dlna or cec)\n",
+			tv.Value("name"), kind)
+		return 1
+	}
 	if own != "" {
-		if !tvKinds[kind] { // a kind that isn't one: the bash beam says so
-			return b.declined()
-		}
 		b.logAs = "beam"
 		if own == "help" {
 			return b.help()
@@ -609,7 +621,7 @@ func (b *beam) run(ctx context.Context, args []string) int {
 		return b.sceneOrUnknown(ctx, words[0], tv)
 	}
 	if screenCmd { // whatever the TV: the desktop's half is the same for them all
-		if !tvKinds[kind] || b.export(tv) != nil {
+		if b.export(tv) != nil {
 			return b.declined()
 		}
 		return b.screenOn(ctx, words, tv)
@@ -617,7 +629,7 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	// The speaker's commands need no TV of Go's kind, nor any TV: beam sonos, and vol, mute
 	// and unmute with a speaker (one with an address: without, they're the TV's)
 	spkCfg, hasSpeaker := speakerOf(spk)
-	if tvKinds[kind] && (o == opSonos || hasSpeaker && (o == opVol || o == opMute || o == opUnmute)) {
+	if o == opSonos || hasSpeaker && (o == opVol || o == opMute || o == opUnmute) {
 		if err := b.export(tv); err != nil {
 			return b.declined()
 		}
@@ -637,6 +649,14 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	// remote's volume keys), but for beam status, which has a line for the speaker too. Go has
 	// the kinds in goKinds (none set up is an LG TV, as in the bash beam: LGTV_HOST, or mDNS,
 	// finds it).
+	// beam devmode is an LG TV's, whatever the current TV: renew with no TV named renews
+	// every LG TV's token, and the rest is said to be LG's alone (devmode)
+	if o == opDevmode && kind != "" && kind != "lg" {
+		if err := b.export(tv); err != nil {
+			return b.declined()
+		}
+		return (&command{beam: b, tv: tv.Value("name"), kind: kind}).devmode(ctx, rest)
+	}
 	if _, ok := goKinds[kind]; kind != "" && !ok {
 		return b.declined()
 	}

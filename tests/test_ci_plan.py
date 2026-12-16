@@ -468,6 +468,17 @@ class Shards(unittest.TestCase):
                 modules = [re.fullmatch(line, text)[1] for text in body.splitlines()]
                 self.assertEqual(modules, sorted(set(modules)))
 
+    def test_a_module_that_starts_a_sunshine_runs_alone(self):
+        # beam screen on needs Sunshine's own ports (47984 and on), and checks that no other
+        # program has them: two such modules side by side make each other's screen fail to start
+        alone = set(re.findall(r'(?m)^    "([\w.]+)": "[^"]+",$',
+                               re.search(r"(?ms)^ALONE = \{\n(.*?)^\}", SHARDS.read_text())[1]))
+        for path in sorted((ROOT / "tests").rglob("test*.py")):
+            if re.search(r"^(from|import) .*\b(screen_harness|sunshine_stub)\b", path.read_text(), re.M):
+                module = ".".join(path.relative_to(ROOT / "tests").with_suffix("").parts)
+                with self.subTest(module):
+                    self.assertIn(module, alone)
+
 
 @unittest.skipUnless(WORKFLOW.exists(), "a package's source without .github")
 class OtherWorkflows(unittest.TestCase):

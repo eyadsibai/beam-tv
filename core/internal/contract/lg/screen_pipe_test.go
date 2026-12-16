@@ -87,7 +87,11 @@ func TestScreenPipeInput(t *testing.T) {
 		p := h.pipe(prefix...).opened()
 		// .26e1 is 2.6 without looking like the short IP address 2.0.0.6 to the seal.
 		p.send("key up", "key Back", "move 3 -4", "move .26e1 1", "click", "scroll -5",
-			"text héllo", "del 2", "enter", "key")
+			"text héllo", "del 2")
+		// Enter uses the SSAP connection. Let the simulator finish reading the
+		// earlier keyboard buttons and scroll from its separate pointer socket.
+		h.Until("pipe pointer input", func() bool { return len(h.state().Pointer) >= 4 })
+		p.send("enter", "key")
 		h.Until("pipe enter", func() bool { return slices.Contains(h.state().Keys, "ENTER") })
 		s := h.state()
 		wantPointer := []lg.Pointer{

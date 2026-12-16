@@ -180,10 +180,31 @@ func SlugInfo(text string) (name string, folded, dropped, truncated bool) {
 	return full, folded, dropped, false
 }
 
-// LookupError is tvcommon's LookupError: a name that isn't there.
-type LookupError string
+// LookupError is tvcommon's LookupError: a name that isn't there. With What, it's "no <What>
+// called <Name> (<Why>)"; without, Text says it all.
+type LookupError struct {
+	What string // TV or speaker
+	Name string // the word given, quoted as Python's repr quotes it
+	Why  string // "known: ..." or "several match: ..."
+	Text string
+}
 
-func (e LookupError) Error() string { return string(e) }
+func (e LookupError) Error() string {
+	if e.What == "" {
+		return e.Text
+	}
+	return fmt.Sprintf("no %s called %s (%s)", e.What, e.Name, e.Why)
+}
+
+// ForLog is what the log's line says: the name given as one whole quoted string, which the
+// log's redaction takes whole, and never those there are. (Cutting Error at " (" would cut a
+// name with one in it, and leave the rest of the name unquoted, so in the clear.)
+func (e LookupError) ForLog() string {
+	if e.What == "" {
+		return e.Text
+	}
+	return "no " + e.What + " called " + e.Name
+}
 
 // Pick finds want among names by exact name, then by unique prefix (trying the old
 // unfolded slug too, so a TV saved earlier as k_che still answers to "Küche").
@@ -222,7 +243,7 @@ func Pick(want string, names []string, what string) (string, error) {
 		}
 		why = "known: " + known
 	}
-	return "", LookupError(fmt.Sprintf("no %s called %s (%s)", what, py.Repr(want), why))
+	return "", LookupError{What: what, Name: py.Repr(want), Why: why}
 }
 
 // TVNamed is the TV word names, exactly or by a unique prefix (beam bedroom vol 20, beam
@@ -332,7 +353,7 @@ func speakerAddress(want string) (kind, host string, isAddr bool, err error) {
 		if isHostname(h) && !strings.Contains(h, "..") {
 			return kind, h, true, nil
 		}
-		return "", "", false, LookupError("not a host name or IP address: " + py.Repr(h))
+		return "", "", false, LookupError{Text: "not a host name or IP address: " + py.Repr(h)}
 	}
 	if looksLikeAddress(want) {
 		return "", want, true, nil

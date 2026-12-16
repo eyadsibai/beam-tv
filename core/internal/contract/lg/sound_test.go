@@ -147,13 +147,20 @@ func (h *home) startAsked(args ...string) *contract.Process {
 	return p
 }
 
-// signal sends sig to p's process group. Once, on a loaded runner, unmute had ended by the
-// time the test let it go on, and all the test said was "no such process" (#384): so it says how
-// and when p ended, and what it left behind.
+// signal sends sig to p's process group, and fails the test, saying how and when p ended and
+// what it left behind, when p had ended before it. Once, on a loaded runner, all the test said
+// was "no such process" (#384).
 func (h *home) signal(p *contract.Process, what string, sig syscall.Signal) {
 	h.t.Helper()
+	before := p.Ended()
 	err := syscall.Kill(-p.PID(), sig)
-	if err == nil && !p.Ended() {
+	if h.afterKill != nil {
+		h.afterKill()
+	}
+	// The kill reached it (it was there, or had ended and not been waited for yet). Ended
+	// now, it had ended before only for a stop: once stopped, a process can't end by itself,
+	// but once continued it may end at once, before this looks (#384)
+	if err == nil && !before && (sig == syscall.SIGCONT || !p.Ended()) {
 		return
 	}
 	if err != nil && err != syscall.ESRCH {
@@ -173,6 +180,17 @@ func (h *home) signal(p *contract.Process, what string, sig syscall.Signal) {
 	}
 	h.t.Fatalf("%s had ended before the test could send it %q: %s, %v after it started\nstdout: %q\nstderr: %q\nleft: %q",
 		what, sig.String(), how, p.Lasted(), r.Out, r.Err, left)
+}
+
+// signal says a process the signal reached was there, though it ends straight after, before
+// signal looks: as unmute does once continued, when a later mute has had its turn (#384).
+func TestSignal_AProcessThatEndsOnceTheSignalComes(t *testing.T) {
+	h := newTV(t)
+	p := h.Script(`trap 'exit 0' CONT; : >ready; while :; do sleep 0.01; done`)
+	h.Until("the script to be ready", func() bool { _, err := os.Stat(h.Path("ready")); return err == nil })
+	h.afterKill = func() { time.Sleep(300 * time.Millisecond) } // this test's home alone
+	h.signal(p, "the script", syscall.SIGCONT)
+	p.Wait().Want(0, "", "")
 }
 
 // lock holds lg-<host>.lock, as another mute or unmute for this TV does, until unlock.

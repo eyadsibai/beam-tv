@@ -41,12 +41,10 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # test modules then rarely conflict here. Linux's are run 49663837248's, modules side by side, 4 at
 # a time (the table at the end of a --parallel job's log)
 UNIT_LINUX = {
-    "contract.test_beam_discover": 234,
     "contract.test_beam_lg_apps": 1,
     "contract.test_beam_lg_youtube": 1,
     "contract.test_beam_library": 48,
     "contract.test_beam_scenes": 10,
-    "contract.test_beam_settings": 15,
     "contract.test_beam_settings_go": 1,
     "contract.test_beam_setup": 612,
     "contract.test_beam_speakers": 81,
@@ -98,7 +96,6 @@ UNIT_LINUX = {
 # test_caster_media are estimates, from Linux's: no macOS run has finished with them yet
 UNIT_MACOS = {
     "contract.test_beam_library": 60,
-    "contract.test_beam_settings": 42,
     "contract.test_beam_speakers": 73,
     "contract.test_caster": 300,
     "contract.test_caster_media": 230,
@@ -127,12 +124,10 @@ UNIT_MACOS = {
 # The contract suite against beam-core on Linux, run --parallel: seconds a module, from the table
 # at the end of a run's log
 CONTRACT_GO_LINUX = {
-    "test_beam_discover": 198,
     "test_beam_lg_apps": 40,
     "test_beam_lg_youtube": 60,
     "test_beam_library": 34,
     "test_beam_scenes": 1,
-    "test_beam_settings": 5,
     "test_beam_settings_go": 52,
     "test_beam_setup": 585,
     "test_beam_speakers": 46,
@@ -155,7 +150,6 @@ CONTRACT_GO_MACOS = {
     "test_beam_lg_apps": 49,
     "test_beam_lg_youtube": 128,
     "test_beam_library": 40,
-    "test_beam_settings": 30,
     "test_beam_settings_go": 40,
     "test_beam_speakers": 43,
     "test_cast_pipe": 80,
@@ -180,6 +174,9 @@ UNLISTED = 1  # seconds, for a module not in the table
 # Modules that can't run beside others (--parallel runs them after the rest, one at a time), named
 # from tests/, and why. check fails when one is no module any suite discovers.
 ALONE = {
+    "contract.test_screen": "Sunshine's own ports: beam screen on fails when another module's Sunshine has them",
+    "contract.test_screen_setup": "Sunshine's own ports: beam screen on fails when another module's Sunshine has them",
+    "contract.test_screen_tv": "Sunshine's own ports: beam screen on fails when another module's Sunshine has them",
 }
 
 

@@ -53,6 +53,9 @@ type home struct {
 	host string
 	t    *testing.T
 	bash bool // the bash beam does it all (BEAM_NO_CORE=1)
+	// afterKill, when set, runs in signal between the kill and what it checks after: a test's
+	// stand-in for a loaded machine, where the test can be held there while the process goes on
+	afterKill func()
 }
 
 // newTV is a home whose only TV, living, is a simulator of its own: on, showing Live TV at
