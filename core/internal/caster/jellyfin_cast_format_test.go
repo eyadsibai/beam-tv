@@ -38,7 +38,9 @@ func TestCastUsesThePixelFormatJellyfinReports(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 	dir := t.TempDir()
+	t.Setenv("HOME", dir)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(dir, "config"))
+	t.Setenv("XDG_STATE_HOME", filepath.Join(dir, "state"))
 	l := library.Library{Name: "jf", Kind: "jellyfin", URL: srv.URL, User: "u1"}
 	if err := l.SaveToken(token, false); err != nil {
 		t.Fatal(err)
