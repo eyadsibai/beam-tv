@@ -25,7 +25,7 @@
 // can't read) goes back to the bash beam unchanged: Go hands over with BEAM_CORE_DECLINED=1 set,
 // and the bash beam never hands it to Go again. What Go does, it prints exactly as the
 // bash beam prints it, held to that by the contract tests (core/internal/contract/lg,
-// core/internal/contract/speakers, tests/contract/test_beam_chromecast.py, ...), which run both.
+// core/internal/contract/speakers, ...), which run both.
 package cli
 
 import (
@@ -767,7 +767,10 @@ func (c *command) signalled(ctx context.Context, do func(context.Context) int) i
 	case code := <-done:
 		return code
 	case sig := <-ch:
-		if catchers.Load() > 0 { // the command's own to say, the next signals too
+		catchers.Lock()
+		theirs := handTo(sig) // the command's own to say, the next signals too
+		catchers.Unlock()
+		if theirs {
 			signal.Stop(ch)
 			return <-done
 		}

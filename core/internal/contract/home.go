@@ -149,6 +149,17 @@ func (h *Home) With(env ...string) *Home {
 	return &with
 }
 
+// Without is the home with these variables unset, for the runs made through it: what a run
+// over ssh hasn't got, say.
+func (h *Home) Without(names ...string) *Home {
+	without := *h
+	without.env = maps.Clone(h.env)
+	for _, name := range names {
+		delete(without.env, name)
+	}
+	return &without
+}
+
 // Input is the home with this as what Beam's runs read on stdin (nothing, otherwise).
 func (h *Home) Input(text string) *Home {
 	with := *h
@@ -244,14 +255,16 @@ func (h *Home) must(err error) {
 	}
 }
 
-// File makes a file in the home, in place of what was there. (Don't write to one with
-// os.WriteFile: what Install or New put there is a link to a real program.)
+// File makes a file in the home, in place of what was there, with this mode whatever the
+// umask (under 077 a key meant to be readable by its group would be 0600). (Don't write to
+// one with os.WriteFile: what Install or New put there is a link to a real program.)
 func (h *Home) File(name, text string, mode os.FileMode) {
 	h.t.Helper()
 	if err := os.Remove(h.Path(name)); err != nil && !os.IsNotExist(err) {
 		h.t.Fatal(err)
 	}
 	h.must(writeFile(h.Path(name), []byte(text), mode))
+	h.must(os.Chmod(h.Path(name), mode))
 }
 
 // writeFile is os.WriteFile, but a program is written under syscall.ForkLock, from open to

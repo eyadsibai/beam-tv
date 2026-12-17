@@ -13,6 +13,7 @@ import (
 	"os"
 	"regexp"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/eyadsibai/beam-tv/core/internal/contract"
@@ -43,6 +44,20 @@ func logLine(t *testing.T, h *contract.Home, pattern string) {
 	}
 	if !regexp.MustCompile(`(?m)^\S+ ` + pattern + `$`).Match(b) {
 		t.Errorf("no line like %q in the log:\n%s", pattern, b)
+	}
+}
+
+// lastLogLine fails the test unless the last line of beam's log matches pattern, after the
+// time and the component's name.
+func lastLogLine(t *testing.T, h *contract.Home, pattern string) {
+	t.Helper()
+	b, err := os.ReadFile(h.Path("state/beam/beam.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSuffix(string(b), "\n"), "\n")
+	if !regexp.MustCompile(`^\S+ ` + pattern + `$`).MatchString(lines[len(lines)-1]) {
+		t.Errorf("the log's last line isn't like %q:\n%s", pattern, b)
 	}
 }
 

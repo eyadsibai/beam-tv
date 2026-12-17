@@ -1,7 +1,7 @@
 """A stand-in for Android's adb, and the Android TV it talks to, for the Python suites that
 run beam on an Android TV (through tests/contract/androidtv_harness.py). The Go contract
-tests, core/internal/contract/androidtv, have it in Go, adb_test.go, which writes and
-answers the same byte for byte (TestADB_SameAsThePythonStub). It never starts an adb server
+tests have it in Go, core/internal/contract/adb, which writes and answers the same byte for
+byte (TestADB_SameAsThePythonStub, in core/internal/contract/androidtv). It never starts an adb server
 and never touches a device or the network.
 
 The tests run it as `adb`, through a small wrapper. It records each run's arguments in

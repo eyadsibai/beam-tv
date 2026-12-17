@@ -48,7 +48,7 @@ var folders = []string{"HOME", "PATH", "TMPDIR", "XDG_CONFIG_HOME", "XDG_STATE_H
 	"XDG_RUNTIME_DIR"}
 
 // leadsOut are variables that lead to a desktop session, or have a program run code of its own.
-var leadsOut = []string{"DISPLAY", "WAYLAND_DISPLAY", "WAYLAND_SOCKET", "HYPRLAND_INSTANCE_SIGNATURE", "SWAYSOCK",
+var leadsOut = []string{"DISPLAY", "WAYLAND_DISPLAY", "WAYLAND_SOCKET", "SWAYSOCK",
 	"PULSE_SERVER", "PIPEWIRE_REMOTE", "PIPEWIRE_RUNTIME_DIR", "PULSE_RUNTIME_PATH", "SSH_AUTH_SOCK", "BASH_ENV", "ENV",
 	"LD_PRELOAD", "DYLD_INSERT_LIBRARIES", "PYTHONPATH", "PYTHONSTARTUP"}
 
@@ -58,7 +58,14 @@ var buses = []string{"DBUS_SESSION_BUS_ADDRESS", "DBUS_SYSTEM_BUS_ADDRESS"}
 // unseals is a script that changes what is checked here, for what it runs.
 var unseals = regexp.MustCompile(`\b(?:` + sealedNames + `)\+?=`)
 
-var sealedNames = strings.Join(slices.Concat(folders, buses, leadsOut, []string{"BEAM_NO_DISCOVERY"}), "|")
+var sealedNames = strings.Join(slices.Concat(folders, buses, leadsOut, []string{"BEAM_NO_DISCOVERY", hyprland, pretendDesktop}), "|")
+
+// The wireless screen's tests run on a pretend desktop (contract/desktop): a Hyprland whose
+// instance is named sim-<n>, and the folder its state is in, which is the home's.
+const (
+	hyprland       = "HYPRLAND_INSTANCE_SIGNATURE"
+	pretendDesktop = "SCREEN_DESKTOP"
+)
 
 // changes is a line of settings that sets, unsets or exports one of those.
 var changes = regexp.MustCompile(unseals.String() + `|\b(?:unset|export|declare|typeset|readonly)\b[^\n;]*\b(?:` + sealedNames + `)\b`)
@@ -111,6 +118,12 @@ func sealed(home string, args []string, input string, env map[string]string, lab
 		if _, ok := env[name]; ok {
 			return fmt.Errorf("%s is set: it leads out of the scratch home", name)
 		}
+	}
+	if sig, ok := env[hyprland]; ok && !strings.HasPrefix(sig, "sim-") {
+		return fmt.Errorf("%s is %q, not a stand-in's: it may lead to the real one", hyprland, sig)
+	}
+	if dir, ok := env[pretendDesktop]; ok && !inside(home, dir) {
+		return fmt.Errorf("%s is %q, outside the scratch home", pretendDesktop, dir)
 	}
 	if off := env["BEAM_NO_DISCOVERY"]; off != "1" && !(r.lab && off == "") {
 		return fmt.Errorf("BEAM_NO_DISCOVERY is %q: beam would search the network", env["BEAM_NO_DISCOVERY"])
@@ -713,6 +726,11 @@ func numeric(text string) (netip.Addr, bool) {
 // localNames are the endings of names that a local network's own name service answers for.
 var localNames = []string{".local", ".lan", ".home", ".internal", ".localdomain", ".home.arpa", ".box"}
 
+// lgHomeScreen is an LG TV's Home screen, an app, which Beam notes as what a TV showed
+// (~/.local/state/beam/lg-previous.json): its name ends as a local one's does, but nothing
+// looks it up.
+const lgHomeScreen = "com.webos.app.home"
+
 func words(text string) []string {
 	return strings.FieldsFunc(text, func(r rune) bool {
 		return unicode.IsSpace(r) || unicode.IsControl(r) || strings.ContainsRune("\"'=/@,;()<>[]", r)
@@ -728,7 +746,7 @@ func (r rules) onlyLoopback(text string) error {
 		for _, part := range strings.Split(word, ":") {
 			name := strings.ToLower(strings.TrimSuffix(part, "."))
 			for _, ending := range localNames {
-				if strings.HasSuffix(name, ending) && name != ending {
+				if strings.HasSuffix(name, ending) && name != ending && name != lgHomeScreen {
 					return fmt.Errorf("%s would be looked up on the local network", part)
 				}
 			}

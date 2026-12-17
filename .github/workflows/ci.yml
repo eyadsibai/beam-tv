@@ -378,7 +378,9 @@ jobs:
       # The contract tests in Go run in a network of their own, with only loopback in it. Ubuntu
       # refuses them one until this is set; BEAM_TEST_OWN_NETWORK fails a run that has none
       # Sunshine's ports lie among those the system gives to connections out: a test's own
-      # connection on one of them fails another test of beam screen
+      # connection on one of them fails another test of beam screen. A reservation is a
+      # network's own, so this one covers what runs here; the contract tests reserve them again
+      # in theirs (core/internal/contract/namespace_linux.go)
       - name: User namespaces, and Sunshine's ports kept free
         run: |
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
@@ -444,8 +446,9 @@ jobs:
         with:
           go-version-file: core/go.mod
           cache: false
-      # What go's contract tests need: a network of their own, Sunshine's ports kept free, and a
-      # session bus for the media keys' (go, above, says why)
+      # What go's contract tests need: a network of their own, Sunshine's ports kept free (they
+      # reserve them again in their network), and a session bus for the media keys' (go, above,
+      # says why)
       - name: User namespaces, and Sunshine's ports kept free
         run: |
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
@@ -455,9 +458,12 @@ jobs:
           if ! command -v dbus-daemon >/dev/null; then
             .github/apt-install.sh --no-install-recommends dbus-daemon
           fi
+      # With one address, the suites that need a TV's fixed ports take turns across packages,
+      # so a package's time is mostly its wait for the others: contract/lg alone takes some 4-5
+      # minutes, and passed Go's default 10 here once the LG screen suites came (#403)
       - name: Contract tests in Go, with one loopback address, as on a Mac
         working-directory: core
-        run: BEAM_CONTRACT_STRICT=1 BEAM_TEST_OWN_NETWORK=1 BEAM_TEST_ONE_LOOPBACK=1 go test ./internal/contract/...
+        run: BEAM_CONTRACT_STRICT=1 BEAM_TEST_OWN_NETWORK=1 BEAM_TEST_ONE_LOOPBACK=1 go test -timeout 30m ./internal/contract/...
 
   # Mirrors docs/install.md, "Ubuntu, Debian, Fedora": scripts/distro-check runs that
   # section's own commands, unchanged but for cloning this checkout, as a new user with sudo
