@@ -231,6 +231,19 @@ jobs:
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           sudo sysctl -w net.ipv4.ip_local_reserved_ports=47984,47989,47990,48010
 
+      # The MPRIS contract suite starts a session bus of its own.
+      - name: dbus-daemon
+        run: |
+          if ! command -v dbus-daemon >/dev/null; then
+            .github/apt-install.sh --no-install-recommends dbus-daemon
+          fi
+
+      - name: Go contract tests against the release-style beam-core
+        working-directory: core
+        run: |
+          BEAM_CORE="$GITHUB_WORKSPACE/.local/bin/beam-core" BEAM_IMPL=go BEAM_CONTRACT_STRICT=1 BEAM_TEST_OWN_NETWORK=1 \
+            go test -count=1 -v ./internal/contract/...
+
       - name: Contract tests against beam-core
         run: BEAM_CONTRACT_STRICT=1 BEAM_IMPL=go BEAM_CORE=$PWD/.local/bin/beam-core python3 -B .github/test-shards.py run contract-go job:${{ strategy.job-index }}/${{ strategy.job-total }} -v --parallel
 

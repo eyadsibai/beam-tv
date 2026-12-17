@@ -247,6 +247,20 @@ class Workflow(unittest.TestCase):
             self.assertNotIn(step, job)
         self.assertIn("contract-one-loopback", re.search(r"(?m)^    needs: \[(.*)\]$", self.jobs["test"])[1].split(", "))
 
+    def test_go_contract_suites_use_packaged_core(self):
+        check_phase = (ROOT / "flake.nix").read_text().split("checkPhase = ", 1)[1].split("runHook postCheck", 1)[0]
+        for name, body, artifact in (
+            ("Linux CI", self.jobs["contract-go"], '"$GITHUB_WORKSPACE/.local/bin/beam-core"'),
+            ("Linux Nix package", check_phase, "${beam-core}/bin/beam-core"),
+        ):
+            with self.subTest(check=name):
+                commands = body.replace("\\\n", " ").splitlines()
+                runs = [line.split() for line in commands if re.search(r"\bgo (?:-C core )?test\b", line)
+                        and "./internal/contract/..." in line.split()]
+                self.assertEqual(len(runs), 1, "expected one Go contract test invocation")
+                self.assertLessEqual({f"BEAM_CORE={artifact}", "-count=1", "BEAM_IMPL=go",
+                                      "BEAM_CONTRACT_STRICT=1", "BEAM_TEST_OWN_NETWORK=1"}, set(runs[0]))
+
     def test_marking_ready_starts_a_run_that_replaces_the_drafts(self):
         # So a draft's light test is never the one that counts: marking it ready runs CI again
         # (ready_for_review), with the event's own draft flag, cancelling a draft run still going;
