@@ -76,7 +76,8 @@ func (s *stage) seek(to float64) bool {
 	return true
 }
 
-const probed = `case "$*" in
+const probed = `for path in "$@"; do :; done
+case "${path##*/}" in
 *broken*) echo "broken: Invalid data found" >&2; exit 1 ;;
 *slow*) : >"${0%/*}/probing"; exec sleep 30 ;;
 *old*) v='"codec_name":"mpeg4","width":640,"height":480' ;;
@@ -84,6 +85,27 @@ const probed = `case "$*" in
 *) v='"codec_name":"h264","pix_fmt":"yuv420p","width":1920,"height":1080' ;;
 esac
 echo '{"streams":[{"index":0,"codec_type":"video",'"$v"',"avg_frame_rate":"25/1"},{"index":1,"codec_type":"audio","codec_name":"aac"}],"format":{"format_name":"mov,mp4","duration":"600"}}'`
+
+func TestProbeFixtureUsesTheFileName(t *testing.T) {
+	k := newTable(t)
+	// On macOS, t.TempDir's path normally contains "folders".
+	if err := os.Mkdir(filepath.Join(k.dir, "folders"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, film := range []struct{ name, codec string }{
+		{"a.mp4", "h264"},
+		{"old.mp4", "mpeg4"},
+	} {
+		path := k.film(filepath.Join("folders", film.name))
+		got, err := Probe(context.Background(), path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if v := got.first("video"); v == nil || v.Codec != film.codec {
+			t.Errorf("%s: video is %+v, want codec %s", film.name, v, film.codec)
+		}
+	}
+}
 
 func newTable(t *testing.T) *table {
 	t.Helper()
