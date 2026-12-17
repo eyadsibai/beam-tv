@@ -2,8 +2,8 @@
 
 Roku support is [#13](https://github.com/eyadsibai/beam-tv/issues/13). Under the Go plan ([#81](https://github.com/eyadsibai/beam-tv/issues/81), [dependency-audit.md](../dependency-audit.md#44-migration-order)), new TV kinds go straight into `beam-core`, so there is never a Python `rokutv`. The order is:
 
-1. **Groundwork (this step):** a simulator, [tests/sim/roku_sim.py](../../tests/sim/roku_sim.py), and the contract tests, [tests/contract/test_roku.py](../../tests/contract/test_roku.py). The tests describe the command below and skip until it exists.
-2. **The Go port:** `core/internal/roku`, with `rokutv` as one more name of `beam-core`. It's done when the contract suite passes with `BEAM_IMPL=go`. The Go core's skeleton and the contract harness arrive with PR #90.
+1. **Groundwork (done):** a simulator, [core/internal/sim/roku](../../core/internal/sim/roku/sim.go) (and [tests/sim/roku_sim.py](../../tests/sim/roku_sim.py), until nothing starts it), and the contract below, [The contract](#the-contract). It was `tests/contract/test_roku.py`, which skipped while there was no `rokutv` and so was removed; its cases are kept here.
+2. **The Go port:** `core/internal/roku`, with `rokutv` as one more name of `beam-core`. It's done when a Go contract suite, `core/internal/contract/roku`, holds every case of [The contract](#the-contract) against the simulator.
 3. **Beam around it:** the `roku` kind in `tvcommon.py` and `beam`, discovery and `beam setup`, the app IDs in `tvapps.py`, completions, the bar remote and the Mac app, and the docs, skill and website.
 
 ## The protocol
@@ -52,8 +52,56 @@ Errors go to stderr as `rokutv: …` and exit with 1, and usage errors exit with
 ## Testing
 
 - `tests/test_roku_sim.py` checks the simulator itself on 127.0.0.1 in the ordinary run.
-- `tests/contract/test_roku.py` holds the contract. It runs against `BEAM_IMPL=go` or `BEAM_ROKUTV=path`, and skips without either. Once PR #90's `tests/contract/harness.py` is on main, its local `Home` and `implementation()` give way to `harness.Home` and `harness.core()`. The test bodies stay as they are, and the messages get pinned byte for byte once the Go wording settles.
+- The contract below becomes `core/internal/contract/roku` with the port, on the Go simulator, every case kept. It pins behaviour first; the messages get pinned byte for byte once the Go wording settles.
 - `tests/emulator/test_roku_sim.py` (in the tvs job) covers multicast discovery in `scripts/tv-emulator`'s network, with the simulator at 192.0.2.40. `rokutv find` and `beam setup` against it are added there with the port.
+
+## The contract
+
+What `rokutv` must do, each case run against the simulator on 127.0.0.1 in a scratch home whose only TV is `BEAM_TV_living="roku 127.0.0.1 port=<the simulator's port>"`. Each checks the exit code, the lines `beam` reads (status's `power:` and `app:`), and above all what the simulator received. Before each, the simulator is reset to a TV, powered on (`PowerOn`), control `enabled`, on the home screen, no text typed, not muted, volume 20, no screensaver, its own app list and name, and `limited_allow` of `/` and `/query/device-info`. A refusal is: a non-zero exit, nothing on stdout, and a reason on stderr that begins `rokutv: `. The names below: YouTube is app `837`, the video is `dQw4w9WgXcQ`, and a YouTube launch's `mediaType` is one of `season`, `episode`, `movie`, `shortFormVideo`, `tvSpecial`, `special`, `live`, `series`.
+
+**The basics**
+- `rokutv host` prints `127.0.0.1\n`.
+- `rokutv --help` lists, in its usage lines (`  rokutv <words>  <description>`), each of `find`, `status`, `on`, `off`, `vol`, `mute`, `unmute`, `play`, `pause`, `input`, `apps`, `app`, `youtube`, `key`, `type` and `host`, and sends the simulator nothing.
+- An unknown command (`rokutv frobnicate`) exits 2 and sends nothing.
+
+**Status**
+- On a TV showing app `12`: `tv:` contains `Living Room Roku TV`, `power:` is `on`, `app:` is `12` (the ID: Beam's app table names it). Showing `tvinput.hdmi3`: `input:` is `HDMI 3`.
+- In standby (`DisplayOff`), `power:` is `standby` (Beam reads it as off), whatever the exit code.
+- On a stick: `tv:` contains `Roku Streaming Stick 4K`, `power:` is `on`, and there's no `input:` line and no `volume:` line (Roku can't say its volume, so no made-up number).
+- On the home screen, `app:` is empty or `home`.
+
+**Power**
+- `off` leaves the simulator in `DisplayOff` and sends `PowerOff`, never the `Power` toggle (it would turn an off TV on); `on` then leaves it in `PowerOn`, its last key `PowerOn`.
+- A stick: `off` is refused and sends no key; `on` succeeds and sends no key (it's always on).
+
+**Keys**
+- `key up DOWN left right ok back home` sends `Up Down Left Right Select Back Home`; `key enter select info InstantReplay search backspace` sends `Select Select Info InstantReplay Search Backspace` (Beam's names, either case, and Roku's own).
+- `key up nosuchkey` is refused and sends nothing: every key is checked before any is sent.
+- `ff` then `rew` send `Fwd`, `Rev`.
+- Play is a toggle, so it's sent only when needed: with YouTube playing a video, `pause` pauses it, a second `pause` leaves it paused, `play` plays it, and the keys sent are just `Play Play`.
+
+**Volume**
+- `vol up`, `vol down`, `vol down` send `VolumeUp VolumeDown VolumeDown`, leaving 19. `mute` mutes; `unmute` unmutes; a second `unmute` leaves it unmuted (`VolumeMute` alone is a toggle).
+- `vol 30` is refused, its message mentions `up` (what does work), and no key is sent.
+
+**Inputs**
+- On a TV, `input 2` shows `tvinput.hdmi2` and `input tuner` shows `tvinput.dtv`, sending `InputHDMI2 InputTuner`; `input 9` is refused.
+- A stick has none: `input 1` is refused and sends no key.
+
+**Apps**
+- `apps` lists Netflix, YouTube, Prime Video and Disney Plus; `apps --json` has `{"id": "837", "name": "YouTube"}` among its apps (by id and name) and no `tvinput.hdmi1` (inputs are `input`'s).
+- `app` matches an exact name, then a prefix, then an ID: `netflix` launches `12`, `Prime Video` `13`, `disney` `291097`, `13535` `13535`, each then the app on screen.
+- `app nosuchapp` is refused and launches nothing.
+- An app only the Roku's list has (`{"id": "555", "name": "Test Channel"}`): `app "test channel"` launches `555`.
+- `youtube` with `https://youtu.be/<video>`, `https://www.youtube.com/watch?v=<video>&t=42` or the bare ID launches `837` with `contentId` the video and a `mediaType` from the list above; `youtube https://example.com/not-a-video` is refused and launches nothing.
+
+**Typing**
+- `type "hé llo&1"` leaves the simulator's text `hé llo&1`, every key sent a `Lit_` one; `type --enter x` ends with `Lit_x`, `Enter`.
+
+**Refusals**
+- With control `limited`, `key home`, `app netflix`, `youtube <video>` and `type x` are each refused naming *Control by mobile apps*, and no key or launch reaches the simulator.
+- With control `disabled`, `status`, `off` and `key home` are each refused naming *Control by mobile apps*.
+- With nothing at the port (one bound and not listening), `status` is refused and its message names `127.0.0.1`.
 
 ## Open questions (for a real Roku)
 

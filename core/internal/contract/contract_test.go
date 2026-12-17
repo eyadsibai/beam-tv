@@ -467,6 +467,10 @@ func TestSafeHost(t *testing.T) {
 		"4294967295": false, "08.0.0.1": false, "127.0.0.1.": false, "0x100000000": false, "0177.0.0.1.": false,
 		"tv": false, "localhost": false, "tv.local": false, "192.0.2.7": false, "192.0.2.7:80": false, "10.1": false, "3232235777": false,
 		"0xc0a80101": false, "0177.1": true, "fe80::1": false, "[fe80::1%eth0]:80": false, "0.0.0.0": false, "$HOST": false, "cec0": false,
+		// The ordinary seal also rejects hostnames with empty labels.
+		"a..b": false, "..x": false, "-x": false, "a.b": false, "x-": false, "a-.b": false,
+		"192.0.2.1/..": false, "x..@192.0.2.1": false, "192.0.2.1#..": false, "192.0.2.1:80..": false, "[::1]..": false,
+		"a..b c": false,
 	} {
 		if err := ordinary.safeHost(host); (err == nil) != ok {
 			t.Errorf("%q: %v", host, err)
@@ -486,6 +490,8 @@ func TestSafeSetting(t *testing.T) {
 		"BEAM_TV_den=lg 127.0.0.2 name=$N": false, "BEAM_TV_den=lg 127.0.0.2 mac=`m`": false,
 		"BEAM_TV_den=lg 127.0.0.2 mac=$(m)": false, "BEAM_SPEAKER_den=heos 127.0.0.9 mac=$M": false,
 		"BEAM_TV_den=lg 127.0.0.2xmac=$M": false,
+		"BEAM_SPEAKER_den=heos a..b":      false, "BEAM_SPEAKER_den=heos -x": false, "BEAM_SPEAKER_den=heos ..x": false,
+		"BEAM_SPEAKER_den=musiccast a..b": false, "BEAM_SPEAKER_den=musiccast a..b zone=zone9": false,
 	} {
 		name, value, _ := strings.Cut(setting, "=")
 		if err := ordinary.safeSetting(name, value); (err == nil) != ok {
@@ -767,6 +773,54 @@ func TestTerminal_LeftInAnotherState(t *testing.T) {
 			tm.WaitFor("ready")
 			tm.Wait()
 			if said := failures(t, h, func(n *Home) { tm.t = n.t; tm.WantEnd(4) }); (said == "") != c.ok {
+				t.Errorf("WantEnd said %q", said)
+			}
+		})
+	}
+}
+
+// A file made in a home has the mode it was made with, whatever the umask: under 077 a key a
+// test makes readable by its group must be, for doctor to find it. (Not in parallel: the umask
+// is the process's.)
+func TestHome_FileHasItsMode(t *testing.T) {
+	old := syscall.Umask(0o077)
+	defer syscall.Umask(old)
+	h := New(t)
+	for i, mode := range []os.FileMode{0o640, 0o604, 0o755, 0o600} {
+		name := fmt.Sprintf("file%d", i)
+		h.File(name, "x", mode)
+		st, err := os.Stat(h.Path(name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if st.Mode().Perm() != mode {
+			t.Errorf("made %v, it's %v", mode, st.Mode().Perm())
+		}
+	}
+}
+
+// A script's terminal is its session's, and on macOS the session's leader going takes it
+// away (inappropriate ioctl for device): whether the script left it as it found it is the
+// leader's to say, before it goes. Its side is closed here once the script has ended, as macOS
+// leaves it.
+func TestTerminal_AScriptLeftItInAnotherState(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		script string
+		ok     bool
+	}{"put back": {`s=$("$HOME/install/stty" -g); "$HOME/install/stty" raw -echo; printf ready; "$HOME/install/stty" "$s"; exit 4`, true},
+		"left raw": {`"$HOME/install/stty" raw -echo; printf ready; exit 4`, false}} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h := New(t)
+			stty, err := exec.LookPath("stty")
+			Need(t, err == nil, "needs stty")
+			h.must(os.Symlink(stty, h.Path("install/stty")))
+			tm := h.ScriptInTerminal(c.script)
+			tm.WaitFor("ready")
+			tm.End()
+			tm.tty.Close() // gone, as on macOS
+			if said := failures(t, h, func(n *Home) { tm.t = n.t; tm.WantEnd(0) }); (said == "") != c.ok {
 				t.Errorf("WantEnd said %q", said)
 			}
 		})

@@ -41,7 +41,7 @@ var tv = simtest.TV{
 const port = 8080
 
 // The traffic of the suites that start the Python simulator, as it got it: the speakers'
-// contract suite (tests/contract/test_beam_speakers.py) in both its modes, and the log's
+// contract suite (then tests/contract/test_beam_speakers.py) in both its modes, and the log's
 // (tests/test_log.py's SpeakerTextStaysOut).
 func TestParity_Recorded(t *testing.T) {
 	simtest.Turn(t)

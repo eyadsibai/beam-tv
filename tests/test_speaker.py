@@ -1,7 +1,7 @@
 """Speakers other than Sonos: Denon/Marantz (HEOS) and Yamaha (MusicCast).
 
 How Beam finds them, keeps them in its settings and sets them up. What it does with one is
-in tests/contract/test_beam_speakers.py, and beam-core's drivers have their own tests."""
+in core/internal/contract/speakers, and beam-core's drivers have their own tests."""
 
 import os
 import pathlib

@@ -13,7 +13,9 @@ import (
 	"net"
 	"net/http"
 	"reflect"
+	"regexp"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -77,6 +79,117 @@ func eventually(t *testing.T, what string, is func() bool) {
 	}
 }
 
+// button_delay holds a button on the pointer socket back, so what comes over SSAP after it is
+// pressed first: two connections, which the TV needn't take in the order they were sent.
+func TestButtonDelay(t *testing.T) {
+	simtest.Turn(t)
+	s := tvOn(t)
+	if err := s.Set(map[string]any{"button_delay": 0.3}); err != nil {
+		t.Fatal(err)
+	}
+	c := dial(t, s)
+	c.Send(request("com.webos.service.networkinput/getPointerInputSocket", "{}"))
+	path := regexp.MustCompile(`"socketPath": ?"([^"]+)"`).FindStringSubmatch(hear(t, c, "socketPath"))
+	if path == nil {
+		t.Fatal("no socketPath")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	p, err := ws.Dial(ctx, path[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Abort()
+	p.Send("type:button\nname:UP\n\n")
+	c.Send(request("com.webos.service.ime/sendEnterKey", "{}"))
+	hear(t, c, `"returnValue"`)
+	eventually(t, "both keys", func() bool { return len(s.State().Keys) == 2 })
+	if keys := s.State().Keys; !slices.Equal(keys, []string{"ENTER", "UP"}) {
+		t.Errorf("keys %q, want ENTER first", keys)
+	}
+	s.Set(map[string]any{"clear": true})
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.more.buttonDelay != 0 {
+		t.Error("clear kept button_delay")
+	}
+}
+
+// foreground_delay answers an ask for the app on screen late, with the app on screen then;
+// leave_once_seen switches apps once an answer has named the first (once), as a viewer would
+// once Beam has seen it.
+func TestForegroundDelayAndLeaveOnceSeen(t *testing.T) {
+	simtest.Turn(t)
+	s := tvOn(t)
+	first := s.State().App
+	if err := s.Set(map[string]any{"foreground_delay": 0.3, "leave_once_seen": map[string]any{first: "netflix"}}); err != nil {
+		t.Fatal(err)
+	}
+	c := dial(t, s)
+	ask := request("com.webos.applicationManager/getForegroundAppInfo", "{}")
+	start := time.Now()
+	c.Send(ask)
+	hear(t, c, first)
+	if took := time.Since(start); took < 300*time.Millisecond {
+		t.Errorf("answered in %v", took)
+	}
+	if app := s.State().App; app != "netflix" {
+		t.Errorf("on screen once seen: %q", app)
+	}
+	s.Set(map[string]any{"app": first})
+	c.Send(ask)
+	hear(t, c, first)
+	if app := s.State().App; app != first {
+		t.Errorf("switched twice: %q", app)
+	}
+	s.Set(map[string]any{"leave_once_seen": map[string]any{first: "netflix"}, "clear": true})
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.more.foregroundDelay != 0 || s.more.leaveOnceSeen != [2]string{} {
+		t.Errorf("clear kept %v, %q", s.more.foregroundDelay, s.more.leaveOnceSeen)
+	}
+}
+
+// Close doesn't wait out a delay: a request held back by foreground_delay or button_delay
+// ends with the simulator, and the test that closes it goes on.
+func TestCloseDuringADelay(t *testing.T) {
+	for _, delay := range []string{"foreground_delay", "button_delay"} {
+		t.Run(delay, func(t *testing.T) {
+			simtest.Turn(t)
+			s := tvOn(t)
+			if err := s.Set(map[string]any{delay: 60}); err != nil {
+				t.Fatal(err)
+			}
+			c := dial(t, s)
+			if delay == "foreground_delay" {
+				c.Send(request("com.webos.applicationManager/getForegroundAppInfo", "{}"))
+			} else {
+				c.Send(request("com.webos.service.networkinput/getPointerInputSocket", "{}"))
+				path := regexp.MustCompile(`"socketPath": ?"([^"]+)"`).FindStringSubmatch(hear(t, c, "socketPath"))
+				if path == nil {
+					t.Fatal("no socketPath")
+				}
+				ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+				defer cancel()
+				p, err := ws.Dial(ctx, path[1])
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer p.Abort()
+				p.Send("type:button\nname:UP\n\n")
+			}
+			time.Sleep(200 * time.Millisecond) // the request is in its delay
+			closed := make(chan struct{})
+			go func() { s.Close(); close(closed) }()
+			select {
+			case <-closed:
+			case <-time.After(5 * time.Second):
+				t.Fatalf("Close waited out the %s", delay)
+			}
+		})
+	}
+}
+
 // A test of Beam would use it like this: from the test's own process, through its methods.
 func TestFromGo(t *testing.T) {
 	simtest.Turn(t)
@@ -135,7 +248,8 @@ func TestSet_Strict(t *testing.T) {
 	before := fmt.Sprintf("%+v", s.State())
 	for name, values := range map[string][]any{
 		"power": {"standby", nil}, "volume": {"3", 1.5}, "muted": {1}, "app": {nil, ""}, "keyboard": {"yes"}, "text": {5}, "pairing": {"later", nil},
-		"sound_output": {nil}, "quick_start": {0}, "stall_handshakes": {"2"}, "launch_delay": {"1", -1, nil}, "mute_delay": {nil, true},
+		"sound_output": {nil}, "quick_start": {0}, "stall_handshakes": {"2"}, "launch_delay": {"1", -1, nil}, "button_delay": {"1", -1}, "foreground_delay": {"1", -1},
+		"leave_once_seen": {nil, "netflix", map[string]any{}, map[string]any{"a": 1}, map[string]any{"a": ""}, map[string]any{"": "b"}, map[string]any{"a": "b", "c": "d"}}, "mute_delay": {nil, true},
 		"dial_reattach": {1}, "dial_screens": {1}, "dial_stop_refused": {1}, "dial_errors": {1.5}, "dial_garbled": {nil}, "standby_dial": {"no"},
 		"devmode_token": {5}, "devmode_echo": {1}, "name": {5}, "model": {nil}, "forget": {1}, "clear": {"yes"}, "volumes": {3},
 		"inputs": {nil, []any{}, map[string]any{"HDMI_9": map[string]any{}}, map[string]any{"HDMI_1": map[string]any{"on": true}}, map[string]any{"HDMI_1": map[string]any{"connected": 1}}},
