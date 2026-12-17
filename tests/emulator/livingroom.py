@@ -22,6 +22,7 @@ import tempfile
 import threading
 import time
 import unittest
+import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -74,24 +75,56 @@ def need(ip):
         raise unittest.SkipTest(f"nothing at {ip}; start it with scripts/tv-emulator")
 
 
+_UPNP_REPLY_LIMIT = 256 * 1024
+
+
+class _NoUPnPRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def _read_upnp(req, timeout):
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoUPnPRedirect)
+    try:
+        with opener.open(req, timeout=timeout) as response:
+            return response.read(_UPNP_REPLY_LIMIT).decode(errors="ignore")
+    except urllib.error.HTTPError as err:
+        err.close()
+        raise
+
+
+def _renderer_url(url, host):
+    parsed = urllib.parse.urlsplit(url)
+    if parsed.scheme not in ("http", "https") or parsed.hostname != host.lower() or parsed.username is not None:
+        raise AssertionError(f"UPnP URL isn't on the renderer at {host}")
+    return url
+
+
 def upnp_control(host, service):
     """The control URL of a UPnP device's service, found as a control point finds it: a unicast
     SSDP search, then its description. For asking the device itself what it does, not through
     Beam."""
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        deadline = time.monotonic() + 3
         s.settimeout(3)
         s.sendto((f"M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\n"
                   f"MX: 2\r\nST: {service}\r\n\r\n").encode(), (host, 1900))
         while True:
+            left = deadline - time.monotonic()
+            if left <= 0:
+                raise TimeoutError(f"{host} didn't answer SSDP")
+            s.settimeout(left)
             raw, src = s.recvfrom(4096)
             if src[0] == host:
                 break
-    where = re.search(r"(?im)^location:\s*(\S+)", raw.decode(errors="ignore"))[1]
-    with urllib.request.urlopen(where, timeout=5) as r:
-        xml = r.read().decode(errors="ignore")
+    match = re.search(r"(?im)^location:[ \t]*(\S+)", raw.decode(errors="ignore"))
+    if not match:
+        raise AssertionError(f"{host} sent no UPnP description URL")
+    where = _renderer_url(match[1], host)
+    xml = _read_upnp(where, timeout=5)
     for svc in re.findall(r"<service>(.*?)</service>", xml, re.S):
-        if service in svc:
-            return urllib.parse.urljoin(where, re.search(r"<controlURL>(.*?)</controlURL>", svc)[1].strip())
+        if service in svc and (control := re.search(r"<controlURL>(.*?)</controlURL>", svc)):
+            return _renderer_url(urllib.parse.urljoin(where, control[1].strip()), host)
     raise AssertionError(f"{host} has no {service}")
 
 
@@ -104,8 +137,7 @@ def soap(control, service, action, args, soft=False):
     req = urllib.request.Request(control, data=envelope, headers={
         "Content-Type": 'text/xml; charset="utf-8"', "SOAPAction": f'"{service}#{action}"'})
     try:
-        with urllib.request.urlopen(req, timeout=10) as r:
-            return r.read().decode(errors="ignore")
+        return _read_upnp(req, timeout=10)
     except OSError:
         if soft:
             return ""
