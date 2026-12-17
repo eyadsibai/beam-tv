@@ -764,6 +764,26 @@ func TestTerminal_LeftInAnotherState(t *testing.T) {
 	}
 }
 
+// A file made in a home has the mode it was made with, whatever the umask: under 077 a key a
+// test makes readable by its group must be, for doctor to find it. (Not in parallel: the umask
+// is the process's.)
+func TestHome_FileHasItsMode(t *testing.T) {
+	old := syscall.Umask(0o077)
+	defer syscall.Umask(old)
+	h := New(t)
+	for i, mode := range []os.FileMode{0o640, 0o604, 0o755, 0o600} {
+		name := fmt.Sprintf("file%d", i)
+		h.File(name, "x", mode)
+		st, err := os.Stat(h.Path(name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if st.Mode().Perm() != mode {
+			t.Errorf("made %v, it's %v", mode, st.Mode().Perm())
+		}
+	}
+}
+
 // A script's terminal is its session's, and on macOS the session's leader going takes it
 // away (inappropriate ioctl for device): whether the script left it as it found it is the
 // leader's to say, before it goes. Its side is closed here once the script has ended, as macOS
