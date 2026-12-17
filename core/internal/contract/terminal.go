@@ -22,11 +22,12 @@ type Terminal struct {
 	master *os.File // the terminal's own side: the keyboard and the screen
 	tty    *os.File // the side the program has
 	before syscall.Termios
-	ctty   bool // the terminal is its session's: on macOS it goes when the session's leader does
 	screen output
 	gone   chan struct{} // closed to have the reading stop
 	read   chan struct{} // closed once it has, or the program has ended and all it wrote is in screen
 	hangUp sync.Once
+
+	leaderChecksSettings bool // the script's leader reports changes before its terminal can disappear
 }
 
 // Terminal starts beam with these arguments in a new terminal.
@@ -67,7 +68,9 @@ func (h *Home) ScriptInTerminal(script string) *Terminal {
 	h.t.Helper()
 	os.Remove(h.Path("bin", leaderName))
 	h.must(os.Symlink(run.self, h.Path("bin", leaderName)))
-	return h.terminal(true, true, argv{"the script in a terminal", []string{h.Path("bin", leaderName), h.Path("bin/bash"), "-c", script}, true})
+	tm := h.terminal(true, true, argv{"the script in a terminal", []string{h.Path("bin", leaderName), h.Path("bin/bash"), "-c", script}, true})
+	tm.leaderChecksSettings = true
+	return tm
 }
 
 // argv is what a terminal runs, and what a test calls it.
@@ -89,7 +92,7 @@ func (h *Home) terminal(reads, writes bool, cmd argv) *Terminal {
 	if err != nil {
 		Need(h.t, false, "no pseudo-terminals: "+err.Error())
 	}
-	tm := &Terminal{master: master, tty: tty, ctty: cmd.ctty, gone: make(chan struct{}), read: make(chan struct{})}
+	tm := &Terminal{master: master, tty: tty, gone: make(chan struct{}), read: make(chan struct{})}
 	h.t.Cleanup(func() { tty.Close() })
 	tm.before = settings(h.t, tty)
 	h.t.Cleanup(tm.HangUp) // the master first: closing the tty waits for its output to be read
@@ -205,7 +208,7 @@ func (tm *Terminal) WantEnd(code int) {
 	if r.Code != code {
 		tm.t.Errorf("%s: exit %d, want %d; the terminal shows %q", tm.what, r.Code, code, tm.Screen())
 	}
-	if tm.ctty {
+	if tm.leaderChecksSettings {
 		if strings.Contains(tm.Screen(), leftChanged) {
 			tm.t.Errorf("%s didn't put the terminal back; the terminal shows %q", tm.what, tm.Screen())
 		}

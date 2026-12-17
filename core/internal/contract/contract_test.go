@@ -785,6 +785,32 @@ func TestTerminal_CtrlCTypedInATerminalBeamLeads(t *testing.T) {
 	}
 }
 
+func TestTerminal_ABeamLeaderThatLeavesEchoOff(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS != "linux" {
+		t.Skip("Linux only")
+	}
+	h := New(t)
+	stty, err := exec.LookPath("stty")
+	Need(t, err == nil, "needs stty")
+	h.must(os.Symlink(stty, h.Path("install/stty")))
+	h.File("install/bin/beam", `#!/bin/sh
+trap 'exit 130' INT
+"$HOME/install/stty" -echo || exit
+printf ready
+read -r line
+`, 0o755)
+	tm := h.LeadTerminal()
+	tm.WaitFor("ready")
+	tm.Type("\x03")
+	if r := tm.End(); r.Code != 130 {
+		t.Fatalf("exit %d, want 130; the terminal shows %q", r.Code, tm.Screen())
+	}
+	if said := failures(t, h, func(n *Home) { tm.t = n.t; tm.WantEnd(130) }); !strings.Contains(said, "didn't put the terminal back") {
+		t.Errorf("WantEnd said %q with echo left off", said)
+	}
+}
+
 func TestTerminal_LeftInAnotherState(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct {
