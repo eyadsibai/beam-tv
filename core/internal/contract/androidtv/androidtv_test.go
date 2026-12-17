@@ -2,7 +2,7 @@
 
 // Package androidtv is beam's contract on an Android TV: what every command prints, its exit
 // code, what the TV got (a simulated one, internal/sim/atvremote, of each test's own) and
-// what adb was run with (a stand-in, adb_test.go).
+// what adb was run with (a stand-in, contract/adb).
 //
 // Beam ran a Python tool, androidtv, for these once. It's gone (#100, part 5), and what it
 // said is kept here byte for byte, but for the commands its hints name, which are beam's now,
@@ -31,11 +31,12 @@ import (
 	"testing"
 
 	"github.com/eyadsibai/beam-tv/core/internal/contract"
+	"github.com/eyadsibai/beam-tv/core/internal/contract/adb"
 	"github.com/eyadsibai/beam-tv/core/internal/drivers/androidtv/remotev2"
 	"github.com/eyadsibai/beam-tv/core/internal/sim/atvremote"
 )
 
-func TestMain(m *testing.M) { contract.Main(m, contract.Programs{"adb": adb, "mpv": mpv}) }
+func TestMain(m *testing.M) { contract.Main(m, contract.Programs{"adb": adb.Main, "mpv": mpv}) }
 
 const (
 	mac      = atvremote.DefaultMAC
@@ -410,7 +411,7 @@ func (h *home) wantFile(path, want string) {
 
 // ---------- the stand-in adb ----------
 
-// withADB is the TV's line with adb=1, and these files for adb (adb_test.go says what each
+// withADB is the TV's line with adb=1, and these files for adb (contract/adb says what each
 // does; "" for screen.png's bytes too).
 func (h *home) withADB(files map[string]string) {
 	h.t.Helper()

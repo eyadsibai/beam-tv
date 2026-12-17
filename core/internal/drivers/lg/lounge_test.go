@@ -1,6 +1,7 @@
 package lg
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -259,7 +260,7 @@ func TestPlayYouTubeNotesTheAppBeforeTheWait(t *testing.T) {
 	oldKnock, oldLook, oldPeek := knock, lookUp, peekApp
 	knock = func(string) bool { return true }
 	lookUp = func(string) string { t.Error("looked the TV up"); return "" }
-	peekApp = func(tvConf, string) string { return "com.webos.app.hdmi3" }
+	peekApp = func(context.Context, tvConf, string) string { return "com.webos.app.hdmi3" }
 	t.Cleanup(func() { knock, lookUp, peekApp = oldKnock, oldLook, oldPeek })
 	file := filepath.Join(config.StateDir(), "lg-previous.json")
 	var noted []string

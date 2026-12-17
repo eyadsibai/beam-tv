@@ -47,6 +47,36 @@ func (h *Home) Script(script string) *Process {
 	return h.start("the script", []string{h.Path("bin/bash"), "-c", script}, files{})
 }
 
+// Program starts one of the home's programs, by its name on the PATH: tv-screen, say, or a
+// stand-in. It reads what Input says, and nothing more.
+func (h *Home) Program(name string, args ...string) *Process {
+	h.t.Helper()
+	p := h.start(strings.Join(append([]string{name}, args...), " "), append([]string{h.Path("bin", name)}, args...), files{})
+	p.Write(h.input)
+	p.CloseInput()
+	return p
+}
+
+// Run runs one of the home's programs to its end (Program).
+func (h *Home) Run(name string, args ...string) *Result {
+	h.t.Helper()
+	return h.Program(name, args...).Wait()
+}
+
+// UnreadProgram is Program, but nobody reads what it writes, to stdout or stderr: as once a
+// terminal has gone, or `| head` has its line.
+func (h *Home) UnreadProgram(name string, args ...string) *Process {
+	h.t.Helper()
+	r, w, err := os.Pipe()
+	h.must(err)
+	defer w.Close()
+	h.must(r.Close())
+	p := h.start(strings.Join(append([]string{name}, args...), " ")+", unread", append([]string{h.Path("bin", name)}, args...),
+		files{out: w, err: w})
+	p.CloseInput()
+	return p
+}
+
 // Unread is Start, but nobody reads what beam writes to stdout, as once `| head -1` has its
 // line.
 func (h *Home) Unread(args ...string) *Process {
@@ -163,6 +193,15 @@ func (p *Process) CtrlC() {
 	p.t.Helper()
 	if err := p.signalGroup(syscall.SIGINT); err != nil {
 		p.t.Fatalf("%s: Ctrl-C: %v", p.what, err)
+	}
+}
+
+// SignalGroup sends a signal to its process group: all it has started, as a terminal that
+// closes does (SIGHUP), or `kill -- -<pid>`.
+func (p *Process) SignalGroup(s syscall.Signal) {
+	p.t.Helper()
+	if err := p.signalGroup(s); err != nil {
+		p.t.Fatalf("%s: %v to its group: %v", p.what, s, err)
 	}
 }
 
