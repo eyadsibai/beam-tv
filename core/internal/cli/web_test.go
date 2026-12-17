@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// The rest of beam web's way in is in tests/contract/test_beam_web.py.
+// The rest of beam web's way in is in core/internal/contract/web.
 
 func TestParseWeb(t *testing.T) {
 	for _, c := range []struct {

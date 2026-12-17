@@ -1,0 +1,320 @@
+//go:build linux || darwin
+
+package mcp
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"regexp"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/eyadsibai/beam-tv/core/internal/contract"
+	"github.com/eyadsibai/beam-tv/core/internal/sim/lg"
+)
+
+func waitForExit(h *contract.Home, pid int) {
+	h.Within(10*time.Second, "the cancelled command to exit", func() bool {
+		return errors.Is(syscall.Kill(pid, 0), syscall.ESRCH)
+	})
+}
+
+func tryReusedID(t *testing.T, f *fixture, c *client, id int) {
+	t.Helper()
+	f.Within(8*time.Second, "the cancelled request ID to become available", func() bool {
+		c.sendRequest(id, "tools/call", tool("status", nil))
+		r := c.recv()
+		if r.Result != nil {
+			same(t, r.Result["isError"], false)
+			return true
+		}
+		wantError(t, r, -32600)
+		return false
+	})
+}
+
+func TestCancelStopsTheRestOfAPowerOnCall(t *testing.T) {
+	t.Parallel()
+	f, c := newTools(t)
+	const id = 77
+	f.hold("tv", "on")
+	c.sendRequest(id, "tools/call", tool("power_on", object{"wait": true}))
+	f.waitCalls(1, "tv", "on")
+	c.sendRequest(id, "tools/call", tool("status", nil))
+	wantError(t, c.recv(), -32600)
+	c.notify("notifications/cancelled", object{"requestId": id})
+	c.ping()
+	tryReusedID(t, f, c, id)
+	for _, argv := range f.calls() {
+		if strings.Join(argv, " ") == "wait-tv 40" {
+			t.Error("the cancelled power-on call proceeded to wait-tv")
+		}
+	}
+}
+
+func TestAtMostFourCallsRunAtOnce(t *testing.T) {
+	t.Parallel()
+	f, c := newTools(t)
+	f.hold("movie")
+	for i := range 4 {
+		c.sendRequest(fmt.Sprintf("s%d", i), "tools/call", tool("run_scene", object{"name": "movie"}))
+	}
+	f.waitCalls(4, "movie")
+	r := c.call("status", nil)
+	same(t, r["isError"], true)
+	if text := content(t, r); !strings.Contains(text, "busy") {
+		t.Errorf("the fifth concurrent call returned %q, want busy", text)
+	}
+	c.ping()
+	for i := range 4 {
+		c.notify("notifications/cancelled", object{"requestId": fmt.Sprintf("s%d", i)})
+	}
+	f.Until("tools to run again after cancelling all four calls", func() bool {
+		return c.call("status", nil)["isError"] == false
+	})
+}
+
+func TestCancelStopsTheTVLookupToo(t *testing.T) {
+	t.Parallel()
+	f, c := newTools(t)
+	const id = 5
+	f.hold("tvs", "--json")
+	c.sendRequest(id, "tools/call", tool("status", object{"tv": "bedroom"}))
+	f.waitCalls(1, "tvs", "--json")
+	c.notify("notifications/cancelled", object{"requestId": id})
+	must(t, os.Remove(f.Path("slow-command")))
+	tryReusedID(t, f, c, id)
+	for _, argv := range f.calls() {
+		if strings.Join(argv, " ") == "-t bedroom status --json" {
+			t.Error("the cancelled lookup proceeded to the selected TV")
+		}
+	}
+}
+
+func TestStartedForATVAndSpeaker(t *testing.T) {
+	t.Parallel()
+	for _, byEnv := range []bool{false, true} {
+		t.Run(fmt.Sprintf("environment=%t", byEnv), func(t *testing.T) {
+			f := newFixture(t)
+			h := f.Home
+			options := []string{"-t", "bedroom", "-s", "arc"}
+			if byEnv {
+				h = h.With("BEAM_TV=bedroom", "BEAM_SPEAKER=arc")
+				options = nil
+			}
+			c := f.launch(h, options...)
+			c.ping()
+			f.standIn()
+			c.ok("volume", object{"action": "up"})
+			f.last("-t", "bedroom", "-s", "arc", "vol", "up")
+			c.ok("volume", object{"action": "up", "tv": "living_room"})
+			f.last("-t", "living_room", "-s", "arc", "vol", "up")
+		})
+	}
+}
+
+func TestTVNameBeforeMCP(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.Config("BEAM_TV=living", `BEAM_TV_living="lg 127.0.0.1"`, `BEAM_TV_bedroom="lg 127.0.0.2"`)
+	c := f.client("bed")
+	c.ok("power_off", nil)
+	f.last("-t", "bedroom", "tv", "off")
+}
+
+func TestTVNamedInCallBeatsOneThatIsGone(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	c := f.client("-t", "gone")
+	r := c.call("status", nil)
+	same(t, r["isError"], true)
+	if got := content(t, r); !strings.Contains(got, "no TV called 'gone'") {
+		t.Errorf("MCP error did not describe the selected TV: %q", got)
+	}
+	c.ok("status", object{"tv": "bedroom"})
+	f.last("-t", "bedroom", "status", "--json")
+}
+
+func TestStartsWithABrokenConfig(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.Config("if then (")
+	f.client().ok("list_tvs", nil)
+}
+
+func TestOneRequestThenEOFStillGetsTheReply(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.Config(`BEAM_TV_a="lg 127.0.0.1"`)
+	msg := string(encode(t, object{"jsonrpc": rpcVersion, "id": 1, "method": "tools/call", "params": object{"name": "list_tvs"}}))
+	for _, suffix := range []string{"\n", ""} {
+		r := f.Input(msg + suffix).Beam("mcp")
+		line := strings.TrimSuffix(r.Out, "\n")
+		if r.Code != 0 || r.Err != "" || strings.Contains(line, "\n") {
+			t.Fatalf("want exactly one successful reply before EOF: %+v", r)
+		}
+		var ans reply
+		decode(t, []byte(line), &ans)
+		var tvs []object
+		decode(t, []byte(content(t, ans.Result)), &tvs)
+		same(t, tvs, []object{{"name": "a", "kind": "lg", "host": "127.0.0.1", "current": true}})
+	}
+}
+
+func TestMCPHelpAndExtraArguments(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	r := f.With("COLUMNS=80").Beam("mcp", "--help")
+	if r.Code != 0 || r.Err != "" {
+		t.Fatalf("mcp --help: %+v", r)
+	}
+	for _, phrase := range []string{"usage: beam mcp [-h]\n", "MCP server", "`beam` with the argument", "youtube_play"} {
+		if !strings.Contains(r.Out, phrase) {
+			t.Errorf("mcp --help omitted %q: %s", phrase, r.Out)
+		}
+	}
+	f.With("COLUMNS=80").Beam("mcp", "serve").Want(2, "", "usage: beam mcp [-h]\nbeam mcp: error: unrecognized arguments: serve\n")
+}
+
+func TestMCPLogRecordsTheCommandWithoutPrivateArguments(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	c := f.client()
+	for _, tt := range []struct {
+		name string
+		args object
+	}{
+		{"cast", object{"source": f.Path("zanzibar/film.mkv")}},
+		{"youtube_search", object{"query": "zanzibar"}},
+		{"type_text", object{"text": "zanzibar"}},
+		{"run_scene", object{"name": "zanzibar"}},
+		{"cast", object{"source": "https://example.com/zanzibar"}},
+		{"zanzibar", nil},
+	} {
+		c.request("tools/call", tool(tt.name, tt.args))
+	}
+	c.p.Write("zanzibar\n")
+	wantError(t, c.recv(), -32700)
+	c.p.CloseInput()
+	r := c.p.Wait()
+	b, err := os.ReadFile(f.Path("state/beam/beam.log"))
+	must(t, err)
+	if r.Code != 0 || !regexp.MustCompile(` beam INFO \[\d+\] mcp: exit 0 in \d+\.\d\ds \(tv `).Match(b) {
+		t.Errorf("MCP log omitted successful exit: %s", b)
+	}
+	if strings.Contains(string(b)+r.Err, "zanzibar") {
+		t.Error("a private argument reached the log or stderr")
+	}
+}
+
+func TestSignalEndsMCP(t *testing.T) {
+	t.Parallel()
+	for _, sig := range []syscall.Signal{syscall.SIGTERM, syscall.SIGHUP} {
+		t.Run(sig.String(), func(t *testing.T) {
+			f := newFixture(t)
+			c := f.launch(f.Home)
+			c.ping()
+			c.p.Signal(sig)
+			if r := c.p.Wait(); r.Code != -int(sig) {
+				t.Errorf("MCP did not exit via %s: %+v", sig, r)
+			}
+			b, err := os.ReadFile(f.Path("state/beam/beam.log"))
+			must(t, err)
+			pattern := fmt.Sprintf(` beam INFO \[\d+\] mcp: exit %d in .*: stopped by a signal\n`, 128+sig)
+			if !regexp.MustCompile(pattern).Match(b) || strings.Contains(string(b), " ERROR ") {
+				t.Errorf("log for %s: %s", sig, b)
+			}
+		})
+	}
+}
+
+func TestAppThatStopsReadingEndsMCP(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	p := f.Unread("mcp")
+	p.Write(`{"jsonrpc":"2\u002e0","id":1,"method":"ping"}` + "\n")
+	p.Wait().Want(128+int(syscall.SIGPIPE), "", "")
+	p.CloseInput()
+}
+
+func TestMCPFollowsLauncherWhenAnUpdateMovesIt(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	c := startClient(t, f.Home, f.Script("exec beam mcp"))
+	c.ping()
+	f.standIn()
+	same(t, c.ok("power_on", nil), "ok: tv on")
+	must(t, os.Rename(f.Path("install"), f.Path("install-2")))
+	r := c.call("power_on", nil)
+	same(t, r["isError"], true)
+	if got := content(t, r); !strings.Contains(got, "No such file or directory") {
+		t.Errorf("while updating the launcher: %q", got)
+	}
+	must(t, os.Remove(f.Path("bin/beam")))
+	must(t, os.Symlink(f.Path("install-2/bin/beam"), f.Path("bin/beam")))
+	same(t, c.ok("power_on", nil), "ok: tv on")
+}
+
+func realLG(t *testing.T, f *fixture, current string) *contract.Sim {
+	t.Helper()
+	sim := contract.NewSim(t, func() (contract.Simulator, error) {
+		return lg.Start(lg.Options{Host: contract.Loopback(t, lg.Ports...)})
+	})
+	f.Config("BEAM_TV="+current, `BEAM_TV_living="lg `+sim.Host()+`"`, `BEAM_TV_bedroom="lg 127.0.0.9"`)
+	return sim
+}
+
+func TestRealBeamListsTVsSetsVolumeAndCastsAFile(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	sim := realLG(t, f, "living")
+	f.Stub("cast", `echo "$BEAM_TV cast $* $(cat)" >>"$HOME/tool-calls"`)
+	f.File("film.mkv", "x", 0o600)
+	c := f.launch(f.Home)
+	var tvs []struct {
+		Name    string
+		Current bool
+	}
+	decode(t, []byte(c.ok("list_tvs", nil)), &tvs)
+	want := map[string]bool{}
+	for _, tv := range tvs {
+		want[tv.Name] = tv.Current
+	}
+	same(t, want, map[string]bool{"living": true, "bedroom": false})
+	c.ok("volume", object{"action": "set", "level": 23, "tv": "living"})
+	var state lg.State
+	sim.State(&state)
+	same(t, state.Volume, 23)
+	c.ok("cast", object{"source": f.Path("film.mkv"), "tv": "bedroom"})
+	b, err := os.ReadFile(f.Path("tool-calls"))
+	must(t, err)
+	same(t, string(b), "bedroom cast play --stdin "+f.Path("film.mkv")+"\n")
+}
+
+func TestGoneCurrentTVDoesNotStopANamedTVOrScene(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	sim := realLG(t, f, "gone")
+	must(t, os.Mkdir(f.Path("config/beam/scenes"), 0o700))
+	f.File("config/beam/scenes/night", "tv off\n", 0o600)
+	f.File("config/beam/scenes/off", "tv on\n", 0o600)
+	c := f.launch(f.Home, "-t", "living")
+	c.ok("list_tvs", nil)
+	r := c.call("volume", object{"action": "up", "tv": "nope"})
+	if text := content(t, r); !strings.Contains(text, "no TV called 'nope'; the TVs are: bedroom, living") {
+		t.Errorf("missing TV error: %q", text)
+	}
+	r = c.call("run_scene", object{"name": "off"})
+	same(t, r["isError"], true)
+	var state lg.State
+	sim.State(&state)
+	if state.Power == "off" {
+		t.Error("a scene with the name of a Beam command turned off the TV")
+	}
+	c.ok("run_scene", object{"name": "night"})
+	sim.State(&state)
+	same(t, state.Power, "off")
+}
