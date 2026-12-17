@@ -3,12 +3,13 @@ package cli
 import (
 	"context"
 	"errors"
-	"net"
 	"os"
 	"path/filepath"
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/eyadsibai/beam-tv/core/internal/shared/netdial"
 )
 
 func TestPeekWaitsForMpvToListenAfterItBinds(t *testing.T) {
@@ -26,7 +27,7 @@ func TestPeekWaitsForMpvToListenAfterItBinds(t *testing.T) {
 	// The first connect reaches the bound but non-listening socket. Start listening
 	// for the next connect so readiness does not depend on test scheduling.
 	attempts := 0
-	dialer := &net.Dialer{Control: func(_, _ string, _ syscall.RawConn) error {
+	dialer := netdial.Dialer{ControlContext: func(_ context.Context, _, _ string, _ syscall.RawConn) error {
 		attempts++
 		if attempts == 2 {
 			return syscall.Listen(fd, 1)
@@ -49,7 +50,7 @@ func TestPeekDoesNotRetryAPermanentMpvSocketError(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	attempts := 0
-	dialer := &net.Dialer{Control: func(_, _ string, _ syscall.RawConn) error {
+	dialer := netdial.Dialer{ControlContext: func(_ context.Context, _, _ string, _ syscall.RawConn) error {
 		attempts++
 		return syscall.EACCES
 	}}

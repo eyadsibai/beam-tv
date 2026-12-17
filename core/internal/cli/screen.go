@@ -18,6 +18,7 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/image"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/installhint"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/netdial"
 )
 
 // What goes to the TV's screen and comes back from it: beam open, type, gridtype, shot
@@ -507,7 +508,7 @@ const peekLongest = 1e6
 const mpvStartTime = 30 * time.Second
 
 // waitForMPV retries until the socket is listening. The path can exist before mpv calls listen.
-func waitForMPV(ctx context.Context, path string, dialer *net.Dialer) (net.Conn, error) {
+func waitForMPV(ctx context.Context, path string, dialer netdial.Dialer) (net.Conn, error) {
 	for {
 		conn, err := dialer.DialContext(ctx, "unix", path)
 		if !errors.Is(err, syscall.ENOENT) && !errors.Is(err, syscall.ECONNREFUSED) {
@@ -551,7 +552,7 @@ func (c *command) peekIn(ctx context.Context, sh peeker, mpv string, every time.
 			<-exited
 		}
 	}()
-	conn, err := waitForMPV(starting, sockPath, &net.Dialer{})
+	conn, err := waitForMPV(starting, sockPath, netdial.Dialer{})
 	stopStarting()
 	if err != nil {
 		if ctx.Err() != nil {

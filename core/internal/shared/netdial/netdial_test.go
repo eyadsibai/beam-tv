@@ -594,8 +594,7 @@ func TestOwnDials(t *testing.T) {
 // and miss a .local name in a release.
 func TestEveryDialIsHere(t *testing.T) {
 	except := map[string]string{
-		"internal/cli/screen.go":         `net.Dial("unix"`,                            // a socket file
-		"internal/caster/client.go":      `net.Dial("unix"`,                            // the same
+		"internal/caster/client.go":      `net.Dial("unix"`,                            // a socket file
 		"internal/doctor/casting.go":     `net.DialTimeout("unix"`,                     // another
 		"internal/mpris/mpris_linux.go":  `net.Dial("unix"`,                            // the caster's socket file
 		"internal/contract/lab_linux.go": `net.DialTimeout("unix"`,                     // the tests' lab: whether a name service's socket answers
@@ -633,6 +632,23 @@ func TestEveryDialIsHere(t *testing.T) {
 	if err != nil || files < 50 {
 		t.Errorf("%d files read, %v", files, err)
 	}
+}
+
+func TestUnixDialKeepsColonsInTheSocketPath(t *testing.T) {
+	t.Chdir(t.TempDir())
+	const path = "127.1:mpv.sock"
+	ln, err := net.Listen("unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	conn, err := (Dialer{}).DialContext(ctx, "unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn.Close()
 }
 
 // ControlContext is asked about each address that's about to be connected to, however it was
