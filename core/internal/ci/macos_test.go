@@ -194,3 +194,16 @@ func TestAURInstallsTheMacGateTestDependency(t *testing.T) {
 	}
 	t.Fatal("the AUR job must install jq for the macOS gate tests")
 }
+
+func TestAURReservesSunshinePorts(t *testing.T) {
+	workflow, err := os.ReadFile("../../../.github/workflows/aur.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// This job cannot unshare its network. The screen contracts need the
+	// same ephemeral-port reservations as the other Linux CI jobs.
+	const setting = "--sysctl net.ipv4.ip_local_reserved_ports=47984,47989,47990,48010"
+	if !strings.Contains(string(workflow), setting) {
+		t.Fatal("the AUR container must keep Sunshine's ports out of the ephemeral range")
+	}
+}

@@ -32,7 +32,8 @@ jobs:
       image: archlinux:base-devel
       # An init as process 1, as a real system has: the caster's service leaves its client, and
       # its tests wait for it to be gone, which it isn't while nothing collects it
-      options: --init
+      # This container cannot unshare the network for the screen contracts.
+      options: --init --sysctl net.ipv4.ip_local_reserved_ports=47984,47989,47990,48010
     steps:
       - name: Install git, Go and jq # git first, so the checkout is a git repository (for git archive)
         run: pacman -Syu --noconfirm --needed git go jq
