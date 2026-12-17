@@ -18,6 +18,7 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -49,7 +50,7 @@ type Server struct {
 	tvs    map[string]int   // the addresses that may connect, and how many TVs have each
 	sent   map[string]*Sent // by token
 	relays []*relay         // the oldest first
-	inside func()           // closes the door the relays are behind
+	inside func() *door     // releases the door the relays are behind
 }
 
 // door is one listener, shared by those that need its address.
@@ -58,6 +59,15 @@ type door struct {
 	server   *http.Server
 	users    int
 	close    context.CancelFunc // ends doorClosed
+}
+
+// shutdown waits for Accept to end. It must run outside Server.mu, which Accept
+// can need to check whether the connecting TV is admitted.
+func (d *door) shutdown() {
+	if d != nil {
+		d.server.Close()
+		d.close()
+	}
 }
 
 // doorClosed is, in a request's context, the one that's done when the request's door closes. The
@@ -166,22 +176,31 @@ func (s *Server) letTV(facing string, tv []string) (base string, done func(), er
 	}
 	return "http://" + net.JoinHostPort(facing, strconv.Itoa(s.Port)), sync.OnceFunc(func() {
 		s.mu.Lock()
-		defer s.mu.Unlock()
 		for _, ip := range tv {
 			if s.tvs[ip]--; s.tvs[ip] == 0 {
 				delete(s.tvs, ip)
 			}
 		}
-		closeDoor()
+		last := closeDoor()
+		s.mu.Unlock()
+		last.shutdown()
 	}), nil
 }
 
-// open listens on an address, or counts one more user of it. close is called with s.mu held.
-func (s *Server) open(address string) (close func(), err error) {
+// open listens on an address, or counts one more user of it. The release
+// callback runs under s.mu and returns the last user's door for shutdown.
+func (s *Server) open(address string) (release func() *door, err error) {
 	d := s.doors[address]
 	if d == nil {
 		// This address alone, never every one of them
-		l, err := net.Listen("tcp", net.JoinHostPort(address, strconv.Itoa(s.Port)))
+		var l net.Listener
+		var err error
+		if everyAddressToo {
+			err = heldOnEveryAddress(address, s.Port)
+		}
+		if err == nil {
+			l, err = net.Listen("tcp", net.JoinHostPort(address, strconv.Itoa(s.Port)))
+		}
 		if err != nil {
 			return nil, &CannotListen{Address: address, Port: s.Port, Err: err}
 		}
@@ -198,14 +217,64 @@ func (s *Server) open(address string) (close func(), err error) {
 		go d.server.Serve(guarded{l, s})
 	}
 	d.users++
-	return func() {
+	return func() *door {
 		if d.users--; d.users == 0 {
 			delete(s.doors, address)
-			d.listener.Close() // here, and not only when Serve has got as far as knowing it
-			d.server.Close()
-			d.close()
+			// Free the port before another caller can try to open the same address.
+			d.listener.Close()
+			return d
 		}
+		return nil
 	}, nil
+}
+
+// everyAddressToo is whether a door looks first for another program that listens on every
+// address with its port. macOS lets a listener with SO_REUSEADDR, as Go's always are, have one
+// address while another program has them all: the TV's connections there would come here, and
+// neither would say a word. Linux refuses it itself, and there the look would find a door of
+// this server's on another address.
+var everyAddressToo = runtime.GOOS == "darwin"
+
+// lookAgainAfter is how long a look that found the port taken waits to look once more: another
+// program's look holds it for a moment too, and a listener is still there.
+var lookAgainAfter = 20 * time.Millisecond
+
+// heldOnEveryAddress is EADDRINUSE when another program listens on every address of address's
+// kind (IPv4 or IPv6) with the port: what binding a socket there says, with
+// SO_REUSEADDR as the listener would have it, so that a connection that's still closing isn't in
+// the way. Nothing is listened on. An error that doesn't tell is none: listening says it then.
+func heldOnEveryAddress(address string, port int) error {
+	ip, err := netip.ParseAddr(address)
+	if err != nil {
+		return nil
+	}
+	family, all := syscall.AF_INET, syscall.Sockaddr(&syscall.SockaddrInet4{Port: port})
+	if ip = ip.Unmap(); ip.Is6() {
+		family, all = syscall.AF_INET6, &syscall.SockaddrInet6{Port: port}
+	}
+	syscall.ForkLock.RLock() // as the net package does: not to be passed to a program started meanwhile
+	fd, err := syscall.Socket(family, syscall.SOCK_STREAM, 0)
+	if err == nil {
+		syscall.CloseOnExec(fd)
+	}
+	syscall.ForkLock.RUnlock()
+	if err != nil {
+		return nil
+	}
+	defer syscall.Close(fd)
+	if syscall.SetsockoptInt(fd, syscall.SOL_SOCKET, syscall.SO_REUSEADDR, 1) != nil ||
+		family == syscall.AF_INET6 && syscall.SetsockoptInt(fd, syscall.IPPROTO_IPV6, syscall.IPV6_V6ONLY, 1) != nil {
+		return nil
+	}
+	err = syscall.Bind(fd, all)
+	if errors.Is(err, syscall.EADDRINUSE) {
+		time.Sleep(lookAgainAfter)
+		err = syscall.Bind(fd, all) // a failed bind leaves the socket as it was
+	}
+	if errors.Is(err, syscall.EADDRINUSE) {
+		return os.NewSyscallError("bind", err)
+	}
+	return nil
 }
 
 // plainIP is an address as a connection's is written: an IPv4 one never as IPv6, and no zone.
@@ -344,12 +413,14 @@ func (s *Server) addRelays(media []Media, page *Page) ([]string, error) {
 // them closes.
 func (s *Server) ForgetRelays() {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	s.relays = nil
+	var last *door
 	if s.inside != nil {
-		s.inside()
+		last = s.inside()
 		s.inside = nil
 	}
+	s.mu.Unlock()
+	last.shutdown()
 }
 
 // Refused is why some of the link's media wasn't fetched, nil when nothing was refused.

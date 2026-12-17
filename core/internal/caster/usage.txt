@@ -41,8 +41,10 @@ or its line says cast= (an Android/Google TV with Chromecast built-in; `beam set
 Cast devices get MP4 (H.264, AAC) or WebM as they are and the rest converted into an MP4
 stream, subtitles as WebVTT, and YouTube links in their own YouTube app.
 
-A background service (`cast daemon`) owns the TV; any command starts it, and one that
-starts playing moves it to the TV that command means (`beam -t NAME cast ...`). It listens on
+A background service (`cast daemon`) owns the TV. If no service is running, `status`, `stop`,
+`quit`, `videos` and `thumbs` leave it that way. `status` can replace an idle service from
+another install, including the Python caster. A command that starts
+playing moves it to the TV that command means (`beam -t NAME cast ...`). It listens on
 TCP $DLNA_PORT (default 8765), the port `beam firewall` opens for the TV.
 Settings: CAST_HOST (the TV's address; default: `beam tv host`),
 CAST_HWENC (auto|vaapi|nvenc|videotoolbox|off; default: auto).

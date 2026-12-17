@@ -42,6 +42,13 @@ class Words(CasterTestCase):
         for args in ((), ("-h",), ("help",)):
             self.ok(*args, out=text)
 
+    def test_what_starts_no_service(self):
+        if not ch.GO:
+            self.skipTest("cast started its service for any command")
+        self.ok("stop", out="nothing is playing\n")
+        self.ok("status", out="nothing queued\n")
+        self.ok("quit")
+
     def test_words_it_doesnt_know(self):
         self.fails("dance", err="unknown command 'dance'; see: cast --help")
         self.fails("play", "--loud", "x.mp4", err="unknown option --loud")
@@ -358,7 +365,8 @@ class Queue(CasterTestCase):
                 self.ok(*args)
                 self.until(state="playing", title=title)
         self.assertEqual(self.actions().count("SetAVTransportURI"), 6)   # a step to nowhere restarts nothing
-        self.fails("jump", "two", err="invalid literal for int() with base 10: 'two'")
+        self.fails("jump", "two", err="can't read 'two' as a video's number; cast status lists them" if ch.GO
+                   else "invalid literal for int() with base 10: 'two'")
 
     def test_prev_goes_to_the_start_first(self):
         self.clock_stands()
@@ -395,8 +403,8 @@ class Queue(CasterTestCase):
         self.clock_stands()
         self.play(*self.three())
         self.ok("clear")
-        # (the last video's length and place stay in the status)
-        self.assertEqual({k: v for k, v in self.status().items() if k in IDLE}, {**IDLE, "duration": 600})
+        # (cast left the last video's length in the status; Go clears it too)
+        self.assertEqual({k: v for k, v in self.status().items() if k in IDLE}, {**IDLE, "duration": 0 if ch.GO else 600})
         self.assertEqual(self.tv.state()["state"], "STOPPED")
         self.ok("status", out="nothing queued\n")
         self.assertEqual(self.home.saved("queue.json"), {"items": [], "index": -1})
@@ -556,7 +564,7 @@ class Service(CasterTestCase):
     """The background service: its start, its end, and the socket its clients use."""
 
     def test_the_first_command_starts_it_and_the_rest_use_it(self):
-        self.ok("stop")
+        self.ok("pause")   # not stop, status or quit: there's nothing for them to do (Go's; cast started one)
         pid = self.home.pid()
         self.assertTrue(pid)
         self.ok("stop")
@@ -573,12 +581,12 @@ class Service(CasterTestCase):
         log = self.home.state_dir / "daemon.log"
         log.write_text("from before\n")
         log.chmod(0o644)
-        self.ok("stop")
+        self.ok("pause")
         self.assertEqual(stat.S_IMODE(log.stat().st_mode), 0o600)
         self.assertTrue(log.read_text().startswith("from before\n"))
 
     def test_several_clients_at_once_start_one(self):
-        ps = [self.home.popen("cast", "stop", stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        ps = [self.home.popen("cast", "pause", stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
               for _ in range(6)]
         outs = [(p.communicate(timeout=60)[0], p.returncode) for p in ps]
         self.assertEqual(outs, [(b"", 0)] * 6)
@@ -625,9 +633,9 @@ class Service(CasterTestCase):
         self.assertTrue(self.home.sock.exists())   # its socket is still there, and nobody answers
         p = self.ok("status", "--json", out=ANYTHING)
         self.assertEqual(json.loads(p.stdout), IDLE)
-        self.ok("stop")   # a new one, with the queue as it was, playing nothing
+        self.ok("pause")   # a new one, with the queue as it was, playing nothing
         st = self.status()
-        self.assertEqual((st["state"], st["index"], [i["title"] for i in st["queue"]]), ("stopped", 1, ["a.mp4", "b.mp4"]))
+        self.assertEqual((st["state"], st["index"], [i["title"] for i in st["queue"]]), ("idle", 1, ["a.mp4", "b.mp4"]))
         self.assertFalse(left.exists())
         self.ok("resume")
         self.until(state="playing", title="b.mp4")
@@ -637,7 +645,7 @@ class Service(CasterTestCase):
         for text in ("not json", '{"items": [{"title": "no src"}, "x"], "index": 4}'):
             with self.subTest(text):
                 (self.home.state_dir / "queue.json").write_text(text)
-                self.ok("stop")
+                self.ok("pause")
                 self.assertEqual({k: v for k, v in self.status().items() if k in IDLE}, IDLE)
                 self.ok("quit")
 
@@ -647,11 +655,18 @@ class Service(CasterTestCase):
             s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             s.bind(("0.0.0.0", self.home.port))
             s.listen()
+            if ch.GO:   # it starts all the same, and a cast says it, with who has the port
+                self.ok("pause")
+                self.ok("play", self.home.video("a.mp4"))
+                said = rf"^can't listen on \S+ port {self.home.port} \(.*\)[:;] .*" \
+                       r", or set DLNA_PORT to a free port and run: cast quit; beam firewall$"
+                self.until(state="error", message=lambda m: re.search(said, m or ""))
+                return
             self.fails("stop", err=f"the background service didn't start; see {self.home.state_dir / 'daemon.log'}")
         self.assertRegex(self.home.daemon_log(), rf"(?m)^cast: can't listen on port {self.home.port} \(.*\); is `dlna cast` running\?$")
 
     def test_the_socket(self):
-        self.ok("stop")
+        self.ok("pause")
         self.assertEqual(self.home.ask(b"not json\n"), {"error": "bad request"})
         self.assertEqual(self.home.ask({"args": []}), {"error": "bad request"})
         hello = self.home.ask({"cmd": "hello"})
@@ -670,7 +685,7 @@ class Service(CasterTestCase):
         self.assertEqual((hello["state"], hello["host"], hello["tv"]), ("playing", self.tv.host, "living"))
 
     def test_a_client_that_says_nothing_holds_nobody_up(self):
-        self.ok("stop")
+        self.ok("pause")
         with self.home.connect(), self.home.connect() as half:
             half.sendall(b'{"cmd": "sta')
             self.ok("status", out="nothing queued\n")
@@ -711,14 +726,21 @@ class Service(CasterTestCase):
     # ---------- another build ----------
 
     def upgraded(self):
-        """The install is another build from here on."""
-        path = self.home.install / "bin" / "cast"
+        """The install is another build from here on: a new file in its place, as an upgrade puts
+        there (the running service's own can't be written to)."""
+        path = self.home.program()
         was = path.read_bytes()
-        self.addCleanup(path.write_bytes, was)
-        path.write_bytes(was + b"\n# upgraded\n")
+
+        def put(data):
+            new = path.with_name(path.name + ".new")
+            new.write_bytes(data)
+            new.chmod(0o755)
+            new.replace(path)
+        self.addCleanup(put, was)
+        put(was + b"\n# upgraded\n")
 
     def test_an_upgrade_replaces_an_idle_one(self):
-        self.ok("stop")
+        self.ok("pause")
         pid = self.home.pid()
         self.upgraded()
         self.ok("status", out="nothing queued\n")
@@ -726,7 +748,7 @@ class Service(CasterTestCase):
         wait_for(lambda: not alive(pid), "the old service to end")
 
     def test_an_idle_one_whose_install_changed_ends_by_itself(self):
-        self.ok("stop")
+        self.ok("pause")
         pid = self.home.pid()
         self.upgraded()
         wait_for(lambda: not alive(pid), "the old service to end")
@@ -747,6 +769,33 @@ class Service(CasterTestCase):
         self.assertNotEqual(self.home.pid(), pid)
         st = self.until(state="playing", title="a.mp4", resumed_from=lambda s: s >= 200)
         self.assertEqual([i["title"] for i in st["queue"]], ["a.mp4", "b.mp4"])
+
+    def test_its_program(self):
+        self.ok("pause")
+        self.assertEqual(self.home.ask({"cmd": "hello"})["script"], str(self.home.program().resolve()))
+
+    def test_a_python_one_while_it_plays(self):
+        """The switch to Go, with cast's own service playing: Go's takes over at the next play or
+        add, as from an upgrade."""
+        if not ch.GO:
+            self.skipTest("the Python cast's own")
+        a, b = self.home.video("a.mp4"), self.home.video("b.mp4")
+        python = {"BEAM_CAST_IMPL": "python"}
+        self.ok("play", a, env=python)
+        self.until(state="playing", title="a.mp4")
+        pid = self.home.pid()
+        self.assertEqual(self.home.ask({"cmd": "hello"})["script"], str((self.home.install / "bin" / "cast").resolve()))
+        self.ok("seek", "200", env=python)
+        self.until(state="playing", position=lambda s: s >= 200)
+        note = OUT_OF_DATE.format("it's from another install of cast")
+        self.ok("pause", err=note)
+        self.ok("resume", err=note)
+        self.assertEqual(self.home.pid(), pid)
+        self.ok("add", b, err="cast: restarting the background service (it's from another install of cast)\n")
+        wait_for(lambda: not alive(pid), "the Python service to end")
+        st = self.until(state="playing", title="a.mp4", resumed_from=lambda s: s >= 200)
+        self.assertEqual([i["title"] for i in st["queue"]], ["a.mp4", "b.mp4"])
+        self.assertEqual(self.home.ask({"cmd": "hello"})["script"], str(self.home.program().resolve()))
 
     def other(self, hello, state="idle"):
         """A service of another kind on the socket, and what it was asked."""
@@ -901,8 +950,8 @@ class OnACastDevice(CasterTestCase):
     def test_a_youtube_link_its_app_doesnt_take_is_streamed(self):
         # YouTube's own servers, which its app is asked through, are never reached here
         self.home.set_plan(link={"title": "A song", "duration": 100, "requested_formats": [
-            {"url": "https://media.invalid/v", "vcodec": "avc1.64", "acodec": "none", "width": 1280, "height": 720},
-            {"url": "https://media.invalid/a", "vcodec": "none", "acodec": "mp4a.40.2"}]})
+            {"url": "https://192.0.2.10/v", "vcodec": "avc1.64", "acodec": "none", "width": 1280, "height": 720},
+            {"url": "https://192.0.2.10/a", "vcodec": "none", "acodec": "mp4a.40.2"}]})
         self.ok("play", "https://www.youtube.com/watch?v=dQw4w9WgXcQ")
         st = self.until(state="playing", timeout=120)
         self.assertEqual((st["mode"], st["title"]), ("stream", "A song"))
@@ -976,8 +1025,8 @@ class Broadcast(CasterTestCase):
     def test_youtube_opens_in_an_lgs_own_app(self):
         self.home.tvs(("living", f"lg {self.tv.host}"), ("bedroom", f"dlna {self.sims['bedroom'].host}"))
         self.home.set_plan(link={"title": "A song", "duration": 100, "requested_formats": [
-            {"url": "https://media.invalid/v", "vcodec": "avc1.64", "acodec": "none", "width": 1280, "height": 720},
-            {"url": "https://media.invalid/a", "vcodec": "none", "acodec": "mp4a.40.2"}]})
+            {"url": "https://192.0.2.10/v", "vcodec": "avc1.64", "acodec": "none", "width": 1280, "height": 720},
+            {"url": "https://192.0.2.10/a", "vcodec": "none", "acodec": "mp4a.40.2"}]})
         link = "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
         self.ok("play", link, "--all")
         tvs = self.states(living="playing", bedroom="playing")

@@ -819,7 +819,8 @@ func TestAJumpWhileADeviceFetches(t *testing.T) {
 func TestJoiningDuringAJump(t *testing.T) {
 	w, to := newWall(t, "a dlna", "b dlna")
 	a, b := w.tvs["a"], w.tvs["b"]
-	b.late, a.slow = make(chan bool), make(chan bool)
+	b.late, a.slow = make(chan bool), make(chan bool, 2)
+	t.Cleanup(func() { close(a.slow) })
 	w.do("play", to, w.film("a.mp4"))
 	w.states("a playing", "b connecting")
 	w.pass(graceLoad + time.Second)
@@ -848,7 +849,8 @@ func TestCommandsDuringTheLeadersJump(t *testing.T) {
 	w.put(func() { a.at = 500 })
 	w.until("its place", func() bool { return w.place("a") == 500 })
 	w.group.pace.command = 20 * time.Millisecond
-	a.slow = make(chan bool)
+	a.slow = make(chan bool, 2)
+	t.Cleanup(func() { close(a.slow) })
 	w.do("seek", nil, "100")
 	w.do("seek", nil, "200")
 	w.do("resync", nil)
@@ -861,7 +863,6 @@ func TestCommandsDuringTheLeadersJump(t *testing.T) {
 	if at := w.positions.Saved(src); at != 300 {
 		t.Error("it goes on from", at)
 	}
-	a.slow <- true
 }
 
 // A TV that was paused from its own remote stays so when all are taken elsewhere.

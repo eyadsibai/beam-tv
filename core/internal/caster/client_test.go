@@ -157,10 +157,16 @@ func TestPython(t *testing.T) {
 	python("", "quit")
 	h.until("the Python service to end", func() bool { return h.pid() == 0 })
 
-	// Idle ones replace each other without a word
+	// Status replaces an idle service from another install without a word.
 	python("", "stop")
-	h.ok("", "resync")
+	old = h.pid()
+	if old == 0 {
+		t.Fatal("the Python service didn't start")
+	}
 	h.ok("nothing queued\n", "status")
+	if pid := h.pid(); pid == 0 || pid == old {
+		t.Fatalf("status left service PID %d, want a replacement for %d", pid, old)
+	}
 	python("idle\n▶  1. a.mp4\n", "status") // its own queue, which it keeps
 	python("", "quit")
 }
@@ -463,6 +469,8 @@ func TestProgramName(t *testing.T) {
 	for line, want := range map[string]string{
 		"/usr/bin/cast daemon": "cast", "python3 -B /home/x/.local/bin/cast daemon": "cast", "/usr/bin/python3.12 -I -c print(1)": "python3.12",
 		"python3 -m http.server": "python3", "/bin/bash": "bash", "/opt/dlna cast 192.0.2.1 /v/secret.mp4": "dlna", "shred x": "shred", "": "",
+		"/Library/Frameworks/Python.framework/Versions/3.13/Resources/Python.app/Contents/MacOS/Python -I /path/bin/cast daemon": "cast",
+		"/usr/local/bin/Python /path/bin/cast daemon": "Python",
 	} {
 		var args []string
 		if line != "" {
