@@ -115,3 +115,38 @@ func TestStdinLinesThatBreakOff(t *testing.T) {
 		t.Errorf("%q %v", got, err)
 	}
 }
+
+// A list can hold paths with spaces and non-LF separators. Both limits count bytes.
+func TestStdinLinesKeepPathsAndBoundInput(t *testing.T) {
+	for _, tc := range []struct {
+		name, input string
+		want        []string
+	}{
+		{"spaces and empty lines", "a\n\n  b \r\nc\n \n", []string{"a", "  b ", "c"}},
+		{"characters inside a path", "part\u2028one \x0c.mkv\r\n/b.mkv", []string{"part\u2028one \x0c.mkv", "/b.mkv"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := StdinLines(strings.NewReader(tc.input))
+			if err != nil || !slices.Equal(got, tc.want) {
+				t.Errorf("lines = %q, error = %v; want %q", got, err, tc.want)
+			}
+		})
+	}
+	if got, err := StdinLines(strings.NewReader(strings.Repeat("x\n", 1000))); err != nil || len(got) != 1000 {
+		t.Errorf("1000 short lines gave %d lines and error %v", len(got), err)
+	}
+	for _, tc := range []struct{ name, input, want string }{
+		{"total above one MiB", strings.Repeat("a\n", StdinMax/2+1), "more than 1024 KB came on stdin"},
+		{"line above sixteen KiB", strings.Repeat("x", StdinLineMax+1), "a line on stdin is longer than 16 KB"},
+		{"empty", "", "nothing came on stdin"},
+		{"blank lines", "\n\n", "nothing came on stdin"},
+		{"only spaces", "  \n", "nothing came on stdin"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := StdinLines(strings.NewReader(tc.input))
+			if err == nil || err.Error() != tc.want || len(got) != 0 {
+				t.Errorf("returned %d lines with error %v; want no lines and %q", len(got), err, tc.want)
+			}
+		})
+	}
+}
