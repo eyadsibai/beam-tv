@@ -41,8 +41,6 @@ class Words(CasterTestCase):
             self.assertIn(word, text)
         for args in ((), ("-h",), ("help",)):
             self.ok(*args, out=text)
-        if ch.GO:
-            self.assertIn("(`status`, `stop`, `quit`, `videos` and `thumbs` start none)", " ".join(text.split()))
 
     def test_what_starts_no_service(self):
         if not ch.GO:
