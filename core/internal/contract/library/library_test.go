@@ -224,6 +224,85 @@ func TestReadOnlyLibraryShowsShellConfigPromptBeforeInput(t *testing.T) {
 	}
 }
 
+func TestLibraryEditShowsTheShellSnapshotPrompt(t *testing.T) {
+	l := newLibraries(t)
+	l.put(`printf x >> "$HOME/library-config-runs"`, `read -r -p 'Library config answer: ' reply || true`)
+	terminal := l.h.Terminal("library", "remove", "jf")
+	reads := 1
+	if !contract.InGo() {
+		reads++
+	}
+	for read := 1; read <= reads; read++ {
+		l.h.Until("the shell config read to start", func() bool {
+			runs, _ := os.ReadFile(l.h.Path("library-config-runs"))
+			return len(runs) >= read
+		})
+		l.h.Within(5*time.Second, "the shell snapshot prompt before input", func() bool {
+			return strings.Count(terminal.Screen(), "Library config answer: ") >= read
+		})
+		terminal.Type("okay\n")
+	}
+	if r := terminal.End(); r.Code != 0 || !strings.Contains(terminal.Screen(), "removed the library jf") {
+		t.Errorf("exit %d, terminal %q", r.Code, terminal.Screen())
+	}
+	if _, err := os.Stat(l.keys("jf.token")); !os.IsNotExist(err) {
+		t.Errorf("jf's token after remove: %v", err)
+	}
+}
+
+func TestLibraryAddSignsOutWhenShellConfigRefusesTheSave(t *testing.T) {
+	l := newLibraries(t)
+	l.h.Config("read -r profile")
+	input := "okay\n"
+	if !contract.InGo() {
+		input += "okay\n"
+	}
+	r := l.beam(l.h.Input(input+password+"\n"), "add", "jellyfin", l.jf.URL, "--name", "extra", "--user", user)
+	const reason = "bash would stop at it after the change"
+	if r.Code != 1 || r.Out != "" || !strings.Contains(r.Err, reason) {
+		t.Fatalf("add: exit %d, stdout %q, stderr %q", r.Code, r.Out, r.Err)
+	}
+	if paths := l.jf.paths(); !slices.Contains(paths, "/Users/AuthenticateByName") ||
+		len(paths) == 0 || paths[len(paths)-1] != "/Sessions/Logout" {
+		t.Errorf("failed save did not end the password session: requests %v", paths)
+	}
+	if _, err := os.Stat(l.keys("extra.token")); !os.IsNotExist(err) {
+		t.Errorf("extra token after the failed save: %v", err)
+	}
+}
+
+func TestLibraryAddKeepsAReissuedTokenWhenShellConfigRefusesTheSave(t *testing.T) {
+	l := newLibraries(t)
+	l.put("read -r profile")
+	input := "okay\n"
+	if !contract.InGo() {
+		input += "okay\n"
+	}
+	r := l.beam(l.h.Input(input+password+"\n"), "add", "jellyfin", l.jf.URL, "--name", "extra", "--user", user)
+	if r.Code != 1 || r.Out != "" || !strings.Contains(r.Err, "bash would stop at it after the change") {
+		t.Fatalf("add: exit %d, stdout %q, stderr %q", r.Code, r.Out, r.Err)
+	}
+	if paths := l.jf.paths(); !slices.Equal(paths, []string{"/Users/AuthenticateByName", "/System/Info"}) {
+		t.Errorf("failed add touched the saved library's session: requests %v", paths)
+	}
+}
+
+func TestLibraryAddKeepsAnAPIKeyWhenShellConfigRefusesTheSave(t *testing.T) {
+	l := newLibraries(t)
+	l.put("read -r profile")
+	input := "okay\n"
+	if !contract.InGo() {
+		input += "okay\n"
+	}
+	r := l.beam(l.h.Input(input+token+"\n"), "add", "jellyfin", l.jf.URL, "--name", "extra", "--api-key")
+	if r.Code != 1 || r.Out != "" || !strings.Contains(r.Err, "bash would stop at it after the change") {
+		t.Fatalf("add: exit %d, stdout %q, stderr %q", r.Code, r.Out, r.Err)
+	}
+	if paths := l.jf.paths(); !slices.Equal(paths, []string{"/System/Info"}) {
+		t.Errorf("adding an API key sent unexpected requests: %v", paths)
+	}
+}
+
 // One not even bash can read: it says why, both ways, and nothing is changed.
 func TestOneNotEvenAShellReads(t *testing.T) {
 	l := newLibraries(t)
@@ -259,6 +338,22 @@ func TestSceneChecksLibraryAPIBeforeRunningEarlierLines(t *testing.T) {
 	r := h.Beam("library-example")
 	if r.Code != 1 || r.Out != "" || !strings.HasSuffix(r.Err, tooOld(h, "16")) {
 		t.Errorf("the older core must stop the whole scene: exit %d, stdout %q, stderr %q", r.Code, r.Out, r.Err)
+	}
+}
+
+func TestSceneUsingShellSettingsCanRunLibrary(t *testing.T) {
+	l := newLibraries(t)
+	l.put(`WHO="$HOME"`)
+	if err := os.MkdirAll(l.h.Path("config", "beam", "scenes"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	l.h.File("config/beam/scenes/library-example", "library list --json\n", 0o600)
+	r := l.h.Beam("library-example")
+	const command = "> beam library list --json\n"
+	var rows []object
+	if data, ok := strings.CutPrefix(r.Out, command); r.Code != 0 || r.Err != "" || !ok ||
+		json.Unmarshal([]byte(data), &rows) != nil || len(rows) != 2 || rows[0]["name"] != "jf" {
+		t.Errorf("scene: exit %d, stdout %q, stderr %q", r.Code, r.Out, r.Err)
 	}
 }
 

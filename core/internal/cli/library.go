@@ -125,7 +125,11 @@ func (b *beam) librarySettings(change bool) error {
 			return errLibraryConfigNeedsShell
 		}
 		// Editing needs the before snapshot to check that unrelated settings are unchanged.
-		if !config.ReadAsBash(b.stdout, b.stderr) {
+		if _, err := term.Get(os.Stdin.Fd()); err == nil {
+			if !config.ReadAsBashInteractive(b.stdout, b.stderr) {
+				return errors.New("can't read the settings")
+			}
+		} else if !config.ReadAsBash(b.stdout, b.stderr) {
 			return errHandBack
 		}
 	}
@@ -225,12 +229,11 @@ func unknownOption(o string) error {
 	return fmt.Errorf("unknown option %s (beam library --help)", py.Repr(o))
 }
 
-func (b *beam) libraryAdd(ctx context.Context, args []string) error {
+func (b *beam) libraryAdd(ctx context.Context, args []string) (err error) {
 	if len(args) < 2 || !slices.Contains(library.Kinds, args[0]) {
 		return errors.New("usage: beam library add jellyfin|plex URL [--name NAME] [--user USER] [--api-key]")
 	}
 	l := library.Library{Kind: args[0], Name: args[0]}
-	var err error
 	if l.URL, err = library.CheckURL(args[1]); err != nil {
 		return err
 	}
@@ -267,6 +270,14 @@ func (b *beam) libraryAdd(ctx context.Context, args []string) error {
 		s, err = b.signIn(ctx, l, user)
 		user = ""
 	}
+	session := l.Kind == "jellyfin" && !apiKey
+	if session && s != nil {
+		defer func() {
+			if err != nil && s.SignOutIfUnused(context.WithoutCancel(ctx)) != nil {
+				fmt.Fprintln(b.stderr, "beam: couldn't clean up the Jellyfin sign-in; check Dashboard > Devices")
+			}
+		}()
+	}
 	if err == nil {
 		called, err = s.Check(ctx, user)
 	}
@@ -276,7 +287,7 @@ func (b *beam) libraryAdd(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	where, err := s.Save(l.Kind == "jellyfin" && !apiKey)
+	where, err := s.Save(session)
 	if err != nil {
 		return err
 	}

@@ -330,7 +330,7 @@ core_for_library() { core_for 17 "the media libraries (beam library)"; }
 core_library() {
   core_for_library || die "$CORE_WHY"
   # Read-only commands can ask Bash to source the settings, which has already happened here.
-  [[ -z $core_declined || $core_declined == library-config && ${1:-} == @(list|search|recent) ]] ||
+  [[ -n ${IN_SCENE:-} || -z $core_declined || $core_declined == library-config && ${1:-} == @(list|search|recent) ]] ||
     die "beam library can't read the settings ($CONF)"
   [[ -n ${IN_SCENE:-} ]] || BEAM_NO_CORE="" BEAM_SCRIPT="$SELF" BEAM_CORE_LIBRARY_CONFIG_READY=1 exec "$CORE" beam library "$@"
   BEAM_NO_CORE="" BEAM_SCRIPT="$SELF" BEAM_CORE_LIBRARY_CONFIG_READY=1 "$CORE" beam library "$@"
