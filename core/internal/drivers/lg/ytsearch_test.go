@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -22,7 +23,10 @@ type fakeLauncher struct {
 	app      string
 	screens  []string
 	launches []string
-	refuse   string // a URI the TV refuses
+	refuse   string      // a URI the TV refuses
+	power    []string    // what each getPowerState answers in turn (the last one again); none: no state
+	asked    int         // getPowerState requests
+	onPower  func(n int) // called with each getPowerState request's count, before it's answered
 }
 
 func (f *fakeLauncher) answer(c *wstest.Conn, text string) {
@@ -41,6 +45,17 @@ func (f *fakeLauncher) answer(c *wstest.Conn, text string) {
 	switch {
 	case req.URI == f.refuse:
 		payload = map[string]any{"returnValue": false, "errorText": "401 insufficient permissions"}
+	case strings.HasSuffix(req.URI, "/getPowerState"):
+		f.asked++
+		if f.onPower != nil {
+			f.onPower(f.asked)
+		}
+		if len(f.power) > 0 {
+			payload["state"] = f.power[0]
+			if len(f.power) > 1 {
+				f.power = f.power[1:]
+			}
+		}
 	case strings.HasSuffix(req.URI, "/getForegroundAppInfo"):
 		if len(f.launches) > 0 && len(f.screens) > 0 {
 			f.app = f.screens[0]
@@ -110,7 +125,7 @@ func TestSearchYouTube(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			s := launcherSession(t, c.f)
-			got, err := s.SearchYouTube(context.Background(), "rain")
+			got, err := s.SearchYouTube(context.Background(), "rain", noSay(t))
 			if err != nil || got != c.want {
 				t.Fatalf("got %q, %v; want %q", got, err, c.want)
 			}
@@ -127,11 +142,11 @@ func TestSearchYouTube(t *testing.T) {
 func TestSearchYouTubeFailures(t *testing.T) {
 	t.Setenv("LGTV_YT_START", "0.3")
 	f := &fakeLauncher{app: "netflix", screens: []string{"netflix"}} // it never comes on screen
-	if _, err := launcherSession(t, f).SearchYouTube(context.Background(), "rain"); err != errYTNotUp {
+	if _, err := launcherSession(t, f).SearchYouTube(context.Background(), "rain", noSay(t)); err != errYTNotUp {
 		t.Errorf("never on screen: %v", err)
 	}
 	f = &fakeLauncher{app: "netflix", refuse: "ssap://system.launcher/launch"}
-	_, err := launcherSession(t, f).SearchYouTube(context.Background(), "rain")
+	_, err := launcherSession(t, f).SearchYouTube(context.Background(), "rain", noSay(t))
 	if !errors.Is(err, device.ErrRefused) || err.Error() != "401 insufficient permissions" {
 		t.Errorf("refused: %v", err)
 	}
@@ -141,7 +156,7 @@ func TestSearchYouTubeFailures(t *testing.T) {
 	defer cancel()
 	began := time.Now()
 	f = &fakeLauncher{app: "netflix"}
-	if _, err := launcherSession(t, f).SearchYouTube(ctx, "rain"); !errors.Is(err, context.DeadlineExceeded) || time.Since(began) > 5*time.Second {
+	if _, err := launcherSession(t, f).SearchYouTube(ctx, "rain", noSay(t)); !errors.Is(err, context.DeadlineExceeded) || time.Since(began) > 5*time.Second {
 		t.Errorf("cancelled: %v after %v", err, time.Since(began))
 	}
 	if l := f.launched(); len(l) != 1 {
@@ -176,5 +191,43 @@ func TestALaunchGivenUpOn(t *testing.T) {
 	stop()
 	if err := launcherSession(t, f).Launch(ctx, device.App{ID: youtubeApp}, nil); err != context.Canceled || len(f.launched()) != 0 {
 		t.Errorf("%v, launches %q", err, f.launched())
+	}
+}
+
+// noSay is a say that fails the test: the TV is on, so nothing is said before the results.
+func noSay(t *testing.T) func(string) {
+	return func(msg string) { t.Errorf("said %q", msg) }
+}
+
+func TestSearchYouTubeLeavesATVThatWontSayItsPowerAsItIs(t *testing.T) {
+	t.Setenv("LGTV_YT_SETTLE", "0")
+	for _, refuse := range []string{"", "ssap://com.webos.service.tvpower/power/getPowerState"} {
+		f := &fakeLauncher{app: youtubeApp, refuse: refuse}
+		s := launcherSession(t, f)
+		s.tv.conf.mac = "a0:b1:c2:d3:e4:f5"
+		if got, err := s.SearchYouTube(context.Background(), "rain", noSay(t)); err != nil || got != ytShown {
+			t.Errorf("refuse %q: %q, %v", refuse, got, err)
+		}
+	}
+}
+
+func TestSearchYouTubeWakingFromStandbyLosesItsConnection(t *testing.T) {
+	t.Setenv("BEAM_TEST_NO_WOL", "1")
+	f := &fakeLauncher{app: youtubeApp, power: []string{"Active Standby"}}
+	s := launcherSession(t, f)
+	s.tv.conf.mac = "a0:b1:c2:d3:e4:f5"
+	f.onPower = func(n int) {
+		if n == 2 { // the TV goes as it wakes
+			s.tv.ws.Abort()
+		}
+	}
+	var said []string
+	began := time.Now()
+	_, err := s.SearchYouTube(context.Background(), "rain", func(msg string) { said = append(said, msg) })
+	if !errors.Is(err, device.ErrUnreachable) || time.Since(began) > 10*time.Second {
+		t.Errorf("got %v after %v, want the connection lost at once", err, time.Since(began))
+	}
+	if !slices.Equal(said, []string{wakingUp}) || len(f.launched()) != 0 {
+		t.Errorf("said %q, launched %q", said, f.launched())
 	}
 }

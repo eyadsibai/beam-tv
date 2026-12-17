@@ -353,7 +353,7 @@ class RuntimeDirTests(unittest.TestCase):
 class TvScreenLauncher(unittest.TestCase):
     """.local/bin/tv-screen, which runs the beam-core beside it: found through links, and said so
     when there's none, or one from before it had the screen. (What beam-core does then:
-    tests/contract/test_screen.py.)"""
+    core/internal/contract/screen.)"""
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()

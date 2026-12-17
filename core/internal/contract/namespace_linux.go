@@ -28,9 +28,13 @@ const (
 	stageVar  = "BEAM_CONTRACT_NAMESPACE" // "": not tried; "enter": to set up; "in": there
 	notThere  = 125                       // the exit code of "enter" when it can't be set up
 	sysAdmin  = 21                        // CAP_SYS_ADMIN, for the mounts
-	netAdmin  = 12                        // CAP_NET_ADMIN, for loopback
+	netAdmin  = 12                        // CAP_NET_ADMIN, for loopback and the reserved ports
 	prAmbient = 47                        // PR_CAP_AMBIENT
 	clearAll  = 4                         // PR_CAP_AMBIENT_CLEAR_ALL
+	// Sunshine's ports, as tests/own-network.sh and ci.yml have them
+	sunshinePorts = "47984,47989,47990,48010"
+	// "<low> <high>": a test's narrower range of ports for connections out, in its network only
+	portRangeVar = "BEAM_CONTRACT_PORT_RANGE"
 )
 
 // runInNamespace runs this whole test binary in a network of its own and returns its exit
@@ -151,6 +155,17 @@ func enterNamespace() error {
 	}
 	if err := loopbackUp(); err != nil {
 		return fmt.Errorf("loopback: %w", err)
+	}
+	// Sunshine's ports (screen's port() and the ones beside it that Busy tries) are given to no
+	// connection out: beam screen won't start Sunshine while one is taken. A reservation is a
+	// network's own, so the runner's (ci.yml) or own-network.sh's doesn't reach this one
+	if err := os.WriteFile("/proc/sys/net/ipv4/ip_local_reserved_ports", []byte(sunshinePorts), 0); err != nil {
+		return fmt.Errorf("reserving Sunshine's ports: %w", err)
+	}
+	if ports := os.Getenv(portRangeVar); ports != "" { // a test's: connections out take these few ports
+		if err := os.WriteFile("/proc/sys/net/ipv4/ip_local_port_range", []byte(ports), 0); err != nil {
+			return fmt.Errorf("the ports for connections out: %w", err)
+		}
 	}
 	if _, _, e := syscall.RawSyscall6(syscall.SYS_PRCTL, prAmbient, clearAll, 0, 0, 0, 0); e != 0 {
 		return fmt.Errorf("prctl: %w", e)
