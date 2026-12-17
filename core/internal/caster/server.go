@@ -50,7 +50,7 @@ type Server struct {
 	tvs    map[string]int   // the addresses that may connect, and how many TVs have each
 	sent   map[string]*Sent // by token
 	relays []*relay         // the oldest first
-	inside func()           // closes the door the relays are behind
+	inside func() *door     // releases the door the relays are behind
 }
 
 // door is one listener, shared by those that need its address.
@@ -59,6 +59,15 @@ type door struct {
 	server   *http.Server
 	users    int
 	close    context.CancelFunc // ends doorClosed
+}
+
+// shutdown waits for Accept to end. It must run outside Server.mu, which Accept
+// can need to check whether the connecting TV is admitted.
+func (d *door) shutdown() {
+	if d != nil {
+		d.server.Close()
+		d.close()
+	}
 }
 
 // doorClosed is, in a request's context, the one that's done when the request's door closes. The
@@ -167,18 +176,20 @@ func (s *Server) letTV(facing string, tv []string) (base string, done func(), er
 	}
 	return "http://" + net.JoinHostPort(facing, strconv.Itoa(s.Port)), sync.OnceFunc(func() {
 		s.mu.Lock()
-		defer s.mu.Unlock()
 		for _, ip := range tv {
 			if s.tvs[ip]--; s.tvs[ip] == 0 {
 				delete(s.tvs, ip)
 			}
 		}
-		closeDoor()
+		last := closeDoor()
+		s.mu.Unlock()
+		last.shutdown()
 	}), nil
 }
 
-// open listens on an address, or counts one more user of it. close is called with s.mu held.
-func (s *Server) open(address string) (close func(), err error) {
+// open listens on an address, or counts one more user of it. The release
+// callback runs under s.mu and returns the last user's door for shutdown.
+func (s *Server) open(address string) (release func() *door, err error) {
 	d := s.doors[address]
 	if d == nil {
 		// This address alone, never every one of them
@@ -206,13 +217,14 @@ func (s *Server) open(address string) (close func(), err error) {
 		go d.server.Serve(guarded{l, s})
 	}
 	d.users++
-	return func() {
+	return func() *door {
 		if d.users--; d.users == 0 {
 			delete(s.doors, address)
-			d.listener.Close() // here, and not only when Serve has got as far as knowing it
-			d.server.Close()
-			d.close()
+			// Free the port before another caller can try to open the same address.
+			d.listener.Close()
+			return d
 		}
+		return nil
 	}, nil
 }
 
@@ -401,12 +413,14 @@ func (s *Server) addRelays(media []Media, page *Page) ([]string, error) {
 // them closes.
 func (s *Server) ForgetRelays() {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	s.relays = nil
+	var last *door
 	if s.inside != nil {
-		s.inside()
+		last = s.inside()
 		s.inside = nil
 	}
+	s.mu.Unlock()
+	last.shutdown()
 }
 
 // Refused is why some of the link's media wasn't fetched, nil when nothing was refused.
