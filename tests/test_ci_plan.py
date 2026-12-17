@@ -236,7 +236,9 @@ class Workflow(unittest.TestCase):
         job = self.jobs["contract-one-loopback"]
         self.assertNotIn("BEAM_TEST_ONE_LOOPBACK", self.jobs["go"])
         self.assertRegex(job, r"(?m)^        run: BEAM_CONTRACT_STRICT=1 BEAM_TEST_OWN_NETWORK=1 BEAM_TEST_ONE_LOOPBACK=1 "
-                              r"go test \./internal/contract/\.\.\.$")
+                              r"go test -timeout \d+m \./internal/contract/\.\.\.$")
+        # with a timeout of its own: with one address, the suites on a TV's fixed ports take
+        # turns across packages, and contract/lg alone passed Go's default 10 minutes (#403)
         self.assertIn("        working-directory: core\n", job)
         # Only what it needs: what go's contract tests need, and none of go's other steps
         for step in ("sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0\n",
@@ -508,7 +510,7 @@ class UnitCoversTheContractSuite(unittest.TestCase):
         self.assertEqual(shards.SUITES["unit-linux"][0], "tests")
         self.assertEqual(shards.SUITES["contract-twice"][0], "tests/contract")
         modules = {p.stem for p in (ROOT / "tests" / "contract").glob("test*.py")}
-        self.assertGreater(len(modules), 20)
+        self.assertTrue(modules)  # fewer as the suites move to Go (#197); none left, and this test goes too
         unit = {shards.module_of(t) for t in shards.leaves(shards.discover("tests"))}
         self.assertLessEqual({f"contract.{m}" for m in modules}, unit)
 

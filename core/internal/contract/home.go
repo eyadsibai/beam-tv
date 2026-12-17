@@ -255,14 +255,16 @@ func (h *Home) must(err error) {
 	}
 }
 
-// File makes a file in the home, in place of what was there. (Don't write to one with
-// os.WriteFile: what Install or New put there is a link to a real program.)
+// File makes a file in the home, in place of what was there, with this mode whatever the
+// umask (under 077 a key meant to be readable by its group would be 0600). (Don't write to
+// one with os.WriteFile: what Install or New put there is a link to a real program.)
 func (h *Home) File(name, text string, mode os.FileMode) {
 	h.t.Helper()
 	if err := os.Remove(h.Path(name)); err != nil && !os.IsNotExist(err) {
 		h.t.Fatal(err)
 	}
 	h.must(writeFile(h.Path(name), []byte(text), mode))
+	h.must(os.Chmod(h.Path(name), mode))
 }
 
 // writeFile is os.WriteFile, but a program is written under syscall.ForkLock, from open to
