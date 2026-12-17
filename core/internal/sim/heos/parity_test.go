@@ -54,7 +54,7 @@ func ends(line string) bool {
 }
 
 // The traffic of the suites that start the Python simulator, as it got it: the speakers'
-// contract suite (tests/contract/test_beam_speakers.py) in both its modes, the log's
+// contract suite (then tests/contract/test_beam_speakers.py) in both its modes, the log's
 // (tests/test_log.py's SpeakerTextStaysOut) and its own (tests/test_heos_sim.py).
 func TestParity_Recorded(t *testing.T) {
 	simtest.Turn(t)
