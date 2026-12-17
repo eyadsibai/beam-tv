@@ -52,7 +52,7 @@ class BeamTv < Formula
         beam setup
 
       When macOS asks about incoming connections, allow beam-core so the TV can
-      fetch the file. If you run cast with BEAM_CAST_IMPL=python, allow Python.
+      fetch the file.
 
       The menu-bar app: brew install --cask eyadsibai/tap/beam
 

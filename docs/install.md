@@ -64,7 +64,7 @@ On macOS, [Homebrew](https://brew.sh) installs the required and casting packages
 brew install bash python jq ffmpeg yt-dlp go
 ```
 
-On a Mac, allow incoming connections for `beam-core` when macOS asks so the TV can fetch the file. If you run `cast` with `BEAM_CAST_IMPL=python`, allow Python when asked.
+On a Mac, allow incoming connections for `beam-core` when macOS asks so the TV can fetch the file.
 
 ## Ubuntu, Debian, Fedora
 

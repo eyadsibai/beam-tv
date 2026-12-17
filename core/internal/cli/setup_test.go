@@ -250,8 +250,7 @@ func TestFirewallWithoutUfw(t *testing.T) {
 	want := "ufw isn't running, so nothing is blocked.\n"
 	if runtime.GOOS == "darwin" {
 		want = "On a Mac there's nothing to add. When macOS asks about incoming connections,\n" +
-			"allow beam-core for casting. If you run cast with BEAM_CAST_IMPL=python,\n" +
-			"allow Python when asked.\n"
+			"allow beam-core for casting.\n"
 	}
 	for _, c := range []struct {
 		args       []string
