@@ -71,9 +71,7 @@
           __darwinAllowLocalNetworking = true;
           # openssl: test_screen_setup makes the stand-in Sunshine's certificates with it;
           # procps: test_emulator_script's StartTests look at the emulator's arguments with ps
-          # The Go contract suites use dbus-daemon for MPRIS and find ip on PATH for the lab.
-          nativeCheckInputs = [ python3 jq openssl procps ]
-            ++ lib.optionals stdenvNoCC.hostPlatform.isLinux [ go dbus iproute2 ];
+          nativeCheckInputs = [ python3 jq openssl procps ];
           # On Linux the tests run in a network of their own, where no connection out is given
           # one of the ports Sunshine needs (beam screen refuses to start while one is taken):
           # the sandbox's own network can't be told so. unshare and ip by path, so the tests'
@@ -88,10 +86,12 @@
             # The same contract tests, against the Go beam-core
             BEAM_IMPL=go BEAM_CORE=${beam-core}/bin/beam-core ${ownNetwork} python3 -B -m unittest discover -s tests/contract
             # The Go suites require a private network namespace, which they create on Linux.
+            # Keep the compiler and the Go suites' dbus-daemon and ip scoped to this command.
             ${lib.optionalString stdenvNoCC.hostPlatform.isLinux ''
               BEAM_CORE=${beam-core}/bin/beam-core BEAM_IMPL=go BEAM_CONTRACT_STRICT=1 BEAM_TEST_OWN_NETWORK=1 \
+                PATH="${lib.makeBinPath [ dbus iproute2 ]}:$PATH" \
                 CGO_ENABLED=0 GOCACHE="$TMPDIR/beam-go-cache" GOPROXY=off GOTOOLCHAIN=local \
-                go -C core test -count=1 -v ./internal/contract/...
+                ${go}/bin/go -C core test -count=1 -v ./internal/contract/...
             ''}
             runHook postCheck
           '';
