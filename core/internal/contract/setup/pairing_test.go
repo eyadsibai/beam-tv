@@ -65,7 +65,8 @@ func TestAndroidTV_CastingOverDLNAIsKept(t *testing.T) {
 
 func TestAndroidTV_CodesThatAreWrong(t *testing.T) {
 	h := newHome(t)
-	wrong := asked("code: ", "ABCDEF")
+	wrong := code
+	wrong.WrongChecksum = true
 	r := h.setup(atvDevices, []contract.Answer{atvName, wrong, wrong, wrong})
 	if r.Code != 1 || strings.Count(r.Out, "that code didn't match; try again\n") != 3 ||
 		!strings.HasSuffix(r.Out, "\nbeam: pairing didn't finish; run beam setup again\n") {

@@ -5,6 +5,7 @@ package contract
 import (
 	"bytes"
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -40,6 +41,9 @@ type Answer struct {
 	Close    bool
 	ShownAt  string
 	ShownKey string
+
+	// WrongChecksum flips a checksum digit in the simulator's six-digit hex code.
+	WrongChecksum bool
 }
 
 // OnATerminal runs beam in the lab on a terminal of its own, with these devices on its
@@ -230,7 +234,17 @@ func give(a Answer, pid int, master *os.File, show func(time.Duration)) bool {
 		case a.Signal != 0:
 			syscall.Kill(-pid, a.Signal) // and what it runs, as a closed terminal does
 		case a.ShownAt != "":
-			master.WriteString(shownAt(a.ShownAt, a.ShownKey) + "\n")
+			shown := shownAt(a.ShownAt, a.ShownKey)
+			if a.WrongChecksum {
+				code, err := hex.DecodeString(shown)
+				if err != nil || len(code) != 3 {
+					fmt.Fprintf(os.Stderr, "%s: %s at %s isn't a six-digit hex code\n", answersName, a.ShownKey, a.ShownAt)
+					os.Exit(96)
+				}
+				code[0] ^= 0x10
+				shown = strings.ToUpper(hex.EncodeToString(code))
+			}
+			master.WriteString(shown + "\n")
 		case a.Type == "\x03" || a.Type == "\x04":
 			master.WriteString(a.Type)
 		default:
