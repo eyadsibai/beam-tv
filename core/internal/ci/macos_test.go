@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -176,4 +177,20 @@ func TestReleaseChecksMacOSBeforeBuilding(t *testing.T) {
 	if check < 0 || build < 0 || check > build {
 		t.Fatal("release must check macOS jobs for the checked-out commit before building or publishing")
 	}
+}
+
+func TestAURInstallsTheMacGateTestDependency(t *testing.T) {
+	workflow, err := os.ReadFile("../../../.github/workflows/aur.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The Arch job runs makepkg --nodeps, so it must supply jq to the Go
+	// tests for macos-check.sh even though the package depends on jq.
+	for line := range strings.SplitSeq(string(workflow), "\n") {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "run: pacman -Syu ") && slices.Contains(strings.Fields(line), "jq") {
+			return
+		}
+	}
+	t.Fatal("the AUR job must install jq for the macOS gate tests")
 }

@@ -34,8 +34,8 @@ jobs:
       # its tests wait for it to be gone, which it isn't while nothing collects it
       options: --init
     steps:
-      - name: Install git and Go # git first, so the checkout is a git repository (for git archive)
-        run: pacman -Syu --noconfirm --needed git go
+      - name: Install git, Go and jq # git first, so the checkout is a git repository (for git archive)
+        run: pacman -Syu --noconfirm --needed git go jq
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
