@@ -182,9 +182,10 @@ func TestASecondCtrlCStillEndsATVCommandOutright(t *testing.T) {
 
 // The signals after the first wait for a clean-up for cleanUpGrace at most: one that hangs (a
 // TV that stopped answering) can still be ended by the next, as before #418, and not only by
-// kill -9.
+// kill -9. A TV command's (signalled) too: signalled hands its first signal on to the catchers
+// in force (#386), and none of them, past its grace, keeps the next one.
 func TestAHungCleanUpCanStillBeEnded(t *testing.T) {
-	for _, how := range []string{"untilSignalWithCleanUp", "untilStopped"} {
+	for _, how := range []string{"untilSignalWithCleanUp", "untilStopped", "signalled"} {
 		t.Run(how, func(t *testing.T) {
 			if os.Getenv("BEAM_TEST_SIGNAL_CHILD") == "1" {
 				cleanUpGrace = 300 * time.Millisecond
@@ -194,10 +195,19 @@ func TestAHungCleanUpCanStillBeEnded(t *testing.T) {
 					fmt.Println("cancelled")
 					time.Sleep(time.Minute) // a clean-up that never ends
 				}
-				if how == "untilStopped" {
+				switch how {
+				case "untilStopped":
 					b := &beam{stdout: os.Stdout, stderr: os.Stderr}
 					b.untilStopped(context.Background(), func(ctx context.Context) error { hang(ctx); return nil })
-				} else {
+				case "signalled":
+					c := &command{beam: &beam{stdout: os.Stdout, stderr: os.Stderr}, kind: "lg", drv: fakeDriver{}}
+					c.signalled(context.Background(), func(ctx context.Context) int {
+						ctx, catching := untilSignalWithCleanUp(ctx, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+						defer catching.stop()
+						hang(ctx)
+						return 0
+					})
+				default:
 					ctx, catching := untilSignalWithCleanUp(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 					defer catching.stop()
 					hang(ctx)
