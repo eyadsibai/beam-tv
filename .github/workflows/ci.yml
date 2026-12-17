@@ -378,7 +378,9 @@ jobs:
       # The contract tests in Go run in a network of their own, with only loopback in it. Ubuntu
       # refuses them one until this is set; BEAM_TEST_OWN_NETWORK fails a run that has none
       # Sunshine's ports lie among those the system gives to connections out: a test's own
-      # connection on one of them fails another test of beam screen
+      # connection on one of them fails another test of beam screen. A reservation is a
+      # network's own, so this one covers what runs here; the contract tests reserve them again
+      # in theirs (core/internal/contract/namespace_linux.go)
       - name: User namespaces, and Sunshine's ports kept free
         run: |
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
@@ -444,8 +446,9 @@ jobs:
         with:
           go-version-file: core/go.mod
           cache: false
-      # What go's contract tests need: a network of their own, Sunshine's ports kept free, and a
-      # session bus for the media keys' (go, above, says why)
+      # What go's contract tests need: a network of their own, Sunshine's ports kept free (they
+      # reserve them again in their network), and a session bus for the media keys' (go, above,
+      # says why)
       - name: User namespaces, and Sunshine's ports kept free
         run: |
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
