@@ -585,9 +585,6 @@ func (r rules) safeAdapter(host string) error {
 // safeHost is an error unless host is a loopback address, with a port or not: written as
 // Go writes one, or as the C library reads numbers (inetAton: 127.1, 2130706433).
 func (r rules) safeHost(host string) error {
-	if unresolvable(host) {
-		return nil
-	}
 	ip, err := netip.ParseAddr(strings.TrimSuffix(strings.TrimPrefix(host, "["), "]"))
 	if err != nil {
 		var with netip.AddrPort
@@ -607,19 +604,6 @@ func (r rules) safeHost(host string) error {
 	}
 	return nil
 }
-
-// unresolvable is a host name nothing looks up, so it reaches no network: a name's letters,
-// digits, dots and hyphens alone, with an empty label (a..b), which no resolver puts in a
-// query. A test may give one to see Beam refuse it. Anything else in it could make it more
-// than a name where Beam puts it in an address (192.0.2.1/.., x..@192.0.2.1); and not a hyphen
-// first (-x) without "..": glibc would ask DNS for it, and the seal mustn't count on Beam
-// refusing it before.
-func unresolvable(host string) bool {
-	return nameOnly.MatchString(host) && strings.Contains(host, "..")
-}
-
-// nameOnly is what a host name is made of, and nothing else.
-var nameOnly = regexp.MustCompile(`^[A-Za-z0-9.-]+$`)
 
 // kindAndHost is a TV or a speaker as an argument names one: lg:<host>.
 var kindAndHost = regexp.MustCompile(`(?i)(?:^|[\s"'=])(` + strings.Join(slices.Concat(slices.Collect(maps.Keys(config.TVKinds)),

@@ -145,10 +145,9 @@ func TestCastingOnly_ASpeakerThatDoesntAnswer(t *testing.T) {
 }
 
 func TestTools_AHostThatIsntOne(t *testing.T) {
-	// A speaker line's, through beam-core speaker, with the five commands the bash beam sends
-	// it for vol, vol 20, vol up, mute and unmute: the seal runs no beam whose config names a
-	// host past loopback, even one refused before it's looked up. A volume that isn't one is
-	// said first (exit 2), and a zone that isn't one before the host
+	// Ordinary settings require loopback addresses. Pass malformed hosts directly to
+	// beam-core speaker with the five commands Bash sends for vol, vol 20, vol up, mute
+	// and unmute. Invalid volume comes first (exit 2), then invalid zone, then invalid host.
 	h := newSpeakers(t)
 	commands := [][]string{{"volume"}, {"volume", "20"}, {"up"}, {"mute", "on"}, {"mute", "off"}}
 	for _, c := range []struct {
@@ -156,6 +155,7 @@ func TestTools_AHostThatIsntOne(t *testing.T) {
 		line []string
 		err  string
 	}{{"heos", []string{"a..b"}, "speaker: not a host name or IP address: 'a..b'\n"},
+		{"heos", []string{"..x"}, "speaker: not a host name or IP address: '..x'\n"},
 		{"heos", []string{"-x"}, "speaker: not a host name or IP address: '-x'\n"},
 		{"musiccast", []string{"a..b"}, "speaker: not a host name or IP address: 'a..b'\n"},
 		{"musiccast", []string{"-x"}, "speaker: not a host name or IP address: '-x'\n"},

@@ -206,8 +206,8 @@ func TestHEOS_AReplyOnlyPythonReadsAsJSON(t *testing.T) {
 }
 
 func TestHEOS_ASpeakerLineThatCantBeUsed(t *testing.T) {
-	// A volume that isn't one is said first, then what's wrong with the line; a bad address
-	// is found out when it's used, so it's a failure (exit 1), not bad usage
+	// An invalid volume is reported before an invalid port or player ID.
+	// TestTools_AHostThatIsntOne checks malformed hosts directly.
 	h := newHEOS(t)
 	for _, c := range []struct {
 		line string
@@ -216,9 +216,7 @@ func TestHEOS_ASpeakerLineThatCantBeUsed(t *testing.T) {
 	}{{"127.0.0.1 port=x", 2, "speaker: not a port: 'x'\n"},
 		{"127.0.0.1 port=0 pid=x", 2, "speaker: not a port: '0'\n"},
 		{"127.0.0.1 port=70000", 2, "speaker: not a port: '70000'\n"},
-		{fmt.Sprintf("127.0.0.1 port=%d pid=x", h.heos.Port()), 2, "speaker: not a HEOS player id: 'x'\n"},
-		{"a..b", 1, "speaker: not a host name or IP address: 'a..b'\n"},
-		{"..x", 1, "speaker: not a host name or IP address: '..x'\n"}} {
+		{fmt.Sprintf("127.0.0.1 port=%d pid=x", h.heos.Port()), 2, "speaker: not a HEOS player id: 'x'\n"}} {
 		h.configured("den", "speaker", []string{`BEAM_SPEAKER_den="heos ` + c.line + `"`})
 		for _, args := range [][]string{{"vol"}, {"vol", "20"}, {"vol", "up"}, {"mute"}, {"unmute"}} {
 			h.failsWith(c.code, c.err, args...)
