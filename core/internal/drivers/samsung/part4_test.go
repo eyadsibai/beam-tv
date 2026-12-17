@@ -126,7 +126,7 @@ func TestPairFailing(t *testing.T) {
 	tv.set(func() { tv.deny = "ms.channel.unauthorized" })
 	var out bytes.Buffer
 	_, err := tv.driver().Pair(ctx, &out)
-	if err == nil || err.Error() != "pairing failed: {'event': 'ms.channel.unauthorized', 'from': 'host'}" ||
+	if err == nil || err.Error() != "pairing failed: {'event': 'ms.channel.unauthorized', 'from': 'host'}\n"+pairingHelp ||
 		!errors.Is(err, device.ErrNotPaired) || out.String() != "Accept the prompt on the TV...\n" {
 		t.Errorf("denied: %v, %q", err, out.String())
 	}

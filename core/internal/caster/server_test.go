@@ -2,6 +2,7 @@ package caster
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -36,6 +37,116 @@ func listens(address string) bool {
 		c.Close()
 	}
 	return err == nil
+}
+
+type doorListener struct {
+	accept func() (net.Conn, error)
+	close  func()
+}
+
+func (l doorListener) Accept() (net.Conn, error) { return l.accept() }
+func (l doorListener) Close() error              { l.close(); return nil }
+func (l doorListener) Addr() net.Addr            { return &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)} }
+
+// Close waits for Accept to return. An admission check in Accept must be able to
+// take the caster lock while the HTTP server is closing.
+func TestClosingADoorLetsAdmissionFinish(t *testing.T) {
+	for _, name := range []string{"tv", "relay"} {
+		t.Run(name, func(t *testing.T) {
+			const facing, tv = "127.0.0.1", "127.0.0.2"
+			s := &Server{}
+			accepting := make(chan struct{})
+			closingHTTP := make(chan struct{})
+			rawClosed := make(chan struct{})
+			unlocked := make(chan bool, 1)
+			closeRaw := sync.OnceFunc(func() { close(rawClosed) })
+			closeHTTP := sync.OnceFunc(func() { close(closingHTTP) })
+			t.Cleanup(closeHTTP)
+			ended, cancel := context.WithCancel(context.Background())
+			t.Cleanup(cancel)
+			d := &door{listener: doorListener{close: closeRaw}, server: &http.Server{Handler: s}, close: cancel}
+			s.doors = map[string]*door{facing: d}
+			var done func()
+			var err error
+			if name == "tv" {
+				_, done, err = s.Open(facing, []string{tv})
+				if !s.admits(tv) {
+					t.Fatal("the TV was not admitted")
+				}
+			} else {
+				_, err = s.Relay(nil, nil)
+				done = s.ForgetRelays
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			l := doorListener{close: closeHTTP, accept: func() (net.Conn, error) {
+				close(accepting)
+				<-closingHTTP
+				// Probe without getting the test stuck on the old lock cycle.
+				available := s.mu.TryLock()
+				if available {
+					s.mu.Unlock()
+					s.admits(tv)
+				}
+				unlocked <- available
+				return nil, net.ErrClosed
+			}}
+			go d.server.Serve(guarded{l, s})
+			select {
+			case <-accepting:
+			case <-time.After(5 * time.Second):
+				t.Fatal("the HTTP server did not enter Accept")
+			}
+			done()
+			select {
+			case available := <-unlocked:
+				if !available {
+					t.Error("the caster lock was held while the HTTP server waited for Accept")
+				}
+			default:
+				t.Error("shutdown did not wait for the HTTP server")
+			}
+			select {
+			case <-rawClosed:
+			default:
+				t.Error("the listener was left open")
+			}
+			if ended.Err() == nil || len(s.doors) != 0 || s.admits(tv) {
+				t.Error("the door or admission was left active")
+			}
+		})
+	}
+}
+
+func TestStreamReadsAfterAStallNeedANewFlowWindow(t *testing.T) {
+	const tv = "127.0.0.1"
+	now := time.Unix(1, 0)
+	video := Sent{server: &Server{now: func() time.Time { return now }}}
+	video.took(tv, 128)
+
+	now = now.Add(flowFor + flowGap)
+	video.took(tv, 128)
+	if video.Fetched(tv).flowing(now) {
+		t.Error("one read after a stall counted as continuous playback")
+	}
+
+	wantBytes := int64(256)
+	for elapsed := time.Second; elapsed <= flowFor; elapsed += time.Second {
+		now = now.Add(time.Second)
+		video.took(tv, 128)
+		wantBytes += 128
+	}
+	fetched := video.Fetched(tv)
+	if !fetched.flowing(now) {
+		t.Error("sustained reads after the stall did not count as playback")
+	}
+	if elapsed := now.Sub(fetched.First); elapsed != flowFor {
+		t.Errorf("playback clock includes the stall: got %v, want %v", elapsed, flowFor)
+	}
+	if fetched.Bytes != wantBytes {
+		t.Errorf("fetched %d bytes, want %d including the read before the stall", fetched.Bytes, wantBytes)
+	}
 }
 
 // The server listens at the address it's given, and no other, until the last TV there is done.

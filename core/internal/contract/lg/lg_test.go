@@ -27,7 +27,7 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/sim/lg"
 )
 
-func TestMain(m *testing.M) { contract.Main(m, nil) }
+func TestMain(m *testing.M) { contract.Main(m, contract.Programs{"mpv": screenMPV}) }
 
 const (
 	mac     = lg.DefaultMAC
@@ -53,6 +53,9 @@ type home struct {
 	host string
 	t    *testing.T
 	bash bool // the bash beam does it all (BEAM_NO_CORE=1)
+	// afterKill, when set, runs in signal between the kill and what it checks after: a test's
+	// stand-in for a loaded machine, where the test can be held there while the process goes on
+	afterKill func()
 }
 
 // newTV is a home whose only TV, living, is a simulator of its own: on, showing Live TV at
@@ -144,15 +147,22 @@ func (h *home) Beam(args ...string) *contract.Result {
 	h.t.Helper()
 	before := len(h.coreRuns())
 	r := h.Home.Beam(args...)
+	h.ranAsBeam(h.t, before, args)
+	return r
+}
+
+// ranAsBeam fails t unless, since beam-core's first before runs, beam (with these arguments)
+// had it run as Beam requires.
+func (h *home) ranAsBeam(t testing.TB, before int, args []string) {
+	t.Helper()
 	ran := h.coreRuns()[before:]
 	if h.bash {
 		if slices.ContainsFunc(ran, func(s string) bool { return !strings.HasPrefix(s, "tv ") && !strings.HasPrefix(s, "speaker ") }) {
-			h.t.Errorf("beam %s, in bash: beam-core ran as %q", name(args), ran)
+			t.Errorf("beam %s, in bash: beam-core ran as %q", name(args), ran)
 		}
 	} else if len(ran) != 1 || !strings.HasPrefix(ran[0], "beam ") {
-		h.t.Errorf("beam %s: beam-core ran as %q, want once, as beam", name(args), ran)
+		t.Errorf("beam %s: beam-core ran as %q, want once, as beam", name(args), ran)
 	}
-	return r
 }
 
 // start starts beam with these arguments, its stdin closed: the bash beam's, inBash.

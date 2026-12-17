@@ -197,6 +197,37 @@ func TestTheOtherServices(t *testing.T) {
 	}
 }
 
+// Status replaces an idle previous install. With no daemon it starts none.
+func TestStatusReplacesAnIdlePreviousInstall(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	old := h.fake(func(string) string {
+		return `{"ok": true, "script": "/nonexistent/cast", "build": "0", "state": "idle"}` + "\n"
+	})
+	oldPID := h.pid()
+	if oldPID == 0 {
+		t.Fatal("the old fixture is not listening")
+	}
+	h.ok("nothing queued\n", "status")
+	if pid := h.pid(); pid == 0 || pid == oldPID {
+		t.Errorf("status left service PID %d, want a replacement for %d", pid, oldPID)
+	}
+	const quit = `{"cmd": "quit", "args": [], "opts": {}}`
+	select {
+	case got := <-old.asked:
+		if got != quit {
+			t.Errorf("old service was asked %s, want %s", got, quit)
+		}
+	default:
+		t.Error("status did not ask the old service to quit")
+	}
+	select {
+	case got := <-old.asked:
+		t.Errorf("old service received an extra request %s", got)
+	default:
+	}
+}
+
 // TestGoingOnWithTheVideo: what the new service is asked when add replaces one that was playing.
 func TestGoingOnWithTheVideo(t *testing.T) {
 	t.Parallel()
@@ -272,6 +303,19 @@ func TestOnlyAddGoesOn(t *testing.T) {
 		if got := <-new.asked; got != `{"cmd": "`+was.cmd+`", "args": ["/v/b.mp4"], "opts": {}}` {
 			t.Error(was, got)
 		}
+	}
+}
+
+// TestStopAServiceThatsEnding: a service of another install (an upgrade) that is ending by
+// itself hangs up without a word, and has let go of its lock by the time it's looked at. It
+// isn't playing, and nothing was stopped: stop says nothing is playing (#383).
+func TestStopAServiceThatsEnding(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	h.fake(func(string) string { return "" })
+	answer, err := h.client(io.Discard).send("stop", nil, nil, nil)
+	if err != nil || answer != nil {
+		t.Errorf("stop: %v, %v; want no answer, as from no service", answer, err)
 	}
 }
 
@@ -369,11 +413,13 @@ func TestThePortIsForCastingOnly(t *testing.T) {
 	t.Parallel()
 	h := newHome(t)
 	i := slices.IndexFunc(h.env, func(e string) bool { return strings.HasPrefix(e, "DLNA_PORT=") })
-	l, err := net.Listen("tcp", "0.0.0.0:"+strings.TrimPrefix(h.env[i], "DLNA_PORT="))
+	// A port this test has, and then the home's: the one newHome picked may be another test's by now
+	l, err := net.Listen("tcp", "0.0.0.0:0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer l.Close()
+	h.env[i] = "DLNA_PORT=" + strconv.Itoa(l.Addr().(*net.TCPAddr).Port)
 	h.ok("", "resync")
 	if h.pid() == 0 {
 		t.Error(h.log())
@@ -388,6 +434,8 @@ func TestProgramName(t *testing.T) {
 	for line, want := range map[string]string{
 		"/usr/bin/cast daemon": "cast", "python3 -B /home/x/.local/bin/cast daemon": "cast", "/usr/bin/python3.12 -I -c print(1)": "python3.12",
 		"python3 -m http.server": "python3", "/bin/bash": "bash", "/opt/dlna cast 192.0.2.1 /v/secret.mp4": "dlna", "shred x": "shred", "": "",
+		"/Library/Frameworks/Python.framework/Versions/3.13/Resources/Python.app/Contents/MacOS/Python -I /path/bin/cast daemon": "cast",
+		"/usr/local/bin/Python /path/bin/cast daemon": "Python",
 	} {
 		var args []string
 		if line != "" {

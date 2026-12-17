@@ -1284,3 +1284,39 @@ func TestAMACAReadOnlyConfigSets(t *testing.T) {
 		t.Errorf("said %q", msg)
 	}
 }
+
+// Info is a long press of OK, as on Google's own remotes, which have no Info key ("Long press
+// the select button to view details and actions"). Android's KEYCODE_INFO, which few apps
+// act on, is still sent by that name.
+func TestInfoIsALongPressOfOK(t *testing.T) {
+	sim, d := aTV(t, nil)
+	s := open(t, d)
+	defer s.Close()
+	hold := infoHold
+	infoHold = 300 * time.Millisecond
+	t.Cleanup(func() { infoHold = hold })
+	center := codes(t, "DPAD_CENTER")[0]
+	for _, name := range []device.Key{"INFO", "info", " Info "} {
+		before := len(sim.State().Keys)
+		if err := s.Key(bg, name); err != nil {
+			t.Fatalf("%q: %v", name, err)
+		}
+		eventually(t, "the long press", func() bool { return len(sim.State().Keys) >= before+2 })
+		ks := sim.State().Keys[before:]
+		if len(ks) != 2 || ks[0].Code != center || ks[0].Direction != int(remotev2.StartLong) ||
+			ks[1].Code != center || ks[1].Direction != int(remotev2.EndLong) {
+			t.Fatalf("%q: the TV got %+v, want OK held (StartLong, then EndLong)", name, ks)
+		}
+		if held := ks[1].At - ks[0].At; held < 0.25 {
+			t.Errorf("%q: OK held %.3f s, want %v", name, held, infoHold)
+		}
+	}
+	before := len(sim.State().Keys)
+	if err := s.Key(bg, "KEYCODE_INFO"); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "KEYCODE_INFO", func() bool { return len(sim.State().Keys) > before })
+	if k := sim.State().Keys[before:]; len(k) != 1 || k[0].Code != codes(t, "INFO")[0] || k[0].Direction != int(remotev2.Short) {
+		t.Errorf("KEYCODE_INFO: the TV got %+v", k)
+	}
+}

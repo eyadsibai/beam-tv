@@ -25,6 +25,8 @@ Packages:
 - **Building from source:** [Go](https://go.dev/dl/) 1.24 or newer. `install.sh` uses it to build `beam-core`, Beam's Go core, which runs every LG, Samsung, Android, Google Cast and HDMI-CEC TV command, the speakers and `dlna`; without Go, `install.sh` stops and installs nothing. The packages (Homebrew, the AUR, Nix) build or bring it for you
 - **Optional:** `avahi` (finds an LG TV by itself; macOS does this with Bonjour), `sunshine` and Moonlight (for `beam screen`), `ufw` (only if you run a firewall; see `beam firewall`), `libcec` (`cec-client`, for [a TV over HDMI-CEC](#a-tv-over-hdmi-cec), Linux only), `adb` (an Android TV's [network debugging](using-beam.md#android-tv-network-debugging-adb), from Android's platform-tools: `sudo pacman -S android-tools` on Arch, `brew install android-platform-tools` on a Mac, `nix profile install nixpkgs#android-tools`, `sudo apt install adb` on Debian and Ubuntu). A Sonos, a Denon/Marantz (HEOS) or a Yamaha MusicCast speaker needs nothing extra: Beam speaks to it itself
 
+Beam and `beam doctor` suggest how to install a missing tool on your system. If Beam can't identify your distribution, it shows the commands it knows for that tool.
+
 The Homebrew formula, the AUR package and the Nix flake install the same required programs. What each one is for:
 
 ### What each program is for
@@ -62,7 +64,7 @@ On macOS, [Homebrew](https://brew.sh) installs the required and casting packages
 brew install bash python jq ffmpeg yt-dlp go
 ```
 
-On a Mac, however you install, the first time Beam casts a video, macOS asks whether `beam-core` may accept incoming connections: allow it, or the TV can't fetch the file.
+On a Mac, allow incoming connections for `beam-core` when macOS asks so the TV can fetch the file.
 
 ## Ubuntu, Debian, Fedora
 
@@ -142,6 +144,7 @@ To update: `git pull && ./install.sh`. The commands update with the pull; runnin
 - Running it again removes files that were deleted from the repo.
 - `./install.sh --dev` links the plugin's files instead of copying them, so your edits show up on the bar as you save (for working on the plugin).
 - `./install.sh --uninstall` removes what it installed, menu entries included. Your settings in `~/.config/beam` are kept.
+- `./install.sh --build-only` only builds the Go program into the checkout's `.local/bin`, and touches nothing in your home folder: for a setup (such as home-manager) that links the checkout's files itself, to run after a `git pull`.
 
 ## Tab completion
 

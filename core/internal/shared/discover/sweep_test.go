@@ -145,6 +145,7 @@ func TestAt(t *testing.T) {
 		{"192.168.9.9", "192.168.9.9", nil, false}, // on an interface that isn't searched
 		{"192.168.8.2", "192.168.8.2", nil, false},
 		{"8.8.8.8", "10.0.0.2", nil, false},
+		{"203.0.113.9", "10.0.0.2", nil, false}, // TEST-NET-3: public, as no LAN has it
 		{"127.0.0.1", "127.0.0.1", nil, false},
 		{"fd00::9", "10.0.0.2", nil, false},
 	} {
@@ -490,6 +491,44 @@ func TestEveryAddressIsAskedEachRound(t *testing.T) {
 	}
 	if want := map[string]int{"127.77.0.3 a!": 3, "127.77.0.3 b!": 3, "127.77.0.6 a!": 3, "127.77.0.6 b!": 3}; !reflect.DeepEqual(got, want) {
 		t.Errorf("got %v", got)
+	}
+}
+
+func TestReadsTheFirstAnswerBeforeAskingAgain(t *testing.T) {
+	n := loopbackNet(t)
+	readFirst := make(chan struct{})
+	readBeforeNext := make(chan bool, 1)
+	port := device(t, "127.77.0.3", 0, func(i int, _ []byte) []string {
+		switch i {
+		case 0:
+			return []string{"first"}
+		case 1:
+			select {
+			case <-readFirst:
+				readBeforeNext <- true
+			default:
+				readBeforeNext <- false
+			}
+		}
+		return nil
+	})
+	s := quick(port, "ask")
+	s.rounds, s.every, s.wait = 2, time.Second, time.Second
+	var readOnce sync.Once
+	if err := s.run(context.Background(), []Network{n}, func(_ netip.Addr, data []byte) {
+		if string(data) == "first" {
+			readOnce.Do(func() { close(readFirst) })
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case before := <-readBeforeNext:
+		if !before {
+			t.Error("the second request arrived before the first answer was read")
+		}
+	default:
+		t.Fatal("the device did not receive a second request")
 	}
 }
 

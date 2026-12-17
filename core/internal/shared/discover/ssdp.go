@@ -35,6 +35,7 @@ func searchRequest(target string) []byte {
 // heard is what one device's answers to SSDP said.
 type heard struct {
 	location            string // of its description: its own word, not to be trusted
+	id                  string // the device id (USN's uuid) of the answer location is from
 	server              string // in lower case
 	webOS, samsung, act bool   // it answered to LG's, Samsung's or Denon's search
 }
@@ -42,6 +43,7 @@ type heard struct {
 var (
 	locationRe = regexp.MustCompile(`(?im)^location:\s*(\S+)`)
 	stRe       = regexp.MustCompile(`(?im)^st:\s*(\S+)`)
+	usnRe      = regexp.MustCompile(`(?im)^usn:\s*(\S+)`)
 	serverRe   = regexp.MustCompile(`(?im)^server:\s*(.+?)\s*$`)
 )
 
@@ -64,8 +66,19 @@ func (h *heard) add(data []byte) {
 	}
 	// The renderer's description is the one to read: it lists AVTransport
 	if l := first(locationRe); l != "" && (h.location == "" || strings.Contains(st, "MediaRenderer")) {
-		h.location = l
+		h.location, h.id = l, deviceID(data)
 	}
+}
+
+// deviceID is the device id an answer gives: its USN up to the "::" before the type (UPnP
+// Device Architecture 1.1, 1.1.4), "" for none.
+func deviceID(data []byte) string {
+	m := usnRe.FindSubmatch(data)
+	if m == nil {
+		return ""
+	}
+	id, _, _ := strings.Cut(string(m[1]), "::")
+	return id
 }
 
 // CastingPort is the one Beam serves videos from (DLNA_PORT). An LG TV answers a search from

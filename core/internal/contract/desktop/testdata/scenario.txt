@@ -1,0 +1,574 @@
+$ hyprctl version
+  exit 0
+  out "Hyprland, a stand-in"
+  err ""
+  state {"create":"TV","create_late":0,"default_sink":"alsa_output.speakers","dies":[],"hang":null,"instance":null,"instances":["sim-1"],"lingers":0,"listening":true,"lua":false,"modules":{},"monitors":[{"focused":true,"height":1600,"name":"eDP-1","refreshRate":165,"rule":null,"scale":1.6,"width":2560,"x":0,"y":0}],"pactl":true,"profile":[0,"1920x1080"],"refuse_rules":false,"run":null,"run_fails":false,"sinks":["alsa_output.speakers"],"start_fails":[],"streams":{"41":"alsa_output.speakers"},"units":{},"wayland":null}
+  acts ""
+  runs "[\"hyprctl\",\"version\"]"
+$ hyprctl -j monitors
+  exit 0
+  out "[{\"focused\":true,\"height\":1600,\"name\":\"eDP-1\",\"refreshRate\":165,\"rule\":null,\"scale\":1.6,\"width\":2560,\"x\":0,\"y\":0}]"
+  err ""
+  state {"create":"TV","create_late":0,"default_sink":"alsa_output.speakers","dies":[],"hang":null,"instance":"sim-1","instances":["sim-1"],"lingers":0,"listening":true,"lua":false,"modules":{},"monitors":[{"focused":true,"height":1600,"name":"eDP-1","refreshRate":165,"rule":null,"scale":1.6,"width":2560,"x":0,"y":0}],"pactl":true,"profile":[0,"1920x1080"],"refuse_rules":false,"run":null,"run_fails":false,"sinks":["alsa_output.speakers"],"start_fails":[],"streams":{"41":"alsa_output.speakers"},"units":{},"wayland":null}
+  acts ""
+  runs "[\"hyprctl\",\"-j\",\"monitors\"]"
+$ hyprctl monitors
+  exit 0
+  out "Monitor eDP-1"
+  err ""
+  state {"create":"TV","create_late":0,"default_sink":"alsa_output.speakers","dies":[],"hang":null,"instance":"sim-1","instances":["sim-1"],"lingers":0,"listening":true,"lua":false,"modules":{},"monitors":[{"focused":true,"height":1600,"name":"eDP-1","refreshRate":165,"rule":null,"scale":1.6,"width":2560,"x":0,"y":0}],"pactl":true,"profile":[0,"1920x1080"],"refuse_rules":false,"run":null,"run_fails":false,"sinks":["alsa_output.speakers"],"start_fails":[],"streams":{"41":"alsa_output.speakers"},"units":{},"wayland":null}
+  acts ""
+  runs "[\"hyprctl\",\"monitors\"]"
+$ hyprctl -j monitors
+  exit 1
+  out "HYPRLAND_INSTANCE_SIGNATURE not set! (is hyprland running?)"
+  err ""
+  state {"create":"TV","create_late":0,"default_sink":"alsa_output.speakers","dies":[],"hang":null,"instance":"sim-1","instances":["sim-1"],"lingers":0,"listening":true,"lua":false,"modules":{},"monitors":[{"focused":true,"height":1600,"name":"eDP-1","refreshRate":165,"rule":null,"scale":1.6,"width":2560,"x":0,"y":0}],"pactl":true,"profile":[0,"1920x1080"],"refuse_rules":false,"run":null,"run_fails":false,"sinks":["alsa_output.speakers"],"start_fails":[],"streams":{"41":"alsa_output.speakers"},"units":{},"wayland":null}
+  acts ""
+  runs "[\"hyprctl\",\"-j\",\"monitors\"]"
+$ hyprctl output create headless TV
+  exit 0
+  out "ok"
+  err ""
+  state {"create":"TV","create_late":0,"default_sink":"alsa_output.speakers","dies":[],"hang":null,"instance":"sim-1","instances":["sim-1"],"lingers":0,"listening":true,"lua":false,"modules":{},"monitors":[{"focused":true,"height":1600,"name":"eDP-1","refreshRate":165,"rule":null,"scale":1.6,"width":2560,"x":0,"y":0},{"focused":false,"height":1080,"name":"TV","refreshRate":60,"rule":null,"scale":1,"width":1920,"x":2560,"y":0}],"pactl":true,"profile":[0,"1920x1080"],"refuse_rules":false,"run":null,"run_fails":false,"sinks":["alsa_output.speakers"],"start_fails":[],"streams":{"41":"alsa_output.speakers"},"units":{},"wayland":null}
+  acts "[\"hyprctl\",\"output\",\"create\",\"headless\",\"TV\"]"
+  runs "[\"hyprctl\",\"output\",\"create\",\"headless\",\"TV\"]"
+$ hyprctl -j monitors
+  exit 0
+  out "[{\"focused\":true,\"height\":1600,\"name\":\"eDP-1\",\"refreshRate\":165,\"rule\":null,\"scale\":1.6,\"width\":2560,\"x\":0,\"y\":0},{\"focused\":false,\"height\":1080,\"name\":\"TV\",\"refreshRate\":60,\"rule\":null,\"scale\":1,\"width\":1920,\"x\":2560,\"y\":0}]"
+  err ""
+  state {"create":"TV","create_late":0,"default_sink":"alsa_output.speakers","dies":[],"hang":null,"instance":"sim-1","instances":["sim-1"],"lingers":0,"listening":true,"lua":false,"modules":{},"monitors":[{"focused":true,"height":1600,"name":"eDP-1","refreshRate":165,"rule":null,"scale":1.6,"width":2560,"x":0,"y":0},{"focused":false,"height":1080,"name":"TV","refreshRate":60,"rule":null,"scale":1,"width":1920,"x":2560,"y":0}],"pactl":true,"profile":[0,"1920x1080"],"refuse_rules":false,"run":null,"run_fails":false,"sinks":["alsa_output.speakers"],"start_fails":[],"streams":{"41":"alsa_output.speakers"},"units":{},"wayland":null}
+  acts ""
+  runs "[\"hyprctl\",\"-j\",\"monitors\"]"
+$ hyprctl keyword monitor TV,3840x2160@60,2560x0,1
+  exit 0
+  out "ok"
+  err ""
+  state {"create":"TV","create_late":0,"default_sink":"alsa_output.speakers","dies":[],"hang":null,"instance":"sim-1","instances":["sim-1"],"lingers":0,"listening":true,"lua":false,"modules":{},"monitors":[{"focused":true,"height":1600,"name":"eDP-1","refreshRate":165,"rule":null,"scale":1.6,"width":2560,"x":0,"y":0},{"focused":false,"height":2160,"name":"TV","refreshRate":60,"rule":["3840x2160@60","2560x0","1"],"scale":1,"width":3840,"x":2560,"y":0}],"pactl":true,"profile":[0,"1920x1080"],"refuse_rules":false,"run":null,"run_fails":false,"sinks":["alsa_output.speakers"],"start_fails":[],"streams":{"41":"alsa_output.speakers"},"units":{},"wayland":null}
+  acts "[\"hyprctl\",\"keyword\",\"monitor\",\"TV,3840x2160@60,2560x0,1\"]"
+  runs "[\"hyprctl\",\"keyword\",\"monitor\",\"TV,3840x2160@60,2560x0,1\"]"
+$ hyprctl keyword monitor TV,1280x720,auto,auto
+  exit 0
+  out "ok"
+  err ""
+  state {"create":"TV","create_late":0,"default_sink":"alsa_output.speakers","dies":[],"hang":null,"instance":"sim-1","instances":["sim-1"],"lingers":0,"listening":true,"lua":false,"modules":{},"monitors":[{"focused":true,"height":1600,"name":"eDP-1","refreshRate":165,"rule":null,"scale":1.6,"width":2560,"x":0,"y":0},{"focused":false,"height":720,"name":"TV","refreshRate":60,"rule":["1280x720","auto","auto"],"scale":1,"width":1280,"x":2560,"y":0}],"pactl":true,"profile":[0,"1920x1080"],"refuse_rules":false,"run":null,"run_fails":false,"sinks":["alsa_output.speakers"],"start_fails":[],"streams":{"41":"alsa_output.speakers"},"units":{},"wayland":null}
+  acts "[\"hyprctl\",\"keyword\",\"monitor\",\"TV,1280x720,auto,auto\"]"
+  runs "[\"hyprctl\",\"keyword\",\"monitor\",\"TV,1280x720,auto,auto\"]"
+$ hyprctl keyword monitor TV,1920x1080@59.94,-1920x-300,1.5
+  exit 0
+  out "ok"
+  err ""
+  state {"create":"TV","create_late":0,"default_sink":"alsa_output.speakers","dies":[],"hang":null,"instance":"sim-1","instances":["sim-1"],"lingers":0,"listening":true,"lua":false,"modules":{},"monitors":[{"focused":true,"height":1600,"name":"eDP-1","refreshRate":165,"rule":null,"scale":1.6,"width":2560,"x":0,"y":0},{"focused":false,"height":1080,"name":"TV","refreshRate":59.94,"rule":["1920x1080@59.94","-1920x-300","1.5"],"scale":1.5,"width":1920,"x":-1920,"y":-300}],"pactl":true,"profile":[0,"1920x1080"],"refuse_rules":false,"run":null,"run_fails":false,"sinks":["alsa_output.speakers"],"start_fails":[],"streams":{"41":"alsa_output.speakers"},"units":{},"wayland":null}
+  acts "[\"hyprctl\",\"keyword\",\"monitor\",\"TV,1920x1080@59.94,-1920x-300,1.5\"]"
+  runs "[\"hyprctl\",\"keyword\",\"monitor\",\"TV,1920x1080@59.94,-1920x-300,1.5\"]"
+$ hyprctl keyword monitor nope,1920x1080@60,0x0,1
+  exit 0
+  out "invalid monitor rule"
+  err ""
+  state {"create":"TV","create_late":0,"default_sink":"alsa_output.speakers","dies":[],"hang":null,"instance":"sim-1","instances":["sim-1"],"lingers":0,"listening":true,"lua":false,"modules":{},"monitors":[{"focused":true,"height":1600,"name":"eDP-1","refreshRate":165,"rule":null,"scale":1.6,"width":2560,"x":0,"y":0},{"focused":false,"height":1080,"name":"TV","refreshRate":59.94,"rule":["1920x1080@59.94","-1920x-300","1.5"],"scale":1.5,"width":1920,"x":-1920,"y":-300}],"pactl":true,"profile":[0,"1920x1080"],"refuse_rules":false,"run":null,"run_fails":false,"sinks":["alsa_output.speakers"],"start_fails":[],"streams":{"41":"alsa_output.speakers"},"units":{},"wayland":null}
+  acts ""
+  runs "[\"hyprctl\",\"keyword\",\"monitor\",\"nope,1920x1080@60,0x0,1\"]"
+$ hyprctl -j monitors all
+  exit 0
+  out "[{\"focused\":true,\"height\":1600,\"name\":\"eDP-1\",\"refreshRate\":165,\"rule\":null,\"scale\":1.6,\"width\":2560,\"x\":0,\"y\":0},{\"focused\":false,\"height\":1080,\"name\":\"TV\",\"refreshRate\":59.94,\"rule\":[\"1920x1080@59.94\",\"-1920x-300\",\"1.5\"],\"scale\":1.5,\"width\":1920,\"x\":-1920,\"y\":-300}]"
+  err ""
+  state {"create":"TV","create_late":0,"default_sink":"alsa_output.speakers","dies":[],"hang":null,"instance":"sim-1","instances":["sim-1"],"lingers":0,"listening":true,"lua":false,"modules":{},"monitors":[{"focused":true,"height":1600,"name":"eDP-1","refreshRate":165,"rule":null,"scale":1.6,"width":2560,"x":0,"y":0},{"focused":false,"height":1080,"name":"TV","refreshRate":59.94,"rule":["1920x1080@59.94","-1920x-300","1.5"],"scale":1.5,"width":1920,"x":-1920,"y":-300}],"pactl":true,"profile":[0,"1920x1080"],"refuse_rules":false,"run":null,"run_fails":false,"sinks":["alsa_output.speakers"],"start_fails":[],"streams":{"41":"alsa_output.speakers"},"units":{},"wayland":null}
+  acts ""
+  runs "[\"hyprctl\",\"-j\",\"monitors\",\"all\"]"
+$ hyprctl output remove TV
+  exit 0
+  out "ok"
+  err ""
+  state {"create":"TV","create_late":0,"default_sink":"alsa_output.speakers","dies":[],"hang":null,"instance":"sim-1","instances":["sim-1"],"lingers":0,"listening":true,"lua":false,"modules":{},"monitors":[{"focused":true,"height":1600,"name":"eDP-1","refreshRate":165,"rule":null,"scale":1.6,"width":2560,"x":0,"y":0}],"pactl":true,"profile":[0,"1920x1080"],"refuse_rules":false,"run":null,"run_fails":false,"sinks":["alsa_output.speakers"],"start_fails":[],"streams":{"41":"alsa_output.speakers"},"units":{},"wayland":null}
+  acts "[\"hyprctl\",\"output\",\"remove\",\"TV\"]"
+  runs "[\"hyprctl\",\"output\",\"remove\",\"TV\"]"
+$ hyprctl output remove TV
+  exit 0
+  out "output not found"
+  err ""
+  state {"create":"TV","create_late":0,"default_sink":"alsa_output.speakers","dies":[],"hang":null,"instance":"sim-1","instances":["sim-1"],"lingers":0,"listening":true,"lua":false,"modules":{},"monitors":[{"focused":true,"height":1600,"name":"eDP-1","refreshRate":165,"rule":null,"scale":1.6,"width":2560,"x":0,"y":0}],"pactl":true,"profile":[0,"1920x1080"],"refuse_rules":false,"run":null,"run_fails":false,"sinks":["alsa_output.speakers"],"start_fails":[],"streams":{"41":"alsa_output.speakers"},"units":{},"wayland":null}
+  acts ""
+  runs "[\"hyprctl\",\"output\",\"remove\",\"TV\"]"
+$ hyprctl dispatch nothing
+  exit 1
+  out "unknown request"
+  err ""
+  state {"create":"TV","create_late":0,"default_sink":"alsa_output.speakers","dies":[],"hang":null,"instance":"sim-1","instances":["sim-1"],"lingers":0,"listening":true,"lua":false,"modules":{},"monitors":[{"focused":true,"height":1600,"name":"eDP-1","refreshRate":165,"rule":null,"scale":1.6,"width":2560,"x":0,"y":0}],"pactl":true,"profile":[0,"1920x1080"],"refuse_rules":false,"run":null,"run_fails":false,"sinks":["alsa_output.speakers"],"start_fails":[],"streams":{"41":"alsa_output.speakers"},"units":{},"wayland":null}
+  acts ""
+  runs "[\"hyprctl\",\"dispatch\",\"nothing\"]"
+$ hyprctl keyword monitor eDP-1,1920x1080@60,0x0,1
+  exit 0
+  out "keyword can't work with non-legacy parsers. Use eval."
+  err ""
+  state {"create":"TV","create_late":0,"default_sink":"alsa_output.speakers","dies":[],"hang":null,"instance":"sim-1","instances":["sim-1"],"lingers":0,"listening":true,"lua":true,"modules":{},"monitors":[{"focused":true,"height":1600,"name":"eDP-1","refreshRate":165,"rule":null,"scale":1.6,"width":2560,"x":0,"y":0}],"pactl":true,"profile":[0,"1920x1080"],"refuse_rules":false,"run":null,"run_fails":false,"sinks":["alsa_output.speakers"],"start_fails":[],"streams":{"41":"alsa_output.speakers"},"units":{},"wayland":null}
+  acts ""
+  runs "[\"hyprctl\",\"keyword\",\"monitor\",\"eDP-1,1920x1080@60,0x0,1\"]"
+$ hyprctl eval hl.monitor({_output_=_"eDP-1",_mode_=_"1920x1200@120",_position_=_"0x0",_scale_=_1.25_})
+  exit 0
+  out "ok"
+  err ""
+  state {"create":"TV","create_late":0,"default_sink":"alsa_output.speakers","dies":[],"hang":null,"instance":"sim-1","instances":["sim-1"],"lingers":0,"listening":true,"lua":true,"modules":{},"monitors":[{"focused":true,"height":1200,"name":"eDP-1","refreshRate":120,"rule":["1920x1200@120","0x0","1.25"],"scale":1.25,"width":1920,"x":0,"y":0}],"pactl":true,"profile":[0,"1920x1080"],"refuse_rules":false,"run":null,"run_fails":false,"sinks":["alsa_output.speakers"],"start_fails":[],"streams":{"41":"alsa_output.speakers"},"units":{},"wayland":null}
+  acts "[\"hyprctl\",\"eval\",\"hl.monitor({ output = \\\"eDP-1\\\", mode = \\\"1920x1200@120\\\", position = \\\"0x0\\\", scale = 1.25 })\"]"
+  runs "[\"hyprctl\",\"eval\",\"hl.monitor({ output = \\\"eDP-1\\\", mode = \\\"1920x1200@120\\\", position = \\\"0x0\\\", scale = 1.25 })\"]"
+$ hyprctl eval hl.monitor(oops)
+  exit 0
+  out "error: bad lua"
+  err ""
+  state {"create":"TV","create_late":0,"default_sink":"alsa_output.speakers","dies":[],"hang":null,"instance":"sim-1","instances":["sim-1"],"lingers":0,"listening":true,"lua":true,"modules":{},"monitors":[{"focused":true,"height":1200,"name":"eDP-1","refreshRate":120,"rule":["1920x1200@120","0x0","1.25"],"scale":1.25,"width":1920,"x":0,"y":0}],"pactl":true,"profile":[0,"1920x1080"],"refuse_rules":false,"run":null,"run_fails":false,"sinks":["alsa_output.speakers"],"start_fails":[],"streams":{"41":"alsa_output.speakers"},"units":{},"wayland":null}
+  acts ""
+  runs "[\"hyprctl\",\"eval\",\"hl.monitor(oops)\"]"
+$ hyprctl output create headless TV
+  exit 0
+  out "ok"
+  err ""
+  state {"create":"HEADLESS-2","create_late":2,"default_sink":"alsa_output.speakers","dies":[],"hang":null,"instance":"sim-1","instances":["sim-1"],"lingers":0,"listening":true,"lua":false,"modules":{},"monitors":[{"focused":true,"height":1200,"name":"eDP-1","refreshRate":120,"rule":["1920x1200@120","0x0","1.25"],"scale":1.25,"width":1920,"x":0,"y":0},{"focused":false,"height":1080,"late":3,"name":"HEADLESS-2","refreshRate":60,"rule":null,"scale":1,"width":1920,"x":2560,"y":0}],"pactl":true,"profile":[0,"1920x1080"],"refuse_rules":false,"run":null,"run_fails":false,"sinks":["alsa_output.speakers"],"start_fails":[],"streams":{"41":"alsa_output.speakers"},"units":{},"wayland":null}
+  acts "[\"hyprctl\",\"output\",\"create\",\"headless\",\"TV\"]"
+  runs "[\"hyprctl\",\"output\",\"create\",\"headless\",\"TV\"]"
+$ hyprctl -j monitors
+  exit 0
+  out "[{\"focused\":true,\"height\":1200,\"name\":\"eDP-1\",\"refreshRate\":120,\"rule\":[\"1920x1200@120\",\"0x0\",\"1.25\"],\"scale\":1.25,\"width\":1920,\"x\":0,\"y\":0}]"
+  err ""
+  state {"create":"HEADLESS-2","create_late":2,"default_sink":"alsa_output.speakers","dies":[],"hang":null,"instance":"sim-1","instances":["sim-1"],"lingers":0,"listening":true,"lua":false,"modules":{},"monitors":[{"focused":true,"height":1200,"name":"eDP-1","refreshRate":120,"rule":["1920x1200@120","0x0","1.25"],"scale":1.25,"width":1920,"x":0,"y":0},{"focused":false,"height":1080,"late":2,"name":"HEADLESS-2","refreshRate":60,"rule":null,"scale":1,"width":1920,"x":2560,"y":0}],"pactl":true,"profile":[0,"1920x1080"],"refuse_rules":false,"run":null,"run_fails":false,"sinks":["alsa_output.speakers"],"start_fails":[],"streams":{"41":"alsa_output.speakers"},"units":{},"wayland":null}
+  acts ""
+  runs "[\"hyprctl\",\"-j\",\"monitors\"]"
+$ hyprctl -j monitors
+  exit 0
+  out "[{\"focused\":true,\"height\":1200,\"name\":\"eDP-1\",\"refreshRate\":120,\"rule\":[\"1920x1200@120\",\"0x0\",\"1.25\"],\"scale\":1.25,\"width\":1920,\"x\":0,\"y\":0}]"
+  err ""
+  state {"create":"HEADLESS-2","create_late":2,"default_sink":"alsa_output.speakers","dies":[],"hang":null,"instance":"sim-1","instances":["sim-1"],"lingers":0,"listening":true,"lua":false,"modules":{},"monitors":[{"focused":true,"height":1200,"name":"eDP-1","refreshRate":120,"rule":["1920x1200@120","0x0","1.25"],"scale":1.25,"width":1920,"x":0,"y":0},{"focused":false,"height":1080,"late":1,"name":"HEADLESS-2","refreshRate":60,"rule":null,"scale":1,"width":1920,"x":2560,"y":0}],"pactl":true,"profile":[0,"1920x1080"],"refuse_rules":false,"run":null,"run_fails":false,"sinks":["alsa_output.speakers"],"start_fails":[],"streams":{"41":"alsa_output.speakers"},"units":{},"wayland":null}
+  acts ""
+  runs "[\"hyprctl\",\"-j\",\"monitors\"]"
+$ hyprctl -j monitors
+  exit 0
+  out "[{\"focused\":true,\"height\":1200,\"name\":\"eDP-1\",\"refreshRate\":120,\"rule\":[\"1920x1200@120\",\"0x0\",\"1.25\"],\"scale\":1.25,\"width\":1920,\"x\":0,\"y\":0},{\"focused\":false,\"height\":1080,\"name\":\"HEADLESS-2\",\"refreshRate\":60,\"rule\":null,\"scale\":1,\"width\":1920,\"x\":2560,\"y\":0}]"
+  err ""
+  state {"create":"HEADLESS-2","create_late":2,"default_sink":"alsa_output.speakers","dies":[],"hang":null,"instance":"sim-1","instances":["sim-1"],"lingers":0,"listening":true,"lua":false,"modules":{},"monitors":[{"focused":true,"height":1200,"name":"eDP-1","refreshRate":120,"rule":["1920x1200@120","0x0","1.25"],"scale":1.25,"width":1920,"x":0,"y":0},{"focused":false,"height":1080,"name":"HEADLESS-2","refreshRate":60,"rule":null,"scale":1,"width":1920,"x":2560,"y":0}],"pactl":true,"profile":[0,"1920x1080"],"refuse_rules":false,"run":null,"run_fails":false,"sinks":["alsa_output.speakers"],"start_fails":[],"streams":{"41":"alsa_output.speakers"},"units":{},"wayland":null}
+  acts ""
+  runs "[\"hyprctl\",\"-j\",\"monitors\"]"
+$ hyprctl keyword monitor HEADLESS-2,1920x1080@60,0x0,1
+  exit 0
+  out "invalid monitor rule"
+  err ""
+  state {"create":"HEADLESS-2","create_late":2,"default_sink":"alsa_output.speakers","dies":[],"hang":null,"instance":"sim-1","instances":["sim-1"],"lingers":0,"listening":true,"lua":false,"modules":{},"monitors":[{"focused":true,"height":1200,"name":"eDP-1","refreshRate":120,"rule":["1920x1200@120","0x0","1.25"],"scale":1.25,"width":1920,"x":0,"y":0},{"focused":false,"height":1080,"name":"HEADLESS-2","refreshRate":60,"rule":null,"scale":1,"width":1920,"x":2560,"y":0}],"pactl":true,"profile":[0,"1920x1080"],"refuse_rules":true,"run":null,"run_fails":false,"sinks":["alsa_output.speakers"],"start_fails":[],"streams":{"41":"alsa_output.speakers"},"units":{},"wayland":null}
+  acts ""
+  runs "[\"hyprctl\",\"keyword\",\"monitor\",\"HEADLESS-2,1920x1080@60,0x0,1\"]"
+$ hyprctl keyword monitor HEADLESS-2,1920x1080@60,0x0,1
+  exit 0
+  out "ok"
+  err ""
+  state {"create":"HEADLESS-2","create_late":2,"default_sink":"alsa_output.speakers","dies":[],"hang":null,"instance":"sim-1","instances":["sim-1"],"lingers":0,"listening":true,"lua":false,"modules":{},"monitors":[{"focused":true,"height":1200,"name":"eDP-1","refreshRate":120,"rule":["1920x1200@120","0x0","1.25"],"scale":1.25,"width":1920,"x":0,"y":0},{"focused":false,"height":1440,"name":"HEADLESS-2","refreshRate":60,"rule":["1920x1080@60","0x0","1"],"scale":1,"width":2560,"x":0,"y":0}],"pactl":true,"profile":[0,"2560x1440"],"refuse_rules":false,"run":null,"run_fails":false,"sinks":["alsa_output.speakers"],"start_fails":[],"streams":{"41":"alsa_output.speakers"},"units":{},"wayland":null}
+  acts "[\"hyprctl\",\"keyword\",\"monitor\",\"HEADLESS-2,1920x1080@60,0x0,1\"]"
+  runs "[\"hyprctl\",\"keyword\",\"monitor\",\"HEADLESS-2,1920x1080@60,0x0,1\"]"
+$ hyprctl keyword monitor HEADLESS-2,1920x1080@60,0x0,1
+  exit 0
+  out "ok"
+  err ""
+  state {"create":"HEADLESS-2","create_late":2,"default_sink":"alsa_output.speakers","dies":[],"hang":null,"instance":"sim-1","instances":["sim-1"],"lingers":0,"listening":true,"lua":false,"modules":{},"monitors":[{"focused":true,"height":1200,"name":"eDP-1","refreshRate":120,"rule":["1920x1200@120","0x0","1.25"],"scale":1.25,"width":1920,"x":0,"y":0},{"focused":false,"height":1080,"name":"HEADLESS-2","refreshRate":60,"rule":["1920x1080@60","0x0","1"],"scale":1,"width":1920,"x":0,"y":0}],"pactl":true,"profile":[0,"2560x1440"],"refuse_rules":false,"run":null,"run_fails":false,"sinks":["alsa_output.speakers"],"start_fails":[],"streams":{"41":"alsa_output.speakers"},"units":{},"wayland":null}
+  acts "[\"hyprctl\",\"keyword\",\"monitor\",\"HEADLESS-2,1920x1080@60,0x0,1\"]"
+  runs "[\"hyprctl\",\"keyword\",\"monitor\",\"HEADLESS-2,1920x1080@60,0x0,1\"]"
+$ hyprctl -j monitors
+  exit 0
+  out "[{\"focused\":true,\"height\":1600,\"name\":\"eDP-1\",\"refreshRate\":165,\"rule\":null,\"scale\":1.6,\"width\":2560,\"x\":0,\"y\":0}]"
+  err ""
+  state {"create":"HEADLESS-2","create_late":2,"default_sink":"alsa_output.speakers","dies":[],"hang":null,"instance":"sim-1","instances":["sim-1"],"lingers":0,"listening":true,"lua":false,"modules":{},"monitors":[{"focused":true,"height":1600,"name":"eDP-1","refreshRate":165,"rule":null,"scale":1.6,"width":2560,"x":0,"y":0},{"disabled":true,"focused":false,"height":1080,"name":"DP-3","refreshRate":60,"rule":null,"scale":1,"width":1920,"x":0,"y":0}],"pactl":true,"profile":[0,"2560x1440"],"refuse_rules":false,"run":null,"run_fails":false,"sinks":["alsa_output.speakers"],"start_fails":[],"streams":{"41":"alsa_output.speakers"},"units":{},"wayland":null}
+  acts ""
+  runs "[\"hyprctl\",\"-j\",\"monitors\"]"
+$ hyprctl -j monitors all
+  exit 0
+  out "[{\"focused\":true,\"height\":1600,\"name\":\"eDP-1\",\"refreshRate\":165,\"rule\":null,\"scale\":1.6,\"width\":2560,\"x\":0,\"y\":0},{\"disabled\":true,\"focused\":false,\"height\":1080,\"name\":\"DP-3\",\"refreshRate\":60,\"rule\":null,\"scale\":1,\"width\":1920,\"x\":0,\"y\":0}]"
+  err ""
+  state {"create":"HEADLESS-2","create_late":2,"default_sink":"alsa_output.speakers","dies":[],"hang":null,"instance":"sim-1","instances":["sim-1"],"lingers":0,"listening":true,"lua":false,"modules":{},"monitors":[{"focused":true,"height":1600,"name":"eDP-1","refreshRate":165,"rule":null,"scale":1.6,"width":2560,"x":0,"y":0},{"disabled":true,"focused":false,"height":1080,"name":"DP-3","refreshRate":60,"rule":null,"scale":1,"width":1920,"x":0,"y":0}],"pactl":true,"profile":[0,"2560x1440"],"refuse_rules":false,"run":null,"run_fails":false,"sinks":["alsa_output.speakers"],"start_fails":[],"streams":{"41":"alsa_output.speakers"},"units":{},"wayland":null}
+  acts ""
+  runs "[\"hyprctl\",\"-j\",\"monitors\",\"all\"]"
+$ hyprctl monitors all
+  exit 0
+  out "Monitor eDP-1\nMonitor DP-3"
+  err ""
+  state {"create":"HEADLESS-2","create_late":2,"default_sink":"alsa_output.speakers","dies":[],"hang":null,"instance":"sim-1","instances":["sim-1"],"lingers":0,"listening":true,"lua":false,"modules":{},"monitors":[{"focused":true,"height":1600,"name":"eDP-1","refreshRate":165,"rule":null,"scale":1.6,"width":2560,"x":0,"y":0},{"disabled":true,"focused":false,"height":1080,"name":"DP-3","refreshRate":60,"rule":null,"scale":1,"width":1920,"x":0,"y":0}],"pactl":true,"profile":[0,"2560x1440"],"refuse_rules":false,"run":null,"run_fails":false,"sinks":["alsa_output.speakers"],"start_fails":[],"streams":{"41":"alsa_output.speakers"},"units":{},"wayland":null}
+  acts ""
+  runs "[\"hyprctl\",\"monitors\",\"all\"]"
+$ systemctl is-active tv-sunshine.service
+  exit 1
+  out "a stand-in: only the user session"
+  err ""
+  state {"create":"HEADLESS-2","create_late":2,"default_sink":"alsa_output.speakers","dies":[],"hang":null,"instance":"sim-1","instances":["sim-1"],"lingers":0,"listening":true,"lua":false,"modules":{},"monitors":[{"focused":true,"height":1600,"name":"eDP-1","refreshRate":165,"rule":null,"scale":1.6,"width":2560,"x":0,"y":0},{"disabled":true,"focused":false,"height":1080,"name":"DP-3","refreshRate":60,"rule":null,"scale":1,"width":1920,"x":0,"y":0}],"pactl":true,"profile":[0,"2560x1440"],"refuse_rules":false,"run":null,"run_fails":false,"sinks":["alsa_output.speakers"],"start_fails":[],"streams":{"41":"alsa_output.speakers"},"units":{},"wayland":null}
+  acts ""
+  runs "[\"systemctl\",\"is-active\",\"tv-sunshine.service\"]"
+$ systemctl --user is-active tv-sunshine.service
+  exit 3
+  out ""
+  err ""
+  state {"create":"HEADLESS-2","create_late":2,"default_sink":"alsa_output.speakers","dies":[],"hang":null,"instance":"sim-1","instances":["sim-1"],"lingers":0,"listening":true,"lua":false,"modules":{},"monitors":[{"focused":true,"height":1600,"name":"eDP-1","refreshRate":165,"rule":null,"scale":1.6,"width":2560,"x":0,"y":0},{"disabled":true,"focused":false,"height":1080,"name":"DP-3","refreshRate":60,"rule":null,"scale":1,"width":1920,"x":0,"y":0}],"pactl":true,"profile":[0,"2560x1440"],"refuse_rules":false,"run":null,"run_fails":false,"sinks":["alsa_output.speakers"],"start_fails":[],"streams":{"41":"alsa_output.speakers"},"units":{},"wayland":null}
+  acts ""
+  runs "[\"systemctl\",\"--user\",\"is-active\",\"tv-sunshine.service\"]"
+$ systemctl --user show -p LoadState --value tv-sunshine.service
+  exit 0
+  out "not-found"
+  err ""
+  state {"create":"HEADLESS-2","create_late":2,"default_sink":"alsa_output.speakers","dies":[],"hang":null,"instance":"sim-1","instances":["sim-1"],"lingers":0,"listening":true,"lua":false,"modules":{},"monitors":[{"focused":true,"height":1600,"name":"eDP-1","refreshRate":165,"rule":null,"scale":1.6,"width":2560,"x":0,"y":0},{"disabled":true,"focused":false,"height":1080,"name":"DP-3","refreshRate":60,"rule":null,"scale":1,"width":1920,"x":0,"y":0}],"pactl":true,"profile":[0,"2560x1440"],"refuse_rules":false,"run":null,"run_fails":false,"sinks":["alsa_output.speakers"],"start_fails":[],"streams":{"41":"alsa_output.speakers"},"units":{},"wayland":null}
+  acts ""
+  runs "[\"systemctl\",\"--user\",\"show\",\"-p\",\"LoadState\",\"--value\",\"tv-sunshine.service\"]"
+$ systemctl --user stop tv-sunshine.service
+  exit 5
+  out ""
+  err "Failed to stop tv-sunshine.service: Unit tv-sunshine.service not loaded.\n"
+  state {"create":"HEADLESS-2","create_late":2,"default_sink":"alsa_output.speakers","dies":[],"hang":null,"instance":"sim-1","instances":["sim-1"],"lingers":0,"listening":true,"lua":false,"modules":{},"monitors":[{"focused":true,"height":1600,"name":"eDP-1","refreshRate":165,"rule":null,"scale":1.6,"width":2560,"x":0,"y":0},{"disabled":true,"focused":false,"height":1080,"name":"DP-3","refreshRate":60,"rule":null,"scale":1,"width":1920,"x":0,"y":0}],"pactl":true,"profile":[0,"2560x1440"],"refuse_rules":false,"run":null,"run_fails":false,"sinks":["alsa_output.speakers"],"start_fails":[],"streams":{"41":"alsa_output.speakers"},"units":{},"wayland":null}
+  acts ""
+  runs "[\"systemctl\",\"--user\",\"stop\",\"tv-sunshine.service\"]"
+$ systemctl --user start tv-sunshine.service
+  exit 5
+  out ""
+  err "Failed to start tv-sunshine.service: Unit tv-sunshine.service not found.\n"
+  state {"create":"HEADLESS-2","create_late":2,"default_sink":"alsa_output.speakers","dies":[],"hang":null,"instance":"sim-1","instances":["sim-1"],"lingers":0,"listening":true,"lua":false,"modules":{},"monitors":[{"focused":true,"height":1600,"name":"eDP-1","refreshRate":165,"rule":null,"scale":1.6,"width":2560,"x":0,"y":0},{"disabled":true,"focused":false,"height":1080,"name":"DP-3","refreshRate":60,"rule":null,"scale":1,"width":1920,"x":0,"y":0}],"pactl":true,"profile":[0,"2560x1440"],"refuse_rules":false,"run":null,"run_fails":false,"sinks":["alsa_output.speakers"],"start_fails":[],"streams":{"41":"alsa_output.speakers"},"units":{},"wayland":null}
+  acts ""
+  runs "[\"systemctl\",\"--user\",\"start\",\"tv-sunshine.service\"]"
+$ systemctl --user reset-failed tv-sunshine.service
+  exit 1
+  out ""
+  err "Failed to reset failed state of unit tv-sunshine.service: Unit tv-sunshine.service not loaded.\n"
+  state {"create":"HEADLESS-2","create_late":2,"default_sink":"alsa_output.speakers","dies":[],"hang":null,"instance":"sim-1","instances":["sim-1"],"lingers":0,"listening":true,"lua":false,"modules":{},"monitors":[{"focused":true,"height":1600,"name":"eDP-1","refreshRate":165,"rule":null,"scale":1.6,"width":2560,"x":0,"y":0},{"disabled":true,"focused":false,"height":1080,"name":"DP-3","refreshRate":60,"rule":null,"scale":1,"width":1920,"x":0,"y":0}],"pactl":true,"profile":[0,"2560x1440"],"refuse_rules":false,"run":null,"run_fails":false,"sinks":["alsa_output.speakers"],"start_fails":[],"streams":{"41":"alsa_output.speakers"},"units":{},"wayland":null}
+  acts ""
+  runs "[\"systemctl\",\"--user\",\"reset-failed\",\"tv-sunshine.service\"]"
+$ systemctl --user frobnicate tv-sunshine.service
+  exit 1
+  out ""
+  err "Unknown command verb 'frobnicate'.\n"
+  state {"create":"HEADLESS-2","create_late":2,"default_sink":"alsa_output.speakers","dies":[],"hang":null,"instance":"sim-1","instances":["sim-1"],"lingers":0,"listening":true,"lua":false,"modules":{},"monitors":[{"focused":true,"height":1600,"name":"eDP-1","refreshRate":165,"rule":null,"scale":1.6,"width":2560,"x":0,"y":0},{"disabled":true,"focused":false,"height":1080,"name":"DP-3","refreshRate":60,"rule":null,"scale":1,"width":1920,"x":0,"y":0}],"pactl":true,"profile":[0,"2560x1440"],"refuse_rules":false,"run":null,"run_fails":false,"sinks":["alsa_output.speakers"],"start_fails":[],"streams":{"41":"alsa_output.speakers"},"units":{},"wayland":null}
+  acts ""
+  runs "[\"systemctl\",\"--user\",\"frobnicate\",\"tv-sunshine.service\"]"
+$ systemctl --user stop sunshine.service
+  exit 0
+  out ""
+  err ""
+  state {"create":"HEADLESS-2","create_late":2,"default_sink":"alsa_output.speakers","dies":[],"hang":null,"instance":"sim-1","instances":["sim-1"],"lingers":0,"listening":true,"lua":false,"modules":{},"monitors":[{"focused":true,"height":1600,"name":"eDP-1","refreshRate":165,"rule":null,"scale":1.6,"width":2560,"x":0,"y":0},{"disabled":true,"focused":false,"height":1080,"name":"DP-3","refreshRate":60,"rule":null,"scale":1,"width":1920,"x":0,"y":0}],"pactl":true,"profile":[0,"2560x1440"],"refuse_rules":false,"run":null,"run_fails":false,"sinks":["alsa_output.speakers"],"start_fails":["broken.service"],"streams":{"41":"alsa_output.speakers"},"units":{"app.service":false,"sunshine.service":false},"wayland":null}
+  acts "[\"systemctl\",\"--user\",\"stop\",\"sunshine.service\"]"
+  runs "[\"systemctl\",\"--user\",\"stop\",\"sunshine.service\"]"
+$ systemctl --user stop sunshine.service
+  exit 0
+  out ""
+  err ""
+  state {"create":"HEADLESS-2","create_late":2,"default_sink":"alsa_output.speakers","dies":[],"hang":null,"instance":"sim-1","instances":["sim-1"],"lingers":0,"listening":true,"lua":false,"modules":{},"monitors":[{"focused":true,"height":1600,"name":"eDP-1","refreshRate":165,"rule":null,"scale":1.6,"width":2560,"x":0,"y":0},{"disabled":true,"focused":false,"height":1080,"name":"DP-3","refreshRate":60,"rule":null,"scale":1,"width":1920,"x":0,"y":0}],"pactl":true,"profile":[0,"2560x1440"],"refuse_rules":false,"run":null,"run_fails":false,"sinks":["alsa_output.speakers"],"start_fails":["broken.service"],"streams":{"41":"alsa_output.speakers"},"units":{"app.service":false,"sunshine.service":false},"wayland":null}
+  acts ""
+  runs "[\"systemctl\",\"--user\",\"stop\",\"sunshine.service\"]"
+$ systemctl --user is-active sunshine.service
+  exit 3
+  out ""
+  err ""
+  state {"create":"HEADLESS-2","create_late":2,"default_sink":"alsa_output.speakers","dies":[],"hang":null,"instance":"sim-1","instances":["sim-1"],"lingers":0,"listening":true,"lua":false,"modules":{},"monitors":[{"focused":true,"height":1600,"name":"eDP-1","refreshRate":165,"rule":null,"scale":1.6,"width":2560,"x":0,"y":0},{"disabled":true,"focused":false,"height":1080,"name":"DP-3","refreshRate":60,"rule":null,"scale":1,"width":1920,"x":0,"y":0}],"pactl":true,"profile":[0,"2560x1440"],"refuse_rules":false,"run":null,"run_fails":false,"sinks":["alsa_output.speakers"],"start_fails":["broken.service"],"streams":{"41":"alsa_output.speakers"},"units":{"app.service":false,"sunshine.service":false},"wayland":null}
+  acts ""
+  runs "[\"systemctl\",\"--user\",\"is-active\",\"sunshine.service\"]"
+$ systemctl --user start sunshine.service
+  exit 0
+  out ""
+  err ""
+  state {"create":"HEADLESS-2","create_late":2,"default_sink":"alsa_output.speakers","dies":[],"hang":null,"instance":"sim-1","instances":["sim-1"],"lingers":0,"listening":true,"lua":false,"modules":{},"monitors":[{"focused":true,"height":1600,"name":"eDP-1","refreshRate":165,"rule":null,"scale":1.6,"width":2560,"x":0,"y":0},{"disabled":true,"focused":false,"height":1080,"name":"DP-3","refreshRate":60,"rule":null,"scale":1,"width":1920,"x":0,"y":0}],"pactl":true,"profile":[0,"2560x1440"],"refuse_rules":false,"run":null,"run_fails":false,"sinks":["alsa_output.speakers"],"start_fails":["broken.service"],"streams":{"41":"alsa_output.speakers"},"units":{"app.service":false,"sunshine.service":true},"wayland":null}
+  acts "[\"systemctl\",\"--user\",\"start\",\"sunshine.service\"]"
+  runs "[\"systemctl\",\"--user\",\"start\",\"sunshine.service\"]"
+$ systemctl --user start sunshine.service
+  exit 0
+  out ""
+  err ""
+  state {"create":"HEADLESS-2","create_late":2,"default_sink":"alsa_output.speakers","dies":[],"hang":null,"instance":"sim-1","instances":["sim-1"],"lingers":0,"listening":true,"lua":false,"modules":{},"monitors":[{"focused":true,"height":1600,"name":"eDP-1","refreshRate":165,"rule":null,"scale":1.6,"width":2560,"x":0,"y":0},{"disabled":true,"focused":false,"height":1080,"name":"DP-3","refreshRate":60,"rule":null,"scale":1,"width":1920,"x":0,"y":0}],"pactl":true,"profile":[0,"2560x1440"],"refuse_rules":false,"run":null,"run_fails":false,"sinks":["alsa_output.speakers"],"start_fails":["broken.service"],"streams":{"41":"alsa_output.speakers"},"units":{"app.service":false,"sunshine.service":true},"wayland":null}
+  acts ""
+  runs "[\"systemctl\",\"--user\",\"start\",\"sunshine.service\"]"
+$ systemctl --user reset-failed app.service
+  exit 0
+  out ""
+  err ""
+  state {"create":"HEADLESS-2","create_late":2,"default_sink":"alsa_output.speakers","dies":[],"hang":null,"instance":"sim-1","instances":["sim-1"],"lingers":0,"listening":true,"lua":false,"modules":{},"monitors":[{"focused":true,"height":1600,"name":"eDP-1","refreshRate":165,"rule":null,"scale":1.6,"width":2560,"x":0,"y":0},{"disabled":true,"focused":false,"height":1080,"name":"DP-3","refreshRate":60,"rule":null,"scale":1,"width":1920,"x":0,"y":0}],"pactl":true,"profile":[0,"2560x1440"],"refuse_rules":false,"run":null,"run_fails":false,"sinks":["alsa_output.speakers"],"start_fails":["broken.service"],"streams":{"41":"alsa_output.speakers"},"units":{"app.service":false,"sunshine.service":true},"wayland":null}
+  acts ""
+  runs "[\"systemctl\",\"--user\",\"reset-failed\",\"app.service\"]"
+$ systemctl --user start broken.service
+  exit 1
+  out ""
+  err "Job for broken.service failed because the control process exited with error code.\nSee \"systemctl --user status broken.service\" and \"journalctl --user -xeu broken.service\" for details.\n"
+  state {"create":"HEADLESS-2","create_late":2,"default_sink":"alsa_output.speakers","dies":[],"hang":null,"instance":"sim-1","instances":["sim-1"],"lingers":0,"listening":true,"lua":false,"modules":{},"monitors":[{"focused":true,"height":1600,"name":"eDP-1","refreshRate":165,"rule":null,"scale":1.6,"width":2560,"x":0,"y":0},{"disabled":true,"focused":false,"height":1080,"name":"DP-3","refreshRate":60,"rule":null,"scale":1,"width":1920,"x":0,"y":0}],"pactl":true,"profile":[0,"2560x1440"],"refuse_rules":false,"run":null,"run_fails":false,"sinks":["alsa_output.speakers"],"start_fails":["broken.service"],"streams":{"41":"alsa_output.speakers"},"units":{"broken.service":false},"wayland":null}
+  acts ""
+  runs "[\"systemctl\",\"--user\",\"start\",\"broken.service\"]"
+$ systemd-run --user --unit=tv-sunshine --collect sunshine HOME/outside.conf
+  exit 1
+  out "a stand-in: log_path /nowhere/sunshine.log is outside HOME"
+  err ""
+  state {"create":"HEADLESS-2","create_late":2,"default_sink":"alsa_output.speakers","dies":[],"hang":null,"instance":"sim-1","instances":["sim-1"],"lingers":0,"listening":true,"lua":false,"modules":{},"monitors":[{"focused":true,"height":1600,"name":"eDP-1","refreshRate":165,"rule":null,"scale":1.6,"width":2560,"x":0,"y":0},{"disabled":true,"focused":false,"height":1080,"name":"DP-3","refreshRate":60,"rule":null,"scale":1,"width":1920,"x":0,"y":0}],"pactl":true,"profile":[0,"2560x1440"],"refuse_rules":false,"run":null,"run_fails":false,"sinks":["alsa_output.speakers"],"start_fails":["broken.service"],"streams":{"41":"alsa_output.speakers"},"units":{"broken.service":false},"wayland":null}
+  acts ""
+  runs "[\"systemd-run\",\"--user\",\"--unit=tv-sunshine\",\"--collect\",\"sunshine\",\"HOME/outside.conf\"]"
+$ systemd-run --user --unit=tv-sunshine --collect --property=Restart=on-failure sunshine HOME/sunshine.conf
+  exit 0
+  out ""
+  err "Running as unit: tv-sunshine.service; invocation ID: 3f2a6c1e9b7d4e0fa1c2d3e4f5a6b7c8\n"
+  state {"create":"HEADLESS-2","create_late":2,"default_sink":"alsa_output.speakers","dies":[],"hang":null,"instance":"sim-1","instances":["sim-1"],"lingers":0,"listening":true,"lua":false,"modules":{},"monitors":[{"focused":true,"height":1600,"name":"eDP-1","refreshRate":165,"rule":null,"scale":1.6,"width":2560,"x":0,"y":0},{"disabled":true,"focused":false,"height":1080,"name":"DP-3","refreshRate":60,"rule":null,"scale":1,"width":1920,"x":0,"y":0}],"pactl":true,"profile":[0,"2560x1440"],"refuse_rules":false,"run":{"conf":"HOME/sunshine.conf","options":["--user","--unit=tv-sunshine","--collect","--property=Restart=on-failure"],"text":"log_path = HOME/sunshine.log\nstream_audio = enabled\n"},"run_fails":false,"sinks":["alsa_output.speakers"],"start_fails":["broken.service"],"streams":{"41":"alsa_output.speakers"},"units":{"broken.service":false,"tv-sunshine.service":true},"wayland":null}
+  acts "[\"systemd-run\",\"--user\",\"--unit=tv-sunshine\",\"--collect\",\"--property=Restart=on-failure\",\"sunshine\",\"HOME/sunshine.conf\"]"
+  runs "[\"systemd-run\",\"--user\",\"--unit=tv-sunshine\",\"--collect\",\"--property=Restart=on-failure\",\"sunshine\",\"HOME/sunshine.conf\"]"
+$ systemctl --user is-active tv-sunshine.service
+  exit 0
+  out ""
+  err ""
+  state {"create":"HEADLESS-2","create_late":2,"default_sink":"alsa_output.speakers","dies":[],"hang":null,"instance":"sim-1","instances":["sim-1"],"lingers":0,"listening":true,"lua":false,"modules":{},"monitors":[{"focused":true,"height":1600,"name":"eDP-1","refreshRate":165,"rule":null,"scale":1.6,"width":2560,"x":0,"y":0},{"disabled":true,"focused":false,"height":1080,"name":"DP-3","refreshRate":60,"rule":null,"scale":1,"width":1920,"x":0,"y":0}],"pactl":true,"profile":[0,"2560x1440"],"refuse_rules":false,"run":{"conf":"HOME/sunshine.conf","options":["--user","--unit=tv-sunshine","--collect","--property=Restart=on-failure"],"text":"log_path = HOME/sunshine.log\nstream_audio = enabled\n"},"run_fails":false,"sinks":["alsa_output.speakers"],"start_fails":["broken.service"],"streams":{"41":"alsa_output.speakers"},"units":{"broken.service":false,"tv-sunshine.service":true},"wayland":null}
+  acts ""
+  runs "[\"systemctl\",\"--user\",\"is-active\",\"tv-sunshine.service\"]"
+$ ss -ltnH sport_=_:47989
+  exit 0
+  out "LISTEN 0 4096 *:47989 *:*"
+  err ""
+  state {"create":"HEADLESS-2","create_late":2,"default_sink":"alsa_output.speakers","dies":[],"hang":null,"instance":"sim-1","instances":["sim-1"],"lingers":0,"listening":true,"lua":false,"modules":{},"monitors":[{"focused":true,"height":1600,"name":"eDP-1","refreshRate":165,"rule":null,"scale":1.6,"width":2560,"x":0,"y":0},{"disabled":true,"focused":false,"height":1080,"name":"DP-3","refreshRate":60,"rule":null,"scale":1,"width":1920,"x":0,"y":0}],"pactl":true,"profile":[0,"2560x1440"],"refuse_rules":false,"run":{"conf":"HOME/sunshine.conf","options":["--user","--unit=tv-sunshine","--collect","--property=Restart=on-failure"],"text":"log_path = HOME/sunshine.log\nstream_audio = enabled\n"},"run_fails":false,"sinks":["alsa_output.speakers"],"start_fails":["broken.service"],"streams":{"41":"alsa_output.speakers"},"units":{"broken.service":false,"tv-sunshine.service":true},"wayland":null}
+  acts ""
+  runs "[\"ss\",\"-ltnH\",\"sport = :47989\"]"
+$ ss -tanpH sport_=_:47990
+  exit 0
+  out ""
+  err ""
+  state {"create":"HEADLESS-2","create_late":2,"default_sink":"alsa_output.speakers","dies":[],"hang":null,"instance":"sim-1","instances":["sim-1"],"lingers":0,"listening":true,"lua":false,"modules":{},"monitors":[{"focused":true,"height":1600,"name":"eDP-1","refreshRate":165,"rule":null,"scale":1.6,"width":2560,"x":0,"y":0},{"disabled":true,"focused":false,"height":1080,"name":"DP-3","refreshRate":60,"rule":null,"scale":1,"width":1920,"x":0,"y":0}],"pactl":true,"profile":[0,"2560x1440"],"refuse_rules":false,"run":{"conf":"HOME/sunshine.conf","options":["--user","--unit=tv-sunshine","--collect","--property=Restart=on-failure"],"text":"log_path = HOME/sunshine.log\nstream_audio = enabled\n"},"run_fails":false,"sinks":["alsa_output.speakers"],"start_fails":["broken.service"],"streams":{"41":"alsa_output.speakers"},"units":{"broken.service":false,"tv-sunshine.service":true},"wayland":null}
+  acts ""
+  runs "[\"ss\",\"-tanpH\",\"sport = :47990\"]"
+$ systemd-run --user --unit=tv-sunshine --collect sunshine HOME/sunshine.conf
+  exit 1
+  out ""
+  err "Failed to start transient service unit: Unit tv-sunshine.service was already loaded or has a fragment file.\n"
+  state {"create":"HEADLESS-2","create_late":2,"default_sink":"alsa_output.speakers","dies":[],"hang":null,"instance":"sim-1","instances":["sim-1"],"lingers":0,"listening":true,"lua":false,"modules":{},"monitors":[{"focused":true,"height":1600,"name":"eDP-1","refreshRate":165,"rule":null,"scale":1.6,"width":2560,"x":0,"y":0},{"disabled":true,"focused":false,"height":1080,"name":"DP-3","refreshRate":60,"rule":null,"scale":1,"width":1920,"x":0,"y":0}],"pactl":true,"profile":[0,"2560x1440"],"refuse_rules":false,"run":{"conf":"HOME/sunshine.conf","options":["--user","--unit=tv-sunshine","--collect","--property=Restart=on-failure"],"text":"log_path = HOME/sunshine.log\nstream_audio = enabled\n"},"run_fails":false,"sinks":["alsa_output.speakers"],"start_fails":["broken.service"],"streams":{"41":"alsa_output.speakers"},"units":{"broken.service":false,"tv-sunshine.service":true},"wayland":null}
+  acts ""
+  runs "[\"systemd-run\",\"--user\",\"--unit=tv-sunshine\",\"--collect\",\"sunshine\",\"HOME/sunshine.conf\"]"
+$ ss -ltnH sport_=_:47989
+  exit 0
+  out ""
+  err ""
+  state {"create":"HEADLESS-2","create_late":2,"default_sink":"alsa_output.speakers","dies":[],"hang":null,"instance":"sim-1","instances":["sim-1"],"lingers":0,"listening":false,"lua":false,"modules":{},"monitors":[{"focused":true,"height":1600,"name":"eDP-1","refreshRate":165,"rule":null,"scale":1.6,"width":2560,"x":0,"y":0},{"disabled":true,"focused":false,"height":1080,"name":"DP-3","refreshRate":60,"rule":null,"scale":1,"width":1920,"x":0,"y":0}],"pactl":true,"profile":[0,"2560x1440"],"refuse_rules":false,"run":{"conf":"HOME/sunshine.conf","options":["--user","--unit=tv-sunshine","--collect","--property=Restart=on-failure"],"text":"log_path = HOME/sunshine.log\nstream_audio = enabled\n"},"run_fails":false,"sinks":["alsa_output.speakers"],"start_fails":["broken.service"],"streams":{"41":"alsa_output.speakers"},"units":{"broken.service":false,"tv-sunshine.service":true},"wayland":null}
+  acts ""
+  runs "[\"ss\",\"-ltnH\",\"sport = :47989\"]"
+$ systemctl --user stop tv-sunshine.service
+  exit 0
+  out ""
+  err ""
+  state {"create":"HEADLESS-2","create_late":2,"default_sink":"alsa_output.speakers","dies":[],"hang":null,"instance":"sim-1","instances":["sim-1"],"lingers":2,"listening":true,"lua":false,"modules":{},"monitors":[{"focused":true,"height":1600,"name":"eDP-1","refreshRate":165,"rule":null,"scale":1.6,"width":2560,"x":0,"y":0},{"disabled":true,"focused":false,"height":1080,"name":"DP-3","refreshRate":60,"rule":null,"scale":1,"width":1920,"x":0,"y":0}],"pactl":true,"profile":[0,"2560x1440"],"refuse_rules":false,"run":{"conf":"HOME/sunshine.conf","options":["--user","--unit=tv-sunshine","--collect","--property=Restart=on-failure"],"text":"log_path = HOME/sunshine.log\nstream_audio = enabled\n"},"run_fails":false,"sinks":["alsa_output.speakers"],"start_fails":["broken.service"],"streams":{"41":"alsa_output.speakers"},"units":{"broken.service":false},"wayland":null}
+  acts "[\"systemctl\",\"--user\",\"stop\",\"tv-sunshine.service\"]"
+  runs "[\"systemctl\",\"--user\",\"stop\",\"tv-sunshine.service\"]"
+$ systemctl --user show -p LoadState --value tv-sunshine.service
+  exit 0
+  out "loaded"
+  err ""
+  state {"create":"HEADLESS-2","create_late":2,"default_sink":"alsa_output.speakers","dies":[],"hang":null,"instance":"sim-1","instances":["sim-1"],"lingers":1,"listening":true,"lua":false,"modules":{},"monitors":[{"focused":true,"height":1600,"name":"eDP-1","refreshRate":165,"rule":null,"scale":1.6,"width":2560,"x":0,"y":0},{"disabled":true,"focused":false,"height":1080,"name":"DP-3","refreshRate":60,"rule":null,"scale":1,"width":1920,"x":0,"y":0}],"pactl":true,"profile":[0,"2560x1440"],"refuse_rules":false,"run":{"conf":"HOME/sunshine.conf","options":["--user","--unit=tv-sunshine","--collect","--property=Restart=on-failure"],"text":"log_path = HOME/sunshine.log\nstream_audio = enabled\n"},"run_fails":false,"sinks":["alsa_output.speakers"],"start_fails":["broken.service"],"streams":{"41":"alsa_output.speakers"},"units":{"broken.service":false},"wayland":null}
+  acts ""
+  runs "[\"systemctl\",\"--user\",\"show\",\"-p\",\"LoadState\",\"--value\",\"tv-sunshine.service\"]"
+$ systemctl --user show -p LoadState --value tv-sunshine.service
+  exit 0
+  out "loaded"
+  err ""
+  state {"create":"HEADLESS-2","create_late":2,"default_sink":"alsa_output.speakers","dies":[],"hang":null,"instance":"sim-1","instances":["sim-1"],"lingers":0,"listening":true,"lua":false,"modules":{},"monitors":[{"focused":true,"height":1600,"name":"eDP-1","refreshRate":165,"rule":null,"scale":1.6,"width":2560,"x":0,"y":0},{"disabled":true,"focused":false,"height":1080,"name":"DP-3","refreshRate":60,"rule":null,"scale":1,"width":1920,"x":0,"y":0}],"pactl":true,"profile":[0,"2560x1440"],"refuse_rules":false,"run":{"conf":"HOME/sunshine.conf","options":["--user","--unit=tv-sunshine","--collect","--property=Restart=on-failure"],"text":"log_path = HOME/sunshine.log\nstream_audio = enabled\n"},"run_fails":false,"sinks":["alsa_output.speakers"],"start_fails":["broken.service"],"streams":{"41":"alsa_output.speakers"},"units":{"broken.service":false},"wayland":null}
+  acts ""
+  runs "[\"systemctl\",\"--user\",\"show\",\"-p\",\"LoadState\",\"--value\",\"tv-sunshine.service\"]"
+$ systemctl --user show -p LoadState --value tv-sunshine.service
+  exit 0
+  out "not-found"
+  err ""
+  state {"create":"HEADLESS-2","create_late":2,"default_sink":"alsa_output.speakers","dies":[],"hang":null,"instance":"sim-1","instances":["sim-1"],"lingers":0,"listening":true,"lua":false,"modules":{},"monitors":[{"focused":true,"height":1600,"name":"eDP-1","refreshRate":165,"rule":null,"scale":1.6,"width":2560,"x":0,"y":0},{"disabled":true,"focused":false,"height":1080,"name":"DP-3","refreshRate":60,"rule":null,"scale":1,"width":1920,"x":0,"y":0}],"pactl":true,"profile":[0,"2560x1440"],"refuse_rules":false,"run":{"conf":"HOME/sunshine.conf","options":["--user","--unit=tv-sunshine","--collect","--property=Restart=on-failure"],"text":"log_path = HOME/sunshine.log\nstream_audio = enabled\n"},"run_fails":false,"sinks":["alsa_output.speakers"],"start_fails":["broken.service"],"streams":{"41":"alsa_output.speakers"},"units":{"broken.service":false},"wayland":null}
+  acts ""
+  runs "[\"systemctl\",\"--user\",\"show\",\"-p\",\"LoadState\",\"--value\",\"tv-sunshine.service\"]"
+$ systemctl --user show -p LoadState --value tv-sunshine.service
+  exit 0
+  out "loaded"
+  err ""
+  state {"create":"HEADLESS-2","create_late":2,"default_sink":"alsa_output.speakers","dies":[],"hang":null,"instance":"sim-1","instances":["sim-1"],"lingers":-1,"listening":true,"lua":false,"modules":{},"monitors":[{"focused":true,"height":1600,"name":"eDP-1","refreshRate":165,"rule":null,"scale":1.6,"width":2560,"x":0,"y":0},{"disabled":true,"focused":false,"height":1080,"name":"DP-3","refreshRate":60,"rule":null,"scale":1,"width":1920,"x":0,"y":0}],"pactl":true,"profile":[0,"2560x1440"],"refuse_rules":false,"run":{"conf":"HOME/sunshine.conf","options":["--user","--unit=tv-sunshine","--collect","--property=Restart=on-failure"],"text":"log_path = HOME/sunshine.log\nstream_audio = enabled\n"},"run_fails":false,"sinks":["alsa_output.speakers"],"start_fails":["broken.service"],"streams":{"41":"alsa_output.speakers"},"units":{"broken.service":false},"wayland":null}
+  acts ""
+  runs "[\"systemctl\",\"--user\",\"show\",\"-p\",\"LoadState\",\"--value\",\"tv-sunshine.service\"]"
+$ systemd-run --user --unit=tv-sunshine --collect sunshine HOME/sunshine.conf
+  exit 1
+  out ""
+  err "Failed to start transient service unit: Unit tv-sunshine.service was already loaded or has a fragment file.\n"
+  state {"create":"HEADLESS-2","create_late":2,"default_sink":"alsa_output.speakers","dies":["gone","restarting"],"hang":null,"instance":"sim-1","instances":["sim-1"],"lingers":-1,"listening":true,"lua":false,"modules":{},"monitors":[{"focused":true,"height":1600,"name":"eDP-1","refreshRate":165,"rule":null,"scale":1.6,"width":2560,"x":0,"y":0},{"disabled":true,"focused":false,"height":1080,"name":"DP-3","refreshRate":60,"rule":null,"scale":1,"width":1920,"x":0,"y":0}],"pactl":true,"profile":[0,"2560x1440"],"refuse_rules":false,"run":{"conf":"HOME/sunshine.conf","options":["--user","--unit=tv-sunshine","--collect","--property=Restart=on-failure"],"text":"log_path = HOME/sunshine.log\nstream_audio = enabled\n"},"run_fails":1,"sinks":["alsa_output.speakers"],"start_fails":["broken.service"],"streams":{"41":"alsa_output.speakers"},"units":{"broken.service":false},"wayland":null}
+  acts ""
+  runs "[\"systemd-run\",\"--user\",\"--unit=tv-sunshine\",\"--collect\",\"sunshine\",\"HOME/sunshine.conf\"]"
+$ systemd-run --user --unit=tv-sunshine --collect sunshine HOME/sunshine.conf
+  exit 1
+  out ""
+  err "Failed to start transient service unit: Unit tv-sunshine.service was already loaded or has a fragment file.\n"
+  state {"create":"HEADLESS-2","create_late":2,"default_sink":"alsa_output.speakers","dies":["gone","restarting"],"hang":null,"instance":"sim-1","instances":["sim-1"],"lingers":-1,"listening":true,"lua":false,"modules":{},"monitors":[{"focused":true,"height":1600,"name":"eDP-1","refreshRate":165,"rule":null,"scale":1.6,"width":2560,"x":0,"y":0},{"disabled":true,"focused":false,"height":1080,"name":"DP-3","refreshRate":60,"rule":null,"scale":1,"width":1920,"x":0,"y":0}],"pactl":true,"profile":[0,"2560x1440"],"refuse_rules":false,"run":{"conf":"HOME/sunshine.conf","options":["--user","--unit=tv-sunshine","--collect","--property=Restart=on-failure"],"text":"log_path = HOME/sunshine.log\nstream_audio = enabled\n"},"run_fails":0,"sinks":["alsa_output.speakers"],"start_fails":["broken.service"],"streams":{"41":"alsa_output.speakers"},"units":{"broken.service":false},"wayland":null}
+  acts ""
+  runs "[\"systemd-run\",\"--user\",\"--unit=tv-sunshine\",\"--collect\",\"sunshine\",\"HOME/sunshine.conf\"]"
+$ systemd-run --user --unit=tv-sunshine --collect sunshine HOME/sunshine.conf
+  exit 0
+  out ""
+  err "Running as unit: tv-sunshine.service; invocation ID: 3f2a6c1e9b7d4e0fa1c2d3e4f5a6b7c8\n"
+  state {"create":"HEADLESS-2","create_late":2,"default_sink":"alsa_output.speakers","dies":["restarting"],"hang":null,"instance":"sim-1","instances":["sim-1"],"lingers":-1,"listening":true,"lua":false,"modules":{},"monitors":[{"focused":true,"height":1600,"name":"eDP-1","refreshRate":165,"rule":null,"scale":1.6,"width":2560,"x":0,"y":0},{"disabled":true,"focused":false,"height":1080,"name":"DP-3","refreshRate":60,"rule":null,"scale":1,"width":1920,"x":0,"y":0}],"pactl":true,"profile":[0,"2560x1440"],"refuse_rules":false,"run":{"conf":"HOME/sunshine.conf","options":["--user","--unit=tv-sunshine","--collect"],"text":"log_path = HOME/sunshine.log\nstream_audio = enabled\n"},"run_fails":0,"sinks":["alsa_output.speakers"],"start_fails":["broken.service"],"streams":{"41":"alsa_output.speakers"},"units":{"broken.service":false},"wayland":null}
+  acts "[\"systemd-run\",\"--user\",\"--unit=tv-sunshine\",\"--collect\",\"sunshine\",\"HOME/sunshine.conf\"]"
+  runs "[\"systemd-run\",\"--user\",\"--unit=tv-sunshine\",\"--collect\",\"sunshine\",\"HOME/sunshine.conf\"]"
+$ systemctl --user is-active tv-sunshine.service
+  exit 3
+  out ""
+  err ""
+  state {"create":"HEADLESS-2","create_late":2,"default_sink":"alsa_output.speakers","dies":["restarting"],"hang":null,"instance":"sim-1","instances":["sim-1"],"lingers":-1,"listening":true,"lua":false,"modules":{},"monitors":[{"focused":true,"height":1600,"name":"eDP-1","refreshRate":165,"rule":null,"scale":1.6,"width":2560,"x":0,"y":0},{"disabled":true,"focused":false,"height":1080,"name":"DP-3","refreshRate":60,"rule":null,"scale":1,"width":1920,"x":0,"y":0}],"pactl":true,"profile":[0,"2560x1440"],"refuse_rules":false,"run":{"conf":"HOME/sunshine.conf","options":["--user","--unit=tv-sunshine","--collect"],"text":"log_path = HOME/sunshine.log\nstream_audio = enabled\n"},"run_fails":0,"sinks":["alsa_output.speakers"],"start_fails":["broken.service"],"streams":{"41":"alsa_output.speakers"},"units":{"broken.service":false},"wayland":null}
+  acts ""
+  runs "[\"systemctl\",\"--user\",\"is-active\",\"tv-sunshine.service\"]"
+$ systemd-run --user --unit=tv-sunshine --collect sunshine HOME/sunshine.conf
+  exit 0
+  out ""
+  err "Running as unit: tv-sunshine.service; invocation ID: 3f2a6c1e9b7d4e0fa1c2d3e4f5a6b7c8\n"
+  state {"create":"HEADLESS-2","create_late":2,"default_sink":"alsa_output.speakers","dies":[],"hang":null,"instance":"sim-1","instances":["sim-1"],"lingers":-1,"listening":true,"lua":false,"modules":{},"monitors":[{"focused":true,"height":1600,"name":"eDP-1","refreshRate":165,"rule":null,"scale":1.6,"width":2560,"x":0,"y":0},{"disabled":true,"focused":false,"height":1080,"name":"DP-3","refreshRate":60,"rule":null,"scale":1,"width":1920,"x":0,"y":0}],"pactl":true,"profile":[0,"2560x1440"],"refuse_rules":false,"run":{"conf":"HOME/sunshine.conf","options":["--user","--unit=tv-sunshine","--collect"],"text":"log_path = HOME/sunshine.log\nstream_audio = enabled\n"},"run_fails":0,"sinks":["alsa_output.speakers"],"start_fails":["broken.service"],"streams":{"41":"alsa_output.speakers"},"units":{"broken.service":false,"tv-sunshine.service":false},"wayland":null}
+  acts "[\"systemd-run\",\"--user\",\"--unit=tv-sunshine\",\"--collect\",\"sunshine\",\"HOME/sunshine.conf\"]"
+  runs "[\"systemd-run\",\"--user\",\"--unit=tv-sunshine\",\"--collect\",\"sunshine\",\"HOME/sunshine.conf\"]"
+$ systemctl --user is-active tv-sunshine.service
+  exit 3
+  out ""
+  err ""
+  state {"create":"HEADLESS-2","create_late":2,"default_sink":"alsa_output.speakers","dies":[],"hang":null,"instance":"sim-1","instances":["sim-1"],"lingers":-1,"listening":true,"lua":false,"modules":{},"monitors":[{"focused":true,"height":1600,"name":"eDP-1","refreshRate":165,"rule":null,"scale":1.6,"width":2560,"x":0,"y":0},{"disabled":true,"focused":false,"height":1080,"name":"DP-3","refreshRate":60,"rule":null,"scale":1,"width":1920,"x":0,"y":0}],"pactl":true,"profile":[0,"2560x1440"],"refuse_rules":false,"run":{"conf":"HOME/sunshine.conf","options":["--user","--unit=tv-sunshine","--collect"],"text":"log_path = HOME/sunshine.log\nstream_audio = enabled\n"},"run_fails":0,"sinks":["alsa_output.speakers"],"start_fails":["broken.service"],"streams":{"41":"alsa_output.speakers"},"units":{"broken.service":false,"tv-sunshine.service":false},"wayland":null}
+  acts ""
+  runs "[\"systemctl\",\"--user\",\"is-active\",\"tv-sunshine.service\"]"
+$ systemctl --user stop tv-sunshine.service
+  exit 0
+  out ""
+  err ""
+  state {"create":"HEADLESS-2","create_late":2,"default_sink":"alsa_output.speakers","dies":[],"hang":null,"instance":"sim-1","instances":["sim-1"],"lingers":-1,"listening":true,"lua":false,"modules":{},"monitors":[{"focused":true,"height":1600,"name":"eDP-1","refreshRate":165,"rule":null,"scale":1.6,"width":2560,"x":0,"y":0},{"disabled":true,"focused":false,"height":1080,"name":"DP-3","refreshRate":60,"rule":null,"scale":1,"width":1920,"x":0,"y":0}],"pactl":true,"profile":[0,"2560x1440"],"refuse_rules":false,"run":{"conf":"HOME/sunshine.conf","options":["--user","--unit=tv-sunshine","--collect"],"text":"log_path = HOME/sunshine.log\nstream_audio = enabled\n"},"run_fails":0,"sinks":["alsa_output.speakers"],"start_fails":["broken.service"],"streams":{"41":"alsa_output.speakers"},"units":{"broken.service":false},"wayland":null}
+  acts ""
+  runs "[\"systemctl\",\"--user\",\"stop\",\"tv-sunshine.service\"]"
+$ systemd-run --user --unit=tv-sunshine --collect sunshine HOME/sunshine.conf
+  exit 1
+  out ""
+  err "Failed to start transient service unit: Unit tv-sunshine.service was already loaded or has a fragment file.\n"
+  state {"create":"HEADLESS-2","create_late":2,"default_sink":"alsa_output.speakers","dies":[],"hang":null,"instance":"sim-1","instances":["sim-1"],"lingers":-1,"listening":true,"lua":false,"modules":{},"monitors":[{"focused":true,"height":1600,"name":"eDP-1","refreshRate":165,"rule":null,"scale":1.6,"width":2560,"x":0,"y":0},{"disabled":true,"focused":false,"height":1080,"name":"DP-3","refreshRate":60,"rule":null,"scale":1,"width":1920,"x":0,"y":0}],"pactl":true,"profile":[0,"2560x1440"],"refuse_rules":false,"run":{"conf":"HOME/sunshine.conf","options":["--user","--unit=tv-sunshine","--collect"],"text":"log_path = HOME/sunshine.log\nstream_audio = enabled\n"},"run_fails":true,"sinks":["alsa_output.speakers"],"start_fails":["broken.service"],"streams":{"41":"alsa_output.speakers"},"units":{"broken.service":false},"wayland":null}
+  acts ""
+  runs "[\"systemd-run\",\"--user\",\"--unit=tv-sunshine\",\"--collect\",\"sunshine\",\"HOME/sunshine.conf\"]"
+$ sunshine HOME/sunshine.conf
+  exit 1
+  out ""
+  err ""
+  state {"create":"HEADLESS-2","create_late":2,"default_sink":"alsa_output.speakers","dies":[],"hang":null,"instance":"sim-1","instances":["sim-1"],"lingers":-1,"listening":true,"lua":false,"modules":{},"monitors":[{"focused":true,"height":1600,"name":"eDP-1","refreshRate":165,"rule":null,"scale":1.6,"width":2560,"x":0,"y":0},{"disabled":true,"focused":false,"height":1080,"name":"DP-3","refreshRate":60,"rule":null,"scale":1,"width":1920,"x":0,"y":0}],"pactl":true,"profile":[0,"2560x1440"],"refuse_rules":false,"run":{"conf":"HOME/sunshine.conf","options":["--user","--unit=tv-sunshine","--collect"],"text":"log_path = HOME/sunshine.log\nstream_audio = enabled\n"},"run_fails":true,"sinks":["alsa_output.speakers"],"start_fails":["broken.service"],"streams":{"41":"alsa_output.speakers"},"units":{"broken.service":false},"wayland":null}
+  acts "[\"sunshine\",\"HOME/sunshine.conf\"]"
+  runs "[\"sunshine\",\"HOME/sunshine.conf\"]"
+$ pactl info
+  exit 0
+  out "Server Name: a stand-in"
+  err ""
+  state {"create":"HEADLESS-2","create_late":2,"default_sink":"alsa_output.speakers","dies":[],"hang":null,"instance":"sim-1","instances":["sim-1"],"lingers":-1,"listening":true,"lua":false,"modules":{},"monitors":[{"focused":true,"height":1600,"name":"eDP-1","refreshRate":165,"rule":null,"scale":1.6,"width":2560,"x":0,"y":0},{"disabled":true,"focused":false,"height":1080,"name":"DP-3","refreshRate":60,"rule":null,"scale":1,"width":1920,"x":0,"y":0}],"pactl":true,"profile":[0,"2560x1440"],"refuse_rules":false,"run":{"conf":"HOME/sunshine.conf","options":["--user","--unit=tv-sunshine","--collect"],"text":"log_path = HOME/sunshine.log\nstream_audio = enabled\n"},"run_fails":true,"sinks":["alsa_output.speakers"],"start_fails":["broken.service"],"streams":{"41":"alsa_output.speakers"},"units":{"broken.service":false},"wayland":null}
+  acts ""
+  runs "[\"pactl\",\"info\"]"
+$ pactl get-default-sink
+  exit 0
+  out "alsa_output.speakers"
+  err ""
+  state {"create":"HEADLESS-2","create_late":2,"default_sink":"alsa_output.speakers","dies":[],"hang":null,"instance":"sim-1","instances":["sim-1"],"lingers":-1,"listening":true,"lua":false,"modules":{},"monitors":[{"focused":true,"height":1600,"name":"eDP-1","refreshRate":165,"rule":null,"scale":1.6,"width":2560,"x":0,"y":0},{"disabled":true,"focused":false,"height":1080,"name":"DP-3","refreshRate":60,"rule":null,"scale":1,"width":1920,"x":0,"y":0}],"pactl":true,"profile":[0,"2560x1440"],"refuse_rules":false,"run":{"conf":"HOME/sunshine.conf","options":["--user","--unit=tv-sunshine","--collect"],"text":"log_path = HOME/sunshine.log\nstream_audio = enabled\n"},"run_fails":true,"sinks":["alsa_output.speakers"],"start_fails":["broken.service"],"streams":{"41":"alsa_output.speakers"},"units":{"broken.service":false},"wayland":null}
+  acts ""
+  runs "[\"pactl\",\"get-default-sink\"]"
+$ pactl list short sinks
+  exit 0
+  out "50\talsa_output.speakers\tPipeWire"
+  err ""
+  state {"create":"HEADLESS-2","create_late":2,"default_sink":"alsa_output.speakers","dies":[],"hang":null,"instance":"sim-1","instances":["sim-1"],"lingers":-1,"listening":true,"lua":false,"modules":{},"monitors":[{"focused":true,"height":1600,"name":"eDP-1","refreshRate":165,"rule":null,"scale":1.6,"width":2560,"x":0,"y":0},{"disabled":true,"focused":false,"height":1080,"name":"DP-3","refreshRate":60,"rule":null,"scale":1,"width":1920,"x":0,"y":0}],"pactl":true,"profile":[0,"2560x1440"],"refuse_rules":false,"run":{"conf":"HOME/sunshine.conf","options":["--user","--unit=tv-sunshine","--collect"],"text":"log_path = HOME/sunshine.log\nstream_audio = enabled\n"},"run_fails":true,"sinks":["alsa_output.speakers"],"start_fails":["broken.service"],"streams":{"41":"alsa_output.speakers"},"units":{"broken.service":false},"wayland":null}
+  acts ""
+  runs "[\"pactl\",\"list\",\"short\",\"sinks\"]"
+$ pactl list short sink-inputs
+  exit 0
+  out "41\talsa_output.speakers\t7"
+  err ""
+  state {"create":"HEADLESS-2","create_late":2,"default_sink":"alsa_output.speakers","dies":[],"hang":null,"instance":"sim-1","instances":["sim-1"],"lingers":-1,"listening":true,"lua":false,"modules":{},"monitors":[{"focused":true,"height":1600,"name":"eDP-1","refreshRate":165,"rule":null,"scale":1.6,"width":2560,"x":0,"y":0},{"disabled":true,"focused":false,"height":1080,"name":"DP-3","refreshRate":60,"rule":null,"scale":1,"width":1920,"x":0,"y":0}],"pactl":true,"profile":[0,"2560x1440"],"refuse_rules":false,"run":{"conf":"HOME/sunshine.conf","options":["--user","--unit=tv-sunshine","--collect"],"text":"log_path = HOME/sunshine.log\nstream_audio = enabled\n"},"run_fails":true,"sinks":["alsa_output.speakers"],"start_fails":["broken.service"],"streams":{"41":"alsa_output.speakers"},"units":{"broken.service":false},"wayland":null}
+  acts ""
+  runs "[\"pactl\",\"list\",\"short\",\"sink-inputs\"]"
+$ pactl list short modules
+  exit 0
+  out "1\tlibpipewire-module-rt\t"
+  err ""
+  state {"create":"HEADLESS-2","create_late":2,"default_sink":"alsa_output.speakers","dies":[],"hang":null,"instance":"sim-1","instances":["sim-1"],"lingers":-1,"listening":true,"lua":false,"modules":{},"monitors":[{"focused":true,"height":1600,"name":"eDP-1","refreshRate":165,"rule":null,"scale":1.6,"width":2560,"x":0,"y":0},{"disabled":true,"focused":false,"height":1080,"name":"DP-3","refreshRate":60,"rule":null,"scale":1,"width":1920,"x":0,"y":0}],"pactl":true,"profile":[0,"2560x1440"],"refuse_rules":false,"run":{"conf":"HOME/sunshine.conf","options":["--user","--unit=tv-sunshine","--collect"],"text":"log_path = HOME/sunshine.log\nstream_audio = enabled\n"},"run_fails":true,"sinks":["alsa_output.speakers"],"start_fails":["broken.service"],"streams":{"41":"alsa_output.speakers"},"units":{"broken.service":false},"wayland":null}
+  acts ""
+  runs "[\"pactl\",\"list\",\"short\",\"modules\"]"
+$ pactl list short sinks
+  exit 0
+  out "50\talsa_output.speakers\tPipeWire\n51\tsink-sunshine-stereo\tPipeWire"
+  err ""
+  state {"create":"HEADLESS-2","create_late":2,"default_sink":"alsa_output.speakers","dies":[],"hang":null,"instance":"sim-1","instances":["sim-1"],"lingers":-1,"listening":true,"lua":false,"modules":{"536870914":"sink-sunshine-stereo"},"monitors":[{"focused":true,"height":1600,"name":"eDP-1","refreshRate":165,"rule":null,"scale":1.6,"width":2560,"x":0,"y":0},{"disabled":true,"focused":false,"height":1080,"name":"DP-3","refreshRate":60,"rule":null,"scale":1,"width":1920,"x":0,"y":0}],"pactl":true,"profile":[0,"2560x1440"],"refuse_rules":false,"run":{"conf":"HOME/sunshine.conf","options":["--user","--unit=tv-sunshine","--collect"],"text":"log_path = HOME/sunshine.log\nstream_audio = enabled\n"},"run_fails":true,"sinks":["alsa_output.speakers","sink-sunshine-stereo"],"start_fails":["broken.service"],"streams":{"41":"alsa_output.speakers","7":"alsa_output.speakers"},"units":{"broken.service":false},"wayland":null}
+  acts ""
+  runs "[\"pactl\",\"list\",\"short\",\"sinks\"]"
+$ pactl list short modules
+  exit 0
+  out "1\tlibpipewire-module-rt\t\n536870914\tmodule-null-sink\tsink_name=sink-sunshine-stereo rate=48000"
+  err ""
+  state {"create":"HEADLESS-2","create_late":2,"default_sink":"alsa_output.speakers","dies":[],"hang":null,"instance":"sim-1","instances":["sim-1"],"lingers":-1,"listening":true,"lua":false,"modules":{"536870914":"sink-sunshine-stereo"},"monitors":[{"focused":true,"height":1600,"name":"eDP-1","refreshRate":165,"rule":null,"scale":1.6,"width":2560,"x":0,"y":0},{"disabled":true,"focused":false,"height":1080,"name":"DP-3","refreshRate":60,"rule":null,"scale":1,"width":1920,"x":0,"y":0}],"pactl":true,"profile":[0,"2560x1440"],"refuse_rules":false,"run":{"conf":"HOME/sunshine.conf","options":["--user","--unit=tv-sunshine","--collect"],"text":"log_path = HOME/sunshine.log\nstream_audio = enabled\n"},"run_fails":true,"sinks":["alsa_output.speakers","sink-sunshine-stereo"],"start_fails":["broken.service"],"streams":{"41":"alsa_output.speakers","7":"alsa_output.speakers"},"units":{"broken.service":false},"wayland":null}
+  acts ""
+  runs "[\"pactl\",\"list\",\"short\",\"modules\"]"
+$ pactl set-default-sink sink-sunshine-stereo
+  exit 0
+  out ""
+  err ""
+  state {"create":"HEADLESS-2","create_late":2,"default_sink":"sink-sunshine-stereo","dies":[],"hang":null,"instance":"sim-1","instances":["sim-1"],"lingers":-1,"listening":true,"lua":false,"modules":{"536870914":"sink-sunshine-stereo"},"monitors":[{"focused":true,"height":1600,"name":"eDP-1","refreshRate":165,"rule":null,"scale":1.6,"width":2560,"x":0,"y":0},{"disabled":true,"focused":false,"height":1080,"name":"DP-3","refreshRate":60,"rule":null,"scale":1,"width":1920,"x":0,"y":0}],"pactl":true,"profile":[0,"2560x1440"],"refuse_rules":false,"run":{"conf":"HOME/sunshine.conf","options":["--user","--unit=tv-sunshine","--collect"],"text":"log_path = HOME/sunshine.log\nstream_audio = enabled\n"},"run_fails":true,"sinks":["alsa_output.speakers","sink-sunshine-stereo"],"start_fails":["broken.service"],"streams":{"41":"alsa_output.speakers","7":"alsa_output.speakers"},"units":{"broken.service":false},"wayland":null}
+  acts "[\"pactl\",\"set-default-sink\",\"sink-sunshine-stereo\"]"
+  runs "[\"pactl\",\"set-default-sink\",\"sink-sunshine-stereo\"]"
+$ pactl set-default-sink sink-sunshine-stereo
+  exit 0
+  out ""
+  err ""
+  state {"create":"HEADLESS-2","create_late":2,"default_sink":"sink-sunshine-stereo","dies":[],"hang":null,"instance":"sim-1","instances":["sim-1"],"lingers":-1,"listening":true,"lua":false,"modules":{"536870914":"sink-sunshine-stereo"},"monitors":[{"focused":true,"height":1600,"name":"eDP-1","refreshRate":165,"rule":null,"scale":1.6,"width":2560,"x":0,"y":0},{"disabled":true,"focused":false,"height":1080,"name":"DP-3","refreshRate":60,"rule":null,"scale":1,"width":1920,"x":0,"y":0}],"pactl":true,"profile":[0,"2560x1440"],"refuse_rules":false,"run":{"conf":"HOME/sunshine.conf","options":["--user","--unit=tv-sunshine","--collect"],"text":"log_path = HOME/sunshine.log\nstream_audio = enabled\n"},"run_fails":true,"sinks":["alsa_output.speakers","sink-sunshine-stereo"],"start_fails":["broken.service"],"streams":{"41":"alsa_output.speakers","7":"alsa_output.speakers"},"units":{"broken.service":false},"wayland":null}
+  acts ""
+  runs "[\"pactl\",\"set-default-sink\",\"sink-sunshine-stereo\"]"
+$ pactl set-default-sink nowhere
+  exit 1
+  out ""
+  err "Failure: No such entity\n"
+  state {"create":"HEADLESS-2","create_late":2,"default_sink":"sink-sunshine-stereo","dies":[],"hang":null,"instance":"sim-1","instances":["sim-1"],"lingers":-1,"listening":true,"lua":false,"modules":{"536870914":"sink-sunshine-stereo"},"monitors":[{"focused":true,"height":1600,"name":"eDP-1","refreshRate":165,"rule":null,"scale":1.6,"width":2560,"x":0,"y":0},{"disabled":true,"focused":false,"height":1080,"name":"DP-3","refreshRate":60,"rule":null,"scale":1,"width":1920,"x":0,"y":0}],"pactl":true,"profile":[0,"2560x1440"],"refuse_rules":false,"run":{"conf":"HOME/sunshine.conf","options":["--user","--unit=tv-sunshine","--collect"],"text":"log_path = HOME/sunshine.log\nstream_audio = enabled\n"},"run_fails":true,"sinks":["alsa_output.speakers","sink-sunshine-stereo"],"start_fails":["broken.service"],"streams":{"41":"alsa_output.speakers","7":"alsa_output.speakers"},"units":{"broken.service":false},"wayland":null}
+  acts ""
+  runs "[\"pactl\",\"set-default-sink\",\"nowhere\"]"
+$ pactl move-sink-input 7 sink-sunshine-stereo
+  exit 0
+  out ""
+  err ""
+  state {"create":"HEADLESS-2","create_late":2,"default_sink":"sink-sunshine-stereo","dies":[],"hang":null,"instance":"sim-1","instances":["sim-1"],"lingers":-1,"listening":true,"lua":false,"modules":{"536870914":"sink-sunshine-stereo"},"monitors":[{"focused":true,"height":1600,"name":"eDP-1","refreshRate":165,"rule":null,"scale":1.6,"width":2560,"x":0,"y":0},{"disabled":true,"focused":false,"height":1080,"name":"DP-3","refreshRate":60,"rule":null,"scale":1,"width":1920,"x":0,"y":0}],"pactl":true,"profile":[0,"2560x1440"],"refuse_rules":false,"run":{"conf":"HOME/sunshine.conf","options":["--user","--unit=tv-sunshine","--collect"],"text":"log_path = HOME/sunshine.log\nstream_audio = enabled\n"},"run_fails":true,"sinks":["alsa_output.speakers","sink-sunshine-stereo"],"start_fails":["broken.service"],"streams":{"41":"alsa_output.speakers","7":"sink-sunshine-stereo"},"units":{"broken.service":false},"wayland":null}
+  acts "[\"pactl\",\"move-sink-input\",\"7\",\"sink-sunshine-stereo\"]"
+  runs "[\"pactl\",\"move-sink-input\",\"7\",\"sink-sunshine-stereo\"]"
+$ pactl move-sink-input 7 sink-sunshine-stereo
+  exit 0
+  out ""
+  err ""
+  state {"create":"HEADLESS-2","create_late":2,"default_sink":"sink-sunshine-stereo","dies":[],"hang":null,"instance":"sim-1","instances":["sim-1"],"lingers":-1,"listening":true,"lua":false,"modules":{"536870914":"sink-sunshine-stereo"},"monitors":[{"focused":true,"height":1600,"name":"eDP-1","refreshRate":165,"rule":null,"scale":1.6,"width":2560,"x":0,"y":0},{"disabled":true,"focused":false,"height":1080,"name":"DP-3","refreshRate":60,"rule":null,"scale":1,"width":1920,"x":0,"y":0}],"pactl":true,"profile":[0,"2560x1440"],"refuse_rules":false,"run":{"conf":"HOME/sunshine.conf","options":["--user","--unit=tv-sunshine","--collect"],"text":"log_path = HOME/sunshine.log\nstream_audio = enabled\n"},"run_fails":true,"sinks":["alsa_output.speakers","sink-sunshine-stereo"],"start_fails":["broken.service"],"streams":{"41":"alsa_output.speakers","7":"sink-sunshine-stereo"},"units":{"broken.service":false},"wayland":null}
+  acts ""
+  runs "[\"pactl\",\"move-sink-input\",\"7\",\"sink-sunshine-stereo\"]"
+$ pactl move-sink-input 99 sink-sunshine-stereo
+  exit 1
+  out ""
+  err "Failure: No such entity\n"
+  state {"create":"HEADLESS-2","create_late":2,"default_sink":"sink-sunshine-stereo","dies":[],"hang":null,"instance":"sim-1","instances":["sim-1"],"lingers":-1,"listening":true,"lua":false,"modules":{"536870914":"sink-sunshine-stereo"},"monitors":[{"focused":true,"height":1600,"name":"eDP-1","refreshRate":165,"rule":null,"scale":1.6,"width":2560,"x":0,"y":0},{"disabled":true,"focused":false,"height":1080,"name":"DP-3","refreshRate":60,"rule":null,"scale":1,"width":1920,"x":0,"y":0}],"pactl":true,"profile":[0,"2560x1440"],"refuse_rules":false,"run":{"conf":"HOME/sunshine.conf","options":["--user","--unit=tv-sunshine","--collect"],"text":"log_path = HOME/sunshine.log\nstream_audio = enabled\n"},"run_fails":true,"sinks":["alsa_output.speakers","sink-sunshine-stereo"],"start_fails":["broken.service"],"streams":{"41":"alsa_output.speakers","7":"sink-sunshine-stereo"},"units":{"broken.service":false},"wayland":null}
+  acts ""
+  runs "[\"pactl\",\"move-sink-input\",\"99\",\"sink-sunshine-stereo\"]"
+$ pactl list short sink-inputs
+  exit 0
+  out "41\talsa_output.speakers\t7\n7\tsink-sunshine-stereo\t7"
+  err ""
+  state {"create":"HEADLESS-2","create_late":2,"default_sink":"sink-sunshine-stereo","dies":[],"hang":null,"instance":"sim-1","instances":["sim-1"],"lingers":-1,"listening":true,"lua":false,"modules":{"536870914":"sink-sunshine-stereo"},"monitors":[{"focused":true,"height":1600,"name":"eDP-1","refreshRate":165,"rule":null,"scale":1.6,"width":2560,"x":0,"y":0},{"disabled":true,"focused":false,"height":1080,"name":"DP-3","refreshRate":60,"rule":null,"scale":1,"width":1920,"x":0,"y":0}],"pactl":true,"profile":[0,"2560x1440"],"refuse_rules":false,"run":{"conf":"HOME/sunshine.conf","options":["--user","--unit=tv-sunshine","--collect"],"text":"log_path = HOME/sunshine.log\nstream_audio = enabled\n"},"run_fails":true,"sinks":["alsa_output.speakers","sink-sunshine-stereo"],"start_fails":["broken.service"],"streams":{"41":"alsa_output.speakers","7":"sink-sunshine-stereo"},"units":{"broken.service":false},"wayland":null}
+  acts ""
+  runs "[\"pactl\",\"list\",\"short\",\"sink-inputs\"]"
+$ pactl unload-module 536870914
+  exit 0
+  out ""
+  err ""
+  state {"create":"HEADLESS-2","create_late":2,"default_sink":"sink-sunshine-stereo","dies":[],"hang":null,"instance":"sim-1","instances":["sim-1"],"lingers":-1,"listening":true,"lua":false,"modules":{},"monitors":[{"focused":true,"height":1600,"name":"eDP-1","refreshRate":165,"rule":null,"scale":1.6,"width":2560,"x":0,"y":0},{"disabled":true,"focused":false,"height":1080,"name":"DP-3","refreshRate":60,"rule":null,"scale":1,"width":1920,"x":0,"y":0}],"pactl":true,"profile":[0,"2560x1440"],"refuse_rules":false,"run":{"conf":"HOME/sunshine.conf","options":["--user","--unit=tv-sunshine","--collect"],"text":"log_path = HOME/sunshine.log\nstream_audio = enabled\n"},"run_fails":true,"sinks":["alsa_output.speakers"],"start_fails":["broken.service"],"streams":{"41":"alsa_output.speakers","7":"sink-sunshine-stereo"},"units":{"broken.service":false},"wayland":null}
+  acts "[\"pactl\",\"unload-module\",\"536870914\"]"
+  runs "[\"pactl\",\"unload-module\",\"536870914\"]"
+$ pactl unload-module 536870914
+  exit 1
+  out ""
+  err "Failure: No such entity\n"
+  state {"create":"HEADLESS-2","create_late":2,"default_sink":"sink-sunshine-stereo","dies":[],"hang":null,"instance":"sim-1","instances":["sim-1"],"lingers":-1,"listening":true,"lua":false,"modules":{},"monitors":[{"focused":true,"height":1600,"name":"eDP-1","refreshRate":165,"rule":null,"scale":1.6,"width":2560,"x":0,"y":0},{"disabled":true,"focused":false,"height":1080,"name":"DP-3","refreshRate":60,"rule":null,"scale":1,"width":1920,"x":0,"y":0}],"pactl":true,"profile":[0,"2560x1440"],"refuse_rules":false,"run":{"conf":"HOME/sunshine.conf","options":["--user","--unit=tv-sunshine","--collect"],"text":"log_path = HOME/sunshine.log\nstream_audio = enabled\n"},"run_fails":true,"sinks":["alsa_output.speakers"],"start_fails":["broken.service"],"streams":{"41":"alsa_output.speakers","7":"sink-sunshine-stereo"},"units":{"broken.service":false},"wayland":null}
+  acts ""
+  runs "[\"pactl\",\"unload-module\",\"536870914\"]"
+$ pactl list short sinks
+  exit 0
+  out "50\talsa_output.speakers\tPipeWire"
+  err ""
+  state {"create":"HEADLESS-2","create_late":2,"default_sink":"sink-sunshine-stereo","dies":[],"hang":null,"instance":"sim-1","instances":["sim-1"],"lingers":-1,"listening":true,"lua":false,"modules":{},"monitors":[{"focused":true,"height":1600,"name":"eDP-1","refreshRate":165,"rule":null,"scale":1.6,"width":2560,"x":0,"y":0},{"disabled":true,"focused":false,"height":1080,"name":"DP-3","refreshRate":60,"rule":null,"scale":1,"width":1920,"x":0,"y":0}],"pactl":true,"profile":[0,"2560x1440"],"refuse_rules":false,"run":{"conf":"HOME/sunshine.conf","options":["--user","--unit=tv-sunshine","--collect"],"text":"log_path = HOME/sunshine.log\nstream_audio = enabled\n"},"run_fails":true,"sinks":["alsa_output.speakers"],"start_fails":["broken.service"],"streams":{"41":"alsa_output.speakers","7":"sink-sunshine-stereo"},"units":{"broken.service":false},"wayland":null}
+  acts ""
+  runs "[\"pactl\",\"list\",\"short\",\"sinks\"]"
+$ pactl info
+  exit 1
+  out ""
+  err "Connection failure: Connection refused\npa_context_connect() failed: Connection refused\n"
+  state {"create":"HEADLESS-2","create_late":2,"default_sink":"sink-sunshine-stereo","dies":[],"hang":null,"instance":"sim-1","instances":["sim-1"],"lingers":-1,"listening":true,"lua":false,"modules":{},"monitors":[{"focused":true,"height":1600,"name":"eDP-1","refreshRate":165,"rule":null,"scale":1.6,"width":2560,"x":0,"y":0},{"disabled":true,"focused":false,"height":1080,"name":"DP-3","refreshRate":60,"rule":null,"scale":1,"width":1920,"x":0,"y":0}],"pactl":false,"profile":[0,"2560x1440"],"refuse_rules":false,"run":{"conf":"HOME/sunshine.conf","options":["--user","--unit=tv-sunshine","--collect"],"text":"log_path = HOME/sunshine.log\nstream_audio = enabled\n"},"run_fails":true,"sinks":["alsa_output.speakers"],"start_fails":["broken.service"],"streams":{"41":"alsa_output.speakers","7":"sink-sunshine-stereo"},"units":{"broken.service":false},"wayland":null}
+  acts ""
+  runs "[\"pactl\",\"info\"]"
+$ xdg-open https://localhost:47990
+  exit 0
+  out ""
+  err ""
+  state {"create":"HEADLESS-2","create_late":2,"default_sink":"sink-sunshine-stereo","dies":[],"hang":null,"instance":"sim-1","instances":["sim-1"],"lingers":-1,"listening":true,"lua":false,"modules":{},"monitors":[{"focused":true,"height":1600,"name":"eDP-1","refreshRate":165,"rule":null,"scale":1.6,"width":2560,"x":0,"y":0},{"disabled":true,"focused":false,"height":1080,"name":"DP-3","refreshRate":60,"rule":null,"scale":1,"width":1920,"x":0,"y":0}],"pactl":false,"profile":[0,"2560x1440"],"refuse_rules":false,"run":{"conf":"HOME/sunshine.conf","options":["--user","--unit=tv-sunshine","--collect"],"text":"log_path = HOME/sunshine.log\nstream_audio = enabled\n"},"run_fails":true,"sinks":["alsa_output.speakers"],"start_fails":["broken.service"],"streams":{"41":"alsa_output.speakers","7":"sink-sunshine-stereo"},"units":{"broken.service":false},"wayland":null}
+  acts "[\"xdg-open\",\"https://localhost:47990\"]"
+  runs "[\"xdg-open\",\"https://localhost:47990\"]"
+$ xdg-open https://localhost:47990
+  exit 0
+  out ""
+  err ""
+  state {"create":"HEADLESS-2","create_late":2,"default_sink":"sink-sunshine-stereo","dies":[],"hang":null,"instance":"sim-1","instances":["sim-1"],"lingers":-1,"listening":true,"lua":false,"modules":{},"monitors":[{"focused":true,"height":1600,"name":"eDP-1","refreshRate":165,"rule":null,"scale":1.6,"width":2560,"x":0,"y":0},{"disabled":true,"focused":false,"height":1080,"name":"DP-3","refreshRate":60,"rule":null,"scale":1,"width":1920,"x":0,"y":0}],"pactl":false,"profile":[0,"2560x1440"],"refuse_rules":false,"run":{"conf":"HOME/sunshine.conf","options":["--user","--unit=tv-sunshine","--collect"],"text":"log_path = HOME/sunshine.log\nstream_audio = enabled\n"},"run_fails":true,"sinks":["alsa_output.speakers"],"start_fails":["broken.service"],"streams":{"41":"alsa_output.speakers","7":"sink-sunshine-stereo"},"units":{"broken.service":false},"wayland":"wayland-1"}
+  acts "[\"xdg-open\",\"https://localhost:47990\"]"
+  runs "[\"xdg-open\",\"https://localhost:47990\"]"

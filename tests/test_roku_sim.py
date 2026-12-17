@@ -1,6 +1,6 @@
 """The Roku simulator (tests/sim/roku_sim.py) checked on its own, over plain HTTP and
-unicast SSDP on 127.0.0.1: what it answers is what the rokutv contract tests
-(tests/contract/test_roku.py) and the Go port will rely on, so it's pinned here.
+unicast SSDP on 127.0.0.1: what it answers is what the rokutv contract
+(docs/design/roku.md) and the Go port will rely on, so it's pinned here.
 
 These run in the ordinary suite: the simulator is standard library only, picks free ports,
 and listens only on 127.0.0.1, so nothing reaches a network.

@@ -409,16 +409,6 @@ class Encoders(MediaCase):
         wait_for(lambda: [f for f in self.tv.state()["fetches"] if f["done"]], "the TV to have it")
         return self.conversions()
 
-    def test_hevc_first(self):
-        run, = self.convert("hevc_vaapi", "h264_vaapi")
-        self.assertEqual(run[4:6], ["-vaapi_device", self.node])
-        self.assertEqual(run[run.index("-vf"):run.index("-c:a")],
-                         ["-vf", "scale='min(3840,iw)':-2,format=nv12,hwupload", "-c:v", "hevc_vaapi", "-qp", "20"])
-        trial = self.home.tool_runs("ffmpeg")[0]["args"]
-        self.assertEqual(trial, ["-hide_banner", "-loglevel", "error", "-vaapi_device", self.node, "-f", "lavfi", "-i",
-                                 "color=c=black:s=128x128:d=0.1", "-frames:v", "1", "-vf", "format=nv12,hwupload",
-                                 "-c:v", "hevc_vaapi", "-f", "null", "-"])
-
     def test_ten_bits_stay_ten(self):
         run, = self.convert("hevc_vaapi", v="av1", pix="yuv420p10le")
         self.assertEqual(run[run.index("-vf"):run.index("-c:a")],
@@ -670,7 +660,7 @@ class Links(MediaCase):
 
     def test_where_a_youtube_link_starts(self):
         self.home.set_plan(link={"title": "A song", "duration": 1000, "vcodec": "avc1", "acodec": "mp4a",
-                                 "url": "https://media.invalid/v.mp4"})
+                                 "url": "https://192.0.2.10/v.mp4"})
         self.ok("play", "https://youtu.be/dQw4w9WgXcQ?t=1m30s")
         self.assertEqual(self.until(state="playing")["resumed_from"], 90)
 

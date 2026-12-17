@@ -1,6 +1,4 @@
-"""What the Google Cast contract tests (test_beam_chromecast.py) share: the
-Cast simulator, and a scratch home with beam and beam-core installed in it whose only TV is the
-simulator.
+"""Helpers for running the Cast simulator and a scratch Beam home for caster tests.
 
 A Cast device's commands are beam-core's, whichever beam takes them. The tests run both ways:
 

@@ -83,9 +83,11 @@ func (b *beam) library(args []string) int {
 }
 
 // untilStopped is do, or a signal: then beam ends by it, once what's asked of a server is dropped
-// and the terminal is as it was.
+// and the terminal is as it was. The signals after the first wait for that, as for
+// untilSignalWithCleanUp (for cleanUpGrace at most): a question for a secret doesn't show
+// what's typed (#418).
 func (b *beam) untilStopped(ctx context.Context, do func(context.Context) error) (err error) {
-	code := b.stoppably(ctx, func(ctx context.Context) int {
+	code := b.stoppablyThen(ctx, holdForCleanUp, func(ctx context.Context) int {
 		if err = do(ctx); errors.Is(err, errCancelled) && ctx.Err() != nil {
 			fmt.Fprintf(b.stderr, "beam: %v\n", err)
 		}

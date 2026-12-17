@@ -74,7 +74,8 @@ The optional features are separate interfaces. Implement one only when the TV ca
   - `InputMenu`: a TV that can't list its inputs but has its own menu of them (Samsung's source menu): `beam input` with no argument opens it. On a TV that can't list its inputs, `beam input <n>` asks `SetInput` for an `Input` whose ID is `HDMI_<n>`.
   - `AppResolver`: find the app the user named your own way (`Resolve(ctx, words)`). For example: the TV's list, then the IDs in `shared/apps` the TV says it has, then the words as an ID. `beam` says "no app named" for blank words before asking it. An app it can't find is an `ErrRefused` whose message is the sentence to say. Without it, `beam app` matches on `Apps()`.
   - `Leveler`: a volume set a step at a time, which may stop short; `beam vol N` prints the level reached.
-  - `PowerPoller`: whether the TV is on, asked quickly and often. With it, a session that isn't a `Piper` gets beam's own `beam pipe` (`internal/cli/pipe.go`): `key NAME`, `enter` and `wake` in; `{"power": "Active"|"Standby"}` when it changes, and `{"ready": true, "keyboard": false}`, out. LG keeps its own `Piper` until its pointer and keyboard move onto `Events`, `Pointer` and `Typer`.
+  - `PowerPoller`: whether the TV is on, asked quickly and often. With it, a session that isn't a `Piper` gets beam's own `beam pipe` (`internal/cli/pipe.go`): `key NAME`, `enter` and `wake` in; `{"power": "Active"|"Standby"}` when it changes, and `{"ready": true, "keyboard": false}`, out. The ready line adds `"info": false` for an `InfoKeyer` whose TV doesn't act on INFO. LG keeps its own `Piper` until its pointer and keyboard move onto `Events`, `Pointer` and `Typer`.
+  - `InfoKeyer`: whether the TV acts on beam's INFO key, the remotes' ⓘ. `InfoKey() == false` (HDMI-CEC: no TV is documented to act on DISPLAY_INFORMATION) has beam's pipe say `"info": false`, and the remotes grey their ⓘ. INFO is still sent when asked for.
   - `Idler`: a session that holds what other commands need (HDMI-CEC's adapter): beam's pipe calls `Release` once it hasn't used it for `IdleAfter`, and the session's next call takes it again.
   - `AppLabeler`, `Recaller`, `Remoter`, `Piper`, `Notifier`, `Opener`, `Typer`, `Keyboarder`, `GridTyper`, `MediaKeys`, `Screenshotter`, `Pointer`, `Events`, `YouTubeSearcher`.
 
@@ -186,6 +187,7 @@ The rest of what a test needs:
 | another environment, or something to read on stdin | `h.With("NAME=value").Beam(...)`, `h.Input("text\n").Beam(...)` |
 | text that isn't the same everywhere | `WantMatch(code, outPattern, errPattern)`; a pattern is for the whole text |
 | long output | `Golden(t, "help.txt")`, from the suite's `testdata` |
+| a second simulator in one test, at an address of its own or on a TV's own ports | skip first with `if contract.OneLoopback() { t.Skip(contract.TwoSimulators) }`: macOS has only 127.0.0.1, and the second would wait for the first's turn forever (the harness fails it at once). `BEAM_TEST_ONE_LOOPBACK=1 go test ...` checks this on Linux |
 | `beam pipe`, or a command to interrupt | `p := h.Start("pipe")`, then `p.Write`, `p.Out`, `p.Signal`, `p.CtrlC`, `p.Wait` |
 | output nobody reads, as after `\| head -1` | `h.Unread("status")`, a `Process` as `Start`'s |
 | `beam remote` | `tm := h.Terminal("remote")`, then `tm.WaitFor`, `tm.WaitRaw`, `tm.Type`, `tm.WantEnd` (the exit code, and the terminal's settings put back) |

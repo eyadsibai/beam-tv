@@ -1,7 +1,7 @@
-"""Google Cast (#16): beam's chromecast TVs, with fake tools. The commands themselves are
-beam-core's (core/internal/drivers/chromecast, contract/test_beam_chromecast.py), and so is
-casting to one (core/internal/caster, contract/test_caster.py). Nothing here talks to a real
-device."""
+"""Google Cast (#16): the bash beam wrapper for Chromecast TVs with fake tools.
+The Go driver is in core/internal/drivers/chromecast and its commands are checked in
+core/internal/contract/chromecast. Caster playback is checked in core/internal/caster
+and tests/contract/test_caster.py, with simulators."""
 
 import contextlib
 import io

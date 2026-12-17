@@ -88,7 +88,9 @@ def help_subcommands(tool, env):
     """The subcommands a tool's --help lists: `  samsungtv on | off`, `  cast play|pause|stop`,
     `  cast remove <n> | move <n> <m> | clear`, ..."""
     source = (BIN / tool).read_text(encoding="utf-8")
-    if tool == "tv-screen":  # beam-core's, which may not be built here
+    if tool == "cast":  # beam-core's, which may not be built here
+        text = (ROOT / "core" / "internal" / "caster" / "usage.txt").read_text(encoding="utf-8")
+    elif tool == "tv-screen":
         text = (ROOT / "core" / "internal" / "screen" / "help.txt").read_text()
     elif tool == "dlna":  # too
         go = (ROOT / "core" / "internal" / "dlna" / "dlna.go").read_text(encoding="utf-8")

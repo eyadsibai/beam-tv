@@ -170,6 +170,12 @@ func Listen(host string, port int) (net.Listener, error) {
 
 // Serve serves routes on l, over TLS when cert isn't nil.
 func (s *Server) Serve(l net.Listener, cert *tls.Certificate, routes Routes) {
+	s.ServeHandler(l, cert, routes)
+}
+
+// ServeHandler is Serve for a simulator that answers every path itself: one whose Python
+// server wasn't aiohttp, and said other things for what it doesn't serve.
+func (s *Server) ServeHandler(l net.Listener, cert *tls.Certificate, h http.Handler) {
 	s.mu.Lock()
 	s.listeners = append(s.listeners, l)
 	s.mu.Unlock()
@@ -181,7 +187,7 @@ func (s *Server) Serve(l net.Listener, cert *tls.Certificate, routes Routes) {
 		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if s.begin() {
 				defer s.wg.Done()
-				routes.ServeHTTP(w, r)
+				h.ServeHTTP(w, r)
 			}
 		})}
 	s.mu.Lock()

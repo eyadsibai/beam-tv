@@ -148,6 +148,19 @@ type KeyChecker interface {
 	CheckKeys(keys []Key) error
 }
 
+// Identifier is a Driver that can ask the TV at its address which TV it is: the MAC address
+// it gives, got the way its line's mac= was, so that the two compare. Beam setup tells by it
+// a TV that got another's old address from that one. "" when the TV doesn't say.
+type Identifier interface {
+	Identity(ctx context.Context) string
+}
+
+// KeyHolder is a Driver that can hold a key down until the duration elapses or
+// ctx ends, then release it on the same connection.
+type KeyHolder interface {
+	HoldKey(ctx context.Context, key Key, duration time.Duration) error
+}
+
 // Leveler is a Session whose volume is set a step at a time (an HDMI-CEC audio system):
 // it may stop short of to (a level it can't reach, or a volume that doesn't move), and
 // returns the level it got to, which beam vol N prints.
@@ -204,6 +217,13 @@ type StatusConnector interface {
 type Idler interface {
 	IdleAfter() time.Duration
 	Release()
+}
+
+// InfoKeyer is a Session that says whether its TV acts on beam's INFO key, the remotes'
+// (i). One that doesn't (HDMI-CEC: no TV is documented to act on DISPLAY_INFORMATION) has
+// beam's pipe say "info": false, and the remotes grey theirs; INFO is still sent when asked.
+type InfoKeyer interface {
+	InfoKey() bool
 }
 
 // Supporter is a Driver that works on some systems only (HDMI-CEC: Linux): Supported is nil,
@@ -289,6 +309,11 @@ type CodePairer interface {
 // given, at least one of them.
 type AppOpener interface {
 	OpenApp(ctx context.Context, words []string) error
+}
+
+// AppLaunchPreparer wakes a TV, if needed, before beam app looks up and launches an app.
+type AppLaunchPreparer interface {
+	PrepareAppLaunch(ctx context.Context, say func(string)) error
 }
 
 // AppCloser is a Driver that closes the app the user's words name, at least one of them:
@@ -382,24 +407,25 @@ type Opener interface {
 // session, as a phone's cast button does (LG: DIAL and YouTube's lounge), waking the TV
 // first when it's off. link is a YouTube link or a video's id; say hears how it's going,
 // a line at a time. It returns once the app says the video plays. Its errors are said
-// as they are. ctx isn't honoured yet (LG: the DIAL wait, the wake and the lounge
-// loop run to their own deadlines); beam leaves Ctrl-C to end the process, as lgtv did.
+// as they are. ctx stops the initial power check and wake. Once those finish, playback
+// runs to its own deadlines (LG: the DIAL launch and the lounge loop).
 type YouTubePlayer interface {
 	PlayYouTube(ctx context.Context, link string, say func(string)) error
 }
 
-// AwaitOner is a Driver that, before a session, turns on a TV that doesn't answer and
-// waits until it does (saying so with say first); nil at once for a TV that answers. Its
-// errors are said as they are; ctx's end stops the wait.
+// AwaitOner is a Driver that, before a session, turns on a TV that is off and waits for
+// it to wake (saying so with say first). Its errors are said as they are; ctx's end
+// stops the wait.
 type AwaitOner interface {
 	AwaitOn(ctx context.Context, say func(string)) error
 }
 
 // YouTubeSearcher is a Session that shows a YouTube search's results on the TV's own
 // screen (the TV's YouTube app). It returns the line to tell the user: the results are
-// on screen, or the TV didn't say. ctx's end stops its waits.
+// on screen, or the TV didn't say. A TV it finds off is woken first (LG: Quick Start+
+// standby), saying so with say. ctx's end stops its waits.
 type YouTubeSearcher interface {
-	SearchYouTube(ctx context.Context, query string) (string, error)
+	SearchYouTube(ctx context.Context, query string, say func(string)) (string, error)
 }
 
 // MediaKeys is a Session with media controls apart from its remote keys: play, pause,

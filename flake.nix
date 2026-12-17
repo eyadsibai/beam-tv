@@ -16,7 +16,7 @@
 
       # The Go core (core/): one program, beam-core, that dlna and beam run. Standard library only,
       # so there's nothing to vendor.
-      beamCore = { lib, stdenv, buildGoModule, python3, jq, dbus, ffmpeg-headless }:
+      beamCore = { lib, stdenv, buildGoModule, python3, jq, dbus, iproute2, ffmpeg-headless, openssl }:
         buildGoModule {
           pname = "beam-core";
           inherit version;
@@ -26,13 +26,14 @@
           ldflags = [ "-s" "-w" ];
           # The tests' simulated TVs (core/cmd/*-sim): built and tested, not shipped
           postInstall = ''
-            rm $out/bin/atv-sim $out/bin/lg-sim $out/bin/samsung-sim
+            rm $out/bin/atv-sim $out/bin/heos-sim $out/bin/lg-sim $out/bin/musiccast-sim $out/bin/roku-sim $out/bin/samsung-sim $out/bin/sonos-sim
           '';
           # go test compares the Python-compatible helpers with python3 itself, and runs the
           # bash beam (core/internal/contract), which needs jq; on Linux the D-Bus client's tests
           # start a session bus of their own (dbus-daemon); the caster's link rules are tried
-          # against the real ffmpeg
-          nativeCheckInputs = [ python3 jq ffmpeg-headless ] ++ lib.optionals stdenv.hostPlatform.isLinux [ dbus ];
+          # against the real ffmpeg; the Cast simulator makes a TLS key with openssl
+          # and the discovery lab (contract.Lab) makes its network with ip
+          nativeCheckInputs = [ python3 jq ffmpeg-headless openssl ] ++ lib.optionals stdenv.hostPlatform.isLinux [ dbus iproute2 ];
           # Without one of them its tests fail, rather than skip and leave the build green
           env.BEAM_CONTRACT_STRICT = "1";
           # They need a network of their own; a builder that can't give one (macOS) runs none of them
@@ -50,7 +51,8 @@
       # ffmpeg-headless: every encoder and filter cast uses (VA-API, NVENC, x264, x265,
       # subtitles) without ffplay's GUI libraries, and the build yt-dlp already pulls in.
       package = { lib, stdenvNoCC, makeWrapper, bash, python3, jq, ffmpeg-headless, yt-dlp
-                , coreutils, findutils, gnugrep, gnused, gawk, iproute2, openssl, procps, util-linux, beam-core }:
+                , coreutils, findutils, gnugrep, gnused, gawk, iproute2, openssl, procps, util-linux, beam-core
+                , go, dbus }:
         stdenvNoCC.mkDerivation {
           pname = "beam-tv";
           inherit version;
@@ -67,8 +69,8 @@
           doCheck = true;
           # The tests start HTTP servers on 127.0.0.1, which the macOS sandbox blocks otherwise
           __darwinAllowLocalNetworking = true;
-          # openssl: test_screen_setup makes the stand-in Sunshine's certificates with it;
-          # procps: test_beam_web looks for the pipes left running with pgrep
+          # openssl: the Python simulators make their certificates with it (tests/sim/simcommon.py);
+          # procps: test_emulator_script's StartTests look at the emulator's arguments with ps
           nativeCheckInputs = [ python3 jq openssl procps ];
           # On Linux the tests run in a network of their own, where no connection out is given
           # one of the ports Sunshine needs (beam screen refuses to start while one is taken):
@@ -83,6 +85,14 @@
             ${ownNetwork} python3 -B -m unittest discover -s tests
             # The same contract tests, against the Go beam-core
             BEAM_IMPL=go BEAM_CORE=${beam-core}/bin/beam-core ${ownNetwork} python3 -B -m unittest discover -s tests/contract
+            # The Go suites require a private network namespace, which they create on Linux.
+            # Keep the compiler and the Go suites' dbus-daemon and ip scoped to this command.
+            ${lib.optionalString stdenvNoCC.hostPlatform.isLinux ''
+              BEAM_CORE=${beam-core}/bin/beam-core BEAM_IMPL=go BEAM_CONTRACT_STRICT=1 BEAM_TEST_OWN_NETWORK=1 \
+                PATH="${lib.makeBinPath [ dbus iproute2 ]}:$PATH" \
+                CGO_ENABLED=0 GOCACHE="$TMPDIR/beam-go-cache" GOPROXY=off GOTOOLCHAIN=local \
+                ${go}/bin/go -C core test -count=1 -v ./internal/contract/...
+            ''}
             runHook postCheck
           '';
 

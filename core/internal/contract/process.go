@@ -30,6 +30,8 @@ type Process struct {
 	ended    chan struct{} // closed once it has, and all it wrote is in out and err
 	typed    string        // all that Write has sent
 	failed   error         // why it has no exit code, then
+	// when it started, and when it ended (once ended is closed)
+	began, endedAt time.Time
 }
 
 // Start starts beam with these arguments. Its stdin stays open: Write to it, or CloseInput.
@@ -43,6 +45,36 @@ func (h *Home) Start(args ...string) *Process {
 func (h *Home) Script(script string) *Process {
 	h.t.Helper()
 	return h.start("the script", []string{h.Path("bin/bash"), "-c", script}, files{})
+}
+
+// Program starts one of the home's programs, by its name on the PATH: tv-screen, say, or a
+// stand-in. It reads what Input says, and nothing more.
+func (h *Home) Program(name string, args ...string) *Process {
+	h.t.Helper()
+	p := h.start(strings.Join(append([]string{name}, args...), " "), append([]string{h.Path("bin", name)}, args...), files{})
+	p.Write(h.input)
+	p.CloseInput()
+	return p
+}
+
+// Run runs one of the home's programs to its end (Program).
+func (h *Home) Run(name string, args ...string) *Result {
+	h.t.Helper()
+	return h.Program(name, args...).Wait()
+}
+
+// UnreadProgram is Program, but nobody reads what it writes, to stdout or stderr: as once a
+// terminal has gone, or `| head` has its line.
+func (h *Home) UnreadProgram(name string, args ...string) *Process {
+	h.t.Helper()
+	r, w, err := os.Pipe()
+	h.must(err)
+	defer w.Close()
+	h.must(r.Close())
+	p := h.start(strings.Join(append([]string{name}, args...), " ")+", unread", append([]string{h.Path("bin", name)}, args...),
+		files{out: w, err: w})
+	p.CloseInput()
+	return p
 }
 
 // Unread is Start, but nobody reads what beam writes to stdout, as once `| head -1` has its
@@ -74,7 +106,7 @@ func (h *Home) start(what string, argv []string, on files) *Process {
 }
 
 func (h *Home) startIfSealed(what string, argv []string, on files) (*Process, error) {
-	if err := sealed(h.Dir, argv[1:], h.input, h.env); err != nil {
+	if err := sealed(h.Dir, argv[1:], h.input, h.env, nil); err != nil {
 		return nil, fmt.Errorf("%s wasn't run, as it isn't sealed: %w", what, err)
 	}
 	p := &Process{t: h.t, what: what, ended: make(chan struct{})}
@@ -108,12 +140,14 @@ func (h *Home) startIfSealed(what string, argv []string, on files) (*Process, er
 	if err := p.cmd.Start(); err != nil {
 		return nil, err
 	}
+	p.began = time.Now()
 	run.watchdog.started(p.cmd.Process.Pid)
 	go func() {
 		if err := p.cmd.Wait(); errors.Is(err, exec.ErrWaitDelay) {
 			p.failed = errors.New("it ended, and left something running that holds its output")
 		}
 		run.watchdog.stopped(p.cmd.Process.Pid)
+		p.endedAt = time.Now()
 		close(p.ended)
 	}()
 	return p, nil
@@ -131,7 +165,7 @@ func (p *Process) Write(text string) {
 func (p *Process) mayRead(text string) {
 	p.t.Helper()
 	p.typed += text
-	if err := safeStdin(p.typed); err != nil {
+	if err := ordinary.safeStdin(p.typed); err != nil {
 		p.t.Fatalf("%s wasn't sent %q: %v", p.what, text, err)
 	}
 }
@@ -162,6 +196,15 @@ func (p *Process) CtrlC() {
 	}
 }
 
+// SignalGroup sends a signal to its process group: all it has started, as a terminal that
+// closes does (SIGHUP), or `kill -- -<pid>`.
+func (p *Process) SignalGroup(s syscall.Signal) {
+	p.t.Helper()
+	if err := p.signalGroup(s); err != nil {
+		p.t.Fatalf("%s: %v to its group: %v", p.what, s, err)
+	}
+}
+
 func (p *Process) signalGroup(s syscall.Signal) error {
 	if p.hasEnded() { // its number may be another's by now
 		return os.ErrProcessDone
@@ -171,6 +214,14 @@ func (p *Process) signalGroup(s syscall.Signal) error {
 
 // Ended is whether it has ended by now.
 func (p *Process) Ended() bool { return p.hasEnded() }
+
+// Lasted is how long it ran, from its start to its end; 0 while it runs.
+func (p *Process) Lasted() time.Duration {
+	if !p.hasEnded() {
+		return 0
+	}
+	return p.endedAt.Sub(p.began)
+}
 
 func (p *Process) hasEnded() bool {
 	select {

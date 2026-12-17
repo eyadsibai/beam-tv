@@ -46,11 +46,13 @@ func TestMain(m *testing.M) {
 			os.Exit(0)
 		}
 		if os.Getenv("CASTER_TEST_CAST") == "elsewhere" { // one that serves a TV, at a socket this test's clients don't know of (client_test.go)
-			if _, err := net.Listen("tcp", ":"+os.Getenv("DLNA_PORT")); err != nil {
+			l, err := net.Listen("tcp4", net.JoinHostPort("127.0.0.1", os.Getenv("DLNA_PORT")))
+			if err != nil {
 				os.Exit(3)
 			}
 			fmt.Print("x")
 			time.Sleep(time.Minute)
+			l.Close()
 			os.Exit(0)
 		}
 		if ms, _ := strconv.Atoi(os.Getenv("CASTER_TEST_LATE")); ms > 0 && len(os.Args) > 1 && os.Args[1] == "daemon" {
