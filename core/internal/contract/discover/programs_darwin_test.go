@@ -6,3 +6,4 @@ func neighbour([]string) int { return 1 }
 func stopped([]string) int   { return 1 }
 func ask([]string) int       { return 1 }
 func alone([]string) int     { return 1 }
+func claims([]string) int    { return 1 }

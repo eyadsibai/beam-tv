@@ -225,6 +225,20 @@ func TestNetwork_AnotherProgramTakesTheCastingPortMeanwhile(t *testing.T) {
 	}
 }
 
+// A search takes the casting port in two steps: it binds it, then lets others share it (claim,
+// in shared/discover). Another program that comes between the two, as it may on a busy
+// computer, waits until it can share the port (#436). claims takes it as a search does, with
+// a long moment between the steps.
+func TestNetwork_AnotherProgramComesBeforeTheSearchSharesThePort(t *testing.T) {
+	h := newHome(t, goDoes)
+	h.Install("neighbour")
+	h.Install("claims")
+	r := h.lab.Run(h.Home, nil, "neighbour", "after", "[8765]", "1", h.Path("bin/claims"))
+	if r.Code != 0 || r.Out != "{\"found\":[[]],\"sent\":{\"8765\":[]}}\n" {
+		t.Errorf("the neighbour: exit %d, %q, %q", r.Code, r.Out, r.Err)
+	}
+}
+
 func TestNetwork_BesideAMediaServerAndABrowser(t *testing.T) {
 	h := newHome(t, goDoes)
 	own := map[string]bool{} // this computer's addresses

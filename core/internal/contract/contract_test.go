@@ -36,7 +36,7 @@ func TestMain(m *testing.M) {
 	}
 	Main(m, Programs{"killed-run": killedRun, "which-network": whichNetwork,
 		"stand-in": func([]string) int { fmt.Println("the stand-in"); return 0 }, "greeter": greeter, "leaves-one": leavesOne, "stray": stray,
-		"sunshine-ports": holdsTheRange})
+		"sunshine-ports": holdsTheRange, "says-why-late": saysWhyLate})
 }
 
 // leavesOne is a lab's device that starts a program in a session of its own, which keeps its
@@ -84,6 +84,15 @@ func holdsTheRange([]string) int {
 	}
 	fmt.Printf("%d connections held; screen's check: %q\n", len(held), screen.SunshineUnit{}.Busy(context.Background(), 47989))
 	return 0
+}
+
+// saysWhyLate is a lab's device that fails as a program can: its stdout ends first, and why it
+// ended comes on stderr a moment after.
+func saysWhyLate([]string) int {
+	os.Stdout.Close()
+	time.Sleep(200 * time.Millisecond)
+	fmt.Fprintln(os.Stderr, "the reason it ended")
+	return 1
 }
 
 // greeter is a lab's device: it says hello on each connection to the address it's given, once
@@ -758,6 +767,54 @@ func TestTerminal_LeftInAnotherState(t *testing.T) {
 			tm.WaitFor("ready")
 			tm.Wait()
 			if said := failures(t, h, func(n *Home) { tm.t = n.t; tm.WantEnd(4) }); (said == "") != c.ok {
+				t.Errorf("WantEnd said %q", said)
+			}
+		})
+	}
+}
+
+// A file made in a home has the mode it was made with, whatever the umask: under 077 a key a
+// test makes readable by its group must be, for doctor to find it. (Not in parallel: the umask
+// is the process's.)
+func TestHome_FileHasItsMode(t *testing.T) {
+	old := syscall.Umask(0o077)
+	defer syscall.Umask(old)
+	h := New(t)
+	for i, mode := range []os.FileMode{0o640, 0o604, 0o755, 0o600} {
+		name := fmt.Sprintf("file%d", i)
+		h.File(name, "x", mode)
+		st, err := os.Stat(h.Path(name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if st.Mode().Perm() != mode {
+			t.Errorf("made %v, it's %v", mode, st.Mode().Perm())
+		}
+	}
+}
+
+// A script's terminal is its session's, and on macOS the session's leader going takes it
+// away (inappropriate ioctl for device): whether the script left it as it found it is the
+// leader's to say, before it goes. Its side is closed here once the script has ended, as macOS
+// leaves it.
+func TestTerminal_AScriptLeftItInAnotherState(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		script string
+		ok     bool
+	}{"put back": {`s=$("$HOME/install/stty" -g); "$HOME/install/stty" raw -echo; printf ready; "$HOME/install/stty" "$s"; exit 4`, true},
+		"left raw": {`"$HOME/install/stty" raw -echo; printf ready; exit 4`, false}} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h := New(t)
+			stty, err := exec.LookPath("stty")
+			Need(t, err == nil, "needs stty")
+			h.must(os.Symlink(stty, h.Path("install/stty")))
+			tm := h.ScriptInTerminal(c.script)
+			tm.WaitFor("ready")
+			tm.End()
+			tm.tty.Close() // gone, as on macOS
+			if said := failures(t, h, func(n *Home) { tm.t = n.t; tm.WantEnd(0) }); (said == "") != c.ok {
 				t.Errorf("WantEnd said %q", said)
 			}
 		})

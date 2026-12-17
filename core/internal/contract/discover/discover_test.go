@@ -35,7 +35,7 @@ import (
 )
 
 func TestMain(m *testing.M) {
-	contract.Main(m, contract.Programs{"neighbour": neighbour, "stopped": stopped, "ask": ask, "alone": alone})
+	contract.Main(m, contract.Programs{"neighbour": neighbour, "stopped": stopped, "ask": ask, "alone": alone, "claims": claims})
 }
 
 const (
