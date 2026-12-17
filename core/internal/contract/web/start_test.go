@@ -223,9 +223,13 @@ func TestHowItEnds(t *testing.T) {
 func TestItsEnvIsWholeWhileOtherRunsWriteIt(t *testing.T) {
 	w := newRemote(t)
 	w.standIn()
+	// Each writer writes once, then waits until the reader has seen the file before writing the
+	// rest: the reader sees it at least twice, the writers' end coming after its first look
 	var writers []*contract.Process
 	for range 4 {
-		p := w.Script("for i in $(seq 1 30); do beam status --json >/dev/null || exit; done")
+		p := w.Script(`beam status --json >/dev/null || exit
+while [ ! -e "$HOME/seen" ]; do sleep 0.01; done
+for i in $(seq 2 30); do beam status --json >/dev/null || exit; done`)
 		p.CloseInput()
 		writers = append(writers, p)
 	}
@@ -240,6 +244,10 @@ func TestItsEnvIsWholeWhileOtherRunsWriteIt(t *testing.T) {
 			t.Fatal("a reader saw a partial environment")
 		}
 		count++
+		if count == 1 {
+			w.File("seen", "", 0o600)
+			return false
+		}
 		return !slices.ContainsFunc(writers, func(p *contract.Process) bool { return !p.Ended() })
 	})
 	if count < 2 {
