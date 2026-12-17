@@ -405,7 +405,10 @@ func TestDoctor_RecentLogErrors(t *testing.T) {
 	old := now.Add(-25 * time.Hour).Format("2006-01-02T15:04:05.000+0000")
 	h.File("state/beam/beam.log.1", old+" cast ERROR [1] long ago\n"+stamp+" cast ERROR [1] rotated out\n", 0o600)
 	h.File("state/beam/beam.log", stamp+" cast INFO [2] playing\n"+stamp+" cast ERROR [2] crashed: no such thing\n"+stamp+" cast ERROR [2] trace: line 3 in f\n", 0o600)
-	rows := doctorGroup(readDoctorReport(t, h.Home), "log")
+	// Beam stamps its log in local time, and doctor's cutoff is local: the stamps here are UTC,
+	// so doctor is too, whatever the computer's zone (one behind UTC took the old one as recent)
+	utc := h.With("TZ=UTC")
+	rows := doctorGroup(readDoctorReport(t, utc), "log")
 	clock := "error at " + now.Format("15:04:05")
 	want := []doctor.Check{
 		{Group: "log", Title: "log", Status: doctor.OK, Detail: h.Path("state/beam/beam.log") + "  (beam logs; beam logs --bundle for a bug report)"},
@@ -422,7 +425,7 @@ func TestDoctor_RecentLogErrors(t *testing.T) {
 	must(t, os.Remove(h.Path("state/beam/beam.log.1")))
 	h.File("state/beam/beam.log", log.String(), 0o600)
 	var details []string
-	for _, c := range doctorGroup(readDoctorReport(t, h.Home), "log") {
+	for _, c := range doctorGroup(readDoctorReport(t, utc), "log") {
 		if c.Status == doctor.Warn {
 			details = append(details, c.Detail)
 		}
