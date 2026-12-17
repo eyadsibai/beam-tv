@@ -267,6 +267,9 @@ func TestLGDIAL_ReattachesToYouTubeWithoutAScreenID(t *testing.T) {
 	if strings.Contains(r.Err, "screen id") || strings.Contains(r.Out, "turning it on") {
 		t.Errorf("unexpected stdout %q or stderr %q", r.Out, r.Err)
 	}
+	h.Beam("tv", "close", "youtube").Want(0, "closed YouTube\nback to Netflix\n", "")
+	h.baseWantApp("netflix")
+	h.baseWantDIALLog("POST", "DELETE")
 }
 
 func TestLGDIAL_StopsAndStartsAppThatWillNotReattach(t *testing.T) {

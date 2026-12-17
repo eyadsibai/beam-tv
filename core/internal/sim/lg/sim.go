@@ -243,11 +243,12 @@ type Sim struct {
 	// though in its place, and changes nothing (timers due close together fire in any order)
 	muteDue time.Time
 	// muteLanded, for tests, hears each delayed setMute land (or be dropped), after it has
-	muteLanded func()
-	captures   []capture
-	actions    []string // the SOAP actions of both DLNA services
-	sockets    map[*simkit.WS]bool
-	subs       []subscription
+	muteLanded     func()
+	captures       []capture
+	actions        []string // the SOAP actions of both DLNA services
+	sockets        map[*simkit.WS]bool
+	subs           []subscription
+	lastUnanswered string // the last SSAP request it intentionally left without an answer
 }
 
 // settings are what only /_sim/set sees.
@@ -439,6 +440,14 @@ func (s *Sim) State() State {
 	return s.state()
 }
 
+// LastUnansweredRequest is the URI of the last deliberately unanswered SSAP request
+// since clearing the simulator's observations. It's for in-process test synchronization.
+func (s *Sim) LastUnansweredRequest() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.lastUnanswered
+}
+
 // state is State, with s.mu held.
 func (s *Sim) state() State {
 	st := s.st
@@ -485,6 +494,7 @@ func (s *Sim) stateJSON() any {
 func (s *Sim) clear() {
 	s.st.Keys, s.st.Pointer, s.st.Toasts = []string{}, []Pointer{}, []string{}
 	s.st.Launches, s.st.Media = []Launch{}, []string{}
+	s.lastUnanswered = ""
 	s.st.Shots, s.st.Fetches, s.st.Stalled = 0, 0, 0
 	clear(s.running)
 	s.running[s.st.App] = true

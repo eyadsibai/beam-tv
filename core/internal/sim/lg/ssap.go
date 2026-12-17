@@ -317,6 +317,7 @@ func (s *Sim) request(ws *simkit.WS, id any, uri string, p *py.Object, isObject 
 		return true
 	}
 	if slices.Contains(s.st.Unanswered, uri) {
+		s.lastUnanswered = uri
 		return true
 	}
 	if s.more.errors.Has(uri) {

@@ -219,7 +219,10 @@ func TestScreenPipeInterrupt(t *testing.T) {
 		h := newTV(t)
 		h.sim.Set(to{"unanswered": []string{screenPointerURL}})
 		p := h.pipe()
-		time.Sleep(2 * time.Second) // the connected TV has had time to leave the request unanswered
+		sim := h.sim.Simulator.(*lg.Sim)
+		h.Until("the unanswered pointer request", func() bool {
+			return sim.LastUnansweredRequest() == screenPointerURL
+		})
 		start := time.Now()
 		p.CtrlC()
 		p.want(-int(syscall.SIGINT), "")
