@@ -3,12 +3,15 @@
 package castlauncher
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/contract"
 )
@@ -22,6 +25,8 @@ const (
 	launcherTools = "bin/launcher-tools"
 	oldCore       = "cast: it's in beam-core, and this one is too old for it; rebuild beam-core: " +
 		"./install.sh in the checkout (it needs Go), or update Beam's package\n"
+	probeTimeout = "cast: beam-core didn't answer --api within 30 seconds; rebuild beam-core: " +
+		"./install.sh in the checkout (it needs Go), or update Beam's package\n"
 )
 
 func TestCastLauncher(t *testing.T) {
@@ -32,7 +37,7 @@ func TestCastLauncher(t *testing.T) {
 			t.Errorf("cast starts with %q, want an absolute sh shebang", line)
 		}
 	})
-	t.Run("DelegatesToSibling", func(t *testing.T) {
+	t.Run("CurrentCoreDelegatesToSibling", func(t *testing.T) {
 		h := newLauncherHome(t)
 		h.core(strconv.Itoa(castAPI))
 		h.cast("play", "a film.mkv").Want(3, "", "")
@@ -42,6 +47,23 @@ func TestCastLauncher(t *testing.T) {
 		h := newLauncherHome(t)
 		h.core(strconv.Itoa(castAPI))
 		h.Run("cast", "status").Want(3, "", "")
+		h.wantRun(t, "status")
+	})
+	t.Run("SlashlessRelativeLink", func(t *testing.T) {
+		h := newLauncherHome(t)
+		h.core(strconv.Itoa(castAPI))
+		p := h.Script(`cd "$HOME/bin" && exec "$HOME/bin/launcher-tools/sh" cast status`)
+		p.CloseInput()
+		p.Wait().Want(3, "", "")
+		h.wantRun(t, "status")
+	})
+	t.Run("IgnoresCDPATH", func(t *testing.T) {
+		h := newLauncherHome(t)
+		h.core(strconv.Itoa(castAPI))
+		must(t, os.MkdirAll(h.Path("elsewhere/linked/install/bin"), 0o700))
+		p := h.With("CDPATH=" + h.Path("elsewhere")).Script(`exec "$HOME/bin/bash" linked/install/bin/cast status`)
+		p.CloseInput()
+		p.Wait().Want(3, "", "")
 		h.wantRun(t, "status")
 	})
 	t.Run("FromItsOwnFolder", func(t *testing.T) {
@@ -92,12 +114,65 @@ func TestCastLauncher(t *testing.T) {
 		h.core(strconv.Itoa(castAPI + 1))
 		h.cast("status").Want(3, "", "")
 	})
-	t.Run("BashBeamAPI", func(t *testing.T) {
-		line := "\nBEAM_CORE_API=" + strconv.Itoa(castAPI) + "\n"
-		if !strings.Contains(read(t, contract.Repo(".local/bin/beam")), line) {
-			t.Errorf("the bash beam is missing %q", strings.TrimSpace(line))
-		}
-	})
+}
+
+func TestCastAPIProbe(t *testing.T) {
+	for _, tc := range []struct {
+		name, release string
+		signal        syscall.Signal
+		code          int
+		wantErr       string
+	}{
+		{name: "deadline", release: "timer-gate", code: 1, wantErr: probeTimeout},
+		{name: "fast reply", release: "probe-gate", code: 3},
+		{name: "hangup", signal: syscall.SIGHUP, code: 129},
+		{name: "interrupt", signal: syscall.SIGINT, code: 130},
+		{name: "terminated", signal: syscall.SIGTERM, code: 143},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newLauncherHome(t)
+			for _, gate := range []string{"probe-gate", "timer-gate"} {
+				must(t, syscall.Mkfifo(h.Path(gate), 0o600))
+			}
+			h.File(installedCore, "#!"+h.sh+"\n"+`if [ "$*" = --api ]; then
+  printf '%s\n' "$$" > "$HOME/probe-pid"
+  IFS= read -r released < "$HOME/probe-gate"
+  printf '%s\n' 15
+  exit
+fi
+printf '%s\n' "$0" "$@" > "$HOME/ran"
+exit 3
+`, 0o755)
+			h.File(launcherTools+"/sleep", "#!"+h.sh+"\n"+`[ "$*" = 30 ] || exit 2
+printf '%s\n' "$$" > "$HOME/timer-pid"
+IFS= read -r released < "$HOME/timer-gate"
+`, 0o755)
+
+			p := h.Program("../"+installedCast, "status")
+			probePID := h.childPID("probe-pid")
+			timerPID := h.childPID("timer-pid")
+			if tc.signal != 0 {
+				p.Signal(tc.signal)
+			} else {
+				h.openGate(t, tc.release)
+			}
+			h.Within(5*time.Second, "the launcher to exit after the API check", p.Ended)
+			p.Wait().Want(tc.code, "", tc.wantErr)
+			for _, pid := range []int{probePID, timerPID} {
+				if err := syscall.Kill(pid, 0); !errors.Is(err, syscall.ESRCH) {
+					t.Errorf("API check left child %d: %v", pid, err)
+				}
+			}
+			if files, err := filepath.Glob(h.Path("tmp", "beam-cast-api.*")); err != nil || len(files) > 0 {
+				t.Errorf("API check left temporary files: %v (%v)", files, err)
+			}
+			if tc.code == 3 {
+				h.wantRun(t, "status")
+			} else if _, err := os.Stat(h.Path("ran")); !os.IsNotExist(err) {
+				t.Errorf("cast dispatched after an interrupted or timed-out check: stat ran returned %v", err)
+			}
+		})
+	}
 }
 
 type launcherHome struct {
@@ -113,12 +188,15 @@ func newLauncherHome(t *testing.T) *launcherHome {
 	must(t, os.Symlink("../"+installedCast, h.Path("bin/cast")))
 	must(t, os.Mkdir(h.Path(launcherTools), 0o700))
 
-	sh, err := exec.LookPath("sh")
-	contract.Need(t, err == nil, "cast launcher needs sh")
-	readlink, err := exec.LookPath("readlink")
-	contract.Need(t, err == nil, "cast launcher needs readlink")
-	must(t, os.Symlink(sh, h.Path(launcherTools, "sh")))
-	must(t, os.Symlink(readlink, h.Path(launcherTools, "readlink")))
+	sh := ""
+	for _, tool := range []string{"sh", "readlink", "mktemp", "cat", "rm", "sleep"} {
+		path, err := exec.LookPath(tool)
+		contract.Need(t, err == nil, "cast launcher needs "+tool)
+		if tool == "sh" {
+			sh = path
+		}
+		must(t, os.Symlink(path, h.Path(launcherTools, tool)))
+	}
 
 	shim := read(t, contract.Repo(".local/bin/cast"))
 	// The Go derivation can use the unpatched checkout and have no /bin/sh.
@@ -142,6 +220,36 @@ exit 3
 
 func (h *launcherHome) cast(args ...string) *contract.Result {
 	return h.Run("../"+installedCast, args...)
+}
+
+func (h *launcherHome) childPID(file string) int {
+	var pid int
+	h.Within(5*time.Second, file, func() bool {
+		data, err := os.ReadFile(h.Path(file))
+		if err != nil || !strings.HasSuffix(string(data), "\n") {
+			return false
+		}
+		pid, err = strconv.Atoi(strings.TrimSpace(string(data)))
+		return err == nil && pid > 0
+	})
+	return pid
+}
+
+func (h *launcherHome) openGate(t *testing.T, gate string) {
+	t.Helper()
+	var file *os.File
+	h.Within(5*time.Second, gate+" to have a reader", func() bool {
+		fd, err := syscall.Open(h.Path(gate), syscall.O_WRONLY|syscall.O_NONBLOCK, 0)
+		if errors.Is(err, syscall.ENXIO) {
+			return false
+		}
+		must(t, err)
+		file = os.NewFile(uintptr(fd), gate)
+		return true
+	})
+	defer file.Close()
+	_, err := file.WriteString("release\n")
+	must(t, err)
 }
 
 func (h *launcherHome) wantRun(t *testing.T, args ...string) {
