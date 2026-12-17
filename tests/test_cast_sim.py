@@ -2,7 +2,7 @@
 pychromecast's own protobuf encoder made (tests/sim/cast_frames.json, by
 tests/sim/make_cast_frames.py): two independent encoders must agree byte for byte. Beam's Go
 castv2 client is held to the same frames. The simulator itself is exercised by the Cast
-contract tests (tests/contract/test_beam_chromecast.py, test_cast_pipe.py)."""
+contract tests (core/internal/contract/chromecast, tests/contract/test_cast_pipe.py)."""
 import json
 import os
 import pathlib

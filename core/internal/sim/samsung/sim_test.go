@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net"
 	"net/http"
 	"reflect"
@@ -95,6 +96,34 @@ func TestFromGo(t *testing.T) {
 	want.Launches[0].said = nil
 	if !reflect.DeepEqual(over, want) {
 		t.Errorf("over HTTP %+v\nfrom Go    %+v", over, want)
+	}
+}
+
+func TestASecondRemoteConnectionDismissesThePairingPrompt(t *testing.T) {
+	simtest.Turn(t)
+	s := tvOn(t)
+	if err := s.Set(map[string]any{"single_pairing_prompt": true, "pairing_delay_ms": 5000, "close_after_pair": true}); err != nil {
+		t.Fatal(err)
+	}
+	first := dial(t, s, "")
+	for end := time.Now().Add(2 * time.Second); s.State().Prompts == 0; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("the first pairing prompt did not appear")
+		}
+	}
+	if err := s.Set(map[string]any{"pairing_delay_ms": 1, "next_token": "16873942"}); err != nil {
+		t.Fatal(err)
+	}
+	second := dial(t, s, "")
+	if msg, err := first.Recv(); err == nil {
+		t.Fatalf("the dismissed prompt got a reply: %q", msg)
+	}
+	hear(t, second, `"token": "16873942"`)
+	if msg, err := second.Recv(); !errors.Is(err, ws.ErrNormalClose) {
+		t.Fatalf("after pairing: %q, %v; want a normal close", msg, err)
+	}
+	if st := s.State(); st.Prompts != 2 || st.Paired != 1 || len(st.Clients) != 1 {
+		t.Errorf("the second prompt should be the only one accepted, got %+v", st)
 	}
 }
 
@@ -414,5 +443,25 @@ func TestNoToken(t *testing.T) {
 		if !strings.Contains(string(b), want) {
 			t.Errorf("no %s in %s", want, b)
 		}
+	}
+}
+
+// Set refuses what has no JSON form, or more nesting than /_sim/set takes, rather than panic;
+// and changes nothing.
+func TestSet_NoJSONForm(t *testing.T) {
+	simtest.Turn(t)
+	s := tvOn(t)
+	before := s.State()
+	deep := any("x")
+	for range 100_000 {
+		deep = []any{deep}
+	}
+	for _, v := range []any{math.NaN(), math.Inf(-1), make(chan int), func() {}, deep} {
+		if err := s.Set(map[string]any{"volume": 7, "x": v}); err == nil {
+			t.Errorf("%T was taken", v)
+		}
+	}
+	if after := s.State(); !reflect.DeepEqual(before, after) {
+		t.Errorf("it changed:\n%+v\n%+v", before, after)
 	}
 }

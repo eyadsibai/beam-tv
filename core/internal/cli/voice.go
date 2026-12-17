@@ -51,6 +51,23 @@ type voice struct {
 	// noAppList is a kind the bash beam's apps --all knew can't list its apps: it said so
 	// without connecting.
 	noAppList bool
+	// noHost is what the wrapper's "set BEAM_TV_HOST=<...>" names, for a TV with no address:
+	// "" is "ip".
+	noHost string
+
+	// The rest is for a kind whose function ran the dlna tool (dlna_tv), which said nothing
+	// of its own but what the tool said.
+
+	// quietStatus: beam status and beam tv status say nothing on stderr when the TV doesn't
+	// answer (dlna_tv sent the tool's words to /dev/null).
+	quietStatus bool
+	// volumeAlways: a TV that answered has its volume line in status even when it didn't say
+	// its volume, with nothing after "volume:  " (many TVs say it only while playing).
+	volumeAlways bool
+	// toolVol: beam vol is the dlna tool's volume command: nothing, or N alone (any digits,
+	// held to 0-100); anything else is the tool's help on stdout, exit 2, once its port
+	// setting is checked (dlna.CheckPort), as the tool checked it first.
+	toolVol bool
 	// plainVolume says the volume reads as the dlna tool printed it: "N" from vol,
 	// "volume: N" in status, with no mute mark (samsungtv). Otherwise it's lgtv's
 	// "volume:  N (muted)" in both.
@@ -81,16 +98,17 @@ type voice struct {
 
 // usages are what each command takes, as its usage line says after "usage: <tool> ".
 var usages = map[string]string{
-	"vol":      "vol [N|up|down]",
-	"app":      "app <name|id> [--params JSON]",
-	"close":    "close [--home] <name|id>",
-	"key":      "key UP|DOWN|LEFT|RIGHT|ENTER|BACK|HOME|EXIT|MENU|INFO|VOLUMEUP|... (several allowed)",
-	"notify":   "notify <message>",
-	"open":     "open <url> | --stdin",
-	"type":     "type [--enter] <text> | --stdin   (with the TV's keyboard open)",
-	"gridtype": "gridtype [--replace] <text>   (Plex, Prime Video or Shahid, search open)",
-	"peek":     "peek [seconds between frames]",
-	"youtube":  "youtube <url|id> | --stdin",
+	"vol":        "vol [N|up|down]",
+	"app":        "app <name|id> [--params JSON]",
+	"close":      "close [--home] <name|id>",
+	"key":        "key UP|DOWN|LEFT|RIGHT|ENTER|BACK|HOME|EXIT|MENU|INFO|VOLUMEUP|... (several allowed)",
+	"key --hold": "key --hold <duration> <key> (for example: --hold 1s RIGHT; up to 30s)",
+	"notify":     "notify <message>",
+	"open":       "open <url> | --stdin",
+	"type":       "type [--enter] <text> | --stdin   (with the TV's keyboard open)",
+	"gridtype":   "gridtype [--replace] <text>   (Plex, Prime Video or Shahid, search open)",
+	"peek":       "peek [seconds between frames]",
+	"youtube":    "youtube <url|id> | --stdin",
 }
 
 // voices are the voices by kind. A kind with none (one whose driver isn't ported from a
@@ -111,6 +129,18 @@ var voices = map[string]voice{
 		joinedVolume: true,
 		badVolume:    "the volume is a number from 0 to 100, up or down",
 		noAppList:    true,
+	},
+	"dlna": {tool: "dlna",
+		wrapper: "%[1]s is set up for casting only (kind dlna): beam cast, vol, mute work; '%[2]s' doesn't",
+		wraps: map[string]bool{"status": true, "host": true, "vol": true, "volume": true, "mute": true, "unmute": true,
+			"cast": true},
+		noHost:       "tv ip",
+		noAppList:    true,
+		levelOnly:    true,
+		joinedVolume: true,
+		quietStatus:  true,
+		volumeAlways: true,
+		toolVol:      true,
 	},
 	"cec": {tool: "cectv", command: "beam tv", argsFirst: true, levelOnly: true, joinedVolume: true,
 		usages: map[string]string{"key": "key UP|DOWN|LEFT|RIGHT|ENTER|BACK|HOME|... (several allowed)"},

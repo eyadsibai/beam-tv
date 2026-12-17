@@ -25,7 +25,7 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 )
 
-// What the server does for a phone is in tests/contract/test_beam_web.py. Here is what takes a
+// What the server does for a phone is in core/internal/contract/web. Here is what takes a
 // minute, or a moment that's hard to hit.
 
 // fake answers for beam and cast, and has the clock.
@@ -450,6 +450,49 @@ func TestARequestReadsTheKeyOnce(t *testing.T) {
 		if c.check != nil {
 			if why := c.check(w, sent); why != "" {
 				t.Errorf("%s %s: %s", c.method, c.target, why)
+			}
+		}
+	}
+}
+
+// /cast and /tvs take the link in the JSON body: one in the query string would end up in logs and
+// the history, so a request with any query is refused, and runs nothing (#408).
+func TestAQueryOnCastAndTVsIsRefused(t *testing.T) {
+	_, b := newFake(t)
+	var ran [][]string
+	run := b.run1
+	b.run1 = func(argv []string, d time.Duration, in string) (bool, string) {
+		ran = append(ran, argv)
+		return run(argv, d, in)
+	}
+	const key = "a-key-of-more-than-20-characters"
+	s := &Server{Beam: b, keyNow: func() string { return key }}
+	for _, c := range []struct{ method, path, from, query string }{
+		{"GET", "/tvs", "extension", "?url=https%3A%2F%2Fexample.com%2Fv"},
+		{"GET", "/tvs", "outside a browser", "?x"},
+		{"POST", "/cast", "extension", "?url=https%3A%2F%2Fexample.com%2Fv"},
+		{"POST", "/cast", "outside a browser", "?a=b"},
+	} {
+		for _, query := range []string{c.query, ""} {
+			var body io.Reader
+			if c.method == "POST" {
+				body = strings.NewReader(`{"url": "https://example.com/v"}`)
+			}
+			r := httptest.NewRequest(c.method, c.path+query, body)
+			r.Header.Set("X-Beam-Token", key)
+			r.Header.Set("Content-Type", "application/json")
+			if c.from == "extension" {
+				r.Header.Set("Origin", "chrome-extension://abcdefghijklmnop")
+			}
+			ran = nil
+			w := httptest.NewRecorder()
+			s.handle(w, r)
+			refused := w.Code == 400 && strings.Contains(w.Body.String(), "send the link in the JSON body, not in the address")
+			if query != "" && (!refused || len(ran) > 0) {
+				t.Errorf("%s %s%s from %s: %d %s, ran %q", c.method, c.path, query, c.from, w.Code, w.Body, ran)
+			}
+			if query == "" && (w.Code != 200 || len(ran) == 0) { // the same without one is let through
+				t.Errorf("%s %s from %s: %d %s, ran %q", c.method, c.path, c.from, w.Code, w.Body, ran)
 			}
 		}
 	}

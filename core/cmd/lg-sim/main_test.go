@@ -51,6 +51,7 @@ func TestAsThePythonOne(t *testing.T) {
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(simtest.StopIfRunning(cmd))
 	line, _ := bufio.NewReader(out).ReadString('\n')
 	if want := fmt.Sprintf("LG webOS simulator on %s: SSAP 3000/3001, pointer socket, DIAL 36866, SSDP; state on :1817/_sim/state\n", host); line != want {
 		t.Errorf("first line %q, want %q", line, want)

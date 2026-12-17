@@ -5,6 +5,7 @@ package contract
 import (
 	"cmp"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"net/netip"
@@ -47,7 +48,7 @@ var folders = []string{"HOME", "PATH", "TMPDIR", "XDG_CONFIG_HOME", "XDG_STATE_H
 	"XDG_RUNTIME_DIR"}
 
 // leadsOut are variables that lead to a desktop session, or have a program run code of its own.
-var leadsOut = []string{"DISPLAY", "WAYLAND_DISPLAY", "WAYLAND_SOCKET", "HYPRLAND_INSTANCE_SIGNATURE", "SWAYSOCK",
+var leadsOut = []string{"DISPLAY", "WAYLAND_DISPLAY", "WAYLAND_SOCKET", "SWAYSOCK",
 	"PULSE_SERVER", "PIPEWIRE_REMOTE", "PIPEWIRE_RUNTIME_DIR", "PULSE_RUNTIME_PATH", "SSH_AUTH_SOCK", "BASH_ENV", "ENV",
 	"LD_PRELOAD", "DYLD_INSERT_LIBRARIES", "PYTHONPATH", "PYTHONSTARTUP"}
 
@@ -57,10 +58,35 @@ var buses = []string{"DBUS_SESSION_BUS_ADDRESS", "DBUS_SYSTEM_BUS_ADDRESS"}
 // unseals is a script that changes what is checked here, for what it runs.
 var unseals = regexp.MustCompile(`\b(?:` + sealedNames + `)\+?=`)
 
-var sealedNames = strings.Join(slices.Concat(folders, buses, leadsOut, []string{"BEAM_NO_DISCOVERY"}), "|")
+var sealedNames = strings.Join(slices.Concat(folders, buses, leadsOut, []string{"BEAM_NO_DISCOVERY", hyprland, pretendDesktop}), "|")
+
+// The wireless screen's tests run on a pretend desktop (contract/desktop): a Hyprland whose
+// instance is named sim-<n>, and the folder its state is in, which is the home's.
+const (
+	hyprland       = "HYPRLAND_INSTANCE_SIGNATURE"
+	pretendDesktop = "SCREEN_DESKTOP"
+)
 
 // changes is a line of settings that sets, unsets or exports one of those.
 var changes = regexp.MustCompile(unseals.String() + `|\b(?:unset|export|declare|typeset|readonly)\b[^\n;]*\b(?:` + sealedNames + `)\b`)
+
+// rules are what a run may reach. The zero value, ordinary, is the seal's own: loopback alone,
+// with Beam's searches of the network off. A run in a lab whose check passed (lab_linux.go)
+// may search, and may be given TEST-NET-1's addresses (192.0.2.0/24) and IPv6 link-local
+// ones, which are all the lab's network has. Nothing else changes for it. Only sealed makes
+// rules for a lab, and only from the *Network that Lab(t) gives the test that asked for it:
+// no variable, file or argument can.
+type rules struct{ lab bool }
+
+var ordinary rules
+
+var testNet = netip.MustParsePrefix("192.0.2.0/24")
+
+// mayHave is whether a run may be given this address.
+func (r rules) mayHave(ip netip.Addr) bool {
+	ip = ip.Unmap()
+	return ip.IsLoopback() || r.lab && (testNet.Contains(ip) || ip.Is6() && ip.IsLinkLocalUnicast())
+}
 
 // realTools is where each of the plain tools really is.
 var realTools = sync.OnceValue(func() map[string]string {
@@ -75,7 +101,8 @@ var realTools = sync.OnceValue(func() map[string]string {
 
 // sealed is nil when a run in this home with these arguments, this on stdin and this
 // environment can reach only the home and loopback.
-func sealed(home string, args []string, input string, env map[string]string) error {
+func sealed(home string, args []string, input string, env map[string]string, lab *Network) error {
+	r := rules{lab: lab != nil && lab.checked}
 	for _, name := range folders {
 		if !inside(home, env[name]) || strings.Contains(env[name], ":") {
 			return fmt.Errorf("%s is %q, outside the scratch home", name, env[name])
@@ -92,7 +119,13 @@ func sealed(home string, args []string, input string, env map[string]string) err
 			return fmt.Errorf("%s is set: it leads out of the scratch home", name)
 		}
 	}
-	if env["BEAM_NO_DISCOVERY"] != "1" {
+	if sig, ok := env[hyprland]; ok && !strings.HasPrefix(sig, "sim-") {
+		return fmt.Errorf("%s is %q, not a stand-in's: it may lead to the real one", hyprland, sig)
+	}
+	if dir, ok := env[pretendDesktop]; ok && !inside(home, dir) {
+		return fmt.Errorf("%s is %q, outside the scratch home", pretendDesktop, dir)
+	}
+	if off := env["BEAM_NO_DISCOVERY"]; off != "1" && !(r.lab && off == "") {
 		return fmt.Errorf("BEAM_NO_DISCOVERY is %q: beam would search the network", env["BEAM_NO_DISCOVERY"])
 	}
 	programs, err := os.ReadDir(env["PATH"])
@@ -107,7 +140,7 @@ func sealed(home string, args []string, input string, env map[string]string) err
 		return fmt.Errorf("%s on the PATH is %s, neither the plain tool of that name nor a stand-in", p.Name(), path)
 	}
 	for name, value := range env {
-		if err := cmp.Or(onlyLoopback(value), safeSetting(name, value)); err != nil {
+		if err := cmp.Or(r.onlyLoopback(value), r.safeSetting(name, value)); err != nil {
 			return fmt.Errorf("%s: %w", name, err)
 		}
 	}
@@ -115,18 +148,18 @@ func sealed(home string, args []string, input string, env map[string]string) err
 		if name := unseals.FindString(arg); name != "" {
 			return fmt.Errorf("it sets %s for what it runs: use With", strings.TrimRight(name, "+="))
 		}
-		if err := safeInput(arg); err != nil {
+		if err := r.safeInput(arg); err != nil {
 			return err
 		}
 	}
-	if err := safeStdin(input); err != nil {
+	if err := r.safeStdin(input); err != nil {
 		return fmt.Errorf("stdin: %w", err)
 	}
-	return sealedFiles(home)
+	return r.sealedFiles(home)
 }
 
 // sealedFiles checks what's in the home: the config, and what beam has learned and kept.
-func sealedFiles(home string) error {
+func (r rules) sealedFiles(home string) error {
 	programs := []string{filepath.Join(home, "bin"), filepath.Join(home, "install")} // checked above, or the checkout's
 	return filepath.WalkDir(home, func(path string, d os.DirEntry, err error) error {
 		switch {
@@ -150,15 +183,17 @@ func sealedFiles(home string) error {
 			return nil
 		}
 		if err == nil {
-			err = safeFile(string(b))
+			err = r.safeFile(string(b))
 		}
 		if name := filepath.Base(path); err == nil && (name == "config" || name == "learned") { // bash sources them
 			if found := changes.FindString(string(b)); found != "" {
 				err = fmt.Errorf("%q changes what is checked here: use With", found)
+			} else {
+				err = safeSourced(string(b))
 			}
 		}
 		if err == nil && filepath.Base(filepath.Dir(path)) == "scenes" { // beam's arguments, a command a line
-			err = safeInput(string(b))
+			err = r.safeInput(string(b))
 		}
 		if err != nil {
 			return fmt.Errorf("%s: %w", path, err)
@@ -188,35 +223,219 @@ func inside(home, path string) bool {
 var ipv4 = regexp.MustCompile(`[0-9]+(\.[0-9]+){3,}`)
 
 // safeFile checks a file of Beam's: settings, or JSON, or neither.
-func safeFile(text string) error {
-	joined := strings.ReplaceAll(text, "\\\n", "") // as bash reads a line that ends in \, if it isn't a comment
-	return cmp.Or(onlyLoopback(text), safeTVs(text), safeJSON(text), safeSettings(text), safeSettings(joined))
+func (r rules) safeFile(text string) error {
+	joined := strings.Join(shellLines(text), "\n") // as bash reads it: a line that ends in \ joined, no comments
+	return cmp.Or(r.onlyLoopback(text), r.safeTVs(text), r.safeJSON(text), r.safeSettings(text), r.safeSettings(joined))
 }
 
-// assignments are the settings in a file, wherever in a line they are.
-var assignments = regexp.MustCompile(`(?m)(?:^|[\s;])(\w+\+?)=("[^"]*"|'[^']*'|[^\s;]*)`)
+// assignments are the settings in a file, wherever in a line they are: an array's element
+// (NAME[0]=) too, by a number. Bash works out any other subscript, which may set a host
+// (X[(BEAM_TV_HOST=...)]): that's no setting here, so what's in it is read as one, and
+// safeSourced refuses it in what bash sources.
+var assignments = regexp.MustCompile(`(?m)(?:^|[\s;&|()<>!{}])([A-Za-z_]\w*(?:\[[0-9]+\])?\+?)=((?:"(?:[^"\\]|\\.)*"|'[^']*'|\\.|[^\s;<>|&()"'\\])*)`)
+
+// subscript is an array's element by anything but a number: X[i]=, X[$(...)]=.
+var subscript = regexp.MustCompile(`[A-Za-z_]\w*\[([^\]\n]*[^0-9\]\n][^\]\n]*|)\]\+?=`)
 
 // safeSettings checks the hosts in a file of settings, read by Beam's own parser and then, in
 // case that has a fault or the bash beam (which sources the file) sees more, by a rougher look.
-func safeSettings(text string) error {
+func (r rules) safeSettings(text string) error {
 	// A $ is kept, not replaced with this process's variables: safeSetting refuses it in a host
 	const dollar = "\ue000"
-	read := config.ParseSettings(strings.ReplaceAll(text, "$", dollar))
+	text = strings.ReplaceAll(text, "$", dollar)
+	read := config.ParseSettings(text)
 	for _, name := range read.Keys() {
-		if err := safeSetting(name, strings.ReplaceAll(read.Value(name), dollar, "$")); err != nil {
+		if err := r.safeSetting(name, strings.ReplaceAll(read.Value(name), dollar, "$")); err != nil {
 			return err
 		}
 	}
-	for _, m := range assignments.FindAllStringSubmatch(text, -1) {
+	for _, at := range assignments.FindAllStringSubmatchIndex(text, -1) {
+		m := []string{text[at[0]:at[1]], text[at[2]:at[3]], text[at[4]:at[5]]}
 		name, adds := strings.CutSuffix(m[1], "+")
-		if adds && namesHost(name) {
+		name, _, _ = strings.Cut(name, "[") // an element is the setting: bash's NAME is NAME[0]
+		if !namesHost(name) {
+			continue
+		}
+		if adds {
 			return fmt.Errorf("%s+= adds to a host", name)
 		}
-		if err := safeSetting(name, strings.Trim(m[2], `"'`)); err != nil {
+		if m[2] == "" && strings.HasPrefix(text[at[5]:], "(") && assigns(text, at[2]) {
+			return fmt.Errorf("%s=(...) sets a host as an array", name)
+		}
+		// Decode the shell quoting with the same parser, with variables still masked.
+		value := config.ParseSettings(name + "=" + m[2])
+		if err := r.safeSetting(name, strings.ReplaceAll(value.Value(name), dollar, "$")); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// assignWord is a word bash may read as an assignment: NAME=, NAME+=, NAME[...]=.
+var assignWord = regexp.MustCompile(`^[A-Za-z_]\w*(\[[^\]]*\])?\+?=`)
+
+// redirection is a redirection's operator, at the start of what's left of a line.
+var redirection = regexp.MustCompile(`^(&>>?|[<>]&|>>|>\||<<<|<<-?|<>|[<>])`)
+
+// reserved are the words after which a command, or an assignment, still starts.
+var reserved = []string{"!", "{", "}", "if", "then", "else", "elif", "fi", "do", "done", "while", "until", "time", "coproc", "esac"}
+
+// declarers take assignments as arguments, NAME=(...) among them.
+var declarers = []string{"declare", "typeset", "local", "export", "readonly"}
+
+// assigns is whether the word at i in text is where bash reads an assignment, which is where
+// NAME=(...) sets an array: a simple command's first word, or after other assignments,
+// redirections, a reserved word or options, or any word after declare and the like. After a
+// command's name it's an argument (and the ( a syntax error), and in quotes it's a string.
+func assigns(text string, i int) bool {
+	inCommand, declaring, target := false, false, false
+	var word strings.Builder
+	var quote byte
+	end := func() {
+		w := word.String()
+		word.Reset()
+		switch {
+		case w == "":
+		case target: // a redirection's file
+			target = false
+		case declaring, inCommand:
+		case assignWord.MatchString(w), slices.Contains(reserved, w), strings.HasPrefix(w, "-"):
+		case slices.Contains(declarers, w):
+			inCommand, declaring = true, true
+		default:
+			inCommand = true
+		}
+	}
+	for j := 0; j < i; j++ {
+		c := text[j]
+		switch {
+		case quote == '\'':
+			if c == '\'' {
+				quote = 0
+			}
+		case c == '\\' && j+1 < i:
+			word.WriteByte(c)
+			j++
+		case quote == '"':
+			if c == '"' {
+				quote = 0
+			}
+		case c == '\'' || c == '"':
+			quote = c
+		case c == '#' && word.Len() == 0:
+			for j+1 < i && text[j+1] != '\n' {
+				j++
+			}
+			continue
+		case redirection.MatchString(text[j:]) && (c != '&' || strings.HasPrefix(text[j:], "&>")):
+			if strings.Trim(word.String(), "0123456789") != "" { // a word before it; digits are its fd
+				end()
+			}
+			word.Reset()
+			j += len(redirection.FindString(text[j:])) - 1
+			target = true
+			continue
+		case strings.IndexByte(" \t", c) >= 0:
+			end()
+			continue
+		case strings.IndexByte(";&|()\n", c) >= 0:
+			end()
+			inCommand, declaring, target = false, false, false
+			continue
+		}
+		word.WriteByte(c)
+	}
+	end()
+	return quote == 0 && !target && (!inCommand || declaring)
+}
+
+// safeSourced checks a file that the bash beam sources (the config, what it learned) for
+// what safeSettings doesn't read as a setting but bash would still run (#369): a name that's
+// a host's anywhere but where safeSettings read it as one (for NAME in, printf -v NAME,
+// read NAME, declare -n R=NAME, ${NAME:=...}), however it's quoted, and eval, and $'...',
+// which could spell either. A name made of other variables' values it can't see: the
+// network the tests run in is the guard for that.
+func safeSourced(text string) error {
+	var b strings.Builder
+	for _, line := range shellLines(text) { // as bash reads them: no comments
+		if m := subscript.FindString(line); m != "" {
+			return fmt.Errorf("%q: bash works out the subscript, which could set a host", m)
+		}
+		if strings.Contains(line, "$'") {
+			return fmt.Errorf("%q: $'...' could spell a host's setting", strings.TrimSpace(line))
+		}
+		// The names safeSettings read, left out: what's left of each is checked as a word
+		at := 0
+		for _, m := range assignments.FindAllStringSubmatchIndex(line, -1) {
+			b.WriteString(line[at:m[2]])
+			at = m[3]
+		}
+		b.WriteString(line[at:])
+		b.WriteString("\n")
+	}
+	unquoted := strings.NewReplacer(`'`, "", `"`, "", `\`, "").Replace(b.String())
+	for _, word := range shellWord.FindAllString(unquoted, -1) {
+		if word == "eval" {
+			return errors.New("eval could set a host's setting")
+		}
+		if namesHost(word) {
+			return fmt.Errorf("%s is there, but not as a setting the seal can read", word)
+		}
+	}
+	return nil
+}
+
+var shellWord = regexp.MustCompile(`[A-Za-z_][A-Za-z0-9_]*`)
+
+// shellLines are text's lines as bash reads them: a line that ends in \ outside single quotes
+// is joined to the next, a quoted value's newlines stay in its line, and comments are left out
+// (a # that starts a word, outside quotes, to the end of its line, whatever ends it).
+func shellLines(text string) []string {
+	var lines []string
+	var line strings.Builder
+	var quote byte // ' or ", or 0 outside quotes
+	wordStart := true
+	for i := 0; i < len(text); i++ {
+		c := text[i]
+		switch {
+		case quote == '\'':
+			if c == '\'' {
+				quote = 0
+			}
+		case c == '\\' && i+1 < len(text): // outside quotes, or in double ones
+			if text[i+1] == '\n' {
+				i++
+				continue
+			}
+			line.WriteByte(c)
+			i++
+			line.WriteByte(text[i])
+			wordStart = false // an escaped ; or space ends no word
+			continue
+		case quote == '"':
+			if c == '"' {
+				quote = 0
+			}
+		case c == '\'' || c == '"':
+			quote = c
+		case c == '#' && wordStart:
+			for i+1 < len(text) && text[i+1] != '\n' {
+				i++
+			}
+			continue
+		case c == '\n':
+			lines = append(lines, line.String())
+			line.Reset()
+			wordStart = true
+			continue
+		}
+		line.WriteByte(c)
+		wordStart = quote == 0 && strings.IndexByte(" \t;&|()<>", c) >= 0
+	}
+	if line.Len() > 0 {
+		lines = append(lines, line.String())
+	}
+	return lines
 }
 
 // The settings that are a host and nothing else, and those that are a URL.
@@ -239,15 +458,18 @@ func namesHost(name string) bool {
 
 // safeSetting checks the host in a setting that has one, found as Beam finds it:
 // BEAM_TV_den="lg <host> ...", BEAM_SPEAKER_den, BEAM_SPEAKER=heos:<host>, LGTV_HOST, https_proxy.
-func safeSetting(name, value string) error {
+func (r rules) safeSetting(name, value string) error {
 	if value == "" || !namesHost(name) {
 		return nil
+	}
+	if strings.HasPrefix(name, config.TVPrefix) { // its MAC from a setting before it: the host is still its own
+		value = macFromSetting.ReplaceAllString(value, "${1}mac=${2}")
 	}
 	if strings.ContainsAny(value, "$`") {
 		return fmt.Errorf("%s isn't a loopback address: the shell would change it", value)
 	}
 	var hosts []string
-	safe := safeHost
+	safe := r.safeHost
 	var plain []string // a rougher look at the same: kind, host
 	for _, word := range strings.Fields(value) {
 		if !strings.Contains(word, "=") {
@@ -258,11 +480,11 @@ func safeSetting(name, value string) error {
 	case isHost(name):
 		hosts = []string{value}
 	case isURL(name):
-		return safeURL(value)
+		return r.safeURL(value)
 	case strings.HasPrefix(name, "BEAM_LIBRARY_"): // "<kind> <url> [user=<id>]"
 		for i, word := range strings.Fields(value) {
 			if i == 1 || strings.Contains(word, "://") {
-				if err := safeURL(word); err != nil {
+				if err := r.safeURL(word); err != nil {
 					return err
 				}
 			}
@@ -282,7 +504,7 @@ func safeSetting(name, value string) error {
 			hosts = append(hosts, plain[1])
 		}
 		if parsed.Value("kind") == "cec" {
-			safe = safeAdapter
+			safe = r.safeAdapter
 		}
 	}
 	for _, host := range hosts {
@@ -295,8 +517,12 @@ func safeSetting(name, value string) error {
 	return nil
 }
 
+// macFromSetting is a TV line's mac=$NAME or mac=${NAME}, a word of its own: all the shell
+// may change in a TV's line here.
+var macFromSetting = regexp.MustCompile(`(^|\s)mac=\$(?:[A-Za-z_]\w*|\{[A-Za-z_]\w*\})(\s|$)`)
+
 // safeURL is safeHost for a URL's host. A proxy may be written without http://.
-func safeURL(text string) error {
+func (r rules) safeURL(text string) error {
 	if !strings.Contains(text, "://") {
 		text = "http://" + text
 	}
@@ -304,15 +530,15 @@ func safeURL(text string) error {
 	if err != nil {
 		return fmt.Errorf("%s isn't a URL whose host is known to be safe", text)
 	}
-	return safeHost(u.Host)
+	return r.safeHost(u.Host)
 }
 
 // safeJSON checks each host in a JSON file, or in one with a JSON value a line.
-func safeJSON(text string) error {
+func (r rules) safeJSON(text string) error {
 	for _, part := range append(strings.Split(text, "\n"), text) {
 		var v any
 		if json.Unmarshal([]byte(part), &v) == nil {
-			if err := safeValue(v); err != nil {
+			if err := r.safeValue(v); err != nil {
 				return err
 			}
 		}
@@ -320,11 +546,11 @@ func safeJSON(text string) error {
 	return nil
 }
 
-func safeValue(v any) error {
+func (r rules) safeValue(v any) error {
 	switch v := v.(type) {
 	case []any:
 		for _, x := range v {
-			if err := safeValue(x); err != nil {
+			if err := r.safeValue(x); err != nil {
 				return err
 			}
 		}
@@ -333,12 +559,12 @@ func safeValue(v any) error {
 			switch strings.ToLower(k) {
 			case "host", "hostname", "ip", "addr", "address":
 				if x != nil && x != "" {
-					if err := safeHost(fmt.Sprint(x)); err != nil {
+					if err := r.safeHost(fmt.Sprint(x)); err != nil {
 						return err
 					}
 				}
 			}
-			if err := safeValue(x); err != nil {
+			if err := r.safeValue(x); err != nil {
 				return err
 			}
 		}
@@ -349,22 +575,31 @@ func safeValue(v any) error {
 // safeAdapter is an error unless host is what a TV over HDMI-CEC has for one: "auto" or an
 // adapter (/dev/cec0). One that begins with - is a test's: a name that looks like an option,
 // which no host does.
-func safeAdapter(host string) error {
+func (r rules) safeAdapter(host string) error {
 	if host == "auto" || strings.HasPrefix(host, "/dev/") || strings.HasPrefix(host, "-") {
 		return nil
 	}
-	return safeHost(host)
+	return r.safeHost(host)
 }
 
-// safeHost is an error unless host is a loopback address, with a port or not.
-func safeHost(host string) error {
+// safeHost is an error unless host is a loopback address, with a port or not: written as
+// Go writes one, or as the C library reads numbers (inetAton: 127.1, 2130706433).
+func (r rules) safeHost(host string) error {
 	ip, err := netip.ParseAddr(strings.TrimSuffix(strings.TrimPrefix(host, "["), "]"))
 	if err != nil {
 		var with netip.AddrPort
 		with, err = netip.ParseAddrPort(host)
 		ip = with.Addr()
 	}
-	if err != nil || !ip.Unmap().IsLoopback() {
+	if err != nil {
+		name, port, found := strings.Cut(host, ":")
+		if n, perr := strconv.ParseUint(port, 10, 16); !found || perr == nil && n > 0 && port[0] != '0' {
+			if aton, ok := inetAton(name); ok {
+				ip, err = aton, nil
+			}
+		}
+	}
+	if err != nil || !r.mayHave(ip) {
 		return fmt.Errorf("%s isn't a loopback address", host)
 	}
 	return nil
@@ -376,11 +611,11 @@ var kindAndHost = regexp.MustCompile(`(?i)(?:^|[\s"'=])(` + strings.Join(slices.
 
 // safeTVs checks the host of each TV or speaker that text names as lg:<host>: an argument, or
 // a scene's line.
-func safeTVs(text string) error {
+func (r rules) safeTVs(text string) error {
 	for _, m := range kindAndHost.FindAllStringSubmatch(ascii(text), -1) {
-		safe := safeHost
+		safe := r.safeHost
 		if config.TVKinds[strings.ToLower(m[1])] == "cec" {
-			safe = safeAdapter
+			safe = r.safeAdapter
 		}
 		if err := safe(m[2]); err != nil {
 			return err
@@ -391,13 +626,13 @@ func safeTVs(text string) error {
 
 // safeInput is onlyLoopback for what a run is told, its arguments and stdin. There a TV may be
 // lg:<host>, and a number may be an address.
-func safeInput(text string) error {
-	if err := cmp.Or(onlyLoopback(text), safeTVs(text)); err != nil {
+func (r rules) safeInput(text string) error {
+	if err := cmp.Or(r.onlyLoopback(text), r.safeTVs(text)); err != nil {
 		return err
 	}
 	for _, word := range words(ascii(text)) {
 		for _, part := range strings.Split(word, ":") {
-			if ip, ok := numeric(part); ok && !ip.IsLoopback() {
+			if ip, ok := numeric(part); ok && !r.mayHave(ip) {
 				return fmt.Errorf("%s is %s, which isn't a loopback address", part, ip)
 			}
 		}
@@ -408,16 +643,16 @@ func safeInput(text string) error {
 // safeStdin is safeInput for what a run reads, where an answer to a question can be a host: a
 // line that's only a name with a dot in it is refused. A name without one (tv) isn't: it can't
 // be told from what tests do type (a command, a name, a code), so there a test has to take care.
-func safeStdin(text string) error {
-	if err := safeInput(text); err != nil {
+func (r rules) safeStdin(text string) error {
+	if err := r.safeInput(text); err != nil {
 		return err
 	}
 	for _, line := range strings.FieldsFunc(ascii(text), func(r rune) bool { return r == '\n' || r == '\r' }) {
 		name := strings.Trim(strings.TrimSpace(line), ".")
-		if !strings.Contains(name, ".") || strings.ContainsAny(name, " \t/") || safeHost(name) == nil {
+		if !strings.Contains(name, ".") || strings.ContainsAny(name, " \t/") || r.safeHost(name) == nil {
 			continue
 		}
-		if ip, ok := numeric(name); !ok || !ip.IsLoopback() { // 127.0.0 is, while 127.0.0.1 is being typed
+		if ip, ok := numeric(name); !ok || !r.mayHave(ip) { // 127.0.0 is, while 127.0.0.1 is being typed
 			return fmt.Errorf("%s may be a host that isn't a loopback address", name)
 		}
 	}
@@ -475,6 +710,11 @@ func numeric(text string) (netip.Addr, bool) {
 // localNames are the endings of names that a local network's own name service answers for.
 var localNames = []string{".local", ".lan", ".home", ".internal", ".localdomain", ".home.arpa", ".box"}
 
+// lgHomeScreen is an LG TV's Home screen, an app, which Beam notes as what a TV showed
+// (~/.local/state/beam/lg-previous.json): its name ends as a local one's does, but nothing
+// looks it up.
+const lgHomeScreen = "com.webos.app.home"
+
 func words(text string) []string {
 	return strings.FieldsFunc(text, func(r rune) bool {
 		return unicode.IsSpace(r) || unicode.IsControl(r) || strings.ContainsRune("\"'=/@,;()<>[]", r)
@@ -483,27 +723,100 @@ func words(text string) []string {
 
 // onlyLoopback is an error when text has an IP address that isn't loopback, or a name that
 // would be looked up on the local network.
-func onlyLoopback(text string) error {
+func (r rules) onlyLoopback(text string) error {
 	text = ascii(text)
 	found := ipv4.FindAllString(text, -1)
 	for _, word := range words(text) {
 		for _, part := range strings.Split(word, ":") {
 			name := strings.ToLower(strings.TrimSuffix(part, "."))
 			for _, ending := range localNames {
-				if strings.HasSuffix(name, ending) && name != ending {
+				if strings.HasSuffix(name, ending) && name != ending && name != lgHomeScreen {
 					return fmt.Errorf("%s would be looked up on the local network", part)
 				}
 			}
 		}
-		// An IPv6 address, perhaps, after a kind (lg:fe80::1) or not
+		// An IPv6 address, perhaps, after a kind (lg:fe80::1) or not. The first that reads as one,
+		// whole, is the address: the groups after its own colons (1::2 of fe80:1::2) aren't others
 		for more := true; more; _, word, more = strings.Cut(word, ":") {
 			found = append(found, word)
+			if ip, err := netip.ParseAddr(word); err == nil && ip.Is6() {
+				break
+			}
 		}
 	}
 	for _, f := range found {
-		if ip, err := netip.ParseAddr(f); err == nil && !ip.Unmap().IsLoopback() {
+		if ip, err := netip.ParseAddr(f); err == nil && !r.mayHave(ip) {
 			return fmt.Errorf("%s isn't a loopback address", ip)
 		}
 	}
 	return nil
+}
+
+// inetAton is host as the C library's inet_aton reads it, which getaddrinfo tries before it
+// looks a name up: one to four numbers between dots, each decimal, 0x hex or 0 octal, the
+// last filling the bytes left. Anything else (a dot at the end, 08, a number too big for its
+// bytes) isn't an address to it but a name, so it's false here: never taken for loopback.
+// (inet_aton takes white space and what follows after the address too; this doesn't.)
+//
+// It isn't netdial's reading (netdial.Literal and its inetAton), though that's the same: the
+// seal stays apart from the code it checks, so a fault there can't open it too.
+func inetAton(host string) (netip.Addr, bool) {
+	parts := strings.Split(host, ".")
+	if len(parts) > 4 {
+		return netip.Addr{}, false
+	}
+	var all uint64
+	for i, part := range parts {
+		n, ok := atonPart(part)
+		left := uint(8 * (4 - i)) // bits: the last number fills what's left
+		if i < len(parts)-1 {
+			left = 8
+		}
+		if !ok || n >= 1<<left {
+			return netip.Addr{}, false
+		}
+		if i < len(parts)-1 {
+			all |= n << (24 - 8*i)
+		} else {
+			all |= n
+		}
+	}
+	return netip.AddrFrom4([4]byte{byte(all >> 24), byte(all >> 16), byte(all >> 8), byte(all)}), true
+}
+
+// atonPart is one of inet_aton's numbers: 0x (or 0X) and hex digits, 0 and octal ones, or
+// decimal; at least one digit, and nothing else.
+func atonPart(s string) (uint64, bool) {
+	base, digits := uint64(10), s
+	switch {
+	case len(s) >= 2 && s[0] == '0' && (s[1] == 'x' || s[1] == 'X'):
+		base, digits = 16, s[2:]
+	case len(s) >= 1 && s[0] == '0':
+		base, digits = 8, s // "0" alone is octal 0
+	}
+	if digits == "" {
+		return 0, false
+	}
+	var n uint64
+	for _, c := range []byte(digits) {
+		var d uint64
+		switch {
+		case c >= '0' && c <= '9':
+			d = uint64(c - '0')
+		case c >= 'a' && c <= 'f':
+			d = uint64(c-'a') + 10
+		case c >= 'A' && c <= 'F':
+			d = uint64(c-'A') + 10
+		default:
+			return 0, false
+		}
+		if d >= base {
+			return 0, false
+		}
+		n = n*base + d
+		if n > 1<<32 { // too big for any part: stop before it can wrap
+			return 0, false
+		}
+	}
+	return n, true
 }

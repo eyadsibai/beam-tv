@@ -9,6 +9,7 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"runtime"
 	"strconv"
@@ -25,7 +26,7 @@ import (
 
 // setupBox is a home with conf for its config, a network with only these devices, and none of
 // the programs setup may run: not this computer's firewall, sudo or bar. Every question needs a
-// terminal, which a go test's stdin isn't; tests/contract/test_beam_setup.py answers them.
+// terminal, which a go test's stdin isn't; core/internal/contract/setup answers them.
 func setupBox(t *testing.T, conf string, devices ...discover.Device) {
 	t.Helper()
 	sandbox(t, conf)
@@ -157,8 +158,9 @@ func TestSetupOfASlowAndroidTV(t *testing.T) {
 		}
 	}
 	code, _, errs, _, _ := runBeam(t, "setup")
-	if got := configNow(t); code != 0 || got != conf || strings.Contains(errs, "pairing") || tv.State().PairConnections != 0 {
-		t.Errorf("exit %d, %d pairings\n%s\n%s", code, tv.State().PairConnections, errs, got)
+	// Setup may read which TV is there at the pair port (#252); it asks no pairing
+	if got := configNow(t); code != 0 || got != conf || strings.Contains(errs, "pairing") || tv.State().PairRequests != 0 {
+		t.Errorf("exit %d, %d pairing requests\n%s\n%s", code, tv.State().PairRequests, errs, got)
 	}
 }
 
@@ -190,10 +192,46 @@ func TestFreshName(t *testing.T) {
 		taken      []string
 	}{
 		{"Living Room", "living_room", nil}, {"Living Room", "living_room3", []string{"living_room", "living_room2"}},
-		{"", "tv", nil}, {"$(id)", "id", nil}, {"客厅", "tv", nil}, {"../x\n", "x", nil},
+		{"Salon d'été", "salon_d_ete", nil}, {"Küche", "kuche", nil},
+		{"", "tv", nil}, {"$(id)", "id", nil}, {"客厅", "tv", nil}, {"غرفة", "tv", nil}, {"../x\n", "x", nil},
 	} {
 		if got := freshName(c.text, "tv", c.taken); got != c.want {
 			t.Errorf("%q: %q", c.text, got)
+		}
+	}
+}
+
+func TestSetupName(t *testing.T) {
+	for _, c := range []struct {
+		in                         string
+		want                       string
+		folded, dropped, truncated bool
+	}{
+		{"den", "den", false, false, false},
+		{"Den Screen", "den_screen", false, false, false},
+		{"Salon d'été", "salon_d_ete", true, false, false},
+		{"Salon d'e\u0301te\u0301", "salon_d_ete", true, false, false}, // NFD
+		{"Küche", "kuche", true, false, false},
+		{"Straße", "strasse", true, false, false},
+		{"Łódź", "lodz", true, false, false},
+		{"Ǿ ŀ ŋ ǽ ſ ƒ Ǳ ǉ ǌ", "o_l_n_ae_s_f_dz_lj_nj", true, false, false},
+		{"ﬁlm ﬂoor ＴＶ", "film_floor_tv", true, false, false},
+		{"📺 tv", "tv", false, true, false},
+		{"📺", "", false, true, false},
+		{"客厅", "", false, true, false},
+		{"غرفة", "", false, true, false},
+		{"кухня", "", false, true, false},
+		{"!!!", "", false, false, false},
+		{"TV 客厅", "tv", false, true, false},
+		{"غرفة 1", "1", false, true, false},
+		{"Salon d'été 客厅", "salon_d_ete", true, true, false},
+		{"a_very_long_living_room_tv", "a_very_long_living_room", false, false, true},
+		{"a_very_long_living_room_tv 客厅", "a_very_long_living_room", false, true, true},
+	} {
+		got, folded, dropped, truncated := config.SlugInfo(c.in)
+		if got != c.want || folded != c.folded || dropped != c.dropped || truncated != c.truncated {
+			t.Errorf("SlugInfo(%q) = (%q, folded=%v, dropped=%v, truncated=%v), want (%q, folded=%v, dropped=%v, truncated=%v)",
+				c.in, got, folded, dropped, truncated, c.want, c.folded, c.dropped, c.truncated)
 		}
 	}
 }
@@ -211,7 +249,9 @@ func TestFirewallWithoutUfw(t *testing.T) {
 	setupBox(t, "BEAM_TV=box\nBEAM_TV_box='dlna 192.0.2.40'\nBEAM_TV_desk='cec auto'\n")
 	want := "ufw isn't running, so nothing is blocked.\n"
 	if runtime.GOOS == "darwin" {
-		want = "On a Mac there's nothing to add: the first time cast serves a video, macOS asks\nwhether beam-core may accept incoming connections. Allow it.\n"
+		want = "On a Mac there's nothing to add. When macOS asks about incoming connections,\n" +
+			"allow beam-core for casting. If you run cast with BEAM_CAST_IMPL=python,\n" +
+			"allow Python when asked.\n"
 	}
 	for _, c := range []struct {
 		args       []string
@@ -222,9 +262,40 @@ func TestFirewallWithoutUfw(t *testing.T) {
 		{[]string{"-t", "desk", "firewall"}, 0, "desk is controlled over HDMI-CEC, with no network, so there's nothing to let through.\n", ""},
 		{[]string{"firewall", "open"}, 1, "", "beam: usage: beam firewall [remove]\n"},
 		{[]string{"wait-tv", "-1"}, 1, "", "beam: usage: beam wait-tv [seconds]\n"},
+		{[]string{"wait-tv", "1.5"}, 1, "", "beam: usage: beam wait-tv [seconds]\n"}, // the contract tests' seal reads 1.5 as 1.0.0.5
 	} {
 		if code, out, errs, _, handed := runBeam(t, c.args...); code != c.code || out != c.want || errs != c.says || handed {
 			t.Errorf("%v: exit %d, %q %q", c.args, code, out, errs)
+		}
+	}
+}
+
+// Only an address in numbers goes to sudo: a TV set up by name, or with what the shell would run,
+// is said instead. Here, not in the contract tests (core/internal/contract/setup), whose seal
+// refuses a config with such a TV in it.
+func TestFirewallOnlyAnAddressInNumbers(t *testing.T) {
+	if runtime.GOOS == "darwin" {
+		t.Skip("on a Mac there's no ufw")
+	}
+	setupBox(t, "")
+	bin := os.Getenv("PATH")
+	ran := filepath.Join(t.TempDir(), "ran")
+	for name, script := range map[string]string{"ufw": "exit 1", "systemctl": `[ "$*" = "is-active -q ufw" ]`,
+		"sudo": `echo "$*" >> '` + ran + "'"} {
+		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"+script+"\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, host := range []string{"den.local", "192.0.2.9;id", "$(id)", "--help", "fe80::1%eth0"} {
+		if err := os.WriteFile(config.ConfigFile(), []byte("BEAM_TV_box='dlna "+host+"'\nBEAM_TV=box\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		code, out, errs, _, _ := runBeam(t, "firewall")
+		if want := "beam: box is set up as " + host + "; a firewall rule needs its address, in numbers (or run: beam setup)\n"; code != 1 || out != "" || errs != want {
+			t.Errorf("%s: exit %d, %q %q", host, code, out, errs)
+		}
+		if _, err := os.Stat(ran); err == nil {
+			t.Fatalf("%s: sudo ran", host)
 		}
 	}
 }

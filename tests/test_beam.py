@@ -353,7 +353,7 @@ class RuntimeDirTests(unittest.TestCase):
 class TvScreenLauncher(unittest.TestCase):
     """.local/bin/tv-screen, which runs the beam-core beside it: found through links, and said so
     when there's none, or one from before it had the screen. (What beam-core does then:
-    tests/contract/test_screen.py.)"""
+    core/internal/contract/screen.)"""
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -1602,7 +1602,8 @@ if __name__ == "__main__":
 
 class BeamShellTests(unittest.TestCase):
     """Runs beam and install.sh in a scratch HOME. Every TV, cast and desktop tool on PATH
-    is a stub that fails, so nothing here reaches a real TV or the desktop."""
+    is a stub that fails, so nothing here reaches a real TV or the desktop. install.sh runs
+    only where Omarchy isn't installed (CI): see skip_on_omarchy."""
 
     STUBS = ["lgtv", "samsungtv", "androidtv", "cec-client", "cast", "dlna", "tv-screen", "sonos", "sudo",
              "omarchy", "omarchy-shell", "omarchy-restart-shell", "notify-send"]
@@ -1646,11 +1647,12 @@ echo "{name} $*"
         conf.parent.mkdir(parents=True)
         env = {**self.env, "PATH": f"{bindir}{os.pathsep}{self.env['PATH']}"}
         del env["BEAM_NO_CORE"], env["BEAM_CORE_BIN"]
-        den = 'BEAM_TV=den\nBEAM_TV_den="dlna 127.250.250.250"\n'   # bash's own way: dlna_tv
+        # a kind no beam has: the bash beam says so, as it would for a TV Go doesn't do
+        den = 'BEAM_TV=den\nBEAM_TV_den="bose 127.250.250.250"\n'
         vol, other, alone = ("tv", "vol"), ("-t", "den", "tv", "find"), ("tv",)
         for config, go in ((den, ()),
                            (den + '# BEAM_TV_desk="cec auto"\n', ()),
-                           (den + 'BEAM_TV_desk="dlna cec"\n', ()),
+                           (den + 'BEAM_TV_desk="bose cec"\n', ()),
                            (den + 'BEAM_TV_desk="cec auto"\n', (vol, other, alone)),
                            (den + "  export BEAM_TV_desk='HDMI'", (vol, other, alone)),
                            (den + "BEAM_TV_desk=hdmicec\n", (vol, other, alone)),
@@ -1661,7 +1663,9 @@ echo "{name} $*"
                            (den + "  export BEAM_TV_desk='Tizen 127.250.250.251'", (vol, other)),
                            (den + "BEAM_TV_desk=samsungtv\n", (vol, other)),
                            (den + '# BEAM_TV_desk="samsung 127.250.250.251"\n', ()),
-                           (den + 'BEAM_TV_desk="dlna samsung"\n', ()),
+                           (den + 'BEAM_TV_desk="bose samsung"\n', ()),
+                           (den + 'BEAM_TV_desk="dlna 127.250.250.251"\n', (vol, other, alone)),
+                           (den + "BEAM_TV_desk='Other 127.250.250.251'\n", (vol, other, alone)),
                            (den + 'BEAM_TV_desk="chromecast 127.250.250.251"\n', (vol, other)),
                            (den + 'BEAM_TV_desk="Nest 127.250.250.251"\n', (vol, other))):
             conf.write_text(config)
@@ -1670,10 +1674,9 @@ echo "{name} $*"
                     p = subprocess.run([str(bindir / "beam"), *args], capture_output=True, text=True, timeout=60,
                                        env=env, check=False)
                     in_go = args in go or args[-1] in ("on", "off")
-                    self.assertEqual(p.stdout, f"beam-core beam {' '.join(args)}\n" if in_go else
-                                     "dlna volume 127.250.250.250\n" if args == vol else "", p.stderr)
-                    if not in_go and args != vol:
-                        self.assertIn("den is set up for casting only (kind dlna)", p.stderr)
+                    self.assertEqual(p.stdout, f"beam-core beam {' '.join(args)}\n" if in_go else "", p.stderr)
+                    if not in_go:
+                        self.assertIn("TV 'den' has an unknown kind 'bose'", p.stderr)
 
     def test_scene_skips_blank_and_comment_lines_and_keeps_a_hash_inside_a_word(self):
         scenes = self.home / ".config" / "beam" / "scenes"
@@ -1784,12 +1787,23 @@ echo "{name} $*"
         self.assertTrue(mine.is_symlink())
 
     def run_install(self, *args):
+        self.skip_on_omarchy()
         return subprocess.run(["bash", str(MEDIA_ROOT / "install.sh"), *args], capture_output=True,
                               text=True, timeout=120, env=self.env, check=False)
 
+    def test_build_only_touches_nothing_in_home(self):
+        # What a home-manager setup runs after a pull: the checkout's program, and nothing in
+        # HOME linked, copied or restarted (omarchy-restart-shell is a stub that fails if run)
+        (self.stubs / "omarchy-restart-shell").write_text("#!/bin/sh\nexit 1\n")
+        out = self.run_install("--build-only")
+        self.assertEqual((out.returncode, out.stdout), (0, ""), out.stderr)
+        self.assertEqual([p.name for p in self.home.iterdir()], ["stubs"])
+        self.assertIn("--build-only", self.run_install("--help").stdout)
+
     def skip_on_omarchy(self):
-        """These take omarchy stubs away, so they run only where no real omarchy command is
-        on PATH: never on an Omarchy machine, whose bar install.sh would restart."""
+        """Every test that runs install.sh (run_install calls this) runs only where no real
+        omarchy command is on PATH: never on an Omarchy machine, whose bar install.sh would
+        restart if a stub were missed or taken away. CI has no Omarchy, so CI runs them all."""
         real = [n for n in ("omarchy", "omarchy-shell", "omarchy-restart-shell")
                 if shutil.which(n, path=os.environ.get("PATH", ""))]
         if real or os.environ.get("OMARCHY_PATH"):
@@ -1856,8 +1870,11 @@ class CoreApiTests(unittest.TestCase):
         self.api.write_text(self.want())
         self.runs = root / "runs"
         self.asked = root / "asked"
+        # A scene, beam movie: one from before Go ran them hands it back, and the bash beam asks
+        # whether it has what the scene's lines need
         self.core.write_text(f"""#!/bin/sh
 if [ "$1" = --api ]; then echo asked >> '{self.asked}'; cat '{self.api}'; exit; fi
+case "$*" in "beam movie"|"beam -t "*" movie") shift; BEAM_CORE_DECLINED=1 exec "$BEAM_SCRIPT" "$@" ;; esac
 echo "$*" >> '{self.runs}'
 case "$*" in *fail*) echo "beam-core: no command fail" >&2; exit 1 ;; *"apps --json"*) echo '[]' ;; *pid*) echo $$ ;;
   "beam status") BEAM_CORE_DECLINED=1 exec "$BEAM_SCRIPT" status ;; speaker*) exit 1 ;; esac

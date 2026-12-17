@@ -9,12 +9,13 @@ on:
   push:
     branches: [main, master]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]  # a draft runs nothing here until it's ready
     paths-ignore: ["docs/**", "*.md"]  # documentation alone changes nothing here
 
 permissions:
   contents: read
 
-# A new push to a pull request cancels that pull request's run still going: only its latest
+# A new push to a pull request, or marking it ready, cancels that pull request's run still going: only its latest
 # commit is tested, and the runners (macOS ones especially) aren't held by superseded runs.
 # Pushes to main each run to the end.
 concurrency:
@@ -29,6 +30,8 @@ env:
 
 jobs:
   tvs:
+    # Not for a draft: marking it ready runs it (ready_for_review)
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -76,6 +79,8 @@ jobs:
   # for the runner's kernel (it has been missing for some AWS-hosted kernels). The job
   # says so and passes then; any other failure shows here without blocking the PR.
   cec:
+    # Not for a draft: marking it ready runs it (ready_for_review)
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     continue-on-error: true

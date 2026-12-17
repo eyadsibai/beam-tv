@@ -668,7 +668,7 @@ class Links(MediaCase):
 
     def test_where_a_youtube_link_starts(self):
         self.home.set_plan(link={"title": "A song", "duration": 1000, "vcodec": "avc1", "acodec": "mp4a",
-                                 "url": "https://media.invalid/v.mp4"})
+                                 "url": "https://192.0.2.10/v.mp4"})
         self.ok("play", "https://youtu.be/dQw4w9WgXcQ?t=1m30s")
         self.assertEqual(self.until(state="playing")["resumed_from"], 90)
 

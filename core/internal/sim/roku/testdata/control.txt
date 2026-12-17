@@ -1,0 +1,442 @@
+> POST 8060 /_sim/set {"control": "limited"}
+200 OK
+Content-Type: application/json
+{"kind": "tv", "power": "PowerOn", "control": "limited", "limited_allow": ["/", "/query/device-info"], "app": "", "input": "", "screensaver": false, "volume": 20, "muted": false, "text": "", "name": "Living Room Roku TV", "ssdp": true, "apps": [{"id": "tvinput.dtv", "name": "Live TV"}, {"id": "tvinput.hdmi1", "name": "HDMI 1"}, {"id": "tvinput.hdmi2", "name": "HDMI 2"}, {"id": "tvinput.hdmi3", "name": "HDMI 3"}, {"id": "tvinput.hdmi4", "name": "HDMI 4"}, {"id": "tvinput.cvbs", "name": "AV"}, {"id": "12", "name": "Netflix"}, {"id": "13", "name": "Prime Video"}, {"id": "837", "name": "YouTube"}, {"id": "2285", "name": "Hulu"}, {"id": "291097", "name": "Disney Plus"}, {"id": "151908", "name": "The Roku Channel"}, {"id": "13535", "name": "Plex - Free Movies & TV"}, {"id": "22297", "name": "Spotify Music"}], "playing": null, "keys": [], "launches": [], "inputs": [], "requests": [], "forbidden": 0}
+> GET 8060 / 
+200 OK
+Content-Type: text/xml; charset=utf-8
+<?xml version="1.0" encoding="UTF-8" ?>
+<root xmlns="urn:schemas-upnp-org:device-1-0">
+<specVersion><major>1</major><minor>0</minor></specVersion>
+<device>
+<deviceType>urn:roku-com:device:player:1-0</deviceType>
+<friendlyName>Living Room Roku TV</friendlyName>
+<manufacturer>Roku</manufacturer>
+<manufacturerURL>http://www.roku.com/</manufacturerURL>
+<modelDescription>Roku Streaming Player Network Media</modelDescription>
+<modelName>Roku TV</modelName>
+<modelNumber>7000X</modelNumber>
+<modelURL>http://www.roku.com/</modelURL>
+<serialNumber>X00000SIM001</serialNumber>
+<UDN>uuid:29600000-0000-1000-8000-020000000040</UDN>
+<serviceList>
+<service>
+<serviceType>urn:roku-com:service:ecp:1</serviceType>
+<serviceId>urn:roku-com:serviceId:ecp1-0</serviceId>
+<controlURL/>
+<eventSubURL/>
+<SCPDURL>ecp_SCPD.xml</SCPDURL>
+</service>
+</serviceList>
+</device>
+</root>
+
+> GET 8060 /query/device-info 
+200 OK
+Content-Type: text/xml; charset=utf-8
+<?xml version="1.0" encoding="UTF-8" ?>
+<device-info>
+	<udn>29600000-0000-1000-8000-020000000040</udn>
+	<serial-number>X00000SIM001</serial-number>
+	<device-id>S00000SIM001</device-id>
+	<vendor-name>Roku</vendor-name>
+	<model-name>Roku TV</model-name>
+	<model-number>7000X</model-number>
+	<model-region>US</model-region>
+	<is-tv>true</is-tv>
+	<is-stick>false</is-stick>
+	<screen-size>55</screen-size>
+	<panel-id>1</panel-id>
+	<tuner-type>ATSC</tuner-type>
+	<supports-ethernet>true</supports-ethernet>
+	<wifi-mac>02:00:00:00:00:40</wifi-mac>
+	<ethernet-mac>02:00:00:00:00:41</ethernet-mac>
+	<network-type>wifi</network-type>
+	<network-name>TestNet</network-name>
+	<friendly-device-name>Living Room Roku TV</friendly-device-name>
+	<friendly-model-name>Roku TV</friendly-model-name>
+	<default-device-name>Roku TV - X00000SIM001</default-device-name>
+	<user-device-name>Living Room Roku TV</user-device-name>
+	<user-device-location>Living room</user-device-location>
+	<build-number>EHB.10E04232A</build-number>
+	<software-version>14.1.4</software-version>
+	<software-build>4232</software-build>
+	<secure-device>true</secure-device>
+	<language>en</language>
+	<country>US</country>
+	<locale>en_US</locale>
+	<time-zone-auto>true</time-zone-auto>
+	<time-zone>US/Eastern</time-zone>
+	<time-zone-name>United States/Eastern</time-zone-name>
+	<time-zone-tz>America/New_York</time-zone-tz>
+	<time-zone-offset>-300</time-zone-offset>
+	<clock-format>12-hour</clock-format>
+	<uptime>86400</uptime>
+	<power-mode>PowerOn</power-mode>
+	<supports-suspend>true</supports-suspend>
+	<supports-find-remote>true</supports-find-remote>
+	<find-remote-is-possible>false</find-remote-is-possible>
+	<supports-audio-guide>true</supports-audio-guide>
+	<supports-rva>true</supports-rva>
+	<developer-enabled>false</developer-enabled>
+	<keyed-developer-id/>
+	<search-enabled>true</search-enabled>
+	<search-channels-enabled>true</search-channels-enabled>
+	<voice-search-enabled>true</voice-search-enabled>
+	<notifications-enabled>true</notifications-enabled>
+	<notifications-first-use>false</notifications-first-use>
+	<supports-private-listening>true</supports-private-listening>
+	<headphones-connected>false</headphones-connected>
+	<supports-warm-standby>true</supports-warm-standby>
+	<supports-ecs-textedit>true</supports-ecs-textedit>
+	<supports-ecs-microphone>true</supports-ecs-microphone>
+	<supports-wake-on-wlan>true</supports-wake-on-wlan>
+	<supports-airplay>true</supports-airplay>
+	<has-play-on-roku>true</has-play-on-roku>
+	<has-mobile-screensaver>true</has-mobile-screensaver>
+	<support-url>roku.com/support</support-url>
+	<grandcentral-version>11.3.25</grandcentral-version>
+	<trc-version>3.0</trc-version>
+	<trc-channel-version>9.3.10</trc-channel-version>
+	<davinci-version>2.8.20</davinci-version>
+	<av-sync-calibration-enabled>3.0</av-sync-calibration-enabled>
+</device-info>
+
+> GET 8060 /query/apps 
+403 Forbidden
+Content-Type: text/plain; charset=utf-8
+ECP command not allowed in limited mode.
+> GET 8060 /query/active-app 
+403 Forbidden
+Content-Type: text/plain; charset=utf-8
+ECP command not allowed in limited mode.
+> GET 8060 /query/media-player 
+403 Forbidden
+Content-Type: text/plain; charset=utf-8
+ECP command not allowed in limited mode.
+> GET 8060 /query/icon/12 
+403 Forbidden
+Content-Type: text/plain; charset=utf-8
+ECP command not allowed in limited mode.
+> POST 8060 /keypress/Home 
+403 Forbidden
+Content-Type: text/plain; charset=utf-8
+ECP command not allowed in limited mode.
+> POST 8060 /keydown/Up 
+403 Forbidden
+Content-Type: text/plain; charset=utf-8
+ECP command not allowed in limited mode.
+> POST 8060 /launch/12 
+403 Forbidden
+Content-Type: text/plain; charset=utf-8
+ECP command not allowed in limited mode.
+> POST 8060 /input?a=1 
+403 Forbidden
+Content-Type: text/plain; charset=utf-8
+ECP command not allowed in limited mode.
+> GET 8060 /nothing 
+403 Forbidden
+Content-Type: text/plain; charset=utf-8
+ECP command not allowed in limited mode.
+> GET 8060 /keypress/Home 
+403 Forbidden
+Content-Type: text/plain; charset=utf-8
+ECP command not allowed in limited mode.
+> HEAD 8060 / 
+200 OK
+Content-Type: text/xml; charset=utf-8
+
+> HEAD 8060 /query/apps 
+403 Forbidden
+Content-Type: text/plain; charset=utf-8
+
+> DELETE 8060 / 
+404 Not Found
+
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+now requests: ["GET /", "GET /query/device-info", "GET /query/apps", "GET /query/active-app", "GET /query/media-player", "GET /query/icon/12", "POST /keypress/Home", "POST /keydown/Up", "POST /launch/12", "POST /input?a=1", "GET /nothing", "GET /keypress/Home", "HEAD /", "HEAD /query/apps", "DELETE /"]
+now forbidden: 11
+> POST 8060 /_sim/set {"limited_allow": ["/query/apps", "/keypress/Home", "/nothing", "/query/icon/12", "/_sim/state"]}
+200 OK
+Content-Type: application/json
+now limited_allow: ["/query/apps", "/keypress/Home", "/nothing", "/query/icon/12", "/_sim/state"]
+> GET 8060 / 
+403 Forbidden
+Content-Type: text/plain; charset=utf-8
+ECP command not allowed in limited mode.
+> GET 8060 /query/device-info 
+403 Forbidden
+Content-Type: text/plain; charset=utf-8
+ECP command not allowed in limited mode.
+> GET 8060 /query/apps 
+200 OK
+Content-Type: text/xml; charset=utf-8
+<?xml version="1.0" encoding="UTF-8" ?>
+<apps>
+	<app id="tvinput.dtv" type="tvin" version="1.0.0">Live TV</app>
+	<app id="tvinput.hdmi1" type="tvin" version="1.0.0">HDMI 1</app>
+	<app id="tvinput.hdmi2" type="tvin" version="1.0.0">HDMI 2</app>
+	<app id="tvinput.hdmi3" type="tvin" version="1.0.0">HDMI 3</app>
+	<app id="tvinput.hdmi4" type="tvin" version="1.0.0">HDMI 4</app>
+	<app id="tvinput.cvbs" type="tvin" version="1.0.0">AV</app>
+	<app id="12" type="appl" version="5.2.0">Netflix</app>
+	<app id="13" type="appl" version="14.4.1">Prime Video</app>
+	<app id="837" type="appl" version="2.24.4">YouTube</app>
+	<app id="2285" type="appl" version="9.4.2">Hulu</app>
+	<app id="291097" type="appl" version="1.48.0">Disney Plus</app>
+	<app id="151908" type="appl" version="3.4.10">The Roku Channel</app>
+	<app id="13535" type="appl" version="8.4.2">Plex - Free Movies &amp; TV</app>
+	<app id="22297" type="appl" version="2024.12.1">Spotify Music</app>
+</apps>
+
+> GET 8060 /query/active-app 
+403 Forbidden
+Content-Type: text/plain; charset=utf-8
+ECP command not allowed in limited mode.
+> GET 8060 /query/media-player 
+403 Forbidden
+Content-Type: text/plain; charset=utf-8
+ECP command not allowed in limited mode.
+> GET 8060 /query/icon/12 
+200 OK
+Content-Type: image/png
+(69 bytes, SHA-256 c9bd82008f736adc70a14a7692aa28e82beb7878bb5701374679b6067b8eb015)
+> POST 8060 /keypress/Home 
+200 OK
+
+> POST 8060 /keydown/Up 
+403 Forbidden
+Content-Type: text/plain; charset=utf-8
+ECP command not allowed in limited mode.
+> POST 8060 /launch/12 
+403 Forbidden
+Content-Type: text/plain; charset=utf-8
+ECP command not allowed in limited mode.
+> POST 8060 /input?a=1 
+403 Forbidden
+Content-Type: text/plain; charset=utf-8
+ECP command not allowed in limited mode.
+> GET 8060 /nothing 
+404 Not Found
+
+> GET 8060 /keypress/Home 
+405 Method Not Allowed
+
+> HEAD 8060 / 
+403 Forbidden
+Content-Type: text/plain; charset=utf-8
+
+> HEAD 8060 /query/apps 
+200 OK
+Content-Type: text/xml; charset=utf-8
+
+> DELETE 8060 / 
+403 Forbidden
+Content-Type: text/plain; charset=utf-8
+ECP command not allowed in limited mode.
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+now keys: ["Home"]
+now requests: ["GET /", "GET /query/device-info", "GET /query/apps", "GET /query/active-app", "GET /query/media-player", "GET /query/icon/12", "POST /keypress/Home", "POST /keydown/Up", "POST /launch/12", "POST /input?a=1", "GET /nothing", "GET /keypress/Home", "HEAD /", "HEAD /query/apps", "DELETE /", "GET /", "GET /query/device-info", "GET /query/apps", "GET /query/active-app", "GET /query/media-player", "GET /query/icon/12", "POST /keypress/Home", "POST /keydown/Up", "POST /launch/12", "POST /input?a=1", "GET /nothing", "GET /keypress/Home", "HEAD /", "HEAD /query/apps", "DELETE /"]
+now forbidden: 20
+> POST 8060 /_sim/set {"limited_allow": []}
+200 OK
+Content-Type: application/json
+now limited_allow: []
+> GET 8060 / 
+403 Forbidden
+Content-Type: text/plain; charset=utf-8
+ECP command not allowed in limited mode.
+> GET 8060 /query/device-info 
+403 Forbidden
+Content-Type: text/plain; charset=utf-8
+ECP command not allowed in limited mode.
+> GET 8060 /query/apps 
+403 Forbidden
+Content-Type: text/plain; charset=utf-8
+ECP command not allowed in limited mode.
+> GET 8060 /query/active-app 
+403 Forbidden
+Content-Type: text/plain; charset=utf-8
+ECP command not allowed in limited mode.
+> GET 8060 /query/media-player 
+403 Forbidden
+Content-Type: text/plain; charset=utf-8
+ECP command not allowed in limited mode.
+> GET 8060 /query/icon/12 
+403 Forbidden
+Content-Type: text/plain; charset=utf-8
+ECP command not allowed in limited mode.
+> POST 8060 /keypress/Home 
+403 Forbidden
+Content-Type: text/plain; charset=utf-8
+ECP command not allowed in limited mode.
+> POST 8060 /keydown/Up 
+403 Forbidden
+Content-Type: text/plain; charset=utf-8
+ECP command not allowed in limited mode.
+> POST 8060 /launch/12 
+403 Forbidden
+Content-Type: text/plain; charset=utf-8
+ECP command not allowed in limited mode.
+> POST 8060 /input?a=1 
+403 Forbidden
+Content-Type: text/plain; charset=utf-8
+ECP command not allowed in limited mode.
+> GET 8060 /nothing 
+403 Forbidden
+Content-Type: text/plain; charset=utf-8
+ECP command not allowed in limited mode.
+> GET 8060 /keypress/Home 
+403 Forbidden
+Content-Type: text/plain; charset=utf-8
+ECP command not allowed in limited mode.
+> HEAD 8060 / 
+403 Forbidden
+Content-Type: text/plain; charset=utf-8
+
+> HEAD 8060 /query/apps 
+403 Forbidden
+Content-Type: text/plain; charset=utf-8
+
+> DELETE 8060 / 
+403 Forbidden
+Content-Type: text/plain; charset=utf-8
+ECP command not allowed in limited mode.
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+now requests: ["GET /", "GET /query/device-info", "GET /query/apps", "GET /query/active-app", "GET /query/media-player", "GET /query/icon/12", "POST /keypress/Home", "POST /keydown/Up", "POST /launch/12", "POST /input?a=1", "GET /nothing", "GET /keypress/Home", "HEAD /", "HEAD /query/apps", "DELETE /", "GET /", "GET /query/device-info", "GET /query/apps", "GET /query/active-app", "GET /query/media-player", "GET /query/icon/12", "POST /keypress/Home", "POST /keydown/Up", "POST /launch/12", "POST /input?a=1", "GET /nothing", "GET /keypress/Home", "HEAD /", "HEAD /query/apps", "DELETE /", "GET /", "GET /query/device-info", "GET /query/apps", "GET /query/active-app", "GET /query/media-player", "GET /query/icon/12", "POST /keypress/Home", "POST /keydown/Up", "POST /launch/12", "POST /input?a=1", "GET /nothing", "GET /keypress/Home", "HEAD /", "HEAD /query/apps", "DELETE /"]
+now forbidden: 35
+> POST 8060 /_sim/set {"control": "disabled", "limited_allow": ["/", "/query/device-info"]}
+200 OK
+Content-Type: application/json
+now control: "disabled"
+now limited_allow: ["/", "/query/device-info"]
+> GET 8060 / 
+403 Forbidden
+
+> GET 8060 /query/device-info 
+403 Forbidden
+
+> GET 8060 /query/apps 
+403 Forbidden
+
+> GET 8060 /query/active-app 
+403 Forbidden
+
+> GET 8060 /query/media-player 
+403 Forbidden
+
+> GET 8060 /query/icon/12 
+403 Forbidden
+
+> POST 8060 /keypress/Home 
+403 Forbidden
+
+> POST 8060 /keydown/Up 
+403 Forbidden
+
+> POST 8060 /launch/12 
+403 Forbidden
+
+> POST 8060 /input?a=1 
+403 Forbidden
+
+> GET 8060 /nothing 
+403 Forbidden
+
+> GET 8060 /keypress/Home 
+403 Forbidden
+
+> HEAD 8060 / 
+403 Forbidden
+
+> HEAD 8060 /query/apps 
+403 Forbidden
+
+> DELETE 8060 / 
+403 Forbidden
+
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+now requests: ["GET /", "GET /query/device-info", "GET /query/apps", "GET /query/active-app", "GET /query/media-player", "GET /query/icon/12", "POST /keypress/Home", "POST /keydown/Up", "POST /launch/12", "POST /input?a=1", "GET /nothing", "GET /keypress/Home", "HEAD /", "HEAD /query/apps", "DELETE /", "GET /", "GET /query/device-info", "GET /query/apps", "GET /query/active-app", "GET /query/media-player", "GET /query/icon/12", "POST /keypress/Home", "POST /keydown/Up", "POST /launch/12", "POST /input?a=1", "GET /nothing", "GET /keypress/Home", "HEAD /", "HEAD /query/apps", "DELETE /", "GET /", "GET /query/device-info", "GET /query/apps", "GET /query/active-app", "GET /query/media-player", "GET /query/icon/12", "POST /keypress/Home", "POST /keydown/Up", "POST /launch/12", "POST /input?a=1", "GET /nothing", "GET /keypress/Home", "HEAD /", "HEAD /query/apps", "DELETE /", "GET /", "GET /query/device-info", "GET /query/apps", "GET /query/active-app", "GET /query/media-player", "GET /query/icon/12", "POST /keypress/Home", "POST /keydown/Up", "POST /launch/12", "POST /input?a=1", "GET /nothing", "GET /keypress/Home", "HEAD /", "HEAD /query/apps", "DELETE /"]
+now forbidden: 50
+> POST 8060 /_sim/set {"control": "enabled", "clear": true}
+200 OK
+Content-Type: application/json
+now control: "enabled"
+now keys: []
+now requests: []
+now forbidden: 0
+> GET 8060 / 
+200 OK
+Content-Type: text/xml; charset=utf-8
+(the reply at line 8)
+> GET 8060 /query/device-info 
+200 OK
+Content-Type: text/xml; charset=utf-8
+(the reply at line 37)
+> GET 8060 /query/apps 
+200 OK
+Content-Type: text/xml; charset=utf-8
+(the reply at line 176)
+> GET 8060 /query/active-app 
+200 OK
+Content-Type: text/xml; charset=utf-8
+<?xml version="1.0" encoding="UTF-8" ?>
+<active-app>
+	<app>Roku</app>
+</active-app>
+
+> GET 8060 /query/media-player 
+200 OK
+Content-Type: text/xml; charset=utf-8
+<?xml version="1.0" encoding="UTF-8" ?>
+<player error="false" state="close"/>
+
+> GET 8060 /query/icon/12 
+200 OK
+Content-Type: image/png
+(69 bytes, SHA-256 c9bd82008f736adc70a14a7692aa28e82beb7878bb5701374679b6067b8eb015)
+> POST 8060 /keypress/Home 
+200 OK
+
+> POST 8060 /keydown/Up 
+200 OK
+
+> POST 8060 /launch/12 
+200 OK
+
+> POST 8060 /input?a=1 
+200 OK
+
+> GET 8060 /nothing 
+404 Not Found
+
+> GET 8060 /keypress/Home 
+405 Method Not Allowed
+
+> HEAD 8060 / 
+200 OK
+Content-Type: text/xml; charset=utf-8
+
+> HEAD 8060 /query/apps 
+200 OK
+Content-Type: text/xml; charset=utf-8
+
+> DELETE 8060 / 
+404 Not Found
+
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+now app: "12"
+now keys: ["Home", "down:Up"]
+now launches: [{"id": "12", "params": {}}]
+now inputs: [{"a": "1"}]
+now requests: ["GET /", "GET /query/device-info", "GET /query/apps", "GET /query/active-app", "GET /query/media-player", "GET /query/icon/12", "POST /keypress/Home", "POST /keydown/Up", "POST /launch/12", "POST /input?a=1", "GET /nothing", "GET /keypress/Home", "HEAD /", "HEAD /query/apps", "DELETE /"]

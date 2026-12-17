@@ -187,5 +187,43 @@ do {
     check(false, "tests/link_cases.json: \(error)")
 }
 
+// pinned: an app button goes to the TV its list was made for (#303)
+check(pinned(["tv", "app", "com.netflix.ninja"], to: "living") == ["-t", "living", "tv", "app", "com.netflix.ninja"],
+      "pinned: -t and the TV first (got \(pinned(["tv", "app", "com.netflix.ninja"], to: "living")))")
+check(pinned(["apps", "--json"], to: "") == ["apps", "--json"], "pinned: no TV named, beam's own (got \(pinned(["apps", "--json"], to: "")))")
+
+// ActionError: an action's failure is said until the next action, or for 8 s; nothing else clears it (#303)
+do {
+    let t0 = Date()
+    var e = ActionError()
+    check(e.shown(at: t0) == "", "ActionError: nothing to say at first")
+    e.failed("beam: no app com.example.app on living", at: t0)
+    check(e.shown(at: t0.addingTimeInterval(1)) == "beam: no app com.example.app on living",
+          "ActionError: said a second later (got \(e.shown(at: t0.addingTimeInterval(1)).debugDescription))")
+    check(e.shown(at: t0.addingTimeInterval(7.9)) != "", "ActionError: still said at 7.9 s")
+    check(e.shown(at: t0.addingTimeInterval(8.1)) == "", "ActionError: gone after 8 s")
+    e.failed("again", at: t0)
+    e.clear()
+    check(e.shown(at: t0) == "", "ActionError: the next action clears it")
+}
+
+// LineProcess: stderr's lines as they come, to onErrLine, and its last to onExit (#305)
+do {
+    let seen = Seen(), errs = Seen()
+    let p = LineProcess(onLine: { seen.lines.append($0) }, onErrLine: { errs.lines.append($0) },
+                        onExit: { seen.exit = ($0, $1) })
+    p.start("sh", ["-c", "echo 'cectv pipe: key: no such key' >&2; echo a; printf 'last' >&2"])
+    check(await eventually(5) { seen.exit != nil }, "LineProcess onErrLine: onExit comes")
+    check(errs.lines == ["cectv pipe: key: no such key"], "LineProcess: stderr's whole lines, as they come (got \(errs.lines))")
+    check(seen.lines == ["a"] && seen.exit?.1 == "last", "LineProcess: stdout and stderr's last line as before (got \(seen.lines), \(String(describing: seen.exit)))")
+}
+
+// pipeRefusal: what a pipe says when the TV refuses a command, and nothing else (#305)
+for (line, want) in [("cectv pipe: key: unknown key 'x'", "unknown key 'x'"),
+                     ("androidtv pipe: move: could not convert string to float: 'x'", "could not convert string to float: 'x'"),
+                     ("beam: something else", nil), ("warning: a note: here", nil), ("lgtv pipe: key", nil)] as [(String, String?)] {
+    check(pipeRefusal(line) == want, "pipeRefusal(\(line.debugDescription)) is \(String(describing: want)) (got \(String(describing: pipeRefusal(line))))")
+}
+
 print(failures == 0 ? "all passed" : "\(failures) failed")
 exit(failures == 0 ? 0 : 1)

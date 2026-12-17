@@ -375,9 +375,12 @@ func TestAFaultStopsTheTV(t *testing.T) {
 	w.told("a", "load")
 }
 
-// What's given up while its TV takes its time doesn't stop what plays there next.
+// What's given up while its TV takes its time doesn't stop what plays there next. The next takes
+// its time to get ready too (its look at the file, as on a busy computer: #407), and is waiting
+// its turn by the time the first is there.
 func TestALateStop(t *testing.T) {
 	w, to := newWall(t, "a chromecast cast")
+	script(t, filepath.Join(w.dir, "bin"), "ffprobe", `case "$*" in *b.mp4*) sleep 0.3 ;; esac`+"\n"+probed)
 	w.pace.command = 20 * time.Millisecond
 	a := w.tvs["a"]
 	a.holds = make(chan bool)
@@ -388,13 +391,14 @@ func TestALateStop(t *testing.T) {
 	w.until("the load", loads(1))
 	was := w.group.members[0]
 	w.do("play", to, w.film("b.mp4"))
-	time.Sleep(20 * time.Millisecond)
+	turn := w.finder.turns.at("192.0.2.1")
+	w.until("the next to wait its turn", func() bool { turn.mu.Lock(); defer turn.mu.Unlock(); return turn.now == 2 })
 	if !loads(1)() {
 		t.Error("the next didn't wait for the first: it may be the first that stays")
 	}
 	a.holds <- true // the first
 	w.until("it to go", func() bool { was.g.mu.Lock(); defer was.g.mu.Unlock(); return was.left })
-	w.until("the next", loads(2))
+	w.until("the next", func() (is bool) { w.put(func() { is = len(a.told) >= 2 }); return is }) // what, w.told says
 	a.holds <- true
 	w.states("a playing")
 	w.told("a", "load", "load")
@@ -816,7 +820,8 @@ func TestAJumpWhileADeviceFetches(t *testing.T) {
 func TestJoiningDuringAJump(t *testing.T) {
 	w, to := newWall(t, "a dlna", "b dlna")
 	a, b := w.tvs["a"], w.tvs["b"]
-	b.late, a.slow = make(chan bool), make(chan bool)
+	b.late, a.slow = make(chan bool), make(chan bool, 2)
+	t.Cleanup(func() { close(a.slow) })
 	w.do("play", to, w.film("a.mp4"))
 	w.states("a playing", "b connecting")
 	w.pass(graceLoad + time.Second)
@@ -845,7 +850,8 @@ func TestCommandsDuringTheLeadersJump(t *testing.T) {
 	w.put(func() { a.at = 500 })
 	w.until("its place", func() bool { return w.place("a") == 500 })
 	w.group.pace.command = 20 * time.Millisecond
-	a.slow = make(chan bool)
+	a.slow = make(chan bool, 2)
+	t.Cleanup(func() { close(a.slow) })
 	w.do("seek", nil, "100")
 	w.do("seek", nil, "200")
 	w.do("resync", nil)
@@ -858,7 +864,6 @@ func TestCommandsDuringTheLeadersJump(t *testing.T) {
 	if at := w.positions.Saved(src); at != 300 {
 		t.Error("it goes on from", at)
 	}
-	a.slow <- true
 }
 
 // A TV that was paused from its own remote stays so when all are taken elsewhere.

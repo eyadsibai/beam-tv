@@ -157,10 +157,16 @@ func TestPython(t *testing.T) {
 	python("", "quit")
 	h.until("the Python service to end", func() bool { return h.pid() == 0 })
 
-	// Idle ones replace each other without a word
+	// Status replaces an idle service from another install without a word.
 	python("", "stop")
-	h.ok("", "resync")
+	old = h.pid()
+	if old == 0 {
+		t.Fatal("the Python service didn't start")
+	}
 	h.ok("nothing queued\n", "status")
+	if pid := h.pid(); pid == 0 || pid == old {
+		t.Fatalf("status left service PID %d, want a replacement for %d", pid, old)
+	}
 	python("idle\n▶  1. a.mp4\n", "status") // its own queue, which it keeps
 	python("", "quit")
 }
@@ -335,6 +341,19 @@ func TestOnlyAddGoesOn(t *testing.T) {
 	}
 }
 
+// TestStopAServiceThatsEnding: a service of another install (an upgrade) that is ending by
+// itself hangs up without a word, and has let go of its lock by the time it's looked at. It
+// isn't playing, and nothing was stopped: stop says nothing is playing (#383).
+func TestStopAServiceThatsEnding(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	h.fake(func(string) string { return "" })
+	answer, err := h.client(io.Discard).send("stop", nil, nil, nil)
+	if err != nil || answer != nil {
+		t.Errorf("stop: %v, %v; want no answer, as from no service", answer, err)
+	}
+}
+
 func (h *home) client(stderr io.Writer) *client {
 	c := newClient(h.run, h.state, stderr)
 	c.helloWait, c.stopWait, c.startWait = 300*time.Millisecond, 300*time.Millisecond, 2*time.Second
@@ -429,11 +448,13 @@ func TestThePortIsForCastingOnly(t *testing.T) {
 	t.Parallel()
 	h := newHome(t)
 	i := slices.IndexFunc(h.env, func(e string) bool { return strings.HasPrefix(e, "DLNA_PORT=") })
-	l, err := net.Listen("tcp", "0.0.0.0:"+strings.TrimPrefix(h.env[i], "DLNA_PORT="))
+	// A port this test has, and then the home's: the one newHome picked may be another test's by now
+	l, err := net.Listen("tcp", "0.0.0.0:0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer l.Close()
+	h.env[i] = "DLNA_PORT=" + strconv.Itoa(l.Addr().(*net.TCPAddr).Port)
 	h.ok("", "resync")
 	if h.pid() == 0 {
 		t.Error(h.log())
@@ -448,6 +469,8 @@ func TestProgramName(t *testing.T) {
 	for line, want := range map[string]string{
 		"/usr/bin/cast daemon": "cast", "python3 -B /home/x/.local/bin/cast daemon": "cast", "/usr/bin/python3.12 -I -c print(1)": "python3.12",
 		"python3 -m http.server": "python3", "/bin/bash": "bash", "/opt/dlna cast 192.0.2.1 /v/secret.mp4": "dlna", "shred x": "shred", "": "",
+		"/Library/Frameworks/Python.framework/Versions/3.13/Resources/Python.app/Contents/MacOS/Python -I /path/bin/cast daemon": "cast",
+		"/usr/local/bin/Python /path/bin/cast daemon": "Python",
 	} {
 		var args []string
 		if line != "" {

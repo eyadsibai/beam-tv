@@ -248,3 +248,17 @@ func osText(err error) string {
 	}
 	return err.Error()
 }
+
+// Identity is the MAC address the TV at the address set up gives in its device info, as
+// remember saves it (device.Identifier).
+func (d *Driver) Identity(ctx context.Context) string {
+	if d.host == "" {
+		return ""
+	}
+	in, ok := d.deviceInfo(ctx, d.host, 2*time.Second)
+	if !ok {
+		return ""
+	}
+	mac, _ := in.dev.Get("wifiMac").(string)
+	return mac
+}

@@ -225,13 +225,9 @@ func TestBashCommandsAreTheBashBeams(t *testing.T) {
 }
 
 func TestDeclinedHandsTheRunBack(t *testing.T) {
-	home := sandbox(t, "BEAM_TV_box=\"dlna 127.0.0.9\"\nBEAM_TV_living=\"lg 127.0.0.8\"\n"+
+	sandbox(t, "BEAM_TV_box=\"dlna 127.0.0.9\"\nBEAM_TV_living=\"lg 127.0.0.8\"\n"+
 		"BEAM_TV_den=\"lg 127.0.0.7 speaker=bar\"\nBEAM_SPEAKER_bar=\"heos 127.0.0.6\"\n"+
 		"BEAM_TV_sam=\"samsung 127.0.0.5\"\n")
-	// a scene from before youtube was a command: beam youtube alone still runs it, in bash
-	if err := os.WriteFile(filepath.Join(home, "config", "beam", "scenes", "youtube"), []byte("vol 20\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
 	script := filepath.Join(t.TempDir(), "beam")
 	if err := os.WriteFile(script, []byte("#!/bin/sh\n"), 0o755); err != nil {
 		t.Fatal(err)
@@ -241,39 +237,15 @@ func TestDeclinedHandsTheRunBack(t *testing.T) {
 		env  map[string]string
 	}{
 		{[]string{"apps"}, nil},
-		{[]string{"-t", "box", "vol"}, nil},
-		{[]string{"box", "vol", "3"}, nil},
-		{[]string{"vol"}, map[string]string{"BEAM_TV": "box"}},
 		{[]string{"-t"}, nil},
-		{[]string{"-t", "kitchen", "vol"}, nil}, // the bash beam says there's no such TV
 		{[]string{"vol"}, map[string]string{"BEAM_NO_CORE": "1"}},
-		{[]string{"nope", "vol"}, nil},
-		{[]string{"box", "pipe"}, nil}, // another kind of TV
-		{[]string{"remote"}, map[string]string{"BEAM_TV": "box"}},
-		{[]string{"tv", "pipe"}, map[string]string{"BEAM_TV": "box"}},
-		{[]string{"box", "app", "netflix"}, nil}, // another kind of TV
-		{[]string{"-t", "box", "input"}, nil},
-		{[]string{"key", "up"}, map[string]string{"BEAM_TV": "box"}},
-		{[]string{"tv", "notify", "x"}, nil},
-		{[]string{"box", "apps", "--all"}, nil},
 		{[]string{"apps", "--json"}, nil},
-		{[]string{"box", "open", "https://example.com"}, nil}, // another kind of TV
-		{[]string{"-t", "box", "type", "hi"}, nil},
-		{[]string{"shot"}, map[string]string{"BEAM_TV": "box"}},
-		{[]string{"box", "play"}, nil},
-		{[]string{"box", "pair"}, nil},
-		{[]string{"box", "devmode", "renew"}, nil},
-		{[]string{"tv", "play"}, nil},
-		{[]string{"box", "youtube", "x"}, nil}, // another kind of TV
+		// what only the bash beam does for a TV set up for casting only (box)
 		{[]string{"box", "youtube", "search", "--on-tv", "x"}, nil},
 		{[]string{"-t", "box", "youtube", "search", "x"}, nil},
-		{[]string{"youtube"}, map[string]string{"BEAM_TV": "living"}}, // the scene called youtube
-		{[]string{"tv", "youtube", "x"}, nil},
-		{[]string{"-t", "living"}, nil}, // options alone: no command words at all
-		{[]string{"--tv=living", "-s", "den"}, nil},
+		{[]string{"-t", "box", "tv", "cast", "x.mkv"}, nil},
 		// what only the bash beam does for a Samsung TV
 		{[]string{"-t", "sam", "tv", "find"}, nil},
-		{[]string{"sam", "devmode"}, nil},
 		{[]string{"-t", "sam", "youtube", "search", "--on-tv", "x"}, nil},
 	} {
 		got := handedOver(t)
@@ -660,7 +632,7 @@ type lateTV struct {
 
 func (l lateTV) Pipe(context.Context, io.Reader, io.Writer) error  { signalled(l.t); return nil }
 func (l lateTV) Remote(context.Context, *os.File, io.Writer) error { signalled(l.t); return nil }
-func (l lateTV) SearchYouTube(context.Context, string) (string, error) {
+func (l lateTV) SearchYouTube(context.Context, string, func(string)) (string, error) {
 	signalled(l.t)
 	return "found", nil
 }
@@ -844,4 +816,31 @@ func endedBy(t *testing.T, exited <-chan error, sig syscall.Signal) {
 	case <-time.After(5 * time.Second):
 		t.Fatalf("%v didn't end it", sig)
 	}
+}
+
+// A signal that comes while a command is taking its signals (untilSignal) is never lost:
+// beam ends by it, or the command has it; it isn't left to a command that never got it (#386).
+func TestASignalWhileACommandTakesItsSignals(t *testing.T) {
+	if os.Getenv("BEAM_TEST_SIGNAL_CHILD") == "1" {
+		registering = func() {
+			syscall.Kill(os.Getpid(), syscall.SIGTERM)
+			time.Sleep(300 * time.Millisecond) // it has come by now
+		}
+		c := &command{beam: &beam{stdout: io.Discard, stderr: io.Discard}}
+		code := c.signalled(context.Background(), func(ctx context.Context) int {
+			ctx, catching := untilSignal(ctx, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+			defer catching.stop()
+			select {
+			case <-ctx.Done():
+				return c.stopped(ctx)
+			case <-time.After(3 * time.Second):
+				fmt.Println("swallowed")
+				return 0
+			}
+		})
+		fmt.Println("exit", code)
+		os.Exit(0)
+	}
+	next, _, _ := signalChild(t)
+	next("exit 143")
 }

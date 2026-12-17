@@ -43,6 +43,7 @@ struct RemoteView: View {
         }
         .background(KeyMonitor(handle: handleKey))
         .onAppear {
+            session.store = store
             session.start()
             session.tvKind = store.tvKind
             store.watching += 1
@@ -56,20 +57,29 @@ struct RemoteView: View {
 
     // MARK: sections
 
+    /// The header's line is a failure: the remote's own, or an action's (an app that didn't open)
+    private var failed: Bool {
+        !session.error.isEmpty || !session.keyError.isEmpty || (session.connected && store.busy.isEmpty && store.failing)
+    }
+
     private var header: some View {
         HStack(spacing: 12) {
             Image(systemName: "tv").font(.system(size: 24))
                 .opacity(session.connected ? 1 : 0.5)
             VStack(alignment: .leading, spacing: 1) {
                 Text(store.tvTitle).font(.title3.bold())
-                Text(!session.error.isEmpty ? session.error : (session.connected ? store.statusLine : "Connecting…"))
+                Text(!session.error.isEmpty ? session.error : !session.keyError.isEmpty ? session.keyError
+                     : (session.connected ? store.statusLine : "Connecting…"))
                     .font(.caption)
-                    .foregroundStyle(session.error.isEmpty ? Color.secondary : Color.red)
+                    .foregroundStyle(failed ? Color.red : Color.secondary)
                     .lineLimit(1)
             }
             Spacer()
             if !cec {
-                Button { Shell.fire("beam", ["tv", "peek"], timeout: nil) } label: { Image(systemName: "eye") }
+                Button {
+                    store.newAction()
+                    Shell.fire("beam", ["tv", "peek"], timeout: nil)
+                } label: { Image(systemName: "eye") }
                     .buttonStyle(.borderless).help("See the TV's screen")
             }
             Toggle("", isOn: Binding(get: { store.tvOn }, set: { store.setPower($0) }))
@@ -207,7 +217,7 @@ struct RemoteView: View {
             ForEach(rows, id: \.self) { row in
                 HStack(spacing: 6) {
                     ForEach(row) { app in
-                        Button { store.openApp(app.id) } label: {
+                        Button { store.openApp(app) } label: {
                             Text(app.label).lineLimit(1).frame(maxWidth: .infinity)
                         }
                         .help("Open \(app.label)")
@@ -246,7 +256,9 @@ struct RemoteView: View {
             VStack {
                 RoundKey(symbol: "house", help: "Home", lit: session.lit == "HOME") { session.key("HOME") }
                 Spacer()
-                RoundKey(symbol: "info.circle", help: "Info", lit: session.lit == "INFO") { session.key("INFO") }
+                RoundKey(symbol: "info.circle", help: session.tvInfo ? "Info" : "Info: this TV has nothing for it",
+                         lit: session.lit == "INFO") { session.key("INFO") }
+                    .disabled(!session.tvInfo).opacity(session.tvInfo ? 1 : 0.35)
             }
             .frame(maxWidth: .infinity)
         }
