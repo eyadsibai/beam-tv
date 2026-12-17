@@ -68,7 +68,7 @@
           doCheck = true;
           # The tests start HTTP servers on 127.0.0.1, which the macOS sandbox blocks otherwise
           __darwinAllowLocalNetworking = true;
-          # openssl: test_screen_setup makes the stand-in Sunshine's certificates with it;
+          # openssl: the Python simulators make their certificates with it (tests/sim/simcommon.py);
           # procps: test_emulator_script's StartTests look at the emulator's arguments with ps
           nativeCheckInputs = [ python3 jq openssl procps ];
           # On Linux the tests run in a network of their own, where no connection out is given

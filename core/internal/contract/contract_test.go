@@ -755,6 +755,62 @@ func TestTerminal_CtrlCTypedInAScriptsTerminal(t *testing.T) {
 	}
 }
 
+// In a terminal beam leads, a Ctrl-C typed reaches it and what it runs, and so does a signal
+// to its group.
+func TestTerminal_CtrlCTypedInATerminalBeamLeads(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS != "linux" {
+		t.Skip("Linux only")
+	}
+	for name, c := range map[string]struct {
+		stop func(tm *Terminal)
+		code int
+		says string
+	}{"Ctrl-C": {func(tm *Terminal) { tm.Type("\x03") }, 130, "child INT\r\n"},
+		"SIGTERM": {func(tm *Terminal) { tm.SignalGroup(syscall.SIGTERM) }, 143, "child TERM\r\n"}} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h := New(t)
+			h.Stub("child", `trap 'echo child INT; exit' INT; trap 'echo child TERM; exit' TERM; echo ready; `+
+				`while :; do sleep 0.05; done`)
+			h.File("install/bin/beam", "#!/bin/sh\ntrap 'exit 130' INT\ntrap 'exit 143' TERM\nchild\n", 0o755)
+			tm := h.LeadTerminal()
+			tm.WaitFor("ready")
+			c.stop(tm)
+			tm.WantEnd(c.code)
+			if s := tm.Screen(); !strings.HasSuffix(s, c.says) {
+				t.Errorf("the terminal shows %q", s)
+			}
+		})
+	}
+}
+
+func TestTerminal_ABeamLeaderThatLeavesEchoOff(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS != "linux" {
+		t.Skip("Linux only")
+	}
+	h := New(t)
+	stty, err := exec.LookPath("stty")
+	Need(t, err == nil, "needs stty")
+	h.must(os.Symlink(stty, h.Path("install/stty")))
+	h.File("install/bin/beam", `#!/bin/sh
+trap 'exit 130' INT
+"$HOME/install/stty" -echo || exit
+printf ready
+read -r line
+`, 0o755)
+	tm := h.LeadTerminal()
+	tm.WaitFor("ready")
+	tm.Type("\x03")
+	if r := tm.End(); r.Code != 130 {
+		t.Fatalf("exit %d, want 130; the terminal shows %q", r.Code, tm.Screen())
+	}
+	if said := failures(t, h, func(n *Home) { tm.t = n.t; tm.WantEnd(130) }); !strings.Contains(said, "didn't put the terminal back") {
+		t.Errorf("WantEnd said %q with echo left off", said)
+	}
+}
+
 func TestTerminal_LeftInAnotherState(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct {

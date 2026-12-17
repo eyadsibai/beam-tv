@@ -4,6 +4,7 @@ package contract
 
 import (
 	"os"
+	"runtime"
 	"strings"
 	"sync"
 	"syscall"
@@ -21,11 +22,12 @@ type Terminal struct {
 	master *os.File // the terminal's own side: the keyboard and the screen
 	tty    *os.File // the side the program has
 	before syscall.Termios
-	ctty   bool // the terminal is its session's: on macOS it goes when the session's leader does
 	screen output
 	gone   chan struct{} // closed to have the reading stop
 	read   chan struct{} // closed once it has, or the program has ended and all it wrote is in screen
 	hangUp sync.Once
+
+	leaderChecksSettings bool // the script's leader reports changes before its terminal can disappear
 }
 
 // Terminal starts beam with these arguments in a new terminal.
@@ -46,6 +48,18 @@ func (h *Home) KeysTerminal(args ...string) *Terminal {
 	return h.terminal(true, false, beamArgv(h, args))
 }
 
+// LeadTerminal is Terminal, with beam the leader of the terminal's session, as a program run
+// in a new terminal window is: a Ctrl-C typed reaches it and what it runs, as does
+// SignalGroup. Linux only: on macOS a terminal goes when its session's leader ends, with what's
+// still unread, and its settings can't be looked at.
+func (h *Home) LeadTerminal(args ...string) *Terminal {
+	h.t.Helper()
+	Need(h.t, runtime.GOOS == "linux", "a terminal beam leads is Linux only")
+	cmd := beamArgv(h, args)
+	cmd.ctty = true
+	return h.terminal(true, true, cmd)
+}
+
 // ScriptInTerminal is Script, in a new terminal that's its controlling one, as a loop typed
 // at a prompt is: Type("\x03") is a Ctrl-C, which reaches the script and what it runs. Once
 // the script has ended, the terminal shows "ended <exit code>" or "ended -<signal>", and Wait
@@ -54,7 +68,9 @@ func (h *Home) ScriptInTerminal(script string) *Terminal {
 	h.t.Helper()
 	os.Remove(h.Path("bin", leaderName))
 	h.must(os.Symlink(run.self, h.Path("bin", leaderName)))
-	return h.terminal(true, true, argv{"the script in a terminal", []string{h.Path("bin", leaderName), h.Path("bin/bash"), "-c", script}, true})
+	tm := h.terminal(true, true, argv{"the script in a terminal", []string{h.Path("bin", leaderName), h.Path("bin/bash"), "-c", script}, true})
+	tm.leaderChecksSettings = true
+	return tm
 }
 
 // argv is what a terminal runs, and what a test calls it.
@@ -76,7 +92,7 @@ func (h *Home) terminal(reads, writes bool, cmd argv) *Terminal {
 	if err != nil {
 		Need(h.t, false, "no pseudo-terminals: "+err.Error())
 	}
-	tm := &Terminal{master: master, tty: tty, ctty: cmd.ctty, gone: make(chan struct{}), read: make(chan struct{})}
+	tm := &Terminal{master: master, tty: tty, gone: make(chan struct{}), read: make(chan struct{})}
 	h.t.Cleanup(func() { tty.Close() })
 	tm.before = settings(h.t, tty)
 	h.t.Cleanup(tm.HangUp) // the master first: closing the tty waits for its output to be read
@@ -192,7 +208,7 @@ func (tm *Terminal) WantEnd(code int) {
 	if r.Code != code {
 		tm.t.Errorf("%s: exit %d, want %d; the terminal shows %q", tm.what, r.Code, code, tm.Screen())
 	}
-	if tm.ctty {
+	if tm.leaderChecksSettings {
 		if strings.Contains(tm.Screen(), leftChanged) {
 			tm.t.Errorf("%s didn't put the terminal back; the terminal shows %q", tm.what, tm.Screen())
 		}
