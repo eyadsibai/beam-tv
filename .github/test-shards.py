@@ -46,7 +46,6 @@ UNIT_LINUX = {
     "contract.test_beam_library": 48,
     "contract.test_beam_scenes": 10,
     "contract.test_beam_settings_go": 1,
-    "contract.test_beam_speakers": 81,
     "contract.test_beam_status": 32,
     "contract.test_cast_pipe": 76,
     "contract.test_caster": 267,
@@ -56,7 +55,6 @@ UNIT_LINUX = {
     "contract.test_harness": 1,
     "contract.test_lg_local": 1,
     "contract.test_names": 6,
-    "contract.test_roku": 1,
     "contract.test_web_send": 1,
     "test_androidtv": 1,
     "test_apps": 1,
@@ -92,7 +90,6 @@ UNIT_LINUX = {
 # test_caster_media are estimates, from Linux's: no macOS run has finished with them yet
 UNIT_MACOS = {
     "contract.test_beam_library": 60,
-    "contract.test_beam_speakers": 73,
     "contract.test_caster": 300,
     "contract.test_caster_media": 230,
     "contract.test_config": 28,
@@ -122,7 +119,6 @@ CONTRACT_GO_LINUX = {
     "test_beam_library": 34,
     "test_beam_scenes": 1,
     "test_beam_settings_go": 52,
-    "test_beam_speakers": 46,
     "test_beam_status": 18,
     "test_cast_pipe": 75,
     "test_caster": 1,
@@ -132,7 +128,6 @@ CONTRACT_GO_LINUX = {
     "test_harness": 1,
     "test_lg_local": 2,
     "test_names": 28,
-    "test_roku": 1,
     "test_web_send": 1,
 }
 CONTRACT_GO_MACOS = {
@@ -140,7 +135,6 @@ CONTRACT_GO_MACOS = {
     "test_beam_lg_youtube": 128,
     "test_beam_library": 40,
     "test_beam_settings_go": 40,
-    "test_beam_speakers": 43,
     "test_cast_pipe": 80,
     "test_dlna": 35,
     "test_lg_local": 2,
