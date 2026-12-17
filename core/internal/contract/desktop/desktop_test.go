@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"flag"
 	"fmt"
 	"os"
 	"os/exec"
@@ -19,8 +18,6 @@ import (
 	"time"
 )
 
-var update = flag.Bool("update", false, "write testdata/scenario.txt again, from tests/stubs/desktop.py")
-
 func TestMain(m *testing.M) {
 	if name := filepath.Base(os.Args[0]); slices.Contains(Names, name) {
 		os.Exit(Main(name, os.Args[1:]))
@@ -28,7 +25,7 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-// machine is a desktop folder and a PATH of its stand-ins: this binary, or desktop.py.
+// machine is a desktop folder and a PATH of its stand-ins (this binary).
 type machine struct {
 	t        *testing.T
 	dir, bin string
@@ -37,7 +34,7 @@ type machine struct {
 	wayland  string
 }
 
-func newMachine(t *testing.T, python string) *machine {
+func newMachine(t *testing.T) *machine {
 	t.Helper()
 	root := t.TempDir()
 	m := &machine{t: t, dir: filepath.Join(root, "desktop"), bin: filepath.Join(root, "bin"), home: filepath.Join(root, "home"),
@@ -52,13 +49,7 @@ func newMachine(t *testing.T, python string) *machine {
 		t.Fatal(err)
 	}
 	for _, name := range Names {
-		at := filepath.Join(m.bin, name)
-		if python == "" {
-			err = os.Symlink(self, at)
-		} else {
-			err = os.WriteFile(at, []byte(fmt.Sprintf("#!/bin/sh\nexec python3 -I -S '%s' %s \"$@\"\n", python, name)), 0o755)
-		}
-		if err != nil {
+		if err := os.Symlink(self, filepath.Join(m.bin, name)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -290,28 +281,16 @@ func transcript(t *testing.T, m *machine) string {
 	return strings.ReplaceAll(b.String(), m.home, "HOME")
 }
 
-// The Go stand-in does what desktop.py did, step for step (testdata/scenario.txt is
-// desktop.py's: go test -args -update writes it again, while desktop.py is there).
+// The Go stand-in does what desktop.py did, step for step: testdata/scenario.txt is
+// desktop.py's, the Python stand-in this replaced, from before it was deleted with the last
+// Python screen suite.
 func TestTheSameAsDesktopPy(t *testing.T) {
 	want := filepath.Join("testdata", "scenario.txt")
-	if *update {
-		py, err := filepath.Abs("../../../../tests/stubs/desktop.py")
-		if err != nil {
-			t.Fatal(err)
-		}
-		got := transcript(t, newMachine(t, py))
-		if err := os.MkdirAll("testdata", 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(want, []byte(got), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
 	b, err := os.ReadFile(want)
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := strings.Split(transcript(t, newMachine(t, "")), "\n")
+	got := strings.Split(transcript(t, newMachine(t)), "\n")
 	for i, line := range strings.Split(string(b), "\n") {
 		if i >= len(got) || got[i] != line {
 			g := ""
@@ -325,7 +304,7 @@ func TestTheSameAsDesktopPy(t *testing.T) {
 
 // A hang: the run that matches waits, before or after its part, once, with "hanging" there.
 func TestHang(t *testing.T) {
-	m := newMachine(t, "")
+	m := newMachine(t)
 	m.set(`{"hang": ["hyprctl output create", "after", 0.5]}`)
 	start := time.Now()
 	if code, _, _ := m.run("hyprctl", "monitors"); code != 0 || time.Since(start) > 400*time.Millisecond {
@@ -407,7 +386,7 @@ func TestHang(t *testing.T) {
 
 // Sunshine that can't make its log didn't start: nothing is noted of it.
 func TestSunshineWithoutItsLog(t *testing.T) {
-	m := newMachine(t, "")
+	m := newMachine(t)
 	conf := filepath.Join(m.home, "tv-screen.conf")
 	if err := os.WriteFile(conf, []byte("log_path = "+filepath.Join(m.home, "missing", "sunshine.log")+"\n"), 0o600); err != nil {
 		t.Fatal(err)
