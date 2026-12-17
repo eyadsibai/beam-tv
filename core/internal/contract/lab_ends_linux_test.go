@@ -51,6 +51,19 @@ func TestLab_ARunsHelperThatKeepsItsOutput(t *testing.T) {
 
 // A device's program that leaves something holding its output fails the run soon after the
 // device is stopped, without waiting for that to end.
+// A device that ends before it's ready says why, also when its stderr comes after its stdout
+// has ended: the lab waits for all of it.
+func TestLab_ADeviceThatEndsSaysWhy(t *testing.T) {
+	t.Parallel()
+	n := Lab(t)
+	h := New(t)
+	late := Device{IP: "192.0.2.9", Run: []string{"says-why-late"}, Ready: "ready"}
+	said := failures(t, h, func(h *Home) { n.Run(h, []Device{late}, "bash", "-c", "true") })
+	if !strings.Contains(said, `says-why-late ended before it said "ready": the reason it ended`) {
+		t.Errorf("it said %q", said)
+	}
+}
+
 func TestLab_ADevicesHelperThatKeepsItsOutput(t *testing.T) {
 	t.Parallel()
 	n := Lab(t)

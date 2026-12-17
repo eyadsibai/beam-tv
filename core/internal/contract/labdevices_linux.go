@@ -155,6 +155,7 @@ type labDevice struct {
 	program   *exec.Cmd // the device's Run
 	said      output    // its stderr
 	leftOpen  bool      // something it started kept its output open after it was stopped
+	ended     bool      // its program was ended (endProgram)
 }
 
 func startDevice(spec Device) (d *labDevice, err error) {
@@ -482,15 +483,35 @@ func (d *labDevice) close() {
 	if d.http != nil {
 		d.http.Close()
 	}
-	if d.program != nil { // its group: whatever it started goes too
-		syscall.Kill(-d.program.Process.Pid, syscall.SIGKILL)
-		// Killed, it isn't a clean exit, so Wait doesn't say ErrWaitDelay: what kept its output
-		// open is that Wait took the whole delay
-		start := time.Now()
-		d.program.Wait()
-		d.leftOpen = time.Since(start) >= helperGrace
-	}
+	d.endProgram()
 	d.done.Wait()
+}
+
+// exits waits until the device's program has exited, or for at most limit: it isn't reaped,
+// so Wait still has it (a zombie, in /proc, or gone).
+func (d *labDevice) exits(limit time.Duration) {
+	stat := fmt.Sprintf("/proc/%d/stat", d.program.Process.Pid)
+	for end := time.Now().Add(limit); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+		b, err := os.ReadFile(stat)
+		if i := bytes.LastIndexByte(b, ')'); err != nil || i >= 0 && i+2 < len(b) && b[i+2] == 'Z' {
+			return
+		}
+	}
+}
+
+// endProgram ends the device's program and its group (whatever it started goes too), once,
+// and waits for all it said on stderr.
+func (d *labDevice) endProgram() {
+	if d.program == nil || d.ended {
+		return
+	}
+	d.ended = true
+	syscall.Kill(-d.program.Process.Pid, syscall.SIGKILL)
+	// Killed, it isn't a clean exit, so Wait doesn't say ErrWaitDelay: what kept its output
+	// open is that Wait took the whole delay
+	start := time.Now()
+	d.program.Wait()
+	d.leftOpen = time.Since(start) >= helperGrace
 }
 
 // start runs the device's program, this binary under the program's name (contract.Main runs
@@ -527,13 +548,18 @@ func (d *labDevice) start() error {
 			ready <- false
 		}
 	}()
+	// What it said on stderr is read once it's ended: its stdout may end first, and exec copies
+	// its stderr on its own
 	select {
 	case ok := <-ready:
 		if ok {
 			return nil
 		}
+		d.exits(helperGrace) // its stdout has ended; it is ending, and may say why first
+		d.endProgram()
 		return fmt.Errorf("%s ended before it said %q: %s", d.spec.Run[0], d.spec.Ready, d.said.String())
 	case <-time.After(30 * time.Second):
+		d.endProgram()
 		return fmt.Errorf("%s didn't say %q in 30 s: %s", d.spec.Run[0], d.spec.Ready, d.said.String())
 	}
 }
