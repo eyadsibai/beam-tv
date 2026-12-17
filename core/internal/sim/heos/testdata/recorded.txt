@@ -1,0 +1,2263 @@
+> reset
+200 OK
+Content-Type: application/json
+{"host": "HOST", "players": [{"name": "Den", "pid": -1234, "model": "HEOS 1", "ip": "HOST"}, {"name": "Kitchen", "pid": 77, "model": "HEOS 3", "ip": "192.0.2.77"}], "volume": {"-1234": 30, "77": 10}, "muted": {"-1234": false, "77": false}, "play": "play", "mode": "ok", "refuse": null, "string_pids": false, "calls": []}
+> POST 1256 /_sim/set {"mode": "hangup"}
+200 OK
+Content-Type: application/json
+now mode: "hangup"
+> 1255 #1 "heos://player/get_players\r\n"
+hung up on
+> 1255 #2 "heos://player/get_players\r\n"
+hung up on
+> reset
+200 OK
+Content-Type: application/json
+now mode: "ok"
+> 1255 #3 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #3 "heos://player/get_volume?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_volume \", \"result\": \"success\", \"message\": \"pid=-1234&level=30\"}}\r\n"
+> 1255 #3 "heos://player/get_mute?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_mute \", \"result\": \"success\", \"message\": \"pid=-1234&state=off\"}}\r\n"
+> 1255 #3 "heos://player/get_play_state?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_play_state \", \"result\": \"success\", \"message\": \"pid=-1234&state=play\"}}\r\n"
+> 1255 #4 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #4 "heos://player/get_volume?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_volume \", \"result\": \"success\", \"message\": \"pid=-1234&level=30\"}}\r\n"
+> 1255 #4 "heos://player/get_mute?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_mute \", \"result\": \"success\", \"message\": \"pid=-1234&state=off\"}}\r\n"
+> 1255 #4 "heos://player/get_play_state?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_play_state \", \"result\": \"success\", \"message\": \"pid=-1234&state=play\"}}\r\n"
+> reset
+200 OK
+Content-Type: application/json
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> 1255 #5 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #5 "heos://player/get_volume?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_volume \", \"result\": \"success\", \"message\": \"pid=-1234&level=30\"}}\r\n"
+> 1255 #6 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #6 "heos://player/get_volume?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_volume \", \"result\": \"success\", \"message\": \"pid=-1234&level=30\"}}\r\n"
+> 1255 #7 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #7 "heos://player/get_volume?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_volume \", \"result\": \"success\", \"message\": \"pid=-1234&level=30\"}}\r\n"
+> 1255 #8 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #8 "heos://player/get_volume?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_volume \", \"result\": \"success\", \"message\": \"pid=-1234&level=30\"}}\r\n"
+> 1255 #9 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #9 "heos://player/set_volume?pid=-1234&level=44\r\n"
+"{\"heos\": {\"command\": \" player/ set_volume \", \"result\": \"success\", \"message\": \"pid=-1234&level=44\"}}\r\n"
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+now volume: {"-1234": 44, "77": 10}
+now calls: ["heos://player/get_players", "heos://player/get_volume?pid=-1234", "heos://player/get_players", "heos://player/get_volume?pid=-1234", "heos://player/get_players", "heos://player/get_volume?pid=-1234", "heos://player/get_players", "heos://player/get_volume?pid=-1234", "heos://player/get_players", "heos://player/set_volume?pid=-1234&level=44"]
+> reset
+200 OK
+Content-Type: application/json
+now volume: {"-1234": 30, "77": 10}
+now calls: []
+> 1255 #10 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #10 "heos://player/get_volume?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_volume \", \"result\": \"success\", \"message\": \"pid=-1234&level=30\"}}\r\n"
+> 1255 #10 "heos://player/get_mute?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_mute \", \"result\": \"success\", \"message\": \"pid=-1234&state=off\"}}\r\n"
+> 1255 #10 "heos://player/get_play_state?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_play_state \", \"result\": \"success\", \"message\": \"pid=-1234&state=play\"}}\r\n"
+> reset
+200 OK
+Content-Type: application/json
+> 1255 #11 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #11 "heos://player/get_volume?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_volume \", \"result\": \"success\", \"message\": \"pid=-1234&level=30\"}}\r\n"
+> 1255 #11 "heos://player/get_mute?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_mute \", \"result\": \"success\", \"message\": \"pid=-1234&state=off\"}}\r\n"
+> 1255 #11 "heos://player/get_play_state?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_play_state \", \"result\": \"success\", \"message\": \"pid=-1234&state=play\"}}\r\n"
+> POST 1256 /_sim/set {"muted": {"-1234": true}, "play": "stop"}
+200 OK
+Content-Type: application/json
+now muted: {"-1234": true, "77": false}
+now play: "stop"
+now calls: ["heos://player/get_players", "heos://player/get_volume?pid=-1234", "heos://player/get_mute?pid=-1234", "heos://player/get_play_state?pid=-1234"]
+> 1255 #12 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #12 "heos://player/get_volume?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_volume \", \"result\": \"success\", \"message\": \"pid=-1234&level=30\"}}\r\n"
+> 1255 #12 "heos://player/get_mute?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_mute \", \"result\": \"success\", \"message\": \"pid=-1234&state=on\"}}\r\n"
+> 1255 #12 "heos://player/get_play_state?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_play_state \", \"result\": \"success\", \"message\": \"pid=-1234&state=stop\"}}\r\n"
+> reset
+200 OK
+Content-Type: application/json
+now muted: {"-1234": false, "77": false}
+now play: "play"
+now calls: []
+> POST 1256 /_sim/set {"mode": "garbled"}
+200 OK
+Content-Type: application/json
+now mode: "garbled"
+> 1255 #13 "heos://player/get_players\r\n"
+"<html>not heos</html>\r\n"
+> reset
+200 OK
+Content-Type: application/json
+now mode: "ok"
+> POST 1256 /_sim/set {"muted": {"-1234": true}}
+200 OK
+Content-Type: application/json
+now muted: {"-1234": true, "77": false}
+> POST 1256 /_sim/set {"play": "play"}
+200 OK
+Content-Type: application/json
+> 1255 #14 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #14 "heos://player/get_volume?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_volume \", \"result\": \"success\", \"message\": \"pid=-1234&level=30\"}}\r\n"
+> 1255 #14 "heos://player/get_mute?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_mute \", \"result\": \"success\", \"message\": \"pid=-1234&state=on\"}}\r\n"
+> 1255 #14 "heos://player/get_play_state?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_play_state \", \"result\": \"success\", \"message\": \"pid=-1234&state=play\"}}\r\n"
+> POST 1256 /_sim/set {"play": "pause"}
+200 OK
+Content-Type: application/json
+now play: "pause"
+now calls: ["heos://player/get_players", "heos://player/get_volume?pid=-1234", "heos://player/get_mute?pid=-1234", "heos://player/get_play_state?pid=-1234"]
+> 1255 #15 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #15 "heos://player/get_volume?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_volume \", \"result\": \"success\", \"message\": \"pid=-1234&level=30\"}}\r\n"
+> 1255 #15 "heos://player/get_mute?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_mute \", \"result\": \"success\", \"message\": \"pid=-1234&state=on\"}}\r\n"
+> 1255 #15 "heos://player/get_play_state?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_play_state \", \"result\": \"success\", \"message\": \"pid=-1234&state=pause\"}}\r\n"
+> POST 1256 /_sim/set {"play": "stop"}
+200 OK
+Content-Type: application/json
+now play: "stop"
+now calls: ["heos://player/get_players", "heos://player/get_volume?pid=-1234", "heos://player/get_mute?pid=-1234", "heos://player/get_play_state?pid=-1234", "heos://player/get_players", "heos://player/get_volume?pid=-1234", "heos://player/get_mute?pid=-1234", "heos://player/get_play_state?pid=-1234"]
+> 1255 #16 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #16 "heos://player/get_volume?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_volume \", \"result\": \"success\", \"message\": \"pid=-1234&level=30\"}}\r\n"
+> 1255 #16 "heos://player/get_mute?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_mute \", \"result\": \"success\", \"message\": \"pid=-1234&state=on\"}}\r\n"
+> 1255 #16 "heos://player/get_play_state?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_play_state \", \"result\": \"success\", \"message\": \"pid=-1234&state=stop\"}}\r\n"
+> reset
+200 OK
+Content-Type: application/json
+now muted: {"-1234": false, "77": false}
+now play: "play"
+now calls: []
+> 1255 #17 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #17 "heos://player/get_volume?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_volume \", \"result\": \"success\", \"message\": \"pid=-1234&level=30\"}}\r\n"
+> 1255 #17 "heos://player/get_mute?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_mute \", \"result\": \"success\", \"message\": \"pid=-1234&state=off\"}}\r\n"
+> 1255 #17 "heos://player/get_play_state?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_play_state \", \"result\": \"success\", \"message\": \"pid=-1234&state=play\"}}\r\n"
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+now calls: ["heos://player/get_players", "heos://player/get_volume?pid=-1234", "heos://player/get_mute?pid=-1234", "heos://player/get_play_state?pid=-1234"]
+> reset
+200 OK
+Content-Type: application/json
+now calls: []
+> POST 1256 /_sim/set {"mode": "terse", "volume": {"-1234": 35}}
+200 OK
+Content-Type: application/json
+now volume: {"-1234": 35, "77": 10}
+now mode: "terse"
+> 1255 #18 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \"event/player_volume_changed\", \"message\": \"pid=1&level=5&mute=off\"}}\r\n"
+"{\"heos\": {\"command\": \"player/get_players\", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #18 "heos://player/get_volume?pid=-1234\r\n"
+"{\"heos\": {\"command\": \"event/player_volume_changed\", \"message\": \"pid=1&level=5&mute=off\"}}\r\n"
+"{\"heos\": {\"command\": \"player/get_volume\", \"result\": \"success\", \"message\": \"pid=-1234&level=35\"}}\r\n"
+> 1255 #18 "heos://player/get_mute?pid=-1234\r\n"
+"{\"heos\": {\"command\": \"event/player_volume_changed\", \"message\": \"pid=1&level=5&mute=off\"}}\r\n"
+"{\"heos\": {\"command\": \"player/get_mute\", \"result\": \"success\", \"message\": \"pid=-1234&state=off\"}}\r\n"
+> 1255 #18 "heos://player/get_play_state?pid=-1234\r\n"
+"{\"heos\": {\"command\": \"event/player_volume_changed\", \"message\": \"pid=1&level=5&mute=off\"}}\r\n"
+"{\"heos\": {\"command\": \"player/get_play_state\", \"result\": \"success\", \"message\": \"pid=-1234&state=play\"}}\r\n"
+> reset
+200 OK
+Content-Type: application/json
+now volume: {"-1234": 30, "77": 10}
+now mode: "ok"
+> 1255 #19 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #19 "heos://player/get_volume?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_volume \", \"result\": \"success\", \"message\": \"pid=-1234&level=30\"}}\r\n"
+> 1255 #19 "heos://player/get_mute?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_mute \", \"result\": \"success\", \"message\": \"pid=-1234&state=off\"}}\r\n"
+> 1255 #19 "heos://player/get_play_state?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_play_state \", \"result\": \"success\", \"message\": \"pid=-1234&state=play\"}}\r\n"
+> reset
+200 OK
+Content-Type: application/json
+> POST 1256 /_sim/set {"mode": "garbled"}
+200 OK
+Content-Type: application/json
+now mode: "garbled"
+> 1255 #20 "heos://player/get_players\r\n"
+"<html>not heos</html>\r\n"
+> POST 1256 /_sim/set {"mode": "silent"}
+200 OK
+Content-Type: application/json
+now mode: "silent"
+now calls: ["heos://player/get_players"]
+> 1255 #21 "heos://player/get_players\r\n"
+silence
+> POST 1256 /_sim/set {"mode": "ok", "refuse": {"eid": 2, "text": "ID Not Valid"}}
+200 OK
+Content-Type: application/json
+now mode: "ok"
+now refuse: {"eid": 2, "text": "ID Not Valid"}
+now calls: ["heos://player/get_players", "heos://player/get_players"]
+> 1255 #22 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #22 "heos://player/get_volume?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_volume \", \"result\": \"fail\", \"message\": \"eid=2&text=ID Not Valid\"}}\r\n"
+> reset
+200 OK
+Content-Type: application/json
+now refuse: null
+now calls: []
+> 1255 #23 "heos://player/get_volume?pid=77\r\n"
+"{\"heos\": {\"command\": \" player/ get_volume \", \"result\": \"success\", \"message\": \"pid=77&level=10\"}}\r\n"
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+now calls: ["heos://player/get_volume?pid=77"]
+> reset
+200 OK
+Content-Type: application/json
+now calls: []
+> 1255 #24 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #24 "heos://player/get_volume?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_volume \", \"result\": \"success\", \"message\": \"pid=-1234&level=30\"}}\r\n"
+> reset
+200 OK
+Content-Type: application/json
+> POST 1256 /_sim/set {"refuse": {"eid": 2, "text": "Bad\u001b]0;pwned\u0007 ID\nNot\tValid\u009bxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}}
+200 OK
+Content-Type: application/json
+now refuse: {"eid": 2, "text": "Bad\u001b]0;pwned\u0007 ID\nNot\tValid\u009bxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}
+> 1255 #25 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #25 "heos://player/get_volume?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_volume \", \"result\": \"fail\", \"message\": \"eid=2&text=Bad\\u001b]0;pwned\\u0007 ID\\nNot\\tValid\\u009bxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"}}\r\n"
+> reset
+200 OK
+Content-Type: application/json
+now refuse: null
+> POST 1256 /_sim/set {"mode": "nan"}
+200 OK
+Content-Type: application/json
+now mode: "nan"
+> 1255 #26 "heos://player/get_players\r\n"
+"{\"x\": NaN, \"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> reset
+200 OK
+Content-Type: application/json
+now mode: "ok"
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> POST 1256 /_sim/set {"mode": "huge"}
+200 OK
+Content-Type: application/json
+now mode: "huge"
+> 1255 #27 "heos://player/get_players\r\n"
+(307201 bytes, SHA-256 47a81cab70de125d381801553aa5298f0a0bff11a9cae6690dd29332fd30dd70)
+(and then silence)
+> reset
+200 OK
+Content-Type: application/json
+now mode: "ok"
+> POST 1256 /_sim/set {"mode": "chatty"}
+200 OK
+Content-Type: application/json
+now mode: "chatty"
+> 1255 #28 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \"event/player_volume_changed\", \"result\": \"success\", \"message\": \"pid=1&level=5\"}}\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"command under process\"}}\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #28 "heos://player/get_volume?pid=-1234\r\n"
+"{\"heos\": {\"command\": \"event/player_volume_changed\", \"result\": \"success\", \"message\": \"pid=1&level=5\"}}\r\n"
+"{\"heos\": {\"command\": \" player/ get_volume \", \"result\": \"success\", \"message\": \"command under process\"}}\r\n"
+"{\"heos\": {\"command\": \" player/ get_volume \", \"result\": \"success\", \"message\": \"pid=-1234&level=30\"}}\r\n"
+> 1255 #29 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \"event/player_volume_changed\", \"result\": \"success\", \"message\": \"pid=1&level=5\"}}\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"command under process\"}}\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #29 "heos://player/volume_up?pid=-1234&step=5\r\n"
+"{\"heos\": {\"command\": \"event/player_volume_changed\", \"result\": \"success\", \"message\": \"pid=1&level=5\"}}\r\n"
+"{\"heos\": {\"command\": \" player/ volume_up \", \"result\": \"success\", \"message\": \"command under process\"}}\r\n"
+"{\"heos\": {\"command\": \" player/ volume_up \", \"result\": \"success\", \"message\": \"pid=-1234&step=5\"}}\r\n"
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+now volume: {"-1234": 35, "77": 10}
+now calls: ["heos://player/get_players", "heos://player/get_volume?pid=-1234", "heos://player/get_players", "heos://player/volume_up?pid=-1234&step=5"]
+> reset
+200 OK
+Content-Type: application/json
+now volume: {"-1234": 30, "77": 10}
+now mode: "ok"
+now calls: []
+> POST 1256 /_sim/set {"mode": "hangup"}
+200 OK
+Content-Type: application/json
+now mode: "hangup"
+> 1255 #30 "heos://player/get_players\r\n"
+hung up on
+> 1255 #31 "heos://player/get_players\r\n"
+hung up on
+> reset
+200 OK
+Content-Type: application/json
+now mode: "ok"
+> 1255 #32 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #32 "heos://player/set_mute?pid=-1234&state=on\r\n"
+"{\"heos\": {\"command\": \" player/ set_mute \", \"result\": \"success\", \"message\": \"pid=-1234&state=on\"}}\r\n"
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+now muted: {"-1234": true, "77": false}
+now calls: ["heos://player/get_players", "heos://player/set_mute?pid=-1234&state=on"]
+> 1255 #33 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #33 "heos://player/set_mute?pid=-1234&state=off\r\n"
+"{\"heos\": {\"command\": \" player/ set_mute \", \"result\": \"success\", \"message\": \"pid=-1234&state=off\"}}\r\n"
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+now muted: {"-1234": false, "77": false}
+now calls: ["heos://player/get_players", "heos://player/set_mute?pid=-1234&state=on", "heos://player/get_players", "heos://player/set_mute?pid=-1234&state=off"]
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+now calls: []
+> reset
+200 OK
+Content-Type: application/json
+> POST 1256 /_sim/set {"string_pids": true}
+200 OK
+Content-Type: application/json
+now string_pids: true
+> 1255 #34 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": \"-1234\", \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": \"77\", \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #34 "heos://player/get_volume?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_volume \", \"result\": \"success\", \"message\": \"pid=-1234&level=30\"}}\r\n"
+> 1255 #35 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": \"-1234\", \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": \"77\", \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #35 "heos://player/set_mute?pid=-1234&state=on\r\n"
+"{\"heos\": {\"command\": \" player/ set_mute \", \"result\": \"success\", \"message\": \"pid=-1234&state=on\"}}\r\n"
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+now muted: {"-1234": true, "77": false}
+now calls: ["heos://player/get_players", "heos://player/get_volume?pid=-1234", "heos://player/get_players", "heos://player/set_mute?pid=-1234&state=on"]
+> reset
+200 OK
+Content-Type: application/json
+now muted: {"-1234": false, "77": false}
+now string_pids: false
+now calls: []
+> POST 1256 /_sim/set {"mode": "terse"}
+200 OK
+Content-Type: application/json
+now mode: "terse"
+> 1255 #36 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \"event/player_volume_changed\", \"message\": \"pid=1&level=5&mute=off\"}}\r\n"
+"{\"heos\": {\"command\": \"player/get_players\", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #36 "heos://player/get_volume?pid=-1234\r\n"
+"{\"heos\": {\"command\": \"event/player_volume_changed\", \"message\": \"pid=1&level=5&mute=off\"}}\r\n"
+"{\"heos\": {\"command\": \"player/get_volume\", \"result\": \"success\", \"message\": \"pid=-1234&level=30\"}}\r\n"
+> 1255 #37 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \"event/player_volume_changed\", \"message\": \"pid=1&level=5&mute=off\"}}\r\n"
+"{\"heos\": {\"command\": \"player/get_players\", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #37 "heos://player/volume_up?pid=-1234&step=5\r\n"
+"{\"heos\": {\"command\": \"event/player_volume_changed\", \"message\": \"pid=1&level=5&mute=off\"}}\r\n"
+"{\"heos\": {\"command\": \"player/volume_up\", \"result\": \"success\", \"message\": \"pid=-1234&step=5\"}}\r\n"
+> 1255 #38 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \"event/player_volume_changed\", \"message\": \"pid=1&level=5&mute=off\"}}\r\n"
+"{\"heos\": {\"command\": \"player/get_players\", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #38 "heos://player/set_mute?pid=-1234&state=off\r\n"
+"{\"heos\": {\"command\": \"event/player_volume_changed\", \"message\": \"pid=1&level=5&mute=off\"}}\r\n"
+"{\"heos\": {\"command\": \"player/set_mute\", \"result\": \"success\", \"message\": \"pid=-1234&state=off\"}}\r\n"
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+now volume: {"-1234": 35, "77": 10}
+now calls: ["heos://player/get_players", "heos://player/get_volume?pid=-1234", "heos://player/get_players", "heos://player/volume_up?pid=-1234&step=5", "heos://player/get_players", "heos://player/set_mute?pid=-1234&state=off"]
+> reset
+200 OK
+Content-Type: application/json
+now volume: {"-1234": 30, "77": 10}
+now mode: "ok"
+now calls: []
+> POST 1256 /_sim/set {"mode": "garbled"}
+200 OK
+Content-Type: application/json
+now mode: "garbled"
+> 1255 #39 "heos://player/get_players\r\n"
+"<html>not heos</html>\r\n"
+> POST 1256 /_sim/set {"mode": "not-an-object"}
+200 OK
+Content-Type: application/json
+now mode: "not-an-object"
+now calls: ["heos://player/get_players"]
+> 1255 #40 "heos://player/get_players\r\n"
+"[1, 2]\r\n"
+> reset
+200 OK
+Content-Type: application/json
+now mode: "ok"
+now calls: []
+> POST 1256 /_sim/set {"clear": true}
+200 OK
+Content-Type: application/json
+> 1255 #41 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #41 "heos://player/set_volume?pid=-1234&level=42\r\n"
+"{\"heos\": {\"command\": \" player/ set_volume \", \"result\": \"success\", \"message\": \"pid=-1234&level=42\"}}\r\n"
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+now volume: {"-1234": 42, "77": 10}
+now calls: ["heos://player/get_players", "heos://player/set_volume?pid=-1234&level=42"]
+> POST 1256 /_sim/set {"clear": true}
+200 OK
+Content-Type: application/json
+now calls: []
+> 1255 #42 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #42 "heos://player/set_volume?pid=-1234&level=0\r\n"
+"{\"heos\": {\"command\": \" player/ set_volume \", \"result\": \"success\", \"message\": \"pid=-1234&level=0\"}}\r\n"
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+now volume: {"-1234": 0, "77": 10}
+now calls: ["heos://player/get_players", "heos://player/set_volume?pid=-1234&level=0"]
+> POST 1256 /_sim/set {"clear": true}
+200 OK
+Content-Type: application/json
+now calls: []
+> 1255 #43 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #43 "heos://player/set_volume?pid=-1234&level=100\r\n"
+"{\"heos\": {\"command\": \" player/ set_volume \", \"result\": \"success\", \"message\": \"pid=-1234&level=100\"}}\r\n"
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+now volume: {"-1234": 100, "77": 10}
+now calls: ["heos://player/get_players", "heos://player/set_volume?pid=-1234&level=100"]
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+now volume: {"-1234": 30, "77": 10}
+now calls: []
+> POST 1256 /_sim/set {"players": [{"name": "A\u001b[2J room", "pid": -1234, "ip": "192.0.2.1"}, {"name": "Kitchen", "pid": 77, "ip": "192.0.2.2"}]}
+200 OK
+Content-Type: application/json
+now players: [{"name": "A\u001b[2J room", "pid": -1234, "ip": "192.0.2.1"}, {"name": "Kitchen", "pid": 77, "ip": "192.0.2.2"}]
+> 1255 #44 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"A\\u001b[2J room\", \"pid\": -1234, \"ip\": \"192.0.2.1\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"ip\": \"192.0.2.2\"}]}\r\n"
+> 1255 #45 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"A\\u001b[2J room\", \"pid\": -1234, \"ip\": \"192.0.2.1\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"ip\": \"192.0.2.2\"}]}\r\n"
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+now calls: ["heos://player/get_players", "heos://player/get_players"]
+> reset
+200 OK
+Content-Type: application/json
+now players: [{"name": "Den", "pid": -1234, "model": "HEOS 1", "ip": "HOST"}, {"name": "Kitchen", "pid": 77, "model": "HEOS 3", "ip": "192.0.2.77"}]
+now calls: []
+> POST 1256 /_sim/set {"mode": "silent"}
+200 OK
+Content-Type: application/json
+now mode: "silent"
+> 1255 #46 "heos://player/get_players\r\n"
+silence
+> reset
+200 OK
+Content-Type: application/json
+now mode: "ok"
+> POST 1256 /_sim/set {"players": [{"name": "Den", "pid": -1234, "model": "HEOS 1"}]}
+200 OK
+Content-Type: application/json
+now players: [{"name": "Den", "pid": -1234, "model": "HEOS 1"}]
+now volume: {"-1234": 30}
+now muted: {"-1234": false}
+> 1255 #47 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\"}]}\r\n"
+> 1255 #47 "heos://player/get_volume?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_volume \", \"result\": \"success\", \"message\": \"pid=-1234&level=30\"}}\r\n"
+> reset
+200 OK
+Content-Type: application/json
+now players: [{"name": "Den", "pid": -1234, "model": "HEOS 1", "ip": "HOST"}, {"name": "Kitchen", "pid": 77, "model": "HEOS 3", "ip": "192.0.2.77"}]
+now volume: {"-1234": 30, "77": 10}
+now muted: {"-1234": false, "77": false}
+> POST 1256 /_sim/set {"refuse": {"eid": 2, "text": "ID Not Valid"}}
+200 OK
+Content-Type: application/json
+now refuse: {"eid": 2, "text": "ID Not Valid"}
+> 1255 #48 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #48 "heos://player/get_volume?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_volume \", \"result\": \"fail\", \"message\": \"eid=2&text=ID Not Valid\"}}\r\n"
+> 1255 #49 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #49 "heos://player/set_volume?pid=-1234&level=20\r\n"
+"{\"heos\": {\"command\": \" player/ set_volume \", \"result\": \"fail\", \"message\": \"eid=2&text=ID Not Valid\"}}\r\n"
+> 1255 #50 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #50 "heos://player/volume_up?pid=-1234&step=5\r\n"
+"{\"heos\": {\"command\": \" player/ volume_up \", \"result\": \"fail\", \"message\": \"eid=2&text=ID Not Valid\"}}\r\n"
+> 1255 #51 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #51 "heos://player/set_mute?pid=-1234&state=on\r\n"
+"{\"heos\": {\"command\": \" player/ set_mute \", \"result\": \"fail\", \"message\": \"eid=2&text=ID Not Valid\"}}\r\n"
+> POST 1256 /_sim/set {"refuse": {"eid": 12}}
+200 OK
+Content-Type: application/json
+now refuse: {"eid": 12}
+now calls: ["heos://player/get_players", "heos://player/get_volume?pid=-1234", "heos://player/get_players", "heos://player/set_volume?pid=-1234&level=20", "heos://player/get_players", "heos://player/volume_up?pid=-1234&step=5", "heos://player/get_players", "heos://player/set_mute?pid=-1234&state=on"]
+> 1255 #52 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #52 "heos://player/set_mute?pid=-1234&state=off\r\n"
+"{\"heos\": {\"command\": \" player/ set_mute \", \"result\": \"fail\", \"message\": \"eid=12\"}}\r\n"
+> reset
+200 OK
+Content-Type: application/json
+now refuse: null
+now calls: []
+> 1255 #53 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #53 "heos://player/volume_up?pid=-1234&step=5\r\n"
+"{\"heos\": {\"command\": \" player/ volume_up \", \"result\": \"success\", \"message\": \"pid=-1234&step=5\"}}\r\n"
+> 1255 #54 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #54 "heos://player/volume_down?pid=-1234&step=5\r\n"
+"{\"heos\": {\"command\": \" player/ volume_down \", \"result\": \"success\", \"message\": \"pid=-1234&step=5\"}}\r\n"
+> 1255 #55 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #55 "heos://player/volume_down?pid=-1234&step=5\r\n"
+"{\"heos\": {\"command\": \" player/ volume_down \", \"result\": \"success\", \"message\": \"pid=-1234&step=5\"}}\r\n"
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+now volume: {"-1234": 25, "77": 10}
+now calls: ["heos://player/get_players", "heos://player/volume_up?pid=-1234&step=5", "heos://player/get_players", "heos://player/volume_down?pid=-1234&step=5", "heos://player/get_players", "heos://player/volume_down?pid=-1234&step=5"]
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+now volume: {"-1234": 30, "77": 10}
+now calls: []
+> 1255 #56 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #56 "heos://player/get_volume?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_volume \", \"result\": \"success\", \"message\": \"pid=-1234&level=30\"}}\r\n"
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+now calls: ["heos://player/get_players", "heos://player/get_volume?pid=-1234"]
+> reset
+200 OK
+Content-Type: application/json
+now calls: []
+> POST 1256 /_sim/set {"volume": {"-1234": 0}}
+200 OK
+Content-Type: application/json
+now volume: {"-1234": 0, "77": 10}
+> 1255 #57 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #57 "heos://player/get_volume?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_volume \", \"result\": \"success\", \"message\": \"pid=-1234&level=0\"}}\r\n"
+> reset
+200 OK
+Content-Type: application/json
+now volume: {"-1234": 30, "77": 10}
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> 1255 #58 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #58 "heos://player/get_volume?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_volume \", \"result\": \"success\", \"message\": \"pid=-1234&level=30\"}}\r\n"
+> 1255 #59 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #59 "heos://player/set_volume?pid=-1234&level=20\r\n"
+"{\"heos\": {\"command\": \" player/ set_volume \", \"result\": \"success\", \"message\": \"pid=-1234&level=20\"}}\r\n"
+> 1255 #60 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #60 "heos://player/volume_up?pid=-1234&step=5\r\n"
+"{\"heos\": {\"command\": \" player/ volume_up \", \"result\": \"success\", \"message\": \"pid=-1234&step=5\"}}\r\n"
+> 1255 #61 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #61 "heos://player/set_mute?pid=-1234&state=on\r\n"
+"{\"heos\": {\"command\": \" player/ set_mute \", \"result\": \"success\", \"message\": \"pid=-1234&state=on\"}}\r\n"
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+now volume: {"-1234": 25, "77": 10}
+now muted: {"-1234": true, "77": false}
+now calls: ["heos://player/get_players", "heos://player/get_volume?pid=-1234", "heos://player/get_players", "heos://player/set_volume?pid=-1234&level=20", "heos://player/get_players", "heos://player/volume_up?pid=-1234&step=5", "heos://player/get_players", "heos://player/set_mute?pid=-1234&state=on"]
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+> 1255 #62 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #62 "heos://player/set_mute?pid=-1234&state=off\r\n"
+"{\"heos\": {\"command\": \" player/ set_mute \", \"result\": \"success\", \"message\": \"pid=-1234&state=off\"}}\r\n"
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+now muted: {"-1234": false, "77": false}
+now calls: ["heos://player/get_players", "heos://player/get_volume?pid=-1234", "heos://player/get_players", "heos://player/set_volume?pid=-1234&level=20", "heos://player/get_players", "heos://player/volume_up?pid=-1234&step=5", "heos://player/get_players", "heos://player/set_mute?pid=-1234&state=on", "heos://player/get_players", "heos://player/set_mute?pid=-1234&state=off"]
+> reset
+200 OK
+Content-Type: application/json
+now volume: {"-1234": 30, "77": 10}
+now calls: []
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> 1255 #63 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #63 "heos://player/set_volume?pid=-1234&level=12\r\n"
+"{\"heos\": {\"command\": \" player/ set_volume \", \"result\": \"success\", \"message\": \"pid=-1234&level=12\"}}\r\n"
+> 1255 #64 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #64 "heos://player/get_volume?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_volume \", \"result\": \"success\", \"message\": \"pid=-1234&level=12\"}}\r\n"
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+now volume: {"-1234": 12, "77": 10}
+now calls: ["heos://player/get_players", "heos://player/set_volume?pid=-1234&level=12", "heos://player/get_players", "heos://player/get_volume?pid=-1234"]
+> reset
+200 OK
+Content-Type: application/json
+now volume: {"-1234": 30, "77": 10}
+now calls: []
+> 1255 #65 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #65 "heos://player/get_volume?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_volume \", \"result\": \"success\", \"message\": \"pid=-1234&level=30\"}}\r\n"
+> 1255 #66 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #66 "heos://player/set_volume?pid=-1234&level=20\r\n"
+"{\"heos\": {\"command\": \" player/ set_volume \", \"result\": \"success\", \"message\": \"pid=-1234&level=20\"}}\r\n"
+> 1255 #67 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #67 "heos://player/set_mute?pid=-1234&state=on\r\n"
+"{\"heos\": {\"command\": \" player/ set_mute \", \"result\": \"success\", \"message\": \"pid=-1234&state=on\"}}\r\n"
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+now volume: {"-1234": 20, "77": 10}
+now muted: {"-1234": true, "77": false}
+now calls: ["heos://player/get_players", "heos://player/get_volume?pid=-1234", "heos://player/get_players", "heos://player/set_volume?pid=-1234&level=20", "heos://player/get_players", "heos://player/set_mute?pid=-1234&state=on"]
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+now volume: {"-1234": 30, "77": 10}
+now muted: {"-1234": false, "77": false}
+now calls: []
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> 1255 #68 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #68 "heos://player/get_volume?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_volume \", \"result\": \"success\", \"message\": \"pid=-1234&level=30\"}}\r\n"
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> POST 1256 /_sim/set {"play": "pause"}
+200 OK
+Content-Type: application/json
+now play: "pause"
+> 1255 #69 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #69 "heos://player/get_volume?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_volume \", \"result\": \"success\", \"message\": \"pid=-1234&level=30\"}}\r\n"
+> 1255 #69 "heos://player/get_mute?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_mute \", \"result\": \"success\", \"message\": \"pid=-1234&state=off\"}}\r\n"
+> 1255 #69 "heos://player/get_play_state?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_play_state \", \"result\": \"success\", \"message\": \"pid=-1234&state=pause\"}}\r\n"
+> 1255 #70 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #70 "heos://player/get_play_state?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_play_state \", \"result\": \"success\", \"message\": \"pid=-1234&state=pause\"}}\r\n"
+> 1255 #71 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #71 "heos://player/get_mute?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_mute \", \"result\": \"success\", \"message\": \"pid=-1234&state=off\"}}\r\n"
+> reset
+200 OK
+Content-Type: application/json
+now play: "play"
+> 1255 #72 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #72 "heos://player/get_volume?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_volume \", \"result\": \"success\", \"message\": \"pid=-1234&level=30\"}}\r\n"
+> 1255 #72 "heos://player/set_volume?pid=-1234&level=60\r\n"
+"{\"heos\": {\"command\": \" player/ set_volume \", \"result\": \"success\", \"message\": \"pid=-1234&level=60\"}}\r\n"
+> 1255 #73 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #73 "heos://player/volume_down?pid=-1234&step=2\r\n"
+"{\"heos\": {\"command\": \" player/ volume_down \", \"result\": \"success\", \"message\": \"pid=-1234&step=2\"}}\r\n"
+> 1255 #74 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #74 "heos://player/get_volume?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_volume \", \"result\": \"success\", \"message\": \"pid=-1234&level=58\"}}\r\n"
+> 1255 #74 "heos://player/set_volume?pid=-1234&level=0\r\n"
+"{\"heos\": {\"command\": \" player/ set_volume \", \"result\": \"success\", \"message\": \"pid=-1234&level=0\"}}\r\n"
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+now volume: {"-1234": 0, "77": 10}
+now calls: ["heos://player/get_players", "heos://player/get_volume?pid=-1234", "heos://player/set_volume?pid=-1234&level=60", "heos://player/get_players", "heos://player/volume_down?pid=-1234&step=2", "heos://player/get_players", "heos://player/get_volume?pid=-1234", "heos://player/set_volume?pid=-1234&level=0"]
+> reset
+200 OK
+Content-Type: application/json
+now volume: {"-1234": 30, "77": 10}
+now calls: []
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> POST 1256 /_sim/set {"mode": "hangup"}
+200 OK
+Content-Type: application/json
+now mode: "hangup"
+> 1255 #1 "heos://player/get_players\r\n"
+hung up on
+> 1255 #2 "heos://player/get_players\r\n"
+hung up on
+> reset
+200 OK
+Content-Type: application/json
+now mode: "ok"
+> 1255 #3 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #3 "heos://player/get_volume?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_volume \", \"result\": \"success\", \"message\": \"pid=-1234&level=30\"}}\r\n"
+> 1255 #3 "heos://player/get_mute?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_mute \", \"result\": \"success\", \"message\": \"pid=-1234&state=off\"}}\r\n"
+> 1255 #3 "heos://player/get_play_state?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_play_state \", \"result\": \"success\", \"message\": \"pid=-1234&state=play\"}}\r\n"
+> 1255 #4 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #4 "heos://player/get_volume?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_volume \", \"result\": \"success\", \"message\": \"pid=-1234&level=30\"}}\r\n"
+> 1255 #4 "heos://player/get_mute?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_mute \", \"result\": \"success\", \"message\": \"pid=-1234&state=off\"}}\r\n"
+> 1255 #4 "heos://player/get_play_state?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_play_state \", \"result\": \"success\", \"message\": \"pid=-1234&state=play\"}}\r\n"
+> reset
+200 OK
+Content-Type: application/json
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> 1255 #5 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #5 "heos://player/get_volume?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_volume \", \"result\": \"success\", \"message\": \"pid=-1234&level=30\"}}\r\n"
+> 1255 #6 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #6 "heos://player/get_volume?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_volume \", \"result\": \"success\", \"message\": \"pid=-1234&level=30\"}}\r\n"
+> 1255 #7 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #7 "heos://player/get_volume?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_volume \", \"result\": \"success\", \"message\": \"pid=-1234&level=30\"}}\r\n"
+> 1255 #8 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #8 "heos://player/get_volume?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_volume \", \"result\": \"success\", \"message\": \"pid=-1234&level=30\"}}\r\n"
+> 1255 #9 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #9 "heos://player/set_volume?pid=-1234&level=44\r\n"
+"{\"heos\": {\"command\": \" player/ set_volume \", \"result\": \"success\", \"message\": \"pid=-1234&level=44\"}}\r\n"
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+now volume: {"-1234": 44, "77": 10}
+now calls: ["heos://player/get_players", "heos://player/get_volume?pid=-1234", "heos://player/get_players", "heos://player/get_volume?pid=-1234", "heos://player/get_players", "heos://player/get_volume?pid=-1234", "heos://player/get_players", "heos://player/get_volume?pid=-1234", "heos://player/get_players", "heos://player/set_volume?pid=-1234&level=44"]
+> reset
+200 OK
+Content-Type: application/json
+now volume: {"-1234": 30, "77": 10}
+now calls: []
+> 1255 #10 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #10 "heos://player/get_volume?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_volume \", \"result\": \"success\", \"message\": \"pid=-1234&level=30\"}}\r\n"
+> 1255 #10 "heos://player/get_mute?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_mute \", \"result\": \"success\", \"message\": \"pid=-1234&state=off\"}}\r\n"
+> 1255 #10 "heos://player/get_play_state?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_play_state \", \"result\": \"success\", \"message\": \"pid=-1234&state=play\"}}\r\n"
+> reset
+200 OK
+Content-Type: application/json
+> 1255 #11 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #11 "heos://player/get_volume?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_volume \", \"result\": \"success\", \"message\": \"pid=-1234&level=30\"}}\r\n"
+> 1255 #11 "heos://player/get_mute?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_mute \", \"result\": \"success\", \"message\": \"pid=-1234&state=off\"}}\r\n"
+> 1255 #11 "heos://player/get_play_state?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_play_state \", \"result\": \"success\", \"message\": \"pid=-1234&state=play\"}}\r\n"
+> POST 1256 /_sim/set {"muted": {"-1234": true}, "play": "stop"}
+200 OK
+Content-Type: application/json
+now muted: {"-1234": true, "77": false}
+now play: "stop"
+now calls: ["heos://player/get_players", "heos://player/get_volume?pid=-1234", "heos://player/get_mute?pid=-1234", "heos://player/get_play_state?pid=-1234"]
+> 1255 #12 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #12 "heos://player/get_volume?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_volume \", \"result\": \"success\", \"message\": \"pid=-1234&level=30\"}}\r\n"
+> 1255 #12 "heos://player/get_mute?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_mute \", \"result\": \"success\", \"message\": \"pid=-1234&state=on\"}}\r\n"
+> 1255 #12 "heos://player/get_play_state?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_play_state \", \"result\": \"success\", \"message\": \"pid=-1234&state=stop\"}}\r\n"
+> reset
+200 OK
+Content-Type: application/json
+now muted: {"-1234": false, "77": false}
+now play: "play"
+now calls: []
+> POST 1256 /_sim/set {"mode": "garbled"}
+200 OK
+Content-Type: application/json
+now mode: "garbled"
+> 1255 #13 "heos://player/get_players\r\n"
+"<html>not heos</html>\r\n"
+> reset
+200 OK
+Content-Type: application/json
+now mode: "ok"
+> POST 1256 /_sim/set {"muted": {"-1234": true}}
+200 OK
+Content-Type: application/json
+now muted: {"-1234": true, "77": false}
+> POST 1256 /_sim/set {"play": "play"}
+200 OK
+Content-Type: application/json
+> 1255 #14 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #14 "heos://player/get_volume?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_volume \", \"result\": \"success\", \"message\": \"pid=-1234&level=30\"}}\r\n"
+> 1255 #14 "heos://player/get_mute?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_mute \", \"result\": \"success\", \"message\": \"pid=-1234&state=on\"}}\r\n"
+> 1255 #14 "heos://player/get_play_state?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_play_state \", \"result\": \"success\", \"message\": \"pid=-1234&state=play\"}}\r\n"
+> POST 1256 /_sim/set {"play": "pause"}
+200 OK
+Content-Type: application/json
+now play: "pause"
+now calls: ["heos://player/get_players", "heos://player/get_volume?pid=-1234", "heos://player/get_mute?pid=-1234", "heos://player/get_play_state?pid=-1234"]
+> 1255 #15 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #15 "heos://player/get_volume?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_volume \", \"result\": \"success\", \"message\": \"pid=-1234&level=30\"}}\r\n"
+> 1255 #15 "heos://player/get_mute?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_mute \", \"result\": \"success\", \"message\": \"pid=-1234&state=on\"}}\r\n"
+> 1255 #15 "heos://player/get_play_state?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_play_state \", \"result\": \"success\", \"message\": \"pid=-1234&state=pause\"}}\r\n"
+> POST 1256 /_sim/set {"play": "stop"}
+200 OK
+Content-Type: application/json
+now play: "stop"
+now calls: ["heos://player/get_players", "heos://player/get_volume?pid=-1234", "heos://player/get_mute?pid=-1234", "heos://player/get_play_state?pid=-1234", "heos://player/get_players", "heos://player/get_volume?pid=-1234", "heos://player/get_mute?pid=-1234", "heos://player/get_play_state?pid=-1234"]
+> 1255 #16 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #16 "heos://player/get_volume?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_volume \", \"result\": \"success\", \"message\": \"pid=-1234&level=30\"}}\r\n"
+> 1255 #16 "heos://player/get_mute?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_mute \", \"result\": \"success\", \"message\": \"pid=-1234&state=on\"}}\r\n"
+> 1255 #16 "heos://player/get_play_state?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_play_state \", \"result\": \"success\", \"message\": \"pid=-1234&state=stop\"}}\r\n"
+> reset
+200 OK
+Content-Type: application/json
+now muted: {"-1234": false, "77": false}
+now play: "play"
+now calls: []
+> 1255 #17 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #17 "heos://player/get_volume?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_volume \", \"result\": \"success\", \"message\": \"pid=-1234&level=30\"}}\r\n"
+> 1255 #17 "heos://player/get_mute?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_mute \", \"result\": \"success\", \"message\": \"pid=-1234&state=off\"}}\r\n"
+> 1255 #17 "heos://player/get_play_state?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_play_state \", \"result\": \"success\", \"message\": \"pid=-1234&state=play\"}}\r\n"
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+now calls: ["heos://player/get_players", "heos://player/get_volume?pid=-1234", "heos://player/get_mute?pid=-1234", "heos://player/get_play_state?pid=-1234"]
+> reset
+200 OK
+Content-Type: application/json
+now calls: []
+> POST 1256 /_sim/set {"mode": "terse", "volume": {"-1234": 35}}
+200 OK
+Content-Type: application/json
+now volume: {"-1234": 35, "77": 10}
+now mode: "terse"
+> 1255 #18 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \"event/player_volume_changed\", \"message\": \"pid=1&level=5&mute=off\"}}\r\n"
+"{\"heos\": {\"command\": \"player/get_players\", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #18 "heos://player/get_volume?pid=-1234\r\n"
+"{\"heos\": {\"command\": \"event/player_volume_changed\", \"message\": \"pid=1&level=5&mute=off\"}}\r\n"
+"{\"heos\": {\"command\": \"player/get_volume\", \"result\": \"success\", \"message\": \"pid=-1234&level=35\"}}\r\n"
+> 1255 #18 "heos://player/get_mute?pid=-1234\r\n"
+"{\"heos\": {\"command\": \"event/player_volume_changed\", \"message\": \"pid=1&level=5&mute=off\"}}\r\n"
+"{\"heos\": {\"command\": \"player/get_mute\", \"result\": \"success\", \"message\": \"pid=-1234&state=off\"}}\r\n"
+> 1255 #18 "heos://player/get_play_state?pid=-1234\r\n"
+"{\"heos\": {\"command\": \"event/player_volume_changed\", \"message\": \"pid=1&level=5&mute=off\"}}\r\n"
+"{\"heos\": {\"command\": \"player/get_play_state\", \"result\": \"success\", \"message\": \"pid=-1234&state=play\"}}\r\n"
+> reset
+200 OK
+Content-Type: application/json
+now volume: {"-1234": 30, "77": 10}
+now mode: "ok"
+> 1255 #19 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #19 "heos://player/get_volume?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_volume \", \"result\": \"success\", \"message\": \"pid=-1234&level=30\"}}\r\n"
+> 1255 #19 "heos://player/get_mute?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_mute \", \"result\": \"success\", \"message\": \"pid=-1234&state=off\"}}\r\n"
+> 1255 #19 "heos://player/get_play_state?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_play_state \", \"result\": \"success\", \"message\": \"pid=-1234&state=play\"}}\r\n"
+> reset
+200 OK
+Content-Type: application/json
+> POST 1256 /_sim/set {"mode": "garbled"}
+200 OK
+Content-Type: application/json
+now mode: "garbled"
+> 1255 #20 "heos://player/get_players\r\n"
+"<html>not heos</html>\r\n"
+> POST 1256 /_sim/set {"mode": "silent"}
+200 OK
+Content-Type: application/json
+now mode: "silent"
+now calls: ["heos://player/get_players"]
+> 1255 #21 "heos://player/get_players\r\n"
+silence
+> POST 1256 /_sim/set {"mode": "ok", "refuse": {"eid": 2, "text": "ID Not Valid"}}
+200 OK
+Content-Type: application/json
+now mode: "ok"
+now refuse: {"eid": 2, "text": "ID Not Valid"}
+now calls: ["heos://player/get_players", "heos://player/get_players"]
+> 1255 #22 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #22 "heos://player/get_volume?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_volume \", \"result\": \"fail\", \"message\": \"eid=2&text=ID Not Valid\"}}\r\n"
+> reset
+200 OK
+Content-Type: application/json
+now refuse: null
+now calls: []
+> 1255 #23 "heos://player/get_volume?pid=77\r\n"
+"{\"heos\": {\"command\": \" player/ get_volume \", \"result\": \"success\", \"message\": \"pid=77&level=10\"}}\r\n"
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+now calls: ["heos://player/get_volume?pid=77"]
+> reset
+200 OK
+Content-Type: application/json
+now calls: []
+> 1255 #24 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #24 "heos://player/get_volume?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_volume \", \"result\": \"success\", \"message\": \"pid=-1234&level=30\"}}\r\n"
+> reset
+200 OK
+Content-Type: application/json
+> POST 1256 /_sim/set {"refuse": {"eid": 2, "text": "Bad\u001b]0;pwned\u0007 ID\nNot\tValid\u009bxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}}
+200 OK
+Content-Type: application/json
+now refuse: {"eid": 2, "text": "Bad\u001b]0;pwned\u0007 ID\nNot\tValid\u009bxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}
+> 1255 #25 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #25 "heos://player/get_volume?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_volume \", \"result\": \"fail\", \"message\": \"eid=2&text=Bad\\u001b]0;pwned\\u0007 ID\\nNot\\tValid\\u009bxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"}}\r\n"
+> reset
+200 OK
+Content-Type: application/json
+now refuse: null
+> POST 1256 /_sim/set {"mode": "nan"}
+200 OK
+Content-Type: application/json
+now mode: "nan"
+> 1255 #26 "heos://player/get_players\r\n"
+"{\"x\": NaN, \"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> reset
+200 OK
+Content-Type: application/json
+now mode: "ok"
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> POST 1256 /_sim/set {"mode": "huge"}
+200 OK
+Content-Type: application/json
+now mode: "huge"
+> 1255 #27 "heos://player/get_players\r\n"
+(307201 bytes, SHA-256 47a81cab70de125d381801553aa5298f0a0bff11a9cae6690dd29332fd30dd70)
+(and then silence)
+> reset
+200 OK
+Content-Type: application/json
+now mode: "ok"
+> POST 1256 /_sim/set {"mode": "chatty"}
+200 OK
+Content-Type: application/json
+now mode: "chatty"
+> 1255 #28 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \"event/player_volume_changed\", \"result\": \"success\", \"message\": \"pid=1&level=5\"}}\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"command under process\"}}\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #28 "heos://player/get_volume?pid=-1234\r\n"
+"{\"heos\": {\"command\": \"event/player_volume_changed\", \"result\": \"success\", \"message\": \"pid=1&level=5\"}}\r\n"
+"{\"heos\": {\"command\": \" player/ get_volume \", \"result\": \"success\", \"message\": \"command under process\"}}\r\n"
+"{\"heos\": {\"command\": \" player/ get_volume \", \"result\": \"success\", \"message\": \"pid=-1234&level=30\"}}\r\n"
+> 1255 #29 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \"event/player_volume_changed\", \"result\": \"success\", \"message\": \"pid=1&level=5\"}}\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"command under process\"}}\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #29 "heos://player/volume_up?pid=-1234&step=5\r\n"
+"{\"heos\": {\"command\": \"event/player_volume_changed\", \"result\": \"success\", \"message\": \"pid=1&level=5\"}}\r\n"
+"{\"heos\": {\"command\": \" player/ volume_up \", \"result\": \"success\", \"message\": \"command under process\"}}\r\n"
+"{\"heos\": {\"command\": \" player/ volume_up \", \"result\": \"success\", \"message\": \"pid=-1234&step=5\"}}\r\n"
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+now volume: {"-1234": 35, "77": 10}
+now calls: ["heos://player/get_players", "heos://player/get_volume?pid=-1234", "heos://player/get_players", "heos://player/volume_up?pid=-1234&step=5"]
+> reset
+200 OK
+Content-Type: application/json
+now volume: {"-1234": 30, "77": 10}
+now mode: "ok"
+now calls: []
+> POST 1256 /_sim/set {"mode": "hangup"}
+200 OK
+Content-Type: application/json
+now mode: "hangup"
+> 1255 #30 "heos://player/get_players\r\n"
+hung up on
+> 1255 #31 "heos://player/get_players\r\n"
+hung up on
+> reset
+200 OK
+Content-Type: application/json
+now mode: "ok"
+> 1255 #32 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #32 "heos://player/set_mute?pid=-1234&state=on\r\n"
+"{\"heos\": {\"command\": \" player/ set_mute \", \"result\": \"success\", \"message\": \"pid=-1234&state=on\"}}\r\n"
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+now muted: {"-1234": true, "77": false}
+now calls: ["heos://player/get_players", "heos://player/set_mute?pid=-1234&state=on"]
+> 1255 #33 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #33 "heos://player/set_mute?pid=-1234&state=off\r\n"
+"{\"heos\": {\"command\": \" player/ set_mute \", \"result\": \"success\", \"message\": \"pid=-1234&state=off\"}}\r\n"
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+now muted: {"-1234": false, "77": false}
+now calls: ["heos://player/get_players", "heos://player/set_mute?pid=-1234&state=on", "heos://player/get_players", "heos://player/set_mute?pid=-1234&state=off"]
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+now calls: []
+> reset
+200 OK
+Content-Type: application/json
+> POST 1256 /_sim/set {"string_pids": true}
+200 OK
+Content-Type: application/json
+now string_pids: true
+> 1255 #34 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": \"-1234\", \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": \"77\", \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #34 "heos://player/get_volume?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_volume \", \"result\": \"success\", \"message\": \"pid=-1234&level=30\"}}\r\n"
+> 1255 #35 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": \"-1234\", \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": \"77\", \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #35 "heos://player/set_mute?pid=-1234&state=on\r\n"
+"{\"heos\": {\"command\": \" player/ set_mute \", \"result\": \"success\", \"message\": \"pid=-1234&state=on\"}}\r\n"
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+now muted: {"-1234": true, "77": false}
+now calls: ["heos://player/get_players", "heos://player/get_volume?pid=-1234", "heos://player/get_players", "heos://player/set_mute?pid=-1234&state=on"]
+> reset
+200 OK
+Content-Type: application/json
+now muted: {"-1234": false, "77": false}
+now string_pids: false
+now calls: []
+> POST 1256 /_sim/set {"mode": "terse"}
+200 OK
+Content-Type: application/json
+now mode: "terse"
+> 1255 #36 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \"event/player_volume_changed\", \"message\": \"pid=1&level=5&mute=off\"}}\r\n"
+"{\"heos\": {\"command\": \"player/get_players\", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #36 "heos://player/get_volume?pid=-1234\r\n"
+"{\"heos\": {\"command\": \"event/player_volume_changed\", \"message\": \"pid=1&level=5&mute=off\"}}\r\n"
+"{\"heos\": {\"command\": \"player/get_volume\", \"result\": \"success\", \"message\": \"pid=-1234&level=30\"}}\r\n"
+> 1255 #37 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \"event/player_volume_changed\", \"message\": \"pid=1&level=5&mute=off\"}}\r\n"
+"{\"heos\": {\"command\": \"player/get_players\", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #37 "heos://player/volume_up?pid=-1234&step=5\r\n"
+"{\"heos\": {\"command\": \"event/player_volume_changed\", \"message\": \"pid=1&level=5&mute=off\"}}\r\n"
+"{\"heos\": {\"command\": \"player/volume_up\", \"result\": \"success\", \"message\": \"pid=-1234&step=5\"}}\r\n"
+> 1255 #38 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \"event/player_volume_changed\", \"message\": \"pid=1&level=5&mute=off\"}}\r\n"
+"{\"heos\": {\"command\": \"player/get_players\", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #38 "heos://player/set_mute?pid=-1234&state=off\r\n"
+"{\"heos\": {\"command\": \"event/player_volume_changed\", \"message\": \"pid=1&level=5&mute=off\"}}\r\n"
+"{\"heos\": {\"command\": \"player/set_mute\", \"result\": \"success\", \"message\": \"pid=-1234&state=off\"}}\r\n"
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+now volume: {"-1234": 35, "77": 10}
+now calls: ["heos://player/get_players", "heos://player/get_volume?pid=-1234", "heos://player/get_players", "heos://player/volume_up?pid=-1234&step=5", "heos://player/get_players", "heos://player/set_mute?pid=-1234&state=off"]
+> reset
+200 OK
+Content-Type: application/json
+now volume: {"-1234": 30, "77": 10}
+now mode: "ok"
+now calls: []
+> POST 1256 /_sim/set {"mode": "garbled"}
+200 OK
+Content-Type: application/json
+now mode: "garbled"
+> 1255 #39 "heos://player/get_players\r\n"
+"<html>not heos</html>\r\n"
+> POST 1256 /_sim/set {"mode": "not-an-object"}
+200 OK
+Content-Type: application/json
+now mode: "not-an-object"
+now calls: ["heos://player/get_players"]
+> 1255 #40 "heos://player/get_players\r\n"
+"[1, 2]\r\n"
+> reset
+200 OK
+Content-Type: application/json
+now mode: "ok"
+now calls: []
+> POST 1256 /_sim/set {"clear": true}
+200 OK
+Content-Type: application/json
+> 1255 #41 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #41 "heos://player/set_volume?pid=-1234&level=42\r\n"
+"{\"heos\": {\"command\": \" player/ set_volume \", \"result\": \"success\", \"message\": \"pid=-1234&level=42\"}}\r\n"
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+now volume: {"-1234": 42, "77": 10}
+now calls: ["heos://player/get_players", "heos://player/set_volume?pid=-1234&level=42"]
+> POST 1256 /_sim/set {"clear": true}
+200 OK
+Content-Type: application/json
+now calls: []
+> 1255 #42 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #42 "heos://player/set_volume?pid=-1234&level=0\r\n"
+"{\"heos\": {\"command\": \" player/ set_volume \", \"result\": \"success\", \"message\": \"pid=-1234&level=0\"}}\r\n"
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+now volume: {"-1234": 0, "77": 10}
+now calls: ["heos://player/get_players", "heos://player/set_volume?pid=-1234&level=0"]
+> POST 1256 /_sim/set {"clear": true}
+200 OK
+Content-Type: application/json
+now calls: []
+> 1255 #43 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #43 "heos://player/set_volume?pid=-1234&level=100\r\n"
+"{\"heos\": {\"command\": \" player/ set_volume \", \"result\": \"success\", \"message\": \"pid=-1234&level=100\"}}\r\n"
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+now volume: {"-1234": 100, "77": 10}
+now calls: ["heos://player/get_players", "heos://player/set_volume?pid=-1234&level=100"]
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+now volume: {"-1234": 30, "77": 10}
+now calls: []
+> POST 1256 /_sim/set {"players": [{"name": "A\u001b[2J room", "pid": -1234, "ip": "192.0.2.1"}, {"name": "Kitchen", "pid": 77, "ip": "192.0.2.2"}]}
+200 OK
+Content-Type: application/json
+now players: [{"name": "A\u001b[2J room", "pid": -1234, "ip": "192.0.2.1"}, {"name": "Kitchen", "pid": 77, "ip": "192.0.2.2"}]
+> 1255 #44 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"A\\u001b[2J room\", \"pid\": -1234, \"ip\": \"192.0.2.1\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"ip\": \"192.0.2.2\"}]}\r\n"
+> 1255 #45 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"A\\u001b[2J room\", \"pid\": -1234, \"ip\": \"192.0.2.1\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"ip\": \"192.0.2.2\"}]}\r\n"
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+now calls: ["heos://player/get_players", "heos://player/get_players"]
+> reset
+200 OK
+Content-Type: application/json
+now players: [{"name": "Den", "pid": -1234, "model": "HEOS 1", "ip": "HOST"}, {"name": "Kitchen", "pid": 77, "model": "HEOS 3", "ip": "192.0.2.77"}]
+now calls: []
+> POST 1256 /_sim/set {"mode": "silent"}
+200 OK
+Content-Type: application/json
+now mode: "silent"
+> 1255 #46 "heos://player/get_players\r\n"
+silence
+> reset
+200 OK
+Content-Type: application/json
+now mode: "ok"
+> POST 1256 /_sim/set {"players": [{"name": "Den", "pid": -1234, "model": "HEOS 1"}]}
+200 OK
+Content-Type: application/json
+now players: [{"name": "Den", "pid": -1234, "model": "HEOS 1"}]
+now volume: {"-1234": 30}
+now muted: {"-1234": false}
+> 1255 #47 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\"}]}\r\n"
+> 1255 #47 "heos://player/get_volume?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_volume \", \"result\": \"success\", \"message\": \"pid=-1234&level=30\"}}\r\n"
+> reset
+200 OK
+Content-Type: application/json
+now players: [{"name": "Den", "pid": -1234, "model": "HEOS 1", "ip": "HOST"}, {"name": "Kitchen", "pid": 77, "model": "HEOS 3", "ip": "192.0.2.77"}]
+now volume: {"-1234": 30, "77": 10}
+now muted: {"-1234": false, "77": false}
+> POST 1256 /_sim/set {"refuse": {"eid": 2, "text": "ID Not Valid"}}
+200 OK
+Content-Type: application/json
+now refuse: {"eid": 2, "text": "ID Not Valid"}
+> 1255 #48 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #48 "heos://player/get_volume?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_volume \", \"result\": \"fail\", \"message\": \"eid=2&text=ID Not Valid\"}}\r\n"
+> 1255 #49 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #49 "heos://player/set_volume?pid=-1234&level=20\r\n"
+"{\"heos\": {\"command\": \" player/ set_volume \", \"result\": \"fail\", \"message\": \"eid=2&text=ID Not Valid\"}}\r\n"
+> 1255 #50 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #50 "heos://player/volume_up?pid=-1234&step=5\r\n"
+"{\"heos\": {\"command\": \" player/ volume_up \", \"result\": \"fail\", \"message\": \"eid=2&text=ID Not Valid\"}}\r\n"
+> 1255 #51 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #51 "heos://player/set_mute?pid=-1234&state=on\r\n"
+"{\"heos\": {\"command\": \" player/ set_mute \", \"result\": \"fail\", \"message\": \"eid=2&text=ID Not Valid\"}}\r\n"
+> POST 1256 /_sim/set {"refuse": {"eid": 12}}
+200 OK
+Content-Type: application/json
+now refuse: {"eid": 12}
+now calls: ["heos://player/get_players", "heos://player/get_volume?pid=-1234", "heos://player/get_players", "heos://player/set_volume?pid=-1234&level=20", "heos://player/get_players", "heos://player/volume_up?pid=-1234&step=5", "heos://player/get_players", "heos://player/set_mute?pid=-1234&state=on"]
+> 1255 #52 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #52 "heos://player/set_mute?pid=-1234&state=off\r\n"
+"{\"heos\": {\"command\": \" player/ set_mute \", \"result\": \"fail\", \"message\": \"eid=12\"}}\r\n"
+> reset
+200 OK
+Content-Type: application/json
+now refuse: null
+now calls: []
+> 1255 #53 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #53 "heos://player/volume_up?pid=-1234&step=5\r\n"
+"{\"heos\": {\"command\": \" player/ volume_up \", \"result\": \"success\", \"message\": \"pid=-1234&step=5\"}}\r\n"
+> 1255 #54 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #54 "heos://player/volume_down?pid=-1234&step=5\r\n"
+"{\"heos\": {\"command\": \" player/ volume_down \", \"result\": \"success\", \"message\": \"pid=-1234&step=5\"}}\r\n"
+> 1255 #55 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #55 "heos://player/volume_down?pid=-1234&step=5\r\n"
+"{\"heos\": {\"command\": \" player/ volume_down \", \"result\": \"success\", \"message\": \"pid=-1234&step=5\"}}\r\n"
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+now volume: {"-1234": 25, "77": 10}
+now calls: ["heos://player/get_players", "heos://player/volume_up?pid=-1234&step=5", "heos://player/get_players", "heos://player/volume_down?pid=-1234&step=5", "heos://player/get_players", "heos://player/volume_down?pid=-1234&step=5"]
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+now volume: {"-1234": 30, "77": 10}
+now calls: []
+> 1255 #56 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #56 "heos://player/get_volume?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_volume \", \"result\": \"success\", \"message\": \"pid=-1234&level=30\"}}\r\n"
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+now calls: ["heos://player/get_players", "heos://player/get_volume?pid=-1234"]
+> reset
+200 OK
+Content-Type: application/json
+now calls: []
+> POST 1256 /_sim/set {"volume": {"-1234": 0}}
+200 OK
+Content-Type: application/json
+now volume: {"-1234": 0, "77": 10}
+> 1255 #57 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #57 "heos://player/get_volume?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_volume \", \"result\": \"success\", \"message\": \"pid=-1234&level=0\"}}\r\n"
+> reset
+200 OK
+Content-Type: application/json
+now volume: {"-1234": 30, "77": 10}
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> 1255 #58 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #58 "heos://player/get_volume?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_volume \", \"result\": \"success\", \"message\": \"pid=-1234&level=30\"}}\r\n"
+> 1255 #59 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #59 "heos://player/set_volume?pid=-1234&level=20\r\n"
+"{\"heos\": {\"command\": \" player/ set_volume \", \"result\": \"success\", \"message\": \"pid=-1234&level=20\"}}\r\n"
+> 1255 #60 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #60 "heos://player/volume_up?pid=-1234&step=5\r\n"
+"{\"heos\": {\"command\": \" player/ volume_up \", \"result\": \"success\", \"message\": \"pid=-1234&step=5\"}}\r\n"
+> 1255 #61 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #61 "heos://player/set_mute?pid=-1234&state=on\r\n"
+"{\"heos\": {\"command\": \" player/ set_mute \", \"result\": \"success\", \"message\": \"pid=-1234&state=on\"}}\r\n"
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+now volume: {"-1234": 25, "77": 10}
+now muted: {"-1234": true, "77": false}
+now calls: ["heos://player/get_players", "heos://player/get_volume?pid=-1234", "heos://player/get_players", "heos://player/set_volume?pid=-1234&level=20", "heos://player/get_players", "heos://player/volume_up?pid=-1234&step=5", "heos://player/get_players", "heos://player/set_mute?pid=-1234&state=on"]
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+> 1255 #62 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #62 "heos://player/set_mute?pid=-1234&state=off\r\n"
+"{\"heos\": {\"command\": \" player/ set_mute \", \"result\": \"success\", \"message\": \"pid=-1234&state=off\"}}\r\n"
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+now muted: {"-1234": false, "77": false}
+now calls: ["heos://player/get_players", "heos://player/get_volume?pid=-1234", "heos://player/get_players", "heos://player/set_volume?pid=-1234&level=20", "heos://player/get_players", "heos://player/volume_up?pid=-1234&step=5", "heos://player/get_players", "heos://player/set_mute?pid=-1234&state=on", "heos://player/get_players", "heos://player/set_mute?pid=-1234&state=off"]
+> reset
+200 OK
+Content-Type: application/json
+now volume: {"-1234": 30, "77": 10}
+now calls: []
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> 1255 #63 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #63 "heos://player/set_volume?pid=-1234&level=12\r\n"
+"{\"heos\": {\"command\": \" player/ set_volume \", \"result\": \"success\", \"message\": \"pid=-1234&level=12\"}}\r\n"
+> 1255 #64 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #64 "heos://player/get_volume?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_volume \", \"result\": \"success\", \"message\": \"pid=-1234&level=12\"}}\r\n"
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+now volume: {"-1234": 12, "77": 10}
+now calls: ["heos://player/get_players", "heos://player/set_volume?pid=-1234&level=12", "heos://player/get_players", "heos://player/get_volume?pid=-1234"]
+> reset
+200 OK
+Content-Type: application/json
+now volume: {"-1234": 30, "77": 10}
+now calls: []
+> 1255 #65 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #65 "heos://player/get_volume?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_volume \", \"result\": \"success\", \"message\": \"pid=-1234&level=30\"}}\r\n"
+> 1255 #66 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #66 "heos://player/set_volume?pid=-1234&level=20\r\n"
+"{\"heos\": {\"command\": \" player/ set_volume \", \"result\": \"success\", \"message\": \"pid=-1234&level=20\"}}\r\n"
+> 1255 #67 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #67 "heos://player/set_mute?pid=-1234&state=on\r\n"
+"{\"heos\": {\"command\": \" player/ set_mute \", \"result\": \"success\", \"message\": \"pid=-1234&state=on\"}}\r\n"
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+now volume: {"-1234": 20, "77": 10}
+now muted: {"-1234": true, "77": false}
+now calls: ["heos://player/get_players", "heos://player/get_volume?pid=-1234", "heos://player/get_players", "heos://player/set_volume?pid=-1234&level=20", "heos://player/get_players", "heos://player/set_mute?pid=-1234&state=on"]
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+now volume: {"-1234": 30, "77": 10}
+now muted: {"-1234": false, "77": false}
+now calls: []
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> 1255 #68 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #68 "heos://player/get_volume?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_volume \", \"result\": \"success\", \"message\": \"pid=-1234&level=30\"}}\r\n"
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> POST 1256 /_sim/set {"play": "pause"}
+200 OK
+Content-Type: application/json
+now play: "pause"
+> 1255 #69 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #69 "heos://player/get_volume?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_volume \", \"result\": \"success\", \"message\": \"pid=-1234&level=30\"}}\r\n"
+> 1255 #69 "heos://player/get_mute?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_mute \", \"result\": \"success\", \"message\": \"pid=-1234&state=off\"}}\r\n"
+> 1255 #69 "heos://player/get_play_state?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_play_state \", \"result\": \"success\", \"message\": \"pid=-1234&state=pause\"}}\r\n"
+> 1255 #70 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #70 "heos://player/get_play_state?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_play_state \", \"result\": \"success\", \"message\": \"pid=-1234&state=pause\"}}\r\n"
+> 1255 #71 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #71 "heos://player/get_mute?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_mute \", \"result\": \"success\", \"message\": \"pid=-1234&state=off\"}}\r\n"
+> reset
+200 OK
+Content-Type: application/json
+now play: "play"
+> 1255 #72 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #72 "heos://player/get_volume?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_volume \", \"result\": \"success\", \"message\": \"pid=-1234&level=30\"}}\r\n"
+> 1255 #72 "heos://player/set_volume?pid=-1234&level=60\r\n"
+"{\"heos\": {\"command\": \" player/ set_volume \", \"result\": \"success\", \"message\": \"pid=-1234&level=60\"}}\r\n"
+> 1255 #73 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #73 "heos://player/volume_down?pid=-1234&step=2\r\n"
+"{\"heos\": {\"command\": \" player/ volume_down \", \"result\": \"success\", \"message\": \"pid=-1234&step=2\"}}\r\n"
+> 1255 #74 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #74 "heos://player/get_volume?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_volume \", \"result\": \"success\", \"message\": \"pid=-1234&level=58\"}}\r\n"
+> 1255 #74 "heos://player/set_volume?pid=-1234&level=0\r\n"
+"{\"heos\": {\"command\": \" player/ set_volume \", \"result\": \"success\", \"message\": \"pid=-1234&level=0\"}}\r\n"
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+now volume: {"-1234": 0, "77": 10}
+now calls: ["heos://player/get_players", "heos://player/get_volume?pid=-1234", "heos://player/set_volume?pid=-1234&level=60", "heos://player/get_players", "heos://player/volume_down?pid=-1234&step=2", "heos://player/get_players", "heos://player/get_volume?pid=-1234", "heos://player/set_volume?pid=-1234&level=0"]
+> reset
+200 OK
+Content-Type: application/json
+now volume: {"-1234": 30, "77": 10}
+now calls: []
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> POST 1256 /_sim/set {"refuse": {"eid": 2, "text": "Bad\u001b]0;pwned\u0007 s3cretT0ken\nrefusal"}}
+200 OK
+Content-Type: application/json
+now refuse: {"eid": 2, "text": "Bad\u001b]0;pwned\u0007 s3cretT0ken\nrefusal"}
+> 1255 #1 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #1 "heos://player/get_volume?pid=-1234\r\n"
+"{\"heos\": {\"command\": \" player/ get_volume \", \"result\": \"fail\", \"message\": \"eid=2&text=Bad\\u001b]0;pwned\\u0007 s3cretT0ken\\nrefusal\"}}\r\n"
+> 1255 #2 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #2 "heos://player/set_volume?pid=-1234&level=20\r\n"
+"{\"heos\": {\"command\": \" player/ set_volume \", \"result\": \"fail\", \"message\": \"eid=2&text=Bad\\u001b]0;pwned\\u0007 s3cretT0ken\\nrefusal\"}}\r\n"
+> 1255 #3 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #3 "heos://player/volume_up?pid=-1234&step=5\r\n"
+"{\"heos\": {\"command\": \" player/ volume_up \", \"result\": \"fail\", \"message\": \"eid=2&text=Bad\\u001b]0;pwned\\u0007 s3cretT0ken\\nrefusal\"}}\r\n"
+> 1255 #4 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #4 "heos://player/set_mute?pid=-1234&state=on\r\n"
+"{\"heos\": {\"command\": \" player/ set_mute \", \"result\": \"fail\", \"message\": \"eid=2&text=Bad\\u001b]0;pwned\\u0007 s3cretT0ken\\nrefusal\"}}\r\n"
+> 1255 #5 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"HOST\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}]}\r\n"
+> 1255 #5 "heos://player/set_mute?pid=-1234&state=off\r\n"
+"{\"heos\": {\"command\": \" player/ set_mute \", \"result\": \"fail\", \"message\": \"eid=2&text=Bad\\u001b]0;pwned\\u0007 s3cretT0ken\\nrefusal\"}}\r\n"
+> reset
+200 OK
+Content-Type: application/json
+now refuse: null
+> reset
+200 OK
+Content-Type: application/json
+> POST 1256 /_sim/set {"players": [{"name": "Room\u001b[2Js3cretT0ken", "pid": "1", "ip": "192.0.2.1"}, {"name": "Den\u0007", "pid": "2", "ip": "192.0.2.2"}]}
+200 OK
+Content-Type: application/json
+now players: [{"name": "Room\u001b[2Js3cretT0ken", "pid": "1", "ip": "192.0.2.1"}, {"name": "Den\u0007", "pid": "2", "ip": "192.0.2.2"}]
+now volume: {"1": 20, "2": 20}
+now muted: {"1": false, "2": false}
+> 1255 #6 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Room\\u001b[2Js3cretT0ken\", \"pid\": \"1\", \"ip\": \"192.0.2.1\"}, {\"name\": \"Den\\u0007\", \"pid\": \"2\", \"ip\": \"192.0.2.2\"}]}\r\n"
+> reset
+200 OK
+Content-Type: application/json
+now players: [{"name": "Den", "pid": -1234, "model": "HEOS 1", "ip": "HOST"}, {"name": "Kitchen", "pid": 77, "model": "HEOS 3", "ip": "192.0.2.77"}]
+now volume: {"-1234": 30, "77": 10}
+now muted: {"-1234": false, "77": false}
+> 1255 #1 "heos://player/get_volume?pid=77\r\n"
+"{\"heos\": {\"command\": \" player/ get_volume \", \"result\": \"success\", \"message\": \"pid=77&level=10\"}}\r\n"
+> POST 1256 /_sim/set {"players": [{"name": "Den", "pid": -1234, "ip": "127.0.0.1"}]}
+200 OK
+Content-Type: application/json
+now players: [{"name": "Den", "pid": -1234, "ip": "127.0.0.1"}]
+now volume: {"-1234": 30}
+now muted: {"-1234": false}
+now calls: ["heos://player/get_volume?pid=77"]
+> 1255 #2 "heos://player/get_volume?pid=77\r\n"
+"{\"heos\": {\"command\": \" player/ get_volume \", \"result\": \"fail\", \"message\": \"eid=2&text=ID Not Valid&pid=77\"}}\r\n"
+> 1255 #3 "heos://player/set_mute?pid=77&state=on\r\n"
+"{\"heos\": {\"command\": \" player/ set_mute \", \"result\": \"fail\", \"message\": \"eid=2&text=ID Not Valid&pid=77\"}}\r\n"
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+now calls: ["heos://player/get_volume?pid=77", "heos://player/get_volume?pid=77", "heos://player/set_mute?pid=77&state=on"]
+> 1255 #4 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \" player/ get_players \", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"ip\": \"127.0.0.1\"}]}\r\n"
+> reset
+200 OK
+Content-Type: application/json
+now players: [{"name": "Den", "pid": -1234, "model": "HEOS 1", "ip": "HOST"}, {"name": "Kitchen", "pid": 77, "model": "HEOS 3", "ip": "192.0.2.77"}]
+now volume: {"-1234": 30, "77": 10}
+now muted: {"-1234": false, "77": false}
+now calls: []
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1256 /_sim/set {"players": [{"name": "Den", "pid": -1234, "model": "HEOS 1", "ip": "127.0.0.1"}, {"name": "Kitchen", "pid": 77, "model": "HEOS 3", "ip": "192.0.2.77"}, {"name": "Study", "pid": 5, "ip": "192.0.2.5"}]}
+200 OK
+Content-Type: application/json
+now players: [{"name": "Den", "pid": -1234, "model": "HEOS 1", "ip": "127.0.0.1"}, {"name": "Kitchen", "pid": 77, "model": "HEOS 3", "ip": "192.0.2.77"}, {"name": "Study", "pid": 5, "ip": "192.0.2.5"}]
+now volume: {"-1234": 30, "77": 10, "5": 20}
+now muted: {"-1234": false, "77": false, "5": false}
+> 1255 #5 "heos://player/get_volume?pid=5\r\n"
+"{\"heos\": {\"command\": \" player/ get_volume \", \"result\": \"success\", \"message\": \"pid=5&level=20\"}}\r\n"
+> 1255 #6 "heos://player/set_volume?pid=5&level=44\r\n"
+"{\"heos\": {\"command\": \" player/ set_volume \", \"result\": \"success\", \"message\": \"pid=5&level=44\"}}\r\n"
+> 1255 #7 "heos://player/get_mute?pid=5\r\n"
+"{\"heos\": {\"command\": \" player/ get_mute \", \"result\": \"success\", \"message\": \"pid=5&state=off\"}}\r\n"
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+now volume: {"-1234": 30, "77": 10, "5": 44}
+now calls: ["heos://player/get_volume?pid=5", "heos://player/set_volume?pid=5&level=44", "heos://player/get_mute?pid=5"]
+> POST 1256 /_sim/set {"volume": {"5": 7}, "muted": {"5": true}}
+200 OK
+Content-Type: application/json
+now volume: {"-1234": 30, "77": 10, "5": 7}
+now muted: {"-1234": false, "77": false, "5": true}
+> 1255 #8 "heos://player/get_mute?pid=5\r\n"
+"{\"heos\": {\"command\": \" player/ get_mute \", \"result\": \"success\", \"message\": \"pid=5&state=on\"}}\r\n"
+> reset
+200 OK
+Content-Type: application/json
+now players: [{"name": "Den", "pid": -1234, "model": "HEOS 1", "ip": "HOST"}, {"name": "Kitchen", "pid": 77, "model": "HEOS 3", "ip": "192.0.2.77"}]
+now volume: {"-1234": 30, "77": 10}
+now muted: {"-1234": false, "77": false}
+now calls: []
+> POST 1256 /_sim/set {"volume": {"99": 5}}
+400 Bad Request
+Content-Type: application/json
+{"error": "volume, muted: no player with pid 99"}
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json

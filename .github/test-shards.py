@@ -65,9 +65,8 @@ UNIT_LINUX = {
     "contract.test_lg_screen": 1,
     "contract.test_names": 6,
     "contract.test_roku": 1,
-    "contract.test_screen": 237,
+    "contract.test_screen_sealed": 6,
     "contract.test_screen_setup": 202,
-    "contract.test_screen_tv": 408,
     "contract.test_web_send": 1,
     "test_androidtv": 1,
     "test_apps": 1,
@@ -111,9 +110,8 @@ UNIT_MACOS = {
     "contract.test_config": 28,
     "contract.test_lg_screen": 18,
     "contract.test_names": 38,
-    "contract.test_screen": 36,
+    "contract.test_screen_sealed": 2,
     "contract.test_screen_setup": 2,
-    "contract.test_screen_tv": 2,
     "contract.test_web_send": 2,
     "test_androidtv": 3,
     "test_apps": 4,
@@ -158,9 +156,8 @@ CONTRACT_GO_LINUX = {
     "test_lg_screen": 11,
     "test_names": 28,
     "test_roku": 1,
-    "test_screen": 228,
+    "test_screen_sealed": 6,
     "test_screen_setup": 201,
-    "test_screen_tv": 406,
     "test_web_send": 1,
 }
 CONTRACT_GO_MACOS = {
@@ -197,9 +194,8 @@ UNLISTED = 1  # seconds, for a module not in the table
 # Modules that can't run beside others (--parallel runs them after the rest, one at a time), named
 # from tests/, and why. check fails when one is no module any suite discovers.
 ALONE = {
-    "contract.test_screen": "Sunshine's own ports: beam screen on fails when another module's Sunshine has them",
+    "contract.test_screen_sealed": "Sunshine's own ports: beam screen on fails when another module's Sunshine has them",
     "contract.test_screen_setup": "Sunshine's own ports: beam screen on fails when another module's Sunshine has them",
-    "contract.test_screen_tv": "Sunshine's own ports: beam screen on fails when another module's Sunshine has them",
 }
 
 

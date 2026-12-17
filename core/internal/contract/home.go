@@ -149,6 +149,17 @@ func (h *Home) With(env ...string) *Home {
 	return &with
 }
 
+// Without is the home with these variables unset, for the runs made through it: what a run
+// over ssh hasn't got, say.
+func (h *Home) Without(names ...string) *Home {
+	without := *h
+	without.env = maps.Clone(h.env)
+	for _, name := range names {
+		delete(without.env, name)
+	}
+	return &without
+}
+
 // Input is the home with this as what Beam's runs read on stdin (nothing, otherwise).
 func (h *Home) Input(text string) *Home {
 	with := *h
