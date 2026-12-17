@@ -70,7 +70,7 @@ func (c *command) youtubeSearch(ctx context.Context, args []string) int {
 		return 1
 	}
 	if !onTV {
-		return c.searchHere(strings.NewReader(q + "\n"))
+		return c.searchHere(ctx, strings.NewReader(q+"\n"))
 	}
 	// The bash beam handed q on on stdin (<<<"$q"), whose first line was read
 	query, err := py.StdinLine(strings.NewReader(q+"\n"), false)
@@ -85,7 +85,7 @@ func (c *command) youtubeSearch(ctx context.Context, args []string) int {
 
 // searchAnywhere is beam youtube search for any TV, or none, but --on-tv on an LG TV
 // (youtubeSearch's): the results listed here, or that another kind's screen can't show them.
-func (b *beam) searchAnywhere(args []string, kind string) int {
+func (b *beam) searchAnywhere(ctx context.Context, args []string, kind string) int {
 	q, onTV, ok := b.searchArgs(args)
 	if !ok {
 		return 1
@@ -95,7 +95,7 @@ func (b *beam) searchAnywhere(args []string, kind string) int {
 			"without --on-tv it lists the results here\n", kind)
 		return 2
 	}
-	return b.searchHere(strings.NewReader(q + "\n"))
+	return b.searchHere(ctx, strings.NewReader(q+"\n"))
 }
 
 // searchArgs reads beam youtube search's arguments as the bash beam did: the search (from
@@ -132,13 +132,18 @@ func (b *beam) searchArgs(args []string) (q string, onTV, ok bool) {
 // searchHere lists the results of the search on in's first line here, one JSON line a video
 // (no TV needed): what tvcommon's ytsearch --stdin did, and beam-core beam --youtube-search
 // does for the bash beam.
-func (b *beam) searchHere(in io.Reader) int {
+func (b *beam) searchHere(ctx context.Context, in io.Reader) int {
 	query, err := py.StdinLine(in, false)
 	if err != nil { // tvcommon: a ValueError, exit 2
+		b.logErr = err.Error()
 		fmt.Fprintf(b.stderr, "beam: %v\n", err)
 		return 2
 	}
-	if err := youtube.Search(query, 15, b.stdout); err != nil {
+	code, err := b.listSearch(ctx, query)
+	if code != 0 {
+		return code
+	}
+	if err != nil {
 		fmt.Fprintf(b.stderr, "beam: %v\n", err)
 		b.logErr = searchFailed
 		if errors.Is(err, youtube.ErrNotJSON) { // tvcommon: a ValueError, exit 2
@@ -147,6 +152,18 @@ func (b *beam) searchHere(in io.Reader) int {
 		return 1
 	}
 	return 0
+}
+
+// listSearch supervises the downloader until it exits, even after Beam gets a signal.
+func (b *beam) listSearch(ctx context.Context, query string) (int, error) {
+	ctx, catching := untilSignalWithCleanUp(ctx, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	defer catching.stop()
+	err := youtube.Search(ctx, query, 15, b.stdout)
+	catching.last()
+	if ctx.Err() != nil {
+		return b.stopped(ctx), nil
+	}
+	return 0, err
 }
 
 // searchFailed is the log line's reason when a search fails: a fixed one, as yt-dlp's error

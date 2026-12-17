@@ -133,6 +133,8 @@ func TestScreenName(t *testing.T) {
 		"3201907018807": {"Netflix", ""}, "com.webos.app.livetv": {"Live TV", "liveTv"}, "com.webos.app.hdmi2": {"HDMI 2", ""},
 		"HDMI_1": {"HDMI 1", ""}, "x.hdmiy.hdmi٣": {"HDMI ٣", ""}, "net.mbc.shahid-lgapp": {"Shahid", ""},
 		"com.example.cool_player-webos": {"Cool player", ""}, "a.b-TV": {"B", ""}, "a.ßtrom": {"SStrom", ""},
+		"HDMİ1": {"HDMI 1", ""}, "x.hdmı٣": {"HDMI ٣", ""},
+		"example-androİd": {"Example", ""}, "example-androıd": {"Example", ""}, "ᾀros": {"ἈΙros", ""},
 		" netflix ": {"Netflix", ""}, "com.": {"", ""}, "?": {"", ""}, "": {"", ""},
 	} {
 		if name, builtin := ScreenName(id); name != want[0] || builtin != want[1] {

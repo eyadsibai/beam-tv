@@ -10,8 +10,11 @@ package apps
 import (
 	"os"
 	"regexp"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/contract"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/installhint"
@@ -96,6 +99,55 @@ func TestSearch_ListedWithNoTV(t *testing.T) {
 	h.Beam("youtube", "search", "rain").Want(0, found, "")
 	if _, in := ytGot(t, h); in != "ytsearch15:rain\n" {
 		t.Errorf("yt-dlp's stdin %q", in)
+	}
+}
+
+func TestSearch_DownloaderUsesTheConfiguredEnvironment(t *testing.T) {
+	t.Parallel()
+	h := searcher(t, `test "$http_proxy" = http://127.0.0.2:54321 || { echo "configured proxy absent" >&2; exit 1; }
+echo '{"entries": [{"id": "aaaaaaaaaaa", "title": "Rain", "channel": "C", "duration": 60}]}'`)
+	h.Config("http_proxy=http://127.0.0.2:54321")
+	h.Beam("youtube", "search", "rain").Want(0, found, "")
+}
+
+func TestSearch_StopsTheDownloaderOnSignal(t *testing.T) {
+	t.Parallel()
+	for _, sig := range []syscall.Signal{syscall.SIGTERM, syscall.SIGHUP} {
+		t.Run(sig.String(), func(t *testing.T) {
+			h := searcher(t, "")
+			must(t, syscall.Mkfifo(h.Path("yt-wait"), 0o600))
+			h.Stub("yt-dlp", `cat >/dev/null
+exec 3<>"$HOME/yt-wait"
+echo "$$" >"$HOME/yt-ready"
+read -r line <&3`)
+			p := h.Start("youtube", "search", "rain")
+			p.CloseInput()
+			var pid int
+			h.Until("yt-dlp to start", func() bool {
+				data, _ := os.ReadFile(h.Path("yt-ready"))
+				pid, _ = strconv.Atoi(strings.TrimSpace(string(data)))
+				return pid > 0
+			})
+			p.Signal(sig)
+			h.Within(15*time.Second, "beam to stop after the signal", p.Ended)
+			p.Wait().Want(-int(sig), "", "")
+			h.Within(15*time.Second, "the downloader to stop too", func() bool {
+				return syscall.Kill(pid, 0) == syscall.ESRCH
+			})
+		})
+	}
+}
+
+func TestSearch_LogsTheStdinValidationFailure(t *testing.T) {
+	t.Parallel()
+	h := searcher(t, "")
+	const why = "the line on stdin is longer than 16 KB"
+	h.Input(strings.Repeat("a", 16*1024+1)+"\n").
+		Beam("youtube", "search", "--stdin").Want(2, "", "beam: "+why+"\n")
+	log, err := os.ReadFile(h.Path("state/beam/beam.log"))
+	must(t, err)
+	if !strings.Contains(string(log), ": "+why+"\n") {
+		t.Errorf("beam.log lacks the validation reason: %q", log)
 	}
 }
 

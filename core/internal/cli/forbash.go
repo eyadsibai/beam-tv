@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"fmt"
 	"os"
 
@@ -20,7 +21,7 @@ const (
 	searchHidden  = "--youtube-search"
 )
 
-func (b *beam) forBash(words []string) int {
+func (b *beam) forBash(ctx context.Context, words []string) int {
 	b.logAs = "-" // the bash beam writes the command's line
 	switch {
 	case words[0] == appNameHidden && len(words) == 2:
@@ -30,7 +31,7 @@ func (b *beam) forBash(words []string) int {
 	case words[0] == searchHidden && len(words) == 1:
 		// Why it failed goes where the bash beam's line reads it from, as for beam-core tv
 		errfile := os.Getenv("BEAM_ERRFILE")
-		code := b.searchHere(os.Stdin)
+		code := b.searchHere(ctx, os.Stdin)
 		if code != 0 && errfile != "" && b.logErr != "" {
 			_ = config.WritePrivate(errfile, []byte(beamlog.Redact(b.logErr)+"\n"))
 		}

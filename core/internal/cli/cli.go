@@ -522,7 +522,7 @@ func (b *beam) run(ctx context.Context, args []string) int {
 		return b.sleepHidden(ctx, words[1:])
 	}
 	if len(words) > 0 && (words[0] == appNameHidden || words[0] == searchHidden) {
-		return b.forBash(words)
+		return b.forBash(ctx, words)
 	}
 	if len(words) > 0 && words[0] == "mpris" { // the media keys: beam-core's alone (mpris.go)
 		return b.mpris(words[1:])
@@ -627,7 +627,10 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	}
 	// beam youtube search, listed here, needs no TV; on the TV's screen, an LG TV's alone
 	if o == opYoutubeSearch && (!slices.Contains(rest, "--on-tv") || kind != "" && kind != "lg") {
-		return b.searchAnywhere(rest, kind)
+		if b.export(tv) != nil {
+			return b.declined()
+		}
+		return b.searchAnywhere(ctx, rest, kind)
 	}
 	if screenCmd { // whatever the TV: the desktop's half is the same for them all
 		if b.export(tv) != nil {

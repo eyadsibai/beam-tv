@@ -304,7 +304,7 @@ core_app_name() {
 # core_search: the YouTube search on stdin, listed here
 core_search() {
   core_for_lists || die "$CORE_WHY"
-  BEAM_NO_CORE="" BEAM_SCRIPT="$SELF" "$CORE" beam --youtube-search
+  BEAM_NO_CORE="" BEAM_SCRIPT="$SELF" run_last "$CORE" beam --youtube-search
 }
 core_beam() {
   core_ready || die "beam $1 is $NO_CORE"
@@ -1000,7 +1000,7 @@ youtube() {
   fi
   [[ -n ${q//[[:space:]]/} ]] || die "$usage"
   if [[ -z $on_tv ]]; then
-    run_last core_search <<<"$q"
+    core_search <<<"$q"
   elif [[ ${BEAM_TV_KIND:-lg} == lg ]]; then
     run_last "$TV" ytsearch --on-tv --stdin <<<"$q"
   else

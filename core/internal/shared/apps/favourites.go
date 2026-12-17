@@ -228,7 +228,8 @@ var screenNames = func() map[string]string {
 }()
 
 var (
-	platformRE = regexp.MustCompile(`(?i)[-_](lg|webos|tv|app|lgapp|prod|android|androidtv)$`)
+	platformRE = regexp.MustCompile(`(?i)[-_](lg|webos|tv|app|lgapp|prod|andro[iİı]d(?:tv)?)$`)
+	hdmiRE     = regexp.MustCompile(`(?i)hdm[iİı](\p{Nd})`)
 	dashes     = regexp.MustCompile(`[-_]+`)
 )
 
@@ -245,8 +246,8 @@ func ScreenName(appID string) (name, builtin string) {
 	if b, ok := BuiltIn[s]; ok {
 		return b[1], b[0]
 	}
-	if d, ok := hdmiDigit(s); ok {
-		return "HDMI " + string(d), ""
+	if hdmi := hdmiRE.FindStringSubmatch(s); hdmi != nil {
+		return "HDMI " + hdmi[1], ""
 	}
 	// Store IDs carry the platform: "net.mbc.shahid-lgapp" is Shahid
 	last := s[strings.LastIndexByte(s, '.')+1:]
@@ -258,32 +259,6 @@ func ScreenName(appID string) (name, builtin string) {
 	return upper(r) + last[size:], ""
 }
 
-// hdmiDigit is the digit after the first "hdmi" (any case) that has one.
-func hdmiDigit(s string) (rune, bool) {
-	low := asciiLower(s)
-	for i := 0; ; {
-		j := strings.Index(low[i:], "hdmi")
-		if j < 0 {
-			return 0, false
-		}
-		i += j + 4
-		if r, _ := utf8.DecodeRuneInString(s[i:]); unicode.IsDigit(r) {
-			return r, true
-		}
-		i -= 3
-	}
-}
-
-func asciiLower(s string) string {
-	b := []byte(s)
-	for i, c := range b {
-		if c >= 'A' && c <= 'Z' {
-			b[i] = c + 32
-		}
-	}
-	return string(b)
-}
-
 // upper is str.upper of one character: its full uppercase (ß is SS), where Go's is one rune.
 func upper(r rune) string {
 	if u, ok := fullUpper[r]; ok {
@@ -292,7 +267,33 @@ func upper(r rune) string {
 	return string(unicode.ToUpper(r))
 }
 
-// fullUpper are the characters whose uppercase is more than one, as Python has it (Unicode's
-// SpecialCasing, unconditional): the commonest.
-var fullUpper = map[rune]string{'ß': "SS", 'ﬀ': "FF", 'ﬁ': "FI", 'ﬂ': "FL", 'ﬃ': "FFI", 'ﬄ': "FFL", 'ﬅ': "ST",
-	'ﬆ': "ST", 'ŉ': "ʼN", 'ǰ': "J̌"}
+// fullUpper records the unconditional multi-rune uppercase mappings in Unicode's
+// SpecialCasing data, as used by Python's str.upper.
+var fullUpper = map[rune]string{
+	'ß': "SS", 'ŉ': "ʼN", 'ǰ': "J̌", 'ΐ': "Ϊ́",
+	'ΰ': "Ϋ́", 'և': "ԵՒ", 'ẖ': "H̱", 'ẗ': "T̈",
+	'ẘ': "W̊", 'ẙ': "Y̊", 'ẚ': "Aʾ", 'ὐ': "Υ̓",
+	'ὒ': "Υ̓̀", 'ὔ': "Υ̓́", 'ὖ': "Υ̓͂", 'ᾀ': "ἈΙ",
+	'ᾁ': "ἉΙ", 'ᾂ': "ἊΙ", 'ᾃ': "ἋΙ", 'ᾄ': "ἌΙ",
+	'ᾅ': "ἍΙ", 'ᾆ': "ἎΙ", 'ᾇ': "ἏΙ", 'ᾈ': "ἈΙ",
+	'ᾉ': "ἉΙ", 'ᾊ': "ἊΙ", 'ᾋ': "ἋΙ", 'ᾌ': "ἌΙ",
+	'ᾍ': "ἍΙ", 'ᾎ': "ἎΙ", 'ᾏ': "ἏΙ", 'ᾐ': "ἨΙ",
+	'ᾑ': "ἩΙ", 'ᾒ': "ἪΙ", 'ᾓ': "ἫΙ", 'ᾔ': "ἬΙ",
+	'ᾕ': "ἭΙ", 'ᾖ': "ἮΙ", 'ᾗ': "ἯΙ", 'ᾘ': "ἨΙ",
+	'ᾙ': "ἩΙ", 'ᾚ': "ἪΙ", 'ᾛ': "ἫΙ", 'ᾜ': "ἬΙ",
+	'ᾝ': "ἭΙ", 'ᾞ': "ἮΙ", 'ᾟ': "ἯΙ", 'ᾠ': "ὨΙ",
+	'ᾡ': "ὩΙ", 'ᾢ': "ὪΙ", 'ᾣ': "ὫΙ", 'ᾤ': "ὬΙ",
+	'ᾥ': "ὭΙ", 'ᾦ': "ὮΙ", 'ᾧ': "ὯΙ", 'ᾨ': "ὨΙ",
+	'ᾩ': "ὩΙ", 'ᾪ': "ὪΙ", 'ᾫ': "ὫΙ", 'ᾬ': "ὬΙ",
+	'ᾭ': "ὭΙ", 'ᾮ': "ὮΙ", 'ᾯ': "ὯΙ", 'ᾲ': "ᾺΙ",
+	'ᾳ': "ΑΙ", 'ᾴ': "ΆΙ", 'ᾶ': "Α͂", 'ᾷ': "Α͂Ι",
+	'ᾼ': "ΑΙ", 'ῂ': "ῊΙ", 'ῃ': "ΗΙ", 'ῄ': "ΉΙ",
+	'ῆ': "Η͂", 'ῇ': "Η͂Ι", 'ῌ': "ΗΙ", 'ῒ': "Ϊ̀",
+	'ΐ': "Ϊ́", 'ῖ': "Ι͂", 'ῗ': "Ϊ͂", 'ῢ': "Ϋ̀",
+	'ΰ': "Ϋ́", 'ῤ': "Ρ̓", 'ῦ': "Υ͂", 'ῧ': "Ϋ͂",
+	'ῲ': "ῺΙ", 'ῳ': "ΩΙ", 'ῴ': "ΏΙ", 'ῶ': "Ω͂",
+	'ῷ': "Ω͂Ι", 'ῼ': "ΩΙ", 'ﬀ': "FF", 'ﬁ': "FI",
+	'ﬂ': "FL", 'ﬃ': "FFI", 'ﬄ': "FFL", 'ﬅ': "ST",
+	'ﬆ': "ST", 'ﬓ': "ՄՆ", 'ﬔ': "ՄԵ", 'ﬕ': "ՄԻ",
+	'ﬖ': "ՎՆ", 'ﬗ': "ՄԽ",
+}

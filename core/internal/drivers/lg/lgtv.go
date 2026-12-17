@@ -9,6 +9,7 @@
 package lg
 
 import (
+	"context"
 	"errors"
 	"regexp"
 	"sort"
@@ -52,8 +53,8 @@ func inputConnected(d *py.Object) bool {
 
 type app struct{ id, title string }
 
-func listApps(tv *TV) ([]app, error) {
-	p, err := tv.call("ssap://com.webos.applicationManager/listLaunchPoints", nil)
+func listApps(ctx context.Context, tv *TV) ([]app, error) {
+	p, err := tv.callWithin(ctx, "ssap://com.webos.applicationManager/listLaunchPoints", nil, 15*time.Second)
 	if err != nil {
 		return nil, err
 	}

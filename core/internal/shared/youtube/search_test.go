@@ -27,11 +27,11 @@ func TestSearchErrorsKeepTheSearchOut(t *testing.T) {
 	}
 	t.Setenv("PATH", dir)
 	var out strings.Builder
-	err := Search("  rain   s3cret ", 15, &out)
+	err := Search(t.Context(), "  rain   s3cret ", 15, &out)
 	if err == nil || err.Error() != `ERROR: query "the search" via the link` || out.Len() != 0 {
 		t.Errorf("%v %q", err, out.String())
 	}
-	if err := Search("https://youtu.be/x?s3cret", 15, &out); err != ErrLink {
+	if err := Search(t.Context(), "https://youtu.be/x?s3cret", 15, &out); err != ErrLink {
 		t.Errorf("a link: %v", err)
 	}
 }

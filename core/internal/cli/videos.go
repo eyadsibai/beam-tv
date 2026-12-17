@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/eyadsibai/beam-tv/core/internal/py"
@@ -106,11 +107,15 @@ func walkVideos(found []videoFile, d string, depth int) []videoFile {
 			}
 		case t.IsRegular() && isVideo(name):
 			if st, err := e.Info(); err == nil {
-				found = append(found, videoFile{mtime: float64(st.ModTime().UnixNano()) / 1e9, size: st.Size(), path: path})
+				found = append(found, videoFile{mtime: videoTimestamp(st.ModTime()), size: st.Size(), path: path})
 			}
 		}
 	}
 	return found
+}
+
+func videoTimestamp(mtime time.Time) float64 {
+	return float64(mtime.Unix()) + float64(mtime.Nanosecond())/1e9
 }
 
 func isVideo(name string) bool {

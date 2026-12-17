@@ -15,6 +15,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 	"unicode/utf8"
 
@@ -70,7 +71,7 @@ func missingSearchTool() error {
 // search goes to yt-dlp on stdin as a quoted word of an options file, never on its
 // command line; and an error never says the search or a link (it says "the search" and
 // "the link": searchError, tvcommon.search_error).
-func Search(query string, n int, out io.Writer) error {
+func Search(ctx context.Context, query string, n int, out io.Writer) error {
 	query = strings.Join(py.Fields(query), " ")
 	if linkRe.MatchString(query) {
 		return ErrLink
@@ -79,10 +80,14 @@ func Search(query string, n int, out io.Writer) error {
 	if err != nil {
 		return missingSearchTool()
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, path, "--flat-playlist", "-J", "--no-warnings", "--config-locations", "-")
 	cmd.Args[0] = "yt-dlp"
+	// The downloader may run helpers. Cancel its group and bound the wait for its pipes.
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	cmd.WaitDelay = 3 * time.Second
 	cmd.Stdin = strings.NewReader(py.ShellQuote(fmt.Sprintf("ytsearch%d:%s", n, query)) + "\n")
 	var stdout, stderr strings.Builder
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
