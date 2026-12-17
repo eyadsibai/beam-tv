@@ -463,6 +463,8 @@ func TestProgramName(t *testing.T) {
 	for line, want := range map[string]string{
 		"/usr/bin/cast daemon": "cast", "python3 -B /home/x/.local/bin/cast daemon": "cast", "/usr/bin/python3.12 -I -c print(1)": "python3.12",
 		"python3 -m http.server": "python3", "/bin/bash": "bash", "/opt/dlna cast 192.0.2.1 /v/secret.mp4": "dlna", "shred x": "shred", "": "",
+		"/Library/Frameworks/Python.framework/Versions/3.13/Resources/Python.app/Contents/MacOS/Python -I /path/bin/cast daemon": "cast",
+		"/usr/local/bin/Python /path/bin/cast daemon": "Python",
 	} {
 		var args []string
 		if line != "" {
