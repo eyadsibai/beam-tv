@@ -157,10 +157,16 @@ func TestPython(t *testing.T) {
 	python("", "quit")
 	h.until("the Python service to end", func() bool { return h.pid() == 0 })
 
-	// Idle ones replace each other without a word
+	// Status replaces an idle service from another install without a word.
 	python("", "stop")
-	h.ok("", "resync")
+	old = h.pid()
+	if old == 0 {
+		t.Fatal("the Python service didn't start")
+	}
 	h.ok("nothing queued\n", "status")
+	if pid := h.pid(); pid == 0 || pid == old {
+		t.Fatalf("status left service PID %d, want a replacement for %d", pid, old)
+	}
 	python("idle\n▶  1. a.mp4\n", "status") // its own queue, which it keeps
 	python("", "quit")
 }
