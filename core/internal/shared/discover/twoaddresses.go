@@ -2,6 +2,7 @@ package discover
 
 import (
 	"context"
+	"net"
 	"net/netip"
 	"net/url"
 	"slices"
@@ -18,9 +19,9 @@ import (
 //
 //  1. the address is a plain IPv4 address on the network the answer came from, and not this
 //     computer's own;
-//  2. a search sent there alone gets an answer with the same device id (USN), from either
-//     address: the request to the one reached the device that answers as the other, before
-//     anything is fetched;
+//  2. a search sent there alone, from its own ephemeral socket, gets an answer with the same
+//     device id (USN) on that socket, from either address. The confirmation port is distinct
+//     from the casting port, so late replies sent there during discovery don't count;
 //  3. the description there gives that device id too (UDN), fetched as any other is.
 
 // moving is a device that answered from one address and named its description at another.
@@ -113,11 +114,12 @@ func movingTo(nets []Network, from netip.Addr, h *heard) *moving {
 
 // confirm asks the address each device's description is at, alone, for what SSDP finds: one
 // that answers with the device's id, from that address or the one it answered from before, is
-// sure (2). It asks as the search does, from the casting port when it can (a firewall lets an
-// answer from another address in there), and waits as long.
+// sure (2). It asks from a new socket on an ephemeral port distinct from the casting port
+// and waits as long as the search does. If a firewall keeps out a reply from the other
+// address, Beam keeps the result of the original search.
 func confirm(ctx context.Context, all []*moving) {
 	s := ssdpSweep
-	s.port = CastingPort()
+	castingPort := CastingPort()
 	var packets [][]byte
 	for _, t := range searchTargets {
 		packets = append(packets, searchRequest(t))
@@ -130,11 +132,9 @@ func confirm(ctx context.Context, all []*moving) {
 	defer cancel()
 	var wg sync.WaitGroup
 	for n, ms := range byNet {
-		c, err := s.claim(ctx, n)
+		c, err := s.confirmationSocket(ctx, n, castingPort)
 		if err != nil {
-			if c, err = s.listen(ctx, n, 0); err != nil {
-				continue
-			}
+			continue
 		}
 		var mu sync.Mutex
 		left := len(ms)
@@ -172,4 +172,15 @@ func confirm(ctx context.Context, all []*moving) {
 		}()
 	}
 	wg.Wait()
+}
+
+func (s sweep) confirmationSocket(ctx context.Context, n Network, castingPort int) (*net.UDPConn, error) {
+	c, err := s.listen(ctx, n, 0)
+	if err != nil || c.LocalAddr().(*net.UDPAddr).Port != castingPort {
+		return c, err
+	}
+	// A configured casting port can be in the system's ephemeral range. Keep
+	// it bound until the next socket has a different port.
+	defer c.Close()
+	return s.listen(ctx, n, 0)
 }

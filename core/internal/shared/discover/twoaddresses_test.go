@@ -1,12 +1,14 @@
 package discover
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"maps"
 	"net"
 	"net/http"
 	"reflect"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -33,10 +35,11 @@ type lab struct {
 	mu      sync.Mutex
 	fetched map[string]int // each description's path, by address: how often it was fetched
 	asked   map[string]int // how many SSDP requests came to each address
+	ports   map[int]bool   // source ports used to ask the lab by SSDP
 }
 
 func newLab(t *testing.T) *lab {
-	l := &lab{t: t, n: loopbackNet(t), fetched: map[string]int{}, asked: map[string]int{}}
+	l := &lab{t: t, n: loopbackNet(t), fetched: map[string]int{}, asked: map[string]int{}, ports: map[int]bool{}}
 	wasS, wasM := ssdpSweep, mdnsSweep
 	t.Cleanup(func() { ssdpSweep, mdnsSweep = wasS, wasM })
 	c, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.ParseIP(labA)})
@@ -92,12 +95,15 @@ func (l *lab) sockets(answer string, from func(asked string) string, ips ...stri
 			defer wg.Done()
 			buf := make([]byte, 2048)
 			for {
-				_, to, err := c.ReadFromUDP(buf)
+				n, to, err := c.ReadFromUDP(buf)
 				if err != nil {
 					return
 				}
 				l.mu.Lock()
 				l.asked[ip]++
+				if bytes.HasPrefix(buf[:n], []byte("M-SEARCH ")) {
+					l.ports[to.Port] = true
+				}
 				l.mu.Unlock()
 				if out := conns[from(ip)]; out != nil {
 					out.WriteToUDP([]byte(answer), to)
@@ -168,6 +174,28 @@ func TestATVWithTwoAddresses(t *testing.T) {
 				t.Errorf("found %q, want %q", got, want)
 			}
 		})
+	}
+}
+
+func TestAddressConfirmationUsesItsOwnSocket(t *testing.T) {
+	l := newLab(t)
+	c, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.ParseIP(labOwn)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	casting := c.LocalAddr().(*net.UDPAddr).Port
+	c.Close()
+	t.Setenv("DLNA_PORT", strconv.Itoa(casting))
+
+	at := l.description(labB, "Two", "uuid:two")
+	l.sockets(answer(at, "uuid:two"), always(labA), labA, labB)
+	if got, want := l.find(), []string{labB + " dlna Two"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("found %q, want %q", got, want)
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if !l.ports[casting] || len(l.ports) != 2 {
+		t.Errorf("request source ports = %v, want casting port %d and a fresh confirmation port", l.ports, casting)
 	}
 }
 
