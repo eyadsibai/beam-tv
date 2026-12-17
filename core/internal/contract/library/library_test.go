@@ -18,6 +18,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/contract"
 )
@@ -123,9 +124,15 @@ func (l *libraries) eachCommand() {
 	if _, err := os.Stat(l.keys("jf.token")); !os.IsNotExist(err) {
 		t.Errorf("jf's token is still there (%v)", err)
 	}
-	// beam-core did each, whichever beam was asked (BEAM_NO_CORE=1 too)
-	want := []string{"beam library list --json", "beam library recent --json", "beam library search --stdin --json",
-		"beam library remove jf"}
+	// Read-only commands go through Bash's config reader when they start in Go.
+	var want []string
+	for _, command := range []string{"beam library list --json", "beam library recent --json", "beam library search --stdin --json"} {
+		if contract.InGo() {
+			want = append(want, command)
+		}
+		want = append(want, command)
+	}
+	want = append(want, "beam library remove jf")
 	if runs := l.h.CoreRuns(); !slices.Equal(runs, want) {
 		t.Errorf("beam-core ran %q, want %q", runs, want)
 	}
@@ -176,6 +183,47 @@ func TestAConfigOnlyAShellReads(t *testing.T) {
 	l.eachCommand()
 }
 
+func TestReadOnlyLibraryReadsShellConfigOnce(t *testing.T) {
+	l := newLibraries(t)
+	l.put(`printf x >> "$HOME/library-config-runs"`)
+	for _, args := range [][]string{{"list"}, {"search", "zanzibar"}, {"recent"}} {
+		l.rows(l.h, args...)
+	}
+	if got, err := os.ReadFile(l.h.Path("library-config-runs")); err != nil || string(got) != "xxx" {
+		t.Errorf("shell config ran %d times for three commands: %q (%v)", len(got), got, err)
+	}
+}
+
+func TestReadOnlyLibraryStopsAtShellConfigExit(t *testing.T) {
+	l := newLibraries(t)
+	l.put(`printf x >> "$HOME/library-config-runs"`, `printf 'Settings stopped\n' >&2`, "exit 7")
+	l.beam(l.h, "list", "--json").Want(7, "", "Settings stopped\n")
+	if got, err := os.ReadFile(l.h.Path("library-config-runs")); err != nil || string(got) != "x" {
+		t.Errorf("exiting shell config ran %d times: %q (%v)", len(got), got, err)
+	}
+}
+
+func TestReadOnlyLibraryShowsShellConfigPromptBeforeInput(t *testing.T) {
+	l := newLibraries(t)
+	l.put(`if [[ ! -e "$HOME/library-config-started" ]]; then`,
+		`touch "$HOME/library-config-started"`, `read -r -p 'Library config answer: ' reply`, "fi")
+	terminal := l.h.Terminal("library", "list", "--json")
+	l.h.Until("the shell config to start", func() bool {
+		_, err := os.Stat(l.h.Path("library-config-started"))
+		return err == nil
+	})
+	l.h.Within(5*time.Second, "the shell config prompt before input", func() bool {
+		return strings.Contains(terminal.Screen(), "Library config answer: ")
+	})
+	terminal.Type("okay\n")
+	r := terminal.End()
+	_, data, _ := strings.Cut(terminal.Screen(), "\n")
+	var rows []object
+	if err := json.Unmarshal([]byte(data), &rows); r.Code != 0 || err != nil || len(rows) != 2 || rows[0]["name"] != "jf" {
+		t.Errorf("exit %d, terminal %q", r.Code, terminal.Screen())
+	}
+}
+
 // One not even bash can read: it says why, both ways, and nothing is changed.
 func TestOneNotEvenAShellReads(t *testing.T) {
 	l := newLibraries(t)
@@ -198,6 +246,20 @@ func tooOld(h *contract.Home, api string) string {
 	return "beam: the media libraries (beam library) need a newer beam-core (" + h.Path("install", "bin", "beam-core") +
 		" offers " + api + ", they need 17); rebuild beam-core: ./install.sh in the checkout (it needs Go), or update " +
 		"Beam's package\n"
+}
+
+func TestSceneChecksLibraryAPIBeforeRunningEarlierLines(t *testing.T) {
+	t.Parallel()
+	h := contract.New(t).With("BEAM_NO_CORE=1")
+	if err := os.MkdirAll(h.Path("config", "beam", "scenes"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	h.File("config/beam/scenes/library-example", "tvs\nlibrary list\n", 0o600)
+	h.File("install/bin/beam-core", "#!/bin/sh\n[ \"$1\" != --api ] || { echo 16; exit; }\nexit 127\n", 0o755)
+	r := h.Beam("library-example")
+	if r.Code != 1 || r.Out != "" || !strings.HasSuffix(r.Err, tooOld(h, "16")) {
+		t.Errorf("the older core must stop the whole scene: exit %d, stdout %q, stderr %q", r.Code, r.Out, r.Err)
+	}
 }
 
 // An older beam-core, which hands a config only a shell reads back: beam says to rebuild it.

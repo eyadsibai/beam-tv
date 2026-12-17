@@ -195,7 +195,7 @@ if [[ -n ${BEAM_SLEEP_FIRING:-} && $# -eq 4 && "$1 $3 $4" == "-t tv off" ]]; the
 unset BEAM_SLEEP_FIRING
 core_declined=""
 if [[ -n ${BEAM_CORE_DECLINED:-} ]]; then
-  core_declined=1
+  core_declined=$BEAM_CORE_DECLINED
   unset BEAM_CORE_DECLINED
 elif [[ -z ${BEAM_NO_CORE:-} ]] && core_ready; then
   # go_tv_set_up <command>: whether the config sets up a TV whose beam tv <command> Go may do
@@ -325,13 +325,15 @@ core_mpris() {
   [[ -n ${IN_SCENE:-} ]] || BEAM_NO_CORE="" BEAM_SCRIPT="$SELF" exec "$CORE" beam mpris "$@"
   BEAM_NO_CORE="" BEAM_SCRIPT="$SELF" "$CORE" beam mpris "$@"
 }
-# core_library [...]: beam library, Jellyfin and Plex, which is beam-core's alone (BEAM_NO_CORE=1
-# too). It hands it back only when bash couldn't read the settings for it either: then not again
+# Library commands are beam-core's alone, including when BEAM_NO_CORE=1.
+core_for_library() { core_for 17 "the media libraries (beam library)"; }
 core_library() {
-  core_for 17 "the media libraries (beam library)" || die "$CORE_WHY"
-  [[ -z $core_declined ]] || die "beam library can't read the settings ($CONF)"
-  [[ -n ${IN_SCENE:-} ]] || BEAM_NO_CORE="" BEAM_SCRIPT="$SELF" exec "$CORE" beam library "$@"
-  BEAM_NO_CORE="" BEAM_SCRIPT="$SELF" "$CORE" beam library "$@"
+  core_for_library || die "$CORE_WHY"
+  # Read-only commands can ask Bash to source the settings, which has already happened here.
+  [[ -z $core_declined || $core_declined == library-config && ${1:-} == @(list|search|recent) ]] ||
+    die "beam library can't read the settings ($CONF)"
+  [[ -n ${IN_SCENE:-} ]] || BEAM_NO_CORE="" BEAM_SCRIPT="$SELF" BEAM_CORE_LIBRARY_CONFIG_READY=1 exec "$CORE" beam library "$@"
+  BEAM_NO_CORE="" BEAM_SCRIPT="$SELF" BEAM_CORE_LIBRARY_CONFIG_READY=1 "$CORE" beam library "$@"
 }
 # core_adapters [--json]: beam adapters, which is beam-core's alone, with no TV set up too
 core_adapters() {
@@ -1224,6 +1226,7 @@ scene_line_can_run() {
     "vol "*|"volume "*|"mute "*|"unmute "*) if [[ -n $linked ]]; then core_for_speaker; return; fi ;;
     "setup "*|"firewall "*|"wait-tv "*) core_for 10 "$SETUP_COMMANDS"; return ;;
     "web "*) core_for 13 "beam web's commands"; return ;;
+    "library "*) core_for_library; return ;;
     "sonos volume"|"sonos relative_volume"|"sonos mute"|"sonos playback") core_for_speaker; return ;;
     "off --in"|"off --in="*|"off --cancel") core_for_sleep; return ;;
     "tv off") if [[ ${3:-} == @(--in|--in=*|--cancel) ]]; then core_for_sleep; return; fi ;;

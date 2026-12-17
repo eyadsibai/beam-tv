@@ -190,6 +190,10 @@ func (b *beam) beamNow() string {
 
 // declined hands the command to the bash beam: it isn't one Go has yet, or not for this TV.
 func (b *beam) declined() int {
+	return b.handBack("1")
+}
+
+func (b *beam) handBack(reason string) int {
 	if b.half {
 		fmt.Fprintf(b.stderr, "beam: beam-core tv can't do %s\n", strings.Join(b.argv, " "))
 		return 2
@@ -210,7 +214,7 @@ func (b *beam) declined() int {
 		}
 	}
 	// The bash beam's log line counts from here
-	env = append(env, "BEAM_CORE_DECLINED=1", fmt.Sprintf("BEAM_LOG_START=%d", b.start.UnixMicro()))
+	env = append(env, "BEAM_CORE_DECLINED="+reason, fmt.Sprintf("BEAM_LOG_START=%d", b.start.UnixMicro()))
 	err := handOver(script, b.argv, env)
 	fmt.Fprintf(b.stderr, "beam: can't run %s: %v\n", script, err)
 	return 127
