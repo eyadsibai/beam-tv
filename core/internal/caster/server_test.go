@@ -38,6 +38,36 @@ func listens(address string) bool {
 	return err == nil
 }
 
+func TestStreamReadsAfterAStallNeedANewFlowWindow(t *testing.T) {
+	const tv = "127.0.0.1"
+	now := time.Unix(1, 0)
+	video := Sent{server: &Server{now: func() time.Time { return now }}}
+	video.took(tv, 128)
+
+	now = now.Add(flowFor + flowGap)
+	video.took(tv, 128)
+	if video.Fetched(tv).flowing(now) {
+		t.Error("one read after a stall counted as continuous playback")
+	}
+
+	wantBytes := int64(256)
+	for elapsed := time.Second; elapsed <= flowFor; elapsed += time.Second {
+		now = now.Add(time.Second)
+		video.took(tv, 128)
+		wantBytes += 128
+	}
+	fetched := video.Fetched(tv)
+	if !fetched.flowing(now) {
+		t.Error("sustained reads after the stall did not count as playback")
+	}
+	if elapsed := now.Sub(fetched.First); elapsed != flowFor {
+		t.Errorf("playback clock includes the stall: got %v, want %v", elapsed, flowFor)
+	}
+	if fetched.Bytes != wantBytes {
+		t.Errorf("fetched %d bytes, want %d including the read before the stall", fetched.Bytes, wantBytes)
+	}
+}
+
 // The server listens at the address it's given, and no other, until the last TV there is done.
 func TestItListensOnlyTowardsTheTVs(t *testing.T) {
 	s := &Server{Port: freePort(t)}

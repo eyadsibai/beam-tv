@@ -114,6 +114,53 @@ func TestAnEncoderWithALeastSize(t *testing.T) {
 	}
 }
 
+func TestVAAPIUsesHEVCBeforeH264(t *testing.T) {
+	dir := t.TempDir()
+	node := filepath.Join(dir, "renderD128")
+	if err := os.WriteFile(node, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	t.Setenv("CAST_HWENC", "vaapi")
+
+	var probes [][]string
+	encoders := &Encoders{
+		goos: "linux",
+		dri:  dir,
+		works: func(_ context.Context, args ...string) bool {
+			probes = append(probes, slices.Clone(args))
+			return true
+		},
+	}
+	source := Job{
+		Ext: ".avi",
+		Info: Info{Format: "avi", Streams: []Stream{
+			{Type: "video", Codec: "mpeg4", PixFmt: "yuv420p", Width: 1280, Height: 720},
+			{Type: "audio", Codec: "aac"},
+		}},
+	}
+	ready := Prepare(source, Target{}, func() *Encoder { return encoders.Get(context.Background()) })
+	wantProbe := []string{"-hide_banner", "-loglevel", "error", "-vaapi_device", node, "-f", "lavfi", "-i",
+		"color=c=black:s=640x360:d=0.1", "-frames:v", "1", "-vf", "format=nv12,hwupload",
+		"-c:v", "hevc_vaapi", "-f", "null", "-"}
+	if len(probes) != 1 || !slices.Equal(probes[0], wantProbe) {
+		t.Errorf("encoder probes = %q, want only %q", probes, wantProbe)
+	}
+	if ready.Convert == nil {
+		t.Fatal("the AVI was prepared for direct playback")
+	}
+	ready.Convert.Inputs = []string{filepath.Join(dir, "a.avi")}
+	args := ready.Convert.Args(0, false)
+	if len(args) < 6 || !slices.Equal(args[4:6], []string{"-vaapi_device", node}) {
+		t.Fatalf("conversion has no VA-API device before the input: %q", args)
+	}
+	video, audio := slices.Index(args, "-vf"), slices.Index(args, "-c:a")
+	wantVideo := []string{"-vf", "scale='min(3840,iw)':-2,format=nv12,hwupload", "-c:v", "hevc_vaapi", "-qp", "20"}
+	if video < 0 || audio < video || !slices.Equal(args[video:audio], wantVideo) {
+		t.Errorf("conversion = %q, want video arguments %q", args, wantVideo)
+	}
+}
+
 func TestNoGraphicsCard(t *testing.T) {
 	dir, ran := tools(t, map[string]string{"ffmpeg": "exit 0"})
 	e := &Encoders{goos: "linux", nvidia: dir + "/none", dri: dir + "/none"}

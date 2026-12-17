@@ -86,9 +86,16 @@ func (c *clockWatch) movesOn(s screen, l looked) bool {
 	return c.moved >= 2
 }
 
-// note logs what the TV says while it starts when that changes, for CAST_DEBUG.
+// note logs recognized playback states while the TV starts. DLNA can return
+// arbitrary words, so an unknown state gets a fixed label in the log.
 func (c *clockWatch) note(l looked, log func(level, line string)) {
-	said := "starting: the TV says " + l.state
+	state := l.state
+	switch state {
+	case "PLAYING", "PAUSED_PLAYBACK", "TRANSITIONING", "LG_TRANSITIONING", "STOPPED", "NO_MEDIA_PRESENT", "?":
+	default:
+		state = "an unrecognized playback state"
+	}
+	said := "starting: the TV says " + state
 	if c.asked {
 		said += ", at " + clock(c.from)
 	}

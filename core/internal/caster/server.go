@@ -244,13 +244,14 @@ type Sent struct {
 	fetches map[string]*Fetch // of a conversion, by the address of the TV that fetched it
 }
 
-// Fetch is how a TV fetched a conversion: how much it has taken, and when.
+// Fetch counts all bytes received and tracks the most recent continuous run of reads.
 type Fetch struct {
 	Bytes       int64
-	First, Last time.Time // when it took its first and (so far) last part
+	First, Last time.Time // first and last parts of that run
 }
 
-// Fetched is what these addresses fetched of a conversion (any, when none is given), together.
+// Fetched counts bytes across the requested addresses (all, when none are given).
+// For timing, it takes the newest sustained run from one address.
 func (v *Sent) Fetched(ips ...string) (f Fetch) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
@@ -258,13 +259,10 @@ func (v *Sent) Fetched(ips ...string) (f Fetch) {
 		if len(ips) > 0 && !slices.Contains(ips, ip) {
 			continue
 		}
-		if f.Bytes == 0 || one.First.Before(f.First) {
-			f.First = one.First
-		}
-		if one.Last.After(f.Last) {
-			f.Last = one.Last
-		}
 		f.Bytes += one.Bytes
+		if one.Last.Sub(one.First) >= flowFor && one.Last.After(f.Last) {
+			f.First, f.Last = one.First, one.Last
+		}
 	}
 	return f
 }
@@ -274,9 +272,9 @@ func (v *Sent) took(from string, n int) {
 	if n <= 0 {
 		return
 	}
-	now := v.server.clock()
 	v.mu.Lock()
 	defer v.mu.Unlock()
+	now := v.server.clock()
 	if v.fetches == nil {
 		v.fetches = map[string]*Fetch{}
 	}
@@ -284,6 +282,8 @@ func (v *Sent) took(from string, n int) {
 	if f == nil {
 		f = &Fetch{First: now}
 		v.fetches[from] = f
+	} else if now.Sub(f.Last) > flowGap {
+		f.First = now
 	}
 	f.Bytes, f.Last = f.Bytes+int64(n), now
 }
@@ -292,7 +292,7 @@ func (v *Sent) took(from string, n int) {
 // TV only takes what it has room for. (One that fills its buffer and plays nothing stops taking
 // any.) For a TV that never says that it plays (an LG, given a 4K one).
 func (f Fetch) flowing(now time.Time) bool {
-	return f.Bytes > 0 && now.Sub(f.First) >= flowFor && now.Sub(f.Last) <= flowGap
+	return f.Last.Sub(f.First) >= flowFor && now.Sub(f.Last) <= flowGap
 }
 
 // How long a TV takes a conversion for before that says it plays it, and the longest it may take

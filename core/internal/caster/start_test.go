@@ -2,14 +2,45 @@ package caster
 
 import (
 	"context"
+	"io"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
 )
+
+func TestStartLogKeepsUnknownTransportStateOutOfBeamLog(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, "config"))
+	t.Setenv("XDG_STATE_HOME", filepath.Join(home, "state"))
+	t.Setenv("BEAM_LOG_DEBUG", "1")
+
+	const private = "PRIVATE_TRANSPORT_STATE"
+	var watch clockWatch
+	logger := serviceLog{w: io.Discard}
+	watch.note(looked{state: "LG_TRANSITIONING"}, logger.line)
+	watch.note(looked{state: private}, logger.line)
+	log, err := os.ReadFile(beamlog.Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(log), "starting: the TV says LG_TRANSITIONING") {
+		t.Errorf("the known LG state is missing from the debug log: %s", log)
+	}
+	if strings.Contains(string(log), private) {
+		t.Error("the unknown device state reached the Beam log")
+	}
+	if !strings.Contains(string(log), "starting: the TV says an unrecognized playback state") {
+		t.Error("the debug log omitted the unrecognized playback state")
+	}
+}
 
 // What an LG did in the trial (and in the probe after it), with a YouTube 4K60 link converted
 // for it: STOPPED while the conversion got ready, one look with no answer, TRANSITIONING for
