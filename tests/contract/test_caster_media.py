@@ -58,10 +58,6 @@ def info(fmt="mov,mp4,m4a,3gp,3g2,mj2", v="h264", a="aac", pix="yuv420p", size=(
 
 MKV, AVI, TS = "matroska,webm", "avi", "mpegts"
 
-# What a DLNA TV is sent for its player: Go sends it to Cast devices only
-CORS = {} if ch.GO else {"Access-Control-Allow-Origin": "*"}
-
-
 class MediaCase(CasterTestCase):
     """A CasterTestCase that fetches what the service serves, as the TV or anyone else."""
 
@@ -103,12 +99,10 @@ class Files(MediaCase):
         status, headers, body = self.get(self.url)
         self.assertEqual((status, body), (200, self.data))
         headers.pop("Date")
-        # Go's name no server, and give a DLNA TV no CORS: only a Cast device's player needs it
-        self.assertEqual(headers.pop("Server", None) is None, ch.GO)
+        # No server's name, and no CORS for a DLNA TV: only a Cast device's player needs it
         self.assertEqual(headers, {
             "Content-Type": "video/mp4", "Accept-Ranges": "bytes", "Content-Length": str(len(self.data)),
-            "transferMode.dlna.org": "Streaming", "contentFeatures.dlna.org": f"DLNA.ORG_OP=01;{FLAGS}",
-            **CORS})
+            "transferMode.dlna.org": "Streaming", "contentFeatures.dlna.org": f"DLNA.ORG_OP=01;{FLAGS}"})
 
     def test_ranges(self):
         n = len(self.data)
@@ -195,7 +189,7 @@ class Files(MediaCase):
         try:
             status = self.get(self.url)[0]
         except (OSError, http.client.HTTPException):
-            status = None   # the Python service hangs up
+            status = None   # the service hangs up
         self.assertIn(status, (None, 404))
         self.assertEqual(self.status()["state"], "playing")   # and goes on
 
@@ -269,7 +263,7 @@ class Subtitles(MediaCase):
         token = self.path().split("/")[2]
         status, headers, body = self.get(f"/subs/{token}/subtitles.vtt")
         self.assertEqual((status, headers["Content-Type"], headers.get("Access-Control-Allow-Origin")),
-                         (200, "text/vtt", CORS.get("Access-Control-Allow-Origin")))
+                         (200, "text/vtt", None))   # a DLNA TV's: no CORS
         self.assertEqual(body.decode(), "WEBVTT\n\n" + SRT.replace("01,000 -->", "01.000 -->").replace("02,500", "02.500")
                          .replace("40,000", "40.000").replace("45,000", "45.000"))
 
@@ -343,9 +337,8 @@ class Streams(MediaCase):
         status, headers, body = self.get(self.path())
         self.assertEqual((status, body), (200, ch.media_tools.stream_bytes(BYTES)))
         headers.pop("Date")
-        self.assertEqual(headers.pop("Server", None) is None, ch.GO)
         self.assertEqual(headers, {
-            "Content-Type": "video/x-matroska", **CORS, "Connection": "close",
+            "Content-Type": "video/x-matroska", "Connection": "close",
             "transferMode.dlna.org": "Streaming", "contentFeatures.dlna.org": f"DLNA.ORG_OP=00;{FLAGS}"})
 
     def test_head_converts_nothing(self):
@@ -471,7 +464,6 @@ class ForACastDevice(MediaCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
-        cls.home.with_core()
         cls.device = gcast.sim()
         cls.home.env.update(NO_PROXY=cls.device.host, no_proxy=cls.device.host)
 
@@ -631,7 +623,7 @@ class Links(MediaCase):
         self.assertEqual(run["stdin"], self.link + "\n")
         self.assertRegex(url, rf"^http://127\.0\.0\.1:{self.home.port}/relay/[\w-]{{32}}/v\.mp4$")
         self.assertEqual(self.conversions()[0], [
-            "-hide_banner", "-loglevel", "error", "-nostdin", *(["-protocol_whitelist", "http,tcp,crypto,data"] if ch.GO else []),
+            "-hide_banner", "-loglevel", "error", "-nostdin", "-protocol_whitelist", "http,tcp,crypto,data",
             "-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "5", "-i", url,
             "-map", "0:v:0", "-map", "0:a:0?", *COPY, *COPY_SOUND, *MATROSKA])
         st = self.status()
@@ -709,19 +701,12 @@ class Links(MediaCase):
     def test_secrets_stay_with_their_site(self):
         other = site(self, {"/film.mp4": ("video/mp4", b"elsewhere")})
         self.web.pages["/away"] = f"{other.url}/film.mp4?api_key={SECRET}&q=1"
-        if ch.GO:   # another server on this computer isn't the link's own: nothing is asked of it
-            self.home.set_plan(link={"url": f"{self.web.url}/away", "vcodec": "avc1", "http_headers": {"Cookie": SECRET}})
-            self.ok("play", "--stdin", input=self.link + "\n")
-            self.until(state="error", message=lambda m: m.startswith(f"the link's video leads to port {other.server_port} of 127.0.0.1."))
-            self.assertEqual(other.seen, [])
-            self.assertIn("the link's video leads to another port at home", self.home.beam_text())
-            return
-        url, = self.play_link("/away", http_headers={"Cookie": SECRET, "Authorization": SECRET, "User-Agent": "UA"})
-        self.assertEqual(self.relay(url)[2], b"elsewhere")
-        self.assertEqual(self.web.seen[0][2]["Cookie"], SECRET)
-        (_, path, headers), = other.seen
-        self.assertEqual((path, headers.get("User-Agent")), ("/film.mp4?q=1", "UA"))
-        self.assertNotIn(SECRET, json.dumps(headers))
+        # another server on this computer isn't the link's own: nothing is asked of it
+        self.home.set_plan(link={"url": f"{self.web.url}/away", "vcodec": "avc1", "http_headers": {"Cookie": SECRET}})
+        self.ok("play", "--stdin", input=self.link + "\n")
+        self.until(state="error", message=lambda m: m.startswith(f"the link's video leads to port {other.server_port} of 127.0.0.1."))
+        self.assertEqual(other.seen, [])
+        self.assertIn("the link's video leads to another port at home", self.home.beam_text())
 
     def test_a_playlists_addresses_go_through_the_relay(self):
         other = site(self, {"/cdn.ts": ("video/mp2t", b"cdn")})
@@ -747,11 +732,7 @@ class Links(MediaCase):
         self.assertEqual([r.rsplit(".", 1)[1] for r in refs], ["bin", "ts", "ts", "ts"])
         self.assertEqual([self.relay(r)[2] for r in refs[:3]], [b"key", b"one", b"two"])
         self.assertTrue(all(h["X-Auth"] == "h-" + SECRET for _, _, h in self.web.seen))
-        if ch.GO:
-            self.assertEqual((self.relay(refs[3])[0], other.seen), (403, []))
-        else:
-            self.assertEqual(self.relay(refs[3])[2], b"cdn")
-            self.assertEqual(other.seen[0][1], "/cdn.ts")
+        self.assertEqual((self.relay(refs[3])[0], other.seen), (403, []))
         # Asked again, a playlist gives the same addresses: ffmpeg takes a new one for a new piece
         self.assertEqual(self.relay(url)[2].decode(), text)
 
@@ -773,15 +754,8 @@ class Links(MediaCase):
                 url, = self.play_link("/l.m3u8")
                 self.assertEqual(self.relay(url)[0], 502)
 
-    def test_the_newest_eight_links_are_kept(self):
+    def test_a_link_is_forgotten_once_another_plays(self):
         first, = self.play_link()
-        if ch.GO:   # Go's relay forgets a link once something else plays
-            self.play_link()
-            self.assertEqual(self.relay(first)[0], 404)
-            return
-        for _ in range(7):
-            self.play_link()
-        self.assertEqual(self.relay(first)[0], 200)
         self.play_link()
         self.assertEqual(self.relay(first)[0], 404)
 

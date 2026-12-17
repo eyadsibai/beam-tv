@@ -126,7 +126,6 @@ func TestPython(t *testing.T) {
 // stillPython is where each thing in needPython runs Python, from the top of the checkout: a
 // port that takes it away fails here until it's out of the list.
 var stillPython = map[string][2]string{
-	"casting":                      {".local/bin/cast", "#!/usr/bin/env python3"},
 	"a casting-only TV's commands": {".local/bin/beam", `"${SETTINGS[@]}" env`},
 	"scenes":                       {".local/bin/beam", `"$PYTHON" -c 'import shlex`},
 	"beam apps":                    {".local/bin/beam", `"$SHARE/tvapps.py" apps`},

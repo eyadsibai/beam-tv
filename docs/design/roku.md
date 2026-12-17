@@ -34,7 +34,7 @@ Roku's [External Control Protocol](https://developer.roku.com/docs/developer-pro
 | `rokutv input <1-4\|tuner\|av>` | `InputHDMI<n>`, `InputTuner`, `InputAV1`. Only on a TV | `beam tv input` |
 | `rokutv apps [--json]` | `query/apps` without the `tvin` entries | `beam apps`, the app buttons |
 | `rokutv app <name\|id>` | Matches an exact name, then a prefix, then an ID, against the TV's own list (so any installed channel works), then `launch/<id>` | `beam tv app` |
-| `rokutv youtube <url\|id>` | `launch/837?contentId=<video id>&mediaType=live` (`tvcommon.parse_youtube_id`) | `beam tv youtube`, the MCP server |
+| `rokutv youtube <url\|id>` | `launch/837?contentId=<video id>&mediaType=live` (`youtube.ParseID`) | `beam tv youtube`, the MCP server |
 | `rokutv key <KEY>...` | Beam's shared key names (`UP`, `OK`, `BACK`, `HOME`, `VOLUMEUP`, …) mapped to Roku's (`Up`, `Select`, …), or Roku's own names. Every key is checked before any is sent | `beam tv key`, the remotes |
 | `rokutv type [--enter] <text>` | One `Lit_<char>` per character, then `Enter` | `beam tv type`, the remotes |
 | `rokutv remote`, `rokutv pipe` | The terminal remote, and the bar's stdin protocol (`key`, `text`, `enter`, `del`, `wake`). `keydown`/`keyup` give held arrows | the Omarchy remote |

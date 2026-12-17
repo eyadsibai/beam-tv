@@ -13,6 +13,7 @@ import json
 import queue
 import os
 import pathlib
+import re
 import shutil
 import socket
 import subprocess
@@ -21,9 +22,9 @@ import tempfile
 import threading
 import time
 import unittest
+import urllib.error
+import urllib.parse
 import urllib.request
-from importlib.machinery import SourceFileLoader
-from importlib.util import module_from_spec, spec_from_loader
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 from sealed_network import why_not_sealed  # noqa: E402
@@ -74,14 +75,87 @@ def need(ip):
         raise unittest.SkipTest(f"nothing at {ip}; start it with scripts/tv-emulator")
 
 
-def load_tool(name):
-    """One of Beam's Python tools (dlna, cast) as a module. dlna is the one
-    in share/beam that cast uses: its command is beam-core's."""
-    path = BIN.parent / "share" / "beam" / "dlna.py" if name == "dlna" else BIN / name
-    loader = SourceFileLoader(name, str(path))
-    mod = module_from_spec(spec_from_loader(name, loader))
-    loader.exec_module(mod)
-    return mod
+_UPNP_REPLY_LIMIT = 256 * 1024
+
+
+class _NoUPnPRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def _read_upnp(req, timeout):
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoUPnPRedirect)
+    try:
+        with opener.open(req, timeout=timeout) as response:
+            return response.read(_UPNP_REPLY_LIMIT).decode(errors="ignore")
+    except urllib.error.HTTPError as err:
+        err.close()
+        raise
+
+
+def _renderer_url(url, host):
+    parsed = urllib.parse.urlsplit(url)
+    if parsed.scheme not in ("http", "https") or parsed.hostname != host.lower() or parsed.username is not None:
+        raise AssertionError(f"UPnP URL isn't on the renderer at {host}")
+    return url
+
+
+def upnp_control(host, service):
+    """The control URL of a UPnP device's service, found as a control point finds it: a unicast
+    SSDP search, then its description. For asking the device itself what it does, not through
+    Beam."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        deadline = time.monotonic() + 3
+        s.settimeout(3)
+        s.sendto((f"M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\n"
+                  f"MX: 2\r\nST: {service}\r\n\r\n").encode(), (host, 1900))
+        while True:
+            left = deadline - time.monotonic()
+            if left <= 0:
+                raise TimeoutError(f"{host} didn't answer SSDP")
+            s.settimeout(left)
+            raw, src = s.recvfrom(4096)
+            if src[0] == host:
+                break
+    match = re.search(r"(?im)^location:[ \t]*(\S+)", raw.decode(errors="ignore"))
+    if not match:
+        raise AssertionError(f"{host} sent no UPnP description URL")
+    where = _renderer_url(match[1], host)
+    xml = _read_upnp(where, timeout=5)
+    for svc in re.findall(r"<service>(.*?)</service>", xml, re.S):
+        if service in svc and (control := re.search(r"<controlURL>(.*?)</controlURL>", svc)):
+            return _renderer_url(urllib.parse.urljoin(where, control[1].strip()), host)
+    raise AssertionError(f"{host} has no {service}")
+
+
+def soap(control, service, action, args, soft=False):
+    """A UPnP action's answer; "" for a failure when soft."""
+    body = "".join(f"<{k}>{v}</{k}>" for k, v in args.items())
+    envelope = (f'<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" '
+                f's:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body>'
+                f'<u:{action} xmlns:u="{service}">{body}</u:{action}></s:Body></s:Envelope>').encode()
+    req = urllib.request.Request(control, data=envelope, headers={
+        "Content-Type": 'text/xml; charset="utf-8"', "SOAPAction": f'"{service}#{action}"'})
+    try:
+        return _read_upnp(req, timeout=10)
+    except OSError:
+        if soft:
+            return ""
+        raise
+
+
+def upnp_value(xml, tag):
+    """A field of a UPnP answer, "" when it has none."""
+    m = re.search(f"<{tag}>([^<]*)</{tag}>", xml)
+    return m[1] if m else ""
+
+
+def seconds(t):
+    """'1:02:03' or '62' in seconds; None for what isn't a time (NOT_IMPLEMENTED)."""
+    if re.fullmatch(r"\d+(\.\d+)?", t or ""):
+        return int(float(t))
+    m = re.fullmatch(r"(\d+):(\d\d):(\d\d)(\.\d+)?", (t or "").strip())
+    return int(m[1]) * 3600 + int(m[2]) * 60 + int(m[3]) if m else None
 
 
 # Variables that pick a TV, a speaker or its credentials ahead of the config: one left over

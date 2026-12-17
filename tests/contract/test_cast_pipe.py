@@ -1,7 +1,7 @@
-"""The Cast pipe helper's contract: the JSON-lines protocol `cast` (CastLink) drives a Google Cast
-device through, `beam-core chromecast-pipe <host>` (Go core phase 6, #101), byte for byte. The
-Python chromecast.py spoke it before; where the two differed on purpose, docs/go-redesign.md says
-how. BEAM_IMPL changes nothing here. The Caster tests run cast's own CastLink.
+"""The Cast pipe helper's contract: the JSON-lines protocol the Python `cast` (CastLink) drove a
+Google Cast device through, `beam-core chromecast-pipe <host>` (Go core phase 6, #101), byte for
+byte. The Python chromecast.py spoke it before; where the two differed on purpose,
+docs/go-redesign.md says how. BEAM_IMPL changes nothing here.
 
 In: one JSON object a line, {"id": N, "cmd": ...}. Out: {"ready": true, "name", "model"} once
 connected (or {"ready": false, "error"} and exit 1), then one reply a line, in order, as
@@ -16,7 +16,6 @@ checks neither the token, the subtitle URL nor a YouTube video id reaches beam.l
 import json
 import os
 import re
-import shutil
 import subprocess
 import sys
 import time
@@ -493,64 +492,6 @@ class Log(PipeCase):
             with self.subTest(secret=secret):
                 self.assertNotIn(secret, log)
                 self.assertNotIn(secret.encode(), err)
-
-
-class Caster(PipeCase):
-    """cast's CastLink, from an installed cast: it runs the helper in the beam-core beside it,
-    and says what's missing when there's none."""
-
-    SCRIPT = """
-import importlib.util, json, sys
-from importlib.machinery import SourceFileLoader
-loader = SourceFileLoader("cast", sys.argv[1])
-cast = importlib.util.module_from_spec(importlib.util.spec_from_loader("cast", loader))
-loader.exec_module(cast)
-try:
-    link = cast.CastLink(sys.argv[2])
-except cast.CastError as e:
-    sys.exit(f"CastError: {e}")
-out = [link.name, link.model, link.call("load", url=sys.argv[3], title="A film"), link.call("pause"),
-       link.call("status")["state"], link.soft("seek", t="soon")]
-link.close()
-print(json.dumps([*out, link.proc.returncode]))
-"""
-
-    def cast(self, host=None, **env):
-        script = self.home.beam_path.parent / "cast"
-        if not script.exists():
-            shutil.copy2(cc.ROOT / ".local" / "bin" / "cast", script)
-        return subprocess.run([sys.executable, "-B", "-c", self.SCRIPT, str(script), host or self.sim.host, URL],
-                              capture_output=True, text=True, env={**self.home.env, **env}, cwd=self.home.root,
-                              timeout=120, check=False)
-
-    def works(self, **env):
-        self.sim.reset()
-        p = self.cast(**env)
-        self.assertEqual(p.returncode, 0, p.stderr)
-        self.assertEqual(json.loads(p.stdout), [NAME, MODEL, {"id": 1, "ok": True}, {"id": 2, "ok": True},
-                                                "PAUSED_PLAYBACK", None, 0])
-        self.assertEqual([media["media"]["contentId"] for media in self.sim.state()["loads"]], [URL])
-        self.assertEqual(self.home.uv_runs(), [])
-
-    def test_the_helper_it_runs(self):
-        self.works()
-        self.works(BEAM_NO_CORE="1")   # beam's own switch: there's no other helper
-
-    def test_without_beam_core(self):
-        core = self.home.beam_path.parent / "beam-core"
-        away = core.with_name("away")
-        core.rename(away)
-        self.addCleanup(away.rename, core)
-        p = self.cast()
-        self.assertEqual((p.returncode, p.stdout), (1, ""))
-        self.assertEqual(p.stderr, "CastError: casting to a Google Cast device is in beam-core, which isn't installed "
-                         f"beside {core.parent}/cast; install Go and run ./install.sh in the checkout, or install Beam's "
-                         "package\n")
-        self.assertEqual(self.sim.sent(), [])
-
-    def test_a_device_that_isnt_there(self):
-        p = self.cast(host=NOWHERE)
-        self.assertEqual((p.returncode, p.stderr), (1, f"CastError: can't reach the Cast device at {NOWHERE}\n"))
 
 
 if __name__ == "__main__":
