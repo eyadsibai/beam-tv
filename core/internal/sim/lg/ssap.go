@@ -191,7 +191,9 @@ func (s *Sim) ssap() func(ws *simkit.WS, msg string) bool {
 			s.mu.Lock()
 			delay := s.more.foregroundDelay
 			s.mu.Unlock()
-			time.Sleep(delay.Duration()) // a slow answer, with what's on screen by then
+			if !s.wait(delay) { // a slow answer, with what's on screen by then
+				return true
+			}
 		}
 		s.mu.Lock()
 		defer s.mu.Unlock()
@@ -691,6 +693,18 @@ func (s *Sim) setMute(mute bool) {
 	s.notifyVolume()
 }
 
+// wait waits this long, unless the simulator closes first: whether it didn't.
+func (s *Sim) wait(d Seconds) bool {
+	t := time.NewTimer(d.Duration())
+	defer t.Stop()
+	select {
+	case <-t.C:
+		return true
+	case <-s.done:
+		return false
+	}
+}
+
 // ----- the pointer input socket -----
 
 // pointerInput takes "type:button\nname:UP\n\n", "type:move\ndx:3\ndy:0\ndown:0\n\n", "type:click\n\n", ...
@@ -701,8 +715,8 @@ func (s *Sim) pointerInput() func(ws *simkit.WS, msg string) bool {
 		s.mu.Lock()
 		delay := s.more.buttonDelay
 		s.mu.Unlock()
-		if field("type") == "button" && delay > 0 { // a slow socket: what's on others goes first
-			time.Sleep(delay.Duration())
+		if field("type") == "button" && delay > 0 && !s.wait(delay) { // a slow socket: what's on others goes first
+			return true
 		}
 		s.mu.Lock()
 		defer s.mu.Unlock()

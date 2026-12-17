@@ -150,6 +150,46 @@ func TestForegroundDelayAndLeaveOnceSeen(t *testing.T) {
 	}
 }
 
+// Close doesn't wait out a delay: a request held back by foreground_delay or button_delay
+// ends with the simulator, and the test that closes it goes on.
+func TestCloseDuringADelay(t *testing.T) {
+	for _, delay := range []string{"foreground_delay", "button_delay"} {
+		t.Run(delay, func(t *testing.T) {
+			simtest.Turn(t)
+			s := tvOn(t)
+			if err := s.Set(map[string]any{delay: 60}); err != nil {
+				t.Fatal(err)
+			}
+			c := dial(t, s)
+			if delay == "foreground_delay" {
+				c.Send(request("com.webos.applicationManager/getForegroundAppInfo", "{}"))
+			} else {
+				c.Send(request("com.webos.service.networkinput/getPointerInputSocket", "{}"))
+				path := regexp.MustCompile(`"socketPath": ?"([^"]+)"`).FindStringSubmatch(hear(t, c, "socketPath"))
+				if path == nil {
+					t.Fatal("no socketPath")
+				}
+				ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+				defer cancel()
+				p, err := ws.Dial(ctx, path[1])
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer p.Abort()
+				p.Send("type:button\nname:UP\n\n")
+			}
+			time.Sleep(200 * time.Millisecond) // the request is in its delay
+			closed := make(chan struct{})
+			go func() { s.Close(); close(closed) }()
+			select {
+			case <-closed:
+			case <-time.After(5 * time.Second):
+				t.Fatalf("Close waited out the %s", delay)
+			}
+		})
+	}
+}
+
 // A test of Beam would use it like this: from the test's own process, through its methods.
 func TestFromGo(t *testing.T) {
 	simtest.Turn(t)
