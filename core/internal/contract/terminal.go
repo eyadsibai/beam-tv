@@ -4,6 +4,7 @@ package contract
 
 import (
 	"os"
+	"runtime"
 	"strings"
 	"sync"
 	"syscall"
@@ -44,6 +45,18 @@ func (h *Home) UnreadTerminal(args ...string) *Terminal {
 func (h *Home) KeysTerminal(args ...string) *Terminal {
 	h.t.Helper()
 	return h.terminal(true, false, beamArgv(h, args))
+}
+
+// LeadTerminal is Terminal, with beam the leader of the terminal's session, as a program run
+// in a new terminal window is: a Ctrl-C typed reaches it and what it runs, as does
+// SignalGroup. Linux only: on macOS a terminal goes when its session's leader ends, with what's
+// still unread, and its settings can't be looked at.
+func (h *Home) LeadTerminal(args ...string) *Terminal {
+	h.t.Helper()
+	Need(h.t, runtime.GOOS == "linux", "a terminal beam leads is Linux only")
+	cmd := beamArgv(h, args)
+	cmd.ctty = true
+	return h.terminal(true, true, cmd)
 }
 
 // ScriptInTerminal is Script, in a new terminal that's its controlling one, as a loop typed

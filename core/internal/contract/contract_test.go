@@ -749,6 +749,36 @@ func TestTerminal_CtrlCTypedInAScriptsTerminal(t *testing.T) {
 	}
 }
 
+// In a terminal beam leads, a Ctrl-C typed reaches it and what it runs, and so does a signal
+// to its group.
+func TestTerminal_CtrlCTypedInATerminalBeamLeads(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS != "linux" {
+		t.Skip("Linux only")
+	}
+	for name, c := range map[string]struct {
+		stop func(tm *Terminal)
+		code int
+		says string
+	}{"Ctrl-C": {func(tm *Terminal) { tm.Type("\x03") }, 130, "child INT\r\n"},
+		"SIGTERM": {func(tm *Terminal) { tm.SignalGroup(syscall.SIGTERM) }, 143, "child TERM\r\n"}} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h := New(t)
+			h.Stub("child", `trap 'echo child INT; exit' INT; trap 'echo child TERM; exit' TERM; echo ready; `+
+				`while :; do sleep 0.05; done`)
+			h.File("install/bin/beam", "#!/bin/sh\ntrap 'exit 130' INT\ntrap 'exit 143' TERM\nchild\n", 0o755)
+			tm := h.LeadTerminal()
+			tm.WaitFor("ready")
+			c.stop(tm)
+			tm.WantEnd(c.code)
+			if s := tm.Screen(); !strings.HasSuffix(s, c.says) {
+				t.Errorf("the terminal shows %q", s)
+			}
+		})
+	}
+}
+
 func TestTerminal_LeftInAnotherState(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct {
