@@ -197,6 +197,37 @@ func TestTheOtherServices(t *testing.T) {
 	}
 }
 
+// Status replaces an idle previous install. With no daemon it starts none.
+func TestStatusReplacesAnIdlePreviousInstall(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	old := h.fake(func(string) string {
+		return `{"ok": true, "script": "/nonexistent/cast", "build": "0", "state": "idle"}` + "\n"
+	})
+	oldPID := h.pid()
+	if oldPID == 0 {
+		t.Fatal("the old fixture is not listening")
+	}
+	h.ok("nothing queued\n", "status")
+	if pid := h.pid(); pid == 0 || pid == oldPID {
+		t.Errorf("status left service PID %d, want a replacement for %d", pid, oldPID)
+	}
+	const quit = `{"cmd": "quit", "args": [], "opts": {}}`
+	select {
+	case got := <-old.asked:
+		if got != quit {
+			t.Errorf("old service was asked %s, want %s", got, quit)
+		}
+	default:
+		t.Error("status did not ask the old service to quit")
+	}
+	select {
+	case got := <-old.asked:
+		t.Errorf("old service received an extra request %s", got)
+	default:
+	}
+}
+
 // TestGoingOnWithTheVideo: what the new service is asked when add replaces one that was playing.
 func TestGoingOnWithTheVideo(t *testing.T) {
 	t.Parallel()
