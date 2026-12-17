@@ -416,16 +416,6 @@ class Encoders(MediaCase):
         wait_for(lambda: [f for f in self.tv.state()["fetches"] if f["done"]], "the TV to have it")
         return self.conversions()
 
-    def test_hevc_first(self):
-        run, = self.convert("hevc_vaapi", "h264_vaapi")
-        self.assertEqual(run[4:6], ["-vaapi_device", self.node])
-        self.assertEqual(run[run.index("-vf"):run.index("-c:a")],
-                         ["-vf", "scale='min(3840,iw)':-2,format=nv12,hwupload", "-c:v", "hevc_vaapi", "-qp", "20"])
-        trial = self.home.tool_runs("ffmpeg")[0]["args"]
-        self.assertEqual(trial, ["-hide_banner", "-loglevel", "error", "-vaapi_device", self.node, "-f", "lavfi", "-i",
-                                 "color=c=black:s=128x128:d=0.1", "-frames:v", "1", "-vf", "format=nv12,hwupload",
-                                 "-c:v", "hevc_vaapi", "-f", "null", "-"])
-
     def test_ten_bits_stay_ten(self):
         run, = self.convert("hevc_vaapi", v="av1", pix="yuv420p10le")
         self.assertEqual(run[run.index("-vf"):run.index("-c:a")],

@@ -43,7 +43,7 @@ BEAM_SPEAKER_study="musiccast 192.168.1.42"                  # a Yamaha (MusicCa
 | `LGTV_DEBUG` | unset | `1` makes `beam` on an LG TV print how long connecting, pairing and the command took to stderr, and which connection attempt got through. Meant for the environment, for one command |
 | `BEAM_LOG_DEBUG` | unset | `1` adds DEBUG lines to [the log](using-beam.md#the-log) (`beam logs --debug-on` sets it). `BEAM_DEBUG=1` in the environment does the same for one command |
 | `CAST_PROXY_DNS` | unset | `1` gives a proxy the names that this computer's DNS has no answer for, fails to look up, or answers with a made-up address, for the proxy to look up itself. Beam can't check where those go. Other names still go to the proxy as the address Beam checked: see [troubleshooting](troubleshooting.md) |
-| `CAST_DEBUG` | unset | `1` logs what the TV requests to `~/.local/state/cast/daemon.log`. Stop the caster with `beam cast quit` first. Set in `config`, it applies to casts started with `beam cast`; for `cast` on its own, export it in the environment |
+| `CAST_DEBUG` | unset | `1` logs the TV's requests and recognized playback states while a video starts to `~/.local/state/cast/daemon.log`. Stop the caster with `beam cast quit` first. Set in `config`, it applies to casts started with `beam cast`; for `cast` on its own, export it in the environment |
 
 ## Security notes
 
