@@ -19,31 +19,8 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 )
 
-// What a contract test (tests/contract/test_screen_setup.py) can't have: each Linux, Sunshine's
+// What a contract test (core/internal/contract/screensetup) can't have: each Linux, Sunshine's
 // files elsewhere, and waits too long to wait for.
-
-func TestInstallHint(t *testing.T) {
-	for _, c := range []struct {
-		release string
-		brew    bool
-		want    string
-	}{
-		{"NAME=\"Arch Linux\"\nID=arch\n", false, "sudo pacman -S sunshine"},
-		{"ID=omarchy\nID_LIKE=arch\n", true, "sudo pacman -S sunshine"},
-		{"ID=nixos\n", false, "services.sunshine.enable"},
-		{"ID=fedora\n", false, "dnf copr enable"},
-		{"ID=\"rocky\"\nID_LIKE=\"rhel centos fedora\"\n", false, "dnf copr enable"},
-		{"ID=ubuntu\nID_LIKE=debian\n", false, "sudo apt install"},
-		{"ID=linuxmint\nID_LIKE='ubuntu debian'\n", false, "sudo apt install"},
-		{"ID=opensuse\n", true, "brew install"},
-		{"ID=opensuse\n", false, "docs.lizardbyte.dev"},
-		{"", false, "docs.lizardbyte.dev"},
-	} {
-		if got := installHint(c.release, c.brew); !strings.Contains(got, c.want) {
-			t.Errorf("installHint(%q, %v) = %q, want %q in it", c.release, c.brew, got, c.want)
-		}
-	}
-}
 
 func setupIn(t *testing.T, conf string) *Setup {
 	t.Helper()

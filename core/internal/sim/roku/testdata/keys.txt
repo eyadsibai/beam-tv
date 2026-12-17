@@ -1,0 +1,652 @@
+> POST 8060 /keypress/Home 
+200 OK
+
+> POST 8060 /keypress/Rev 
+200 OK
+
+> POST 8060 /keypress/Fwd 
+200 OK
+
+> POST 8060 /keypress/Play 
+200 OK
+
+> POST 8060 /keypress/Select 
+200 OK
+
+> POST 8060 /keypress/Left 
+200 OK
+
+> POST 8060 /keypress/Right 
+200 OK
+
+> POST 8060 /keypress/Down 
+200 OK
+
+> POST 8060 /keypress/Up 
+200 OK
+
+> POST 8060 /keypress/Back 
+200 OK
+
+> POST 8060 /keypress/InstantReplay 
+200 OK
+
+> POST 8060 /keypress/Info 
+200 OK
+
+> POST 8060 /keypress/Backspace 
+200 OK
+
+> POST 8060 /keypress/Search 
+200 OK
+
+> POST 8060 /keypress/Enter 
+200 OK
+
+> POST 8060 /keypress/FindRemote 
+200 OK
+
+> POST 8060 /keypress/ChannelUp 
+200 OK
+
+> POST 8060 /keypress/ChannelDown 
+200 OK
+
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+{"kind": "tv", "power": "PowerOn", "control": "enabled", "limited_allow": ["/", "/query/device-info"], "app": "", "input": "", "screensaver": false, "volume": 20, "muted": false, "text": "", "name": "Living Room Roku TV", "ssdp": true, "apps": [{"id": "tvinput.dtv", "name": "Live TV"}, {"id": "tvinput.hdmi1", "name": "HDMI 1"}, {"id": "tvinput.hdmi2", "name": "HDMI 2"}, {"id": "tvinput.hdmi3", "name": "HDMI 3"}, {"id": "tvinput.hdmi4", "name": "HDMI 4"}, {"id": "tvinput.cvbs", "name": "AV"}, {"id": "12", "name": "Netflix"}, {"id": "13", "name": "Prime Video"}, {"id": "837", "name": "YouTube"}, {"id": "2285", "name": "Hulu"}, {"id": "291097", "name": "Disney Plus"}, {"id": "151908", "name": "The Roku Channel"}, {"id": "13535", "name": "Plex - Free Movies & TV"}, {"id": "22297", "name": "Spotify Music"}], "playing": null, "keys": ["Home", "Rev", "Fwd", "Play", "Select", "Left", "Right", "Down", "Up", "Back", "InstantReplay", "Info", "Backspace", "Search", "Enter", "FindRemote", "ChannelUp", "ChannelDown"], "launches": [], "inputs": [], "requests": ["POST /keypress/Home", "POST /keypress/Rev", "POST /keypress/Fwd", "POST /keypress/Play", "POST /keypress/Select", "POST /keypress/Left", "POST /keypress/Right", "POST /keypress/Down", "POST /keypress/Up", "POST /keypress/Back", "POST /keypress/InstantReplay", "POST /keypress/Info", "POST /keypress/Backspace", "POST /keypress/Search", "POST /keypress/Enter", "POST /keypress/FindRemote", "POST /keypress/ChannelUp", "POST /keypress/ChannelDown"], "forbidden": 0}
+> POST 8060 /keypress/home 
+400 Bad Request
+
+> POST 8060 /keypress/HOME 
+400 Bad Request
+
+> POST 8060 /keypress/NoSuchKey 
+400 Bad Request
+
+> POST 8060 /keypress/ 
+404 Not Found
+
+> POST 8060 /keypress/Lit_ 
+400 Bad Request
+
+> POST 8060 /keypress/Lit_a 
+200 OK
+
+> POST 8060 /keypress/Lit_abc 
+200 OK
+
+> POST 8060 /keypress/Lit_%C3%A9 
+200 OK
+
+> POST 8060 /keypress/Lit_%E2%82 
+200 OK
+
+> POST 8060 /keypress/Lit_%ff%fe 
+200 OK
+
+> POST 8060 /keypress/Lit_%2F 
+200 OK
+
+> POST 8060 /keypress/Lit_/ 
+200 OK
+
+> POST 8060 /keypress/Lit_+ 
+200 OK
+
+> POST 8060 /keypress/Lit_%20 
+200 OK
+
+> POST 8060 /keypress/Lit_%F0%9F%93%BA 
+200 OK
+
+> POST 8060 /keypress/Lit_caf%C3%A9 
+200 OK
+
+> POST 8060 /keypress/Lit_a/b 
+200 OK
+
+> POST 8060 /keypress/a/b 
+400 Bad Request
+
+> POST 8060 /keypress/Home/ 
+400 Bad Request
+
+> POST 8060 /keypress/%48ome 
+200 OK
+
+> POST 8060 /keypress/Lit%5Fx 
+200 OK
+
+> POST 8060 /keypress/Backspace 
+200 OK
+
+> POST 8060 /keypress/Backspace 
+200 OK
+
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+now text: "aabc\u00e9\ufffd\ufffd\ufffd//+ \ud83d\udcfacaf\u00e9a/"
+now keys: ["Home", "Rev", "Fwd", "Play", "Select", "Left", "Right", "Down", "Up", "Back", "InstantReplay", "Info", "Backspace", "Search", "Enter", "FindRemote", "ChannelUp", "ChannelDown", "Lit_a", "Lit_abc", "Lit_\u00e9", "Lit_\ufffd", "Lit_\ufffd\ufffd", "Lit_/", "Lit_/", "Lit_+", "Lit_ ", "Lit_\ud83d\udcfa", "Lit_caf\u00e9", "Lit_a/b", "Home", "Lit_x", "Backspace", "Backspace"]
+now requests: ["POST /keypress/Home", "POST /keypress/Rev", "POST /keypress/Fwd", "POST /keypress/Play", "POST /keypress/Select", "POST /keypress/Left", "POST /keypress/Right", "POST /keypress/Down", "POST /keypress/Up", "POST /keypress/Back", "POST /keypress/InstantReplay", "POST /keypress/Info", "POST /keypress/Backspace", "POST /keypress/Search", "POST /keypress/Enter", "POST /keypress/FindRemote", "POST /keypress/ChannelUp", "POST /keypress/ChannelDown", "POST /keypress/home", "POST /keypress/HOME", "POST /keypress/NoSuchKey", "POST /keypress/", "POST /keypress/Lit_", "POST /keypress/Lit_a", "POST /keypress/Lit_abc", "POST /keypress/Lit_%C3%A9", "POST /keypress/Lit_%E2%82", "POST /keypress/Lit_%ff%fe", "POST /keypress/Lit_%2F", "POST /keypress/Lit_/", "POST /keypress/Lit_+", "POST /keypress/Lit_%20", "POST /keypress/Lit_%F0%9F%93%BA", "POST /keypress/Lit_caf%C3%A9", "POST /keypress/Lit_a/b", "POST /keypress/a/b", "POST /keypress/Home/", "POST /keypress/%48ome", "POST /keypress/Lit%5Fx", "POST /keypress/Backspace", "POST /keypress/Backspace"]
+> POST 8060 /_sim/set {"text": "a📺"}
+200 OK
+Content-Type: application/json
+now text: "a\ud83d\udcfa"
+> POST 8060 /keypress/Backspace 
+200 OK
+
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+now text: "a"
+now keys: ["Home", "Rev", "Fwd", "Play", "Select", "Left", "Right", "Down", "Up", "Back", "InstantReplay", "Info", "Backspace", "Search", "Enter", "FindRemote", "ChannelUp", "ChannelDown", "Lit_a", "Lit_abc", "Lit_\u00e9", "Lit_\ufffd", "Lit_\ufffd\ufffd", "Lit_/", "Lit_/", "Lit_+", "Lit_ ", "Lit_\ud83d\udcfa", "Lit_caf\u00e9", "Lit_a/b", "Home", "Lit_x", "Backspace", "Backspace", "Backspace"]
+now requests: ["POST /keypress/Home", "POST /keypress/Rev", "POST /keypress/Fwd", "POST /keypress/Play", "POST /keypress/Select", "POST /keypress/Left", "POST /keypress/Right", "POST /keypress/Down", "POST /keypress/Up", "POST /keypress/Back", "POST /keypress/InstantReplay", "POST /keypress/Info", "POST /keypress/Backspace", "POST /keypress/Search", "POST /keypress/Enter", "POST /keypress/FindRemote", "POST /keypress/ChannelUp", "POST /keypress/ChannelDown", "POST /keypress/home", "POST /keypress/HOME", "POST /keypress/NoSuchKey", "POST /keypress/", "POST /keypress/Lit_", "POST /keypress/Lit_a", "POST /keypress/Lit_abc", "POST /keypress/Lit_%C3%A9", "POST /keypress/Lit_%E2%82", "POST /keypress/Lit_%ff%fe", "POST /keypress/Lit_%2F", "POST /keypress/Lit_/", "POST /keypress/Lit_+", "POST /keypress/Lit_%20", "POST /keypress/Lit_%F0%9F%93%BA", "POST /keypress/Lit_caf%C3%A9", "POST /keypress/Lit_a/b", "POST /keypress/a/b", "POST /keypress/Home/", "POST /keypress/%48ome", "POST /keypress/Lit%5Fx", "POST /keypress/Backspace", "POST /keypress/Backspace", "POST /keypress/Backspace"]
+> POST 8060 /keypress/Backspace 
+200 OK
+
+> POST 8060 /keypress/Backspace 
+200 OK
+
+> POST 8060 /keypress/Backspace 
+200 OK
+
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+now text: ""
+now keys: ["Home", "Rev", "Fwd", "Play", "Select", "Left", "Right", "Down", "Up", "Back", "InstantReplay", "Info", "Backspace", "Search", "Enter", "FindRemote", "ChannelUp", "ChannelDown", "Lit_a", "Lit_abc", "Lit_\u00e9", "Lit_\ufffd", "Lit_\ufffd\ufffd", "Lit_/", "Lit_/", "Lit_+", "Lit_ ", "Lit_\ud83d\udcfa", "Lit_caf\u00e9", "Lit_a/b", "Home", "Lit_x", "Backspace", "Backspace", "Backspace", "Backspace", "Backspace", "Backspace"]
+now requests: ["POST /keypress/Home", "POST /keypress/Rev", "POST /keypress/Fwd", "POST /keypress/Play", "POST /keypress/Select", "POST /keypress/Left", "POST /keypress/Right", "POST /keypress/Down", "POST /keypress/Up", "POST /keypress/Back", "POST /keypress/InstantReplay", "POST /keypress/Info", "POST /keypress/Backspace", "POST /keypress/Search", "POST /keypress/Enter", "POST /keypress/FindRemote", "POST /keypress/ChannelUp", "POST /keypress/ChannelDown", "POST /keypress/home", "POST /keypress/HOME", "POST /keypress/NoSuchKey", "POST /keypress/", "POST /keypress/Lit_", "POST /keypress/Lit_a", "POST /keypress/Lit_abc", "POST /keypress/Lit_%C3%A9", "POST /keypress/Lit_%E2%82", "POST /keypress/Lit_%ff%fe", "POST /keypress/Lit_%2F", "POST /keypress/Lit_/", "POST /keypress/Lit_+", "POST /keypress/Lit_%20", "POST /keypress/Lit_%F0%9F%93%BA", "POST /keypress/Lit_caf%C3%A9", "POST /keypress/Lit_a/b", "POST /keypress/a/b", "POST /keypress/Home/", "POST /keypress/%48ome", "POST /keypress/Lit%5Fx", "POST /keypress/Backspace", "POST /keypress/Backspace", "POST /keypress/Backspace", "POST /keypress/Backspace", "POST /keypress/Backspace", "POST /keypress/Backspace"]
+> POST 8060 /keydown/Right 
+200 OK
+
+> POST 8060 /keydown/Lit_x 
+200 OK
+
+> POST 8060 /keydown/VolumeUp 
+200 OK
+
+> POST 8060 /keydown/PowerOff 
+200 OK
+
+> POST 8060 /keydown/NoSuchKey 
+400 Bad Request
+
+> POST 8060 /keydown/Home 
+200 OK
+
+> POST 8060 /keyup/Right 
+200 OK
+
+> POST 8060 /keyup/Lit_x 
+200 OK
+
+> POST 8060 /keyup/VolumeUp 
+200 OK
+
+> POST 8060 /keyup/PowerOff 
+200 OK
+
+> POST 8060 /keyup/NoSuchKey 
+400 Bad Request
+
+> POST 8060 /keyup/Home 
+200 OK
+
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+now power: "DisplayOff"
+now volume: 21
+now text: "x"
+now keys: ["Home", "Rev", "Fwd", "Play", "Select", "Left", "Right", "Down", "Up", "Back", "InstantReplay", "Info", "Backspace", "Search", "Enter", "FindRemote", "ChannelUp", "ChannelDown", "Lit_a", "Lit_abc", "Lit_\u00e9", "Lit_\ufffd", "Lit_\ufffd\ufffd", "Lit_/", "Lit_/", "Lit_+", "Lit_ ", "Lit_\ud83d\udcfa", "Lit_caf\u00e9", "Lit_a/b", "Home", "Lit_x", "Backspace", "Backspace", "Backspace", "Backspace", "Backspace", "Backspace", "down:Right", "down:Lit_x", "down:VolumeUp", "down:PowerOff", "down:Home", "up:Right", "up:Lit_x", "up:VolumeUp", "up:PowerOff", "up:Home"]
+now requests: ["POST /keypress/Home", "POST /keypress/Rev", "POST /keypress/Fwd", "POST /keypress/Play", "POST /keypress/Select", "POST /keypress/Left", "POST /keypress/Right", "POST /keypress/Down", "POST /keypress/Up", "POST /keypress/Back", "POST /keypress/InstantReplay", "POST /keypress/Info", "POST /keypress/Backspace", "POST /keypress/Search", "POST /keypress/Enter", "POST /keypress/FindRemote", "POST /keypress/ChannelUp", "POST /keypress/ChannelDown", "POST /keypress/home", "POST /keypress/HOME", "POST /keypress/NoSuchKey", "POST /keypress/", "POST /keypress/Lit_", "POST /keypress/Lit_a", "POST /keypress/Lit_abc", "POST /keypress/Lit_%C3%A9", "POST /keypress/Lit_%E2%82", "POST /keypress/Lit_%ff%fe", "POST /keypress/Lit_%2F", "POST /keypress/Lit_/", "POST /keypress/Lit_+", "POST /keypress/Lit_%20", "POST /keypress/Lit_%F0%9F%93%BA", "POST /keypress/Lit_caf%C3%A9", "POST /keypress/Lit_a/b", "POST /keypress/a/b", "POST /keypress/Home/", "POST /keypress/%48ome", "POST /keypress/Lit%5Fx", "POST /keypress/Backspace", "POST /keypress/Backspace", "POST /keypress/Backspace", "POST /keypress/Backspace", "POST /keypress/Backspace", "POST /keypress/Backspace", "POST /keydown/Right", "POST /keydown/Lit_x", "POST /keydown/VolumeUp", "POST /keydown/PowerOff", "POST /keydown/NoSuchKey", "POST /keydown/Home", "POST /keyup/Right", "POST /keyup/Lit_x", "POST /keyup/VolumeUp", "POST /keyup/PowerOff", "POST /keyup/NoSuchKey", "POST /keyup/Home"]
+> POST 8060 /keypress 
+404 Not Found
+
+> POST 8060 /keypress/ 
+404 Not Found
+
+> POST 8060 /keypresses/Home 
+404 Not Found
+
+> POST 8060 /KEYPRESS/Home 
+404 Not Found
+
+> GET 8060 /keypress/Home 
+405 Method Not Allowed
+
+> HEAD 8060 /keypress/Home 
+405 Method Not Allowed
+
+> PUT 8060 /keydown/Home 
+405 Method Not Allowed
+
+> DELETE 8060 /keyup/Home 
+405 Method Not Allowed
+
+> GET 8060 /keypress/NoSuchKey 
+405 Method Not Allowed
+
+> POST 8060 /_sim/set {"volume": 99}
+200 OK
+Content-Type: application/json
+now volume: 99
+now requests: ["POST /keypress/Home", "POST /keypress/Rev", "POST /keypress/Fwd", "POST /keypress/Play", "POST /keypress/Select", "POST /keypress/Left", "POST /keypress/Right", "POST /keypress/Down", "POST /keypress/Up", "POST /keypress/Back", "POST /keypress/InstantReplay", "POST /keypress/Info", "POST /keypress/Backspace", "POST /keypress/Search", "POST /keypress/Enter", "POST /keypress/FindRemote", "POST /keypress/ChannelUp", "POST /keypress/ChannelDown", "POST /keypress/home", "POST /keypress/HOME", "POST /keypress/NoSuchKey", "POST /keypress/", "POST /keypress/Lit_", "POST /keypress/Lit_a", "POST /keypress/Lit_abc", "POST /keypress/Lit_%C3%A9", "POST /keypress/Lit_%E2%82", "POST /keypress/Lit_%ff%fe", "POST /keypress/Lit_%2F", "POST /keypress/Lit_/", "POST /keypress/Lit_+", "POST /keypress/Lit_%20", "POST /keypress/Lit_%F0%9F%93%BA", "POST /keypress/Lit_caf%C3%A9", "POST /keypress/Lit_a/b", "POST /keypress/a/b", "POST /keypress/Home/", "POST /keypress/%48ome", "POST /keypress/Lit%5Fx", "POST /keypress/Backspace", "POST /keypress/Backspace", "POST /keypress/Backspace", "POST /keypress/Backspace", "POST /keypress/Backspace", "POST /keypress/Backspace", "POST /keydown/Right", "POST /keydown/Lit_x", "POST /keydown/VolumeUp", "POST /keydown/PowerOff", "POST /keydown/NoSuchKey", "POST /keydown/Home", "POST /keyup/Right", "POST /keyup/Lit_x", "POST /keyup/VolumeUp", "POST /keyup/PowerOff", "POST /keyup/NoSuchKey", "POST /keyup/Home", "POST /keypress", "POST /keypress/", "POST /keypresses/Home", "POST /KEYPRESS/Home", "GET /keypress/Home", "HEAD /keypress/Home", "PUT /keydown/Home", "DELETE /keyup/Home", "GET /keypress/NoSuchKey"]
+> POST 8060 /keypress/VolumeUp 
+200 OK
+
+> POST 8060 /keypress/VolumeUp 
+200 OK
+
+> POST 8060 /keypress/VolumeUp 
+200 OK
+
+> POST 8060 /keypress/VolumeMute 
+200 OK
+
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+now keys: ["Home", "Rev", "Fwd", "Play", "Select", "Left", "Right", "Down", "Up", "Back", "InstantReplay", "Info", "Backspace", "Search", "Enter", "FindRemote", "ChannelUp", "ChannelDown", "Lit_a", "Lit_abc", "Lit_\u00e9", "Lit_\ufffd", "Lit_\ufffd\ufffd", "Lit_/", "Lit_/", "Lit_+", "Lit_ ", "Lit_\ud83d\udcfa", "Lit_caf\u00e9", "Lit_a/b", "Home", "Lit_x", "Backspace", "Backspace", "Backspace", "Backspace", "Backspace", "Backspace", "down:Right", "down:Lit_x", "down:VolumeUp", "down:PowerOff", "down:Home", "up:Right", "up:Lit_x", "up:VolumeUp", "up:PowerOff", "up:Home", "VolumeUp", "VolumeUp", "VolumeUp", "VolumeMute"]
+now requests: ["POST /keypress/Home", "POST /keypress/Rev", "POST /keypress/Fwd", "POST /keypress/Play", "POST /keypress/Select", "POST /keypress/Left", "POST /keypress/Right", "POST /keypress/Down", "POST /keypress/Up", "POST /keypress/Back", "POST /keypress/InstantReplay", "POST /keypress/Info", "POST /keypress/Backspace", "POST /keypress/Search", "POST /keypress/Enter", "POST /keypress/FindRemote", "POST /keypress/ChannelUp", "POST /keypress/ChannelDown", "POST /keypress/home", "POST /keypress/HOME", "POST /keypress/NoSuchKey", "POST /keypress/", "POST /keypress/Lit_", "POST /keypress/Lit_a", "POST /keypress/Lit_abc", "POST /keypress/Lit_%C3%A9", "POST /keypress/Lit_%E2%82", "POST /keypress/Lit_%ff%fe", "POST /keypress/Lit_%2F", "POST /keypress/Lit_/", "POST /keypress/Lit_+", "POST /keypress/Lit_%20", "POST /keypress/Lit_%F0%9F%93%BA", "POST /keypress/Lit_caf%C3%A9", "POST /keypress/Lit_a/b", "POST /keypress/a/b", "POST /keypress/Home/", "POST /keypress/%48ome", "POST /keypress/Lit%5Fx", "POST /keypress/Backspace", "POST /keypress/Backspace", "POST /keypress/Backspace", "POST /keypress/Backspace", "POST /keypress/Backspace", "POST /keypress/Backspace", "POST /keydown/Right", "POST /keydown/Lit_x", "POST /keydown/VolumeUp", "POST /keydown/PowerOff", "POST /keydown/NoSuchKey", "POST /keydown/Home", "POST /keyup/Right", "POST /keyup/Lit_x", "POST /keyup/VolumeUp", "POST /keyup/PowerOff", "POST /keyup/NoSuchKey", "POST /keyup/Home", "POST /keypress", "POST /keypress/", "POST /keypresses/Home", "POST /KEYPRESS/Home", "GET /keypress/Home", "HEAD /keypress/Home", "PUT /keydown/Home", "DELETE /keyup/Home", "GET /keypress/NoSuchKey", "POST /keypress/VolumeUp", "POST /keypress/VolumeUp", "POST /keypress/VolumeUp", "POST /keypress/VolumeMute"]
+> POST 8060 /keypress/VolumeMute 
+200 OK
+
+> POST 8060 /keypress/VolumeMute 
+200 OK
+
+> POST 8060 /keypress/VolumeDown 
+200 OK
+
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+now keys: ["Home", "Rev", "Fwd", "Play", "Select", "Left", "Right", "Down", "Up", "Back", "InstantReplay", "Info", "Backspace", "Search", "Enter", "FindRemote", "ChannelUp", "ChannelDown", "Lit_a", "Lit_abc", "Lit_\u00e9", "Lit_\ufffd", "Lit_\ufffd\ufffd", "Lit_/", "Lit_/", "Lit_+", "Lit_ ", "Lit_\ud83d\udcfa", "Lit_caf\u00e9", "Lit_a/b", "Home", "Lit_x", "Backspace", "Backspace", "Backspace", "Backspace", "Backspace", "Backspace", "down:Right", "down:Lit_x", "down:VolumeUp", "down:PowerOff", "down:Home", "up:Right", "up:Lit_x", "up:VolumeUp", "up:PowerOff", "up:Home", "VolumeUp", "VolumeUp", "VolumeUp", "VolumeMute", "VolumeMute", "VolumeMute", "VolumeDown"]
+now requests: ["POST /keypress/Home", "POST /keypress/Rev", "POST /keypress/Fwd", "POST /keypress/Play", "POST /keypress/Select", "POST /keypress/Left", "POST /keypress/Right", "POST /keypress/Down", "POST /keypress/Up", "POST /keypress/Back", "POST /keypress/InstantReplay", "POST /keypress/Info", "POST /keypress/Backspace", "POST /keypress/Search", "POST /keypress/Enter", "POST /keypress/FindRemote", "POST /keypress/ChannelUp", "POST /keypress/ChannelDown", "POST /keypress/home", "POST /keypress/HOME", "POST /keypress/NoSuchKey", "POST /keypress/", "POST /keypress/Lit_", "POST /keypress/Lit_a", "POST /keypress/Lit_abc", "POST /keypress/Lit_%C3%A9", "POST /keypress/Lit_%E2%82", "POST /keypress/Lit_%ff%fe", "POST /keypress/Lit_%2F", "POST /keypress/Lit_/", "POST /keypress/Lit_+", "POST /keypress/Lit_%20", "POST /keypress/Lit_%F0%9F%93%BA", "POST /keypress/Lit_caf%C3%A9", "POST /keypress/Lit_a/b", "POST /keypress/a/b", "POST /keypress/Home/", "POST /keypress/%48ome", "POST /keypress/Lit%5Fx", "POST /keypress/Backspace", "POST /keypress/Backspace", "POST /keypress/Backspace", "POST /keypress/Backspace", "POST /keypress/Backspace", "POST /keypress/Backspace", "POST /keydown/Right", "POST /keydown/Lit_x", "POST /keydown/VolumeUp", "POST /keydown/PowerOff", "POST /keydown/NoSuchKey", "POST /keydown/Home", "POST /keyup/Right", "POST /keyup/Lit_x", "POST /keyup/VolumeUp", "POST /keyup/PowerOff", "POST /keyup/NoSuchKey", "POST /keyup/Home", "POST /keypress", "POST /keypress/", "POST /keypresses/Home", "POST /KEYPRESS/Home", "GET /keypress/Home", "HEAD /keypress/Home", "PUT /keydown/Home", "DELETE /keyup/Home", "GET /keypress/NoSuchKey", "POST /keypress/VolumeUp", "POST /keypress/VolumeUp", "POST /keypress/VolumeUp", "POST /keypress/VolumeMute", "POST /keypress/VolumeMute", "POST /keypress/VolumeMute", "POST /keypress/VolumeDown"]
+> POST 8060 /_sim/set {"volume": 1, "muted": true}
+200 OK
+Content-Type: application/json
+now volume: 1
+now muted: true
+> POST 8060 /keypress/VolumeDown 
+200 OK
+
+> POST 8060 /keypress/VolumeDown 
+200 OK
+
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+now keys: ["Home", "Rev", "Fwd", "Play", "Select", "Left", "Right", "Down", "Up", "Back", "InstantReplay", "Info", "Backspace", "Search", "Enter", "FindRemote", "ChannelUp", "ChannelDown", "Lit_a", "Lit_abc", "Lit_\u00e9", "Lit_\ufffd", "Lit_\ufffd\ufffd", "Lit_/", "Lit_/", "Lit_+", "Lit_ ", "Lit_\ud83d\udcfa", "Lit_caf\u00e9", "Lit_a/b", "Home", "Lit_x", "Backspace", "Backspace", "Backspace", "Backspace", "Backspace", "Backspace", "down:Right", "down:Lit_x", "down:VolumeUp", "down:PowerOff", "down:Home", "up:Right", "up:Lit_x", "up:VolumeUp", "up:PowerOff", "up:Home", "VolumeUp", "VolumeUp", "VolumeUp", "VolumeMute", "VolumeMute", "VolumeMute", "VolumeDown", "VolumeDown", "VolumeDown"]
+now requests: ["POST /keypress/Home", "POST /keypress/Rev", "POST /keypress/Fwd", "POST /keypress/Play", "POST /keypress/Select", "POST /keypress/Left", "POST /keypress/Right", "POST /keypress/Down", "POST /keypress/Up", "POST /keypress/Back", "POST /keypress/InstantReplay", "POST /keypress/Info", "POST /keypress/Backspace", "POST /keypress/Search", "POST /keypress/Enter", "POST /keypress/FindRemote", "POST /keypress/ChannelUp", "POST /keypress/ChannelDown", "POST /keypress/home", "POST /keypress/HOME", "POST /keypress/NoSuchKey", "POST /keypress/", "POST /keypress/Lit_", "POST /keypress/Lit_a", "POST /keypress/Lit_abc", "POST /keypress/Lit_%C3%A9", "POST /keypress/Lit_%E2%82", "POST /keypress/Lit_%ff%fe", "POST /keypress/Lit_%2F", "POST /keypress/Lit_/", "POST /keypress/Lit_+", "POST /keypress/Lit_%20", "POST /keypress/Lit_%F0%9F%93%BA", "POST /keypress/Lit_caf%C3%A9", "POST /keypress/Lit_a/b", "POST /keypress/a/b", "POST /keypress/Home/", "POST /keypress/%48ome", "POST /keypress/Lit%5Fx", "POST /keypress/Backspace", "POST /keypress/Backspace", "POST /keypress/Backspace", "POST /keypress/Backspace", "POST /keypress/Backspace", "POST /keypress/Backspace", "POST /keydown/Right", "POST /keydown/Lit_x", "POST /keydown/VolumeUp", "POST /keydown/PowerOff", "POST /keydown/NoSuchKey", "POST /keydown/Home", "POST /keyup/Right", "POST /keyup/Lit_x", "POST /keyup/VolumeUp", "POST /keyup/PowerOff", "POST /keyup/NoSuchKey", "POST /keyup/Home", "POST /keypress", "POST /keypress/", "POST /keypresses/Home", "POST /KEYPRESS/Home", "GET /keypress/Home", "HEAD /keypress/Home", "PUT /keydown/Home", "DELETE /keyup/Home", "GET /keypress/NoSuchKey", "POST /keypress/VolumeUp", "POST /keypress/VolumeUp", "POST /keypress/VolumeUp", "POST /keypress/VolumeMute", "POST /keypress/VolumeMute", "POST /keypress/VolumeMute", "POST /keypress/VolumeDown", "POST /keypress/VolumeDown", "POST /keypress/VolumeDown"]
+> POST 8060 /keypress/PowerOff 
+200 OK
+
+> POST 8060 /keypress/Up 
+200 OK
+
+> POST 8060 /keypress/Lit_x 
+200 OK
+
+> POST 8060 /keypress/VolumeUp 
+200 OK
+
+> POST 8060 /keypress/VolumeMute 
+200 OK
+
+> POST 8060 /keypress/Home 
+200 OK
+
+> POST 8060 /keypress/InputHDMI1 
+200 OK
+
+> POST 8060 /keypress/Backspace 
+200 OK
+
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+now keys: ["Home", "Rev", "Fwd", "Play", "Select", "Left", "Right", "Down", "Up", "Back", "InstantReplay", "Info", "Backspace", "Search", "Enter", "FindRemote", "ChannelUp", "ChannelDown", "Lit_a", "Lit_abc", "Lit_\u00e9", "Lit_\ufffd", "Lit_\ufffd\ufffd", "Lit_/", "Lit_/", "Lit_+", "Lit_ ", "Lit_\ud83d\udcfa", "Lit_caf\u00e9", "Lit_a/b", "Home", "Lit_x", "Backspace", "Backspace", "Backspace", "Backspace", "Backspace", "Backspace", "down:Right", "down:Lit_x", "down:VolumeUp", "down:PowerOff", "down:Home", "up:Right", "up:Lit_x", "up:VolumeUp", "up:PowerOff", "up:Home", "VolumeUp", "VolumeUp", "VolumeUp", "VolumeMute", "VolumeMute", "VolumeMute", "VolumeDown", "VolumeDown", "VolumeDown", "PowerOff", "Up", "Lit_x", "VolumeUp", "VolumeMute", "Home", "InputHDMI1", "Backspace"]
+now requests: ["POST /keypress/Home", "POST /keypress/Rev", "POST /keypress/Fwd", "POST /keypress/Play", "POST /keypress/Select", "POST /keypress/Left", "POST /keypress/Right", "POST /keypress/Down", "POST /keypress/Up", "POST /keypress/Back", "POST /keypress/InstantReplay", "POST /keypress/Info", "POST /keypress/Backspace", "POST /keypress/Search", "POST /keypress/Enter", "POST /keypress/FindRemote", "POST /keypress/ChannelUp", "POST /keypress/ChannelDown", "POST /keypress/home", "POST /keypress/HOME", "POST /keypress/NoSuchKey", "POST /keypress/", "POST /keypress/Lit_", "POST /keypress/Lit_a", "POST /keypress/Lit_abc", "POST /keypress/Lit_%C3%A9", "POST /keypress/Lit_%E2%82", "POST /keypress/Lit_%ff%fe", "POST /keypress/Lit_%2F", "POST /keypress/Lit_/", "POST /keypress/Lit_+", "POST /keypress/Lit_%20", "POST /keypress/Lit_%F0%9F%93%BA", "POST /keypress/Lit_caf%C3%A9", "POST /keypress/Lit_a/b", "POST /keypress/a/b", "POST /keypress/Home/", "POST /keypress/%48ome", "POST /keypress/Lit%5Fx", "POST /keypress/Backspace", "POST /keypress/Backspace", "POST /keypress/Backspace", "POST /keypress/Backspace", "POST /keypress/Backspace", "POST /keypress/Backspace", "POST /keydown/Right", "POST /keydown/Lit_x", "POST /keydown/VolumeUp", "POST /keydown/PowerOff", "POST /keydown/NoSuchKey", "POST /keydown/Home", "POST /keyup/Right", "POST /keyup/Lit_x", "POST /keyup/VolumeUp", "POST /keyup/PowerOff", "POST /keyup/NoSuchKey", "POST /keyup/Home", "POST /keypress", "POST /keypress/", "POST /keypresses/Home", "POST /KEYPRESS/Home", "GET /keypress/Home", "HEAD /keypress/Home", "PUT /keydown/Home", "DELETE /keyup/Home", "GET /keypress/NoSuchKey", "POST /keypress/VolumeUp", "POST /keypress/VolumeUp", "POST /keypress/VolumeUp", "POST /keypress/VolumeMute", "POST /keypress/VolumeMute", "POST /keypress/VolumeMute", "POST /keypress/VolumeDown", "POST /keypress/VolumeDown", "POST /keypress/VolumeDown", "POST /keypress/PowerOff", "POST /keypress/Up", "POST /keypress/Lit_x", "POST /keypress/VolumeUp", "POST /keypress/VolumeMute", "POST /keypress/Home", "POST /keypress/InputHDMI1", "POST /keypress/Backspace"]
+> GET 8060 /query/device-info 
+200 OK
+Content-Type: text/xml; charset=utf-8
+<?xml version="1.0" encoding="UTF-8" ?>
+<device-info>
+	<udn>29600000-0000-1000-8000-020000000040</udn>
+	<serial-number>X00000SIM001</serial-number>
+	<device-id>S00000SIM001</device-id>
+	<vendor-name>Roku</vendor-name>
+	<model-name>Roku TV</model-name>
+	<model-number>7000X</model-number>
+	<model-region>US</model-region>
+	<is-tv>true</is-tv>
+	<is-stick>false</is-stick>
+	<screen-size>55</screen-size>
+	<panel-id>1</panel-id>
+	<tuner-type>ATSC</tuner-type>
+	<supports-ethernet>true</supports-ethernet>
+	<wifi-mac>02:00:00:00:00:40</wifi-mac>
+	<ethernet-mac>02:00:00:00:00:41</ethernet-mac>
+	<network-type>wifi</network-type>
+	<network-name>TestNet</network-name>
+	<friendly-device-name>Living Room Roku TV</friendly-device-name>
+	<friendly-model-name>Roku TV</friendly-model-name>
+	<default-device-name>Roku TV - X00000SIM001</default-device-name>
+	<user-device-name>Living Room Roku TV</user-device-name>
+	<user-device-location>Living room</user-device-location>
+	<build-number>EHB.10E04232A</build-number>
+	<software-version>14.1.4</software-version>
+	<software-build>4232</software-build>
+	<secure-device>true</secure-device>
+	<language>en</language>
+	<country>US</country>
+	<locale>en_US</locale>
+	<time-zone-auto>true</time-zone-auto>
+	<time-zone>US/Eastern</time-zone>
+	<time-zone-name>United States/Eastern</time-zone-name>
+	<time-zone-tz>America/New_York</time-zone-tz>
+	<time-zone-offset>-300</time-zone-offset>
+	<clock-format>12-hour</clock-format>
+	<uptime>86400</uptime>
+	<power-mode>DisplayOff</power-mode>
+	<supports-suspend>true</supports-suspend>
+	<supports-find-remote>true</supports-find-remote>
+	<find-remote-is-possible>false</find-remote-is-possible>
+	<supports-audio-guide>true</supports-audio-guide>
+	<supports-rva>true</supports-rva>
+	<developer-enabled>false</developer-enabled>
+	<keyed-developer-id/>
+	<search-enabled>true</search-enabled>
+	<search-channels-enabled>true</search-channels-enabled>
+	<voice-search-enabled>true</voice-search-enabled>
+	<notifications-enabled>true</notifications-enabled>
+	<notifications-first-use>false</notifications-first-use>
+	<supports-private-listening>true</supports-private-listening>
+	<headphones-connected>false</headphones-connected>
+	<supports-warm-standby>true</supports-warm-standby>
+	<supports-ecs-textedit>true</supports-ecs-textedit>
+	<supports-ecs-microphone>true</supports-ecs-microphone>
+	<supports-wake-on-wlan>true</supports-wake-on-wlan>
+	<supports-airplay>true</supports-airplay>
+	<has-play-on-roku>true</has-play-on-roku>
+	<has-mobile-screensaver>true</has-mobile-screensaver>
+	<support-url>roku.com/support</support-url>
+	<grandcentral-version>11.3.25</grandcentral-version>
+	<trc-version>3.0</trc-version>
+	<trc-channel-version>9.3.10</trc-channel-version>
+	<davinci-version>2.8.20</davinci-version>
+	<av-sync-calibration-enabled>3.0</av-sync-calibration-enabled>
+</device-info>
+
+> POST 8060 /keypress/PowerOff 
+200 OK
+
+> POST 8060 /keypress/Power 
+200 OK
+
+> POST 8060 /keypress/Power 
+200 OK
+
+> POST 8060 /keypress/PowerOn 
+200 OK
+
+> POST 8060 /keypress/PowerOn 
+200 OK
+
+> POST 8060 /keypress/Power 
+200 OK
+
+> POST 8060 /keypress/PowerOff 
+200 OK
+
+> POST 8060 /keypress/PowerOn 
+200 OK
+
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+now power: "PowerOn"
+now keys: ["Home", "Rev", "Fwd", "Play", "Select", "Left", "Right", "Down", "Up", "Back", "InstantReplay", "Info", "Backspace", "Search", "Enter", "FindRemote", "ChannelUp", "ChannelDown", "Lit_a", "Lit_abc", "Lit_\u00e9", "Lit_\ufffd", "Lit_\ufffd\ufffd", "Lit_/", "Lit_/", "Lit_+", "Lit_ ", "Lit_\ud83d\udcfa", "Lit_caf\u00e9", "Lit_a/b", "Home", "Lit_x", "Backspace", "Backspace", "Backspace", "Backspace", "Backspace", "Backspace", "down:Right", "down:Lit_x", "down:VolumeUp", "down:PowerOff", "down:Home", "up:Right", "up:Lit_x", "up:VolumeUp", "up:PowerOff", "up:Home", "VolumeUp", "VolumeUp", "VolumeUp", "VolumeMute", "VolumeMute", "VolumeMute", "VolumeDown", "VolumeDown", "VolumeDown", "PowerOff", "Up", "Lit_x", "VolumeUp", "VolumeMute", "Home", "InputHDMI1", "Backspace", "PowerOff", "Power", "Power", "PowerOn", "PowerOn", "Power", "PowerOff", "PowerOn"]
+now requests: ["POST /keypress/Home", "POST /keypress/Rev", "POST /keypress/Fwd", "POST /keypress/Play", "POST /keypress/Select", "POST /keypress/Left", "POST /keypress/Right", "POST /keypress/Down", "POST /keypress/Up", "POST /keypress/Back", "POST /keypress/InstantReplay", "POST /keypress/Info", "POST /keypress/Backspace", "POST /keypress/Search", "POST /keypress/Enter", "POST /keypress/FindRemote", "POST /keypress/ChannelUp", "POST /keypress/ChannelDown", "POST /keypress/home", "POST /keypress/HOME", "POST /keypress/NoSuchKey", "POST /keypress/", "POST /keypress/Lit_", "POST /keypress/Lit_a", "POST /keypress/Lit_abc", "POST /keypress/Lit_%C3%A9", "POST /keypress/Lit_%E2%82", "POST /keypress/Lit_%ff%fe", "POST /keypress/Lit_%2F", "POST /keypress/Lit_/", "POST /keypress/Lit_+", "POST /keypress/Lit_%20", "POST /keypress/Lit_%F0%9F%93%BA", "POST /keypress/Lit_caf%C3%A9", "POST /keypress/Lit_a/b", "POST /keypress/a/b", "POST /keypress/Home/", "POST /keypress/%48ome", "POST /keypress/Lit%5Fx", "POST /keypress/Backspace", "POST /keypress/Backspace", "POST /keypress/Backspace", "POST /keypress/Backspace", "POST /keypress/Backspace", "POST /keypress/Backspace", "POST /keydown/Right", "POST /keydown/Lit_x", "POST /keydown/VolumeUp", "POST /keydown/PowerOff", "POST /keydown/NoSuchKey", "POST /keydown/Home", "POST /keyup/Right", "POST /keyup/Lit_x", "POST /keyup/VolumeUp", "POST /keyup/PowerOff", "POST /keyup/NoSuchKey", "POST /keyup/Home", "POST /keypress", "POST /keypress/", "POST /keypresses/Home", "POST /KEYPRESS/Home", "GET /keypress/Home", "HEAD /keypress/Home", "PUT /keydown/Home", "DELETE /keyup/Home", "GET /keypress/NoSuchKey", "POST /keypress/VolumeUp", "POST /keypress/VolumeUp", "POST /keypress/VolumeUp", "POST /keypress/VolumeMute", "POST /keypress/VolumeMute", "POST /keypress/VolumeMute", "POST /keypress/VolumeDown", "POST /keypress/VolumeDown", "POST /keypress/VolumeDown", "POST /keypress/PowerOff", "POST /keypress/Up", "POST /keypress/Lit_x", "POST /keypress/VolumeUp", "POST /keypress/VolumeMute", "POST /keypress/Home", "POST /keypress/InputHDMI1", "POST /keypress/Backspace", "GET /query/device-info", "POST /keypress/PowerOff", "POST /keypress/Power", "POST /keypress/Power", "POST /keypress/PowerOn", "POST /keypress/PowerOn", "POST /keypress/Power", "POST /keypress/PowerOff", "POST /keypress/PowerOn"]
+> POST 8060 /keypress/InputHDMI1 
+200 OK
+
+> POST 8060 /keypress/InputHDMI2 
+200 OK
+
+> POST 8060 /keypress/InputHDMI3 
+200 OK
+
+> POST 8060 /keypress/InputHDMI4 
+200 OK
+
+> POST 8060 /keypress/InputAV1 
+200 OK
+
+> POST 8060 /keypress/InputTuner 
+200 OK
+
+> POST 8060 /keypress/InputHDMI5 
+400 Bad Request
+
+> POST 8060 /keypress/InputHdmi1 
+400 Bad Request
+
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+now app: "tvinput.dtv"
+now input: "dtv"
+now keys: ["Home", "Rev", "Fwd", "Play", "Select", "Left", "Right", "Down", "Up", "Back", "InstantReplay", "Info", "Backspace", "Search", "Enter", "FindRemote", "ChannelUp", "ChannelDown", "Lit_a", "Lit_abc", "Lit_\u00e9", "Lit_\ufffd", "Lit_\ufffd\ufffd", "Lit_/", "Lit_/", "Lit_+", "Lit_ ", "Lit_\ud83d\udcfa", "Lit_caf\u00e9", "Lit_a/b", "Home", "Lit_x", "Backspace", "Backspace", "Backspace", "Backspace", "Backspace", "Backspace", "down:Right", "down:Lit_x", "down:VolumeUp", "down:PowerOff", "down:Home", "up:Right", "up:Lit_x", "up:VolumeUp", "up:PowerOff", "up:Home", "VolumeUp", "VolumeUp", "VolumeUp", "VolumeMute", "VolumeMute", "VolumeMute", "VolumeDown", "VolumeDown", "VolumeDown", "PowerOff", "Up", "Lit_x", "VolumeUp", "VolumeMute", "Home", "InputHDMI1", "Backspace", "PowerOff", "Power", "Power", "PowerOn", "PowerOn", "Power", "PowerOff", "PowerOn", "InputHDMI1", "InputHDMI2", "InputHDMI3", "InputHDMI4", "InputAV1", "InputTuner"]
+now requests: ["POST /keypress/Home", "POST /keypress/Rev", "POST /keypress/Fwd", "POST /keypress/Play", "POST /keypress/Select", "POST /keypress/Left", "POST /keypress/Right", "POST /keypress/Down", "POST /keypress/Up", "POST /keypress/Back", "POST /keypress/InstantReplay", "POST /keypress/Info", "POST /keypress/Backspace", "POST /keypress/Search", "POST /keypress/Enter", "POST /keypress/FindRemote", "POST /keypress/ChannelUp", "POST /keypress/ChannelDown", "POST /keypress/home", "POST /keypress/HOME", "POST /keypress/NoSuchKey", "POST /keypress/", "POST /keypress/Lit_", "POST /keypress/Lit_a", "POST /keypress/Lit_abc", "POST /keypress/Lit_%C3%A9", "POST /keypress/Lit_%E2%82", "POST /keypress/Lit_%ff%fe", "POST /keypress/Lit_%2F", "POST /keypress/Lit_/", "POST /keypress/Lit_+", "POST /keypress/Lit_%20", "POST /keypress/Lit_%F0%9F%93%BA", "POST /keypress/Lit_caf%C3%A9", "POST /keypress/Lit_a/b", "POST /keypress/a/b", "POST /keypress/Home/", "POST /keypress/%48ome", "POST /keypress/Lit%5Fx", "POST /keypress/Backspace", "POST /keypress/Backspace", "POST /keypress/Backspace", "POST /keypress/Backspace", "POST /keypress/Backspace", "POST /keypress/Backspace", "POST /keydown/Right", "POST /keydown/Lit_x", "POST /keydown/VolumeUp", "POST /keydown/PowerOff", "POST /keydown/NoSuchKey", "POST /keydown/Home", "POST /keyup/Right", "POST /keyup/Lit_x", "POST /keyup/VolumeUp", "POST /keyup/PowerOff", "POST /keyup/NoSuchKey", "POST /keyup/Home", "POST /keypress", "POST /keypress/", "POST /keypresses/Home", "POST /KEYPRESS/Home", "GET /keypress/Home", "HEAD /keypress/Home", "PUT /keydown/Home", "DELETE /keyup/Home", "GET /keypress/NoSuchKey", "POST /keypress/VolumeUp", "POST /keypress/VolumeUp", "POST /keypress/VolumeUp", "POST /keypress/VolumeMute", "POST /keypress/VolumeMute", "POST /keypress/VolumeMute", "POST /keypress/VolumeDown", "POST /keypress/VolumeDown", "POST /keypress/VolumeDown", "POST /keypress/PowerOff", "POST /keypress/Up", "POST /keypress/Lit_x", "POST /keypress/VolumeUp", "POST /keypress/VolumeMute", "POST /keypress/Home", "POST /keypress/InputHDMI1", "POST /keypress/Backspace", "GET /query/device-info", "POST /keypress/PowerOff", "POST /keypress/Power", "POST /keypress/Power", "POST /keypress/PowerOn", "POST /keypress/PowerOn", "POST /keypress/Power", "POST /keypress/PowerOff", "POST /keypress/PowerOn", "POST /keypress/InputHDMI1", "POST /keypress/InputHDMI2", "POST /keypress/InputHDMI3", "POST /keypress/InputHDMI4", "POST /keypress/InputAV1", "POST /keypress/InputTuner", "POST /keypress/InputHDMI5", "POST /keypress/InputHdmi1"]
+> GET 8060 /query/active-app 
+200 OK
+Content-Type: text/xml; charset=utf-8
+<?xml version="1.0" encoding="UTF-8" ?>
+<active-app>
+	<app id="tvinput.dtv" type="tvin" version="1.0.0">Live TV</app>
+</active-app>
+
+> POST 8060 /keypress/Home 
+200 OK
+
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+now app: ""
+now input: ""
+now keys: ["Home", "Rev", "Fwd", "Play", "Select", "Left", "Right", "Down", "Up", "Back", "InstantReplay", "Info", "Backspace", "Search", "Enter", "FindRemote", "ChannelUp", "ChannelDown", "Lit_a", "Lit_abc", "Lit_\u00e9", "Lit_\ufffd", "Lit_\ufffd\ufffd", "Lit_/", "Lit_/", "Lit_+", "Lit_ ", "Lit_\ud83d\udcfa", "Lit_caf\u00e9", "Lit_a/b", "Home", "Lit_x", "Backspace", "Backspace", "Backspace", "Backspace", "Backspace", "Backspace", "down:Right", "down:Lit_x", "down:VolumeUp", "down:PowerOff", "down:Home", "up:Right", "up:Lit_x", "up:VolumeUp", "up:PowerOff", "up:Home", "VolumeUp", "VolumeUp", "VolumeUp", "VolumeMute", "VolumeMute", "VolumeMute", "VolumeDown", "VolumeDown", "VolumeDown", "PowerOff", "Up", "Lit_x", "VolumeUp", "VolumeMute", "Home", "InputHDMI1", "Backspace", "PowerOff", "Power", "Power", "PowerOn", "PowerOn", "Power", "PowerOff", "PowerOn", "InputHDMI1", "InputHDMI2", "InputHDMI3", "InputHDMI4", "InputAV1", "InputTuner", "Home"]
+now requests: ["POST /keypress/Home", "POST /keypress/Rev", "POST /keypress/Fwd", "POST /keypress/Play", "POST /keypress/Select", "POST /keypress/Left", "POST /keypress/Right", "POST /keypress/Down", "POST /keypress/Up", "POST /keypress/Back", "POST /keypress/InstantReplay", "POST /keypress/Info", "POST /keypress/Backspace", "POST /keypress/Search", "POST /keypress/Enter", "POST /keypress/FindRemote", "POST /keypress/ChannelUp", "POST /keypress/ChannelDown", "POST /keypress/home", "POST /keypress/HOME", "POST /keypress/NoSuchKey", "POST /keypress/", "POST /keypress/Lit_", "POST /keypress/Lit_a", "POST /keypress/Lit_abc", "POST /keypress/Lit_%C3%A9", "POST /keypress/Lit_%E2%82", "POST /keypress/Lit_%ff%fe", "POST /keypress/Lit_%2F", "POST /keypress/Lit_/", "POST /keypress/Lit_+", "POST /keypress/Lit_%20", "POST /keypress/Lit_%F0%9F%93%BA", "POST /keypress/Lit_caf%C3%A9", "POST /keypress/Lit_a/b", "POST /keypress/a/b", "POST /keypress/Home/", "POST /keypress/%48ome", "POST /keypress/Lit%5Fx", "POST /keypress/Backspace", "POST /keypress/Backspace", "POST /keypress/Backspace", "POST /keypress/Backspace", "POST /keypress/Backspace", "POST /keypress/Backspace", "POST /keydown/Right", "POST /keydown/Lit_x", "POST /keydown/VolumeUp", "POST /keydown/PowerOff", "POST /keydown/NoSuchKey", "POST /keydown/Home", "POST /keyup/Right", "POST /keyup/Lit_x", "POST /keyup/VolumeUp", "POST /keyup/PowerOff", "POST /keyup/NoSuchKey", "POST /keyup/Home", "POST /keypress", "POST /keypress/", "POST /keypresses/Home", "POST /KEYPRESS/Home", "GET /keypress/Home", "HEAD /keypress/Home", "PUT /keydown/Home", "DELETE /keyup/Home", "GET /keypress/NoSuchKey", "POST /keypress/VolumeUp", "POST /keypress/VolumeUp", "POST /keypress/VolumeUp", "POST /keypress/VolumeMute", "POST /keypress/VolumeMute", "POST /keypress/VolumeMute", "POST /keypress/VolumeDown", "POST /keypress/VolumeDown", "POST /keypress/VolumeDown", "POST /keypress/PowerOff", "POST /keypress/Up", "POST /keypress/Lit_x", "POST /keypress/VolumeUp", "POST /keypress/VolumeMute", "POST /keypress/Home", "POST /keypress/InputHDMI1", "POST /keypress/Backspace", "GET /query/device-info", "POST /keypress/PowerOff", "POST /keypress/Power", "POST /keypress/Power", "POST /keypress/PowerOn", "POST /keypress/PowerOn", "POST /keypress/Power", "POST /keypress/PowerOff", "POST /keypress/PowerOn", "POST /keypress/InputHDMI1", "POST /keypress/InputHDMI2", "POST /keypress/InputHDMI3", "POST /keypress/InputHDMI4", "POST /keypress/InputAV1", "POST /keypress/InputTuner", "POST /keypress/InputHDMI5", "POST /keypress/InputHdmi1", "GET /query/active-app", "POST /keypress/Home"]
+> POST 8060 /_sim/set {"kind": "stick", "clear": true}
+200 OK
+Content-Type: application/json
+now kind: "stick"
+now name: "Bedroom Roku"
+now apps: [{"id": "12", "name": "Netflix"}, {"id": "13", "name": "Prime Video"}, {"id": "837", "name": "YouTube"}, {"id": "2285", "name": "Hulu"}, {"id": "291097", "name": "Disney Plus"}, {"id": "151908", "name": "The Roku Channel"}, {"id": "13535", "name": "Plex - Free Movies & TV"}, {"id": "22297", "name": "Spotify Music"}]
+now keys: []
+now requests: []
+> POST 8060 /keypress/PowerOff 
+200 OK
+
+> POST 8060 /keypress/Power 
+200 OK
+
+> POST 8060 /keypress/PowerOn 
+200 OK
+
+> POST 8060 /keypress/InputHDMI1 
+200 OK
+
+> POST 8060 /keypress/InputTuner 
+200 OK
+
+> POST 8060 /keypress/Up 
+200 OK
+
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+now keys: ["PowerOff", "Power", "PowerOn", "InputHDMI1", "InputTuner", "Up"]
+now requests: ["POST /keypress/PowerOff", "POST /keypress/Power", "POST /keypress/PowerOn", "POST /keypress/InputHDMI1", "POST /keypress/InputTuner", "POST /keypress/Up"]
+> GET 8060 /query/device-info 
+200 OK
+Content-Type: text/xml; charset=utf-8
+<?xml version="1.0" encoding="UTF-8" ?>
+<device-info>
+	<udn>29600000-0000-1000-8000-020000000040</udn>
+	<serial-number>X00000SIM001</serial-number>
+	<device-id>S00000SIM001</device-id>
+	<vendor-name>Roku</vendor-name>
+	<model-name>Roku Streaming Stick 4K</model-name>
+	<model-number>3820X</model-number>
+	<model-region>US</model-region>
+	<is-tv>false</is-tv>
+	<is-stick>true</is-stick>
+	<supports-ethernet>false</supports-ethernet>
+	<wifi-mac>02:00:00:00:00:40</wifi-mac>
+	<network-type>wifi</network-type>
+	<network-name>TestNet</network-name>
+	<friendly-device-name>Bedroom Roku</friendly-device-name>
+	<friendly-model-name>Roku Streaming Stick 4K</friendly-model-name>
+	<default-device-name>Roku Streaming Stick 4K - X00000SIM001</default-device-name>
+	<user-device-name>Bedroom Roku</user-device-name>
+	<user-device-location>Bedroom</user-device-location>
+	<build-number>EHB.10E04232A</build-number>
+	<software-version>14.1.4</software-version>
+	<software-build>4232</software-build>
+	<secure-device>true</secure-device>
+	<language>en</language>
+	<country>US</country>
+	<locale>en_US</locale>
+	<time-zone-auto>true</time-zone-auto>
+	<time-zone>US/Eastern</time-zone>
+	<time-zone-name>United States/Eastern</time-zone-name>
+	<time-zone-tz>America/New_York</time-zone-tz>
+	<time-zone-offset>-300</time-zone-offset>
+	<clock-format>12-hour</clock-format>
+	<uptime>86400</uptime>
+	<power-mode>PowerOn</power-mode>
+	<supports-suspend>false</supports-suspend>
+	<supports-find-remote>true</supports-find-remote>
+	<find-remote-is-possible>false</find-remote-is-possible>
+	<supports-audio-guide>true</supports-audio-guide>
+	<supports-rva>true</supports-rva>
+	<developer-enabled>false</developer-enabled>
+	<keyed-developer-id/>
+	<search-enabled>true</search-enabled>
+	<search-channels-enabled>true</search-channels-enabled>
+	<voice-search-enabled>true</voice-search-enabled>
+	<notifications-enabled>true</notifications-enabled>
+	<notifications-first-use>false</notifications-first-use>
+	<supports-private-listening>true</supports-private-listening>
+	<headphones-connected>false</headphones-connected>
+	<supports-ecs-textedit>true</supports-ecs-textedit>
+	<supports-ecs-microphone>true</supports-ecs-microphone>
+	<supports-wake-on-wlan>false</supports-wake-on-wlan>
+	<supports-airplay>true</supports-airplay>
+	<has-play-on-roku>true</has-play-on-roku>
+	<has-mobile-screensaver>true</has-mobile-screensaver>
+	<support-url>roku.com/support</support-url>
+	<grandcentral-version>11.3.25</grandcentral-version>
+	<trc-version>3.0</trc-version>
+	<trc-channel-version>9.3.10</trc-channel-version>
+	<davinci-version>2.8.20</davinci-version>
+	<av-sync-calibration-enabled>3.0</av-sync-calibration-enabled>
+</device-info>
+
+> POST 8060 /_sim/set {"kind": "tv"}
+200 OK
+Content-Type: application/json
+now kind: "tv"
+now name: "Living Room Roku TV"
+now apps: [{"id": "tvinput.dtv", "name": "Live TV"}, {"id": "tvinput.hdmi1", "name": "HDMI 1"}, {"id": "tvinput.hdmi2", "name": "HDMI 2"}, {"id": "tvinput.hdmi3", "name": "HDMI 3"}, {"id": "tvinput.hdmi4", "name": "HDMI 4"}, {"id": "tvinput.cvbs", "name": "AV"}, {"id": "12", "name": "Netflix"}, {"id": "13", "name": "Prime Video"}, {"id": "837", "name": "YouTube"}, {"id": "2285", "name": "Hulu"}, {"id": "291097", "name": "Disney Plus"}, {"id": "151908", "name": "The Roku Channel"}, {"id": "13535", "name": "Plex - Free Movies & TV"}, {"id": "22297", "name": "Spotify Music"}]
+now requests: ["POST /keypress/PowerOff", "POST /keypress/Power", "POST /keypress/PowerOn", "POST /keypress/InputHDMI1", "POST /keypress/InputTuner", "POST /keypress/Up", "GET /query/device-info"]
+> POST 8060 /keypress/Play 
+200 OK
+
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+now keys: ["PowerOff", "Power", "PowerOn", "InputHDMI1", "InputTuner", "Up", "Play"]
+now requests: ["POST /keypress/PowerOff", "POST /keypress/Power", "POST /keypress/PowerOn", "POST /keypress/InputHDMI1", "POST /keypress/InputTuner", "POST /keypress/Up", "GET /query/device-info", "POST /keypress/Play"]
+> POST 8060 /launch/837?contentId=abc&mediaType=movie 
+200 OK
+
+> POST 8060 /keypress/Play 
+200 OK
+
+> GET 8060 /query/media-player 
+200 OK
+Content-Type: text/xml; charset=utf-8
+<?xml version="1.0" encoding="UTF-8" ?>
+<player error="false" state="pause">
+	<plugin bandwidth="20000000 bps" id="837" name="YouTube"/>
+	<format audio="aac_adts" captions="none" container="hls" drm="none" video="mpeg4_10b"/>
+	<position>12000 ms</position>
+	<duration>212000 ms</duration>
+	<is_live>false</is_live>
+</player>
+
+> POST 8060 /keypress/Play 
+200 OK
+
+> GET 8060 /query/media-player 
+200 OK
+Content-Type: text/xml; charset=utf-8
+<?xml version="1.0" encoding="UTF-8" ?>
+<player error="false" state="play">
+	<plugin bandwidth="20000000 bps" id="837" name="YouTube"/>
+	<format audio="aac_adts" captions="none" container="hls" drm="none" video="mpeg4_10b"/>
+	<position>12000 ms</position>
+	<duration>212000 ms</duration>
+	<is_live>false</is_live>
+</player>
+
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+now app: "837"
+now playing: {"app": "837", "contentId": "abc", "mediaType": "movie", "state": "play"}
+now keys: ["PowerOff", "Power", "PowerOn", "InputHDMI1", "InputTuner", "Up", "Play", "Play", "Play"]
+now launches: [{"id": "837", "params": {"contentId": "abc", "mediaType": "movie"}}]
+now requests: ["POST /keypress/PowerOff", "POST /keypress/Power", "POST /keypress/PowerOn", "POST /keypress/InputHDMI1", "POST /keypress/InputTuner", "POST /keypress/Up", "GET /query/device-info", "POST /keypress/Play", "POST /launch/837?contentId=abc&mediaType=movie", "POST /keypress/Play", "GET /query/media-player", "POST /keypress/Play", "GET /query/media-player"]
+> POST 8060 /keypress/Up 
+200 OK
+
+> POST 8060 /keypress/Play 
+200 OK
+
+> POST 8060 /keypress/Home 
+200 OK
+
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+now app: ""
+now playing: null
+now keys: ["PowerOff", "Power", "PowerOn", "InputHDMI1", "InputTuner", "Up", "Play", "Play", "Play", "Up", "Play", "Home"]
+now requests: ["POST /keypress/PowerOff", "POST /keypress/Power", "POST /keypress/PowerOn", "POST /keypress/InputHDMI1", "POST /keypress/InputTuner", "POST /keypress/Up", "GET /query/device-info", "POST /keypress/Play", "POST /launch/837?contentId=abc&mediaType=movie", "POST /keypress/Play", "GET /query/media-player", "POST /keypress/Play", "GET /query/media-player", "POST /keypress/Up", "POST /keypress/Play", "POST /keypress/Home"]
+> GET 8060 /query/media-player 
+200 OK
+Content-Type: text/xml; charset=utf-8
+<?xml version="1.0" encoding="UTF-8" ?>
+<player error="false" state="close"/>
+
+> POST 8060 /_sim/set {"screensaver": true}
+200 OK
+Content-Type: application/json
+now screensaver: true
+now requests: ["POST /keypress/PowerOff", "POST /keypress/Power", "POST /keypress/PowerOn", "POST /keypress/InputHDMI1", "POST /keypress/InputTuner", "POST /keypress/Up", "GET /query/device-info", "POST /keypress/Play", "POST /launch/837?contentId=abc&mediaType=movie", "POST /keypress/Play", "GET /query/media-player", "POST /keypress/Play", "GET /query/media-player", "POST /keypress/Up", "POST /keypress/Play", "POST /keypress/Home", "GET /query/media-player"]
+> POST 8060 /keypress/Home 
+200 OK
+
+> GET 8060 /_sim/state 
+200 OK
+Content-Type: application/json
+now screensaver: false
+now keys: ["PowerOff", "Power", "PowerOn", "InputHDMI1", "InputTuner", "Up", "Play", "Play", "Play", "Up", "Play", "Home", "Home"]
+now requests: ["POST /keypress/PowerOff", "POST /keypress/Power", "POST /keypress/PowerOn", "POST /keypress/InputHDMI1", "POST /keypress/InputTuner", "POST /keypress/Up", "GET /query/device-info", "POST /keypress/Play", "POST /launch/837?contentId=abc&mediaType=movie", "POST /keypress/Play", "GET /query/media-player", "POST /keypress/Play", "GET /query/media-player", "POST /keypress/Up", "POST /keypress/Play", "POST /keypress/Home", "GET /query/media-player", "POST /keypress/Home"]

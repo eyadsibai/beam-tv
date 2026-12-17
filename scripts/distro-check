@@ -11,6 +11,22 @@
 # Containers only: it adds a user and installs packages, so it refuses to run elsewhere.
 #
 #   scripts/distro-check --print apt|dnf    print those commands as it would run them
+
+update_apt() {
+  local -a update=(apt-get update -qq -o APT::Update::Error-Mode=any) pauses
+  local pause
+  read -ra pauses <<<"${APT_PAUSES-5 15 30}"
+  for pause in "${pauses[@]}"; do
+    "${update[@]}" && return
+    echo "apt-get update failed; trying again in $pause s" >&2
+    sleep "$pause"
+  done
+  "${update[@]}"
+}
+
+# The retry test sources this function without entering container setup.
+[[ ${BASH_SOURCE[0]} == "$0" ]] || return 0
+
 set -euo pipefail
 
 src=$(cd "$(dirname "$0")/.." && pwd -P)
@@ -57,7 +73,8 @@ block=$(guide_block "$pm")
 if [[ $pm == apt ]]; then
   echo 'APT::Get::Assume-Yes "true";' >/etc/apt/apt.conf.d/90distro-check
   export DEBIAN_FRONTEND=noninteractive
-  apt-get update -qq && apt-get install -qq sudo >/dev/null
+  update_apt
+  apt-get install -qq sudo >/dev/null
 else
   echo 'assumeyes=True' >>/etc/dnf/dnf.conf
   command -v sudo >/dev/null || dnf install -q sudo

@@ -1,0 +1,32 @@
+name: Nightly macOS notice
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+
+jobs:
+  notice:
+    if: >-
+      github.event.workflow_run.event == 'schedule' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.head_branch == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency: nightly-macos-notice
+    permissions:
+      actions: read
+      contents: read
+      issues: write
+    steps:
+      # The notification job has a write token. Use its own trusted checkout.
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Report a new nightly failure
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          BRANCH: ${{ github.event.repository.default_branch }}
+        run: .github/macos-check.sh notice "$RUN_ID" "$BRANCH"

@@ -635,7 +635,7 @@ func TestOnlyKeysAndAppsOpenTheRemote(t *testing.T) {
 		t.Errorf("opened the remote %d times", n)
 	}
 	tv.set(func() { tv.power = "on" })
-	if err := s.Key(ctx, "up"); err != nil || tv.opened() != 1 {
+	if err := s.Key(ctx, "up"); err != nil || tv.opened() != 2 {
 		t.Errorf("a key: %v, opened %d", err, tv.opened())
 	}
 }
@@ -654,11 +654,10 @@ func TestTLSIsTwelveAtLeast(t *testing.T) {
 	}
 }
 
-// A TV that says nothing gets samsungtvws's 10 s, with a token or without (a pairing):
-// pairWait applies without one, connectWait with one.
+// A first pairing waits longer than a connection with a saved token.
 func TestConnectWaits(t *testing.T) {
-	if connectWait != 10*time.Second || pairWait != 10*time.Second {
-		t.Fatalf("waits %v %v, want samsungtvws's 10 s", connectWait, pairWait)
+	if connectWait != 10*time.Second || pairWait != 45*time.Second || pairDialWait != 25*time.Second {
+		t.Fatalf("waits %v %v %v, want 10s for a reconnect and 25s to open plus 45s to pair", connectWait, pairDialWait, pairWait)
 	}
 	fresh(t, living)
 	tv := newFakeTV(t)

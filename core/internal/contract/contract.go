@@ -24,7 +24,8 @@
 // skips it, or fails it under BEAM_CONTRACT_STRICT=1 (CI).
 //
 // Nothing a test runs can reach you or your TVs: see namespace.go and seal.go. Nothing
-// it starts outlives the run, however that ends: see watchdog.go.
+// it starts outlives the run, however that ends: see watchdog.go. The one suite that turns
+// Beam's searches of the network on (discover) runs them in a lab of its own: see lab.go.
 package contract
 
 import (
@@ -68,6 +69,12 @@ func Main(m *testing.M, programs Programs) {
 	if name == leaderName {
 		os.Exit(lead(os.Args[1:]))
 	}
+	if name == answersName {
+		os.Exit(onATerminal(os.Args[1:]))
+	}
+	if name == labName {
+		os.Exit(lab(os.Args[1:]))
+	}
 	if name == watchdogName {
 		watch(os.Args[1], os.Stdin)
 		os.Exit(0)
@@ -90,6 +97,17 @@ func Main(m *testing.M, programs Programs) {
 	os.Exit(code)
 }
 
+// shortTemp is where the run's folder goes: the system's temporary folder, or /tmp when that
+// is long (macOS's: /var/folders/xx/<30 characters>/T), as a Unix socket's path in a home
+// has a limit (104 bytes on macOS) and beam makes some (beam peek's mpv) in TMPDIR.
+func shortTemp() string {
+	dir := os.TempDir()
+	if len(dir) > 20 && syscall.Access("/tmp", 2 /* W_OK */) == nil {
+		return "/tmp"
+	}
+	return dir
+}
+
 func setUp(programs Programs) (err error) {
 	if impl := os.Getenv("BEAM_IMPL"); impl != "" && impl != "go" && impl != "python" {
 		return fmt.Errorf("BEAM_IMPL must be go or python, not %q", impl)
@@ -104,7 +122,7 @@ func setUp(programs Programs) (err error) {
 	if run.repo, err = findRepo(); err != nil {
 		return err
 	}
-	if run.root, err = os.MkdirTemp("", "beam-contract-"); err != nil {
+	if run.root, err = os.MkdirTemp(shortTemp(), "beam-contract-"); err != nil {
 		return err
 	}
 	if run.root, err = filepath.EvalSymlinks(run.root); err != nil { // macOS: /var is a link
@@ -237,6 +255,23 @@ var beamCore = sync.OnceValues(func() (string, error) {
 	}
 	return out, nil
 })
+
+// Alone runs this suite again, as a run of its own, with only the tests whose names match
+// pattern, and this run's beam-core: for what a test must know has passed even when go test
+// was told to leave it out. env is added to the run's. said is what the run said, when it failed.
+func Alone(pattern string, env ...string) (said string, err error) {
+	core, err := beamCore()
+	if err != nil {
+		return "", err
+	}
+	cmd := exec.Command(run.self, "-test.run="+pattern, "-test.count=1", "-test.timeout=10m")
+	cmd.Env = append(append(os.Environ(), "BEAM_CORE="+core), env...)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return string(out), err
+	}
+	return "", nil
+}
 
 // Repo is a path in the checkout, for a test that compares beam with another of its files.
 func Repo(elem ...string) string {

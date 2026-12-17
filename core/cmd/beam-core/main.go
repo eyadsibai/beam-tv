@@ -92,10 +92,29 @@ func run(argv []string) int {
 	return 127
 }
 
+// self is how a sleep timer runs this program again as beam, with beam before beam's arguments
+// only when it's called beam-core (run as beam it is beam, and beam beam is no command). Run as
+// beam or beam-core it keeps the path it was started by: under Homebrew that's the link in bin,
+// which outlives a brew upgrade, where the Cellar path it points to doesn't. Run by another
+// tool's name (on macOS os.Executable is the link it was run by, dlna say, which would run that
+// tool), the link is resolved to learn which program it is.
+func self(exe string) []string {
+	name := func(p string) string { return strings.TrimSuffix(filepath.Base(p), ".exe") }
+	if n := name(exe); n != "beam" && n != "beam-core" {
+		if real, err := filepath.EvalSymlinks(exe); err == nil {
+			exe = real
+		}
+	}
+	if name(exe) == "beam" {
+		return []string{exe}
+	}
+	return []string{exe, "beam"}
+}
+
 func main() {
 	cli.API = api
 	if exe, err := os.Executable(); err == nil {
-		sleeptimer.Self = []string{exe, "beam"}
+		sleeptimer.Self = self(exe)
 	}
 	os.Exit(run(os.Args))
 }

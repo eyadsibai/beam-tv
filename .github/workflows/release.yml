@@ -23,12 +23,20 @@ jobs:
   # Each tag's release runs on its own: a later tag never cancels or replaces it.
   release:
     runs-on: macos-latest
+    permissions:
+      actions: read
+      contents: write
     concurrency: release-${{ inputs.tag || github.ref_name }}
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.tag || github.ref }}
           fetch-depth: 0
+
+      - name: Require successful macOS CI on this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/macos-check.sh require "$(git rev-parse HEAD)"
 
       - name: Build Beam.app
         run: |

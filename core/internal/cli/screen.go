@@ -17,6 +17,7 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/device"
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/image"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/installhint"
 )
 
 // What goes to the TV's screen and comes back from it: beam open, type, gridtype, shot
@@ -414,9 +415,9 @@ func (c *command) driverPeek(ctx context.Context, sh device.Screenshotter, args 
 	}
 	mpv, err := exec.LookPath("mpv")
 	if err != nil {
-		return c.usage("peek needs mpv to show the TV's screen (install mpv)")
+		return c.usage("peek needs mpv to show the TV's screen (" + installhint.MPV.Hint() + ")")
 	}
-	ctx, catching := untilSignal(ctx, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	ctx, catching := untilSignalWithCleanUp(ctx, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP) // mpv, the frames
 	defer catching.stop()
 	code := 0
 	if p, ok := c.drv.(device.PeekChecker); ok { // before a window opens
@@ -470,9 +471,9 @@ func (c *command) peek(ctx context.Context, args []string) int {
 	}
 	mpv, err := exec.LookPath("mpv")
 	if err != nil {
-		return c.usage("peek needs mpv to show the TV's screen (sudo pacman -S mpv)")
+		return c.usage("peek needs mpv to show the TV's screen (" + installhint.MPV.Hint() + ")")
 	}
-	ctx, catching := untilSignal(ctx, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	ctx, catching := untilSignalWithCleanUp(ctx, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP) // mpv, the frames
 	defer catching.stop()
 	code, err = c.peekIn(ctx, peeker{sh, "LG TV", "jpg", image.LooksBlack, func(err error) bool {
 		return errors.Is(err, device.ErrRefused) || errors.Is(err, device.ErrUnreachable)
@@ -499,6 +500,11 @@ func peekEvery(secs float64) time.Duration {
 }
 
 const peekLongest = 1e6
+
+// mpvStartTime is how long peek waits for mpv to make its socket, while it runs: its first start
+// builds its font cache, and a busy computer is slow to start anything (#405: a loaded test
+// runner took more than 5 s). One that ends before is waited for no longer.
+const mpvStartTime = 30 * time.Second
 
 // peekIn runs mpv and feeds it a frame every so often. Each screenshot is a file that mpv
 // is told to load: fed as a stream on stdin, mpv stays on the first frame, as the frames
@@ -527,12 +533,14 @@ func (c *command) peekIn(ctx context.Context, sh peeker, mpv string, every time.
 			<-exited
 		}
 	}()
-	for i := 0; i < 100; i++ { // mpv makes its socket as it starts
+	gaveUp := time.After(mpvStartTime)
+	for { // mpv makes its socket as it starts
 		if _, err := os.Stat(sockPath); err == nil {
 			break
 		}
 		select {
 		case <-exited:
+		case <-gaveUp:
 		case <-ctx.Done():
 			return 0, nil
 		case <-time.After(50 * time.Millisecond):

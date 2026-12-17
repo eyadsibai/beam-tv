@@ -23,9 +23,12 @@ func programName(args []string) string {
 		return ""
 	}
 	name := filepath.Base(args[0])
-	if slices.ContainsFunc([]string{"python", "bash", "sh", "node", "perl", "ruby"}, func(i string) bool {
-		return strings.TrimRight(name, "0123456789.") == i
-	}) {
+	interpreter := strings.TrimRight(name, "0123456789.")
+	// The macOS Python framework launcher sets argv[0] to the bundle executable.
+	if strings.HasSuffix(args[0], "/Python.app/Contents/MacOS/Python") {
+		interpreter = "python"
+	}
+	if slices.Contains([]string{"python", "bash", "sh", "node", "perl", "ruby"}, interpreter) {
 		for i := 1; i < len(args); i++ {
 			switch a := args[i]; {
 			case a == "-c" || a == "-m" || a == "-e":
