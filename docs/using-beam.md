@@ -26,7 +26,7 @@ done. Try: beam status
 ```
 
 - **Accept the prompt on the TV** the first time. An Android TV shows a code to type instead.
-- Setup gives each TV a short name (you can pick your own, like `living_room`), saves every speaker under its room name, and asks which speaker plays each TV's sound.
+- Setup gives each TV a short name (you can pick your own, like `living_room`; names are `a-z`, `0-9` and `_`, and accented letters become plain ones), saves every speaker under its room name (folding accents there too), and asks which speaker plays each TV's sound.
 - It writes it all to `~/.config/beam/config` ([Configuration](configuration.md#configuration)).
 - It works with a host firewall on, and it is safe to run again, to add another TV, say.
 - Nothing found? See [Troubleshooting](troubleshooting.md#troubleshooting); you can also give the TV's address: `beam setup 192.168.1.20`. `beam discover` just lists what's on the network.
@@ -115,9 +115,15 @@ favourites (BEAM_APPS) on living_room (lg)
 
 `beam app NAME` opens any app the same way, favourite or not. `beam apps --all` lists the apps on the TV (`--json`: `[{"id", "title"}]`), and on LG `beam app` alone does too. On LG that's every app. On Samsung it's the TV's own list, and when the TV won't give one, `beam apps --all` says it can't list its apps rather than guess. On Android TV it needs network debugging (`beam tv adb setup`) and lists the apps with a TV launcher entry (before Android 9, the apps installed beside the system's); without it, `beam apps --all` lists only the apps Beam knows by name, and `--json` fails.
 
+On Samsung, `beam app NAME` wakes a TV with a saved MAC address before looking up the app, and waits up to a minute for it to come on. If nothing answers at the TV's address even after the wake packet, it gives up after about 20 seconds: check the address, and that the TV is on the network. Turn on **Power On with Mobile** in the TV's network settings. Use `beam tv key --hold 1s RIGHT` to let the TV repeat a key for a second. The duration accepts units such as `ms` and `s`, up to 30 seconds.
+
+If a Samsung pairing prompt doesn't appear, open **Settings > General > External Device Manager > Device Connect Manager > Device List**, remove Beam, then run `beam pair` again. Beam gives you up to 45 seconds to answer after the remote connection opens.
+
+On Samsung models that provide an app inventory in Developer Mode, add `sdb=1` to the TV's config line to have `beam apps --all` read it. Put Tizen Studio's `sdb` on `PATH` and connect from that computer with `sdb connect TV_IP:26101` using the address in Beam's config. This uses your existing SDB connection. Some sideloaded apps have only a Tizen ID in the inventory.
+
 ### Scenes
 
-A scene is a file in `~/.config/beam/scenes/` with one `beam` command per line; run it with `beam <name>`. Give it a name that isn't one of beam's commands (`status`, `web`, `mcp`, `youtube`, ...): the command would run instead. `beam scenes` and `beam doctor` say when a scene's name is a command (newer ones include `app`, `close`, `input`, `key`, `notify`, `pipe` and `remote`), so you can rename it. A scene called `youtube`, from before that was a command, still runs as `beam youtube` with nothing after it. See [`examples/scenes/movie`](../examples/scenes/movie):
+A scene is a file in `~/.config/beam/scenes/` with one `beam` command per line; run it with `beam <name>`. Give it a name that isn't one of beam's commands (`status`, `web`, `mcp`, `youtube`, ...): the command would run instead. `beam scenes` and `beam doctor` say when a scene's name is a command (newer ones include `app`, `close`, `input`, `key`, `notify`, `pipe` and `remote`), so you can rename it. A scene called `youtube`, from before that was a command, still runs as `beam youtube` with nothing after it. A `#` at the start of a line or after a space starts a comment, but not inside quotes (`notify "Movie #1"`), and quotes keep words with spaces together, as in a shell (`cast "/tmp/My Film.mkv"`). Beam reads the whole scene, and the scenes it runs, before the first line: a mistake (a quote that isn't closed, a command that isn't one, a `-t` or `-s` naming a TV or speaker that isn't set up, a scene that runs itself, scenes inside scenes more than 10 deep) stops it with nothing done, and the message names the file and the line. With `BEAM_NO_CORE=1` the old reading stays: a `#` in quotes ends the line, and the lines before a mistake run. See [`examples/scenes/movie`](../examples/scenes/movie):
 
 ```sh
 mkdir -p ~/.config/beam/scenes
@@ -197,7 +203,7 @@ printf '%s\n' "$QUERY" | beam youtube search --on-tv --stdin   # kept out of the
 beam tv key DOWN ENTER                                         # then pick one
 ```
 
-It works on LG TVs: their YouTube app takes a search link when it's launched. If YouTube wasn't open, it starts it and asks again once it's up (about ten seconds), unless you've switched to another app by then; if the TV is off and its MAC address is saved, it wakes it first. Other kinds of TV say it isn't supported (exit status 2). A link isn't searched for: pasted into the remote's box, it plays (a YouTube video in the TV's YouTube app), and `--on-tv` refuses one. Without `--on-tv`, `beam youtube search "query"` lists the results in the terminal, one JSON line per video, with any kind of TV or none (it needs only yt-dlp).
+It works on LG TVs: their YouTube app takes a search link when it's launched. If YouTube wasn't open, it starts it and asks again once it's up (about ten seconds), unless you've switched to another app by then; if the TV is off and its MAC address is saved, it wakes it first. This includes an LG that reports Quick Start+ standby. Other kinds of TV say it isn't supported (exit status 2). A link isn't searched for: pasted into the remote's box, it plays (a YouTube video in the TV's YouTube app), and `--on-tv` refuses one. Without `--on-tv`, `beam youtube search "query"` lists the results in the terminal, one JSON line per video, with any kind of TV or none (it needs only yt-dlp).
 
 ### Screen off (LG)
 

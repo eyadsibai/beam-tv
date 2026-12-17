@@ -63,6 +63,7 @@ type world struct {
 	bases  []int    // the ports asked about
 	deaf   bool     // the sound server doesn't run
 	asleep bool     // the TV is, and it never answers once it was woken
+	lua    bool     // Hyprland runs from a Lua config: it takes a rule only as Lua
 }
 
 // hangs waits for the end of what never answers, if this is that.
@@ -173,6 +174,14 @@ func (w *world) Remove(ctx context.Context, name string) {
 	})
 }
 func (w *world) Rule(ctx context.Context, name, mode, pos, scale string) (said string) {
+	if w.lua {
+		return ""
+	}
+	return w.rule(ctx, name, mode, pos, scale)
+}
+
+// rule sets the monitor's mode, position and scale, from a rule as either config has it.
+func (w *world) rule(ctx context.Context, name, mode, pos, scale string) (said string) {
 	if name != "HEADLESS-2" {
 		w.strange = "changed " + name
 	}
@@ -192,7 +201,12 @@ func (w *world) Rule(ctx context.Context, name, mode, pos, scale string) (said s
 	})
 	return said
 }
-func (w *world) RuleLua(context.Context, string, string, string, string) string { return "" }
+func (w *world) RuleLua(ctx context.Context, name, mode, pos, scale string) string {
+	if !w.lua {
+		return ""
+	}
+	return w.rule(ctx, name, mode, pos, scale)
+}
 
 type services struct{ *world }
 
@@ -1496,6 +1510,25 @@ func TestMoonlightBehindTheApp(t *testing.T) {
 	again(s).Run(context.Background(), []string{"on"})
 	if c, o := slices.Index(w.steps, "close moonlight"), slices.Index(w.steps, "open moonlight"); c < 0 || o < c {
 		t.Errorf("the next on: %v", w.steps)
+	}
+}
+
+// A scale that isn't whole (1.25, 1.5 and 1.6 are common) is the monitor's as it's given,
+// with either config Hyprland runs from.
+func TestAFractionalScale(t *testing.T) {
+	for _, lua := range []bool{false, true} {
+		w, s, out := newWorld(t)
+		w.lua = lua
+		if code := s.Run(context.Background(), []string{"on", "--scale", "1.5"}); code != 0 {
+			t.Fatalf("lua %v: exit %d: %s", lua, code, out)
+		}
+		i := slices.IndexFunc(w.mons, func(m Monitor) bool { return m.Name == "HEADLESS-2" })
+		if i < 0 || w.mons[i].Scale != 1.5 {
+			t.Errorf("lua %v: the monitors are %+v", lua, w.mons)
+		}
+		if !strings.Contains(out.String(), ", scale 1.5) beside your display") {
+			t.Errorf("lua %v: it said %q", lua, out)
+		}
 	}
 }
 

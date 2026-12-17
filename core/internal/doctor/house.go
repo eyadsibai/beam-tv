@@ -16,6 +16,7 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/drivers/speakerutil"
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/installhint"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/pair"
 )
 
@@ -342,7 +343,7 @@ func (d *Doctor) checkTV(r *Report, tv *config.Dict, answered map[address]bool) 
 		} else {
 			r.add(group, Warn, "network debugging", "adb=1 is set but adb isn't installed, so shot, peek, "+
 				"the installed apps and what's playing don't work",
-				"install adb: android-tools (Arch, Nix), android-platform-tools (Homebrew), adb (Debian, Ubuntu)")
+				installhint.ADB.Hint())
 		}
 	}
 	if kind == "dlna" {

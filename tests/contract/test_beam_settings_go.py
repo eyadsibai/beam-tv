@@ -2,7 +2,7 @@
 tvcommon.py) are both there: until the bash beam is gone, both change the same files, so they
 must write the same bytes and wait for each other; and what beam-core does on purpose that
 they didn't (docs/go-redesign.md, "The settings and the log"). Go core phase 8, part A2 (#103).
-What both do alike is test_beam_settings.py's and core/internal/contract/logs's.
+What both do alike is core/internal/contract/settings's and logs's.
 """
 import os
 import pathlib
@@ -17,7 +17,18 @@ import unittest
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import harness  # noqa: E402  (it sets BEAM_NO_DISCOVERY for every tool)
 from beam_harness import GO, BeamTestCase  # noqa: E402
-from test_beam_settings import CONFIG  # noqa: E402
+# A config as people write one: a comment after a value, export, quotes of both kinds
+CONFIG = '''# The TVs at home
+BEAM_TV=living
+BEAM_TV_living="lg 192.0.2.20 mac=aa:bb:cc:dd:ee:ff sonos=arc"   # the big one
+
+export BEAM_TV_bedroom="androidtv 192.0.2.30 cast=abc-1"
+BEAM_TV_bed2='samsung 192.0.2.31'
+#BEAM_TV_attic="lg 192.0.2.99"
+BEAM_SONOS_arc=192.0.2.40
+BEAM_SPEAKER_den="heos 192.0.2.41 pid=5"
+DLNA_PORT=8765
+'''
 
 @unittest.skipUnless(GO, "compares the Go beam with the bash beam (BEAM_IMPL=go)")
 class GoTestCase(BeamTestCase):

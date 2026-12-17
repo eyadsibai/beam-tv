@@ -9,6 +9,7 @@ package config
 import (
 	"os"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -155,11 +156,10 @@ var notPlain = []struct {
 	{"a quote that goes on", "BEAM_TV_a=\"lg\n127.0.0.20\"\n", 1},
 	{"a quote with no end", tvA + "X=\"a\n", 2},
 	{"a tilde", tvA + "BEAM_VIDEO_DIRS=~/films\n", 2},
-	{"bash's own quotes", "BEAM_VIDEO_DIRS=$'a b'\n", 1},
 	{"a list", tvA + "L=(a b)\n", 2},
 	{"added to", tvA + "BEAM_VIDEO_DIRS+=/x\n", 2},
 	{"source", tvA + ". /dev/null\n", 2},
-	{"a BOM", "\ufeffBEAM_TV_a=\"lg 127.0.0.20\"\nBEAM_TV_b=\"lg 127.0.0.21\"\n", 1},
+	{"a BOM", "\ufeffBEAM_VIDEO_DIRS=/films\nBEAM_TV_b=\"lg 127.0.0.21\"\n", 1},
 	{"a space that isn't one", "BEAM_TV_a=lg\u00a0127.0.0.20\n", 1},
 	{"a form feed", "# one\fBEAM_TV=x\n" + tvA, 1},
 	{"a shell's own variable", tvA + "kind=samsung\n", 2},
@@ -183,7 +183,8 @@ func TestAnyOtherIsRefusedWhateverTheCommand(t *testing.T) {
 	for _, c := range notPlain {
 		t.Run(c.name, func(t *testing.T) {
 			h := newSameHome(t)
-			settle(t, h, c.text+`BEAM_SPEAKER_den="heos 127.0.0.41"`+"\n", nil)
+			learned := `BEAM_SPEAKER_den="heos 127.0.0.41"` + "\n"
+			settle(t, h, c.text, &learned)
 			for _, args := range [][]string{{"tvs"}, {"speakers", "--json"}, {"use", "a"}, {"link", "none"}, {"forget", "a"},
 				{"logs", "--debug-on"}, {"status"}} {
 				refusedAt(t, h, h.Path(configFile), c.line, args...)
@@ -270,16 +271,19 @@ func TestTheLibrary(t *testing.T) {
 // beam setup stops before it asks or finds anything, and changes nothing
 func TestSetup(t *testing.T) {
 	for _, c := range []struct {
+		name string
 		text string
 		line int
 		why  string
 	}{
-		{"if [ -n \"$HOME\" ]; then\n  BEAM_TV_box=\"dlna 127.0.0.40\"\nfi\nBEAM_TV=box\n", 1,
+		{"conditional", "if [ -n \"$HOME\" ]; then\n  BEAM_TV_box=\"dlna 127.0.0.40\"\nfi\nBEAM_TV=box\n", 1,
 			"settings are plain NAME=value lines, comments and blank lines, which Beam doesn't run as shell; this one isn't"},
-		{"BEAM_TV=box\nBEAM_TV_box=\"dlna 127.0.0.40\"\nCAST_DIR=\"$(echo x)\"\n", 3,
+		{"command substitution", "BEAM_TV=box\nBEAM_TV_box=\"dlna 127.0.0.40\"\nCAST_DIR=\"$(echo x)\"\n", 3,
 			"settings are plain values, which Beam doesn't run as shell: write the value out, as CAST_DIR=value"},
+		{"return", "BEAM_TV=box\nBEAM_TV_box=\"dlna 127.0.0.40\"\nreturn 0\n", 3,
+			"settings are plain NAME=value lines, comments and blank lines, which Beam doesn't run as shell; this one isn't"},
 	} {
-		t.Run(strconv.Itoa(c.line), func(t *testing.T) {
+		t.Run(c.name, func(t *testing.T) {
 			h := newSameHome(t)
 			settle(t, h, c.text, nil)
 			h.Beam("setup").Want(2, "", "beam: "+h.Path(configFile)+":"+strconv.Itoa(c.line)+": "+c.why+"\n")
@@ -306,11 +310,27 @@ func TestTheScreen(t *testing.T) {
 		by = "beam: "
 	}
 	for _, args := range []string{"on", "mirror", "off"} {
-		h.Beam("screen", args).Want(2, "", by+why)
+		if !contract.InGo() && runtime.GOOS != "linux" {
+			h.Beam("screen", args).Want(1, "", "beam: beam screen needs Linux (Hyprland, Sunshine and Moonlight)\n")
+		} else {
+			h.Beam("screen", args).Want(2, "", by+why)
+		}
 		h.Script("tv-screen "+args).Wait().Want(2, "", "tv-screen: "+why)
 	}
 	if got := ran(t, h); got != "" {
 		t.Errorf("ran %q", got)
+	}
+}
+
+func TestTheScreenSettingsDiagnosticForTheLog(t *testing.T) {
+	h := newSameHome(t)
+	settle(t, h, "MODE=fixturevalue\nTV_SCREEN_MODE=\"$MODE\"\n", nil)
+	said := h.Path("said")
+	h.With("BEAM_ERRFILE="+said).Script("exec '"+h.Path("install/bin/beam-core")+"' tv-screen status").Wait().
+		Want(2, "", "tv-screen: "+h.Path(configFile)+":2: settings are plain values, which Beam doesn't run as shell: "+
+			"write it as TV_SCREEN_MODE=fixturevalue\n")
+	if got := read(t, h, "said"); got != "line 2 of the settings isn't a plain value\n" {
+		t.Errorf("BEAM_ERRFILE has %q, want only the line number and problem", got)
 	}
 }
 
@@ -319,14 +339,14 @@ func TestTheScreen(t *testing.T) {
 func TestTheProxiesInSmallLetters(t *testing.T) {
 	h := newSameHome(t)
 	seen := h.Path("seen")
-	h.Stub("dlna", `printf '%s|%s|%s|%s|%s|%s\n' "$http_proxy" "$https_proxy" "$ftp_proxy" "$all_proxy" "$no_proxy" "$HTTPS_PROXY" >'`+seen+`'; echo 20`)
-	settle(t, h, "BEAM_TV=box\nBEAM_TV_box='dlna 127.0.0.9'\nhttp_proxy=http://127.0.0.1:3128\n"+
+	h.Stub("sonos", `printf '%s|%s|%s|%s|%s|%s\n' "$http_proxy" "$https_proxy" "$ftp_proxy" "$all_proxy" "$no_proxy" "$HTTPS_PROXY" >'`+seen+`'; echo 20`)
+	settle(t, h, sonosSettings+"http_proxy=http://127.0.0.1:3128\n"+
 		"export https_proxy='http://127.0.0.1:3129'\nftp_proxy=http://127.0.0.1:3130\nall_proxy=socks5://127.0.0.1:1080\n"+
 		"no_proxy=localhost,.lan\nHTTPS_PROXY=http://127.0.0.1:3131\n", nil)
-	h.Beam("vol").Want(0, "20\n", "")
+	h.Beam("sonos", "list_queue").Want(0, "20\n", "")
 	if got := read(t, h, "seen"); got != "http://127.0.0.1:3128|http://127.0.0.1:3129|http://127.0.0.1:3130|"+
 		"socks5://127.0.0.1:1080|localhost,.lan|http://127.0.0.1:3131\n" {
-		t.Errorf("dlna had %q", got)
+		t.Errorf("sonos had %q", got)
 	}
 }
 

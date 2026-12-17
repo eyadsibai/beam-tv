@@ -66,7 +66,9 @@ func (b *beam) screenHalf(ctx context.Context, args []string) int {
 	underBeam := os.Getenv("BEAM_ERRFILE") != ""
 	var notPlain config.NotPlain
 	if err := config.Plain(); errors.As(err, &notPlain) { // never run as shell
-		return b.screenDie(2, "tv-screen", err)
+		fmt.Fprintf(b.stderr, "tv-screen: %s\n", err)
+		b.logErr = notPlain.ForLog()
+		return 2
 	}
 	if !underBeam && config.NeedsMigration() {
 		// Settings to move first: the bash beam does, and runs this again

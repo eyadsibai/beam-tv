@@ -20,12 +20,15 @@ beam scenes            # the user's scenes, one name per line
 beam status            # power, app on screen, volume (and the linked speaker's)
 ```
 
+For a missing tool, use the install hint that Beam or `beam doctor` gives for this computer. If Beam lists several commands, first identify the system and then use its command.
+
 When a command fails, run `beam doctor --json` before trying anything else. It's read-only (it never wakes or shows anything on a TV) and returns `{"ok", "checks": [{"group", "status", "title", "detail", "fix"}]}`, where `status` is `ok`, `warn`, `fail` or `skip`. Tell the user what failed and its `fix`; ask before running a fix that changes something (`beam firewall`, `beam setup`). A `warn` that says it couldn't check something (LG's server didn't answer, or ufw's rules don't settle it) isn't a failure: say so, and run `beam doctor` again later rather than acting on it.
 
 - Commands go to the TV marked `"current": true`. To aim one command at another TV, put its name first (`beam NAME off`) or `-t NAME` before the command (`beam -t bedroom off`); a unique prefix of the name works. A command word always wins over a TV named like it; reach such a TV with `-t`. `-s NAME` picks a speaker the same way. A TV's linked speaker is its `speaker` (or, written the older way, `sonos`) field.
 - If the user names a TV or speaker that isn't in the list, ask; don't guess.
 - Address overrides beat `-t`: if `CAST_HOST`, `LGTV_HOST`, `SAMSUNGTV_HOST`, `ANDROIDTV_HOST` or `CECTV_ADAPTER` is set (in the environment or `~/.config/beam/config`), commands for that kind of TV, and casting for `CAST_HOST`, go to that address, whichever TV is current and whatever `-t` says. Check for them once before you act, and if one points away from the TV the user means, tell them rather than reach the wrong TV.
 - If no TV is set up, the user has to run `beam setup` themselves: pairing needs someone at the TV to accept a prompt or read a code.
+- If a Samsung TV has forgotten this computer, ask the user to turn it on and rerun `beam setup`. They can accept the new prompt if the TV rejects the saved pairing.
 
 ## Common requests
 
@@ -37,20 +40,20 @@ When a command fails, run `beam doctor --json` before trying anything else. It's
 | Volume to 20 / up / down | `beam vol 20` / `beam vol up` / `beam vol down` (the TV's speaker, or its linked speaker: Sonos, HEOS or MusicCast) |
 | Mute / unmute | `beam mute` / `beam unmute` |
 | Switch to HDMI 2 | `beam input 2`. On LG `beam input` alone lists the inputs; on Samsung and Android TV it opens the TV's input menu, and over HDMI-CEC `beam input` switches the TV to this computer, so don't use it to look |
-| Open Netflix (any app) | `beam app netflix` (see the names with `beam apps --all`) |
+| Open Netflix (any app) | `beam app netflix` (see the names with `beam apps --all`). On Samsung it first wakes a TV that's off, when its MAC address is saved: it prints "the TV is off: turning it on" and waits up to a minute for it, or gives up after about 20 seconds if nothing answers at that address at all |
 | Close it | `beam close netflix`. On LG, if it was on screen and Beam opened it over another app or input in the last 12 hours, the TV goes back to that one, best effort (if the TV didn't say what was on, or won't reopen it, it stays at Home); otherwise it shows its Home screen (`--home` skips going back). One closed in the background leaves the screen as it is |
 | Which of my apps can this TV open? | `beam apps` (`--json`: `{"tv", "kind", "checked", "apps": [{"name", "label", "id", "available", "reason"}]}`); open one with `beam app <id>` |
-| The apps on the TV | `beam apps --all` (`--json`: `[{"id", "title"}]`). LG: every app. Samsung: the TV's own list, or "can't list its apps" when it won't give one. Android TV: with network debugging, the apps with a TV launcher entry (before Android 9, the non-system ones); without it, only the apps Beam knows by name (the list isn't complete), and `--json` fails |
+| The apps on the TV | `beam apps --all` (`--json`: `[{"id", "title"}]`). LG: every app. Samsung: the TV's own list, or "can't list its apps" when it won't give one; with `sdb=1` on the TV's config line, Developer Mode's inventory through Tizen Studio's `sdb` (connected to the TV beforehand). Android TV: with network debugging, the apps with a TV launcher entry (before Android 9, the non-system ones); without it, only the apps Beam knows by name (the list isn't complete), and `--json` fails |
 | Change the app buttons on the remotes | The user's favourites are `BEAM_APPS="Netflix, YouTube, Shahid, Plex"` in `~/.config/beam/config`; show them the line to change rather than editing the file |
 | Pause / play / stop | `beam pause` / `beam play` / `beam stop` |
-| Press remote buttons | `beam key HOME`, `beam key DOWN DOWN ENTER` (`BACK`, `UP`, `LEFT`, `RIGHT`, ...) |
+| Press remote buttons | `beam key HOME`, `beam key DOWN DOWN ENTER` (`BACK`, `UP`, `LEFT`, `RIGHT`, ...). On Samsung, `beam key --hold 1s RIGHT` holds one down so the TV repeats it (`ms` or `s`, up to `30s`); Ctrl-C releases it early |
 | Type into a search box on the TV | `beam type --enter "the query"` (LG and Android TV; `--stdin` takes the text on stdin, off the command line) |
 | Type in Plex's, Prime Video's or Shahid's search on LG (their own letter grid, which `beam type` can't reach) | `beam gridtype "the query"` with the app's search open (`--replace` clears the box first) |
 | Open a web page on the TV | `beam open <url>` (the TV's browser; `--stdin` takes the link on stdin) |
 | Play a YouTube video | `beam youtube <url-or-id>` |
 | Find a YouTube video | `beam youtube search "query"`: one JSON line per result (needs `yt-dlp`, not the TV); pick one, then `beam youtube <id>` |
 | Something failed earlier (in the bar, a remote, `beam web`) | `beam logs` (`-n 200`, `--level ERROR`, `--component cast`); `BEAM_DEBUG=1 beam <command>` for detail. Links and searches are never in it. For a bug report: `beam logs --bundle` (home, user name, addresses and names taken out; `--keep-ips` keeps IPv4 addresses) |
-| Show YouTube's results on the TV itself, for the user to pick with the remote | `beam youtube search --on-tv "query"` (LG only; other kinds exit 2 saying so). The TV's YouTube app opens its results page; `beam tv key DOWN`, `RIGHT`, `ENTER` move and pick |
+| Show YouTube's results on the TV itself, for the user to pick with the remote | `beam youtube search --on-tv "query"` (LG only; other kinds exit 2 saying so). The search can wake the TV from Quick Start+ standby when its MAC address is saved. The TV's YouTube app opens its results page. Use `beam tv key DOWN`, `RIGHT`, and `ENTER` to move and pick |
 | Play a file, folder or link | `beam cast FILE-DIR-OR-URL...` (links go through yt-dlp) |
 | A link with a token in it (`?token=`, `?sig=`, a signed address) | Pipe it instead, so it stays out of the process list: `printf '%s\n' "$URL" \| beam cast --stdin`; `beam youtube --stdin` and `beam youtube search [--on-tv] --stdin` read one line the same way |
 | A YouTube link to play | `beam youtube` (a watch, youtu.be, shorts, live or embed link, or a bare id; its `t=` start time is kept on LG and Android TV). A playlist or channel link, YouTube's home page or a link cut short has no video: it says which; ask for one video's link. `beam youtube search` refuses a link (it's for words) |

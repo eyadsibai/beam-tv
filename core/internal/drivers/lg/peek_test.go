@@ -1,6 +1,7 @@
 package lg
 
 import (
+	"context"
 	"crypto/sha1"
 	"encoding/base64"
 	"io"
@@ -56,7 +57,7 @@ func TestPeekForegroundKeepsToItsLimitWhenTheCloseStalls(t *testing.T) {
 	conf := tvConf{"living", host, ""}
 	freshKey(t, conf, time.Now()) // a key used lately, so it does connect
 	start := time.Now()
-	if _, app := peekOn(&TV{conf: conf, host: host, port: port, say: io.Discard}, 300*time.Millisecond, false); app != "" {
+	if _, app := peekOn(context.Background(), &TV{conf: conf, host: host, port: port, say: io.Discard}, 300*time.Millisecond, false, true); app != "" {
 		t.Errorf("app %q", app)
 	}
 	if took := time.Since(start); took > 1500*time.Millisecond {
@@ -91,15 +92,15 @@ func TestPeekForegroundNeverConnectsWithoutAFreshKey(t *testing.T) {
 		}
 	}()
 	conf := tvConf{"living", "127.31.7.9", ""}
-	if app := peekForeground(conf, conf.host, time.Second); app != "" || accepts.Load() != 0 {
+	if app := peekForeground(t.Context(), conf, conf.host, time.Second); app != "" || accepts.Load() != 0 {
 		t.Errorf("not paired: %q, %d connections", app, accepts.Load())
 	}
 	freshKey(t, conf, time.Now().Add(-keyFresh-time.Minute))
-	if app := peekForeground(conf, conf.host, time.Second); app != "" || accepts.Load() != 0 {
+	if app := peekForeground(t.Context(), conf, conf.host, time.Second); app != "" || accepts.Load() != 0 {
 		t.Errorf("key not used lately: %q, %d connections", app, accepts.Load())
 	}
 	freshKey(t, conf, time.Now())
-	peekForeground(conf, conf.host, time.Second)
+	peekForeground(t.Context(), conf, conf.host, time.Second)
 	if accepts.Load() == 0 {
 		t.Error("a fresh key: never connected (so the checks above prove nothing)")
 	}

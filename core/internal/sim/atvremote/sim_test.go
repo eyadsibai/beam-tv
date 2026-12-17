@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"math/big"
 	"net"
 	"os"
@@ -549,19 +550,64 @@ func TestItListensOnlyWhereItsTold(t *testing.T) {
 	}
 	defer other.Close()
 	boundTo(t, other, "127.77.0.1")
+	// Another program on the same port at another address, as tests beside this one have: it
+	// isn't taken for the simulator (#388)
+	if l, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", other.APIPort())); err == nil {
+		defer l.Close()
+		go func() {
+			for c, err := l.Accept(); err == nil; c, err = l.Accept() {
+				c.Close()
+			}
+		}()
+	}
 	for _, port := range []int{other.APIPort(), other.PairPort(), other.ControlPort()} {
-		if c, err := net.DialTimeout("tcp", fmt.Sprintf("127.77.0.1:%d", port), time.Second); err != nil {
-			t.Errorf("127.77.0.1:%d: %v", port, err)
-		} else {
-			c.Close()
+		if !answersAs(t, other, fmt.Sprintf("127.77.0.1:%d", port)) {
+			t.Errorf("not listening on 127.77.0.1:%d", port)
 		}
 		for _, elsewhere := range []string{"127.0.0.1", "127.77.0.2", "[::1]"} {
-			if c, err := net.DialTimeout("tcp", fmt.Sprintf("%s:%d", elsewhere, port), time.Second); err == nil {
-				c.Close()
+			if answersAs(t, other, fmt.Sprintf("%s:%d", elsewhere, port)) {
 				t.Errorf("listening on %s:%d too", elsewhere, port)
 			}
 		}
 	}
+}
+
+// answersAs says whether s answers at addr. Something else may: a port of this machine's is
+// another address's too, and tests beside this one listen on loopback. It's s if it shows s's
+// certificate (the API and pairing ports) or s's state (the control port), which has a model
+// only s has.
+func answersAs(t *testing.T, s *Sim, addr string) bool {
+	t.Helper()
+	token := hex.EncodeToString(s.cert.Leaf.SerialNumber.Bytes()) + fmt.Sprint(time.Now().UnixNano())
+	if err := s.Set(map[string]json.RawMessage{"model": json.RawMessage(`"` + token + `"`)}); err != nil {
+		t.Fatal(err)
+	}
+	c, err := net.DialTimeout("tcp", addr, time.Second)
+	if err != nil {
+		return false
+	}
+	defer c.Close()
+	c.SetDeadline(time.Now().Add(2 * time.Second))
+	var shown []byte
+	tc := tls.Client(c, &tls.Config{InsecureSkipVerify: true, VerifyPeerCertificate: func(raw [][]byte, _ [][]*x509.Certificate) error {
+		if len(raw) > 0 {
+			shown = raw[0]
+		}
+		return nil
+	}})
+	tc.Handshake() // (the TV may want a client's certificate, after it has shown its own)
+	if bytes.Equal(shown, s.cert.Leaf.Raw) {
+		return true
+	}
+	c2, err := net.DialTimeout("tcp", addr, time.Second)
+	if err != nil {
+		return false
+	}
+	defer c2.Close()
+	c2.SetDeadline(time.Now().Add(2 * time.Second))
+	fmt.Fprintf(c2, "GET /_sim/state HTTP/1.0\r\nHost: x\r\n\r\n")
+	body, _ := io.ReadAll(c2)
+	return bytes.Contains(body, []byte(token))
 }
 
 // boundTo: each of the three listeners is bound to ip itself (what the socket says, not what

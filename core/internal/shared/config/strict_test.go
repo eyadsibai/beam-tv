@@ -23,6 +23,8 @@ func TestPlainWhy(t *testing.T) {
 		{`A=$UNSET`, "write the value out, as A=value"},
 		{`A="$(touch x; echo y)"`, "write the value out, as A=value"},
 		{"A=`touch x`", "write the value out, as A=value"},
+		// The contract seal refuses ANSI-C quotes because they can spell another setting name.
+		{`BEAM_VIDEO_DIRS=$'a b'`, "write the value out, as BEAM_VIDEO_DIRS=value"},
 		{`A=${B:-c}`, "write the value out, as A=value"},
 		{"touch x", notALine},
 		{"A=1 B=2", notALine},

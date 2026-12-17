@@ -22,6 +22,11 @@ type NotPlain struct {
 
 func (e NotPlain) Error() string { return fmt.Sprintf("%s:%d: %s", e.Path, e.Line, e.Why) }
 
+// ForLog identifies the line without including its settings or the suggested value.
+func (e NotPlain) ForLog() string {
+	return fmt.Sprintf("line %d of the settings isn't a plain value", e.Line)
+}
+
 const (
 	notRun      = "settings are plain values, which Beam doesn't run as shell"
 	notALine    = "settings are plain NAME=value lines, comments and blank lines, which Beam doesn't run as shell; this one isn't"
