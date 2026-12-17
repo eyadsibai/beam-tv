@@ -351,7 +351,12 @@ func TestPairs_WhatSunshineSaysIsShownAndNotLogged(t *testing.T) {
 	if strings.Contains(string(log), "hunter2") {
 		t.Errorf("the log has what Sunshine said: %q", log)
 	}
-	wantIn(t, string(log), "Sunshine answered 500", "couldn't talk to Sunshine on port "+port)
+	for _, reason := range []string{"Sunshine answered 500", "couldn't talk to Sunshine on port " + port} {
+		line := regexp.MustCompile(`(?m)^screen pair: exit 1 in [^\n]+: ` + regexp.QuoteMeta(reason) + `$`)
+		if !line.MatchString(said(string(log))) {
+			t.Errorf("the log lacks a screen pair entry that ends with %q: %q", reason, log)
+		}
+	}
 	h.sun.Change(func(c *desktop.SunshineConf) {
 		c.Garbage = ""
 		c.Says["/api/clients/list"] = desktop.Answer{Code: 403, Body: map[string]any{}}
