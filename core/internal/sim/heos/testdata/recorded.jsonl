@@ -1,0 +1,918 @@
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"mode\": \"hangup\"}"}
+{"op":"line","id":1,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"lineend","id":1}
+{"op":"line","id":2,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"lineend","id":2}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"line","id":3,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":3,"port":1255,"text":"heos://player/get_volume?pid=-1234\r\n"}
+{"op":"line","id":3,"port":1255,"text":"heos://player/get_mute?pid=-1234\r\n"}
+{"op":"line","id":3,"port":1255,"text":"heos://player/get_play_state?pid=-1234\r\n"}
+{"op":"lineend","id":3}
+{"op":"line","id":4,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":4,"port":1255,"text":"heos://player/get_volume?pid=-1234\r\n"}
+{"op":"line","id":4,"port":1255,"text":"heos://player/get_mute?pid=-1234\r\n"}
+{"op":"line","id":4,"port":1255,"text":"heos://player/get_play_state?pid=-1234\r\n"}
+{"op":"lineend","id":4}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"line","id":5,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":5,"port":1255,"text":"heos://player/get_volume?pid=-1234\r\n"}
+{"op":"lineend","id":5}
+{"op":"line","id":6,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":6,"port":1255,"text":"heos://player/get_volume?pid=-1234\r\n"}
+{"op":"lineend","id":6}
+{"op":"line","id":7,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":7,"port":1255,"text":"heos://player/get_volume?pid=-1234\r\n"}
+{"op":"lineend","id":7}
+{"op":"line","id":8,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":8,"port":1255,"text":"heos://player/get_volume?pid=-1234\r\n"}
+{"op":"lineend","id":8}
+{"op":"line","id":9,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":9,"port":1255,"text":"heos://player/set_volume?pid=-1234&level=44\r\n"}
+{"op":"lineend","id":9}
+{"op":"http","port":1256,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"line","id":10,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":10,"port":1255,"text":"heos://player/get_volume?pid=-1234\r\n"}
+{"op":"line","id":10,"port":1255,"text":"heos://player/get_mute?pid=-1234\r\n"}
+{"op":"line","id":10,"port":1255,"text":"heos://player/get_play_state?pid=-1234\r\n"}
+{"op":"lineend","id":10}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"line","id":11,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":11,"port":1255,"text":"heos://player/get_volume?pid=-1234\r\n"}
+{"op":"line","id":11,"port":1255,"text":"heos://player/get_mute?pid=-1234\r\n"}
+{"op":"line","id":11,"port":1255,"text":"heos://player/get_play_state?pid=-1234\r\n"}
+{"op":"lineend","id":11}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"muted\": {\"-1234\": true}, \"play\": \"stop\"}"}
+{"op":"line","id":12,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":12,"port":1255,"text":"heos://player/get_volume?pid=-1234\r\n"}
+{"op":"line","id":12,"port":1255,"text":"heos://player/get_mute?pid=-1234\r\n"}
+{"op":"line","id":12,"port":1255,"text":"heos://player/get_play_state?pid=-1234\r\n"}
+{"op":"lineend","id":12}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"mode\": \"garbled\"}"}
+{"op":"line","id":13,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"lineend","id":13}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"muted\": {\"-1234\": true}}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"play\": \"play\"}"}
+{"op":"line","id":14,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":14,"port":1255,"text":"heos://player/get_volume?pid=-1234\r\n"}
+{"op":"line","id":14,"port":1255,"text":"heos://player/get_mute?pid=-1234\r\n"}
+{"op":"line","id":14,"port":1255,"text":"heos://player/get_play_state?pid=-1234\r\n"}
+{"op":"lineend","id":14}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"play\": \"pause\"}"}
+{"op":"line","id":15,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":15,"port":1255,"text":"heos://player/get_volume?pid=-1234\r\n"}
+{"op":"line","id":15,"port":1255,"text":"heos://player/get_mute?pid=-1234\r\n"}
+{"op":"line","id":15,"port":1255,"text":"heos://player/get_play_state?pid=-1234\r\n"}
+{"op":"lineend","id":15}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"play\": \"stop\"}"}
+{"op":"line","id":16,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":16,"port":1255,"text":"heos://player/get_volume?pid=-1234\r\n"}
+{"op":"line","id":16,"port":1255,"text":"heos://player/get_mute?pid=-1234\r\n"}
+{"op":"line","id":16,"port":1255,"text":"heos://player/get_play_state?pid=-1234\r\n"}
+{"op":"lineend","id":16}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"line","id":17,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":17,"port":1255,"text":"heos://player/get_volume?pid=-1234\r\n"}
+{"op":"line","id":17,"port":1255,"text":"heos://player/get_mute?pid=-1234\r\n"}
+{"op":"line","id":17,"port":1255,"text":"heos://player/get_play_state?pid=-1234\r\n"}
+{"op":"lineend","id":17}
+{"op":"http","port":1256,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"mode\": \"terse\", \"volume\": {\"-1234\": 35}}"}
+{"op":"line","id":18,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":18,"port":1255,"text":"heos://player/get_volume?pid=-1234\r\n"}
+{"op":"line","id":18,"port":1255,"text":"heos://player/get_mute?pid=-1234\r\n"}
+{"op":"line","id":18,"port":1255,"text":"heos://player/get_play_state?pid=-1234\r\n"}
+{"op":"lineend","id":18}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"line","id":19,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":19,"port":1255,"text":"heos://player/get_volume?pid=-1234\r\n"}
+{"op":"line","id":19,"port":1255,"text":"heos://player/get_mute?pid=-1234\r\n"}
+{"op":"line","id":19,"port":1255,"text":"heos://player/get_play_state?pid=-1234\r\n"}
+{"op":"lineend","id":19}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"mode\": \"garbled\"}"}
+{"op":"line","id":20,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"lineend","id":20}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"mode\": \"silent\"}"}
+{"op":"line","id":21,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"lineend","id":21}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"mode\": \"ok\", \"refuse\": {\"eid\": 2, \"text\": \"ID Not Valid\"}}"}
+{"op":"line","id":22,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":22,"port":1255,"text":"heos://player/get_volume?pid=-1234\r\n"}
+{"op":"lineend","id":22}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"line","id":23,"port":1255,"text":"heos://player/get_volume?pid=77\r\n"}
+{"op":"lineend","id":23}
+{"op":"http","port":1256,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"line","id":24,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":24,"port":1255,"text":"heos://player/get_volume?pid=-1234\r\n"}
+{"op":"lineend","id":24}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"refuse\": {\"eid\": 2, \"text\": \"Bad\\u001b]0;pwned\\u0007 ID\\nNot\\tValid\\u009bxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"}}"}
+{"op":"line","id":25,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":25,"port":1255,"text":"heos://player/get_volume?pid=-1234\r\n"}
+{"op":"lineend","id":25}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"mode\": \"nan\"}"}
+{"op":"line","id":26,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"lineend","id":26}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"mode\": \"huge\"}"}
+{"op":"line","id":27,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"lineend","id":27}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"mode\": \"chatty\"}"}
+{"op":"line","id":28,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":28,"port":1255,"text":"heos://player/get_volume?pid=-1234\r\n"}
+{"op":"lineend","id":28}
+{"op":"line","id":29,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":29,"port":1255,"text":"heos://player/volume_up?pid=-1234&step=5\r\n"}
+{"op":"lineend","id":29}
+{"op":"http","port":1256,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"mode\": \"hangup\"}"}
+{"op":"line","id":30,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"lineend","id":30}
+{"op":"line","id":31,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"lineend","id":31}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"line","id":32,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":32,"port":1255,"text":"heos://player/set_mute?pid=-1234&state=on\r\n"}
+{"op":"lineend","id":32}
+{"op":"http","port":1256,"method":"GET","path":"/_sim/state"}
+{"op":"line","id":33,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":33,"port":1255,"text":"heos://player/set_mute?pid=-1234&state=off\r\n"}
+{"op":"lineend","id":33}
+{"op":"http","port":1256,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":1256,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"string_pids\": true}"}
+{"op":"line","id":34,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":34,"port":1255,"text":"heos://player/get_volume?pid=-1234\r\n"}
+{"op":"lineend","id":34}
+{"op":"line","id":35,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":35,"port":1255,"text":"heos://player/set_mute?pid=-1234&state=on\r\n"}
+{"op":"lineend","id":35}
+{"op":"http","port":1256,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"mode\": \"terse\"}"}
+{"op":"line","id":36,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":36,"port":1255,"text":"heos://player/get_volume?pid=-1234\r\n"}
+{"op":"lineend","id":36}
+{"op":"line","id":37,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":37,"port":1255,"text":"heos://player/volume_up?pid=-1234&step=5\r\n"}
+{"op":"lineend","id":37}
+{"op":"line","id":38,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":38,"port":1255,"text":"heos://player/set_mute?pid=-1234&state=off\r\n"}
+{"op":"lineend","id":38}
+{"op":"http","port":1256,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"mode\": \"garbled\"}"}
+{"op":"line","id":39,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"lineend","id":39}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"mode\": \"not-an-object\"}"}
+{"op":"line","id":40,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"lineend","id":40}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"clear\": true}"}
+{"op":"line","id":41,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":41,"port":1255,"text":"heos://player/set_volume?pid=-1234&level=42\r\n"}
+{"op":"lineend","id":41}
+{"op":"http","port":1256,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"clear\": true}"}
+{"op":"line","id":42,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":42,"port":1255,"text":"heos://player/set_volume?pid=-1234&level=0\r\n"}
+{"op":"lineend","id":42}
+{"op":"http","port":1256,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"clear\": true}"}
+{"op":"line","id":43,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":43,"port":1255,"text":"heos://player/set_volume?pid=-1234&level=100\r\n"}
+{"op":"lineend","id":43}
+{"op":"http","port":1256,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":1256,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"players\": [{\"name\": \"A\\u001b[2J room\", \"pid\": -1234, \"ip\": \"192.0.2.1\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"ip\": \"192.0.2.2\"}]}"}
+{"op":"line","id":44,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"lineend","id":44}
+{"op":"line","id":45,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"lineend","id":45}
+{"op":"http","port":1256,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"mode\": \"silent\"}"}
+{"op":"line","id":46,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"lineend","id":46}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"players\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\"}]}"}
+{"op":"line","id":47,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":47,"port":1255,"text":"heos://player/get_volume?pid=-1234\r\n"}
+{"op":"lineend","id":47}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"refuse\": {\"eid\": 2, \"text\": \"ID Not Valid\"}}"}
+{"op":"line","id":48,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":48,"port":1255,"text":"heos://player/get_volume?pid=-1234\r\n"}
+{"op":"lineend","id":48}
+{"op":"line","id":49,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":49,"port":1255,"text":"heos://player/set_volume?pid=-1234&level=20\r\n"}
+{"op":"lineend","id":49}
+{"op":"line","id":50,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":50,"port":1255,"text":"heos://player/volume_up?pid=-1234&step=5\r\n"}
+{"op":"lineend","id":50}
+{"op":"line","id":51,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":51,"port":1255,"text":"heos://player/set_mute?pid=-1234&state=on\r\n"}
+{"op":"lineend","id":51}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"refuse\": {\"eid\": 12}}"}
+{"op":"line","id":52,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":52,"port":1255,"text":"heos://player/set_mute?pid=-1234&state=off\r\n"}
+{"op":"lineend","id":52}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"line","id":53,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":53,"port":1255,"text":"heos://player/volume_up?pid=-1234&step=5\r\n"}
+{"op":"lineend","id":53}
+{"op":"line","id":54,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":54,"port":1255,"text":"heos://player/volume_down?pid=-1234&step=5\r\n"}
+{"op":"lineend","id":54}
+{"op":"line","id":55,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":55,"port":1255,"text":"heos://player/volume_down?pid=-1234&step=5\r\n"}
+{"op":"lineend","id":55}
+{"op":"http","port":1256,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":1256,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"line","id":56,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":56,"port":1255,"text":"heos://player/get_volume?pid=-1234\r\n"}
+{"op":"lineend","id":56}
+{"op":"http","port":1256,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"volume\": {\"-1234\": 0}}"}
+{"op":"line","id":57,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":57,"port":1255,"text":"heos://player/get_volume?pid=-1234\r\n"}
+{"op":"lineend","id":57}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"line","id":58,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":58,"port":1255,"text":"heos://player/get_volume?pid=-1234\r\n"}
+{"op":"lineend","id":58}
+{"op":"line","id":59,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":59,"port":1255,"text":"heos://player/set_volume?pid=-1234&level=20\r\n"}
+{"op":"lineend","id":59}
+{"op":"line","id":60,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":60,"port":1255,"text":"heos://player/volume_up?pid=-1234&step=5\r\n"}
+{"op":"lineend","id":60}
+{"op":"line","id":61,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":61,"port":1255,"text":"heos://player/set_mute?pid=-1234&state=on\r\n"}
+{"op":"lineend","id":61}
+{"op":"http","port":1256,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":1256,"method":"GET","path":"/_sim/state"}
+{"op":"line","id":62,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":62,"port":1255,"text":"heos://player/set_mute?pid=-1234&state=off\r\n"}
+{"op":"lineend","id":62}
+{"op":"http","port":1256,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"line","id":63,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":63,"port":1255,"text":"heos://player/set_volume?pid=-1234&level=12\r\n"}
+{"op":"lineend","id":63}
+{"op":"line","id":64,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":64,"port":1255,"text":"heos://player/get_volume?pid=-1234\r\n"}
+{"op":"lineend","id":64}
+{"op":"http","port":1256,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"line","id":65,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":65,"port":1255,"text":"heos://player/get_volume?pid=-1234\r\n"}
+{"op":"lineend","id":65}
+{"op":"line","id":66,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":66,"port":1255,"text":"heos://player/set_volume?pid=-1234&level=20\r\n"}
+{"op":"lineend","id":66}
+{"op":"line","id":67,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":67,"port":1255,"text":"heos://player/set_mute?pid=-1234&state=on\r\n"}
+{"op":"lineend","id":67}
+{"op":"http","port":1256,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":1256,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"line","id":68,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":68,"port":1255,"text":"heos://player/get_volume?pid=-1234\r\n"}
+{"op":"lineend","id":68}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"play\": \"pause\"}"}
+{"op":"line","id":69,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":69,"port":1255,"text":"heos://player/get_volume?pid=-1234\r\n"}
+{"op":"line","id":69,"port":1255,"text":"heos://player/get_mute?pid=-1234\r\n"}
+{"op":"line","id":69,"port":1255,"text":"heos://player/get_play_state?pid=-1234\r\n"}
+{"op":"lineend","id":69}
+{"op":"line","id":70,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":70,"port":1255,"text":"heos://player/get_play_state?pid=-1234\r\n"}
+{"op":"lineend","id":70}
+{"op":"line","id":71,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":71,"port":1255,"text":"heos://player/get_mute?pid=-1234\r\n"}
+{"op":"lineend","id":71}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"line","id":72,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":72,"port":1255,"text":"heos://player/get_volume?pid=-1234\r\n"}
+{"op":"line","id":72,"port":1255,"text":"heos://player/set_volume?pid=-1234&level=60\r\n"}
+{"op":"lineend","id":72}
+{"op":"line","id":73,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":73,"port":1255,"text":"heos://player/volume_down?pid=-1234&step=2\r\n"}
+{"op":"lineend","id":73}
+{"op":"line","id":74,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":74,"port":1255,"text":"heos://player/get_volume?pid=-1234\r\n"}
+{"op":"line","id":74,"port":1255,"text":"heos://player/set_volume?pid=-1234&level=0\r\n"}
+{"op":"lineend","id":74}
+{"op":"http","port":1256,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"mode\": \"hangup\"}"}
+{"op":"line","id":1,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"lineend","id":1}
+{"op":"line","id":2,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"lineend","id":2}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"line","id":3,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":3,"port":1255,"text":"heos://player/get_volume?pid=-1234\r\n"}
+{"op":"line","id":3,"port":1255,"text":"heos://player/get_mute?pid=-1234\r\n"}
+{"op":"line","id":3,"port":1255,"text":"heos://player/get_play_state?pid=-1234\r\n"}
+{"op":"lineend","id":3}
+{"op":"line","id":4,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":4,"port":1255,"text":"heos://player/get_volume?pid=-1234\r\n"}
+{"op":"line","id":4,"port":1255,"text":"heos://player/get_mute?pid=-1234\r\n"}
+{"op":"line","id":4,"port":1255,"text":"heos://player/get_play_state?pid=-1234\r\n"}
+{"op":"lineend","id":4}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"line","id":5,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":5,"port":1255,"text":"heos://player/get_volume?pid=-1234\r\n"}
+{"op":"lineend","id":5}
+{"op":"line","id":6,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":6,"port":1255,"text":"heos://player/get_volume?pid=-1234\r\n"}
+{"op":"lineend","id":6}
+{"op":"line","id":7,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":7,"port":1255,"text":"heos://player/get_volume?pid=-1234\r\n"}
+{"op":"lineend","id":7}
+{"op":"line","id":8,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":8,"port":1255,"text":"heos://player/get_volume?pid=-1234\r\n"}
+{"op":"lineend","id":8}
+{"op":"line","id":9,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":9,"port":1255,"text":"heos://player/set_volume?pid=-1234&level=44\r\n"}
+{"op":"lineend","id":9}
+{"op":"http","port":1256,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"line","id":10,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":10,"port":1255,"text":"heos://player/get_volume?pid=-1234\r\n"}
+{"op":"line","id":10,"port":1255,"text":"heos://player/get_mute?pid=-1234\r\n"}
+{"op":"line","id":10,"port":1255,"text":"heos://player/get_play_state?pid=-1234\r\n"}
+{"op":"lineend","id":10}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"line","id":11,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":11,"port":1255,"text":"heos://player/get_volume?pid=-1234\r\n"}
+{"op":"line","id":11,"port":1255,"text":"heos://player/get_mute?pid=-1234\r\n"}
+{"op":"line","id":11,"port":1255,"text":"heos://player/get_play_state?pid=-1234\r\n"}
+{"op":"lineend","id":11}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"muted\": {\"-1234\": true}, \"play\": \"stop\"}"}
+{"op":"line","id":12,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":12,"port":1255,"text":"heos://player/get_volume?pid=-1234\r\n"}
+{"op":"line","id":12,"port":1255,"text":"heos://player/get_mute?pid=-1234\r\n"}
+{"op":"line","id":12,"port":1255,"text":"heos://player/get_play_state?pid=-1234\r\n"}
+{"op":"lineend","id":12}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"mode\": \"garbled\"}"}
+{"op":"line","id":13,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"lineend","id":13}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"muted\": {\"-1234\": true}}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"play\": \"play\"}"}
+{"op":"line","id":14,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":14,"port":1255,"text":"heos://player/get_volume?pid=-1234\r\n"}
+{"op":"line","id":14,"port":1255,"text":"heos://player/get_mute?pid=-1234\r\n"}
+{"op":"line","id":14,"port":1255,"text":"heos://player/get_play_state?pid=-1234\r\n"}
+{"op":"lineend","id":14}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"play\": \"pause\"}"}
+{"op":"line","id":15,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":15,"port":1255,"text":"heos://player/get_volume?pid=-1234\r\n"}
+{"op":"line","id":15,"port":1255,"text":"heos://player/get_mute?pid=-1234\r\n"}
+{"op":"line","id":15,"port":1255,"text":"heos://player/get_play_state?pid=-1234\r\n"}
+{"op":"lineend","id":15}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"play\": \"stop\"}"}
+{"op":"line","id":16,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":16,"port":1255,"text":"heos://player/get_volume?pid=-1234\r\n"}
+{"op":"line","id":16,"port":1255,"text":"heos://player/get_mute?pid=-1234\r\n"}
+{"op":"line","id":16,"port":1255,"text":"heos://player/get_play_state?pid=-1234\r\n"}
+{"op":"lineend","id":16}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"line","id":17,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":17,"port":1255,"text":"heos://player/get_volume?pid=-1234\r\n"}
+{"op":"line","id":17,"port":1255,"text":"heos://player/get_mute?pid=-1234\r\n"}
+{"op":"line","id":17,"port":1255,"text":"heos://player/get_play_state?pid=-1234\r\n"}
+{"op":"lineend","id":17}
+{"op":"http","port":1256,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"mode\": \"terse\", \"volume\": {\"-1234\": 35}}"}
+{"op":"line","id":18,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":18,"port":1255,"text":"heos://player/get_volume?pid=-1234\r\n"}
+{"op":"line","id":18,"port":1255,"text":"heos://player/get_mute?pid=-1234\r\n"}
+{"op":"line","id":18,"port":1255,"text":"heos://player/get_play_state?pid=-1234\r\n"}
+{"op":"lineend","id":18}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"line","id":19,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":19,"port":1255,"text":"heos://player/get_volume?pid=-1234\r\n"}
+{"op":"line","id":19,"port":1255,"text":"heos://player/get_mute?pid=-1234\r\n"}
+{"op":"line","id":19,"port":1255,"text":"heos://player/get_play_state?pid=-1234\r\n"}
+{"op":"lineend","id":19}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"mode\": \"garbled\"}"}
+{"op":"line","id":20,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"lineend","id":20}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"mode\": \"silent\"}"}
+{"op":"line","id":21,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"lineend","id":21}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"mode\": \"ok\", \"refuse\": {\"eid\": 2, \"text\": \"ID Not Valid\"}}"}
+{"op":"line","id":22,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":22,"port":1255,"text":"heos://player/get_volume?pid=-1234\r\n"}
+{"op":"lineend","id":22}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"line","id":23,"port":1255,"text":"heos://player/get_volume?pid=77\r\n"}
+{"op":"lineend","id":23}
+{"op":"http","port":1256,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"line","id":24,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":24,"port":1255,"text":"heos://player/get_volume?pid=-1234\r\n"}
+{"op":"lineend","id":24}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"refuse\": {\"eid\": 2, \"text\": \"Bad\\u001b]0;pwned\\u0007 ID\\nNot\\tValid\\u009bxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"}}"}
+{"op":"line","id":25,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":25,"port":1255,"text":"heos://player/get_volume?pid=-1234\r\n"}
+{"op":"lineend","id":25}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"mode\": \"nan\"}"}
+{"op":"line","id":26,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"lineend","id":26}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"mode\": \"huge\"}"}
+{"op":"line","id":27,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"lineend","id":27}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"mode\": \"chatty\"}"}
+{"op":"line","id":28,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":28,"port":1255,"text":"heos://player/get_volume?pid=-1234\r\n"}
+{"op":"lineend","id":28}
+{"op":"line","id":29,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":29,"port":1255,"text":"heos://player/volume_up?pid=-1234&step=5\r\n"}
+{"op":"lineend","id":29}
+{"op":"http","port":1256,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"mode\": \"hangup\"}"}
+{"op":"line","id":30,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"lineend","id":30}
+{"op":"line","id":31,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"lineend","id":31}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"line","id":32,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":32,"port":1255,"text":"heos://player/set_mute?pid=-1234&state=on\r\n"}
+{"op":"lineend","id":32}
+{"op":"http","port":1256,"method":"GET","path":"/_sim/state"}
+{"op":"line","id":33,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":33,"port":1255,"text":"heos://player/set_mute?pid=-1234&state=off\r\n"}
+{"op":"lineend","id":33}
+{"op":"http","port":1256,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":1256,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"string_pids\": true}"}
+{"op":"line","id":34,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":34,"port":1255,"text":"heos://player/get_volume?pid=-1234\r\n"}
+{"op":"lineend","id":34}
+{"op":"line","id":35,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":35,"port":1255,"text":"heos://player/set_mute?pid=-1234&state=on\r\n"}
+{"op":"lineend","id":35}
+{"op":"http","port":1256,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"mode\": \"terse\"}"}
+{"op":"line","id":36,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":36,"port":1255,"text":"heos://player/get_volume?pid=-1234\r\n"}
+{"op":"lineend","id":36}
+{"op":"line","id":37,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":37,"port":1255,"text":"heos://player/volume_up?pid=-1234&step=5\r\n"}
+{"op":"lineend","id":37}
+{"op":"line","id":38,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":38,"port":1255,"text":"heos://player/set_mute?pid=-1234&state=off\r\n"}
+{"op":"lineend","id":38}
+{"op":"http","port":1256,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"mode\": \"garbled\"}"}
+{"op":"line","id":39,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"lineend","id":39}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"mode\": \"not-an-object\"}"}
+{"op":"line","id":40,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"lineend","id":40}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"clear\": true}"}
+{"op":"line","id":41,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":41,"port":1255,"text":"heos://player/set_volume?pid=-1234&level=42\r\n"}
+{"op":"lineend","id":41}
+{"op":"http","port":1256,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"clear\": true}"}
+{"op":"line","id":42,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":42,"port":1255,"text":"heos://player/set_volume?pid=-1234&level=0\r\n"}
+{"op":"lineend","id":42}
+{"op":"http","port":1256,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"clear\": true}"}
+{"op":"line","id":43,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":43,"port":1255,"text":"heos://player/set_volume?pid=-1234&level=100\r\n"}
+{"op":"lineend","id":43}
+{"op":"http","port":1256,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":1256,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"players\": [{\"name\": \"A\\u001b[2J room\", \"pid\": -1234, \"ip\": \"192.0.2.1\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"ip\": \"192.0.2.2\"}]}"}
+{"op":"line","id":44,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"lineend","id":44}
+{"op":"line","id":45,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"lineend","id":45}
+{"op":"http","port":1256,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"mode\": \"silent\"}"}
+{"op":"line","id":46,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"lineend","id":46}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"players\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\"}]}"}
+{"op":"line","id":47,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":47,"port":1255,"text":"heos://player/get_volume?pid=-1234\r\n"}
+{"op":"lineend","id":47}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"refuse\": {\"eid\": 2, \"text\": \"ID Not Valid\"}}"}
+{"op":"line","id":48,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":48,"port":1255,"text":"heos://player/get_volume?pid=-1234\r\n"}
+{"op":"lineend","id":48}
+{"op":"line","id":49,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":49,"port":1255,"text":"heos://player/set_volume?pid=-1234&level=20\r\n"}
+{"op":"lineend","id":49}
+{"op":"line","id":50,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":50,"port":1255,"text":"heos://player/volume_up?pid=-1234&step=5\r\n"}
+{"op":"lineend","id":50}
+{"op":"line","id":51,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":51,"port":1255,"text":"heos://player/set_mute?pid=-1234&state=on\r\n"}
+{"op":"lineend","id":51}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"refuse\": {\"eid\": 12}}"}
+{"op":"line","id":52,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":52,"port":1255,"text":"heos://player/set_mute?pid=-1234&state=off\r\n"}
+{"op":"lineend","id":52}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"line","id":53,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":53,"port":1255,"text":"heos://player/volume_up?pid=-1234&step=5\r\n"}
+{"op":"lineend","id":53}
+{"op":"line","id":54,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":54,"port":1255,"text":"heos://player/volume_down?pid=-1234&step=5\r\n"}
+{"op":"lineend","id":54}
+{"op":"line","id":55,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":55,"port":1255,"text":"heos://player/volume_down?pid=-1234&step=5\r\n"}
+{"op":"lineend","id":55}
+{"op":"http","port":1256,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":1256,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"line","id":56,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":56,"port":1255,"text":"heos://player/get_volume?pid=-1234\r\n"}
+{"op":"lineend","id":56}
+{"op":"http","port":1256,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"volume\": {\"-1234\": 0}}"}
+{"op":"line","id":57,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":57,"port":1255,"text":"heos://player/get_volume?pid=-1234\r\n"}
+{"op":"lineend","id":57}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"line","id":58,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":58,"port":1255,"text":"heos://player/get_volume?pid=-1234\r\n"}
+{"op":"lineend","id":58}
+{"op":"line","id":59,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":59,"port":1255,"text":"heos://player/set_volume?pid=-1234&level=20\r\n"}
+{"op":"lineend","id":59}
+{"op":"line","id":60,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":60,"port":1255,"text":"heos://player/volume_up?pid=-1234&step=5\r\n"}
+{"op":"lineend","id":60}
+{"op":"line","id":61,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":61,"port":1255,"text":"heos://player/set_mute?pid=-1234&state=on\r\n"}
+{"op":"lineend","id":61}
+{"op":"http","port":1256,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":1256,"method":"GET","path":"/_sim/state"}
+{"op":"line","id":62,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":62,"port":1255,"text":"heos://player/set_mute?pid=-1234&state=off\r\n"}
+{"op":"lineend","id":62}
+{"op":"http","port":1256,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"line","id":63,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":63,"port":1255,"text":"heos://player/set_volume?pid=-1234&level=12\r\n"}
+{"op":"lineend","id":63}
+{"op":"line","id":64,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":64,"port":1255,"text":"heos://player/get_volume?pid=-1234\r\n"}
+{"op":"lineend","id":64}
+{"op":"http","port":1256,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"line","id":65,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":65,"port":1255,"text":"heos://player/get_volume?pid=-1234\r\n"}
+{"op":"lineend","id":65}
+{"op":"line","id":66,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":66,"port":1255,"text":"heos://player/set_volume?pid=-1234&level=20\r\n"}
+{"op":"lineend","id":66}
+{"op":"line","id":67,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":67,"port":1255,"text":"heos://player/set_mute?pid=-1234&state=on\r\n"}
+{"op":"lineend","id":67}
+{"op":"http","port":1256,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":1256,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"line","id":68,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":68,"port":1255,"text":"heos://player/get_volume?pid=-1234\r\n"}
+{"op":"lineend","id":68}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"play\": \"pause\"}"}
+{"op":"line","id":69,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":69,"port":1255,"text":"heos://player/get_volume?pid=-1234\r\n"}
+{"op":"line","id":69,"port":1255,"text":"heos://player/get_mute?pid=-1234\r\n"}
+{"op":"line","id":69,"port":1255,"text":"heos://player/get_play_state?pid=-1234\r\n"}
+{"op":"lineend","id":69}
+{"op":"line","id":70,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":70,"port":1255,"text":"heos://player/get_play_state?pid=-1234\r\n"}
+{"op":"lineend","id":70}
+{"op":"line","id":71,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":71,"port":1255,"text":"heos://player/get_mute?pid=-1234\r\n"}
+{"op":"lineend","id":71}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"line","id":72,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":72,"port":1255,"text":"heos://player/get_volume?pid=-1234\r\n"}
+{"op":"line","id":72,"port":1255,"text":"heos://player/set_volume?pid=-1234&level=60\r\n"}
+{"op":"lineend","id":72}
+{"op":"line","id":73,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":73,"port":1255,"text":"heos://player/volume_down?pid=-1234&step=2\r\n"}
+{"op":"lineend","id":73}
+{"op":"line","id":74,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":74,"port":1255,"text":"heos://player/get_volume?pid=-1234\r\n"}
+{"op":"line","id":74,"port":1255,"text":"heos://player/set_volume?pid=-1234&level=0\r\n"}
+{"op":"lineend","id":74}
+{"op":"http","port":1256,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"refuse\": {\"eid\": 2, \"text\": \"Bad\\u001b]0;pwned\\u0007 s3cretT0ken\\nrefusal\"}}"}
+{"op":"line","id":1,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":1,"port":1255,"text":"heos://player/get_volume?pid=-1234\r\n"}
+{"op":"lineend","id":1}
+{"op":"line","id":2,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":2,"port":1255,"text":"heos://player/set_volume?pid=-1234&level=20\r\n"}
+{"op":"lineend","id":2}
+{"op":"line","id":3,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":3,"port":1255,"text":"heos://player/volume_up?pid=-1234&step=5\r\n"}
+{"op":"lineend","id":3}
+{"op":"line","id":4,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":4,"port":1255,"text":"heos://player/set_mute?pid=-1234&state=on\r\n"}
+{"op":"lineend","id":4}
+{"op":"line","id":5,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"line","id":5,"port":1255,"text":"heos://player/set_mute?pid=-1234&state=off\r\n"}
+{"op":"lineend","id":5}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"players\": [{\"name\": \"Room\\u001b[2Js3cretT0ken\", \"pid\": \"1\", \"ip\": \"192.0.2.1\"}, {\"name\": \"Den\\u0007\", \"pid\": \"2\", \"ip\": \"192.0.2.2\"}]}"}
+{"op":"line","id":6,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"lineend","id":6}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"line","id":1,"port":1255,"text":"heos://player/get_volume?pid=77\r\n"}
+{"op":"lineend","id":1}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"players\": [{\"name\": \"Den\", \"pid\": -1234, \"ip\": \"127.0.0.1\"}]}"}
+{"op":"line","id":2,"port":1255,"text":"heos://player/get_volume?pid=77\r\n"}
+{"op":"lineend","id":2}
+{"op":"line","id":3,"port":1255,"text":"heos://player/set_mute?pid=77&state=on\r\n"}
+{"op":"lineend","id":3}
+{"op":"http","port":1256,"method":"GET","path":"/_sim/state"}
+{"op":"line","id":4,"port":1255,"text":"heos://player/get_players\r\n"}
+{"op":"lineend","id":4}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"players\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\", \"ip\": \"127.0.0.1\"}, {\"name\": \"Kitchen\", \"pid\": 77, \"model\": \"HEOS 3\", \"ip\": \"192.0.2.77\"}, {\"name\": \"Study\", \"pid\": 5, \"ip\": \"192.0.2.5\"}]}"}
+{"op":"line","id":5,"port":1255,"text":"heos://player/get_volume?pid=5\r\n"}
+{"op":"lineend","id":5}
+{"op":"line","id":6,"port":1255,"text":"heos://player/set_volume?pid=5&level=44\r\n"}
+{"op":"lineend","id":6}
+{"op":"line","id":7,"port":1255,"text":"heos://player/get_mute?pid=5\r\n"}
+{"op":"lineend","id":7}
+{"op":"http","port":1256,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"volume\": {\"5\": 7}, \"muted\": {\"5\": true}}"}
+{"op":"line","id":8,"port":1255,"text":"heos://player/get_mute?pid=5\r\n"}
+{"op":"lineend","id":8}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":1256,"method":"POST","path":"/_sim/set","body":"{\"volume\": {\"99\": 5}}"}
+{"op":"http","port":1256,"method":"GET","path":"/_sim/state"}

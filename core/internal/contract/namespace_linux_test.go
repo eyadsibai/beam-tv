@@ -28,6 +28,17 @@ func TestNamespace(t *testing.T) {
 	if links[0].Flags&net.FlagUp == 0 {
 		t.Error("loopback is down")
 	}
+	// No connection out is given one of Sunshine's ports: beam screen won't start it while one
+	// is taken. The runner's reservation isn't this network's, which has its own (empty) one
+	b, err := os.ReadFile("/proc/sys/net/ipv4/ip_local_reserved_ports")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, port := range []int{47984, 47989, 47990, 48010} {
+		if !inPortList(strings.TrimSpace(string(b)), port) {
+			t.Errorf("port %d isn't reserved here: %q", port, b)
+		}
+	}
 	if c, err := net.Dial("udp", "192.0.2.1:9"); !errors.Is(err, syscall.ENETUNREACH) {
 		if err == nil {
 			c.Close()
@@ -64,6 +75,37 @@ func TestNamespace(t *testing.T) {
 	if _, err := os.ReadFile(file); !os.IsPermission(err) {
 		t.Errorf("a file nobody may read: %v", err)
 	}
+}
+
+// Sunshine's ports are free for beam screen however few ports connections out are given: with
+// a range around them, each connection would take one in turn (they're held open), and
+// screen's own check would find 47989 in use. sunshine-ports runs in a network of its own,
+// narrowed so.
+func TestNamespace_SunshinesPortsUnderANarrowRange(t *testing.T) {
+	if links, _ := net.Interfaces(); len(links) != 1 {
+		t.Skip("this run has no network of its own")
+	}
+	cmd := exec.Command(run.self)
+	cmd.Args = []string{"sunshine-ports"}
+	cmd.Env = append(os.Environ(), portRangeVar+"=47985 47995")
+	out, err := cmd.CombinedOutput()
+	if err != nil || !strings.HasSuffix(string(out), "; screen's check: \"\"\n") {
+		t.Errorf("it ended with %v and said %q", err, out)
+	}
+}
+
+// inPortList is whether list, as ip_local_reserved_ports has it ("47984,47989-47990"), has port.
+func inPortList(list string, port int) bool {
+	for _, item := range strings.Split(list, ",") {
+		var lo, hi int
+		if n, _ := fmt.Sscanf(item, "%d-%d", &lo, &hi); n == 1 {
+			hi = lo
+		}
+		if lo <= port && port <= hi && lo > 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // What says a run is in a network of its own isn't believed when it comes from outside: the

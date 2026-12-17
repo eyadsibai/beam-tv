@@ -1,8 +1,6 @@
 //go:build linux || darwin
 
-package androidtv
-
-// adb is a stand-in for Android's adb, and the Android TV it talks to: tests/stubs/adb.py in
+// Package adb is a stand-in for Android's adb, and the Android TV it talks to: tests/stubs/adb.py in
 // Go, file for file, so a home's adb answers the same either way. It never starts an adb
 // server and never touches a device or the network.
 //
@@ -28,6 +26,8 @@ package androidtv
 //	installed     present: `pm path` finds the package
 //	screen.png    what `exec-out screencap -p` sends
 
+package adb
+
 import (
 	"fmt"
 	"math"
@@ -42,7 +42,8 @@ import (
 	"unicode/utf8"
 )
 
-func adb(args []string) (code int) {
+// Main is adb run with these arguments: a contract suite's program called adb.
+func Main(args []string) (code int) {
 	defer func() { // too few words: Python's IndexError, which ends it with 1
 		if r := recover(); r != nil {
 			fmt.Fprintln(os.Stderr, "IndexError: list index out of range")

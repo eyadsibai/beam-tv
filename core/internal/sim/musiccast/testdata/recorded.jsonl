@@ -1,0 +1,609 @@
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/getStatus"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/system/getFeatures"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/getStatus"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/system/getFeatures"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/zone2/getStatus"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/system/getFeatures"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/zone2/getStatus"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/system/getFeatures"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/getStatus"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/system/getFeatures"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/getStatus"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/system/getFeatures"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/getStatus"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/system/getFeatures"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/zone2/getStatus"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/system/getFeatures"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/zone2/getStatus"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/system/getFeatures"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/zone2/setVolume?volume=60"}
+{"op":"http","port":8080,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/zone2/getStatus"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/system/getFeatures"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/getStatus"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/system/getFeatures"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"zones\": {\"main\": {\"mute\": true, \"volume\": 161}}}"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/getStatus"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/system/getFeatures"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"mode\": \"http500\"}"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/getStatus"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/getStatus"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/system/getFeatures"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"zones\": {\"main\": {\"mute\": true}}}"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/getStatus"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/system/getFeatures"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"mode\": \"not-json\"}"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/getStatus"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"mode\": \"http500\"}"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/getStatus"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"mode\": \"cut-chunk\"}"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/setMute?enable=true"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/getStatus"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/system/getFeatures"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/setMute?enable=true"}
+{"op":"http","port":8080,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"mode\": \"redirect\"}"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/getStatus"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/setMute?enable=false"}
+{"op":"http","port":8080,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"mode\": \"short\"}"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/getStatus"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/system/getFeatures"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"mode\": \"drip\"}"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/getStatus"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"mode\": \"bad-status\"}"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/getStatus"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"mode\": \"not-json\"}"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/getStatus"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/zone3/getStatus"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/zone3/setMute?enable=true"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"mode\": \"http500\"}"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/getStatus"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"mode\": \"huge\"}"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/getStatus"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"mode\": \"hangup\"}"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/getStatus"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/setMute?enable=true"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"mode\": \"many-headers\"}"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/getStatus"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/system/getFeatures"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/setMute?enable=true"}
+{"op":"http","port":8080,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/setMute?enable=false"}
+{"op":"http","port":8080,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":8080,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"zones\": {\"main\": {\"max\": 10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000}}, \"no_range\": true}"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/getStatus"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/system/getFeatures"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"mode\": \"bad-header\"}"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/getStatus"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"mode\": \"nan\"}"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/getStatus"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"clear\": true}"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/getStatus"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/system/getFeatures"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/setVolume?volume=40"}
+{"op":"http","port":8080,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"clear\": true}"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/getStatus"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/system/getFeatures"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/setVolume?volume=0"}
+{"op":"http","port":8080,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"clear\": true}"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/getStatus"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/system/getFeatures"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/setVolume?volume=161"}
+{"op":"http","port":8080,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"clear\": true}"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/getStatus"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/system/getFeatures"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/setVolume?volume=53"}
+{"op":"http","port":8080,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"mode\": \"silent\"}"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/getStatus"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"code\": 5}"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/getStatus"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/getStatus"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/setMute?enable=true"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/getStatus"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/system/getFeatures"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/setVolume?volume=89"}
+{"op":"http","port":8080,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/getStatus"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/system/getFeatures"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/setVolume?volume=80"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/getStatus"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/system/getFeatures"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/setVolume?volume=72"}
+{"op":"http","port":8080,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":8080,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/getStatus"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/system/getFeatures"}
+{"op":"http","port":8080,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"zones\": {\"main\": {\"volume\": 0}}}"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/getStatus"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/system/getFeatures"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"no_range\": true}"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/zone2/getStatus"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/system/getFeatures"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/zone2/getStatus"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/system/getFeatures"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/zone2/setVolume?volume=15"}
+{"op":"http","port":8080,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/zone2/getStatus"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/system/getFeatures"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/zone2/getStatus"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/system/getFeatures"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/zone2/setVolume?volume=16"}
+{"op":"http","port":8080,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/zone2/getStatus"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/system/getFeatures"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/zone2/setVolume?volume=20"}
+{"op":"http","port":8080,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"zones\": {\"zone2\": {\"volume\": 30}}}"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/zone2/getStatus"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/system/getFeatures"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/zone2/setVolume?volume=32"}
+{"op":"http","port":8080,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/zone2/setMute?enable=true"}
+{"op":"http","port":8080,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":8080,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":8080,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/getStatus"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/system/getFeatures"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/getStatus"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/system/getFeatures"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/getStatus"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/system/getFeatures"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/getStatus"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/system/getFeatures"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/getStatus"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/system/getFeatures"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/zone2/getStatus"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/system/getFeatures"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/zone2/getStatus"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/system/getFeatures"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/getStatus"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/system/getFeatures"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/getStatus"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/system/getFeatures"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/getStatus"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/system/getFeatures"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/zone2/getStatus"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/system/getFeatures"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/zone2/getStatus"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/system/getFeatures"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/zone2/setVolume?volume=60"}
+{"op":"http","port":8080,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/zone2/getStatus"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/system/getFeatures"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/getStatus"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/system/getFeatures"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"zones\": {\"main\": {\"mute\": true, \"volume\": 161}}}"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/getStatus"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/system/getFeatures"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"mode\": \"http500\"}"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/getStatus"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/getStatus"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/system/getFeatures"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"zones\": {\"main\": {\"mute\": true}}}"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/getStatus"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/system/getFeatures"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"mode\": \"not-json\"}"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/getStatus"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"mode\": \"http500\"}"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/getStatus"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"mode\": \"cut-chunk\"}"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/setMute?enable=true"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/getStatus"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/system/getFeatures"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/setMute?enable=true"}
+{"op":"http","port":8080,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"mode\": \"redirect\"}"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/getStatus"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/setMute?enable=false"}
+{"op":"http","port":8080,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"mode\": \"short\"}"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/getStatus"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/system/getFeatures"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"mode\": \"drip\"}"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/getStatus"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"mode\": \"bad-status\"}"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/getStatus"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"mode\": \"not-json\"}"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/getStatus"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/zone3/getStatus"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/zone3/setMute?enable=true"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"mode\": \"http500\"}"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/getStatus"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"mode\": \"huge\"}"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/getStatus"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"mode\": \"hangup\"}"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/getStatus"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/setMute?enable=true"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"mode\": \"many-headers\"}"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/getStatus"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/system/getFeatures"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/setMute?enable=true"}
+{"op":"http","port":8080,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/setMute?enable=false"}
+{"op":"http","port":8080,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":8080,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"zones\": {\"main\": {\"max\": 10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000}}, \"no_range\": true}"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/getStatus"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/system/getFeatures"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"mode\": \"bad-header\"}"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/getStatus"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"mode\": \"nan\"}"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/getStatus"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"clear\": true}"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/getStatus"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/system/getFeatures"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/setVolume?volume=40"}
+{"op":"http","port":8080,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"clear\": true}"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/getStatus"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/system/getFeatures"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/setVolume?volume=0"}
+{"op":"http","port":8080,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"clear\": true}"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/getStatus"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/system/getFeatures"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/setVolume?volume=161"}
+{"op":"http","port":8080,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"clear\": true}"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/getStatus"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/system/getFeatures"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/setVolume?volume=53"}
+{"op":"http","port":8080,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"mode\": \"silent\"}"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/getStatus"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"code\": 5}"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/getStatus"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/getStatus"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/setMute?enable=true"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/getStatus"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/system/getFeatures"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/setVolume?volume=89"}
+{"op":"http","port":8080,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/getStatus"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/system/getFeatures"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/setVolume?volume=80"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/getStatus"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/system/getFeatures"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/setVolume?volume=72"}
+{"op":"http","port":8080,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":8080,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/getStatus"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/system/getFeatures"}
+{"op":"http","port":8080,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"zones\": {\"main\": {\"volume\": 0}}}"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/getStatus"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/system/getFeatures"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"no_range\": true}"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/zone2/getStatus"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/system/getFeatures"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/zone2/getStatus"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/system/getFeatures"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/zone2/setVolume?volume=15"}
+{"op":"http","port":8080,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/zone2/getStatus"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/system/getFeatures"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/zone2/getStatus"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/system/getFeatures"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/zone2/setVolume?volume=16"}
+{"op":"http","port":8080,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/zone2/getStatus"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/system/getFeatures"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/zone2/setVolume?volume=20"}
+{"op":"http","port":8080,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"zones\": {\"zone2\": {\"volume\": 30}}}"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/zone2/getStatus"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/system/getFeatures"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/zone2/setVolume?volume=32"}
+{"op":"http","port":8080,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/zone2/setMute?enable=true"}
+{"op":"http","port":8080,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":8080,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":8080,"method":"GET","path":"/_sim/state"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/getStatus"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/system/getFeatures"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/getStatus"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/system/getFeatures"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/getStatus"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/system/getFeatures"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"mode\": \"bad-status\"}"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/getStatus"}
+{"op":"http","port":8080,"method":"GET","path":"/YamahaExtendedControl/v1/main/setMute?enable=true"}
+{"op":"http","port":8080,"method":"POST","path":"/_sim/set","body":"{\"reset\": true}"}

@@ -2,6 +2,7 @@ package samsung
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -9,6 +10,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
@@ -108,13 +110,16 @@ func (d *Driver) PrepareAppLaunch(ctx context.Context, say func(string)) error {
 		return err
 	}
 	in, answered := d.deviceInfo(ctx, h, 2*time.Second)
+	// Silent, this launch only: said by Launch, in its words, before anything waits on the TV
+	silent := !answered && (d.mac == "" || d.elsewhere())
+	d.setSilent(silent)
 	if answered && (!in.described || poweredOn(in.dev)) {
 		return nil
 	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if !answered && (d.mac == "" || d.elsewhere()) {
+	if silent {
 		return nil
 	}
 	if err := d.sendWake(h); err != nil {
@@ -151,10 +156,22 @@ func (d *Driver) PrepareAppLaunch(ctx context.Context, say func(string)) error {
 	}
 }
 
+// setSilent and isSilent are the driver's silent flag.
+func (d *Driver) setSilent(on bool) {
+	var v int32
+	if on {
+		v = 1
+	}
+	atomic.StoreInt32(&d.silent, v)
+}
+
+func (d *Driver) isSilent() bool { return atomic.LoadInt32(&d.silent) == 1 }
+
 // Resolve finds the app the words name (device.AppResolver). Beam's own IDs for it first,
 // asked of the TV over REST (quick, and no list to wait for); then the TV's list, unless
 // it said lately it won't give one, matching an exact id or name, then a part of one; else
 // the first of Beam's IDs, or the words as an ID (the TV's 404 then says it hasn't it).
+// Nothing is asked of a TV that PrepareAppLaunch found silent: Launch says it's unreachable.
 func (s *session) Resolve(ctx context.Context, words []string) (device.App, error) {
 	q := strings.Join(words, " ")
 	known := apps.Find(q)
@@ -175,15 +192,17 @@ func (s *session) Resolve(ctx context.Context, words []string) (device.App, erro
 		}
 		ids = known.Samsung
 	}
-	for _, id := range ids {
-		if s.d.installed(ctx, h, id) {
-			return device.App{ID: id, Name: known.Label}, nil
+	if !s.d.isSilent() { // nothing answers there: each request would only wait out its timeout
+		for _, id := range ids {
+			if s.d.installed(ctx, h, id) {
+				return device.App{ID: id, Name: known.Label}, nil
+			}
 		}
-	}
-	if !s.wontList() {
-		if list, listed := s.appList(ctx); listed {
-			if a, ok := listMatch(q, list); ok {
-				return a, nil
+		if !s.wontList() {
+			if list, listed := s.appList(ctx); listed {
+				if a, ok := listMatch(q, list); ok {
+					return a, nil
+				}
 			}
 		}
 	}
@@ -226,6 +245,9 @@ func (s *session) Launch(ctx context.Context, a device.App, params device.Params
 	asked := s.asked
 	if asked == "" {
 		asked = a.Name
+	}
+	if s.d.isSilent() { // as a request to it would have said, once its timeouts ran out
+		return device.Wrap(device.ErrUnreachable, "couldn't launch "+asked+": "+restUnreachable, errors.New(restUnreachable))
 	}
 	v, err := s.d.appRequest(ctx, http.MethodPost, h, a.ID)
 	if err != nil {

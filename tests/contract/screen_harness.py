@@ -1,5 +1,7 @@
-"""What the wireless screen's contract tests (test_screen.py, test_screen_tv.py) share: a
-scratch home with beam and tv-screen installed in it, on a pretend desktop.
+"""What the wireless screen's last Python contract tests (test_screen_setup.py) need: a scratch
+home with beam and tv-screen installed in it, on a pretend desktop. The desktop's half and the
+TV's are in Go now (core/internal/contract/screen and screentv, with
+core/internal/contract/desktop, this file's Go counterpart).
 
 beam-core does it (core/internal/screen). The tests run it as its users do, `beam screen ...`
 and `tv-screen ...`, and check what it prints, its exit code, the files it leaves and what
@@ -10,7 +12,7 @@ became of the desktop:
                                   beam-core tv-screen, the one way there is
 
 It was a bash script until 0.7, which tests/fixtures/screen/tv-screen-0.7.bash keeps: a screen
-either one started, the other must be able to stop (OldAndNew, in test_screen.py).
+either one started, the other must be able to stop (TestOldAndNew_*, in contract/screen).
 
 SAFETY. The computer this runs on may be someone's desktop, and beam screen changes one: it
 adds monitors, moves the sound and stops services. So a home here has nothing of the real one:
@@ -21,8 +23,9 @@ adds monitors, moves the sound and stops services. So a home here has nothing of
   XDG_RUNTIME_DIR, the D-Bus addresses, PipeWire's and PulseAudio's) name things in the
   scratch home, and nothing else of this process's environment is passed on;
 - sealed() checks all that before every single run and refuses to run if it doesn't hold.
-  test_screen.py's Sealed tests check sealed() itself, and with decoys that a run reaches
-  nothing outside; every other test class needs those to have passed first (ScreenTestCase).
+  test_screen_sealed.py checks sealed() itself, and with decoys that a run reaches nothing
+  outside; every other test class needs those to have passed first (ScreenTestCase). The Go
+  suites' TestSealed_* do the same for the Go harness.
 
 The waits between looks are a tenth of their length (BEAM_TEST_SCREEN_PACE; for the old bash
 script, the home's `sleep`).
@@ -38,7 +41,6 @@ import signal
 import socket
 import subprocess
 import sys
-import threading
 import unittest
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -66,7 +68,6 @@ DANGEROUS = (*STAND_INS, "hyprland", "Hyprland", "hyprmoncfg", "hyprlock", "wlr-
 OTHER_TV = 'BEAM_TV=desk\nBEAM_TV_desk="samsung 127.250.250.250"\n'
 HOST = socket.gethostname().split(".")[0]
 UUID = "8D2F5E6A-1B2C-4D3E-9F00-112233445566"
-APP_ID = 958645192      # what Sunshine calls an app named "Desktop" with no image: the CRC32 of its name, signed, without the sign
 
 
 class NotSealed(AssertionError):
@@ -301,13 +302,13 @@ _sealed = None   # did the safety tests pass: None, not run yet
 
 
 def prove_sealed():
-    """Runs test_screen.py's Sealed tests, once: no other test runs a screen command before
+    """Runs test_screen_sealed.py's tests, once: no other test runs a screen command before
     they've passed, whatever order the tests are in."""
     global _sealed
     if _sealed is None:
-        import test_screen
+        import test_screen_sealed
         result = unittest.TestResult()
-        unittest.defaultTestLoader.loadTestsFromTestCase(test_screen.Sealed).run(result)
+        unittest.defaultTestLoader.loadTestsFromTestCase(test_screen_sealed.Sealed).run(result)
         bad = result.errors + result.failures
         _sealed = bad[0][1] if bad else ""
     if _sealed:
@@ -395,30 +396,6 @@ class ScreenTestCase(unittest.TestCase):
 
 
 WAITS = "tv-screen: waiting for another beam screen command to finish\n"
-
-
-class Moonlight:
-    """The TV's end of the stream: while this is on, Moonlight connects to Sunshine a moment
-    after it's on the TV's screen, and leaves when it isn't there any more.
-    on_screen() says whether it is."""
-
-    def __init__(self, home, on_screen):
-        self.home, self.on_screen, self.over = home, on_screen, threading.Event()
-        self.thread = threading.Thread(target=self.watch, daemon=True)
-
-    def watch(self):
-        while not self.over.wait(0.05):
-            there = self.on_screen()
-            if there != self.home.connected() and self.home.sunshine_runs():
-                self.home.connect(there)
-
-    def __enter__(self):
-        self.thread.start()
-        return self
-
-    def __exit__(self, *exc):
-        self.over.set()
-        self.thread.join(20)
 
 
 SIGNALS = ((signal.SIGINT, 130), (signal.SIGTERM, 143), (signal.SIGHUP, 129))
