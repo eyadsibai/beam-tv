@@ -10,7 +10,7 @@ Only the bar widget needs Omarchy. Pick the parts that match your setup:
 |---|---|
 | Any Linux and an LG, Samsung or Android/Google TV on your network | The remote, volume, apps, YouTube, scenes |
 | A Chromecast or Nest display | Casting, volume, YouTube (Google Cast) |
-| …plus `ffmpeg`, and `yt-dlp` for links | Casting files and links (most smart TVs, and Google Cast devices) |
+| …plus `ffmpeg`, and optional `yt-dlp` for web links | Casting files and links (most smart TVs, and Google Cast devices) |
 | …plus Hyprland, Sunshine, and Moonlight on an LG TV (needs LG Developer Mode) or an Android TV | `beam screen extend` and `beam screen mirror` ([setup](wireless-screen.md#the-tv-as-a-wireless-screen)) |
 | …plus `adb`, and network debugging on an Android TV | Screenshots, every app on the TV's home screen, what's playing and seeking ([network debugging](using-beam.md#android-tv-network-debugging-adb)) |
 | …plus any desktop with MPRIS (GNOME, KDE, Hyprland with playerctl) | Media keys and the desktop's player widget control the TV (`beam mpris`) |
@@ -20,8 +20,8 @@ Only the bar widget needs Omarchy. Pick the parts that match your setup:
 
 Packages:
 
-- **Required:** `python3` ≥ 3.11 and `jq`. Beam uses no Python libraries, so there is nothing to `pip install`
-- **Casting:** `ffmpeg`, and `yt-dlp` for web links and YouTube search
+- **Required:** the standalone Go executable and FFmpeg for casting. Beam itself requires neither a Python interpreter nor jq.
+- **Optional web extraction:** `yt-dlp` for casting web links and listing YouTube search results. `beam youtube search --on-tv` searches directly in the LG TV’s YouTube app.
 - **Building from source:** [Go](https://go.dev/dl/) 1.24 or newer. `install.sh` uses it to build the Go executable `beam`; without Go, `install.sh` stops and installs nothing. The packages (Homebrew, the AUR, Nix) build or bring it for you
 - **Optional:** `avahi` (finds an LG TV by itself; macOS does this with Bonjour), `sunshine` and Moonlight (for `beam screen`), `ufw` (only if you run a firewall; see `beam firewall`), `libcec` (`cec-client`, for [a TV over HDMI-CEC](#a-tv-over-hdmi-cec), Linux only), `adb` (an Android TV's [network debugging](using-beam.md#android-tv-network-debugging-adb), from Android's platform-tools: `sudo pacman -S android-tools` on Arch, `brew install android-platform-tools` on a Mac, `nix profile install nixpkgs#android-tools`, `sudo apt install adb` on Debian and Ubuntu). A Sonos, a Denon/Marantz (HEOS) or a Yamaha MusicCast speaker needs nothing extra: Beam speaks to it itself
 
@@ -33,13 +33,11 @@ The Homebrew formula, the AUR package and the Nix flake install the same require
 
 | Program | Needed for | Arch (`pacman`) | Homebrew | Nix flake |
 |---|---|---|---|---|
-| `python3` ≥ 3.11 | legacy package dependency, being retired in #130 | `python` | `python@3.13` | `python3` |
 | `go` ≥ 1.24 | building the standalone `beam` executable from source; the packages build it | `go` (build only) | `go` (build only) | (build only) |
-| `jq` | Omarchy menu screen conditions | `jq` | `jq` | `jq` |
-| `bash` ≥ 4 | checkout installer (macOS ships 3.2) | `bash` | `bash` | `bash` |
+| `bash` ≥ 4 | checkout installer only (macOS ships 3.2) | `bash` | `bash` | — |
 | `ffmpeg`, `ffprobe` | casting (probing, transcoding, subtitles, thumbnails) | `ffmpeg` | `ffmpeg` | `ffmpeg-headless` |
-| `yt-dlp` | casting web links, YouTube search | `yt-dlp` | `yt-dlp` | `yt-dlp` |
-| `ip` | finding the local network, and a TV's MAC for Wake-on-LAN (Linux; macOS uses its own `ifconfig` and `arp`) | `iproute2` | built in | `iproute2` |
+| `yt-dlp` | optional: casting web links and listing YouTube search results | `yt-dlp` | `yt-dlp` | `yt-dlp` (optional) |
+| `ip` | optional: Linux neighbour lookup fallback for Wake-on-LAN | `iproute2` | built in | `iproute2` (optional) |
 | `avahi-resolve` | optional: finding an LG TV as `LGwebOSTV.local` | `avahi` | Bonjour, built in | — |
 | `cec-client` | optional: [a TV over HDMI-CEC](#a-tv-over-hdmi-cec) (Linux) | `libcec` | — | — |
 | `adb` | optional: an Android TV's [network debugging](using-beam.md#android-tv-network-debugging-adb) (installed apps, what's playing) | `android-tools` | `android-platform-tools` | — |
@@ -50,18 +48,18 @@ The Homebrew formula, the AUR package and the Nix flake install the same require
 | `qrencode` | optional: the QR code `beam web` shows | `qrencode` | `qrencode` | — |
 | `sonos` (soco-cli) | optional: `beam sonos` commands beyond volume, mute and playback | `soco-cli` | — | — |
 
-The AUR package lists the optional ones as optional dependencies; with Homebrew or Nix, install the ones you want alongside.
+The AUR package lists the optional ones as optional dependencies; with Homebrew or Nix, install the ones you want alongside. FFmpeg remains a default dependency and some distributions, including Arch, may bring Python through FFmpeg’s other dependencies.
 
 On Arch / Omarchy:
 
 ```sh
-sudo pacman -S --needed python jq ffmpeg yt-dlp avahi go
+sudo pacman -S --needed ffmpeg avahi go
 ```
 
-On macOS, [Homebrew](https://brew.sh) installs the required and casting packages for you (see [Install](../README.md#install)). Installing from source instead, `beam` needs a newer bash than the 3.2 macOS ships:
+On macOS, [Homebrew](https://brew.sh) installs the required and casting packages for you (see [Install](../README.md#install)). Installing from source instead, `install.sh` needs a newer Bash than the 3.2 macOS ships:
 
 ```sh
-brew install bash python jq ffmpeg yt-dlp go
+brew install bash ffmpeg go
 ```
 
 On a Mac, allow incoming connections for `beam` when macOS asks so the TV can fetch the file.
@@ -70,9 +68,9 @@ On a Mac, allow incoming connections for `beam` when macOS asks so the TV can fe
 
 There's no `.deb` or `.rpm` yet ([#105](https://github.com/eyadsibai/beam-tv/issues/105)). Three routes work today:
 
-- **[Nix](../README.md#with-nix)**: `nix profile install github:eyadsibai/beam-tv` brings everything, casting included. Install Nix first with [its installer](https://nixos.org/download/), and turn on flakes ([Determinate's installer](https://determinate.systems/nix-installer/) does that for you).
-- **[Homebrew on Linux](https://docs.brew.sh/Homebrew-on-Linux)**: `brew install eyadsibai/tap/beam-tv` brings everything too, as on a Mac.
-- **From source, with `install.sh`**: below. Your distribution's packages, plus a current [`yt-dlp`](https://github.com/yt-dlp/yt-dlp), which its archive doesn't have (apt's falls behind YouTube's changes). The commands below install it with [`uv`](https://docs.astral.sh/uv/) (Beam itself doesn't need uv; on Ubuntu and Debian it isn't in the archive either), into `~/.local/bin`, for you alone; `uv tool upgrade yt-dlp` updates it.
+- **[Nix](../README.md#with-nix)**: `nix profile install github:eyadsibai/beam-tv` brings Beam and FFmpeg. Install Nix first with [its installer](https://nixos.org/download/), and turn on flakes ([Determinate's installer](https://determinate.systems/nix-installer/) does that for you).
+- **[Homebrew on Linux](https://docs.brew.sh/Homebrew-on-Linux)**: `brew install eyadsibai/tap/beam-tv` brings Beam and FFmpeg too, as on a Mac.
+- **From source, with `install.sh`**: use your distribution’s packages, as below.
 
 CI runs the two blocks below, as they are, in fresh `ubuntu:24.04`, `debian:stable` and `fedora:latest` containers on every change (`scripts/distro-check`).
 
@@ -81,23 +79,19 @@ CI runs the two blocks below, as they are, in fresh `ubuntu:24.04`, `debian:stab
 <!-- distro-check: apt -->
 ```sh
 sudo apt update
-sudo apt install git curl ca-certificates python3 jq ffmpeg iproute2 golang-go
-curl -LsSf https://astral.sh/uv/install.sh | sh     # uv, into ~/.local/bin
-. ~/.local/bin/env                                  # puts ~/.local/bin on PATH (or open a new terminal)
-uv tool install 'yt-dlp[default]'                   # a current yt-dlp; apt's is too old for YouTube
+sudo apt install git curl ca-certificates ffmpeg golang-go
 git clone https://github.com/eyadsibai/beam-tv.git ~/dev/beam-tv
 ~/dev/beam-tv/install.sh
 beam setup
 ```
 
-Ubuntu 24.04's `golang-go` is Go 1.22; the first build fetches the Go 1.24 toolchain Beam needs by itself (Go's own `GOTOOLCHAIN`), which takes a minute once. Debian 12's `golang-go` is Go 1.19, too old to do that: leave `golang-go` out of the `apt install` line and install Go from [go.dev/dl](https://go.dev/dl/) instead: download the current `linux-amd64` archive (`linux-arm64` on a 64-bit Raspberry Pi OS, `linux-armv6l` on a 32-bit one), then, as go.dev says, `sudo rm -rf /usr/local/go && sudo tar -C /usr/local -xzf go*.linux-*.tar.gz`, and put `export PATH="/usr/local/go/bin:$PATH"` in your shell's profile, or from `bookworm-backports` (`sudo apt install -t bookworm-backports golang-go`, once backports is in your apt sources). On Ubuntu 22.04 and Debian 11, `python3` is older than the 3.11 Beam needs: use Nix or Homebrew there. If you'd rather not pipe a script into `sh`, install uv with pipx instead: in place of the `curl` and `. ~/.local/bin/env` lines, run `sudo apt install pipx`, `pipx install uv` and `export PATH="$HOME/.local/bin:$PATH"` (pipx puts uv in the same folder, and updates it with `pipx upgrade uv` rather than `uv self update`).
+Ubuntu 24.04's `golang-go` is Go 1.22; the first build fetches the Go 1.24 toolchain Beam needs by itself (Go's own `GOTOOLCHAIN`), which takes a minute once. Debian 12's `golang-go` is Go 1.19, too old to do that: leave `golang-go` out of the `apt install` line and install Go from [go.dev/dl](https://go.dev/dl/) instead: download the current `linux-amd64` archive (`linux-arm64` on a 64-bit Raspberry Pi OS, `linux-armv6l` on a 32-bit one), then, as go.dev says, `sudo rm -rf /usr/local/go && sudo tar -C /usr/local -xzf go*.linux-*.tar.gz`, and put `export PATH="/usr/local/go/bin:$PATH"` in your shell's profile, or from `bookworm-backports` (`sudo apt install -t bookworm-backports golang-go`, once backports is in your apt sources).
 
 **Fedora:**
 
 <!-- distro-check: dnf -->
 ```sh
-sudo dnf install git python3 jq uv ffmpeg-free iproute golang
-uv tool install 'yt-dlp[default]'                   # a current yt-dlp, into ~/.local/bin
+sudo dnf install git ffmpeg-free golang
 git clone https://github.com/eyadsibai/beam-tv.git ~/dev/beam-tv
 ~/dev/beam-tv/install.sh
 beam setup
@@ -112,8 +106,8 @@ sudo dnf swap ffmpeg-free ffmpeg --allowerasing
 
 Either way:
 
-- **`~/.local/bin` on your `PATH`.** `install.sh` links the commands there. Fedora's, Ubuntu's and Debian's default shell setup add it once the folder exists, so open a new terminal after the first install; the uv installer also adds it to your shell's startup file.
-- **YouTube** also wants a JavaScript runtime for yt-dlp: [Deno](https://docs.deno.com/runtime/getting_started/installation/) (`curl -fsSL https://deno.land/install.sh | sh`). Without it, a YouTube link may cast in a lower quality or not at all; other sites and your own files don't need it.
+- **`~/.local/bin` on your `PATH`.** `install.sh` links the commands there. Fedora's, Ubuntu's and Debian's default shell setup add it once the folder exists, so open a new terminal after the first install.
+- **Optional web extraction and listed YouTube search.** Install a current [yt-dlp](https://github.com/yt-dlp/yt-dlp#installation) if you want these features. Arch and Homebrew offer `yt-dlp` separately. For a YouTube link processed by yt-dlp, it also needs a JavaScript runtime: [Deno](https://docs.deno.com/runtime/getting_started/installation/) (`curl -fsSL https://deno.land/install.sh | sh`). Without it, a YouTube link may cast in a lower quality or not at all; other sites and your own files don't need it.
 - **Without Omarchy, `install.sh`** links the commands and their tab completion for bash, zsh and fish. It also copies the Omarchy bar plugin into `~/.config/omarchy/plugins`, which nothing reads unless you run Omarchy, and leaves out the Omarchy menu and the bar restart when Omarchy isn't there. Nothing it installs needs Hyprland; only `beam screen` (`tv-screen`) does, with Sunshine.
 - **Optional extras** from the [table above](#what-each-program-is-for): on Ubuntu and Debian, `sudo apt install avahi-utils adb cec-utils mpv qrencode`; on Fedora, `sudo dnf install avahi-tools android-tools libcec mpv qrencode`.
 

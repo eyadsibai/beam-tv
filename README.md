@@ -205,11 +205,11 @@ beam setup
 
 To try it without installing: `nix run github:eyadsibai/beam-tv -- setup`. In your own flake, `overlays.default` adds `pkgs.beam-tv`.
 
-The flake (x86_64 and aarch64, Linux and macOS) brings Python, jq, ffmpeg (the headless build) and yt-dlp, and tab completion for bash, zsh and fish. Examples and the agent skill are under `share/beam-tv`. On Linux it also has the systemd user units under `share/systemd/user` and a copy of the bar plugin under `share/beam-tv/omarchy-plugin`. The optional extras (avahi, Sunshine for `tv-screen`, libcec for HDMI-CEC, [and the rest](docs/install.md#what-each-program-is-for)) aren't included: install them alongside if you want them.
+The flake (x86_64 and aarch64, Linux and macOS) brings the Go executable, ffmpeg (the headless build), and tab completion for bash, zsh and fish. Examples and the agent skill are under `share/beam-tv`. On Linux it also has the systemd user units under `share/systemd/user` and a copy of the bar plugin under `share/beam-tv/omarchy-plugin`. The optional extras (yt-dlp for web extraction and listed YouTube search, avahi, Sunshine for `tv-screen`, libcec for HDMI-CEC, [and the rest](docs/install.md#what-each-program-is-for)) aren't included: install them alongside if you want them.
 
 ### On Ubuntu, Debian or Fedora
 
-There's no `.deb` or `.rpm` yet. Use Nix (above), [Homebrew on Linux](https://docs.brew.sh/Homebrew-on-Linux) (`brew install eyadsibai/tap/beam-tv`), or `install.sh` with your distribution's packages plus a current `yt-dlp`: [the exact commands](docs/install.md#ubuntu-debian-fedora) for Ubuntu 24.04+, Debian 12+ (Debian 12 with Go from go.dev or backports) and Fedora, which CI runs in fresh containers of each.
+There's no `.deb` or `.rpm` yet. Use Nix (above), [Homebrew on Linux](https://docs.brew.sh/Homebrew-on-Linux) (`brew install eyadsibai/tap/beam-tv`), or `install.sh` with your distribution's packages: [the exact commands](docs/install.md#ubuntu-debian-fedora) for Ubuntu 24.04+, Debian 12+ (Debian 12 with Go from go.dev or backports) and Fedora, which CI runs in fresh containers of each.
 
 ### From source (Linux, or a Mac)
 

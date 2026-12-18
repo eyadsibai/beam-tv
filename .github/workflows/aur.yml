@@ -39,8 +39,8 @@ jobs:
       # This container cannot unshare the network for the screen contracts.
       options: --init --sysctl net.ipv4.ip_local_reserved_ports=47984,47989,47990,48010
     steps:
-      - name: Install git, Go and jq # git first, so the checkout is a git repository (for git archive)
-        run: pacman -Syu --noconfirm --needed git go jq
+      - name: Install build, test and FFmpeg tools # git first, so the checkout is a git repository (for git archive)
+        run: pacman -Syu --noconfirm --needed git go jq python iproute2 openssl dbus ffmpeg
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0

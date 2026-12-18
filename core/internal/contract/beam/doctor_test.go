@@ -69,15 +69,16 @@ func expectDoctorCheck(t *testing.T, checks []doctor.Check, want doctor.Check) {
 func TestDoctor_MissingTools(t *testing.T) {
 	t.Parallel()
 	h := newDoctorHome(t)
-	h.Stub("jq", "exit 99")
 	rows := readDoctorReport(t, h.Home)
 	expectDoctorCheck(t, rows, doctor.Check{Group: "tools", Title: "ffmpeg", Status: doctor.Warn,
 		Detail: "not installed; casting needs it", Fix: installhint.FFmpeg.Hint()})
 	expectDoctorCheck(t, rows, doctor.Check{Group: "tools", Title: "yt-dlp", Status: doctor.Warn,
-		Detail: "not installed; casting web links and YouTube search need it", Fix: installhint.YTDLP.Hint()})
-	must(t, os.Remove(h.Path("bin/jq")))
-	expectDoctorCheck(t, readDoctorReport(t, h.Home), doctor.Check{Group: "tools", Title: "jq", Status: doctor.Fail,
-		Detail: "not installed; the Omarchy menu's screen conditions need it", Fix: installhint.JQ.Hint()})
+		Detail: "not installed; optional for casting web links and listing YouTube search results", Fix: installhint.YTDLP.Hint()})
+	for _, row := range rows {
+		if row.Group == "tools" && row.Title == "jq" {
+			t.Errorf("obsolete jq check: %+v", row)
+		}
+	}
 }
 
 func TestDoctor_MissingADB(t *testing.T) {
@@ -178,7 +179,7 @@ func TestDoctor_AllOfIt(t *testing.T) {
 		screen = "screen:\n  - wireless screen: " + detail + "  → " + fix + "\n"
 	}
 	h.Beam("doctor").Want(0, "config:\n  ✓ config: 2 TVs, 1 speaker\n  ✓ commands go to: bedroom\n"+
-		"tools:\n  ✓ jq\n  ✓ ffmpeg\n  ✓ yt-dlp\n"+
+		"tools:\n  ✓ ffmpeg\n  ✓ yt-dlp\n"+
 		"tv bedroom:\n  ✓ paired\n  ✓ answers: "+h.here+"\n"+
 		"tv box:\n  - answers: "+h.here+": a casting-only TV is checked when you cast\n"+
 		"speaker den:\n  ✓ answers: "+h.here+" (heos)\n"+casting+screen+

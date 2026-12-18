@@ -34,6 +34,31 @@ class Packages(unittest.TestCase):
             self.assertTrue(want, name)
             self.assertEqual(field(self.pkgbuild("beam-tv-bin"), name), want, name)
 
+    def test_default_install_keeps_ffmpeg_and_optional_extractor(self):
+        for package in PACKAGES:
+            with self.subTest(package=package):
+                text = self.pkgbuild(package)
+                self.assertEqual(field(text, "depends"), ["'ffmpeg'"])
+                optional = {entry.strip("'\"").split(":", 1)[0] for entry in field(text, "optdepends")}
+                self.assertLessEqual({"yt-dlp", "iproute2"}, optional)
+        source = self.pkgbuild("beam-tv")
+        check_dependencies = field(source, "checkdepends")
+        self.assertIsNotNone(check_dependencies, "source builds must declare their test dependencies")
+        check_tools = {entry.strip("'\"") for entry in check_dependencies}
+        self.assertLessEqual({"python", "jq", "iproute2"}, check_tools)
+
+    def test_other_packages_do_not_wrap_optional_or_test_tools(self):
+        brew = (ROOT / "packaging/homebrew/beam-tv.rb").read_text()
+        dependencies = re.findall(r'^  depends_on "([^"]+)"(.*)$', brew, re.M)
+        self.assertEqual({name for name, kind in dependencies if not kind}, {"ffmpeg"})
+        self.assertIn('brew install yt-dlp', brew)
+        nix = (ROOT / "flake.nix").read_text()
+        self.assertIn("nativeBuildInputs = [ makeBinaryWrapper ];", nix)
+        paths = [line for line in nix.splitlines() if "--prefix PATH" in line or "--suffix PATH" in line]
+        self.assertTrue(paths)
+        self.assertIn("ffmpeg-headless", "\n".join(paths))
+        self.assertNotRegex("\n".join(paths), r"\b(?:python3?|uv|jq|yt-dlp|iproute2|bash)\b")
+
     def test_each_replaces_the_other_and_the_old_git_package(self):
         # beam-tv-git (main, no longer updated) is still installed on some machines
         for p in PACKAGES:

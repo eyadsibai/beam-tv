@@ -409,6 +409,9 @@ func (b *beam) run(ctx context.Context, args []string) int {
 		fmt.Fprintf(b.stderr, "beam: %s needs a %s name\n", option, target)
 		return 2
 	}
+	if len(words) == 1 && words[0] == "--widget-status" {
+		return b.widgetStatus(ctx)
+	}
 	if adaptersForm(words) { // does not need settings
 		return b.adapters(ctx, words[1:])
 	}

@@ -154,7 +154,6 @@ omarchy_menu() {
   else
     [[ -e $HOME/.config/omarchy/extensions/omarchy-menu.jsonc ]] || return 0
   fi
-  command -v jq >/dev/null || return 0
   "$src/.local/bin/beam" menu "$1" || echo "couldn't update the Omarchy menu (beam menu $1)" >&2
 }
 
@@ -281,8 +280,12 @@ if command -v omarchy-restart-shell >/dev/null 2>&1; then
   omarchy-restart-shell
 fi
 echo "Installed Beam into $HOME"
-if command -v omarchy >/dev/null 2>&1 && ! omarchy plugin list --json 2>/dev/null | jq -e 'any(.[]; .id == "eyad.beam" and (.enabled == true or .state == "enabled"))' >/dev/null 2>&1; then
-  echo "Put the remote on the bar: omarchy plugin enable eyad.beam"
+if command -v omarchy >/dev/null 2>&1; then
+  widget_status=0
+  "$BEAM" --widget-status >/dev/null 2>&1 || widget_status=$?
+  if (( widget_status == 1 )); then
+    echo "Put the remote on the bar: omarchy plugin enable eyad.beam"
+  fi
 fi
 (( dev )) || echo "After a git pull, run ./install.sh again to update the bar plugin."
 exit "$skipped"

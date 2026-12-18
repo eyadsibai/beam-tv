@@ -59,7 +59,7 @@ func menuRows() []menuRow {
 		return `out=$(` + cmd + ` 2>&1) || notify-send -u critical TV "$(tail -n1 <<<"$out")"`
 	}
 	screen := func(layout string) string {
-		return `tv-screen status --json | jq -e '.active and .layout == "` + layout + `"' >/dev/null`
+		return "beam screen status --active=" + layout
 	}
 	return []menuRow{
 		{key: "tv", icon: "󰔂", label: "TV", description: "Living-room TV, casting and the TV as a screen",
@@ -73,7 +73,7 @@ func menuRows() []menuRow {
 			checked: screen("extend"), action: quiet("beam screen extend")},
 		{key: "tv.screen.mirror", icon: "󰍺", label: "Mirror to the TV", description: "The TV shows this screen",
 			checked: screen("mirror"), action: quiet("beam screen mirror")},
-		{key: "tv.screen.off", icon: "󰶐", label: "Stop", when: "tv-screen status --json | jq -e .active >/dev/null",
+		{key: "tv.screen.off", icon: "󰶐", label: "Stop", when: "beam screen status --active",
 			action: quiet("beam screen off")},
 		{key: "tv.setup", icon: "󰐲", label: "Set Up a TV", description: "Find the TVs on this network and pair one",
 			action: term + " beam setup"},

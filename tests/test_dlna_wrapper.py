@@ -133,6 +133,7 @@ class InstallerTests(unittest.TestCase):
         self.stubs.mkdir(parents=True)
         for name in ("omarchy", "omarchy-shell", "omarchy-restart-shell", "sudo", "notify-send"):
             path = self.stubs / name
+            # The restart is a successful no-op unless a test replaces the stub.
             code = 0 if name == "omarchy-restart-shell" else 1
             path.write_text(f"#!/bin/sh\nexit {code}\n")
             path.chmod(0o755)
@@ -240,9 +241,22 @@ class InstallerTests(unittest.TestCase):
         self.assertEqual(out.returncode, 0, out.stderr)
         self.assertNotIn("Omarchy menu", out.stdout + out.stderr)
 
+    def use_installer_tools(self):
+        # Give the installer only its shell and file tools. No jq, Python, uv
+        # or downloader is on PATH even on a development machine.
+        tools = self.src.parent / "tools"
+        tools.mkdir(exist_ok=True)
+        for name in ("bash", "env", "git", "find", "sort", "grep", "sed", "mkdir", "cp",
+                     "chmod", "mktemp", "mv", "rm", "dirname", "readlink", "tr", "rmdir", "ln", "touch"):
+            target = shutil.which(name)
+            self.assertTrue(target, name)
+            path = tools / name
+            if not path.is_symlink():
+                path.symlink_to(target)
+        self.env["PATH"] = f"{self.stubs}{os.pathsep}{tools}"
+
     def test_install_on_omarchy_adds_the_menu_and_restarts_the_bar(self):
-        if not shutil.which("jq"):
-            self.skipTest("the installer menu check needs jq")
+        self.use_installer_tools()
         (self.stubs / "omarchy").unlink()
         (self.home / ".config/omarchy/themes").mkdir(parents=True)
         restarted = self.home / "restarted"
@@ -255,3 +269,23 @@ class InstallerTests(unittest.TestCase):
         out = self.run_install("--uninstall")
         self.assertEqual(out.returncode, 0, out.stderr)
         self.assertNotIn("beam-tv", menu.read_text())
+
+    def test_widget_hint_only_when_known_disabled(self):
+        self.use_installer_tools()
+        omarchy = self.stubs / "omarchy"
+        for answer, code, want_hint in (
+            ('[{"id":"eyad.beam","enabled":true}]', 0, False),
+            ('[{"id":"eyad.beam","state":"enabled"}]', 0, False),
+            ('[{"id":"eyad.beam","enabled":false}]', 0, True),
+            ('[]', 0, True),
+            ('not JSON', 0, False),
+            ('[]', 1, False),
+        ):
+            with self.subTest(answer=answer, code=code):
+                omarchy.write_text("#!/bin/sh\n"
+                                  '[ "$*" = "plugin list --json" ] || exit 64\n'
+                                  f"printf '%s\\n' {shlex.quote(answer)}\nexit {code}\n")
+                out = self.run_install()
+                self.assertEqual(out.returncode, 0, out.stderr)
+                hint = "Put the remote on the bar: omarchy plugin enable eyad.beam"
+                self.assertEqual(out.stdout.count(hint), int(want_hint), out.stdout)
