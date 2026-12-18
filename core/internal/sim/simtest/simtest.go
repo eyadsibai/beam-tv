@@ -47,6 +47,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -210,13 +211,7 @@ func compare(t *testing.T, who, golden, got string) {
 // a Python script with what the simulator needs ("python3 -B", "uv run -q --script").
 func (tv TV) python(t *testing.T, argv []string, steps []Step) string {
 	t.Helper()
-	sim, err := tv.Start() // for an address whose ports are free
-	if err != nil {
-		t.Fatal(err)
-	}
-	host := sim.Host()
-	sim.Close()
-	cmd, err := tv.startPython(argv, host)
+	host, cmd, err := tv.startPythonOnFreeHost(argv)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -226,6 +221,46 @@ func (tv TV) python(t *testing.T, argv []string, steps []Step) string {
 		cmd.Wait()
 	}()
 	return tv.play(t, host, steps)
+}
+
+// The Go simulator reserves all the ports it needs, but releases them before
+// Python can bind. On Linux another fixture can get one in that gap. Try a
+// fresh address on a demonstrated bind collision, leaving other failures visible.
+const pythonStartAttempts = 20
+
+func (tv TV) startPythonOnFreeHost(argv []string) (string, *exec.Cmd, error) {
+	var host string
+	var lastErr error
+	for range pythonStartAttempts {
+		sim, err := tv.Start()
+		if err != nil {
+			return "", nil, err
+		}
+		host = sim.Host()
+		if err := sim.Close(); err != nil {
+			return "", nil, err
+		}
+		cmd, err := tv.startPython(argv, host)
+		if err == nil || runtime.GOOS != "linux" || !errors.Is(err, syscall.EADDRINUSE) {
+			return host, cmd, err
+		}
+		lastErr = err
+	}
+	return host, nil, lastErr
+}
+
+// Preserve the original diagnostic while giving a confirmed bind error its errno.
+type pythonBindError struct{ error }
+
+func (pythonBindError) Unwrap() error { return syscall.EADDRINUSE }
+
+func pythonAddressInUse(stderr string) bool {
+	// Python's final traceback exception carries errno. Earlier mentions of
+	// EADDRINUSE, including from an exception superseded by another, don't count.
+	tail := strings.TrimSpace(stderr)
+	at := strings.LastIndexByte(tail, '\n')
+	return at >= 0 && strings.Contains(tail[:at], "Traceback (most recent call last):") &&
+		strings.HasPrefix(tail[at+1:], fmt.Sprintf("OSError: [Errno %d] ", syscall.EADDRINUSE))
 }
 
 // startPython starts the Python simulator on host, and returns once it has written its first
@@ -246,7 +281,11 @@ func (tv TV) startPython(argv []string, host string) (*exec.Cmd, error) {
 	if line, err := r.ReadString('\n'); err != nil {
 		cmd.Process.Kill()
 		cmd.Wait() // and so all its stderr is in, and no longer being written
-		return nil, fmt.Errorf("%s didn't start: %q %s", tv.Script, line, stderr.String())
+		failure := fmt.Errorf("%s didn't start: %q %s", tv.Script, line, stderr.String())
+		if pythonAddressInUse(stderr.String()) {
+			return nil, pythonBindError{failure}
+		}
+		return nil, failure
 	}
 	go io.Copy(io.Discard, r)
 	return cmd, nil
