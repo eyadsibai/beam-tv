@@ -44,6 +44,8 @@ func readRequest(in *bufio.Reader) (*http.Request, any, error) {
 	return nil, nil, errors.New("HTTP header too long")
 }
 
+const maxHTTPBody = 1 << 20
+
 func (s *Sim) serveHTTP(c net.Conn, port int) {
 	in := bufio.NewReaderSize(c, 64*1024)
 	for {
@@ -52,8 +54,30 @@ func (s *Sim) serveHTTP(c net.Conn, port int) {
 		if err != nil {
 			return
 		}
-		body, err := io.ReadAll(io.LimitReader(req.Body, 1<<20+1))
-		if err != nil || len(body) > 1<<20 {
+		// Do not read or close the request body until the client knows
+		// whether to send it. Closing an unread body can also block.
+		if req.ContentLength > maxHTTPBody {
+			writeHTTPResponse(c, req, http.StatusRequestEntityTooLarge, `{"error": "request body too large"}`, true)
+			return
+		}
+		if expect := strings.TrimSpace(strings.Join(req.Header.Values("Expect"), ",")); expect != "" {
+			if !req.ProtoAtLeast(1, 1) || !strings.EqualFold(expect, "100-continue") {
+				writeHTTPResponse(c, req, http.StatusExpectationFailed, `{"error": "unsupported expectation"}`, true)
+				return
+			}
+			if req.ContentLength != 0 {
+				c.SetWriteDeadline(time.Now().Add(10 * time.Second))
+				if _, err := io.WriteString(c, "HTTP/1.1 100 Continue\r\n\r\n"); err != nil {
+					return
+				}
+			}
+		}
+		body, err := io.ReadAll(io.LimitReader(req.Body, maxHTTPBody+1))
+		if len(body) > maxHTTPBody {
+			writeHTTPResponse(c, req, http.StatusRequestEntityTooLarge, `{"error": "request body too large"}`, true)
+			return
+		}
+		if err != nil {
 			return
 		}
 		req.Body.Close()
@@ -64,16 +88,20 @@ func (s *Sim) serveHTTP(c net.Conn, port int) {
 		}
 		code, reply := s.replyLocked(req, host, port, body)
 		s.mu.Unlock()
-		c.SetWriteDeadline(time.Now().Add(10 * time.Second))
-		// Python's test server sends HTTP/1.1, with a JSON body on every
-		// supported path (even errors).
-		response := http.Response{StatusCode: code, ProtoMajor: 1, ProtoMinor: 1, Close: req.Close,
-			Header: http.Header{"Content-Type": {"application/json"}},
-			Body:   io.NopCloser(strings.NewReader(reply)), ContentLength: int64(len(reply))}
-		if response.Write(c) != nil || req.Close {
+		if writeHTTPResponse(c, req, code, reply, req.Close) != nil || req.Close {
 			return
 		}
 	}
+}
+
+func writeHTTPResponse(c net.Conn, req *http.Request, code int, reply string, closeConn bool) error {
+	c.SetWriteDeadline(time.Now().Add(10 * time.Second))
+	// Carry the originating request so Response.Write suppresses the body
+	// for HEAD while preserving its Content-Length.
+	response := http.Response{StatusCode: code, ProtoMajor: 1, ProtoMinor: 1, Close: closeConn, Request: req,
+		Header: http.Header{"Content-Type": {"application/json"}},
+		Body:   io.NopCloser(strings.NewReader(reply)), ContentLength: int64(len(reply))}
+	return response.Write(c)
 }
 
 func (s *Sim) replyLocked(req *http.Request, host any, port int, body []byte) (int, string) {

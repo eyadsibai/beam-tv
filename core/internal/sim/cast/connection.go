@@ -5,6 +5,8 @@ package cast
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
+	"io"
 	"net"
 	"strconv"
 	"strings"
@@ -20,8 +22,9 @@ type connection struct {
 	peer     string
 	channels map[string]bool
 	received int
-	out      chan []byte // nil means close after sending everything queued
+	out      chan []byte // closed to drain queued replies
 	done     chan struct{}
+	draining bool // protected by Sim.mu
 }
 
 func (s *Sim) serveCast(raw, tlsConn net.Conn) {
@@ -48,6 +51,14 @@ func (s *Sim) serveCast(raw, tlsConn net.Conn) {
 	for {
 		m, err := castv2.ReadFrame(tlsConn)
 		if err != nil {
+			// A clean EOF at a frame boundary can be a TLS close_notify.
+			// The sender may still be reading the replies already queued.
+			if errors.Is(err, io.EOF) {
+				s.mu.Lock()
+				s.drainLocked(c)
+				s.mu.Unlock()
+				<-written
+			}
 			return
 		}
 		s.mu.Lock()
@@ -58,7 +69,7 @@ func (s *Sim) serveCast(raw, tlsConn net.Conn) {
 		ok := s.silent || s.handleLocked(c, m)
 		drop := !s.silent && s.dropAfter != 0 && c.received >= s.dropAfter
 		if ok && drop {
-			s.queueLocked(c, nil)
+			s.drainLocked(c)
 		}
 		s.mu.Unlock()
 		if !ok {
@@ -79,14 +90,24 @@ func (s *Sim) dropLocked(c *connection) {
 	}
 }
 
+// Keep the connection registered so refusal or shutdown can still abort a
+// blocked writer. Closing the queue orders the pending replies before EOF even
+// if every queue slot is occupied.
+func (s *Sim) drainLocked(c *connection) {
+	if s.conns[c] && !c.draining {
+		c.draining = true
+		close(c.out)
+	}
+}
+
 func (c *connection) write() {
 	defer c.raw.Close()
 	for {
 		select {
 		case <-c.done:
 			return
-		case frame := <-c.out:
-			if frame == nil {
+		case frame, ok := <-c.out:
+			if !ok {
 				return
 			}
 			c.tls.SetWriteDeadline(time.Now().Add(10 * time.Second))
@@ -100,9 +121,6 @@ func (c *connection) write() {
 // A stalled sender cannot stall the device. The writer drains the queue
 // independently and closes the connection if it cannot write.
 func (s *Sim) queueLocked(c *connection, frame []byte) {
-	if !s.conns[c] {
-		return
-	}
 	select {
 	case c.out <- frame:
 	default:
@@ -111,6 +129,9 @@ func (s *Sim) queueLocked(c *connection, frame []byte) {
 }
 
 func (s *Sim) sendLocked(c *connection, source, namespace string, obj *py.Object) {
+	if !s.conns[c] || c.draining {
+		return
+	}
 	var payload bytes.Buffer
 	if err := json.Compact(&payload, []byte(py.Dumps(obj, true))); err != nil {
 		s.dropLocked(c)
