@@ -4478,6 +4478,14 @@
     "value": true
   },
   {
+    "step": "retire sender-a",
+    "value": true
+  },
+  {
+    "step": "open sender-a",
+    "value": "TLS"
+  },
+  {
     "step": "POST 8008 /_sim/set {\"silent\":false,\"no_pong\":false,\"no_mdx\":false}",
     "value": {
       "body": {

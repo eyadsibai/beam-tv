@@ -17,6 +17,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"syscall"
 	"testing"
@@ -154,6 +155,36 @@ func (p *transcript) waitConnections(want int) {
 	}
 }
 
+// Read the message log without adding the polling requests to the transcript.
+func (p *transcript) messages() []any {
+	p.t.Helper()
+	code, v := p.web("GET", "/_sim/state", "", cast.HTTPPort, false)
+	state, _ := v.(map[string]any)
+	messages, ok := state["messages"].([]any)
+	if code != http.StatusOK || !ok {
+		p.t.Fatalf("expected simulator message log, got HTTP %d %v", code, v)
+	}
+	return messages
+}
+
+func (p *transcript) waitMessages(after int, want ...any) {
+	p.t.Helper()
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		got := p.messages()
+		if len(got) >= after+len(want) {
+			if !reflect.DeepEqual(got[after:], want) {
+				p.t.Fatalf("messages after %d: got %v, want %v", after, got[after:], want)
+			}
+			return
+		}
+		if time.Now().After(deadline) {
+			p.t.Fatalf("waiting for messages after %d: got %v, want %v", after, got, want)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
 func (p *transcript) rawHost(header string, port int) {
 	p.t.Helper()
 	c, err := p.dial(port)
@@ -212,46 +243,98 @@ func (p *transcript) send(id, ns, dest, payload string) {
 	p.wire(id, frame)
 }
 
+// Only the simulator's unsolicited heartbeat is outside command replay. A
+// PONG, another namespace's message, or a malformed heartbeat is still traffic
+// the transcript must see. Before the first command the peer is sender-0.
+func unsolicitedPing(id string, m castv2.Message) bool {
+	return m.Source == castv2.Platform && (m.Dest == id || m.Dest == castv2.Sender) &&
+		m.Namespace == castv2.NSHeartbeat && m.Version == 0 && m.PayloadType == castv2.String &&
+		m.Payload == `{"type":"PING"}`
+}
+
 func (p *transcript) read(id string) map[string]any {
+	p.t.Helper()
+	return p.receive(id, false)
+}
+
+func (p *transcript) receive(id string, keepPing bool) map[string]any {
 	p.t.Helper()
 	c := p.conns[id]
 	c.SetReadDeadline(time.Now().Add(7 * time.Second))
-	m, err := castv2.ReadFrame(c)
-	if err != nil {
-		p.t.Fatalf("%s read: %v", id, err)
+	for {
+		m, err := castv2.ReadFrame(c)
+		if err != nil {
+			p.t.Fatalf("%s read: %v", id, err)
+		}
+		if !keepPing && unsolicitedPing(id, m) {
+			continue
+		}
+		v := decode(p.t, []byte(m.Payload))
+		p.record("reply "+id, map[string]any{"source": m.Source, "destination": m.Dest, "namespace": m.Namespace, "payload": v,
+			"payloadText": m.Payload, "version": m.Version, "payloadType": m.PayloadType})
+		return v.(map[string]any)
 	}
-	v := decode(p.t, []byte(m.Payload))
-	p.record("reply "+id, map[string]any{"source": m.Source, "destination": m.Dest, "namespace": m.Namespace, "payload": v,
-		"payloadText": m.Payload, "version": m.Version, "payloadType": m.PayloadType})
-	return v.(map[string]any)
+}
+
+// Wait up to deadline for a frame to begin. Once bytes arrive, give the complete
+// frame a bounded read so a heartbeat split across the deadline isn't mistaken
+// for another reply or left partly consumed. A partial frame is always an error.
+func readStartedFrame(c net.Conn, deadline time.Time) (m castv2.Message, started bool, err error) {
+	c.SetReadDeadline(deadline)
+	var first [1]byte
+	if _, err := io.ReadFull(c, first[:]); err != nil {
+		return m, false, err
+	}
+	c.SetReadDeadline(time.Now().Add(3 * time.Second))
+	m, err = castv2.ReadFrame(io.MultiReader(bytes.NewReader(first[:]), c))
+	return m, true, err
 }
 
 func (p *transcript) silence(id string) {
 	p.t.Helper()
 	c := p.conns[id]
-	c.SetReadDeadline(time.Now().Add(75 * time.Millisecond))
-	var b [1]byte
-	n, err := c.Read(b[:])
-	var ne net.Error
-	if n != 0 || !errors.As(err, &ne) || !ne.Timeout() {
-		p.t.Fatalf("%s should be silent: %d %v", id, n, err)
+	deadline := time.Now().Add(75 * time.Millisecond)
+	for {
+		m, started, err := readStartedFrame(c, deadline)
+		if err == nil && unsolicitedPing(id, m) {
+			continue
+		}
+		var ne net.Error
+		if started || !errors.As(err, &ne) || !ne.Timeout() {
+			p.t.Fatalf("%s should be silent: frame %+v, error %v", id, m, err)
+		}
+		p.record("silence "+id, true)
+		return
 	}
-	p.record("silence "+id, true)
 }
 
 func (p *transcript) gone(id string) {
 	p.t.Helper()
 	c := p.conns[id]
-	c.SetReadDeadline(time.Now().Add(3 * time.Second))
-	var b [1]byte
-	n, err := c.Read(b[:])
-	var ne net.Error
-	if n != 0 || err == nil || errors.As(err, &ne) && ne.Timeout() {
-		p.t.Fatalf("%s should have closed: %d %v", id, n, err)
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		m, started, err := readStartedFrame(c, deadline)
+		if err == nil && unsolicitedPing(id, m) {
+			continue
+		}
+		var ne net.Error
+		if started || err == nil || errors.As(err, &ne) && ne.Timeout() {
+			p.t.Fatalf("%s should have closed: frame %+v, error %v", id, m, err)
+		}
+		p.record("closed "+id, true)
+		c.Close()
+		delete(p.conns, id)
+		return
 	}
-	p.record("closed "+id, true)
-	c.Close()
+}
+
+func (p *transcript) retire(id string) {
+	p.t.Helper()
+	if err := p.conns[id].Close(); err != nil {
+		p.t.Fatal(err)
+	}
 	delete(p.conns, id)
+	p.record("retire "+id, true)
 }
 
 func (p *transcript) request(id, ns, dest, payload string) map[string]any {
@@ -332,7 +415,9 @@ func (p *transcript) run() []event {
 	p.receiver(a, `{"type":"LAUNCH","requestId":7,"appId":"wrong"}`)
 	p.receiver(a, `{"type":"LAUNCH","requestId":8,"appId":"CC1AD845"}`)
 	tid := p.app(a)
+	before := len(p.messages())
 	p.join(a, tid)
+	p.waitMessages(before, map[string]any{"ns": "tp.connection", "type": "CONNECT", "dest": tid})
 	p.open(b)
 	p.join(b, castv2.Platform)
 	p.receiver(b, `{"type":"GET_STATUS","requestId":9}`)
@@ -383,12 +468,21 @@ func (p *transcript) run() []event {
 	p.request(a, castv2.NSMDX, youtube, `{"type":"getMdxSessionStatus"}`)
 	p.request(a, castv2.NSMDX, youtube, `{"type":"getMdxSessionStatus"}`)
 	p.set(`{"no_mdx":true,"no_pong":true}`)
+	before = len(p.messages())
 	p.send(a, castv2.NSMDX, youtube, `{"type":"getMdxSessionStatus"}`)
 	p.send(a, castv2.NSHeartbeat, castv2.Platform, `{"type":"PING"}`)
+	p.waitMessages(before, map[string]any{"ns": castv2.NSMDX, "type": "getMdxSessionStatus", "dest": youtube},
+		map[string]any{"ns": "tp.heartbeat", "type": "PING", "dest": castv2.Platform})
 	p.silence(a)
 	p.set(`{"silent":true}`)
 	p.send(a, castv2.NSReceiver, castv2.Platform, `{"type":"GET_STATUS","requestId":18}`)
 	p.silence(a)
+	// Silence does not prove the worker handled request 18. Retire that
+	// connection while still silent; recovery uses a fresh admitted sender.
+	p.retire(a)
+	p.waitConnections(1)
+	p.open(a)
+	p.waitConnections(2)
 	p.set(`{"silent":false,"no_pong":false,"no_mdx":false}`)
 	p.receiver(a, `{"type":"GET_STATUS","requestId":19}`)
 	p.state()
@@ -428,9 +522,13 @@ func (p *transcript) run() []event {
 		p.waitConnections(0)
 	}
 	p.set(`{"refuse":true}`)
-	if c, err := p.dial(cast.CastPort); err == nil {
+	c, err := net.DialTimeout("tcp", p.addr(cast.CastPort), 3*time.Second)
+	if err == nil {
 		c.Close()
-		p.t.Fatal("refused listener accepted a connection")
+		p.t.Fatal("refused listener accepted a TCP connection")
+	}
+	if !errors.Is(err, syscall.ECONNREFUSED) {
+		p.t.Fatalf("expected TCP connection refusal, got %v", err)
 	}
 	p.record("refuse", true)
 	p.set(`{"reset":true,"speed":0,"duration":0.05}`)
@@ -448,7 +546,7 @@ func (p *transcript) run() []event {
 	p.gone(a)
 	p.waitConnections(0)
 	p.open(a)
-	p.read(a) // the receiver's unsolicited PING after five seconds
+	p.receive(a, true) // independent witness of the receiver's unsolicited PING after five seconds
 	p.conns[a].Close()
 	delete(p.conns, a)
 	p.waitConnections(0)
@@ -520,4 +618,123 @@ func TestParity_Cast(t *testing.T) {
 	t.Cleanup(func() { s.Close() })
 	current := scenario(t, host)
 	compare(t, want, encode(t, current.run()))
+}
+
+// A local byte stream makes a heartbeat arrive at a known position in the
+// replay, without waiting for the real simulator's five-second timer.
+func replayFrames(t *testing.T, messages ...castv2.Message) (*transcript, <-chan error) {
+	t.Helper()
+	p := scenario(t, "127.0.0.1")
+	client, peer := net.Pipe()
+	p.conns["sender-a"] = client
+	t.Cleanup(func() { peer.Close() })
+	var frames []byte
+	for _, message := range messages {
+		frame, err := message.Frame()
+		if err != nil {
+			t.Fatal(err)
+		}
+		frames = append(frames, frame...)
+	}
+	started, written := make(chan struct{}), make(chan error, 1)
+	go func() {
+		close(started)
+		_, err := peer.Write(frames)
+		written <- err
+		close(written)
+	}()
+	t.Cleanup(func() { peer.Close(); <-written })
+	<-started
+	return p, written
+}
+
+func wantReplayWritten(t *testing.T, written <-chan error) {
+	t.Helper()
+	select {
+	case err := <-written:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("the replay did not consume the heartbeat")
+	}
+}
+
+func TestParityReplay_IgnoresUnsolicitedPingBeforeReply(t *testing.T) {
+	ping := castv2.Message{Source: castv2.Platform, Dest: "sender-a", Namespace: castv2.NSHeartbeat, Payload: `{"type":"PING"}`}
+	pong := ping
+	pong.Payload = `{"type":"PONG"}`
+	beforeFirstCommand := ping
+	beforeFirstCommand.Dest = castv2.Sender
+	p, _ := replayFrames(t, beforeFirstCommand, ping, pong)
+	if got := p.read("sender-a")["type"]; got != "PONG" || len(p.events) != 1 {
+		t.Fatalf("want only the PONG reply, got %v (%d events)", got, len(p.events))
+	}
+}
+
+func TestParityReplay_IgnoresUnsolicitedPingDuringSilence(t *testing.T) {
+	ping := castv2.Message{Source: castv2.Platform, Dest: "sender-a", Namespace: castv2.NSHeartbeat, Payload: `{"type":"PING"}`}
+	p, written := replayFrames(t, ping)
+	p.silence("sender-a")
+	wantReplayWritten(t, written)
+	if len(p.events) != 1 || p.events[0].Step != "silence sender-a" {
+		t.Fatalf("want only the silence event, got %v", p.events)
+	}
+}
+
+func TestParityReplay_KeepsUnexpectedFrames(t *testing.T) {
+	// A PING with another source is not a simulator heartbeat. Nor is a
+	// receiver broadcast, or a PONG that no command is waiting for.
+	for _, msg := range []castv2.Message{
+		{Source: "other-app", Dest: "sender-a", Namespace: castv2.NSHeartbeat, Payload: `{"type":"PING"}`},
+		{Source: castv2.Platform, Dest: "sender-b", Namespace: castv2.NSHeartbeat, Payload: `{"type":"PING"}`},
+		{Source: castv2.Platform, Dest: "sender-a", Namespace: castv2.NSHeartbeat, Payload: `{"type":"PONG"}`},
+		{Source: castv2.Platform, Dest: "sender-a", Namespace: castv2.NSHeartbeat, Payload: `{"type":"PING","extra":true}`},
+		{Source: castv2.Platform, Dest: "sender-a", Namespace: castv2.NSReceiver, Payload: `{"type":"RECEIVER_STATUS"}`},
+	} {
+		t.Run(msg.Source+"/"+msg.Dest+"/"+msg.Namespace+"/"+msg.Payload, func(t *testing.T) {
+			p, _ := replayFrames(t, msg)
+			p.read("sender-a")
+			if len(p.events) != 1 || p.events[0].Value.(map[string]any)["payloadText"] != msg.Payload {
+				t.Fatalf("unexpected frame was filtered: %v", p.events)
+			}
+		})
+	}
+}
+
+// A heartbeat that starts inside the observation window must still be read as
+// a complete frame, even if its last byte arrives after the quiet deadline.
+func TestParityReplay_HeartbeatCrossesSilenceDeadline(t *testing.T) {
+	p := scenario(t, "127.0.0.1")
+	client, peer := net.Pipe()
+	p.conns["sender-a"] = client
+	t.Cleanup(func() { peer.Close() })
+	frame, err := (castv2.Message{Source: castv2.Platform, Dest: "sender-a", Namespace: castv2.NSHeartbeat, Payload: `{"type":"PING"}`}).Frame()
+	if err != nil {
+		t.Fatal(err)
+	}
+	started, written := make(chan struct{}), make(chan error, 1)
+	go func() {
+		defer close(written)
+		close(started)
+		if _, err := peer.Write(frame[:1]); err != nil {
+			written <- err
+			return
+		}
+		time.Sleep(100 * time.Millisecond)
+		_, err := peer.Write(frame[1:])
+		written <- err
+	}()
+	t.Cleanup(func() { peer.Close(); <-written })
+	<-started
+	p.silence("sender-a")
+	wantReplayWritten(t, written)
+}
+
+func TestParityReplay_HeartbeatWitness(t *testing.T) {
+	ping := castv2.Message{Source: castv2.Platform, Dest: castv2.Sender, Namespace: castv2.NSHeartbeat, Payload: `{"type":"PING"}`}
+	p, _ := replayFrames(t, ping)
+	if got := p.receive("sender-a", true)["type"]; got != "PING" || len(p.events) != 1 {
+		t.Fatalf("heartbeat witness lost its PING: %v", p.events)
+	}
 }
