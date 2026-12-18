@@ -57,6 +57,7 @@ import json
 import os
 import shutil
 import socket
+import socketserver
 import ssl
 import struct
 import sys
@@ -717,6 +718,12 @@ def main(argv=None):
     class Server(http.server.ThreadingHTTPServer):
         daemon_threads = True
         allow_reuse_address = True
+
+        def server_bind(self):
+            # HTTPServer looks up the address with socket.getfqdn, which can stall
+            # for many seconds on macOS CI runners. Neither Eureka endpoint needs it.
+            socketserver.TCPServer.server_bind(self)
+            self.server_name, self.server_port = self.server_address[:2]
 
     class TLSServer(Server):
         """HTTPS: each connection's handshake in its own thread, with a deadline, so a client
