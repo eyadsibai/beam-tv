@@ -29,6 +29,109 @@
         "speed": 1,
         "volume": 30
       },
+      "bodyText": "{\"name\": \"Kitchen TV\", \"model\": \"Chromecast Ultra\", \"volume\": 30, \"level\": 0.3, \"muted\": false, \"app\": \"\", \"app_name\": \"\", \"media\": null, \"messages\": [], \"loads\": [], \"screen_ids\": [], \"eureka\": [], \"no_https_eureka\": false, \"eureka_403\": false, \"connections\": 0, \"refuse\": false, \"silent\": false, \"drop_after\": 0, \"no_eureka\": false, \"refuse_load\": false, \"refuse_volume\": false, \"no_mdx\": false, \"no_pong\": false, \"speed\": 1.0, \"duration\": 600.0}",
+      "code": 200
+    }
+  },
+  {
+    "step": "POST 8008 /_sim/set {\"volume\":\"45\",\"muted\":true}",
+    "value": {
+      "body": {
+        "app": "",
+        "app_name": "",
+        "connections": 0,
+        "drop_after": 0,
+        "duration": 600,
+        "eureka": [],
+        "eureka_403": false,
+        "level": 0.45,
+        "loads": [],
+        "media": null,
+        "messages": [],
+        "model": "Chromecast Ultra",
+        "muted": true,
+        "name": "Kitchen TV",
+        "no_eureka": false,
+        "no_https_eureka": false,
+        "no_mdx": false,
+        "no_pong": false,
+        "refuse": false,
+        "refuse_load": false,
+        "refuse_volume": false,
+        "screen_ids": [],
+        "silent": false,
+        "speed": 1,
+        "volume": 45
+      },
+      "bodyText": "{\"name\": \"Kitchen TV\", \"model\": \"Chromecast Ultra\", \"volume\": 45, \"level\": 0.45, \"muted\": true, \"app\": \"\", \"app_name\": \"\", \"media\": null, \"messages\": [], \"loads\": [], \"screen_ids\": [], \"eureka\": [], \"no_https_eureka\": false, \"eureka_403\": false, \"connections\": 0, \"refuse\": false, \"silent\": false, \"drop_after\": 0, \"no_eureka\": false, \"refuse_load\": false, \"refuse_volume\": false, \"no_mdx\": false, \"no_pong\": false, \"speed\": 1.0, \"duration\": 600.0}",
+      "code": 200
+    }
+  },
+  {
+    "step": "POST 8008 /_sim/set {\"volume\":250.3,\"muted\":false}",
+    "value": {
+      "body": {
+        "app": "",
+        "app_name": "",
+        "connections": 0,
+        "drop_after": 0,
+        "duration": 600,
+        "eureka": [],
+        "eureka_403": false,
+        "level": 1,
+        "loads": [],
+        "media": null,
+        "messages": [],
+        "model": "Chromecast Ultra",
+        "muted": false,
+        "name": "Kitchen TV",
+        "no_eureka": false,
+        "no_https_eureka": false,
+        "no_mdx": false,
+        "no_pong": false,
+        "refuse": false,
+        "refuse_load": false,
+        "refuse_volume": false,
+        "screen_ids": [],
+        "silent": false,
+        "speed": 1,
+        "volume": 100
+      },
+      "bodyText": "{\"name\": \"Kitchen TV\", \"model\": \"Chromecast Ultra\", \"volume\": 100, \"level\": 1.0, \"muted\": false, \"app\": \"\", \"app_name\": \"\", \"media\": null, \"messages\": [], \"loads\": [], \"screen_ids\": [], \"eureka\": [], \"no_https_eureka\": false, \"eureka_403\": false, \"connections\": 0, \"refuse\": false, \"silent\": false, \"drop_after\": 0, \"no_eureka\": false, \"refuse_load\": false, \"refuse_volume\": false, \"no_mdx\": false, \"no_pong\": false, \"speed\": 1.0, \"duration\": 600.0}",
+      "code": 200
+    }
+  },
+  {
+    "step": "POST 8008 /_sim/set {\"volume\":-100}",
+    "value": {
+      "body": {
+        "app": "",
+        "app_name": "",
+        "connections": 0,
+        "drop_after": 0,
+        "duration": 600,
+        "eureka": [],
+        "eureka_403": false,
+        "level": 0,
+        "loads": [],
+        "media": null,
+        "messages": [],
+        "model": "Chromecast Ultra",
+        "muted": false,
+        "name": "Kitchen TV",
+        "no_eureka": false,
+        "no_https_eureka": false,
+        "no_mdx": false,
+        "no_pong": false,
+        "refuse": false,
+        "refuse_load": false,
+        "refuse_volume": false,
+        "screen_ids": [],
+        "silent": false,
+        "speed": 1,
+        "volume": 0
+      },
+      "bodyText": "{\"name\": \"Kitchen TV\", \"model\": \"Chromecast Ultra\", \"volume\": 0, \"level\": 0.0, \"muted\": false, \"app\": \"\", \"app_name\": \"\", \"media\": null, \"messages\": [], \"loads\": [], \"screen_ids\": [], \"eureka\": [], \"no_https_eureka\": false, \"eureka_403\": false, \"connections\": 0, \"refuse\": false, \"silent\": false, \"drop_after\": 0, \"no_eureka\": false, \"refuse_load\": false, \"refuse_volume\": false, \"no_mdx\": false, \"no_pong\": false, \"speed\": 1.0, \"duration\": 600.0}",
       "code": 200
     }
   },
@@ -36,6 +139,7 @@
     "step": "GET 8008 /missing ",
     "value": {
       "body": {},
+      "bodyText": "{}",
       "code": 404
     }
   },
@@ -43,6 +147,7 @@
     "step": "GET 8443 /_sim/state ",
     "value": {
       "body": {},
+      "bodyText": "{}",
       "code": 404
     }
   },
@@ -52,6 +157,7 @@
       "body": {
         "error": "a JSON object"
       },
+      "bodyText": "{\"error\": \"a JSON object\"}",
       "code": 400
     }
   },
@@ -61,6 +167,7 @@
       "body": {
         "error": "foreign load needs a media session"
       },
+      "bodyText": "{\"error\": \"foreign load needs a media session\"}",
       "code": 400
     }
   },
@@ -70,6 +177,7 @@
       "body": {
         "error": "nothing is playing"
       },
+      "bodyText": "{\"error\": \"nothing is playing\"}",
       "code": 400
     }
   },
@@ -79,6 +187,7 @@
       "body": {
         "error": "'missing'"
       },
+      "bodyText": "{\"error\": \"'missing'\"}",
       "code": 400
     }
   },
@@ -96,6 +205,7 @@
         },
         "name": "Kitchen TV"
       },
+      "bodyText": "{\"device_info\": {\"model_name\": \"Chromecast Ultra\", \"manufacturer\": \"Google Inc.\", \"ssdp_udn\": \"5bb2a2d0-7c3b-11ee-b962-0242ac120002\", \"capabilities\": {\"display_supported\": true}}, \"name\": \"Kitchen TV\"}",
       "code": 200
     }
   },
@@ -113,6 +223,7 @@
         },
         "name": "Kitchen TV"
       },
+      "bodyText": "{\"device_info\": {\"model_name\": \"Chromecast Ultra\", \"manufacturer\": \"Google Inc.\", \"ssdp_udn\": \"5bb2a2d0-7c3b-11ee-b962-0242ac120002\", \"capabilities\": {\"display_supported\": true}}, \"name\": \"Kitchen TV\"}",
       "code": 200
     }
   },
@@ -136,7 +247,7 @@
           }
         ],
         "eureka_403": true,
-        "level": 0.3,
+        "level": 0,
         "loads": [],
         "media": null,
         "messages": [],
@@ -153,8 +264,9 @@
         "screen_ids": [],
         "silent": false,
         "speed": 1,
-        "volume": 30
+        "volume": 0
       },
+      "bodyText": "{\"name\": \"Kitchen TV\", \"model\": \"Chromecast Ultra\", \"volume\": 0, \"level\": 0.0, \"muted\": false, \"app\": \"\", \"app_name\": \"\", \"media\": null, \"messages\": [], \"loads\": [], \"screen_ids\": [], \"eureka\": [{\"port\": 8008, \"host\": \"CAST_HOST:8008\"}, {\"port\": 8443, \"host\": \"CAST_HOST:8443\"}], \"no_https_eureka\": false, \"eureka_403\": true, \"connections\": 0, \"refuse\": false, \"silent\": false, \"drop_after\": 0, \"no_eureka\": false, \"refuse_load\": false, \"refuse_volume\": false, \"no_mdx\": false, \"no_pong\": false, \"speed\": 1.0, \"duration\": 600.0}",
       "code": 200
     }
   },
@@ -162,6 +274,7 @@
     "step": "raw 8008 \"\"",
     "value": {
       "body": {},
+      "bodyText": "{}",
       "code": 403
     }
   },
@@ -179,6 +292,7 @@
         },
         "name": "Kitchen TV"
       },
+      "bodyText": "{\"device_info\": {\"model_name\": \"Chromecast Ultra\", \"manufacturer\": \"Google Inc.\", \"ssdp_udn\": \"5bb2a2d0-7c3b-11ee-b962-0242ac120002\", \"capabilities\": {\"display_supported\": true}}, \"name\": \"Kitchen TV\"}",
       "code": 200
     }
   },
@@ -186,6 +300,7 @@
     "step": "raw 8008 \"Host: numeric\\r\\n\"",
     "value": {
       "body": {},
+      "bodyText": "{}",
       "code": 403
     }
   },
@@ -193,6 +308,7 @@
     "step": "raw 8443 \"\"",
     "value": {
       "body": {},
+      "bodyText": "{}",
       "code": 403
     }
   },
@@ -210,6 +326,7 @@
         },
         "name": "Kitchen TV"
       },
+      "bodyText": "{\"device_info\": {\"model_name\": \"Chromecast Ultra\", \"manufacturer\": \"Google Inc.\", \"ssdp_udn\": \"5bb2a2d0-7c3b-11ee-b962-0242ac120002\", \"capabilities\": {\"display_supported\": true}}, \"name\": \"Kitchen TV\"}",
       "code": 200
     }
   },
@@ -217,6 +334,7 @@
     "step": "raw 8443 \"Host: numeric\\r\\n\"",
     "value": {
       "body": {},
+      "bodyText": "{}",
       "code": 403
     }
   },
@@ -264,7 +382,7 @@
           }
         ],
         "eureka_403": false,
-        "level": 0.3,
+        "level": 0,
         "loads": [],
         "media": null,
         "messages": [],
@@ -281,8 +399,9 @@
         "screen_ids": [],
         "silent": false,
         "speed": 1,
-        "volume": 30
+        "volume": 0
       },
+      "bodyText": "{\"name\": \"\", \"model\": \"\", \"volume\": 0, \"level\": 0.0, \"muted\": false, \"app\": \"\", \"app_name\": \"\", \"media\": null, \"messages\": [], \"loads\": [], \"screen_ids\": [], \"eureka\": [{\"port\": 8008, \"host\": \"CAST_HOST:8008\"}, {\"port\": 8443, \"host\": \"CAST_HOST:8443\"}, {\"port\": 8008, \"host\": null}, {\"port\": 8008, \"host\": \"\"}, {\"port\": 8008, \"host\": \"numeric\"}, {\"port\": 8443, \"host\": null}, {\"port\": 8443, \"host\": \"\"}, {\"port\": 8443, \"host\": \"numeric\"}], \"no_https_eureka\": false, \"eureka_403\": false, \"connections\": 0, \"refuse\": false, \"silent\": false, \"drop_after\": 0, \"no_eureka\": true, \"refuse_load\": false, \"refuse_volume\": false, \"no_mdx\": false, \"no_pong\": false, \"speed\": 1.0, \"duration\": 600.0}",
       "code": 200
     }
   },
@@ -290,6 +409,7 @@
     "step": "GET 8008 /setup/eureka_info ",
     "value": {
       "body": {},
+      "bodyText": "{}",
       "code": 404
     }
   },
@@ -297,6 +417,7 @@
     "step": "GET 8443 /setup/eureka_info ",
     "value": {
       "body": {},
+      "bodyText": "{}",
       "code": 404
     }
   },
@@ -352,7 +473,7 @@
           }
         ],
         "eureka_403": false,
-        "level": 0.3,
+        "level": 0,
         "loads": [],
         "media": null,
         "messages": [],
@@ -369,8 +490,9 @@
         "screen_ids": [],
         "silent": false,
         "speed": 1,
-        "volume": 30
+        "volume": 0
       },
+      "bodyText": "{\"name\": \"\", \"model\": \"\", \"volume\": 0, \"level\": 0.0, \"muted\": false, \"app\": \"\", \"app_name\": \"\", \"media\": null, \"messages\": [], \"loads\": [], \"screen_ids\": [], \"eureka\": [{\"port\": 8008, \"host\": \"CAST_HOST:8008\"}, {\"port\": 8443, \"host\": \"CAST_HOST:8443\"}, {\"port\": 8008, \"host\": null}, {\"port\": 8008, \"host\": \"\"}, {\"port\": 8008, \"host\": \"numeric\"}, {\"port\": 8443, \"host\": null}, {\"port\": 8443, \"host\": \"\"}, {\"port\": 8443, \"host\": \"numeric\"}, {\"port\": 8008, \"host\": \"CAST_HOST:8008\"}, {\"port\": 8443, \"host\": \"CAST_HOST:8443\"}], \"no_https_eureka\": true, \"eureka_403\": false, \"connections\": 0, \"refuse\": false, \"silent\": false, \"drop_after\": 0, \"no_eureka\": false, \"refuse_load\": false, \"refuse_volume\": false, \"no_mdx\": false, \"no_pong\": false, \"speed\": 1.0, \"duration\": 600.0}",
       "code": 200
     }
   },
@@ -386,6 +508,7 @@
           "ssdp_udn": "5bb2a2d0-7c3b-11ee-b962-0242ac120002"
         }
       },
+      "bodyText": "{\"device_info\": {\"manufacturer\": \"Google Inc.\", \"ssdp_udn\": \"5bb2a2d0-7c3b-11ee-b962-0242ac120002\", \"capabilities\": {\"display_supported\": true}}}",
       "code": 200
     }
   },
@@ -393,6 +516,7 @@
     "step": "GET 8443 /setup/eureka_info ",
     "value": {
       "body": {},
+      "bodyText": "{}",
       "code": 404
     }
   },
@@ -426,6 +550,7 @@
         "speed": 0,
         "volume": 30
       },
+      "bodyText": "{\"name\": \"Kitchen TV\", \"model\": \"Chromecast Ultra\", \"volume\": 30, \"level\": 0.3, \"muted\": false, \"app\": \"\", \"app_name\": \"\", \"media\": null, \"messages\": [], \"loads\": [], \"screen_ids\": [], \"eureka\": [], \"no_https_eureka\": false, \"eureka_403\": false, \"connections\": 0, \"refuse\": false, \"silent\": false, \"drop_after\": 0, \"no_eureka\": false, \"refuse_load\": false, \"refuse_volume\": false, \"no_mdx\": false, \"no_pong\": false, \"speed\": 0.0, \"duration\": 120.0}",
       "code": 200
     }
   },
@@ -468,7 +593,10 @@
         },
         "type": "RECEIVER_STATUS"
       },
-      "source": "receiver-0"
+      "payloadText": "{\"type\":\"RECEIVER_STATUS\",\"requestId\":2,\"status\":{\"volume\":{\"controlType\":\"attenuation\",\"level\":0.3,\"muted\":false,\"stepInterval\":0.05},\"isActiveInput\":true,\"isStandBy\":false}}",
+      "payloadType": 0,
+      "source": "receiver-0",
+      "version": 0
     }
   },
   {
@@ -487,7 +615,10 @@
       "payload": {
         "type": "PONG"
       },
-      "source": "receiver-0"
+      "payloadText": "{\"type\":\"PONG\"}",
+      "payloadType": 0,
+      "source": "receiver-0",
+      "version": 0
     }
   },
   {
@@ -536,7 +667,10 @@
         "requestId": 3,
         "type": "INVALID_REQUEST"
       },
-      "source": "receiver-0"
+      "payloadText": "{\"type\":\"INVALID_REQUEST\",\"requestId\":3,\"reason\":\"INVALID_COMMAND\"}",
+      "payloadType": 0,
+      "source": "receiver-0",
+      "version": 0
     }
   },
   {
@@ -566,7 +700,10 @@
         },
         "type": "RECEIVER_STATUS"
       },
-      "source": "receiver-0"
+      "payloadText": "{\"type\":\"RECEIVER_STATUS\",\"requestId\":4,\"status\":{\"volume\":{\"controlType\":\"attenuation\",\"level\":1.0,\"muted\":true,\"stepInterval\":0.05},\"isActiveInput\":true,\"isStandBy\":false}}",
+      "payloadType": 0,
+      "source": "receiver-0",
+      "version": 0
     }
   },
   {
@@ -596,7 +733,10 @@
         },
         "type": "RECEIVER_STATUS"
       },
-      "source": "receiver-0"
+      "payloadText": "{\"type\":\"RECEIVER_STATUS\",\"requestId\":5,\"status\":{\"volume\":{\"controlType\":\"attenuation\",\"level\":0.0,\"muted\":false,\"stepInterval\":0.05},\"isActiveInput\":true,\"isStandBy\":false}}",
+      "payloadType": 0,
+      "source": "receiver-0",
+      "version": 0
     }
   },
   {
@@ -665,6 +805,7 @@
         "speed": 0,
         "volume": 0
       },
+      "bodyText": "{\"name\": \"Kitchen TV\", \"model\": \"Chromecast Ultra\", \"volume\": 0, \"level\": 0.0, \"muted\": false, \"app\": \"\", \"app_name\": \"\", \"media\": null, \"messages\": [{\"ns\": \"tp.connection\", \"type\": \"CONNECT\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"GET_STATUS\", \"dest\": \"receiver-0\"}, {\"ns\": \"tp.heartbeat\", \"type\": \"PING\", \"dest\": \"receiver-0\"}, {\"ns\": \"unknown\", \"type\": \"UNKNOWN\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"BOGUS\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"SET_VOLUME\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"SET_VOLUME\", \"dest\": \"receiver-0\"}], \"loads\": [], \"screen_ids\": [], \"eureka\": [], \"no_https_eureka\": false, \"eureka_403\": false, \"connections\": 1, \"refuse\": false, \"silent\": false, \"drop_after\": 0, \"no_eureka\": false, \"refuse_load\": false, \"refuse_volume\": true, \"no_mdx\": false, \"no_pong\": false, \"speed\": 0.0, \"duration\": 120.0}",
       "code": 200
     }
   },
@@ -686,7 +827,10 @@
         "requestId": 6,
         "type": "INVALID_REQUEST"
       },
-      "source": "receiver-0"
+      "payloadText": "{\"type\":\"INVALID_REQUEST\",\"requestId\":6,\"reason\":\"INVALID_PARAMS\"}",
+      "payloadType": 0,
+      "source": "receiver-0",
+      "version": 0
     }
   },
   {
@@ -760,6 +904,7 @@
         "speed": 0,
         "volume": 0
       },
+      "bodyText": "{\"name\": \"Kitchen TV\", \"model\": \"Chromecast Ultra\", \"volume\": 0, \"level\": 0.0, \"muted\": false, \"app\": \"\", \"app_name\": \"\", \"media\": null, \"messages\": [{\"ns\": \"tp.connection\", \"type\": \"CONNECT\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"GET_STATUS\", \"dest\": \"receiver-0\"}, {\"ns\": \"tp.heartbeat\", \"type\": \"PING\", \"dest\": \"receiver-0\"}, {\"ns\": \"unknown\", \"type\": \"UNKNOWN\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"BOGUS\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"SET_VOLUME\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"SET_VOLUME\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"SET_VOLUME\", \"dest\": \"receiver-0\"}], \"loads\": [], \"screen_ids\": [], \"eureka\": [], \"no_https_eureka\": false, \"eureka_403\": false, \"connections\": 1, \"refuse\": false, \"silent\": false, \"drop_after\": 0, \"no_eureka\": false, \"refuse_load\": false, \"refuse_volume\": false, \"no_mdx\": false, \"no_pong\": false, \"speed\": 0.0, \"duration\": 120.0}",
       "code": 200
     }
   },
@@ -781,7 +926,10 @@
         "requestId": 7,
         "type": "LAUNCH_ERROR"
       },
-      "source": "receiver-0"
+      "payloadText": "{\"type\":\"LAUNCH_ERROR\",\"requestId\":7,\"reason\":\"NOT_FOUND\"}",
+      "payloadType": 0,
+      "source": "receiver-0",
+      "version": 0
     }
   },
   {
@@ -827,7 +975,10 @@
         },
         "type": "RECEIVER_STATUS"
       },
-      "source": "receiver-0"
+      "payloadText": "{\"type\":\"RECEIVER_STATUS\",\"requestId\":8,\"status\":{\"volume\":{\"controlType\":\"attenuation\",\"level\":0.0,\"muted\":false,\"stepInterval\":0.05},\"isActiveInput\":true,\"isStandBy\":false,\"applications\":[{\"appId\":\"CC1AD845\",\"displayName\":\"Default Media Receiver\",\"namespaces\":[{\"name\":\"urn:x-cast:com.google.cast.media\"}],\"sessionId\":\"sim-session-1\",\"transportId\":\"web-1\",\"statusText\":\"Default Media Receiver\",\"isIdleScreen\":false,\"launchedFromCloud\":false}]}}",
+      "payloadType": 0,
+      "source": "receiver-0",
+      "version": 0
     }
   },
   {
@@ -873,7 +1024,10 @@
         },
         "type": "RECEIVER_STATUS"
       },
-      "source": "receiver-0"
+      "payloadText": "{\"type\":\"RECEIVER_STATUS\",\"requestId\":1,\"status\":{\"volume\":{\"controlType\":\"attenuation\",\"level\":0.0,\"muted\":false,\"stepInterval\":0.05},\"isActiveInput\":true,\"isStandBy\":false,\"applications\":[{\"appId\":\"CC1AD845\",\"displayName\":\"Default Media Receiver\",\"namespaces\":[{\"name\":\"urn:x-cast:com.google.cast.media\"}],\"sessionId\":\"sim-session-1\",\"transportId\":\"web-1\",\"statusText\":\"Default Media Receiver\",\"isIdleScreen\":false,\"launchedFromCloud\":false}]}}",
+      "payloadType": 0,
+      "source": "receiver-0",
+      "version": 0
     }
   },
   {
@@ -939,7 +1093,10 @@
         },
         "type": "RECEIVER_STATUS"
       },
-      "source": "receiver-0"
+      "payloadText": "{\"type\":\"RECEIVER_STATUS\",\"requestId\":9,\"status\":{\"volume\":{\"controlType\":\"attenuation\",\"level\":0.0,\"muted\":false,\"stepInterval\":0.05},\"isActiveInput\":true,\"isStandBy\":false,\"applications\":[{\"appId\":\"CC1AD845\",\"displayName\":\"Default Media Receiver\",\"namespaces\":[{\"name\":\"urn:x-cast:com.google.cast.media\"}],\"sessionId\":\"sim-session-1\",\"transportId\":\"web-1\",\"statusText\":\"Default Media Receiver\",\"isIdleScreen\":false,\"launchedFromCloud\":false}]}}",
+      "payloadType": 0,
+      "source": "receiver-0",
+      "version": 0
     }
   },
   {
@@ -968,7 +1125,10 @@
         "status": [],
         "type": "MEDIA_STATUS"
       },
-      "source": "web-1"
+      "payloadText": "{\"type\":\"MEDIA_STATUS\",\"requestId\":10,\"status\":[]}",
+      "payloadType": 0,
+      "source": "web-1",
+      "version": 0
     }
   },
   {
@@ -1082,6 +1242,7 @@
         "speed": 0,
         "volume": 0
       },
+      "bodyText": "{\"name\": \"Kitchen TV\", \"model\": \"Chromecast Ultra\", \"volume\": 0, \"level\": 0.0, \"muted\": false, \"app\": \"CC1AD845\", \"app_name\": \"Default Media Receiver\", \"media\": null, \"messages\": [{\"ns\": \"tp.connection\", \"type\": \"CONNECT\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"GET_STATUS\", \"dest\": \"receiver-0\"}, {\"ns\": \"tp.heartbeat\", \"type\": \"PING\", \"dest\": \"receiver-0\"}, {\"ns\": \"unknown\", \"type\": \"UNKNOWN\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"BOGUS\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"SET_VOLUME\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"SET_VOLUME\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"SET_VOLUME\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"LAUNCH\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"LAUNCH\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"GET_STATUS\", \"dest\": \"receiver-0\"}, {\"ns\": \"tp.connection\", \"type\": \"CONNECT\", \"dest\": \"web-1\"}, {\"ns\": \"tp.connection\", \"type\": \"CONNECT\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"GET_STATUS\", \"dest\": \"receiver-0\"}, {\"ns\": \"tp.connection\", \"type\": \"CONNECT\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"GET_STATUS\", \"dest\": \"web-1\"}], \"loads\": [], \"screen_ids\": [], \"eureka\": [], \"no_https_eureka\": false, \"eureka_403\": false, \"connections\": 2, \"refuse\": false, \"silent\": false, \"drop_after\": 0, \"no_eureka\": false, \"refuse_load\": true, \"refuse_volume\": false, \"no_mdx\": false, \"no_pong\": false, \"speed\": 0.0, \"duration\": 120.0}",
       "code": 200
     }
   },
@@ -1104,7 +1265,10 @@
         "requestId": 11,
         "type": "LOAD_FAILED"
       },
-      "source": "web-1"
+      "payloadText": "{\"type\":\"LOAD_FAILED\",\"requestId\":11,\"itemId\":1,\"detailedErrorCode\":104}",
+      "payloadType": 0,
+      "source": "web-1",
+      "version": 0
     }
   },
   {
@@ -1241,6 +1405,7 @@
         "speed": 0,
         "volume": 0
       },
+      "bodyText": "{\"name\": \"Kitchen TV\", \"model\": \"Chromecast Ultra\", \"volume\": 0, \"level\": 0.0, \"muted\": false, \"app\": \"CC1AD845\", \"app_name\": \"Default Media Receiver\", \"media\": null, \"messages\": [{\"ns\": \"tp.connection\", \"type\": \"CONNECT\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"GET_STATUS\", \"dest\": \"receiver-0\"}, {\"ns\": \"tp.heartbeat\", \"type\": \"PING\", \"dest\": \"receiver-0\"}, {\"ns\": \"unknown\", \"type\": \"UNKNOWN\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"BOGUS\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"SET_VOLUME\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"SET_VOLUME\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"SET_VOLUME\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"LAUNCH\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"LAUNCH\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"GET_STATUS\", \"dest\": \"receiver-0\"}, {\"ns\": \"tp.connection\", \"type\": \"CONNECT\", \"dest\": \"web-1\"}, {\"ns\": \"tp.connection\", \"type\": \"CONNECT\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"GET_STATUS\", \"dest\": \"receiver-0\"}, {\"ns\": \"tp.connection\", \"type\": \"CONNECT\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"GET_STATUS\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"LOAD\", \"dest\": \"web-1\"}], \"loads\": [{\"media\": {\"contentId\": \"http://127.0.0.1/movie.mp4\", \"contentType\": \"video/mp4\", \"streamType\": \"BUFFERED\", \"metadata\": {\"metadataType\": 0, \"title\": \"\\u00e9 \\ud83d\\udd0a\"}}, \"currentTime\": 13, \"autoplay\": false, \"activeTrackIds\": [1, 2]}], \"screen_ids\": [], \"eureka\": [], \"no_https_eureka\": false, \"eureka_403\": false, \"connections\": 2, \"refuse\": false, \"silent\": false, \"drop_after\": 0, \"no_eureka\": false, \"refuse_load\": false, \"refuse_volume\": false, \"no_mdx\": false, \"no_pong\": false, \"speed\": 0.0, \"duration\": 120.0}",
       "code": 200
     }
   },
@@ -1290,7 +1455,10 @@
         ],
         "type": "MEDIA_STATUS"
       },
-      "source": "web-1"
+      "payloadText": "{\"type\":\"MEDIA_STATUS\",\"requestId\":11,\"status\":[{\"mediaSessionId\":2,\"playbackRate\":1,\"playerState\":\"PAUSED\",\"currentTime\":13.0,\"supportedMediaCommands\":274447,\"volume\":{\"level\":1,\"muted\":false},\"activeTrackIds\":[1,2],\"currentItemId\":1,\"repeatMode\":\"REPEAT_OFF\",\"media\":{\"contentId\":\"http://127.0.0.1/movie.mp4\",\"contentType\":\"video/mp4\",\"streamType\":\"BUFFERED\",\"metadata\":{\"metadataType\":0,\"title\":\"\\u00e9 \\ud83d\\udd0a\"},\"duration\":120.0}}]}",
+      "payloadType": 0,
+      "source": "web-1",
+      "version": 0
     }
   },
   {
@@ -1331,7 +1499,10 @@
         ],
         "type": "MEDIA_STATUS"
       },
-      "source": "web-1"
+      "payloadText": "{\"type\":\"MEDIA_STATUS\",\"requestId\":0,\"status\":[{\"mediaSessionId\":2,\"playbackRate\":1,\"playerState\":\"PAUSED\",\"currentTime\":13.0,\"supportedMediaCommands\":274447,\"volume\":{\"level\":1,\"muted\":false},\"activeTrackIds\":[1,2],\"currentItemId\":1,\"repeatMode\":\"REPEAT_OFF\",\"media\":{\"contentId\":\"http://127.0.0.1/movie.mp4\",\"contentType\":\"video/mp4\",\"streamType\":\"BUFFERED\",\"metadata\":{\"metadataType\":0,\"title\":\"\\u00e9 \\ud83d\\udd0a\"},\"duration\":120.0}}]}",
+      "payloadType": 0,
+      "source": "web-1",
+      "version": 0
     }
   },
   {
@@ -1388,7 +1559,10 @@
         ],
         "type": "MEDIA_STATUS"
       },
-      "source": "web-1"
+      "payloadText": "{\"type\":\"MEDIA_STATUS\",\"requestId\":23,\"status\":[{\"mediaSessionId\":2,\"playbackRate\":1,\"playerState\":\"PAUSED\",\"currentTime\":13.0,\"supportedMediaCommands\":274447,\"volume\":{\"level\":1,\"muted\":false},\"activeTrackIds\":[1,2],\"currentItemId\":1,\"repeatMode\":\"REPEAT_OFF\",\"media\":{\"contentId\":\"http://127.0.0.1/movie.mp4\",\"contentType\":\"video/mp4\",\"streamType\":\"BUFFERED\",\"metadata\":{\"metadataType\":0,\"title\":\"\\u00e9 \\ud83d\\udd0a\"},\"duration\":120.0}}]}",
+      "payloadType": 0,
+      "source": "web-1",
+      "version": 0
     }
   },
   {
@@ -1437,7 +1611,10 @@
         ],
         "type": "MEDIA_STATUS"
       },
-      "source": "web-1"
+      "payloadText": "{\"type\":\"MEDIA_STATUS\",\"requestId\":24,\"status\":[{\"mediaSessionId\":2,\"playbackRate\":1,\"playerState\":\"PAUSED\",\"currentTime\":13.0,\"supportedMediaCommands\":274447,\"volume\":{\"level\":1,\"muted\":false},\"activeTrackIds\":[1,2],\"currentItemId\":1,\"repeatMode\":\"REPEAT_OFF\",\"media\":{\"contentId\":\"http://127.0.0.1/movie.mp4\",\"contentType\":\"video/mp4\",\"streamType\":\"BUFFERED\",\"metadata\":{\"metadataType\":0,\"title\":\"\\u00e9 \\ud83d\\udd0a\"},\"duration\":120.0}}]}",
+      "payloadType": 0,
+      "source": "web-1",
+      "version": 0
     }
   },
   {
@@ -1498,7 +1675,10 @@
         ],
         "type": "MEDIA_STATUS"
       },
-      "source": "web-1"
+      "payloadText": "{\"type\":\"MEDIA_STATUS\",\"requestId\":25,\"status\":[{\"mediaSessionId\":2,\"playbackRate\":1,\"playerState\":\"PAUSED\",\"currentTime\":13.0,\"supportedMediaCommands\":274447,\"volume\":{\"level\":1,\"muted\":false},\"activeTrackIds\":[1,2],\"currentItemId\":1,\"repeatMode\":\"REPEAT_OFF\",\"media\":{\"contentId\":\"http://127.0.0.1/movie.mp4\",\"contentType\":\"video/mp4\",\"streamType\":\"BUFFERED\",\"metadata\":{\"metadataType\":0,\"title\":\"\\u00e9 \\ud83d\\udd0a\"},\"duration\":120.0}}]}",
+      "payloadType": 0,
+      "source": "web-1",
+      "version": 0
     }
   },
   {
@@ -1519,7 +1699,10 @@
         "requestId": 12,
         "type": "INVALID_REQUEST"
       },
-      "source": "web-1"
+      "payloadText": "{\"type\":\"INVALID_REQUEST\",\"requestId\":12,\"reason\":\"INVALID_MEDIA_SESSION_ID\"}",
+      "payloadType": 0,
+      "source": "web-1",
+      "version": 0
     }
   },
   {
@@ -1540,7 +1723,10 @@
         "requestId": 13,
         "type": "INVALID_REQUEST"
       },
-      "source": "web-1"
+      "payloadText": "{\"type\":\"INVALID_REQUEST\",\"requestId\":13,\"reason\":\"INVALID_COMMAND\"}",
+      "payloadType": 0,
+      "source": "web-1",
+      "version": 0
     }
   },
   {
@@ -1589,7 +1775,10 @@
         ],
         "type": "MEDIA_STATUS"
       },
-      "source": "web-1"
+      "payloadText": "{\"type\":\"MEDIA_STATUS\",\"requestId\":14,\"status\":[{\"mediaSessionId\":2,\"playbackRate\":1,\"playerState\":\"PLAYING\",\"currentTime\":13.0,\"supportedMediaCommands\":274447,\"volume\":{\"level\":1,\"muted\":false},\"activeTrackIds\":[1,2],\"currentItemId\":1,\"repeatMode\":\"REPEAT_OFF\",\"media\":{\"contentId\":\"http://127.0.0.1/movie.mp4\",\"contentType\":\"video/mp4\",\"streamType\":\"BUFFERED\",\"metadata\":{\"metadataType\":0,\"title\":\"\\u00e9 \\ud83d\\udd0a\"},\"duration\":120.0}}]}",
+      "payloadType": 0,
+      "source": "web-1",
+      "version": 0
     }
   },
   {
@@ -1630,7 +1819,10 @@
         ],
         "type": "MEDIA_STATUS"
       },
-      "source": "web-1"
+      "payloadText": "{\"type\":\"MEDIA_STATUS\",\"requestId\":0,\"status\":[{\"mediaSessionId\":2,\"playbackRate\":1,\"playerState\":\"PLAYING\",\"currentTime\":13.0,\"supportedMediaCommands\":274447,\"volume\":{\"level\":1,\"muted\":false},\"activeTrackIds\":[1,2],\"currentItemId\":1,\"repeatMode\":\"REPEAT_OFF\",\"media\":{\"contentId\":\"http://127.0.0.1/movie.mp4\",\"contentType\":\"video/mp4\",\"streamType\":\"BUFFERED\",\"metadata\":{\"metadataType\":0,\"title\":\"\\u00e9 \\ud83d\\udd0a\"},\"duration\":120.0}}]}",
+      "payloadType": 0,
+      "source": "web-1",
+      "version": 0
     }
   },
   {
@@ -1679,7 +1871,10 @@
         ],
         "type": "MEDIA_STATUS"
       },
-      "source": "web-1"
+      "payloadText": "{\"type\":\"MEDIA_STATUS\",\"requestId\":14,\"status\":[{\"mediaSessionId\":2,\"playbackRate\":1,\"playerState\":\"PAUSED\",\"currentTime\":13.0,\"supportedMediaCommands\":274447,\"volume\":{\"level\":1,\"muted\":false},\"activeTrackIds\":[1,2],\"currentItemId\":1,\"repeatMode\":\"REPEAT_OFF\",\"media\":{\"contentId\":\"http://127.0.0.1/movie.mp4\",\"contentType\":\"video/mp4\",\"streamType\":\"BUFFERED\",\"metadata\":{\"metadataType\":0,\"title\":\"\\u00e9 \\ud83d\\udd0a\"},\"duration\":120.0}}]}",
+      "payloadType": 0,
+      "source": "web-1",
+      "version": 0
     }
   },
   {
@@ -1720,7 +1915,10 @@
         ],
         "type": "MEDIA_STATUS"
       },
-      "source": "web-1"
+      "payloadText": "{\"type\":\"MEDIA_STATUS\",\"requestId\":0,\"status\":[{\"mediaSessionId\":2,\"playbackRate\":1,\"playerState\":\"PAUSED\",\"currentTime\":13.0,\"supportedMediaCommands\":274447,\"volume\":{\"level\":1,\"muted\":false},\"activeTrackIds\":[1,2],\"currentItemId\":1,\"repeatMode\":\"REPEAT_OFF\",\"media\":{\"contentId\":\"http://127.0.0.1/movie.mp4\",\"contentType\":\"video/mp4\",\"streamType\":\"BUFFERED\",\"metadata\":{\"metadataType\":0,\"title\":\"\\u00e9 \\ud83d\\udd0a\"},\"duration\":120.0}}]}",
+      "payloadType": 0,
+      "source": "web-1",
+      "version": 0
     }
   },
   {
@@ -1769,7 +1967,10 @@
         ],
         "type": "MEDIA_STATUS"
       },
-      "source": "web-1"
+      "payloadText": "{\"type\":\"MEDIA_STATUS\",\"requestId\":14,\"status\":[{\"mediaSessionId\":2,\"playbackRate\":1,\"playerState\":\"PAUSED\",\"currentTime\":0.0,\"supportedMediaCommands\":274447,\"volume\":{\"level\":1,\"muted\":false},\"activeTrackIds\":[1,2],\"currentItemId\":1,\"repeatMode\":\"REPEAT_OFF\",\"media\":{\"contentId\":\"http://127.0.0.1/movie.mp4\",\"contentType\":\"video/mp4\",\"streamType\":\"BUFFERED\",\"metadata\":{\"metadataType\":0,\"title\":\"\\u00e9 \\ud83d\\udd0a\"},\"duration\":120.0}}]}",
+      "payloadType": 0,
+      "source": "web-1",
+      "version": 0
     }
   },
   {
@@ -1810,7 +2011,10 @@
         ],
         "type": "MEDIA_STATUS"
       },
-      "source": "web-1"
+      "payloadText": "{\"type\":\"MEDIA_STATUS\",\"requestId\":0,\"status\":[{\"mediaSessionId\":2,\"playbackRate\":1,\"playerState\":\"PAUSED\",\"currentTime\":0.0,\"supportedMediaCommands\":274447,\"volume\":{\"level\":1,\"muted\":false},\"activeTrackIds\":[1,2],\"currentItemId\":1,\"repeatMode\":\"REPEAT_OFF\",\"media\":{\"contentId\":\"http://127.0.0.1/movie.mp4\",\"contentType\":\"video/mp4\",\"streamType\":\"BUFFERED\",\"metadata\":{\"metadataType\":0,\"title\":\"\\u00e9 \\ud83d\\udd0a\"},\"duration\":120.0}}]}",
+      "payloadType": 0,
+      "source": "web-1",
+      "version": 0
     }
   },
   {
@@ -1859,7 +2063,10 @@
         ],
         "type": "MEDIA_STATUS"
       },
-      "source": "web-1"
+      "payloadText": "{\"type\":\"MEDIA_STATUS\",\"requestId\":14,\"status\":[{\"mediaSessionId\":2,\"playbackRate\":1,\"playerState\":\"PAUSED\",\"currentTime\":120.0,\"supportedMediaCommands\":274447,\"volume\":{\"level\":1,\"muted\":false},\"activeTrackIds\":[1,2],\"currentItemId\":1,\"repeatMode\":\"REPEAT_OFF\",\"media\":{\"contentId\":\"http://127.0.0.1/movie.mp4\",\"contentType\":\"video/mp4\",\"streamType\":\"BUFFERED\",\"metadata\":{\"metadataType\":0,\"title\":\"\\u00e9 \\ud83d\\udd0a\"},\"duration\":120.0}}]}",
+      "payloadType": 0,
+      "source": "web-1",
+      "version": 0
     }
   },
   {
@@ -1900,7 +2107,10 @@
         ],
         "type": "MEDIA_STATUS"
       },
-      "source": "web-1"
+      "payloadText": "{\"type\":\"MEDIA_STATUS\",\"requestId\":0,\"status\":[{\"mediaSessionId\":2,\"playbackRate\":1,\"playerState\":\"PAUSED\",\"currentTime\":120.0,\"supportedMediaCommands\":274447,\"volume\":{\"level\":1,\"muted\":false},\"activeTrackIds\":[1,2],\"currentItemId\":1,\"repeatMode\":\"REPEAT_OFF\",\"media\":{\"contentId\":\"http://127.0.0.1/movie.mp4\",\"contentType\":\"video/mp4\",\"streamType\":\"BUFFERED\",\"metadata\":{\"metadataType\":0,\"title\":\"\\u00e9 \\ud83d\\udd0a\"},\"duration\":120.0}}]}",
+      "payloadType": 0,
+      "source": "web-1",
+      "version": 0
     }
   },
   {
@@ -1949,7 +2159,10 @@
         ],
         "type": "MEDIA_STATUS"
       },
-      "source": "web-1"
+      "payloadText": "{\"type\":\"MEDIA_STATUS\",\"requestId\":14,\"status\":[{\"mediaSessionId\":2,\"playbackRate\":1,\"playerState\":\"PLAYING\",\"currentTime\":27.0,\"supportedMediaCommands\":274447,\"volume\":{\"level\":1,\"muted\":false},\"activeTrackIds\":[1,2],\"currentItemId\":1,\"repeatMode\":\"REPEAT_OFF\",\"media\":{\"contentId\":\"http://127.0.0.1/movie.mp4\",\"contentType\":\"video/mp4\",\"streamType\":\"BUFFERED\",\"metadata\":{\"metadataType\":0,\"title\":\"\\u00e9 \\ud83d\\udd0a\"},\"duration\":120.0}}]}",
+      "payloadType": 0,
+      "source": "web-1",
+      "version": 0
     }
   },
   {
@@ -1990,7 +2203,10 @@
         ],
         "type": "MEDIA_STATUS"
       },
-      "source": "web-1"
+      "payloadText": "{\"type\":\"MEDIA_STATUS\",\"requestId\":0,\"status\":[{\"mediaSessionId\":2,\"playbackRate\":1,\"playerState\":\"PLAYING\",\"currentTime\":27.0,\"supportedMediaCommands\":274447,\"volume\":{\"level\":1,\"muted\":false},\"activeTrackIds\":[1,2],\"currentItemId\":1,\"repeatMode\":\"REPEAT_OFF\",\"media\":{\"contentId\":\"http://127.0.0.1/movie.mp4\",\"contentType\":\"video/mp4\",\"streamType\":\"BUFFERED\",\"metadata\":{\"metadataType\":0,\"title\":\"\\u00e9 \\ud83d\\udd0a\"},\"duration\":120.0}}]}",
+      "payloadType": 0,
+      "source": "web-1",
+      "version": 0
     }
   },
   {
@@ -2039,7 +2255,10 @@
         ],
         "type": "MEDIA_STATUS"
       },
-      "source": "web-1"
+      "payloadText": "{\"type\":\"MEDIA_STATUS\",\"requestId\":14,\"status\":[{\"mediaSessionId\":2,\"playbackRate\":1,\"playerState\":\"PAUSED\",\"currentTime\":27.0,\"supportedMediaCommands\":274447,\"volume\":{\"level\":1,\"muted\":false},\"activeTrackIds\":[1,2],\"currentItemId\":1,\"repeatMode\":\"REPEAT_OFF\",\"media\":{\"contentId\":\"http://127.0.0.1/movie.mp4\",\"contentType\":\"video/mp4\",\"streamType\":\"BUFFERED\",\"metadata\":{\"metadataType\":0,\"title\":\"\\u00e9 \\ud83d\\udd0a\"},\"duration\":120.0}}]}",
+      "payloadType": 0,
+      "source": "web-1",
+      "version": 0
     }
   },
   {
@@ -2080,7 +2299,10 @@
         ],
         "type": "MEDIA_STATUS"
       },
-      "source": "web-1"
+      "payloadText": "{\"type\":\"MEDIA_STATUS\",\"requestId\":0,\"status\":[{\"mediaSessionId\":2,\"playbackRate\":1,\"playerState\":\"PAUSED\",\"currentTime\":27.0,\"supportedMediaCommands\":274447,\"volume\":{\"level\":1,\"muted\":false},\"activeTrackIds\":[1,2],\"currentItemId\":1,\"repeatMode\":\"REPEAT_OFF\",\"media\":{\"contentId\":\"http://127.0.0.1/movie.mp4\",\"contentType\":\"video/mp4\",\"streamType\":\"BUFFERED\",\"metadata\":{\"metadataType\":0,\"title\":\"\\u00e9 \\ud83d\\udd0a\"},\"duration\":120.0}}]}",
+      "payloadType": 0,
+      "source": "web-1",
+      "version": 0
     }
   },
   {
@@ -2114,7 +2336,10 @@
         ],
         "type": "MEDIA_STATUS"
       },
-      "source": "web-1"
+      "payloadText": "{\"type\":\"MEDIA_STATUS\",\"requestId\":14,\"status\":[{\"mediaSessionId\":2,\"playbackRate\":1,\"playerState\":\"IDLE\",\"currentTime\":27.0,\"supportedMediaCommands\":274447,\"volume\":{\"level\":1,\"muted\":false},\"idleReason\":\"CANCELLED\"}]}",
+      "payloadType": 0,
+      "source": "web-1",
+      "version": 0
     }
   },
   {
@@ -2140,7 +2365,10 @@
         ],
         "type": "MEDIA_STATUS"
       },
-      "source": "web-1"
+      "payloadText": "{\"type\":\"MEDIA_STATUS\",\"requestId\":0,\"status\":[{\"mediaSessionId\":2,\"playbackRate\":1,\"playerState\":\"IDLE\",\"currentTime\":27.0,\"supportedMediaCommands\":274447,\"volume\":{\"level\":1,\"muted\":false},\"idleReason\":\"CANCELLED\"}]}",
+      "payloadType": 0,
+      "source": "web-1",
+      "version": 0
     }
   },
   {
@@ -2161,7 +2389,10 @@
         "status": [],
         "type": "MEDIA_STATUS"
       },
-      "source": "web-1"
+      "payloadText": "{\"type\":\"MEDIA_STATUS\",\"requestId\":15,\"status\":[]}",
+      "payloadType": 0,
+      "source": "web-1",
+      "version": 0
     }
   },
   {
@@ -2401,6 +2632,7 @@
         "speed": 0,
         "volume": 0
       },
+      "bodyText": "{\"name\": \"Kitchen TV\", \"model\": \"Chromecast Ultra\", \"volume\": 0, \"level\": 0.0, \"muted\": false, \"app\": \"CC1AD845\", \"app_name\": \"Default Media Receiver\", \"media\": {\"state\": \"PAUSED\", \"content\": \"http://127.0.0.1/other.mp4\", \"position\": 0.0, \"duration\": 120.0, \"session\": 3}, \"messages\": [{\"ns\": \"tp.connection\", \"type\": \"CONNECT\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"GET_STATUS\", \"dest\": \"receiver-0\"}, {\"ns\": \"tp.heartbeat\", \"type\": \"PING\", \"dest\": \"receiver-0\"}, {\"ns\": \"unknown\", \"type\": \"UNKNOWN\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"BOGUS\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"SET_VOLUME\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"SET_VOLUME\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"SET_VOLUME\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"LAUNCH\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"LAUNCH\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"GET_STATUS\", \"dest\": \"receiver-0\"}, {\"ns\": \"tp.connection\", \"type\": \"CONNECT\", \"dest\": \"web-1\"}, {\"ns\": \"tp.connection\", \"type\": \"CONNECT\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"GET_STATUS\", \"dest\": \"receiver-0\"}, {\"ns\": \"tp.connection\", \"type\": \"CONNECT\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"GET_STATUS\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"LOAD\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"LOAD\", \"dest\": \"web-1\"}, {\"ns\": \"tp.connection\", \"type\": \"CLOSE\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"GET_STATUS\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"PAUSE\", \"dest\": \"web-1\"}, {\"ns\": \"tp.connection\", \"type\": \"CONNECT\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"GET_STATUS\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"PLAY\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"BOGUS\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"PLAY\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"PAUSE\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"SEEK\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"SEEK\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"SEEK\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"PAUSE\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"STOP\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"GET_STATUS\", \"dest\": \"web-1\"}], \"loads\": [{\"media\": {\"contentId\": \"http://127.0.0.1/movie.mp4\", \"contentType\": \"video/mp4\", \"streamType\": \"BUFFERED\", \"metadata\": {\"metadataType\": 0, \"title\": \"\\u00e9 \\ud83d\\udd0a\"}}, \"currentTime\": 13, \"autoplay\": false, \"activeTrackIds\": [1, 2]}, {\"media\": {\"contentId\": \"http://127.0.0.1/movie.mp4\", \"contentType\": \"video/mp4\", \"streamType\": \"BUFFERED\", \"metadata\": {\"metadataType\": 0, \"title\": \"\\u00e9 \\ud83d\\udd0a\"}}, \"currentTime\": 13, \"autoplay\": false, \"activeTrackIds\": [1, 2]}], \"screen_ids\": [], \"eureka\": [], \"no_https_eureka\": false, \"eureka_403\": false, \"connections\": 2, \"refuse\": false, \"silent\": false, \"drop_after\": 0, \"no_eureka\": false, \"refuse_load\": false, \"refuse_volume\": false, \"no_mdx\": false, \"no_pong\": false, \"speed\": 0.0, \"duration\": 120.0}",
       "code": 200
     }
   },
@@ -2439,7 +2671,10 @@
         ],
         "type": "MEDIA_STATUS"
       },
-      "source": "web-1"
+      "payloadText": "{\"type\":\"MEDIA_STATUS\",\"requestId\":0,\"status\":[{\"mediaSessionId\":3,\"playbackRate\":1,\"playerState\":\"PAUSED\",\"currentTime\":0.0,\"supportedMediaCommands\":274447,\"volume\":{\"level\":1,\"muted\":false},\"activeTrackIds\":[],\"currentItemId\":1,\"repeatMode\":\"REPEAT_OFF\",\"media\":{\"contentId\":\"http://127.0.0.1/other.mp4\",\"contentType\":\"video/mp4\",\"streamType\":\"BUFFERED\",\"duration\":120.0,\"metadata\":{\"metadataType\":0,\"title\":\"A video\"}}}]}",
+      "payloadType": 0,
+      "source": "web-1",
+      "version": 0
     }
   },
   {
@@ -2477,7 +2712,10 @@
         ],
         "type": "MEDIA_STATUS"
       },
-      "source": "web-1"
+      "payloadText": "{\"type\":\"MEDIA_STATUS\",\"requestId\":0,\"status\":[{\"mediaSessionId\":3,\"playbackRate\":1,\"playerState\":\"PAUSED\",\"currentTime\":0.0,\"supportedMediaCommands\":274447,\"volume\":{\"level\":1,\"muted\":false},\"activeTrackIds\":[],\"currentItemId\":1,\"repeatMode\":\"REPEAT_OFF\",\"media\":{\"contentId\":\"http://127.0.0.1/other.mp4\",\"contentType\":\"video/mp4\",\"streamType\":\"BUFFERED\",\"duration\":120.0,\"metadata\":{\"metadataType\":0,\"title\":\"A video\"}}}]}",
+      "payloadType": 0,
+      "source": "web-1",
+      "version": 0
     }
   },
   {
@@ -2717,6 +2955,7 @@
         "speed": 0,
         "volume": 0
       },
+      "bodyText": "{\"name\": \"Kitchen TV\", \"model\": \"Chromecast Ultra\", \"volume\": 0, \"level\": 0.0, \"muted\": false, \"app\": \"CC1AD845\", \"app_name\": \"Default Media Receiver\", \"media\": {\"state\": \"PLAYING\", \"content\": \"http://192.0.2.99/someone-else.mp4\", \"position\": 0.0, \"duration\": 120.0, \"session\": 4}, \"messages\": [{\"ns\": \"tp.connection\", \"type\": \"CONNECT\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"GET_STATUS\", \"dest\": \"receiver-0\"}, {\"ns\": \"tp.heartbeat\", \"type\": \"PING\", \"dest\": \"receiver-0\"}, {\"ns\": \"unknown\", \"type\": \"UNKNOWN\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"BOGUS\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"SET_VOLUME\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"SET_VOLUME\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"SET_VOLUME\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"LAUNCH\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"LAUNCH\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"GET_STATUS\", \"dest\": \"receiver-0\"}, {\"ns\": \"tp.connection\", \"type\": \"CONNECT\", \"dest\": \"web-1\"}, {\"ns\": \"tp.connection\", \"type\": \"CONNECT\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"GET_STATUS\", \"dest\": \"receiver-0\"}, {\"ns\": \"tp.connection\", \"type\": \"CONNECT\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"GET_STATUS\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"LOAD\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"LOAD\", \"dest\": \"web-1\"}, {\"ns\": \"tp.connection\", \"type\": \"CLOSE\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"GET_STATUS\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"PAUSE\", \"dest\": \"web-1\"}, {\"ns\": \"tp.connection\", \"type\": \"CONNECT\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"GET_STATUS\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"PLAY\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"BOGUS\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"PLAY\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"PAUSE\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"SEEK\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"SEEK\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"SEEK\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"PAUSE\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"STOP\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"GET_STATUS\", \"dest\": \"web-1\"}], \"loads\": [{\"media\": {\"contentId\": \"http://127.0.0.1/movie.mp4\", \"contentType\": \"video/mp4\", \"streamType\": \"BUFFERED\", \"metadata\": {\"metadataType\": 0, \"title\": \"\\u00e9 \\ud83d\\udd0a\"}}, \"currentTime\": 13, \"autoplay\": false, \"activeTrackIds\": [1, 2]}, {\"media\": {\"contentId\": \"http://127.0.0.1/movie.mp4\", \"contentType\": \"video/mp4\", \"streamType\": \"BUFFERED\", \"metadata\": {\"metadataType\": 0, \"title\": \"\\u00e9 \\ud83d\\udd0a\"}}, \"currentTime\": 13, \"autoplay\": false, \"activeTrackIds\": [1, 2]}], \"screen_ids\": [], \"eureka\": [], \"no_https_eureka\": false, \"eureka_403\": false, \"connections\": 2, \"refuse\": false, \"silent\": false, \"drop_after\": 0, \"no_eureka\": false, \"refuse_load\": false, \"refuse_volume\": false, \"no_mdx\": false, \"no_pong\": false, \"speed\": 0.0, \"duration\": 120.0}",
       "code": 200
     }
   },
@@ -2755,7 +2994,10 @@
         ],
         "type": "MEDIA_STATUS"
       },
-      "source": "web-1"
+      "payloadText": "{\"type\":\"MEDIA_STATUS\",\"requestId\":0,\"status\":[{\"mediaSessionId\":4,\"playbackRate\":1,\"playerState\":\"PLAYING\",\"currentTime\":0.0,\"supportedMediaCommands\":274447,\"volume\":{\"level\":1,\"muted\":false},\"activeTrackIds\":[],\"currentItemId\":1,\"repeatMode\":\"REPEAT_OFF\",\"media\":{\"contentId\":\"http://192.0.2.99/someone-else.mp4\",\"contentType\":\"video/mp4\",\"streamType\":\"BUFFERED\",\"duration\":120.0,\"metadata\":{\"metadataType\":0,\"title\":\"Someone else's\"}}}]}",
+      "payloadType": 0,
+      "source": "web-1",
+      "version": 0
     }
   },
   {
@@ -2793,7 +3035,10 @@
         ],
         "type": "MEDIA_STATUS"
       },
-      "source": "web-1"
+      "payloadText": "{\"type\":\"MEDIA_STATUS\",\"requestId\":0,\"status\":[{\"mediaSessionId\":4,\"playbackRate\":1,\"playerState\":\"PLAYING\",\"currentTime\":0.0,\"supportedMediaCommands\":274447,\"volume\":{\"level\":1,\"muted\":false},\"activeTrackIds\":[],\"currentItemId\":1,\"repeatMode\":\"REPEAT_OFF\",\"media\":{\"contentId\":\"http://192.0.2.99/someone-else.mp4\",\"contentType\":\"video/mp4\",\"streamType\":\"BUFFERED\",\"duration\":120.0,\"metadata\":{\"metadataType\":0,\"title\":\"Someone else's\"}}}]}",
+      "payloadType": 0,
+      "source": "web-1",
+      "version": 0
     }
   },
   {
@@ -3027,6 +3272,7 @@
         "speed": 0,
         "volume": 0
       },
+      "bodyText": "{\"name\": \"Kitchen TV\", \"model\": \"Chromecast Ultra\", \"volume\": 0, \"level\": 0.0, \"muted\": false, \"app\": \"CC1AD845\", \"app_name\": \"Default Media Receiver\", \"media\": null, \"messages\": [{\"ns\": \"tp.connection\", \"type\": \"CONNECT\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"GET_STATUS\", \"dest\": \"receiver-0\"}, {\"ns\": \"tp.heartbeat\", \"type\": \"PING\", \"dest\": \"receiver-0\"}, {\"ns\": \"unknown\", \"type\": \"UNKNOWN\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"BOGUS\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"SET_VOLUME\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"SET_VOLUME\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"SET_VOLUME\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"LAUNCH\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"LAUNCH\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"GET_STATUS\", \"dest\": \"receiver-0\"}, {\"ns\": \"tp.connection\", \"type\": \"CONNECT\", \"dest\": \"web-1\"}, {\"ns\": \"tp.connection\", \"type\": \"CONNECT\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"GET_STATUS\", \"dest\": \"receiver-0\"}, {\"ns\": \"tp.connection\", \"type\": \"CONNECT\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"GET_STATUS\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"LOAD\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"LOAD\", \"dest\": \"web-1\"}, {\"ns\": \"tp.connection\", \"type\": \"CLOSE\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"GET_STATUS\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"PAUSE\", \"dest\": \"web-1\"}, {\"ns\": \"tp.connection\", \"type\": \"CONNECT\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"GET_STATUS\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"PLAY\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"BOGUS\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"PLAY\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"PAUSE\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"SEEK\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"SEEK\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"SEEK\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"PAUSE\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"STOP\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"GET_STATUS\", \"dest\": \"web-1\"}], \"loads\": [{\"media\": {\"contentId\": \"http://127.0.0.1/movie.mp4\", \"contentType\": \"video/mp4\", \"streamType\": \"BUFFERED\", \"metadata\": {\"metadataType\": 0, \"title\": \"\\u00e9 \\ud83d\\udd0a\"}}, \"currentTime\": 13, \"autoplay\": false, \"activeTrackIds\": [1, 2]}, {\"media\": {\"contentId\": \"http://127.0.0.1/movie.mp4\", \"contentType\": \"video/mp4\", \"streamType\": \"BUFFERED\", \"metadata\": {\"metadataType\": 0, \"title\": \"\\u00e9 \\ud83d\\udd0a\"}}, \"currentTime\": 13, \"autoplay\": false, \"activeTrackIds\": [1, 2]}], \"screen_ids\": [], \"eureka\": [], \"no_https_eureka\": false, \"eureka_403\": false, \"connections\": 2, \"refuse\": false, \"silent\": false, \"drop_after\": 0, \"no_eureka\": false, \"refuse_load\": false, \"refuse_volume\": false, \"no_mdx\": false, \"no_pong\": false, \"speed\": 0.0, \"duration\": 120.0}",
       "code": 200
     }
   },
@@ -3053,7 +3299,10 @@
         ],
         "type": "MEDIA_STATUS"
       },
-      "source": "web-1"
+      "payloadText": "{\"type\":\"MEDIA_STATUS\",\"requestId\":0,\"status\":[{\"mediaSessionId\":4,\"playbackRate\":1,\"playerState\":\"IDLE\",\"currentTime\":120.0,\"supportedMediaCommands\":274447,\"volume\":{\"level\":1,\"muted\":false},\"idleReason\":\"FINISHED\"}]}",
+      "payloadType": 0,
+      "source": "web-1",
+      "version": 0
     }
   },
   {
@@ -3079,7 +3328,10 @@
         ],
         "type": "MEDIA_STATUS"
       },
-      "source": "web-1"
+      "payloadText": "{\"type\":\"MEDIA_STATUS\",\"requestId\":0,\"status\":[{\"mediaSessionId\":4,\"playbackRate\":1,\"playerState\":\"IDLE\",\"currentTime\":120.0,\"supportedMediaCommands\":274447,\"volume\":{\"level\":1,\"muted\":false},\"idleReason\":\"FINISHED\"}]}",
+      "payloadType": 0,
+      "source": "web-1",
+      "version": 0
     }
   },
   {
@@ -3313,6 +3565,7 @@
         "speed": 0,
         "volume": 0
       },
+      "bodyText": "{\"name\": \"Kitchen TV\", \"model\": \"Chromecast Ultra\", \"volume\": 0, \"level\": 0.0, \"muted\": false, \"app\": \"CA5E8412\", \"app_name\": \"Netflix\", \"media\": null, \"messages\": [{\"ns\": \"tp.connection\", \"type\": \"CONNECT\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"GET_STATUS\", \"dest\": \"receiver-0\"}, {\"ns\": \"tp.heartbeat\", \"type\": \"PING\", \"dest\": \"receiver-0\"}, {\"ns\": \"unknown\", \"type\": \"UNKNOWN\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"BOGUS\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"SET_VOLUME\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"SET_VOLUME\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"SET_VOLUME\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"LAUNCH\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"LAUNCH\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"GET_STATUS\", \"dest\": \"receiver-0\"}, {\"ns\": \"tp.connection\", \"type\": \"CONNECT\", \"dest\": \"web-1\"}, {\"ns\": \"tp.connection\", \"type\": \"CONNECT\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"GET_STATUS\", \"dest\": \"receiver-0\"}, {\"ns\": \"tp.connection\", \"type\": \"CONNECT\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"GET_STATUS\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"LOAD\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"LOAD\", \"dest\": \"web-1\"}, {\"ns\": \"tp.connection\", \"type\": \"CLOSE\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"GET_STATUS\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"PAUSE\", \"dest\": \"web-1\"}, {\"ns\": \"tp.connection\", \"type\": \"CONNECT\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"GET_STATUS\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"PLAY\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"BOGUS\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"PLAY\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"PAUSE\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"SEEK\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"SEEK\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"SEEK\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"PAUSE\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"STOP\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"GET_STATUS\", \"dest\": \"web-1\"}], \"loads\": [{\"media\": {\"contentId\": \"http://127.0.0.1/movie.mp4\", \"contentType\": \"video/mp4\", \"streamType\": \"BUFFERED\", \"metadata\": {\"metadataType\": 0, \"title\": \"\\u00e9 \\ud83d\\udd0a\"}}, \"currentTime\": 13, \"autoplay\": false, \"activeTrackIds\": [1, 2]}, {\"media\": {\"contentId\": \"http://127.0.0.1/movie.mp4\", \"contentType\": \"video/mp4\", \"streamType\": \"BUFFERED\", \"metadata\": {\"metadataType\": 0, \"title\": \"\\u00e9 \\ud83d\\udd0a\"}}, \"currentTime\": 13, \"autoplay\": false, \"activeTrackIds\": [1, 2]}], \"screen_ids\": [], \"eureka\": [], \"no_https_eureka\": false, \"eureka_403\": false, \"connections\": 2, \"refuse\": false, \"silent\": false, \"drop_after\": 0, \"no_eureka\": false, \"refuse_load\": false, \"refuse_volume\": false, \"no_mdx\": false, \"no_pong\": false, \"speed\": 0.0, \"duration\": 120.0}",
       "code": 200
     }
   },
@@ -3351,7 +3604,10 @@
         },
         "type": "RECEIVER_STATUS"
       },
-      "source": "receiver-0"
+      "payloadText": "{\"type\":\"RECEIVER_STATUS\",\"requestId\":0,\"status\":{\"volume\":{\"controlType\":\"attenuation\",\"level\":0.0,\"muted\":false,\"stepInterval\":0.05},\"isActiveInput\":true,\"isStandBy\":false,\"applications\":[{\"appId\":\"CA5E8412\",\"displayName\":\"Netflix\",\"namespaces\":[{\"name\":\"urn:x-cast:com.google.cast.media\"}],\"sessionId\":\"sim-session-5\",\"transportId\":\"web-5\",\"statusText\":\"Netflix\",\"isIdleScreen\":false,\"launchedFromCloud\":false}]}}",
+      "payloadType": 0,
+      "source": "receiver-0",
+      "version": 0
     }
   },
   {
@@ -3389,7 +3645,10 @@
         },
         "type": "RECEIVER_STATUS"
       },
-      "source": "receiver-0"
+      "payloadText": "{\"type\":\"RECEIVER_STATUS\",\"requestId\":0,\"status\":{\"volume\":{\"controlType\":\"attenuation\",\"level\":0.0,\"muted\":false,\"stepInterval\":0.05},\"isActiveInput\":true,\"isStandBy\":false,\"applications\":[{\"appId\":\"CA5E8412\",\"displayName\":\"Netflix\",\"namespaces\":[{\"name\":\"urn:x-cast:com.google.cast.media\"}],\"sessionId\":\"sim-session-5\",\"transportId\":\"web-5\",\"statusText\":\"Netflix\",\"isIdleScreen\":false,\"launchedFromCloud\":false}]}}",
+      "payloadType": 0,
+      "source": "receiver-0",
+      "version": 0
     }
   },
   {
@@ -3419,7 +3678,10 @@
         },
         "type": "RECEIVER_STATUS"
       },
-      "source": "receiver-0"
+      "payloadText": "{\"type\":\"RECEIVER_STATUS\",\"requestId\":16,\"status\":{\"volume\":{\"controlType\":\"attenuation\",\"level\":0.0,\"muted\":false,\"stepInterval\":0.05},\"isActiveInput\":true,\"isStandBy\":false}}",
+      "payloadType": 0,
+      "source": "receiver-0",
+      "version": 0
     }
   },
   {
@@ -3441,7 +3703,10 @@
         },
         "type": "RECEIVER_STATUS"
       },
-      "source": "receiver-0"
+      "payloadText": "{\"type\":\"RECEIVER_STATUS\",\"requestId\":0,\"status\":{\"volume\":{\"controlType\":\"attenuation\",\"level\":0.0,\"muted\":false,\"stepInterval\":0.05},\"isActiveInput\":true,\"isStandBy\":false}}",
+      "payloadType": 0,
+      "source": "receiver-0",
+      "version": 0
     }
   },
   {
@@ -3490,7 +3755,10 @@
         },
         "type": "RECEIVER_STATUS"
       },
-      "source": "receiver-0"
+      "payloadText": "{\"type\":\"RECEIVER_STATUS\",\"requestId\":17,\"status\":{\"volume\":{\"controlType\":\"attenuation\",\"level\":0.0,\"muted\":false,\"stepInterval\":0.05},\"isActiveInput\":true,\"isStandBy\":false,\"applications\":[{\"appId\":\"233637DE\",\"displayName\":\"YouTube\",\"namespaces\":[{\"name\":\"urn:x-cast:com.google.cast.media\"},{\"name\":\"urn:x-cast:com.google.youtube.mdx\"}],\"sessionId\":\"sim-session-6\",\"transportId\":\"web-6\",\"statusText\":\"YouTube\",\"isIdleScreen\":false,\"launchedFromCloud\":false}]}}",
+      "payloadType": 0,
+      "source": "receiver-0",
+      "version": 0
     }
   },
   {
@@ -3531,7 +3799,10 @@
         },
         "type": "RECEIVER_STATUS"
       },
-      "source": "receiver-0"
+      "payloadText": "{\"type\":\"RECEIVER_STATUS\",\"requestId\":0,\"status\":{\"volume\":{\"controlType\":\"attenuation\",\"level\":0.0,\"muted\":false,\"stepInterval\":0.05},\"isActiveInput\":true,\"isStandBy\":false,\"applications\":[{\"appId\":\"233637DE\",\"displayName\":\"YouTube\",\"namespaces\":[{\"name\":\"urn:x-cast:com.google.cast.media\"},{\"name\":\"urn:x-cast:com.google.youtube.mdx\"}],\"sessionId\":\"sim-session-6\",\"transportId\":\"web-6\",\"statusText\":\"YouTube\",\"isIdleScreen\":false,\"launchedFromCloud\":false}]}}",
+      "payloadType": 0,
+      "source": "receiver-0",
+      "version": 0
     }
   },
   {
@@ -3580,7 +3851,10 @@
         },
         "type": "RECEIVER_STATUS"
       },
-      "source": "receiver-0"
+      "payloadText": "{\"type\":\"RECEIVER_STATUS\",\"requestId\":1,\"status\":{\"volume\":{\"controlType\":\"attenuation\",\"level\":0.0,\"muted\":false,\"stepInterval\":0.05},\"isActiveInput\":true,\"isStandBy\":false,\"applications\":[{\"appId\":\"233637DE\",\"displayName\":\"YouTube\",\"namespaces\":[{\"name\":\"urn:x-cast:com.google.cast.media\"},{\"name\":\"urn:x-cast:com.google.youtube.mdx\"}],\"sessionId\":\"sim-session-6\",\"transportId\":\"web-6\",\"statusText\":\"YouTube\",\"isIdleScreen\":false,\"launchedFromCloud\":false}]}}",
+      "payloadType": 0,
+      "source": "receiver-0",
+      "version": 0
     }
   },
   {
@@ -3603,7 +3877,10 @@
         },
         "type": "mdxSessionStatus"
       },
-      "source": "web-6"
+      "payloadText": "{\"type\":\"mdxSessionStatus\",\"data\":{\"screenId\":\"sim-screen-1\",\"deviceId\":\"5bb2a2d0-7c3b-11ee-b962-0242ac120002\"}}",
+      "payloadType": 0,
+      "source": "web-6",
+      "version": 0
     }
   },
   {
@@ -3626,7 +3903,10 @@
         },
         "type": "mdxSessionStatus"
       },
-      "source": "web-6"
+      "payloadText": "{\"type\":\"mdxSessionStatus\",\"data\":{\"screenId\":\"sim-screen-2\",\"deviceId\":\"5bb2a2d0-7c3b-11ee-b962-0242ac120002\"}}",
+      "payloadType": 0,
+      "source": "web-6",
+      "version": 0
     }
   },
   {
@@ -3888,6 +4168,7 @@
         "speed": 0,
         "volume": 0
       },
+      "bodyText": "{\"name\": \"Kitchen TV\", \"model\": \"Chromecast Ultra\", \"volume\": 0, \"level\": 0.0, \"muted\": false, \"app\": \"233637DE\", \"app_name\": \"YouTube\", \"media\": null, \"messages\": [{\"ns\": \"tp.connection\", \"type\": \"CONNECT\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"GET_STATUS\", \"dest\": \"receiver-0\"}, {\"ns\": \"tp.heartbeat\", \"type\": \"PING\", \"dest\": \"receiver-0\"}, {\"ns\": \"unknown\", \"type\": \"UNKNOWN\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"BOGUS\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"SET_VOLUME\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"SET_VOLUME\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"SET_VOLUME\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"LAUNCH\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"LAUNCH\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"GET_STATUS\", \"dest\": \"receiver-0\"}, {\"ns\": \"tp.connection\", \"type\": \"CONNECT\", \"dest\": \"web-1\"}, {\"ns\": \"tp.connection\", \"type\": \"CONNECT\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"GET_STATUS\", \"dest\": \"receiver-0\"}, {\"ns\": \"tp.connection\", \"type\": \"CONNECT\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"GET_STATUS\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"LOAD\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"LOAD\", \"dest\": \"web-1\"}, {\"ns\": \"tp.connection\", \"type\": \"CLOSE\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"GET_STATUS\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"PAUSE\", \"dest\": \"web-1\"}, {\"ns\": \"tp.connection\", \"type\": \"CONNECT\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"GET_STATUS\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"PLAY\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"BOGUS\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"PLAY\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"PAUSE\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"SEEK\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"SEEK\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"SEEK\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"PAUSE\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"STOP\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"GET_STATUS\", \"dest\": \"web-1\"}, {\"ns\": \"receiver\", \"type\": \"STOP\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"LAUNCH\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"GET_STATUS\", \"dest\": \"receiver-0\"}, {\"ns\": \"urn:x-cast:com.google.youtube.mdx\", \"type\": \"getMdxSessionStatus\", \"dest\": \"web-6\"}, {\"ns\": \"urn:x-cast:com.google.youtube.mdx\", \"type\": \"getMdxSessionStatus\", \"dest\": \"web-6\"}], \"loads\": [{\"media\": {\"contentId\": \"http://127.0.0.1/movie.mp4\", \"contentType\": \"video/mp4\", \"streamType\": \"BUFFERED\", \"metadata\": {\"metadataType\": 0, \"title\": \"\\u00e9 \\ud83d\\udd0a\"}}, \"currentTime\": 13, \"autoplay\": false, \"activeTrackIds\": [1, 2]}, {\"media\": {\"contentId\": \"http://127.0.0.1/movie.mp4\", \"contentType\": \"video/mp4\", \"streamType\": \"BUFFERED\", \"metadata\": {\"metadataType\": 0, \"title\": \"\\u00e9 \\ud83d\\udd0a\"}}, \"currentTime\": 13, \"autoplay\": false, \"activeTrackIds\": [1, 2]}], \"screen_ids\": [\"sim-screen-1\", \"sim-screen-2\"], \"eureka\": [], \"no_https_eureka\": false, \"eureka_403\": false, \"connections\": 2, \"refuse\": false, \"silent\": false, \"drop_after\": 0, \"no_eureka\": false, \"refuse_load\": false, \"refuse_volume\": false, \"no_mdx\": true, \"no_pong\": true, \"speed\": 0.0, \"duration\": 120.0}",
       "code": 200
     }
   },
@@ -4180,6 +4461,7 @@
         "speed": 0,
         "volume": 0
       },
+      "bodyText": "{\"name\": \"Kitchen TV\", \"model\": \"Chromecast Ultra\", \"volume\": 0, \"level\": 0.0, \"muted\": false, \"app\": \"233637DE\", \"app_name\": \"YouTube\", \"media\": null, \"messages\": [{\"ns\": \"tp.connection\", \"type\": \"CONNECT\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"GET_STATUS\", \"dest\": \"receiver-0\"}, {\"ns\": \"tp.heartbeat\", \"type\": \"PING\", \"dest\": \"receiver-0\"}, {\"ns\": \"unknown\", \"type\": \"UNKNOWN\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"BOGUS\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"SET_VOLUME\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"SET_VOLUME\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"SET_VOLUME\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"LAUNCH\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"LAUNCH\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"GET_STATUS\", \"dest\": \"receiver-0\"}, {\"ns\": \"tp.connection\", \"type\": \"CONNECT\", \"dest\": \"web-1\"}, {\"ns\": \"tp.connection\", \"type\": \"CONNECT\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"GET_STATUS\", \"dest\": \"receiver-0\"}, {\"ns\": \"tp.connection\", \"type\": \"CONNECT\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"GET_STATUS\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"LOAD\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"LOAD\", \"dest\": \"web-1\"}, {\"ns\": \"tp.connection\", \"type\": \"CLOSE\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"GET_STATUS\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"PAUSE\", \"dest\": \"web-1\"}, {\"ns\": \"tp.connection\", \"type\": \"CONNECT\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"GET_STATUS\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"PLAY\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"BOGUS\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"PLAY\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"PAUSE\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"SEEK\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"SEEK\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"SEEK\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"PAUSE\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"STOP\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"GET_STATUS\", \"dest\": \"web-1\"}, {\"ns\": \"receiver\", \"type\": \"STOP\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"LAUNCH\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"GET_STATUS\", \"dest\": \"receiver-0\"}, {\"ns\": \"urn:x-cast:com.google.youtube.mdx\", \"type\": \"getMdxSessionStatus\", \"dest\": \"web-6\"}, {\"ns\": \"urn:x-cast:com.google.youtube.mdx\", \"type\": \"getMdxSessionStatus\", \"dest\": \"web-6\"}, {\"ns\": \"urn:x-cast:com.google.youtube.mdx\", \"type\": \"getMdxSessionStatus\", \"dest\": \"web-6\"}, {\"ns\": \"tp.heartbeat\", \"type\": \"PING\", \"dest\": \"receiver-0\"}], \"loads\": [{\"media\": {\"contentId\": \"http://127.0.0.1/movie.mp4\", \"contentType\": \"video/mp4\", \"streamType\": \"BUFFERED\", \"metadata\": {\"metadataType\": 0, \"title\": \"\\u00e9 \\ud83d\\udd0a\"}}, \"currentTime\": 13, \"autoplay\": false, \"activeTrackIds\": [1, 2]}, {\"media\": {\"contentId\": \"http://127.0.0.1/movie.mp4\", \"contentType\": \"video/mp4\", \"streamType\": \"BUFFERED\", \"metadata\": {\"metadataType\": 0, \"title\": \"\\u00e9 \\ud83d\\udd0a\"}}, \"currentTime\": 13, \"autoplay\": false, \"activeTrackIds\": [1, 2]}], \"screen_ids\": [\"sim-screen-1\", \"sim-screen-2\"], \"eureka\": [], \"no_https_eureka\": false, \"eureka_403\": false, \"connections\": 2, \"refuse\": false, \"silent\": true, \"drop_after\": 0, \"no_eureka\": false, \"refuse_load\": false, \"refuse_volume\": false, \"no_mdx\": true, \"no_pong\": true, \"speed\": 0.0, \"duration\": 120.0}",
       "code": 200
     }
   },
@@ -4464,6 +4746,7 @@
         "speed": 0,
         "volume": 0
       },
+      "bodyText": "{\"name\": \"Kitchen TV\", \"model\": \"Chromecast Ultra\", \"volume\": 0, \"level\": 0.0, \"muted\": false, \"app\": \"233637DE\", \"app_name\": \"YouTube\", \"media\": null, \"messages\": [{\"ns\": \"tp.connection\", \"type\": \"CONNECT\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"GET_STATUS\", \"dest\": \"receiver-0\"}, {\"ns\": \"tp.heartbeat\", \"type\": \"PING\", \"dest\": \"receiver-0\"}, {\"ns\": \"unknown\", \"type\": \"UNKNOWN\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"BOGUS\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"SET_VOLUME\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"SET_VOLUME\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"SET_VOLUME\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"LAUNCH\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"LAUNCH\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"GET_STATUS\", \"dest\": \"receiver-0\"}, {\"ns\": \"tp.connection\", \"type\": \"CONNECT\", \"dest\": \"web-1\"}, {\"ns\": \"tp.connection\", \"type\": \"CONNECT\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"GET_STATUS\", \"dest\": \"receiver-0\"}, {\"ns\": \"tp.connection\", \"type\": \"CONNECT\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"GET_STATUS\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"LOAD\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"LOAD\", \"dest\": \"web-1\"}, {\"ns\": \"tp.connection\", \"type\": \"CLOSE\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"GET_STATUS\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"PAUSE\", \"dest\": \"web-1\"}, {\"ns\": \"tp.connection\", \"type\": \"CONNECT\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"GET_STATUS\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"PLAY\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"BOGUS\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"PLAY\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"PAUSE\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"SEEK\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"SEEK\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"SEEK\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"PAUSE\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"STOP\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"GET_STATUS\", \"dest\": \"web-1\"}, {\"ns\": \"receiver\", \"type\": \"STOP\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"LAUNCH\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"GET_STATUS\", \"dest\": \"receiver-0\"}, {\"ns\": \"urn:x-cast:com.google.youtube.mdx\", \"type\": \"getMdxSessionStatus\", \"dest\": \"web-6\"}, {\"ns\": \"urn:x-cast:com.google.youtube.mdx\", \"type\": \"getMdxSessionStatus\", \"dest\": \"web-6\"}, {\"ns\": \"urn:x-cast:com.google.youtube.mdx\", \"type\": \"getMdxSessionStatus\", \"dest\": \"web-6\"}, {\"ns\": \"tp.heartbeat\", \"type\": \"PING\", \"dest\": \"receiver-0\"}], \"loads\": [{\"media\": {\"contentId\": \"http://127.0.0.1/movie.mp4\", \"contentType\": \"video/mp4\", \"streamType\": \"BUFFERED\", \"metadata\": {\"metadataType\": 0, \"title\": \"\\u00e9 \\ud83d\\udd0a\"}}, \"currentTime\": 13, \"autoplay\": false, \"activeTrackIds\": [1, 2]}, {\"media\": {\"contentId\": \"http://127.0.0.1/movie.mp4\", \"contentType\": \"video/mp4\", \"streamType\": \"BUFFERED\", \"metadata\": {\"metadataType\": 0, \"title\": \"\\u00e9 \\ud83d\\udd0a\"}}, \"currentTime\": 13, \"autoplay\": false, \"activeTrackIds\": [1, 2]}], \"screen_ids\": [\"sim-screen-1\", \"sim-screen-2\"], \"eureka\": [], \"no_https_eureka\": false, \"eureka_403\": false, \"connections\": 2, \"refuse\": false, \"silent\": false, \"drop_after\": 0, \"no_eureka\": false, \"refuse_load\": false, \"refuse_volume\": false, \"no_mdx\": false, \"no_pong\": false, \"speed\": 0.0, \"duration\": 120.0}",
       "code": 200
     }
   },
@@ -4513,7 +4796,10 @@
         },
         "type": "RECEIVER_STATUS"
       },
-      "source": "receiver-0"
+      "payloadText": "{\"type\":\"RECEIVER_STATUS\",\"requestId\":19,\"status\":{\"volume\":{\"controlType\":\"attenuation\",\"level\":0.0,\"muted\":false,\"stepInterval\":0.05},\"isActiveInput\":true,\"isStandBy\":false,\"applications\":[{\"appId\":\"233637DE\",\"displayName\":\"YouTube\",\"namespaces\":[{\"name\":\"urn:x-cast:com.google.cast.media\"},{\"name\":\"urn:x-cast:com.google.youtube.mdx\"}],\"sessionId\":\"sim-session-6\",\"transportId\":\"web-6\",\"statusText\":\"YouTube\",\"isIdleScreen\":false,\"launchedFromCloud\":false}]}}",
+      "payloadType": 0,
+      "source": "receiver-0",
+      "version": 0
     }
   },
   {
@@ -4790,6 +5076,7 @@
         "speed": 0,
         "volume": 0
       },
+      "bodyText": "{\"name\": \"Kitchen TV\", \"model\": \"Chromecast Ultra\", \"volume\": 0, \"level\": 0.0, \"muted\": false, \"app\": \"233637DE\", \"app_name\": \"YouTube\", \"media\": null, \"messages\": [{\"ns\": \"tp.connection\", \"type\": \"CONNECT\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"GET_STATUS\", \"dest\": \"receiver-0\"}, {\"ns\": \"tp.heartbeat\", \"type\": \"PING\", \"dest\": \"receiver-0\"}, {\"ns\": \"unknown\", \"type\": \"UNKNOWN\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"BOGUS\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"SET_VOLUME\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"SET_VOLUME\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"SET_VOLUME\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"LAUNCH\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"LAUNCH\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"GET_STATUS\", \"dest\": \"receiver-0\"}, {\"ns\": \"tp.connection\", \"type\": \"CONNECT\", \"dest\": \"web-1\"}, {\"ns\": \"tp.connection\", \"type\": \"CONNECT\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"GET_STATUS\", \"dest\": \"receiver-0\"}, {\"ns\": \"tp.connection\", \"type\": \"CONNECT\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"GET_STATUS\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"LOAD\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"LOAD\", \"dest\": \"web-1\"}, {\"ns\": \"tp.connection\", \"type\": \"CLOSE\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"GET_STATUS\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"PAUSE\", \"dest\": \"web-1\"}, {\"ns\": \"tp.connection\", \"type\": \"CONNECT\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"GET_STATUS\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"PLAY\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"BOGUS\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"PLAY\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"PAUSE\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"SEEK\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"SEEK\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"SEEK\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"PAUSE\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"STOP\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"GET_STATUS\", \"dest\": \"web-1\"}, {\"ns\": \"receiver\", \"type\": \"STOP\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"LAUNCH\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"GET_STATUS\", \"dest\": \"receiver-0\"}, {\"ns\": \"urn:x-cast:com.google.youtube.mdx\", \"type\": \"getMdxSessionStatus\", \"dest\": \"web-6\"}, {\"ns\": \"urn:x-cast:com.google.youtube.mdx\", \"type\": \"getMdxSessionStatus\", \"dest\": \"web-6\"}, {\"ns\": \"urn:x-cast:com.google.youtube.mdx\", \"type\": \"getMdxSessionStatus\", \"dest\": \"web-6\"}, {\"ns\": \"tp.heartbeat\", \"type\": \"PING\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"GET_STATUS\", \"dest\": \"receiver-0\"}], \"loads\": [{\"media\": {\"contentId\": \"http://127.0.0.1/movie.mp4\", \"contentType\": \"video/mp4\", \"streamType\": \"BUFFERED\", \"metadata\": {\"metadataType\": 0, \"title\": \"\\u00e9 \\ud83d\\udd0a\"}}, \"currentTime\": 13, \"autoplay\": false, \"activeTrackIds\": [1, 2]}, {\"media\": {\"contentId\": \"http://127.0.0.1/movie.mp4\", \"contentType\": \"video/mp4\", \"streamType\": \"BUFFERED\", \"metadata\": {\"metadataType\": 0, \"title\": \"\\u00e9 \\ud83d\\udd0a\"}}, \"currentTime\": 13, \"autoplay\": false, \"activeTrackIds\": [1, 2]}], \"screen_ids\": [\"sim-screen-1\", \"sim-screen-2\"], \"eureka\": [], \"no_https_eureka\": false, \"eureka_403\": false, \"connections\": 2, \"refuse\": false, \"silent\": false, \"drop_after\": 0, \"no_eureka\": false, \"refuse_load\": false, \"refuse_volume\": false, \"no_mdx\": false, \"no_pong\": false, \"speed\": 0.0, \"duration\": 120.0}",
       "code": 200
     }
   },
@@ -5067,6 +5354,7 @@
         "speed": 0,
         "volume": 0
       },
+      "bodyText": "{\"name\": \"Kitchen TV\", \"model\": \"Chromecast Ultra\", \"volume\": 0, \"level\": 0.0, \"muted\": false, \"app\": \"233637DE\", \"app_name\": \"YouTube\", \"media\": null, \"messages\": [{\"ns\": \"tp.connection\", \"type\": \"CONNECT\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"GET_STATUS\", \"dest\": \"receiver-0\"}, {\"ns\": \"tp.heartbeat\", \"type\": \"PING\", \"dest\": \"receiver-0\"}, {\"ns\": \"unknown\", \"type\": \"UNKNOWN\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"BOGUS\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"SET_VOLUME\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"SET_VOLUME\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"SET_VOLUME\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"LAUNCH\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"LAUNCH\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"GET_STATUS\", \"dest\": \"receiver-0\"}, {\"ns\": \"tp.connection\", \"type\": \"CONNECT\", \"dest\": \"web-1\"}, {\"ns\": \"tp.connection\", \"type\": \"CONNECT\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"GET_STATUS\", \"dest\": \"receiver-0\"}, {\"ns\": \"tp.connection\", \"type\": \"CONNECT\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"GET_STATUS\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"LOAD\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"LOAD\", \"dest\": \"web-1\"}, {\"ns\": \"tp.connection\", \"type\": \"CLOSE\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"GET_STATUS\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"PAUSE\", \"dest\": \"web-1\"}, {\"ns\": \"tp.connection\", \"type\": \"CONNECT\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"GET_STATUS\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"PLAY\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"BOGUS\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"PLAY\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"PAUSE\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"SEEK\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"SEEK\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"SEEK\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"PAUSE\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"STOP\", \"dest\": \"web-1\"}, {\"ns\": \"media\", \"type\": \"GET_STATUS\", \"dest\": \"web-1\"}, {\"ns\": \"receiver\", \"type\": \"STOP\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"LAUNCH\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"GET_STATUS\", \"dest\": \"receiver-0\"}, {\"ns\": \"urn:x-cast:com.google.youtube.mdx\", \"type\": \"getMdxSessionStatus\", \"dest\": \"web-6\"}, {\"ns\": \"urn:x-cast:com.google.youtube.mdx\", \"type\": \"getMdxSessionStatus\", \"dest\": \"web-6\"}, {\"ns\": \"urn:x-cast:com.google.youtube.mdx\", \"type\": \"getMdxSessionStatus\", \"dest\": \"web-6\"}, {\"ns\": \"tp.heartbeat\", \"type\": \"PING\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"GET_STATUS\", \"dest\": \"receiver-0\"}], \"loads\": [{\"media\": {\"contentId\": \"http://127.0.0.1/movie.mp4\", \"contentType\": \"video/mp4\", \"streamType\": \"BUFFERED\", \"metadata\": {\"metadataType\": 0, \"title\": \"\\u00e9 \\ud83d\\udd0a\"}}, \"currentTime\": 13, \"autoplay\": false, \"activeTrackIds\": [1, 2]}, {\"media\": {\"contentId\": \"http://127.0.0.1/movie.mp4\", \"contentType\": \"video/mp4\", \"streamType\": \"BUFFERED\", \"metadata\": {\"metadataType\": 0, \"title\": \"\\u00e9 \\ud83d\\udd0a\"}}, \"currentTime\": 13, \"autoplay\": false, \"activeTrackIds\": [1, 2]}], \"screen_ids\": [\"sim-screen-1\", \"sim-screen-2\"], \"eureka\": [], \"no_https_eureka\": false, \"eureka_403\": false, \"connections\": 0, \"refuse\": false, \"silent\": false, \"drop_after\": 0, \"no_eureka\": false, \"refuse_load\": false, \"refuse_volume\": false, \"no_mdx\": false, \"no_pong\": false, \"speed\": 0.0, \"duration\": 120.0}",
       "code": 200
     }
   },
@@ -5108,6 +5396,7 @@
         "speed": 0,
         "volume": 0
       },
+      "bodyText": "{\"name\": \"Kitchen TV\", \"model\": \"Chromecast Ultra\", \"volume\": 0, \"level\": 0.0, \"muted\": false, \"app\": \"233637DE\", \"app_name\": \"YouTube\", \"media\": null, \"messages\": [], \"loads\": [], \"screen_ids\": [], \"eureka\": [], \"no_https_eureka\": false, \"eureka_403\": false, \"connections\": 0, \"refuse\": false, \"silent\": false, \"drop_after\": 1, \"no_eureka\": false, \"refuse_load\": false, \"refuse_volume\": false, \"no_mdx\": false, \"no_pong\": false, \"speed\": 0.0, \"duration\": 120.0}",
       "code": 200
     }
   },
@@ -5177,7 +5466,10 @@
         },
         "type": "RECEIVER_STATUS"
       },
-      "source": "receiver-0"
+      "payloadText": "{\"type\":\"RECEIVER_STATUS\",\"requestId\":20,\"status\":{\"volume\":{\"controlType\":\"attenuation\",\"level\":0.0,\"muted\":false,\"stepInterval\":0.05},\"isActiveInput\":true,\"isStandBy\":false,\"applications\":[{\"appId\":\"233637DE\",\"displayName\":\"YouTube\",\"namespaces\":[{\"name\":\"urn:x-cast:com.google.cast.media\"},{\"name\":\"urn:x-cast:com.google.youtube.mdx\"}],\"sessionId\":\"sim-session-6\",\"transportId\":\"web-6\",\"statusText\":\"YouTube\",\"isIdleScreen\":false,\"launchedFromCloud\":false}]}}",
+      "payloadType": 0,
+      "source": "receiver-0",
+      "version": 0
     }
   },
   {
@@ -5225,6 +5517,172 @@
         "speed": 0,
         "volume": 0
       },
+      "bodyText": "{\"name\": \"Kitchen TV\", \"model\": \"Chromecast Ultra\", \"volume\": 0, \"level\": 0.0, \"muted\": false, \"app\": \"233637DE\", \"app_name\": \"YouTube\", \"media\": null, \"messages\": [{\"ns\": \"tp.connection\", \"type\": \"CONNECT\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"GET_STATUS\", \"dest\": \"receiver-0\"}], \"loads\": [], \"screen_ids\": [], \"eureka\": [], \"no_https_eureka\": false, \"eureka_403\": false, \"connections\": 0, \"refuse\": false, \"silent\": false, \"drop_after\": 0, \"no_eureka\": false, \"refuse_load\": false, \"refuse_volume\": false, \"no_mdx\": false, \"no_pong\": false, \"speed\": 0.0, \"duration\": 120.0}",
+      "code": 200
+    }
+  },
+  {
+    "step": "open sender-a",
+    "value": "TLS"
+  },
+  {
+    "step": "send sender-a",
+    "value": {
+      "destination": "receiver-0",
+      "namespace": "urn:x-cast:com.google.cast.receiver",
+      "payload": "{\"type\":\"SET_VOLUME\",\"volume\":42}"
+    }
+  },
+  {
+    "step": "closed sender-a",
+    "value": true
+  },
+  {
+    "step": "open sender-a",
+    "value": "TLS"
+  },
+  {
+    "step": "send sender-a",
+    "value": {
+      "destination": "receiver-0",
+      "namespace": "urn:x-cast:com.google.cast.receiver",
+      "payload": "{\"type\":\"SET_VOLUME\",\"volume\":{\"level\":\"bad\"}}"
+    }
+  },
+  {
+    "step": "closed sender-a",
+    "value": true
+  },
+  {
+    "step": "open sender-a",
+    "value": "TLS"
+  },
+  {
+    "step": "send sender-a",
+    "value": {
+      "destination": "receiver-0",
+      "namespace": "urn:x-cast:com.google.cast.receiver",
+      "payload": "{\"type\":\"GET_STATUS\",\"requestId\":1}"
+    }
+  },
+  {
+    "step": "reply sender-a",
+    "value": {
+      "destination": "sender-a",
+      "namespace": "urn:x-cast:com.google.cast.receiver",
+      "payload": {
+        "requestId": 1,
+        "status": {
+          "applications": [
+            {
+              "appId": "233637DE",
+              "displayName": "YouTube",
+              "isIdleScreen": false,
+              "launchedFromCloud": false,
+              "namespaces": [
+                {
+                  "name": "urn:x-cast:com.google.cast.media"
+                },
+                {
+                  "name": "urn:x-cast:com.google.youtube.mdx"
+                }
+              ],
+              "sessionId": "sim-session-6",
+              "statusText": "YouTube",
+              "transportId": "web-6"
+            }
+          ],
+          "isActiveInput": true,
+          "isStandBy": false,
+          "volume": {
+            "controlType": "attenuation",
+            "level": 0,
+            "muted": false,
+            "stepInterval": 0.05
+          }
+        },
+        "type": "RECEIVER_STATUS"
+      },
+      "payloadText": "{\"type\":\"RECEIVER_STATUS\",\"requestId\":1,\"status\":{\"volume\":{\"controlType\":\"attenuation\",\"level\":0.0,\"muted\":false,\"stepInterval\":0.05},\"isActiveInput\":true,\"isStandBy\":false,\"applications\":[{\"appId\":\"233637DE\",\"displayName\":\"YouTube\",\"namespaces\":[{\"name\":\"urn:x-cast:com.google.cast.media\"},{\"name\":\"urn:x-cast:com.google.youtube.mdx\"}],\"sessionId\":\"sim-session-6\",\"transportId\":\"web-6\",\"statusText\":\"YouTube\",\"isIdleScreen\":false,\"launchedFromCloud\":false}]}}",
+      "payloadType": 0,
+      "source": "receiver-0",
+      "version": 0
+    }
+  },
+  {
+    "step": "send sender-a",
+    "value": {
+      "destination": "web-6",
+      "namespace": "urn:x-cast:com.google.cast.media",
+      "payload": "{\"type\":\"LOAD\",\"media\":42}"
+    }
+  },
+  {
+    "step": "closed sender-a",
+    "value": true
+  },
+  {
+    "step": "GET 8008 /_sim/state ",
+    "value": {
+      "body": {
+        "app": "233637DE",
+        "app_name": "YouTube",
+        "connections": 0,
+        "drop_after": 0,
+        "duration": 120,
+        "eureka": [],
+        "eureka_403": false,
+        "level": 0,
+        "loads": [],
+        "media": null,
+        "messages": [
+          {
+            "dest": "receiver-0",
+            "ns": "tp.connection",
+            "type": "CONNECT"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "GET_STATUS"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "SET_VOLUME"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "SET_VOLUME"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "GET_STATUS"
+          },
+          {
+            "dest": "web-6",
+            "ns": "media",
+            "type": "LOAD"
+          }
+        ],
+        "model": "Chromecast Ultra",
+        "muted": false,
+        "name": "Kitchen TV",
+        "no_eureka": false,
+        "no_https_eureka": false,
+        "no_mdx": false,
+        "no_pong": false,
+        "refuse": false,
+        "refuse_load": false,
+        "refuse_volume": false,
+        "screen_ids": [],
+        "silent": false,
+        "speed": 0,
+        "volume": 0
+      },
+      "bodyText": "{\"name\": \"Kitchen TV\", \"model\": \"Chromecast Ultra\", \"volume\": 0, \"level\": 0.0, \"muted\": false, \"app\": \"233637DE\", \"app_name\": \"YouTube\", \"media\": null, \"messages\": [{\"ns\": \"tp.connection\", \"type\": \"CONNECT\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"GET_STATUS\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"SET_VOLUME\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"SET_VOLUME\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"GET_STATUS\", \"dest\": \"receiver-0\"}, {\"ns\": \"media\", \"type\": \"LOAD\", \"dest\": \"web-6\"}], \"loads\": [], \"screen_ids\": [], \"eureka\": [], \"no_https_eureka\": false, \"eureka_403\": false, \"connections\": 0, \"refuse\": false, \"silent\": false, \"drop_after\": 0, \"no_eureka\": false, \"refuse_load\": false, \"refuse_volume\": false, \"no_mdx\": false, \"no_pong\": false, \"speed\": 0.0, \"duration\": 120.0}",
       "code": 200
     }
   },
@@ -5284,6 +5742,26 @@
             "dest": "receiver-0",
             "ns": "receiver",
             "type": "GET_STATUS"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "SET_VOLUME"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "SET_VOLUME"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "GET_STATUS"
+          },
+          {
+            "dest": "web-6",
+            "ns": "media",
+            "type": "LOAD"
           }
         ],
         "model": "Chromecast Ultra",
@@ -5301,6 +5779,7 @@
         "speed": 0,
         "volume": 0
       },
+      "bodyText": "{\"name\": \"Kitchen TV\", \"model\": \"Chromecast Ultra\", \"volume\": 0, \"level\": 0.0, \"muted\": false, \"app\": \"233637DE\", \"app_name\": \"YouTube\", \"media\": null, \"messages\": [{\"ns\": \"tp.connection\", \"type\": \"CONNECT\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"GET_STATUS\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"SET_VOLUME\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"SET_VOLUME\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"GET_STATUS\", \"dest\": \"receiver-0\"}, {\"ns\": \"media\", \"type\": \"LOAD\", \"dest\": \"web-6\"}], \"loads\": [], \"screen_ids\": [], \"eureka\": [], \"no_https_eureka\": false, \"eureka_403\": false, \"connections\": 0, \"refuse\": true, \"silent\": false, \"drop_after\": 0, \"no_eureka\": false, \"refuse_load\": false, \"refuse_volume\": false, \"no_mdx\": false, \"no_pong\": false, \"speed\": 0.0, \"duration\": 120.0}",
       "code": 200
     }
   },
@@ -5338,6 +5817,7 @@
         "speed": 0,
         "volume": 30
       },
+      "bodyText": "{\"name\": \"Kitchen TV\", \"model\": \"Chromecast Ultra\", \"volume\": 30, \"level\": 0.3, \"muted\": false, \"app\": \"\", \"app_name\": \"\", \"media\": null, \"messages\": [], \"loads\": [], \"screen_ids\": [], \"eureka\": [], \"no_https_eureka\": false, \"eureka_403\": false, \"connections\": 0, \"refuse\": false, \"silent\": false, \"drop_after\": 0, \"no_eureka\": false, \"refuse_load\": false, \"refuse_volume\": false, \"no_mdx\": false, \"no_pong\": false, \"speed\": 0.0, \"duration\": 0.05}",
       "code": 200
     }
   },
@@ -5388,7 +5868,10 @@
         },
         "type": "RECEIVER_STATUS"
       },
-      "source": "receiver-0"
+      "payloadText": "{\"type\":\"RECEIVER_STATUS\",\"requestId\":21,\"status\":{\"volume\":{\"controlType\":\"attenuation\",\"level\":0.3,\"muted\":false,\"stepInterval\":0.05},\"isActiveInput\":true,\"isStandBy\":false,\"applications\":[{\"appId\":\"CC1AD845\",\"displayName\":\"Default Media Receiver\",\"namespaces\":[{\"name\":\"urn:x-cast:com.google.cast.media\"}],\"sessionId\":\"sim-session-7\",\"transportId\":\"web-7\",\"statusText\":\"Default Media Receiver\",\"isIdleScreen\":false,\"launchedFromCloud\":false}]}}",
+      "payloadType": 0,
+      "source": "receiver-0",
+      "version": 0
     }
   },
   {
@@ -5434,7 +5917,10 @@
         },
         "type": "RECEIVER_STATUS"
       },
-      "source": "receiver-0"
+      "payloadText": "{\"type\":\"RECEIVER_STATUS\",\"requestId\":1,\"status\":{\"volume\":{\"controlType\":\"attenuation\",\"level\":0.3,\"muted\":false,\"stepInterval\":0.05},\"isActiveInput\":true,\"isStandBy\":false,\"applications\":[{\"appId\":\"CC1AD845\",\"displayName\":\"Default Media Receiver\",\"namespaces\":[{\"name\":\"urn:x-cast:com.google.cast.media\"}],\"sessionId\":\"sim-session-7\",\"transportId\":\"web-7\",\"statusText\":\"Default Media Receiver\",\"isIdleScreen\":false,\"launchedFromCloud\":false}]}}",
+      "payloadType": 0,
+      "source": "receiver-0",
+      "version": 0
     }
   },
   {
@@ -5482,7 +5968,10 @@
         ],
         "type": "MEDIA_STATUS"
       },
-      "source": "web-7"
+      "payloadText": "{\"type\":\"MEDIA_STATUS\",\"requestId\":22,\"status\":[{\"mediaSessionId\":8,\"playbackRate\":1,\"playerState\":\"PLAYING\",\"currentTime\":0.0,\"supportedMediaCommands\":274447,\"volume\":{\"level\":1,\"muted\":false},\"activeTrackIds\":[],\"currentItemId\":1,\"repeatMode\":\"REPEAT_OFF\",\"media\":{\"contentId\":\"http://127.0.0.1/short.mp4\",\"duration\":0.05}}]}",
+      "payloadType": 0,
+      "source": "web-7",
+      "version": 0
     }
   },
   {
@@ -5508,7 +5997,10 @@
         ],
         "type": "MEDIA_STATUS"
       },
-      "source": "web-7"
+      "payloadText": "{\"type\":\"MEDIA_STATUS\",\"requestId\":0,\"status\":[{\"mediaSessionId\":8,\"playbackRate\":1,\"playerState\":\"IDLE\",\"currentTime\":0.05,\"supportedMediaCommands\":274447,\"volume\":{\"level\":1,\"muted\":false},\"idleReason\":\"FINISHED\"}]}",
+      "payloadType": 0,
+      "source": "web-7",
+      "version": 0
     }
   },
   {
@@ -5571,6 +6063,7 @@
         "speed": 100,
         "volume": 30
       },
+      "bodyText": "{\"name\": \"Kitchen TV\", \"model\": \"Chromecast Ultra\", \"volume\": 30, \"level\": 0.3, \"muted\": false, \"app\": \"CC1AD845\", \"app_name\": \"Default Media Receiver\", \"media\": null, \"messages\": [{\"ns\": \"receiver\", \"type\": \"LAUNCH\", \"dest\": \"receiver-0\"}, {\"ns\": \"receiver\", \"type\": \"GET_STATUS\", \"dest\": \"receiver-0\"}, {\"ns\": \"tp.connection\", \"type\": \"CONNECT\", \"dest\": \"web-7\"}, {\"ns\": \"media\", \"type\": \"LOAD\", \"dest\": \"web-7\"}], \"loads\": [{\"media\": {\"contentId\": \"http://127.0.0.1/short.mp4\"}, \"currentTime\": null, \"autoplay\": null, \"activeTrackIds\": null}], \"screen_ids\": [], \"eureka\": [], \"no_https_eureka\": false, \"eureka_403\": false, \"connections\": 1, \"refuse\": false, \"silent\": false, \"drop_after\": 0, \"no_eureka\": false, \"refuse_load\": false, \"refuse_volume\": false, \"no_mdx\": false, \"no_pong\": false, \"speed\": 100.0, \"duration\": 0.05}",
       "code": 200
     }
   },
@@ -5604,6 +6097,7 @@
         "speed": 1,
         "volume": 30
       },
+      "bodyText": "{\"name\": \"Kitchen TV\", \"model\": \"Chromecast Ultra\", \"volume\": 30, \"level\": 0.3, \"muted\": false, \"app\": \"\", \"app_name\": \"\", \"media\": null, \"messages\": [], \"loads\": [], \"screen_ids\": [], \"eureka\": [], \"no_https_eureka\": false, \"eureka_403\": false, \"connections\": 0, \"refuse\": false, \"silent\": false, \"drop_after\": 0, \"no_eureka\": false, \"refuse_load\": false, \"refuse_volume\": false, \"no_mdx\": false, \"no_pong\": false, \"speed\": 1.0, \"duration\": 600.0}",
       "code": 200
     }
   },
@@ -5623,7 +6117,10 @@
       "payload": {
         "type": "PING"
       },
-      "source": "receiver-0"
+      "payloadText": "{\"type\":\"PING\"}",
+      "payloadType": 0,
+      "source": "receiver-0",
+      "version": 0
     }
   }
 ]

@@ -214,6 +214,9 @@ func (s *Sim) receiveLocked(c *connection, kind string, rid any, p *py.Object) b
 			return true
 		}
 		vol := py.AsObject(p.Get("volume"))
+		if vol == nil && py.Truthy(p.Get("volume")) {
+			return false
+		}
 		if vol.Has("level") {
 			level, ok := asFloat(vol.Get("level"))
 			if !ok {
@@ -241,12 +244,6 @@ func (s *Sim) mediaCommandLocked(c *connection, kind string, rid any, p *py.Obje
 		send(s.mediaLocked(rid))
 		return true
 	case "LOAD":
-		s.loads = append(s.loads, simkit.Dict("media", p.Get("media"), "currentTime", p.Get("currentTime"),
-			"autoplay", p.Get("autoplay"), "activeTrackIds", p.Get("activeTrackIds")))
-		if s.refuseLoad {
-			send(simkit.Dict("type", "LOAD_FAILED", "requestId", rid, "itemId", 1, "detailedErrorCode", 104))
-			return true
-		}
 		info := py.NewObject()
 		if given := py.AsObject(p.Get("media")); given != nil {
 			for _, k := range given.Keys {
@@ -254,6 +251,12 @@ func (s *Sim) mediaCommandLocked(c *connection, kind string, rid any, p *py.Obje
 			}
 		} else if py.Truthy(p.Get("media")) {
 			return false
+		}
+		s.loads = append(s.loads, simkit.Dict("media", p.Get("media"), "currentTime", p.Get("currentTime"),
+			"autoplay", p.Get("autoplay"), "activeTrackIds", p.Get("activeTrackIds")))
+		if s.refuseLoad {
+			send(simkit.Dict("type", "LOAD_FAILED", "requestId", rid, "itemId", 1, "detailedErrorCode", 104))
+			return true
 		}
 		if s.media != nil {
 			s.endLocked("INTERRUPTED")

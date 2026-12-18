@@ -7,7 +7,6 @@ package cast
 
 import (
 	"crypto/tls"
-	"fmt"
 	"net"
 	"sync"
 	"time"
@@ -274,11 +273,28 @@ func (s *Sim) stateLocked() *py.Object {
 func (s *Sim) State() *py.Object {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	v, err := py.Load([]byte(py.Dumps(s.stateLocked(), true)))
-	if err != nil {
-		panic(fmt.Sprintf("invalid simulator state: %v", err))
+	return clone(s.stateLocked()).(*py.Object)
+}
+
+// clone keeps a snapshot independent even for nested LOAD metadata and track
+// arrays. The state consists of the ordered JSON values accepted by py.Load.
+func clone(v any) any {
+	switch value := v.(type) {
+	case *py.Object:
+		out := py.NewObject()
+		for _, key := range value.Keys {
+			out.Set(key, clone(value.Get(key)))
+		}
+		return out
+	case []any:
+		out := make([]any, len(value))
+		for i, item := range value {
+			out[i] = clone(item)
+		}
+		return out
+	default:
+		return v
 	}
-	return py.AsObject(v)
 }
 
 // Set applies controls as POST /_sim/set would.

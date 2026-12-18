@@ -1,6 +1,6 @@
 //go:build linux || darwin
 
-package cast_test
+package cast
 
 import (
 	"net"
@@ -9,24 +9,38 @@ import (
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/contract"
-	"github.com/eyadsibai/beam-tv/core/internal/sim/cast"
 )
 
 func TestCloseReleasesListenersAndPendingHandshakes(t *testing.T) {
-	host := contract.Loopback(t, cast.CastPort, cast.HTTPPort, cast.HTTPSPort)
-	s, err := cast.Start(cast.Options{Host: host})
+	host := contract.Loopback(t, CastPort, HTTPPort, HTTPSPort)
+	s, err := Start(Options{Host: host})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { s.Close() })
 	// A plain connection to each listener never finishes a TLS handshake or
 	// an HTTP request. Closing the simulator must not wait for a deadline.
-	for _, port := range []int{cast.CastPort, cast.HTTPPort, cast.HTTPSPort} {
+	for _, port := range []int{CastPort, HTTPPort, HTTPSPort} {
 		c, err := net.DialTimeout("tcp", net.JoinHostPort(host, strconv.Itoa(port)), time.Second)
 		if err != nil {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { c.Close() })
+	}
+	// Observe all three connections admitted, so the close exercises pending
+	// clients even on a runner that schedules the accept goroutines late.
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		s.mu.Lock()
+		open := len(s.sockets)
+		s.mu.Unlock()
+		if open == 3 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("only %d pending connections admitted", open)
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 	done := make(chan struct{})
 	go func() { s.Close(); close(done) }()
@@ -35,7 +49,7 @@ func TestCloseReleasesListenersAndPendingHandshakes(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("closing the simulator left pending clients")
 	}
-	next, err := cast.Start(cast.Options{Host: host})
+	next, err := Start(Options{Host: host})
 	if err != nil {
 		t.Fatal("reopening the ports:", err)
 	}
@@ -44,7 +58,7 @@ func TestCloseReleasesListenersAndPendingHandshakes(t *testing.T) {
 
 func TestRequiresNumericLoopback(t *testing.T) {
 	for _, host := range []string{"localhost", "not-a-host.invalid", "192.0.2.1"} {
-		s, err := cast.Start(cast.Options{Host: host})
+		s, err := Start(Options{Host: host})
 		if err == nil {
 			s.Close()
 			t.Fatalf("simulator accepted %q", host)

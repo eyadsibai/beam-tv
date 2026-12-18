@@ -1,7 +1,7 @@
 //go:build linux || darwin
 
 // Package chromecast holds beam's Google Cast commands to the same output, exit
-// status and device effects in both dispatchers. The unchanged Cast simulator
+// status and device effects. The native Cast simulator
 // serves its receiver and Eureka endpoints on a loopback address of the test's
 // own. YouTube gets as far as the simulator's screen ID; outbound HTTPS goes to
 // the dead proxy provided by contract.New.
@@ -10,15 +10,11 @@ package chromecast
 import (
 	"fmt"
 	"os"
-	"os/exec"
 	"slices"
-	"strings"
-	"syscall"
 	"testing"
-	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/contract"
-	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/beam-tv/core/internal/sim/cast"
 )
 
 const (
@@ -30,22 +26,6 @@ const (
 
 func TestMain(m *testing.M) { contract.Main(m, nil) }
 
-type castSim struct {
-	host string
-	proc *contract.Process
-}
-
-func (s *castSim) Host() string     { return s.host }
-func (s *castSim) ControlPort() int { return 8008 }
-
-func (s *castSim) Close() error {
-	if !s.proc.Ended() {
-		s.proc.Signal(syscall.SIGTERM)
-	}
-	s.proc.Wait()
-	return nil
-}
-
 type home struct {
 	*contract.Home
 	t   *testing.T
@@ -54,66 +34,33 @@ type home struct {
 
 func newCast(t *testing.T) *home {
 	t.Helper()
-	return newCastWithPython(t, "exec python3 -B")
-}
-
-func newCastWithPython(t *testing.T, python string) *home {
-	t.Helper()
 	t.Parallel()
 	h := &home{Home: contract.New(t), t: t}
-	for _, tool := range []string{"python3", "openssl"} {
-		path, err := exec.LookPath(tool)
-		contract.Need(t, err == nil, "the Cast simulator needs "+tool)
-		if tool == "openssl" {
-			// Keep the general contract home allowlist unchanged. Only the
-			// simulator uses this stand-in, to make its throwaway certificate:
-			// anything else is refused, and said at the end.
-			h.Stub(tool, `[ "$1" = req ] && exec `+py.ShellQuote(path)+` "$@"
-printf '%s\n' "$*" >>"$HOME/openssl-runs"
-echo "openssl $*: only the Cast simulator's openssl req" >&2
-exit 127`)
-		}
-	}
-	host := contract.Loopback(t, 8009, 8443, 8008)
+	host := contract.Loopback(t, cast.CastPort, cast.HTTPSPort, cast.HTTPPort)
 	h.sim = contract.NewSim(t, func() (contract.Simulator, error) {
-		script := py.ShellQuote(contract.Repo("tests", "sim", "cast_sim.py"))
-		p := h.Script(python + " " + script + " --host " + host)
-		p.CloseInput()
-		h.Within(60*time.Second, "the Cast simulator to start", func() bool {
-			return strings.Contains(p.Out(), "Cast simulator on "+host) || p.Ended()
-		})
-		if p.Ended() {
-			return nil, fmt.Errorf("Cast simulator exited: %q", p.Wait().Err)
-		}
-		return &castSim{host, p}, nil
+		return cast.Start(cast.Options{Host: host})
 	})
 	h.Stub("avahi-resolve", "exit 1")
 	h.Stub("uv", `printf '%s\n' "$*" >>"$HOME/uv-runs"; exit 127`)
 	t.Cleanup(func() {
-		for tool, runs := range map[string]string{"uv": "uv-runs", "openssl": "openssl-runs"} {
-			if out, err := os.ReadFile(h.Path(runs)); err == nil {
-				t.Errorf("a Cast command ran %s: %q", tool, out)
-			} else if !os.IsNotExist(err) {
-				t.Error(err)
-			}
+		if out, err := os.ReadFile(h.Path("uv-runs")); err == nil {
+			t.Errorf("a Cast command ran uv: %q", out)
+		} else if !os.IsNotExist(err) {
+			t.Error(err)
 		}
 	})
 	h.tv(h.sim.Host())
 	return h
 }
 
-// openssl is in the home for the simulator's certificate (openssl req) and nothing else:
-// anything else that runs it, as beam might, is refused and said.
-func TestOpensslIsTheSimulatorsOnly(t *testing.T) {
+// The certificate is generated in Go. Running the full simulator no longer
+// requires the openssl executable in the sealed home's PATH.
+func TestSimulatorDoesNotNeedOpenssl(t *testing.T) {
 	h := newCast(t)
-	r := h.Script("openssl version").Wait()
-	if r.Code != 127 || !strings.Contains(r.Err, "openssl version: only the Cast simulator's openssl req") {
-		t.Errorf("openssl version: code %d, said %q", r.Code, r.Err)
+	if _, err := os.Lstat(h.Path("bin/openssl")); !os.IsNotExist(err) {
+		t.Fatalf("openssl should not be installed in the contract home: %v", err)
 	}
-	if runs, err := os.ReadFile(h.Path("openssl-runs")); err != nil || string(runs) != "version\n" {
-		t.Errorf("noted %q, %v", runs, err)
-	}
-	os.Remove(h.Path("openssl-runs")) // said here, not again at the end
+	h.Beam("status").Want(0, textStatus(deviceName, "idle", "30"), "")
 }
 
 func (h *home) tv(host string) {

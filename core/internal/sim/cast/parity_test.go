@@ -87,6 +87,15 @@ func (p *transcript) normalize(v any) {
 	}
 }
 
+func (p *transcript) normalizedBody(body []byte) string {
+	text := string(body)
+	for _, port := range []int{cast.HTTPPort, cast.HTTPSPort} {
+		old := fmt.Sprintf(`"host": "%s"`, p.addr(port))
+		text = strings.ReplaceAll(text, old, fmt.Sprintf(`"host": "CAST_HOST:%d"`, port))
+	}
+	return text
+}
+
 func (p *transcript) addr(port int) string { return fmt.Sprintf("%s:%d", p.host, port) }
 
 func decode(t *testing.T, b []byte) any {
@@ -119,7 +128,7 @@ func (p *transcript) web(method, path, body string, port int, record bool) (int,
 	}
 	v := decode(p.t, data)
 	if record {
-		p.record(fmt.Sprintf("%s %d %s %s", method, port, path, body), map[string]any{"code": resp.StatusCode, "body": v})
+		p.record(fmt.Sprintf("%s %d %s %s", method, port, path, body), map[string]any{"code": resp.StatusCode, "body": v, "bodyText": p.normalizedBody(data)})
 	}
 	return resp.StatusCode, v
 }
@@ -163,7 +172,7 @@ func (p *transcript) rawHost(header string, port int) {
 	if err != nil {
 		p.t.Fatal(err)
 	}
-	p.record(fmt.Sprintf("raw %d %q", port, header), map[string]any{"code": resp.StatusCode, "body": decode(p.t, b)})
+	p.record(fmt.Sprintf("raw %d %q", port, header), map[string]any{"code": resp.StatusCode, "body": decode(p.t, b), "bodyText": p.normalizedBody(b)})
 }
 
 func (p *transcript) dial(port int) (net.Conn, error) {
@@ -212,7 +221,8 @@ func (p *transcript) read(id string) map[string]any {
 		p.t.Fatalf("%s read: %v", id, err)
 	}
 	v := decode(p.t, []byte(m.Payload))
-	p.record("reply "+id, map[string]any{"source": m.Source, "destination": m.Dest, "namespace": m.Namespace, "payload": v})
+	p.record("reply "+id, map[string]any{"source": m.Source, "destination": m.Dest, "namespace": m.Namespace, "payload": v,
+		"payloadText": m.Payload, "version": m.Version, "payloadType": m.PayloadType})
 	return v.(map[string]any)
 }
 
@@ -279,6 +289,9 @@ func (p *transcript) run() []event {
 	p.t.Helper()
 	const a, b = "sender-a", "sender-b"
 	p.state()
+	p.set(`{"volume":"45","muted":true}`)
+	p.set(`{"volume":250.3,"muted":false}`)
+	p.set(`{"volume":-100}`)
 	p.web("GET", "/missing", "", cast.HTTPPort, true)
 	p.web("GET", "/_sim/state", "", cast.HTTPSPort, true)
 	p.web("POST", "/_sim/set", `[]`, cast.HTTPPort, true)
@@ -394,6 +407,20 @@ func (p *transcript) run() []event {
 	p.gone(a)
 	p.waitConnections(0)
 	p.set(`{"drop_after":0}`)
+	p.open(a)
+	p.send(a, castv2.NSReceiver, castv2.Platform, `{"type":"SET_VOLUME","volume":42}`)
+	p.gone(a)
+	p.waitConnections(0)
+	p.open(a)
+	p.send(a, castv2.NSReceiver, castv2.Platform, `{"type":"SET_VOLUME","volume":{"level":"bad"}}`)
+	p.gone(a)
+	p.waitConnections(0)
+	p.open(a)
+	tid = p.app(a)
+	p.send(a, castv2.NSMedia, tid, `{"type":"LOAD","media":42}`)
+	p.gone(a)
+	p.waitConnections(0)
+	p.state()
 	for _, malformed := range [][]byte{{0, 1, 0, 1}, binary.BigEndian.AppendUint32(nil, 0), {0, 0, 0, 1, 0x0b}, {0, 0, 0, 2, 0xff, 0xff}} {
 		p.open(a)
 		p.wire(a, malformed)

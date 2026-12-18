@@ -1,6 +1,6 @@
 """Helpers for the loopback Cast simulator and a private installation of Beam.
 
-The simulator (tests/sim/cast_sim.py, stdlib) serves on the fixed ports a real device uses
+The simulator (core/cmd/cast-sim) serves on the fixed ports a real device uses
 (8009 for CASTV2, 8443 and 8008 for eureka_info, and 8008 for its /_sim/ endpoints), so it
 gets an address of its own: on Linux a free one in 127.0.0.0/8; elsewhere 127.0.0.1, when
 those ports are free. When they aren't, the tests skip; BEAM_CONTRACT_STRICT=1 (CI) fails.
@@ -11,12 +11,14 @@ servers are never reached (the YouTube tests stop once the simulator has handed 
 screen id)."""
 import atexit
 import json
+import os
 import pathlib
 import random
 import shutil
 import socket
 import subprocess
 import sys
+import tempfile
 import threading
 import unittest
 import urllib.error
@@ -24,7 +26,6 @@ import urllib.request
 
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-SIM = ROOT / "tests" / "sim" / "cast_sim.py"
 sys.path.insert(0, str(HERE))
 import harness  # noqa: E402
 import lg_harness as lg  # noqa: E402
@@ -37,6 +38,36 @@ NOWHERE = "127.0.0.9"        # a loopback address nothing answers on
 # Tools the scratch install can use on PATH, besides python3 and the stubs BeamHome puts there
 TOOLS = ("bash", "sh", "env", "jq", "sed", "head", "mktemp", "cat", "rm", "readlink", "dirname", "tr", "grep",
          "ls", "sleep", "mkdir", "sort", "column")
+
+_sim_binary = None
+_sim_binary_failed = None
+
+
+def sim_binary():
+    """cast-sim: $BEAM_CAST_SIM, or built from core/ into a temp folder."""
+    global _sim_binary, _sim_binary_failed
+    if _sim_binary:
+        return _sim_binary
+    if os.environ.get("BEAM_CAST_SIM"):
+        _sim_binary = os.path.abspath(os.environ["BEAM_CAST_SIM"])
+        return _sim_binary
+    if _sim_binary_failed:
+        skip_or_fail(_sim_binary_failed)
+    go = shutil.which("go")
+    if not go:
+        _sim_binary_failed = "the Cast simulator is Go: it needs go (or BEAM_CAST_SIM=path/to/cast-sim)"
+        skip_or_fail(_sim_binary_failed)
+    tmp = tempfile.mkdtemp(prefix="beam-cast-sim-")
+    atexit.register(shutil.rmtree, tmp, ignore_errors=True)
+    out = pathlib.Path(tmp) / "cast-sim"
+    p = subprocess.run([go, "build", "-o", str(out), "./cmd/cast-sim"], cwd=ROOT / "core", capture_output=True,
+                       text=True, timeout=600, check=False)
+    if p.returncode:
+        _sim_binary_failed = f"couldn't build the Cast simulator: {p.stderr.strip()[-500:]}"
+        skip_or_fail(_sim_binary_failed)
+    _sim_binary = str(out)
+    return _sim_binary
+
 
 def ports_free(host):
     socks = []
@@ -67,12 +98,12 @@ def sim_host():
 
 
 class Sim:
-    """tests/sim/cast_sim.py as a child process on its own loopback address, in a process group
+    """cast-sim as a child process on its own loopback address, in a process group
     of its own, which goes when the run does."""
 
     def __init__(self):
         self.host = sim_host()
-        self.proc = subprocess.Popen([sys.executable, "-B", str(SIM), "--host", self.host], stdout=subprocess.PIPE,
+        self.proc = subprocess.Popen([sim_binary(), "--host", self.host], stdout=subprocess.PIPE,
                                      stderr=subprocess.STDOUT, text=True, start_new_session=True)
         harness.reap_on_exit(self.proc)
         first = []
@@ -82,7 +113,7 @@ class Sim:
         line = first[0] if first else None
         if not line or "Cast simulator on" not in line:
             self.stop()
-            raise RuntimeError(f"cast_sim.py didn't start (exit status {self.proc.returncode}): "
+            raise RuntimeError(f"cast-sim didn't start (exit status {self.proc.returncode}): "
                                f"{'no output in 60 s' if line is None else repr(line)}")
         self.drain = threading.Thread(target=self.proc.stdout.read, daemon=True)
         self.drain.start()
