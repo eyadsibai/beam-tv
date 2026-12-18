@@ -1218,10 +1218,13 @@ def dry_run_real_config():
 
 
 def prepare():
-    """What tests/e2e/run does before it enters its network namespace, where there's no
-    network: validate staged native simulators and let uv fetch soco-cli's dependencies."""
-    for name in ("lg-sim", "sonos-sim"):
-        sim_binary(name)
+    """Before the sealed network: warm the Python LG simulator and soco-cli's
+    dependencies, and resolve the staged native Sonos simulator."""
+    argv = lg.sim_argv()
+    p = subprocess.run([*argv, "--help"], capture_output=True, text=True, timeout=300, check=False)
+    if p.returncode:
+        raise SystemExit(f"the LG simulator can't start: {p.stderr.strip()}")
+    sim_binary("sonos-sim")
     if not soco_cli():
         print(f"e2e: uv couldn't fetch {SOCO_CLI}: the journeys through soco-cli will skip", file=sys.stderr)
 
