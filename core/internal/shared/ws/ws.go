@@ -236,6 +236,9 @@ type CloseError struct {
 	reason string
 }
 
+// Code is the peer's numeric close code, without its supplied reason text.
+func (e CloseError) Code() int { return e.code }
+
 func (e CloseError) Error() string {
 	if e.reason != "" {
 		return fmt.Sprintf("received %d (%s); then sent %d", e.code, e.reason, e.code)
@@ -246,7 +249,10 @@ func (e CloseError) Error() string {
 // Recv returns the next text (or binary) message. At the end it returns ErrNormalClose
 // for a proper close, a CloseError for another close code, and the read's error when the
 // connection just went.
-func (c *Conn) Recv() (string, error) {
+func (c *Conn) Recv() (string, error) { return c.recv(nil) }
+
+// recv is Recv with an optional notification of Pong payloads for a keepalive reader.
+func (c *Conn) recv(pong func([]byte)) (string, error) {
 	var msg []byte
 	for {
 		op, fin, payload, err := c.readFrame()
@@ -258,9 +264,14 @@ func (c *Conn) Recv() (string, error) {
 		}
 		switch op {
 		case opPing:
-			c.writeFrame(opPong, payload)
+			if err := c.writeFrame(opPong, payload); err != nil {
+				return "", err
+			}
 			continue
 		case opPong:
+			if pong != nil {
+				pong(payload)
+			}
 			continue
 		case opClose:
 			code := 1005
@@ -289,6 +300,96 @@ func (c *Conn) Recv() (string, error) {
 		if fin {
 			return string(msg), nil
 		}
+	}
+}
+
+// ErrKeepaliveTimeout means the peer didn't answer a keepalive Ping in time.
+var ErrKeepaliveTimeout = errors.New("WebSocket keepalive ping timed out")
+
+// DrainWithKeepalive is the sole reader of a connection whose text messages nobody uses
+// (LG's button/pointer socket). It handles incoming control frames and checks that the
+// peer answers our own Pings. It closes the transport and joins the keepalive when a
+// read or Ping fails, or when the caller closes or aborts the connection.
+func (c *Conn) DrainWithKeepalive(every, wait time.Duration) error {
+	stop, ended := make(chan struct{}), make(chan error, 1)
+	var mu sync.Mutex
+	var expected string
+	pong := make(chan struct{}, 1)
+	go func() {
+		timer := time.NewTimer(every)
+		defer timer.Stop()
+		var payload [16]byte
+		rand.Read(payload[:8])
+		for seq := uint64(1); ; seq++ {
+			select {
+			case <-stop:
+				ended <- nil
+				return
+			case <-timer.C:
+			}
+			binary.BigEndian.PutUint64(payload[8:], seq)
+			mu.Lock()
+			expected = string(payload[:])
+			mu.Unlock()
+			start := time.Now()
+			if err := c.ping(payload[:], pong, stop, wait); err != nil {
+				c.Abort() // unblock the sole reader (and writes queued behind a Ping)
+				ended <- err
+				return
+			}
+			timer.Reset(max(0, every-time.Since(start)))
+		}
+	}()
+	var readErr error
+	for {
+		_, readErr = c.recv(func(payload []byte) {
+			mu.Lock()
+			defer mu.Unlock()
+			if expected != "" && string(payload) == expected {
+				expected = ""
+				pong <- struct{}{}
+			}
+		})
+		if readErr != nil {
+			break
+		}
+	}
+	close(stop)
+	c.Abort() // a Ping may be waiting to write, so join only after closing the transport
+	if pingErr := <-ended; pingErr != nil && !errors.Is(readErr, ErrNormalClose) {
+		return pingErr
+	}
+	return readErr
+}
+
+// ping waits for the write and the matching Pong in one bounded interval. Closing the
+// transport unblocks a write even when it's waiting behind another writer.
+func (c *Conn) ping(payload []byte, pong, stop <-chan struct{}, wait time.Duration) error {
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
+	sent := make(chan error, 1)
+	go func() { sent <- c.writeFrame(opPing, payload) }()
+	select {
+	case err := <-sent:
+		if err != nil {
+			return err
+		}
+	case <-timer.C:
+		c.Abort()
+		<-sent
+		return ErrKeepaliveTimeout
+	case <-stop:
+		c.Abort()
+		<-sent
+		return nil
+	}
+	select {
+	case <-pong:
+		return nil
+	case <-timer.C:
+		return ErrKeepaliveTimeout
+	case <-stop:
+		return nil
 	}
 }
 

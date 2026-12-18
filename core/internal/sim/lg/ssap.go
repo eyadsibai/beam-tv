@@ -133,7 +133,7 @@ func (s *Sim) socket(max int, client func() func(ws *simkit.WS, msg string) bool
 			s.mu.Unlock()
 			return
 		}
-		s.sockets[ws] = true
+		s.sockets[ws] = r.URL.Path
 		s.mu.Unlock()
 		defer func() {
 			s.mu.Lock()
@@ -249,7 +249,7 @@ func (s *Sim) register(ws *simkit.WS, id any, payload *py.Object, isObject bool)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !s.sockets[ws] { // the TV went off meanwhile, and the prompt with it
+	if _, connected := s.sockets[ws]; !connected { // the TV went off meanwhile, and the prompt with it
 		return false, false
 	}
 	if s.st.Pairing != "accept" {

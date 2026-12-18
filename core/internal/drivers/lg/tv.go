@@ -457,5 +457,102 @@ func scroll(sock *ws.Conn, dy int) error {
 	return sock.Send(fmt.Sprintf("type:scroll\ndx:0\ndy:%d\n\n", dy))
 }
 
+// The long-lived pointer connections use the same 20-second ping and pong timeouts
+// as the original websocket client. Tests use shorter intervals.
+var pointerPingEvery, pointerPongWait = 20 * time.Second, 20 * time.Second
+
+// pointerWatch owns the reader of a long-lived pointer connection. Short commands
+// still use closeSock; the pipe and remote need this reader for Ping, Pong and Close.
+type pointerWatch struct {
+	sock *ws.Conn
+	done chan struct{}
+	err  error // available once done is closed
+}
+
+func watchPointer(sock *ws.Conn) *pointerWatch {
+	p := &pointerWatch{sock: sock, done: make(chan struct{})}
+	every, wait := pointerPingEvery, pointerPongWait
+	go func() {
+		defer close(p.done)
+		p.err = sock.DrainWithKeepalive(every, wait)
+	}()
+	return p
+}
+
+// A TV can close its pointer socket before SSAP delivers the final power report.
+// Give those already-in-flight events a short, bounded interval to arrive.
+const pointerSSAPGrace = 250 * time.Millisecond
+
+// abortOnLoss ends a write or an SSAP request in progress on cancellation or pointer
+// loss. Cancellation aborts both immediately. On pointer loss only, allow SSAP to
+// deliver its final events or close within pointerSSAPGrace. Stop the watcher before
+// closing a healthy pointer at EOF or q, when SSAP is still the caller's.
+func (p *pointerWatch) abortOnLoss(ctx context.Context, ssap *ws.Conn, ssapDone <-chan struct{}) func() {
+	stop, done := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(done)
+		select {
+		case <-ctx.Done():
+		case <-p.done:
+			timer := time.NewTimer(pointerSSAPGrace)
+			defer timer.Stop()
+			select {
+			case <-ssapDone:
+				return
+			case <-ctx.Done():
+			case <-timer.C:
+			case <-stop:
+				return
+			}
+		case <-stop:
+			return
+		}
+		select {
+		case <-stop:
+			return
+		default:
+		}
+		if ctx.Err() != nil {
+			p.sock.Abort()
+		}
+		ssap.Abort()
+	}()
+	return func() {
+		close(stop)
+		<-done
+	}
+}
+
+// gone keeps the pointer peer's arbitrary Close reason out of the command's log.
+func (p *pointerWatch) gone() errTVGone {
+	var closed ws.CloseError
+	if errors.As(p.err, &closed) {
+		return errTVGone{fmt.Sprintf(" (pointer socket closed with code %d)", closed.Code())}
+	}
+	return connectionGone(p.err)
+}
+
+func (p *pointerWatch) close() {
+	// The reader already handles the peer's Close. Don't call Conn.Close, which would
+	// read concurrently with it. Bound the write and the wait, then join the reader.
+	select {
+	case <-p.done:
+		return
+	default:
+	}
+	sent := make(chan struct{})
+	go func() {
+		defer close(sent)
+		p.sock.SendClose()
+	}()
+	select {
+	case <-p.done:
+	case <-time.After(500 * time.Millisecond):
+		p.sock.Abort()
+	}
+	<-sent
+	<-p.done
+}
+
 // closeSock closes the pointer socket, waiting at most a moment for the TV.
 func closeSock(sock *ws.Conn) { sock.Close(500 * time.Millisecond) }

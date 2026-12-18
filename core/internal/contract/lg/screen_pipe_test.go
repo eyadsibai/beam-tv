@@ -165,6 +165,26 @@ func TestScreenPipePowerOff(t *testing.T) {
 	})
 }
 
+// The bar retries when beam tv pipe exits. A pointer loss must end the old pipe even
+// while the TV still answers SSAP, so a new pipe can deliver play/pause and other keys.
+func TestScreenPipeReconnectsAfterPointerLoss(t *testing.T) {
+	h := newTV(t)
+	p := h.pipe().opened()
+	p.send("key PLAY")
+	h.Until("play from the first pipe", func() bool { return slices.Equal(h.state().Keys, []string{"PLAY"}) })
+	sim := h.sim.Simulator.(*lg.Sim)
+	if n := sim.ClosePointerSockets(); n != 1 {
+		t.Fatalf("closed %d pointer sockets, want 1", n)
+	}
+	h.Within(5*time.Second, "the pipe to exit on pointer loss", p.Ended)
+	p.want(1, screenLost)
+	h.Home.Beam("tv", "vol").Want(0, "volume:  12 \n", "") // SSAP still works
+	p = h.pipe().opened()
+	p.send("key PAUSE", "key RIGHT")
+	h.Until("pause and right from the new pipe", func() bool { return slices.Equal(h.state().Keys, []string{"PLAY", "PAUSE", "RIGHT"}) })
+	p.close()
+}
+
 func TestScreenPipeAlreadyOff(t *testing.T) {
 	h := newTV(t)
 	h.sim.Set(to{"power": "off"})
