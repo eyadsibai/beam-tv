@@ -368,22 +368,6 @@ class BashBeamLogTests(Sandbox):
         with self.assertRaises(ProcessLookupError):
             os.kill(int(started.read_text()), 0)
 
-    def test_a_failed_youtube_search_says_why_without_the_search(self):
-        self.stub("yt-dlp", "import sys; d = sys.stdin.read(); sys.stderr.write('ERROR: ' + d + '\\n'); sys.exit(1)\n")
-        r = self.beam("youtube", "search", f"cats {SECRET}")
-        self.assertEqual(r.returncode, 1)
-        self.assertRegex(self.lines()[-1], r" beam ERROR \[\d+\] youtube search: exit 1 in \S+: YouTube search failed$")
-        self.assertNotIn(SECRET, self.log.read_text())
-
-    def test_beam_youtube_search_hands_over_and_writes_the_line(self):
-        self.stub("yt-dlp", "import sys, json\nsys.stdin.read()\nprint(json.dumps({'entries': []}))\n")
-        r = self.beam("youtube", "search", f"cats {SECRET}")
-        self.assertEqual(r.returncode, 0, r.stderr)
-        lines = [ln for ln in self.lines() if " beam " in ln]
-        self.assertEqual(len(lines), 1, self.lines())
-        self.assertRegex(lines[0], r" beam INFO \[\d+\] youtube search: exit 0 in ")
-        self.assertNotIn(SECRET, self.log.read_text())
-
     def test_beam_log_and_beam_logs(self):
         r = self.beam("log", "plugin", "WARN", "--stdin", input=f"beam tv youtube: exit 1: {LINK}\n")
         self.assertEqual(r.returncode, 0, r.stderr)

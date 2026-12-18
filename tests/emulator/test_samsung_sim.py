@@ -101,7 +101,7 @@ class SamsungSimTest(unittest.TestCase):
     def test_apps_when_the_tv_wont_list_them(self):
         sim(list_apps=False)
         out = self.tv("apps", check=True, timeout=60).stdout
-        # The IDs Beam knows (tvapps.py), not the TV's: Spotify isn't installed on the simulator
+        # The IDs Beam knows (core/internal/shared/apps), not the TV's: Spotify isn't installed on the simulator
         self.assertIn("org.tizen.browser", out)
         self.assertIn("Spotify", out)
 

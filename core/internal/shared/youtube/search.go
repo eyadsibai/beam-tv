@@ -15,6 +15,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 	"unicode/utf8"
 
@@ -40,8 +41,10 @@ var ErrNotJSON = errors.New("yt-dlp's answer isn't JSON")
 
 // anyLinkRe is a web address in yt-dlp's errors, which may quote the link it was given
 // (tvcommon.redact_links).
+// İ and ı are letters of a scheme as Python's re.IGNORECASE has them (cases of i); Go's \b
+// doesn't take them for letters, so one may start a link with none before it.
 var (
-	anyLinkRe         = regexp.MustCompile(`(?i)\b[a-z][a-z0-9+.-]*://\S+`)
+	anyLinkRe         = regexp.MustCompile(`(?i)(?:\b[a-z]|[İı])[a-z0-9İı+.-]*://\S+`)
 	afterSearchLinkRe = regexp.MustCompile(`^\S*?://\S+`)
 )
 
@@ -68,7 +71,7 @@ func missingSearchTool() error {
 // search goes to yt-dlp on stdin as a quoted word of an options file, never on its
 // command line; and an error never says the search or a link (it says "the search" and
 // "the link": searchError, tvcommon.search_error).
-func Search(query string, n int, out io.Writer) error {
+func Search(ctx context.Context, query string, n int, out io.Writer) error {
 	query = strings.Join(py.Fields(query), " ")
 	if linkRe.MatchString(query) {
 		return ErrLink
@@ -77,10 +80,14 @@ func Search(query string, n int, out io.Writer) error {
 	if err != nil {
 		return missingSearchTool()
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, path, "--flat-playlist", "-J", "--no-warnings", "--config-locations", "-")
 	cmd.Args[0] = "yt-dlp"
+	// The downloader may run helpers. Cancel its group and bound the wait for its pipes.
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	cmd.WaitDelay = 3 * time.Second
 	cmd.Stdin = strings.NewReader(py.ShellQuote(fmt.Sprintf("ytsearch%d:%s", n, query)) + "\n")
 	var stdout, stderr strings.Builder
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
@@ -147,12 +154,12 @@ func hideSearch(text, query string) string {
 	var forms []string
 	for _, f := range append([]string{q}, searchEncodings(q)...) {
 		if f != "" {
-			forms = append(forms, py.Lower(f))
+			forms = append(forms, foldI.Replace(py.Lower(f)))
 		}
 	}
 	lines := py.SplitLines(text)
 	for i, line := range lines {
-		low := strings.Join(py.Fields(py.Lower(line)), " ")
+		low := foldI.Replace(strings.Join(py.Fields(py.Lower(line)), " "))
 		about := strings.Contains(low, "ytsearch") || strings.Contains(low, "youtube:search")
 		for _, f := range forms {
 			about = about || strings.Contains(low, f)
@@ -163,6 +170,25 @@ func hideSearch(text, query string) string {
 		lines[i] = anyLinkRe.ReplaceAllString(line, "the link")
 	}
 	return strings.Join(lines, "\n")
+}
+
+// foldI makes the lower case of İ (i and a dot above) and ı plain i, so a line about the search
+// is left out whatever its i's are: Python's lower() didn't, and kept such lines.
+var foldI = strings.NewReplacer("i̇", "i", "ı", "i", "İ", "i")
+
+// quoteFoldI is s as a pattern that matches it literally, but for any of i, I, İ and ı, which
+// match each other, as they do in Python's re.IGNORECASE and not in Go's (?i).
+func quoteFoldI(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		switch r {
+		case 'i', 'I', 'İ', 'ı':
+			b.WriteString("[iIİı]")
+		default:
+			b.WriteString(regexp.QuoteMeta(string(r)))
+		}
+	}
+	return b.String()
 }
 
 type span struct {
@@ -281,7 +307,7 @@ const spaceRe = `[\s\x0b\x1c-\x1f\p{Z}\x{85}]+`
 
 // searchSpans finds every non-overlapping match of query in text (as given with any spacing,
 // any case, or URL-encoded), checking whole-word boundaries only on edges of query that are
-// ASCII letters or digits so a search starting or ending with punctuation still matches.
+// letters or digits (isAlnum) so a search starting or ending with punctuation still matches.
 func searchSpans(text, query string) [][2]int {
 	words := py.Fields(query)
 	if len(words) == 0 {
@@ -289,17 +315,19 @@ func searchSpans(text, query string) [][2]int {
 	}
 	q := strings.Join(words, " ")
 	for i, w := range words {
-		words[i] = regexp.QuoteMeta(w)
+		words[i] = quoteFoldI(w)
 	}
 	forms := []string{strings.Join(words, spaceRe)}
 	for _, f := range searchEncodings(q) {
 		if f != q {
-			forms = append(forms, regexp.QuoteMeta(f))
+			forms = append(forms, quoteFoldI(f))
 		}
 	}
 	// Go's regexp has no lookaround: each form is tried in turn, as Python's alternation does,
-	// checking the neighbouring byte only on edges of q that are ASCII letters or digits
-	lead, trail := isAlnum(q[0]), isAlnum(q[len(q)-1])
+	// checking the neighbouring letter only on edges of q that are letters or digits (isAlnum)
+	// (whether an edge is checked goes by the search's own byte there, an ASCII letter or digit,
+	// as tvcommon's _search_pattern has it; what's next to it, by isAlnum)
+	lead, trail := isASCIIAlnum(q[0]), isASCIIAlnum(q[len(q)-1])
 	res := make([]*regexp.Regexp, len(forms))
 	for i, f := range forms {
 		res[i] = regexp.MustCompile("(?i)^(?:" + f + ")")
@@ -307,16 +335,16 @@ func searchSpans(text, query string) [][2]int {
 	var spans [][2]int
 	for i := 0; i < len(text); {
 		end := -1
-		if !lead || i == 0 || !isAlnum(text[i-1]) {
+		if before, _ := utf8.DecodeLastRuneInString(text[:i]); !lead || i == 0 || !isAlnum(before) {
 			for _, re := range res {
-				if m := re.FindStringIndex(text[i:]); m != nil && (!trail || i+m[1] == len(text) || !isAlnum(text[i+m[1]])) {
+				if m := re.FindStringIndex(text[i:]); m != nil && (!trail || i+m[1] == len(text) || !isAlnum(firstRune(text[i+m[1]:]))) {
 					end = i + m[1]
 					break
 				}
 			}
 		}
 		if end <= i {
-			_, size := utf8.DecodeRuneInString(text[i:])
+			_, size := utf8.DecodeRuneInString(text[i:]) // a match starts at a letter, not inside one
 			i += size
 			continue
 		}
@@ -326,6 +354,21 @@ func searchSpans(text, query string) [][2]int {
 	return spans
 }
 
-func isAlnum(c byte) bool {
+// isAlnum is Python's [A-Za-z0-9] under re.IGNORECASE: with İ, ı, ſ and K (the Kelvin sign),
+// whose other case is an ASCII letter.
+func isAlnum(r rune) bool {
+	switch r {
+	case 'İ', 'ı', 'ſ', '\u212a':
+		return true
+	}
+	return r >= '0' && r <= '9' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z'
+}
+
+func isASCIIAlnum(c byte) bool {
 	return c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
+}
+
+func firstRune(s string) rune {
+	r, _ := utf8.DecodeRuneInString(s)
+	return r
 }

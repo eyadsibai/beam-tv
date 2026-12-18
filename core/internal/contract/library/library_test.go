@@ -390,7 +390,14 @@ func TestTheLibraryNeedsTheAPIThatBroughtAllOfIt(t *testing.T) {
 	older("17")
 	os.Remove(l.h.Path("core-runs"))
 	r := l.beam(l.h, "list")
-	if r.Code != 1 || r.Out != "" || !strings.HasPrefix(r.Err, "beam: beam library can't read the settings (") ||
+	var said []string
+	for _, line := range strings.SplitAfter(r.Err, "\n") {
+		if !strings.Contains(line, "is from a different Beam") {
+			said = append(said, line)
+		}
+	}
+	if r.Code != 1 || r.Out != "" || strings.Count(r.Err, "is from a different Beam") != 1 ||
+		!strings.HasPrefix(strings.Join(said, ""), "beam: beam library can't read the settings (") ||
 		!slices.Equal(l.h.CoreRuns(), []string{"beam library list"}) {
 		t.Errorf("one that hands it back all the same: exit %d, stdout %q, stderr %q, beam-core ran %q",
 			r.Code, r.Out, r.Err, l.h.CoreRuns())

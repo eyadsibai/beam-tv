@@ -5,9 +5,9 @@
 //	beam status [--json], beam on, beam off, beam vol [N|up|down], beam mute, beam unmute
 //	(and beam tv on, beam tv off), beam pipe, beam remote, beam app, close, input, key,
 //	notify, apps --all [--json], open, type, gridtype, shot, peek, play, pause, stop, ff,
-//	rew, pair, devmode, youtube <url|id> and youtube search [--on-tv] on an LG TV; the same
-//	on a Samsung TV but devmode and youtube search; on an Android TV but devmode and youtube
-//	search, and its beam tv [<command>] too; beam
+//	rew, pair, devmode, youtube <url|id> and youtube search --on-tv on an LG TV; the same
+//	on a Samsung TV but devmode and youtube search --on-tv; on an Android TV but devmode and
+//	youtube search --on-tv, and its beam tv [<command>] too; beam
 //	status [--json], on, vol, mute, unmute, play, pause, stop and youtube <url|id> (beam tv
 //	<them> too) on a Google Cast device, with what it can't do said as the bash beam said it;
 //	and beam vol, mute and unmute through a speaker (Sonos, HEOS, MusicCast), for any TV or
@@ -17,7 +17,9 @@
 //	beam screen and beam headless, the TV as a wireless second screen, for any TV or none
 //	(wireless.go); the sleep timer, beam tv off --in and --cancel (sleep.go); beam mcp, for AI
 //	apps (mcp.go); beam cast, beam seek and beam gui; beam mpris, the media keys (mpris.go);
-//	and beam help and beam menu, the Omarchy menu's rows (menu.go)
+//	beam help and beam menu, the Omarchy menu's rows (menu.go); and beam apps, your favourites
+//	and which the TV can open (favourites.go), beam videos (videos.go) and beam youtube search,
+//	listed here, for any TV or none (youtube.go)
 //
 // What no TV can be reached for, Go says itself, for any command: a TV that isn't there, a
 // kind there isn't, and devmode on a TV that isn't LG's (core/internal/contract/refusals).
@@ -337,7 +339,7 @@ var goKinds = map[string]map[op]bool{
 
 // notYet are the commands Go hands back to the bash beam for a kind whose goKinds entry
 // is nil (all the rest): what the bash beam says itself.
-var notYet = map[string][]op{"chromecast": {opYoutubeSearch}, "dlna": {opYoutubeSearch}}
+var notYet = map[string][]op{} // none now: beam youtube search is Go's for every kind (searchAnywhere)
 
 // inGo says whether the Go beam does o for a kind of TV.
 func inGo(kind string, o op) bool {
@@ -494,7 +496,7 @@ func parse(words []string) (op, []string) {
 		return opYoutube, args
 	case "sonos":
 		return opSonos, args
-	case "apps": // only --all: plain beam apps is the favourites (tvapps.py), in bash
+	case "apps": // only --all: plain beam apps is the favourites (favourites.go), an own command
 		if allApps(args) {
 			return opAppsAll, args
 		}
@@ -522,6 +524,9 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	}
 	if len(words) > 0 && words[0] == sleeptimer.Hidden { // nor has the bash beam this
 		return b.sleepHidden(ctx, words[1:])
+	}
+	if len(words) > 0 && (words[0] == appNameHidden || words[0] == searchHidden) {
+		return b.forBash(ctx, words)
 	}
 	if len(words) > 0 && words[0] == "mpris" { // the media keys: beam-core's alone (mpris.go)
 		return b.mpris(words[1:])
@@ -636,6 +641,13 @@ func (b *beam) run(ctx context.Context, args []string) int {
 		}
 		b.exportSelection(tv)
 		return b.casterWords(ctx, words)
+	}
+	// beam youtube search, listed here, needs no TV; on the TV's screen, an LG TV's alone
+	if o == opYoutubeSearch && (!slices.Contains(rest, "--on-tv") || kind != "" && kind != "lg") {
+		if b.export(tv) != nil {
+			return b.declined()
+		}
+		return b.searchAnywhere(ctx, rest, kind)
 	}
 	if screenCmd { // whatever the TV: the desktop's half is the same for them all
 		if b.export(tv) != nil {

@@ -136,7 +136,7 @@ func TestParse(t *testing.T) {
 		{[]string{"notify", "hi"}, opNotify, []string{"hi"}},
 		{[]string{"tv", "app", "netflix"}, opApp, []string{"netflix"}},
 		{[]string{"tv", "input"}, opInput, []string{}},
-		{[]string{"apps"}, opNone, nil}, // the favourites (tvapps.py), not the TV's list
+		{[]string{"apps"}, opNone, nil}, // the favourites (an own command: favourites.go), not the TV's list
 		{[]string{"apps", "--json"}, opNone, nil},
 		{[]string{"apps", "--refresh"}, opNone, nil},
 		{[]string{"apps", "--all"}, opAppsAll, []string{"--all"}},
@@ -236,17 +236,12 @@ func TestDeclinedHandsTheRunBack(t *testing.T) {
 		args []string
 		env  map[string]string
 	}{
-		{[]string{"apps"}, nil},
 		{[]string{"-t"}, nil},
 		{[]string{"vol"}, map[string]string{"BEAM_NO_CORE": "1"}},
-		{[]string{"apps", "--json"}, nil},
 		// what only the bash beam does for a TV set up for casting only (box)
-		{[]string{"box", "youtube", "search", "--on-tv", "x"}, nil},
-		{[]string{"-t", "box", "youtube", "search", "x"}, nil},
 		{[]string{"-t", "box", "tv", "cast", "x.mkv"}, nil},
 		// what only the bash beam does for a Samsung TV
 		{[]string{"-t", "sam", "tv", "find"}, nil},
-		{[]string{"-t", "sam", "youtube", "search", "--on-tv", "x"}, nil},
 	} {
 		got := handedOver(t)
 		for k, v := range c.env {

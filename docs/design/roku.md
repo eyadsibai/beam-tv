@@ -4,7 +4,7 @@ Roku support is [#13](https://github.com/eyadsibai/beam-tv/issues/13). Under the
 
 1. **Groundwork (done):** a simulator, [core/internal/sim/roku](../../core/internal/sim/roku/sim.go) (and [tests/sim/roku_sim.py](../../tests/sim/roku_sim.py), until nothing starts it), and the contract below, [The contract](#the-contract). It was `tests/contract/test_roku.py`, which skipped while there was no `rokutv` and so was removed; its cases are kept here.
 2. **The Go port:** `core/internal/roku`, with `rokutv` as one more name of `beam-core`. It's done when a Go contract suite, `core/internal/contract/roku`, holds every case of [The contract](#the-contract) against the simulator.
-3. **Beam around it:** the `roku` kind in `tvcommon.py` and `beam`, discovery and `beam setup`, the app IDs in `tvapps.py`, completions, the bar remote and the Mac app, and the docs, skill and website.
+3. **Beam around it:** the `roku` kind in `tvcommon.py` and `beam`, discovery and `beam setup`, the app IDs in `core/internal/shared/apps`, completions, the bar remote and the Mac app, and the docs, skill and website.
 
 ## The protocol
 

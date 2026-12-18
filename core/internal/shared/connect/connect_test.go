@@ -33,7 +33,7 @@ func TestStaggeredConnectRacesAStalledHandshake(t *testing.T) {
 	s := wstest.New(t, nil)
 	s.Stall = 1
 	start := time.Now()
-	conn, info, err := Staggered(func(ctx context.Context) (*ws.Conn, error) { return ws.Dial(ctx, s.WSURL()) },
+	conn, info, err := Staggered(t.Context(), func(ctx context.Context) (*ws.Conn, error) { return ws.Dial(ctx, s.WSURL()) },
 		200*time.Millisecond, 5*time.Second)
 	if err != nil {
 		t.Fatal(err)
@@ -52,7 +52,7 @@ func TestStaggeredConnectGivesUpAtOnceWhenRefused(t *testing.T) {
 	addr := l.Addr().String()
 	l.Close() // nothing listens there now
 	start := time.Now()
-	_, _, err := Staggered(func(ctx context.Context) (*ws.Conn, error) { return ws.Dial(ctx, "ws://"+addr+"/") },
+	_, _, err := Staggered(t.Context(), func(ctx context.Context) (*ws.Conn, error) { return ws.Dial(ctx, "ws://"+addr+"/") },
 		time.Second, 10*time.Second)
 	if err == nil || !Refused(err) || time.Since(start) > 500*time.Millisecond {
 		t.Fatalf("err %v after %v; want a refusal at once", err, time.Since(start))
@@ -66,7 +66,7 @@ func TestStaggeredConnectGivesUpAtOnceWhenRefused(t *testing.T) {
 func TestStaggeredConnectTimesOut(t *testing.T) {
 	s := wstest.New(t, nil)
 	s.Stall = 2
-	_, _, err := Staggered(func(ctx context.Context) (*ws.Conn, error) { return ws.Dial(ctx, s.WSURL()) },
+	_, _, err := Staggered(t.Context(), func(ctx context.Context) (*ws.Conn, error) { return ws.Dial(ctx, s.WSURL()) },
 		100*time.Millisecond, 600*time.Millisecond)
 	if got := Describe(err, "h", 1); got != "no answer in 0.6 s" {
 		t.Errorf("%v: %q", err, got)

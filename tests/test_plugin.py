@@ -16,7 +16,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 PLUGIN = ROOT / ".config" / "omarchy" / "plugins" / "eyad.beam"
 I18N = PLUGIN / "i18n"
 # Keys are "<file>.<name>": panel, service, remote, cast. One ending in a dot is the start of
-# a key made at run time ("service.app." + the name beam gives; tests/test_apps.py checks those).
+# a key made at run time ("service.app." + the name beam gives; core/internal/shared/apps checks those).
 KEY = re.compile(r'"((?:panel|service|remote|cast)\.[A-Za-z0-9_.]*[A-Za-z0-9_])"')
 PLACEHOLDER = re.compile(r"%\d")
 # Plural forms each language needs (CLDR); English needs one and other.

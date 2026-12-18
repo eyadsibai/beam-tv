@@ -131,11 +131,14 @@ def core_runs(env):
 
 def asked_core(env, args):
     """beam-core ran for this command: for all of it, or (BEAM_IMPL=python) for the TV's part
-    and the sleep timers alone."""
+    and the status helpers."""
     ran = core_runs(env)
     assert ran, f"beam {' '.join(args)}: beam-core never ran"
     if IMPL == "python":
-        assert all(r.startswith(("tv ", "beam --sleep-timer ")) for r in ran), f"beam {' '.join(args)}: beam-core ran as {ran}"
+        delegated = ("tv ", "beam --sleep-timer ")
+        if args[-2:] == ("status", "--json"):
+            delegated += ("beam --app-name ",)
+        assert all(r.startswith(delegated) for r in ran), f"beam {' '.join(args)}: beam-core ran as {ran}"
 
 
 def beam(env, *args, **kw):
