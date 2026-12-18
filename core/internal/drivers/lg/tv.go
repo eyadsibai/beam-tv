@@ -464,19 +464,53 @@ var pointerPingEvery, pointerPongWait = 20 * time.Second, 20 * time.Second
 // pointerWatch owns the reader of a long-lived pointer connection. Short commands
 // still use closeSock; the pipe and remote need this reader for Ping, Pong and Close.
 type pointerWatch struct {
-	sock *ws.Conn
-	done chan struct{}
-	err  error // available once done is closed
+	sock        *ws.Conn
+	done        chan struct{}
+	checkpoints chan chan error
+	err         error // available once done is closed
 }
 
 func watchPointer(sock *ws.Conn) *pointerWatch {
-	p := &pointerWatch{sock: sock, done: make(chan struct{})}
+	p := &pointerWatch{sock: sock, done: make(chan struct{}), checkpoints: make(chan chan error)}
 	every, wait := pointerPingEvery, pointerPongWait
 	go func() {
 		defer close(p.done)
-		p.err = sock.DrainWithKeepalive(every, wait)
+		p.err = sock.DrainWithKeepalive(every, wait, p.checkpoints)
 	}()
 	return p
+}
+
+// flush waits for the pointer peer to acknowledge a fresh Ping following the writes
+// already made on that socket, using the same reader and deadlines as keepalive.
+func (p *pointerWatch) flush(ctx context.Context, ssapDone <-chan struct{}) error {
+	reply := make(chan error, 1)
+	select {
+	case p.checkpoints <- reply:
+	case <-p.done:
+		return p.err
+	case <-ssapDone:
+		return io.ErrClosedPipe
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	select {
+	case err := <-reply:
+		if err != nil {
+			return err
+		}
+		select {
+		case <-ssapDone:
+			return io.ErrClosedPipe
+		default:
+		}
+		return ctx.Err() // cancellation wins over a concurrent acknowledgement
+	case <-p.done:
+		return p.err
+	case <-ssapDone:
+		return io.ErrClosedPipe
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 // A TV can close its pointer socket before SSAP delivers the final power report.
