@@ -616,6 +616,10 @@ func localVideos() ([]any, error) {
 	if err != nil {
 		return nil, err
 	}
+	if r.code != 0 {
+		// A failed listing may contain partial results or private diagnostics.
+		return nil, errors.New("beam videos failed")
+	}
 	v, err := py.LoadText([]byte(r.out))
 	rows, ok := v.([]any)
 	if r.out != "" && (err != nil || !ok) {
