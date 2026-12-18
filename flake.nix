@@ -16,7 +16,7 @@
 
       # The Go program (core/): one program, beam, with compatibility names. Standard library only,
       # so there's nothing to vendor.
-      beamCore = { lib, stdenv, buildGoModule, python3, jq, dbus, iproute2, ffmpeg-headless, openssl }:
+      beamCore = { lib, stdenv, buildGoModule, python3, jq, dbus, iproute2, ffmpeg-headless, openssl, gitMinimal }:
         buildGoModule {
           pname = "beam";
           inherit version;
@@ -34,7 +34,8 @@
           # start a session bus of their own (dbus-daemon); the caster's link rules are tried
           # against the real ffmpeg; the Cast simulator makes a TLS key with openssl
           # and the discovery lab (contract.Lab) makes its network with ip
-          nativeCheckInputs = [ python3 jq ffmpeg-headless openssl ] ++ lib.optionals stdenv.hostPlatform.isLinux [ dbus iproute2 ];
+          # The release gate's historical-tag fixture creates local Git history.
+          nativeCheckInputs = [ python3 jq ffmpeg-headless openssl gitMinimal ] ++ lib.optionals stdenv.hostPlatform.isLinux [ dbus iproute2 ];
           # Without one of them its tests fail, rather than skip and leave the build green
           env.BEAM_CONTRACT_STRICT = "1";
           # They need a network of their own; a builder that can't give one (macOS) runs none of them
