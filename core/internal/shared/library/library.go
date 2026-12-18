@@ -2,8 +2,8 @@
 // in the config and a token in a file of its own), what's on them, and what the caster needs
 // to play an item. beam library is in the cli package; it and the caster share this.
 //
-// It answers as the Python library.py did: tests/contract/test_beam_library.py holds the
-// command to that, and tests/library_corpus.json what the caster asks.
+// It answers as the Python library.py did: internal/contract/library holds the command to
+// that, and tests/library_corpus.json what the caster asks.
 //
 // The libraries are read from the settings' text. The beam library command validates the
 // plain settings and exports them before calling this package, including proxy settings.

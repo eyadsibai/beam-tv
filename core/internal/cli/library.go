@@ -20,7 +20,7 @@ import (
 )
 
 // beam library: media servers set up, searched and forgotten, as library.py did it but for
-// what docs/go-redesign.md lists; tests/contract/test_beam_library.py holds both beams to it.
+// what docs/go-redesign.md lists; internal/contract/library holds Beam to that behavior.
 
 const libraryHelp = `  beam library add jellyfin URL [--name NAME] [--user USER] [--api-key]
                                  sign in once (the password is asked without echo and never
