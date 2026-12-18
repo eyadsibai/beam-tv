@@ -24,7 +24,7 @@ type client struct {
 	stderr   io.Writer
 	start    func(log *os.File) *exec.Cmd // what runs the service
 
-	helloWait, stopWait, startWait, heldWait time.Duration
+	helloWait, stopWait, startWait, heldWait, takeoverWait time.Duration
 }
 
 func newClient(dir, stateDir string, stderr io.Writer) *client {
@@ -34,7 +34,7 @@ func newClient(dir, stateDir string, stderr io.Writer) *client {
 			return &exec.Cmd{Path: self.Script, Args: []string{"cast", "daemon"}} // beam-core goes by the name it's run as
 		},
 		helloWait: 8 * time.Second, // one from before hello answers from its player, which can be busy
-		stopWait:  5 * time.Second, startWait: 12 * time.Second, heldWait: 8 * time.Second}
+		stopWait:  5 * time.Second, startWait: 12 * time.Second, heldWait: 8 * time.Second, takeoverWait: 2 * time.Minute}
 }
 
 func (c *client) logFile() string { return filepath.Join(c.stateDir, "daemon.log") }
@@ -132,9 +132,10 @@ type other struct {
 	pid int
 	// proc holds on to it: on Linux by a pidfd, so that a signal can't reach another process
 	// that's been given its number since. nil when the kernel doesn't say which it is.
-	proc  *os.Process
-	says  *py.Object
-	state string
+	proc     *os.Process
+	says     *py.Object
+	state    string
+	queueKey string // previous queue, for an active add takeover
 	// silent: it hung up without a word, as one that is ending does
 	silent bool
 	// left: it was on its way out, and has gone since
@@ -159,13 +160,15 @@ func (c *client) hello(conn *net.UnixConn) *other {
 		o.says = py.NewObject()
 	}
 	o.silent = err == nil && !said
-	switch st := o.says.Get("state").(type) {
-	case string:
-		o.state = st
-	case *py.Object:
-		o.state, _ = st.Get("state").(string)
-	}
+	o.state = helloState(o.says)
 	return o
+}
+
+func helloState(says *py.Object) string {
+	if nested := py.AsObject(says.Get("state")); nested != nil {
+		return text(nested.Get("state"))
+	}
+	return text(says.Get("state"))
 }
 
 // gone waits until a service has ended: its socket refuses us or isn't there, and no service
@@ -211,30 +214,46 @@ func (c *client) stop(o *other) {
 
 // mayStay says whether the service found is to be used for this command: it's this install's, or
 // it's playing and the command doesn't start a new video. If not, it has been stopped.
-func (c *client) mayStay(conn *net.UnixConn, cmd string) (bool, *other) {
+func (c *client) mayStay(conn *net.UnixConn, cmd string) (bool, *other, error) {
 	o := c.hello(conn)
 	if o.silent && held(c.dir) && c.gone(o, c.heldWait) {
 		o.left = true
-		return false, o
+		return false, o, nil
 	}
 	script, _ := o.says.Get("script").(string)
 	if o.says.Get("build") == c.self.Build && script == c.self.Script {
-		return true, o
+		return true, o, nil
 	}
 	why := "it's from another install of cast"
 	if _, err := os.Stat(script); script != "" && err != nil {
 		why = "its install is gone"
 	}
+	if cmd == "add" {
+		if active(o.state) {
+			if err := c.checkTakeover(o); err != nil {
+				return false, o, err
+			}
+		} else if !knownInactive(o) {
+			return false, o, notAdded("can't confirm what the previous background service is playing")
+		}
+		if err := c.stopForAdd(o); err != nil {
+			return false, o, err
+		}
+		if active(o.state) {
+			fmt.Fprintf(c.stderr, "cast: restarting the background service (%s)\n", why)
+		}
+		return false, o, nil
+	}
 	if active(o.state) {
-		if cmd != "play" && cmd != "add" {
+		if cmd != "play" {
 			fmt.Fprintf(c.stderr, "cast: the background service is out of date (%s); "+
 				"it restarts at the next `cast play` or `cast add`\n", why)
-			return true, o
+			return true, o, nil
 		}
 		fmt.Fprintf(c.stderr, "cast: restarting the background service (%s)\n", why)
 	}
 	c.stop(o)
-	return false, o
+	return false, o, nil
 }
 
 // startService starts this install's service, and connects to it.
@@ -292,7 +311,10 @@ func (c *client) reach(cmd string, start bool) (conn *net.UnixConn, replaced *ot
 		return nil, nil, fmt.Errorf("can't reach the background service: %w", err)
 	}
 	if conn != nil && cmd != "quit" { // quit is for whichever there is
-		stays, o := c.mayStay(conn, cmd)
+		stays, o, err := c.mayStay(conn, cmd)
+		if err != nil {
+			return nil, nil, err
+		}
 		if !stays && o.left { // as if there had been none
 			if start {
 				conn, err = c.startService()
@@ -323,6 +345,9 @@ func (c *client) reach(cmd string, start bool) (conn *net.UnixConn, replaced *ot
 func (c *client) send(cmd string, args []any, opts *py.Object, via func(tv string) string) (*py.Object, error) {
 	conn, replaced, err := c.reach(cmd, cmd != "quit" && cmd != "status" && cmd != "stop")
 	if err != nil {
+		if replaced != nil && active(replaced.state) && cmd == "add" {
+			return nil, notAdded(err.Error())
+		}
 		return nil, err
 	}
 	if conn == nil {
@@ -334,32 +359,7 @@ func (c *client) send(cmd string, args []any, opts *py.Object, via func(tv strin
 		return nil, nil
 	}
 	if replaced != nil && active(replaced.state) && cmd == "add" {
-		// It was playing: the new one goes on with that video, from where it was and on the TV
-		// it was on, which isn't always the one this add names; then it adds. A service from
-		// before hello didn't say which TV, and then it's the usual one.
-		on := py.NewObject()
-		for _, k := range []string{"host", "tv"} {
-			if v, _ := replaced.says.Get(k).(string); v != "" {
-				on.Set(k, v)
-			}
-		}
-		// The same way, too. One from before via: as the TV's line in the settings says
-		how, _ := replaced.says.Get("via").(string)
-		if how != "dlna" && how != "chromecast" {
-			how = ""
-			if on.Has("tv") {
-				how = via(text(on.Get("tv")))
-			}
-		}
-		if on.Has("host") && how == "chromecast" {
-			on.Set("via", how)
-		}
-		if _, err := ask(conn, request("resume", nil, on)); err != nil {
-			return nil, errNoAnswer
-		}
-		if conn, _, err = c.reach(cmd, true); err != nil {
-			return nil, err
-		}
+		return c.takeoverAdd(replaced, c.hello(conn), args, opts, via)
 	}
 	answer, err := ask(conn, request(cmd, args, opts))
 	if err != nil || len(answer.Keys) == 0 && cmd != "quit" { // it hung up without a word: it was ending
