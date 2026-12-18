@@ -58,7 +58,7 @@ jobs:
           changes=$RUNNER_TEMP/changes plan=$RUNNER_TEMP/plan
           : >"$changes"
           if [ "$EVENT" = pull_request ]; then git diff --raw --no-renames HEAD^1 HEAD >"$changes"; fi
-          .github/ci-plan.sh "$EVENT" "$BASE" "$DRAFT" <"$changes" >"$plan"
+          bash .github/ci-plan.sh "$EVENT" "$BASE" "$DRAFT" <"$changes" >"$plan"
           tee -a "$GITHUB_OUTPUT" <"$plan"
 
   # Linux's checks: linters, the QML, the installer, the Android TV golden bytes, and the test
@@ -518,6 +518,26 @@ jobs:
           ./result/bin/beam --complete tvs
           ./result/bin/beam --complete speakers
           if ./result/bin/beam-core --api; then exit 1; fi
+          # The binary wrappers supply FFmpeg, and an optional extractor can be
+          # found on the user's PATH. No interpreter is needed by these commands.
+          home=$(mktemp -d)
+          trap 'rm -rf "$home"' EXIT
+          export HOME="$home" XDG_CONFIG_HOME="$home/config" XDG_STATE_HOME="$home/state"
+          mkdir "$home/tools"
+          PATH="$home/tools" ./result/bin/beam tvs
+          status=0
+          PATH="$home/tools" ./result/bin/beam youtube search rain >"$home/search-out" 2>"$home/search-err" || status=$?
+          test "$status" = 1
+          test ! -s "$home/search-out"
+          grep -Fq 'YouTube search needs yt-dlp' "$home/search-err"
+          cat >"$home/tools/yt-dlp" <<'SH'
+          #!/bin/sh
+          IFS= read -r query
+          printf '%s\n' '{"entries":[{"id":"aaaaaaaaaaa","title":"Rain","channel":"C","duration":60}]}'
+          SH
+          chmod +x "$home/tools/yt-dlp"
+          PATH="$home/tools" ./result/bin/beam youtube search rain >"$home/search-out"
+          grep -Fq '"title": "Rain"' "$home/search-out"
 
   # The command-line tools on a Mac: Homebrew's bash (macOS ships 3.2), the tests, beam
   # itself, and the installer (no Omarchy there, so no plugin). The unit tests and the Go
@@ -725,7 +745,7 @@ jobs:
             packaging/homebrew/beam-tv.rb > "$tap/Formula/beam-tv.rb"
           grep -n 'head ' "$tap/Formula/beam-tv.rb"
           brew install --HEAD beam/local/beam-tv
-          # the runner's preinstalled uv and yt-dlp are often behind, which brew test refuses
+          # brew test needs the formula's actual current dependencies
           deps=$(brew deps beam/local/beam-tv); [ -n "$deps" ] && brew upgrade $deps || true
           brew test beam/local/beam-tv
           beam help | head -3

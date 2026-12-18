@@ -4,11 +4,13 @@ package contract
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -32,6 +34,8 @@ type Process struct {
 	failed   error         // why it has no exit code, then
 	// when it started, and when it ended (once ended is closed)
 	began, endedAt time.Time
+
+	terminalScreen func() string // the transcript for a terminal, needed if the process hangs
 }
 
 // Start starts beam with these arguments. Its stdin stays open: Write to it, or CloseInput.
@@ -238,6 +242,7 @@ func (p *Process) Wait() *Result {
 	select {
 	case <-p.ended:
 	case <-time.After(limit):
+		p.logTerminalTimeout()
 		p.stop()
 		p.t.Fatalf("%s: still running after %v; stdout %q, stderr %q", p.what, limit, p.Out(), p.Err())
 	}
@@ -249,6 +254,31 @@ func (p *Process) Wait() *Result {
 		r.Code = -int(ws.Signal())
 	}
 	return r
+}
+
+func (p *Process) logTerminalTimeout() {
+	if p.terminalScreen == nil {
+		return
+	}
+	p.t.Logf("the terminal shows %q", p.terminalScreen())
+	group := strconv.Itoa(p.PID())
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "/bin/ps", "-ax", "-o", "pid=,ppid=,pgid=,stat=,comm=")
+	cmd.WaitDelay = time.Second
+	data, err := cmd.Output()
+	if err != nil {
+		p.t.Logf("couldn't look at the process group %s: %v", group, err)
+		return
+	}
+	var members []string
+	for line := range strings.Lines(string(data)) {
+		fields := strings.Fields(line)
+		if len(fields) >= 5 && fields[2] == group {
+			members = append(members, strings.Join(fields, " "))
+		}
+	}
+	p.t.Logf("processes in group %s (PID PPID PGID STAT COMMAND): %q", group, members)
 }
 
 // stop ends it, if it hasn't.

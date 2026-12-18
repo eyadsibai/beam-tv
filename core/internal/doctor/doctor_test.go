@@ -91,7 +91,7 @@ func TestNoUV(t *testing.T) {
 	if c := l.check("tools", "uv"); c != (Check{}) {
 		t.Errorf("%+v", c)
 	}
-	if c := l.check("tools", "jq"); c.Status != Fail || !strings.HasPrefix(c.Detail, "not installed; the Omarchy menu") {
+	if c := l.check("tools", "jq"); c != (Check{}) {
 		t.Errorf("%+v", c)
 	}
 }

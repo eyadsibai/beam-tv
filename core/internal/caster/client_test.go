@@ -241,7 +241,10 @@ func TestGoingOnWithTheVideo(t *testing.T) {
 		`"host": "192.0.2.9", "tv": "", "via": "dlna", "new": true`: `{"host": "192.0.2.9"}`,
 	} {
 		h := newHome(t)
-		h.fake(func(string) string {
+		h.fake(func(cmd string) string {
+			if cmd == "status" {
+				return takeoverReply(takeoverState("playing"))
+			}
 			return `{"ok": true, "script": "/nonexistent/cast", "build": "0", "state": "playing", ` + hello + "}\n"
 		})
 		var said bytes.Buffer
@@ -250,9 +253,9 @@ func TestGoingOnWithTheVideo(t *testing.T) {
 		c.start = func(*os.File) *exec.Cmd {
 			new = h.fake(func(cmd string) string {
 				if cmd == "hello" {
-					return py.Dumps(py.NewObject().Set("build", c.self.Build).Set("script", c.self.Script).Set("state", "idle"), true) + "\n"
+					return takeoverHello(c)
 				}
-				return `{"ok": true}` + "\n"
+				return takeoverReply(takeoverState("playing"))
 			})
 			return exec.Command("true")
 		}
@@ -266,11 +269,38 @@ func TestGoingOnWithTheVideo(t *testing.T) {
 		if _, err := c.send("add", []any{"/v/b.mp4"}, py.NewObject().Set("host", "192.0.2.7"), via); err != nil {
 			t.Fatal(err)
 		}
-		if got := <-new.asked; got != `{"cmd": "resume", "args": [], "opts": `+want+`}` {
-			t.Errorf("%s:\n%s\nnot %s", hello, got, want)
-		}
-		if got := <-new.asked; got != `{"cmd": "add", "args": ["/v/b.mp4"], "opts": {"host": "192.0.2.7"}}` {
-			t.Error(got)
+		var token string
+		for i, expected := range []struct{ cmd, args, opts string }{
+			{resumeForAdd, "[]", want},
+			{addAfterResume, `["/v/b.mp4"]`, `{"host": "192.0.2.7"}`},
+		} {
+			var data string
+			select {
+			case data = <-new.asked:
+			default:
+				t.Fatalf("%s: no %s request", hello, expected.cmd)
+			}
+			v, err := py.LoadText([]byte(data))
+			if err != nil {
+				t.Fatal(err)
+			}
+			req := py.AsObject(v)
+			opts := py.AsObject(req.Get("opts"))
+			if i == 0 {
+				token = text(opts.Get("takeover"))
+			}
+			if token == "" || opts.Get("takeover") != token || opts.Get("instance") != "replacement-fixture" || opts.Get("queue_key") != queueKey(takeoverState("playing")) {
+				t.Errorf("missing or wrong recovery guard: %v", opts)
+			}
+			plain := py.NewObject()
+			for _, k := range opts.Keys {
+				if k != "takeover" && k != "instance" && k != "queue_key" {
+					plain.Set(k, opts.Get(k))
+				}
+			}
+			if req.Get("cmd") != expected.cmd || py.Dumps(req.Get("args"), true) != expected.args || py.Dumps(plain, true) != expected.opts {
+				t.Errorf("%s: got %s, %s, %s; want %v", hello, req.Get("cmd"), py.Dumps(req.Get("args"), true), py.Dumps(plain, true), expected)
+			}
 		}
 		if want := "cast: restarting the background service (" + gone + ")\n"; said.String() != want {
 			t.Errorf("%q", said.String())

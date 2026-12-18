@@ -63,7 +63,7 @@ After that, `beam screen on` opens Moonlight and you pick this computer and *Des
 
 ### Keeping LG Developer Mode alive
 
-Sideloaded apps on LG TVs stop working when the 1000-hour Developer Mode session expires. First save the TV's Developer Mode token, either with `beam devmode fetch` (reads it over SSH; set up webOS Dev Manager first, `beam devmode gui`) or `beam devmode set <token>`. When `beam devmode status` shows the session, install the weekly renewal timer.
+Sideloaded apps on LG TVs stop working when the 1000-hour Developer Mode session expires. First save the TV's Developer Mode token, either with `beam devmode fetch` (reads it over SSH; set up webOS Dev Manager first, `beam devmode gui`) or `beam devmode set <token>`. When the TV's address is configured or given by `LGTV_HOST`, fetch requires that exact address in webOS Dev Manager and refuses an override that disagrees with the configured address. When `beam devmode status` shows the session, install the weekly renewal timer.
 
 **From the AUR package**, which installs the timer, just enable it:
 

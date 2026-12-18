@@ -63,6 +63,8 @@ Linking doesn't move the TV's sound: the speaker must already play it (an HDMI A
 
 On the Omarchy bar, the panel shows a switcher once there's more than one TV. Scenes can name TVs too: a line in a scene is any `beam` command, so `-t bedroom tv off` works there.
 
+After a Beam upgrade, `beam cast add` waits for the previous queued video to resume on its TV before adding the next one. If resuming fails, the add is refused. Use `beam cast status` to see what is playing. If an add goes unanswered, check the queue with `beam cast status` before retrying. An older service with a broadcast still playing keeps playing when you try to add. Use `beam cast stop` or explicitly start another video with `beam cast play` to replace it.
+
 ### One video on several TVs
 
 A broadcast plays one video, a file or a link, on several TVs at once, whatever their make:
@@ -243,9 +245,9 @@ beam library add jellyfin http://192.168.1.10:8096 --api-key   # or paste an API
 beam library add plex http://192.168.1.11:32400      # asks for a Plex token
 ```
 
-- **Jellyfin**: the password is typed without echo, sent to the server only, and never saved; Beam keeps the token the server hands back. With `--api-key`, add `--user NAME` to see that user's resume points.
+- **Jellyfin**: the password is typed without echo, sent to the server only, and never saved. Beam keeps the token the server hands back. Each password sign-in has its own device identity, so adding another library keeps your earlier sign-ins working. With `--api-key`, add `--user NAME` to see that user's resume points.
 - **Plex**: Beam needs a Plex token. In Plex Web, open any movie, pick *Get Info* from its `...` menu, then *View XML*: the address that opens ends in `X-Plex-Token=...`, and that's the token ([Plex's own guide](https://support.plex.tv/articles/204059436-finding-an-authentication-token-x-plex-token/)). Plex calls a token found this way temporary: if the library stops answering (*refused Beam's sign-in*), run `beam library add plex URL` again with a fresh one. To revoke it, sign the device out under *Authorized Devices* on plex.tv.
-- `--name NAME` names the library (it defaults to `jellyfin` or `plex`), so you can add more than one. `beam library list` shows them, `beam library remove NAME` forgets one and its token (and signs a password sign-in out of Jellyfin).
+- `--name NAME` names the library (it defaults to `jellyfin` or `plex`), so you can add more than one. `beam library list` shows them, `beam library remove NAME` forgets one and its token. Beam tries to end a password sign-in when no other library uses that token. Replacing a library does the same once its new sign-in has been saved. Beam says so if it cannot sign the old session out. API keys stay yours to revoke.
 
 Then:
 

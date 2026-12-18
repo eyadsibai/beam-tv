@@ -174,7 +174,7 @@ func TestDoctor_UnreadableConfig(t *testing.T) {
 	must(t, os.Chmod(cfg, 0))
 	checks := readDoctorReport(t, h.Home)
 	checkDoctor(t, checks, "config", "config", doctor.Fail, cfg+" isn't readable", "chmod u+r "+cfg)
-	checkDoctor(t, checks, "tools", "jq", doctor.OK, "", "")
+	checkDoctor(t, checks, "tools", "ffmpeg", doctor.OK, "", "")
 }
 
 func TestDoctor_PermissionsAndOnlyLooks(t *testing.T) {

@@ -51,10 +51,10 @@ When a command fails, run `beam doctor --json` before trying anything else. It's
 | Type in Plex's, Prime Video's or Shahid's search on LG (their own letter grid, which `beam type` can't reach) | `beam gridtype "the query"` with the app's search open (`--replace` clears the box first) |
 | Open a web page on the TV | `beam open <url>` (the TV's browser; `--stdin` takes the link on stdin) |
 | Play a YouTube video | `beam youtube <url-or-id>` |
-| Find a YouTube video | `beam youtube search "query"`: one JSON line per result (needs `yt-dlp`, not the TV); pick one, then `beam youtube <id>` |
+| Find a YouTube video | `beam youtube search "query"`: one JSON line per result (optional `yt-dlp`); pick one, then `beam youtube <id>`. On LG, use `beam youtube search --on-tv "query"` to search directly in the TV app |
 | Something failed earlier (in the bar, a remote, `beam web`) | `beam logs` (`-n 200`, `--level ERROR`, `--component cast`); `BEAM_DEBUG=1 beam <command>` for detail. Links and searches are never in it. For a bug report: `beam logs --bundle` (home, user name, addresses and names taken out; `--keep-ips` keeps IPv4 addresses) |
 | Show YouTube's results on the TV itself, for the user to pick with the remote | `beam youtube search --on-tv "query"` (LG only; other kinds exit 2 saying so). The search can wake the TV from Quick Start+ standby when its MAC address is saved. The TV's YouTube app opens its results page. Use `beam tv key DOWN`, `RIGHT`, and `ENTER` to move and pick |
-| Play a file, folder or link | `beam cast FILE-DIR-OR-URL...` (links go through yt-dlp) |
+| Play a file, folder or link | `beam cast FILE-DIR-OR-URL...` (web links use optional yt-dlp) |
 | A link with a token in it (`?token=`, `?sig=`, a signed address) | Pipe it instead, so it stays out of the process list: `printf '%s\n' "$URL" \| beam cast --stdin`; `beam youtube --stdin` and `beam youtube search [--on-tv] --stdin` read one line the same way |
 | A YouTube link to play | `beam youtube` (a watch, youtu.be, shorts, live or embed link, or a bare id; its `t=` start time is kept on LG and Android TV). A playlist or channel link, YouTube's home page or a link cut short has no video: it says which; ask for one video's link. `beam youtube search` refuses a link (it's for words) |
 | Play a movie or show from Jellyfin or Plex | `beam library search "title" --json`, pick an item, then `beam cast --library ID` (`--folder` too: the rest of that season). `beam library recent --json` lists what's new; `beam library list --json` the servers set up |

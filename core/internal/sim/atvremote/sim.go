@@ -58,6 +58,9 @@ type Options struct {
 	NamesCAs bool
 	// Paired: client certificates it knows from the start, as a TV paired long ago does
 	Paired []*x509.Certificate
+	// AfterKey, if set, runs after recording a key, before reading the next frame.
+	// A test can hold the receiver there while the client writes its next key.
+	AfterKey func(code, direction int)
 }
 
 // Defaults for Options' empty fields.
@@ -581,8 +584,12 @@ func (s *Sim) serveRemote(c net.Conn) {
 			s.mu.Unlock()
 		case m.has(rmKeyInject):
 			k, _ := m.msg(rmKeyInject)
-			if s.key(Key{Code: int(k.uint(1)), Direction: int(k.uint(2))}) {
+			key := Key{Code: int(k.uint(1)), Direction: int(k.uint(2))}
+			if s.key(key) {
 				rc.send(refusal(raw))
+			}
+			if s.opts.AfterKey != nil {
+				s.opts.AfterKey(key.Code, key.Direction)
 			}
 		case m.has(rmAppLinkLaunch):
 			l, _ := m.msg(rmAppLinkLaunch)

@@ -31,6 +31,12 @@ func screenForm(words []string) bool {
 // screenOn is beam screen <args>, or beam headless <args>: the settings are exported.
 func (b *beam) screenOn(ctx context.Context, words []string, tv *config.Dict) int {
 	args := words[1:]
+	if len(args) == 2 && args[0] == "status" {
+		switch args[1] {
+		case "--active", "--active=extend", "--active=mirror":
+			b.logAs = "-" // a false menu predicate is not a command failure
+		}
+	}
 	if words[0] == "headless" {
 		args = append([]string{"headless"}, args...)
 	}

@@ -929,17 +929,20 @@ func (b *beam) offerFirewall(ctx context.Context, names []string) error {
 
 const pluginRepo = "https://github.com/eyadsibai/omarchy-beam-plugin"
 
-// offerWidget offers to put Beam's widget on Omarchy's bar, where it isn't yet (Beam installed
-// first, from the AUR say). Only in a terminal (in and out: omarchy plugin add and enable ask
-// their own questions there) and only on a yes, so the bar's config is never changed unasked;
-// nothing at all when Omarchy's shell can't be asked.
-func (b *beam) offerWidget(ctx context.Context) error {
-	if !onTerminal(os.Stdin) || !onTerminal(os.Stdout) {
-		return nil
-	}
-	if _, err := exec.LookPath("omarchy"); err != nil {
-		return nil
-	}
+type widgetState uint8
+
+const (
+	widgetUnknown widgetState = iota
+	widgetMissing
+	widgetDisabled
+	widgetEnabled
+)
+
+// omarchyWidget asks only for the plugin list. An unavailable or malformed list
+// cannot establish whether the widget needs installation or enabling.
+func omarchyWidget(ctx context.Context) widgetState {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
 	list := exec.CommandContext(ctx, "omarchy", "plugin", "list", "--json")
 	list.WaitDelay = time.Second
 	out, err := list.Output()
@@ -949,17 +952,48 @@ func (b *beam) offerWidget(ctx context.Context) error {
 		State   any `json:"state"`
 	}
 	if err != nil || json.Unmarshal(out, &plugins) != nil || plugins == nil {
-		return ctx.Err()
+		return widgetUnknown
 	}
-	args := []string{"plugin", "add", pluginRepo, "--enable"}
-	question := "add Beam's widget to the Omarchy bar?"
+	state := widgetMissing
 	for _, p := range plugins {
 		if p.ID != "eyad.beam" {
 			continue
 		}
 		if p.Enabled == true || p.State == "enabled" {
-			return nil
+			return widgetEnabled
 		}
+		state = widgetDisabled
+	}
+	return state
+}
+
+// widgetStatus is the installer's silent widget predicate, independent of TV settings.
+func (b *beam) widgetStatus(ctx context.Context) int {
+	b.logAs = "-"
+	switch omarchyWidget(ctx) {
+	case widgetEnabled:
+		return 0
+	case widgetMissing, widgetDisabled:
+		return 1
+	default:
+		return 2
+	}
+}
+
+// offerWidget offers to put Beam's widget on Omarchy's bar, where it isn't yet (Beam installed
+// first, from the AUR say). Only in a terminal (in and out: omarchy plugin add and enable ask
+// their own questions there) and only on a yes, so the bar's config is never changed unasked;
+// nothing at all when Omarchy's shell can't be asked.
+func (b *beam) offerWidget(ctx context.Context) error {
+	if !onTerminal(os.Stdin) || !onTerminal(os.Stdout) {
+		return nil
+	}
+	args := []string{"plugin", "add", pluginRepo, "--enable"}
+	question := "add Beam's widget to the Omarchy bar?"
+	switch omarchyWidget(ctx) {
+	case widgetUnknown, widgetEnabled:
+		return ctx.Err()
+	case widgetDisabled:
 		args, question = []string{"plugin", "enable", "eyad.beam"}, "put Beam's widget on the Omarchy bar?"
 	}
 	cmd := "omarchy " + strings.Join(args, " ")

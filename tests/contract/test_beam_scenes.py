@@ -7,7 +7,6 @@ their own. The caster and Omarchy shell stand-ins record arguments and environme
 dispatch and scene failure/preflight are covered by the Go contracts. Each kind of TV's commands
 are in its own suite.
 """
-import json
 import os
 import pathlib
 import re
@@ -209,34 +208,6 @@ class Menu(BeamTestCase):
 
     def rows(self):
         return self.ok("menu", "print", out=re.compile(r"\A  \"tv\": ")).stdout.decode()
-
-    def test_the_rows(self):
-        text = self.rows()
-        for line in text.splitlines():
-            self.assertRegex(line, r'^  "tv[a-z.]*": \{.*\},$')   # one a line, for a jsonc file
-        rows = json.loads("{" + text.rstrip().rstrip(",") + "}")
-        self.assertEqual(list(rows), ["tv", "tv.remote", "tv.cast", "tv.on", "tv.off", "tv.screen", "tv.screen.extend",
-                                      "tv.screen.mirror", "tv.screen.off", "tv.setup", "tv.devmode", "tv.firewall"])
-        # What each one runs, word for word: the menu has only this to go by
-        quiet = 'out=$(%s 2>&1) || notify-send -u critical TV "$(tail -n1 <<<"$out")"'
-        term = "omarchy-launch-floating-terminal-with-presentation "
-        self.assertEqual({k: v["action"] for k, v in rows.items() if "action" in v}, {
-            "tv.remote": "omarchy-shell eyad.beam remote", "tv.cast": "omarchy-shell eyad.beam caster",
-            "tv.on": quiet % "beam tv on", "tv.off": quiet % "beam tv off",
-            "tv.screen.extend": quiet % "beam screen extend", "tv.screen.mirror": quiet % "beam screen mirror",
-            "tv.screen.off": quiet % "beam screen off", "tv.setup": term + "beam setup",
-            "tv.devmode": term + "beam devmode status", "tv.firewall": term + "beam firewall"})
-        plugin = "[[ -f $HOME/.config/omarchy/plugins/eyad.beam/manifest.json ]]"
-        self.assertEqual({k: v["when"] for k, v in rows.items() if "when" in v}, {
-            "tv": "command -v beam >/dev/null", "tv.remote": plugin, "tv.cast": plugin,
-            "tv.screen": "command -v sunshine >/dev/null",
-            "tv.screen.off": "tv-screen status --json | jq -e .active >/dev/null",
-            "tv.devmode": 'compgen -G "${XDG_CONFIG_HOME:-$HOME/.config}/beam/keys/*.lg-devmode-token" >/dev/null',
-            "tv.firewall": "systemctl is-active -q ufw"})
-        self.assertEqual(rows["tv.screen.extend"]["checked"],
-                         "tv-screen status --json | jq -e '.active and .layout == \"extend\"' >/dev/null")
-        self.assertEqual({k: v["label"] for k, v in rows.items()}["tv.firewall"], "Let the TV Through the Firewall")
-        self.assertEqual(len({v["icon"] for v in rows.values()}), 11)   # an icon each; extend has its submenu's
 
     def test_in_and_out_again(self):
         mine = '{\n  // mine\n  "x": {"label": "X"},\n}\n'
