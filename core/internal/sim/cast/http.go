@@ -27,7 +27,9 @@ func readRequest(in *bufio.Reader) (*http.Request, any, error) {
 		if err != nil {
 			return nil, nil, err
 		}
-		if !bytes.HasSuffix(h, []byte("\r\n\r\n")) && !bytes.HasSuffix(h, []byte("\n\n")) {
+		// The empty line can use CRLF or LF, independent of how the
+		// previous line ended.
+		if !bytes.HasSuffix(h, []byte("\n\r\n")) && !bytes.HasSuffix(h, []byte("\n\n")) {
 			continue
 		}
 		var host any
