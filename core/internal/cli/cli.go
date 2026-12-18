@@ -16,8 +16,8 @@
 //	and forget (settings.go), log and logs (logs.go), and library (library.go); and
 //	beam screen and beam headless, the TV as a wireless second screen, for any TV or none
 //	(wireless.go); the sleep timer, beam tv off --in and --cancel (sleep.go); beam mcp, for AI
-//	apps (mcp.go); beam mpris, the media keys (mpris.go); and beam help and beam menu, the
-//	Omarchy menu's rows (menu.go)
+//	apps (mcp.go); beam cast, beam seek and beam gui; beam mpris, the media keys (mpris.go);
+//	and beam help and beam menu, the Omarchy menu's rows (menu.go)
 //
 // What no TV can be reached for, Go says itself, for any command: a TV that isn't there, a
 // kind there isn't, and devmode on a TV that isn't LG's (core/internal/contract/refusals).
@@ -535,10 +535,11 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	if code, done := b.own(words); done { // the settings and the log (settings.go, logs.go)
 		return code
 	}
-	s, err := config.Settings()
-	if err != nil || config.NeedsMigration() || expands() {
+	snapshot, err := config.ReadDispatchSettings()
+	if err != nil || config.NeedsMigration() || snapshot.Expands {
 		return b.declined()
 	}
+	s := snapshot.Values
 	b.settings = s
 	// beam <tv> <command>: a TV's name (or a unique prefix of one) before the command,
 	// when the word isn't a command or a scene
@@ -561,13 +562,18 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	// beam tv <command> but on and off (beam's own, for every kind): below, by kind
 	toolCmd := tvForm(words) && !tvOnOff(words)
 	screenCmd := screenForm(words)
+	casterCmd := len(words) > 0 && (words[0] == "cast" || words[0] == "seek" || words[0] == "gui")
+	if casterCmd && !snapshot.Plain {
+		// Only dispatch with the settings we validated when selecting the TV.
+		return b.declined()
+	}
 	// beam <scene>, or a word that's neither a command nor a scene: said once the TV and the
 	// speaker are worked out, as the bash beam does. (beam youtube alone, with a scene called
 	// youtube, runs it)
 	scene := o == opNone && !toolCmd && !screenCmd && len(words) > 0 &&
 		(!isBashCommand(words[0]) || words[0] == "youtube" && len(words) == 1)
 	own := ownCommand(words) // beam help, beam menu: for any TV, once the settings are read
-	if o == opNone && !toolCmd && !screenCmd && !scene && own == "" {
+	if o == opNone && !toolCmd && !screenCmd && !casterCmd && !scene && own == "" {
 		return b.declined()
 	}
 	tv, err := config.ResolveTV(b.wantTV, s)
@@ -623,6 +629,13 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	}
 	if scene {
 		return b.sceneOrUnknown(ctx, words[0], tv)
+	}
+	if casterCmd {
+		for _, key := range snapshot.Environment.Keys() {
+			os.Setenv(key, snapshot.Environment.Value(key))
+		}
+		b.exportSelection(tv)
+		return b.casterWords(ctx, words)
 	}
 	if screenCmd { // whatever the TV: the desktop's half is the same for them all
 		if b.export(tv) != nil {
@@ -948,6 +961,11 @@ func (b *beam) export(tv *config.Dict) error {
 			os.Setenv(k, d.Value(k))
 		}
 	}
+	b.exportSelection(tv)
+	return nil
+}
+
+func (b *beam) exportSelection(tv *config.Dict) {
 	if b.wantSp != "" {
 		os.Setenv("BEAM_SPEAKER", b.wantSp)
 		os.Setenv("BEAM_SONOS", b.wantSp)
@@ -958,5 +976,4 @@ func (b *beam) export(tv *config.Dict) error {
 	os.Setenv("BEAM_TV", tv.Value("name"))
 	os.Setenv("BEAM_TV_KIND", tv.Value("kind"))
 	os.Setenv("BEAM_TV_HOST", tv.Value("host"))
-	return nil
 }

@@ -229,7 +229,7 @@ elif [[ -z ${BEAM_NO_CORE:-} ]] && core_ready; then
     case "${1:-}" in
       status|on|off|vol|volume|mute|unmute|pipe|remote|app|close|input|key|notify) return 0 ;;
       open|type|gridtype|shot|peek|play|pause|stop|ff|rew|pair|devmode|youtube|sonos) return 0 ;;
-      screen|headless) return 0 ;;
+      screen|headless|cast|seek|gui) return 0 ;;
       tvs|speakers|scenes|use|link|forget|discover|log|logs|library|--complete) return 0 ;;   # the settings, the search, the log, media libraries
       setup|firewall|wait-tv|doctor|--sleep-timer) return 0 ;;   # (--sleep-timer: what a sleep timer runs)
       mcp|web) return 0 ;;

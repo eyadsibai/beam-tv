@@ -298,17 +298,5 @@ class Menu(BeamTestCase):
         self.assertEqual(real.stat().st_mode & 0o777, 0o640)
 
 
-class HandedBack(RunsTestCase):
-    """Until beam-core has them, the bash beam does these, beam-core beside it or not. (Scenes,
-    beam scenes and a word that's neither are beam-core's: core/internal/contract/scenes.)"""
-
-    hands_back = True
-
-    def test_the_bash_beam_does_them(self):
-        for args in (("cast", "pause"), ("seek", "10"), ("gui",)):
-            with self.subTest(args=args):
-                self.same_both_ways(*args)
-
-
 if __name__ == "__main__":
     unittest.main()
