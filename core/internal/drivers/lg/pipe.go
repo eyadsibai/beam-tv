@@ -241,7 +241,24 @@ func runPipe(ctx context.Context, tv *TV, in io.Reader, out io.Writer) error {
 		n++
 		return prefix + strconv.Itoa(n)
 	}
+	// The two sockets can be read independently by the TV. Before crossing from
+	// pointer input to SSAP, acknowledge prior pointer frames with a round trip.
+	pointerPending := false
+	var pointerErr error
+	flushPointer := func() error {
+		if pointerPending {
+			pointerErr = pointer.flush(ctx, tv.done)
+			if pointerErr != nil {
+				return pointerErr
+			}
+			pointerPending = false
+		}
+		return ctx.Err()
+	}
 	send := func(uri string, payload any) error {
+		if err := flushPointer(); err != nil {
+			return err
+		}
 		msg := map[string]any{"type": "request", "id": nextID("p"), "uri": uri}
 		if payload != nil {
 			msg["payload"] = payload
@@ -337,6 +354,10 @@ func runPipe(ctx context.Context, tv *TV, in io.Reader, out io.Writer) error {
 	// grid types on the app's letter grid: what follows within a moment is gathered, and
 	// the grid walked once. Returns a line read past the end, to handle next.
 	grid := func(first op) string {
+		if err := flushPointer(); err != nil {
+			pointerErr = err
+			return ""
+		}
 		ops, pushback := []op{first}, ""
 	gather:
 		for {
@@ -376,6 +397,9 @@ func runPipe(ctx context.Context, tv *TV, in io.Reader, out io.Writer) error {
 		app := p.app
 		p.mu.Unlock()
 		var msg string
+		// The grid itself sends pointer keys and waits for visual feedback.
+		// Its final keys also need a checkpoint before subsequent SSAP input.
+		pointerPending = true
 		for attempt := 0; attempt < 3; attempt++ {
 			m, err := gridType(ctx, call, sock, app, &units, func(left int) {
 				p.mu.Lock()
@@ -447,6 +471,7 @@ loop:
 		switch {
 		case onGrid && cmd == "text" && rest != "":
 			pending = grid(op{kind: "text", text: rest})
+			err = pointerErr
 		case onGrid && cmd == "del":
 			k := 1
 			if rest != "" {
@@ -456,6 +481,7 @@ loop:
 				}
 			}
 			pending = grid(op{kind: "del", n: k})
+			err = pointerErr
 		case onGrid && cmd == "enter":
 			// these apps search as you type
 		case cmd == "key" && rest != "":
@@ -522,7 +548,17 @@ loop:
 		}
 		if err != nil {
 			lostTV, sendErr = true, err
-			if pointerWrite {
+			if pointerErr != nil {
+				select {
+				case <-tv.done:
+					// SSAP can close independently while the checkpoint waits.
+					// Keep the SSAP reader's cause and let the pointer close normally.
+					sendErr = nil
+					break loop
+				default:
+				}
+			}
+			if pointerWrite || pointerErr != nil {
 				// The pointer reader will end and the loss watcher gives SSAP its
 				// bounded drain interval, just as on a peer Close.
 				sock.Abort()
@@ -530,6 +566,9 @@ loop:
 				tv.ws.Abort()
 			}
 			break
+		}
+		if pointerWrite {
+			pointerPending = true
 		}
 		select {
 		case <-watcherDone:

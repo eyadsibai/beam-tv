@@ -627,9 +627,27 @@ func endedBy(t *testing.T, exited <-chan error, sig syscall.Signal) {
 // beam ends by it, or the command has it; it isn't left to a command that never got it (#386).
 func TestASignalWhileACommandTakesItsSignals(t *testing.T) {
 	if os.Getenv("BEAM_TEST_SIGNAL_CHILD") == "1" {
+		arrived := make(chan struct{})
+		receivedSignal = func() {
+			if catchers.TryLock() {
+				catchers.Unlock()
+				fmt.Println("registration did not hold the catcher lock")
+				os.Exit(1)
+			}
+			fmt.Println("signal checkpoint")
+			close(arrived)
+		}
 		registering = func() {
-			syscall.Kill(os.Getpid(), syscall.SIGTERM)
-			time.Sleep(300 * time.Millisecond) // it has come by now
+			if err := syscall.Kill(os.Getpid(), syscall.SIGTERM); err != nil {
+				fmt.Println("send signal:", err)
+				os.Exit(1)
+			}
+			select {
+			case <-arrived:
+			case <-time.After(5 * time.Second):
+				fmt.Println("signal checkpoint timed out")
+				os.Exit(1)
+			}
 		}
 		c := &command{beam: &beam{stdout: io.Discard, stderr: io.Discard}}
 		code := c.signalled(context.Background(), func(ctx context.Context) int {
@@ -637,6 +655,7 @@ func TestASignalWhileACommandTakesItsSignals(t *testing.T) {
 			defer catching.stop()
 			select {
 			case <-ctx.Done():
+				fmt.Println("catcher received signal")
 				return c.stopped(ctx)
 			case <-time.After(3 * time.Second):
 				fmt.Println("swallowed")
@@ -646,6 +665,16 @@ func TestASignalWhileACommandTakesItsSignals(t *testing.T) {
 		fmt.Println("exit", code)
 		os.Exit(0)
 	}
-	next, _, _ := signalChild(t)
+	next, _, exited := signalChild(t)
+	next("signal checkpoint")
+	next("catcher received signal")
 	next("exit 143")
+	select {
+	case err := <-exited():
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("signal fixture did not exit")
+	}
 }

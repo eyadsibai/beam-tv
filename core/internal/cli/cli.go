@@ -666,6 +666,10 @@ func (c *command) dispatch(ctx context.Context, o op, rest []string, tv *config.
 	return c.stoppably(ctx, func(ctx context.Context) int { return c.do(ctx, o, rest, tv) })
 }
 
+// receivedSignal lets tests observe the moment signalled takes a signal, before its
+// choice of catcher. In a normal run it does nothing.
+var receivedSignal = func() {}
+
 // signalled runs do, a TV command, so that a Ctrl-C, a SIGTERM or a SIGHUP that it doesn't catch
 // itself still leaves its line in the log, as the bash beam's last act (tvcommon.py's supervise)
 // wrote it: exit 130, 143 or 129, "stopped by a signal". beam then ends by the signal at once,
@@ -694,6 +698,7 @@ func (c *command) signalled(ctx context.Context, do func(context.Context) int) i
 		}
 		return code
 	case sig := <-ch:
+		receivedSignal()
 		catchers.Lock()
 		theirs := handTo(sig) // the command's own to say, the next signals too
 		catchers.Unlock()

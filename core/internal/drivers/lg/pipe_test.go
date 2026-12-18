@@ -134,12 +134,13 @@ func pointerSession(t *testing.T, opened <-chan *wstest.Conn) *wstest.Conn {
 }
 
 type pointerPipe struct {
-	tv     *TV
-	input  *io.PipeWriter
-	ended  <-chan error
-	cancel context.CancelFunc
-	lines  <-chan string
-	ssap   *wstest.Conn
+	tv         *TV
+	input      *io.PipeWriter
+	ended      <-chan error
+	cancel     context.CancelFunc
+	lines      <-chan string
+	ssap       *wstest.Conn
+	ssapServer *wstest.Server
 }
 
 // pipeWithPointer runs the same runPipe used by beam tv pipe. A foreground subscription
@@ -206,7 +207,7 @@ func pipeWithPointer(t *testing.T, pointer *wstest.Server) pointerPipe {
 			t.Fatalf("pipe never said %q", want)
 		}
 	}
-	return pointerPipe{tv: tv, input: inW, ended: ended, cancel: cancel, lines: lines, ssap: <-ssapOpen}
+	return pointerPipe{tv: tv, input: inW, ended: ended, cancel: cancel, lines: lines, ssap: <-ssapOpen, ssapServer: ssap}
 }
 
 func TestPipeAnswersPointerPing(t *testing.T) {
@@ -425,5 +426,180 @@ func TestPointerLossInterruptsBlockedSSAPWrite(t *testing.T) {
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("pointer loss didn't interrupt the blocked SSAP write")
+	}
+}
+
+func noPeriodicPointerPing(t *testing.T, wait time.Duration) {
+	t.Helper()
+	beforeEvery, beforeWait := pointerPingEvery, pointerPongWait
+	pointerPingEvery, pointerPongWait = time.Hour, wait
+	t.Cleanup(func() { pointerPingEvery, pointerPongWait = beforeEvery, beforeWait })
+}
+
+func (p pointerPipe) sawSSAP(name string) bool {
+	return slices.ContainsFunc(p.ssapServer.Messages(), func(message string) bool {
+		return strings.Contains(message, "/"+name+`"`)
+	})
+}
+
+func TestPipeWaitsForPointerBeforeSSAP(t *testing.T) {
+	noPeriodicPointerPing(t, time.Second)
+	pointer, opened := pointerPeer(t)
+	p := pipeWithPointer(t, pointer)
+	peer := pointerSession(t, opened)
+	fmt.Fprintln(p.input, "key UP\nenter")
+	got := waitMessages(t, pointer, 2)
+	if got[0] != "type:button\nname:UP\n\n" {
+		t.Fatalf("pointer socket got %q", got)
+	}
+	payload, ping := strings.CutPrefix(got[1], "ping:")
+	if !ping || payload == "" {
+		t.Fatalf("expected a checkpoint Ping after UP, got %q", got)
+	}
+	if p.sawSSAP("sendEnterKey") {
+		t.Fatal("SSAP enter overtook the pointer checkpoint")
+	}
+	peer.Frame(wstest.OpPong, true, []byte(payload))
+	waitUntil(t, "SSAP enter after matching Pong", func() bool {
+		return p.sawSSAP("sendEnterKey")
+	})
+	fmt.Fprintln(p.input, "text hello\ndel 1")
+	waitUntil(t, "further SSAP commands", func() bool {
+		return p.sawSSAP("deleteCharacters")
+	})
+	if !p.sawSSAP("insertText") || len(pointer.Messages()) != 2 {
+		t.Fatalf("consecutive SSAP commands: %q, pointer %q", p.ssapServer.Messages(), pointer.Messages())
+	}
+	p.input.Close()
+	select {
+	case err := <-p.ended:
+		if err != nil {
+			t.Fatalf("stdin ended: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the pipe didn't end")
+	}
+}
+
+func TestPipeDoesNotSendSSAPAfterPointerCheckpointTimeout(t *testing.T) {
+	noPeriodicPointerPing(t, time.Second)
+	pointer, opened := pointerPeer(t)
+	p := pipeWithPointer(t, pointer)
+	peer := pointerSession(t, opened)
+	fmt.Fprintln(p.input, "key UP\nenter")
+	got := waitMessages(t, pointer, 2)
+	if !strings.HasPrefix(got[1], "ping:") {
+		t.Fatalf("expected checkpoint Ping, got %q", got)
+	}
+	// An unsolicited Pong must not let the SSAP action through.
+	peer.Frame(wstest.OpPong, true, []byte("wrong checkpoint"))
+	select {
+	case err := <-p.ended:
+		if err == nil || err.Error() != "lost the connection to the TV (WebSocket keepalive ping timed out)" {
+			t.Fatalf("checkpoint timed out: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the pipe stayed connected after the pointer checkpoint timed out")
+	}
+	if p.sawSSAP("sendEnterKey") {
+		t.Fatal("SSAP enter was sent despite the failed pointer checkpoint")
+	}
+}
+
+func TestPipeCheckpointFollowsAnOutstandingKeepalive(t *testing.T) {
+	shortPointerKeepalive(t)
+	pointerPongWait = 5 * time.Second
+	pointer, opened := pointerPeer(t)
+	p := pipeWithPointer(t, pointer)
+	peer := pointerSession(t, opened)
+	got := waitMessages(t, pointer, 1)
+	oldPing, ok := strings.CutPrefix(got[0], "ping:")
+	if !ok || oldPing == "" {
+		t.Fatalf("expected an outstanding keepalive Ping, got %q", got)
+	}
+	fmt.Fprintln(p.input, "key UP\nenter")
+	got = waitMessages(t, pointer, 2)
+	if got[1] != "type:button\nname:UP\n\n" {
+		t.Fatalf("expected UP after the keepalive Ping, got %q", got)
+	}
+	peer.Frame(wstest.OpPong, true, []byte(oldPing))
+	got = waitMessages(t, pointer, 3)
+	newPing, ok := strings.CutPrefix(got[2], "ping:")
+	if !ok || newPing == "" || newPing == oldPing {
+		t.Fatalf("expected a fresh Ping after UP, got %q", got)
+	}
+	if p.sawSSAP("sendEnterKey") {
+		t.Fatal("a Pong for an earlier keepalive let SSAP enter through")
+	}
+	// The regular timer may also have become ready while the old Pong was
+	// outstanding. Answer every subsequent Ping until the checkpoint completes.
+	deadline := time.Now().Add(5 * time.Second)
+	peer.Frame(wstest.OpPong, true, []byte(newPing))
+	answered := 2
+	for !p.sawSSAP("sendEnterKey") {
+		got := pointer.Messages()
+		for answered+1 < len(got) {
+			answered++
+			payload, ok := strings.CutPrefix(got[answered], "ping:")
+			if !ok {
+				t.Fatalf("unexpected pointer frame %q", got[answered])
+			}
+			peer.Frame(wstest.OpPong, true, []byte(payload))
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("SSAP enter never followed the fresh Ping")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+func TestPipeCancellationWhileWaitingForPointerCheckpoint(t *testing.T) {
+	noPeriodicPointerPing(t, 20*time.Second)
+	pointer, opened := pointerPeer(t)
+	p := pipeWithPointer(t, pointer)
+	peer := pointerSession(t, opened)
+	fmt.Fprintln(p.input, "key UP\nenter")
+	got := waitMessages(t, pointer, 2)
+	payload, ok := strings.CutPrefix(got[1], "ping:")
+	if !ok || payload == "" {
+		t.Fatalf("expected checkpoint Ping, got %q", got)
+	}
+	p.cancel()
+	peer.Frame(wstest.OpPong, true, []byte(payload))
+	select {
+	case err := <-p.ended:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("cancelled checkpoint: %v, want context.Canceled", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("cancellation did not interrupt the pending checkpoint")
+	}
+	if p.sawSSAP("sendEnterKey") {
+		t.Fatal("SSAP enter was sent after cancellation")
+	}
+}
+
+func TestPipeSSAPLossWhileWaitingForPointerCheckpoint(t *testing.T) {
+	noPeriodicPointerPing(t, 20*time.Second)
+	pointer, _ := pointerPeer(t)
+	p := pipeWithPointer(t, pointer)
+	fmt.Fprintln(p.input, "key UP\nenter")
+	got := waitMessages(t, pointer, 2)
+	if !strings.HasPrefix(got[1], "ping:") {
+		t.Fatalf("expected checkpoint Ping, got %q", got)
+	}
+	// SSAP can disappear independently of the pointer socket. It should end
+	// the pipe immediately, even though the pointer's Pong hasn't arrived.
+	p.ssap.Frame(wstest.OpClose, true, []byte{0x03, 0xe8})
+	select {
+	case err := <-p.ended:
+		if err == nil || err.Error() != "lost the connection to the TV" {
+			t.Fatalf("SSAP closed: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("SSAP loss did not interrupt the pending checkpoint")
+	}
+	if p.sawSSAP("sendEnterKey") {
+		t.Fatal("SSAP enter was sent without a checkpoint acknowledgement")
 	}
 }

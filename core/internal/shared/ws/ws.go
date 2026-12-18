@@ -310,7 +310,9 @@ var ErrKeepaliveTimeout = errors.New("WebSocket keepalive ping timed out")
 // (LG's button/pointer socket). It handles incoming control frames and checks that the
 // peer answers our own Pings. It closes the transport and joins the keepalive when a
 // read or Ping fails, or when the caller closes or aborts the connection.
-func (c *Conn) DrainWithKeepalive(every, wait time.Duration) error {
+// A checkpoint requests a fresh Ping after earlier writes. Its result channel must
+// have space for one error, so the caller can stop waiting without blocking the reader.
+func (c *Conn) DrainWithKeepalive(every, wait time.Duration, checkpoints <-chan chan error) error {
 	stop, ended := make(chan struct{}), make(chan error, 1)
 	var mu sync.Mutex
 	var expected string
@@ -321,18 +323,36 @@ func (c *Conn) DrainWithKeepalive(every, wait time.Duration) error {
 		var payload [16]byte
 		rand.Read(payload[:8])
 		for seq := uint64(1); ; seq++ {
+			var reply chan error
 			select {
 			case <-stop:
 				ended <- nil
 				return
 			case <-timer.C:
+			case request, ok := <-checkpoints:
+				if !ok {
+					checkpoints = nil
+					continue
+				}
+				reply = request
 			}
 			binary.BigEndian.PutUint64(payload[8:], seq)
 			mu.Lock()
 			expected = string(payload[:])
 			mu.Unlock()
 			start := time.Now()
-			if err := c.ping(payload[:], pong, stop, wait); err != nil {
+			err := c.ping(payload[:], pong, stop, wait)
+			if reply != nil {
+				// ping also returns when the reader stops. That is not an
+				// acknowledgement of preceding frames.
+				select {
+				case <-stop:
+					reply <- io.ErrClosedPipe
+				default:
+					reply <- err
+				}
+			}
+			if err != nil {
 				c.Abort() // unblock the sole reader (and writes queued behind a Ping)
 				ended <- err
 				return
