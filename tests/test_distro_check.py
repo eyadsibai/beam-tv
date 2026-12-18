@@ -26,11 +26,15 @@ class DistroCheckTest(unittest.TestCase):
                 p = run("--print", pm)
                 self.assertEqual(p.returncode, 0, p.stderr)
                 lines = p.stdout.splitlines()
-                self.assertTrue(any(line.startswith(install) for line in lines), lines)
-                self.assertIn("uv tool install 'yt-dlp[default]'", "\n".join(lines))
+                commands = [line for line in lines if line.startswith(install)]
+                self.assertTrue(commands, lines)
+                packages = set(" ".join(commands).split())
+                self.assertFalse(packages & {"python", "python3", "jq", "uv", "yt-dlp", "iproute", "iproute2"}, lines)
+                self.assertTrue(packages & {"ffmpeg", "ffmpeg-free"}, lines)
+                self.assertNotIn("uv tool install", p.stdout)
                 # The clone is of this checkout, and beam setup (which asks questions) is left out
                 self.assertIn(f"git clone {ROOT} ~/dev/beam-tv", lines)
-                self.assertEqual(lines[-1], "~/dev/beam-tv/install.sh")
+                self.assertEqual(lines[-2:], ["~/dev/beam-tv/install.sh", 'export PATH="$HOME/.local/bin:$PATH"'])
                 self.assertNotIn("github.com", p.stdout)
 
     def test_every_marked_block_is_one_the_check_runs(self):

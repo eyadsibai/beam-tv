@@ -99,14 +99,18 @@ func Knock(host, port string, wait time.Duration) bool {
 }
 
 var (
-	ipNeigh  = regexp.MustCompile(`lladdr ([0-9a-f:]{17})`)
-	arpN     = regexp.MustCompile(` at ([0-9a-f]{1,2}(?::[0-9a-f]{1,2}){5})`)
+	ipNeigh  = regexp.MustCompile(`lladdr ([0-9a-f]{2}(?::[0-9a-f]{2}){5})(?:\s|$)`)
+	arpN     = regexp.MustCompile(` at ([0-9a-f]{1,2}(?::[0-9a-f]{1,2}){5})(?:\s|$)`)
 	notDigit = regexp.MustCompile(`[^0-9a-f]`)
 )
 
-// MAC is the MAC address of a host just talked to, from the neighbour table: `ip neigh`
-// on Linux, `arp -n` on macOS and BSD (which drops leading zeros). "" if unknown.
+// MAC is the MAC address of a host just talked to, from the neighbour table.
+// Linux reads the cache directly, with ip and arp as a fallback. On macOS and
+// BSD, arp may drop leading zeros. "" if unknown.
 func MAC(host string) string {
+	if mac, found := nativeMAC(host); found {
+		return mac
+	}
 	for _, c := range []struct {
 		cmd []string
 		pat *regexp.Regexp
@@ -115,14 +119,25 @@ func MAC(host string) string {
 		if !ok {
 			continue
 		}
-		if m := c.pat.FindStringSubmatch(py.Lower(out)); m != nil {
-			parts := strings.Split(m[1], ":")
-			for i, p := range parts {
-				if len(p) < 2 {
-					parts[i] = "0" + p
+		for line := range strings.Lines(py.Lower(out)) {
+			if c.cmd[0] == "ip" {
+				fields := strings.Fields(line)
+				if len(fields) > 0 {
+					switch fields[len(fields)-1] {
+					case "none", "incomplete", "failed":
+						continue
+					}
 				}
 			}
-			return strings.Join(parts, ":")
+			if m := c.pat.FindStringSubmatch(line); m != nil {
+				parts := strings.Split(m[1], ":")
+				for i, p := range parts {
+					if len(p) < 2 {
+						parts[i] = "0" + p
+					}
+				}
+				return strings.Join(parts, ":")
+			}
 		}
 	}
 	return ""

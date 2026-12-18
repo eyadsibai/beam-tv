@@ -52,7 +52,7 @@ func TestUnknownHostHint(t *testing.T) {
 }
 
 func TestMacHintsNeverSuggestPacman(t *testing.T) {
-	for _, commands := range []Commands{ADB, CEC, MPV, JQ, FFmpeg, YTDLP, Python, sunshine, Hyprland, WebOSDevManager} {
+	for _, commands := range []Commands{ADB, CEC, MPV, FFmpeg, YTDLP, sunshine, Hyprland, WebOSDevManager} {
 		if got := commands.forSystem(macOS); got == "" || strings.Contains(got, "pacman") {
 			t.Errorf("macOS hint: %q", got)
 		}

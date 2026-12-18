@@ -98,8 +98,8 @@ jobs:
       run:
         shell: bash
     steps:
-      - name: Install git and Go
-        run: pacman -Syu --noconfirm --needed git openssh go github-cli
+      - name: Install build, test and FFmpeg tools
+        run: pacman -Syu --noconfirm --needed git openssh go github-cli jq python iproute2 openssl dbus ffmpeg
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.tag || github.ref }}

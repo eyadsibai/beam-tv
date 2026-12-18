@@ -25,9 +25,8 @@ func (d *Doctor) checkTools(r *Report) {
 			r.add("tools", without, name, "not installed; "+why, install.Hint())
 		}
 	}
-	tool("jq", "the Omarchy menu's screen conditions need it", Fail, installhint.JQ)
 	tool("ffmpeg", "casting needs it", Warn, installhint.FFmpeg)
-	tool("yt-dlp", "casting web links and YouTube search need it", Warn, installhint.YTDLP)
+	tool("yt-dlp", "optional for casting web links and listing YouTube search results", Warn, installhint.YTDLP)
 }
 
 // checkOldUnits is about systemd units of the user's own that still run a command Beam no

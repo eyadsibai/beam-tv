@@ -123,10 +123,8 @@ var (
 	ADB    = packages("android-platform-tools", "android-tools", "adb", "android-tools", "android-tools")
 	CEC    = packages("libcec", "libcec", "cec-utils", "libcec", "libcec")
 	MPV    = packages("mpv", "mpv", "mpv", "mpv", "mpv")
-	JQ     = packages("jq", "jq", "jq", "jq", "jq")
 	FFmpeg = packages("ffmpeg", "ffmpeg", "ffmpeg", "ffmpeg (enable RPM Fusion first at https://rpmfusion.org/Configuration. If ffmpeg-free is installed, run sudo dnf swap ffmpeg-free ffmpeg --allowerasing)", "ffmpeg")
 	YTDLP  = packages("yt-dlp", "yt-dlp", "yt-dlp", "yt-dlp", "yt-dlp")
-	Python = packages("python", "python", "python3", "python3", "python3")
 
 	sunshine = Commands{
 		Mac:     "brew install lizardbyte/homebrew/sunshine",

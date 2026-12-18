@@ -262,6 +262,16 @@ func (s *Screen) Run(ctx context.Context, args []string) int {
 	case "headless":
 		err = s.headless(ctx, args)
 	case "status":
+		if len(args) == 1 {
+			switch args[0] {
+			case "--active", "--active=extend", "--active=mirror":
+				st := s.Now(ctx)
+				if ctx.Err() != nil || !st.Active || (args[0] != "--active" && args[0] != "--active="+st.Layout) {
+					return 1
+				}
+				return 0
+			}
+		}
 		s.status(ctx, len(args) > 0 && args[0] == "--json")
 	case "setup":
 		err = failure("usage: tv-screen setup") // (with no arguments it's internal/screensetup's)
