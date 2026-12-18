@@ -53,6 +53,26 @@ exit 7`)
 	}
 }
 
+// These three commands used to be the Python scene suite's last hand-back cases.
+func TestCasterDispatchParity(t *testing.T) {
+	for _, tc := range []struct {
+		args []string
+		tool string
+	}{
+		{[]string{"cast", "pause"}, "cast"},
+		{[]string{"seek", "10"}, "cast"},
+		{[]string{"gui"}, "omarchy-shell"},
+	} {
+		t.Run(strings.Join(tc.args, " "), func(t *testing.T) {
+			h := newCasterWordHome(t)
+			h.Config("BEAM_TV=box", `BEAM_TV_box="dlna 127.0.0.40"`)
+			h.Stub(tc.tool, "printf 'out of "+tc.tool+"\\n'; printf 'err of "+tc.tool+"\\n' >&2")
+			h.Beam(tc.args...).Want(0, "out of "+tc.tool+"\n", "err of "+tc.tool+"\n")
+			ranCasterWordInGo(t, h, tc.args...)
+		})
+	}
+}
+
 func newCasterWordHome(t *testing.T) *contract.Home {
 	t.Helper()
 	h := contract.New(t)
@@ -172,5 +192,24 @@ func TestCasterWordsWithShellSettings(t *testing.T) {
 		if data, err := os.ReadFile(h.Path("bash-returns")); err != nil || string(data) != "cast status\n" {
 			t.Errorf("Go should hand shell settings back to Bash: %q (%v)", data, err)
 		}
+	}
+}
+
+func TestCasterExecutableTextWrappers(t *testing.T) {
+	for _, args := range [][]string{{"cast", "pause"}, {"seek", "10"}, {"gui"}} {
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			h := newCasterWordHome(t)
+			tool := "cast"
+			want := "arg <pause>\n"
+			if args[0] == "seek" {
+				want = "arg <seek>\narg <10>\n"
+			} else if args[0] == "gui" {
+				tool = "omarchy-shell"
+				want = "arg <eyad.beam>\narg <caster>\n"
+			}
+			h.File("bin/"+tool, "printf 'arg <%s>\\n' \"$@\"\nexit 7\n", 0o700)
+			h.Beam(args...).Want(7, want, "")
+			ranCasterWordInGo(t, h, args...)
+		})
 	}
 }

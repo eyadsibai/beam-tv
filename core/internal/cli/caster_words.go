@@ -67,6 +67,14 @@ func (b *beam) foregroundCommand(ctx context.Context, name string, args ...strin
 		}
 	}
 	err := cmd.Run()
+	if errors.Is(err, syscall.ENOEXEC) && ctx.Err() == nil {
+		// Shells also run executable text files without a shebang. Pass the resolved
+		// file and the original arguments directly, never as shell command text.
+		fallback := exec.Command("bash", append([]string{"--", cmd.Path}, args...)...)
+		fallback.Stdin, fallback.Stdout, fallback.Stderr, fallback.Env = cmd.Stdin, cmd.Stdout, cmd.Stderr, cmd.Env
+		cmd = fallback
+		err = cmd.Run()
+	}
 	catching.last()
 	if ctx.Err() != nil {
 		return b.stopped(ctx)

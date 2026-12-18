@@ -535,10 +535,11 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	if code, done := b.own(words); done { // the settings and the log (settings.go, logs.go)
 		return code
 	}
-	s, err := config.Settings()
-	if err != nil || config.NeedsMigration() || expands() {
+	snapshot, err := config.ReadDispatchSettings()
+	if err != nil || config.NeedsMigration() || snapshot.Expands {
 		return b.declined()
 	}
+	s := snapshot.Values
 	b.settings = s
 	// beam <tv> <command>: a TV's name (or a unique prefix of one) before the command,
 	// when the word isn't a command or a scene
@@ -562,11 +563,9 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	toolCmd := tvForm(words) && !tvOnOff(words)
 	screenCmd := screenForm(words)
 	casterCmd := len(words) > 0 && (words[0] == "cast" || words[0] == "seek" || words[0] == "gui")
-	if casterCmd {
-		// The Bash launcher sources settings before starting cast or the GUI.
-		if plain, err := config.Source(); err != nil || !plain {
-			return b.declined()
-		}
+	if casterCmd && !snapshot.Plain {
+		// Only dispatch with the settings we validated when selecting the TV.
+		return b.declined()
 	}
 	// beam <scene>, or a word that's neither a command nor a scene: said once the TV and the
 	// speaker are worked out, as the bash beam does. (beam youtube alone, with a scene called
@@ -632,9 +631,10 @@ func (b *beam) run(ctx context.Context, args []string) int {
 		return b.sceneOrUnknown(ctx, words[0], tv)
 	}
 	if casterCmd {
-		if err := b.export(tv); err != nil {
-			return b.declined()
+		for _, key := range snapshot.Environment.Keys() {
+			os.Setenv(key, snapshot.Environment.Value(key))
 		}
+		b.exportSelection(tv)
 		return b.casterWords(ctx, words)
 	}
 	if screenCmd { // whatever the TV: the desktop's half is the same for them all
@@ -961,6 +961,11 @@ func (b *beam) export(tv *config.Dict) error {
 			os.Setenv(k, d.Value(k))
 		}
 	}
+	b.exportSelection(tv)
+	return nil
+}
+
+func (b *beam) exportSelection(tv *config.Dict) {
 	if b.wantSp != "" {
 		os.Setenv("BEAM_SPEAKER", b.wantSp)
 		os.Setenv("BEAM_SONOS", b.wantSp)
@@ -971,5 +976,4 @@ func (b *beam) export(tv *config.Dict) error {
 	os.Setenv("BEAM_TV", tv.Value("name"))
 	os.Setenv("BEAM_TV_KIND", tv.Value("kind"))
 	os.Setenv("BEAM_TV_HOST", tv.Value("host"))
-	return nil
 }
