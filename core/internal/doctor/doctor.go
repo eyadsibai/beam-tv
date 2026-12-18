@@ -108,9 +108,7 @@ func (r *Report) JSON() string {
 
 // Doctor is what beam doctor is told, and what it looks with, which its tests replace.
 type Doctor struct {
-	TV        string // the TV picked by -t or BEAM_TV, "" for the config's
-	Python    string // the Python Beam's own programs run in: BEAM_PYTHON, else python3
-	API, Want int    // what this beam-core offers the bash beam, and what that needs (0: can't be told)
+	TV string // the TV picked by -t or BEAM_TV, "" for the config's
 	// DevMode asks LG's server, not the TV, how long this TV's Developer Mode session has left:
 	// what beam devmode status prints, and whether it went well
 	DevMode func(ctx context.Context, tv *config.Dict) (said string, ok bool)
@@ -126,7 +124,7 @@ type Doctor struct {
 
 // New is a Doctor for this computer.
 func New() *Doctor {
-	return &Doctor{Python: "python3", linux: runtime.GOOS == "linux", which: Installed, answers: Answers, run: run, canUse: canUse}
+	return &Doctor{linux: runtime.GOOS == "linux", which: Installed, answers: Answers, run: run, canUse: canUse}
 }
 
 // Run makes every check.
@@ -134,8 +132,7 @@ func (d *Doctor) Run(ctx context.Context) *Report {
 	r := &Report{}
 	logPath := beamlog.Path() // before DevMode, which may set what the config sets, XDG_STATE_HOME too
 	h := d.checkConfig(r)
-	d.checkTools(ctx, r)
-	d.checkCore(r)
+	d.checkTools(r)
 	if d.linux {
 		checkOldUnits(r)
 	}

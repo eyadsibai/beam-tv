@@ -6,10 +6,8 @@ the TV is the LG simulator. `beam vol` and `mute` must change the speaker and le
 alone, and both simulators are checked for it. `beam status`, its --json and what the bar
 makes of that are checked against the speaker's own state.
 
-Every journey runs twice, as test_journeys.py's do. The Go beam does it all (Go core phase 4,
-#99): the Go journeys check it did (beam-core beam was run); in the bash ones the bash beam
-keeps the command and beam-core speaker does the speaker's half. Either way everything the
-speaker heard came from Go, or from soco-cli for its own commands.
+Every journey runs against the packaged standalone Go beam. Simulator assertions verify
+the speaker heard Go requests, or requests from soco-cli for its own commands.
 
 On a real TV with a real Sonos (BEAM_E2E_REAL=1, BEAM_E2E_HOST and BEAM_E2E_SPEAKER), only
 volume +-2 (or set to its value +-2) and mute/unmute are done to the speaker; its volume
@@ -48,15 +46,10 @@ def bar_view(status):
             "volume": 0 if reported is None else reported}
 
 
-class SpeakerJourneys:
-    impl = None
+class GoSpeakerJourneys(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        if not e2e.beam_core():   # the bash beam has it do an LG TV's part too
-            if e2e.STRICT:
-                raise AssertionError("the journeys need beam-core (Go, or BEAM_CORE=)")
-            raise unittest.SkipTest("the journeys need beam-core: Go isn't installed (or set BEAM_CORE=)")
         cls.inst, cls.tv = e2e.session()
         if cls.tv.real and not cls.tv.speaker_name:
             raise unittest.SkipTest("real-Sonos mode is off: on a real TV the speaker journeys need "
@@ -74,7 +67,6 @@ class SpeakerJourneys:
             self.den = self.tv.speakers[e2e.SPEAKER_NAME]
             self.kitchen = self.tv.speakers[e2e.OTHER_SPEAKER]
             shutil.rmtree(self.inst.state, ignore_errors=True)
-        self.inst.core_log.unlink(missing_ok=True)
         self.inst.lgtv_log.unlink(missing_ok=True)
         self.tv_before = self.tv_sound()
         # Each cleanup on its own (an error in one doesn't skip the other); the last added runs
@@ -88,12 +80,11 @@ class SpeakerJourneys:
     # -- running beam --
 
     def beam(self, *args, **kw):
-        kw.setdefault("impl", self.impl)
         return self.inst.run(*args, **kw)
 
     def ok(self, *args, **kw):
         p = self.beam(*args, **kw)
-        self.assertEqual(p.returncode, 0, f"beam {' '.join(map(str, args))} ({self.impl}): {p.stdout!r} {p.stderr!r}")
+        self.assertEqual(p.returncode, 0, f"beam {' '.join(map(str, args))}: {p.stdout!r} {p.stderr!r}")
         return p
 
     def status_json(self):
@@ -110,8 +101,7 @@ class SpeakerJourneys:
             st = self.tv.state()
             return {"volume": st["volume"], "muted": st["muted"]}
         s = self.tv.sim.state()
-        # and beam status, as a real TV's state() reads it: the harness's own look, which
-        # mustn't show up as a run of beam-core in core_runs() (read_by_go checks those)
+        # and beam status, as a real TV's state() reads it
         st = self.inst.status()
         self.assertEqual((st["volume"], st["muted"]), (s["volume"], s["muted"]))
         return {"volume": s["volume"], "muted": s["muted"]}
@@ -127,32 +117,14 @@ class SpeakerJourneys:
 
     GO_AGENT = "Go-http-client"   # the Go driver's user agent, Go's own
 
-    def changed_by_go(self, *args):
-        """beam-core was run for `beam <args>` (ran_by), and every change (Set...) the simulated
-        speakers heard came from the Go driver. Reads aren't checked here, as the harness's own
-        looks are reads too (read_by_go checks some)."""
-        self.ran_by(*args)
+    def changed_by_go(self):
+        """All writes the simulated speakers heard came from the Go driver."""
         for s in () if self.real else self.tv.speakers.values():
             agents = {a["agent"].split("/")[0] for a in s.state()["actions"] if a["action"].startswith("Set")}
             self.assertLessEqual(agents, {self.GO_AGENT}, s.name)
 
-    def ran_by(self, *args):
-        """With beam-core beside beam it was run for the whole of `beam <args>`. With
-        BEAM_NO_CORE=1 it did only the devices' halves: the LG TV read (beam-core tv status),
-        and the speaker's commands (beam-core speaker sonos); and the sleep timers, for status."""
-        runs = self.inst.core_runs()
-        if self.impl == "go":
-            self.assertIn(" ".join(["beam", *map(str, args)]), runs)
-        else:
-            speaker = [r for r in runs if r.startswith("speaker sonos ")]
-            self.assertTrue(speaker, runs)
-            self.assertEqual([r for r in runs if r not in (
-                "tv status", "beam --sleep-timer status", "beam --sleep-timer status --json", *speaker)], [])
-
-    def read_by_go(self, *args):
-        """beam-core was run for `beam <args>` (ran_by), and everything the simulated speakers
-        heard came from the Go driver."""
-        self.ran_by(*args)
+    def read_by_go(self):
+        """Everything the simulated speakers heard came from the Go driver."""
         for s in () if self.real else self.tv.speakers.values():
             agents = {a["agent"].split("/")[0] for a in s.state()["actions"]}
             self.assertLessEqual(agents, {self.GO_AGENT}, s.name)
@@ -192,8 +164,7 @@ class SpeakerJourneys:
                                 ("SetVolume", "43")])
         self.assertEqual(self.spk(e2e.OTHER_SPEAKER)["volume"], 40)
         self.tv_untouched()
-        self.changed_by_go("vol", "up")
-        self.changed_by_go("vol", 42)
+        self.changed_by_go()
         # held to 0-100, as the speaker holds it
         self.ok("vol", 100)
         self.ok("vol", "up")
@@ -208,7 +179,7 @@ class SpeakerJourneys:
         self.ok("vol", v0)
         self.wait_spk(f"the speaker back at {v0}", volume=v0)
         self.tv_untouched()
-        self.changed_by_go("vol", v)
+        self.changed_by_go()
 
     def test_mute_and_unmute_go_to_the_speaker(self):
         m0 = self.spk()["muted"]
@@ -221,9 +192,7 @@ class SpeakerJourneys:
         if m0:
             self.ok("mute")
         self.tv_untouched()
-        self.changed_by_go("mute")
-        self.changed_by_go("unmute")
-        self.changed_by_go("sonos", "mute")
+        self.changed_by_go()
 
     # ---------- -s / --speaker picks one ----------
 
@@ -256,8 +225,7 @@ class SpeakerJourneys:
         self.ok("vol", 30)                               # and without -s, the TV's own speaker again
         self.assertEqual(vols(), [30, 27])
         self.tv_untouched()
-        self.changed_by_go("-s", kitchen, "vol", 20)
-        self.changed_by_go("vol", 26)
+        self.changed_by_go()
         # -s with a TV that has no speaker linked: still the one picked; without it, the TV
         self.tv.write_config()
         self.ok("-s", den, "vol", 31)
@@ -293,7 +261,7 @@ class SpeakerJourneys:
         self.assertEqual(p.returncode, 2, p.stderr)
         self.assertIn("no speaker called 'no-such-speaker'", p.stderr)
         self.tv_untouched()
-        self.changed_by_go("-s", name, "vol", v)
+        self.changed_by_go()
 
     # ---------- beam sonos ----------
 
@@ -334,8 +302,7 @@ class SpeakerJourneys:
                 self.assertIn(err, p.stderr)
         self.assertEqual(self.spk(), {"volume": v0, "muted": m0})
         self.tv_untouched()
-        self.changed_by_go("sonos", "relative_volume", v - v0)
-        self.changed_by_go("sonos", "volume", v)
+        self.changed_by_go()
 
     def test_beam_sonos_other_commands_through_soco_cli(self):
         self.sim_only("play, pause and stop change what the speaker plays")
@@ -361,9 +328,6 @@ class SpeakerJourneys:
                   if a["action"] in ("Play", "Pause", "Stop", "GetPositionInfo")}
         self.assertEqual(agents, {"python-requests"})   # SoCo's
         self.assertEqual(self.den.state()["unknown"], [])
-        # soco-cli's commands: beam-core runs soco-cli (without it, the bash beam does)
-        runs = self.inst.core_runs()
-        self.assertEqual("beam sonos pause" in runs, self.impl == "go", runs)
         self.tv_untouched()
         # without soco-cli, beam says what to install
         bare = self.inst.root / "tools-without-soco-cli"
@@ -404,8 +368,7 @@ class SpeakerJourneys:
         self.assertEqual((st["tv"]["volume"], st["tv"]["muted"]), (tv["volume"], tv["muted"]))
         self.assertEqual([t["speaker"] for t in st["tvs"] if t["current"]], [self.spk_name])
         self.assertEqual([s["id"] for s in st["speakers"] if s["current"]], [self.spk_name])
-        self.read_by_go("status", "--json")
-        self.read_by_go("status")
+        self.read_by_go()
         if self.simulator_only_from_here("a muted speaker, and one that doesn't answer, are set on the simulator"):
             return
         # muted, the line says so
@@ -451,7 +414,7 @@ class SpeakerJourneys:
         self.assertEqual(bar_view(self.status_json())["muted"], spk["muted"])
         self.ok("vol", str(spk["volume"]))
         self.tv_untouched()
-        self.changed_by_go("vol", str(v))
+        self.changed_by_go()
         if self.simulator_only_from_here("no speaker linked, and one that doesn't answer, are the simulator's"):
             return
         # without a speaker linked, the bar shows the TV's own volume
@@ -474,17 +437,6 @@ class RealSonos(unittest.TestCase):
                           "these runs used the Sonos simulator")
         inst, tv = e2e.session()
         self.assertEqual(tv.speaker_name, e2e.REAL_SPEAKER)
-
-
-class GoSpeakerJourneys(SpeakerJourneys, unittest.TestCase):
-    """beam with beam-core beside it: the Go beam, its speaker too."""
-    impl = "go"
-
-
-class BashSpeakerJourneys(SpeakerJourneys, unittest.TestCase):
-    """beam with BEAM_NO_CORE=1: the bash beam keeps the command, with beam-core speaker."""
-    impl = "bash"
-
 
 if __name__ == "__main__":
     unittest.main()

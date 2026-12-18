@@ -1,8 +1,8 @@
 //go:build linux || darwin
 
 // Package contract runs the real beam as a user has it, from outside, for the contract
-// tests: the launcher (.local/bin/beam) installed in a scratch home with beam-core beside
-// it, and a check of what the caller sees: the exit code, stdout and stderr byte for byte,
+// tests: the Go program installed as beam in a scratch home, with its compatibility links,
+// and a check of what the caller sees: the exit code, stdout and stderr byte for byte,
 // and what the TV got. A suite is a folder here (cec/ is the one to copy):
 //
 //	func TestMain(m *testing.M) { contract.Main(m, nil) }
@@ -13,18 +13,13 @@
 //		h.Beam("adapters", "x").Want(2, "", "beam: usage: beam adapters [--json]\n")
 //	}
 //
-// The same tests run against either beam, so a suite can be written, and pass, before the
-// command it's for is rewritten:
-//
-//	BEAM_IMPL=go (the default)  beam hands the command to beam-core where it can
-//	BEAM_IMPL=python            the bash beam and its Python tools do it (BEAM_NO_CORE=1)
-//
-// beam-core is built once a run from this tree, as the releases are (CGO_ENABLED=0);
-// BEAM_CORE=/path/to/beam-core tests another (with go test -count=1). What a test needs and this machine lacks
+// beam is built once a run from this tree, as the releases are (CGO_ENABLED=0);
+// BEAM_BIN=/path/to/beam tests another (with go test -count=1). What a test needs and this machine lacks
 // skips it, or fails it under BEAM_CONTRACT_STRICT=1 (CI).
 //
 // Nothing a test runs can reach you or your TVs: see namespace.go and seal.go. Nothing
-// it starts outlives the run, however that ends: see watchdog.go.
+// it starts outlives the run, however that ends: see watchdog.go. The one suite that turns
+// Beam's searches of the network on (discover) runs them in a lab of its own: see lab.go.
 package contract
 
 import (
@@ -68,6 +63,12 @@ func Main(m *testing.M, programs Programs) {
 	if name == leaderName {
 		os.Exit(lead(os.Args[1:]))
 	}
+	if name == answersName {
+		os.Exit(onATerminal(os.Args[1:]))
+	}
+	if name == labName {
+		os.Exit(lab(os.Args[1:]))
+	}
 	if name == watchdogName {
 		watch(os.Args[1], os.Stdin)
 		os.Exit(0)
@@ -76,7 +77,7 @@ func Main(m *testing.M, programs Programs) {
 		os.Exit(code)
 	}
 	flag.Parse()
-	err := mayBeCached(flag.CommandLine, os.Getenv("BEAM_CORE"))
+	err := mayBeCached(flag.CommandLine, os.Getenv("BEAM_BIN"))
 	if err == nil {
 		err = setUp(programs)
 	}
@@ -102,8 +103,8 @@ func shortTemp() string {
 }
 
 func setUp(programs Programs) (err error) {
-	if impl := os.Getenv("BEAM_IMPL"); impl != "" && impl != "go" && impl != "python" {
-		return fmt.Errorf("BEAM_IMPL must be go or python, not %q", impl)
+	if impl := os.Getenv("BEAM_IMPL"); impl != "" && impl != "go" {
+		return fmt.Errorf("the contract suite now tests Go beam only: BEAM_IMPL=%q", impl)
 	}
 	run.programs, run.hostEnv = programs, os.Environ()
 	if run.self, err = os.Executable(); err != nil {
@@ -175,44 +176,30 @@ func findRepo() (string, error) {
 	return "", fmt.Errorf("%s isn't in a checkout of Beam", dir)
 }
 
-// trackInputs looks at every file the tests run but don't import: beam, its Python tools
-// and beam-core's source. go test reuses a passed result ("cached") while the files the
+// trackInputs looks at every file of beam's source. go test reuses a passed result ("cached") while the files the
 // test looked at are unchanged, so without this a changed beam would still "pass". It
 // counts only files looked at once the tests have begun (so not in Main), and only names
-// under core/: hence core/../.local.
+// under core/.
 func trackInputs() error {
-	core := filepath.Join(run.repo, "core")
-	for _, dir := range []string{core, core + "/../.local/bin", core + "/../.local/share/beam"} {
-		err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
-			if err != nil || d.IsDir() {
-				return err
-			}
-			if _, rest, up := strings.Cut(path, "/.local/"); up {
-				path = core + "/../.local/" + rest
-			}
-			os.Stat(path)
-			return nil
-		})
-		if err != nil {
+	return filepath.WalkDir(filepath.Join(run.repo, "core"), func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
 			return err
 		}
-	}
-	return nil
+		_, err = os.Stat(path)
+		return err
+	})
 }
 
-// mayBeCached is an error when go test would reuse this run's result for another beam-core:
+// mayBeCached is an error when go test would reuse this run's result for another beam:
 // one outside core/ isn't among the files it looks at again (trackInputs), so its result
 // would stay "ok (cached)" whatever becomes of the file. go test asks for a list of those
 // files (-test.testlogfile) when it means to keep the result, which -count=1 stops.
-func mayBeCached(flags *flag.FlagSet, core string) error {
-	if list := flags.Lookup("test.testlogfile"); core == "" || list == nil || list.Value.String() == "" {
+func mayBeCached(flags *flag.FlagSet, beam string) error {
+	if list := flags.Lookup("test.testlogfile"); beam == "" || list == nil || list.Value.String() == "" {
 		return nil
 	}
-	return errors.New("with BEAM_CORE, run go test with -count=1: it would go on saying ok (cached) for another beam-core there")
+	return errors.New("with BEAM_BIN, run go test with -count=1: it would go on saying ok (cached) for another beam there")
 }
-
-// InGo is whether the run tests the Go beam (BEAM_IMPL=go, the default).
-func InGo() bool { return os.Getenv("BEAM_IMPL") != "python" }
 
 // Need skips the test unless ok, or fails it under BEAM_CONTRACT_STRICT=1.
 func Need(t testing.TB, ok bool, why string) {
@@ -226,28 +213,47 @@ func Need(t testing.TB, ok bool, why string) {
 	t.Skip(why)
 }
 
-// beamCore is the beam-core to test: $BEAM_CORE, or this tree's, built once.
-var beamCore = sync.OnceValues(func() (string, error) {
+// beamBinary is the beam to test: $BEAM_BIN, or this tree's, built once.
+var beamBinary = sync.OnceValues(func() (string, error) {
 	if err := trackInputs(); err != nil {
 		return "", err
 	}
-	if path := os.Getenv("BEAM_CORE"); path != "" {
-		if !filepath.IsAbs(path) || filepath.Base(path) != "beam-core" {
-			return "", fmt.Errorf("BEAM_CORE=%s: it must be a whole path to a file called beam-core (it picks its tool by its name)", path)
+	if path := os.Getenv("BEAM_BIN"); path != "" {
+		if !filepath.IsAbs(path) || filepath.Base(path) != "beam" {
+			return "", fmt.Errorf("BEAM_BIN=%s: it must be a whole path to a file called beam (it picks its command by its name)", path)
 		}
-		_, err := os.Stat(path)
-		return path, err
+		// Never put a hard link to a user's packaged artifact in a scratch
+		// installation; the tests may replace binaries during a simulated upgrade.
+		out := filepath.Join(run.root, "beam")
+		return out, copyBeam(path, out)
 	}
-	out := filepath.Join(run.root, "beam-core")
-	cmd := exec.Command("go", "build", "-o", out, "./cmd/beam-core")
+	out := filepath.Join(run.root, "beam")
+	cmd := exec.Command("go", "build", "-o", out, "./cmd/beam")
 	cmd.Dir = filepath.Join(run.repo, "core")
 	// Not a packager's GOFLAGS: -linkmode=external (the AUR's) needs cgo
 	cmd.Env = append(run.hostEnv, "CGO_ENABLED=0", "GOFLAGS=-mod=readonly", "GOPROXY=off")
 	if msg, err := cmd.CombinedOutput(); err != nil {
-		return "", fmt.Errorf("building beam-core: %v\n%s", err, msg)
+		return "", fmt.Errorf("building beam: %v\n%s", err, msg)
 	}
 	return out, nil
 })
+
+// Alone runs this suite again, as a run of its own, with only the tests whose names match
+// pattern, and this run's beam: for what a test must know has passed even when go test
+// was told to leave it out. env is added to the run's. said is what the run said, when it failed.
+func Alone(pattern string, env ...string) (said string, err error) {
+	beam, err := beamBinary()
+	if err != nil {
+		return "", err
+	}
+	cmd := exec.Command(run.self, "-test.run="+pattern, "-test.count=1", "-test.timeout=10m")
+	cmd.Env = append(append(os.Environ(), "BEAM_BIN="+beam), env...)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return string(out), err
+	}
+	return "", nil
+}
 
 // Repo is a path in the checkout, for a test that compares beam with another of its files.
 func Repo(elem ...string) string {

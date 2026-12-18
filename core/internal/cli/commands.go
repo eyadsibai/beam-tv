@@ -6,14 +6,14 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"os/signal"
-	"path/filepath"
 	"strings"
 	"sync"
 	"syscall"
+	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
+	"github.com/eyadsibai/beam-tv/core/internal/dlna"
 	"github.com/eyadsibai/beam-tv/core/internal/drivers/lg"
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
@@ -117,6 +117,8 @@ func statusLines(st device.Status, v voice) string {
 	}
 	if st.Answered.Volume {
 		fmt.Fprintln(&b, v.volumeLine(st.Volume))
+	} else if v.volumeAlways && st.Answered.Power {
+		fmt.Fprintln(&b, "volume:  ")
 	}
 	if p := st.Playing; p != nil {
 		fmt.Fprintln(&b, "title:  ", or(p.Title, p.App))
@@ -155,6 +157,9 @@ func or(s, def string) string {
 // tvStatus asks the TV, and prints its lines to out and what went wrong to stderr; ok is
 // false when it didn't answer it all.
 func (c *command) tvStatus(ctx context.Context, out, stderr io.Writer) (device.Status, bool) {
+	if c.voice().quietStatus {
+		stderr = io.Discard
+	}
 	open := func(ctx context.Context) (device.Session, error) { return c.drv.Connect(ctx, device.PairIfNeeded) }
 	if d, ok := c.drv.(device.StatusConnector); ok {
 		open = d.ConnectForStatus
@@ -194,13 +199,14 @@ func (c *command) status(ctx context.Context) int {
 }
 
 // on is beam on: a driver that can wake its TV does; one that can't checks that it
-// answers (a Chromecast is on while its TV is), and says so when it doesn't.
+// answers (a Chromecast is on while its TV is), and says so when it doesn't. A kind with no
+// words for that can't turn its TV on, and says so.
 func (c *command) on(ctx context.Context) int {
 	w, ok := c.drv.(device.Waker)
 	if !ok {
 		v := c.voice()
 		if v.notOn == "" {
-			return c.declined()
+			return c.cantDo("turn on")
 		}
 		s, code := c.connect(ctx, c.stderr)
 		if code != 0 {
@@ -265,6 +271,14 @@ func (c *command) vol(ctx context.Context, args []string) int {
 	v := c.voice()
 	if v.badVolume != "" && len(args) > 1 {
 		fmt.Fprintln(c.stderr, "beam: usage: beam vol [N|up|down]") // the tool printed its whole help
+		return 2
+	}
+	if v.toolVol && !(len(args) == 0 || len(args) == 1 && py.IsDigits(args[0])) {
+		if err := dlna.CheckPort(); err != nil {
+			v.say(c.stderr, err)
+			return 1
+		}
+		io.WriteString(c.stdout, dlna.Usage())
 		return 2
 	}
 	if len(args) > 0 && v.argsFirst && args[0] != "up" && args[0] != "+" && args[0] != "down" && args[0] != "-" {
@@ -387,7 +401,8 @@ func (c *command) mute(ctx context.Context, on bool) int {
 // pipe is beam pipe, the bar's live connection: commands on stdin, one a line, and what
 // changes on the TV on stdout, as JSON lines: the driver's own (Piper), or beam's. A TV that doesn't answer at once is said
 // to be off first ({"power": "off"}), before connecting gives up on it. It exits 0 when
-// stdin ends and 1 when the TV goes away, and ends by the signal on Ctrl-C.
+// stdin ends and 1 when the TV goes away, and ends by the signal on Ctrl-C, a SIGTERM (as the bar
+// and the Mac app stop it) or a SIGHUP, with its line in the log.
 func (c *command) pipe(ctx context.Context) int {
 	if k, ok := c.drv.(device.Knocker); ok && k.Off(ctx) {
 		fmt.Fprintln(c.stdout, `{"power": "off"}`)
@@ -397,7 +412,7 @@ func (c *command) pipe(ctx context.Context) int {
 		return code
 	}
 	defer s.Close()
-	ctx, catching := untilSignal(ctx, os.Interrupt)
+	ctx, catching := untilSignal(ctx, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer catching.stop()
 	var err error
 	if p, ok := s.(device.Piper); ok {
@@ -433,7 +448,7 @@ func (c *command) remote(ctx context.Context) int {
 }
 
 func (c *command) runRemote(ctx context.Context, r device.Remoter) int {
-	ctx, catching := untilSignal(ctx, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	ctx, catching := untilSignalWithCleanUp(ctx, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP) // the terminal
 	defer catching.stop()
 	err := r.Remote(ctx, os.Stdin, c.stdout)
 	catching.last()
@@ -455,27 +470,55 @@ func (w readerGone) Write(p []byte) (int, error) {
 }
 
 // untilSignal is ctx, done at the first of these signals, its cause that signal (stopped).
-// That signal is the last one caught: the next goes to its default handler, so a second
-// Ctrl-C ends beam outright should the first not have. Once the command has ended, and before
+// That signal is the last one caught here: the next goes to its default handler (unless
+// something else in beam catches it still), so a second Ctrl-C ends beam outright should the
+// first not have. Once the command has ended, and before
 // its exit code is decided by whether ctx is done, the caller calls last: a signal caught as
-// late as that counts too, and one after it isn't caught.
+// late as that counts too, and one after it isn't caught. It's for a command with nothing to
+// put back once stopped; one with something uses untilSignalWithCleanUp.
 func untilSignal(ctx context.Context, sigs ...os.Signal) (context.Context, *catching) {
 	return untilSignalThen(ctx, func(reset func()) { reset() }, sigs...)
 }
 
+// untilSignalWithCleanUp is untilSignal for a command that has something to put back once
+// stopped (a terminal, a window, files): the signals after the first are dropped until last,
+// so they wait for that, and beam then ends by the first. One Ctrl-C can come twice (from the
+// terminal's process group, and from a parent that passes it on, as the bash beam's
+// supervisor does with no terminal), and the second, at SIGINT's default, used to end beam
+// before its clean-up (#418). They wait cleanUpGrace at most, though: a clean-up that hangs
+// (on a TV that stopped answering, say) can still be ended by the next, as untilSignal's can.
+func untilSignalWithCleanUp(ctx context.Context, sigs ...os.Signal) (context.Context, *catching) {
+	return untilSignalThen(ctx, holdForCleanUp, sigs...)
+}
+
+// holdForCleanUp is untilSignalThen's first for a command with clean-up to do: the next
+// signals are dropped for cleanUpGrace, or until last, when it's done.
+func holdForCleanUp(reset func()) { time.AfterFunc(cleanUpGrace, reset) }
+
+// cleanUpGrace is how long the signals after the first wait for a clean-up.
+var cleanUpGrace = 5 * time.Second
+
 // untilSignalThen is untilSignal, where first is called at the first signal: the next ones are
-// dropped until it, or somebody later, calls reset, which gives them back to their default handlers.
+// dropped until it, or somebody later, calls reset, which stops catching them here. They go
+// back to their default handlers then, unless something else still catches them: a command
+// with clean-up to do, run by one that ends at the first signal (an HDMI-CEC TV's run
+// stoppably), keeps catching through its clean-up all the same. (signal.Reset would have
+// ended that too.)
 func untilSignalThen(ctx context.Context, first func(reset func()), sigs ...os.Signal) (context.Context, *catching) {
 	ctx, cancel := context.WithCancelCause(ctx)
 	c := &catching{ch: make(chan os.Signal, 1), cancel: cancel, ended: make(chan struct{}), read: make(chan struct{})}
+	catchers.Lock()
+	registering()
 	notify(c.ch, sigs...)
+	catchers.in[c] = true
+	catchers.Unlock()
 	go func() {
 		defer close(c.read)
 		select {
 		case sig := <-c.ch:
 			// Cancelled first: a second one then finds the command already told to stop
 			cancel(gotSignal{sig.(syscall.Signal)})
-			first(func() { signal.Reset(sigs...) })
+			first(func() { signal.Stop(c.ch) })
 		case <-c.ended:
 			select {
 			case sig := <-c.ch:
@@ -485,6 +528,34 @@ func untilSignalThen(ctx context.Context, first func(reset func()), sigs ...os.S
 		}
 	}()
 	return ctx, c
+}
+
+// registering runs while untilSignal takes its signals: tests hold it there, as a loaded
+// machine may, to send a signal at that moment.
+var registering = func() {}
+
+// catchers are the untilSignals in force: while there's one, the command catches its signals
+// itself, and signalled hands the first it gets to them, and leaves them the next. Taking
+// signals, giving them back and signalled's choice are made under its lock, so a signal that
+// comes meanwhile is either before the catcher (beam ends by it) or the catcher's (it has it,
+// sent or handed on), never left to a catcher that didn't get it (#386). A catcher stays in
+// until last, its grace for a clean-up over or not: signalled hands on only its first signal,
+// which every catcher, taking the same ones, got too, so none is past its grace by then.
+var catchers = struct {
+	sync.Mutex
+	in map[*catching]bool
+}{in: map[*catching]bool{}}
+
+// handTo sends sig to each catcher in force, unless it has one waiting already (this very
+// signal, which came to it too); held under catchers' lock. Whether any was there.
+func handTo(sig os.Signal) bool {
+	for c := range catchers.in {
+		select {
+		case c.ch <- sig:
+		default:
+		}
+	}
+	return len(catchers.in) > 0
 }
 
 // catching is untilSignal's hold on its signals.
@@ -498,7 +569,10 @@ type catching struct {
 // last stops catching the signals. One caught by now has ended the context when it returns.
 func (c *catching) last() {
 	c.once.Do(func() {
-		signal.Stop(c.ch) // nothing is sent to ch once this returns
+		catchers.Lock()
+		signal.Stop(c.ch) // nothing is sent to ch once this returns, nor handed on
+		delete(catchers.in, c)
+		catchers.Unlock()
 		close(c.ended)
 	})
 	<-c.read
@@ -556,34 +630,4 @@ func (c *command) cantDoTo(w io.Writer, what string) int {
 	info := c.drv.Info()
 	fmt.Fprintf(w, "beam: the %s (%s) can't %s\n", or(info.Name, "TV"), info.Kind, what)
 	return 2
-}
-
-// ---------- the bash beam's helpers, in .local/share/beam ----------
-
-// share is the bash beam's ../share/beam.
-func (c *command) share() string {
-	if c.script != "" {
-		return filepath.Join(filepath.Dir(c.script), "..", "share", "beam")
-	}
-	exe, err := os.Executable()
-	if err == nil {
-		exe, err = filepath.EvalSymlinks(exe)
-	}
-	if err != nil {
-		return ""
-	}
-	return filepath.Join(filepath.Dir(exe), "..", "share", "beam")
-}
-
-// python runs one of the helpers, as `$PYTHON -B $SHARE/<script> args...`, its stderr to
-// stderr: its output, and whether it ran and exited 0.
-func (c *command) python(stderr io.Writer, script string, args ...string) (string, bool) {
-	exe := c.pythonExe
-	if exe == "" {
-		exe = "python3"
-	}
-	cmd := exec.Command(exe, append([]string{"-B", filepath.Join(c.share(), script)}, args...)...)
-	cmd.Stderr = stderr
-	out, err := cmd.Output()
-	return string(out), err == nil
 }

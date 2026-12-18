@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -29,6 +30,7 @@ type table struct {
 	dir    string
 	posted chan func()
 	clock  time.Time
+	shown  atomic.Int64      // the clock, for the server's goroutines
 	tvs    map[string]*stage // by address
 	model  string
 	runs   []string // of beam
@@ -76,7 +78,8 @@ func (s *stage) seek(to float64) bool {
 	return true
 }
 
-const probed = `case "$*" in
+const probed = `for path in "$@"; do :; done
+case "${path##*/}" in
 *broken*) echo "broken: Invalid data found" >&2; exit 1 ;;
 *slow*) : >"${0%/*}/probing"; exec sleep 30 ;;
 *old*) v='"codec_name":"mpeg4","width":640,"height":480' ;;
@@ -84,6 +87,27 @@ const probed = `case "$*" in
 *) v='"codec_name":"h264","pix_fmt":"yuv420p","width":1920,"height":1080' ;;
 esac
 echo '{"streams":[{"index":0,"codec_type":"video",'"$v"',"avg_frame_rate":"25/1"},{"index":1,"codec_type":"audio","codec_name":"aac"}],"format":{"format_name":"mov,mp4","duration":"600"}}'`
+
+func TestProbeFixtureUsesTheFileName(t *testing.T) {
+	k := newTable(t)
+	// On macOS, t.TempDir's path normally contains "folders".
+	if err := os.Mkdir(filepath.Join(k.dir, "folders"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, film := range []struct{ name, codec string }{
+		{"a.mp4", "h264"},
+		{"old.mp4", "mpeg4"},
+	} {
+		path := k.film(filepath.Join("folders", film.name))
+		got, err := Probe(context.Background(), path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if v := got.first("video"); v == nil || v.Codec != film.codec {
+			t.Errorf("%s: video is %+v, want codec %s", film.name, v, film.codec)
+		}
+	}
+}
 
 func newTable(t *testing.T) *table {
 	t.Helper()
@@ -98,6 +122,7 @@ func newTable(t *testing.T) *table {
 	for _, host := range []string{"192.0.2.1", "192.0.2.2", "192.0.2.3"} {
 		k.tvs[host] = &stage{t: k, closed: make(chan bool, 9)}
 	}
+	k.shown.Store(k.clock.UnixNano())
 	k.begin()
 	return k
 }
@@ -115,7 +140,7 @@ func (k *table) begin() {
 		post: func(_ string, do func()) { k.posted <- do }, positions: positions,
 		log:    func(_, line string) { k.lines = append(k.lines, line) },
 		crash:  func(what string, why any, stack []byte) { k.t.Errorf("%s crashed: %v\n%s", what, why, stack) },
-		server: &Server{Port: freePort(k.t)},
+		server: &Server{Port: freePort(k.t), now: func() time.Time { return time.Unix(0, k.shown.Load()) }},
 		finder: &finder{
 			dlna: func(_ context.Context, host string, _ int) (screen, error) { return open(host) },
 			cast: func(_ context.Context, host string) (screen, string, error) {
@@ -132,7 +157,7 @@ func (k *table) begin() {
 		},
 		prep:      &preparer{positions: positions, runtime: k.dir, encoders: &Encoders{}, kind: func(string) string { return "androidtv" }, visit: nowhere, resolve: ResolveLink},
 		queueFile: filepath.Join(k.dir, "queue.json"), now: func() time.Time { return k.clock },
-		nap: func(d time.Duration) { k.clock = k.clock.Add(d) },
+		nap: func(d time.Duration) { k.clock = k.clock.Add(d); k.shown.Store(k.clock.UnixNano()) },
 	})
 	k.pace = pace{look: 2 * time.Millisecond, command: 2 * time.Second, models: time.Second}
 	k.t.Cleanup(k.queuePlayer.End)
@@ -176,7 +201,11 @@ func (k *table) settle() {
 }
 
 // after has time go by, and then one look at the TV.
-func (k *table) after(d time.Duration) { k.clock = k.clock.Add(d); k.Poll() }
+func (k *table) after(d time.Duration) {
+	k.clock = k.clock.Add(d)
+	k.shown.Store(k.clock.UnixNano())
+	k.Poll()
+}
 
 // plays starts these on a TV, and has the first playing there.
 func (k *table) plays(opts *py.Object, films ...string) *stage {
@@ -385,6 +414,69 @@ func TestATVThatDoesntStart(t *testing.T) {
 	k.after(time.Second)
 	k.is("error", "The TV didn't start playing. If it never fetched the video, run: beam firewall")
 	k.told(k.tvs["192.0.2.1"], "load", "stop")
+}
+
+// A TV playing a stream that comes slower than it plays (a 4K60 link converted) may never say
+// PLAYING, only TRANSITIONING, as the LG did in the trial; its clock moving is what says it plays.
+func TestATVThatPlaysButSaysTransitioning(t *testing.T) {
+	k := newTable(t)
+	k.do("play", on("192.0.2.1"), k.film("a.mp4"))
+	k.settle()
+	tv := k.tvs["192.0.2.1"]
+	k.after(5 * time.Second)
+	k.is("starting", "Starting on the TV…")
+	for range 2 {
+		tv.at++
+		k.after(time.Second)
+	}
+	k.is("playing", "")
+	if k.at != 2 { // where the TV's clock was
+		t.Errorf("the player at %v", k.at)
+	}
+}
+
+// With CAST_DEBUG=1, what a TV says while it starts is logged as it changes, to see why one
+// that plays isn't taken for playing.
+func TestWhatATVSaysWhileItStarts(t *testing.T) {
+	k := newTable(t)
+	k.server.Debug = true
+	k.do("play", on("192.0.2.1"), k.film("a.mp4"))
+	k.settle()
+	tv := k.tvs["192.0.2.1"]
+	k.after(time.Second)
+	k.after(time.Second)
+	tv.say.state = "LG_TRANSITIONING"
+	k.after(time.Second)
+	tv.at = 1
+	k.after(time.Second)
+	tv.say.state = "PLAYING"
+	k.after(time.Second)
+	var said []string
+	for _, l := range k.lines {
+		if strings.HasPrefix(l, "starting: ") {
+			said = append(said, l)
+		}
+	}
+	want := []string{"starting: the TV says TRANSITIONING, at 0:00", "starting: the TV says LG_TRANSITIONING, at 0:00",
+		"starting: the TV says LG_TRANSITIONING, at 0:01", "starting: the TV says PLAYING"}
+	if !slices.Equal(said, want) {
+		t.Errorf("%q", said)
+	}
+}
+
+// A clock that stands still, or comes back to 0 as a TV's does while it fetches, isn't playing.
+func TestATVWhoseClockStandsStill(t *testing.T) {
+	k := newTable(t)
+	k.do("play", on("192.0.2.1"), k.film("a.mp4"))
+	k.settle()
+	tv := k.tvs["192.0.2.1"]
+	tv.at = 4
+	k.after(10 * time.Second)
+	tv.at = 0
+	k.after(10 * time.Second)
+	tv.at = 1
+	k.after(time.Second)
+	k.is("starting", "Starting on the TV…")
 }
 
 func TestATVThatIsLost(t *testing.T) {

@@ -1,6 +1,6 @@
 // Package dlna is a small UPnP/DLNA client and HTTP Range server: a library for the
 // drivers (Volume, SetVolume, GetMute, SetMute, State, Seek), and the dlna tool (Main), the
-// Go port of the Python dlna, gone since (cast still has its own in .local/share/beam/dlna.py).
+// Go port of the Python dlna, gone since, as is the copy the Python cast had (dlna.py).
 //
 // The library returns errors and never exits; an error's text is what the dlna tool says
 // after "dlna: ". Main's output, exit codes and what it sends the TV are the Python one's,
@@ -556,6 +556,26 @@ func Volume(ctx context.Context, host string) (level int, known bool, err error)
 		return 0, false, err
 	}
 	return clampVolume(digitsValue(v)), true, nil
+}
+
+// VolumeText is the TV's volume as the dlna tool prints it: the digits of its
+// CurrentVolume, or "?" when its reply has none.
+func VolumeText(ctx context.Context, host string) (string, error) {
+	port, err := readPort()
+	if err != nil {
+		return "", err
+	}
+	return volumeText(ctx, host, port)
+}
+
+// Usage is the dlna tool's help, which it prints for arguments it doesn't take.
+func Usage() string { return usage }
+
+// CheckPort is what the dlna tool says of DLNA_PORT before anything else, nil when it's
+// a port.
+func CheckPort() error {
+	_, err := readPort()
+	return err
 }
 
 // SetVolume sets the TV's volume to level, held to 0-100.

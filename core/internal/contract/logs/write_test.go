@@ -5,6 +5,8 @@ package logs
 // beam log: a line for the log, from the bar or the Mac app.
 
 import (
+	"os"
+	"os/exec"
 	"strings"
 	"testing"
 	"time"
@@ -26,6 +28,16 @@ func TestWrite_ALineFromTheBarOrTheMacApp(t *testing.T) {
 	}
 }
 
+// A log that cannot be opened must not break a command with readable settings.
+func TestWrite_AnUnwritableLogBreaksNoCommand(t *testing.T) {
+	h := newHome(t)
+	if err := os.MkdirAll(h.Path(log), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	h.Home.Beam("frobnicate").Want(1, "", "beam: unknown command or scene 'frobnicate' (beam --help, beam scenes)\n")
+	h.Home.Beam("tvs").Want(0, "", "")
+}
+
 func TestWrite_WhatIsPrivateStaysOut(t *testing.T) {
 	h := newHome(t)
 	for _, c := range []struct{ said, kept string }{
@@ -44,6 +56,33 @@ func TestWrite_WhatIsPrivateStaysOut(t *testing.T) {
 			h.input(c.said+"\n").Beam("log", "plugin", "WARN", "--stdin").Want(0, "", "")
 			h.wantWritten("plugin WARN " + c.kept)
 		})
+	}
+}
+
+func TestWrite_NestedTokensAndUTF8Locale(t *testing.T) {
+	h := newHome(t)
+	cases := []struct{ said, kept string }{
+		{"token: x-token: 12345678", "token: x-token: …"},
+		{"token: token: 12345678", "token: token: …"},
+		{"token: 12345é and deadbeefcafé stays", "token: 12345é and deadbeefcafé stays"},
+	}
+	for _, c := range cases {
+		h.remove(log)
+		h.input(c.said+"\n").Beam("log", "plugin", "WARN", "--stdin").Want(0, "", "")
+		h.wantWritten("plugin WARN " + c.kept)
+	}
+
+	// en_US.UTF-8 collates accented letters inside [A-Za-z] and [A-Fa-f]; verify bash doesn't over-redact.
+	probe := exec.Command("bash", "-c", `c=$'\xc3\xa9'; [ "${#c}" = 1 ]`)
+	probe.Env = []string{"PATH=/usr/bin:/bin", "LC_ALL=en_US.UTF-8", "LANG=en_US.UTF-8"}
+	if probe.Run() != nil {
+		return
+	}
+	utf8Home := h.with("LC_ALL=en_US.UTF-8", "LANG=en_US.UTF-8")
+	for _, c := range cases {
+		h.remove(log)
+		utf8Home.input(c.said+"\n").Beam("log", "plugin", "WARN", "--stdin").Want(0, "", "")
+		h.wantWritten("plugin WARN " + c.kept)
 	}
 }
 

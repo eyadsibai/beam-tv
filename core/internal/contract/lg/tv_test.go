@@ -2,151 +2,82 @@
 
 package lg
 
-// beam tv <command>, the TV's own commands; a speaker linked; and what the Go beam hands
-// back to the bash beam.
+// beam tv <command>, the TV's own commands and a linked speaker.
 
 import (
 	"encoding/json"
 	"fmt"
-	"os"
 	"reflect"
-	"slices"
 	"strings"
 	"testing"
-	"time"
 )
 
-// outcome is how a run ended, and the TV after it.
-type outcome struct {
-	Code     int
-	Out, Err string
-	Volume   int
-	Muted    bool
-	Power    string
-	App      string
-	Toasts   []string
-	Launches int
-}
-
-// bothWays runs beam with these arguments in the Go beam and in the bash beam
-// (BEAM_NO_CORE=1), each with the TV as newTV left it, and fails the test unless both said
-// and did the same. It's what the Go beam's run did.
-func (h *home) bothWays(args ...string) outcome {
-	h.t.Helper()
-	once := func(h *home) outcome {
-		h.t.Helper()
-		h.sim.Set(to{"clear": true, "power": "Active", "volume": 12, "muted": false, "app": liveTV})
-		r := h.Home.Beam(args...)
-		s := h.state()
-		return outcome{r.Code, r.Out, r.Err, s.Volume, s.Muted, s.Power, s.App, s.Toasts, len(s.Launches)}
-	}
-	inGo, inBash := once(h.inGo()), once(h.inBash())
-	if !reflect.DeepEqual(inGo, inBash) {
-		h.t.Errorf("beam %s:\nthe Go beam:   %+v\nthe bash beam: %+v", name(args), inGo, inBash)
-	}
-	return inGo
-}
-
-func TestHandedBack_AnotherKindOfTV(t *testing.T) {
-	// (Samsung's and Android TV's are Go's now, as are Google Cast's and HDMI-CEC's)
+func TestCommands_UnknownTVKind(t *testing.T) {
 	h := newTV(t)
-	h.tvs("living", "living", "lg "+h.host, "box", "dlna 127.0.0.9")
+	h.tvs("living", "living", "lg "+h.host, "box", "bose "+nowhere)
 	for _, args := range [][]string{{"-t", "box", "status"}, {"box", "vol", "5"}, {"-t", "box", "on"}, {"box", "off"}} {
-		h.bothWays(args...)
+		h.Beam(args...).Want(1, "", "beam: TV 'box' has an unknown kind 'bose' (lg, samsung, androidtv, chromecast, dlna or cec)\n")
 	}
 }
 
-func TestHandedBack_AConfigThatUsesItsOwnSettings(t *testing.T) {
-	// $TV, set on the line before: the bash beam sources the config in order, so the Go beam
-	// hands it back. (A $ in a TV's own line: ADollarInATVsLine.)
+// Settings that aren't plain values (a $TV set on the line before, a MAC from a setting before
+// it): the Go beam says which line, and how to write it, and nothing reaches the TV.
+func TestSettingsThatArentPlain(t *testing.T) {
 	h := newTV(t)
+	before := h.state()
+	conf := h.Path("config/beam/config")
 	h.Config("TV=living", `BEAM_TV="$TV"`, `BEAM_TV_living="lg `+h.host+` mac=`+mac+`"`, `BEAM_TV_box="dlna 127.0.0.9"`)
-	for _, c := range []struct {
-		args []string
-		half string // what the bash beam has beam-core do, each time
-	}{{[]string{"-t", "box", "status"}, ""}, {[]string{"vol"}, "tv vol"}, {[]string{"off"}, "tv off"}} {
-		before := len(h.coreRuns())
-		h.bothWays(c.args...)
-		// handed back: the Go beam's run, then the bash beam's TV half; then the bash beam's alone
-		want := []string{"beam " + name(c.args)}
-		if c.half != "" {
-			want = append(want, c.half, c.half)
-		}
-		if ran := h.coreRuns()[before:]; !slices.Equal(ran, want) {
-			t.Errorf("beam %s: beam-core ran as %q, want %q", name(c.args), ran, want)
-		}
+	for _, args := range [][]string{{"-t", "box", "status"}, {"vol"}, {"off"}} {
+		h.Beam(args...).Want(2, "", "beam: "+conf+":2: settings are plain values, which Beam doesn't run as shell: "+
+			"write it as BEAM_TV=living\n")
 	}
-}
-
-func TestHandedBack_ADollarInATVsLine(t *testing.T) {
-	// The TV's MAC from a setting before it ($TV_MAC): the Go beam hands it back, as it can't
-	// expand it, and both beams do the same with it (the seal lets a $ through in mac= alone:
-	// the host is still the line's own, and checked)
-	h := newTV(t)
 	h.Config("TV_MAC="+mac, "BEAM_TV=living", `BEAM_TV_living="lg `+h.host+` mac=$TV_MAC"`)
-	before := len(h.coreRuns())
-	h.bothWays("vol")
-	if ran := h.coreRuns()[before:]; !slices.Equal(ran, []string{"beam vol", "tv vol", "tv vol"}) {
-		t.Errorf("beam vol: beam-core ran as %q, want handed back", ran)
+	for _, args := range [][]string{{"vol"}, {"on"}} {
+		h.Beam(args...).Want(2, "", "beam: "+conf+":3: settings are plain values, which Beam doesn't run as shell: "+
+			`write it as BEAM_TV_living="lg `+h.host+` mac=`+mac+`"`+"\n")
 	}
-	h.with(noWOL).bothWays("on")
-}
-
-func TestHandedBack_TheRest(t *testing.T) {
-	h := newTV(t)
-	for _, args := range [][]string{{"tv", "foreground"}, {"help"}, {"nope", "x"}} {
-		h.bothWays(args...)
-	}
-}
-
-func TestHandedBack_ABeamCoreOlderThanBeamStillWorks(t *testing.T) {
-	// A git pull leaves beam newer than beam-core: what counts is the API they agree on
-	h := newTV(t)
-	later := time.Now().Add(time.Minute)
-	for _, f := range []string{"install/bin/beam-core", "install/bin/beam"} {
-		info, err := os.Stat(h.Path(f))
-		must(t, err)
-		if info.ModTime().After(later) {
-			later = info.ModTime().Add(time.Minute)
-		}
-	}
-	must(t, os.Chtimes(h.Path("install/bin/beam"), later, later))
-	h.inGo().Beam("vol").Want(0, "volume:  12 \n", "")
-	h.inBash().Beam("vol").Want(0, "volume:  12 \n", "")
-}
-
-func TestHandedBack_NoBeamCoreSaysSoForAnLGTV(t *testing.T) {
-	h := newTV(t)
-	must(t, os.Remove(h.Path("install/bin/beam-core")))
-	h.Home.Beam("vol").WantMatch(1, "", `beam: an LG, Samsung, Android, Google Cast or HDMI-CEC TV's commands are in beam-core, `+
-		`which isn't installed beside \S+/beam; install Go and run \./install\.sh in the checkout, or install `+
-		`Beam's package\n`)
-	if r := h.Home.Beam("help"); r.Code != 0 {
-		t.Errorf("beam help: exit %d, %q", r.Code, r.Err)
+	if after := h.state(); after.Registrations != before.Registrations || after.Power != before.Power || after.Volume != before.Volume {
+		t.Errorf("invalid settings reached the TV: before %+v after %+v", before, after)
 	}
 }
 
 func TestSpeakerLinked_ALinkedSpeaker(t *testing.T) {
-	// The same as the bash beam: volume goes to the speaker (nothing answers at its
+	// Volume goes to the speaker (nothing answers at its
 	// address); status adds its line
 	h := newTV(t)
 	h.speaker()
-	for _, args := range [][]string{{"vol"}, {"mute"}, {"status"}, {"status", "--json"}} {
-		if o := h.bothWays(args...); o.Volume != 12 {
-			t.Errorf("beam %s: the TV's volume is %d", name(args), o.Volume)
-		}
-	}
+	h.wantSpeakerCommands()
 }
 
 func TestSpeakerLinked_ASpeakerTheConfigPicks(t *testing.T) {
 	// BEAM_SPEAKER in the config, with none linked to the TV: volume goes to it
 	h := newTV(t)
 	h.Config("BEAM_TV=living", `BEAM_TV_living="lg `+h.host+`"`, `BEAM_SPEAKER_den="heos `+nowhere+`"`, "BEAM_SPEAKER=den")
-	for _, args := range [][]string{{"vol"}, {"mute"}, {"status"}, {"status", "--json"}} {
-		if o := h.bothWays(args...); o.Volume != 12 || o.Muted {
-			t.Errorf("beam %s: the TV's volume is %d (muted %v)", name(args), o.Volume, o.Muted)
+	h.wantSpeakerCommands()
+}
+
+func (h *home) wantSpeakerCommands() {
+	h.t.Helper()
+	err := "speaker: (?:can't reach 127\\.0\\.0\\.9 \\(HEOS, port 1255\\): [^\\n]+|127\\.0\\.0\\.9 didn't answer \\(HEOS, port 1255\\))\\n"
+	for _, args := range [][]string{{"vol"}, {"mute"}} {
+		h.Beam(args...).WantMatch(1, "", err)
+		h.wantVolume(12, false)
+	}
+	h.Beam("status").Want(0, status+"heos:    volume ?\n", "")
+	r := h.Beam("status", "--json")
+	r.WantMatch(0, "(?s).*", "")
+	var got struct {
+		Speaker struct {
+			ID        string
+			Kind      string
+			Reachable bool
 		}
 	}
+	must(h.t, json.Unmarshal([]byte(r.Out), &got))
+	if got.Speaker.ID != "den" || got.Speaker.Kind != "heos" || got.Speaker.Reachable {
+		h.t.Errorf("beam status --json: speaker %+v", got.Speaker)
+	}
+	h.wantVolume(12, false)
 }
 
 func TestTVCommands_StatusIsTheTVsAlone(t *testing.T) {
@@ -218,25 +149,22 @@ func TestTVCommands_HelpAndAnUnknownCommand(t *testing.T) {
 	h.Beam("tv", "frob").Want(1, "", "lgtv: unknown command 'frob'; see: beam tv --help\n")
 }
 
-func TestTVCommands_TheBashBeamsTVHalf(t *testing.T) {
-	// beam status in the bash beam (BEAM_NO_CORE=1), which asks beam-core for the TV; and in Go
+func TestTVCommands_StatusWithLinkedSpeaker(t *testing.T) {
 	h := newTV(t)
 	h.speaker()
-	for which, h := range map[string]*home{"bash": h.inBash(), "go": h.inGo()} {
-		h.Beam("status").Want(0, status+"heos:    volume ?\n", "")
-		r := h.Beam("status", "--json")
-		var got struct {
-			TV struct {
-				Reachable bool   `json:"reachable"`
-				Power     string `json:"power"`
-				App       string `json:"app"`
-				Volume    any    `json:"volume"`
-			} `json:"tv"`
-		}
-		must(t, json.Unmarshal([]byte(r.Out), &got))
-		if r.Code != 0 || !got.TV.Reachable || got.TV.Power != "Active" || got.TV.App != liveTV || got.TV.Volume != 12.0 {
-			t.Errorf("%s: beam status --json: exit %d, tv %+v, %q", which, r.Code, got.TV, r.Err)
-		}
+	h.Beam("status").Want(0, status+"heos:    volume ?\n", "")
+	r := h.Beam("status", "--json")
+	var got struct {
+		TV struct {
+			Reachable bool   `json:"reachable"`
+			Power     string `json:"power"`
+			App       string `json:"app"`
+			Volume    any    `json:"volume"`
+		} `json:"tv"`
+	}
+	must(t, json.Unmarshal([]byte(r.Out), &got))
+	if r.Code != 0 || !got.TV.Reachable || got.TV.Power != "Active" || got.TV.App != liveTV || got.TV.Volume != 12.0 {
+		t.Errorf("beam status --json: exit %d, tv %+v, %q", r.Code, got.TV, r.Err)
 	}
 }
 
@@ -250,18 +178,16 @@ func TestTVCommands_AScenesLines(t *testing.T) {
 }
 
 func TestTVCommands_WaitTV(t *testing.T) {
-	// beam-core's own, whichever beam: the bash beam has no wait-tv of its own (core_beam)
+	// Wait for the TV to answer.
 	h := newTV(t)
-	before := len(h.coreRuns())
 	h.Home.Beam("wait-tv", "5").Want(0, "waiting for the TV (up to 5s)...\n", "")
-	if ran := h.coreRuns()[before:]; !slices.Equal(ran, []string{"beam wait-tv 5"}) {
-		t.Errorf("beam-core ran as %q", ran)
-	}
 }
 
-func TestTVCommands_AnOptionWithoutItsValue(t *testing.T) {
+func TestCommands_HelpAndUnknown(t *testing.T) {
 	h := newTV(t)
-	for _, args := range [][]string{{"-t"}, {"status", "-t"}, {"-s"}} {
-		h.bothWays(args...)
+	r := h.Beam("help")
+	if r.Code != 0 || r.Out == "" || r.Err != "" {
+		t.Errorf("beam help: exit %d, stdout %q, stderr %q", r.Code, r.Out, r.Err)
 	}
+	h.Beam("nope", "x").Want(1, "", "beam: unknown command or scene 'nope' (beam --help, beam scenes)\n")
 }

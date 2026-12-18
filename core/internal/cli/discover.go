@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"net/netip"
-	"os"
 	"strings"
 	"unicode"
 
@@ -31,21 +30,6 @@ func wanted(given string) (string, error) {
 
 func isAdapter(want string) bool { return want == "auto" || strings.HasPrefix(want, "/") }
 
-// Discover is beam-core discover, which the bash beam runs for beam setup and for a config that
-// only a shell reads: what's on the network, or at the address given, as JSON, without the names it's set up under.
-func Discover(args []string) int {
-	want, err := wanted(strings.Join(args, " "))
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "beam: %s\n", err)
-		return 1
-	}
-	if _, err := os.Stdout.WriteString(devicesJSON(search(context.Background(), want, os.Stderr), nil)); err != nil {
-		fmt.Fprintf(os.Stderr, "beam: %s\n", config.Describe(err))
-		return 1
-	}
-	return 0
-}
-
 // discover is beam discover: the TVs and speakers on the network, each with the name it's set
 // up under. s is the config.
 func (b *beam) discover(asJSON bool, s *config.Dict) error {
@@ -62,11 +46,11 @@ func (b *beam) discover(asJSON bool, s *config.Dict) error {
 
 func (b *beam) discoverUntil(ctx context.Context, asJSON bool, s *config.Dict) error {
 	fmt.Fprintln(b.stderr, "searching the network...")
-	devices := search(ctx, "", b.stderr)
+	devices := findDevices(ctx, "", b.stderr)
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	setUpAs := namesOf(s)
+	setUpAs := knownAs(ctx, s)
 	var out string
 	switch {
 	case asJSON:

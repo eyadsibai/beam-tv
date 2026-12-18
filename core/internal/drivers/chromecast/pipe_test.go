@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/castv2"
@@ -784,17 +785,6 @@ func TestPipeLines(t *testing.T) {
 	}
 }
 
-func TestPipeUsage(t *testing.T) {
-	for _, c := range []struct {
-		args []string
-		code int
-	}{{nil, 2}, {[]string{"a", "b"}, 2}, {[]string{"--help"}, 0}, {[]string{"-h"}, 0}} {
-		if got := PipeMain(c.args); got != c.code {
-			t.Errorf("%q: exit %d", c.args, got)
-		}
-	}
-}
-
 func TestTenths(t *testing.T) {
 	for n, want := range map[castv2.Number]string{{Value: 0}: "0", {Value: 0, Whole: true}: "0", {Value: 600, Whole: true}: "600",
 		{Value: 600}: "600.0", {Value: 0.25}: "0.2", {Value: 0.35}: "0.3", {Value: 5400.06}: "5400.1", {Value: 0.04}: "0.0"} {
@@ -802,4 +792,110 @@ func TestTenths(t *testing.T) {
 			t.Errorf("%+v: %s, want %s", n, got, want)
 		}
 	}
+}
+
+// ---------- the line protocol the tests drive the caster by ----------
+
+// pipe serves requests from in, JSON lines (Session.Do's), until it ends or ctx does: what
+// beam-core chromecast-pipe was, for the Python cast. The tests drive the caster through it.
+func pipe(ctx context.Context, host string, in io.Reader, out io.Writer) int {
+	say := func(o *py.Object) bool {
+		_, err := io.WriteString(out, py.Dumps(o, true)+"\n")
+		return err == nil
+	}
+	info := make(chan castv2.Info, 1)
+	asking, enough := context.WithCancel(ctx)
+	defer enough()
+	go func() {
+		i, _ := castv2.DeviceInfo(asking, host)
+		if i.Model == "Unknown model name" {
+			i.Model = ""
+		}
+		info <- i
+	}()
+	l, err := connectLink(ctx, host)
+	if err != nil {
+		enough()
+		<-info
+		if ctx.Err() != nil {
+			return 130
+		}
+		// chromecast.py's words, whatever went wrong (refused, silent, dropped)
+		say(py.NewObject().Set("ready", false).Set("error", "can't reach the Cast device at "+host))
+		return 1
+	}
+	defer l.close()
+	who := <-info
+	s := &caster{link: l, name: who.Name}
+	if !say(py.NewObject().Set("ready", true).Set("name", who.Name).Set("model", who.Model)) {
+		return 0
+	}
+	lines := make(chan []byte)
+	go func() {
+		defer close(lines)
+		r := bufio.NewReader(in)
+		for {
+			line, err := r.ReadBytes('\n')
+			if len(line) > 0 {
+				select {
+				case lines <- line:
+				case <-ctx.Done():
+					return
+				}
+			}
+			if err != nil {
+				return
+			}
+		}
+	}()
+	for {
+		var line []byte
+		var more bool
+		select {
+		case line, more = <-lines:
+		case <-ctx.Done():
+		}
+		if !more {
+			return 0
+		}
+		if py.Strip(string(line)) == "" {
+			continue
+		}
+		reply := make(chan *py.Object, 1)
+		go func() { reply <- s.reply(ctx, line) }()
+		select {
+		case r := <-reply:
+			if !say(r) {
+				return 0
+			}
+		case <-ctx.Done():
+			return 0
+		}
+	}
+}
+
+// reply is the answer to one line.
+func (s *caster) reply(ctx context.Context, line []byte) *py.Object {
+	var req *py.Object
+	if utf8.Valid(line) {
+		v, err := py.Load(line)
+		if err == nil {
+			req = py.AsObject(v)
+		}
+	}
+	if req == nil {
+		return py.NewObject().Set("error", "bad request")
+	}
+	out := py.NewObject().Set("id", req.Get("id"))
+	fields, err := s.do(ctx, req)
+	if err != nil {
+		return out.Set("error", err.Error())
+	}
+	out.Set("ok", true)
+	if fields != nil {
+		for _, k := range fields.Keys {
+			out.Set(k, fields.Vals[k])
+		}
+	}
+	return out
 }

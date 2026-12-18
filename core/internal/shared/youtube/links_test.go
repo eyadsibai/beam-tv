@@ -8,8 +8,8 @@ import (
 	"testing"
 )
 
-// TestLinkCases runs the shared pasted-link cases (tests/link_cases.json) through this copy of
-// tvcommon's rules. tests/test_links.py runs the Python, JavaScript and (on macOS) Swift ones.
+// TestLinkCases runs the shared pasted-link cases (tests/link_cases.json) through these rules.
+// tests/test_links.py runs the JavaScript and (on macOS) Swift copies.
 func TestLinkCases(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "tests", "link_cases.json"))
 	if err != nil {

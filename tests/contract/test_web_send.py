@@ -10,7 +10,6 @@ and what it runs is the same beam.
 import http.client
 import json
 import os
-import shutil
 import subprocess
 import sys
 import time
@@ -38,14 +37,13 @@ if "fail.example" in data:
 '''
 
 
-@unittest.skipUnless(shutil.which("bash"), "needs bash")
 class WebSendContract(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.home = harness.Home()
         h = cls.home
         h.config.write_text(CONFIG)
-        (h.bin / "beam").symlink_to(ROOT / ".local" / "bin" / "beam")
+        h.argv("beam")
         cast = h.bin / "cast"
         cast.write_text(STUB_CAST)
         cast.chmod(0o755)
@@ -56,8 +54,7 @@ class WebSendContract(unittest.TestCase):
             (h.bin / tool).write_text("#!/bin/sh\necho \"$0: not in this test\" >&2\nexit 99\n")
             (h.bin / tool).chmod(0o755)
         dirs = [str(h.bin)] + h.env.get("PATH", "").split(os.pathsep)
-        cls.env = {**h.env, "PATH": os.pathsep.join(dict.fromkeys(dirs)), "CAST_STUB_LOG": str(cls.log),
-                   "BEAM_CORE_BIN": harness.core()}
+        cls.env = {**h.env, "PATH": os.pathsep.join(dict.fromkeys(dirs)), "CAST_STUB_LOG": str(cls.log)}
         cls.port = harness.free_port()
         cls.proc = subprocess.Popen([str(h.bin / "beam"), "web", "--host", "127.0.0.1", "--port", str(cls.port)],
                                     env=cls.env, cwd=h.root, stdin=subprocess.DEVNULL,

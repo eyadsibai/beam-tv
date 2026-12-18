@@ -3,6 +3,9 @@ package caster
 import (
 	"bytes"
 	"context"
+	"crypto/sha1"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -14,12 +17,25 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 )
 
+// The Go caster's help differs where it describes when the service starts.
+const (
+	helpNow = "owns the TV. If no service is running, `status`, `stop`,\n" +
+		"`quit`, `videos` and `thumbs` leave it that way. `status` can replace an idle service from\n" +
+		"another install, including the Python caster. A command that starts\nplaying moves it"
+	helpWas = "owns the TV; any command starts it, and one that\nstarts playing moves it"
+)
+
 // TestWordsAsThePythonCast: what cast says by itself, with no service to ask, is the Python one's
-// to the letter.
+// to the letter, but for that paragraph of the help. Its words are in testdata/python-words.json,
+// one for each check below in turn, the test's folder written <dir>: they were taken from it while
+// it was here.
 func TestWordsAsThePythonCast(t *testing.T) {
 	t.Parallel()
 	h := newHome(t)
-	h.python()
+	var said []string
+	if data, err := os.ReadFile("testdata/python-words.json"); err != nil || json.Unmarshal(data, &said) != nil {
+		t.Fatal("testdata/python-words.json:", err)
+	}
 	for _, d := range []string{"show", "empty", "odd ones"} {
 		if err := os.Mkdir(h.path(d), 0o700); err != nil {
 			t.Fatal(err)
@@ -40,11 +56,20 @@ func TestWordsAsThePythonCast(t *testing.T) {
 	a, b := h.path("a.mp4"), h.path("b.mp4")
 	check := func(env []string, stdin string, args ...string) string {
 		t.Helper()
-		goCmd, pyCmd := h.command(args...), h.pythonCommand(args...)
-		goCmd.Env, pyCmd.Env = append(slices.Clone(h.env), env...), append(slices.Clone(h.env), env...)
-		goCmd.Stdin, pyCmd.Stdin = strings.NewReader(stdin), strings.NewReader(stdin)
-		goCmd.Dir, pyCmd.Dir = h.dir, h.dir
-		got, want := h.says(goCmd), h.says(pyCmd)
+		goCmd := h.command(args...)
+		goCmd.Env, goCmd.Stdin, goCmd.Dir = append(slices.Clone(h.env), env...), strings.NewReader(stdin), h.dir
+		got := h.says(goCmd)
+		if len(said) == 0 {
+			t.Fatal("testdata/python-words.json has fewer than the checks")
+		}
+		want := strings.NewReplacer("<dir>", h.dir, "<thumb of a.mp4>", thumbOf(t, h.path("a.mp4"), h.path("cache"))).Replace(said[0])
+		said = said[1:]
+		if len(args) == 0 || args[0] == "-h" || args[0] == "--help" || args[0] == "help" {
+			if !strings.Contains(got, helpNow) {
+				t.Errorf("cast %q: the help doesn't describe when the service starts:\n%s", args, got)
+			}
+			got = strings.Replace(got, helpNow, helpWas, 1)
+		}
 		if got != want {
 			t.Errorf("cast %q %q %q\nGo:     %s\nPython: %s", args, env, stdin, got, want)
 		}
@@ -72,8 +97,8 @@ func TestWordsAsThePythonCast(t *testing.T) {
 		t.Error("the videos: ", got)
 	}
 	data, _ := os.ReadFile(h.path("ffmpeg-ran"))
-	// Go made a's picture, and found none for b; then Python, and Go again, tried b once more each
-	if lines := strings.Split(strings.TrimSpace(string(data)), "\n"); len(lines) != 2+3*4 || lines[2] != lines[5] || lines[2] != lines[11] {
+	// It made a's picture, and found none for b; then tried b once more
+	if lines := strings.Split(strings.TrimSpace(string(data)), "\n"); len(lines) != 2+3*2 || lines[2] != lines[5] {
 		t.Errorf("ffmpeg ran %d times:\n%s", len(lines), data)
 	}
 	h.write("config/beam/config", "", 0o600)
@@ -81,6 +106,16 @@ func TestWordsAsThePythonCast(t *testing.T) {
 	if h.pid() != 0 {
 		t.Error("one of these started the service")
 	}
+}
+
+// thumbOf is where the Python cast kept a video's picture: by its path, size and time.
+func thumbOf(t *testing.T, path, cache string) string {
+	st, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha1.Sum([]byte(path + "\x00" + strconv.FormatInt(st.Size(), 10) + "\x00" + strconv.FormatInt(st.ModTime().UnixNano(), 10)))
+	return filepath.Join(cache, "beam", "thumbs", hex.EncodeToString(sum[:])+".jpg")
 }
 
 // shelf is a library with one season in it.

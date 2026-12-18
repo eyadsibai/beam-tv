@@ -1,14 +1,13 @@
 package runtime
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
+	goruntime "runtime"
 	"strconv"
-	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -32,142 +31,146 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
-// python is python3 and Beam's share/beam (tvcommon.py), or a skip (a failure under
-// BEAM_CONTRACT_STRICT) when either isn't here.
-func python(t *testing.T) (exe, share string) {
+func wantMode(t *testing.T, path string, want os.FileMode) {
 	t.Helper()
-	exe, err := exec.LookPath("python3")
-	if err != nil {
-		if os.Getenv("BEAM_CONTRACT_STRICT") != "" {
-			t.Fatal("python3 isn't here to compare with tvcommon.py")
-		}
-		t.Skip("python3 isn't here to compare with tvcommon.py")
-	}
-	share, err = filepath.Abs(filepath.Join("..", "..", "..", "..", ".local", "share", "beam"))
+	st, err := os.Lstat(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(share, "tvcommon.py")); err != nil {
-		t.Skip("tvcommon.py isn't beside this source (core/ alone)")
+	if !st.IsDir() || st.Mode().Perm() != want {
+		t.Errorf("%s: mode %v, want directory %04o", path, st.Mode(), want)
 	}
-	return exe, share
 }
 
-// What runtime_dir gave: the folder and its mode, or why it refused one.
-type result struct {
-	Path    string `json:"path,omitempty"`
-	Mode    string `json:"mode,omitempty"`
-	Refused string `json:"refused,omitempty"`
+func TestDirUsesPrivateRuntimeFolder(t *testing.T) {
+	for _, slash := range []string{"", "/"} {
+		root := t.TempDir()
+		t.Setenv("XDG_RUNTIME_DIR", root+slash)
+		path, err := Dir("cast")
+		want := filepath.Join(root, "cast")
+		if err != nil || path != want {
+			t.Fatalf("Dir: %q, %v; want %q", path, err, want)
+		}
+		wantMode(t, path, 0o700)
+		if err := os.Chmod(path, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := Dir("cast"); err != nil || got != want {
+			t.Fatalf("Dir on an existing directory: %q, %v; want %q", got, err, want)
+		}
+		wantMode(t, path, 0o700)
+	}
 }
 
-const pyRuntimeDir = `
-import json, os, sys
-sys.path.insert(0, sys.argv[1])
-import tvcommon
-try:
-    p = tvcommon.runtime_dir(sys.argv[2])
-    out = {"path": p, "mode": oct(os.lstat(p).st_mode & 0o777)}
-except SystemExit as e:
-    out = {"refused": str(e.code).partition(": ")[2]}
-print(json.dumps(out))
-`
+func TestDirWithoutXDGFallsBackPrivately(t *testing.T) {
+	t.Setenv("XDG_RUNTIME_DIR", "")
+	tool := fmt.Sprintf("beam-rt-test-%d-%d", os.Getpid(), time.Now().UnixNano())
+	if goruntime.GOOS == "darwin" {
+		root := t.TempDir()
+		t.Setenv("TMPDIR", root)
+		path, err := Dir(tool)
+		if want := filepath.Join(root, tool); err != nil || path != want {
+			t.Fatalf("Dir: %q, %v; want %q", path, err, want)
+		}
+		wantMode(t, path, 0o700)
+		return
+	}
+	base := "/tmp/" + tool + "-" + strconv.Itoa(os.Getuid())
+	if err := os.Mkdir(base, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(base) })
+	// Start without the directory itself, as a new tool does.
+	if err := os.Remove(base); err != nil {
+		t.Fatal(err)
+	}
+	path, err := Dir(tool)
+	if want := filepath.Join(base, tool); err != nil || path != want {
+		t.Fatalf("Dir: %q, %v; want %q", path, err, want)
+	}
+	wantMode(t, base, 0o700)
+	wantMode(t, path, 0o700)
+	if err := os.Chmod(base, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	got, err := Dir(tool)
+	wantRefusedDir(t, got, err, base, "other users can write to it")
+}
 
-func goRuntimeDir(name string) result {
-	p, err := Dir(name)
+func wantRefusedDir(t *testing.T, got string, err error, path, why string) {
+	t.Helper()
 	var refused *RefusedError
-	switch {
-	case errors.As(err, &refused):
-		return result{Refused: err.Error()}
-	case err != nil:
-		return result{Refused: "error: " + err.Error()}
+	if !errors.As(err, &refused) || got != "" || refused.Path != path || refused.Why != why ||
+		err.Error() != fmt.Sprintf("won't use %s: %s. Remove it, or set XDG_RUNTIME_DIR.", path, why) {
+		t.Errorf("Dir: %q, %v; want refusal of %q: %s", got, err, path, why)
 	}
-	st, err := os.Lstat(p)
-	if err != nil {
-		return result{Refused: "error: " + err.Error()}
-	}
-	return result{Path: p, Mode: "0o" + strconv.FormatUint(uint64(st.Mode().Perm()), 8)}
 }
 
-// Dir makes, finds and refuses the folders tvcommon.runtime_dir does, and names them the
-// same, with XDG_RUNTIME_DIR and without (/tmp/<name>-<uid>).
-func TestDirSameAsTvcommon(t *testing.T) {
-	exe, share := python(t)
-	uid := strconv.Itoa(os.Getuid())
-	for _, c := range []struct {
-		name  string
-		xdg   string // "" for none: /tmp/<name>-<uid>
-		slash bool   // XDG_RUNTIME_DIR ends with a /
-		setup func(dir string)
+func TestDirRefusesUnsafeRuntimeEntries(t *testing.T) {
+	for _, fixture := range []struct {
+		name, why string
+		setup     func(t *testing.T, path string)
 	}{
-		{name: "new", xdg: "run"},
-		{name: "trailing slash", xdg: "run", slash: true},
-		{name: "readable by others", xdg: "run", setup: func(d string) { os.MkdirAll(d, 0o755); os.Chmod(d, 0o755) }},
-		{name: "writable by others", xdg: "run", setup: func(d string) { os.MkdirAll(d, 0o777); os.Chmod(d, 0o777) }},
-		{name: "a file", xdg: "run", setup: func(d string) { os.WriteFile(d, nil, 0o600) }},
-		{name: "a symlink", xdg: "run", setup: func(d string) {
-			os.Mkdir(d+"-real", 0o700)
-			os.Symlink(d+"-real", d)
+		{"writable directory", "other users can write to it", func(t *testing.T, path string) {
+			if err := os.Mkdir(path, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chmod(path, 0o777); err != nil {
+				t.Fatal(err)
+			}
 		}},
-		{name: "a dangling symlink", xdg: "run", setup: func(d string) { os.Symlink(d+"-nowhere", d) }},
-		{name: "no XDG_RUNTIME_DIR"},
-		{name: "no XDG_RUNTIME_DIR, its /tmp folder writable by others", setup: func(d string) {
-			os.MkdirAll(filepath.Dir(d), 0o777)
-			os.Chmod(filepath.Dir(d), 0o777)
+		{"symlink directory", "it isn't a directory", func(t *testing.T, path string) {
+			if err := os.Symlink(t.TempDir(), path); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"dangling symlink", "it isn't a directory", func(t *testing.T, path string) {
+			if err := os.Symlink(path+"-missing", path); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"file", "it isn't a directory", func(t *testing.T, path string) {
+			if err := os.WriteFile(path, nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
 		}},
 	} {
-		t.Run(c.name, func(t *testing.T) {
-			tool := fmt.Sprintf("beam-rt-test-%d-%d", os.Getpid(), time.Now().UnixNano())
-			run := func(impl string) result {
-				root := t.TempDir()
-				base := ""
-				if c.xdg != "" {
-					base = filepath.Join(root, c.xdg)
-					os.MkdirAll(base, 0o700)
-					if c.slash {
-						base += "/"
-					}
-				}
-				t.Setenv("XDG_RUNTIME_DIR", base)
-				tmpDir := "/tmp/" + tool + "-" + uid
-				defer os.RemoveAll(tmpDir)
-				dir := filepath.Join(tmpDir, tool)
-				if base != "" {
-					dir = filepath.Join(base, tool)
-				}
-				if c.setup != nil {
-					c.setup(dir)
-				}
-				defer os.RemoveAll(dir + "-real")
-				var r result
-				if impl == "go" { // Go's Dir alone: it mustn't have made or mended the folder tvcommon looks at
-					r = goRuntimeDir(tool)
-				} else {
-					cmd := exec.Command(exe, "-I", "-B", "-c", pyRuntimeDir, share, tool)
-					cmd.Env = os.Environ()
-					if base == "" {
-						cmd.Env = append(cmd.Env, "XDG_RUNTIME_DIR=")
-					}
-					out, err := cmd.Output()
-					if err != nil {
-						t.Fatalf("tvcommon.runtime_dir: %v", err)
-					}
-					if err := json.Unmarshal(out, &r); err != nil {
-						t.Fatalf("%q: %v", out, err)
-					}
-				}
-				r.Path = strings.Replace(r.Path, root, "<root>", 1)
-				r.Refused = strings.Replace(r.Refused, root, "<root>", 1)
-				return r
-			}
-			want, got := run("python"), run("go")
-			if got != want {
-				t.Errorf("Go %+v, tvcommon %+v", got, want)
-			}
-			if want.Path == "" && want.Refused == "" {
-				t.Errorf("tvcommon said nothing: %+v", want)
-			}
+		t.Run(fixture.name, func(t *testing.T) {
+			root := t.TempDir()
+			t.Setenv("XDG_RUNTIME_DIR", root)
+			path := filepath.Join(root, "cast")
+			fixture.setup(t, path)
+			got, err := Dir("cast")
+			wantRefusedDir(t, got, err, path, fixture.why)
 		})
 	}
+}
+
+func TestRuntimeOwnershipCheck(t *testing.T) {
+	st, err := os.Stat(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !ownedBy(st, os.Getuid()) || ownedBy(st, os.Getuid()+1) {
+		t.Fatalf("the ownership check doesn't distinguish uid %d from another uid", os.Getuid())
+	}
+}
+
+func TestDirRefusesAnotherUsersFolder(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("XDG_RUNTIME_DIR", root)
+	path := filepath.Join(root, "cast")
+	if err := os.Mkdir(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chown(path, os.Getuid()+1, -1); err != nil {
+		if errors.Is(err, os.ErrPermission) || errors.Is(err, syscall.EINVAL) {
+			t.Skip("changing a scratch directory to another owner needs permission to chown")
+		}
+		t.Fatal(err)
+	}
+	got, err := Dir("cast")
+	wantRefusedDir(t, got, err, path, "another user owns it")
 }
 
 // A second Lock in the same process waits its turn: flock is per open file.

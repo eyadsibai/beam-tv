@@ -71,7 +71,7 @@ func TestSaveTVMAC(t *testing.T) {
 	os.MkdirAll(ConfigDir(), 0o700)
 	const before = "BEAM_TV=living\nBEAM_TV_living=\"androidtv 192.0.2.5 mac=aa\"\nBEAM_TV_den=\"androidtv 192.0.2.6 sonos=x\"\n" +
 		"BEAM_TV_lg=\"lg 192.0.2.6\"\n"
-	for _, c := range []struct{ host, mac, after string }{
+	for _, c := range []struct{ host, mac, after string }{ // (each for the TV at host)
 		{"192.0.2.6", "bb", strings.Replace(before, "\"androidtv 192.0.2.6 sonos=x\"", "'androidtv 192.0.2.6 sonos=x mac=bb'", 1)},
 		{"192.0.2.6", "", before},
 		{"192.0.2.5", "aa", before},
@@ -79,7 +79,8 @@ func TestSaveTVMAC(t *testing.T) {
 		{"192.0.2.7", "bb", before},
 	} {
 		os.WriteFile(ConfigFile(), []byte(before), 0o600)
-		if err := SaveTVMAC("androidtv", c.host, c.mac); err != nil {
+		named := map[string]string{"192.0.2.5": "living", "192.0.2.6": "den"}[c.host]
+		if err := SaveTVMAC(named, "androidtv", c.host, c.mac); err != nil {
 			t.Fatal(err)
 		}
 		if b, _ := os.ReadFile(ConfigFile()); string(b) != c.after {
@@ -161,7 +162,7 @@ func TestSaveTVMACInAReadOnlyConfig(t *testing.T) {
 		if ConfigWritable() {
 			t.Skip("root writes what's read-only")
 		}
-		err := SaveTVMAC("androidtv", "192.0.2.6", mac)
+		err := SaveTVMAC("den", "androidtv", "192.0.2.6", mac)
 		if want == "" && err != nil || want != "" && (err == nil || !strings.Contains(err.Error(), ConfigFile()) ||
 			!strings.HasSuffix(err.Error(), want)) {
 			t.Errorf("%s: %v", conf, err)

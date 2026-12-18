@@ -74,15 +74,6 @@ class Scenes(RunsTestCase):
                                         r"out of cast\n> beam   cast stop\nout of cast\n\Z"),
                 err="err of cast\n" * 3)
 
-    def test_today_a_hash_in_quotes_ends_the_line(self):
-        # Two faults of the bash beam's, which part A6 puts right: a # after a space is a comment
-        # inside quotes too, and the quote that leaves open stops the scene with Python's words
-        self.scene("movie", 'cast "a # b.mkv"\ncast pause\n')
-        p = self.home.beam("movie")
-        self.assertNotEqual(p.returncode, 0)
-        self.assertIn(b"No closing quotation", p.stderr)
-        self.assertEqual(self.home.ran(self.log), [])
-
     def test_quoted_words(self):
         self.scene("movie", "cast '/tmp/My Film.mkv' \"it's.mkv\"\n")
         p = self.home.beam("movie")
@@ -305,18 +296,6 @@ class Menu(BeamTestCase):
         self.assertTrue(self.file.is_symlink())
         self.assertIn(self.BEGIN, real.read_text())
         self.assertEqual(real.stat().st_mode & 0o777, 0o640)
-
-
-class HandedBack(RunsTestCase):
-    """Until beam-core has them, the bash beam does these, beam-core beside it or not. (Scenes,
-    beam scenes and a word that's neither are beam-core's: core/internal/contract/scenes.)"""
-
-    hands_back = True
-
-    def test_the_bash_beam_does_them(self):
-        for args in (("cast", "pause"), ("seek", "10"), ("gui",)):
-            with self.subTest(args=args):
-                self.same_both_ways(*args)
 
 
 if __name__ == "__main__":

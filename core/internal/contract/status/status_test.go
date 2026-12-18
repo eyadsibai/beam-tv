@@ -6,17 +6,6 @@
 // MCP server all draw their remote from beam status --json and beam apps --json, the caster
 // lists beam videos, and each sets the timer. Each kind of TV's own half of the status is in
 // its own suite (contract/lg, contract/samsung, ...).
-//
-// Where a TV is needed it is the LG simulator, called living, paired. Under BEAM_IMPL=python
-// the bash beam does every command (BEAM_NO_CORE=1); otherwise the Go beam does the sleep
-// timer itself, and the bash beam must not run (its runs are noted, as the bash beam's
-// first line after its hand-over to beam-core writes them down). Status for a whole house,
-// beam apps and beam videos are still the bash beam's (Go core phase 8, part A5, #103): their
-// tests run under BEAM_IMPL=python, and TestHandedBack holds the Go beam to handing them
-// back.
-//
-// It was tests/contract/test_beam_status.py, which keeps one test: a TV whose host comes from
-// the shell ("lg $WHERE"), as the seal takes no $ in a host.
 package status
 
 import (
@@ -42,9 +31,6 @@ const (
 	learned = "state/beam/learned"
 	log     = "state/beam/beam.log"
 	sleeps  = "run/beam-sleep"
-	// handOverEnd is the bash beam's first line after its hand-over to beam-core: what runs
-	// from there is bash's
-	handOverEnd = "# ---------- the log: ~/.local/state/beam/beam.log (beam logs) ----------\n"
 )
 
 // others are TVs and speakers besides living, that nothing answers at.
@@ -58,32 +44,19 @@ var deviceTools = []string{"cast", "dlna", "tv-screen", "sonos", "uv", "cec-clie
 // to is changes to the simulator (lg.Sim.Set says what there is).
 type to = map[string]any
 
-// home is a scratch home with beam installed, its bash beam's runs noted in bash-runs.
+// home is a scratch home with beam installed, with the device tools replaced by tripwires.
 type home struct {
 	*contract.Home
 	t    *testing.T
 	sim  *contract.Sim // living, or nil
 	host string
-	bash bool // the bash beam does it all (BEAM_IMPL=python)
 }
 
-// The kinds of test, as to who may run a command.
-const (
-	goDoes   = iota // under BEAM_IMPL=go, the Go beam does every command: the bash beam never runs
-	bashRuns        // the test has the bash beam run on purpose (a scene), or compares it
-)
-
 // newHome is a home with nothing set up, in UTC.
-func newHome(t *testing.T, who int) *home {
+func newHome(t *testing.T) *home {
 	t.Helper()
 	t.Parallel()
-	h := &home{Home: contract.New(t).With("TZ=UTC", "LC_ALL=C.UTF-8"), t: t, bash: !contract.InGo()}
-	beam := h.read("install/bin/beam")
-	if strings.Count(beam, handOverEnd) != 1 {
-		t.Fatalf("beam has changed: no single %q line after the hand-over to beam-core", handOverEnd)
-	}
-	mark := `printf "%s\n" "$*" >> '` + h.Path("bash-runs") + "'\n"
-	h.File("install/bin/beam", strings.Replace(beam, handOverEnd, mark+handOverEnd, 1), 0o755)
+	h := &home{Home: contract.New(t).With("TZ=UTC", "LC_ALL=C.UTF-8"), t: t}
 	for _, tool := range deviceTools {
 		h.Stub(tool, `echo "`+tool+` $*" >>'`+h.Path("device-runs")+`'; exit 99`)
 	}
@@ -91,39 +64,25 @@ func newHome(t *testing.T, who int) *home {
 		if ran := h.lines("device-runs"); len(ran) > 0 {
 			t.Errorf("a command ran a device's tool: %q", ran)
 		}
-		if ran := h.lines("bash-runs"); !h.bash && who == goDoes && len(ran) > 0 {
-			t.Errorf("the bash beam did %q (handed back, or never sent to beam-core)", ran)
-		}
 	})
 	return h
 }
 
 // newTV is a home whose current TV, living, is an LG simulator of its own, paired.
-func newTV(t *testing.T, who int) *home {
+func newTV(t *testing.T) *home {
 	t.Helper()
-	h := newHome(t, who)
+	h := newHome(t)
 	h.sim = contract.NewSim(t, func() (contract.Simulator, error) {
 		return lg.Start(lg.Options{Host: contract.Loopback(t, lg.Ports...)})
 	})
 	h.host = h.sim.Host()
 	h.config("", "")
-	r := h.With("BEAM_NO_CORE=1").Beam("tv", "status") // pairs
+	r := h.Beam("tv", "status") // pairs
 	if r.Code != 0 {
 		t.Fatalf("beam tv status, to pair: exit %d, %q", r.Code, r.Err)
 	}
-	h.remove("bash-runs")
 	h.remove(log)
 	return h
-}
-
-// inBashOnly skips, under BEAM_IMPL=go, a test of what the bash beam still does (the
-// package's comment).
-func inBashOnly(t *testing.T) {
-	t.Helper()
-	if contract.InGo() {
-		t.Skip("beam-core doesn't have this yet (status): the bash beam does it (Go core phase 8, #103; " +
-			"TestHandedBack checks that)")
-	}
 }
 
 // config is the config: living, the simulator (with fields on its line), and more lines.

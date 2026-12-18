@@ -51,18 +51,24 @@ type Driver struct {
 	name string // its name in the settings; "" for none (its token is then samsung.samsung-token)
 	host string // its address as set up
 	mac  string // its MAC address as set up (Wake-on-LAN)
+	sdb  bool   // use an already connected Tizen developer bridge to list apps
 	// The TV's ports (tests change them)
 	infoPort, tlsPort string
 	// The volume and mute, over DLNA (tests change them)
 	volume    func(ctx context.Context, host string) (level int, known bool, err error)
 	setVolume func(ctx context.Context, host string, level int) error
 	setMute   func(ctx context.Context, host string, on bool) error
+	// silent: the last PrepareAppLaunch found nothing answering at the TV's address, and had
+	// no way to wake it: the launch says it can't reach the TV without asking it again. Set
+	// by every PrepareAppLaunch, so a TV that's back is asked. 1 for silent; read and written
+	// atomically, for a shared driver (an int32, not an atomic.Bool: PairAt copies the driver).
+	silent int32
 }
 
 // New is the driver for a Samsung TV as set up.
 func New(c device.Config) device.Driver {
 	return &Driver{info: device.Info{Kind: "samsung", Name: c.Name, Host: c.Host}, name: c.Name, host: c.Host,
-		mac: c.Field("mac"), infoPort: infoPort, tlsPort: tlsPort,
+		mac: c.Field("mac"), sdb: config.FlagOn(c.Field("sdb")), infoPort: infoPort, tlsPort: tlsPort,
 		volume: dlna.Volume, setVolume: dlna.SetVolume, setMute: dlna.SetMute}
 }
 
@@ -102,11 +108,17 @@ func (d *Driver) remember(dev *py.Object) {
 	}
 }
 
-// Connect opens a session. It's lazy: nothing reaches the TV until a request needs it,
-// so a TV that's off or not set up says so at its first request, in that request's words.
+// Connect opens a session. PairNever checks the saved token on the remote WebSocket.
+// Other modes are lazy, so a TV that's off says so in the first request's words.
 func (d *Driver) Connect(ctx context.Context, mode device.PairMode) (device.Session, error) {
 	d.tighten()
-	return &session{d: d, mode: mode}, nil
+	s := &session{d: d, mode: mode}
+	if mode == device.PairNever {
+		if _, err := s.open(ctx); err != nil {
+			return nil, err
+		}
+	}
+	return s, nil
 }
 
 // Wake turns the TV on with Wake-on-LAN, unless it says it's on already: a TV in standby
@@ -120,17 +132,24 @@ func (d *Driver) Wake(ctx context.Context) (string, error) {
 	if in, ok := d.deviceInfo(ctx, h, 2*time.Second); ok && in.dev.Get("PowerState") == "on" {
 		return "already on", nil
 	}
+	if err := d.sendWake(h); err != nil {
+		return "", err
+	}
+	return wakeNote, nil
+}
+
+func (d *Driver) sendWake(h string) error {
 	if d.elsewhere() {
-		return "", device.Errorf(device.ErrCantDo, fmt.Sprintf("the TV at %s isn't on, and Wake-on-LAN needs its MAC "+
+		return device.Errorf(device.ErrCantDo, fmt.Sprintf("the TV at %s isn't on, and Wake-on-LAN needs its MAC "+
 			"address, which is only saved for the configured TV (SAMSUNGTV_HOST points elsewhere)", h))
 	}
 	if d.mac == "" {
-		return "", device.Errorf(device.ErrCantDo, "no MAC address saved yet; run beam status once while the TV is on")
+		return device.Errorf(device.ErrCantDo, "no MAC address saved yet; run beam status once while the TV is on")
 	}
 	if err := wol.Send(d.mac, h); err != nil {
-		return "", device.Wrap(device.ErrCantDo, err.Error(), err)
+		return device.Wrap(device.ErrCantDo, err.Error(), err)
 	}
-	return wakeNote, nil
+	return nil
 }
 
 // TurnOff sends the power key, which toggles: so only to a TV whose REST info says it's
@@ -276,6 +295,30 @@ func (s *session) Mute(ctx context.Context, on bool) error {
 // Key presses a remote key: the shared names, or a Samsung KEY_ code.
 func (s *session) Key(ctx context.Context, k device.Key) error {
 	return s.press(ctx, keyCode(string(k)))
+}
+
+// HoldKey lets the TV do its own repeat while the key is down.
+func (d *Driver) HoldKey(ctx context.Context, key device.Key, duration time.Duration) error {
+	d.tighten()
+	s := &session{d: d, mode: device.PairIfNeeded}
+	defer s.Close()
+	code := keyCode(string(key))
+	c, err := s.sendKey(ctx, "Press", code)
+	if err != nil {
+		return s.keyErr(err)
+	}
+	timer := time.NewTimer(duration)
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+	case <-ctx.Done():
+	}
+	// Release even if interrupted, and never reconnect just to release a key.
+	err = c.send(remoteKey("Release", code))
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	return s.keyErr(err)
 }
 
 // Inputs can't be listed: a Samsung TV's remote API has no list of them.

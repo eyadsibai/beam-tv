@@ -1,17 +1,8 @@
-"""What the contract tests share: which implementation runs, and a scratch home for it.
+"""A scratch home and the binary used by each subprocess contract test.
 
-The contract tests run a tool as a subprocess, the way beam, cast, the plugin and the Mac
-app do, and check only what those callers see: stdout and stderr byte for byte, the exit
-code, and what a stub on 127.0.0.1 received. They don't care which language answers, so
-the same suite runs against each implementation:
-
-  BEAM_IMPL=python (the default)  the Python tools in .local/share/beam
-  BEAM_IMPL=go                    beam-core: $BEAM_CORE if set, else built here with `go build`
-
-  BEAM_IMPL=go python3 -B -m unittest discover -s tests/contract -v
-
-The dlna stub has a loopback address of its own (127.x.y.z) on Linux; elsewhere the dlna tests
-skip when 127.0.0.1:1900 is taken, and BEAM_CONTRACT_STRICT=1 (CI) fails instead.
+Test the packaged executable with BEAM_BIN=/absolute/path/to/beam, or build the checkout's
+Go program when BEAM_BIN is unset. Tests compare stdout and stderr byte for byte, exit status,
+and what loopback simulators or stand-ins received.
 
 What a test run starts must not outlive it, even when it's killed outright (SIGKILL, or a
 harness's timeout): reap_on_exit() and Home hand it to a watchdog process that cleans up
@@ -38,7 +29,6 @@ import time
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-SHARE = ROOT / ".local" / "share" / "beam"
 if signal.getsignal(signal.SIGINT) == signal.SIG_IGN:
     # A run in a script's background ignores SIGINT, and what it starts would too: the tests
     # that send beam one need it to count
@@ -47,11 +37,7 @@ if signal.getsignal(signal.SIGHUP) == signal.SIG_IGN:
     # Under nohup: this run goes on ignoring it, and what it starts doesn't
     signal.signal(signal.SIGHUP, lambda *_: None)
 
-IMPL = os.environ.get("BEAM_IMPL", "python")
-if IMPL not in ("python", "go"):
-    raise SystemExit(f"BEAM_IMPL must be python or go, not {IMPL!r}")
-
-_core = None
+_beam = None
 
 
 def said(log):
@@ -60,44 +46,47 @@ def said(log):
     return re.sub(r"(?m)^\S+ \S+ [A-Z]+ \[\d+\] ", "", log)
 
 
-def core():
-    """The beam-core binary to test: $BEAM_CORE, or one built from core/ into a temp folder."""
-    global _core
-    if _core:
-        return _core
-    if os.environ.get("BEAM_CORE"):
-        _core = os.path.abspath(os.environ["BEAM_CORE"])  # linked from a scratch home: never relative
-        return _core
+def beam_binary():
+    """The packaged executable under test, or the checkout's binary built in scratch space."""
+    global _beam
+    if _beam:
+        return _beam
+    if "BEAM_BIN" in os.environ:
+        binary = pathlib.Path(os.environ["BEAM_BIN"]).expanduser().resolve()
+        if not binary.is_file() or not os.access(binary, os.X_OK):
+            raise RuntimeError(f"BEAM_BIN is not an executable file: {binary}")
+        _beam = str(binary)
+        return _beam
     go = shutil.which("go")
     if not go:
-        raise unittest.SkipTest("BEAM_IMPL=go needs Go (or BEAM_CORE=path/to/beam-core)")
-    tmp = tempfile.mkdtemp(prefix="beam-core-")
+        msg = "contracts need Go (or BEAM_BIN=path/to/beam)"
+        if os.environ.get("BEAM_CONTRACT_STRICT"):
+            raise AssertionError(msg)
+        raise unittest.SkipTest(msg)
+    tmp = tempfile.mkdtemp(prefix="beam-contract-binary-")
     atexit.register(shutil.rmtree, tmp, ignore_errors=True)
-    out = pathlib.Path(tmp) / "beam-core"
-    subprocess.run([go, "build", "-o", str(out), "./cmd/beam-core"], cwd=ROOT / "core", check=True,
-                   timeout=600, env={**os.environ, "CGO_ENABLED": "0"})   # as the releases are (test_names.py)
-    _core = str(out)
-    return _core
+    out = pathlib.Path(tmp) / "beam"
+    subprocess.run([go, "build", "-o", str(out), "./cmd/beam"], cwd=ROOT / "core", check=True,
+                   timeout=600, env={**os.environ, "CGO_ENABLED": "0", "GOPROXY": "off"})
+    _beam = str(out)
+    return _beam
 
 
-def core_for_the_speaker(test, home):
-    """beam-core beside home's beam, for this test alone, when the tests run the bash beam
-    (BEAM_IMPL=python) in a home that goes without it: what a linked speaker does is beam-core's,
-    whichever program does the TV's half."""
-    path = home.beam_path.with_name("beam-core")
-    if not path.exists():
-        path.symlink_to(core())
-        test.addCleanup(path.unlink)
+def command_words():
+    """The canonical Go command words used by the executable, for frontend source checks."""
+    cli = (ROOT / "core" / "internal" / "cli" / "cli.go").read_text()
+    table = re.search(r"var commandWords = \[\]string\{(.*?)\}", cli, re.S)
+    if table is None:
+        raise AssertionError("Beam's commandWords table has moved")
+    return set(re.findall(r'"([^"]*)"', table.group(1)))
 
 
-def core_shim(path, log, core_path=None):
-    """beam-core at path, as a shim that notes each run in log (one line of arguments a run),
-    then runs the real one (core_path: another, a mutant, say). The hand-back tests check
-    with it that beam-core was asked at all: a beam that never reached it would pass them
-    otherwise, the bash beam answering alone."""
-    path.unlink(missing_ok=True)
-    path.write_text(f'#!/bin/sh\necho "$*" >> "{log}"\nexec "{core_path or core()}" "$@"\n')
-    path.chmod(0o755)
+def install_beam(path):
+    """A private installation at path (tests may replace it without touching BEAM_BIN)."""
+    path = pathlib.Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(beam_binary(), path)
+    return path
 
 
 def runs(log):
@@ -107,12 +96,6 @@ def runs(log):
     except FileNotFoundError:
         return []
 
-
-def asked(log):
-    """The commands a beam-core shim noted in log: its runs but beam's beam-core --api, the
-    check that it's the beam-core this beam was made with (which a command it keeps asks too), and
-    but the sleep timers, which the bash beam's status asks for."""
-    return [r for r in runs(log) if r not in ("--api", "beam --sleep-timer status", "beam --sleep-timer status --json")]
 
 
 # How a process is told apart from a later one that gets its number: its start time, from
@@ -316,17 +299,14 @@ class Home:
         self.tmp.cleanup()
 
     def argv(self, tool):
-        """The command line that runs `tool` (dlna or tvcommon) in this implementation; dlna is
-        beam-core's alone."""
-        if IMPL == "go" or tool == "dlna":
-            link = self.bin / tool
-            if not link.exists():
-                link.symlink_to(core())   # beam-core picks the tool from its name, as installed
-            return [str(link)]
-        script = SHARE / f"{tool}.py"
-        if not script.exists():          # before the move to .local/share/beam
-            script = ROOT / ".local" / "bin" / tool
-        return [sys.executable, str(script)]
+        """Run the named Beam tool through a scratch copy of the packaged binary."""
+        link = self.bin / tool
+        if not link.exists():
+            binary = self.root / "install" / "bin" / "beam"
+            if not binary.exists():
+                install_beam(binary)
+            link.symlink_to(binary)
+        return [str(link)]
 
     def run(self, tool, *args, env=None, timeout=60, **kw):
         return subprocess.run(self.argv(tool) + [str(a) for a in args], capture_output=True,

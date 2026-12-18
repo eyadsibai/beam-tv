@@ -25,6 +25,9 @@ func decode(t *testing.T, text string, v any) {
 	}
 }
 
+const deviceListHelp = "If the prompt didn't appear, remove Beam from the TV's Settings > General > External Device Manager > " +
+	"Device Connect Manager > Device List, then pair again. Deleting Beam's token doesn't clear that list.\n"
+
 func TestPairing_PairSavesAPrivateToken(t *testing.T) {
 	h := newTV(t) // over the token it had
 	h.sim.Set(to{"forget": true, "next_token": "12345678"})
@@ -50,6 +53,32 @@ func TestPairing_TheFirstConnectPairsToo(t *testing.T) {
 	h.wantPrompts(1)
 }
 
+func TestPairing_ASlowPromptThatClosesAfterTheToken(t *testing.T) {
+	h := newUnpaired(t)
+	h.sim.Set(to{"pairing_delay_ms": 11000, "single_pairing_prompt": true, "close_after_pair": true, "next_token": "39274615"})
+	h.Beam("pair").Want(0, prompt+"paired.\n", "")
+	h.wantTokens(map[string]string{"living.samsung-token": "39274615"})
+	h.wantPrompts(1)
+	if got := h.state().Clients; !slices.Equal(got, []string{"Beam"}) {
+		t.Errorf("pairing opened more than one connection: %v", got)
+	}
+	h.Beam("key", "up").Want(0, "", "")
+	h.wantKeys("KEY_UP")
+	h.wantPrompts(1)
+}
+
+func TestPairing_TheFirstKeyUsesTheNewTokenAfterTheSocketCloses(t *testing.T) {
+	h := newUnpaired(t)
+	h.sim.Set(to{"single_pairing_prompt": true, "close_after_pair": true, "next_token": "60492183"})
+	h.Beam("key", "up", "down").Want(0, "", "")
+	h.wantTokens(map[string]string{"living.samsung-token": "60492183"})
+	h.wantPrompts(1)
+	h.wantKeys("KEY_UP", "KEY_DOWN")
+	if got := h.state().Clients; !slices.Equal(got, []string{"Beam", "Beam"}) {
+		t.Errorf("want one pairing and one authenticated connection, got %v", got)
+	}
+}
+
 func TestPairing_AForgottenTokenAsksAgainAndIsSaved(t *testing.T) {
 	h := newTV(t)
 	h.sim.Set(to{"forget": true, "next_token": "34567890"})
@@ -59,12 +88,58 @@ func TestPairing_AForgottenTokenAsksAgainAndIsSaved(t *testing.T) {
 	h.wantKeys("KEY_UP")
 }
 
+func TestSetupChecksSamsungPairing(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		changes  to
+		override string
+		code     int
+		prompts  int
+		token    string
+		err      string
+	}{
+		{"known token", to{}, "", 0, 0, "10203040", ""},
+		{"forgotten token prompts during the check", to{"forget": true, "next_token": "34567890"},
+			"", 0, 1, "34567890", "accept the prompt on the TV"},
+		{"replaced token", to{"forget": true, "reject_unknown_token": true, "next_token": "34567890"},
+			"", 0, 1, "34567890", "accept the prompt on the TV"},
+		{"replaced token with matching override", to{"forget": true, "reject_unknown_token": true, "next_token": "34567890"},
+			"same TV", 0, 1, "34567890", "accept the prompt on the TV"},
+		{"refused pairing", to{"forget": true, "reject_unknown_token": true, "pairing": "deny"},
+			"", 1, 1, "10203040", "pairing failed"},
+		{"refused pairing with matching override", to{"forget": true, "reject_unknown_token": true, "pairing": "deny"},
+			"same TV", 1, 1, "10203040", "pairing failed"},
+		{"different override", to{}, nowhere, 1, 0, "10203040", "SAMSUNGTV_HOST points at a different TV"},
+		{"unanswered prompt", to{"forget": true, "pairing": "timeout"},
+			"", 1, 1, "10203040", "timed out; run beam setup again and accept it on the TV"},
+		{"closed remote", to{"power": "standby"}, "", 1, 0, "10203040", "couldn't check pairing"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newTV(t)
+			h.sim.Set(tc.changes)
+			override := tc.override
+			if override == "same TV" {
+				override = h.host
+			}
+			h.Home.With("SAMSUNGTV_HOST="+override).Beam("setup", h.host).WantMatch(tc.code, "(?s).*", "(?s).*"+regexp.QuoteMeta(tc.err)+".*")
+			h.wantPrompts(tc.prompts)
+			h.wantTokens(map[string]string{"living.samsung-token": tc.token})
+			if tc.code == 0 {
+				h.Beam("key", "up").Want(0, "", "")
+				h.wantPrompts(tc.prompts)
+			} else {
+				h.wantFile(config, "BEAM_TV=living\nBEAM_TV_living=\"samsung "+h.host+" mac="+mac+"\"\n")
+			}
+		})
+	}
+}
+
 func TestPairing_ARefusedPairingKeepsTheOldToken(t *testing.T) {
 	const why = "{'event': 'ms.channel.unauthorized', 'from': 'host'}"
 	h := newTV(t)
 	before := h.tokens()
 	h.sim.Set(to{"forget": true, "pairing": "deny"})
-	h.Beam("pair").Want(1, prompt, "samsungtv: pairing failed: "+why+"\n")
+	h.Beam("pair").Want(1, prompt, "samsungtv: pairing failed: "+why+"\n"+deviceListHelp)
 	h.Beam("key", "up").WantMatch(1, "", didntTake(h.host, regexp.QuoteMeta(why)))
 	h.wantTokens(before)
 }
@@ -74,7 +149,7 @@ func TestPairing_APromptNobodyAnswers(t *testing.T) {
 	h := newTV(t)
 	before := h.tokens()
 	h.sim.Set(to{"forget": true, "pairing": "timeout"})
-	h.Beam("pair").Want(1, prompt, "samsungtv: pairing failed: "+why+"\n")
+	h.Beam("pair").Want(1, prompt, "samsungtv: pairing failed: "+why+"\n"+deviceListHelp)
 	h.Beam("key", "up").WantMatch(1, "", didntTake(h.host, regexp.QuoteMeta(why)))
 	h.wantTokens(before)
 }
@@ -83,7 +158,7 @@ func TestPairing_ATVThatNeverAnswers(t *testing.T) {
 	h := newTV(t)
 	before := h.tokens()
 	h.sim.Set(to{"silent": []string{"ws"}})
-	h.Beam("pair").Want(1, prompt, "samsungtv: pairing failed: Connection timed out\n")
+	h.Beam("pair").Want(1, prompt, "samsungtv: pairing failed: Connection timed out\n"+deviceListHelp)
 	h.wantTokens(before)
 }
 
@@ -103,6 +178,27 @@ func TestPairing_CtrlCStopsAScriptToo(t *testing.T) {
 		t.Errorf("the terminal shows %q, want the script ended by SIGINT (ended -2)", s)
 	}
 	h.wantTokens(before) // and no file it paired into
+}
+
+// Ctrl-C while the TV shows its prompt, which pairing waits on for up to 45 seconds:
+// beam ends at once, by the signal, and keeps no token (#391).
+func TestPairing_CtrlCWhileThePromptIsUp(t *testing.T) {
+	h := newTV(t) // over the token it had, which it keeps
+	before := h.tokens()
+	h.sim.Set(to{"forget": true, "pairing_delay_ms": 60000})
+	p := h.Start("pair")
+	p.CloseInput()
+	h.Until("the prompt on the TV", func() bool { return p.Out() == prompt && h.state().Prompts == 1 })
+	began := time.Now()
+	p.CtrlC()
+	p.Wait().Want(-int(syscall.SIGINT), prompt, "")
+	if took := time.Since(began); took > 5*time.Second {
+		t.Errorf("it took %v to stop", took)
+	}
+	h.wantTokens(before)
+	if got := h.state().Paired; got != 0 {
+		t.Errorf("%d tokens were issued", got)
+	}
 }
 
 func TestPairing_SigtermAndSighupLeaveNoFile(t *testing.T) {
@@ -127,7 +223,7 @@ func TestPairing_AnIgnoredCtrlC(t *testing.T) {
 	// Ignored since its start, as a script ignores SIGINT for what it runs in the background:
 	// beam pair goes on, and gives up when it would have
 	h := newTV(t)
-	h.sim.Set(to{"silent": []string{"ws"}})
+	h.sim.Set(to{"pairing": "timeout", "pairing_delay_ms": 1500})
 	p := h.Script(`trap '' INT; exec beam pair`)
 	p.CloseInput()
 	h.Until("the prompt", func() bool { return p.Out() == prompt })
@@ -136,7 +232,7 @@ func TestPairing_AnIgnoredCtrlC(t *testing.T) {
 	if p.Ended() {
 		t.Error("it ended by a signal ignored since its start")
 	}
-	p.Wait().Want(1, prompt, "samsungtv: pairing failed: Connection timed out\n")
+	p.Wait().Want(1, prompt, "samsungtv: pairing failed: {'event': 'ms.channel.timeOut', 'from': 'host'}\n"+deviceListHelp)
 }
 
 func TestPairing_ATVThatIssuesNoToken(t *testing.T) {
@@ -170,16 +266,13 @@ func TestPairing_PairWithAnAddressPairsThatTV(t *testing.T) {
 	t.Parallel()
 	// The TV at the address, not the one beam picked: added as a new TV called samsung, made
 	// the current one, and paired with a token of its own
-	for _, c := range []struct {
-		beam string
-		args []string
-	}{{"go", []string{"tv", "pair"}}, {"go", []string{"pair"}}, {"bash", []string{"pair"}}} {
-		t.Run(c.beam+" "+name(c.args), func(t *testing.T) {
+	for _, args := range [][]string{{"tv", "pair"}, {"pair"}} {
+		t.Run(name(args), func(t *testing.T) {
 			h := newTV(t)
 			h.tv(nowhere)
 			tokens := h.tokens()
 			h.sim.Set(to{"next_token": "56789012"})
-			h.beams()[c.beam].Beam(append(c.args, h.host)...).Want(0, prompt+"paired.\n", "")
+			h.Beam(append(args, h.host)...).Want(0, prompt+"paired.\n", "")
 			h.wantFile(config, "BEAM_TV=samsung\nBEAM_TV_living=\"samsung "+nowhere+" mac="+mac+"\"\nBEAM_TV_samsung='samsung "+h.host+" mac="+mac+"'\n")
 			tokens["samsung.samsung-token"] = "56789012"
 			h.wantTokens(tokens)
@@ -213,7 +306,7 @@ func TestPairing_PairWithAnAddressChangesNothingWhenItFails(t *testing.T) {
 	}{
 		"in standby":   {to{"power": "standby"}, "", ""},
 		"not a device": {to{"garbled": "no_device"}, "", ""},
-		"refused":      {to{"pairing": "deny"}, prompt, "samsungtv: pairing failed: {'event': 'ms.channel.unauthorized', 'from': 'host'}\n"},
+		"refused":      {to{"pairing": "deny"}, prompt, "samsungtv: pairing failed: {'event': 'ms.channel.unauthorized', 'from': 'host'}\n" + deviceListHelp},
 	} {
 		t.Run(what, func(t *testing.T) {
 			h := newTV(t)
@@ -323,33 +416,25 @@ func TestLog_NothingSecretIsLogged(t *testing.T) {
 	const secret = "31415926"
 	h := newTV(t)
 	var stderr strings.Builder
-	beams := map[string]*home{"go": h.inGo().with("BEAM_LOG_DEBUG=1"), "bash": h.inBash().with("BEAM_LOG_DEBUG=1")}
-	for _, which := range []string{"go", "bash"} {
-		h.sim.Set(to{"power": "on", "forget": true, "next_token": secret})
-		for _, args := range [][]string{{"pair"}, {"status"}, {"status", "--json"}, {"key", "up"}, {"app", "netflix"},
-			{"youtube", "https://youtu.be/" + video}, {"open", "https://example.com/private-page"}, {"play"}, {"vol", "20"}, {"on"},
-			{"tv", "pair", h.host}, {"off"}} {
-			h.sim.Set(to{"next_token": secret}) // for whichever pairs
-			r := beams[which].Home.Beam(args...)
-			if r.Code != 0 {
-				t.Errorf("%s: beam %s: exit %d, %q", which, name(args), r.Code, r.Err)
-			}
-			stderr.WriteString(r.Err)
+	h = h.with("BEAM_LOG_DEBUG=1")
+	h.sim.Set(to{"power": "on", "forget": true, "next_token": secret})
+	for _, args := range [][]string{{"pair"}, {"status"}, {"status", "--json"}, {"key", "up"}, {"app", "netflix"},
+		{"youtube", "https://youtu.be/" + video}, {"open", "https://example.com/private-page"}, {"play"}, {"vol", "20"}, {"on"},
+		{"tv", "pair", h.host}, {"off"}} {
+		h.sim.Set(to{"next_token": secret}) // for whichever pairs
+		r := h.Beam(args...)
+		if r.Code != 0 {
+			t.Errorf("beam %s: exit %d, %q", name(args), r.Code, r.Err)
 		}
-	}
-	// nor on a command line: what the bash beam ran beam-core with
-	if ran := h.CoreRuns(); strings.Contains(strings.Join(ran, "\n"), secret) {
-		t.Errorf("beam-core ran as %q", ran)
+		stderr.WriteString(r.Err)
 	}
 	h.wantFile(token("living"), secret)
 	h.sim.Set(to{"power": "standby"}) // a refused connection, whose link has the token in it
-	for _, h := range beams {
-		r := h.Home.Beam("tv", "key", "up")
-		r.WantMatch(1, "", contains("didn't take the key press"))
-		stderr.WriteString(r.Err)
-	}
+	r := h.Home.Beam("tv", "key", "up")
+	r.WantMatch(1, "", contains("didn't take the key press"))
+	stderr.WriteString(r.Err)
 	h.sim.Set(to{"power": "on", "forget": true, "pairing": "deny"})
-	stderr.WriteString(beams["go"].Home.Beam("key", "up").Err)
+	stderr.WriteString(h.Beam("key", "up").Err)
 	text := h.read(log)
 	if !strings.Contains(text, "samsungtv") { // it did log
 		t.Errorf("the log is %q", text)
@@ -369,26 +454,24 @@ func TestLog_NothingSecretIsLogged(t *testing.T) {
 
 const echoed = "27182818"
 
-// wantNoEcho runs a command both ways with the token saved or not, each of which is to fail
+// wantNoEcho runs a command with the token saved or not, which is to fail
 // saying this, and checks that the token is in nothing it printed or logged.
 func (h *home) wantNoEcho(saved bool, says string, args ...string) {
 	h.t.Helper()
-	for which, beam := range h.beams() {
-		if saved {
-			h.File(token("living"), echoed, 0o600)
-		} else {
-			must(h.t, os.RemoveAll(h.Path(token("living"))))
-		}
-		must(h.t, os.RemoveAll(h.Path(log)))
-		r := beam.with("BEAM_LOG_DEBUG=1").Home.Beam(args...)
-		logged := h.read(log)
-		if r.Code != 1 || !strings.Contains(r.Err, says) || !strings.Contains(logged, "exit 1 in") {
-			h.t.Errorf("%s: beam %s: exit %d, %q, want it to say %q; the log has %q", which, name(args), r.Code, r.Err, says, logged)
-		}
-		for what, text := range map[string]string{"stdout": r.Out, "stderr": r.Err, "the log": logged} {
-			if strings.Contains(text, echoed) {
-				h.t.Errorf("%s: beam %s: the token is in %s: %q", which, name(args), what, text)
-			}
+	if saved {
+		h.File(token("living"), echoed, 0o600)
+	} else {
+		must(h.t, os.RemoveAll(h.Path(token("living"))))
+	}
+	must(h.t, os.RemoveAll(h.Path(log)))
+	r := h.with("BEAM_LOG_DEBUG=1").Beam(args...)
+	logged := h.read(log)
+	if r.Code != 1 || !strings.Contains(r.Err, says) || !strings.Contains(logged, "exit 1 in") {
+		h.t.Errorf("beam %s: exit %d, %q, want it to say %q; the log has %q", name(args), r.Code, r.Err, says, logged)
+	}
+	for what, text := range map[string]string{"stdout": r.Out, "stderr": r.Err, "the log": logged} {
+		if strings.Contains(text, echoed) {
+			h.t.Errorf("beam %s: the token is in %s: %q", name(args), what, text)
 		}
 	}
 }

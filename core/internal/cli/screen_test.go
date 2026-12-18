@@ -20,6 +20,7 @@ import (
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/image"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/installhint"
 )
 
 // fakeDriver connects to its session, whatever the mode, noting the mode.
@@ -220,7 +221,7 @@ func TestPeekUsage(t *testing.T) {
 	if code, _, errOut := runOn(t, tv, func(c *command) int { return c.peek(bg, []string{"soon"}) }); code != 1 || errOut != "lgtv: usage: beam tv peek [seconds between frames]\n" {
 		t.Errorf("exit %d, %q", code, errOut)
 	}
-	if code, _, errOut := runOn(t, tv, func(c *command) int { return c.peek(bg, nil) }); code != 1 || errOut != "lgtv: peek needs mpv to show the TV's screen (sudo pacman -S mpv)\n" {
+	if code, _, errOut := runOn(t, tv, func(c *command) int { return c.peek(bg, nil) }); code != 1 || errOut != "lgtv: peek needs mpv to show the TV's screen ("+installhint.MPV.Hint()+")\n" {
 		t.Errorf("exit %d, %q", code, errOut)
 	}
 }
@@ -268,7 +269,7 @@ func TestDevmodeRenewsEveryLGTV(t *testing.T) {
 	runBeam := func(args ...string) (int, string, string) {
 		os.Setenv("BEAM_TV", "")
 		var out, errOut bytes.Buffer
-		b := &beam{argv: args, stdout: &out, stderr: &errOut, script: "/nonexistent"}
+		b := &beam{stdout: &out, stderr: &errOut}
 		return b.run(context.Background(), args), out.String(), errOut.String()
 	}
 	code, out, errOut := runBeam("devmode", "renew")

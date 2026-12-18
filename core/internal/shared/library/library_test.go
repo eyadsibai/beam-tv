@@ -79,7 +79,7 @@ func hasSecret(r *http.Request) bool {
 	return strings.Contains(fmt.Sprint(r.Header, r.URL), secret)
 }
 
-// ---------- the corpus library.py is held to as well ----------
+// ---------- the corpus (tests/library_corpus.json), which library.py was held to as well ----------
 
 type corpus struct {
 	URL, Token string
@@ -122,7 +122,7 @@ func headersOf(h http.Header) map[string]any {
 	return m
 }
 
-// asPython is a Playable as library.py gives it, through JSON.
+// asPython is a Playable as library.py gave it, through JSON: the corpus's form.
 func asPython(t *testing.T, p *Playable) any {
 	orNil := func(v any) any {
 		if reflect.ValueOf(v).IsZero() {

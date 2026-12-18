@@ -120,8 +120,8 @@ func FetchSubtitles(ctx context.Context, sub *Subtitles, dir string) (path strin
 
 // ---------- pictures ----------
 
-// thumbFile is where a picture is kept: the same name as library.py's, so neither fetches the
-// other's again.
+// thumbFile is where a picture is kept: the same name as library.py's was, so one it fetched isn't
+// fetched again.
 func (s *Server) thumbFile(key string) string {
 	base := os.Getenv("XDG_CACHE_HOME")
 	if base == "" {

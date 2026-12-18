@@ -14,20 +14,19 @@
 # Where unprivileged user namespaces aren't allowed (Ubuntu 24.04:
 # sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0), it runs them without
 # the namespace, and the Wake-on-LAN journey skips; with BEAM_CONTRACT_STRICT=1 (CI) it fails.
-# Never for a real TV: that's BEAM_E2E_REAL=1 BEAM_E2E_HOST=<ip> python3 -B -m unittest
-# discover -s tests/e2e -v, which needs your network.
+# Never for a real TV: use tests/e2e/run-real-lg.py with the explicit hardware opt-ins.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$(readlink -f "$0")")/../.." && pwd)"
 cd "$ROOT"
 if [[ -n ${BEAM_E2E_REAL:-} ]]; then
-  echo "tests/e2e/run is the simulator's; for a real TV run: python3 -B -m unittest discover -s tests/e2e -v" >&2
+  echo "tests/e2e/run is the simulator's; for a real LG use BEAM_E2E_BEAM, BEAM_E2E_REAL, BEAM_E2E_WOL and BEAM_E2E_HOST with python3 -B tests/e2e/run-real-lg.py" >&2
   exit 2
 fi
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
-if [[ -z ${BEAM_CORE:-} ]] && command -v go >/dev/null; then
-  (cd core && CGO_ENABLED=0 go build -o "$tmp/beam-core" ./cmd/beam-core)
-  export BEAM_CORE="$tmp/beam-core"
+if [[ -z ${BEAM_E2E_BEAM:-} ]] && command -v go >/dev/null; then
+  (cd core && CGO_ENABLED=0 go build -trimpath -o "$tmp/beam" ./cmd/beam)
+  export BEAM_E2E_BEAM="$tmp/beam"
 fi
 python3 -B tests/e2e/e2e.py --prepare
 
@@ -43,7 +42,7 @@ netsetup='
   # The host name services, whose sockets a network namespace does not hide: through them
   # avahi-resolve (D-Bus) or nss-mdns (avahi-daemon) would ask the real network for .local
   # names. An empty tmpfs over each, in this mount namespace only.
-  for d in /run/avahi-daemon /run/dbus /run/systemd/resolve /run/nscd /run/mdnsd; do
+  for d in /run/avahi-daemon /run/dbus /run/systemd/resolve /run/nscd /run/mdnsd /run/samba/winbindd; do
     if [ -d "$d" ]; then mount -t tmpfs tmpfs "$d"
     elif [ -e "$d" ]; then mount --bind /dev/null "$d"   # mDNSResponder: a socket, not a folder
     fi

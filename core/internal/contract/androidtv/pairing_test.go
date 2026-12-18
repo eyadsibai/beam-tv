@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"reflect"
+	"regexp"
 	"strconv"
 	"strings"
 	"syscall"
@@ -150,22 +151,40 @@ func TestPairing_CtrlCAtThePrompt(t *testing.T) {
 	})
 }
 
+func TestPairing_ASIGTERMOrSIGHUPAtThePrompt(t *testing.T) {
+	// as for a Ctrl-C: it ends by the signal, with its line in the log (exit 143 or 129)
+	t.Parallel()
+	for _, sig := range []syscall.Signal{syscall.SIGTERM, syscall.SIGHUP} {
+		t.Run(sig.String(), func(t *testing.T) {
+			eachPairing(t, func(t *testing.T, h *home, args []string) {
+				p := h.Start(args...)
+				h.Until("the prompt", func() bool { return p.Out() == prompt })
+				p.Signal(sig)
+				p.Wait().Want(-int(sig), prompt, "")
+				h.wantPairings()
+				logged := regexp.MustCompile(fmt.Sprintf(` ERROR \[\d+\] (tv )?pair: exit %d in \S+(: stopped by a signal)?\n\z`, 128+int(sig)))
+				if log := h.read("state/beam/beam.log"); !logged.MatchString(log) {
+					t.Errorf("%s: beam.log ends %q", sig, log[max(0, len(log)-200):])
+				}
+			})
+		})
+	}
+}
+
 func TestPairing_CtrlCStopsAScriptToo(t *testing.T) {
 	// A Ctrl-C typed in the terminal where a script pairs in a loop: the pairing ends by the
-	// signal, not only with exit 130, so the script ends as well. Both beams
+	// signal, not only with exit 130, so the script ends as well.
 	eachPairing(t, func(t *testing.T, h *home, args []string) {
-		for impl, h := range map[string]*home{"go": h.inGo(), "bash": h.inBash()} {
-			tm := h.ScriptInTerminal(`for i in 1 2 3; do beam ` + strings.Join(args, " ") + `; echo "went on: $?"; done`)
-			tm.WaitFor("code: ")
-			tm.Type("\x03")
-			if r := tm.End(); r.Code != 0 {
-				t.Errorf("%s: exit %d", impl, r.Code)
-			}
-			if s := tm.Screen(); strings.Contains(s, "went on") || !strings.Contains(s, "ended -2\r\n") {
-				t.Errorf("%s: the terminal shows %q, want the script ended by SIGINT (ended -2)", impl, s)
-			}
-			h.wantPairings()
+		tm := h.ScriptInTerminal(`for i in 1 2 3; do beam ` + strings.Join(args, " ") + `; echo "went on: $?"; done`)
+		tm.WaitFor("code: ")
+		tm.Type("\x03")
+		if r := tm.End(); r.Code != 0 {
+			t.Errorf("exit %d", r.Code)
 		}
+		if s := tm.Screen(); strings.Contains(s, "went on") || !strings.Contains(s, "ended -2\r\n") {
+			t.Errorf("the terminal shows %q, want the script ended by SIGINT (ended -2)", s)
+		}
+		h.wantPairings()
 	})
 }
 

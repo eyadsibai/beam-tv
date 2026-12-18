@@ -1,9 +1,11 @@
 """beam library: Jellyfin and Plex set up, listed, searched and removed, against a server of
 each kind on 127.0.0.1 (library_stub.py). Part B2 of Go core phase 8 (#103); see
-beam_harness.py.
+beam_harness.py. It's beam-core's both ways: the bash beam hands it on. What of it has
+moved to Go is in core/internal/contract/library (#351 moves the rest).
 
-What playing an item needs (cast asks library.py for it) isn't a command's output: that is
-the corpus's (tests/library_corpus.json), which tests/test_library.py holds library.py to.
+What playing an item needs isn't a command's output: that is the corpus's
+(tests/library_corpus.json), which core/internal/shared/library's tests hold the caster's
+library to.
 
 After each test the token, the password, the titles and the searches are looked for where
 they mustn't be: the token and the password in anything beam printed or saved (but the
@@ -37,6 +39,7 @@ PRIVATE = ("Arrival", "Severance", "Dune", "The Bear", "Chapter", "zanzibar")   
 
 class LibraryTestCase(BeamTestCase):
     part = "library"
+    core = True   # the bash beam runs beam-core's too
 
     def setUp(self):
         super().setUp()
@@ -435,55 +438,14 @@ class ListAndRemove(LibraryTestCase):
 
 
 class TheConfigsOwnSettings(LibraryTestCase):
-    """What the config sets besides the library's line counts, as when bash runs it."""
+    """What the config sets besides the library's line counts: a proxy. (Settings that aren't
+    plain values are refused: core/internal/contract/config's TestTheLibrary.)"""
 
-    runs_bash = True   # a config only a shell reads is its to read
 
     def does(self, *args, code=0, **kw):
         p = self.home.beam("library", *args, **kw)
         self.assertEqual(p.returncode, code, p.stderr)
         return p.stdout.decode()
-
-    def by_go(self):
-        """A config anyone can read needs no bash."""
-        if harness.IMPL == "go":
-            self.no_bash_ran("a plain config's library")
-
-    def by_variable(self, config):
-        """The two libraries at $MEDIA, which `config` sets."""
-        self.put()
-        lines = self.conf().replace("'", '"').replace("127.0.0.1", "$MEDIA")
-        self.write(config + lines)
-
-    def each_command(self):
-        listed = json.loads(self.does("list", "--json"))
-        self.assertEqual([(r["name"], r["url"], r["signed_in"]) for r in listed],
-                         [("jf", self.jf.url, True), ("px", self.px.url, True)])
-        self.assertEqual(len(json.loads(self.does("recent", "--json"))), 5)
-        found = json.loads(self.does("search", "--json", "--stdin", input=b"zanzibar\n"))
-        self.assertEqual(len(found), 7)
-        # Beam's own session ends at the address the line comes to
-        token = self.keys / "jf.token"
-        token.write_text(json.dumps(json.loads(token.read_text()) | {"session": True}))
-        self.assertIn("removed the library jf\n", self.does("remove", "jf"))
-        self.assertEqual(self.jf.paths()[-1], "/Sessions/Logout")
-        self.assertFalse(token.exists())
-
-    def test_a_variable_in_a_librarys_line(self):
-        self.by_variable("MEDIA=127.0.0.1\n")
-        self.each_command()
-        self.by_go()
-
-    def test_a_config_only_a_shell_reads(self):
-        self.by_variable("if true; then MEDIA=127.0.0.1; fi\n")
-        self.each_command()
-
-    def test_the_caches_place(self):
-        self.put("jf")
-        cache = self.home.root / "elsewhere"
-        self.write(self.conf() + f"XDG_CACHE_HOME={cache}\n")
-        thumb = json.loads(self.does("recent", "--json"))[0]["thumb"]
-        self.assertEqual(pathlib.Path(thumb).parent, cache / "beam" / "thumbs")
 
     def test_a_proxy(self):
         self.put("jf")
@@ -494,7 +456,6 @@ class TheConfigsOwnSettings(LibraryTestCase):
                    f"HTTP_PROXY={self.jf.url}\nNO_PROXY=\n")
         self.assertEqual(len(json.loads(self.does("recent", "--json"))), 2)
         self.assertTrue(self.jf.asked[0].address.startswith(away + "/Items?"), self.jf.asked[0])
-        self.by_go()
 
     def test_one_that_cant_be_read(self):
         if os.geteuid() == 0:
@@ -507,8 +468,7 @@ class TheConfigsOwnSettings(LibraryTestCase):
                 p = self.home.beam("library", *args)
                 self.assertEqual((p.returncode, p.stdout), (1, b""), p.stderr)
                 self.assertRegex(p.stderr.decode(), "(?i)permission denied")
-                if harness.IMPL == "go":
-                    self.assertEqual(p.stderr.decode(), f"beam: can't read {self.home.config}: permission denied\n")
+                self.assertEqual(p.stderr.decode(), f"beam: can't read {self.home.config}: permission denied\n")
         self.home.config.chmod(0o600)
         self.assertEqual(self.saved_token("px")["token"], stub.TOKEN)
 
@@ -823,7 +783,6 @@ class Words(LibraryTestCase):
         self.fails("library", "zanzibar", err="beam: unknown command 'zanzibar' (beam library --help)\n")
 
 
-@unittest.skipUnless(harness.IMPL == "go", "what Go does otherwise, on purpose (docs/go-redesign.md)")
 class GoOnly(LibraryTestCase):
     def test_a_current_tv_thats_gone_is_no_matter(self):
         self.put("px")
@@ -863,19 +822,6 @@ class GoOnly(LibraryTestCase):
         start = time.monotonic()
         self.assertEqual({r["thumb"] for r in self.rows("recent")}, {""})
         self.assertLess(time.monotonic() - start, 19)
-
-
-class HandedBack(LibraryTestCase):
-    """Until beam-core has it, the bash beam runs library.py under the Go beam too."""
-
-    hands_back = True
-
-    def test_the_bash_beam_does_it(self):
-        self.put()
-        for args in (("--help",), ("list",), ("list", "--json"), ("recent",), ("search", "--json", "zanzibar"),
-                     ("remove", "nope"), ("zanzibar",)):
-            with self.subTest(args=args):
-                self.same_both_ways("library", *args)
 
 
 if __name__ == "__main__":

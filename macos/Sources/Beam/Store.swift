@@ -54,6 +54,9 @@ final class Store: ObservableObject {
     @Published var tvs: [TVEntry] = []
     @Published var busy = ""          // what's being done, shown under the TV's name
     @Published var lastError = ""
+    /// Why the last action failed, for a while (ActionError); apply() leaves it be
+    @Published var actionError = ActionError()
+    private var actionErrorClear: Timer?
     @Published var loaded = false
     /// When the sleep timer (`beam tv off --in 45m`) turns the TV off, or nil
     @Published var sleepEnd: Date?
@@ -82,9 +85,13 @@ final class Store: ObservableObject {
         return max(1, Int((end.timeIntervalSinceNow / 60).rounded(.up)))
     }
 
+    /// Whether the status line is a failure: an action's, or the status's own
+    var failing: Bool { !actionError.shown().isEmpty || !lastError.isEmpty }
+
     var statusLine: String {
         if missingCLI { return "The beam command isn't installed" }
         if !busy.isEmpty { return busy }
+        if !actionError.shown().isEmpty { return actionError.shown() }
         if !lastError.isEmpty { return lastError }
         if !loaded { return "Looking for the TV…" }
         if !reachable { return "Can't reach the TV" }
@@ -186,9 +193,9 @@ final class Store: ObservableObject {
         loadingApps = true
         let madeReachable = reachable
         // Pinned to the TV the status named, so a switch in the meantime can't answer for another
-        let pin = tvID.isEmpty ? [] : ["-t", tvID]
+        let args = pinned(["apps", "--json"], to: tvID)
         Task {
-            let r = await Shell.run("beam", pin + ["apps", "--json"], timeout: 40)
+            let r = await Shell.run("beam", args, timeout: 40)
             loadingApps = false
             let again = forcePending
             forcePending = false
@@ -213,11 +220,27 @@ final class Store: ObservableObject {
     func beam(_ args: [String], saying: String) {
         busy = saying
         lastError = ""
+        newAction()
         Task {
             let r = await Shell.run("beam", args, timeout: 120)
             busy = ""
-            if !r.ok { lastError = r.reason }
+            if !r.ok { failed(r.reason) }
             refresh()
+        }
+    }
+
+    /// An action begins: an earlier one's failure is no longer said.
+    func newAction() {
+        actionError.clear()
+        actionErrorClear?.invalidate()
+    }
+
+    /// Says why an action failed until the next one, or for ActionError.lasts seconds.
+    private func failed(_ why: String) {
+        actionError.failed(why)
+        actionErrorClear?.invalidate()
+        actionErrorClear = Timer.scheduledTimer(withTimeInterval: ActionError.lasts, repeats: false) { [weak self] _ in
+            Task { @MainActor in self?.actionError.clear() }
         }
     }
 
@@ -230,6 +253,7 @@ final class Store: ObservableObject {
     }
 
     func setVolume(_ value: Double) {
+        newAction()
         volume = value.rounded()
         volumeTask?.cancel()
         volumeTask = Task {
@@ -243,6 +267,7 @@ final class Store: ObservableObject {
     func nudgeVolume(_ delta: Double) { setVolume(min(100, max(0, volume + delta))) }
 
     func toggleMute() {
+        newAction()
         muted.toggle()
         Shell.fire("beam", [muted ? "mute" : "unmute"])
     }
@@ -260,7 +285,14 @@ final class Store: ObservableObject {
 
     func runScene(_ scene: Scene) { beam([scene.name], saying: "\(scene.title)…") }
     func useTV(_ tv: TVEntry) { beam(["use", tv.id], saying: "Switching to \(tv.title)…") }
-    func openApp(_ name: String) { Shell.fire("beam", ["tv", "app", name]) }
-    func tvKey(_ action: String) { Shell.fire("beam", ["tv", action]) }
+    /// On the TV its button was listed for (refreshApps pins the list the same way), saying
+    /// why when it can't
+    func openApp(_ app: AppButton) {
+        beam(pinned(["tv", "app", app.id], to: tvID), saying: "Opening \(app.label)…")
+    }
+    func tvKey(_ action: String) {
+        newAction()
+        Shell.fire("beam", ["tv", action])
+    }
     func setup() { Shell.inTerminal("beam setup") }
 }

@@ -14,16 +14,12 @@ import (
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
 	"github.com/eyadsibai/beam-tv/core/internal/py"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/youtube"
 )
 
 // beam tv <command>: the TV's own commands, as the Python lgtv (and, for a Samsung TV,
 // samsungtv) had them, whatever speaker is linked (beam tv vol is the TV's volume, beam vol
-// the speaker's). The bash beam runs them too, for the TV's half of what it does itself (a
-// scene's lines, beam setup, the status of a TV with a speaker): as beam-core tv <command>
-// (TV, below).
+// the speaker's).
 
 // tvForm says whether the words are beam tv <command>.
 func tvForm(words []string) bool { return len(words) > 0 && words[0] == "tv" }
@@ -126,8 +122,7 @@ func parseAndroidTV(words []string) (op, []string) {
 
 // parseSamsung is the command for beam tv <args> on a Samsung TV (args past "tv", never
 // none of them), but for on and off, which parse has: samsungtv's commands, and beam's own
-// that Samsung can't do, which say so as beam does. Find is the bash beam's (opNone): it
-// runs beam discover.
+// that Samsung can't do, which say so as beam does. Main handles find via beam discover.
 func parseSamsung(args []string) (op, []string) {
 	switch args[0] {
 	case "find":
@@ -140,8 +135,8 @@ func parseSamsung(args []string) (op, []string) {
 
 // parseChromecast is the command for beam tv <args> on a Google Cast device (never none of
 // them), but for on and off, which parse has: beam's own words, but for these, and
-// opTVUnknown for the rest, which the kind's voice says doesn't work (voice.wrapper). cast is
-// the bash beam's (opNone): beam cast, with its own commands.
+// opTVUnknown for the rest, which the kind's voice says doesn't work (voice.wrapper).
+// Main handles cast via the caster's ordinary command dispatch.
 func parseChromecast(args []string) (op, []string) {
 	switch args[0] {
 	case "cast":
@@ -161,95 +156,25 @@ func parseChromecast(args []string) (op, []string) {
 	return opTVUnknown, args
 }
 
-// halfKinds are the kinds whose TV's half beam-core tv does: the bash beam has no tool of
-// theirs to run.
-var halfKinds = map[string]bool{"lg": true, "samsung": true, "cec": true, "androidtv": true, "chromecast": true}
-
-// TV is beam-core tv <command>: beam tv <command> for the bash beam, which has worked out
-// the TV (BEAM_TV) and exported the settings, for the TV's half of what it does itself.
-// It never hands back to the bash beam, and logs no line of its own (the bash beam's line
-// has the command): when it fails, its last error goes where the bash beam reads it from
-// (BEAM_ERRFILE), as the Python lgtv's did.
-func TV(args []string) int {
-	errs := &beamlog.LastLine{W: os.Stderr}
-	b := &beam{argv: args, env: os.Environ(), script: os.Getenv("BEAM_SCRIPT"), stdout: os.Stdout, stderr: errs,
-		pythonExe: os.Getenv("BEAM_PYTHON"), start: time.Now(), half: true}
-	os.Unsetenv("BEAM_SCRIPT")
-	errfile := os.Getenv("BEAM_ERRFILE")
-	os.Unsetenv("BEAM_ERRFILE") // only this process reports to the bash beam's line
-	code := b.tvHalf(context.Background(), args)
-	if code != 0 && errfile != "" {
-		last := b.logErr
-		if last == "" {
-			last = errs.Last()
-		}
-		if last != "" {
-			_ = config.WritePrivate(errfile, []byte(beamlog.Redact(last)+"\n"))
-		}
+// parseDLNA is beam tv <args> on a TV set up for casting only, as the bash beam's function
+// for it (dlna_tv) took them: status, host, vol, mute and unmute. Main handles cast.
+// The kind's voice refuses the remaining commands (voice.wrapper).
+func parseDLNA(args []string) (op, []string) {
+	switch args[0] {
+	case "cast":
+		return opNone, nil
+	case "status":
+		return opTVStatus, args[1:]
+	case "host":
+		return opTVHost, args[1:]
+	case "vol", "volume":
+		return opVol, args[1:]
+	case "mute":
+		return opMute, args[1:]
+	case "unmute":
+		return opUnmute, args[1:]
 	}
-	if b.endBy != 0 {
-		endBySignal(b.endBy)
-	}
-	return code
-}
-
-// halfOp is the command beam-core tv <args> does on a kind in halfKinds: beam tv on and off
-// as beam's own (parse), the rest as its tool's (parseTool), and anything else its tool's
-// "unknown command".
-func halfOp(kind string, args []string) (op, []string) {
-	words := append([]string{"tv"}, args...)
-	o, rest := parse(words) // beam tv on and off
-	if !tvOnOff(words) {
-		o, rest = parseTool(kind, args)
-	}
-	if o == opNone { // beam tv off --in: the bash beam's sleep timer, never sent here
-		o, rest = opTVUnknown, args
-	}
-	return o, rest
-}
-
-func (b *beam) tvHalf(ctx context.Context, args []string) int {
-	b.wantTV = os.Getenv("BEAM_TV")
-	s, err := config.Settings()
-	if err != nil {
-		voiceOf("lg").say(b.stderr, err)
-		return 1
-	}
-	b.settings = s
-	b.words = append([]string{"tv"}, args...)
-	tv, err := config.ResolveTV(b.wantTV, s)
-	if err != nil {
-		fmt.Fprintf(b.stderr, "beam: %v\n", err)
-		return 2
-	}
-	cfg := device.Config{}
-	kind, name := "", ""
-	if tv != nil {
-		kind, name = tv.Value("kind"), tv.Value("name")
-		cfg = device.Config{Name: name, Kind: kind, Host: tv.Value("host"), Fields: map[string]string{}}
-		for _, k := range tv.Keys() {
-			cfg.Fields[k] = tv.Value(k)
-		}
-	}
-	if kind == "" { // none set up is an LG TV (run)
-		cfg.Kind = "lg"
-	}
-	if !halfKinds[cfg.Kind] {
-		fmt.Fprintf(b.stderr, "beam: %s is a %s TV; beam-core tv has LG, Samsung, Android, Google Cast and HDMI-CEC TVs only\n", name, kind)
-		return 2
-	}
-	o, rest := halfOp(cfg.Kind, args)
-	drv, err := device.Open(cfg)
-	if err != nil {
-		voiceOf(kind).say(b.stderr, err)
-		return 1
-	}
-	verb := ""
-	if len(args) > 0 {
-		verb = args[0]
-	}
-	c := &command{beam: b, drv: drv, tv: name, kind: kind}
-	return c.dispatch(ctx, o, rest, tv, verb, true)
+	return opTVUnknown, args
 }
 
 // tvStatusOnly is beam tv status: the TV's lines only (no sleep timer), exit 1 when it
@@ -372,7 +297,11 @@ func (c *command) tvYtsearch(ctx context.Context, args []string) int {
 	if onTV {
 		return c.searchOnTV(ctx, query)
 	}
-	if err := youtube.Search(query, 15, c.stdout); err != nil {
+	code, err := c.listSearch(ctx, query)
+	if code != 0 {
+		return code
+	}
+	if err != nil {
 		c.say(err)
 		return 1
 	}

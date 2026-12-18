@@ -16,7 +16,7 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 )
 
-// The checks of what a contract test (tests/contract/test_beam_doctor.py) can't have: files of
+// The checks of what a contract test (core/internal/contract/beam) can't have: files of
 // root's, devices, other versions of a program.
 
 // lab is a Doctor for a computer of the test's own: a scratch home and root, and programs and
@@ -43,7 +43,7 @@ func newLab(t *testing.T, conf string) *lab {
 		l.tools[tool] = true
 	}
 	l.write(home+"/config/beam/config", conf)
-	l.Doctor = &Doctor{Python: "python3", API: 11, Want: 11, linux: true, root: home + "/root",
+	l.Doctor = &Doctor{linux: true, root: home + "/root",
 		Command: func(w string) bool { return w == "web" },
 		DevMode: func(context.Context, *config.Dict) (string, bool) { t.Error("LG was asked"); return "", false },
 		which:   func(p string) bool { return l.tools[p] },
@@ -56,9 +56,6 @@ func newLab(t *testing.T, conf string) *lab {
 		},
 		run: func(_ context.Context, program string, args ...string) (string, error) {
 			l.ran = append(l.ran, strings.Join(append([]string{program}, args...), " "))
-			if program == "python3" {
-				return "3.12", nil
-			}
 			return "", nil
 		},
 		canUse: func(string) bool { return false },
@@ -87,65 +84,6 @@ func (l *lab) check(group, title string) Check {
 	return Check{}
 }
 
-func TestPython(t *testing.T) {
-	l := newLab(t, "")
-	for _, c := range []struct {
-		out    string
-		err    error
-		title  string
-		status Status
-		detail string
-	}{
-		{"3.11", nil, "python 3.11", OK, ""},
-		{"4.0", nil, "python 4.0", OK, ""},
-		{"3.9", nil, "python 3.9", Fail, "Beam needs Python 3.11 or newer: " + needPython},
-		{"2.7", nil, "python 2.7", Fail, "Beam needs Python 3.11 or newer: " + needPython},
-		{"", errors.New("exit status 1"), "python", Fail, "python3 doesn't run (exit status 1); " + needPython},
-		{"hello", nil, "python", Fail, "python3 doesn't run (it didn't say which version it is); " + needPython},
-	} {
-		l.run = func(context.Context, string, ...string) (string, error) { return c.out, c.err }
-		if got := l.check("tools", c.title); got.Status != c.status || got.Detail != c.detail {
-			t.Errorf("%q, %v: %+v", c.out, c.err, got)
-		}
-	}
-	l.run = func(context.Context, string, ...string) (string, error) { return "", context.DeadlineExceeded }
-	if got := l.check("tools", "python"); got.Status != Fail || got.Detail != "python3 didn't answer; "+needPython ||
-		strings.Contains(got.Fix, "install") {
-		t.Errorf("one that hangs: %+v", got)
-	}
-	l.tools["python3"] = false
-	l.run = func(context.Context, string, ...string) (string, error) {
-		t.Error("ran a Python that isn't there")
-		return "", nil
-	}
-	if got := l.check("tools", "python"); got.Status != Fail || got.Detail != "not installed; "+needPython {
-		t.Errorf("%+v", got)
-	}
-}
-
-// stillPython is where each thing in needPython runs Python, from the top of the checkout: a
-// port that takes it away fails here until it's out of the list.
-var stillPython = map[string][2]string{
-	"casting":                      {".local/bin/cast", "#!/usr/bin/env python3"},
-	"a casting-only TV's commands": {".local/bin/beam", `"${SETTINGS[@]}" env`},
-	"scenes":                       {".local/bin/beam", `"$PYTHON" -c 'import shlex`},
-	"beam apps":                    {".local/bin/beam", `"$SHARE/tvapps.py" apps`},
-	"beam videos":                  {".local/bin/beam", `"$PYTHON" -I -B - "$HOME"`},
-}
-
-func TestWhatNeedsPython(t *testing.T) {
-	listed := strings.Split(strings.ReplaceAll(strings.TrimSuffix(needPython, " need it"), " and ", ", "), ", ")
-	for _, what := range listed {
-		where, ok := stillPython[what]
-		if text, err := os.ReadFile("../../../" + where[0]); !ok || err != nil || !strings.Contains(string(text), where[1]) {
-			t.Errorf("%s: no Python for it in %q (%v)", what, where, err)
-		}
-	}
-	if len(listed) != len(stillPython) {
-		t.Errorf("listed %q, and stillPython has %d", listed, len(stillPython))
-	}
-}
-
 // Nothing of Beam runs by uv now (beam mpris, the last, is Go's), so it isn't asked about.
 func TestNoUV(t *testing.T) {
 	l := newLab(t, "")
@@ -153,20 +91,7 @@ func TestNoUV(t *testing.T) {
 	if c := l.check("tools", "uv"); c != (Check{}) {
 		t.Errorf("%+v", c)
 	}
-	if c := l.check("tools", "jq"); c.Status != Fail || !strings.HasPrefix(c.Detail, "not installed; scenes") {
-		t.Errorf("%+v", c)
-	}
-}
-
-func TestBeamCore(t *testing.T) {
-	l := newLab(t, "")
-	for _, want := range []int{11, 0} { // 0: no bash beam to read it from
-		if l.Want = want; l.check("tools", "beam-core").Status != OK {
-			t.Errorf("wants %d: %+v", want, l.check("tools", "beam-core"))
-		}
-	}
-	l.Want = 12
-	if c := l.check("tools", "beam-core"); c.Status != Warn || !strings.Contains(c.Detail, "it offers 11, beam needs 12") {
+	if c := l.check("tools", "jq"); c.Status != Fail || !strings.HasPrefix(c.Detail, "not installed; the Omarchy menu") {
 		t.Errorf("%+v", c)
 	}
 }
@@ -179,6 +104,23 @@ func TestAConfigThatIsntText(t *testing.T) {
 	}
 	if len(l.tried) > 0 {
 		t.Errorf("knocked on %v", l.tried)
+	}
+}
+
+// Settings that aren't plain values: the line, and what to write instead; nothing is asked.
+func TestSettingsThatArentPlain(t *testing.T) {
+	for conf, fix := range map[string]string{
+		"A=a\nBEAM_TV_a=\"lg 192.0.2.1 name=$A\"\n": `write it as BEAM_TV_a="lg 192.0.2.1 name=a"`,
+		"BEAM_TV_a=\"lg 192.0.2.1\"\nsource ~/x\n":  "make it a NAME=value line, a comment or a blank line",
+	} {
+		l := newLab(t, conf)
+		c := l.check("config", "plain settings")
+		if c.Status != Fail || c.Detail != "line 2 of "+config.ConfigFile()+" isn't a plain value" || c.Fix != fix {
+			t.Errorf("%q: %+v", conf, c)
+		}
+		if len(l.tried) > 0 {
+			t.Errorf("knocked on %v", l.tried)
+		}
 	}
 }
 
@@ -230,6 +172,17 @@ func TestOnlyPulseEightsSerialPortsAreAdapters(t *testing.T) {
 	}
 	if len(l.tried) > 0 {
 		t.Errorf("a cable has no port: %v", l.tried)
+	}
+}
+
+func TestRPiAdapterIsCheckedOnlyWhenUsed(t *testing.T) {
+	// RPI is an actual local adapter selector. Exercise the report without
+	// granting a subprocess access to that adapter.
+	l := newLab(t, `BEAM_TV_rpi="cec RPI"`)
+	l.tools["cec-client"] = true
+	want := Check{Group: "tv rpi", Title: "adapter", Status: Skip, Detail: "RPI: checked when it's used"}
+	if got := l.check(want.Group, want.Title); got != want {
+		t.Errorf("got %+v, want %+v", got, want)
 	}
 }
 
@@ -473,16 +426,28 @@ func TestDevMode(t *testing.T) {
 	if c := l.check("screen", title); c.Status != Warn || !strings.Contains(c.Detail, "can't renew") { // (nobody is asked)
 		t.Errorf("%+v", c)
 	}
-	l.write(config.KeysDir()+"/tv.lg-devmode-token", "secretToken1")
+	tokenFile := config.KeysDir() + "/tv.lg-devmode-token"
+	l.write(tokenFile, "secretToken1")
 	for _, c := range []struct {
 		said   string
 		ok     bool
 		status Status
 		detail string
+		fix    string
 	}{
-		{"Developer Mode session: 31:12:00 remaining\n", true, OK, "Developer Mode session: 31:12:00 remaining"},
-		{"a warning\nlgtv: LG refused the Developer Mode token (expired)\n", false, Fail, "lgtv: LG refused the Developer Mode token (expired)"},
-		{"", false, Warn, "couldn't check the session with LG (no answer)"}, // it took too long
+		{"Developer Mode session: 31:12:00 remaining\n", true, OK, "Developer Mode session: 31:12:00 remaining", ""},
+		{"a warning\nlgtv: LG refused the Developer Mode token (expired)\n", false, Fail, "lgtv: LG refused the Developer Mode token (expired)",
+			"turn Developer Mode on again on the TV, reinstall Moonlight, then: beam -t tv devmode fetch"},
+		{"lgtv: LGTV_DEVMODE_TOKEN doesn't look like an LG Developer Mode token; unset LGTV_DEVMODE_TOKEN or set it to the token\n", false, Fail,
+			"lgtv: LGTV_DEVMODE_TOKEN doesn't look like an LG Developer Mode token; unset LGTV_DEVMODE_TOKEN or set it to the token",
+			"unset LGTV_DEVMODE_TOKEN, or set it to the token"},
+		{"lgtv: " + tokenFile + " doesn't look like an LG Developer Mode token; run `beam tv devmode fetch` (after adding the TV in `beam tv devmode gui`) or `beam tv devmode set <token>`\n", false, Fail,
+			"lgtv: " + tokenFile + " doesn't look like an LG Developer Mode token; run `beam tv devmode fetch` (after adding the TV in `beam tv devmode gui`) or `beam tv devmode set <token>`",
+			"beam -t tv devmode fetch"},
+		{"lgtv: [Errno 13] Permission denied: '" + tokenFile + "'\n", false, Fail,
+			"lgtv: [Errno 13] Permission denied: '" + tokenFile + "'",
+			"check permissions on " + tokenFile},
+		{"", false, Warn, "couldn't check the session with LG (no answer)", "try again later: beam doctor"}, // it took too long
 	} {
 		l.DevMode = func(ctx context.Context, tv *config.Dict) (string, bool) {
 			if at, ok := ctx.Deadline(); !ok || time.Until(at) > lgLimit || tv.Value("name") != "tv" {
@@ -490,8 +455,22 @@ func TestDevMode(t *testing.T) {
 			}
 			return c.said, c.ok
 		}
-		if got := l.check("screen", title); got.Status != c.status || got.Detail != c.detail {
+		if got := l.check("screen", title); got.Status != c.status || got.Detail != c.detail || got.Fix != c.fix {
 			t.Errorf("%q: %+v", c.said, got)
+		}
+	}
+	if os.Getuid() != 0 {
+		keysDir := config.KeysDir()
+		if err := os.Chmod(keysDir, 0); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { os.Chmod(keysDir, 0o700) })
+		l.DevMode = func(context.Context, *config.Dict) (string, bool) {
+			return "lgtv: [Errno 13] Permission denied: '" + tokenFile + "'\n", false
+		}
+		got := l.check("screen", title)
+		if got.Status != Fail || got.Fix != "check permissions on "+tokenFile {
+			t.Errorf("unsearchable keys folder: %+v", got)
 		}
 	}
 }

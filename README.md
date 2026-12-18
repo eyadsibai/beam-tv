@@ -223,7 +223,7 @@ beam setup
 
 `install.sh` links the commands into `~/.local/bin` and copies the bar plugin into `~/.config/omarchy/plugins/eyad.beam` (Omarchy won't validate or update a plugin made of links). Make sure `~/.local/bin` is on your `PATH`. On Omarchy it also adds a **TV** submenu to the Omarchy menu.
 
-`install.sh` needs [Go](https://go.dev/dl/) 1.24 or newer: it builds `beam-core`, Beam's Go core, which runs every LG, Samsung and Android TV command, most of Beam's commands for an HDMI-CEC TV (Linux) and a Google Cast device (casting to it too), the speakers, and `dlna`. Without Go it stops and installs nothing.
+`install.sh` needs [Go](https://go.dev/dl/) 1.24 or newer: it builds the single Go executable `beam`, including all TV and speaker drivers and the caster. Without Go it stops and installs nothing.
 
 To update: `git pull && ./install.sh`; the caster's background service picks up the new version by itself. More in [Installing Beam](docs/install.md#installsh).
 
@@ -240,7 +240,7 @@ To update: `git pull && ./install.sh`; the caster's background service picks up 
 
 ## Contributing
 
-Issues and pull requests are welcome, especially [reports of which TV models work](https://github.com/eyadsibai/beam-tv/issues/new?template=tv_report.yml) (Android TV ones most of all), [letter-grid layouts for more apps](https://github.com/eyadsibai/beam-tv/issues/new?template=grid_layout.yml), and more TV brands (Roku and Fire TV are next). Please run the tests and `uvx ruff check .local/bin/cast .local/share/beam tests` before opening a PR. A change people will notice also updates the README or [the guides](docs/), [the agent skill](skills/beam/SKILL.md) and, if it shows there, [the website](site/index.html), in the same PR. [CONTRIBUTING.md](CONTRIBUTING.md) explains how Beam is put together and how it's tested.
+Issues and pull requests are welcome, especially [reports of which TV models work](https://github.com/eyadsibai/beam-tv/issues/new?template=tv_report.yml) (Android TV ones most of all), [letter-grid layouts for more apps](https://github.com/eyadsibai/beam-tv/issues/new?template=grid_layout.yml), and more TV brands (Roku and Fire TV are next). Please run the tests and `uvx ruff check .local/share/beam tests` before opening a PR. A change people will notice also updates the README or [the guides](docs/), [the agent skill](skills/beam/SKILL.md) and, if it shows there, [the website](site/index.html), in the same PR. [CONTRIBUTING.md](CONTRIBUTING.md) explains how Beam is put together and how it's tested.
 
 ## License
 

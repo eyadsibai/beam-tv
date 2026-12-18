@@ -1,26 +1,7 @@
-"""What the speaker contract tests (test_beam_speakers.py) share: the speaker simulators
-(Sonos, HEOS, MusicCast), and a scratch home with beam installed in it whose TV is the LG
-simulator, linked to a speaker.
-
-beam reaches a speaker through beam-core, either way the tests run the real bash `beam`:
-
-  BEAM_IMPL=python (the default)  the bash beam with BEAM_NO_CORE=1, which keeps the command
-                                  and runs beam-core speaker for the speaker's half
-  BEAM_IMPL=go                    the bash beam with beam-core beside it, which does it all
-
-The Python sonos.py and speaker.py are gone. The home's share/beam has a tripwire in each
-one's place, which notes a run and fails: no test may run one, either way.
-
-The simulators (tests/sim/sonos_sim.py, heos_sim.py, musiccast_sim.py) are standard library
-only, on 127.0.0.1 with ports of their own picking, which their first line says. beam finds
-a HEOS or MusicCast one through the speaker line's port= field, and a Sonos through
-BEAM_SONOS_PORT (one port for every Sonos, as a real one's is always 1400). So a second
-Sonos, for -s, gets a loopback address of its own on the same port: on Linux, where all of
-127.0.0.0/8 is loopback; elsewhere its tests skip.
+"""Loopback speaker simulators (Sonos, HEOS and MusicCast) and scratch Beam installs; all device and control connections stay on loopback.
 
 Nothing here reaches past loopback. The home has BEAM_NO_DISCOVERY=1 (harness.Home), HTTPS
-goes to a proxy that isn't there, and every simulator and the TV are on loopback addresses.
-"""
+goes to a proxy that isn't there, and every simulator and the TV are on loopback addresses."""
 import atexit
 import json
 import random
@@ -43,16 +24,12 @@ from lg_harness import skip_or_fail, stub  # noqa: E402,F401
 
 ROOT = lg.ROOT
 SIMS = ROOT / "tests" / "sim"
-GO = harness.IMPL == "go"
 DIRECT = lg.DIRECT
 DEAD_PROXY = lg.DEAD_PROXY
 LOOPBACK = "127.0.0.1"
-# What the bash beam needs on its PATH, besides uv, python3 and the stubs Home puts there
+# Tools the scratch install can use on PATH, besides uv, python3 and the stubs Home puts there
 TOOLS = ("bash", "sh", "env", "jq", "sed", "head", "mktemp", "cat", "rm", "readlink", "dirname", "tr", "grep",
          "ls", "sleep", "mkdir", "sort", "column")
-GONE = ("sonos.py", "speaker.py")   # the Python tools beam had: nothing runs them
-# The first line of beam after its hand-over to beam-core: what runs from there is bash's
-HAND_OVER_END = "# ---------- the log: ~/.local/state/beam/beam.log (beam logs) ----------\n"
 
 
 class SimProcess:
@@ -238,33 +215,11 @@ class BeamHome(lg.Home):
     def __init__(self, host):
         super().__init__(host)
         self.state = self.root / "state" / "beam"
-        install = self.root.resolve() / "install"   # as beam's readlink -f sees it (macOS: /private/var)
-        share = install / "share" / "beam"
-        share.mkdir(parents=True)
-        (install / "bin").mkdir()
+        self.beam_path = harness.install_beam(self.root.resolve() / "install" / "bin" / "beam")
         self.runs_log = self.root / "speaker-runs"
-        for f in harness.SHARE.iterdir():
-            if f.name == "__pycache__":
-                continue
-            (share / f.name).symlink_to(f)
-        for name in GONE:
-            (share / name).write_text(
-                "import sys\n"
-                f"with open({str(self.runs_log)!r}, 'a') as f:\n"
-                f"    f.write(' '.join([{name!r}, *sys.argv[1:]]) + '\\n')\n"
-                f"sys.exit('{name}: gone (a test stub)')\n")
-        self.beam_path = install / "bin" / "beam"
-        # The copy notes each time the bash beam goes past the hand-over to beam-core, so does
-        # a command itself: one beam-core handed back (BEAM_CORE_DECLINED), or never took
-        self.bash_log = self.root / "bash-runs"
-        script = (ROOT / ".local" / "bin" / "beam").read_text()
-        if script.count(HAND_OVER_END) != 1:
-            raise RuntimeError(f"beam has changed: no single {HAND_OVER_END!r} line after the hand-over to beam-core")
-        mark = f'printf "%s\\n" "$*" >> "{self.bash_log}"\n'
-        self.beam_path.write_text(script.replace(HAND_OVER_END, mark + HAND_OVER_END))
-        self.beam_path.chmod(0o755)
-        # beside it either way: with BEAM_NO_CORE=1 too, an LG TV's half is beam-core tv's
-        (install / "bin" / "beam-core").symlink_to(harness.core())
+        for name in ("sonos", "speaker"):
+            stub(self.bin / name, f'from pathlib import Path\nwith Path({str(self.runs_log)!r}).open("a") as f: '
+                 f'f.write({name!r} + "\\n")\nraise SystemExit(127)\n')
         for tool in TOOLS:
             found = shutil.which(tool)
             if found and not (self.bin / tool).exists():
@@ -278,18 +233,14 @@ class BeamHome(lg.Home):
     def write(self, text):
         self.config.write_text(text)
 
-    def beam(self, *args, env=None, impl=None, timeout=90, input=None):
-        """beam <args>; impl "python" runs the bash beam alone (BEAM_NO_CORE=1)."""
+    def beam(self, *args, env=None, timeout=90, input=None):
+        """Run the installed Beam executable."""
         env = {**self.env, **(env or {})}
-        if (impl or harness.IMPL) == "python":
-            env["BEAM_NO_CORE"] = "1"
         return subprocess.run([str(self.beam_path), *map(str, args)], capture_output=True, env=env,
                               timeout=timeout, cwd=self.root, check=False, input=input)
 
-    def popen(self, *args, env=None, impl=None, **kw):
+    def popen(self, *args, env=None, **kw):
         env = {**self.env, **(env or {})}
-        if (impl or harness.IMPL) == "python":
-            env["BEAM_NO_CORE"] = "1"
         return subprocess.Popen([str(self.beam_path), *map(str, args)], env=env, cwd=self.root, **kw)
 
     def runs(self, log):
@@ -305,18 +256,12 @@ class BeamHome(lg.Home):
     def lgtv_runs(self):
         return self.runs(self.lgtv_log)
 
-    def bash_runs(self):
-        """The bash beam's runs past the hand-over, each its arguments."""
-        return self.runs(self.bash_log)
-
-
 class SpeakerTestCase(unittest.TestCase):
     """The LG simulator as the TV called living, paired once per class, and the speaker
     simulators: arc (a Sonos, the old BEAM_SONOS_ line), den (HEOS), study (MusicCast's main
     zone) and upstairs (its zone2). `link` is the speaker living's line links (None: none),
     `spelling` how ("sonos" or "speaker")."""
 
-    hands_back = False   # what the bash beam does itself either way, with beam-core speaker
     link = "arc"
     spelling = "sonos"
 
@@ -333,7 +278,7 @@ class SpeakerTestCase(unittest.TestCase):
             cls.home.env.update(BEAM_SONOS_PORT=str(cls.sonos.port))
             cls.set_proxy_env()
             cls.home.write(f"BEAM_TV=living\nBEAM_TV_living=\"lg {cls.tv.host}\"\n")
-            p = cls.home.beam("vol", impl="python")   # pairs
+            p = cls.home.beam("vol")   # pairs
             if p.returncode:
                 raise AssertionError(f"pairing: {p.returncode} {p.stdout!r} {p.stderr!r}")
         except BaseException:   # unittest doesn't run tearDownClass when setUpClass fails
@@ -356,7 +301,7 @@ class SpeakerTestCase(unittest.TestCase):
         self.config()
         shutil.rmtree(self.home.state, ignore_errors=True)
         shutil.rmtree(self.home.root / "run" / "beam-sleep", ignore_errors=True)
-        for log in (self.home.runs_log, self.home.lgtv_log, self.home.bash_log):
+        for log in (self.home.runs_log, self.home.lgtv_log):
             log.unlink(missing_ok=True)
         self.addCleanup(self.no_python_tool)
 
@@ -391,14 +336,8 @@ class SpeakerTestCase(unittest.TestCase):
             self.assertRegex(p.stderr, err, what)
         else:
             self.assertEqual(p.stderr, err, what)
-        if GO and not self.hands_back:   # the Go beam did it, not bash
-            self.assertEqual(self.home.bash_runs(), [], f"{what} was done by the bash beam (handed back, or never "
-                                                        "sent to beam-core)")
-        else:
-            self.assertTrue(self.home.bash_runs(), f"{what}: the bash beam didn't do it")
 
     def beam(self, *args, **kw):
-        self.home.bash_log.unlink(missing_ok=True)
         return self.home.beam(*args, **kw)
 
     def ok(self, *args, out=b"", err=b"", **kw):

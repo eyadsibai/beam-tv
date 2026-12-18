@@ -351,6 +351,8 @@ func TestWhyItIsKept(t *testing.T) {
 		{"http://tv.example:8096/v", "192.168.1.7", &Page{URL: "http://nas.example:8096/w", missed: true}, "leads to 192.168.1.7, on this computer", "the link's video leads to this computer or the home network"},
 		{"http://nas.example:8096/v", "192.168.1.5", &Page{URL: "http://nas.example:8096/w", public: true}, "the link's server, nas.example, is at 192.168.1.5 on the home network, but by a name that anyone could have",
 			"the link's server is at home by a name that anyone could have"},
+		{"https://nas.example:8096/v", "192.168.1.5", &Page{URL: "https://nas.example:8096/w", public: true},
+			"add it as a media library", "the link's server is at home by a name that anyone could have"},
 		{"http://:8096/v", "", nil, "at an address with no server's name in it", "the link's video is at an address with no server's name in it"},
 		{"http://:8096/v", "", &Page{URL: "http://:8096/w"}, "at an address with no server's name in it", "the link's video is at an address with no server's name in it"},
 	} {
@@ -710,16 +712,42 @@ func TestAHomeServerOverHTTPS(t *testing.T) {
 }
 
 // Through the user's proxy, a name whose DNS leads home isn't fetched from: the proxy would go
-// there. One the DNS doesn't answer is the proxy's to find; an address that a VPN or proxy app
-// made up for every name is its own, as that app is the proxy.
+// there. With CAST_PROXY_DNS=1, where the user says the proxy looks names up itself, one the DNS
+// doesn't answer is the proxy's to find, and an address that a VPN or proxy app made up for
+// every name is its own, as that app is the proxy: the proxy is given those names. A name the
+// DNS answers is given as its address, a CONNECT, as without the setting (guard_rebind_test.go).
 func TestANameThatLeadsHomeThroughAProxy(t *testing.T) {
+	t.Setenv("CAST_PROXY_DNS", "1")
 	d := named(t)
 	var mu sync.Mutex
 	var asked []string
-	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		mu.Lock()
-		asked = append(asked, r.URL.Host)
-		mu.Unlock()
+	var proxy *httptest.Server
+	proxy = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodConnect { // to this server itself
+			mu.Lock()
+			asked = append(asked, "CONNECT "+r.Host)
+			mu.Unlock()
+			out, err := net.Dial("tcp", proxy.Listener.Addr().String())
+			if err != nil {
+				w.WriteHeader(http.StatusBadGateway)
+				return
+			}
+			defer out.Close()
+			w.WriteHeader(http.StatusOK)
+			in, rw, err := http.NewResponseController(w).Hijack()
+			if err != nil {
+				return
+			}
+			defer in.Close()
+			go io.Copy(out, rw)
+			io.Copy(in, out)
+			return
+		}
+		if r.URL.Host != "" { // not through a CONNECT
+			mu.Lock()
+			asked = append(asked, r.URL.Host)
+			mu.Unlock()
+		}
 		if r.URL.Path == "/v.m3u8" {
 			w.Header().Set("Content-Type", hls)
 			io.WriteString(w, "#EXTM3U\nhttp://sneaky.example/1.ts\nhttp://cdn.example/2.ts\nhttp://faked.example/3.ts\nhttp://unknown.example/4.ts\nhttp://both.example/5.ts\nhttp://blocked.example/6.ts\n")
@@ -743,7 +771,7 @@ func TestANameThatLeadsHomeThroughAProxy(t *testing.T) {
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	if want := []string{"media.example", "cdn.example", "faked.example", "unknown.example"}; !slices.Equal(asked, want) {
+	if want := []string{"media.example", "CONNECT 93.184.216.34:80", "faked.example", "unknown.example"}; !slices.Equal(asked, want) {
 		t.Errorf("the proxy was asked for %q, want %q", asked, want)
 	}
 	if why := s.Refused(); why == nil || !strings.Contains(why.Message, "192.168.1.7") {
@@ -848,16 +876,62 @@ func TestANameTheDNSFailsThroughAProxy(t *testing.T) {
 		{context.Canceled, false, true},
 	} {
 		lookupIP = func(context.Context, string) ([]netip.Addr, error) { return nil, c.err }
-		_, home, err := leadsHome(context.Background(), "x.example", 80)
+		ans, err := leadsHome(context.Background(), "x.example", 80)
+		home := ans.home.IsValid()
 		if home != c.home || (err != nil) != c.bad {
 			t.Errorf("%v: home %v, err %v", c.err, home, err)
+		}
+		if c.bad && !errors.Is(c.err, context.Canceled) {
+			const address = "http://x.example/v?token=an-example-token"
+			s, _, log := relayServer(t, &Page{URL: "http://page.example/"}, Media{URL: address})
+			why := s.relays[0].look(t.Context())
+			if why == nil || !strings.Contains(why.Message, "DNS lookup for x.example failed") ||
+				!strings.Contains(why.Message, "NO_PROXY") || strings.Contains(why.Message, "an-example-token") {
+				t.Errorf("%v: refusal = %v", c.err, why)
+			}
+			if got := log(); got != "WARN a DNS lookup failed while checking a proxied cast" {
+				t.Errorf("%v: log = %q", c.err, got)
+			}
 		}
 	}
 	// It doesn't wait on the DNS for long
 	lookupIP = func(ctx context.Context, _ string) ([]netip.Addr, error) { <-ctx.Done(); return nil, ctx.Err() }
 	start := time.Now()
-	if _, _, err := leadsHome(context.Background(), "x.example", 80); err == nil || time.Since(start) > lookupWait+2*time.Second {
+	if _, err := leadsHome(context.Background(), "x.example", 80); err == nil || time.Since(start) > lookupWait+2*time.Second {
 		t.Error(err, time.Since(start))
+	}
+}
+
+// A cast stopped while the name a proxy is asked for is being looked up is stopped: the lookup's
+// failure is the stop's, not the DNS's, so nothing is refused, said or logged (#367).
+func TestACastStoppedDuringAProxiedNamesLookup(t *testing.T) {
+	was, wasLookup := proxyOf, lookupIP
+	proxyOf = func(*http.Request) (*url.URL, error) { return url.Parse("http://127.0.0.1:9") }
+	defer func() { proxyOf, lookupIP = was, wasLookup }()
+	asked := make(chan struct{})
+	lookupIP = func(ctx context.Context, _ string) ([]netip.Addr, error) {
+		close(asked)
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	s, _, log := relayServer(t, &Page{URL: "http://page.example/"}, Media{URL: "http://x.example/v"})
+	ctx, stop := context.WithCancel(t.Context())
+	go func() {
+		<-asked
+		stop()
+	}()
+	why := s.relays[0].look(ctx)
+	select {
+	case <-asked:
+	default:
+		stop()
+		t.Fatal("the name was never looked up")
+	}
+	if why != nil {
+		t.Errorf("refused %v", why)
+	}
+	if got := log(); got != "" {
+		t.Errorf("log = %q", got)
 	}
 }
 
@@ -885,8 +959,8 @@ func TestAPublicNameAtHomeOverHTTPS(t *testing.T) {
 		says  string
 	}{
 		{"https://example.com:" + port + "/w", trusted, true, ""},
-		{"https://films.example:" + port + "/w", trusted, false, "its certificate isn't for that name"},          // another name's
-		{"https://example.com:" + port + "/w", x509.NewCertPool(), false, "its certificate isn't for that name"}, // nobody's
+		{"https://films.example:" + port + "/w", trusted, false, "couldn't verify its certificate for that name"},          // another name's
+		{"https://example.com:" + port + "/w", x509.NewCertPool(), false, "couldn't verify its certificate for that name"}, // nobody's
 		{"http://example.com:" + port + "/w", trusted, false, "or its https:// link"},
 	} {
 		visitRoots = c.roots
@@ -967,7 +1041,8 @@ func TestAProxyFromTheEnvironment(t *testing.T) {
 	}))
 	defer proxy.Close()
 	cmd := exec.Command(os.Args[0], "-test.run=^TestAProxyFromTheEnvironment$", "-test.v")
-	cmd.Env = append(os.Environ(), "BEAM_TEST_PROXIED=1", "http_proxy="+proxy.URL, "HTTP_PROXY="+proxy.URL, "no_proxy=", "NO_PROXY=")
+	// (CAST_PROXY_DNS=1: the proxy finds the names, which this computer's DNS doesn't know)
+	cmd.Env = append(os.Environ(), "BEAM_TEST_PROXIED=1", "http_proxy="+proxy.URL, "HTTP_PROXY="+proxy.URL, "no_proxy=", "NO_PROXY=", "CAST_PROXY_DNS=1")
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}

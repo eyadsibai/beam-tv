@@ -3,7 +3,6 @@ speaker and scene names beam knows, and for `beam tv` the commands of the TV it 
 talk to. bash is checked by running its completion function, fish with `complete -C`,
 and zsh by driving its line editor on a pty (tests/zsh_complete.zsh), when installed."""
 
-import ast
 import contextlib
 import os
 import pathlib
@@ -11,11 +10,14 @@ import re
 import shutil
 import subprocess
 import tempfile
+import sys
 import unittest
+from unittest import mock
 os.environ["BEAM_NO_DISCOVERY"] = "1"  # nothing here, or run from here, looks for devices on the LAN
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-BIN = ROOT / ".local" / "bin"
+sys.path.insert(0, str(ROOT / "tests" / "contract"))
+import harness  # noqa: E402
 BASH = ROOT / ".local" / "share" / "bash-completion" / "completions"
 FISH = ROOT / ".config" / "fish" / "completions"
 ZSH = ROOT / ".local" / "share" / "zsh" / "site-functions"
@@ -31,7 +33,7 @@ CEC = "beam -t desk tv"
 # bedroom is the current TV (an Android TV, by an alias), living_room an LG, box casting
 # only, kitchen a Chromecast, desk one over HDMI-CEC (by an alias), and office a Samsung that
 # only the learned file knows
-CONFIG = """BEAM_TV=bedroom
+PLAIN = """BEAM_TV=bedroom
 BEAM_TV_living_room="lg 192.168.1.20 mac=aa:bb:cc:dd:ee:ff sonos=arc"
 export BEAM_TV_bedroom="android 192.168.1.31"
 BEAM_TV_box="other 192.168.1.40"
@@ -41,8 +43,10 @@ BEAM_SONOS_arc=192.168.1.50
 BEAM_SPEAKER_den="heos 192.168.1.51"
 BEAM_LIBRARY_home="jellyfin http://192.168.1.70:8096 user=u1"
 BEAM_LIBRARY_old=""   # switched off: beam library ignores it, so completion does too
-echo "* ran      lg"; touch "$HOME/ran"
 """
+# A line that runs when the config is sourced: completion never does. beam refuses settings
+# like it (they aren't plain), so beam --help is read with PLAIN alone.
+CONFIG = PLAIN + 'echo "* ran      lg"; touch "$HOME/ran"\n'
 LEARNED = 'BEAM_TV_office="tizen 192.168.1.60"\nexport BEAM_LIBRARY_plex="plex http://192.168.1.71:32400"\n'
 TVS = {"living_room", "bedroom", "box", "kitchen", "desk", "office"}
 # beam tv on a Chromecast: beam's own wrapper
@@ -87,20 +91,13 @@ def android_subcommands():
 def help_subcommands(tool, env):
     """The subcommands a tool's --help lists: `  samsungtv on | off`, `  cast play|pause|stop`,
     `  cast remove <n> | move <n> <m> | clear`, ..."""
-    source = (BIN / tool).read_text(encoding="utf-8")
-    if tool == "tv-screen":  # beam-core's, which may not be built here
-        text = (ROOT / "core" / "internal" / "screen" / "help.txt").read_text()
-    elif tool == "dlna":  # too
-        go = (ROOT / "core" / "internal" / "dlna" / "dlna.go").read_text(encoding="utf-8")
-        text = go[go.index("const usage = `") + len("const usage = `"):]
-        text = text[:text.index("`")]
-    elif source.partition("\n")[0].endswith(("bash", "/sh")):  # shell scripts (packages rewrite the shebangs)
-        # check=False: the help may come on stderr with a non-zero status
-        out = subprocess.run([str(BIN / tool), "--help"], capture_output=True, text=True, timeout=60, check=False,
-                             env=env)
+    if tool == "tv-screen" and sys.platform != "linux":
+        # Its executable correctly refuses every command off Linux, but its
+        # completion definitions still need to match the Linux command's help.
+        text = (ROOT / "core/internal/screen/help.txt").read_text()
+    else:
+        out = subprocess.run([tool, "--help"], capture_output=True, text=True, timeout=60, check=False, env=env)
         text = out.stdout + out.stderr
-    else:  # the Python tools' help is their docstring; running them would need uv and their libraries
-        text = ast.get_docstring(ast.parse(source))
     return parse_help(text, tool)
 
 
@@ -119,6 +116,14 @@ def parse_help(text, tool):
     return found
 
 
+class HelpSourceTests(unittest.TestCase):
+    def test_linux_only_screen_completion_help_on_darwin(self):
+        with mock.patch.object(sys, "platform", "darwin"), mock.patch.object(
+            subprocess, "run", side_effect=AssertionError("the Linux-only tool cannot print help on Darwin")
+        ):
+            self.assertLessEqual({"extend", "off", "status", "toggle", "headless"}, help_subcommands("tv-screen", {}))
+
+
 class Completions(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -127,7 +132,7 @@ class Completions(unittest.TestCase):
         conf, state = home / "config" / "beam", home / "state" / "beam"
         (conf / "scenes").mkdir(parents=True)
         state.mkdir(parents=True)
-        (conf / "config").write_text(CONFIG)
+        (conf / "config").write_text(PLAIN)
         (state / "learned").write_text(LEARNED)
         (conf / "scenes" / "movie night").write_text("tv on\n")
         (conf / "scenes" / "morning").write_text("tv on\n")
@@ -135,12 +140,16 @@ class Completions(unittest.TestCase):
         (home / "videos" / "movie.mkv").write_text("")
         (home / "videos" / "status").write_text("")
         cls.videos = home / "videos"
+        binary = harness.install_beam(home / "bin" / "beam")
+        for tool in ("cast", "dlna", "tv-screen"):
+            (binary.parent / tool).symlink_to(binary)
         cls.env = {**os.environ, "HOME": str(home), "XDG_CONFIG_HOME": str(home / "config"),
-                   "XDG_STATE_HOME": str(home / "state"), "PATH": f"{BIN}{os.pathsep}{os.environ['PATH']}"}
+                   "XDG_STATE_HOME": str(home / "state"), "PATH": f"{binary.parent}{os.pathsep}{os.environ['PATH']}"}
         cls.env.pop("BEAM_TV", None)
         cls.env.pop("BEAM_PYTHON", None)
         cls.env.pop("BEAM_SONOS", None)
         cls.subs = {t: help_subcommands(t, cls.env) for t in TOOLS}
+        (conf / "config").write_text(CONFIG)
         cls.subs[LG], cls.subs[SAMSUNG] = lg_subcommands(), samsung_subcommands()
         cls.subs[ANDROID], cls.subs[CEC] = android_subcommands(), cec_subcommands()
 
@@ -162,7 +171,7 @@ class Completions(unittest.TestCase):
     def check_shell(self, complete):
         """The checks every shell passes. complete("beam -t ", env=None) -> the set of matches."""
         home = pathlib.Path(self.tmp.name)
-        (home / "ran").unlink(missing_ok=True)   # beam --help runs it
+        (home / "ran").unlink(missing_ok=True)   # (beam never runs the config: none yet)
         self.addCleanup(lambda: self.assertFalse((home / "ran").exists(), "a completion ran the config"))
         log = home / "state" / "beam" / "beam.log"
         lines = log.read_text() if log.exists() else ""

@@ -1,7 +1,7 @@
 """A device set up by something only the system's resolver takes, for each driver and for dlna.
 
 A release of beam-core is built with CGO_ENABLED=0, so on Linux Go itself knows /etc/hosts
-and DNS, no more; core/internal/shared/netdial asks getent for the rest. harness.core() and
+and DNS, no more; core/internal/shared/netdial asks getent for the rest. harness.beam_binary() and
 CI build it that way, and test_local_name checks it was.
 
   a number    127.0.0.1 written 2130706433, which the C library reads as that address. It
@@ -32,8 +32,6 @@ import samsung_harness  # noqa: E402
 import speaker_harness  # noqa: E402
 from lg_harness import skip_or_fail  # noqa: E402
 
-GO = harness.IMPL == "go"
-
 
 def number(host):
     return str(int(ipaddress.IPv4Address(host)))
@@ -60,10 +58,10 @@ class Names:
         self.assertTrue(all(code == 0 for code, *_ in want[0]), want)
         self.assertEqual(got, want)
 
-    @unittest.skipUnless(GO and sys.platform.startswith("linux"), "the Go beam's own lookup, on Linux")
+    @unittest.skipUnless(sys.platform.startswith("linux"), "the Go beam's own lookup, on Linux")
     def test_local_name(self):
-        if b"CGO_ENABLED=0" not in pathlib.Path(harness.core()).read_bytes():
-            skip_or_fail("beam-core isn't built as the releases are: CGO_ENABLED=0 go build")
+        if b"CGO_ENABLED=0" not in pathlib.Path(harness.beam_binary()).read_bytes():
+            skip_or_fail("Beam isn't built as the releases are: CGO_ENABLED=0 go build")
         self.getent.unlink(missing_ok=True)
         log = self.home.root / "getent-runs"
         self.getent.write_text(f'#!/bin/sh\necho "$*" >> "{log}"\n[ "$*" = "ahosts -- den.local" ] || exit 2\n'

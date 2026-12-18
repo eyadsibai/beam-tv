@@ -22,7 +22,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import harness  # noqa: E402
 import lg_harness as lg  # noqa: E402
 from lg_harness import LIVETV  # noqa: E402
-from beam_lg_harness import GO, BeamTestCase  # noqa: E402
+from beam_lg_harness import BeamTestCase  # noqa: E402
 
 YT = "youtube.leanback.v4"
 VIDEO = "jNQXAC9IVRw"
@@ -47,8 +47,6 @@ class YouTubeCase(BeamTestCase):
         """beam <args>, running, in a session of its own (so a stop reaches the Python lgtv
         that uv runs too)."""
         env = {**self.home.env, **(env or {})}
-        if not GO:
-            env["BEAM_NO_CORE"] = "1"
         return subprocess.Popen([str(self.home.beam_path), *map(str, args)], env=env, cwd=self.home.root,
                                 start_new_session=True, **kw)
 
@@ -78,8 +76,7 @@ class YouTubeCase(BeamTestCase):
         return out, err
 
     def no_lgtv(self):
-        if GO:
-            self.assertEqual(self.home.lgtv_runs(), [], "the Go beam ran the Python lgtv")
+        self.assertEqual(self.home.lgtv_runs(), [], "Beam ran the removed lgtv tool")
 
 
 class SearchOnTV(YouTubeCase):
@@ -226,11 +223,10 @@ class SearchOnTV(YouTubeCase):
             out, err = p.communicate(timeout=20)
         finally:
             self.stop(p)
-        self.assertEqual((p.returncode, out, err), (-signal.SIGINT if GO else 130, b"", b""))
+        self.assertEqual((p.returncode, out, err), (-signal.SIGINT, b"", b""))
         self.assertEqual(len(self.sim.state()["launches"]), 1)
         self.no_lgtv()
 
-    @unittest.skipUnless(GO, "lgtv ended in a traceback")
     def test_ctrl_c_while_it_wakes_the_tv(self):
         self.home.tvs(("living", f"lg {self.sim.host} mac={MAC}"))
         self.sim.set(power="off")
@@ -238,7 +234,6 @@ class SearchOnTV(YouTubeCase):
                                    lambda t: t.wait_for(WAKING.strip()), {**self.home.env, **FAST, **NO_WOL},
                                    self.home.root)
 
-    @unittest.skipUnless(GO, "lgtv exited 130, and the script went on")
     def test_ctrl_c_stops_a_script_too(self):
         harness.ctrl_c_ends_a_loop(self, [self.home.beam_path, "youtube", "search", "--on-tv", "rain"],
                                    lambda t: lg.wait_for(lambda: self.sim.state()["app"] == YT, what="YouTube on screen"),
@@ -246,7 +241,7 @@ class SearchOnTV(YouTubeCase):
         self.assertEqual(len(self.sim.state()["launches"]), 1)
 
     def test_an_ignored_ctrl_c(self):
-        env = {**self.home.env, "LGTV_YT_SETTLE": "3", **({} if GO else {"BEAM_NO_CORE": "1"})}
+        env = {**self.home.env, "LGTV_YT_SETTLE": "3"}
         p = harness.ignoring(self, "INT", [self.home.beam_path, "youtube", "search", "--on-tv", "rain"], env,
                              self.home.root, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         lg.wait_for(lambda: self.sim.state()["app"] == YT, what="YouTube on screen")
@@ -312,9 +307,6 @@ sys.exit(1)
         self.assertEqual((p.returncode, p.stdout), (2, b""))
         self.assertTrue(p.stderr.startswith(b"beam: "), p.stderr)
         self.assertNotIn(b"rain", p.stderr)
-
-    def test_without_yt_dlp(self):
-        self.fails("youtube", "search", "rain", err=b"beam: YouTube search needs yt-dlp\n")
 
     def test_a_link_isnt_searched_for(self):
         seen = self.ytdlp()
@@ -460,20 +452,19 @@ class Speaker(YouTubeCase):
         self.ok("youtube", "search", "--on-tv", "rain", out=DONE, env=FAST)
 
 
-class HandedBack(YouTubeCase):
+class OtherTVs(YouTubeCase):
     """Another kind of TV: the bash beam does it, through that TV's tool, as before."""
 
-    hands_back = True
 
     def test_another_kind_of_tv(self):
         # (Samsung's and Android TV's youtube are Go's now: core/internal/contract/samsung and
         # core/internal/contract/androidtv have them; their search --on-tv isn't)
         self.home.tvs(("living", f"lg {self.sim.host}"), ("sam", "samsung 127.0.0.9"), ("box", "dlna 127.0.0.9"),
                       ("atv", "androidtv 127.0.0.9"))
-        p = self.same_both_ways("box", "youtube", VIDEO)
+        p = self.beam("box", "youtube", VIDEO)
         self.assertEqual(p.returncode, 1)
         for tv in ("sam", "atv"):
-            p = self.same_both_ways(tv, "youtube", "search", "--on-tv", "rain")
+            p = self.beam(tv, "youtube", "search", "--on-tv", "rain")
             self.assertEqual(p.returncode, 2)
         self.assertEqual(self.sim.state()["launches"], [])
 

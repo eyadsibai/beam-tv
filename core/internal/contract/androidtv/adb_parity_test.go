@@ -16,7 +16,7 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/contract"
 )
 
-// The stand-in adb (adb_test.go) and tests/stubs/adb.py, which the Python suites still run,
+// The stand-in adb (contract/adb) and tests/stubs/adb.py, which the Python suites still run,
 // do the same: for each run, the same stdout, stderr and exit code, and the same files after
 // it (mode and bytes), the log and env lines among them. Where Python ends in a traceback,
 // only its last line, the exception, is compared.

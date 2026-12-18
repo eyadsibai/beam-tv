@@ -124,16 +124,19 @@ func (d *Driver) Off(ctx context.Context) bool { return d.conf.off(d.port) }
 
 // Connect finds the TV, connects and pairs (PairIfNeeded may prompt on the TV).
 func (d *Driver) Connect(ctx context.Context, mode device.PairMode) (device.Session, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	host, err := d.conf.findHost()
 	if err != nil {
 		return nil, err
 	}
 	tv := &TV{conf: d.conf, host: host, port: d.port, forcePair: mode == device.PairAgain, say: d.Stderr}
 	if mode == device.PairNever {
-		if err := tv.connect(14 * time.Second); err != nil {
+		if err := tv.connectWithin(ctx, 14*time.Second); err != nil {
 			return nil, device.Wrap(device.ErrUnreachable, "", err)
 		}
-		if err := tv.register(true); err != nil {
+		if err := tv.registerWithin(ctx, true); err != nil {
 			tv.close()
 			if errors.Is(err, errNotPaired) {
 				return nil, device.Wrap(device.ErrNotPaired, "", err)
@@ -142,7 +145,7 @@ func (d *Driver) Connect(ctx context.Context, mode device.PairMode) (device.Sess
 		}
 		return &session{tv: tv}, nil
 	}
-	if err := tv.dial(); err != nil {
+	if err := tv.dial(ctx); err != nil {
 		return nil, err
 	}
 	return &session{tv: tv}, nil
@@ -355,7 +358,7 @@ func (s *session) Key(ctx context.Context, key device.Key) error {
 
 // Apps are the TV's launch points, by title.
 func (s *session) Apps(ctx context.Context) ([]device.App, error) {
-	apps, err := listApps(s.tv)
+	apps, err := listApps(ctx, s.tv)
 	if err != nil {
 		return nil, typed(err)
 	}

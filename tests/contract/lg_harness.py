@@ -1,9 +1,4 @@
-"""What the LG contract tests (test_lg*.py) share: what runs an LG TV's commands, the LG
-simulator, and a scratch home whose only TV is that simulator.
-
-An LG TV's commands are beam-core's tv ($BEAM_CORE, or built from core/): beam tv <command>,
-which the bash beam runs for an LG TV too. They run with BEAM_IMPL=go only: the Python lgtv
-they were once checked against is gone, and what it printed is in these tests' expectations.
+"""Loopback LG simulator and Beam TV command helpers. Every command uses a scratch home and the normal beam tv entry point.
 
 The simulator (tests/sim/lgtv_sim.py) serves on the fixed ports a real TV uses (3000, 3001, 36866
 and 1817 for its /_sim/ endpoints), as Beam only ever talks to those. So it gets an address of
@@ -15,8 +10,7 @@ beam-core tv runs with a PATH of its own (Home.bin): stubs for what it would oth
 on this computer. avahi-resolve answers nothing, so a test can't
 find a real TV through mDNS; mpv, yt-dlp and cast are stubs a test puts there when it needs
 them. Nothing here reaches past loopback, except the Wake-on-LAN test, which only runs where
-a broadcast can't wake anything real (see test_lg.py).
-"""
+a broadcast can't wake anything real (see test_lg.py)."""
 import atexit
 import json
 import os
@@ -63,18 +57,15 @@ _argv = None
 
 
 def implementation():
-    """The argv that runs an LG TV's commands: beam-core's tv (beam tv <command>), or raises
-    SkipTest. LG is Go's alone (the Python lgtv is gone): BEAM_IMPL=python skips these."""
+    """Run the installed Beam through its public tv command."""
     global _argv
     if _argv:
         return _argv
-    if harness.IMPL != "go":
-        raise unittest.SkipTest("an LG TV's commands are beam-core's alone: BEAM_IMPL=go")
     tmp = tempfile.mkdtemp(prefix="beam-lgtv-")
     atexit.register(shutil.rmtree, tmp, ignore_errors=True)
-    link = pathlib.Path(tmp) / "tv"
-    link.symlink_to(harness.core())   # beam-core picks the tool from its name
-    _argv = [str(link)]
+    link = pathlib.Path(tmp) / "beam"
+    harness.install_beam(link)
+    _argv = [str(link), "tv"]
     return _argv
 
 

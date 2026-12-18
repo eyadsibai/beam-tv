@@ -13,7 +13,6 @@ import (
 	"strings"
 	"sync/atomic"
 	"syscall"
-	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
 	"github.com/eyadsibai/beam-tv/core/internal/screen"
@@ -21,14 +20,8 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 )
 
-// beam screen, the TV as a wireless second screen, and beam headless, its virtual monitor
-// alone. internal/screen does it; here are the ways in, the settings, the signals, and an LG
-// or Android TV's end of it. Both ways in do the same:
-//
-//	beam screen ...   through Main, as any command of the Go beam's
-//	tv-screen ...     its own name (the bar's, the menu's, scripts'): .local/bin/tv-screen runs
-//	                  beam-core tv-screen (Screen), and so does the bash beam for a setup Go
-//	                  leaves to it, or with BEAM_NO_CORE
+// beam screen, beam headless and the compatibility tv-screen command share the screen
+// implementation in internal/screen, settings, signals and the TV's end of the connection.
 
 // screenForm says whether the words are beam screen or beam headless.
 func screenForm(words []string) bool {
@@ -46,15 +39,12 @@ func (b *beam) screenOn(ctx context.Context, words []string, tv *config.Dict) in
 
 func screenHere() bool { return runtime.GOOS == "linux" }
 
-// Screen is tv-screen <args>. What it says why it failed goes to the bash beam's line when
-// that ran it (BEAM_ERRFILE).
+// Screen runs the tv-screen compatibility command.
 func Screen(args []string) int {
-	b := &beam{argv: args, env: os.Environ(), script: os.Getenv("BEAM_SCRIPT"), stdout: os.Stdout, stderr: os.Stderr,
-		pythonExe: os.Getenv("BEAM_PYTHON"), start: time.Now(), half: true}
-	os.Unsetenv("BEAM_SCRIPT")
-	code := b.screenHalf(context.Background(), args)
+	b := &beam{executable: executablePath(), startedAs: invocationPath(), stdout: os.Stdout, stderr: os.Stderr}
+	code := b.screenCommand(context.Background(), args)
 	if errfile := os.Getenv("BEAM_ERRFILE"); code != 0 && errfile != "" && b.logErr != "" {
-		_ = config.WritePrivate(errfile, []byte(b.logErr+"\n")) // (beam redacts it as it reads it)
+		_ = config.WritePrivate(errfile, []byte(b.logErr+"\n"))
 	}
 	if b.endBy != 0 {
 		endBySignal(b.endBy)
@@ -62,15 +52,15 @@ func Screen(args []string) int {
 	return code
 }
 
-func (b *beam) screenHalf(ctx context.Context, args []string) int {
-	underBeam := os.Getenv("BEAM_ERRFILE") != ""
-	if !underBeam && (expands() || config.NeedsMigration()) {
-		// Settings only bash can read: the bash beam does, and runs this again
-		if st, err := os.Stat(b.script); err == nil && !st.IsDir() {
-			err := handOver(b.script, append([]string{"screen"}, args...), b.env)
-			fmt.Fprintf(b.stderr, "tv-screen: can't run %s: %v\n", b.script, err)
-			return 127
+func (b *beam) screenCommand(ctx context.Context, args []string) int {
+	if err := b.settingsReady(); err != nil {
+		var notPlain config.NotPlain
+		if errors.As(err, &notPlain) {
+			fmt.Fprintf(b.stderr, "tv-screen: %s\n", err)
+			b.logErr = notPlain.ForLog()
+			return 2
 		}
+		return b.failed(err)
 	}
 	s, err := config.Settings()
 	if err != nil {
@@ -85,6 +75,11 @@ func (b *beam) screenHalf(ctx context.Context, args []string) int {
 		name = tv.Value("name")
 	}
 	os.Setenv("BEAM_TV", name) // for the programs it runs
+	// Drivers read this switch from the environment. Keep the screen alias's
+	// environment-over-settings precedence, including an explicit caller guard.
+	if guard := s.Value("BEAM_NO_DISCOVERY"); guard != "" && os.Getenv("BEAM_NO_DISCOVERY") == "" {
+		os.Setenv("BEAM_NO_DISCOVERY", guard)
+	}
 	return b.screen(ctx, args, tv, func(name string) string { return or(os.Getenv(name), s.Value(name)) })
 }
 
@@ -162,13 +157,9 @@ func (b *beam) screenSetup(ctx context.Context, what, dir string, tv *config.Dic
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
 	var inner syscall.Signal // one that ended beam screen on or off
-	share := (&command{beam: b}).share()
-	if real, err := filepath.EvalSymlinks(share); err == nil {
-		share = real
-	}
 	s := &screensetup.Setup{
 		TV: tv, Sunshine: filepath.Join(filepath.Dir(config.ConfigDir()), "sunshine"),
-		Units: filepath.Join(share, "..", "..", "..", "examples", "systemd"), // in a checkout
+		Units: filepath.Join(filepath.Dir(b.beamPath()), "..", "..", "examples", "systemd"), // in a checkout
 		In:    os.Stdin, Out: b.stdout, DevMode: b.devModeStatus, Apps: b.appIDs,
 		Screen: func(ctx context.Context, word string) bool {
 			if word == "off" {

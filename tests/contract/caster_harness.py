@@ -1,30 +1,11 @@
-"""What the caster's contract tests (test_caster.py, test_caster_media.py) share: a scratch home
-with beam and cast installed in it, TVs to cast to, and stand-ins for ffmpeg, ffprobe and yt-dlp.
-
-The caster is .local/bin/cast today, in Python, with a background service of its own. The tests
-use it as its users do: `beam cast ...`, `cast ...`, the service's control socket (the bar, the
-Mac app, the media keys and the web remote are its clients) and its HTTP server (the TV is).
-They check what each prints, its exit code, the files it leaves and what the TV was told.
-
-  BEAM_IMPL=python (the default)  the Python cast
-  BEAM_IMPL=go                    skipped until beam-core has the caster (CASTER_IN_GO, which part
-                                  C5 of #215 sets); then the same tests run against it
-
-WHAT IS REAL. The TVs are simulators (tests/sim): they fetch what they're told to play, each from
-its own address, and keep a clock. ffmpeg, ffprobe and yt-dlp are stand-ins (tests/stubs/
-media_tools.py), so that a test says what a video is and sees what the caster decided to do with
-it, without one; the tests of the real ones are in test_caster_media.py. `beam`, which the service
-runs to find and wake a TV, is a stand-in too that notes each run.
-
-TIME. The service looks at the TV once a second, and some of its own waits are longer (it leaves a
-TV alone for 8 seconds after handing it a video). No test sleeps for a while and then looks: each
-waits until something is so, with a limit far above what it takes.
-"""
+"""Contracts of the packaged caster: a private copy of Beam, its cast alias, stand-ins and loopback TV
+simulators. Tests may replace their copy to simulate an upgrade."""
 import contextlib
 import json
 import os
 import pathlib
 import random
+import re
 import shutil
 import signal
 import socket
@@ -44,11 +25,8 @@ import harness  # noqa: E402
 import lg_harness as lg  # noqa: E402
 import media_tools  # noqa: E402,F401
 
-GO = harness.IMPL == "go"
-# Whether beam-core has the caster. An explicit switch, not a probe: C5 of #215 sets it.
-CASTER_IN_GO = False
 LINUX = sys.platform.startswith("linux")
-# What the bash beam needs on its PATH for `beam cast`
+# Tools the scratch install can use on PATH for `beam cast`
 TOOLS = ("bash", "sh", "env", "jq", "sed", "head", "mktemp", "cat", "rm", "readlink", "dirname", "tr", "grep", "ls",
          "sleep", "mkdir", "sort", "nice")
 IDLE = {"state": "idle", "message": "", "index": -1, "title": "", "queue": [], "position": 0, "duration": 0}
@@ -102,13 +80,8 @@ class CasterHome(harness.Home):
         super().__init__()
         self.install = self.root.resolve() / "install"
         (self.install / "bin").mkdir(parents=True)
-        (self.install / "share").mkdir()
-        (self.install / "share" / "beam").symlink_to(harness.SHARE)
-        # With interpreters that are there: a Nix build has no /usr/bin/env
-        for name, interpreter in (("beam", shutil.which("bash")), ("cast", sys.executable)):
-            copy = self.install / "bin" / name
-            shutil.copy2(ROOT / ".local" / "bin" / name, copy)
-            copy.write_bytes(f"#!{interpreter}\n".encode() + copy.read_bytes().partition(b"\n")[2])
+        harness.install_beam(self.install / "bin" / "beam")
+        (self.install / "bin" / "cast").symlink_to("beam")
         for tool in ("python3", *TOOLS):
             found = sys.executable if tool == "python3" else shutil.which(tool)
             if found:
@@ -145,7 +118,7 @@ class CasterHome(harness.Home):
         self.state_dir = self.root / "state" / "cast"
         self.port = harness.free_port()
         self.env.update(PATH=str(self.bin), LANG="C.UTF-8", XDG_RUNTIME_DIR=str(run), DLNA_PORT=str(self.port),
-                        CAST_HWENC="off", BEAM_NO_CORE="1")
+                        CAST_HWENC="off")
         # No test reaches the internet, even one that goes wrong: HTTPS goes to a proxy that isn't
         # there. Plain HTTP, the TVs' and this service's, goes straight.
         self.env.update(https_proxy=lg.DEAD_PROXY, HTTPS_PROXY=lg.DEAD_PROXY)
@@ -158,9 +131,9 @@ class CasterHome(harness.Home):
         path.write_text(f"#!/bin/sh\n{text}\n")
         path.chmod(0o755)
 
-    def with_core(self):
-        """beam-core beside cast, which sends to a Google Cast device through it."""
-        (self.install / "bin" / "beam-core").symlink_to(harness.core())
+    def program(self):
+        """The file the service runs from: the one an upgrade changes."""
+        return self.install / "bin" / "beam"
 
     def cleanup(self):
         self.end()
@@ -225,7 +198,7 @@ class CasterHome(harness.Home):
 
     def argv(self, tool):
         if tool == "cast":
-            return [sys.executable, "-B", str(self.bin / "cast")]
+            return [str(self.bin / "cast")]
         if tool in ("beam-cast", "installed-beam"):
             return [str(self.install / "bin" / "beam"), *(["cast"] if tool == "beam-cast" else [])]
         return super().argv(tool)
@@ -296,16 +269,20 @@ class CasterHome(harness.Home):
     def services(self):
         """Every service process of this home. There can be more than the one that answers: of several
         clients at once each starts one, and those that lose the port end when they find it taken."""
-        script = str(self.install / "bin" / "cast")
-        if not LINUX:
-            rows = subprocess.run(["ps", "-axww", "-o", "pid=", "-o", "args="], capture_output=True, text=True, check=True,
-                                  timeout=30).stdout.splitlines()
-            return [int(r.split()[0]) for r in rows if r.endswith(f" {script} daemon")]
+        script = str(self.program())
+        if not LINUX:   # it's "cast daemon", whatever runs it: this home's is in its environment, HOME= anywhere
+            rows = subprocess.run(["ps", "-axwwE", "-o", "pid=", "-o", "args="], capture_output=True, text=True,
+                                  check=True, timeout=30).stdout.splitlines()
+            home = re.compile(rf"(?:^| )HOME={re.escape(str(self.root))}(?: |$)")
+            return [int(r.split()[0]) for r in rows if r.split()[1:3] == ["cast", "daemon"] and home.search(r)]
         pids = []
         for d in pathlib.Path("/proc").iterdir():
             try:
-                if d.name.isdigit() and (d / "cmdline").read_bytes().endswith(f"\0{script}\0daemon\0".encode()) \
-                        and self.mine(int(d.name)):
+                if not d.name.isdigit():
+                    continue
+                cmd = (d / "cmdline").read_bytes()
+                ours = cmd == b"cast\0daemon\0" and os.readlink(d / "exe") == script
+                if ours and self.mine(int(d.name)):
                     pids.append(int(d.name))
             except OSError:   # ended meanwhile, or another user's
                 pass
@@ -366,8 +343,6 @@ class CasterTestCase(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        if GO and not CASTER_IN_GO:
-            raise unittest.SkipTest("beam-core has no caster yet (Go core phase 8, #215): the Python cast does it")
         if len(cls.TVS) > 1 and not LINUX:
             raise unittest.SkipTest("several TVs need addresses of their own in 127.0.0.0/8 (Linux)")
         cls.home = CasterHome()

@@ -114,7 +114,6 @@ class Output:
         raise AssertionError(f"timed out waiting for {needle!r}; got {self.text()!r}")
 
 
-@unittest.skipUnless(harness.IMPL == "go", "dlna is beam-core's alone (BEAM_IMPL=go)")
 class DlnaContract(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

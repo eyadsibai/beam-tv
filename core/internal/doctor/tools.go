@@ -3,7 +3,6 @@ package doctor
 import (
 	"context"
 	"errors"
-	"fmt"
 	"os"
 	"os/user"
 	"path/filepath"
@@ -15,70 +14,20 @@ import (
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/installhint"
 )
 
-const rebuildCore = "./install.sh in Beam's checkout (it needs Go), or update Beam's package"
-
-// needPython is what of Beam is still Python. Its line goes as each does, and Python's check
-// with the last (docs/go-redesign.md).
-const needPython = "casting, a casting-only TV's commands, scenes, beam apps " +
-	"and beam videos need it"
-
-func (d *Doctor) checkTools(ctx context.Context, r *Report) {
-	d.checkPython(ctx, r)
-	tool := func(name, why string, without Status) {
+func (d *Doctor) checkTools(r *Report) {
+	tool := func(name, why string, without Status, install installhint.Commands) {
 		if d.which(name) {
 			r.add("tools", OK, name, "", "")
 		} else {
-			r.add("tools", without, name, "not installed; "+why, "install "+name)
+			r.add("tools", without, name, "not installed; "+why, install.Hint())
 		}
 	}
-	tool("jq", "scenes, beam menu and the status of a casting-only TV need it", Fail)
-	tool("ffmpeg", "casting needs it", Warn)
-	tool("yt-dlp", "casting web links and YouTube search need it", Warn)
-}
-
-var versionOf = regexp.MustCompile(`^([0-9]+)\.([0-9]+)$`)
-
-func (d *Doctor) checkPython(ctx context.Context, r *Report) {
-	const fix = "install a newer python3"
-	if !d.which(d.Python) {
-		r.add("tools", Fail, "python", "not installed; "+needPython, "install python3, 3.11 or newer")
-		return
-	}
-	const ask = "import sys; print('%d.%d' % sys.version_info[:2])"
-	out, err := d.run(ctx, d.Python, "-I", "-S", "-c", ask)
-	if errors.Is(err, context.DeadlineExceeded) {
-		r.add("tools", Fail, "python", d.Python+" didn't answer; "+needPython, "see why it hangs: "+d.Python+" --version")
-		return
-	}
-	v := versionOf.FindStringSubmatch(out)
-	if err != nil || v == nil {
-		why := "it didn't say which version it is"
-		if err != nil {
-			why = err.Error()
-		}
-		r.add("tools", Fail, "python", fmt.Sprintf("%s doesn't run (%s); %s", d.Python, why, needPython), fix)
-		return
-	}
-	major, _ := strconv.Atoi(v[1])
-	minor, _ := strconv.Atoi(v[2])
-	if major < 3 || major == 3 && minor < 11 {
-		r.add("tools", Fail, "python "+out, "Beam needs Python 3.11 or newer: "+needPython, fix)
-		return
-	}
-	r.add("tools", OK, "python "+out, "", "")
-}
-
-// checkCore says whether this program, beam-core, is from the same Beam as the bash beam.
-// (Without it there's no beam doctor: the bash beam says so.)
-func (d *Doctor) checkCore(r *Report) {
-	if d.Want != 0 && d.API != d.Want {
-		r.add("tools", Warn, "beam-core", fmt.Sprintf("from a different Beam than beam (it offers %d, beam needs %d): "+
-			"what it lacks fails", d.API, d.Want), rebuildCore)
-		return
-	}
-	r.add("tools", OK, "beam-core", "", "")
+	tool("jq", "the Omarchy menu's screen conditions need it", Fail, installhint.JQ)
+	tool("ffmpeg", "casting needs it", Warn, installhint.FFmpeg)
+	tool("yt-dlp", "casting web links and YouTube search need it", Warn, installhint.YTDLP)
 }
 
 // checkOldUnits is about systemd units of the user's own that still run a command Beam no
@@ -162,7 +111,7 @@ func (d *Doctor) checkCEC(r *Report, group, host string) {
 		r.add(group, OK, "cec-client", "", "")
 	} else {
 		r.add(group, Fail, "cec-client", "not installed; HDMI-CEC needs it",
-			"install libcec (Arch: pacman -S libcec; Debian, Ubuntu: apt install cec-utils)")
+			installhint.CEC.Hint())
 	}
 	const plug = "plug the adapter in (or the HDMI cable, for a graphics card with CEC); beam adapters lists them"
 	paths := []string{host}
@@ -215,14 +164,14 @@ func (d *Doctor) checkScreen(ctx context.Context, r *Report, tvs []*config.Dict)
 		skip("needs an LG or Android TV")
 		return
 	case !d.which("sunshine"):
-		skip("Sunshine isn't installed (only needed for beam screen)")
+		r.add("screen", Skip, "wireless screen", "Sunshine isn't installed (only needed for beam screen)", installhint.SunshineHint())
 		return
 	}
 	r.add("screen", OK, "sunshine", "", "")
 	if d.which("hyprctl") {
 		r.add("screen", OK, "hyprland", "installed, so extend and mirror both work", "")
 	} else {
-		r.add("screen", Warn, "hyprland", "not installed, so beam screen extend and mirror won't work", "")
+		r.add("screen", Warn, "hyprland", "not installed, so beam screen extend and mirror won't work", installhint.Hyprland.Hint())
 	}
 	for _, tv := range tvs {
 		if tv.Value("kind") == "lg" {
@@ -238,7 +187,8 @@ func (d *Doctor) checkScreen(ctx context.Context, r *Report, tvs []*config.Dict)
 func DevMode(ctx context.Context, tv *config.Dict, ask func(context.Context, *config.Dict) (string, bool)) Check {
 	name := tv.Value("name")
 	c := Check{Group: "screen", Title: "developer mode on " + name}
-	if !slices.Contains(files(config.KeysDir()), name+".lg-devmode-token") {
+	tokenFile := filepath.Join(config.KeysDir(), name+".lg-devmode-token")
+	if _, err := os.Stat(tokenFile); errors.Is(err, os.ErrNotExist) {
 		c.Status, c.Detail, c.Fix = Warn, "no Developer Mode token saved, so Beam can't renew the session automatically; "+
 			"when it runs out, the TV removes Moonlight", "beam -t "+name+" devmode fetch"
 		return c
@@ -254,6 +204,15 @@ func DevMode(ctx context.Context, tv *config.Dict, ask func(context.Context, *co
 	case strings.Contains(said, "LG refused"): // it answered, and turned the token down: the session is gone
 		c.Status, c.Detail = Fail, last
 		c.Fix = "turn Developer Mode on again on the TV, reinstall Moonlight, then: beam -t " + name + " devmode fetch"
+	case strings.Contains(said, "LGTV_DEVMODE_TOKEN doesn't look like"):
+		c.Status, c.Detail = Fail, last
+		c.Fix = "unset LGTV_DEVMODE_TOKEN, or set it to the token"
+	case strings.Contains(said, "doesn't look like an LG Developer Mode token"):
+		c.Status, c.Detail = Fail, last
+		c.Fix = "beam -t " + name + " devmode fetch"
+	case strings.Contains(said, name+".lg-devmode-token"):
+		c.Status, c.Detail = Fail, last
+		c.Fix = "check permissions on " + tokenFile
 	default: // it couldn't be asked, which says nothing about the session
 		if last == "" {
 			last = "no answer"

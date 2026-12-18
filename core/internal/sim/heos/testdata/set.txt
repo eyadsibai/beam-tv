@@ -1,0 +1,683 @@
+> POST 1256 /_sim/set {"volume": {"-1234": 0, "77": 100}}
+200 OK
+Content-Type: application/json
+{"host": "HOST", "players": [{"name": "Den", "pid": -1234, "model": "HEOS 1", "ip": "HOST"}, {"name": "Kitchen", "pid": 77, "model": "HEOS 3", "ip": "192.0.2.77"}], "volume": {"-1234": 0, "77": 100}, "muted": {"-1234": false, "77": false}, "play": "play", "mode": "ok", "refuse": null, "string_pids": false, "calls": []}
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1256 /_sim/set {"volume": {"-1234": 101}}
+400 Bad Request
+Content-Type: application/json
+{"error": "volume: 0-100"}
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1256 /_sim/set {"volume": {"-1234": -1}}
+400 Bad Request
+Content-Type: application/json
+{"error": "volume: 0-100"}
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1256 /_sim/set {"volume": {"-1234": 5.0}}
+400 Bad Request
+Content-Type: application/json
+{"error": "volume: 0-100"}
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1256 /_sim/set {"volume": {"-1234": "5"}}
+400 Bad Request
+Content-Type: application/json
+{"error": "volume: 0-100"}
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1256 /_sim/set {"volume": {"-1234": null}}
+400 Bad Request
+Content-Type: application/json
+{"error": "volume: 0-100"}
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1256 /_sim/set {"volume": {"-1234": -0}}
+200 OK
+Content-Type: application/json
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1256 /_sim/set {"volume": {}}
+200 OK
+Content-Type: application/json
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1256 /_sim/set {"volume": null}
+400 Bad Request
+Content-Type: application/json
+{"error": "volume: {\"<pid>\": value}"}
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1256 /_sim/set {"volume": [1]}
+400 Bad Request
+Content-Type: application/json
+{"error": "volume: {\"<pid>\": value}"}
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1256 /_sim/set {"volume": {"99": 5}}
+400 Bad Request
+Content-Type: application/json
+{"error": "volume, muted: no player with pid 99"}
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1256 /_sim/set {"volume": {"99": 5, "1": 1}, "muted": {"5": true, "99": false}}
+400 Bad Request
+Content-Type: application/json
+{"error": "volume, muted: no player with pid 1, 5, 99"}
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1256 /_sim/set {"muted": {"77": true}}
+200 OK
+Content-Type: application/json
+now muted: {"-1234": false, "77": true}
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1256 /_sim/set {"muted": {"77": 1}}
+400 Bad Request
+Content-Type: application/json
+{"error": "muted: true or false"}
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1256 /_sim/set {"muted": {"77": null}}
+400 Bad Request
+Content-Type: application/json
+{"error": "muted: true or false"}
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1256 /_sim/set {"muted": "x"}
+400 Bad Request
+Content-Type: application/json
+{"error": "muted: {\"<pid>\": value}"}
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1256 /_sim/set {"muted": {}}
+200 OK
+Content-Type: application/json
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1256 /_sim/set {"players": [{"pid": 77, "name": "Kitchen"}, {"pid": 8}, {"pid": -1234}]}
+200 OK
+Content-Type: application/json
+now players: [{"pid": 77, "name": "Kitchen"}, {"pid": 8}, {"pid": -1234}]
+now volume: {"77": 100, "8": 20, "-1234": 0}
+now muted: {"77": true, "8": false, "-1234": false}
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1256 /_sim/set {"muted": {"77": false}}
+200 OK
+Content-Type: application/json
+now muted: {"77": false, "8": false, "-1234": false}
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1256 /_sim/set {"play": "pause"}
+200 OK
+Content-Type: application/json
+now play: "pause"
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1256 /_sim/set {"play": "PLAY"}
+400 Bad Request
+Content-Type: application/json
+{"error": "play: one of play, pause, stop"}
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1256 /_sim/set {"play": null}
+400 Bad Request
+Content-Type: application/json
+{"error": "play: one of play, pause, stop"}
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1256 /_sim/set {"play": ["play"]}
+400 Bad Request
+Content-Type: application/json
+{"error": "play: one of play, pause, stop"}
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1256 /_sim/set {"play": "stop"}
+200 OK
+Content-Type: application/json
+now play: "stop"
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1256 /_sim/set {"mode": "chatty"}
+200 OK
+Content-Type: application/json
+now mode: "chatty"
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1256 /_sim/set {"mode": "loud"}
+400 Bad Request
+Content-Type: application/json
+{"error": "mode: one of ok, chatty, terse, silent, garbled, not-an-object, huge, hangup, nan"}
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1256 /_sim/set {"mode": null}
+400 Bad Request
+Content-Type: application/json
+{"error": "mode: one of ok, chatty, terse, silent, garbled, not-an-object, huge, hangup, nan"}
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1256 /_sim/set {"mode": "ok"}
+200 OK
+Content-Type: application/json
+now mode: "ok"
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1256 /_sim/set {"refuse": {"eid": 2, "text": "ID Not Valid"}}
+200 OK
+Content-Type: application/json
+now refuse: {"eid": 2, "text": "ID Not Valid"}
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1256 /_sim/set {"refuse": {}}
+200 OK
+Content-Type: application/json
+now refuse: {}
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1256 /_sim/set {"refuse": {"x": 1}}
+400 Bad Request
+Content-Type: application/json
+{"error": "refuse: null or {\"eid\": N, \"text\": \"...\"}"}
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1256 /_sim/set {"refuse": []}
+400 Bad Request
+Content-Type: application/json
+{"error": "refuse: null or {\"eid\": N, \"text\": \"...\"}"}
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1256 /_sim/set {"refuse": "no"}
+400 Bad Request
+Content-Type: application/json
+{"error": "refuse: null or {\"eid\": N, \"text\": \"...\"}"}
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1256 /_sim/set {"refuse": {"text": "t", "eid": 3}}
+200 OK
+Content-Type: application/json
+now refuse: {"text": "t", "eid": 3}
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1256 /_sim/set {"refuse": null}
+200 OK
+Content-Type: application/json
+now refuse: null
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1256 /_sim/set {"string_pids": true}
+200 OK
+Content-Type: application/json
+now string_pids: true
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1256 /_sim/set {"string_pids": ""}
+200 OK
+Content-Type: application/json
+now string_pids: false
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1256 /_sim/set {"string_pids": [0]}
+200 OK
+Content-Type: application/json
+now string_pids: true
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1256 /_sim/set {"string_pids": 0}
+200 OK
+Content-Type: application/json
+now string_pids: false
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1256 /_sim/set {"string_pids": null}
+200 OK
+Content-Type: application/json
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1256 /_sim/set {"string_pids": "x"}
+200 OK
+Content-Type: application/json
+now string_pids: true
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1256 /_sim/set {"string_pids": false}
+200 OK
+Content-Type: application/json
+now string_pids: false
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1256 /_sim/set {"players": [{"name": "Den", "pid": -1234}]}
+200 OK
+Content-Type: application/json
+now players: [{"name": "Den", "pid": -1234}]
+now volume: {"-1234": 0}
+now muted: {"-1234": false}
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1256 /_sim/set {"players": [{"name": "Study", "pid": 5, "ip": "192.0.2.5"}, {"pid": -1234}]}
+200 OK
+Content-Type: application/json
+now players: [{"name": "Study", "pid": 5, "ip": "192.0.2.5"}, {"pid": -1234}]
+now volume: {"5": 20, "-1234": 0}
+now muted: {"5": false, "-1234": false}
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1256 /_sim/set {"players": []}
+200 OK
+Content-Type: application/json
+now players: []
+now volume: {}
+now muted: {}
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1256 /_sim/set {"players": [{"name": "x"}]}
+400 Bad Request
+Content-Type: application/json
+{"error": "players: [{\"name\", \"pid\", \"model\", \"ip\"}, ...]"}
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1256 /_sim/set {"players": [5]}
+400 Bad Request
+Content-Type: application/json
+{"error": "players: [{\"name\", \"pid\", \"model\", \"ip\"}, ...]"}
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1256 /_sim/set {"players": {"pid": 1}}
+400 Bad Request
+Content-Type: application/json
+{"error": "players: [{\"name\", \"pid\", \"model\", \"ip\"}, ...]"}
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1256 /_sim/set {"players": null}
+400 Bad Request
+Content-Type: application/json
+{"error": "players: [{\"name\", \"pid\", \"model\", \"ip\"}, ...]"}
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1256 /_sim/set {"players": [{"pid": true}]}
+400 Bad Request
+Content-Type: application/json
+{"error": "players: each pid a whole number"}
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1256 /_sim/set {"players": [{"pid": 1.5}]}
+400 Bad Request
+Content-Type: application/json
+{"error": "players: each pid a whole number"}
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1256 /_sim/set {"players": [{"pid": null}]}
+400 Bad Request
+Content-Type: application/json
+{"error": "players: each pid a whole number"}
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1256 /_sim/set {"players": [{"pid": [1]}]}
+400 Bad Request
+Content-Type: application/json
+{"error": "players: each pid a whole number"}
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1256 /_sim/set {"players": [{"pid": "abc", "name": "Text"}, {"pid": -0, "x": [1, {"y": null}], "name": "é"}, {"pid": 99999999999999999999999}]}
+200 OK
+Content-Type: application/json
+now players: [{"pid": "abc", "name": "Text"}, {"pid": 0, "x": [1, {"y": null}], "name": "\u00e9"}, {"pid": 99999999999999999999999}]
+now volume: {"abc": 20, "0": 20, "99999999999999999999999": 20}
+now muted: {"abc": false, "0": false, "99999999999999999999999": false}
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1256 /_sim/set {"players": [{"pid": 1, "name": "One"}, {"pid": "1", "name": "Again"}], "volume": {"1": 9}}
+200 OK
+Content-Type: application/json
+now players: [{"pid": 1, "name": "One"}, {"pid": "1", "name": "Again"}]
+now volume: {"1": 9}
+now muted: {"1": false}
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+now players: [{"name": "Den", "pid": -1234, "model": "HEOS 1", "ip": "HOST"}, {"name": "Kitchen", "pid": 77, "model": "HEOS 3", "ip": "192.0.2.77"}]
+now volume: {"-1234": 30, "77": 10}
+now muted: {"-1234": false, "77": false}
+now play: "play"
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1256 /_sim/set {"reset": true, "mode": "nope"}
+400 Bad Request
+Content-Type: application/json
+{"error": "mode: one of ok, chatty, terse, silent, garbled, not-an-object, huge, hangup, nan"}
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1256 /_sim/set {"mode": "terse", "reset": true}
+200 OK
+Content-Type: application/json
+now mode: "terse"
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1256 /_sim/set {"reset": 0, "play": "stop"}
+200 OK
+Content-Type: application/json
+now play: "stop"
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1256 /_sim/set {"clear": true}
+200 OK
+Content-Type: application/json
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1256 /_sim/set {"clear": 0}
+200 OK
+Content-Type: application/json
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1256 /_sim/set {"clear": "x"}
+200 OK
+Content-Type: application/json
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1256 /_sim/set {"unknown": 1}
+200 OK
+Content-Type: application/json
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1256 /_sim/set {}
+200 OK
+Content-Type: application/json
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1256 /_sim/set []
+400 Bad Request
+Content-Type: application/json
+{"error": "send a JSON object"}
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1256 /_sim/set null
+400 Bad Request
+Content-Type: application/json
+{"error": "send a JSON object"}
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1256 /_sim/set 
+400 Bad Request
+Content-Type: application/json
+{"error": "send a JSON object"}
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1256 /_sim/set 5
+400 Bad Request
+Content-Type: application/json
+{"error": "send a JSON object"}
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1256 /_sim/set "x"
+400 Bad Request
+Content-Type: application/json
+{"error": "send a JSON object"}
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1256 /_sim/set {"volume": {"-1234": 101}, "players": 1}
+400 Bad Request
+Content-Type: application/json
+{"error": "players: [{\"name\", \"pid\", \"model\", \"ip\"}, ...]"}
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1256 /_sim/set {"muted": {"77": 1}, "volume": {"77": 101}}
+400 Bad Request
+Content-Type: application/json
+{"error": "volume: 0-100"}
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1256 /_sim/set {"mode": 1, "play": 1}
+400 Bad Request
+Content-Type: application/json
+{"error": "play: one of play, pause, stop"}
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1256 /_sim/set {"refuse": 1, "mode": 1}
+400 Bad Request
+Content-Type: application/json
+{"error": "mode: one of ok, chatty, terse, silent, garbled, not-an-object, huge, hangup, nan"}
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1256 /_sim/set {"volume": {"99": 1}, "play": 1}
+400 Bad Request
+Content-Type: application/json
+{"error": "volume, muted: no player with pid 99"}
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1256 /_sim/set {"volume": 1, "muted": 1}
+400 Bad Request
+Content-Type: application/json
+{"error": "volume: {\"<pid>\": value}"}
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1256 /_sim/set {"players": [{"pid": 3}], "volume": {"-1234": 5}}
+400 Bad Request
+Content-Type: application/json
+{"error": "volume, muted: no player with pid -1234"}
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+> POST 1256 /_sim/set {"players": [{"name": "Den", "pid": -1234, "model": "HEOS 1"}, {"pid": "abc"}, {"pid": -0}], "volume": {"abc": 4}}
+200 OK
+Content-Type: application/json
+now players: [{"name": "Den", "pid": -1234, "model": "HEOS 1"}, {"pid": "abc"}, {"pid": 0}]
+now volume: {"-1234": 30, "abc": 4, "0": 20}
+now muted: {"-1234": false, "abc": false, "0": false}
+> POST 1256 /_sim/set {"string_pids": true}
+200 OK
+Content-Type: application/json
+now string_pids: true
+> 1255 #1 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \"event/player_volume_changed\", \"message\": \"pid=1&level=5&mute=off\"}}\r\n"
+"{\"heos\": {\"command\": \"player/get_players\", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": \"-1234\", \"model\": \"HEOS 1\"}, {\"pid\": \"abc\"}, {\"pid\": \"0\"}]}\r\n"
+> 1255 #2 "heos://player/get_volume?pid=abc\r\n"
+"{\"heos\": {\"command\": \"event/player_volume_changed\", \"message\": \"pid=1&level=5&mute=off\"}}\r\n"
+"{\"heos\": {\"command\": \"player/get_volume\", \"result\": \"success\", \"message\": \"pid=abc&level=4\"}}\r\n"
+> 1255 #3 "heos://player/get_volume?pid=0\r\n"
+"{\"heos\": {\"command\": \"event/player_volume_changed\", \"message\": \"pid=1&level=5&mute=off\"}}\r\n"
+"{\"heos\": {\"command\": \"player/get_volume\", \"result\": \"success\", \"message\": \"pid=0&level=20\"}}\r\n"
+> 1255 #4 "heos://player/get_volume?pid=-0\r\n"
+"{\"heos\": {\"command\": \"event/player_volume_changed\", \"message\": \"pid=1&level=5&mute=off\"}}\r\n"
+"{\"heos\": {\"command\": \"player/get_volume\", \"result\": \"fail\", \"message\": \"eid=2&text=ID Not Valid&pid=-0\"}}\r\n"
+> POST 1256 /_sim/set {"string_pids": false}
+200 OK
+Content-Type: application/json
+now string_pids: false
+now calls: ["heos://player/get_players", "heos://player/get_volume?pid=abc", "heos://player/get_volume?pid=0", "heos://player/get_volume?pid=-0"]
+> 1255 #5 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \"event/player_volume_changed\", \"message\": \"pid=1&level=5&mute=off\"}}\r\n"
+"{\"heos\": {\"command\": \"player/get_players\", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\"}, {\"pid\": \"abc\"}, {\"pid\": 0}]}\r\n"
+> POST 1256 /_sim/set {"refuse": {"eid": 7, "text": "a&b=c%d e\u001b[2J\n"}}
+200 OK
+Content-Type: application/json
+now refuse: {"eid": 7, "text": "a&b=c%d e\u001b[2J\n"}
+now calls: ["heos://player/get_players", "heos://player/get_volume?pid=abc", "heos://player/get_volume?pid=0", "heos://player/get_volume?pid=-0", "heos://player/get_players"]
+> 1255 #10 "heos://player/get_volume?pid=-1234\r\n"
+"{\"heos\": {\"command\": \"event/player_volume_changed\", \"message\": \"pid=1&level=5&mute=off\"}}\r\n"
+"{\"heos\": {\"command\": \"player/get_volume\", \"result\": \"fail\", \"message\": \"eid=7&text=a%26b%3Dc%25d e\\u001b[2J\\n\"}}\r\n"
+> 1255 #11 "heos://player/get_volume?pid=5\r\n"
+"{\"heos\": {\"command\": \"event/player_volume_changed\", \"message\": \"pid=1&level=5&mute=off\"}}\r\n"
+"{\"heos\": {\"command\": \"player/get_volume\", \"result\": \"fail\", \"message\": \"eid=7&text=a%26b%3Dc%25d e\\u001b[2J\\n\"}}\r\n"
+> 1255 #12 "heos://player/get_players\r\n"
+"{\"heos\": {\"command\": \"event/player_volume_changed\", \"message\": \"pid=1&level=5&mute=off\"}}\r\n"
+"{\"heos\": {\"command\": \"player/get_players\", \"result\": \"success\", \"message\": \"\"}, \"payload\": [{\"name\": \"Den\", \"pid\": -1234, \"model\": \"HEOS 1\"}, {\"pid\": \"abc\"}, {\"pid\": 0}]}\r\n"
+> 1255 #13 "heos://system/heart_beat\r\n"
+"{\"heos\": {\"command\": \"event/player_volume_changed\", \"message\": \"pid=1&level=5&mute=off\"}}\r\n"
+"{\"heos\": {\"command\": \"system/heart_beat\", \"result\": \"fail\", \"message\": \"eid=1&text=Unrecognized Command\"}}\r\n"
+> POST 1256 /_sim/set {"refuse": {}}
+200 OK
+Content-Type: application/json
+now refuse: {}
+now calls: ["heos://player/get_players", "heos://player/get_volume?pid=abc", "heos://player/get_volume?pid=0", "heos://player/get_volume?pid=-0", "heos://player/get_players", "heos://player/get_volume?pid=-1234", "heos://player/get_volume?pid=5", "heos://player/get_players", "heos://system/heart_beat"]
+> 1255 #20 "heos://player/set_mute?pid=77&state=on\r\n"
+"{\"heos\": {\"command\": \"event/player_volume_changed\", \"message\": \"pid=1&level=5&mute=off\"}}\r\n"
+"{\"heos\": {\"command\": \"player/set_mute\", \"result\": \"fail\", \"message\": \"\"}}\r\n"
+> POST 1256 /_sim/set {"refuse": {"eid": 12}}
+200 OK
+Content-Type: application/json
+now refuse: {"eid": 12}
+now calls: ["heos://player/get_players", "heos://player/get_volume?pid=abc", "heos://player/get_volume?pid=0", "heos://player/get_volume?pid=-0", "heos://player/get_players", "heos://player/get_volume?pid=-1234", "heos://player/get_volume?pid=5", "heos://player/get_players", "heos://system/heart_beat", "heos://player/set_mute?pid=77&state=on"]
+> 1255 #21 "heos://player/set_mute?pid=77&state=on\r\n"
+"{\"heos\": {\"command\": \"event/player_volume_changed\", \"message\": \"pid=1&level=5&mute=off\"}}\r\n"
+"{\"heos\": {\"command\": \"player/set_mute\", \"result\": \"fail\", \"message\": \"eid=12\"}}\r\n"
+> POST 1256 /_sim/set {"refuse": {"text": "x", "eid": 3}}
+200 OK
+Content-Type: application/json
+now refuse: {"text": "x", "eid": 3}
+now calls: ["heos://player/get_players", "heos://player/get_volume?pid=abc", "heos://player/get_volume?pid=0", "heos://player/get_volume?pid=-0", "heos://player/get_players", "heos://player/get_volume?pid=-1234", "heos://player/get_volume?pid=5", "heos://player/get_players", "heos://system/heart_beat", "heos://player/set_mute?pid=77&state=on", "heos://player/set_mute?pid=77&state=on"]
+> 1255 #22 "heos://player/set_mute?pid=77&state=on\r\n"
+"{\"heos\": {\"command\": \"event/player_volume_changed\", \"message\": \"pid=1&level=5&mute=off\"}}\r\n"
+"{\"heos\": {\"command\": \"player/set_mute\", \"result\": \"fail\", \"message\": \"text=x&eid=3\"}}\r\n"
+> POST 1256 /_sim/set {"refuse": {"eid": 1.5}}
+200 OK
+Content-Type: application/json
+now refuse: {"eid": 1.5}
+now calls: ["heos://player/get_players", "heos://player/get_volume?pid=abc", "heos://player/get_volume?pid=0", "heos://player/get_volume?pid=-0", "heos://player/get_players", "heos://player/get_volume?pid=-1234", "heos://player/get_volume?pid=5", "heos://player/get_players", "heos://system/heart_beat", "heos://player/set_mute?pid=77&state=on", "heos://player/set_mute?pid=77&state=on", "heos://player/set_mute?pid=77&state=on"]
+> 1255 #23 "heos://player/set_mute?pid=77&state=on\r\n"
+"{\"heos\": {\"command\": \"event/player_volume_changed\", \"message\": \"pid=1&level=5&mute=off\"}}\r\n"
+"{\"heos\": {\"command\": \"player/set_mute\", \"result\": \"fail\", \"message\": \"eid=1.5\"}}\r\n"
+> POST 1256 /_sim/set {"refuse": {"eid": true}}
+200 OK
+Content-Type: application/json
+now refuse: {"eid": true}
+now calls: ["heos://player/get_players", "heos://player/get_volume?pid=abc", "heos://player/get_volume?pid=0", "heos://player/get_volume?pid=-0", "heos://player/get_players", "heos://player/get_volume?pid=-1234", "heos://player/get_volume?pid=5", "heos://player/get_players", "heos://system/heart_beat", "heos://player/set_mute?pid=77&state=on", "heos://player/set_mute?pid=77&state=on", "heos://player/set_mute?pid=77&state=on", "heos://player/set_mute?pid=77&state=on"]
+> 1255 #24 "heos://player/set_mute?pid=77&state=on\r\n"
+"{\"heos\": {\"command\": \"event/player_volume_changed\", \"message\": \"pid=1&level=5&mute=off\"}}\r\n"
+"{\"heos\": {\"command\": \"player/set_mute\", \"result\": \"fail\", \"message\": \"eid=True\"}}\r\n"
+> POST 1256 /_sim/set {"refuse": {"eid": null}}
+200 OK
+Content-Type: application/json
+now refuse: {"eid": null}
+now calls: ["heos://player/get_players", "heos://player/get_volume?pid=abc", "heos://player/get_volume?pid=0", "heos://player/get_volume?pid=-0", "heos://player/get_players", "heos://player/get_volume?pid=-1234", "heos://player/get_volume?pid=5", "heos://player/get_players", "heos://system/heart_beat", "heos://player/set_mute?pid=77&state=on", "heos://player/set_mute?pid=77&state=on", "heos://player/set_mute?pid=77&state=on", "heos://player/set_mute?pid=77&state=on", "heos://player/set_mute?pid=77&state=on"]
+> 1255 #25 "heos://player/set_mute?pid=77&state=on\r\n"
+"{\"heos\": {\"command\": \"event/player_volume_changed\", \"message\": \"pid=1&level=5&mute=off\"}}\r\n"
+"{\"heos\": {\"command\": \"player/set_mute\", \"result\": \"fail\", \"message\": \"eid=None\"}}\r\n"
+> POST 1256 /_sim/set {"refuse": {"eid": [1, "a", null, 2.0]}}
+200 OK
+Content-Type: application/json
+now refuse: {"eid": [1, "a", null, 2.0]}
+now calls: ["heos://player/get_players", "heos://player/get_volume?pid=abc", "heos://player/get_volume?pid=0", "heos://player/get_volume?pid=-0", "heos://player/get_players", "heos://player/get_volume?pid=-1234", "heos://player/get_volume?pid=5", "heos://player/get_players", "heos://system/heart_beat", "heos://player/set_mute?pid=77&state=on", "heos://player/set_mute?pid=77&state=on", "heos://player/set_mute?pid=77&state=on", "heos://player/set_mute?pid=77&state=on", "heos://player/set_mute?pid=77&state=on", "heos://player/set_mute?pid=77&state=on"]
+> 1255 #26 "heos://player/set_mute?pid=77&state=on\r\n"
+"{\"heos\": {\"command\": \"event/player_volume_changed\", \"message\": \"pid=1&level=5&mute=off\"}}\r\n"
+"{\"heos\": {\"command\": \"player/set_mute\", \"result\": \"fail\", \"message\": \"eid=[1, 'a', None, 2.0]\"}}\r\n"
+> POST 1256 /_sim/set {"refuse": {"eid": {"a": 1, "b": "c"}}}
+200 OK
+Content-Type: application/json
+now refuse: {"eid": {"a": 1, "b": "c"}}
+now calls: ["heos://player/get_players", "heos://player/get_volume?pid=abc", "heos://player/get_volume?pid=0", "heos://player/get_volume?pid=-0", "heos://player/get_players", "heos://player/get_volume?pid=-1234", "heos://player/get_volume?pid=5", "heos://player/get_players", "heos://system/heart_beat", "heos://player/set_mute?pid=77&state=on", "heos://player/set_mute?pid=77&state=on", "heos://player/set_mute?pid=77&state=on", "heos://player/set_mute?pid=77&state=on", "heos://player/set_mute?pid=77&state=on", "heos://player/set_mute?pid=77&state=on", "heos://player/set_mute?pid=77&state=on"]
+> 1255 #27 "heos://player/set_mute?pid=77&state=on\r\n"
+"{\"heos\": {\"command\": \"event/player_volume_changed\", \"message\": \"pid=1&level=5&mute=off\"}}\r\n"
+"{\"heos\": {\"command\": \"player/set_mute\", \"result\": \"fail\", \"message\": \"eid={'a': 1, 'b': 'c'}\"}}\r\n"
+> POST 1256 /_sim/set {"refuse": {"eid": 1e400}}
+200 OK
+Content-Type: application/json
+{"host": "HOST", "players": [{"name": "Den", "pid": -1234, "model": "HEOS 1"}, {"pid": "abc"}, {"pid": 0}], "volume": {"-1234": 30, "abc": 4, "0": 20}, "muted": {"-1234": false, "abc": false, "0": false}, "play": "stop", "mode": "terse", "refuse": {"eid": Infinity}, "string_pids": false, "calls": ["heos://player/get_players", "heos://player/get_volume?pid=abc", "heos://player/get_volume?pid=0", "heos://player/get_volume?pid=-0", "heos://player/get_players", "heos://player/get_volume?pid=-1234", "heos://player/get_volume?pid=5", "heos://player/get_players", "heos://system/heart_beat", "heos://player/set_mute?pid=77&state=on", "heos://player/set_mute?pid=77&state=on", "heos://player/set_mute?pid=77&state=on", "heos://player/set_mute?pid=77&state=on", "heos://player/set_mute?pid=77&state=on", "heos://player/set_mute?pid=77&state=on", "heos://player/set_mute?pid=77&state=on", "heos://player/set_mute?pid=77&state=on"]}
+> 1255 #28 "heos://player/set_mute?pid=77&state=on\r\n"
+"{\"heos\": {\"command\": \"event/player_volume_changed\", \"message\": \"pid=1&level=5&mute=off\"}}\r\n"
+"{\"heos\": {\"command\": \"player/set_mute\", \"result\": \"fail\", \"message\": \"eid=inf\"}}\r\n"
+> POST 1256 /_sim/set {"refuse": {"eid": -0}}
+200 OK
+Content-Type: application/json
+{"host": "HOST", "players": [{"name": "Den", "pid": -1234, "model": "HEOS 1"}, {"pid": "abc"}, {"pid": 0}], "volume": {"-1234": 30, "abc": 4, "0": 20}, "muted": {"-1234": false, "abc": false, "0": false}, "play": "stop", "mode": "terse", "refuse": {"eid": 0}, "string_pids": false, "calls": ["heos://player/get_players", "heos://player/get_volume?pid=abc", "heos://player/get_volume?pid=0", "heos://player/get_volume?pid=-0", "heos://player/get_players", "heos://player/get_volume?pid=-1234", "heos://player/get_volume?pid=5", "heos://player/get_players", "heos://system/heart_beat", "heos://player/set_mute?pid=77&state=on", "heos://player/set_mute?pid=77&state=on", "heos://player/set_mute?pid=77&state=on", "heos://player/set_mute?pid=77&state=on", "heos://player/set_mute?pid=77&state=on", "heos://player/set_mute?pid=77&state=on", "heos://player/set_mute?pid=77&state=on", "heos://player/set_mute?pid=77&state=on", "heos://player/set_mute?pid=77&state=on"]}
+> 1255 #29 "heos://player/set_mute?pid=77&state=on\r\n"
+"{\"heos\": {\"command\": \"event/player_volume_changed\", \"message\": \"pid=1&level=5&mute=off\"}}\r\n"
+"{\"heos\": {\"command\": \"player/set_mute\", \"result\": \"fail\", \"message\": \"eid=0\"}}\r\n"
+> POST 1256 /_sim/set {"refuse": {"eid": 0.1}}
+200 OK
+Content-Type: application/json
+now refuse: {"eid": 0.1}
+now calls: ["heos://player/get_players", "heos://player/get_volume?pid=abc", "heos://player/get_volume?pid=0", "heos://player/get_volume?pid=-0", "heos://player/get_players", "heos://player/get_volume?pid=-1234", "heos://player/get_volume?pid=5", "heos://player/get_players", "heos://system/heart_beat", "heos://player/set_mute?pid=77&state=on", "heos://player/set_mute?pid=77&state=on", "heos://player/set_mute?pid=77&state=on", "heos://player/set_mute?pid=77&state=on", "heos://player/set_mute?pid=77&state=on", "heos://player/set_mute?pid=77&state=on", "heos://player/set_mute?pid=77&state=on", "heos://player/set_mute?pid=77&state=on", "heos://player/set_mute?pid=77&state=on", "heos://player/set_mute?pid=77&state=on"]
+> 1255 #30 "heos://player/set_mute?pid=77&state=on\r\n"
+"{\"heos\": {\"command\": \"event/player_volume_changed\", \"message\": \"pid=1&level=5&mute=off\"}}\r\n"
+"{\"heos\": {\"command\": \"player/set_mute\", \"result\": \"fail\", \"message\": \"eid=0.1\"}}\r\n"
+> POST 1256 /_sim/set {"refuse": {"text": "é "}}
+200 OK
+Content-Type: application/json
+now refuse: {"text": "\u00e9\u2028"}
+now calls: ["heos://player/get_players", "heos://player/get_volume?pid=abc", "heos://player/get_volume?pid=0", "heos://player/get_volume?pid=-0", "heos://player/get_players", "heos://player/get_volume?pid=-1234", "heos://player/get_volume?pid=5", "heos://player/get_players", "heos://system/heart_beat", "heos://player/set_mute?pid=77&state=on", "heos://player/set_mute?pid=77&state=on", "heos://player/set_mute?pid=77&state=on", "heos://player/set_mute?pid=77&state=on", "heos://player/set_mute?pid=77&state=on", "heos://player/set_mute?pid=77&state=on", "heos://player/set_mute?pid=77&state=on", "heos://player/set_mute?pid=77&state=on", "heos://player/set_mute?pid=77&state=on", "heos://player/set_mute?pid=77&state=on", "heos://player/set_mute?pid=77&state=on"]
+> 1255 #31 "heos://player/set_mute?pid=77&state=on\r\n"
+"{\"heos\": {\"command\": \"event/player_volume_changed\", \"message\": \"pid=1&level=5&mute=off\"}}\r\n"
+"{\"heos\": {\"command\": \"player/set_mute\", \"result\": \"fail\", \"message\": \"text=\\u00e9\\u2028\"}}\r\n"
+> GET 1256 /_sim/state 
+200 OK
+Content-Type: application/json
+now calls: ["heos://player/get_players", "heos://player/get_volume?pid=abc", "heos://player/get_volume?pid=0", "heos://player/get_volume?pid=-0", "heos://player/get_players", "heos://player/get_volume?pid=-1234", "heos://player/get_volume?pid=5", "heos://player/get_players", "heos://system/heart_beat", "heos://player/set_mute?pid=77&state=on", "heos://player/set_mute?pid=77&state=on", "heos://player/set_mute?pid=77&state=on", "heos://player/set_mute?pid=77&state=on", "heos://player/set_mute?pid=77&state=on", "heos://player/set_mute?pid=77&state=on", "heos://player/set_mute?pid=77&state=on", "heos://player/set_mute?pid=77&state=on", "heos://player/set_mute?pid=77&state=on", "heos://player/set_mute?pid=77&state=on", "heos://player/set_mute?pid=77&state=on", "heos://player/set_mute?pid=77&state=on"]

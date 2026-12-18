@@ -69,23 +69,22 @@ func TestWhereATVWorksComesFirst(t *testing.T) {
 	}
 }
 
-// beam-core tv does the TV's half for the kinds with no tool left, and an LG TV's when none
-// is set up, as the bash beam takes it.
-func TestTVHalfKinds(t *testing.T) {
-	half := func(config string, args ...string) (int, string, string) {
+// beam tv help is selected by kind.
+func TestTVHelpKinds(t *testing.T) {
+	run := func(config string, args ...string) (int, string, string) {
 		sandbox(t, config)
 		var out, errOut bytes.Buffer
-		b := &beam{argv: args, stdout: &out, stderr: &errOut}
-		return b.tvHalf(context.Background(), args), out.String(), errOut.String()
+		b := &beam{stdout: &out, stderr: &errOut}
+		return b.run(context.Background(), append([]string{"tv"}, args...)), out.String(), errOut.String()
 	}
-	if code, out, err := half("BEAM_TV_den=\"dlna 127.250.250.250\"\n", "--help"); code != 2 || out != "" ||
-		err != "beam: den is a dlna TV; beam-core tv has LG, Samsung, Android, Google Cast and HDMI-CEC TVs only\n" {
+	if code, out, err := run("BEAM_TV_den=\"dlna 127.250.250.250\"\n", "--help"); code != 1 || out != "" ||
+		err != "beam: den is set up for casting only (kind dlna): beam cast, vol, mute work; '--help' doesn't\n" {
 		t.Errorf("dlna: exit %d, %q, %q", code, out, err)
 	}
-	if code, out, err := half("BEAM_TV_den=\"cec auto\"\n", "--help"); code != 0 || !strings.Contains(out, "over HDMI-CEC") {
+	if code, out, err := run("BEAM_TV_den=\"cec auto\"\n", "--help"); code != 0 || !strings.Contains(out, "over HDMI-CEC") {
 		t.Errorf("cec: exit %d, %q, %q", code, out, err)
 	}
-	if code, out, err := half("", "--help"); code != 0 || out == "" || strings.Contains(out, "over HDMI-CEC") {
+	if code, out, err := run("", "--help"); code != 0 || out == "" || strings.Contains(out, "over HDMI-CEC") {
 		t.Errorf("none set up: exit %d, %q, %q", code, out, err)
 	}
 }
@@ -104,37 +103,31 @@ func TestCECIsASupporter(t *testing.T) {
 	}
 }
 
-// beam adapters is Go's whatever the settings and BEAM_NO_CORE say, with no TV set up, after
-// a TV's name too; its arguments are checked before anything runs.
+// beam adapters runs even with broken settings or no TV, and checks arguments first.
 func TestAdapters(t *testing.T) {
-	sandbox(t, "BEAM_TV=gone\nBEAM_TV_desk=\"cec auto\"\nX=$HOME\n") // a config Go hands back for anything else
+	sandbox(t, "BEAM_TV=gone\nBEAM_TV_desk=\"cec auto\"\nX=$HOME\n") // not plain settings
 	t.Setenv("PATH", t.TempDir())                                    // no cec-client
 	run := func(args ...string) (int, string) {
-		got := handedOver(t)
 		var out, errOut bytes.Buffer
-		b := &beam{argv: args, script: "/nonexistent", stdout: &out, stderr: &errOut}
+		b := &beam{stdout: &out, stderr: &errOut}
 		code := b.run(context.Background(), args)
-		if len(*got) != 0 || out.Len() != 0 {
-			t.Errorf("%q: handed over %q, said %q", args, *got, out.String())
+		if out.Len() != 0 {
+			t.Errorf("%q: said %q", args, out.String())
 		}
 		return code, errOut.String()
 	}
-	for _, noCore := range []string{"", "1"} {
-		t.Setenv("BEAM_NO_CORE", noCore)
-		for _, args := range [][]string{{"adapters"}, {"adapters", "--json"}, {"-t", "nosuch", "adapters"}} {
-			// off Linux it says it needs Linux
-			if code, err := run(args...); code != 1 || !strings.HasPrefix(err, "beam: cec-client isn't installed.") &&
-				!strings.HasPrefix(err, "beam: HDMI-CEC needs Linux") {
-				t.Errorf("%q: exit %d, %q", args, code, err)
-			}
-		}
-		for _, args := range [][]string{{"adapters", "x"}, {"adapters", "--json", "x"}, {"adapters", "--json", "--json"}} {
-			if code, err := run(args...); code != 2 || err != "beam: usage: beam adapters [--json]\n" {
-				t.Errorf("%q: exit %d, %q", args, code, err)
-			}
+	for _, args := range [][]string{{"adapters"}, {"adapters", "--json"}, {"-t", "nosuch", "adapters"}} {
+		// off Linux it says it needs Linux
+		if code, err := run(args...); code != 1 || !strings.HasPrefix(err, "beam: cec-client isn't installed.") &&
+			!strings.HasPrefix(err, "beam: HDMI-CEC needs Linux") {
+			t.Errorf("%q: exit %d, %q", args, code, err)
 		}
 	}
-	t.Setenv("BEAM_NO_CORE", "")
+	for _, args := range [][]string{{"adapters", "x"}, {"adapters", "--json", "x"}, {"adapters", "--json", "--json"}} {
+		if code, err := run(args...); code != 2 || err != "beam: usage: beam adapters [--json]\n" {
+			t.Errorf("%q: exit %d, %q", args, code, err)
+		}
+	}
 	sandbox(t, "BEAM_TV_desk=\"cec auto\"\n")
 	t.Setenv("PATH", t.TempDir())
 	if code, err := run("desk", "adapters", "x"); code != 2 || err != "beam: usage: beam adapters [--json]\n" {

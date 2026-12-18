@@ -46,12 +46,12 @@ func TestLibraryOneServerThatIsntOne(t *testing.T) {
 	})
 	said := "beam: a: " + odd + " didn't answer like a media server (it sent something else); is the address right?\n"
 	for _, args := range [][]string{{"library", "recent"}, {"library", "search", "x"}} {
-		code, out, errs, _, _ := runBeam(t, args...)
+		code, out, errs, _ := runBeam(t, args...)
 		if want := fmt.Sprintf("%-24s %s\n", "b:m1", "Two [2Jspaces (2016)"); code != 0 || out != want || errs != said {
 			t.Errorf("%v: exit %d, %q %q", args, code, out, errs)
 		}
 	}
-	if code, out, errs, _, _ := runBeam(t, "library", "recent", "--library", "a"); code != 1 || out != "" || errs != said {
+	if code, out, errs, _ := runBeam(t, "library", "recent", "--library", "a"); code != 1 || out != "" || errs != said {
 		t.Errorf("exit %d, %q %q", code, out, errs)
 	}
 }
@@ -66,7 +66,7 @@ func TestLibraryStopsAtASignal(t *testing.T) {
 	})
 	mediaServer(t, "b", "plex", func(w http.ResponseWriter, r *http.Request) { t.Error("asked") })
 	start := time.Now()
-	code, out, errs, b, _ := runBeam(t, "library", "recent")
+	code, out, errs, b := runBeam(t, "library", "recent")
 	if code != 130 || b.endBy != syscall.SIGINT || out+errs != "" || time.Since(start) > 5*time.Second {
 		t.Errorf("exit %d by %v after %v: %q %q", code, b.endBy, time.Since(start), out, errs)
 	}
@@ -82,7 +82,7 @@ func TestLibraryAddStopsAtASignal(t *testing.T) {
 	}))
 	defer srv.Close()
 	stdinFrom(t, "tok-3f9a1c0d5e7b4a2f\n")
-	code, out, errs, b, _ := runBeam(t, "library", "add", "plex", srv.URL)
+	code, out, errs, b := runBeam(t, "library", "add", "plex", srv.URL)
 	if code != 143 || b.endBy != syscall.SIGTERM || out != "" || strings.Contains(errs, "beam:") || configNow(t) != "" {
 		t.Errorf("exit %d by %v: %q %q, config %q", code, b.endBy, out, errs, configNow(t))
 	}

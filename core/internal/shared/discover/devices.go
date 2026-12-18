@@ -59,6 +59,7 @@ func Find(ctx context.Context, nets []Network) (found []Device, short Shortfall,
 	}()
 	go func() { defer wg.Done(); open = openPorts(ctx, nets, lgPort, samsungPort, androidPort) }()
 	wg.Wait()
+	described := relocate(ctx, nets, said) // a TV with two addresses, at its description's
 
 	seen := map[netip.Addr]bool{}
 	for ip := range said {
@@ -86,8 +87,8 @@ func Find(ctx context.Context, nets []Network) (found []Device, short Shortfall,
 			if h == nil {
 				h = &heard{}
 			}
-			var desc description
-			if h.location != "" {
+			desc, had := described[ip]
+			if !had && h.location != "" {
 				desc = describe(ask(ctx, h.location, ip))
 			}
 			c, isCast := casts[ip]

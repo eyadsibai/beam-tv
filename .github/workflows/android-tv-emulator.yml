@@ -1,12 +1,12 @@
 # beam against a real Google TV: an emulator (Google's google-tv system image, which ships the
 # Android TV Remote Service), paired and driven by the real beam commands, with each result
 # checked inside the TV over adb. The suite runs twice per boot on one pairing: the Go beam doing
-# each command (it pairs), then the bash beam having beam-core do the TV's part, as it does in a
-# scene or with a speaker linked. See CONTRIBUTING.md to run it locally.
+# each command (it pairs), then reusing the same pairing on the second run. See CONTRIBUTING.md to run it locally.
 name: Android TV emulator
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]  # a draft runs nothing here until it's ready
     paths:
       - .local/bin/beam
       - core/**
@@ -42,6 +42,8 @@ env:
 
 jobs:
   emulator:
+    # Not for a draft: marking it ready runs it (ready_for_review)
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:
@@ -53,7 +55,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
-      # beam-core, which does the TV's commands
+      # beam, which does the TV's commands
       - uses: actions/setup-go@v5
         with:
           go-version-file: core/go.mod
@@ -110,18 +112,16 @@ jobs:
       - name: Emulator suite
         env:
           BEAM_EMULATOR: "1"
-          BEAM_IMPL: go
         run: |
-          (cd core && go build -o "$RUNNER_TEMP/beam-core" ./cmd/beam-core)
-          echo "BEAM_CORE=$RUNNER_TEMP/beam-core" >> "$GITHUB_ENV"
+          (cd core && go build -o ../.local/bin/beam ./cmd/beam)
+          echo "BEAM_BIN=$GITHUB_WORKSPACE/.local/bin/beam" >> "$GITHUB_ENV"
           echo "BEAM_EMULATOR_HOME=$RUNNER_TEMP/beam-emulator" >> "$GITHUB_ENV"
-          BEAM_CORE=$RUNNER_TEMP/beam-core BEAM_EMULATOR_HOME=$RUNNER_TEMP/beam-emulator \
+          BEAM_BIN=$GITHUB_WORKSPACE/.local/bin/beam BEAM_EMULATOR_HOME=$RUNNER_TEMP/beam-emulator \
             uvx --with pytest pytest -v -rs tests/emulator
 
-      - name: Emulator suite (the bash beam's way, beam-core tv)
+      - name: Emulator suite (reuse the pairing)
         env:
           BEAM_EMULATOR: "1"
-          BEAM_IMPL: python
         run: uvx --with pytest pytest -v -rs tests/emulator
 
       - name: Logs and a screenshot on failure

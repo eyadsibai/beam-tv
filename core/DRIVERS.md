@@ -2,7 +2,7 @@
 
 A driver is one kind of TV or speaker (`lg`, `samsung`, `androidtv`, `cec`, `cast`, ...) inside the one Go `beam`. This page says how to add one. Read [docs/go-redesign.md](../docs/go-redesign.md) first for why the code is shaped this way. Read `internal/drivers/lg` for a complete example.
 
-While a kind's Python tool still exists, its driver is a **port**: `beam` must print exactly what it printed through that tool, byte for byte, until every driver is in Go. One wording for every TV comes after that, in its own PR.
+All current TV and speaker drivers are Go. Preserve the existing CLI contract when changing a driver. One wording for every TV comes after that, in its own PR.
 
 ## 1. The package
 
@@ -22,7 +22,7 @@ Build only on what's shared, and add to `shared/` whatever a second driver would
 |---|---|
 | `device` | the interfaces below, the typed errors, the registry |
 | `dlna` | `Volume`, `SetVolume`, `GetMute`, `SetMute`, `State`, `Seek` on any DLNA renderer. They return errors and never exit; an error's text is what the dlna tool says after `dlna: ` |
-| `shared/apps` | the apps Beam knows by name and their IDs per kind (`Find`, `Known`, `App.IDs`), a copy of `tvapps.py` held equal to it by a test |
+| `shared/apps` | the apps Beam knows by name and their IDs per kind (`Find`, `Known`, `App.IDs`); the favourites (`BEAM_APPS`) and which of them a TV can open (`Check`); what to call the app on a TV's screen (`ScreenName`) |
 | `shared/term` | the raw terminal for a remote: `Get`, `Set` (at once: it never waits for output nobody reads), `MakeRaw`, `Readable`, `Interruptible` |
 | `shared/ws`, `ws/wstest` | WebSocket client (TLS with self-signed certificates and the RSA suites old TVs need), and a fake server for tests |
 | `shared/netdial` | every connection and name lookup: `Dialer` for `net.Dialer`, `DialTLS` for `tls.Dialer`, `LookupIPAddr`, `ResolveUDP4`. A release has no cgo, and Go alone doesn't find a `.local` name on Linux; a test fails if `net` or `tls` dials anywhere else |
@@ -116,14 +116,13 @@ func New(c device.SpeakerConfig) (device.Speaker, error) { ... } // BEAM_SPEAKER
 ```
 
 - `Speaker`: `Info`, `Volume`, `SetVolume` (a level, or `Step` in **points** of volume: `cli` passes ±5 for `vol up|down`, where a TV's step is one key press), `Mute` and `Status` (volume, mute and playback, any part of which may be missing). Each call is a request of its own; there's no session.
-- Optional: `SpeakerReader` (the mute, and what plays, each asked alone), which every kind has for `beam-core speaker`, and `SonosCommander` (that and `beam sonos`'s own `relative_volume`).
+- Optional: `SpeakerReader` (the mute, and what plays, each asked alone), which every kind has for direct speaker commands, and `SonosCommander` (that and `beam sonos`'s own `relative_volume`).
 - Errors are `*device.Error` whose `Msg` is the whole sentence, in the kind's voice (`speakerVoices` in `cli/speaker.go`: the prefix, and how a bad volume is said). That sentence may quote the speaker, so it goes to stderr only. The log gets Beam's own words from the error's kind: `ErrNoAnswer` (no reply), `ErrRefused` (the speaker said no), `ErrBadReply` (it answered without what was asked), `ErrCantDo` (it can't be used as it's set up).
 - A setup the driver can't use at all (a bad `port=` or `pid=`) is `New`'s error, a plain sentence: for HEOS and MusicCast `cli` says it in the kind's voice, after checking the volume asked for, and exits 2 (`saysSetup`). What's found out only when it's used (a bad address or `zone=`) is an `ErrCantDo` from the methods, exit 1.
 - What the drivers share is in `drivers/speakerutil`: an HTTP transport that goes to the speaker and nowhere else, the address and `port=` checks, `Printable` (a speaker's text on its way to the terminal), and Python's words for a failed connection. Their tests start from `speakerutil/speakertest` (a scratch home, and a dial held to loopback).
 - HEOS (`drivers/heos`) is a line of text a command over TCP 1255; MusicCast (`drivers/musiccast`) is JSON over HTTP. Both hold a whole command to 4 s, connecting and every request included, and a reply to 256 KiB. An error never holds Go's own text for a reply it couldn't read, which quotes the speaker.
 - The Sonos driver differs from `sonos.py`, the Python Beam had before it, on purpose in a few places, kept to the minimum: no HTTP proxy from the environment, no redirects followed (urllib followed 301, 302 and 303 as a GET; here a 3xx is a refusal like any other status that isn't 2xx), a number past Go's `int` is refused (Python's `int()` had no limit), and a non-decimal digit in a reply (`²`) is a clean error where `sonos.py` crashed. Everything else, error wording included, is byte for byte (urllib wraps only a failure while connecting or sending in `<urlopen error ...>`; one while waiting for the reply is bare, and `soap.go` tells them apart with an `httptrace` hook).
 - A speaker needs no TV of a Go kind: `beam vol`, `mute` and `unmute` with a speaker go to it whatever the TV (`cli.run` resolves the speaker before the TV kind check), and `beam sonos` needs no TV at all. `beam status` asks the speaker while it asks the TV; a speaker that fails is a `?` in its line (`reachable: false` in the JSON) and a DEBUG line in the log, never an error. Everything else is the TV's, whatever speaker is linked.
-- `beam-core speaker <kind> <host> [k=v ...] <command>` (`cli/speakertool.go`) is the same drivers for the bash `beam` (`core_speaker` there), which has no other way to a speaker. Its command lines are those of the two Python tools it replaced, `sonos.py` and `speaker.py`. `beam sonos <anything else>` runs soco-cli (`cli/soco.go`).
 
 Each kind is added to `speakerVoices` (`cli/speaker.go`) in the PR that lands it, with its simulator in `tests/contract/speaker_harness.py`.
 
@@ -193,7 +192,6 @@ The rest of what a test needs:
 | `beam remote` | `tm := h.Terminal("remote")`, then `tm.WaitFor`, `tm.WaitRaw`, `tm.Type`, `tm.WantEnd` (the exit code, and the terminal's settings put back) |
 | something that takes a moment | `h.Until("the TV to be off", func() bool { ... })`, never a sleep; `h.Within(10*time.Second, ...)` where how soon matters |
 | another program `beam` runs | `h.Stub(name, script)`; or one in Go, which `Main` is given and `h.Install(name)` puts on the `PATH` (the CEC suite's `cec-client`) |
-| whether Go did it, or the bash `beam` | `h.CoreRuns()`, what `beam-core` was run with; `contract.InGo()` |
 
 When a suite's tests say the same few things about the TV, give them a `home` type of their own with those checks (`wantSent`, `wantUntouched`), as [internal/contract/cec](internal/contract/cec/cec_test.go) does. Name a test for what it shows: `TestVolume_StopsOncePastIt`. One that holds `beam` to something it shouldn't do, until that's fixed, has Today in its name and says what should happen: `TestClientGone_Today_TheBashBeamsStatusGoesOn`.
 
@@ -201,33 +199,13 @@ Run them as CI does, where what a test lacks fails it rather than skips it:
 
 ```sh
 BEAM_CONTRACT_STRICT=1 go test -race ./internal/contract/...
-BEAM_CONTRACT_STRICT=1 BEAM_IMPL=python go test ./internal/contract/...   # the bash beam; a kind with no bash side has nothing here
 ```
 
 To see that a suite would catch a mistake, make one: change a line of the driver and run it. A change that nothing catches is a test to write.
 
-### In Python, for the kinds that haven't moved
+### A new device contract
 
-One suite a kind in `tests/contract/`, run against both implementations:
-
-- **`<kind>_harness.py`**, modelled on `lg_harness.py`:
-  - it starts the simulator (`tests/sim/<kind>_sim.py`) on a loopback address of its own (any free `127.x.y.z` on Linux, so two runs at once don't collide);
-  - it makes a scratch `Home` with that TV set up.
-- **`test_beam_<kind>.py`** drives the real bash `beam` two ways:
-  - `BEAM_IMPL=python` runs it with `BEAM_NO_CORE=1`, so the Python tool runs;
-  - `BEAM_IMPL=go` runs it with `beam-core` beside it, and a shim of the Python tool on the PATH that records each run. A Go beam that hands the command back can't pass.
-- Text that comes from a library or the OS (`(<why>)`) is pinned by shape with a regex, as `unreachable()` does for LG.
-
-**The driver marker.** Give the harness a switch, `<KIND>_DRIVER = False`. While it's `False`, the Go cases skip with a reason, and a `HandedBack` test checks that every command still goes back to bash. The PR that lands the driver sets it to `True`. From then on, any run of the Python tool under `BEAM_IMPL=go` fails. It is a switch, not a probe, so a driver that quietly starts handing commands back fails instead of skipping. A driver that lands in parts says which commands are in so far: an `in_go(args)` in the harness says which runs must not reach the Python tool; for the others it checks the opposite, that the command went back to bash. Once the Python tool is removed, the suite runs with `BEAM_IMPL=go` only, with a stub by the tool's name on the PATH that fails the test that runs it (`lg_harness.py`, `samsung_harness.py`).
-
-Run both ways in strict mode (`BEAM_CONTRACT_STRICT=1`, as CI does). There, a port that's taken or a missing `uv` fails instead of skipping:
-
-```sh
-BEAM_CONTRACT_STRICT=1 python3 -B -m unittest discover -s tests/contract
-BEAM_CONTRACT_STRICT=1 BEAM_IMPL=go BEAM_CORE=$PWD/.local/bin/beam-core python3 -B -m unittest discover -s tests/contract
-```
-
-The test count must not change except by the tests you add.
+Add a sealed Go contract suite under `core/internal/contract/<kind>` using a simulator or local stand-in. Test the real `beam` CLI, including output, exit status, device requests, pairing and refusal cases. Set `BEAM_BIN` to the absolute path of a packaged executable when checking an artifact; use `-count=1`. Keep historical fixture expectations stable and use Go tests for new Go behavior.
 
 ## 5. Hermetic tests (strict)
 

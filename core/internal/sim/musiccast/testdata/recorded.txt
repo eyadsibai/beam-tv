@@ -1,0 +1,2712 @@
+> reset
+200 OK
+Content-Type: application/json
+{"host": "HOST", "zones": {"main": {"min": 0, "max": 161, "step": 1, "volume": 80, "mute": false}, "zone2": {"min": 0, "max": 60, "step": 2, "volume": 30, "mute": false}}, "mode": "ok", "code": 0, "no_range": false, "requests": [], "redirected": 0}
+> reset
+200 OK
+Content-Type: application/json
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+200 OK
+Content-Type: application/json
+{"response_code": 0, "power": "on", "sleep": 0, "volume": 80, "mute": false, "max_volume": 161, "input": "hdmi1"}
+> GET 8080 /YamahaExtendedControl/v1/system/getFeatures 
+200 OK
+Content-Type: application/json
+{"response_code": 0, "system": {"func_list": []}, "zone": [{"id": "main", "func_list": ["power", "volume", "mute"], "range_step": [{"id": "volume", "min": 0, "max": 161, "step": 1}]}, {"id": "zone2", "func_list": ["power", "volume", "mute"], "range_step": [{"id": "volume", "min": 0, "max": 60, "step": 2}]}]}
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+200 OK
+Content-Type: application/json
+(the reply at line 11)
+> GET 8080 /YamahaExtendedControl/v1/system/getFeatures 
+200 OK
+Content-Type: application/json
+(the reply at line 15)
+> GET 8080 /YamahaExtendedControl/v1/zone2/getStatus 
+200 OK
+Content-Type: application/json
+{"response_code": 0, "power": "on", "sleep": 0, "volume": 30, "mute": false, "max_volume": 60, "input": "hdmi1"}
+> GET 8080 /YamahaExtendedControl/v1/system/getFeatures 
+200 OK
+Content-Type: application/json
+(the reply at line 15)
+> GET 8080 /YamahaExtendedControl/v1/zone2/getStatus 
+200 OK
+Content-Type: application/json
+(the reply at line 27)
+> GET 8080 /YamahaExtendedControl/v1/system/getFeatures 
+200 OK
+Content-Type: application/json
+(the reply at line 15)
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+200 OK
+Content-Type: application/json
+(the reply at line 11)
+> GET 8080 /YamahaExtendedControl/v1/system/getFeatures 
+200 OK
+Content-Type: application/json
+(the reply at line 15)
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+200 OK
+Content-Type: application/json
+(the reply at line 11)
+> GET 8080 /YamahaExtendedControl/v1/system/getFeatures 
+200 OK
+Content-Type: application/json
+(the reply at line 15)
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+200 OK
+Content-Type: application/json
+(the reply at line 11)
+> GET 8080 /YamahaExtendedControl/v1/system/getFeatures 
+200 OK
+Content-Type: application/json
+(the reply at line 15)
+> GET 8080 /YamahaExtendedControl/v1/zone2/getStatus 
+200 OK
+Content-Type: application/json
+(the reply at line 27)
+> GET 8080 /YamahaExtendedControl/v1/system/getFeatures 
+200 OK
+Content-Type: application/json
+(the reply at line 15)
+> GET 8080 /YamahaExtendedControl/v1/zone2/getStatus 
+200 OK
+Content-Type: application/json
+(the reply at line 27)
+> GET 8080 /YamahaExtendedControl/v1/system/getFeatures 
+200 OK
+Content-Type: application/json
+(the reply at line 15)
+> GET 8080 /YamahaExtendedControl/v1/zone2/setVolume?volume=60 
+200 OK
+Content-Type: application/json
+{"response_code": 0}
+> GET 8080 /_sim/state 
+200 OK
+Content-Type: application/json
+now zones: {"main": {"min": 0, "max": 161, "step": 1, "volume": 80, "mute": false}, "zone2": {"min": 0, "max": 60, "step": 2, "volume": 60, "mute": false}}
+now requests: [{"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/system/getFeatures", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/system/getFeatures", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/system/getFeatures", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone2/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/system/getFeatures", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone2/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/system/getFeatures", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone2/setVolume?volume=60", "agent": "Go-http-client/1.1"}]
+> reset
+200 OK
+Content-Type: application/json
+now zones: {"main": {"min": 0, "max": 161, "step": 1, "volume": 80, "mute": false}, "zone2": {"min": 0, "max": 60, "step": 2, "volume": 30, "mute": false}}
+now requests: []
+> GET 8080 /YamahaExtendedControl/v1/zone2/getStatus 
+200 OK
+Content-Type: application/json
+(the reply at line 27)
+> GET 8080 /YamahaExtendedControl/v1/system/getFeatures 
+200 OK
+Content-Type: application/json
+(the reply at line 15)
+> reset
+200 OK
+Content-Type: application/json
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+200 OK
+Content-Type: application/json
+(the reply at line 11)
+> GET 8080 /YamahaExtendedControl/v1/system/getFeatures 
+200 OK
+Content-Type: application/json
+(the reply at line 15)
+> POST 8080 /_sim/set {"zones": {"main": {"mute": true, "volume": 161}}}
+200 OK
+Content-Type: application/json
+now zones: {"main": {"min": 0, "max": 161, "step": 1, "volume": 161, "mute": true}, "zone2": {"min": 0, "max": 60, "step": 2, "volume": 30, "mute": false}}
+now requests: [{"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/system/getFeatures", "agent": "Go-http-client/1.1"}]
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+200 OK
+Content-Type: application/json
+{"response_code": 0, "power": "on", "sleep": 0, "volume": 161, "mute": true, "max_volume": 161, "input": "hdmi1"}
+> GET 8080 /YamahaExtendedControl/v1/system/getFeatures 
+200 OK
+Content-Type: application/json
+(the reply at line 15)
+> reset
+200 OK
+Content-Type: application/json
+now zones: {"main": {"min": 0, "max": 161, "step": 1, "volume": 80, "mute": false}, "zone2": {"min": 0, "max": 60, "step": 2, "volume": 30, "mute": false}}
+now requests: []
+> POST 8080 /_sim/set {"mode": "http500"}
+200 OK
+Content-Type: application/json
+now mode: "http500"
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+500 Internal Server Error
+Content-Type: text/html
+<html>Internal Server Error</html>
+> reset
+200 OK
+Content-Type: application/json
+now mode: "ok"
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+200 OK
+Content-Type: application/json
+(the reply at line 11)
+> GET 8080 /YamahaExtendedControl/v1/system/getFeatures 
+200 OK
+Content-Type: application/json
+(the reply at line 15)
+> POST 8080 /_sim/set {"zones": {"main": {"mute": true}}}
+200 OK
+Content-Type: application/json
+now zones: {"main": {"min": 0, "max": 161, "step": 1, "volume": 80, "mute": true}, "zone2": {"min": 0, "max": 60, "step": 2, "volume": 30, "mute": false}}
+now requests: [{"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/system/getFeatures", "agent": "Go-http-client/1.1"}]
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+200 OK
+Content-Type: application/json
+{"response_code": 0, "power": "on", "sleep": 0, "volume": 80, "mute": true, "max_volume": 161, "input": "hdmi1"}
+> GET 8080 /YamahaExtendedControl/v1/system/getFeatures 
+200 OK
+Content-Type: application/json
+(the reply at line 15)
+> reset
+200 OK
+Content-Type: application/json
+now zones: {"main": {"min": 0, "max": 161, "step": 1, "volume": 80, "mute": false}, "zone2": {"min": 0, "max": 60, "step": 2, "volume": 30, "mute": false}}
+now requests: []
+> POST 8080 /_sim/set {"mode": "not-json"}
+200 OK
+Content-Type: application/json
+now mode: "not-json"
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+200 OK
+Content-Type: text/html
+<html>[2Jnot musiccast</html>
+> POST 8080 /_sim/set {"mode": "http500"}
+200 OK
+Content-Type: application/json
+now mode: "http500"
+now requests: [{"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}]
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+500 Internal Server Error
+Content-Type: text/html
+<html>Internal Server Error</html>
+> reset
+200 OK
+Content-Type: application/json
+now mode: "ok"
+now requests: []
+> POST 8080 /_sim/set {"mode": "cut-chunk"}
+200 OK
+Content-Type: application/json
+now mode: "cut-chunk"
+> GET 8080 /YamahaExtendedControl/v1/main/setMute?enable=true 
+200 OK
+cut short
+{"response_code": 0}
+> reset
+200 OK
+Content-Type: application/json
+now mode: "ok"
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+200 OK
+Content-Type: application/json
+(the reply at line 11)
+> GET 8080 /YamahaExtendedControl/v1/system/getFeatures 
+200 OK
+Content-Type: application/json
+(the reply at line 15)
+> GET 8080 /YamahaExtendedControl/v1/main/setMute?enable=true 
+200 OK
+Content-Type: application/json
+{"response_code": 0}
+> GET 8080 /_sim/state 
+200 OK
+Content-Type: application/json
+now zones: {"main": {"min": 0, "max": 161, "step": 1, "volume": 80, "mute": true}, "zone2": {"min": 0, "max": 60, "step": 2, "volume": 30, "mute": false}}
+now requests: [{"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/system/getFeatures", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setMute?enable=true", "agent": "Go-http-client/1.1"}]
+> reset
+200 OK
+Content-Type: application/json
+now zones: {"main": {"min": 0, "max": 161, "step": 1, "volume": 80, "mute": false}, "zone2": {"min": 0, "max": 60, "step": 2, "volume": 30, "mute": false}}
+now requests: []
+> POST 8080 /_sim/set {"mode": "redirect"}
+200 OK
+Content-Type: application/json
+now mode: "redirect"
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+302 Found
+Content-Type: application/json
+Location: http://HOST:8080/_sim/redirected
+
+> GET 8080 /YamahaExtendedControl/v1/main/setMute?enable=false 
+302 Found
+Content-Type: application/json
+Location: http://HOST:8080/_sim/redirected
+
+> GET 8080 /_sim/state 
+200 OK
+Content-Type: application/json
+now requests: [{"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setMute?enable=false", "agent": "Go-http-client/1.1"}]
+> reset
+200 OK
+Content-Type: application/json
+now mode: "ok"
+now requests: []
+> POST 8080 /_sim/set {"mode": "short"}
+200 OK
+Content-Type: application/json
+now mode: "short"
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+200 OK
+cut short, at 113 of the 212 bytes it said
+(the reply at line 11)
+> GET 8080 /YamahaExtendedControl/v1/system/getFeatures 
+200 OK
+cut short, at 309 of the 408 bytes it said
+(the reply at line 15)
+> reset
+200 OK
+Content-Type: application/json
+now mode: "ok"
+> POST 8080 /_sim/set {"mode": "drip"}
+200 OK
+Content-Type: application/json
+now mode: "drip"
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+200 OK
+Content-Type: application/json
+cut short by the deadline
+> reset
+200 OK
+Content-Type: application/json
+now mode: "ok"
+> POST 8080 /_sim/set {"mode": "bad-status"}
+200 OK
+Content-Type: application/json
+now mode: "bad-status"
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+not HTTP
+> reset
+200 OK
+Content-Type: application/json
+now mode: "ok"
+> POST 8080 /_sim/set {"mode": "not-json"}
+200 OK
+Content-Type: application/json
+now mode: "not-json"
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+200 OK
+Content-Type: text/html
+<html>[2Jnot musiccast</html>
+> reset
+200 OK
+Content-Type: application/json
+now mode: "ok"
+> GET 8080 /_sim/state 
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> GET 8080 /_sim/state 
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> GET 8080 /_sim/state 
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> GET 8080 /YamahaExtendedControl/v1/zone3/getStatus 
+200 OK
+Content-Type: application/json
+{"response_code": 3}
+> GET 8080 /YamahaExtendedControl/v1/zone3/setMute?enable=true 
+200 OK
+Content-Type: application/json
+{"response_code": 3}
+> reset
+200 OK
+Content-Type: application/json
+> POST 8080 /_sim/set {"mode": "http500"}
+200 OK
+Content-Type: application/json
+now mode: "http500"
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+500 Internal Server Error
+Content-Type: text/html
+<html>Internal Server Error</html>
+> reset
+200 OK
+Content-Type: application/json
+now mode: "ok"
+> POST 8080 /_sim/set {"mode": "huge"}
+200 OK
+Content-Type: application/json
+now mode: "huge"
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+200 OK
+Content-Type: application/json
+(307229 bytes, SHA-256 c17a4672250f55fd4f7f897978c41351cac1af8efb20a20d3d97916fdbb3661f)
+> reset
+200 OK
+Content-Type: application/json
+now mode: "ok"
+> POST 8080 /_sim/set {"mode": "hangup"}
+200 OK
+Content-Type: application/json
+now mode: "hangup"
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+hung up on
+> GET 8080 /YamahaExtendedControl/v1/main/setMute?enable=true 
+hung up on
+> reset
+200 OK
+Content-Type: application/json
+now mode: "ok"
+> POST 8080 /_sim/set {"mode": "many-headers"}
+200 OK
+Content-Type: application/json
+now mode: "many-headers"
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+200 OK
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+(the reply at line 11)
+> GET 8080 /YamahaExtendedControl/v1/system/getFeatures 
+200 OK
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+(the reply at line 15)
+> reset
+200 OK
+Content-Type: application/json
+now mode: "ok"
+> GET 8080 /YamahaExtendedControl/v1/main/setMute?enable=true 
+200 OK
+Content-Type: application/json
+{"response_code": 0}
+> GET 8080 /_sim/state 
+200 OK
+Content-Type: application/json
+now zones: {"main": {"min": 0, "max": 161, "step": 1, "volume": 80, "mute": true}, "zone2": {"min": 0, "max": 60, "step": 2, "volume": 30, "mute": false}}
+now requests: [{"path": "/YamahaExtendedControl/v1/main/setMute?enable=true", "agent": "Go-http-client/1.1"}]
+> GET 8080 /YamahaExtendedControl/v1/main/setMute?enable=false 
+200 OK
+Content-Type: application/json
+{"response_code": 0}
+> GET 8080 /_sim/state 
+200 OK
+Content-Type: application/json
+now zones: {"main": {"min": 0, "max": 161, "step": 1, "volume": 80, "mute": false}, "zone2": {"min": 0, "max": 60, "step": 2, "volume": 30, "mute": false}}
+now requests: [{"path": "/YamahaExtendedControl/v1/main/setMute?enable=true", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setMute?enable=false", "agent": "Go-http-client/1.1"}]
+> GET 8080 /_sim/state 
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+now requests: []
+> reset
+200 OK
+Content-Type: application/json
+> POST 8080 /_sim/set {"zones": {"main": {"max": 10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000}}, "no_range": true}
+200 OK
+Content-Type: application/json
+now zones: {"main": {"min": 0, "max": 10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000, "step": 1, "volume": 80, "mute": false}, "zone2": {"min": 0, "max": 60, "step": 2, "volume": 30, "mute": false}}
+now no_range: true
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+200 OK
+Content-Type: application/json
+{"response_code": 0, "power": "on", "sleep": 0, "volume": 80, "mute": false, "max_volume": 10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000, "input": "hdmi1"}
+> GET 8080 /YamahaExtendedControl/v1/system/getFeatures 
+200 OK
+Content-Type: application/json
+{"response_code": 0, "system": {"func_list": []}, "zone": [{"id": "main", "func_list": ["power", "volume", "mute"]}, {"id": "zone2", "func_list": ["power", "volume", "mute"]}]}
+> reset
+200 OK
+Content-Type: application/json
+now zones: {"main": {"min": 0, "max": 161, "step": 1, "volume": 80, "mute": false}, "zone2": {"min": 0, "max": 60, "step": 2, "volume": 30, "mute": false}}
+now no_range: false
+> POST 8080 /_sim/set {"mode": "bad-header"}
+200 OK
+Content-Type: application/json
+now mode: "bad-header"
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+hung up on
+> POST 8080 /_sim/set {"mode": "nan"}
+200 OK
+Content-Type: application/json
+now mode: "nan"
+now requests: [{"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}]
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+200 OK
+Content-Type: application/json
+{"x": NaN, "response_code": 0, "power": "on", "sleep": 0, "volume": 80, "mute": false, "max_volume": 161, "input": "hdmi1"}
+> reset
+200 OK
+Content-Type: application/json
+now mode: "ok"
+now requests: []
+> POST 8080 /_sim/set {"clear": true}
+200 OK
+Content-Type: application/json
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+200 OK
+Content-Type: application/json
+(the reply at line 11)
+> GET 8080 /YamahaExtendedControl/v1/system/getFeatures 
+200 OK
+Content-Type: application/json
+(the reply at line 15)
+> GET 8080 /YamahaExtendedControl/v1/main/setVolume?volume=40 
+200 OK
+Content-Type: application/json
+{"response_code": 0}
+> GET 8080 /_sim/state 
+200 OK
+Content-Type: application/json
+now zones: {"main": {"min": 0, "max": 161, "step": 1, "volume": 40, "mute": false}, "zone2": {"min": 0, "max": 60, "step": 2, "volume": 30, "mute": false}}
+now requests: [{"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/system/getFeatures", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=40", "agent": "Go-http-client/1.1"}]
+> POST 8080 /_sim/set {"clear": true}
+200 OK
+Content-Type: application/json
+now requests: []
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+200 OK
+Content-Type: application/json
+{"response_code": 0, "power": "on", "sleep": 0, "volume": 40, "mute": false, "max_volume": 161, "input": "hdmi1"}
+> GET 8080 /YamahaExtendedControl/v1/system/getFeatures 
+200 OK
+Content-Type: application/json
+(the reply at line 15)
+> GET 8080 /YamahaExtendedControl/v1/main/setVolume?volume=0 
+200 OK
+Content-Type: application/json
+{"response_code": 0}
+> GET 8080 /_sim/state 
+200 OK
+Content-Type: application/json
+now zones: {"main": {"min": 0, "max": 161, "step": 1, "volume": 0, "mute": false}, "zone2": {"min": 0, "max": 60, "step": 2, "volume": 30, "mute": false}}
+now requests: [{"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/system/getFeatures", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=0", "agent": "Go-http-client/1.1"}]
+> POST 8080 /_sim/set {"clear": true}
+200 OK
+Content-Type: application/json
+now requests: []
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+200 OK
+Content-Type: application/json
+{"response_code": 0, "power": "on", "sleep": 0, "volume": 0, "mute": false, "max_volume": 161, "input": "hdmi1"}
+> GET 8080 /YamahaExtendedControl/v1/system/getFeatures 
+200 OK
+Content-Type: application/json
+(the reply at line 15)
+> GET 8080 /YamahaExtendedControl/v1/main/setVolume?volume=161 
+200 OK
+Content-Type: application/json
+{"response_code": 0}
+> GET 8080 /_sim/state 
+200 OK
+Content-Type: application/json
+now zones: {"main": {"min": 0, "max": 161, "step": 1, "volume": 161, "mute": false}, "zone2": {"min": 0, "max": 60, "step": 2, "volume": 30, "mute": false}}
+now requests: [{"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/system/getFeatures", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=161", "agent": "Go-http-client/1.1"}]
+> POST 8080 /_sim/set {"clear": true}
+200 OK
+Content-Type: application/json
+now requests: []
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+200 OK
+Content-Type: application/json
+{"response_code": 0, "power": "on", "sleep": 0, "volume": 161, "mute": false, "max_volume": 161, "input": "hdmi1"}
+> GET 8080 /YamahaExtendedControl/v1/system/getFeatures 
+200 OK
+Content-Type: application/json
+(the reply at line 15)
+> GET 8080 /YamahaExtendedControl/v1/main/setVolume?volume=53 
+200 OK
+Content-Type: application/json
+{"response_code": 0}
+> GET 8080 /_sim/state 
+200 OK
+Content-Type: application/json
+now zones: {"main": {"min": 0, "max": 161, "step": 1, "volume": 53, "mute": false}, "zone2": {"min": 0, "max": 60, "step": 2, "volume": 30, "mute": false}}
+now requests: [{"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/system/getFeatures", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=53", "agent": "Go-http-client/1.1"}]
+> reset
+200 OK
+Content-Type: application/json
+now zones: {"main": {"min": 0, "max": 161, "step": 1, "volume": 80, "mute": false}, "zone2": {"min": 0, "max": 60, "step": 2, "volume": 30, "mute": false}}
+now requests: []
+> POST 8080 /_sim/set {"mode": "silent"}
+200 OK
+Content-Type: application/json
+now mode: "silent"
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+silence
+> reset
+200 OK
+Content-Type: application/json
+now mode: "ok"
+> POST 8080 /_sim/set {"code": 5}
+200 OK
+Content-Type: application/json
+now code: 5
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+200 OK
+Content-Type: application/json
+{"response_code": 5}
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+200 OK
+Content-Type: application/json
+{"response_code": 5}
+> GET 8080 /YamahaExtendedControl/v1/main/setMute?enable=true 
+200 OK
+Content-Type: application/json
+{"response_code": 5}
+> reset
+200 OK
+Content-Type: application/json
+now code: 0
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+200 OK
+Content-Type: application/json
+(the reply at line 11)
+> GET 8080 /YamahaExtendedControl/v1/system/getFeatures 
+200 OK
+Content-Type: application/json
+(the reply at line 15)
+> GET 8080 /YamahaExtendedControl/v1/main/setVolume?volume=89 
+200 OK
+Content-Type: application/json
+{"response_code": 0}
+> GET 8080 /_sim/state 
+200 OK
+Content-Type: application/json
+now zones: {"main": {"min": 0, "max": 161, "step": 1, "volume": 89, "mute": false}, "zone2": {"min": 0, "max": 60, "step": 2, "volume": 30, "mute": false}}
+now requests: [{"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/system/getFeatures", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=89", "agent": "Go-http-client/1.1"}]
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+200 OK
+Content-Type: application/json
+{"response_code": 0, "power": "on", "sleep": 0, "volume": 89, "mute": false, "max_volume": 161, "input": "hdmi1"}
+> GET 8080 /YamahaExtendedControl/v1/system/getFeatures 
+200 OK
+Content-Type: application/json
+(the reply at line 15)
+> GET 8080 /YamahaExtendedControl/v1/main/setVolume?volume=80 
+200 OK
+Content-Type: application/json
+{"response_code": 0}
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+200 OK
+Content-Type: application/json
+(the reply at line 11)
+> GET 8080 /YamahaExtendedControl/v1/system/getFeatures 
+200 OK
+Content-Type: application/json
+(the reply at line 15)
+> GET 8080 /YamahaExtendedControl/v1/main/setVolume?volume=72 
+200 OK
+Content-Type: application/json
+{"response_code": 0}
+> GET 8080 /_sim/state 
+200 OK
+Content-Type: application/json
+now zones: {"main": {"min": 0, "max": 161, "step": 1, "volume": 72, "mute": false}, "zone2": {"min": 0, "max": 60, "step": 2, "volume": 30, "mute": false}}
+now requests: [{"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/system/getFeatures", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=89", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/system/getFeatures", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=80", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/system/getFeatures", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=72", "agent": "Go-http-client/1.1"}]
+> GET 8080 /_sim/state 
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+now zones: {"main": {"min": 0, "max": 161, "step": 1, "volume": 80, "mute": false}, "zone2": {"min": 0, "max": 60, "step": 2, "volume": 30, "mute": false}}
+now requests: []
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+200 OK
+Content-Type: application/json
+(the reply at line 11)
+> GET 8080 /YamahaExtendedControl/v1/system/getFeatures 
+200 OK
+Content-Type: application/json
+(the reply at line 15)
+> GET 8080 /_sim/state 
+200 OK
+Content-Type: application/json
+now requests: [{"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/system/getFeatures", "agent": "Go-http-client/1.1"}]
+> reset
+200 OK
+Content-Type: application/json
+now requests: []
+> POST 8080 /_sim/set {"zones": {"main": {"volume": 0}}}
+200 OK
+Content-Type: application/json
+now zones: {"main": {"min": 0, "max": 161, "step": 1, "volume": 0, "mute": false}, "zone2": {"min": 0, "max": 60, "step": 2, "volume": 30, "mute": false}}
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+200 OK
+Content-Type: application/json
+(the reply at line 830)
+> GET 8080 /YamahaExtendedControl/v1/system/getFeatures 
+200 OK
+Content-Type: application/json
+(the reply at line 15)
+> reset
+200 OK
+Content-Type: application/json
+now zones: {"main": {"min": 0, "max": 161, "step": 1, "volume": 80, "mute": false}, "zone2": {"min": 0, "max": 60, "step": 2, "volume": 30, "mute": false}}
+> POST 8080 /_sim/set {"no_range": true}
+200 OK
+Content-Type: application/json
+now no_range: true
+> GET 8080 /YamahaExtendedControl/v1/zone2/getStatus 
+200 OK
+Content-Type: application/json
+(the reply at line 27)
+> GET 8080 /YamahaExtendedControl/v1/system/getFeatures 
+200 OK
+Content-Type: application/json
+(the reply at line 756)
+> GET 8080 /YamahaExtendedControl/v1/zone2/getStatus 
+200 OK
+Content-Type: application/json
+(the reply at line 27)
+> GET 8080 /YamahaExtendedControl/v1/system/getFeatures 
+200 OK
+Content-Type: application/json
+(the reply at line 756)
+> GET 8080 /YamahaExtendedControl/v1/zone2/setVolume?volume=15 
+200 OK
+Content-Type: application/json
+{"response_code": 0}
+> GET 8080 /_sim/state 
+200 OK
+Content-Type: application/json
+now zones: {"main": {"min": 0, "max": 161, "step": 1, "volume": 80, "mute": false}, "zone2": {"min": 0, "max": 60, "step": 2, "volume": 15, "mute": false}}
+now requests: [{"path": "/YamahaExtendedControl/v1/zone2/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/system/getFeatures", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone2/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/system/getFeatures", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone2/setVolume?volume=15", "agent": "Go-http-client/1.1"}]
+> reset
+200 OK
+Content-Type: application/json
+now zones: {"main": {"min": 0, "max": 161, "step": 1, "volume": 80, "mute": false}, "zone2": {"min": 0, "max": 60, "step": 2, "volume": 30, "mute": false}}
+now no_range: false
+now requests: []
+> GET 8080 /YamahaExtendedControl/v1/zone2/getStatus 
+200 OK
+Content-Type: application/json
+(the reply at line 27)
+> GET 8080 /YamahaExtendedControl/v1/system/getFeatures 
+200 OK
+Content-Type: application/json
+(the reply at line 15)
+> GET 8080 /YamahaExtendedControl/v1/zone2/getStatus 
+200 OK
+Content-Type: application/json
+(the reply at line 27)
+> GET 8080 /YamahaExtendedControl/v1/system/getFeatures 
+200 OK
+Content-Type: application/json
+(the reply at line 15)
+> GET 8080 /YamahaExtendedControl/v1/zone2/setVolume?volume=16 
+200 OK
+Content-Type: application/json
+{"response_code": 0}
+> GET 8080 /_sim/state 
+200 OK
+Content-Type: application/json
+now zones: {"main": {"min": 0, "max": 161, "step": 1, "volume": 80, "mute": false}, "zone2": {"min": 0, "max": 60, "step": 2, "volume": 16, "mute": false}}
+now requests: [{"path": "/YamahaExtendedControl/v1/zone2/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/system/getFeatures", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone2/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/system/getFeatures", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone2/setVolume?volume=16", "agent": "Go-http-client/1.1"}]
+> GET 8080 /YamahaExtendedControl/v1/zone2/getStatus 
+200 OK
+Content-Type: application/json
+{"response_code": 0, "power": "on", "sleep": 0, "volume": 16, "mute": false, "max_volume": 60, "input": "hdmi1"}
+> GET 8080 /YamahaExtendedControl/v1/system/getFeatures 
+200 OK
+Content-Type: application/json
+(the reply at line 15)
+> GET 8080 /YamahaExtendedControl/v1/zone2/setVolume?volume=20 
+200 OK
+Content-Type: application/json
+{"response_code": 0}
+> GET 8080 /_sim/state 
+200 OK
+Content-Type: application/json
+now zones: {"main": {"min": 0, "max": 161, "step": 1, "volume": 80, "mute": false}, "zone2": {"min": 0, "max": 60, "step": 2, "volume": 20, "mute": false}}
+now requests: [{"path": "/YamahaExtendedControl/v1/zone2/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/system/getFeatures", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone2/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/system/getFeatures", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone2/setVolume?volume=16", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone2/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/system/getFeatures", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone2/setVolume?volume=20", "agent": "Go-http-client/1.1"}]
+> POST 8080 /_sim/set {"zones": {"zone2": {"volume": 30}}}
+200 OK
+Content-Type: application/json
+now zones: {"main": {"min": 0, "max": 161, "step": 1, "volume": 80, "mute": false}, "zone2": {"min": 0, "max": 60, "step": 2, "volume": 30, "mute": false}}
+> GET 8080 /YamahaExtendedControl/v1/zone2/getStatus 
+200 OK
+Content-Type: application/json
+(the reply at line 27)
+> GET 8080 /YamahaExtendedControl/v1/system/getFeatures 
+200 OK
+Content-Type: application/json
+(the reply at line 15)
+> GET 8080 /YamahaExtendedControl/v1/zone2/setVolume?volume=32 
+200 OK
+Content-Type: application/json
+{"response_code": 0}
+> GET 8080 /_sim/state 
+200 OK
+Content-Type: application/json
+now zones: {"main": {"min": 0, "max": 161, "step": 1, "volume": 80, "mute": false}, "zone2": {"min": 0, "max": 60, "step": 2, "volume": 32, "mute": false}}
+now requests: [{"path": "/YamahaExtendedControl/v1/zone2/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/system/getFeatures", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone2/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/system/getFeatures", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone2/setVolume?volume=16", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone2/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/system/getFeatures", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone2/setVolume?volume=20", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone2/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/system/getFeatures", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone2/setVolume?volume=32", "agent": "Go-http-client/1.1"}]
+> GET 8080 /YamahaExtendedControl/v1/zone2/setMute?enable=true 
+200 OK
+Content-Type: application/json
+{"response_code": 0}
+> GET 8080 /_sim/state 
+200 OK
+Content-Type: application/json
+now zones: {"main": {"min": 0, "max": 161, "step": 1, "volume": 80, "mute": false}, "zone2": {"min": 0, "max": 60, "step": 2, "volume": 32, "mute": true}}
+now requests: [{"path": "/YamahaExtendedControl/v1/zone2/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/system/getFeatures", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone2/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/system/getFeatures", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone2/setVolume?volume=16", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone2/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/system/getFeatures", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone2/setVolume?volume=20", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone2/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/system/getFeatures", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone2/setVolume?volume=32", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone2/setMute?enable=true", "agent": "Go-http-client/1.1"}]
+> GET 8080 /_sim/state 
+200 OK
+Content-Type: application/json
+> GET 8080 /_sim/state 
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+now zones: {"main": {"min": 0, "max": 161, "step": 1, "volume": 80, "mute": false}, "zone2": {"min": 0, "max": 60, "step": 2, "volume": 30, "mute": false}}
+now requests: []
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+200 OK
+Content-Type: application/json
+(the reply at line 11)
+> GET 8080 /YamahaExtendedControl/v1/system/getFeatures 
+200 OK
+Content-Type: application/json
+(the reply at line 15)
+> reset
+200 OK
+Content-Type: application/json
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+200 OK
+Content-Type: application/json
+(the reply at line 11)
+> GET 8080 /YamahaExtendedControl/v1/system/getFeatures 
+200 OK
+Content-Type: application/json
+(the reply at line 15)
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+200 OK
+Content-Type: application/json
+(the reply at line 11)
+> GET 8080 /YamahaExtendedControl/v1/system/getFeatures 
+200 OK
+Content-Type: application/json
+(the reply at line 15)
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+200 OK
+Content-Type: application/json
+(the reply at line 11)
+> GET 8080 /YamahaExtendedControl/v1/system/getFeatures 
+200 OK
+Content-Type: application/json
+(the reply at line 15)
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+200 OK
+Content-Type: application/json
+(the reply at line 11)
+> GET 8080 /YamahaExtendedControl/v1/system/getFeatures 
+200 OK
+Content-Type: application/json
+(the reply at line 15)
+> GET 8080 /YamahaExtendedControl/v1/zone2/getStatus 
+200 OK
+Content-Type: application/json
+(the reply at line 27)
+> GET 8080 /YamahaExtendedControl/v1/system/getFeatures 
+200 OK
+Content-Type: application/json
+(the reply at line 15)
+> GET 8080 /YamahaExtendedControl/v1/zone2/getStatus 
+200 OK
+Content-Type: application/json
+(the reply at line 27)
+> GET 8080 /YamahaExtendedControl/v1/system/getFeatures 
+200 OK
+Content-Type: application/json
+(the reply at line 15)
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+200 OK
+Content-Type: application/json
+(the reply at line 11)
+> GET 8080 /YamahaExtendedControl/v1/system/getFeatures 
+200 OK
+Content-Type: application/json
+(the reply at line 15)
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+200 OK
+Content-Type: application/json
+(the reply at line 11)
+> GET 8080 /YamahaExtendedControl/v1/system/getFeatures 
+200 OK
+Content-Type: application/json
+(the reply at line 15)
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+200 OK
+Content-Type: application/json
+(the reply at line 11)
+> GET 8080 /YamahaExtendedControl/v1/system/getFeatures 
+200 OK
+Content-Type: application/json
+(the reply at line 15)
+> GET 8080 /YamahaExtendedControl/v1/zone2/getStatus 
+200 OK
+Content-Type: application/json
+(the reply at line 27)
+> GET 8080 /YamahaExtendedControl/v1/system/getFeatures 
+200 OK
+Content-Type: application/json
+(the reply at line 15)
+> GET 8080 /YamahaExtendedControl/v1/zone2/getStatus 
+200 OK
+Content-Type: application/json
+(the reply at line 27)
+> GET 8080 /YamahaExtendedControl/v1/system/getFeatures 
+200 OK
+Content-Type: application/json
+(the reply at line 15)
+> GET 8080 /YamahaExtendedControl/v1/zone2/setVolume?volume=60 
+200 OK
+Content-Type: application/json
+{"response_code": 0}
+> GET 8080 /_sim/state 
+200 OK
+Content-Type: application/json
+now zones: {"main": {"min": 0, "max": 161, "step": 1, "volume": 80, "mute": false}, "zone2": {"min": 0, "max": 60, "step": 2, "volume": 60, "mute": false}}
+now requests: [{"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/system/getFeatures", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/system/getFeatures", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/system/getFeatures", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone2/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/system/getFeatures", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone2/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/system/getFeatures", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone2/setVolume?volume=60", "agent": "Go-http-client/1.1"}]
+> reset
+200 OK
+Content-Type: application/json
+now zones: {"main": {"min": 0, "max": 161, "step": 1, "volume": 80, "mute": false}, "zone2": {"min": 0, "max": 60, "step": 2, "volume": 30, "mute": false}}
+now requests: []
+> GET 8080 /YamahaExtendedControl/v1/zone2/getStatus 
+200 OK
+Content-Type: application/json
+(the reply at line 27)
+> GET 8080 /YamahaExtendedControl/v1/system/getFeatures 
+200 OK
+Content-Type: application/json
+(the reply at line 15)
+> reset
+200 OK
+Content-Type: application/json
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+200 OK
+Content-Type: application/json
+(the reply at line 11)
+> GET 8080 /YamahaExtendedControl/v1/system/getFeatures 
+200 OK
+Content-Type: application/json
+(the reply at line 15)
+> POST 8080 /_sim/set {"zones": {"main": {"mute": true, "volume": 161}}}
+200 OK
+Content-Type: application/json
+now zones: {"main": {"min": 0, "max": 161, "step": 1, "volume": 161, "mute": true}, "zone2": {"min": 0, "max": 60, "step": 2, "volume": 30, "mute": false}}
+now requests: [{"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/system/getFeatures", "agent": "Go-http-client/1.1"}]
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+200 OK
+Content-Type: application/json
+(the reply at line 220)
+> GET 8080 /YamahaExtendedControl/v1/system/getFeatures 
+200 OK
+Content-Type: application/json
+(the reply at line 15)
+> reset
+200 OK
+Content-Type: application/json
+now zones: {"main": {"min": 0, "max": 161, "step": 1, "volume": 80, "mute": false}, "zone2": {"min": 0, "max": 60, "step": 2, "volume": 30, "mute": false}}
+now requests: []
+> POST 8080 /_sim/set {"mode": "http500"}
+200 OK
+Content-Type: application/json
+now mode: "http500"
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+500 Internal Server Error
+Content-Type: text/html
+<html>Internal Server Error</html>
+> reset
+200 OK
+Content-Type: application/json
+now mode: "ok"
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+200 OK
+Content-Type: application/json
+(the reply at line 11)
+> GET 8080 /YamahaExtendedControl/v1/system/getFeatures 
+200 OK
+Content-Type: application/json
+(the reply at line 15)
+> POST 8080 /_sim/set {"zones": {"main": {"mute": true}}}
+200 OK
+Content-Type: application/json
+now zones: {"main": {"min": 0, "max": 161, "step": 1, "volume": 80, "mute": true}, "zone2": {"min": 0, "max": 60, "step": 2, "volume": 30, "mute": false}}
+now requests: [{"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/system/getFeatures", "agent": "Go-http-client/1.1"}]
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+200 OK
+Content-Type: application/json
+(the reply at line 258)
+> GET 8080 /YamahaExtendedControl/v1/system/getFeatures 
+200 OK
+Content-Type: application/json
+(the reply at line 15)
+> reset
+200 OK
+Content-Type: application/json
+now zones: {"main": {"min": 0, "max": 161, "step": 1, "volume": 80, "mute": false}, "zone2": {"min": 0, "max": 60, "step": 2, "volume": 30, "mute": false}}
+now requests: []
+> POST 8080 /_sim/set {"mode": "not-json"}
+200 OK
+Content-Type: application/json
+now mode: "not-json"
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+200 OK
+Content-Type: text/html
+<html>[2Jnot musiccast</html>
+> POST 8080 /_sim/set {"mode": "http500"}
+200 OK
+Content-Type: application/json
+now mode: "http500"
+now requests: [{"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}]
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+500 Internal Server Error
+Content-Type: text/html
+<html>Internal Server Error</html>
+> reset
+200 OK
+Content-Type: application/json
+now mode: "ok"
+now requests: []
+> POST 8080 /_sim/set {"mode": "cut-chunk"}
+200 OK
+Content-Type: application/json
+now mode: "cut-chunk"
+> GET 8080 /YamahaExtendedControl/v1/main/setMute?enable=true 
+200 OK
+cut short
+{"response_code": 0}
+> reset
+200 OK
+Content-Type: application/json
+now mode: "ok"
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+200 OK
+Content-Type: application/json
+(the reply at line 11)
+> GET 8080 /YamahaExtendedControl/v1/system/getFeatures 
+200 OK
+Content-Type: application/json
+(the reply at line 15)
+> GET 8080 /YamahaExtendedControl/v1/main/setMute?enable=true 
+200 OK
+Content-Type: application/json
+{"response_code": 0}
+> GET 8080 /_sim/state 
+200 OK
+Content-Type: application/json
+now zones: {"main": {"min": 0, "max": 161, "step": 1, "volume": 80, "mute": true}, "zone2": {"min": 0, "max": 60, "step": 2, "volume": 30, "mute": false}}
+now requests: [{"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/system/getFeatures", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setMute?enable=true", "agent": "Go-http-client/1.1"}]
+> reset
+200 OK
+Content-Type: application/json
+now zones: {"main": {"min": 0, "max": 161, "step": 1, "volume": 80, "mute": false}, "zone2": {"min": 0, "max": 60, "step": 2, "volume": 30, "mute": false}}
+now requests: []
+> POST 8080 /_sim/set {"mode": "redirect"}
+200 OK
+Content-Type: application/json
+now mode: "redirect"
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+302 Found
+Content-Type: application/json
+Location: http://HOST:8080/_sim/redirected
+
+> GET 8080 /YamahaExtendedControl/v1/main/setMute?enable=false 
+302 Found
+Content-Type: application/json
+Location: http://HOST:8080/_sim/redirected
+
+> GET 8080 /_sim/state 
+200 OK
+Content-Type: application/json
+now requests: [{"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setMute?enable=false", "agent": "Go-http-client/1.1"}]
+> reset
+200 OK
+Content-Type: application/json
+now mode: "ok"
+now requests: []
+> POST 8080 /_sim/set {"mode": "short"}
+200 OK
+Content-Type: application/json
+now mode: "short"
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+200 OK
+cut short, at 113 of the 212 bytes it said
+(the reply at line 11)
+> GET 8080 /YamahaExtendedControl/v1/system/getFeatures 
+200 OK
+cut short, at 309 of the 408 bytes it said
+(the reply at line 15)
+> reset
+200 OK
+Content-Type: application/json
+now mode: "ok"
+> POST 8080 /_sim/set {"mode": "drip"}
+200 OK
+Content-Type: application/json
+now mode: "drip"
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+200 OK
+Content-Type: application/json
+cut short by the deadline
+> reset
+200 OK
+Content-Type: application/json
+now mode: "ok"
+> POST 8080 /_sim/set {"mode": "bad-status"}
+200 OK
+Content-Type: application/json
+now mode: "bad-status"
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+not HTTP
+> reset
+200 OK
+Content-Type: application/json
+now mode: "ok"
+> POST 8080 /_sim/set {"mode": "not-json"}
+200 OK
+Content-Type: application/json
+now mode: "not-json"
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+200 OK
+Content-Type: text/html
+<html>[2Jnot musiccast</html>
+> reset
+200 OK
+Content-Type: application/json
+now mode: "ok"
+> GET 8080 /_sim/state 
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> GET 8080 /_sim/state 
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> GET 8080 /_sim/state 
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> GET 8080 /YamahaExtendedControl/v1/zone3/getStatus 
+200 OK
+Content-Type: application/json
+{"response_code": 3}
+> GET 8080 /YamahaExtendedControl/v1/zone3/setMute?enable=true 
+200 OK
+Content-Type: application/json
+{"response_code": 3}
+> reset
+200 OK
+Content-Type: application/json
+> POST 8080 /_sim/set {"mode": "http500"}
+200 OK
+Content-Type: application/json
+now mode: "http500"
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+500 Internal Server Error
+Content-Type: text/html
+<html>Internal Server Error</html>
+> reset
+200 OK
+Content-Type: application/json
+now mode: "ok"
+> POST 8080 /_sim/set {"mode": "huge"}
+200 OK
+Content-Type: application/json
+now mode: "huge"
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+200 OK
+Content-Type: application/json
+(307229 bytes, SHA-256 c17a4672250f55fd4f7f897978c41351cac1af8efb20a20d3d97916fdbb3661f)
+> reset
+200 OK
+Content-Type: application/json
+now mode: "ok"
+> POST 8080 /_sim/set {"mode": "hangup"}
+200 OK
+Content-Type: application/json
+now mode: "hangup"
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+hung up on
+> GET 8080 /YamahaExtendedControl/v1/main/setMute?enable=true 
+hung up on
+> reset
+200 OK
+Content-Type: application/json
+now mode: "ok"
+> POST 8080 /_sim/set {"mode": "many-headers"}
+200 OK
+Content-Type: application/json
+now mode: "many-headers"
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+200 OK
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+(the reply at line 11)
+> GET 8080 /YamahaExtendedControl/v1/system/getFeatures 
+200 OK
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+X-More: 1
+(the reply at line 15)
+> reset
+200 OK
+Content-Type: application/json
+now mode: "ok"
+> GET 8080 /YamahaExtendedControl/v1/main/setMute?enable=true 
+200 OK
+Content-Type: application/json
+{"response_code": 0}
+> GET 8080 /_sim/state 
+200 OK
+Content-Type: application/json
+now zones: {"main": {"min": 0, "max": 161, "step": 1, "volume": 80, "mute": true}, "zone2": {"min": 0, "max": 60, "step": 2, "volume": 30, "mute": false}}
+now requests: [{"path": "/YamahaExtendedControl/v1/main/setMute?enable=true", "agent": "Go-http-client/1.1"}]
+> GET 8080 /YamahaExtendedControl/v1/main/setMute?enable=false 
+200 OK
+Content-Type: application/json
+{"response_code": 0}
+> GET 8080 /_sim/state 
+200 OK
+Content-Type: application/json
+now zones: {"main": {"min": 0, "max": 161, "step": 1, "volume": 80, "mute": false}, "zone2": {"min": 0, "max": 60, "step": 2, "volume": 30, "mute": false}}
+now requests: [{"path": "/YamahaExtendedControl/v1/main/setMute?enable=true", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setMute?enable=false", "agent": "Go-http-client/1.1"}]
+> GET 8080 /_sim/state 
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+now requests: []
+> reset
+200 OK
+Content-Type: application/json
+> POST 8080 /_sim/set {"zones": {"main": {"max": 10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000}}, "no_range": true}
+200 OK
+Content-Type: application/json
+now zones: {"main": {"min": 0, "max": 10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000, "step": 1, "volume": 80, "mute": false}, "zone2": {"min": 0, "max": 60, "step": 2, "volume": 30, "mute": false}}
+now no_range: true
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+200 OK
+Content-Type: application/json
+(the reply at line 752)
+> GET 8080 /YamahaExtendedControl/v1/system/getFeatures 
+200 OK
+Content-Type: application/json
+(the reply at line 756)
+> reset
+200 OK
+Content-Type: application/json
+now zones: {"main": {"min": 0, "max": 161, "step": 1, "volume": 80, "mute": false}, "zone2": {"min": 0, "max": 60, "step": 2, "volume": 30, "mute": false}}
+now no_range: false
+> POST 8080 /_sim/set {"mode": "bad-header"}
+200 OK
+Content-Type: application/json
+now mode: "bad-header"
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+hung up on
+> POST 8080 /_sim/set {"mode": "nan"}
+200 OK
+Content-Type: application/json
+now mode: "nan"
+now requests: [{"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}]
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+200 OK
+Content-Type: application/json
+(the reply at line 776)
+> reset
+200 OK
+Content-Type: application/json
+now mode: "ok"
+now requests: []
+> POST 8080 /_sim/set {"clear": true}
+200 OK
+Content-Type: application/json
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+200 OK
+Content-Type: application/json
+(the reply at line 11)
+> GET 8080 /YamahaExtendedControl/v1/system/getFeatures 
+200 OK
+Content-Type: application/json
+(the reply at line 15)
+> GET 8080 /YamahaExtendedControl/v1/main/setVolume?volume=40 
+200 OK
+Content-Type: application/json
+{"response_code": 0}
+> GET 8080 /_sim/state 
+200 OK
+Content-Type: application/json
+now zones: {"main": {"min": 0, "max": 161, "step": 1, "volume": 40, "mute": false}, "zone2": {"min": 0, "max": 60, "step": 2, "volume": 30, "mute": false}}
+now requests: [{"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/system/getFeatures", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=40", "agent": "Go-http-client/1.1"}]
+> POST 8080 /_sim/set {"clear": true}
+200 OK
+Content-Type: application/json
+now requests: []
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+200 OK
+Content-Type: application/json
+(the reply at line 809)
+> GET 8080 /YamahaExtendedControl/v1/system/getFeatures 
+200 OK
+Content-Type: application/json
+(the reply at line 15)
+> GET 8080 /YamahaExtendedControl/v1/main/setVolume?volume=0 
+200 OK
+Content-Type: application/json
+{"response_code": 0}
+> GET 8080 /_sim/state 
+200 OK
+Content-Type: application/json
+now zones: {"main": {"min": 0, "max": 161, "step": 1, "volume": 0, "mute": false}, "zone2": {"min": 0, "max": 60, "step": 2, "volume": 30, "mute": false}}
+now requests: [{"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/system/getFeatures", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=0", "agent": "Go-http-client/1.1"}]
+> POST 8080 /_sim/set {"clear": true}
+200 OK
+Content-Type: application/json
+now requests: []
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+200 OK
+Content-Type: application/json
+(the reply at line 830)
+> GET 8080 /YamahaExtendedControl/v1/system/getFeatures 
+200 OK
+Content-Type: application/json
+(the reply at line 15)
+> GET 8080 /YamahaExtendedControl/v1/main/setVolume?volume=161 
+200 OK
+Content-Type: application/json
+{"response_code": 0}
+> GET 8080 /_sim/state 
+200 OK
+Content-Type: application/json
+now zones: {"main": {"min": 0, "max": 161, "step": 1, "volume": 161, "mute": false}, "zone2": {"min": 0, "max": 60, "step": 2, "volume": 30, "mute": false}}
+now requests: [{"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/system/getFeatures", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=161", "agent": "Go-http-client/1.1"}]
+> POST 8080 /_sim/set {"clear": true}
+200 OK
+Content-Type: application/json
+now requests: []
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+200 OK
+Content-Type: application/json
+(the reply at line 851)
+> GET 8080 /YamahaExtendedControl/v1/system/getFeatures 
+200 OK
+Content-Type: application/json
+(the reply at line 15)
+> GET 8080 /YamahaExtendedControl/v1/main/setVolume?volume=53 
+200 OK
+Content-Type: application/json
+{"response_code": 0}
+> GET 8080 /_sim/state 
+200 OK
+Content-Type: application/json
+now zones: {"main": {"min": 0, "max": 161, "step": 1, "volume": 53, "mute": false}, "zone2": {"min": 0, "max": 60, "step": 2, "volume": 30, "mute": false}}
+now requests: [{"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/system/getFeatures", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=53", "agent": "Go-http-client/1.1"}]
+> reset
+200 OK
+Content-Type: application/json
+now zones: {"main": {"min": 0, "max": 161, "step": 1, "volume": 80, "mute": false}, "zone2": {"min": 0, "max": 60, "step": 2, "volume": 30, "mute": false}}
+now requests: []
+> POST 8080 /_sim/set {"mode": "silent"}
+200 OK
+Content-Type: application/json
+now mode: "silent"
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+silence
+> reset
+200 OK
+Content-Type: application/json
+now mode: "ok"
+> POST 8080 /_sim/set {"code": 5}
+200 OK
+Content-Type: application/json
+now code: 5
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+200 OK
+Content-Type: application/json
+{"response_code": 5}
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+200 OK
+Content-Type: application/json
+{"response_code": 5}
+> GET 8080 /YamahaExtendedControl/v1/main/setMute?enable=true 
+200 OK
+Content-Type: application/json
+{"response_code": 5}
+> reset
+200 OK
+Content-Type: application/json
+now code: 0
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+200 OK
+Content-Type: application/json
+(the reply at line 11)
+> GET 8080 /YamahaExtendedControl/v1/system/getFeatures 
+200 OK
+Content-Type: application/json
+(the reply at line 15)
+> GET 8080 /YamahaExtendedControl/v1/main/setVolume?volume=89 
+200 OK
+Content-Type: application/json
+{"response_code": 0}
+> GET 8080 /_sim/state 
+200 OK
+Content-Type: application/json
+now zones: {"main": {"min": 0, "max": 161, "step": 1, "volume": 89, "mute": false}, "zone2": {"min": 0, "max": 60, "step": 2, "volume": 30, "mute": false}}
+now requests: [{"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/system/getFeatures", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=89", "agent": "Go-http-client/1.1"}]
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+200 OK
+Content-Type: application/json
+(the reply at line 920)
+> GET 8080 /YamahaExtendedControl/v1/system/getFeatures 
+200 OK
+Content-Type: application/json
+(the reply at line 15)
+> GET 8080 /YamahaExtendedControl/v1/main/setVolume?volume=80 
+200 OK
+Content-Type: application/json
+{"response_code": 0}
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+200 OK
+Content-Type: application/json
+(the reply at line 11)
+> GET 8080 /YamahaExtendedControl/v1/system/getFeatures 
+200 OK
+Content-Type: application/json
+(the reply at line 15)
+> GET 8080 /YamahaExtendedControl/v1/main/setVolume?volume=72 
+200 OK
+Content-Type: application/json
+{"response_code": 0}
+> GET 8080 /_sim/state 
+200 OK
+Content-Type: application/json
+now zones: {"main": {"min": 0, "max": 161, "step": 1, "volume": 72, "mute": false}, "zone2": {"min": 0, "max": 60, "step": 2, "volume": 30, "mute": false}}
+now requests: [{"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/system/getFeatures", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=89", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/system/getFeatures", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=80", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/system/getFeatures", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=72", "agent": "Go-http-client/1.1"}]
+> GET 8080 /_sim/state 
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+now zones: {"main": {"min": 0, "max": 161, "step": 1, "volume": 80, "mute": false}, "zone2": {"min": 0, "max": 60, "step": 2, "volume": 30, "mute": false}}
+now requests: []
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+200 OK
+Content-Type: application/json
+(the reply at line 11)
+> GET 8080 /YamahaExtendedControl/v1/system/getFeatures 
+200 OK
+Content-Type: application/json
+(the reply at line 15)
+> GET 8080 /_sim/state 
+200 OK
+Content-Type: application/json
+now requests: [{"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/system/getFeatures", "agent": "Go-http-client/1.1"}]
+> reset
+200 OK
+Content-Type: application/json
+now requests: []
+> POST 8080 /_sim/set {"zones": {"main": {"volume": 0}}}
+200 OK
+Content-Type: application/json
+now zones: {"main": {"min": 0, "max": 161, "step": 1, "volume": 0, "mute": false}, "zone2": {"min": 0, "max": 60, "step": 2, "volume": 30, "mute": false}}
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+200 OK
+Content-Type: application/json
+(the reply at line 830)
+> GET 8080 /YamahaExtendedControl/v1/system/getFeatures 
+200 OK
+Content-Type: application/json
+(the reply at line 15)
+> reset
+200 OK
+Content-Type: application/json
+now zones: {"main": {"min": 0, "max": 161, "step": 1, "volume": 80, "mute": false}, "zone2": {"min": 0, "max": 60, "step": 2, "volume": 30, "mute": false}}
+> POST 8080 /_sim/set {"no_range": true}
+200 OK
+Content-Type: application/json
+now no_range: true
+> GET 8080 /YamahaExtendedControl/v1/zone2/getStatus 
+200 OK
+Content-Type: application/json
+(the reply at line 27)
+> GET 8080 /YamahaExtendedControl/v1/system/getFeatures 
+200 OK
+Content-Type: application/json
+(the reply at line 756)
+> GET 8080 /YamahaExtendedControl/v1/zone2/getStatus 
+200 OK
+Content-Type: application/json
+(the reply at line 27)
+> GET 8080 /YamahaExtendedControl/v1/system/getFeatures 
+200 OK
+Content-Type: application/json
+(the reply at line 756)
+> GET 8080 /YamahaExtendedControl/v1/zone2/setVolume?volume=15 
+200 OK
+Content-Type: application/json
+{"response_code": 0}
+> GET 8080 /_sim/state 
+200 OK
+Content-Type: application/json
+now zones: {"main": {"min": 0, "max": 161, "step": 1, "volume": 80, "mute": false}, "zone2": {"min": 0, "max": 60, "step": 2, "volume": 15, "mute": false}}
+now requests: [{"path": "/YamahaExtendedControl/v1/zone2/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/system/getFeatures", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone2/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/system/getFeatures", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone2/setVolume?volume=15", "agent": "Go-http-client/1.1"}]
+> reset
+200 OK
+Content-Type: application/json
+now zones: {"main": {"min": 0, "max": 161, "step": 1, "volume": 80, "mute": false}, "zone2": {"min": 0, "max": 60, "step": 2, "volume": 30, "mute": false}}
+now no_range: false
+now requests: []
+> GET 8080 /YamahaExtendedControl/v1/zone2/getStatus 
+200 OK
+Content-Type: application/json
+(the reply at line 27)
+> GET 8080 /YamahaExtendedControl/v1/system/getFeatures 
+200 OK
+Content-Type: application/json
+(the reply at line 15)
+> GET 8080 /YamahaExtendedControl/v1/zone2/getStatus 
+200 OK
+Content-Type: application/json
+(the reply at line 27)
+> GET 8080 /YamahaExtendedControl/v1/system/getFeatures 
+200 OK
+Content-Type: application/json
+(the reply at line 15)
+> GET 8080 /YamahaExtendedControl/v1/zone2/setVolume?volume=16 
+200 OK
+Content-Type: application/json
+{"response_code": 0}
+> GET 8080 /_sim/state 
+200 OK
+Content-Type: application/json
+now zones: {"main": {"min": 0, "max": 161, "step": 1, "volume": 80, "mute": false}, "zone2": {"min": 0, "max": 60, "step": 2, "volume": 16, "mute": false}}
+now requests: [{"path": "/YamahaExtendedControl/v1/zone2/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/system/getFeatures", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone2/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/system/getFeatures", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone2/setVolume?volume=16", "agent": "Go-http-client/1.1"}]
+> GET 8080 /YamahaExtendedControl/v1/zone2/getStatus 
+200 OK
+Content-Type: application/json
+(the reply at line 1049)
+> GET 8080 /YamahaExtendedControl/v1/system/getFeatures 
+200 OK
+Content-Type: application/json
+(the reply at line 15)
+> GET 8080 /YamahaExtendedControl/v1/zone2/setVolume?volume=20 
+200 OK
+Content-Type: application/json
+{"response_code": 0}
+> GET 8080 /_sim/state 
+200 OK
+Content-Type: application/json
+now zones: {"main": {"min": 0, "max": 161, "step": 1, "volume": 80, "mute": false}, "zone2": {"min": 0, "max": 60, "step": 2, "volume": 20, "mute": false}}
+now requests: [{"path": "/YamahaExtendedControl/v1/zone2/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/system/getFeatures", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone2/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/system/getFeatures", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone2/setVolume?volume=16", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone2/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/system/getFeatures", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone2/setVolume?volume=20", "agent": "Go-http-client/1.1"}]
+> POST 8080 /_sim/set {"zones": {"zone2": {"volume": 30}}}
+200 OK
+Content-Type: application/json
+now zones: {"main": {"min": 0, "max": 161, "step": 1, "volume": 80, "mute": false}, "zone2": {"min": 0, "max": 60, "step": 2, "volume": 30, "mute": false}}
+> GET 8080 /YamahaExtendedControl/v1/zone2/getStatus 
+200 OK
+Content-Type: application/json
+(the reply at line 27)
+> GET 8080 /YamahaExtendedControl/v1/system/getFeatures 
+200 OK
+Content-Type: application/json
+(the reply at line 15)
+> GET 8080 /YamahaExtendedControl/v1/zone2/setVolume?volume=32 
+200 OK
+Content-Type: application/json
+{"response_code": 0}
+> GET 8080 /_sim/state 
+200 OK
+Content-Type: application/json
+now zones: {"main": {"min": 0, "max": 161, "step": 1, "volume": 80, "mute": false}, "zone2": {"min": 0, "max": 60, "step": 2, "volume": 32, "mute": false}}
+now requests: [{"path": "/YamahaExtendedControl/v1/zone2/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/system/getFeatures", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone2/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/system/getFeatures", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone2/setVolume?volume=16", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone2/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/system/getFeatures", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone2/setVolume?volume=20", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone2/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/system/getFeatures", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone2/setVolume?volume=32", "agent": "Go-http-client/1.1"}]
+> GET 8080 /YamahaExtendedControl/v1/zone2/setMute?enable=true 
+200 OK
+Content-Type: application/json
+{"response_code": 0}
+> GET 8080 /_sim/state 
+200 OK
+Content-Type: application/json
+now zones: {"main": {"min": 0, "max": 161, "step": 1, "volume": 80, "mute": false}, "zone2": {"min": 0, "max": 60, "step": 2, "volume": 32, "mute": true}}
+now requests: [{"path": "/YamahaExtendedControl/v1/zone2/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/system/getFeatures", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone2/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/system/getFeatures", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone2/setVolume?volume=16", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone2/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/system/getFeatures", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone2/setVolume?volume=20", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone2/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/system/getFeatures", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone2/setVolume?volume=32", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone2/setMute?enable=true", "agent": "Go-http-client/1.1"}]
+> GET 8080 /_sim/state 
+200 OK
+Content-Type: application/json
+> GET 8080 /_sim/state 
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+now zones: {"main": {"min": 0, "max": 161, "step": 1, "volume": 80, "mute": false}, "zone2": {"min": 0, "max": 60, "step": 2, "volume": 30, "mute": false}}
+now requests: []
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+200 OK
+Content-Type: application/json
+(the reply at line 11)
+> GET 8080 /YamahaExtendedControl/v1/system/getFeatures 
+200 OK
+Content-Type: application/json
+(the reply at line 15)
+> reset
+200 OK
+Content-Type: application/json
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+200 OK
+Content-Type: application/json
+(the reply at line 11)
+> GET 8080 /YamahaExtendedControl/v1/system/getFeatures 
+200 OK
+Content-Type: application/json
+(the reply at line 15)
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+200 OK
+Content-Type: application/json
+(the reply at line 11)
+> GET 8080 /YamahaExtendedControl/v1/system/getFeatures 
+200 OK
+Content-Type: application/json
+(the reply at line 15)
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> reset
+200 OK
+Content-Type: application/json
+> POST 8080 /_sim/set {"mode": "bad-status"}
+200 OK
+Content-Type: application/json
+now mode: "bad-status"
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+not HTTP
+> GET 8080 /YamahaExtendedControl/v1/main/setMute?enable=true 
+not HTTP
+> reset
+200 OK
+Content-Type: application/json
+now mode: "ok"

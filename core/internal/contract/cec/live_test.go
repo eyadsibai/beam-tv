@@ -6,7 +6,6 @@ package cec
 
 import (
 	"fmt"
-	"os"
 	"regexp"
 	"slices"
 	"strings"
@@ -15,7 +14,6 @@ import (
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/contract"
-	"github.com/eyadsibai/beam-tv/core/internal/sim/cecclient"
 )
 
 // interruption is beam stopped while cec-client hangs.
@@ -25,8 +23,7 @@ type interruption struct {
 	at   string // the line it's sent then; "": none, it hangs as it starts
 	sig  syscall.Signal
 	stop func(*contract.Process) // sends it, if not to beam alone
-	// In BEAM_IMPL=python the bash beam waits for beam-core here, rather than become it
-	bashWaits bool
+
 }
 
 // interrupt checks that beam ends by the signal, as a shell expects of a command (bash then says
@@ -38,12 +35,6 @@ func (h *home) interrupt(c interruption) *contract.Result {
 	h.Until("cec-client to hang", func() bool {
 		return c.at == "" && len(h.runs()) > 0 || slices.Contains(h.sent(), c.at)
 	})
-	if contract.InGo() || !c.bashWaits {
-		// beam has become beam-core, or what runs it: killing beam doesn't leave it behind
-		if line, _ := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", p.PID())); !strings.Contains(string(line), "beam-core") {
-			h.t.Errorf("beam runs as %q, not beam-core", line)
-		}
-	}
 	// A cec-client that's held isn't in beam's process group, so a terminal's SIGINT reaches beam alone
 	if group, err := syscall.Getpgid(h.log()[0].PID); slices.Equal(h.runs()[0], held) && (err != nil || group == p.PID()) {
 		h.t.Errorf("cec-client is in process group %d (%v), with beam", group, err)
@@ -54,31 +45,15 @@ func (h *home) interrupt(c interruption) *contract.Result {
 		p.Signal(c.sig)
 	}
 	r := p.Wait()
-	if contract.InGo() && r.Code != -int(c.sig) || r.Code == 0 || r.Out != "" {
+	if r.Code != -int(c.sig) || r.Out != "" {
 		h.t.Errorf("it ended with exit %d, stdout %q; want exit %d and nothing", r.Code, r.Out, -int(c.sig))
 	}
-	if contract.InGo() { // once it had stopped cec-client itself: killed outright, it would write no line
-		last := fmt.Sprintf(`exit %d in \S+ .*stopped by a signal\n\z`, 128+int(c.sig))
-		if log := h.beamLog(); !regexp.MustCompile(last).MatchString(log) {
-			h.t.Errorf("the log says %q, want its end like %s", log, last)
-		}
+	last := fmt.Sprintf(`exit %d in \S+ .*stopped by a signal\n\z`, 128+int(c.sig))
+	if log := h.beamLog(); !regexp.MustCompile(last).MatchString(log) {
+		h.t.Errorf("the log says %q, want its end like %s", log, last)
 	}
 	h.Until("cec-client to be stopped", func() bool { return h.stopped() == 1 })
-	h.bashLeaves()
 	return r
-}
-
-// bashLeaves gives cec-client a moment to go once a signal has ended the bash beam: that can end
-// beam-core outright (it may get the signal twice), and then it's the kernel that stops
-// cec-client. The Go beam has waited for it by the time it ends.
-func (h *home) bashLeaves() {
-	h.t.Helper()
-	if contract.InGo() && !h.bash {
-		return
-	}
-	h.Until("cec-client to go", func() bool {
-		return !slices.ContainsFunc(h.log(), func(e cecclient.Entry) bool { return e.PID != 0 && isStandIn(e.PID) })
-	})
 }
 
 func TestInterrupted_AKeyTheBusNeverAnswers(t *testing.T) {
@@ -92,7 +67,7 @@ func TestInterrupted_AKeyTheBusNeverAnswers(t *testing.T) {
 			stop: func(p *contract.Process) { sent = time.Now(); p.Signal(syscall.SIGINT) }})
 		took = time.Since(sent)
 		h.wantSent("self", "tx 40:44:01")
-		if took < 5*time.Second || !contract.InGo() {
+		if took < 5*time.Second {
 			return
 		}
 	}
@@ -120,9 +95,6 @@ func TestInterrupted_CecClientIsSlowToStop(t *testing.T) {
 }
 
 func TestInterrupted_CtrlCToTheProcessGroup(t *testing.T) {
-	if !contract.InGo() {
-		t.Skip("without a terminal the bash beam passes beam-core a second SIGINT, which ends it at once")
-	}
 	h := newTV(t, "auto")
 	h.interrupt(interruption{args: []string{"key", "up"}, env: "CEC_STUB_HANG=tx", at: "tx 40:44:01", sig: syscall.SIGINT, stop: (*contract.Process).CtrlC})
 	h.wantSent("self", "tx 40:44:01")
@@ -155,7 +127,6 @@ func TestInterrupted_AScriptStopsToo(t *testing.T) {
 	}
 	h.Until("cec-client to be stopped", func() bool { return h.stopped() > 0 })
 	h.wantStopped(1)
-	h.bashLeaves()
 }
 
 // ignoring is beam key up, stuck, with these signals ignored since its start, after it was sent
@@ -173,24 +144,11 @@ func (h *home) ignoring(s syscall.Signal) *contract.Process {
 func TestInterrupted_SignalsIgnoredSinceTheStart(t *testing.T) {
 	t.Parallel()
 	for _, s := range []syscall.Signal{syscall.SIGINT, syscall.SIGHUP} {
-		if s == syscall.SIGHUP && !contract.InGo() {
-			continue // TestInterrupted_Today_TheBashBeamEndsByAnIgnoredSighup
-		}
 		t.Run(s.String(), func(t *testing.T) {
 			h := newTV(t, "auto")
 			h.ignoring(s).Wait().Want(1, "", "cectv: cec-client didn't answer (tx) within 4s\n")
 		})
 	}
-}
-
-func TestInterrupted_Today_TheBashBeamEndsByAnIgnoredSighup(t *testing.T) {
-	// It should go on, as the Go beam does: nohup beam ... is to outlive its terminal
-	h := newTV(t, "auto")
-	h.Home, h.bash = h.With("BEAM_NO_CORE=1"), true
-	h.ignoring(syscall.SIGHUP).Wait().Want(-int(syscall.SIGHUP), "", "")
-	h.Until("cec-client to be stopped", func() bool { return h.stopped() > 0 })
-	h.wantStopped(1)
-	h.bashLeaves()
 }
 
 func TestInterrupted_BeamAdapters(t *testing.T) {
@@ -199,7 +157,7 @@ func TestInterrupted_BeamAdapters(t *testing.T) {
 		t.Run(s.String(), func(t *testing.T) {
 			h := newTV(t, "auto")
 			r := h.interrupt(interruption{args: []string{"adapters"}, env: "CEC_STUB_HANG=list", sig: s})
-			if r.Code != -int(s) { // with BEAM_NO_CORE=1 too: beam becomes beam-core
+			if r.Code != -int(s) {
 				t.Errorf("exit %d", r.Code)
 			}
 		})
@@ -209,7 +167,7 @@ func TestInterrupted_BeamAdapters(t *testing.T) {
 func TestInterrupted_VolNMidSteps(t *testing.T) {
 	h := newTV(t, "auto")
 	h.interrupt(interruption{args: []string{"vol", "40"}, env: audio20 + " CEC_STUB_HANG=volup", at: "volup",
-		sig: syscall.SIGINT, bashWaits: true})
+		sig: syscall.SIGINT})
 	h.wantSent("gas", "self", "volup")
 }
 
@@ -242,9 +200,6 @@ func TestClientGone_NobodyReadsStdout(t *testing.T) {
 	// Ctrl-C stops it (not left for the kernel to)
 	h := newTV(t, "auto")
 	for _, args := range [][]string{{"status"}, {"vol"}, {"adapters"}} {
-		if args[0] == "status" && !contract.InGo() {
-			continue // TestClientGone_Today_TheBashBeamsStatusGoesOn
-		}
 		h.forget()
 		p := h.With(audio20).Unread(args...)
 		p.CloseInput()
@@ -253,15 +208,6 @@ func TestClientGone_NobodyReadsStdout(t *testing.T) {
 			h.wantStopped(1)
 		}
 	}
-}
-
-func TestClientGone_Today_TheBashBeamsStatusGoesOn(t *testing.T) {
-	// It should end there with 141, as the Go beam does
-	h := newTV(t, "auto")
-	p := h.With(audio20, "BEAM_NO_CORE=1").Unread("status")
-	p.CloseInput()
-	p.Wait().Want(0, "", "")
-	h.wantStopped(1)
 }
 
 const remoteHelp = "remote: arrows move · Enter OK · Backspace back · h home · u menu · i info · s source\r\n" +
@@ -361,7 +307,6 @@ func TestRemote_SigtermPutsTheTerminalBack(t *testing.T) {
 	tm.Signal(syscall.SIGTERM)
 	tm.WantEnd(-int(syscall.SIGTERM))
 	h.Until("cec-client to be stopped", func() bool { return h.stopped() == 1 })
-	h.bashLeaves()
 }
 
 func TestRemote_ATerminalNobodyReads(t *testing.T) {

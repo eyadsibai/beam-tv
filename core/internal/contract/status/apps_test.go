@@ -13,8 +13,7 @@ import (
 )
 
 func newApps(t *testing.T) *home {
-	inBashOnly(t)
-	h := newTV(t, goDoes)
+	h := newTV(t)
 	h.config(`BEAM_APPS="Netflix, nosuchapp ,Prime"`+"\n"+others+`BEAM_TV_bed="androidtv 127.0.0.30"`+"\n"+
 		`BEAM_TV_desk="cec auto"`+"\n", "")
 	return h
@@ -139,10 +138,10 @@ func TestApps_OtherKinds(t *testing.T) {
 	}
 }
 
-func TestApps_TodayAGoogleCastDeviceIsAnUnknownKind(t *testing.T) {
-	// A fault of the bash beam's, which part A5 puts right: Beam knows the kind
+func TestApps_AGoogleCastDevice(t *testing.T) {
+	// The bash beam called it an unknown kind of TV; part A5 put that right: Beam knows the kind
 	h := newApps(t)
-	if got, want := h.reasons("kitchen"), three("unknown kind of TV 'chromecast'"); !slices.Equal(got, want) {
+	if got, want := h.reasons("kitchen"), three("a Google Cast device can't open apps"); !slices.Equal(got, want) {
 		t.Errorf("%q, want %q", got, want)
 	}
 }

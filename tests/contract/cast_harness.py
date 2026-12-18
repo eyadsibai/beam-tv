@@ -1,15 +1,4 @@
-"""What the Google Cast contract tests (test_beam_chromecast.py, test_cast_pipe.py) share: the
-Cast simulator, and a scratch home with beam and beam-core installed in it whose only TV is the
-simulator.
-
-A Cast device's commands are beam-core's, whichever beam takes them. The tests run both ways:
-
-  BEAM_IMPL=python (the default)  the bash beam keeps the command (BEAM_NO_CORE=1), as it does a
-                                  scene's lines, and runs beam-core tv for the device
-  BEAM_IMPL=go                    the bash beam hands it to the Go beam (beam-core beam)
-
-Either way the same is printed and the same reaches the device, and uv never runs (a stand-in on
-the PATH notes it, and fails): chromecast.py, the uv script before this, is gone.
+"""Helpers for the loopback Cast simulator and a private installation of Beam.
 
 The simulator (tests/sim/cast_sim.py, stdlib) serves on the fixed ports a real device uses
 (8009 for CASTV2, 8443 and 8008 for eureka_info, and 8008 for its /_sim/ endpoints), so it
@@ -19,8 +8,7 @@ those ports are free. When they aren't, the tests skip; BEAM_CONTRACT_STRICT=1 (
 Nothing here reaches past loopback: the home has BEAM_NO_DISCOVERY=1 (harness.Home), and
 HTTPS other than the simulator's goes to a proxy that isn't there, so YouTube's lounge
 servers are never reached (the YouTube tests stop once the simulator has handed out a
-screen id).
-"""
+screen id)."""
 import atexit
 import json
 import pathlib
@@ -29,7 +17,6 @@ import shutil
 import socket
 import subprocess
 import sys
-import tempfile
 import threading
 import unittest
 import urllib.error
@@ -43,12 +30,11 @@ import harness  # noqa: E402
 import lg_harness as lg  # noqa: E402
 from lg_harness import Lines, skip_or_fail, stub, wait_for  # noqa: E402,F401
 
-GO = harness.IMPL == "go"
 PORTS = (8009, 8443, 8008)   # CASTV2 (TLS), eureka_info over HTTPS, and HTTP (eureka, /_sim/)
 NAME, MODEL = "Kitchen TV", "Chromecast Ultra"
 DEAD_PROXY = lg.DEAD_PROXY
 NOWHERE = "127.0.0.9"        # a loopback address nothing answers on
-# What the bash beam needs on its PATH, besides python3 and the stubs BeamHome puts there
+# Tools the scratch install can use on PATH, besides python3 and the stubs BeamHome puts there
 TOOLS = ("bash", "sh", "env", "jq", "sed", "head", "mktemp", "cat", "rm", "readlink", "dirname", "tr", "grep",
          "ls", "sleep", "mkdir", "sort", "column")
 
@@ -158,7 +144,7 @@ def sim():
 
 
 class CastHome(harness.Home):
-    """A scratch HOME with beam and beam-core installed in it, whose config's only TV is the
+    """A scratch HOME with Beam installed in it, whose config's only TV is the
     simulator (kind chromecast, called kitchen), and a uv on its PATH that notes each run and
     fails: nothing for a Cast device needs it."""
 
@@ -169,11 +155,8 @@ class CastHome(harness.Home):
         (self.root / "run").mkdir(mode=0o700)
         install = self.root.resolve() / "install"   # as beam's readlink -f sees it (macOS: /private/var)
         (install / "bin").mkdir(parents=True)
-        (install / "share").mkdir()
-        (install / "share" / "beam").symlink_to(harness.SHARE)
         self.beam_path = install / "bin" / "beam"
-        shutil.copy2(ROOT / ".local" / "bin" / "beam", self.beam_path)
-        (install / "bin" / "beam-core").symlink_to(harness.core())
+        harness.install_beam(self.beam_path)
         for tool in ("python3", *TOOLS):
             found = sys.executable if tool == "python3" else shutil.which(tool)
             if found and not (self.bin / tool).exists():
@@ -199,24 +182,11 @@ class CastHome(harness.Home):
         text = "" if current is None else f"BEAM_TV={current}\n"
         self.config.write_text(text + "".join(f'BEAM_TV_{n}="{v}"\n' for n, v in lines))
 
-    def beam(self, *args, env=None, impl=None, timeout=90, input=None):
-        """beam <args>; impl "python": the bash beam keeps it (BEAM_NO_CORE=1)."""
+    def beam(self, *args, env=None, timeout=90, input=None):
+        """Run the installed Beam executable."""
         env = {**self.env, **(env or {})}
-        if (impl or harness.IMPL) == "python":
-            env["BEAM_NO_CORE"] = "1"
         return subprocess.run([str(self.beam_path), *map(str, args)], capture_output=True, env=env,
                               timeout=timeout, cwd=self.root, check=False, input=input)
-
-    def pipe(self, host=None, env=None):
-        """`beam-core chromecast-pipe <host>` as a child, its stdin and stdout pipes, stderr
-        captured to a file."""
-        err = tempfile.TemporaryFile()
-        p = subprocess.Popen([harness.core(), "chromecast-pipe", host or self.host],
-                             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=err,
-                             env={**self.env, **(env or {})}, cwd=self.root, text=True, start_new_session=True)
-        harness.reap_on_exit(p)
-        p.err_file = err
-        return p
 
     def uv_runs(self):
         return harness.runs(self.uv_log)
@@ -231,11 +201,9 @@ class CastHome(harness.Home):
 class CastTestCase(unittest.TestCase):
     """The simulator as the Cast device called kitchen, reset before each test."""
 
-    needs = "driver"     # what of beam-core's the class tests: "driver" (through beam) or "pipe"
-
     @classmethod
     def setUpClass(cls):
-        if cls.needs == "driver" and not shutil.which("jq"):
+        if not shutil.which("jq"):
             skip_or_fail("beam needs jq")
         cls.sim = sim()
         cls.sim.reset()
@@ -275,12 +243,3 @@ class CastTestCase(unittest.TestCase):
         p = self.beam(*args, **kw)
         self.check(p, code, out, err, args)
         return p
-
-    def same_both_ways(self, *args):
-        """The Go beam's run and the bash beam's are the same, each from a device as just reset."""
-        what = f"beam {' '.join(map(str, args))}"
-        go = self.beam(*args, impl="go")
-        self.sim.reset()
-        bash = self.beam(*args, impl="python")
-        self.assertEqual((go.returncode, go.stdout, go.stderr), (bash.returncode, bash.stdout, bash.stderr), what)
-        return go

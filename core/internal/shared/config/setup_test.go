@@ -82,15 +82,14 @@ func TestRestore(t *testing.T) {
 		{"the first, and made the current one meanwhile", den, func(t *testing.T) { use(t, "den") }, den},
 		{"made the current one meanwhile, not by setup", box + den, func(t *testing.T) { use(t, "den") },
 			strings.Replace(box, "BEAM_TV=box", "BEAM_TV=den", 1) + den},
-		{"its mac learned", box + den, func(t *testing.T) { SaveTVMAC("lg", "192.0.2.9", "02:00:00:00:00:01") }, box + den},
+		{"its mac learned", box + den, func(t *testing.T) { SaveTVMAC("den", "lg", "192.0.2.9", "02:00:00:00:00:01") }, box + den},
 		{"nothing changed but a speaker saved meanwhile", box, func(t *testing.T) { speaker(t) }, box + "BEAM_SPEAKER_kit='heos 192.0.2.7'\n"},
 		{"a speaker saved meanwhile, and it's the current one", den + box, func(t *testing.T) { speaker(t); use(t, "den") },
 			den + strings.Replace(box, "BEAM_TV=box", "BEAM_TV=den", 1) + "BEAM_SPEAKER_kit='heos 192.0.2.7'\n"},
 		{"another picked meanwhile", "BEAM_TV_box=\"dlna 192.0.2.4\"\n", func(t *testing.T) { use(t, "box") }, "BEAM_TV_box=\"dlna 192.0.2.4\"\nBEAM_TV=box\n"},
-		{"only a shell reads it", "if true; then\n  " + box + "fi\n", func(*testing.T) {}, "if true; then\n  " + box + "fi\n"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			shellBox(t)
+			sandbox(t)
 			if text, ok := c.before.(string); ok {
 				write(t, ConfigFile(), text)
 			}
@@ -144,7 +143,7 @@ func speaker(t *testing.T) {
 
 // Only a shell reads it now, and something else has changed it too: it's left, and said.
 func TestRestoreLeavesWhatItCantTell(t *testing.T) {
-	shellBox(t)
+	sandbox(t)
 	write(t, ConfigFile(), "A=1\n")
 	before, err := Remember("den")
 	if err != nil {
@@ -157,16 +156,13 @@ func TestRestoreLeavesWhatItCantTell(t *testing.T) {
 	}
 }
 
-// A config only a shell reads, where what's added wouldn't count: not a byte of it changes.
-func TestAddTVBesideShellCode(t *testing.T) {
-	shellBox(t)
+// Setup saves changed settings only when the actual file is still plain.
+func TestAddTVRefusesNonplainFile(t *testing.T) {
+	sandbox(t)
 	for _, conf := range []string{"A=1\nreturn 0\n", "BEAM_TV_den=\"lg $(echo 192.0.2.8)\"\nB=1\n", "cat <<X >/dev/null\nX"} {
 		write(t, ConfigFile(), conf)
-		err := AddTV("den", "lg", "192.0.2.9")
-		if got := read(t, ConfigFile()); err != nil && got != conf || err == nil && !strings.HasPrefix(got, conf) {
-			t.Errorf("%q, %v:\n%s", conf, err, got)
-		} else if strings.HasPrefix(conf, "A=1") && !errors.As(err, new(Unsafe)) {
-			t.Error(err)
+		if err := AddTV("den", "lg", "192.0.2.9"); !errors.As(err, new(NotPlain)) || read(t, ConfigFile()) != conf {
+			t.Errorf("setup on %q: %v, left %q", conf, err, read(t, ConfigFile()))
 		}
 	}
 }

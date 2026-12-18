@@ -71,7 +71,7 @@ func htmlEscape(s string) string {
 }
 
 // parseByteRange reads a Range header against a file of size bytes: "full", "partial"
-// (start to end) or "invalid" (416), as tvcommon.parse_byte_range.
+// (start to end) or "invalid" (416).
 func parseByteRange(header string, size int64) (kind string, start, end int64) {
 	rest, ok := strings.CutPrefix(header, "bytes=")
 	if !ok {

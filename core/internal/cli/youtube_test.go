@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/installhint"
 )
 
 // ytDriver is a TV that plays YouTube and searches it on screen, noting what it's asked.
@@ -43,7 +44,7 @@ type ytTV struct {
 	hang chan struct{} // set: the search waits on it, deaf to ctx (a TV that doesn't answer)
 }
 
-func (t ytTV) SearchYouTube(ctx context.Context, query string) (string, error) {
+func (t ytTV) SearchYouTube(ctx context.Context, query string, say func(string)) (string, error) {
 	*t.did = append(*t.did, "search "+query)
 	if t.hang != nil {
 		<-t.hang
@@ -246,7 +247,7 @@ func TestSearchListedHere(t *testing.T) {
 	}
 	t.Setenv("PATH", t.TempDir())
 	if code, _, errOut := runYT(t, ytDriver{did: &did}, func(c *command) int { return c.youtubeSearch(context.Background(), []string{"x"}) }); code != 1 ||
-		errOut != "beam: YouTube search needs yt-dlp\n" {
+		errOut != "beam: YouTube search needs yt-dlp ("+installhint.YTDLP.Hint()+")\n" {
 		t.Errorf("no yt-dlp: %d %q", code, errOut)
 	}
 }
@@ -257,7 +258,7 @@ type interruptedTV struct {
 	t *testing.T
 }
 
-func (i interruptedTV) SearchYouTube(ctx context.Context, query string) (string, error) {
+func (i interruptedTV) SearchYouTube(ctx context.Context, query string, say func(string)) (string, error) {
 	signalled(i.t)
 	<-ctx.Done()
 	return "found", nil

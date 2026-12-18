@@ -24,9 +24,7 @@ import (
 // exit 2 (androidtv said why, with exit 1), whichever beam does it, the TV and adb untouched.
 func (h *home) cant(what string, args ...string) {
 	h.t.Helper()
-	for _, h := range []*home{h.inGo(), h.inBash()} {
-		h.Beam(args...).Want(2, "", "beam: the living (androidtv) can't "+what+"\n")
-	}
+	h.Beam(args...).Want(2, "", "beam: the living (androidtv) can't "+what+"\n")
 	if c := h.state().Connections; c != 0 {
 		h.t.Errorf("%d connections to the TV", c)
 	}
@@ -396,19 +394,8 @@ func TestDifferences_CtrlC(t *testing.T) {
 
 func TestLog_NothingSecretIsLogged(t *testing.T) {
 	// Neither the log nor stderr has the pairing code, this machine's certificate or key, the
-	// TV's MAC address, a link or a video id, even with BEAM_LOG_DEBUG=1. Each beam, from the
-	// pairing on: the bash beam's way is beam-core tv
-	t.Parallel()
-	for _, bash := range []bool{false, true} {
-		t.Run(map[bool]string{false: "go", true: "bash"}[bash], func(t *testing.T) {
-			h := newTV(t).inGo()
-			if bash {
-				h = h.inBash()
-			}
-			h = h.with("BEAM_LOG_DEBUG=1")
-			h.nothingSecretIsLogged()
-		})
-	}
+	// TV's MAC address, a link or a video id, even with BEAM_LOG_DEBUG=1, from pairing on.
+	newTV(t).with("BEAM_LOG_DEBUG=1").nothingSecretIsLogged()
 }
 
 func (h *home) nothingSecretIsLogged() {

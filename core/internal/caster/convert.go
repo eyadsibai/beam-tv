@@ -73,8 +73,9 @@ func (e *Encoders) look(ctx context.Context, pref string) *Encoder {
 		return s
 	}
 	wants := func(kind string) bool { return pref == "auto" || pref == kind }
-	// A tenth of a second of black, encoded and thrown away
-	black := []string{"-f", "lavfi", "-i", "color=c=black:s=128x128:d=0.1", "-frames:v", "1"}
+	// A tenth of a second of black, encoded and thrown away. Big enough for every encoder:
+	// AMD's hevc_vaapi takes nothing under 130 wide, and NVENC has its least sizes too
+	black := []string{"-f", "lavfi", "-i", "color=c=black:s=640x360:d=0.1", "-frames:v", "1"}
 	quiet := []string{"-hide_banner", "-loglevel", "error"}
 	try := func(kind string) *Encoder {
 		for _, codec := range []string{"hevc_", "h264_"} {

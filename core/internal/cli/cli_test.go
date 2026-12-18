@@ -13,7 +13,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -23,6 +22,7 @@ import (
 
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/discover"
 )
 
 // sandbox gives the test a scratch home, and none of the user's TV settings, so nothing
@@ -33,8 +33,8 @@ func sandbox(t *testing.T, config string) string {
 	for k, v := range map[string]string{"HOME": home, "XDG_CONFIG_HOME": filepath.Join(home, "config"),
 		"XDG_STATE_HOME": filepath.Join(home, "state"), "XDG_RUNTIME_DIR": filepath.Join(home, "run"),
 		"XDG_DATA_HOME": filepath.Join(home, "share"), "XDG_CACHE_HOME": filepath.Join(home, "cache"),
-		"BEAM_TV": "", "LGTV_HOST": "", "SAMSUNGTV_HOST": "", "ANDROIDTV_HOST": "", "CAST_HOST": "", "BEAM_SPEAKER": "", "BEAM_SONOS": "", "BEAM_NO_CORE": "",
-		"BEAM_SCRIPT": "", "BEAM_CORE_DECLINED": "", "BEAM_NO_DISCOVERY": "1"} {
+		"BEAM_TV": "", "LGTV_HOST": "", "SAMSUNGTV_HOST": "", "ANDROIDTV_HOST": "", "CAST_HOST": "", "BEAM_SPEAKER": "", "BEAM_SONOS": "",
+		"BEAM_NO_DISCOVERY": "1"} {
 		t.Setenv(k, v)
 	}
 	dir := filepath.Join(home, "config", "beam")
@@ -45,19 +45,6 @@ func sandbox(t *testing.T, config string) string {
 		t.Fatal(err)
 	}
 	return home
-}
-
-// handedOver stubs the handover to the bash beam and returns what it was given.
-func handedOver(t *testing.T) *[][]string {
-	t.Helper()
-	var got [][]string
-	old := handOver
-	handOver = func(script string, argv, env []string) error {
-		got = append(got, append([]string{script}, argv...), env)
-		return os.ErrProcessDone
-	}
-	t.Cleanup(func() { handOver = old })
-	return &got
 }
 
 func TestOptions(t *testing.T) {
@@ -136,7 +123,7 @@ func TestParse(t *testing.T) {
 		{[]string{"notify", "hi"}, opNotify, []string{"hi"}},
 		{[]string{"tv", "app", "netflix"}, opApp, []string{"netflix"}},
 		{[]string{"tv", "input"}, opInput, []string{}},
-		{[]string{"apps"}, opNone, nil}, // the favourites (tvapps.py), not the TV's list
+		{[]string{"apps"}, opNone, nil}, // the favourites (an own command: favourites.go), not the TV's list
 		{[]string{"apps", "--json"}, opNone, nil},
 		{[]string{"apps", "--refresh"}, opNone, nil},
 		{[]string{"apps", "--all"}, opAppsAll, []string{"--all"}},
@@ -196,271 +183,87 @@ func TestVolumeLevel(t *testing.T) {
 	}
 }
 
-// The commands the bash beam has are the words that never name a TV, here and there.
-func TestBashCommandsAreTheBashBeams(t *testing.T) {
-	src, err := os.ReadFile("../../../.local/bin/beam")
-	if err != nil {
-		t.Skip("the bash beam isn't here:", err)
+// Each formerly delegated command is resolved directly by the standalone dispatcher.
+func TestStandaloneDispatch(t *testing.T) {
+	setupBox(t, "BEAM_TV_sam=\"samsung 127.0.0.5\"\nBEAM_TV_kit=\"chromecast 127.0.0.4\"\nBEAM_TV_box=\"dlna 127.0.0.3\"\n")
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "cast"), []byte("#!/bin/sh\nprintf '%s|%s|%s\\n' \"$BEAM_TV\" \"$1\" \"${2:-}\"\n"), 0o755); err != nil {
+		t.Fatal(err)
 	}
-	m := regexp.MustCompile(`(?m)^is_command\(\) \{\n  \[\[ \$1 == @\(([^)]*)\) \]\]`).FindSubmatch(src)
-	if m == nil {
-		t.Fatal("no is_command in the bash beam")
+	t.Setenv("PATH", bin)
+	for _, tc := range []struct {
+		args      []string
+		code      int
+		out, errs string
+	}{
+		{[]string{"-t"}, 2, "", "beam: -t needs a TV name\n"},
+		{[]string{"--sonos"}, 2, "", "beam: --sonos needs a speaker name\n"},
+		{[]string{"-t", "sam", "tv", "find"}, 0, "nothing found (see: beam setup --help)\n", "searching the network...\n"},
+		{[]string{"-t", "kit", "tv", "cast", "pause"}, 0, "kit|pause|\n", ""},
+		{[]string{"-t", "box", "tv", "cast", "movie.mp4"}, 0, "box|play|movie.mp4\n", ""},
+		{[]string{"-t", "kit", "tv", "cast"}, 1, "", "beam: usage: beam cast <file|dir|url>... | --library <id>...  or  beam cast pause|next|status|...  (beam cast --help)\n"},
+	} {
+		code, out, errs, _ := runBeam(t, tc.args...)
+		if code != tc.code || out != tc.out || errs != tc.errs {
+			t.Errorf("%q: exit %d, %q %q", tc.args, code, out, errs)
+		}
 	}
-	theirs := strings.Split(string(m[1]), "|")
-	ours := slices.Clone(bashCommands)
-	sort.Strings(theirs)
-	sort.Strings(ours)
-	if !slices.Equal(theirs, ours) {
-		t.Errorf("bash beam's commands %q, the Go beam's %q", theirs, ours)
-	}
-	// and every command main() has is one of them
-	body := src[bytes.Index(src, []byte("\nmain() {")):]
-	for _, l := range regexp.MustCompile(`(?m)^    ([a-z|-]+)\)`).FindAllSubmatch(body, -1) {
-		for _, w := range strings.Split(string(l[1]), "|") {
-			if !isBashCommand(w) {
-				t.Errorf("beam's main has %q, which isn't in bashCommands", w)
+}
+
+// Both spellings of discovery must see the validated settings before searching.
+func TestDiscoverSettingsGuard(t *testing.T) {
+	setupBox(t, "BEAM_TV=sam\nBEAM_TV_sam='samsung 127.0.0.5'\nBEAM_NO_DISCOVERY=1\n")
+	// No network is used: setupBox replaces the search, and this stand-in only
+	// observes its environment. Model a caller relying on the saved guard.
+	t.Setenv("BEAM_NO_DISCOVERY", "")
+	for _, args := range [][]string{{"discover"}, {"tv", "find"}} {
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			called := false
+			findDevices = func(context.Context, string, io.Writer) []discover.Device {
+				called = true
+				if got := os.Getenv("BEAM_NO_DISCOVERY"); got != "1" {
+					t.Errorf("search saw BEAM_NO_DISCOVERY=%q, want saved value 1", got)
+				}
+				return nil
 			}
-		}
+			code, out, errs, _ := runBeam(t, args...)
+			if !called || code != 0 || out != "nothing found (see: beam setup --help)\n" ||
+				errs != "searching the network...\n" {
+				t.Errorf("search called %v; exit %d, stdout %q, stderr %q", called, code, out, errs)
+			}
+		})
 	}
 }
 
-func TestDeclinedHandsTheRunBack(t *testing.T) {
-	sandbox(t, "BEAM_TV_box=\"dlna 127.0.0.9\"\nBEAM_TV_living=\"lg 127.0.0.8\"\n"+
-		"BEAM_TV_den=\"lg 127.0.0.7 speaker=bar\"\nBEAM_SPEAKER_bar=\"heos 127.0.0.6\"\n"+
-		"BEAM_TV_sam=\"samsung 127.0.0.5\"\n")
-	script := filepath.Join(t.TempDir(), "beam")
-	if err := os.WriteFile(script, []byte("#!/bin/sh\n"), 0o755); err != nil {
+func TestBeamPathSurvivesAnUpgrade(t *testing.T) {
+	dir := t.TempDir()
+	old := filepath.Join(dir, "old-beam")
+	stable := filepath.Join(dir, "beam")
+	for _, path := range []string{old, stable} {
+		if err := os.WriteFile(path, nil, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b := &beam{executable: old, startedAs: stable}
+	if got := b.beamNow(); got != old {
+		t.Fatalf("executable before upgrade = %q", got)
+	}
+	if got := b.launcher(); got != stable {
+		t.Errorf("timer should use the stable path before the upgrade, got %q", got)
+	}
+	if err := os.Remove(old); err != nil {
 		t.Fatal(err)
 	}
-	for _, c := range []struct {
-		args []string
-		env  map[string]string
-	}{
-		{[]string{"apps"}, nil},
-		{[]string{"-t", "box", "vol"}, nil},
-		{[]string{"box", "vol", "3"}, nil},
-		{[]string{"vol"}, map[string]string{"BEAM_TV": "box"}},
-		{[]string{"-t"}, nil},
-		{[]string{"-t", "kitchen", "vol"}, nil}, // the bash beam says there's no such TV
-		{[]string{"vol"}, map[string]string{"BEAM_NO_CORE": "1"}},
-		{[]string{"box", "pipe"}, nil}, // another kind of TV
-		{[]string{"remote"}, map[string]string{"BEAM_TV": "box"}},
-		{[]string{"tv", "pipe"}, map[string]string{"BEAM_TV": "box"}},
-		{[]string{"box", "app", "netflix"}, nil}, // another kind of TV
-		{[]string{"-t", "box", "input"}, nil},
-		{[]string{"key", "up"}, map[string]string{"BEAM_TV": "box"}},
-		{[]string{"tv", "notify", "x"}, nil},
-		{[]string{"box", "apps", "--all"}, nil},
-		{[]string{"apps", "--json"}, nil},
-		{[]string{"box", "open", "https://example.com"}, nil}, // another kind of TV
-		{[]string{"-t", "box", "type", "hi"}, nil},
-		{[]string{"shot"}, map[string]string{"BEAM_TV": "box"}},
-		{[]string{"box", "play"}, nil},
-		{[]string{"box", "pair"}, nil},
-		{[]string{"box", "devmode", "renew"}, nil},
-		{[]string{"tv", "play"}, nil},
-		{[]string{"box", "youtube", "x"}, nil}, // another kind of TV
-		{[]string{"box", "youtube", "search", "--on-tv", "x"}, nil},
-		{[]string{"-t", "box", "youtube", "search", "x"}, nil},
-		{[]string{"tv", "youtube", "x"}, nil},
-		// what only the bash beam does for a Samsung TV
-		{[]string{"-t", "sam", "tv", "find"}, nil},
-		{[]string{"sam", "devmode"}, nil},
-		{[]string{"-t", "sam", "youtube", "search", "--on-tv", "x"}, nil},
-	} {
-		got := handedOver(t)
-		for k, v := range c.env {
-			t.Setenv(k, v)
-		}
-		var stderr bytes.Buffer
-		b := &beam{argv: c.args, env: []string{"A=1", "BEAM_SCRIPT=x", "BEAM_CORE_DECLINED=old", "BEAM_LOG_START=1"},
-			script: script, stdout: &bytes.Buffer{}, stderr: &stderr, start: time.UnixMicro(1765400000123456)}
-		if code := b.run(context.Background(), c.args); code != 127 || len(*got) != 2 {
-			t.Errorf("%q: exit %d, handed over %q", c.args, code, *got)
-			continue
-		}
-		if argv := (*got)[0]; !slices.Equal(argv, append([]string{script}, c.args...)) {
-			t.Errorf("%q: handed over %q", c.args, argv)
-		}
-		// BEAM_LOG_START: when the run began, for the bash beam's log line
-		if env := (*got)[1]; !slices.Equal(env, []string{"A=1", "BEAM_CORE_DECLINED=1", "BEAM_LOG_START=1765400000123456"}) {
-			t.Errorf("%q: environment %q", c.args, env)
-		}
-		for k := range c.env {
-			t.Setenv(k, "")
-		}
+	if got := b.beamNow(); got != stable {
+		t.Errorf("executable after upgrade = %q", got)
+	}
+	if got := b.launcher(); got != stable {
+		t.Errorf("timer executable = %q", got)
 	}
 }
 
-// beam tv <command> goes by the TV's kind: for a kind in toolKinds, its tool's command, run
-// as that tool ran it (parseTool: lgtv's for LG, samsungtv's for Samsung and cectv's for
-// HDMI-CEC, with any speaker linked); for the others, its tool's still, in bash. beam tv on and off are beam's own, for every kind.
-func TestTVCommandRouting(t *testing.T) {
-	sandbox(t, "BEAM_TV=living\nBEAM_TV_living=\"lg 127.0.0.8\"\n"+
-		"BEAM_TV_den=\"lg 127.0.0.7 speaker=bar\"\nBEAM_SPEAKER_bar=\"heos 127.0.0.6\"\n"+
-		"BEAM_TV_box=\"cec\"\nBEAM_TV_hall=\"cec speaker=bar\"\nBEAM_TV_sam=\"samsung 127.0.0.5\"\n"+
-		"BEAM_TV_kit=\"chromecast 127.0.0.4\"\nBEAM_TV_nook=\"nest 127.0.0.3 speaker=bar\"\n"+
-		"BEAM_TV_sal=\"samsung 127.0.0.2 speaker=bar\"\n")
-	t.Setenv("PATH", t.TempDir()) // no cec-client: a command Go takes fails in Go, at once
-	script := filepath.Join(t.TempDir(), "beam")
-	if err := os.WriteFile(script, []byte("#!/bin/sh\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	for _, c := range []struct {
-		args   []string
-		inBash bool
-		cec    bool // an HDMI-CEC TV (in Go everywhere: off Linux it says it needs Linux)
-	}{
-		// LG: lgtv's commands, in Go, with a speaker linked too (the TV's own volume)
-		{[]string{"tv", "--help"}, false, false},
-		{[]string{"-t", "living", "tv", "host"}, false, false},
-		{[]string{"-t", "living", "tv", "frob"}, false, false},
-		{[]string{"-t", "den", "tv", "--help"}, false, false},
-		{[]string{"-t", "den", "tv", "vol", "7"}, false, false},
-		{[]string{"den", "tv", "mute"}, false, false},
-		{[]string{"-t", "den", "vol", "7"}, false, false}, // beam vol: the speaker's
-		{[]string{"-t", "den", "status"}, false, false},   // with the speaker's line
-		{[]string{"-t", "den", "status", "--json"}, false, false},
-		{[]string{"-t", "den", "pipe"}, false, false},
-		{[]string{"tv"}, false, false}, // lgtv's help (opTVHelp)
-		{[]string{"-t", "den", "tv"}, false, false},
-		{[]string{"tv", "off", "--in", "5"}, false, false}, // the sleep timer (sleep.go)
-		{[]string{"-t", "den", "tv", "off", "--in", "5"}, false, false},
-		// HDMI-CEC: cectv's commands, in Go
-		{[]string{"-t", "box", "tv", "status"}, false, true},
-		{[]string{"-t", "box", "tv", "hdmi", "2"}, false, true},
-		{[]string{"-t", "box", "tv", "next"}, false, true},
-		{[]string{"-t", "box", "tv", "vol", "7"}, false, true},
-		{[]string{"box", "tv", "key", "UP"}, false, true},
-		{[]string{"-t", "box", "tv", "pair"}, false, true}, // cectv's refusals by name, said in Go
-		{[]string{"-t", "box", "tv", "apps"}, false, true},
-		{[]string{"-t", "box", "pair"}, false, true},
-		{[]string{"-t", "box", "shot"}, false, true},
-		{[]string{"-t", "box", "tv", "host"}, false, true},
-		{[]string{"-t", "box", "tv", "find"}, false, true},
-		{[]string{"-t", "box", "tv", "--help"}, false, true},
-		{[]string{"-t", "box", "tv"}, false, true}, // its help
-		{[]string{"-t", "box", "tv", "on"}, false, true},
-		// HDMI-CEC with a speaker: the TV's own volume, in Go
-		{[]string{"-t", "hall", "tv", "vol", "7"}, false, true},
-		{[]string{"-t", "hall", "tv", "mute"}, false, true},
-		{[]string{"-t", "hall", "tv", "status"}, false, true},
-		{[]string{"-t", "hall", "tv", "pipe"}, false, true},
-		{[]string{"-t", "hall", "pipe"}, false, true},
-		{[]string{"-t", "hall", "status"}, false, true},
-		{[]string{"-t", "hall", "tv", "hdmi", "2"}, false, true},
-		// Samsung: samsungtv's, in Go, with a speaker linked too (the TV's own volume)
-		{[]string{"-t", "sam", "tv", "vol", "7"}, false, false},
-		{[]string{"sam", "tv", "key", "UP"}, false, false},
-		{[]string{"-t", "sam", "tv", "--help"}, false, false},
-		{[]string{"-t", "sam", "tv"}, false, false},
-		{[]string{"-t", "sam", "tv", "frob"}, false, false},
-		{[]string{"-t", "sam", "tv", "find"}, true, false}, // beam discover, in bash
-		{[]string{"-t", "sam", "tv", "off", "--in", "5"}, false, false},
-		{[]string{"-t", "sal", "tv", "vol", "7"}, false, false},
-		{[]string{"-t", "sal", "tv", "mute"}, false, false},
-		{[]string{"-t", "sal", "tv", "unmute"}, false, false},
-		{[]string{"sal", "tv", "status"}, false, false},
-		{[]string{"-t", "sal", "tv", "remote"}, false, false},
-		{[]string{"-t", "sal", "tv", "pipe"}, false, false},
-		{[]string{"-t", "sal", "pipe"}, false, false}, // Samsung hasn't one: said in Go, speaker or not
-		{[]string{"-t", "sal", "vol"}, false, false},  // the speaker's
-		{[]string{"-t", "sal", "status"}, false, false},
-		// Google Cast: in Go, with a speaker linked too (the device's own volume), but casting
-		{[]string{"-t", "kit", "tv", "vol", "7"}, false, false},
-		{[]string{"-t", "nook", "tv", "vol", "7"}, false, false},
-		{[]string{"-t", "nook", "tv", "mute"}, false, false},
-		{[]string{"-t", "nook", "vol", "7"}, false, false}, // the speaker's
-		{[]string{"-t", "kit", "tv", "status"}, false, false},
-		{[]string{"-t", "nook", "tv", "status"}, false, false},
-		{[]string{"-t", "kit", "tv", "host"}, false, false},
-		{[]string{"-t", "kit", "tv", "frob"}, false, false},
-		{[]string{"-t", "kit", "tv", "cast", "x.mp4"}, true, false}, // beam cast, in bash
-		{[]string{"-t", "kit", "tv", "off", "--in", "5"}, false, false},
-		{[]string{"-t", "nook", "status"}, false, false}, // with the speaker's line
-	} {
-		got := handedOver(t)
-		var stdout, stderr bytes.Buffer
-		b := &beam{argv: c.args, script: script, stdout: &stdout, stderr: &stderr}
-		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-		code := b.run(ctx, c.args)
-		cancel()
-		if handed := len(*got) != 0; handed != c.inBash {
-			t.Errorf("%q: exit %d, handed over %q, %q", c.args, code, *got, stderr.String())
-		}
-		// beam tv alone: the kind's help, exit 0
-		help := "beam tv"
-		if c.cec {
-			help = "over HDMI-CEC"
-		}
-		if !c.inBash && c.args[len(c.args)-1] == "tv" && (code != 0 || !strings.Contains(stdout.String(), help)) {
-			t.Errorf("%q: exit %d, %q: not the help", c.args, code, stdout.String())
-		}
-	}
-}
-
-// With no TV set up, beam tv <command> is an LG TV's (found by LGTV_HOST or mDNS), in Go.
-func TestTVCommandWithNoTVSetUp(t *testing.T) {
-	sandbox(t, "")
-	got := handedOver(t)
-	var stdout, stderr bytes.Buffer
-	args := []string{"tv", "--help"}
-	b := &beam{argv: args, script: filepath.Join(t.TempDir(), "beam"), stdout: &stdout, stderr: &stderr}
-	if code := b.run(context.Background(), args); code != 0 || len(*got) != 0 || stdout.Len() == 0 {
-		t.Errorf("exit %d, handed over %q, %q %q", code, *got, stdout.String(), stderr.String())
-	}
-}
-
-// beam-core tv <command>: on and off are beam's own, the rest the tool's (lgtv's, samsungtv's,
-// androidtv's, cectv's), and help with none.
-func TestHalfOp(t *testing.T) {
-	for _, c := range []struct {
-		kind string
-		args []string
-		want op
-	}{
-		{"samsung", []string{"on"}, opOn},
-		{"samsung", []string{"off"}, opOff},
-		{"samsung", []string{"--help"}, opTVHelp},
-		{"samsung", nil, opTVHelp},
-		{"samsung", []string{"vol", "5"}, opVol},
-		{"samsung", []string{"status"}, opTVStatus},
-		{"samsung", []string{"off", "--in", "5"}, opTVUnknown},
-		{"samsung", []string{"frob"}, opTVUnknown},
-		{"lg", []string{"on"}, opOn},
-		{"lg", []string{"off"}, opOff},
-		{"lg", []string{"--help"}, opTVHelp},
-		{"lg", nil, opTVHelp},
-		{"lg", []string{"vol", "5"}, opVol},
-		{"lg", []string{"status"}, opTVStatus},
-		{"lg", []string{"off", "--in", "5"}, opTVUnknown},
-		{"lg", []string{"frob"}, opTVUnknown},
-		{"androidtv", []string{"on"}, opOn},
-		{"androidtv", []string{"off"}, opOff},
-		{"androidtv", []string{"--help"}, opToolHelp},
-		{"androidtv", nil, opToolHelp},
-		{"androidtv", []string{"vol", "5"}, opVol},
-		{"androidtv", []string{"status"}, opToolStatus},
-		{"androidtv", []string{"adb", "setup"}, opToolCommand},
-		{"androidtv", []string{"moonlight"}, opToolCommand},
-		{"androidtv", []string{"pipe"}, opPipe},
-		{"androidtv", []string{"off", "--in", "5"}, opTVUnknown},
-		{"androidtv", []string{"devmode"}, opTVUnknown},
-		{"androidtv", []string{"frob"}, opTVUnknown},
-	} {
-		if got, _ := halfOp(c.kind, c.args); got != c.want {
-			t.Errorf("halfOp(%q, %q) = %v, want %v", c.kind, c.args, got, c.want)
-		}
-	}
-	// find is the bash beam's on a Samsung TV (it runs beam discover), so never sent here
-	if got, _ := halfOp("samsung", []string{"find"}); got != opTVUnknown {
-		t.Errorf("samsung's find: %v", got)
-	}
-}
-
-// beam-core tv goes by the kind of the TV the bash beam names in BEAM_TV: in its kind's
-// voice for an LG, Samsung, Android, Google Cast or HDMI-CEC TV, and refused for the rest.
-func TestHalfByKind(t *testing.T) {
+// beam tv uses the selected TV's command set and voice.
+func TestTVCommandByKind(t *testing.T) {
 	sandbox(t, "BEAM_TV=sam\nBEAM_TV_sam=\"samsung 127.0.0.5\"\nBEAM_TV_living=\"lg 127.0.0.8\"\n"+
 		"BEAM_TV_box=\"dlna 127.0.0.4\"\nBEAM_TV_lounge=\"androidtv 127.0.0.9\"\nBEAM_TV_kit=\"chromecast 127.0.0.3\"\n"+
 		"BEAM_TV_nowhere=\"chromecast\"\n")
@@ -479,13 +282,12 @@ func TestHalfByKind(t *testing.T) {
 		{"sam", []string{"host"}, 0, "127.0.0.5\n", ""},
 		{"", []string{"host"}, 0, "127.0.0.5\n", ""},
 		{"sam", []string{"foreground"}, 1, "", "samsungtv: unknown command 'foreground'; see: beam tv --help\n"},
-		{"sam", []string{"find"}, 1, "", "samsungtv: unknown command 'find'; see: beam tv --help\n"},
 		{"sam", []string{"cast"}, 1, "", "samsungtv: usage: beam tv cast <file|dir|url>...   (see: cast --help)\n"},
 		{"sam", nil, 0, samsungHelp, ""},
 		{"living", []string{"host"}, 0, "127.0.0.8\n", ""},
 		{"living", nil, 0, tvHelpText, ""},
 		{"living", []string{"frob"}, 1, "", "lgtv: unknown command 'frob'; see: beam tv --help\n"},
-		{"box", []string{"status"}, 2, "", "beam: box is a dlna TV; beam-core tv has LG, Samsung, Android, Google Cast and HDMI-CEC TVs only\n"},
+		{"box", []string{"--help"}, 1, "", "beam: box is set up for casting only (kind dlna): beam cast, vol, mute work; '--help' doesn't\n"},
 		{"lounge", []string{"host"}, 0, "127.0.0.9\n", ""},
 		{"lounge", nil, 0, androidtvHelp + "\n", ""},
 		{"lounge", []string{"notify", "hi"}, 2, "", "beam: the lounge (androidtv) can't show a message\n"},
@@ -501,33 +303,22 @@ func TestHalfByKind(t *testing.T) {
 		{"nowhere", []string{"host"}, 1, "", "beam: set BEAM_TV_HOST=<ip> in " + config.ConfigFile() + " (or run: beam setup)\n"},
 	} {
 		t.Setenv("BEAM_TV", c.tv)
-		var stdout, stderr bytes.Buffer
-		b := &beam{argv: c.args, stdout: &stdout, stderr: &stderr, half: true}
-		if code := b.tvHalf(context.Background(), c.args); code != c.code || stdout.String() != c.out || stderr.String() != c.err {
-			t.Errorf("%s %q: exit %d, %q %q", c.tv, c.args, code, stdout.String(), stderr.String())
+		code, out, errs, _ := runBeam(t, append([]string{"tv"}, c.args...)...)
+		if code != c.code || out != c.out || errs != c.err {
+			t.Errorf("%s %q: exit %d, %q %q", c.tv, c.args, code, out, errs)
 		}
 	}
 }
 
-// With no TV set up, beam-core tv is an LG TV's, as beam is.
-func TestHalfWithNoTV(t *testing.T) {
+// With no TV set up, the TV's command set is LG's.
+func TestTVCommandWithNoTV(t *testing.T) {
 	sandbox(t, "")
-	t.Setenv("BEAM_TV", "")
-	var stdout, stderr bytes.Buffer
-	b := &beam{argv: []string{"frob"}, stdout: &stdout, stderr: &stderr, half: true}
-	if code := b.tvHalf(context.Background(), []string{"frob"}); code != 1 || stdout.String() != "" ||
-		stderr.String() != "lgtv: unknown command 'frob'; see: beam tv --help\n" {
-		t.Errorf("exit %d, %q %q", code, stdout.String(), stderr.String())
+	code, out, errs, _ := runBeam(t, "tv", "frob")
+	if code != 1 || out != "" || errs != "lgtv: unknown command 'frob'; see: beam tv --help\n" {
+		t.Errorf("exit %d, %q %q", code, out, errs)
 	}
-}
-
-func TestDeclinedWithoutTheBashBeam(t *testing.T) {
-	sandbox(t, "")
-	got := handedOver(t)
-	var stderr bytes.Buffer
-	b := &beam{argv: []string{"apps"}, script: filepath.Join(t.TempDir(), "missing"), stderr: &stderr}
-	if code := b.declined(); code != 127 || len(*got) != 0 || !strings.Contains(stderr.String(), "isn't in the Go beam yet") {
-		t.Errorf("exit %d, %q, handed over %q", code, stderr.String(), *got)
+	if code, out, errs, _ = runBeam(t, "tv", "--help"); code != 0 || out != tvHelpText || errs != "" {
+		t.Errorf("help: exit %d, %q %q", code, out, errs)
 	}
 }
 
@@ -556,20 +347,15 @@ func TestStatusHelpers(t *testing.T) {
 	}
 }
 
-// A command Go does gets its line in the log, as the bash beam writes it; one it hands over
-// is the bash beam's to log.
+// A command gets its line in the log, preserving the existing component and redaction.
 func TestMainLogsTheCommand(t *testing.T) {
 	home := sandbox(t, "BEAM_TV_living=\"lg 127.0.0.1 mac=aa:bb:cc:dd:ee:ff\"\n")
-	got := handedOver(t)
 	log := filepath.Join(home, "state", "beam", "beam.log")
 	stderr := os.Stderr
 	devnull, _ := os.Open(os.DevNull)
 	os.Stderr = devnull
 	code := Main([]string{"vol", "https://x.test/?token=SECRET"})
 	os.Stderr = stderr
-	if len(*got) != 0 {
-		t.Skipf("handed over %q", *got)
-	}
 	b, err := os.ReadFile(log)
 	if err != nil {
 		t.Fatal(err)
@@ -581,11 +367,10 @@ func TestMainLogsTheCommand(t *testing.T) {
 	}
 }
 
-// A broken install (no bash beam to hand a command to) logs the command's words, never its
-// arguments
+// A missing caster logs only the command's words, never its arguments.
 func TestBrokenInstallLogsTheVerbOnly(t *testing.T) {
 	home := sandbox(t, "")
-	t.Setenv("BEAM_SCRIPT", filepath.Join(home, "no-such-beam"))
+	t.Setenv("PATH", t.TempDir())
 	stderr := os.Stderr
 	devnull, _ := os.Open(os.DevNull)
 	os.Stderr = devnull
@@ -652,7 +437,7 @@ type lateTV struct {
 
 func (l lateTV) Pipe(context.Context, io.Reader, io.Writer) error  { signalled(l.t); return nil }
 func (l lateTV) Remote(context.Context, *os.File, io.Writer) error { signalled(l.t); return nil }
-func (l lateTV) SearchYouTube(context.Context, string) (string, error) {
+func (l lateTV) SearchYouTube(context.Context, string, func(string)) (string, error) {
 	signalled(l.t)
 	return "found", nil
 }
@@ -836,4 +621,31 @@ func endedBy(t *testing.T, exited <-chan error, sig syscall.Signal) {
 	case <-time.After(5 * time.Second):
 		t.Fatalf("%v didn't end it", sig)
 	}
+}
+
+// A signal that comes while a command is taking its signals (untilSignal) is never lost:
+// beam ends by it, or the command has it; it isn't left to a command that never got it (#386).
+func TestASignalWhileACommandTakesItsSignals(t *testing.T) {
+	if os.Getenv("BEAM_TEST_SIGNAL_CHILD") == "1" {
+		registering = func() {
+			syscall.Kill(os.Getpid(), syscall.SIGTERM)
+			time.Sleep(300 * time.Millisecond) // it has come by now
+		}
+		c := &command{beam: &beam{stdout: io.Discard, stderr: io.Discard}}
+		code := c.signalled(context.Background(), func(ctx context.Context) int {
+			ctx, catching := untilSignal(ctx, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+			defer catching.stop()
+			select {
+			case <-ctx.Done():
+				return c.stopped(ctx)
+			case <-time.After(3 * time.Second):
+				fmt.Println("swallowed")
+				return 0
+			}
+		})
+		fmt.Println("exit", code)
+		os.Exit(0)
+	}
+	next, _, _ := signalChild(t)
+	next("exit 143")
 }

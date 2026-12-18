@@ -2,13 +2,11 @@
 
 package cec
 
-// What beam does around the TV's commands: a linked speaker, what the bash beam still does
-// itself (with beam-core doing the TV's half), beam adapters and beam setup.
+// A linked speaker, beam adapters, beam setup and other commands around the TV itself.
 
 import (
 	"os"
 	"regexp"
-	"slices"
 	"strings"
 	"testing"
 
@@ -16,8 +14,7 @@ import (
 )
 
 // With a speaker linked to the TV, beam status has its line too, and beam vol and mute are the
-// speaker's; the pipe, the keys and beam tv vol and mute are the TV's own all the same. The
-// bash beam has beam-core do the TV's half (beam-core tv).
+// speaker's; the pipe, the keys and beam tv vol and mute are the TV's own all the same.
 
 // linked is a home whose TV is linked to a speaker nobody answers at.
 func linked(t *testing.T) *home {
@@ -26,26 +23,12 @@ func linked(t *testing.T) *home {
 	return h
 }
 
-// wantHalf checks what beam-core was run with: the Go beam, which did it all, or the bash
-// beam's parts: the TV's half and, if any, the speaker's and the sleep timers.
-func (h *home) wantHalf(args []string, half string, speaker ...string) {
-	h.t.Helper()
-	want := []string{"beam " + name(args)}
-	if !contract.InGo() {
-		want = append([]string{"tv " + half}, speaker...)
-	}
-	if got := slices.Sorted(slices.Values(h.CoreRuns())); !slices.Equal(got, slices.Sorted(slices.Values(want))) {
-		h.t.Errorf("beam-core ran as %q, want %q in any order", got, want)
-	}
-}
-
 func TestSpeakerLinked_ThePipe(t *testing.T) {
 	t.Parallel()
 	for _, args := range [][]string{{"pipe"}, {"tv", "pipe"}} {
 		t.Run(name(args), func(t *testing.T) {
 			h := linked(t)
 			h.Input("key up\n").Beam(args...).Want(0, active+ready, "")
-			h.wantHalf(args, "pipe")
 			h.wantSent(append(withSelf("pow 0"), press("01")...)...)
 		})
 	}
@@ -55,20 +38,17 @@ func TestSpeakerLinked_StatusAndTheTVsVolume(t *testing.T) {
 	t.Parallel()
 	// beam status asks both; beam tv vol and mute are the TV's own
 	for _, c := range []struct {
-		args      []string
-		half, out string
-		sent      []string
-		speaker   []string
+		args []string
+		out  string
+		sent []string
 	}{
-		{[]string{"status"}, "status", on + "heos:    volume ?\n", withSelf("pow 0", "name 0", "gas"),
-			[]string{"speaker heos 127.0.0.9 status", "beam --sleep-timer status"}},
-		{[]string{"tv", "vol", "up"}, "vol up", "", append(withSelf("volup"), press("41")...), nil},
-		{[]string{"tv", "mute"}, "mute", "", append(withSelf("gas"), press("65")...), nil},
+		{[]string{"status"}, on + "heos:    volume ?\n", withSelf("pow 0", "name 0", "gas")},
+		{[]string{"tv", "vol", "up"}, "", append(withSelf("volup"), press("41")...)},
+		{[]string{"tv", "mute"}, "", append(withSelf("gas"), press("65")...)},
 	} {
 		t.Run(name(c.args), func(t *testing.T) {
 			h := linked(t)
 			h.Beam(c.args...).Want(0, c.out, "")
-			h.wantHalf(c.args, c.half, c.speaker...)
 			h.wantSent(c.sent...)
 		})
 	}
@@ -77,28 +57,20 @@ func TestSpeakerLinked_StatusAndTheTVsVolume(t *testing.T) {
 func TestSpeakerLinked_Keys(t *testing.T) {
 	h := linked(t)
 	h.Beam("key", "up").Want(0, "", "")
-	h.wantHalf([]string{"key", "up"}, "key up")
 	h.wantSent(keyed("01")...)
 }
 
-// A scene: the bash beam's, which ran each line's TV half; the Go beam's, whose lines are
-// runs of beam-core of their own (each its own Go run, not the bash beam's half)
+// A scene can contain commands for the TV and the computer.
 func TestAScene(t *testing.T) {
 	h := newTV(t, "auto")
 	must(t, os.Mkdir(h.Path("config/beam/scenes"), 0o700))
 	h.File("config/beam/scenes/evening", "on\nkey up\nadapters\ntv app x\n", 0o600)
 	h.Beam("evening").Want(2, "> beam on\n"+turnedOn+"> beam key up\n> beam adapters\n"+usb+"> beam tv app x\n",
 		"beam: the desk (cec) can't open apps\n")
-	want := []string{"tv on", "tv key up", "beam adapters", "tv app x"}
-	if contract.InGo() {
-		want = []string{"beam evening"}
-	}
-	if runs := h.CoreRuns(); len(runs) < len(want) || !slices.Equal(runs[len(runs)-len(want):], want) {
-		t.Errorf("beam-core ran as %q, want %q last", runs, want)
-	}
+	h.wantSent(append([]string{"on 0"}, keyed("01")...)...)
 }
 
-func TestBashsOwn_TheKeysTheRemotesAndCompletionsSend(t *testing.T) {
+func TestCommands_TheKeysTheRemotesAndCompletionsSend(t *testing.T) {
 	keys := []string{"UP", "DOWN", "LEFT", "RIGHT", "ENTER", "BACK", "HOME", "MENU", "INFO", "VOLUMEUP", "VOLUMEDOWN",
 		"MUTE", "PLAY", "PAUSE", "PLAYPAUSE"}
 	completion, err := os.ReadFile(contract.Repo(".local/share/bash-completion/completions/beam"))
@@ -110,50 +82,50 @@ func TestBashsOwn_TheKeysTheRemotesAndCompletionsSend(t *testing.T) {
 	newTV(t, "auto").Beam(append([]string{"key"}, append(keys, strings.Fields(string(offered[1]))...)...)...).Want(0, "", "")
 }
 
-func TestBashsOwn_CastAndFirewall(t *testing.T) {
+func TestCommands_CastAndFirewall(t *testing.T) {
 	h := newTV(t, "auto")
-	h.Stub("cast", `echo "cast $*" >>"$HOME/cast-calls"`)
+	h.Stub("cast", `printf '%s\n' "$*" >>"$HOME/cast-calls"`)
 	calls := func() string {
-		b, _ := os.ReadFile(h.Path("cast-calls"))
+		b, err := os.ReadFile(h.Path("cast-calls"))
+		if err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
 		return string(b)
 	}
 	h.Beam("cast", "movie.mkv").WantMatch(1, "", `(?s).*can't cast.*`)
 	h.Beam("cast", "add", "movie.mkv").WantMatch(1, "", `(?s).*can't cast.*`)
-	if calls() != "" {
-		t.Errorf("cast ran: %q", calls())
+	if got := calls(); got != "" {
+		t.Errorf("a refused cast ran the tool: %q", got)
 	}
 	h.Beam("cast", "status").Want(0, "", "")
-	if calls() != "cast status\n" {
-		t.Errorf("cast ran as %q", calls())
+	if got := calls(); got != "status\n" {
+		t.Errorf("cast ran as %q", got)
 	}
-	// CAST_HOST names a TV that does play: that one gets it
-	h.With("CAST_HOST=127.250.250.250").Beam("cast", "movie.mkv")
-	if !strings.Contains(calls(), "cast play movie.mkv") {
-		t.Errorf("cast ran as %q", calls())
+	// An explicit CAST_HOST is a different device, even when a CEC TV is selected.
+	h.With("CAST_HOST=127.250.250.250").Beam("cast", "movie.mkv").Want(0, "", "")
+	if got := calls(); got != "status\nplay movie.mkv\n" {
+		t.Errorf("cast with an explicit host ran as %q", got)
 	}
 	h.Beam("firewall").Want(0, "desk is controlled over HDMI-CEC, with no network, so there's nothing to let through.\n", "")
 }
 
-func TestBashsOwn_WaitTV(t *testing.T) {
+func TestCommands_WaitTV(t *testing.T) {
 	h := newTV(t, "auto")
 	h.Beam("wait-tv", "5").Want(0, "waiting for the TV (up to 5s)...\n", "")
-	h.wantCoreRuns("beam wait-tv 5")
 	h.With("CEC_STUB_POWER=standby").Beam("wait-tv", "1").Want(1, "waiting for the TV (up to 1s)...\n",
 		"beam: TV didn't come up within 1s\n")
 }
 
-func TestBashsOwn_AConfigGoHandsBack(t *testing.T) {
+// Settings that aren't plain values: the Go beam says which line, and nothing reaches the TV
+func TestSettingsThatArentPlain(t *testing.T) {
 	h := newTV(t, "auto")
 	h.Config("A=desk", "BEAM_TV=$A", `BEAM_TV_desk="cec /dev/cec0 addr=4"`)
-	h.Beam("on").Want(0, turnedOn, "")
-	h.wantRuns(onAdapter(single, "/dev/cec0"))
-	h.wantSent("on 4")
-	if runs := h.CoreRuns(); len(runs) == 0 || runs[len(runs)-1] != "tv on" {
-		t.Errorf("beam-core ran as %q, want tv on last", runs)
-	}
+	h.Beam("on").Want(2, "", "beam: "+h.Path("config/beam/config")+":2: settings are plain values, which Beam "+
+		"doesn't run as shell: write it as BEAM_TV=desk\n")
+	h.wantRuns()
 }
 
-func TestBashsOwn_TheOtherNamesOfItsKind(t *testing.T) {
+func TestCommands_TheOtherNamesOfItsKind(t *testing.T) {
 	t.Parallel()
 	for _, kind := range []string{"hdmi", "HDMICEC", "cec"} {
 		t.Run(kind, func(t *testing.T) {
@@ -165,32 +137,6 @@ func TestBashsOwn_TheOtherNamesOfItsKind(t *testing.T) {
 	}
 }
 
-func TestBashsOwn_WithoutBeamCore(t *testing.T) {
-	h := newTV(t, "auto")
-	h.withoutCore()
-	const tv = "an LG, Samsung, Android, Google Cast or HDMI-CEC TV's commands are"
-	for _, c := range []struct {
-		whose string
-		args  []string
-	}{{tv, []string{"on"}}, {tv, []string{"tv", "key", "up"}}, {"beam wait-tv is", []string{"wait-tv", "5"}}, {"beam adapters is", []string{"adapters"}}} {
-		h.Beam(c.args...).WantMatch(1, "", "beam: "+c.whose+" in beam-core, which isn't installed beside [^\n]+\n")
-	}
-}
-
-func TestBashsOwn_AnotherBeamCoreIsSaidOnce(t *testing.T) {
-	// One that has the command: the first with HDMI-CEC (an older one is refused: test_beam.py's
-	// CoreApiTests), and a newer one. Said before the TV's half runs, whose stderr beam status
-	// --json lets go
-	h := newTV(t, "auto")
-	h.withoutCore()
-	for _, api := range []string{"3", "99"} {
-		h.File("install/bin/beam-core", "#!/bin/sh\n[ \"$1\" != --api ] || { echo "+api+"; exit; }\nexec '"+h.Path("install/bin/away")+"' \"$@\"\n", 0o755)
-		for _, args := range [][]string{{"status", "--json"}, {"tv", "key", "up"}} {
-			h.Beam(args...).WantMatch(0, anything, "beam: warning: [^\n]+\n")
-		}
-	}
-}
-
 func (h *home) beamLog() string {
 	h.t.Helper()
 	b, err := os.ReadFile(h.Path("state/beam/beam.log"))
@@ -198,7 +144,7 @@ func (h *home) beamLog() string {
 	return string(b)
 }
 
-func TestBashsOwn_AnErrorIsTheLogLines(t *testing.T) {
+func TestCommands_AnErrorIsTheLogLines(t *testing.T) {
 	h := newTV(t, "auto")
 	h.With(noAdapters).Beam("on").Want(1, "", noAdapter)
 	if log := h.beamLog(); !regexp.MustCompile(` ERROR \[\d+\] (tv )?on: exit 1 in \S+: (cectv: )?no HDMI-CEC adapter found`).MatchString(log) {
@@ -250,21 +196,8 @@ func TestAdaptersCommand_Failures(t *testing.T) {
 func TestAdaptersCommand_ItsLineInTheLog(t *testing.T) {
 	h := newTV(t, "auto")
 	h.Beam("adapters").Want(0, usb, "")
-	if log := h.beamLog(); !regexp.MustCompile(`\A\S+ beam-core INFO \[\d+\] adapters: exit 0 in \S+\n\z`).MatchString(log) {
+	if log := h.beamLog(); !regexp.MustCompile(`\A\S+ beam(?:-core)? INFO \[\d+\] adapters: exit 0 in \S+\n\z`).MatchString(log) {
 		t.Errorf("the log says %q", log)
-	}
-}
-
-func TestAdaptersCommand_ABeamCoreFromBeforeIt(t *testing.T) {
-	// It hands the command back to the bash beam, which says so rather than ask it again
-	h := newTV(t, "auto")
-	h.File("install/bin/beam-core", "#!/bin/sh\n[ \"$1\" != --api ] || { echo 1; exit; }\necho \"$*\" >>'"+h.Path("core-runs")+
-		"'\nshift\nBEAM_CORE_DECLINED=1 exec '"+h.Path("install/bin/beam")+"' \"$@\"\n", 0o755)
-	for _, env := range []string{"BEAM_NO_CORE=", "BEAM_NO_CORE=1"} {
-		must(t, os.RemoveAll(h.Path("core-runs")))
-		h.With(env).Beam("adapters").WantMatch(1, "", "beam: warning: [^\n]+\n"+
-			`beam: beam adapters isn't in this beam-core \([^)]+\); rebuild beam-core: [^\n]+\n`)
-		h.wantCoreRuns("beam adapters")
 	}
 }
 
@@ -299,7 +232,6 @@ func TestSetup_ItOffersTheTVOnTheAdapter(t *testing.T) {
 	h := toSetUp(t)
 	h.Beam("setup").WantMatch(0, contains("HDMI-CEC"), contains("the TV answers over HDMI-CEC"))
 	h.wantSaved("cec", "cec auto")
-	h.wantCoreRuns("beam setup")
 	// run again, it knows the TV it set up
 	h.Beam("setup").WantMatch(0, contains("[set up as cec]"), anything)
 	h.wantSaved("cec2", "")
@@ -357,17 +289,12 @@ func TestSetup_ATVThatDoesntAnswerYet(t *testing.T) {
 	h.wantSaved("cec", "cec auto")
 }
 
-func TestSetup_NoAdapterNoCecClientOrNoBeamCore(t *testing.T) {
+func TestSetup_NoAdapterOrNoCecClient(t *testing.T) {
 	h := toSetUp(t)
 	h.With(noAdapters).Beam("setup").WantMatch(1, anything, contains("no TV found"))
 	release := h.holdAdapter() // beam adapters fails: no TV there, as none found
 	h.With(impatient).Beam("setup").WantMatch(1, anything, contains("no TV found"))
 	release()
-	back := h.withoutCore()
-	h.Beam("setup").WantMatch(1, anything, contains("beam setup is in beam-core, which isn't installed"))
-	back()
 	must(t, os.Remove(h.Path("bin/cec-client")))
-	must(t, os.RemoveAll(h.Path("core-runs")))
 	h.Beam("setup").WantMatch(1, anything, contains("no TV found"))
-	h.wantCoreRuns("beam setup")
 }
