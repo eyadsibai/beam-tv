@@ -1,11 +1,10 @@
 """The Roku simulator (tests/sim/roku_sim.py) in scripts/tv-emulator's network, at
-192.0.2.40: discovery over SSDP multicast, as `beam setup` and `rokutv find` will search,
+192.0.2.40: discovery over SSDP multicast, as Roku support in `beam setup` will search,
 and ECP from this computer's address there. tests/test_roku_sim.py covers the endpoints
-on 127.0.0.1; this covers what only a network shows. Once rokutv exists (in beam-core),
-its `find` and `beam setup` tests join these. Opt-in: see livingroom.py.
+on 127.0.0.1; this covers what only a network shows. Beam command contracts will be added
+with the native Roku driver (#13). Opt-in: see livingroom.py.
 """
 import os
-import shutil
 import socket
 import sys
 import time
@@ -88,16 +87,6 @@ class RokuSimTest(unittest.TestCase):
             self.assertEqual(r.status, 200)
         self.assertEqual(state()["app"], "837")
         self.assertEqual(state()["requests"][-1], "POST /launch/837?contentId=dQw4w9WgXcQ&mediaType=live")
-
-    @unittest.skipUnless(shutil.which("rokutv", path=str(lr.BIN)), "no rokutv yet (issue #13)")
-    def test_rokutv_find(self):
-        home = lr.Home()
-        try:
-            p = home.run("rokutv", "find", check=True, timeout=60)
-            self.assertIn(lr.ROKU, p.stdout)
-            self.assertIn("Roku TV", p.stdout)
-        finally:
-            home.cleanup()
 
 
 if __name__ == "__main__":

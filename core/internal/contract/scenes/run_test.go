@@ -66,6 +66,7 @@ func TestAMistakeStopsItBeforeItsFirstLine(t *testing.T) {
 		{"cast pause\ncast \"Movie #1.mkv\ncast next\n", "2: a quote that isn't closed"},
 		{"cast pause\n\n# the rest\ncast 'it\n", "4: a quote that isn't closed"},
 		{"cast pause\ncast 'next' \\\n", "2: a \\ at the end of the line"}, // (with a quote: as a shell reads it)
+		{"pleh\ncast next\n", "1: unknown command or scene 'pleh' (beam --help, beam scenes)"},
 		{"cast pause\npleh\ncast next\n", "2: unknown command or scene 'pleh' (beam --help, beam scenes)"},
 		// a TV's name before the command is for beam's command line, not a scene's
 		{"cast pause\nkitchen cast pause\n", "2: unknown command or scene 'kitchen' (beam --help, beam scenes)"},

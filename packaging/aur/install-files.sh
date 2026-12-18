@@ -4,7 +4,7 @@
 # <beam> is the Go program, built (beam-tv) or downloaded (beam-tv-bin).
 set -euo pipefail
 pkgdir=$1 beam=$2 pkgname=$3
-name=beam-tv
+name="beam-tv"
 # Install one binary. The compatibility names select the tool by its invocation name.
 lib="$pkgdir/usr/lib/$name"
 install -Dm755 "$beam" "$lib/bin/beam"

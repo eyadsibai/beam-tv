@@ -125,6 +125,22 @@ func TestFromBeam_Headless(t *testing.T) {
 	h.Untouched(nil)
 }
 
+func TestFromBeam_ExplicitScreenWords(t *testing.T) {
+	h := newHome(t)
+	h.Beam("screen", "extend").Want(0, extended, "")
+	want := streamOn
+	want.Audio = "tv"
+	b, err := json.MarshalIndent(want, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.Beam("screen", "status", "--json").Want(0, string(b)+"\n", "")
+	h.Beam("screen", "off").Want(0, off, "")
+	h.Beam("headless", "on").Want(0, headless, "")
+	h.Beam("screen", "off").Want(0, off, "")
+	h.Untouched(nil)
+}
+
 func TestFromBeam_BeamStatusHasIt(t *testing.T) {
 	h := newHome(t)
 	h.Screen("on").Want(0, extended, "")

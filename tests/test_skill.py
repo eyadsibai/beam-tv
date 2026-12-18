@@ -10,7 +10,7 @@ import re
 import tempfile
 import unittest
 
-from test_completions import (android_subcommands, cec_subcommands, help_subcommands, lg_subcommands,
+from test_completions import (android_subcommands, cec_subcommands, harness, help_subcommands, lg_subcommands,
                               samsung_subcommands)
 os.environ["BEAM_NO_DISCOVERY"] = "1"  # nothing here, or run from here, looks for devices on the LAN
 
@@ -24,8 +24,11 @@ class Skill(unittest.TestCase):
     def setUpClass(cls):
         cls.tmp = tempfile.TemporaryDirectory()
         home = pathlib.Path(cls.tmp.name)
+        binary = harness.install_beam(home / "bin" / "beam")
+        for tool in ("cast", "dlna", "tv-screen"):
+            (binary.parent / tool).symlink_to(binary)
         env = {**os.environ, "HOME": str(home), "XDG_CONFIG_HOME": str(home / "config"),
-               "XDG_STATE_HOME": str(home / "state")}
+               "XDG_STATE_HOME": str(home / "state"), "PATH": f"{binary.parent}{os.pathsep}{os.environ['PATH']}"}
         env.pop("BEAM_TV", None)
         cls.subs = {t: help_subcommands(t, env) for t in ["beam", "cast", "tv-screen", *TV_TOOLS]}
         cls.subs["tv"] = set().union(lg_subcommands(), samsung_subcommands(), android_subcommands(), cec_subcommands(),
