@@ -397,7 +397,11 @@ func (c *command) tvYtsearch(ctx context.Context, args []string) int {
 	if onTV {
 		return c.searchOnTV(ctx, query)
 	}
-	if err := youtube.Search(query, 15, c.stdout); err != nil {
+	code, err := c.listSearch(ctx, query)
+	if code != 0 {
+		return code
+	}
+	if err != nil {
 		c.say(err)
 		return 1
 	}

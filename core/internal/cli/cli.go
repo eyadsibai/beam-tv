@@ -5,9 +5,9 @@
 //	beam status [--json], beam on, beam off, beam vol [N|up|down], beam mute, beam unmute
 //	(and beam tv on, beam tv off), beam pipe, beam remote, beam app, close, input, key,
 //	notify, apps --all [--json], open, type, gridtype, shot, peek, play, pause, stop, ff,
-//	rew, pair, devmode, youtube <url|id> and youtube search [--on-tv] on an LG TV; the same
-//	on a Samsung TV but devmode and youtube search; on an Android TV but devmode and youtube
-//	search, and its beam tv [<command>] too; beam
+//	rew, pair, devmode, youtube <url|id> and youtube search --on-tv on an LG TV; the same
+//	on a Samsung TV but devmode and youtube search --on-tv; on an Android TV but devmode and
+//	youtube search --on-tv, and its beam tv [<command>] too; beam
 //	status [--json], on, vol, mute, unmute, play, pause, stop and youtube <url|id> (beam tv
 //	<them> too) on a Google Cast device, with what it can't do said as the bash beam said it;
 //	and beam vol, mute and unmute through a speaker (Sonos, HEOS, MusicCast), for any TV or
@@ -16,8 +16,10 @@
 //	and forget (settings.go), log and logs (logs.go), and library (library.go); and
 //	beam screen and beam headless, the TV as a wireless second screen, for any TV or none
 //	(wireless.go); the sleep timer, beam tv off --in and --cancel (sleep.go); beam mcp, for AI
-//	apps (mcp.go); beam mpris, the media keys (mpris.go); and beam help and beam menu, the
-//	Omarchy menu's rows (menu.go)
+//	apps (mcp.go); beam cast, beam seek and beam gui; beam mpris, the media keys (mpris.go);
+//	beam help and beam menu, the Omarchy menu's rows (menu.go); and beam apps, your favourites
+//	and which the TV can open (favourites.go), beam videos (videos.go) and beam youtube search,
+//	listed here, for any TV or none (youtube.go)
 //
 // What no TV can be reached for, Go says itself, for any command: a TV that isn't there, a
 // kind there isn't, and devmode on a TV that isn't LG's (core/internal/contract/refusals).
@@ -25,7 +27,7 @@
 // can't read) goes back to the bash beam unchanged: Go hands over with BEAM_CORE_DECLINED=1 set,
 // and the bash beam never hands it to Go again. What Go does, it prints exactly as the
 // bash beam prints it, held to that by the contract tests (core/internal/contract/lg,
-// tests/contract/test_beam_speakers.py, ...), which run both.
+// core/internal/contract/speakers, ...), which run both.
 package cli
 
 import (
@@ -189,6 +191,10 @@ func (b *beam) beamNow() string {
 
 // declined hands the command to the bash beam: it isn't one Go has yet, or not for this TV.
 func (b *beam) declined() int {
+	return b.handBack("1")
+}
+
+func (b *beam) handBack(reason string) int {
 	if b.half {
 		fmt.Fprintf(b.stderr, "beam: beam-core tv can't do %s\n", strings.Join(b.argv, " "))
 		return 2
@@ -209,7 +215,7 @@ func (b *beam) declined() int {
 		}
 	}
 	// The bash beam's log line counts from here
-	env = append(env, "BEAM_CORE_DECLINED=1", fmt.Sprintf("BEAM_LOG_START=%d", b.start.UnixMicro()))
+	env = append(env, "BEAM_CORE_DECLINED="+reason, fmt.Sprintf("BEAM_LOG_START=%d", b.start.UnixMicro()))
 	err := handOver(script, b.argv, env)
 	fmt.Fprintf(b.stderr, "beam: can't run %s: %v\n", script, err)
 	return 127
@@ -332,7 +338,7 @@ var goKinds = map[string]map[op]bool{
 
 // notYet are the commands Go hands back to the bash beam for a kind whose goKinds entry
 // is nil (all the rest): what the bash beam says itself.
-var notYet = map[string][]op{"chromecast": {opYoutubeSearch}, "dlna": {opYoutubeSearch}}
+var notYet = map[string][]op{} // none now: beam youtube search is Go's for every kind (searchAnywhere)
 
 // inGo says whether the Go beam does o for a kind of TV.
 func inGo(kind string, o op) bool {
@@ -489,7 +495,7 @@ func parse(words []string) (op, []string) {
 		return opYoutube, args
 	case "sonos":
 		return opSonos, args
-	case "apps": // only --all: plain beam apps is the favourites (tvapps.py), in bash
+	case "apps": // only --all: plain beam apps is the favourites (favourites.go), an own command
 		if allApps(args) {
 			return opAppsAll, args
 		}
@@ -518,6 +524,9 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	if len(words) > 0 && words[0] == sleeptimer.Hidden { // nor has the bash beam this
 		return b.sleepHidden(ctx, words[1:])
 	}
+	if len(words) > 0 && (words[0] == appNameHidden || words[0] == searchHidden) {
+		return b.forBash(ctx, words)
+	}
 	if len(words) > 0 && words[0] == "mpris" { // the media keys: beam-core's alone (mpris.go)
 		return b.mpris(words[1:])
 	}
@@ -530,14 +539,15 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	if code, done := b.own(words); done { // the settings and the log (settings.go, logs.go)
 		return code
 	}
+	snapshot, err := config.ReadDispatchSettings()
 	var notPlain config.NotPlain
-	if err := config.Plain(); errors.As(err, &notPlain) { // never run as shell: said, whatever the command
+	if errors.As(err, &notPlain) {
 		return b.failed(err)
 	}
-	s, err := config.Settings()
 	if err != nil || config.NeedsMigration() {
 		return b.declined()
 	}
+	s := snapshot.Values
 	b.settings = s
 	// beam <tv> <command>: a TV's name (or a unique prefix of one) before the command,
 	// when the word isn't a command or a scene
@@ -560,13 +570,14 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	// beam tv <command> but on and off (beam's own, for every kind): below, by kind
 	toolCmd := tvForm(words) && !tvOnOff(words)
 	screenCmd := screenForm(words)
+	casterCmd := len(words) > 0 && (words[0] == "cast" || words[0] == "seek" || words[0] == "gui")
 	// beam <scene>, or a word that's neither a command nor a scene: said once the TV and the
 	// speaker are worked out, as the bash beam does. (beam youtube alone, with a scene called
 	// youtube, runs it)
 	scene := o == opNone && !toolCmd && !screenCmd && len(words) > 0 &&
 		(!isBashCommand(words[0]) || words[0] == "youtube" && len(words) == 1)
 	own := ownCommand(words) // beam help, beam menu: for any TV, once the settings are read
-	if o == opNone && !toolCmd && !screenCmd && !scene && own == "" {
+	if o == opNone && !toolCmd && !screenCmd && !casterCmd && !scene && own == "" {
 		return b.declined()
 	}
 	tv, err := config.ResolveTV(b.wantTV, s)
@@ -623,19 +634,24 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	if scene {
 		return b.sceneOrUnknown(ctx, words[0], tv)
 	}
+	if casterCmd {
+		b.exportSnapshot(snapshot.Environment, tv)
+		return b.casterWords(ctx, words)
+	}
+	// beam youtube search, listed here, needs no TV; on the TV's screen, an LG TV's alone
+	if o == opYoutubeSearch && (!slices.Contains(rest, "--on-tv") || kind != "" && kind != "lg") {
+		b.exportSnapshot(snapshot.Environment, tv)
+		return b.searchAnywhere(ctx, rest, kind)
+	}
 	if screenCmd { // whatever the TV: the desktop's half is the same for them all
-		if b.export(tv) != nil {
-			return b.declined()
-		}
+		b.exportSnapshot(snapshot.Environment, tv)
 		return b.screenOn(ctx, words, tv)
 	}
 	// The speaker's commands need no TV of Go's kind, nor any TV: beam sonos, and vol, mute
 	// and unmute with a speaker (one with an address: without, they're the TV's)
 	spkCfg, hasSpeaker := speakerOf(spk)
 	if o == opSonos || hasSpeaker && (o == opVol || o == opMute || o == opUnmute) {
-		if err := b.export(tv); err != nil {
-			return b.declined()
-		}
+		b.exportSnapshot(snapshot.Environment, tv)
 		if o == opSonos {
 			return b.sonos(ctx, rest, spk)
 		}
@@ -655,9 +671,7 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	// beam devmode is an LG TV's, whatever the current TV: renew with no TV named renews
 	// every LG TV's token, and the rest is said to be LG's alone (devmode)
 	if o == opDevmode && kind != "" && kind != "lg" {
-		if err := b.export(tv); err != nil {
-			return b.declined()
-		}
+		b.exportSnapshot(snapshot.Environment, tv)
 		return (&command{beam: b, tv: tv.Value("name"), kind: kind}).devmode(ctx, rest)
 	}
 	if _, ok := goKinds[kind]; kind != "" && !ok {
@@ -690,9 +704,7 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	if !refused && (o == opNone || kind != "" && !inGo(kind, o)) {
 		return b.declined()
 	}
-	if err := b.export(tv); err != nil {
-		return b.declined()
-	}
+	b.exportSnapshot(snapshot.Environment, tv)
 	cfg := device.Config{Kind: "lg"}
 	if kind != "" {
 		cfg = device.Config{Name: tv.Value("name"), Kind: kind, Host: tv.Value("host"), Fields: map[string]string{}}
@@ -926,15 +938,22 @@ func (c *command) do(ctx context.Context, o op, rest []string, tv *config.Dict) 
 // export sets what the bash beam exports to the programs it runs: every setting in the
 // learned file and then the config (set -a), the speaker picked, and the TV picked.
 func (b *beam) export(tv *config.Dict) error {
-	for _, f := range []string{config.LearnedFile(), config.ConfigFile()} {
-		d, err := config.ReadSettings(f)
-		if err != nil {
-			return err
-		}
-		for _, k := range d.Keys() {
-			os.Setenv(k, d.Value(k))
-		}
+	snapshot, err := config.ReadDispatchSettings()
+	if err != nil {
+		return err
 	}
+	b.exportSnapshot(snapshot.Environment, tv)
+	return nil
+}
+
+func (b *beam) exportSnapshot(environment *config.Dict, tv *config.Dict) {
+	for _, key := range environment.Keys() {
+		os.Setenv(key, environment.Value(key))
+	}
+	b.exportSelection(tv)
+}
+
+func (b *beam) exportSelection(tv *config.Dict) {
 	if b.wantSp != "" {
 		os.Setenv("BEAM_SPEAKER", b.wantSp)
 		os.Setenv("BEAM_SONOS", b.wantSp)
@@ -945,5 +964,4 @@ func (b *beam) export(tv *config.Dict) error {
 	os.Setenv("BEAM_TV", tv.Value("name"))
 	os.Setenv("BEAM_TV_KIND", tv.Value("kind"))
 	os.Setenv("BEAM_TV_HOST", tv.Value("host"))
-	return nil
 }

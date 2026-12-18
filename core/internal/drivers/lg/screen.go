@@ -1,6 +1,7 @@
 package lg
 
 import (
+	"errors"
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/py"
@@ -13,9 +14,14 @@ type caller func(uri string) (*py.Object, error)
 // tvScreenshot is the TV's screen. A TV busy loading an app's artwork can time out one
 // capture; the next usually works.
 func tvScreenshot(call caller) (*image.Shot, error) {
+	const retryDelay = 500 * time.Millisecond
 	for attempt := 1; ; attempt++ {
 		p, err := call("ssap://tv/executeOneShot")
 		if err != nil {
+			if attempt == 1 && errors.Is(err, errNoAnswer) {
+				time.Sleep(retryDelay)
+				continue
+			}
 			return nil, err
 		}
 		uri, ok := p.Get("imageUri").(string)
@@ -33,7 +39,7 @@ func tvScreenshot(call caller) (*image.Shot, error) {
 		if attempt == 2 {
 			return nil, err
 		}
-		time.Sleep(500 * time.Millisecond)
+		time.Sleep(retryDelay)
 	}
 }
 

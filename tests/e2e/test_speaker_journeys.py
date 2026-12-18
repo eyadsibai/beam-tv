@@ -139,14 +139,14 @@ class SpeakerJourneys:
     def ran_by(self, *args):
         """With beam-core beside beam it was run for the whole of `beam <args>`. With
         BEAM_NO_CORE=1 it did only the devices' halves: the LG TV read (beam-core tv status),
-        and the speaker's commands (beam-core speaker sonos); and the sleep timers, for status."""
+        and the speaker's commands (beam-core speaker sonos), plus the status helpers."""
         runs = self.inst.core_runs()
         if self.impl == "go":
             self.assertIn(" ".join(["beam", *map(str, args)]), runs)
         else:
             speaker = [r for r in runs if r.startswith("speaker sonos ")]
             self.assertTrue(speaker, runs)
-            self.assertEqual([r for r in runs if r not in (
+            self.assertEqual([r for r in runs if not r.startswith("beam --app-name ") and r not in (
                 "tv status", "beam --sleep-timer status", "beam --sleep-timer status --json", *speaker)], [])
 
     def read_by_go(self, *args):

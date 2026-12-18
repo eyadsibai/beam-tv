@@ -494,6 +494,44 @@ func TestEveryAddressIsAskedEachRound(t *testing.T) {
 	}
 }
 
+func TestReadsTheFirstAnswerBeforeAskingAgain(t *testing.T) {
+	n := loopbackNet(t)
+	readFirst := make(chan struct{})
+	readBeforeNext := make(chan bool, 1)
+	port := device(t, "127.77.0.3", 0, func(i int, _ []byte) []string {
+		switch i {
+		case 0:
+			return []string{"first"}
+		case 1:
+			select {
+			case <-readFirst:
+				readBeforeNext <- true
+			default:
+				readBeforeNext <- false
+			}
+		}
+		return nil
+	})
+	s := quick(port, "ask")
+	s.rounds, s.every, s.wait = 2, time.Second, time.Second
+	var readOnce sync.Once
+	if err := s.run(context.Background(), []Network{n}, func(_ netip.Addr, data []byte) {
+		if string(data) == "first" {
+			readOnce.Do(func() { close(readFirst) })
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case before := <-readBeforeNext:
+		if !before {
+			t.Error("the second request arrived before the first answer was read")
+		}
+	default:
+		t.Fatal("the device did not receive a second request")
+	}
+}
+
 // An answer is taken only from an address on the network.
 func TestAnAnswerFromElsewhere(t *testing.T) {
 	n := loopbackNet(t)

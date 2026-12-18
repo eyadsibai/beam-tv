@@ -1,9 +1,11 @@
 """beam library: Jellyfin and Plex set up, listed, searched and removed, against a server of
 each kind on 127.0.0.1 (library_stub.py). Part B2 of Go core phase 8 (#103); see
-beam_harness.py.
+beam_harness.py. It's beam-core's both ways: the bash beam hands it on. What of it has
+moved to Go is in core/internal/contract/library (#351 moves the rest).
 
-What playing an item needs (cast asks library.py for it) isn't a command's output: that is
-the corpus's (tests/library_corpus.json), which tests/test_library.py holds library.py to.
+What playing an item needs isn't a command's output: that is the corpus's
+(tests/library_corpus.json), which core/internal/shared/library's tests hold the caster's
+library to.
 
 After each test the token, the password, the titles and the searches are looked for where
 they mustn't be: the token and the password in anything beam printed or saved (but the
@@ -37,6 +39,7 @@ PRIVATE = ("Arrival", "Severance", "Dune", "The Bear", "Chapter", "zanzibar")   
 
 class LibraryTestCase(BeamTestCase):
     part = "library"
+    core = True   # the bash beam runs beam-core's too
 
     def setUp(self):
         super().setUp()
@@ -438,7 +441,7 @@ class TheConfigsOwnSettings(LibraryTestCase):
     """What the config sets besides the library's line counts: a proxy. (Settings that aren't
     plain values are refused: core/internal/contract/config's TestTheLibrary.)"""
 
-    runs_bash = True   # the bash beam's library.py, with BEAM_NO_CORE=1
+    runs_bash = True   # the bash compatibility launcher can read the settings before calling Go
 
     def does(self, *args, code=0, **kw):
         p = self.home.beam("library", *args, **kw)
@@ -828,19 +831,6 @@ class GoOnly(LibraryTestCase):
         start = time.monotonic()
         self.assertEqual({r["thumb"] for r in self.rows("recent")}, {""})
         self.assertLess(time.monotonic() - start, 19)
-
-
-class HandedBack(LibraryTestCase):
-    """Until beam-core has it, the bash beam runs library.py under the Go beam too."""
-
-    hands_back = True
-
-    def test_the_bash_beam_does_it(self):
-        self.put()
-        for args in (("--help",), ("list",), ("list", "--json"), ("recent",), ("search", "--json", "zanzibar"),
-                     ("remove", "nope"), ("zanzibar",)):
-            with self.subTest(args=args):
-                self.same_both_ways("library", *args)
 
 
 if __name__ == "__main__":

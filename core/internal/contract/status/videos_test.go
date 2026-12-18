@@ -16,7 +16,6 @@ import (
 )
 
 func newVideos(t *testing.T) *home {
-	inBashOnly(t)
 	return newHome(t, goDoes)
 }
 

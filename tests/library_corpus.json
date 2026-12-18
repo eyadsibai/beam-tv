@@ -1,5 +1,5 @@
 {
-  "about": "What cast needs to play a library's item, and the rules around it: library.py (and its Go port, which the caster will use) must turn every case into what it says. The server is `url`, its library is called films, `token` is the token, and DEVICE stands for this machine's id.",
+  "about": "What cast needs to play a library's item, and the rules around it: core/internal/shared/library, which the caster uses (and library.py, which it was ported from), must turn every case into what it says. The server is `url`, its library is called films, `token` is the token, and DEVICE stands for this machine's id.",
   "url": "http://192.0.2.10:8096",
   "token": "t/k+ 1=é",
   "items": [

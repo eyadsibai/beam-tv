@@ -467,6 +467,10 @@ func TestSafeHost(t *testing.T) {
 		"4294967295": false, "08.0.0.1": false, "127.0.0.1.": false, "0x100000000": false, "0177.0.0.1.": false,
 		"tv": false, "localhost": false, "tv.local": false, "192.0.2.7": false, "192.0.2.7:80": false, "10.1": false, "3232235777": false,
 		"0xc0a80101": false, "0177.1": true, "fe80::1": false, "[fe80::1%eth0]:80": false, "0.0.0.0": false, "$HOST": false, "cec0": false,
+		// The ordinary seal also rejects hostnames with empty labels.
+		"a..b": false, "..x": false, "-x": false, "a.b": false, "x-": false, "a-.b": false,
+		"192.0.2.1/..": false, "x..@192.0.2.1": false, "192.0.2.1#..": false, "192.0.2.1:80..": false, "[::1]..": false,
+		"a..b c": false,
 	} {
 		if err := ordinary.safeHost(host); (err == nil) != ok {
 			t.Errorf("%q: %v", host, err)
@@ -486,6 +490,8 @@ func TestSafeSetting(t *testing.T) {
 		"BEAM_TV_den=lg 127.0.0.2 name=$N": false, "BEAM_TV_den=lg 127.0.0.2 mac=`m`": false,
 		"BEAM_TV_den=lg 127.0.0.2 mac=$(m)": false, "BEAM_SPEAKER_den=heos 127.0.0.9 mac=$M": false,
 		"BEAM_TV_den=lg 127.0.0.2xmac=$M": false,
+		"BEAM_SPEAKER_den=heos a..b":      false, "BEAM_SPEAKER_den=heos -x": false, "BEAM_SPEAKER_den=heos ..x": false,
+		"BEAM_SPEAKER_den=musiccast a..b": false, "BEAM_SPEAKER_den=musiccast a..b zone=zone9": false,
 	} {
 		name, value, _ := strings.Cut(setting, "=")
 		if err := ordinary.safeSetting(name, value); (err == nil) != ok {
@@ -746,6 +752,62 @@ func TestTerminal_CtrlCTypedInAScriptsTerminal(t *testing.T) {
 	}
 	if s := tm.Screen(); s != "ready\r\n^Cended -2\r\n" && s != "ready\r\nended -2\r\n" {
 		t.Errorf("the terminal shows %q", s)
+	}
+}
+
+// In a terminal beam leads, a Ctrl-C typed reaches it and what it runs, and so does a signal
+// to its group.
+func TestTerminal_CtrlCTypedInATerminalBeamLeads(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS != "linux" {
+		t.Skip("Linux only")
+	}
+	for name, c := range map[string]struct {
+		stop func(tm *Terminal)
+		code int
+		says string
+	}{"Ctrl-C": {func(tm *Terminal) { tm.Type("\x03") }, 130, "child INT\r\n"},
+		"SIGTERM": {func(tm *Terminal) { tm.SignalGroup(syscall.SIGTERM) }, 143, "child TERM\r\n"}} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h := New(t)
+			h.Stub("child", `trap 'echo child INT; exit' INT; trap 'echo child TERM; exit' TERM; echo ready; `+
+				`while :; do sleep 0.05; done`)
+			h.File("install/bin/beam", "#!/bin/sh\ntrap 'exit 130' INT\ntrap 'exit 143' TERM\nchild\n", 0o755)
+			tm := h.LeadTerminal()
+			tm.WaitFor("ready")
+			c.stop(tm)
+			tm.WantEnd(c.code)
+			if s := tm.Screen(); !strings.HasSuffix(s, c.says) {
+				t.Errorf("the terminal shows %q", s)
+			}
+		})
+	}
+}
+
+func TestTerminal_ABeamLeaderThatLeavesEchoOff(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS != "linux" {
+		t.Skip("Linux only")
+	}
+	h := New(t)
+	stty, err := exec.LookPath("stty")
+	Need(t, err == nil, "needs stty")
+	h.must(os.Symlink(stty, h.Path("install/stty")))
+	h.File("install/bin/beam", `#!/bin/sh
+trap 'exit 130' INT
+"$HOME/install/stty" -echo || exit
+printf ready
+read -r line
+`, 0o755)
+	tm := h.LeadTerminal()
+	tm.WaitFor("ready")
+	tm.Type("\x03")
+	if r := tm.End(); r.Code != 130 {
+		t.Fatalf("exit %d, want 130; the terminal shows %q", r.Code, tm.Screen())
+	}
+	if said := failures(t, h, func(n *Home) { tm.t = n.t; tm.WantEnd(130) }); !strings.Contains(said, "didn't put the terminal back") {
+		t.Errorf("WantEnd said %q with echo left off", said)
 	}
 }
 

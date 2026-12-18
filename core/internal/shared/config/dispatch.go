@@ -1,0 +1,37 @@
+package config
+
+import (
+	"errors"
+	"io/fs"
+	"os"
+	"unicode/utf8"
+)
+
+// DispatchSettings keeps TV selection and child environment from the same validated reading
+// of the two settings files.
+type DispatchSettings struct {
+	Values      *Dict
+	Environment *Dict
+}
+
+func ReadDispatchSettings() (DispatchSettings, error) {
+	var files [2]*Dict
+	values := map[string]string{}
+	for i, path := range []string{LearnedFile(), ConfigFile()} {
+		data, err := os.ReadFile(path)
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return DispatchSettings{}, err
+		}
+		if !utf8.Valid(data) {
+			return DispatchSettings{}, NotUTF8{path, data}
+		}
+		text := string(data)
+		if line, why := firstNotPlain(text, values); why != "" {
+			return DispatchSettings{}, NotPlain{path, line + 1, why}
+		}
+		files[i] = ParseSettings(text)
+	}
+	environment := files[0].Copy()
+	environment.Update(files[1])
+	return DispatchSettings{Values: merged(files[0], files[1]), Environment: environment}, nil
+}

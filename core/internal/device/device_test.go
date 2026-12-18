@@ -53,6 +53,11 @@ func (f fake) Connect(context.Context, PairMode) (Session, error) {
 
 func TestRegistry(t *testing.T) {
 	Register("test-fake", func(c Config) Driver { return fake{c} })
+	t.Cleanup(func() {
+		regMu.Lock()
+		defer regMu.Unlock()
+		delete(registry, "test-fake")
+	})
 	if !Has("test-fake") || Has("test-none") {
 		t.Error("Has")
 	}
@@ -97,6 +102,11 @@ func TestSpeakerRegistry(t *testing.T) {
 			return nil, errors.New("bad port")
 		}
 		return fakeSpeaker{c: c}, nil
+	})
+	t.Cleanup(func() {
+		regMu.Lock()
+		defer regMu.Unlock()
+		delete(speakers, "test-spk")
 	})
 	if !HasSpeaker("test-spk") || HasSpeaker("test-none") || Has("test-spk") {
 		t.Error("HasSpeaker")

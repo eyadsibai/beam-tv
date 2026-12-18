@@ -173,11 +173,13 @@ func (h *home) start(args ...string) *contract.Process {
 	return p
 }
 
-// coreRuns is what beam-core has been run with (Home.CoreRuns), but the sleep timers, which
-// the bash beam's status asks beam-core for besides the TV's half.
+// coreRuns is what beam-core has been run with (Home.CoreRuns), but the sleep timers and the
+// name of the app on screen, which the bash beam's status asks beam-core for besides the TV's
+// half, and, in bash, the YouTube search it has beam-core do (beam --youtube-search).
 func (h *home) coreRuns() []string {
 	return slices.DeleteFunc(h.CoreRuns(), func(s string) bool {
-		return s == "beam --sleep-timer status" || s == "beam --sleep-timer status --json"
+		return s == "beam --sleep-timer status" || s == "beam --sleep-timer status --json" ||
+			strings.HasPrefix(s, "beam --app-name ") || h.bash && s == "beam --youtube-search"
 	})
 }
 

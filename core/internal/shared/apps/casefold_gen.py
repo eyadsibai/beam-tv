@@ -1,4 +1,4 @@
-"""Writes casefold.go: Python's str.casefold as a Go table, for apps.Norm (tvapps.norm).
+"""Writes casefold.go: Python's str.casefold as a Go table, for apps.Norm.
 
   cd core/internal/shared/apps && python3 casefold_gen.py && gofmt -w casefold.go
 

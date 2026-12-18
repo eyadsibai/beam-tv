@@ -236,17 +236,6 @@ class OnPurpose(GoTestCase):
 class TheMove(GoTestCase):
     """The move from the layout before Beam, of a config that nothing can be added to."""
 
-    def test_what_comes_after_the_old_configs_last_line_is_learned(self):
-        self.home.config.unlink(missing_ok=True)
-        self.home.learned.unlink(missing_ok=True)
-        old = self.home.config.parent.parent / "media" / "config"
-        old.parent.mkdir()
-        old.write_text("MEDIA_SONOS=192.0.2.40\nreturn 0\n")
-        self.home.beam("tvs", impl="go")
-        self.assertEqual(self.home.config.read_text(), "return 0\n")
-        self.assertIn("BEAM_SONOS_sonos=192.0.2.40\n", self.home.learned.read_text())
-
-
     def old(self, **files):
         """The layout before Beam, none of it moved: its folder."""
         base = self.home.config.parent.parent

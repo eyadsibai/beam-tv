@@ -728,14 +728,14 @@ enum BeamLog {
     }
 }
 
-/// What a box holds when a link is pasted into it, by the same tests as tvcommon's LINK_RE,
-/// YT_LINK_RE and YT_ID_RE: a YouTube video plays in the TV's YouTube app, any other link
+/// What a box holds when a link is pasted into it, by the same tests as Beam's other copies
+/// (core/internal/shared/youtube): a YouTube video plays in the TV's YouTube app, any other link
 /// is cast, and a YouTube link with no video in it (a playlist, a channel) is said to be one.
 enum PastedLink: Equatable {
     case notLink, web, youtube, youtubeNoVideo
 
-    // tvcommon.link_kind's rules (and tvcommon's YT_KEY, YT_ID_RE, YT_LINK_RE): the test in
-    // tests/test_links.py checks this copy against the others on the same links.
+    // core/internal/shared/youtube's rules: the test in tests/test_links.py checks this copy
+    // against the others on the same links.
     // The key is matched in any case, as the host is; the id keeps its case
     private static let ytKey = #"(?:[?&][vV]=|[yY][oO][uU][tT][uU]\.[bB][eE]/|/[sS][hH][oO][rR][tT][sS]/|/[eE][mM][bB][eE][dD]/|/[lL][iI][vV][eE]/)"#
     private static let ytHost = #"^\s*https?://([a-z0-9-]+\.)*(youtube\.com|youtu\.be|youtube-nocookie\.com)(:[0-9]+)?([/?#]|\s*$)"#
@@ -777,7 +777,7 @@ enum PastedLink: Equatable {
         return "page"
     }
 
-    /// Why a link has no video to play, as tvcommon.youtube_no_video says it, never quoting it
+    /// Why a link has no video to play, as youtube.NoVideo says it, never quoting it
     static func noVideo(_ t: String) -> String {
         switch noVideoReason(t) {
         case "playlist": return "That YouTube link is a playlist with no video picked: open a video in it and copy that link"

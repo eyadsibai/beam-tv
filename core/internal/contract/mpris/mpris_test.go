@@ -148,22 +148,16 @@ func newDesk(t *testing.T, opts ...option) *desk {
 	return d
 }
 
-// installCast puts the repo's cast beside beam, as an install has it. Its first line is
-// #!/usr/bin/env python3; where there's no /usr/bin/env (a Nix build's sandbox) it names the
-// python3 on the PATH instead, as the harness does for beam's bash. (Its share/beam is the
-// install's, beside it, either way.)
+// installCast puts a copy of the repo's cast beside beam, as an install has it: it runs the
+// beam-core beside itself, which is the test's (a link would have it run the checkout's, which
+// may be missing or old). Name the available sh so the copy can run in a Nix build sandbox.
 func (d *desk) installCast() {
-	cast := contract.Repo(".local/bin/cast")
-	if _, err := os.Stat("/usr/bin/env"); err == nil {
-		must(d.t, os.Symlink(cast, d.Path("install/bin/cast")))
-		return
-	}
-	python, err := exec.LookPath("python3")
+	text, err := os.ReadFile(contract.Repo(".local/bin/cast"))
 	must(d.t, err)
-	text, err := os.ReadFile(cast)
+	sh, err := exec.LookPath("sh")
 	must(d.t, err)
-	_, rest, _ := strings.Cut(string(text), "\n")
-	d.File("install/bin/cast", "#!"+python+"\n"+rest, 0o755)
+	_, body, _ := strings.Cut(string(text), "\n")
+	d.File("install/bin/cast", "#!"+sh+"\n"+body, 0o755)
 }
 
 // stubCast puts a stand-in for cast beside beam, which keeps what it was run with (castRuns).

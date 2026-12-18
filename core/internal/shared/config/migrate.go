@@ -8,8 +8,8 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 )
@@ -95,19 +95,41 @@ func Migrate(say io.Writer) error {
 			"make it readable (chmod u+r) or, if you don't need them, remove it\n", oldConf)
 		return nil
 	}
-	old, err := ReadSettings(oldConf)
+	oldText, oldMode, err := readText(oldConf)
 	if err != nil {
 		return err
 	}
-	current, err := ReadSettings(LearnedFile())
+	managed := isLink(oldConf) && !writable(resolve(oldConf))
+	copyOld := exists(oldConf) && !managed && !confExists
+	oldLine, oldWhy := firstNotPlain(oldText, map[string]string{})
+	oldPlain := oldText
+	if oldWhy != "" {
+		if !copyOld || !ConfigWritable() {
+			// A managed old file or an existing new config has no safe place to copy
+			// unparsed shell text. Leave the source untouched and identify the line.
+			return NotPlain{oldConf, oldLine + 1, oldWhy}
+		}
+		// Only the unambiguous prefix supplies values to migration. Preserve the
+		// rest in the copy for the user to edit after Beam refuses it.
+		oldPlain = strings.Join(linesAsRead(oldText)[:oldLine], "\n")
+	}
+	old := ParseSettings(oldPlain)
+	snapshot, err := ReadDispatchSettings()
 	if err != nil {
 		return err
 	}
-	conf, err := ReadSettings(ConfigFile())
-	if err != nil {
-		return err
+	current := snapshot.Environment
+	var learned *changed
+	if oldWhy != "" && legacyStopsBeforeEnd(linesAsRead(oldText)[oldLine:]) {
+		// A return or exit can stop the old config before an appended assignment.
+		// Preserve those generated settings in the learned file instead, using the
+		// same validated snapshot for selecting values and later writing them.
+		learned, err = migrationLearned()
+		if err != nil {
+			return err
+		}
+		current = ParseSettings(learned.old)
 	}
-	current.Update(conf)
 	kind := "lg"
 	if v := old.Value("MEDIA_TV"); v != "" {
 		if k, ok := TVKinds[py.Lower(v)]; ok {
@@ -171,19 +193,36 @@ func Migrate(say io.Writer) error {
 		}
 	}
 
-	managed := isLink(oldConf) && !writable(resolve(oldConf))
 	target := LearnedFile()
 	if !confExists && !managed && ConfigWritable() {
 		target = ConfigFile()
 	}
 	switch {
-	case exists(oldConf) && !managed && !confExists:
-		// Keep the user's comments and other settings; the old TV lines become the new ones
-		text, _, err := readText(oldConf)
+	case copyOld:
+		text := withoutOldSettings(oldText)
+		if oldWhy != "" && learned == nil {
+			// The copied shell text must remain untouched. Append only the literal
+			// migrated entries; the next strict reading refuses the copied file.
+			for _, k := range entries.Keys() {
+				text += k + "=" + py.ShellQuote(entries.Value(k)) + "\n"
+			}
+		}
+		// Install the complete copy without overwriting a config an editor created
+		// since migration checked that there was none.
+		tmp, err := beside(ConfigFile(), text, (oldMode&0o644)|0o600)
 		if err != nil {
 			return err
 		}
-		if err := os.WriteFile(ConfigFile(), []byte(withoutOldSettings(text)), 0o666); err != nil {
+		defer os.Remove(tmp)
+		if learned != nil {
+			// Save generated entries before installing the nonplain copy. A failed
+			// learned write leaves the legacy migration retryable. If the copy itself
+			// fails, the successfully saved entries are already present on retry.
+			if err := saveMigrationLearned(learned, entries); err != nil {
+				return err
+			}
+		}
+		if err := os.Link(tmp, ConfigFile()); err != nil {
 			return err
 		}
 	case managed && !confExists:
@@ -195,23 +234,20 @@ func Migrate(say io.Writer) error {
 		fmt.Fprintf(say, "beam: %s is managed by another tool; move it to %s there\n"+
 			"      (see `beam tvs` and %s for the new lines)\n", oldConf, ConfigFile(), LearnedFile())
 	}
-	save := func(target string) error {
-		return changeHeld(func(c *change) error {
+	if oldWhy == "" {
+		err = changeHeld(func(c *change) error {
 			f, err := c.file(target)
-			for _, k := range entries.Keys() {
-				if err == nil {
-					f.set(k, entries.Value(k))
-				}
+			if err != nil {
+				return err
 			}
-			return err
+			for _, k := range entries.Keys() {
+				f.set(k, entries.Value(k))
+			}
+			return nil
 		})
-	}
-	err = save(target)
-	if unsafe := (Unsafe{}); errors.As(err, &unsafe) { // beside shell code it can't go into safely
-		err = save(LearnedFile())
-	}
-	if err != nil {
-		return err
+		if err != nil {
+			return err
+		}
 	}
 
 	scenes := filepath.Join(media, "scenes")
@@ -228,35 +264,86 @@ func Migrate(say io.Writer) error {
 	return nil
 }
 
-// withoutOldSettings is an old config's text without the lines that set what Beam has its own
-// settings for. One that can't go without breaking the shell code it's part of (a value over
-// two lines, the only line of a branch) stays.
-func withoutOldSettings(text string) string {
-	text = strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n")
-	f := &changed{old: text}
-	for i, l := range py.SplitLines(text) {
-		f.lines = append(f.lines, line{l, i})
-	}
-	all, plain := slices.Clone(f.lines), f.plain()
-	without := func(i int) string {
-		var b strings.Builder
-		for _, l := range f.lines {
-			if l.was != i {
-				b.WriteString(l.text + "\n")
-			}
+var oldStopRe = regexp.MustCompile(`^[ \t]*(?:return|exit)(?:[ \t;]|$)`)
+
+// legacyStopsBeforeEnd treats a leading return or exit command in the opaque old suffix
+// conservatively: it may prevent appended settings from taking effect. No shell is run.
+func legacyStopsBeforeEnd(lines []string) bool {
+	for _, l := range lines {
+		if oldStopRe.MatchString(l) {
+			return true
 		}
-		return b.String()
 	}
-	for i, l := range all {
-		if !oldSettingRe.MatchString(l.text) {
+	return false
+}
+
+// migrationLearned is the learned source before copying a legacy config that may stop
+// before its end. Its copied config will be deliberately nonplain, so the ordinary
+// settings change machinery cannot be used to save the generated learned entries.
+func migrationLearned() (*changed, error) {
+	path := resolve(LearnedFile())
+	text, mode, there, err := readFileText(path)
+	if err != nil {
+		return nil, err
+	}
+	if line, why := firstNotPlain(text, map[string]string{}); why != "" {
+		return nil, NotPlain{LearnedFile(), line + 1, why}
+	}
+	return &changed{path: path, old: text, mode: mode, there: there, lines: textLines(text), want: map[string]*string{}}, nil
+}
+
+// saveMigrationLearned saves just the generated plain settings. It never asks the old
+// config to run, preserves the learned file's other lines and mode, and refuses to
+// overwrite a file that has changed since the migration worked out those settings.
+func saveMigrationLearned(f *changed, entries *Dict) error {
+	for _, k := range entries.Keys() {
+		f.set(k, entries.Value(k))
+	}
+	text := f.text()
+	if text == f.old {
+		return nil
+	}
+	if !utf8.ValidString(text) {
+		return NotUTF8{LearnedFile(), []byte(text)}
+	}
+	if line, why := firstNotPlain(text, map[string]string{}); why != "" {
+		return NotPlain{LearnedFile(), line + 1, why}
+	}
+	if err := os.MkdirAll(filepath.Dir(f.path), 0o777); err != nil {
+		return err
+	}
+	tmp, err := beside(f.path, text, f.mode)
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp)
+	now, mode, there, err := readFileText(LearnedFile())
+	if err != nil || now != f.old || mode != f.mode || there != f.there || resolve(LearnedFile()) != f.path {
+		return Unsafe{Path: LearnedFile(), Why: "something else changed it meanwhile; try again"}
+	}
+	return rename(tmp, f.path)
+}
+
+// withoutOldSettings removes obsolete assignments from the proven plain prefix of the
+// old config. The rest may contain multiline values or commands; copy it unchanged apart
+// from the line-ending normalization used for migrated settings.
+func withoutOldSettings(text string) string {
+	lines := linesAsRead(text)
+	if lines[len(lines)-1] == "" {
+		lines = lines[:len(lines)-1]
+	}
+	end, why := firstNotPlain(text, map[string]string{})
+	if why == "" {
+		end = len(lines)
+	}
+	var out strings.Builder
+	for i, l := range lines {
+		if i < end && oldSettingRe.MatchString(l) {
 			continue
 		}
-		_, _, own := plainLine(l.text)
-		if plain || own && f.notACommand(all, []int{i}, false) < 0 && parses(without(i)) {
-			f.lines = slices.DeleteFunc(f.lines, func(l line) bool { return l.was == i })
-		}
+		out.WriteString(l + "\n")
 	}
-	return without(-1)
+	return out.String()
 }
 
 // copyScenes copies the scenes folder, and moves the copy into place once it's whole: one that

@@ -249,6 +249,20 @@ class Workflow(unittest.TestCase):
             self.assertNotIn(step, job)
         self.assertIn("contract-one-loopback", re.search(r"(?m)^    needs: \[(.*)\]$", self.jobs["test"])[1].split(", "))
 
+    def test_go_contract_suites_use_packaged_core(self):
+        check_phase = (ROOT / "flake.nix").read_text().split("checkPhase = ", 1)[1].split("runHook postCheck", 1)[0]
+        for name, body, artifact in (
+            ("Linux CI", self.jobs["contract-go"], '"$GITHUB_WORKSPACE/.local/bin/beam-core"'),
+            ("Linux Nix package", check_phase, "${beam-core}/bin/beam-core"),
+        ):
+            with self.subTest(check=name):
+                commands = body.replace("\\\n", " ").splitlines()
+                runs = [line.split() for line in commands if re.search(r"\bgo (?:-C core )?test\b", line)
+                        and "./internal/contract/..." in line.split()]
+                self.assertEqual(len(runs), 1, "expected one Go contract test invocation")
+                self.assertLessEqual({f"BEAM_CORE={artifact}", "-count=1", "BEAM_IMPL=go",
+                                      "BEAM_CONTRACT_STRICT=1", "BEAM_TEST_OWN_NETWORK=1"}, set(runs[0]))
+
     def test_marking_ready_starts_a_run_that_replaces_the_drafts(self):
         # So a draft's light test is never the one that counts: marking it ready runs CI again
         # (ready_for_review), with the event's own draft flag, cancelling a draft run still going;
@@ -469,17 +483,6 @@ class Shards(unittest.TestCase):
                 line = r'    "([\w.]+)": "[^"]+",' if name == "ALONE" else r'    "([\w.]+)": \d+,'
                 modules = [re.fullmatch(line, text)[1] for text in body.splitlines()]
                 self.assertEqual(modules, sorted(set(modules)))
-
-    def test_a_module_that_starts_a_sunshine_runs_alone(self):
-        # beam screen on needs Sunshine's own ports (47984 and on), and checks that no other
-        # program has them: two such modules side by side make each other's screen fail to start
-        alone = set(re.findall(r'(?m)^    "([\w.]+)": "[^"]+",$',
-                               re.search(r"(?ms)^ALONE = \{\n(.*?)^\}", SHARDS.read_text())[1]))
-        for path in sorted((ROOT / "tests").rglob("test*.py")):
-            if re.search(r"^(from|import) .*\b(screen_harness|sunshine_stub)\b", path.read_text(), re.M):
-                module = ".".join(path.relative_to(ROOT / "tests").with_suffix("").parts)
-                with self.subTest(module):
-                    self.assertIn(module, alone)
 
 
 @unittest.skipUnless(WORKFLOW.exists(), "a package's source without .github")

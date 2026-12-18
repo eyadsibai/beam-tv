@@ -91,10 +91,10 @@ jobs:
         run: python3 -B .github/test-shards.py check
 
       - name: Shellcheck
-        run: uvx --from "shellcheck-py==${{ steps.tools.outputs.shellcheck_py }}" shellcheck .local/bin/beam .local/bin/dlna .local/bin/tv-screen scripts/tv-emulator tests/e2e/run scripts/distro-check install.sh packaging/aur/install-files.sh .local/share/bash-completion/completions/beam tests/stubs/beam-core tests/own-network.sh .github/ci-plan.sh .github/apt-install.sh
+        run: uvx --from "shellcheck-py==${{ steps.tools.outputs.shellcheck_py }}" shellcheck .local/bin/beam .local/bin/cast .local/bin/dlna .local/bin/tv-screen scripts/tv-emulator tests/e2e/run scripts/distro-check install.sh packaging/aur/install-files.sh .local/share/bash-completion/completions/beam tests/stubs/beam-core tests/own-network.sh .github/ci-plan.sh .github/apt-install.sh
 
       - name: Ruff
-        run: uvx "ruff==${{ steps.tools.outputs.ruff }}" check .local/bin/cast .local/share/beam/ tests/ .github/test-shards.py
+        run: uvx "ruff==${{ steps.tools.outputs.ruff }}" check .local/share/beam/ tests/ .github/test-shards.py
 
       # Each uv script's lock (FILE.lock) still resolves from its header: after changing a
       # header, run uv lock --script FILE. tests/test_locks.py checks the same offline.
@@ -230,6 +230,19 @@ jobs:
         run: |
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           sudo sysctl -w net.ipv4.ip_local_reserved_ports=47984,47989,47990,48010
+
+      # The MPRIS contract suite starts a session bus of its own.
+      - name: dbus-daemon
+        run: |
+          if ! command -v dbus-daemon >/dev/null; then
+            .github/apt-install.sh --no-install-recommends dbus-daemon
+          fi
+
+      - name: Go contract tests against the release-style beam-core
+        working-directory: core
+        run: |
+          BEAM_CORE="$GITHUB_WORKSPACE/.local/bin/beam-core" BEAM_IMPL=go BEAM_CONTRACT_STRICT=1 BEAM_TEST_OWN_NETWORK=1 \
+            go test -count=1 -v ./internal/contract/...
 
       - name: Contract tests against beam-core
         run: BEAM_CONTRACT_STRICT=1 BEAM_IMPL=go BEAM_CORE=$PWD/.local/bin/beam-core python3 -B .github/test-shards.py run contract-go job:${{ strategy.job-index }}/${{ strategy.job-total }} -v --parallel
@@ -553,6 +566,11 @@ jobs:
       - name: Bash 4+ and jq
         run: brew install bash jq
 
+      # beam-core beside cast, dlna and beam, as on Linux: cast is beam-core's
+      - name: Build beam-core, as the releases are
+        working-directory: core
+        run: CGO_ENABLED=0 go build -trimpath -o ../.local/bin/beam-core ./cmd/beam-core
+
       - name: Unit tests
         run: python3 -B .github/test-shards.py run unit-macos job:${{ strategy.job-index }}/${{ strategy.job-total }} -v
 
@@ -601,6 +619,13 @@ jobs:
         if: strategy.job-index == 2
         working-directory: core
         run: BEAM_CONTRACT_STRICT=1 BEAM_IMPL=python go test -p 1 -timeout 30m -v ./internal/contract/...
+
+      # The caster's own: its doors' look at every address is macOS's only (the third shard, as
+      # the second has the Go beam's contract suites)
+      - name: The caster's Go tests
+        if: strategy.job-index == 2
+        working-directory: core
+        run: go test -race ./internal/caster/
 
       # The rest of the macOS checks, in one shard only: a macOS runner fewer
       - name: macOS app's Shell against real commands

@@ -305,8 +305,9 @@ class Install:
             core.write_text(f'#!/bin/sh\n[ -n "$BEAM_E2E_HARNESS" ] || [ "$1" = --api ] || echo "$*" >> "{self.core_log}"\n'
                             f'exec "{beam_core()}" "$@"\n')
             core.chmod(0o755)
-        for tool in ("cast", "dlna"):
-            (self.bin_dir / tool).symlink_to(BIN / tool)
+        (self.bin_dir / "dlna").symlink_to(BIN / "dlna")
+        # cast runs the beam-core beside it (the one above), so it's a copy here, not a link to the checkout's
+        shutil.copy2(BIN / "cast", self.bin_dir / "cast")
         # A tripwire: the Python lgtv is gone, so anything that still runs one is noted, and fails
         self.lgtv_log = self.root / "lgtv-runs"
         lgtv = self.bin_dir / "lgtv"

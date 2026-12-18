@@ -50,8 +50,10 @@ func TestLife_SettingsThatArentPlain(t *testing.T) {
 				t.Skip("the bash beam sources the settings until PR B")
 			}
 			d := newDesk(t, showing(netflix), expanding)
-			p := d.Script(`exec "$BEAM_CORE_BIN" beam mpris`)
-			if words != nil {
+			var p *contract.Process
+			if words == nil {
+				p = d.Script(`exec "$BEAM_CORE_BIN" beam mpris`)
+			} else {
 				p = d.Start(words...)
 				p.CloseInput()
 			}

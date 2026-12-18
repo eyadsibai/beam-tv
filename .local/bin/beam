@@ -163,7 +163,7 @@ CORE="${BEAM_CORE_BIN:-${SELF%/*}/beam-core}"
 # (a run's first core_ready, before any subshell, so the answer is passed on): only what it
 # lacks fails.
 # 3: beam-core tv for an HDMI-CEC TV, and beam adapters
-# 4: beam-core chromecast-pipe, which cast runs for a Google Cast device
+# 4: beam-core chromecast-pipe, which the Python cast ran for a Google Cast device (gone with it)
 # 5: beam-core speaker, one command for a speaker of any kind (core_speaker)
 # 6: beam-core discover, the search of the network
 # 7: beam-core tv for an Android TV
@@ -174,7 +174,11 @@ CORE="${BEAM_CORE_BIN:-${SELF%/*}/beam-core}"
 # 12: beam doctor (core_beam), and beam screen setup and pair (tv-screen)
 # 13: beam mcp and beam web (core_beam)
 # 14: beam mpris, the media keys (core_mpris)
-BEAM_CORE_API=14
+# 15: beam-core cast, the caster, which .local/bin/cast runs
+# 17: beam library, a config only a shell reads too (core_library)
+# 18: beam apps (the favourites) and beam videos (core_beam), a YouTube search listed here
+#     (beam --youtube-search) and the app on screen by name (beam --app-name)
+BEAM_CORE_API=18
 REBUILD_CORE="rebuild beam-core: ./install.sh in the checkout (it needs Go), or update Beam's package"
 core_ready() { # is beam-core there (asked once a run, and the answer passed on to what beam runs)
   [[ -x $CORE ]] || return 1
@@ -193,7 +197,7 @@ if [[ -n ${BEAM_SLEEP_FIRING:-} && $# -eq 4 && "$1 $3 $4" == "-t tv off" ]]; the
 unset BEAM_SLEEP_FIRING
 core_declined=""
 if [[ -n ${BEAM_CORE_DECLINED:-} ]]; then
-  core_declined=1
+  core_declined=$BEAM_CORE_DECLINED
   unset BEAM_CORE_DECLINED
 elif [[ -z ${BEAM_NO_CORE:-} ]] && core_ready; then
   # go_tv_set_up <command>: whether the config sets up a TV whose beam tv <command> Go may do
@@ -227,14 +231,14 @@ elif [[ -z ${BEAM_NO_CORE:-} ]] && core_ready; then
     case "${1:-}" in
       status|on|off|vol|volume|mute|unmute|pipe|remote|app|close|input|key|notify) return 0 ;;
       open|type|gridtype|shot|peek|play|pause|stop|ff|rew|pair|devmode|youtube|sonos) return 0 ;;
-      screen|headless) return 0 ;;
+      screen|headless|cast|seek|gui) return 0 ;;
       tvs|speakers|scenes|use|link|forget|discover|log|logs|library|--complete) return 0 ;;   # the settings, the search, the log, media libraries
       setup|firewall|wait-tv|doctor|--sleep-timer) return 0 ;;   # (--sleep-timer: what a sleep timer runs)
       mcp|web) return 0 ;;
       ""|-h|--help|help|menu) return 0 ;;   # beam's help, the Omarchy menu's rows
       # beam tv [<command>]: on and off, for any TV; the rest when the config has a TV Go does it for
       tv) [[ ${2:-} == @(on|off) ]] || go_tv_set_up "${2:-}" ;;
-      apps) shift; [[ " $* " == *" --all "* ]] ;;   # beam apps --all; plain beam apps stays here
+      apps|videos) return 0 ;;   # beam apps (the favourites, and --all: the TV's own list), beam videos
       *) (($#)) && ! is_command "$1" ;;   # a scene, a TV's name before the command, or neither
     esac
   }
@@ -288,15 +292,27 @@ core_tv() {
   fi
   BEAM_SCRIPT="$SELF" "$CORE" tv "$@"
 }
-# core_beam setup|firewall|wait-tv|doctor|web|tv off --in|--sleep-timer [...]: what only beam-core has, where this
+# core_beam setup|firewall|wait-tv|doctor|web|tv off --in|--sleep-timer|apps|videos [...]: what only beam-core has, where this
 # script runs (a scene's line, BEAM_NO_CORE=1). One that hands it back all the same would be asked
 # again without end
 SETUP_COMMANDS="beam setup, firewall and wait-tv"
 core_for_sleep() { core_for 11 "the sleep timer's commands"; }
+core_for_lists() { core_for 18 "beam apps, videos and a YouTube search"; }
+# core_app_name <id>: what to call the app on screen, as JSON ({"name", "builtin"}); {} with no
+# beam-core that has it
+core_app_name() {
+  core_for_lists && BEAM_NO_CORE="" "$CORE" beam --app-name "$1" 2>/dev/null || echo '{}'
+}
+# core_search: the YouTube search on stdin, listed here
+core_search() {
+  core_for_lists || die "$CORE_WHY"
+  BEAM_NO_CORE="" BEAM_SCRIPT="$SELF" run_last "$CORE" beam --youtube-search
+}
 core_beam() {
   core_ready || die "beam $1 is $NO_CORE"
   case "$1" in
     tv|--sleep-timer) core_for_sleep || die "$CORE_WHY" ;;
+    apps|videos) core_for_lists || die "$CORE_WHY" ;;
     doctor) core_for 12 "beam doctor's checks" || die "$CORE_WHY" ;;
     web) core_for 13 "beam web's commands" || die "$CORE_WHY" ;;
     *) core_for 10 "$SETUP_COMMANDS" || die "$CORE_WHY" ;;
@@ -322,6 +338,16 @@ core_mpris() {
   # as beam's last act it becomes beam-core, which writes the log's line itself
   [[ -n ${IN_SCENE:-} ]] || BEAM_NO_CORE="" BEAM_SCRIPT="$SELF" exec "$CORE" beam mpris "$@"
   BEAM_NO_CORE="" BEAM_SCRIPT="$SELF" "$CORE" beam mpris "$@"
+}
+# Library commands are beam-core's alone, including when BEAM_NO_CORE=1.
+core_for_library() { core_for 17 "the media libraries (beam library)"; }
+core_library() {
+  core_for_library || die "$CORE_WHY"
+  # Read-only commands can ask Bash to source the settings, which has already happened here.
+  [[ -n ${IN_SCENE:-} || -z $core_declined || $core_declined == library-config && ${1:-} == @(list|search|recent) ]] ||
+    die "beam library can't read the settings ($CONF)"
+  [[ -n ${IN_SCENE:-} ]] || BEAM_NO_CORE="" BEAM_SCRIPT="$SELF" BEAM_CORE_LIBRARY_CONFIG_READY=1 exec "$CORE" beam library "$@"
+  BEAM_NO_CORE="" BEAM_SCRIPT="$SELF" BEAM_CORE_LIBRARY_CONFIG_READY=1 "$CORE" beam library "$@"
 }
 # core_adapters [--json]: beam adapters, which is beam-core's alone, with no TV set up too
 core_adapters() {
@@ -986,7 +1012,7 @@ youtube() {
   fi
   [[ -n ${q//[[:space:]]/} ]] || die "$usage"
   if [[ -z $on_tv ]]; then
-    run_last "${SETTINGS[@]}" ytsearch --stdin <<<"$q"
+    core_search <<<"$q"
   elif [[ ${BEAM_TV_KIND:-lg} == lg ]]; then
     run_last "$TV" ytsearch --on-tv --stdin <<<"$q"
   else
@@ -1066,7 +1092,7 @@ status_json() {
   sonos_field() { sed -n "s/^$1 //p" "$tmp/sonos" | head -1 | tr -d '[:space:]'; }
   local tvvol screen_json sleep_json app_name; tvvol="$(field volume)"
   # What to call the app on screen, the same in every remote
-  app_name="$("$PYTHON" -B "$SHARE/tvapps.py" name "$(field app)" 2>/dev/null)" || app_name='{}'
+  app_name="$(BEAM_ERRFILE="$tmp/name.err" core_app_name "$(field app)")"
   [[ -n $app_name ]] || app_name='{}'
   screen_json="$(cat "$tmp/screen")"
   [[ -n $screen_json ]] || screen_json='{}'
@@ -1112,56 +1138,6 @@ status_json() {
       speakers: [$speakers[] | {id: .name, kind, host, current: (.name == $sonos_id)}],
       scenes: ($scenes | split("\n") | map(select(. != "") | split("\t") | {name: .[0], description: (.[1] // "")}))
     } | .sonos = .speaker'
-}
-
-# Videos under BEAM_VIDEO_DIRS, newest first, as JSON rows for the bar widget.
-videos_json() {
-  local -a dirs=()
-  local d
-  local -a want
-  IFS=: read -ra want <<<"${BEAM_VIDEO_DIRS:-$HOME/Videos:$HOME/Downloads:$HOME/Movies}"
-  for d in "${want[@]}"; do [[ -d $d ]] && dirs+=("$d"); done
-  ((${#dirs[@]})) || { echo '[]'; return; }
-  # Python, not find -printf (GNU only) and sort | head (head closing the pipe fails it)
-  "$PYTHON" -I -B - "$HOME" "${dirs[@]}" <<'PY'
-import glob, json, os, sys
-
-EXTS = (".mp4", ".mkv", ".webm", ".mov", ".m4v", ".avi", ".ts")
-home, roots = sys.argv[1], sys.argv[2:]
-
-def walk(d, depth):  # like find -maxdepth 4: skip dot names, don't follow links
-    try:
-        entries = list(os.scandir(d))
-    except OSError:
-        return
-    for e in entries:
-        if e.name.startswith("."):
-            continue
-        try:
-            if e.is_dir(follow_symlinks=False):
-                if depth < 3:
-                    yield from walk(e.path, depth + 1)
-            elif e.is_file(follow_symlinks=False) and e.name.lower().endswith(EXTS):
-                st = e.stat(follow_symlinks=False)
-                yield st.st_mtime, st.st_size, e.path
-        except OSError:
-            pass
-
-def tilde(folder):
-    if folder == home or folder.startswith(home.rstrip("/") + "/"):
-        return "~" + folder[len(home.rstrip("/")):]
-    return folder
-
-files = sorted((f for r in roots for f in walk(r, 0)), key=lambda f: f[0], reverse=True)[:500]
-rows = []
-for mtime, size, path in files:
-    base = os.path.splitext(path)[0]
-    subs = os.path.isfile(base + ".srt") or any(os.path.isfile(s) for s in glob.glob(glob.escape(base) + ".*.srt"))
-    folder, name = os.path.split(path)
-    rows.append({"mtime": int(mtime), "size": size, "subtitles": subs, "path": path, "name": name,
-                 "folder": tilde(folder)})
-print(json.dumps(rows, indent=2, ensure_ascii=False))
-PY
 }
 
 # scene_words <line>: the words of a scene's line, quotes as a shell's, in the caller's array w,
@@ -1214,11 +1190,13 @@ scene_line_can_run() {
     "vol "*|"volume "*|"mute "*|"unmute "*) if [[ -n $linked ]]; then core_for_speaker; return; fi ;;
     "setup "*|"firewall "*|"wait-tv "*) core_for 10 "$SETUP_COMMANDS"; return ;;
     "web "*) core_for 13 "beam web's commands"; return ;;
+    "library "*) core_for_library; return ;;
     "sonos volume"|"sonos relative_volume"|"sonos mute"|"sonos playback") core_for_speaker; return ;;
     "off --in"|"off --in="*|"off --cancel") core_for_sleep; return ;;
     "tv off") if [[ ${3:-} == @(--in|--in=*|--cancel) ]]; then core_for_sleep; return; fi ;;
-    "apps "*) [[ " $* " == *" --all "* ]] || return 0 ;;
-    "youtube search") [[ " $* " == *" --on-tv "* ]] || return 0 ;;
+    "apps "*) [[ " $* " == *" --all "* ]] || { core_for_lists; return; } ;;
+    "videos "*) core_for_lists; return ;;
+    "youtube search") [[ " $* " == *" --on-tv "* ]] || { core_for_lists; return; } ;;
     "youtube ") [[ ! -f $SCENES/youtube ]] || return 0 ;;   # a scene of that name
     "devmode renew") [[ -n $want_tv$tv$speaker ]] || kind=lg ;;   # every LG TV's, whatever the default one is
     "status "*|"on "*|"off "*|"tv "*|"pipe "*|"remote "*|"app "*|"close "*|"input "*|"key "*|"notify "*|"open "*|\
@@ -1406,7 +1384,7 @@ main() {
              elif [[ ${1:-} == find && ${BEAM_TV_KIND:-} == samsung ]]; then cmd_discover
              elif [[ ${1:-} == cast && ${BEAM_TV_KIND:-} == chromecast ]]; then cast_cmd "${@:2}"
              else run_last "$TV" "$@"; fi ;;
-    apps)    if [[ " $* " == *" --all "* ]]; then apps_all "$@"; else "$PYTHON" -B "$SHARE/tvapps.py" apps "$@"; fi ;;
+    apps)    if [[ " $* " == *" --all "* ]]; then apps_all "$@"; else core_beam apps "$@"; fi ;;
     sonos)   require_sonos
              case "${1:-}" in
                "") die "usage: beam sonos volume [N] | relative_volume N | mute [on|off] | playback" ;;
@@ -1430,8 +1408,8 @@ main() {
     cast)    cast_cmd "$@" ;;
     seek)    [[ $# -eq 1 ]] || die "usage: beam seek <secs|H:MM:SS>"
              cast seek "$1" ;;
-    videos)  videos_json ;;
-    library) "$PYTHON" -B "$SHARE/library.py" "$@" ;;
+    videos)  core_beam videos "$@" ;;
+    library) core_library "$@" ;;
     gui)     omarchy-shell eyad.beam caster ;;
     screen)  [[ $OSTYPE == linux* ]] || die "beam screen needs Linux (Hyprland, Sunshine and Moonlight)"
              tv-screen "$@" ;;

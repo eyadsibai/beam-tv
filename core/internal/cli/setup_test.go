@@ -249,7 +249,8 @@ func TestFirewallWithoutUfw(t *testing.T) {
 	setupBox(t, "BEAM_TV=box\nBEAM_TV_box='dlna 192.0.2.40'\nBEAM_TV_desk='cec auto'\n")
 	want := "ufw isn't running, so nothing is blocked.\n"
 	if runtime.GOOS == "darwin" {
-		want = "On a Mac there's nothing to add: the first time cast serves a video, macOS asks\nwhether python3 may accept incoming connections. Allow it.\n"
+		want = "On a Mac there's nothing to add. When macOS asks about incoming connections,\n" +
+			"allow beam-core for casting.\n"
 	}
 	for _, c := range []struct {
 		args       []string

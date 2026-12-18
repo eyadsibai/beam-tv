@@ -64,7 +64,7 @@ On macOS, [Homebrew](https://brew.sh) installs the required and casting packages
 brew install bash python jq ffmpeg yt-dlp go
 ```
 
-On a Mac, however you install, the first time Beam casts a video, macOS asks whether `python3` may accept incoming connections: allow it, or the TV can't fetch the file.
+On a Mac, allow incoming connections for `beam-core` when macOS asks so the TV can fetch the file.
 
 ## Ubuntu, Debian, Fedora
 
@@ -139,7 +139,7 @@ This is new and hasn't been tried on real hardware yet. [Tell us how it went](ht
 
 To update: `git pull && ./install.sh`. The commands update with the pull; running `install.sh` again refreshes the plugin and rebuilds `beam-core`. Until it does, `beam` goes on with the `beam-core` it has; when a pull needs a newer one, `beam` says so once and runs what that one can. However Beam was installed, the caster's background service restarts on its own after an update, so a cast never runs on the old version (while something is playing, it waits for the next cast).
 
-- First it builds `beam-core` (Beam's Go core, in `core/`) into the checkout's `.local/bin`, where `beam`, `cast` and `dlna` find it. `beam` runs it for every LG, Samsung, Android, Google Cast and HDMI-CEC TV command and every speaker, and `cast` to send a video over Google Cast, so it's required: without Go 1.24 or newer, or when the build fails, `install.sh` says so and installs nothing. `BEAM_NO_CORE=1` skips the build (for tests), and makes `dlna` use its Python version; `beam` then can't reach an LG, Samsung, Android, Google Cast or HDMI-CEC TV, or a speaker. `beam screen` needs `beam-core` too, also to turn a screen off; without it, stop one by hand: `systemctl --user stop tv-sunshine; hyprctl output remove TV`.
+- First it builds `beam-core` (Beam's Go core, in `core/`) into the checkout's `.local/bin`, where `beam`, `cast` and `dlna` find it. `beam` runs it for every LG, Samsung, Android, Google Cast and HDMI-CEC TV command and every speaker, and `cast` and `dlna` for all of casting, so it's required: without Go 1.24 or newer, or when the build fails, `install.sh` says so and installs nothing. `BEAM_NO_CORE=1` skips the build (for tests); `beam` then can't reach an LG, Samsung, Android, Google Cast or HDMI-CEC TV, or a speaker, and nothing can cast. `beam screen` needs `beam-core` too, also to turn a screen off; without it, stop one by hand: `systemctl --user stop tv-sunshine; hyprctl output remove TV`.
 - It **never overwrites** a file that isn't already its own: it skips it and tells you. `./install.sh --force` replaces such files, keeping the old one as `<file>.bak`.
 - Running it again removes files that were deleted from the repo.
 - `./install.sh --dev` links the plugin's files instead of copying them, so your edits show up on the bar as you save (for working on the plugin).

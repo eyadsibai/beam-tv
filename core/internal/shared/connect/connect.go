@@ -65,11 +65,14 @@ type Conn interface{ Abort() }
 // hasn't answered after stagger, without giving up on the first: a TV that now and then
 // drops a handshake costs stagger instead of a full timeout. The first to open wins; the
 // other is cancelled, or dropped if it opened too. A refused connection fails at once;
-// with nothing open after deadline, a TimeoutError.
-func Staggered[C Conn](open func(ctx context.Context) (C, error), stagger, deadline time.Duration) (C, Info, error) {
+// with nothing open after deadline, a TimeoutError. Cancelling parent stops both attempts.
+func Staggered[C Conn](parent context.Context, open func(ctx context.Context) (C, error), stagger, deadline time.Duration) (C, Info, error) {
 	var zero C
+	if err := parent.Err(); err != nil {
+		return zero, Info{}, err
+	}
 	start := time.Now()
-	ctx, cancel := context.WithDeadline(context.Background(), start.Add(deadline))
+	ctx, cancel := context.WithDeadline(parent, start.Add(deadline))
 	type result struct {
 		i    int
 		conn C
@@ -103,7 +106,12 @@ func Staggered[C Conn](open func(ctx context.Context) (C, error), stagger, deadl
 			cancel()
 		}()
 	}
-	timedOut := func() error { return TimeoutError{fmt.Sprintf("no answer in %s s", pyG(deadline.Seconds()))} }
+	timedOut := func() error {
+		if err := parent.Err(); err != nil {
+			return err
+		}
+		return TimeoutError{fmt.Sprintf("no answer in %s s", pyG(deadline.Seconds()))}
+	}
 	launch()
 	timer := time.NewTimer(stagger)
 	defer timer.Stop()
@@ -112,6 +120,13 @@ func Staggered[C Conn](open func(ctx context.Context) (C, error), stagger, deadl
 		select {
 		case r := <-results:
 			doneCount++
+			if parent.Err() != nil {
+				if r.err == nil {
+					r.conn.Abort()
+				}
+				finish(-1)
+				return zero, Info{}, parent.Err()
+			}
 			if r.err == nil {
 				finish(r.i)
 				return r.conn, Info{len(cancels), r.i, time.Since(start).Seconds()}, nil

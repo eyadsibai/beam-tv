@@ -48,7 +48,7 @@ var tv = simtest.TV{
 }
 
 // The traffic of the suites that start the Python simulator, as it got it: the speakers'
-// contract suite (tests/contract/test_beam_speakers.py) in both its modes, and the log's
+// contract suite (then tests/contract/test_beam_speakers.py) in both its modes, and the log's
 // (tests/test_log.py's SpeakerTextStaysOut). The test's own User-Agent stands in for theirs,
 // and "junk" for "huge", whose 128 KiB TestHuge has.
 func TestParity_Recorded(t *testing.T) {

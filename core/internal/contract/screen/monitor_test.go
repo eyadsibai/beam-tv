@@ -97,6 +97,13 @@ func TestMonitor_ALuaConfig(t *testing.T) {
 	}
 	h.Screen("off").Want(0, off, "")
 	h.Acts()
+	h.Screen("on", "--scale", "0.75").Want(0, strings.Replace(extended, "scale 2", "scale 0.75", 1), "")
+	want := strings.Replace(lua, "scale = 2", "scale = 0.75", 1)
+	if got := h.Acts(); len(got) < 2 || got[1] != want {
+		t.Errorf("done: %q, want action %q", got, want)
+	}
+	h.Screen("off").Want(0, off, "")
+	h.Acts()
 	h.Screen("on", "--scale", "auto").Want(1, "", "tv-screen: --scale must be a number (like 2 or 1.5) with a Lua Hyprland config, "+
 		"not 'auto'\n"+undoing(monitors))
 	h.Untouched(nil)

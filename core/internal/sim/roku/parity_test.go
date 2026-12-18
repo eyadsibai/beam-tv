@@ -40,7 +40,7 @@ var tv = simtest.TV{
 }
 
 // The traffic of the Python simulator's own tests (tests/test_roku_sim.py), as it got it: the
-// Roku contract suite (tests/contract/test_roku.py) skips until Beam has a Roku driver. Less one
+// Roku contract (docs/design/roku.md) has no suite until Beam has a Roku driver. Less one
 // request whose answer is Python's JSON parser's words ("{bad json").
 func TestParity_Recorded(t *testing.T) {
 	simtest.Turn(t)

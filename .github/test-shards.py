@@ -46,8 +46,6 @@ UNIT_LINUX = {
     "contract.test_beam_library": 48,
     "contract.test_beam_scenes": 10,
     "contract.test_beam_settings_go": 1,
-    "contract.test_beam_speakers": 81,
-    "contract.test_cast_pipe": 76,
     "contract.test_caster": 267,
     "contract.test_caster_media": 155,
     "contract.test_config": 9,
@@ -55,17 +53,11 @@ UNIT_LINUX = {
     "contract.test_harness": 1,
     "contract.test_lg_local": 1,
     "contract.test_names": 6,
-    "contract.test_roku": 1,
-    "contract.test_screen_sealed": 6,
-    "contract.test_screen_setup": 202,
     "contract.test_web_send": 1,
     "test_androidtv": 1,
-    "test_apps": 1,
     "test_apt_install": 1,
     "test_aur_packages": 1,
     "test_beam": 66,
-    "test_broadcast": 69,
-    "test_cast_service": 13,
     "test_cast_sim": 1,
     "test_chromecast": 8,
     "test_ci_plan": 5,
@@ -75,7 +67,6 @@ UNIT_LINUX = {
     "test_emulator_script": 28,
     "test_extension": 1,
     "test_heos_sim": 1,
-    "test_library": 5,
     "test_links": 6,
     "test_locks": 1,
     "test_log": 30,
@@ -88,29 +79,21 @@ UNIT_LINUX = {
     "test_tv_emulator": 7,
     "test_web": 1,
 }
-# macOS's are medians of the runs 49118506740, 49118571661, 49119684366 and 49122516858
-# (test_cast_pipe against beam-core: 49119684366 only, the one that ran it). test_caster and
+# macOS's are medians of the runs 49118506740, 49118571661, 49119684366 and 49122516858. test_caster and
 # test_caster_media are estimates, from Linux's: no macOS run has finished with them yet
 UNIT_MACOS = {
     "contract.test_beam_library": 60,
-    "contract.test_beam_speakers": 73,
     "contract.test_caster": 300,
     "contract.test_caster_media": 230,
     "contract.test_config": 28,
     "contract.test_names": 38,
-    "contract.test_screen_sealed": 2,
-    "contract.test_screen_setup": 2,
     "contract.test_web_send": 2,
     "test_androidtv": 3,
-    "test_apps": 4,
     "test_beam": 78,
-    "test_broadcast": 80,
-    "test_cast_service": 6,
     "test_chromecast": 9,
     "test_ci_plan": 8,
     "test_completions": 43,
     "test_emulator_script": 30,
-    "test_library": 7,
     "test_links": 14,
     "test_log": 407,
     "test_roku_sim": 3,
@@ -125,8 +108,6 @@ CONTRACT_GO_LINUX = {
     "test_beam_library": 34,
     "test_beam_scenes": 1,
     "test_beam_settings_go": 52,
-    "test_beam_speakers": 46,
-    "test_cast_pipe": 75,
     "test_caster": 1,
     "test_caster_media": 1,
     "test_config": 1,
@@ -134,9 +115,6 @@ CONTRACT_GO_LINUX = {
     "test_harness": 1,
     "test_lg_local": 2,
     "test_names": 28,
-    "test_roku": 1,
-    "test_screen_sealed": 6,
-    "test_screen_setup": 201,
     "test_web_send": 1,
 }
 CONTRACT_GO_MACOS = {
@@ -144,8 +122,6 @@ CONTRACT_GO_MACOS = {
     "test_beam_lg_youtube": 128,
     "test_beam_library": 40,
     "test_beam_settings_go": 40,
-    "test_beam_speakers": 43,
-    "test_cast_pipe": 80,
     "test_dlna": 35,
     "test_lg_local": 2,
     "test_names": 187,
@@ -167,8 +143,6 @@ UNLISTED = 1  # seconds, for a module not in the table
 # Modules that can't run beside others (--parallel runs them after the rest, one at a time), named
 # from tests/, and why. check fails when one is no module any suite discovers.
 ALONE = {
-    "contract.test_screen_sealed": "Sunshine's own ports: beam screen on fails when another module's Sunshine has them",
-    "contract.test_screen_setup": "Sunshine's own ports: beam screen on fails when another module's Sunshine has them",
 }
 
 

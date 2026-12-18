@@ -34,8 +34,8 @@ var permissions = []string{
 }
 
 // openWS opens url with a staggered second attempt, and says how it went with LGTV_DEBUG.
-func openWS(url string, deadline time.Duration, what string) (*ws.Conn, error) {
-	conn, info, err := connect.Staggered(func(ctx context.Context) (*ws.Conn, error) { return ws.Dial(ctx, url) },
+func openWS(ctx context.Context, url string, deadline time.Duration, what string) (*ws.Conn, error) {
+	conn, info, err := connect.Staggered(ctx, func(ctx context.Context) (*ws.Conn, error) { return ws.Dial(ctx, url) },
 		1500*time.Millisecond, deadline)
 	if err == nil {
 		debug(fmt.Sprintf("%s %.2fs (attempt %d of %d won)", what, info.Secs, info.Won, info.Attempts))
@@ -80,7 +80,11 @@ type TV struct {
 
 // connect opens wss://host:3001 and starts reading it.
 func (tv *TV) connect(deadline time.Duration) error {
-	ws, err := openWS("wss://"+net.JoinHostPort(tv.host, tv.port), deadline, "connect")
+	return tv.connectWithin(context.Background(), deadline)
+}
+
+func (tv *TV) connectWithin(ctx context.Context, deadline time.Duration) error {
+	ws, err := openWS(ctx, "wss://"+net.JoinHostPort(tv.host, tv.port), deadline, "connect")
 	if err != nil {
 		return err
 	}
@@ -130,16 +134,16 @@ func (tv *TV) read() {
 
 // dial connects and pairs. A TV that doesn't answer is a device.ErrUnreachable saying
 // so as lgtv does; pairing failures are ErrNotPaired or ErrRefused.
-func (tv *TV) dial() error {
+func (tv *TV) dial(ctx context.Context) error {
 	t0 := time.Now()
-	if err := tv.connect(14 * time.Second); err != nil {
+	if err := tv.connectWithin(ctx, 14*time.Second); err != nil {
 		debug(fmt.Sprintf("connect failed after %.2fs: %v", time.Since(t0).Seconds(), err))
 		port, _ := strconv.Atoi(tv.port)
 		return device.Wrap(device.ErrUnreachable, fmt.Sprintf("TV at %s not reachable (%s). Is it on? Try: beam on",
 			tv.host, connect.Describe(err, tv.host, port)), err)
 	}
 	t1 := time.Now()
-	if err := tv.register(false); err != nil {
+	if err := tv.registerWithin(ctx, false); err != nil {
 		tv.close()
 		return err
 	}
@@ -206,6 +210,20 @@ func (tv *TV) stderr() io.Writer {
 // errNotPaired is register(quiet) without a key the TV takes.
 var errNotPaired = errors.New("not paired")
 
+// registerWithin closes the opening connection if its caller gives up on pairing.
+func (tv *TV) registerWithin(ctx context.Context, quiet bool) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	stop := context.AfterFunc(ctx, tv.ws.Abort)
+	err := tv.register(quiet)
+	stop()
+	if stopErr := ctx.Err(); stopErr != nil {
+		return stopErr
+	}
+	return err
+}
+
 // register pairs, or shows the saved key. quiet: only with a saved key, and errNotPaired
 // rather than a prompt on the TV. Other failures are the message to die with.
 func (tv *TV) register(quiet bool) error {
@@ -255,6 +273,13 @@ func (tv *TV) register(quiet bool) error {
 
 // request sends a request with this id and waits up to wait for its answer.
 func (tv *TV) request(id, uri string, payload any, wait time.Duration) (message, error) {
+	return tv.requestWithin(context.Background(), id, uri, payload, wait)
+}
+
+func (tv *TV) requestWithin(ctx context.Context, id, uri string, payload any, wait time.Duration) (message, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	ch := make(chan message, 1)
 	tv.mu.Lock()
 	tv.pending[id] = ch
@@ -268,7 +293,16 @@ func (tv *TV) request(id, uri string, payload any, wait time.Duration) (message,
 	if payload != nil {
 		msg["payload"] = payload
 	}
-	if err := tv.send(msg); err != nil {
+	// Cancel a blocked write by closing the connection. While waiting for the reply
+	// only this request needs to be dropped.
+	stop := context.AfterFunc(ctx, tv.ws.Abort)
+	err := tv.send(msg)
+	stop()
+	if stopErr := ctx.Err(); stopErr != nil {
+		drop()
+		return nil, stopErr
+	}
+	if err != nil {
 		drop()
 		return nil, errLost{err}
 	}
@@ -288,6 +322,9 @@ func (tv *TV) request(id, uri string, payload any, wait time.Duration) (message,
 	case <-t.C:
 		drop()
 		return nil, errNoAnswer
+	case <-ctx.Done():
+		drop()
+		return nil, ctx.Err()
 	}
 }
 
@@ -320,11 +357,15 @@ func (tv *TV) call(uri string, payload any) (*py.Object, error) {
 }
 
 func (tv *TV) callWait(uri string, payload any, wait time.Duration) (*py.Object, error) {
+	return tv.callWithin(context.Background(), uri, payload, wait)
+}
+
+func (tv *TV) callWithin(ctx context.Context, uri string, payload any, wait time.Duration) (*py.Object, error) {
 	tv.mu.Lock()
 	tv.n++
 	id := "req" + strconv.Itoa(tv.n)
 	tv.mu.Unlock()
-	resp, err := tv.request(id, uri, payload, wait)
+	resp, err := tv.requestWithin(ctx, id, uri, payload, wait)
 	if err != nil {
 		return nil, err
 	}
@@ -369,7 +410,7 @@ func (tv *TV) buttons() (*ws.Conn, error) {
 	if strings.HasPrefix(path, "ws://") { // newer firmware only serves TLS on 3001
 		path = "wss://" + strings.Replace(path[5:], ":3000/", ":3001/", 1)
 	}
-	return openWS(path, 10*time.Second, "pointer socket")
+	return openWS(context.Background(), path, 10*time.Second, "pointer socket")
 }
 
 // buttonsCtx is buttons, given up on when ctx is done first: it returns ctx.Err() at

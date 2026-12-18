@@ -176,7 +176,7 @@ func readSecret(path string) string {
 // storedSecrets is the pairing keys and tokens Beam keeps (config.KeysDir: a Samsung TV's
 // token, an LG TV's client key, a token file being paired into; a link to a file elsewhere,
 // as sops-nix and agenix make, is followed), longest first, as tvcommon._stored_secrets.
-// Library tokens (keys/library, JSON) aren't looked at: library.py scrubs them, and rule 1b.
+// Library tokens (keys/library, JSON) aren't looked at: the library code scrubs them, and rule 1b.
 func storedSecrets() []string {
 	secretsMu.Lock()
 	defer secretsMu.Unlock()

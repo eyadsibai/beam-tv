@@ -43,7 +43,7 @@ func ran(t *testing.T, h *contract.Home) string {
 // Commands of the Go beam's that read the settings: each says the same, exit 2. (The bash
 // beam's own, cast say, still source them until PR B takes it away, with BEAM_NO_CORE=1 too.)
 var commands = [][]string{{"status"}, {"tvs"}, {"vol", "5"}, {"-t", "box", "status"}, {"use", "box"},
-	{"library", "list"}, {"logs", "--debug-on"}}
+	{"library", "list"}, {"logs", "--debug-on"}, {"apps"}, {"videos"}, {"youtube", "search", "cats"}, {"cast", "pause"}, {"seek", "10"}, {"gui"}}
 
 // goOnly skips a refusal on the bash beam, which still sources the settings until PR B takes it
 // away (it runs only with BEAM_NO_CORE=1 then, or without beam-core).
@@ -228,7 +228,7 @@ func TestTheDoctorSaysWhichLine(t *testing.T) {
 	for _, tool := range []string{"ffmpeg", "yt-dlp"} {
 		h.Stub(tool, "exit 99")
 	}
-	must(t, os.MkdirAll(h.Path("config/beam/keys"), 0o700))
+	must(t, os.MkdirAll(h.Path("config/beam/keys/library"), 0o700))
 	for _, c := range []struct{ more, fix string }{
 		{"BEAM_VIDEO_DIRS=\"$HOME/a\"\nADDR=$(echo 127.0.0.9)\n", "write it as BEAM_VIDEO_DIRS=" + h.Path() + "/a"},
 		{"if true; then :; fi\n", "make it a NAME=value line, a comment or a blank line"},
@@ -253,15 +253,15 @@ func TestTheLibrary(t *testing.T) {
 	}{{"MEDIA=127.0.0.1\nBEAM_VIDEO_DIRS=\"$MEDIA\"\n", 2}, {"if true; then MEDIA=127.0.0.1; fi\n", 1}} {
 		t.Run(c.before, func(t *testing.T) {
 			h := newSameHome(t)
-			must(t, os.MkdirAll(h.Path("config/beam/keys"), 0o700))
+			must(t, os.MkdirAll(h.Path("config/beam/keys/library"), 0o700))
 			token := `{"url": "http://127.0.0.1:8096", "token": "t"}` + "\n"
-			h.File("config/beam/keys/jf.token", token, 0o600)
+			h.File("config/beam/keys/library/jf.token", token, 0o600)
 			settle(t, h, c.before+lines, nil)
 			for _, args := range [][]string{{"library", "list"}, {"library", "recent"}, {"library", "search", "x"},
 				{"library", "remove", "jf"}} {
 				refusedAt(t, h, h.Path(configFile), c.line, args...)
 			}
-			if got := read(t, h, "config/beam/keys/jf.token"); got != token {
+			if got := read(t, h, "config/beam/keys/library/jf.token"); got != token {
 				t.Errorf("the token is now %q", got)
 			}
 		})
@@ -368,7 +368,7 @@ func TestARefusalsLineInTheLogHasNoValue(t *testing.T) {
 	h := newSameHome(t)
 	const secret = "s3cretT0ken"
 	settle(t, h, "BEAM_TV_a='lg 127.0.0.20'\nA="+secret+"\nB=\"$A\"\n", nil)
-	for _, args := range [][]string{{"tvs"}, {"on"}, {"use", "a"}, {"library", "list"}, {"logs", "--debug-on"}} {
+	for _, args := range [][]string{{"tvs"}, {"on"}, {"use", "a"}, {"library", "list"}, {"logs", "--debug-on"}, {"apps"}, {"videos"}, {"youtube", "search", "cats"}, {"cast", "pause"}, {"seek", "10"}, {"gui"}} {
 		r := h.Beam(args...)
 		if r.Code != 2 || !strings.Contains(r.Err, "write it as B="+secret) {
 			t.Errorf("beam %s: exit %d, %q", strings.Join(args, " "), r.Code, r.Err)

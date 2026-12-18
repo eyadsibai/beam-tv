@@ -41,27 +41,47 @@ func ConfigWritable() bool {
 
 // resolve is pathlib's resolve(): links followed as far as they go, the rest kept.
 func resolve(p string) string {
-	if r, err := filepath.EvalSymlinks(p); err == nil {
-		if abs, err := filepath.Abs(r); err == nil {
-			return abs
+	const sep = string(filepath.Separator)
+	if !filepath.IsAbs(p) {
+		cwd, err := os.Getwd()
+		if err != nil {
+			return p
 		}
+		p = cwd + sep + p
+	}
+	if r, err := filepath.EvalSymlinks(p); err == nil {
 		return r
 	}
-	// A link to a file that isn't there yet: follow it by hand
-	for i := 0; i < 40; i++ {
-		t, err := os.Readlink(p)
+
+	// A target may not exist yet. Read each link before applying a later "..",
+	// which names the parent of the link's target.
+	dir, rest, links := sep, p, 0
+	for rest != "" {
+		var part string
+		part, rest, _ = strings.Cut(rest, sep)
+		switch part {
+		case "", ".":
+			continue
+		case "..":
+			dir = filepath.Dir(dir)
+			continue
+		}
+		next := filepath.Join(dir, part)
+		target, err := os.Readlink(next)
 		if err != nil {
-			break
+			dir = next
+			continue
 		}
-		if !filepath.IsAbs(t) {
-			t = filepath.Join(filepath.Dir(p), t)
+		links++
+		if links > 40 {
+			return filepath.Clean(p)
 		}
-		p = t
+		if filepath.IsAbs(target) {
+			dir = sep
+		}
+		rest = target + sep + rest
 	}
-	if abs, err := filepath.Abs(p); err == nil {
-		return abs
-	}
-	return p
+	return dir
 }
 
 // lockSettings holds Beam's settings lock (state/beam/settings.lock) until the returned
