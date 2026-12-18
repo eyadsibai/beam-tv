@@ -18,7 +18,6 @@ import shutil
 import socket
 import subprocess
 import sys
-import tempfile
 import threading
 import unittest
 import urllib.error
@@ -27,9 +26,11 @@ import urllib.request
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(ROOT / "tests"))
 import harness  # noqa: E402
 import lg_harness as lg  # noqa: E402
 from lg_harness import Lines, skip_or_fail, stub, wait_for  # noqa: E402,F401
+from sim.go_sim import SimBinaryError, sim_binary as native_sim_binary  # noqa: E402
 
 PORTS = (8009, 8443, 8008)   # CASTV2 (TLS), eureka_info over HTTPS, and HTTP (eureka, /_sim/)
 NAME, MODEL = "Kitchen TV", "Chromecast Ultra"
@@ -39,34 +40,14 @@ NOWHERE = "127.0.0.9"        # a loopback address nothing answers on
 TOOLS = ("bash", "sh", "env", "jq", "sed", "head", "mktemp", "cat", "rm", "readlink", "dirname", "tr", "grep",
          "ls", "sleep", "mkdir", "sort", "column")
 
-_sim_binary = None
-_sim_binary_failed = None
-
-
 def sim_binary():
-    """cast-sim: $BEAM_CAST_SIM, or built from core/ into a temp folder."""
-    global _sim_binary, _sim_binary_failed
-    if _sim_binary:
-        return _sim_binary
-    if os.environ.get("BEAM_CAST_SIM"):
-        _sim_binary = os.path.abspath(os.environ["BEAM_CAST_SIM"])
-        return _sim_binary
-    if _sim_binary_failed:
-        skip_or_fail(_sim_binary_failed)
-    go = shutil.which("go")
-    if not go:
-        _sim_binary_failed = "the Cast simulator is Go: it needs go (or BEAM_CAST_SIM=path/to/cast-sim)"
-        skip_or_fail(_sim_binary_failed)
-    tmp = tempfile.mkdtemp(prefix="beam-cast-sim-")
-    atexit.register(shutil.rmtree, tmp, ignore_errors=True)
-    out = pathlib.Path(tmp) / "cast-sim"
-    p = subprocess.run([go, "build", "-o", str(out), "./cmd/cast-sim"], cwd=ROOT / "core", capture_output=True,
-                       text=True, timeout=600, check=False)
-    if p.returncode:
-        _sim_binary_failed = f"couldn't build the Cast simulator: {p.stderr.strip()[-500:]}"
-        skip_or_fail(_sim_binary_failed)
-    _sim_binary = str(out)
-    return _sim_binary
+    """Use the staged cast-sim, or the shared offline Go build."""
+    try:
+        return native_sim_binary("cast-sim")
+    except SimBinaryError as err:
+        if err.explicit:
+            raise AssertionError(str(err)) from err
+        skip_or_fail(str(err))
 
 
 def ports_free(host):
@@ -111,10 +92,14 @@ class Sim:
         reader.start()
         reader.join(60)
         line = first[0] if first else None
-        if not line or "Cast simulator on" not in line:
+        ready = f"Cast simulator on {self.host} (Cast 8009, eureka 8443 and 8008, /_sim/ on 8008)\n"
+        if line != ready:
             self.stop()
-            raise RuntimeError(f"cast-sim didn't start (exit status {self.proc.returncode}): "
-                               f"{'no output in 60 s' if line is None else repr(line)}")
+            why = (f"cast-sim didn't start (exit status {self.proc.returncode}): "
+                   f"{'no output in 60 s' if line is None else repr(line)}")
+            if os.environ.get("BEAM_SIM_DIR"):
+                raise AssertionError(why)
+            raise RuntimeError(why)
         self.drain = threading.Thread(target=self.proc.stdout.read, daemon=True)
         self.drain.start()
 

@@ -849,7 +849,7 @@ class Private(CasterTestCase):
 
 
 class OnACastDevice(CasterTestCase):
-    """The same player, on a TV reached over Google Cast (tests/sim/cast_sim.py)."""
+    """The same player, on a TV reached over Google Cast (the native cast-sim)."""
 
     @classmethod
     def setUpClass(cls):
