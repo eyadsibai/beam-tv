@@ -20,7 +20,7 @@ const (
 )
 
 // Positions remembers where each video was stopped, by its path or link. The file holds links,
-// which may carry tokens, so only this user can read it. The Python library.py reads it too.
+// which may carry tokens, so only this user can read it. beam library reads it too.
 type Positions struct {
 	Path string
 	mu   sync.Mutex

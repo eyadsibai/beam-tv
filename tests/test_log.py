@@ -3,7 +3,6 @@ that it never breaks a command, beam logs, beam log, the bundle, and that no sec
 it. Every test runs in a scratch HOME with no TV of the user's: BEAM_TV and LGTV_HOST blank."""
 import concurrent.futures
 import contextlib
-import io
 import json
 import os
 import pathlib
@@ -185,16 +184,6 @@ class PythonLogTests(Sandbox):
             with self.subTest(own=own.name), self.assertRaisesRegex(ValueError, "Beam's own log"):
                 tvcommon.log_bundle(own)
         self.assertIn("kept", self.log.read_text())
-
-
-class HandledFailuresAreLogged(Sandbox):
-    """A tool that catches its own error and returns 1 still says why in the log (redacted)."""
-
-    def test_a_tool_logs_the_error_it_handled(self):
-        import library
-        with contextlib.redirect_stderr(io.StringIO()):
-            self.assertEqual(library.main(["frobnicate"]), 1)
-        self.assertRegex(self.lines()[-1], r" library ERROR \[\d+\] .*unknown command")
 
 
 class ToleratedSpeakerFailures(Sandbox):

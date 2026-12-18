@@ -47,7 +47,6 @@ UNIT_LINUX = {
     "contract.test_beam_scenes": 10,
     "contract.test_beam_settings_go": 1,
     "contract.test_beam_status": 32,
-    "contract.test_cast_pipe": 76,
     "contract.test_caster": 267,
     "contract.test_caster_media": 155,
     "contract.test_config": 9,
@@ -70,7 +69,6 @@ UNIT_LINUX = {
     "test_emulator_script": 28,
     "test_extension": 1,
     "test_heos_sim": 1,
-    "test_library": 5,
     "test_links": 6,
     "test_locks": 1,
     "test_log": 30,
@@ -83,8 +81,7 @@ UNIT_LINUX = {
     "test_tv_emulator": 7,
     "test_web": 1,
 }
-# macOS's are medians of the runs 49118506740, 49118571661, 49119684366 and 49122516858
-# (test_cast_pipe against beam-core: 49119684366 only, the one that ran it). test_caster and
+# macOS's are medians of the runs 49118506740, 49118571661, 49119684366 and 49122516858. test_caster and
 # test_caster_media are estimates, from Linux's: no macOS run has finished with them yet
 UNIT_MACOS = {
     "contract.test_beam_library": 60,
@@ -100,7 +97,6 @@ UNIT_MACOS = {
     "test_ci_plan": 8,
     "test_completions": 43,
     "test_emulator_script": 30,
-    "test_library": 7,
     "test_links": 14,
     "test_log": 407,
     "test_roku_sim": 3,
@@ -116,7 +112,6 @@ CONTRACT_GO_LINUX = {
     "test_beam_scenes": 1,
     "test_beam_settings_go": 52,
     "test_beam_status": 18,
-    "test_cast_pipe": 75,
     "test_caster": 1,
     "test_caster_media": 1,
     "test_config": 1,
@@ -131,7 +126,6 @@ CONTRACT_GO_MACOS = {
     "test_beam_lg_youtube": 128,
     "test_beam_library": 40,
     "test_beam_settings_go": 40,
-    "test_cast_pipe": 80,
     "test_dlna": 35,
     "test_lg_local": 2,
     "test_names": 187,

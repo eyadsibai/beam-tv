@@ -163,7 +163,7 @@ CORE="${BEAM_CORE_BIN:-${SELF%/*}/beam-core}"
 # (a run's first core_ready, before any subshell, so the answer is passed on): only what it
 # lacks fails.
 # 3: beam-core tv for an HDMI-CEC TV, and beam adapters
-# 4: beam-core chromecast-pipe, which cast runs for a Google Cast device
+# 4: beam-core chromecast-pipe, which the Python cast ran for a Google Cast device (gone with it)
 # 5: beam-core speaker, one command for a speaker of any kind (core_speaker)
 # 6: beam-core discover, the search of the network
 # 7: beam-core tv for an Android TV
@@ -175,7 +175,8 @@ CORE="${BEAM_CORE_BIN:-${SELF%/*}/beam-core}"
 # 13: beam mcp and beam web (core_beam)
 # 14: beam mpris, the media keys (core_mpris)
 # 15: beam-core cast, the caster, which .local/bin/cast runs
-BEAM_CORE_API=15
+# 17: beam library, a config only a shell reads too (core_library)
+BEAM_CORE_API=17
 REBUILD_CORE="rebuild beam-core: ./install.sh in the checkout (it needs Go), or update Beam's package"
 core_ready() { # is beam-core there (asked once a run, and the answer passed on to what beam runs)
   [[ -x $CORE ]] || return 1
@@ -194,7 +195,7 @@ if [[ -n ${BEAM_SLEEP_FIRING:-} && $# -eq 4 && "$1 $3 $4" == "-t tv off" ]]; the
 unset BEAM_SLEEP_FIRING
 core_declined=""
 if [[ -n ${BEAM_CORE_DECLINED:-} ]]; then
-  core_declined=1
+  core_declined=$BEAM_CORE_DECLINED
   unset BEAM_CORE_DECLINED
 elif [[ -z ${BEAM_NO_CORE:-} ]] && core_ready; then
   # go_tv_set_up <command>: whether the config sets up a TV whose beam tv <command> Go may do
@@ -323,6 +324,16 @@ core_mpris() {
   # as beam's last act it becomes beam-core, which writes the log's line itself
   [[ -n ${IN_SCENE:-} ]] || BEAM_NO_CORE="" BEAM_SCRIPT="$SELF" exec "$CORE" beam mpris "$@"
   BEAM_NO_CORE="" BEAM_SCRIPT="$SELF" "$CORE" beam mpris "$@"
+}
+# Library commands are beam-core's alone, including when BEAM_NO_CORE=1.
+core_for_library() { core_for 17 "the media libraries (beam library)"; }
+core_library() {
+  core_for_library || die "$CORE_WHY"
+  # Read-only commands can ask Bash to source the settings, which has already happened here.
+  [[ -n ${IN_SCENE:-} || -z $core_declined || $core_declined == library-config && ${1:-} == @(list|search|recent) ]] ||
+    die "beam library can't read the settings ($CONF)"
+  [[ -n ${IN_SCENE:-} ]] || BEAM_NO_CORE="" BEAM_SCRIPT="$SELF" BEAM_CORE_LIBRARY_CONFIG_READY=1 exec "$CORE" beam library "$@"
+  BEAM_NO_CORE="" BEAM_SCRIPT="$SELF" BEAM_CORE_LIBRARY_CONFIG_READY=1 "$CORE" beam library "$@"
 }
 # core_adapters [--json]: beam adapters, which is beam-core's alone, with no TV set up too
 core_adapters() {
@@ -1215,6 +1226,7 @@ scene_line_can_run() {
     "vol "*|"volume "*|"mute "*|"unmute "*) if [[ -n $linked ]]; then core_for_speaker; return; fi ;;
     "setup "*|"firewall "*|"wait-tv "*) core_for 10 "$SETUP_COMMANDS"; return ;;
     "web "*) core_for 13 "beam web's commands"; return ;;
+    "library "*) core_for_library; return ;;
     "sonos volume"|"sonos relative_volume"|"sonos mute"|"sonos playback") core_for_speaker; return ;;
     "off --in"|"off --in="*|"off --cancel") core_for_sleep; return ;;
     "tv off") if [[ ${3:-} == @(--in|--in=*|--cancel) ]]; then core_for_sleep; return; fi ;;
@@ -1432,7 +1444,7 @@ main() {
     seek)    [[ $# -eq 1 ]] || die "usage: beam seek <secs|H:MM:SS>"
              cast seek "$1" ;;
     videos)  videos_json ;;
-    library) "$PYTHON" -B "$SHARE/library.py" "$@" ;;
+    library) core_library "$@" ;;
     gui)     omarchy-shell eyad.beam caster ;;
     screen)  [[ $OSTYPE == linux* ]] || die "beam screen needs Linux (Hyprland, Sunshine and Moonlight)"
              tv-screen "$@" ;;

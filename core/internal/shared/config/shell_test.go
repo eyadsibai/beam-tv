@@ -545,3 +545,29 @@ func TestUnset(t *testing.T) {
 		t.Errorf("%v, %q", err, read(t, ConfigFile()))
 	}
 }
+
+func TestLibrarySettingExpandsTheAddressFromShell(t *testing.T) {
+	shellBox(t)
+	t.Setenv("BEAM_FIXTURE_ORIGIN", "")
+	t.Setenv("BEAM_LIBRARY_jf", "")
+	write(t, ConfigFile(), `if true; then
+BEAM_FIXTURE_ORIGIN=http://127.0.0.1:9
+fi
+BEAM_LIBRARY_jf="jellyfin $BEAM_FIXTURE_ORIGIN user=u2 server=jf-1"
+`)
+	if plain, err := Source(); plain || err != nil {
+		t.Fatalf("Source returned plain=%v, err=%v", plain, err)
+	}
+	var out, errs bytes.Buffer
+	if !ReadAsBash(&out, &errs) {
+		t.Fatalf("reading the shell settings: %s", errs.String())
+	}
+	settings, err := Settings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const want = "jellyfin http://127.0.0.1:9 user=u2 server=jf-1"
+	if got := settings.Value("BEAM_LIBRARY_jf"); got != want {
+		t.Errorf("library setting = %q, want the shell-computed address in %q", got, want)
+	}
+}

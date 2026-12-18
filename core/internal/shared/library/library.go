@@ -2,11 +2,11 @@
 // in the config and a token in a file of its own), what's on them, and what the caster needs
 // to play an item. beam library is in the cli package; it and the caster share this.
 //
-// It answers as library.py does: tests/contract/test_beam_library.py holds the command to
-// that, and tests/library_corpus.json what the caster asks.
+// It answers as the Python library.py did: tests/contract/test_beam_library.py holds the
+// command to that, and tests/library_corpus.json what the caster asks.
 //
 // The libraries are read from the settings' text, where a $NAME is the environment's, as
-// library.py read them. A program that asks for them has the config's own variables there first:
+// library.py did. A program that asks for them has the config's own variables there first:
 // from the beam that ran it, or with config.Source (beam library does that).
 //
 // A token goes to the address it was saved for and nowhere else. It's in no error: an error
