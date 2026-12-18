@@ -449,8 +449,8 @@ func TestParseToolChromecast(t *testing.T) {
 			t.Errorf("parseTool(chromecast, %q) = %v %q, want %v %q", c.words, o, rest, c.op, c.rest)
 		}
 	}
-	for o, want := range map[op]bool{opStatus: true, opVol: true, opKey: true, opYoutube: true, opDevmode: false,
-		opYoutubeSearch: false} {
+	for o, want := range map[op]bool{opStatus: true, opVol: true, opKey: true, opYoutube: true, opDevmode: true,
+		opYoutubeSearch: true} {
 		if inGo("chromecast", o) != want {
 			t.Errorf("inGo(chromecast, %v) = %v", o, !want)
 		}
@@ -912,27 +912,39 @@ func TestPairWithAnAddress(t *testing.T) {
 	}
 }
 
-// What isn't the HDMI-CEC tool's own command stays with the bash beam, though its first
-// word is one the TV can't do: beam youtube search (played on the computer), beam apps (the
-// favourites). beam launch is no beam command, whatever the TV: Go says so.
+// What isn't the HDMI-CEC tool's own command isn't refused as one, though its first word is
+// one the TV can't do: beam youtube search (listed on the computer; on the TV's screen, an LG
+// TV's alone) and beam apps (the favourites) are beam's own. beam launch is no beam command,
+// whatever the TV: Go says so.
 func TestCECNotTheToolsCommands(t *testing.T) {
 	sandbox(t, "BEAM_TV=desk\nBEAM_TV_desk=\"cec auto\"\n")
 	script := filepath.Join(t.TempDir(), "beam")
 	if err := os.WriteFile(script, []byte("#!/bin/sh\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	var out, errOut bytes.Buffer
-	b := &beam{argv: []string{"launch", "x"}, script: script, stdout: &out, stderr: &errOut}
-	if code := b.run(context.Background(), b.argv); code != 1 || out.String() != "" ||
-		errOut.String() != "beam: unknown command or scene 'launch' (beam --help, beam scenes)\n" {
-		t.Errorf("beam launch x: exit %d, said %q %q", code, out.String(), errOut.String())
+	var launchOut, launchErr bytes.Buffer
+	b := &beam{argv: []string{"launch", "x"}, script: script, stdout: &launchOut, stderr: &launchErr}
+	if code := b.run(context.Background(), b.argv); code != 1 || launchOut.String() != "" ||
+		launchErr.String() != "beam: unknown command or scene 'launch' (beam --help, beam scenes)\n" {
+		t.Errorf("beam launch x: exit %d, said %q %q", code, launchOut.String(), launchErr.String())
 	}
-	for _, args := range [][]string{{"youtube", "search", "x"}, {"apps"}, {"desk", "apps", "--json"}} {
+	for _, c := range []struct {
+		args      []string
+		code      int
+		out, errs string
+	}{
+		{[]string{"youtube", "search", "--on-tv", "x"}, 2, "", "beam: YouTube search on the TV isn't supported for cec TVs " +
+			"(LG only); without --on-tv it lists the results here\n"},
+		{[]string{"desk", "apps"}, 0, "favourites (BEAM_APPS) on desk (cec)\n" +
+			"  --  Netflix          HDMI-CEC can't open apps\n  --  YouTube          HDMI-CEC can't open apps\n" +
+			"  --  Prime Video      HDMI-CEC can't open apps\n  --  Plex             HDMI-CEC can't open apps\n", ""},
+	} {
 		got := handedOver(t)
 		var out, errOut bytes.Buffer
-		b := &beam{argv: args, script: script, stdout: &out, stderr: &errOut}
-		if code := b.run(context.Background(), args); code != 127 || len(*got) != 2 {
-			t.Errorf("%q: exit %d, handed over %q, said %q %q", args, code, *got, out.String(), errOut.String())
+		b := &beam{argv: c.args, script: script, stdout: &out, stderr: &errOut}
+		if code := b.run(context.Background(), c.args); code != c.code || len(*got) != 0 || out.String() != c.out ||
+			errOut.String() != c.errs {
+			t.Errorf("%q: exit %d, handed over %q, said %q %q", c.args, code, *got, out.String(), errOut.String())
 		}
 	}
 }

@@ -66,6 +66,44 @@ func TestStatus_JSON(t *testing.T) {
 	h.Beam("status", "--json").Want(0, h.statusJSON(), "")
 }
 
+// The app on screen by name, the same in every remote; for a webOS screen that isn't an app,
+// the key the bar translates; whatever the app's ID, the TV's own included. (These were a DLNA
+// TV's, through a stand-in dlna tool that the Go driver doesn't run.)
+func TestStatus_JSONNamesTheAppOnScreen(t *testing.T) {
+	h := newTV(t)
+	for _, c := range [][3]string{{"netflix", "Netflix", ""},
+		{"youtube.leanback.v4", "YouTube", ""},
+		{"com.netflix.ninja", "Netflix", ""},
+		{"cdp-30", "Plex", ""},
+		{"plex", "Plex", ""},
+		{"shahid", "Shahid", ""},
+		{"3201907018807", "Netflix", ""},
+		{"org.tizen.browser", "Internet", ""},
+		{"net.mbc.shahid-lgapp", "Shahid", ""},
+		{"com.example.cool_player-webos", "Cool player", ""},
+		{"com.example.app-tv", "App", ""},
+		{"com.example.thing__x-app", "Thing x", ""},
+		{"com.webos.app.livetv", "Live TV", "liveTv"},
+		{"com.webos.app.miracast", "Screen Share", "screenShare"},
+		{"com.palmdts.devmode", "Developer Mode", "devMode"},
+		{"com.webos.app.home", "Home", "home"},
+		{"com.webos.app.browser", "Browser", "browser"},
+		{"com.webos.app.photovideo", "Photos & videos", "photos"},
+		{"com.webos.app.mediadiscovery", "Media player", "mediaPlayer"},
+		{"com.webos.app.dlnadmr", "Casting", "casting"},
+		{"com.webos.app.hdmi2", "HDMI 2", ""},
+		{"x.hdmi3y", "HDMI 3", ""},
+		{"playing", "Playing", ""},
+		{"no_media_present", "No media present", ""},
+		{"élan.ñu", "Ñu", ""},
+		{"?", "", ""}} { // (no app at all: TestStatus_JSONWithTheTVOff)
+		h.sim.Set(to{"app": c[0]})
+		os.Remove(h.Path("core-runs")) // the bash beam's beam-core --app-name <id>: the seal takes some IDs for names
+		h.Beam("status", "--json").Want(0, h.statusJSON(`"app": "`+liveTV+`"`, `"app": "`+c[0]+`"`,
+			`"app_name": "Live TV"`, `"app_name": "`+c[1]+`"`, `"app_builtin": "liveTv"`, `"app_builtin": "`+c[2]+`"`), "")
+	}
+}
+
 func TestStatus_JSONInStandbyIsntOn(t *testing.T) {
 	h := newTV(t)
 	h.sim.Set(to{"power": "Active Standby", "muted": true})

@@ -65,7 +65,7 @@ func TestASettingsFileThatIsAFolder(t *testing.T) {
 				t.Skip("the bash beam takes the folder for an empty file, says nothing, and goes on")
 			}
 			said := "beam: can't read " + h.Path(c.folder) + ": is a directory\n"
-			for _, args := range [][]string{{"vol", "5"}, {"help"}, {"night"}, {"tvs"}, {"z", "mcp"}} {
+			for _, args := range [][]string{{"vol", "5"}, {"help"}, {"night"}, {"tvs"}, {"z", "mcp"}, {"apps"}, {"videos"}, {"youtube", "search", "cats"}, {"cast", "pause"}, {"seek", "10"}, {"gui"}} {
 				h.Beam(args...).Want(1, "", said)
 			}
 			// Tab's lists are empty, with nothing said (the bash beam's listed the other file's)
@@ -173,8 +173,13 @@ func TestTheOldLayoutWhateverTheCommand(t *testing.T) {
 		old(t, h)
 		must(t, os.MkdirAll(h.Path("config/media/scenes"), 0o700))
 		h.File("config/media/scenes/night", "-s nosuch vol 5\n", 0o600)
-		h.Beam("night").WantMatch(2, `> beam -s nosuch vol 5\n`,
-			regexp.QuoteMeta(moved(h))+`beam: no speaker called 'nosuch' \(known: sonos\)\n`)
+		if contract.InGo() {
+			h.Beam("night").Want(1, "", moved(h)+"beam: "+h.Path("config/beam/scenes/night")+
+				":1: no speaker called 'nosuch' (known: sonos); nothing in the scene ran\n")
+		} else {
+			h.Beam("night").WantMatch(2, `> beam -s nosuch vol 5\n`,
+				regexp.QuoteMeta(moved(h))+`beam: no speaker called 'nosuch' \(known: sonos\)\n`)
+		}
 	})
 	// One whose old files can't all be read is moved over as far as it can be, as beam tvs does
 	t.Run("a file it can't read", func(t *testing.T) {

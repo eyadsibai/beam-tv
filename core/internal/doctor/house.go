@@ -16,6 +16,7 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/drivers/speakerutil"
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/installhint"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/pair"
 )
 
@@ -109,8 +110,8 @@ func (d *Doctor) checkConfig(r *Report) house {
 	}
 	var notPlain config.NotPlain
 	if err := config.Plain(); errors.As(err, &notPlain) { // every command stops there
-		why, cut := strings.CutPrefix(notPlain.Why, "settings are plain values, which Beam doesn't run as shell: ")
-		if !cut { // not a setting at all
+		why := strings.TrimPrefix(notPlain.Why, "settings are plain values, which Beam doesn't run as shell: ")
+		if strings.HasPrefix(why, "settings are plain NAME=value lines,") { // not a setting at all
 			why = "make it a NAME=value line, a comment or a blank line"
 		}
 		r.add("config", Fail, "plain settings", fmt.Sprintf("line %d of %s isn't a plain value", notPlain.Line, notPlain.Path),
@@ -328,7 +329,7 @@ func (d *Doctor) checkTV(r *Report, tv *config.Dict, answered map[address]bool) 
 		} else {
 			r.add(group, Warn, "network debugging", "adb=1 is set but adb isn't installed, so shot, peek, "+
 				"the installed apps and what's playing don't work",
-				"install adb: android-tools (Arch, Nix), android-platform-tools (Homebrew), adb (Debian, Ubuntu)")
+				installhint.ADB.Hint())
 		}
 	}
 	if kind == "dlna" {

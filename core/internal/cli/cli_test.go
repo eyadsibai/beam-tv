@@ -136,7 +136,7 @@ func TestParse(t *testing.T) {
 		{[]string{"notify", "hi"}, opNotify, []string{"hi"}},
 		{[]string{"tv", "app", "netflix"}, opApp, []string{"netflix"}},
 		{[]string{"tv", "input"}, opInput, []string{}},
-		{[]string{"apps"}, opNone, nil}, // the favourites (tvapps.py), not the TV's list
+		{[]string{"apps"}, opNone, nil}, // the favourites (an own command: favourites.go), not the TV's list
 		{[]string{"apps", "--json"}, opNone, nil},
 		{[]string{"apps", "--refresh"}, opNone, nil},
 		{[]string{"apps", "--all"}, opAppsAll, []string{"--all"}},
@@ -236,37 +236,12 @@ func TestDeclinedHandsTheRunBack(t *testing.T) {
 		args []string
 		env  map[string]string
 	}{
-		{[]string{"apps"}, nil},
-		{[]string{"-t", "box", "vol"}, nil},
-		{[]string{"box", "vol", "3"}, nil},
-		{[]string{"vol"}, map[string]string{"BEAM_TV": "box"}},
 		{[]string{"-t"}, nil},
-		{[]string{"-t", "kitchen", "vol"}, nil}, // the bash beam says there's no such TV
 		{[]string{"vol"}, map[string]string{"BEAM_NO_CORE": "1"}},
-		{[]string{"box", "pipe"}, nil}, // another kind of TV
-		{[]string{"remote"}, map[string]string{"BEAM_TV": "box"}},
-		{[]string{"tv", "pipe"}, map[string]string{"BEAM_TV": "box"}},
-		{[]string{"box", "app", "netflix"}, nil}, // another kind of TV
-		{[]string{"-t", "box", "input"}, nil},
-		{[]string{"key", "up"}, map[string]string{"BEAM_TV": "box"}},
-		{[]string{"tv", "notify", "x"}, nil},
-		{[]string{"box", "apps", "--all"}, nil},
-		{[]string{"apps", "--json"}, nil},
-		{[]string{"box", "open", "https://example.com"}, nil}, // another kind of TV
-		{[]string{"-t", "box", "type", "hi"}, nil},
-		{[]string{"shot"}, map[string]string{"BEAM_TV": "box"}},
-		{[]string{"box", "play"}, nil},
-		{[]string{"box", "pair"}, nil},
-		{[]string{"box", "devmode", "renew"}, nil},
-		{[]string{"tv", "play"}, nil},
-		{[]string{"box", "youtube", "x"}, nil}, // another kind of TV
-		{[]string{"box", "youtube", "search", "--on-tv", "x"}, nil},
-		{[]string{"-t", "box", "youtube", "search", "x"}, nil},
-		{[]string{"tv", "youtube", "x"}, nil},
+		// what only the bash beam does for a TV set up for casting only (box)
+		{[]string{"-t", "box", "tv", "cast", "x.mkv"}, nil},
 		// what only the bash beam does for a Samsung TV
 		{[]string{"-t", "sam", "tv", "find"}, nil},
-		{[]string{"sam", "devmode"}, nil},
-		{[]string{"-t", "sam", "youtube", "search", "--on-tv", "x"}, nil},
 	} {
 		got := handedOver(t)
 		for k, v := range c.env {
@@ -586,6 +561,7 @@ func TestMainLogsTheCommand(t *testing.T) {
 func TestBrokenInstallLogsTheVerbOnly(t *testing.T) {
 	home := sandbox(t, "")
 	t.Setenv("BEAM_SCRIPT", filepath.Join(home, "no-such-beam"))
+	t.Setenv("BEAM_NO_CORE", "1")
 	stderr := os.Stderr
 	devnull, _ := os.Open(os.DevNull)
 	os.Stderr = devnull
@@ -652,7 +628,7 @@ type lateTV struct {
 
 func (l lateTV) Pipe(context.Context, io.Reader, io.Writer) error  { signalled(l.t); return nil }
 func (l lateTV) Remote(context.Context, *os.File, io.Writer) error { signalled(l.t); return nil }
-func (l lateTV) SearchYouTube(context.Context, string) (string, error) {
+func (l lateTV) SearchYouTube(context.Context, string, func(string)) (string, error) {
 	signalled(l.t)
 	return "found", nil
 }
@@ -836,4 +812,31 @@ func endedBy(t *testing.T, exited <-chan error, sig syscall.Signal) {
 	case <-time.After(5 * time.Second):
 		t.Fatalf("%v didn't end it", sig)
 	}
+}
+
+// A signal that comes while a command is taking its signals (untilSignal) is never lost:
+// beam ends by it, or the command has it; it isn't left to a command that never got it (#386).
+func TestASignalWhileACommandTakesItsSignals(t *testing.T) {
+	if os.Getenv("BEAM_TEST_SIGNAL_CHILD") == "1" {
+		registering = func() {
+			syscall.Kill(os.Getpid(), syscall.SIGTERM)
+			time.Sleep(300 * time.Millisecond) // it has come by now
+		}
+		c := &command{beam: &beam{stdout: io.Discard, stderr: io.Discard}}
+		code := c.signalled(context.Background(), func(ctx context.Context) int {
+			ctx, catching := untilSignal(ctx, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+			defer catching.stop()
+			select {
+			case <-ctx.Done():
+				return c.stopped(ctx)
+			case <-time.After(3 * time.Second):
+				fmt.Println("swallowed")
+				return 0
+			}
+		})
+		fmt.Println("exit", code)
+		os.Exit(0)
+	}
+	next, _, _ := signalChild(t)
+	next("exit 143")
 }

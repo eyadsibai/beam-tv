@@ -1,22 +1,15 @@
-import contextlib
-import http.client
 import json
 import re
 import stat
-import http.server
 import importlib.util
-import io
 import os
 import pathlib
 import shutil
 import sys
-import socket
 import subprocess
 import tempfile
-import threading
 import time
 import unittest
-from importlib.machinery import SourceFileLoader
 from unittest import mock
 
 sys.dont_write_bytecode = True
@@ -30,7 +23,6 @@ BIN_DIR = MEDIA_ROOT / ".local" / "bin"
 SHARE_DIR = MEDIA_ROOT / ".local" / "share" / "beam"
 sys.path.insert(0, str(SHARE_DIR))
 
-import dlna as dlna_mod  # noqa: E402
 import tvcommon  # noqa: E402
 os.environ["BEAM_NO_DISCOVERY"] = "1"  # nothing here, or run from here, looks for devices on the LAN
 # The bash beam runs beam-core tv for an LG, Samsung or Android TV: here, a stand-in that runs
@@ -38,40 +30,8 @@ os.environ["BEAM_NO_DISCOVERY"] = "1"  # nothing here, or run from here, looks f
 STUB_CORE = str(pathlib.Path(__file__).resolve().parent / "stubs" / "beam-core")
 
 
-def load_script(name):
-    path = str(BIN_DIR / name)
-    spec = importlib.util.spec_from_loader(name, SourceFileLoader(name, path))
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
-
-
-cast_mod = load_script("cast")
-
-
 class TvCommonTests(unittest.TestCase):
-    def test_parse_youtube_id(self):
-        self.assertEqual(tvcommon.parse_youtube_id("dQw4w9WgXcQ"), "dQw4w9WgXcQ")
-        self.assertEqual(tvcommon.parse_youtube_id("https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=42s"), "dQw4w9WgXcQ")
-        self.assertEqual(tvcommon.parse_youtube_id("https://youtu.be/dQw4w9WgXcQ"), "dQw4w9WgXcQ")
-        self.assertEqual(tvcommon.parse_youtube_id("https://www.youtube.com/shorts/dQw4w9WgXcQ"), "dQw4w9WgXcQ")
-        with self.assertRaises(ValueError):
-            tvcommon.parse_youtube_id("https://example.com/video")
-        self.assertEqual(tvcommon.parse_youtube_id("https://music.youtube.com/watch?v=dQw4w9WgXcQ&list=RDx"),
-                         "dQw4w9WgXcQ")
-        self.assertEqual(tvcommon.parse_youtube_id("https://m.youtube.com/live/dQw4w9WgXcQ?si=x"), "dQw4w9WgXcQ")
 
-    def test_a_youtube_link_with_no_video_says_what_it_is(self):
-        # Never quoting the link: it may carry a token
-        for link, says in (("https://www.youtube.com/playlist?list=PLs3cret", "a playlist with no video picked"),
-                           ("https://youtube.com/@s3cret", "a channel, not a video"),
-                           ("https://www.youtube.com/channel/UCs3cret", "a channel, not a video"),
-                           ("https://www.youtube.com/feed/s3cret", "isn't a video"),
-                           ("https://example.com/s3cret", "can't find a YouTube video id")):
-            with self.subTest(link=link), self.assertRaises(ValueError) as e:
-                tvcommon.parse_youtube_id(link)
-            self.assertIn(says, str(e.exception))
-            self.assertNotIn("s3cret", str(e.exception))
 
     def test_json_roundtrip(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -80,207 +40,6 @@ class TvCommonTests(unittest.TestCase):
             tvcommon.write_json(p, {"host": "192.0.2.10"}, indent=2)
             self.assertEqual(tvcommon.read_json(p), {"host": "192.0.2.10"})
             self.assertTrue(p.read_text().endswith("\n"))
-
-    def test_didl_truncates_utf8_on_char_boundary(self):
-        arabic = "حلقة طويلة جداً " * 10
-        xml = tvcommon.didl_video_metadata(
-            arabic,
-            "http://192.0.2.2:8765/file/tok/v.mp4",
-            "video/mp4",
-            subs_url="http://192.0.2.2:8765/subs/tok/subtitles.srt",
-        )
-        self.assertIn("CaptionInfoEx", xml)
-        self.assertIn("…", xml)
-        # Ensure UTF-8 encoding didn't split a multi-byte codepoint
-        xml.encode("utf-8")
-
-    def test_parse_byte_range(self):
-        self.assertEqual(tvcommon.parse_byte_range(None, 100), ("full", 0, 99))
-        self.assertEqual(tvcommon.parse_byte_range("bytes=10-19", 100), ("partial", 10, 19))
-        self.assertEqual(tvcommon.parse_byte_range("bytes=90-", 100), ("partial", 90, 99))
-        self.assertEqual(tvcommon.parse_byte_range("bytes=-15", 100), ("partial", 85, 99))
-        self.assertEqual(tvcommon.parse_byte_range("bytes=100-120", 100), ("invalid", 0, -1))
-        self.assertEqual(tvcommon.parse_byte_range("bytes=50-20", 100), ("invalid", 0, -1))
-        self.assertEqual(tvcommon.parse_byte_range("bytes=0-10", 0), ("invalid", 0, -1))
-
-
-class RangeHttpTests(unittest.TestCase):
-    def test_serves_ranges_subs_and_416(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            vid = os.path.join(tmp, "clip.mp4")
-            srt = os.path.join(tmp, "clip.srt")
-            payload = b"0123456789abcdef"
-            with open(vid, "wb") as f:
-                f.write(payload)
-            with open(srt, "wb") as f:
-                f.write(b"1\n00:00:01,000 --> 00:00:02,000\nHello\n")
-
-            class Handler(http.server.BaseHTTPRequestHandler):
-                def do_GET(self):
-                    tvcommon.serve_range_file(self, vid, "video/mp4", subs_url="http://127.0.0.1/subtitles.srt")
-
-                def do_HEAD(self):
-                    tvcommon.serve_bytes(self, pathlib.Path(srt).read_bytes(), "text/srt", body=False)
-
-                def log_message(self, *a):
-                    pass
-            srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-            port = srv.server_address[1]
-            t = threading.Thread(target=srv.serve_forever, daemon=True)
-            t.start()
-            try:
-                conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
-                conn.request("GET", "/clip.mp4", headers={"Range": "bytes=4-9"})
-                r = conn.getresponse()
-                self.assertEqual(r.status, 206)
-                self.assertEqual(r.getheader("Content-Range"), "bytes 4-9/16")
-                self.assertEqual(r.getheader("CaptionInfo.sec"), "http://127.0.0.1/subtitles.srt")
-                self.assertEqual(r.read(), b"456789")
-
-                conn.request("GET", "/clip.mp4", headers={"Range": "bytes=50-60"})
-                r = conn.getresponse()
-                self.assertEqual(r.status, 416)
-                r.read()
-
-                conn.request("HEAD", "/subtitles.srt")
-                r = conn.getresponse()
-                self.assertEqual(r.status, 200)
-                self.assertEqual(r.getheader("Content-Type"), "text/srt")
-                self.assertEqual(r.read(), b"")
-                conn.close()
-            finally:
-                srv.shutdown()
-                srv.server_close()
-
-
-class CastPlanTests(unittest.TestCase):
-    def test_direct_ok_accepts_hevc_10bit_and_rejects_h264_10bit(self):
-        hevc10 = {
-            "format": {"format_name": "matroska,webm"},
-            "streams": [
-                {"codec_type": "video", "codec_name": "hevc", "pix_fmt": "yuv420p10le"},
-                {"codec_type": "audio", "codec_name": "eac3"},
-            ],
-        }
-        ok, _, _ = cast_mod.direct_ok(hevc10)
-        self.assertTrue(ok)
-
-        h264_10 = {
-            "format": {"format_name": "matroska,webm"},
-            "streams": [{"codec_type": "video", "codec_name": "h264", "pix_fmt": "yuv420p10le"}],
-        }
-        ok, _, _ = cast_mod.direct_ok(h264_10)
-        self.assertFalse(ok)
-
-    def test_video_plan_vaapi_10bit_nvenc_and_cpu_fallback(self):
-        v_av1_10 = {"codec_name": "av1", "pix_fmt": "yuv420p10le"}
-        with mock.patch.object(cast_mod, "hw_encoder", return_value=("vaapi", "hevc_vaapi", "/dev/dri/renderD128")):
-            plan = cast_mod.video_plan(v_av1_10)
-        self.assertEqual(plan["pre"], ["-vaapi_device", "/dev/dri/renderD128"])
-        self.assertIn("hevc_vaapi", plan["vargs"])
-        self.assertIn("main10", plan["vargs"])
-        self.assertTrue(any("format=p010,hwupload" in a for a in plan["vargs"]))
-        self.assertIn("libx264", plan["fallback"])
-
-        stream_cfg = {"inputs": [("/tmp/in.mkv", {})], "live": False, **plan, "aargs": ["-c:a", "copy"]}
-        hw_cmd = cast_mod.MEDIA.ffmpeg(30, stream_cfg, software_fallback=False)
-        sw_cmd = cast_mod.MEDIA.ffmpeg(30, stream_cfg, software_fallback=True)
-        self.assertIn("-vaapi_device", hw_cmd)
-        self.assertIn("hevc_vaapi", hw_cmd)
-        self.assertNotIn("-vaapi_device", sw_cmd)
-        self.assertIn("libx264", sw_cmd)
-
-        with mock.patch.object(cast_mod, "hw_encoder", return_value=("nvenc", "hevc_nvenc", None)):
-            nv_plan = cast_mod.video_plan(v_av1_10)
-        self.assertEqual(nv_plan["pre"], [])
-        self.assertIn("hevc_nvenc", nv_plan["vargs"])
-        self.assertIn("p010le", nv_plan["vargs"])
-
-        with mock.patch.object(cast_mod, "hw_encoder", return_value=None):
-            sw_plan = cast_mod.video_plan(v_av1_10)
-        self.assertIn("libx264", sw_plan["vargs"])
-        self.assertIsNone(sw_plan["fallback"])
-
-    def test_cast_handler_rejects_foreign_client_ip(self):
-        fake_player = mock.Mock()
-        fake_player.host = "192.0.2.10"
-        fake_player.host_ips = frozenset()
-        srv = cast_mod.HTTPServer(("127.0.0.1", 0), cast_mod.Handler)
-        port = srv.server_address[1]
-        t = threading.Thread(target=srv.serve_forever, daemon=True)
-        t.start()
-        try:
-            with mock.patch.object(cast_mod, "PLAYER", fake_player):
-                # 127.0.0.1 is allowed (returns 404 for unknown token, not 403)
-                conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
-                conn.request("GET", "/file/bad/v.mp4")
-                r = conn.getresponse()
-                self.assertEqual(r.status, 404)
-                r.read()
-                conn.close()
-        finally:
-            srv.shutdown()
-            srv.server_close()
-
-    def test_cast_handler_serves_only_this_machine_and_the_known_tv(self):
-        # Other machines are played by 127.0.0.2 and .3, which macOS's loopback doesn't have
-        try:
-            with socket.socket() as probe:
-                probe.bind(("127.0.0.2", 0))
-        except OSError:
-            self.skipTest("loopback has only 127.0.0.1 here (macOS)")
-        fake_player = mock.Mock()
-        fake_player.host = None
-        fake_player.host_ips = frozenset()
-        srv = cast_mod.HTTPServer(("127.0.0.1", 0), cast_mod.Handler)
-        port = srv.server_address[1]
-        threading.Thread(target=srv.serve_forever, daemon=True).start()
-        try:
-            with mock.patch.object(cast_mod, "PLAYER", fake_player):
-                for tv, source, want in ((None, "127.0.0.2", 403), (None, "127.0.0.1", 404),
-                                         ("127.0.0.2", "127.0.0.2", 404), ("127.0.0.2", "127.0.0.3", 403)):
-                    fake_player.host = tv  # 404: let through to the (bad) token check
-                    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5, source_address=(source, 0))
-                    conn.request("GET", "/file/bad/v.mp4")
-                    r = conn.getresponse()
-                    self.assertEqual(r.status, want, (tv, source))
-                    r.read()
-                    conn.close()
-        finally:
-            srv.shutdown()
-            srv.server_close()
-
-
-    def test_debug_log_leaves_the_media_token_out(self):
-        handler = cast_mod.Handler.__new__(cast_mod.Handler)
-        handler.client_address, handler.headers = ("192.0.2.10", 0), None
-        lines = []
-        with mock.patch.object(cast_mod, "DEBUG", True), \
-                mock.patch.object(cast_mod, "log", lambda *a: lines.append(" ".join(a))):
-            for path in ("/file/s3cr3t-T0k_en/movie.mkv", "/stream/s3cr3t-T0k_en/video.mkv?t=0&n=1",
-                         "/subs/s3cr3t-T0k_en/subtitles.srt", "/file/s3cr3t-T0k_en"):
-                handler.log_message('"%s" %s %s', f"GET {path} HTTP/1.1", "200", "-")
-        self.assertEqual(len(lines), 4)
-        for line in lines:
-            self.assertNotIn("s3cr3t", line)
-        self.assertIn('"GET /file/-/movie.mkv HTTP/1.1" 200', lines[0])
-        self.assertIn("/stream/-/video.mkv?t=0", lines[1])
-
-    def test_daemon_log_is_owner_only(self):
-        with tempfile.TemporaryDirectory() as d:
-            state = os.path.join(d, "cast")
-            log = os.path.join(state, "daemon.log")
-            os.makedirs(state)
-            pathlib.Path(log).write_text("old\n")
-            os.chmod(log, 0o644)  # as an older version left it
-            with mock.patch.object(cast_mod, "STATE_DIR", state), mock.patch.object(cast_mod, "LOG", log), \
-                    mock.patch.object(cast_mod, "SOCK", os.path.join(d, "none.sock")), \
-                    mock.patch.object(cast_mod.subprocess, "Popen") as popen, \
-                    mock.patch.object(cast_mod.time, "sleep"), self.assertRaises(SystemExit):
-                cast_mod.connect()
-            popen.assert_called_once()
-            self.assertEqual(stat.S_IMODE(os.stat(log).st_mode), 0o600)
-            self.assertEqual(pathlib.Path(log).read_text(), "old\n")  # appended to, not replaced
 
 
 class RuntimeDirTests(unittest.TestCase):
@@ -353,7 +112,7 @@ class RuntimeDirTests(unittest.TestCase):
 class TvScreenLauncher(unittest.TestCase):
     """.local/bin/tv-screen, which runs the beam-core beside it: found through links, and said so
     when there's none, or one from before it had the screen. (What beam-core does then:
-    tests/contract/test_screen.py.)"""
+    core/internal/contract/screen.)"""
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -439,662 +198,6 @@ class PrivateFileTests(unittest.TestCase):
             self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
             self.assertEqual(stat.S_IMODE(path.parent.stat().st_mode), 0o700)
 
-
-class MacTests(unittest.TestCase):
-    def test_videotoolbox_plan_keeps_10_bit_hevc(self):
-        with mock.patch.object(cast_mod, "hw_encoder", return_value=("videotoolbox", "hevc_videotoolbox", None)):
-            plan = cast_mod.video_plan({"codec_name": "vp9", "pix_fmt": "yuv420p10le"})
-        self.assertIn("hevc_videotoolbox", plan["vargs"])
-        self.assertIn("main10", plan["vargs"])
-        self.assertEqual(plan["vargs"][plan["vargs"].index("-pix_fmt") + 1], "p010le")
-        self.assertIsNotNone(plan["fallback"])
-
-
-class CastThumbTests(unittest.TestCase):
-    def test_thumb_path_is_in_the_cache_and_changes_when_the_file_does(self):
-        with tempfile.TemporaryDirectory() as d:
-            video = os.path.join(d, "movie.mkv")
-            with open(video, "wb") as f:
-                f.write(b"x")
-            with mock.patch.dict(os.environ, {"XDG_CACHE_HOME": d}):
-                first = cast_mod.thumb_path(video)
-                self.assertTrue(first.startswith(os.path.join(d, "beam", "thumbs")))
-                self.assertEqual(first, cast_mod.thumb_path(video))
-                os.utime(video, (1, 1))
-                self.assertNotEqual(first, cast_mod.thumb_path(video))
-                self.assertEqual(cast_mod.thumb_path(os.path.join(d, "gone.mkv")), "")
-
-
-class CastQueueTests(unittest.TestCase):
-    def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        self.patches = [mock.patch.object(cast_mod, "QUEUE_FILE", os.path.join(self.tmp.name, "queue.json")),
-                        mock.patch.object(cast_mod, "POSITIONS", os.path.join(self.tmp.name, "positions.json")),
-                        mock.patch.object(cast_mod.Player, "start", autospec=True, side_effect=self.fake_start),
-                        mock.patch.object(cast_mod.Player, "halt", autospec=True)]
-        for p in self.patches:
-            p.start()
-        self.player = cast_mod.Player()
-
-    def tearDown(self):
-        for p in self.patches:
-            p.stop()
-        self.tmp.cleanup()
-
-    @staticmethod
-    def fake_start(player, i, from_start=False, to=None):
-        player.index = i
-        player.set_state("playing")
-
-    def srcs(self):
-        return [i["src"] for i in self.player.items]
-
-    def test_play_add_and_saved_queue_survives_restart(self):
-        self.player.do("play", ["/v/a.mkv", "/v/b.mkv"], {})
-        self.player.do("add", ["https://example.com/c"], {})
-        self.assertEqual(self.srcs(), ["/v/a.mkv", "/v/b.mkv", "https://example.com/c"])
-        self.assertEqual(self.player.items[2]["kind"], "url")
-        self.assertEqual(self.player.index, 0)
-        again = cast_mod.Player()
-        self.assertEqual([i["src"] for i in again.items], self.srcs())
-        self.assertEqual(again.index, 0)
-
-    def test_add_to_a_stopped_queue_starts_the_new_item(self):
-        self.player.do("play", ["/v/a.mkv"], {})
-        self.player.set_state("stopped")
-        self.player.do("add", ["/v/b.mkv", "/v/c.mkv"], {})
-        self.assertEqual(self.player.index, 1)
-
-    def test_move_keeps_the_current_item_current(self):
-        self.player.do("play", ["/v/a.mkv", "/v/b.mkv", "/v/c.mkv"], {})
-        self.player.do("jump", ["2"], {})
-        self.player.do("move", ["2", "1"], {})
-        self.assertEqual(self.srcs(), ["/v/b.mkv", "/v/a.mkv", "/v/c.mkv"])
-        self.assertEqual(self.player.index, 0)
-
-    def test_remove_before_and_at_the_current_item(self):
-        self.player.do("play", ["/v/a.mkv", "/v/b.mkv", "/v/c.mkv"], {})
-        self.player.do("jump", ["3"], {})
-        self.player.do("remove", ["1"], {})
-        self.assertEqual((self.srcs(), self.player.index), (["/v/b.mkv", "/v/c.mkv"], 1))
-        self.player.do("remove", ["2"], {})  # the playing one, at the end: nothing to start
-        self.assertEqual((self.srcs(), self.player.index, self.player.state), (["/v/b.mkv"], 0, "idle"))
-
-    def test_out_of_range_commands_are_ignored_and_unknown_ones_raise(self):
-        self.player.do("play", ["/v/a.mkv"], {})
-        self.player.do("jump", ["5"], {})
-        self.player.do("remove", ["0"], {})
-        self.assertEqual((self.srcs(), self.player.index), (["/v/a.mkv"], 0))
-        with self.assertRaises(ValueError):
-            self.player.do("explode", [], {})
-
-
-class CastLinkStartTests(unittest.TestCase):
-    """A YouTube link's t= says where to start (the browser extension sends one)."""
-
-    def test_the_start_a_link_asks_for(self):
-        cases = [("https://www.youtube.com/watch?v=aqz-KE-bpKQ&t=90", 90),
-                 ("https://youtu.be/aqz-KE-bpKQ?t=1m30s", 90), ("https://youtu.be/aqz-KE-bpKQ?t=1h2m3s", 3723),
-                 ("https://youtu.be/aqz-KE-bpKQ?t=45s", 45), ("https://youtu.be/aqz-KE-bpKQ?T=2M", 0),
-                 ("https://www.youtube.com/embed/aqz-KE-bpKQ?start=30", 30),
-                 ("https://youtu.be/aqz-KE-bpKQ", 0), ("https://youtu.be/aqz-KE-bpKQ?t=", 0),
-                 ("https://youtu.be/aqz-KE-bpKQ?t=soon", 0), ("https://example.com/v.mp4?t=90", 0),
-                 ("/videos/a.mkv", 0)]
-        for src, want in cases:
-            with self.subTest(src=src):
-                self.assertEqual(cast_mod.link_start(src), want)
-
-    def test_it_starts_there_unless_you_stopped_somewhere_or_restart(self):
-        with tempfile.TemporaryDirectory() as tmp, \
-                mock.patch.object(cast_mod, "QUEUE_FILE", os.path.join(tmp, "queue.json")), \
-                mock.patch.object(cast_mod, "POSITIONS", os.path.join(tmp, "positions.json")), \
-                mock.patch.object(cast_mod, "RUNTIME", tmp), \
-                mock.patch.object(cast_mod, "youtube_title", return_value="A video"), \
-                mock.patch.object(cast_mod, "tv_line", return_value=None), \
-                mock.patch.object(cast_mod.Player, "ensure_tv"):
-            player = cast_mod.Player()
-            player.via, player.ctrl = "chromecast", mock.Mock(model="")
-            link = "https://youtu.be/aqz-KE-bpKQ?t=90"
-            for remembered, from_start, want in ((None, False, 90), (None, True, 0), (300, False, 300),
-                                                 (5, False, 0)):   # too near the start: from the start
-                if remembered is not None:
-                    cast_mod.remember_position(link, remembered, 1000)
-                with self.subTest(remembered=remembered, from_start=from_start):
-                    player.prepare(1, {"src": link, "kind": "url"}, from_start)
-                    what, _, prep = player.actions.get_nowait()
-                    self.assertEqual((what, prep["mode"], prep["resume"]), ("_prepared", "app", want))
-
-
-_real_prepare = cast_mod.Player.prepare  # CastTargetTests stand in for most of it
-
-
-class CastTargetTests(unittest.TestCase):
-    """A running cast service follows the TV each command means (`beam -t NAME cast`), not the one it began with."""
-
-    def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        self.soaps, self.ready = [], threading.Event()
-
-        def prepare(player, gen, item, from_start):  # just the part that finds the TV
-            player.ensure_tv(gen)
-            self.ready.set()
-
-        def soap(ctrl, svc, action, args, **kw):
-            self.soaps.append((ctrl, action))
-            return {}
-
-        self.patches = [mock.patch.object(cast_mod, "QUEUE_FILE", os.path.join(self.tmp.name, "queue.json")),
-                        mock.patch.object(cast_mod, "POSITIONS", os.path.join(self.tmp.name, "positions.json")),
-                        mock.patch.object(cast_mod.Player, "prepare", autospec=True, side_effect=prepare),
-                        mock.patch.object(cast_mod.dlna, "soap", side_effect=soap),
-                        mock.patch.object(cast_mod.dlna, "find_service", side_effect=lambda host, svc: f"ctrl@{host}"),
-                        mock.patch.object(cast_mod.tvcommon, "local_ip_for", return_value="192.168.1.5"),
-                        mock.patch.object(cast_mod.MEDIA, "kill_streams"),
-                        mock.patch.object(cast_mod, "log"),
-                        mock.patch.dict(os.environ, {"CAST_HOST": "192.168.1.20"})]
-        for p in self.patches:
-            p.start()
-        self.player = cast_mod.Player()
-
-    def tearDown(self):
-        for p in self.patches:
-            p.stop()
-        self.tmp.cleanup()
-
-    def do(self, cmd, args, opts):
-        self.ready.clear()
-        self.player.do(cmd, args, opts)
-        self.assertTrue(self.ready.wait(5))
-        self.player.set_state("playing")
-
-    def test_switches_between_two_tvs(self):
-        self.do("play", ["/v/a.mkv", "/v/b.mkv"], {})  # an old client: the service's own TV
-        self.assertEqual((self.player.host, self.player.ctrl), ("192.168.1.20", "ctrl@192.168.1.20"))
-        self.do("play", ["/v/c.mkv"], {"host": "192.168.1.31", "tv": "bedroom"})
-        self.assertIn(("ctrl@192.168.1.20", "Stop"), self.soaps)  # stopped on the old TV
-        self.assertEqual((self.player.host, self.player.tv, self.player.ctrl),
-                         ("192.168.1.31", "bedroom", "ctrl@192.168.1.31"))
-        self.player.do("add", ["/v/d.mkv"], {"host": "192.168.1.31", "tv": "bedroom"})  # same TV: nothing moves
-        self.do("next", [], {"host": "192.168.1.31", "tv": "bedroom"})
-        self.assertEqual((self.player.ctrl, self.player.index), ("ctrl@192.168.1.31", 1))
-        self.player.set_state("stopped")
-        self.do("prev", [], {"host": "192.168.1.20", "tv": "living_room"})  # nothing playing: it moves
-        self.assertEqual((self.player.host, self.player.ctrl), ("192.168.1.20", "ctrl@192.168.1.20"))
-        self.assertIn(("ctrl@192.168.1.31", "Stop"), self.soaps)
-
-    def test_stepping_through_a_playing_queue_stays_on_its_tv(self):
-        # The bar and the media keys mean the current TV; next must not move the queue off its TV.
-        self.do("play", ["/v/a.mkv", "/v/b.mkv", "/v/c.mkv"], {"host": "192.168.1.31", "tv": "bedroom"})
-        for cmd, args in (("next", []), ("jump", ["3"]), ("restart", [])):
-            self.do(cmd, args, {"host": "192.168.1.20", "tv": "living_room"})
-            self.assertEqual((self.player.host, self.player.tv, self.player.ctrl),
-                             ("192.168.1.31", "bedroom", "ctrl@192.168.1.31"), cmd)
-        self.assertFalse([x for x in self.soaps if x[0] == "ctrl@192.168.1.20"])  # never touched the other TV
-
-    def test_resuming_a_paused_queue_stays_on_its_tv(self):
-        # resume from the bar or the media keys means the paused TV, whichever TV the command names
-        self.do("play", ["/v/a.mkv"], {"host": "192.168.1.31", "tv": "bedroom"})
-        self.player.set_state("paused")
-        self.soaps.clear()
-        self.player.do("resume", [], {"host": "192.168.1.20", "tv": "living_room"})
-        for _ in range(50):   # Play isn't waited for
-            if self.soaps:
-                break
-            time.sleep(0.1)
-        self.assertEqual(self.soaps, [("ctrl@192.168.1.31", "Play")])
-        self.assertEqual((self.player.state, self.player.host, self.player.tv), ("playing", "192.168.1.31", "bedroom"))
-
-    def test_a_service_with_no_tv_asks_beam_for_it(self):
-        # No CAST_HOST and no TV from the command: the current TV, from `beam tv host`
-        asked = []
-
-        def run(cmd, **kw):
-            asked.append(cmd)
-            return mock.Mock(stdout="192.168.1.20\n")
-        env = {k: v for k, v in os.environ.items() if k != "CAST_HOST"}
-        with mock.patch.dict(os.environ, env, clear=True), mock.patch.object(cast_mod, "run", side_effect=run), \
-                mock.patch.object(cast_mod, "tv_name", return_value=""), \
-                mock.patch.object(cast_mod, "tv_via", return_value="dlna"):
-            player = self.player = cast_mod.Player()
-            self.do("play", ["/v/a.mkv"], {})
-        self.assertEqual(asked, [["beam", "tv", "host"]])
-        self.assertEqual((player.host, player.ctrl), ("192.168.1.20", "ctrl@192.168.1.20"))
-
-    def test_client_sends_its_tv_with_commands_that_start_playing(self):
-        video = os.path.join(self.tmp.name, "a.mkv")
-        pathlib.Path(video).touch()
-        sent = []
-        with mock.patch.object(cast_mod, "request", side_effect=lambda c, a, o: sent.append((c, o)) or {}), \
-                mock.patch.dict(os.environ, {"CAST_HOST": "192.168.1.31", "BEAM_TV": "bedroom"}):
-            for argv in (["play", video], ["next"], ["pause"]):
-                with mock.patch.object(sys, "argv", ["cast", *argv]):
-                    cast_mod.main()
-        self.assertEqual(sent[0][1]["host"], "192.168.1.31")
-        self.assertEqual(sent[1][1], {"host": "192.168.1.31", "tv": "bedroom"})
-        self.assertEqual(sent[2], ("pause", {}))
-
-    def test_client_stops_when_the_named_tv_has_no_address(self):
-        sent = []
-        env = {k: v for k, v in os.environ.items() if k != "CAST_HOST"}
-        with mock.patch.object(cast_mod, "request", side_effect=lambda c, a, o: sent.append((c, o)) or {}), \
-                mock.patch.object(cast_mod, "run", return_value=mock.Mock(stdout="", stderr="beam: no TV bedroom\n")), \
-                mock.patch.dict(os.environ, {**env, "BEAM_TV": "bedroom"}, clear=True):
-            for argv in (["next"], ["resume"], ["jump", "1"]):
-                err = io.StringIO()
-                with mock.patch.object(sys, "argv", ["cast", *argv]), self.assertRaises(SystemExit) as e, \
-                        contextlib.redirect_stderr(err):
-                    cast_mod.main()
-                self.assertNotEqual(e.exception.code, 0)
-                said = f"{e.exception.code} {err.getvalue()}"   # beam's own words, whichever way it ends
-                self.assertIn("can't find the address of the TV 'bedroom': no TV bedroom", said)
-        self.assertEqual(sent, [])  # nothing reached the service, which would have played on its own TV
-
-    def test_where_a_tvs_address_comes_from(self):
-        env = {k: v for k, v in os.environ.items() if k not in ("CAST_HOST", "ANDROIDTV_HOST")}
-        beam = mock.Mock(return_value=mock.Mock(stdout="192.168.1.20\n", stderr=""))
-        for kind, over, want, runs in (("chromecast", {}, "192.168.1.40", 0), ("androidtv", {}, "192.168.1.40", 0),
-                                       ("androidtv", {"ANDROIDTV_HOST": "192.168.1.41"}, "192.168.1.41", 0),
-                                       ("chromecast", {"ANDROIDTV_HOST": "192.168.1.41"}, "192.168.1.40", 0),
-                                       ("androidtv", {"CAST_HOST": "192.168.1.42", "ANDROIDTV_HOST": "192.168.1.41"}, "192.168.1.42", 0),
-                                       ("lg", {}, "192.168.1.20", 1)):   # beam's: an LG TV may have moved
-            beam.reset_mock()
-            with self.subTest(kind=kind, over=over), mock.patch.object(cast_mod, "run", beam), \
-                    mock.patch.object(cast_mod, "tv_line", return_value={"kind": kind, "host": "192.168.1.40"}), \
-                    mock.patch.dict(os.environ, {**env, **over}, clear=True):
-                self.assertEqual((cast_mod.tv_host("den"), beam.call_count), (want, runs))
-
-    def test_a_stale_lookup_does_not_overwrite_a_newer_tv(self):
-        looking, release = threading.Event(), threading.Event()
-
-        def slow_host():
-            looking.set()
-            release.wait(5)
-            return "living_room", "192.168.1.20"  # the old command's TV, found too late
-        with mock.patch.object(cast_mod, "tv_target", side_effect=slow_host):
-            gen = self.player.gen
-            old = threading.Thread(target=self._expect_superseded, args=(gen,))
-            old.start()
-            self.assertTrue(looking.wait(5))
-            self.do("play", ["/v/c.mkv"], {"host": "192.168.1.31", "tv": "bedroom"})
-            release.set()
-            old.join(5)
-        self.assertTrue(self.superseded)
-        self.assertEqual((self.player.host, self.player.tv, self.player.ctrl),
-                         ("192.168.1.31", "bedroom", "ctrl@192.168.1.31"))
-
-    def _expect_superseded(self, gen):
-        try:
-            self.player.ensure_tv(gen)
-            self.superseded = False
-        except cast_mod.Superseded:
-            self.superseded = True
-
-    def test_a_replaced_command_does_not_wake_a_tv(self):
-        woke = []
-        self.player.host, self.player.tv = "192.168.1.31", "bedroom"
-        gen = self.player.gen
-
-        def lost(host, svc):  # the TV doesn't answer; meanwhile a newer command takes over
-            self.player.gen += 1
-            raise SystemExit("dlna: no TV")
-        with mock.patch.object(cast_mod.dlna, "find_service", side_effect=lost), \
-                mock.patch.object(cast_mod, "run", side_effect=lambda cmd, **kw: woke.append(cmd)):
-            with self.assertRaises(cast_mod.Superseded):
-                self.player.ensure_tv(gen)
-        self.assertEqual(woke, [])
-
-    def test_client_names_the_tv_it_resolved_with_its_host(self):
-        # Without BEAM_TV the client still names the TV, so a later `beam use` can't change which TV
-        # waking this one turns on; a short name becomes the TV's full one.
-        conf = {"BEAM_TV_living_room": "lg 192.168.1.20", "BEAM_TV_bedroom": "samsung 192.168.1.31",
-                "BEAM_TV": "living_room"}
-        hosts = {"living_room": "192.168.1.20", "bedroom": "192.168.1.31"}
-        sent, asked = [], []
-
-        def beam(cmd, timeout=60, env=None):
-            asked.append(env["BEAM_TV"])
-            return mock.Mock(stdout=hosts[env["BEAM_TV"]] + "\n")
-        env = {k: v for k, v in os.environ.items() if k not in ("CAST_HOST", "BEAM_TV")}
-        with mock.patch.object(cast_mod, "request", side_effect=lambda c, a, o: sent.append(o) or {}), \
-                mock.patch.object(cast_mod.tvcommon, "settings", return_value=conf), \
-                mock.patch.object(cast_mod, "run", side_effect=beam):
-            for extra in ({}, {"BEAM_TV": "bed"}):
-                with mock.patch.dict(os.environ, {**env, **extra}, clear=True), \
-                        mock.patch.object(sys, "argv", ["cast", "next"]):
-                    cast_mod.main()
-        self.assertEqual(sent, [{"host": "192.168.1.20", "tv": "living_room"},
-                                {"host": "192.168.1.31", "tv": "bedroom"}])
-        self.assertEqual(asked, ["living_room", "bedroom"])
-
-    def test_waking_uses_the_tv_the_queue_plays_on(self):
-        self.do("play", ["/v/a.mkv"], {"host": "192.168.1.31", "tv": "bedroom"})
-        woke, tries = [], []
-
-        def find(host, svc):  # asleep the first time
-            tries.append(host)
-            if len(tries) == 1:
-                raise SystemExit("dlna: no TV")
-            return f"ctrl@{host}"
-        self.player.ctrl = None
-        with mock.patch.object(cast_mod.dlna, "find_service", side_effect=find), \
-                mock.patch.object(cast_mod.time, "sleep"), \
-                mock.patch.object(cast_mod, "run", side_effect=lambda cmd, **kw: woke.append(kw["env"]["BEAM_TV"])):
-            self.player.ensure_tv(self.player.gen)
-        self.assertEqual((woke, tries), (["bedroom", "bedroom"], ["192.168.1.31", "192.168.1.31"]))
-
-    def test_a_service_started_without_a_tv_names_the_one_it_found(self):
-        with mock.patch.object(cast_mod, "tv_target", return_value=("living_room", "192.168.1.20")):
-            self.player.ensure_tv(self.player.gen)
-        self.assertEqual((self.player.host, self.player.tv), ("192.168.1.20", "living_room"))
-
-    def test_switching_tvs_forgets_the_old_tvs_addresses(self):
-        self.do("play", ["/v/a.mkv"], {"host": "tv.lan", "tv": "living_room"})
-        self.player.host_ips = frozenset({"tv.lan", "192.0.2.10"})
-        with mock.patch.object(cast_mod.threading, "Thread"):  # don't learn the new TV's yet
-            self.player.do("play", ["/v/b.mkv"], {"host": "192.168.1.31", "tv": "bedroom"})
-        self.assertEqual((self.player.host, self.player.host_ips, self.player.my_ip), ("192.168.1.31", frozenset(), None))
-
-    def test_a_replaced_command_keeps_nothing_it_found(self):
-        # Superseded rather than returning, so its prepare stops before cleaning up after the newer command.
-        self.player.host, self.player.tv = "192.168.1.31", "bedroom"
-        gen = self.player.gen
-
-        def found_late(host, svc):
-            self.player.gen += 1
-            return f"ctrl@{host}"
-        with mock.patch.object(cast_mod.dlna, "find_service", side_effect=found_late), \
-                self.assertRaises(cast_mod.Superseded):
-            self.player.ensure_tv(gen)
-        self.assertIsNone(self.player.ctrl)
-        self.player.ctrl, gen = "ctrl@192.168.1.31", self.player.gen
-
-        def answered_late(ctrl, svc, action, args, **kw):  # the cached controller, checked as a newer one starts
-            self.player.gen += 1
-            return {}
-        with mock.patch.object(cast_mod.dlna, "soap", side_effect=answered_late), \
-                self.assertRaises(cast_mod.Superseded):
-            self.player.ensure_tv(gen)
-
-    def test_cleanup_leaves_newer_commands_item_directories(self):
-        with mock.patch.object(cast_mod, "RUNTIME", self.tmp.name):
-            for name in ("item3", "item5", "item7", "itemx", "control.sock"):
-                os.makedirs(os.path.join(self.tmp.name, name))
-            self.player.cleanup_item_dirs(5)  # command 5, while 7 is already under way
-            self.assertEqual(sorted(n for n in os.listdir(self.tmp.name) if n != "queue.json"),
-                             ["control.sock", "item5", "item7"])
-            self.player.cleanup_item_dirs()  # quitting: all of them
-            self.assertEqual(sorted(n for n in os.listdir(self.tmp.name) if n != "queue.json"), ["control.sock"])
-
-    def test_a_superseded_preparation_cleans_up_nothing(self):
-        cleaned = []
-        with mock.patch.object(cast_mod.Player, "prepare", _real_prepare), \
-                mock.patch.object(cast_mod.Player, "ensure_tv", side_effect=cast_mod.Superseded), \
-                mock.patch.object(cast_mod.Player, "cleanup_item_dirs", side_effect=cleaned.append):
-            self.player.prepare(0, {"src": "/v/a.mkv", "kind": "file"}, False)
-        self.assertEqual(cleaned, [])
-        self.assertTrue(self.player.actions.empty())  # and reports nothing: the newer command does
-
-
-def has_loopback_aliases():
-    """127.0.0.2 and .3 stand in for other machines; macOS's loopback has only 127.0.0.1."""
-    try:
-        with socket.socket() as probe:
-            probe.bind(("127.0.0.2", 0))
-        return True
-    except OSError:
-        return False
-
-
-class CastRobustnessTests(unittest.TestCase):
-    def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        self.patches = [mock.patch.object(cast_mod, "QUEUE_FILE", os.path.join(self.tmp.name, "queue.json")),
-                        mock.patch.object(cast_mod, "POSITIONS", os.path.join(self.tmp.name, "positions.json"))]
-        for p in self.patches:
-            p.start()
-        self.player = cast_mod.Player()
-
-    def tearDown(self):
-        for p in self.patches:
-            p.stop()
-        self.tmp.cleanup()
-
-    def get(self, port, source):
-        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5, source_address=(source, 0))
-        try:
-            conn.request("GET", "/file/bad/v.mp4")
-            r = conn.getresponse()
-            r.read()
-            return r.status
-        finally:
-            conn.close()
-
-    def test_a_tv_named_by_hostname_is_served(self):
-        if not has_loopback_aliases():
-            self.skipTest("loopback has only 127.0.0.1 here (macOS)")
-        self.player.host, self.player.ctrl = "tv.lan", "http://tv/ctrl"
-        lookup = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.2", 0))]
-        with mock.patch("socket.getaddrinfo", return_value=lookup), \
-                mock.patch.object(cast_mod.dlna, "soap", return_value="<ok/>"), \
-                mock.patch.object(cast_mod.tvcommon, "local_ip_for", return_value="127.0.0.1"):
-            self.player.ensure_tv(0)
-        self.assertIn("127.0.0.2", self.player.host_ips)
-        srv = cast_mod.HTTPServer(("127.0.0.1", 0), cast_mod.Handler)
-        threading.Thread(target=srv.serve_forever, daemon=True).start()
-        try:
-            with mock.patch.object(cast_mod, "PLAYER", self.player):
-                self.assertEqual(self.get(srv.server_address[1], "127.0.0.2"), 404)  # the TV: on to the token check
-                self.assertEqual(self.get(srv.server_address[1], "127.0.0.3"), 403)
-        finally:
-            srv.shutdown()
-            srv.server_close()
-
-    def test_every_item_learns_this_machines_address_again(self):
-        self.player.host, self.player.ctrl = "192.0.2.10", "http://192.0.2.10/ctrl"
-        with mock.patch.object(cast_mod.dlna, "soap", return_value="<ok/>"), \
-                mock.patch.object(cast_mod.tvcommon, "local_ip_for", side_effect=["10.0.0.5", "10.0.0.6"]):
-            self.player.ensure_tv(0)
-            self.assertEqual(self.player.my_ip, "10.0.0.5")
-            self.player.ensure_tv(0)  # the laptop moved to another address
-        self.assertEqual(self.player.my_ip, "10.0.0.6")
-        self.assertEqual(self.player.host_ips, {"192.0.2.10"})
-
-    def test_a_failed_name_lookup_keeps_the_tvs_learned_addresses(self):
-        self.player.host = "tv.lan"
-        lookup = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("192.0.2.10", 0))]
-        with mock.patch.object(cast_mod.tvcommon, "local_ip_for", return_value="10.0.0.5"):
-            with mock.patch("socket.getaddrinfo", return_value=lookup):
-                self.player.learn_addresses(0, self.player.host, self.player.ctrl)
-            with mock.patch("socket.getaddrinfo", side_effect=OSError("no DNS")):
-                self.player.learn_addresses(0, self.player.host, self.player.ctrl)
-            self.assertEqual(self.player.host_ips, {"tv.lan", "192.0.2.10"})
-            self.player.host = "other.lan"   # another TV: what was learned for tv.lan doesn't carry over
-            with mock.patch("socket.getaddrinfo", side_effect=OSError("no DNS")):
-                self.player.learn_addresses(0, self.player.host, self.player.ctrl)
-        self.assertEqual(self.player.host_ips, {"other.lan"})
-
-    def test_a_tv_name_that_stops_resolving_keeps_playing_on_the_last_addresses(self):
-        self.player.host, self.player.ctrl = "tv.lan", "http://tv/ctrl"
-        lookup = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("192.0.2.10", 0))]
-        with mock.patch.object(cast_mod.dlna, "soap", return_value="<ok/>"):
-            with mock.patch("socket.getaddrinfo", return_value=lookup), \
-                    mock.patch.object(cast_mod.tvcommon, "local_ip_for", return_value="10.0.0.5"):
-                self.player.ensure_tv(0)
-            gone = socket.gaierror(socket.EAI_NONAME, "Name or service not known")
-            with mock.patch("socket.getaddrinfo", side_effect=gone), \
-                    mock.patch.object(cast_mod.tvcommon, "local_ip_for", side_effect=gone):
-                self.player.ensure_tv(0)  # the stored control URL answers: reuse it, no error
-        self.assertEqual(self.player.my_ip, "10.0.0.5")
-        self.assertEqual(self.player.host_ips, {"tv.lan", "192.0.2.10"})
-
-    def test_with_no_address_learned_yet_a_failed_lookup_still_fails_the_item(self):
-        self.player.host = "tv.lan"
-        gone = socket.gaierror(socket.EAI_NONAME, "Name or service not known")
-        with mock.patch.object(cast_mod.tvcommon, "local_ip_for", side_effect=gone), \
-                self.assertRaises(OSError):
-            self.player.learn_addresses(0, self.player.host, self.player.ctrl)
-
-    def test_subtitle_extraction_that_times_out_plays_without_subtitles(self):
-        info = {"streams": [{"index": 2, "codec_type": "subtitle", "codec_name": "subrip"}]}
-        with tempfile.TemporaryDirectory() as d:
-            vid = os.path.join(d, "movie.mkv")
-            open(vid, "wb").close()
-            open(os.path.join(d, "movie.ass"), "wb").close()
-            with mock.patch.object(cast_mod, "run", side_effect=subprocess.TimeoutExpired("ffmpeg", 30)) as run:
-                self.assertIsNone(cast_mod.find_subs(vid, info, d))
-            self.assertEqual(run.call_count, 2)  # the .ass beside it, then the track inside
-            with mock.patch.object(cast_mod, "run", side_effect=FileNotFoundError("ffmpeg")):
-                self.assertIsNone(cast_mod.find_subs(vid, info, d))
-
-    def test_a_stalled_watcher_is_dropped_and_the_others_still_hear(self):
-        a, a_peer = socket.socketpair()
-        b, b_peer = socket.socketpair()
-        heard = []
-
-        def listen():  # b's client reads everything, as the window does
-            with contextlib.suppress(OSError):
-                while chunk := b_peer.recv(1 << 16):
-                    heard.append(chunk)
-
-        reader = threading.Thread(target=listen, daemon=True)
-        reader.start()
-        try:
-            a.settimeout(0.2)
-            b.settimeout(5)
-            a.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 4096)
-            a_peer.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
-            self.player.add_watcher(a)  # a_peer never reads
-            self.player.add_watcher(b)
-            self.player.items = [{"src": f"/v/{'x' * 200}{n}.mkv", "title": "t" * 200} for n in range(200)]
-            for n in range(20):  # each line differs, so each is sent; a's buffer fills and its send times out
-                self.player.position = n
-                self.player.broadcast()
-                if a not in self.player.watchers:
-                    break
-            self.assertNotIn(a, self.player.watchers)
-            self.assertIn(b, self.player.watchers)
-            self.player.drop_watcher(a)  # the Control thread's own remove, after the player's: no error
-            self.player.drop_watcher(b)
-            self.assertEqual(self.player.watchers, [])
-            b.shutdown(socket.SHUT_RDWR)
-            reader.join(5)
-            self.assertTrue(heard)
-        finally:
-            for s in (a, a_peer, b, b_peer):
-                s.close()
-
-    def test_seeking_a_finished_stream_isnt_the_end_of_the_video(self):
-        self.player.items, self.player.index = [{"src": "/v/a.mkv", "title": "a"}], 0
-        self.player.state, self.player.mode, self.player.duration = "playing", "stream", 600
-        cast_mod.MEDIA.stream_done = True  # ffmpeg had sent the whole stream from the old point
-        try:
-            with mock.patch.object(cast_mod.MEDIA, "kill_streams"), \
-                    mock.patch.object(cast_mod.Player, "set_uri", return_value=True):
-                self.player.seek("120")
-            self.assertFalse(cast_mod.MEDIA.stream_done)
-            self.assertEqual((self.player.offset, self.player.state), (120, "starting"))
-        finally:
-            cast_mod.MEDIA.stream_done = False
-
-    def test_the_old_streams_late_completion_doesnt_end_the_stream_after_a_seek(self):
-        self.player.items, self.player.index = [{"src": "/v/a.mkv", "title": "a"}], 0
-        self.player.state, self.player.mode, self.player.duration = "playing", "stream", 600
-        self.player.my_ip, self.player.ctrl = "10.0.0.5", "http://tv/ctrl"
-        saved = cast_mod.MEDIA.snapshot()
-        cast_mod.MEDIA.set("old-token", stream={"inputs": []})
-        sent = []
-
-        def soap(ctrl, svc, action, args, **kw):
-            if action == "SetAVTransportURI":
-                sent.append(args["CurrentURI"])
-            return "<ok/>"
-
-        try:
-            with mock.patch.object(cast_mod.MEDIA, "kill_streams"), \
-                    mock.patch.object(cast_mod.dlna, "soap", side_effect=soap), \
-                    mock.patch.object(cast_mod.threading, "Thread"):
-                self.player.seek("120")
-            new = cast_mod.MEDIA.token
-            self.assertNotEqual(new, "old-token")
-            self.assertEqual(len(sent), 1)
-            self.assertIn(f"/stream/{new}/video.mkv?t=120", sent[0])  # the restarted stream asks with the new token
-            cast_mod.MEDIA.mark_stream_done("old-token")  # the old stream's handler, finishing after the seek
-            self.assertFalse(cast_mod.MEDIA.stream_done)
-            cast_mod.MEDIA.mark_stream_done(new)  # the restarted stream reaching the end still counts
-            self.assertTrue(cast_mod.MEDIA.stream_done)
-        finally:
-            token, file, stream, subs = saved
-            cast_mod.MEDIA.set(token, file=file, stream=stream, subs=subs)
-
-    def test_hung_encoder_probes_mean_no_hardware_encoder_and_are_not_repeated(self):
-        with mock.patch.object(cast_mod, "_hw_cached", None), \
-                mock.patch.dict(os.environ, {"CAST_HWENC": "vaapi"}), \
-                mock.patch.object(cast_mod.os, "listdir", return_value=["renderD128"]), \
-                mock.patch.object(cast_mod, "run", side_effect=subprocess.TimeoutExpired("ffmpeg", 5)) as run:
-            self.assertIsNone(cast_mod.hw_encoder())
-            self.assertEqual(run.call_count, 2)  # hevc_vaapi, then h264_vaapi
-            self.assertIsNone(cast_mod.hw_encoder())
-            self.assertEqual(run.call_count, 2)
-
-
-class DlnaTvOnlyTests(unittest.TestCase):
-    def test_tv_url_takes_only_http_on_the_tv(self):
-        addrs = {"192.0.2.10", "TV.lan"}
-        self.assertEqual(dlna_mod.tv_url("http://192.0.2.10:1234/d.xml", addrs), "http://192.0.2.10:1234/d.xml")
-        self.assertEqual(dlna_mod.tv_url("https://tv.lan/d.xml", addrs), "https://tv.lan/d.xml")
-        self.assertIsNone(dlna_mod.tv_url("file:///etc/passwd", addrs))
-        self.assertIsNone(dlna_mod.tv_url("http://192.0.2.99/d.xml", addrs))
-        self.assertIsNone(dlna_mod.tv_url("ftp://192.0.2.10/d.xml", addrs))
-
-    def ssdp(self, *replies):
-        sock = mock.MagicMock()
-        sock.recvfrom.side_effect = list(replies)
-        return mock.patch.object(dlna_mod.socket, "socket", return_value=sock)
-
-    def test_find_service_ignores_other_senders_and_follows_only_the_tvs_url(self):
-        xml = (f"<root><service><serviceType>{dlna_mod.AVT}</serviceType>"
-               "<controlURL>/upnp/control/AVTransport1</controlURL></service></root>")
-        other = (b"HTTP/1.1 200 OK\r\nLOCATION: file:///etc/passwd\r\n\r\n", ("192.0.2.99", 1900))
-        tv = (b"HTTP/1.1 200 OK\r\nLOCATION: http://192.0.2.10:1234/desc.xml\r\n\r\n", ("192.0.2.10", 1900))
-        with self.ssdp(other, tv), mock.patch.object(dlna_mod, "fetch_description", return_value=xml) as get:
-            ctrl = dlna_mod.find_service("192.0.2.10", dlna_mod.AVT)
-        get.assert_called_once_with("http://192.0.2.10:1234/desc.xml")
-        self.assertEqual(ctrl, "http://192.0.2.10:1234/upnp/control/AVTransport1")
-
-    def test_find_service_refuses_a_description_off_the_tv(self):
-        for loc in (b"file:///etc/passwd", b"http://192.0.2.99/desc.xml"):
-            tv = (b"HTTP/1.1 200 OK\r\nLOCATION: " + loc + b"\r\n\r\n", ("192.0.2.10", 1900))
-            with self.ssdp(tv), mock.patch.object(dlna_mod, "fetch_description") as get, \
-                    self.assertRaises(SystemExit):
-                dlna_mod.find_service("192.0.2.10", dlna_mod.AVT)
-            get.assert_not_called()
-
-    def test_the_description_fetch_doesnt_follow_redirects(self):
-        class Redirect(http.server.BaseHTTPRequestHandler):
-            def do_GET(self):
-                self.send_response(302)
-                self.send_header("Location", "http://192.0.2.99/elsewhere.xml")
-                self.end_headers()
-
-            def log_message(self, *a):
-                pass
-        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Redirect)
-        threading.Thread(target=srv.serve_forever, daemon=True).start()
-        try:
-            with mock.patch.object(dlna_mod.urllib.request.HTTPHandler, "http_open",
-                                   wraps=dlna_mod.urllib.request.HTTPHandler().http_open) as opened, \
-                    self.assertRaises(OSError):
-                dlna_mod.fetch_description(f"http://127.0.0.1:{srv.server_address[1]}/d.xml", timeout=2)
-            self.assertEqual(opened.call_count, 1)   # the redirect target was never fetched
-        finally:
-            srv.shutdown()
-            srv.server_close()
-
-    def test_find_service_times_out_when_only_others_answer(self):
-        other = (b"HTTP/1.1 200 OK\r\nLOCATION: http://192.0.2.99/d.xml\r\n\r\n", ("192.0.2.99", 1900))
-        with self.ssdp(other, TimeoutError()), self.assertRaises(SystemExit) as e:
-            dlna_mod.find_service("192.0.2.10", dlna_mod.AVT)
-        self.assertIn("didn't answer", str(e.exception.code))
 
 class ExampleTests(unittest.TestCase):
     def test_example_scenes_use_only_beam_commands(self):
@@ -1594,15 +697,14 @@ class SettingsTests(unittest.TestCase):
         self.assertEqual(run("get", "NOPE").returncode, 1)
 
 
-
-
 if __name__ == "__main__":
     unittest.main()
 
 
 class BeamShellTests(unittest.TestCase):
     """Runs beam and install.sh in a scratch HOME. Every TV, cast and desktop tool on PATH
-    is a stub that fails, so nothing here reaches a real TV or the desktop."""
+    is a stub that fails, so nothing here reaches a real TV or the desktop. install.sh runs
+    only where Omarchy isn't installed (CI): see skip_on_omarchy."""
 
     STUBS = ["lgtv", "samsungtv", "androidtv", "cec-client", "cast", "dlna", "tv-screen", "sonos", "sudo",
              "omarchy", "omarchy-shell", "omarchy-restart-shell", "notify-send"]
@@ -1646,11 +748,12 @@ echo "{name} $*"
         conf.parent.mkdir(parents=True)
         env = {**self.env, "PATH": f"{bindir}{os.pathsep}{self.env['PATH']}"}
         del env["BEAM_NO_CORE"], env["BEAM_CORE_BIN"]
-        den = 'BEAM_TV=den\nBEAM_TV_den="dlna 127.250.250.250"\n'   # bash's own way: dlna_tv
+        # a kind no beam has: the bash beam says so, as it would for a TV Go doesn't do
+        den = 'BEAM_TV=den\nBEAM_TV_den="bose 127.250.250.250"\n'
         vol, other, alone = ("tv", "vol"), ("-t", "den", "tv", "find"), ("tv",)
         for config, go in ((den, ()),
                            (den + '# BEAM_TV_desk="cec auto"\n', ()),
-                           (den + 'BEAM_TV_desk="dlna cec"\n', ()),
+                           (den + 'BEAM_TV_desk="bose cec"\n', ()),
                            (den + 'BEAM_TV_desk="cec auto"\n', (vol, other, alone)),
                            (den + "  export BEAM_TV_desk='HDMI'", (vol, other, alone)),
                            (den + "BEAM_TV_desk=hdmicec\n", (vol, other, alone)),
@@ -1661,7 +764,9 @@ echo "{name} $*"
                            (den + "  export BEAM_TV_desk='Tizen 127.250.250.251'", (vol, other)),
                            (den + "BEAM_TV_desk=samsungtv\n", (vol, other)),
                            (den + '# BEAM_TV_desk="samsung 127.250.250.251"\n', ()),
-                           (den + 'BEAM_TV_desk="dlna samsung"\n', ()),
+                           (den + 'BEAM_TV_desk="bose samsung"\n', ()),
+                           (den + 'BEAM_TV_desk="dlna 127.250.250.251"\n', (vol, other, alone)),
+                           (den + "BEAM_TV_desk='Other 127.250.250.251'\n", (vol, other, alone)),
                            (den + 'BEAM_TV_desk="chromecast 127.250.250.251"\n', (vol, other)),
                            (den + 'BEAM_TV_desk="Nest 127.250.250.251"\n', (vol, other))):
             conf.write_text(config)
@@ -1670,10 +775,9 @@ echo "{name} $*"
                     p = subprocess.run([str(bindir / "beam"), *args], capture_output=True, text=True, timeout=60,
                                        env=env, check=False)
                     in_go = args in go or args[-1] in ("on", "off")
-                    self.assertEqual(p.stdout, f"beam-core beam {' '.join(args)}\n" if in_go else
-                                     "dlna volume 127.250.250.250\n" if args == vol else "", p.stderr)
-                    if not in_go and args != vol:
-                        self.assertIn("den is set up for casting only (kind dlna)", p.stderr)
+                    self.assertEqual(p.stdout, f"beam-core beam {' '.join(args)}\n" if in_go else "", p.stderr)
+                    if not in_go:
+                        self.assertIn("TV 'den' has an unknown kind 'bose'", p.stderr)
 
     def test_scene_skips_blank_and_comment_lines_and_keeps_a_hash_inside_a_word(self):
         scenes = self.home / ".config" / "beam" / "scenes"
@@ -1685,41 +789,6 @@ echo "{name} $*"
         self.assertEqual([x.rstrip() for x in lines if x.startswith("> beam")], ["> beam scenes", "> beam use living#room"])
         self.assertIn("night", lines)
         self.assertIn("living#room", out.stderr)
-
-    def test_videos_lists_newest_first_with_subtitles(self):
-        vids = self.home / "Videos"
-        (vids / "show").mkdir(parents=True)
-        (vids / ".hidden").mkdir()
-        (vids / "a" / "b" / "c" / "d").mkdir(parents=True)
-        for rel, mtime in [("old.mp4", 1000), ("show/ep1.MKV", 3000), (".hidden/x.mp4", 4000),
-                           ("a/b/c/deep.mp4", 2000), ("a/b/c/d/too-deep.mp4", 5000), ("notes.txt", 6000)]:
-            (vids / rel).write_bytes(b"12345")
-            os.utime(vids / rel, (mtime, mtime))
-        (vids / "old.srt").write_text("")
-        (vids / "show" / "ep1.en.srt").write_text("")
-        out = self.run_beam("videos")
-        self.assertEqual(out.returncode, 0, out.stderr)
-        rows = json.loads(out.stdout)
-        self.assertEqual([r["name"] for r in rows], ["ep1.MKV", "deep.mp4", "old.mp4"])
-        self.assertEqual(rows[0], {"mtime": 3000, "size": 5, "subtitles": True, "path": str(vids / "show" / "ep1.MKV"),
-                                   "name": "ep1.MKV", "folder": "~/Videos/show"})
-        self.assertEqual([r["subtitles"] for r in rows], [True, False, True])
-
-    def test_videos_stops_at_500_without_failing(self):
-        vids = self.home / "Videos"
-        vids.mkdir()
-        pad = "x" * 230  # past the 500th, more than a pipe holds: head exiting once failed the command
-        for n in range(900):
-            (vids / f"{n:03}{pad}.mp4").write_bytes(b"")
-            os.utime(vids / f"{n:03}{pad}.mp4", (n, n))
-        out = self.run_beam("videos")
-        self.assertEqual(out.returncode, 0, out.stderr)
-        rows = json.loads(out.stdout)
-        self.assertEqual((len(rows), rows[0]["name"]), (500, f"899{pad}.mp4"))
-
-    def test_videos_without_folders_is_empty(self):
-        out = self.run_beam("videos")
-        self.assertEqual((out.returncode, json.loads(out.stdout)), (0, []))
 
     def test_menu_writes_through_a_link_and_keeps_its_mode(self):
         dotfiles = self.home / "dotfiles"
@@ -1784,12 +853,23 @@ echo "{name} $*"
         self.assertTrue(mine.is_symlink())
 
     def run_install(self, *args):
+        self.skip_on_omarchy()
         return subprocess.run(["bash", str(MEDIA_ROOT / "install.sh"), *args], capture_output=True,
                               text=True, timeout=120, env=self.env, check=False)
 
+    def test_build_only_touches_nothing_in_home(self):
+        # What a home-manager setup runs after a pull: the checkout's program, and nothing in
+        # HOME linked, copied or restarted (omarchy-restart-shell is a stub that fails if run)
+        (self.stubs / "omarchy-restart-shell").write_text("#!/bin/sh\nexit 1\n")
+        out = self.run_install("--build-only")
+        self.assertEqual((out.returncode, out.stdout), (0, ""), out.stderr)
+        self.assertEqual([p.name for p in self.home.iterdir()], ["stubs"])
+        self.assertIn("--build-only", self.run_install("--help").stdout)
+
     def skip_on_omarchy(self):
-        """These take omarchy stubs away, so they run only where no real omarchy command is
-        on PATH: never on an Omarchy machine, whose bar install.sh would restart."""
+        """Every test that runs install.sh (run_install calls this) runs only where no real
+        omarchy command is on PATH: never on an Omarchy machine, whose bar install.sh would
+        restart if a stub were missed or taken away. CI has no Omarchy, so CI runs them all."""
         real = [n for n in ("omarchy", "omarchy-shell", "omarchy-restart-shell")
                 if shutil.which(n, path=os.environ.get("PATH", ""))]
         if real or os.environ.get("OMARCHY_PATH"):
@@ -2107,8 +1187,7 @@ case "$*" in *fail*) echo "beam-core: no command fail" >&2; exit 1 ;; *"apps --j
                    "app x", "apps --all", "close", "input 1", "notify hi", "open https://a.example", "type x", "gridtype x",
                    "shot", "peek", "play", "pause", "stop", "ff", "rew", "pair", "youtube x", "youtube search --on-tv x",
                    "devmode", "-t other key up", "--tv=other vol 5", "  key up  # louder", '"key" up', "-t 'other' key up"]
-        not_needing = ["tvs", "# key up", "apps --json",
-                       "youtube search", "youtube", "-t box vol", "-t nosuch key up", "another"]
+        not_needing = ["tvs", "# key up", "youtube", "-t box vol", "-t nosuch key up", "another"]
         for kind, needs in self.TV_API.items():
             host = "auto" if kind == "cec" else "127.250.250.250"
             self.conf(f'BEAM_TV=den\nBEAM_TV_den="{kind} {host}"\nBEAM_TV_other="{kind} {host}"\n'

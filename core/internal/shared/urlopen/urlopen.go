@@ -233,12 +233,16 @@ func isTimeout(err error) bool {
 // Open is urllib.request.urlopen: GET, or POST data. A response that isn't 2xx is an
 // HTTPError.
 func Open(rawURL string, data []byte, headers map[string]string, timeout time.Duration) (*http.Response, error) {
+	return open(context.Background(), rawURL, data, headers, timeout)
+}
+
+func open(ctx context.Context, rawURL string, data []byte, headers map[string]string, timeout time.Duration) (*http.Response, error) {
 	method := "GET"
 	var body io.Reader
 	if data != nil {
 		method, body = "POST", strings.NewReader(string(data))
 	}
-	req, err := http.NewRequest(method, rawURL, body)
+	req, err := http.NewRequestWithContext(ctx, method, rawURL, body)
 	if err != nil {
 		return nil, Error(err, rawURL)
 	}
@@ -266,7 +270,12 @@ func Open(rawURL string, data []byte, headers map[string]string, timeout time.Du
 
 // Text is tvcommon.http: the body as text (bad UTF-8 dropped).
 func Text(rawURL string, data []byte, headers map[string]string, timeout time.Duration) (string, error) {
-	resp, err := Open(rawURL, data, headers, timeout)
+	return TextContext(context.Background(), rawURL, data, headers, timeout)
+}
+
+// TextContext is Text with caller cancellation.
+func TextContext(ctx context.Context, rawURL string, data []byte, headers map[string]string, timeout time.Duration) (string, error) {
+	resp, err := open(ctx, rawURL, data, headers, timeout)
 	if err != nil {
 		return "", err
 	}

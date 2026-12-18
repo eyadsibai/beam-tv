@@ -2,7 +2,7 @@
 
 // Package androidtv is beam's contract on an Android TV: what every command prints, its exit
 // code, what the TV got (a simulated one, internal/sim/atvremote, of each test's own) and
-// what adb was run with (a stand-in, adb_test.go).
+// what adb was run with (a stand-in, contract/adb).
 //
 // Beam ran a Python tool, androidtv, for these once. It's gone (#100, part 5), and what it
 // said is kept here byte for byte, but for the commands its hints name, which are beam's now,
@@ -31,11 +31,12 @@ import (
 	"testing"
 
 	"github.com/eyadsibai/beam-tv/core/internal/contract"
+	"github.com/eyadsibai/beam-tv/core/internal/contract/adb"
 	"github.com/eyadsibai/beam-tv/core/internal/drivers/androidtv/remotev2"
 	"github.com/eyadsibai/beam-tv/core/internal/sim/atvremote"
 )
 
-func TestMain(m *testing.M) { contract.Main(m, contract.Programs{"adb": adb, "mpv": mpv}) }
+func TestMain(m *testing.M) { contract.Main(m, contract.Programs{"adb": adb.Main, "mpv": mpv}) }
 
 const (
 	mac      = atvremote.DefaultMAC
@@ -247,11 +248,13 @@ func (h *home) wantCore(args, ran []string) {
 	}
 }
 
-// coreRuns is what beam-core has been run with (Home.CoreRuns), but the sleep timers and, in
-// bash, the speaker, which the bash beam's status asks beam-core for besides the TV's half.
+// coreRuns is what beam-core has been run with (Home.CoreRuns), but the sleep timers, the name
+// of the app on screen and, in bash, the speaker, which the bash beam's status asks beam-core for
+// besides the TV's half.
 func (h *home) coreRuns() []string {
 	return slices.DeleteFunc(h.CoreRuns(), func(s string) bool {
-		return strings.HasPrefix(s, "beam --sleep-timer status") || h.bash && strings.HasPrefix(s, "speaker ")
+		return strings.HasPrefix(s, "beam --sleep-timer status") || strings.HasPrefix(s, "beam --app-name ") ||
+			h.bash && strings.HasPrefix(s, "speaker ")
 	})
 }
 
@@ -274,12 +277,8 @@ func inGo(args []string) bool {
 	if len(words) > 1 && !slices.Contains(beamWords, words[0]) { // a TV's name, or the start of one
 		words = words[1:]
 	}
-	if len(words) > 0 && words[0] == "apps" { // plain beam apps is the favourites, the bash beam's
-		return slices.Contains(words, "--all")
-	}
 	return len(words) > 0 && slices.Contains(beamWords, words[0]) &&
-		!slices.Contains([]string{"devmode", "cast", "screen"}, words[0]) &&
-		!(len(words) > 1 && words[0] == "youtube" && words[1] == "search")
+		!slices.Contains([]string{"cast", "screen"}, words[0])
 }
 
 // reset is the TV as just turned on, showing its launcher, all going well, and nothing sent
@@ -410,7 +409,7 @@ func (h *home) wantFile(path, want string) {
 
 // ---------- the stand-in adb ----------
 
-// withADB is the TV's line with adb=1, and these files for adb (adb_test.go says what each
+// withADB is the TV's line with adb=1, and these files for adb (contract/adb says what each
 // does; "" for screen.png's bytes too).
 func (h *home) withADB(files map[string]string) {
 	h.t.Helper()
@@ -436,20 +435,48 @@ func (h *home) connectCalls() [][]string {
 
 func (h *home) shell(cmd string) []string { return []string{"-s", h.serial(), "shell", cmd} }
 
-// adbCalls are what adb was run with, one list a run.
-func (h *home) adbCalls() [][]string {
-	b, err := os.ReadFile(h.Path("adb", "log"))
+// adbLines are the lines the adb stub has written to one of its files so far: one it's still
+// writing (the file made, its line not yet all there) isn't one yet.
+func (h *home) adbLines(name string) []string {
+	h.t.Helper()
+	b, err := os.ReadFile(h.Path("adb", name))
 	if os.IsNotExist(err) {
-		return [][]string{}
+		return nil
 	}
 	must(h.t, err)
+	lines := strings.Split(string(b), "\n")
+	return lines[:len(lines)-1]
+}
+
+// adbCalls are what adb was run with, one list a run.
+func (h *home) adbCalls() [][]string {
 	calls := [][]string{}
-	for _, l := range strings.Split(strings.TrimSuffix(string(b), "\n"), "\n") {
+	for _, l := range h.adbLines("log") {
 		var call []string
 		must(h.t, json.Unmarshal([]byte(l), &call))
 		calls = append(calls, call)
 	}
 	return calls
+}
+
+// The adb stub makes its log and then writes the line: a test that polls adbCalls meanwhile
+// finds the file empty, or the line half written, which isn't a run yet (#371).
+func TestADBCalls_ALineStillBeingWritten(t *testing.T) {
+	h := newTV(t)
+	for _, c := range []struct {
+		log  string
+		want [][]string
+	}{
+		{"", [][]string{}},
+		{`["connect", "1`, [][]string{}},
+		{"[\"connect\"]\n[\"-s\", \"x\", \"sh", [][]string{{"connect"}}},
+		{"[\"connect\"]\n[\"-s\", \"x\"]\n", [][]string{{"connect"}, {"-s", "x"}}},
+	} {
+		must(t, os.WriteFile(h.Path("adb", "log"), []byte(c.log), 0o600))
+		if got := h.adbCalls(); !slices.EqualFunc(got, c.want, slices.Equal) {
+			t.Errorf("%q: adbCalls is %q, want %q", c.log, got, c.want)
+		}
+	}
 }
 
 // wantADB checks every adb run, and that each had ADB_MDNS=0 (under BEAM_NO_DISCOVERY).
@@ -461,8 +488,7 @@ func (h *home) wantADB(calls ...[]string) {
 	if got := h.adbCalls(); !slices.EqualFunc(got, calls, slices.Equal) {
 		h.t.Errorf("adb was run with %q, want %q", got, calls)
 	}
-	env, _ := os.ReadFile(h.Path("adb", "env"))
-	for _, l := range strings.Fields(string(env)) {
+	for _, l := range h.adbLines("env") {
 		if l != "ADB_MDNS=0" {
 			h.t.Errorf("adb ran with %s, want ADB_MDNS=0 under BEAM_NO_DISCOVERY", l)
 		}

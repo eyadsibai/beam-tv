@@ -24,7 +24,8 @@
 // skips it, or fails it under BEAM_CONTRACT_STRICT=1 (CI).
 //
 // Nothing a test runs can reach you or your TVs: see namespace.go and seal.go. Nothing
-// it starts outlives the run, however that ends: see watchdog.go.
+// it starts outlives the run, however that ends: see watchdog.go. The one suite that turns
+// Beam's searches of the network on (discover) runs them in a lab of its own: see lab.go.
 package contract
 
 import (
@@ -67,6 +68,12 @@ func Main(m *testing.M, programs Programs) {
 	}
 	if name == leaderName {
 		os.Exit(lead(os.Args[1:]))
+	}
+	if name == answersName {
+		os.Exit(onATerminal(os.Args[1:]))
+	}
+	if name == labName {
+		os.Exit(lab(os.Args[1:]))
 	}
 	if name == watchdogName {
 		watch(os.Args[1], os.Stdin)
@@ -248,6 +255,23 @@ var beamCore = sync.OnceValues(func() (string, error) {
 	}
 	return out, nil
 })
+
+// Alone runs this suite again, as a run of its own, with only the tests whose names match
+// pattern, and this run's beam-core: for what a test must know has passed even when go test
+// was told to leave it out. env is added to the run's. said is what the run said, when it failed.
+func Alone(pattern string, env ...string) (said string, err error) {
+	core, err := beamCore()
+	if err != nil {
+		return "", err
+	}
+	cmd := exec.Command(run.self, "-test.run="+pattern, "-test.count=1", "-test.timeout=10m")
+	cmd.Env = append(append(os.Environ(), "BEAM_CORE="+core), env...)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return string(out), err
+	}
+	return "", nil
+}
 
 // Repo is a path in the checkout, for a test that compares beam with another of its files.
 func Repo(elem ...string) string {

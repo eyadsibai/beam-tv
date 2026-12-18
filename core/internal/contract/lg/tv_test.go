@@ -48,9 +48,10 @@ func (h *home) bothWays(args ...string) outcome {
 }
 
 func TestHandedBack_AnotherKindOfTV(t *testing.T) {
-	// (Samsung's and Android TV's are Go's now, as are Google Cast's and HDMI-CEC's)
+	// (Samsung's, Android TV's, Google Cast's, HDMI-CEC's and DLNA's are Go's now: what's left
+	// is a kind it doesn't know, which the bash beam says)
 	h := newTV(t)
-	h.tvs("living", "living", "lg "+h.host, "box", "dlna 127.0.0.9")
+	h.tvs("living", "living", "lg "+h.host, "box", "bose 127.0.0.9")
 	for _, args := range [][]string{{"-t", "box", "status"}, {"box", "vol", "5"}, {"-t", "box", "on"}, {"box", "off"}} {
 		h.bothWays(args...)
 	}

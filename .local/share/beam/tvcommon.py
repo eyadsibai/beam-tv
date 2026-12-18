@@ -167,15 +167,14 @@ import pathlib  # noqa: E402
 import re  # noqa: E402
 import shlex  # noqa: E402
 import shutil  # noqa: E402
-import socket  # noqa: E402
 import stat  # noqa: E402
 import subprocess  # noqa: E402
 import tempfile  # noqa: E402
 import threading  # noqa: E402
 import time  # noqa: E402
+import unicodedata  # noqa: E402
 import urllib.parse  # noqa: E402
 import urllib.request  # noqa: E402
-from xml.sax.saxutils import escape  # noqa: E402
 
 sys.dont_write_bytecode = True
 
@@ -270,9 +269,85 @@ def secret_file(name):
     return config_dir() / "keys" / name
 
 
+_FOLD_EXTRA = {
+    "ß": "ss", "ẞ": "ss",
+    "æ": "ae", "Æ": "ae", "ǽ": "ae", "Ǽ": "ae", "ǣ": "ae", "Ǣ": "ae",
+    "œ": "oe", "Œ": "oe",
+    "ø": "o", "Ø": "o", "ǿ": "o", "Ǿ": "o",
+    "đ": "d", "Đ": "d", "ð": "d", "Ð": "d",
+    "ł": "l", "Ł": "l", "ŀ": "l", "Ŀ": "l",
+    "ħ": "h", "Ħ": "h",
+    "þ": "th", "Þ": "th",
+    "ı": "i", "İ": "i",
+    "ŋ": "n", "Ŋ": "n",
+    "ƒ": "f", "Ƒ": "f",
+    "ŧ": "t", "Ŧ": "t",
+    "ſ": "s", "ẛ": "s",
+    "\u212a": "k",
+}
+
+
+def _fold_latin(text):
+    """Fold accented Latin letters, common ligatures and fullwidth ASCII to plain ASCII
+    (matches Go's config.FoldName)."""
+    out = []
+    after_latin = False
+    for ch in text:
+        code = ord(ch)
+        if "a" <= ch <= "z" or "A" <= ch <= "Z":
+            out.append(ch)
+            after_latin = True
+        elif "0" <= ch <= "9":
+            out.append(ch)
+            after_latin = False
+        elif 0xFF10 <= code <= 0xFF19:
+            out.append(chr(code - 0xFF10 + ord("0")))
+            after_latin = False
+        elif 0xFF21 <= code <= 0xFF3A:
+            out.append(chr(code - 0xFF21 + ord("a")))
+            after_latin = True
+        elif 0xFF41 <= code <= 0xFF5A:
+            out.append(chr(code - 0xFF41 + ord("a")))
+            after_latin = True
+        elif ch in _FOLD_EXTRA:
+            out.append(_FOLD_EXTRA[ch])
+            after_latin = True
+        elif 0x0300 <= code <= 0x036F and after_latin:
+            continue
+        elif ((0x00C0 <= code <= 0x024F or 0x1E00 <= code <= 0x1EFF or 0xFB00 <= code <= 0xFB06)
+              and unicodedata.category(ch).startswith("L")):
+            parts = []
+            for c in unicodedata.normalize("NFKD", ch):
+                if unicodedata.category(c) == "Mn":
+                    continue
+                if c in _FOLD_EXTRA:
+                    parts.append(_FOLD_EXTRA[c])
+                elif "a" <= c <= "z" or "A" <= c <= "Z":
+                    parts.append(c.lower())
+                else:
+                    parts = []
+                    break
+            if parts:
+                out.append("".join(parts))
+                after_latin = True
+            else:
+                out.append(" ")
+                after_latin = False
+        else:
+            out.append(ch)
+            after_latin = False
+    return "".join(out)
+
+
+def _unfolded_slug(text):
+    """How slug() used to spell a name before accent folding ("Küche" -> "k_che"), so _pick()
+    still finds TVs and speakers saved earlier."""
+    return re.sub(r"[^a-z0-9]+", "_", (text or "").lower()).strip("_")[:24].strip("_")
+
+
 def slug(text, default="tv"):
     """A TV or speaker name from free text: "Living Room" -> living_room."""
-    s = re.sub(r"[^a-z0-9]+", "_", (text or "").lower()).strip("_")[:24].strip("_")
+    s = re.sub(r"[^a-z0-9]+", "_", _fold_latin(text or "").lower()).strip("_")[:24].strip("_")
     return s or default
 
 
@@ -475,11 +550,16 @@ def tv_named(word, s=None):
 
 
 def _pick(want, names, what):
-    """A name from `names` by exact name, then unique prefix; LookupError otherwise."""
+    """A name from `names` by exact name, then unique prefix (trying the old unfolded slug
+    too, so a TV saved earlier as k_che still answers to "Küche"); LookupError otherwise."""
     if want in names:
         return want
     w = slug(want, "")
     starts = [n for n in names if n.startswith(w)] if w else []
+    if not starts:
+        old = _unfolded_slug(want)
+        if old and old != w:
+            starts = [n for n in names if n.startswith(old)]
     if len(starts) == 1:
         return starts[0]
     known = ", ".join(names) or "none yet; run: beam setup"
@@ -868,18 +948,6 @@ def migrate():
           "aren't used any more", file=sys.stderr)
 
 
-DLNA_FLAGS = "01700000000000000000000000000000"
-# The rules for a pasted YouTube link. The bar plugin (Service.qml linkKind), the Mac app
-# (Shell.swift PastedLink), beam web's page (core/internal/web/web.html linkKind) and the Go LG driver copy them; the
-# test in tests/test_links.py runs every copy on the same links and checks they agree.
-# Ids are ASCII: JavaScript's \w is, and Python's, Go's and Swift's would take "é" too.
-# The key before an id is matched in any case, as the host is; the id itself keeps its case.
-# Spelled out letter by letter: JavaScript (the bar's) has no (?i:...) for part of a pattern.
-YT_KEY = r"(?:[?&][vV]=|[yY][oO][uU][tT][uU]\.[bB][eE]/|/[sS][hH][oO][rR][tT][sS]/|/[eE][mM][bB][eE][dD]/|/[lL][iI][vV][eE]/)"
-YT_ID_RE = re.compile(YT_KEY + r"([A-Za-z0-9_-]{11})(?![A-Za-z0-9_-])")
-YT_NOT_IDS = ("videoseries",)   # /embed/videoseries?list=... is a playlist, not a video
-
-
 def read_json(path, default=None):
     try:
         with open(path) as f:
@@ -961,91 +1029,6 @@ def http(url, data=None, headers=None, timeout=10):
         return r.read().decode(errors="ignore")
 
 
-def local_ip_for(host):
-    """Outbound IPv4 address used to reach host (no packets sent on UDP connect)."""
-    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
-        probe.connect((host, 9))
-        return probe.getsockname()[0]
-
-
-def youtube_video_id(s):
-    """The video id in a YouTube link, or None."""
-    for m in YT_ID_RE.finditer(s or ""):
-        if m.group(1) not in YT_NOT_IDS:
-            return m.group(1)
-    return None
-
-
-def parse_youtube_id(s):
-    vid = youtube_video_id(s)
-    if vid:
-        return vid
-    if re.fullmatch(r"[A-Za-z0-9_-]{11}", s or ""):
-        return s
-    # Not echoed: the link may carry a token, and this message ends up on screen and in logs
-    raise ValueError(youtube_no_video(s))
-
-
-YT_LINK_RE = re.compile(r"(?i)^\s*https?://([a-z0-9-]+\.)*(youtube\.com|youtu\.be|youtube-nocookie\.com)"
-                        r"(:[0-9]+)?([/?#]|\s*$)")
-YT_NO_VIDEO = {
-    "playlist": "that YouTube link is a playlist with no video picked: open a video in it and copy that link",
-    "channel": "that YouTube link is a channel, not a video: open one of its videos and copy that link",
-    "cut": "that YouTube link's video id is cut short or garbled: copy the whole link again",
-    "page": "that YouTube link isn't a video: open the video and copy its link",
-    "other": "can't find a YouTube video id in the link",
-}
-
-
-def youtube_no_video_reason(s):
-    """Why a link gives no video: playlist, channel, cut (a video link whose id is cut
-    short or garbled), page (YouTube's home, feed or another page) or other (not YouTube at all)."""
-    s = s or ""
-    if not YT_LINK_RE.match(s):
-        return "other"
-    if re.search(r"[?&]list=", s):
-        return "playlist"
-    if re.search(r"(?i)youtube\.com/(@|channel/|c/|user/)", s):
-        return "channel"
-    if any(v not in YT_NOT_IDS for v in re.findall(YT_KEY + r"([A-Za-z0-9_-]+)", s)):
-        return "cut"
-    return "page"
-
-
-def youtube_no_video(s):
-    """Why a link gives no YouTube video to play, without quoting it."""
-    return YT_NO_VIDEO[youtube_no_video_reason(s)]
-
-
-def link_kind(text):
-    """What a remote's box holds: "" (not a link), "web" (any other link: cast it), "youtube"
-    (a video: the TV's YouTube app) or "youtubeNoVideo" (a YouTube link with no video)."""
-    t = (text or "").strip()
-    if not LINK_RE.fullmatch(t):
-        return ""
-    if not YT_LINK_RE.match(t):
-        return "web"
-    return "youtube" if youtube_video_id(t) else "youtubeNoVideo"
-
-
-YT_START_MAX = 24 * 3600
-
-
-def youtube_start(s):
-    """Where a YouTube link says to start, in seconds (t=90, t=1m30s, start=90), or 0."""
-    s = (s or "").strip()
-    if not YT_LINK_RE.match(s):
-        return 0
-    q = urllib.parse.parse_qs(urllib.parse.urlsplit(s).query)
-    t = ((q.get("t") or q.get("start") or [""])[0]).strip().lower()
-    m = re.fullmatch(r"(?:([0-9]+)h)?(?:([0-9]+)m)?(?:([0-9]+)s?)?", t)
-    if not t or not m:
-        return 0
-    h, mins, secs = (int(g or 0) for g in m.groups())
-    start = h * 3600 + mins * 60 + secs
-    return start if start <= YT_START_MAX else 0   # past a day it's garbled: from the start
-
-
 # ---------- links and search text on stdin ----------
 #
 # Any program on this computer can read another's command line (ps, /proc/PID/cmdline), and
@@ -1054,7 +1037,6 @@ def youtube_start(s):
 # on to yt-dlp the same way. What comes on stdin is never echoed in an error.
 
 STDIN_LINE_MAX = 16 * 1024      # one link or search
-STDIN_MAX = 1024 * 1024         # a list of links and paths (cast play --stdin)
 
 
 class StdinError(ValueError):
@@ -1087,33 +1069,18 @@ def stdin_line(limit=STDIN_LINE_MAX, stream=None, exact=False):
     return text
 
 
-def stdin_lines(limit=STDIN_MAX, stream=None):
-    """Every line of stdin that isn't blank, as it is (links and paths, one each), up to its end.
-    At most `limit` bytes in all, and STDIN_LINE_MAX a line."""
-    stream = stream if stream is not None else getattr(sys.stdin, "buffer", None)
-    if stream is None:
-        raise StdinError("--stdin needs something on stdin")
-    data = stream.read(limit + 1)
-    if len(data) > limit:
-        raise StdinError(f"more than {limit // 1024} KB came on stdin")
-    # Lines end at LF (and a CR before it) only: a path may hold any other character, such as
-    # U+2028 or spaces at its ends, which splitlines() and strip() would cut at or drop
-    lines = [line.removesuffix("\r") for line in _stdin_text(data).split("\n")]
-    if any(len(line.encode()) > STDIN_LINE_MAX for line in lines):
-        raise StdinError(f"a line on stdin is longer than {STDIN_LINE_MAX // 1024} KB")
-    lines = [line for line in lines if line.strip()]
-    if not lines:
-        raise StdinError("nothing came on stdin")
-    return lines
-
-
 LINK_RE = re.compile(r"(?i)https?://\S+")   # what the remotes take for a pasted link
+
+
+_ANY_LINK_RE = re.compile(r"(?i)(?<![A-Za-z0-9_])[a-z][a-z0-9+.-]*://\S+")
+_AFTER_SEARCH_LINK_RE = re.compile(r"\S*?://\S+")
+_LINK_TAIL_PUNCT = frozenset("'\"’”)]}>.,;")
 
 
 def redact_links(text):
     """`text` with every web address in it replaced by "the link": for errors from yt-dlp,
     which may quote the link it was given, before they're shown or logged."""
-    return re.sub(r"(?i)\b[a-z][a-z0-9+.-]*://\S+", "the link", text or "")
+    return _ANY_LINK_RE.sub("the link", text or "")
 
 
 def hide_search(text, query):
@@ -1133,38 +1100,76 @@ def hide_search(text, query):
 
 
 def search_encodings(q):
-    """The search as a link would carry it: a space as + or %20, and / as %2F or kept
-    (the Go driver's searchEncodings makes the same)."""
+    """The search as a link would carry it: a space as + or %20 (encoded or raw), and / as
+    %2F or kept (the Go driver's searchEncodings makes the same)."""
     plus = urllib.parse.quote_plus(q, safe="")
     forms = {plus, plus.replace("+", "%20")}
-    return sorted(forms | {f.replace("%2F", "/") for f in forms})
+    forms |= {f.replace("%2F", "/") for f in forms}
+    if " " in q:
+        forms |= {q.replace(" ", "+"), q.replace(" ", "%20")}
+    return sorted(forms)
+
+
+def _search_pattern(query):
+    q = " ".join(str(query or "").split())
+    if not q:
+        return None
+    forms = [r"\s+".join(map(re.escape, q.split()))]
+    forms += [re.escape(f) for f in search_encodings(q) if f != q]
+    lead = r"(?<![A-Za-z0-9])" if q[0].isascii() and q[0].isalnum() else ""
+    trail = r"(?![A-Za-z0-9])" if q[-1].isascii() and q[-1].isalnum() else ""
+    return re.compile(f"{lead}(?:{'|'.join(forms)}){trail}", flags=re.IGNORECASE)
 
 
 def name_no_search(text, query, name="the search"):
     """`text` (yt-dlp's error, to show) with every form of the search in it, as given (its words
-    with any spacing, any case) or URL-encoded, written "the search": as a whole word (not next
-    to a letter or digit), so a search of one letter doesn't take it out of every word."""
-    q = " ".join(str(query or "").split())
-    if not q:
-        return text
-    forms = [r"\s+".join(map(re.escape, q.split()))]
-    forms += [re.escape(f) for f in search_encodings(q) if f != q]
-    return re.sub(f"(?<![A-Za-z0-9])(?:{'|'.join(forms)})(?![A-Za-z0-9])", lambda _: name, text,
-                  flags=re.IGNORECASE)
-
-
-# A word, so that a link it stands in stays one (a search of "https" makes the scheme the mark:
-# still a link). Any copy of it already in the text goes first.
-_SEARCH_MARK = "beamsearchmark0"
+    with any spacing, any case) or URL-encoded, written "the search": as a whole word on any
+    edge of the search that is a letter or digit, so a search of one letter doesn't take it out
+    of every word while one starting or ending with punctuation still matches."""
+    pat = _search_pattern(query)
+    return pat.sub(lambda _: name, text) if pat else text
 
 
 def search_error(text, query):
-    """yt-dlp's error, to show: the search and the links in it gone. The search first (one
-    with a link in it no longer matches once the link is rewritten), as a mark with no space,
-    so a link with the search in it (?search_query=cats&sp=...) is still rewritten whole."""
-    text = re.sub(_SEARCH_MARK, "", str(text or ""), flags=re.IGNORECASE)
-    marked = name_no_search(text, query, _SEARCH_MARK)
-    return redact_links(marked).replace(_SEARCH_MARK, "the search")
+    """yt-dlp's error, to show: the search and the links in it gone. Spans are matched on the
+    original text and merged: a search that covers a whole link (even when followed by a closing
+    quote or bracket) becomes "the search", while any link only partly matched by the search
+    (e.g. a search of "https://" or "://") or immediately following a search (`<search>://...`)
+    becomes "the link"."""
+    text = str(text or "")
+    pat = _search_pattern(query)
+    searches = [(m.start(), m.end()) for m in (pat.finditer(text) if pat else ())]
+    spans = [(s, e, False) for s, e in searches]
+    for s, e in searches:
+        after = _AFTER_SEARCH_LINK_RE.match(text, e)
+        if after:
+            spans.append((s, after.end(), True))
+    for m in _ANY_LINK_RE.finditer(text):
+        ls, le = m.start(), m.end()
+        if any(ss <= ls < se <= le and all(c in _LINK_TAIL_PUNCT for c in text[se:le])
+               for ss, se in searches):
+            continue
+        spans.append((ls, le, True))
+    if not spans:
+        return text
+    spans.sort(key=lambda s: (s[0], -s[1], s[2]))
+    out, pos, i, n = [], 0, 0, len(spans)
+    while i < n:
+        s, e, is_link = spans[i]
+        orig_end = e
+        i += 1
+        while i < n and spans[i][0] < e:
+            if spans[i][1] > e:
+                e = spans[i][1]
+            i += 1
+            if is_link or e > orig_end:
+                while e < len(text) and not text[e].isspace():
+                    e += 1
+        out.append(text[pos:s])
+        out.append("the search" if not is_link and e == orig_end else "the link")
+        pos = e
+    out.append(text[pos:])
+    return "".join(out)
 
 
 # ---------- the log: ~/.local/state/beam/beam.log ----------
@@ -1841,110 +1846,6 @@ def print_youtube_search(query, n=15):
             print(json.dumps({"id": e["id"], "title": e.get("title") or "", "channel": e.get("channel") or "",
                               "duration": e.get("duration"), "live": e.get("live_status") == "is_live",
                               "views": e.get("view_count")}, ensure_ascii=False))
-
-
-def truncate_utf8(text, max_bytes=110):
-    """LG's DLNA player silently ignores items whose UTF-8 title exceeds ~128 bytes."""
-    raw = (text or "").encode("utf-8")
-    if len(raw) <= max_bytes:
-        return text or ""
-    return raw[: max_bytes - 3].decode("utf-8", errors="ignore").rstrip() + "…"
-
-
-def didl_video_metadata(title, url, mime, subs_url=None, pinfo=None):
-    safe_title = truncate_utf8(title)
-    protocol = pinfo or f"http-get:*:{mime}:*"
-    sub_res = (
-        f'<res protocolInfo="http-get:*:text/srt:*">{escape(subs_url)}</res>'
-        f'<sec:CaptionInfoEx sec:type="srt">{escape(subs_url)}</sec:CaptionInfoEx>'
-    ) if subs_url else ""
-    return (
-        '<DIDL-Lite xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/" '
-        'xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/" '
-        'xmlns:sec="http://www.sec.co.kr/">'
-        f'<item id="0" parentID="-1" restricted="1"><dc:title>{escape(safe_title)}</dc:title>'
-        '<upnp:class>object.item.videoItem</upnp:class>'
-        f'<res protocolInfo="{protocol}">{escape(url)}</res>{sub_res}</item></DIDL-Lite>'
-    )
-
-
-def parse_byte_range(header, size):
-    """Parse an HTTP Range header against file `size`.
-
-    Returns `("full", 0, size - 1)` when no Range is requested,
-    `("partial", start, end)` for a valid byte range, or `("invalid", 0, -1)` for 416.
-    """
-    m = re.match(r"bytes=(\d*)-(\d*)", header or "")
-    if not (m and (m.group(1) or m.group(2))):
-        return "full", 0, size - 1
-    if size <= 0:
-        return "invalid", 0, -1
-    if m.group(1):
-        start = int(m.group(1))
-        end = int(m.group(2)) if m.group(2) else size - 1
-    else:
-        suffix = int(m.group(2))
-        if suffix <= 0:
-            return "invalid", 0, -1
-        start = max(0, size - suffix)
-        end = size - 1
-    end = min(end, size - 1)
-    if start >= size or start > end:
-        return "invalid", 0, -1
-    return "partial", start, end
-
-
-def serve_bytes(handler, data, content_type, body=True, headers=None):
-    handler.send_response(200)
-    handler.send_header("Content-Type", content_type)
-    handler.send_header("Content-Length", str(len(data)))
-    for k, v in (headers or {}).items():
-        handler.send_header(k, v)
-    handler.end_headers()
-    if body:
-        try:
-            handler.wfile.write(data)
-        except (BrokenPipeError, ConnectionResetError):
-            pass
-
-
-def serve_range_file(handler, path, mime, body=True, subs_url=None, op="01", headers=None):
-    """Serve `path` with HTTP Range seeking and DLNA streaming/subtitle headers."""
-    size = os.path.getsize(path)
-    kind, start, end = parse_byte_range(handler.headers.get("Range"), size)
-    if kind == "invalid":
-        handler.send_error(416)
-        return
-    if kind == "partial":
-        handler.send_response(206)
-        handler.send_header("Content-Range", f"bytes {start}-{end}/{size}")
-    else:
-        handler.send_response(200)
-    length = 0 if size == 0 else (end - start + 1)
-    handler.send_header("Content-Type", mime)
-    handler.send_header("Accept-Ranges", "bytes")
-    handler.send_header("Content-Length", str(length))
-    handler.send_header("transferMode.dlna.org", "Streaming")
-    handler.send_header("contentFeatures.dlna.org", f"DLNA.ORG_OP={op};DLNA.ORG_FLAGS={DLNA_FLAGS}")
-    if subs_url:
-        handler.send_header("CaptionInfo.sec", subs_url)
-    for k, v in (headers or {}).items():
-        handler.send_header(k, v)
-    handler.end_headers()
-    if not body or length == 0:
-        return
-    with open(path, "rb") as f:
-        f.seek(start)
-        left = length
-        try:
-            while left > 0:
-                chunk = f.read(min(1 << 20, left))
-                if not chunk:
-                    break
-                handler.wfile.write(chunk)
-                left -= len(chunk)
-        except (BrokenPipeError, ConnectionResetError):
-            pass
 
 
 def _shell_env(argv):

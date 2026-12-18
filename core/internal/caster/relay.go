@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"regexp"
 	"slices"
@@ -285,8 +286,14 @@ var relayClient = func() *http.Client {
 	t := c.Transport.(*http.Transport)
 	t.DisableCompression = true
 	t.DisableKeepAlives = true // guard is asked as a connection is made, not when one is used again
-	// the proxy that fetch judges by (proxyOf is the tests' to change)
-	t.Proxy = func(r *http.Request) (*url.URL, error) { return proxyOf(r) }
+	// the proxy that fetch judged by, for the address it judged: not the proxy for an address
+	// that fetch put in for a name (proxyOf is the tests' to change)
+	t.Proxy = func(r *http.Request) (*url.URL, error) {
+		if s, ok := r.Context().Value(stepKey{}).(*step); ok {
+			return s.proxy, nil
+		}
+		return proxyOf(r)
+	}
 	return c
 }()
 
@@ -325,6 +332,9 @@ func (r *relay) fetch(ctx context.Context, method, address string, own bool, byt
 			return nil, r.refuse(errNoHost)
 		}
 		s := &step{port: r.port}
+		var pin netip.AddrPort // the address the proxy is asked for, for a name
+		var judged url.URL     // and the address by its name
+		client := relayClient
 		req, err := http.NewRequestWithContext(s.opened.In(context.WithValue(ctx, stepKey{}, s)), method, address, nil)
 		if err != nil {
 			return nil, errBadUpstream
@@ -345,17 +355,34 @@ func (r *relay) fetch(ctx context.Context, method, address string, own bool, byt
 			name, ok := netdial.ASCII(u.Hostname())
 			mine := own && (looksAtHome(u.Hostname()) || r.page.usersOwn() || u.Scheme == "https")
 			if port, _ := strconv.Atoi(portOf(u)); ok && !mine {
-				to, home, err := leadsHome(ctx, name, port)
+				ans, err := leadsHome(ctx, name, port)
 				if err != nil {
-					return nil, errBadUpstream
+					if ctx.Err() != nil { // the cast's own end, not the DNS's (#419)
+						return nil, ctx.Err()
+					}
+					// No answer at all: as for no such name, the proxy alone may know it (#434)
+					if !proxyLooksUp() {
+						return nil, r.refuse(errProxyDNS(u.Hostname()))
+					}
+					ans = lookedUp{}
 				}
-				if home {
-					return nil, r.refuse(r.page.whyKept(u, to))
+				if ans.home.IsValid() {
+					return nil, r.refuse(r.page.whyKept(u, ans.home))
 				}
+				if !ans.pin.IsValid() && !proxyLooksUp() {
+					return nil, r.refuse(errProxyOnly(u.Hostname(), ans.madeUp))
+				}
+				pin = ans.pin
 			}
 			if ok && name != u.Hostname() { // sent as it was judged
 				req.URL.Host = strings.Replace(req.URL.Host, u.Hostname(), name, 1)
 				req.Host = req.URL.Host
+			}
+			if pin.IsValid() { // to the address judged, by the name (#358)
+				judged = *req.URL
+				req.Host = req.URL.Host
+				req.URL.Host = pin.String()
+				client = pinnedClient(s.proxy, pin, u.Scheme, strings.TrimRight(name, "."))
 			}
 		}
 		var kept []string
@@ -366,10 +393,16 @@ func (r *relay) fetch(ctx context.Context, method, address string, own bool, byt
 		if byteRange != "" {
 			req.Header["Range"] = []string{byteRange}
 		}
-		resp, err := relayClient.Do(req)
+		resp, err := client.Do(req)
+		if resp != nil && judged.Host != "" {
+			resp.Request.URL = &judged // what the answer is from, by name: its playlist's own entries go by it
+		}
 		if err != nil {
 			if to := s.kept.Load(); to != nil {
 				return nil, r.refuse(r.page.whyKept(u, *to))
+			}
+			if refused := (*tunnelRefused)(nil); errors.As(err, &refused) {
+				return nil, r.refuse(refused.why(u.Hostname()))
 			}
 			return nil, errBadUpstream
 		}

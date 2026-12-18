@@ -22,7 +22,7 @@ Build only on what's shared, and add to `shared/` whatever a second driver would
 |---|---|
 | `device` | the interfaces below, the typed errors, the registry |
 | `dlna` | `Volume`, `SetVolume`, `GetMute`, `SetMute`, `State`, `Seek` on any DLNA renderer. They return errors and never exit; an error's text is what the dlna tool says after `dlna: ` |
-| `shared/apps` | the apps Beam knows by name and their IDs per kind (`Find`, `Known`, `App.IDs`), a copy of `tvapps.py` held equal to it by a test |
+| `shared/apps` | the apps Beam knows by name and their IDs per kind (`Find`, `Known`, `App.IDs`); the favourites (`BEAM_APPS`) and which of them a TV can open (`Check`); what to call the app on a TV's screen (`ScreenName`) |
 | `shared/term` | the raw terminal for a remote: `Get`, `Set` (at once: it never waits for output nobody reads), `MakeRaw`, `Readable`, `Interruptible` |
 | `shared/ws`, `ws/wstest` | WebSocket client (TLS with self-signed certificates and the RSA suites old TVs need), and a fake server for tests |
 | `shared/netdial` | every connection and name lookup: `Dialer` for `net.Dialer`, `DialTLS` for `tls.Dialer`, `LookupIPAddr`, `ResolveUDP4`. A release has no cgo, and Go alone doesn't find a `.local` name on Linux; a test fails if `net` or `tls` dials anywhere else |
@@ -187,7 +187,7 @@ The rest of what a test needs:
 | another environment, or something to read on stdin | `h.With("NAME=value").Beam(...)`, `h.Input("text\n").Beam(...)` |
 | text that isn't the same everywhere | `WantMatch(code, outPattern, errPattern)`; a pattern is for the whole text |
 | long output | `Golden(t, "help.txt")`, from the suite's `testdata` |
-| a second simulator in one test | skip first with `if contract.OneLoopback() { t.Skip(contract.TwoSimulators) }`: macOS has only 127.0.0.1, and the second would wait for the first's turn forever (the harness fails it at once). `BEAM_TEST_ONE_LOOPBACK=1 go test ...` checks this on Linux |
+| a second simulator in one test, at an address of its own or on a TV's own ports | skip first with `if contract.OneLoopback() { t.Skip(contract.TwoSimulators) }`: macOS has only 127.0.0.1, and the second would wait for the first's turn forever (the harness fails it at once). `BEAM_TEST_ONE_LOOPBACK=1 go test ...` checks this on Linux |
 | `beam pipe`, or a command to interrupt | `p := h.Start("pipe")`, then `p.Write`, `p.Out`, `p.Signal`, `p.CtrlC`, `p.Wait` |
 | output nobody reads, as after `\| head -1` | `h.Unread("status")`, a `Process` as `Start`'s |
 | `beam remote` | `tm := h.Terminal("remote")`, then `tm.WaitFor`, `tm.WaitRaw`, `tm.Type`, `tm.WantEnd` (the exit code, and the terminal's settings put back) |

@@ -68,12 +68,13 @@ func newSameHome(t *testing.T) *contract.Home {
 
 func TestTheLists(t *testing.T) {
 	g := loadGolden(t)
+	commands := [][]string{{"tvs"}, {"tvs", "--json"}, {"speakers"}, {"speakers", "--json"},
+		{"-t", "b", "tvs", "--json"}}
 	for name, text := range configs {
-		t.Run(name, func(t *testing.T) {
+		g.runCase(t, name, commands, func(t *testing.T) {
 			h := newSameHome(t)
 			settle(t, h, text, nil)
-			for _, args := range [][]string{{"tvs"}, {"tvs", "--json"}, {"speakers"}, {"speakers", "--json"},
-				{"-t", "b", "tvs", "--json"}} {
+			for _, args := range commands {
 				got := run(t, h, args...)
 				g.check(t, name+": "+strings.Join(args, " "), got)
 				if got.Code != 0 {
@@ -86,15 +87,16 @@ func TestTheLists(t *testing.T) {
 
 func TestTheFilesAChangeLeaves(t *testing.T) {
 	g := loadGolden(t)
+	commands := [][]string{{"use", "a"}, {"use", "living"}, {"-t", "a", "link", "s"}, {"link", "den"},
+		{"link", "none"}, {"use", "b"}, {"forget", "a"}, {"forget", "living"}, {"logs", "--debug-on"},
+		{"forget", "b"}, {"-t", "a", "link", "den"}}
 	learned := "BEAM_TV_z=\"lg 127.0.0.50 mac=aa:bb:cc:dd:ee:ff\"\n# BEAM_TV=z"
 	for name, text := range changeConfigs() {
 		for _, l := range []*string{nil, &learned} {
 			with := map[bool]string{false: "", true: ", learned"}[l != nil]
-			t.Run(name+with, func(t *testing.T) {
+			g.runCase(t, name+with, commands, func(t *testing.T) {
 				h := newSameHome(t)
-				for _, args := range [][]string{{"use", "a"}, {"use", "living"}, {"-t", "a", "link", "s"}, {"link", "den"},
-					{"link", "none"}, {"use", "b"}, {"forget", "a"}, {"forget", "living"}, {"logs", "--debug-on"},
-					{"forget", "b"}, {"-t", "a", "link", "den"}} {
+				for _, args := range commands {
 					settle(t, h, text, l)
 					g.check(t, name+with+": "+strings.Join(args, " "), run(t, h, args...))
 				}

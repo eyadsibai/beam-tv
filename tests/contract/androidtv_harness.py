@@ -1,7 +1,6 @@
-"""What the Python suites that run beam on an Android TV (test_names, test_beam_setup,
-test_screen_tv) share: the remote-v2 simulator, a stub adb, and a scratch home with beam
-installed in it whose only TV is the simulator. beam's contract on an Android TV itself is
-Go's: core/internal/contract/androidtv.
+"""What the Python suite that runs beam on an Android TV (test_names) uses: the remote-v2
+simulator, a stub adb, and a scratch home with beam installed in it whose only TV is the
+simulator. beam's contract on an Android TV itself is Go's: core/internal/contract/androidtv.
 
 An Android TV's commands are beam-core's: the Go beam does them, and the bash beam has
 beam-core do the TV's part of what it keeps (beam-core tv). So the tests run the real bash
@@ -74,10 +73,7 @@ def in_go(args):
         words = words[2:] if words[0] in ("-t", "--tv") else words[1:]
     if len(words) > 1 and words[0] not in BEAM_WORDS:   # a TV's name, or the start of one
         words = words[1:]
-    if words[:1] == ["apps"]:   # plain beam apps is the favourites, the bash beam's
-        return "--all" in words
-    return (bool(words) and words[0] in BEAM_WORDS - {"devmode", "cast", "screen"}
-            and words[:2] != ["youtube", "search"])
+    return bool(words) and words[0] in BEAM_WORDS - {"devmode", "cast", "screen"}
 
 
 _sim_binary = None

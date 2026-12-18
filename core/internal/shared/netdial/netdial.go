@@ -41,9 +41,13 @@ type Dialer struct {
 	ControlContext func(ctx context.Context, network, address string, c syscall.RawConn) error
 }
 
-// DialContext connects to addr ("host:port"), as net.Dialer's does.
+// DialContext connects to addr, as net.Dialer's does.
 func (d Dialer) DialContext(ctx context.Context, network, addr string) (net.Conn, error) {
 	plain := net.Dialer{Timeout: d.Timeout, ControlContext: d.ControlContext}
+	switch network {
+	case "unix", "unixgram", "unixpacket": // these addresses are paths, even with a colon
+		return plain.DialContext(ctx, network, addr)
+	}
 	addr = numeric(addr)
 	host, port, err := net.SplitHostPort(addr)
 	if err != nil || !mayNeedSystem(host) {

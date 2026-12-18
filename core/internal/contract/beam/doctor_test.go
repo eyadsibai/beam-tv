@@ -1,0 +1,201 @@
+//go:build linux || darwin
+
+package beam
+
+import (
+	"encoding/json"
+	"fmt"
+	"net"
+	"os"
+	"regexp"
+	"runtime"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/eyadsibai/beam-tv/core/internal/contract"
+	"github.com/eyadsibai/beam-tv/core/internal/doctor"
+	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/installhint"
+)
+
+type report struct {
+	OK     bool
+	Checks []doctor.Check
+}
+
+func readDoctorReport(t *testing.T, h *contract.Home, before ...string) []doctor.Check {
+	t.Helper()
+	args := append(before, "doctor", "--json")
+	r := h.Beam(args...)
+	doc, err := py.Load([]byte(r.Out))
+	must(t, err)
+	root, ok := doc.(*py.Object)
+	if !ok || !slices.Equal(root.Keys, []string{"ok", "checks"}) {
+		t.Fatalf("doctor report has the wrong fields: %q", r.Out)
+	}
+	checks, ok := root.Get("checks").([]any)
+	if !ok {
+		t.Fatalf("doctor checks aren't a list: %q", r.Out)
+	}
+	for _, check := range checks {
+		item, ok := check.(*py.Object)
+		if !ok || !slices.Equal(item.Keys, []string{"group", "status", "title", "detail", "fix"}) {
+			t.Fatalf("doctor check has the wrong fields: %#v", check)
+		}
+	}
+	var data report
+	must(t, json.Unmarshal([]byte(r.Out), &data))
+	fails := slices.ContainsFunc(data.Checks, func(c doctor.Check) bool { return c.Status == doctor.Fail })
+	if data.OK == fails || r.Err != "" || (r.Code != 0 && r.Code != 1) || (r.Code == 1) != fails {
+		t.Fatalf("doctor exit %d, stderr %q, report ok %t, failing checks %t", r.Code, r.Err, data.OK, fails)
+	}
+	goDid(t, h, "beam "+strings.Join(args, " "))
+	return data.Checks
+}
+
+func expectDoctorCheck(t *testing.T, checks []doctor.Check, want doctor.Check) {
+	t.Helper()
+	for _, got := range checks {
+		if got.Group == want.Group && got.Title == want.Title {
+			if got != want {
+				t.Errorf("doctor %s / %s: got %+v, want %+v", want.Group, want.Title, got, want)
+			}
+			return
+		}
+	}
+	t.Errorf("doctor did not report %s / %s", want.Group, want.Title)
+}
+
+func TestDoctor_MissingTools(t *testing.T) {
+	t.Parallel()
+	h := newDoctorHome(t)
+	h.Stub("jq", "exit 99")
+	rows := readDoctorReport(t, h.Home)
+	expectDoctorCheck(t, rows, doctor.Check{Group: "tools", Title: "ffmpeg", Status: doctor.Warn,
+		Detail: "not installed; casting needs it", Fix: installhint.FFmpeg.Hint()})
+	expectDoctorCheck(t, rows, doctor.Check{Group: "tools", Title: "yt-dlp", Status: doctor.Warn,
+		Detail: "not installed; casting web links and YouTube search need it", Fix: installhint.YTDLP.Hint()})
+	must(t, os.Remove(h.Path("bin/jq")))
+	expectDoctorCheck(t, readDoctorReport(t, h.Home), doctor.Check{Group: "tools", Title: "jq", Status: doctor.Fail,
+		Detail: "not installed; scenes, beam menu and the status of a casting-only TV need it", Fix: installhint.JQ.Hint()})
+}
+
+func TestDoctor_MissingADB(t *testing.T) {
+	t.Parallel()
+	h := newDoctorHome(t)
+	h.config(`BEAM_TV_droid="androidtv HERE adb=1"`, `BEAM_TV_plain="androidtv HERE"`)
+	h.Stub("adb", `echo ran >>"$HOME/asked-adb"; exit 99`)
+	rows := readDoctorReport(t, h.Home)
+	checkDoctor(t, rows, "tv droid", "network debugging", doctor.OK, "adb installed; beam -t droid tv adb status checks the TV", "")
+	noDoctorCheck(t, rows, "tv plain", "network debugging")
+	must(t, os.Remove(h.Path("bin/adb")))
+	expectDoctorCheck(t, readDoctorReport(t, h.Home), doctor.Check{Group: "tv droid", Title: "network debugging", Status: doctor.Warn,
+		Detail: "adb=1 is set but adb isn't installed, so shot, peek, the installed apps and what's playing don't work",
+		Fix:    installhint.ADB.Hint()})
+	if _, err := os.Stat(h.Path("asked-adb")); !os.IsNotExist(err) {
+		t.Error("doctor ran adb")
+	}
+}
+
+func TestDoctor_MissingCECClient(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("HDMI-CEC needs Linux")
+	}
+	t.Parallel()
+	h := newDoctorHome(t)
+	h.config(`BEAM_TV_desk="cec /dev/null"`, `BEAM_TV_gone="cec /dev/cec-none"`)
+	h.Stub("cec-client", `echo ran >>"$HOME/asked-cec"; exit 99`)
+	rows := readDoctorReport(t, h.Home)
+	checkDoctor(t, rows, "tv desk", "cec-client", doctor.OK, "", "")
+	checkDoctor(t, rows, "tv desk", "adapter", doctor.OK, "/dev/null", "")
+	checkDoctor(t, rows, "tv gone", "adapter", doctor.Fail, "/dev/cec-none isn't there",
+		"plug the adapter in (or the HDMI cable, for a graphics card with CEC); beam adapters lists them")
+	must(t, os.Remove(h.Path("bin/cec-client")))
+	expectDoctorCheck(t, readDoctorReport(t, h.Home), doctor.Check{Group: "tv desk", Title: "cec-client", Status: doctor.Fail,
+		Detail: "not installed; HDMI-CEC needs it",
+		Fix:    installhint.CEC.Hint()})
+	if _, err := os.Stat(h.Path("asked-cec")); !os.IsNotExist(err) {
+		t.Error("doctor ran cec-client")
+	}
+}
+
+func TestDoctor_MissingHyprland(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("the wireless screen needs Linux")
+	}
+	t.Parallel()
+	h := newDoctorHome(t)
+	for _, tool := range []string{"sunshine", "hyprctl"} {
+		h.Stub(tool, `echo ran >>"$HOME/asked-screen"; exit 99`)
+	}
+	for _, kind := range []string{"samsung", "dlna"} {
+		h.config(`BEAM_TV_tv="` + kind + ` HERE"`)
+		checkDoctor(t, readDoctorReport(t, h.Home), "screen", "wireless screen", doctor.Skip, "needs an LG or Android TV", "")
+	}
+	h.config(`BEAM_TV_tv="androidtv HERE"`)
+	rows := readDoctorReport(t, h.Home)
+	checkDoctor(t, rows, "screen", "sunshine", doctor.OK, "", "")
+	checkDoctor(t, rows, "screen", "hyprland", doctor.OK, "installed, so extend and mirror both work", "")
+	checkDoctor(t, rows, "screen", "moonlight on the TV", doctor.Skip, "the doctor doesn't ask the TV",
+		"beam screen setup   (checks Moonlight and the pairing, and pairs)")
+	noDoctorCheck(t, rows, "screen", "developer mode on tv")
+	must(t, os.Remove(h.Path("bin/hyprctl")))
+	expectDoctorCheck(t, readDoctorReport(t, h.Home), doctor.Check{Group: "screen", Title: "hyprland", Status: doctor.Warn,
+		Detail: "not installed, so beam screen extend and mirror won't work", Fix: installhint.Hyprland.Hint()})
+	if _, err := os.Stat(h.Path("asked-screen")); !os.IsNotExist(err) {
+		t.Error("doctor ran a screen program")
+	}
+}
+
+func TestDoctor_AllOfIt(t *testing.T) {
+	t.Parallel()
+	h := newDoctorHome(t)
+	tv := answeringPort(t, h.here)
+	speaker := answeringPort(t, h.here)
+	h.config("BEAM_TV=bedroom",
+		fmt.Sprintf(`BEAM_TV_bedroom="androidtv HERE api_port=%d mac=aa:bb:cc:dd:ee:ff speaker=den"`, tv),
+		`BEAM_TV_box="dlna HERE"`, fmt.Sprintf(`BEAM_SPEAKER_den="heos HERE port=%d"`, speaker))
+	must(t, os.Mkdir(h.Path("config/beam/keys"), 0o700))
+	h.File("config/beam/keys/androidtv-cert.pem", "k\n", 0o600)
+	h.File("config/beam/keys/androidtv-key.pem", "k\n", 0o600)
+	h.Stub("ffmpeg", "exit 99")
+	h.Stub("yt-dlp", "exit 99")
+	h.Stub("ufw", "echo 'Status: inactive'")
+	version := h.Script(`python3 -I -S -c 'import sys; print("%d.%d" % sys.version_info[:2])'`).Wait()
+	if version.Code != 0 {
+		t.Fatalf("python version: %s", version.Err)
+	}
+	casting := "casting:\n  ✓ cast service: not running; it starts with the next cast\n"
+	screen := "screen:\n  - wireless screen: needs Linux\n"
+	if runtime.GOOS == "linux" {
+		casting += "  ✓ firewall: ufw isn't running, so nothing is blocked\n"
+		const detail = "Sunshine isn't installed (only needed for beam screen)"
+		fix := ""
+		for _, row := range readDoctorReport(t, h.Home) {
+			if row.Group == "screen" && row.Title == "wireless screen" {
+				fix = row.Fix
+			}
+		}
+		if !regexp.MustCompile(`(?i)sunshine`).MatchString(fix) {
+			t.Fatalf("doctor did not give installation instructions for Sunshine: %q", fix)
+		}
+		screen = "screen:\n  - wireless screen: " + detail + "  → " + fix + "\n"
+	}
+	h.Beam("doctor").Want(0, "config:\n  ✓ config: 2 TVs, 1 speaker\n  ✓ commands go to: bedroom\n"+
+		"tools:\n  ✓ python "+strings.TrimSpace(version.Out)+"\n  ✓ jq\n  ✓ ffmpeg\n  ✓ yt-dlp\n  ✓ beam-core\n"+
+		"tv bedroom:\n  ✓ paired\n  ✓ answers: "+h.here+"\n"+
+		"tv box:\n  - answers: "+h.here+": a casting-only TV is checked when you cast\n"+
+		"speaker den:\n  ✓ answers: "+h.here+" (heos)\n"+casting+screen+
+		"log:\n  ✓ log: "+h.Path("state/beam/beam.log")+"  (beam logs; beam logs --bundle for a bug report)\nall good\n", "")
+	goDid(t, h.Home, "beam doctor")
+}
+
+// answeringPort is a port on host where something takes connections.
+func answeringPort(t *testing.T, host string) int {
+	t.Helper()
+	l, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.ParseIP(host)})
+	must(t, err)
+	t.Cleanup(func() { l.Close() })
+	return l.Addr().(*net.TCPAddr).Port
+}

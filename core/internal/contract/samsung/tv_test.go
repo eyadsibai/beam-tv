@@ -214,7 +214,7 @@ func TestTVCommands_WaitTV(t *testing.T) {
 }
 
 func TestTVCommands_TheFavouritesAskTheTV(t *testing.T) {
-	// beam apps (tvapps.py) has beam tv apps --json list them
+	// beam apps asks the TV for its list (the bash beam had beam tv apps --json do it)
 	h := newTV(t)
 	r := h.Home.Beam("apps", "--json", "--refresh")
 	var said struct {
@@ -250,7 +250,7 @@ func TestTVCommands_WithoutBeamCore(t *testing.T) {
 func TestHandedBack_WhatOnlyBashSays(t *testing.T) {
 	// The Go beam's words for these would differ, so the same words mean it handed them back
 	h := newTV(t)
-	for _, args := range [][]string{{"devmode"}, {"devmode", "renew"}, {"devmode", "renew", "--quiet"}, {"youtube", "search", "--on-tv", "cats"}} {
+	for _, args := range [][]string{{"youtube", "search", "--on-tv", "cats"}} {
 		ran, wrong := h.bothWays("", args...)
 		if want := []string{"beam " + name(args)}; wrong != "" || !slices.Equal(ran, want) {
 			t.Errorf("beam-core ran as %q, want %q; %s", ran, want, wrong)
@@ -259,8 +259,19 @@ func TestHandedBack_WhatOnlyBashSays(t *testing.T) {
 			t.Errorf("beam %s worked", name(args))
 		}
 	}
-	h.Home.Beam("devmode").Want(1, "", "beam: devmode is for LG webOS TVs only\n")
-	h.Home.Beam("devmode", "renew").Want(1, "", "beam: devmode is for LG webOS TVs only\n")
+}
+
+// devmode is an LG TV's: the Go beam says so itself, as the bash beam did (and refusals'
+// TestDevmodeIsLGsAlone, for every kind)
+func TestTVCommands_Devmode(t *testing.T) {
+	h := newTV(t)
+	for _, args := range [][]string{{"devmode"}, {"devmode", "renew"}, {"devmode", "renew", "--quiet"}} {
+		ran, wrong := h.bothWays("", args...)
+		if want := []string{"beam " + name(args)}; wrong != "" || !slices.Equal(ran, want) {
+			t.Errorf("beam-core ran as %q, want %q; %s", ran, want, wrong)
+		}
+		h.Home.Beam(args...).Want(1, "", "beam: devmode is for LG webOS TVs only\n")
+	}
 }
 
 // What bothWays must catch: a beam-core that answers itself, and one that isn't asked.

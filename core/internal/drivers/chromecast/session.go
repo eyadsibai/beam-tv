@@ -11,7 +11,7 @@ import (
 )
 
 // Session is one connection to a Google Cast device, kept for as long as videos are sent to
-// it: what chromecast-pipe is to the Python cast, without the process.
+// it, for the caster.
 type Session struct {
 	Host, Name, Model string
 	caster            *caster
@@ -62,8 +62,11 @@ func (s *Session) Gone() bool {
 	}
 }
 
-// Do does one of the pipe's requests (PipeMain has them): the fields of its answer. Requests
-// are made one at a time.
+// Do does one request: the fields of its answer. Requests are made one at a time:
+//
+//	{"cmd": "load", "url": ..., "mime": ..., "title": ..., "subs": <vtt url>, "start": secs, "live": bool}
+//	{"cmd": "status"}  -> {"state": "PLAYING", "position": ..., ...}
+//	play, pause, stop; seek {"t": secs}; volume {"level": 0-100}; mute {"on": bool}; youtube {"video": id}
 func (s *Session) Do(wait time.Duration, req *py.Object) (*py.Object, error) {
 	if s.Gone() {
 		return nil, errors.New("lost the Cast device")

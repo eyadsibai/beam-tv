@@ -232,13 +232,13 @@ func (g *broadcast) send(f *format, cast bool) {
 
 // ---------- what clients see ----------
 
-// leader is the TV whose position is the broadcast's: the first that's playing or paused, else
-// the first that's starting. Not one in its own YouTube app, which doesn't say where it is. The
-// lock is held.
+// leader is the first TV playing or paused with a usable position, else the first that's
+// starting. A TV in its own app doesn't report its position. The lock is held.
 func (g *broadcast) leader() *member {
+	now := g.now()
 	for _, going := range []bool{true, false} {
 		for _, m := range g.members {
-			if m.mode != "tvapp" && (going && m.going() || !going && m.state == "starting") {
+			if m.mode != "tvapp" && (going && m.going() && m.positionTrusted(now) || !going && m.state == "starting") {
 				return m
 			}
 		}
@@ -521,6 +521,8 @@ type member struct {
 	owes      bool // it's to be paused, or to go on, once it plays
 	pauses    int  // the broadcast's, when it last looked
 	deadline  time.Time
+	clock     clockWatch // while starting
+	stuck     bool       // its clock stands still as it plays: where it is goes by the time (where)
 	graceEnd  time.Time
 	idles     int
 	unknowns  int
@@ -534,6 +536,7 @@ type member struct {
 	at, length     float64
 	offset         float64   // where in the video its conversion starts
 	seen           time.Time // when it was at `at`
+	flow           flowClock // zero when position comes from the TV clock
 	model          string
 	ips            []string
 	answered       bool
@@ -548,6 +551,12 @@ type member struct {
 func (m *member) cast() bool  { return m.via == "chromecast" }
 func (m *member) going() bool { return m.state == "playing" || m.state == "paused" }
 
+// Only recent flow supports using a local estimate to guide other TVs, save a checkpoint,
+// or infer completion. The lock is held.
+func (m *member) positionTrusted(now time.Time) bool {
+	return m.flow.until.IsZero() || m.flow.recent(now)
+}
+
 // now is its state for clients: once the broadcast is stopped it's stopped, even if it takes its
 // TV a while. The lock is held.
 func (m *member) now() (state, message string) {
@@ -559,9 +568,18 @@ func (m *member) now() (state, message string) {
 
 // where is its position at this moment. The lock is held.
 func (m *member) where() float64 {
+	now := m.g.now()
+	played := max(0, now.Sub(m.seen))
+	if !m.flow.until.IsZero() {
+		played = m.flow.elapsed(m.seen, now)
+	}
+	return m.advanced(played)
+}
+
+func (m *member) advanced(played time.Duration) float64 {
 	at := m.at
 	if m.state == "playing" {
-		at += max(0, m.g.now().Sub(m.seen).Seconds())
+		at += played.Seconds()
 	}
 	if m.length > 0 {
 		at = min(at, m.length)
@@ -799,8 +817,11 @@ func (m *member) begin() error {
 
 func (m *member) starting() {
 	m.idles, m.unknowns = 0, 0
-	m.deadline, m.graceEnd = m.g.now().Add(startWait), m.g.now().Add(graceLoad)
-	m.set("starting", "Starting on the TV…")
+	m.deadline, m.graceEnd, m.clock, m.stuck = m.g.now().Add(startWait), m.g.now().Add(graceLoad), clockWatch{}, false
+	m.do(func() {
+		m.flow = flowClock{}
+		m.state, m.message = "starting", "Starting on the TV…"
+	})
 }
 
 // load hands the TV the video, from where the broadcast is taken to. joining is for the first
@@ -902,9 +923,14 @@ func (m *member) catchUp() error {
 			m.set("paused", "")
 		} else if !paused && m.state == "paused" {
 			m.tv.screen.play(30 * time.Second)
-			m.graceEnd = g.now().Add(graceSeek)
-			m.moved(m.at)
-			m.set("playing", "")
+			m.do(func() {
+				now := g.now()
+				m.seen, m.graceEnd = now, now.Add(graceSeek)
+				if m.stuck {
+					m.flow.resumeUntil = now.Add(flowGap)
+				}
+				m.state, m.message = "playing", ""
+			})
 		}
 	}
 	m.do(func() { m.turn, m.jumping = turn, false })
@@ -928,8 +954,25 @@ func (m *member) look() {
 	settled, stopped := g.now().After(m.graceEnd), m.cast() && l.state == "STOPPED"
 	if m.state == "starting" {
 		why := m.refused()
+		plays := l.state == "PLAYING" || m.clock.movesOn(m.tv.screen, l)
+		if g.server.Debug {
+			m.clock.note(l, func(level, line string) { g.log(level, "broadcast: "+m.name+": "+line) })
+		}
+		fetched := m.fetched()
+		now := g.now()
 		switch {
-		case l.state == "PLAYING":
+		case !plays && loading(l.state) && fetched.flowing(now): // it plays, as the player's
+			m.stuck = true
+			m.do(func() {
+				m.pending, m.owes = 0, true
+				m.at, m.seen = m.offset+now.Sub(fetched.First).Seconds(), now
+				m.flow.until = fetched.Last.Add(flowGap)
+				m.state, m.message = "playing", ""
+			})
+			if g.server.Debug {
+				g.log("INFO", "broadcast: "+m.name+": starting: the TV fetches the stream as it plays it, so it plays")
+			}
+		case plays:
 			if m.pending > 0 {
 				for try := 0; try < 3 && !m.tv.screen.seek(m.pending); try++ {
 					pause(g.ctx, g.pace.look)
@@ -946,37 +989,53 @@ func (m *member) look() {
 			m.fail(errors.New("The Cast device couldn't play the video"), "refused")
 		case stopped && l.why == "FINISHED" && m.mode != "app" && settled:
 			m.set("finished", "") // a short one, over between two looks
-		case g.now().After(m.deadline):
+		case now.After(m.deadline):
 			m.tv.screen.stop()
 			if why = g.server.Refused(); why != nil {
 				m.fail(why, "refused")
+				return
+			}
+			if fetched.Bytes > 0 { // so it isn't the firewall
+				m.fail(errors.New("The TV fetched the start of the video but didn't play it"), "didn't start")
 				return
 			}
 			m.fail(errors.New("The TV didn't start playing. If it never fetched the video, run: beam firewall"), "didn't start")
 		}
 		return
 	}
-	switch l.state {
-	case "PLAYING", "PAUSED_PLAYBACK", "TRANSITIONING":
+	if m.stuck { // use stream reads until the TV's clock starts moving
+		fetched := m.fetched()
+		m.do(func() {
+			now := g.now()
+			m.at = m.advanced(m.flow.observe(fetched, m.seen, now))
+			m.seen = now
+		})
+	}
+	switch {
+	case l.state == "PLAYING" || l.state == "PAUSED_PLAYBACK" || loading(l.state):
 		m.idles = 0
 		if !settled {
 			return
 		}
 		at, known, length := m.tv.screen.place()
+		if known && m.stuck && at-m.clock.from >= 2 {
+			m.stuck = false // its clock runs after all
+		}
 		m.do(func() {
 			if l.state == "PLAYING" { // or from its own remote
 				m.state = "playing"
 			} else if l.state == "PAUSED_PLAYBACK" {
 				m.state = "paused"
 			}
-			if known {
+			if known && !m.stuck {
 				m.at, m.seen = m.offset+at, g.now()
+				m.flow = flowClock{}
 			}
 			if length > 0 && m.mode != "stream" {
 				m.length = length
 			}
 		})
-	case "STOPPED", "NO_MEDIA_PRESENT":
+	case l.state == "STOPPED" || l.state == "NO_MEDIA_PRESENT":
 		if !settled {
 			return
 		}
@@ -984,6 +1043,23 @@ func (m *member) look() {
 			m.over(l)
 		}
 	}
+}
+
+// fetched is what the TV has fetched of its conversion, as for the queue's player.
+func (m *member) fetched() Fetch {
+	if m.mode != "stream" {
+		return Fetch{}
+	}
+	m.g.mu.Lock()
+	sent := m.g.formats[m.cast()].sent
+	m.g.mu.Unlock()
+	if m.own != nil {
+		sent = m.own
+	}
+	if sent != nil {
+		return sent.Fetched(m.ips...)
+	}
+	return Fetch{}
 }
 
 // refused is why ffmpeg gave up on the link, as for the queue's player.
@@ -1009,12 +1085,12 @@ func (m *member) over(l looked) {
 	}
 	m.g.mu.Lock()
 	sent := m.g.formats[m.cast()].sent
+	nearEnd := m.length > 0 && m.at >= m.length-30 && m.positionTrusted(m.g.now())
 	m.g.mu.Unlock()
-	nearEnd := m.length > 0 && m.at >= m.length-30
 	all := m.own != nil && m.own.Done()
 	if m.mode == "stream" && m.own == nil {
 		brokeOff := false
-		if brokeOff, all = sent.Shared.end(m.ips); brokeOff && !nearEnd {
+		if brokeOff, all = sent.Shared.end(m.ips); brokeOff && (!nearEnd || m.stuck) {
 			m.fail(errors.New("The conversion stopped partway through"), "conversion failed")
 			return
 		}

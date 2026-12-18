@@ -16,7 +16,7 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 )
 
-// The checks of what a contract test (tests/contract/test_beam_doctor.py) can't have: files of
+// The checks of what a contract test (core/internal/contract/beam) can't have: files of
 // root's, devices, other versions of a program.
 
 // lab is a Doctor for a computer of the test's own: a scratch home and root, and programs and
@@ -126,11 +126,8 @@ func TestPython(t *testing.T) {
 // stillPython is where each thing in needPython runs Python, from the top of the checkout: a
 // port that takes it away fails here until it's out of the list.
 var stillPython = map[string][2]string{
-	"casting":                      {".local/bin/cast", "#!/usr/bin/env python3"},
 	"a casting-only TV's commands": {".local/bin/beam", `"${SETTINGS[@]}" env`},
 	"scenes":                       {".local/bin/beam", `"$PYTHON" -c 'import shlex`},
-	"beam apps":                    {".local/bin/beam", `"$SHARE/tvapps.py" apps`},
-	"beam videos":                  {".local/bin/beam", `"$PYTHON" -I -B - "$HOME"`},
 }
 
 func TestWhatNeedsPython(t *testing.T) {
@@ -247,6 +244,17 @@ func TestOnlyPulseEightsSerialPortsAreAdapters(t *testing.T) {
 	}
 	if len(l.tried) > 0 {
 		t.Errorf("a cable has no port: %v", l.tried)
+	}
+}
+
+func TestRPiAdapterIsCheckedOnlyWhenUsed(t *testing.T) {
+	// RPI is an actual local adapter selector. Exercise the report without
+	// granting a subprocess access to that adapter.
+	l := newLab(t, `BEAM_TV_rpi="cec RPI"`)
+	l.tools["cec-client"] = true
+	want := Check{Group: "tv rpi", Title: "adapter", Status: Skip, Detail: "RPI: checked when it's used"}
+	if got := l.check(want.Group, want.Title); got != want {
+		t.Errorf("got %+v, want %+v", got, want)
 	}
 }
 
@@ -490,16 +498,28 @@ func TestDevMode(t *testing.T) {
 	if c := l.check("screen", title); c.Status != Warn || !strings.Contains(c.Detail, "can't renew") { // (nobody is asked)
 		t.Errorf("%+v", c)
 	}
-	l.write(config.KeysDir()+"/tv.lg-devmode-token", "secretToken1")
+	tokenFile := config.KeysDir() + "/tv.lg-devmode-token"
+	l.write(tokenFile, "secretToken1")
 	for _, c := range []struct {
 		said   string
 		ok     bool
 		status Status
 		detail string
+		fix    string
 	}{
-		{"Developer Mode session: 31:12:00 remaining\n", true, OK, "Developer Mode session: 31:12:00 remaining"},
-		{"a warning\nlgtv: LG refused the Developer Mode token (expired)\n", false, Fail, "lgtv: LG refused the Developer Mode token (expired)"},
-		{"", false, Warn, "couldn't check the session with LG (no answer)"}, // it took too long
+		{"Developer Mode session: 31:12:00 remaining\n", true, OK, "Developer Mode session: 31:12:00 remaining", ""},
+		{"a warning\nlgtv: LG refused the Developer Mode token (expired)\n", false, Fail, "lgtv: LG refused the Developer Mode token (expired)",
+			"turn Developer Mode on again on the TV, reinstall Moonlight, then: beam -t tv devmode fetch"},
+		{"lgtv: LGTV_DEVMODE_TOKEN doesn't look like an LG Developer Mode token; unset LGTV_DEVMODE_TOKEN or set it to the token\n", false, Fail,
+			"lgtv: LGTV_DEVMODE_TOKEN doesn't look like an LG Developer Mode token; unset LGTV_DEVMODE_TOKEN or set it to the token",
+			"unset LGTV_DEVMODE_TOKEN, or set it to the token"},
+		{"lgtv: " + tokenFile + " doesn't look like an LG Developer Mode token; run `beam tv devmode fetch` (after adding the TV in `beam tv devmode gui`) or `beam tv devmode set <token>`\n", false, Fail,
+			"lgtv: " + tokenFile + " doesn't look like an LG Developer Mode token; run `beam tv devmode fetch` (after adding the TV in `beam tv devmode gui`) or `beam tv devmode set <token>`",
+			"beam -t tv devmode fetch"},
+		{"lgtv: [Errno 13] Permission denied: '" + tokenFile + "'\n", false, Fail,
+			"lgtv: [Errno 13] Permission denied: '" + tokenFile + "'",
+			"check permissions on " + tokenFile},
+		{"", false, Warn, "couldn't check the session with LG (no answer)", "try again later: beam doctor"}, // it took too long
 	} {
 		l.DevMode = func(ctx context.Context, tv *config.Dict) (string, bool) {
 			if at, ok := ctx.Deadline(); !ok || time.Until(at) > lgLimit || tv.Value("name") != "tv" {
@@ -507,8 +527,22 @@ func TestDevMode(t *testing.T) {
 			}
 			return c.said, c.ok
 		}
-		if got := l.check("screen", title); got.Status != c.status || got.Detail != c.detail {
+		if got := l.check("screen", title); got.Status != c.status || got.Detail != c.detail || got.Fix != c.fix {
 			t.Errorf("%q: %+v", c.said, got)
+		}
+	}
+	if os.Getuid() != 0 {
+		keysDir := config.KeysDir()
+		if err := os.Chmod(keysDir, 0); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { os.Chmod(keysDir, 0o700) })
+		l.DevMode = func(context.Context, *config.Dict) (string, bool) {
+			return "lgtv: [Errno 13] Permission denied: '" + tokenFile + "'\n", false
+		}
+		got := l.check("screen", title)
+		if got.Status != Fail || got.Fix != "check permissions on "+tokenFile {
+			t.Errorf("unsearchable keys folder: %+v", got)
 		}
 	}
 }

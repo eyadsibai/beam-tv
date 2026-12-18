@@ -2,12 +2,11 @@
 // in the config and a token in a file of its own), what's on them, and what the caster needs
 // to play an item. beam library is in the cli package; it and the caster share this.
 //
-// It answers as library.py does: tests/contract/test_beam_library.py holds the command to
-// that, and tests/library_corpus.json what the caster asks.
+// It answers as the Python library.py did: tests/contract/test_beam_library.py holds the
+// command to that, and tests/library_corpus.json what the caster asks.
 //
-// The libraries are read from the settings' text, where a $NAME is the environment's, as
-// library.py read them. (The Go beam refuses settings with one, config.Plain; library.py and the
-// bash beam's cast still read them until PR B.)
+// The libraries are read from the settings' text. The beam library command validates the
+// plain settings and exports them before calling this package, including proxy settings.
 //
 // A token goes to the address it was saved for and nowhere else. It's in no error: an error
 // names the server's scheme and host only.

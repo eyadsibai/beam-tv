@@ -33,7 +33,7 @@ POST /_sim/set takes a JSON object of changes:
     drop_after: N          a connection is closed after N messages from the sender (0: never)
     no_eureka: true        eureka_info answers 404 on both ports
     no_https_eureka: true  eureka_info answers 404 on 8443 only (8008 still answers)
-    eureka_403: true       eureka_info answers 403 unless the Host header is empty, as a
+    eureka_403: true       eureka_info answers 403 unless an explicit empty Host is sent, as a
                            device does to a Host it doesn't take (pychromecast then retries
                            with an empty one)
     refuse_load: true      LOAD answers LOAD_FAILED
@@ -617,7 +617,7 @@ def http_handler(dev, cast, sim_endpoints):
                 if dev.no_eureka or (dev.no_https_eureka and not sim_endpoints):
                     self.reply(404, {})
                     return
-                if dev.eureka_403 and host:
+                if dev.eureka_403 and host != "":
                     self.reply(403, {})
                     return
                 with dev.lock:

@@ -99,6 +99,34 @@ func TestFromGo(t *testing.T) {
 	}
 }
 
+func TestASecondRemoteConnectionDismissesThePairingPrompt(t *testing.T) {
+	simtest.Turn(t)
+	s := tvOn(t)
+	if err := s.Set(map[string]any{"single_pairing_prompt": true, "pairing_delay_ms": 5000, "close_after_pair": true}); err != nil {
+		t.Fatal(err)
+	}
+	first := dial(t, s, "")
+	for end := time.Now().Add(2 * time.Second); s.State().Prompts == 0; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("the first pairing prompt did not appear")
+		}
+	}
+	if err := s.Set(map[string]any{"pairing_delay_ms": 1, "next_token": "16873942"}); err != nil {
+		t.Fatal(err)
+	}
+	second := dial(t, s, "")
+	if msg, err := first.Recv(); err == nil {
+		t.Fatalf("the dismissed prompt got a reply: %q", msg)
+	}
+	hear(t, second, `"token": "16873942"`)
+	if msg, err := second.Recv(); !errors.Is(err, ws.ErrNormalClose) {
+		t.Fatalf("after pairing: %q, %v; want a normal close", msg, err)
+	}
+	if st := s.State(); st.Prompts != 2 || st.Paired != 1 || len(st.Clients) != 1 {
+		t.Errorf("the second prompt should be the only one accepted, got %+v", st)
+	}
+}
+
 // What /_sim/set refuses, with nothing changed (where the Python simulator didn't refuse).
 func TestSet_Strict(t *testing.T) {
 	simtest.Turn(t)

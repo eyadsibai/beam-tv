@@ -59,6 +59,21 @@ func (s *Server) SignOut(ctx context.Context) error {
 	return err
 }
 
+// SignOutIfUnused ends a failed add's session. Jellyfin can reissue a token that an
+// existing library still uses, including when the same server has another address.
+func (s *Server) SignOutIfUnused(ctx context.Context) error {
+	libs, err := All()
+	if err != nil {
+		return err
+	}
+	for _, l := range libs {
+		if l.Kind == s.Kind && l.Token() == s.token {
+			return nil
+		}
+	}
+	return s.SignOut(ctx)
+}
+
 func (jellyfin) headers(s *Server) http.Header { return jellyfinAuth(s.token) }
 
 func (jellyfin) id(it *py.Object) string { return word(it.Get("Id")) }

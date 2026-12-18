@@ -20,7 +20,7 @@ import (
 )
 
 // beam library: media servers set up, searched and forgotten, as library.py did it but for
-// what docs/go-redesign.md lists; tests/contract/test_beam_library.py holds both to it.
+// what docs/go-redesign.md lists; tests/contract/test_beam_library.py holds both beams to it.
 
 const libraryHelp = `  beam library add jellyfin URL [--name NAME] [--user USER] [--api-key]
                                  sign in once (the password is asked without echo and never
@@ -78,9 +78,11 @@ func (b *beam) library(args []string) int {
 }
 
 // untilStopped is do, or a signal: then beam ends by it, once what's asked of a server is dropped
-// and the terminal is as it was.
+// and the terminal is as it was. The signals after the first wait for that, as for
+// untilSignalWithCleanUp (for cleanUpGrace at most): a question for a secret doesn't show
+// what's typed (#418).
 func (b *beam) untilStopped(ctx context.Context, do func(context.Context) error) (err error) {
-	code := b.stoppably(ctx, func(ctx context.Context) int {
+	code := b.stoppablyThen(ctx, holdForCleanUp, func(ctx context.Context) int {
 		if err = do(ctx); errors.Is(err, errCancelled) && ctx.Err() != nil {
 			fmt.Fprintf(b.stderr, "beam: %v\n", err)
 		}
@@ -197,12 +199,11 @@ func unknownOption(o string) error {
 	return fmt.Errorf("unknown option %s (beam library --help)", py.Repr(o))
 }
 
-func (b *beam) libraryAdd(ctx context.Context, args []string) error {
+func (b *beam) libraryAdd(ctx context.Context, args []string) (err error) {
 	if len(args) < 2 || !slices.Contains(library.Kinds, args[0]) {
 		return errors.New("usage: beam library add jellyfin|plex URL [--name NAME] [--user USER] [--api-key]")
 	}
 	l := library.Library{Kind: args[0], Name: args[0]}
-	var err error
 	if l.URL, err = library.CheckURL(args[1]); err != nil {
 		return err
 	}
@@ -239,6 +240,14 @@ func (b *beam) libraryAdd(ctx context.Context, args []string) error {
 		s, err = b.signIn(ctx, l, user)
 		user = ""
 	}
+	session := l.Kind == "jellyfin" && !apiKey
+	if session && s != nil {
+		defer func() {
+			if err != nil && s.SignOutIfUnused(context.WithoutCancel(ctx)) != nil {
+				fmt.Fprintln(b.stderr, "beam: couldn't clean up the Jellyfin sign-in; check Dashboard > Devices")
+			}
+		}()
+	}
 	if err == nil {
 		called, err = s.Check(ctx, user)
 	}
@@ -248,7 +257,7 @@ func (b *beam) libraryAdd(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	where, err := s.Save(l.Kind == "jellyfin" && !apiKey)
+	where, err := s.Save(session)
 	if err != nil {
 		return err
 	}

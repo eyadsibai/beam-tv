@@ -15,6 +15,13 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/shared/dbus"
 )
 
+func TestCast_AServiceHomeRunsThePackagedLauncher(t *testing.T) {
+	d := newDesk(t, dlnaTV)
+	p := d.Script(`exec "$HOME/install/bin/cast" --help`)
+	p.CloseInput()
+	p.Wait().WantMatch(0, `(?s)cast — our own caster.*cast play <file\|dir\|url>.*`, "")
+}
+
 // While the caster plays, the player is the cast, whatever the TV shows: its title, its
 // length and position, where it is in the queue, and the file (a file: URL).
 func TestCast_ShowsWhatPlays(t *testing.T) {

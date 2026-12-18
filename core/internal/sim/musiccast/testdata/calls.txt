@@ -1,0 +1,437 @@
+> GET 8080 /YamahaExtendedControl/v1/system/getFeatures 
+200 OK
+Content-Type: application/json
+{"response_code": 0, "system": {"func_list": []}, "zone": [{"id": "main", "func_list": ["power", "volume", "mute"], "range_step": [{"id": "volume", "min": 0, "max": 161, "step": 1}]}, {"id": "zone2", "func_list": ["power", "volume", "mute"], "range_step": [{"id": "volume", "min": 0, "max": 60, "step": 2}]}]}
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+200 OK
+Content-Type: application/json
+{"response_code": 0, "power": "on", "sleep": 0, "volume": 80, "mute": false, "max_volume": 161, "input": "hdmi1"}
+> GET 8080 /YamahaExtendedControl/v1/zone2/getStatus 
+200 OK
+Content-Type: application/json
+{"response_code": 0, "power": "on", "sleep": 0, "volume": 30, "mute": false, "max_volume": 60, "input": "hdmi1"}
+> GET 8080 /YamahaExtendedControl/v1/zone3/getStatus 
+200 OK
+Content-Type: application/json
+{"response_code": 3}
+> GET 8080 /YamahaExtendedControl/v1/system/getStatus 
+200 OK
+Content-Type: application/json
+{"response_code": 3}
+> GET 8080 /YamahaExtendedControl/v1/main/getFeatures 
+200 OK
+Content-Type: application/json
+{"response_code": 3}
+> GET 8080 /YamahaExtendedControl/v1/main 
+200 OK
+Content-Type: application/json
+{"response_code": 3}
+> GET 8080 /YamahaExtendedControl/v1/main/ 
+200 OK
+Content-Type: application/json
+{"response_code": 3}
+> GET 8080 /YamahaExtendedControl/v1/ 
+200 OK
+Content-Type: application/json
+{"response_code": 3}
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus/x 
+200 OK
+Content-Type: application/json
+{"response_code": 3}
+> GET 8080 /YamahaExtendedControl/v1/Main/getStatus 
+200 OK
+Content-Type: application/json
+{"response_code": 3}
+> GET 8080 /YamahaExtendedControl/v1/main/getstatus 
+200 OK
+Content-Type: application/json
+{"response_code": 3}
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus?x=1 
+200 OK
+Content-Type: application/json
+(the reply at line 8)
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus#x 
+200 OK
+Content-Type: application/json
+(the reply at line 8)
+> GET 8080 /YamahaExtendedControl/v1/main//getStatus 
+200 OK
+Content-Type: application/json
+{"response_code": 3}
+> GET 8080 /YamahaExtendedControl/v1/main%2FgetStatus 
+200 OK
+Content-Type: application/json
+{"response_code": 3}
+> GET 8080 /YamahaExtendedControl/v1/system/getFeatures?x 
+200 OK
+Content-Type: application/json
+(the reply at line 4)
+> GET 8080 /YamahaExtendedControl/v1 
+404 Not Found
+Content-Type: application/json
+{}
+> GET 8080 /YamahaExtendedControl/v2/main/getStatus 
+404 Not Found
+Content-Type: application/json
+{}
+> GET 8080 //YamahaExtendedControl/v1/main/getStatus 
+200 OK
+Content-Type: application/json
+(the reply at line 8)
+> GET 8080 /YamahaExtendedControl/v1/main/setVolume?volume=0 
+200 OK
+Content-Type: application/json
+{"response_code": 0}
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+200 OK
+Content-Type: application/json
+{"response_code": 0, "power": "on", "sleep": 0, "volume": 0, "mute": false, "max_volume": 161, "input": "hdmi1"}
+> GET 8080 /YamahaExtendedControl/v1/main/setVolume?volume=161 
+200 OK
+Content-Type: application/json
+{"response_code": 0}
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+200 OK
+Content-Type: application/json
+{"response_code": 0, "power": "on", "sleep": 0, "volume": 161, "mute": false, "max_volume": 161, "input": "hdmi1"}
+> GET 8080 /YamahaExtendedControl/v1/main/setVolume?volume=162 
+200 OK
+Content-Type: application/json
+{"response_code": 4}
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+200 OK
+Content-Type: application/json
+(the reply at line 96)
+> GET 8080 /YamahaExtendedControl/v1/main/setVolume?volume=-1 
+200 OK
+Content-Type: application/json
+{"response_code": 4}
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+200 OK
+Content-Type: application/json
+(the reply at line 96)
+> GET 8080 /YamahaExtendedControl/v1/main/setVolume?volume=80 
+200 OK
+Content-Type: application/json
+{"response_code": 0}
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+200 OK
+Content-Type: application/json
+(the reply at line 8)
+> GET 8080 /YamahaExtendedControl/v1/main/setVolume?volume= 
+200 OK
+Content-Type: application/json
+{"response_code": 4}
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+200 OK
+Content-Type: application/json
+(the reply at line 8)
+> GET 8080 /YamahaExtendedControl/v1/main/setVolume?volume=x 
+200 OK
+Content-Type: application/json
+{"response_code": 4}
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+200 OK
+Content-Type: application/json
+(the reply at line 8)
+> GET 8080 /YamahaExtendedControl/v1/main/setVolume?volume=%207%20 
+200 OK
+Content-Type: application/json
+{"response_code": 0}
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+200 OK
+Content-Type: application/json
+{"response_code": 0, "power": "on", "sleep": 0, "volume": 7, "mute": false, "max_volume": 161, "input": "hdmi1"}
+> GET 8080 /YamahaExtendedControl/v1/main/setVolume?volume=+9 
+200 OK
+Content-Type: application/json
+{"response_code": 0}
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+200 OK
+Content-Type: application/json
+{"response_code": 0, "power": "on", "sleep": 0, "volume": 9, "mute": false, "max_volume": 161, "input": "hdmi1"}
+> GET 8080 /YamahaExtendedControl/v1/main/setVolume?volume=%D9%A3 
+200 OK
+Content-Type: application/json
+{"response_code": 0}
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+200 OK
+Content-Type: application/json
+{"response_code": 0, "power": "on", "sleep": 0, "volume": 3, "mute": false, "max_volume": 161, "input": "hdmi1"}
+> GET 8080 /YamahaExtendedControl/v1/main/setVolume?volume=1_0 
+200 OK
+Content-Type: application/json
+{"response_code": 0}
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+200 OK
+Content-Type: application/json
+{"response_code": 0, "power": "on", "sleep": 0, "volume": 10, "mute": false, "max_volume": 161, "input": "hdmi1"}
+> GET 8080 /YamahaExtendedControl/v1/main/setVolume?volume=٣ 
+200 OK
+Content-Type: application/json
+{"response_code": 4}
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+200 OK
+Content-Type: application/json
+(the reply at line 168)
+> GET 8080 /YamahaExtendedControl/v1/main/setVolume?volume=5.0 
+200 OK
+Content-Type: application/json
+{"response_code": 4}
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+200 OK
+Content-Type: application/json
+(the reply at line 168)
+> GET 8080 /YamahaExtendedControl/v1/main/setVolume?volume=1e1 
+200 OK
+Content-Type: application/json
+{"response_code": 4}
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+200 OK
+Content-Type: application/json
+(the reply at line 168)
+> GET 8080 /YamahaExtendedControl/v1/main/setVolume?volume=%35 
+200 OK
+Content-Type: application/json
+{"response_code": 0}
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+200 OK
+Content-Type: application/json
+{"response_code": 0, "power": "on", "sleep": 0, "volume": 5, "mute": false, "max_volume": 161, "input": "hdmi1"}
+> GET 8080 /YamahaExtendedControl/v1/main/setVolume?volume=9+ 
+200 OK
+Content-Type: application/json
+{"response_code": 0}
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+200 OK
+Content-Type: application/json
+(the reply at line 152)
+> GET 8080 /YamahaExtendedControl/v1/main/setVolume?volume=99999999999999999999999 
+200 OK
+Content-Type: application/json
+{"response_code": 4}
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+200 OK
+Content-Type: application/json
+(the reply at line 152)
+> GET 8080 /YamahaExtendedControl/v1/main/setVolume?volume=-0 
+200 OK
+Content-Type: application/json
+{"response_code": 0}
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+200 OK
+Content-Type: application/json
+(the reply at line 88)
+> GET 8080 /YamahaExtendedControl/v1/main/setVolume?volume=00042 
+200 OK
+Content-Type: application/json
+{"response_code": 0}
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+200 OK
+Content-Type: application/json
+{"response_code": 0, "power": "on", "sleep": 0, "volume": 42, "mute": false, "max_volume": 161, "input": "hdmi1"}
+> GET 8080 /YamahaExtendedControl/v1/main/setVolume 
+200 OK
+Content-Type: application/json
+{"response_code": 4}
+> GET 8080 /YamahaExtendedControl/v1/main/setVolume?volume=5&volume=6 
+200 OK
+Content-Type: application/json
+{"response_code": 0}
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+200 OK
+Content-Type: application/json
+{"response_code": 0, "power": "on", "sleep": 0, "volume": 6, "mute": false, "max_volume": 161, "input": "hdmi1"}
+> GET 8080 /YamahaExtendedControl/v1/main/setVolume?volume=7#x 
+200 OK
+Content-Type: application/json
+{"response_code": 0}
+> GET 8080 /YamahaExtendedControl/v1/main/setVolume?volume 
+200 OK
+Content-Type: application/json
+{"response_code": 4}
+> GET 8080 /YamahaExtendedControl/v1/main/setVolume?&volume=8& 
+200 OK
+Content-Type: application/json
+{"response_code": 0}
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+200 OK
+Content-Type: application/json
+{"response_code": 0, "power": "on", "sleep": 0, "volume": 8, "mute": false, "max_volume": 161, "input": "hdmi1"}
+> GET 8080 /YamahaExtendedControl/v1/zone2/setVolume?volume=61 
+200 OK
+Content-Type: application/json
+{"response_code": 4}
+> GET 8080 /YamahaExtendedControl/v1/zone2/setVolume?volume=60 
+200 OK
+Content-Type: application/json
+{"response_code": 0}
+> GET 8080 /YamahaExtendedControl/v1/zone2/setVolume?volume=31 
+200 OK
+Content-Type: application/json
+{"response_code": 0}
+> GET 8080 /YamahaExtendedControl/v1/zone2/getStatus 
+200 OK
+Content-Type: application/json
+{"response_code": 0, "power": "on", "sleep": 0, "volume": 31, "mute": false, "max_volume": 60, "input": "hdmi1"}
+> GET 8080 /YamahaExtendedControl/v1/zone3/setVolume?volume=1 
+200 OK
+Content-Type: application/json
+{"response_code": 3}
+> GET 8080 /YamahaExtendedControl/v1/main/setMute?enable=true 
+200 OK
+Content-Type: application/json
+{"response_code": 0}
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+200 OK
+Content-Type: application/json
+{"response_code": 0, "power": "on", "sleep": 0, "volume": 8, "mute": true, "max_volume": 161, "input": "hdmi1"}
+> GET 8080 /YamahaExtendedControl/v1/main/setMute?enable=false 
+200 OK
+Content-Type: application/json
+{"response_code": 0}
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+200 OK
+Content-Type: application/json
+(the reply at line 260)
+> GET 8080 /YamahaExtendedControl/v1/main/setMute?enable=True 
+200 OK
+Content-Type: application/json
+{"response_code": 4}
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+200 OK
+Content-Type: application/json
+(the reply at line 260)
+> GET 8080 /YamahaExtendedControl/v1/main/setMute?enable= 
+200 OK
+Content-Type: application/json
+{"response_code": 4}
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+200 OK
+Content-Type: application/json
+(the reply at line 260)
+> GET 8080 /YamahaExtendedControl/v1/main/setMute?enable=1 
+200 OK
+Content-Type: application/json
+{"response_code": 4}
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+200 OK
+Content-Type: application/json
+(the reply at line 260)
+> GET 8080 /YamahaExtendedControl/v1/main/setMute?enable=on 
+200 OK
+Content-Type: application/json
+{"response_code": 4}
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+200 OK
+Content-Type: application/json
+(the reply at line 260)
+> GET 8080 /YamahaExtendedControl/v1/main/setMute?enable=true%20 
+200 OK
+Content-Type: application/json
+{"response_code": 4}
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+200 OK
+Content-Type: application/json
+(the reply at line 260)
+> GET 8080 /YamahaExtendedControl/v1/main/setMute?enable=%74rue 
+200 OK
+Content-Type: application/json
+{"response_code": 0}
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+200 OK
+Content-Type: application/json
+(the reply at line 288)
+> GET 8080 /YamahaExtendedControl/v1/main/setMute 
+200 OK
+Content-Type: application/json
+{"response_code": 4}
+> GET 8080 /YamahaExtendedControl/v1/main/setPower?power=on 
+200 OK
+Content-Type: application/json
+{"response_code": 3}
+> GET 8080 /YamahaExtendedControl/v1/main/setInput?input=hdmi2 
+200 OK
+Content-Type: application/json
+{"response_code": 3}
+> GET 8080 /YamahaExtendedControl/v1/zone2/setMute?enable=true 
+200 OK
+Content-Type: application/json
+{"response_code": 0}
+> GET 8080 /YamahaExtendedControl/v1/zone2/getStatus 
+200 OK
+Content-Type: application/json
+{"response_code": 0, "power": "on", "sleep": 0, "volume": 31, "mute": true, "max_volume": 60, "input": "hdmi1"}
+> GET 8080 /_sim/state 
+200 OK
+Content-Type: application/json
+{"host": "HOST", "zones": {"main": {"min": 0, "max": 161, "step": 1, "volume": 8, "mute": true}, "zone2": {"min": 0, "max": 60, "step": 2, "volume": 31, "mute": true}}, "mode": "ok", "code": 0, "no_range": false, "requests": [{"path": "/YamahaExtendedControl/v1/system/getFeatures", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone2/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone3/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/system/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getFeatures", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus/x", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/Main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getstatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus?x=1", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main//getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main%2FgetStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/system/getFeatures?x", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=0", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=161", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=162", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=-1", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=80", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=x", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=%207%20", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=+9", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=%D9%A3", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=1_0", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=\u00d9\u00a3", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=5.0", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=1e1", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=%35", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=9+", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=99999999999999999999999", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=-0", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=00042", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=5&volume=6", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=7", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?&volume=8&", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone2/setVolume?volume=61", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone2/setVolume?volume=60", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone2/setVolume?volume=31", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone2/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone3/setVolume?volume=1", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setMute?enable=true", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setMute?enable=false", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setMute?enable=True", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setMute?enable=", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setMute?enable=1", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setMute?enable=on", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setMute?enable=true%20", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setMute?enable=%74rue", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setMute", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setPower?power=on", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setInput?input=hdmi2", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone2/setMute?enable=true", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone2/getStatus", "agent": "Go-http-client/1.1"}], "redirected": 0}
+> POST 8080 /_sim/set {"code": 5}
+200 OK
+Content-Type: application/json
+now code: 5
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+200 OK
+Content-Type: application/json
+{"response_code": 5}
+> GET 8080 /YamahaExtendedControl/v1/main/setVolume?volume=3 
+200 OK
+Content-Type: application/json
+{"response_code": 5}
+> GET 8080 /YamahaExtendedControl/v1/system/getFeatures 
+200 OK
+Content-Type: application/json
+{"response_code": 5, "system": {"func_list": []}, "zone": [{"id": "main", "func_list": ["power", "volume", "mute"], "range_step": [{"id": "volume", "min": 0, "max": 161, "step": 1}]}, {"id": "zone2", "func_list": ["power", "volume", "mute"], "range_step": [{"id": "volume", "min": 0, "max": 60, "step": 2}]}]}
+> GET 8080 /YamahaExtendedControl/v1/zone9/getStatus 
+200 OK
+Content-Type: application/json
+{"response_code": 3}
+> GET 8080 /YamahaExtendedControl/v1/main/nothing 
+200 OK
+Content-Type: application/json
+{"response_code": 5}
+> POST 8080 /_sim/set {"code": -0}
+200 OK
+Content-Type: application/json
+now code: 0
+now requests: [{"path": "/YamahaExtendedControl/v1/system/getFeatures", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone2/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone3/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/system/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getFeatures", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus/x", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/Main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getstatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus?x=1", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main//getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main%2FgetStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/system/getFeatures?x", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=0", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=161", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=162", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=-1", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=80", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=x", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=%207%20", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=+9", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=%D9%A3", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=1_0", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=\u00d9\u00a3", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=5.0", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=1e1", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=%35", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=9+", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=99999999999999999999999", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=-0", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=00042", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=5&volume=6", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=7", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?&volume=8&", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone2/setVolume?volume=61", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone2/setVolume?volume=60", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone2/setVolume?volume=31", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone2/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone3/setVolume?volume=1", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setMute?enable=true", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setMute?enable=false", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setMute?enable=True", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setMute?enable=", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setMute?enable=1", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setMute?enable=on", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setMute?enable=true%20", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setMute?enable=%74rue", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setMute", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setPower?power=on", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setInput?input=hdmi2", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone2/setMute?enable=true", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone2/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=3", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/system/getFeatures", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone9/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/nothing", "agent": "Go-http-client/1.1"}]
+> GET 8080 /YamahaExtendedControl/v1/main/getStatus 
+200 OK
+Content-Type: application/json
+(the reply at line 288)
+> POST 8080 /_sim/set {"code": 99999999999999999999999}
+200 OK
+Content-Type: application/json
+now code: 99999999999999999999999
+now requests: [{"path": "/YamahaExtendedControl/v1/system/getFeatures", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone2/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone3/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/system/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getFeatures", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus/x", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/Main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getstatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus?x=1", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main//getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main%2FgetStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/system/getFeatures?x", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=0", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=161", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=162", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=-1", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=80", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=x", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=%207%20", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=+9", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=%D9%A3", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=1_0", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=\u00d9\u00a3", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=5.0", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=1e1", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=%35", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=9+", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=99999999999999999999999", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=-0", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=00042", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=5&volume=6", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=7", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?&volume=8&", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone2/setVolume?volume=61", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone2/setVolume?volume=60", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone2/setVolume?volume=31", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone2/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone3/setVolume?volume=1", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setMute?enable=true", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setMute?enable=false", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setMute?enable=True", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setMute?enable=", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setMute?enable=1", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setMute?enable=on", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setMute?enable=true%20", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setMute?enable=%74rue", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setMute", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setPower?power=on", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setInput?input=hdmi2", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone2/setMute?enable=true", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone2/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=3", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/system/getFeatures", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone9/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/nothing", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}]
+> GET 8080 /YamahaExtendedControl/v1/main/setMute?enable=false 
+200 OK
+Content-Type: application/json
+{"response_code": 99999999999999999999999}
+> GET 8080 /YamahaExtendedControl/v1/system/getFeatures 
+200 OK
+Content-Type: application/json
+{"response_code": 99999999999999999999999, "system": {"func_list": []}, "zone": [{"id": "main", "func_list": ["power", "volume", "mute"], "range_step": [{"id": "volume", "min": 0, "max": 161, "step": 1}]}, {"id": "zone2", "func_list": ["power", "volume", "mute"], "range_step": [{"id": "volume", "min": 0, "max": 60, "step": 2}]}]}
+> POST 8080 /_sim/set {"code": 0, "no_range": true}
+200 OK
+Content-Type: application/json
+now code: 0
+now no_range: true
+now requests: [{"path": "/YamahaExtendedControl/v1/system/getFeatures", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone2/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone3/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/system/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getFeatures", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus/x", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/Main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getstatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus?x=1", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main//getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main%2FgetStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/system/getFeatures?x", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=0", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=161", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=162", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=-1", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=80", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=x", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=%207%20", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=+9", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=%D9%A3", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=1_0", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=\u00d9\u00a3", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=5.0", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=1e1", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=%35", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=9+", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=99999999999999999999999", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=-0", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=00042", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=5&volume=6", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=7", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?&volume=8&", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone2/setVolume?volume=61", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone2/setVolume?volume=60", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone2/setVolume?volume=31", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone2/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone3/setVolume?volume=1", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setMute?enable=true", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setMute?enable=false", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setMute?enable=True", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setMute?enable=", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setMute?enable=1", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setMute?enable=on", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setMute?enable=true%20", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setMute?enable=%74rue", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setMute", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setPower?power=on", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setInput?input=hdmi2", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone2/setMute?enable=true", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone2/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=3", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/system/getFeatures", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone9/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/nothing", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setMute?enable=false", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/system/getFeatures", "agent": "Go-http-client/1.1"}]
+> GET 8080 /YamahaExtendedControl/v1/system/getFeatures 
+200 OK
+Content-Type: application/json
+{"response_code": 0, "system": {"func_list": []}, "zone": [{"id": "main", "func_list": ["power", "volume", "mute"]}, {"id": "zone2", "func_list": ["power", "volume", "mute"]}]}
+> POST 8080 /_sim/set {"no_range": 0}
+200 OK
+Content-Type: application/json
+now no_range: false
+now requests: [{"path": "/YamahaExtendedControl/v1/system/getFeatures", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone2/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone3/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/system/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getFeatures", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus/x", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/Main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getstatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus?x=1", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main//getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main%2FgetStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/system/getFeatures?x", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=0", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=161", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=162", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=-1", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=80", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=x", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=%207%20", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=+9", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=%D9%A3", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=1_0", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=\u00d9\u00a3", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=5.0", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=1e1", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=%35", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=9+", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=99999999999999999999999", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=-0", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=00042", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=5&volume=6", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=7", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?&volume=8&", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone2/setVolume?volume=61", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone2/setVolume?volume=60", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone2/setVolume?volume=31", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone2/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone3/setVolume?volume=1", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setMute?enable=true", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setMute?enable=false", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setMute?enable=True", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setMute?enable=", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setMute?enable=1", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setMute?enable=on", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setMute?enable=true%20", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setMute?enable=%74rue", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setMute", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setPower?power=on", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setInput?input=hdmi2", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone2/setMute?enable=true", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone2/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=3", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/system/getFeatures", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone9/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/nothing", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setMute?enable=false", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/system/getFeatures", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/system/getFeatures", "agent": "Go-http-client/1.1"}]
+> GET 8080 /YamahaExtendedControl/v1/system/getFeatures 
+200 OK
+Content-Type: application/json
+(the reply at line 4)
+> GET 8080 /_sim/state 
+200 OK
+Content-Type: application/json
+now requests: [{"path": "/YamahaExtendedControl/v1/system/getFeatures", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone2/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone3/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/system/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getFeatures", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus/x", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/Main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getstatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus?x=1", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main//getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main%2FgetStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/system/getFeatures?x", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=0", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=161", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=162", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=-1", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=80", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=x", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=%207%20", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=+9", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=%D9%A3", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=1_0", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=\u00d9\u00a3", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=5.0", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=1e1", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=%35", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=9+", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=99999999999999999999999", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=-0", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=00042", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=5&volume=6", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=7", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?&volume=8&", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone2/setVolume?volume=61", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone2/setVolume?volume=60", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone2/setVolume?volume=31", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone2/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone3/setVolume?volume=1", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setMute?enable=true", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setMute?enable=false", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setMute?enable=True", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setMute?enable=", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setMute?enable=1", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setMute?enable=on", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setMute?enable=true%20", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setMute?enable=%74rue", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setMute", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setPower?power=on", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setInput?input=hdmi2", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone2/setMute?enable=true", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone2/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setVolume?volume=3", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/system/getFeatures", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/zone9/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/nothing", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/getStatus", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/main/setMute?enable=false", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/system/getFeatures", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/system/getFeatures", "agent": "Go-http-client/1.1"}, {"path": "/YamahaExtendedControl/v1/system/getFeatures", "agent": "Go-http-client/1.1"}]

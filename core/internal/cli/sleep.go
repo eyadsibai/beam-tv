@@ -164,12 +164,24 @@ func named(name string) *sleeptimer.TV {
 // only knew the name.
 func (b *beam) sleepOff(ctx context.Context, name, token string) int {
 	b.words, b.logAs = []string{"tv", "off"}, ""
+	// The worker's stderr goes to the service manager's journal, where setting values
+	// don't belong. Restore the previous environment for a caller that continues.
+	if previous, set := os.LookupEnv(config.RedactSettingValuesEnv); set {
+		defer os.Setenv(config.RedactSettingValuesEnv, previous)
+	} else {
+		defer os.Unsetenv(config.RedactSettingValuesEnv)
+	}
+	os.Setenv(config.RedactSettingValuesEnv, "1")
 	if err := b.readSettings(); err != nil {
-		return b.failed(err)
+		// Until the settings can be read, we cannot tell whether the TV was replaced. A
+		// repairable configuration error gets the timer's ordinary retries, not exit 2.
+		b.failed(err)
+		return 1
 	}
 	s, err := config.Settings()
 	if err != nil {
-		return b.failed(err)
+		b.failed(err)
+		return 1
 	}
 	_, all := config.TVs(s)
 	tv := all[name]
@@ -194,7 +206,8 @@ func (b *beam) sleepOff(ctx context.Context, name, token string) int {
 	}
 	is := sleeptimer.TVOf(tv)
 	if err := b.export(tv); err != nil {
-		return b.failed(err)
+		b.failed(err)
+		return 1
 	}
 	// This TV, not the settings' current one: what the driver learns is saved for it
 	os.Setenv("BEAM_TV", name)

@@ -161,6 +161,27 @@ func parseChromecast(args []string) (op, []string) {
 	return opTVUnknown, args
 }
 
+// parseDLNA is beam tv <args> on a TV set up for casting only, as the bash beam's function
+// for it (dlna_tv) took them: status, host, vol, mute and unmute; cast for the bash beam; and
+// opTVUnknown for the rest, which the kind's voice says doesn't work (voice.wrapper).
+func parseDLNA(args []string) (op, []string) {
+	switch args[0] {
+	case "cast":
+		return opNone, nil
+	case "status":
+		return opTVStatus, args[1:]
+	case "host":
+		return opTVHost, args[1:]
+	case "vol", "volume":
+		return opVol, args[1:]
+	case "mute":
+		return opMute, args[1:]
+	case "unmute":
+		return opUnmute, args[1:]
+	}
+	return opTVUnknown, args
+}
+
 // halfKinds are the kinds whose TV's half beam-core tv does: the bash beam has no tool of
 // theirs to run.
 var halfKinds = map[string]bool{"lg": true, "samsung": true, "cec": true, "androidtv": true, "chromecast": true}
@@ -376,7 +397,11 @@ func (c *command) tvYtsearch(ctx context.Context, args []string) int {
 	if onTV {
 		return c.searchOnTV(ctx, query)
 	}
-	if err := youtube.Search(query, 15, c.stdout); err != nil {
+	code, err := c.listSearch(ctx, query)
+	if code != 0 {
+		return code
+	}
+	if err != nil {
 		c.say(err)
 		return 1
 	}

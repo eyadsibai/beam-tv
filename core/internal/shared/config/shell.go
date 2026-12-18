@@ -48,6 +48,18 @@ var startEnv []string
 // bash beam has it for the tools it runs. out and errs get what the settings print. False when
 // bash can't read them.
 func ReadAsBash(out, errs io.Writer) bool {
+	var o, e bytes.Buffer
+	if !ReadAsBashInteractive(&o, &e) {
+		return false
+	}
+	out.Write(o.Bytes())
+	errs.Write(e.Bytes())
+	return true
+}
+
+// ReadAsBashInteractive sends the settings' output as it is written so prompts reach the
+// terminal. The snapshot is recorded only after the shell successfully reads the settings.
+func ReadAsBashInteractive(out, errs io.Writer) bool {
 	learned, _, err1 := readText(LearnedFile())
 	conf, _, err2 := readText(ConfigFile())
 	if err1 != nil || err2 != nil {
@@ -56,14 +68,11 @@ func ReadAsBash(out, errs io.Writer) bool {
 	if startEnv == nil {
 		startEnv = os.Environ()
 	}
-	var o, e bytes.Buffer
-	was, _, err := runSettings(context.Background(), []string{LearnedFile(), ConfigFile()}, nil, startEnv, os.Stdin, &o, &e)
+	was, _, err := runSettings(context.Background(), []string{LearnedFile(), ConfigFile()}, nil, startEnv, os.Stdin, out, errs)
 	if err != nil {
 		return false
 	}
 	asIs.learned, asIs.conf, asIs.was = learned, conf, was
-	out.Write(o.Bytes())
-	errs.Write(e.Bytes())
 	for _, kv := range os.Environ() {
 		if k, _, _ := strings.Cut(kv, "="); k != "" && plainName.MatchString(k) && !shellNames.MatchString(k) {
 			if _, ok := was[k]; !ok {

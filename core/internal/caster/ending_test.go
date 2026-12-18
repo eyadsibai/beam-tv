@@ -275,43 +275,35 @@ func TestOneThatHoldsTheLockOutOfReach(t *testing.T) {
 	}
 }
 
-// TestOneThatTakesLongToEnd: whoever comes meanwhile waits for it to go, a Python client too,
-// and nothing is done twice or lost.
+// TestOneThatTakesLongToEnd: whoever comes meanwhile waits for it to go, and nothing is done
+// twice or lost.
 func TestOneThatTakesLongToEnd(t *testing.T) {
 	t.Parallel()
-	for _, next := range []string{"go", "python"} {
-		h := newHome(t)
-		h.env = append(h.env, "CASTER_TEST_END=2500")
-		h.ok("", "play", h.path("a.mp4"))
-		old := h.pid()
-		go h.command("quit").Run()
-		h.until("it to be ending", func() bool {
-			c := h.connect()
-			if c == nil {
-				return false
-			}
-			defer c.Close()
-			io.WriteString(c, "{\"cmd\": \"hello\"}\n")
-			n, _ := c.Read(make([]byte, 1))
-			return n == 0
-		})
-		cmd := h.command("play", h.path("b.mp4"))
-		if next == "python" {
-			cmd = h.pythonCommand("play", h.path("b.mp4"))
+	h := newHome(t)
+	h.env = append(h.env, "CASTER_TEST_END=2500")
+	h.ok("", "play", h.path("a.mp4"))
+	old := h.pid()
+	go h.command("quit").Run()
+	h.until("it to be ending", func() bool {
+		c := h.connect()
+		if c == nil {
+			return false
 		}
-		if out := h.says(cmd); out != "" && next == "go" {
-			t.Error(next, out)
-		}
-		if syscall.Kill(old, 0) == nil {
-			t.Error(next, "didn't wait for the old one to go")
-		}
-		if pid := h.pid(); pid == 0 || pid == old {
-			t.Error(next, "started none:", pid)
-		}
-		if next == "go" {
-			h.ok("playing  3:20 / 10:00\n▶  1. b.mp4\n", "status")
-		}
+		defer c.Close()
+		io.WriteString(c, "{\"cmd\": \"hello\"}\n")
+		n, _ := c.Read(make([]byte, 1))
+		return n == 0
+	})
+	if out := h.says(h.command("play", h.path("b.mp4"))); out != "" {
+		t.Error(out)
 	}
+	if syscall.Kill(old, 0) == nil {
+		t.Error("didn't wait for the old one to go")
+	}
+	if pid := h.pid(); pid == 0 || pid == old {
+		t.Error("started none:", pid)
+	}
+	h.ok("playing  3:20 / 10:00\n▶  1. b.mp4\n", "status")
 }
 
 // TestOneThatNeverEnds is ended, in an upgrade.

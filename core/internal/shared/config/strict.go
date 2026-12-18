@@ -1,6 +1,7 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"regexp"
@@ -22,6 +23,15 @@ type NotPlain struct {
 
 func (e NotPlain) Error() string { return fmt.Sprintf("%s:%d: %s", e.Path, e.Line, e.Why) }
 
+// ForLog identifies the line without including its settings or the suggested value.
+func (e NotPlain) ForLog() string {
+	return fmt.Sprintf("line %d of the settings isn't a plain value", e.Line)
+}
+
+// RedactSettingValuesEnv is set for commands whose diagnostic may reach a remote or journal.
+// It asks for a correction without the resolved setting value.
+const RedactSettingValuesEnv = "BEAM_CORE_REDACT_SETTING_VALUES"
+
 const (
 	notRun      = "settings are plain values, which Beam doesn't run as shell"
 	notALine    = "settings are plain NAME=value lines, comments and blank lines, which Beam doesn't run as shell; this one isn't"
@@ -42,8 +52,15 @@ func Plain() error {
 	values := map[string]string{} // the settings so far, for the line a variable's makes
 	for _, path := range []string{LearnedFile(), ConfigFile()} {
 		text, _, err := readText(path)
-		if err != nil || text == "" {
-			continue // (one that can't be read is Readable's to say)
+		if err != nil {
+			var notText NotUTF8
+			if errors.As(err, &notText) {
+				return err
+			}
+			return Unreadable{Path: path, Err: err}
+		}
+		if text == "" {
+			continue
 		}
 		if i, why := firstNotPlain(text, values); why != "" {
 			return NotPlain{path, i + 1, why}
@@ -119,13 +136,14 @@ func plainWhy(l string, values map[string]string) string {
 	if len(uses) == 0 && !escapes(raw) {
 		return ""
 	}
-	if plain, ok := plainForm(value); known && ok {
+	if plain, ok := plainForm(value); known && ok && os.Getenv(RedactSettingValuesEnv) != "1" {
 		return fmt.Sprintf(writeItAs, key+"="+plain)
 	}
 	return fmt.Sprintf(writeItOut, key)
 }
 
 // escapes says whether a value has a \ outside single quotes: an escape, to a shell.
+// For a validated assignment, the first unquoted blank ends the value. The rest is a comment.
 func escapes(value []rune) bool {
 	quote := rune(0)
 	for _, c := range value {
@@ -134,6 +152,8 @@ func escapes(value []rune) bool {
 			if c == '\'' {
 				quote = 0
 			}
+		case quote == 0 && (c == ' ' || c == '\t'):
+			return false
 		case c == '\\':
 			return true
 		case c == '"' && quote == '"':
@@ -159,7 +179,7 @@ func plainForm(value string) (string, bool) {
 	switch {
 	case bare:
 		return value, true
-	case strings.ContainsAny(value, "\n\x00"):
+	case strings.ContainsAny(value, lineEnds+"\n"):
 		return "", false
 	case !strings.ContainsAny(value, "\"$`\\"):
 		return `"` + value + `"`, true

@@ -472,16 +472,16 @@ func TestAFileThatCantBeMovedIntoPlace(t *testing.T) {
 	}
 }
 
-// TestOldSettingsThatStay: a line that's part of a longer command.
+// TestOldSettingsThatStay: the opaque suffix is kept intact after the first nonplain line.
 func TestOldSettingsThatStay(t *testing.T) {
 	shellBox(t)
 	for old, want := range map[string]string{
 		"MEDIA_TV=lg\n# CAST_HOST=x\nA=1\n":              "A=1\n",
-		"MEDIA_TV=lg\nA=$(x)\nexport CAST_HOST=tv\n":     "A=$(x)\n",
+		"MEDIA_TV=lg\nA=$(x)\nexport CAST_HOST=tv\n":     "A=$(x)\nexport CAST_HOST=tv\n",
 		"CAST_HOST=tv\nMEDIA_VIDEO_DIRS='/a\n/b'\n":      "MEDIA_VIDEO_DIRS='/a\n/b'\n",
-		"MEDIA_VIDEO_DIRS=/a:\\\n/b\nMEDIA_TV=lg\n":      "MEDIA_VIDEO_DIRS=/a:\\\n/b\n",
+		"MEDIA_VIDEO_DIRS=/a:\\\n/b\nMEDIA_TV=lg\n":      "MEDIA_VIDEO_DIRS=/a:\\\n/b\nMEDIA_TV=lg\n",
 		"cat <<E\nMEDIA_TV=lg\nE\n":                      "cat <<E\nMEDIA_TV=lg\nE\n",
-		"if true; then\nMEDIA_TV=lg\nCAST_HOST=tv\nfi\n": "if true; then\nCAST_HOST=tv\nfi\n",
+		"if true; then\nMEDIA_TV=lg\nCAST_HOST=tv\nfi\n": "if true; then\nMEDIA_TV=lg\nCAST_HOST=tv\nfi\n",
 	} {
 		if got := withoutOldSettings(old); got != want {
 			t.Errorf("%q: %q, not %q", old, got, want)
