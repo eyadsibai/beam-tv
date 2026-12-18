@@ -682,6 +682,16 @@ func (c *command) signalled(ctx context.Context, do func(context.Context) int) i
 	go func() { done <- do(ctx) }()
 	select {
 	case code := <-done:
+		// A subprocess can end on the terminal's signal before our signal reader
+		// receives it. Stop waits for delivery, so a caught signal still counts.
+		signal.Stop(ch)
+		if c.endBy == 0 {
+			select {
+			case sig := <-ch:
+				return c.stoppedBy(sig.(syscall.Signal))
+			default:
+			}
+		}
 		return code
 	case sig := <-ch:
 		catchers.Lock()

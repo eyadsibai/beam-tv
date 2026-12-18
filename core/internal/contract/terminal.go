@@ -106,6 +106,7 @@ func (h *Home) terminal(reads, writes bool, cmd argv) *Terminal {
 		on.out, on.err = tty, tty
 	}
 	tm.Process = h.start(cmd.what, cmd.args, on)
+	tm.Process.terminalScreen = tm.Screen
 	return tm
 }
 
