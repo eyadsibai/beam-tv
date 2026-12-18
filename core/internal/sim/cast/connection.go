@@ -219,9 +219,10 @@ func (s *Sim) handleLocked(c *connection, msg castv2.Message) bool {
 	kind, _ := p.Get("type").(string)
 	mediaCommand := msg.Namespace == castv2.NSMedia && s.app != nil && msg.Dest == s.app.transport && supports(s.app, castv2.NSMedia)
 	var timing loadTiming
-	if mediaCommand && kind == "LOAD" {
-		// Validate the timing before recording or interrupting playback. The
-		// media handler retains the existing malformed-media shape behavior.
+	if mediaCommand && kind == "LOAD" && !s.refuseLoad {
+		// Validate timing before recording or interrupting playback. A refused
+		// load records its attempt and returns LOAD_FAILED without using timing.
+		// The media handler retains the existing malformed-media shape behavior.
 		if info := p.Get("media"); py.AsObject(info) != nil || !py.Truthy(info) {
 			var ok bool
 			timing, ok = s.loadTimingLocked(p)

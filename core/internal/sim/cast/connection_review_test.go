@@ -271,20 +271,24 @@ func reviewCastState(t *testing.T, s *Sim) []byte {
 
 func TestInvalidLoadNumbersPreservePreviousSession(t *testing.T) {
 	large := "1" + strings.Repeat("0", 309)
-	for _, tc := range []struct{ name, payload string }{
-		{"nested metadata", `{"type":"LOAD","requestId":2,"media":{"contentId":"new.mp4","customData":{"ratings":[{"value":1e309}]}}}`},
-		{"opaque huge integer", `{"type":"LOAD","requestId":2,"media":{"contentId":"new.mp4","customData":{"rating":` + large + `}}}`},
-		{"start overflow", `{"type":"LOAD","requestId":2,"media":{"contentId":"new.mp4"},"currentTime":1e309}`},
-		{"duration overflow", `{"type":"LOAD","requestId":2,"media":{"contentId":"new.mp4","duration":1e309}}`},
-		{"invalid start string", `{"type":"LOAD","requestId":2,"media":{"contentId":"new.mp4"},"currentTime":"bad"}`},
-		{"invalid duration string", `{"type":"LOAD","requestId":2,"media":{"contentId":"new.mp4","duration":"bad"}}`},
-		{"request ID", `{"type":"LOAD","requestId":1e309,"media":{"contentId":"new.mp4"}}`},
-		{"autoplay", `{"type":"LOAD","requestId":2,"media":{"contentId":"new.mp4"},"autoplay":1e309}`},
-		{"active tracks", `{"type":"LOAD","requestId":2,"media":{"contentId":"new.mp4"},"activeTrackIds":[1e309]}`},
+	for _, tc := range []struct {
+		name, payload string
+		refuse        bool
+	}{
+		{"nested metadata", `{"type":"LOAD","requestId":2,"media":{"contentId":"new.mp4","customData":{"ratings":[{"value":1e309}]}}}`, false},
+		{"opaque huge integer", `{"type":"LOAD","requestId":2,"media":{"contentId":"new.mp4","customData":{"rating":` + large + `}}}`, false},
+		{"start overflow", `{"type":"LOAD","requestId":2,"media":{"contentId":"new.mp4"},"currentTime":1e309}`, false},
+		{"duration overflow", `{"type":"LOAD","requestId":2,"media":{"contentId":"new.mp4","duration":1e309}}`, false},
+		{"invalid start string", `{"type":"LOAD","requestId":2,"media":{"contentId":"new.mp4"},"currentTime":"bad"}`, false},
+		{"invalid duration string", `{"type":"LOAD","requestId":2,"media":{"contentId":"new.mp4","duration":"bad"}}`, false},
+		{"request ID", `{"type":"LOAD","requestId":1e309,"media":{"contentId":"new.mp4"}}`, false},
+		{"autoplay", `{"type":"LOAD","requestId":2,"media":{"contentId":"new.mp4"},"autoplay":1e309}`, false},
+		{"active tracks", `{"type":"LOAD","requestId":2,"media":{"contentId":"new.mp4"},"activeTrackIds":[1e309]}`, false},
+		{"refused nested overflow", `{"type":"LOAD","requestId":2,"media":{"contentId":"new.mp4","customData":{"rating":1e309}}}`, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := newControlSim(t)
-			if err := s.Set(map[string]any{"speed": 0, "no_pong": true, "playing": map[string]any{"url": "old.mp4", "state": "PAUSED"}}); err != nil {
+			if err := s.Set(map[string]any{"speed": 0, "no_pong": true, "refuse_load": tc.refuse, "playing": map[string]any{"url": "old.mp4", "state": "PAUSED"}}); err != nil {
 				t.Fatal(err)
 			}
 			s.mu.Lock()
@@ -319,6 +323,54 @@ func TestInvalidLoadNumbersPreservePreviousSession(t *testing.T) {
 			still := readReviewMedia(t, observer, 3)
 			if still.Get("mediaSessionId") != oldID || py.AsObject(still.Get("media")).Get("contentId") != "old.mp4" {
 				t.Fatalf("previous session was replaced: %s", py.Dumps(still, true))
+			}
+		})
+	}
+}
+
+func TestRefusedLoadKeepsAttemptLogWithUnusableTiming(t *testing.T) {
+	for _, tc := range []struct{ name, payload string }{
+		{"invalid start string", `{"type":"LOAD","requestId":2,"media":{"contentId":"new.mp4"},"currentTime":"bad"}`},
+		{"invalid duration string", `{"type":"LOAD","requestId":2,"media":{"contentId":"new.mp4","duration":"bad"}}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newControlSim(t)
+			if err := s.Set(map[string]any{"speed": 0, "no_pong": true, "refuse_load": true, "playing": map[string]any{"url": "old.mp4", "state": "PAUSED"}}); err != nil {
+				t.Fatal(err)
+			}
+			s.mu.Lock()
+			transport := s.app.transport
+			s.mu.Unlock()
+			c := openControlSender(t, s)
+			sendReviewCast(t, c, castv2.NSMedia, transport, `{"type":"GET_STATUS","requestId":1}`)
+			old := readReviewMedia(t, c, 1)
+			expected := s.State()
+			data, err := py.Load([]byte(tc.payload))
+			if err != nil {
+				t.Fatal(err)
+			}
+			request := py.AsObject(data)
+			messages, _ := expected.Get("messages").([]any)
+			loads, _ := expected.Get("loads").([]any)
+			expected.Set("messages", append(messages, simkit.Dict("ns", "media", "type", "LOAD", "dest", transport)))
+			expected.Set("loads", append(loads, simkit.Dict("media", request.Get("media"), "currentTime", request.Get("currentTime"), "autoplay", nil, "activeTrackIds", nil)))
+
+			sendReviewCast(t, c, castv2.NSMedia, transport, tc.payload)
+			msg, err := castv2.ReadFrame(c)
+			if err != nil {
+				t.Fatalf("expected LOAD_FAILED on the open sender: %v", err)
+			}
+			const want = `{"type":"LOAD_FAILED","requestId":2,"itemId":1,"detailedErrorCode":104}`
+			if msg.Namespace != castv2.NSMedia || msg.Payload != want {
+				t.Fatalf("expected %s, got %+v", want, msg)
+			}
+			if got, want := string(reviewCastState(t, s)), py.Dumps(expected, true); got != want {
+				t.Errorf("refused LOAD changed the fixture outside its attempt log\nwant: %s\n got: %s", want, got)
+			}
+			sendReviewCast(t, c, castv2.NSMedia, transport, `{"type":"GET_STATUS","requestId":3}`)
+			still := readReviewMedia(t, c, 3)
+			if py.Dumps(still, true) != py.Dumps(old, true) {
+				t.Fatalf("previous session changed: %s", py.Dumps(still, true))
 			}
 		})
 	}
