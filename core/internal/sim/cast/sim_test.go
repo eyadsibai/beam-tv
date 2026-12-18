@@ -3,6 +3,7 @@
 package cast
 
 import (
+	"math"
 	"net"
 	"strconv"
 	"testing"
@@ -62,6 +63,31 @@ func TestRequiresNumericLoopback(t *testing.T) {
 		if err == nil {
 			s.Close()
 			t.Fatalf("simulator accepted %q", host)
+		}
+	}
+}
+
+// Independent CPython 3.14 round(value, places) results, as the old Cast
+// simulator used for receiver volume and media position. Scaling the float
+// before rounding can introduce a second tie or overflow a finite value.
+func TestRoundMatchesPython(t *testing.T) {
+	for _, c := range []struct {
+		value  float64
+		places int
+		want   float64
+	}{
+		{0.12345, 4, 0.1235},
+		{0.12355, 4, 0.1235},
+		{1.2345, 3, 1.234},
+		{0.0005, 3, 0.001},
+		{0.5, 0, 0},
+		{1.5, 0, 2},
+		{-0.0004, 3, math.Copysign(0, -1)},
+		{1e308, 3, 1e308},
+		{-1e308, 3, -1e308},
+	} {
+		if got := round(c.value, c.places); math.Float64bits(got) != math.Float64bits(c.want) {
+			t.Errorf("round(%g, %d) = %g, CPython says %g", c.value, c.places, got, c.want)
 		}
 	}
 }
