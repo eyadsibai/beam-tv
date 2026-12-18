@@ -93,7 +93,8 @@ echo "::group::the guide's commands ($pm)"
 # file: git isn't installed until the guide's commands install it.)
 printf '[safe]\n\tdirectory = %s\n\tdirectory = %s/.git\n' "$src" "$src" >"/home/$user/.gitconfig"
 chown "$user:" "/home/$user/.gitconfig"
-as_user "$block"
+# The guide's final setup would run in this same shell, before a new login.
+as_user "$block"$'\ncommand -v beam'
 echo "::endgroup::"
 
 # Not Omarchy: install.sh left the Omarchy menu alone

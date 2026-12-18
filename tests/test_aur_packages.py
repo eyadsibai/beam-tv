@@ -102,6 +102,16 @@ class Packages(unittest.TestCase):
         self.assertIn('if [ "$RELEASE_PROGRAM" = beam ]; then', workflow)
         self.assertIn('usr/lib/beam-tv/bin/beam-core', workflow)
 
+    def test_upgrade_message_explains_persisted_menu_rows(self):
+        hook = AUR / "beam-tv.install"
+        result = subprocess.run(["bash", "-c", 'source "$1"; post_upgrade', "_", str(hook)],
+                                capture_output=True, text=True, timeout=30, check=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Keep jq installed until", result.stdout)
+        self.assertIn("beam menu install as your normal user", result.stdout)
+        self.assertIn("rolling back", result.stdout)
+        self.assertIn("reinstall jq", result.stdout)
+
     def test_they_share_the_install_message(self):
         for p in PACKAGES:
             self.assertEqual((AUR / p / "beam-tv.install").read_text(), (AUR / "beam-tv.install").read_text(), p)

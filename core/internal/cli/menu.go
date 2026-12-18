@@ -58,8 +58,10 @@ func menuRows() []menuRow {
 	quiet := func(cmd string) string { // a command that says only how it failed, in a notification
 		return `out=$(` + cmd + ` 2>&1) || notify-send -u critical TV "$(tail -n1 <<<"$out")"`
 	}
-	screen := func(layout string) string {
-		return "beam screen status --active=" + layout
+	screen := func(active string) string {
+		// Older Beam binaries ignore --active and print ordinary status with
+		// exit 0. Require the quiet successful predicate before showing a row.
+		return `out=$(beam screen status ` + active + ` 2>&1) && [ -z "$out" ]`
 	}
 	return []menuRow{
 		{key: "tv", icon: "󰔂", label: "TV", description: "Living-room TV, casting and the TV as a screen",
@@ -70,10 +72,10 @@ func menuRows() []menuRow {
 		{key: "tv.off", icon: "󰤂", label: "Turn TV Off", action: quiet("beam tv off")},
 		{key: "tv.screen", icon: "󰍹", label: "TV as a Screen", when: "command -v sunshine >/dev/null"},
 		{key: "tv.screen.extend", icon: "󰍹", label: "Extend to the TV", description: "The TV becomes an extra monitor",
-			checked: screen("extend"), action: quiet("beam screen extend")},
+			checked: screen("--active=extend"), action: quiet("beam screen extend")},
 		{key: "tv.screen.mirror", icon: "󰍺", label: "Mirror to the TV", description: "The TV shows this screen",
-			checked: screen("mirror"), action: quiet("beam screen mirror")},
-		{key: "tv.screen.off", icon: "󰶐", label: "Stop", when: "beam screen status --active",
+			checked: screen("--active=mirror"), action: quiet("beam screen mirror")},
+		{key: "tv.screen.off", icon: "󰶐", label: "Stop", when: screen("--active"),
 			action: quiet("beam screen off")},
 		{key: "tv.setup", icon: "󰐲", label: "Set Up a TV", description: "Find the TVs on this network and pair one",
 			action: term + " beam setup"},

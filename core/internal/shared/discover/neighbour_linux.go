@@ -27,6 +27,8 @@ var readNeighbourMessages = func(family int) ([]syscall.NetlinkMessage, error) {
 	return syscall.ParseNetlinkMessage(data)
 }
 
+var neighbourInterfaceByName = net.InterfaceByName
+
 func nativeMAC(host string) (string, bool) {
 	addr, err := netip.ParseAddr(host)
 	if err != nil {
@@ -34,17 +36,14 @@ func nativeMAC(host string) (string, bool) {
 	}
 	var index int32
 	if zone := addr.Zone(); zone != "" {
-		if n, err := strconv.ParseUint(zone, 10, 31); err == nil {
-			if n == 0 {
-				return "", false
-			}
+		// Like the network stack, prefer an interface's name even when it
+		// looks numeric, then fall back to an explicit interface index.
+		if iface, err := neighbourInterfaceByName(zone); err == nil {
+			index = int32(iface.Index)
+		} else if n, err := strconv.ParseUint(zone, 10, 31); err == nil && n != 0 {
 			index = int32(n)
 		} else {
-			iface, err := net.InterfaceByName(zone)
-			if err != nil {
-				return "", false
-			}
-			index = int32(iface.Index)
+			return "", false
 		}
 		addr = addr.WithZone("")
 	}

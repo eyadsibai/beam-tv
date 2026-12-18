@@ -3,6 +3,7 @@ package discover
 import (
 	"encoding/binary"
 	"errors"
+	"net"
 	"net/netip"
 	"syscall"
 	"testing"
@@ -166,6 +167,42 @@ func TestMACNativePreferenceAndFallback(t *testing.T) {
 			}
 			if want := c.family != 0; called != want {
 				t.Errorf("native lookup called = %v, want %v", called, want)
+			}
+		})
+	}
+}
+
+func TestNativeNeighbourResolvesZoneNameBeforeNumericIndex(t *testing.T) {
+	lookup, read := neighbourInterfaceByName, readNeighbourMessages
+	t.Cleanup(func() { neighbourInterfaceByName, readNeighbourMessages = lookup, read })
+	neighbourInterfaceByName = func(name string) (*net.Interface, error) {
+		if name == "7" || name == "0" {
+			return &net.Interface{Name: name, Index: 19}, nil
+		}
+		return nil, errors.New("no such interface")
+	}
+	readNeighbourMessages = func(family int) ([]syscall.NetlinkMessage, error) {
+		if family != syscall.AF_INET6 {
+			t.Fatalf("family %d, want IPv6", family)
+		}
+		return []syscall.NetlinkMessage{
+			neighbourMessage("fe80::20", 7, 0x02, []byte{2, 1, 2, 3, 4, 5}),
+			neighbourMessage("fe80::20", 19, 0x02, neighbourTestMAC),
+		}, nil
+	}
+	for _, tc := range []struct {
+		zone  string
+		want  string
+		found bool
+	}{
+		{"7", neighbourTestMACText, true},  // interface named 7, with index 19
+		{"0", neighbourTestMACText, true},  // also a name, despite zero not being an index
+		{"19", neighbourTestMACText, true}, // numeric index, no matching name
+		{"unknown", "", false},
+	} {
+		t.Run(tc.zone, func(t *testing.T) {
+			if got, found := nativeMAC("fe80::20%" + tc.zone); got != tc.want || found != tc.found {
+				t.Errorf("native MAC = %q, found %v; want %q, found %v", got, found, tc.want, tc.found)
 			}
 		})
 	}

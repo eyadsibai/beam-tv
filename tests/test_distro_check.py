@@ -34,7 +34,7 @@ class DistroCheckTest(unittest.TestCase):
                 self.assertNotIn("uv tool install", p.stdout)
                 # The clone is of this checkout, and beam setup (which asks questions) is left out
                 self.assertIn(f"git clone {ROOT} ~/dev/beam-tv", lines)
-                self.assertEqual(lines[-1], "~/dev/beam-tv/install.sh")
+                self.assertEqual(lines[-2:], ["~/dev/beam-tv/install.sh", 'export PATH="$HOME/.local/bin:$PATH"'])
                 self.assertNotIn("github.com", p.stdout)
 
     def test_every_marked_block_is_one_the_check_runs(self):

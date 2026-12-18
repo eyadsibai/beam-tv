@@ -50,6 +50,8 @@ The Homebrew formula, the AUR package and the Nix flake install the same require
 
 The AUR package lists the optional ones as optional dependencies; with Homebrew or Nix, install the ones you want alongside. FFmpeg remains a default dependency and some distributions, including Arch, may bring Python through FFmpeg’s other dependencies.
 
+**Updating or rolling back on Omarchy:** When you upgrade from a release whose menu entries use jq, keep jq installed until each affected user has run `beam menu install` as their normal user. This regenerates the persisted TV menu with the new Beam and removes the jq requirement. If you roll back to an older release, reinstall jq (`sudo pacman -S --needed jq`) and run `beam menu install` with that release as your normal user to restore its predicates.
+
 On Arch / Omarchy:
 
 ```sh
@@ -82,6 +84,7 @@ sudo apt update
 sudo apt install git curl ca-certificates ffmpeg golang-go
 git clone https://github.com/eyadsibai/beam-tv.git ~/dev/beam-tv
 ~/dev/beam-tv/install.sh
+export PATH="$HOME/.local/bin:$PATH"
 beam setup
 ```
 
@@ -94,6 +97,7 @@ Ubuntu 24.04's `golang-go` is Go 1.22; the first build fetches the Go 1.24 toolc
 sudo dnf install git ffmpeg-free golang
 git clone https://github.com/eyadsibai/beam-tv.git ~/dev/beam-tv
 ~/dev/beam-tv/install.sh
+export PATH="$HOME/.local/bin:$PATH"
 beam setup
 ```
 
