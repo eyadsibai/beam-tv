@@ -369,7 +369,9 @@ jobs:
         run: test -z "$(gofmt -l . | tee /dev/stderr)"
       - name: go vet
         working-directory: core
-        run: go vet ./...
+        run: |
+          go vet ./...
+          GOOS=darwin go vet ./...
       # The contract tests in Go run in a network of their own, with only loopback in it. Ubuntu
       # refuses them one until this is set; BEAM_TEST_OWN_NETWORK fails a run that has none
       # Sunshine's ports lie among those the system gives to connections out: a test's own
