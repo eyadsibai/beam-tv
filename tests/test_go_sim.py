@@ -8,6 +8,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+os.environ["BEAM_NO_DISCOVERY"] = "1"  # nothing here, or run from here, looks for devices on the LAN
+
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from sim import go_sim  # noqa: E402
 
