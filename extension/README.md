@@ -60,4 +60,4 @@ EOF
 
 ## Developing it
 
-Plain JavaScript modules, no build step and no dependencies. `tests/test_extension.py` checks the manifest (Manifest V3, the permissions above and no more) and, with Node installed, the pairing and the bookmarklet in `common.js`; `core/internal/contract/web` and `tests/contract/test_web_send.py` cover the `beam web` side.
+Plain JavaScript modules, no build step and no dependencies. `tests/test_extension.py` checks the manifest (Manifest V3, the permissions above and no more) and, with Node installed, the pairing and the bookmarklet in `common.js`; `core/internal/contract/web` and `core/internal/contract/websend` cover the `beam web` side.

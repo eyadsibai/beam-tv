@@ -300,21 +300,44 @@ func look(t *testing.T, does bool) {
 // What another's look holds for a moment, bound and not listening: it isn't in the way.
 func TestAnotherLookAtEveryAddress(t *testing.T) {
 	was := lookAgainAfter
-	lookAgainAfter = 500 * time.Millisecond // ten times what the other holds it for
 	defer func() { lookAgainAfter = was }()
-	port := freePort(t)
+	// Ask the kernel for a port on the wildcard socket itself. A port that
+	// was free on 127.0.0.1 can already be in use on another interface, or
+	// another test can take it between closing a listener and this bind.
+	syscall.ForkLock.RLock()
 	fd, err := syscall.Socket(syscall.AF_INET, syscall.SOCK_STREAM, 0)
+	if err == nil {
+		syscall.CloseOnExec(fd)
+	}
+	syscall.ForkLock.RUnlock()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := syscall.Bind(fd, &syscall.SockaddrInet4{Port: port}); err != nil { // no SO_REUSEADDR: in the way on Linux too
+	release := sync.OnceFunc(func() { syscall.Close(fd) })
+	defer release()
+	if err := syscall.Bind(fd, &syscall.SockaddrInet4{Port: 0}); err != nil { // no SO_REUSEADDR: in the way on Linux too
 		t.Fatal(err)
 	}
+	at, err := syscall.Getsockname(fd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := at.(*syscall.SockaddrInet4).Port
+	// Check that the chosen port is actually held before relinquishing it.
+	lookAgainAfter = 0
+	if err := heldOnEveryAddress("127.0.0.1", port); !errors.Is(err, syscall.EADDRINUSE) {
+		t.Fatalf("the other look wasn't in the way: %v", err)
+	}
+	lookAgainAfter = 500 * time.Millisecond // ten times what the other holds it for
+	closed := make(chan struct{})
 	go func() {
+		defer close(closed)
 		time.Sleep(50 * time.Millisecond)
-		syscall.Close(fd)
+		release()
 	}()
-	if err := heldOnEveryAddress("127.0.0.1", port); err != nil {
+	err = heldOnEveryAddress("127.0.0.1", port)
+	<-closed
+	if err != nil {
 		t.Error(err)
 	}
 }
