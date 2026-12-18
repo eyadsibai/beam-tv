@@ -51,7 +51,7 @@
 
       # ffmpeg-headless: every encoder and filter cast uses (VA-API, NVENC, x264, x265,
       # subtitles) without ffplay's GUI libraries. yt-dlp is optional and found on the user's PATH.
-      package = { lib, stdenvNoCC, makeBinaryWrapper, bashInteractive, python3, jq, ffmpeg-headless
+      package = { lib, stdenvNoCC, makeBinaryWrapper, bashInteractive, python3, jq, ffmpeg-headless, gitMinimal
                 , coreutils, iproute2, openssl, procps, util-linux, beam-core
                 , go, dbus }:
         stdenvNoCC.mkDerivation {
@@ -66,7 +66,8 @@
           # openssl: the Python simulators make their certificates with it (tests/sim/simcommon.py);
           # procps: test_emulator_script's StartTests look at the emulator's arguments with ps
           # bashInteractive: the completion tests require Bash's complete and compgen builtins.
-          nativeCheckInputs = [ bashInteractive python3 jq ffmpeg-headless openssl procps ];
+          # gitMinimal: the checkout installer and CI plan tests use local Git operations.
+          nativeCheckInputs = [ bashInteractive python3 jq ffmpeg-headless gitMinimal openssl procps ];
           # On Linux the tests run in a network of their own, where no connection out is given
           # one of the ports Sunshine needs (beam screen refuses to start while one is taken):
           # the sandbox's own network can't be told so. unshare and ip by path, so the tests'
