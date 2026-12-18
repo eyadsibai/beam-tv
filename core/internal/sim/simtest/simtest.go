@@ -23,8 +23,9 @@
 //   - the certificate, but for the name on it.
 //
 // testdata/<scenario>.txt is the Python simulator's transcript (go test -args -update writes
-// it, with BEAM_PYTHON_SIM set). Check compares the Go simulator with it, always, and the
-// Python one too when BEAM_PYTHON_SIM says how to start it.
+// it, with BEAM_PYTHON_SIM set). Check always compares the Go simulator with it. When TV.Script
+// is empty, its retired Python simulator's transcript stays as a golden fixture: it cannot be
+// regenerated. While TV.Script names a Python simulator, BEAM_PYTHON_SIM also checks that one.
 package simtest
 
 import (
@@ -107,7 +108,7 @@ type Sim interface {
 type TV struct {
 	Start   func() (Sim, error)
 	Python  []string                      // the Python simulator's options
-	Script  string                        // and its name in tests/sim
+	Script  string                        // its name in tests/sim (empty once retired)
 	TLS     int                           // the port that speaks TLS
 	Control int                           // the port of /_sim/
 	Reset   string                        // what the Python suite sends /_sim/set before each test
@@ -156,11 +157,15 @@ func Load(t *testing.T, path string) []Step {
 }
 
 // Check plays the steps to the Go simulator, and fails unless it says what testdata/<name>.txt
-// has the Python one saying. With BEAM_PYTHON_SIM set it holds the Python one to that as well.
+// has the Python one saying. With BEAM_PYTHON_SIM set and a Script, it checks the Python
+// simulator as well.
 func (tv TV) Check(t *testing.T, name string, steps []Step) {
 	t.Helper()
 	golden := filepath.Join("testdata", name+".txt")
-	if python := strings.Fields(os.Getenv("BEAM_PYTHON_SIM")); len(python) > 0 {
+	if *update && tv.Script == "" {
+		t.Fatal("-update cannot regenerate a retired simulator's transcript")
+	}
+	if python := strings.Fields(os.Getenv("BEAM_PYTHON_SIM")); tv.Script != "" && len(python) > 0 {
 		got := tv.python(t, python, steps)
 		if *update {
 			if err := os.WriteFile(golden, []byte(got), 0o644); err != nil {
