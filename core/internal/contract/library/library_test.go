@@ -1,12 +1,10 @@
 //go:build linux || darwin
 
 // Package library is beam library's contract: Jellyfin and Plex set up, listed, searched and
-// removed, against a server of each kind on 127.0.0.1 (standins_test.go). It's what of
-// tests/contract/test_beam_library.py has moved here so far (#351 moves the rest): how beam
-// library reads plain settings and refuses shell syntax.
+// removed, against a server of each kind on 127.0.0.1 (standins_test.go).
 //
-// After each test the token is looked for where it mustn't be (anything beam printed, any file
-// but its own), and the titles and the searches in Beam's log.
+// After each test credential checks cover Beam's output and files, plus titles and queries
+// in Beam's log.
 package library
 
 import (
@@ -14,6 +12,8 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -41,8 +41,11 @@ func newLibraries(t *testing.T) *libraries {
 func newLibrariesWith(t *testing.T, jf func(*testing.T) *server) *libraries {
 	t.Parallel()
 	l := &libraries{t: t, jf: jf(t), px: plex(t)}
-	// The servers are on loopback, which the bash beam's Python reaches only past no proxy
 	l.h = contract.New(t).With("no_proxy=127.0.0.1", "NO_PROXY=127.0.0.1")
+	// These commands don't control a TV or a speaker. Record any unexpected device tool.
+	for _, tool := range []string{"lgtv", "samsungtv", "androidtv", "cectv", "cast", "dlna", "tv-screen", "sonos", "uv", "cec-client", "adb", "avahi-resolve"} {
+		l.h.Stub(tool, `echo "`+tool+`" >> "$HOME/device-runs"; exit 99`)
+	}
 	t.Cleanup(l.nothingLeaked)
 	return l
 }
@@ -53,15 +56,25 @@ func (l *libraries) keys(elem ...string) string {
 
 // put sets up jf and px as beam library add leaves them, written rather than asked for, after
 // the config's lines set.
-func (l *libraries) put(set ...string) {
+func (l *libraries) put(set ...string) { l.putLibraries([]string{"jf", "px"}, set...) }
+
+func (l *libraries) putOnly(names ...string) { l.putLibraries(names) }
+
+func (l *libraries) putLibraries(names []string, set ...string) {
 	l.t.Helper()
-	l.h.Config(append(set, `BEAM_LIBRARY_jf='jellyfin `+l.jf.URL+` user=u1 server=jf-1'`,
-		`BEAM_LIBRARY_px='plex `+l.px.URL+` server=px-1'`)...)
+	lines := map[string]string{"jf": `BEAM_LIBRARY_jf='jellyfin ` + l.jf.URL + ` user=u1 server=jf-1'`,
+		"px": `BEAM_LIBRARY_px='plex ` + l.px.URL + ` server=px-1'`}
+	urls := map[string]string{"jf": l.jf.URL, "px": l.px.URL}
+	for _, name := range names {
+		set = append(set, lines[name])
+	}
+	l.h.Config(set...)
 	if err := os.MkdirAll(l.keys(), 0o700); err != nil {
 		l.t.Fatal(err)
 	}
-	l.token("jf", object{"url": l.jf.URL, "token": token})
-	l.token("px", object{"url": l.px.URL, "token": token})
+	for _, name := range names {
+		l.token(name, object{"url": urls[name], "token": token})
+	}
 }
 
 func (l *libraries) token(name string, o object) {
@@ -73,7 +86,12 @@ func (l *libraries) token(name string, o object) {
 // beam runs beam library with these arguments, on home h (l's, or one With more).
 func (l *libraries) beam(h *contract.Home, args ...string) *contract.Result {
 	l.t.Helper()
-	r := h.Beam(append([]string{"library"}, args...)...)
+	return l.call(h, append([]string{"library"}, args...)...)
+}
+
+func (l *libraries) call(h *contract.Home, args ...string) *contract.Result {
+	l.t.Helper()
+	r := h.Beam(args...)
 	l.shown = append(l.shown, r.Out, r.Err)
 	return r
 }
@@ -81,12 +99,109 @@ func (l *libraries) beam(h *contract.Home, args ...string) *contract.Result {
 // rows is what beam library <args> --json lists.
 func (l *libraries) rows(h *contract.Home, args ...string) []object {
 	l.t.Helper()
+	return l.rowsWithError(h, "", args...)
+}
+
+func (l *libraries) rowsWithError(h *contract.Home, stderr string, args ...string) []object {
+	l.t.Helper()
 	r := l.beam(h, append(args, "--json")...)
+	r.WantMatch(0, `\[.*\]\n`, regexp.QuoteMeta(stderr))
 	var rows []object
 	if err := json.Unmarshal([]byte(r.Out), &rows); r.Code != 0 || err != nil {
 		l.t.Fatalf("beam library %s --json: exit %d, %v\nstdout %q\nstderr %q", strings.Join(args, " "), r.Code, err, r.Out, r.Err)
 	}
 	return rows
+}
+
+func (l *libraries) ids(args ...string) []string {
+	l.t.Helper()
+	return rowIDs(l.t, l.rows(l.h, args...))
+}
+
+func rowIDs(t *testing.T, rows []object) []string {
+	t.Helper()
+	var ids []string
+	for _, row := range rows {
+		id, ok := row["id"].(string)
+		if !ok {
+			t.Fatal("a library row is missing its ID")
+		}
+		ids = append(ids, id)
+	}
+	return ids
+}
+
+func (l *libraries) configPath() string    { return l.h.Path("config/beam/config") }
+func (l *libraries) learnedPath() string   { return l.h.Path("state/beam/learned") }
+func (l *libraries) positionsPath() string { return l.h.Path("state/cast/positions.json") }
+
+func (l *libraries) read(path string) string {
+	l.t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		l.t.Fatal(err)
+	}
+	return string(b)
+}
+
+func (l *libraries) config() string {
+	l.t.Helper()
+	return l.read(l.configPath())
+}
+
+func (l *libraries) log() string {
+	l.t.Helper()
+	return l.read(l.h.Path("state/beam/beam.log"))
+}
+
+func (l *libraries) write(path, text string) {
+	l.t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		l.t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+		l.t.Fatal(err)
+	}
+}
+
+func (l *libraries) writeJSON(path string, data any) {
+	l.t.Helper()
+	b, err := json.Marshal(data)
+	if err != nil {
+		l.t.Fatal(err)
+	}
+	l.write(path, string(b))
+}
+
+func (l *libraries) wantToken(name string, want object) {
+	l.t.Helper()
+	got := decodeObject(l.t, l.read(l.keys(name+".token")))
+	if !reflect.DeepEqual(got, want) {
+		l.t.Errorf("wrong saved credential record for %s", name)
+	}
+}
+
+func decodeObject(t *testing.T, data string) object {
+	t.Helper()
+	var v object
+	if err := json.Unmarshal([]byte(data), &v); err != nil || v == nil {
+		t.Fatalf("invalid JSON object (%v)", err)
+	}
+	return v
+}
+
+func wantEqual(t *testing.T, what string, got, want any) {
+	t.Helper()
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("%s: got %#v, want %#v", what, got, want)
+	}
+}
+
+func absent(t *testing.T, path string) {
+	t.Helper()
+	if _, err := os.Lstat(path); !os.IsNotExist(err) {
+		t.Errorf("%s should be absent (%v)", path, err)
+	}
 }
 
 // eachCommand: every command of beam library works, with both libraries.
@@ -129,16 +244,23 @@ func equal(a, b [][3]any) bool {
 // titles and the searches aren't in the log.
 func (l *libraries) nothingLeaked() {
 	t := l.t
+	absent(t, l.h.Path("device-runs"))
 	for _, text := range l.shown {
 		if strings.Contains(text, token) || strings.Contains(text, password) {
 			t.Error("printed a library credential")
 		}
 	}
-	filepath.WalkDir(l.h.Dir, func(path string, d fs.DirEntry, err error) error {
-		if err != nil || !d.Type().IsRegular() {
+	if err := filepath.WalkDir(l.h.Dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if !d.Type().IsRegular() {
 			return nil
 		}
-		b, _ := os.ReadFile(path)
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
 		if strings.Contains(string(b), password) || filepath.Dir(path) != l.keys() && strings.Contains(string(b), token) {
 			t.Errorf("saved a library credential in %s", path)
 		}
@@ -150,7 +272,9 @@ func (l *libraries) nothingLeaked() {
 			}
 		}
 		return nil
-	})
+	}); err != nil {
+		t.Errorf("checking the home for private data: %v", err)
+	}
 }
 
 // ---------- plain settings ----------
