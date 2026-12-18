@@ -8,9 +8,9 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/device"
 )
 
-// The auto-selection failure should only claim detection for a concrete port
-// in cec-client's own open-failure line. The port and raw output are never
-// copied into the auto-selection diagnostic.
+// The auto-selection failure should only claim detection or failed detection
+// for cec-client's own diagnostics, never from unrelated output. The port
+// and raw output are never copied into the auto-selection diagnostic.
 func TestAutoOpenFailureEvidence(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
@@ -19,6 +19,12 @@ func TestAutoOpenFailureEvidence(t *testing.T) {
 	}{
 		{"no adapter", []string{"autodetect FAILED"}, "no HDMI-CEC adapter found"},
 		{"held no adapter", []string{"no serial port given. trying autodetect: FAILED"}, "no HDMI-CEC adapter found"},
+		{"no adapter error prefix", []string{"ERROR:   autodetect FAILED"}, "no HDMI-CEC adapter found"},
+		{"held no adapter error prefix", []string{"ERROR:   no serial port given. trying autodetect: FAILED"}, "no HDMI-CEC adapter found"},
+		{"unrelated autodetect prefix", []string{"unrelated text: autodetect FAILED"}, "couldn't open an HDMI-CEC adapter"},
+		{"unrelated autodetect suffix", []string{"autodetect FAILED was an earlier message"}, "couldn't open an HDMI-CEC adapter"},
+		{"unrelated held autodetect prefix", []string{"ERROR: previous operation: no serial port given. trying autodetect: FAILED"}, "couldn't open an HDMI-CEC adapter"},
+		{"unrelated held autodetect suffix", []string{"no serial port given. trying autodetect: FAILED (from another process)"}, "couldn't open an HDMI-CEC adapter"},
 		{"busy detected USB", []string{"ERROR: could not open a connection (try 1)", "unable to open the device on port /dev/ttyACM0"}, "couldn't open the detected HDMI-CEC adapter"},
 		{"permission denied detected Linux", []string{"ERROR: permission denied", "unable to open the device on port /dev/cec0"}, "couldn't open the detected HDMI-CEC adapter"},
 		{"detected named port", []string{"unable to open the device on port RPI"}, "couldn't open the detected HDMI-CEC adapter"},

@@ -124,12 +124,10 @@ func (d *Driver) openFailure(lines []string) error {
 			continue
 		}
 		failed = true
-		if _, after, ok := strings.Cut(line, "autodetect"); ok && strings.Contains(after, "FAILED") {
-			absent = true
-		}
+		diagnostic := py.Strip(strings.TrimPrefix(py.Strip(line), "ERROR:"))
+		absent = absent || diagnostic == "autodetect FAILED" || diagnostic == "no serial port given. trying autodetect: FAILED"
 		// With auto, libcec names the concrete port it found when opening
 		// fails. Do not claim detection from a generic failure or "auto".
-		diagnostic := py.Strip(strings.TrimPrefix(py.Strip(line), "ERROR:"))
 		if port, ok := strings.CutPrefix(diagnostic, "unable to open the device on port "); ok {
 			port = py.Strip(port)
 			detected = detected || adapterRE.MatchString(port) && !strings.EqualFold(port, "auto")
