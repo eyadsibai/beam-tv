@@ -42,7 +42,15 @@ func (b *beam) mpris(args []string) int {
 		os.Setenv("BEAM_SONOS", b.wantSp)
 	}
 	kind, speaker := "lg", false // lg with no TV set up, as tvcommon.tv_brand
+	// A setting is the config's, else the environment's: through beam, config wins
+	setting := os.Getenv
 	if s, err := config.Settings(); err == nil {
+		setting = func(key string) string {
+			if s.Has(key) {
+				return s.Value(key)
+			}
+			return os.Getenv(key)
+		}
 		tv, err := config.ResolveTV(b.wantTV, s)
 		if err == nil && tv != nil && tv.Value("kind") != "" {
 			kind = tv.Value("kind")
@@ -70,8 +78,10 @@ func (b *beam) mpris(args []string) int {
 	if st, err := os.Stat(cast); err != nil || st.IsDir() || st.Mode()&0o111 == 0 {
 		cast = lookPath("cast")
 	}
+	calls := mpris.Calls{Off: mpris.CallOff(setting("BEAM_CALL_PAUSE")),
+		Apps: mpris.CallWords(setting("BEAM_CALL_APPS")), Ignore: mpris.CallWords(setting("BEAM_CALL_IGNORE"))}
 	return mpris.Run(args, mpris.Options{Stdout: b.stdout, Stderr: b.stderr, Beam: beam, Cast: cast, Kind: kind,
-		Speaker: speaker})
+		Speaker: speaker, Calls: calls})
 }
 
 // lookPath is name's path on the PATH, else name.

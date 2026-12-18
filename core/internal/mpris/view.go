@@ -38,6 +38,13 @@ something on the TV to control, so the laptop's own players keep the media keys
 the rest of the time. A second copy exits quietly. Settings come from
 ~/.config/beam/config (or the environment): BEAM_TV (dlna, chromecast: casting only), BEAM_SPEAKER or
 BEAM_SONOS (when a speaker is linked, volume isn't offered here, since ` + "`beam vol`" + ` would change the speaker).
+
+While this computer is on a call (Teams, Zoom, Meet, Slack, Discord, ...: any app
+using a microphone, seen through pactl), what's playing on the TV is paused, and
+played again when the call ends, unless a key was pressed in between or something
+else is on by then. Dictation, level meters and recorders don't count.
+BEAM_CALL_PAUSE=off turns it off; BEAM_CALL_APPS="zoom, teams" counts only the apps
+named (part of the name, any case); BEAM_CALL_IGNORE adds apps that never count.
 `
 
 const (

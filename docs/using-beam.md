@@ -231,6 +231,8 @@ cp ~/dev/beam-tv/examples/systemd/beam-mpris.service ~/.config/systemd/user/
 systemctl --user daemon-reload && systemctl --user enable --now beam-mpris.service
 ```
 
+It also pauses the TV for calls. When an app starts using the microphone (Teams, Zoom, Meet in the browser, Slack, Discord, ...), what's playing on the TV is paused, and when the call ends it plays again, unless you pressed a key in the meantime or something else is on the TV by then. Dictation tools, level meters and recorders don't count, and a microphone opened for a moment doesn't either. It needs `pactl` (PipeWire's or PulseAudio's). Turn it off with `BEAM_CALL_PAUSE=off` in the config, or name the only apps that count with `BEAM_CALL_APPS="zoom, teams"` ([settings](configuration.md)).
+
 LG, Samsung and Android TVs don't say whether an app is playing or paused, so for apps the player's state follows the keys you press; casting reports the real position, and seeking works.
 
 ### From Jellyfin or Plex

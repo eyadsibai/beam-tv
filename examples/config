@@ -25,6 +25,12 @@
 # current TV can open (see: beam apps). Android TV also takes package names (com.example.app).
 # BEAM_APPS="Netflix, YouTube, Prime Video, Plex"
 
+# Media keys (beam mpris): the TV is paused while this computer is on a call, and played
+# again after. Any app using the microphone counts, but dictation and level meters.
+# BEAM_CALL_PAUSE=on             # on | off
+# BEAM_CALL_APPS="zoom, teams"   # only these count (part of the name, any case)
+# BEAM_CALL_IGNORE="discord"     # these never count
+
 # Casting
 # Replace /home/you with your home directory before uncommenting.
 # BEAM_VIDEO_DIRS="/home/you/Videos:/home/you/Downloads:/home/you/Movies"
