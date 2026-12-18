@@ -9,8 +9,8 @@ binary from a staged release; in simulator mode it can also be built from the ch
 
 Two targets:
 
-  the simulators (default) lg-sim on a loopback address of its own, as the
-                           only TV in a scratch config, and two sonos-sim
+  the simulators (default) the Python LG simulator (lgtv_sim.py) on a loopback address
+                           of its own, as the only TV in a scratch config, and two sonos-sim
                            speakers (den and kitchen), each on port 1400 of a loopback address
                            of its own; the TV is linked to den only in the speaker journeys.
                            The tests also read the simulators' state
@@ -562,7 +562,7 @@ class Install:
 # ---------- the simulator ----------
 
 class SimTarget:
-    """lg-sim as the TV called living, with its DLNA renderer (for beam
+    """The Python LG simulator as the TV called living, with its DLNA renderer (for beam
     cast) and, inside tests/e2e/run's namespace, its Wake-on-LAN listener."""
 
     real = False
