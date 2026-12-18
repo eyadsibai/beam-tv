@@ -36,7 +36,17 @@ jobs:
       - name: Require successful macOS CI on this commit
         env:
           GH_TOKEN: ${{ github.token }}
-        run: .github/macos-check.sh require "$(git rev-parse HEAD)"
+        run: |
+          # A replayed historical tag may predate the verifier. Read it from
+          # the revision of this workflow, while keeping the tag checked out.
+          target=$(git rev-parse HEAD)
+          if ! git cat-file -e "$GITHUB_WORKFLOW_SHA^{commit}"; then
+            git fetch --no-tags origin "$GITHUB_WORKFLOW_SHA"
+          fi
+          checker=$(mktemp "$RUNNER_TEMP/beam-macos-check.XXXXXX")
+          trap 'rm -f -- "$checker"' EXIT
+          git show "$GITHUB_WORKFLOW_SHA:.github/macos-check.sh" > "$checker"
+          bash "$checker" require "$target"
 
       - name: Build Beam.app
         run: |
