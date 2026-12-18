@@ -50,7 +50,9 @@ func numEqual(v any, n int) bool {
 	return false
 }
 
-func asInt(v any) (int, bool) {
+// Volume is clamped by the caller, so only volume conversion may saturate.
+// A drop threshold must be represented exactly after Python-style truncation.
+func asInt(v any, clamp bool) (int, bool) {
 	if n, ok := v.(py.Number); ok && !n.IsFloat() {
 		v = string(n)
 	}
@@ -61,21 +63,29 @@ func asInt(v any) (int, bool) {
 		}
 		if !i.IsInt64() {
 			if i.Sign() < 0 {
-				return math.MinInt, true
+				return math.MinInt, clamp
 			}
-			return math.MaxInt, true
+			return math.MaxInt, clamp
 		}
-		return int(max(int64(math.MinInt), min(int64(math.MaxInt), i.Int64()))), true
+		n := i.Int64()
+		if n < int64(math.MinInt) {
+			return math.MinInt, clamp
+		}
+		if n > int64(math.MaxInt) {
+			return math.MaxInt, clamp
+		}
+		return int(n), true
 	}
 	f, ok := asFloat(v)
 	if !ok {
 		return 0, false
 	}
-	if f >= float64(math.MaxInt) {
-		return math.MaxInt, true
+	f = math.Trunc(f)
+	if f >= -float64(math.MinInt) {
+		return math.MaxInt, clamp
 	}
-	if f <= float64(math.MinInt) {
-		return math.MinInt, true
+	if f < float64(math.MinInt) {
+		return math.MinInt, clamp
 	}
 	return int(f), true
 }
@@ -97,7 +107,7 @@ func (s *Sim) parseControlLocked(p *py.Object) (parsedControl, error) {
 		hasMedia, update.refuse = false, false
 	}
 	if p.Has("volume") {
-		v, ok := asInt(p.Get("volume"))
+		v, ok := asInt(p.Get("volume"), true)
 		if !ok {
 			return update, errors.New("volume is an integer")
 		}
@@ -126,7 +136,7 @@ func (s *Sim) parseControlLocked(p *py.Object) (parsedControl, error) {
 		}
 	}
 	if p.Has("drop_after") {
-		n, ok := asInt(p.Get("drop_after"))
+		n, ok := asInt(p.Get("drop_after"), false)
 		if !ok {
 			return update, errors.New("drop_after is an integer")
 		}

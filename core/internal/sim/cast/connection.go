@@ -162,6 +162,47 @@ func (s *Sim) pinger(c *connection) {
 	}
 }
 
+// Opaque request fields can end up in logs, state and broadcast replies. Keep
+// their exact values, but reject numbers that would serialize as Infinity or
+// exceed the float64 range of the control API's JSON consumers.
+func finiteNumbers(v any) bool {
+	switch value := v.(type) {
+	case py.Number:
+		_, ok := asFloat(value)
+		return ok
+	case *py.Object:
+		for _, field := range value.Vals {
+			if !finiteNumbers(field) {
+				return false
+			}
+		}
+	case []any:
+		for _, item := range value {
+			if !finiteNumbers(item) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+type loadTiming struct {
+	duration, start float64
+}
+
+func (s *Sim) loadTimingLocked(p *py.Object) (loadTiming, bool) {
+	timing := loadTiming{duration: s.duration}
+	var ok bool
+	if info := py.AsObject(p.Get("media")); info.Has("duration") {
+		timing.duration, ok = asFloat(info.Get("duration"))
+		if !ok {
+			return timing, false
+		}
+	}
+	timing.start, ok = floatOrZero(p.Get("currentTime"))
+	return timing, ok
+}
+
 func (s *Sim) handleLocked(c *connection, msg castv2.Message) bool {
 	payload := msg.Payload
 	if payload == "" {
@@ -172,10 +213,26 @@ func (s *Sim) handleLocked(c *connection, msg castv2.Message) bool {
 	if err != nil || p == nil {
 		return true
 	}
+	if !finiteNumbers(p) {
+		return false
+	}
+	kind, _ := p.Get("type").(string)
+	mediaCommand := msg.Namespace == castv2.NSMedia && s.app != nil && msg.Dest == s.app.transport && supports(s.app, castv2.NSMedia)
+	var timing loadTiming
+	if mediaCommand && kind == "LOAD" {
+		// Validate the timing before recording or interrupting playback. The
+		// media handler retains the existing malformed-media shape behavior.
+		if info := p.Get("media"); py.AsObject(info) != nil || !py.Truthy(info) {
+			var ok bool
+			timing, ok = s.loadTimingLocked(p)
+			if !ok {
+				return false
+			}
+		}
+	}
 	if msg.Source != "" {
 		c.peer = msg.Source
 	}
-	kind, _ := p.Get("type").(string)
 	rid := any(0)
 	if p.Has("requestId") {
 		rid = p.Get("requestId")
@@ -199,8 +256,8 @@ func (s *Sim) handleLocked(c *connection, msg castv2.Message) bool {
 			return s.receiveLocked(c, kind, rid, p)
 		}
 	case castv2.NSMedia:
-		if s.app != nil && msg.Dest == s.app.transport && supports(s.app, castv2.NSMedia) {
-			return s.mediaCommandLocked(c, kind, rid, p)
+		if mediaCommand {
+			return s.mediaCommandLocked(c, kind, rid, p, timing)
 		}
 	case castv2.NSMDX:
 		if s.app != nil && msg.Dest == s.app.transport && s.app.id == castv2.YouTubeApp && kind == "getMdxSessionStatus" && !s.noMDX {
@@ -257,7 +314,7 @@ func (s *Sim) receiveLocked(c *connection, kind string, rid any, p *py.Object) b
 	return true
 }
 
-func (s *Sim) mediaCommandLocked(c *connection, kind string, rid any, p *py.Object) bool {
+func (s *Sim) mediaCommandLocked(c *connection, kind string, rid any, p *py.Object, timing loadTiming) bool {
 	send := func(st *py.Object) { s.sendLocked(c, s.app.transport, castv2.NSMedia, st) }
 	refuse := func(why string) { send(simkit.Dict("type", "INVALID_REQUEST", "requestId", rid, "reason", why)) }
 	switch kind {
@@ -285,14 +342,6 @@ func (s *Sim) mediaCommandLocked(c *connection, kind string, rid any, p *py.Obje
 		if !info.Has("duration") {
 			info.Set("duration", number(s.duration))
 		}
-		duration, ok := asFloat(info.Get("duration"))
-		if !ok {
-			return false
-		}
-		start, ok := floatOrZero(p.Get("currentTime"))
-		if !ok {
-			return false
-		}
 		state := "PLAYING"
 		if p.Has("autoplay") && !py.Truthy(p.Get("autoplay")) {
 			state = "PAUSED"
@@ -301,7 +350,7 @@ func (s *Sim) mediaCommandLocked(c *connection, kind string, rid any, p *py.Obje
 		if !py.Truthy(active) {
 			active = []any{}
 		}
-		s.media = &media{id: s.nextLocked(), info: info, duration: duration, state: state, at: start, since: time.Now(), active: active}
+		s.media = &media{id: s.nextLocked(), info: info, duration: timing.duration, state: state, at: timing.start, since: time.Now(), active: active}
 		s.lastIdle = nil
 		send(s.mediaLocked(rid))
 		s.broadcastMediaLocked(c)

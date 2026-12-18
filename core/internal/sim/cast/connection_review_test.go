@@ -4,14 +4,19 @@ package cast
 
 import (
 	"crypto/tls"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
+	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/castv2"
 	"github.com/eyadsibai/beam-tv/core/internal/sim/simkit"
 )
@@ -206,5 +211,137 @@ func TestCastHalfCloseCanBeAborted(t *testing.T) {
 				t.Fatalf("sent queued reply despite %s: %+v", mode, reply)
 			}
 		})
+	}
+}
+
+func sendReviewCast(t *testing.T, c net.Conn, namespace, dest, payload string) {
+	t.Helper()
+	c.SetDeadline(time.Now().Add(3 * time.Second))
+	frame, err := (castv2.Message{Source: "sender-review", Dest: dest, Namespace: namespace, Payload: payload}).Frame()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Write(frame); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func readReviewMedia(t *testing.T, c net.Conn, id int) *py.Object {
+	t.Helper()
+	msg, err := castv2.ReadFrame(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := py.Load([]byte(msg.Payload))
+	if err != nil {
+		t.Fatal(err)
+	}
+	reply := py.AsObject(data)
+	if msg.Namespace != castv2.NSMedia || reply.Get("type") != "MEDIA_STATUS" || !numEqual(reply.Get("requestId"), id) {
+		t.Fatalf("unexpected media reply: %+v", msg)
+	}
+	items, _ := reply.Get("status").([]any)
+	if len(items) != 1 {
+		t.Fatalf("expected one media session: %s", msg.Payload)
+	}
+	return py.AsObject(items[0])
+}
+
+func reviewCastState(t *testing.T, s *Sim) []byte {
+	t.Helper()
+	tr := &http.Transport{DisableKeepAlives: true}
+	defer tr.CloseIdleConnections()
+	client := &http.Client{Transport: tr, Timeout: 3 * time.Second}
+	addr := net.JoinHostPort(s.Host(), strconv.Itoa(HTTPPort))
+	resp, err := client.Get("http://" + addr + "/_sim/state")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	data, err := io.ReadAll(resp.Body)
+	if err != nil || resp.StatusCode != http.StatusOK {
+		t.Fatalf("state: %d, %v", resp.StatusCode, err)
+	}
+	var state any
+	if err := json.Unmarshal(data, &state); err != nil {
+		t.Errorf("simulator state could not be decoded: %v", err)
+	}
+	return data
+}
+
+func TestInvalidLoadNumbersPreservePreviousSession(t *testing.T) {
+	large := "1" + strings.Repeat("0", 309)
+	for _, tc := range []struct{ name, payload string }{
+		{"nested metadata", `{"type":"LOAD","requestId":2,"media":{"contentId":"new.mp4","customData":{"ratings":[{"value":1e309}]}}}`},
+		{"opaque huge integer", `{"type":"LOAD","requestId":2,"media":{"contentId":"new.mp4","customData":{"rating":` + large + `}}}`},
+		{"start overflow", `{"type":"LOAD","requestId":2,"media":{"contentId":"new.mp4"},"currentTime":1e309}`},
+		{"duration overflow", `{"type":"LOAD","requestId":2,"media":{"contentId":"new.mp4","duration":1e309}}`},
+		{"invalid start string", `{"type":"LOAD","requestId":2,"media":{"contentId":"new.mp4"},"currentTime":"bad"}`},
+		{"invalid duration string", `{"type":"LOAD","requestId":2,"media":{"contentId":"new.mp4","duration":"bad"}}`},
+		{"request ID", `{"type":"LOAD","requestId":1e309,"media":{"contentId":"new.mp4"}}`},
+		{"autoplay", `{"type":"LOAD","requestId":2,"media":{"contentId":"new.mp4"},"autoplay":1e309}`},
+		{"active tracks", `{"type":"LOAD","requestId":2,"media":{"contentId":"new.mp4"},"activeTrackIds":[1e309]}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newControlSim(t)
+			if err := s.Set(map[string]any{"speed": 0, "no_pong": true, "playing": map[string]any{"url": "old.mp4", "state": "PAUSED"}}); err != nil {
+				t.Fatal(err)
+			}
+			s.mu.Lock()
+			transport := s.app.transport
+			s.mu.Unlock()
+			observer := openControlSender(t, s)
+			sendReviewCast(t, observer, castv2.NSConnection, transport, `{"type":"CONNECT"}`)
+			sendReviewCast(t, observer, castv2.NSMedia, transport, `{"type":"GET_STATUS","requestId":1}`)
+			old := readReviewMedia(t, observer, 1)
+			oldID := old.Get("mediaSessionId")
+			c := openControlSender(t, s)
+			askControlStatus(t, c, 1)
+			before := s.State()
+			// Rejection closes only the invalid sender. Its request must not
+			// change any remaining fixture state or either message log.
+			before.Set("connections", 1)
+			sendReviewCast(t, c, castv2.NSMedia, transport, tc.payload)
+			if reply, err := castv2.ReadFrame(c); err == nil {
+				t.Errorf("invalid LOAD returned a reply: %+v", reply)
+			} else if ne, ok := err.(net.Error); ok && ne.Timeout() {
+				t.Errorf("invalid LOAD did not close the sender: %v", err)
+			}
+			c.Close()
+			deadline := time.Now().Add(time.Second)
+			for !numEqual(s.State().Get("connections"), 1) && time.Now().Before(deadline) {
+				time.Sleep(time.Millisecond)
+			}
+			if got, want := string(reviewCastState(t, s)), py.Dumps(before, true); got != want {
+				t.Errorf("invalid LOAD changed the fixture\nbefore: %s\n after: %s", want, got)
+			}
+			sendReviewCast(t, observer, castv2.NSMedia, transport, `{"type":"GET_STATUS","requestId":3}`)
+			still := readReviewMedia(t, observer, 3)
+			if still.Get("mediaSessionId") != oldID || py.AsObject(still.Get("media")).Get("contentId") != "old.mp4" {
+				t.Fatalf("previous session was replaced: %s", py.Dumps(still, true))
+			}
+		})
+	}
+}
+
+func TestLoadKeepsOrdinaryOpaqueNumbers(t *testing.T) {
+	s := newControlSim(t)
+	if err := s.Set(map[string]any{"app": castv2.MediaReceiver, "speed": 0, "no_pong": true}); err != nil {
+		t.Fatal(err)
+	}
+	s.mu.Lock()
+	transport := s.app.transport
+	s.mu.Unlock()
+	c := openControlSender(t, s)
+	const large = "9007199254740993"
+	sendReviewCast(t, c, castv2.NSMedia, transport, fmt.Sprintf(`{"type":"LOAD","requestId":1,"autoplay":false,"media":{"contentId":"new.mp4","customData":{"rating":42,"large":%s}}}`, large))
+	item := readReviewMedia(t, c, 1)
+	custom := py.AsObject(py.AsObject(item.Get("media")).Get("customData"))
+	if custom.Get("rating") != py.Number("42") || custom.Get("large") != py.Number(large) {
+		t.Fatalf("opaque metadata changed: %s", py.Dumps(custom, true))
+	}
+	state := reviewCastState(t, s)
+	if !strings.Contains(string(state), `"rating": 42, "large": `+large) {
+		t.Fatalf("opaque metadata lost its original number in state: %s", state)
 	}
 }

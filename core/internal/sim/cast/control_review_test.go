@@ -6,6 +6,7 @@ import (
 	"crypto/tls"
 	"fmt"
 	"io"
+	"math"
 	"net"
 	"net/http"
 	"strconv"
@@ -191,5 +192,51 @@ func TestRefusalReopenFailureLeavesControlUnchanged(t *testing.T) {
 			}
 			askControlStatus(t, openControlSender(t, s), 1)
 		})
+	}
+}
+
+func TestDropAfterRejectsOverflowAtomically(t *testing.T) {
+	s := newControlSim(t)
+	if err := s.Set(map[string]any{"drop_after": 3}); err != nil {
+		t.Fatal(err)
+	}
+	before := py.Dumps(s.State(), true)
+	large := "1" + strings.Repeat("0", 309)
+	for _, value := range []string{large, "-" + large, strconv.Quote(large), strconv.Quote("-" + large), "1e20", "-1e20"} {
+		code, reply := postControl(t, s, `{"name":"changed","drop_after":`+value+`}`)
+		if code != http.StatusBadRequest {
+			t.Errorf("drop_after %s: status %d, %s", value, code, reply)
+		}
+		if after := py.Dumps(s.State(), true); before != after {
+			t.Errorf("out-of-range drop_after changed state: %s", after)
+		}
+	}
+}
+
+func TestDropAfterInvalidTypeMessage(t *testing.T) {
+	s := newControlSim(t)
+	for _, value := range []string{`"bad"`, `null`, `{}`} {
+		code, reply := postControl(t, s, `{"drop_after":`+value+`}`)
+		if code != http.StatusBadRequest || reply != `{"error": "drop_after is an integer"}` {
+			t.Errorf("drop_after %s: status %d, %s", value, code, reply)
+		}
+	}
+}
+
+func TestDropAfterPreservesRepresentableThreshold(t *testing.T) {
+	s := newControlSim(t)
+	for _, tc := range []struct {
+		value string
+		want  int
+	}{
+		{strconv.Itoa(math.MaxInt), math.MaxInt},
+		{strconv.Itoa(math.MinInt), math.MinInt},
+		{strconv.Quote(strconv.Itoa(math.MaxInt)), math.MaxInt},
+		{"1.9", 1}, {"-1.9", -1}, {"0", 0},
+	} {
+		code, reply := postControl(t, s, `{"drop_after":`+tc.value+`}`)
+		if code != http.StatusOK || s.State().Get("drop_after") != tc.want {
+			t.Errorf("drop_after %s: want exact %d; status %d, %s", tc.value, tc.want, code, reply)
+		}
 	}
 }
