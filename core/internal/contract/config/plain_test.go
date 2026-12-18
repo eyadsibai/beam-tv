@@ -196,10 +196,18 @@ func TestAnyOtherIsRefusedWhateverTheCommand(t *testing.T) {
 func TestTheLearnedFileToo(t *testing.T) {
 	goOnly(t)
 	h := newSameHome(t)
-	learned := "X=$(echo tv)\n"
+	marker := h.Path("ran-learned")
+	learned := "X=$(touch '" + marker + "'; echo tv)\n"
 	settle(t, h, tvA, &learned)
-	refusedAt(t, h, h.Path(learnedFile), 1, "tvs")
-	refusedAt(t, h, h.Path(learnedFile), 1, "use", "a")
+	for _, args := range [][]string{{"tvs"}, {"use", "a"}} {
+		refusedAt(t, h, h.Path(learnedFile), 1, args...)
+		if got := read(t, h, learnedFile); got != learned {
+			t.Errorf("beam %s changed the learned file to %q", strings.Join(args, " "), got)
+		}
+		if _, err := os.Lstat(marker); !os.IsNotExist(err) {
+			t.Errorf("beam %s: learned substitution marker stat = %v, want not exist", strings.Join(args, " "), err)
+		}
+	}
 }
 
 func TestItsFirstLineThatIsnt(t *testing.T) {
@@ -229,13 +237,18 @@ func TestTheDoctorSaysWhichLine(t *testing.T) {
 		h.Stub(tool, "exit 99")
 	}
 	must(t, os.MkdirAll(h.Path("config/beam/keys/library"), 0o700))
-	for _, c := range []struct{ more, fix string }{
-		{"BEAM_VIDEO_DIRS=\"$HOME/a\"\nADDR=$(echo 127.0.0.9)\n", "write it as BEAM_VIDEO_DIRS=" + h.Path() + "/a"},
-		{"if true; then :; fi\n", "make it a NAME=value line, a comment or a blank line"},
+	const tv = "BEAM_TV_living=\"dlna 127.0.0.9\"\n"
+	for _, c := range []struct {
+		text, fix string
+		line      int
+	}{
+		{tv + "BEAM_VIDEO_DIRS=\"$HOME/a\"\nADDR=$(echo 127.0.0.9)\n", "write it as BEAM_VIDEO_DIRS=" + h.Path() + "/a", 2},
+		{tv + "if true; then :; fi\n", "make it a NAME=value line, a comment or a blank line", 2},
+		{"\ufeffBEAM_VIDEO_DIRS=/films\n" + tv, "a byte order mark starts the file, which makes its first line no setting: save it without one", 1},
 	} {
-		settle(t, h, "BEAM_TV_living=\"dlna 127.0.0.9\"\n"+c.more, nil)
+		settle(t, h, c.text, nil)
 		got := doctorSaid(t, h, "config", "plain settings")
-		want := check{"config", "plain settings", "fail", "line 2 of " + h.Path(configFile) + " isn't a plain value", c.fix}
+		want := check{"config", "plain settings", "fail", "line " + strconv.Itoa(c.line) + " of " + h.Path(configFile) + " isn't a plain value", c.fix}
 		if got != want {
 			t.Errorf("beam doctor's plain settings: %+v, want %+v", got, want)
 		}
@@ -368,14 +381,22 @@ func TestARefusalsLineInTheLogHasNoValue(t *testing.T) {
 	h := newSameHome(t)
 	const secret = "s3cretT0ken"
 	settle(t, h, "BEAM_TV_a='lg 127.0.0.20'\nA="+secret+"\nB=\"$A\"\n", nil)
+	var log string
 	for _, args := range [][]string{{"tvs"}, {"on"}, {"use", "a"}, {"library", "list"}, {"logs", "--debug-on"}, {"apps"}, {"videos"}, {"youtube", "search", "cats"}, {"cast", "pause"}, {"seek", "10"}, {"gui"}} {
 		r := h.Beam(args...)
 		if r.Code != 2 || !strings.Contains(r.Err, "write it as B="+secret) {
 			t.Errorf("beam %s: exit %d, %q", strings.Join(args, " "), r.Code, r.Err)
 		}
+		now := read(t, h, "state/beam/beam.log")
+		added, ok := strings.CutPrefix(now, log)
+		if !ok {
+			t.Errorf("beam %s changed the previous log entries", strings.Join(args, " "))
+		} else if args[0] != "logs" && !strings.Contains(added, "line 3 of the settings isn't a plain value") {
+			t.Errorf("beam %s: new log entries lack the line-number diagnostic: %q", strings.Join(args, " "), added)
+		}
+		log = now
 	}
-	log := read(t, h, "state/beam/beam.log")
-	if strings.Contains(log, secret) || !strings.Contains(log, "line 3 of the settings isn't a plain value") {
+	if strings.Contains(log, secret) {
 		t.Errorf("the log is %q", log)
 	}
 }

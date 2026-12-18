@@ -25,9 +25,12 @@ func TestMigrationCopiesNonplainWithoutRunningIt(t *testing.T) {
 	if err := Migrate(&said); err != nil {
 		t.Fatalf("migration: %v", err)
 	}
-	const want = "MEDIA_VIDEO_DIRS='/a\n/b'\nMINE=1\nprintf R >> \"$RAN\"\nBEAM_TV=lg\nBEAM_TV_lg='lg 192.0.2.9'\n"
+	const want = "MEDIA_VIDEO_DIRS='/a\n/b'\nMINE=1\nprintf R >> \"$RAN\"\n"
 	if got := read(t, ConfigFile()); got != want {
 		t.Errorf("migrated config = %q, want %q", got, want)
+	}
+	if got, want := read(t, LearnedFile()), "BEAM_TV=lg\nBEAM_TV_lg='lg 192.0.2.9'\n"; got != want {
+		t.Errorf("migrated learned settings = %q, want %q", got, want)
 	}
 	var refused NotPlain
 	if err := Plain(); !errors.As(err, &refused) || refused.Path != ConfigFile() || refused.Line != 1 {

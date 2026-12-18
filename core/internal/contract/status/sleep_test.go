@@ -50,19 +50,23 @@ func (h sleepHome) unit() (string, []string) {
 
 // fire does what systemd does when the time comes.
 func (h sleepHome) fire() *contract.Result {
+	return h.startFire().Wait()
+}
+
+func (h sleepHome) startFire() *contract.Process {
 	h.t.Helper()
 	name, args := h.unit()
 	h.remove(filepath.Join("units", name))
-	return h.runAsSystemd(args)
+	return h.startAsSystemd(args)
 }
 
-// runAsSystemd runs what a unit was given after its --, as systemd's user manager starts
+// startAsSystemd runs what a unit was given after its --, as systemd's user manager starts
 // it: from /, with its --setenv variables, and not the home's locale and time zone. (The
 // rest of the home's environment stays: what keeps a test's beam from the network and the
 // desktop, and the bash beam alone under BEAM_IMPL=python.) It must pass each of the home's
 // folders, as the home has it: systemd's manager has none of them, and the seal won't have a
 // script set them, so one the unit left out is a failure here, not left to the home's.
-func (h sleepHome) runAsSystemd(args []string) *contract.Result {
+func (h sleepHome) startAsSystemd(args []string) *contract.Process {
 	h.t.Helper()
 	at := slices.Index(args, "--")
 	if at < 0 {
@@ -100,7 +104,9 @@ func (h sleepHome) runAsSystemd(args []string) *contract.Result {
 	for _, a := range args[at+1:] {
 		script += " " + quote(a)
 	}
-	return h.Script(script).Wait()
+	p := h.Script(script)
+	p.CloseInput()
+	return p
 }
 
 func quote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
@@ -334,7 +340,7 @@ func TestSleep_ATimerReplacedOrCancelledDoesNothingWhenItFires(t *testing.T) {
 	h.remove(filepath.Join("units", name))
 	h.Beam("tv", "off", "--in", "2h").WantMatch(0, "living turns off in 2 h,(?s:.*)", "")
 	h.wantStopped(name)
-	if r := h.runAsSystemd(old); r.Code != 0 {
+	if r := h.startAsSystemd(old).Wait(); r.Code != 0 {
 		t.Errorf("the old timer exited %d: %q", r.Code, r.Err)
 	}
 	h.wantLeft("living", 6000) // the new one is still there
@@ -446,8 +452,8 @@ func TestSleep_TheCurrentTVStaysAsItWas(t *testing.T) {
 }
 
 func TestSleep_SettingsThatArentPlain(t *testing.T) {
-	// Never run as shell (part A6): no timer is set, and one set before they changed turns
-	// nothing off
+	// Nothing is scheduled while settings are invalid. A previously accepted timer can
+	// retry once the settings are repaired.
 	h := newSleep(t)
 	path, err := filepath.EvalSymlinks(h.Path(config))
 	must(t, err)
@@ -462,11 +468,23 @@ func TestSleep_SettingsThatArentPlain(t *testing.T) {
 	h.write(plain)
 	h.Beam("-t", "living", "tv", "off", "--in", "30m").WantMatch(0, "living turns off(?s:.*)", "")
 	h.write(shell)
-	if r := h.fire(); r.Code != 2 || r.Err != why {
-		t.Errorf("the timer exited %d, %q; want 2, %q", r.Code, r.Err, why)
+	p := h.startFire()
+	h.Until("the first attempt to refuse the settings", func() bool {
+		return strings.Contains(p.Err(), why) || p.Ended()
+	})
+	if p.Err() != why {
+		t.Fatalf("want the config refusal %q; got %q", why, p.Err())
 	}
 	if h.off() {
-		t.Error("the TV is off")
+		t.Fatal("the TV is off before the settings were repaired")
+	}
+	h.write(plain)
+	if r := p.Wait(); r.Code != 0 || !strings.HasPrefix(r.Err, why) || strings.Count(r.Err, why) != 1 {
+		t.Fatalf("the timer did not recover on retry: exit %d, stderr %q", r.Code, r.Err)
+	}
+	h.untilOff()
+	if h.exists(filepath.Join(sleeps, "living.json")) {
+		t.Error("the completed timer is still recorded")
 	}
 }
 

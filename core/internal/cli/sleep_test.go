@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 	"github.com/eyadsibai/beam-tv/core/internal/sleeptimer"
 )
 
@@ -91,18 +92,62 @@ func TestSleepTimerWords(t *testing.T) {
 	}
 }
 
-// A timer that fires when the settings aren't plain values turns nothing off, and says why:
-// they're never run as shell, to find its TV either
+// A timer whose settings aren't plain refuses without running them. A class of error that can
+// be repaired must ask the timer manager to try again (exit 1).
 func TestSleepOffWithSettingsThatArentPlain(t *testing.T) {
 	home, run := sleepHome(t, "BEAM_TV_living=\"lg 127.0.0.8\"\n")
 	if code, out, errs := run("-t", "living", "tv", "off", "--in", "5"); code != 0 {
 		t.Fatal(code, out, errs)
 	}
-	rewrite(t, home, "X=$(echo 127.0.0.8)\nBEAM_TV_living=\"lg $X\"\n")
-	code, out, errs := run(sleeptimer.Hidden, "off", "living", token(t, home))
+	tok := token(t, home)
+	rewrite(t, home, "X=$(printf x > \"$HOME/config-ran\")\nBEAM_TV_living=\"lg 127.0.0.8\"\n")
+	code, out, errs := run(sleeptimer.Hidden, "off", "living", tok)
 	conf := filepath.Join(home, "config", "beam", "config")
-	if want := "beam: " + conf + ":1: settings are plain values, which Beam doesn't run as shell: write the value out, as X=value\n"; code != 2 || out != "" || errs != want {
+	if want := "beam: " + conf + ":1: settings are plain values, which Beam doesn't run as shell: write the value out, as X=value\n"; code != 1 || out != "" || errs != want {
 		t.Errorf("exit %d, %q, %q", code, out, errs)
+	}
+	if _, err := os.Stat(filepath.Join(home, "config-ran")); !os.IsNotExist(err) {
+		t.Fatalf("the settings were run: %v", err)
+	}
+	if _, ok := sleeptimer.Current("living", tok); !ok {
+		t.Error("the timer was lost before it could try again")
+	}
+}
+
+func TestSleepOffSettingsThatCantBeDecoded(t *testing.T) {
+	home, run := sleepHome(t, "BEAM_TV_living=\"lg 127.0.0.8\"\n")
+	if code, out, errs := run("-t", "living", "tv", "off", "--in", "5"); code != 0 {
+		t.Fatal(code, out, errs)
+	}
+	rewrite(t, home, "# \xff\n")
+	code, out, errs := run(sleeptimer.Hidden, "off", "living", token(t, home))
+	want := "beam: can't read " + filepath.Join(home, "config", "beam", "config") + ": it isn't UTF-8 text (byte 0xff on line 1)\n"
+	if code != 1 || out != "" || errs != want {
+		t.Errorf("exit %d, %q, %q", code, out, errs)
+	}
+}
+
+func TestSleepOffDoesntSuggestSettingsValuesInTheJournal(t *testing.T) {
+	home, run := sleepHome(t, "BEAM_TV_living=\"lg 127.0.0.8\"\n")
+	t.Setenv(config.RedactSettingValuesEnv, "")
+	if code, out, errs := run("-t", "living", "tv", "off", "--in", "5"); code != 0 {
+		t.Fatal(code, out, errs)
+	}
+	const private = "timer-fixture-secret"
+	rewrite(t, home, "TOKEN="+private+"\nCAST_DIR=$TOKEN\nBEAM_TV_living=\"lg 127.0.0.8\"\n")
+	conf := filepath.Join(home, "config", "beam", "config")
+	want := "beam: " + conf + ":2: settings are plain values, which Beam doesn't run as shell: write the value out, as CAST_DIR=value\n"
+	for _, legacy := range []bool{false, true} {
+		args := []string{sleeptimer.Hidden, "off", "living"}
+		if !legacy {
+			args = append(args, token(t, home))
+		}
+		if code, out, errs := run(args...); code != 1 || out != "" || errs != want {
+			t.Errorf("legacy=%v: exit %d, stdout %q, stderr %q", legacy, code, strings.ReplaceAll(out, private, "<fixture>"), strings.ReplaceAll(errs, private, "<fixture>"))
+		}
+		if os.Getenv(config.RedactSettingValuesEnv) != "" {
+			t.Error("the timer left the journal's setting-value filter in its caller's environment")
+		}
 	}
 }
 

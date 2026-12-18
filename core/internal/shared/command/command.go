@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 )
 
 const (
@@ -55,6 +56,8 @@ func Run(ctx context.Context, argv, env []string, input string) (Result, error) 
 	var out, errs bytes.Buffer
 	c := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	c.Env, c.Stdout, c.Stderr = env, &out, &errs
+	// These results go to a web or MCP client. Retain the repair hint without its value.
+	c.Env = append(c.Environ(), config.RedactSettingValuesEnv+"=1")
 	if input != "" {
 		c.Stdin = strings.NewReader(input)
 	}

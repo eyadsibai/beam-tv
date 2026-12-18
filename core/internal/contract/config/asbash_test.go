@@ -26,11 +26,12 @@ var plainConfigs = map[string]string{
 
 func TestAPlainOneIsReadAsBashReadsIt(t *testing.T) {
 	g := loadGolden(t)
+	commands := [][]string{{"tvs"}, {"tvs", "--json"}}
 	for name, text := range plainConfigs {
-		t.Run(name, func(t *testing.T) {
+		g.runCase(t, name, commands, func(t *testing.T) {
 			h := newSameHome(t)
 			settle(t, h, text, nil)
-			for _, args := range [][]string{{"tvs"}, {"tvs", "--json"}} {
+			for _, args := range commands {
 				got := run(t, h, args...)
 				g.check(t, name+": "+strings.Join(args, " "), got)
 				if contract.InGo() && (got.Code != 0 || got.Err != "") {
@@ -83,8 +84,11 @@ func TestAnOldValueOverTwoLines(t *testing.T) {
 	why := "beam: " + h.Path(configFile) + ":1: settings are plain NAME=value lines, comments and blank lines, " +
 		"which Beam doesn't run as shell; this one isn't\n"
 	h.Beam("tvs").WantMatch(2, "", "(?s)beam: settings are now in .*"+regexp.QuoteMeta(why))
-	if got, want := read(t, h, configFile), "MEDIA_VIDEO_DIRS='/a\n/b'\nMINE=1\nBEAM_TV=lg\nBEAM_TV_lg='lg 127.0.0.20'\n"; got != want {
+	if got, want := read(t, h, configFile), "MEDIA_VIDEO_DIRS='/a\n/b'\nMINE=1\n"; got != want {
 		t.Errorf("the config is %q, want %q", got, want)
+	}
+	if got, want := read(t, h, learnedFile), "BEAM_TV=lg\nBEAM_TV_lg='lg 127.0.0.20'\n"; got != want {
+		t.Errorf("the learned settings are %q, want %q", got, want)
 	}
 	h.Beam("use", "lg").Want(2, "", why)
 }
@@ -95,6 +99,9 @@ type check struct{ Group, Title, Status, Detail, Fix string }
 func doctorSaid(t *testing.T, h *contract.Home, group, title string) check {
 	t.Helper()
 	r := h.Beam("doctor", "--json")
+	if r.Code != 1 || r.Err != "" {
+		t.Fatalf("beam doctor --json: exit %d, stderr %q; want exit 1 and empty stderr", r.Code, r.Err)
+	}
 	var said struct{ Checks []check }
 	if err := json.Unmarshal([]byte(r.Out), &said); err != nil {
 		t.Fatalf("beam doctor --json: %v: %q, %q", err, r.Out, r.Err)

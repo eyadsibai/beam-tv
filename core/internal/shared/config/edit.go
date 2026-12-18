@@ -82,14 +82,9 @@ func pathErr(err error) error {
 // Readable says whether the settings files can be read: nil, or an Unreadable.
 func Readable() error {
 	for _, p := range []string{LearnedFile(), ConfigFile()} {
-		f, err := os.Open(p)
-		if err != nil {
-			if errors.Is(err, fs.ErrNotExist) {
-				continue
-			}
+		if _, err := os.ReadFile(p); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return Unreadable{p, err}
 		}
-		f.Close()
 	}
 	return nil
 }

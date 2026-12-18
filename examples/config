@@ -26,6 +26,7 @@
 # BEAM_APPS="Netflix, YouTube, Prime Video, Plex"
 
 # Casting
+# Replace /home/you with your home directory before uncommenting.
 # BEAM_VIDEO_DIRS="/home/you/Videos:/home/you/Downloads:/home/you/Movies"
 # CAST_HWENC=auto                # auto | vaapi | nvenc | off
 # DLNA_PORT=8765

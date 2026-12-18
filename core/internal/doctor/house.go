@@ -124,8 +124,8 @@ func (d *Doctor) checkConfig(r *Report) house {
 	}
 	var notPlain config.NotPlain
 	if err := config.Plain(); errors.As(err, &notPlain) { // every command stops there
-		why, cut := strings.CutPrefix(notPlain.Why, "settings are plain values, which Beam doesn't run as shell: ")
-		if !cut { // not a setting at all
+		why := strings.TrimPrefix(notPlain.Why, "settings are plain values, which Beam doesn't run as shell: ")
+		if strings.HasPrefix(why, "settings are plain NAME=value lines,") { // not a setting at all
 			why = "make it a NAME=value line, a comment or a blank line"
 		}
 		r.add("config", Fail, "plain settings", fmt.Sprintf("line %d of %s isn't a plain value", notPlain.Line, notPlain.Path),
