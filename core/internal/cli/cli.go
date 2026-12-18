@@ -23,9 +23,9 @@
 //
 // What no TV can be reached for, Go says itself, for any command: a TV that isn't there, a
 // kind there isn't, and devmode on a TV that isn't LG's (core/internal/contract/refusals).
-// Anything else (a kind Go hasn't yet, a command that isn't here yet, settings it
-// can't read) goes back to the bash beam unchanged: Go hands over with BEAM_CORE_DECLINED=1 set,
-// and the bash beam never hands it to Go again. What Go does, it prints exactly as the
+// Settings it can't read, that aren't plain, or in the old layout are Go's for every command.
+// Remaining commands go back to the bash beam unchanged with BEAM_CORE_DECLINED=1 set,
+// and the bash beam never hands them to Go again. What Go does, it prints exactly as the
 // bash beam prints it, held to that by the contract tests (core/internal/contract/lg,
 // core/internal/contract/speakers, ...), which run both.
 package cli
@@ -539,13 +539,16 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	if code, done := b.own(words); done { // the settings and the log (settings.go, logs.go)
 		return code
 	}
-	snapshot, err := config.ReadDispatchSettings()
-	var notPlain config.NotPlain
-	if errors.As(err, &notPlain) {
-		return b.failed(err)
+	// Migrate the old layout before reading the validated settings snapshot. When no
+	// migration is needed, this path reads each file once and reports its own errors.
+	if config.NeedsMigration() {
+		if err := b.settingsReady(); err != nil {
+			return b.failed(err)
+		}
 	}
-	if err != nil || config.NeedsMigration() {
-		return b.declined()
+	snapshot, err := config.ReadDispatchSettings()
+	if err != nil {
+		return b.failed(err)
 	}
 	s := snapshot.Values
 	b.settings = s

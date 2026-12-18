@@ -20,7 +20,7 @@ func ReadDispatchSettings() (DispatchSettings, error) {
 	for i, path := range []string{LearnedFile(), ConfigFile()} {
 		data, err := os.ReadFile(path)
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return DispatchSettings{}, err
+			return DispatchSettings{}, Unreadable{path, err}
 		}
 		if !utf8.Valid(data) {
 			return DispatchSettings{}, NotUTF8{path, data}

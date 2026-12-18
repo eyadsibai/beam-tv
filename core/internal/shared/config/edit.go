@@ -79,7 +79,8 @@ func pathErr(err error) error {
 	return err
 }
 
-// Readable says whether the settings files can be read: nil, or an Unreadable.
+// Readable says whether the settings files can be read: nil, or an Unreadable. Each is read,
+// not only opened: a folder where one should be opens, but can't be read (#387).
 func Readable() error {
 	for _, p := range []string{LearnedFile(), ConfigFile()} {
 		if _, err := os.ReadFile(p); err != nil && !errors.Is(err, fs.ErrNotExist) {

@@ -88,13 +88,7 @@ func (b *beam) own(words []string) (code int, done bool) {
 			return b.die("usage: beam forget <tv>"), true
 		}
 	}
-	if err := b.readSettings(); err != nil {
-		return b.failed(err), true
-	}
-	if err := config.Migrate(b.stderr); err != nil {
-		return b.failed(err), true
-	}
-	if err := config.Plain(); err != nil { // what was moved over from the old layout, too
+	if err := b.settingsReady(); err != nil {
 		return b.failed(err), true
 	}
 	if err := b.settingsCommand(cmd, args); err != nil {
@@ -116,11 +110,29 @@ func (b *beam) readSettings() error {
 	return config.Plain()
 }
 
+// settingsReady is what every command does before it reads the settings: they can be read
+// and are plain values, the layout from before Beam is moved over (saying so), and what was
+// moved is plain too. Its error is for failed, which says it.
+func (b *beam) settingsReady() error {
+	if err := b.readSettings(); err != nil {
+		return err
+	}
+	if err := config.Migrate(b.stderr); err != nil {
+		return err
+	}
+	return config.Plain()
+}
+
 // complete is beam --complete tvs|speakers, for the shells' completions: the same lists, from the
 // settings' text alone. A press of Tab never runs a config that only a shell reads, moves
 // settings or logs a line.
 func (b *beam) complete(what string) int {
 	b.logAs = "-"
+	// A file it can't read: nothing to offer, and nothing said (a list from half of them
+	// would mislead). A config that isn't plain values is listed all the same, from its text
+	if config.Readable() != nil {
+		return 1
+	}
 	s, err := config.Settings()
 	if err != nil {
 		return 1
