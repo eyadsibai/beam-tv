@@ -54,6 +54,11 @@ type home struct {
 
 func newCast(t *testing.T) *home {
 	t.Helper()
+	return newCastWithPython(t, "exec python3 -B")
+}
+
+func newCastWithPython(t *testing.T, python string) *home {
+	t.Helper()
 	t.Parallel()
 	h := &home{Home: contract.New(t), t: t}
 	for _, tool := range []string{"python3", "openssl"} {
@@ -72,7 +77,7 @@ exit 127`)
 	host := contract.Loopback(t, 8009, 8443, 8008)
 	h.sim = contract.NewSim(t, func() (contract.Simulator, error) {
 		script := py.ShellQuote(contract.Repo("tests", "sim", "cast_sim.py"))
-		p := h.Script("exec python3 -B " + script + " --host " + host)
+		p := h.Script(python + " " + script + " --host " + host)
 		p.CloseInput()
 		h.Within(60*time.Second, "the Cast simulator to start", func() bool {
 			return strings.Contains(p.Out(), "Cast simulator on "+host) || p.Ended()
