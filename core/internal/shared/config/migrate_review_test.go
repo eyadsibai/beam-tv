@@ -177,3 +177,34 @@ func TestMigrationOpaqueMissingSelectorWithSamsungDoesNotGuess(t *testing.T) {
 		t.Fatal("migration guessed a device from an opaque config")
 	}
 }
+
+func TestMigrationOpaqueConflictingSelectorRefusesKnownPrefix(t *testing.T) {
+	home := sandbox(t)
+	old := filepath.Join(home, "config", "media", "config")
+	const opaque = "MEDIA_TV=lg\nsource \"$HOME/.device-choice\"\nexport MEDIA_TV=samsung\n"
+	write(t, old, opaque)
+	write(t, filepath.Join(home, "config", "lgtv", "config.json"), `{"host":"192.0.2.9"}`)
+	write(t, filepath.Join(home, "config", "lgtv", "client-key"), "lg-key")
+	write(t, filepath.Join(home, "config", "samsungtv", "config.json"), `{"host":"192.0.2.10"}`)
+	write(t, filepath.Join(home, "config", "samsungtv", "token"), "samsung-key")
+	var refused NotPlain
+	if err := Migrate(io.Discard); !errors.As(err, &refused) || refused.Path != old || refused.Line != 2 {
+		t.Fatalf("opaque conflict after explicit selector: %v", err)
+	}
+	if exists(ConfigFile()) || exists(LearnedFile()) || exists(KeysDir()) || exists(migratedMarker()) || read(t, old) != opaque {
+		t.Fatal("migration installed a guessed device or changed the source")
+	}
+}
+
+func TestOpaqueSelectionNames(t *testing.T) {
+	for _, line := range []string{"MEDIA_TV=samsung", "export CAST_HOST=192.0.2.8", "MEDIA_SONOS=$(printf x)"} {
+		if !opaqueSelection([]string{line}) {
+			t.Errorf("opaque legacy selection missed: %q", line)
+		}
+	}
+	for _, line := range []string{"# MEDIA_TV=samsung", "MEDIA_VIDEO_DIRS=/films", "MY_MEDIA_TV=lg"} {
+		if opaqueSelection([]string{line}) {
+			t.Errorf("unrelated setting considered as a selection: %q", line)
+		}
+	}
+}

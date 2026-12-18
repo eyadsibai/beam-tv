@@ -287,7 +287,7 @@ func Migrate(say io.Writer) error {
 // opaqueSelection reports a reference to a legacy device or speaker choice
 // in shell text whose execution we cannot establish. Do not select a key
 // or mark the old layout retired based on a guessed value.
-var legacySelection = regexp.MustCompile(`(?:MEDIA_TV|CAST_HOST|MEDIA_SONOS)`)
+var legacySelection = regexp.MustCompile(`\b(?:MEDIA_TV|CAST_HOST|MEDIA_SONOS)\b`)
 
 func opaqueSelection(lines []string) bool {
 	for _, line := range lines {
