@@ -33,17 +33,39 @@ func stub(t *testing.T, name, script string) {
 }
 
 func TestMACFromTheNeighbourTable(t *testing.T) {
-	stub(t, "ip", "echo '192.168.1.20 dev wlan0 lladdr AA:bb:cc:dd:ee:0f REACHABLE'\n")
-	if got := MAC("192.168.1.20"); got != "aa:bb:cc:dd:ee:0f" {
+	stub(t, "ip", "echo '127.0.0.2 dev lo lladdr AA:bb:cc:dd:ee:0f REACHABLE'\n")
+	if got := MAC("127.0.0.2"); got != "aa:bb:cc:dd:ee:0f" {
 		t.Errorf("ip neigh: %q", got)
 	}
-	stub(t, "arp", "echo '? (192.168.1.20) at a:b:c:d:e:f on en0 ifscope [ethernet]'\n")
-	if got := MAC("192.168.1.20"); got != "0a:0b:0c:0d:0e:0f" {
+	stub(t, "arp", "echo '? (127.0.0.2) at a:b:c:d:e:f on lo ifscope [ethernet]'\n")
+	if got := MAC("127.0.0.2"); got != "0a:0b:0c:0d:0e:0f" {
 		t.Errorf("arp -n: %q", got)
 	}
 	stub(t, "ip", "exit 1\n")
-	if got := MAC("192.168.1.20"); got != "" {
+	if got := MAC("127.0.0.2"); got != "" {
 		t.Errorf("nothing known: %q", got)
+	}
+}
+
+func TestMACFromExternalNeighbourRows(t *testing.T) {
+	for _, c := range []struct {
+		name, row, want string
+	}{
+		{"reachable", "lladdr 02:00:0A:1B:FF:03 REACHABLE", "02:00:0a:1b:ff:03"},
+		{"stale", "lladdr 02:00:0a:1b:ff:03 STALE", "02:00:0a:1b:ff:03"},
+		{"failed", "lladdr 02:00:0a:1b:ff:03 FAILED", ""},
+		{"incomplete", "lladdr 02:00:0a:1b:ff:03 INCOMPLETE", ""},
+		{"none", "lladdr 02:00:0a:1b:ff:03 NONE", ""},
+		{"missing", "INCOMPLETE", ""},
+		{"malformed", "lladdr 02::00::0a:1b:ff:03 REACHABLE", ""},
+		{"extra octets", "lladdr 02:00:0a:1b:ff:03:04:05 REACHABLE", ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			stub(t, "ip", "echo '127.0.0.2 dev lo "+c.row+"'\n")
+			if got := MAC("127.0.0.2"); got != c.want {
+				t.Errorf("got %q, want %q", got, c.want)
+			}
+		})
 	}
 }
 
