@@ -22,8 +22,9 @@ const maxShows = 5 // shows a search opens up into their episodes
 // Server is a library's server, signed in to.
 type Server struct {
 	Library
-	token string
-	api   api
+	token    string
+	deviceID string // the identity of this Jellyfin password session, or "" for the machine's
+	api      api
 }
 
 // api is what differs between Jellyfin and Plex. A reply without the object or the list it should
@@ -45,12 +46,37 @@ var apis = map[string]api{"jellyfin": jellyfin{}, "plex": plex{}}
 
 // Open is the library's server, with the token saved for it.
 func (l Library) Open() (*Server, error) {
-	token := l.Token()
-	if token == "" {
+	s := l.withSavedToken(readToken(l.Name))
+	if s == nil {
 		return nil, &Error{Msg: fmt.Sprintf("no token for the library %s; add it again: beam library add %s %s", l.Name, l.Kind, l.URL),
 			ForLog: "no token for the library"}
 	}
-	return l.With(token), nil
+	return s, nil
+}
+
+// PasswordSession returns a session Beam can sign out, if any. A password session's
+// ownership, token and device ID come from one record, so replacing its file meanwhile
+// cannot turn a user-provided API key into a token Beam thinks it owns.
+func (l Library) PasswordSession() (*Server, error) {
+	record := readToken(l.Name)
+	if l.Kind != "jellyfin" || record.Get("session") != true {
+		return nil, nil
+	}
+	s := l.withSavedToken(record)
+	if s == nil {
+		return nil, fail("its token is for another address")
+	}
+	return s, nil
+}
+
+func (l Library) withSavedToken(record *py.Object) *Server {
+	token, deviceID := l.savedCredentials(record)
+	if token == "" {
+		return nil
+	}
+	s := l.With(token)
+	s.deviceID = deviceID
+	return s
 }
 
 // With is the library's server with this token.

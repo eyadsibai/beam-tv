@@ -35,8 +35,12 @@ type libraries struct {
 }
 
 func newLibraries(t *testing.T) *libraries {
+	return newLibrariesWith(t, jellyfin)
+}
+
+func newLibrariesWith(t *testing.T, jf func(*testing.T) *server) *libraries {
 	t.Parallel()
-	l := &libraries{t: t, jf: jellyfin(t), px: plex(t)}
+	l := &libraries{t: t, jf: jf(t), px: plex(t)}
 	// The servers are on loopback, which the bash beam's Python reaches only past no proxy
 	l.h = contract.New(t).With("no_proxy=127.0.0.1", "NO_PROXY=127.0.0.1")
 	t.Cleanup(l.nothingLeaked)
@@ -126,17 +130,17 @@ func equal(a, b [][3]any) bool {
 func (l *libraries) nothingLeaked() {
 	t := l.t
 	for _, text := range l.shown {
-		if strings.Contains(text, token) {
-			t.Errorf("printed the token: %q", text)
+		if strings.Contains(text, token) || strings.Contains(text, password) {
+			t.Error("printed a library credential")
 		}
 	}
 	filepath.WalkDir(l.h.Dir, func(path string, d fs.DirEntry, err error) error {
-		if err != nil || !d.Type().IsRegular() || filepath.Dir(path) == l.keys() {
+		if err != nil || !d.Type().IsRegular() {
 			return nil
 		}
 		b, _ := os.ReadFile(path)
-		if strings.Contains(string(b), token) {
-			t.Errorf("saved the token in %s", path)
+		if strings.Contains(string(b), password) || filepath.Dir(path) != l.keys() && strings.Contains(string(b), token) {
+			t.Errorf("saved a library credential in %s", path)
 		}
 		if strings.HasPrefix(d.Name(), "beam.log") {
 			for _, word := range private {

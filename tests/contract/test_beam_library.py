@@ -1,7 +1,7 @@
 """beam library: Jellyfin and Plex set up, listed, searched and removed, against a server of
 each kind on 127.0.0.1 (library_stub.py). Part B2 of Go core phase 8 (#103); see
-beam_harness.py. It's beam-core's both ways: the bash beam hands it on. What of it has
-moved to Go is in core/internal/contract/library (#351 moves the rest).
+beam_harness.py. The migrated tests are in core/internal/contract/library (#351 moves
+the rest).
 
 What playing an item needs isn't a command's output: that is the corpus's
 (tests/library_corpus.json), which core/internal/shared/library's tests hold the caster's
@@ -107,27 +107,6 @@ class LibraryTestCase(BeamTestCase):
 
 
 class Add(LibraryTestCase):
-    def test_jellyfin_with_a_password(self):
-        self.ok("library", "add", "jellyfin", self.jf.url, input=SIGN_IN,
-                out=f"added Home as the library jellyfin (saved in {self.home.config}); try: beam library recent\n")
-        self.assertEqual(self.conf(), f"BEAM_LIBRARY_jellyfin='jellyfin {self.jf.url} user=u1 server=jf-1'\n")
-        f = self.keys / "jellyfin.token"
-        # session: Beam made this token, so removing the library may end it
-        self.assertEqual(f.read_text(), json.dumps({"url": self.jf.url, "token": stub.TOKEN, "session": True}) + "\n")
-        self.assertEqual((f.stat().st_mode & 0o777, f.parent.stat().st_mode & 0o777), (0o600, 0o700))
-        sign_in, check = self.jf.asked
-        self.assertEqual((sign_in.method, sign_in.address), ("POST", "/Users/AuthenticateByName"))
-        self.assertEqual(json.loads(sign_in.body), {"Username": stub.USER, "Pw": stub.PASSWORD})
-        self.assertEqual(sign_in.headers["content-type"], "application/json")
-        # How the server lists Beam among its devices: the same id from every version of Beam
-        device = hashlib.sha256(f"beam\0{socket.gethostname()}".encode()).hexdigest()[:32]
-        who = f'MediaBrowser Client="Beam", Device="Beam", DeviceId="{device}", Version="1"'
-        self.assertEqual(sign_in.headers["authorization"], who)
-        self.assertEqual((check.method, check.address), ("GET", "/System/Info"))
-        self.assertEqual(check.headers["authorization"], f'{who}, Token="{stub.TOKEN}"')
-        self.assertEqual(check.headers["accept"], "application/json")
-        self.assertRegex(self.log(), r"(?m) beam INFO \[\d+\] library add: exit 0 in ")
-
     def test_a_password_is_sent_as_typed(self):
         # With its spaces; a user's name and a token lose the ones around them
         self.fails("library", "add", "jellyfin", self.jf.url, input=f"  {stub.USER}  \n  {stub.PASSWORD} \r\n".encode(),
