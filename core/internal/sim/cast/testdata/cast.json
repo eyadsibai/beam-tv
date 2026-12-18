@@ -1,0 +1,5629 @@
+[
+  {
+    "step": "GET 8008 /_sim/state ",
+    "value": {
+      "body": {
+        "app": "",
+        "app_name": "",
+        "connections": 0,
+        "drop_after": 0,
+        "duration": 600,
+        "eureka": [],
+        "eureka_403": false,
+        "level": 0.3,
+        "loads": [],
+        "media": null,
+        "messages": [],
+        "model": "Chromecast Ultra",
+        "muted": false,
+        "name": "Kitchen TV",
+        "no_eureka": false,
+        "no_https_eureka": false,
+        "no_mdx": false,
+        "no_pong": false,
+        "refuse": false,
+        "refuse_load": false,
+        "refuse_volume": false,
+        "screen_ids": [],
+        "silent": false,
+        "speed": 1,
+        "volume": 30
+      },
+      "code": 200
+    }
+  },
+  {
+    "step": "GET 8008 /missing ",
+    "value": {
+      "body": {},
+      "code": 404
+    }
+  },
+  {
+    "step": "GET 8443 /_sim/state ",
+    "value": {
+      "body": {},
+      "code": 404
+    }
+  },
+  {
+    "step": "POST 8008 /_sim/set []",
+    "value": {
+      "body": {
+        "error": "a JSON object"
+      },
+      "code": 400
+    }
+  },
+  {
+    "step": "POST 8008 /_sim/set {\"foreign\":\"load\"}",
+    "value": {
+      "body": {
+        "error": "foreign load needs a media session"
+      },
+      "code": 400
+    }
+  },
+  {
+    "step": "POST 8008 /_sim/set {\"finish\":true}",
+    "value": {
+      "body": {
+        "error": "nothing is playing"
+      },
+      "code": 400
+    }
+  },
+  {
+    "step": "POST 8008 /_sim/set {\"app\":\"missing\"}",
+    "value": {
+      "body": {
+        "error": "'missing'"
+      },
+      "code": 400
+    }
+  },
+  {
+    "step": "GET 8008 /setup/eureka_info ",
+    "value": {
+      "body": {
+        "device_info": {
+          "capabilities": {
+            "display_supported": true
+          },
+          "manufacturer": "Google Inc.",
+          "model_name": "Chromecast Ultra",
+          "ssdp_udn": "5bb2a2d0-7c3b-11ee-b962-0242ac120002"
+        },
+        "name": "Kitchen TV"
+      },
+      "code": 200
+    }
+  },
+  {
+    "step": "GET 8443 /setup/eureka_info?params=device_info,name ",
+    "value": {
+      "body": {
+        "device_info": {
+          "capabilities": {
+            "display_supported": true
+          },
+          "manufacturer": "Google Inc.",
+          "model_name": "Chromecast Ultra",
+          "ssdp_udn": "5bb2a2d0-7c3b-11ee-b962-0242ac120002"
+        },
+        "name": "Kitchen TV"
+      },
+      "code": 200
+    }
+  },
+  {
+    "step": "POST 8008 /_sim/set {\"eureka_403\":true}",
+    "value": {
+      "body": {
+        "app": "",
+        "app_name": "",
+        "connections": 0,
+        "drop_after": 0,
+        "duration": 600,
+        "eureka": [
+          {
+            "host": "CAST_HOST:8008",
+            "port": 8008
+          },
+          {
+            "host": "CAST_HOST:8443",
+            "port": 8443
+          }
+        ],
+        "eureka_403": true,
+        "level": 0.3,
+        "loads": [],
+        "media": null,
+        "messages": [],
+        "model": "Chromecast Ultra",
+        "muted": false,
+        "name": "Kitchen TV",
+        "no_eureka": false,
+        "no_https_eureka": false,
+        "no_mdx": false,
+        "no_pong": false,
+        "refuse": false,
+        "refuse_load": false,
+        "refuse_volume": false,
+        "screen_ids": [],
+        "silent": false,
+        "speed": 1,
+        "volume": 30
+      },
+      "code": 200
+    }
+  },
+  {
+    "step": "raw 8008 \"\"",
+    "value": {
+      "body": {},
+      "code": 403
+    }
+  },
+  {
+    "step": "raw 8008 \"Host:\\r\\n\"",
+    "value": {
+      "body": {
+        "device_info": {
+          "capabilities": {
+            "display_supported": true
+          },
+          "manufacturer": "Google Inc.",
+          "model_name": "Chromecast Ultra",
+          "ssdp_udn": "5bb2a2d0-7c3b-11ee-b962-0242ac120002"
+        },
+        "name": "Kitchen TV"
+      },
+      "code": 200
+    }
+  },
+  {
+    "step": "raw 8008 \"Host: numeric\\r\\n\"",
+    "value": {
+      "body": {},
+      "code": 403
+    }
+  },
+  {
+    "step": "raw 8443 \"\"",
+    "value": {
+      "body": {},
+      "code": 403
+    }
+  },
+  {
+    "step": "raw 8443 \"Host:\\r\\n\"",
+    "value": {
+      "body": {
+        "device_info": {
+          "capabilities": {
+            "display_supported": true
+          },
+          "manufacturer": "Google Inc.",
+          "model_name": "Chromecast Ultra",
+          "ssdp_udn": "5bb2a2d0-7c3b-11ee-b962-0242ac120002"
+        },
+        "name": "Kitchen TV"
+      },
+      "code": 200
+    }
+  },
+  {
+    "step": "raw 8443 \"Host: numeric\\r\\n\"",
+    "value": {
+      "body": {},
+      "code": 403
+    }
+  },
+  {
+    "step": "POST 8008 /_sim/set {\"name\":\"\",\"model\":\"\",\"eureka_403\":false,\"no_eureka\":true}",
+    "value": {
+      "body": {
+        "app": "",
+        "app_name": "",
+        "connections": 0,
+        "drop_after": 0,
+        "duration": 600,
+        "eureka": [
+          {
+            "host": "CAST_HOST:8008",
+            "port": 8008
+          },
+          {
+            "host": "CAST_HOST:8443",
+            "port": 8443
+          },
+          {
+            "host": null,
+            "port": 8008
+          },
+          {
+            "host": "",
+            "port": 8008
+          },
+          {
+            "host": "numeric",
+            "port": 8008
+          },
+          {
+            "host": null,
+            "port": 8443
+          },
+          {
+            "host": "",
+            "port": 8443
+          },
+          {
+            "host": "numeric",
+            "port": 8443
+          }
+        ],
+        "eureka_403": false,
+        "level": 0.3,
+        "loads": [],
+        "media": null,
+        "messages": [],
+        "model": "",
+        "muted": false,
+        "name": "",
+        "no_eureka": true,
+        "no_https_eureka": false,
+        "no_mdx": false,
+        "no_pong": false,
+        "refuse": false,
+        "refuse_load": false,
+        "refuse_volume": false,
+        "screen_ids": [],
+        "silent": false,
+        "speed": 1,
+        "volume": 30
+      },
+      "code": 200
+    }
+  },
+  {
+    "step": "GET 8008 /setup/eureka_info ",
+    "value": {
+      "body": {},
+      "code": 404
+    }
+  },
+  {
+    "step": "GET 8443 /setup/eureka_info ",
+    "value": {
+      "body": {},
+      "code": 404
+    }
+  },
+  {
+    "step": "POST 8008 /_sim/set {\"no_eureka\":false,\"no_https_eureka\":true}",
+    "value": {
+      "body": {
+        "app": "",
+        "app_name": "",
+        "connections": 0,
+        "drop_after": 0,
+        "duration": 600,
+        "eureka": [
+          {
+            "host": "CAST_HOST:8008",
+            "port": 8008
+          },
+          {
+            "host": "CAST_HOST:8443",
+            "port": 8443
+          },
+          {
+            "host": null,
+            "port": 8008
+          },
+          {
+            "host": "",
+            "port": 8008
+          },
+          {
+            "host": "numeric",
+            "port": 8008
+          },
+          {
+            "host": null,
+            "port": 8443
+          },
+          {
+            "host": "",
+            "port": 8443
+          },
+          {
+            "host": "numeric",
+            "port": 8443
+          },
+          {
+            "host": "CAST_HOST:8008",
+            "port": 8008
+          },
+          {
+            "host": "CAST_HOST:8443",
+            "port": 8443
+          }
+        ],
+        "eureka_403": false,
+        "level": 0.3,
+        "loads": [],
+        "media": null,
+        "messages": [],
+        "model": "",
+        "muted": false,
+        "name": "",
+        "no_eureka": false,
+        "no_https_eureka": true,
+        "no_mdx": false,
+        "no_pong": false,
+        "refuse": false,
+        "refuse_load": false,
+        "refuse_volume": false,
+        "screen_ids": [],
+        "silent": false,
+        "speed": 1,
+        "volume": 30
+      },
+      "code": 200
+    }
+  },
+  {
+    "step": "GET 8008 /setup/eureka_info ",
+    "value": {
+      "body": {
+        "device_info": {
+          "capabilities": {
+            "display_supported": true
+          },
+          "manufacturer": "Google Inc.",
+          "ssdp_udn": "5bb2a2d0-7c3b-11ee-b962-0242ac120002"
+        }
+      },
+      "code": 200
+    }
+  },
+  {
+    "step": "GET 8443 /setup/eureka_info ",
+    "value": {
+      "body": {},
+      "code": 404
+    }
+  },
+  {
+    "step": "POST 8008 /_sim/set {\"reset\":true,\"speed\":0,\"duration\":120}",
+    "value": {
+      "body": {
+        "app": "",
+        "app_name": "",
+        "connections": 0,
+        "drop_after": 0,
+        "duration": 120,
+        "eureka": [],
+        "eureka_403": false,
+        "level": 0.3,
+        "loads": [],
+        "media": null,
+        "messages": [],
+        "model": "Chromecast Ultra",
+        "muted": false,
+        "name": "Kitchen TV",
+        "no_eureka": false,
+        "no_https_eureka": false,
+        "no_mdx": false,
+        "no_pong": false,
+        "refuse": false,
+        "refuse_load": false,
+        "refuse_volume": false,
+        "screen_ids": [],
+        "silent": false,
+        "speed": 0,
+        "volume": 30
+      },
+      "code": 200
+    }
+  },
+  {
+    "step": "open sender-a",
+    "value": "TLS"
+  },
+  {
+    "step": "send sender-a",
+    "value": {
+      "destination": "receiver-0",
+      "namespace": "urn:x-cast:com.google.cast.tp.connection",
+      "payload": "{\"type\":\"CONNECT\"}"
+    }
+  },
+  {
+    "step": "send sender-a",
+    "value": {
+      "destination": "receiver-0",
+      "namespace": "urn:x-cast:com.google.cast.receiver",
+      "payload": "{\"type\":\"GET_STATUS\",\"requestId\":2}"
+    }
+  },
+  {
+    "step": "reply sender-a",
+    "value": {
+      "destination": "sender-a",
+      "namespace": "urn:x-cast:com.google.cast.receiver",
+      "payload": {
+        "requestId": 2,
+        "status": {
+          "isActiveInput": true,
+          "isStandBy": false,
+          "volume": {
+            "controlType": "attenuation",
+            "level": 0.3,
+            "muted": false,
+            "stepInterval": 0.05
+          }
+        },
+        "type": "RECEIVER_STATUS"
+      },
+      "source": "receiver-0"
+    }
+  },
+  {
+    "step": "send sender-a",
+    "value": {
+      "destination": "receiver-0",
+      "namespace": "urn:x-cast:com.google.cast.tp.heartbeat",
+      "payload": "{\"type\":\"PING\"}"
+    }
+  },
+  {
+    "step": "reply sender-a",
+    "value": {
+      "destination": "sender-a",
+      "namespace": "urn:x-cast:com.google.cast.tp.heartbeat",
+      "payload": {
+        "type": "PONG"
+      },
+      "source": "receiver-0"
+    }
+  },
+  {
+    "step": "send sender-a",
+    "value": {
+      "destination": "receiver-0",
+      "namespace": "urn:x-cast:com.google.cast.receiver",
+      "payload": "not JSON"
+    }
+  },
+  {
+    "step": "send sender-a",
+    "value": {
+      "destination": "receiver-0",
+      "namespace": "urn:x-cast:com.google.cast.receiver",
+      "payload": "[]"
+    }
+  },
+  {
+    "step": "send sender-a",
+    "value": {
+      "destination": "receiver-0",
+      "namespace": "unknown",
+      "payload": "{\"type\":\"UNKNOWN\"}"
+    }
+  },
+  {
+    "step": "silence sender-a",
+    "value": true
+  },
+  {
+    "step": "send sender-a",
+    "value": {
+      "destination": "receiver-0",
+      "namespace": "urn:x-cast:com.google.cast.receiver",
+      "payload": "{\"type\":\"BOGUS\",\"requestId\":3}"
+    }
+  },
+  {
+    "step": "reply sender-a",
+    "value": {
+      "destination": "sender-a",
+      "namespace": "urn:x-cast:com.google.cast.receiver",
+      "payload": {
+        "reason": "INVALID_COMMAND",
+        "requestId": 3,
+        "type": "INVALID_REQUEST"
+      },
+      "source": "receiver-0"
+    }
+  },
+  {
+    "step": "send sender-a",
+    "value": {
+      "destination": "receiver-0",
+      "namespace": "urn:x-cast:com.google.cast.receiver",
+      "payload": "{\"type\":\"SET_VOLUME\",\"requestId\":4,\"volume\":{\"level\":1.5,\"muted\":true}}"
+    }
+  },
+  {
+    "step": "reply sender-a",
+    "value": {
+      "destination": "sender-a",
+      "namespace": "urn:x-cast:com.google.cast.receiver",
+      "payload": {
+        "requestId": 4,
+        "status": {
+          "isActiveInput": true,
+          "isStandBy": false,
+          "volume": {
+            "controlType": "attenuation",
+            "level": 1,
+            "muted": true,
+            "stepInterval": 0.05
+          }
+        },
+        "type": "RECEIVER_STATUS"
+      },
+      "source": "receiver-0"
+    }
+  },
+  {
+    "step": "send sender-a",
+    "value": {
+      "destination": "receiver-0",
+      "namespace": "urn:x-cast:com.google.cast.receiver",
+      "payload": "{\"type\":\"SET_VOLUME\",\"requestId\":5,\"volume\":{\"level\":-0.5,\"muted\":false}}"
+    }
+  },
+  {
+    "step": "reply sender-a",
+    "value": {
+      "destination": "sender-a",
+      "namespace": "urn:x-cast:com.google.cast.receiver",
+      "payload": {
+        "requestId": 5,
+        "status": {
+          "isActiveInput": true,
+          "isStandBy": false,
+          "volume": {
+            "controlType": "attenuation",
+            "level": 0,
+            "muted": false,
+            "stepInterval": 0.05
+          }
+        },
+        "type": "RECEIVER_STATUS"
+      },
+      "source": "receiver-0"
+    }
+  },
+  {
+    "step": "POST 8008 /_sim/set {\"refuse_volume\":true}",
+    "value": {
+      "body": {
+        "app": "",
+        "app_name": "",
+        "connections": 1,
+        "drop_after": 0,
+        "duration": 120,
+        "eureka": [],
+        "eureka_403": false,
+        "level": 0,
+        "loads": [],
+        "media": null,
+        "messages": [
+          {
+            "dest": "receiver-0",
+            "ns": "tp.connection",
+            "type": "CONNECT"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "GET_STATUS"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "tp.heartbeat",
+            "type": "PING"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "unknown",
+            "type": "UNKNOWN"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "BOGUS"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "SET_VOLUME"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "SET_VOLUME"
+          }
+        ],
+        "model": "Chromecast Ultra",
+        "muted": false,
+        "name": "Kitchen TV",
+        "no_eureka": false,
+        "no_https_eureka": false,
+        "no_mdx": false,
+        "no_pong": false,
+        "refuse": false,
+        "refuse_load": false,
+        "refuse_volume": true,
+        "screen_ids": [],
+        "silent": false,
+        "speed": 0,
+        "volume": 0
+      },
+      "code": 200
+    }
+  },
+  {
+    "step": "send sender-a",
+    "value": {
+      "destination": "receiver-0",
+      "namespace": "urn:x-cast:com.google.cast.receiver",
+      "payload": "{\"type\":\"SET_VOLUME\",\"requestId\":6,\"volume\":{\"level\":0.7}}"
+    }
+  },
+  {
+    "step": "reply sender-a",
+    "value": {
+      "destination": "sender-a",
+      "namespace": "urn:x-cast:com.google.cast.receiver",
+      "payload": {
+        "reason": "INVALID_PARAMS",
+        "requestId": 6,
+        "type": "INVALID_REQUEST"
+      },
+      "source": "receiver-0"
+    }
+  },
+  {
+    "step": "POST 8008 /_sim/set {\"refuse_volume\":false}",
+    "value": {
+      "body": {
+        "app": "",
+        "app_name": "",
+        "connections": 1,
+        "drop_after": 0,
+        "duration": 120,
+        "eureka": [],
+        "eureka_403": false,
+        "level": 0,
+        "loads": [],
+        "media": null,
+        "messages": [
+          {
+            "dest": "receiver-0",
+            "ns": "tp.connection",
+            "type": "CONNECT"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "GET_STATUS"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "tp.heartbeat",
+            "type": "PING"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "unknown",
+            "type": "UNKNOWN"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "BOGUS"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "SET_VOLUME"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "SET_VOLUME"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "SET_VOLUME"
+          }
+        ],
+        "model": "Chromecast Ultra",
+        "muted": false,
+        "name": "Kitchen TV",
+        "no_eureka": false,
+        "no_https_eureka": false,
+        "no_mdx": false,
+        "no_pong": false,
+        "refuse": false,
+        "refuse_load": false,
+        "refuse_volume": false,
+        "screen_ids": [],
+        "silent": false,
+        "speed": 0,
+        "volume": 0
+      },
+      "code": 200
+    }
+  },
+  {
+    "step": "send sender-a",
+    "value": {
+      "destination": "receiver-0",
+      "namespace": "urn:x-cast:com.google.cast.receiver",
+      "payload": "{\"type\":\"LAUNCH\",\"requestId\":7,\"appId\":\"wrong\"}"
+    }
+  },
+  {
+    "step": "reply sender-a",
+    "value": {
+      "destination": "sender-a",
+      "namespace": "urn:x-cast:com.google.cast.receiver",
+      "payload": {
+        "reason": "NOT_FOUND",
+        "requestId": 7,
+        "type": "LAUNCH_ERROR"
+      },
+      "source": "receiver-0"
+    }
+  },
+  {
+    "step": "send sender-a",
+    "value": {
+      "destination": "receiver-0",
+      "namespace": "urn:x-cast:com.google.cast.receiver",
+      "payload": "{\"type\":\"LAUNCH\",\"requestId\":8,\"appId\":\"CC1AD845\"}"
+    }
+  },
+  {
+    "step": "reply sender-a",
+    "value": {
+      "destination": "sender-a",
+      "namespace": "urn:x-cast:com.google.cast.receiver",
+      "payload": {
+        "requestId": 8,
+        "status": {
+          "applications": [
+            {
+              "appId": "CC1AD845",
+              "displayName": "Default Media Receiver",
+              "isIdleScreen": false,
+              "launchedFromCloud": false,
+              "namespaces": [
+                {
+                  "name": "urn:x-cast:com.google.cast.media"
+                }
+              ],
+              "sessionId": "sim-session-1",
+              "statusText": "Default Media Receiver",
+              "transportId": "web-1"
+            }
+          ],
+          "isActiveInput": true,
+          "isStandBy": false,
+          "volume": {
+            "controlType": "attenuation",
+            "level": 0,
+            "muted": false,
+            "stepInterval": 0.05
+          }
+        },
+        "type": "RECEIVER_STATUS"
+      },
+      "source": "receiver-0"
+    }
+  },
+  {
+    "step": "send sender-a",
+    "value": {
+      "destination": "receiver-0",
+      "namespace": "urn:x-cast:com.google.cast.receiver",
+      "payload": "{\"type\":\"GET_STATUS\",\"requestId\":1}"
+    }
+  },
+  {
+    "step": "reply sender-a",
+    "value": {
+      "destination": "sender-a",
+      "namespace": "urn:x-cast:com.google.cast.receiver",
+      "payload": {
+        "requestId": 1,
+        "status": {
+          "applications": [
+            {
+              "appId": "CC1AD845",
+              "displayName": "Default Media Receiver",
+              "isIdleScreen": false,
+              "launchedFromCloud": false,
+              "namespaces": [
+                {
+                  "name": "urn:x-cast:com.google.cast.media"
+                }
+              ],
+              "sessionId": "sim-session-1",
+              "statusText": "Default Media Receiver",
+              "transportId": "web-1"
+            }
+          ],
+          "isActiveInput": true,
+          "isStandBy": false,
+          "volume": {
+            "controlType": "attenuation",
+            "level": 0,
+            "muted": false,
+            "stepInterval": 0.05
+          }
+        },
+        "type": "RECEIVER_STATUS"
+      },
+      "source": "receiver-0"
+    }
+  },
+  {
+    "step": "send sender-a",
+    "value": {
+      "destination": "web-1",
+      "namespace": "urn:x-cast:com.google.cast.tp.connection",
+      "payload": "{\"type\":\"CONNECT\"}"
+    }
+  },
+  {
+    "step": "open sender-b",
+    "value": "TLS"
+  },
+  {
+    "step": "send sender-b",
+    "value": {
+      "destination": "receiver-0",
+      "namespace": "urn:x-cast:com.google.cast.tp.connection",
+      "payload": "{\"type\":\"CONNECT\"}"
+    }
+  },
+  {
+    "step": "send sender-b",
+    "value": {
+      "destination": "receiver-0",
+      "namespace": "urn:x-cast:com.google.cast.receiver",
+      "payload": "{\"type\":\"GET_STATUS\",\"requestId\":9}"
+    }
+  },
+  {
+    "step": "reply sender-b",
+    "value": {
+      "destination": "sender-b",
+      "namespace": "urn:x-cast:com.google.cast.receiver",
+      "payload": {
+        "requestId": 9,
+        "status": {
+          "applications": [
+            {
+              "appId": "CC1AD845",
+              "displayName": "Default Media Receiver",
+              "isIdleScreen": false,
+              "launchedFromCloud": false,
+              "namespaces": [
+                {
+                  "name": "urn:x-cast:com.google.cast.media"
+                }
+              ],
+              "sessionId": "sim-session-1",
+              "statusText": "Default Media Receiver",
+              "transportId": "web-1"
+            }
+          ],
+          "isActiveInput": true,
+          "isStandBy": false,
+          "volume": {
+            "controlType": "attenuation",
+            "level": 0,
+            "muted": false,
+            "stepInterval": 0.05
+          }
+        },
+        "type": "RECEIVER_STATUS"
+      },
+      "source": "receiver-0"
+    }
+  },
+  {
+    "step": "send sender-b",
+    "value": {
+      "destination": "web-1",
+      "namespace": "urn:x-cast:com.google.cast.tp.connection",
+      "payload": "{\"type\":\"CONNECT\"}"
+    }
+  },
+  {
+    "step": "send sender-b",
+    "value": {
+      "destination": "web-1",
+      "namespace": "urn:x-cast:com.google.cast.media",
+      "payload": "{\"type\":\"GET_STATUS\",\"requestId\":10}"
+    }
+  },
+  {
+    "step": "reply sender-b",
+    "value": {
+      "destination": "sender-b",
+      "namespace": "urn:x-cast:com.google.cast.media",
+      "payload": {
+        "requestId": 10,
+        "status": [],
+        "type": "MEDIA_STATUS"
+      },
+      "source": "web-1"
+    }
+  },
+  {
+    "step": "POST 8008 /_sim/set {\"refuse_load\":true}",
+    "value": {
+      "body": {
+        "app": "CC1AD845",
+        "app_name": "Default Media Receiver",
+        "connections": 2,
+        "drop_after": 0,
+        "duration": 120,
+        "eureka": [],
+        "eureka_403": false,
+        "level": 0,
+        "loads": [],
+        "media": null,
+        "messages": [
+          {
+            "dest": "receiver-0",
+            "ns": "tp.connection",
+            "type": "CONNECT"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "GET_STATUS"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "tp.heartbeat",
+            "type": "PING"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "unknown",
+            "type": "UNKNOWN"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "BOGUS"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "SET_VOLUME"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "SET_VOLUME"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "SET_VOLUME"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "LAUNCH"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "LAUNCH"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "GET_STATUS"
+          },
+          {
+            "dest": "web-1",
+            "ns": "tp.connection",
+            "type": "CONNECT"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "tp.connection",
+            "type": "CONNECT"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "GET_STATUS"
+          },
+          {
+            "dest": "web-1",
+            "ns": "tp.connection",
+            "type": "CONNECT"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "GET_STATUS"
+          }
+        ],
+        "model": "Chromecast Ultra",
+        "muted": false,
+        "name": "Kitchen TV",
+        "no_eureka": false,
+        "no_https_eureka": false,
+        "no_mdx": false,
+        "no_pong": false,
+        "refuse": false,
+        "refuse_load": true,
+        "refuse_volume": false,
+        "screen_ids": [],
+        "silent": false,
+        "speed": 0,
+        "volume": 0
+      },
+      "code": 200
+    }
+  },
+  {
+    "step": "send sender-a",
+    "value": {
+      "destination": "web-1",
+      "namespace": "urn:x-cast:com.google.cast.media",
+      "payload": "{\"type\":\"LOAD\",\"requestId\":11,\"media\":{\"contentId\":\"http://127.0.0.1/movie.mp4\",\"contentType\":\"video/mp4\",\"streamType\":\"BUFFERED\",\"metadata\":{\"metadataType\":0,\"title\":\"é 🔊\"}},\"currentTime\":13,\"autoplay\":false,\"activeTrackIds\":[1,2]}"
+    }
+  },
+  {
+    "step": "reply sender-a",
+    "value": {
+      "destination": "sender-a",
+      "namespace": "urn:x-cast:com.google.cast.media",
+      "payload": {
+        "detailedErrorCode": 104,
+        "itemId": 1,
+        "requestId": 11,
+        "type": "LOAD_FAILED"
+      },
+      "source": "web-1"
+    }
+  },
+  {
+    "step": "POST 8008 /_sim/set {\"refuse_load\":false}",
+    "value": {
+      "body": {
+        "app": "CC1AD845",
+        "app_name": "Default Media Receiver",
+        "connections": 2,
+        "drop_after": 0,
+        "duration": 120,
+        "eureka": [],
+        "eureka_403": false,
+        "level": 0,
+        "loads": [
+          {
+            "activeTrackIds": [
+              1,
+              2
+            ],
+            "autoplay": false,
+            "currentTime": 13,
+            "media": {
+              "contentId": "http://127.0.0.1/movie.mp4",
+              "contentType": "video/mp4",
+              "metadata": {
+                "metadataType": 0,
+                "title": "é 🔊"
+              },
+              "streamType": "BUFFERED"
+            }
+          }
+        ],
+        "media": null,
+        "messages": [
+          {
+            "dest": "receiver-0",
+            "ns": "tp.connection",
+            "type": "CONNECT"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "GET_STATUS"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "tp.heartbeat",
+            "type": "PING"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "unknown",
+            "type": "UNKNOWN"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "BOGUS"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "SET_VOLUME"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "SET_VOLUME"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "SET_VOLUME"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "LAUNCH"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "LAUNCH"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "GET_STATUS"
+          },
+          {
+            "dest": "web-1",
+            "ns": "tp.connection",
+            "type": "CONNECT"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "tp.connection",
+            "type": "CONNECT"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "GET_STATUS"
+          },
+          {
+            "dest": "web-1",
+            "ns": "tp.connection",
+            "type": "CONNECT"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "GET_STATUS"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "LOAD"
+          }
+        ],
+        "model": "Chromecast Ultra",
+        "muted": false,
+        "name": "Kitchen TV",
+        "no_eureka": false,
+        "no_https_eureka": false,
+        "no_mdx": false,
+        "no_pong": false,
+        "refuse": false,
+        "refuse_load": false,
+        "refuse_volume": false,
+        "screen_ids": [],
+        "silent": false,
+        "speed": 0,
+        "volume": 0
+      },
+      "code": 200
+    }
+  },
+  {
+    "step": "send sender-a",
+    "value": {
+      "destination": "web-1",
+      "namespace": "urn:x-cast:com.google.cast.media",
+      "payload": "{\"type\":\"LOAD\",\"requestId\":11,\"media\":{\"contentId\":\"http://127.0.0.1/movie.mp4\",\"contentType\":\"video/mp4\",\"streamType\":\"BUFFERED\",\"metadata\":{\"metadataType\":0,\"title\":\"é 🔊\"}},\"currentTime\":13,\"autoplay\":false,\"activeTrackIds\":[1,2]}"
+    }
+  },
+  {
+    "step": "reply sender-a",
+    "value": {
+      "destination": "sender-a",
+      "namespace": "urn:x-cast:com.google.cast.media",
+      "payload": {
+        "requestId": 11,
+        "status": [
+          {
+            "activeTrackIds": [
+              1,
+              2
+            ],
+            "currentItemId": 1,
+            "currentTime": 13,
+            "media": {
+              "contentId": "http://127.0.0.1/movie.mp4",
+              "contentType": "video/mp4",
+              "duration": 120,
+              "metadata": {
+                "metadataType": 0,
+                "title": "é 🔊"
+              },
+              "streamType": "BUFFERED"
+            },
+            "mediaSessionId": 2,
+            "playbackRate": 1,
+            "playerState": "PAUSED",
+            "repeatMode": "REPEAT_OFF",
+            "supportedMediaCommands": 274447,
+            "volume": {
+              "level": 1,
+              "muted": false
+            }
+          }
+        ],
+        "type": "MEDIA_STATUS"
+      },
+      "source": "web-1"
+    }
+  },
+  {
+    "step": "reply sender-b",
+    "value": {
+      "destination": "sender-b",
+      "namespace": "urn:x-cast:com.google.cast.media",
+      "payload": {
+        "requestId": 0,
+        "status": [
+          {
+            "activeTrackIds": [
+              1,
+              2
+            ],
+            "currentItemId": 1,
+            "currentTime": 13,
+            "media": {
+              "contentId": "http://127.0.0.1/movie.mp4",
+              "contentType": "video/mp4",
+              "duration": 120,
+              "metadata": {
+                "metadataType": 0,
+                "title": "é 🔊"
+              },
+              "streamType": "BUFFERED"
+            },
+            "mediaSessionId": 2,
+            "playbackRate": 1,
+            "playerState": "PAUSED",
+            "repeatMode": "REPEAT_OFF",
+            "supportedMediaCommands": 274447,
+            "volume": {
+              "level": 1,
+              "muted": false
+            }
+          }
+        ],
+        "type": "MEDIA_STATUS"
+      },
+      "source": "web-1"
+    }
+  },
+  {
+    "step": "send sender-b",
+    "value": {
+      "destination": "web-1",
+      "namespace": "urn:x-cast:com.google.cast.tp.connection",
+      "payload": "{\"type\":\"CLOSE\"}"
+    }
+  },
+  {
+    "step": "send sender-b",
+    "value": {
+      "destination": "web-1",
+      "namespace": "urn:x-cast:com.google.cast.media",
+      "payload": "{\"type\":\"GET_STATUS\",\"requestId\":23}"
+    }
+  },
+  {
+    "step": "reply sender-b",
+    "value": {
+      "destination": "sender-b",
+      "namespace": "urn:x-cast:com.google.cast.media",
+      "payload": {
+        "requestId": 23,
+        "status": [
+          {
+            "activeTrackIds": [
+              1,
+              2
+            ],
+            "currentItemId": 1,
+            "currentTime": 13,
+            "media": {
+              "contentId": "http://127.0.0.1/movie.mp4",
+              "contentType": "video/mp4",
+              "duration": 120,
+              "metadata": {
+                "metadataType": 0,
+                "title": "é 🔊"
+              },
+              "streamType": "BUFFERED"
+            },
+            "mediaSessionId": 2,
+            "playbackRate": 1,
+            "playerState": "PAUSED",
+            "repeatMode": "REPEAT_OFF",
+            "supportedMediaCommands": 274447,
+            "volume": {
+              "level": 1,
+              "muted": false
+            }
+          }
+        ],
+        "type": "MEDIA_STATUS"
+      },
+      "source": "web-1"
+    }
+  },
+  {
+    "step": "send sender-a",
+    "value": {
+      "destination": "web-1",
+      "namespace": "urn:x-cast:com.google.cast.media",
+      "payload": "{\"type\":\"PAUSE\",\"requestId\":24,\"mediaSessionId\":2}"
+    }
+  },
+  {
+    "step": "reply sender-a",
+    "value": {
+      "destination": "sender-a",
+      "namespace": "urn:x-cast:com.google.cast.media",
+      "payload": {
+        "requestId": 24,
+        "status": [
+          {
+            "activeTrackIds": [
+              1,
+              2
+            ],
+            "currentItemId": 1,
+            "currentTime": 13,
+            "media": {
+              "contentId": "http://127.0.0.1/movie.mp4",
+              "contentType": "video/mp4",
+              "duration": 120,
+              "metadata": {
+                "metadataType": 0,
+                "title": "é 🔊"
+              },
+              "streamType": "BUFFERED"
+            },
+            "mediaSessionId": 2,
+            "playbackRate": 1,
+            "playerState": "PAUSED",
+            "repeatMode": "REPEAT_OFF",
+            "supportedMediaCommands": 274447,
+            "volume": {
+              "level": 1,
+              "muted": false
+            }
+          }
+        ],
+        "type": "MEDIA_STATUS"
+      },
+      "source": "web-1"
+    }
+  },
+  {
+    "step": "silence sender-b",
+    "value": true
+  },
+  {
+    "step": "send sender-b",
+    "value": {
+      "destination": "web-1",
+      "namespace": "urn:x-cast:com.google.cast.tp.connection",
+      "payload": "{\"type\":\"CONNECT\"}"
+    }
+  },
+  {
+    "step": "send sender-b",
+    "value": {
+      "destination": "web-1",
+      "namespace": "urn:x-cast:com.google.cast.media",
+      "payload": "{\"type\":\"GET_STATUS\",\"requestId\":25}"
+    }
+  },
+  {
+    "step": "reply sender-b",
+    "value": {
+      "destination": "sender-b",
+      "namespace": "urn:x-cast:com.google.cast.media",
+      "payload": {
+        "requestId": 25,
+        "status": [
+          {
+            "activeTrackIds": [
+              1,
+              2
+            ],
+            "currentItemId": 1,
+            "currentTime": 13,
+            "media": {
+              "contentId": "http://127.0.0.1/movie.mp4",
+              "contentType": "video/mp4",
+              "duration": 120,
+              "metadata": {
+                "metadataType": 0,
+                "title": "é 🔊"
+              },
+              "streamType": "BUFFERED"
+            },
+            "mediaSessionId": 2,
+            "playbackRate": 1,
+            "playerState": "PAUSED",
+            "repeatMode": "REPEAT_OFF",
+            "supportedMediaCommands": 274447,
+            "volume": {
+              "level": 1,
+              "muted": false
+            }
+          }
+        ],
+        "type": "MEDIA_STATUS"
+      },
+      "source": "web-1"
+    }
+  },
+  {
+    "step": "send sender-a",
+    "value": {
+      "destination": "web-1",
+      "namespace": "urn:x-cast:com.google.cast.media",
+      "payload": "{\"type\":\"PLAY\",\"requestId\":12,\"mediaSessionId\":9999}"
+    }
+  },
+  {
+    "step": "reply sender-a",
+    "value": {
+      "destination": "sender-a",
+      "namespace": "urn:x-cast:com.google.cast.media",
+      "payload": {
+        "reason": "INVALID_MEDIA_SESSION_ID",
+        "requestId": 12,
+        "type": "INVALID_REQUEST"
+      },
+      "source": "web-1"
+    }
+  },
+  {
+    "step": "send sender-a",
+    "value": {
+      "destination": "web-1",
+      "namespace": "urn:x-cast:com.google.cast.media",
+      "payload": "{\"type\":\"BOGUS\",\"requestId\":13}"
+    }
+  },
+  {
+    "step": "reply sender-a",
+    "value": {
+      "destination": "sender-a",
+      "namespace": "urn:x-cast:com.google.cast.media",
+      "payload": {
+        "reason": "INVALID_COMMAND",
+        "requestId": 13,
+        "type": "INVALID_REQUEST"
+      },
+      "source": "web-1"
+    }
+  },
+  {
+    "step": "send sender-a",
+    "value": {
+      "destination": "web-1",
+      "namespace": "urn:x-cast:com.google.cast.media",
+      "payload": "{\"type\":\"PLAY\",\"requestId\":14,\"mediaSessionId\":2}"
+    }
+  },
+  {
+    "step": "reply sender-a",
+    "value": {
+      "destination": "sender-a",
+      "namespace": "urn:x-cast:com.google.cast.media",
+      "payload": {
+        "requestId": 14,
+        "status": [
+          {
+            "activeTrackIds": [
+              1,
+              2
+            ],
+            "currentItemId": 1,
+            "currentTime": 13,
+            "media": {
+              "contentId": "http://127.0.0.1/movie.mp4",
+              "contentType": "video/mp4",
+              "duration": 120,
+              "metadata": {
+                "metadataType": 0,
+                "title": "é 🔊"
+              },
+              "streamType": "BUFFERED"
+            },
+            "mediaSessionId": 2,
+            "playbackRate": 1,
+            "playerState": "PLAYING",
+            "repeatMode": "REPEAT_OFF",
+            "supportedMediaCommands": 274447,
+            "volume": {
+              "level": 1,
+              "muted": false
+            }
+          }
+        ],
+        "type": "MEDIA_STATUS"
+      },
+      "source": "web-1"
+    }
+  },
+  {
+    "step": "reply sender-b",
+    "value": {
+      "destination": "sender-b",
+      "namespace": "urn:x-cast:com.google.cast.media",
+      "payload": {
+        "requestId": 0,
+        "status": [
+          {
+            "activeTrackIds": [
+              1,
+              2
+            ],
+            "currentItemId": 1,
+            "currentTime": 13,
+            "media": {
+              "contentId": "http://127.0.0.1/movie.mp4",
+              "contentType": "video/mp4",
+              "duration": 120,
+              "metadata": {
+                "metadataType": 0,
+                "title": "é 🔊"
+              },
+              "streamType": "BUFFERED"
+            },
+            "mediaSessionId": 2,
+            "playbackRate": 1,
+            "playerState": "PLAYING",
+            "repeatMode": "REPEAT_OFF",
+            "supportedMediaCommands": 274447,
+            "volume": {
+              "level": 1,
+              "muted": false
+            }
+          }
+        ],
+        "type": "MEDIA_STATUS"
+      },
+      "source": "web-1"
+    }
+  },
+  {
+    "step": "send sender-a",
+    "value": {
+      "destination": "web-1",
+      "namespace": "urn:x-cast:com.google.cast.media",
+      "payload": "{\"type\":\"PAUSE\",\"requestId\":14,\"mediaSessionId\":2}"
+    }
+  },
+  {
+    "step": "reply sender-a",
+    "value": {
+      "destination": "sender-a",
+      "namespace": "urn:x-cast:com.google.cast.media",
+      "payload": {
+        "requestId": 14,
+        "status": [
+          {
+            "activeTrackIds": [
+              1,
+              2
+            ],
+            "currentItemId": 1,
+            "currentTime": 13,
+            "media": {
+              "contentId": "http://127.0.0.1/movie.mp4",
+              "contentType": "video/mp4",
+              "duration": 120,
+              "metadata": {
+                "metadataType": 0,
+                "title": "é 🔊"
+              },
+              "streamType": "BUFFERED"
+            },
+            "mediaSessionId": 2,
+            "playbackRate": 1,
+            "playerState": "PAUSED",
+            "repeatMode": "REPEAT_OFF",
+            "supportedMediaCommands": 274447,
+            "volume": {
+              "level": 1,
+              "muted": false
+            }
+          }
+        ],
+        "type": "MEDIA_STATUS"
+      },
+      "source": "web-1"
+    }
+  },
+  {
+    "step": "reply sender-b",
+    "value": {
+      "destination": "sender-b",
+      "namespace": "urn:x-cast:com.google.cast.media",
+      "payload": {
+        "requestId": 0,
+        "status": [
+          {
+            "activeTrackIds": [
+              1,
+              2
+            ],
+            "currentItemId": 1,
+            "currentTime": 13,
+            "media": {
+              "contentId": "http://127.0.0.1/movie.mp4",
+              "contentType": "video/mp4",
+              "duration": 120,
+              "metadata": {
+                "metadataType": 0,
+                "title": "é 🔊"
+              },
+              "streamType": "BUFFERED"
+            },
+            "mediaSessionId": 2,
+            "playbackRate": 1,
+            "playerState": "PAUSED",
+            "repeatMode": "REPEAT_OFF",
+            "supportedMediaCommands": 274447,
+            "volume": {
+              "level": 1,
+              "muted": false
+            }
+          }
+        ],
+        "type": "MEDIA_STATUS"
+      },
+      "source": "web-1"
+    }
+  },
+  {
+    "step": "send sender-a",
+    "value": {
+      "destination": "web-1",
+      "namespace": "urn:x-cast:com.google.cast.media",
+      "payload": "{\"type\":\"SEEK\",\"requestId\":14,\"mediaSessionId\":2,\"currentTime\":-3,\"resumeState\":\"PLAYBACK_PAUSE\"}"
+    }
+  },
+  {
+    "step": "reply sender-a",
+    "value": {
+      "destination": "sender-a",
+      "namespace": "urn:x-cast:com.google.cast.media",
+      "payload": {
+        "requestId": 14,
+        "status": [
+          {
+            "activeTrackIds": [
+              1,
+              2
+            ],
+            "currentItemId": 1,
+            "currentTime": 0,
+            "media": {
+              "contentId": "http://127.0.0.1/movie.mp4",
+              "contentType": "video/mp4",
+              "duration": 120,
+              "metadata": {
+                "metadataType": 0,
+                "title": "é 🔊"
+              },
+              "streamType": "BUFFERED"
+            },
+            "mediaSessionId": 2,
+            "playbackRate": 1,
+            "playerState": "PAUSED",
+            "repeatMode": "REPEAT_OFF",
+            "supportedMediaCommands": 274447,
+            "volume": {
+              "level": 1,
+              "muted": false
+            }
+          }
+        ],
+        "type": "MEDIA_STATUS"
+      },
+      "source": "web-1"
+    }
+  },
+  {
+    "step": "reply sender-b",
+    "value": {
+      "destination": "sender-b",
+      "namespace": "urn:x-cast:com.google.cast.media",
+      "payload": {
+        "requestId": 0,
+        "status": [
+          {
+            "activeTrackIds": [
+              1,
+              2
+            ],
+            "currentItemId": 1,
+            "currentTime": 0,
+            "media": {
+              "contentId": "http://127.0.0.1/movie.mp4",
+              "contentType": "video/mp4",
+              "duration": 120,
+              "metadata": {
+                "metadataType": 0,
+                "title": "é 🔊"
+              },
+              "streamType": "BUFFERED"
+            },
+            "mediaSessionId": 2,
+            "playbackRate": 1,
+            "playerState": "PAUSED",
+            "repeatMode": "REPEAT_OFF",
+            "supportedMediaCommands": 274447,
+            "volume": {
+              "level": 1,
+              "muted": false
+            }
+          }
+        ],
+        "type": "MEDIA_STATUS"
+      },
+      "source": "web-1"
+    }
+  },
+  {
+    "step": "send sender-a",
+    "value": {
+      "destination": "web-1",
+      "namespace": "urn:x-cast:com.google.cast.media",
+      "payload": "{\"type\":\"SEEK\",\"requestId\":14,\"mediaSessionId\":2,\"currentTime\":999,\"resumeState\":\"PLAYBACK_PAUSE\"}"
+    }
+  },
+  {
+    "step": "reply sender-a",
+    "value": {
+      "destination": "sender-a",
+      "namespace": "urn:x-cast:com.google.cast.media",
+      "payload": {
+        "requestId": 14,
+        "status": [
+          {
+            "activeTrackIds": [
+              1,
+              2
+            ],
+            "currentItemId": 1,
+            "currentTime": 120,
+            "media": {
+              "contentId": "http://127.0.0.1/movie.mp4",
+              "contentType": "video/mp4",
+              "duration": 120,
+              "metadata": {
+                "metadataType": 0,
+                "title": "é 🔊"
+              },
+              "streamType": "BUFFERED"
+            },
+            "mediaSessionId": 2,
+            "playbackRate": 1,
+            "playerState": "PAUSED",
+            "repeatMode": "REPEAT_OFF",
+            "supportedMediaCommands": 274447,
+            "volume": {
+              "level": 1,
+              "muted": false
+            }
+          }
+        ],
+        "type": "MEDIA_STATUS"
+      },
+      "source": "web-1"
+    }
+  },
+  {
+    "step": "reply sender-b",
+    "value": {
+      "destination": "sender-b",
+      "namespace": "urn:x-cast:com.google.cast.media",
+      "payload": {
+        "requestId": 0,
+        "status": [
+          {
+            "activeTrackIds": [
+              1,
+              2
+            ],
+            "currentItemId": 1,
+            "currentTime": 120,
+            "media": {
+              "contentId": "http://127.0.0.1/movie.mp4",
+              "contentType": "video/mp4",
+              "duration": 120,
+              "metadata": {
+                "metadataType": 0,
+                "title": "é 🔊"
+              },
+              "streamType": "BUFFERED"
+            },
+            "mediaSessionId": 2,
+            "playbackRate": 1,
+            "playerState": "PAUSED",
+            "repeatMode": "REPEAT_OFF",
+            "supportedMediaCommands": 274447,
+            "volume": {
+              "level": 1,
+              "muted": false
+            }
+          }
+        ],
+        "type": "MEDIA_STATUS"
+      },
+      "source": "web-1"
+    }
+  },
+  {
+    "step": "send sender-a",
+    "value": {
+      "destination": "web-1",
+      "namespace": "urn:x-cast:com.google.cast.media",
+      "payload": "{\"type\":\"SEEK\",\"requestId\":14,\"mediaSessionId\":2,\"currentTime\":27,\"resumeState\":\"PLAYBACK_START\"}"
+    }
+  },
+  {
+    "step": "reply sender-a",
+    "value": {
+      "destination": "sender-a",
+      "namespace": "urn:x-cast:com.google.cast.media",
+      "payload": {
+        "requestId": 14,
+        "status": [
+          {
+            "activeTrackIds": [
+              1,
+              2
+            ],
+            "currentItemId": 1,
+            "currentTime": 27,
+            "media": {
+              "contentId": "http://127.0.0.1/movie.mp4",
+              "contentType": "video/mp4",
+              "duration": 120,
+              "metadata": {
+                "metadataType": 0,
+                "title": "é 🔊"
+              },
+              "streamType": "BUFFERED"
+            },
+            "mediaSessionId": 2,
+            "playbackRate": 1,
+            "playerState": "PLAYING",
+            "repeatMode": "REPEAT_OFF",
+            "supportedMediaCommands": 274447,
+            "volume": {
+              "level": 1,
+              "muted": false
+            }
+          }
+        ],
+        "type": "MEDIA_STATUS"
+      },
+      "source": "web-1"
+    }
+  },
+  {
+    "step": "reply sender-b",
+    "value": {
+      "destination": "sender-b",
+      "namespace": "urn:x-cast:com.google.cast.media",
+      "payload": {
+        "requestId": 0,
+        "status": [
+          {
+            "activeTrackIds": [
+              1,
+              2
+            ],
+            "currentItemId": 1,
+            "currentTime": 27,
+            "media": {
+              "contentId": "http://127.0.0.1/movie.mp4",
+              "contentType": "video/mp4",
+              "duration": 120,
+              "metadata": {
+                "metadataType": 0,
+                "title": "é 🔊"
+              },
+              "streamType": "BUFFERED"
+            },
+            "mediaSessionId": 2,
+            "playbackRate": 1,
+            "playerState": "PLAYING",
+            "repeatMode": "REPEAT_OFF",
+            "supportedMediaCommands": 274447,
+            "volume": {
+              "level": 1,
+              "muted": false
+            }
+          }
+        ],
+        "type": "MEDIA_STATUS"
+      },
+      "source": "web-1"
+    }
+  },
+  {
+    "step": "send sender-a",
+    "value": {
+      "destination": "web-1",
+      "namespace": "urn:x-cast:com.google.cast.media",
+      "payload": "{\"type\":\"PAUSE\",\"requestId\":14,\"mediaSessionId\":2}"
+    }
+  },
+  {
+    "step": "reply sender-a",
+    "value": {
+      "destination": "sender-a",
+      "namespace": "urn:x-cast:com.google.cast.media",
+      "payload": {
+        "requestId": 14,
+        "status": [
+          {
+            "activeTrackIds": [
+              1,
+              2
+            ],
+            "currentItemId": 1,
+            "currentTime": 27,
+            "media": {
+              "contentId": "http://127.0.0.1/movie.mp4",
+              "contentType": "video/mp4",
+              "duration": 120,
+              "metadata": {
+                "metadataType": 0,
+                "title": "é 🔊"
+              },
+              "streamType": "BUFFERED"
+            },
+            "mediaSessionId": 2,
+            "playbackRate": 1,
+            "playerState": "PAUSED",
+            "repeatMode": "REPEAT_OFF",
+            "supportedMediaCommands": 274447,
+            "volume": {
+              "level": 1,
+              "muted": false
+            }
+          }
+        ],
+        "type": "MEDIA_STATUS"
+      },
+      "source": "web-1"
+    }
+  },
+  {
+    "step": "reply sender-b",
+    "value": {
+      "destination": "sender-b",
+      "namespace": "urn:x-cast:com.google.cast.media",
+      "payload": {
+        "requestId": 0,
+        "status": [
+          {
+            "activeTrackIds": [
+              1,
+              2
+            ],
+            "currentItemId": 1,
+            "currentTime": 27,
+            "media": {
+              "contentId": "http://127.0.0.1/movie.mp4",
+              "contentType": "video/mp4",
+              "duration": 120,
+              "metadata": {
+                "metadataType": 0,
+                "title": "é 🔊"
+              },
+              "streamType": "BUFFERED"
+            },
+            "mediaSessionId": 2,
+            "playbackRate": 1,
+            "playerState": "PAUSED",
+            "repeatMode": "REPEAT_OFF",
+            "supportedMediaCommands": 274447,
+            "volume": {
+              "level": 1,
+              "muted": false
+            }
+          }
+        ],
+        "type": "MEDIA_STATUS"
+      },
+      "source": "web-1"
+    }
+  },
+  {
+    "step": "send sender-a",
+    "value": {
+      "destination": "web-1",
+      "namespace": "urn:x-cast:com.google.cast.media",
+      "payload": "{\"type\":\"STOP\",\"requestId\":14,\"mediaSessionId\":2}"
+    }
+  },
+  {
+    "step": "reply sender-a",
+    "value": {
+      "destination": "sender-a",
+      "namespace": "urn:x-cast:com.google.cast.media",
+      "payload": {
+        "requestId": 14,
+        "status": [
+          {
+            "currentTime": 27,
+            "idleReason": "CANCELLED",
+            "mediaSessionId": 2,
+            "playbackRate": 1,
+            "playerState": "IDLE",
+            "supportedMediaCommands": 274447,
+            "volume": {
+              "level": 1,
+              "muted": false
+            }
+          }
+        ],
+        "type": "MEDIA_STATUS"
+      },
+      "source": "web-1"
+    }
+  },
+  {
+    "step": "reply sender-b",
+    "value": {
+      "destination": "sender-b",
+      "namespace": "urn:x-cast:com.google.cast.media",
+      "payload": {
+        "requestId": 0,
+        "status": [
+          {
+            "currentTime": 27,
+            "idleReason": "CANCELLED",
+            "mediaSessionId": 2,
+            "playbackRate": 1,
+            "playerState": "IDLE",
+            "supportedMediaCommands": 274447,
+            "volume": {
+              "level": 1,
+              "muted": false
+            }
+          }
+        ],
+        "type": "MEDIA_STATUS"
+      },
+      "source": "web-1"
+    }
+  },
+  {
+    "step": "send sender-a",
+    "value": {
+      "destination": "web-1",
+      "namespace": "urn:x-cast:com.google.cast.media",
+      "payload": "{\"type\":\"GET_STATUS\",\"requestId\":15}"
+    }
+  },
+  {
+    "step": "reply sender-a",
+    "value": {
+      "destination": "sender-a",
+      "namespace": "urn:x-cast:com.google.cast.media",
+      "payload": {
+        "requestId": 15,
+        "status": [],
+        "type": "MEDIA_STATUS"
+      },
+      "source": "web-1"
+    }
+  },
+  {
+    "step": "POST 8008 /_sim/set {\"playing\":{\"url\":\"http://127.0.0.1/other.mp4\",\"state\":\"PAUSED\"}}",
+    "value": {
+      "body": {
+        "app": "CC1AD845",
+        "app_name": "Default Media Receiver",
+        "connections": 2,
+        "drop_after": 0,
+        "duration": 120,
+        "eureka": [],
+        "eureka_403": false,
+        "level": 0,
+        "loads": [
+          {
+            "activeTrackIds": [
+              1,
+              2
+            ],
+            "autoplay": false,
+            "currentTime": 13,
+            "media": {
+              "contentId": "http://127.0.0.1/movie.mp4",
+              "contentType": "video/mp4",
+              "metadata": {
+                "metadataType": 0,
+                "title": "é 🔊"
+              },
+              "streamType": "BUFFERED"
+            }
+          },
+          {
+            "activeTrackIds": [
+              1,
+              2
+            ],
+            "autoplay": false,
+            "currentTime": 13,
+            "media": {
+              "contentId": "http://127.0.0.1/movie.mp4",
+              "contentType": "video/mp4",
+              "metadata": {
+                "metadataType": 0,
+                "title": "é 🔊"
+              },
+              "streamType": "BUFFERED"
+            }
+          }
+        ],
+        "media": {
+          "content": "http://127.0.0.1/other.mp4",
+          "duration": 120,
+          "position": 0,
+          "session": 3,
+          "state": "PAUSED"
+        },
+        "messages": [
+          {
+            "dest": "receiver-0",
+            "ns": "tp.connection",
+            "type": "CONNECT"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "GET_STATUS"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "tp.heartbeat",
+            "type": "PING"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "unknown",
+            "type": "UNKNOWN"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "BOGUS"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "SET_VOLUME"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "SET_VOLUME"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "SET_VOLUME"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "LAUNCH"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "LAUNCH"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "GET_STATUS"
+          },
+          {
+            "dest": "web-1",
+            "ns": "tp.connection",
+            "type": "CONNECT"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "tp.connection",
+            "type": "CONNECT"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "GET_STATUS"
+          },
+          {
+            "dest": "web-1",
+            "ns": "tp.connection",
+            "type": "CONNECT"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "GET_STATUS"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "LOAD"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "LOAD"
+          },
+          {
+            "dest": "web-1",
+            "ns": "tp.connection",
+            "type": "CLOSE"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "GET_STATUS"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "PAUSE"
+          },
+          {
+            "dest": "web-1",
+            "ns": "tp.connection",
+            "type": "CONNECT"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "GET_STATUS"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "PLAY"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "BOGUS"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "PLAY"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "PAUSE"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "SEEK"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "SEEK"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "SEEK"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "PAUSE"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "STOP"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "GET_STATUS"
+          }
+        ],
+        "model": "Chromecast Ultra",
+        "muted": false,
+        "name": "Kitchen TV",
+        "no_eureka": false,
+        "no_https_eureka": false,
+        "no_mdx": false,
+        "no_pong": false,
+        "refuse": false,
+        "refuse_load": false,
+        "refuse_volume": false,
+        "screen_ids": [],
+        "silent": false,
+        "speed": 0,
+        "volume": 0
+      },
+      "code": 200
+    }
+  },
+  {
+    "step": "reply sender-a",
+    "value": {
+      "destination": "sender-a",
+      "namespace": "urn:x-cast:com.google.cast.media",
+      "payload": {
+        "requestId": 0,
+        "status": [
+          {
+            "activeTrackIds": [],
+            "currentItemId": 1,
+            "currentTime": 0,
+            "media": {
+              "contentId": "http://127.0.0.1/other.mp4",
+              "contentType": "video/mp4",
+              "duration": 120,
+              "metadata": {
+                "metadataType": 0,
+                "title": "A video"
+              },
+              "streamType": "BUFFERED"
+            },
+            "mediaSessionId": 3,
+            "playbackRate": 1,
+            "playerState": "PAUSED",
+            "repeatMode": "REPEAT_OFF",
+            "supportedMediaCommands": 274447,
+            "volume": {
+              "level": 1,
+              "muted": false
+            }
+          }
+        ],
+        "type": "MEDIA_STATUS"
+      },
+      "source": "web-1"
+    }
+  },
+  {
+    "step": "reply sender-b",
+    "value": {
+      "destination": "sender-b",
+      "namespace": "urn:x-cast:com.google.cast.media",
+      "payload": {
+        "requestId": 0,
+        "status": [
+          {
+            "activeTrackIds": [],
+            "currentItemId": 1,
+            "currentTime": 0,
+            "media": {
+              "contentId": "http://127.0.0.1/other.mp4",
+              "contentType": "video/mp4",
+              "duration": 120,
+              "metadata": {
+                "metadataType": 0,
+                "title": "A video"
+              },
+              "streamType": "BUFFERED"
+            },
+            "mediaSessionId": 3,
+            "playbackRate": 1,
+            "playerState": "PAUSED",
+            "repeatMode": "REPEAT_OFF",
+            "supportedMediaCommands": 274447,
+            "volume": {
+              "level": 1,
+              "muted": false
+            }
+          }
+        ],
+        "type": "MEDIA_STATUS"
+      },
+      "source": "web-1"
+    }
+  },
+  {
+    "step": "POST 8008 /_sim/set {\"foreign\":\"load\"}",
+    "value": {
+      "body": {
+        "app": "CC1AD845",
+        "app_name": "Default Media Receiver",
+        "connections": 2,
+        "drop_after": 0,
+        "duration": 120,
+        "eureka": [],
+        "eureka_403": false,
+        "level": 0,
+        "loads": [
+          {
+            "activeTrackIds": [
+              1,
+              2
+            ],
+            "autoplay": false,
+            "currentTime": 13,
+            "media": {
+              "contentId": "http://127.0.0.1/movie.mp4",
+              "contentType": "video/mp4",
+              "metadata": {
+                "metadataType": 0,
+                "title": "é 🔊"
+              },
+              "streamType": "BUFFERED"
+            }
+          },
+          {
+            "activeTrackIds": [
+              1,
+              2
+            ],
+            "autoplay": false,
+            "currentTime": 13,
+            "media": {
+              "contentId": "http://127.0.0.1/movie.mp4",
+              "contentType": "video/mp4",
+              "metadata": {
+                "metadataType": 0,
+                "title": "é 🔊"
+              },
+              "streamType": "BUFFERED"
+            }
+          }
+        ],
+        "media": {
+          "content": "http://192.0.2.99/someone-else.mp4",
+          "duration": 120,
+          "position": 0,
+          "session": 4,
+          "state": "PLAYING"
+        },
+        "messages": [
+          {
+            "dest": "receiver-0",
+            "ns": "tp.connection",
+            "type": "CONNECT"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "GET_STATUS"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "tp.heartbeat",
+            "type": "PING"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "unknown",
+            "type": "UNKNOWN"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "BOGUS"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "SET_VOLUME"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "SET_VOLUME"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "SET_VOLUME"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "LAUNCH"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "LAUNCH"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "GET_STATUS"
+          },
+          {
+            "dest": "web-1",
+            "ns": "tp.connection",
+            "type": "CONNECT"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "tp.connection",
+            "type": "CONNECT"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "GET_STATUS"
+          },
+          {
+            "dest": "web-1",
+            "ns": "tp.connection",
+            "type": "CONNECT"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "GET_STATUS"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "LOAD"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "LOAD"
+          },
+          {
+            "dest": "web-1",
+            "ns": "tp.connection",
+            "type": "CLOSE"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "GET_STATUS"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "PAUSE"
+          },
+          {
+            "dest": "web-1",
+            "ns": "tp.connection",
+            "type": "CONNECT"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "GET_STATUS"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "PLAY"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "BOGUS"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "PLAY"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "PAUSE"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "SEEK"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "SEEK"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "SEEK"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "PAUSE"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "STOP"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "GET_STATUS"
+          }
+        ],
+        "model": "Chromecast Ultra",
+        "muted": false,
+        "name": "Kitchen TV",
+        "no_eureka": false,
+        "no_https_eureka": false,
+        "no_mdx": false,
+        "no_pong": false,
+        "refuse": false,
+        "refuse_load": false,
+        "refuse_volume": false,
+        "screen_ids": [],
+        "silent": false,
+        "speed": 0,
+        "volume": 0
+      },
+      "code": 200
+    }
+  },
+  {
+    "step": "reply sender-a",
+    "value": {
+      "destination": "sender-a",
+      "namespace": "urn:x-cast:com.google.cast.media",
+      "payload": {
+        "requestId": 0,
+        "status": [
+          {
+            "activeTrackIds": [],
+            "currentItemId": 1,
+            "currentTime": 0,
+            "media": {
+              "contentId": "http://192.0.2.99/someone-else.mp4",
+              "contentType": "video/mp4",
+              "duration": 120,
+              "metadata": {
+                "metadataType": 0,
+                "title": "Someone else's"
+              },
+              "streamType": "BUFFERED"
+            },
+            "mediaSessionId": 4,
+            "playbackRate": 1,
+            "playerState": "PLAYING",
+            "repeatMode": "REPEAT_OFF",
+            "supportedMediaCommands": 274447,
+            "volume": {
+              "level": 1,
+              "muted": false
+            }
+          }
+        ],
+        "type": "MEDIA_STATUS"
+      },
+      "source": "web-1"
+    }
+  },
+  {
+    "step": "reply sender-b",
+    "value": {
+      "destination": "sender-b",
+      "namespace": "urn:x-cast:com.google.cast.media",
+      "payload": {
+        "requestId": 0,
+        "status": [
+          {
+            "activeTrackIds": [],
+            "currentItemId": 1,
+            "currentTime": 0,
+            "media": {
+              "contentId": "http://192.0.2.99/someone-else.mp4",
+              "contentType": "video/mp4",
+              "duration": 120,
+              "metadata": {
+                "metadataType": 0,
+                "title": "Someone else's"
+              },
+              "streamType": "BUFFERED"
+            },
+            "mediaSessionId": 4,
+            "playbackRate": 1,
+            "playerState": "PLAYING",
+            "repeatMode": "REPEAT_OFF",
+            "supportedMediaCommands": 274447,
+            "volume": {
+              "level": 1,
+              "muted": false
+            }
+          }
+        ],
+        "type": "MEDIA_STATUS"
+      },
+      "source": "web-1"
+    }
+  },
+  {
+    "step": "POST 8008 /_sim/set {\"finish\":true}",
+    "value": {
+      "body": {
+        "app": "CC1AD845",
+        "app_name": "Default Media Receiver",
+        "connections": 2,
+        "drop_after": 0,
+        "duration": 120,
+        "eureka": [],
+        "eureka_403": false,
+        "level": 0,
+        "loads": [
+          {
+            "activeTrackIds": [
+              1,
+              2
+            ],
+            "autoplay": false,
+            "currentTime": 13,
+            "media": {
+              "contentId": "http://127.0.0.1/movie.mp4",
+              "contentType": "video/mp4",
+              "metadata": {
+                "metadataType": 0,
+                "title": "é 🔊"
+              },
+              "streamType": "BUFFERED"
+            }
+          },
+          {
+            "activeTrackIds": [
+              1,
+              2
+            ],
+            "autoplay": false,
+            "currentTime": 13,
+            "media": {
+              "contentId": "http://127.0.0.1/movie.mp4",
+              "contentType": "video/mp4",
+              "metadata": {
+                "metadataType": 0,
+                "title": "é 🔊"
+              },
+              "streamType": "BUFFERED"
+            }
+          }
+        ],
+        "media": null,
+        "messages": [
+          {
+            "dest": "receiver-0",
+            "ns": "tp.connection",
+            "type": "CONNECT"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "GET_STATUS"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "tp.heartbeat",
+            "type": "PING"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "unknown",
+            "type": "UNKNOWN"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "BOGUS"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "SET_VOLUME"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "SET_VOLUME"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "SET_VOLUME"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "LAUNCH"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "LAUNCH"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "GET_STATUS"
+          },
+          {
+            "dest": "web-1",
+            "ns": "tp.connection",
+            "type": "CONNECT"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "tp.connection",
+            "type": "CONNECT"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "GET_STATUS"
+          },
+          {
+            "dest": "web-1",
+            "ns": "tp.connection",
+            "type": "CONNECT"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "GET_STATUS"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "LOAD"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "LOAD"
+          },
+          {
+            "dest": "web-1",
+            "ns": "tp.connection",
+            "type": "CLOSE"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "GET_STATUS"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "PAUSE"
+          },
+          {
+            "dest": "web-1",
+            "ns": "tp.connection",
+            "type": "CONNECT"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "GET_STATUS"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "PLAY"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "BOGUS"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "PLAY"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "PAUSE"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "SEEK"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "SEEK"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "SEEK"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "PAUSE"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "STOP"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "GET_STATUS"
+          }
+        ],
+        "model": "Chromecast Ultra",
+        "muted": false,
+        "name": "Kitchen TV",
+        "no_eureka": false,
+        "no_https_eureka": false,
+        "no_mdx": false,
+        "no_pong": false,
+        "refuse": false,
+        "refuse_load": false,
+        "refuse_volume": false,
+        "screen_ids": [],
+        "silent": false,
+        "speed": 0,
+        "volume": 0
+      },
+      "code": 200
+    }
+  },
+  {
+    "step": "reply sender-a",
+    "value": {
+      "destination": "sender-a",
+      "namespace": "urn:x-cast:com.google.cast.media",
+      "payload": {
+        "requestId": 0,
+        "status": [
+          {
+            "currentTime": 120,
+            "idleReason": "FINISHED",
+            "mediaSessionId": 4,
+            "playbackRate": 1,
+            "playerState": "IDLE",
+            "supportedMediaCommands": 274447,
+            "volume": {
+              "level": 1,
+              "muted": false
+            }
+          }
+        ],
+        "type": "MEDIA_STATUS"
+      },
+      "source": "web-1"
+    }
+  },
+  {
+    "step": "reply sender-b",
+    "value": {
+      "destination": "sender-b",
+      "namespace": "urn:x-cast:com.google.cast.media",
+      "payload": {
+        "requestId": 0,
+        "status": [
+          {
+            "currentTime": 120,
+            "idleReason": "FINISHED",
+            "mediaSessionId": 4,
+            "playbackRate": 1,
+            "playerState": "IDLE",
+            "supportedMediaCommands": 274447,
+            "volume": {
+              "level": 1,
+              "muted": false
+            }
+          }
+        ],
+        "type": "MEDIA_STATUS"
+      },
+      "source": "web-1"
+    }
+  },
+  {
+    "step": "POST 8008 /_sim/set {\"foreign\":\"app\"}",
+    "value": {
+      "body": {
+        "app": "CA5E8412",
+        "app_name": "Netflix",
+        "connections": 2,
+        "drop_after": 0,
+        "duration": 120,
+        "eureka": [],
+        "eureka_403": false,
+        "level": 0,
+        "loads": [
+          {
+            "activeTrackIds": [
+              1,
+              2
+            ],
+            "autoplay": false,
+            "currentTime": 13,
+            "media": {
+              "contentId": "http://127.0.0.1/movie.mp4",
+              "contentType": "video/mp4",
+              "metadata": {
+                "metadataType": 0,
+                "title": "é 🔊"
+              },
+              "streamType": "BUFFERED"
+            }
+          },
+          {
+            "activeTrackIds": [
+              1,
+              2
+            ],
+            "autoplay": false,
+            "currentTime": 13,
+            "media": {
+              "contentId": "http://127.0.0.1/movie.mp4",
+              "contentType": "video/mp4",
+              "metadata": {
+                "metadataType": 0,
+                "title": "é 🔊"
+              },
+              "streamType": "BUFFERED"
+            }
+          }
+        ],
+        "media": null,
+        "messages": [
+          {
+            "dest": "receiver-0",
+            "ns": "tp.connection",
+            "type": "CONNECT"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "GET_STATUS"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "tp.heartbeat",
+            "type": "PING"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "unknown",
+            "type": "UNKNOWN"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "BOGUS"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "SET_VOLUME"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "SET_VOLUME"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "SET_VOLUME"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "LAUNCH"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "LAUNCH"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "GET_STATUS"
+          },
+          {
+            "dest": "web-1",
+            "ns": "tp.connection",
+            "type": "CONNECT"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "tp.connection",
+            "type": "CONNECT"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "GET_STATUS"
+          },
+          {
+            "dest": "web-1",
+            "ns": "tp.connection",
+            "type": "CONNECT"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "GET_STATUS"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "LOAD"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "LOAD"
+          },
+          {
+            "dest": "web-1",
+            "ns": "tp.connection",
+            "type": "CLOSE"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "GET_STATUS"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "PAUSE"
+          },
+          {
+            "dest": "web-1",
+            "ns": "tp.connection",
+            "type": "CONNECT"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "GET_STATUS"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "PLAY"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "BOGUS"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "PLAY"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "PAUSE"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "SEEK"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "SEEK"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "SEEK"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "PAUSE"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "STOP"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "GET_STATUS"
+          }
+        ],
+        "model": "Chromecast Ultra",
+        "muted": false,
+        "name": "Kitchen TV",
+        "no_eureka": false,
+        "no_https_eureka": false,
+        "no_mdx": false,
+        "no_pong": false,
+        "refuse": false,
+        "refuse_load": false,
+        "refuse_volume": false,
+        "screen_ids": [],
+        "silent": false,
+        "speed": 0,
+        "volume": 0
+      },
+      "code": 200
+    }
+  },
+  {
+    "step": "reply sender-a",
+    "value": {
+      "destination": "sender-a",
+      "namespace": "urn:x-cast:com.google.cast.receiver",
+      "payload": {
+        "requestId": 0,
+        "status": {
+          "applications": [
+            {
+              "appId": "CA5E8412",
+              "displayName": "Netflix",
+              "isIdleScreen": false,
+              "launchedFromCloud": false,
+              "namespaces": [
+                {
+                  "name": "urn:x-cast:com.google.cast.media"
+                }
+              ],
+              "sessionId": "sim-session-5",
+              "statusText": "Netflix",
+              "transportId": "web-5"
+            }
+          ],
+          "isActiveInput": true,
+          "isStandBy": false,
+          "volume": {
+            "controlType": "attenuation",
+            "level": 0,
+            "muted": false,
+            "stepInterval": 0.05
+          }
+        },
+        "type": "RECEIVER_STATUS"
+      },
+      "source": "receiver-0"
+    }
+  },
+  {
+    "step": "reply sender-b",
+    "value": {
+      "destination": "sender-b",
+      "namespace": "urn:x-cast:com.google.cast.receiver",
+      "payload": {
+        "requestId": 0,
+        "status": {
+          "applications": [
+            {
+              "appId": "CA5E8412",
+              "displayName": "Netflix",
+              "isIdleScreen": false,
+              "launchedFromCloud": false,
+              "namespaces": [
+                {
+                  "name": "urn:x-cast:com.google.cast.media"
+                }
+              ],
+              "sessionId": "sim-session-5",
+              "statusText": "Netflix",
+              "transportId": "web-5"
+            }
+          ],
+          "isActiveInput": true,
+          "isStandBy": false,
+          "volume": {
+            "controlType": "attenuation",
+            "level": 0,
+            "muted": false,
+            "stepInterval": 0.05
+          }
+        },
+        "type": "RECEIVER_STATUS"
+      },
+      "source": "receiver-0"
+    }
+  },
+  {
+    "step": "send sender-a",
+    "value": {
+      "destination": "receiver-0",
+      "namespace": "urn:x-cast:com.google.cast.receiver",
+      "payload": "{\"type\":\"STOP\",\"requestId\":16}"
+    }
+  },
+  {
+    "step": "reply sender-a",
+    "value": {
+      "destination": "sender-a",
+      "namespace": "urn:x-cast:com.google.cast.receiver",
+      "payload": {
+        "requestId": 16,
+        "status": {
+          "isActiveInput": true,
+          "isStandBy": false,
+          "volume": {
+            "controlType": "attenuation",
+            "level": 0,
+            "muted": false,
+            "stepInterval": 0.05
+          }
+        },
+        "type": "RECEIVER_STATUS"
+      },
+      "source": "receiver-0"
+    }
+  },
+  {
+    "step": "reply sender-b",
+    "value": {
+      "destination": "sender-b",
+      "namespace": "urn:x-cast:com.google.cast.receiver",
+      "payload": {
+        "requestId": 0,
+        "status": {
+          "isActiveInput": true,
+          "isStandBy": false,
+          "volume": {
+            "controlType": "attenuation",
+            "level": 0,
+            "muted": false,
+            "stepInterval": 0.05
+          }
+        },
+        "type": "RECEIVER_STATUS"
+      },
+      "source": "receiver-0"
+    }
+  },
+  {
+    "step": "send sender-a",
+    "value": {
+      "destination": "receiver-0",
+      "namespace": "urn:x-cast:com.google.cast.receiver",
+      "payload": "{\"type\":\"LAUNCH\",\"requestId\":17,\"appId\":\"233637DE\"}"
+    }
+  },
+  {
+    "step": "reply sender-a",
+    "value": {
+      "destination": "sender-a",
+      "namespace": "urn:x-cast:com.google.cast.receiver",
+      "payload": {
+        "requestId": 17,
+        "status": {
+          "applications": [
+            {
+              "appId": "233637DE",
+              "displayName": "YouTube",
+              "isIdleScreen": false,
+              "launchedFromCloud": false,
+              "namespaces": [
+                {
+                  "name": "urn:x-cast:com.google.cast.media"
+                },
+                {
+                  "name": "urn:x-cast:com.google.youtube.mdx"
+                }
+              ],
+              "sessionId": "sim-session-6",
+              "statusText": "YouTube",
+              "transportId": "web-6"
+            }
+          ],
+          "isActiveInput": true,
+          "isStandBy": false,
+          "volume": {
+            "controlType": "attenuation",
+            "level": 0,
+            "muted": false,
+            "stepInterval": 0.05
+          }
+        },
+        "type": "RECEIVER_STATUS"
+      },
+      "source": "receiver-0"
+    }
+  },
+  {
+    "step": "reply sender-b",
+    "value": {
+      "destination": "sender-b",
+      "namespace": "urn:x-cast:com.google.cast.receiver",
+      "payload": {
+        "requestId": 0,
+        "status": {
+          "applications": [
+            {
+              "appId": "233637DE",
+              "displayName": "YouTube",
+              "isIdleScreen": false,
+              "launchedFromCloud": false,
+              "namespaces": [
+                {
+                  "name": "urn:x-cast:com.google.cast.media"
+                },
+                {
+                  "name": "urn:x-cast:com.google.youtube.mdx"
+                }
+              ],
+              "sessionId": "sim-session-6",
+              "statusText": "YouTube",
+              "transportId": "web-6"
+            }
+          ],
+          "isActiveInput": true,
+          "isStandBy": false,
+          "volume": {
+            "controlType": "attenuation",
+            "level": 0,
+            "muted": false,
+            "stepInterval": 0.05
+          }
+        },
+        "type": "RECEIVER_STATUS"
+      },
+      "source": "receiver-0"
+    }
+  },
+  {
+    "step": "send sender-a",
+    "value": {
+      "destination": "receiver-0",
+      "namespace": "urn:x-cast:com.google.cast.receiver",
+      "payload": "{\"type\":\"GET_STATUS\",\"requestId\":1}"
+    }
+  },
+  {
+    "step": "reply sender-a",
+    "value": {
+      "destination": "sender-a",
+      "namespace": "urn:x-cast:com.google.cast.receiver",
+      "payload": {
+        "requestId": 1,
+        "status": {
+          "applications": [
+            {
+              "appId": "233637DE",
+              "displayName": "YouTube",
+              "isIdleScreen": false,
+              "launchedFromCloud": false,
+              "namespaces": [
+                {
+                  "name": "urn:x-cast:com.google.cast.media"
+                },
+                {
+                  "name": "urn:x-cast:com.google.youtube.mdx"
+                }
+              ],
+              "sessionId": "sim-session-6",
+              "statusText": "YouTube",
+              "transportId": "web-6"
+            }
+          ],
+          "isActiveInput": true,
+          "isStandBy": false,
+          "volume": {
+            "controlType": "attenuation",
+            "level": 0,
+            "muted": false,
+            "stepInterval": 0.05
+          }
+        },
+        "type": "RECEIVER_STATUS"
+      },
+      "source": "receiver-0"
+    }
+  },
+  {
+    "step": "send sender-a",
+    "value": {
+      "destination": "web-6",
+      "namespace": "urn:x-cast:com.google.youtube.mdx",
+      "payload": "{\"type\":\"getMdxSessionStatus\"}"
+    }
+  },
+  {
+    "step": "reply sender-a",
+    "value": {
+      "destination": "sender-a",
+      "namespace": "urn:x-cast:com.google.youtube.mdx",
+      "payload": {
+        "data": {
+          "deviceId": "5bb2a2d0-7c3b-11ee-b962-0242ac120002",
+          "screenId": "sim-screen-1"
+        },
+        "type": "mdxSessionStatus"
+      },
+      "source": "web-6"
+    }
+  },
+  {
+    "step": "send sender-a",
+    "value": {
+      "destination": "web-6",
+      "namespace": "urn:x-cast:com.google.youtube.mdx",
+      "payload": "{\"type\":\"getMdxSessionStatus\"}"
+    }
+  },
+  {
+    "step": "reply sender-a",
+    "value": {
+      "destination": "sender-a",
+      "namespace": "urn:x-cast:com.google.youtube.mdx",
+      "payload": {
+        "data": {
+          "deviceId": "5bb2a2d0-7c3b-11ee-b962-0242ac120002",
+          "screenId": "sim-screen-2"
+        },
+        "type": "mdxSessionStatus"
+      },
+      "source": "web-6"
+    }
+  },
+  {
+    "step": "POST 8008 /_sim/set {\"no_mdx\":true,\"no_pong\":true}",
+    "value": {
+      "body": {
+        "app": "233637DE",
+        "app_name": "YouTube",
+        "connections": 2,
+        "drop_after": 0,
+        "duration": 120,
+        "eureka": [],
+        "eureka_403": false,
+        "level": 0,
+        "loads": [
+          {
+            "activeTrackIds": [
+              1,
+              2
+            ],
+            "autoplay": false,
+            "currentTime": 13,
+            "media": {
+              "contentId": "http://127.0.0.1/movie.mp4",
+              "contentType": "video/mp4",
+              "metadata": {
+                "metadataType": 0,
+                "title": "é 🔊"
+              },
+              "streamType": "BUFFERED"
+            }
+          },
+          {
+            "activeTrackIds": [
+              1,
+              2
+            ],
+            "autoplay": false,
+            "currentTime": 13,
+            "media": {
+              "contentId": "http://127.0.0.1/movie.mp4",
+              "contentType": "video/mp4",
+              "metadata": {
+                "metadataType": 0,
+                "title": "é 🔊"
+              },
+              "streamType": "BUFFERED"
+            }
+          }
+        ],
+        "media": null,
+        "messages": [
+          {
+            "dest": "receiver-0",
+            "ns": "tp.connection",
+            "type": "CONNECT"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "GET_STATUS"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "tp.heartbeat",
+            "type": "PING"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "unknown",
+            "type": "UNKNOWN"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "BOGUS"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "SET_VOLUME"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "SET_VOLUME"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "SET_VOLUME"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "LAUNCH"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "LAUNCH"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "GET_STATUS"
+          },
+          {
+            "dest": "web-1",
+            "ns": "tp.connection",
+            "type": "CONNECT"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "tp.connection",
+            "type": "CONNECT"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "GET_STATUS"
+          },
+          {
+            "dest": "web-1",
+            "ns": "tp.connection",
+            "type": "CONNECT"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "GET_STATUS"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "LOAD"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "LOAD"
+          },
+          {
+            "dest": "web-1",
+            "ns": "tp.connection",
+            "type": "CLOSE"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "GET_STATUS"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "PAUSE"
+          },
+          {
+            "dest": "web-1",
+            "ns": "tp.connection",
+            "type": "CONNECT"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "GET_STATUS"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "PLAY"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "BOGUS"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "PLAY"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "PAUSE"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "SEEK"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "SEEK"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "SEEK"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "PAUSE"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "STOP"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "GET_STATUS"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "STOP"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "LAUNCH"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "GET_STATUS"
+          },
+          {
+            "dest": "web-6",
+            "ns": "urn:x-cast:com.google.youtube.mdx",
+            "type": "getMdxSessionStatus"
+          },
+          {
+            "dest": "web-6",
+            "ns": "urn:x-cast:com.google.youtube.mdx",
+            "type": "getMdxSessionStatus"
+          }
+        ],
+        "model": "Chromecast Ultra",
+        "muted": false,
+        "name": "Kitchen TV",
+        "no_eureka": false,
+        "no_https_eureka": false,
+        "no_mdx": true,
+        "no_pong": true,
+        "refuse": false,
+        "refuse_load": false,
+        "refuse_volume": false,
+        "screen_ids": [
+          "sim-screen-1",
+          "sim-screen-2"
+        ],
+        "silent": false,
+        "speed": 0,
+        "volume": 0
+      },
+      "code": 200
+    }
+  },
+  {
+    "step": "send sender-a",
+    "value": {
+      "destination": "web-6",
+      "namespace": "urn:x-cast:com.google.youtube.mdx",
+      "payload": "{\"type\":\"getMdxSessionStatus\"}"
+    }
+  },
+  {
+    "step": "send sender-a",
+    "value": {
+      "destination": "receiver-0",
+      "namespace": "urn:x-cast:com.google.cast.tp.heartbeat",
+      "payload": "{\"type\":\"PING\"}"
+    }
+  },
+  {
+    "step": "silence sender-a",
+    "value": true
+  },
+  {
+    "step": "POST 8008 /_sim/set {\"silent\":true}",
+    "value": {
+      "body": {
+        "app": "233637DE",
+        "app_name": "YouTube",
+        "connections": 2,
+        "drop_after": 0,
+        "duration": 120,
+        "eureka": [],
+        "eureka_403": false,
+        "level": 0,
+        "loads": [
+          {
+            "activeTrackIds": [
+              1,
+              2
+            ],
+            "autoplay": false,
+            "currentTime": 13,
+            "media": {
+              "contentId": "http://127.0.0.1/movie.mp4",
+              "contentType": "video/mp4",
+              "metadata": {
+                "metadataType": 0,
+                "title": "é 🔊"
+              },
+              "streamType": "BUFFERED"
+            }
+          },
+          {
+            "activeTrackIds": [
+              1,
+              2
+            ],
+            "autoplay": false,
+            "currentTime": 13,
+            "media": {
+              "contentId": "http://127.0.0.1/movie.mp4",
+              "contentType": "video/mp4",
+              "metadata": {
+                "metadataType": 0,
+                "title": "é 🔊"
+              },
+              "streamType": "BUFFERED"
+            }
+          }
+        ],
+        "media": null,
+        "messages": [
+          {
+            "dest": "receiver-0",
+            "ns": "tp.connection",
+            "type": "CONNECT"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "GET_STATUS"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "tp.heartbeat",
+            "type": "PING"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "unknown",
+            "type": "UNKNOWN"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "BOGUS"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "SET_VOLUME"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "SET_VOLUME"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "SET_VOLUME"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "LAUNCH"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "LAUNCH"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "GET_STATUS"
+          },
+          {
+            "dest": "web-1",
+            "ns": "tp.connection",
+            "type": "CONNECT"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "tp.connection",
+            "type": "CONNECT"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "GET_STATUS"
+          },
+          {
+            "dest": "web-1",
+            "ns": "tp.connection",
+            "type": "CONNECT"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "GET_STATUS"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "LOAD"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "LOAD"
+          },
+          {
+            "dest": "web-1",
+            "ns": "tp.connection",
+            "type": "CLOSE"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "GET_STATUS"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "PAUSE"
+          },
+          {
+            "dest": "web-1",
+            "ns": "tp.connection",
+            "type": "CONNECT"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "GET_STATUS"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "PLAY"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "BOGUS"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "PLAY"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "PAUSE"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "SEEK"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "SEEK"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "SEEK"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "PAUSE"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "STOP"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "GET_STATUS"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "STOP"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "LAUNCH"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "GET_STATUS"
+          },
+          {
+            "dest": "web-6",
+            "ns": "urn:x-cast:com.google.youtube.mdx",
+            "type": "getMdxSessionStatus"
+          },
+          {
+            "dest": "web-6",
+            "ns": "urn:x-cast:com.google.youtube.mdx",
+            "type": "getMdxSessionStatus"
+          },
+          {
+            "dest": "web-6",
+            "ns": "urn:x-cast:com.google.youtube.mdx",
+            "type": "getMdxSessionStatus"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "tp.heartbeat",
+            "type": "PING"
+          }
+        ],
+        "model": "Chromecast Ultra",
+        "muted": false,
+        "name": "Kitchen TV",
+        "no_eureka": false,
+        "no_https_eureka": false,
+        "no_mdx": true,
+        "no_pong": true,
+        "refuse": false,
+        "refuse_load": false,
+        "refuse_volume": false,
+        "screen_ids": [
+          "sim-screen-1",
+          "sim-screen-2"
+        ],
+        "silent": true,
+        "speed": 0,
+        "volume": 0
+      },
+      "code": 200
+    }
+  },
+  {
+    "step": "send sender-a",
+    "value": {
+      "destination": "receiver-0",
+      "namespace": "urn:x-cast:com.google.cast.receiver",
+      "payload": "{\"type\":\"GET_STATUS\",\"requestId\":18}"
+    }
+  },
+  {
+    "step": "silence sender-a",
+    "value": true
+  },
+  {
+    "step": "POST 8008 /_sim/set {\"silent\":false,\"no_pong\":false,\"no_mdx\":false}",
+    "value": {
+      "body": {
+        "app": "233637DE",
+        "app_name": "YouTube",
+        "connections": 2,
+        "drop_after": 0,
+        "duration": 120,
+        "eureka": [],
+        "eureka_403": false,
+        "level": 0,
+        "loads": [
+          {
+            "activeTrackIds": [
+              1,
+              2
+            ],
+            "autoplay": false,
+            "currentTime": 13,
+            "media": {
+              "contentId": "http://127.0.0.1/movie.mp4",
+              "contentType": "video/mp4",
+              "metadata": {
+                "metadataType": 0,
+                "title": "é 🔊"
+              },
+              "streamType": "BUFFERED"
+            }
+          },
+          {
+            "activeTrackIds": [
+              1,
+              2
+            ],
+            "autoplay": false,
+            "currentTime": 13,
+            "media": {
+              "contentId": "http://127.0.0.1/movie.mp4",
+              "contentType": "video/mp4",
+              "metadata": {
+                "metadataType": 0,
+                "title": "é 🔊"
+              },
+              "streamType": "BUFFERED"
+            }
+          }
+        ],
+        "media": null,
+        "messages": [
+          {
+            "dest": "receiver-0",
+            "ns": "tp.connection",
+            "type": "CONNECT"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "GET_STATUS"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "tp.heartbeat",
+            "type": "PING"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "unknown",
+            "type": "UNKNOWN"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "BOGUS"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "SET_VOLUME"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "SET_VOLUME"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "SET_VOLUME"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "LAUNCH"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "LAUNCH"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "GET_STATUS"
+          },
+          {
+            "dest": "web-1",
+            "ns": "tp.connection",
+            "type": "CONNECT"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "tp.connection",
+            "type": "CONNECT"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "GET_STATUS"
+          },
+          {
+            "dest": "web-1",
+            "ns": "tp.connection",
+            "type": "CONNECT"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "GET_STATUS"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "LOAD"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "LOAD"
+          },
+          {
+            "dest": "web-1",
+            "ns": "tp.connection",
+            "type": "CLOSE"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "GET_STATUS"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "PAUSE"
+          },
+          {
+            "dest": "web-1",
+            "ns": "tp.connection",
+            "type": "CONNECT"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "GET_STATUS"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "PLAY"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "BOGUS"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "PLAY"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "PAUSE"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "SEEK"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "SEEK"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "SEEK"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "PAUSE"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "STOP"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "GET_STATUS"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "STOP"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "LAUNCH"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "GET_STATUS"
+          },
+          {
+            "dest": "web-6",
+            "ns": "urn:x-cast:com.google.youtube.mdx",
+            "type": "getMdxSessionStatus"
+          },
+          {
+            "dest": "web-6",
+            "ns": "urn:x-cast:com.google.youtube.mdx",
+            "type": "getMdxSessionStatus"
+          },
+          {
+            "dest": "web-6",
+            "ns": "urn:x-cast:com.google.youtube.mdx",
+            "type": "getMdxSessionStatus"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "tp.heartbeat",
+            "type": "PING"
+          }
+        ],
+        "model": "Chromecast Ultra",
+        "muted": false,
+        "name": "Kitchen TV",
+        "no_eureka": false,
+        "no_https_eureka": false,
+        "no_mdx": false,
+        "no_pong": false,
+        "refuse": false,
+        "refuse_load": false,
+        "refuse_volume": false,
+        "screen_ids": [
+          "sim-screen-1",
+          "sim-screen-2"
+        ],
+        "silent": false,
+        "speed": 0,
+        "volume": 0
+      },
+      "code": 200
+    }
+  },
+  {
+    "step": "send sender-a",
+    "value": {
+      "destination": "receiver-0",
+      "namespace": "urn:x-cast:com.google.cast.receiver",
+      "payload": "{\"type\":\"GET_STATUS\",\"requestId\":19}"
+    }
+  },
+  {
+    "step": "reply sender-a",
+    "value": {
+      "destination": "sender-a",
+      "namespace": "urn:x-cast:com.google.cast.receiver",
+      "payload": {
+        "requestId": 19,
+        "status": {
+          "applications": [
+            {
+              "appId": "233637DE",
+              "displayName": "YouTube",
+              "isIdleScreen": false,
+              "launchedFromCloud": false,
+              "namespaces": [
+                {
+                  "name": "urn:x-cast:com.google.cast.media"
+                },
+                {
+                  "name": "urn:x-cast:com.google.youtube.mdx"
+                }
+              ],
+              "sessionId": "sim-session-6",
+              "statusText": "YouTube",
+              "transportId": "web-6"
+            }
+          ],
+          "isActiveInput": true,
+          "isStandBy": false,
+          "volume": {
+            "controlType": "attenuation",
+            "level": 0,
+            "muted": false,
+            "stepInterval": 0.05
+          }
+        },
+        "type": "RECEIVER_STATUS"
+      },
+      "source": "receiver-0"
+    }
+  },
+  {
+    "step": "GET 8008 /_sim/state ",
+    "value": {
+      "body": {
+        "app": "233637DE",
+        "app_name": "YouTube",
+        "connections": 2,
+        "drop_after": 0,
+        "duration": 120,
+        "eureka": [],
+        "eureka_403": false,
+        "level": 0,
+        "loads": [
+          {
+            "activeTrackIds": [
+              1,
+              2
+            ],
+            "autoplay": false,
+            "currentTime": 13,
+            "media": {
+              "contentId": "http://127.0.0.1/movie.mp4",
+              "contentType": "video/mp4",
+              "metadata": {
+                "metadataType": 0,
+                "title": "é 🔊"
+              },
+              "streamType": "BUFFERED"
+            }
+          },
+          {
+            "activeTrackIds": [
+              1,
+              2
+            ],
+            "autoplay": false,
+            "currentTime": 13,
+            "media": {
+              "contentId": "http://127.0.0.1/movie.mp4",
+              "contentType": "video/mp4",
+              "metadata": {
+                "metadataType": 0,
+                "title": "é 🔊"
+              },
+              "streamType": "BUFFERED"
+            }
+          }
+        ],
+        "media": null,
+        "messages": [
+          {
+            "dest": "receiver-0",
+            "ns": "tp.connection",
+            "type": "CONNECT"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "GET_STATUS"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "tp.heartbeat",
+            "type": "PING"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "unknown",
+            "type": "UNKNOWN"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "BOGUS"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "SET_VOLUME"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "SET_VOLUME"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "SET_VOLUME"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "LAUNCH"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "LAUNCH"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "GET_STATUS"
+          },
+          {
+            "dest": "web-1",
+            "ns": "tp.connection",
+            "type": "CONNECT"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "tp.connection",
+            "type": "CONNECT"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "GET_STATUS"
+          },
+          {
+            "dest": "web-1",
+            "ns": "tp.connection",
+            "type": "CONNECT"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "GET_STATUS"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "LOAD"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "LOAD"
+          },
+          {
+            "dest": "web-1",
+            "ns": "tp.connection",
+            "type": "CLOSE"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "GET_STATUS"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "PAUSE"
+          },
+          {
+            "dest": "web-1",
+            "ns": "tp.connection",
+            "type": "CONNECT"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "GET_STATUS"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "PLAY"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "BOGUS"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "PLAY"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "PAUSE"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "SEEK"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "SEEK"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "SEEK"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "PAUSE"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "STOP"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "GET_STATUS"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "STOP"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "LAUNCH"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "GET_STATUS"
+          },
+          {
+            "dest": "web-6",
+            "ns": "urn:x-cast:com.google.youtube.mdx",
+            "type": "getMdxSessionStatus"
+          },
+          {
+            "dest": "web-6",
+            "ns": "urn:x-cast:com.google.youtube.mdx",
+            "type": "getMdxSessionStatus"
+          },
+          {
+            "dest": "web-6",
+            "ns": "urn:x-cast:com.google.youtube.mdx",
+            "type": "getMdxSessionStatus"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "tp.heartbeat",
+            "type": "PING"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "GET_STATUS"
+          }
+        ],
+        "model": "Chromecast Ultra",
+        "muted": false,
+        "name": "Kitchen TV",
+        "no_eureka": false,
+        "no_https_eureka": false,
+        "no_mdx": false,
+        "no_pong": false,
+        "refuse": false,
+        "refuse_load": false,
+        "refuse_volume": false,
+        "screen_ids": [
+          "sim-screen-1",
+          "sim-screen-2"
+        ],
+        "silent": false,
+        "speed": 0,
+        "volume": 0
+      },
+      "code": 200
+    }
+  },
+  {
+    "step": "POST 8008 /_sim/set {\"drop\":true}",
+    "value": {
+      "body": {
+        "app": "233637DE",
+        "app_name": "YouTube",
+        "connections": 0,
+        "drop_after": 0,
+        "duration": 120,
+        "eureka": [],
+        "eureka_403": false,
+        "level": 0,
+        "loads": [
+          {
+            "activeTrackIds": [
+              1,
+              2
+            ],
+            "autoplay": false,
+            "currentTime": 13,
+            "media": {
+              "contentId": "http://127.0.0.1/movie.mp4",
+              "contentType": "video/mp4",
+              "metadata": {
+                "metadataType": 0,
+                "title": "é 🔊"
+              },
+              "streamType": "BUFFERED"
+            }
+          },
+          {
+            "activeTrackIds": [
+              1,
+              2
+            ],
+            "autoplay": false,
+            "currentTime": 13,
+            "media": {
+              "contentId": "http://127.0.0.1/movie.mp4",
+              "contentType": "video/mp4",
+              "metadata": {
+                "metadataType": 0,
+                "title": "é 🔊"
+              },
+              "streamType": "BUFFERED"
+            }
+          }
+        ],
+        "media": null,
+        "messages": [
+          {
+            "dest": "receiver-0",
+            "ns": "tp.connection",
+            "type": "CONNECT"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "GET_STATUS"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "tp.heartbeat",
+            "type": "PING"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "unknown",
+            "type": "UNKNOWN"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "BOGUS"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "SET_VOLUME"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "SET_VOLUME"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "SET_VOLUME"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "LAUNCH"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "LAUNCH"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "GET_STATUS"
+          },
+          {
+            "dest": "web-1",
+            "ns": "tp.connection",
+            "type": "CONNECT"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "tp.connection",
+            "type": "CONNECT"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "GET_STATUS"
+          },
+          {
+            "dest": "web-1",
+            "ns": "tp.connection",
+            "type": "CONNECT"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "GET_STATUS"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "LOAD"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "LOAD"
+          },
+          {
+            "dest": "web-1",
+            "ns": "tp.connection",
+            "type": "CLOSE"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "GET_STATUS"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "PAUSE"
+          },
+          {
+            "dest": "web-1",
+            "ns": "tp.connection",
+            "type": "CONNECT"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "GET_STATUS"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "PLAY"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "BOGUS"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "PLAY"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "PAUSE"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "SEEK"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "SEEK"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "SEEK"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "PAUSE"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "STOP"
+          },
+          {
+            "dest": "web-1",
+            "ns": "media",
+            "type": "GET_STATUS"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "STOP"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "LAUNCH"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "GET_STATUS"
+          },
+          {
+            "dest": "web-6",
+            "ns": "urn:x-cast:com.google.youtube.mdx",
+            "type": "getMdxSessionStatus"
+          },
+          {
+            "dest": "web-6",
+            "ns": "urn:x-cast:com.google.youtube.mdx",
+            "type": "getMdxSessionStatus"
+          },
+          {
+            "dest": "web-6",
+            "ns": "urn:x-cast:com.google.youtube.mdx",
+            "type": "getMdxSessionStatus"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "tp.heartbeat",
+            "type": "PING"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "GET_STATUS"
+          }
+        ],
+        "model": "Chromecast Ultra",
+        "muted": false,
+        "name": "Kitchen TV",
+        "no_eureka": false,
+        "no_https_eureka": false,
+        "no_mdx": false,
+        "no_pong": false,
+        "refuse": false,
+        "refuse_load": false,
+        "refuse_volume": false,
+        "screen_ids": [
+          "sim-screen-1",
+          "sim-screen-2"
+        ],
+        "silent": false,
+        "speed": 0,
+        "volume": 0
+      },
+      "code": 200
+    }
+  },
+  {
+    "step": "closed sender-a",
+    "value": true
+  },
+  {
+    "step": "closed sender-b",
+    "value": true
+  },
+  {
+    "step": "POST 8008 /_sim/set {\"clear\":true,\"drop_after\":1}",
+    "value": {
+      "body": {
+        "app": "233637DE",
+        "app_name": "YouTube",
+        "connections": 0,
+        "drop_after": 1,
+        "duration": 120,
+        "eureka": [],
+        "eureka_403": false,
+        "level": 0,
+        "loads": [],
+        "media": null,
+        "messages": [],
+        "model": "Chromecast Ultra",
+        "muted": false,
+        "name": "Kitchen TV",
+        "no_eureka": false,
+        "no_https_eureka": false,
+        "no_mdx": false,
+        "no_pong": false,
+        "refuse": false,
+        "refuse_load": false,
+        "refuse_volume": false,
+        "screen_ids": [],
+        "silent": false,
+        "speed": 0,
+        "volume": 0
+      },
+      "code": 200
+    }
+  },
+  {
+    "step": "open sender-a",
+    "value": "TLS"
+  },
+  {
+    "step": "send sender-a",
+    "value": {
+      "destination": "receiver-0",
+      "namespace": "urn:x-cast:com.google.cast.tp.connection",
+      "payload": "{\"type\":\"CONNECT\"}"
+    }
+  },
+  {
+    "step": "closed sender-a",
+    "value": true
+  },
+  {
+    "step": "open sender-a",
+    "value": "TLS"
+  },
+  {
+    "step": "send sender-a",
+    "value": {
+      "destination": "receiver-0",
+      "namespace": "urn:x-cast:com.google.cast.receiver",
+      "payload": "{\"type\":\"GET_STATUS\",\"requestId\":20}"
+    }
+  },
+  {
+    "step": "reply sender-a",
+    "value": {
+      "destination": "sender-a",
+      "namespace": "urn:x-cast:com.google.cast.receiver",
+      "payload": {
+        "requestId": 20,
+        "status": {
+          "applications": [
+            {
+              "appId": "233637DE",
+              "displayName": "YouTube",
+              "isIdleScreen": false,
+              "launchedFromCloud": false,
+              "namespaces": [
+                {
+                  "name": "urn:x-cast:com.google.cast.media"
+                },
+                {
+                  "name": "urn:x-cast:com.google.youtube.mdx"
+                }
+              ],
+              "sessionId": "sim-session-6",
+              "statusText": "YouTube",
+              "transportId": "web-6"
+            }
+          ],
+          "isActiveInput": true,
+          "isStandBy": false,
+          "volume": {
+            "controlType": "attenuation",
+            "level": 0,
+            "muted": false,
+            "stepInterval": 0.05
+          }
+        },
+        "type": "RECEIVER_STATUS"
+      },
+      "source": "receiver-0"
+    }
+  },
+  {
+    "step": "closed sender-a",
+    "value": true
+  },
+  {
+    "step": "POST 8008 /_sim/set {\"drop_after\":0}",
+    "value": {
+      "body": {
+        "app": "233637DE",
+        "app_name": "YouTube",
+        "connections": 0,
+        "drop_after": 0,
+        "duration": 120,
+        "eureka": [],
+        "eureka_403": false,
+        "level": 0,
+        "loads": [],
+        "media": null,
+        "messages": [
+          {
+            "dest": "receiver-0",
+            "ns": "tp.connection",
+            "type": "CONNECT"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "GET_STATUS"
+          }
+        ],
+        "model": "Chromecast Ultra",
+        "muted": false,
+        "name": "Kitchen TV",
+        "no_eureka": false,
+        "no_https_eureka": false,
+        "no_mdx": false,
+        "no_pong": false,
+        "refuse": false,
+        "refuse_load": false,
+        "refuse_volume": false,
+        "screen_ids": [],
+        "silent": false,
+        "speed": 0,
+        "volume": 0
+      },
+      "code": 200
+    }
+  },
+  {
+    "step": "open sender-a",
+    "value": "TLS"
+  },
+  {
+    "step": "closed sender-a",
+    "value": true
+  },
+  {
+    "step": "open sender-a",
+    "value": "TLS"
+  },
+  {
+    "step": "closed sender-a",
+    "value": true
+  },
+  {
+    "step": "open sender-a",
+    "value": "TLS"
+  },
+  {
+    "step": "closed sender-a",
+    "value": true
+  },
+  {
+    "step": "open sender-a",
+    "value": "TLS"
+  },
+  {
+    "step": "closed sender-a",
+    "value": true
+  },
+  {
+    "step": "POST 8008 /_sim/set {\"refuse\":true}",
+    "value": {
+      "body": {
+        "app": "233637DE",
+        "app_name": "YouTube",
+        "connections": 0,
+        "drop_after": 0,
+        "duration": 120,
+        "eureka": [],
+        "eureka_403": false,
+        "level": 0,
+        "loads": [],
+        "media": null,
+        "messages": [
+          {
+            "dest": "receiver-0",
+            "ns": "tp.connection",
+            "type": "CONNECT"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "GET_STATUS"
+          }
+        ],
+        "model": "Chromecast Ultra",
+        "muted": false,
+        "name": "Kitchen TV",
+        "no_eureka": false,
+        "no_https_eureka": false,
+        "no_mdx": false,
+        "no_pong": false,
+        "refuse": true,
+        "refuse_load": false,
+        "refuse_volume": false,
+        "screen_ids": [],
+        "silent": false,
+        "speed": 0,
+        "volume": 0
+      },
+      "code": 200
+    }
+  },
+  {
+    "step": "refuse",
+    "value": true
+  },
+  {
+    "step": "POST 8008 /_sim/set {\"reset\":true,\"speed\":0,\"duration\":0.05}",
+    "value": {
+      "body": {
+        "app": "",
+        "app_name": "",
+        "connections": 0,
+        "drop_after": 0,
+        "duration": 0.05,
+        "eureka": [],
+        "eureka_403": false,
+        "level": 0.3,
+        "loads": [],
+        "media": null,
+        "messages": [],
+        "model": "Chromecast Ultra",
+        "muted": false,
+        "name": "Kitchen TV",
+        "no_eureka": false,
+        "no_https_eureka": false,
+        "no_mdx": false,
+        "no_pong": false,
+        "refuse": false,
+        "refuse_load": false,
+        "refuse_volume": false,
+        "screen_ids": [],
+        "silent": false,
+        "speed": 0,
+        "volume": 30
+      },
+      "code": 200
+    }
+  },
+  {
+    "step": "open sender-a",
+    "value": "TLS"
+  },
+  {
+    "step": "send sender-a",
+    "value": {
+      "destination": "receiver-0",
+      "namespace": "urn:x-cast:com.google.cast.receiver",
+      "payload": "{\"type\":\"LAUNCH\",\"requestId\":21,\"appId\":\"CC1AD845\"}"
+    }
+  },
+  {
+    "step": "reply sender-a",
+    "value": {
+      "destination": "sender-a",
+      "namespace": "urn:x-cast:com.google.cast.receiver",
+      "payload": {
+        "requestId": 21,
+        "status": {
+          "applications": [
+            {
+              "appId": "CC1AD845",
+              "displayName": "Default Media Receiver",
+              "isIdleScreen": false,
+              "launchedFromCloud": false,
+              "namespaces": [
+                {
+                  "name": "urn:x-cast:com.google.cast.media"
+                }
+              ],
+              "sessionId": "sim-session-7",
+              "statusText": "Default Media Receiver",
+              "transportId": "web-7"
+            }
+          ],
+          "isActiveInput": true,
+          "isStandBy": false,
+          "volume": {
+            "controlType": "attenuation",
+            "level": 0.3,
+            "muted": false,
+            "stepInterval": 0.05
+          }
+        },
+        "type": "RECEIVER_STATUS"
+      },
+      "source": "receiver-0"
+    }
+  },
+  {
+    "step": "send sender-a",
+    "value": {
+      "destination": "receiver-0",
+      "namespace": "urn:x-cast:com.google.cast.receiver",
+      "payload": "{\"type\":\"GET_STATUS\",\"requestId\":1}"
+    }
+  },
+  {
+    "step": "reply sender-a",
+    "value": {
+      "destination": "sender-a",
+      "namespace": "urn:x-cast:com.google.cast.receiver",
+      "payload": {
+        "requestId": 1,
+        "status": {
+          "applications": [
+            {
+              "appId": "CC1AD845",
+              "displayName": "Default Media Receiver",
+              "isIdleScreen": false,
+              "launchedFromCloud": false,
+              "namespaces": [
+                {
+                  "name": "urn:x-cast:com.google.cast.media"
+                }
+              ],
+              "sessionId": "sim-session-7",
+              "statusText": "Default Media Receiver",
+              "transportId": "web-7"
+            }
+          ],
+          "isActiveInput": true,
+          "isStandBy": false,
+          "volume": {
+            "controlType": "attenuation",
+            "level": 0.3,
+            "muted": false,
+            "stepInterval": 0.05
+          }
+        },
+        "type": "RECEIVER_STATUS"
+      },
+      "source": "receiver-0"
+    }
+  },
+  {
+    "step": "send sender-a",
+    "value": {
+      "destination": "web-7",
+      "namespace": "urn:x-cast:com.google.cast.tp.connection",
+      "payload": "{\"type\":\"CONNECT\"}"
+    }
+  },
+  {
+    "step": "send sender-a",
+    "value": {
+      "destination": "web-7",
+      "namespace": "urn:x-cast:com.google.cast.media",
+      "payload": "{\"type\":\"LOAD\",\"requestId\":22,\"media\":{\"contentId\":\"http://127.0.0.1/short.mp4\"}}"
+    }
+  },
+  {
+    "step": "reply sender-a",
+    "value": {
+      "destination": "sender-a",
+      "namespace": "urn:x-cast:com.google.cast.media",
+      "payload": {
+        "requestId": 22,
+        "status": [
+          {
+            "activeTrackIds": [],
+            "currentItemId": 1,
+            "currentTime": 0,
+            "media": {
+              "contentId": "http://127.0.0.1/short.mp4",
+              "duration": 0.05
+            },
+            "mediaSessionId": 8,
+            "playbackRate": 1,
+            "playerState": "PLAYING",
+            "repeatMode": "REPEAT_OFF",
+            "supportedMediaCommands": 274447,
+            "volume": {
+              "level": 1,
+              "muted": false
+            }
+          }
+        ],
+        "type": "MEDIA_STATUS"
+      },
+      "source": "web-7"
+    }
+  },
+  {
+    "step": "reply sender-a",
+    "value": {
+      "destination": "sender-a",
+      "namespace": "urn:x-cast:com.google.cast.media",
+      "payload": {
+        "requestId": 0,
+        "status": [
+          {
+            "currentTime": 0.05,
+            "idleReason": "FINISHED",
+            "mediaSessionId": 8,
+            "playbackRate": 1,
+            "playerState": "IDLE",
+            "supportedMediaCommands": 274447,
+            "volume": {
+              "level": 1,
+              "muted": false
+            }
+          }
+        ],
+        "type": "MEDIA_STATUS"
+      },
+      "source": "web-7"
+    }
+  },
+  {
+    "step": "GET 8008 /_sim/state ",
+    "value": {
+      "body": {
+        "app": "CC1AD845",
+        "app_name": "Default Media Receiver",
+        "connections": 1,
+        "drop_after": 0,
+        "duration": 0.05,
+        "eureka": [],
+        "eureka_403": false,
+        "level": 0.3,
+        "loads": [
+          {
+            "activeTrackIds": null,
+            "autoplay": null,
+            "currentTime": null,
+            "media": {
+              "contentId": "http://127.0.0.1/short.mp4"
+            }
+          }
+        ],
+        "media": null,
+        "messages": [
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "LAUNCH"
+          },
+          {
+            "dest": "receiver-0",
+            "ns": "receiver",
+            "type": "GET_STATUS"
+          },
+          {
+            "dest": "web-7",
+            "ns": "tp.connection",
+            "type": "CONNECT"
+          },
+          {
+            "dest": "web-7",
+            "ns": "media",
+            "type": "LOAD"
+          }
+        ],
+        "model": "Chromecast Ultra",
+        "muted": false,
+        "name": "Kitchen TV",
+        "no_eureka": false,
+        "no_https_eureka": false,
+        "no_mdx": false,
+        "no_pong": false,
+        "refuse": false,
+        "refuse_load": false,
+        "refuse_volume": false,
+        "screen_ids": [],
+        "silent": false,
+        "speed": 100,
+        "volume": 30
+      },
+      "code": 200
+    }
+  },
+  {
+    "step": "POST 8008 /_sim/set {\"reset\":true}",
+    "value": {
+      "body": {
+        "app": "",
+        "app_name": "",
+        "connections": 0,
+        "drop_after": 0,
+        "duration": 600,
+        "eureka": [],
+        "eureka_403": false,
+        "level": 0.3,
+        "loads": [],
+        "media": null,
+        "messages": [],
+        "model": "Chromecast Ultra",
+        "muted": false,
+        "name": "Kitchen TV",
+        "no_eureka": false,
+        "no_https_eureka": false,
+        "no_mdx": false,
+        "no_pong": false,
+        "refuse": false,
+        "refuse_load": false,
+        "refuse_volume": false,
+        "screen_ids": [],
+        "silent": false,
+        "speed": 1,
+        "volume": 30
+      },
+      "code": 200
+    }
+  },
+  {
+    "step": "closed sender-a",
+    "value": true
+  },
+  {
+    "step": "open sender-a",
+    "value": "TLS"
+  },
+  {
+    "step": "reply sender-a",
+    "value": {
+      "destination": "sender-0",
+      "namespace": "urn:x-cast:com.google.cast.tp.heartbeat",
+      "payload": {
+        "type": "PING"
+      },
+      "source": "receiver-0"
+    }
+  }
+]
