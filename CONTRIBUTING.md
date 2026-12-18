@@ -112,6 +112,8 @@ BEAM_CONTRACT_STRICT=1 BEAM_BIN=/absolute/path/to/beam python3 -B -m unittest di
 
 On pushes to main and nightly CI, selected LG and DLNA Go simulator contracts run in two independent processes on the same runner against the packaged executable. Their required private networks keep the fixed ports isolated when runs overlap (#143).
 
+The three native macOS contract jobs split the Go packages by their measured durations and each tests the packaged executable. The planner discovers every package, including newly added ones. Run `go run ./cmd/contract-shards list job:0/3` from `core/` to inspect the first shard. The package durations in the planner are refreshed from native CI logs. A separate focused test covers the harness's source-build and installation path.
+
 ### End-to-end tests
 
 `tests/e2e` runs whole journeys through `beam` as you would at the terminal, and checks what you'd see: beam's output and the TV's state. Power off, `status` and the bar's `pipe` saying off, Wake-on-LAN back on; volume, mute and unmute; the sleep timer, set, cancelled and fired; inputs and apps, opened and closed; keys, `remote` on a pty, typing, a toast, a screenshot; casting a file and a link, and stopping; `beam web`'s `/tvs` and `/cast` with the token; which TV a command goes to (`beam <tv> ...` by name or prefix, `-t`, `BEAM_TV`, `beam use`); and `beam devmode status`. Each journey uses the packaged Go binary. Set `BEAM_E2E_BEAM` to its absolute path for a specific build. `beam screen` isn't covered, as it changes your desktop.
