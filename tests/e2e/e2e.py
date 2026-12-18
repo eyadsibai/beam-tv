@@ -9,8 +9,8 @@ binary from a staged release; in simulator mode it can also be built from the ch
 
 Two targets:
 
-  the simulators (default) tests/sim/lgtv_sim.py on a loopback address of its own, as the
-                           only TV in a scratch config, and two tests/sim/sonos_sim.py
+  the simulators (default) lg-sim on a loopback address of its own, as the
+                           only TV in a scratch config, and two sonos-sim
                            speakers (den and kitchen), each on port 1400 of a loopback address
                            of its own; the TV is linked to den only in the speaker journeys.
                            The tests also read the simulators' state
@@ -86,6 +86,7 @@ import lg_harness as lg  # noqa: E402
 
 sys.path.insert(0, str(ROOT / "tests"))
 from sealed_network import sealed  # noqa: E402
+from sim.go_sim import sim_binary, SimBinaryError  # noqa: E402
 
 REAL_HOST = os.environ.get("BEAM_E2E_HOST", "").strip()
 REAL_SPEAKER = os.environ.get("BEAM_E2E_SPEAKER", "").strip()   # a Sonos's name in your config, in real mode
@@ -99,12 +100,11 @@ SIM_MAC = "02:00:00:00:00:20"
 STANDBY = re.compile(r"standby|suspend|^off$", re.I)   # not "Screen Off": that's on, the panel dark
 LATE_BOOT = int(os.environ.get("BEAM_E2E_LATE_BOOT", "60"))   # how long restore waits for a TV still waking
 TV_NAME = "living"
-# The simulated Sonos speakers (tests/sim/sonos_sim.py): the one the TV is linked to in the
+# The simulated Sonos speakers (sonos-sim): the one the TV is linked to in the
 # speaker journeys, and another for -s to pick. Their volume as each journey starts.
 SPEAKER_NAME = "den"
 OTHER_SPEAKER = "kitchen"
 SPEAKER_VOLUME = {SPEAKER_NAME: 25, OTHER_SPEAKER: 40}
-SONOS_SIM = ROOT / "tests" / "sim" / "sonos_sim.py"
 SOCO_CLI = "soco-cli==0.4.82"   # `beam sonos <anything else>` runs its `sonos`; the tests fetch this one with uv
 # What beam and the tools run with: nothing else from this computer is on their PATH. Not
 # systemd-run (a sleep timer would be a unit in your real user manager), notify-send, xdg-open,
@@ -178,13 +178,19 @@ def sonos_host():
 
 
 class SonosSim:
-    """tests/sim/sonos_sim.py as a child process on a loopback address of its own, port 1400,
+    """sonos-sim as a child process on a loopback address of its own, port 1400,
     in a process group of its own, which goes when the run does."""
 
     def __init__(self, name, volume):
         self.name, self.volume = name, volume
+        try:
+            executable = sim_binary("sonos-sim")
+        except SimBinaryError as err:
+            if err.explicit:
+                raise AssertionError(str(err)) from err
+            lg.skip_or_fail(str(err))
         self.host = sonos_host()
-        self.proc = subprocess.Popen([sys.executable, "-B", str(SONOS_SIM), "--host", self.host, "--name", name.title(),
+        self.proc = subprocess.Popen([executable, "--host", self.host, "--name", name.title(),
                                       "--volume", str(volume)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                                      start_new_session=True)
         harness.reap_on_exit(self.proc)
@@ -193,9 +199,13 @@ class SonosSim:
         reader.start()
         reader.join(30)
         line = first[0] if first else None
-        if not line or "Sonos simulator on" not in line:
+        ready = f"Sonos simulator on {self.host}:1400 ({name.title()}); state on :1400/_sim/state\n"
+        if line != ready:
             self.stop()
-            raise RuntimeError(f"sonos_sim.py didn't start (exit status {self.proc.returncode}): {line!r}")
+            why = f"sonos-sim didn't start (exit status {self.proc.returncode}): {line!r}"
+            if os.environ.get("BEAM_SIM_DIR"):
+                raise AssertionError(why)
+            raise RuntimeError(why)
         self.drain = threading.Thread(target=self.proc.stdout.read, daemon=True)
         self.drain.start()
 
@@ -552,7 +562,7 @@ class Install:
 # ---------- the simulator ----------
 
 class SimTarget:
-    """tests/sim/lgtv_sim.py as the TV called living, with its DLNA renderer (for beam
+    """lg-sim as the TV called living, with its DLNA renderer (for beam
     cast) and, inside tests/e2e/run's namespace, its Wake-on-LAN listener."""
 
     real = False
@@ -1209,11 +1219,9 @@ def dry_run_real_config():
 
 def prepare():
     """What tests/e2e/run does before it enters its network namespace, where there's no
-    network: uv fetches what the LG simulator and soco-cli need."""
-    argv = lg.sim_argv()
-    p = subprocess.run([*argv, "--help"], capture_output=True, text=True, timeout=300, check=False)
-    if p.returncode:
-        raise SystemExit(f"the LG simulator can't start: {p.stderr.strip()}")
+    network: validate staged native simulators and let uv fetch soco-cli's dependencies."""
+    for name in ("lg-sim", "sonos-sim"):
+        sim_binary(name)
     if not soco_cli():
         print(f"e2e: uv couldn't fetch {SOCO_CLI}: the journeys through soco-cli will skip", file=sys.stderr)
 

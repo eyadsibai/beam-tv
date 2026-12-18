@@ -6,7 +6,7 @@
 # in it can reach your network or the internet: Wake-on-LAN's broadcast comes back to the
 # simulator, and to nothing else. A mount namespace hides the host's avahi, D-Bus,
 # resolved, nscd and mDNSResponder sockets, through which an mDNS lookup would still reach
-# the network. What uv and Go need is fetched before going in.
+# the network. The Go simulators are staged offline and soco-cli is prepared before going in.
 #
 #   tests/e2e/run                  all of them
 #   tests/e2e/run -k volume        unittest's own options
@@ -27,6 +27,12 @@ trap 'rm -rf "$tmp"' EXIT
 if [[ -z ${BEAM_E2E_BEAM:-} ]] && command -v go >/dev/null; then
   (cd core && CGO_ENABLED=0 go build -trimpath -o "$tmp/beam" ./cmd/beam)
   export BEAM_E2E_BEAM="$tmp/beam"
+fi
+if [[ -z ${BEAM_SIM_DIR:-} ]] && command -v go >/dev/null; then
+  mkdir -p "$tmp/sims"
+  (cd core && CGO_ENABLED=0 GOPROXY=off GONOPROXY=none GOSUMDB=off GOTOOLCHAIN=local \
+    go build -trimpath -o "$tmp/sims/" ./cmd/lg-sim ./cmd/sonos-sim)
+  export BEAM_SIM_DIR="$tmp/sims"
 fi
 python3 -B tests/e2e/e2e.py --prepare
 

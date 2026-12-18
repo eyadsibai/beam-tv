@@ -145,6 +145,37 @@ def child(out, how):
 
 
 class HarnessSafety(unittest.TestCase):
+    def test_invalid_explicit_sonos_simulator_does_not_skip(self):
+        target = e2e.SimTarget.__new__(e2e.SimTarget)
+        target.speakers = {}
+        with mock.patch.object(e2e.lg, "STRICT", False), \
+                mock.patch.object(e2e, "sim_binary", side_effect=e2e.SimBinaryError(
+                    "BEAM_SIM_DIR: missing simulator", explicit=True)):
+            try:
+                with self.assertRaisesRegex(AssertionError, "BEAM_SIM_DIR: missing simulator"):
+                    target.start_speakers()
+            except unittest.SkipTest as err:
+                self.fail(f"invalid explicit simulator skipped: {err}")
+
+    def test_wrong_explicit_sonos_simulator_banner_does_not_skip(self):
+        target = e2e.SimTarget.__new__(e2e.SimTarget)
+        target.speakers = {}
+        proc = mock.Mock(stdout=io.StringIO("other simulator ready\n"), returncode=1)
+        with mock.patch.dict(os.environ, {"BEAM_SIM_DIR": "/staged/sims"}), \
+                mock.patch.object(e2e.lg, "STRICT", False), \
+                mock.patch.object(e2e, "sim_binary", return_value="/staged/sims/sonos-sim"), \
+                mock.patch.object(e2e, "sonos_host", return_value="127.0.0.1"), \
+                mock.patch.object(e2e.subprocess, "Popen", return_value=proc), \
+                mock.patch.object(e2e.harness, "reap_on_exit"), \
+                mock.patch.object(e2e.harness, "stop_group") as stop:
+            try:
+                with self.assertRaisesRegex(AssertionError, "sonos-sim didn't start"):
+                    target.start_speakers()
+            except unittest.SkipTest as err:
+                self.fail(f"wrong explicit simulator skipped: {err}")
+            stop.assert_called_once_with(proc)
+            self.assertTrue(proc.stdout.closed)
+
     def test_wake_only_the_selected_lg(self):
         argv = ["/staged/beam", "on"]
         env = {"BEAM_NO_DISCOVERY": "1"}
