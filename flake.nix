@@ -81,13 +81,15 @@
             ln -s ${beam-core}/bin/beam .local/bin/beam
             export BEAM_BIN=${beam-core}/bin/beam
             export BEAM_SIM_DIR="$TMPDIR/beam-simulators" GOCACHE="$TMPDIR/beam-go-cache"
+            # The wrapper has no C compiler, and some Python checks run Go directly.
+            export CGO_ENABLED=0 GOPROXY=off GOTOOLCHAIN=local
             sh .github/stage-test-simulators.sh "$BEAM_SIM_DIR"
             export BEAM_NO_DISCOVERY=1   # no test looks for devices on a network (CONTRIBUTING.md)
             ${ownNetwork} python3 -B -m unittest discover -s tests
             # The remaining Python test harness, against the installed Go beam
             ${ownNetwork} python3 -B -m unittest discover -s tests/contract
             # The Go suites require a private network namespace, which they create on Linux.
-            # Keep the compiler and the Go suites' dbus-daemon and ip scoped to this command.
+            # Keep the Go suites' dbus-daemon and ip scoped to this command.
             ${lib.optionalString stdenvNoCC.hostPlatform.isLinux ''
               BEAM_BIN=${beam-core}/bin/beam BEAM_CONTRACT_STRICT=1 BEAM_TEST_OWN_NETWORK=1 \
                 PATH="${lib.makeBinPath [ dbus iproute2 ]}:$PATH" \

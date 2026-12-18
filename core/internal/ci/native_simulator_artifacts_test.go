@@ -50,3 +50,35 @@ func TestNativeTestExecutablesAreNotShippedByNix(t *testing.T) {
 		t.Error("Nix must stage the native simulators before Python checks")
 	}
 }
+
+// The wrapper is built with stdenvNoCC. Its retained Python tests can invoke
+// Go themselves now that nativeCheckInputs exposes it, so they need the same
+// compiler-free, offline toolchain settings as the explicit Go contracts.
+func TestNixWrapperPythonGoChecksRunWithoutACompiler(t *testing.T) {
+	flake, err := os.ReadFile("../../../flake.nix")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, phase, found := strings.Cut(string(flake), "checkPhase = ")
+	if !found {
+		t.Fatal("Nix's wrapper check phase is missing")
+	}
+	beforePython, _, found := strings.Cut(phase, "python3 -B -m unittest discover -s tests")
+	if !found {
+		t.Fatal("Nix's Python unit checks are missing")
+	}
+	exported := map[string]bool{}
+	for _, line := range strings.Split(beforePython, "\n") {
+		line = strings.TrimSpace(line)
+		if rest, ok := strings.CutPrefix(line, "export "); ok {
+			for _, value := range strings.Fields(rest) {
+				exported[value] = true
+			}
+		}
+	}
+	for _, want := range []string{"CGO_ENABLED=0", "GOPROXY=off", "GOTOOLCHAIN=local"} {
+		if !exported[want] {
+			t.Errorf("Nix must export %s before the Python tests that invoke Go", want)
+		}
+	}
+}
