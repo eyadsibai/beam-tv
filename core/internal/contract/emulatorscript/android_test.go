@@ -129,10 +129,8 @@ func TestAndroidPortsMustDiffer(t *testing.T) {
 }
 
 func TestAndroidUnzipFailureLeavesNoToolBehind(t *testing.T) {
-	if _, err := exec.LookPath("python3"); err != nil {
-		t.Skip("the launcher still uses python3 to parse the SDK catalogue")
-	}
 	f := fixture(t, "android-tv-emulator")
+	parserEnvironment(f)
 	cache := pathIn(f.dir, "cache")
 	f.env["BEAM_ATV_CACHE"] = cache
 	f.env["BEAM_ATV_NO_NIX"] = "1"
@@ -147,6 +145,7 @@ func TestAndroidUnzipFailureLeavesNoToolBehind(t *testing.T) {
 		t.Fatalf("emulator missing: %v, %s", err, r.err)
 	}
 	f.absent(cache + "/sdk/platform-tools/adb")
+	parserCleanup(t, f)
 }
 
 type androidFixture struct {
@@ -230,9 +229,12 @@ func (a *androidFixture) calls() []string {
 }
 
 func TestAndroidStartingProcessCountsWhateverPSCallsIt(t *testing.T) {
-	r := android(t, "exec sleep 60", "", nil).start()
+	a := android(t, "exec sleep 60", "", nil)
+	a.fake(a.bin+"/go", `echo called > "$HOME/go-called"; exit 99`)
+	r := a.start()
 	r.success(t)
 	contains(t, r.err, "ready")
+	a.absent(a.dir + "/go-called")
 }
 
 func TestAndroidBootTimeoutLeadingZero(t *testing.T) {
@@ -286,12 +288,12 @@ func TestAndroidStartingAgainDoesNotWaitForHomeScreen(t *testing.T) {
 }
 
 func TestAndroidPairCodeSecondsLeadingZero(t *testing.T) {
-	if _, err := exec.LookPath("python3"); err != nil {
-		t.Skip("the launcher still uses python3 to parse the pairing screen")
-	}
-	r := android(t, "exec sleep 60", "", nil).start("pair-code", "08")
+	a := android(t, "exec sleep 60", "", nil)
+	parserEnvironment(a.shellFixture)
+	r := a.start("pair-code", "08")
 	r.success(t)
 	exact(t, strings.TrimSpace(r.out), "AB12CD")
+	parserCleanup(t, a.shellFixture)
 }
 
 func TestAndroidLaterCommandsUseRecordedSerial(t *testing.T) {
