@@ -85,7 +85,7 @@ uvx --from "$(pin shellcheck-py)" shellcheck scripts/tv-emulator scripts/distro-
 
 CI also has Qt's `qmlformat` (from apt) for the QML check, and fish and zsh for the completion tests; without them those checks are skipped locally.
 
-For the Go core, also `cd core && gofmt -l . && go vet ./... && go test ./...` (`go test` checks the Python-compatible helpers against `python3` itself when it's installed).
+For the Go core, also `cd core && gofmt -l . && go vet ./... && go test -count=1 ./...` (`go test` checks the Python-compatible helpers against `python3` itself when it's installed). The Go test result cache can miss edits to QML, Swift, examples and workflow files outside `core/`. Use `-count=1` for those source checks, as CI does.
 
 ### Contract tests
 

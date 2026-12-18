@@ -397,7 +397,7 @@ jobs:
       - name: go test
         working-directory: core
         # -race: some tests (the YouTube lounge's lock) catch their bug only with it; ~15 s more
-        run: BEAM_CONTRACT_STRICT=1 BEAM_TEST_OWN_NETWORK=1 go test -race ./...
+        run: BEAM_CONTRACT_STRICT=1 BEAM_TEST_OWN_NETWORK=1 go test -race -count=1 ./...
       - name: Proxy DNS lookup in the Linux release build
         working-directory: core
         run: CGO_ENABLED=0 go test ./internal/caster -run '^TestProxyDNSWithGetent$' -v

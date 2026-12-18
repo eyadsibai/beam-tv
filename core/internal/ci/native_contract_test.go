@@ -66,3 +66,17 @@ func TestMacContractShardsUseReleaseArtifact(t *testing.T) {
 		t.Error("the distinct source-built harness path must still be checked")
 	}
 }
+
+// The Go cache tracks inputs under the Go module. The contract and source
+// tests also inspect QML, Swift, shell and CI files above that directory.
+func TestLinuxGoJobChecksExternalSourceWithoutResultCache(t *testing.T) {
+	workflow, err := os.ReadFile("../../../.github/workflows/ci.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	job := nativeJob(t, string(workflow), "go")
+	const want = "BEAM_CONTRACT_STRICT=1 BEAM_TEST_OWN_NETWORK=1 go test -race -count=1 ./..."
+	if !strings.Contains(job, "run: "+want) {
+		t.Fatalf("the Linux Go job must check external source without result caching: want %s", want)
+	}
+}
