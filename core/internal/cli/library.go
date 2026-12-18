@@ -227,7 +227,6 @@ func (b *beam) libraryAdd(ctx context.Context, args []string) (err error) {
 		return err
 	}
 	var s *library.Server
-	called := ""
 	switch {
 	case l.Kind == "plex":
 		fmt.Fprintln(b.stderr, "Plex token (Plex Web: a video's ... menu, Get Info, View XML; the X-Plex-Token= part of the address).")
@@ -241,27 +240,56 @@ func (b *beam) libraryAdd(ctx context.Context, args []string) (err error) {
 		user = ""
 	}
 	session := l.Kind == "jellyfin" && !apiKey
+	if err != nil && (!session || s == nil) {
+		return err
+	}
+	// Questions and password sign-in are outside the lock. Check a pasted token inside
+	// it, so an earlier library operation cannot revoke it between validation and saving.
+	// Even a failed check may have a password session to clean up.
+	const cleanupWarning = "beam: couldn't clean up the Jellyfin sign-in; check Dashboard > Devices"
+	lockCtx := ctx
+	if session && s != nil {
+		lockCtx = context.WithoutCancel(ctx)
+	}
+	unlock, lockErr := library.LockMutation(lockCtx)
+	if lockErr != nil {
+		if session && s != nil {
+			fmt.Fprintln(b.stderr, cleanupWarning)
+		}
+		if err != nil {
+			return err
+		}
+		return lockErr
+	}
+	defer unlock()
 	if session && s != nil {
 		defer func() {
-			if err != nil && s.SignOutIfUnused(context.WithoutCancel(ctx)) != nil {
-				fmt.Fprintln(b.stderr, "beam: couldn't clean up the Jellyfin sign-in; check Dashboard > Devices")
+			if err != nil && s.SignOutIfUnusedHeld(context.WithoutCancel(ctx)) != nil {
+				fmt.Fprintln(b.stderr, cleanupWarning)
 			}
 		}()
 	}
 	if err == nil {
-		called, err = s.Check(ctx, user)
+		err = ctx.Err()
 	}
+	if err != nil {
+		return err
+	}
+	called, err := s.Check(ctx, user)
 	if err == nil { // past here it's set up, whole, and then beam stops
 		err = ctx.Err()
 	}
 	if err != nil {
 		return err
 	}
-	where, err := s.Save(session)
+	where, previous, err := s.SaveHeld(session)
 	if err != nil {
 		return err
 	}
 	fmt.Fprintf(b.stdout, "added %s as the library %s (saved in %s); try: beam library recent\n", called, l.Name, where)
+	if previous != nil && previous.SignOutIfUnusedHeld(context.WithoutCancel(ctx)) != nil {
+		fmt.Fprintln(b.stderr, "beam: couldn't clean up the previous Jellyfin sign-in; check Dashboard > Devices")
+	}
 	return nil
 }
 
@@ -290,12 +318,7 @@ func (b *beam) signIn(ctx context.Context, l library.Library, user string) (*lib
 	if err != nil {
 		return nil, err
 	}
-	token, id, err := library.SignIn(ctx, l.URL, user, password)
-	if err != nil {
-		return nil, err
-	}
-	l.User = id
-	return l.With(token), nil
+	return l.SignIn(ctx, user, password)
 }
 
 func (b *beam) libraryList(args []string) error {
@@ -332,6 +355,14 @@ func (b *beam) libraryRemove(ctx context.Context, args []string) error {
 	if len(args) != 1 {
 		return errors.New("usage: beam library remove NAME")
 	}
+	unlock, err := library.LockMutation(ctx)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	l, err := library.Pick(args[0])
 	if err != nil {
 		return err
@@ -341,19 +372,13 @@ func (b *beam) libraryRemove(ctx context.Context, args []string) error {
 	}
 	// A password sign-in made this token: the session ends on the server too, once the token is
 	// forgotten here. Never an API key's: that's the user's, and other apps may use it
-	var s *library.Server
-	var left error // why the session can't be ended
-	if l.Kind == "jellyfin" && l.SignedIn() {
-		if s, err = l.Open(); err != nil {
-			left = errors.New("its token is for another address")
-		}
-	}
-	if err := l.Forget(); err != nil {
+	s, left := l.PasswordSession() // why the session can't be ended, if it has one
+	if err := l.ForgetHeld(); err != nil {
 		return err
 	}
 	fmt.Fprintf(b.stdout, "removed the library %s\n", l.Name)
 	if s != nil {
-		left = s.SignOut(ctx)
+		left = s.SignOutIfUnusedHeld(ctx)
 	}
 	if left != nil {
 		fmt.Fprintf(b.stderr, "beam: couldn't sign Beam out of %s (%v); its session stays until you end it there: "+

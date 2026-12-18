@@ -40,11 +40,12 @@ type object = map[string]any
 
 // server answers each request with answer's status and JSON (or bytes, as they are).
 type server struct {
-	URL         string
-	mu          sync.Mutex
-	asked       []asked
-	answer      func(a asked) (int, any)
-	beforeReply func(a asked)
+	URL          string
+	mu           sync.Mutex
+	asked        []asked
+	answer       func(a asked) (int, any)
+	beforeAnswer func(a asked)
+	beforeReply  func(a asked)
 }
 
 func newServer(t *testing.T, answer func(a asked) (int, any)) *server {
@@ -60,8 +61,12 @@ func (s *server) serve(w http.ResponseWriter, r *http.Request) {
 	a := asked{Method: r.Method, Path: r.URL.Path, Query: r.URL.Query(), Header: r.Header.Clone(), Body: body}
 	s.mu.Lock()
 	s.asked = append(s.asked, a)
+	beforeAnswer := s.beforeAnswer
 	beforeReply := s.beforeReply
 	s.mu.Unlock()
+	if beforeAnswer != nil {
+		beforeAnswer(a)
+	}
 	status, obj := s.answer(a)
 	if beforeReply != nil {
 		beforeReply(a)
@@ -119,13 +124,10 @@ func episode(id string, n int) object {
 // jellyfin signs alice in. Its libraries: recent, and what any search finds (the movie, the
 // show, and one of its episodes by its own name too); the show's episodes by its id.
 func jellyfin(t *testing.T) *server {
-	recent := []object{movie("m1"), episode("e3", 3)}
-	found := []object{movie("m1"), {"Id": "series1", "Name": "Severance", "Type": "Series"}, episode("e2", 2)}
-	episodes := map[string][]object{"series1": {episode("e1", 1), episode("e2", 2), episode("e3", 3)}}
+	content := jellyfinContent()
 	return newServer(t, func(a asked) (int, any) {
 		if a.Path == "/Users/AuthenticateByName" {
-			var who object
-			if json.Unmarshal(a.Body, &who) != nil || who["Username"] != user || who["Pw"] != password || len(who) != 2 {
+			if !jellyfinPassword(a) {
 				return 401, object{}
 			}
 			return 200, object{"AccessToken": token, "User": object{"Id": "u1", "Name": "Alice"}}
@@ -133,6 +135,21 @@ func jellyfin(t *testing.T) *server {
 		if !strings.Contains(a.Header.Get("Authorization"), `Token="`+token+`"`) {
 			return 401, object{}
 		}
+		return content(a)
+	})
+}
+
+func jellyfinPassword(a asked) bool {
+	var who object
+	return a.Method == http.MethodPost && json.Unmarshal(a.Body, &who) == nil &&
+		who["Username"] == user && who["Pw"] == password && len(who) == 2
+}
+
+func jellyfinContent() func(asked) (int, any) {
+	recent := []object{movie("m1"), episode("e3", 3)}
+	found := []object{movie("m1"), {"Id": "series1", "Name": "Severance", "Type": "Series"}, episode("e2", 2)}
+	episodes := map[string][]object{"series1": {episode("e1", 1), episode("e2", 2), episode("e3", 3)}}
+	return func(a asked) (int, any) {
 		switch {
 		case a.Path == "/System/Info":
 			return 200, object{"ServerName": "Home", "Id": "jf-1"}
@@ -152,7 +169,7 @@ func jellyfin(t *testing.T) *server {
 			return 200, jpeg
 		}
 		return 404, object{}
-	})
+	}
 }
 
 func plexMovie(part object) object {

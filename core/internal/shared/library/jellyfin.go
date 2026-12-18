@@ -3,6 +3,8 @@ package library
 import (
 	"cmp"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"fmt"
 	"net/http"
 	"regexp"
@@ -13,6 +15,7 @@ import (
 
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/discover"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/urlopen"
 )
@@ -25,32 +28,42 @@ const (
 	thumbWidth    = 320
 )
 
-func jellyfinAuth(token string) http.Header {
-	who := fmt.Sprintf(`MediaBrowser Client="%s", Device="%s", DeviceId="%s", Version="%s"`, clientID, clientID, DeviceID(), version)
+func jellyfinAuth(token, deviceID string) http.Header {
+	if deviceID == "" {
+		deviceID = DeviceID()
+	}
+	who := fmt.Sprintf(`MediaBrowser Client="%s", Device="%s", DeviceId="%s", Version="%s"`, clientID, clientID, deviceID, version)
 	if token != "" {
 		who += fmt.Sprintf(`, Token="%s"`, token)
 	}
 	return http.Header{"Authorization": {who}}
 }
 
-// SignIn is a Jellyfin user's name and password for a token and the user's id. The password
-// goes to the server only.
-func SignIn(ctx context.Context, url, user, password string) (token, id string, err error) {
+// SignIn authenticates a Jellyfin user's name and password. Each password sign-in has its
+// own device ID: Jellyfin revokes the previous token for a user on the same device, even
+// when the server is known by another address. The returned server keeps this identity.
+func (l Library) SignIn(ctx context.Context, user, password string) (*Server, error) {
+	var random [16]byte
+	rand.Read(random[:])
+	deviceID := hex.EncodeToString(random[:])
 	beamlog.NoteSecret(password)
 	body := py.Dumps(py.NewObject().Set("Username", user).Set("Pw", password), true)
-	v, err := ask(ctx, url+"/Users/AuthenticateByName", jellyfinAuth(""), []byte(body), timeout)
+	v, err := ask(ctx, l.URL+"/Users/AuthenticateByName", jellyfinAuth("", deviceID), []byte(body), timeout)
 	if err != nil {
-		return "", "", err
+		return nil, err
 	}
 	r := py.AsObject(v)
 	if r == nil {
-		return "", "", unlike(url)
+		return nil, unlike(l.URL)
 	}
-	if token = text(r.Get("AccessToken")); token == "" {
-		return "", "", fail("the server didn't hand out a token")
+	token := text(r.Get("AccessToken"))
+	if token == "" {
+		return nil, fail("the server didn't hand out a token")
 	}
-	beamlog.NoteSecret(token)
-	return token, idOf(py.AsObject(r.Get("User")).Get("Id")), nil
+	l.User = idOf(py.AsObject(r.Get("User")).Get("Id"))
+	s := l.With(token)
+	s.deviceID = deviceID
+	return s, nil
 }
 
 // SignOut ends the session a password sign-in made.
@@ -59,22 +72,31 @@ func (s *Server) SignOut(ctx context.Context) error {
 	return err
 }
 
-// SignOutIfUnused ends a failed add's session. Jellyfin can reissue a token that an
-// existing library still uses, including when the same server has another address.
-func (s *Server) SignOutIfUnused(ctx context.Context) error {
-	libs, err := All()
+// SignOutIfUnusedHeld ends a password session only when no saved library still uses its
+// token. A server may reissue a token or be reached at multiple addresses. Unknown
+// settings or tokens leave the session alone. The caller holds LockMutation.
+func (s *Server) SignOutIfUnusedHeld(ctx context.Context) error {
+	snapshot, err := config.ReadDispatchSettings()
 	if err != nil {
-		return err
+		return fail("couldn't check the current library settings")
 	}
-	for _, l := range libs {
-		if l.Kind == s.Kind && l.Token() == s.token {
+	for _, l := range fromSettings(snapshot.Values) {
+		if l.Kind != s.Kind {
+			continue
+		}
+		record, err := tokenForCleanup(l.Name)
+		if err != nil {
+			return err
+		}
+		token, _ := l.savedCredentials(record)
+		if token == s.token {
 			return nil
 		}
 	}
 	return s.SignOut(ctx)
 }
 
-func (jellyfin) headers(s *Server) http.Header { return jellyfinAuth(s.token) }
+func (jellyfin) headers(s *Server) http.Header { return jellyfinAuth(s.token, s.deviceID) }
 
 func (jellyfin) id(it *py.Object) string { return word(it.Get("Id")) }
 
