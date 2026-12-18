@@ -4,8 +4,8 @@ package apps
 
 // beam youtube search [--on-tv] <query> | --stdin: listed here, a JSON line a video, from
 // yt-dlp (a stand-in here), whatever the TV and with none at all; on the TV's own screen
-// (--on-tv) only on an LG TV, which test_beam_lg_youtube.py has. The search goes to yt-dlp on
-// its stdin, never on a command line, and is never said in an error.
+// (--on-tv) only on an LG TV, covered by internal/contract/lg. The search goes to yt-dlp
+// on its stdin, never on a command line, and is never said in an error.
 
 import (
 	"os"
