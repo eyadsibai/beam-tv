@@ -257,3 +257,45 @@ func TestAndroidHelpConfigAndZeroWaitDoNotBuildHelper(t *testing.T) {
 	contains(t, r.err, "no pairing code on the screen")
 	f.absent(f.dir + "/go-called")
 }
+
+func TestAndroidHelperWithoutBashPID(t *testing.T) {
+	f := parserFixture(t)
+	f.write(f.dir+"/dump", `<node text="AB12CD"/>`, 0o600)
+	// macOS's system Bash 3.2 has no BASHPID. Exercise the missing special
+	// variable and reuse of the parent's helper through command substitution.
+	r := f.source(`unset BASHPID; ensure_helper
+code="$(code_in_dump < "$HOME/dump")"
+[[ -x $ATV_HELPER ]]
+printf '%s\n' "$code"
+code="$(code_in_dump < "$HOME/dump")"
+[[ -x $ATV_HELPER ]]
+printf '%s\n' "$code"`)
+	r.success(t)
+	exact(t, r.out, "AB12CD\nAB12CD\n")
+	parserCleanup(t, f)
+}
+
+func TestAndroidHelperIgnoresPersistentCrossTarget(t *testing.T) {
+	f := parserFixture(t)
+	goPath, err := exec.LookPath("go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Go falls back to persisted GOOS/GOARCH when env overrides are empty.
+	// Probe the real toolchain's effective target before allowing a build.
+	f.env["REAL_GO"] = goPath
+	f.env["HOST_GOOS"] = runtime.GOOS
+	f.env["HOST_GOARCH"] = runtime.GOARCH
+	f.env["GOENV"] = f.dir + "/go-env"
+	f.write(f.env["GOENV"], "GOOS=windows\nGOARCH=amd64\n", 0o600)
+	f.fake(f.bin+"/go", `target=$("$REAL_GO" env GOOS GOARCH)
+if [[ "$target" != "$HOST_GOOS"$'\n'"$HOST_GOARCH" ]]; then
+  printf 'unexpected Go target: %s\n' "$target" >&2; exit 71
+fi
+exec "$REAL_GO" "$@"`)
+	f.write(f.dir+"/dump", `<node text="AB12CD"/>`, 0o600)
+	r := f.source(`code_in_dump < "$HOME/dump"`)
+	r.success(t)
+	exact(t, r.out, "AB12CD\n")
+	parserCleanup(t, f)
+}

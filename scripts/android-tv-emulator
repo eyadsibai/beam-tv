@@ -83,24 +83,24 @@ adb() { "$ADB" -s "$SERIAL" "$@"; }
 # private temporary directory, before contacting Google or reading a live dump.
 # Commands that need no parser don't build or require Go.
 HELPER_DIR=
-HELPER_OWNER=
 ATV_HELPER=
 cleanup_helper() {
-  [[ $HELPER_OWNER != "$BASHPID" || -z $HELPER_DIR ]] || rm -rf -- "$HELPER_DIR"
+  [[ -z $HELPER_DIR ]] || rm -rf -- "$HELPER_DIR"
 }
 ensure_helper() {
   [[ -n $ATV_HELPER && -x $ATV_HELPER ]] && return
   command -v go >/dev/null || die "needs Go to build the Android TV emulator helper"
   mkdir -p "$CACHE" || die "can't create $CACHE"
   HELPER_DIR="$(mktemp -d "$CACHE/.atv-helper.XXXXXX")" || die "can't create the Android TV emulator helper's build directory"
-  HELPER_OWNER="$BASHPID"
+  # The building shell owns this directory. Bash resets caught traps in
+  # subshells, so a command substitution reusing the binary cannot remove it.
   trap cleanup_helper EXIT
   local absolute
   absolute="$(cd "$HELPER_DIR" && pwd -P)" || die "can't find the Android TV emulator helper's build directory"
   HELPER_DIR="$absolute"
   ATV_HELPER="$HELPER_DIR/atv-emulator-helper"
-  (cd "$ROOT/core" && GOTOOLCHAIN=local GOPROXY=off GOSUMDB=off GOWORK=off GOFLAGS=-mod=readonly GOOS= GOARCH= CGO_ENABLED=0 \
-    go build -o "$ATV_HELPER" ./cmd/atv-emulator-helper </dev/null) || die "couldn't build the Android TV emulator helper"
+  (cd "$ROOT/core" && GOTOOLCHAIN=local GOPROXY=off GOSUMDB=off GOWORK=off GOENV=off GOFLAGS=-mod=readonly GOOS= GOARCH= CGO_ENABLED=0 \
+    go build -o "$ATV_HELPER" ./cmd/atv-emulator-helper/main.go </dev/null) || die "couldn't build the Android TV emulator helper"
   [[ -f $ATV_HELPER && -x $ATV_HELPER ]] || die "couldn't build the Android TV emulator helper"
 }
 

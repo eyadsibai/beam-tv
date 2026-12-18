@@ -1,4 +1,4 @@
-package main
+package atvemulatorhelper
 
 import (
 	"bytes"
@@ -57,7 +57,7 @@ func TestCatalogueMalformedNeverOutputsPartialCandidate(t *testing.T) {
 		catalogue(pkg("<major>1</major>", archive("va<node/>lid.zip"))),
 	} {
 		var out, stderr bytes.Buffer
-		code := run([]string{"catalogue", "emulator"}, strings.NewReader(input), &out, &stderr)
+		code := Run([]string{"catalogue", "emulator"}, strings.NewReader(input), &out, &stderr)
 		if code != 1 || out.Len() != 0 || stderr.Len() == 0 {
 			t.Fatalf("malformed catalogue accepted: code=%d stdout=%q stderr=%q", code, out.String(), stderr.String())
 		}
@@ -80,7 +80,7 @@ func TestFlakePinExactFieldsAndRefusesInjection(t *testing.T) {
 			t.Fatal(err)
 		}
 		var out, stderr bytes.Buffer
-		code := run([]string{"flake", path}, strings.NewReader(""), &out, &stderr)
+		code := Run([]string{"flake", path}, strings.NewReader(""), &out, &stderr)
 		if tc.want == "" {
 			if code != 1 || out.Len() != 0 || stderr.Len() == 0 {
 				t.Fatalf("bad pin accepted: %d %q %q", code, out.String(), stderr.String())
@@ -105,7 +105,7 @@ func TestPairDumpBoundaryAndSilentMiss(t *testing.T) {
 		{`<node text="AB12CD0"/><node text="ab12cd"/><node text="no code"/>`, ""},
 	} {
 		var out, stderr bytes.Buffer
-		code := run([]string{"pair-code"}, strings.NewReader(tc.dump), &out, &stderr)
+		code := Run([]string{"pair-code"}, strings.NewReader(tc.dump), &out, &stderr)
 		wantCode := 0
 		if tc.want == "" {
 			wantCode = 1
