@@ -100,7 +100,10 @@ jobs:
   aur:
     needs: linux
     runs-on: ubuntu-latest
-    container: archlinux:base-devel
+    container:
+      image: archlinux:base-devel
+      # Like the AUR check job, reap orphaned children that the tests have stopped.
+      options: --init
     concurrency: aur-release
     permissions:
       contents: read

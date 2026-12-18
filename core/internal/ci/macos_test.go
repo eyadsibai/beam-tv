@@ -233,6 +233,46 @@ func TestAURReservesSunshinePorts(t *testing.T) {
 	}
 }
 
+// The release packaging runs the same process-lifecycle tests as the AUR PR
+// job. Both need an init to reap an orphaned command after it has stopped.
+func TestAURReleaseUsesAnInit(t *testing.T) {
+	workflow, err := os.ReadFile("../../../.github/workflows/release.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, job, found := strings.Cut(string(workflow), "\n  aur:\n")
+	if !found {
+		t.Fatal("the release has no AUR job")
+	}
+	inContainer := false
+	for line := range strings.SplitSeq(job, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
+			continue
+		}
+		if !strings.HasPrefix(line, "    ") {
+			break // next job
+		}
+		if line == "    container:" {
+			inContainer = true
+			continue
+		}
+		if !inContainer {
+			continue
+		}
+		if !strings.HasPrefix(line, "      ") {
+			break // the container's mapping ended
+		}
+		if options, ok := strings.CutPrefix(line, "      options:"); ok {
+			options, _, _ = strings.Cut(options, "#")
+			if slices.Contains(strings.Fields(strings.Trim(strings.TrimSpace(options), `"'`)), "--init") {
+				return
+			}
+		}
+	}
+	t.Fatal("the release AUR container must use --init to reap stopped command descendants")
+}
+
 // A completed failing night may never have delivered its issue. A later failure
 // in the same streak must try again, and a late event for an earlier run must
 // not duplicate the delivered notice.
