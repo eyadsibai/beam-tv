@@ -28,6 +28,34 @@ macos_passed() {
   }
 }
 
+# A scheduled run can be rerun while the list snapshot is being scanned. The
+# jobs endpoint is for its latest attempt; never treat pending jobs from a new
+# attempt as a failed night. Return 3 for an unresolved attempt, distinct from
+# an API/invalid-response failure (2) and a known incomplete Mac matrix (1).
+nightly_attempt() {
+  local id=$1 sha=$2 row live_sha status attempt extra
+  row=$(gh api "repos/$repo/actions/runs/$id" --jq '[.head_sha, .status, .run_attempt] | @tsv') || return 2
+  IFS=$'\t' read -r live_sha status attempt extra <<<"$row"
+  if [[ -z $sha || $live_sha != "$sha" || ! $attempt =~ ^[1-9][0-9]*$ || -n $extra || $row == *$'\n'* ]]; then
+    return 2
+  fi
+  case $status in
+    completed) printf '%s\n' "$attempt" ;;
+    queued|in_progress|requested|waiting|pending) return 3 ;;
+    *) return 2 ;;
+  esac
+}
+
+nightly_macos_passed() {
+  local id=$1 sha=$2 before after rc
+  before=$(nightly_attempt "$id" "$sha") || return "$?"
+  if macos_passed "$id" "$sha"; then rc=0; else rc=$?; fi
+  if [[ $rc != 0 && $rc != 1 ]]; then return "$rc"; fi
+  after=$(nightly_attempt "$id" "$sha") || return "$?"
+  if [[ $before != "$after" ]]; then return 3; fi
+  return "$rc"
+}
+
 require_macos() {
   local sha=${1:?commit is required} runs ids id rc
   runs=$(workflow_runs -f status=completed -f "head_sha=$sha")
@@ -67,7 +95,7 @@ adjacent_nightly_runs() {
 # own temporary body and EXIT cleanup when a recovery reconciles two streaks.
 notice_failure() (
   local runs=$1 id=$2 number=$3 notes rc
-  local direction adjacent other other_number other_sha other_status first marker pending=
+  local direction adjacent other other_number other_sha other_status first marker marked_newer pending=
 
   # The recorded issue, rather than a prior failed run, is proof of delivery.
   notes=$(gh api --paginate "repos/$repo/issues?state=all&per_page=100" --jq \
@@ -79,22 +107,35 @@ notice_failure() (
   first=$id
   for direction in older newer; do
     adjacent=$(adjacent_nightly_runs "$runs" "$number" "$direction") || return 2
+    if [[ $direction == newer ]]; then
+      # A future night matters only if a recorded marker might already cover
+      # this failure. Without such a candidate, unavailable future jobs cannot
+      # prevent delivery of a known failure. A candidate still needs a proven
+      # uninterrupted sequence of failed nights before it counts.
+      marked_newer=false
+      while IFS=$'\t' read -r other other_number other_sha other_status; do
+        [[ -n $other ]] || continue
+        if grep -Fxq -- "<!-- beam-macos-nightly:$other -->" <<<"$notes"; then marked_newer=true; break; fi
+      done <<<"$adjacent"
+      [[ $marked_newer == true ]] || continue
+    fi
     while IFS=$'\t' read -r other other_number other_sha other_status; do
       [[ -n $other ]] || continue
       if [[ $other_status != completed ]]; then
-        if [[ $direction == older ]]; then pending=$other; fi
+        pending=${pending:-$other}
         break
       fi
-      if macos_passed "$other" "$other_sha"; then break; else rc=$?; fi
+      if nightly_macos_passed "$other" "$other_sha"; then break; else rc=$?; fi
+      if [[ $rc == 3 ]]; then pending=${pending:-$other}; break; fi
       if [[ $rc != 1 ]]; then return "$rc"; fi
       if grep -Fxq -- "<!-- beam-macos-nightly:$other -->" <<<"$notes"; then return; fi
       if [[ $direction == older ]]; then first=$other; fi
     done <<<"$adjacent"
   done
 
-  # A pending preceding run might join this failure to an already noticed
-  # streak, or separate it from that streak by recovering. Wait for its
-  # completion event instead of declaring delivery or opening a duplicate.
+  # An unresolved preceding run, or a newer run before a recorded marker,
+  # might join this failure to an already noticed streak or separate it by
+  # recovering. Wait for its completion instead of opening a duplicate.
   if [[ -n $pending ]]; then
     echo "::warning::Deferring nightly notice for $id until scheduled run $pending completes" >&2
     return 2
@@ -122,7 +163,7 @@ notice_nightly() {
     echo "::error::Scheduled run $id has not completed" >&2
     return 2
   fi
-  if macos_passed "$id" "$sha"; then
+  if nightly_macos_passed "$id" "$sha"; then
     # A passing run can separate two failed streaks whose notices were
     # deferred or interrupted. Reconcile the immediate neighbor on each side
     # independently, without replaying unrelated history.
@@ -131,13 +172,18 @@ notice_nightly() {
       [[ -n $adjacent ]] || continue
       IFS=$'\t' read -r other other_number other_sha other_status <<<"$adjacent"
       [[ $other_status == completed ]] || continue
-      if macos_passed "$other" "$other_sha"; then continue; else rc=$?; fi
+      if nightly_macos_passed "$other" "$other_sha"; then continue; else rc=$?; fi
+      if [[ $rc == 3 ]]; then continue; fi
       if [[ $rc != 1 ]]; then result=$rc; continue; fi
       if notice_failure "$runs" "$other" "$other_number"; then :; else result=$?; fi
     done
     return "$result"
   else
     rc=$?
+  fi
+  if [[ $rc == 3 ]]; then
+    echo "::warning::Deferring nightly notice for $id until its current attempt completes" >&2
+    return 2
   fi
   if [[ $rc != 1 ]]; then return "$rc"; fi
   notice_failure "$runs" "$id" "$number"

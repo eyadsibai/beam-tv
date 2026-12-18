@@ -39,7 +39,7 @@ func fixtureRows(t *testing.T, path string, rows []fixtureObject) {
 }
 
 func macRun(id, number int, event, sha string) fixtureObject {
-	return fixtureObject{"id": id, "run_number": number, "event": event, "head_sha": sha, "status": "completed"}
+	return fixtureObject{"id": id, "run_number": number, "event": event, "head_sha": sha, "status": "completed", "run_attempt": 1}
 }
 
 func macResults(sha, modified, conclusion string) []fixtureObject {
@@ -92,7 +92,19 @@ if [ "$1" = api ]; then
                 done
                 cat "$FIXTURE/runs"
                 exit ;;
-            */actions/runs/*/jobs\?*) id=${arg%/jobs\?*}; cat "$FIXTURE/jobs-${id##*/}"; exit ;;
+            */actions/runs/*/jobs\?*)
+                id=${arg%/jobs\?*}; id=${id##*/}
+                cat "$FIXTURE/jobs-$id" || exit
+                if [ -e "$FIXTURE/live-after-jobs-$id" ]; then
+                    cp "$FIXTURE/live-after-jobs-$id" "$FIXTURE/live-$id"
+                fi
+                exit ;;
+            */actions/runs/*)
+                id=${arg##*/}
+                if [ -e "$FIXTURE/fail-live-$id" ]; then exit 1; fi
+                if [ -e "$FIXTURE/live-$id" ]; then source="$FIXTURE/live-$id"; else source="$FIXTURE/runs"; fi
+                jq -r --arg id "$id" 'select((.id | tostring) == $id) | [.head_sha, .status, .run_attempt] | @tsv' "$source"
+                exit ;;
             */issues\?*) [ ! -e "$FIXTURE/notices" ] || cat "$FIXTURE/notices"; exit ;;
         esac
     done
@@ -623,5 +635,243 @@ func TestNightlyMacNoticeDeferredStreakDoesNotBlockOtherSide(t *testing.T) {
 	if err != nil || strings.Count(string(notes), "<!-- beam-macos-nightly:") != 1 ||
 		!strings.Contains(string(notes), "<!-- beam-macos-nightly:103 -->") {
 		t.Fatalf("known following streak must still be noticed independently: %v\n%s", err, notes)
+	}
+}
+
+func TestNightlyMacNoticeWithoutNewerMarkerDoesNotReadFutureJobs(t *testing.T) {
+	dir := fakeGitHub(t)
+	fixtureRows(t, filepath.Join(dir, "runs"), []fixtureObject{macRun(110, 110, "schedule", macCommit), macRun(111, 111, "schedule", macCommit), macRun(112, 112, "schedule", macCommit)})
+	fixtureRows(t, filepath.Join(dir, "jobs-110"), macResults(macCommit, "", ""))
+	fixtureRows(t, filepath.Join(dir, "jobs-111"), macResults(macCommit, "macos-app", "failure"))
+	// The later completed run's jobs endpoint is unavailable. With no later
+	// marker it has no bearing on whether the confirmed failure was delivered.
+	if out, err := runMacCheck(dir, "notice", "111", "main"); err != nil {
+		t.Fatalf("known failure must deliver without looking up unmarked future jobs: %v\n%s", err, out)
+	}
+	if got, err := os.ReadFile(filepath.Join(dir, "notices")); err != nil || !strings.Contains(string(got), "<!-- beam-macos-nightly:111 -->") {
+		t.Fatalf("missing notice: %v\n%s", err, got)
+	}
+}
+
+func TestNightlyMacNoticeNewerMarkerMustBeInSameStreak(t *testing.T) {
+	for _, tc := range []struct {
+		boundary    string
+		code, count int
+	}{
+		{"failed", 0, 1}, {"passed", 0, 2}, {"unknown", 2, 1}, {"pending", 2, 1},
+	} {
+		t.Run(tc.boundary, func(t *testing.T) {
+			dir := fakeGitHub(t)
+			runs := []fixtureObject{macRun(120, 120, "schedule", macCommit), macRun(121, 121, "schedule", macCommit), macRun(122, 122, "schedule", macCommit), macRun(123, 123, "schedule", macCommit)}
+			if tc.boundary == "pending" {
+				runs[1]["status"] = "queued"
+			}
+			fixtureRows(t, filepath.Join(dir, "runs"), runs)
+			for _, id := range []string{"120", "122"} {
+				fixtureRows(t, filepath.Join(dir, "jobs-"+id), macResults(macCommit, "macos-app", "failure"))
+			}
+			if tc.boundary == "failed" {
+				fixtureRows(t, filepath.Join(dir, "jobs-121"), macResults(macCommit, "macos-app", "failure"))
+			}
+			if tc.boundary == "passed" {
+				fixtureRows(t, filepath.Join(dir, "jobs-121"), macResults(macCommit, "", ""))
+			}
+			// 123 has no jobs response and no marker. No scan should need it.
+			notes := filepath.Join(dir, "notices")
+			testFile(t, notes, "<!-- beam-macos-nightly:122 -->\n", 0o600)
+			assertNoticeExit(t, dir, "120", tc.code)
+			got, err := os.ReadFile(notes)
+			if err != nil || strings.Count(string(got), "<!-- beam-macos-nightly:") != tc.count || (tc.count == 2) != strings.Contains(string(got), "<!-- beam-macos-nightly:120 -->") {
+				t.Fatalf("wrong streak for %s: %v\n%s", tc.boundary, err, got)
+			}
+		})
+	}
+}
+
+func assertNoticeExit(t *testing.T, dir, id string, want int) {
+	t.Helper()
+	out, err := runMacCheck(dir, "notice", id, "main")
+	code := 0
+	if err != nil {
+		if e, ok := err.(*exec.ExitError); ok {
+			code = e.ExitCode()
+		} else {
+			t.Fatal(err)
+		}
+	}
+	if code != want {
+		t.Fatalf("notice %s exit %d, want %d\n%s", id, code, want, out)
+	}
+}
+
+func TestNightlyMacNoticeStaleNeighborAttemptDefers(t *testing.T) {
+	for _, direction := range []string{"older", "newer"} {
+		for _, passes := range []bool{false, true} {
+			resolution := "fails"
+			if passes {
+				resolution = "passes"
+			}
+			t.Run(direction+" "+resolution, func(t *testing.T) {
+				dir := fakeGitHub(t)
+				runs := []fixtureObject{macRun(130, 130, "schedule", macCommit), macRun(131, 131, "schedule", macCommit), macRun(132, 132, "schedule", macCommit)}
+				fixtureRows(t, filepath.Join(dir, "runs"), runs)
+				current, marked := "132", "130"
+				if direction == "newer" {
+					current, marked = "130", "132"
+				}
+				for _, id := range []string{"130", "132"} {
+					fixtureRows(t, filepath.Join(dir, "jobs-"+id), macResults(macCommit, "macos-app", "failure"))
+				}
+				// The snapshot says completed. GitHub starts a second attempt,
+				// so its latest jobs are pending instead of a failed night.
+				live := macRun(131, 131, "schedule", macCommit)
+				live["status"] = "in_progress"
+				live["run_attempt"] = 2
+				fixtureRows(t, filepath.Join(dir, "live-131"), []fixtureObject{live})
+				jobs := macResults(macCommit, "", "")
+				for _, job := range jobs {
+					job["status"] = "queued"
+					job["conclusion"] = nil
+				}
+				fixtureRows(t, filepath.Join(dir, "jobs-131"), jobs)
+				notes := filepath.Join(dir, "notices")
+				first := "<!-- beam-macos-nightly:" + marked + " -->\n"
+				testFile(t, notes, first, 0o600)
+				assertNoticeExit(t, dir, current, 2)
+				if got, err := os.ReadFile(notes); err != nil || string(got) != first {
+					t.Fatalf("pending attempt counted as failed: %v\n%s", err, got)
+				}
+				// The list can still report attempt 1; the stable completed live
+				// attempt 2 is the real outcome to reconcile.
+				live["status"] = "completed"
+				fixtureRows(t, filepath.Join(dir, "live-131"), []fixtureObject{live})
+				failed := "macos-app"
+				if passes {
+					failed = ""
+				}
+				fixtureRows(t, filepath.Join(dir, "jobs-131"), macResults(macCommit, failed, "failure"))
+				assertNoticeExit(t, dir, "131", 0)
+				got, err := os.ReadFile(notes)
+				wantCount := 1
+				if passes {
+					wantCount = 2
+				}
+				if err != nil || strings.Count(string(got), "<!-- beam-macos-nightly:") != wantCount || passes != strings.Contains(string(got), "<!-- beam-macos-nightly:"+current+" -->") {
+					t.Fatalf("resolved attempts want %d notices: %v\n%s", wantCount, err, got)
+				}
+			})
+		}
+	}
+}
+
+func TestNightlyMacNoticeRejectsChangedCurrentAttempt(t *testing.T) {
+	for _, mode := range []string{"pending before jobs", "changed after jobs", "live API unavailable"} {
+		t.Run(mode, func(t *testing.T) {
+			dir := fakeGitHub(t)
+			run := macRun(140, 140, "schedule", macCommit)
+			fixtureRows(t, filepath.Join(dir, "runs"), []fixtureObject{run})
+			fixtureRows(t, filepath.Join(dir, "jobs-140"), macResults(macCommit, "macos-app", "failure"))
+			switch mode {
+			case "pending before jobs":
+				run["status"] = "queued"
+				run["run_attempt"] = 2
+				fixtureRows(t, filepath.Join(dir, "live-140"), []fixtureObject{run})
+			case "changed after jobs":
+				run["run_attempt"] = 2
+				fixtureRows(t, filepath.Join(dir, "live-after-jobs-140"), []fixtureObject{run})
+			case "live API unavailable":
+				testFile(t, filepath.Join(dir, "fail-live-140"), "", 0o600)
+			}
+			assertNoticeExit(t, dir, "140", 2)
+			if _, err := os.Stat(filepath.Join(dir, "notices")); !os.IsNotExist(err) {
+				t.Fatalf("unverified current attempt posted a notice: %v", err)
+			}
+		})
+	}
+}
+
+func TestNightlyMacNoticeRecoveryIgnoresNeighborRerun(t *testing.T) {
+	for _, direction := range []string{"older", "newer"} {
+		t.Run(direction, func(t *testing.T) {
+			dir := fakeGitHub(t)
+			runs := []fixtureObject{macRun(150, 150, "schedule", macCommit), macRun(151, 151, "schedule", macCommit), macRun(152, 152, "schedule", macCommit)}
+			fixtureRows(t, filepath.Join(dir, "runs"), runs)
+			for _, id := range []string{"150", "152"} {
+				fixtureRows(t, filepath.Join(dir, "jobs-"+id), macResults(macCommit, "macos-app", "failure"))
+			}
+			fixtureRows(t, filepath.Join(dir, "jobs-151"), macResults(macCommit, "", ""))
+			pending, known := "150", "152"
+			n := 0
+			if direction == "newer" {
+				pending, known = "152", "150"
+				n = 2
+			}
+			runs[n]["status"] = "queued"
+			runs[n]["run_attempt"] = 2
+			fixtureRows(t, filepath.Join(dir, "live-"+pending), []fixtureObject{runs[n]})
+			assertNoticeExit(t, dir, "151", 0)
+			got, err := os.ReadFile(filepath.Join(dir, "notices"))
+			if err != nil || strings.Count(string(got), "<!-- beam-macos-nightly:") != 1 || !strings.Contains(string(got), "<!-- beam-macos-nightly:"+known+" -->") {
+				t.Fatalf("recovery counted pending neighbor: %v\n%s", err, got)
+			}
+		})
+	}
+}
+
+func TestNightlyMacNoticeInvalidLiveNeighborFailsClosed(t *testing.T) {
+	for _, direction := range []string{"older", "newer"} {
+		for _, mode := range []string{"API unavailable", "invalid attempt", "wrong SHA", "invalid status", "changed after jobs"} {
+			t.Run(direction+" "+mode, func(t *testing.T) {
+				dir := fakeGitHub(t)
+				fixtureRows(t, filepath.Join(dir, "runs"), []fixtureObject{macRun(160, 160, "schedule", macCommit), macRun(161, 161, "schedule", macCommit)})
+				current, neighbor, neighborNumber := "161", "160", 160
+				if direction == "newer" {
+					current, neighbor, neighborNumber = "160", "161", 161
+				}
+				for _, id := range []string{"160", "161"} {
+					fixtureRows(t, filepath.Join(dir, "jobs-"+id), macResults(macCommit, "macos-app", "failure"))
+				}
+				notes := filepath.Join(dir, "notices")
+				first := "<!-- beam-macos-nightly:" + neighbor + " -->\n"
+				testFile(t, notes, first, 0o600)
+				live := macRun(neighborNumber, neighborNumber, "schedule", macCommit)
+				switch mode {
+				case "API unavailable":
+					testFile(t, filepath.Join(dir, "fail-live-"+neighbor), "", 0o600)
+				case "invalid attempt":
+					live["run_attempt"] = ""
+				case "wrong SHA":
+					live["head_sha"] = strings.Repeat("a", 40)
+				case "invalid status":
+					live["status"] = "not-a-status"
+				case "changed after jobs":
+					live["run_attempt"] = 2
+				}
+				if mode == "changed after jobs" {
+					fixtureRows(t, filepath.Join(dir, "live-after-jobs-"+neighbor), []fixtureObject{live})
+				} else if mode != "API unavailable" {
+					fixtureRows(t, filepath.Join(dir, "live-"+neighbor), []fixtureObject{live})
+				}
+				assertNoticeExit(t, dir, current, 2)
+				if got, err := os.ReadFile(notes); err != nil || string(got) != first {
+					t.Fatalf("unverified neighbor suppressed or duplicated delivery: %v\n%s", err, got)
+				}
+			})
+		}
+	}
+}
+
+func TestNightlyMacNoticeRecoveryLiveAPIFailureDoesNotBlockOtherSide(t *testing.T) {
+	dir := fakeGitHub(t)
+	fixtureRows(t, filepath.Join(dir, "runs"), []fixtureObject{macRun(170, 170, "schedule", macCommit), macRun(171, 171, "schedule", macCommit), macRun(172, 172, "schedule", macCommit)})
+	for _, id := range []string{"170", "172"} {
+		fixtureRows(t, filepath.Join(dir, "jobs-"+id), macResults(macCommit, "macos-app", "failure"))
+	}
+	fixtureRows(t, filepath.Join(dir, "jobs-171"), macResults(macCommit, "", ""))
+	testFile(t, filepath.Join(dir, "fail-live-170"), "", 0o600)
+	assertNoticeExit(t, dir, "171", 2)
+	got, err := os.ReadFile(filepath.Join(dir, "notices"))
+	if err != nil || strings.Count(string(got), "<!-- beam-macos-nightly:") != 1 || !strings.Contains(string(got), "<!-- beam-macos-nightly:172 -->") {
+		t.Fatalf("unknown preceding streak must not block known following streak: %v\n%s", err, got)
 	}
 }
