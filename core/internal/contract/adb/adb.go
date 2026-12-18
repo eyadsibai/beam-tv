@@ -1,8 +1,9 @@
 //go:build linux || darwin
 
-// Package adb is a stand-in for Android's adb, and the Android TV it talks to: tests/stubs/adb.py in
-// Go, file for file, so a home's adb answers the same either way. It never starts an adb
-// server and never touches a device or the network.
+// Package adb is a stand-in for Android's adb and the Android TV it talks to.
+// Its original Python stub's responses and files are preserved in the Android
+// contract's golden snapshots. It never starts an adb server or touches a
+// device or the network.
 //
 // It records each run's arguments in $ADB_STUB/log, one JSON list a line (what beam calls adb
 // with is part of its contract), and in $ADB_STUB/env, one line a run, ADB_MDNS as it was
