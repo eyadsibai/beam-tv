@@ -572,6 +572,10 @@ func TestTheSocket(t *testing.T) {
 				delete(o, "script")
 				delete(o, "pid")
 				delete(o, "build")
+				if instance, _ := o["instance"].(string); instance == "" {
+					t.Errorf("%s: missing instance: %v", l, o)
+				}
+				delete(o, "instance") // the Python socket fixture did not have this field
 			}
 			out = append(out, o)
 		}

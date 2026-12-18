@@ -2,6 +2,7 @@ package caster
 
 import (
 	"bufio"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"io"
@@ -28,7 +29,7 @@ import (
 // The socket speaks JSON, a line each way, the same as the Python cast's, so that a client and
 // a service of either kind understand each other while both are about:
 //
-//	{"cmd": "hello"}   who it is, and what it's doing ("ok", "script", "build", "pid", "state", "host", "tv", "via")
+//	{"cmd": "hello"}   who it is, and what it's doing ("ok", "script", "build", "pid", "instance", "state", "host", "tv", "via")
 //	{"cmd": "status"}  "ok" and "state"
 //	{"cmd": "watch"}   the state, then each change of it, until one side hangs up
 //	{"cmd": <any other>, "args": [...], "opts": {...}}   "ok" or "error", and "state"
@@ -68,21 +69,24 @@ func (r refusal) Error() string { return string(r) }
 
 // Service is the background service.
 type Service struct {
-	dir  string // of the socket
-	port int
-	self install
-	log  *serviceLog
+	dir      string // of the socket
+	port     int
+	self     install
+	instance string // unique even when a process number is reused
+	log      *serviceLog
 	// its socket, and the file that is
-	listener net.Listener
-	mine     os.FileInfo
-	lock     os.FileInfo // the file of the lock it holds
-	unlock   func()
-	player   player
-	actions  chan action
-	quit     chan struct{} // told to end: one is enough
-	ending   atomic.Bool   // nothing more is done for clients
-	posts    posts
-	last     atomic.Pointer[status] // what clients are told while the player is busy
+	listener         net.Listener
+	mine             os.FileInfo
+	lock             os.FileInfo // the file of the lock it holds
+	unlock           func()
+	player           player
+	freshForRecovery bool        // unused since startup, owned by the action goroutine
+	recovery         addRecovery // owned by the action goroutine
+	actions          chan action
+	quit             chan struct{} // told to end: one is enough
+	ending           atomic.Bool   // nothing more is done for clients
+	posts            posts
+	last             atomic.Pointer[status] // what clients are told while the player is busy
 
 	watching sync.Mutex // held while the watchers are sent a line
 	watchers []net.Conn
@@ -128,8 +132,8 @@ func (p *posts) take() []action {
 }
 
 func newService(dir string, port int, log *serviceLog) *Service {
-	return &Service{dir: dir, port: port, self: thisInstall(), log: log, actions: make(chan action, 64),
-		quit: make(chan struct{}, 1), posts: posts{wake: make(chan struct{}, 1)},
+	return &Service{dir: dir, port: port, self: thisInstall(), instance: rand.Text(), log: log, actions: make(chan action, 64),
+		freshForRecovery: true, quit: make(chan struct{}, 1), posts: posts{wake: make(chan struct{}, 1)},
 		tick: time.Second, idleEnd: time.Hour, aloneEnd: 15 * time.Second, lookEvery: 5 * time.Second, replyWait: 20 * time.Second, watchWait: 2 * time.Second}
 }
 
@@ -323,7 +327,12 @@ func (s *Service) loop() {
 			if a.reply != nil {
 				r := py.NewObject()
 				if err != nil {
-					r.Set("error", err.Error())
+					message := err.Error()
+					if a.what == resumeForAdd || a.what == addAfterResume {
+						// The daemon may have noted secrets this client hasn't seen.
+						message = beamlog.HideSecrets(message)
+					}
+					r.Set("error", message)
 				} else {
 					r.Set("ok", true)
 				}
@@ -478,7 +487,7 @@ func (s *Service) serve(c net.Conn) {
 	case !isText:
 		say(py.NewObject().Set("error", "unknown command "+py.ValueRepr(req.Get("cmd"))).Set("state", st.State))
 	case cmd == "hello": // answered here, so a busy player can't hold it up
-		say(py.NewObject().Set("ok", true).Set("script", s.self.Script).Set("build", s.self.Build).Set("pid", os.Getpid()).
+		say(py.NewObject().Set("ok", true).Set("script", s.self.Script).Set("build", s.self.Build).Set("pid", os.Getpid()).Set("instance", s.instance).
 			Set("state", st.doing()).Set("host", orNull(st.Host)).Set("tv", orNull(st.TV)).Set("via", st.Via))
 	case cmd == "status":
 		say(py.NewObject().Set("ok", true).Set("state", st.State))
@@ -496,7 +505,7 @@ func (s *Service) serve(c net.Conn) {
 		late := time.After(s.replyWait)
 		r := py.NewObject()
 		select {
-		case s.actions <- action{what: cmd, reply: reply, do: func() error { return s.player.Do(cmd, args, opts) }}:
+		case s.actions <- action{what: cmd, reply: reply, do: func() error { return s.do(cmd, args, opts) }}:
 		case <-late: // nor is it done later, when its client has given up
 			if !s.ending.Load() {
 				say(r.Set("error", "the background service is busy; try again").Set("state", s.last.Load().State))
@@ -565,6 +574,12 @@ var logWords = []string{"daemon", "play", "add", "resume", "toggle", "next", "pr
 // word is a command as beam's log has it: Beam's own words only, as anything may come in from
 // a command line or the socket.
 func word(cmd string) string {
+	switch cmd {
+	case resumeForAdd:
+		return "resume"
+	case addAfterResume:
+		return "add"
+	}
 	if slices.Contains(logWords, cmd) || cmd == "poll" || cmd == "prepare" {
 		return cmd
 	}
