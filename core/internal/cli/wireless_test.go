@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"os"
 	"slices"
@@ -15,6 +16,15 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/device"
 )
 
+// The registry is process-wide, including repeated tests within one go test -count run.
+var screenDriverNumber atomic.Int64
+
+func screenTestDriver(prefix string, factory device.Factory) string {
+	kind := fmt.Sprintf("%s-%d", prefix, screenDriverNumber.Add(1))
+	device.Register(kind, factory)
+	return kind
+}
+
 // The standalone alias uses the saved discovery switch for the TV's drivers,
 // while a caller's explicit switch still takes precedence.
 func TestTVScreenDiscoveryGuard(t *testing.T) {
@@ -23,8 +33,7 @@ func TestTVScreenDiscoveryGuard(t *testing.T) {
 	}
 	var seen string
 	var called bool
-	const kind = "pretend-screen-guard"
-	device.Register(kind, func(device.Config) device.Driver {
+	kind := screenTestDriver("pretend-screen-guard", func(device.Config) device.Driver {
 		called, seen = true, os.Getenv("BEAM_NO_DISCOVERY")
 		return debugged{}
 	})
@@ -112,7 +121,7 @@ func (d debugged) OpenMoonlight(ctx context.Context, _ ...string) (into bool, no
 // told once, though a switch meets it twice.
 func TestWhatTheScreenSaysOfAnAndroidTV(t *testing.T) {
 	var drv debugged
-	device.Register("pretend-androidtv", func(device.Config) device.Driver { return drv })
+	kind := screenTestDriver("pretend-androidtv", func(device.Config) device.Driver { return drv })
 	open := func(ctx context.Context, err error) []string {
 		drv = debugged{open: func(ctx context.Context) (error, error) {
 			if err == nil {
@@ -121,7 +130,7 @@ func TestWhatTheScreenSaysOfAnAndroidTV(t *testing.T) {
 			}
 			return nil, err
 		}}
-		_, _, lines := androidScreen{drivenTV{cfg: device.Config{Kind: "pretend-androidtv"}}, new(atomic.Bool), new(bytes.Buffer)}.Open(ctx, "X", 1)
+		_, _, lines := androidScreen{drivenTV{cfg: device.Config{Kind: kind}}, new(atomic.Bool), new(bytes.Buffer)}.Open(ctx, "X", 1)
 		return lines
 	}
 	for _, c := range []struct {
@@ -147,7 +156,7 @@ func TestWhatTheScreenSaysOfAnAndroidTV(t *testing.T) {
 	no := errors.New("unauthorized")
 	drv = debugged{close: no, open: func(context.Context) (error, error) { return no, nil }}
 	var said bytes.Buffer
-	tv := androidScreen{drivenTV{cfg: device.Config{Kind: "pretend-androidtv"}}, new(atomic.Bool), &said}
+	tv := androidScreen{drivenTV{cfg: device.Config{Kind: kind}}, new(atomic.Bool), &said}
 	tv.Close(context.Background())
 	tv.Open(context.Background(), "X", 1)
 	if said.String() != "tv-screen: couldn't reach Moonlight over the TV's network debugging: unauthorized\n" {
@@ -157,8 +166,8 @@ func TestWhatTheScreenSaysOfAnAndroidTV(t *testing.T) {
 
 // What a TV that can't be asked didn't do is no refusal: the next off tries again.
 func TestATVThatCantBeAskedDoesntRefuse(t *testing.T) {
-	device.Register("pretend-unasked", func(device.Config) device.Driver { return debugged{} })
-	tv := drivenTV{cfg: device.Config{Kind: "pretend-unasked"}}
+	kind := screenTestDriver("pretend-unasked", func(device.Config) device.Driver { return debugged{} })
+	tv := drivenTV{cfg: device.Config{Kind: kind}}
 	if err := (lgScreen{tv}).Launch(context.Background(), "netflix"); !errors.Is(err, device.ErrNoAnswer) || errors.Is(err, device.ErrCantDo) {
 		t.Errorf("no connection: %v", err)
 	}
