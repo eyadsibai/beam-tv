@@ -246,7 +246,7 @@ type Sim struct {
 	muteLanded     func()
 	captures       []capture
 	actions        []string // the SOAP actions of both DLNA services
-	sockets        map[*simkit.WS]bool
+	sockets        map[*simkit.WS]string
 	subs           []subscription
 	lastUnanswered string // the last SSAP request it intentionally left without an answer
 }
@@ -314,7 +314,7 @@ func start(opts Options) (*Sim, error) {
 // newSim is the TV as it starts, not listening yet.
 func newSim(opts Options) *Sim {
 	s := &Sim{opts: opts, pointer: "/resources/" + randomHex(20) + "/netinput.pointer.sock", player: simkit.NewPlayer(opts.Host),
-		done: make(chan struct{}), running: map[string]bool{}, keys: map[string]bool{}, sockets: map[*simkit.WS]bool{},
+		done: make(chan struct{}), running: map[string]bool{}, keys: map[string]bool{}, sockets: map[*simkit.WS]string{},
 		more: settings{errors: py.NewObject(), screen: solidJPEG(24, 32, 48), name: opts.Name, model: opts.Model},
 		st: State{Power: active, Volume: 12, App: liveTV, Pairing: opts.Pairing, MAC: opts.MAC, Inputs: map[string]Input{},
 			SoundOutput: "tv_speaker", DIAL: DIALState{Reattach: true, Screens: true, Standby: true}}}
@@ -413,6 +413,21 @@ func (s *Sim) Host() string { return s.opts.Host }
 
 // ControlPort is the port of /_sim/state and /_sim/set.
 func (s *Sim) ControlPort() int { return controlPort }
+
+// ClosePointerSockets closes only the button/pointer sockets, leaving SSAP and its
+// subscriptions active. It returns the number of connections asked to close.
+func (s *Sim) ClosePointerSockets() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n := 0
+	for ws, path := range s.sockets {
+		if path == s.pointer {
+			ws.Close()
+			n++
+		}
+	}
+	return n
+}
 
 // Close ends every connection, and returns once its ports are free.
 func (s *Sim) Close() error {

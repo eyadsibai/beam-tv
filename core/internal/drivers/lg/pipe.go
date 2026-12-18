@@ -227,18 +227,10 @@ func runPipe(ctx context.Context, tv *TV, in io.Reader, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	defer closeSock(sock)
-	// Ctrl-C ends whatever waits on the TV at once: its requests fail, and the pipe ends
-	ended := make(chan struct{})
-	defer close(ended)
-	go func() {
-		select {
-		case <-ctx.Done():
-			sock.Abort()
-			tv.ws.Abort()
-		case <-ended:
-		}
-	}()
+	pointer := watchPointer(sock)
+	defer pointer.close()
+	finishWatch := pointer.abortOnLoss(ctx, tv.ws, tv.done)
+	defer finishWatch()
 	p := &pipeState{out: bufio.NewWriter(out), host: tv.host}
 	p.yt.rate = 1
 	n := 0
@@ -435,9 +427,15 @@ loop:
 			case <-watcherDone:
 				lostTV = true
 				break loop
+			case <-pointer.done:
+				lostTV = true
+				break loop
 			case <-ctx.Done():
 				break loop
 			}
+		}
+		if ctx.Err() != nil {
+			break // the sockets being aborted may have made another case ready too
 		}
 		cmd, rest, _ := strings.Cut(strings.TrimSuffix(py.DecodeIgnore([]byte(line)), "\n"), " ")
 		p.mu.Lock()
@@ -445,6 +443,7 @@ loop:
 		power := p.power
 		p.mu.Unlock()
 		var err error
+		pointerWrite := false
 		switch {
 		case onGrid && cmd == "text" && rest != "":
 			pending = grid(op{kind: "text", text: rest})
@@ -460,6 +459,7 @@ loop:
 		case onGrid && cmd == "enter":
 			// these apps search as you type
 		case cmd == "key" && rest != "":
+			pointerWrite = true
 			err = press(sock, strings.ToUpper(py.Strip(rest)))
 		case cmd == "move":
 			f := py.Fields(rest)
@@ -469,9 +469,11 @@ loop:
 			dx, ok1 := pyIntOfFloat(f[0])
 			dy, ok2 := pyIntOfFloat(f[1])
 			if ok1 && ok2 {
+				pointerWrite = true
 				err = move(sock, dx, dy)
 			}
 		case cmd == "click":
+			pointerWrite = true
 			err = click(sock)
 		case cmd == "scroll":
 			v := rest
@@ -479,6 +481,7 @@ loop:
 				v = "0"
 			}
 			if dy, ok := pyIntOfFloat(v); ok {
+				pointerWrite = true
 				err = scroll(sock, dy)
 			}
 		case cmd == "text" && rest != "":
@@ -518,35 +521,50 @@ loop:
 			p.mu.Unlock()
 		}
 		if err != nil {
-			// a send failed (the pointer socket's, say, with the TV's socket still up): end
-			// the watcher too, or waiting for it below would wait for ever
 			lostTV, sendErr = true, err
-			tv.ws.Abort()
+			if pointerWrite {
+				// The pointer reader will end and the loss watcher gives SSAP its
+				// bounded drain interval, just as on a peer Close.
+				sock.Abort()
+			} else {
+				tv.ws.Abort()
+			}
 			break
 		}
 		select {
 		case <-watcherDone:
 			lostTV = true
 			break loop
+		case <-pointer.done:
+			lostTV = true
+			break loop
 		default:
 		}
+	}
+	if lostTV && ctx.Err() == nil {
+		// Keep the SSAP watcher running until it has delivered the final events,
+		// naturally or when abortOnLoss ends the bounded drain.
+		<-watcherDone
 	}
 	p.mu.Lock()
 	if p.yt.link != nil {
 		p.yt.link.stop()
 	}
 	p.mu.Unlock()
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
 	if lostTV {
-		<-watcherDone
-		why := ""
-		if sendErr != nil {
-			why = " (" + sendErr.Error() + ")"
-		} else if tv.readErr != nil && !errors.Is(tv.readErr, ws.ErrNormalClose) {
-			why = " (" + tv.readErr.Error() + ")"
-		}
-		closeSock(sock)
 		tv.ws.Abort()
-		return errTVGone{why}
+		select {
+		case <-pointer.done:
+			return pointer.gone()
+		default:
+		}
+		if sendErr != nil {
+			return connectionGone(sendErr)
+		}
+		return connectionGone(tv.readErr)
 	}
 	return ctx.Err()
 }
@@ -556,6 +574,13 @@ loop:
 type errTVGone struct{ why string }
 
 func (e errTVGone) Error() string { return "lost the connection to the TV" + e.why }
+
+func connectionGone(err error) errTVGone {
+	if err != nil && !errors.Is(err, ws.ErrNormalClose) {
+		return errTVGone{" (" + err.Error() + ")"}
+	}
+	return errTVGone{}
+}
 
 // pipeErr is how the grid's failures read: str() of what Python raised.
 func pipeErr(err error) string {

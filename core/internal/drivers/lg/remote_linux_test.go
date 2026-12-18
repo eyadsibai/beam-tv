@@ -176,3 +176,41 @@ func TestRemoteLeavesTheTVConnectedAfterQ(t *testing.T) {
 	case <-time.After(200 * time.Millisecond):
 	}
 }
+
+func TestRemoteEndsWhenOnlyPointerCloses(t *testing.T) {
+	pointer, opened := pointerPeer(t)
+	tv := remoteTV(t, pointer)
+	_, term := openPty(t)
+	before, err := getTermios(term.Fd())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	ret, done := make(chan error, 1), make(chan struct{})
+	go func() {
+		defer close(done)
+		ret <- runRemote(ctx, tv, term, &lockedBuilder{})
+	}()
+	t.Cleanup(func() {
+		cancel()
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+			t.Error("the terminal remote didn't end at cleanup")
+		}
+	})
+	rawSoon(t, term)
+	peer := pointerSession(t, opened)
+	peer.Frame(wstest.OpClose, true, []byte{0x03, 0xe8})
+	select {
+	case err := <-ret:
+		if err == nil || err.Error() != "lost the connection to the TV" {
+			t.Fatalf("pointer closed: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the terminal remote stayed connected after the pointer socket closed")
+	}
+	if after, err := getTermios(term.Fd()); err != nil || !sameSettings(before, after) {
+		t.Errorf("terminal not restored: %+v, want %+v (%v)", after, before, err)
+	}
+}
