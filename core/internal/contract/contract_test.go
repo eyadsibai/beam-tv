@@ -29,14 +29,16 @@ import (
 // stands names the program this binary is, where its own name can't say so.
 const stands = "BEAM_CONTRACT_STANDS_FOR"
 
+var contractTestPrograms = Programs{"killed-run": killedRun, "which-network": whichNetwork,
+	"stand-in": func([]string) int { fmt.Println("the stand-in"); return 0 }, "greeter": greeter, "leaves-one": leavesOne, "stray": stray,
+	"sunshine-ports": holdsTheRange, "says-why-late": saysWhyLate}
+
 func TestMain(m *testing.M) {
 	if os.Getenv(stands) == "without-network" {
 		code, _ := withoutNamespace()
 		os.Exit(code)
 	}
-	Main(m, Programs{"killed-run": killedRun, "which-network": whichNetwork,
-		"stand-in": func([]string) int { fmt.Println("the stand-in"); return 0 }, "greeter": greeter, "leaves-one": leavesOne, "stray": stray,
-		"sunshine-ports": holdsTheRange, "says-why-late": saysWhyLate})
+	Main(m, contractTestPrograms)
 }
 
 // leavesOne is a lab's device that starts a program in a session of its own, which keeps its
