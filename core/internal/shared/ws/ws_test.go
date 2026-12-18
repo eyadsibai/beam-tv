@@ -151,7 +151,7 @@ func TestDrainWithKeepaliveBoundsBlockedPing(t *testing.T) {
 	defer peer.Close()
 	conn := &Conn{conn: client, br: bufio.NewReader(client)}
 	ended := make(chan error, 1)
-	go func() { ended <- conn.DrainWithKeepalive(10*time.Millisecond, 100*time.Millisecond) }()
+	go func() { ended <- conn.DrainWithKeepalive(10*time.Millisecond, 100*time.Millisecond, nil) }()
 	select {
 	case err := <-ended:
 		if !errors.Is(err, ErrKeepaliveTimeout) {
