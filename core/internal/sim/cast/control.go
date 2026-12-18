@@ -51,6 +51,9 @@ func numEqual(v any, n int) bool {
 }
 
 func asInt(v any) (int, bool) {
+	if n, ok := v.(py.Number); ok && !n.IsFloat() {
+		v = string(n)
+	}
 	if str, ok := v.(string); ok {
 		i, ok := py.Int(str)
 		if !ok {
@@ -62,7 +65,7 @@ func asInt(v any) (int, bool) {
 			}
 			return math.MaxInt, true
 		}
-		v = py.Number(i.String())
+		return int(max(int64(math.MinInt), min(int64(math.MaxInt), i.Int64()))), true
 	}
 	f, ok := asFloat(v)
 	if !ok {
@@ -77,12 +80,110 @@ func asInt(v any) (int, bool) {
 	return int(f), true
 }
 
+// parsedControl holds the fields whose conversion can fail, and the final
+// listener state. The update is checked in application order, because reset,
+// app, playing and foreign can change whether a media session exists.
+type parsedControl struct {
+	volume, dropAfter                        int
+	duration, speed                          float64
+	appID, playingURL, playingState, foreign string
+	playing, refuse                          bool
+}
+
+func (s *Sim) parseControlLocked(p *py.Object) (parsedControl, error) {
+	update := parsedControl{refuse: s.refuse}
+	hasMedia := s.media != nil
+	if py.Truthy(p.Get("reset")) {
+		hasMedia, update.refuse = false, false
+	}
+	if p.Has("volume") {
+		v, ok := asInt(p.Get("volume"))
+		if !ok {
+			return update, errors.New("volume is an integer")
+		}
+		update.volume = v
+	}
+	if p.Has("app") {
+		hasMedia = false
+		if v := p.Get("app"); py.Truthy(v) {
+			id, _ := v.(string)
+			if _, ok := apps[id]; !ok {
+				return update, errors.New(py.ValueRepr(v))
+			}
+			update.appID = id
+		}
+	}
+	for _, field := range []struct {
+		key   string
+		value *float64
+	}{{"duration", &update.duration}, {"speed", &update.speed}} {
+		if p.Has(field.key) {
+			n, ok := asFloat(p.Get(field.key))
+			if !ok {
+				return update, fmt.Errorf("%s is a number", field.key)
+			}
+			*field.value = n
+		}
+	}
+	if p.Has("drop_after") {
+		n, ok := asInt(p.Get("drop_after"))
+		if !ok {
+			return update, errors.New("drop_after is an integer")
+		}
+		update.dropAfter = n
+	}
+	if p.Has("refuse") {
+		update.refuse = py.Truthy(p.Get("refuse"))
+	}
+	if v := p.Get("playing"); py.Truthy(v) {
+		playing := py.AsObject(v)
+		url, ok := playing.Get("url").(string)
+		if !ok {
+			return update, errors.New("'url'")
+		}
+		update.playingURL, update.playingState = url, "PLAYING"
+		if playing.Has("state") {
+			update.playingState = py.Str(playing.Get("state"))
+		}
+		update.playing, hasMedia = true, true
+	}
+	if v := p.Get("foreign"); py.Truthy(v) {
+		switch v {
+		case "app":
+			update.foreign, hasMedia = "app", false
+		case "load":
+			if !hasMedia {
+				return update, errors.New("foreign load needs a media session")
+			}
+			update.foreign = "load"
+		default:
+			return update, fmt.Errorf("foreign is load or app, not %s", py.ValueRepr(v))
+		}
+	}
+	if py.Truthy(p.Get("finish")) && !hasMedia {
+		return update, errors.New("nothing is playing")
+	}
+	return update, nil
+}
+
 func (s *Sim) applyLocked(p *py.Object) error {
 	if s.closed {
 		return errors.New("simulator is closing")
 	}
 	if p == nil {
 		return errors.New("a JSON object")
+	}
+	update, err := s.parseControlLocked(p)
+	if err != nil {
+		return err
+	}
+	// Reopening can fail if another listener has the port. Bind before
+	// committing any state changes; the new accept loop cannot admit a
+	// connection until this update releases s.mu.
+	if !update.refuse {
+		if err := s.listenCastLocked(); err != nil {
+			return err
+		}
 	}
 	if py.Truthy(p.Get("reset")) {
 		s.resetLocked()
@@ -100,38 +201,24 @@ func (s *Sim) applyLocked(p *py.Object) error {
 		}
 	}
 	if p.Has("volume") {
-		v, ok := asInt(p.Get("volume"))
-		if !ok {
-			return errors.New("volume is an integer")
-		}
-		s.level = float64(max(0, min(100, v))) / 100
+		s.level = float64(max(0, min(100, update.volume))) / 100
 	}
 	if p.Has("muted") {
 		s.muted = py.Truthy(p.Get("muted"))
 	}
 	if p.Has("app") {
-		if v := p.Get("app"); py.Truthy(v) {
-			id, _ := v.(string)
-			if _, ok := apps[id]; !ok {
-				return errors.New(py.ValueRepr(v))
-			}
-			s.launchLocked(id)
+		if update.appID != "" {
+			s.launchLocked(update.appID)
 		} else {
 			s.app, s.media, s.lastIdle = nil, nil, nil
 		}
 		s.broadcastReceiverLocked(nil)
 	}
-	for _, field := range []struct {
-		key   string
-		value *float64
-	}{{"duration", &s.duration}, {"speed", &s.speed}} {
-		if p.Has(field.key) {
-			n, ok := asFloat(p.Get(field.key))
-			if !ok {
-				return fmt.Errorf("%s is a number", field.key)
-			}
-			*field.value = n
-		}
+	if p.Has("duration") {
+		s.duration = update.duration
+	}
+	if p.Has("speed") {
+		s.speed = update.speed
 	}
 	for _, field := range []struct {
 		key   string
@@ -146,53 +233,23 @@ func (s *Sim) applyLocked(p *py.Object) error {
 		}
 	}
 	if p.Has("drop_after") {
-		n, ok := asInt(p.Get("drop_after"))
-		if !ok {
-			return errors.New("drop_after is an integer")
-		}
-		s.dropAfter = n
+		s.dropAfter = update.dropAfter
 	}
-	if p.Has("refuse") {
-		s.refuse = py.Truthy(p.Get("refuse"))
-		if s.refuse {
-			s.refuseCastLocked()
-		}
+	s.refuse = update.refuse
+	if p.Has("refuse") && s.refuse {
+		s.refuseCastLocked()
 	}
-	if !s.refuse {
-		if err := s.listenCastLocked(); err != nil {
-			return err
-		}
+	if update.playing {
+		s.playingLocked(update.playingURL, update.playingState)
 	}
-	if v := p.Get("playing"); py.Truthy(v) {
-		playing := py.AsObject(v)
-		url, ok := playing.Get("url").(string)
-		if !ok {
-			return errors.New("'url'")
-		}
-		state := "PLAYING"
-		if playing.Has("state") {
-			state = py.Str(playing.Get("state"))
-		}
-		s.playingLocked(url, state)
-	}
-	if v := p.Get("foreign"); py.Truthy(v) {
-		switch v {
-		case "app":
-			s.launchLocked(foreignApp)
-			s.broadcastReceiverLocked(nil)
-		case "load":
-			if s.media == nil {
-				return errors.New("foreign load needs a media session")
-			}
-			s.foreignLocked()
-		default:
-			return fmt.Errorf("foreign is load or app, not %s", py.ValueRepr(v))
-		}
+	switch update.foreign {
+	case "app":
+		s.launchLocked(foreignApp)
+		s.broadcastReceiverLocked(nil)
+	case "load":
+		s.foreignLocked()
 	}
 	if py.Truthy(p.Get("finish")) {
-		if s.media == nil {
-			return errors.New("nothing is playing")
-		}
 		s.media.at = s.media.duration
 		s.endLocked("FINISHED")
 		s.broadcastMediaLocked(nil)
