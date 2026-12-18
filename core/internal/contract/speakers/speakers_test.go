@@ -165,7 +165,7 @@ func (h *home) input(text string) *home {
 
 // Beam runs beam with these arguments, and fails the test unless the beam it's for did it:
 // the Go beam itself (beam-core ran once, as beam), or, in bash, the bash beam with beam-core
-// for no more than the TV's half and the speaker's.
+// for the TV's half, the speaker's and the app-name lookup in a JSON status.
 func (h *home) Beam(args ...string) *contract.Result {
 	h.t.Helper()
 	before := len(h.coreRuns())
@@ -173,12 +173,21 @@ func (h *home) Beam(args ...string) *contract.Result {
 	r := h.Home.Beam(args...)
 	h.whoDid("beam " + name(args))
 	ran := h.coreRuns()[before:]
-	bashOnly := !slices.ContainsFunc(ran, func(s string) bool {
-		return !strings.HasPrefix(s, "tv ") && !strings.HasPrefix(s, "speaker ")
-	})
+	jsonStatus := len(args) >= 2 && slices.Equal(args[len(args)-2:], []string{"status", "--json"})
+	appLookups := 0
+	bashOnly := true
+	for _, invocation := range ran {
+		switch {
+		case strings.HasPrefix(invocation, "tv "), strings.HasPrefix(invocation, "speaker "):
+		case jsonStatus && strings.HasPrefix(invocation, "beam --app-name "):
+			appLookups++
+		default:
+			bashOnly = false
+		}
+	}
 	switch {
 	case h.bash:
-		if !bashOnly {
+		if !bashOnly || (jsonStatus && appLookups != 1) {
 			h.t.Errorf("beam %s, in bash: beam-core ran as %q", name(args), ran)
 		}
 	case len(ran) != 1 || !strings.HasPrefix(ran[0], "beam "):
