@@ -482,40 +482,6 @@ class Workflow(unittest.TestCase):
                 self.assertFalse(self.passes("macos", plan="success", macos_unit="skipped", macos_contract_go="skipped",
                                              mac="false", draft="true", event_draft=event_draft))
 
-@unittest.skipUnless(WORKFLOW.exists(), "a package's source without .github")
-class MacGoContract(unittest.TestCase):
-    """A Mac has one loopback address, which the Go contract suites' simulators take turns at
-    (contract.Loopback): there they take a while, so test each build in a shard of its own, a
-    package at a time and with time enough."""
-
-    def steps(self):
-        job = re.search(r"(?ms)^  macos-contract-go:\n(.*?)(?=^  [a-z][\w-]*:\n)", WORKFLOW.read_text())[1]
-        return [step for step in re.split(r"\n      - ", job) if "./internal/contract/..." in step]
-
-    def test_each_build_in_a_shard_of_its_own(self):
-        shards = {}
-        for step in self.steps():
-            impl = re.findall(r"BEAM_IMPL=(\w+)", step)
-            index = re.findall(r"(?m)^        if: strategy\.job-index == (\d+)$", step)
-            self.assertEqual((impl, len(index)), ([], 1), step)
-            build = "packaged" if "BEAM_BIN=" in step else "source"
-            if build == "packaged":
-                self.assertIn('BEAM_BIN="$GITHUB_WORKSPACE/.local/bin/beam"', step)
-                self.assertIn("-count=1", step)
-            shards[build] = index[0]
-        self.assertEqual(shards, {"source": "1", "packaged": "2"})
-
-    def test_a_package_at_a_time_with_time_enough(self):
-        steps = self.steps()
-        self.assertEqual(len(steps), 2)
-        for step in steps:
-            with self.subTest(step.splitlines()[0]):
-                run = re.search(r"(?m)(\bgo test [^\n]*)", step)
-                self.assertIsNotNone(run, step)
-                self.assertRegex(run[1], r" -p 1 ")
-                self.assertRegex(run[1], r" -timeout 30m ")
-
-
 @unittest.skipUnless(SHARDS.exists(), "a package's source without .github")
 class Shards(unittest.TestCase):
     def test_the_tables_have_a_module_a_line_sorted(self):

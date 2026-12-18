@@ -41,18 +41,11 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # test modules then rarely conflict here. Linux's are run 49663837248's, modules side by side, 4 at
 # a time (the table at the end of a --parallel job's log)
 UNIT_LINUX = {
-    "contract.test_beam_lg_apps": 1,
-    "contract.test_beam_lg_youtube": 1,
-    "contract.test_beam_library": 48,
-    "contract.test_beam_scenes": 10,
-    "contract.test_beam_settings_go": 1,
     "contract.test_caster": 267,
     "contract.test_caster_media": 155,
     "contract.test_dlna": 1,
     "contract.test_harness": 1,
-    "contract.test_lg_local": 1,
     "contract.test_names": 6,
-    "contract.test_web_send": 1,
     "test_apt_install": 1,
     "test_aur_packages": 1,
     "test_beam": 66,
@@ -80,11 +73,9 @@ UNIT_LINUX = {
 # macOS's are medians of the runs 49118506740, 49118571661, 49119684366 and 49122516858. test_caster and
 # test_caster_media are estimates, from Linux's: no macOS run has finished with them yet
 UNIT_MACOS = {
-    "contract.test_beam_library": 60,
     "contract.test_caster": 300,
     "contract.test_caster_media": 230,
     "contract.test_names": 38,
-    "contract.test_web_send": 2,
     "test_beam": 78,
     "test_chromecast": 9,
     "test_ci_plan": 8,
@@ -99,26 +90,14 @@ UNIT_MACOS = {
 # The contract suite against the built beam on Linux, run --parallel: seconds a module, from the table
 # at the end of a run's log
 CONTRACT_GO_LINUX = {
-    "test_beam_lg_apps": 40,
-    "test_beam_lg_youtube": 60,
-    "test_beam_library": 34,
-    "test_beam_scenes": 1,
-    "test_beam_settings_go": 52,
     "test_caster": 1,
     "test_caster_media": 1,
     "test_dlna": 45,
     "test_harness": 1,
-    "test_lg_local": 2,
     "test_names": 28,
-    "test_web_send": 1,
 }
 CONTRACT_GO_MACOS = {
-    "test_beam_lg_apps": 49,
-    "test_beam_lg_youtube": 128,
-    "test_beam_library": 40,
-    "test_beam_settings_go": 40,
     "test_dlna": 35,
-    "test_lg_local": 2,
     "test_names": 187,
 }
 

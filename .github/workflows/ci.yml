@@ -91,7 +91,7 @@ jobs:
         run: python3 -B .github/test-shards.py check
 
       - name: Shellcheck
-        run: uvx --from "shellcheck-py==${{ steps.tools.outputs.shellcheck_py }}" shellcheck scripts/tv-emulator tests/e2e/run scripts/distro-check install.sh packaging/aur/install-files.sh packaging/aur/check-files.sh .local/share/bash-completion/completions/beam tests/stubs/beam-core tests/own-network.sh .github/ci-plan.sh .github/apt-install.sh
+        run: uvx --from "shellcheck-py==${{ steps.tools.outputs.shellcheck_py }}" shellcheck scripts/tv-emulator tests/e2e/run scripts/distro-check install.sh packaging/aur/install-files.sh packaging/aur/check-files.sh .local/share/bash-completion/completions/beam tests/stubs/beam-core tests/own-network.sh .github/ci-plan.sh .github/apt-install.sh .github/stage-test-simulators.sh
 
       - name: Ruff
         run: uvx "ruff==${{ steps.tools.outputs.ruff }}" check tests/ .github/test-shards.py
@@ -191,6 +191,11 @@ jobs:
         working-directory: core
         run: CGO_ENABLED=0 go build -trimpath -o ../.local/bin/beam ./cmd/beam
 
+      - name: Stage native simulator executables
+        run: |
+          sh .github/stage-test-simulators.sh "$RUNNER_TEMP/beam-simulators"
+          echo "BEAM_SIM_DIR=$RUNNER_TEMP/beam-simulators" >> "$GITHUB_ENV"
+
       - name: Unit tests
         env:
           BEAM_CONTRACT_STRICT: "1"
@@ -226,6 +231,11 @@ jobs:
       - name: Build beam, as the releases are
         working-directory: core
         run: CGO_ENABLED=0 go build -trimpath -o ../.local/bin/beam ./cmd/beam
+
+      - name: Stage native simulator executables
+        run: |
+          sh .github/stage-test-simulators.sh "$RUNNER_TEMP/beam-simulators"
+          echo "BEAM_SIM_DIR=$RUNNER_TEMP/beam-simulators" >> "$GITHUB_ENV"
 
       # As the unit tests have it
       # Sunshine's ports lie among those the system gives to connections out: a test's own
@@ -359,7 +369,9 @@ jobs:
         run: test -z "$(gofmt -l . | tee /dev/stderr)"
       - name: go vet
         working-directory: core
-        run: go vet ./...
+        run: |
+          go vet ./...
+          GOOS=darwin go vet ./...
       # The contract tests in Go run in a network of their own, with only loopback in it. Ubuntu
       # refuses them one until this is set; BEAM_TEST_OWN_NETWORK fails a run that has none
       # Sunshine's ports lie among those the system gives to connections out: a test's own
@@ -387,7 +399,7 @@ jobs:
       - name: go test
         working-directory: core
         # -race: some tests (the YouTube lounge's lock) catch their bug only with it; ~15 s more
-        run: BEAM_CONTRACT_STRICT=1 BEAM_TEST_OWN_NETWORK=1 go test -race ./...
+        run: BEAM_CONTRACT_STRICT=1 BEAM_TEST_OWN_NETWORK=1 go test -race -count=1 ./...
       - name: Proxy DNS lookup in the Linux release build
         working-directory: core
         run: CGO_ENABLED=0 go test ./internal/caster -run '^TestProxyDNSWithGetent$' -v
@@ -568,6 +580,11 @@ jobs:
         working-directory: core
         run: CGO_ENABLED=0 go build -trimpath -o ../.local/bin/beam ./cmd/beam
 
+      - name: Stage native simulator executables
+        run: |
+          sh .github/stage-test-simulators.sh "$RUNNER_TEMP/beam-simulators"
+          echo "BEAM_SIM_DIR=$RUNNER_TEMP/beam-simulators" >> "$GITHUB_ENV"
+
       - name: Unit tests
         run: python3 -B .github/test-shards.py run unit-macos job:${{ strategy.job-index }}/${{ strategy.job-total }} -v
 
@@ -600,28 +617,37 @@ jobs:
         with:
           version: ${{ steps.tools.outputs.uv }}
 
+      - name: Build beam, as the releases are
+        working-directory: core
+        run: CGO_ENABLED=0 go build -trimpath -o ../.local/bin/beam ./cmd/beam
+
+      - name: Stage native simulator executables
+        run: |
+          sh .github/stage-test-simulators.sh "$RUNNER_TEMP/beam-simulators"
+          echo "BEAM_SIM_DIR=$RUNNER_TEMP/beam-simulators" >> "$GITHUB_ENV"
+
       - name: Contract tests against the built beam
+        env:
+          BEAM_BIN: ${{ github.workspace }}/.local/bin/beam
         run: BEAM_CONTRACT_STRICT=1 python3 -B .github/test-shards.py run contract-go-macos job:${{ strategy.job-index }}/${{ strategy.job-total }} -v
 
-      # The Go contract suites, in the second and third shards: the first has the longest
-      # module, which no split makes shorter. A Mac has one loopback address, which their
-      # simulators take turns at (contract.Loopback), so they take a while: against each beam in
-      # a shard of its own, a package at a time, with time enough
-      - name: Contract tests in Go, against the Go beam
+      # Every native runner tests a measured shard of the exact release-style executable.
+      # The planner discovers every Go contract package and runs one package at a time,
+      # because the Mac's fixed simulator ports share its single loopback address.
+      - name: Sharded Go contract tests against the built beam
+        working-directory: core
+        env:
+          BEAM_BIN: ${{ github.workspace }}/.local/bin/beam
+          BEAM_CONTRACT_STRICT: "1"
+        run: go run ./cmd/contract-shards run job:${{ strategy.job-index }}/${{ strategy.job-total }}
+
+      # Cover the harness's distinct source-build and scratch installation path once.
+      - name: Source-built contract harness installs the program and aliases
         if: strategy.job-index == 1
         working-directory: core
-        run: BEAM_CONTRACT_STRICT=1 go test -p 1 -timeout 30m -v ./internal/contract/...
+        run: BEAM_BIN= BEAM_CONTRACT_STRICT=1 go test -count=1 -p 1 -run '^TestInstalledBinaryAndAliases$' ./internal/contract
 
-      - name: Contract tests in Go, against the release-style built beam
-        if: strategy.job-index == 2
-        working-directory: core
-        run: |
-          CGO_ENABLED=0 go build -trimpath -o ../.local/bin/beam ./cmd/beam
-          BEAM_BIN="$GITHUB_WORKSPACE/.local/bin/beam" BEAM_CONTRACT_STRICT=1 \
-            go test -count=1 -p 1 -timeout 30m -v ./internal/contract/...
-
-      # The caster's own: its doors' look at every address is macOS's only (the third shard, as
-      # the second has the Go beam's contract suites)
+      # The caster's own: its doors' look at every address is macOS's only.
       - name: The caster's Go tests
         if: strategy.job-index == 2
         working-directory: core
@@ -636,7 +662,6 @@ jobs:
       - name: beam runs
         if: strategy.job-index == 1
         run: |
-          (cd core && CGO_ENABLED=0 go build -trimpath -o ../.local/bin/beam ./cmd/beam)
           export HOME=$(mktemp -d)
           .local/bin/beam help | grep -q 'beam setup'
           .local/bin/beam tvs
