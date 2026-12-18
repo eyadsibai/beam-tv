@@ -566,6 +566,7 @@ func TestMainLogsTheCommand(t *testing.T) {
 func TestBrokenInstallLogsTheVerbOnly(t *testing.T) {
 	home := sandbox(t, "")
 	t.Setenv("BEAM_SCRIPT", filepath.Join(home, "no-such-beam"))
+	t.Setenv("BEAM_NO_CORE", "1")
 	stderr := os.Stderr
 	devnull, _ := os.Open(os.DevNull)
 	os.Stderr = devnull
