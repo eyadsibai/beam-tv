@@ -221,16 +221,63 @@ func TestAURInstallsTheMacGateTestDependency(t *testing.T) {
 }
 
 func TestAURReservesSunshinePorts(t *testing.T) {
-	workflow, err := os.ReadFile("../../../.github/workflows/aur.yml")
+	// Neither the PR check nor the release packaging can unshare its network.
+	// The screen contracts need the same reservations as the other Linux CI jobs.
+	const setting = "net.ipv4.ip_local_reserved_ports=47984,47989,47990,48010"
+	for _, workflow := range []string{"aur.yml", "release.yml"} {
+		t.Run(workflow, func(t *testing.T) {
+			options := aurContainerOptions(t, workflow)
+			index := slices.Index(options, setting)
+			if index <= 0 || options[index-1] != "--sysctl" {
+				t.Fatal("the AUR container must keep Sunshine's ports out of the ephemeral range")
+			}
+		})
+	}
+}
+
+// The release packaging runs the same process-lifecycle tests as the AUR PR
+// job. Both need an init to reap an orphaned command after it has stopped.
+func TestAURReleaseUsesAnInit(t *testing.T) {
+	if !slices.Contains(aurContainerOptions(t, "release.yml"), "--init") {
+		t.Fatal("the release AUR container must use --init to reap stopped command descendants")
+	}
+}
+
+func aurContainerOptions(t *testing.T, filename string) []string {
+	t.Helper()
+	workflow, err := os.ReadFile("../../../.github/workflows/" + filename)
 	if err != nil {
 		t.Fatal(err)
 	}
-	// This job cannot unshare its network. The screen contracts need the
-	// same ephemeral-port reservations as the other Linux CI jobs.
-	const setting = "--sysctl net.ipv4.ip_local_reserved_ports=47984,47989,47990,48010"
-	if !strings.Contains(string(workflow), setting) {
-		t.Fatal("the AUR container must keep Sunshine's ports out of the ephemeral range")
+	_, job, found := strings.Cut(string(workflow), "\n  aur:\n")
+	if !found {
+		t.Fatalf("%s has no AUR job", filename)
 	}
+	inContainer := false
+	for line := range strings.SplitSeq(job, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
+			continue
+		}
+		if !strings.HasPrefix(line, "    ") {
+			break // next job
+		}
+		if line == "    container:" {
+			inContainer = true
+			continue
+		}
+		if !inContainer {
+			continue
+		}
+		if !strings.HasPrefix(line, "      ") {
+			break // the container's mapping ended
+		}
+		if options, ok := strings.CutPrefix(line, "      options:"); ok {
+			options, _, _ = strings.Cut(options, "#")
+			return strings.Fields(strings.Trim(strings.TrimSpace(options), `"'`))
+		}
+	}
+	return nil
 }
 
 // A completed failing night may never have delivered its issue. A later failure
