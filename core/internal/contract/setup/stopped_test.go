@@ -175,3 +175,21 @@ func TestHostile_TwoTVsWithOneName(t *testing.T) {
 		t.Errorf("exit %d, the config %q; the terminal shows %q", r.Code, got, r.Out)
 	}
 }
+
+// A setup that can't read the config safely leaves it intact and sends nothing.
+func TestShellConfig_LeftAlone(t *testing.T) {
+	h := newHome(t)
+	for _, text := range []string{
+		"if [ -n \"$HOME\" ]; then\n  BEAM_TV_box=\"dlna 192.0.2.40\"\nfi\nBEAM_TV=box\n",
+		"BEAM_TV=box\nBEAM_TV_box=\"dlna 192.0.2.40\"\nreturn 0\n",
+	} {
+		h.write(text)
+		r := h.setup([]contract.Device{bravia}, nil)
+		if got := h.conf(); r.Code != 2 || r.Out != "" || got != text || !strings.Contains(r.Err, "settings are plain") {
+			t.Errorf("exit %d, config %q, stdout %q, stderr %q", r.Code, got, r.Out, r.Err)
+		}
+		if len(r.Heard["192.0.2.9"].SSDP) != 0 || len(r.Heard["192.0.2.9"].MDNS) != 0 {
+			t.Error("setup searched before refusing the config")
+		}
+	}
+}

@@ -24,7 +24,7 @@ func TestList(t *testing.T) {
 	h.Config("BEAM_TV=garage", `BEAM_TV_box="dlna 127.0.0.9"`)
 	h.Beam("scenes").Want(0, list, "")
 	wantRan(t, h)
-	goRan(t, h, "beam scenes", "beam scenes more", "beam -t garage scenes", "beam kitchen scenes")
+
 }
 
 // A scene with a command's name: beam scenes says how to rename it
@@ -38,5 +38,5 @@ func TestList_ACommandsName(t *testing.T) {
 		"MCP server hide it; rename it: mv "+status+" "+status+"-scene\n"+
 		"beam: the scene 'youtube' has the name of a beam command: 'beam youtube' with nothing after it still runs it, "+
 		"but beam web and the MCP server hide it; rename it: mv "+youtube+" "+youtube+"-scene\n")
-	goRan(t, h, "beam scenes")
+
 }

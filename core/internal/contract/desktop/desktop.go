@@ -46,6 +46,7 @@ func Programs() map[string]func(args []string) int {
 	for _, name := range Names {
 		p[name] = func(args []string) int { return Main(name, args) }
 	}
+	p["python3"] = legacyScreenSettings // installed only by InstallLegacyScreen
 	return p
 }
 

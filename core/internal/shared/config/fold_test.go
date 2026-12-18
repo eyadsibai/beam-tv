@@ -2,8 +2,7 @@ package config
 
 import (
 	"encoding/json"
-	"os/exec"
-	"path/filepath"
+	"os"
 	"testing"
 )
 
@@ -87,35 +86,12 @@ func TestSlugFoldsAndPicksAccentedNames(t *testing.T) {
 	}
 }
 
-// TestSlugMatchesPython checks that config.Slug agrees with tvcommon.slug on every BMP code
-// point and on multi-character cases (NFD, ligatures, fullwidth, emoji, Arabic, Chinese).
+// TestSlugMatchesPython checks the former tvcommon.slug result across every BMP code
+// point and the multi-character cases. The oracle was recorded before removing tvcommon.py.
 func TestSlugMatchesPython(t *testing.T) {
-	py, err := exec.LookPath("python3")
-	if err != nil {
-		t.Skip("no python3 to compare with")
-	}
-	share, err := filepath.Abs(filepath.Join("..", "..", "..", "..", ".local", "share", "beam"))
+	out, err := os.ReadFile("testdata/slug-python.json")
 	if err != nil {
 		t.Fatal(err)
-	}
-	script := `import json, sys
-sys.path.insert(0, sys.argv[1])
-import tvcommon
-cases = {}
-for cp in range(0x0080, 0x10000):
-    if 0xD800 <= cp <= 0xDFFF:
-        continue
-    ch = chr(cp)
-    got = tvcommon.slug("a" + ch + "b", "")
-    if got != "a_b":
-        cases[str(cp)] = got
-extras = ["Küche", "Salon d'été", "Salon d'e\u0301te\u0301", "Ǿ", "Ø\u0301",
-          "ŀ ŋ ǽ ſ ƒ Ǳ ǉ ǌ ﬁlm ＴＶ １", "📺 tv", "غرفة", "客厅", "ÄÖ"]
-print(json.dumps({"bmp": cases, "extras": {s: tvcommon.slug(s, "tv") for s in extras}}))
-`
-	out, err := exec.Command(py, "-B", "-c", script, share).CombinedOutput()
-	if err != nil {
-		t.Fatalf("python3 failed: %v\n%s", err, out)
 	}
 	var want struct {
 		BMP    map[string]string `json:"bmp"`

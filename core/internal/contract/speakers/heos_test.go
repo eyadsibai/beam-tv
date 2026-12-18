@@ -207,7 +207,7 @@ func TestHEOS_AReplyOnlyPythonReadsAsJSON(t *testing.T) {
 
 func TestHEOS_ASpeakerLineThatCantBeUsed(t *testing.T) {
 	// An invalid volume is reported before an invalid port or player ID.
-	// TestTools_AHostThatIsntOne checks malformed hosts directly.
+	// TestDrivers_AHostThatIsntOne checks malformed hosts directly.
 	h := newHEOS(t)
 	for _, c := range []struct {
 		line string

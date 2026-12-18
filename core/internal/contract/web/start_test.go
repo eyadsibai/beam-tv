@@ -258,7 +258,7 @@ for i in $(seq 2 30); do beam status --json >/dev/null || exit; done`)
 	}
 }
 
-func TestNoCoreIsForTheCurrentTVOrTheOneItIsTold(t *testing.T) {
+func TestMediaIsForTheCurrentTVOrTheOneItIsTold(t *testing.T) {
 	for _, options := range [][]string{nil, {"-t", "bedroom"}} {
 		name := "current"
 		if len(options) > 0 {
@@ -266,12 +266,13 @@ func TestNoCoreIsForTheCurrentTVOrTheOneItIsTold(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			w := newRemote(t)
-			w.start(startWeb{stub: true, before: options, env: []string{"BEAM_NO_CORE=1"}})
+			w.start(startWeb{stub: true, before: options})
 			equals(t, w.status()["pinned"], len(options) != 0)
 			w.api("media", object{"cmd": "play"})
 			w.lastCommand(slices.Concat([]string{"beam"}, options, []string{"tv", "play"}), "")
 			env := w.env()
-			equals(t, env["BEAM_NO_CORE"], "1")
+			_, noCore := env["BEAM_NO_CORE"]
+			equals(t, noCore, false)
 			_, ok := env["BEAM_WEB_NO_CORE"]
 			equals(t, ok, false)
 		})

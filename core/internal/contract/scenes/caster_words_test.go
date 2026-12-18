@@ -4,7 +4,6 @@ package scenes
 
 import (
 	"os"
-	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -38,7 +37,7 @@ func TestCasterWords(t *testing.T) {
 		{"CEC target group", []string{"-t", "desk", "cast", "add", "film.mkv", "--to=box"}, "", 7, "arg <add>\narg <film.mkv>\narg <--to=box>\n", "cast fixture\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			h := newCasterWordHome(t).Input(tc.in)
+			h := contract.New(t).Input(tc.in)
 			h.Config("BEAM_TV=box", `BEAM_TV_box="dlna 127.0.0.9"`, `BEAM_TV_desk="cec auto"`)
 			h.Stub("cast", `printf 'arg <%s>\n' "$@"
 if [ "${2:-}" = --stdin ]; then
@@ -48,7 +47,6 @@ fi
 printf 'cast fixture\n' >&2
 exit 7`)
 			h.Beam(tc.args...).Want(tc.code, tc.out, tc.err)
-			ranCasterWordInGo(t, h, tc.args...)
 		})
 	}
 }
@@ -64,49 +62,16 @@ func TestCasterDispatchParity(t *testing.T) {
 		{[]string{"gui"}, "omarchy-shell"},
 	} {
 		t.Run(strings.Join(tc.args, " "), func(t *testing.T) {
-			h := newCasterWordHome(t)
+			h := contract.New(t)
 			h.Config("BEAM_TV=box", `BEAM_TV_box="dlna 127.0.0.40"`)
 			h.Stub(tc.tool, "printf 'out of "+tc.tool+"\\n'; printf 'err of "+tc.tool+"\\n' >&2")
 			h.Beam(tc.args...).Want(0, "out of "+tc.tool+"\n", "err of "+tc.tool+"\n")
-			ranCasterWordInGo(t, h, tc.args...)
 		})
 	}
 }
 
-func newCasterWordHome(t *testing.T) *contract.Home {
-	t.Helper()
-	h := contract.New(t)
-	path := "install/bin/beam"
-	launcher, err := os.ReadFile(h.Path(path))
-	if err != nil {
-		t.Fatal(err)
-	}
-	shebang, body, ok := strings.Cut(string(launcher), "\n")
-	if !ok {
-		t.Fatal("the Bash launcher has no body")
-	}
-	h.File(path, shebang+"\n"+`if [ -n "${BEAM_CORE_DECLINED:-}" ]; then
-    printf '%s\n' "$*" >>"$HOME/bash-returns"
-fi
-`+body, 0o755)
-	return h
-}
-
-func ranCasterWordInGo(t *testing.T, h *contract.Home, args ...string) {
-	t.Helper()
-	if contract.InGo() {
-		want := []string{"beam " + strings.Join(args, " ")}
-		if got := h.CoreRuns(); !slices.Equal(got, want) {
-			t.Errorf("beam-core ran %q, want %q", got, want)
-		}
-		if data, err := os.ReadFile(h.Path("bash-returns")); !os.IsNotExist(err) {
-			t.Errorf("Go returned the command to Bash: %q (%v)", data, err)
-		}
-	}
-}
-
 func TestCasterGUIKeepsTheForegroundIOAndExitCode(t *testing.T) {
-	h := newCasterWordHome(t).Input("keep spaces \n")
+	h := contract.New(t).Input("keep spaces \n")
 	h.Stub("omarchy-shell", `printf 'arg <%s>\n' "$@"
 IFS= read -r text
 printf 'child received <%s>\n' "$text"
@@ -114,22 +79,20 @@ printf 'helper stderr\n' >&2
 exit 7`)
 	args := []string{"gui", "ignored", "extra argument"}
 	h.Beam(args...).Want(7, "arg <eyad.beam>\narg <caster>\nchild received <keep spaces >\n", "helper stderr\n")
-	ranCasterWordInGo(t, h, args...)
 }
 
 func TestCasterGUIInheritsTheTerminal(t *testing.T) {
-	h := newCasterWordHome(t)
+	h := contract.New(t)
 	h.Stub("omarchy-shell", `test -t 0 && test -t 1 && test -t 2 && printf 'all streams are terminals\n'`)
 	tm := h.Terminal("gui")
 	tm.WantEnd(0)
 	if !strings.Contains(tm.Screen(), "all streams are terminals") {
 		t.Errorf("terminal shows %q", tm.Screen())
 	}
-	ranCasterWordInGo(t, h, "gui")
 }
 
 func TestCasterGUIParentTERMWaitsForTheChild(t *testing.T) {
-	h := newCasterWordHome(t)
+	h := contract.New(t)
 	h.Stub("omarchy-shell", `trap 'echo child got TERM; exit 9' TERM
 printf 'ready\n'
 IFS= read -r text
@@ -141,7 +104,6 @@ exit 7`)
 	p.Write("finished normally\n")
 	p.CloseInput()
 	p.Wait().Want(-int(syscall.SIGTERM), "ready\nchild finished <finished normally>\n", "")
-	ranCasterWordInGo(t, h, "gui")
 }
 
 func TestCasterGUIReportsHelperStartFailures(t *testing.T) {
@@ -154,7 +116,7 @@ func TestCasterGUIReportsHelperStartFailures(t *testing.T) {
 		{"unusable", 126, "Permission denied"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			h := newCasterWordHome(t)
+			h := contract.New(t)
 			if tc.name == "unusable" {
 				h.File("bin/omarchy-shell", "#!/bin/sh\nexit 0\n", 0o600)
 			}
@@ -162,13 +124,12 @@ func TestCasterGUIReportsHelperStartFailures(t *testing.T) {
 			if r.Code != tc.code || r.Out != "" || !strings.Contains(r.Err, "omarchy-shell") || !strings.Contains(r.Err, tc.why) {
 				t.Errorf("gui: exit %d, stdout %q, stderr %q", r.Code, r.Out, r.Err)
 			}
-			ranCasterWordInGo(t, h, "gui")
 		})
 	}
 }
 
 func TestCasterWordsLogTheSafeFailureReason(t *testing.T) {
-	h := newCasterWordHome(t)
+	h := contract.New(t)
 	h.Stub("cast", `printf 'not a video: private-title.mkv\n' >"$BEAM_ERRFILE"
 printf 'cast fixture\n' >&2
 exit 7`)
@@ -180,27 +141,25 @@ exit 7`)
 	if !strings.Contains(string(log), "not a video") || strings.Contains(string(log), "private-title.mkv") {
 		t.Errorf("command log did not retain the safe reason: %q", log)
 	}
-	ranCasterWordInGo(t, h, "cast", "private-title.mkv")
 }
 
 func TestCasterWordsWithShellSettings(t *testing.T) {
-	h := newCasterWordHome(t)
-	h.Config("if true; then CAST_HWENC=vaapi; fi")
-	h.Stub("cast", `printf 'encoder <%s>\n' "${CAST_HWENC:-}"`)
-	if contract.InGo() {
-		h.Beam("cast", "status").Want(2, "", "beam: "+h.Path("config/beam/config")+":1: settings are plain NAME=value lines, comments and blank lines, which Beam doesn't run as shell; this one isn't\n")
-		if data, err := os.ReadFile(h.Path("bash-returns")); !os.IsNotExist(err) {
-			t.Errorf("Go returned invalid settings to Bash: %q (%v)", data, err)
-		}
-	} else {
-		h.Beam("cast", "status").Want(0, "encoder <vaapi>\n", "")
+	h := contract.New(t)
+	h.Config("if true; then touch caster-config-ran; CAST_HWENC=vaapi; fi")
+	h.Stub("cast", `touch "$HOME/caster-ran"; printf 'encoder <%s>\n' "${CAST_HWENC:-}"`)
+	h.Beam("cast", "status").Want(2, "", "beam: "+h.Path("config/beam/config")+":1: settings are plain NAME=value lines, comments and blank lines, which Beam doesn't run as shell; this one isn't\n")
+	if _, err := os.Stat(h.Path("caster-ran")); !os.IsNotExist(err) {
+		t.Errorf("cast ran with invalid settings: %v", err)
+	}
+	if _, err := os.Stat(h.Path("caster-config-ran")); !os.IsNotExist(err) {
+		t.Errorf("the invalid settings were executed: %v", err)
 	}
 }
 
 func TestCasterExecutableTextWrappers(t *testing.T) {
 	for _, args := range [][]string{{"cast", "pause"}, {"seek", "10"}, {"gui"}} {
 		t.Run(strings.Join(args, " "), func(t *testing.T) {
-			h := newCasterWordHome(t)
+			h := contract.New(t)
 			tool := "cast"
 			want := "arg <pause>\n"
 			if args[0] == "seek" {
@@ -211,7 +170,6 @@ func TestCasterExecutableTextWrappers(t *testing.T) {
 			}
 			h.File("bin/"+tool, "printf 'arg <%s>\\n' \"$@\"\nexit 7\n", 0o700)
 			h.Beam(args...).Want(7, want, "")
-			ranCasterWordInGo(t, h, args...)
 		})
 	}
 }

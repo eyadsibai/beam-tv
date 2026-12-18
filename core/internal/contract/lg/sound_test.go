@@ -247,9 +247,6 @@ func TestSound_ALaterRequestKilledWhileItWaitsDoesntCount(t *testing.T) {
 	// before its turn: the mute still happens, and the unmute never does
 	for _, sig := range []syscall.Signal{syscall.SIGINT, syscall.SIGTERM} {
 		t.Run(sig.String(), func(t *testing.T) {
-			if sig == syscall.SIGTERM && !contract.InGo() {
-				t.Skip("the bash beam runs mute as a child, not as its last act: a SIGTERM ends bash, and the child unmutes")
-			}
 			h := newTV(t)
 			unlock := h.lock()
 			a := h.startAsked("mute")
@@ -309,7 +306,6 @@ func TestSound_MuteAndUnmuteAtOnce(t *testing.T) {
 func TestSound_ATVThatNeverSaysItTookIt(t *testing.T) {
 	h := newTV(t)
 	h.slowMute(30)
-	before := len(h.coreRuns())
 	p := h.start("mute")
 	// The confirmation wait starts after setMute is acknowledged. A PID of zero
 	// in the want file marks that acknowledgement, regardless of startup time.
@@ -321,7 +317,6 @@ func TestSound_ATVThatNeverSaysItTookIt(t *testing.T) {
 	})
 	h.Within(6*time.Second, "beam mute to finish after the TV accepted it", p.Ended)
 	p.Wait().Want(0, "", "lgtv: mute sent; the TV hasn't confirmed it yet\n")
-	h.ranAsBeam(t, before, []string{"mute"})
 	h.wantMuted(false)
 }
 

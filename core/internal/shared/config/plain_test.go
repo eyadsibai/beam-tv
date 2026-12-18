@@ -7,7 +7,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"testing"
 )
@@ -84,28 +83,11 @@ func TestPlainLinesAsBash(t *testing.T) {
 	}
 }
 
-// TestShellNamesHasTheBashBeams: a variable the bash beam sets before it runs the config isn't
-// a setting there, so a config that sets one is bash's.
-func TestShellNamesHasTheBashBeams(t *testing.T) {
-	b, err := os.ReadFile("../../../../.local/bin/beam")
-	if err != nil {
-		t.Skip("no bash beam beside core/")
-	}
-	before, _, found := strings.Cut(string(b), `source "$LEARNED"`)
-	if !found {
-		t.Fatal("the bash beam has changed: where does it run the settings?")
-	}
-	names := regexp.MustCompile(`(?m)(?:^|[ ;])([A-Z][A-Z0-9_]+)=`).FindAllStringSubmatch(before, -1)
-	if len(names) < 10 {
-		t.Fatalf("only %d variables found", len(names))
-	}
-	for _, n := range names {
-		switch n[1] {
-		case "BEAM_TV", "BEAM_SPEAKER", "BEAM_SONOS", "BEAM_LOG_DEBUG", "BEAM_VIDEO_DIRS", "BEAM_APPS", "BEAM_DEBUG", "BEAM_NO_CORE":
-			continue // settings: its comments say so
-		}
-		if !shellNames.MatchString(n[1]) {
-			t.Errorf("%s= in a config would change the bash beam's own", n[1])
+// Environment and internal launcher variables must never become settings.
+func TestEnvironmentNamesAreNotSettings(t *testing.T) {
+	for _, name := range []string{"HOME", "PATH", "IFS", "BASH_ENV", "LD_PRELOAD", "DYLD_INSERT_LIBRARIES", "XDG_CONFIG_HOME", "BEAM_ERRFILE", "BEAM_CORE_API", "BEAM_SCRIPT", "BEAM_STARTED_AS", "BEAM_LOG_START"} {
+		if _, _, ok := plainLine(name + "=x"); ok {
+			t.Errorf("accepted environment variable %s as a setting", name)
 		}
 	}
 }

@@ -28,14 +28,11 @@ func TestForget_WithoutKeysFolder(t *testing.T) {
 	if got := readText(t, h.Path("config/beam/config")); got != want {
 		t.Errorf("config:\n%s\nwant:\n%s", got, want)
 	}
-	goDid(t, h, "beam forget den")
+
 }
 
 func TestForget_WhenKeysCantBeListedOrRemoved(t *testing.T) {
 	t.Parallel()
-	if !contract.InGo() {
-		t.Skip("tvcommon.py ignores unreadable keys/; Go beam reports it (docs/go-redesign.md)")
-	}
 	const (
 		conf  = "BEAM_TV=den\nBEAM_TV_den=\"lg 127.0.0.10\"\nBEAM_TV_den_2=\"lg 127.0.0.11\"\n"
 		after = "BEAM_TV=den_2\nBEAM_TV_den_2=\"lg 127.0.0.11\"\n"
@@ -75,7 +72,7 @@ func TestForget_WhenKeysCantBeListedOrRemoved(t *testing.T) {
 		if got := readText(t, den2Key); got != "other" {
 			t.Errorf("den_2 key = %q", got)
 		}
-		goDid(t, h, "beam forget den")
+
 	})
 
 	if os.Geteuid() == 0 {
@@ -124,7 +121,7 @@ func TestForget_WhenKeysCantBeListedOrRemoved(t *testing.T) {
 			if got := readText(t, den2Key); got != "other" {
 				t.Errorf("den_2 key = %q", got)
 			}
-			goDid(t, h, "beam forget den")
+
 		})
 	}
 }

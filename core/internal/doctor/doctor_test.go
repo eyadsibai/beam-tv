@@ -43,7 +43,7 @@ func newLab(t *testing.T, conf string) *lab {
 		l.tools[tool] = true
 	}
 	l.write(home+"/config/beam/config", conf)
-	l.Doctor = &Doctor{Python: "python3", API: 11, Want: 11, linux: true, root: home + "/root",
+	l.Doctor = &Doctor{linux: true, root: home + "/root",
 		Command: func(w string) bool { return w == "web" },
 		DevMode: func(context.Context, *config.Dict) (string, bool) { t.Error("LG was asked"); return "", false },
 		which:   func(p string) bool { return l.tools[p] },
@@ -56,9 +56,6 @@ func newLab(t *testing.T, conf string) *lab {
 		},
 		run: func(_ context.Context, program string, args ...string) (string, error) {
 			l.ran = append(l.ran, strings.Join(append([]string{program}, args...), " "))
-			if program == "python3" {
-				return "3.12", nil
-			}
 			return "", nil
 		},
 		canUse: func(string) bool { return false },
@@ -87,62 +84,6 @@ func (l *lab) check(group, title string) Check {
 	return Check{}
 }
 
-func TestPython(t *testing.T) {
-	l := newLab(t, "")
-	for _, c := range []struct {
-		out    string
-		err    error
-		title  string
-		status Status
-		detail string
-	}{
-		{"3.11", nil, "python 3.11", OK, ""},
-		{"4.0", nil, "python 4.0", OK, ""},
-		{"3.9", nil, "python 3.9", Fail, "Beam needs Python 3.11 or newer: " + needPython},
-		{"2.7", nil, "python 2.7", Fail, "Beam needs Python 3.11 or newer: " + needPython},
-		{"", errors.New("exit status 1"), "python", Fail, "python3 doesn't run (exit status 1); " + needPython},
-		{"hello", nil, "python", Fail, "python3 doesn't run (it didn't say which version it is); " + needPython},
-	} {
-		l.run = func(context.Context, string, ...string) (string, error) { return c.out, c.err }
-		if got := l.check("tools", c.title); got.Status != c.status || got.Detail != c.detail {
-			t.Errorf("%q, %v: %+v", c.out, c.err, got)
-		}
-	}
-	l.run = func(context.Context, string, ...string) (string, error) { return "", context.DeadlineExceeded }
-	if got := l.check("tools", "python"); got.Status != Fail || got.Detail != "python3 didn't answer; "+needPython ||
-		strings.Contains(got.Fix, "install") {
-		t.Errorf("one that hangs: %+v", got)
-	}
-	l.tools["python3"] = false
-	l.run = func(context.Context, string, ...string) (string, error) {
-		t.Error("ran a Python that isn't there")
-		return "", nil
-	}
-	if got := l.check("tools", "python"); got.Status != Fail || got.Detail != "not installed; "+needPython {
-		t.Errorf("%+v", got)
-	}
-}
-
-// stillPython is where each thing in needPython runs Python, from the top of the checkout: a
-// port that takes it away fails here until it's out of the list.
-var stillPython = map[string][2]string{
-	"a casting-only TV's commands": {".local/bin/beam", `"${SETTINGS[@]}" env`},
-	"scenes":                       {".local/bin/beam", `"$PYTHON" -c 'import shlex`},
-}
-
-func TestWhatNeedsPython(t *testing.T) {
-	listed := strings.Split(strings.ReplaceAll(strings.TrimSuffix(needPython, " need it"), " and ", ", "), ", ")
-	for _, what := range listed {
-		where, ok := stillPython[what]
-		if text, err := os.ReadFile("../../../" + where[0]); !ok || err != nil || !strings.Contains(string(text), where[1]) {
-			t.Errorf("%s: no Python for it in %q (%v)", what, where, err)
-		}
-	}
-	if len(listed) != len(stillPython) {
-		t.Errorf("listed %q, and stillPython has %d", listed, len(stillPython))
-	}
-}
-
 // Nothing of Beam runs by uv now (beam mpris, the last, is Go's), so it isn't asked about.
 func TestNoUV(t *testing.T) {
 	l := newLab(t, "")
@@ -150,20 +91,7 @@ func TestNoUV(t *testing.T) {
 	if c := l.check("tools", "uv"); c != (Check{}) {
 		t.Errorf("%+v", c)
 	}
-	if c := l.check("tools", "jq"); c.Status != Fail || !strings.HasPrefix(c.Detail, "not installed; scenes") {
-		t.Errorf("%+v", c)
-	}
-}
-
-func TestBeamCore(t *testing.T) {
-	l := newLab(t, "")
-	for _, want := range []int{11, 0} { // 0: no bash beam to read it from
-		if l.Want = want; l.check("tools", "beam-core").Status != OK {
-			t.Errorf("wants %d: %+v", want, l.check("tools", "beam-core"))
-		}
-	}
-	l.Want = 12
-	if c := l.check("tools", "beam-core"); c.Status != Warn || !strings.Contains(c.Detail, "it offers 11, beam needs 12") {
+	if c := l.check("tools", "jq"); c.Status != Fail || !strings.HasPrefix(c.Detail, "not installed; the Omarchy menu") {
 		t.Errorf("%+v", c)
 	}
 }

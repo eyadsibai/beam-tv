@@ -245,7 +245,10 @@ func ForgetTV(want string) (string, error) {
 		return "", err
 	}
 	defer unlock()
-	c := &change{}
+	c, err := beginChange()
+	if err != nil {
+		return "", err
+	}
 	s, err := c.settings()
 	if err != nil {
 		return "", err

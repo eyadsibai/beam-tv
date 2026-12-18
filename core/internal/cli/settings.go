@@ -35,7 +35,7 @@ func isOwn(words []string) bool {
 
 // own does one of isOwn's commands; done is false when the words are another command's.
 func (b *beam) own(words []string) (code int, done bool) {
-	if len(words) > 1 && isOwn(words[1:]) && !isBashCommand(words[0]) && !isScene(words[0]) {
+	if len(words) > 1 && isOwn(words[1:]) && !isCommand(words[0]) && !isScene(words[0]) {
 		if s, err := config.Settings(); err == nil { // beam <tv> <command>
 			if name, ok := config.TVNamed(words[0], s); ok {
 				b.wantTV, words = name, words[1:]
@@ -187,7 +187,7 @@ func (b *beam) settingsCommand(cmd string, args []string) error {
 	os.Setenv("BEAM_TV", name)
 	os.Setenv("BEAM_TV_KIND", tv.Value("kind"))
 	switch cmd {
-	case "setup", "firewall", "wait-tv", "sleep", "web", "apps", "videos": // export the settings for their programs and drivers
+	case "setup", "firewall", "wait-tv", "sleep", "web", "apps", "videos", "discover": // export the settings for their programs and drivers
 		if err := b.export(tv); err != nil {
 			return err
 		}
@@ -237,9 +237,6 @@ func (b *beam) settingsCommand(cmd string, args []string) error {
 	case "wait-tv":
 		return exit(b.waitTV(context.Background(), name, args))
 	case "discover":
-		if s.Has("DLNA_PORT") { // the config's counts over the environment's, as in bash
-			os.Setenv("DLNA_PORT", s.Value("DLNA_PORT"))
-		}
 		return b.discover(len(args) == 1, s)
 	}
 	if len(args) != 1 {

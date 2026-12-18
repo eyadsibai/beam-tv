@@ -5,14 +5,9 @@ package mcp
 import (
 	"strings"
 	"testing"
-
-	"github.com/eyadsibai/beam-tv/core/internal/contract"
 )
 
 func TestMCPDoesNotReturnPrivateSettingValues(t *testing.T) {
-	if !contract.InGo() {
-		t.Skip("the Bash compatibility launcher still reads shell settings")
-	}
 	f := newFixture(t)
 	const secret = "fixturePrivateValue"
 	f.Config("FIXTURE_TOKEN="+secret, "CAST_DIR=$FIXTURE_TOKEN")

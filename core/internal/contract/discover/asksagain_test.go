@@ -28,7 +28,7 @@ func deafTo(way string) func(*contract.Device) {
 }
 
 func TestAsksAgain_EveryRequestIsSentAgain(t *testing.T) {
-	h := newHome(t, goDoes)
+	h := newHome(t)
 	_, heard := h.discover(bravia, chromecast)
 	for _, how := range []string{"multicast", "unicast"} {
 		for _, st := range []string{renderer, webos, samsung, heos} {
@@ -55,7 +55,7 @@ func TestAsksAgain_EveryRequestIsSentAgain(t *testing.T) {
 }
 
 func TestAsksAgain_TheFirstOfEachRequestLost(t *testing.T) {
-	h := newHome(t, goDoes)
+	h := newHome(t)
 	got, heard := h.discover(with(bravia, deafTo("")), with(chromecast, deafTo("")))
 	want(t, got, both())
 	if !hows(heard["192.0.2.9"].SSDP)["lost multicast"] { // the first was lost
@@ -71,7 +71,7 @@ func TestAsksAgain_TheFirstOfEachRequestLost(t *testing.T) {
 }
 
 func TestAsksAgain_TheFirstLostByADeviceThatHearsOneWayOnly(t *testing.T) {
-	h := newHome(t, goDoes)
+	h := newHome(t)
 	// Behind a firewall on this computer, only what's sent to a device's own address is answered
 	for _, way := range []string{"unicast", "multicast"} {
 		got, _ := h.discover(with(bravia, deafTo(way)), with(chromecast, deafTo(way)))
@@ -80,19 +80,19 @@ func TestAsksAgain_TheFirstLostByADeviceThatHearsOneWayOnly(t *testing.T) {
 }
 
 func TestAsksAgain_TheFirstLostAndTheNextAnsweredLate(t *testing.T) {
-	h := newHome(t, goDoes)
+	h := newHome(t)
 	got, _ := h.discover(with(with(bravia, deafTo("")), late(1.5)), with(with(chromecast, deafTo("")), late(1.5)))
 	want(t, got, both())
 }
 
 func TestAsksAgain_AnAnswerThatComesVeryLate(t *testing.T) {
-	h := newHome(t, goDoes)
+	h := newHome(t)
 	got, _ := h.discover(with(bravia, late(2.8)), with(chromecast, late(2.8)))
 	want(t, got, both())
 }
 
 func TestAsksAgain_TheFirstAnswerCounts(t *testing.T) {
-	h := newHome(t, goDoes)
+	h := newHome(t)
 	// The sweep's own test checks when Beam reads, against the next request.
 	// Here the devices answer early and don't answer retries.
 	once := func(d *contract.Device) { d.Late, d.Once = 150*ms, true }

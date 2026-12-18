@@ -8,8 +8,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/eyadsibai/beam-tv/core/internal/contract"
 )
 
 func tvStatus(id, backend string) object {
@@ -304,10 +302,7 @@ func TestTheEnvironmentACommandRunsIn(t *testing.T) {
 			t.Errorf("unexpected %s in command environment", k)
 		}
 	}
-	want := "1"
-	if contract.InGo() {
-		want = ""
-	}
-	equals(t, env["BEAM_NO_CORE"], want)
+	_, legacy := env["BEAM_NO_CORE"]
+	equals(t, legacy, false)
 	equals(t, slices.Contains(strings.Split(env["PATH"], ":"), w.Path("bin")), true)
 }

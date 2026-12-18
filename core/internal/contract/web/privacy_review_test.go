@@ -5,14 +5,9 @@ package web
 import (
 	"strings"
 	"testing"
-
-	"github.com/eyadsibai/beam-tv/core/internal/contract"
 )
 
 func TestWebDoesNotReturnPrivateSettingValues(t *testing.T) {
-	if !contract.InGo() {
-		t.Skip("the Bash compatibility launcher still reads shell settings")
-	}
 	w := newRemote(t)
 	w.Stub("cast", `printf '%s\n' '{"state":"idle"}'`)
 	w.start(startWeb{env: []string{"BEAM_CORE_REDACT_SETTING_VALUES=0"}})

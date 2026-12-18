@@ -138,9 +138,6 @@ func TestARunGetsNothingOfYours(t *testing.T) {
 		"TMPDIR=" + h.Dir + "/tmp", "XDG_CACHE_HOME=" + h.Dir + "/cache", "XDG_CONFIG_HOME=" + h.Dir + "/config",
 		"XDG_DATA_HOME=" + h.Dir + "/share", "XDG_RUNTIME_DIR=" + h.Dir + "/run", "XDG_STATE_HOME=" + h.Dir + "/state",
 		"http_proxy=" + deadProxy, "https_proxy=" + deadProxy}
-	if !InGo() {
-		want = append(want, "BEAM_NO_CORE=1")
-	}
 	got := slices.DeleteFunc(strings.Split(strings.TrimSpace(r.Out), "\n"), func(s string) bool { // bash's own
 		return strings.HasPrefix(s, "PWD=") || strings.HasPrefix(s, "SHLVL=") || strings.HasPrefix(s, "_=") ||
 			strings.HasPrefix(s, "__CF_USER_TEXT_ENCODING=")
@@ -149,6 +146,74 @@ func TestARunGetsNothingOfYours(t *testing.T) {
 	slices.Sort(want)
 	if !slices.Equal(got, want) {
 		t.Errorf("a run's environment is\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+func TestInstalledBinaryAndAliases(t *testing.T) {
+	t.Parallel()
+	h := New(t)
+	beam, err := os.Lstat(h.Path("install/bin/beam"))
+	h.must(err)
+	if !beam.Mode().IsRegular() || beam.Mode()&0o111 == 0 {
+		t.Fatalf("the installed beam is not an executable file: %s", beam.Mode())
+	}
+	for _, name := range []string{"beam", "beam-core", "cast", "dlna", "tv-screen"} {
+		link, err := os.Stat(h.Path("bin", name))
+		h.must(err)
+		if !os.SameFile(beam, link) {
+			t.Errorf("%s in PATH does not name the installed binary", name)
+		}
+	}
+	help := h.Beam("--help")
+	if help.Code != 0 || help.Err != "" || !strings.Contains(help.Out, "beam setup") {
+		t.Fatalf("installed beam --help: %+v", help)
+	}
+	h.Run("beam", "--help").Want(help.Code, help.Out, help.Err)
+	h.Run("beam-core", "beam", "--help").Want(help.Code, help.Out, help.Err)
+	for _, name := range []string{"cast", "dlna", "tv-screen"} {
+		want := h.Run("beam-core", name, "--help")
+		if !strings.Contains(want.Out+want.Err, strings.TrimPrefix(name, "tv-")) {
+			t.Errorf("%s --help did not identify the tool: %+v", name, want)
+		}
+		h.Run(name, "--help").Want(want.Code, want.Out, want.Err)
+	}
+}
+
+// A packaged artifact must already be runnable. Copying it must not repair its
+// permissions or hang waiting for a writer on a FIFO named beam.
+func TestCopyBeamRejectsInvalidPackagedFiles(t *testing.T) {
+	for name, makeFile := range map[string]func(string) error{
+		"nonexecutable": func(path string) error { return os.WriteFile(path, []byte("not executable"), 0o600) },
+		"fifo":          func(path string) error { return syscall.Mkfifo(path, 0o755) },
+		"directory":     func(path string) error { return os.Mkdir(path, 0o755) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			src, dst := filepath.Join(dir, "beam"), filepath.Join(dir, "copy")
+			if err := makeFile(src); err != nil {
+				t.Fatal(err)
+			}
+			if err := copyBeam(src, dst); err == nil || !strings.Contains(err.Error(), "regular executable file") {
+				t.Fatalf("copyBeam(%s) = %v", name, err)
+			}
+			if _, err := os.Stat(dst); !os.IsNotExist(err) {
+				t.Fatalf("the invalid artifact was copied: %v", err)
+			}
+		})
+	}
+}
+
+func TestCopyBeamRejectsWrapper(t *testing.T) {
+	dir := t.TempDir()
+	src, dst := filepath.Join(dir, "beam"), filepath.Join(dir, "copy")
+	if err := os.WriteFile(src, []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := copyBeam(src, dst); err == nil || !strings.Contains(err.Error(), "actual beam executable") {
+		t.Fatalf("copyBeam(wrapper) = %v", err)
+	}
+	if _, err := os.Stat(dst); !os.IsNotExist(err) {
+		t.Fatalf("the wrapper was copied: %v", err)
 	}
 }
 
@@ -262,6 +327,7 @@ func TestAnUnsealedRunIsRefused(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			h := New(t)
+			h.File("install/bin/beam", "#!/bin/sh\ntouch \"$HOME/beam-was-run\"\n", 0o755)
 			bad := c.spoil(h)
 			for way, start := range map[string]func(h *Home){
 				"Beam":     func(h *Home) { h.Beam("status") },
@@ -275,7 +341,7 @@ func TestAnUnsealedRunIsRefused(t *testing.T) {
 					t.Errorf("%s said %q, want %q", way, said, c.says)
 				}
 			}
-			if _, err := os.Stat(h.Path("core-runs")); err == nil {
+			if _, err := os.Stat(h.Path("beam-was-run")); err == nil {
 				t.Error("beam ran")
 			}
 		})
@@ -622,12 +688,12 @@ func TestNumeric(t *testing.T) {
 	}
 }
 
-// A result with a beam-core from elsewhere isn't one for go test to keep.
+// A result with a beam from elsewhere isn't one for go test to keep.
 func TestMayBeCached(t *testing.T) {
 	for _, c := range []struct {
 		core, list string
 		ok         bool
-	}{{"", "", true}, {"", "/tmp/testlog.txt", true}, {"/x/beam-core", "", true}, {"/x/beam-core", "/tmp/testlog.txt", false}} {
+	}{{"", "", true}, {"", "/tmp/testlog.txt", true}, {"/x/beam", "", true}, {"/x/beam", "/tmp/testlog.txt", false}} {
 		flags := flag.NewFlagSet("", flag.PanicOnError)
 		flags.String("test.testlogfile", c.list, "")
 		if err := mayBeCached(flags, c.core); (err == nil) != c.ok {

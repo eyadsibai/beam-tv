@@ -1,5 +1,5 @@
 """The Android TV emulator suite: real `beam` commands against a Google TV emulator
-(BEAM_IMPL=go or python, as the contract tests).
+(the same standalone binary the contracts test).
 (The tests of scripts/tv-emulator's TVs share this folder; they run with unittest, see
 livingroom.py, and carry the `tv_emulator` mark.)
 

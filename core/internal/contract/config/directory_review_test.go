@@ -8,7 +8,6 @@ import (
 )
 
 func TestSettingsDirectoryRefusesListing(t *testing.T) {
-	goOnly(t)
 	for _, p := range []string{configFile, learnedFile} {
 		t.Run(p, func(t *testing.T) {
 			h := newSameHome(t)

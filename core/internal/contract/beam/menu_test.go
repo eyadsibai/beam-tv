@@ -45,7 +45,7 @@ func TestMenu_Print(t *testing.T) {
 	h := contract.New(t)
 	h.Beam("menu", "print").Want(0, rows(t), "")
 	h.Beam("menu", "print", "more").Want(0, rows(t), "") // the rest is never looked at
-	goDid(t, h, "beam menu print", "beam menu print more")
+
 	if _, err := os.Stat(h.Path(".config/omarchy")); !os.IsNotExist(err) {
 		t.Errorf("print made the menu's folder: %v", err)
 	}
@@ -70,7 +70,7 @@ func TestMenu_InstallIntoNothing(t *testing.T) {
 	if got := menu(t, h); got != want {
 		t.Errorf("installed with an empty word, the menu is\n%s\nwant\n%s", got, want)
 	}
-	goDid(t, h, "beam menu", "beam menu install", "beam menu ")
+
 	// An empty file is as none
 	withMenu(t, h, "")
 	h.Beam("menu").Want(0, added, "")
@@ -98,7 +98,7 @@ func TestMenu_InstallBesideOthers(t *testing.T) {
 		t.Errorf("removed, the menu is\n%q\nwant\n%q", got, want)
 	}
 	h.Beam("menu", "remove").Want(0, noRows, "")
-	goDid(t, h, "beam menu", "beam menu remove", "beam menu remove")
+
 }
 
 // A file with no newline at its end, and a brace on a line with more
@@ -124,7 +124,7 @@ func TestMenu_RemoveWithNothingThere(t *testing.T) {
 	if got := menu(t, h); got != "{\n  \"music\": {}\n}\n" {
 		t.Errorf("the menu is now %q", got)
 	}
-	goDid(t, h, "beam menu remove", "beam menu remove")
+
 }
 
 func TestMenu_Refused(t *testing.T) {
@@ -139,7 +139,7 @@ func TestMenu_Refused(t *testing.T) {
 	if got := menu(t, h); got != text {
 		t.Errorf("the menu is now %q", got)
 	}
-	goDid(t, h, "beam menu add", "beam menu")
+
 }
 
 // One another tool keeps, read-only: its rows to add by hand
@@ -154,7 +154,7 @@ func TestMenu_ReadOnly(t *testing.T) {
 	h.Beam("menu").Want(1, "", "beam: "+h.Path(menuFile)+" isn't writable (managed by another tool?); add the rows from: "+
 		"beam menu print\n")
 	h.Beam("menu", "remove").Want(0, noRows, "") // (nothing to take out comes first)
-	goDid(t, h, "beam menu", "beam menu remove")
+
 }
 
 // A menu file that's a link (to a dotfiles checkout, say) stays one: what it points at

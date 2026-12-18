@@ -8,11 +8,15 @@ on:
     branches: [main]
     paths:
       - "packaging/aur/**"
+      - "core/cmd/beam/**"
+      - ".local/bin/**"
       - ".github/workflows/aur.yml"
       - ".github/workflows/release.yml"
   pull_request:
     paths:
       - "packaging/aur/**"
+      - "core/cmd/beam/**"
+      - ".local/bin/**"
       - ".github/workflows/aur.yml"
       - ".github/workflows/release.yml"
   workflow_dispatch:
@@ -45,15 +49,15 @@ jobs:
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           useradd -m builder
           # beam-tv and beam-tv-bin as a release of this checkout: its source as GitHub's tag
-          # tarball has it, and beam-core built as the release workflow builds it
+          # tarball has it, and beam built as the release workflow builds it
           v=0.0.1
           git archive --prefix=beam-tv-$v/ -o /home/builder/beam-tv-$v.tar.gz HEAD
-          (cd core && CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o /home/builder/beam-core-$v-x86_64 ./cmd/beam-core)
+          (cd core && CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o /home/builder/beam-$v-x86_64 ./cmd/beam)
           for p in beam-tv beam-tv-bin; do
             cp -RL packaging/aur/$p /home/builder/$p
-            cp /home/builder/beam-tv-$v.tar.gz /home/builder/beam-core-$v-x86_64 /home/builder/$p/
+            cp /home/builder/beam-tv-$v.tar.gz /home/builder/beam-$v-x86_64 /home/builder/$p/
             sed -i -e "s/^pkgver=.*/pkgver=$v/" -e "s|^source=.*|source=(beam-tv-$v.tar.gz)|" \
-              -e "s|^source_x86_64=.*|source_x86_64=(beam-core-$v-x86_64)|" /home/builder/$p/PKGBUILD
+              -e "s|^source_x86_64=.*|source_x86_64=(beam-$v-x86_64)|" /home/builder/$p/PKGBUILD
           done
           chown -R builder: /home/builder
       - name: Build the packages
@@ -61,7 +65,11 @@ jobs:
           su builder -c 'set -e
             for p in beam-tv beam-tv-bin; do
               cd ~/$p && makepkg --nodeps --noconfirm && makepkg --printsrcinfo >/dev/null
-              tar -tf "$p"-[0-9]*.pkg.tar.zst | grep -qx usr/lib/beam-tv/bin/beam-core
+              tar -tf "$p"-[0-9]*.pkg.tar.zst | grep -qx usr/lib/beam-tv/bin/beam
+              stage=$(mktemp -d)
+              tar -xf "$p"-[0-9]*.pkg.tar.zst -C "$stage"
+              bash "$GITHUB_WORKSPACE/packaging/aur/check-files.sh" "$stage"
+              rm -rf "$stage"
               tar -tf "$p"-[0-9]*.pkg.tar.zst | grep -qx usr/bin/beam
               echo "$p: $(ls "$p"-[0-9]*.pkg.tar.zst)"
             done'

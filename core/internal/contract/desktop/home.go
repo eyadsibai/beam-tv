@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -63,17 +64,6 @@ func NewHome(t testing.TB) *Home {
 	t.Helper()
 	c := contract.New(t)
 	h := &Home{Home: c, t: t, Desk: c.Path("desktop"), Runtime: c.Path("run", "tv-screen"), Sun: c.Path("config", "sunshine")}
-	wrapper, err := os.ReadFile(contract.Repo(".local", "bin", "tv-screen"))
-	h.must(err)
-	c.File("install/bin/tv-screen", string(wrapper), 0o755)
-	h.must(os.Symlink(c.Path("install/bin/tv-screen"), c.Path("bin/tv-screen")))
-	// The bash tv-screen of 0.7, by bash's own path: a Nix build has no /usr/bin/env
-	old, err := os.ReadFile(contract.Repo("tests", "fixtures", "screen", "tv-screen-0.7.bash"))
-	h.must(err)
-	bash, err := exec.LookPath("bash")
-	h.must(err)
-	c.File("install/bin/tv-screen-old", strings.Replace(string(old), "#!/usr/bin/env bash", "#!"+bash, 1), 0o755)
-	h.must(os.Symlink(c.Path("install/bin/tv-screen-old"), c.Path("bin/tv-screen-old")))
 	for _, name := range Names {
 		c.Install(name)
 	}
@@ -86,6 +76,55 @@ func NewHome(t testing.TB) *Home {
 	h.Home = c.With("BEAM_TEST_SCREEN_PACE=0.1", "HYPRLAND_INSTANCE_SIGNATURE=sim-1", "SCREEN_DESKTOP="+h.Desk)
 	h.Reset(OtherTV...)
 	return h
+}
+
+// InstallLegacyScreen is only for the old/new desktop-state compatibility tests. The
+// frozen 0.7 script keeps its original settings invocation and desktop behavior. Its
+// removed Python dependency is represented by a Go stand-in for that exact fixture.
+func (h *Home) InstallLegacyScreen() {
+	h.t.Helper()
+	old, err := os.ReadFile(contract.Repo("tests", "fixtures", "screen", "tv-screen-0.7.bash"))
+	h.must(err)
+	bash, err := exec.LookPath("bash")
+	h.must(err)
+	// The old script belongs to its own fixture directory, separate from the
+	// standalone installation. Use bash's own path: Nix has no /usr/bin/env.
+	h.must(os.MkdirAll(h.Path("legacy/bin"), 0o700))
+	h.File("legacy/bin/tv-screen-old", strings.Replace(string(old), "#!/usr/bin/env bash", "#!"+bash, 1), 0o755)
+	h.must(os.Symlink(h.Path("legacy/bin/tv-screen-old"), h.Path("bin/tv-screen-old")))
+	h.Install("python3")
+}
+
+// legacyScreenSettings stands in for the old tvcommon.py's single env call. Both
+// compatibility tests use OtherTV (a configured Samsung, no speaker), so the exact
+// old output is fixed. This stand-in refuses to resolve any other profile or command.
+func legacyScreenSettings(args []string) int {
+	root := os.Getenv("HOME")
+	fail := func(why string) int {
+		message := "legacy tv-screen settings: " + why
+		fmt.Fprintln(os.Stderr, message)
+		if f, err := os.OpenFile(filepath.Join(root, "gone-runs"), os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600); err == nil {
+			fmt.Fprintln(f, message)
+			f.Close()
+		}
+		return 2
+	}
+	path := filepath.Join(root, "legacy/share/beam/tvcommon.py")
+	if len(args) != 5 || args[0] != "-B" || filepath.Clean(args[1]) != path || args[2] != "env" || args[3] != "--tv" ||
+		(args[4] != "" && args[4] != "desk") {
+		return fail("unexpected invocation of the removed Python tool")
+	}
+	conf, err := os.ReadFile(filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "beam/config"))
+	if err != nil || string(conf) != strings.Join(OtherTV, "\n")+"\n" {
+		return fail("expected the OtherTV fixture config")
+	}
+	learned, err := os.ReadFile(filepath.Join(os.Getenv("XDG_STATE_HOME"), "beam/learned"))
+	if (err != nil && !os.IsNotExist(err)) || len(bytes.TrimSpace(learned)) != 0 {
+		return fail("unexpected learned settings in the OtherTV fixture")
+	}
+	fmt.Print("BEAM_TV=desk\nBEAM_TV_KIND=samsung\nBEAM_TV_HOST=127.250.250.250\n" +
+		"BEAM_SONOS_NAME=''\nBEAM_SONOS_HOST=''\nBEAM_SPEAKER_KIND=''\nBEAM_SPEAKER_OPTS=''\nBEAM_CONFIGURED=1\n")
+	return 0
 }
 
 // With is the home with these variables set too, for the runs made through it.

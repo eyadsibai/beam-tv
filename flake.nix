@@ -14,11 +14,11 @@
       forAllSystems = f: nixpkgs.lib.genAttrs systems (system: f (nixpkgsFor system).legacyPackages.${system});
       version = "0-unstable-${nixpkgs.lib.substring 0 8 (self.lastModifiedDate or "19700101")}";
 
-      # The Go core (core/): one program, beam-core, that dlna and beam run. Standard library only,
+      # The Go program (core/): one program, beam, with compatibility names. Standard library only,
       # so there's nothing to vendor.
       beamCore = { lib, stdenv, buildGoModule, python3, jq, dbus, iproute2, ffmpeg-headless, openssl }:
         buildGoModule {
-          pname = "beam-core";
+          pname = "beam";
           inherit version;
           src = lib.cleanSource ./.;
           modRoot = "core";
@@ -26,10 +26,11 @@
           ldflags = [ "-s" "-w" ];
           # The tests' simulated TVs (core/cmd/*-sim): built and tested, not shipped
           postInstall = ''
+            ln -s beam $out/bin/beam-core
             rm $out/bin/atv-sim $out/bin/heos-sim $out/bin/lg-sim $out/bin/musiccast-sim $out/bin/roku-sim $out/bin/samsung-sim $out/bin/sonos-sim
           '';
           # go test compares the Python-compatible helpers with python3 itself, and runs the
-          # bash beam (core/internal/contract), which needs jq; on Linux the D-Bus client's tests
+          # Go contracts; on Linux the D-Bus client's tests
           # start a session bus of their own (dbus-daemon); the caster's link rules are tried
           # against the real ffmpeg; the Cast simulator makes a TLS key with openssl
           # and the discovery lab (contract.Lab) makes its network with ip
@@ -40,17 +41,17 @@
           env.BEAM_TEST_OWN_NETWORK = "0";
           __darwinAllowLocalNetworking = true;
           meta = {
-            description = "Beam's Go core (dlna)";
+            description = "Beam's Go program";
             homepage = "https://github.com/eyadsibai/beam-tv";
             license = lib.licenses.mit;
-            mainProgram = "beam-core";
+            mainProgram = "beam";
             platforms = systems;
           };
         };
 
       # ffmpeg-headless: every encoder and filter cast uses (VA-API, NVENC, x264, x265,
       # subtitles) without ffplay's GUI libraries, and the build yt-dlp already pulls in.
-      package = { lib, stdenvNoCC, makeWrapper, bash, python3, jq, ffmpeg-headless, yt-dlp
+      package = { lib, stdenvNoCC, makeWrapper, bash, bashInteractive, python3, jq, ffmpeg-headless, yt-dlp
                 , coreutils, findutils, gnugrep, gnused, gawk, iproute2, openssl, procps, util-linux, beam-core
                 , go, dbus }:
         stdenvNoCC.mkDerivation {
@@ -59,19 +60,13 @@
           src = lib.cleanSource ./.;
 
           nativeBuildInputs = [ makeWrapper ];
-          # patchShebangs points the scripts at these
-          buildInputs = [ bash python3 ];
-
-          postPatch = ''
-            patchShebangs --host .local/bin
-          '';
-
           doCheck = true;
           # The tests start HTTP servers on 127.0.0.1, which the macOS sandbox blocks otherwise
           __darwinAllowLocalNetworking = true;
           # openssl: the Python simulators make their certificates with it (tests/sim/simcommon.py);
           # procps: test_emulator_script's StartTests look at the emulator's arguments with ps
-          nativeCheckInputs = [ python3 jq openssl procps ];
+          # bashInteractive: the completion tests require Bash's complete and compgen builtins.
+          nativeCheckInputs = [ bashInteractive python3 jq openssl procps ];
           # On Linux the tests run in a network of their own, where no connection out is given
           # one of the ports Sunshine needs (beam screen refuses to start while one is taken):
           # the sandbox's own network can't be told so. unshare and ip by path, so the tests'
@@ -81,14 +76,16 @@
               "UNSHARE=${util-linux}/bin/unshare IP=${iproute2}/bin/ip sh tests/own-network.sh";
           in ''
             runHook preCheck
+            ln -s ${beam-core}/bin/beam .local/bin/beam
+            export BEAM_BIN=${beam-core}/bin/beam
             export BEAM_NO_DISCOVERY=1   # no test looks for devices on a network (CONTRIBUTING.md)
             ${ownNetwork} python3 -B -m unittest discover -s tests
-            # The same contract tests, against the Go beam-core
-            BEAM_IMPL=go BEAM_CORE=${beam-core}/bin/beam-core ${ownNetwork} python3 -B -m unittest discover -s tests/contract
+            # The remaining Python test harness, against the installed Go beam
+            ${ownNetwork} python3 -B -m unittest discover -s tests/contract
             # The Go suites require a private network namespace, which they create on Linux.
             # Keep the compiler and the Go suites' dbus-daemon and ip scoped to this command.
             ${lib.optionalString stdenvNoCC.hostPlatform.isLinux ''
-              BEAM_CORE=${beam-core}/bin/beam-core BEAM_IMPL=go BEAM_CONTRACT_STRICT=1 BEAM_TEST_OWN_NETWORK=1 \
+              BEAM_BIN=${beam-core}/bin/beam BEAM_CONTRACT_STRICT=1 BEAM_TEST_OWN_NETWORK=1 \
                 PATH="${lib.makeBinPath [ dbus iproute2 ]}:$PATH" \
                 CGO_ENABLED=0 GOCACHE="$TMPDIR/beam-go-cache" GOPROXY=off GOTOOLCHAIN=local \
                 ${go}/bin/go -C core test -count=1 -v ./internal/contract/...
@@ -99,32 +96,19 @@
           installPhase = ''
             runHook preInstall
 
-            # The scripts find their shared modules at ../share/beam next to their
-            # real path, so they live together and $out/bin holds wrappers for them.
+            # The actual program and its compatibility paths. Each wrapper executes
+            # the corresponding name, so the Go program sees the right basename.
             lib=$out/lib/beam-tv
-            install -Dm755 -t $lib/bin .local/bin/*
-            # Every shared file (modules, and data), not caches
-            find .local/share/beam -maxdepth 1 -type f ! -name '*.pyc' \
-              -exec install -Dm644 -t $lib/share/beam {} +
-            ${lib.optionalString stdenvNoCC.hostPlatform.isDarwin ''
-              rm $lib/bin/tv-screen # Linux only (Hyprland, Sunshine)
-            ''}
-
-            # beam runs its sibling tools (beam-core, cast, ...) by name, so this package's
-            # bin comes first. The basic tools come last on PATH, so they're there for
-            # the systemd units (whose PATH has no Nix profile) without replacing the user's.
-            tools=$(cd $lib/bin && ls)
-            for t in $tools; do
-              f=$lib/bin/$t
-              makeWrapper "$f" "$out/bin/''${f##*/}" \
+            mkdir -p $lib/bin
+            ln -s ${beam-core}/bin/beam $lib/bin/beam
+            tools="beam cast dlna${lib.optionalString stdenvNoCC.hostPlatform.isLinux " tv-screen"}"
+            for t in beam-core $tools; do
+              [ "$t" = beam ] || ln -s beam $lib/bin/$t
+              makeWrapper "$lib/bin/$t" "$out/bin/$t" \
                 --prefix PATH : $out/bin:${lib.makeBinPath [ bash python3 jq ffmpeg-headless yt-dlp ]} \
                 --suffix PATH : ${lib.makeBinPath ([ coreutils findutils gnugrep gnused gawk ]
                   ++ lib.optional stdenvNoCC.hostPlatform.isLinux iproute2)}
             done
-            # dlna, cast and beam run beam-core when it's beside them (not a command of its own: $tools was listed before)
-            ln -s ${beam-core}/bin/beam-core $lib/bin/beam-core
-            # The bash and zsh completions read ../share/beam/tvcommon.py next to beam
-            mkdir -p $out/share && ln -s $lib/share/beam $out/share/beam
 
             # Tab completion (bash-completion loads a file per command, so each links to beam's)
             bashc=$out/share/bash-completion/completions

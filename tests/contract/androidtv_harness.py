@@ -1,27 +1,8 @@
-"""What the Python suite that runs beam on an Android TV (test_names) uses: the remote-v2
-simulator, a stub adb, and a scratch home with beam installed in it whose only TV is the
-simulator. beam's contract on an Android TV itself is Go's: core/internal/contract/androidtv.
-
-An Android TV's commands are beam-core's: the Go beam does them, and the bash beam has
-beam-core do the TV's part of what it keeps (beam-core tv). So the tests run the real bash
-`beam` with beam-core beside it, with BEAM_IMPL=go only: the Python androidtv they were once
-checked against is gone, and what it printed is in these tests' expectations. A tripwire
-androidtv on the PATH notes each run, and fails the test that made it. What goes back to the
-bash beam (in_go says) is compared with the bash beam's own run (BEAM_NO_CORE=1).
-
-The simulator is Go (core/cmd/atv-sim, core/internal/sim/atvremote), built here with `go
-build` unless BEAM_ATV_SIM names one already built. It serves the TV's pairing and remote on
-random ports of a loopback address of its own (127.x.y.z on Linux, 127.0.0.1 elsewhere), and
-the TV's line in the config points beam there with api_port= and pair_port=, so two runs at
-once never share a port. Its /_sim/state and /_sim/set are on a third port.
-
-adb is tests/stubs/adb.py, first on the home's PATH: it records each run's arguments (its
-log is part of the contract) and answers from files in the home's adb folder. A real adb
-would start a server, browse mDNS and keep a key in ~/.android.
+"""Helpers for the Android TV simulator and the installed Beam executable. Commands are checked with exact
+output, exit status and simulator effects.
 
 Nothing here reaches past loopback. The home has BEAM_NO_DISCOVERY=1 (harness.Home) and no
-ANDROIDTV_HOST; Wake-on-LAN is refused for a TV on this machine before any packet is made.
-"""
+ANDROIDTV_HOST; Wake-on-LAN is refused for a TV on this machine before any packet is made."""
 import atexit
 import json
 import os
@@ -45,7 +26,6 @@ import harness  # noqa: E402
 import lg_harness as lg  # noqa: E402
 from lg_harness import skip_or_fail, wait_for  # noqa: E402,F401
 
-GO = harness.IMPL == "go"
 FEATURES = 0x1 | 0x2 | 0x4 | 0x20 | 0x40 | 0x200   # ping, key, IME, power, volume, app links
 MAC = "02:00:00:00:00:40"             # the simulator's (atvremote.DefaultMAC)
 NAME = "BRAVIA 4K VH2"                # the name in its certificate
@@ -54,7 +34,7 @@ LAUNCHER = "com.google.android.tvlauncher"
 DEAD_PROXY = lg.DEAD_PROXY
 KEYCODES = {n: name.removeprefix("KEYCODE_")
             for name, n in json.loads((FIXTURES / "atvremote" / "keycodes.json").read_text()).items()}
-# What the bash beam needs on its PATH, besides python3 and the stubs Home puts there
+# Tools the scratch install can use on PATH, besides python3 and the stubs Home puts there
 TOOLS = ("bash", "sh", "env", "jq", "sed", "head", "mktemp", "cat", "rm", "readlink", "dirname", "tr", "grep",
          "ls", "sleep", "mkdir", "sort", "column")
 
@@ -63,17 +43,6 @@ TOOLS = ("bash", "sh", "env", "jq", "sed", "head", "mktemp", "cat", "rm", "readl
 BEAM_WORDS = {"status", "on", "off", "vol", "volume", "mute", "unmute", "key", "input", "app", "apps", "tv", "pipe",
               "remote", "close", "notify", "open", "type", "gridtype", "shot", "peek", "play", "pause", "stop", "ff",
               "rew", "pair", "youtube", "cast", "screen", "devmode", "wait-tv"}
-
-
-def in_go(args):
-    """Whether the Go beam does `beam <args>` on an Android TV (the rest it hands back, or the
-    bash beam keeps)."""
-    words = list(map(str, args))
-    while words and words[0] in ("-t", "--tv") or words and words[0].startswith("--tv="):
-        words = words[2:] if words[0] in ("-t", "--tv") else words[1:]
-    if len(words) > 1 and words[0] not in BEAM_WORDS:   # a TV's name, or the start of one
-        words = words[1:]
-    return bool(words) and words[0] in BEAM_WORDS - {"devmode", "cast", "screen"}
 
 
 _sim_binary = None
@@ -208,7 +177,7 @@ def sim():
 
 
 class BeamHome(harness.Home):
-    """A scratch HOME with beam installed in it, beam-core beside it, whose config's only TV is
+    """A scratch HOME with Beam installed in it, whose config's only TV is
     the simulator, a tripwire androidtv on its PATH, and the stub adb."""
 
     def __init__(self, sim):
@@ -218,13 +187,8 @@ class BeamHome(harness.Home):
         (self.root / "run").mkdir(mode=0o700)
         install = self.root.resolve() / "install"   # as beam's readlink -f sees it (macOS: /private/var)
         (install / "bin").mkdir(parents=True)
-        (install / "share").mkdir()
-        (install / "share" / "beam").symlink_to(harness.SHARE)
         self.beam_path = install / "bin" / "beam"
-        self.core_log = self.root / "beam-core-runs"
-        shutil.copy2(ROOT / ".local" / "bin" / "beam", self.beam_path)
-        self.core_path = install / "bin" / "beam-core"
-        harness.core_shim(self.core_path, self.core_log)
+        harness.install_beam(self.beam_path)
         for tool in ("python3", *TOOLS):
             found = sys.executable if tool == "python3" else shutil.which(tool)
             if found and not (self.bin / tool).exists():
@@ -258,23 +222,20 @@ class BeamHome(harness.Home):
         """The config: one Android TV, current."""
         self.config.write_text(f'BEAM_TV={name}\nBEAM_TV_{name}="{self.line(**kw)}"\n')
 
-    def beam(self, *args, env=None, impl=None, timeout=90, input=None):
-        """beam <args>; impl "python" keeps the command in the bash beam (BEAM_NO_CORE=1),
-        which still has beam-core do the TV's part (beam-core tv)."""
-        return subprocess.run(self.argv(*args), capture_output=True, env=self.beam_env(env, impl), timeout=timeout,
+    def beam(self, *args, env=None, timeout=90, input=None):
+        """Run the installed Beam executable."""
+        return subprocess.run(self.argv(*args), capture_output=True, env=self.beam_env(env), timeout=timeout,
                               cwd=self.root, check=False, input=input)
 
     def argv(self, *args):
         return [str(self.beam_path), *map(str, args)]
 
-    def beam_env(self, env=None, impl=None):
+    def beam_env(self, env=None):
         env = {**self.env, **(env or {})}
-        if (impl or harness.IMPL) == "python":
-            env["BEAM_NO_CORE"] = "1"
         return env
 
-    def popen(self, *args, env=None, impl=None, **kw):
-        return subprocess.Popen(self.argv(*args), env=self.beam_env(env, impl), cwd=self.root, **kw)
+    def popen(self, *args, env=None, **kw):
+        return subprocess.Popen(self.argv(*args), env=self.beam_env(env), cwd=self.root, **kw)
 
     def androidtv_runs(self):
         try:
@@ -314,8 +275,6 @@ class BeamTestCase(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        if not GO:   # the bash beam runs beam-core for an Android TV's commands: nothing to test without it
-            raise unittest.SkipTest("beam's Android TV commands are the Go beam's (beam-core): BEAM_IMPL=go")
         if not shutil.which("jq"):
             skip_or_fail("beam needs jq")
         cls.sim = sim()
@@ -331,14 +290,14 @@ class BeamTestCase(unittest.TestCase):
         cls.home.cleanup()
 
     @classmethod
-    def pair_with_code(cls, home, *args, codes=None, impl=None, env=None, timeout=60, sim=None):
+    def pair_with_code(cls, home, *args, codes=None, env=None, timeout=60, sim=None):
         """beam <args> (a pairing), typing the code the simulator (sim: another one) shows when it
         shows it. codes: what to type for each code shown, a function of the code (default: the
         code itself)."""
         sim = sim or cls.sim
         codes = list(codes or [lambda c: c])
         before = sim.state()["pair_connections"]
-        p = home.popen(*args, impl=impl, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+        p = home.popen(*args, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                        stderr=subprocess.PIPE)
         out = []
         readers = [threading.Thread(target=lambda s=s: out.append((s, s.read())), daemon=True)
@@ -399,27 +358,14 @@ class BeamTestCase(unittest.TestCase):
         else:
             self.assertEqual(p.stderr, err, what)
 
-    def run_checked(self, args, kw):
-        """beam <args>, which the Go beam did itself when in_go says it's Go's, and had beam-core
-        do the TV's part alone when the bash beam was told to keep it."""
-        self.home.core_log.unlink(missing_ok=True)
-        p = self.beam(*args, **kw)
-        ran = harness.asked(self.home.core_log)
-        what = f"beam {' '.join(map(str, args))}: beam-core ran as {ran}"
-        if kw.get("impl") == "python":
-            self.assertFalse([r for r in ran if not r.startswith("tv")], what)
-        elif in_go(args):
-            self.assertEqual([r.split()[0] for r in ran], ["beam"], what)
-        return p
-
     def ok(self, *args, out=b"", err=b"", **kw):
         """beam <args> exits 0 and prints exactly out and err (either may be a pattern)."""
-        p = self.run_checked(args, kw)
+        p = self.beam(*args, **kw)
         self.check(p, 0, out, err, args)
         return p
 
     def fails(self, *args, err, out=b"", code=1, **kw):
         """beam <args> exits code (1), prints out (nothing by default) and says exactly err."""
-        p = self.run_checked(args, kw)
+        p = self.beam(*args, **kw)
         self.check(p, code, out, err, args)
         return p

@@ -79,7 +79,7 @@ func (c *command) listApps(ctx context.Context, s device.Session, name string, g
 }
 
 // allApps says whether beam apps' arguments ask for every app on the TV: --all, with
-// --json or not, and nothing else (the bash beam says what's wrong with anything else).
+// --json or not, and nothing else. The dispatcher reports invalid combinations.
 func allApps(args []string) bool {
 	all := false
 	for _, a := range args {

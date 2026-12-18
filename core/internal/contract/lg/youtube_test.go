@@ -8,7 +8,6 @@ package lg
 import (
 	"os"
 	"regexp"
-	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -63,8 +62,8 @@ func TestYouTubeSearch_ASIGTERMWhileTheTVWakes(t *testing.T) {
 	}
 }
 
-func TestYouTubeSearch_OnTheTVFromTheBashBeam(t *testing.T) {
-	// The bash beam has beam-core do it, with the search on its stdin, never an argument
+func TestYouTubeSearch_OnTheTVWithAddressOverride(t *testing.T) {
+	// Search also works with the TV supplied in the environment.
 	for _, c := range []struct {
 		name string
 		env  []string
@@ -76,15 +75,11 @@ func TestYouTubeSearch_OnTheTVFromTheBashBeam(t *testing.T) {
 				h.tvs("")
 				env = []string{"LGTV_HOST=" + h.host}
 			}
-			before := len(h.coreRuns())
-			r := h.inBash().yt().with(env...).Home.Beam("youtube", "search", "--on-tv", "nature", "film")
+			r := h.yt().with(env...).Home.Beam("youtube", "search", "--on-tv", "nature", "film")
 			if r.Code != 0 || r.Out != searched {
 				t.Errorf("beam youtube search --on-tv: exit %d, %q, %q", r.Code, r.Out, r.Err)
 			}
 			h.wantSearch("nature film")
-			if ran := h.coreRuns()[before:]; !slices.Equal(ran, []string{"tv ytsearch --on-tv --stdin"}) {
-				t.Errorf("beam-core ran as %q", ran)
-			}
 		})
 	}
 }

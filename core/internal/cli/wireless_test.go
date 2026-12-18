@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"net"
+	"os"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -13,6 +14,52 @@ import (
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
 )
+
+// The standalone alias uses the saved discovery switch for the TV's drivers,
+// while a caller's explicit switch still takes precedence.
+func TestTVScreenDiscoveryGuard(t *testing.T) {
+	if !screenHere() {
+		t.Skip("the wireless screen needs Linux")
+	}
+	var seen string
+	var called bool
+	const kind = "pretend-screen-guard"
+	device.Register(kind, func(device.Config) device.Driver {
+		called, seen = true, os.Getenv("BEAM_NO_DISCOVERY")
+		return debugged{}
+	})
+	for _, c := range []struct {
+		name, saved, env, want string
+		unset                  bool
+	}{
+		{"unset", "1", "", "1", true},
+		{"empty", "1", "", "1", false},
+		{"guarded caller", "0", "1", "1", false},
+		{"other explicit guard", "0", "on", "on", false},
+		{"no saved guard", "", "", "", false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			sandbox(t, "BEAM_TV=box\nBEAM_TV_box='"+kind+" 127.0.0.9'\nBEAM_NO_DISCOVERY="+c.saved+"\n")
+			t.Setenv("BEAM_NO_DISCOVERY", c.env)
+			if c.unset {
+				if err := os.Unsetenv("BEAM_NO_DISCOVERY"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			// --help makes the fake driver but asks nothing of it, and runs no
+			// desktop program. Only the constructor records its environment.
+			called, seen = false, ""
+			var out, errs bytes.Buffer
+			b := &beam{stdout: &out, stderr: &errs}
+			if code := b.screenCommand(context.Background(), []string{"--help"}); code != 0 || errs.Len() != 0 || out.Len() == 0 {
+				t.Fatalf("exit %d, stdout %q, stderr %q", code, out.String(), errs.String())
+			}
+			if !called || seen != c.want {
+				t.Errorf("driver created: %v, BEAM_NO_DISCOVERY=%q, want %q", called, seen, c.want)
+			}
+		})
+	}
+}
 
 // A TV that takes the connection and then says nothing: the wireless screen waits for it only
 // as long as it meant to, not the LG driver's 14 seconds.

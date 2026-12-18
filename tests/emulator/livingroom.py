@@ -30,7 +30,8 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 from sealed_network import why_not_sealed  # noqa: E402
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-BIN = ROOT / ".local" / "bin"
+sys.path.insert(0, str(ROOT / "tests" / "contract"))
+import harness  # noqa: E402
 INSIDE = os.environ.get("BEAM_LIVINGROOM") == "1"
 COMPUTER = os.environ.get("BEAM_EMU_COMPUTER", "192.0.2.1")
 DLNA = os.environ.get("BEAM_EMU_DLNA", "192.0.2.10")
@@ -177,11 +178,15 @@ class Home:
     def __init__(self):
         self.dir = pathlib.Path(tempfile.mkdtemp(prefix="beam-emu-"))
         self.config = self.dir / ".config"
+        binary = harness.install_beam(self.dir / "bin" / "beam")
+        for tool in ("cast", "dlna", "tv-screen"):
+            (binary.parent / tool).symlink_to(binary)
+        self.bin = binary.parent
         self.env = {
             **clean_environ(),
             "HOME": str(self.dir), "XDG_CONFIG_HOME": str(self.config),
             "XDG_STATE_HOME": str(self.dir / ".state"), "XDG_RUNTIME_DIR": str(self.dir / "run"),
-            "PATH": f"{BIN}{os.pathsep}{os.environ.get('PATH', '')}",
+            "PATH": f"{self.bin}{os.pathsep}{os.environ.get('PATH', '')}",
             "PYTHONDONTWRITEBYTECODE": "1",
             # Discovery (SSDP, beam discover) and Wake-on-LAN are what these tests check, so
             # they're on only inside the emulator's sealed network, which reaches no LAN
@@ -197,7 +202,7 @@ class Home:
         stubs.mkdir()
         (stubs / "avahi-resolve").write_text("#!/bin/sh\nexit 1\n")
         (stubs / "avahi-resolve").chmod(0o755)
-        self.env["PATH"] = f"{BIN}{os.pathsep}{stubs}{os.pathsep}{os.environ.get('PATH', '')}"
+        self.env["PATH"] = f"{self.bin}{os.pathsep}{stubs}{os.pathsep}{os.environ.get('PATH', '')}"
 
     def run(self, *argv, timeout=60, input=None, check=False, env=None):
         p = subprocess.run([str(a) for a in argv], capture_output=True, text=True, timeout=timeout,
@@ -210,10 +215,13 @@ class Home:
         return self.run("beam", *args, **kw)
 
     def add_tv(self, name, kind, host, *extra):
-        settings = ("python3", "-B", ROOT / ".local/share/beam/tvcommon.py")
-        self.run(*settings, "add-tv", name, kind, host, check=True)
-        if extra:  # e.g. mac=..., as a TV tool saves it once it has seen the TV
-            self.run(*settings, "set", f"BEAM_TV_{name}", " ".join((kind, host, *extra)), check=True)
+        conf = self.config / "beam" / "config"
+        conf.parent.mkdir(parents=True, exist_ok=True)
+        lines = conf.read_text().splitlines() if conf.exists() else []
+        names = (f"BEAM_TV_{name}=", "BEAM_TV=")
+        lines = [line for line in lines if not line.startswith(names)]
+        lines += [f"BEAM_TV={name}", f'BEAM_TV_{name}="{ " ".join((kind, host, *extra)) }"']
+        conf.write_text("\n".join(lines) + "\n")
 
     def cleanup(self):
         if list((self.dir / "run").rglob("control.sock")):  # a cast service of this home's

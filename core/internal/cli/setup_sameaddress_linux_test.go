@@ -32,7 +32,7 @@ func TestSetupOfAnotherSamsungAtTheAddress(t *testing.T) {
 				den += " mac=" + c.mac
 			}
 			setupBox(t, "BEAM_TV=den\nBEAM_TV_den='"+den+"'\n", discover.Device{IP: tv.Host(), Kind: "samsung", Name: "Hall"})
-			code, out, errs, _, _ := runBeam(t, "setup")
+			code, out, errs, _ := runBeam(t, "setup")
 			if code != 0 || !strings.Contains(errs, "setting up Hall ("+tv.Host()+") as "+c.as+"\n") ||
 				strings.Contains(errs, otherTV) != (c.as != "den") {
 				t.Errorf("exit %d\n%s\n%s", code, out, errs)

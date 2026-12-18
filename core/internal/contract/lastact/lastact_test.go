@@ -42,7 +42,7 @@ func newTV(t *testing.T) *home {
 		return lg.Start(lg.Options{Host: contract.Loopback(t, lg.Ports...)})
 	})
 	h.Config("BEAM_TV=living", `BEAM_TV_living="lg `+sim.Host()+`"`)
-	if r := h.With("BEAM_NO_CORE=1").Beam("tv", "status"); r.Code != 0 { // pairs
+	if r := h.Beam("tv", "status"); r.Code != 0 { // pairs
 		t.Fatalf("beam tv status, to pair: exit %d, %q", r.Code, r.Err)
 	}
 	if err := os.Remove(h.Path(logFile)); err != nil && !os.IsNotExist(err) {
@@ -83,10 +83,7 @@ func (h *home) wantLog(want ...string) {
 
 // part is who writes a TV command's line: what the bash beam becomes, or the Go beam.
 func part() string {
-	if contract.InGo() {
-		return "beam-core"
-	}
-	return "beam"
+	return "beam-core"
 }
 
 func TestLastAct_ATVCommandsLineOnce(t *testing.T) {
@@ -163,25 +160,5 @@ func TestLastAct_AShortCommandStoppedWhileItWaits(t *testing.T) {
 			}
 			h.wantLog(fmt.Sprintf("%s ERROR play: exit %d in T: stopped by a signal", part(), 128+int(sig)))
 		})
-	}
-}
-
-// The bash beam's TV commands go through beam-core: one that can't run (its interpreter is gone)
-// still gets the line, after the warning that it isn't the same Beam's
-func TestLastAct_ABeamCoreThatCantRun(t *testing.T) {
-	if contract.InGo() {
-		t.Skip("the bash beam's: under the Go beam, beam-core runs already")
-	}
-	h := newTV(t)
-	h.File("bin/broken-core", "#!/nonexistent/go\n", 0o755)
-	core := h.Path("bin/broken-core")
-	const secret = "s3cretT0ken" // what the log's line never has
-	r := h.With("BEAM_CORE_BIN="+core).Beam("tv", "youtube", "https://www.youtube.com/watch?v=dQw4w9WgXcQ&token="+secret)
-	r.WantMatch(1, "", "(?:beam: warning: [^\\n]* is from a different Beam than [^\\n]*\\n)?beam: an LG, Samsung, Android, Google Cast or HDMI-CEC TV's commands are in beam-core, and "+
-		regexp.QuoteMeta(core)+" can't run on this computer; rebuild beam-core: .*\n")
-	lines := h.logLines()
-	if len(lines) != 1 || !regexp.MustCompile(`^beam ERROR tv youtube: exit 1 in T: .*can't run on this computer`).MatchString(lines[0]) ||
-		strings.Contains(lines[0], secret) {
-		t.Errorf("the log is %q", lines)
 	}
 }

@@ -13,15 +13,9 @@
 // shapes of their own. Messages that carry the system's words (a refused connection) are
 // pinned by their shape.
 //
-// The same tests run both ways: BEAM_IMPL=go, the Go beam doing it all, and
-// BEAM_IMPL=python, the bash beam keeping the command and having beam-core do the TV's and
-// the speaker's half (beam-core tv, beam-core speaker). tools_test.go has what the bash beam
-// does itself either way.
-//
 // This file is what the tests share. The Sonos's commands are in sonos_test.go; beam sonos
 // and its passthrough in sonoscmd_test.go; which speaker, and a TV of another kind or none, in
-// picked_test.go; HEOS in heos_test.go; MusicCast in musiccast_test.go; beam-core speaker
-// itself in tools_test.go.
+// picked_test.go; HEOS in heos_test.go; MusicCast in musiccast_test.go; driver calls in tools_test.go.
 package speakers
 
 import (
@@ -29,7 +23,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net"
-	"os"
 	"slices"
 	"sort"
 	"strconv"
@@ -73,7 +66,6 @@ type home struct {
 	heos           *heos.Sim
 	mc             *musiccast.Sim
 	link, spelling string
-	bash           bool // the bash beam keeps the command (BEAM_NO_CORE=1)
 }
 
 // newHome is a home linked to arc the old way (sonos=arc).
@@ -100,7 +92,7 @@ func newLinked(t *testing.T, link, spelling string) *home {
 func newSpeakers(t *testing.T) *home {
 	t.Helper()
 	t.Parallel()
-	h := &home{Home: contract.New(t), t: t, bash: !contract.InGo()}
+	h := &home{Home: contract.New(t), t: t}
 	h.sonos = startSonos(t, loopback, sonos.FreePort, "")
 	var err error
 	h.heos, err = heos.Start(heos.Options{Host: loopback, Port: heos.FreePort, ControlPort: heos.FreePort})
@@ -110,7 +102,6 @@ func newSpeakers(t *testing.T) *home {
 	must(t, err)
 	t.Cleanup(func() { h.mc.Close() })
 	h.Home = h.With("BEAM_SONOS_PORT=" + strconv.Itoa(h.sonos.Port()))
-	h.markHandOver()
 	return h
 }
 
@@ -163,72 +154,6 @@ func (h *home) input(text string) *home {
 	return &with
 }
 
-// Beam runs beam with these arguments, and fails the test unless the beam it's for did it:
-// the Go beam itself (beam-core ran once, as beam), or, in bash, the bash beam with beam-core
-// for the TV's half, the speaker's and the app-name lookup in a JSON status.
-func (h *home) Beam(args ...string) *contract.Result {
-	h.t.Helper()
-	before := len(h.coreRuns())
-	h.freshBash()
-	r := h.Home.Beam(args...)
-	h.whoDid("beam " + name(args))
-	ran := h.coreRuns()[before:]
-	jsonStatus := len(args) >= 2 && slices.Equal(args[len(args)-2:], []string{"status", "--json"})
-	appLookups := 0
-	bashOnly := true
-	for _, invocation := range ran {
-		switch {
-		case strings.HasPrefix(invocation, "tv "), strings.HasPrefix(invocation, "speaker "):
-		case jsonStatus && strings.HasPrefix(invocation, "beam --app-name "):
-			appLookups++
-		default:
-			bashOnly = false
-		}
-	}
-	switch {
-	case h.bash:
-		if !bashOnly || (jsonStatus && appLookups != 1) {
-			h.t.Errorf("beam %s, in bash: beam-core ran as %q", name(args), ran)
-		}
-	case len(ran) != 1 || !strings.HasPrefix(ran[0], "beam "):
-		h.t.Errorf("beam %s: beam-core ran as %q, want once, as beam", name(args), ran)
-	}
-	return r
-}
-
-// handOverEnd is the bash beam's line after its hand-over to beam-core: a run that gets past
-// it is the bash beam's own, as beam-core handed it back (BEAM_CORE_DECLINED) or never took it.
-const handOverEnd = "# ---------- the log: ~/.local/state/beam/beam.log (beam logs) ----------\n"
-
-// markHandOver has the home's bash beam note each run past the hand-over in bash-runs.
-func (h *home) markHandOver() {
-	h.t.Helper()
-	b, err := os.ReadFile(h.Path("install/bin/beam"))
-	must(h.t, err)
-	script := string(b)
-	if strings.Count(script, handOverEnd) != 1 {
-		h.t.Fatalf("beam has changed: no single %q line after the hand-over to beam-core", handOverEnd)
-	}
-	mark := `printf '%s\n' "$*" >>'` + h.Path("bash-runs") + "'\n"
-	h.File("install/bin/beam", strings.Replace(script, handOverEnd, mark+handOverEnd, 1), 0o755)
-}
-
-// freshBash forgets the bash beam's runs so far.
-func (h *home) freshBash() { os.Remove(h.Path("bash-runs")) }
-
-// whoDid fails the test unless the beam that ran (what) did it as it should: in Go, beam-core
-// and never the bash beam past its hand-over; in bash, the bash beam.
-func (h *home) whoDid(what string) {
-	h.t.Helper()
-	b, _ := os.ReadFile(h.Path("bash-runs"))
-	switch ran := len(b) > 0; {
-	case contract.InGo() && ran:
-		h.t.Errorf("%s was done by the bash beam (handed back, or never sent to beam-core): %q", what, b)
-	case !contract.InGo() && !ran:
-		h.t.Errorf("%s: the bash beam didn't do it", what)
-	}
-}
-
 // ok is beam <args> exiting 0, printing out and nothing on stderr.
 func (h *home) ok(out string, args ...string) {
 	h.t.Helper()
@@ -239,14 +164,6 @@ func (h *home) ok(out string, args ...string) {
 func (h *home) fails(err string, args ...string) {
 	h.t.Helper()
 	h.Beam(args...).Want(1, "", err)
-}
-
-// coreRuns is what beam-core has been run with, but the sleep timers, which the bash beam's
-// status asks beam-core for besides the TV's half.
-func (h *home) coreRuns() []string {
-	return slices.DeleteFunc(h.CoreRuns(), func(s string) bool {
-		return s == "beam --sleep-timer status" || s == "beam --sleep-timer status --json"
-	})
 }
 
 func name(args []string) string { return strings.Join(args, " ") }
@@ -372,8 +289,8 @@ type statusJSON struct {
 		SleepIn    *int   `json:"sleep_in"`
 		Playing    *int   `json:"playing"`
 	} `json:"tv"`
-	Speaker speakerJSON `json:"speaker"`
-	Screen  struct{}    `json:"screen"`
+	Speaker speakerJSON     `json:"speaker"`
+	Screen  json.RawMessage `json:"screen"`
 	Setup   struct {
 		Configured bool `json:"configured"`
 	} `json:"setup"`
@@ -407,6 +324,7 @@ func (h *home) status(s speakerJSON) *statusJSON {
 	tv.ID, tv.Backend, tv.Reachable, tv.Power, tv.App = "living", "lg", true, "Active", liveTV
 	tv.AppName, tv.AppBuiltin, tv.On, tv.Volume = "Live TV", "liveTv", true, 12
 	j.Speaker, j.Sonos, j.Setup.Configured, j.Scenes = s, s, true, []string{}
+	j.Screen = contract.InactiveScreenJSON()
 	j.TVs = append(j.TVs, struct {
 		ID      string `json:"id"`
 		Kind    string `json:"kind"`

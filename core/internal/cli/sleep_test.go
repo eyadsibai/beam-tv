@@ -37,7 +37,7 @@ func sleepHome(t *testing.T, conf string) (home string, run func(args ...string)
 	t.Cleanup(func() { sleeptimer.Self = nil })
 	return home, func(args ...string) (int, string, string) {
 		var out, errs bytes.Buffer
-		b := &beam{argv: args, script: filepath.Join(bin, "beam"), stdout: &out, stderr: &errs}
+		b := &beam{executable: filepath.Join(bin, "beam"), stdout: &out, stderr: &errs}
 		code := b.run(context.Background(), args)
 		return code, out.String(), errs.String()
 	}

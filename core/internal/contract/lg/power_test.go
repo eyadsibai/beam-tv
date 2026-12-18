@@ -123,8 +123,7 @@ func TestPower_OnWithAKeyNotUsedForAWeekAsksNothing(t *testing.T) {
 func TestPower_OnWithAKeyTheTVForgotHangsUp(t *testing.T) {
 	// The TV shows its prompt for an unknown key; beam hangs up at once, keeps its key. (Had it
 	// waited, the TV's answer, 0.3 s later, would have given it another key, and lit the screen.)
-	// Timed from the prompt, so how long beam takes to start isn't counted (the bash beam's, on
-	// a loaded machine, can be seconds): beam doesn't wait out its 6 s for an answer
+	// Timed from the prompt, so how long beam takes to start isn't counted: beam doesn't wait out its 6 s for an answer
 	h := newTV(t)
 	h.withMAC()
 	h.sim.Set(to{"power": "Screen Off", "forget": true})
@@ -152,10 +151,7 @@ func TestPower_OnWithAKeyTheTVForgotHangsUp(t *testing.T) {
 func TestPower_OnDoesntWaitLongForATVThatWontConnect(t *testing.T) {
 	// It gives the TV 2 s to connect, then sends the wake packet. Timed from when the TV took
 	// the connection it never answers to when beam says it sent the packet: how long beam
-	// takes to start isn't counted (the bash beam's, on a loaded machine, can be seconds).
-	// Then the Go beam ends at once. The bash beam's end isn't timed: its line in the log is
-	// written after the TV's tool has ended, by Python, which loads ssl and urllib for it,
-	// and on a loaded machine that took a second (#384); it goes with the bash beam.
+	// takes to start isn't counted. Beam then ends at once.
 	h := newTV(t)
 	h.withMAC()
 	h.sim.Set(to{"power": "Screen Off", "stall_handshakes": 4})
@@ -189,7 +185,7 @@ func TestPower_OnDoesntWaitLongForATVThatWontConnect(t *testing.T) {
 		t.Errorf("beam tv on sent the wake packet %v after the TV took the connection, want under 3 s "+
 			"(then it ended %v later)", took, ended)
 	}
-	if !h.bash && ended >= time.Second {
+	if ended >= time.Second {
 		t.Errorf("beam tv on ended %v after it said it sent the wake packet, want under 1 s", ended)
 	}
 }

@@ -135,14 +135,14 @@ func (b *beam) sleeping(ctx context.Context) *py.Object {
 	return all
 }
 
-// launcher is the beam a sleep timer runs when its time comes: the bash beam that ran this, or
-// the one beside this program; "" when there's neither.
+// launcher is the stable executable a sleep timer runs when its time comes.
 func (b *beam) launcher() string {
-	script := b.bashBeam()
-	if st, err := os.Stat(script); err != nil || st.IsDir() || !filepath.IsAbs(script) {
-		return ""
+	for _, path := range []string{b.startedAs, b.beamPath()} {
+		if st, err := os.Stat(path); err == nil && !st.IsDir() && filepath.IsAbs(path) {
+			return path
+		}
 	}
-	return script
+	return ""
 }
 
 // named is the TV that has exactly this name now, as a sleep timer knows it; nil when none has.

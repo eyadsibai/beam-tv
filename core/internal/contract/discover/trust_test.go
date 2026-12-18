@@ -14,7 +14,7 @@ import (
 // What answers on the network is believed only about itself.
 
 func TestTrust_ADescriptionComesFromTheDeviceThatAnswered(t *testing.T) {
-	h := newHome(t, goDoes)
+	h := newHome(t)
 	victim := contract.Device{IP: "192.0.2.25", Pages: map[string]contract.Page{"/dd.xml": page(description("Lured", "Sony", "X"))}}
 	elsewhere := "http://192.0.2.25:49152/dd.xml"
 	got, heard := h.discover(victim,
@@ -32,7 +32,7 @@ func TestTrust_ADescriptionComesFromTheDeviceThatAnswered(t *testing.T) {
 }
 
 func TestTrust_ADescriptionIsReadToALimit(t *testing.T) {
-	h := newHome(t, goDoes)
+	h := newHome(t)
 	// 256 KiB: the services past it are never seen, so it isn't a renderer
 	endless := strings.Replace(description("Endless", "Sony", "X"), "<serviceList>", strings.Repeat(" ", 256*1024)+"<serviceList>", 1)
 	got, heard := h.discover(upnp("192.0.2.9", renderer, page(endless)))
@@ -43,7 +43,7 @@ func TestTrust_ADescriptionIsReadToALimit(t *testing.T) {
 }
 
 func TestTrust_ACastDevicesOwnWordsAreCleanedAndCut(t *testing.T) {
-	h := newHome(t, goDoes)
+	h := newHome(t)
 	// Its name and model come in its mDNS answer: no control characters, 128 characters
 	got, _ := h.discover(castDevice("192.0.2.9", cast{name: "\x1b[2JDen\n TV\x07", model: "\x1b]0;x\x07TV"}),
 		castDevice("192.0.2.10", cast{name: "\x1b[2J" + strings.Repeat("n", 200)}))
@@ -52,7 +52,7 @@ func TestTrust_ACastDevicesOwnWordsAreCleanedAndCut(t *testing.T) {
 }
 
 func TestTrust_ADescriptionWithOddHeaders(t *testing.T) {
-	h := newHome(t, goDoes)
+	h := newHome(t)
 	// A length that's wrong, twice there or no number, and a name with a space in it
 	for _, headers := range []map[string]string{{"Content-Length": "99999"}, {"Content-Length": "x"}, {"Content-Length": "-1"},
 		{"Content-length": "7, 7"}, {"X Y": "z"}, {"Transfer-Encoding": "identity"}} {
@@ -64,7 +64,7 @@ func TestTrust_ADescriptionWithOddHeaders(t *testing.T) {
 }
 
 func TestTrust_LongNamesAreCut(t *testing.T) {
-	h := newHome(t, goDoes)
+	h := newHome(t)
 	n := func(c string, times int) string { return strings.Repeat(c, times) }
 	got, _ := h.discover(upnp("192.0.2.9", renderer, page(description(n("n", 200), n("m", 200), n("o", 200)))),
 		contract.Device{IP: "192.0.2.11", HTTPPort: 8001, Pages: map[string]contract.Page{"/api/v2/": page(samsungAPI(n("s", 200), n("t", 200)))}})
@@ -73,7 +73,7 @@ func TestTrust_LongNamesAreCut(t *testing.T) {
 }
 
 func TestTrust_JunkStopsNothing(t *testing.T) {
-	h := newHome(t, goDoes)
+	h := newHome(t)
 	got, _ := h.discover(contract.Device{IP: "192.0.2.10", MDNS: [][]byte{unhex("0000840000000001")}},
 		contract.Device{IP: "192.0.2.11", MDNS: [][]byte{unhex("00008400000000010000" + "0000c00c")}},
 		contract.Device{IP: "192.0.2.12", HTTPPort: 8001, Pages: map[string]contract.Page{"/api/v2/": page(strings.Repeat("[", 200_000))}},

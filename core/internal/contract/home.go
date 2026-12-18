@@ -3,13 +3,14 @@
 package contract
 
 import (
-	"bytes"
+	"errors"
+	"fmt"
+	"io"
 	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -46,7 +47,7 @@ func New(t testing.TB) *Home {
 		_, err := exec.LookPath(tool)
 		Need(t, err == nil, "beam needs "+tool)
 	}
-	core, err := beamCore()
+	beam, err := beamBinary()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,10 +65,7 @@ func New(t testing.TB) *Home {
 		"DBUS_SESSION_BUS_ADDRESS": "unix:path=" + h.Path("run/bus"), "DBUS_SYSTEM_BUS_ADDRESS": "unix:path=" + h.Path("run/bus"),
 		"http_proxy": deadProxy, "https_proxy": deadProxy, "HTTP_PROXY": deadProxy, "HTTPS_PROXY": deadProxy,
 	}
-	if !InGo() {
-		h.env["BEAM_NO_CORE"] = "1"
-	}
-	for _, d := range []string{"bin", "tmp", "run", "config/beam", "install/bin", "install/share"} {
+	for _, d := range []string{"bin", "tmp", "run", "config/beam", "install/bin"} {
 		h.must(os.MkdirAll(h.Path(d), 0o700))
 	}
 	t.Cleanup(func() {
@@ -77,18 +75,13 @@ func New(t testing.TB) *Home {
 	})
 	t.Cleanup(h.check)
 
-	beam, err := os.ReadFile(filepath.Join(run.repo, ".local/bin/beam"))
-	h.must(err)
-	if _, err := os.Stat("/usr/bin/env"); err != nil { // a Nix build has none, so its beam names its bash
-		bash, _ := exec.LookPath("bash")
-		_, rest, _ := bytes.Cut(beam, []byte("\n"))
-		beam = append([]byte("#!"+bash+"\n"), rest...)
+	h.must(installBeam(beam, h.Path("install/bin/beam")))
+	for _, name := range []string{"beam", "beam-core", "cast", "dlna", "tv-screen"} {
+		if name != "beam" {
+			h.must(os.Symlink("beam", h.Path("install/bin", name)))
+		}
+		h.must(os.Symlink(h.Path("install/bin", name), h.Path("bin", name)))
 	}
-	h.File("install/bin/beam", string(beam), 0o755)
-	h.must(os.Symlink(filepath.Join(run.repo, ".local/share/beam"), h.Path("install/share/beam")))
-	h.must(os.Symlink(h.Path("install/bin/beam"), h.Path("bin/beam")))
-	// beam-core, noting each run
-	h.File("install/bin/beam-core", "#!/bin/sh\necho \"$*\" >>'"+h.Path("core-runs")+"'\nexec '"+core+"' \"$@\"\n", 0o755)
 	for _, tool := range tools {
 		if path, err := exec.LookPath(tool); err == nil {
 			h.must(os.Symlink(path, h.Path("bin", tool)))
@@ -98,6 +91,49 @@ func New(t testing.TB) *Home {
 		h.Stub(tool, `echo "`+tool+` $*" >>'`+h.Path("gone-runs")+`'; exit 127`)
 	}
 	return h
+}
+
+// installBeam places the actual executable in the scratch installation. In particular
+// its executable path resolves in the home, so child commands and server upgrades use
+// this installation. A packaged executable may be on another filesystem.
+func installBeam(src, dst string) error {
+	if err := os.Link(src, dst); err == nil {
+		return nil
+	}
+	return copyBeam(src, dst)
+}
+
+func copyBeam(src, dst string) error {
+	// O_NONBLOCK prevents a malformed packaged artifact (a FIFO called beam)
+	// from hanging the suite before it can report the bad file.
+	in, err := os.OpenFile(src, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	st, err := in.Stat()
+	if err != nil {
+		return err
+	}
+	if !st.Mode().IsRegular() || st.Mode()&0o111 == 0 {
+		return fmt.Errorf("%s must be a regular executable file (mode %s)", src, st.Mode())
+	}
+	if _, err := exec.LookPath(src); err != nil {
+		return fmt.Errorf("%s must be executable: %w", src, err)
+	}
+	var header [2]byte
+	if n, _ := in.ReadAt(header[:], 0); n == len(header) && string(header[:]) == "#!" {
+		return fmt.Errorf("%s must be the actual beam executable, not a wrapper", src)
+	}
+	// Keep the copy under ForkLock for the same reason as writeFile.
+	syscall.ForkLock.Lock()
+	defer syscall.ForkLock.Unlock()
+	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o755)
+	if err != nil {
+		return err
+	}
+	_, err = io.Copy(out, in)
+	return errors.Join(err, out.Close(), os.Chmod(dst, 0o755))
 }
 
 // check is what holds after every test.
@@ -174,14 +210,6 @@ func (h *Home) Beam(args ...string) *Result {
 	p.Write(h.input)
 	p.CloseInput()
 	return p.Wait()
-}
-
-// CoreRuns is what beam-core has been run with, a line each, without beam's own check of
-// its version (beam-core --api).
-func (h *Home) CoreRuns() []string {
-	b, _ := os.ReadFile(h.Path("core-runs"))
-	return slices.DeleteFunc(strings.Split(strings.TrimSuffix(string(b), "\n"), "\n"),
-		func(s string) bool { return s == "--api" || s == "" })
 }
 
 // Until waits for cond, up to 20 s: what says what for, if it never comes.

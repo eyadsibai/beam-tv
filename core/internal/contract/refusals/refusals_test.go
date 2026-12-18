@@ -17,9 +17,6 @@ func TestMain(m *testing.M) { contract.Main(m, nil) }
 
 const (
 	logFile = "state/beam/beam.log"
-	// handOverEnd is the bash beam's first line after its hand-over to beam-core: what runs
-	// from there is bash's
-	handOverEnd = "# ---------- the log: ~/.local/state/beam/beam.log (beam logs) ----------\n"
 )
 
 // tvs are a TV of each kind, none of which answers, and one of a kind there isn't.
@@ -43,18 +40,11 @@ type home struct {
 	t *testing.T
 }
 
-// newHome is a home with tvs set up, where a run of the bash beam's own part is noted in
-// bash-runs: under BEAM_IMPL=go, none may run.
+// newHome is a home with TVs set up and tripwires for device tools.
 func newHome(t *testing.T) *home {
 	t.Helper()
 	t.Parallel()
 	h := &home{Home: contract.New(t).With("TZ=UTC", "LC_ALL=C.UTF-8"), t: t}
-	beam := h.read("install/bin/beam")
-	if strings.Count(beam, handOverEnd) != 1 {
-		t.Fatalf("beam has changed: no single %q line after the hand-over to beam-core", handOverEnd)
-	}
-	mark := `printf "%s\n" "$*" >> '` + h.Path("bash-runs") + "'\n"
-	h.File("install/bin/beam", strings.Replace(beam, handOverEnd, mark+handOverEnd, 1), 0o755)
 	for _, tool := range deviceTools {
 		h.Stub(tool, `echo "`+tool+` $*" >>'`+h.Path("device-runs")+`'; exit 99`)
 	}
@@ -62,9 +52,6 @@ func newHome(t *testing.T) *home {
 	t.Cleanup(func() {
 		if ran := h.lines("device-runs"); len(ran) > 0 {
 			t.Errorf("a command ran a device's tool: %q", ran)
-		}
-		if ran := h.lines("bash-runs"); contract.InGo() && len(ran) > 0 {
-			t.Errorf("the bash beam did %q (handed back)", ran)
 		}
 	})
 	return h
@@ -92,13 +79,9 @@ func (h *home) lines(name string) []string {
 	return l[:len(l)-1]
 }
 
-// part is who writes the log's lines: beam-core under the Go beam, the bash beam's own
-// otherwise.
+// part is the component for the command lines in the log.
 func part() string {
-	if contract.InGo() {
-		return "beam-core"
-	}
-	return "beam"
+	return "beam-core"
 }
 
 // refused runs beam with args, which ends with code, nothing on stdout and stderr, and a

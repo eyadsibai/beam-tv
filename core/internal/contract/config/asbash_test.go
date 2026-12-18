@@ -34,7 +34,7 @@ func TestAPlainOneIsReadAsBashReadsIt(t *testing.T) {
 			for _, args := range commands {
 				got := run(t, h, args...)
 				g.check(t, name+": "+strings.Join(args, " "), got)
-				if contract.InGo() && (got.Code != 0 || got.Err != "") {
+				if got.Code != 0 || got.Err != "" {
 					t.Errorf("%s: %s: exit %d: %q", name, args, got.Code, got.Err)
 				}
 			}
@@ -71,7 +71,6 @@ func TestAValueAsWritten(t *testing.T) {
 // bash stopped at what was left. It's moved over whole, and then refused, as it isn't plain
 // values (part A6).
 func TestAnOldValueOverTwoLines(t *testing.T) {
-	goOnly(t)
 	h := newSameHome(t)
 	for _, dir := range []string{"config/beam", "config/media", "config/lgtv"} {
 		must(t, os.MkdirAll(h.Path(dir), 0o700))

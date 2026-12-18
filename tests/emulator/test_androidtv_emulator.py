@@ -2,13 +2,7 @@
 
 See conftest.py for how to run it. The tests share one pairing and run in file order.
 
-The TV's commands are beam-core's, which is beside beam either way ($BEAM_CORE, or built here),
-through a shim that logs each run. They're run both ways, as in the contract tests
-(tests/contract):
-
-  BEAM_IMPL=go (the default)  the Go beam does each command: every one checks beam-core was asked
-  BEAM_IMPL=python            the bash beam keeps each command (BEAM_NO_CORE=1) and has beam-core do
-                              the TV's part (beam-core tv), as in a scene or with a speaker linked
+The contract runs the standalone Beam binary in a private install.
 
 BEAM_EMULATOR_HOME keeps the scratch config (and so the pairing) in that folder between
 runs: CI pairs once, and the second run drives the TV on the same certificate.
@@ -21,6 +15,7 @@ import shutil
 import subprocess
 import tempfile
 import threading
+import sys
 import time
 
 import pytest
@@ -29,10 +24,8 @@ os.environ["BEAM_NO_DISCOVERY"] = "1"  # nothing here, or run from here, looks f
 pytestmark = pytest.mark.emulator
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-BIN = ROOT / ".local" / "bin"
-IMPL = os.environ.get("BEAM_IMPL", "go")
-if IMPL not in ("python", "go"):
-    raise SystemExit(f"BEAM_IMPL must be python or go, not {IMPL!r}")
+sys.path.insert(0, str(ROOT / "tests" / "contract"))
+import harness  # noqa: E402
 EMULATOR = ROOT / "scripts" / "android-tv-emulator"
 LOCAL = {"127.0.0.1", "localhost", "::1"}
 SETTINGS = "com.android.tv.settings"
@@ -81,39 +74,22 @@ def env():
     # comes before BIN (which has the real tv-screen) on PATH
     (stubs / "tv-screen").write_text("#!/bin/sh\necho '{}'\n")
     (stubs / "tv-screen").chmod(0o755)
-    install = base.resolve() / f"install-{IMPL}"   # as beam's readlink -f sees it
+    install = base.resolve() / "install"
     shutil.rmtree(install, ignore_errors=True)
-    (install / "bin").mkdir(parents=True)
-    (install / "share").mkdir()
-    (install / "share" / "beam").symlink_to(ROOT / ".local" / "share" / "beam")
-    beam = install / "bin" / "beam"
-    shutil.copy2(BIN / "beam", beam)
-    core_log = install / "beam-core-runs"
-    # a shim that notes each run (but --api, which beam asks on its own), then runs the real one
-    shim = install / "bin" / "beam-core"
-    shim.write_text(f'#!/bin/sh\n[ "$1" = --api ] || echo "$*" >> "{core_log}"\nexec "{beam_core(base)}" "$@"\n')
-    shim.chmod(0o755)
-    e = {k: v for k, v in os.environ.items()
-         if k not in ("BEAM_TV", "ANDROIDTV_HOST", "BEAM_SONOS", "CAST_HOST", "BEAM_NO_CORE")}
-    e |= {"XDG_CONFIG_HOME": str(base / "config"), "XDG_STATE_HOME": str(base / "state"),
-          "PATH": f"{stubs}:{BIN}:{os.environ['PATH']}", "BEAM_NO_DISCOVERY": "1", "BEAM_BIN": str(beam),
-          "BEAM_TEST_CORE_LOG": str(core_log)}
-    if IMPL == "python":
-        e["BEAM_NO_CORE"] = "1"
+    beam = harness.install_beam(install / "bin" / "beam")
+    for tool in ("cast", "dlna"):
+        (beam.parent / tool).symlink_to(beam)
+    e = {k: v for k, v in os.environ.items() if not k.startswith(("XDG_", "BEAM_", "ANDROIDTV_", "CAST_"))}
+    e |= {"HOME": str(base), "XDG_CONFIG_HOME": str(base / "config"), "XDG_STATE_HOME": str(base / "state"),
+          "XDG_CACHE_HOME": str(base / "cache"), "XDG_DATA_HOME": str(base / "data"),
+          "XDG_RUNTIME_DIR": str(base / "run"), "PATH": f"{stubs}:{beam.parent}:{os.environ['PATH']}",
+          "BEAM_NO_DISCOVERY": "1", "BEAM_BIN": str(beam)}
+    (base / "run").mkdir(mode=0o700, exist_ok=True)
     yield e
     if not keep:
         shutil.rmtree(base, ignore_errors=True)
     else:
         shutil.rmtree(install, ignore_errors=True)
-
-
-def beam_core(base):
-    """$BEAM_CORE, or beam-core built from core/ into base."""
-    if os.environ.get("BEAM_CORE"):
-        return os.path.abspath(os.environ["BEAM_CORE"])
-    out = base / "beam-core"
-    subprocess.run(["go", "build", "-o", str(out), "./cmd/beam-core"], cwd=ROOT / "core", check=True, timeout=600)
-    return out
 
 
 def only_the_emulator(env):
@@ -122,35 +98,10 @@ def only_the_emulator(env):
     assert tvs and all(re.fullmatch(r"androidtv 127\.0\.0\.1( .*)?", t) for t in tvs), f"only the emulator: {conf}"
 
 
-def core_runs(env):
-    try:
-        return pathlib.Path(env["BEAM_TEST_CORE_LOG"]).read_text().splitlines()
-    except FileNotFoundError:
-        return []
-
-
-def asked_core(env, args):
-    """beam-core ran for this command: for all of it, or (BEAM_IMPL=python) for the TV's part
-    and the status helpers."""
-    ran = core_runs(env)
-    assert ran, f"beam {' '.join(args)}: beam-core never ran"
-    if IMPL == "python":
-        delegated = ("tv ", "beam --sleep-timer ")
-        if args[-2:] == ("status", "--json"):
-            delegated += ("beam --app-name ",)
-        assert all(r.startswith(delegated) for r in ran), f"beam {' '.join(args)}: beam-core ran as {ran}"
-
-
 def beam(env, *args, **kw):
-    """beam <args>, with the config's only TV the emulator at 127.0.0.1, which must
-    have beam-core run (core=False: a command that's all bash's)."""
-    core = kw.pop("core", True)
+    """Run the installed binary with the emulator as the only configured TV."""
     only_the_emulator(env)
-    pathlib.Path(env["BEAM_TEST_CORE_LOG"]).unlink(missing_ok=True)
-    r = run([env["BEAM_BIN"], *args], env, **kw)
-    if core:
-        asked_core(env, args)
-    return r
+    return run([env["BEAM_BIN"], *args], env, **kw)
 
 
 def on(r):
@@ -406,7 +357,6 @@ def test_pipe(paired):
     """The bar remote's session: ready, then the power and the app, then keys as they come."""
     open_settings()
     only_the_emulator(paired)
-    pathlib.Path(paired["BEAM_TEST_CORE_LOG"]).unlink(missing_ok=True)
     p = Live([paired["BEAM_BIN"], "pipe"], paired)
 
     def events():
@@ -425,7 +375,6 @@ def test_pipe(paired):
     finally:
         rc = p.finish()
     assert rc == 0, p.err
-    asked_core(paired, ("pipe",))
 
 
 def test_off_and_on(paired):

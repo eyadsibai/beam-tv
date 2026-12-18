@@ -269,7 +269,7 @@ func TestDevmodeRenewsEveryLGTV(t *testing.T) {
 	runBeam := func(args ...string) (int, string, string) {
 		os.Setenv("BEAM_TV", "")
 		var out, errOut bytes.Buffer
-		b := &beam{argv: args, stdout: &out, stderr: &errOut, script: "/nonexistent"}
+		b := &beam{stdout: &out, stderr: &errOut}
 		return b.run(context.Background(), args), out.String(), errOut.String()
 	}
 	code, out, errOut := runBeam("devmode", "renew")

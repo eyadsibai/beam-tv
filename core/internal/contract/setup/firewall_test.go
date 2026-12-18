@@ -155,7 +155,6 @@ func newLGHome(t *testing.T) *lgHome {
 	if r := h.Beam("tv", "status"); r.Code != 0 { // pairs
 		t.Fatalf("beam tv status: exit %d, stderr %q", r.Code, r.Err)
 	}
-	must(t, removeFile(h.Path("bash-runs")))
 	must(t, removeFile(h.Path(logFile)))
 	return h
 }

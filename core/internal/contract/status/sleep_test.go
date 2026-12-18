@@ -27,7 +27,7 @@ import (
 type sleepHome struct{ *home }
 
 func newSleep(t *testing.T) sleepHome {
-	h := sleepHome{newTV(t, goDoes)}
+	h := sleepHome{newTV(t)}
 	h.config(others, "")
 	h.Stub("tv-screen", "echo '{}'")
 	h.mkdir("units")
@@ -63,7 +63,7 @@ func (h sleepHome) startFire() *contract.Process {
 // startAsSystemd runs what a unit was given after its --, as systemd's user manager starts
 // it: from /, with its --setenv variables, and not the home's locale and time zone. (The
 // rest of the home's environment stays: what keeps a test's beam from the network and the
-// desktop, and the bash beam alone under BEAM_IMPL=python.) It must pass each of the home's
+// desktop.) It must pass each of the home's
 // folders, as the home has it: systemd's manager has none of them, and the seal won't have a
 // script set them, so one the unit left out is a failure here, not left to the home's.
 func (h sleepHome) startAsSystemd(args []string) *contract.Process {
@@ -281,6 +281,10 @@ func TestSleep_SetShownAndCancelled(t *testing.T) {
 	}
 	if want := "--on-calendar=" + when.Format("2006-01-02 15:04:05") + " UTC"; !slices.Contains(args, want) {
 		t.Errorf("systemd-run wasn't given %s: %q", want, args)
+	}
+	at := slices.Index(args, "--")
+	if at < 0 || len(args[at+1:]) != 5 || args[at+1] != h.Path("install/bin/beam") || !slices.Equal(args[at+2:at+5], []string{"--sleep-timer", "fire", "living"}) {
+		t.Errorf("systemd-run didn't target the installed Go beam for the timer: %q", args)
 	}
 	h.Beam("tv", "off", "--cancel").Want(0, "cancelled living's sleep timer\n", "")
 	h.wantStopped(name)
@@ -529,9 +533,15 @@ func TestSleep_OneSetBeforeTheUpdateThatStillWaits(t *testing.T) {
 	if h.off() {
 		t.Error("the TV is off")
 	}
-	if r := firing.Beam("-t", "living", "tv", "off"); r.Code != 0 {
+	r := firing.Beam("-t", "living", "tv", "off")
+	if r.Code != 0 {
 		t.Errorf("beam -t living tv off, firing: exit %d: %q", r.Code, r.Err)
 	}
+	h.untilOff()
+	// An existing installation's compatibility name can be used for the same
+	// old timer invocation, even though the launcher itself is gone.
+	h.sim.Set(to{"power": "on"})
+	firing.Run("beam-core", "beam", "-t", "living", "tv", "off").Want(0, r.Out, r.Err)
 	h.untilOff()
 }
 
@@ -548,7 +558,7 @@ func TestSleep_WithoutSystemdItWaitsByItself(t *testing.T) {
 	h.wantNone("living")
 }
 
-func TestSleep_WithoutSystemdAndBeamNoCoreInTheConfig(t *testing.T) {
+func TestSleep_LegacyConfigSettingDoesNotDisableTimer(t *testing.T) {
 	h := newSleep(t)
 	h.Stub("systemd-run", "exit 1")
 	h.config(others+"BEAM_NO_CORE=1\n", "")
@@ -559,8 +569,8 @@ func TestSleep_WithoutSystemdAndBeamNoCoreInTheConfig(t *testing.T) {
 }
 
 func TestSleepInAScene_ASceneSetsAndStopsIt(t *testing.T) {
-	// The sleep timer in a scene, whose lines the bash beam runs
-	h := newTV(t, bashRuns)
+	// The sleep timer in a scene, whose lines beam runs
+	h := newTV(t)
 	h.Stub("systemd-run", "exit 0")
 	h.Stub("systemctl", "exit 0")
 	h.scene("later", "tv off --in 1h\n")

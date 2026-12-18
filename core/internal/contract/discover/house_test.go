@@ -29,7 +29,7 @@ func questions(h contract.Heard) map[[2]string]bool {
 }
 
 func houseHome(t *testing.T) *home {
-	h := newHome(t, goDoes)
+	h := newHome(t)
 	h.write(`BEAM_TV_living="lg 192.0.2.10"` + "\nBEAM_SONOS_arc=192.0.2.16\n")
 	return h
 }
@@ -71,7 +71,7 @@ func TestHouse_EveryKindAsText(t *testing.T) {
 }
 
 func TestSetUpAs_ASpeakerOfAnyKindAndNeverATVAtItsAddress(t *testing.T) {
-	h := newHome(t, goDoes)
+	h := newHome(t)
 	h.write(`BEAM_SPEAKER_den="heos 192.0.2.17 pid=5"` + "\n" + `BEAM_SPEAKER_study="musiccast 192.0.2.18"` + "\n" +
 		`BEAM_TV_wrong="lg 192.0.2.17"` + "\n" + `BEAM_SPEAKER_odd="heos 192.0.2.9"` + "\n")
 	got, _ := h.discover(bravia, house[8], house[9])
@@ -86,7 +86,7 @@ func TestSetUpAs_ASpeakerOfAnyKindAndNeverATVAtItsAddress(t *testing.T) {
 
 // Devices that show what they are by one thing only, in one house: a search takes seconds.
 func TestRecognised_ByOneThingAlone(t *testing.T) {
-	h := newHome(t, goDoes)
+	h := newHome(t)
 	denon := "<deviceType>urn:schemas-denon-com:device:ACT-Denon:1</deviceType>"
 	pages := map[string]contract.Page{"/right.xml": page(description("The renderer", "Denon", "")),
 		"/other.xml": page(description("Not this one", "Denon", ""))}

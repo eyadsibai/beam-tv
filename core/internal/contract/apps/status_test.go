@@ -4,8 +4,6 @@ package apps
 
 import (
 	"encoding/json"
-	"os"
-	"slices"
 	"testing"
 
 	"github.com/eyadsibai/beam-tv/core/internal/contract"
@@ -20,7 +18,6 @@ func TestStatus_NamesTheAppAfterTheTVAnswers(t *testing.T) {
 	})
 	h.Config("BEAM_TV=living", `BEAM_TV_living="lg `+sim.Host()+`"`)
 	h.Beam("vol").Want(0, "volume:  12 \n", "Accept the pairing prompt on the TV...\n")
-	must(t, os.Remove(h.Path("core-runs")))
 
 	const id = "com.webos.app.livetv"
 	r := h.Beam("status", "--json")
@@ -37,12 +34,5 @@ func TestStatus_NamesTheAppAfterTheTVAnswers(t *testing.T) {
 	must(t, json.Unmarshal([]byte(r.Out), &state))
 	if state.TV.App != id || state.TV.Name != "Live TV" || state.TV.Builtin != "liveTv" {
 		t.Errorf("app on screen: %+v", state.TV)
-	}
-	runs := h.CoreRuns()
-	slices.Sort(runs) // the shell asks for the TV and the sleep timers in parallel
-	if contract.InGo() {
-		wantList(t, "Go dispatch", runs, []string{"beam status --json"})
-	} else {
-		wantList(t, "Bash dispatch", runs, []string{"beam --app-name " + id, "beam --sleep-timer status --json", "tv status"})
 	}
 }

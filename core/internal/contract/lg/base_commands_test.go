@@ -67,13 +67,11 @@ func TestLGPairing_StalledHandshake(t *testing.T) {
 	h := newTV(t)
 	h.sim.Set(to{"stall_handshakes": 1})
 	args := []string{"tv", "vol"}
-	before := len(h.coreRuns())
 	p := h.start(args...)
 	// The retry deadline starts once the simulator has accepted and stalled the handshake.
 	h.Until("the first stalled handshake", func() bool { return p.Ended() || h.state().Stalled > 0 })
 	h.Within(5*time.Second, "beam to finish after the stalled handshake", p.Ended)
 	p.Wait().Want(0, "volume:  12 \n", "")
-	h.ranAsBeam(t, before, args)
 	if got := h.state().Stalled; got != 1 {
 		t.Errorf("handshakes stalled %d, want one", got)
 	}

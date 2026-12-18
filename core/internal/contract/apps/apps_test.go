@@ -9,15 +9,11 @@
 // app buttons from `beam apps --json` and name what's on screen from `beam status --json`;
 // the caster lists `beam videos`; the remotes search YouTube with `beam youtube search`.
 //
-// The same tests run against the bash beam and its Python (BEAM_IMPL=python) and the Go
-// one. tests/contract/test_beam_status.py has more of the same, against the LG simulator,
-// which has no Go twin yet; tests/contract/test_beam_lg_youtube.py has a search with an LG
-// TV set up. Here a Samsung TV is the simulator in internal/sim/samsung, an LG TV is one that
-// doesn't answer (with, or without, the list Beam saved of its apps), and the rest need no
-// TV to answer at all.
+// The TV fixtures are the Samsung simulator, an LG TV that doesn't answer (with,
+// or without, the cached app list), and the kinds that need no TV to answer.
 //
 // This file is what the tests share, and beam apps; search_test.go is the search,
-// names_test.go the app on screen, videos_test.go the videos.
+// status_test.go the app on screen, videos_test.go the videos.
 package apps
 
 import (
@@ -105,7 +101,9 @@ func wantList(t *testing.T, what string, got, want []string) {
 // samsungTV is the Samsung simulator, for this test alone.
 func samsungTV(t *testing.T) *contract.Sim {
 	t.Helper()
-	return contract.NewSim(t, func() (contract.Simulator, error) { return samsung.Start(samsung.Options{}) })
+	return contract.NewSim(t, func() (contract.Simulator, error) {
+		return samsung.Start(samsung.Options{Host: contract.Loopback(t, samsung.Ports...)})
+	})
 }
 
 // asks is how many times the Samsung simulator has been asked for its list of apps.
@@ -513,4 +511,14 @@ func TestApps_AnotherAddressForTheSameTV(t *testing.T) {
 		t.Error("the TV set up was given the list of the one at SAMSUNGTV_HOST")
 	}
 	wantList(t, "set up", idOrReason(got.Apps), []string{"Netflix", "Plex"})
+}
+
+// The apps helper must use the same one-address lease as the other device
+// contracts, including the Linux rehearsal of the macOS runner.
+func TestSamsungSimulatorUsesContractLoopback(t *testing.T) {
+	t.Setenv("BEAM_TEST_ONE_LOOPBACK", "1")
+	sim := samsungTV(t)
+	if got := sim.Host(); got != "127.0.0.1" {
+		t.Fatalf("Samsung apps simulator bypassed the single loopback lease: %s", got)
+	}
 }

@@ -334,6 +334,7 @@ func TestCast_TheEnd(t *testing.T) {
 // what it shows.
 func TestCast_ATVWithNoRemote(t *testing.T) {
 	d := newDesk(t, dlnaTV)
+	d.Home = d.With("BEAM_LOG_DEBUG=1")
 	d.startCaster(casting("idle"))
 	d.start()
 	quiet(2 * time.Second)
@@ -345,9 +346,9 @@ func TestCast_ATVWithNoRemote(t *testing.T) {
 	if id, artist := d.prop(rootIface, "Identity"), d.metadata()["xesam:artist"]; id != "Living room TV" || len(artist.([]any)) != 1 || artist.([]any)[0] != "TV" {
 		t.Errorf("Identity %q, artist %q", id, artist)
 	}
-	for _, run := range d.CoreRuns() {
-		if strings.Contains(run, "tv") || strings.Contains(run, "status") {
-			t.Errorf("beam-core ran: %q", run)
+	for _, line := range strings.Split(d.logged(), "\n") {
+		if strings.Contains(line, " tv status: exit ") || strings.Contains(line, " beam DEBUG ") && strings.Contains(line, " status: exit ") {
+			t.Errorf("beam mpris asked a casting-only TV: %s", line)
 		}
 	}
 }

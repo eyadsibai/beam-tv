@@ -10,8 +10,6 @@ import (
 	"syscall"
 	"testing"
 	"time"
-
-	"github.com/eyadsibai/beam-tv/core/internal/contract"
 )
 
 var regexpMust = regexp.MustCompile
@@ -32,7 +30,7 @@ func TestLines(t *testing.T) {
 	h.Beam("movie").Want(0, "> beam cast pause  \n"+cast+"> beam cast https://example.com/v#t=10\n"+cast+
 		"> beam   cast stop\n"+cast, castErr+castErr+castErr)
 	wantRan(t, h, box+"pause", box+"play https://example.com/v#t=10", box+"stop")
-	goRan(t, h, "beam movie")
+
 	logLine(t, h, `INFO \[\d+\] scene: exit 0 in \S+`)
 }
 
@@ -47,38 +45,28 @@ func TestWords(t *testing.T) {
 	h.Beam("quoted").Want(0, "> beam cast '/tmp/My Film.mkv' \"it's.mkv\"\n"+cast+
 		"> beam cast a\\ b 'c\\d' \"e\\\"f\\g\" ''\r\n"+cast, castErr+castErr)
 	wantRan(t, h, box+"play /tmp/My Film.mkv it's.mkv", box+"play a b c\\d e\"f\\g ")
-	goRan(t, h, "beam plain", "beam quoted")
-}
 
-// fixed260 skips a test of what #260 put right in the Go beam: the bash beam, which runs a
-// scene only without beam-core (BEAM_NO_CORE=1, one from before), keeps the faults.
-func fixed260(t *testing.T) {
-	t.Helper()
-	if !contract.InGo() {
-		t.Skip("#260 is fixed in Go only: the bash beam reads a comment before the quotes and runs a line before it reads the rest, until its scene runner goes with PR B")
-	}
 }
 
 // A # inside quotes is part of the word; one that starts a word outside them is a comment,
 // quotes in it too (#260)
 func TestAHashInQuotes(t *testing.T) {
-	fixed260(t)
 	h := newHome(t)
 	scene(t, h, "movie", "cast \"Movie #1.mkv\" 'a #b'   # the film\ncast pause # it's on\n")
 	h.Beam("movie").Want(0, "> beam cast \"Movie #1.mkv\" 'a #b'  \n"+cast+"> beam cast pause\n"+cast, castErr+castErr)
 	wantRan(t, h, box+"play Movie #1.mkv a #b", box+"pause")
-	goRan(t, h, "beam movie")
+
 }
 
 // A mistake in any line of a scene, or of a scene it runs, stops it before its first line,
 // naming the file and the line (#260)
 func TestAMistakeStopsItBeforeItsFirstLine(t *testing.T) {
-	fixed260(t)
 	h := newHome(t)
 	for _, c := range []struct{ text, why string }{
 		{"cast pause\ncast \"Movie #1.mkv\ncast next\n", "2: a quote that isn't closed"},
 		{"cast pause\n\n# the rest\ncast 'it\n", "4: a quote that isn't closed"},
 		{"cast pause\ncast 'next' \\\n", "2: a \\ at the end of the line"}, // (with a quote: as a shell reads it)
+		{"pleh\ncast next\n", "1: unknown command or scene 'pleh' (beam --help, beam scenes)"},
 		{"cast pause\npleh\ncast next\n", "2: unknown command or scene 'pleh' (beam --help, beam scenes)"},
 		// a TV's name before the command is for beam's command line, not a scene's
 		{"cast pause\nkitchen cast pause\n", "2: unknown command or scene 'kitchen' (beam --help, beam scenes)"},
@@ -112,7 +100,7 @@ func TestAMistakeStopsItBeforeItsFirstLine(t *testing.T) {
 	h.Beam("movie").Want(1, "", "beam: "+youtube+":2: unknown command or scene 'pleh' (beam --help, beam scenes); "+
 		"nothing in the scene ran\n")
 	wantRan(t, h)
-	goRan(t, h, "beam movie")
+
 	// a quote left open: the log says which line, of which scene
 	scene(t, h, "movie", "cast pause\ncast 'it\n")
 	h.Beam("movie").Want(1, "", "beam: "+h.Path("config/beam/scenes/movie")+":2: a quote that isn't closed; nothing in the scene ran\n")
@@ -125,7 +113,6 @@ func TestAMistakeStopsItBeforeItsFirstLine(t *testing.T) {
 
 // An empty --tv= or --speaker= is the default one, and fine; a speaker's address is too
 func TestAnEmptyName(t *testing.T) {
-	fixed260(t)
 	h := newHome(t)
 	scene(t, h, "movie", "--tv= cast pause\n--speaker=127.0.0.12 cast next\n")
 	h.Beam("movie").Want(0, "> beam --tv= cast pause\n"+cast+"> beam --speaker=127.0.0.12 cast next\n"+cast, castErr+castErr)
@@ -145,7 +132,7 @@ func TestAnotherTV(t *testing.T) {
 	h.Beam("kitchen", "movie").Want(0, "> beam cast pause\n"+cast+"> beam -t kitchen cast next\n"+cast+
 		"> beam --tv=box cast stop\n"+cast, castErr+castErr+castErr)
 	wantRan(t, h, kitchen+"pause", kitchen+"next", box+"stop")
-	goRan(t, h, "beam movie", "beam -t kitchen movie", "beam kitchen movie")
+
 }
 
 func TestAnotherSpeaker(t *testing.T) {
@@ -159,7 +146,7 @@ func TestAnotherSpeaker(t *testing.T) {
 	h.Beam("-s", "arc", "movie").Want(0, out, castErr+castErr+castErr+castErr)
 	wantRan(t, h, "cast [box dlna 127.0.0.9 arc] pause", "cast [box dlna 127.0.0.9 den] next",
 		"cast [box dlna 127.0.0.9 arc] stop", "cast [kitchen chromecast 127.0.0.10 arc] play")
-	goRan(t, h, "beam movie", "beam -s arc movie")
+
 }
 
 // A line that fails stops the scene, with its exit code
@@ -171,14 +158,12 @@ func TestALineThatFails(t *testing.T) {
 	scene(t, h, "other", "-t kitchen cast pause\ncast next\n")
 	h.With("STUB_EXIT=3").Beam("other").Want(3, "> beam -t kitchen cast pause\n"+cast, castErr)
 	wantRan(t, h, kitchen+"pause")
-	goRan(t, h, "beam movie", "beam other")
+
 	logLine(t, h, `ERROR \[\d+\] scene: exit 7 in \S+(?:: .*)?`)
 	// its line by the file's lines, comments and blank ones too
 	scene(t, h, "third", "# the film\n\ncast pause\n")
 	h.With("STUB_EXIT=5").Beam("third").Want(5, "> beam cast pause\n"+cast, castErr)
-	if contract.InGo() {
-		logLine(t, h, `ERROR \[\d+\] scene: exit 5 in \S+: its line 3 \(beam cast pause\) ended with exit 5`)
-	}
+	logLine(t, h, `ERROR \[\d+\] scene: exit 5 in \S+: its line 3 \(beam cast pause\) ended with exit 5`)
 }
 
 // A scene runs another; a scene's name wins over a TV's
@@ -192,7 +177,7 @@ func TestScenesInScenes(t *testing.T) {
 	h.Beam("kitchen").Want(0, "> beam cast pause\n"+cast, castErr)
 	h.Beam("kitchen", "extra").Want(0, "> beam cast pause\n"+cast, castErr)
 	wantRan(t, h, box+"pause", box+"pause")
-	goRan(t, h, "beam a", "beam kitchen", "beam kitchen extra")
+
 }
 
 // The TV and speaker are worked out first: one that isn't there stops it before its first line
@@ -210,7 +195,7 @@ func TestUnknown(t *testing.T) {
 	for _, args := range [][]string{{"pleh"}, {"pleh", "x"}, {"-t", "kitchen", "pleh"}, {"kitchen", "pleh"}} {
 		h.Beam(args...).Want(1, "", "beam: unknown command or scene 'pleh' (beam --help, beam scenes)\n")
 	}
-	goRan(t, h, "beam pleh", "beam pleh x", "beam -t kitchen pleh", "beam kitchen pleh")
+
 	logLine(t, h, `ERROR \[\d+\] unknown: exit 1 in \S+: unknown command or scene '…' \(beam --help, beam scenes\)`)
 }
 
@@ -222,7 +207,7 @@ func TestYoutube(t *testing.T) {
 		"'beam youtube' with nothing after it still runs it, but beam web and the MCP server hide it; rename it: mv "+
 		path+" "+path+"-scene\n"+castErr)
 	wantRan(t, h, box+"pause")
-	goRan(t, h, "beam youtube")
+
 }
 
 // beam use in a scene changes the current TV for what runs after the scene, not for the
@@ -235,7 +220,7 @@ func TestALineThatChangesTheTV(t *testing.T) {
 		"> beam cast pause\n"+cast, castErr)
 	wantRan(t, h, box+"pause")
 	h.Beam("tvs").Want(0, "  box            dlna       127.0.0.9\n* kitchen        chromecast 127.0.0.10\n", "")
-	goRan(t, h, "beam movie")
+
 }
 
 // The lines that aren't for another TV or speaker are for the one the scene was told, which
@@ -248,7 +233,7 @@ func TestTheScenesTV(t *testing.T) {
 	scene(t, h, "renew", "devmode renew\n")
 	h.Beam("renew").WantMatch(1, `> beam devmode renew\n`, `(?s).*developer\.lge\.com.*`) // lg1's, not box's
 	h.Beam("-t", "box", "renew").Want(1, "> beam devmode renew\n", "beam: devmode is for LG webOS TVs only\n")
-	goRan(t, h, "beam renew", "beam -t box renew")
+
 }
 
 // A scene stopped (a TERM) goes on to no other line, and ends by that signal
@@ -265,7 +250,7 @@ func TestStopped(t *testing.T) {
 		t.Errorf("beam movie, stopped: exit %d, want the TERM's; stdout %q, stderr %q", r.Code, r.Out, r.Err)
 	}
 	wantRan(t, h, "cast play slow")
-	goRan(t, h, "beam movie")
+
 }
 
 // A scene that runs itself, or scenes that run each other, are said before anything runs,
@@ -273,9 +258,6 @@ func TestStopped(t *testing.T) {
 // changed meanwhile), instead of running ever more copies of beam until the computer runs
 // out. (The bash beam ran them in one process until bash crashed.)
 func TestARunThatGoesRound(t *testing.T) {
-	if !contract.InGo() {
-		t.Skip("the bash beam runs such a scene until bash runs out of memory")
-	}
 	h := newHome(t)
 	r := scene(t, h, "r", "cast pause\nr\ncast next\n")
 	h.Beam("r").Want(1, "", "beam: "+r+":2: the scene 'r' runs itself; nothing in the scene ran\n")
@@ -313,13 +295,12 @@ func TestARunThatGoesRound(t *testing.T) {
 	near := h.Path("config/beam/scenes/near")
 	h.Beam("top").Want(1, "", "beam: "+near+":2: scenes run inside scenes more than 10 deep, at the scene 'nearer'; nothing in the scene ran\n")
 	wantRan(t, h)
-	goRan(t, h, "beam r", "beam a", "beam s0", "beam s8", "beam s10", "beam top")
+
 }
 
 // A scene that many of its lines run is read once: ten wide and eight deep, read each time,
 // would be a hundred million reads before the mistake on the last line is found
 func TestAWideSceneIsReadOnce(t *testing.T) {
-	fixed260(t)
 	h := newHome(t)
 	for i := 1; i < 8; i++ {
 		scene(t, h, fmt.Sprintf("w%d", i), strings.Repeat(fmt.Sprintf("w%d\n", i+1), 10))

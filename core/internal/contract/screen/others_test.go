@@ -39,6 +39,7 @@ func sameLog(text string) string {
 
 func TestOldAndNew_EachStopsTheOthers(t *testing.T) {
 	h := newHome(t)
+	h.InstallLegacyScreen()
 	waiting := "screen:  %s, waiting for Moonlight, audio: %s\n"
 	for _, pair := range [][2]version{{oldOne, newOne}, {newOne, oldOne}} {
 		first, other := pair[0], pair[1]
@@ -91,6 +92,7 @@ func runText(h *desktop.Home) string {
 func TestOldAndNew_EachGoesOnWithTheOthers(t *testing.T) {
 	// (the old one doesn't see in the new one's log who's connected)
 	h := newHome(t)
+	h.InstallLegacyScreen()
 	first, second := oldOne, newOne
 	first.run(h, extended, "on")
 	h.Connect(true)

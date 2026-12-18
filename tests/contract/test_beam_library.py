@@ -441,17 +441,11 @@ class TheConfigsOwnSettings(LibraryTestCase):
     """What the config sets besides the library's line counts: a proxy. (Settings that aren't
     plain values are refused: core/internal/contract/config's TestTheLibrary.)"""
 
-    runs_bash = True   # the bash compatibility launcher can read the settings before calling Go
 
     def does(self, *args, code=0, **kw):
         p = self.home.beam("library", *args, **kw)
         self.assertEqual(p.returncode, code, p.stderr)
         return p.stdout.decode()
-
-    def by_go(self):
-        """A config anyone can read needs no bash."""
-        if harness.IMPL == "go":
-            self.no_bash_ran("a plain config's library")
 
     def test_a_proxy(self):
         self.put("jf")
@@ -462,7 +456,6 @@ class TheConfigsOwnSettings(LibraryTestCase):
                    f"HTTP_PROXY={self.jf.url}\nNO_PROXY=\n")
         self.assertEqual(len(json.loads(self.does("recent", "--json"))), 2)
         self.assertTrue(self.jf.asked[0].address.startswith(away + "/Items?"), self.jf.asked[0])
-        self.by_go()
 
     def test_one_that_cant_be_read(self):
         if os.geteuid() == 0:
@@ -475,8 +468,7 @@ class TheConfigsOwnSettings(LibraryTestCase):
                 p = self.home.beam("library", *args)
                 self.assertEqual((p.returncode, p.stdout), (1, b""), p.stderr)
                 self.assertRegex(p.stderr.decode(), "(?i)permission denied")
-                if harness.IMPL == "go":
-                    self.assertEqual(p.stderr.decode(), f"beam: can't read {self.home.config}: permission denied\n")
+                self.assertEqual(p.stderr.decode(), f"beam: can't read {self.home.config}: permission denied\n")
         self.home.config.chmod(0o600)
         self.assertEqual(self.saved_token("px")["token"], stub.TOKEN)
 
@@ -791,7 +783,6 @@ class Words(LibraryTestCase):
         self.fails("library", "zanzibar", err="beam: unknown command 'zanzibar' (beam library --help)\n")
 
 
-@unittest.skipUnless(harness.IMPL == "go", "what Go does otherwise, on purpose (docs/go-redesign.md)")
 class GoOnly(LibraryTestCase):
     def test_a_current_tv_thats_gone_is_no_matter(self):
         self.put("px")

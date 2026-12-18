@@ -13,6 +13,7 @@ with a TV that's off, nothing runs (waking it would reach a soundbar over HDMI-C
 import io
 import json
 import os
+import pathlib
 import signal
 import subprocess
 import sys
@@ -20,6 +21,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import e2e  # noqa: E402
@@ -66,7 +68,7 @@ def child(out, how):
             try:
                 orig()
             finally:
-                p = inst.run("-s", SPEAKER, "vol", TOUCH, impl="bash")
+                p = inst.run("-s", SPEAKER, "vol", TOUCH)
                 assert p.returncode == 0, p.stderr
         return touched
     for name in ("restore_tv", "restore_some_tv"):
@@ -105,7 +107,7 @@ def child(out, how):
         and a TV journey before it left the TV's own volume elsewhere."""
         rt.write_config(link=SPEAKER)
         for args in (("vol", rt.saved_speaker["volume"] + 2), ("mute",)):
-            p = inst.run(*args, impl="bash")
+            p = inst.run(*args)
             assert p.returncode == 0, (args, p.stderr)
         assert den.state()["volume"] == rt.saved_speaker["volume"] + 2 and den.state()["muted"], den.state()
         sim.sim.set(volume=45, muted=True)
@@ -127,21 +129,109 @@ def child(out, how):
         return
     mid_journey()
     if how == "inflight":
-        # a journey's beam vol, its beam-core speaker slow to start (BEAM_CORE_BIN, a wrapper
-        # that waits 4 s before that, and only it): still going when the signal comes, past the
-        # point where beam chose the speaker, and it must never reach den
+        # Hold a journey's actual packaged beam invocation before it can reach den.
+        # Both the launcher and its sleep belong to the tracked group, which must die.
         mark = inst.root / "slow-speaker-started"
-        slow = inst.root / "slow-core"
-        slow.write_text(f'#!/bin/sh\ncase "$1" in speaker) touch "{mark}"; sleep 4 ;; esac\n'
-                        f'exec "{inst.bin_dir / "beam-core"}" "$@"\n')
+        slow = inst.root / "slow-beam"
+        slow.write_text(f'#!/bin/sh\ntouch "{mark}"\nsleep 4\nexec "$@"\n')
         slow.chmod(0o755)
-        proc = inst.popen("vol", rt.saved_speaker["volume"] + IN_FLIGHT, impl="bash", env={"BEAM_CORE_BIN": str(slow)},
+        proc = inst.popen("vol", rt.saved_speaker["volume"] + IN_FLIGHT, launcher=slow,
                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         e2e.wait_for(mark.exists, timeout=20, what="the slow beam run to start")
         in_flight["pgid"] = proc.pid
     sig = {"sigterm": signal.SIGTERM, "sigint": signal.SIGINT, "inflight": signal.SIGTERM}[how]
     os.kill(os.getpid(), sig)   # on_signal: restore, end the session, exit 128 + sig
     raise AssertionError(f"{how} didn't end the run")
+
+
+class HarnessSafety(unittest.TestCase):
+    def test_wake_only_the_selected_lg(self):
+        argv = ["/staged/beam", "on"]
+        env = {"BEAM_NO_DISCOVERY": "1"}
+        info = {"name": "living", "host": "192.0.2.20", "mac": "02:00:00:00:00:20"}
+        profile = {**info, "kind": "lg"}
+        with mock.patch.object(e2e, "read_profiles", return_value=({"living": profile}, {})) as read:
+            command, wake_env = e2e.real_wake_command(argv, env, info)
+            self.assertEqual(command, ["/staged/beam", "-t", "living", "on"])
+            self.assertEqual(wake_env, {"BEAM_NO_DISCOVERY": "0", "LGTV_HOST": info["host"]})
+            self.assertEqual(env, {"BEAM_NO_DISCOVERY": "1"})
+            read.assert_called_once_with(pathlib.Path(argv[0]), env)
+
+    def test_wake_refuses_other_commands_or_targets(self):
+        argv = ["/staged/beam", "on"]
+        env = {"BEAM_NO_DISCOVERY": "1"}
+        info = {"name": "living", "host": "192.0.2.20", "mac": "02:00:00:00:00:20"}
+        profile = {**info, "kind": "lg"}
+        for command, selection, profiles in (
+                (["/staged/beam", "discover"], info, ({"living": profile}, {})),
+                (argv, {**info, "host": "LGwebOSTV.local"}, ({"living": profile}, {})),
+                (argv, {**info, "mac": ""}, ({"living": profile}, {})),
+                (argv, info, ({"living": {**profile, "host": "192.0.2.21"}}, {})),
+                (argv, info, ({"living": {**profile, "mac": "02:00:00:00:00:21"}}, {})),
+                (argv, info, ({"living": profile, "other": profile}, {})),
+                (argv, info, ({"living": profile}, {"den": {"host": "192.0.2.22"}}))):
+            with self.subTest(command=command, selection=selection, profiles=profiles):
+                with mock.patch.object(e2e, "read_profiles", return_value=profiles):
+                    with self.assertRaises((AssertionError, ValueError)):
+                        e2e.real_wake_command(command, env, selection)
+
+    def test_real_config_copies_only_the_selected_profile_and_nonempty_key(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            conf, dest = root / "fixtures", root / "dest"
+            keys = conf / "keys"
+            keys.mkdir(parents=True)
+            profile = {"name": "living", "kind": "lg", "host": "192.0.2.20", "mac": "02:00:00:00:00:20",
+                       "speaker": "den"}
+            profiles = {"living": profile, "other": {"name": "other", "kind": "lg", "host": "192.0.2.21"}}
+            speakers = {"den": {"name": "den", "kind": "sonos", "host": "192.0.2.22"}}
+            key = keys / "living.lg-client-key"
+            (keys / "living.lg-devmode-token").write_text("private-token\n")
+            (keys / "other.lg-client-key").write_text("another-key\n")
+            with mock.patch.object(e2e, "real_settings", return_value=(conf, profiles, speakers)):
+                for invalid in (None, " \n"):
+                    if invalid is not None:
+                        key.write_text(invalid)
+                    with self.assertRaisesRegex(SystemExit, "has no pairing key"):
+                        e2e.copy_real_config(dest, profile["host"], include_devmode=False)
+                self.assertFalse(dest.exists())
+                key.write_text("fixture-client-key\n")
+                os.utime(key, (1000000000, 1000000000))
+                info = e2e.copy_real_config(dest, profile["host"], include_devmode=False)
+            self.assertIsNone(info["speaker"])
+            self.assertEqual((dest / "config").read_text(),
+                             "BEAM_TV=living\nBEAM_TV_living='lg 192.0.2.20 mac=02:00:00:00:00:20'\n")
+            copied = list((dest / "keys").iterdir())
+            self.assertEqual([p.name for p in copied], [key.name])
+            self.assertEqual(copied[0].read_bytes(), key.read_bytes())
+            self.assertEqual(copied[0].stat().st_mtime_ns, key.stat().st_mtime_ns)
+            self.assertEqual(copied[0].stat().st_mode & 0o777, 0o600)
+
+    def test_profile_copy_is_private_and_registered_before_read(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            config = root / "config"
+            config.write_text("BEAM_TV_living='lg 192.0.2.20'\n")
+            learned = root / "learned"
+            learned.write_text("TEST_PRIVATE_SETTING=value\n")
+            cleanup = []
+
+            def read(beam, env):
+                scratch = pathlib.Path(env["HOME"])
+                self.assertIn(scratch, cleanup)
+                for original, copied in ((config, scratch / "config/beam/config"),
+                                         (learned, scratch / "state/beam/learned")):
+                    self.assertEqual(copied.read_bytes(), original.read_bytes())
+                    self.assertEqual(copied.stat().st_mode & 0o777, 0o600)
+                return {}, {}
+
+            with (mock.patch.object(e2e.harness, "reap_home_on_exit"),
+                  mock.patch.object(e2e.harness, "remove_on_exit", side_effect=cleanup.append),
+                  mock.patch.object(e2e, "install_beam", return_value=pathlib.Path("/staged/beam")),
+                  mock.patch.object(e2e, "read_profiles", side_effect=read)):
+                self.assertEqual(e2e.read_profile_files(config, learned), ({}, {}))
+            self.assertEqual(len(cleanup), 1)
+            self.assertFalse(cleanup[0].exists())
 
 
 class RealRestoreDrill(unittest.TestCase):
@@ -170,9 +260,7 @@ class RealRestoreDrill(unittest.TestCase):
         if e2e.REAL:
             self.skipTest("a drill on the simulators; in real mode it isn't run")
         env = {**os.environ, "BEAM_E2E_NETNS": ""}   # no second Wake-on-LAN listener beside the session's
-        core = e2e.beam_core()
-        if core:
-            env["BEAM_CORE"] = str(core)
+        env["BEAM_E2E_BEAM"] = str(e2e.beam_executable())
         p = subprocess.run([sys.executable, "-B", os.path.abspath(__file__), "--child", out, how], env=env,
                            capture_output=True, text=True, timeout=600, check=False)
         if p.returncode == 0 and "SKIP" in p.stdout:

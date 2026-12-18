@@ -125,6 +125,22 @@ func TestFromBeam_Headless(t *testing.T) {
 	h.Untouched(nil)
 }
 
+func TestFromBeam_ExplicitScreenWords(t *testing.T) {
+	h := newHome(t)
+	h.Beam("screen", "extend").Want(0, extended, "")
+	want := streamOn
+	want.Audio = "tv"
+	b, err := json.MarshalIndent(want, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.Beam("screen", "status", "--json").Want(0, string(b)+"\n", "")
+	h.Beam("screen", "off").Want(0, off, "")
+	h.Beam("headless", "on").Want(0, headless, "")
+	h.Beam("screen", "off").Want(0, off, "")
+	h.Untouched(nil)
+}
+
 func TestFromBeam_BeamStatusHasIt(t *testing.T) {
 	h := newHome(t)
 	h.Screen("on").Want(0, extended, "")
@@ -391,4 +407,24 @@ func TestOnAndOff_OptionsAndSettings(t *testing.T) {
 	h.Reset(append(append([]string{}, desktop.OtherTV...), "TV_SCREEN_LAYOUT=mirror", "TV_SCREEN_AUDIO=local")...)
 	h.Screen("on").Want(0, local(mirrored), "")
 	h.With("TV_SCREEN_LAYOUT=mirror").Screen("on", "--extend", "--audio").Want(0, extended, "")
+}
+
+func TestOnAndOff_SettingsThatArentPlain(t *testing.T) {
+	h := newHome(t)
+	h.Reset(append(append([]string{}, desktop.OtherTV...), `TV_SCREEN_MODE="1920x1080@$(echo 120)"`)...)
+	why := h.Path("config/beam/config") + ":3: settings are plain values, which Beam doesn't run as shell: write the value out, as TV_SCREEN_MODE=value\n"
+	for _, command := range []struct {
+		run    func(...string) *contract.Result
+		prefix string
+	}{{h.Screen, "tv-screen"}, {func(args ...string) *contract.Result { return h.Beam(append([]string{"screen"}, args...)...) }, "beam"}} {
+		for _, action := range []string{"on", "off"} {
+			command.run(action).Want(2, "", command.prefix+": "+why)
+		}
+		h.Untouched(nil)
+		if got := h.Acts(); len(got) != 0 {
+			t.Errorf("screen changed the desktop with a refused config: %q", got)
+		}
+	}
+	h.Reset(desktop.OtherTV...)
+	h.Screen("dance").Want(1, "", unknown)
 }

@@ -20,13 +20,9 @@ import (
 )
 
 // The speakers: beam vol, mute and unmute through the speaker linked to the TV (or picked
-// with -s), whatever the TV's kind, and beam sonos's own commands. What the bash beam did
-// with sonos.py and speaker.py, Go does with the speaker's driver. beam sonos <anything
-// else> is soco-cli's (soco.go), and beam-core speaker is the bash beam's way to the same
-// drivers (speakertool.go).
+// with -s), and beam sonos's own commands. Other Sonos commands use optional soco-cli.
 
-// tvKinds are the kinds of TV the bash beam knows: for any other it stops before a command,
-// saying so, and Go leaves that to it.
+// tvKinds lists the supported TV kinds; an empty kind uses LG discovery.
 var tvKinds = map[string]bool{"": true, "lg": true, "samsung": true, "androidtv": true, "dlna": true,
 	"chromecast": true, "cec": true}
 
@@ -53,18 +49,18 @@ type speakerCommand struct {
 	setup error // why the speaker can't be used as it's set up (sp is nil then)
 }
 
-// openSpeaker is the speaker c, with its kind's voice; false when Go doesn't have its
-// driver (or can't use it as set up, and its voice has no words for that), so the bash beam
-// must do the command.
+// speakerSetupError reports a configured kind with no driver.
+func (b *beam) speakerSetupError(c device.SpeakerConfig) int {
+	return b.die(fmt.Sprintf("speaker %s has an unknown kind '%s' (sonos, heos or musiccast)", or(c.Name, c.Host), c.Kind))
+}
+
+// openSpeaker is the configured speaker with its kind's voice.
 func (b *beam) openSpeaker(c device.SpeakerConfig) (*speakerCommand, bool) {
 	v, ok := speakerVoices[c.Kind]
 	if !ok || !device.HasSpeaker(c.Kind) {
 		return nil, false
 	}
 	sp, err := device.OpenSpeaker(c)
-	if err != nil && !v.saysSetup {
-		return nil, false
-	}
 	return &speakerCommand{beam: b, sp: sp, voice: v, setup: err}, true
 }
 
@@ -225,24 +221,27 @@ func (b *beam) sonos(ctx context.Context, args []string, spk *config.Dict) int {
 	if !sonosOwn[args[0]] {
 		return b.soco(host, args)
 	}
-	c, ok := b.openSpeaker(device.SpeakerConfig{Name: name, Kind: kind, Host: host})
+	cfg := device.SpeakerConfig{Name: name, Kind: kind, Host: host}
+	c, ok := b.openSpeaker(cfg)
 	if !ok {
-		return b.declined()
+		return b.speakerSetupError(cfg)
+	}
+	if c.setup != nil {
+		return c.usage(c.setup.Error(), c.voice.badCode)
 	}
 	cmd, ok := c.sp.(device.SonosCommander)
 	if !ok {
-		return b.declined()
+		return b.die("can't use the configured Sonos")
 	}
 	return c.sonosCommand(ctx, cmd, args[0], args[1:])
 }
 
-// sonosUsage is what each of them takes (and the hidden tool's status).
+// sonosUsage gives the usage of each supported Sonos command.
 var sonosUsage = map[string]string{
 	"volume":          "beam sonos volume [N]",
 	"relative_volume": "beam sonos relative_volume N",
 	"mute":            "beam sonos mute [on|off]",
 	"playback":        "beam sonos playback",
-	"status":          "beam-core speaker sonos HOST status",
 }
 
 // sonosCommand is one of beam sonos's own commands: its arguments checked before the
@@ -309,13 +308,12 @@ type speakerVoice struct {
 	badVolume string // what a vol that isn't a level says
 	badCode   int    // and its exit code
 	refuses   bool   // a vol past 100, with spaces or of more than three digits is bad too, as speaker.py had it; sonos.py held it to 100
-	saysSetup bool   // a speaker that can't be used as it's set up (a bad port=) is said, exit badCode; else it's the bash beam's to say
 }
 
 // speakerPy is the voice of the kinds speaker.py drove.
 func speakerPy(name string) speakerVoice {
 	return speakerVoice{tool: "speaker", name: name, badVolume: "the volume is a number from 0 to 100", badCode: 2,
-		refuses: true, saysSetup: true}
+		refuses: true}
 }
 
 // speakerVoices are the voices of the kinds of speaker Go has.

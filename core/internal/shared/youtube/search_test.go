@@ -172,3 +172,28 @@ func TestHideSearch(t *testing.T) {
 		}
 	}
 }
+
+// These original log cases combine the search, encoded queries, and a different
+// private link in one multiline tool failure.
+func TestRetiredLogSearchFixtures(t *testing.T) {
+	const link = "https://www.youtube.com/watch?v=dQw4w9WgXcQ&token=s3cretT0ken"
+	text := "[youtube:search] Downloading page 1\n" +
+		"ERROR: [youtube] 'Cats  And Dogs' query failed\n" +
+		"ERROR: no results for cats%20and%20dogs\n" +
+		"WARNING: ytsearch15 took long\n" +
+		"ERROR: Unsupported URL: " + link + "\nERROR: unable to download"
+	const hidden = "(a line about the search, left out)"
+	want := strings.Repeat(hidden+"\n", 4) + "ERROR: Unsupported URL: the link\nERROR: unable to download"
+	if got := hideSearch(text, " cats and   dogs "); got != want {
+		t.Errorf("hideSearch returned %q, want %q", got, want)
+	}
+	text = "ERROR: no results for cats https://example.test/x\nERROR: done"
+	if got := hideSearch(text, "cats https://example.test/x"); got != hidden+"\nERROR: done" {
+		t.Errorf("hideSearch with link in query = %q", got)
+	}
+	const original = "no results for CATS  and Dogs at cats%20and%20dogs, cats+and+dogs"
+	const redacted = "no results for the search at the search, the search"
+	if got := nameNoSearch(original, " cats and dogs "); got != redacted {
+		t.Errorf("nameNoSearch = %q, want %q", got, redacted)
+	}
+}

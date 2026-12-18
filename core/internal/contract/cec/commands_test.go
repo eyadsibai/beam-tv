@@ -68,7 +68,7 @@ func TestStatus_ABusyBus(t *testing.T) {
 // statusJSON is beam status --json for a TV that's on, with each old text (there once) as new.
 func statusJSON(t *testing.T, oldnew ...string) string {
 	t.Helper()
-	s := contract.Golden(t, "status.json")
+	s := contract.StatusGolden(t, "status.json")
 	for i := 0; i < len(oldnew); i += 2 {
 		if !strings.Contains(s, oldnew[i]) {
 			t.Fatalf("status.json has no %q", oldnew[i])

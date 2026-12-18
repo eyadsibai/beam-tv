@@ -88,17 +88,11 @@ func (f *sonosFake) take() []string {
 	return got
 }
 
-// runBeam runs the Go beam with args: its exit code, stdout and stderr, and whether it
-// handed the command to the bash beam.
-func runBeam(t *testing.T, args ...string) (code int, stdout, stderr string, b *beam, handed bool) {
+// runBeam runs beam with args and captures its output and exit status.
+func runBeam(t *testing.T, args ...string) (code int, stdout, stderr string, b *beam) {
 	t.Helper()
-	got := handedOver(t)
-	script := filepath.Join(t.TempDir(), "beam")
-	if err := os.WriteFile(script, []byte("#!/bin/sh\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
 	var out, errs bytes.Buffer
-	b = &beam{argv: args, script: script, stdout: &out, stderr: &errs}
+	b = &beam{stdout: &out, stderr: &errs}
 	// what export() sets for the programs beam runs (every setting it read) mustn't reach
 	// the next run: the environment is put back as it was
 	before := os.Environ()
@@ -110,7 +104,7 @@ func runBeam(t *testing.T, args ...string) (code int, stdout, stderr string, b *
 		}
 	}()
 	code = b.run(context.Background(), args)
-	return code, out.String(), errs.String(), b, len(*got) > 0
+	return code, out.String(), errs.String(), b
 }
 
 const speakers = "BEAM_SONOS_arc=127.0.0.1\nBEAM_SPEAKER_den=\"heos 127.0.0.6\"\n"
@@ -140,10 +134,10 @@ func TestVolThroughASonos(t *testing.T) {
 		{[]string{"unmute"}, 0, "", "SetMute 0", ""},
 		{[]string{"living", "mute"}, 0, "", "SetMute 1", ""},
 	} {
-		code, out, errs, _, handed := runBeam(t, c.args...)
+		code, out, errs, _ := runBeam(t, c.args...)
 		sent := strings.Join(f.take(), ",")
-		if handed || code != c.code || out != c.stdout || errs != c.stderr || sent != c.sent {
-			t.Errorf("%q: exit %d %q %q, sent %q, handed back %v", c.args, code, out, errs, sent, handed)
+		if code != c.code || out != c.stdout || errs != c.stderr || sent != c.sent {
+			t.Errorf("%q: exit %d %q %q, sent %q", c.args, code, out, errs, sent)
 		}
 	}
 }
@@ -185,10 +179,10 @@ func TestBeamSonos(t *testing.T) {
 		{[]string{"-s", "attic", "status"}, 2, "", "", "beam: no speaker called 'attic' (known: arc, den)\n"},
 		{[]string{"-s", "heos:bad..host", "vol"}, 2, "", "", "beam: not a host name or IP address: 'bad..host\n"},
 	} {
-		code, out, errs, _, handed := runBeam(t, c.args...)
+		code, out, errs, _ := runBeam(t, c.args...)
 		sent := strings.Join(f.take(), ",")
-		if handed || code != c.code || out != c.stdout || errs != c.stderr || sent != c.sent {
-			t.Errorf("%q: exit %d %q %q, sent %q, handed back %v", c.args, code, out, errs, sent, handed)
+		if code != c.code || out != c.stdout || errs != c.stderr || sent != c.sent {
+			t.Errorf("%q: exit %d %q %q, sent %q", c.args, code, out, errs, sent)
 		}
 	}
 }
@@ -205,10 +199,10 @@ func TestBeamSonosTheOnlySpeaker(t *testing.T) {
 		{"BEAM_SPEAKER_den=\"heos 127.0.0.6\"\n", "", "beam: 127.0.0.6 is a heos speaker, not a Sonos; beam vol and beam mute work on it\n", 1},
 	} {
 		sandbox(t, c.config)
-		code, out, errs, _, handed := runBeam(t, "sonos", "volume")
+		code, out, errs, _ := runBeam(t, "sonos", "volume")
 		f.take()
-		if handed || code != c.code || out != c.stdout || errs != c.stderr {
-			t.Errorf("%q: exit %d %q %q, handed back %v", c.config, code, out, errs, handed)
+		if code != c.code || out != c.stdout || errs != c.stderr {
+			t.Errorf("%q: exit %d %q %q", c.config, code, out, errs)
 		}
 	}
 }
@@ -220,17 +214,17 @@ func TestSpeakerErrorsLogBeamsWordsOnly(t *testing.T) {
 	f := newSonosFake(t)
 	f.refuse["GetVolume"] = "501"
 	f.refuse["SetMute"] = "5\x1b]0;pwned\x07"
-	code, _, errs, b, _ := runBeam(t, "vol")
+	code, _, errs, b := runBeam(t, "vol")
 	if code != 1 || errs != "sonos: the speaker refused GetVolume (UPnP error 501)\n" ||
 		b.logErr != "the Sonos refused it (its message is on stderr)" {
 		t.Errorf("exit %d %q, logged %q", code, errs, b.logErr)
 	}
-	code, _, errs, b, _ = runBeam(t, "mute") // no digits only: no UPnP error then
+	code, _, errs, b = runBeam(t, "mute") // no digits only: no UPnP error then
 	if code != 1 || errs != "sonos: the speaker refused SetMute (HTTP 500)\n" {
 		t.Errorf("exit %d %q", code, errs)
 	}
 	t.Setenv("BEAM_SONOS_PORT", "1") // nothing there
-	code, _, errs, b, _ = runBeam(t, "vol", "3")
+	code, _, errs, b = runBeam(t, "vol", "3")
 	if code != 1 || !strings.HasPrefix(errs, "sonos: no answer from the Sonos at 127.0.0.1 (") ||
 		b.logErr != "the Sonos didn't answer (its message is on stderr)" {
 		t.Errorf("exit %d %q, logged %q", code, errs, b.logErr)
@@ -325,9 +319,9 @@ func TestVolThroughAHeosSpeaker(t *testing.T) {
 		{[]string{"-s", "room", "unmute"}, 2, "", "speaker: not a port: '0'\n", ""},
 		{[]string{"-s", "zone", "vol", "5"}, 1, "", "speaker: not a MusicCast zone: 'x' (main, zone2, zone3 or zone4)\n", ""},
 	} {
-		code, out, errs, _, handed := runBeam(t, c.args...)
-		if sent := take(); handed || code != c.code || out != c.stdout || errs != c.stderr || sent != c.sent {
-			t.Errorf("%q: exit %d %q %q, sent %q, handed back %v", c.args, code, out, errs, sent, handed)
+		code, out, errs, _ := runBeam(t, c.args...)
+		if sent := take(); code != c.code || out != c.stdout || errs != c.stderr || sent != c.sent {
+			t.Errorf("%q: exit %d %q %q, sent %q", c.args, code, out, errs, sent)
 		}
 	}
 }
@@ -347,7 +341,7 @@ func TestSpeakerPyErrorsLogBeamsWordsOnly(t *testing.T) {
 		"odd":  {"speaker: 127.0.0.1 answered something that isn't MusicCast\n", "the MusicCast speaker answered something odd"},
 		"off":  {"speaker: can't reach 127.0.0.1 (MusicCast): Connection refused\n", "the MusicCast speaker didn't answer"},
 	} {
-		code, _, errs, b, _ := runBeam(t, "-s", id, "mute")
+		code, _, errs, b := runBeam(t, "-s", id, "mute")
 		if code != 1 || errs != want.said || b.logErr != want.logged+" (its message is on stderr)" {
 			t.Errorf("%s: exit %d %q, logged %q", id, code, errs, b.logErr)
 		}
@@ -358,9 +352,8 @@ func TestSpeakerPyErrorsLogBeamsWordsOnly(t *testing.T) {
 	}
 }
 
-// A kind of TV there isn't is said before the speaker's commands too, as the bash beam says
-// it; what isn't Go's goes back to the bash beam: a Sonos port that isn't one.
-func TestSpeakerCommandsHandedBack(t *testing.T) {
+// Unknown TV kinds and malformed speaker settings get direct diagnostics.
+func TestSpeakerCommandErrors(t *testing.T) {
 	sandbox(t, "BEAM_TV=living\nBEAM_TV_living=\"lg 127.0.0.9 sonos=arc\"\n"+
 		"BEAM_TV_odd=\"toaster 127.0.0.7 sonos=arc\"\n"+speakers)
 	newSonosFake(t)
@@ -369,18 +362,18 @@ func TestSpeakerCommandsHandedBack(t *testing.T) {
 		{"odd", "status"},
 		{"-t", "odd", "sonos", "volume"},
 	} {
-		code, _, errs, _, handed := runBeam(t, args...)
-		if handed || code != 1 || errs != "beam: TV 'odd' has an unknown kind 'toaster' "+
+		code, _, errs, _ := runBeam(t, args...)
+		if code != 1 || errs != "beam: TV 'odd' has an unknown kind 'toaster' "+
 			"(lg, samsung, androidtv, chromecast, dlna or cec)\n" {
-			t.Errorf("%q: exit %d %q, handed back %v", args, code, errs, handed)
+			t.Errorf("%q: exit %d %q", args, code, errs)
 		}
 	}
 	t.Setenv("BEAM_SONOS_PORT", "x")
-	if code, _, errs, _, handed := runBeam(t, "mute"); !handed || code != 127 {
-		t.Errorf("BEAM_SONOS_PORT=x: exit %d %q, handed back %v", code, errs, handed)
+	if code, _, errs, _ := runBeam(t, "mute"); code != 1 || errs != "sonos: BEAM_SONOS_PORT isn't a port: 'x'\n" {
+		t.Errorf("BEAM_SONOS_PORT=x: exit %d %q", code, errs)
 	}
-	if code, out, _, _, handed := runBeam(t, "status"); handed || code != 0 || !strings.HasSuffix(out, "sonos:   volume ?, ?\n") {
-		t.Errorf("BEAM_SONOS_PORT=x status: exit %d %q, handed back %v", code, out, handed)
+	if code, out, _, _ := runBeam(t, "status"); code != 0 || !strings.HasSuffix(out, "sonos:   volume ?, ?\n") {
+		t.Errorf("BEAM_SONOS_PORT=x status: exit %d %q", code, out)
 	}
 	// a speaker with no address isn't one: vol is the TV's, as in the bash beam
 	if _, ok := speakerOf(config.ParseSpeaker("sonos")); ok {

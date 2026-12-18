@@ -16,8 +16,7 @@ import (
 )
 
 // beam mcp: the MCP server (internal/mcp), which an AI app starts. It reads no settings, so it
-// starts with ones that are broken: each tool runs beam, and answers with what that says. The
-// bash beam has none of its own, so it's Go's even with BEAM_NO_CORE=1 (run).
+// starts with ones that are broken: each tool runs beam and answers with what that says.
 
 const mcpHelp = `usage: beam mcp [-h]
 
@@ -37,7 +36,7 @@ https://github.com/eyadsibai/beam-tv/blob/main/docs/using-beam.md#from-an-ai-age
 // mcpForm says whether the words are beam mcp, or beam <tv> mcp, which picks that TV. They're the
 // command's words from here on.
 func (b *beam) mcpForm(words []string) bool {
-	if len(words) > 1 && words[1] == "mcp" && !isBashCommand(words[0]) && !isScene(words[0]) {
+	if len(words) > 1 && words[1] == "mcp" && !isCommand(words[0]) && !isScene(words[0]) {
 		// The TV's name is in the settings: when they can't be read, it isn't this form, and
 		// settingsReady says why, as for any command
 		if b.readSettings() != nil {
@@ -79,7 +78,7 @@ func (b *beam) mcp(ctx context.Context) int {
 		// Made here, it replies to the stdout that stoppably watches: an app that stops reading it
 		// ends the server, and no call goes on with nobody to hear it
 		s := &mcp.Server{Out: b.stdout, Beam: mcp.Beam{Path: b.beamNow, TV: b.wantTV, Speaker: b.wantSp,
-			Env: b.childEnv(), IsCommand: isBashCommand}}
+			Env: b.childEnv(), IsCommand: isCommand}}
 		ended := make(chan struct{})
 		go func() {
 			defer close(ended)
@@ -95,16 +94,16 @@ func (b *beam) mcp(ctx context.Context) int {
 
 // childEnv is the environment for the beam that a server runs. The server may have been started
 // with a short PATH (a Mac app's has no ~/.local/bin): beam's own folder goes last, and the one it
-// was started from (beamNow), so that it finds its sibling tools when PATH doesn't. Which beam-core there is, it asks for itself: the
+// was started from (beamNow), so that it finds its sibling tools when PATH doesn't. The
 // server may run for days, and Beam be updated under it.
 func (b *beam) childEnv() []string {
 	var env []string
 	for _, kv := range os.Environ() {
-		if !strings.HasPrefix(kv, "PATH=") && !strings.HasPrefix(kv, "BEAM_CORE_API_SEEN=") {
+		if !strings.HasPrefix(kv, "PATH=") {
 			env = append(env, kv)
 		}
 	}
-	path := cmp.Or(os.Getenv("PATH"), "/bin:/usr/bin") + ":" + filepath.Dir(b.bashBeam())
+	path := cmp.Or(os.Getenv("PATH"), "/bin:/usr/bin") + ":" + filepath.Dir(b.beamPath())
 	if as := filepath.Dir(b.startedAs); b.startedAs != "" && !slices.Contains(filepath.SplitList(path), as) {
 		path += ":" + as
 	}

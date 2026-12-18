@@ -13,8 +13,7 @@ import (
 )
 
 // beam mpris: the media keys (internal/mpris), for the TV beam means (-t, BEAM_TV) and the
-// speaker linked to it. It needs neither BEAM_NO_CORE unset nor a TV of Go's kind: it's the
-// Go beam's alone. It runs the bash beam beside it, and cast beside that, as mpris.py did.
+// speaker linked to it. It runs beam and the sibling caster executable.
 func (b *beam) mpris(args []string) int {
 	b.logAs = "beam"
 	if goruntime.GOOS != "linux" {
@@ -28,12 +27,15 @@ func (b *beam) mpris(args []string) int {
 	}
 	// Settings that aren't plain values: said, as by every command (never run as shell)
 	var notPlain config.NotPlain
-	if err := config.Plain(); errors.As(err, &notPlain) {
-		fmt.Fprintln(b.stderr, "beam mpris: "+err.Error())
-		b.logErr = fmt.Sprintf("line %d of the settings isn't a plain value", notPlain.Line)
-		return 2
+	if err := b.settingsReady(); err != nil {
+		if errors.As(err, &notPlain) {
+			fmt.Fprintln(b.stderr, "beam mpris: "+err.Error())
+			b.logErr = notPlain.ForLog()
+			return 2
+		}
+		return b.failed(err)
 	}
-	// What beam runs for the TV is told which: a -t given to beam-core itself goes on to it
+	// What beam runs for the TV is told which: a -t given to beam goes on to it
 	if b.wantTV != "" {
 		os.Setenv("BEAM_TV", b.wantTV)
 	}
@@ -62,7 +64,7 @@ func (b *beam) mpris(args []string) int {
 	if k, ok := map[string]string{"lgtv": "lg", "samsungtv": "samsung", "other": "dlna"}[kind]; ok {
 		kind = k
 	}
-	beam := b.bashBeam()
+	beam := b.beamNow()
 	if st, err := os.Stat(beam); beam == "" || err != nil || st.IsDir() {
 		beam = lookPath("beam")
 	}

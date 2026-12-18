@@ -56,7 +56,7 @@ func runDoctor(t *testing.T, h *contract.Home) map[[2]string]doctorCheck {
 	if r.Code != wantCode {
 		t.Errorf("doctor exit = %d, want %d", r.Code, wantCode)
 	}
-	goDid(t, h, "beam doctor --json")
+
 	return checks
 }
 

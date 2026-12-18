@@ -43,9 +43,9 @@ jobs:
           go-version: stable   # a patched Go (go.mod's go line is only the minimum, 1.24.0)
           cache: false
 
-      # beam runs beam-core for an LG TV's commands, so it's built beside beam, as install.sh does
-      - name: Build beam-core
-        run: cd core && go build -o ../.local/bin/beam-core ./cmd/beam-core
+      # Build the checkout's beam, as install.sh does
+      - name: Build beam
+        run: cd core && go build -o ../.local/bin/beam ./cmd/beam
 
       # Ubuntu 24.04 confines unprivileged user namespaces with AppArmor; the emulator's
       # network is one
@@ -133,7 +133,7 @@ jobs:
       - name: beam against it
         if: steps.vivid.outputs.loaded == '1'
         run: |
-          (cd core && go build -o ../.local/bin/beam-core ./cmd/beam-core)
+          (cd core && go build -o ../.local/bin/beam ./cmd/beam)
           # cec-client from nixpkgs: Ubuntu's libcec is built without the Linux CEC framework
           libcec=$(nix build --no-link --print-out-paths --inputs-from . "nixpkgs#libcec^bin")
           export PATH="$libcec/bin:$PATH" BEAM_CEC_VIVID=1

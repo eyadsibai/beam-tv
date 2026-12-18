@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"syscall"
@@ -449,12 +448,7 @@ func TestParseToolChromecast(t *testing.T) {
 			t.Errorf("parseTool(chromecast, %q) = %v %q, want %v %q", c.words, o, rest, c.op, c.rest)
 		}
 	}
-	for o, want := range map[op]bool{opStatus: true, opVol: true, opKey: true, opYoutube: true, opDevmode: true,
-		opYoutubeSearch: true} {
-		if inGo("chromecast", o) != want {
-			t.Errorf("inGo(chromecast, %v) = %v", o, !want)
-		}
-	}
+
 }
 
 // apps --all on a kind that can't list its apps: the bash beam said so without connecting.
@@ -494,16 +488,6 @@ func TestParseTool(t *testing.T) {
 	} {
 		if got, _ := parseTool("cec", c.words); got != c.want {
 			t.Errorf("parseTool(%q) = %v, want %v", c.words, got, c.want)
-		}
-	}
-	for o, want := range map[op]bool{opStatus: true, opToolStatus: true, opKey: true, opMedia: true, opAppsAll: true,
-		opPipe: true, opRemote: true, opToolHelp: true, opToolCommand: true, opDevmode: false, opYoutubeSearch: false,
-		opApp: false} {
-		if inGo("cec", o) != want {
-			t.Errorf("inGo(cec, %v) = %v", o, !want)
-		}
-		if !inGo("lg", o) {
-			t.Errorf("inGo(lg, %v)", o)
 		}
 	}
 	if reachesTool(opAppsAll) || reachesTool(opStatusJSON) || !reachesTool(opApp) || !reachesTool(opPair) {
@@ -629,19 +613,6 @@ func TestSamsungVolumeAndStatus(t *testing.T) {
 	c, out, errOut = samsungOn(samsungTV{did: &did, status: standby, err: device.Errorf(device.ErrOff, "off")})
 	if _, ok := c.tvStatus(ctx, out, errOut); ok || out.String() != "tv:      TV Q60\npower:   standby\n" || errOut.Len() != 0 {
 		t.Errorf("standby: %v %q %q", ok, out.String(), errOut.String())
-	}
-}
-
-// Go does Samsung's commands but devmode and youtube search, which go back to bash.
-func TestSamsungOpsInGo(t *testing.T) {
-	for o := opStatus; o <= opYoutubeSearch; o++ {
-		want := o != opDevmode && o != opYoutubeSearch
-		if inGo("samsung", o) != want {
-			t.Errorf("samsung op %d in Go: %v, want %v", o, !want, want)
-		}
-		if !inGo("lg", o) {
-			t.Errorf("lg op %d not in Go", o)
-		}
 	}
 }
 
@@ -842,9 +813,6 @@ func TestSamsungToolCommands(t *testing.T) {
 		if o != c.want || strings.Join(rest, " ") != c.rest {
 			t.Errorf("tv %s: op %d %q, want %d %q", c.words, o, rest, c.want, c.rest)
 		}
-		if o != opNone && !inGo("samsung", o) {
-			t.Errorf("tv %s: op %d isn't in goKinds", c.words, o)
-		}
 	}
 }
 
@@ -891,7 +859,7 @@ func TestPairWithAnAddress(t *testing.T) {
 	if code := c.pair(context.Background(), []string{"127.0.0.9"}); code != 0 || out.String() != "paired 127.0.0.9\n" {
 		t.Errorf("exit %d, %q %q", code, out.String(), errOut.String())
 	}
-	c = &command{beam: &beam{stdout: &out, stderr: &errOut, half: true}, kind: "samsung", tv: "living", drv: d}
+	c = &command{beam: &beam{stdout: &out, stderr: &errOut}, kind: "samsung", tv: "living", drv: d}
 	if code := c.pair(context.Background(), []string{"127.0.0.9"}); code != 2 || errOut.String() != "beam: beam pair takes no address for the living ("+d.Info().Kind+
 		"); to set up the TV at an address: beam setup <ip>\n" || out.Len() != len("paired 127.0.0.9\n") {
 		t.Errorf("not an AddressPairer: exit %d, %q", code, errOut.String())
@@ -918,13 +886,9 @@ func TestPairWithAnAddress(t *testing.T) {
 // whatever the TV: Go says so.
 func TestCECNotTheToolsCommands(t *testing.T) {
 	sandbox(t, "BEAM_TV=desk\nBEAM_TV_desk=\"cec auto\"\n")
-	script := filepath.Join(t.TempDir(), "beam")
-	if err := os.WriteFile(script, []byte("#!/bin/sh\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
 	var launchOut, launchErr bytes.Buffer
-	b := &beam{argv: []string{"launch", "x"}, script: script, stdout: &launchOut, stderr: &launchErr}
-	if code := b.run(context.Background(), b.argv); code != 1 || launchOut.String() != "" ||
+	b := &beam{stdout: &launchOut, stderr: &launchErr}
+	if code := b.run(context.Background(), []string{"launch", "x"}); code != 1 || launchOut.String() != "" ||
 		launchErr.String() != "beam: unknown command or scene 'launch' (beam --help, beam scenes)\n" {
 		t.Errorf("beam launch x: exit %d, said %q %q", code, launchOut.String(), launchErr.String())
 	}
@@ -939,30 +903,22 @@ func TestCECNotTheToolsCommands(t *testing.T) {
 			"  --  Netflix          HDMI-CEC can't open apps\n  --  YouTube          HDMI-CEC can't open apps\n" +
 			"  --  Prime Video      HDMI-CEC can't open apps\n  --  Plex             HDMI-CEC can't open apps\n", ""},
 	} {
-		got := handedOver(t)
 		var out, errOut bytes.Buffer
-		b := &beam{argv: c.args, script: script, stdout: &out, stderr: &errOut}
-		if code := b.run(context.Background(), c.args); code != c.code || len(*got) != 0 || out.String() != c.out ||
+		b := &beam{stdout: &out, stderr: &errOut}
+		if code := b.run(context.Background(), c.args); code != c.code || out.String() != c.out ||
 			errOut.String() != c.errs {
-			t.Errorf("%q: exit %d, handed over %q, said %q %q", c.args, code, *got, out.String(), errOut.String())
+			t.Errorf("%q: exit %d, said %q %q", c.args, code, out.String(), errOut.String())
 		}
 	}
 }
 
-// A kind whose voice has no help, or whose driver has no commands of its own, hands beam
-// tv and beam tv find back to the bash beam.
+// A driver without a tool interface refuses tool operations directly.
 func TestToolCommandsWithoutATool(t *testing.T) {
-	script := filepath.Join(t.TempDir(), "beam")
-	if err := os.WriteFile(script, []byte("#!/bin/sh\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
 	for o, rest := range map[op][]string{opToolHelp: nil, opToolCommand: {"find"}} {
-		got := handedOver(t)
-		var out bytes.Buffer
-		c := &command{beam: &beam{argv: []string{"tv"}, script: script, stdout: &out, stderr: &bytes.Buffer{}},
-			kind: "lg", drv: fakeDriver{s: bareTV{}}}
-		if code := c.do(context.Background(), o, rest, nil); code != 127 || len(*got) != 2 || out.Len() != 0 {
-			t.Errorf("op %d: exit %d, handed over %q, said %q", o, code, *got, out.String())
+		var out, errs bytes.Buffer
+		c := &command{beam: &beam{stdout: &out, stderr: &errs}, kind: "lg", drv: fakeDriver{s: bareTV{}}}
+		if code := c.do(context.Background(), o, rest, nil); code != 2 || out.Len() != 0 || !strings.Contains(errs.String(), "can't") {
+			t.Errorf("op %d: exit %d, said %q %q", o, code, out.String(), errs.String())
 		}
 	}
 }

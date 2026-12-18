@@ -3,7 +3,6 @@ speaker and scene names beam knows, and for `beam tv` the commands of the TV it 
 talk to. bash is checked by running its completion function, fish with `complete -C`,
 and zsh by driving its line editor on a pty (tests/zsh_complete.zsh), when installed."""
 
-import ast
 import contextlib
 import os
 import pathlib
@@ -11,11 +10,14 @@ import re
 import shutil
 import subprocess
 import tempfile
+import sys
 import unittest
+from unittest import mock
 os.environ["BEAM_NO_DISCOVERY"] = "1"  # nothing here, or run from here, looks for devices on the LAN
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-BIN = ROOT / ".local" / "bin"
+sys.path.insert(0, str(ROOT / "tests" / "contract"))
+import harness  # noqa: E402
 BASH = ROOT / ".local" / "share" / "bash-completion" / "completions"
 FISH = ROOT / ".config" / "fish" / "completions"
 ZSH = ROOT / ".local" / "share" / "zsh" / "site-functions"
@@ -89,22 +91,13 @@ def android_subcommands():
 def help_subcommands(tool, env):
     """The subcommands a tool's --help lists: `  samsungtv on | off`, `  cast play|pause|stop`,
     `  cast remove <n> | move <n> <m> | clear`, ..."""
-    source = (BIN / tool).read_text(encoding="utf-8")
-    if tool == "cast":  # beam-core's, which may not be built here
-        text = (ROOT / "core" / "internal" / "caster" / "usage.txt").read_text(encoding="utf-8")
-    elif tool == "tv-screen":
-        text = (ROOT / "core" / "internal" / "screen" / "help.txt").read_text()
-    elif tool == "dlna":  # too
-        go = (ROOT / "core" / "internal" / "dlna" / "dlna.go").read_text(encoding="utf-8")
-        text = go[go.index("const usage = `") + len("const usage = `"):]
-        text = text[:text.index("`")]
-    elif source.partition("\n")[0].endswith(("bash", "/sh")):  # shell scripts (packages rewrite the shebangs)
-        # check=False: the help may come on stderr with a non-zero status
-        out = subprocess.run([str(BIN / tool), "--help"], capture_output=True, text=True, timeout=60, check=False,
-                             env=env)
+    if tool == "tv-screen" and sys.platform != "linux":
+        # Its executable correctly refuses every command off Linux, but its
+        # completion definitions still need to match the Linux command's help.
+        text = (ROOT / "core/internal/screen/help.txt").read_text()
+    else:
+        out = subprocess.run([tool, "--help"], capture_output=True, text=True, timeout=60, check=False, env=env)
         text = out.stdout + out.stderr
-    else:  # the Python tools' help is their docstring; running them would need uv and their libraries
-        text = ast.get_docstring(ast.parse(source))
     return parse_help(text, tool)
 
 
@@ -123,6 +116,14 @@ def parse_help(text, tool):
     return found
 
 
+class HelpSourceTests(unittest.TestCase):
+    def test_linux_only_screen_completion_help_on_darwin(self):
+        with mock.patch.object(sys, "platform", "darwin"), mock.patch.object(
+            subprocess, "run", side_effect=AssertionError("the Linux-only tool cannot print help on Darwin")
+        ):
+            self.assertLessEqual({"extend", "off", "status", "toggle", "headless"}, help_subcommands("tv-screen", {}))
+
+
 class Completions(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -139,8 +140,11 @@ class Completions(unittest.TestCase):
         (home / "videos" / "movie.mkv").write_text("")
         (home / "videos" / "status").write_text("")
         cls.videos = home / "videos"
+        binary = harness.install_beam(home / "bin" / "beam")
+        for tool in ("cast", "dlna", "tv-screen"):
+            (binary.parent / tool).symlink_to(binary)
         cls.env = {**os.environ, "HOME": str(home), "XDG_CONFIG_HOME": str(home / "config"),
-                   "XDG_STATE_HOME": str(home / "state"), "PATH": f"{BIN}{os.pathsep}{os.environ['PATH']}"}
+                   "XDG_STATE_HOME": str(home / "state"), "PATH": f"{binary.parent}{os.pathsep}{os.environ['PATH']}"}
         cls.env.pop("BEAM_TV", None)
         cls.env.pop("BEAM_PYTHON", None)
         cls.env.pop("BEAM_SONOS", None)

@@ -148,14 +148,14 @@ func Remember(name string) (*Before, error) {
 		return nil, err
 	}
 	defer unlock()
+	c, err := beginChange()
+	if err != nil {
+		return nil, err
+	}
 	b := &Before{name: name}
-	for _, p := range []string{ConfigFile(), LearnedFile()} {
-		p = resolve(p)
-		text, mode, err := readText(p)
-		if err != nil {
-			return nil, err
-		}
-		b.files = append(b.files, fileBefore{p, text, mode, exists(p)})
+	for _, path := range []string{ConfigFile(), LearnedFile()} {
+		f := c.sources[path]
+		b.files = append(b.files, fileBefore{f.path, f.old, f.mode, f.there})
 	}
 	// AddTV makes it the current one only when there's none. Otherwise another command did, which
 	// stays, unless the TV is new and goes away again
@@ -230,6 +230,9 @@ func (f fileBefore) restore(tv string, use bool) error {
 	if err != nil || text == f.text && exists(f.path) == f.there {
 		return err
 	}
+	if _, why := firstNotPlain(text, map[string]string{}); why != "" {
+		return Unsafe{Path: f.path, Why: "something else changed it meanwhile; take " + TVPrefix + tv + " out yourself", Setting: TVPrefix + tv}
+	}
 	keys := []string{TVPrefix + tv}
 	if use && ParseSettings(text).Value("BEAM_TV") == tv { // else another command has picked one since
 		keys = append(keys, "BEAM_TV")
@@ -240,12 +243,8 @@ func (f fileBefore) restore(tv string, use bool) error {
 		}
 		return put(f.path, f.text, f.mode)
 	}
-	now := &changed{path: f.path, old: text, mode: mode, lines: textLines(text), want: map[string]*string{}}
-	if !now.plain() {
-		return Unsafe{Path: f.path, Why: "something else changed it meanwhile; take " + TVPrefix + tv + " out yourself"}
-	}
 	var lines []string
-	for _, l := range now.lines {
+	for _, l := range textLines(text) {
 		lines = append(lines, l.text)
 	}
 	for _, k := range keys {

@@ -10,7 +10,6 @@ import (
 	"regexp"
 	"runtime"
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/eyadsibai/beam-tv/core/internal/contract"
@@ -50,7 +49,7 @@ func readDoctorReport(t *testing.T, h *contract.Home, before ...string) []doctor
 	if data.OK == fails || r.Err != "" || (r.Code != 0 && r.Code != 1) || (r.Code == 1) != fails {
 		t.Fatalf("doctor exit %d, stderr %q, report ok %t, failing checks %t", r.Code, r.Err, data.OK, fails)
 	}
-	goDid(t, h, "beam "+strings.Join(args, " "))
+
 	return data.Checks
 }
 
@@ -78,7 +77,7 @@ func TestDoctor_MissingTools(t *testing.T) {
 		Detail: "not installed; casting web links and YouTube search need it", Fix: installhint.YTDLP.Hint()})
 	must(t, os.Remove(h.Path("bin/jq")))
 	expectDoctorCheck(t, readDoctorReport(t, h.Home), doctor.Check{Group: "tools", Title: "jq", Status: doctor.Fail,
-		Detail: "not installed; scenes, beam menu and the status of a casting-only TV need it", Fix: installhint.JQ.Hint()})
+		Detail: "not installed; the Omarchy menu's screen conditions need it", Fix: installhint.JQ.Hint()})
 }
 
 func TestDoctor_MissingADB(t *testing.T) {
@@ -162,10 +161,6 @@ func TestDoctor_AllOfIt(t *testing.T) {
 	h.Stub("ffmpeg", "exit 99")
 	h.Stub("yt-dlp", "exit 99")
 	h.Stub("ufw", "echo 'Status: inactive'")
-	version := h.Script(`python3 -I -S -c 'import sys; print("%d.%d" % sys.version_info[:2])'`).Wait()
-	if version.Code != 0 {
-		t.Fatalf("python version: %s", version.Err)
-	}
 	casting := "casting:\n  ✓ cast service: not running; it starts with the next cast\n"
 	screen := "screen:\n  - wireless screen: needs Linux\n"
 	if runtime.GOOS == "linux" {
@@ -183,12 +178,12 @@ func TestDoctor_AllOfIt(t *testing.T) {
 		screen = "screen:\n  - wireless screen: " + detail + "  → " + fix + "\n"
 	}
 	h.Beam("doctor").Want(0, "config:\n  ✓ config: 2 TVs, 1 speaker\n  ✓ commands go to: bedroom\n"+
-		"tools:\n  ✓ python "+strings.TrimSpace(version.Out)+"\n  ✓ jq\n  ✓ ffmpeg\n  ✓ yt-dlp\n  ✓ beam-core\n"+
+		"tools:\n  ✓ jq\n  ✓ ffmpeg\n  ✓ yt-dlp\n"+
 		"tv bedroom:\n  ✓ paired\n  ✓ answers: "+h.here+"\n"+
 		"tv box:\n  - answers: "+h.here+": a casting-only TV is checked when you cast\n"+
 		"speaker den:\n  ✓ answers: "+h.here+" (heos)\n"+casting+screen+
 		"log:\n  ✓ log: "+h.Path("state/beam/beam.log")+"  (beam logs; beam logs --bundle for a bug report)\nall good\n", "")
-	goDid(t, h.Home, "beam doctor")
+
 }
 
 // answeringPort is a port on host where something takes connections.

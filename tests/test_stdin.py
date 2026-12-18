@@ -8,8 +8,6 @@ them. The caster's relay, which ffmpeg reads a link through, is beam-core's
 (core/internal/caster)."""
 
 import atexit
-import contextlib
-import io
 import json
 import os
 import pathlib
@@ -33,17 +31,11 @@ os.environ["XDG_RUNTIME_DIR"] = os.path.join(_SANDBOX, "run")
 os.makedirs(os.environ["XDG_RUNTIME_DIR"], mode=0o700)
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-BIN_DIR = ROOT / ".local" / "bin"
-SHARE_DIR = ROOT / ".local" / "share" / "beam"
 PLUGIN = ROOT / ".config" / "omarchy" / "plugins" / "eyad.beam"
 MAC = ROOT / "macos" / "Sources" / "Beam"
-sys.path.insert(0, str(SHARE_DIR))
-
-import tvcommon  # noqa: E402
+sys.path.insert(0, str(ROOT / "tests" / "contract"))
+import harness  # noqa: E402
 os.environ["BEAM_NO_DISCOVERY"] = "1"  # nothing here, or run from here, looks for devices on the LAN
-# The bash beam runs beam-core tv for an LG, Samsung or Android TV: here, a stand-in that runs
-# the lgtv, samsungtv or androidtv stub on PATH
-STUB_CORE = str(pathlib.Path(__file__).resolve().parent / "stubs" / "beam-core")
 
 
 SECRET = "s3cret-t0ken"
@@ -93,59 +85,29 @@ class Recorder:
         return [c["argv"] for c in self.calls()]
 
 
-def fake_stdin(data):
-    if isinstance(data, str):
-        data = data.encode()
-    return io.TextIOWrapper(io.BytesIO(data), encoding="utf-8")
-
-
 def assert_nowhere(test, argvs, *secrets):
     for argv in argvs:
         for s in secrets:
             test.assertFalse(any(s in a for a in argv), f"{s!r} in {argv}")
 
 
-class StdinReadingTests(unittest.TestCase):
-    def test_one_line(self):
-        self.assertEqual(tvcommon.stdin_line(stream=io.BytesIO(b"  https://a/b  \nignored\n")), "https://a/b")
-        self.assertEqual(tvcommon.stdin_line(stream=io.BytesIO(b"no newline")), "no newline")
-        self.assertEqual(tvcommon.stdin_line(stream=io.BytesIO(b"crlf\r\n")), "crlf")
-
-    def test_the_size_limit(self):
-        limit = tvcommon.STDIN_LINE_MAX
-        self.assertEqual(len(tvcommon.stdin_line(stream=io.BytesIO(b"x" * limit + b"\n"))), limit)
-        self.assertEqual(len(tvcommon.stdin_line(stream=io.BytesIO(b"x" * limit))), limit)
-        self.assertEqual(len(tvcommon.stdin_line(stream=io.BytesIO(b"x" * limit + b"\r\n"))), limit)
-        for data in (b"x" * (limit + 1), b"x" * (limit + 1) + b"\n", b"x" * (limit * 4),
-                     b"x" * limit + b"\r\rb\n"):  # cut off at the CRs: not the whole line
-            with self.subTest(size=len(data)), self.assertRaises(tvcommon.StdinError) as e:
-                tvcommon.stdin_line(stream=io.BytesIO(data))
-            self.assertIn("16 KB", str(e.exception))
-
-    def test_nothing_or_not_text_is_refused_without_quoting_it(self):
-        for data in (b"", b"\n\n", b"  \n"):
-            with self.subTest(data=data), self.assertRaises(tvcommon.StdinError):
-                tvcommon.stdin_line(stream=io.BytesIO(data))
-        with self.assertRaises(tvcommon.StdinError) as e:
-            tvcommon.stdin_line(stream=io.BytesIO(SECRET.encode() + b"\xff\n"))
-        self.assertNotIn(SECRET, str(e.exception))
-
-    def test_errors_never_quote_a_link(self):
-        self.assertEqual(tvcommon.redact_links(f"Unsupported URL: {LINK} (oops)"), "Unsupported URL: the link (oops)")
-
-
 class YouTubeSearchTests(unittest.TestCase):
     def setUp(self):
+        self.binary = harness.beam_binary()
         self.rec = Recorder(self, yt_dlp=YTDLP)
+        self.home = harness.Home()
+        self.addCleanup(self.home.cleanup)
+
+    def env(self):
+        return {**self.home.env, "ARGV_LOG": os.environ["ARGV_LOG"],
+                "YTDLP_FAIL": os.environ.get("YTDLP_FAIL", "")}
 
     def search(self, stdin, rc=0):
-        """The bash beam's `beam youtube search` (tvcommon.py ytsearch --stdin): what it found,
-        or, with rc, what it said. (The Go beam's is core/internal/shared/youtube.)"""
-        out, err = io.StringIO(), io.StringIO()
-        with mock.patch.object(sys, "stdin", fake_stdin(stdin)), contextlib.redirect_stdout(out), \
-                contextlib.redirect_stderr(err):
-            self.assertEqual(tvcommon._main(["ytsearch", "--stdin"]), rc, err.getvalue())
-        return err.getvalue() if rc else [json.loads(line) for line in out.getvalue().splitlines()]
+        """Search through the packaged Beam command."""
+        p = subprocess.run([self.binary, "youtube", "search", "--stdin"], input=stdin, env=self.env(),
+                           capture_output=True, text=True, timeout=60, check=False)
+        self.assertEqual(p.returncode, rc, p.stderr)
+        return p.stderr if rc else [json.loads(line) for line in p.stdout.splitlines()]
 
     def test_the_search_goes_to_ytdlp_on_stdin(self):
         found = self.search(f"cats {SECRET}\n")
@@ -155,13 +117,6 @@ class YouTubeSearchTests(unittest.TestCase):
         self.assertEqual(shlex.split(call["stdin"], comments=True), [f"ytsearch15:cats {SECRET}"])
         self.assertEqual(call["argv"][-2:], ["--config-locations", "-"])
         assert_nowhere(self, self.rec.argvs(), SECRET, "cats")
-
-    def test_a_newline_cant_start_another_ytdlp_entry(self):
-        with contextlib.redirect_stdout(io.StringIO()):
-            tvcommon.print_youtube_search("cats\nhttps://evil.example/x")
-        self.assertEqual(self.rec.calls()[0]["stdin"].count("\n"), 1)
-        self.assertEqual(shlex.split(self.rec.calls()[0]["stdin"], comments=True),
-                         ["ytsearch15:cats https://evil.example/x"])
 
     def test_a_hashtag_or_quote_in_a_search_is_kept_whole(self):
         # yt-dlp reads its options file with shlex (comments on); in a batch file, " #shorts"
@@ -197,7 +152,7 @@ class YouTubeSearchTests(unittest.TestCase):
         self.assertIn("the search", said)
 
     def test_too_much_on_stdin_is_refused(self):
-        self.assertIn("16 KB", self.search("x" * (tvcommon.STDIN_LINE_MAX + 10), rc=2))
+        self.assertIn("16 KB", self.search("x" * (16 * 1024 + 10), rc=2))
         self.assertEqual(self.rec.calls(), [])
 
 
@@ -213,7 +168,8 @@ class EndToEndTests(unittest.TestCase):
         (self.root / "config" / "beam" / "config").write_text('BEAM_TV=living\nBEAM_TV_living="lg 192.0.2.20"\n')
         self.fake = self.root / "bin"
         self.fake.mkdir()
-        self.env = {**os.environ, "BEAM_NO_CORE": "1", "BEAM_CORE_BIN": STUB_CORE,
+        self.executable = harness.install_beam(self.root / "install" / "beam")
+        self.env = {**os.environ,
                     "HOME": str(self.root), "XDG_CONFIG_HOME": str(self.root / "config"),
                     "XDG_STATE_HOME": str(self.root / "state"), "XDG_RUNTIME_DIR": str(self.root / "run"),
                     "CAST_HOST": "192.0.2.20", "PATH": f"{self.fake}{os.pathsep}{os.environ['PATH']}"}
@@ -221,18 +177,16 @@ class EndToEndTests(unittest.TestCase):
             self.env.pop(var, None)
         (self.root / "run").mkdir(mode=0o700)
 
-    def test_beam_passes_stdin_on_to_the_tv_tools_and_cast(self):
+    def test_beam_passes_stdin_on_to_cast(self):
         log = self.root / "calls"
-        for tool in ("cast", "lgtv"):
+        for tool in ("cast",):
             (self.fake / tool).write_text(f'#!/bin/sh\nprintf "%s %s|%s\\n" "{tool}" "$*" "$(cat)" >>"{log}"\n')
             (self.fake / tool).chmod(0o755)
-        for args, want in ((["tv", "youtube", "--stdin"], f"lgtv youtube --stdin|{LINK}"),
-                           (["tv", "ytsearch", "--stdin"], f"lgtv ytsearch --stdin|{LINK}"),
-                           (["cast", "--stdin"], f"cast play --stdin|{LINK}"),
+        for args, want in ((["cast", "--stdin"], f"cast play --stdin|{LINK}"),
                            (["cast", "add", "--stdin"], f"cast add --stdin|{LINK}")):
             with self.subTest(args=args):
                 log.unlink(missing_ok=True)
-                r = subprocess.run([str(BIN_DIR / "beam"), *args], input=LINK + "\n", capture_output=True,
+                r = subprocess.run([str(self.executable), *args], input=LINK + "\n", capture_output=True,
                                    text=True, env=self.env, timeout=60, check=False)
                 self.assertEqual(r.returncode, 0, r.stderr)
                 self.assertEqual(log.read_text().splitlines(), [want])

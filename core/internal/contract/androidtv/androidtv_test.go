@@ -9,10 +9,6 @@
 // and the places the Go driver differs on purpose (differences_test.go).
 // Messages carrying a library's or the OS's words are pinned by their shape.
 //
-// The bash beam has beam-core do the TV's part (beam-core tv), and says and does the same:
-// BEAM_IMPL=python holds it to every test here. The tests that compare the two beams, or say
-// what each does itself, run both whatever BEAM_IMPL is.
-//
 // This file is what the tests share. Nothing here reaches past loopback.
 package androidtv
 
@@ -71,7 +67,6 @@ type home struct {
 	sim  *contract.Sim
 	host string
 	t    *testing.T
-	bash bool // the bash beam does it all (BEAM_NO_CORE=1)
 }
 
 // newTV is a home whose only TV is a simulator, on and showing its launcher, paired with this
@@ -103,7 +98,7 @@ func newUnpaired(t *testing.T, opts atvremote.Options) *home {
 
 func newHome(t *testing.T, opts atvremote.Options) *home {
 	t.Helper()
-	h := &home{Home: contract.New(t), t: t, bash: !contract.InGo()}
+	h := &home{Home: contract.New(t), t: t}
 	h.sim = h.newSim(opts)
 	h.host = h.sim.Host()
 	h.sim.Set(to{"features": features}) // as the Python tests' TV had it
@@ -193,92 +188,17 @@ func (h *home) tv(l line) {
 	h.Config("BEAM_TV=living", `BEAM_TV_living="`+h.line(l)+`"`)
 }
 
-// with is the home with these variables set too, inGo with the Go beam doing what it can,
-// inBash with the bash beam doing it all, and input with this to read on stdin.
+// with is the home with these variables set too, and input with this to read on stdin.
 func (h *home) with(env ...string) *home {
 	with := *h
 	with.Home = h.With(env...)
 	return &with
 }
 
-func (h *home) inGo() *home {
-	with := h.with("BEAM_NO_CORE=")
-	with.bash = false
-	return with
-}
-
-func (h *home) inBash() *home {
-	with := h.with("BEAM_NO_CORE=1")
-	with.bash = true
-	return with
-}
-
 func (h *home) input(text string) *home {
 	with := *h
 	with.Home = h.Input(text)
 	return &with
-}
-
-// Beam runs beam with these arguments, and fails the test unless the Go beam did it itself
-// when inGo says it's the Go beam's (or, in bash, the bash beam did, with no more of
-// beam-core than the TV's part). Use h.Home.Beam for what the Go beam hands back.
-func (h *home) Beam(args ...string) *contract.Result {
-	h.t.Helper()
-	return h.checked(args, func() *contract.Result { return h.Home.Beam(args...) })
-}
-
-// checked is run, which runs beam with these arguments, checked as Beam checks it.
-func (h *home) checked(args []string, run func() *contract.Result) *contract.Result {
-	h.t.Helper()
-	before := len(h.coreRuns())
-	r := run()
-	h.wantCore(args, h.coreRuns()[before:])
-	return r
-}
-
-// wantCore checks what beam-core ran as for beam <args>, as Beam does.
-func (h *home) wantCore(args, ran []string) {
-	h.t.Helper()
-	if h.bash {
-		if slices.ContainsFunc(ran, func(s string) bool { return !strings.HasPrefix(s, "tv") }) {
-			h.t.Errorf("beam %s, in bash: beam-core ran as %q", strings.Join(args, " "), ran)
-		}
-	} else if inGo(args) && (len(ran) != 1 || !strings.HasPrefix(ran[0], "beam ")) {
-		h.t.Errorf("beam %s: beam-core ran as %q, want once, as beam", strings.Join(args, " "), ran)
-	}
-}
-
-// coreRuns is what beam-core has been run with (Home.CoreRuns), but the sleep timers, the name
-// of the app on screen and, in bash, the speaker, which the bash beam's status asks beam-core for
-// besides the TV's half.
-func (h *home) coreRuns() []string {
-	return slices.DeleteFunc(h.CoreRuns(), func(s string) bool {
-		return strings.HasPrefix(s, "beam --sleep-timer status") || strings.HasPrefix(s, "beam --app-name ") ||
-			h.bash && strings.HasPrefix(s, "speaker ")
-	})
-}
-
-// beamWords are the bash beam's own command words: a first word that isn't one may name a TV.
-var beamWords = []string{"status", "on", "off", "vol", "volume", "mute", "unmute", "key", "input", "app", "apps",
-	"tv", "pipe", "remote", "close", "notify", "open", "type", "gridtype", "shot", "peek", "play", "pause", "stop",
-	"ff", "rew", "pair", "youtube", "cast", "screen", "devmode", "wait-tv"}
-
-// inGo is whether the Go beam does beam <args> on an Android TV itself (the rest it hands
-// back, or the bash beam keeps).
-func inGo(args []string) bool {
-	words := args
-	for len(words) > 0 && (words[0] == "-t" || words[0] == "--tv" || strings.HasPrefix(words[0], "--tv=")) {
-		if words[0] == "-t" || words[0] == "--tv" {
-			words = words[min(2, len(words)):]
-		} else {
-			words = words[1:]
-		}
-	}
-	if len(words) > 1 && !slices.Contains(beamWords, words[0]) { // a TV's name, or the start of one
-		words = words[1:]
-	}
-	return len(words) > 0 && slices.Contains(beamWords, words[0]) &&
-		!slices.Contains([]string{"cast", "screen"}, words[0])
 }
 
 // reset is the TV as just turned on, showing its launcher, all going well, and nothing sent
@@ -364,7 +284,7 @@ func (h *home) pair(sim *contract.Sim, codes []func(string) string, args ...stri
 	if len(codes) == 0 {
 		codes = []func(string) string{same}
 	}
-	return h.checked(args, func() *contract.Result { return h.typeCodes(sim, codes, args) })
+	return h.typeCodes(sim, codes, args)
 }
 
 func (h *home) typeCodes(sim *contract.Sim, codes []func(string) string, args []string) *contract.Result {

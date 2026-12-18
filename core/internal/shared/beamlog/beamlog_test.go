@@ -212,6 +212,16 @@ func TestLogSafe(t *testing.T) {
 	}
 }
 
+// The former Python log helper also kept an HTTP method, route and status as safe words.
+func TestLogSafeWebPrefix(t *testing.T) {
+	home := sandbox(t)
+	LogSafe("web", "INFO", "GET /api/key 200", "no such file: /home/u/Secret Film.mkv")
+	got := read(t, filepath.Join(home, "state", "beam", "beam.log"))
+	if !strings.HasSuffix(got, "] GET /api/key 200: no such file: …\n") || strings.Contains(got, "Secret Film") {
+		t.Errorf("log: %q", got)
+	}
+}
+
 // The same line again within a minute is left out (a failure repeating every 2 s)
 func TestRepeatsLeftOut(t *testing.T) {
 	home := sandbox(t)
@@ -292,29 +302,30 @@ func TestRotationUnderTheLock(t *testing.T) {
 	}
 }
 
-// The command words are the Python ones (tvcommon.COMMAND_WORDS, which the bash beam's is_command
-// matches): a command missing here would be logged as "unknown".
-func TestCommandsAreTvcommons(t *testing.T) {
-	src, err := os.ReadFile(filepath.Join("..", "..", "..", "..", ".local", "share", "beam", "tvcommon.py"))
+// Every public command must have its log name recognized by the redactor.
+func TestCommandsMatchTheCLI(t *testing.T) {
+	src, err := os.ReadFile(filepath.Join("..", "..", "cli", "cli.go"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	block := regexp.MustCompile(`(?s)\nCOMMAND_WORDS = frozenset\(\{(.*?)\}\)`).FindSubmatch(src)
+	block := regexp.MustCompile(`(?s)var commandWords = \[\]string\{(.*?)\}`).FindSubmatch(src)
 	if block == nil {
-		t.Fatal("no COMMAND_WORDS in tvcommon.py")
+		t.Fatal("no commandWords in cli.go")
 	}
 	want := map[string]bool{}
-	for _, m := range regexp.MustCompile(`"([^"]+)"`).FindAllSubmatch(block[1], -1) {
-		want[string(m[1])] = true
+	for _, m := range regexp.MustCompile(`"([^"]*)"`).FindAllSubmatch(block[1], -1) {
+		if len(m[1]) != 0 { // the empty command is the help default, not a log name
+			want[string(m[1])] = true
+		}
 	}
 	for w := range want {
 		if !commands[w] {
-			t.Errorf("%q is in tvcommon.COMMAND_WORDS but not in commands", w)
+			t.Errorf("%q is a public command but not in the log command table", w)
 		}
 	}
 	for w := range commands {
 		if !want[w] {
-			t.Errorf("%q is in commands but not in tvcommon.COMMAND_WORDS", w)
+			t.Errorf("%q is in the log command table but not a public command", w)
 		}
 	}
 }

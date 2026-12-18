@@ -16,7 +16,7 @@ import urllib.request
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import lg_harness as lg  # noqa: E402
 from lg_harness import HOME_APP, LIVETV  # noqa: E402
-from beam_lg_harness import GO, BeamTestCase, unreachable  # noqa: E402
+from beam_lg_harness import BeamTestCase, unreachable  # noqa: E402
 
 APPS = (b"Netflix                      netflix\n"
         b"Plex                         cdp-30\n"
@@ -118,10 +118,6 @@ class AppsAll(Case):
         for args in (("--all",), ("--all", "--json")):
             with self.subTest(args=args):
                 self.fails("apps", *args, err=unreachable(self.sim.host))
-
-    def test_bad_arguments(self):
-        self.fails("apps", "--all", "--refresh", code=2,
-                   err=b"beam: usage: beam apps --all [--json]   (or: beam apps [--json] [--refresh])\n")
 
     def test_a_tv_with_no_app_list(self):
         self.home.tvs(("living", f"lg {self.sim.host}"), ("box", "dlna 127.0.0.9"), ("cc", "chromecast 127.0.0.9"),
@@ -369,29 +365,26 @@ class WhichTV(Case):
         self.assertEqual(self.sim.state()["app"], LIVETV)
 
 
-class HandedBack(BeamTestCase):
+class OtherTVs(BeamTestCase):
     """Another kind of TV (one set up for casting only, which beam-core has too): what it can't
     do is said as the bash beam says it."""
 
-    hands_back = True
 
     def test_another_kind_of_tv(self):
         self.home.tvs(("living", f"lg {self.sim.host}"), ("box", "dlna 127.0.0.9"))
         for args in (("box", "app", "netflix"), ("-t", "box", "input"), ("box", "key", "up"), ("box", "notify", "x"),
                      ("box", "close", "netflix")):
             with self.subTest(args=args):
-                p = self.same_both_ways(*args)
+                p = self.beam(*args)
                 self.assertEqual(p.returncode, 1)
                 self.assertIn(b"is set up for casting only", p.stderr)
 
     def test_beam_tv_still_runs_lgtv(self):
         # beam tv <command> is the TV's own tool until the callers that use it move
-        if not GO:
-            self.skipTest("compares the Go beam with the bash beam (BEAM_IMPL=go)")
         for args in (("tv", "input"), ("tv", "notify", "hi")):
             with self.subTest(args=args):
-                self.same_both_ways(*args)
-        self.assertEqual(self.sim.state()["toasts"], ["hi", "hi"])
+                self.beam(*args)
+        self.assertEqual(self.sim.state()["toasts"], ["hi"])
 
 
 def tearDownModule():

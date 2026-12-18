@@ -77,7 +77,7 @@ func TestStatus_StatusNeverAsksToPair(t *testing.T) {
 // statusJSON is beam status --json for the TV at host, on, with each old text (there once) as new.
 func (h *home) statusJSON(host string, oldnew ...string) string {
 	h.t.Helper()
-	s := contract.Golden(h.t, "status.json")
+	s := contract.StatusGolden(h.t, "status.json")
 	for i, pairs := 0, append(oldnew, "HOST", host); i < len(pairs); i += 2 {
 		if !strings.Contains(s, pairs[i]) {
 			h.t.Fatalf("status.json has no %q", pairs[i])

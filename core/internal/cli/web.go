@@ -147,7 +147,7 @@ func (b *beam) web(ctx context.Context, tv string, args []string) int {
 	}
 	b.serves = true
 	s := &web.Server{Token: token, Beam: &web.Beam{Path: b.beamNow, TV: tv, Speaker: b.wantSp, Env: b.webEnv(tv),
-		Scenes: filepath.Join(config.ConfigDir(), "scenes"), IsCommand: isBashCommand}}
+		Scenes: filepath.Join(config.ConfigDir(), "scenes"), IsCommand: isCommand}}
 	code := b.stoppably(ctx, func(ctx context.Context) int {
 		served := make(chan error, 1)
 		go func() { served <- s.Serve(ctx, l) }()
@@ -168,26 +168,20 @@ func (b *beam) web(ctx context.Context, tv string, args []string) int {
 	return code
 }
 
-// webEnv is the environment of what the server runs: not the TV and the speaker that were the
-// current ones as it started, and BEAM_NO_CORE as it was given to the bash beam, which hands
-// beam web over with it emptied (BEAM_WEB_NO_CORE).
+// webEnv filters the selected TV and speaker from the server's child environment.
 func (b *beam) webEnv(tv string) []string {
 	var env []string
 	for _, kv := range b.childEnv() {
 		switch name, _, _ := strings.Cut(kv, "="); name {
 		case "BEAM_TV", "BEAM_TV_KIND", "BEAM_TV_HOST", "BEAM_SONOS", "BEAM_SONOS_HOST",
 			"BEAM_SPEAKER", "BEAM_SPEAKER_KIND", "BEAM_SPEAKER_OPTS",
-			"BEAM_ERRFILE", // (the bash beam's, for this command's own error)
-			"BEAM_NO_CORE", "BEAM_WEB_NO_CORE":
+			"BEAM_ERRFILE":
 		default:
 			env = append(env, kv)
 		}
 	}
 	if tv != "" {
 		env = append(env, "BEAM_TV="+tv)
-	}
-	if no := os.Getenv("BEAM_WEB_NO_CORE"); no != "" {
-		env = append(env, "BEAM_NO_CORE="+no)
 	}
 	return env
 }

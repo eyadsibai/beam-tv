@@ -9,8 +9,7 @@ import (
 
 // beam adapters [--json]: the HDMI-CEC adapters on this computer, one a line (its port, for
 // BEAM_TV_<name>="cec <port>", and its type) or as JSON, as the Python cectv's find listed
-// them. It needs no TV set up, and beam setup finds what to offer with it. The bash beam has
-// none of its own, so it's Go's even with BEAM_NO_CORE=1 (run).
+// them. It needs no TV set up, and beam setup finds what to offer with it.
 
 // adaptersForm says whether the words are beam adapters.
 func adaptersForm(words []string) bool { return len(words) > 0 && words[0] == "adapters" }

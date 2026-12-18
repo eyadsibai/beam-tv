@@ -121,12 +121,7 @@ func TestSetupChecksSamsungPairing(t *testing.T) {
 			if override == "same TV" {
 				override = h.host
 			}
-			// The Bash dispatcher also runs setup through the Go beam.
-			before := len(h.coreRuns())
 			h.Home.With("SAMSUNGTV_HOST="+override).Beam("setup", h.host).WantMatch(tc.code, "(?s).*", "(?s).*"+regexp.QuoteMeta(tc.err)+".*")
-			if ran := h.coreRuns()[before:]; !slices.Equal(ran, []string{"beam setup " + h.host}) {
-				t.Errorf("beam setup ran beam-core as %q, want one Go setup", ran)
-			}
 			h.wantPrompts(tc.prompts)
 			h.wantTokens(map[string]string{"living.samsung-token": tc.token})
 			if tc.code == 0 {
@@ -271,16 +266,13 @@ func TestPairing_PairWithAnAddressPairsThatTV(t *testing.T) {
 	t.Parallel()
 	// The TV at the address, not the one beam picked: added as a new TV called samsung, made
 	// the current one, and paired with a token of its own
-	for _, c := range []struct {
-		beam string
-		args []string
-	}{{"go", []string{"tv", "pair"}}, {"go", []string{"pair"}}, {"bash", []string{"pair"}}} {
-		t.Run(c.beam+" "+name(c.args), func(t *testing.T) {
+	for _, args := range [][]string{{"tv", "pair"}, {"pair"}} {
+		t.Run(name(args), func(t *testing.T) {
 			h := newTV(t)
 			h.tv(nowhere)
 			tokens := h.tokens()
 			h.sim.Set(to{"next_token": "56789012"})
-			h.beams()[c.beam].Beam(append(c.args, h.host)...).Want(0, prompt+"paired.\n", "")
+			h.Beam(append(args, h.host)...).Want(0, prompt+"paired.\n", "")
 			h.wantFile(config, "BEAM_TV=samsung\nBEAM_TV_living=\"samsung "+nowhere+" mac="+mac+"\"\nBEAM_TV_samsung='samsung "+h.host+" mac="+mac+"'\n")
 			tokens["samsung.samsung-token"] = "56789012"
 			h.wantTokens(tokens)
@@ -424,33 +416,25 @@ func TestLog_NothingSecretIsLogged(t *testing.T) {
 	const secret = "31415926"
 	h := newTV(t)
 	var stderr strings.Builder
-	beams := map[string]*home{"go": h.inGo().with("BEAM_LOG_DEBUG=1"), "bash": h.inBash().with("BEAM_LOG_DEBUG=1")}
-	for _, which := range []string{"go", "bash"} {
-		h.sim.Set(to{"power": "on", "forget": true, "next_token": secret})
-		for _, args := range [][]string{{"pair"}, {"status"}, {"status", "--json"}, {"key", "up"}, {"app", "netflix"},
-			{"youtube", "https://youtu.be/" + video}, {"open", "https://example.com/private-page"}, {"play"}, {"vol", "20"}, {"on"},
-			{"tv", "pair", h.host}, {"off"}} {
-			h.sim.Set(to{"next_token": secret}) // for whichever pairs
-			r := beams[which].Home.Beam(args...)
-			if r.Code != 0 {
-				t.Errorf("%s: beam %s: exit %d, %q", which, name(args), r.Code, r.Err)
-			}
-			stderr.WriteString(r.Err)
+	h = h.with("BEAM_LOG_DEBUG=1")
+	h.sim.Set(to{"power": "on", "forget": true, "next_token": secret})
+	for _, args := range [][]string{{"pair"}, {"status"}, {"status", "--json"}, {"key", "up"}, {"app", "netflix"},
+		{"youtube", "https://youtu.be/" + video}, {"open", "https://example.com/private-page"}, {"play"}, {"vol", "20"}, {"on"},
+		{"tv", "pair", h.host}, {"off"}} {
+		h.sim.Set(to{"next_token": secret}) // for whichever pairs
+		r := h.Beam(args...)
+		if r.Code != 0 {
+			t.Errorf("beam %s: exit %d, %q", name(args), r.Code, r.Err)
 		}
-	}
-	// nor on a command line: what the bash beam ran beam-core with
-	if ran := h.CoreRuns(); strings.Contains(strings.Join(ran, "\n"), secret) {
-		t.Errorf("beam-core ran as %q", ran)
+		stderr.WriteString(r.Err)
 	}
 	h.wantFile(token("living"), secret)
 	h.sim.Set(to{"power": "standby"}) // a refused connection, whose link has the token in it
-	for _, h := range beams {
-		r := h.Home.Beam("tv", "key", "up")
-		r.WantMatch(1, "", contains("didn't take the key press"))
-		stderr.WriteString(r.Err)
-	}
+	r := h.Home.Beam("tv", "key", "up")
+	r.WantMatch(1, "", contains("didn't take the key press"))
+	stderr.WriteString(r.Err)
 	h.sim.Set(to{"power": "on", "forget": true, "pairing": "deny"})
-	stderr.WriteString(beams["go"].Home.Beam("key", "up").Err)
+	stderr.WriteString(h.Beam("key", "up").Err)
 	text := h.read(log)
 	if !strings.Contains(text, "samsungtv") { // it did log
 		t.Errorf("the log is %q", text)
@@ -470,26 +454,24 @@ func TestLog_NothingSecretIsLogged(t *testing.T) {
 
 const echoed = "27182818"
 
-// wantNoEcho runs a command both ways with the token saved or not, each of which is to fail
+// wantNoEcho runs a command with the token saved or not, which is to fail
 // saying this, and checks that the token is in nothing it printed or logged.
 func (h *home) wantNoEcho(saved bool, says string, args ...string) {
 	h.t.Helper()
-	for which, beam := range h.beams() {
-		if saved {
-			h.File(token("living"), echoed, 0o600)
-		} else {
-			must(h.t, os.RemoveAll(h.Path(token("living"))))
-		}
-		must(h.t, os.RemoveAll(h.Path(log)))
-		r := beam.with("BEAM_LOG_DEBUG=1").Home.Beam(args...)
-		logged := h.read(log)
-		if r.Code != 1 || !strings.Contains(r.Err, says) || !strings.Contains(logged, "exit 1 in") {
-			h.t.Errorf("%s: beam %s: exit %d, %q, want it to say %q; the log has %q", which, name(args), r.Code, r.Err, says, logged)
-		}
-		for what, text := range map[string]string{"stdout": r.Out, "stderr": r.Err, "the log": logged} {
-			if strings.Contains(text, echoed) {
-				h.t.Errorf("%s: beam %s: the token is in %s: %q", which, name(args), what, text)
-			}
+	if saved {
+		h.File(token("living"), echoed, 0o600)
+	} else {
+		must(h.t, os.RemoveAll(h.Path(token("living"))))
+	}
+	must(h.t, os.RemoveAll(h.Path(log)))
+	r := h.with("BEAM_LOG_DEBUG=1").Beam(args...)
+	logged := h.read(log)
+	if r.Code != 1 || !strings.Contains(r.Err, says) || !strings.Contains(logged, "exit 1 in") {
+		h.t.Errorf("beam %s: exit %d, %q, want it to say %q; the log has %q", name(args), r.Code, r.Err, says, logged)
+	}
+	for what, text := range map[string]string{"stdout": r.Out, "stderr": r.Err, "the log": logged} {
+		if strings.Contains(text, echoed) {
+			h.t.Errorf("beam %s: the token is in %s: %q", name(args), what, text)
 		}
 	}
 }

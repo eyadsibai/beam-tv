@@ -9,8 +9,7 @@ import (
 )
 
 // The settings are plain values (strict.go): every line blank, a comment, or one plain
-// assignment (plainLine) whose value uses no variable. plainLine reads the lines a shell would
-// read as Go does; what's left of the shell's reading (shell.go) goes in a change of its own.
+// assignment (plainLine) whose value uses no variable. No settings file is executed.
 
 // plainName is a setting's name: BEAM_TV_living, DLNA_PORT, and the proxies that curl and
 // Python read in small letters (http_proxy, https_proxy, ftp_proxy, all_proxy, no_proxy; in
@@ -104,22 +103,6 @@ func plainLine(line string) (key string, uses []string, ok bool) {
 		}
 	}
 	return key, uses, !quoted
-}
-
-// setAgain says whether a variable that one of these plain lines uses is set by that line or a
-// later one: it has one value there and another after, and the settings are read with the last.
-func setAgain(lines []string) bool {
-	used := map[string]bool{}
-	for _, l := range lines {
-		key, uses, _ := plainLine(l)
-		for _, v := range uses {
-			used[v] = true
-		}
-		if key != "" && used[key] {
-			return true
-		}
-	}
-	return false
 }
 
 // Describe is a settings error for people: NotUTF8 says which file, and where in it.

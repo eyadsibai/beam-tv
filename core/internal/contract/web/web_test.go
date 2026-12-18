@@ -178,7 +178,6 @@ const config = "BEAM_TV=living\nBEAM_TV_living=\"lg 127.0.0.20\"\nBEAM_TV_bedroo
 type remote struct {
 	*contract.Home
 	t       *testing.T
-	beam    string
 	answers map[string]any
 	address string
 	token   string
@@ -194,12 +193,13 @@ func newRemote(t *testing.T) *remote {
 	must(t, os.MkdirAll(h.Path("stand-in"), 0o700))
 	transport := &http.Transport{DisableKeepAlives: true}
 	w := &remote{
-		Home: h, t: t, beam: read(t, h.Path(launcher)), answers: defaultAnswers(),
+		Home: h, t: t, answers: defaultAnswers(),
 		client: &http.Client{
 			Transport: transport, Timeout: 25 * time.Second,
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		},
 	}
+	must(t, os.Link(h.Path(launcher), h.Path("install/bin/.saved-beam")))
 	w.answer(nil)
 	t.Cleanup(w.nothingLeaked)
 	return w
@@ -268,7 +268,7 @@ func (w *remote) standIn() {
 
 func (w *remote) restore() {
 	w.t.Helper()
-	w.Home.File("install/bin/.beam-web", w.beam, 0o755)
+	must(w.t, os.Link(w.Path("install/bin/.saved-beam"), w.Path("install/bin/.beam-web")))
 	must(w.t, os.Rename(w.Path("install/bin/.beam-web"), w.Path(launcher)))
 }
 

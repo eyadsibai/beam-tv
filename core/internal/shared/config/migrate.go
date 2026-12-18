@@ -365,7 +365,7 @@ func migrationLearned() (*changed, error) {
 	if line, why := firstNotPlain(text, map[string]string{}); why != "" {
 		return nil, NotPlain{LearnedFile(), line + 1, why}
 	}
-	return &changed{path: path, old: text, mode: mode, there: there, lines: textLines(text), want: map[string]*string{}}, nil
+	return &changed{path: path, old: text, mode: mode, there: there, lines: textLines(text)}, nil
 }
 
 // saveMigrationLearned saves just the generated plain settings. It never asks the old

@@ -6,9 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"os/signal"
-	"path/filepath"
 	"strings"
 	"sync"
 	"syscall"
@@ -632,34 +630,4 @@ func (c *command) cantDoTo(w io.Writer, what string) int {
 	info := c.drv.Info()
 	fmt.Fprintf(w, "beam: the %s (%s) can't %s\n", or(info.Name, "TV"), info.Kind, what)
 	return 2
-}
-
-// ---------- the bash beam's helpers, in .local/share/beam ----------
-
-// share is the bash beam's ../share/beam.
-func (c *command) share() string {
-	if c.script != "" {
-		return filepath.Join(filepath.Dir(c.script), "..", "share", "beam")
-	}
-	exe, err := os.Executable()
-	if err == nil {
-		exe, err = filepath.EvalSymlinks(exe)
-	}
-	if err != nil {
-		return ""
-	}
-	return filepath.Join(filepath.Dir(exe), "..", "share", "beam")
-}
-
-// python runs one of the helpers, as `$PYTHON -B $SHARE/<script> args...`, its stderr to
-// stderr: its output, and whether it ran and exited 0.
-func (c *command) python(stderr io.Writer, script string, args ...string) (string, bool) {
-	exe := c.pythonExe
-	if exe == "" {
-		exe = "python3"
-	}
-	cmd := exec.Command(exe, append([]string{"-B", filepath.Join(c.share(), script)}, args...)...)
-	cmd.Stderr = stderr
-	out, err := cmd.Output()
-	return string(out), err == nil
 }

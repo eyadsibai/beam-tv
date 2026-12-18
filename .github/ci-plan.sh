@@ -4,18 +4,17 @@
 #   mac=false    the macOS jobs don't run
 #   draft=true   it's a draft pull request: `test` and `macos` pass under other names, not the
 #                required ones
-#   full=false   the contract suite against beam-core (contract-go) and e2e don't run
+#   full=false   the contract suite against the built beam (contract-go) and e2e don't run
 #   pkg=false    the packages aren't built: nix and the distros don't run
-#   twice=false  the contract suite twice at once on one machine (contract-twice) doesn't run
+#   twice=false  the focused LG/DLNA fixed-port overlap check does not run
 # BASE is the branch a pull request goes into; DRAFT is true for one that's a draft.
 # Its changes come on stdin, as `git diff --raw --no-renames` prints them.
 #
 # A pull request into main gets Linux's jobs, and the macOS ones only when it changes something of
 # macOS's own (for_macs): there are few Macs, and what only they find is rare. The nightly run on
 # main has them, and no release goes out without them (CONTRIBUTING.md, "CI"). The packages are
-# built (nix, the distros) only when it changes how Beam is packaged or installed (packaging), and
-# the contract suite twice at once runs only on main: a pull request's unit tests run its modules
-# side by side already. When all it does is add to or change documentation, the long tests don't run at all.
+# built (nix, the distros) only when it changes how Beam is packaged or installed (packaging).
+# When all it does is add to or change documentation, the long tests do not run.
 # (Into another branch, its changes aren't all that it would bring to main, and its checks would
 # still count if it was then pointed at main, as GitHub doesn't run them again: so there it gets
 # everything.)
@@ -24,8 +23,7 @@
 # what didn't run; GitHub won't merge a draft. Marking it ready starts a new run, with all it
 # needs, and the required `test` and `macos` wait for that run's.
 # A DRAFT that's neither true nor false counts as ready.
-# A push to main gets Linux's jobs, the packages and the contract suite twice at once: main gets
-# few pushes, and it's where a clash between two merged changes would first show. The nightly
+# A push to main gets Linux's jobs, the packages and the fixed-port overlap check. The nightly
 # run, one started by hand, and anything this doesn't know get everything.
 set -euo pipefail
 

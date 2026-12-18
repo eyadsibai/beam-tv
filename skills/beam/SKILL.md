@@ -5,7 +5,7 @@ description: Control the user's TVs (LG webOS, Samsung Tizen, Android TV / Googl
 
 # Beam: drive the user's TVs
 
-Beam is a set of command-line tools on the user's machine. `beam` is the front door; it hands TV commands to the tool for that TV's kind (Beam's Go core for an LG, Samsung or Android TV, a Google Cast device or a TV over HDMI-CEC, or `dlna`). Run everything through `beam`, so it works whichever TV is picked.
+Beam is a single Go command-line program on the user's machine, with drivers for its supported TVs and speakers. Run everything through `beam`, so it works whichever TV is picked. Settings are plain values; if Beam reports a line that needs shell evaluation, tell the user which line to change and the suggested value.
 
 If `beam` isn't on `PATH`, Beam isn't installed: say so and point to https://github.com/eyadsibai/beam-tv#install. Don't install it yourself.
 
@@ -105,5 +105,5 @@ They open a window or a terminal UI, or never return, so they're for the user, n
 - Casting serves the file from this machine on port 8765. If the TV can't reach it, the fix is `beam firewall` (ask first).
 - After Beam is upgraded or moved, `cast` restarts its background service by itself (at the next cast, if one is playing; until then it warns "the background service is out of date"). Don't kill it by hand; `beam cast quit` stops it if the user wants.
 - On LG, `beam input` without a number lists the inputs; "(nothing connected)" marks one with nothing plugged in.
-- The settings file is `~/.config/beam/config`: plain `NAME=value` lines. The Go dispatcher refuses `$VAR` or `$(...)` in a value and says which line to edit; keep shell syntax out of the settings. Pairing keys and media-server tokens are in `~/.config/beam/keys/`: never print or copy them, and never ask the user for their Jellyfin password or Plex token yourself.
+- The settings file is `~/.config/beam/config`: plain `NAME=value` lines, never run as shell (a `$VAR` or `$(...)` in a value stops every command, which says the line to write instead). Pairing keys and media-server tokens are in `~/.config/beam/keys/`: never print or copy them, and never ask the user for their Jellyfin password or Plex token yourself.
 - A scene is a text file in `~/.config/beam/scenes/`, one `beam` command per line (`tv on`, `wait-tv`, `vol 28`, `tv app plex`). If the user asks for a new scene, show them the file before you write it.

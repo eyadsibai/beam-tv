@@ -9,7 +9,6 @@ import (
 )
 
 func TestPrivateSettingsDoctorReport(t *testing.T) {
-	goOnly(t)
 	h := newSameHome(t)
 	for _, tool := range []string{"ffmpeg", "yt-dlp"} {
 		h.Stub(tool, "exit 99")

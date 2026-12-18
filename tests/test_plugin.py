@@ -226,15 +226,13 @@ class LogTest(unittest.TestCase):
             self.assertNotIn(1, alive)
 
     def test_the_bars_command_words_are_beams(self):
-        import importlib.util
+        import sys
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent / "contract"))
+        import harness
         service = (PLUGIN / "Service.qml").read_text(encoding="utf-8")
         listed = service[service.index("property var knownWords: ["):]
         known = set(re.findall(r'"([^"]+)"', listed[:listed.index("]")]))
-        spec = importlib.util.spec_from_file_location(
-            "tvcommon_bar", pathlib.Path(__file__).resolve().parent.parent / ".local/share/beam/tvcommon.py")
-        tvc = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(tvc)
-        self.assertLessEqual(set(tvc.COMMAND_WORDS) - {""}, known)
+        self.assertLessEqual(harness.command_words() - {""}, known)
 
 
 def install_command():

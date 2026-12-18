@@ -2,8 +2,7 @@ package main
 
 import (
 	"os"
-	"regexp"
-	"strconv"
+	"runtime"
 	"testing"
 )
 
@@ -19,7 +18,10 @@ func TestDispatch(t *testing.T) {
 	t.Setenv("BEAM_NO_DISCOVERY", "1") // no LAN lookups, in this binary or what it runs
 	t.Setenv("XDG_RUNTIME_DIR", home+"/run")
 	t.Setenv("BEAM_SCRIPT", "")
-	t.Setenv("BEAM_NO_CORE", "1") // beam hands every command back, and no bash beam is beside the test
+	screenCode := 0
+	if runtime.GOOS != "linux" {
+		screenCode = 1
+	}
 	cases := []struct {
 		argv []string
 		code int
@@ -28,7 +30,7 @@ func TestDispatch(t *testing.T) {
 		{[]string{"beam-core", "dlna", "--help"}, 0},
 		{[]string{"beam-core", "--help"}, 0},
 		{[]string{"beam-core"}, 2},
-		{[]string{"beam-core", "--api"}, 0},
+		{[]string{"beam-core", "--api"}, 127},
 		{[]string{"beam-core", "--api", "x"}, 127},
 		{[]string{"/x/lgtv", "--help"}, 127}, // gone: an LG TV is beam tv
 		{[]string{"beam-core", "lgtv", "status"}, 127},
@@ -39,9 +41,15 @@ func TestDispatch(t *testing.T) {
 		{[]string{"/x/cast", "--help"}, 0},
 		{[]string{"beam-core", "cast", "nope"}, 1},
 		{[]string{"beam-core", "nope"}, 127},
-		{[]string{"tvcommon", "slug", "A b"}, 0},
-		{[]string{"beam-core", "beam", "status"}, 127},
-		{[]string{"/x/beam", "vol"}, 127},
+		{[]string{"tvcommon", "slug", "A b"}, 127},
+		{[]string{"beam-core", "tvcommon", "slug", "A b"}, 127},
+		{[]string{"beam-core", "tv", "--help"}, 127},
+		{[]string{"beam-core", "speaker", "--help"}, 127},
+		{[]string{"beam-core", "discover", "--help"}, 127},
+		{[]string{"beam-core", "beam", "--help"}, 0},
+		{[]string{"/x/beam", "--help"}, 0},
+		{[]string{"beam-core", "tv-screen", "--help"}, screenCode},
+		{[]string{"/x/tv-screen", "--help"}, screenCode},
 	}
 	for _, c := range cases {
 		if got := run(c.argv); got != c.code {
@@ -50,26 +58,12 @@ func TestDispatch(t *testing.T) {
 	}
 }
 
-// The cast launcher (.local/bin/cast, sh) runs this program's caster when its API is at least
-// the one that brought it, which the bash beam's list names; this program offers that or more.
-func TestTheCastLaunchersAPI(t *testing.T) {
-	cast, err := os.ReadFile("../../../.local/bin/cast")
-	if err != nil {
-		t.Fatal(err)
-	}
-	beam, err := os.ReadFile("../../../.local/bin/beam")
-	if err != nil {
-		t.Fatal(err)
-	}
-	m := regexp.MustCompile(`(?m)^\[ "\$api" -ge (\d+) \]`).FindSubmatch(cast)
-	if m == nil {
-		t.Fatal(".local/bin/cast has no [ \"$api\" -ge N ]")
-	}
-	needs, _ := strconv.Atoi(string(m[1]))
-	if needs > api {
-		t.Errorf("cast needs API %d, beam-core offers %d", needs, api)
-	}
-	if !regexp.MustCompile(`(?m)^# ` + string(m[1]) + `: beam-core cast, the caster, which \.local/bin/cast runs$`).Match(beam) {
-		t.Errorf("the bash beam's list of APIs doesn't say %s brought beam-core cast", m[1])
+// The checkout installs these links by name; the basename selects the tool.
+func TestCheckoutAliases(t *testing.T) {
+	for _, name := range []string{"beam-core", "cast", "dlna", "tv-screen"} {
+		path := "../../../.local/bin/" + name
+		if target, err := os.Readlink(path); err != nil || target != "beam" {
+			t.Errorf("%s -> %q (%v), want beam", path, target, err)
+		}
 	}
 }

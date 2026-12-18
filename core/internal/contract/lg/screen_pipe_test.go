@@ -21,15 +21,13 @@ const (
 
 type screenPipe struct {
 	*contract.Process
-	h      *home
-	seen   string
-	before int
+	h    *home
+	seen string
 }
 
 func (h *home) pipe(prefix ...string) *screenPipe {
 	h.t.Helper()
-	before := len(h.coreRuns())
-	return &screenPipe{Process: h.Start(screenCommand(prefix, "pipe")...), h: h, before: before}
+	return &screenPipe{Process: h.Start(screenCommand(prefix, "pipe")...), h: h}
 }
 
 func (p *screenPipe) expect(limit time.Duration, want string) {
@@ -67,13 +65,6 @@ func (p *screenPipe) send(lines ...string) {
 func (p *screenPipe) want(code int, stderr string) {
 	p.h.t.Helper()
 	p.Wait().Want(code, p.seen, stderr)
-	want := "beam "
-	if p.h.bash {
-		want = "tv "
-	}
-	if ran := p.h.coreRuns()[p.before:]; len(ran) != 1 || !strings.HasPrefix(ran[0], want) {
-		p.h.t.Errorf("pipe invoked beam-core as %q, want one %q command", ran, want)
-	}
 }
 
 func (p *screenPipe) close() {
@@ -228,32 +219,22 @@ func TestScreenPipeInterrupt(t *testing.T) {
 		p.want(-int(syscall.SIGINT), "")
 		checkScreenInterrupt(t, start)
 	})
-	t.Run("script", func(t *testing.T) {
-		h := newTV(t).inGo()
-		term := h.ScriptInTerminal("for i in 1 2 3; do beam pipe; echo 'went on'; done")
-		term.WaitFor("\"keyboard\"")
-		term.Type("\x03")
-		wantInterruptedScript(t, term)
-		log := h.read("state/beam/beam.log")
-		if !regexp.MustCompile(" ERROR \\[[0-9]+\\] pipe: exit 130 in \\S+ .*stopped by a signal\n\\z").MatchString(log) {
-			t.Errorf("signal error missing from beam.log: %q", log)
-		}
-	})
-	t.Run("driver-script", func(t *testing.T) {
-		h := newTV(t)
-		term := h.with("LGTV_HOST="+h.host, "LGTV_NAME=living", "BEAM_ERRFILE="+h.Path("why")).
-			ScriptInTerminal("for i in 1 2 3; do ./install/bin/beam-core tv pipe; echo 'went on'; done")
-		term.WaitFor("\"keyboard\"")
-		term.Type("\x03")
-		wantInterruptedScript(t, term)
-		if got := h.read("why"); got != "stopped by a signal\n" {
-			t.Errorf("driver interruption reason = %q", got)
-		}
-	})
+	for _, command := range []string{"pipe", "tv pipe"} {
+		t.Run("script "+command, func(t *testing.T) {
+			h := newTV(t)
+			term := h.ScriptInTerminal("for i in 1 2 3; do beam " + command + "; echo 'went on'; done")
+			term.WaitFor("\"keyboard\"")
+			term.Type("\x03")
+			wantInterruptedScript(t, term)
+			log := h.read("state/beam/beam.log")
+			if !regexp.MustCompile(" ERROR \\[[0-9]+\\] " + command + ": exit 130 in \\S+ .*stopped by a signal\n\\z").MatchString(log) {
+				t.Errorf("signal error missing from beam.log: %q", log)
+			}
+		})
+	}
 	t.Run("ignored", func(t *testing.T) {
 		h := newTV(t)
-		before := len(h.coreRuns())
-		p := (&screenPipe{Process: h.Script("trap '' INT; exec beam pipe"), h: h, before: before}).opened()
+		p := (&screenPipe{Process: h.Script("trap '' INT; exec beam pipe"), h: h}).opened()
 		p.CtrlC()
 		time.Sleep(700 * time.Millisecond)
 		if p.Ended() {

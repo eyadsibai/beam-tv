@@ -3,16 +3,11 @@
 // Package beam is beam's contract on its own commands, the ones no TV or speaker does:
 // what each prints, its exit code, and the files it leaves. beam help is in help_test.go,
 // beam menu (the Omarchy menu's rows) in menu_test.go.
-//
-// They pass on the bash beam as it is (BEAM_IMPL=python), and on the Go beam, which must say
-// and do the same; with BEAM_IMPL=go, each test checks too that beam-core did the command
-// (goDid).
 package beam
 
 import (
 	"os"
 	"regexp"
-	"slices"
 	"strings"
 	"testing"
 
@@ -20,19 +15,6 @@ import (
 )
 
 func TestMain(m *testing.M) { contract.Main(m, nil) }
-
-// goDid fails the test, with BEAM_IMPL=go, unless beam handed each of these to beam-core
-// (beam-core beam <args>), in this order, as its last runs.
-func goDid(t *testing.T, h *contract.Home, runs ...string) {
-	t.Helper()
-	if !contract.InGo() {
-		return
-	}
-	got := h.CoreRuns()
-	if len(got) < len(runs) || !slices.Equal(got[len(got)-len(runs):], runs) {
-		t.Errorf("beam-core ran as %q, want %q last", got, runs)
-	}
-}
 
 // logLine fails the test unless beam's log has a line that matches pattern, after the time
 // and the component's name.

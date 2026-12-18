@@ -4,7 +4,6 @@ package mpris
 
 import (
 	"context"
-	"os"
 	"regexp"
 	"strings"
 	"syscall"
@@ -46,13 +45,10 @@ func TestLife_SettingsThatArentPlain(t *testing.T) {
 	for name, words := range map[string][]string{"beam mpris": {"mpris"}, "beam living mpris": {tvName, "mpris"},
 		"beam -t living mpris": {"-t", tvName, "mpris"}, "beam-core beam mpris": nil} {
 		t.Run(name, func(t *testing.T) {
-			if !contract.InGo() && name != "beam-core beam mpris" {
-				t.Skip("the bash beam sources the settings until PR B")
-			}
 			d := newDesk(t, showing(netflix), expanding)
 			var p *contract.Process
 			if words == nil {
-				p = d.Script(`exec "$BEAM_CORE_BIN" beam mpris`)
+				p = d.Program("beam-core", "beam", "mpris")
 			} else {
 				p = d.Start(words...)
 				p.CloseInput()
@@ -103,21 +99,35 @@ func TestLife_Signals(t *testing.T) {
 // session stops it: nothing it ran is left running (the harness checks).
 func TestLife_ALookAtTheTVAsItEnds(t *testing.T) {
 	d := newDesk(t, showing(netflix))
-	core := d.Path("install/bin/beam-core")
-	text, err := os.ReadFile(core)
-	must(t, err)
-	lines := strings.SplitAfterN(string(text), "\n", 3) // #!/bin/sh, the note of the run, the run
-	slow := `[ "$*" = "beam tv status" ] && [ -e "$HOME/slow" ] && exec sleep 60` + "\n"
-	d.File("install/bin/beam-core", lines[0]+lines[1]+slow+lines[2], 0o755)
-	d.start()
+	p := d.start()
 	d.waitShown("Playing")
-	looks := func() int {
-		b, _ := os.ReadFile(d.Path("core-runs"))
-		return strings.Count(string(b), "beam tv status\n")
+	// A silent Android TV accepts TLS but never finishes the remote protocol handshake.
+	// Admitted includes those sockets, while Open counts only set-up remotes.
+	d.Until("the first TV status connection to close", func() bool { return d.television().Admitted == 0 })
+	before := d.television().Connections
+	d.tv.Set(map[string]any{"silent": []string{"api"}})
+	var look tvState
+	t.Cleanup(func() {
+		if t.Failed() {
+			now := d.television()
+			t.Logf("next look: admitted=%d, open=%d, completed=%d; now admitted=%d, beam mpris ended=%t, stderr=%q",
+				look.Admitted, look.Open, look.Connections, now.Admitted, p.Ended(), p.Err())
+		}
+	})
+	d.Within(15*time.Second, "another look at the TV", func() bool {
+		look = d.television()
+		return look.Admitted > 0
+	})
+	if look.Open != 0 || look.Connections != before {
+		t.Fatalf("the next status connection finished its handshake: %+v", look)
 	}
-	was := looks()
-	d.File("slow", "", 0o600)
-	d.Within(15*time.Second, "another look at the TV", func() bool { return looks() > was })
+	p.Signal(syscall.SIGTERM)
+	// A status command normally times out after 4 s. Require its connection to close
+	// and the bridge to exit promptly so a child left to time out cannot satisfy this.
+	d.Within(2*time.Second, "beam mpris and its outstanding TV connection to end", func() bool {
+		return p.Ended() && d.television().Admitted == 0
+	})
+	p.Wait().Want(0, "", "")
 }
 
 // When the session's bus goes (the session ends), so does it, cleanly.

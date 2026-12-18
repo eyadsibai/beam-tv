@@ -24,8 +24,6 @@ class CecVividTest(unittest.TestCase):
     def setUpClass(cls):
         if os.environ.get("BEAM_CEC_VIVID") != "1" or not os.environ.get("CECTV_ADAPTER"):
             raise unittest.SkipTest("runs in CI with vivid loaded (see .github/workflows/emulators.yml)")
-        if not (lr.BIN / "beam-core").exists():
-            raise unittest.SkipTest("needs beam-core beside beam (go build -o .local/bin/beam-core)")
         cls.home = lr.Home()
         cls.home.add_tv("tv", "cec", os.environ["CECTV_ADAPTER"])
 

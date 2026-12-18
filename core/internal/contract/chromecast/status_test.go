@@ -96,7 +96,7 @@ func TestStatus_AsksTheReceiverAndDisconnects(t *testing.T) {
 
 func TestStatus_JSON(t *testing.T) {
 	t.Parallel()
-	golden := contract.Golden(t, "status.json")
+	golden := contract.StatusGolden(t, "status.json")
 	for _, c := range []struct {
 		name   string
 		change map[string]any

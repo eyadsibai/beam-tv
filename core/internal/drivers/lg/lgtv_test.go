@@ -15,13 +15,12 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/wol"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/youtube"
 )
 
-// python runs a script with Beam's modules importable, input as JSON on stdin, and
+// python runs a standard-library script with input as JSON on stdin, and
 // returns its JSON output; the test skips without python3.
 func python(t *testing.T, script string, input any) any {
 	t.Helper()
@@ -29,9 +28,8 @@ func python(t *testing.T, script string, input any) any {
 	if err != nil {
 		t.Skip("no python3 to compare with")
 	}
-	share, _ := filepath.Abs("../../../../.local/share/beam")
 	in, _ := json.Marshal(input)
-	cmd := exec.Command(exe, "-I", "-c", "import sys; sys.path.insert(0, "+py.Repr(share)+")\n"+script)
+	cmd := exec.Command(exe, "-I", "-c", script)
 	cmd.Stdin = bytes.NewReader(in)
 	cmd.Env = append(os.Environ(), "XDG_CONFIG_HOME="+t.TempDir(), "XDG_STATE_HOME="+t.TempDir())
 	out, err := cmd.Output()

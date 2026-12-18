@@ -229,7 +229,7 @@ func TestScreenPeek(t *testing.T) {
 }
 
 func TestScreenPeekSignals(t *testing.T) {
-	h := newTV(t).inGo()
+	h := newTV(t)
 	h.t.Run("interrupt-script", func(t *testing.T) {
 		term := h.mpv(1000000).ScriptInTerminal("for i in 1 2 3; do beam peek 0.3; echo 'went on'; done")
 		pid := h.mpvFrames(2).PID
@@ -249,7 +249,6 @@ func TestScreenPeekSignals(t *testing.T) {
 	})
 	for _, sig := range []syscall.Signal{syscall.SIGTERM, syscall.SIGHUP} {
 		h.t.Run(sig.String(), func(t *testing.T) {
-			before := len(h.coreRuns())
 			p := h.mpv(1000000).Start("peek", "0.3")
 			pid := h.mpvFrames(2).PID
 			entries, err := os.ReadDir(h.Path("tmp"))
@@ -259,7 +258,6 @@ func TestScreenPeekSignals(t *testing.T) {
 			}
 			p.Signal(sig)
 			p.Wait().Want(-int(sig), "", peeking)
-			h.ranAsBeam(t, before, []string{"peek", "0.3"})
 			wantMPVGone(t, pid)
 			entries, err = os.ReadDir(h.Path("tmp"))
 			must(t, err)

@@ -1,4 +1,4 @@
-# ~/.config/beam/config — Beam's one settings file: plain NAME=value lines; keep shell syntax out.
+# ~/.config/beam/config — Beam's one settings file: plain NAME=value lines, which Beam never runs.
 # No $VARIABLES or $(commands) in a value; write it out (/home/you, not $HOME).
 # `beam setup` writes the TV and speaker lines; uncomment anything else you want.
 # Pairing keys live in keys/ next to this file, readable only by you: keep them out of dotfiles.

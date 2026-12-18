@@ -4,8 +4,6 @@ package config
 
 import (
 	"encoding/json"
-	"flag"
-	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
@@ -16,10 +14,6 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/contract"
 )
 
-// update writes testdata/<test>.json from what the bash beam does: the beam the Go beam's
-// settings commands were measured against while both changed the same files (BEAM_IMPL=python).
-var update = flag.Bool("update", false, "write testdata/*.json from the bash beam's runs (with BEAM_IMPL=python)")
-
 // outcome is a run and the files it leaves, the home's folder written as ~.
 type outcome struct {
 	Code    int
@@ -29,7 +23,7 @@ type outcome struct {
 	Learned *string `json:",omitempty"`
 }
 
-// golden is what the bash beam did, by case, kept in testdata/<test>.json.
+// golden is the recorded contract by case in testdata/<test>.json, captured before the Go-only switch.
 type golden struct {
 	file     string
 	mu       sync.Mutex
@@ -45,23 +39,9 @@ func loadGolden(t *testing.T) *golden {
 		file: filepath.Join("testdata", t.Name()+".json"), got: map[string]outcome{},
 		declared: map[string]bool{}, selected: map[string]bool{},
 	}
-	if *update {
-		if contract.InGo() {
-			t.Fatal("-update writes what the bash beam does: run it with BEAM_IMPL=python")
-		}
-		t.Cleanup(func() { // after the parallel cases
-			if t.Failed() || t.Skipped() {
-				return
-			}
-			if err := g.write(); err != nil {
-				t.Error(err)
-			}
-		})
-		return g
-	}
 	b, err := os.ReadFile(g.file)
 	if err != nil {
-		t.Fatalf("%v (go test -run '%s$' -update, with BEAM_IMPL=python, writes it)", err, t.Name())
+		t.Fatal(err)
 	}
 	if err := json.Unmarshal(b, &g.want); err != nil {
 		t.Fatal(err)
@@ -123,41 +103,7 @@ func (g *golden) missing(keys map[string]bool) []string {
 	return missed
 }
 
-// write replaces the fixture only with a complete set of successful outcomes.
-func (g *golden) write() error {
-	if missed := g.missing(g.declared); len(missed) != 0 {
-		return fmt.Errorf("%s: -update requires every declared case, missing %q", g.file, missed)
-	}
-	if len(g.got) != len(g.declared) {
-		return fmt.Errorf("%s: -update recorded undeclared cases", g.file)
-	}
-	b, err := json.MarshalIndent(g.got, "", "  ")
-	if err != nil {
-		return err
-	}
-	dir := filepath.Dir(g.file)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
-	}
-	f, err := os.CreateTemp(dir, ".golden-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(f.Name())
-	err = f.Chmod(0o644)
-	if err == nil {
-		_, err = f.Write(append(b, '\n'))
-	}
-	if closeErr := f.Close(); err == nil {
-		err = closeErr
-	}
-	if err != nil {
-		return err
-	}
-	return os.Rename(f.Name(), g.file)
-}
-
-// check holds a run to what the bash beam did in the same case.
+// check holds a run to the captured pre-cutover outcome in the same case.
 func (g *golden) check(t *testing.T, key string, got outcome) {
 	t.Helper()
 	g.mu.Lock()
@@ -167,9 +113,6 @@ func (g *golden) check(t *testing.T, key string, got outcome) {
 	g.mu.Unlock()
 	if !selected {
 		t.Errorf("%s: undeclared golden case %q", g.file, key)
-		return
-	}
-	if *update {
 		return
 	}
 	if !ok {
@@ -271,36 +214,5 @@ func TestGoldenSnapshotRead(t *testing.T) {
 	text, err := readGoldenFile(path)
 	if err != nil || text == nil || *text != "settings\n" {
 		t.Fatalf("snapshot: %v, %v", text, err)
-	}
-}
-
-func TestGoldenPartialUpdatePreservesFixture(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "fixture.json")
-	const before = "original fixture\n"
-	if err := os.WriteFile(path, []byte(before), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	g := &golden{file: path, declared: map[string]bool{"a": true, "b": true},
-		got: map[string]outcome{"a": {Code: 1}}}
-	if err := g.write(); err == nil {
-		t.Fatal("partial update succeeded")
-	}
-	if data, err := os.ReadFile(path); err != nil || string(data) != before {
-		t.Fatalf("partial update changed fixture: %q, %v", data, err)
-	}
-	g.got["b"] = outcome{Out: "complete"}
-	if err := g.write(); err != nil {
-		t.Fatal(err)
-	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var got map[string]outcome
-	if err := json.Unmarshal(data, &got); err != nil {
-		t.Fatal(err)
-	}
-	if len(got) != 2 || !same(got["a"], g.got["a"]) || !same(got["b"], g.got["b"]) {
-		t.Errorf("complete fixture: %s", data)
 	}
 }

@@ -91,12 +91,4 @@ func TestSpeaker_LinkedButOff(t *testing.T) {
 	h.wantNoMessages()
 	h.wantVolume(30, false)
 
-	goBeam := h.With("BEAM_NO_CORE=").Beam("vol", "20")
-	h.wantNoMessages()
-	h.wantVolume(30, false)
-	h.reset()
-	bashBeam := h.With("BEAM_NO_CORE=1").Beam("vol", "20")
-	bashBeam.Want(goBeam.Code, goBeam.Out, goBeam.Err)
-	h.wantNoMessages()
-	h.wantVolume(30, false)
 }

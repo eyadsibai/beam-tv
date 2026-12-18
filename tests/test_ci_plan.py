@@ -30,8 +30,7 @@ def said(code="true", mac="true", draft="false", full="true", pkg="true", twice=
 
 
 ALL = said()
-# A push to main: Linux's jobs, the packages, and the contract suite twice at once, as two merged
-# changes first meet there
+# A push to main: Linux's jobs, the packages, and two overlapping LG/DLNA contract runs.
 PUSH = said(mac="false")
 # A pull request into main that's ready: Linux's jobs; the packages only for a change to them
 PR = said(mac="false", pkg="false", twice="false")
@@ -188,7 +187,7 @@ class Workflow(unittest.TestCase):
         self.assertIn("\n  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\n", self.head)
 
     # Which of the plan's outputs each job runs by
-    BY = {"unit": "code", "go": "code", "contract-one-loopback": "code", "contract-go": "full", "e2e": "full", "contract-twice": "twice",
+    BY = {"unit": "code", "go": "code", "contract-one-loopback": "code", "contract-go": "full", "e2e": "full",
           "nix": "pkg", "distros": "pkg", "macos-unit": "mac", "macos-contract-go": "mac", "macos-app": "mac",
           "homebrew": "mac"}
 
@@ -249,19 +248,63 @@ class Workflow(unittest.TestCase):
             self.assertNotIn(step, job)
         self.assertIn("contract-one-loopback", re.search(r"(?m)^    needs: \[(.*)\]$", self.jobs["test"])[1].split(", "))
 
-    def test_go_contract_suites_use_packaged_core(self):
+    def test_go_contract_suites_use_packaged_beam(self):
         check_phase = (ROOT / "flake.nix").read_text().split("checkPhase = ", 1)[1].split("runHook postCheck", 1)[0]
         for name, body, artifact in (
-            ("Linux CI", self.jobs["contract-go"], '"$GITHUB_WORKSPACE/.local/bin/beam-core"'),
-            ("Linux Nix package", check_phase, "${beam-core}/bin/beam-core"),
+            ("Linux CI", self.jobs["contract-go"], '"$GITHUB_WORKSPACE/.local/bin/beam"'),
+            ("Linux Nix package", check_phase, "${beam-core}/bin/beam"),
         ):
             with self.subTest(check=name):
                 commands = body.replace("\\\n", " ").splitlines()
                 runs = [line.split() for line in commands if re.search(r"\bgo (?:-C core )?test\b", line)
                         and "./internal/contract/..." in line.split()]
                 self.assertEqual(len(runs), 1, "expected one Go contract test invocation")
-                self.assertLessEqual({f"BEAM_CORE={artifact}", "-count=1", "BEAM_IMPL=go",
+                self.assertLessEqual({f"BEAM_BIN={artifact}", "-count=1",
                                       "BEAM_CONTRACT_STRICT=1", "BEAM_TEST_OWN_NETWORK=1"}, set(runs[0]))
+
+    def test_obsolete_full_duplicate_contract_job_is_retired(self):
+        self.assertNotIn("contract-twice", self.jobs)
+        self.assertNotIn("test-shards.py run contract-twice", WORKFLOW.read_text())
+        self.assertNotIn('"contract-twice":', SHARDS.read_text())
+
+    def test_overlapping_fixed_port_contracts_use_the_packaged_binary(self):
+        job = self.jobs["contract-go"]
+        name = "      - name: LG and DLNA fixed ports in two overlapping runs\n"
+        self.assertIn(name, job)
+        step = job.split(name, 1)[1].split("\n      - ", 1)[0]
+        self.assertIn("if: needs.plan.outputs.twice != 'false'", step)
+        self.assertIn("working-directory: core", step)
+        self.assertIn('BEAM_BIN: ${{ github.workspace }}/.local/bin/beam', step)
+        self.assertIn('BEAM_CONTRACT_STRICT: "1"', step)
+        self.assertIn('BEAM_TEST_OWN_NETWORK: "1"', step)
+        self.assertNotIn("BEAM_IMPL", step)
+        self.assertNotIn("test-shards.py", step)
+        selected = "^(TestStatus|TestStatus_JSONNamesTheAppOnScreen|TestStatusJSON|TestVolume)$"
+        self.assertIn(f"selected='{selected}'", step)
+        command = 'go test -count=1 -p 1 -v -run "$selected" ./internal/contract/lg ./internal/contract/dlna'
+        self.assertEqual(step.count(command), 2)
+        self.assertIn("& one=$!", step)
+        self.assertIn("& two=$!", step)
+        self.assertIn('wait "$one" || status=1', step)
+        self.assertIn('wait "$two" || status=1', step)
+        self.assertIn('exit "$status"', step)
+
+        # Every test named by the narrowed expression must still exist. A
+        # stale filter must never succeed without exercising the port users.
+        for area, names in (
+            ("lg", ("TestStatus", "TestStatus_JSONNamesTheAppOnScreen")),
+            ("dlna", ("TestStatus", "TestStatusJSON", "TestVolume")),
+        ):
+            sources = "\n".join(path.read_text() for path in (ROOT / "core/internal/contract" / area).glob("*_test.go"))
+            for test_name in names:
+                self.assertRegex(sources, rf"(?m)^func {test_name}\(")
+
+    def test_nix_python_tests_use_the_packaged_binary(self):
+        phase = (ROOT / "flake.nix").read_text().split("checkPhase = ", 1)[1].split("runHook postCheck", 1)[0]
+        export = "export BEAM_BIN=${beam-core}/bin/beam"
+        self.assertIn(export, phase)
+        self.assertLess(phase.index(export), phase.index("unittest discover -s tests"))
+        self.assertIn("unittest discover -s tests/contract", phase)
 
     def test_marking_ready_starts_a_run_that_replaces_the_drafts(self):
         # So a draft's light test is never the one that counts: marking it ready runs CI again
@@ -442,28 +485,32 @@ class Workflow(unittest.TestCase):
 @unittest.skipUnless(WORKFLOW.exists(), "a package's source without .github")
 class MacGoContract(unittest.TestCase):
     """A Mac has one loopback address, which the Go contract suites' simulators take turns at
-    (contract.Loopback): there they take a while, so against each beam in a shard of its own, a
+    (contract.Loopback): there they take a while, so test each build in a shard of its own, a
     package at a time and with time enough."""
 
     def steps(self):
         job = re.search(r"(?ms)^  macos-contract-go:\n(.*?)(?=^  [a-z][\w-]*:\n)", WORKFLOW.read_text())[1]
         return [step for step in re.split(r"\n      - ", job) if "./internal/contract/..." in step]
 
-    def test_each_beam_in_a_shard_of_its_own(self):
+    def test_each_build_in_a_shard_of_its_own(self):
         shards = {}
         for step in self.steps():
             impl = re.findall(r"BEAM_IMPL=(\w+)", step)
             index = re.findall(r"(?m)^        if: strategy\.job-index == (\d+)$", step)
-            self.assertEqual((len(impl), len(index)), (1, 1), step)
-            shards[impl[0]] = index[0]
-        self.assertEqual(shards, {"go": "1", "python": "2"})
+            self.assertEqual((impl, len(index)), ([], 1), step)
+            build = "packaged" if "BEAM_BIN=" in step else "source"
+            if build == "packaged":
+                self.assertIn('BEAM_BIN="$GITHUB_WORKSPACE/.local/bin/beam"', step)
+                self.assertIn("-count=1", step)
+            shards[build] = index[0]
+        self.assertEqual(shards, {"source": "1", "packaged": "2"})
 
     def test_a_package_at_a_time_with_time_enough(self):
         steps = self.steps()
         self.assertEqual(len(steps), 2)
         for step in steps:
             with self.subTest(step.splitlines()[0]):
-                run = re.search(r"(?m)^        run: (.*go test .*)$", step)
+                run = re.search(r"(?m)(\bgo test [^\n]*)", step)
                 self.assertIsNotNone(run, step)
                 self.assertRegex(run[1], r" -p 1 ")
                 self.assertRegex(run[1], r" -timeout 30m ")
@@ -505,13 +552,13 @@ class OtherWorkflows(unittest.TestCase):
 @unittest.skipUnless(SHARDS.exists(), "a package's source without .github")
 class UnitCoversTheContractSuite(unittest.TestCase):
     def test_every_contract_module_is_in_the_unit_tests(self):
-        # Pull requests run no contract-twice: Linux's unit job, its modules side by side, runs
-        # each of these beside the others instead. That holds only while unit's discover finds them all
+        # The unit job discovers retained contract modules as well.
         spec = importlib.util.spec_from_file_location("test_shards", SHARDS)
         shards = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(shards)
         self.assertEqual(shards.SUITES["unit-linux"][0], "tests")
-        self.assertEqual(shards.SUITES["contract-twice"][0], "tests/contract")
+        self.assertEqual(shards.SUITES["contract-go"][0], "tests/contract")
+        self.assertNotIn("contract-twice", shards.SUITES)
         modules = {p.stem for p in (ROOT / "tests" / "contract").glob("test*.py")}
         self.assertTrue(modules)  # fewer as the suites move to Go (#197); none left, and this test goes too
         unit = {shards.module_of(t) for t in shards.leaves(shards.discover("tests"))}

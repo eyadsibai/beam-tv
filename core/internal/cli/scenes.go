@@ -59,7 +59,7 @@ func (b *beam) sceneClash(name string) {
 	case name == "youtube": // beam youtube alone still runs it
 		fmt.Fprintf(b.stderr, "beam: the scene 'youtube' has the name of a beam command: 'beam youtube' with nothing after it "+
 			"still runs it, but beam web and the MCP server hide it; %s\n", mv)
-	case isBashCommand(name):
+	case isCommand(name):
 		fmt.Fprintf(b.stderr, "beam: the scene '%s' has the name of a beam command: 'beam %s' runs the command instead "+
 			"(the bar's and the Mac app's scene buttons too), and beam web and the MCP server hide it; %s\n", name, name, mv)
 	}
@@ -202,7 +202,7 @@ func (b *beam) readScene(name string) ([]sceneLine, error) {
 // runsScene says whether a line's command words (sceneCommand) run a scene: one that isn't a
 // command's name, or youtube alone, a scene from before that was a command.
 func runsScene(words []string) bool {
-	return len(words) > 0 && isScene(words[0]) && (!isBashCommand(words[0]) || words[0] == "youtube" && len(words) == 1)
+	return len(words) > 0 && isScene(words[0]) && (!isCommand(words[0]) || words[0] == "youtube" && len(words) == 1)
 }
 
 // sceneCommand is a line's words from its command on: past its -t and -s, and past a TV's name
@@ -210,7 +210,7 @@ func runsScene(words []string) bool {
 func (b *beam) sceneCommand(words []string) []string {
 	own := len(words) > 0 && ownRun(words[0])
 	words = pastOptions(words)
-	if own && len(words) > 1 && !isBashCommand(words[0]) && !isScene(words[0]) && b.settings != nil {
+	if own && len(words) > 1 && !isCommand(words[0]) && !isScene(words[0]) && b.settings != nil {
 		if _, ok := config.TVNamed(words[0], b.settings); ok {
 			return words[1:]
 		}
@@ -250,7 +250,7 @@ func (b *beam) sceneMistake(words []string) error {
 		}
 	}
 	words = b.sceneCommand(words)
-	if len(words) == 0 || isBashCommand(words[0]) || isScene(words[0]) {
+	if len(words) == 0 || isCommand(words[0]) || isScene(words[0]) {
 		return nil
 	}
 	return fmt.Errorf("unknown command or scene '%s' (beam --help, beam scenes)", words[0])
@@ -284,13 +284,12 @@ func pastOptions(words []string) []string {
 // was told (BEAM_SCENE_TV: none for the current one), as the bash beam's own lines saw them
 // (beam devmode renew renews every LG TV's session when none was named).
 func (b *beam) sceneLine(scene string, words []string, own bool, tv *config.Dict) int {
-	exe, err := os.Executable()
-	if err != nil {
-		return b.die(fmt.Sprintf("can't run beam for the scene's line: %v", err))
+	exe := b.beamNow()
+	if exe == "" {
+		return b.die("can't run beam for the scene's line: executable not found")
 	}
-	cmd := exec.Command(exe, append([]string{"beam"}, words...)...)
-	drop := []string{"BEAM_SCRIPT", "BEAM_STARTED_AS", "BEAM_CORE_DECLINED", "BEAM_LOG_START", "BEAM_LOG_CMD",
-		"BEAM_LOG_QUIET", "BEAM_SCENE_TV", "BEAM_TV", "BEAM_SCENES"}
+	cmd := exec.Command(exe, words...)
+	drop := []string{"BEAM_SCENE_TV", "BEAM_TV", "BEAM_SCENES"}
 	if b.wantSp != "" {
 		drop = append(drop, "BEAM_SPEAKER", "BEAM_SONOS")
 	}
@@ -299,12 +298,6 @@ func (b *beam) sceneLine(scene string, words []string, own bool, tv *config.Dict
 		if !contains(drop, k) {
 			cmd.Env = append(cmd.Env, kv)
 		}
-	}
-	if script := b.bashBeam(); script != "" {
-		cmd.Env = append(cmd.Env, "BEAM_SCRIPT="+script)
-	}
-	if b.startedAs != "" {
-		cmd.Env = append(cmd.Env, "BEAM_STARTED_AS="+b.startedAs)
 	}
 	if tv != nil {
 		cmd.Env = append(cmd.Env, "BEAM_TV="+tv.Value("name"))

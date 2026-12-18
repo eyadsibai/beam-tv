@@ -8,8 +8,7 @@
 // read. What is redacted, and how, is the corpus's (tests/redact_corpus.json), which
 // tests/test_log.py holds every implementation to; here a few of each kind go the whole way.
 //
-// The Go beam does these itself; with BEAM_IMPL=python the bash beam does, with beam-core
-// never run. No command here reaches a TV or a speaker: their tools are tripwires.
+// No command here reaches a TV or a speaker: their tools are tripwires.
 //
 // It replaced tests/contract/test_beam_logs.py test for test, under the same names
 // (test_whats_refused in the class Read is TestRead_WhatsRefused). Its HandedBack class never
@@ -64,26 +63,19 @@ func entry(n int, part, level, text string) string {
 // home is a home with no TV, its clock in UTC.
 type home struct {
 	*contract.Home
-	t    *testing.T
-	bash bool // the bash beam does it (BEAM_IMPL=python)
+	t *testing.T
 }
 
 func newHome(t *testing.T) *home {
 	t.Helper()
 	t.Parallel()
-	h := &home{Home: contract.New(t).With("TZ=UTC"), t: t, bash: !contract.InGo()}
+	h := &home{Home: contract.New(t).With("TZ=UTC"), t: t}
 	for _, tool := range deviceTools {
 		h.Stub(tool, `echo "`+tool+` $*" >>'`+h.Path("device-runs")+`'; exit 99`)
 	}
 	t.Cleanup(func() {
 		if b, err := os.ReadFile(h.Path("device-runs")); err == nil {
 			t.Errorf("a command that only reads or writes the log ran a device's tool: %s", b)
-		}
-		// What was started without Beam, too: the Go beam does it all, the bash beam runs no beam-core
-		for _, run := range h.CoreRuns() {
-			if h.bash || !strings.HasPrefix(run, "beam ") {
-				t.Errorf("beam-core ran as %q", run)
-			}
 		}
 	})
 	return h
@@ -99,23 +91,6 @@ func (h *home) input(text string) *home {
 	with := *h
 	with.Home = h.Input(text)
 	return &with
-}
-
-// Beam runs beam with these arguments, and fails the test unless the Go beam did it itself
-// (beam-core ran once, as beam), or, with BEAM_IMPL=python, the bash beam ran no beam-core.
-func (h *home) Beam(args ...string) *contract.Result {
-	h.t.Helper()
-	before := len(h.CoreRuns())
-	r := h.Home.Beam(args...)
-	ran := h.CoreRuns()[before:]
-	if h.bash {
-		if len(ran) > 0 {
-			h.t.Errorf("beam %s, in bash: beam-core ran as %q", strings.Join(args, " "), ran)
-		}
-	} else if len(ran) != 1 || !strings.HasPrefix(ran[0], "beam ") {
-		h.t.Errorf("beam %s: beam-core ran as %q, want once, as beam", strings.Join(args, " "), ran)
-	}
-	return r
 }
 
 // put is the log, these lines, and before the one before it (beam.log.1), if given.

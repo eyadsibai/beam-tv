@@ -3,17 +3,14 @@
 package beam
 
 import (
-	"encoding/json"
 	"fmt"
 	"io/fs"
 	"net"
 	"os"
 	"path/filepath"
 	"reflect"
-	"regexp"
 	"runtime"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -257,26 +254,6 @@ func TestDoctor_SceneClashes(t *testing.T) {
 	noDoctorCheck(t, rows, "config", "scene movie")
 	noDoctorCheck(t, rows, "config", "scene vol")
 	checkDoctor(t, rows, "config", "commands go to", doctor.OK, "living", "")
-}
-
-func TestDoctor_AlternateCore(t *testing.T) {
-	t.Parallel()
-	h := doctorHome(t, doctorTV)
-	old, err := os.ReadFile(h.Path("install/bin/beam"))
-	must(t, err)
-	match := regexp.MustCompile(`(?m)^BEAM_CORE_API=(\d+)$`).FindStringSubmatch(string(old))
-	if len(match) != 2 {
-		t.Fatal("launcher has no core API version")
-	}
-	needs, err := strconv.Atoi(match[1])
-	must(t, err)
-	newAPI := fmt.Sprintf("BEAM_CORE_API=%d", needs+1)
-	h.File("install/bin/beam", strings.Replace(string(old), match[0], newAPI, 1), 0o755)
-	r := h.Beam("doctor", "--json")
-	var data report
-	must(t, json.Unmarshal([]byte(r.Out), &data))
-	checkDoctor(t, data.Checks, "tools", "beam-core", doctor.Warn, fmt.Sprintf("from a different Beam than beam (it offers %d, beam needs %d): what it lacks fails", needs, needs+1),
-		"./install.sh in Beam's checkout (it needs Go), or update Beam's package")
 }
 
 func TestDoctor_UnitsRunningToolsThatAreGone(t *testing.T) {

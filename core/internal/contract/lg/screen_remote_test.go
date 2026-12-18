@@ -93,13 +93,13 @@ func TestScreenRemoteModes(t *testing.T) {
 	})
 }
 
-func TestScreenRemoteMatchesBothWays(t *testing.T) {
+func TestScreenRemoteMatchesTVCommand(t *testing.T) {
 	h := newTV(t)
-	goOut := screenRemoteSession(h.inGo(), nil, true)
+	out := screenRemoteSession(h, nil, true)
 	h.sim.Set(to{"clear": true, "app": liveTV, "volume": 12, "keyboard": false})
-	bashOut := screenRemoteSession(h.inBash(), nil, true)
-	if goOut != bashOut {
-		t.Errorf("remote screens differ:\nGo: %q\nBash: %q", goOut, bashOut)
+	tvOut := screenRemoteSession(h, []string{"tv"}, true)
+	if out != tvOut {
+		t.Errorf("remote screens differ:\nbeam: %q\nbeam tv: %q", out, tvOut)
 	}
 }
 
@@ -126,7 +126,7 @@ func backToRemoteKeys(h *home, term *contract.Terminal) {
 }
 
 func TestScreenRemoteSplitKeys(t *testing.T) {
-	h := newTV(t).inGo()
+	h := newTV(t)
 	term := h.KeysTerminal("remote")
 	screenRemoteLine(h, term.Out, 0, screenRemotePrompt)
 	term.Type("\x1b[A\x1b[Bh")
@@ -158,7 +158,7 @@ func TestScreenRemoteSplitKeys(t *testing.T) {
 }
 
 func TestScreenRemoteConnectionLost(t *testing.T) {
-	h := newTV(t).inGo()
+	h := newTV(t)
 	term := h.KeysTerminal("remote")
 	screenRemoteLine(h, term.Out, 0, screenRemotePrompt)
 	h.sim.Set(to{"power": "off"})
@@ -191,7 +191,7 @@ func TestScreenRemoteInterrupt(t *testing.T) {
 	})
 	for _, sig := range []syscall.Signal{syscall.SIGTERM, syscall.SIGHUP} {
 		t.Run(sig.String(), func(t *testing.T) {
-			h := newTV(t).inGo()
+			h := newTV(t)
 			term := h.KeysTerminal("remote")
 			screenRemoteLine(h, term.Out, 0, screenRemotePrompt)
 			term.WaitRaw()
@@ -202,7 +202,7 @@ func TestScreenRemoteInterrupt(t *testing.T) {
 }
 
 func TestScreenUnreadTerminal(t *testing.T) {
-	h := newTV(t).inGo()
+	h := newTV(t)
 	term := h.UnreadTerminal("remote")
 	term.WaitRaw()
 	time.Sleep(500 * time.Millisecond)

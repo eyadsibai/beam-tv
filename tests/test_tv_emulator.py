@@ -20,6 +20,27 @@ SCRIPT = ROOT / "scripts" / "tv-emulator"
 needs_flock = unittest.skipUnless(shutil.which("flock"), "no flock here")
 
 
+class TvEmulatorCollectionTest(unittest.TestCase):
+    def test_emulator_suites_can_be_collected_without_a_network(self):
+        # Discover the same modules CI loads, without running the device tests.
+        collect = """
+import sys
+import unittest
+
+sys.path.insert(0, 'tests/emulator')
+loader = unittest.TestLoader()
+for module in ('test_dlna_renderer', 'test_lg_sim', 'test_samsung_sim', 'test_roku_sim'):
+    suite = loader.loadTestsFromName(module)
+    assert not loader.errors, '\\n'.join(loader.errors)
+    assert suite.countTestCases() > 0, module
+"""
+        p = subprocess.run(
+            [sys.executable, "-B", "-c", collect],
+            cwd=ROOT, capture_output=True, text=True, timeout=30, check=False,
+        )
+        self.assertEqual(p.returncode, 0, p.stderr)
+
+
 @unittest.skipUnless(sys.platform.startswith("linux"), "tv-emulator is Linux only")
 class TvEmulatorGuardTest(unittest.TestCase):
     def setUp(self):

@@ -16,7 +16,7 @@ import (
 )
 
 func newVideos(t *testing.T) *home {
-	return newHome(t, goDoes)
+	return newHome(t)
 }
 
 // video is a file in the home, of size bytes, last changed at mtime (seconds).

@@ -9,7 +9,6 @@ package config
 import (
 	"os"
 	"regexp"
-	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -40,19 +39,9 @@ func ran(t *testing.T, h *contract.Home) string {
 	return string(b)
 }
 
-// Commands of the Go beam's that read the settings: each says the same, exit 2. (The bash
-// beam's own, cast say, still source them until PR B takes it away, with BEAM_NO_CORE=1 too.)
+// Commands that read the settings: each says the same, exit 2.
 var commands = [][]string{{"status"}, {"tvs"}, {"vol", "5"}, {"-t", "box", "status"}, {"use", "box"},
 	{"library", "list"}, {"logs", "--debug-on"}, {"apps"}, {"videos"}, {"youtube", "search", "cats"}, {"cast", "pause"}, {"seek", "10"}, {"gui"}}
-
-// goOnly skips a refusal on the bash beam, which still sources the settings until PR B takes it
-// away (it runs only with BEAM_NO_CORE=1 then, or without beam-core).
-func goOnly(t *testing.T) {
-	t.Helper()
-	if !contract.InGo() {
-		t.Skip("the bash beam sources the settings until PR B")
-	}
-}
 
 func refused(t *testing.T, h *contract.Home, line int, why string) {
 	t.Helper()
@@ -77,7 +66,6 @@ func refused(t *testing.T, h *contract.Home, line int, why string) {
 
 // A value with a variable: the line it means, written plainly
 func TestAVariable(t *testing.T) {
-	goOnly(t)
 	for _, c := range []struct {
 		lines []string
 		line  int
@@ -97,7 +85,6 @@ func TestAVariable(t *testing.T) {
 
 // What only a shell could make of it: the value written out, by hand
 func TestACommand(t *testing.T) {
-	goOnly(t)
 	for _, c := range []struct {
 		lines []string
 		line  int
@@ -179,7 +166,6 @@ func refusedAt(t *testing.T, h *contract.Home, path string, line int, args ...st
 
 // Any config that isn't plain values stops every command that reads it, at its first such line
 func TestAnyOtherIsRefusedWhateverTheCommand(t *testing.T) {
-	goOnly(t)
 	for _, c := range notPlain {
 		t.Run(c.name, func(t *testing.T) {
 			h := newSameHome(t)
@@ -194,7 +180,6 @@ func TestAnyOtherIsRefusedWhateverTheCommand(t *testing.T) {
 }
 
 func TestTheLearnedFileToo(t *testing.T) {
-	goOnly(t)
 	h := newSameHome(t)
 	marker := h.Path("ran-learned")
 	learned := "X=$(touch '" + marker + "'; echo tv)\n"
@@ -211,7 +196,6 @@ func TestTheLearnedFileToo(t *testing.T) {
 }
 
 func TestItsFirstLineThatIsnt(t *testing.T) {
-	goOnly(t)
 	h := newSameHome(t)
 	settle(t, h, tvA+"A=\"$HOME/x\"\nB=$(echo x)\n", nil)
 	h.Beam("tvs").Want(2, "", "beam: "+h.Path(configFile)+":2: settings are plain values, which Beam doesn't run as shell: "+
@@ -219,7 +203,6 @@ func TestItsFirstLineThatIsnt(t *testing.T) {
 }
 
 func TestACommandInItNeverRuns(t *testing.T) {
-	goOnly(t)
 	h := newSameHome(t)
 	settle(t, h, tvA+"BEAM_TV_b=\"lg 127.0.0.21\"\nTOKEN=$(echo x >>'"+h.Path("ran-it")+"'; echo secret)\necho hello\n", nil)
 	for _, args := range [][]string{{"use", "b"}, {"tvs"}, {"status"}} {
@@ -257,7 +240,6 @@ func TestTheDoctorSaysWhichLine(t *testing.T) {
 
 // The library's commands too, with its sign-in left as it was
 func TestTheLibrary(t *testing.T) {
-	goOnly(t)
 	lines := "BEAM_LIBRARY_jf='jellyfin http://127.0.0.1:8096 user=u1 server=jf-1'\n" +
 		"BEAM_LIBRARY_px='plex http://127.0.0.1:32400 server=px-1'\n"
 	for _, c := range []struct {
@@ -307,28 +289,19 @@ func TestSetup(t *testing.T) {
 	}
 }
 
-// beam screen, and tv-screen, which the bash beam runs for it, say which line too, before
-// they touch the desktop
+// beam screen and the installed tv-screen compatibility link both refuse the invalid
+// settings before touching the desktop.
 func TestTheScreen(t *testing.T) {
 	h := newSameHome(t)
 	for _, tool := range []string{"hyprctl", "pactl", "sunshine", "systemctl", "systemd-run"} {
 		h.Stub(tool, `echo "`+tool+` $*" >>'`+h.Path("runs")+`'; exit 1`)
 	}
-	h.Stub("tv-screen", `exec '`+h.Path("install/bin/beam-core")+`' tv-screen "$@"`)
 	settle(t, h, "BEAM_TV=desk\nBEAM_TV_desk=\"samsung 127.0.0.25\"\nSIZE=1920x1080\nTV_SCREEN_MODE=\"${SIZE}@$(echo 120)\"\n", nil)
 	why := h.Path(configFile) + ":4: settings are plain values, which Beam doesn't run as shell: " +
 		"write the value out, as TV_SCREEN_MODE=value\n"
-	by := "tv-screen: " // the bash beam's beam screen runs it
-	if contract.InGo() {
-		by = "beam: "
-	}
-	for _, args := range []string{"on", "mirror", "off"} {
-		if !contract.InGo() && runtime.GOOS != "linux" {
-			h.Beam("screen", args).Want(1, "", "beam: beam screen needs Linux (Hyprland, Sunshine and Moonlight)\n")
-		} else {
-			h.Beam("screen", args).Want(2, "", by+why)
-		}
-		h.Script("tv-screen "+args).Wait().Want(2, "", "tv-screen: "+why)
+	for _, action := range []string{"on", "mirror", "off"} {
+		h.Beam("screen", action).Want(2, "", "beam: "+why)
+		h.Run("tv-screen", action).Want(2, "", "tv-screen: "+why)
 	}
 	if got := ran(t, h); got != "" {
 		t.Errorf("ran %q", got)
@@ -339,7 +312,7 @@ func TestTheScreenSettingsDiagnosticForTheLog(t *testing.T) {
 	h := newSameHome(t)
 	settle(t, h, "MODE=fixturevalue\nTV_SCREEN_MODE=\"$MODE\"\n", nil)
 	said := h.Path("said")
-	h.With("BEAM_ERRFILE="+said).Script("exec '"+h.Path("install/bin/beam-core")+"' tv-screen status").Wait().
+	h.With("BEAM_ERRFILE="+said).Run("tv-screen", "status").
 		Want(2, "", "tv-screen: "+h.Path(configFile)+":2: settings are plain values, which Beam doesn't run as shell: "+
 			"write it as TV_SCREEN_MODE=fixturevalue\n")
 	if got := read(t, h, "said"); got != "line 2 of the settings isn't a plain value\n" {
@@ -363,21 +336,20 @@ func TestTheProxiesInSmallLetters(t *testing.T) {
 	}
 }
 
-// beam-core tv, which the bash beam runs for a TV's command once it has read the config as
-// shell (BEAM_NO_CORE=1 too), stops at settings that aren't plain values as every command does
-func TestTheTVsHalf(t *testing.T) {
+// The explicit TV command and the old executable name refuse a nonplain config
+// even when the caller supplies a TV that could otherwise be resolved.
+func TestTVCommandsThroughTheCompatibilityName(t *testing.T) {
 	h := newSameHome(t)
 	settle(t, h, "A=desk\nBEAM_TV=$A\nBEAM_TV_desk='lg 127.0.0.9'\n", nil)
-	said := regexp.QuoteMeta(h.Path(configFile)) + `:2: settings are plain values, which Beam doesn't run as shell: write it as BEAM_TV=desk\n`
-	p := h.Script(`BEAM_TV=desk exec '` + h.Path("install/bin/beam-core") + `' tv on`)
-	p.Wait().WantMatch(2, "", `beam: (?:[^\n]*/)?`+said)
-	h.With("BEAM_NO_CORE=1").Beam("on").WantMatch(2, "", `(?:[^\n]*\n)*beam: (?:[^\n]*/)?`+said)
+	said := "beam: " + h.Path(configFile) + ":2: settings are plain values, which Beam doesn't run as shell: write it as BEAM_TV=desk\n"
+	h.With("BEAM_TV=desk").Beam("tv", "on").Want(2, "", said)
+	h.With("BEAM_TV=desk").Run("beam-core", "beam", "tv", "on").Want(2, "", said)
+	h.Beam("on").Want(2, "", said)
 }
 
 // What a refusal says of the line (its value, written out) is for the terminal: the log's line
 // says which line, never what's in it.
 func TestARefusalsLineInTheLogHasNoValue(t *testing.T) {
-	goOnly(t)
 	h := newSameHome(t)
 	const secret = "s3cretT0ken"
 	settle(t, h, "BEAM_TV_a='lg 127.0.0.20'\nA="+secret+"\nB=\"$A\"\n", nil)

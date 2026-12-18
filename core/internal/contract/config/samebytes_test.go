@@ -4,7 +4,7 @@ package config
 
 // The same bytes as the bash beam (with tvcommon.py): the lists the bar, beam web, the MCP
 // server and the Mac app read, and the files a change leaves, from the configs people write.
-// testdata/<test>.json is what the bash beam did (golden_test.go); both beams are held to it.
+// testdata/<test>.json preserves the original byte-for-byte contract.
 
 import (
 	"maps"

@@ -7,10 +7,6 @@
 //
 // The TV is a stand-in renderer (renderer, below) on a loopback address of its own: it
 // answers DLNA's discovery on its port 1900, and AVTransport's and RenderingControl's actions.
-//
-// They pass on the bash beam as it is (BEAM_IMPL=python), whose dlna_tv runs the dlna tool,
-// and on the Go beam, which must say and do the same; with BEAM_IMPL=go, each test checks too
-// that beam-core did the command and ran no dlna tool (goDid).
 package dlna
 
 import (
@@ -168,40 +164,16 @@ func (r *renderer) took(t *testing.T, want ...string) {
 	}
 }
 
-// newHome is a home whose TV, box, is a dlna one at host. Its dlna is the launcher beam
-// installs (.local/bin/dlna), beside the beam-core that notes its runs.
+// newHome is a home whose TV, box, is a dlna one at host.
 func newHome(t *testing.T, host string) *contract.Home {
 	t.Helper()
 	h := contract.New(t)
-	b, err := os.ReadFile(contract.Repo(".local/bin/dlna"))
-	must(t, err)
-	h.File("install/bin/dlna", string(b), 0o755)
-	must(t, os.Symlink(h.Path("install/bin/dlna"), h.Path("bin/dlna")))
 	line := "dlna"
 	if host != "" {
 		line += " " + host
 	}
 	h.Config("BEAM_TV=box", `BEAM_TV_box="`+line+`"`)
 	return h
-}
-
-// goDid fails the test, with BEAM_IMPL=go, unless beam handed each of these to beam-core
-// (beam-core beam <args>) as its last runs, and ran no dlna tool.
-func goDid(t *testing.T, h *contract.Home, runs ...string) {
-	t.Helper()
-	if !contract.InGo() {
-		return
-	}
-	got := h.CoreRuns()
-	for _, r := range got {
-		if strings.HasPrefix(r, "dlna ") {
-			t.Errorf("beam ran the dlna tool: %q", got)
-			break
-		}
-	}
-	if len(got) < len(runs) || !slices.Equal(got[len(got)-len(runs):], runs) {
-		t.Errorf("beam-core ran as %q, want %q last", got, runs)
-	}
 }
 
 // logLine fails the test unless beam's log has a line that matches pattern, after the time. Its

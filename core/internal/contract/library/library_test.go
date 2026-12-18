@@ -13,12 +13,10 @@ import (
 	"encoding/json"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/contract"
 )
@@ -41,15 +39,6 @@ func newLibraries(t *testing.T) *libraries {
 	l := &libraries{t: t, jf: jellyfin(t), px: plex(t)}
 	// The servers are on loopback, which the bash beam's Python reaches only past no proxy
 	l.h = contract.New(t).With("no_proxy=127.0.0.1", "NO_PROXY=127.0.0.1")
-	// python3 notes each time it's asked to run library.py, which the Go beam never hands it
-	python, err := exec.LookPath("python3")
-	contract.Need(t, err == nil, "the bash beam needs python3")
-	l.h.Stub("python3", `case "$*" in *library.py*) echo "$*" >>'`+l.h.Path("library-py-runs")+`' ;; esac; exec '`+python+`' "$@"`)
-	t.Cleanup(func() {
-		if b, _ := os.ReadFile(l.h.Path("library-py-runs")); contract.InGo() && len(b) > 0 {
-			t.Errorf("the Go beam handed beam library back, and library.py ran:\n%s", b)
-		}
-	})
 	t.Cleanup(l.nothingLeaked)
 	return l
 }
@@ -124,11 +113,6 @@ func (l *libraries) eachCommand() {
 	if _, err := os.Stat(l.keys("jf.token")); !os.IsNotExist(err) {
 		t.Errorf("jf's token is still there (%v)", err)
 	}
-	// Each command is handled by Go once, including through the compatibility launcher.
-	want := []string{"beam library list --json", "beam library recent --json", "beam library search --stdin --json", "beam library remove jf"}
-	if runs := l.h.CoreRuns(); !slices.Equal(runs, want) {
-		t.Errorf("beam-core ran %q, want %q", runs, want)
-	}
 }
 
 func equal(a, b [][3]any) bool {
@@ -165,7 +149,7 @@ func (l *libraries) nothingLeaked() {
 	})
 }
 
-// ---------- plain settings and the remaining Bash compatibility route ----------
+// ---------- plain settings ----------
 
 const notPlain = "settings are plain NAME=value lines, comments and blank lines, which Beam doesn't run as shell; this one isn't"
 
@@ -225,12 +209,8 @@ func TestReadOnlyLibraryRejectsShellCommands(t *testing.T) {
 		l.beam(l.h, args...).Want(2, "", "beam: "+l.h.Path("config/beam/config")+":1: "+notPlain+"\n")
 	}
 	got, err := os.ReadFile(l.h.Path("library-config-runs"))
-	if contract.InGo() {
-		if !os.IsNotExist(err) {
-			t.Errorf("Go ran shell settings: %q (%v)", got, err)
-		}
-	} else if err != nil || string(got) != "xxx" {
-		t.Errorf("Bash compatibility settings ran %d times: %q (%v)", len(got), got, err)
+	if !os.IsNotExist(err) {
+		t.Errorf("Go ran shell settings: %q (%v)", got, err)
 	}
 	if len(l.jf.paths()) != 0 || len(l.px.paths()) != 0 {
 		t.Error("invalid settings reached a library server")
@@ -240,16 +220,9 @@ func TestReadOnlyLibraryRejectsShellCommands(t *testing.T) {
 func TestReadOnlyLibraryStopsAtShellConfigExit(t *testing.T) {
 	l := newLibraries(t)
 	l.put(`printf x >> "$HOME/library-config-runs"`, `printf 'Settings stopped\n' >&2`, "exit 7")
-	if contract.InGo() {
-		l.beam(l.h, "list", "--json").Want(2, "", "beam: "+l.h.Path("config/beam/config")+":1: "+notPlain+"\n")
-		if _, err := os.Stat(l.h.Path("library-config-runs")); !os.IsNotExist(err) {
-			t.Errorf("Go ran shell settings: %v", err)
-		}
-	} else {
-		l.beam(l.h, "list", "--json").Want(7, "", "Settings stopped\n")
-		if got, err := os.ReadFile(l.h.Path("library-config-runs")); err != nil || string(got) != "x" {
-			t.Errorf("exiting shell config ran %d times: %q (%v)", len(got), got, err)
-		}
+	l.beam(l.h, "list", "--json").Want(2, "", "beam: "+l.h.Path("config/beam/config")+":1: "+notPlain+"\n")
+	if _, err := os.Stat(l.h.Path("library-config-runs")); !os.IsNotExist(err) {
+		t.Errorf("Go ran shell settings: %v", err)
 	}
 }
 
@@ -259,20 +232,9 @@ func TestLibraryShellPromptIsRejected(t *testing.T) {
 			l := newLibraries(t)
 			l.put(`printf x >> "$HOME/library-config-runs"`, `read -r -p 'Library config answer: ' reply`)
 			want := "beam: " + l.h.Path("config/beam/config") + ":1: " + notPlain
-			if contract.InGo() {
-				l.beam(l.h, args...).Want(2, "", want+"\n")
-				if _, err := os.Stat(l.h.Path("library-config-runs")); !os.IsNotExist(err) {
-					t.Errorf("Go ran shell settings: %v", err)
-				}
-			} else {
-				terminal := l.h.Terminal(append([]string{"library"}, args...)...)
-				l.h.Within(5*time.Second, "the shell compatibility prompt", func() bool {
-					return strings.Contains(terminal.Screen(), "Library config answer: ")
-				})
-				terminal.Type("okay\n")
-				if r := terminal.End(); r.Code != 2 || !strings.Contains(terminal.Screen(), want) || strings.Count(terminal.Screen(), "Library config answer: ") != 1 {
-					t.Errorf("exit %d, terminal %q", r.Code, terminal.Screen())
-				}
+			l.beam(l.h, args...).Want(2, "", want+"\n")
+			if _, err := os.Stat(l.h.Path("library-config-runs")); !os.IsNotExist(err) {
+				t.Errorf("Go ran shell settings: %v", err)
 			}
 			if _, err := os.Stat(l.keys("jf.token")); err != nil {
 				t.Errorf("library token changed: %v", err)
@@ -354,37 +316,10 @@ func TestOneNotEvenAShellReads(t *testing.T) {
 	l.put("if then")
 	for _, args := range [][]string{{"list"}, {"recent"}, {"search", "x"}, {"remove", "jf"}} {
 		r := l.beam(l.h, args...)
-		if contract.InGo() {
-			r.Want(2, "", "beam: "+l.h.Path("config/beam/config")+":1: "+notPlain+"\n")
-		} else if r.Code == 0 || r.Out != "" || !strings.Contains(r.Err, "syntax error") || strings.Contains(r.Err, "Traceback") {
-			t.Errorf("beam library %s: exit %d, stdout %q, stderr %q", strings.Join(args, " "), r.Code, r.Out, r.Err)
-		}
+		r.Want(2, "", "beam: "+l.h.Path("config/beam/config")+":1: "+notPlain+"\n")
 	}
 	if _, err := os.Stat(l.keys("jf.token")); err != nil {
 		t.Errorf("jf's token: %v", err)
-	}
-}
-
-// ---------- beam-core's alone ----------
-
-// tooOld is what beam says when its beam-core is older than library needs.
-func tooOld(h *contract.Home, api string) string {
-	return "beam: the media libraries (beam library) need a newer beam-core (" + h.Path("install", "bin", "beam-core") +
-		" offers " + api + ", they need 17); rebuild beam-core: ./install.sh in the checkout (it needs Go), or update " +
-		"Beam's package\n"
-}
-
-func TestSceneChecksLibraryAPIBeforeRunningEarlierLines(t *testing.T) {
-	t.Parallel()
-	h := contract.New(t).With("BEAM_NO_CORE=1")
-	if err := os.MkdirAll(h.Path("config", "beam", "scenes"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	h.File("config/beam/scenes/library-example", "tvs\nlibrary list\n", 0o600)
-	h.File("install/bin/beam-core", "#!/bin/sh\n[ \"$1\" != --api ] || { echo 16; exit; }\nexit 127\n", 0o755)
-	r := h.Beam("library-example")
-	if r.Code != 1 || r.Out != "" || !strings.HasSuffix(r.Err, tooOld(h, "16")) {
-		t.Errorf("the older core must stop the whole scene: exit %d, stdout %q, stderr %q", r.Code, r.Out, r.Err)
 	}
 }
 
@@ -401,52 +336,5 @@ func TestSceneUsingPlainSettingsCanRunLibrary(t *testing.T) {
 	if data, ok := strings.CutPrefix(r.Out, command); r.Code != 0 || r.Err != "" || !ok ||
 		json.Unmarshal([]byte(data), &rows) != nil || len(rows) != 2 || rows[0]["name"] != "jf" {
 		t.Errorf("scene: exit %d, stdout %q, stderr %q", r.Code, r.Out, r.Err)
-	}
-}
-
-// An older beam-core, which hands a config only a shell reads back: beam says to rebuild it.
-// One that hands it back all the same isn't run again.
-func TestTheLibraryNeedsTheAPIThatBroughtAllOfIt(t *testing.T) {
-	l := newLibraries(t)
-	l.put()
-	older := func(api string) {
-		l.h.File("install/bin/beam-core", "#!/bin/sh\n"+
-			`[ "$1" != --api ] || { echo '`+api+`'; exit; }`+"\n"+
-			`echo "$*" >>'`+l.h.Path("core-runs")+"'\n"+
-			`case "$*" in "beam library"*) shift; BEAM_CORE_DECLINED=1 exec "$BEAM_SCRIPT" "$@" ;; esac`+"\n"+
-			"exit 127\n", 0o755)
-	}
-	for _, api := range []string{"no tool called --api", "13", "16"} {
-		older(api)
-		r := l.beam(l.h, "list")
-		seen := api
-		if api[0] == 'n' {
-			seen = "0"
-		}
-		var said []string
-		for _, line := range strings.SplitAfter(r.Err, "\n") {
-			if !strings.Contains(line, "is from a different Beam") {
-				said = append(said, line)
-			}
-		}
-		if r.Code != 1 || r.Out != "" || strings.Count(r.Err, "is from a different Beam") != 1 ||
-			strings.Join(said, "") != tooOld(l.h, seen) {
-			t.Errorf("a beam-core of API %s: exit %d, stdout %q, stderr %q", api, r.Code, r.Out, r.Err)
-		}
-	}
-	older("17")
-	os.Remove(l.h.Path("core-runs"))
-	r := l.beam(l.h, "list")
-	var said []string
-	for _, line := range strings.SplitAfter(r.Err, "\n") {
-		if !strings.Contains(line, "is from a different Beam") {
-			said = append(said, line)
-		}
-	}
-	if r.Code != 1 || r.Out != "" || strings.Count(r.Err, "is from a different Beam") != 1 ||
-		!strings.HasPrefix(strings.Join(said, ""), "beam: beam library can't read the settings (") ||
-		!slices.Equal(l.h.CoreRuns(), []string{"beam library list"}) {
-		t.Errorf("one that hands it back all the same: exit %d, stdout %q, stderr %q, beam-core ran %q",
-			r.Code, r.Out, r.Err, l.h.CoreRuns())
 	}
 }

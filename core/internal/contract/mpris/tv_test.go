@@ -82,8 +82,9 @@ func TestTV_ItGoesWhenNothingPlays(t *testing.T) {
 // With nothing to control from the start, the player never comes, but beam mpris runs.
 func TestTV_NothingToControl(t *testing.T) {
 	d := newDesk(t)
+	before := d.television().Connections
 	p := d.start()
-	d.Until("beam mpris to ask the TV", func() bool { return strings.Contains(strings.Join(d.CoreRuns(), "\n"), "status") })
+	d.Until("beam mpris to ask the TV", func() bool { return d.television().Connections > before })
 	quiet(3 * time.Second)
 	if d.shown() {
 		t.Error("the player is there, with the home screen in front")
@@ -145,20 +146,20 @@ func TestTV_Volume(t *testing.T) {
 // offer (it says 1.0), and setting it does nothing.
 func TestTV_ASpeakerKeepsTheVolume(t *testing.T) {
 	d := newDesk(t, showing(netflix), withSpeaker)
+	d.Home = d.With("BEAM_LOG_DEBUG=1")
 	d.start()
 	d.waitShown("Playing")
 	if v := d.prop(playerIface, "Volume"); v != 1.0 {
 		t.Errorf("Volume %v", v)
 	}
+	before := len(d.keys())
 	d.setVolume(0.4)
 	quiet(3 * time.Second)
 	if v := d.tvVolume(); v != 25 {
 		t.Errorf("the TV's volume is %d", v)
 	}
-	for _, run := range d.CoreRuns() {
-		if strings.Contains(run, "vol") {
-			t.Errorf("beam-core ran: %s", run)
-		}
+	if len(d.keys()) != before || strings.Contains(d.logged(), " vol: exit ") {
+		t.Errorf("beam mpris sent a volume command with a linked speaker: %s", d.logged())
 	}
 }
 

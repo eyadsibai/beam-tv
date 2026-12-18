@@ -1,5 +1,5 @@
 # Maintainer: Eyad Sibai <eyadsibai at users dot noreply dot github dot com>
-# A release, prebuilt: the scripts from its source and the Go core (beam-core) that the
+# A release, prebuilt: the support files from its source and the Go program (beam) that the
 # release workflow built and attached. That workflow fills in pkgver and the checksums for
 # each tag. Nothing is compiled or tested on install; CI tested this tag.
 pkgname=beam-tv-bin
@@ -24,16 +24,16 @@ optdepends=(
 )
 provides=("$_pkgname=$pkgver")
 conflicts=('beam-tv' 'beam-tv-git')
-options=('!debug')   # beam-core comes stripped
+options=('!debug')   # beam comes stripped
 install=beam-tv.install
 source=("$_pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
-source_x86_64=("beam-core-$pkgver-x86_64::$url/releases/download/v$pkgver/beam-core-linux-amd64")
-source_aarch64=("beam-core-$pkgver-aarch64::$url/releases/download/v$pkgver/beam-core-linux-arm64")
+source_x86_64=("beam-$pkgver-x86_64::$url/releases/download/v$pkgver/beam-linux-amd64")
+source_aarch64=("beam-$pkgver-aarch64::$url/releases/download/v$pkgver/beam-linux-arm64")
 sha256sums=('SKIP')
 sha256sums_x86_64=('SKIP')
 sha256sums_aarch64=('SKIP')
 
 package() {
   cd "$_pkgname-$pkgver"
-  bash packaging/aur/install-files.sh "$pkgdir" "$srcdir/beam-core-$pkgver-$CARCH" "$pkgname"
+  bash packaging/aur/install-files.sh "$pkgdir" "$srcdir/beam-$pkgver-$CARCH" "$pkgname"
 }

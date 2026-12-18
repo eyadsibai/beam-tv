@@ -1,9 +1,4 @@
-"""beam's settings and log commands in beam-core, where it and the bash beam (with
-tvcommon.py) are both there: until the bash beam is gone, both change the same files, so they
-must write the same bytes and wait for each other; and what beam-core does on purpose that
-they didn't (docs/go-redesign.md, "The settings and the log"). Go core phase 8, part A2 (#103).
-What both do alike is core/internal/contract/settings's and logs's.
-"""
+"""Public settings, logging, concurrent edits and migration contracts for the standalone Beam executable."""
 import os
 import pathlib
 import re
@@ -16,7 +11,7 @@ import unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import harness  # noqa: E402  (it sets BEAM_NO_DISCOVERY for every tool)
-from beam_harness import GO, BeamTestCase  # noqa: E402
+from beam_harness import BeamTestCase  # noqa: E402
 # A config as people write one: a comment after a value, export, quotes of both kinds
 CONFIG = '''# The TVs at home
 BEAM_TV=living
@@ -30,45 +25,15 @@ BEAM_SPEAKER_den="heos 192.0.2.41 pid=5"
 DLNA_PORT=8765
 '''
 
-@unittest.skipUnless(GO, "compares the Go beam with the bash beam (BEAM_IMPL=go)")
-class GoTestCase(BeamTestCase):
-    part = "settings"
-    runs_bash = True
-
-    def both(self, *args, env=None):
-        """What beam-core, then the bash beam, makes of beam <args>: (exit, out, err, the config,
-        what's learned), from the same files."""
-        def files():
-            return [f.read_bytes() if f.exists() else None for f in (self.home.config, self.home.learned)]
-        before, out = files(), []
-        for impl in ("go", "python"):
-            for f, was in zip((self.home.config, self.home.learned), before, strict=True):
-                if was is None:
-                    f.unlink(missing_ok=True)
-                else:
-                    f.write_bytes(was)
-            self.home.bash_log.unlink(missing_ok=True)
-            p = self.home.beam(*args, env=env, impl=impl)
-            self.assertEqual(bool(self.home.ran(self.home.bash_log)), impl == "python", f"{args}: who did it")
-            out.append((p.returncode, p.stdout, p.stderr, *files()))
-        return out
-
-
-class SameBytes(GoTestCase):
+class SameBytes(BeamTestCase):
     """The bar, beam web, the MCP server and the Mac app read these."""
 
     def test_the_log_names_the_current_tv_thats_gone(self):
         self.write("BEAM_LOG_DEBUG=1\nBEAM_TV=a\nBEAM_TV_b='lg 192.0.2.21'\n")
-        lines = []
-        for impl in ("go", "python"):
-            self.home.log.unlink(missing_ok=True)
-            self.home.beam("link", "den", impl=impl)
-            lines.append(re.sub(r"^\S+|\[\d+\]| in [\d.]+s", "", self.home.log.read_text(), flags=re.M))
-        failed = " beam DEBUG  failed: no TV called '…'\n"   # tvcommon.py's own line, which says it twice
-        # Go's doesn't name the TVs there are
-        self.assertEqual(failed + lines[0], lines[1].replace(" (known: b)", ""))
-        self.assertNotIn("known", lines[0])
-        self.assertIn("(tv a, ", lines[0])
+        self.home.beam("link", "den")
+        log = self.home.log.read_text()
+        self.assertNotIn("known", log)
+        self.assertIn("(tv a, ", log)
 
     def test_a_first_word_thats_a_command_or_a_scene(self):
         self.write("BEAM_TV_scenes='lg 192.0.2.20'\nBEAM_TV_film='lg 192.0.2.21'\nBEAM_TV_b='lg 192.0.2.22'\n")
@@ -77,48 +42,42 @@ class SameBytes(GoTestCase):
         (scenes / "film").write_text("use b\n")
         for args in (("scenes", "tvs"), ("film", "tvs")):   # not the TV of that name, though there is one
             with self.subTest(args=args):
-                got = []
-                for impl in ("go", "python"):
-                    p = self.home.beam(*args, impl=impl)
-                    got.append((p.returncode, p.stdout, p.stderr))
-                self.assertEqual(got[0], got[1])
-                self.assertNotIn(b"192.0.2.", got[0][1])
+                p = self.home.beam(*args)
+                self.assertEqual(p.returncode, 0, p.stderr)
+                self.assertNotIn(b"192.0.2.", p.stdout)
+        self.assertIn("BEAM_TV=b", self.conf())
 
     def test_a_speaker_picked_thats_gone_stops_a_link(self):
         self.write(CONFIG)
-        go, bash = self.both("-s", "nowhere", "link", "none")
-        self.assertEqual(go, bash)
-        self.assertNotEqual(go[0], 0)
-        self.assertEqual(go[3], CONFIG.encode())
+        p = self.home.beam("-s", "nowhere", "link", "none")
+        self.assertNotEqual(p.returncode, 0)
+        self.assertEqual(self.conf(), CONFIG)
 
     def test_the_old_layout_is_copied_alike(self):
         base = self.home.config.parent.parent
-        made = []
-        for impl in ("go", "python"):
-            for d in (self.home.config.parent, self.home.state, *(base / n for n in ("media", "lgtv"))):
-                shutil.rmtree(d, ignore_errors=True)
-            for f, text in (("media/scenes/film", "tv on\n"), ("lgtv/config.json", '{"host": "192.0.2.20"}'), ("lgtv/client-key", "OLD"),
-                            ("beam/keys/lg.lg-client-key", "PAIRED SINCE")):
-                (base / f).parent.mkdir(parents=True, exist_ok=True)
-                (base / f).write_text(text)
-            os.chmod(base / "media/scenes/film", 0o640)
-            os.utime(base / "media/scenes/film", (1_700_000_000, 1_700_000_000))
-            self.assertEqual(self.home.beam("tvs", impl=impl).returncode, 0)
-            film, key = base / "beam/scenes/film", base / "beam/keys/lg.lg-client-key"
-            made.append((film.read_text(), oct(film.stat().st_mode), int(film.stat().st_mtime), key.read_text(), self.conf()))
-        self.assertEqual(made[0], made[1])
-        self.assertEqual(made[0][1:4], ("0o100640", 1_700_000_000, "PAIRED SINCE"))
+        for d in (self.home.config.parent, self.home.state, *(base / n for n in ("media", "lgtv"))):
+            shutil.rmtree(d, ignore_errors=True)
+        for f, text in (("media/scenes/film", "tv on\n"), ("lgtv/config.json", '{"host": "192.0.2.20"}'), ("lgtv/client-key", "OLD"),
+                        ("beam/keys/lg.lg-client-key", "PAIRED SINCE")):
+            (base / f).parent.mkdir(parents=True, exist_ok=True)
+            (base / f).write_text(text)
+        os.chmod(base / "media/scenes/film", 0o640)
+        os.utime(base / "media/scenes/film", (1_700_000_000, 1_700_000_000))
+        self.assertEqual(self.home.beam("tvs").returncode, 0)
+        film, key = base / "beam/scenes/film", base / "beam/keys/lg.lg-client-key"
+        self.assertEqual(film.read_text(), "tv on\n")
+        self.assertEqual((oct(film.stat().st_mode), int(film.stat().st_mtime), key.read_text()),
+                         ("0o100640", 1_700_000_000, "PAIRED SINCE"))
 
 
-class AtOnce(GoTestCase):
+class AtOnce(BeamTestCase):
     """The tools still in Python change the settings while beam-core does: the same lock, and
     each file moved into place whole."""
 
     N = 12
 
-    def test_go_and_python_at_once(self):
-        tvs = "".join(f'BEAM_TV_t{i}="lg 192.0.2.{i + 20}"\n' for i in range(self.N))
-        tvcommon = self.home.beam_path.parent.parent / "share" / "beam" / "tvcommon.py"
+    def test_public_settings_commands_at_once(self):
+        tvs = "".join(f'BEAM_TV_t{i}="lg 192.0.2.{i + 20}"\n' for i in range(self.N * 2))
         env = self.home.environ()
         for where in ("the config", "what's learned"):
             with self.subTest(file=where):
@@ -134,21 +93,20 @@ class AtOnce(GoTestCase):
                 procs = []
                 for i in range(self.N):
                     procs.append(self.start([*self.home.argv("-t", f"t{i}", "link", "arc")], env))
-                    procs.append(self.start([sys.executable, "-B", str(tvcommon), "set", f"PY_{i}", f"v {i}"], env))
+                    procs.append(self.start([*self.home.argv("-t", f"t{i + self.N}", "link", "arc")], env))
                 until = time.monotonic() + 60
                 while running := [p.args for p in procs if p.poll() is None]:   # a reader never sees half a file
                     self.assertLess(time.monotonic(), until, f"still running: {running}")
                     if changed.exists():
                         seen = changed.read_text()
                         self.assertTrue(seen.endswith("\n"), seen)
-                        self.assertTrue(where != "the config" or seen.count("BEAM_TV_t") == self.N, seen)
+                        self.assertTrue(where != "the config" or seen.count("BEAM_TV_t") == self.N * 2, seen)
                 for p in procs:
                     harness.forget(p)
                     p.said.seek(0)
                     self.assertEqual((p.returncode, p.said.read()), (0, b""), p.args)
                 lines = changed.read_text().splitlines()
-                for i in range(self.N):
-                    self.assertIn(f"PY_{i}='v {i}'", lines)
+                for i in range(self.N * 2):
                     self.assertIn(f"BEAM_TV_t{i}='lg 192.0.2.{i + 20} sonos=arc'", lines)
                 self.assertEqual(changed.stat().st_mode & 0o777, 0o640 if where == "the config" else 0o644)
                 self.assertEqual([f.name for d in (self.home.config.parent, self.home.state) for f in d.iterdir()
@@ -164,7 +122,7 @@ class AtOnce(GoTestCase):
         return p
 
 
-class OnPurpose(GoTestCase):
+class OnPurpose(BeamTestCase):
     """Where beam-core isn't the bash beam: each is in docs/go-redesign.md."""
 
     def test_more_after_a_list_says_how_to_ask(self):
@@ -233,7 +191,7 @@ class OnPurpose(GoTestCase):
                 self.ok("speakers", out="  sonos          sonos      192.0.2.40\n", err=re.compile(r"^beam: settings are now in "))
 
 
-class TheMove(GoTestCase):
+class TheMove(BeamTestCase):
     """The move from the layout before Beam, of a config that nothing can be added to."""
 
     def old(self, **files):
@@ -296,14 +254,14 @@ class TheMove(GoTestCase):
         self.ok("tvs", out=re.compile("lg"), err="")
         self.assertEqual(sorted(f.name for f in scenes.parent.iterdir()), ["config", "scenes"])
 
-class OneLongLine(GoTestCase):
+class OneLongLine(BeamTestCase):
     """beam log ... --stdin keeps a line's first 4096 characters and waits for no more."""
 
     def test_input_that_never_ends(self):
         for text in (b"word ", b"0", b"a/"):   # the bash beam took 25 s and more to redact the last two
             with self.subTest(text=text):
                 self.home.log.unlink(missing_ok=True)
-                p = subprocess.Popen(self.home.argv("log", "plugin", "WARN", "--stdin"), env=self.home.environ(impl="go"),
+                p = subprocess.Popen(self.home.argv("log", "plugin", "WARN", "--stdin"), env=self.home.environ(),
                                      stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
                 try:
                     p.stdin.write((text * 4096)[:4096])
@@ -317,15 +275,9 @@ class OneLongLine(GoTestCase):
                 self.assertEqual(len(self.home.log.read_text().splitlines()), 1)
 
 
-class TheSettingsFiles(GoTestCase):
+class TheSettingsFiles(BeamTestCase):
     """The settings files where the disk or the config gets in the way. (Settings that aren't
     plain values, part A6, are core/internal/contract/config's.)"""
-
-    def did(self, *args, impl=None):
-        """Whether the bash beam ran, and the result."""
-        self.home.bash_log.unlink(missing_ok=True)
-        p = self.home.beam(*args, impl=impl)
-        return bool(self.home.ran(self.home.bash_log)), p
 
     def test_a_full_disk(self):
         unshare, mount = shutil.which("unshare"), shutil.which("mount")
@@ -344,8 +296,8 @@ class TheSettingsFiles(GoTestCase):
         line = "2026-12-11T10:00:00.000+0000 cast INFO [7] hello\n"
         self.write("X=$(exit 3)\n", "")
         self.home.log.write_text(line)
-        by_bash, p = self.did("logs")
-        self.assertEqual((by_bash, p.returncode, p.stdout.decode()), (False, 0, line))
+        p = self.home.beam("logs")
+        self.assertEqual((p.returncode, p.stdout.decode()), (0, line))
 
 
 if __name__ == "__main__":

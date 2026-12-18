@@ -48,13 +48,11 @@ UNIT_LINUX = {
     "contract.test_beam_settings_go": 1,
     "contract.test_caster": 267,
     "contract.test_caster_media": 155,
-    "contract.test_config": 9,
     "contract.test_dlna": 1,
     "contract.test_harness": 1,
     "contract.test_lg_local": 1,
     "contract.test_names": 6,
     "contract.test_web_send": 1,
-    "test_androidtv": 1,
     "test_apt_install": 1,
     "test_aur_packages": 1,
     "test_beam": 66,
@@ -85,10 +83,8 @@ UNIT_MACOS = {
     "contract.test_beam_library": 60,
     "contract.test_caster": 300,
     "contract.test_caster_media": 230,
-    "contract.test_config": 28,
     "contract.test_names": 38,
     "contract.test_web_send": 2,
-    "test_androidtv": 3,
     "test_beam": 78,
     "test_chromecast": 9,
     "test_ci_plan": 8,
@@ -100,7 +96,7 @@ UNIT_MACOS = {
     "test_speaker": 7,
     "test_stdin": 23,
 }
-# The contract suite against beam-core on Linux, run --parallel: seconds a module, from the table
+# The contract suite against the built beam on Linux, run --parallel: seconds a module, from the table
 # at the end of a run's log
 CONTRACT_GO_LINUX = {
     "test_beam_lg_apps": 40,
@@ -110,7 +106,6 @@ CONTRACT_GO_LINUX = {
     "test_beam_settings_go": 52,
     "test_caster": 1,
     "test_caster_media": 1,
-    "test_config": 1,
     "test_dlna": 45,
     "test_harness": 1,
     "test_lg_local": 2,
@@ -126,7 +121,6 @@ CONTRACT_GO_MACOS = {
     "test_lg_local": 2,
     "test_names": 187,
 }
-CONTRACT_PYTHON = {m.removeprefix("contract."): s for m, s in UNIT_LINUX.items() if m.startswith("contract.")}
 
 # name: (the directory discover starts at, shards, seconds per module). The shard counts must
 # match the matrices in .github/workflows/ci.yml (a job with none is one shard): `run` refuses
@@ -136,7 +130,6 @@ SUITES = {
     "unit-macos": ("tests", 3, UNIT_MACOS),
     "contract-go": ("tests/contract", 1, CONTRACT_GO_LINUX),
     "contract-go-macos": ("tests/contract", 3, CONTRACT_GO_MACOS),
-    "contract-twice": ("tests/contract", 2, CONTRACT_PYTHON),
 }
 UNLISTED = 1  # seconds, for a module not in the table
 
@@ -229,7 +222,7 @@ def shard_suite(name, arg):
 MATRIX_ARG = "job:${{ strategy.job-index }}/${{ strategy.job-total }}"
 # The only if a suite's job may have: the plan job's word that it isn't needed
 PLANNED = {suite: "${{ !cancelled() && needs.plan.outputs." + out + " != 'false' }}" for suite, out in (
-    ("unit-linux", "code"), ("contract-go", "full"), ("contract-twice", "twice"), ("unit-macos", "mac"),
+    ("unit-linux", "code"), ("contract-go", "full"), ("unit-macos", "mac"),
     ("contract-go-macos", "mac"))}
 
 

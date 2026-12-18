@@ -2,7 +2,6 @@ package lg
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -11,12 +10,9 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 )
 
-// TestAnAddressTheConfigCantTakeIsInTheLog: the TV's line is in a branch that isn't run, so its
-// new address can't go there; someone would wonder why beam looks for the TV each time.
+// TestAnAddressTheConfigCantTakeIsInTheLog: settings become nonplain after dispatch,
+// so the learned address cannot be saved. The reason is logged once without private values.
 func TestAnAddressTheConfigCantTakeIsInTheLog(t *testing.T) {
-	if _, err := exec.LookPath("bash"); err != nil {
-		t.Skip("no bash")
-	}
 	for k, v := range map[string]string{"XDG_CONFIG_HOME": t.TempDir(), "XDG_STATE_HOME": t.TempDir(),
 		"LGTV_HOST": "", "BEAM_TV": "", "BEAM_DEBUG": ""} {
 		t.Setenv(k, v)
@@ -33,7 +29,7 @@ func TestAnAddressTheConfigCantTakeIsInTheLog(t *testing.T) {
 	}
 	b, _ := os.ReadFile(beamlog.Path())
 	const want = "lg: the TV's address isn't saved, so it may be looked for each time: " +
-		"the config isn't changed: line 2 would still decide a setting; edit it there\n"
+		"the config isn't changed: line 1 of the settings isn't a plain value\n"
 	if s := string(b); strings.Count(s, "\n") != 1 || !strings.Contains(s, " INFO ") || !strings.HasSuffix(s, want) {
 		t.Errorf("the log has %q", s)
 	}

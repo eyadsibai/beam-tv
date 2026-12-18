@@ -318,3 +318,40 @@ func TestGoneCurrentTVDoesNotStopANamedTVOrScene(t *testing.T) {
 	sim.State(&state)
 	same(t, state.Power, "off")
 }
+
+// The log privacy test also needs the real installed child commands: the cast
+// rejects its missing file and yt-dlp echoes a failing private search.
+func TestMCPActualToolFailuresStayPrivateInTheLog(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.Config("BEAM_TV_living='lg 127.0.0.1'")
+	f.Stub("yt-dlp", `IFS= read -r query; printf 'ERROR: %s\n' "$query" >&2; exit 1`)
+	c := f.launch(f.Home)
+	same(t, c.result("initialize", object{
+		"protocolVersion": "2025-06-18", "capabilities": object{},
+		"clientInfo": object{"name": "t", "version": "1"},
+	})["protocolVersion"], "2025-06-18")
+	c.notify("notifications/initialized", nil)
+	const secret = "s3cretT0ken"
+	for _, tc := range []struct {
+		name string
+		args object
+	}{
+		{"cast", object{"source": f.Path(secret + "/film.mkv")}},
+		{"youtube_search", object{"query": "cats " + secret}},
+	} {
+		r := c.call(tc.name, tc.args)
+		same(t, r["isError"], true)
+	}
+	c.p.CloseInput()
+	r := c.p.Wait()
+	if r.Code != 0 {
+		t.Fatalf("mcp: exit %d, stderr %q", r.Code, r.Err)
+	}
+	b, err := os.ReadFile(f.Path("state/beam/beam.log"))
+	must(t, err)
+	log := string(b)
+	if !strings.Contains(log, "mcp: exit 0") || strings.Contains(log, secret) || strings.Contains(log, "dQw4w9WgXcQ") {
+		t.Error("unexpected MCP log for the two failed tool calls")
+	}
+}

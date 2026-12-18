@@ -3,8 +3,9 @@ core phase 8 (#103), for part A6; see beam_harness.py.
 
 Scenes are files people write, and the bar, the Mac app, beam web and the MCP server run them by
 name. The menu's rows are read by Omarchy and by whoever pastes `beam menu print` into a file of
-their own. The caster and tv-screen are programs of their own, stubs here: what they're run with,
-arguments and environment, is the contract. Each kind of TV's commands are in its own suite.
+their own. The caster and Omarchy shell stand-ins record arguments and environment. Native screen
+dispatch and scene failure/preflight are covered by the Go contracts. Each kind of TV's commands
+are in its own suite.
 """
 import json
 import os
@@ -29,7 +30,7 @@ class RunsTestCase(BeamTestCase):
     def setUp(self):
         super().setUp()
         self.log = self.home.root / "runs"
-        for tool in ("cast", "tv-screen", "omarchy-shell"):
+        for tool in ("cast", "omarchy-shell"):
             self.home.stub(tool, f'echo "{tool} [$BEAM_TV $BEAM_TV_KIND $BEAM_TV_HOST] $*" >> "{self.log}"\n'
                                  f'echo "out of {tool}"; echo "err of {tool}" >&2\nexit "${{STUB_EXIT:-0}}"')
         self.write(TVS)
@@ -94,12 +95,6 @@ class Scenes(RunsTestCase):
         self.assertEqual(self.runs("movie"), [" pause", "den next", "arc stop"])
         self.assertEqual(self.runs("-s", "arc", "movie"), ["arc pause", "den next", "arc stop"])
 
-    def test_a_line_that_fails_stops_it(self):
-        self.scene("movie", "cast pause\ncast next\n")
-        self.assertEqual(self.runs("movie", code=7), ["cast [box dlna 192.0.2.40] pause"])
-        self.scene("typo", "pleh\ncast next\n")
-        self.fails("typo", out="> beam pleh\n", err="beam: unknown command or scene 'pleh' (beam --help, beam scenes)\n")
-
     def test_a_scene_runs_another(self):
         self.scene("a", "b\ncast stop\n")
         self.scene("b", "cast pause\n")
@@ -149,14 +144,6 @@ class Dispatch(RunsTestCase):
             with self.subTest(args=args):
                 self.assertEqual(self.runs("-t", "desk", "cast", *args, "x.mkv"),
                                  [f"cast [desk cec auto] play {' '.join(args)} x.mkv"])
-
-    @unittest.skipUnless(sys.platform.startswith("linux"), "beam screen needs Linux")
-    def test_the_screen(self):
-        for args in (("screen", "extend"), ("screen", "status", "--json"), ("screen",), ("headless", "on")):
-            with self.subTest(args=args):
-                want = args[1:] if args[0] == "screen" else args
-                self.assertEqual([r.rstrip() for r in self.runs(*args)],
-                                 [f"tv-screen [box dlna 192.0.2.40] {' '.join(want)}".rstrip()])
 
     def test_the_bars_caster(self):
         self.assertEqual(self.runs("gui"), ["omarchy-shell [box dlna 192.0.2.40] eyad.beam caster"])

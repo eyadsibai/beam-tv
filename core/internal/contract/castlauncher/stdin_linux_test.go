@@ -7,10 +7,8 @@ import (
 	"io"
 	"net"
 	"os"
-	"os/exec"
 	"slices"
 	"strconv"
-	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -22,14 +20,6 @@ import (
 func TestBeamCastReadsTheLinkWithoutPuttingItInArguments(t *testing.T) {
 	h := contract.New(t).With("DLNA_PORT=0")
 	h.Config("BEAM_TV=viewer", `BEAM_TV_viewer="dlna 127.0.0.1"`)
-	sh, err := exec.LookPath("sh")
-	must(t, err)
-	_, body, ok := strings.Cut(read(t, contract.Repo(".local/bin/cast")), "\n")
-	if !ok {
-		t.Fatal("the caster has no shell body")
-	}
-	h.File("install/bin/cast", "#!"+sh+"\n"+body, 0o755)
-	must(t, os.Symlink("../install/bin/cast", h.Path("bin/cast")))
 	// Use a separate runtime directory to learn the real caster's install identity.
 	// The daemon may leave its old socket path after quit.
 	probeDir := h.Path("probe")
@@ -100,7 +90,7 @@ func activeCasterIdentity(t *testing.T, socket string) json.RawMessage {
 	return hello
 }
 
-// The beam process leads its own group, including the launcher and caster client.
+// The beam process leads its own group, including the caster client.
 func wantLinkOutsideArguments(t *testing.T, beamPID int, sentinel string) {
 	t.Helper()
 	entries, err := os.ReadDir("/proc")

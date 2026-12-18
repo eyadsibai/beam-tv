@@ -239,8 +239,7 @@ func TestScreenDispatch(t *testing.T) {
 			{"box", "open", "https://example.com"}, {"-t", "box", "type", "hi"}, {"box", "gridtype", "x"},
 			{"box", "shot"}, {"box", "peek"}, {"box", "play"}, {"box", "rew"}, {"box", "pair"}, {"box", "devmode", "status"},
 		} {
-			g, b := h.inGo().Home.Beam(args...), h.inBash().Home.Beam(args...)
-			g.Want(b.Code, b.Out, b.Err)
+			g := h.Beam(args...)
 			if args[1] == "devmode" {
 				g.Want(1, "", "beam: devmode is for LG webOS TVs only\n")
 			} else if g.Code != 1 || !strings.Contains(g.Err, "is set up for casting only") {

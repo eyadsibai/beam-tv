@@ -1,11 +1,5 @@
-"""What test_names.py needs of a Samsung TV: the Samsung simulator, and a scratch home with
-beam installed in it whose only TV is the simulator. Samsung's own contract tests are in Go
-(core/internal/contract/samsung).
-
-A Samsung TV's commands are beam-core's: the Go beam does them, and the bash beam has
-beam-core do the TV's part of what it keeps (beam-core tv). So the tests run the real bash
-`beam` with beam-core beside it, with BEAM_IMPL=go only. A tripwire samsungtv (the Python
-tool, which is gone) on the PATH notes each run, and fails the test that made it.
+"""A scratch Beam installation against the Samsung simulator, with exact exit, stdout and stderr checks and a
+tripwire for the removed samsungtv tool.
 
 The simulator (tests/sim/samsungtv_sim.py) serves on the fixed ports a real TV uses (8001
 and 8002 for the remote API, 9197 for DLNA and its /_sim/ endpoints) and answers SSDP on
@@ -13,8 +7,7 @@ and 8002 for the remote API, 9197 for DLNA and its /_sim/ endpoints) and answers
 its own: on Linux a free one in 127.0.0.0/8; elsewhere 127.0.0.1, when those ports are free.
 When they aren't, the tests skip; BEAM_CONTRACT_STRICT=1 (CI) fails instead.
 
-Nothing here reaches past loopback: the home has BEAM_NO_DISCOVERY=1 (harness.Home).
-"""
+Nothing here reaches past loopback: the home has BEAM_NO_DISCOVERY=1 (harness.Home)."""
 import atexit
 import json
 import pathlib
@@ -36,11 +29,10 @@ import harness  # noqa: E402
 import lg_harness as lg  # noqa: E402
 from lg_harness import skip_or_fail, stub, wait_for  # noqa: E402,F401
 
-GO = harness.IMPL == "go"
 TCP_PORTS = (8001, 8002, 9197)   # the remote API (ws/REST, wss/REST), DLNA and /_sim/
 MAC = "02:00:00:00:00:30"        # the simulator's wifiMac
 DEAD_PROXY = lg.DEAD_PROXY
-# What the bash beam needs on its PATH, besides python3 and the stubs Home puts there
+# Tools the scratch install can use on PATH, besides python3 and the stubs Home puts there
 TOOLS = ("bash", "sh", "env", "jq", "sed", "head", "mktemp", "cat", "rm", "readlink", "dirname", "tr", "grep",
          "ls", "sleep", "mkdir", "sort", "column")
 
@@ -176,7 +168,7 @@ def release_sim():
 
 
 class BeamHome(harness.Home):
-    """A scratch HOME with beam installed in it, beam-core beside it, whose config's only TV is
+    """A scratch HOME with Beam installed in it, whose config's only TV is
     the simulator, and a tripwire samsungtv on its PATH."""
 
     def __init__(self, host, mac=MAC):
@@ -186,13 +178,8 @@ class BeamHome(harness.Home):
         (self.root / "run").mkdir(mode=0o700)
         install = self.root.resolve() / "install"   # as beam's readlink -f sees it (macOS: /private/var)
         (install / "bin").mkdir(parents=True)
-        (install / "share").mkdir()
-        (install / "share" / "beam").symlink_to(harness.SHARE)
         self.beam_path = install / "bin" / "beam"
-        self.core_log = self.root / "beam-core-runs"
-        shutil.copy2(ROOT / ".local" / "bin" / "beam", self.beam_path)
-        self.core_path = install / "bin" / "beam-core"
-        harness.core_shim(self.core_path, self.core_log)
+        harness.install_beam(self.beam_path)
         for tool in ("python3", *TOOLS):
             found = sys.executable if tool == "python3" else shutil.which(tool)
             if found and not (self.bin / tool).exists():
@@ -213,12 +200,9 @@ class BeamHome(harness.Home):
         extra = f" mac={mac}" if mac else ""
         self.config.write_text(f'BEAM_TV={name}\nBEAM_TV_{name}="samsung {host or self.host}{extra}"\n')
 
-    def beam(self, *args, env=None, impl=None, timeout=90, input=None):
-        """beam <args>; impl "python" keeps the command in the bash beam (BEAM_NO_CORE=1),
-        which still has beam-core do the TV's part (beam-core tv)."""
+    def beam(self, *args, env=None, timeout=90, input=None):
+        """Run the installed Beam executable."""
         env = {**self.env, **(env or {})}
-        if (impl or harness.IMPL) == "python":
-            env["BEAM_NO_CORE"] = "1"
         return subprocess.run([str(self.beam_path), *map(str, args)], capture_output=True, env=env,
                               timeout=timeout, cwd=self.root, check=False, input=input)
 
@@ -234,8 +218,6 @@ class BeamTestCase(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        if not GO:   # the bash beam runs beam-core for a Samsung TV's commands: nothing to test without it
-            raise unittest.SkipTest("beam's Samsung commands are the Go beam's (beam-core): BEAM_IMPL=go")
         if not shutil.which("jq"):
             skip_or_fail("beam needs jq")
         cls.sim = sim()

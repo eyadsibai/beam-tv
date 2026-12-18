@@ -13,7 +13,7 @@ import (
 )
 
 func newApps(t *testing.T) *home {
-	h := newTV(t, goDoes)
+	h := newTV(t)
 	h.config(`BEAM_APPS="Netflix, nosuchapp ,Prime"`+"\n"+others+`BEAM_TV_bed="androidtv 127.0.0.30"`+"\n"+
 		`BEAM_TV_desk="cec auto"`+"\n", "")
 	return h

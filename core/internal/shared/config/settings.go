@@ -1,7 +1,4 @@
-// Package config reads Beam's settings exactly as .local/share/beam/tvcommon.py does:
-// ~/.config/beam/config (shell syntax) over ~/.local/state/beam/learned, TVs merged field
-// by field, and the keys folder beside the config. The contract tests in tests/contract
-// hold both to the same output.
+// Package config reads and writes Beam's plain settings and merges the learned and configured TV fields.
 package config
 
 import (

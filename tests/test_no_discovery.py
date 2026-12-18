@@ -171,7 +171,7 @@ class Guard(unittest.TestCase):
             PATH=f"{stubs}{os.pathsep}{os.environ.get('PATH', '')}", HOME=str(self.root),
             XDG_CONFIG_HOME=str(self.root / "config"), XDG_STATE_HOME=str(self.root / "state"),
             XDG_CACHE_HOME=str(self.root / "cache"), XDG_DATA_HOME=str(self.root / "share"),
-            XDG_RUNTIME_DIR=str(self.root / "run"), PYTHONDONTWRITEBYTECODE="1", BEAM_NO_CORE="1",
+            XDG_RUNTIME_DIR=str(self.root / "run"), PYTHONDONTWRITEBYTECODE="1",
             LGTV_HOST="", SAMSUNGTV_HOST="", ANDROIDTV_HOST="", CAST_HOST="", BEAM_TV="")
 
     def run_tool(self, argv, prefix=None, timeout=120):
@@ -190,12 +190,9 @@ class Guard(unittest.TestCase):
             self.assertIn(f"start {ran}", lines, f"{ran} never started:\n{p.stdout}\n{p.stderr}")
 
     def add_tv(self, kind, host, *extra):
-        tvcommon = [sys.executable, "-B", SHARE / "tvcommon.py"]
-        p = self.run_tool([*tvcommon, "add-tv", "den", kind, host])
-        self.assertEqual(p.returncode, 0, p.stderr)
-        if extra:
-            p = self.run_tool([*tvcommon, "set", "BEAM_TV_den", " ".join((kind, host, *extra))])
-            self.assertEqual(p.returncode, 0, p.stderr)
+        conf = self.root / "config" / "beam" / "config"
+        conf.parent.mkdir(parents=True, exist_ok=True)
+        conf.write_text(f'BEAM_TV=den\nBEAM_TV_den="{ " ".join((kind, host, *extra)) }"\n')
         self.log.unlink(missing_ok=True)
 
     def need_netns(self):
@@ -230,17 +227,16 @@ class Guard(unittest.TestCase):
     # ----- beam-core (Go) -----
 
     def core(self):
-        """beam-core installed as beam: its LG driver answers beam vol, beam tv on..."""
+        """the packaged binary installed as beam: its LG driver answers beam vol, beam tv on..."""
         sys.path.insert(0, str(ROOT / "tests" / "contract"))
-        import harness  # noqa: PLC0415 - builds beam-core (or takes $BEAM_CORE) only when it's needed
+        import harness  # noqa: PLC0415 - builds Beam (or takes BEAM_BIN) only when it's needed
         try:
-            core = harness.core()
+            harness.beam_binary()
         except unittest.SkipTest as e:
             skip_or_fail(str(e))
         link = self.root / "bin" / "beam"
         link.parent.mkdir(exist_ok=True)
-        link.symlink_to(core)
-        self.env.pop("BEAM_NO_CORE")
+        harness.install_beam(link)
         return link
 
     # beam discover and beam tv find (and beam setup's search): SSDP, mDNS and the TVs' ports.
@@ -250,11 +246,8 @@ class Guard(unittest.TestCase):
         prefix = self.need_netns()
         core = self.core()
         self.add_tv("samsung", "192.0.2.30")
-        (self.root / "bin" / "beam-core").symlink_to(core.resolve())   # which the bash beam is told of
-        self.env["BEAM_CORE_BIN"] = str(self.root / "bin" / "beam-core")
-        runs = [([core, "discover", "--json"], "[]\n"), ([self.root / "bin" / "beam-core", "discover"], "[]\n")]
-        if shutil.which("bash") and shutil.which("jq"):
-            runs.append((["bash", BIN / "beam", "tv", "find"], "nothing found (see: beam setup --help)\n"))
+        runs = [([core, "discover", "--json"], "[]\n"), ([core, "discover"], "nothing found (see: beam setup --help)\n")]
+        runs.append(([core, "tv", "find"], "nothing found (see: beam setup --help)\n"))
         for argv, out in runs:
             with self.subTest(argv=argv):
                 p = self.run_tool(argv, prefix=prefix)

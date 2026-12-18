@@ -102,10 +102,7 @@ func TestTextLinesAreTheLinesAsRead(t *testing.T) {
 			t.Errorf("linesAsRead(%q) = %q, want %q", text, read, want)
 		}
 		var changed []string
-		for i, l := range textLines(text) {
-			if l.was != i {
-				t.Errorf("textLines(%q): line %d says it was %d", text, i, l.was)
-			}
+		for _, l := range textLines(text) {
 			changed = append(changed, l.text)
 		}
 		if read[len(read)-1] == "" {
