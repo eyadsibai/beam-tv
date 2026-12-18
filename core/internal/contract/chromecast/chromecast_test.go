@@ -41,12 +41,16 @@ func newCast(t *testing.T) *home {
 		return cast.Start(cast.Options{Host: host})
 	})
 	h.Stub("avahi-resolve", "exit 1")
-	h.Stub("uv", `printf '%s\n' "$*" >>"$HOME/uv-runs"; exit 127`)
+	for _, tool := range []string{"uv", "openssl"} {
+		h.Stub(tool, `printf '%s\n' "$*" >>"$HOME/`+tool+`-runs"; exit 127`)
+	}
 	t.Cleanup(func() {
-		if out, err := os.ReadFile(h.Path("uv-runs")); err == nil {
-			t.Errorf("a Cast command ran uv: %q", out)
-		} else if !os.IsNotExist(err) {
-			t.Error(err)
+		for _, tool := range []string{"uv", "openssl"} {
+			if out, err := os.ReadFile(h.Path(tool + "-runs")); err == nil {
+				t.Errorf("a Cast command ran %s: %q", tool, out)
+			} else if !os.IsNotExist(err) {
+				t.Error(err)
+			}
 		}
 	})
 	h.tv(h.sim.Host())
@@ -57,8 +61,15 @@ func newCast(t *testing.T) *home {
 // requires the openssl executable in the sealed home's PATH.
 func TestSimulatorDoesNotNeedOpenssl(t *testing.T) {
 	h := newCast(t)
-	if _, err := os.Lstat(h.Path("bin/openssl")); !os.IsNotExist(err) {
-		t.Fatalf("openssl should not be installed in the contract home: %v", err)
+	// Prove that the tripwire notices any openssl invocation. The device's
+	// native certificate generation and every Beam command leave it untouched.
+	h.Script("openssl version").Wait().Want(127, "", "")
+	path := h.Path("openssl-runs")
+	if data, err := os.ReadFile(path); err != nil || string(data) != "version\n" {
+		t.Fatalf("openssl tripwire noted %q, %v", data, err)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
 	}
 	h.Beam("status").Want(0, textStatus(deviceName, "idle", "30"), "")
 }
