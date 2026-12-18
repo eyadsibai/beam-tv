@@ -18,6 +18,7 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/image"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/installhint"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/netdial"
 )
 
 // What goes to the TV's screen and comes back from it: beam open, type, gridtype, shot
@@ -501,10 +502,23 @@ func peekEvery(secs float64) time.Duration {
 
 const peekLongest = 1e6
 
-// mpvStartTime is how long peek waits for mpv to make its socket, while it runs: its first start
-// builds its font cache, and a busy computer is slow to start anything (#405: a loaded test
-// runner took more than 5 s). One that ends before is waited for no longer.
+// mpvStartTime is how long peek waits for mpv to accept connections: its first start builds
+// its font cache, and a busy computer is slow to start anything (#405: a loaded test runner
+// took more than 5 s). One that ends before is waited for no longer.
 const mpvStartTime = 30 * time.Second
+
+// waitForMPV retries until the socket is listening. The path can exist before mpv calls listen.
+func waitForMPV(ctx context.Context, path string, dialer netdial.Dialer) (net.Conn, error) {
+	for {
+		conn, err := dialer.DialContext(ctx, "unix", path)
+		if !errors.Is(err, syscall.ENOENT) && !errors.Is(err, syscall.ECONNREFUSED) {
+			return conn, err
+		}
+		if !waitUnless(50*time.Millisecond, ctx.Done(), nil, nil) {
+			return nil, ctx.Err()
+		}
+	}
+}
 
 // peekIn runs mpv and feeds it a frame every so often. Each screenshot is a file that mpv
 // is told to load: fed as a stream on stdin, mpv stays on the first frame, as the frames
@@ -522,8 +536,13 @@ func (c *command) peekIn(ctx context.Context, sh peeker, mpv string, every time.
 	if err := viewer.Start(); err != nil {
 		return 0, err
 	}
+	starting, stopStarting := context.WithTimeout(ctx, mpvStartTime)
 	exited := make(chan struct{})
-	go func() { viewer.Wait(); close(exited) }()
+	go func() {
+		viewer.Wait()
+		stopStarting()
+		close(exited)
+	}()
 	defer func() {
 		viewer.Process.Signal(syscall.SIGTERM)
 		select { // a few seconds to go, as asked; then it's killed
@@ -533,23 +552,12 @@ func (c *command) peekIn(ctx context.Context, sh peeker, mpv string, every time.
 			<-exited
 		}
 	}()
-	gaveUp := time.After(mpvStartTime)
-	for { // mpv makes its socket as it starts
-		if _, err := os.Stat(sockPath); err == nil {
-			break
-		}
-		select {
-		case <-exited:
-		case <-gaveUp:
-		case <-ctx.Done():
-			return 0, nil
-		case <-time.After(50 * time.Millisecond):
-			continue
-		}
-		break
-	}
-	conn, err := net.Dial("unix", sockPath)
+	conn, err := waitForMPV(starting, sockPath, netdial.Dialer{})
+	stopStarting()
 	if err != nil {
+		if ctx.Err() != nil {
+			return 0, nil
+		}
 		return c.usage("mpv didn't start"), nil
 	}
 	defer conn.Close()

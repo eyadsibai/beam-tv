@@ -561,6 +561,7 @@ func TestMainLogsTheCommand(t *testing.T) {
 func TestBrokenInstallLogsTheVerbOnly(t *testing.T) {
 	home := sandbox(t, "")
 	t.Setenv("BEAM_SCRIPT", filepath.Join(home, "no-such-beam"))
+	t.Setenv("BEAM_NO_CORE", "1")
 	stderr := os.Stderr
 	devnull, _ := os.Open(os.DevNull)
 	os.Stderr = devnull
@@ -627,7 +628,7 @@ type lateTV struct {
 
 func (l lateTV) Pipe(context.Context, io.Reader, io.Writer) error  { signalled(l.t); return nil }
 func (l lateTV) Remote(context.Context, *os.File, io.Writer) error { signalled(l.t); return nil }
-func (l lateTV) SearchYouTube(context.Context, string) (string, error) {
+func (l lateTV) SearchYouTube(context.Context, string, func(string)) (string, error) {
 	signalled(l.t)
 	return "found", nil
 }
@@ -811,4 +812,31 @@ func endedBy(t *testing.T, exited <-chan error, sig syscall.Signal) {
 	case <-time.After(5 * time.Second):
 		t.Fatalf("%v didn't end it", sig)
 	}
+}
+
+// A signal that comes while a command is taking its signals (untilSignal) is never lost:
+// beam ends by it, or the command has it; it isn't left to a command that never got it (#386).
+func TestASignalWhileACommandTakesItsSignals(t *testing.T) {
+	if os.Getenv("BEAM_TEST_SIGNAL_CHILD") == "1" {
+		registering = func() {
+			syscall.Kill(os.Getpid(), syscall.SIGTERM)
+			time.Sleep(300 * time.Millisecond) // it has come by now
+		}
+		c := &command{beam: &beam{stdout: io.Discard, stderr: io.Discard}}
+		code := c.signalled(context.Background(), func(ctx context.Context) int {
+			ctx, catching := untilSignal(ctx, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+			defer catching.stop()
+			select {
+			case <-ctx.Done():
+				return c.stopped(ctx)
+			case <-time.After(3 * time.Second):
+				fmt.Println("swallowed")
+				return 0
+			}
+		})
+		fmt.Println("exit", code)
+		os.Exit(0)
+	}
+	next, _, _ := signalChild(t)
+	next("exit 143")
 }

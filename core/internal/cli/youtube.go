@@ -228,7 +228,7 @@ func (c *command) searchOn(ctx context.Context, catching *catching, s device.Ses
 	}
 	done := make(chan searched, 1)
 	go func() {
-		line, err := y.SearchYouTube(ctx, query)
+		line, err := y.SearchYouTube(ctx, query, func(msg string) { fmt.Fprintln(c.stdout, msg) })
 		done <- searched{line, err}
 	}()
 	var r searched

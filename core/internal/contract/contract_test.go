@@ -7,6 +7,7 @@ package contract
 
 import (
 	"bufio"
+	"context"
 	"flag"
 	"fmt"
 	"net"
@@ -21,6 +22,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/eyadsibai/beam-tv/core/internal/screen"
 )
 
 // stands names the program this binary is, where its own name can't say so.
@@ -32,7 +35,8 @@ func TestMain(m *testing.M) {
 		os.Exit(code)
 	}
 	Main(m, Programs{"killed-run": killedRun, "which-network": whichNetwork,
-		"stand-in": func([]string) int { fmt.Println("the stand-in"); return 0 }, "greeter": greeter, "leaves-one": leavesOne, "stray": stray})
+		"stand-in": func([]string) int { fmt.Println("the stand-in"); return 0 }, "greeter": greeter, "leaves-one": leavesOne, "stray": stray,
+		"sunshine-ports": holdsTheRange, "says-why-late": saysWhyLate})
 }
 
 // leavesOne is a lab's device that starts a program in a session of its own, which keeps its
@@ -59,6 +63,36 @@ func leavesOne([]string) int {
 func stray([]string) int {
 	time.Sleep(20 * time.Second)
 	return 0
+}
+
+// holdsTheRange is a run in a network of its own that holds open as many connections as it's
+// given ports for them, and says what beam screen's check of Sunshine's ports finds.
+func holdsTheRange([]string) int {
+	if code, ran := runInNamespace(); ran {
+		return code
+	}
+	l, err := net.Listen("tcp4", "127.0.0.1:21000") // not port 0: that's from the range too
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	var held []net.Conn
+	for range 16 { // more than the range has
+		if c, err := net.Dial("tcp4", l.Addr().String()); err == nil {
+			held = append(held, c)
+		}
+	}
+	fmt.Printf("%d connections held; screen's check: %q\n", len(held), screen.SunshineUnit{}.Busy(context.Background(), 47989))
+	return 0
+}
+
+// saysWhyLate is a lab's device that fails as a program can: its stdout ends first, and why it
+// ended comes on stderr a moment after.
+func saysWhyLate([]string) int {
+	os.Stdout.Close()
+	time.Sleep(200 * time.Millisecond)
+	fmt.Fprintln(os.Stderr, "the reason it ended")
+	return 1
 }
 
 // greeter is a lab's device: it says hello on each connection to the address it's given, once
@@ -88,44 +122,6 @@ func whichNetwork([]string) int {
 	network, _ := os.Readlink("/proc/self/ns/net")
 	fmt.Println(network)
 	return 0
-}
-
-// recorder is a test whose failures are noted, not failures.
-type recorder struct {
-	testing.TB
-	said []string
-	ends []func()
-}
-
-// Cleanup keeps what it's given for end.
-func (r *recorder) Cleanup(f func()) { r.ends = append(r.ends, f) }
-
-// end is the noted test's end: its clean-ups, and what they said.
-func (r *recorder) end() string {
-	for _, f := range slices.Backward(r.ends) {
-		f()
-	}
-	return strings.Join(r.said, "\n")
-}
-
-func (r *recorder) Errorf(format string, args ...any) {
-	r.said = append(r.said, fmt.Sprintf(format, args...))
-}
-func (r *recorder) Fatal(args ...any)                 { r.Errorf("%s", fmt.Sprint(args...)); runtime.Goexit() }
-func (r *recorder) Fatalf(format string, args ...any) { r.Errorf(format, args...); runtime.Goexit() }
-
-// failures is what do says when it's given h with its test's failures noted.
-func failures(t *testing.T, h *Home, do func(h *Home)) string {
-	r := &recorder{TB: t}
-	noted := *h
-	noted.t = r
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		do(&noted)
-	}()
-	<-done
-	return r.end()
 }
 
 // What a run is given is the home's, whatever the run of the tests was started with.
@@ -177,13 +173,26 @@ func TestAnUnsealedRunIsRefused(t *testing.T) {
 		"two buses": {func(h *Home) *Home {
 			return h.With("DBUS_SESSION_BUS_ADDRESS=unix:path=" + h.Path("run/bus") + ";unix:path=/b")
 		}, "DBUS_SESSION_BUS_ADDRESS"},
-		"system bus":    {func(h *Home) *Home { return h.With("DBUS_SYSTEM_BUS_ADDRESS=") }, "DBUS_SYSTEM_BUS_ADDRESS"},
-		"desktop":       {func(h *Home) *Home { return h.With("HYPRLAND_INSTANCE_SIGNATURE=x") }, "HYPRLAND_INSTANCE_SIGNATURE is set"},
-		"discovery":     {func(h *Home) *Home { return h.With("BEAM_NO_DISCOVERY=0") }, "would search the network"},
-		"a TV's":        {func(h *Home) *Home { return h.With("LGTV_HOST=192.0.2.7") }, "LGTV_HOST: 192.0.2.7 isn't"},
-		"a web proxy":   {func(h *Home) *Home { return h.With("https_proxy=http://192.0.2.7:8080") }, "https_proxy: 192.0.2.7 isn't"},
-		"a .local name": {func(h *Home) *Home { return h.With("LGTV_HOST=LGwebOSTV.local") }, "looked up on the local network"},
-		"an IPv6 one":   {func(h *Home) *Home { return h.With("LGTV_HOST=[fe80::1%eth0]:3000") }, "isn't a loopback address"},
+		"system bus": {func(h *Home) *Home { return h.With("DBUS_SYSTEM_BUS_ADDRESS=") }, "DBUS_SYSTEM_BUS_ADDRESS"},
+		"desktop": {func(h *Home) *Home {
+			return h.With("HYPRLAND_INSTANCE_SIGNATURE=59f9f2688ac508a0584d1462151195a6c4992f99_17")
+		}, "HYPRLAND_INSTANCE_SIGNATURE is \"59f9f2688ac508a0584d1462151195a6c4992f99_17\", not a stand-in's"},
+		"an empty desktop":            {func(h *Home) *Home { return h.With("HYPRLAND_INSTANCE_SIGNATURE=") }, "not a stand-in's"},
+		"a pretend desktop elsewhere": {func(h *Home) *Home { return h.With("SCREEN_DESKTOP=" + outside) }, "SCREEN_DESKTOP is"},
+		"a pretend desktop nowhere":   {func(h *Home) *Home { return h.With("SCREEN_DESKTOP=") }, "SCREEN_DESKTOP is"},
+		"PipeWire's":                  {func(h *Home) *Home { return h.With("PIPEWIRE_RUNTIME_DIR=/run/user/1000") }, "PIPEWIRE_RUNTIME_DIR is set"},
+		"PulseAudio's":                {func(h *Home) *Home { return h.With("PULSE_RUNTIME_PATH=/run/user/1000/pulse") }, "PULSE_RUNTIME_PATH is set"},
+		"a sound server":              {func(h *Home) *Home { return h.With("PULSE_SERVER=unix:/run/user/1000/pulse/native") }, "PULSE_SERVER is set"},
+		"PipeWire's server":           {func(h *Home) *Home { return h.With("PIPEWIRE_REMOTE=pipewire-0") }, "PIPEWIRE_REMOTE is set"},
+		"Wayland's":                   {func(h *Home) *Home { return h.With("WAYLAND_DISPLAY=wayland-1") }, "WAYLAND_DISPLAY is set"},
+		"X's":                         {func(h *Home) *Home { return h.With("DISPLAY=:0") }, "DISPLAY is set"},
+		"a file bash runs first":      {func(h *Home) *Home { return h.With("BASH_ENV=/etc/profile") }, "BASH_ENV is set"},
+		"a file sh runs first":        {func(h *Home) *Home { return h.With("ENV=/etc/profile") }, "ENV is set"},
+		"discovery":                   {func(h *Home) *Home { return h.With("BEAM_NO_DISCOVERY=0") }, "would search the network"},
+		"a TV's":                      {func(h *Home) *Home { return h.With("LGTV_HOST=192.0.2.7") }, "LGTV_HOST: 192.0.2.7 isn't"},
+		"a web proxy":                 {func(h *Home) *Home { return h.With("https_proxy=http://192.0.2.7:8080") }, "https_proxy: 192.0.2.7 isn't"},
+		"a .local name":               {func(h *Home) *Home { return h.With("LGTV_HOST=LGwebOSTV.local") }, "looked up on the local network"},
+		"an IPv6 one":                 {func(h *Home) *Home { return h.With("LGTV_HOST=[fe80::1%eth0]:3000") }, "isn't a loopback address"},
 		"the config": {func(h *Home) *Home {
 			h.Config("BEAM_TV=den", `BEAM_TV_den="lg 192.0.2.7 mac=02:00:00:00:00:01"`)
 			return h
@@ -259,6 +268,8 @@ func TestAnUnsealedRunIsRefused(t *testing.T) {
 				"Start":    func(h *Home) { h.Start("status") },
 				"Terminal": func(h *Home) { h.Terminal("remote") },
 				"Script":   func(h *Home) { h.Script("beam status") },
+				"Program":  func(h *Home) { h.Program("cat") },
+				"Run":      func(h *Home) { h.Run("cat") },
 			} {
 				if said := failures(t, bad, start); !strings.Contains(said, c.says) || !strings.Contains(said, "wasn't run") {
 					t.Errorf("%s said %q, want %q", way, said, c.says)
@@ -291,6 +302,16 @@ func TestAnUnsealedRunIsRefused(t *testing.T) {
 			}
 		}
 	})
+}
+
+// The wireless screen's stand-ins are let through: a pretend Hyprland, by the name its
+// instance has (sim-<n>), and the pretend desktop's folder in the home.
+func TestAPretendDesktop(t *testing.T) {
+	t.Parallel()
+	h := New(t)
+	h.must(os.Mkdir(h.Path("desktop"), 0o700))
+	h.With("HYPRLAND_INSTANCE_SIGNATURE=sim-1", "SCREEN_DESKTOP="+h.Path("desktop")).
+		Run("sh", "-c", `echo "$HYPRLAND_INSTANCE_SIGNATURE $SCREEN_DESKTOP"`).Want(0, "sim-1 "+h.Path("desktop")+"\n", "")
 }
 
 // A host Beam would find is refused, however the setting is written, and one that's loopback
@@ -446,6 +467,10 @@ func TestSafeHost(t *testing.T) {
 		"4294967295": false, "08.0.0.1": false, "127.0.0.1.": false, "0x100000000": false, "0177.0.0.1.": false,
 		"tv": false, "localhost": false, "tv.local": false, "192.0.2.7": false, "192.0.2.7:80": false, "10.1": false, "3232235777": false,
 		"0xc0a80101": false, "0177.1": true, "fe80::1": false, "[fe80::1%eth0]:80": false, "0.0.0.0": false, "$HOST": false, "cec0": false,
+		// The ordinary seal also rejects hostnames with empty labels.
+		"a..b": false, "..x": false, "-x": false, "a.b": false, "x-": false, "a-.b": false,
+		"192.0.2.1/..": false, "x..@192.0.2.1": false, "192.0.2.1#..": false, "192.0.2.1:80..": false, "[::1]..": false,
+		"a..b c": false,
 	} {
 		if err := ordinary.safeHost(host); (err == nil) != ok {
 			t.Errorf("%q: %v", host, err)
@@ -465,6 +490,8 @@ func TestSafeSetting(t *testing.T) {
 		"BEAM_TV_den=lg 127.0.0.2 name=$N": false, "BEAM_TV_den=lg 127.0.0.2 mac=`m`": false,
 		"BEAM_TV_den=lg 127.0.0.2 mac=$(m)": false, "BEAM_SPEAKER_den=heos 127.0.0.9 mac=$M": false,
 		"BEAM_TV_den=lg 127.0.0.2xmac=$M": false,
+		"BEAM_SPEAKER_den=heos a..b":      false, "BEAM_SPEAKER_den=heos -x": false, "BEAM_SPEAKER_den=heos ..x": false,
+		"BEAM_SPEAKER_den=musiccast a..b": false, "BEAM_SPEAKER_den=musiccast a..b zone=zone9": false,
 	} {
 		name, value, _ := strings.Cut(setting, "=")
 		if err := ordinary.safeSetting(name, value); (err == nil) != ok {
@@ -617,6 +644,10 @@ func TestOnlyLoopback(t *testing.T) {
 		"lg 10.0.0.1": false, "heos:192.0.2.1:1255": false, "http://u@192.0.2.1/x": false, "a=0.0.0.0": false,
 		"::ffff:192.0.2.1": false, "fe80::1%eth0": false, "1::2": false, "fe80:1::2": false, "lg:2001:db8:1::2": false, "::1:2001:db8::1": false, "tv.local": false, "http://TV.LOCAL.:80/": false, "lg:tv.local": false,
 		"lg:fe80::1": false, "tv.lan:3000": false, "tv.home.arpa": false, "config.local/x": false, "02:00:00:00:00:01": true,
+		// An LG TV's Home screen, as Beam notes what a TV showed: an app, never a host. Only it
+		`{"living": {"com.limelight.webos": {"prev": "com.webos.app.home", "at": 1}}}`: true, "com.webos.app.home": true,
+		"COM.WEBOS.APP.HOME": true, "tv.home": false, "app.home": false, "webos.app.home": false, "x.com.webos.app.home": false,
+		"com.webos.app.home.local": false, "lg:com.webos.app.home": true,
 	} {
 		if err := ordinary.onlyLoopback(text); (err == nil) != ok {
 			t.Errorf("%q: %v", text, err)
@@ -724,6 +755,62 @@ func TestTerminal_CtrlCTypedInAScriptsTerminal(t *testing.T) {
 	}
 }
 
+// In a terminal beam leads, a Ctrl-C typed reaches it and what it runs, and so does a signal
+// to its group.
+func TestTerminal_CtrlCTypedInATerminalBeamLeads(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS != "linux" {
+		t.Skip("Linux only")
+	}
+	for name, c := range map[string]struct {
+		stop func(tm *Terminal)
+		code int
+		says string
+	}{"Ctrl-C": {func(tm *Terminal) { tm.Type("\x03") }, 130, "child INT\r\n"},
+		"SIGTERM": {func(tm *Terminal) { tm.SignalGroup(syscall.SIGTERM) }, 143, "child TERM\r\n"}} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h := New(t)
+			h.Stub("child", `trap 'echo child INT; exit' INT; trap 'echo child TERM; exit' TERM; echo ready; `+
+				`while :; do sleep 0.05; done`)
+			h.File("install/bin/beam", "#!/bin/sh\ntrap 'exit 130' INT\ntrap 'exit 143' TERM\nchild\n", 0o755)
+			tm := h.LeadTerminal()
+			tm.WaitFor("ready")
+			c.stop(tm)
+			tm.WantEnd(c.code)
+			if s := tm.Screen(); !strings.HasSuffix(s, c.says) {
+				t.Errorf("the terminal shows %q", s)
+			}
+		})
+	}
+}
+
+func TestTerminal_ABeamLeaderThatLeavesEchoOff(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS != "linux" {
+		t.Skip("Linux only")
+	}
+	h := New(t)
+	stty, err := exec.LookPath("stty")
+	Need(t, err == nil, "needs stty")
+	h.must(os.Symlink(stty, h.Path("install/stty")))
+	h.File("install/bin/beam", `#!/bin/sh
+trap 'exit 130' INT
+"$HOME/install/stty" -echo || exit
+printf ready
+read -r line
+`, 0o755)
+	tm := h.LeadTerminal()
+	tm.WaitFor("ready")
+	tm.Type("\x03")
+	if r := tm.End(); r.Code != 130 {
+		t.Fatalf("exit %d, want 130; the terminal shows %q", r.Code, tm.Screen())
+	}
+	if said := failures(t, h, func(n *Home) { tm.t = n.t; tm.WantEnd(130) }); !strings.Contains(said, "didn't put the terminal back") {
+		t.Errorf("WantEnd said %q with echo left off", said)
+	}
+}
+
 func TestTerminal_LeftInAnotherState(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct {
@@ -742,6 +829,54 @@ func TestTerminal_LeftInAnotherState(t *testing.T) {
 			tm.WaitFor("ready")
 			tm.Wait()
 			if said := failures(t, h, func(n *Home) { tm.t = n.t; tm.WantEnd(4) }); (said == "") != c.ok {
+				t.Errorf("WantEnd said %q", said)
+			}
+		})
+	}
+}
+
+// A file made in a home has the mode it was made with, whatever the umask: under 077 a key a
+// test makes readable by its group must be, for doctor to find it. (Not in parallel: the umask
+// is the process's.)
+func TestHome_FileHasItsMode(t *testing.T) {
+	old := syscall.Umask(0o077)
+	defer syscall.Umask(old)
+	h := New(t)
+	for i, mode := range []os.FileMode{0o640, 0o604, 0o755, 0o600} {
+		name := fmt.Sprintf("file%d", i)
+		h.File(name, "x", mode)
+		st, err := os.Stat(h.Path(name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if st.Mode().Perm() != mode {
+			t.Errorf("made %v, it's %v", mode, st.Mode().Perm())
+		}
+	}
+}
+
+// A script's terminal is its session's, and on macOS the session's leader going takes it
+// away (inappropriate ioctl for device): whether the script left it as it found it is the
+// leader's to say, before it goes. Its side is closed here once the script has ended, as macOS
+// leaves it.
+func TestTerminal_AScriptLeftItInAnotherState(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		script string
+		ok     bool
+	}{"put back": {`s=$("$HOME/install/stty" -g); "$HOME/install/stty" raw -echo; printf ready; "$HOME/install/stty" "$s"; exit 4`, true},
+		"left raw": {`"$HOME/install/stty" raw -echo; printf ready; exit 4`, false}} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h := New(t)
+			stty, err := exec.LookPath("stty")
+			Need(t, err == nil, "needs stty")
+			h.must(os.Symlink(stty, h.Path("install/stty")))
+			tm := h.ScriptInTerminal(c.script)
+			tm.WaitFor("ready")
+			tm.End()
+			tm.tty.Close() // gone, as on macOS
+			if said := failures(t, h, func(n *Home) { tm.t = n.t; tm.WantEnd(0) }); (said == "") != c.ok {
 				t.Errorf("WantEnd said %q", said)
 			}
 		})

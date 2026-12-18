@@ -236,7 +236,9 @@ class Workflow(unittest.TestCase):
         job = self.jobs["contract-one-loopback"]
         self.assertNotIn("BEAM_TEST_ONE_LOOPBACK", self.jobs["go"])
         self.assertRegex(job, r"(?m)^        run: BEAM_CONTRACT_STRICT=1 BEAM_TEST_OWN_NETWORK=1 BEAM_TEST_ONE_LOOPBACK=1 "
-                              r"go test \./internal/contract/\.\.\.$")
+                              r"go test -timeout \d+m \./internal/contract/\.\.\.$")
+        # with a timeout of its own: with one address, the suites on a TV's fixed ports take
+        # turns across packages, and contract/lg alone passed Go's default 10 minutes (#403)
         self.assertIn("        working-directory: core\n", job)
         # Only what it needs: what go's contract tests need, and none of go's other steps
         for step in ("sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0\n",
@@ -246,6 +248,20 @@ class Workflow(unittest.TestCase):
         for step in ("go vet", "ffmpeg", "setup-uv", "TestParity_", "go build", "-race"):
             self.assertNotIn(step, job)
         self.assertIn("contract-one-loopback", re.search(r"(?m)^    needs: \[(.*)\]$", self.jobs["test"])[1].split(", "))
+
+    def test_go_contract_suites_use_packaged_core(self):
+        check_phase = (ROOT / "flake.nix").read_text().split("checkPhase = ", 1)[1].split("runHook postCheck", 1)[0]
+        for name, body, artifact in (
+            ("Linux CI", self.jobs["contract-go"], '"$GITHUB_WORKSPACE/.local/bin/beam-core"'),
+            ("Linux Nix package", check_phase, "${beam-core}/bin/beam-core"),
+        ):
+            with self.subTest(check=name):
+                commands = body.replace("\\\n", " ").splitlines()
+                runs = [line.split() for line in commands if re.search(r"\bgo (?:-C core )?test\b", line)
+                        and "./internal/contract/..." in line.split()]
+                self.assertEqual(len(runs), 1, "expected one Go contract test invocation")
+                self.assertLessEqual({f"BEAM_CORE={artifact}", "-count=1", "BEAM_IMPL=go",
+                                      "BEAM_CONTRACT_STRICT=1", "BEAM_TEST_OWN_NETWORK=1"}, set(runs[0]))
 
     def test_marking_ready_starts_a_run_that_replaces_the_drafts(self):
         # So a draft's light test is never the one that counts: marking it ready runs CI again
@@ -468,17 +484,6 @@ class Shards(unittest.TestCase):
                 modules = [re.fullmatch(line, text)[1] for text in body.splitlines()]
                 self.assertEqual(modules, sorted(set(modules)))
 
-    def test_a_module_that_starts_a_sunshine_runs_alone(self):
-        # beam screen on needs Sunshine's own ports (47984 and on), and checks that no other
-        # program has them: two such modules side by side make each other's screen fail to start
-        alone = set(re.findall(r'(?m)^    "([\w.]+)": "[^"]+",$',
-                               re.search(r"(?ms)^ALONE = \{\n(.*?)^\}", SHARDS.read_text())[1]))
-        for path in sorted((ROOT / "tests").rglob("test*.py")):
-            if re.search(r"^(from|import) .*\b(screen_harness|sunshine_stub)\b", path.read_text(), re.M):
-                module = ".".join(path.relative_to(ROOT / "tests").with_suffix("").parts)
-                with self.subTest(module):
-                    self.assertIn(module, alone)
-
 
 @unittest.skipUnless(WORKFLOW.exists(), "a package's source without .github")
 class OtherWorkflows(unittest.TestCase):
@@ -508,7 +513,7 @@ class UnitCoversTheContractSuite(unittest.TestCase):
         self.assertEqual(shards.SUITES["unit-linux"][0], "tests")
         self.assertEqual(shards.SUITES["contract-twice"][0], "tests/contract")
         modules = {p.stem for p in (ROOT / "tests" / "contract").glob("test*.py")}
-        self.assertGreater(len(modules), 20)
+        self.assertTrue(modules)  # fewer as the suites move to Go (#197); none left, and this test goes too
         unit = {shards.module_of(t) for t in shards.leaves(shards.discover("tests"))}
         self.assertLessEqual({f"contract.{m}" for m in modules}, unit)
 

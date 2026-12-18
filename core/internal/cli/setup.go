@@ -14,6 +14,8 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
@@ -67,12 +69,7 @@ func (b *beam) setup(ctx context.Context, args []string) int {
 			return b.die(err.Error())
 		}
 	}
-	b.undo = &undoable{}
-	return b.stoppablyThen(ctx, func(reset func()) {
-		if b.undo.stop(reset) {
-			fmt.Fprintln(b.stderr, "\nstopping, and putting your settings back...")
-		}
-	}, func(ctx context.Context) int {
+	return b.withSetupUndo(ctx, func(ctx context.Context) int {
 		err := b.setUp(ctx, want)
 		var quit exitCode
 		switch {
@@ -85,10 +82,26 @@ func (b *beam) setup(ctx context.Context, args []string) int {
 	})
 }
 
+func (b *beam) withSetupUndo(ctx context.Context, do func(context.Context) int) int {
+	b.undo = &undoable{}
+	return b.stoppablyThen(ctx, func(reset func()) {
+		if b.undo.stop(reset) {
+			b.announceSetupRollback()
+		}
+	}, do)
+}
+
+func (b *beam) announceSetupRollback() {
+	if b.undo.announced.CompareAndSwap(false, true) {
+		fmt.Fprintln(b.stderr, "\nstopping, and putting your settings back...")
+	}
+}
+
 // undoable is the time beam setup has a TV half set up, from saving it until it's paired or
 // everything is back as it was. A signal in it stops setup all the same, but further ones
 // wait until it's over: closing a terminal can send two, and a second Ctrl-C comes easily.
 type undoable struct {
+	announced     atomic.Bool
 	mu            sync.Mutex
 	half, stopped bool
 	reset         func() // what lets the next signal end beam outright, when that's still to do
@@ -359,6 +372,11 @@ func (b *beam) setUpTV(ctx context.Context, d discover.Device, as string, taken 
 	fmt.Fprintf(b.stderr, "setting up %s (%s) as %s\n", d.Name, d.IP, name)
 	if err := b.pairNew(ctx, d, name); err != nil {
 		b.putBack(before.Restore, name, d.IP, isNew)
+		// Pairing can finish restoring the settings before the watcher runs its callback.
+		if stopped, ok := context.Cause(ctx).(gotSignal); ok && stopped.sig != syscall.SIGPIPE {
+			b.undo.end()
+			b.announceSetupRollback()
+		}
 		return "", err
 	}
 	b.undo.end()

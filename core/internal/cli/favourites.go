@@ -227,12 +227,6 @@ func (a appsCache) write(list []apps.Listed) {
 	}
 	body := py.Dumps(py.NewObject().Set("kind", a.kind).Set("host", host).
 		Set("at", py.Number(py.FloatRepr(float64(time.Now().UnixNano())/1e9))).Set("apps", saved), true)
-	f := a.file()
-	if os.MkdirAll(filepath.Dir(f), 0o700) != nil {
-		return
-	}
-	tmp := f + ".tmp"
-	if os.WriteFile(tmp, []byte(body), 0o600) != nil || os.Rename(tmp, f) != nil {
-		os.Remove(tmp)
-	}
+	// Caching is best effort; the private writer publishes a complete file atomically.
+	_ = config.WritePrivate(a.file(), []byte(body))
 }

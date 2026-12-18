@@ -4,10 +4,8 @@ Each journey is what a user does at the terminal, start to finish, checked by wh
 see: beam's output, and the TV (the simulator's state; on a real TV, what beam status says).
 Every journey runs twice, with the Go beam beside beam (GoJourneys), and with BEAM_NO_CORE=1
 (BashJourneys: the bash beam keeps each command, beam-core tv does the TV's part). Commands
-the Go beam doesn't have take the same path both
-times: casting goes through the Python `cast` and its in-process Python DLNA client either way,
-so the Go DLNA client isn't reached here (tests/contract/test_dlna.py covers it). `beam screen`
-isn't here: it changes this computer's desktop.
+the Go beam doesn't have take the same path both times: casting goes through `cast`, which is
+beam-core's caster either way. `beam screen` isn't here: it changes this computer's desktop.
 """
 import http.client
 import http.server
@@ -438,6 +436,8 @@ class Journeys:
     # ---------- casting ----------
 
     def cast_needs(self):
+        if not e2e.beam_core():
+            e2e.lg.skip_or_fail("casting is beam-core's, and there's no Go here to build it")
         video = test_video()
         if self.real and not self.tv.cast_port_free:
             self.skipTest("port 8765 (the one beam firewall opens for casting) is taken, probably by your "

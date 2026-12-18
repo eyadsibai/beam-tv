@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -325,15 +326,16 @@ func TestYoutubeTVOnWhenDIALDoesntAnswer(t *testing.T) {
 	oldPower, oldApp, oldWait := peekPower, peekApp, dialRetryWait
 	t.Cleanup(func() { peekPower, peekApp, dialRetryWait = oldPower, oldApp, oldWait })
 	dialRetryWait = 10 * time.Millisecond
+	driver := &Driver{port: "3001"}
 	power := ""
-	peekPower = func(tvConf, string) (string, string) { return power, "netflix" }
-	peekApp = func(tvConf, string) string { return "netflix" }
+	peekPower = func(context.Context, tvConf, string, string, bool) (string, string) { return power, "netflix" }
+	peekApp = func(context.Context, tvConf, string) string { return "netflix" }
 	for _, c := range []struct {
 		power string
 		on    bool
 	}{{"Active", true}, {"Screen Off", true}, {"Active Standby", false}, {"", false}} {
 		power = c.power
-		on, app := youtubeTVOn(tvConf{}, host)
+		on, app := driver.youtubeTVOn(t.Context(), host, true)
 		if want := map[bool]string{true: "netflix", false: ""}[c.on]; on != c.on || app != want {
 			t.Errorf("DIAL 503, power %q: %v %q", c.power, on, app)
 		}
@@ -344,14 +346,14 @@ func TestYoutubeTVOnWhenDIALDoesntAnswer(t *testing.T) {
 	d.mu.Lock()
 	d.errors = 2 // the first ask and one retry
 	d.mu.Unlock()
-	if on, app := youtubeTVOn(tvConf{}, host); !on || app != "netflix" {
+	if on, app := driver.youtubeTVOn(t.Context(), host, true); !on || app != "netflix" {
 		t.Errorf("DIAL back on a retry: %v %q", on, app)
 	}
 	// DIAL answering is on, whatever the power peek would say
 	d.mu.Lock()
 	d.errors = 0
 	d.mu.Unlock()
-	if on, app := youtubeTVOn(tvConf{}, host); !on || app != "netflix" {
+	if on, app := driver.youtubeTVOn(t.Context(), host, true); !on || app != "netflix" {
 		t.Errorf("DIAL answers: %v %q", on, app)
 	}
 	// Nothing on SSAP's port either: off (the knock says so before any peek)
@@ -359,8 +361,11 @@ func TestYoutubeTVOnWhenDIALDoesntAnswer(t *testing.T) {
 	d.mu.Lock()
 	d.errors = 1000
 	d.mu.Unlock()
-	peekPower = func(tvConf, string) (string, string) { t.Error("peeked at a TV that doesn't answer"); return "", "" }
-	if on, app := youtubeTVOn(tvConf{}, host); on || app != "" {
+	peekPower = func(context.Context, tvConf, string, string, bool) (string, string) {
+		t.Error("peeked at a TV that doesn't answer")
+		return "", ""
+	}
+	if on, app := driver.youtubeTVOn(t.Context(), host, true); on || app != "" {
 		t.Errorf("DIAL 503, nothing on 3001: %v %q", on, app)
 	}
 }
@@ -394,11 +399,57 @@ func TestPeekKeepsThePowerStateAtItsDeadline(t *testing.T) {
 			t.Fatal(err)
 		}
 		tv := &TV{conf: conf, host: host, port: port}
-		power, app := peekOn(tv, 1500*time.Millisecond, true)
+		power, app := peekOn(context.Background(), tv, 1500*time.Millisecond, true, true)
 		want := map[bool]string{false: "", true: "netflix"}[answerApp]
 		if power != "Active" || app != want {
 			t.Errorf("app answered %v: %q %q", answerApp, power, app)
 		}
+	}
+}
+
+func TestAwaitOnUsesPowerWhenDIALIsSilent(t *testing.T) {
+	for _, tc := range []struct {
+		power     string
+		elsewhere bool
+		want      error
+	}{
+		{"Active", false, nil}, {"Screen Off", false, nil}, {"", false, errNoAnswerOff},
+		{"Active Standby", false, errNoAnswerOff}, {"Suspend", false, errNoAnswerOff},
+		{"Active Standby", true, device.ErrCantDo},
+	} {
+		name := tc.power
+		if tc.elsewhere {
+			name += " at override address"
+		}
+		t.Run(name, func(t *testing.T) {
+			ssap := wstest.NewTLS(t, func(c *wstest.Conn, text string) {
+				var req struct{ ID, Type, URI string }
+				json.Unmarshal([]byte(text), &req)
+				switch {
+				case req.Type == "register":
+					c.Text(`{"id":"register","type":"registered","payload":{"client-key":"k"}}`)
+				case strings.HasSuffix(req.URI, "/getPowerState"):
+					c.Text(fmt.Sprintf(`{"id":%q,"type":"response","payload":{"returnValue":true,"state":%q}}`, req.ID, tc.power))
+				}
+			})
+			host, port, _ := net.SplitHostPort(strings.TrimPrefix(ssap.URL, "https://"))
+			serveDIALOn(t, &fakeDIAL{errors: 1000}, host)
+			oldWait := dialRetryWait
+			dialRetryWait = time.Millisecond
+			t.Cleanup(func() { dialRetryWait = oldWait })
+			t.Setenv("LGTV_HOST", host)
+			d := &Driver{conf: tvConf{name: "standby", host: host}, port: port}
+			if tc.elsewhere {
+				t.Setenv("BEAM_TEST_NO_WOL", "1")
+				d.conf.host, d.conf.mac = "127.0.0.2", "02:00:00:00:00:01"
+			}
+			freshKey(t, d.conf, time.Now())
+			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			defer cancel()
+			if err := d.AwaitOn(ctx, func(msg string) { t.Errorf("unexpected wake: %s", msg) }); !errors.Is(err, tc.want) {
+				t.Errorf("got %v, want %v", err, tc.want)
+			}
+		})
 	}
 }
 
@@ -425,5 +476,66 @@ func TestFakeDIALReattachIsOffForEveryLaunch(t *testing.T) {
 	}
 	if _, screen, _ := dialYoutube("127.0.0.1"); screen != "" {
 		t.Errorf("screen %q after two launches", screen)
+	}
+}
+
+// A TV woken for a search is on once DIAL answers, or once SSAP answers and its power state is
+// Active or Screen Off: one that may not DIAL once it's on isn't given up on. Active Standby
+// isn't on, and playing a video still needs DIAL.
+func TestAWokenTVIsOnForASearchByItsPower(t *testing.T) {
+	ssap, err := net.Listen("tcp", "127.0.0.1:0") // the knock's
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ssap.Close()
+	go func() {
+		for {
+			c, err := ssap.Accept()
+			if err != nil {
+				return
+			}
+			c.Close()
+		}
+	}()
+	host, port, _ := net.SplitHostPort(ssap.Addr().String())
+	serveDIALOn(t, &fakeDIAL{errors: 1000000}, host) // DIAL answers 503
+	oldPower, oldWait, oldEvery, oldRetry := peekPower, wakeWait, wakeEvery, dialRetryWait
+	t.Cleanup(func() { peekPower, wakeWait, wakeEvery, dialRetryWait = oldPower, oldWait, oldEvery, oldRetry })
+	wakeWait, wakeEvery, dialRetryWait = 2*time.Second, 20*time.Millisecond, time.Millisecond
+	t.Setenv("BEAM_TEST_NO_WOL", "1")
+	t.Setenv("LGTV_HOST", host)
+	for _, c := range []struct {
+		name       string
+		foreground bool
+		powers     []string // what each peek says in turn, the last one again
+		want       error
+	}{
+		{"a search, on once its power says so", false, []string{"Active Standby", "Active Standby", "Active"}, nil},
+		{"a search, its screen off", false, []string{"Active Standby", "Screen Off"}, nil},
+		{"a search, still in standby", false, []string{"Active Standby"}, errDidntWake},
+		{"a search, saying nothing", false, []string{"Active Standby", ""}, errDidntWake},
+		{"a video, which needs DIAL", true, []string{"Active Standby", "Active"}, errDidntWake},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			var mu sync.Mutex
+			asked := 0
+			peekPower = func(context.Context, tvConf, string, string, bool) (string, string) {
+				mu.Lock()
+				defer mu.Unlock()
+				asked++
+				return c.powers[min(asked, len(c.powers))-1], ""
+			}
+			d := &Driver{conf: tvConf{name: "den", host: host, mac: "02:00:00:00:00:01"}, port: port}
+			var said []string
+			_, err := d.awaitYoutubeTV(t.Context(), host, c.foreground, func(msg string) { said = append(said, msg) })
+			if err != c.want || !slices.Equal(said, []string{wakingUp}) {
+				t.Errorf("got %v, said %q; want %v, one wake", err, said, c.want)
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			if c.foreground && asked != 1 {
+				t.Errorf("asked the power %d times; a video waits on DIAL alone once it's woken", asked)
+			}
+		})
 	}
 }

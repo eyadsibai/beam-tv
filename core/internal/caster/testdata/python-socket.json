@@ -1,0 +1,194 @@
+[
+ {
+  "error": "bad request"
+ },
+ {
+  "error": "bad request"
+ },
+ {
+  "host": null,
+  "ok": true,
+  "state": "idle",
+  "tv": null,
+  "via": "dlna"
+ },
+ {
+  "ok": true,
+  "state": {
+   "duration": 0,
+   "index": -1,
+   "kind": "",
+   "message": "",
+   "mode": "",
+   "position": 0,
+   "queue": [],
+   "resumed_from": 0,
+   "src": "",
+   "state": "idle",
+   "subtitles": false,
+   "title": "",
+   "via": "dlna"
+  }
+ },
+ {
+  "error": "unknown command 'dance'",
+  "state": {
+   "duration": 0,
+   "index": -1,
+   "kind": "",
+   "message": "",
+   "mode": "",
+   "position": 0,
+   "queue": [],
+   "resumed_from": 0,
+   "src": "",
+   "state": "idle",
+   "subtitles": false,
+   "title": "",
+   "via": "dlna"
+  }
+ },
+ {
+  "error": "unknown command \"it's\"",
+  "state": {
+   "duration": 0,
+   "index": -1,
+   "kind": "",
+   "message": "",
+   "mode": "",
+   "position": 0,
+   "queue": [],
+   "resumed_from": 0,
+   "src": "",
+   "state": "idle",
+   "subtitles": false,
+   "title": "",
+   "via": "dlna"
+  }
+ },
+ {
+  "error": "unknown command 'dance'",
+  "state": {
+   "duration": 0,
+   "index": -1,
+   "kind": "",
+   "message": "",
+   "mode": "",
+   "position": 0,
+   "queue": [],
+   "resumed_from": 0,
+   "src": "",
+   "state": "idle",
+   "subtitles": false,
+   "title": "",
+   "via": "dlna"
+  }
+ },
+ {
+  "ok": true,
+  "state": {
+   "duration": 0,
+   "index": -1,
+   "kind": "",
+   "message": "",
+   "mode": "",
+   "position": 0,
+   "queue": [],
+   "resumed_from": 0,
+   "src": "",
+   "state": "idle",
+   "subtitles": false,
+   "title": "",
+   "via": "dlna"
+  }
+ },
+ {
+  "ok": true,
+  "state": {
+   "duration": 600,
+   "index": 0,
+   "kind": "file",
+   "message": "",
+   "mode": "",
+   "position": 200,
+   "queue": [
+    {
+     "duration": 0,
+     "kind": "file",
+     "src": "/v/a.mp4",
+     "title": "a.mp4"
+    }
+   ],
+   "resumed_from": 0,
+   "src": "/v/a.mp4",
+   "state": "playing",
+   "subtitles": false,
+   "title": "a.mp4",
+   "via": "dlna"
+  }
+ },
+ {
+  "host": "192.0.2.7",
+  "ok": true,
+  "state": "playing",
+  "tv": "living",
+  "via": "dlna"
+ },
+ {
+  "ok": true,
+  "state": {
+   "duration": 600,
+   "index": 0,
+   "kind": "file",
+   "message": "",
+   "mode": "",
+   "position": 200,
+   "queue": [
+    {
+     "duration": 0,
+     "kind": "file",
+     "src": "/v/_dcff 😀.mp4",
+     "title": "_dcff 😀.mp4"
+    }
+   ],
+   "resumed_from": 0,
+   "src": "/v/_dcff 😀.mp4",
+   "state": "playing",
+   "subtitles": false,
+   "title": "_dcff 😀.mp4",
+   "via": "chromecast"
+  }
+ },
+ {
+  "ok": true,
+  "state": {
+   "duration": 600,
+   "index": 0,
+   "kind": "file",
+   "message": "",
+   "mode": "",
+   "position": 200,
+   "queue": [
+    {
+     "duration": 0,
+     "kind": "file",
+     "src": "/v/_dcff 😀.mp4",
+     "title": "_dcff 😀.mp4"
+    }
+   ],
+   "resumed_from": 0,
+   "src": "/v/_dcff 😀.mp4",
+   "state": "stopped",
+   "subtitles": false,
+   "title": "_dcff 😀.mp4",
+   "via": "chromecast"
+  }
+ },
+ {
+  "host": "192.0.2.8",
+  "ok": true,
+  "state": "stopped",
+  "tv": "kitchen",
+  "via": "chromecast"
+ }
+]

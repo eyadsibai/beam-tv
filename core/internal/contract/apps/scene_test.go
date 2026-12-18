@@ -26,7 +26,7 @@ func TestScene_ABeamCoreWithoutThemStopsTheScene(t *testing.T) {
 		h.Config(conf)
 		must(t, os.Mkdir(h.Path("config", "beam", "scenes"), 0o700))
 		older := h.Path("install/bin/beam-core")
-		h.File("install/bin/beam-core", "#!/bin/sh\n[ \"$1\" != --api ] || { echo 15; exit; }\necho \"$*\" >>'"+h.Path("ran")+"'\n", 0o755)
+		h.File("install/bin/beam-core", "#!/bin/sh\n[ \"$1\" != --api ] || { echo 17; exit; }\necho \"$*\" >>'"+h.Path("ran")+"'\n", 0o755)
 		lines := []string{"apps", "apps --json", "apps --refresh", "videos", "youtube search", "youtube search cats"}
 		if strings.Contains(conf, "den") {
 			lines = append(lines, "-t den apps")
@@ -41,7 +41,7 @@ func TestScene_ABeamCoreWithoutThemStopsTheScene(t *testing.T) {
 					said = append(said, l)
 				}
 			}
-			want := "beam: beam apps, videos and a YouTube search need a newer beam-core (" + older + " offers 15, they need 16); " +
+			want := "beam: beam apps, videos and a YouTube search need a newer beam-core (" + older + " offers 17, they need 18); " +
 				"rebuild beam-core: ./install.sh in the checkout (it needs Go), or update Beam's package\n"
 			if r.Code != 1 || r.Out != "" || rest != 1 || strings.Join(said, "") != want {
 				t.Errorf("%s, scene %q: exit %d, stdout %q, stderr %q", conf, line, r.Code, r.Out, r.Err)

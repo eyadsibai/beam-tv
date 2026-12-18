@@ -308,12 +308,21 @@ func TestSound_MuteAndUnmuteAtOnce(t *testing.T) {
 
 func TestSound_ATVThatNeverSaysItTookIt(t *testing.T) {
 	h := newTV(t)
-	h.slowMute(10)
-	start := time.Now()
-	h.Beam("mute").Want(0, "", "lgtv: mute sent; the TV hasn't confirmed it yet\n")
-	if took := time.Since(start); took >= 6*time.Second {
-		t.Errorf("beam mute took %v, want under 6 s", took)
-	}
+	h.slowMute(30)
+	before := len(h.coreRuns())
+	p := h.start("mute")
+	// The confirmation wait starts after setMute is acknowledged. A PID of zero
+	// in the want file marks that acknowledgement, regardless of startup time.
+	want := h.Path("state/beam/lg-" + h.host + ".want")
+	h.Until("the TV to accept mute", func() bool {
+		data, _ := os.ReadFile(want)
+		fields := strings.Fields(string(data))
+		return len(fields) == 3 && fields[1] == "0" && fields[2] == "mute"
+	})
+	h.Within(6*time.Second, "beam mute to finish after the TV accepted it", p.Ended)
+	p.Wait().Want(0, "", "lgtv: mute sent; the TV hasn't confirmed it yet\n")
+	h.ranAsBeam(t, before, []string{"mute"})
+	h.wantMuted(false)
 }
 
 func TestSound_ATVThatWontSayTheVolume(t *testing.T) {

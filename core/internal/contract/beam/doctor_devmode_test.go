@@ -105,6 +105,7 @@ func (s *lgDevModeServer) requests() []string {
 func newDoctorScreenHome(t *testing.T) *contract.Home {
 	t.Helper()
 	h := contract.New(t)
+	doctorTripwires(t, h)
 	for _, tool := range []string{"ffmpeg", "yt-dlp"} {
 		h.Stub(tool, "exit 99")
 	}

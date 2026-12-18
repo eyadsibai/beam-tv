@@ -55,10 +55,7 @@ func pyInt(s string) (int, bool) {
 // pyIntOfFloat is int(float(s)).
 func pyIntOfFloat(s string) (int, bool) {
 	f, ok := pyFloat(s)
-	if !ok || math.IsInf(f, 0) || math.IsNaN(f) {
-		return 0, false
-	}
-	if math.IsInf(f, -1) { // pyFloat's nan
+	if !ok || math.IsNaN(f) || math.Abs(f) >= math.Ldexp(1, strconv.IntSize-1) {
 		return 0, false
 	}
 	return int(f), true

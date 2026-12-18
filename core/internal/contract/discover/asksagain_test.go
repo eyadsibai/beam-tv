@@ -12,7 +12,7 @@ import (
 //
 //   - every search and the mDNS question go out at least twice, by multicast and to each
 //     address, the second more than deaf after the first and within a second of it;
-//   - it reads the answers from its first request on, while it still sends;
+//   - an answer to the first request counts, even if later requests go unanswered;
 //   - it goes on listening for at least 3 s after its first request, and 1.7 s after its last.
 //
 // What the lab can't show is internal/shared/discover's own tests' (the package's comment).
@@ -91,14 +91,11 @@ func TestAsksAgain_AnAnswerThatComesVeryLate(t *testing.T) {
 	want(t, got, both())
 }
 
-func TestAsksAgain_ItReadsWhileItStillSends(t *testing.T) {
+func TestAsksAgain_TheFirstAnswerCounts(t *testing.T) {
 	h := newHome(t, goDoes)
-	// Another device's answers fill the socket's buffer at once, and these two answer just
-	// after, only the first time they're asked: read after the last request, both are lost
-	busy := upnp("192.0.2.20", renderer, page(""), func(d *contract.Device) {
-		d.MDNS, d.Fill, d.Once = [][]byte{cast{caps: "2052"}.answer()}, true, true
-	})
+	// The sweep's own test checks when Beam reads, against the next request.
+	// Here the devices answer early and don't answer retries.
 	once := func(d *contract.Device) { d.Late, d.Once = 150*ms, true }
-	got, _ := h.discover(busy, with(bravia, once), with(chromecast, once))
+	got, _ := h.discover(with(bravia, once), with(chromecast, once))
 	want(t, got, both())
 }

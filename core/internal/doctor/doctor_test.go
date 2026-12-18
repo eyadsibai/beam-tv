@@ -16,7 +16,7 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 )
 
-// The checks of what a contract test (tests/contract/test_beam_doctor.py) can't have: files of
+// The checks of what a contract test (core/internal/contract/beam) can't have: files of
 // root's, devices, other versions of a program.
 
 // lab is a Doctor for a computer of the test's own: a scratch home and root, and programs and
@@ -126,7 +126,6 @@ func TestPython(t *testing.T) {
 // stillPython is where each thing in needPython runs Python, from the top of the checkout: a
 // port that takes it away fails here until it's out of the list.
 var stillPython = map[string][2]string{
-	"casting":                      {".local/bin/cast", "#!/usr/bin/env python3"},
 	"a casting-only TV's commands": {".local/bin/beam", `"${SETTINGS[@]}" env`},
 	"scenes":                       {".local/bin/beam", `"$PYTHON" -c 'import shlex`},
 }
@@ -228,6 +227,17 @@ func TestOnlyPulseEightsSerialPortsAreAdapters(t *testing.T) {
 	}
 	if len(l.tried) > 0 {
 		t.Errorf("a cable has no port: %v", l.tried)
+	}
+}
+
+func TestRPiAdapterIsCheckedOnlyWhenUsed(t *testing.T) {
+	// RPI is an actual local adapter selector. Exercise the report without
+	// granting a subprocess access to that adapter.
+	l := newLab(t, `BEAM_TV_rpi="cec RPI"`)
+	l.tools["cec-client"] = true
+	want := Check{Group: "tv rpi", Title: "adapter", Status: Skip, Detail: "RPI: checked when it's used"}
+	if got := l.check(want.Group, want.Title); got != want {
+		t.Errorf("got %+v, want %+v", got, want)
 	}
 }
 
