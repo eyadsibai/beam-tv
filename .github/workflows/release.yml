@@ -102,8 +102,8 @@ jobs:
     runs-on: ubuntu-latest
     container:
       image: archlinux:base-devel
-      # Like the AUR check job, reap orphaned children that the tests have stopped.
-      options: --init
+      # Like the AUR check job, reap stopped children and reserve Sunshine ports.
+      options: --init --sysctl net.ipv4.ip_local_reserved_ports=47984,47989,47990,48010
     concurrency: aur-release
     permissions:
       contents: read
