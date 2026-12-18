@@ -7,7 +7,6 @@ import (
 	"os"
 	"reflect"
 	"regexp"
-	"slices"
 	"strings"
 	"testing"
 
@@ -392,24 +391,4 @@ func TestOnAndOff_OptionsAndSettings(t *testing.T) {
 	h.Reset(append(append([]string{}, desktop.OtherTV...), "TV_SCREEN_LAYOUT=mirror", "TV_SCREEN_AUDIO=local")...)
 	h.Screen("on").Want(0, local(mirrored), "")
 	h.With("TV_SCREEN_LAYOUT=mirror").Screen("on", "--extend", "--audio").Want(0, extended, "")
-}
-
-func TestOnAndOff_SettingsOnlyAShellCanRead(t *testing.T) {
-	// The config is bash's to source: what Go can't work out, the bash beam does for it. (A TV's
-	// line made of variables, as test_screen.py had too, the seal refuses: it can't tell where
-	// it leads.)
-	h := newHome(t)
-	h.Reset(append(append([]string{}, desktop.OtherTV...), "size=1920x1080", `TV_SCREEN_MODE="${size}@$(echo 120)"`)...)
-	for _, beam := range []bool{false, true} {
-		run := h.Screen
-		if beam {
-			run = func(args ...string) *contract.Result { return h.Beam(append([]string{"screen"}, args...)...) }
-		}
-		run("on").Want(0, strings.Replace(extended, "3840x2160", "1920x1080", 1), "")
-		if got := h.Acts(); !slices.Contains(got, strings.Replace(rule, "3840x2160@60", "1920x1080@120", 1)) {
-			t.Errorf("beam %v: done %q", beam, got)
-		}
-		run("off").Want(0, off, "")
-	}
-	h.Screen("dance").Want(1, "", unknown)
 }

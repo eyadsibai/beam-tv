@@ -179,6 +179,23 @@ func TestAConfigThatIsntText(t *testing.T) {
 	}
 }
 
+// Settings that aren't plain values: the line, and what to write instead; nothing is asked.
+func TestSettingsThatArentPlain(t *testing.T) {
+	for conf, fix := range map[string]string{
+		"A=a\nBEAM_TV_a=\"lg 192.0.2.1 name=$A\"\n": `write it as BEAM_TV_a="lg 192.0.2.1 name=a"`,
+		"BEAM_TV_a=\"lg 192.0.2.1\"\nsource ~/x\n":  "make it a NAME=value line, a comment or a blank line",
+	} {
+		l := newLab(t, conf)
+		c := l.check("config", "plain settings")
+		if c.Status != Fail || c.Detail != "line 2 of "+config.ConfigFile()+" isn't a plain value" || c.Fix != fix {
+			t.Errorf("%q: %+v", conf, c)
+		}
+		if len(l.tried) > 0 {
+			t.Errorf("knocked on %v", l.tried)
+		}
+	}
+}
+
 // A learned file that opens but can't be read isn't taken for an empty one.
 func TestALearnedFileThatCantBeRead(t *testing.T) {
 	l := newLab(t, "BEAM_TV_a=\"lg 192.0.2.1\"\n")

@@ -237,6 +237,9 @@ func (b *beam) logDebug(on bool) int {
 	}
 	err := config.Migrate(b.stderr)
 	if err == nil {
+		err = config.Plain() // a change to settings that aren't plain values isn't made: every command stops at them
+	}
+	if err == nil {
 		err = config.SetLogDebug(on)
 	}
 	if err != nil {

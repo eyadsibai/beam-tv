@@ -36,11 +36,6 @@ const libraryHelp = `  beam library add jellyfin URL [--name NAME] [--user USER]
                                  query is all words, even ones that start with -
 `
 
-// errHandBack is a config only a shell can read, which bash couldn't: the bash beam says why.
-var errHandBack = errors.New("the bash beam says why")
-
-var errLibraryConfigNeedsShell = errors.New("the bash beam reads the library settings")
-
 func (b *beam) library(args []string) int {
 	cmd := ""
 	if len(args) > 0 {
@@ -50,12 +45,7 @@ func (b *beam) library(args []string) int {
 	var err error
 	switch cmd {
 	case "add", "remove", "forget", "list", "search", "recent":
-		change := cmd == "add" || cmd == "remove" || cmd == "forget"
-		if err := b.librarySettings(change); errors.Is(err, errLibraryConfigNeedsShell) {
-			return b.handBack("library-config")
-		} else if errors.Is(err, errHandBack) {
-			return b.declined()
-		} else if err != nil {
+		if err := b.librarySettings(); err != nil {
 			return b.failed(err)
 		}
 	}
@@ -104,36 +94,16 @@ func (b *beam) untilStopped(ctx context.Context, do func(context.Context) error)
 	return err
 }
 
-// librarySettings readies the settings before anything else is read: a library's line may use a
-// variable the config sets, and a proxy, a certificate's file or the cache's place set there
-// counts, as when the bash beam ran the config. One only a shell can read, bash reads.
-func (b *beam) librarySettings(change bool) error {
-	fromBash := os.Getenv("BEAM_CORE_LIBRARY_CONFIG_READY") == "1"
-	os.Unsetenv("BEAM_CORE_LIBRARY_CONFIG_READY")
-	if err := config.Readable(); err != nil {
+// librarySettings readies the settings before anything else is read: a proxy or a certificate's
+// file set there counts, as when the bash beam ran the config.
+func (b *beam) librarySettings() error {
+	if err := b.readSettings(); err != nil {
 		return err
 	}
-	if fromBash && !change {
-		return config.Migrate(b.stderr)
-	}
-	plain, err := config.Source()
-	if err != nil {
+	if err := config.Migrate(b.stderr); err != nil {
 		return err
 	}
-	if !plain {
-		if !change {
-			return errLibraryConfigNeedsShell
-		}
-		// Editing needs the before snapshot to check that unrelated settings are unchanged.
-		if _, err := term.Get(os.Stdin.Fd()); err == nil {
-			if !config.ReadAsBashInteractive(b.stdout, b.stderr) {
-				return errors.New("can't read the settings")
-			}
-		} else if !config.ReadAsBash(b.stdout, b.stderr) {
-			return errHandBack
-		}
-	}
-	if err := config.Migrate(b.stderr); err != nil || !plain { // ReadAsBash has put them in the environment
+	if err := config.Plain(); err != nil { // what was moved over from the old layout, too
 		return err
 	}
 	return b.export(nil)

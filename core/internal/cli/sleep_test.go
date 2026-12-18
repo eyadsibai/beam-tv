@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 	"github.com/eyadsibai/beam-tv/core/internal/sleeptimer"
 )
 
@@ -91,6 +92,65 @@ func TestSleepTimerWords(t *testing.T) {
 	}
 }
 
+// A timer whose settings aren't plain refuses without running them. A class of error that can
+// be repaired must ask the timer manager to try again (exit 1).
+func TestSleepOffWithSettingsThatArentPlain(t *testing.T) {
+	home, run := sleepHome(t, "BEAM_TV_living=\"lg 127.0.0.8\"\n")
+	if code, out, errs := run("-t", "living", "tv", "off", "--in", "5"); code != 0 {
+		t.Fatal(code, out, errs)
+	}
+	tok := token(t, home)
+	rewrite(t, home, "X=$(printf x > \"$HOME/config-ran\")\nBEAM_TV_living=\"lg 127.0.0.8\"\n")
+	code, out, errs := run(sleeptimer.Hidden, "off", "living", tok)
+	conf := filepath.Join(home, "config", "beam", "config")
+	if want := "beam: " + conf + ":1: settings are plain values, which Beam doesn't run as shell: write the value out, as X=value\n"; code != 1 || out != "" || errs != want {
+		t.Errorf("exit %d, %q, %q", code, out, errs)
+	}
+	if _, err := os.Stat(filepath.Join(home, "config-ran")); !os.IsNotExist(err) {
+		t.Fatalf("the settings were run: %v", err)
+	}
+	if _, ok := sleeptimer.Current("living", tok); !ok {
+		t.Error("the timer was lost before it could try again")
+	}
+}
+
+func TestSleepOffSettingsThatCantBeDecoded(t *testing.T) {
+	home, run := sleepHome(t, "BEAM_TV_living=\"lg 127.0.0.8\"\n")
+	if code, out, errs := run("-t", "living", "tv", "off", "--in", "5"); code != 0 {
+		t.Fatal(code, out, errs)
+	}
+	rewrite(t, home, "# \xff\n")
+	code, out, errs := run(sleeptimer.Hidden, "off", "living", token(t, home))
+	want := "beam: can't read " + filepath.Join(home, "config", "beam", "config") + ": it isn't UTF-8 text (byte 0xff on line 1)\n"
+	if code != 1 || out != "" || errs != want {
+		t.Errorf("exit %d, %q, %q", code, out, errs)
+	}
+}
+
+func TestSleepOffDoesntSuggestSettingsValuesInTheJournal(t *testing.T) {
+	home, run := sleepHome(t, "BEAM_TV_living=\"lg 127.0.0.8\"\n")
+	t.Setenv(config.RedactSettingValuesEnv, "")
+	if code, out, errs := run("-t", "living", "tv", "off", "--in", "5"); code != 0 {
+		t.Fatal(code, out, errs)
+	}
+	const private = "timer-fixture-secret"
+	rewrite(t, home, "TOKEN="+private+"\nCAST_DIR=$TOKEN\nBEAM_TV_living=\"lg 127.0.0.8\"\n")
+	conf := filepath.Join(home, "config", "beam", "config")
+	want := "beam: " + conf + ":2: settings are plain values, which Beam doesn't run as shell: write the value out, as CAST_DIR=value\n"
+	for _, legacy := range []bool{false, true} {
+		args := []string{sleeptimer.Hidden, "off", "living"}
+		if !legacy {
+			args = append(args, token(t, home))
+		}
+		if code, out, errs := run(args...); code != 1 || out != "" || errs != want {
+			t.Errorf("legacy=%v: exit %d, stdout %q, stderr %q", legacy, code, strings.ReplaceAll(out, private, "<fixture>"), strings.ReplaceAll(errs, private, "<fixture>"))
+		}
+		if os.Getenv(config.RedactSettingValuesEnv) != "" {
+			t.Error("the timer left the journal's setting-value filter in its caller's environment")
+		}
+	}
+}
+
 // off sends nothing to any TV when no TV has exactly that name now, or another one has it. (A
 // TV that's asked is at 127.0.0.x here, where nothing answers: exit 1, not 2.)
 func TestSleepOffOnlyTheTVItWasSetFor(t *testing.T) {
@@ -105,21 +165,13 @@ func TestSleepOffOnlyTheTVItWasSetFor(t *testing.T) {
 		{"the name used again", "living", "BEAM_TV_living=\"lg 127.0.0.8\"\n", "BEAM_TV_living=\"lg 127.0.0.7\"\n", "its TV's name is another TV's now"},
 		{"at its old address", "living", "BEAM_TV_living=\"lg 127.0.0.8" + mac + "\"\n", "BEAM_TV_living=\"lg 127.0.0.8" + other + "\"\n", "its TV's name is another TV's now"},
 		{"another kind", "living", "BEAM_TV_living=\"lg 127.0.0.8\"\n", "BEAM_TV_living=\"samsung 127.0.0.8\"\n", "its TV's name is another TV's now"},
-		{"only a shell reads it", "living", "X=$(echo 127.0.0.8)\nBEAM_TV_living=\"lg $X\"\n", "X=$(echo 127.0.0.7)\nBEAM_TV_living=\"lg $X\"\n", "its TV's name is another TV's now"},
 		{"the same", "living", "BEAM_TV_living=\"lg 127.0.0.8\"\n", "BEAM_TV_bed=\"lg 127.0.0.7\"\nBEAM_TV=bed\nBEAM_TV_living=\"lg 127.0.0.8 sonos=arc\"\n", ""},
 		{"no kind is an LG", "living", "BEAM_TV_living=\"mac=aa:bb:cc:dd:ee:ff\"\n", "BEAM_TV_living=\"lg 127.0.0.8" + mac + "\"\n", ""},
 		{"nor now", "living", "BEAM_TV_living=\"lg" + mac + "\"\n", "BEAM_TV_living=\"" + mac[1:] + "\"\n", ""},
 		{"a new address", "living", "BEAM_TV_living=\"lg 127.0.0.6" + mac + "\"\n", "BEAM_TV_living=\"lg 127.0.0.8" + mac + "\"\n", ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			bash := ""
-			if strings.Contains(c.was, "$(") {
-				bash = os.Getenv("PATH")
-			}
 			home, run := sleepHome(t, c.was)
-			if bash != "" { // before the rest of PATH: systemd-run stays the stand-in
-				t.Setenv("PATH", os.Getenv("PATH")+string(filepath.ListSeparator)+bash)
-			}
 			if code, out, errs := run("-t", c.tv, "tv", "off", "--in", "5"); code != 0 {
 				t.Fatal(code, out, errs)
 			}

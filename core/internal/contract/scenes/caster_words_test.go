@@ -187,11 +187,13 @@ func TestCasterWordsWithShellSettings(t *testing.T) {
 	h := newCasterWordHome(t)
 	h.Config("if true; then CAST_HWENC=vaapi; fi")
 	h.Stub("cast", `printf 'encoder <%s>\n' "${CAST_HWENC:-}"`)
-	h.Beam("cast", "status").Want(0, "encoder <vaapi>\n", "")
 	if contract.InGo() {
-		if data, err := os.ReadFile(h.Path("bash-returns")); err != nil || string(data) != "cast status\n" {
-			t.Errorf("Go should hand shell settings back to Bash: %q (%v)", data, err)
+		h.Beam("cast", "status").Want(2, "", "beam: "+h.Path("config/beam/config")+":1: settings are plain NAME=value lines, comments and blank lines, which Beam doesn't run as shell; this one isn't\n")
+		if data, err := os.ReadFile(h.Path("bash-returns")); !os.IsNotExist(err) {
+			t.Errorf("Go returned invalid settings to Bash: %q (%v)", data, err)
 		}
+	} else {
+		h.Beam("cast", "status").Want(0, "encoder <vaapi>\n", "")
 	}
 }
 

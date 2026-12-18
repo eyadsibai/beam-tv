@@ -31,7 +31,6 @@
 package cli
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"errors"
@@ -541,7 +540,11 @@ func (b *beam) run(ctx context.Context, args []string) int {
 		return code
 	}
 	snapshot, err := config.ReadDispatchSettings()
-	if err != nil || config.NeedsMigration() || snapshot.Expands {
+	var notPlain config.NotPlain
+	if errors.As(err, &notPlain) {
+		return b.failed(err)
+	}
+	if err != nil || config.NeedsMigration() {
 		return b.declined()
 	}
 	s := snapshot.Values
@@ -568,10 +571,6 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	toolCmd := tvForm(words) && !tvOnOff(words)
 	screenCmd := screenForm(words)
 	casterCmd := len(words) > 0 && (words[0] == "cast" || words[0] == "seek" || words[0] == "gui")
-	if casterCmd && !snapshot.Plain {
-		// Only dispatch with the settings we validated when selecting the TV.
-		return b.declined()
-	}
 	// beam <scene>, or a word that's neither a command nor a scene: said once the TV and the
 	// speaker are worked out, as the bash beam does. (beam youtube alone, with a scene called
 	// youtube, runs it)
@@ -636,32 +635,23 @@ func (b *beam) run(ctx context.Context, args []string) int {
 		return b.sceneOrUnknown(ctx, words[0], tv)
 	}
 	if casterCmd {
-		for _, key := range snapshot.Environment.Keys() {
-			os.Setenv(key, snapshot.Environment.Value(key))
-		}
-		b.exportSelection(tv)
+		b.exportSnapshot(snapshot.Environment, tv)
 		return b.casterWords(ctx, words)
 	}
 	// beam youtube search, listed here, needs no TV; on the TV's screen, an LG TV's alone
 	if o == opYoutubeSearch && (!slices.Contains(rest, "--on-tv") || kind != "" && kind != "lg") {
-		if b.export(tv) != nil {
-			return b.declined()
-		}
+		b.exportSnapshot(snapshot.Environment, tv)
 		return b.searchAnywhere(ctx, rest, kind)
 	}
 	if screenCmd { // whatever the TV: the desktop's half is the same for them all
-		if b.export(tv) != nil {
-			return b.declined()
-		}
+		b.exportSnapshot(snapshot.Environment, tv)
 		return b.screenOn(ctx, words, tv)
 	}
 	// The speaker's commands need no TV of Go's kind, nor any TV: beam sonos, and vol, mute
 	// and unmute with a speaker (one with an address: without, they're the TV's)
 	spkCfg, hasSpeaker := speakerOf(spk)
 	if o == opSonos || hasSpeaker && (o == opVol || o == opMute || o == opUnmute) {
-		if err := b.export(tv); err != nil {
-			return b.declined()
-		}
+		b.exportSnapshot(snapshot.Environment, tv)
 		if o == opSonos {
 			return b.sonos(ctx, rest, spk)
 		}
@@ -681,9 +671,7 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	// beam devmode is an LG TV's, whatever the current TV: renew with no TV named renews
 	// every LG TV's token, and the rest is said to be LG's alone (devmode)
 	if o == opDevmode && kind != "" && kind != "lg" {
-		if err := b.export(tv); err != nil {
-			return b.declined()
-		}
+		b.exportSnapshot(snapshot.Environment, tv)
 		return (&command{beam: b, tv: tv.Value("name"), kind: kind}).devmode(ctx, rest)
 	}
 	if _, ok := goKinds[kind]; kind != "" && !ok {
@@ -716,9 +704,7 @@ func (b *beam) run(ctx context.Context, args []string) int {
 	if !refused && (o == opNone || kind != "" && !inGo(kind, o)) {
 		return b.declined()
 	}
-	if err := b.export(tv); err != nil {
-		return b.declined()
-	}
+	b.exportSnapshot(snapshot.Environment, tv)
 	cfg := device.Config{Kind: "lg"}
 	if kind != "" {
 		cfg = device.Config{Name: tv.Value("name"), Kind: kind, Host: tv.Value("host"), Fields: map[string]string{}}
@@ -949,32 +935,22 @@ func (c *command) do(ctx context.Context, o op, rest []string, tv *config.Dict) 
 	return c.declined()
 }
 
-// expands says whether the learned file or the config has a $ or a backtick: the bash beam sources them
-// in order, each line seeing what the lines before it set, and reads its settings after;
-// rather than do that here, Go leaves such a setup to it.
-func expands() bool {
-	for _, f := range []string{config.LearnedFile(), config.ConfigFile()} {
-		if b, err := os.ReadFile(f); err == nil && bytes.ContainsAny(b, "$`") {
-			return true
-		}
-	}
-	return false
-}
-
 // export sets what the bash beam exports to the programs it runs: every setting in the
 // learned file and then the config (set -a), the speaker picked, and the TV picked.
 func (b *beam) export(tv *config.Dict) error {
-	for _, f := range []string{config.LearnedFile(), config.ConfigFile()} {
-		d, err := config.ReadSettings(f)
-		if err != nil {
-			return err
-		}
-		for _, k := range d.Keys() {
-			os.Setenv(k, d.Value(k))
-		}
+	snapshot, err := config.ReadDispatchSettings()
+	if err != nil {
+		return err
+	}
+	b.exportSnapshot(snapshot.Environment, tv)
+	return nil
+}
+
+func (b *beam) exportSnapshot(environment *config.Dict, tv *config.Dict) {
+	for _, key := range environment.Keys() {
+		os.Setenv(key, environment.Value(key))
 	}
 	b.exportSelection(tv)
-	return nil
 }
 
 func (b *beam) exportSelection(tv *config.Dict) {

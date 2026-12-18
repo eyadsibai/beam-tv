@@ -31,7 +31,7 @@ CEC = "beam -t desk tv"
 # bedroom is the current TV (an Android TV, by an alias), living_room an LG, box casting
 # only, kitchen a Chromecast, desk one over HDMI-CEC (by an alias), and office a Samsung that
 # only the learned file knows
-CONFIG = """BEAM_TV=bedroom
+PLAIN = """BEAM_TV=bedroom
 BEAM_TV_living_room="lg 192.168.1.20 mac=aa:bb:cc:dd:ee:ff sonos=arc"
 export BEAM_TV_bedroom="android 192.168.1.31"
 BEAM_TV_box="other 192.168.1.40"
@@ -41,8 +41,10 @@ BEAM_SONOS_arc=192.168.1.50
 BEAM_SPEAKER_den="heos 192.168.1.51"
 BEAM_LIBRARY_home="jellyfin http://192.168.1.70:8096 user=u1"
 BEAM_LIBRARY_old=""   # switched off: beam library ignores it, so completion does too
-echo "* ran      lg"; touch "$HOME/ran"
 """
+# A line that runs when the config is sourced: completion never does. beam refuses settings
+# like it (they aren't plain), so beam --help is read with PLAIN alone.
+CONFIG = PLAIN + 'echo "* ran      lg"; touch "$HOME/ran"\n'
 LEARNED = 'BEAM_TV_office="tizen 192.168.1.60"\nexport BEAM_LIBRARY_plex="plex http://192.168.1.71:32400"\n'
 TVS = {"living_room", "bedroom", "box", "kitchen", "desk", "office"}
 # beam tv on a Chromecast: beam's own wrapper
@@ -129,7 +131,7 @@ class Completions(unittest.TestCase):
         conf, state = home / "config" / "beam", home / "state" / "beam"
         (conf / "scenes").mkdir(parents=True)
         state.mkdir(parents=True)
-        (conf / "config").write_text(CONFIG)
+        (conf / "config").write_text(PLAIN)
         (state / "learned").write_text(LEARNED)
         (conf / "scenes" / "movie night").write_text("tv on\n")
         (conf / "scenes" / "morning").write_text("tv on\n")
@@ -143,6 +145,7 @@ class Completions(unittest.TestCase):
         cls.env.pop("BEAM_PYTHON", None)
         cls.env.pop("BEAM_SONOS", None)
         cls.subs = {t: help_subcommands(t, cls.env) for t in TOOLS}
+        (conf / "config").write_text(CONFIG)
         cls.subs[LG], cls.subs[SAMSUNG] = lg_subcommands(), samsung_subcommands()
         cls.subs[ANDROID], cls.subs[CEC] = android_subcommands(), cec_subcommands()
 
@@ -164,7 +167,7 @@ class Completions(unittest.TestCase):
     def check_shell(self, complete):
         """The checks every shell passes. complete("beam -t ", env=None) -> the set of matches."""
         home = pathlib.Path(self.tmp.name)
-        (home / "ran").unlink(missing_ok=True)   # beam --help runs it
+        (home / "ran").unlink(missing_ok=True)   # (beam never runs the config: none yet)
         self.addCleanup(lambda: self.assertFalse((home / "ran").exists(), "a completion ran the config"))
         log = home / "state" / "beam" / "beam.log"
         lines = log.read_text() if log.exists() else ""

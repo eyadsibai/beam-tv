@@ -438,9 +438,10 @@ class ListAndRemove(LibraryTestCase):
 
 
 class TheConfigsOwnSettings(LibraryTestCase):
-    """What the config sets besides the library's line counts, as when bash runs it."""
+    """What the config sets besides the library's line counts: a proxy. (Settings that aren't
+    plain values are refused: core/internal/contract/config's TestTheLibrary.)"""
 
-    runs_bash = True   # a config only a shell reads is its to read
+    runs_bash = True   # the bash compatibility launcher can read the settings before calling Go
 
     def does(self, *args, code=0, **kw):
         p = self.home.beam("library", *args, **kw)
@@ -451,38 +452,6 @@ class TheConfigsOwnSettings(LibraryTestCase):
         """A config anyone can read needs no bash."""
         if harness.IMPL == "go":
             self.no_bash_ran("a plain config's library")
-
-    def by_variable(self, config):
-        """The two libraries at $MEDIA, which `config` sets."""
-        self.put()
-        lines = self.conf().replace("'", '"').replace("127.0.0.1", "$MEDIA")
-        self.write(config + lines)
-
-    def each_command(self):
-        listed = json.loads(self.does("list", "--json"))
-        self.assertEqual([(r["name"], r["url"], r["signed_in"]) for r in listed],
-                         [("jf", self.jf.url, True), ("px", self.px.url, True)])
-        self.assertEqual(len(json.loads(self.does("recent", "--json"))), 5)
-        found = json.loads(self.does("search", "--json", "--stdin", input=b"zanzibar\n"))
-        self.assertEqual(len(found), 7)
-        # Beam's own session ends at the address the line comes to
-        token = self.keys / "jf.token"
-        token.write_text(json.dumps(json.loads(token.read_text()) | {"session": True}))
-        self.assertIn("removed the library jf\n", self.does("remove", "jf"))
-        self.assertEqual(self.jf.paths()[-1], "/Sessions/Logout")
-        self.assertFalse(token.exists())
-
-    def test_a_variable_in_a_librarys_line(self):
-        self.by_variable("MEDIA=127.0.0.1\n")
-        self.each_command()
-        self.by_go()
-
-    def test_the_caches_place(self):
-        self.put("jf")
-        cache = self.home.root / "elsewhere"
-        self.write(self.conf() + f"XDG_CACHE_HOME={cache}\n")
-        thumb = json.loads(self.does("recent", "--json"))[0]["thumb"]
-        self.assertEqual(pathlib.Path(thumb).parent, cache / "beam" / "thumbs")
 
     def test_a_proxy(self):
         self.put("jf")

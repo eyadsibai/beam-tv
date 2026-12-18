@@ -62,7 +62,7 @@ func apiWanted(script string) int {
 // devModeStatus is what beam devmode status prints for this LG TV, and whether it went well.
 // LG's server is asked, not the TV.
 func (b *beam) devModeStatus(ctx context.Context, tv *config.Dict) (said string, ok bool) {
-	if plain, err := config.Source(); err == nil && plain { // a proxy the config sets is for this too
+	if config.Plain() == nil { // a proxy the config sets is for this too
 		_ = b.export(tv)
 	}
 	return b.tvSays(ctx, tv, func(c *command) int { return c.devmodeOn(ctx, c.drv, []string{"status"}) })

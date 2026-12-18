@@ -3,7 +3,7 @@
 // Package library is beam library's contract: Jellyfin and Plex set up, listed, searched and
 // removed, against a server of each kind on 127.0.0.1 (standins_test.go). It's what of
 // tests/contract/test_beam_library.py has moved here so far (#351 moves the rest): how beam
-// library reads a config only a shell can read.
+// library reads plain settings and refuses shell syntax.
 //
 // After each test the token is looked for where it mustn't be (anything beam printed, any file
 // but its own), and the titles and the searches in Beam's log.
@@ -124,15 +124,8 @@ func (l *libraries) eachCommand() {
 	if _, err := os.Stat(l.keys("jf.token")); !os.IsNotExist(err) {
 		t.Errorf("jf's token is still there (%v)", err)
 	}
-	// Read-only commands go through Bash's config reader when they start in Go.
-	var want []string
-	for _, command := range []string{"beam library list --json", "beam library recent --json", "beam library search --stdin --json"} {
-		if contract.InGo() {
-			want = append(want, command)
-		}
-		want = append(want, command)
-	}
-	want = append(want, "beam library remove jf")
+	// Each command is handled by Go once, including through the compatibility launcher.
+	want := []string{"beam library list --json", "beam library recent --json", "beam library search --stdin --json", "beam library remove jf"}
 	if runs := l.h.CoreRuns(); !slices.Equal(runs, want) {
 		t.Errorf("beam-core ran %q, want %q", runs, want)
 	}
@@ -172,93 +165,151 @@ func (l *libraries) nothingLeaked() {
 	})
 }
 
-// ---------- the config's own settings, as when bash runs it ----------
+// ---------- plain settings and the remaining Bash compatibility route ----------
 
-// A config only a shell reads: its if. (test_beam_library.py's if set a variable that the
-// libraries' addresses used, which the seal won't let by: a library's line is read from the
-// text, where a $NAME would be the environment's.)
-func TestAConfigOnlyAShellReads(t *testing.T) {
+const notPlain = "settings are plain NAME=value lines, comments and blank lines, which Beam doesn't run as shell; this one isn't"
+
+func TestPlainSettings(t *testing.T) {
 	l := newLibraries(t)
-	l.put("if true; then WHO=u1; fi")
+	l.put()
 	l.eachCommand()
 }
 
-func TestReadOnlyLibraryReadsShellConfigOnce(t *testing.T) {
+func TestAConfigOnlyAShellReads(t *testing.T) {
+	l := newLibraries(t)
+	l.put("if true; then WHO=u1; fi")
+	beforeJF, err := os.ReadFile(l.keys("jf.token"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	beforePX, err := os.ReadFile(l.keys("px.token"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	conf := l.h.Path("config/beam/config")
+	before, err := os.ReadFile(conf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"list"}, {"recent"}, {"search", "x"}, {"remove", "jf"}, {"forget", "px"}, {"add", "jellyfin", l.jf.URL, "--name", "extra", "--user", user}} {
+		l.beam(l.h, args...).Want(2, "", "beam: "+conf+":1: "+notPlain+"\n")
+	}
+	for path, want := range map[string][]byte{conf: before, l.keys("jf.token"): beforeJF, l.keys("px.token"): beforePX} {
+		if got, err := os.ReadFile(path); err != nil || !slices.Equal(got, want) {
+			t.Errorf("%s changed (%v)", path, err)
+		}
+	}
+	if len(l.jf.paths()) != 0 || len(l.px.paths()) != 0 {
+		t.Error("invalid settings reached a library server")
+	}
+}
+
+func TestLibraryCacheDirectoryFromEnvironment(t *testing.T) {
+	l := newLibraries(t)
+	l.put()
+	cache := l.h.Path("elsewhere")
+	rows := l.rows(l.h.With("XDG_CACHE_HOME="+cache), "recent", "--library", "jf")
+	if len(rows) == 0 {
+		t.Fatal("recent returned no videos")
+	}
+	thumb, ok := rows[0]["thumb"].(string)
+	if !ok || filepath.Dir(thumb) != filepath.Join(cache, "beam", "thumbs") {
+		t.Errorf("recent did not use the selected cache: %v", rows)
+	}
+}
+
+func TestReadOnlyLibraryRejectsShellCommands(t *testing.T) {
 	l := newLibraries(t)
 	l.put(`printf x >> "$HOME/library-config-runs"`)
 	for _, args := range [][]string{{"list"}, {"search", "zanzibar"}, {"recent"}} {
-		l.rows(l.h, args...)
+		l.beam(l.h, args...).Want(2, "", "beam: "+l.h.Path("config/beam/config")+":1: "+notPlain+"\n")
 	}
-	if got, err := os.ReadFile(l.h.Path("library-config-runs")); err != nil || string(got) != "xxx" {
-		t.Errorf("shell config ran %d times for three commands: %q (%v)", len(got), got, err)
+	got, err := os.ReadFile(l.h.Path("library-config-runs"))
+	if contract.InGo() {
+		if !os.IsNotExist(err) {
+			t.Errorf("Go ran shell settings: %q (%v)", got, err)
+		}
+	} else if err != nil || string(got) != "xxx" {
+		t.Errorf("Bash compatibility settings ran %d times: %q (%v)", len(got), got, err)
+	}
+	if len(l.jf.paths()) != 0 || len(l.px.paths()) != 0 {
+		t.Error("invalid settings reached a library server")
 	}
 }
 
 func TestReadOnlyLibraryStopsAtShellConfigExit(t *testing.T) {
 	l := newLibraries(t)
 	l.put(`printf x >> "$HOME/library-config-runs"`, `printf 'Settings stopped\n' >&2`, "exit 7")
-	l.beam(l.h, "list", "--json").Want(7, "", "Settings stopped\n")
-	if got, err := os.ReadFile(l.h.Path("library-config-runs")); err != nil || string(got) != "x" {
-		t.Errorf("exiting shell config ran %d times: %q (%v)", len(got), got, err)
+	if contract.InGo() {
+		l.beam(l.h, "list", "--json").Want(2, "", "beam: "+l.h.Path("config/beam/config")+":1: "+notPlain+"\n")
+		if _, err := os.Stat(l.h.Path("library-config-runs")); !os.IsNotExist(err) {
+			t.Errorf("Go ran shell settings: %v", err)
+		}
+	} else {
+		l.beam(l.h, "list", "--json").Want(7, "", "Settings stopped\n")
+		if got, err := os.ReadFile(l.h.Path("library-config-runs")); err != nil || string(got) != "x" {
+			t.Errorf("exiting shell config ran %d times: %q (%v)", len(got), got, err)
+		}
 	}
 }
 
-func TestReadOnlyLibraryShowsShellConfigPromptBeforeInput(t *testing.T) {
-	l := newLibraries(t)
-	l.put(`if [[ ! -e "$HOME/library-config-started" ]]; then`,
-		`touch "$HOME/library-config-started"`, `read -r -p 'Library config answer: ' reply`, "fi")
-	terminal := l.h.Terminal("library", "list", "--json")
-	l.h.Until("the shell config to start", func() bool {
-		_, err := os.Stat(l.h.Path("library-config-started"))
-		return err == nil
-	})
-	l.h.Within(5*time.Second, "the shell config prompt before input", func() bool {
-		return strings.Contains(terminal.Screen(), "Library config answer: ")
-	})
-	terminal.Type("okay\n")
-	r := terminal.End()
-	_, data, _ := strings.Cut(terminal.Screen(), "\n")
-	var rows []object
-	if err := json.Unmarshal([]byte(data), &rows); r.Code != 0 || err != nil || len(rows) != 2 || rows[0]["name"] != "jf" {
-		t.Errorf("exit %d, terminal %q", r.Code, terminal.Screen())
-	}
-}
-
-func TestLibraryEditShowsTheShellSnapshotPrompt(t *testing.T) {
-	l := newLibraries(t)
-	l.put(`printf x >> "$HOME/library-config-runs"`, `read -r -p 'Library config answer: ' reply || true`)
-	terminal := l.h.Terminal("library", "remove", "jf")
-	reads := 1
-	if !contract.InGo() {
-		reads++
-	}
-	for read := 1; read <= reads; read++ {
-		l.h.Until("the shell config read to start", func() bool {
-			runs, _ := os.ReadFile(l.h.Path("library-config-runs"))
-			return len(runs) >= read
+func TestLibraryShellPromptIsRejected(t *testing.T) {
+	for _, args := range [][]string{{"list", "--json"}, {"remove", "jf"}} {
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			l := newLibraries(t)
+			l.put(`printf x >> "$HOME/library-config-runs"`, `read -r -p 'Library config answer: ' reply`)
+			want := "beam: " + l.h.Path("config/beam/config") + ":1: " + notPlain
+			if contract.InGo() {
+				l.beam(l.h, args...).Want(2, "", want+"\n")
+				if _, err := os.Stat(l.h.Path("library-config-runs")); !os.IsNotExist(err) {
+					t.Errorf("Go ran shell settings: %v", err)
+				}
+			} else {
+				terminal := l.h.Terminal(append([]string{"library"}, args...)...)
+				l.h.Within(5*time.Second, "the shell compatibility prompt", func() bool {
+					return strings.Contains(terminal.Screen(), "Library config answer: ")
+				})
+				terminal.Type("okay\n")
+				if r := terminal.End(); r.Code != 2 || !strings.Contains(terminal.Screen(), want) || strings.Count(terminal.Screen(), "Library config answer: ") != 1 {
+					t.Errorf("exit %d, terminal %q", r.Code, terminal.Screen())
+				}
+			}
+			if _, err := os.Stat(l.keys("jf.token")); err != nil {
+				t.Errorf("library token changed: %v", err)
+			}
 		})
-		l.h.Within(5*time.Second, "the shell snapshot prompt before input", func() bool {
-			return strings.Count(terminal.Screen(), "Library config answer: ") >= read
-		})
-		terminal.Type("okay\n")
-	}
-	if r := terminal.End(); r.Code != 0 || !strings.Contains(terminal.Screen(), "removed the library jf") {
-		t.Errorf("exit %d, terminal %q", r.Code, terminal.Screen())
-	}
-	if _, err := os.Stat(l.keys("jf.token")); !os.IsNotExist(err) {
-		t.Errorf("jf's token after remove: %v", err)
 	}
 }
 
-func TestLibraryAddSignsOutWhenShellConfigRefusesTheSave(t *testing.T) {
-	l := newLibraries(t)
-	l.h.Config("read -r profile")
-	input := "okay\n"
-	if !contract.InGo() {
-		input += "okay\n"
+// failSave makes the settings lock unavailable only after the server has
+// authenticated the caller and Beam is about to commit the new token and config.
+// A directory at the lock file's location fails deterministically, including as
+// root. The existing config stays readable for the sign-out safety check.
+func (l *libraries) failSave() {
+	l.t.Helper()
+	l.jf.mu.Lock()
+	l.jf.beforeReply = func(a asked) {
+		if a.Path != "/System/Info" {
+			return
+		}
+		path := l.h.Path("state/beam/settings.lock")
+		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+			l.t.Errorf("replace settings lock: %v", err)
+			return
+		}
+		if err := os.MkdirAll(path, 0o700); err != nil {
+			l.t.Errorf("make settings lock unavailable: %v", err)
+		}
 	}
-	r := l.beam(l.h.Input(input+password+"\n"), "add", "jellyfin", l.jf.URL, "--name", "extra", "--user", user)
-	const reason = "bash would stop at it after the change"
+	l.jf.mu.Unlock()
+}
+
+func TestLibraryAddSignsOutWhenTheSaveFails(t *testing.T) {
+	l := newLibraries(t)
+	l.h.Config()
+	l.failSave()
+	r := l.beam(l.h.Input(password+"\n"), "add", "jellyfin", l.jf.URL, "--name", "extra", "--user", user)
+	const reason = "couldn't save the library"
 	if r.Code != 1 || r.Out != "" || !strings.Contains(r.Err, reason) {
 		t.Fatalf("add: exit %d, stdout %q, stderr %q", r.Code, r.Out, r.Err)
 	}
@@ -271,15 +322,12 @@ func TestLibraryAddSignsOutWhenShellConfigRefusesTheSave(t *testing.T) {
 	}
 }
 
-func TestLibraryAddKeepsAReissuedTokenWhenShellConfigRefusesTheSave(t *testing.T) {
+func TestLibraryAddKeepsAReissuedTokenWhenTheSaveFails(t *testing.T) {
 	l := newLibraries(t)
-	l.put("read -r profile")
-	input := "okay\n"
-	if !contract.InGo() {
-		input += "okay\n"
-	}
-	r := l.beam(l.h.Input(input+password+"\n"), "add", "jellyfin", l.jf.URL, "--name", "extra", "--user", user)
-	if r.Code != 1 || r.Out != "" || !strings.Contains(r.Err, "bash would stop at it after the change") {
+	l.put()
+	l.failSave()
+	r := l.beam(l.h.Input(password+"\n"), "add", "jellyfin", l.jf.URL, "--name", "extra", "--user", user)
+	if r.Code != 1 || r.Out != "" || !strings.Contains(r.Err, "couldn't save the library") {
 		t.Fatalf("add: exit %d, stdout %q, stderr %q", r.Code, r.Out, r.Err)
 	}
 	if paths := l.jf.paths(); !slices.Equal(paths, []string{"/Users/AuthenticateByName", "/System/Info"}) {
@@ -287,15 +335,12 @@ func TestLibraryAddKeepsAReissuedTokenWhenShellConfigRefusesTheSave(t *testing.T
 	}
 }
 
-func TestLibraryAddKeepsAnAPIKeyWhenShellConfigRefusesTheSave(t *testing.T) {
+func TestLibraryAddKeepsAnAPIKeyWhenTheSaveFails(t *testing.T) {
 	l := newLibraries(t)
-	l.put("read -r profile")
-	input := "okay\n"
-	if !contract.InGo() {
-		input += "okay\n"
-	}
-	r := l.beam(l.h.Input(input+token+"\n"), "add", "jellyfin", l.jf.URL, "--name", "extra", "--api-key")
-	if r.Code != 1 || r.Out != "" || !strings.Contains(r.Err, "bash would stop at it after the change") {
+	l.put()
+	l.failSave()
+	r := l.beam(l.h.Input(token+"\n"), "add", "jellyfin", l.jf.URL, "--name", "extra", "--api-key")
+	if r.Code != 1 || r.Out != "" || !strings.Contains(r.Err, "couldn't save the library") {
 		t.Fatalf("add: exit %d, stdout %q, stderr %q", r.Code, r.Out, r.Err)
 	}
 	if paths := l.jf.paths(); !slices.Equal(paths, []string{"/System/Info"}) {
@@ -309,7 +354,9 @@ func TestOneNotEvenAShellReads(t *testing.T) {
 	l.put("if then")
 	for _, args := range [][]string{{"list"}, {"recent"}, {"search", "x"}, {"remove", "jf"}} {
 		r := l.beam(l.h, args...)
-		if r.Code == 0 || r.Out != "" || !strings.Contains(r.Err, "syntax error") || strings.Contains(r.Err, "Traceback") {
+		if contract.InGo() {
+			r.Want(2, "", "beam: "+l.h.Path("config/beam/config")+":1: "+notPlain+"\n")
+		} else if r.Code == 0 || r.Out != "" || !strings.Contains(r.Err, "syntax error") || strings.Contains(r.Err, "Traceback") {
 			t.Errorf("beam library %s: exit %d, stdout %q, stderr %q", strings.Join(args, " "), r.Code, r.Out, r.Err)
 		}
 	}
@@ -341,9 +388,9 @@ func TestSceneChecksLibraryAPIBeforeRunningEarlierLines(t *testing.T) {
 	}
 }
 
-func TestSceneUsingShellSettingsCanRunLibrary(t *testing.T) {
+func TestSceneUsingPlainSettingsCanRunLibrary(t *testing.T) {
 	l := newLibraries(t)
-	l.put(`WHO="$HOME"`)
+	l.put("WHO=u1")
 	if err := os.MkdirAll(l.h.Path("config", "beam", "scenes"), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -361,7 +408,7 @@ func TestSceneUsingShellSettingsCanRunLibrary(t *testing.T) {
 // One that hands it back all the same isn't run again.
 func TestTheLibraryNeedsTheAPIThatBroughtAllOfIt(t *testing.T) {
 	l := newLibraries(t)
-	l.put("if true; then WHO=u1; fi")
+	l.put()
 	older := func(api string) {
 		l.h.File("install/bin/beam-core", "#!/bin/sh\n"+
 			`[ "$1" != --api ] || { echo '`+api+`'; exit; }`+"\n"+

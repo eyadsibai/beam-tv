@@ -40,10 +40,11 @@ type object = map[string]any
 
 // server answers each request with answer's status and JSON (or bytes, as they are).
 type server struct {
-	URL    string
-	mu     sync.Mutex
-	asked  []asked
-	answer func(a asked) (int, any)
+	URL         string
+	mu          sync.Mutex
+	asked       []asked
+	answer      func(a asked) (int, any)
+	beforeReply func(a asked)
 }
 
 func newServer(t *testing.T, answer func(a asked) (int, any)) *server {
@@ -59,8 +60,12 @@ func (s *server) serve(w http.ResponseWriter, r *http.Request) {
 	a := asked{Method: r.Method, Path: r.URL.Path, Query: r.URL.Query(), Header: r.Header.Clone(), Body: body}
 	s.mu.Lock()
 	s.asked = append(s.asked, a)
+	beforeReply := s.beforeReply
 	s.mu.Unlock()
 	status, obj := s.answer(a)
+	if beforeReply != nil {
+		beforeReply(a)
+	}
 	data, ok := obj.([]byte)
 	if !ok {
 		data, _ = json.Marshal(obj)

@@ -57,40 +57,28 @@ func TestHandedBack_AnotherKindOfTV(t *testing.T) {
 	}
 }
 
-func TestHandedBack_AConfigThatUsesItsOwnSettings(t *testing.T) {
-	// $TV, set on the line before: the bash beam sources the config in order, so the Go beam
-	// hands it back. (A $ in a TV's own line: ADollarInATVsLine.)
+// Settings that aren't plain values (a $TV set on the line before, a MAC from a setting before
+// it): the Go beam says which line, and how to write it, and nothing reaches the TV. (The bash
+// beam, which still sources them, runs with BEAM_NO_CORE=1 alone until PR B.)
+func TestSettingsThatArentPlain(t *testing.T) {
 	h := newTV(t)
+	if h.bash {
+		t.Skip("the bash beam sources the settings until PR B")
+	}
+	conf := h.Path("config/beam/config")
 	h.Config("TV=living", `BEAM_TV="$TV"`, `BEAM_TV_living="lg `+h.host+` mac=`+mac+`"`, `BEAM_TV_box="dlna 127.0.0.9"`)
-	for _, c := range []struct {
-		args []string
-		half string // what the bash beam has beam-core do, each time
-	}{{[]string{"-t", "box", "status"}, ""}, {[]string{"vol"}, "tv vol"}, {[]string{"off"}, "tv off"}} {
-		before := len(h.coreRuns())
-		h.bothWays(c.args...)
-		// handed back: the Go beam's run, then the bash beam's TV half; then the bash beam's alone
-		want := []string{"beam " + name(c.args)}
-		if c.half != "" {
-			want = append(want, c.half, c.half)
-		}
-		if ran := h.coreRuns()[before:]; !slices.Equal(ran, want) {
-			t.Errorf("beam %s: beam-core ran as %q, want %q", name(c.args), ran, want)
-		}
+	for _, args := range [][]string{{"-t", "box", "status"}, {"vol"}, {"off"}} {
+		h.Beam(args...).Want(2, "", "beam: "+conf+":2: settings are plain values, which Beam doesn't run as shell: "+
+			"write it as BEAM_TV=living\n")
 	}
-}
-
-func TestHandedBack_ADollarInATVsLine(t *testing.T) {
-	// The TV's MAC from a setting before it ($TV_MAC): the Go beam hands it back, as it can't
-	// expand it, and both beams do the same with it (the seal lets a $ through in mac= alone:
-	// the host is still the line's own, and checked)
-	h := newTV(t)
 	h.Config("TV_MAC="+mac, "BEAM_TV=living", `BEAM_TV_living="lg `+h.host+` mac=$TV_MAC"`)
-	before := len(h.coreRuns())
-	h.bothWays("vol")
-	if ran := h.coreRuns()[before:]; !slices.Equal(ran, []string{"beam vol", "tv vol", "tv vol"}) {
-		t.Errorf("beam vol: beam-core ran as %q, want handed back", ran)
+	for _, args := range [][]string{{"vol"}, {"on"}} {
+		h.Beam(args...).Want(2, "", "beam: "+conf+":3: settings are plain values, which Beam doesn't run as shell: "+
+			`write it as BEAM_TV_living="lg `+h.host+` mac=`+mac+`"`+"\n")
 	}
-	h.with(noWOL).bothWays("on")
+	if runs := h.coreRuns(); slices.ContainsFunc(runs, func(r string) bool { return strings.HasPrefix(r, "tv ") }) {
+		t.Errorf("beam-core ran the TV's half: %q", runs)
+	}
 }
 
 func TestHandedBack_TheRest(t *testing.T) {

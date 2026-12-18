@@ -5,9 +5,8 @@
 // It answers as the Python library.py did: tests/contract/test_beam_library.py holds the
 // command to that, and tests/library_corpus.json what the caster asks.
 //
-// The libraries are read from the settings' text, where a $NAME is the environment's, as
-// library.py did. A program that asks for them has the config's own variables there first:
-// from the beam that ran it, or with config.Source (beam library does that).
+// The libraries are read from the settings' text. The beam library command validates the
+// plain settings and exports them before calling this package, including proxy settings.
 //
 // A token goes to the address it was saved for and nowhere else. It's in no error: an error
 // names the server's scheme and host only.

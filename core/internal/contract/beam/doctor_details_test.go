@@ -239,9 +239,9 @@ func doctorFiles(t *testing.T, h *contract.Home) map[string]any {
 	return files
 }
 
-func TestDoctor_SceneClashesAndShellConfig(t *testing.T) {
+func TestDoctor_SceneClashes(t *testing.T) {
 	t.Parallel()
-	h := doctorHome(t, "ADDR=$(echo 127.0.0.1)", doctorTV, `BEAM_VIDEO_DIRS="$HOME/a"`, "if true; then :; fi")
+	h := doctorHome(t, doctorTV)
 	must(t, os.MkdirAll(h.Path("config/beam/scenes/vol"), 0o700))
 	for _, n := range []string{"youtube", "web", "movie"} {
 		h.File("config/beam/scenes/"+n, "tv on\n", 0o600)

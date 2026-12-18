@@ -1,4 +1,5 @@
-# ~/.config/beam/config — Beam's one settings file (shell syntax).
+# ~/.config/beam/config — Beam's one settings file: plain NAME=value lines; keep shell syntax out.
+# No $VARIABLES or $(commands) in a value; write it out (/home/you, not $HOME).
 # `beam setup` writes the TV and speaker lines; uncomment anything else you want.
 # Pairing keys live in keys/ next to this file, readable only by you: keep them out of dotfiles.
 
@@ -25,7 +26,8 @@
 # BEAM_APPS="Netflix, YouTube, Prime Video, Plex"
 
 # Casting
-# BEAM_VIDEO_DIRS="$HOME/Videos:$HOME/Downloads:$HOME/Movies"
+# Replace /home/you with your home directory before uncommenting.
+# BEAM_VIDEO_DIRS="/home/you/Videos:/home/you/Downloads:/home/you/Movies"
 # CAST_HWENC=auto                # auto | vaapi | nvenc | off
 # DLNA_PORT=8765
 

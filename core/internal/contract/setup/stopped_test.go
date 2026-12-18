@@ -175,30 +175,3 @@ func TestHostile_TwoTVsWithOneName(t *testing.T) {
 		t.Errorf("exit %d, the config %q; the terminal shows %q", r.Code, got, r.Out)
 	}
 }
-
-// A config only a shell reads: changed where that can't lose anything, or the line to add is shown.
-
-func TestShellConfig_AddedTo(t *testing.T) {
-	h := newHome(t)
-	text := "if [ -n \"$HOME\" ]; then\n  BEAM_TV_box=\"dlna 192.0.2.40\"\nfi\nBEAM_TV=box\n"
-	h.write(text)
-	ended(t, h.setup([]contract.Device{bravia}, nil))
-	if got := h.conf(); got != strings.Replace(text, "BEAM_TV=box", "BEAM_TV=dlna", 1)+"BEAM_TV_dlna='dlna 192.0.2.9'\n" {
-		t.Errorf("the config is %q", got)
-	}
-}
-
-func TestShellConfig_LeftAlone(t *testing.T) {
-	h := newHome(t)
-	text := "BEAM_TV=box\nBEAM_TV_box=\"dlna 192.0.2.40\"\nreturn 0\n"
-	h.write(text)
-	r := h.setup([]contract.Device{bravia}, nil)
-	if got := h.conf(); r.Code != 2 || got != text {
-		t.Errorf("exit %d, the config %q; stderr %q", r.Code, got, r.Err)
-	}
-	if !regexp.MustCompile(`beam: ` + regexp.QuoteMeta(h.Path(config)) + ` isn't changed: [^\n]+\n` +
-		`Add this to ` + regexp.QuoteMeta(h.Path(config)) + ` yourself, then run beam setup again:\n` +
-		`  BEAM_TV_dlna='dlna 192\.0\.2\.9'\n\z`).MatchString(r.Err) {
-		t.Errorf("stderr %q", r.Err)
-	}
-}

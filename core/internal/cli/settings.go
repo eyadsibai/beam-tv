@@ -88,12 +88,13 @@ func (b *beam) own(words []string) (code int, done bool) {
 			return b.die("usage: beam forget <tv>"), true
 		}
 	}
-	if plain, err := b.readSettings(); err != nil {
+	if err := b.readSettings(); err != nil {
 		return b.failed(err), true
-	} else if !plain && (cmd == "tvs" || cmd == "speakers" || cmd == "discover" || !config.ReadAsBash(b.stdout, b.stderr)) {
-		return b.declined(), true // the bash beam reads it, or says what's wrong with it
 	}
 	if err := config.Migrate(b.stderr); err != nil {
+		return b.failed(err), true
+	}
+	if err := config.Plain(); err != nil { // what was moved over from the old layout, too
 		return b.failed(err), true
 	}
 	if err := b.settingsCommand(cmd, args); err != nil {
@@ -106,13 +107,13 @@ func (b *beam) own(words []string) (code int, done bool) {
 	return 0, true
 }
 
-// readSettings reads the settings into the environment, as far as Go can (config.Source): plain is
-// false when only bash can.
-func (b *beam) readSettings() (plain bool, err error) {
+// readSettings says what's wrong with the settings: a file that can't be read, or a line that
+// isn't a plain value (config.Plain).
+func (b *beam) readSettings() error {
 	if err := config.Readable(); err != nil {
-		return false, err
+		return err
 	}
-	return config.Source()
+	return config.Plain()
 }
 
 // complete is beam --complete tvs|speakers, for the shells' completions: the same lists, from the
@@ -174,11 +175,9 @@ func (b *beam) settingsCommand(cmd string, args []string) error {
 	os.Setenv("BEAM_TV", name)
 	os.Setenv("BEAM_TV_KIND", tv.Value("kind"))
 	switch cmd {
-	case "setup", "firewall", "wait-tv", "sleep", "web", "apps", "videos": // their programs and drivers get the settings, as from the bash beam
-		if plain, err := config.Source(); err == nil && plain { // else ReadAsBash has
-			if err := b.export(tv); err != nil {
-				return err
-			}
+	case "setup", "firewall", "wait-tv", "sleep", "web", "apps", "videos": // export the settings for their programs and drivers
+		if err := b.export(tv); err != nil {
+			return err
 		}
 	}
 	switch cmd {
@@ -250,6 +249,12 @@ func (b *beam) failed(err error) int {
 	var code stopped
 	if errors.As(err, &code) {
 		return int(code)
+	}
+	var notPlain config.NotPlain
+	if errors.As(err, &notPlain) { // (what it says of the line, the log has none of)
+		fmt.Fprintf(b.stderr, "beam: %s\n", err)
+		b.logErr = notPlain.ForLog()
+		return 2
 	}
 	fmt.Fprintf(b.stderr, "beam: %s\n", strings.Trim(config.Describe(err), "'"))
 	var lookup config.LookupError

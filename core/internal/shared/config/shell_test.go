@@ -87,7 +87,8 @@ func TestAChangeBesideShellCode(t *testing.T) {
 		{"plain lines, its variable set again", "R=1\nA=$R\nR=3\n", "2", "", "line 2 sets this in a way only a shell reads"},
 		{"plain lines, set again but not its own", "R=1\nB=$R\nR=3\nA=1\n", "2", "R=1\nB=$R\nR=3\nA=2\n", ""},
 		{"used in a comment", "A=1\n# $A\n", "", "# $A\n", ""},
-		{"and an empty line, which stops bash", "A=1\r\n\r\n", "2", "", "line 2 stops bash"},
+		// plain with Windows' line ends, as Beam reads them: bash, which an empty one stops, isn't asked
+		{"and an empty line", "A=1\r\n\r\n", "2", "A=2\n\n", ""},
 		{"and shell code", "A=1\r\ntrue || x\r\n", "2", "", "line 2 is shell code, with line ends that aren't Unix's"},
 		{"a line that stops bash", "A=1\nfalse\nB=$(x)\n", "2", "", "bash can't read it as it is"},
 		{"an unset variable", "A=1\nB=$NOWHERE; C=1\n", "2", "", "line 2 stops bash"},
@@ -471,16 +472,16 @@ func TestAFileThatCantBeMovedIntoPlace(t *testing.T) {
 	}
 }
 
-// TestOldSettingsThatStay: a line that's part of a longer command.
+// TestOldSettingsThatStay: the opaque suffix is kept intact after the first nonplain line.
 func TestOldSettingsThatStay(t *testing.T) {
 	shellBox(t)
 	for old, want := range map[string]string{
 		"MEDIA_TV=lg\n# CAST_HOST=x\nA=1\n":              "A=1\n",
-		"MEDIA_TV=lg\nA=$(x)\nexport CAST_HOST=tv\n":     "A=$(x)\n",
+		"MEDIA_TV=lg\nA=$(x)\nexport CAST_HOST=tv\n":     "A=$(x)\nexport CAST_HOST=tv\n",
 		"CAST_HOST=tv\nMEDIA_VIDEO_DIRS='/a\n/b'\n":      "MEDIA_VIDEO_DIRS='/a\n/b'\n",
-		"MEDIA_VIDEO_DIRS=/a:\\\n/b\nMEDIA_TV=lg\n":      "MEDIA_VIDEO_DIRS=/a:\\\n/b\n",
+		"MEDIA_VIDEO_DIRS=/a:\\\n/b\nMEDIA_TV=lg\n":      "MEDIA_VIDEO_DIRS=/a:\\\n/b\nMEDIA_TV=lg\n",
 		"cat <<E\nMEDIA_TV=lg\nE\n":                      "cat <<E\nMEDIA_TV=lg\nE\n",
-		"if true; then\nMEDIA_TV=lg\nCAST_HOST=tv\nfi\n": "if true; then\nCAST_HOST=tv\nfi\n",
+		"if true; then\nMEDIA_TV=lg\nCAST_HOST=tv\nfi\n": "if true; then\nMEDIA_TV=lg\nCAST_HOST=tv\nfi\n",
 	} {
 		if got := withoutOldSettings(old); got != want {
 			t.Errorf("%q: %q, not %q", old, got, want)
@@ -543,31 +544,5 @@ func TestUnset(t *testing.T) {
 	write(t, ConfigFile(), "B=2") // nothing to drop: not a byte changes
 	if err := changeSettings(drop); err != nil || read(t, ConfigFile()) != "B=2" {
 		t.Errorf("%v, %q", err, read(t, ConfigFile()))
-	}
-}
-
-func TestLibrarySettingExpandsTheAddressFromShell(t *testing.T) {
-	shellBox(t)
-	t.Setenv("BEAM_FIXTURE_ORIGIN", "")
-	t.Setenv("BEAM_LIBRARY_jf", "")
-	write(t, ConfigFile(), `if true; then
-BEAM_FIXTURE_ORIGIN=http://127.0.0.1:9
-fi
-BEAM_LIBRARY_jf="jellyfin $BEAM_FIXTURE_ORIGIN user=u2 server=jf-1"
-`)
-	if plain, err := Source(); plain || err != nil {
-		t.Fatalf("Source returned plain=%v, err=%v", plain, err)
-	}
-	var out, errs bytes.Buffer
-	if !ReadAsBash(&out, &errs) {
-		t.Fatalf("reading the shell settings: %s", errs.String())
-	}
-	settings, err := Settings()
-	if err != nil {
-		t.Fatal(err)
-	}
-	const want = "jellyfin http://127.0.0.1:9 user=u2 server=jf-1"
-	if got := settings.Value("BEAM_LIBRARY_jf"); got != want {
-		t.Errorf("library setting = %q, want the shell-computed address in %q", got, want)
 	}
 }

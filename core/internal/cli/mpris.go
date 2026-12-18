@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -25,14 +26,12 @@ func (b *beam) mpris(args []string) int {
 		fmt.Fprint(b.stdout, mpris.Help)
 		return 0
 	}
-	// The bash beam has sourced the config before it runs this, so its variables are in the
-	// environment, as they are for the beam tv this runs. Without it, a config with $ or a
-	// backtick can mean another TV or speaker here than there: no guess at it
-	if b.script == "" && expands() {
-		const why = "the config uses $ or a backtick, which only the shell reads: run it as beam mpris"
-		fmt.Fprintln(b.stderr, "beam mpris: "+why)
-		b.logErr = why
-		return 1
+	// Settings that aren't plain values: said, as by every command (never run as shell)
+	var notPlain config.NotPlain
+	if err := config.Plain(); errors.As(err, &notPlain) {
+		fmt.Fprintln(b.stderr, "beam mpris: "+err.Error())
+		b.logErr = fmt.Sprintf("line %d of the settings isn't a plain value", notPlain.Line)
+		return 2
 	}
 	// What beam runs for the TV is told which: a -t given to beam-core itself goes on to it
 	if b.wantTV != "" {
