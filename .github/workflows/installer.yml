@@ -78,11 +78,37 @@ jobs:
         working-directory: core
         run: CGO_ENABLED=0 go build -trimpath -o ../.local/bin/beam ./cmd/beam
       - name: Native checkout installer Go round trips
+        shell: bash
         working-directory: core
         env:
           BEAM_INSTALLER_HOSTED: "1"
           BEAM_INSTALLER_TEST_BEAM: ${{ github.workspace }}/.local/bin/beam
-        run: go test -count=1 -v ./internal/installer -run '^TestHostedCheckoutInstaller$'
+        run: |
+          set -o pipefail
+          log="$RUNNER_TEMP/installer-go.log"
+          go test -count=1 -v ./internal/installer -run '^TestHostedCheckoutInstaller$' 2>&1 | tee "$log"
+          if grep -Eq '^[[:space:]]*--- SKIP: TestHostedCheckoutInstaller([ /]|$)' "$log"; then
+            echo "::error::Native installer acceptance unexpectedly skipped"
+            exit 1
+          fi
+          grep -Eq '^--- PASS: TestHostedCheckoutInstaller \(' "$log"
+          for scenario in \
+            install_and_uninstall_prune_our_folders \
+            install_removes_the_links_of_a_tool_that_is_gone \
+            build_only_touches_nothing_in_home \
+            install_without_omarchy_adds_no_menu_and_restarts_nothing \
+            install_on_omarchy_adds_the_menu_and_restarts_the_bar \
+            widget_hint_only_when_known_disabled; do
+            grep -Eq "^[[:space:]]+--- PASS: TestHostedCheckoutInstaller/$scenario \(" "$log"
+          done
+      - name: Retain native installer witness log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: installer-go-${{ matrix.os }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/installer-go.log
+          if-no-files-found: ignore
+          retention-days: 7
 
       # Keep the original six cases until the native witness passes beside
       # them on both platforms, using exactly the same built executable.
@@ -133,8 +159,34 @@ jobs:
       - name: Actual Bash
         run: bash --version
       - name: Native checkout installer Go round trips
+        shell: bash
         working-directory: core
         env:
           BEAM_INSTALLER_HOSTED: "1"
           BEAM_INSTALLER_TEST_BEAM: ${{ github.workspace }}/result/lib/beam-tv/bin/beam
-        run: go test -count=1 -v ./internal/installer -run '^TestHostedCheckoutInstaller$'
+        run: |
+          set -o pipefail
+          log="$RUNNER_TEMP/installer-go.log"
+          go test -count=1 -v ./internal/installer -run '^TestHostedCheckoutInstaller$' 2>&1 | tee "$log"
+          if grep -Eq '^[[:space:]]*--- SKIP: TestHostedCheckoutInstaller([ /]|$)' "$log"; then
+            echo "::error::Native installer acceptance unexpectedly skipped"
+            exit 1
+          fi
+          grep -Eq '^--- PASS: TestHostedCheckoutInstaller \(' "$log"
+          for scenario in \
+            install_and_uninstall_prune_our_folders \
+            install_removes_the_links_of_a_tool_that_is_gone \
+            build_only_touches_nothing_in_home \
+            install_without_omarchy_adds_no_menu_and_restarts_nothing \
+            install_on_omarchy_adds_the_menu_and_restarts_the_bar \
+            widget_hint_only_when_known_disabled; do
+            grep -Eq "^[[:space:]]+--- PASS: TestHostedCheckoutInstaller/$scenario \(" "$log"
+          done
+      - name: Retain native installer witness log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: installer-go-nix-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/installer-go.log
+          if-no-files-found: ignore
+          retention-days: 7

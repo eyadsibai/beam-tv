@@ -93,7 +93,8 @@ func TestDedicatedInstallerWorkflow(t *testing.T) {
 				"        working-directory: core\n",
 				`          BEAM_INSTALLER_HOSTED: "1"` + "\n",
 				"          BEAM_INSTALLER_TEST_BEAM: ${{ github.workspace }}" + check.artifact + "\n",
-				"        run: go test -count=1 -v ./internal/installer -run '^TestHostedCheckoutInstaller$'",
+				"        shell: bash\n",
+				"          go test -count=1 -v ./internal/installer -run '^TestHostedCheckoutInstaller$' 2>&1 | tee \"$log\"",
 			} {
 				if !strings.Contains(step, want) {
 					t.Errorf("the hosted installer acceptance is missing %q", want)
@@ -134,18 +135,7 @@ func TestRetainedInstallerWitnessRejectsSkippedCases(t *testing.T) {
 			t.Errorf("legacy installer witness log retention missing %q", want)
 		}
 	}
-	_, block, found := strings.Cut(step, "        run: |\n")
-	if !found {
-		t.Fatal("legacy installer witness must run its status and skip checks")
-	}
-	var lines []string
-	for _, line := range strings.Split(block, "\n") {
-		if line != "" && !strings.HasPrefix(line, "          ") {
-			t.Fatalf("unexpected legacy witness script line %q", line)
-		}
-		lines = append(lines, strings.TrimPrefix(line, "          "))
-	}
-	script := strings.Join(lines, "\n")
+	script := installerWitnessScript(t, step)
 	tools := packagingTools(t, "bash", "tee", "grep")
 	testFile(t, filepath.Join(tools, "python3"), "#!"+filepath.Join(tools, "bash")+"\n"+`[ "$*" = '-B -m unittest -v tests.test_dlna_wrapper.InstallerTests' ] || exit 64
 case "$FIXTURE_RESULT" in
@@ -170,6 +160,84 @@ esac
 			log, err := os.ReadFile(filepath.Join(root, "installer-python.log"))
 			if err != nil || !strings.Contains(string(log), tc.wantLog) {
 				t.Errorf("retained log %q, %v; want %q", log, err, tc.wantLog)
+			}
+		})
+	}
+}
+
+func installerWitnessScript(t *testing.T, step string) string {
+	t.Helper()
+	_, block, found := strings.Cut(step, "        run: |\n")
+	if !found {
+		t.Fatal("installer witness must run its status and completeness checks")
+	}
+	var lines []string
+	for _, line := range strings.Split(block, "\n") {
+		if line != "" && !strings.HasPrefix(line, "          ") {
+			t.Fatalf("unexpected installer witness script line %q", line)
+		}
+		lines = append(lines, strings.TrimPrefix(line, "          "))
+	}
+	return strings.Join(lines, "\n")
+}
+
+// A go test invocation can return zero even when its hosted guard skips the
+// entire test or its selector matches no tests. Check the actual workflow's
+// success and log proof with a fake Go executable in both artifact jobs.
+func TestNativeInstallerWitnessRejectsIncompleteOutput(t *testing.T) {
+	workflow := installerWorkflow(t)
+	tools := packagingTools(t, "bash", "tee", "grep")
+	testFile(t, filepath.Join(tools, "go"), "#!"+filepath.Join(tools, "bash")+"\n"+`[ "$*" = 'test -count=1 -v ./internal/installer -run ^TestHostedCheckoutInstaller$' ] || exit 64
+case "$FIXTURE_RESULT" in
+  failure) printf '%s\n' 'native failure'; exit 7 ;;
+  root-skip) printf '%s\n' '--- SKIP: TestHostedCheckoutInstaller (0.00s)'; exit 0 ;;
+  no-match) printf '%s\n' 'testing: warning: no tests to run'; exit 0 ;;
+esac
+if [ "$FIXTURE_RESULT" != missing-root ]; then
+  printf '%s\n' '--- PASS: TestHostedCheckoutInstaller (0.01s)'
+fi
+for scenario in install_and_uninstall_prune_our_folders install_removes_the_links_of_a_tool_that_is_gone build_only_touches_nothing_in_home install_without_omarchy_adds_no_menu_and_restarts_nothing install_on_omarchy_adds_the_menu_and_restarts_the_bar widget_hint_only_when_known_disabled; do
+  if [ "$FIXTURE_RESULT" = missing ] && [ "$scenario" = widget_hint_only_when_known_disabled ]; then continue; fi
+  printf '    --- PASS: TestHostedCheckoutInstaller/%s (0.01s)\n' "$scenario"
+done
+if [ "$FIXTURE_RESULT" = nested-skip ]; then
+  printf '%s\n' '        --- SKIP: TestHostedCheckoutInstaller/widget_hint_only_when_known_disabled/synthetic (0.00s)'
+fi
+`, 0o700)
+	for _, jobName := range []string{"checkout", "nix"} {
+		t.Run(jobName, func(t *testing.T) {
+			job := nativeJob(t, workflow, jobName)
+			const name = "      - name: Native checkout installer Go round trips\n"
+			_, after, found := strings.Cut(job, name)
+			if !found {
+				t.Fatal("missing native installer witness")
+			}
+			step, upload, _ := strings.Cut(after, "\n      - ")
+			for _, want := range []string{"uses: actions/upload-artifact@v4", "if: always()", "path: ${{ runner.temp }}/installer-go.log"} {
+				if !strings.Contains(upload, want) {
+					t.Errorf("native installer witness log retention missing %q", want)
+				}
+			}
+			script := installerWitnessScript(t, step)
+			for _, tc := range []struct {
+				name, wantLog string
+				want          int
+			}{
+				{"ok", "--- PASS: TestHostedCheckoutInstaller", 0}, {"missing", "--- PASS: TestHostedCheckoutInstaller", 1},
+				{"missing-root", "widget_hint_only_when_known_disabled", 1}, {"root-skip", "--- SKIP:", 1},
+				{"nested-skip", "--- SKIP:", 1}, {"no-match", "no tests to run", 1}, {"failure", "native failure", 7},
+			} {
+				t.Run(tc.name, func(t *testing.T) {
+					root := t.TempDir()
+					got := runPackaging(t, root, tools, []string{"RUNNER_TEMP=" + root, "FIXTURE_RESULT=" + tc.name}, false, "-e", "-c", script)
+					if got.code != tc.want {
+						t.Errorf("exit %d, want %d; stdout %q; stderr %q", got.code, tc.want, got.out, got.err)
+					}
+					log, err := os.ReadFile(filepath.Join(root, "installer-go.log"))
+					if err != nil || !strings.Contains(string(log), tc.wantLog) {
+						t.Errorf("retained log %q, %v; want %q", log, err, tc.wantLog)
+					}
+				})
 			}
 		})
 	}
