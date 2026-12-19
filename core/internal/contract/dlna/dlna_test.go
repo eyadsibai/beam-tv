@@ -55,6 +55,7 @@ type renderer struct {
 	otherGets       []string
 	replies         map[string]response
 	calls           []soapCall
+	afterSOAP       func(context.Context, string) // after the action is recorded, before its reply
 	script          []playbackFrame
 	repeat, playing bool
 	fetchPort       string
@@ -178,9 +179,16 @@ func (r *renderer) serve(w http.ResponseWriter, req *http.Request) {
 		}
 	}
 	r.mu.Lock()
-	defer r.mu.Unlock()
 	r.sent = append(r.sent, note)
 	r.calls = append(r.calls, soapCall{action, req.URL.Path, req.Header.Get("SOAPAction"), req.Header.Get("Content-Type"), string(body)})
+	if after := r.afterSOAP; after != nil {
+		// A coordinated blocked reply must not hold the fixture lock and prevent
+		// another SOAP request from being recorded.
+		r.mu.Unlock()
+		after(req.Context(), action)
+		r.mu.Lock()
+	}
+	defer r.mu.Unlock()
 	if reply, ok := r.replies[action]; ok {
 		respond(w, reply)
 		return

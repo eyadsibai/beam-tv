@@ -4,6 +4,7 @@ package dlna
 
 import (
 	"bufio"
+	"context"
 	"fmt"
 	"io"
 	"net"
@@ -14,6 +15,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -139,6 +141,77 @@ func TestToolCastCtrlC(t *testing.T) {
 	p.Signal(syscall.SIGINT)
 	p.Wait().WantMatch(0, `casting c\.mp4\. Ctrl-C to stop\.\nplaying on the TV\.\n(position 1 40 PLAYING\n)+\nstopped\.\n`, "")
 	h.wantLastStop()
+}
+
+// Hold an in-flight transport poll until the signal either cancels it or
+// sends Stop. If Stop is sent prematurely, keep its reply pending while the
+// old poll returns PLAYING and requests a position after Stop.
+func TestToolCastSignalCancelsPollBeforeStop(t *testing.T) {
+	for _, sig := range []syscall.Signal{syscall.SIGINT, syscall.SIGTERM} {
+		t.Run(sig.String(), func(t *testing.T) {
+			h := newTool(t)
+			h.playback(true, playbackFrame{"PLAYING", "0:00:01", "0:00:40"})
+			p := h.startCast(h.video("race.mp4"), false)
+			h.waitPosition(p)
+			transport, cancelled, stop, late := make(chan struct{}), make(chan struct{}), make(chan struct{}), make(chan struct{})
+			var firstPoll, firstStop, firstLate sync.Once
+			h.reply("GetTransportInfo", 200, "<CurrentTransportState>PLAYING</CurrentTransportState>", nil)
+			h.r.change(func() {
+				h.r.afterSOAP = func(ctx context.Context, action string) {
+					switch action {
+					case "GetTransportInfo":
+						firstPoll.Do(func() {
+							close(transport)
+							select {
+							case <-ctx.Done():
+								close(cancelled)
+							case <-stop:
+							case <-time.After(5 * time.Second):
+								t.Error("transport poll was neither cancelled nor released by Stop")
+							}
+						})
+					case "Stop":
+						firstStop.Do(func() {
+							close(stop)
+							select {
+							case <-cancelled:
+							case <-late:
+							case <-time.After(5 * time.Second):
+								// The client can finish cancellation before the
+								// server observes the closed socket. Give a late
+								// poll time to arrive before replying to Stop.
+							}
+						})
+					case "GetPositionInfo":
+						select {
+						case <-stop:
+							firstLate.Do(func() { close(late) })
+						default:
+						}
+					}
+				}
+			})
+			h.Within(10*time.Second, "the blocked transport poll", func() bool {
+				select {
+				case <-transport:
+					return true
+				default:
+					return false
+				}
+			})
+			p.Signal(sig)
+			h.Within(4*time.Second, "Stop after the signal without waiting for the blocked poll", func() bool {
+				select {
+				case <-stop:
+					return true
+				default:
+					return false
+				}
+			})
+			p.Wait().WantMatch(0, `casting race\.mp4\. Ctrl-C to stop\.\nplaying on the TV\.\n(position 1 40 PLAYING\n)+\nstopped\.\n`, "")
+			h.wantLastStop()
+		})
+	}
 }
 
 func (h *toolHome) wantLastStop() {
