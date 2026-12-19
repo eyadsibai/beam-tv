@@ -9,7 +9,6 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -19,29 +18,6 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/shared/wol"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/youtube"
 )
-
-// python runs a standard-library script with input as JSON on stdin, and
-// returns its JSON output; the test skips without python3.
-func python(t *testing.T, script string, input any) any {
-	t.Helper()
-	exe, err := exec.LookPath("python3")
-	if err != nil {
-		t.Skip("no python3 to compare with")
-	}
-	in, _ := json.Marshal(input)
-	cmd := exec.Command(exe, "-I", "-c", script)
-	cmd.Stdin = bytes.NewReader(in)
-	cmd.Env = append(os.Environ(), "XDG_CONFIG_HOME="+t.TempDir(), "XDG_STATE_HOME="+t.TempDir())
-	out, err := cmd.Output()
-	if err != nil {
-		t.Fatalf("python3: %v", err)
-	}
-	var v any
-	if err := json.Unmarshal(out, &v); err != nil {
-		t.Fatalf("python3's output: %v: %s", err, out)
-	}
-	return v
-}
 
 // What a pasted link gives, as the Python tvcommon.parse_youtube_id said before it went: the
 // rules are core/internal/shared/youtube's now, held to tests/link_cases.json too.
@@ -80,47 +56,72 @@ func TestYouTubeIDs(t *testing.T) {
 }
 
 func TestPythonCompatibleHelpers(t *testing.T) {
-	nums := []string{"1", " 2 ", "-3", "1_0", "+4", "x", "1.5", "", "٣", "_1"}
-	floats := []string{"0.3", " 2 ", "1e3", "inf", "nan", "x", "1_0.5", "-0", ".5", "5."}
-	want := python(t, `
-import json, sys, uuid
-nums, floats = json.load(sys.stdin)
-def num(f, s):
-    try:
-        v = f(s)
-        return v if v == v and abs(v) != float("inf") else str(v)
-    except ValueError:
-        return None
-print(json.dumps([[num(int, s) for s in nums], [num(float, s) for s in floats],
-                  str(uuid.uuid5(uuid.NAMESPACE_DNS, "host.lgtv")), ("ff" * 6 + "aabbccddeeff" * 16)]))`,
-		[]any{nums, floats}).([]any)
+	// The exact CPython input/output transcript of the former live comparison, including
+	// the UUID and MAC arguments that the old script and Go side supplied as constants.
+	b, err := os.ReadFile(filepath.Join("testdata", "cpython-compatible-helpers.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var oracle struct {
+		SourceCommit string `json:"source_commit"`
+		Oracle       struct {
+			Implementation string
+			Version        string
+			UnicodeVersion string `json:"unicode_version"`
+		}
+		Input struct {
+			Ints, Floats []string
+			UUIDName     string `json:"uuid_name"`
+			MAC          string
+		}
+		Expected []any
+	}
+	if err := json.Unmarshal(b, &oracle); err != nil {
+		t.Fatal(err)
+	}
+	if oracle.SourceCommit == "" || oracle.Oracle.Implementation != "CPython" || oracle.Oracle.Version == "" || oracle.Oracle.UnicodeVersion == "" {
+		t.Fatal("missing CPython helper provenance")
+	}
+	if len(oracle.Expected) != 4 || len(oracle.Input.Ints) == 0 || len(oracle.Input.Floats) == 0 || oracle.Input.UUIDName == "" || oracle.Input.MAC == "" {
+		t.Fatal("incomplete CPython helper transcript")
+	}
 	var ints, fls []any
-	for _, s := range nums {
+	for _, s := range oracle.Input.Ints {
 		if n, ok := pyInt(s); ok {
 			ints = append(ints, float64(n))
 		} else {
 			ints = append(ints, nil)
 		}
 	}
-	for _, s := range floats {
+	for _, s := range oracle.Input.Floats {
 		f, ok := pyFloat(s)
 		switch {
 		case !ok:
 			fls = append(fls, nil)
 		case f < -1e308:
-			fls = append(fls, "nan")
+			fls = append(fls, "nan") // the Go helper's negative-infinity sentinel
 		case f > 1e308:
 			fls = append(fls, "inf")
 		default:
 			fls = append(fls, f)
 		}
 	}
-	packet, _ := wol.Packet("aa:BB-cc.dd:ee:ff")
-	got := []any{ints, fls, youtube.UUID5DNS("host.lgtv"), hexOf(packet)}
-	gj, _ := json.Marshal(normalize(got))
-	wj, _ := json.Marshal(normalize(want))
-	if string(gj) != string(wj) {
-		t.Errorf("\n go     %s\n python %s", gj, wj)
+	packet, err := wol.Packet(oracle.Input.MAC)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := []any{ints, fls, youtube.UUID5DNS(oracle.Input.UUIDName), hexOf(packet)}
+	// JSON comparison preserves signed zero, which a numeric equality would lose.
+	gj, err := json.Marshal(got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wj, err := json.Marshal(oracle.Expected)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(gj, wj) {
+		t.Errorf("\n go     %s\n CPython %s", gj, wj)
 	}
 }
 
@@ -132,23 +133,6 @@ func hexOf(b []byte) string {
 		s.WriteByte(digits[c&15])
 	}
 	return s.String()
-}
-
-// normalize turns +Inf into "inf", as python3's output is read back.
-func normalize(v any) any {
-	switch t := v.(type) {
-	case []any:
-		out := make([]any, len(t))
-		for i, x := range t {
-			out[i] = normalize(x)
-		}
-		return out
-	case float64:
-		if t > 1e308 {
-			return "inf"
-		}
-	}
-	return v
 }
 
 // What was on before is kept per TV: the configured one by name, an LGTV_HOST elsewhere
