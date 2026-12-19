@@ -105,18 +105,14 @@ jobs:
         run: |
           BEAM_PROOF_PARENT_NET="$(readlink /proc/self/ns/net)"
           export BEAM_PROOF_PARENT_NET
-          setpriv --pdeathsig KILL unshare --user --map-root-user --net --mount --pid --fork --kill-child --mount-proc \
-            bash -euc '
-              mount --make-rprivate /
-              ip link set lo up
-              # Hide name-service and desktop sockets as well as USB adapters.
-              for d in /run/avahi-daemon /run/dbus /run/systemd/resolve /run/nscd /run/mdnsd /run/samba/winbindd "/run/user/$1" /dev/bus/usb; do
-                if [[ -d "$d" ]]; then mount -t tmpfs none "$d"
-                elif [[ -e "$d" ]]; then mount --bind /dev/null "$d"
-                fi
-              done
-              exec unshare --user --map-user="$1" --map-group="$2" -- setpriv --no-new-privs bash -euo pipefail -s
-            ' bash "$(id -u)" "$(id -g)" <<'SEALED'
+          # ADB shell commands may read stdin. Give the sealed shell a script
+          # file and /dev/null, so a child cannot consume the remaining tests.
+          payload="$(mktemp "$RUNNER_TEMP/beam-atv-payload.XXXXXX")"
+          proof=""
+          trap 'rm -f -- "$payload" "$proof"' EXIT
+          proof="$(mktemp "$RUNNER_TEMP/beam-atv-proof.XXXXXX")"
+          export BEAM_ATV_PROOF_FILE="$proof"
+          cat > "$payload" <<'SEALED'
           actual_net="$(readlink /proc/self/ns/net)"
           test -n "$BEAM_PROOF_PARENT_NET"
           test "$actual_net" != "$BEAM_PROOF_PARENT_NET"
@@ -178,19 +174,51 @@ jobs:
           # Re-run the Python client with its saved home as before (it may re-pair).
           # The native second run requires the saved pairing. A failed first run skips
           # only that client's second run, not the other client.
+          mark() {
+            printf '%s\n' "$1" >> "$BEAM_ATV_PROOF_FILE"
+            printf 'external client completed: %s\n' "$1"
+          }
           result=0
           if BEAM_EMULATOR=1 BEAM_EMULATOR_HOME="$RUNNER_TEMP/beam-emulator-python" uvx --with pytest pytest -v -rs tests/emulator; then
-            BEAM_EMULATOR=1 BEAM_EMULATOR_HOME="$RUNNER_TEMP/beam-emulator-python" uvx --with pytest pytest -v -rs tests/emulator || result=1
+            mark python-pair
+            if BEAM_EMULATOR=1 BEAM_EMULATOR_HOME="$RUNNER_TEMP/beam-emulator-python" uvx --with pytest pytest -v -rs tests/emulator; then
+              mark python-saved-home
+            else
+              result=1
+            fi
           else
             result=1
           fi
           if (cd core && BEAM_ANDROID_EMULATOR_TEST=1 BEAM_EMULATOR_HOME="$RUNNER_TEMP/beam-emulator-go" go test -race -count=1 -v ./internal/contract/androidemulator -run '^TestAndroidSDKEmulator$'); then
-            (cd core && BEAM_ANDROID_EMULATOR_TEST=1 BEAM_ANDROID_EMULATOR_REUSE_ONLY=1 BEAM_EMULATOR_HOME="$RUNNER_TEMP/beam-emulator-go" go test -race -count=1 -v ./internal/contract/androidemulator -run '^TestAndroidSDKEmulator$') || result=1
+            mark go-pair
+            if (cd core && BEAM_ANDROID_EMULATOR_TEST=1 BEAM_ANDROID_EMULATOR_REUSE_ONLY=1 BEAM_EMULATOR_HOME="$RUNNER_TEMP/beam-emulator-go" go test -race -count=1 -v ./internal/contract/androidemulator -run '^TestAndroidSDKEmulator$'); then
+              mark go-reuse
+            else
+              result=1
+            fi
           else
             result=1
           fi
+          if ((result == 0)); then mark complete; fi
           exit "$result"
           SEALED
+          setpriv --pdeathsig KILL unshare --user --map-root-user --net --mount --pid --fork --kill-child --mount-proc \
+            bash -euc '
+              mount --make-rprivate /
+              ip link set lo up
+              # Hide name-service and desktop sockets as well as USB adapters.
+              for d in /run/avahi-daemon /run/dbus /run/systemd/resolve /run/nscd /run/mdnsd /run/samba/winbindd "/run/user/$1" /dev/bus/usb; do
+                if [[ -d "$d" ]]; then mount -t tmpfs none "$d"
+                elif [[ -e "$d" ]]; then mount --bind /dev/null "$d"
+                fi
+              done
+              exec unshare --user --map-user="$1" --map-group="$2" -- setpriv --no-new-privs bash -euo pipefail "$3" </dev/null
+            ' bash "$(id -u)" "$(id -g)" "$payload"
+          # A successful child exit cannot substitute for four completed tests.
+          if [[ $(<"$proof") != $'python-pair\npython-saved-home\ngo-pair\ngo-reuse\ncomplete' ]]; then
+            echo "::error::Android parity payload did not complete all four client runs"
+            exit 1
+          fi
 
       - name: Emulator log on failure
         if: failure()

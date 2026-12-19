@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -14,6 +15,9 @@ import (
 // manager, device controls or sudo. The only adapter glob resolves into a
 // scratch directory. Every external command is a fixture on the private PATH.
 func TestVividWorkflowFindsTheRunningKernelsModule(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("the real workflow uses Linux sysfs and GNU stat/readlink")
+	}
 	workflow, err := os.ReadFile("../../../.github/workflows/emulators.yml")
 	if err != nil {
 		t.Fatal(err)
@@ -25,6 +29,14 @@ func TestVividWorkflowFindsTheRunningKernelsModule(t *testing.T) {
 		t.Fatal("missing loader script")
 	}
 	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Fatal(err)
+	}
+	readlink, err := exec.LookPath("readlink")
+	if err != nil {
+		t.Fatal(err)
+	}
+	helper, err := os.ReadFile("../../../.github/vivid-devices.sh")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -51,7 +63,7 @@ func TestVividWorkflowFindsTheRunningKernelsModule(t *testing.T) {
 		{name: "module_load_failed", kernel: "7.0.0-1020-azure", present: true, modprobeFails: true, wantFailure: true,
 			want: []string{"sudo modprobe vivid"}, forbid: []string{"sudo chmod", "cec-ctl"}},
 		{name: "non_virtual_adapter", kernel: "7.0.0-1020-azure", present: true, alienDriver: true, wantFailure: true,
-			want: []string{"readlink -f /sys/class/cec/cec1/device/driver"}, forbid: []string{"sudo chmod", "cec-ctl"}},
+			want: []string{"driver"}, forbid: []string{"sudo chmod", "cec-ctl"}},
 		{name: "unexpected_third_adapter", kernel: "7.0.0-1020-azure", present: true, extraAdapter: true, wantFailure: true,
 			forbid: []string{"sudo chmod", "cec-ctl"}},
 	} {
@@ -66,6 +78,13 @@ func TestVividWorkflowFindsTheRunningKernelsModule(t *testing.T) {
 				if err := os.WriteFile(filepath.Join(root, file), nil, 0600); err != nil {
 					t.Fatal(err)
 				}
+			}
+			makeVividSysfs(t, root, tc.alienDriver)
+			if err := os.Symlink(bash, filepath.Join(root, "bin/bash")); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(root, ".github/vivid-devices.sh"), []byte(vividScratchPaths(string(helper))), 0700); err != nil {
+				t.Fatal(err)
 			}
 			if tc.extraAdapter {
 				if err := os.WriteFile(filepath.Join(root, "dev/cec2"), nil, 0600); err != nil {
@@ -96,18 +115,19 @@ case "$name" in
       chmod) : ;;
       *) exit 97 ;;
     esac ;;
-  readlink)
-    case "$*" in
-      '-f /sys/class/cec/cec1/device/driver')
-        if [[ "$ALIEN" == 1 ]]; then printf '/sys/bus/pci/drivers/physical\n'; else printf '/sys/bus/platform/drivers/vivid\n'; fi ;;
-      '-f /sys/class/cec/cec0/device/driver') printf '/sys/bus/platform/drivers/vivid\n' ;;
-      *) exit 96 ;;
+  readlink) exec "$REAL_READLINK" "$@" ;;
+  stat)
+    case "${*: -1}" in
+      */cec0) echo '21b6 1:101:ed:0' ;;
+      */cec1) echo '21b6 1:102:ed:1' ;;
+      */video0) echo '21b6 1:201:51:0' ;;
+      *) exit 95 ;;
     esac ;;
   ls|cec-ctl|sed) : ;;
   *) exit 98 ;;
 esac
 `
-			for _, name := range []string{"bin/uname", "bin/modinfo", "bin/apt-cache", "bin/sudo", "bin/readlink", "bin/ls", "bin/cec-ctl", "bin/sed", ".github/apt-install.sh"} {
+			for _, name := range []string{"bin/uname", "bin/modinfo", "bin/apt-cache", "bin/sudo", "bin/readlink", "bin/stat", "bin/ls", "bin/cec-ctl", "bin/sed", ".github/apt-install.sh"} {
 				if err := os.WriteFile(filepath.Join(root, name), []byte(mock), 0700); err != nil {
 					t.Fatal(err)
 				}
@@ -120,9 +140,9 @@ esac
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
-			cmd := exec.CommandContext(ctx, bash, "--noprofile", "--norc", "-e", "-o", "pipefail", "-c", strings.ReplaceAll(script, "/dev/cec*", `"$ROOT/dev"/cec*`))
+			cmd := exec.CommandContext(ctx, bash, "--noprofile", "--norc", "-e", "-o", "pipefail", "-c", vividScratchPaths(script))
 			cmd.Dir = root
-			cmd.Env = []string{"PATH=" + filepath.Join(root, "bin"), "ROOT=" + root, "KERNEL=" + tc.kernel, "PKG=" + tc.pkg,
+			cmd.Env = []string{"PATH=" + filepath.Join(root, "bin"), "ROOT=" + root, "REAL_READLINK=" + readlink, "KERNEL=" + tc.kernel, "PKG=" + tc.pkg,
 				"PROVIDES=" + flag(tc.provides), "INSTALL_FAILS=" + flag(tc.installFails), "LOAD_FAILS=" + flag(tc.modprobeFails), "ALIEN=" + flag(tc.alienDriver),
 				"GITHUB_OUTPUT=" + filepath.Join(root, "output"), "GITHUB_ENV=" + filepath.Join(root, "env")}
 			out, err := cmd.CombinedOutput()
@@ -142,7 +162,7 @@ esac
 			}
 			wantEnv := ""
 			if tc.wantLoaded {
-				wantEnv = "BEAM_CEC_VIVID_ADAPTERS=" + filepath.Join(root, "dev/cec0") + " " + filepath.Join(root, "dev/cec1") + "\n"
+				wantEnv = "BEAM_CEC_VIVID_IDENTITIES=" + filepath.Join(root, "dev/cec0") + "=1:101:ed:0 " + filepath.Join(root, "dev/cec1") + "=1:102:ed:1\n"
 			}
 			if string(env) != wantEnv {
 				t.Errorf("pinned adapters = %q, want %q", env, wantEnv)
@@ -168,10 +188,63 @@ esac
 	}
 }
 
+// Real symlinks mirror Linux's CEC bus and video class, using a mock stat to
+// represent character-device metadata. The scratch tree has no real device.
+func makeVividSysfs(t *testing.T, root string, alien bool) {
+	t.Helper()
+	platform := filepath.Join(root, "sys/devices/platform/vivid.0")
+	driver := filepath.Join(root, "sys/bus/platform/drivers/vivid")
+	foreign := filepath.Join(root, "sys/bus/platform/drivers/physical")
+	bus := filepath.Join(root, "sys/bus/cec/devices")
+	chars := filepath.Join(root, "sys/dev/char")
+	video := filepath.Join(root, "sys/class/video4linux")
+	for _, dir := range []string{platform, driver, foreign, bus, chars, video} {
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	link := func(from, to string) {
+		t.Helper()
+		if err := os.Symlink(from, to); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if alien {
+		link(foreign, filepath.Join(platform, "driver"))
+	} else {
+		link(driver, filepath.Join(platform, "driver"))
+	}
+	for _, pair := range [][2]string{{"cec0", "237:0"}, {"cec1", "237:1"}, {"video4linux/video0", "81:0"}} {
+		node := filepath.Join(platform, pair[0])
+		if err := os.MkdirAll(node, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(node, "dev"), []byte(pair[1]+"\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		link(node, filepath.Join(chars, pair[1]))
+		if name := filepath.Base(node); name == "video0" {
+			link(node, filepath.Join(video, name))
+			link(platform, filepath.Join(node, "device"))
+		} else {
+			link(node, filepath.Join(bus, name))
+		}
+	}
+}
+
+func vividScratchPaths(script string) string {
+	// Do not grant the helper configurable sysfs/device roots in CI. Only
+	// this scratch copy redirects its fixed paths, with a private PATH.
+	return strings.NewReplacer("/dev/null", "/dev/null", "/sys/", "$ROOT/sys/", "/dev/", "$ROOT/dev/").Replace(script)
+}
+
 // The bus setup runs in a separate Actions step. Recheck its pinned adapter
 // pair and the video node before the first CEC or video ioctl; an intervening
 // replacement must fail even if initial vivid loading succeeded.
 func TestVividWorkflowRechecksAdaptersBeforeControl(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("the real workflow uses Linux sysfs and GNU stat/readlink")
+	}
 	workflow, err := os.ReadFile("../../../.github/workflows/emulators.yml")
 	if err != nil {
 		t.Fatal(err)
@@ -194,16 +267,52 @@ func TestVividWorkflowRechecksAdaptersBeforeControl(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, tc := range []struct {
-		name, alien string
-		wantFailure bool
-	}{
-		{"verified_pair", "", false}, {"replaced_cec", "cec1", true}, {"foreign_video", "video0", true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
+	readlink, err := exec.LookPath("readlink")
+	if err != nil {
+		t.Fatal(err)
+	}
+	helper, err := os.ReadFile("../../../.github/vivid-devices.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"verified_pair", "foreign_cec_driver", "foreign_video", "replaced_inode", "wrong_file_type", "wrong_device_number", "wrong_char_link", "missing_bus_link", "other_hardware", "missing_pin"} {
+		t.Run(name, func(t *testing.T) {
 			root := t.TempDir()
-			for _, file := range []string{"cec0", "cec1", "trace"} {
+			for _, dir := range []string{"dev", "bin", ".github"} {
+				if err := os.Mkdir(filepath.Join(root, dir), 0700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for _, file := range []string{"dev/cec0", "dev/cec1", "dev/video0", "trace"} {
 				if err := os.WriteFile(filepath.Join(root, file), nil, 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			makeVividSysfs(t, root, name == "foreign_cec_driver")
+			// Real scratch symlink mutations, no mknod, device opens or kernel changes.
+			switch name {
+			case "foreign_video":
+				link := filepath.Join(root, "sys/devices/platform/vivid.0/video4linux/video0/device")
+				if err := os.Remove(link); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink(filepath.Join(root, "sys/bus/platform/drivers/physical"), link); err != nil {
+					t.Fatal(err)
+				}
+			case "wrong_char_link":
+				link := filepath.Join(root, "sys/dev/char/237:1")
+				if err := os.Remove(link); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink(filepath.Join(root, "sys/devices/platform/vivid.0/cec0"), link); err != nil {
+					t.Fatal(err)
+				}
+			case "missing_bus_link":
+				if err := os.Remove(filepath.Join(root, "sys/bus/cec/devices/cec1")); err != nil {
+					t.Fatal(err)
+				}
+			case "other_hardware":
+				if err := os.WriteFile(filepath.Join(root, "dev/ttyUSB0"), nil, 0600); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -212,39 +321,58 @@ set -eu
 name=${0##*/}
 printf '%s %s\n' "$name" "$*" >> "$ROOT/trace"
 case "$name" in
-  readlink)
-    if [[ -n "$ALIEN" && "$*" == *"/$ALIEN/"* ]]; then echo /sys/bus/pci/drivers/physical; else echo /sys/bus/platform/drivers/vivid; fi ;;
+  readlink) exec "$REAL_READLINK" "$@" ;;
+  stat)
+    case "${*: -1}" in
+      */cec0) echo '21b6 1:101:ed:0' ;;
+      */cec1)
+        case "$FAIL" in
+          replaced_inode) echo '21b6 1:999:ed:1' ;;
+          wrong_file_type) echo '81a4 1:102:ed:1' ;;
+          wrong_device_number) echo '21b6 1:102:ed:2' ;;
+          *) echo '21b6 1:102:ed:1' ;;
+        esac ;;
+      */video0) echo '21b6 1:201:51:0' ;;
+      *) exit 95 ;;
+    esac ;;
   cec-ctl)
     if [[ "$*" == *cec0 ]]; then echo vid-cap; else echo playback; fi ;;
   *) exit 98 ;;
 esac
 `
 			bin := filepath.Join(root, "bin")
-			if err := os.Mkdir(bin, 0700); err != nil {
-				t.Fatal(err)
-			}
-			for _, name := range []string{"readlink", "cec-ctl"} {
-				if err := os.WriteFile(filepath.Join(bin, name), []byte(mock), 0700); err != nil {
+			for _, exe := range []string{"readlink", "stat", "cec-ctl"} {
+				if err := os.WriteFile(filepath.Join(bin, exe), []byte(mock), 0700); err != nil {
 					t.Fatal(err)
 				}
 			}
-			if err := os.Symlink(grep, filepath.Join(bin, "grep")); err != nil {
+			for exe, path := range map[string]string{"bash": bash, "grep": grep} {
+				if err := os.Symlink(path, filepath.Join(bin, exe)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := os.WriteFile(filepath.Join(root, ".github/vivid-devices.sh"), []byte(vividScratchPaths(string(helper))), 0700); err != nil {
 				t.Fatal(err)
+			}
+			pins := filepath.Join(root, "dev/cec0") + "=1:101:ed:0 " + filepath.Join(root, "dev/cec1") + "=1:102:ed:1"
+			if name == "missing_pin" {
+				pins = ""
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
-			cmd := exec.CommandContext(ctx, bash, "--noprofile", "--norc", "-e", "-o", "pipefail", "-c", strings.ReplaceAll(script, "/dev/cec*", `"$ROOT"/cec*`))
+			cmd := exec.CommandContext(ctx, bash, "--noprofile", "--norc", "-e", "-o", "pipefail", "-c", vividScratchPaths(script))
 			cmd.Dir = root
-			cmd.Env = []string{"PATH=" + bin, "ROOT=" + root, "ALIEN=" + tc.alien, "BEAM_CEC_VIVID_ADAPTERS=/dev/cec0 /dev/cec1"}
+			cmd.Env = []string{"PATH=" + bin, "ROOT=" + root, "REAL_READLINK=" + readlink, "FAIL=" + name, "BEAM_CEC_VIVID_IDENTITIES=" + pins}
 			out, err := cmd.CombinedOutput()
-			if ctx.Err() != nil || (err != nil) != tc.wantFailure {
-				t.Errorf("bus setup = %v, want failure %v: %s", err, tc.wantFailure, out)
+			wantFailure := name != "verified_pair"
+			if ctx.Err() != nil || (err != nil) != wantFailure {
+				t.Errorf("bus setup = %v, want failure %v: %s", err, wantFailure, out)
 			}
 			trace, err := os.ReadFile(filepath.Join(root, "trace"))
 			if err != nil {
 				t.Fatal(err)
 			}
-			if controlled := strings.Contains(string(trace), "cec-ctl"); controlled == tc.wantFailure {
+			if controlled := strings.Contains(string(trace), "cec-ctl"); controlled == wantFailure {
 				t.Errorf("unverified controls or missing valid controls:\n%s", trace)
 			}
 		})

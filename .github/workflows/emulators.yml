@@ -125,43 +125,27 @@ jobs:
           .github/apt-install.sh v4l-utils
           # one HDMI input (the TV's side) and one HDMI output (this computer's)
           sudo modprobe vivid n_devs=1 num_inputs=1 input_types=0x03 num_outputs=1 output_types=0x01
-          shopt -s nullglob
-          adapters=(/dev/cec*)
-          if (( ${#adapters[@]} != 2 )); then
-            echo "expected two vivid CEC adapters"
-            exit 1
-          fi
-          for d in "${adapters[@]}"; do
-            driver="$(readlink -f "/sys/class/cec/${d##*/}/device/driver")"
-            if [[ ${driver##*/} != vivid ]]; then
-              echo "refusing a non-vivid CEC adapter"
-              exit 1
-            fi
-          done
+          snapshot="$(bash .github/vivid-devices.sh cec)"
+          read -ra pins <<< "$snapshot"
+          adapters=("${pins[0]%%=*}" "${pins[1]%%=*}")
           sudo chmod a+rw "${adapters[@]}"
           ls -l "${adapters[@]}"
           for d in "${adapters[@]}"; do cec-ctl -d "$d" | sed -n '1,12p'; done
-          echo "BEAM_CEC_VIVID_ADAPTERS=${adapters[*]}" >> "$GITHUB_ENV"
+          echo "BEAM_CEC_VIVID_IDENTITIES=$snapshot" >> "$GITHUB_ENV"
           echo "loaded=1" >> "$GITHUB_OUTPUT"
 
       - name: A TV on the bus
         if: steps.vivid.outputs.loaded == '1'
         run: |
           tv="" player=""
-          read -ra adapters <<< "$BEAM_CEC_VIVID_ADAPTERS"
-          if (( ${#adapters[@]} != 2 )); then exit 1; fi
-          for d in "${adapters[@]}"; do
-            driver="$(readlink -f "/sys/class/cec/${d##*/}/device/driver")"
-            if [[ ${driver##*/} != vivid ]]; then
-              echo "refusing a non-vivid CEC adapter"
-              exit 1
-            fi
-          done
-          driver="$(readlink -f /sys/class/video4linux/video0/device/driver)"
-          if [[ ${driver##*/} != vivid ]]; then
-            echo "refusing a non-vivid video device"
+          snapshot="$(bash .github/vivid-devices.sh cec)"
+          if [[ $snapshot != "$BEAM_CEC_VIVID_IDENTITIES" ]]; then
+            echo "vivid CEC adapter identity changed"
             exit 1
           fi
+          read -ra pins <<< "$snapshot"
+          adapters=("${pins[0]%%=*}" "${pins[1]%%=*}")
+          bash .github/vivid-devices.sh video
           for d in "${adapters[@]}"; do
             if cec-ctl -d "$d" | grep -q 'vid-cap'; then tv=$d; else player=$d; fi
           done

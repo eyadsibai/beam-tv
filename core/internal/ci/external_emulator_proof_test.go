@@ -51,14 +51,19 @@ func TestAndroidExternalProofSharesOneSealedEmulator(t *testing.T) {
 	proofLines(t, sealed,
 		`BEAM_PROOF_PARENT_NET="$(readlink /proc/self/ns/net)"`,
 		`export BEAM_PROOF_PARENT_NET`,
+		`payload="$(mktemp "$RUNNER_TEMP/beam-atv-payload.XXXXXX")"`,
+		`proof="$(mktemp "$RUNNER_TEMP/beam-atv-proof.XXXXXX")"`,
+		`trap 'rm -f -- "$payload" "$proof"' EXIT`,
+		`export BEAM_ATV_PROOF_FILE="$proof"`,
+		`cat > "$payload" <<'SEALED'`,
 		`setpriv --pdeathsig KILL unshare --user --map-root-user --net --mount --pid --fork --kill-child --mount-proc \`,
 		`mount --make-rprivate /`,
 		`ip link set lo up`,
 		`for d in /run/avahi-daemon /run/dbus /run/systemd/resolve /run/nscd /run/mdnsd /run/samba/winbindd "/run/user/$1" /dev/bus/usb; do`,
 		`if [[ -d "$d" ]]; then mount -t tmpfs none "$d"`,
 		`elif [[ -e "$d" ]]; then mount --bind /dev/null "$d"`,
-		`exec unshare --user --map-user="$1" --map-group="$2" -- setpriv --no-new-privs bash -euo pipefail -s`,
-		`' bash "$(id -u)" "$(id -g)" <<'SEALED'`,
+		`exec unshare --user --map-user="$1" --map-group="$2" -- setpriv --no-new-privs bash -euo pipefail "$3" </dev/null`,
+		`' bash "$(id -u)" "$(id -g)" "$payload"`,
 		`SEALED`,
 	)
 	_, payload, found := strings.Cut(sealed, `<<'SEALED'`+"\n")
@@ -66,9 +71,16 @@ func TestAndroidExternalProofSharesOneSealedEmulator(t *testing.T) {
 		t.Fatal("the SDK and both test clients must run inside the sealed namespace payload")
 	}
 	payload, after, found := strings.Cut(payload, "\n          SEALED")
-	if !found || strings.TrimSpace(after) != "" {
-		t.Fatal("missing end of the sealed payload, or commands outside it")
+	if !found {
+		t.Fatal("missing end of the sealed script")
 	}
+	proofLines(t, after,
+		`exec unshare --user --map-user="$1" --map-group="$2" -- setpriv --no-new-privs bash -euo pipefail "$3" </dev/null`,
+		`' bash "$(id -u)" "$(id -g)" "$payload"`,
+		`if [[ $(<"$proof") != $'python-pair\npython-saved-home\ngo-pair\ngo-reuse\ncomplete' ]]; then`,
+		`echo "::error::Android parity payload did not complete all four client runs"`,
+		`exit 1`,
+	)
 	const guard = `(cd core && BEAM_ANDROID_EMULATOR_GUARD_CHECK=1 go test -count=1 -v ./internal/contract/androidemulator -run '^TestSealedLoopbackGuard$')`
 	const start = `scripts/android-tv-emulator start --headless`
 	const offline = `export UV_OFFLINE=1 GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local BEAM_CONTRACT_STRICT=1`
@@ -91,9 +103,11 @@ func TestAndroidExternalProofSharesOneSealedEmulator(t *testing.T) {
 		`test -x "$BEAM_ATV_CACHE/sdk/platform-tools/adb"`,
 		`test -f "$BEAM_ATV_CACHE/sdk/system-images/android-$BEAM_ATV_API_LEVEL/$BEAM_ATV_TAG/$BEAM_ATV_ABI/system.img"`,
 		`if BEAM_EMULATOR=1 BEAM_EMULATOR_HOME="$RUNNER_TEMP/beam-emulator-python" `+python+`; then`,
-		`BEAM_EMULATOR=1 BEAM_EMULATOR_HOME="$RUNNER_TEMP/beam-emulator-python" `+python+` || result=1`,
+		`mark python-pair`, `mark python-saved-home`,
 		`if (cd core && BEAM_ANDROID_EMULATOR_TEST=1 BEAM_EMULATOR_HOME="$RUNNER_TEMP/beam-emulator-go" go test -race -count=1 -v ./internal/contract/androidemulator -run '^TestAndroidSDKEmulator$'); then`,
-		`(cd core && BEAM_ANDROID_EMULATOR_TEST=1 BEAM_ANDROID_EMULATOR_REUSE_ONLY=1 BEAM_EMULATOR_HOME="$RUNNER_TEMP/beam-emulator-go" go test -race -count=1 -v ./internal/contract/androidemulator -run '^TestAndroidSDKEmulator$') || result=1`,
+		`if (cd core && BEAM_ANDROID_EMULATOR_TEST=1 BEAM_ANDROID_EMULATOR_REUSE_ONLY=1 BEAM_EMULATOR_HOME="$RUNNER_TEMP/beam-emulator-go" go test -race -count=1 -v ./internal/contract/androidemulator -run '^TestAndroidSDKEmulator$'); then`,
+		`mark go-pair`, `mark go-reuse`, `if ((result == 0)); then mark complete; fi`,
+		`printf '%s\n' "$1" >> "$BEAM_ATV_PROOF_FILE"`,
 		`timeout --kill-after=5s 50s scripts/android-tv-emulator stop || { ((status != 0)) || status=1; }`, `exit "$result"`,
 	)
 	adbStart := strings.Index(payload, "a start-server")
@@ -103,7 +117,7 @@ func TestAndroidExternalProofSharesOneSealedEmulator(t *testing.T) {
 	if strings.Index(payload, offline) >= strings.Index(payload, python) || strings.Count(payload, python) != 2 {
 		t.Error("both original Python test commands must run after offline mode is exported")
 	}
-	outside := strings.Replace(job, sealed, "", 1)
+	outside := strings.Replace(job, payload, "", 1)
 	for _, forbidden := range []string{"scripts/android-tv-emulator start", "scripts/android-tv-emulator adb", "scripts/android-tv-emulator stop", "BEAM_ANDROID_EMULATOR_TEST=1", "pytest -v -rs tests/emulator"} {
 		if strings.Contains(outside, forbidden) {
 			t.Errorf("device command escapes the sealed payload: %q", forbidden)
@@ -128,6 +142,22 @@ func TestVividAndRendererKeepTheirActualExternalProofs(t *testing.T) {
 		`run: scripts/tv-emulator run python3 -B -m unittest -v tests/emulator/test_dlna_renderer.py`,
 	)
 	cec := nativeJob(t, string(workflow), "cec")
+	loader := proofStep(t, cec, "Load vivid (a virtual HDMI input and output, joined by a CEC bus)")
+	bus := proofStep(t, cec, "A TV on the bus")
+	proofLines(t, loader,
+		`snapshot="$(bash .github/vivid-devices.sh cec)"`,
+		`echo "BEAM_CEC_VIVID_IDENTITIES=$snapshot" >> "$GITHUB_ENV"`,
+		`sudo chmod a+rw "${adapters[@]}"`,
+	)
+	proofLines(t, bus,
+		`snapshot="$(bash .github/vivid-devices.sh cec)"`,
+		`if [[ $snapshot != "$BEAM_CEC_VIVID_IDENTITIES" ]]; then`,
+		`bash .github/vivid-devices.sh video`,
+	)
+	if strings.Index(loader, "bash .github/vivid-devices.sh cec") >= strings.Index(loader, "sudo chmod") ||
+		strings.Index(bus, "bash .github/vivid-devices.sh video") >= strings.Index(bus, "cec-ctl -d") {
+		t.Error("verify the virtual device metadata before any CEC device control")
+	}
 	proofLines(t, proofStep(t, cec, "Prepare Beam and libCEC"),
 		`if: steps.vivid.outputs.loaded == '1'`, `id: cec_tools`,
 		`(cd core && go build -o ../.local/bin/beam ./cmd/beam)`,

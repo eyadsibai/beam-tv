@@ -136,3 +136,49 @@ esac
 		})
 	}
 }
+
+// The outer shell must reject a silent successful child that consumed or
+// otherwise skipped the rest of its payload. Read the exact workflow check.
+func TestAndroidProofRequiresFourClientCompletions(t *testing.T) {
+	workflow, err := os.ReadFile("../../../.github/workflows/android-tv-emulator.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	job := nativeJob(t, string(workflow), "emulator")
+	step := proofStep(t, job, "Android emulator parity in sealed loopback")
+	_, check, ok := strings.Cut(step, "          # A successful child exit cannot substitute for four completed tests.\n")
+	if !ok {
+		t.Fatal("the outer shell does not verify client completions")
+	}
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const complete = "python-pair\npython-saved-home\ngo-pair\ngo-reuse\ncomplete\n"
+	for _, tc := range []struct {
+		name, proof string
+		success     bool
+	}{
+		{"all_four", complete, true},
+		{"empty", "", false},
+		{"missing_python", strings.Replace(complete, "python-pair\n", "", 1), false},
+		{"missing_go_reuse", strings.Replace(complete, "go-reuse\n", "", 1), false},
+		{"missing_complete", strings.Replace(complete, "complete\n", "", 1), false},
+		{"duplicate", strings.Replace(complete, "go-pair\n", "go-pair\ngo-pair\n", 1), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "proof")
+			if err := os.WriteFile(path, []byte(tc.proof), 0600); err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			cmd := exec.CommandContext(ctx, bash, "--noprofile", "--norc", "-e", "-c", check)
+			cmd.Env = []string{"proof=" + path, "PATH="}
+			out, err := cmd.CombinedOutput()
+			if ctx.Err() != nil || (err == nil) != tc.success {
+				t.Errorf("outer check = %v, want success %v: %s", err, tc.success, out)
+			}
+		})
+	}
+}

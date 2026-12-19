@@ -23,7 +23,11 @@ import (
 	"time"
 )
 
-const vividDriver = "/sys/bus/platform/drivers/vivid"
+const (
+	vividDriver   = "bus/platform/drivers/vivid"
+	vividPlatform = "devices/platform/vivid.0"
+	cecBus        = "bus/cec/devices"
+)
 
 var cecName = regexp.MustCompile(`^cec(?:0|[1-9][0-9]*)$`)
 var vividRole = regexp.MustCompile(`^(vivid-[0-9]+)-vid-(cap|out)(?:[0-9]+)?$`)
@@ -35,7 +39,7 @@ var usbPeripheral = regexp.MustCompile(`^[0-9]+-[1-9]`)
 type cecNode struct {
 	name, driver, sysPath, charPath, sysDev string
 	mode                                    fs.FileMode
-	rdev                                    uint64
+	rdev, inode, fsDev                      uint64
 }
 
 func adapterName(adapter string) (string, error) {
@@ -58,7 +62,7 @@ func deviceNumber(text string) (uint64, error) {
 	return (major&0xfff)<<8 | (major&^uint64(0xfff))<<32 | minor&0xff | (minor&^uint64(0xff))<<12, nil
 }
 
-func validateNodes(adapter string, nodes []cecNode, classNames, otherHardware []string) error {
+func validateNodes(sysRoot, adapter string, nodes []cecNode, busNames, otherHardware []string) error {
 	name, err := adapterName(adapter)
 	if err != nil {
 		return err
@@ -67,7 +71,7 @@ func validateNodes(adapter string, nodes []cecNode, classNames, otherHardware []
 		return fmt.Errorf("other hardware adapters are visible; refusing libCEC enumeration: %q", otherHardware)
 	}
 	// The job loads exactly one vivid device with one HDMI input and output.
-	if len(nodes) != 2 || len(classNames) != 2 {
+	if len(nodes) != 2 || len(busNames) != 2 {
 		return fmt.Errorf("expected exactly the two vivid CEC adapters")
 	}
 	var seen []string
@@ -75,7 +79,7 @@ func validateNodes(adapter string, nodes []cecNode, classNames, otherHardware []
 		if !cecName.MatchString(node.name) || node.mode&os.ModeDevice == 0 || node.mode&os.ModeCharDevice == 0 || node.mode&os.ModeSymlink != 0 {
 			return fmt.Errorf("%s isn't a canonical CEC character device", node.name)
 		}
-		if node.driver != vividDriver || !strings.HasPrefix(node.sysPath, "/sys/devices/platform/vivid-") || filepath.Base(node.sysPath) != node.name || node.charPath != node.sysPath {
+		if node.driver != filepath.Join(sysRoot, vividDriver) || node.sysPath != filepath.Join(sysRoot, vividPlatform, node.name) || node.charPath != node.sysPath {
 			return fmt.Errorf("%s is not the vivid platform driver's CEC device", node.name)
 		}
 		dev, err := deviceNumber(node.sysDev)
@@ -85,10 +89,10 @@ func validateNodes(adapter string, nodes []cecNode, classNames, otherHardware []
 		seen = append(seen, node.name)
 	}
 	slices.Sort(seen)
-	want := slices.Clone(classNames)
+	want := slices.Clone(busNames)
 	slices.Sort(want)
 	if seen[0] == seen[1] || !slices.Equal(seen, want) || !slices.Contains(seen, name) {
-		return fmt.Errorf("visible CEC devices don't match configured vivid adapter and kernel class")
+		return fmt.Errorf("visible CEC devices don't match configured vivid adapter and kernel bus")
 	}
 	return nil
 }
@@ -109,17 +113,24 @@ func readCECNode(name string) (cecNode, error) {
 	if !ok {
 		return node, fmt.Errorf("cannot inspect device metadata")
 	}
-	node.mode, node.rdev = info.Mode(), uint64(stat.Rdev)
-	entry := "/sys/class/cec/" + name
+	node.mode, node.rdev, node.inode, node.fsDev = info.Mode(), uint64(stat.Rdev), stat.Ino, uint64(stat.Dev)
+	return readCECMetadata("/sys", node)
+}
+
+func readCECMetadata(sysRoot string, node cecNode) (cecNode, error) {
+	var err error
+	entry := filepath.Join(sysRoot, cecBus, node.name)
 	node.sysPath, err = filepath.EvalSymlinks(entry)
 	if err != nil {
 		return node, err
 	}
-	node.driver, err = filepath.EvalSymlinks(entry + "/device/driver")
+	// CEC devices belong to a bus, not a class. Their parent is the
+	// registered platform device supplied by the vivid driver.
+	node.driver, err = filepath.EvalSymlinks(filepath.Join(filepath.Dir(node.sysPath), "driver"))
 	if err != nil {
 		return node, err
 	}
-	data, err := os.ReadFile(entry + "/dev")
+	data, err := os.ReadFile(filepath.Join(node.sysPath, "dev"))
 	if err != nil {
 		return node, err
 	}
@@ -127,7 +138,7 @@ func readCECNode(name string) (cecNode, error) {
 	if _, err := deviceNumber(node.sysDev); err != nil {
 		return node, err
 	}
-	node.charPath, err = filepath.EvalSymlinks("/sys/dev/char/" + node.sysDev)
+	node.charPath, err = filepath.EvalSymlinks(filepath.Join(sysRoot, "dev/char", node.sysDev))
 	return node, err
 }
 
@@ -165,18 +176,26 @@ func scanVivid(adapter string) ([]cecNode, error) {
 			other = append(other, "usb:"+entry.Name())
 		}
 	}
-	classes, err := os.ReadDir("/sys/class/cec")
+	names, err := readCECBusNames("/sys")
+	if err != nil {
+		return nil, err
+	}
+	if err := validateNodes("/sys", adapter, nodes, names, other); err != nil {
+		return nil, err
+	}
+	return nodes, nil
+}
+
+func readCECBusNames(sysRoot string) ([]string, error) {
+	entries, err := os.ReadDir(filepath.Join(sysRoot, cecBus))
 	if err != nil {
 		return nil, err
 	}
 	var names []string
-	for _, entry := range classes {
+	for _, entry := range entries {
 		names = append(names, entry.Name())
 	}
-	if err := validateNodes(adapter, nodes, names, other); err != nil {
-		return nil, err
-	}
-	return nodes, nil
+	return names, nil
 }
 
 // cec-ctl is called with -d only after the complete sysfs/name check. Its
@@ -261,8 +280,8 @@ func TestVividOptInRejectsLocalAndUnspecifiedAdapters(t *testing.T) {
 
 func vividFixture() []cecNode {
 	return []cecNode{
-		{name: "cec0", driver: vividDriver, sysPath: "/sys/devices/platform/vivid-000/cec/cec0", charPath: "/sys/devices/platform/vivid-000/cec/cec0", sysDev: "237:0", mode: os.ModeDevice | os.ModeCharDevice, rdev: 237 << 8},
-		{name: "cec1", driver: vividDriver, sysPath: "/sys/devices/platform/vivid-000/cec/cec1", charPath: "/sys/devices/platform/vivid-000/cec/cec1", sysDev: "237:1", mode: os.ModeDevice | os.ModeCharDevice, rdev: 237<<8 | 1},
+		{name: "cec0", driver: filepath.Join("/sys", vividDriver), sysPath: "/sys/devices/platform/vivid.0/cec0", charPath: "/sys/devices/platform/vivid.0/cec0", sysDev: "237:0", mode: os.ModeDevice | os.ModeCharDevice, rdev: 237 << 8},
+		{name: "cec1", driver: filepath.Join("/sys", vividDriver), sysPath: "/sys/devices/platform/vivid.0/cec1", charPath: "/sys/devices/platform/vivid.0/cec1", sysDev: "237:1", mode: os.ModeDevice | os.ModeCharDevice, rdev: 237<<8 | 1},
 	}
 }
 
@@ -286,7 +305,7 @@ func TestVividDeviceNumberUsesLinuxMajorMinorLayout(t *testing.T) {
 
 func TestVividDeviceGuardRejectsRealOrMismatchedNodes(t *testing.T) {
 	names := []string{"cec0", "cec1"}
-	if err := validateNodes("/dev/cec1", vividFixture(), names, nil); err != nil {
+	if err := validateNodes("/sys", "/dev/cec1", vividFixture(), names, nil); err != nil {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct {
@@ -304,7 +323,7 @@ func TestVividDeviceGuardRejectsRealOrMismatchedNodes(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			nodes := vividFixture()
 			tc.mutate(nodes)
-			if err := validateNodes("/dev/cec1", nodes, names, nil); err == nil {
+			if err := validateNodes("/sys", "/dev/cec1", nodes, names, nil); err == nil {
 				t.Fatal("unsafe adapter accepted")
 			}
 		})
@@ -316,11 +335,11 @@ func TestVividDeviceGuardRejectsRealOrMismatchedNodes(t *testing.T) {
 		{"/dev/cec2", names, nil}, {"/dev/cec1", []string{"cec0", "cec2"}, nil},
 		{"/dev/cec1", names, []string{"ttyACM0"}}, {"/dev/cec1", names, []string{"usb:1-1"}},
 	} {
-		if err := validateNodes(tc.adapter, vividFixture(), tc.names, tc.other); err == nil {
+		if err := validateNodes("/sys", tc.adapter, vividFixture(), tc.names, tc.other); err == nil {
 			t.Errorf("unsafe setup accepted: %+v", tc)
 		}
 	}
-	if err := validateNodes("/dev/cec1", append(vividFixture(), cecNode{name: "cec2"}), names, nil); err == nil {
+	if err := validateNodes("/sys", "/dev/cec1", append(vividFixture(), cecNode{name: "cec2"}), names, nil); err == nil {
 		t.Fatal("unexpected third device accepted")
 	}
 }
@@ -529,5 +548,82 @@ func TestVividInputMakesComputerSource(t *testing.T) {
 	h := newVividHome(t)
 	if out := h.checkedBeam("input"); !strings.Contains(out, "showing this computer") {
 		t.Fatalf("input: %s", out)
+	}
+}
+
+// Mirror the CEC core's bus device links, direct platform parent and char
+// device links. No actual device nodes or sysfs are opened by this test.
+func TestVividMetadataUsesKernelBusTopology(t *testing.T) {
+	root := t.TempDir()
+	platform := filepath.Join(root, "devices/platform/vivid.0")
+	driver := filepath.Join(root, "bus/platform/drivers/vivid")
+	for _, path := range []string{platform, driver, filepath.Join(root, "bus/cec/devices"), filepath.Join(root, "dev/char")} {
+		mkdir(t, path)
+	}
+	link := func(from, to string) {
+		t.Helper()
+		if err := os.Symlink(from, to); err != nil {
+			t.Fatal(err)
+		}
+	}
+	link(driver, filepath.Join(platform, "driver"))
+	for i, name := range []string{"cec0", "cec1"} {
+		node := filepath.Join(platform, name)
+		mkdir(t, node)
+		number := fmt.Sprintf("237:%d", i)
+		if err := os.WriteFile(filepath.Join(node, "dev"), []byte(number+"\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		link(node, filepath.Join(root, "bus/cec/devices", name))
+		link(node, filepath.Join(root, "dev/char", number))
+	}
+	scan := func() error {
+		var nodes []cecNode
+		for i, name := range []string{"cec0", "cec1"} {
+			node, err := readCECMetadata(root, cecNode{name: name, mode: os.ModeDevice | os.ModeCharDevice, rdev: 237<<8 | uint64(i)})
+			if err != nil {
+				return err
+			}
+			nodes = append(nodes, node)
+		}
+		names, err := readCECBusNames(root)
+		if err != nil {
+			return err
+		}
+		return validateNodes(root, "/dev/cec1", nodes, names, nil)
+	}
+	if err := scan(); err != nil {
+		t.Fatalf("real kernel CEC bus topology refused: %v", err)
+	}
+	// The character link alone does not supply missing CEC bus registration.
+	if err := os.Remove(filepath.Join(root, "bus/cec/devices/cec0")); err != nil {
+		t.Fatal(err)
+	}
+	if err := scan(); err == nil {
+		t.Fatal("missing bus device accepted")
+	}
+	link(filepath.Join(platform, "cec0"), filepath.Join(root, "bus/cec/devices/cec0"))
+	if err := os.Remove(filepath.Join(root, "dev/char/237:0")); err != nil {
+		t.Fatal(err)
+	}
+	link(filepath.Join(platform, "cec1"), filepath.Join(root, "dev/char/237:0"))
+	if err := scan(); err == nil {
+		t.Fatal("foreign character link accepted")
+	}
+	if err := os.Remove(filepath.Join(root, "dev/char/237:0")); err != nil {
+		t.Fatal(err)
+	}
+	link(filepath.Join(platform, "cec0"), filepath.Join(root, "dev/char/237:0"))
+	if err := os.Remove(filepath.Join(platform, "driver")); err != nil {
+		t.Fatal(err)
+	}
+	if err := scan(); err == nil {
+		t.Fatal("missing platform driver accepted")
+	}
+	foreign := filepath.Join(root, "bus/platform/drivers/foreign")
+	mkdir(t, foreign)
+	link(foreign, filepath.Join(platform, "driver"))
+	if err := scan(); err == nil {
+		t.Fatal("foreign platform driver accepted")
 	}
 }
