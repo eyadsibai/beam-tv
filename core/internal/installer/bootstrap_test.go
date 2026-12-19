@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -226,16 +227,25 @@ func TestBootstrapParentSignalWaitsForChild(t *testing.T) {
 		t.Fatal(err)
 	}
 	script := bootstrapFunction(t, bootstrapSource(t), "run_child") + "\nrun_child \"$directory\" \"$child_tool\""
-	for _, sig := range []syscall.Signal{syscall.SIGTERM, syscall.SIGHUP, syscall.SIGINT} {
-		t.Run(sig.String(), func(t *testing.T) {
+	for _, tc := range []struct {
+		name, mode, returnZero string
+		sig                    syscall.Signal
+	}{
+		{"term", "bootstrap-child", "", syscall.SIGTERM},
+		{"hup", "bootstrap-child", "", syscall.SIGHUP},
+		{"int", "bootstrap-child", "", syscall.SIGINT},
+		{"child-exits-zero", "bootstrap-child", "1", syscall.SIGTERM},
+		{"non-notifying-compiler-and-worker", "group-parent", "", syscall.SIGINT},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()
 			ready, cleaned, release := filepath.Join(root, "ready"), filepath.Join(root, "cleaned"), filepath.Join(root, "release")
 			t.Cleanup(func() { _ = os.WriteFile(release, nil, 0o600) })
 			ctx, cancel := context.WithTimeout(t.Context(), 12*time.Second)
 			defer cancel()
 			cmd := exec.CommandContext(ctx, bash, "--noprofile", "--norc", "-euo", "pipefail", "-c", script, "fixture")
-			cmd.Env = []string{"PATH=", "directory=" + root, "child_tool=" + testExecutable(t), helperMode + "=bootstrap-child",
-				"BEAM_INSTALLER_RECEIPT=" + ready, "BEAM_INSTALLER_CLEANED=" + cleaned, "BEAM_INSTALLER_RELEASE=" + release}
+			cmd.Env = []string{"PATH=", "directory=" + root, "child_tool=" + testExecutable(t), helperMode + "=" + tc.mode,
+				"BEAM_INSTALLER_EXIT_ZERO=" + tc.returnZero, "BEAM_INSTALLER_RECEIPT=" + ready, "BEAM_INSTALLER_CLEANED=" + cleaned, "BEAM_INSTALLER_RELEASE=" + release}
 			cmd.Stdout, cmd.Stderr = io.Discard, io.Discard
 			if err := cmd.Start(); err != nil {
 				t.Fatal(err)
@@ -260,20 +270,39 @@ func TestBootstrapParentSignalWaitsForChild(t *testing.T) {
 			// Deliberately send the signal only to the Bash parent, never to
 			// the process group. The child must receive the forwarding and
 			// finish its cleanup before the parent returns.
-			if err := cmd.Process.Signal(sig); err != nil {
+			if err := cmd.Process.Signal(tc.sig); err != nil {
 				t.Fatal(err)
 			}
 			select {
 			case err := <-done:
 				var exited *exec.ExitError
-				if !errors.As(err, &exited) || exited.ExitCode() != 128+int(sig) {
-					t.Errorf("parent status after %v: %v", sig, err)
+				if !errors.As(err, &exited) || exited.ExitCode() != 128+int(tc.sig) {
+					t.Errorf("parent status after %v: %v", tc.sig, err)
 				}
 			case <-time.After(3 * time.Second):
 				t.Fatal("bootstrap parent did not finish after signal")
 			}
-			if _, err := os.Stat(cleaned); err != nil {
-				t.Errorf("parent exited before the dummy child handled %v: %v", sig, err)
+			if tc.mode == "bootstrap-child" {
+				if _, err := os.Stat(cleaned); err != nil {
+					t.Errorf("parent exited before the dummy child handled %v: %v", tc.sig, err)
+				}
+			} else {
+				raw, err := os.ReadFile(ready)
+				if err != nil {
+					t.Fatal(err)
+				}
+				pid, err := strconv.Atoi(string(raw))
+				if err != nil || pid <= 0 {
+					t.Fatalf("dummy worker PID %q: %v", raw, err)
+				}
+				deadline := time.Now().Add(2 * time.Second)
+				for time.Now().Before(deadline) {
+					if errors.Is(syscall.Kill(pid, 0), syscall.ESRCH) || processIsZombie(pid) {
+						return
+					}
+					time.Sleep(10 * time.Millisecond)
+				}
+				t.Fatal("bootstrap left the dummy compiler worker running")
 			}
 		})
 	}

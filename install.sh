@@ -74,23 +74,32 @@ build_failed() {
 }
 
 run_child() {
-  local directory=$1 child= pending= status=0
+  local directory=$1 child= pending= interrupted=0 status=0 monitor=0
   shift
-  # A signal sent to this wrapper alone must reach the active child as well.
-  # Wait through an interrupted wait so its cleanup finishes before ours.
-  trap 'pending=INT; [[ -z $child ]] || kill -INT "$child" 2>/dev/null || :' INT
-  trap 'pending=TERM; [[ -z $child ]] || kill -TERM "$child" 2>/dev/null || :' TERM
-  trap 'pending=HUP; [[ -z $child ]] || kill -HUP "$child" 2>/dev/null || :' HUP
+  # A wrapper-only signal must reach the child and its workers. Bash normally
+  # starts background commands with SIGINT ignored. Launch in a separate job
+  # group so even a compiler without its own signal handler can be interrupted.
+  # Restore the caller's monitor mode before waiting to avoid job notices.
+  [[ $- != *m* ]] || monitor=1
+  trap 'pending=INT; (( interrupted )) || interrupted=130; [[ -z $child ]] || kill -INT -- "-$child" 2>/dev/null || :' INT
+  trap 'pending=TERM; (( interrupted )) || interrupted=143; [[ -z $child ]] || kill -TERM -- "-$child" 2>/dev/null || :' TERM
+  trap 'pending=HUP; (( interrupted )) || interrupted=129; [[ -z $child ]] || kill -HUP -- "-$child" 2>/dev/null || :' HUP
+  set -m
   (cd "$directory" && exec "$@") <&0 &
   child=$!
-  if [[ -n $pending ]]; then kill -s "$pending" "$child" 2>/dev/null || :; fi
+  if (( ! monitor )); then set +m; fi
+  if [[ -n $pending ]]; then kill -s "$pending" -- "-$child" 2>/dev/null || :; fi
   while :; do
     pending=
     status=0
     wait "$child" || status=$?
+    # An interrupted wait can return before the child has cleaned up.
     if [[ -z $pending ]] || ! kill -0 "$child" 2>/dev/null; then break; fi
   done
   trap - INT TERM HUP
+  # A child may handle a signal and finish with an ordinary status. Preserve
+  # the wrapper's interruption so a cancelled build cannot start installation.
+  if (( interrupted )); then return "$interrupted"; fi
   return "$status"
 }
 

@@ -107,6 +107,9 @@ func processFixture(mode string, args []string) int {
 				if err := os.WriteFile(os.Getenv("BEAM_INSTALLER_CLEANED"), nil, 0o600); err != nil {
 					return 65
 				}
+				if os.Getenv("BEAM_INSTALLER_EXIT_ZERO") == "1" {
+					return 0
+				}
 				return 128 + int(sig.(syscall.Signal))
 			default:
 			}
