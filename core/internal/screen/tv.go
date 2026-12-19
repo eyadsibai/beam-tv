@@ -187,10 +187,12 @@ func (s *Screen) openMoonlight(ctx context.Context) error {
 		if !s.TV.OpensAfresh() {
 			// Also when it isn't on the screen: an LG TV keeps apps running behind the one shown
 			if fg == s.TV.App() {
-				s.closed = true
 				if s.before != "" {
-					note(s.closedFile(), "yes")
+					if err := note(s.closedFile(), "yes"); err != nil {
+						return err
+					}
 				}
+				s.closed = true
 			}
 			s.did(ctx, offPatience, s.TV.Close)
 			s.pause(ctx, time.Second)
@@ -338,7 +340,10 @@ func (s *Screen) leaveMoonlight(ctx context.Context) bool {
 	switch {
 	case fg == s.TV.App():
 		if app != "" { // stopped after the Close, the next off finds no Moonlight to leave
-			note(s.closedFile(), "yes")
+			if err := note(s.closedFile(), "yes"); err != nil {
+				s.warn("couldn't put back %s: %v (beam screen off tries again)", theApp, err)
+				return false
+			}
 		}
 		closed = s.did(ctx, offPatience, s.TV.Close)
 	case fg == "" && (streaming || s.waitsForMoonlight()):
