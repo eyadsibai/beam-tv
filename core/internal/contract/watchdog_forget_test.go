@@ -116,10 +116,10 @@ func TestWatch_ForgottenGroupIsLeftAlone(t *testing.T) {
 	}
 }
 
-// The actual Process stop path must reap the process and, where group registrations are
-// used, report that its group is no longer owned. Observe the real watchdog pipe,
-// forwarding every message.
-func TestProcessStopForgetsGroup(t *testing.T) {
+// stopWithWatchdogMessages exercises the actual Process stop path and observes the
+// real watchdog pipe, forwarding every message. The process must have been reaped.
+func stopWithWatchdogMessages(t *testing.T) (int, string) {
+	t.Helper()
 	h := New(t)
 	var told output
 	w := run.watchdog
@@ -134,18 +134,5 @@ func TestProcessStopForgetsGroup(t *testing.T) {
 	p := h.Program("sleep", "120")
 	p.stop()
 	p.Wait().Want(-int(syscall.SIGKILL), "", "")
-	messages := told.String()
-	if runtime.GOOS == "linux" {
-		// Linux's watchdog finds processes by HOME and does not register groups.
-		if messages != "" {
-			t.Errorf("unexpected watchdog group messages: %q", messages)
-		}
-		return
-	}
-	lines := strings.Split(strings.TrimSuffix(messages, "\n"), "\n")
-	start := fmt.Sprintf("+ %d ", p.PID())
-	stop := fmt.Sprintf("- %d", p.PID())
-	if len(lines) != 2 || !strings.HasPrefix(lines[0], start) || len(lines[0]) <= len(start) || lines[1] != stop {
-		t.Errorf("watchdog messages %q, want %q with start time then %q", lines, start, stop)
-	}
+	return p.PID(), told.String()
 }
