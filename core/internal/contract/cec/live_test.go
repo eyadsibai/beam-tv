@@ -181,7 +181,7 @@ func TestClientGone_ItEndsBeforeItReadsItsCommand(t *testing.T) {
 	h.Stub("cec-client", "exec <&-\necho 'ERROR:   unable to open the device on port auto'\nexit 1")
 	for range 8 {
 		for _, args := range [][]string{{"on"}, {"off"}, {"tv", "on"}} {
-			h.Beam(args...).Want(1, "", noAdapter)
+			h.Beam(args...).Want(1, "", unknownAdapter)
 		}
 	}
 }
