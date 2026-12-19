@@ -345,7 +345,7 @@ func media(ctx context.Context, c *castv2.Conn, cmd string, build func() (string
 		err = castv2.ErrClosed
 	}
 	if err != nil {
-		return mediaFailed(cmd, request, err)
+		return mediaFailed(c, st.TransportID, cmd, request, err)
 	}
 	return nil
 }

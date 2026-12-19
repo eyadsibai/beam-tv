@@ -149,9 +149,13 @@ func failed(what, request string, err error) error {
 
 // mediaFailed reports a refusal using only a documented reason or the
 // protocol's response type, or says when there is no session to play or pause.
-func mediaFailed(action, request string, err error) error {
+func mediaFailed(c *castv2.Conn, transport, action, request string, err error) error {
 	if errors.Is(err, castv2.ErrNoSession) && (action == "play" || action == "pause") {
-		return device.Wrap(device.ErrCantDo, "nothing is playing on the Cast device", err)
+		// An app that hasn't answered its media status isn't known to be idle.
+		_, known := c.Media(transport)
+		if c.Err() == nil && (transport == "" || known) {
+			return device.Wrap(device.ErrCantDo, "nothing is playing on the Cast device", err)
+		}
 	}
 	var re castv2.RefusedError
 	if errors.As(err, &re) {
@@ -216,11 +220,11 @@ func (s *session) Media(ctx context.Context, action string) error {
 		if action == "stop" {
 			return nil // nothing to stop, now that we've asked
 		}
-		return mediaFailed(action, action, castv2.ErrNoSession)
+		return mediaFailed(s.c, st.TransportID, action, action, castv2.ErrNoSession)
 	}
 	_, err := s.c.MediaCommand(ctx, st.TransportID, command, nil)
 	if err != nil {
-		return mediaFailed(action, action, err)
+		return mediaFailed(s.c, st.TransportID, action, action, err)
 	}
 	return nil
 }

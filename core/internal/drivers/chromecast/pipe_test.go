@@ -447,6 +447,22 @@ func TestPipeMedia(t *testing.T) {
 	h.says(`{"id": 1, "cmd": "pause"}`, `{"id": 1, "error": "nothing is playing on the Cast device"}`)
 }
 
+func TestPipeMediaUnansweredStatus(t *testing.T) {
+	d, _ := fakeDevice(t)
+	old := mediaWait
+	mediaWait = 100 * time.Millisecond
+	t.Cleanup(func() { mediaWait = old })
+	h := start(t, d).ready()
+	d.Launch(castv2.MediaReceiver)
+	set(d, func() { d.Silent = true })
+	d.SayStatus()
+	h.until(`"app_id": "CC1AD845"`)
+	h.says(`{"id": 1, "cmd": "pause"}`, `{"id": 1, "error": "the Cast device didn't pause (Failed to execute pause.)"}`)
+	if p := d.Payloads("media", "PAUSE"); len(p) != 0 {
+		t.Errorf("unanswered status led to a PAUSE: %v", p)
+	}
+}
+
 func TestPipeYouTube(t *testing.T) {
 	d, _ := fakeDevice(t)
 	told := fakeLounge(t, false)

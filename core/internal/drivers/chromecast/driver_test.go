@@ -290,6 +290,24 @@ func TestMedia(t *testing.T) {
 	}
 }
 
+// No status reply from an active app doesn't establish that nothing is playing.
+func TestMediaUnansweredStatus(t *testing.T) {
+	d, drv := fakeDevice(t)
+	d.Launch(castv2.MediaReceiver)
+	s := connect(t, drv)
+	old := mediaWait
+	mediaWait = 100 * time.Millisecond
+	t.Cleanup(func() { mediaWait = old })
+	set(d, func() { d.Silent = true })
+	err := s.Media(context.Background(), "pause")
+	if !errors.Is(err, device.ErrRefused) || err.Error() != "the Cast device didn't pause (Failed to execute pause.)" {
+		t.Errorf("unanswered media status: %v", err)
+	}
+	if slices.Contains(d.Types("receiver"), "LAUNCH") || slices.Contains(d.Types("media"), "PAUSE") {
+		t.Errorf("sent %v", d.Received())
+	}
+}
+
 func TestCant(t *testing.T) {
 	_, drv := fakeDevice(t)
 	s := connect(t, drv)
