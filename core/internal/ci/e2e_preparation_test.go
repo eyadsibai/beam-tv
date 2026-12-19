@@ -6,9 +6,8 @@ import (
 	"testing"
 )
 
-// While the retained Python E2E journeys use lg.Sim, its Python dependencies
-// must be prepared before entering the sealed network. Sonos uses the staged
-// native simulator alone.
+// The retained E2E journeys resolve both native simulators before entering
+// their sealed network. The LG adapter also verifies its executable with --help.
 func TestE2EPreparesTheSimulatorsItActuallyUses(t *testing.T) {
 	python, err := os.ReadFile("../../../tests/e2e/e2e.py")
 	if err != nil {
@@ -19,14 +18,21 @@ func TestE2EPreparesTheSimulatorsItActuallyUses(t *testing.T) {
 		t.Fatal("missing E2E prepare entry point")
 	}
 	prepare, _, _ = strings.Cut(prepare, "\nif __name__")
-	legacy := strings.Index(prepare, "argv = lg.sim_argv()")
+	lg := strings.Index(prepare, "argv = lg.sim_argv()")
 	warm := strings.Index(prepare, `subprocess.run([*argv, "--help"]`)
 	sonos := strings.Index(prepare, `sim_binary("sonos-sim")`)
-	if legacy < 0 || warm <= legacy {
-		t.Error("prepare must warm the Python LG simulator with --help before the seal")
+	if lg < 0 || warm <= lg {
+		t.Error("prepare must resolve and check the native LG simulator before the seal")
 	}
-	if sonos < 0 || strings.Contains(prepare, `"lg-sim"`) {
-		t.Error("prepare must resolve only the native Sonos simulator")
+	if sonos < 0 {
+		t.Error("prepare must resolve the native Sonos simulator")
+	}
+	adapter, err := os.ReadFile("../../../tests/contract/lg_harness.py")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(adapter), `sim_binary("lg-sim")`) {
+		t.Error("the LG adapter must use the shared native simulator resolver")
 	}
 
 	runner, err := os.ReadFile("../../../tests/e2e/run")
@@ -34,10 +40,11 @@ func TestE2EPreparesTheSimulatorsItActuallyUses(t *testing.T) {
 		t.Fatal(err)
 	}
 	shell := string(runner)
-	build := strings.Index(shell, "./cmd/sonos-sim")
+	lgBuild := strings.Index(shell, "./cmd/lg-sim")
+	sonosBuild := strings.Index(shell, "./cmd/sonos-sim")
 	preflight := strings.Index(shell, "python3 -B tests/e2e/e2e.py --prepare")
 	seal := strings.Index(shell, "unshare --user --map-current-user")
-	if build < 0 || preflight <= build || seal <= preflight || strings.Contains(shell, "./cmd/lg-sim") {
-		t.Error("the runner must stage only Sonos and prepare both simulators before unshare")
+	if lgBuild < 0 || sonosBuild < 0 || preflight <= lgBuild || preflight <= sonosBuild || seal <= preflight {
+		t.Error("the runner must stage and prepare both native simulators before unshare")
 	}
 }
