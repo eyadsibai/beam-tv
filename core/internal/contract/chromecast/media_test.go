@@ -7,6 +7,10 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
+
+	driver "github.com/eyadsibai/beam-tv/core/internal/drivers/chromecast"
+	"github.com/eyadsibai/beam-tv/core/internal/py"
 )
 
 // The simulator records this URL without fetching it.
@@ -66,6 +70,39 @@ func TestMedia_RefusedByApp(t *testing.T) {
 	if media := h.state().Media; media == nil || media.State != "PAUSED" {
 		t.Errorf("pause after reset: %+v", media)
 	}
+}
+
+// The caster's native connection uses the same result as the former pipe.
+// Exercise it with the real TLS fixture, including a refused STOP.
+func TestMedia_CasterRefusedByApp(t *testing.T) {
+	h := newCast(t)
+	h.playing("PLAYING")
+	s, err := driver.Connect(t.Context(), h.sim.Host())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.Close)
+	for _, refusal := range []struct{ reason, want string }{
+		{"NOT_SUPPORTED", "NOT_SUPPORTED"},
+		{"private provider note", "INVALID_REQUEST"},
+	} {
+		h.sim.Set(map[string]any{"refuse_media": refusal.reason})
+		for _, cmd := range []string{"play", "pause", "stop", "seek"} {
+			req := py.NewObject().Set("cmd", cmd)
+			if cmd == "seek" {
+				req.Set("t", py.Number("12.5"))
+			}
+			out, err := s.Do(3*time.Second, req)
+			want := fmt.Sprintf("the Cast device's app refused to %s (%s)", cmd, refusal.want)
+			if out != nil || err == nil || err.Error() != want {
+				t.Errorf("refused %s: got %v %v, want %q", cmd, out, err, want)
+			}
+			if media := h.state().Media; media == nil || media.State != "PLAYING" {
+				t.Errorf("refused %s changed media to %+v", cmd, media)
+			}
+		}
+	}
+	h.wantTypeCount("receiver", "LAUNCH", 0)
 }
 
 func TestMedia_NothingPlaying(t *testing.T) {
