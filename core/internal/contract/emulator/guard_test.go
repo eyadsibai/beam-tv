@@ -3,6 +3,7 @@
 package emulator
 
 import (
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -92,7 +93,9 @@ func TestEmulatorHTTPIsDirectBoundedAndDoesNotFollowRedirects(t *testing.T) {
 	if code != http.StatusFound || headers.Get("Location") != "/target" {
 		t.Fatalf("redirect followed or lost: HTTP %d, %q", code, headers.Get("Location"))
 	}
-	if _, _, _, err := TryRequestHeaders(t, Computer, port, "GET", "/slow", nil, nil, 100*time.Millisecond); err == nil {
-		t.Fatal("slow device request didn't report timeout")
+	_, _, _, err = TryRequestHeaders(t, Computer, port, "GET", "/slow", nil, nil, 100*time.Millisecond)
+	var timeout net.Error
+	if !errors.As(err, &timeout) || !timeout.Timeout() {
+		t.Fatalf("slow device request didn't report timeout: %v", err)
 	}
 }

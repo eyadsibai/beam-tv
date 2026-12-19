@@ -660,47 +660,92 @@ func TestLG_TheRealTVsReadOnlyCalls(t *testing.T) {
 	lgContains(t, why, "404")
 }
 
+type lgPipeOutput interface {
+	Out() string
+	Err() string
+	Ended() bool
+}
+
 // lgPipe reads complete stdout lines in their original order. Partial writes
 // are left unread until the final newline arrives.
 type lgPipe struct {
 	t    *testing.T
-	p    *contract.Process
+	p    lgPipeOutput
 	seen int
+}
+
+func (p *lgPipe) scan(pred func(lgFields) bool) bool {
+	text := p.p.Out()[p.seen:]
+	for {
+		line, rest, ok := strings.Cut(text, "\n")
+		if !ok {
+			return false
+		}
+		p.seen += len(line) + 1
+		text = rest
+		if pred(lgJSON(p.t, line)) {
+			return true
+		}
+	}
 }
 
 func (p *lgPipe) until(what string, pred func(lgFields) bool) {
 	p.t.Helper()
 	Wait(p.t, what, func() bool {
-		text := p.p.Out()[p.seen:]
-		for {
-			line, rest, ok := strings.Cut(text, "\n")
-			if !ok {
-				break
-			}
-			p.seen += len(line) + 1
-			text = rest
-			if pred(lgJSON(p.t, line)) {
-				return true
-			}
+		if p.scan(pred) {
+			return true
 		}
 		if p.p.Ended() {
+			// Ended guarantees the final output has arrived, even if it was
+			// written after our previous snapshot.
+			if p.scan(pred) {
+				return true
+			}
 			p.t.Fatalf("pipe ended before %s: stdout %q, stderr %q", what, p.p.Out(), p.p.Err())
 		}
 		return false
 	})
 }
 
+// A process can finish collecting stdout after the poll's snapshot but before
+// its completion check. This fixture makes that exact ordering deterministic.
+type lgFinishingPipe struct {
+	out, final string
+}
+
+func (p *lgFinishingPipe) Out() string { return p.out }
+func (p *lgFinishingPipe) Err() string { return "" }
+func (p *lgFinishingPipe) Ended() bool {
+	p.out = p.final
+	return true
+}
+
+func TestLGPipeReadsLastCompleteLineWhenProcessEnds(t *testing.T) {
+	const first = "{\"ready\":true}\n"
+	const last = "{\"power\":\"Active Standby\"}\n"
+	stream := &lgFinishingPipe{out: first + last[:len(last)-1], final: first + last}
+	p := lgPipe{t: t, p: stream}
+	var events []lgFields
+	p.until("Active Standby event", func(m lgFields) bool {
+		events = append(events, m)
+		return m["power"] == "Active Standby"
+	})
+	lgEqual(t, "events in order", events, []lgFields{{"ready": true}, {"power": "Active Standby"}})
+	lgEqual(t, "read offset", p.seen, len(first+last))
+}
+
 func TestLG_TurningOffSaysSoToSubscribers(t *testing.T) {
 	h := lgTVHome(t, true)
-	p := lgPipe{t: t, p: h.Start("tv", "pipe")}
+	process := h.Start("tv", "pipe")
+	p := lgPipe{t: t, p: process}
 	p.until("pipe ready", func(m lgFields) bool { return m["ready"] == true })
 	lgOK(t, lgTV(h, "off"))
 	p.until("Active Standby event", func(m lgFields) bool { return m["power"] == "Active Standby" })
 	// The pipe can exit on its own after the standby event. Ending stdin
 	// and reaping it works in either ordering, without racing a group kill.
-	p.p.CloseInput()
-	Wait(t, "pipe to stop after standby", p.p.Ended)
-	p.p.Wait()
+	process.CloseInput()
+	Wait(t, "pipe to stop after standby", process.Ended)
+	process.Wait()
 	lgSet(t, lgFields{"power": "on"})
 	Wait(t, "the TV to come back", func() bool { return lgState(t)["power"] == "Active" })
 }
@@ -744,7 +789,8 @@ func TestLG_DescriptionIsXMLWhateverTheName(t *testing.T) {
 
 func TestLG_PipeFollowsTheTVAndSendsInput(t *testing.T) {
 	h := lgTVHome(t, true)
-	p := lgPipe{t: t, p: h.Start("tv", "pipe")}
+	process := h.Start("tv", "pipe")
+	p := lgPipe{t: t, p: process}
 	p.until("pipe ready", func(m lgFields) bool { return m["ready"] == true })
 	p.until("Live TV", func(m lgFields) bool { return m["app"] == lgLive })
 	lgSet(t, lgFields{"app": "youtube.leanback.v4"})
@@ -754,12 +800,12 @@ func TestLG_PipeFollowsTheTVAndSendsInput(t *testing.T) {
 
 	// Pointer and SSAP commands travel on separate connections. Wait for each
 	// original group before sending the next.
-	p.p.Write("key down\nmove 5 -3\nclick\nscroll 2\n")
+	process.Write("key down\nmove 5 -3\nclick\nscroll 2\n")
 	Wait(t, "the pointer commands to arrive", func() bool {
 		s := lgState(t)
 		return slices.Contains(lgArray(t, s["keys"]), "DOWN") && len(lgArray(t, s["pointer"])) == 3
 	})
-	p.p.Write("text abc\ndel 1\nenter\n")
+	process.Write("text abc\ndel 1\nenter\n")
 	Wait(t, "the typing to arrive", func() bool { return slices.Contains(lgArray(t, lgState(t)["keys"]), "ENTER") })
 	s := lgState(t)
 	lgEqual(t, "keys", s["keys"], []any{"DOWN", "ENTER"})
@@ -777,7 +823,7 @@ func TestLG_PipeFollowsTheTVAndSendsInput(t *testing.T) {
 	lgEqual(t, "pointer dy", first["dy"], "-3")
 	lgEqual(t, "text", s["text"], "ab")
 
-	p.p.CloseInput()
-	Wait(t, "pipe to stop after stdin ends", p.p.Ended)
-	p.p.Wait()
+	process.CloseInput()
+	Wait(t, "pipe to stop after stdin ends", process.Ended)
+	process.Wait()
 }

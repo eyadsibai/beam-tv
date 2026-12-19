@@ -82,9 +82,16 @@ func TestSamsungSetupPairedWithAPrivateToken(t *testing.T) {
 		t.Fatal("pairing token is not eight digits")
 	}
 	samsungContains(t, samsungRead(t, h.Path("config/beam/config")), "samsung "+Samsung+" mac=02:00:00:00:00:30")
-	prompts := samsungState(t)["prompts"]
+	prompts, ok := samsungState(t)["prompts"].(float64)
+	if !ok {
+		t.Fatal("simulator did not report a numeric prompt count before using the saved token")
+	}
 	beamOK(t, h, "tv", "key", "UP")
-	samsungEqual(t, samsungState(t)["prompts"], prompts)
+	after, ok := samsungState(t)["prompts"].(float64)
+	if !ok {
+		t.Fatal("simulator did not report a numeric prompt count after using the saved token")
+	}
+	samsungEqual(t, after, prompts)
 }
 
 func TestSamsungRefusedPairingKeepsOldToken(t *testing.T) {

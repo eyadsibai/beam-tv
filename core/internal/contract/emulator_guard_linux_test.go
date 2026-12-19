@@ -121,8 +121,8 @@ func TestEmulatorEnvironmentCannotEnableOrdinaryContractNetwork(t *testing.T) {
 	}
 }
 
-// Even the recorded real identity of a child in this test's loopback namespace
-// cannot make it an emulator network. It must actually have the emulator layout.
+// Even the recorded real identity of a child in our namespace cannot make it
+// an emulator network. In a private loopback run it must fail the layout check.
 func TestEmulatorRealHolderInOrdinaryNamespaceIsRejected(t *testing.T) {
 	t.Setenv("BEAM_LIVINGROOM", "1")
 	dir := t.TempDir()
@@ -164,8 +164,12 @@ func TestEmulatorRealHolderInOrdinaryNamespaceIsRejected(t *testing.T) {
 		t.Fatal(err)
 	}
 	err = CheckEmulatorNetwork()
+	if !run.ownNetwork && err != nil && err.Error() == "emulator shares the initial process's network" {
+		// GitHub's supported fallback can run without a private namespace.
+		return
+	}
 	if err == nil || !strings.Contains(err.Error(), "interfaces") {
-		t.Fatalf("actual loopback-only namespace was accepted or failed before layout check: %v", err)
+		t.Fatalf("ordinary namespace was accepted or failed before layout check: %v", err)
 	}
 }
 
