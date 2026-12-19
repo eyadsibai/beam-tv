@@ -219,6 +219,9 @@ func (p *pipeState) ytFollow(on bool) {
 	p.sayPlaying()
 }
 
+// The deadline for acknowledging a batch of SSAP input. Tests shorten it.
+var pipeSSAPReplyWait = 10 * time.Second
+
 // runPipe is the pipe on an open connection: commands from in, what changes to out. It
 // returns nil when in ends, ctx.Err() when ctx is done, and the error to say when the TV
 // goes away (errTVGone) or a request fails.
@@ -231,6 +234,7 @@ func runPipe(ctx context.Context, tv *TV, in io.Reader, out io.Writer) error {
 	defer pointer.close()
 	finishWatch := pointer.abortOnLoss(ctx, tv.ws, tv.done)
 	defer finishWatch()
+	defer tv.clearPipeRequests()
 	p := &pipeState{out: bufio.NewWriter(out), host: tv.host}
 	p.yt.rate = 1
 	n := 0
@@ -255,11 +259,22 @@ func runPipe(ctx context.Context, tv *TV, in io.Reader, out io.Writer) error {
 		}
 		return ctx.Err()
 	}
+	// On the reverse crossing, all prior asynchronous SSAP input requests must
+	// have finished before the TV receives the first pointer command.
+	var ssapErr error
+	flushSSAP := func() error {
+		ssapErr = tv.awaitPipeReplies(ctx, pointer.done, pipeSSAPReplyWait)
+		return ssapErr
+	}
 	send := func(uri string, payload any) error {
 		if err := flushPointer(); err != nil {
 			return err
 		}
-		msg := map[string]any{"type": "request", "id": nextID("p"), "uri": uri}
+		id := nextID("p")
+		if err := tv.notePipeRequest(id); err != nil {
+			return err
+		}
+		msg := map[string]any{"type": "request", "id": id, "uri": uri}
 		if payload != nil {
 			msg["payload"] = payload
 		}
@@ -353,10 +368,10 @@ func runPipe(ctx context.Context, tv *TV, in io.Reader, out io.Writer) error {
 
 	// grid types on the app's letter grid: what follows within a moment is gathered, and
 	// the grid walked once. Returns a line read past the end, to handle next.
-	grid := func(first op) string {
+	grid := func(first op) (string, error) {
 		if err := flushPointer(); err != nil {
 			pointerErr = err
-			return ""
+			return "", err
 		}
 		ops, pushback := []op{first}, ""
 	gather:
@@ -376,7 +391,7 @@ func runPipe(ctx context.Context, tv *TV, in io.Reader, out io.Writer) error {
 					if a != "" {
 						var ok bool
 						if k, ok = pyInt(a); !ok {
-							return "" // int() refused it: Python's ValueError drops the lot
+							return "", nil // int() refused it: Python's ValueError drops the lot
 						}
 					}
 					ops = append(ops, op{kind: "del", n: k})
@@ -389,6 +404,9 @@ func runPipe(ctx context.Context, tv *TV, in io.Reader, out io.Writer) error {
 			case <-ctx.Done():
 				break gather
 			}
+		}
+		if err := flushSSAP(); err != nil {
+			return "", err
 		}
 		// A busy TV can miss a screenshot or lose the highlight for a moment: try what's
 		// left again rather than let the TV fall behind the box without a word
@@ -411,7 +429,7 @@ func runPipe(ctx context.Context, tv *TV, in io.Reader, out io.Writer) error {
 				msg = fmt.Sprintf("couldn't read the TV's screen (%s)", pipeErr(err))
 			}
 			if ctx.Err() != nil {
-				return "" // Ctrl-C: stop here, saying nothing more, as Python's KeyboardInterrupt
+				return "", nil // Ctrl-C: stop here, saying nothing more, as Python's KeyboardInterrupt
 			}
 			if msg == "" || len(units) == 0 {
 				break
@@ -419,7 +437,7 @@ func runPipe(ctx context.Context, tv *TV, in io.Reader, out io.Writer) error {
 			select {
 			case <-time.After(1500 * time.Millisecond):
 			case <-ctx.Done():
-				return ""
+				return "", nil
 			}
 		}
 		p.mu.Lock()
@@ -429,7 +447,7 @@ func runPipe(ctx context.Context, tv *TV, in io.Reader, out io.Writer) error {
 			p.emit(obj("grid_error", ""))
 		}
 		p.mu.Unlock()
-		return pushback
+		return pushback, nil
 	}
 
 	pending := ""
@@ -468,10 +486,16 @@ loop:
 		p.mu.Unlock()
 		var err error
 		pointerWrite := false
+		sendPointer := func(write func() error) error {
+			if err := flushSSAP(); err != nil {
+				return err
+			}
+			pointerWrite = true
+			return write()
+		}
 		switch {
 		case onGrid && cmd == "text" && rest != "":
-			pending = grid(op{kind: "text", text: rest})
-			err = pointerErr
+			pending, err = grid(op{kind: "text", text: rest})
 		case onGrid && cmd == "del":
 			k := 1
 			if rest != "" {
@@ -480,13 +504,11 @@ loop:
 					break
 				}
 			}
-			pending = grid(op{kind: "del", n: k})
-			err = pointerErr
+			pending, err = grid(op{kind: "del", n: k})
 		case onGrid && cmd == "enter":
 			// these apps search as you type
 		case cmd == "key" && rest != "":
-			pointerWrite = true
-			err = press(sock, strings.ToUpper(py.Strip(rest)))
+			err = sendPointer(func() error { return press(sock, strings.ToUpper(py.Strip(rest))) })
 		case cmd == "move":
 			f := py.Fields(rest)
 			if len(f) < 2 {
@@ -495,20 +517,17 @@ loop:
 			dx, ok1 := pyIntOfFloat(f[0])
 			dy, ok2 := pyIntOfFloat(f[1])
 			if ok1 && ok2 {
-				pointerWrite = true
-				err = move(sock, dx, dy)
+				err = sendPointer(func() error { return move(sock, dx, dy) })
 			}
 		case cmd == "click":
-			pointerWrite = true
-			err = click(sock)
+			err = sendPointer(func() error { return click(sock) })
 		case cmd == "scroll":
 			v := rest
 			if v == "" {
 				v = "0"
 			}
 			if dy, ok := pyIntOfFloat(v); ok {
-				pointerWrite = true
-				err = scroll(sock, dy)
+				err = sendPointer(func() error { return scroll(sock, dy) })
 			}
 		case cmd == "text" && rest != "":
 			err = send("ssap://com.webos.service.ime/insertText", map[string]any{"text": rest, "replace": 0})
@@ -525,7 +544,7 @@ loop:
 			err = send("ssap://com.webos.service.ime/deleteCharacters", map[string]any{"count": k})
 		case cmd == "wake" && power == "Screen Off":
 			// both of the URIs webOS versions use, as lgtv screen on tries (the one a TV
-			// doesn't know only answers an error, which nothing here waits for)
+			// doesn't know answers an error, which still acknowledges the request).
 			for _, uri := range []string{"ssap://com.webos.service.tvpower/power/turnOnScreen",
 				"ssap://com.webos.service.tv.power/turnOnScreen"} {
 				if err = send(uri, map[string]any{"standbyMode": "active"}); err != nil {
@@ -548,13 +567,18 @@ loop:
 		}
 		if err != nil {
 			lostTV, sendErr = true, err
-			if pointerErr != nil {
+			if pointerErr != nil || ssapErr != nil {
 				select {
 				case <-tv.done:
 					// SSAP can close independently while the checkpoint waits.
 					// Keep the SSAP reader's cause and let the pointer close normally.
 					sendErr = nil
 					break loop
+				default:
+				}
+				select {
+				case <-pointer.done:
+					break loop // preserve the final SSAP event drain on pointer loss
 				default:
 				}
 			}
