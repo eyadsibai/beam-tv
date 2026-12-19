@@ -80,7 +80,10 @@ func TestAndroidExternalProofSharesOneSealedEmulator(t *testing.T) {
 		`awk '/^(CapEff|CapPrm|CapInh|CapAmb):/ {if ($2 != "0000000000000000") exit 1; n++} END {if (n != 4) exit 1}' /proc/self/status`,
 		`awk '/^NoNewPrivs:/ {ok=($2==1)} END {exit !ok}' /proc/self/status`,
 		offline,
-		`export ADB_SERVER_SOCKET=tcp:127.0.0.1:5037`,
+		`export ADB_SERVER_SOCKET=tcp:localhost:5037`,
+		`getent ahosts localhost | awk '$1 != "127.0.0.1" && $1 != "::1" {bad=1} END {exit NR==0 || bad}'`,
+		`a start-server`,
+		`ss -Htln 'sport = :5037' | awk '$4 == "127.0.0.1:5037" {local=1} $4 !~ /^(127\.0\.0\.1|\[::1\]):5037$/ {bad=1} END {exit !local || bad}'`,
 		guard, start, `trap cleanup EXIT`,
 		`a() { timeout --kill-after=5s 20s scripts/android-tv-emulator adb "$@"; }`,
 		`timeout --kill-after=5s 20s scripts/android-tv-emulator status || true`,
@@ -93,8 +96,9 @@ func TestAndroidExternalProofSharesOneSealedEmulator(t *testing.T) {
 		`(cd core && BEAM_ANDROID_EMULATOR_TEST=1 BEAM_ANDROID_EMULATOR_REUSE_ONLY=1 BEAM_EMULATOR_HOME="$RUNNER_TEMP/beam-emulator-go" go test -race -count=1 -v ./internal/contract/androidemulator -run '^TestAndroidSDKEmulator$') || result=1`,
 		`timeout --kill-after=5s 50s scripts/android-tv-emulator stop || { ((status != 0)) || status=1; }`, `exit "$result"`,
 	)
-	if strings.Index(payload, start) <= strings.Index(payload, guard) || strings.Count(payload, start) != 1 {
-		t.Error("verify the isolated loopback namespace before starting one emulator for all four runs")
+	adbStart := strings.Index(payload, "a start-server")
+	if adbStart <= strings.Index(payload, guard) || strings.Index(payload, start) <= adbStart || strings.Index(payload, "attempted=1") >= adbStart || strings.Count(payload, start) != 1 {
+		t.Error("verify the isolated loopback namespace and own cleanup before starting its ADB daemon and one emulator for all four runs")
 	}
 	if strings.Index(payload, offline) >= strings.Index(payload, python) || strings.Count(payload, python) != 2 {
 		t.Error("both original Python test commands must run after offline mode is exported")

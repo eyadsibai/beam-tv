@@ -123,7 +123,9 @@ jobs:
           awk '/^(CapEff|CapPrm|CapInh|CapAmb):/ {if ($2 != "0000000000000000") exit 1; n++} END {if (n != 4) exit 1}' /proc/self/status
           awk '/^NoNewPrivs:/ {ok=($2==1)} END {exit !ok}' /proc/self/status
           export UV_OFFLINE=1 GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local BEAM_CONTRACT_STRICT=1
-          export ADB_SERVER_SOCKET=tcp:127.0.0.1:5037
+          # ADB treats only a missing hostname or literal localhost as local
+          # for daemon startup. Its numeric loopback socket cannot autostart.
+          export ADB_SERVER_SOCKET=tcp:localhost:5037
           export XDG_RUNTIME_DIR="$RUNNER_TEMP/beam-atv-runtime"
           mkdir -m 700 "$XDG_RUNTIME_DIR"
           unset DBUS_SESSION_BUS_ADDRESS DBUS_SYSTEM_BUS_ADDRESS
@@ -156,6 +158,11 @@ jobs:
           test -x "$BEAM_ATV_CACHE/sdk/platform-tools/adb"
           test -f "$BEAM_ATV_CACHE/sdk/system-images/android-$BEAM_ATV_API_LEVEL/$BEAM_ATV_TAG/$BEAM_ATV_ABI/system.img"
           attempted=1
+          getent ahosts localhost | awk '$1 != "127.0.0.1" && $1 != "::1" {bad=1} END {exit NR==0 || bad}'
+          a start-server
+          # The native client will connect to numeric IPv4 loopback, without
+          # launching a daemon. Require that listener and reject any other bind.
+          ss -Htln 'sport = :5037' | awk '$4 == "127.0.0.1:5037" {local=1} $4 !~ /^(127\.0\.0\.1|\[::1\]):5037$/ {bad=1} END {exit !local || bad}'
           scripts/android-tv-emulator start --headless
           started=1
           ss -Htln 'sport = :6466 or sport = :6467 or sport = :5584 or sport = :5585'
