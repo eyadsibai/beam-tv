@@ -5,26 +5,10 @@ package chromecast
 import (
 	"slices"
 	"testing"
-
-	"github.com/eyadsibai/beam-tv/core/internal/py"
 )
 
-func TestSimulatorStartsWithoutHostnameLookup(t *testing.T) {
-	// Run the simulator with its usual arguments, but fail any hostname lookup
-	// through socket.getfqdn. A numeric loopback bind must not depend on DNS.
-	const python = `
-import runpy
-import socket
-import sys
-
-def unexpected_lookup(*args, **kwargs):
-    raise AssertionError("Cast simulator tried to resolve a hostname")
-
-socket.getfqdn = unexpected_lookup
-sys.argv = sys.argv[1:]
-runpy.run_path(sys.argv[0], run_name="__main__")
-`
-	h := newCastWithPython(t, "exec python3 -B -c "+py.ShellQuote(python))
+func TestSimulatorStartsOnNumericLoopback(t *testing.T) {
+	h := newCast(t)
 	h.Beam("status").Want(0, textStatus(deviceName, "idle", "30"), "")
 	if asked := h.state().Eureka; len(asked) == 0 || slices.ContainsFunc(asked, func(r eurekaRequest) bool { return r.Port != 8443 }) {
 		t.Fatalf("Eureka requests %v; want HTTPS without falling back to HTTP", asked)

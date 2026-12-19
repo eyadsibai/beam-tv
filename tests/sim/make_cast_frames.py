@@ -5,8 +5,8 @@
 # ///
 """Writes tests/sim/cast_frames.json: CastMessage frames made by pychromecast's own protobuf
 encoder (cast_channel_pb2, the generated code from Google's cast_channel.proto), for the
-hand-written encoders to be held to: tests/sim/cast_sim.py's (tests/test_cast_sim.py) and
-Beam's Go castv2 client's. Two independent encoders must agree byte for byte.
+hand-written Go CastMessage codec that Beam's sender and simulator use. The golden
+frames from the independent protobuf encoder must agree byte for byte.
 
 Run once, when a frame is added: uv run --script tests/sim/make_cast_frames.py
 """

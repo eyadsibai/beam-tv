@@ -1,0 +1,272 @@
+{
+  "python": "3.14.10",
+  "known_files": [
+    "/etc/mime.types",
+    "/etc/httpd/mime.types",
+    "/etc/httpd/conf/mime.types",
+    "/etc/apache/mime.types",
+    "/etc/apache2/mime.types",
+    "/usr/local/etc/httpd/conf/mime.types",
+    "/usr/local/lib/netscape/mime.types",
+    "/usr/local/etc/httpd/conf/mime.types",
+    "/usr/local/etc/mime.types"
+  ],
+  "legacy_count": 23,
+  "files": [
+    {
+      "name": "early.types",
+      "text": "# audio/x-not-a-type ignored\nvideo/x-beam-first mp4 mkv # trailing extension names flv ignored\nvideo/x-beam-transport ts m2ts\r\ntext/x-beam-subtitles\u001c\u001fsrt jpg extra\napplication/x-beam-first beamtest tar\nvideo/x-beam-upper MP4 MKV CASEONLY\napplication/x-beam-original duplicate\napplication/x-beam-replaced duplicate\napplication/x-beam-onlytype\n\n"
+    },
+    {
+      "name": "late.types",
+      "text": "video/x-beam-last mp4\napplication/x-beam-last beamtest tar\naudio/x-beam-last flac\nvideo/x-beam-caseonly CASEONLY\n# application/x-beam-ignored ignored\n"
+    }
+  ],
+  "cases": [
+    {
+      "path": "/v/a.mp4",
+      "default": "video/mp4",
+      "overlay": "video/x-beam-last"
+    },
+    {
+      "path": "/v/a.MKV",
+      "default": "video/matroska",
+      "overlay": "video/x-beam-first"
+    },
+    {
+      "path": "/v/a.mkv",
+      "default": "video/matroska",
+      "overlay": "video/x-beam-first"
+    },
+    {
+      "path": "/v/a.avi",
+      "default": "video/vnd.avi",
+      "overlay": "video/vnd.avi"
+    },
+    {
+      "path": "/v/a.webm",
+      "default": "video/webm",
+      "overlay": "video/webm"
+    },
+    {
+      "path": "/v/a.mov",
+      "default": "video/quicktime",
+      "overlay": "video/quicktime"
+    },
+    {
+      "path": "/v/a.m4v",
+      "default": "video/x-m4v",
+      "overlay": "video/x-m4v"
+    },
+    {
+      "path": "/v/a.ts",
+      "default": "",
+      "overlay": "video/x-beam-transport"
+    },
+    {
+      "path": "/v/a.mpg",
+      "default": "video/mpeg",
+      "overlay": "video/mpeg"
+    },
+    {
+      "path": "/v/a.wmv",
+      "default": "video/x-ms-wmv",
+      "overlay": "video/x-ms-wmv"
+    },
+    {
+      "path": "/v/a.flv",
+      "default": "",
+      "overlay": ""
+    },
+    {
+      "path": "/v/a.ogv",
+      "default": "video/ogg",
+      "overlay": "video/ogg"
+    },
+    {
+      "path": "/v/a.3gp",
+      "default": "audio/3gpp",
+      "overlay": "audio/3gpp"
+    },
+    {
+      "path": "/v/a.m2ts",
+      "default": "",
+      "overlay": "video/x-beam-transport"
+    },
+    {
+      "path": "/v/a.mp4.gz",
+      "default": "video/mp4",
+      "overlay": "video/x-beam-last"
+    },
+    {
+      "path": "/v/a.tgz",
+      "default": "application/x-tar",
+      "overlay": "application/x-beam-last"
+    },
+    {
+      "path": "/v/.hidden",
+      "default": "",
+      "overlay": ""
+    },
+    {
+      "path": "/v/noext",
+      "default": "",
+      "overlay": ""
+    },
+    {
+      "path": "/v/a.beamtest",
+      "default": "",
+      "overlay": "application/x-beam-last"
+    },
+    {
+      "path": "/v/a.srt",
+      "default": "text/plain",
+      "overlay": "text/x-beam-subtitles"
+    },
+    {
+      "path": "/v/a.mp3",
+      "default": "audio/mpeg",
+      "overlay": "audio/mpeg"
+    },
+    {
+      "path": "/v/a.flac",
+      "default": "audio/flac",
+      "overlay": "audio/x-beam-last"
+    },
+    {
+      "path": "/v/a.jpg",
+      "default": "image/jpeg",
+      "overlay": "text/x-beam-subtitles"
+    },
+    {
+      "path": "/v/a.MKV",
+      "default": "video/matroska",
+      "overlay": "video/x-beam-first"
+    },
+    {
+      "path": "/v/a.MP4",
+      "default": "video/mp4",
+      "overlay": "video/x-beam-last"
+    },
+    {
+      "path": "/v/.mp4",
+      "default": "",
+      "overlay": ""
+    },
+    {
+      "path": "/v/.hidden.mp4",
+      "default": "video/mp4",
+      "overlay": "video/x-beam-last"
+    },
+    {
+      "path": "/v/....mp4",
+      "default": "",
+      "overlay": ""
+    },
+    {
+      "path": "/v/with.ext/noext",
+      "default": "",
+      "overlay": ""
+    },
+    {
+      "path": "/v/a.mp4.",
+      "default": "",
+      "overlay": ""
+    },
+    {
+      "path": "/v/a.mp4.GZ",
+      "default": "application/gzip",
+      "overlay": "application/gzip"
+    },
+    {
+      "path": "/v/a.mp4.Z",
+      "default": "video/mp4",
+      "overlay": "video/x-beam-last"
+    },
+    {
+      "path": "/v/a.mp4.z",
+      "default": "",
+      "overlay": ""
+    },
+    {
+      "path": "/v/a.mp4.bz2",
+      "default": "video/mp4",
+      "overlay": "video/x-beam-last"
+    },
+    {
+      "path": "/v/a.mp4.xz",
+      "default": "video/mp4",
+      "overlay": "video/x-beam-last"
+    },
+    {
+      "path": "/v/a.mp4.br",
+      "default": "video/mp4",
+      "overlay": "video/x-beam-last"
+    },
+    {
+      "path": "/v/a.mp4.gz.gz",
+      "default": "application/gzip",
+      "overlay": "application/gzip"
+    },
+    {
+      "path": "/v/a.TGZ",
+      "default": "application/x-tar",
+      "overlay": "application/x-beam-last"
+    },
+    {
+      "path": "/v/a.taz",
+      "default": "application/x-tar",
+      "overlay": "application/x-beam-last"
+    },
+    {
+      "path": "/v/a.tz",
+      "default": "application/x-tar",
+      "overlay": "application/x-beam-last"
+    },
+    {
+      "path": "/v/a.tbz2",
+      "default": "application/x-tar",
+      "overlay": "application/x-beam-last"
+    },
+    {
+      "path": "/v/a.txz",
+      "default": "application/x-tar",
+      "overlay": "application/x-beam-last"
+    },
+    {
+      "path": "/v/a.svgz",
+      "default": "image/svg+xml",
+      "overlay": "image/svg+xml"
+    },
+    {
+      "path": "/v/a.SVGZ",
+      "default": "image/svg+xml",
+      "overlay": "image/svg+xml"
+    },
+    {
+      "path": "/v/a.tar.gz",
+      "default": "application/x-tar",
+      "overlay": "application/x-beam-last"
+    },
+    {
+      "path": "/v/a.ignored",
+      "default": "",
+      "overlay": ""
+    },
+    {
+      "path": "/v/a.caseonly",
+      "default": "",
+      "overlay": ""
+    },
+    {
+      "path": "/v/a.duplicate",
+      "default": "",
+      "overlay": "application/x-beam-replaced"
+    },
+    {
+      "path": "/v/a.extra",
+      "default": "",
+      "overlay": "text/x-beam-subtitles"
+    }
+  ]
+}

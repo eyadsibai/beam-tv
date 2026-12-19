@@ -46,8 +46,7 @@ func Path() string {
 	return filepath.Join(base, "beam", "beam.log")
 }
 
-// The redactor's rules, in order: tvcommon.redact's, rule for rule (see there), held to
-// tests/redact_corpus.json as the bash, Python and Swift ones are.
+// The redactor's rules, in order, held to tests/redact_corpus.json as the Swift ones are.
 const exts = "m3u8|m3u|mkv|mka|mp4|m4v|m4a|m2v|mov|avi|webm|webp|wmv|wma|flv|flac|f4v|mpeg|mpg|m2ts|mts|ts|" +
 	"3gp|ogv|ogg|ogm|opus|vob|iso|rmvb|divx|xvid|asf|mxf|mp3|aac|ac3|eac3|dts|ape|aiff|aif|wav|" +
 	"srt|ass|ssa|vtt|sub|sup|idx|jpeg|jpg|png|gif|heic|pls|cue|nfo|txt|pdf|zip|rar|7z|part|torrent"
@@ -65,6 +64,7 @@ var (
 	// a token's value after "token:", when it looks like one (6+ of [A-Za-z0-9_-] with a
 	// digit): RE2 has no look-ahead, so tokenField checks that
 	tokenFieldRe = regexp.MustCompile(`(?i)(token["']?:[ \t]*)([A-Za-z0-9_-]+)`)
+	protocolRe   = regexp.MustCompile(`[ (](?:net/http|(?:HTTP|RTSP)/[0-9](?:\.[0-9x])?)[,;:.)]? `)
 	pathExtRe    = regexp.MustCompile(`(?i)(?:~/|/|[^ '"/]+/)[^'"]*\.(?:` + exts + `)`)
 	fileExtRe    = regexp.MustCompile(`(?i)[^ '"/():,]+\.(?:` + exts + `)`)
 	pathRe       = regexp.MustCompile(`[^ '"/]*/[^ '"]+|[^ '"/]+/`)
@@ -116,9 +116,21 @@ func Redact(s string) string {
 	s = out.String() + s
 	s = linkRe.ReplaceAllString(s, "the link")
 	s = videoIDRe.ReplaceAllString(s, "${1}v=an id")
+	// Keep these standalone protocol words through the path rules. Control characters
+	// are already gone, so the temporary slash marker cannot occur in the input.
+	const protectedSlash = "\x01"
+	s = " " + s + " "
+	// Two passes: the space at the end of a match can start the next word.
+	for range 2 {
+		s = protocolRe.ReplaceAllStringFunc(s, func(w string) string {
+			return strings.ReplaceAll(w, "/", protectedSlash)
+		})
+	}
+	s = s[1 : len(s)-1]
 	s = pathExtRe.ReplaceAllString(s, "a file")
 	s = fileExtRe.ReplaceAllString(s, "a file")
 	s = pathRe.ReplaceAllString(s, "a file")
+	s = strings.ReplaceAll(s, protectedSlash, "/")
 	s = macRe.ReplaceAllString(s, "the MAC")
 	s = keyRe.ReplaceAllStringFunc(s, func(k string) string {
 		kinds := 0
