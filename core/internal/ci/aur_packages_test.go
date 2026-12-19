@@ -1,0 +1,286 @@
+package ci
+
+import (
+	"fmt"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"slices"
+	"strings"
+	"testing"
+)
+
+var aurPackages = []string{"beam-tv-bin", "beam-tv"}
+var quotedFieldItem = regexp.MustCompile(`'[^']*'|"[^"]*"`)
+
+// packageField reads the quoted items as the PKGBUILD writes them (one per
+// line or on one line), distinguishing an absent field from an empty array.
+func packageField(pkgbuild, name string) []string {
+	m := regexp.MustCompile(`(?ms)^` + regexp.QuoteMeta(name) + `=\((.*?)\)\s*$`).FindStringSubmatch(pkgbuild)
+	if m == nil {
+		return nil
+	}
+	return append([]string{}, quotedFieldItem.FindAllString(m[1], -1)...)
+}
+
+func aurFile(t *testing.T, parts ...string) string {
+	t.Helper()
+	return filepath.Join(append([]string{packagingRoot(t), "packaging", "aur"}, parts...)...)
+}
+
+func aurPKGBUILD(t *testing.T, name string) string {
+	t.Helper()
+	return packagingRead(t, aurFile(t, name, "PKGBUILD"))
+}
+
+func packagingRequireContains(t *testing.T, text string, parts ...string) {
+	t.Helper()
+	for _, part := range parts {
+		if !strings.Contains(text, part) {
+			t.Errorf("missing %q in %s", part, text)
+		}
+	}
+}
+
+func packagingRequireAll(t *testing.T, got []string, expected ...string) {
+	t.Helper()
+	for _, want := range expected {
+		if !slices.Contains(got, want) {
+			t.Errorf("%q missing %q", got, want)
+		}
+	}
+}
+
+func unquoteFields(fields []string) []string {
+	out := make([]string, 0, len(fields))
+	for _, field := range fields {
+		out = append(out, strings.Trim(field, `'"`))
+	}
+	return out
+}
+
+func packagingSortedSet(values []string) []string {
+	out := slices.Clone(values)
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
+func TestAURPackagesNeedSamePrograms(t *testing.T) {
+	// The same Beam, so both packages have the same dependency arrays.
+	for _, name := range []string{"depends", "optdepends"} {
+		want := packageField(aurPKGBUILD(t, "beam-tv"), name)
+		got := packageField(aurPKGBUILD(t, "beam-tv-bin"), name)
+		if len(want) == 0 || !slices.Equal(got, want) {
+			t.Errorf("%s: beam-tv-bin %q, beam-tv %q", name, got, want)
+		}
+	}
+}
+
+func TestAURDefaultInstallKeepsFFmpegAndOptionalExtractor(t *testing.T) {
+	for _, name := range aurPackages {
+		t.Run(name, func(t *testing.T) {
+			text := aurPKGBUILD(t, name)
+			if got := packageField(text, "depends"); !slices.Equal(got, []string{"'ffmpeg'"}) {
+				t.Errorf("depends = %q, want ['ffmpeg']", got)
+			}
+			var optional []string
+			for _, item := range unquoteFields(packageField(text, "optdepends")) {
+				pkg, _, _ := strings.Cut(item, ":")
+				optional = append(optional, pkg)
+			}
+			packagingRequireAll(t, optional, "yt-dlp", "iproute2")
+		})
+	}
+	check := packageField(aurPKGBUILD(t, "beam-tv"), "checkdepends")
+	if check == nil {
+		t.Fatal("source builds must declare their test dependencies")
+	}
+	packagingRequireAll(t, unquoteFields(check), "python", "jq", "iproute2")
+}
+
+func TestOtherPackagesDoNotWrapOptionalOrTestTools(t *testing.T) {
+	root := packagingRoot(t)
+	brew := packagingRead(t, filepath.Join(root, "packaging", "homebrew", "beam-tv.rb"))
+	var deps []string
+	for _, m := range regexp.MustCompile(`(?m)^  depends_on "([^"]+)"(.*)$`).FindAllStringSubmatch(brew, -1) {
+		if m[2] == "" {
+			deps = append(deps, m[1])
+		}
+	}
+	if got := packagingSortedSet(deps); !slices.Equal(got, []string{"ffmpeg"}) {
+		t.Errorf("Homebrew runtime dependencies %q, want ffmpeg", got)
+	}
+	packagingRequireContains(t, brew, "brew install yt-dlp")
+	nix := packagingRead(t, filepath.Join(root, "flake.nix"))
+	packagingRequireContains(t, nix, "nativeBuildInputs = [ makeBinaryWrapper ];")
+	var pathLines []string
+	for _, line := range strings.Split(nix, "\n") {
+		if strings.Contains(line, "--prefix PATH") || strings.Contains(line, "--suffix PATH") {
+			pathLines = append(pathLines, line)
+		}
+	}
+	if len(pathLines) == 0 {
+		t.Fatal("no wrapped PATH")
+	}
+	paths := strings.Join(pathLines, "\n")
+	packagingRequireContains(t, paths, "ffmpeg-headless")
+	if regexp.MustCompile(`\b(?:python3?|uv|jq|yt-dlp|iproute2|bash)\b`).MatchString(paths) {
+		t.Errorf("Nix wrapped optional/test tool in PATH: %s", paths)
+	}
+}
+
+func TestAURPackagesReplaceEachOtherAndOldGitPackage(t *testing.T) {
+	for _, pkg := range aurPackages {
+		var want []string
+		for _, other := range append(slices.Clone(aurPackages), "beam-tv-git") {
+			if other != pkg {
+				want = append(want, other)
+			}
+		}
+		got := packagingSortedSet(unquoteFields(packageField(aurPKGBUILD(t, pkg), "conflicts")))
+		if !slices.Equal(got, packagingSortedSet(want)) {
+			t.Errorf("%s: conflicts %q, want %q", pkg, got, want)
+		}
+	}
+}
+
+func TestAURReleaseWorkflowLinesToFillIn(t *testing.T) {
+	for _, tc := range []struct {
+		pkg      string
+		prefixes []string
+	}{
+		{"beam-tv", []string{"pkgver=", "sha256sums="}},
+		{"beam-tv-bin", []string{"pkgver=", "sha256sums=", "sha256sums_x86_64=", "sha256sums_aarch64="}},
+	} {
+		text := aurPKGBUILD(t, tc.pkg)
+		for _, prefix := range tc.prefixes {
+			matches := regexp.MustCompile(`(?m)^`+regexp.QuoteMeta(prefix)).FindAllString(text, -1)
+			if len(matches) != 1 {
+				t.Errorf("%s: %s appears %d times, want 1", tc.pkg, prefix, len(matches))
+			}
+		}
+	}
+	workflow := packagingRead(t, filepath.Join(packagingRoot(t), ".github", "workflows", "release.yml"))
+	for _, asset := range []string{"beam-linux-amd64", "beam-linux-arm64"} {
+		packagingRequireContains(t, workflow, asset)
+		packagingRequireContains(t, aurPKGBUILD(t, "beam-tv-bin"), asset)
+	}
+}
+
+func TestReleaseLayoutComesFromCheckedOutTag(t *testing.T) {
+	workflow := packagingRead(t, filepath.Join(packagingRoot(t), ".github", "workflows", "release.yml"))
+	// Execute just the two local layout selection blocks, never a release step.
+	selections := regexp.MustCompile(`(?ms)^          if \[ -d core/cmd/beam \]; then\n.*?^          fi$`).FindAllString(workflow, -1)
+	if len(selections) != 2 {
+		t.Fatalf("found %d layout selections, want 2", len(selections))
+	}
+	tools := packagingTools(t, "bash")
+	for i, selection := range selections {
+		// The regex matches the YAML block's ten-space indentation.
+		script := strings.TrimPrefix(strings.ReplaceAll(selection, "\n          ", "\n"), "          ") + `
+printf "%s\n" "$program"`
+		for _, program := range []string{"beam", "beam-core", ""} {
+			name := program
+			if name == "" {
+				name = "missing"
+			}
+			t.Run(fmt.Sprintf("selection%d/%s", i+1, name), func(t *testing.T) {
+				dir := t.TempDir()
+				if program != "" {
+					packagingMkdir(t, filepath.Join(dir, "core", "cmd", program))
+				}
+				result := runPackaging(t, dir, tools, nil, false, "-e", "-c", script)
+				if program == "" {
+					if result.code == 0 || !strings.Contains(result.err, "no Beam command") {
+						t.Fatalf("missing program: %+v", result)
+					}
+				} else if result.code != 0 || result.out != program+"\n" {
+					t.Fatalf("want %q, got %+v", program, result)
+				}
+			})
+		}
+	}
+	packagingRequireContains(t, workflow, "beam-core-linux-amd64", "beam-core-linux-arm64", "beam-linux-amd64", "beam-linux-arm64", `if [ "$RELEASE_PROGRAM" = beam ]; then`, "usr/lib/beam-tv/bin/beam-core")
+}
+
+func TestAURUpgradeMessageExplainsPersistedMenuRows(t *testing.T) {
+	tools := packagingTools(t, "bash", "cat")
+	result := runPackaging(t, t.TempDir(), tools, nil, false, "-c", `source "$1"; post_upgrade`, "_", aurFile(t, "beam-tv.install"))
+	if result.code != 0 {
+		t.Fatal(result.err)
+	}
+	packagingRequireContains(t, result.out, "Keep jq installed until", "beam menu install as your normal user", "rolling back", "reinstall jq")
+}
+
+func TestAURPackagesShareInstallMessage(t *testing.T) {
+	want := packagingRead(t, aurFile(t, "beam-tv.install"))
+	for _, name := range aurPackages {
+		if got := packagingRead(t, aurFile(t, name, "beam-tv.install")); got != want {
+			t.Errorf("%s: install message differs from common hook", name)
+		}
+	}
+}
+
+func TestAURInstallFilesLaysOutBeam(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("GNU install and find")
+	}
+	if _, err := exec.LookPath("install"); err != nil {
+		t.Skip("GNU install and find")
+	}
+	tmp := t.TempDir()
+	pkgdir, beam := filepath.Join(tmp, "pkg"), filepath.Join(tmp, "beam")
+	testFile(t, beam, "#!/bin/sh\n", 0o600)
+	// This is the package() layout helper, not install.sh. The only destination
+	// is a temporary package tree, and the input program is a dummy file.
+	tools := packagingTools(t, "bash", "install", "ln", "find", "sed")
+	result := runPackaging(t, packagingRoot(t), tools, nil, false, aurFile(t, "install-files.sh"), pkgdir, beam, "beam-tv-bin")
+	if result.code != 0 {
+		t.Fatalf("install-files.sh: %+v", result)
+	}
+	lib := filepath.Join(pkgdir, "usr", "lib", "beam-tv", "bin")
+	installed := filepath.Join(lib, "beam")
+	info, err := os.Lstat(installed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !info.Mode().IsRegular() || info.Mode().Perm()&0o100 == 0 || packagingRead(t, installed) != packagingRead(t, beam) {
+		t.Fatalf("beam is not the executable input file: %v", info.Mode())
+	}
+	if _, err := os.Stat(filepath.Join(filepath.Dir(lib), "share", "beam")); !os.IsNotExist(err) {
+		t.Fatalf("legacy share/beam exists: %v", err)
+	}
+	license, err := os.Stat(filepath.Join(pkgdir, "usr", "share", "licenses", "beam-tv-bin", "LICENSE"))
+	if err != nil || !license.Mode().IsRegular() {
+		t.Fatalf("license missing: %v", err)
+	}
+	for _, tool := range []string{"beam", "beam-core", "cast", "dlna", "tv-screen"} {
+		path := filepath.Join(pkgdir, "usr", "bin", tool)
+		if got, err := os.Readlink(path); err != nil || got != "/usr/lib/beam-tv/bin/"+tool {
+			t.Errorf("%s link = %q, %v", tool, got, err)
+		}
+		if tool != "beam" {
+			if got, err := os.Readlink(filepath.Join(lib, tool)); err != nil || got != "beam" {
+				t.Errorf("lib %s link = %q, %v", tool, got, err)
+			}
+		}
+	}
+	if err := filepath.WalkDir(pkgdir, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		for _, prefix := range []string{"lgtv", "samsungtv", "androidtv", "cectv", "atvadb"} {
+			if strings.HasPrefix(entry.Name(), prefix) && !strings.HasPrefix(entry.Name(), "lgtv-devmode") {
+				t.Errorf("legacy packaged file %s", path)
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	unit := packagingRead(t, filepath.Join(pkgdir, "usr", "lib", "systemd", "user", "beam-mpris.service"))
+	packagingRequireContains(t, unit, "\nExecStart=/usr/bin/beam mpris\n")
+}
