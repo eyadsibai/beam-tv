@@ -45,7 +45,6 @@ UNIT_LINUX = {
     "contract.test_caster_media": 155,
     "contract.test_dlna": 1,
     "contract.test_harness": 1,
-    "contract.test_names": 6,
     "test_apt_install": 1,
     "test_aur_packages": 1,
     "test_beam": 66,
@@ -74,7 +73,6 @@ UNIT_LINUX = {
 UNIT_MACOS = {
     "contract.test_caster": 300,
     "contract.test_caster_media": 230,
-    "contract.test_names": 38,
     "test_beam": 78,
     "test_chromecast": 9,
     "test_ci_plan": 8,
@@ -93,11 +91,9 @@ CONTRACT_GO_LINUX = {
     "test_caster_media": 1,
     "test_dlna": 45,
     "test_harness": 1,
-    "test_names": 28,
 }
 CONTRACT_GO_MACOS = {
     "test_dlna": 35,
-    "test_names": 187,
 }
 
 # name: (the directory discover starts at, shards, seconds per module). The shard counts must
