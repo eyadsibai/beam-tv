@@ -100,8 +100,8 @@ func TestChoosesItsOwnLoopbackHost(t *testing.T) {
 		}
 		t.Cleanup(simtest.StopIfRunning(cmd))
 		deadline := time.AfterFunc(15*time.Second, func() { cmd.Process.Kill() })
-		defer deadline.Stop()
 		line, err := bufio.NewReader(out).ReadString('\n')
+		deadline.Stop()
 		if err != nil {
 			t.Fatalf("simulator didn't start: %v (%q)", err, line)
 		}
@@ -137,7 +137,10 @@ func TestChoosesItsOwnLoopbackHost(t *testing.T) {
 		if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
 			t.Fatalf("stop the ready simulator: %v", err)
 		}
-		if err := cmd.Wait(); err != nil {
+		deadline := time.AfterFunc(15*time.Second, func() { cmd.Process.Kill() })
+		err := cmd.Wait()
+		deadline.Stop()
+		if err != nil {
 			t.Fatalf("after SIGTERM: %v", err)
 		}
 		for _, port := range ports {
