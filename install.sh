@@ -73,11 +73,33 @@ build_failed() {
   fi
 }
 
+run_child() {
+  local directory=$1 child= pending= status=0
+  shift
+  # A signal sent to this wrapper alone must reach the active child as well.
+  # Wait through an interrupted wait so its cleanup finishes before ours.
+  trap 'pending=INT; [[ -z $child ]] || kill -INT "$child" 2>/dev/null || :' INT
+  trap 'pending=TERM; [[ -z $child ]] || kill -TERM "$child" 2>/dev/null || :' TERM
+  trap 'pending=HUP; [[ -z $child ]] || kill -HUP "$child" 2>/dev/null || :' HUP
+  (cd "$directory" && exec "$@") <&0 &
+  child=$!
+  if [[ -n $pending ]]; then kill -s "$pending" "$child" 2>/dev/null || :; fi
+  while :; do
+    pending=
+    status=0
+    wait "$child" || status=$?
+    if [[ -z $pending ]] || ! kill -0 "$child" 2>/dev/null; then break; fi
+  done
+  trap - INT TERM HUP
+  return "$status"
+}
+
 build_installer() {
-  if (cd "$src/core" && go build -trimpath -o "$bootstrap/beam" ./cmd/beam); then
-    return 0
-  fi
+  local status=0
+  run_child "$src/core" go build -trimpath -o "$bootstrap/beam" ./cmd/beam || status=$?
+  if (( status == 0 )); then return 0; fi
   build_failed
+  if (( status >= 128 )); then return "$status"; fi
   return 1
 }
 
@@ -96,5 +118,5 @@ fi
 trap 'rm -rf -- "$bootstrap"' EXIT
 build_installer || exit $?
 status=0
-"$bootstrap/beam" --checkout-install-built "$src" "$invocation_dir" "$@" || status=$?
+run_child "$invocation_dir" "$bootstrap/beam" --checkout-install-built "$src" "$invocation_dir" "$@" || status=$?
 exit "$status"

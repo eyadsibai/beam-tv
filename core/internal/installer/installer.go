@@ -158,11 +158,20 @@ func (s *session) run(ctx context.Context) (int, error) {
 	if err != nil {
 		return 1, err
 	}
+	if err := ctx.Err(); err != nil {
+		return 1, err
+	}
 	if s.mode == uninstall {
 		if err := s.prune(files, true); err != nil {
 			return 1, err
 		}
+		if err := ctx.Err(); err != nil {
+			return 1, err
+		}
 		if err := s.removeCopies(true); err != nil {
+			return 1, err
+		}
+		if err := ctx.Err(); err != nil {
 			return 1, err
 		}
 		s.menu(ctx, "remove")
@@ -171,6 +180,9 @@ func (s *session) run(ctx context.Context) (int, error) {
 	}
 	if s.dev {
 		for _, rel := range files.plugins {
+			if err := ctx.Err(); err != nil {
+				return 1, err
+			}
 			if s.markedPlugin(s.home(rel)) {
 				if err := s.checkDestinationParent(s.home(rel)); err != nil {
 					return 1, err
@@ -199,7 +211,13 @@ func (s *session) run(ctx context.Context) (int, error) {
 			}
 		}
 	}
+	if err := ctx.Err(); err != nil {
+		return 1, err
+	}
 	if err := s.prune(files, false); err != nil {
+		return 1, err
+	}
+	if err := ctx.Err(); err != nil {
 		return 1, err
 	}
 	if err := s.removeCopies(false); err != nil {

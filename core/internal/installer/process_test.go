@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -77,12 +78,44 @@ func processFixture(mode string, args []string) int {
 			return 7
 		}
 		return 0
+	case "hosted-copy":
+		if len(args) != 5 || args[0] != "build" || args[1] != "-trimpath" || args[2] != "-o" || args[4] != "./cmd/beam" || os.Getenv("BEAM_NO_DISCOVERY") != "1" {
+			return 64
+		}
+		if err := copyFile(os.Getenv("BEAM_INSTALLER_HOSTED_ARTIFACT"), args[3]); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 65
+		}
+		return 0
 	case "native-entry":
 		handled, code := Dispatch(context.Background(), args, os.Environ(), "", os.Stdin, os.Stdout, os.Stderr)
 		if !handled {
 			return 64
 		}
 		return code
+	case "bootstrap-child":
+		interrupts := make(chan os.Signal, 1)
+		signal.Notify(interrupts, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
+		defer signal.Stop(interrupts)
+		if err := os.WriteFile(os.Getenv("BEAM_INSTALLER_RECEIPT"), nil, 0o600); err != nil {
+			return 64
+		}
+		deadline := time.Now().Add(10 * time.Second)
+		for time.Now().Before(deadline) {
+			select {
+			case sig := <-interrupts:
+				if err := os.WriteFile(os.Getenv("BEAM_INSTALLER_CLEANED"), nil, 0o600); err != nil {
+					return 65
+				}
+				return 128 + int(sig.(syscall.Signal))
+			default:
+			}
+			if _, err := os.Stat(os.Getenv("BEAM_INSTALLER_RELEASE")); err == nil {
+				return 0
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		return 66
 	case "group-parent":
 		executable, err := os.Executable()
 		if err != nil {

@@ -76,11 +76,16 @@ const expectedCapability = ".local/bin/.beam-installer-v1/beam"
 
 func wantCapability(t *testing.T, f *fixture) {
 	t.Helper()
-	beam, err := os.Stat(f.srcPath(beamRel))
+	wantCheckoutCapability(t, f.src)
+}
+
+func wantCheckoutCapability(t *testing.T, source string) {
+	t.Helper()
+	beam, err := os.Stat(filepath.Join(source, beamRel))
 	if err != nil {
 		t.Fatal(err)
 	}
-	capable, err := os.Lstat(f.srcPath(expectedCapability))
+	capable, err := os.Lstat(filepath.Join(source, expectedCapability))
 	if err != nil || !capable.Mode().IsRegular() || !os.SameFile(beam, capable) {
 		t.Fatalf("capability is not a regular hardlink to the built executable: %v (%v)", capable, err)
 	}

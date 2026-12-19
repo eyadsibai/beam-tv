@@ -19,18 +19,19 @@ func (e fakeExit) Error() string { return fmt.Sprintf("exit %d", e) }
 func (e fakeExit) ExitCode() int { return int(e) }
 
 type fakeCommands struct {
-	t           *testing.T
-	src, home   string
-	tools       map[string]bool
-	commands    []Command
-	gitRoot     string
-	tracked     []string
-	buildErr    error
-	menuErr     error
-	restartErr  error
-	widgetErr   error
-	buildOutput string
-	afterBuild  func()
+	t              *testing.T
+	src, home      string
+	tools          map[string]bool
+	commands       []Command
+	gitRoot        string
+	tracked        []string
+	buildErr       error
+	menuErr        error
+	restartErr     error
+	widgetErr      error
+	buildOutput    string
+	afterBuild     func()
+	afterInventory func()
 }
 
 func (f *fakeCommands) LookPath(name string) (string, error) {
@@ -65,6 +66,9 @@ func (f *fakeCommands) Run(_ context.Context, c Command) error {
 		if slices.Equal(c.Args, []string{"-C", f.src, "ls-files", "-z", "--", ".local", ".config"}) {
 			for _, path := range f.tracked {
 				fmt.Fprint(c.Stdout, path, "\x00")
+			}
+			if f.afterInventory != nil {
+				f.afterInventory()
 			}
 			return nil
 		}
@@ -557,4 +561,31 @@ func TestBuildCanceledAfterProducerKeepsPreviousExecutable(t *testing.T) {
 	wantFile(t, f.srcPath(beamRel), "new beam\n")
 	wantCapability(t, f)
 	wantAbsent(t, f.srcPath(beamRel+".new"))
+}
+
+func TestInventoryCanceledBeforeHomeMutation(t *testing.T) {
+	for _, mode := range []string{"--uninstall", "--dev"} {
+		t.Run(mode, func(t *testing.T) {
+			f := newFixture(t)
+			f.wantCode(0)
+			f.commands.tools["git"] = true
+			f.commands.gitRoot = f.src
+			f.commands.tracked = []string{plugin + "/Service.qml", plugin + "/tools/run"}
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			f.commands.afterInventory = cancel
+			f.out.Reset()
+			f.err.Reset()
+			f.commands.commands = nil
+			if got := Run(ctx, f.env, []string{mode}); got != 1 || !strings.Contains(f.err.String(), "context canceled") {
+				t.Errorf("canceled inventory: exit %d, stderr %q", got, f.err.String())
+			}
+			wantLink(t, f.homePath(beamRel), f.srcPath(beamRel))
+			wantFile(t, f.homePath(plugin+"/Service.qml"), "plugin\n")
+			wantFile(t, f.homePath(plugin+"/"+marker), f.src+"\n")
+			if slices.Contains(f.commandNames(), "beam menu remove") {
+				t.Error("canceled inventory reached menu removal")
+			}
+		})
+	}
 }

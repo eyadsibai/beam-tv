@@ -2,12 +2,17 @@ package installer
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 )
 
 // These tests never invoke install.sh. Read and exercise only its small
@@ -154,7 +159,7 @@ printf 'dummy bootstrap\n' > "$4"
 if [ "$FAIL_BUILD" = 1 ]; then printf 'dummy compiler failure\n' >&2; exit 7; fi
 `, 0o755)
 	source := bootstrapSource(t)
-	script := bootstrapFunction(t, source, "build_failed") + bootstrapFunction(t, source, "build_installer") + "\nbuild_installer"
+	script := bootstrapFunction(t, source, "build_failed") + bootstrapFunction(t, source, "run_child") + bootstrapFunction(t, source, "build_installer") + "\nbuild_installer"
 	beam := f.srcPath(beamRel)
 	writeFile(t, beam, "old beam\n", 0o755)
 	for _, fail := range []bool{false, true} {
@@ -212,5 +217,64 @@ func TestBootstrapMissingCompilerDiagnosticsAndDispatch(t *testing.T) {
 		if !strings.Contains(source, want) {
 			t.Errorf("bootstrap dispatch lacks %q", want)
 		}
+	}
+}
+
+func TestBootstrapParentSignalWaitsForChild(t *testing.T) {
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := bootstrapFunction(t, bootstrapSource(t), "run_child") + "\nrun_child \"$directory\" \"$child_tool\""
+	for _, sig := range []syscall.Signal{syscall.SIGTERM, syscall.SIGHUP, syscall.SIGINT} {
+		t.Run(sig.String(), func(t *testing.T) {
+			root := t.TempDir()
+			ready, cleaned, release := filepath.Join(root, "ready"), filepath.Join(root, "cleaned"), filepath.Join(root, "release")
+			t.Cleanup(func() { _ = os.WriteFile(release, nil, 0o600) })
+			ctx, cancel := context.WithTimeout(t.Context(), 12*time.Second)
+			defer cancel()
+			cmd := exec.CommandContext(ctx, bash, "--noprofile", "--norc", "-euo", "pipefail", "-c", script, "fixture")
+			cmd.Env = []string{"PATH=", "directory=" + root, "child_tool=" + testExecutable(t), helperMode + "=bootstrap-child",
+				"BEAM_INSTALLER_RECEIPT=" + ready, "BEAM_INSTALLER_CLEANED=" + cleaned, "BEAM_INSTALLER_RELEASE=" + release}
+			cmd.Stdout, cmd.Stderr = io.Discard, io.Discard
+			if err := cmd.Start(); err != nil {
+				t.Fatal(err)
+			}
+			done := make(chan error, 1)
+			go func() { done <- cmd.Wait() }()
+			deadline := time.Now().Add(5 * time.Second)
+			for {
+				if _, err := os.Stat(ready); err == nil {
+					break
+				}
+				select {
+				case err := <-done:
+					t.Fatalf("dummy bootstrap child did not start: %v", err)
+				default:
+				}
+				if time.Now().After(deadline) {
+					t.Fatal("dummy bootstrap child did not become ready")
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+			// Deliberately send the signal only to the Bash parent, never to
+			// the process group. The child must receive the forwarding and
+			// finish its cleanup before the parent returns.
+			if err := cmd.Process.Signal(sig); err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case err := <-done:
+				var exited *exec.ExitError
+				if !errors.As(err, &exited) || exited.ExitCode() != 128+int(sig) {
+					t.Errorf("parent status after %v: %v", sig, err)
+				}
+			case <-time.After(3 * time.Second):
+				t.Fatal("bootstrap parent did not finish after signal")
+			}
+			if _, err := os.Stat(cleaned); err != nil {
+				t.Errorf("parent exited before the dummy child handled %v: %v", sig, err)
+			}
+		})
 	}
 }

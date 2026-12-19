@@ -332,7 +332,9 @@ func (s *session) pluginDirs() ([]string, error) {
 		}
 		rel := pluginsRoot + "/" + e.Name()
 		info, err := os.Stat(s.home(rel))
-		if missing(err) {
+		// An unrelated dangling or looping plugin link is not a directory.
+		// Leave it alone, just as the legacy */ directory glob did.
+		if missing(err) || (err != nil && e.Type()&os.ModeSymlink != 0) {
 			continue
 		}
 		if err != nil {
