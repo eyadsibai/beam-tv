@@ -13,7 +13,8 @@ too when it runs and skips nothing, or ends before unittest says how it went.
 
 SHARD is I/N, shard I of N counted from 1, or job:J/T, a matrix job's strategy.job-index and
 strategy.job-total, as CI passes it, so the matrix's real length is what's checked against the
-suite's shard count. A shard with no tests fails.
+suite's shard count. A shard with no tests fails, except an unused direct Python contract
+slice on macOS while fewer modules remain than its fixed matrix has shards.
 
 A suite is what `python3 -m unittest discover -s START` finds, loaded the same way; a shard is
 the tests of some of its modules, in discovery order. Modules go to shards by their seconds in
@@ -23,7 +24,7 @@ shard: it counts as UNLISTED seconds, as do the modules that took a second or le
 by updating the tables from a main run's log.
 
 check builds every shard of every suite the way run does (numbered both I/N and job:J/T), and fails if their tests together
-aren't exactly one discover's (a test in no shard, or in two), if a shard is empty, or if
+aren't exactly one discover's (a test in no shard, or in two), if a shard is unexpectedly empty, or if
 ci.yml (read as YAML, shell comments left out) doesn't run each suite with its matrix's job
 index and total, or runs one under a continue-on-error, or under an if other than the plan job's
 (PLANNED: skipped only when .github/ci-plan.sh says so).
@@ -41,8 +42,6 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # test modules then rarely conflict here. Linux's are run 49663837248's, modules side by side, 4 at
 # a time (the table at the end of a --parallel job's log)
 UNIT_LINUX = {
-    "contract.test_caster": 267,
-    "contract.test_caster_media": 155,
     "contract.test_dlna": 1,
     "contract.test_harness": 1,
     "test_apt_install": 1,
@@ -53,42 +52,32 @@ UNIT_LINUX = {
     "test_completions": 21,
     "test_distro_check": 1,
     "test_dlna_wrapper": 1,
-    "test_emulator_script": 28,
     "test_extension": 1,
-    "test_heos_sim": 1,
     "test_links": 6,
     "test_locks": 1,
     "test_log": 30,
     "test_no_discovery": 3,
     "test_plugin": 1,
-    "test_roku_sim": 2,
     "test_skill": 1,
     "test_speaker": 1,
     "test_stdin": 21,
     "test_tv_emulator": 7,
     "test_web": 1,
 }
-# macOS's are medians of the runs 49118506740, 49118571661, 49119684366 and 49122516858. test_caster and
-# test_caster_media are estimates, from Linux's: no macOS run has finished with them yet
+# macOS's are medians of the runs 49118506740, 49118571661, 49119684366 and 49122516858.
 UNIT_MACOS = {
-    "contract.test_caster": 300,
-    "contract.test_caster_media": 230,
     "test_beam": 78,
     "test_chromecast": 9,
     "test_ci_plan": 8,
     "test_completions": 43,
-    "test_emulator_script": 30,
     "test_links": 14,
     "test_log": 407,
-    "test_roku_sim": 3,
     "test_speaker": 7,
     "test_stdin": 23,
 }
 # The contract suite against the built beam on Linux, run --parallel: seconds a module, from the table
 # at the end of a run's log
 CONTRACT_GO_LINUX = {
-    "test_caster": 1,
-    "test_caster_media": 1,
     "test_dlna": 45,
     "test_harness": 1,
 }
@@ -180,7 +169,7 @@ def parse_shard(name, arg):
 
 
 def shard_suite(name, arg):
-    """The shard's suite, or None (said on stderr) when it has no tests."""
+    """The shard's suite (possibly an unused Mac contract slice), or None on unexpected emptiness."""
     index = parse_shard(name, arg)
     suite = discover(SUITES[name][0])
     where, modules = shard_of(name, suite)
@@ -188,6 +177,11 @@ def shard_suite(name, arg):
     print(f"{name} shard {arg}: {' '.join(sorted(wanted)) or 'no modules'}", file=sys.stderr, flush=True)
     sub = keep(suite, wanted)
     if not sub.countTestCases():
+        # Each positive-weight module fills the next empty shard before sharing
+        # one with another module. Only the unused trailing slices can be empty.
+        if name == "contract-go-macos" and not wanted and 0 < len(modules) <= index:
+            print(f"{name} shard {arg}: expected empty Python contract slice", file=sys.stderr)
+            return sub
         print(f"{name} shard {arg} has no tests", file=sys.stderr)
         return None
     return sub
@@ -245,16 +239,20 @@ def check():
         for args in ([f"{i}/{shards}" for i in range(1, shards + 1)], [f"job:{j}/{shards}" for j in range(shards)]):
             union = collections.Counter()
             empty = []
+            expected_empty = []
             for arg in args:
                 sub = shard_suite(name, arg)
                 if sub is None:
                     empty.append(arg)
+                elif not sub.countTestCases():
+                    expected_empty.append(arg)
                 else:
                     union.update(t.id() for t in leaves(sub))
             missing = sorted(whole - union)
             extra = sorted(union - whole)
             print(f"{name} as {args[0]}...: {sum(whole.values())} tests, {sum(union.values())} in its {shards} shard(s); "
-                  f"in no shard: {len(missing)}; in two or not discovered: {len(extra)}; empty shards: {empty or 'none'}")
+                  f"in no shard: {len(missing)}; in two or not discovered: {len(extra)}; unexpected empty shards: {empty or 'none'}; "
+                  f"expected empty slices: {expected_empty or 'none'}")
             for t in (missing + extra)[:10]:
                 print(f"  {t}")
             bad |= bool(missing or extra or empty)
@@ -392,6 +390,8 @@ def main(argv):
         parallel = [o for o in options if re.fullmatch(r"--parallel(=[1-9]\d*)?", o)]
         if set(options) - {"-v"} - set(parallel):
             sys.exit(__doc__)
+        if not suite.countTestCases():  # the explicitly approved unused slice
+            sys.exit(0)
         if not parallel:
             sys.exit(0 if run_tests(suite, verbosity).wasSuccessful() else 1)
         jobs = int(parallel[-1].partition("=")[2] or os.cpu_count() or 1)
