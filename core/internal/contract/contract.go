@@ -46,12 +46,13 @@ type Programs map[string]func(args []string) int
 
 // The run: what Main finds out before any test.
 var run struct {
-	root     string   // this run's folder: every home is in it, and it goes when the run ends
-	repo     string   // the checkout
-	self     string   // this test binary
-	hostEnv  []string // the environment the run was started with, for go build alone
-	programs Programs
-	watchdog *watchdog
+	ownNetwork bool     // the Linux namespace set up by runInNamespace
+	root       string   // this run's folder: every home is in it, and it goes when the run ends
+	repo       string   // the checkout
+	self       string   // this test binary
+	hostEnv    []string // the environment the run was started with, for go build alone
+	programs   Programs
+	watchdog   *watchdog
 }
 
 // Main is a suite's TestMain.

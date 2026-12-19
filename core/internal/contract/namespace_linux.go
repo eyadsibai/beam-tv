@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"slices"
 	"strconv"
+	"sync"
 	"syscall"
 	"unsafe"
 )
@@ -52,6 +53,7 @@ func runInNamespace() (code int, ran bool) {
 	}
 	switch stage {
 	case "in":
+		run.ownNetwork = true
 		fmt.Fprintln(os.Stderr, "contract: in a network of its own, with only loopback")
 		return 0, false
 	case "enter":
@@ -222,3 +224,28 @@ func loopbackUp() error {
 	}
 	return nil
 }
+
+// resolverNetwork independently checks the namespace before a test can use a name
+// normally answered by a host service. Ordinary contract runs still use only addresses.
+var resolverNetwork = sync.OnceValue(func() error {
+	if !run.ownNetwork {
+		return noResolverNetwork
+	}
+	ip, err := exec.LookPath("ip")
+	if err != nil {
+		return err
+	}
+	links, routes, err := labRead(ip)
+	if err != nil {
+		return err
+	}
+	if err := whyNotSealed(links, routes, answers); err != nil {
+		return err
+	}
+	for _, link := range links {
+		if link.Type != "loopback" {
+			return fmt.Errorf("local resolver: interface %s isn't loopback", link.Name)
+		}
+	}
+	return nil
+})

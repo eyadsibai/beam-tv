@@ -51,15 +51,7 @@ func newDoctorHome(t *testing.T) *docHome {
 // none of them, and the test fails if it did.
 func doctorTripwires(t *testing.T, h *contract.Home) {
 	t.Helper()
-	runs := h.Path("device-runs")
-	for _, tool := range []string{"cast", "dlna", "tv-screen", "sonos", "uv", "avahi-resolve"} {
-		h.Stub(tool, `echo "`+tool+` $*" >>'`+runs+`'; exit 99`)
-	}
-	t.Cleanup(func() {
-		if b, err := os.ReadFile(runs); err == nil {
-			t.Errorf("beam doctor ran a device's tool: %s", b)
-		}
-	})
+	h.ForbidTools("cast", "dlna", "tv-screen", "sonos", "uv", "avahi-resolve")
 }
 
 // config is beam's config, these lines, HERE in them the home's address.

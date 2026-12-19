@@ -76,7 +76,7 @@ var changes = regexp.MustCompile(unseals.String() + `|\b(?:unset|export|declare|
 // ones, which are all the lab's network has. Nothing else changes for it. Only sealed makes
 // rules for a lab, and only from the *Network that Lab(t) gives the test that asked for it:
 // no variable, file or argument can.
-type rules struct{ lab bool }
+type rules struct{ lab, localFixture bool }
 
 var ordinary rules
 
@@ -103,6 +103,10 @@ var realTools = sync.OnceValue(func() map[string]string {
 // environment can reach only the home and loopback.
 func sealed(home string, args []string, input string, env map[string]string, lab *Network) error {
 	r := rules{lab: lab != nil && lab.checked}
+	// Only a single fixture name is allowed, and only with a verified isolated network,
+	// exactly the in-home resolver script, and the expected environment for it.
+	r.localFixture = lab == nil && env["HOME"] == home && env["PATH"] == filepath.Join(home, "bin") &&
+		hasFixtureResolver(home) && resolverNetwork() == nil
 	for _, name := range folders {
 		if !inside(home, env[name]) || strings.Contains(env[name], ":") {
 			return fmt.Errorf("%s is %q, outside the scratch home", name, env[name])
@@ -585,6 +589,12 @@ func (r rules) safeAdapter(host string) error {
 // safeHost is an error unless host is a loopback address, with a port or not: written as
 // Go writes one, or as the C library reads numbers (inetAton: 127.1, 2130706433).
 func (r rules) safeHost(host string) error {
+	if r.localFixture {
+		name, port, present := strings.Cut(host, ":")
+		if n, err := strconv.ParseUint(port, 10, 16); name == localFixtureName && (!present || err == nil && n > 0 && port[0] != '0') {
+			return nil
+		}
+	}
 	ip, err := netip.ParseAddr(strings.TrimSuffix(strings.TrimPrefix(host, "["), "]"))
 	if err != nil {
 		var with netip.AddrPort
@@ -728,6 +738,9 @@ func (r rules) onlyLoopback(text string) error {
 	found := ipv4.FindAllString(text, -1)
 	for _, word := range words(text) {
 		for _, part := range strings.Split(word, ":") {
+			if r.localFixture && part == localFixtureName {
+				continue
+			}
 			name := strings.ToLower(strings.TrimSuffix(part, "."))
 			for _, ending := range localNames {
 				if strings.HasSuffix(name, ending) && name != ending && name != lgHomeScreen {

@@ -44,7 +44,6 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 UNIT_LINUX = {
     "contract.test_dlna": 1,
     "contract.test_harness": 1,
-    "contract.test_names": 6,
     "test_apt_install": 1,
     "test_aur_packages": 1,
     "test_beam": 66,
@@ -70,7 +69,6 @@ UNIT_LINUX = {
 }
 # macOS's are medians of the runs 49118506740, 49118571661, 49119684366 and 49122516858.
 UNIT_MACOS = {
-    "contract.test_names": 38,
     "test_beam": 78,
     "test_chromecast": 9,
     "test_ci_plan": 8,
@@ -87,11 +85,9 @@ UNIT_MACOS = {
 CONTRACT_GO_LINUX = {
     "test_dlna": 45,
     "test_harness": 1,
-    "test_names": 28,
 }
 CONTRACT_GO_MACOS = {
     "test_dlna": 35,
-    "test_names": 187,
 }
 
 # name: (the directory discover starts at, shards, seconds per module). The shard counts must

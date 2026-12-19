@@ -576,7 +576,7 @@ func (b *beam) pairNew(ctx context.Context, d discover.Device, name string) erro
 		case ctx.Err() != nil:
 			return ctx.Err()
 		case errors.Is(err, samsung.ErrPairPromptTimeout):
-			return b.quit("pairing prompt on %s timed out; run beam setup again and accept it on the TV", d.Name)
+			return b.quit("pairing prompt on %s timed out; run beam setup again and accept it on the TV\n%s", d.Name, samsung.PairingHelp)
 		case errors.Is(err, device.ErrNotPaired):
 			fmt.Fprintln(b.stderr, prompt)
 			return pairTV()

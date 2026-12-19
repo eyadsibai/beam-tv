@@ -249,7 +249,7 @@ func TestOneCommandFailing(t *testing.T) {
 	ctx := context.Background()
 	newFakeLog(t, "FAKE_OPEN=fail")
 	_, err := driver("auto").Wake(ctx)
-	if !errors.Is(err, device.ErrUnreachable) || !strings.HasPrefix(err.Error(), "no HDMI-CEC adapter found. Is it plugged in") {
+	if !errors.Is(err, device.ErrUnreachable) || !strings.HasPrefix(err.Error(), "couldn't open the detected HDMI-CEC adapter. Is it plugged in") {
 		t.Errorf("auto, can't open: %v", err)
 	}
 	_, err = driver("/dev/ttyACM0").Wake(ctx)
@@ -347,7 +347,7 @@ func TestHeldSessionStops(t *testing.T) {
 	}
 	newFakeLog(t, "FAKE_OPEN=fail")
 	if _, err := openSession(t, driver("auto")).Status(ctx); !errors.Is(err, device.ErrUnreachable) ||
-		!strings.HasPrefix(err.Error(), "no HDMI-CEC adapter found") {
+		!strings.HasPrefix(err.Error(), "couldn't open the detected HDMI-CEC adapter") {
 		t.Errorf("can't open: %v", err)
 	}
 }

@@ -96,7 +96,9 @@ func reasonFor(err error) string {
 
 // fetch does one request the way urlopen does: the body of a 2xx reply (at most limit
 // bytes when limit > 0), an *httpError for any other status, an *urlError when there's
-// no reply, or the bare OSError text when the body breaks off.
+// no reply, or the bare OSError text when the body breaks off. A positive timeout is
+// also the budget for the whole exchange, so a TV that trickles a reply cannot keep
+// extending it. The caller's earlier deadline still wins.
 func fetch(ctx context.Context, method, url string, body []byte, headers map[string]string, timeout time.Duration,
 	limit int64) ([]byte, error) {
 	var rd io.Reader
@@ -106,6 +108,11 @@ func fetch(ctx context.Context, method, url string, body []byte, headers map[str
 	req, err := http.NewRequestWithContext(ctx, method, url, rd)
 	if err != nil {
 		return nil, err
+	}
+	if timeout > 0 {
+		ctx, cancel := context.WithTimeout(ctx, timeout)
+		defer cancel()
+		req = req.WithContext(ctx)
 	}
 	req.Header["User-Agent"] = []string{"beam-core"}
 	req.Header["Accept-Encoding"] = []string{"identity"}
