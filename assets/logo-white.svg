@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">
+  <title>Beam</title>
+  <g fill="#fff">
+    <rect x="11" y="5" width="18" height="10" rx="1.5"/>
+    <path d="M7.5 20.6 9.5 11V15Q9.5 16.5 11 16.5H24L10.3 22.8A4.3 4.3 0 0 0 7.5 20.6Z"/>
+    <circle cx="6.5" cy="24.75" r="2.75"/>
+  </g>
+</svg>

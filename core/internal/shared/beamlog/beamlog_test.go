@@ -1,9 +1,11 @@
 package beamlog
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -19,7 +21,7 @@ func sandbox(t *testing.T) string {
 	home := t.TempDir()
 	for k, v := range map[string]string{"HOME": home, "XDG_CONFIG_HOME": filepath.Join(home, "config"),
 		"XDG_STATE_HOME": filepath.Join(home, "state"), "BEAM_TV": "", "LGTV_HOST": "", "BEAM_DEBUG": "",
-		"BEAM_TV_KIND": "", "BEAM_LOG_DEBUG": ""} {
+		"BEAM_TV_KIND": "", "BEAM_LOG_DEBUG": "", "BEAM_LOG_MAX": ""} {
 		t.Setenv(k, v)
 	}
 	return home
@@ -71,6 +73,203 @@ func TestRotation(t *testing.T) {
 	}
 }
 
+// An older or manually created log can have permissions other than 0600.
+// Repair its mode even when the next record is repeated or causes a rotation.
+func TestExistingLogMadePrivate(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		mode os.FileMode
+	}{
+		{"append", 0o644}, {"repeat", 0o644}, {"rotation", 0o644},
+		{"write-only append", 0o200}, {"write-only rotation", 0o200},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sandbox(t)
+			Log("test", "INFO", "first")
+			before := read(t, Path())
+			if err := os.Chmod(Path(), tc.mode); err != nil {
+				t.Fatal(err)
+			}
+			switch tc.name {
+			case "append", "write-only append":
+				Log("test", "INFO", "second")
+				if got := read(t, Path()); !strings.HasPrefix(got, before) || !strings.HasSuffix(got, "] second\n") {
+					t.Fatalf("appending changed the existing log: %q", got)
+				}
+			case "repeat":
+				Log("test", "INFO", "first")
+				if got := read(t, Path()); got != before {
+					t.Fatalf("a repeated log entry was appended: %q", got)
+				}
+			case "rotation", "write-only rotation":
+				t.Setenv("BEAM_LOG_MAX", "1")
+				Log("test", "INFO", "second")
+				if got := read(t, Path()+".1"); got != before {
+					t.Fatalf("rotation changed the existing log: %q", got)
+				}
+				if got := read(t, Path()); strings.HasPrefix(got, before) || !strings.HasSuffix(got, "] second\n") {
+					t.Fatalf("rotation did not start a fresh log: %q", got)
+				}
+				assertLogPrivate(t, Path()+".1")
+			}
+			assertLogPrivate(t, Path())
+		})
+	}
+}
+
+// A log redirected by a symbolic link retains that link; the open target is the log file.
+func TestLinkedLogMadePrivate(t *testing.T) {
+	home := sandbox(t)
+	target := filepath.Join(home, "redirected.log")
+	write(t, target, "existing\n")
+	if err := os.Chmod(target, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(Path()), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, Path()); err != nil {
+		t.Fatal(err)
+	}
+	Log("test", "INFO", "appended")
+	if got, err := os.Readlink(Path()); err != nil || got != target {
+		t.Fatalf("the log link was replaced: %q, %v", got, err)
+	}
+	if got := read(t, target); !strings.HasPrefix(got, "existing\n") || !strings.HasSuffix(got, "] appended\n") {
+		t.Fatalf("the redirected log lost its records: %q", got)
+	}
+	assertLogPrivate(t, target)
+}
+
+// A nonregular log target must never be chmod'd as though it were an ordinary file.
+func TestPrivateLogLeavesNonregularModeAlone(t *testing.T) {
+	dir := t.TempDir()
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	if err := os.Chmod(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !privateLog(f, st) {
+		t.Fatal("nonregular target was rejected by mode repair")
+	}
+	if st, err := f.Stat(); err != nil || st.Mode().Perm() != 0o755 {
+		t.Fatalf("nonregular target mode changed: %v, %v", st, err)
+	}
+}
+
+// Test in a bounded child: an old blocking open or a full pipe must not hang the suite.
+func TestLogFIFODoesNotBlock(t *testing.T) {
+	const childMode = "BEAM_TEST_LOG_FIFO"
+	if mode := os.Getenv(childMode); mode != "" {
+		if st, err := os.Stat(Path()); err != nil || st.Mode()&os.ModeNamedPipe == 0 {
+			t.Fatal("child log is not a scratch FIFO")
+		}
+		switch mode {
+		case "read":
+			if sameAsLast(Path(), []string{"unused"}, time.Now()) {
+				t.Fatal("a FIFO cannot contain a seekable last entry")
+			}
+		case "write":
+			Write() // bypass repeat checking, isolating the append open
+		case "log":
+			Log("test", "INFO", "fifo record")
+		default:
+			t.Fatal("unknown FIFO child mode")
+		}
+		return
+	}
+	for _, tc := range []struct{ name, mode string }{
+		{"read-open", "read"}, {"write-open", "write"}, {"no-peers", "log"},
+		{"full", "log"}, {"ready", "log"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sandbox(t)
+			if err := os.MkdirAll(filepath.Dir(Path()), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := syscall.Mkfifo(Path(), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chmod(Path(), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			reader := -1
+			if tc.name == "full" || tc.name == "ready" {
+				reader = fifoPeer(t, syscall.O_RDONLY)
+				writer := fifoPeer(t, syscall.O_WRONLY)
+				if tc.name == "full" {
+					fillLogFIFO(t, writer)
+				}
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+			defer cancel()
+			cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestLogFIFODoesNotBlock$")
+			cmd.Env = append(os.Environ(), childMode+"="+tc.mode)
+			out, err := cmd.CombinedOutput()
+			if ctx.Err() == context.DeadlineExceeded {
+				t.Fatal("logging blocked on the FIFO")
+			}
+			if err != nil {
+				t.Fatalf("log child: %v\n%s", err, out)
+			}
+			if st, err := os.Stat(Path()); err != nil || st.Mode()&os.ModeNamedPipe == 0 || st.Mode().Perm() != 0o644 {
+				t.Fatalf("FIFO was changed: %v, %v", st, err)
+			}
+			if tc.name == "ready" {
+				var buf [1024]byte
+				n, err := syscall.Read(reader, buf[:])
+				if err != nil || n < 0 || !strings.HasSuffix(string(buf[:n]), "] fifo record\n") {
+					t.Fatalf("a ready FIFO did not receive the log: %d, %v", n, err)
+				}
+			}
+		})
+	}
+}
+
+func fifoPeer(t *testing.T, mode int) int {
+	t.Helper()
+	fd, err := syscall.Open(Path(), mode|syscall.O_NONBLOCK|syscall.O_CLOEXEC, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = syscall.Close(fd) })
+	return fd
+}
+
+func fillLogFIFO(t *testing.T, fd int) {
+	t.Helper()
+	// Fill the pipe, including any remaining space smaller than a full chunk.
+	for _, size := range []int{4096, 1} {
+		buf := make([]byte, size)
+		for {
+			if n, err := syscall.Write(fd, buf); err == syscall.EAGAIN || err == syscall.EWOULDBLOCK {
+				break
+			} else if err != nil || n <= 0 {
+				t.Fatalf("fill FIFO: %d, %v", n, err)
+			}
+		}
+	}
+}
+
+func assertLogPrivate(t *testing.T, path string) {
+	t.Helper()
+	st, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Mode().Perm() != 0o600 {
+		t.Errorf("%s mode = %o, want 600", filepath.Base(path), st.Mode().Perm())
+	}
+}
+
 func TestName(t *testing.T) {
 	scene := func(w string) bool { return w == "movie" }
 	for _, c := range []struct {
@@ -110,6 +309,13 @@ func TestLastLine(t *testing.T) {
 	if l.Last() != "unfinished" {
 		t.Errorf("Last() = %q", l.Last())
 	}
+	// An unfinished line that starts with more blanks than are kept: its words still count
+	l = &LastLine{W: &sink}
+	l.Write([]byte("beam: earlier\n" + strings.Repeat(" ", 5000)))
+	l.Write([]byte("beam: later"))
+	if l.Last() != "beam: later" {
+		t.Errorf("Last() = %q", l.Last())
+	}
 }
 
 func TestDebugAddsTheKind(t *testing.T) {
@@ -140,13 +346,27 @@ func TestConcurrentWriters(t *testing.T) {
 		<-done
 	}
 	lines := strings.Split(strings.TrimSuffix(read(t, filepath.Join(home, "state", "beam", "beam.log")), "\n"), "\n")
-	whole := regexp.MustCompile(`^\S+ test INFO \[\d+\] \d{3} (g{300}|h{300}|i{300}|j{300}|k{300}|l{300}|m{300}|n{300})$`)
+	whole := regexp.MustCompile(`^\S+ test INFO \[\d+\] (\d{3}) (g{300}|h{300}|i{300}|j{300}|k{300}|l{300}|m{300}|n{300})$`)
 	if len(lines) != 1600 {
 		t.Fatalf("%d lines", len(lines))
 	}
+	seen := map[string]bool{} // each writer's each record, once: none lost, none twice
 	for _, l := range lines {
-		if !whole.MatchString(l) {
+		m := whole.FindStringSubmatch(l)
+		if m == nil {
 			t.Fatalf("a mixed line: %q", l)
+		}
+		key := m[2][:1] + m[1]
+		if seen[key] {
+			t.Fatalf("record %s twice", key)
+		}
+		seen[key] = true
+	}
+	for w := 0; w < 8; w++ {
+		for i := 0; i < 200; i++ {
+			if key := fmt.Sprintf("%c%03d", 'g'+w, i); !seen[key] {
+				t.Fatalf("record %s missing", key)
+			}
 		}
 	}
 }
@@ -187,6 +407,16 @@ func TestLogSafe(t *testing.T) {
 	LogSafe("beam-core", "ERROR", "cast: exit 1 in 0.10s", "no such file: /home/me/My Film.mkv")
 	got := read(t, filepath.Join(home, "state", "beam", "beam.log"))
 	if !strings.HasSuffix(got, "] cast: exit 1 in 0.10s: no such file: …\n") || strings.Contains(got, "My Film") {
+		t.Errorf("log: %q", got)
+	}
+}
+
+// The former Python log helper also kept an HTTP method, route and status as safe words.
+func TestLogSafeWebPrefix(t *testing.T) {
+	home := sandbox(t)
+	LogSafe("web", "INFO", "GET /api/key 200", "no such file: /home/u/Secret Film.mkv")
+	got := read(t, filepath.Join(home, "state", "beam", "beam.log"))
+	if !strings.HasSuffix(got, "] GET /api/key 200: no such file: …\n") || strings.Contains(got, "Secret Film") {
 		t.Errorf("log: %q", got)
 	}
 }
@@ -271,29 +501,30 @@ func TestRotationUnderTheLock(t *testing.T) {
 	}
 }
 
-// The command words are the Python ones (tvcommon.COMMAND_WORDS, which the bash beam's is_command
-// matches): a command missing here would be logged as "unknown".
-func TestCommandsAreTvcommons(t *testing.T) {
-	src, err := os.ReadFile(filepath.Join("..", "..", "..", "..", ".local", "share", "beam", "tvcommon.py"))
+// Every public command must have its log name recognized by the redactor.
+func TestCommandsMatchTheCLI(t *testing.T) {
+	src, err := os.ReadFile(filepath.Join("..", "..", "cli", "cli.go"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	block := regexp.MustCompile(`(?s)\nCOMMAND_WORDS = frozenset\(\{(.*?)\}\)`).FindSubmatch(src)
+	block := regexp.MustCompile(`(?s)var commandWords = \[\]string\{(.*?)\}`).FindSubmatch(src)
 	if block == nil {
-		t.Fatal("no COMMAND_WORDS in tvcommon.py")
+		t.Fatal("no commandWords in cli.go")
 	}
 	want := map[string]bool{}
-	for _, m := range regexp.MustCompile(`"([^"]+)"`).FindAllSubmatch(block[1], -1) {
-		want[string(m[1])] = true
+	for _, m := range regexp.MustCompile(`"([^"]*)"`).FindAllSubmatch(block[1], -1) {
+		if len(m[1]) != 0 { // the empty command is the help default, not a log name
+			want[string(m[1])] = true
+		}
 	}
 	for w := range want {
 		if !commands[w] {
-			t.Errorf("%q is in tvcommon.COMMAND_WORDS but not in commands", w)
+			t.Errorf("%q is a public command but not in the log command table", w)
 		}
 	}
 	for w := range commands {
 		if !want[w] {
-			t.Errorf("%q is in commands but not in tvcommon.COMMAND_WORDS", w)
+			t.Errorf("%q is in the log command table but not a public command", w)
 		}
 	}
 }
@@ -345,6 +576,21 @@ func TestStoredSamsungTokenRedacted(t *testing.T) {
 		if got := Redact(want); got != want {
 			t.Errorf("Redact(%q) again = %q", want, got)
 		}
+	}
+}
+
+// Even a secret that happens to look exactly like a protocol word stays out of the log.
+func TestProtocolWordsStillRedactSecrets(t *testing.T) {
+	keys := keysDir(t, sandbox(t))
+	write(t, filepath.Join(keys, "samsung.samsung-token"), "RTSP/1.0")
+	NoteSecret("net/http")
+	t.Cleanup(func() {
+		secretsMu.Lock()
+		defer secretsMu.Unlock()
+		noted, notedHidden = nil, nil
+	})
+	if got := Redact("net/http RTSP/1.0 HTTP/1.1"); got != "a key a key HTTP/1.1" {
+		t.Errorf("Redact: %q, want %q", got, "a key a key HTTP/1.1")
 	}
 }
 

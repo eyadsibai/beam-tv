@@ -11,6 +11,22 @@
 # Containers only: it adds a user and installs packages, so it refuses to run elsewhere.
 #
 #   scripts/distro-check --print apt|dnf    print those commands as it would run them
+
+update_apt() {
+  local -a update=(apt-get update -qq -o APT::Update::Error-Mode=any) pauses
+  local pause
+  read -ra pauses <<<"${APT_PAUSES-5 15 30}"
+  for pause in "${pauses[@]}"; do
+    "${update[@]}" && return
+    echo "apt-get update failed; trying again in $pause s" >&2
+    sleep "$pause"
+  done
+  "${update[@]}"
+}
+
+# The retry test sources this function without entering container setup.
+[[ ${BASH_SOURCE[0]} == "$0" ]] || return 0
+
 set -euo pipefail
 
 src=$(cd "$(dirname "$0")/.." && pwd -P)
@@ -57,7 +73,8 @@ block=$(guide_block "$pm")
 if [[ $pm == apt ]]; then
   echo 'APT::Get::Assume-Yes "true";' >/etc/apt/apt.conf.d/90distro-check
   export DEBIAN_FRONTEND=noninteractive
-  apt-get update -qq && apt-get install -qq sudo >/dev/null
+  update_apt
+  apt-get install -qq sudo >/dev/null
 else
   echo 'assumeyes=True' >>/etc/dnf/dnf.conf
   command -v sudo >/dev/null || dnf install -q sudo
@@ -76,22 +93,40 @@ echo "::group::the guide's commands ($pm)"
 # file: git isn't installed until the guide's commands install it.)
 printf '[safe]\n\tdirectory = %s\n\tdirectory = %s/.git\n' "$src" "$src" >"/home/$user/.gitconfig"
 chown "$user:" "/home/$user/.gitconfig"
-as_user "$block"
+# The guide's final setup would run in this same shell, before a new login.
+as_user "$block"$'\ncommand -v beam'
 echo "::endgroup::"
 
 # Not Omarchy: install.sh left the Omarchy menu alone
 test ! -e "/home/$user/.config/omarchy/extensions/omarchy-menu.jsonc"
 # A new terminal: what the guide installed is on PATH there
-as_user 'command -v beam uv yt-dlp ffmpeg jq
+as_user 'command -v beam ffmpeg ffprobe
 beam --help >/tmp/help.txt  # not piped into grep -q, whose early exit fails it under pipefail
 grep -q "beam setup" /tmp/help.txt
-yt-dlp --version'
+beam tvs'
 
 echo "::group::beam doctor"
-# With no TV yet it exits 1, and that must be the only thing it finds wrong: Python,
-# uv, jq, ffmpeg and yt-dlp all there
-as_user 'set +e; beam doctor; beam doctor --json >/tmp/doctor.json; echo "doctor exited $?" >/tmp/doctor.rc'
+# Prove the guide's commands work without Python, jq or yt-dlp on PATH. FFmpeg
+# can bring third-party dependencies, so this checks Beam's runtime rather than
+# asserting what the distribution has installed transitively.
+# Expansion belongs to the new user's login shell.
+# shellcheck disable=SC2016
+as_user 'tools=$(mktemp -d)
+trap "rm -rf -- \$tools" EXIT
+for name in beam ffmpeg ffprobe; do ln -s "$(command -v "$name")" "$tools/$name"; done
+PATH="$tools" "$tools/beam" --complete tvs
+status=0
+PATH="$tools" "$tools/beam" youtube search rain >/tmp/search.out 2>/tmp/search.err || status=$?
+test "$status" = 1
+test ! -s /tmp/search.out
+grep -Fq "YouTube search needs yt-dlp" /tmp/search.err
+status=0
+PATH="$tools" "$tools/beam" doctor --json >/tmp/doctor.json || status=$?
+echo "doctor exited $status" >/tmp/doctor.rc'
 grep -qx 'doctor exited 1' /tmp/doctor.rc || { cat /tmp/doctor.rc; exit 1; }
+# Python is used only for the CI assertions, after the default install and
+# narrow-PATH smoke. The Go simulator below needs no interpreter or uv.
+if [[ $pm == apt ]]; then apt-get install -qq python3 >/dev/null; else dnf install -q python3; fi
 python3 - /tmp/doctor.json <<'EOF'
 import json, sys
 checks = json.load(open(sys.argv[1]))["checks"]
@@ -99,15 +134,17 @@ fails = [c["title"] for c in checks if c["status"] == "fail"]
 tools = {c["title"].split()[0]: c["status"] for c in checks if c["group"] == "tools"}
 print("fails:", fails, "tools:", tools)
 assert fails == ["a TV"], fails
-assert tools == {"python": "ok", "uv": "ok", "jq": "ok", "ffmpeg": "ok", "yt-dlp": "ok"}, tools
+assert tools == {"ffmpeg": "ok", "yt-dlp": "warn"}, tools
 EOF
 echo "::endgroup::"
 
 echo "::group::an LG TV simulator on 127.0.0.1"
-# The simulator (tests/sim) on loopback; the container has its own network namespace.
-# It makes its TLS certificate with openssl, which only the test needs.
-if [[ $pm == apt ]]; then apt-get install -qq openssl >/dev/null; else dnf install -q openssl; fi
-as_user "cd /tmp && nohup '$src/tests/sim/lgtv_sim.py' --host 127.0.0.1 >/tmp/lgtv_sim.log 2>&1 &"
+# The Go simulator on loopback; the container has its own network namespace.
+as_user 'cd ~/dev/beam-tv/core
+GOPROXY=off go build -o /tmp/beam-check-lg-sim ./cmd/lg-sim
+nohup /tmp/beam-check-lg-sim --host 127.0.0.1 </dev/null >/tmp/lgtv_sim.log 2>&1 &
+echo "$!" >/tmp/beam-check-lg-sim.pid'
+trap 'kill "$(cat /tmp/beam-check-lg-sim.pid)" 2>/dev/null || true' EXIT
 for _ in $(seq 120); do
   (exec 3<>/dev/tcp/127.0.0.1/3001) 2>/dev/null && break
   sleep 1
@@ -115,12 +152,25 @@ done
 (exec 3<>/dev/tcp/127.0.0.1/3001) 2>/dev/null || { cat /tmp/lgtv_sim.log; exit 1; }
 # beam setup searches the LAN, never loopback: the TV goes in the config by hand, as
 # docs/configuration.md shows, and the first command pairs (the simulator accepts)
+# Expansion belongs to the new user's login shell.
+# shellcheck disable=SC2016
 as_user 'mkdir -p ~/.config/beam
 printf "%s\n" "BEAM_TV=sim" "BEAM_TV_sim=\"lg 127.0.0.1\"" >~/.config/beam/config
 beam tvs
-lgtv vol 21
-lgtv status | tee /tmp/lgtv.status
+beam tv vol 21
+beam tv status | tee /tmp/lgtv.status
 grep -q "volume:  21" /tmp/lgtv.status
+# The native LG search works with only Beam on PATH, without yt-dlp.
+tools=$(mktemp -d)
+trap "rm -rf -- \$tools" EXIT
+ln -s "$(command -v beam)" "$tools/beam"
+PATH="$tools" LGTV_YT_SETTLE=0 "$tools/beam" youtube search --on-tv rain
 beam doctor'
+python3 - <<'EOF'
+import json, urllib.request
+with urllib.request.urlopen("http://127.0.0.1:1817/_sim/state", timeout=5) as response:
+    state = json.load(response)
+assert state["youtube_search"] == "rain", state["youtube_search"]
+EOF
 echo "::endgroup::"
 echo "distro-check: Beam installs and runs here ($pm)"

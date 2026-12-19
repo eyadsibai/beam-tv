@@ -9,16 +9,20 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/apps"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 )
 
 // statusJSON is beam status --json, for the bar, the Mac app and the web remote: the TV,
 // the speaker, the wireless screen, the sleep timers, and what's set up. The TV, the
-// screen and the timers are asked at once; an unreachable TV is reported, not fatal.
+// speaker, the screen and the timers are asked at once; an unreachable TV or speaker is
+// reported, not fatal.
 func (c *command) statusJSON(ctx context.Context, tv *config.Dict) int {
 	var (
 		wg          sync.WaitGroup
@@ -26,6 +30,7 @@ func (c *command) statusJSON(ctx context.Context, tv *config.Dict) int {
 		reachable   bool
 		screen, slp any
 	)
+	said := c.askSpeaker(ctx)
 	wg.Add(3)
 	go func() {
 		defer wg.Done()
@@ -37,14 +42,7 @@ func (c *command) statusJSON(ctx context.Context, tv *config.Dict) int {
 	}()
 	go func() {
 		defer wg.Done()
-		slp = py.NewObject()
-		if c.sleepTimers() {
-			if out, ok := c.python(io.Discard, "sleep.py", "status", "--json"); ok {
-				if v, err := py.Load([]byte(out)); err == nil {
-					slp = v
-				}
-			}
-		}
+		slp = c.sleeping(ctx)
 	}()
 	wg.Wait()
 	field := func(name string) string { // sed -n "s/^$1: *//p" | head -1 | sed 's/ *$//'
@@ -65,6 +63,14 @@ func (c *command) statusJSON(ctx context.Context, tv *config.Dict) int {
 	}
 	level, _, _ := strings.Cut(tvvol, " ")
 	var playing any // what plays: only the TVs whose status says (an Android TV with ADB)
+	if state := field("state"); state != "" {
+		var position any
+		if d, _, ok := parseClock(field("position")); ok {
+			position = py.Number(strconv.Itoa(int(d / time.Second)))
+		}
+		playing = py.NewObject().Set("app", app).Set("title", field("title")).Set("channel", field("channel")).
+			Set("state", state).Set("position", position).Set("duration", nil)
+	}
 	t := py.NewObject().
 		Set("id", c.tv).Set("backend", or(c.kind, "lg")).Set("reachable", reachable).
 		Set("power", power).Set("app", app).Set("name", field("tv")).
@@ -73,9 +79,19 @@ func (c *command) statusJSON(ctx context.Context, tv *config.Dict) int {
 		Set("volume", num(level)).Set("muted", strings.Contains(tvvol, "muted")).
 		Set("sleep_at", sleepOf(c.tv, "sleep_at")).Set("sleep_in", sleepOf(c.tv, "sleep_in")).
 		Set("playing", playing)
-	// No speaker here: with one, beam status stays in the bash beam for now
-	speaker := py.NewObject().Set("id", "").Set("kind", "").Set("host", "").Set("reachable", false).
-		Set("volume", nil).Set("muted", false).Set("playback", "")
+	speakerID := ""
+	if c.spk != nil {
+		speakerID = c.spk.Value("name")
+	}
+	spk, hasSpeaker := speakerOf(c.spk)
+	st := <-said
+	var level100 any // the speaker's level; null when it didn't say one
+	if hasSpeaker && st.Answered.Volume {
+		level100 = py.Number(strconv.Itoa(st.Volume.Level))
+	}
+	speaker := py.NewObject().Set("id", speakerID).Set("kind", spk.Kind).Set("host", spk.Host).
+		Set("reachable", level100 != nil).Set("volume", level100).Set("muted", st.Volume.Muted).
+		Set("playback", noSpaces(st.Playback))
 	tvs := []any{}
 	names, all := config.TVs(c.settings)
 	for _, n := range names {
@@ -96,13 +112,23 @@ func (c *command) statusJSON(ctx context.Context, tv *config.Dict) int {
 	for _, n := range snames {
 		d := sall[n]
 		speakers = append(speakers, py.NewObject().Set("id", valueOrNull(d, "name")).Set("kind", valueOrNull(d, "kind")).
-			Set("host", valueOrNull(d, "host")).Set("current", d.Value("name") == ""))
+			Set("host", valueOrNull(d, "host")).Set("current", d.Value("name") == speakerID))
 	}
 	out := py.NewObject().Set("tv", t).Set("speaker", speaker).Set("screen", screen).
 		Set("setup", py.NewObject().Set("configured", tv != nil)).
 		Set("tvs", tvs).Set("speakers", speakers).Set("scenes", scenes()).Set("sonos", speaker)
 	io.WriteString(c.stdout, jqDump(out))
 	return 0
+}
+
+// noSpaces is tr -d '[:space:]'.
+func noSpaces(s string) string {
+	return strings.Map(func(r rune) rune {
+		if strings.ContainsRune(" \t\n\v\f\r", r) {
+			return -1
+		}
+		return r
+	}, s)
 }
 
 // offWords is jq's test("standby|suspend|off$"): a TV that answers in standby isn't on.
@@ -167,31 +193,8 @@ func (c *command) screenStatus() any {
 	return v
 }
 
-// screenName is what to call the app on screen, the same in every remote (tvapps.py name).
-func (c *command) screenName(app string) (name, builtin string) {
-	if s := py.Strip(app); s == "" || s == "?" {
-		return "", ""
-	}
-	out, ok := c.python(io.Discard, "tvapps.py", "name", app)
-	if !ok {
-		return "", ""
-	}
-	o := py.AsObject(must(py.Load([]byte(out))))
-	str := func(k string) string {
-		if v, ok := o.Get(k).(string); ok {
-			return v
-		}
-		return ""
-	}
-	return str("name"), str("builtin")
-}
-
-func must(v any, err error) any {
-	if err != nil {
-		return nil
-	}
-	return v
-}
+// screenName is what to call the app on screen, the same in every remote (shared/apps).
+func (c *command) screenName(app string) (name, builtin string) { return apps.ScreenName(app) }
 
 // scenes are ~/.config/beam/scenes/*, each with its first comment line.
 func scenes() []any {

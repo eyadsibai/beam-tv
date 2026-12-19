@@ -1,6 +1,7 @@
 package lg
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/discover"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/pair"
@@ -17,14 +19,6 @@ import (
 )
 
 const mdnsName = "LGwebOSTV.local"
-
-// die prints "lgtv: msg" and exits 1, as the Python lgtv's sys.exit(f"lgtv: {msg}"). Only
-// the commands that aren't in beam yet use it; the driver returns errors.
-func die(msg string) {
-	os.Stdout.Sync()
-	fmt.Fprintf(os.Stderr, "lgtv: %s\n", msg)
-	os.Exit(1)
-}
 
 // debug is a timing line on stderr with LGTV_DEBUG=1.
 func debug(msg string) {
@@ -80,13 +74,17 @@ func (c tvConf) keyFile() (string, error) {
 	return keyfile, nil
 }
 
-// knock connects to the TV's port 3001 and lets go: whether it answered.
-func knock(host string) bool { return discover.Knock(host, "3001", 700*time.Millisecond) }
+// knock connects to the TV's port 3001 and lets go: whether it answered. It, lookUp and
+// macOf are variables so the tests can stand in for the network.
+var knock = func(host string) bool { return discover.Knock(host, "3001", 700*time.Millisecond) }
+
+// lookUp is mDNS's address for a name; macOf the MAC of an address on this network.
+var lookUp, macOf = discover.MDNS, discover.MAC
 
 // sameTV says whether the TV at host has this MAC. Knocking first puts it in the ARP table.
 func sameTV(host, mac string) bool {
 	knock(host)
-	return discover.SameMAC(discover.MAC(host), mac)
+	return discover.SameMAC(macOf(host), mac)
 }
 
 // errNoTV is no LG TV set up, none given by LGTV_HOST, and none found by mDNS.
@@ -101,7 +99,7 @@ func (c tvConf) findHost() (string, error) {
 	if c.host != "" && knock(c.host) {
 		return c.host, nil
 	}
-	found := discover.MDNS(mdnsName)
+	found := lookUp(mdnsName)
 	if found != "" && (c.host == "" || c.mac != "" && sameTV(found, c.mac)) {
 		return found, nil
 	}
@@ -117,7 +115,7 @@ func remember(host string) {
 	if override() != "" {
 		return
 	}
-	if err := config.SaveTVConf("lg", host, discover.MAC(host)); err != nil {
+	if err := config.SaveTVConf("lg", host, macOf(host)); err != nil && !beamlog.NotSaved("lg", err) {
 		debug(fmt.Sprintf("couldn't save the TV's address: %v", err))
 	}
 }
@@ -137,3 +135,12 @@ func (c tvConf) previous() previous.Store {
 func noteLaunch(c tvConf, app, before string) { c.previous().Note(app, before) }
 
 func takePrevious(c tvConf, app string) string { return c.previous().Take(app) }
+
+// Identity is the MAC address of the TV at the address set up, from this computer's neighbour
+// table, as remember saves it (device.Identifier): it asks the TV nothing.
+func (d *Driver) Identity(context.Context) string {
+	if d.conf.host == "" {
+		return ""
+	}
+	return macOf(d.conf.host)
+}

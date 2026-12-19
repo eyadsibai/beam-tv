@@ -1,0 +1,39 @@
+> udp "M-SEARCH * HTTP/1.1\r\nST: ssdp:all\r\n\r\n"
+HOST:1900: "HTTP/1.1 200 OK\r\nCACHE-CONTROL: max-age=1800\r\nEXT:\r\nLOCATION: http://HOST:9197/dmr\r\nSERVER: SHP, UPnP/1.0, Samsung UPnP SDK/1.0\r\nST: urn:schemas-upnp-org:device:MediaRenderer:1\r\nUSN: uuid:UUID::urn:schemas-upnp-org:device:MediaRenderer:1\r\n\r\n"
+HOST:1900: "HTTP/1.1 200 OK\r\nCACHE-CONTROL: max-age=1800\r\nEXT:\r\nLOCATION: http://HOST:9197/dmr\r\nSERVER: SHP, UPnP/1.0, Samsung UPnP SDK/1.0\r\nST: urn:schemas-upnp-org:service:RenderingControl:1\r\nUSN: uuid:UUID::urn:schemas-upnp-org:service:RenderingControl:1\r\n\r\n"
+HOST:1900: "HTTP/1.1 200 OK\r\nCACHE-CONTROL: max-age=1800\r\nEXT:\r\nLOCATION: http://HOST:9197/dmr\r\nSERVER: SHP, UPnP/1.0, Samsung UPnP SDK/1.0\r\nST: urn:schemas-upnp-org:service:AVTransport:1\r\nUSN: uuid:UUID::urn:schemas-upnp-org:service:AVTransport:1\r\n\r\n"
+HOST:1900: "HTTP/1.1 200 OK\r\nCACHE-CONTROL: max-age=1800\r\nEXT:\r\nLOCATION: http://HOST:9197/dmr\r\nSERVER: SHP, UPnP/1.0, Samsung UPnP SDK/1.0\r\nST: urn:schemas-upnp-org:service:ConnectionManager:1\r\nUSN: uuid:UUID::urn:schemas-upnp-org:service:ConnectionManager:1\r\n\r\n"
+HOST:1900: "HTTP/1.1 200 OK\r\nCACHE-CONTROL: max-age=1800\r\nEXT:\r\nLOCATION: http://HOST:9197/dmr\r\nSERVER: SHP, UPnP/1.0, Samsung UPnP SDK/1.0\r\nST: urn:samsung.com:device:RemoteControlReceiver:1\r\nUSN: uuid:UUID::urn:samsung.com:device:RemoteControlReceiver:1\r\n\r\n"
+> udp "M-SEARCH * HTTP/1.1\r\nST: upnp:rootdevice\r\n\r\n"
+HOST:1900: "HTTP/1.1 200 OK\r\nCACHE-CONTROL: max-age=1800\r\nEXT:\r\nLOCATION: http://HOST:9197/dmr\r\nSERVER: SHP, UPnP/1.0, Samsung UPnP SDK/1.0\r\nST: urn:schemas-upnp-org:device:MediaRenderer:1\r\nUSN: uuid:UUID::urn:schemas-upnp-org:device:MediaRenderer:1\r\n\r\n"
+> udp "M-SEARCH * HTTP/1.1\r\nst:urn:samsung.com:device:RemoteControlReceiver:1\r\n\r\n"
+HOST:1900: "HTTP/1.1 200 OK\r\nCACHE-CONTROL: max-age=1800\r\nEXT:\r\nLOCATION: http://HOST:9197/dmr\r\nSERVER: SHP, UPnP/1.0, Samsung UPnP SDK/1.0\r\nST: urn:samsung.com:device:RemoteControlReceiver:1\r\nUSN: uuid:UUID::urn:samsung.com:device:RemoteControlReceiver:1\r\n\r\n"
+> udp "M-SEARCH * HTTP/1.1\r\nMX: 1\r\nsT:   urn:schemas-upnp-org:service:AVTransport:1\r\n\r\n"
+HOST:1900: "HTTP/1.1 200 OK\r\nCACHE-CONTROL: max-age=1800\r\nEXT:\r\nLOCATION: http://HOST:9197/dmr\r\nSERVER: SHP, UPnP/1.0, Samsung UPnP SDK/1.0\r\nST: urn:schemas-upnp-org:service:AVTransport:1\r\nUSN: uuid:UUID::urn:schemas-upnp-org:service:AVTransport:1\r\n\r\n"
+> udp "M-SEARCH * HTTP/1.1\r\nST: urn:schemas-upnp-org:service:AVTransport:2\r\n\r\n"
+> udp "M-SEARCH * HTTP/1.1\r\nX-ST: ssdp:all\r\n\r\n"
+> udp "M-SEARCH * HTTP/1.1\r\n\r\n\r\n"
+> udp "NOTIFY * HTTP/1.1\r\nST: ssdp:all\r\n\r\n"
+> udp "\xff\xfeM-SEARCH *\r\nST: ssdp:all\xff\r\n\r\n"
+HOST:1900: "HTTP/1.1 200 OK\r\nCACHE-CONTROL: max-age=1800\r\nEXT:\r\nLOCATION: http://HOST:9197/dmr\r\nSERVER: SHP, UPnP/1.0, Samsung UPnP SDK/1.0\r\nST: urn:schemas-upnp-org:device:MediaRenderer:1\r\nUSN: uuid:UUID::urn:schemas-upnp-org:device:MediaRenderer:1\r\n\r\n"
+HOST:1900: "HTTP/1.1 200 OK\r\nCACHE-CONTROL: max-age=1800\r\nEXT:\r\nLOCATION: http://HOST:9197/dmr\r\nSERVER: SHP, UPnP/1.0, Samsung UPnP SDK/1.0\r\nST: urn:schemas-upnp-org:service:RenderingControl:1\r\nUSN: uuid:UUID::urn:schemas-upnp-org:service:RenderingControl:1\r\n\r\n"
+HOST:1900: "HTTP/1.1 200 OK\r\nCACHE-CONTROL: max-age=1800\r\nEXT:\r\nLOCATION: http://HOST:9197/dmr\r\nSERVER: SHP, UPnP/1.0, Samsung UPnP SDK/1.0\r\nST: urn:schemas-upnp-org:service:AVTransport:1\r\nUSN: uuid:UUID::urn:schemas-upnp-org:service:AVTransport:1\r\n\r\n"
+HOST:1900: "HTTP/1.1 200 OK\r\nCACHE-CONTROL: max-age=1800\r\nEXT:\r\nLOCATION: http://HOST:9197/dmr\r\nSERVER: SHP, UPnP/1.0, Samsung UPnP SDK/1.0\r\nST: urn:schemas-upnp-org:service:ConnectionManager:1\r\nUSN: uuid:UUID::urn:schemas-upnp-org:service:ConnectionManager:1\r\n\r\n"
+HOST:1900: "HTTP/1.1 200 OK\r\nCACHE-CONTROL: max-age=1800\r\nEXT:\r\nLOCATION: http://HOST:9197/dmr\r\nSERVER: SHP, UPnP/1.0, Samsung UPnP SDK/1.0\r\nST: urn:samsung.com:device:RemoteControlReceiver:1\r\nUSN: uuid:UUID::urn:samsung.com:device:RemoteControlReceiver:1\r\n\r\n"
+> udp ""
+> POST 9197 /_sim/set {"power": "standby"}
+200 OK
+Content-Type: application/json; charset=utf-8
+{"power": "standby", "volume": 15, "muted": false, "app": "", "source": "TV", "keys": [], "launches": [], "texts": [], "clients": [], "paired": 0, "prompts": 0, "pairing": "accept", "list_apps": true, "mac": "02:00:00:00:00:30", "dlna": {"state": "NO_MEDIA_PRESENT", "uri": "", "position": 0, "actions": [], "action_times": [], "fetches": [], "refuse": false}, "issue_token": true, "garbled": null, "silent": [], "eden_update": true, "key_times": [], "app_probes": [], "app_list_asks": 0, "noise": false}
+> udp "M-SEARCH * HTTP/1.1\r\nST: ssdp:all\r\n\r\n"
+(no answer to any search)
+> POST 9197 /_sim/set {"power": "on"}
+200 OK
+Content-Type: application/json; charset=utf-8
+now power: "on"
+> udp "M-SEARCH * HTTP/1.1\r\nST: ssdp:all\r\n\r\n"
+HOST:1900: "HTTP/1.1 200 OK\r\nCACHE-CONTROL: max-age=1800\r\nEXT:\r\nLOCATION: http://HOST:9197/dmr\r\nSERVER: SHP, UPnP/1.0, Samsung UPnP SDK/1.0\r\nST: urn:schemas-upnp-org:device:MediaRenderer:1\r\nUSN: uuid:UUID::urn:schemas-upnp-org:device:MediaRenderer:1\r\n\r\n"
+HOST:1900: "HTTP/1.1 200 OK\r\nCACHE-CONTROL: max-age=1800\r\nEXT:\r\nLOCATION: http://HOST:9197/dmr\r\nSERVER: SHP, UPnP/1.0, Samsung UPnP SDK/1.0\r\nST: urn:schemas-upnp-org:service:RenderingControl:1\r\nUSN: uuid:UUID::urn:schemas-upnp-org:service:RenderingControl:1\r\n\r\n"
+HOST:1900: "HTTP/1.1 200 OK\r\nCACHE-CONTROL: max-age=1800\r\nEXT:\r\nLOCATION: http://HOST:9197/dmr\r\nSERVER: SHP, UPnP/1.0, Samsung UPnP SDK/1.0\r\nST: urn:schemas-upnp-org:service:AVTransport:1\r\nUSN: uuid:UUID::urn:schemas-upnp-org:service:AVTransport:1\r\n\r\n"
+HOST:1900: "HTTP/1.1 200 OK\r\nCACHE-CONTROL: max-age=1800\r\nEXT:\r\nLOCATION: http://HOST:9197/dmr\r\nSERVER: SHP, UPnP/1.0, Samsung UPnP SDK/1.0\r\nST: urn:schemas-upnp-org:service:ConnectionManager:1\r\nUSN: uuid:UUID::urn:schemas-upnp-org:service:ConnectionManager:1\r\n\r\n"
+HOST:1900: "HTTP/1.1 200 OK\r\nCACHE-CONTROL: max-age=1800\r\nEXT:\r\nLOCATION: http://HOST:9197/dmr\r\nSERVER: SHP, UPnP/1.0, Samsung UPnP SDK/1.0\r\nST: urn:samsung.com:device:RemoteControlReceiver:1\r\nUSN: uuid:UUID::urn:samsung.com:device:RemoteControlReceiver:1\r\n\r\n"

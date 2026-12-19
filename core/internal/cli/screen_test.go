@@ -15,11 +15,13 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/image"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/installhint"
 )
 
 // fakeDriver connects to its session, whatever the mode, noting the mode.
@@ -83,7 +85,7 @@ func runOn(t *testing.T, s device.Session, f func(c *command) int) (code int, st
 func TestTypeWarnsWithoutTheKeyboardAndTypesAnyway(t *testing.T) {
 	tv := &screenTV{}
 	code, out, errOut := runOn(t, tv, func(c *command) int { return c.typeText(context.Background(), []string{"hello", "world"}) })
-	if code != 0 || out != "" || errOut != "lgtv: warning: "+noKeyboard+"\n" {
+	if code != 0 || out != "" || errOut != "lgtv: warning: "+noKeyboard("beam tv")+"\n" {
 		t.Errorf("exit %d, %q, %q", code, out, errOut)
 	}
 	tv.keyboard = true
@@ -93,7 +95,7 @@ func TestTypeWarnsWithoutTheKeyboardAndTypesAnyway(t *testing.T) {
 	if want := []string{`type "hello world" false`, `type "" true`}; strings.Join(tv.did, "|") != strings.Join(want, "|") {
 		t.Errorf("typed %q", tv.did)
 	}
-	usage := "lgtv: usage: lgtv type [--enter] <text> | --stdin   (with the TV's keyboard open)\n"
+	usage := "lgtv: usage: beam tv type [--enter] <text> | --stdin   (with the TV's keyboard open)\n"
 	for _, args := range [][]string{nil, {"--stdin", "x"}} {
 		if code, _, errOut := runOn(t, tv, func(c *command) int { return c.typeText(context.Background(), args) }); code != 1 || errOut != usage {
 			t.Errorf("%q: exit %d, %q", args, code, errOut)
@@ -122,10 +124,10 @@ func TestOpenGridtypeAndMedia(t *testing.T) {
 		f   func(c *command) int
 		err string
 	}{
-		{func(c *command) int { return c.open(bg, nil) }, "lgtv: usage: lgtv open <url> | --stdin\n"},
-		{func(c *command) int { return c.open(bg, []string{"a", "b"}) }, "lgtv: usage: lgtv open <url> | --stdin\n"},
+		{func(c *command) int { return c.open(bg, nil) }, "lgtv: usage: beam tv open <url> | --stdin\n"},
+		{func(c *command) int { return c.open(bg, []string{"a", "b"}) }, "lgtv: usage: beam tv open <url> | --stdin\n"},
 		{func(c *command) int { return c.gridType(bg, nil) },
-			"lgtv: usage: lgtv gridtype [--replace] <text>   (Plex, Prime Video or Shahid, search open)\n"},
+			"lgtv: usage: beam tv gridtype [--replace] <text>   (Plex, Prime Video or Shahid, search open)\n"},
 		{func(c *command) int { return c.media(bg, "ff") }, "lgtv: ff failed: 404 no such service\n"},
 	} {
 		if code, _, errOut := runOn(t, tv, c.f); code != 1 || errOut != c.err {
@@ -187,7 +189,7 @@ func TestShot(t *testing.T) {
 	if code, out, _ := runOn(t, tv, func(c *command) int { return c.shot(bg, []string{"-"}) }); code != 0 || !strings.HasPrefix(out, "\x89PNG") {
 		t.Errorf("to stdout: exit %d, %q", code, out[:min(8, len(out))])
 	}
-	if code, _, errOut := runOn(t, tv, func(c *command) int { return c.shot(bg, []string{"tv.gif"}) }); code != 1 || errOut != "lgtv: lgtv shot saves a .png or a .jpg\n" {
+	if code, _, errOut := runOn(t, tv, func(c *command) int { return c.shot(bg, []string{"tv.gif"}) }); code != 1 || errOut != "lgtv: beam tv shot saves a .png or a .jpg\n" {
 		t.Errorf("a .gif: exit %d, %q", code, errOut)
 	}
 	tv.shotErr = device.Wrap(device.ErrNoAnswer, "the TV didn't answer", nil)
@@ -217,10 +219,10 @@ func TestPeekUsage(t *testing.T) {
 	t.Setenv("PATH", t.TempDir()) // no mpv
 	bg := context.Background()
 	tv := &screenTV{}
-	if code, _, errOut := runOn(t, tv, func(c *command) int { return c.peek(bg, []string{"soon"}) }); code != 1 || errOut != "lgtv: usage: lgtv peek [seconds between frames]\n" {
+	if code, _, errOut := runOn(t, tv, func(c *command) int { return c.peek(bg, []string{"soon"}) }); code != 1 || errOut != "lgtv: usage: beam tv peek [seconds between frames]\n" {
 		t.Errorf("exit %d, %q", code, errOut)
 	}
-	if code, _, errOut := runOn(t, tv, func(c *command) int { return c.peek(bg, nil) }); code != 1 || errOut != "lgtv: peek needs mpv to show the TV's screen (sudo pacman -S mpv)\n" {
+	if code, _, errOut := runOn(t, tv, func(c *command) int { return c.peek(bg, nil) }); code != 1 || errOut != "lgtv: peek needs mpv to show the TV's screen ("+installhint.MPV.Hint()+")\n" {
 		t.Errorf("exit %d, %q", code, errOut)
 	}
 }
@@ -229,7 +231,7 @@ func TestPairAsksAgain(t *testing.T) {
 	var modes []device.PairMode
 	var out bytes.Buffer
 	c := &command{beam: &beam{stdout: &out, stderr: &bytes.Buffer{}}, drv: fakeDriver{s: bareTV{}, modes: &modes}}
-	if code := c.pair(context.Background()); code != 0 || out.String() != "paired.\n" || len(modes) != 1 || modes[0] != device.PairAgain {
+	if code := c.pair(context.Background(), nil); code != 0 || out.String() != "paired.\n" || len(modes) != 1 || modes[0] != device.PairAgain {
 		t.Errorf("exit %d, %q, modes %v", code, out.String(), modes)
 	}
 }
@@ -268,7 +270,7 @@ func TestDevmodeRenewsEveryLGTV(t *testing.T) {
 	runBeam := func(args ...string) (int, string, string) {
 		os.Setenv("BEAM_TV", "")
 		var out, errOut bytes.Buffer
-		b := &beam{argv: args, stdout: &out, stderr: &errOut, script: "/nonexistent"}
+		b := &beam{stdout: &out, stderr: &errOut}
 		return b.run(context.Background(), args), out.String(), errOut.String()
 	}
 	code, out, errOut := runBeam("devmode", "renew")
@@ -301,7 +303,7 @@ func TestDevmodeRenewsEveryLGTV(t *testing.T) {
 		t.Errorf("no token, quiet: exit %d, %q, %q", code, out, errOut)
 	}
 	if code, _, errOut := runBeam("devmode", "frob"); code != 1 ||
-		errOut != "lgtv: usage: lgtv devmode [renew [--quiet] | status | fetch | set <token> | gui]\n" {
+		errOut != "lgtv: usage: beam tv devmode [renew [--quiet] | status | fetch | set <token> | gui]\n" {
 		t.Errorf("frob: exit %d, %q", code, errOut)
 	}
 	if _, err := os.Stat(filepath.Join(home, "config", "beam", "keys", "box.lg-devmode-token")); errors.Is(err, os.ErrNotExist) {
@@ -309,38 +311,79 @@ func TestDevmodeRenewsEveryLGTV(t *testing.T) {
 	}
 }
 
+// countedScreen reports each capture before the corresponding socket write.
+type countedScreen struct {
+	*screenTV
+	calls atomic.Int64
+}
+
+func (s *countedScreen) Shot(ctx context.Context) (*image.Shot, error) {
+	s.calls.Add(1)
+	return s.screenTV.Shot(ctx)
+}
+
 // An mpv that stops reading its socket can't hold beam up: once stopped, peek returns
 // even with a frame's write blocked on the full socket.
 func TestPeekStopsWithMpvNotReading(t *testing.T) {
-	py, err := exec.LookPath("python3")
-	if err != nil {
-		t.Skip("needs python3 for the stand-in mpv")
-	}
-	dir := t.TempDir()
-	mpv := filepath.Join(dir, "mpv")
-	script := "#!/bin/sh\nexec " + py + ` -c '
-import socket, sys, time
-path = [a for a in sys.argv[1:] if a.startswith("--input-ipc-server=")][0].split("=", 1)[1]
-s = socket.socket(socket.AF_UNIX); s.bind(path); s.listen(1)
-c, _ = s.accept()
-time.sleep(600)
-' "$@"` + "\n"
-	if err := os.WriteFile(mpv, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	mpv := newMPVStandIn(t, "block")
 	ctx, cancel := context.WithCancel(context.Background())
-	tv := &screenTV{shot: &image.Shot{Data: bytes.Repeat([]byte{1}, 64), W: 1, H: 1, RGB: []byte{9, 9, 9}}}
+	tv := &countedScreen{screenTV: &screenTV{shot: &image.Shot{Data: bytes.Repeat([]byte{1}, 64), W: 1, H: 1, RGB: []byte{9, 9, 9}}}}
 	// io.Discard: mpv's output and beam's are written from two goroutines
 	c := &command{beam: &beam{stdout: io.Discard, stderr: io.Discard}, drv: fakeDriver{s: tv}}
 	done := make(chan struct{})
+	var code int
+	var peekErr error
 	go func() {
-		c.peekIn(ctx, tv, mpv, 0) // a frame as fast as it goes: the socket fills in moments
+		code, peekErr = c.peekIn(ctx, peeker{tv, "LG TV", "jpg", image.LooksBlack, func(error) bool { return true }}, mpv.exe, 0)
 		close(done)
 	}()
-	time.Sleep(time.Second)
+	defer func() {
+		cancel()
+		select {
+		case <-done:
+			return
+		default:
+			// Even a planted cancellation bug releases the private subprocess.
+			if err := os.WriteFile(mpv.stop, nil, 0o600); err != nil {
+				t.Error(err)
+			}
+		}
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+			t.Error("peek did not return after the stand-in was released")
+		}
+	}()
+
+	mpv.waitReady(t)
+	// Wait for captures to stop while the connected stand-in isn't reading.
+	// The zero interval means a capture count that settles indicates the
+	// writer has been held up by the socket, not a scheduled frame delay.
+	deadline := time.Now().Add(10 * time.Second)
+	last, quiet := tv.calls.Load(), time.Now()
+	for {
+		select {
+		case <-done:
+			t.Fatal("peek ended before it was cancelled")
+		default:
+		}
+		if calls := tv.calls.Load(); calls != last {
+			last, quiet = calls, time.Now()
+		}
+		if last > 0 && time.Since(quiet) >= 300*time.Millisecond {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("peek never reached a blocked write")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 	cancel()
 	select {
 	case <-done:
+		if code != 0 || peekErr != nil {
+			t.Errorf("cancelled peek: exit %d, %v", code, peekErr)
+		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("peek is still blocked writing to mpv after it was stopped")
 	}

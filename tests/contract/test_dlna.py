@@ -1,8 +1,8 @@
-"""The dlna command's contract: what beam, samsungtv, lgtv and the people who type it see.
+"""The dlna command's contract: what beam and the people who type it see.
 
 Each test runs `dlna` as a subprocess in a scratch home against the stub renderer on a
 loopback address of its own (dlna_stub.py) and checks stdout and stderr byte for byte, the exit code and
-what the stub received. See harness.py for running it against the Go beam-core.
+what the stub received. The command is beam-core's alone, so it runs with BEAM_IMPL=go only.
 """
 import errno
 import os
@@ -25,7 +25,7 @@ from dlna_stub import AVT, RC  # noqa: E402
 
 TV = None          # the stub's address (127.x.y.z, or 127.0.0.1 off Linux), set as it starts
 ME = "127.0.0.1"   # this computer's, as the TV sees it: where dlna serves the video
-USAGE = b"""dlna \xe2\x80\x94 talk to any DLNA/UPnP TV (LG, Samsung, ...). Used by lgtv and samsungtv.
+USAGE = b"""dlna \xe2\x80\x94 talk to any DLNA/UPnP TV (LG, Samsung, ...).
 
   dlna cast <host> <file> [subs.srt]
                                serve a local video file and play it on the TV; Ctrl-C stops.
@@ -420,6 +420,19 @@ class DlnaContract(unittest.TestCase):
         self.assertEqual((err, code), (b"", 0))
         self.assertEqual(self.tv.names()[-1], "Stop")
         self.assertSent("Stop", AVT, [("InstanceID", 0)])
+
+    def test_an_ignored_ctrl_c(self):
+        # as a script's `dlna cast film.mkv &` ignores the Ctrl-C for what's in front
+        vid = self.video("i.mp4")
+        self.tv.script = [("PLAYING", "0:00:01", "0:00:40")] * 3
+        p = harness.ignoring(self, "INT", [*self.home.argv("dlna"), "cast", TV, vid], {**self.home.env, **self.env},
+                             self.home.root, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        self.addCleanup(reap, p)
+        out = Output(p.stdout.fileno())
+        out.wait_for(b"position 1 40 PLAYING\n")
+        harness.outlives(self, p, signal.SIGINT)
+        self.assertEqual(p.wait(timeout=60), 0)
+        self.assertTrue(out.text().endswith(b"finished.\n"), out.text())
 
     def test_sigterm_stops_too_and_the_server_serves_ranges_and_subtitles(self):
         name = "é" * 60 + " & <x>.mp4"

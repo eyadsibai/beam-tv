@@ -1,20 +1,18 @@
 // Package lg is beam's driver for LG webOS TVs: SSAP (the TV's WebSocket API) on port
 // 3001, pairing with a prompt on the TV, the pointer socket for keys, and Wake-on-LAN.
-// It's the Go port of the Python lgtv, with its letter-grid typing (lggrid.py) and
+// It began as the Go port of the Python lgtv, with its letter-grid typing (lggrid.py) and
 // YouTube lounge (ytlounge.py): what it prints and sends the TV are the Python one's.
 //
 // driver.go is the device.Driver beam uses, with pipe.go, remote.go, grid.go, screen.go
 // and local.go (devmode) behind it, and youtube.go (beam youtube, and a search on the
-// TV's screen). What's left of lgtv's commands (screen and foreground in this file) is
-// ported as it was, and comes into beam in the rest of Go beam step 2.
+// TV's screen). This file has what's left: the apps, the screen and the foreground.
 package lg
 
 import (
+	"context"
 	"errors"
-	"fmt"
 	"regexp"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 
@@ -22,13 +20,6 @@ import (
 )
 
 const homeApp = "com.webos.app.home"
-
-type command func(tv *TV, args []string) error
-
-// commands are lgtv's commands that aren't in beam yet, ported from the Python lgtv as
-// they were: screen and foreground. Go beam step 2 brings them into beam (and the
-// session). Those in beam already (cli, on the session) are gone from here.
-var commands = map[string]command{"screen": cmdScreen, "foreground": cmdForeground}
 
 // media are the media controls (beam play, ...), as webOS names them.
 var media = map[string]string{"play": "play", "pause": "pause", "stop": "stop", "ff": "fastForward", "rew": "rewind"}
@@ -41,13 +32,12 @@ func strOr(d *py.Object, key, def string) string {
 	return def
 }
 
-func cmdScreen(tv *TV, args []string) error {
-	if len(args) == 0 || args[0] != "on" && args[0] != "off" {
-		die("usage: lgtv screen off|on")
-	}
-	verb := "turnOnScreen"
-	if args[0] == "off" {
-		verb = "turnOffScreen"
+// setScreen turns the panel off, the sound playing on, or back on (beam tv screen), by
+// either of the URIs webOS versions use.
+func setScreen(tv *TV, on bool) error {
+	verb := "turnOffScreen"
+	if on {
+		verb = "turnOnScreen"
 	}
 	_, err := tv.callAny([]string{"ssap://com.webos.service.tvpower/power/" + verb,
 		"ssap://com.webos.service.tv.power/" + verb}, map[string]any{"standbyMode": "active"})
@@ -63,8 +53,8 @@ func inputConnected(d *py.Object) bool {
 
 type app struct{ id, title string }
 
-func listApps(tv *TV) ([]app, error) {
-	p, err := tv.call("ssap://com.webos.applicationManager/listLaunchPoints", nil)
+func listApps(ctx context.Context, tv *TV) ([]app, error) {
+	p, err := tv.callWithin(ctx, "ssap://com.webos.applicationManager/listLaunchPoints", nil, 15*time.Second)
 	if err != nil {
 		return nil, err
 	}
@@ -147,15 +137,6 @@ func closeApp(tv *TV, id string) error {
 	return nil
 }
 
-func cmdForeground(tv *TV, args []string) error {
-	fg, err := foregroundApp(tv)
-	if err != nil {
-		return err
-	}
-	fmt.Println(fg)
-	return nil
-}
-
 // keyboardFocus is the TV keyboard's focus in a registerRemoteKeyboard message, and
 // whether the message says.
 func keyboardFocus(msg message, id string) (focus, ok bool) {
@@ -174,8 +155,13 @@ func tvKeyboardOpen(tv *TV) (bool, error) {
 	if err := tv.subscribe("kbdcheck", "ssap://com.webos.service.ime/registerRemoteKeyboard"); err != nil {
 		return false, errLost{err}
 	}
+	deadline := time.Now().Add(800 * time.Millisecond)
 	for {
-		msg, _ := tv.next(800 * time.Millisecond)
+		left := time.Until(deadline)
+		if left <= 0 {
+			return false, nil
+		}
+		msg, _ := tv.next(left)
 		if msg == nil {
 			return false, nil
 		}
@@ -189,5 +175,3 @@ func tvKeyboardOpen(tv *TV) (bool, error) {
 func tvCaller(tv *TV) caller {
 	return func(uri string) (*py.Object, error) { return tv.call(uri, nil) }
 }
-
-func itoa(n int) string { return strconv.Itoa(n) }

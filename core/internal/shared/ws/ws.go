@@ -15,11 +15,16 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/http"
 	"net/url"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/eyadsibai/beam-tv/core/internal/shared/netdial"
 )
 
 // Conn is one WebSocket connection. Send may be called from any goroutine; Recv from
@@ -33,12 +38,23 @@ type Conn struct {
 	closed    bool
 }
 
-// HandshakeError is a handshake the other end answered with something else than 101.
-type HandshakeError struct{ status string }
+// HandshakeError is a handshake the other end answered with something else than 101. Only
+// the status code is the other end's: its own reason is never kept, as it may repeat what
+// the request's link carried (a Samsung TV's token).
+type HandshakeError struct{ code int }
 
 func (e HandshakeError) Error() string {
-	return "server rejected WebSocket connection: HTTP " + e.status
+	return "server rejected WebSocket connection: HTTP " + e.Status()
 }
+
+// Status is the server's status code and that code's standard text ("503 Service
+// Unavailable"), or the code alone when it isn't a standard one.
+func (e HandshakeError) Status() string {
+	return strings.TrimSpace(strconv.Itoa(e.code) + " " + http.StatusText(e.code))
+}
+
+// statusRe is an HTTP status code.
+var statusRe = regexp.MustCompile(`^[1-5][0-9][0-9]$`)
 
 // maxMessage is the most a message (or a frame) may be: far more than a TV sends.
 const maxMessage = 256 << 20
@@ -65,23 +81,36 @@ func TLSConfig(host string) *tls.Config {
 }
 
 // Dial opens a WebSocket at rawURL (ws:// or wss://), all within ctx.
-func Dial(ctx context.Context, rawURL string) (*Conn, error) {
+func Dial(ctx context.Context, rawURL string) (*Conn, error) { return DialTLS(ctx, rawURL, nil) }
+
+// ErrBadURL is a URL that doesn't parse. The URL itself is never in the error: it may hold
+// a token (Samsung's ?token=, a TV's socket path).
+var ErrBadURL = errors.New("not a URL a WebSocket can open")
+
+// DialTLS is Dial with wss's TLS settings: cfg, or TLSConfig's when it's nil.
+func DialTLS(ctx context.Context, rawURL string, cfg *tls.Config) (*Conn, error) {
 	u, err := url.Parse(rawURL)
 	if err != nil {
-		return nil, err
+		return nil, ErrBadURL // never url.Parse's error, which quotes the whole URL
 	}
+	return DialURL(ctx, u, cfg)
+}
+
+// DialURL is DialTLS with the URL already built, so it isn't parsed again (and a host
+// url.Parse would refuse, an IPv6 zone, still dials).
+func DialURL(ctx context.Context, u *url.URL, cfg *tls.Config) (*Conn, error) {
 	host, port := u.Hostname(), u.Port()
 	if port == "" {
 		port = map[string]string{"ws": "80", "wss": "443"}[u.Scheme]
 	}
 	addr := net.JoinHostPort(host, port)
-	var d net.Dialer
-	raw, err := d.DialContext(ctx, "tcp", addr)
+	raw, err := netdial.Dialer{}.DialContext(ctx, "tcp", addr)
 	if err != nil {
 		return nil, err
 	}
 	conn := raw
-	stop := context.AfterFunc(ctx, func() { raw.SetDeadline(time.Unix(1, 0)) })
+	expired := make(chan struct{})
+	stop := context.AfterFunc(ctx, func() { raw.SetDeadline(time.Unix(1, 0)); close(expired) })
 	defer stop()
 	fail := func(err error) (*Conn, error) {
 		raw.Close()
@@ -91,7 +120,10 @@ func Dial(ctx context.Context, rawURL string) (*Conn, error) {
 		return nil, err
 	}
 	if u.Scheme == "wss" {
-		tc := tls.Client(raw, TLSConfig(host))
+		if cfg == nil {
+			cfg = TLSConfig(host)
+		}
+		tc := tls.Client(raw, cfg)
 		if err := tc.HandshakeContext(ctx); err != nil {
 			return fail(err)
 		}
@@ -113,7 +145,7 @@ func Dial(ctx context.Context, rawURL string) (*Conn, error) {
 		return fail(err)
 	}
 	parts := strings.SplitN(strings.TrimSpace(status), " ", 3)
-	if len(parts) < 2 || !strings.HasPrefix(parts[0], "HTTP/") {
+	if len(parts) < 2 || !strings.HasPrefix(parts[0], "HTTP/") || !statusRe.MatchString(parts[1]) {
 		return fail(fmt.Errorf("did not receive a valid HTTP response"))
 	}
 	accept := ""
@@ -131,11 +163,15 @@ func Dial(ctx context.Context, rawURL string) (*Conn, error) {
 		}
 	}
 	if parts[1] != "101" {
-		return fail(HandshakeError{strings.Join(parts[1:], " ")})
+		code, _ := strconv.Atoi(parts[1])
+		return fail(HandshakeError{code})
 	}
 	sum := sha1.Sum([]byte(key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"))
 	if accept != base64.StdEncoding.EncodeToString(sum[:]) {
 		return fail(errors.New("invalid Sec-WebSocket-Accept header"))
+	}
+	if !stop() { // ctx ended meanwhile: its deadline lands first, so the one cleared here stays clear
+		<-expired
 	}
 	conn.SetDeadline(time.Time{})
 	return &Conn{conn: conn, br: br}, nil
@@ -200,6 +236,9 @@ type CloseError struct {
 	reason string
 }
 
+// Code is the peer's numeric close code, without its supplied reason text.
+func (e CloseError) Code() int { return e.code }
+
 func (e CloseError) Error() string {
 	if e.reason != "" {
 		return fmt.Sprintf("received %d (%s); then sent %d", e.code, e.reason, e.code)
@@ -210,7 +249,10 @@ func (e CloseError) Error() string {
 // Recv returns the next text (or binary) message. At the end it returns ErrNormalClose
 // for a proper close, a CloseError for another close code, and the read's error when the
 // connection just went.
-func (c *Conn) Recv() (string, error) {
+func (c *Conn) Recv() (string, error) { return c.recv(nil) }
+
+// recv is Recv with an optional notification of Pong payloads for a keepalive reader.
+func (c *Conn) recv(pong func([]byte)) (string, error) {
 	var msg []byte
 	for {
 		op, fin, payload, err := c.readFrame()
@@ -222,9 +264,14 @@ func (c *Conn) Recv() (string, error) {
 		}
 		switch op {
 		case opPing:
-			c.writeFrame(opPong, payload)
+			if err := c.writeFrame(opPong, payload); err != nil {
+				return "", err
+			}
 			continue
 		case opPong:
+			if pong != nil {
+				pong(payload)
+			}
 			continue
 		case opClose:
 			code := 1005
@@ -253,6 +300,116 @@ func (c *Conn) Recv() (string, error) {
 		if fin {
 			return string(msg), nil
 		}
+	}
+}
+
+// ErrKeepaliveTimeout means the peer didn't answer a keepalive Ping in time.
+var ErrKeepaliveTimeout = errors.New("WebSocket keepalive ping timed out")
+
+// DrainWithKeepalive is the sole reader of a connection whose text messages nobody uses
+// (LG's button/pointer socket). It handles incoming control frames and checks that the
+// peer answers our own Pings. It closes the transport and joins the keepalive when a
+// read or Ping fails, or when the caller closes or aborts the connection.
+// A checkpoint requests a fresh Ping after earlier writes. Its result channel must
+// have space for one error, so the caller can stop waiting without blocking the reader.
+func (c *Conn) DrainWithKeepalive(every, wait time.Duration, checkpoints <-chan chan error) error {
+	stop, ended := make(chan struct{}), make(chan error, 1)
+	var mu sync.Mutex
+	var expected string
+	pong := make(chan struct{}, 1)
+	go func() {
+		timer := time.NewTimer(every)
+		defer timer.Stop()
+		var payload [16]byte
+		rand.Read(payload[:8])
+		for seq := uint64(1); ; seq++ {
+			var reply chan error
+			select {
+			case <-stop:
+				ended <- nil
+				return
+			case <-timer.C:
+			case request, ok := <-checkpoints:
+				if !ok {
+					checkpoints = nil
+					continue
+				}
+				reply = request
+			}
+			binary.BigEndian.PutUint64(payload[8:], seq)
+			mu.Lock()
+			expected = string(payload[:])
+			mu.Unlock()
+			start := time.Now()
+			err := c.ping(payload[:], pong, stop, wait)
+			if reply != nil {
+				// ping also returns when the reader stops. That is not an
+				// acknowledgement of preceding frames.
+				select {
+				case <-stop:
+					reply <- io.ErrClosedPipe
+				default:
+					reply <- err
+				}
+			}
+			if err != nil {
+				c.Abort() // unblock the sole reader (and writes queued behind a Ping)
+				ended <- err
+				return
+			}
+			timer.Reset(max(0, every-time.Since(start)))
+		}
+	}()
+	var readErr error
+	for {
+		_, readErr = c.recv(func(payload []byte) {
+			mu.Lock()
+			defer mu.Unlock()
+			if expected != "" && string(payload) == expected {
+				expected = ""
+				pong <- struct{}{}
+			}
+		})
+		if readErr != nil {
+			break
+		}
+	}
+	close(stop)
+	c.Abort() // a Ping may be waiting to write, so join only after closing the transport
+	if pingErr := <-ended; pingErr != nil && !errors.Is(readErr, ErrNormalClose) {
+		return pingErr
+	}
+	return readErr
+}
+
+// ping waits for the write and the matching Pong in one bounded interval. Closing the
+// transport unblocks a write even when it's waiting behind another writer.
+func (c *Conn) ping(payload []byte, pong, stop <-chan struct{}, wait time.Duration) error {
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
+	sent := make(chan error, 1)
+	go func() { sent <- c.writeFrame(opPing, payload) }()
+	select {
+	case err := <-sent:
+		if err != nil {
+			return err
+		}
+	case <-timer.C:
+		c.Abort()
+		<-sent
+		return ErrKeepaliveTimeout
+	case <-stop:
+		c.Abort()
+		<-sent
+		return nil
+	}
+	select {
+	case <-pong:
+		return nil
+	case <-timer.C:
+		return ErrKeepaliveTimeout
+	case <-stop:
+		return nil
 	}
 }
 

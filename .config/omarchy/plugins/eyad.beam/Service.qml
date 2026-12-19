@@ -21,6 +21,7 @@ Item {
   property var screen: ({})
   property var scenes: []
   property string lastError: ""
+  property string heldError: ""   // the failure holdError says, which its timer may clear
   property string actionStatus: ""
   // The `beam` command isn't on PATH (the plugin was installed without the CLI tools).
   property bool missingCli: false
@@ -181,7 +182,8 @@ Item {
     if (_volume >= 0 && !volumeProcess.running && !volumeDebounce.running) _volume = -1
     if (_tvPower !== -1 && (tv.on === true) === (_tvPower === 1)) _tvPower = -1
     if (_screenActive !== -1 && (screen.active === true) === (_screenActive === 1)) _screenActive = -1
-    if (!actionProcess.running && !volumeProcess.running) lastError = ""
+    // An action's failure stays said for a while (holdError): the status doesn't clear it
+    if (!actionProcess.running && !volumeProcess.running && !errorHold.running) lastError = ""
     // Nothing answered: ask less and less often (see the poll timer), from home or not.
     missedPolls = anyReachable ? 0 : Math.min(missedPolls + 1, 5)
   }
@@ -198,6 +200,7 @@ Item {
     actionKind = kind || ""
     actionStatus = strings.t("service.running").arg(runningLabel)
     lastError = ""
+    errorHold.stop()
     actionProcess.command = ["beam"].concat(args)
     actionProcess.running = true
     return true
@@ -255,6 +258,8 @@ Item {
     runVolume([muted ? "mute" : "unmute"])
   }
   function runVolume(args) {
+    lastError = ""   // the next action clears an earlier one's failure
+    errorHold.stop()
     if (volumeProcess.running) { _pendingVolume = args; return }
     volumeProcess.command = ["beam"].concat(args)
     volumeProcess.running = true
@@ -271,7 +276,7 @@ Item {
   // lists): only these are named; anything else (a title, a word of a search) is "…"
   readonly property var knownWords: [
     "--all", "--audio", "--extend", "--help", "--json", "--library", "--mirror", "--mode",
-    "--no-audio", "--pos", "--scale", "--stdin", "-f", "-h", "-n", "adb", "add", "app", "apps",
+    "--no-audio", "--pos", "--scale", "--stdin", "-f", "-h", "-n", "adapters", "adb", "add", "app", "apps",
     "audio", "cast", "clear", "close", "daemon", "devmode", "discover", "doctor", "extend",
     "fetch", "ff", "find", "firewall", "foreground", "forget", "gridtype", "gui", "headless",
     "help", "host", "input", "install", "jump", "key", "library", "link", "list", "log", "logs",
@@ -393,6 +398,15 @@ Item {
   Timer { id: statusClear; interval: 3000; onTriggered: root.actionStatus = "" }
   Timer { id: delayedRefresh; interval: 1500; onTriggered: root.refresh() }
 
+  // Why an action failed (an app that didn't open), said until the next action or for 8 s:
+  // the status that follows it doesn't clear it (#303)
+  function holdError(text) {
+    lastError = text
+    heldError = text
+    errorHold.restart()
+  }
+  Timer { id: errorHold; interval: 8000; onTriggered: if (!actionProcess.running && root.lastError === root.heldError) root.lastError = "" }
+
   Process {
     id: statusProcess
     property bool exited: false
@@ -430,7 +444,7 @@ Item {
         root.actionStatus = ""
       } else {
         let lines = String(actionErr.text || "").trim().split("\n")
-        root.lastError = lines[lines.length - 1] || strings.t("service.failed").arg(root.runningLabel)
+        root.holdError(lines[lines.length - 1] || strings.t("service.failed").arg(root.runningLabel))
         root.actionStatus = ""
         root._tvPower = -1
         root._screenActive = -1
@@ -447,7 +461,7 @@ Item {
       if (code !== 0) root.logFailure(command, code, volumeErr.text)
       if (code !== 0) {
         let lines = String(volumeErr.text || "").trim().split("\n")
-        root.lastError = lines[lines.length - 1] || (root.hasSonos ? strings.t("service.speakerNoAnswer").arg(root.speakerBrand) : strings.t("service.tvNoAnswer"))
+        root.holdError(lines[lines.length - 1] || (root.hasSonos ? strings.t("service.speakerNoAnswer").arg(root.speakerBrand) : strings.t("service.tvNoAnswer")))
       }
       if (root._pendingVolume) {
         let next = root._pendingVolume

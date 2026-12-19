@@ -38,13 +38,22 @@ func New(c device.Config) device.Driver {
 // Info says which TV this is.
 func (d *Driver) Info() device.Info { return d.info }
 
+// PromptTo says where the pairing prompt goes (device.Prompter).
+func (d *Driver) PromptTo(w io.Writer) { d.Stderr = w }
+
 // Wake sends the Wake-on-LAN packet saved for the TV: a TV that's off doesn't answer
 // SSAP, so turning it on needs no session.
 // A TV in Screen Off answers, and the packet wouldn't light its panel (#131), so Wake
 // first turns such a TV's screen on, and then sends no packet, as lgtv on does.
 func (d *Driver) Wake(ctx context.Context) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
 	if !d.conf.elsewhere() && d.conf.mac != "" && d.lightScreen(ctx) {
 		return screenLit, nil
+	}
+	if err := ctx.Err(); err != nil {
+		return "", err // cancellation during the screen probe must not wake the TV
 	}
 	return d.conf.wake()
 }
@@ -95,7 +104,7 @@ func (d *Driver) lightScreen(ctx context.Context) bool {
 			done <- false
 			return
 		}
-		done <- cmdScreen(tv, []string{"on"}) == nil
+		done <- setScreen(tv, true) == nil
 	}()
 	select {
 	case ok := <-done:
@@ -111,22 +120,29 @@ func (d *Driver) lightScreen(ctx context.Context) bool {
 	}
 }
 
+// Host is the TV's address as a connection finds it (beam tv host): LGTV_HOST, else the
+// saved one while it answers, else mDNS's when it's this TV, else the saved one.
+func (d *Driver) Host(ctx context.Context) (string, error) { return d.conf.findHost() }
+
 // Off says the TV set up (or LGTV_HOST) doesn't take a connection on its port (the one
 // Connect uses) within 0.7 s.
 func (d *Driver) Off(ctx context.Context) bool { return d.conf.off(d.port) }
 
 // Connect finds the TV, connects and pairs (PairIfNeeded may prompt on the TV).
 func (d *Driver) Connect(ctx context.Context, mode device.PairMode) (device.Session, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	host, err := d.conf.findHost()
 	if err != nil {
 		return nil, err
 	}
 	tv := &TV{conf: d.conf, host: host, port: d.port, forcePair: mode == device.PairAgain, say: d.Stderr}
 	if mode == device.PairNever {
-		if err := tv.connect(14 * time.Second); err != nil {
+		if err := tv.connectWithin(ctx, 14*time.Second); err != nil {
 			return nil, device.Wrap(device.ErrUnreachable, "", err)
 		}
-		if err := tv.register(true); err != nil {
+		if err := tv.registerWithin(ctx, true); err != nil {
 			tv.close()
 			if errors.Is(err, errNotPaired) {
 				return nil, device.Wrap(device.ErrNotPaired, "", err)
@@ -135,7 +151,7 @@ func (d *Driver) Connect(ctx context.Context, mode device.PairMode) (device.Sess
 		}
 		return &session{tv: tv}, nil
 	}
-	if err := tv.dial(); err != nil {
+	if err := tv.dial(ctx); err != nil {
 		return nil, err
 	}
 	return &session{tv: tv}, nil
@@ -204,9 +220,15 @@ func (s *session) Status(ctx context.Context) (device.Status, error) {
 	return st, nil
 }
 
+// Screen turns the panel off, the sound playing on, or back on (beam tv screen off|on).
+func (s *session) Screen(ctx context.Context, on bool) error { return typed(setScreen(s.tv, on)) }
+
 // Power turns the TV off, or on: a TV that answers is on already, but its screen may be
 // off, so on sends the wake packet as lgtv on does.
 func (s *session) Power(ctx context.Context, on bool) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if on {
 		_, err := s.tv.conf.wake()
 		return err
@@ -275,8 +297,8 @@ var ErrUnconfirmed = errors.New("sent; the TV hasn't confirmed it yet")
 // and an unmute straight after it could land in the wrong order and leave it muted
 // (#132). So Mute sends it once (a second ask could land after the next command) and
 // reads the state back, each read up to a second, until the TV reports the change or
-// muteConfirm is up; and takes turns with other beam and lgtv processes (lg-<host>.lock,
-// the Python lgtv's too), where the last one asked wins: one that finds a later request
+// muteConfirm is up; and takes turns with other beam processes (lg-<host>.lock), where
+// the last one asked wins: one that finds a later request
 // (lg-<host>.want) when its turn comes leaves the TV to it.
 func (s *session) Mute(ctx context.Context, on bool) error {
 	what := "unmute"
@@ -345,7 +367,7 @@ func (s *session) Key(ctx context.Context, key device.Key) error {
 
 // Apps are the TV's launch points, by title.
 func (s *session) Apps(ctx context.Context) ([]device.App, error) {
-	apps, err := listApps(s.tv)
+	apps, err := listApps(ctx, s.tv)
 	if err != nil {
 		return nil, typed(err)
 	}
@@ -361,6 +383,9 @@ func (s *session) Launch(ctx context.Context, app device.App, params device.Para
 	before, err := foregroundOrBlank(s.tv, 2*time.Second)
 	if err != nil {
 		return typed(err)
+	}
+	if ctx.Err() != nil { // given up on: it mustn't open over what's asked of the TV next
+		return ctx.Err()
 	}
 	payload := map[string]any{"id": app.ID}
 	if len(params) > 0 {
@@ -497,6 +522,9 @@ func (s *session) Type(ctx context.Context, text string, enter bool) error {
 // GridType types on the letter grid of Plex, Prime Video or Shahid (grid.go), when one
 // of them is on screen: with replace, the search box is cleared first.
 func (s *session) GridType(ctx context.Context, text string, replace bool) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	fg, err := foregroundApp(s.tv)
 	if err != nil {
 		return typed(err)

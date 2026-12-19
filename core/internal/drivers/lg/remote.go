@@ -13,6 +13,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/eyadsibai/beam-tv/core/internal/shared/term"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/ws"
 )
 
@@ -322,7 +323,7 @@ func termKeys(fd int, stop <-chan struct{}) (keys <-chan []byte, done <-chan str
 				return
 			default:
 			}
-			ready, err := readable(fd, 100*time.Millisecond)
+			ready, err := term.Readable(fd, 100*time.Millisecond)
 			if err == syscall.EINTR {
 				continue
 			}
@@ -351,20 +352,15 @@ func termKeys(fd int, stop <-chan struct{}) (keys <-chan []byte, done <-chan str
 
 // gone is the error for a connection to the TV that has ended: "lost the connection to
 // the TV", and why, when the TV didn't just close it.
-func (tv *TV) gone() errTVGone {
-	if tv.readErr != nil && !errors.Is(tv.readErr, ws.ErrNormalClose) {
-		return errTVGone{" (" + tv.readErr.Error() + ")"}
-	}
-	return errTVGone{}
-}
+func (tv *TV) gone() errTVGone { return connectionGone(tv.readErr) }
 
-// runRemote is the remote on an open connection: keys from term, in raw mode until it
+// runRemote is the remote on an open connection: keys from tty, in raw mode until it
 // ends; what it shows to out. It ends on q, Ctrl-C or Ctrl-D (nil), when ctx is done
 // (ctx.Err()), or when the TV goes away, idle or not (errTVGone), and puts the terminal
 // back each time.
-func runRemote(ctx context.Context, tv *TV, term *os.File, out io.Writer) error {
-	fd := int(term.Fd())
-	old, err := getTermios(uintptr(fd))
+func runRemote(ctx context.Context, tv *TV, tty *os.File, out io.Writer) error {
+	fd := int(tty.Fd())
+	old, err := term.Get(uintptr(fd))
 	if err != nil {
 		return errNoTerminal
 	}
@@ -373,28 +369,18 @@ func runRemote(ctx context.Context, tv *TV, term *os.File, out io.Writer) error 
 	if err != nil {
 		return err
 	}
-	defer closeSock(sock)
-	// Ctrl-C ends a press that waits on a TV that has stopped reading: the sockets are
-	// aborted, so the write fails at once rather than at its deadline. Not after a
-	// normal end, though: the TV's connection is still the caller's then.
-	ended := make(chan struct{})
-	defer close(ended)
-	go func() {
-		select {
-		case <-ctx.Done():
-			sock.Abort()
-			tv.ws.Abort()
-		case <-ended:
-		}
-	}()
+	pointer := watchPointer(sock)
+	defer pointer.close()
+	finishWatch := pointer.abortOnLoss(ctx, tv.ws, tv.done)
+	defer finishWatch()
 	r := &remote{tv: tv, sock: sock, out: out}
 	// Follow the TV's keyboard: typing mode switches on when it opens, off when it closes
 	if err := tv.subscribe("kbd", "ssap://com.webos.service.ime/registerRemoteKeyboard"); err != nil {
 		return errLost{err}
 	}
 	raw := *old
-	makeRaw(&raw)
-	if err := setTermios(uintptr(fd), &raw); err != nil {
+	term.MakeRaw(&raw)
+	if err := term.Set(uintptr(fd), &raw); err != nil {
 		return errNoTerminal
 	}
 	stop := make(chan struct{})
@@ -406,7 +392,7 @@ func runRemote(ctx context.Context, tv *TV, term *os.File, out io.Writer) error 
 		<-watching // nor is a mode line shown
 		r.mu.Lock()
 		defer r.mu.Unlock()
-		setTermios(uintptr(fd), old)
+		term.Set(uintptr(fd), old)
 		fmt.Fprintln(out)
 	}()
 	go func() {
@@ -440,18 +426,35 @@ func runRemote(ctx context.Context, tv *TV, term *os.File, out io.Writer) error 
 	var wait <-chan time.Time
 	for {
 		var keys []string
+		var lost, eof bool
 		select {
 		case b, ok := <-input:
-			if !ok {
-				return nil // the terminal's input ended
+			eof = !ok
+			if ok {
+				keys = kr.read(b)
 			}
-			keys = kr.read(b)
 		case <-wait:
 			keys = kr.expire()
 		case <-tv.done:
-			return tv.gone()
+			lost = true
+		case <-pointer.done:
+			lost = true
 		case <-ctx.Done():
 			return ctx.Err()
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if eof {
+			return nil
+		}
+		if lost {
+			select {
+			case <-pointer.done:
+				return pointer.gone()
+			default:
+				return tv.gone()
+			}
 		}
 		wait = nil
 		if d := kr.wait(); d > 0 {
@@ -464,7 +467,12 @@ func runRemote(ctx context.Context, tv *TV, term *os.File, out io.Writer) error 
 			return ctx.Err() // the press failed because the sockets were aborted
 		}
 		if err != nil {
-			return errLost{err}
+			select {
+			case <-pointer.done:
+				return pointer.gone()
+			default:
+				return errLost{err}
+			}
 		}
 		if quit {
 			return nil

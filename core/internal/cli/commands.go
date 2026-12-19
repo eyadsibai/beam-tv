@@ -6,55 +6,111 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"os/signal"
-	"path/filepath"
-	"runtime"
 	"strings"
+	"sync"
 	"syscall"
+	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
+	"github.com/eyadsibai/beam-tv/core/internal/dlna"
+	"github.com/eyadsibai/beam-tv/core/internal/drivers/cec"
 	"github.com/eyadsibai/beam-tv/core/internal/drivers/lg"
 	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
+	"github.com/eyadsibai/beam-tv/core/internal/sleeptimer"
 )
 
 // command is one command for one TV.
 type command struct {
 	*beam
-	drv  device.Driver
-	tv   string // its name ("" with none set up)
-	kind string
+	drv   device.Driver
+	tv    string // its name ("" with none set up)
+	kind  string
+	spk   *config.Dict // the speaker picked or linked, nil for none: for beam status
+	timer bool         // it's a sleep timer turning the TV off (sleep.go)
 }
 
-// What the bash beam printed for an LG TV came from lgtv, which said "lgtv: ..." and, for
-// a request that failed, "lgtv: <its command> failed: ...". Go says the same until every
-// driver is in Go; then beam gets one way of saying it for every TV.
-const tool = "lgtv"
+// voice is how its messages read: as the kind's Python tool said them (voice.go).
+func (c *command) voice() voice { return voiceOf(c.kind) }
 
-func (c *command) say(err error) {
-	fmt.Fprintf(c.stderr, "%s: %v\n", tool, err)
-}
-
-func (c *command) failed(cmd string, err error) {
-	fmt.Fprintf(c.stderr, "%s: %s failed: %v\n", tool, cmd, err)
-}
-
-// connect opens a session, saying why when it can't.
-func (c *command) connect(ctx context.Context, stderr io.Writer) (device.Session, bool) {
-	if d, ok := c.drv.(*lg.Driver); ok {
-		d.Stderr = stderr
+// report is the one place an error becomes words and an exit code. A TV that can't do
+// the command at all (device.ErrUnsupported) gets beam's own line, the same for every
+// kind: "beam: the <tv> (<kind>) can't <thing>", exit 2. Anything else, a TV that can't do
+// it now (ErrCantDo: no MAC saved yet, say) included, is said in the kind's voice, exit 1:
+// "<tool>: <cmd> failed: <why>" when asFailed and the voice words failures so, else
+// "<tool>: <why>".
+func (c *command) report(w io.Writer, cmd string, err error, asFailed bool) int {
+	if errors.Is(err, device.ErrSaid) {
+		return 1
 	}
-	s, err := c.drv.Connect(ctx, device.PairIfNeeded)
+	if errors.Is(err, context.Canceled) { // stopped by a signal (untilSignal): nothing to say
+		return 130
+	}
+	if what, ok := unsupported(err); ok {
+		return c.cantDoTo(w, what)
+	}
+	var te *device.ToolError
+	if errors.As(err, &te) { // another tool's failure, said in its voice (samsungtv's dlna)
+		fmt.Fprintln(w, te)
+		return 1
+	}
+	if asFailed {
+		c.voice().failed(w, cmd, err)
+	} else {
+		c.voice().say(w, err)
+	}
+	return 1
+}
+
+// unsupported is what the TV can't do, from the ErrUnsupported *device.Error in err's
+// chain (device.Unsupported's "can't <what>"), however it's wrapped; ok is false when
+// there's none.
+func unsupported(err error) (what string, ok bool) {
+	for err != nil {
+		var e *device.Error
+		if !errors.As(err, &e) {
+			return "", false
+		}
+		if e.Kind == device.ErrUnsupported {
+			return strings.TrimPrefix(e.Msg, "can't "), true
+		}
+		err = e.Err // an Error of another kind: look under it
+	}
+	return "", false
+}
+
+// say says err in the kind's voice (report): its exit code.
+func (c *command) say(err error) int { return c.report(c.stderr, "", err, false) }
+
+// failed says cmd's request failed (report): its exit code.
+func (c *command) failed(cmd string, err error) int { return c.report(c.stderr, cmd, err, true) }
+
+// connect opens a session, saying why when it can't: then code is the exit code.
+func (c *command) connect(ctx context.Context, stderr io.Writer) (s device.Session, code int) {
+	s, err := c.openBy(ctx, stderr, func(ctx context.Context) (device.Session, error) { return c.drv.Connect(ctx, device.PairIfNeeded) })
 	if err != nil {
-		fmt.Fprintf(stderr, "%s: %v\n", tool, err)
-		return nil, false
+		return nil, c.report(stderr, "", err, false)
 	}
-	return s, true
+	return s, 0
 }
 
-// statusLines is the TV's part of beam status: what it answered, as lgtv status said it.
-func statusLines(st device.Status) string {
+// openBy opens the selected session and gives its pairing prompts the command's
+// writer. The caller reports its error, retaining the original cause.
+func (c *command) openBy(ctx context.Context, stderr io.Writer, open func(context.Context) (device.Session, error)) (device.Session, error) {
+	if w, ok := c.drv.(device.Prompter); ok {
+		w.PromptTo(stderr)
+	}
+	return open(ctx)
+}
+
+// statusLines is the TV's part of beam status: what it answered, as lgtv status (and
+// samsungtv's and cectv's, with their tv: line) said it, in the kind's voice v.
+func statusLines(st device.Status, v voice) string {
 	var b strings.Builder
+	if st.Name != "" {
+		fmt.Fprintln(&b, "tv:     ", st.Name)
+	}
 	if st.Answered.Power {
 		fmt.Fprintln(&b, "power:  ", or(st.Power, "?"))
 	}
@@ -62,20 +118,35 @@ func statusLines(st device.Status) string {
 		fmt.Fprintln(&b, "app:    ", or(st.App, "?"))
 	}
 	if st.Answered.Volume {
-		fmt.Fprintln(&b, volumeLine(st.Volume))
+		fmt.Fprintln(&b, v.volumeLine(st.Volume))
+	} else if v.volumeAlways && st.Answered.Power {
+		fmt.Fprintln(&b, "volume:  ")
+	}
+	if p := st.Playing; p != nil {
+		fmt.Fprintln(&b, "title:  ", or(p.Title, p.App))
+		if p.Channel != "" {
+			fmt.Fprintln(&b, "channel:", p.Channel)
+		}
+		fmt.Fprintln(&b, "state:  ", p.State)
+		fmt.Fprintln(&b, "position:", device.Clock(p.Position))
 	}
 	return b.String()
 }
 
 func volumeLine(v device.Volume) string {
-	level, mark := "?", ""
-	if v.Known {
-		level = fmt.Sprint(v.Level)
-	}
+	mark := ""
 	if v.Muted {
 		mark = "(muted)"
 	}
-	return fmt.Sprint("volume:  ", level, " ", mark)
+	return fmt.Sprint("volume:  ", volumeLevelText(v), " ", mark)
+}
+
+// volumeLevelText is the level, "?" when the TV didn't say.
+func volumeLevelText(v device.Volume) string {
+	if v.Known {
+		return fmt.Sprint(v.Level)
+	}
+	return "?"
 }
 
 func or(s, def string) string {
@@ -88,86 +159,160 @@ func or(s, def string) string {
 // tvStatus asks the TV, and prints its lines to out and what went wrong to stderr; ok is
 // false when it didn't answer it all.
 func (c *command) tvStatus(ctx context.Context, out, stderr io.Writer) (device.Status, bool) {
-	s, ok := c.connect(ctx, stderr)
-	if !ok {
-		return device.Status{}, false
+	st, err := c.tvStatusResult(ctx, out, stderr)
+	return st, err == nil
+}
+
+// tvStatusResult retains the error after reporting it so aggregate status can
+// distinguish an unavailable adapter from a TV that did not answer.
+func (c *command) tvStatusResult(ctx context.Context, out, stderr io.Writer) (device.Status, error) {
+	if c.voice().quietStatus {
+		stderr = io.Discard
+	}
+	open := func(ctx context.Context) (device.Session, error) { return c.drv.Connect(ctx, device.PairIfNeeded) }
+	if d, ok := c.drv.(device.StatusConnector); ok {
+		open = d.ConnectForStatus
+	}
+	s, err := c.openBy(ctx, stderr, open)
+	if err != nil {
+		c.report(stderr, "", err, false)
+		return device.Status{}, err
 	}
 	defer s.Close()
 	st, err := s.Status(ctx)
-	io.WriteString(out, statusLines(st))
+	io.WriteString(out, statusLines(st, c.voice()))
 	if err != nil {
-		fmt.Fprintf(stderr, "%s: status failed: %v\n", tool, err)
-		return st, false
+		// A TV that said its power and isn't on (Samsung's standby, cectv) has said so in
+		// its power line
+		if !errors.Is(err, device.ErrOff) || !st.Answered.Power {
+			c.report(stderr, "status", err, true)
+		}
 	}
-	return st, true
+	return st, err
 }
 
-// status is beam status: the TV, then its sleep timer. It exits 0 whatever the TV says.
+// status is beam status: the TV, then its sleep timer, then the speaker, asked while the TV
+// is. A busy or stalled HDMI-CEC adapter is an error after the rest is said;
+// ordinary TV and speaker failures remain informational.
 func (c *command) status(ctx context.Context) int {
-	c.tvStatus(ctx, c.stdout, c.stderr)
-	if c.sleepTimers() {
-		out, _ := c.python(c.stderr, "sleep.py", "status")
-		prefix := c.tv + " turns off in "
-		for _, line := range strings.SplitAfter(out, "\n") {
-			if rest, ok := strings.CutPrefix(line, prefix); ok {
-				if !strings.HasSuffix(rest, "\n") {
-					rest += "\n"
-				}
-				fmt.Fprint(c.stdout, "sleep:   off in "+rest)
-			}
+	said := c.askSpeaker(ctx)
+	_, err := c.tvStatusResult(ctx, c.stdout, c.stderr)
+	for _, s := range c.timers(ctx) {
+		if s.TV == c.tv {
+			fmt.Fprintf(c.stdout, "sleep:   off in %s\n", sleeptimer.Human(s.In))
 		}
+	}
+	if spk, ok := speakerOf(c.spk); ok {
+		fmt.Fprintln(c.stdout, speakerLine(spk.Kind, <-said))
+	}
+	if c.kind == "cec" && (errors.Is(err, device.ErrBusy) || errors.Is(err, cec.ErrAdapterTimeout)) {
+		return 1
 	}
 	return 0
 }
 
+// on is beam on: a driver that can wake its TV does; one that can't checks that it
+// answers (a Chromecast is on while its TV is), and says so when it doesn't. A kind with no
+// words for that can't turn its TV on, and says so.
 func (c *command) on(ctx context.Context) int {
 	w, ok := c.drv.(device.Waker)
 	if !ok {
-		return c.declined()
+		v := c.voice()
+		if v.notOn == "" {
+			return c.cantDo("turn on")
+		}
+		s, code := c.connect(ctx, c.stderr)
+		if code != 0 {
+			fmt.Fprintf(c.stderr, "beam: "+v.notOn+"\n", c.drv.Info().Host)
+			return 1
+		}
+		defer s.Close()
+		if err := s.Power(ctx, true); err != nil {
+			return c.failed("on", err)
+		}
+		return 0
+	}
+	if p, ok := c.drv.(device.Prompter); ok {
+		p.PromptTo(c.stderr)
 	}
 	msg, err := w.Wake(ctx)
 	if err != nil {
-		c.say(err)
-		return 1
+		return c.say(err)
 	}
 	fmt.Fprintln(c.stdout, msg)
 	return 0
 }
 
 // off turns the TV off, and with it its sleep timer: it has done its job, and mustn't
-// turn the TV off again after it's back on. The timer's own beam tv off
-// (BEAM_SLEEP_FIRING) leaves the timer to sleep.py.
+// turn the TV off again after it's back on. When it's the timer that turns it off, one set
+// meanwhile stays. A driver that turns its TV off its own way (device.PowerOff) does it
+// without a session.
 func (c *command) off(ctx context.Context) int {
-	s, ok := c.connect(ctx, c.stderr)
-	if !ok {
-		return 1
+	if p, ok := c.drv.(device.PowerOff); ok {
+		if w, ok := c.drv.(device.Prompter); ok {
+			w.PromptTo(c.stderr)
+		}
+		msg, err := p.TurnOff(ctx)
+		if err != nil {
+			return c.failed("off", err)
+		}
+		if msg != "" {
+			fmt.Fprintln(c.stdout, msg)
+		}
+	} else {
+		s, code := c.connect(ctx, c.stderr)
+		if code != 0 {
+			return code
+		}
+		err := s.Power(ctx, false)
+		s.Close()
+		if err != nil {
+			return c.failed("off", err)
+		}
 	}
-	err := s.Power(ctx, false)
-	s.Close()
-	if err != nil {
-		c.failed("off", err)
-		return 1
-	}
-	if c.tv != "" && os.Getenv("BEAM_SLEEP_FIRING") == "" && c.sleepTimerFor(c.tv) {
-		c.python(io.Discard, "sleep.py", "cancel", c.tv)
+	if c.tv != "" && !c.timer {
+		sleeptimer.Cancel(ctx, c.tv)
 	}
 	return 0
 }
 
 // vol is beam vol: the volume, or a new one (N, up or down). lgtv checked its argument
-// after connecting, so a TV that's off says so before a bad argument does.
+// after connecting, so a TV that's off says so before a bad argument does; a voice with
+// argsFirst checks it first. A session that sets its volume a step at a time
+// (device.Leveler) says the level it got to.
 func (c *command) vol(ctx context.Context, args []string) int {
-	s, ok := c.connect(ctx, c.stderr)
-	if !ok {
-		return 1
+	v := c.voice()
+	if v.badVolume != "" && len(args) > 1 {
+		fmt.Fprintln(c.stderr, "beam: usage: beam vol [N|up|down]") // the tool printed its whole help
+		return 2
+	}
+	if v.toolVol && !(len(args) == 0 || len(args) == 1 && py.IsDigits(args[0])) {
+		if err := dlna.CheckPort(); err != nil {
+			v.say(c.stderr, err)
+			return 1
+		}
+		io.WriteString(c.stdout, dlna.Usage())
+		return 2
+	}
+	if len(args) > 0 && v.argsFirst && args[0] != "up" && args[0] != "+" && args[0] != "down" && args[0] != "-" {
+		if _, ok := volumeLevel(args[0]); !ok {
+			return c.usage(v.usage("vol"))
+		}
+	}
+	s, code := c.connect(ctx, c.stderr)
+	if code != 0 {
+		return code
 	}
 	defer s.Close()
+	if v.badVolume != "" {
+		return c.plainVol(ctx, s, args)
+	}
 	var err error
 	switch {
 	case len(args) == 0:
-		var v device.Volume
-		if v, err = s.Volume(ctx); err == nil {
-			fmt.Fprintln(c.stdout, volumeLine(v))
+		var vol device.Volume
+		if vol, err = s.Volume(ctx); err == nil {
+			fmt.Fprintln(c.stdout, v.volume(vol))
 		}
 	case args[0] == "up" || args[0] == "+":
 		err = s.SetVolume(ctx, device.VolumeChange{Step: 1})
@@ -176,15 +321,52 @@ func (c *command) vol(ctx context.Context, args []string) int {
 	default:
 		level, ok := volumeLevel(args[0])
 		if !ok {
-			fmt.Fprintf(c.stderr, "%s: usage: lgtv vol [N|up|down]\n", tool)
-			return 1
+			return c.usage(c.voice().usage("vol"))
 		}
-		err = s.SetVolume(ctx, device.VolumeChange{To: level})
+		if l, ok := s.(device.Leveler); ok {
+			if level, err = l.SetLevel(ctx, level); err == nil {
+				fmt.Fprintln(c.stdout, level)
+			}
+		} else {
+			err = s.SetVolume(ctx, device.VolumeChange{To: level})
+		}
 	}
 	if err != nil {
-		c.failed("vol", err)
-		return 1
+		return c.failed("vol", err)
 	}
+	return 0
+}
+
+// plainVol is beam vol in a voice with badVolume (chromecast.py's): N, up or down only
+// (checked once connected, as the tool did), and the level printed alone, after a
+// change too.
+func (c *command) plainVol(ctx context.Context, s device.Session, args []string) int {
+	var err error
+	if len(args) == 1 {
+		switch a := args[0]; a {
+		case "up", "down":
+			step := 1
+			if a == "down" {
+				step = -1
+			}
+			err = s.SetVolume(ctx, device.VolumeChange{Step: step})
+		default:
+			level, ok := volumeLevel(a)
+			if !ok {
+				c.voice().say(c.stderr, c.voice().badVolume)
+				return 2
+			}
+			err = s.SetVolume(ctx, device.VolumeChange{To: level})
+		}
+	}
+	var vol device.Volume
+	if err == nil {
+		vol, err = s.Volume(ctx)
+	}
+	if err != nil {
+		return c.failed("vol", err)
+	}
+	fmt.Fprintln(c.stdout, vol.Level)
 	return 0
 }
 
@@ -209,9 +391,9 @@ func volumeLevel(s string) (int, bool) {
 }
 
 func (c *command) mute(ctx context.Context, on bool) int {
-	s, ok := c.connect(ctx, c.stderr)
-	if !ok {
-		return 1
+	s, code := c.connect(ctx, c.stderr)
+	if code != 0 {
+		return code
 	}
 	err := s.Mute(ctx, on)
 	s.Close()
@@ -220,74 +402,224 @@ func (c *command) mute(ctx context.Context, on bool) int {
 		name = "unmute"
 	}
 	if errors.Is(err, lg.ErrUnconfirmed) { // sent: say so, as lgtv does, and exit 0
-		fmt.Fprintf(c.stderr, "%s: %s %v\n", tool, name, err)
+		c.voice().say(c.stderr, name+" "+err.Error())
 		return 0
 	}
 	if err != nil {
-		c.failed(name, err)
-		return 1
+		return c.failed(name, err)
 	}
 	return 0
 }
 
 // pipe is beam pipe, the bar's live connection: commands on stdin, one a line, and what
-// changes on the TV on stdout, as JSON lines. A TV that doesn't answer at once is said
+// changes on the TV on stdout, as JSON lines: the driver's own (Piper), or beam's. A TV that doesn't answer at once is said
 // to be off first ({"power": "off"}), before connecting gives up on it. It exits 0 when
-// stdin ends, 1 when the TV goes away, and 130 on Ctrl-C.
+// stdin ends and 1 when the TV goes away, and ends by the signal on Ctrl-C, a SIGTERM (as the bar
+// and the Mac app stop it) or a SIGHUP, with its line in the log.
 func (c *command) pipe(ctx context.Context) int {
 	if k, ok := c.drv.(device.Knocker); ok && k.Off(ctx) {
 		fmt.Fprintln(c.stdout, `{"power": "off"}`)
 	}
-	s, ok := c.connect(ctx, c.stderr)
-	if !ok {
-		return 1
+	s, code := c.connect(ctx, c.stderr)
+	if code != 0 {
+		return code
 	}
 	defer s.Close()
-	p, ok := s.(device.Piper)
-	if !ok {
+	ctx, catching := untilSignal(ctx, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	defer catching.stop()
+	var err error
+	if p, ok := s.(device.Piper); ok {
+		err = p.Pipe(ctx, os.Stdin, c.stdout)
+	} else if p, ok := s.(device.PowerPoller); ok { // beam's own pipe (pipe.go)
+		err = c.sessionPipe(ctx, s, p, os.Stdin, c.stdout)
+	} else {
 		return c.cantDo("run a pipe")
 	}
-	ctx, stop := untilSignal(ctx, os.Interrupt)
-	defer stop()
-	return c.ended(ctx, "pipe", p.Pipe(ctx, os.Stdin, c.stdout))
+	catching.last()
+	return c.ended(ctx, "pipe", err)
 }
 
 // remote is beam remote, the remote in this terminal. Ctrl-C there is a key (quit);
-// a SIGINT or SIGTERM from elsewhere puts the terminal back and exits 130.
+// a SIGINT, SIGTERM or SIGHUP from elsewhere puts the terminal back, and beam ends by it.
 func (c *command) remote(ctx context.Context) int {
-	s, ok := c.connect(ctx, c.stderr)
-	if !ok {
-		return 1
+	if r, ok := c.drv.(device.Remoter); ok { // it connects itself
+		if w, ok := c.drv.(device.Prompter); ok {
+			w.PromptTo(c.stderr)
+		}
+		return c.runRemote(ctx, r)
+	}
+	s, code := c.connect(ctx, c.stderr)
+	if code != 0 {
+		return code
 	}
 	defer s.Close()
 	r, ok := s.(device.Remoter)
 	if !ok {
 		return c.cantDo("run a remote")
 	}
-	ctx, stop := untilSignal(ctx, os.Interrupt, syscall.SIGTERM)
-	defer stop()
-	return c.ended(ctx, "remote", r.Remote(ctx, os.Stdin, c.stdout))
+	return c.runRemote(ctx, r)
 }
 
-// untilSignal is ctx, done at the first of these signals. That signal is the last one
-// caught: the next goes to its default handler, so a second Ctrl-C ends beam outright
-// should the first not have.
-func untilSignal(ctx context.Context, sigs ...os.Signal) (context.Context, func()) {
-	ctx, cancel := context.WithCancel(ctx)
-	ch := make(chan os.Signal, 1)
-	signal.Notify(ch, sigs...)
+func (c *command) runRemote(ctx context.Context, r device.Remoter) int {
+	ctx, catching := untilSignalWithCleanUp(ctx, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP) // the terminal
+	defer catching.stop()
+	err := r.Remote(ctx, os.Stdin, c.stdout)
+	catching.last()
+	return c.ended(ctx, "remote", err)
+}
+
+// readerGone is beam's stdout or stderr, calling gone when a write finds nobody reading it.
+type readerGone struct {
+	io.Writer
+	gone func()
+}
+
+func (w readerGone) Write(p []byte) (int, error) {
+	n, err := w.Writer.Write(p)
+	if errors.Is(err, syscall.EPIPE) {
+		w.gone()
+	}
+	return n, err
+}
+
+// untilSignal is ctx, done at the first of these signals, its cause that signal (stopped).
+// That signal is the last one caught here: the next goes to its default handler (unless
+// something else in beam catches it still), so a second Ctrl-C ends beam outright should the
+// first not have. Once the command has ended, and before
+// its exit code is decided by whether ctx is done, the caller calls last: a signal caught as
+// late as that counts too, and one after it isn't caught. It's for a command with nothing to
+// put back once stopped; one with something uses untilSignalWithCleanUp.
+func untilSignal(ctx context.Context, sigs ...os.Signal) (context.Context, *catching) {
+	return untilSignalThen(ctx, func(reset func()) { reset() }, sigs...)
+}
+
+// untilSignalWithCleanUp is untilSignal for a command that has something to put back once
+// stopped (a terminal, a window, files): the signals after the first are dropped until last,
+// so they wait for that, and beam then ends by the first. One Ctrl-C can come twice (from the
+// terminal's process group, and from a parent that passes it on, as the bash beam's
+// supervisor does with no terminal), and the second, at SIGINT's default, used to end beam
+// before its clean-up (#418). They wait cleanUpGrace at most, though: a clean-up that hangs
+// (on a TV that stopped answering, say) can still be ended by the next, as untilSignal's can.
+func untilSignalWithCleanUp(ctx context.Context, sigs ...os.Signal) (context.Context, *catching) {
+	return untilSignalThen(ctx, holdForCleanUp, sigs...)
+}
+
+// holdForCleanUp is untilSignalThen's first for a command with clean-up to do: the next
+// signals are dropped for cleanUpGrace, or until last, when it's done.
+func holdForCleanUp(reset func()) { time.AfterFunc(cleanUpGrace, reset) }
+
+// cleanUpGrace is how long the signals after the first wait for a clean-up.
+var cleanUpGrace = 5 * time.Second
+
+// untilSignalThen is untilSignal, where first is called at the first signal: the next ones are
+// dropped until it, or somebody later, calls reset, which stops catching them here. They go
+// back to their default handlers then, unless something else still catches them: a command
+// with clean-up to do, run by one that ends at the first signal (an HDMI-CEC TV's run
+// stoppably), keeps catching through its clean-up all the same. (signal.Reset would have
+// ended that too.)
+func untilSignalThen(ctx context.Context, first func(reset func()), sigs ...os.Signal) (context.Context, *catching) {
+	ctx, cancel := context.WithCancelCause(ctx)
+	c := &catching{ch: make(chan os.Signal, 1), cancel: cancel, ended: make(chan struct{}), read: make(chan struct{})}
+	catchers.Lock()
+	registering()
+	notify(c.ch, sigs...)
+	catchers.in[c] = true
+	catchers.Unlock()
 	go func() {
+		defer close(c.read)
 		select {
-		case <-ch:
-			signal.Reset(sigs...)
-			cancel()
-		case <-ctx.Done():
+		case sig := <-c.ch:
+			// Cancelled first: a second one then finds the command already told to stop
+			cancel(gotSignal{sig.(syscall.Signal)})
+			first(func() { signal.Stop(c.ch) })
+		case <-c.ended:
+			select {
+			case sig := <-c.ch:
+				cancel(gotSignal{sig.(syscall.Signal)})
+			default:
+			}
 		}
 	}()
-	return ctx, func() {
-		signal.Stop(ch)
-		cancel()
+	return ctx, c
+}
+
+// registering runs while untilSignal takes its signals: tests hold it there, as a loaded
+// machine may, to send a signal at that moment.
+var registering = func() {}
+
+// catchers are the untilSignals in force: while there's one, the command catches its signals
+// itself, and signalled hands the first it gets to them, and leaves them the next. Taking
+// signals, giving them back and signalled's choice are made under its lock, so a signal that
+// comes meanwhile is either before the catcher (beam ends by it) or the catcher's (it has it,
+// sent or handed on), never left to a catcher that didn't get it (#386). A catcher stays in
+// until last, its grace for a clean-up over or not: signalled hands on only its first signal,
+// which every catcher, taking the same ones, got too, so none is past its grace by then.
+var catchers = struct {
+	sync.Mutex
+	in map[*catching]bool
+}{in: map[*catching]bool{}}
+
+// handTo sends sig to each catcher in force, unless it has one waiting already (this very
+// signal, which came to it too); held under catchers' lock. Whether any was there.
+func handTo(sig os.Signal) bool {
+	for c := range catchers.in {
+		select {
+		case c.ch <- sig:
+		default:
+		}
 	}
+	return len(catchers.in) > 0
+}
+
+// catching is untilSignal's hold on its signals.
+type catching struct {
+	ch          chan os.Signal
+	cancel      context.CancelCauseFunc
+	ended, read chan struct{} // closed: no more will come; all that came has been read
+	once        sync.Once
+}
+
+// last stops catching the signals. One caught by now has ended the context when it returns.
+func (c *catching) last() {
+	c.once.Do(func() {
+		catchers.Lock()
+		signal.Stop(c.ch) // nothing is sent to ch once this returns, nor handed on
+		delete(catchers.in, c)
+		catchers.Unlock()
+		close(c.ended)
+	})
+	<-c.read
+}
+
+// stop is last, and ends the context whether a signal came or not.
+func (c *catching) stop() {
+	c.last()
+	c.cancel(nil)
+}
+
+// gone ends the context as a SIGPIPE does: nobody reads beam's output now. It isn't one of
+// the signals counted: a Ctrl-C goes to a whole pipeline, so whoever read beam goes by the
+// very one that beam is about to get, and that one mustn't end beam before it has put the
+// terminal back and stopped cec-client. The one after it does.
+func (c *catching) gone() { c.cancel(gotSignal{syscall.SIGPIPE}) }
+
+// gotSignal is why untilSignal's context is done: a signal, not whoever made the context.
+type gotSignal struct{ sig syscall.Signal }
+
+func (g gotSignal) Error() string { return "stopped by a signal" }
+
+// stopped is the exit code of a command that ended as ctx was done. When that was a signal
+// (untilSignal), beam is to end by it (stoppedBy); by any but SIGPIPE, which a Go program
+// can't send itself to the same end, and which a shell doesn't tell from its exit code.
+func (b *beam) stopped(ctx context.Context) int {
+	var g gotSignal
+	switch {
+	case !errors.As(context.Cause(ctx), &g):
+		return 130
+	case g.sig == syscall.SIGPIPE:
+		return 128 + int(g.sig)
+	}
+	return b.stoppedBy(g.sig)
 }
 
 // ended is the exit code of a command that runs until it's stopped, saying what went
@@ -295,83 +627,20 @@ func untilSignal(ctx context.Context, sigs ...os.Signal) (context.Context, func(
 func (c *command) ended(ctx context.Context, name string, err error) int {
 	switch {
 	case ctx.Err() != nil:
-		return 130
+		return c.stopped(ctx)
 	case err == nil:
 		return 0
 	case errors.Is(err, device.ErrRefused) || errors.Is(err, device.ErrNoAnswer):
-		c.failed(name, err)
-	default:
-		c.say(err)
+		return c.failed(name, err)
 	}
-	return 1
+	return c.say(err)
 }
 
 // cantDo says the TV can't do what was asked, as every driver will: exit 2.
-func (c *command) cantDo(what string) int {
+func (c *command) cantDo(what string) int { return c.cantDoTo(c.stderr, what) }
+
+func (c *command) cantDoTo(w io.Writer, what string) int {
 	info := c.drv.Info()
-	fmt.Fprintf(c.stderr, "beam: the %s (%s) can't %s\n", or(info.Name, "TV"), info.Kind, what)
+	fmt.Fprintf(w, "beam: the %s (%s) can't %s\n", or(info.Name, "TV"), info.Kind, what)
 	return 2
-}
-
-// ---------- the bash beam's helpers, in .local/share/beam ----------
-
-// share is the bash beam's ../share/beam.
-func (c *command) share() string {
-	if c.script != "" {
-		return filepath.Join(filepath.Dir(c.script), "..", "share", "beam")
-	}
-	exe, err := os.Executable()
-	if err == nil {
-		exe, err = filepath.EvalSymlinks(exe)
-	}
-	if err != nil {
-		return ""
-	}
-	return filepath.Join(filepath.Dir(exe), "..", "share", "beam")
-}
-
-// python runs one of the helpers, as `$PYTHON -B $SHARE/<script> args...`, its stderr to
-// stderr: its output, and whether it ran and exited 0.
-func (c *command) python(stderr io.Writer, script string, args ...string) (string, bool) {
-	exe := c.pythonExe
-	if exe == "" {
-		exe = "python3"
-	}
-	cmd := exec.Command(exe, append([]string{"-B", filepath.Join(c.share(), script)}, args...)...)
-	cmd.Stderr = stderr
-	out, err := cmd.Output()
-	return string(out), err == nil
-}
-
-// sleepDir is where sleep.py keeps its timers (tvcommon.runtime_dir("beam-sleep")), or ""
-// when it's somewhere Go doesn't work out (a Mac without XDG_RUNTIME_DIR).
-func sleepDir() string {
-	if d := os.Getenv("XDG_RUNTIME_DIR"); d != "" {
-		return filepath.Join(d, "beam-sleep")
-	}
-	if runtime.GOOS == "linux" {
-		return filepath.Join(fmt.Sprintf("/tmp/beam-sleep-%d", os.Getuid()), "beam-sleep")
-	}
-	return ""
-}
-
-// sleepTimers says whether any TV may have a sleep timer: sleep.py (a Python start) is
-// only asked then.
-func (c *command) sleepTimers() bool {
-	d := sleepDir()
-	if d == "" {
-		return true
-	}
-	m, _ := filepath.Glob(filepath.Join(d, "*.json"))
-	return len(m) > 0
-}
-
-// sleepTimerFor says whether tv may have a sleep timer.
-func (c *command) sleepTimerFor(tv string) bool {
-	d := sleepDir()
-	if d == "" {
-		return true
-	}
-	_, err := os.Stat(filepath.Join(d, tv+".json"))
-	return !errors.Is(err, os.ErrNotExist)
 }

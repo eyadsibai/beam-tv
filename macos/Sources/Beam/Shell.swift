@@ -86,7 +86,7 @@ enum Shell {
                 child.wait { _ in done.leave() }
 
                 // Not just the process we started: `beam` is a bash script, and
-                // what it runs (lgtv, via uv and python) holds our pipes open, so
+                // what it runs (beam-core, or a Python tool such as cast) holds our pipes open, so
                 // they would never reach their end.
                 let killer = DispatchWorkItem {
                     // Claim before signalling: a command that exits 0 on SIGTERM
@@ -368,11 +368,17 @@ final class LineProcess {
     private var run = 0
     private var input: FileHandle?
     private var buffer = Data()
+    private var errBuffer = Data()
     private let onLine: (String) -> Void
+    private let onErrLine: ((String) -> Void)?
     private let onExit: (Int32, String) -> Void
 
-    init(onLine: @escaping (String) -> Void, onExit: @escaping (Int32, String) -> Void = { _, _ in }) {
+    /// onErrLine, when given, hears each line on stderr as it comes (a pipe that says why a
+    /// command failed and goes on); onExit still gets the last one.
+    init(onLine: @escaping (String) -> Void, onErrLine: ((String) -> Void)? = nil,
+         onExit: @escaping (Int32, String) -> Void = { _, _ in }) {
         self.onLine = onLine
+        self.onErrLine = onErrLine
         self.onExit = onExit
     }
 
@@ -411,7 +417,15 @@ final class LineProcess {
                 self.take(chunk)
             }
         }, eof: { ended.leave() })
-        err.stream({ lastErr.append($0) }, eof: { ended.leave() })
+        let errLines = onErrLine != nil
+        err.stream({ [weak self] chunk in
+            lastErr.append(chunk)
+            guard errLines else { return }
+            DispatchQueue.main.async {
+                guard let self, self.run == run else { return }
+                self.takeErr(chunk)
+            }
+        }, eof: { ended.leave() })
         child.wait { _ in ended.leave() }
         ended.notify(queue: .main) { [weak self] in
             // The pipes are ours until both have ended.
@@ -427,6 +441,15 @@ final class LineProcess {
             let line = String(decoding: buffer[buffer.startIndex..<nl], as: UTF8.self)
             buffer.removeSubrange(buffer.startIndex...nl)
             if !line.isEmpty { onLine(line) }
+        }
+    }
+
+    private func takeErr(_ chunk: Data) {
+        errBuffer.append(chunk)
+        while let nl = errBuffer.firstIndex(of: 0x0A) {
+            let line = String(decoding: errBuffer[errBuffer.startIndex..<nl], as: UTF8.self)
+            errBuffer.removeSubrange(errBuffer.startIndex...nl)
+            if !line.isEmpty { onErrLine?(line) }
         }
     }
 
@@ -447,6 +470,7 @@ final class LineProcess {
         end()
         child = nil
         buffer.removeAll()
+        errBuffer.removeAll()
     }
 
     /// Ends it, and what it started, and the owner hears about it from onExit.
@@ -459,6 +483,15 @@ final class LineProcess {
     }
 
     deinit { stop() }
+}
+
+/// Why, in a pipe's "<tool> pipe: <command>: <why>" line (a command the TV refused, said on
+/// stderr as the pipe goes on); nil for any other line.
+func pipeRefusal(_ line: String) -> String? {
+    let parts = line.components(separatedBy: ": ")
+    guard parts.count >= 3, parts[0].hasSuffix(" pipe"), !parts[0].dropLast(5).contains(" "),
+          !parts[1].contains(" ") else { return nil }
+    return parts[2...].joined(separator: ": ")
 }
 
 /// JSON helpers: the commands print JSON, and a field may be missing or null.
@@ -513,8 +546,7 @@ enum BeamLog {
         return out.joined(separator: " ")
     }
 
-    // The redactor: tvcommon.redact's rules, rule for rule (see there), held to
-    // tests/redact_corpus.json as the bash, Python and Go ones are.
+    // The redactor: held to tests/redact_corpus.json as the Go one is.
     static let exts = "m3u8|m3u|mkv|mka|mp4|m4v|m4a|m2v|mov|avi|webm|webp|wmv|wma|flv|flac|f4v|mpeg|mpg|m2ts|mts|ts|"
         + "3gp|ogv|ogg|ogm|opus|vob|iso|rmvb|divx|xvid|asf|mxf|mp3|aac|ac3|eac3|dts|ape|aiff|aif|wav|"
         + "srt|ass|ssa|vtt|sub|sup|idx|jpeg|jpg|png|gif|heic|pls|cue|nfo|txt|pdf|zip|rar|7z|part|torrent"
@@ -522,6 +554,8 @@ enum BeamLog {
     static let tail = #"(?i)(no such file or directory|no such subtitle file|no such directory|no such file|"#
         + #"has no file for|no videos in|not a file|not a video|screenshot to|can't read|cannot read|couldn't read|"#
         + #"can't open|cannot open|couldn't open|can't play|couldn't play)(:? )"#
+    // Keep the comma first: ICU reads a character class starting with [: as POSIX syntax.
+    static let protocolWord = #"[ (](?:net/http|(?:HTTP|RTSP)/[0-9](?:\.[0-9x])?)[,;:.)]? "#
     static let textMax = 500
 
     /// Every match of `pattern` in `s`, left to right, replaced by what `f` makes of it
@@ -583,9 +617,21 @@ enum BeamLog {
         }
         t = sub(t, #"[A-Za-z][A-Za-z0-9+.-]*(?:://|%3[Aa]%2[Ff]%2[Ff])[^ ]+"#, "the link")
         t = sub(t, #"([?&])[vV]=[A-Za-z0-9_-]{6,}"#) { m, ns in ns.substring(with: m.range(at: 1)) + "v=an id" }
+        // Keep these standalone protocol words through the path rules. Control characters
+        // are already gone, so the temporary slash marker cannot occur in the input.
+        let protectedSlash = "\u{1}"
+        t = " " + t + " "
+        // Two passes: the space at the end of a match can start the next word.
+        for _ in 0..<2 {
+            t = sub(t, protocolWord) { m, ns in
+                ns.substring(with: m.range).replacingOccurrences(of: "/", with: protectedSlash, options: .literal)
+            }
+        }
+        t = String(String.UnicodeScalarView(t.unicodeScalars.dropFirst().dropLast()))
         t = sub(t, #"(?i)(?:~/|/|[^ '"/]+/)[^'"]*\.(?:"# + exts + ")", "a file")
         t = sub(t, #"(?i)[^ '"/():,]+\.(?:"# + exts + ")", "a file")
         t = sub(t, #"[^ '"/]*/[^ '"]+|[^ '"/]+/"#, "a file")
+        t = t.replacingOccurrences(of: protectedSlash, with: "/", options: .literal)
         t = sub(t, #"[0-9A-Fa-f]{2}(?:[:-][0-9A-Fa-f]{2}){5}|[0-9A-Fa-f]{4}\.[0-9A-Fa-f]{4}\.[0-9A-Fa-f]{4}"#, "the MAC")
         t = sub(t, #"[A-Za-z0-9_-]{20,}"#) { m, ns in
             let k = ns.substring(with: m.range)
@@ -609,7 +655,14 @@ enum BeamLog {
     private static let lock = NSLock()
 
     static var maxBytes: Int {
-        Int(ProcessInfo.processInfo.environment["BEAM_LOG_MAX"] ?? "") ?? maxSize
+        guard let max = Int(ProcessInfo.processInfo.environment["BEAM_LOG_MAX"] ?? ""), max > 0 else { return maxSize }
+        return max
+    }
+
+    /// Repair a regular log's mode on the open file, leaving nonregular targets alone.
+    private static func privateLog(_ fd: Int32, _ info: stat) -> Bool {
+        guard (info.st_mode & mode_t(S_IFMT)) == mode_t(S_IFREG) else { return true }
+        return (info.st_mode & 0o7777) == 0o600 || fchmod(fd, 0o600) == 0
     }
 
     /// A full log moves to beam.log.1 under the lock every writer takes, beam.log.lock (a
@@ -643,7 +696,15 @@ enum BeamLog {
             guard mkdir(lockDir, 0o700) == 0 else { return }
         }
         defer { rmdir(lockDir) }
-        if let size = (try? FileManager.default.attributesOfItem(atPath: p))?[.size] as? Int, size >= maxBytes {
+        var fd = open(p, O_RDONLY | O_NONBLOCK)
+        if fd < 0 && (errno == EACCES || errno == EPERM) {
+            // The owner may have made the existing log write-only.
+            fd = open(p, O_WRONLY | O_NONBLOCK)
+        }
+        guard fd >= 0 else { return }
+        defer { close(fd) }
+        var info = stat()
+        if fstat(fd, &info) == 0 && info.st_size >= Int64(maxBytes) && privateLog(fd, info) {
             _ = rename(p, p + ".1")
         }
     }
@@ -655,9 +716,17 @@ enum BeamLog {
         return "\(head[1]) \(head[2]) " + sub(String(line[r.upperBound...]), #" in \d+\.\d+s"#, "")
     }
 
-    /// Whether `line` is the log's last line again, less than a minute after it (tvcommon._same_as_last)
+    /// Whether `line` is the log's last line again, less than a minute after it (tvcommon._same_as_last).
+    /// Repair the existing log here too, since a repeated entry will not open it for writing.
     static func sameAsLast(_ p: String, _ line: String, _ stamp: DateFormatter) -> Bool {
-        guard let h = FileHandle(forReadingAtPath: p) else { return false }
+        let fd = open(p, O_RDONLY | O_NONBLOCK)
+        guard fd >= 0 else { return false }
+        var info = stat()
+        guard fstat(fd, &info) == 0, (info.st_mode & mode_t(S_IFMT)) == mode_t(S_IFREG), privateLog(fd, info) else {
+            close(fd)
+            return false
+        }
+        let h = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
         defer { try? h.close() }
         // The throwing calls: the old ones raise an Objective-C exception on an I/O error, which
         // would end the app. A log that can't be read is no repeat: the line is written.
@@ -687,22 +756,28 @@ enum BeamLog {
             rotate(p)
         }
         if sameAsLast(p, String(line.dropLast()), f) { return }
-        let fd = open(p, O_WRONLY | O_APPEND | O_CREAT, 0o600)
+        let fd = open(p, O_WRONLY | O_APPEND | O_CREAT | O_NONBLOCK, 0o600)
         guard fd >= 0 else { return }
         defer { close(fd) }
+        var info = stat()
+        guard fstat(fd, &info) == 0, privateLog(fd, info) else { return }
+        // A FIFO reader may disappear between open and write. Logging must not kill the app.
+        if (info.st_mode & mode_t(S_IFMT)) == mode_t(S_IFIFO) {
+            guard fcntl(fd, F_SETNOSIGPIPE, 1) == 0 else { return }
+        }
         let data = Array(line.utf8)
         _ = data.withUnsafeBufferPointer { Darwin.write(fd, $0.baseAddress, $0.count) }
     }
 }
 
-/// What a box holds when a link is pasted into it, by the same tests as tvcommon's LINK_RE,
-/// YT_LINK_RE and YT_ID_RE: a YouTube video plays in the TV's YouTube app, any other link
+/// What a box holds when a link is pasted into it, by the same tests as Beam's other copies
+/// (core/internal/shared/youtube): a YouTube video plays in the TV's YouTube app, any other link
 /// is cast, and a YouTube link with no video in it (a playlist, a channel) is said to be one.
 enum PastedLink: Equatable {
     case notLink, web, youtube, youtubeNoVideo
 
-    // tvcommon.link_kind's rules (and tvcommon's YT_KEY, YT_ID_RE, YT_LINK_RE): the test in
-    // tests/test_links.py checks this copy against the others on the same links.
+    // core/internal/shared/youtube's rules: the test in tests/test_links.py checks this copy
+    // against the others on the same links.
     // The key is matched in any case, as the host is; the id keeps its case
     private static let ytKey = #"(?:[?&][vV]=|[yY][oO][uU][tT][uU]\.[bB][eE]/|/[sS][hH][oO][rR][tT][sS]/|/[eE][mM][bB][eE][dD]/|/[lL][iI][vV][eE]/)"#
     private static let ytHost = #"^\s*https?://([a-z0-9-]+\.)*(youtube\.com|youtu\.be|youtube-nocookie\.com)(:[0-9]+)?([/?#]|\s*$)"#
@@ -744,7 +819,7 @@ enum PastedLink: Equatable {
         return "page"
     }
 
-    /// Why a link has no video to play, as tvcommon.youtube_no_video says it, never quoting it
+    /// Why a link has no video to play, as youtube.NoVideo says it, never quoting it
     static func noVideo(_ t: String) -> String {
         switch noVideoReason(t) {
         case "playlist": return "That YouTube link is a playlist with no video picked: open a video in it and copy that link"

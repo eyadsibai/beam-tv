@@ -12,15 +12,18 @@ import (
 	"bytes"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
 	"syscall"
 	"time"
+	"unicode"
 
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 )
@@ -43,8 +46,7 @@ func Path() string {
 	return filepath.Join(base, "beam", "beam.log")
 }
 
-// The redactor's rules, in order: tvcommon.redact's, rule for rule (see there), held to
-// tests/redact_corpus.json as the bash, Python and Swift ones are.
+// The redactor's rules, in order, held to tests/redact_corpus.json as the Swift ones are.
 const exts = "m3u8|m3u|mkv|mka|mp4|m4v|m4a|m2v|mov|avi|webm|webp|wmv|wma|flv|flac|f4v|mpeg|mpg|m2ts|mts|ts|" +
 	"3gp|ogv|ogg|ogm|opus|vob|iso|rmvb|divx|xvid|asf|mxf|mp3|aac|ac3|eac3|dts|ape|aiff|aif|wav|" +
 	"srt|ass|ssa|vtt|sub|sup|idx|jpeg|jpg|png|gif|heic|pls|cue|nfo|txt|pdf|zip|rar|7z|part|torrent"
@@ -62,6 +64,7 @@ var (
 	// a token's value after "token:", when it looks like one (6+ of [A-Za-z0-9_-] with a
 	// digit): RE2 has no look-ahead, so tokenField checks that
 	tokenFieldRe = regexp.MustCompile(`(?i)(token["']?:[ \t]*)([A-Za-z0-9_-]+)`)
+	protocolRe   = regexp.MustCompile(`[ (](?:net/http|(?:HTTP|RTSP)/[0-9](?:\.[0-9x])?)[,;:.)]? `)
 	pathExtRe    = regexp.MustCompile(`(?i)(?:~/|/|[^ '"/]+/)[^'"]*\.(?:` + exts + `)`)
 	fileExtRe    = regexp.MustCompile(`(?i)[^ '"/():,]+\.(?:` + exts + `)`)
 	pathRe       = regexp.MustCompile(`[^ '"/]*/[^ '"]+|[^ '"/]+/`)
@@ -79,8 +82,8 @@ func Redact(s string) string {
 	}
 	s = controlRe.ReplaceAllString(s, " ")
 	s = tokenRe.ReplaceAllString(s, "${1}…")
-	s = tokenFieldRe.ReplaceAllStringFunc(s, tokenField)
-	s = withoutSecrets(s)
+	s = redactTokenFields(s)
+	s = withoutSecrets(HideSecrets(s))
 	// After each word that names a file, the text up to ": " (or the end) is "…"
 	var tails strings.Builder
 	for {
@@ -113,9 +116,21 @@ func Redact(s string) string {
 	s = out.String() + s
 	s = linkRe.ReplaceAllString(s, "the link")
 	s = videoIDRe.ReplaceAllString(s, "${1}v=an id")
+	// Keep these standalone protocol words through the path rules. Control characters
+	// are already gone, so the temporary slash marker cannot occur in the input.
+	const protectedSlash = "\x01"
+	s = " " + s + " "
+	// Two passes: the space at the end of a match can start the next word.
+	for range 2 {
+		s = protocolRe.ReplaceAllStringFunc(s, func(w string) string {
+			return strings.ReplaceAll(w, "/", protectedSlash)
+		})
+	}
+	s = s[1 : len(s)-1]
 	s = pathExtRe.ReplaceAllString(s, "a file")
 	s = fileExtRe.ReplaceAllString(s, "a file")
 	s = pathRe.ReplaceAllString(s, "a file")
+	s = strings.ReplaceAll(s, protectedSlash, "/")
 	s = macRe.ReplaceAllString(s, "the MAC")
 	s = keyRe.ReplaceAllStringFunc(s, func(k string) string {
 		kinds := 0
@@ -173,7 +188,7 @@ func readSecret(path string) string {
 // storedSecrets is the pairing keys and tokens Beam keeps (config.KeysDir: a Samsung TV's
 // token, an LG TV's client key, a token file being paired into; a link to a file elsewhere,
 // as sops-nix and agenix make, is followed), longest first, as tvcommon._stored_secrets.
-// Library tokens (keys/library, JSON) aren't looked at: library.py scrubs them, and rule 1b.
+// Library tokens (keys/library, JSON) aren't looked at: the library code scrubs them, and rule 1b.
 func storedSecrets() []string {
 	secretsMu.Lock()
 	defer secretsMu.Unlock()
@@ -206,6 +221,44 @@ func storedSecrets() []string {
 	}
 	sort.Slice(out, func(i, j int) bool { return len(out[i]) > len(out[j]) })
 	return out
+}
+
+var (
+	noted       []string // the secrets this run has noted (NoteSecret), longest first
+	notedHidden *strings.Replacer
+)
+
+// NoteSecret notes a key or token this run sends, has saved or was just given, saved or
+// not: from then on HideSecrets takes it out of everything the run says on stderr
+// (LastLine) and logs (Redact).
+func NoteSecret(s string) {
+	if s = strings.TrimSpace(s); len(s) < secretMin {
+		return
+	}
+	secretsMu.Lock()
+	defer secretsMu.Unlock()
+	for _, form := range []string{s, url.QueryEscape(s)} {
+		if !slices.Contains(noted, form) {
+			noted = append(noted, form)
+		}
+	}
+	sort.SliceStable(noted, func(i, j int) bool { return len(noted[i]) > len(noted[j]) })
+	var pairs []string
+	for _, n := range noted {
+		pairs = append(pairs, n, "a key")
+	}
+	notedHidden = strings.NewReplacer(pairs...)
+}
+
+// HideSecrets is s with "a key" for each secret noted, wherever in s it is.
+func HideSecrets(s string) string {
+	secretsMu.Lock()
+	r := notedHidden
+	secretsMu.Unlock()
+	if r == nil {
+		return s
+	}
+	return r.Replace(s)
 }
 
 var escapeBeforeRe = regexp.MustCompile(`(?:%[0-9A-Fa-f]{2}|\\[A-Za-z]|\\x[0-9A-Fa-f]{2}|\\u[0-9A-Fa-f]{4}|\\U[0-9A-Fa-f]{8})$`)
@@ -252,13 +305,27 @@ func withoutSecrets(s string) string {
 	return s
 }
 
-// tokenField is rule 1b': "token: …" when the value looks like a token, else as it was
-func tokenField(m string) string {
-	sm := tokenFieldRe.FindStringSubmatch(m)
-	if len(sm[2]) < 6 || !strings.ContainsAny(sm[2], "0123456789") {
-		return m
+// redactTokenFields is rule 1b': "token: …" when the value looks like a token (6+ of
+// [A-Za-z0-9_-] with a digit). A rejected value rescans from its start so a "token:" inside
+// it (token: x-token: 12345678) is still seen, as Python and Swift's lookahead does.
+func redactTokenFields(s string) string {
+	var out strings.Builder
+	for {
+		m := tokenFieldRe.FindStringSubmatchIndex(s)
+		if m == nil {
+			break
+		}
+		val := s[m[4]:m[5]]
+		if len(val) >= 6 && strings.ContainsAny(val, "0123456789") {
+			out.WriteString(s[:m[3]])
+			out.WriteString("…")
+			s = s[m[5]:]
+		} else {
+			out.WriteString(s[:m[4]])
+			s = s[m[4]:]
+		}
 	}
-	return sm[1] + "…"
+	return out.String() + s
 }
 
 func cut(s string) string {
@@ -281,6 +348,12 @@ func logMax() int64 {
 		return v
 	}
 	return Max
+}
+
+// privateLog repairs an older or manually created regular log's permissions on the open
+// file. Other targets (such as /dev/full) keep their mode, and a failed repair skips the write.
+func privateLog(f *os.File, st os.FileInfo) bool {
+	return !st.Mode().IsRegular() || st.Mode() == 0o600 || f.Chmod(0o600) == nil
 }
 
 // rotate moves a full log to beam.log.1 under the lock every writer takes, beam.log.lock (a
@@ -318,7 +391,16 @@ func rotate(path string) {
 		}
 	}
 	defer os.Remove(lock)
-	if st, err := os.Stat(path); err == nil && st.Size() >= logMax() {
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	if os.IsPermission(err) {
+		// The owner may have made the existing log write-only.
+		f, err = os.OpenFile(path, os.O_WRONLY|syscall.O_NONBLOCK, 0)
+	}
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	if st, err := f.Stat(); err == nil && st.Size() >= logMax() && privateLog(f, st) {
 		os.Rename(path, path+".1")
 	}
 }
@@ -327,15 +409,16 @@ var lineRe = regexp.MustCompile(`^(\S+) (\S+ \S+) \[\d+\] (.*)$`)
 var tookRe = regexp.MustCompile(` in \d+\.\d+s`)
 
 // sameAsLast says whether the entry (its lines) is the log's last entry again, but for time, pid and a
-// duration, written less than a minute ago (tvcommon._same_as_last).
+// duration, written less than a minute ago (tvcommon._same_as_last). Repair the existing log
+// here too, since a repeated entry will not open it for writing.
 func sameAsLast(path string, lines []string, now time.Time) bool {
-	f, err := os.Open(path)
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return false
 	}
 	defer f.Close()
 	st, err := f.Stat()
-	if err != nil {
+	if err != nil || !st.Mode().IsRegular() || !privateLog(f, st) {
 		return false
 	}
 	want := int64(4096)
@@ -383,11 +466,26 @@ func Write(lines ...string) {
 		b.WriteString(l)
 		b.WriteByte('\n')
 	}
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o600)
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND|os.O_CREATE|syscall.O_NONBLOCK, 0o600)
 	if err != nil {
 		return
 	}
 	defer f.Close()
+	st, err := f.Stat()
+	if err != nil || !privateLog(f, st) {
+		return
+	}
+	if !st.Mode().IsRegular() {
+		// os.File.Write may wait for a full FIFO to be drained despite O_NONBLOCK.
+		// Make one best-effort write on such targets, without waiting in Go's poller.
+		if raw, err := f.SyscallConn(); err == nil {
+			_ = raw.Write(func(fd uintptr) bool {
+				_, _ = syscall.Write(int(fd), b.Bytes())
+				return true // done even on EAGAIN; never wait for the reader
+			})
+		}
+		return
+	}
 	f.Write(b.Bytes()) // one write: lines from two programs at once don't interleave
 }
 
@@ -439,7 +537,7 @@ var commands = map[string]bool{"-h": true, "--help": true, "help": true, "setup"
 	"tvs": true, "speakers": true, "scenes": true, "use": true, "link": true, "forget": true, "status": true,
 	"tv": true, "on": true, "off": true, "apps": true, "sonos": true, "vol": true, "volume": true, "mute": true,
 	"unmute": true, "cast": true, "seek": true, "videos": true, "library": true, "gui": true, "screen": true,
-	"headless": true, "devmode": true, "wait-tv": true, "firewall": true, "mpris": true, "menu": true,
+	"headless": true, "devmode": true, "wait-tv": true, "firewall": true, "mpris": true, "menu": true, "adapters": true,
 	"web": true, "doctor": true, "mcp": true, "logs": true, "log": true, "pipe": true, "remote": true,
 	"youtube": true, "app": true, "close": true, "input": true, "key": true, "notify": true, "open": true,
 	"type": true, "gridtype": true, "shot": true, "peek": true, "play": true, "pause": true, "stop": true, "ff": true,
@@ -485,17 +583,20 @@ func Name(words []string, isScene func(string) bool) (name string, isQuiet bool)
 
 // Command logs a command's line, as the bash beam's log_exit: "vol: exit 1 in 0.04s: why".
 func Command(name string, code int, took time.Duration, lastErr string, quiet bool) {
-	line := fmt.Sprintf("%s: exit %d in %d.%02ds", name, code, took/time.Second, took%time.Second/(10*time.Millisecond))
-	if Debugging() {
-		line += fmt.Sprintf(" (tv %s, %s)", orQ(os.Getenv("BEAM_TV")), orQ(os.Getenv("BEAM_TV_KIND")))
-	}
+	CommandBy("beam-core", name, code, took, lastErr, quiet)
+}
+
+// CommandBy is Command with the line's component: beam-core, or beam for a command whose line
+// has always been beam's, which what reads the log goes by.
+func CommandBy(component, name string, code int, took time.Duration, lastErr string, quiet bool) {
+	line := commandLine(name, code, took)
 	switch {
 	case code != 0:
-		LogSafe("beam-core", "ERROR", line, lastErr)
+		LogSafe(component, "ERROR", line, lastErr)
 	case quiet:
-		LogSafe("beam-core", "DEBUG", line, "")
+		LogSafe(component, "DEBUG", line, "")
 	default:
-		LogSafe("beam-core", "INFO", line, "")
+		LogSafe(component, "INFO", line, "")
 	}
 }
 
@@ -506,8 +607,8 @@ func orQ(s string) string {
 	return s
 }
 
-// LastLine passes what's written on to W, and keeps its last line that isn't blank: what a
-// command said last on stderr, for its log line.
+// LastLine passes what's written on to W, without the secrets noted (NoteSecret), and keeps
+// its last line that isn't blank: what a command said last on stderr, for its log line.
 type LastLine struct {
 	W    io.Writer
 	mu   sync.Mutex
@@ -516,6 +617,8 @@ type LastLine struct {
 }
 
 func (l *LastLine) Write(p []byte) (int, error) {
+	n := len(p)
+	p = []byte(HideSecrets(string(p)))
 	l.mu.Lock()
 	l.part = append(l.part, p...)
 	for {
@@ -528,11 +631,16 @@ func (l *LastLine) Write(p []byte) (int, error) {
 		}
 		l.part = l.part[i+1:]
 	}
+	// Leading blanks go first (the line is trimmed anyway), so a clip can't leave only them
+	l.part = bytes.TrimLeftFunc(l.part, unicode.IsSpace)
 	if len(l.part) > 4096 { // a line that never ends: its start will do
 		l.part = l.part[:4096]
 	}
 	l.mu.Unlock()
-	return l.W.Write(p)
+	if _, err := l.W.Write(p); err != nil {
+		return 0, err
+	}
+	return n, nil
 }
 
 // Last is the last line written that isn't blank (one still unfinished counts).
@@ -543,4 +651,83 @@ func (l *LastLine) Last() string {
 		return s
 	}
 	return l.last
+}
+
+// Stopped is the line of a command that runs until a signal stops it (beam mcp, beam web).
+func Stopped(component, name string, code int, took time.Duration) {
+	LogSafe(component, "INFO", commandLine(name, code, took)+": stopped by a signal", "")
+}
+
+func commandLine(name string, code int, took time.Duration) string {
+	line := fmt.Sprintf("%s: exit %d in %d.%02ds", name, code, took/time.Second, took%time.Second/(10*time.Millisecond))
+	if Debugging() {
+		line += fmt.Sprintf(" (tv %s, %s)", orQ(os.Getenv("BEAM_TV")), orQ(os.Getenv("BEAM_TV_KIND")))
+	}
+	return line
+}
+
+// Tool is one run of a tool of Beam's (cast) in the log. When beam ran it, its error is for
+// the line beam writes for the command, which reads it from a file (BEAM_ERRFILE); when beam
+// became it, it writes that line itself (BEAM_LOG_CMD).
+type Tool struct {
+	name, errFile     string
+	cmd, start, quiet string
+}
+
+var commandRe = regexp.MustCompile(`^[a-z][a-z0-9-]{0,23}(?: -{0,2}[a-z][a-z0-9-]{0,23})?$`)
+
+// StartTool notes a tool's start. word is its first argument, when it's one of the tool's own
+// words. What beam left for it is taken out of the environment: a service it starts outlives it.
+func StartTool(name, word string) *Tool {
+	t := &Tool{name: name}
+	for _, v := range []struct {
+		to   *string
+		name string
+	}{{&t.errFile, "BEAM_ERRFILE"}, {&t.cmd, "BEAM_LOG_CMD"}, {&t.start, "BEAM_LOG_START"}, {&t.quiet, "BEAM_LOG_QUIET"}} {
+		*v.to = os.Getenv(v.name)
+		os.Unsetenv(v.name)
+	}
+	if !commandRe.MatchString(t.cmd) {
+		t.cmd = ""
+	}
+	LogSafe(name, "DEBUG", "started: "+word, "")
+	return t
+}
+
+// End notes how the tool ended, and why when it failed.
+func (t *Tool) End(code int, why string) {
+	if why != "" {
+		told := t.cmd != ""
+		if !told && t.errFile != "" {
+			if f, err := os.OpenFile(t.errFile, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600); err == nil {
+				_, err = f.WriteString(Redact(why) + "\n")
+				told = f.Close() == nil && err == nil
+			}
+		}
+		if told {
+			LogSafe(t.name, "DEBUG", "failed", why)
+		} else {
+			Log(t.name, "ERROR", why)
+		}
+	}
+	if t.cmd == "" {
+		return
+	}
+	line := fmt.Sprintf("%s: exit %d", t.cmd, code)
+	if us, err := strconv.ParseInt(t.start, 10, 64); err == nil {
+		if took := time.Now().UnixMicro() - us; took >= 0 {
+			line += fmt.Sprintf(" in %d.%02ds", took/1e6, took%1e6/1e4)
+		}
+	}
+	if Debugging() {
+		line += fmt.Sprintf(" (tv %s, %s)", orQ(os.Getenv("BEAM_TV")), orQ(os.Getenv("BEAM_TV_KIND")))
+	}
+	switch {
+	case code != 0:
+		LogSafe("beam", "ERROR", line, why)
+	case t.quiet != "":
+		LogSafe("beam", "DEBUG", line, "")
+	default:
+		LogSafe("beam", "INFO", line, "")
+	}
 }

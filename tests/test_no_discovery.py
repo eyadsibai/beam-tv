@@ -1,14 +1,13 @@
 """BEAM_NO_DISCOVERY=1 keeps every packet on this machine: a guard for the switch every test
 run sets (CONTRIBUTING.md, "Tests").
 
-Why it exists: a test with a scratch HOME and LGTV_HOST blank ran the real lgtv, which,
-finding no TV, asked the LAN for LGwebOSTV.local and played a video on a real TV. Blanking
-the address is what every test does, so lookups like that must be off in all of them.
+Why it exists: a test with a scratch HOME and LGTV_HOST blank ran the real lgtv (the Python
+one, since removed), which, finding no TV, asked the LAN for LGwebOSTV.local and played a
+video on a real TV. Blanking the address is what every test does, so lookups like that must be off in all of them.
 
 Each Beam tool here runs as a subprocess with BEAM_NO_DISCOVERY=1 and no TV address:
 
-- Python tools (lgtv, samsungtv, discover.py, beam discover, atvadb, tvcommon's
-  Wake-on-LAN) run with an audit hook (sys.addaudithook, loaded by a sitecustomize on
+- Python tools (tvcommon's Wake-on-LAN) run with an audit hook (sys.addaudithook, loaded by a sitecustomize on
   PYTHONPATH) that records and refuses every connect, send and name lookup past loopback,
   and every run of an mDNS tool. So the check can't reach the LAN even when the switch
   is broken, and it fails on the first attempt.
@@ -118,7 +117,7 @@ STUB = '#!/bin/sh\necho "BLOCKED exec $(basename "$0") $*" >>"$BEAM_NET_LOG"\nec
 
 # In the namespace: loopback up, and the host's name-service sockets hidden (a network
 # namespace doesn't hide Unix sockets, through which an mDNS lookup would still get out)
-NETNS_SETUP = ("ip link set lo up && for d in /run/avahi-daemon /run/dbus /run/systemd/resolve /run/nscd /run/mdnsd; "
+NETNS_SETUP = ("ip link set lo up && for d in /run/avahi-daemon /run/dbus /run/systemd/resolve /run/nscd /run/mdnsd /run/samba/winbindd; "
                'do if [ -d "$d" ]; then mount -t tmpfs tmpfs "$d" || exit 1; '
                'elif [ -e "$d" ]; then mount --bind /dev/null "$d" || exit 1; fi; done')
 
@@ -172,7 +171,7 @@ class Guard(unittest.TestCase):
             PATH=f"{stubs}{os.pathsep}{os.environ.get('PATH', '')}", HOME=str(self.root),
             XDG_CONFIG_HOME=str(self.root / "config"), XDG_STATE_HOME=str(self.root / "state"),
             XDG_CACHE_HOME=str(self.root / "cache"), XDG_DATA_HOME=str(self.root / "share"),
-            XDG_RUNTIME_DIR=str(self.root / "run"), PYTHONDONTWRITEBYTECODE="1", BEAM_NO_CORE="1",
+            XDG_RUNTIME_DIR=str(self.root / "run"), PYTHONDONTWRITEBYTECODE="1",
             LGTV_HOST="", SAMSUNGTV_HOST="", ANDROIDTV_HOST="", CAST_HOST="", BEAM_TV="")
 
     def run_tool(self, argv, prefix=None, timeout=120):
@@ -191,57 +190,10 @@ class Guard(unittest.TestCase):
             self.assertIn(f"start {ran}", lines, f"{ran} never started:\n{p.stdout}\n{p.stderr}")
 
     def add_tv(self, kind, host, *extra):
-        tvcommon = [sys.executable, "-B", SHARE / "tvcommon.py"]
-        p = self.run_tool([*tvcommon, "add-tv", "den", kind, host])
-        self.assertEqual(p.returncode, 0, p.stderr)
-        if extra:
-            p = self.run_tool([*tvcommon, "set", "BEAM_TV_den", " ".join((kind, host, *extra))])
-            self.assertEqual(p.returncode, 0, p.stderr)
+        conf = self.root / "config" / "beam" / "config"
+        conf.parent.mkdir(parents=True, exist_ok=True)
+        conf.write_text(f'BEAM_TV=den\nBEAM_TV_den="{ " ".join((kind, host, *extra)) }"\n')
         self.log.unlink(missing_ok=True)
-
-    def need_uv(self):
-        if not shutil.which("uv"):
-            skip_or_fail("lgtv and samsungtv are uv scripts, and uv isn't installed")
-
-    def uv_started(self, p, name):
-        """A uv script that never got to Python (its libraries aren't in uv's cache, and uv runs
-        offline here) skips, or fails in CI."""
-        if f"start {name}" not in self.lines():
-            skip_or_fail(f"{name} didn't start (uv: {p.stderr.strip()[-300:]})")
-
-    # ----- the incident: lgtv with no TV and LGTV_HOST blank -----
-
-    def test_lgtv_youtube_without_a_tv_asks_no_one(self):
-        self.need_uv()
-        p = self.run_tool([BIN / "lgtv", "youtube", LINK])
-        self.uv_started(p, "lgtv")
-        self.assert_stayed_home(p, ran="lgtv")
-        self.assertNotEqual(p.returncode, 0)
-        self.assertIn("can't find the TV (LGwebOSTV.local); set LGTV_HOST", p.stderr)
-
-    def test_lgtv_on_wakes_only_on_loopback(self):
-        self.need_uv()
-        prefix = self.need_netns()
-        self.add_tv("lg", "127.0.0.9", f"mac={MAC}")
-        p, packets = self.run_listening([BIN / "lgtv", "on"], prefix)
-        self.uv_started(p, "lgtv")
-        self.assert_stayed_home(p, ran="lgtv")
-        self.assertIn("wake packet sent", p.stdout, p.stderr)
-        sends = [line for line in self.lines() if "socket.sendto" in line]
-        # The /24 broadcast of a loopback TV stays on loopback, so it still goes: the hook saw it,
-        # and it arrived
-        self.assertTrue(sends and all(" 127.0.0.255 " in s for s in sends), self.lines())
-        self.assert_woken(packets)
-
-    def test_lgtv_on_says_when_the_switch_held_the_packet(self):
-        self.need_uv()
-        self.add_tv("lg", "192.0.2.20", f"mac={MAC}")   # TEST-NET: on no real network
-        p = self.run_tool([BIN / "lgtv", "on"], prefix=netns_prefix())
-        self.uv_started(p, "lgtv")
-        self.assertEqual(p.returncode, 1, p.stdout)
-        self.assertIn("lgtv: not waking the TV: BEAM_NO_DISCOVERY is set", p.stderr)
-        self.assertNotIn("wake packet sent", p.stdout)
-        self.assertEqual([line for line in self.lines() if "socket.sendto" in line], [])
 
     def need_netns(self):
         prefix = netns_prefix()
@@ -262,74 +214,47 @@ class Guard(unittest.TestCase):
         self.assertIsNotNone(packets, "the listener never ran")
         self.assertEqual(sorted(port for port, _, data in packets if data == magic), [7, 9], packets)
 
-    def test_samsungtv_find_sweeps_nothing(self):
-        self.need_uv()
-        p = self.run_tool([BIN / "samsungtv", "find"])
-        self.uv_started(p, "samsungtv")
-        self.assert_stayed_home(p, ran="samsungtv")
-        self.assertNotEqual(p.returncode, 0)
-        self.assertIn("BEAM_NO_DISCOVERY is set", p.stderr)
-
-    # ----- beam discover / beam setup's search: SSDP, mDNS (Cast) and the port sweep -----
-
-    def test_discover_searches_nothing(self):
-        p = self.run_tool([sys.executable, "-B", SHARE / "discover.py", "--json"])
-        self.assert_stayed_home(p, ran="discover.py")
-        self.assertEqual((p.returncode, json.loads(p.stdout)), (0, []), p.stderr)
-        self.assertIn("BEAM_NO_DISCOVERY is set", p.stderr)
-
-    def test_beam_discover_searches_nothing(self):
-        if not (shutil.which("bash") and shutil.which("jq")):
-            skip_or_fail("beam needs bash and jq")
-        p = self.run_tool(["bash", BIN / "beam", "discover", "--json"])
-        self.assert_stayed_home(p, ran="discover.py")
-        self.assertEqual(p.returncode, 0, p.stderr)
-        self.assertEqual(json.loads(p.stdout or "[]"), [])
-        # Said, so this can't pass on a computer that just has no network to search
-        self.assertIn("BEAM_NO_DISCOVERY is set", p.stderr)
-
-    # ----- Android TV's adb over mDNS, and Wake-on-LAN for any kind of TV -----
-
-    def test_adb_mdns_asks_nothing(self):
-        code = ("import sys; sys.path.insert(0, sys.argv[1]); import atvadb; "
-                "print(atvadb.mdns_port('192.0.2.5'))")
-        p = self.run_tool([sys.executable, "-B", "-c", code, SHARE])
-        self.assert_stayed_home(p, ran="python")
-        self.assertEqual(p.stdout, "None\n", p.stderr)
-
-    def test_wake_on_lan_for_a_tv_on_the_lan_sends_nothing(self):
-        code = ("import sys\nsys.path.insert(0, sys.argv[1])\nimport tvcommon\n"
-                "try:\n    tvcommon.send_wol(sys.argv[2], '192.0.2.20')\n"
-                "except tvcommon.WolSuppressed:\n    print('held')\n")
-        p = self.run_tool([sys.executable, "-B", "-c", code, SHARE, MAC])
-        self.assert_stayed_home(p, ran="python")
-        self.assertEqual(p.stdout, "held\n", p.stderr)
-        self.assertEqual([line for line in self.lines() if "socket." in line], [])
+    # ----- Wake-on-LAN for any kind of TV -----
 
     def test_the_hook_does_catch_the_lan(self):
-        # The guard's own check: with the switch off, the same Wake-on-LAN is caught
-        self.env["BEAM_NO_DISCOVERY"] = "0"
-        code = ("import sys; sys.path.insert(0, sys.argv[1]); import tvcommon; "
-                f"tvcommon.send_wol('{MAC}', '192.0.2.20')")
-        p = self.run_tool([sys.executable, "-B", "-c", code, SHARE])
+        # The guard's own check: a Wake-on-LAN that does go out is caught
+        code = ("import socket; s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); "
+                "s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1); s.sendto(b'x', ('192.0.2.255', 9))")
+        p = self.run_tool([sys.executable, "-B", "-c", code])
         self.assertNotEqual(p.returncode, 0)
         self.assertIn("guard: socket.sendto to 192.0.2.255 (past loopback)", p.stderr)
 
     # ----- beam-core (Go) -----
 
     def core(self):
-        """beam-core installed as beam: its LG driver answers beam vol, beam tv on..."""
+        """the packaged binary installed as beam: its LG driver answers beam vol, beam tv on..."""
         sys.path.insert(0, str(ROOT / "tests" / "contract"))
-        import harness  # noqa: PLC0415 - builds beam-core (or takes $BEAM_CORE) only when it's needed
+        import harness  # noqa: PLC0415 - builds Beam (or takes BEAM_BIN) only when it's needed
         try:
-            core = harness.core()
+            harness.beam_binary()
         except unittest.SkipTest as e:
             skip_or_fail(str(e))
         link = self.root / "bin" / "beam"
         link.parent.mkdir(exist_ok=True)
-        link.symlink_to(core)
-        self.env.pop("BEAM_NO_CORE")
+        harness.install_beam(link)
         return link
+
+    # beam discover and beam tv find (and beam setup's search): SSDP, mDNS and the TVs' ports.
+    # That not a packet goes out is core/internal/contract/discover's, on a network with devices to hear it
+
+    def test_go_searches_nothing(self):
+        prefix = self.need_netns()
+        core = self.core()
+        self.add_tv("samsung", "192.0.2.30")
+        runs = [([core, "discover", "--json"], "[]\n"), ([core, "discover"], "nothing found (see: beam setup --help)\n")]
+        runs.append(([core, "tv", "find"], "nothing found (see: beam setup --help)\n"))
+        for argv, out in runs:
+            with self.subTest(argv=argv):
+                p = self.run_tool(argv, prefix=prefix)
+                self.assert_stayed_home(p)
+                self.assertEqual((p.returncode, p.stdout), (0, out), p.stderr)
+                # Said, so this can't pass on a computer that just has no network to search
+                self.assertIn("BEAM_NO_DISCOVERY is set", p.stderr)
 
     def lg_without_an_address(self):
         conf = self.root / "config" / "beam" / "config"
@@ -343,6 +268,20 @@ class Guard(unittest.TestCase):
         self.assert_stayed_home(p)   # the avahi-resolve stub never ran
         self.assertEqual(p.returncode, 1)
         self.assertEqual(p.stderr, "lgtv: can't find the TV (LGwebOSTV.local); set LGTV_HOST\n")
+
+    def test_go_youtube_without_an_address_asks_no_one(self):
+        # The incident's own commands: YouTube goes over DIAL, not the session, so it finds the
+        # TV its own way. Only where nothing can get out: no hook here sees a lookup Go makes
+        # itself, past the avahi-resolve stub
+        prefix = self.need_netns()
+        beam = self.core()
+        self.lg_without_an_address()
+        for args in (["youtube", LINK], ["tv", "youtube", LINK]):
+            with self.subTest(args=args):
+                p = self.run_tool([beam, *args], prefix=prefix)
+                self.assert_stayed_home(p)
+                self.assertNotEqual(p.returncode, 0, p.stdout)
+                self.assertIn("can't find the TV (LGwebOSTV.local); set LGTV_HOST", p.stderr)
 
     def test_go_lg_lookup_is_caught_with_the_switch_off(self):
         # The guard's own check for Go, only where nothing can get out: with discovery on, the
@@ -379,6 +318,28 @@ class Guard(unittest.TestCase):
         p = self.run_tool([beam, "tv", "on"], prefix=prefix)
         self.assertEqual(p.returncode, 1, p.stdout)
         self.assertIn("lgtv: not waking the TV: BEAM_NO_DISCOVERY is set", p.stderr)
+        self.assertNotIn("wake packet sent", p.stdout)
+
+    def test_go_samsung_without_an_address_asks_no_one(self):
+        # Samsung's driver never sweeps for a TV it wasn't given: no address is said at once
+        beam = self.core()
+        conf = self.root / "config" / "beam" / "config"
+        conf.parent.mkdir(parents=True, exist_ok=True)
+        conf.write_text('BEAM_TV=den\nBEAM_TV_den="samsung"\n')
+        for args in (["vol"], ["key", "up"], ["app", "netflix"], ["tv", "on"]):
+            with self.subTest(args=args):
+                p = self.run_tool([beam, *args], prefix=netns_prefix())
+                self.assert_stayed_home(p)
+                self.assertEqual((p.returncode, p.stderr),
+                                 (1, "samsungtv: no TV set up yet. Run: beam setup\n"))
+
+    def test_go_samsung_says_when_the_switch_held_the_packet(self):
+        prefix = self.need_netns()
+        beam = self.core()
+        self.add_tv("samsung", "192.0.2.30", f"mac={MAC}")   # TEST-NET: on no real network
+        p = self.run_tool([beam, "tv", "on"], prefix=prefix, timeout=60)
+        self.assertEqual(p.returncode, 1, p.stdout)
+        self.assertIn("samsungtv: not waking the TV: BEAM_NO_DISCOVERY is set", p.stderr)
         self.assertNotIn("wake packet sent", p.stdout)
 
 

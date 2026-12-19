@@ -6,25 +6,17 @@
 
 <p align="center">
   <b>Your computer is the remote.</b><br>
-  Control LG, Samsung and Android TVs from the terminal, the Omarchy bar, the Mac menu bar, or an AI agent.<br>
-  <b>Linux and macOS. <a href="docs/using-beam.md#from-an-ai-agent">Ready for AI agents</a>: a skill, and an MCP server for Claude Desktop, Cursor and VS Code.</b>
+  Control all the TVs and speakers at home from Linux or macOS.<br>
+  Cast a film to one TV or to every TV, with subtitles. Start movie night with one command.
 </p>
 
 <p align="center">
-  <a href="https://eyadsibai.github.io/beam-tv/"><b>Website</b></a> ·
-  <a href="#what-it-does">What it does</a> ·
+  <a href="https://eyadsibai.github.io/beam-tv/#demo"><b>Try the demo</b></a> ·
   <a href="#will-it-work-with-my-tv">Will it work with my TV?</a> ·
   <a href="#install">Install</a> ·
   <a href="#first-run">First run</a> ·
+  <a href="#what-it-does">What it does</a> ·
   <a href="#learn-more">Guides</a>
-  <br>
-  <a href="docs/using-beam.md#using-beam">Using Beam</a> ·
-  <a href="docs/using-beam.md#from-an-ai-agent">AI agents</a> ·
-  <a href="docs/omarchy-and-mac.md#on-the-omarchy-bar">Omarchy bar</a> ·
-  <a href="docs/omarchy-and-mac.md#on-a-mac-the-menu-bar-app">Mac app</a> ·
-  <a href="docs/wireless-screen.md#the-tv-as-a-wireless-screen">Wireless screen</a> ·
-  <a href="docs/configuration.md#configuration">Configuration</a> ·
-  <a href="docs/troubleshooting.md#troubleshooting">Troubleshooting</a>
 </p>
 
 <p align="center">
@@ -37,21 +29,49 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-FCBA43?labelColor=15120F" alt="License: MIT"></a>
 </p>
 
-Cast video files with their subtitles, play YouTube, set the volume on a Sonos, Denon, Marantz or Yamaha speaker, and on Linux use an LG or Android TV as a wireless 4K monitor. Beam talks to the TV over your home network, with no phone app in between.
+**One command for movie night.** With the [movie scene](#movie-night-in-four-lines) below, `beam movie` wakes the living room TV, sets the volume on its linked soundbar and opens Plex. Run the same scene from the Omarchy bar, the Mac menu bar or [your phone's browser](docs/using-beam.md#from-your-phone). You can also [ask an AI agent](docs/using-beam.md#from-an-ai-agent) to run it.
+
+Beam is free and open source. It talks straight to your TVs and speakers over your home network, with no phone app in between. Send a film to [several TVs at once](docs/using-beam.md#one-video-on-several-tvs), search your [Jellyfin or Plex library](docs/using-beam.md#from-jellyfin-or-plex) or use a compatible TV as a [wireless 4K monitor](docs/wireless-screen.md) on Linux with Hyprland.
+
+## First run
+
+Install Beam with `brew install eyadsibai/tap/beam-tv` on macOS, `yay -S beam-tv-bin` on Arch or `nix profile install github:eyadsibai/beam-tv` with Nix. See [Install](#install) for other Linux distributions, the Mac app and building from source.
+
+Turn on your TVs and run `beam setup`: it finds your TVs and speakers in about 4 seconds, then pairs and names the one you pick. Run it again for each of the others. Then check which TV Beam controls when you don't name one.
 
 ```sh
-beam setup                       # find your TVs and speakers, pair and name them
-beam on                          # wake the TV
-beam bedroom on                  # or another one, by name
-beam cast ~/Videos/movie.mkv     # play a file on it (subtitles, seeking, resume)
-beam youtube dQw4w9WgXcQ         # or a YouTube video
-beam vol 25                      # set the volume (on a linked speaker too)
-beam screen extend               # make it a wireless 4K monitor
+beam tvs       # see which TV is selected
+beam status    # check its power, app and volume
 ```
 
-Beam runs on any Linux and on macOS. It covers **LG webOS**, **Samsung Tizen** and **Android TV / Google TV** sets (Sony, Philips, TCL, Hisense, Chromecast with Google TV, Nvidia Shield, ...), casts to a **Chromecast**, a Nest display or any other **DLNA** TV, and sets the volume on a **Sonos**, **Denon / Marantz (HEOS)** or **Yamaha MusicCast** speaker. On Linux it can also control the TV your computer is plugged into, over **HDMI-CEC**, with no network. [What works on each TV](#will-it-work-with-my-tv).
+If setup missed your TV, try its address directly, for example `beam setup 192.168.1.20`. Run `beam doctor` to check your setup or [`beam logs`](docs/using-beam.md#the-log) to see what failed.
 
-Install with `brew install eyadsibai/tap/beam-tv` on a Mac, `yay -S beam-tv-bin` on Arch or `nix profile install github:eyadsibai/beam-tv` with Nix ([other ways](#install)), then `beam setup` finds your TVs in about 3 seconds.
+### Movie night in four lines
+
+Beam keeps your TV and speaker names in [one settings file](docs/configuration.md#configuration). A [scene](docs/using-beam.md#scenes) is a separate text file with one Beam command per line.
+
+For a TV with Plex installed, save these four lines in `~/.config/beam/scenes/movie`. Create the directory if needed and pick a comfortable volume for your room.
+
+```text
+tv on
+wait-tv
+vol 28
+tv app plex
+```
+
+Now run `beam movie`. Beam waits for the TV to wake before it sets the volume and opens Plex. If a [linked speaker](docs/using-beam.md#several-tvs-and-speakers) plays the TV's sound, `vol` controls that speaker. Otherwise it controls the TV.
+
+## What it does
+
+```sh
+beam on                          # wake the selected TV
+beam bedroom on                  # or another one, by name
+beam cast ~/Videos/movie.mkv     # play a file with subtitles, seeking and resume
+beam cast movie.mkv --all        # or play it on every TV
+beam youtube dQw4w9WgXcQ         # play a YouTube video
+beam vol 25                      # set the volume
+beam screen extend               # add a wireless screen on Linux with Hyprland
+```
 
 On Linux Beam has a remote app (`beam remote --window`, with [Quickshell](https://quickshell.org): Arch, Omarchy, Nix), which the [Omarchy](https://omarchy.org) bar widget opens, and on a Mac a menu-bar app, each with a full remote (a touchpad, typing, YouTube search) and a caster window. A remote for Ubuntu, Debian and Fedora is planned separately ([#162](https://github.com/eyadsibai/beam-tv/issues/162)):
 
@@ -65,8 +85,6 @@ On Linux Beam has a remote app (`beam remote --window`, with [Quickshell](https:
     <td align="center"><sub>macOS: the menu-bar app's remote</sub></td>
   </tr>
 </table>
-
-## What it does
 
 ### A full remote, driven by your keyboard
 
@@ -106,30 +124,18 @@ Casting works with most smart TVs, even ones Beam has no remote for, and plays i
   <sub>The same window in the Mac app</sub>
 </p>
 
-### An LG or Android TV as a wireless 4K monitor
+### Your TV as a wireless 4K monitor
 
-`beam screen` streams your desktop to the TV over Wi-Fi.
+`beam screen` streams your desktop to an LG or Android TV over Wi-Fi.
 
 - **extend**: a separate 4K@60 monitor beside yours, with its own workspaces.
 - **mirror**: the TV shows the same thing as your screen.
 
 It opens Moonlight straight into the stream, routes the audio, and puts the TV back on what it was showing when you stop. Either way it needs Linux with Hyprland, and Moonlight on the TV: on LG through Developer Mode, on Android TV from Google Play. For the one-time setup, run `beam screen setup`: it checks each piece, says what to do next, and pairs Moonlight from the terminal ([details](docs/wireless-screen.md#the-tv-as-a-wireless-screen)).
 
-### Your TVs, your scenes, plain settings
-
-Every TV and speaker has a name, your settings are [one plain file](docs/configuration.md#configuration) you can keep with your dotfiles, and a [scene](docs/using-beam.md#scenes) is a few lines of `beam` commands ([everything Beam does](docs/using-beam.md#everything-beam-does)):
-
-```sh
-# ~/.config/beam/scenes/movie: run it with `beam movie`
-tv on
-wait-tv
-vol 28
-tv app plex
-```
-
 ## Will it work with my TV?
 
-`beam setup` finds every TV on your network and tells you which of these it gets:
+Beam runs on any Linux and on macOS. It covers **LG webOS**, **Samsung Tizen** and **Android TV / Google TV** sets (Sony, Philips, TCL, Hisense, Chromecast with Google TV, Nvidia Shield, ...), casts to a **Chromecast**, a Nest display or any other **DLNA** TV, and sets the volume on a **Sonos**, **Denon / Marantz (HEOS)** or **Yamaha MusicCast** speaker. On Linux it can also control the TV your computer is plugged into, over **HDMI-CEC**, with no network.
 
 | Feature | LG webOS (2014+) | Samsung Tizen (2016+) | Android TV / Google TV | Chromecast, Nest displays | Other DLNA TVs | Plugged in, over HDMI-CEC (Linux) | Needs |
 |---|---|---|---|---|---|---|---|
@@ -199,11 +205,11 @@ beam setup
 
 To try it without installing: `nix run github:eyadsibai/beam-tv -- setup`. In your own flake, `overlays.default` adds `pkgs.beam-tv`.
 
-The flake (x86_64 and aarch64, Linux and macOS) brings Python, uv, jq, ffmpeg (the headless build) and yt-dlp, and tab completion for bash, zsh and fish. Examples and the agent skill are under `share/beam-tv`. On Linux it also has the systemd user units under `share/systemd/user` and a copy of the bar plugin under `share/beam-tv/omarchy-plugin`. `lgtv`, `samsungtv` and `androidtv` download their few Python libraries with uv the first time each runs, at the versions locked in the repo. The optional extras (avahi, Sunshine for `tv-screen`, libcec for HDMI-CEC, [and the rest](docs/install.md#what-each-program-is-for)) aren't included: install them alongside if you want them.
+The flake (x86_64 and aarch64, Linux and macOS) brings the Go executable, ffmpeg (the headless build), and tab completion for bash, zsh and fish. Examples and the agent skill are under `share/beam-tv`. On Linux it also has the systemd user units under `share/systemd/user` and a copy of the bar plugin under `share/beam-tv/omarchy-plugin`. The optional extras (yt-dlp for web extraction and listed YouTube search, avahi, Sunshine for `tv-screen`, libcec for HDMI-CEC, [and the rest](docs/install.md#what-each-program-is-for)) aren't included: install them alongside if you want them.
 
 ### On Ubuntu, Debian or Fedora
 
-There's no `.deb` or `.rpm` yet. Use Nix (above), [Homebrew on Linux](https://docs.brew.sh/Homebrew-on-Linux) (`brew install eyadsibai/tap/beam-tv`), or `install.sh` with your distribution's packages plus `uv` and a current `yt-dlp`: [the exact commands](docs/install.md#ubuntu-debian-fedora) for Ubuntu 24.04+, Debian 12+ and Fedora, which CI runs in fresh containers of each.
+There's no `.deb` or `.rpm` yet. Use Nix (above), [Homebrew on Linux](https://docs.brew.sh/Homebrew-on-Linux) (`brew install eyadsibai/tap/beam-tv`), or `install.sh` with your distribution's packages: [the exact commands](docs/install.md#ubuntu-debian-fedora) for Ubuntu 24.04+, Debian 12+ (Debian 12 with Go from go.dev or backports) and Fedora, which CI runs in fresh containers of each.
 
 ### From source (Linux, or a Mac)
 
@@ -217,26 +223,13 @@ beam setup
 
 `install.sh` links the commands into `~/.local/bin` and copies the bar plugin into `~/.config/omarchy/plugins/eyad.beam` (Omarchy won't validate or update a plugin made of links). Make sure `~/.local/bin` is on your `PATH`. On Omarchy it also adds a **TV** submenu to the Omarchy menu.
 
-With [Go](https://go.dev/dl/) installed, `install.sh` also builds `beam-core`, the faster Go version of `dlna`; without Go (and no `beam-core` built before), `dlna` runs its Python version.
+`install.sh` needs [Go](https://go.dev/dl/) 1.24 or newer: it builds the single Go executable `beam`, including all TV and speaker drivers and the caster. Without Go it stops and installs nothing.
 
 To update: `git pull && ./install.sh`; the caster's background service picks up the new version by itself. More in [Installing Beam](docs/install.md#installsh).
 
-## First run
-
-Turn the TV on and run `beam setup`. It finds your TVs and speakers in about 3 seconds, pairs the one you pick (accept the prompt on the TV, or type the code an Android TV shows) and names it. Then:
-
-```sh
-beam status
-beam tv vol 20
-beam cast ~/Videos/some-movie.mkv
-```
-
-More in [Using Beam](docs/using-beam.md).
-
-Something didn't work, in the terminal or the bar? `beam doctor` checks the setup, and `beam logs` shows what every part of Beam did and why it failed, with no links or searches in it ([the log](docs/using-beam.md#the-log)).
-
 ## Learn more
 
+- **[AI agents](docs/using-beam.md#from-an-ai-agent)**: a skill and an MCP server for Claude Desktop, Cursor and VS Code
 - **[The website](https://eyadsibai.github.io/beam-tv/)**: the tour, with a demo
 - **[Installing Beam](docs/install.md)**: what it needs, tab completion, moving from `omarchy-tv-remote`
 - **[Using Beam](docs/using-beam.md)**: several TVs and speakers, scenes, media keys, your phone as a remote, AI agents, every command
@@ -247,7 +240,7 @@ Something didn't work, in the terminal or the bar? `beam doctor` checks the setu
 
 ## Contributing
 
-Issues and pull requests are welcome, especially [reports of which TV models work](https://github.com/eyadsibai/beam-tv/issues/new?template=tv_report.yml) (Android TV ones most of all), [letter-grid layouts for more apps](https://github.com/eyadsibai/beam-tv/issues/new?template=grid_layout.yml), and more TV brands (Roku and Fire TV are next). Please run the tests and `uvx ruff check .local/bin/{androidtv,cast,cectv,dlna,lgtv,samsungtv} .local/share/beam tests` before opening a PR. A change people will notice also updates the README or [the guides](docs/), [the agent skill](skills/beam/SKILL.md) and, if it shows there, [the website](site/index.html), in the same PR. [CONTRIBUTING.md](CONTRIBUTING.md) explains how Beam is put together and how it's tested.
+Issues and pull requests are welcome, especially [reports of which TV models work](https://github.com/eyadsibai/beam-tv/issues/new?template=tv_report.yml) (Android TV ones most of all), [letter-grid layouts for more apps](https://github.com/eyadsibai/beam-tv/issues/new?template=grid_layout.yml), and more TV brands (Roku and Fire TV are next). Please run the tests and `uvx ruff check .local/share/beam tests` before opening a PR. A change people will notice also updates the README or [the guides](docs/), [the agent skill](skills/beam/SKILL.md) and, if it shows there, [the website](site/index.html), in the same PR. [CONTRIBUTING.md](CONTRIBUTING.md) explains how Beam is put together and how it's tested.
 
 ## License
 

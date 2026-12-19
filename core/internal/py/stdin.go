@@ -48,3 +48,35 @@ func StdinLine(r io.Reader, exact bool) (string, error) {
 	}
 	return text, nil
 }
+
+// StdinMax is the most StdinLines takes in all.
+const StdinMax = 1024 * 1024
+
+// StdinLines is every line of r that isn't blank, as it is (links and
+// paths, one each). A line ends at LF, and a CR before it: a path may hold any other character.
+func StdinLines(r io.Reader) ([]string, error) {
+	data, err := io.ReadAll(io.LimitReader(r, StdinMax+1))
+	if err != nil { // half a list isn't what was asked
+		return nil, fmt.Errorf("can't read stdin: %w", err)
+	}
+	if len(data) > StdinMax {
+		return nil, fmt.Errorf("more than %d KB came on stdin", StdinMax/1024)
+	}
+	if !utf8.Valid(data) {
+		return nil, errors.New("what came on stdin isn't UTF-8 text")
+	}
+	var lines []string
+	for _, l := range strings.Split(string(data), "\n") {
+		l = strings.TrimSuffix(l, "\r")
+		if len(l) > StdinLineMax {
+			return nil, fmt.Errorf("a line on stdin is longer than %d KB", StdinLineMax/1024)
+		}
+		if Strip(l) != "" {
+			lines = append(lines, l)
+		}
+	}
+	if len(lines) == 0 {
+		return nil, errors.New("nothing came on stdin")
+	}
+	return lines, nil
+}

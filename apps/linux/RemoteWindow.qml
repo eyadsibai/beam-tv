@@ -62,7 +62,7 @@ FloatingWindow {
     ["c", "remote.help.touchpad"], ["[  ]", "remote.help.speed"], ["+  −", "remote.help.volume"],
     ["m", "remote.help.mute"], ["p", "remote.help.power"], ["Tab", "remote.help.toCast"],
     ["Esc", "remote.help.close"]
-  ]
+  ].concat(connected && tvInfo ? [["i", "remote.key.info"]] : [])
   readonly property var castKeys: [
     ["/  t", "remote.help.search"], ["⏎", "remote.help.castFirst"], ["+  −", "remote.help.volume"],
     ["m", "remote.help.mute"], ["p", "remote.help.power"], ["Tab", "remote.help.toRemote"],
@@ -71,6 +71,13 @@ FloatingWindow {
 
   property bool connected: false
   property bool tvKeyboard: false
+  // The TV-specific Info command is available on i only if the pipe reports support.
+  // The on-screen Info button opens keyboard shortcuts for every TV.
+  property bool tvInfo: true
+  // What the pipe said last on stderr while it went on (a key the TV refused), for a while
+  property string keyError: ""
+  property string pipeErrors: ""   // all it said there, for when it ends
+  Timer { id: keyErrorClear; interval: 5000; onTriggered: win.keyError = "" }
   property string tvGrid: ""      // "Prime Video" or "Shahid" while that app is on screen
   property string gridError: ""
   property int gridLeft: 0        // keystrokes still being walked on the app's letters
@@ -279,6 +286,15 @@ FloatingWindow {
     videoSearch.focus = false
     scope.forceActiveFocus()
   }
+  // Key names stay in their physical keyboard order in right-to-left tooltips.
+  function shortcutTip(label, shortcut) {
+    return label + " \u2066(" + shortcut + ")\u2069"
+  }
+  function toggleHelp() {
+    leaveTextBox()
+    backspaceDeletes = false
+    helpShown = !helpShown
+  }
   function closeYouTube() {
     restartProc(ytSearch, null)
     ytQuery = ""
@@ -370,7 +386,7 @@ FloatingWindow {
     property bool stale: false
     property var next: null
     property string input: ""
-    property string outcome: ""   // its last line says how it went (lgtv's YT_SHOWN, YT_LEFT, YT_UNSURE)
+    property string outcome: ""   // its last line says how it went (beam-core's ytShown, ytLeft, ytUnsure)
     // The input, then the end of stdin
     onStarted: { outcome = ""; write(input + "\n"); stdinEnabled = false }
     stdout: SplitParser {
@@ -453,7 +469,7 @@ FloatingWindow {
       onRead: function(line) {
         try {
           let m = JSON.parse(line)
-          if (m.ready) { win.connected = true; win.everConnected = true; win.error = ""; win.padKind = m.pad || "pointer" }
+          if (m.ready) { win.connected = true; win.everConnected = true; win.error = ""; win.padKind = m.pad || "pointer"; win.tvInfo = m.info !== false }
           if (m.power !== undefined) {
             let wasDark = win.tvOff || win.screenOff
             win.power = m.power
@@ -474,18 +490,27 @@ FloatingWindow {
         } catch (e) {}
       }
     }
-    stderr: StdioCollector { id: pipeErr; waitForEnd: true }
-    onRunningChanged: if (running) win.error = ""
+    stderr: SplitParser {
+      onRead: function(line) {
+        win.pipeErrors = (win.pipeErrors + line + "\n").slice(-4000)
+        // A command the TV refused, said as the pipe goes on: "<tool> pipe: key: <why>"
+        let said = /^\S+ pipe: \S+: (.*)$/.exec(line)
+        if (said) { win.keyError = said[1]; keyErrorClear.restart() }
+      }
+    }
+    onRunningChanged: if (running) { win.error = ""; win.pipeErrors = "" }
     onExited: function(code) {
-      if (code !== 0) win.svc.logFailure(command, code, pipeErr.text)
+      if (code !== 0) win.svc.logFailure(command, code, win.pipeErrors)
       win.connected = false
       win.tvKeyboard = false
+      win.tvInfo = true
+      win.keyError = ""
       win.tvGrid = ""
       win.gridLeft = 0
       win.playing = null
       if (win.restarting) { win.restarting = false; if (win.visible) pipe.running = true; return }
       if (code !== 0) {
-        let lines = String(pipeErr.text || "").trim().split("\n")
+        let lines = String(win.pipeErrors || "").trim().split("\n")
         win.error = lines[lines.length - 1] || strings.t("remote.lostTv")
         // Unreachable from the start: most likely off, so wake it (once)
         if (!win.everConnected) win.autoWake(true)
@@ -527,7 +552,7 @@ FloatingWindow {
           return
         }
         win.backspaceDeletes = false
-        if (event.text === "?") { win.helpShown = !win.helpShown; event.accepted = true; return }
+        if (event.text === "?") { win.toggleHelp(); event.accepted = true; return }
         if (win.helpShown && k === Qt.Key_Escape) { win.helpShown = false; event.accepted = true; return }
         // Any other key closes the help and does what it does, so / or t never type behind it
         if (win.helpShown) win.helpShown = false
@@ -563,6 +588,7 @@ FloatingWindow {
         else if (map[k] !== undefined) { win.key(map[k]); event.accepted = true }
         else if (event.text === "/" || event.text === "t") { typeBox.forceActiveFocus(); event.accepted = true }
         else if (event.text === "h") { win.key("HOME"); event.accepted = true }
+        else if (event.text === "i" && win.connected && win.tvInfo) { win.key("INFO"); event.accepted = true }
         else if (event.text === "]") { win.stepSpeed(1); event.accepted = true }
         else if (event.text === "[") { win.stepSpeed(-1); event.accepted = true }
       }
@@ -623,13 +649,14 @@ FloatingWindow {
                 text: win.waking && (win.tvOff || !win.connected) ? strings.t("remote.status.waking")
                     : win.tvOff ? (win.power === "off" ? strings.t("remote.status.offUnreachable") : strings.t("remote.status.off").arg(win.power))
                     : win.error !== "" ? win.error
+                    : win.keyError !== "" ? win.keyError
                     : win.svc.lastError !== "" ? win.svc.lastError
                     : win.svc.actionStatus !== "" ? win.svc.actionStatus
                     : win.screenOff ? strings.t("remote.status.screenOff")
                     : win.connected ? (win.svc.appName ? strings.t("remote.status.onApp").arg(win.svc.appName) : strings.t("remote.status.on"))
                     : strings.t("remote.status.connecting")
                 color: win.waking && (win.tvOff || !win.connected) ? win.accent
-                     : win.error !== "" || win.tvOff || win.svc.lastError !== "" ? win.urgent : win.dim
+                     : win.error !== "" || win.keyError !== "" || win.tvOff || win.svc.lastError !== "" ? win.urgent : win.dim
                 font.family: win.fontFamily
                 font.pixelSize: Style.font.bodySmall
               }
@@ -673,11 +700,12 @@ FloatingWindow {
               }
             }
             Button {
+              visible: win.tab === "cast"
               iconText: "\u{F0625}"
-              tooltipText: strings.t("remote.help.open")
+              tooltipText: win.shortcutTip(strings.t("remote.help.titleCast"), "?")
               foreground: win.foreground
               fontFamily: win.fontFamily
-              onClicked: win.helpShown = !win.helpShown
+              onClicked: win.toggleHelp()
             }
             Button {
               iconText: "󰅖"
@@ -704,6 +732,7 @@ FloatingWindow {
             onClicked: win.svc.toggleMute()
           }
           LevelSlider {
+            id: volumeSlider
             visible: win.svc.volumeLevel
             Layout.fillWidth: true
             minimum: 0
@@ -714,6 +743,12 @@ FloatingWindow {
             opacity: win.svc.muted ? 0.5 : 1.0
             onReleased: function(v) { win.svc.setVolume(v) }
             onRightClicked: win.svc.toggleMute()
+            HoverHandler { id: volumeHover }
+            PanelToolTip {
+              visible: volumeHover.hovered && !volumeSlider.dragging
+              text: win.shortcutTip(strings.t("remote.help.volume"), "+  −")
+              fontFamily: win.fontFamily
+            }
           }
           // No level to show (HDMI-CEC without an audio system): the keys below step it
           Item { visible: !win.svc.volumeLevel; Layout.fillWidth: true }
@@ -793,6 +828,11 @@ FloatingWindow {
             placeholderText: win.typingToGrid ? strings.t("remote.type.searchApp").arg(win.tvGrid) : strings.t("remote.type.placeholder")
             onTextChanged: win.syncText(text)
             onActiveFocusChanged: if (activeFocus) win.backspaceDeletes = false
+            PanelToolTip {
+              visible: typeBox.hovered && !typeBox.activeFocus
+              text: win.shortcutTip(strings.t("remote.help.type"), "/  t")
+              fontFamily: win.fontFamily
+            }
             onAccepted: {
               if (win.typedIsLink) { win.playLink(false); return }
               // The app searches as you type, so Enter means done: back to the remote
@@ -1110,6 +1150,11 @@ FloatingWindow {
               font.pixelSize: Style.font.caption
             }
 
+            PanelToolTip {
+              visible: pad.containsMouse && !pad.pressed && !win.padOn
+              text: win.shortcutTip(strings.t("remote.help.touchpad"), "c") + "\n" + win.shortcutTip(strings.t("remote.help.speed"), "[  ]")
+              fontFamily: win.fontFamily
+            }
             MouseArea {
               id: pad
               anchors.fill: parent
@@ -1203,7 +1248,7 @@ FloatingWindow {
                 bordered: true
                 foreground: win.foreground
                 fontFamily: win.fontFamily
-                onClicked: win.run(["beam", "tv", "app", modelData.id])
+                onClicked: win.svc.openApp(modelData.id, modelData.label)
               }
             }
           }
@@ -1242,22 +1287,22 @@ FloatingWindow {
               RoundKey {
                 flat: true; size: Style.space(54)
                 anchors.horizontalCenter: parent.horizontalCenter; anchors.top: parent.top; anchors.topMargin: Style.space(4)
-                glyph: "󰁝"; tip: strings.t("remote.key.up"); keyName: "UP"; onClicked: win.key("UP")
+                glyph: "󰁝"; tip: win.shortcutTip(strings.t("remote.key.up"), "↑"); keyName: "UP"; onClicked: win.key("UP")
               }
               RoundKey {
                 flat: true; size: Style.space(54)
                 anchors.horizontalCenter: parent.horizontalCenter; anchors.bottom: parent.bottom; anchors.bottomMargin: Style.space(4)
-                glyph: "󰁅"; tip: strings.t("remote.key.down"); keyName: "DOWN"; onClicked: win.key("DOWN")
+                glyph: "󰁅"; tip: win.shortcutTip(strings.t("remote.key.down"), "↓"); keyName: "DOWN"; onClicked: win.key("DOWN")
               }
               RoundKey {
                 flat: true; size: Style.space(54)
                 anchors.verticalCenter: parent.verticalCenter; anchors.left: parent.left; anchors.leftMargin: Style.space(4)
-                glyph: "󰁍"; tip: strings.t("remote.key.left"); keyName: "LEFT"; onClicked: win.key("LEFT")
+                glyph: "󰁍"; tip: win.shortcutTip(strings.t("remote.key.left"), "←"); keyName: "LEFT"; onClicked: win.key("LEFT")
               }
               RoundKey {
                 flat: true; size: Style.space(54)
                 anchors.verticalCenter: parent.verticalCenter; anchors.right: parent.right; anchors.rightMargin: Style.space(4)
-                glyph: "󰁔"; tip: strings.t("remote.key.right"); keyName: "RIGHT"; onClicked: win.key("RIGHT")
+                glyph: "󰁔"; tip: win.shortcutTip(strings.t("remote.key.right"), "→"); keyName: "RIGHT"; onClicked: win.key("RIGHT")
               }
               RoundKey {
                 anchors.centerIn: parent
@@ -1276,7 +1321,7 @@ FloatingWindow {
               Layout.preferredHeight: dpad.height
               RoundKey { Layout.alignment: Qt.AlignHCenter; glyph: "󰋜"; tip: strings.t("remote.key.home"); keyName: "HOME"; onClicked: win.key("HOME") }
               Item { Layout.fillHeight: true }
-              RoundKey { Layout.alignment: Qt.AlignHCenter; glyph: "󰋽"; tip: strings.t("remote.key.info"); keyName: "INFO"; onClicked: win.key("INFO") }
+              RoundKey { Layout.alignment: Qt.AlignHCenter; glyph: "󰋽"; tip: win.shortcutTip(strings.t("remote.help.title"), "?"); onClicked: win.toggleHelp() }
             }
           }
 
@@ -1485,6 +1530,11 @@ FloatingWindow {
             placeholderText: (win.svc.videos || []).length > 0
               ? strings.tn("remote.cast.search", win.svc.videos.length).arg(I18n.formatNumber(win.svc.videos.length))
               : strings.t("remote.cast.noVideos")
+            PanelToolTip {
+              visible: videoSearch.hovered && !videoSearch.activeFocus
+              text: win.shortcutTip(strings.t("remote.help.search"), "/  t")
+              fontFamily: win.fontFamily
+            }
             Keys.onPressed: function(event) {
               if (event.key === Qt.Key_Escape) {
                 if (text !== "") text = ""
@@ -1631,7 +1681,7 @@ FloatingWindow {
             }
             Button {
               iconText: "󰅖"
-              tooltipText: strings.t("remote.help.close")
+              tooltipText: win.shortcutTip(strings.t("remote.help.close"), "Esc")
               foreground: win.foreground
               fontFamily: win.fontFamily
               onClicked: win.helpShown = false

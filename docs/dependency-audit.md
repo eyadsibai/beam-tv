@@ -4,7 +4,7 @@ This is the plan for [#81](https://github.com/eyadsibai/beam-tv/issues/81). It c
 
 Measured on 2026-12-10 against `origin/main` at `3fa4adf`, on an x86_64 laptop with 4 cores running Arch (Omarchy), Python 3.14.10, uv 0.13.12, Go 1.27.4 and hyperfine 2.0.0. Every command ran with a scratch `HOME` and `XDG_*` directories and talked only to the simulators from #76 on 127.0.0.1. Nothing touched a real TV, speaker or the user's config. Section 2 has the method. Anything not verified is marked **(unverified)**.
 
-> **Update, 2026-12-11:** the Go core is now a redesign rather than a port tool by tool: one `beam` program with a driver per TV kind, and no separate `lgtv`, `samsungtv` and so on. See [go-redesign.md](go-redesign.md). The measurements below still hold. Verdicts that assume a part stays in Python (for example `dbus-fast` for mpris, or Python itself for cast, the web remote, MCP and doctor) are superseded: the redesign moves those to Go too. The phase order is replaced by the one there.
+> **Update, 2026-12-11:** the Go core is now a redesign rather than a port tool by tool: one `beam` program with a driver per TV kind, and no separate `lgtv`, `samsungtv` and so on. See [go-redesign.md](go-redesign.md). The measurements below still hold. Verdicts that assume a part stays in Python (for example `dbus-fast` for mpris, or Python itself for cast, the web remote, MCP and doctor) are superseded: the redesign moves those to Go too. The phase order is replaced by the one there. `beam doctor` and `beam screen setup` have moved: `doctor.py` and `screensetup.py`, named below, are gone.
 
 ## Summary
 
@@ -12,7 +12,7 @@ Measured on 2026-12-10 against `origin/main` at `3fa4adf`, on an x86_64 laptop w
 
 1. **Phase 0, the trims (about a week, no new language). Done: see [section 4.4.1](#441-phase-0-what-was-done).** Use `ffmpeg-headless` in the Nix package (the closure drops from 1296 MiB to 792 MiB). Load Pillow in `lgtv` only to read a screenshot (it stays a dependency: decoding with ffmpeg instead was tried and turned down, see 4.4.1). Replace soco-cli with the UPnP SOAP that `dlna` already speaks (27 MB, 26 packages, FastAPI and uvicorn, for 4 calls). Pin the uv scripts' versions. Fix the 200 ms that samsungtvws sleeps after every key press.
 2. **Then a single static Go binary** (`beam-core`, linked as `lgtv`, `samsungtv`, `androidtv` and so on), replacing one TV kind at a time: first the small `dlna`, to prove the build and the packaging, then LG. Each step keeps the same commands and the same `--json`, and is checked against the simulators and emulators before the Python tool is removed. After LG there is a go/no-go point.
-3. **Python stays** for `cast` (the ffmpeg and yt-dlp glue, the queue, the HTTP server), `beam web`, `beam mcp`, `beam doctor`, `beam library` and `beam mpris`. tv-screen stays in bash, the Omarchy plugin stays QML, and the Mac app stays Swift and keeps calling the commands.
+3. **Python stays** for `cast` (the ffmpeg and yt-dlp glue, the queue, the HTTP server), `beam doctor`, `beam library` and `beam mpris` (`beam mcp` and `beam web` are in Go since). tv-screen stays in bash, the Omarchy plugin stays QML, and the Mac app stays Swift and keeps calling the commands.
 
 **Why.** Each command pays for its start, not for the network. Against the LG simulator, `lgtv vol` takes **126 ms**, and `beam tv vol` takes **180 ms**. The same SSAP exchange as a 6.9 MB static Go binary takes **4.8 ms**. A stdlib-only Python client, with no uv, no asyncio and no websockets, takes **33 ms**. The bar and the Mac app poll `beam status --json` every 5 s while their panel is open, and each poll costs **293 ms** and about 420 ms of CPU. The first run of each uv tool downloads its libraries from PyPI: **2.3 to 3.0 s** cold, with 47 MB in uv's cache, and it **fails with no network** (section 2.3).
 
@@ -21,7 +21,7 @@ Measured on 2026-12-10 against `origin/main` at `3fa4adf`, on an x86_64 laptop w
 | Dependency | What Beam uses it for | Cost (measured) | Health | Verdict |
 |---|---|---|---|---|
 | uv | runs the 4 uv scripts and fetches their libraries | 47 MiB (Arch), 103 MiB Nix closure; first run 2.3 to 3.0 s and needs PyPI | very active (Astral) | keep for now; gone from the control path with the Go core |
-| Python ≥ 3.11 | every tool; `beam` and `tv-screen` are bash but call it | 74 MiB (Arch), 213 MiB Nix closure; 11 ms per start | — | keep (cast, web, mcp, doctor, library stay Python) |
+| Python ≥ 3.11 | every tool; `beam` and `tv-screen` are bash but call it | 74 MiB (Arch), 213 MiB Nix closure; 11 ms per start | — | keep (cast, doctor, library stay Python) |
 | websockets | LG SSAP connection (`lgtv`) | 0.9 MB, 0 deps; Python start plus import 68 ms | 1 main maintainer, very active | keep while `lgtv` is Python; Go core replaces it |
 | Pillow | reading pixels for LG letter-grid typing (`lggrid.py`) | 19.6 MB of `lgtv`'s 21 MB | very active | **replace**: decode the screenshot with ffmpeg (already required). Not done: Pillow stays, imported only to read a screenshot ([4.4.1](#441-phase-0-what-was-done)) |
 | samsungtvws | Samsung keys, app list and launch (`samsungtv`) | 5.8 MB, 10 packages; 200 ms sleep per key | 2 maintainers, active, used by Home Assistant | **replace** in the Go core (small protocol); fix the sleep now |
@@ -72,7 +72,7 @@ Sizes are each package set installed alone into a scratch venv with copies, not 
 | #76 TV emulators | `tv-emulators` | `aiohttp>=3.9` in `tests/sim/lgtv_sim.py` and `tests/sim/samsungtv_sim.py` | test-only, 9 packages, 12 MB. Also `scripts/tv-emulator` needs `unshare` and `nsenter` (util-linux 2.38+), `ip`, and for DLNA gmrender-resurrect with GStreamer (about 880 MB from nixpkgs, per its header). The CEC test needs the `vivid` kernel module and `v4l-utils`. |
 | #74 Android TV emulator | `atv-emulator` | none in Python | `scripts/android-tv-emulator` downloads the Android SDK emulator and the Google TV system image (about 1 GB to download, 9 GB unpacked, per its header). Test-only. |
 | #78 Android TV ADB | `androidtv-adb` | none (`.local/share/beam/atvadb.py` is stdlib) | runs the `adb` binary (Android platform-tools) as an optional extra |
-| #72 HEOS and MusicCast | `speaker-heos-musiccast` | none (`.local/share/beam/speaker.py` is stdlib) | HEOS CLI over TCP 1255 and Yamaha's HTTP JSON API, both written in Beam |
+| #72 HEOS and MusicCast | `speaker-heos-musiccast` | none (`.local/share/beam/speaker.py` was stdlib; it's `beam-core`'s now) | HEOS CLI over TCP 1255 and Yamaha's HTTP JSON API, both written in Beam |
 | #71 media library | `media-library` | none (`.local/share/beam/library.py` is stdlib) | Jellyfin and Plex over HTTP; one more ffmpeg call for subtitles |
 | #69 app favourites | `app-favourites` | none (`.local/share/beam/tvapps.py` is stdlib) | |
 | #79 args via stdin | `args-via-stdin` | none | passes links to yt-dlp with `--batch-file -` |
@@ -93,8 +93,8 @@ Found with a word search of `.local/bin`, `.local/share/beam`, the plugin, the M
 | `bash` ≥ 4 | required | `beam`, `tv-screen` | the dispatcher | macOS ships 3.2, so Homebrew's bash is a dependency |
 | `ffmpeg`, `ffprobe` | required (casting) | `cast` lines 194-345, 1243, 1257; #71 `library.py` | probe, transcode (VA-API, NVENC, VideoToolbox, x264), subtitles, thumbnails | Arch 50 MiB with many libraries; Nix closure 984 MiB (`ffmpeg`) or 314 MiB (`ffmpeg-headless`) |
 | `yt-dlp` | required (links) | `cast` line 345; `tvcommon.py` line 731 (search) | resolve links, YouTube search | Arch 32 MiB; Nix closure 705 MiB (pulls deno and ffmpeg-headless); Homebrew depends on python@3.15 |
-| `ip` / `ifconfig`, `arp` | required | `discover.py` lines 62-65; `tvcommon.py` `mac_for` lines 688-700; `beam` | subnets for discovery, MAC for Wake-on-LAN | base system |
-| `systemctl`, `systemd-run` | Linux | `sleep.py`, `tv-screen`, `beam firewall`, `web.py`, `doctor.py` | sleep timer, Sunshine unit, ufw check | base system |
+| `ip` / `ifconfig`, `arp` | required | `tvcommon.py` `mac_for` lines 688-700; `beam` | MAC for Wake-on-LAN | base system |
+| `systemctl`, `systemd-run` | Linux | `beam` (the sleep timer), `tv-screen`, `beam firewall`, `beam web`, `doctor.py` | sleep timer, Sunshine unit, ufw check | base system |
 | `sonos` (soco-cli) | optional | `beam` lines 465-468, 712, 722-733; `doctor.py` line 155 | Sonos volume, relative volume, mute, playback, and `beam sonos …` passthrough | 27 MB, 26 Python packages (below) |
 | `cec-client` (libcec) | optional | `cectv` lines 175-436, `beam`, `doctor.py` | HDMI-CEC | Arch 1.4 MiB |
 | `sunshine` | optional, Linux | `tv-screen` (25 uses) | wireless screen | AUR |
@@ -104,9 +104,9 @@ Found with a word search of `.local/bin`, `.local/share/beam`, the plugin, the M
 | `ssh` | optional | `lgtv` lines 1134-1150 | read LG Developer Mode's token | base system |
 | `mpv` | optional | `lgtv` line 555 (`peek`) | show the TV's screen | — |
 | `webos-dev-manager` | optional | `lgtv devmode gui` (line 1164) | LG Developer Mode GUI | — |
-| `qrencode` | optional | `web.py` line 557 | QR code for `beam web` | — |
+| `qrencode` | optional | `beam web` | QR code for `beam web` | — |
 | `notify-send`, `xdg-open`, `xdg-user-dir`, `omarchy-shell` | optional | `beam`, `tv-screen`, `lgtv`, `mpris.py` | desktop glue | — |
-| `ufw`, `sudo` | optional | `beam firewall`, `dlna`, `doctor.py`, `web.py` | open port 8765 for the TV | — |
+| `ufw`, `sudo` | optional | `beam firewall`, `dlna`, `doctor.py`, `beam web` | open port 8765 for the TV | — |
 | `osascript` | macOS | `macos/Sources/Beam/Shell.swift` line 111 | notifications from the Mac app | built in |
 
 `wl-mirror` appears nowhere, on `main` or on any open PR branch. It isn't a dependency.
@@ -242,7 +242,7 @@ With no network, the first run fails: `UV_OFFLINE=1 lgtv --help` with an empty c
 | Dependency | Verdict | Why |
 |---|---|---|
 | uv | keep now; leaves the control path kind by kind from phase 2 | It's what makes "no pip install" work, but it puts PyPI on the first-run path and has no lock. Until the Go core: add `exclude-newer` or upper bounds to each header, so a new major can't break users overnight. When `mpris.py` is the last uv script, decide between keeping uv for it or vendoring dbus-fast **(not costed)**. |
-| Python | keep | cast, web, mcp, doctor, library and mpris stay Python. The control path stops needing it. |
+| Python | keep | cast, doctor, library and mpris stay Python. The control path stops needing it. |
 | websockets | keep, add `<18` | small, healthy, no dependencies. The Go core replaces it with LG. |
 | Pillow | **replace now** | `ffmpeg -i shot.jpg -f rawvideo -pix_fmt gray -` gives the 960×540 grey bytes that `lggrid.py` reads with `getpixel`; ffmpeg is already required. Saves 19.6 MB, and the Pillow import (about 15 ms) on every grid-typing run. Tried in phase 0 and turned down: Pillow stays, imported lazily ([4.4.1](#441-phase-0-what-was-done)). |
 | samsungtvws | **trim now, replace in phase 3** | Now: pass `key_press_delay` only between keys, not after the last, or send keys through one connection and close (saves about 200 ms per key command). Later: the Go core speaks the protocol (roughly 300 lines, estimated). |
@@ -315,7 +315,7 @@ Each phase ends with the Python tool deleted, the packaging updated in all three
 | 7 | **CEC** (`cectv` 646 lines), still driving `cec-client` | `tests/emulator/test_cec_vivid.py` (#76) | the protocol stays in libcec; just the wrapper moves |
 | 8 | **`beam` itself** (bash, 755 lines) and the parts of `tvcommon.py` (934), `discover.py` (291) and `sleep.py` (330) it needs: dispatch, `status --json`, `setup`, `discover`, `tvs`, `use`, `link`, `forget`, the sleep timer | `tests/test_beam.py` and the simulators | removes jq and the second Python start from every command; last, because everything above must be in Go first |
 
-After phase 8, uv is only needed by `mpris.py` (dbus-fast). Python is still needed for `cast`, `web.py`, `mcp.py`, `doctor.py`, `library.py` (#71) and `tvapps.py` (#69). Those either keep calling `beam`, or import `tvcommon.py` for the config, which can stay until they move (if they ever do).
+The original plan left several tools for later. The caster, doctor, libraries, MPRIS and app favourites have now moved to Go. The remaining runtime Python is `tvcommon.py`, used by the legacy Bash launcher until the final cutover (#353).
 
 ### 4.4.1 Phase 0: what was done
 
@@ -325,7 +325,7 @@ Phase 0 is done ([#88](https://github.com/eyadsibai/beam-tv/issues/88)), with tw
 |---|---|---|
 | `ffmpeg-headless` in Nix | `flake.nix` takes `ffmpeg-headless` (the build yt-dlp already pulls in) | closure **1296 MiB → 793 MiB** (`nix path-info -S` of `nix build`) |
 | Pillow kept, loaded lazily | `lgtv` still declares Pillow (`pillow>=10,<14`, locked at 13.0.0), but `lggrid.py` imports it only when a screenshot is read (`shot`, `peek`, `gridtype`), never at import, so `vol`, `power`, `key`, `app` and the rest don't load it (a test checks `sys.modules` in a fresh interpreter). Screenshots come back as a small `Screenshot` class (the TV's JPEG, and its pixels as RGB). Without Pillow (the script run outside uv) ffmpeg decodes them once each, with scaler flags that match Pillow's colours to within 2 of 255; with neither, `shot`, `peek` and `gridtype` say so up front. `lgtv shot` writes the TV's JPEG as it came for a `.jpg` and a PNG otherwise, and refuses other extensions; `lgtv peek` hands mpv the TV's JPEG unchanged. Decoding every screenshot with ffmpeg instead (with one ffmpeg kept running for grid typing and `peek`) was tried first and turned down: it saved the download but made each screenshot slower and was a lot more code | First run, cold cache (`uv sync --script`, median of 5): **1.7 s** with Pillow, 0.7 s without; uv cache **21 MB** (pillow.libs 15 MB, PIL 5.6 MB, websockets 0.9 MB) against 1.1 MB. An ordinary command is unaffected: `lgtv --help` through uv, warm, 107 to 109 ms against 113 to 114 ms for the build without Pillow, and loading `lgtv` doesn't import PIL. A command that reads a screenshot pays Pillow's import once (about 30 ms), then decodes a 960×540 JPEG in **3.3 ms**, 1280×720 in 4.3 ms and 1920×1080 in 12 ms; the ffmpeg fallback takes 66, 77 and 91 ms. Pillow was used by five functions, not three: `shot`, `peek` and `looks_black` too |
-| soco-cli replaced | `.local/share/beam/sonos.py`: stdlib UPnP to the speaker on port 1400 (RenderingControl `GetVolume`, `SetVolume`, `SetRelativeVolume`, `GetMute`, `SetMute`; AVTransport `GetTransportInfo`), with soco-cli's commands and output. `beam vol`, `mute`, `status` and `beam sonos volume\|relative_volume\|mute\|playback` use it; `beam sonos <anything else>` still passes through to soco-cli when it's installed. `beam doctor` no longer asks for soco-cli | no 27 MB, 26-package install for a Sonos. `beam status` asks the speaker from one process (all three values in parallel), not three. `sonos.py … volume` against a stand-in on 127.0.0.1: about 55 ms (soco-cli's start alone was 110 ms). Groups: like soco-cli's, these act on the one speaker (still to check against a real grouped Sonos) |
+| soco-cli replaced | `.local/share/beam/sonos.py` (since moved to `beam-core`, #99): stdlib UPnP to the speaker on port 1400 (RenderingControl `GetVolume`, `SetVolume`, `SetRelativeVolume`, `GetMute`, `SetMute`; AVTransport `GetTransportInfo`), with soco-cli's commands and output. `beam vol`, `mute`, `status` and `beam sonos volume\|relative_volume\|mute\|playback` use it; `beam sonos <anything else>` still passes through to soco-cli when it's installed. `beam doctor` no longer asks for soco-cli | no 27 MB, 26-package install for a Sonos. `beam status` asks the speaker from one process (all three values in parallel), not three. `sonos.py … volume` against a stand-in on 127.0.0.1: about 55 ms (soco-cli's start alone was 110 ms). Groups: like soco-cli's, these act on the one speaker (still to check against a real grouped Sonos) |
 | uv scripts pinned | each header has an upper bound (`websockets>=13,<18`, `pillow>=10,<14`, `samsungtvws>=3,<4`, `androidtvremote2>=0.2,<0.4`, `dbus-fast>=2.21,<6`), and each script has a lock beside it (`uv lock --script`), which every channel installs beside the script (uv reads `<script>.lock` next to the path it runs, not next to a symlink's target, so the AUR and Homebrew run the uv scripts through a small `exec` script instead of a link) | users get the versions CI tested; CI runs `uv lock --script FILE --check`, and `tests/test_locks.py` checks the locks against the headers offline |
 | samsungtvws's sleep | `samsungtv` passes `key_press_delay` 0.2 s between keys and 0 after the last | `samsungtv key HOME` against the Samsung simulator: **395 ms → 186 ms**; `key UP DOWN LEFT` 1028 → 822 ms. Every key still reached the simulator |
 | `android-tools` optdepend | dropped from the PKGBUILD (nothing on `main` calls `adb`; #78 adds it back with the feature) | |
@@ -351,7 +351,7 @@ These are estimates for one developer who knows Go and has the simulators. They 
 
 ### 4.6 What stays in shell, Python, QML and Swift
 
-- **Python:** `cast` (the queue, resume, the HTTP server the TV pulls from, and the ffmpeg and yt-dlp glue: probing, transcoding with VA-API, NVENC or VideoToolbox, subtitles, thumbnails), `beam web`, `beam mcp`, `beam doctor`, `beam library` (#71), `beam mpris` (dbus-fast) and `tvapps.py` (#69).
+- **Originally deferred:** the caster, `beam doctor`, `beam library`, `beam mpris` and app favourites. These are now Go commands. The legacy Bash launcher still uses `tvcommon.py` until #353.
 - **Bash:** `tv-screen` (Hyprland, Sunshine, PipeWire), and `install.sh`.
 - **QML:** the Omarchy plugin, unchanged. It runs `beam`.
 - **Swift:** the Mac app, unchanged. It runs `beam` and `cast`.

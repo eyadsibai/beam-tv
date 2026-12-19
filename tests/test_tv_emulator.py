@@ -20,6 +20,27 @@ SCRIPT = ROOT / "scripts" / "tv-emulator"
 needs_flock = unittest.skipUnless(shutil.which("flock"), "no flock here")
 
 
+class TvEmulatorCollectionTest(unittest.TestCase):
+    def test_emulator_suites_can_be_collected_without_a_network(self):
+        # Discover the same modules CI loads, without running the device tests.
+        collect = """
+import sys
+import unittest
+
+sys.path.insert(0, 'tests/emulator')
+loader = unittest.TestLoader()
+for module in ('test_dlna_renderer',):
+    suite = loader.loadTestsFromName(module)
+    assert not loader.errors, '\\n'.join(loader.errors)
+    assert suite.countTestCases() > 0, module
+"""
+        p = subprocess.run(
+            [sys.executable, "-B", "-c", collect],
+            cwd=ROOT, capture_output=True, text=True, timeout=30, check=False,
+        )
+        self.assertEqual(p.returncode, 0, p.stderr)
+
+
 @unittest.skipUnless(sys.platform.startswith("linux"), "tv-emulator is Linux only")
 class TvEmulatorGuardTest(unittest.TestCase):
     def setUp(self):
@@ -40,19 +61,29 @@ class TvEmulatorGuardTest(unittest.TestCase):
         return subprocess.run(["bash", str(SCRIPT), *args], capture_output=True, text=True, timeout=30,
                               env=env, check=False)
 
+    def records_of_the_sleeper(self):
+        """A whole record (pid, start time, namespace), which only the own-network guard turns
+        down, and a pid alone, which is malformed."""
+        start, net = self.identity(self.sleeper.pid)
+        return f"{self.sleeper.pid} {start} {net}\n", f"{self.sleeper.pid}\n"
+
     def test_run_refuses_a_holder_in_our_own_network(self):
-        (self.dir / "ns.pid").write_text(f"{self.sleeper.pid}\n")
-        p = self.run_script("run", "true")
-        self.assertNotEqual(p.returncode, 0)
-        self.assertIn("not running", p.stderr)
+        for record in self.records_of_the_sleeper():
+            with self.subTest(record=record):
+                (self.dir / "ns.pid").write_text(record)
+                p = self.run_script("run", "true")
+                self.assertNotEqual(p.returncode, 0)
+                self.assertIn("not running", p.stderr)
 
     @needs_flock
     def test_stop_leaves_a_process_that_isnt_a_device(self):
-        (self.dir / "lg.pid").write_text(f"{self.sleeper.pid}\n")
-        p = self.run_script("lg", "stop")
-        self.assertIn("lg: not running", p.stdout)
-        self.assertIsNone(self.sleeper.poll(), "stop killed an unrelated process")
-        self.assertIn("lg: stopped", self.run_script("lg", "status").stdout)
+        for record in self.records_of_the_sleeper():
+            with self.subTest(record=record):
+                (self.dir / "lg.pid").write_text(record)
+                p = self.run_script("lg", "stop")
+                self.assertIn("lg: not running", p.stdout)
+                self.assertIsNone(self.sleeper.poll(), "stop killed an unrelated process")
+                self.assertIn("lg: stopped", self.run_script("lg", "status").stdout)
 
     def other_namespace_sleeper(self):
         """A sleep in a network namespace of its own: what a device looks like from outside."""
@@ -175,7 +206,7 @@ class TvEmulatorStepsTest(unittest.TestCase):
     def test_all_start_stops_what_it_started_when_a_later_device_fails(self):
         stubs = """
             dev_alive() { [[ -e $DIR/alive.$1 ]]; }
-            start() { case $1 in dlna) touch "$DIR/alive.dlna" ;; lg) die "couldn't fetch lgtv's libraries" ;; esac; }
+            start() { case $1 in dlna) touch "$DIR/alive.dlna" ;; lg) die "couldn't build lg-sim" ;; esac; }
             stop() { rm -f "$DIR/alive.$1"; echo "stop $1" >> "$DIR/calls"; }
             ns_pid() { echo 1; }
             ns_stop() { echo ns_stop >> "$DIR/calls"; }
@@ -183,7 +214,7 @@ class TvEmulatorStepsTest(unittest.TestCase):
         """
         p = self.bash(stubs + 'start_all || echo "rc=$?"')
         self.assertIn("rc=1", p.stdout, p.stderr)
-        self.assertIn("couldn't fetch lgtv's libraries", p.stderr)
+        self.assertIn("couldn't build lg-sim", p.stderr)
         self.assertIn("stopped what this start began: dlna", p.stderr)
         self.assertEqual((self.dir / "calls").read_text().split("\n")[:2], ["stop dlna", "ns_stop"])
         # A device that was already running is left alone, and so is its namespace
@@ -194,11 +225,115 @@ class TvEmulatorStepsTest(unittest.TestCase):
         self.assertIn("dlna: already running", p.stdout)
         self.assertFalse((self.dir / "calls").exists(), "stopped a device this start didn't begin")
 
+    def test_native_simulator_start_builds_before_entering_the_namespace(self):
+        # A fake Go compiler writes a native-program stand-in. nsenter records
+        # the command but never enters a network or runs a simulator.
+        self.fake("go", """
+            printf '%s\n' "$PWD" "$@" > "$BEAM_EMULATOR_DIR/build"
+            while [ "$#" -gt 0 ]; do
+                if [ "$1" = -o ]; then
+                    shift
+                    printf '#!/bin/sh\nexit 0\n' > "$1"
+                    chmod 755 "$1"
+                    exit 0
+                fi
+                shift
+            done
+            exit 1
+        """)
+        self.fake("uv", "exit 91")
+        self.fake("nsenter", """
+            printf '%s\n' "$@" > "$BEAM_EMULATOR_DIR/entered"
+            exec sleep 60
+        """)
+        for kind, host, port, wol in (
+                ("lg", "192.0.2.20", "3001", True),
+                ("samsung", "192.0.2.30", "8002", True),
+                ("roku", "192.0.2.40", "8060", False)):
+            with self.subTest(kind=kind):
+                p = self.bash(f"""
+                    own_dir
+                    rm -f "$DIR/entered"
+                    kind={kind}
+                    dev_alive() {{ return 1; }}
+                    ns_start() {{
+                        [[ -x "$DIR/$kind-sim" ]] || die "simulator wasn't built before namespace setup"
+                    }}
+                    ns_pid() {{ echo 1; }}
+                    net_of() {{ echo "net:[1]"; }}
+                    record() {{ echo "$2" > "$1"; }}
+                    wait_port() {{
+                        for _ in $(seq 50); do
+                            [[ -s "$DIR/entered" ]] && break
+                            sleep 0.05
+                        done
+                        printf '%s\n' "$@" > "$DIR/readiness"
+                    }}
+                    cleanup() {{
+                        if [[ -f "$DIR/$kind.pid" ]]; then
+                            pid=$(cat "$DIR/$kind.pid")
+                            kill "$pid" 2>/dev/null || true
+                            wait "$pid" 2>/dev/null || true
+                        fi
+                    }}
+                    trap cleanup EXIT
+                    start "$kind"
+                """)
+                self.assertEqual(p.returncode, 0, p.stderr)
+                build = (self.dir / "build").read_text().splitlines()
+                self.assertEqual(build[0], str(ROOT / "core"))
+                self.assertEqual(build[1], "build")
+                self.assertIn(f"./cmd/{kind}-sim", build)
+                self.assertNotEqual(build[build.index("-o") + 1], str(self.dir / f"{kind}-sim"))
+                command = (self.dir / "entered").read_text().splitlines()
+                argv = [str(self.dir / f"{kind}-sim"), "--host", host, "--join", "192.0.2.1"]
+                if wol:
+                    argv.append("--wol")
+                self.assertEqual(command[command.index("--") + 1:], argv)
+                self.assertEqual((self.dir / "readiness").read_text().splitlines(), [host, port, kind])
+                self.assertFalse(list(self.dir.glob(f".{kind}-sim.*")), "temporary build directory was left behind")
+
+    def test_native_simulator_failed_build_preserves_installed_copy(self):
+        self.dir.mkdir(mode=0o700)
+        previous = self.dir / "samsung-sim"
+        previous.write_text("old binary")
+        previous.chmod(0o700)
+        self.fake("go", """
+            while [ "$#" -gt 0 ]; do
+                if [ "$1" = -o ]; then shift; echo partial > "$1"; exit 2; fi
+                shift
+            done
+            exit 3
+        """)
+        self.fake("uv", "exit 91")
+        p = self.bash("""
+            dev_alive() { return 1; }
+            ns_start() { touch "$DIR/started"; }
+            own_dir
+            start samsung
+        """)
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("couldn't build samsung-sim", p.stderr)
+        self.assertEqual(previous.read_text(), "old binary")
+        self.assertFalse((self.dir / "started").exists())
+        self.assertFalse(list(self.dir.glob(".samsung-sim.*")), "partial build was left behind")
+
+    def test_wait_port_uses_the_namespace_without_python(self):
+        p = self.bash("""
+            inside() { printf '%s\n' "$@"; }
+            wait_port 192.0.2.30 8002 samsung
+        """)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual(p.stdout.splitlines(), [
+            "timeout", "0.5", "bash", "-c", 'exec 3<>"/dev/tcp/$1/$2"',
+            "bash", "192.0.2.30", "8002",
+        ])
+
     def test_a_device_whose_pid_cant_be_recorded_is_stopped(self):
         # nsenter stands in for the device: it notes its pid, then runs as a sleep
         self.fake("nsenter", f'echo $$ > "{self.tmp}/device"\nexec sleep 60\n')
         p = self.bash("""
-            warm_uv() { :; }
+            simulator_bin() { echo "$DIR/$1-sim"; }
             ns_start() { :; }
             ns_pid() { echo 1; }
             net_of() { echo "net:[1]"; }

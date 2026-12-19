@@ -1,47 +1,17 @@
 package dlna
 
 import (
+	"context"
 	"encoding/json"
+	"flag"
+	"os"
 	"os/exec"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 )
-
-// The Range header is read as Python's http.server reads it, ISO-8859-1: a UTF-8 digit's
-// bytes aren't digits there, so that header asks for the whole file.
-func TestRangeHeaderIsLatin1(t *testing.T) {
-	if kind, _, _ := parseByteRange(latin1("bytes=\u0663-"), 100); kind != "full" {
-		t.Errorf("a UTF-8 digit in the Range header: %s, want full", kind)
-	}
-	if kind, start, end := parseByteRange(latin1("bytes=3-"), 100); kind != "partial" || start != 3 || end != 99 {
-		t.Errorf("bytes=3-: %s %d %d", kind, start, end)
-	}
-	if got := latin1("a\xe9"); got != "a\u00e9" {
-		t.Errorf("latin1 = %q", got)
-	}
-}
-
-func TestParseByteRange(t *testing.T) {
-	cases := []struct {
-		header string
-		size   int64
-		kind   string
-		start  int64
-		end    int64
-	}{
-		{"", 100, "full", 0, 99}, {"bytes=0-9", 100, "partial", 0, 9}, {"bytes=90-", 100, "partial", 90, 99},
-		{"bytes=-15", 100, "partial", 85, 99}, {"bytes=100-120", 100, "invalid", 0, -1},
-		{"bytes=50-20", 100, "invalid", 0, -1}, {"bytes=0-10", 0, "invalid", 0, -1}, {"bytes=-", 100, "full", 0, 99},
-		{"bytes=-0", 100, "invalid", 0, -1}, {"bytes=5-999999999999999999999", 100, "partial", 5, 99},
-		{"bytes=١-٣", 100, "partial", 1, 3}, {"items=1-2", 100, "full", 0, 99},
-	}
-	for _, c := range cases {
-		kind, start, end := parseByteRange(c.header, c.size)
-		if kind != c.kind || start != c.start || end != c.end {
-			t.Errorf("parseByteRange(%q, %d) = %s %d %d, want %s %d %d", c.header, c.size, kind, start, end, c.kind, c.start, c.end)
-		}
-	}
-}
 
 func TestSecsAndHMS(t *testing.T) {
 	for in, want := range map[string]int64{"62": 62, "12.7": 12, "1:02:03": 3723, " 0:00:05 ": 5, "0:00:05.250": 5,
@@ -86,21 +56,145 @@ func TestBetween(t *testing.T) {
 	}
 }
 
-// guessType must agree with Python's mimetypes on this machine (its table and the
-// system's mime.types files).
+// mimeOracle records Python 3.14's guess_type answers for the default table and
+// for two known overlay files. The actual host's mime.types files can vary with
+// its distribution; the opt-in live comparison below witnesses that separately.
+type mimeOracle struct {
+	Python      string   `json:"python"`
+	KnownFiles  []string `json:"known_files"`
+	LegacyCount int      `json:"legacy_count"`
+	Files       []struct {
+		Name string `json:"name"`
+		Text string `json:"text"`
+	} `json:"files"`
+	Cases []struct {
+		Path    string `json:"path"`
+		Default string `json:"default"`
+		Overlay string `json:"overlay"`
+	} `json:"cases"`
+}
+
+func readMIMEOracle(t *testing.T) mimeOracle {
+	t.Helper()
+	data, err := os.ReadFile("testdata/mime-python314.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var oracle mimeOracle
+	if err := json.Unmarshal(data, &oracle); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(oracle.Python, "3.14.") || oracle.LegacyCount != 23 || len(oracle.Cases) < oracle.LegacyCount ||
+		len(oracle.Files) != 2 || oracle.Files[0].Name != "early.types" || oracle.Files[1].Name != "late.types" {
+		t.Fatal("incomplete CPython 3.14 MIME oracle")
+	}
+	return oracle
+}
+
+const mimeTestScenario = "BEAM_DLNA_MIME_TEST_SCENARIO"
+const mimeFixtureRun = "^TestMIMEOracleFixtureProcess$"
+
+// Each child starts with an unused typesOnce and its own knownFiles list. This
+// exercises the real loadTypes and guessType functions without resetting shared
+// package state in the process running the other DLNA tests.
 func TestGuessTypeMatchesPython(t *testing.T) {
+	oracle := readMIMEOracle(t)
+	if !slices.Equal(knownFiles, oracle.KnownFiles) {
+		t.Fatalf("MIME file list differs from CPython %s: %v, want %v", oracle.Python, knownFiles, oracle.KnownFiles)
+	}
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"default", "overrides"} {
+		t.Run(name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			cmd := exec.CommandContext(ctx, self, "-test.run="+mimeFixtureRun, "-test.count=1")
+			// An empty PATH enforces that the replay cannot depend on python3.
+			cmd.Env = append(os.Environ(), mimeTestScenario+"="+name, "PATH="+t.TempDir())
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("isolated MIME oracle: %v\n%s", err, out)
+			}
+		})
+	}
+}
+
+// TestMIMEOracleFixtureProcess only changes the package's MIME file list in a
+// process running this helper alone. The environment flag by itself cannot
+// affect any other DLNA test.
+func TestMIMEOracleFixtureProcess(t *testing.T) {
+	scenario := os.Getenv(mimeTestScenario)
+	if flag.Lookup("test.run").Value.String() != mimeFixtureRun {
+		if scenario != "" {
+			t.Fatal("the MIME fixture needs its own test process")
+		}
+		return
+	}
+	if _, err := exec.LookPath("python3"); err == nil {
+		t.Fatal("the isolated MIME fixture must work without python3 on PATH")
+	}
+	oracle := readMIMEOracle(t)
+	switch scenario {
+	case "default":
+		knownFiles = nil
+		for _, c := range oracle.Cases {
+			if got := guessType(c.Path); got != c.Default {
+				t.Errorf("guessType(%q) = %q, CPython default says %q", c.Path, got, c.Default)
+			}
+		}
+	case "overrides":
+		dir := t.TempDir()
+		for _, f := range oracle.Files {
+			if err := os.WriteFile(filepath.Join(dir, f.Name), []byte(f.Text), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := os.Mkdir(filepath.Join(dir, "directory.types"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		// The file in between is missing; the directory must also be skipped.
+		knownFiles = []string{filepath.Join(dir, oracle.Files[0].Name), filepath.Join(dir, "missing.types"),
+			filepath.Join(dir, "directory.types"), filepath.Join(dir, oracle.Files[1].Name)}
+		for _, c := range oracle.Cases {
+			if got := guessType(c.Path); got != c.Overlay {
+				t.Errorf("guessType(%q) = %q, CPython with overrides says %q", c.Path, got, c.Overlay)
+			}
+		}
+	default:
+		t.Fatalf("unknown MIME test scenario %q", scenario)
+	}
+}
+
+// The MIME files on a real host differ across distributions and can be edited
+// independently of Beam. A capture from one machine cannot prove agreement with
+// Python on another. Keep the original live check available for an oracle refresh:
+// BEAM_TEST_MIME_ORACLE=1 go test -count=1 ./internal/dlna -run '^TestGuessTypeMatchesHostPython$'.
+func TestGuessTypeMatchesHostPython(t *testing.T) {
+	if os.Getenv("BEAM_TEST_MIME_ORACLE") != "1" {
+		t.Skip("set BEAM_TEST_MIME_ORACLE=1 to compare with this host's Python MIME database")
+	}
 	py, err := exec.LookPath("python3")
 	if err != nil {
 		t.Skip("no python3 to compare with")
 	}
-	names := []string{"/v/a.mp4", "/v/a.MKV", "/v/a.mkv", "/v/a.avi", "/v/a.webm", "/v/a.mov", "/v/a.m4v", "/v/a.ts",
-		"/v/a.mpg", "/v/a.wmv", "/v/a.flv", "/v/a.ogv", "/v/a.3gp", "/v/a.m2ts", "/v/a.mp4.gz", "/v/a.tgz",
-		"/v/.hidden", "/v/noext", "/v/a.beamtest", "/v/a.srt", "/v/a.mp3", "/v/a.flac", "/v/a.jpg"}
-	in, _ := json.Marshal(names)
-	// beam-core carries Python 3.14's own table, and reads the files CPython's list names.
+	oracle := readMIMEOracle(t)
+	var names []string
+	for _, c := range oracle.Cases[:oracle.LegacyCount] {
+		names = append(names, c.Path)
+	}
+	in, err := json.Marshal(names)
+	if err != nil {
+		t.Fatal(err)
+	}
 	// Older Pythons' tables differ a little, and some builds (Nix's) read other files.
-	known, _ := json.Marshal(knownFiles)
-	cmd := exec.Command(py, "-I", "-c", `import json, sys, mimetypes
+	known, err := json.Marshal(knownFiles)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, py, "-I", "-c", `import json, sys, mimetypes
 if sys.version_info < (3, 14) or mimetypes.knownfiles != json.loads(sys.argv[1]):
     print("null")
     sys.exit()
@@ -111,9 +205,14 @@ print(json.dumps([mimetypes.guess_type(n)[0] or "" for n in json.load(sys.stdin)
 		t.Fatal(err)
 	}
 	var want []string
-	json.Unmarshal(out, &want)
+	if err := json.Unmarshal(out, &want); err != nil {
+		t.Fatal(err)
+	}
 	if want == nil {
 		t.Skip("this python3 isn't 3.14 with its usual mime.types files, which beam-core follows")
+	}
+	if len(want) != len(names) {
+		t.Fatalf("Python returned %d MIME types for %d paths", len(want), len(names))
 	}
 	for i, n := range names {
 		if got := guessType(n); got != want[i] {

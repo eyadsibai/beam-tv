@@ -2,6 +2,14 @@
 // Sources/Beam/Shell.swift by macos/test-shell.sh (CI runs it on macOS).
 import Foundation
 
+// A bounded child handles log FIFO regressions without risking a hung test runner.
+if CommandLine.arguments.count == 2 && CommandLine.arguments[1] == "--beamlog-fifo-child" {
+    var info = stat()
+    guard lstat(BeamLog.path, &info) == 0, (info.st_mode & mode_t(S_IFMT)) == mode_t(S_IFIFO) else { exit(2) }
+    BeamLog.write("mac", "INFO", "fifo record")
+    exit(0)
+}
+
 var failures = 0
 
 func check(_ ok: Bool, _ what: String) {
@@ -30,12 +38,24 @@ func eventually(_ seconds: Double, _ cond: () -> Bool) async -> Bool {
     return cond()
 }
 
+// Even the first failing Shell.run must write only to a scratch log.
+let logHome = NSTemporaryDirectory() + "beamlog-\(UUID().uuidString)"
+let logPath = logHome + "/beam/beam.log"
+try FileManager.default.createDirectory(atPath: logHome, withIntermediateDirectories: true,
+                                      attributes: [.posixPermissions: 0o700])
+guard setenv("XDG_STATE_HOME", logHome, 1) == 0, unsetenv("BEAM_LOG_MAX") == 0 else {
+    print("FAIL could not set up the scratch log environment")
+    exit(1)
+}
+
 // Shell.run
 var r = await Shell.run("echo", ["hello"])
 check(r.status == 0 && r.out == "hello\n", "echo: status 0, its output (got \(r.status), \(r.out.debugDescription))")
 
 r = await Shell.run("false", [])
 check(r.status == 1, "false: status 1 (got \(r.status))")
+let earlyLog = (try? String(contentsOfFile: logPath, encoding: .utf8)) ?? ""
+check(earlyLog.contains("] false: exit 1: exited with 1\n"), "the first failed command is logged in the scratch state folder")
 
 r = await Shell.run("beam-no-such-tool", [])
 check(r.status == 127, "missing tool: status 127 (got \(r.status))")
@@ -111,18 +131,16 @@ do {
 }
 
 // BeamLog: beam's log, in a scratch state folder
-let logHome = NSTemporaryDirectory() + "beamlog-\(getpid())"
-setenv("XDG_STATE_HOME", logHome, 1)
 BeamLog.write("mac", "WARN", "beam tv youtube: exit 1: no TV at https://x.test/?token=s3cret (aa:bb:cc:dd:ee:ff)")
 r = await Shell.run("sh", ["-c", "echo why >&2; exit 4"])
-let logText = (try? String(contentsOfFile: logHome + "/beam/beam.log", encoding: .utf8)) ?? ""
-check(logText.range(of: #"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}[+-]\d{4} mac WARN \[\d+\] beam tv youtube: exit 1: no TV at the link \(the MAC\)\n"#,
+let logText = (try? String(contentsOfFile: logPath, encoding: .utf8)) ?? ""
+check(logText.range(of: #"(?m)^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}[+-]\d{4} mac WARN \[\d+\] beam tv youtube: exit 1: no TV at the link \(the MAC\)\n"#,
                           options: .regularExpression) != nil && !logText.contains("s3cret"), "a log line, redacted (got \(logText.debugDescription))")
 check(logText.contains("mac WARN") && logText.contains("] sh -c: exit 4: why\n"), "a failed command is logged (got \(logText.debugDescription))")
 check(BeamLog.words("/opt/beam", ["-t", "living", "tv", "youtube", "--stdin"]) == "beam tv youtube"
       && BeamLog.words("cast", ["play", "/Users/me/secret.mkv"]) == "cast play", "a command's words, nothing past them")
 BeamLog.write("mac", "WARN", safe: "cast play: exit 1", "no such file: /Users/me/My Film.mkv")
-let logText2 = (try? String(contentsOfFile: logHome + "/beam/beam.log", encoding: .utf8)) ?? ""
+let logText2 = (try? String(contentsOfFile: logPath, encoding: .utf8)) ?? ""
 check(logText2.contains("] cast play: exit 1: no such file: …\n") && !logText2.contains("My Film"),
       "a message is redacted, its safe words kept (got \(logText2.debugDescription))")
 // The one redactor's table, which the bash, Python and Go ones run too (test-shell.sh runs
@@ -143,9 +161,115 @@ if let data = FileManager.default.contents(atPath: corpusPath),
 } else {
     check(false, "the redactor's corpus at \(corpusPath)")
 }
-let mode = (try? FileManager.default.attributesOfItem(atPath: logHome + "/beam/beam.log"))?[.posixPermissions] as? Int
-check(mode == 0o600, "the log is 0600 (got \(String(describing: mode)))")
-try? FileManager.default.removeItem(atPath: logHome)
+func logMode(_ path: String) -> Int? {
+    (try? FileManager.default.attributesOfItem(atPath: path))?[.posixPermissions] as? Int
+}
+check(logMode(logPath) == 0o600, "the new log is 0600")
+
+// Zero, negative or invalid overrides leave the normal limit in force.
+for limit in ["0", "-1", "invalid"] {
+    setenv("BEAM_LOG_MAX", limit, 1)
+    check(BeamLog.maxBytes == BeamLog.maxSize, "log limit \(limit) uses the default")
+    let before = try String(contentsOfFile: logPath, encoding: .utf8)
+    BeamLog.write("mac", "INFO", "limit \(limit)")
+    let after = try String(contentsOfFile: logPath, encoding: .utf8)
+    check(after.hasPrefix(before) && after.hasSuffix("] limit \(limit)\n"), "log limit \(limit) keeps the existing records")
+}
+check(!FileManager.default.fileExists(atPath: logPath + ".1"), "nonpositive limits do not rotate the log")
+unsetenv("BEAM_LOG_MAX")
+
+// Existing logs may have been created with looser permissions.
+let beforeAppend = try String(contentsOfFile: logPath, encoding: .utf8)
+try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: logPath)
+BeamLog.write("mac", "INFO", "permission repair")
+let afterAppend = try String(contentsOfFile: logPath, encoding: .utf8)
+check(logMode(logPath) == 0o600 && afterAppend.hasPrefix(beforeAppend) && afterAppend.hasSuffix("] permission repair\n"),
+      "appending repairs the existing log's mode and keeps its records")
+try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: logPath)
+BeamLog.write("mac", "INFO", "permission repair")
+let afterRepeat = try String(contentsOfFile: logPath, encoding: .utf8)
+check(logMode(logPath) == 0o600 && afterRepeat == afterAppend,
+      "a repeated record repairs the log's mode without appending")
+try FileManager.default.setAttributes([.posixPermissions: 0o200], ofItemAtPath: logPath)
+BeamLog.write("mac", "INFO", "write-only append")
+let afterWriteOnlyAppend = try String(contentsOfFile: logPath, encoding: .utf8)
+check(logMode(logPath) == 0o600 && afterWriteOnlyAppend.hasPrefix(afterAppend) && afterWriteOnlyAppend.hasSuffix("] write-only append\n"),
+      "appending also repairs a write-only log")
+try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: logPath)
+setenv("BEAM_LOG_MAX", "1", 1)
+check(BeamLog.maxBytes == 1, "positive log limits still take effect")
+BeamLog.write("mac", "INFO", "new log")
+let rotatedLog = try String(contentsOfFile: logPath + ".1", encoding: .utf8)
+check(logMode(logPath) == 0o600 && logMode(logPath + ".1") == 0o600 && rotatedLog == afterWriteOnlyAppend,
+      "rotation makes the existing log and the new one private")
+let newLog = try String(contentsOfFile: logPath, encoding: .utf8)
+check(newLog.hasSuffix("] new log\n"), "rotation keeps the new record")
+try FileManager.default.setAttributes([.posixPermissions: 0o200], ofItemAtPath: logPath)
+BeamLog.write("mac", "INFO", "after write-only log")
+let writeOnlyRotated = try String(contentsOfFile: logPath + ".1", encoding: .utf8)
+check(logMode(logPath + ".1") == 0o600 && writeOnlyRotated == newLog,
+      "rotation repairs a write-only log and keeps its records")
+unsetenv("BEAM_LOG_MAX")
+
+// A FIFO can have no other endpoint, a reader that isn't draining it, or a ready reader.
+// All three log calls must return, and the last one should still deliver the record.
+func testLogFIFO(_ name: String) async throws {
+    let home = logHome + "/fifo-\(name)"
+    let fifo = home + "/beam/beam.log"
+    try FileManager.default.createDirectory(atPath: home + "/beam", withIntermediateDirectories: true,
+                                            attributes: [.posixPermissions: 0o700])
+    guard mkfifo(fifo, 0o600) == 0, chmod(fifo, 0o644) == 0 else {
+        check(false, "could not create scratch log FIFO")
+        return
+    }
+    var reader: Int32 = -1, writer: Int32 = -1
+    defer {
+        if writer >= 0 { close(writer) }
+        if reader >= 0 { close(reader) }
+    }
+    if name != "no-peers" {
+        reader = open(fifo, O_RDONLY | O_NONBLOCK | O_CLOEXEC)
+        guard reader >= 0 else { check(false, "could not open FIFO reader"); return }
+        writer = open(fifo, O_WRONLY | O_NONBLOCK | O_CLOEXEC)
+        guard writer >= 0 else { check(false, "could not open FIFO writer"); return }
+        if name == "full" {
+            for size in [4096, 1] {
+                let bytes = [UInt8](repeating: 0, count: size)
+                while true {
+                    let (n, e) = bytes.withUnsafeBufferPointer { b in
+                        let n = Darwin.write(writer, b.baseAddress, b.count)
+                        return (n, errno)
+                    }
+                    if n < 0 && (e == EAGAIN || e == EWOULDBLOCK) { break }
+                    guard n > 0 else { check(false, "could not fill FIFO"); return }
+                }
+            }
+        }
+    }
+    let child = Process()
+    child.executableURL = URL(fileURLWithPath: CommandLine.arguments[0])
+    child.arguments = ["--beamlog-fifo-child"]
+    var env = ProcessInfo.processInfo.environment
+    env["XDG_STATE_HOME"] = home
+    child.environment = env
+    try child.run()
+    let finished = await eventually(4) { !child.isRunning }
+    if !finished { _ = kill(child.processIdentifier, SIGKILL) }
+    child.waitUntilExit()
+    check(finished && child.terminationStatus == 0, "log FIFO \(name) returns without blocking")
+    var info = stat()
+    check(lstat(fifo, &info) == 0 && (info.st_mode & mode_t(S_IFMT)) == mode_t(S_IFIFO) && (info.st_mode & 0o7777) == 0o644,
+          "log FIFO \(name) keeps its type and permissions")
+    if name == "ready" && finished && child.terminationStatus == 0 {
+        var bytes = [UInt8](repeating: 0, count: 1024)
+        let n = bytes.withUnsafeMutableBufferPointer { b in Darwin.read(reader, b.baseAddress, b.count) }
+        check(n > 0 && String(decoding: bytes.prefix(max(0, n)), as: UTF8.self).hasSuffix("] fifo record\n"),
+              "a ready log FIFO receives the record")
+    }
+}
+for name in ["no-peers", "full", "ready"] {
+    try await testLogFIFO(name)
+}
 
 // PastedLink: what a pasted link does
 for (text, want) in [("https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=1", PastedLink.youtube),
@@ -187,5 +311,44 @@ do {
     check(false, "tests/link_cases.json: \(error)")
 }
 
+// pinned: an app button goes to the TV its list was made for (#303)
+check(pinned(["tv", "app", "com.netflix.ninja"], to: "living") == ["-t", "living", "tv", "app", "com.netflix.ninja"],
+      "pinned: -t and the TV first (got \(pinned(["tv", "app", "com.netflix.ninja"], to: "living")))")
+check(pinned(["apps", "--json"], to: "") == ["apps", "--json"], "pinned: no TV named, beam's own (got \(pinned(["apps", "--json"], to: "")))")
+
+// ActionError: an action's failure is said until the next action, or for 8 s; nothing else clears it (#303)
+do {
+    let t0 = Date()
+    var e = ActionError()
+    check(e.shown(at: t0) == "", "ActionError: nothing to say at first")
+    e.failed("beam: no app com.example.app on living", at: t0)
+    check(e.shown(at: t0.addingTimeInterval(1)) == "beam: no app com.example.app on living",
+          "ActionError: said a second later (got \(e.shown(at: t0.addingTimeInterval(1)).debugDescription))")
+    check(e.shown(at: t0.addingTimeInterval(7.9)) != "", "ActionError: still said at 7.9 s")
+    check(e.shown(at: t0.addingTimeInterval(8.1)) == "", "ActionError: gone after 8 s")
+    e.failed("again", at: t0)
+    e.clear()
+    check(e.shown(at: t0) == "", "ActionError: the next action clears it")
+}
+
+// LineProcess: stderr's lines as they come, to onErrLine, and its last to onExit (#305)
+do {
+    let seen = Seen(), errs = Seen()
+    let p = LineProcess(onLine: { seen.lines.append($0) }, onErrLine: { errs.lines.append($0) },
+                        onExit: { seen.exit = ($0, $1) })
+    p.start("sh", ["-c", "echo 'cectv pipe: key: no such key' >&2; echo a; printf 'last' >&2"])
+    check(await eventually(5) { seen.exit != nil }, "LineProcess onErrLine: onExit comes")
+    check(errs.lines == ["cectv pipe: key: no such key"], "LineProcess: stderr's whole lines, as they come (got \(errs.lines))")
+    check(seen.lines == ["a"] && seen.exit?.1 == "last", "LineProcess: stdout and stderr's last line as before (got \(seen.lines), \(String(describing: seen.exit)))")
+}
+
+// pipeRefusal: what a pipe says when the TV refuses a command, and nothing else (#305)
+for (line, want) in [("cectv pipe: key: unknown key 'x'", "unknown key 'x'"),
+                     ("androidtv pipe: move: could not convert string to float: 'x'", "could not convert string to float: 'x'"),
+                     ("beam: something else", nil), ("warning: a note: here", nil), ("lgtv pipe: key", nil)] as [(String, String?)] {
+    check(pipeRefusal(line) == want, "pipeRefusal(\(line.debugDescription)) is \(String(describing: want)) (got \(String(describing: pipeRefusal(line))))")
+}
+
+try? FileManager.default.removeItem(atPath: logHome)
 print(failures == 0 ? "all passed" : "\(failures) failed")
 exit(failures == 0 ? 0 : 1)

@@ -5,7 +5,7 @@ name: Release
 # secret is set (the private half of a deploy key with write access to
 # eyadsibai/homebrew-tap), the tap's formula and cask are updated to it.
 # Actions > Release > Run workflow redoes a release that exists, by its tag.
-# The Linux beam-core builds are attached too, and, when the AUR_SSH_PRIVATE_KEY secret is
+# The Linux beam builds are attached too, and, when the AUR_SSH_PRIVATE_KEY secret is
 # set, the AUR packages beam-tv (built from the source) and beam-tv-bin (prebuilt) follow.
 on:
   push:
@@ -23,12 +23,30 @@ jobs:
   # Each tag's release runs on its own: a later tag never cancels or replaces it.
   release:
     runs-on: macos-latest
+    permissions:
+      actions: read
+      contents: write
     concurrency: release-${{ inputs.tag || github.ref_name }}
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.tag || github.ref }}
           fetch-depth: 0
+
+      - name: Require successful macOS CI on this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # A replayed historical tag may predate the verifier. Read it from
+          # the revision of this workflow, while keeping the tag checked out.
+          target=$(git rev-parse HEAD)
+          if ! git cat-file -e "$GITHUB_WORKFLOW_SHA^{commit}"; then
+            git fetch --no-tags origin "$GITHUB_WORKFLOW_SHA"
+          fi
+          checker=$(mktemp "$RUNNER_TEMP/beam-macos-check.XXXXXX")
+          trap 'rm -f -- "$checker"' EXIT
+          git show "$GITHUB_WORKFLOW_SHA:.github/macos-check.sh" > "$checker"
+          bash "$checker" require "$target"
 
       - name: Build Beam.app
         run: |
@@ -43,7 +61,7 @@ jobs:
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "Beam ${TAG#v}" --generate-notes
           gh release upload "$TAG" macos/build/Beam-macOS.zip --clobber
 
-  # beam-core for Linux, built once here and attached, so beam-tv-bin installs it as is
+  # beam for Linux, built once here and attached, so beam-tv-bin installs it as is
   linux:
     needs: release
     runs-on: ubuntu-latest
@@ -54,26 +72,38 @@ jobs:
           ref: ${{ inputs.tag || github.ref }}
       - uses: actions/setup-go@v5
         with:
-          go-version-file: core/go.mod
+          go-version: stable   # a patched Go (go.mod's go line is only the minimum, 1.24.0)
           cache: false
-      - name: Build and attach beam-core
+      - name: Build and attach beam
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag || github.ref_name }}
         run: |
+          # A manual rerun of an older tag still uses that tag's layout and asset names.
+          if [ -d core/cmd/beam ]; then
+            program=beam
+          elif [ -d core/cmd/beam-core ]; then
+            program=beam-core
+          else
+            echo "no Beam command in the checked-out tag" >&2
+            exit 1
+          fi
           mkdir dist
           for arch in amd64 arm64; do
             (cd core && CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -trimpath -ldflags='-s -w' \
-              -o "../dist/beam-core-linux-$arch" ./cmd/beam-core)
+              -o "../dist/$program-linux-$arch" "./cmd/$program")
           done
-          (cd dist && sha256sum beam-core-linux-* > SHA256SUMS && cat SHA256SUMS)
+          (cd dist && sha256sum "$program"-linux-* > SHA256SUMS && cat SHA256SUMS)
           gh release upload "$TAG" dist/* --clobber
 
   # The AUR's beam-tv and beam-tv-bin follow the latest release, as the tap does
   aur:
     needs: linux
     runs-on: ubuntu-latest
-    container: archlinux:base-devel
+    container:
+      image: archlinux:base-devel
+      # Like the AUR check job, reap stopped children and reserve Sunshine ports.
+      options: --init --sysctl net.ipv4.ip_local_reserved_ports=47984,47989,47990,48010
     concurrency: aur-release
     permissions:
       contents: read
@@ -81,8 +111,8 @@ jobs:
       run:
         shell: bash
     steps:
-      - name: Install git and Go
-        run: pacman -Syu --noconfirm --needed git openssh go github-cli
+      - name: Install build, test and FFmpeg tools
+        run: pacman -Syu --noconfirm --needed git openssh go github-cli jq python iproute2 openssl dbus ffmpeg
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.tag || github.ref }}
@@ -104,6 +134,23 @@ jobs:
             TAG=$latest
           fi
           [ -x packaging/aur/install-files.sh ] || { echo "$TAG predates the release packages"; exit 1; }
+          # The selected latest tag can differ from the one that started the workflow.
+          if [ -d core/cmd/beam ]; then
+            program=beam
+          elif [ -d core/cmd/beam-core ]; then
+            program=beam-core
+          else
+            echo "no Beam command in the checked-out tag" >&2
+            exit 1
+          fi
+          echo "RELEASE_PROGRAM=$program" >> "$GITHUB_ENV"
+          if [ "$program" = beam ]; then
+            amd64_asset=beam-linux-amd64
+            arm64_asset=beam-linux-arm64
+          else
+            amd64_asset=beam-core-linux-amd64
+            arm64_asset=beam-core-linux-arm64
+          fi
           sums=
           for try in 1 2 3 4 5; do
             sums=$(gh release download "$TAG" -R "$GITHUB_REPOSITORY" --pattern SHA256SUMS --output - 2>/dev/null) && [ -n "$sums" ] && break
@@ -111,8 +158,8 @@ jobs:
             sleep 60
           done
           src=$(curl -fsSL "https://github.com/${GITHUB_REPOSITORY}/archive/refs/tags/$TAG.tar.gz" | sha256sum | cut -d' ' -f1)
-          amd64=$(awk '$2=="beam-core-linux-amd64"{print $1}' <<<"$sums")
-          arm64=$(awk '$2=="beam-core-linux-arm64"{print $1}' <<<"$sums")
+          amd64=$(awk -v asset="$amd64_asset" '$2==asset{print $1}' <<<"$sums")
+          arm64=$(awk -v asset="$arm64_asset" '$2==asset{print $1}' <<<"$sums")
           [ -n "$src" ] && [ -n "$amd64" ] && [ -n "$arm64" ] || { echo "missing a checksum"; exit 1; }
           useradd -m builder
           for p in beam-tv beam-tv-bin; do
@@ -130,7 +177,16 @@ jobs:
           su builder -c 'set -e
             for p in beam-tv beam-tv-bin; do
               cd ~/$p && makepkg --nodeps --noconfirm && makepkg --printsrcinfo > .SRCINFO
-              tar -tf "$p"-[0-9]*.pkg.tar.zst | grep -qx "usr/lib/beam-tv/bin/beam-core"
+              if [ "$RELEASE_PROGRAM" = beam ]; then
+                tar -tf "$p"-[0-9]*.pkg.tar.zst | grep -qx "usr/lib/beam-tv/bin/beam"
+                stage=$(mktemp -d)
+                tar -xf "$p"-[0-9]*.pkg.tar.zst -C "$stage"
+                bash "$GITHUB_WORKSPACE/packaging/aur/check-files.sh" "$stage"
+                rm -rf "$stage"
+              else
+                tar -tf "$p"-[0-9]*.pkg.tar.zst | grep -qx "usr/lib/beam-tv/bin/beam-core"
+                tar -tf "$p"-[0-9]*.pkg.tar.zst | grep -qx "usr/bin/beam"
+              fi
               grep -m1 pkgver .SRCINFO
             done'
       - name: Push to the AUR

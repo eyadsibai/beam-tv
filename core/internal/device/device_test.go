@@ -6,6 +6,9 @@ import (
 	"fmt"
 	"reflect"
 	"testing"
+	"time"
+
+	"github.com/eyadsibai/beam-tv/core/internal/py"
 )
 
 func TestErrorsAreTyped(t *testing.T) {
@@ -16,6 +19,9 @@ func TestErrorsAreTyped(t *testing.T) {
 	}
 	if !errors.Is(err, under) {
 		t.Error("the error underneath is lost")
+	}
+	if KindOf(Errorf(ErrBusy, "busy")) != ErrBusy {
+		t.Error("KindOf(ErrBusy)")
 	}
 	if KindOf(err) != ErrUnreachable || KindOf(under) != nil {
 		t.Error("KindOf")
@@ -47,6 +53,11 @@ func (f fake) Connect(context.Context, PairMode) (Session, error) {
 
 func TestRegistry(t *testing.T) {
 	Register("test-fake", func(c Config) Driver { return fake{c} })
+	t.Cleanup(func() {
+		regMu.Lock()
+		defer regMu.Unlock()
+		delete(registry, "test-fake")
+	})
 	if !Has("test-fake") || Has("test-none") {
 		t.Error("Has")
 	}
@@ -76,4 +87,69 @@ func TestRegistry(t *testing.T) {
 		}
 	}()
 	Register("test-fake", func(c Config) Driver { return fake{c} })
+}
+
+type fakeSpeaker struct {
+	Speaker
+	c SpeakerConfig
+}
+
+func (f fakeSpeaker) Info() Info { return Info{Kind: f.c.Kind, Name: f.c.Name, Host: f.c.Host} }
+
+func TestSpeakerRegistry(t *testing.T) {
+	RegisterSpeaker("test-spk", func(c SpeakerConfig) (Speaker, error) {
+		if c.Field("port") == "bad" {
+			return nil, errors.New("bad port")
+		}
+		return fakeSpeaker{c: c}, nil
+	})
+	t.Cleanup(func() {
+		regMu.Lock()
+		defer regMu.Unlock()
+		delete(speakers, "test-spk")
+	})
+	if !HasSpeaker("test-spk") || HasSpeaker("test-none") || Has("test-spk") {
+		t.Error("HasSpeaker")
+	}
+	found := false
+	for _, k := range SpeakerKinds() {
+		found = found || k == "test-spk"
+	}
+	if !found {
+		t.Errorf("SpeakerKinds: %q", SpeakerKinds())
+	}
+	s, err := OpenSpeaker(SpeakerConfig{Name: "den", Kind: "test-spk", Host: "192.0.2.8"})
+	if err != nil || s.Info() != (Info{"test-spk", "den", "192.0.2.8"}) {
+		t.Errorf("OpenSpeaker: %v %v", s, err)
+	}
+	if _, err := OpenSpeaker(SpeakerConfig{Kind: "test-spk", Fields: map[string]string{"port": "bad"}}); err == nil {
+		t.Error("the driver's error is lost")
+	}
+	if _, err := OpenSpeaker(SpeakerConfig{Kind: "test-none"}); !errors.Is(err, ErrCantDo) {
+		t.Errorf("a kind with no driver: %v", err)
+	}
+	if KindOf(Errorf(ErrBadReply, "x")) != ErrBadReply {
+		t.Error("KindOf(ErrBadReply)")
+	}
+	defer func() {
+		if recover() == nil {
+			t.Error("a second driver for a kind is taken")
+		}
+	}()
+	RegisterSpeaker("test-spk", func(SpeakerConfig) (Speaker, error) { return nil, nil })
+}
+
+func TestPlayingJSONAndClock(t *testing.T) {
+	if PlayingJSON(nil) != nil {
+		t.Error("nothing isn't null")
+	}
+	p := &Playing{App: "A", Package: "a.b", Title: "T", State: "paused", Position: 61500 * time.Millisecond}
+	if got := py.Dumps(PlayingJSON(p), false); got != `{"app": "A", "package": "a.b", "id": "", "title": "T", "channel": "", "state": "paused", "position": 61, "duration": 0}` {
+		t.Errorf("%s", got)
+	}
+	for d, want := range map[time.Duration]string{0: "0:00", 59 * time.Second: "0:59", time.Hour - time.Second: "59:59", time.Hour: "1:00:00", 3723 * time.Second: "1:02:03"} {
+		if got := Clock(d); got != want {
+			t.Errorf("%v: %s", d, got)
+		}
+	}
 }

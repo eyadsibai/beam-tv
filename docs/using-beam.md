@@ -10,7 +10,7 @@ Turn the TV on, then:
 beam setup
 ```
 
-It searches your network (about 3 seconds), lists the TVs and speakers (Sonos, Denon/Marantz HEOS, Yamaha MusicCast) it finds, and sets up the one you pick:
+It searches your network (about 4 seconds), lists the TVs and speakers (Sonos, Denon/Marantz HEOS, Yamaha MusicCast) it finds, and sets up the one you pick:
 
 ```text
 searching the network for TVs and speakers...
@@ -26,7 +26,7 @@ done. Try: beam status
 ```
 
 - **Accept the prompt on the TV** the first time. An Android TV shows a code to type instead.
-- Setup gives each TV a short name (you can pick your own, like `living_room`), saves every speaker under its room name, and asks which speaker plays each TV's sound.
+- Setup gives each TV a short name (you can pick your own, like `living_room`; names are `a-z`, `0-9` and `_`, and accented letters become plain ones), saves every speaker under its room name (folding accents there too), and asks which speaker plays each TV's sound.
 - It writes it all to `~/.config/beam/config` ([Configuration](configuration.md#configuration)).
 - It works with a host firewall on, and it is safe to run again, to add another TV, say.
 - Nothing found? See [Troubleshooting](troubleshooting.md#troubleshooting); you can also give the TV's address: `beam setup 192.168.1.20`. `beam discover` just lists what's on the network.
@@ -54,7 +54,7 @@ beam -t bedroom cast a.mkv # cast to it: what was playing on the other TV stops
 beam use bedroom           # make it the current TV
 beam link kitchen          # send the current TV's volume and mute to the kitchen speaker (or: none)
 beam -s kitchen vol 20     # one command to another speaker
-beam forget bedroom        # remove a TV and its pairing key
+beam forget bedroom        # remove a TV, its pairing key and its sleep timer
 ```
 
 `beam use`, `beam forget` and `-t` take a TV's name or a unique start of it. A name that isn't set up, or the start of several, is refused: Beam lists the TVs there are (or the ones that match), exits 2 and changes nothing. `beam use` and `beam forget` work even when the current TV in your config is gone, so they can put that right.
@@ -62,6 +62,8 @@ beam forget bedroom        # remove a TV and its pairing key
 Linking doesn't move the TV's sound: the speaker must already play it (an HDMI ARC soundbar or receiver, or a TV that streams to it); `beam link` only sends `beam vol` / `mute` / `unmute` there. When no speaker is linked or picked, `beam vol` / `mute` / `unmute` control the TV's own speakers. A Sonos, a Denon or Marantz (HEOS) or a Yamaha (MusicCast) needs nothing extra: Beam speaks to each itself. `beam speakers` lists them with their kind, and `beam sonos ...` passes any command beyond volume, mute and playback to `soco-cli` for a Sonos, when it's installed.
 
 On the Omarchy bar, the panel shows a switcher once there's more than one TV. Scenes can name TVs too: a line in a scene is any `beam` command, so `-t bedroom tv off` works there.
+
+After a Beam upgrade, `beam cast add` waits for the previous queued video to resume on its TV before adding the next one. If resuming fails, the add is refused. Use `beam cast status` to see what is playing. If an add goes unanswered, check the queue with `beam cast status` before retrying. An older service with a broadcast still playing keeps playing when you try to add. Use `beam cast stop` or explicitly start another video with `beam cast play` to replace it.
 
 ### One video on several TVs
 
@@ -113,11 +115,17 @@ favourites (BEAM_APPS) on living_room (lg)
   --  Plex             not installed on the TV
 ```
 
-`beam app NAME` opens any app the same way, favourite or not. `beam apps --all` lists the apps on the TV (`--json`: `[{"id", "title"}]`), and on LG `beam app` alone does too. On LG that's every app. On Samsung it's the TV's own list, and when the TV won't give one, `beam apps --all` says it can't list its apps rather than guess. On Android TV it needs network debugging (`androidtv adb setup`) and lists the apps with a TV launcher entry (before Android 9, the apps installed beside the system's); without it, `beam apps --all` lists only the apps Beam knows by name, and `--json` fails.
+`beam app NAME` opens any app the same way, favourite or not. `beam apps --all` lists the apps on the TV (`--json`: `[{"id", "title"}]`), and on LG `beam app` alone does too. On LG that's every app. On Samsung it's the TV's own list, and when the TV won't give one, `beam apps --all` says it can't list its apps rather than guess. On Android TV it needs network debugging (`beam tv adb setup`) and lists the apps with a TV launcher entry (before Android 9, the apps installed beside the system's); without it, `beam apps --all` lists only the apps Beam knows by name, and `--json` fails.
+
+On Samsung, `beam app NAME` wakes a TV with a saved MAC address before looking up the app, and waits up to a minute for it to come on. If nothing answers at the TV's address even after the wake packet, it gives up after about 20 seconds: check the address, and that the TV is on the network. Turn on **Power On with Mobile** in the TV's network settings. Use `beam tv key --hold 1s RIGHT` to let the TV repeat a key for a second. The duration accepts units such as `ms` and `s`, up to 30 seconds.
+
+If a Samsung pairing prompt doesn't appear, open **Settings > General > External Device Manager > Device Connect Manager > Device List**, remove Beam, then run `beam pair` again. Beam gives you up to 45 seconds to answer after the remote connection opens.
+
+On Samsung models that provide an app inventory in Developer Mode, add `sdb=1` to the TV's config line to have `beam apps --all` read it. Put Tizen Studio's `sdb` on `PATH` and connect from that computer with `sdb connect TV_IP:26101` using the address in Beam's config. This uses your existing SDB connection. Some sideloaded apps have only a Tizen ID in the inventory.
 
 ### Scenes
 
-A scene is a file in `~/.config/beam/scenes/` with one `beam` command per line; run it with `beam <name>`. Give it a name that isn't one of beam's commands (`status`, `web`, `mcp`, `youtube`, ...): the command would run instead. `beam scenes` and `beam doctor` say when a scene's name is a command (newer ones include `app`, `close`, `input`, `key`, `notify`, `pipe` and `remote`), so you can rename it. A scene called `youtube`, from before that was a command, still runs as `beam youtube` with nothing after it. See [`examples/scenes/movie`](../examples/scenes/movie):
+A scene is a file in `~/.config/beam/scenes/` with one `beam` command per line; run it with `beam <name>`. Give it a name that isn't one of beam's commands (`status`, `web`, `mcp`, `youtube`, ...): the command would run instead. `beam scenes` and `beam doctor` say when a scene's name is a command (newer ones include `app`, `close`, `input`, `key`, `notify`, `pipe` and `remote`), so you can rename it. A scene called `youtube`, from before that was a command, still runs as `beam youtube` with nothing after it. A `#` at the start of a line or after a space starts a comment, but not inside quotes (`notify "Movie #1"`), and quotes keep words with spaces together, as in a shell (`cast "/tmp/My Film.mkv"`). Beam reads the whole scene, and the scenes it runs, before the first line: a mistake (a quote that isn't closed, a command that isn't one, a `-t` or `-s` naming a TV or speaker that isn't set up, a scene that runs itself, scenes inside scenes more than 10 deep) stops it with nothing done, and the message names the file and the line. With `BEAM_NO_CORE=1` the old reading stays: a `#` in quotes ends the line, and the lines before a mistake run. See [`examples/scenes/movie`](../examples/scenes/movie):
 
 ```sh
 mkdir -p ~/.config/beam/scenes
@@ -137,7 +145,7 @@ beam -t bedroom tv off --in 1h   # the bedroom TV, in an hour
 beam tv off --cancel             # never mind
 ```
 
-The timer keeps running after you close the terminal. On Linux it's a systemd user timer (`systemctl --user list-timers 'beam-sleep-*'` shows it), set for a clock time so it still fires when the laptop wakes from sleep. On a Mac, or without systemd, a small background process waits instead. Each TV has its own timer, and it turns off the TV it was set for, even if you switch the default TV with `beam use` meanwhile. It stops when you log out or restart.
+The timer keeps running after you close the terminal. On Linux it's a systemd user timer (`systemctl --user list-timers 'beam-sleep-*'` shows it), set for a clock time so it still fires when the laptop wakes from sleep. On a Mac, or without systemd, a small background process waits instead. Each TV has its own timer, and it turns off the TV it was set for, even if you switch the default TV with `beam use` meanwhile. `beam forget` stops the timer of the TV it removes. A timer turns off only the TV it was set for: when no TV has exactly that name any more, or the name is another TV's by then, it turns nothing off, and [the log](#the-log) says so. A TV with a new address is still the same one when Beam has its MAC address. A timer ends when you log out or restart.
 
 `beam status` shows it (`sleep:   off in 32 min`), and so does `beam status --json`, as `sleep_at` (when, with the time zone) and `sleep_in` (seconds left) on the TV. While it runs, the Omarchy panel, the Mac menu-bar app and the phone remote say *Off in 32 min* and can cancel it.
 
@@ -179,6 +187,8 @@ What to expect:
 
 Android TV has no pointer, so in the Remote window (on Linux and the Mac) the touchpad moves the focus instead: swipe for arrow keys, click for OK, right-click for Back, and scroll a row at a time. The speed (`[` and `]`) sets how far a swipe goes for each arrow. It needs nothing extra.
 
+The Info key (ⓘ, and `beam tv key info`) is a long press of OK on an Android TV, as on Google's own remotes, which have no Info key: Google TV uses it for the details and actions of what's selected. `beam tv key KEYCODE_INFO` sends Android's own Info key, which few apps act on. Over HDMI-CEC the Remote window greys its Info key out, as no TV is documented to act on it.
+
 ### Closing an app (LG)
 
 `beam close netflix` closes an app. If it was on screen and Beam opened it (`beam app`, `beam youtube`, or a link with `beam open`) over another app or an HDMI input, the TV goes back to that one, as long as that was in the last 12 hours. That is best effort: if the TV didn't say what was on when the app opened, or won't reopen it, it stays at Home. Otherwise the TV shows its Home screen, as it does when you close an app with the remote. `beam close --home netflix` doesn't go back, so the TV stays on Home. Closing an app that runs in the background leaves what's on screen as it is, with or without `--home`. Beam keeps what was on before in `~/.local/state/beam/lg-previous.json`, readable only by you.
@@ -195,7 +205,7 @@ printf '%s\n' "$QUERY" | beam youtube search --on-tv --stdin   # kept out of the
 beam tv key DOWN ENTER                                         # then pick one
 ```
 
-It works on LG TVs: their YouTube app takes a search link when it's launched. If YouTube wasn't open, it starts it and asks again once it's up (about ten seconds), unless you've switched to another app by then; if the TV is off and its MAC address is saved, it wakes it first. Other kinds of TV say it isn't supported (exit status 2). A link isn't searched for: pasted into the remote's box, it plays (a YouTube video in the TV's YouTube app), and `--on-tv` refuses one. Without `--on-tv`, `beam youtube search "query"` lists the results in the terminal, one JSON line per video, with any kind of TV or none (it needs only yt-dlp).
+It works on LG TVs: their YouTube app takes a search link when it's launched. If YouTube wasn't open, it starts it and asks again once it's up (about ten seconds), unless you've switched to another app by then; if the TV is off and its MAC address is saved, it wakes it first. This includes an LG that reports Quick Start+ standby. Other kinds of TV say it isn't supported (exit status 2). A link isn't searched for: pasted into the remote's box, it plays (a YouTube video in the TV's YouTube app), and `--on-tv` refuses one. Without `--on-tv`, `beam youtube search "query"` lists the results in the terminal, one JSON line per video, with any kind of TV or none (it needs only yt-dlp).
 
 ### Screen off (LG)
 
@@ -235,9 +245,9 @@ beam library add jellyfin http://192.168.1.10:8096 --api-key   # or paste an API
 beam library add plex http://192.168.1.11:32400      # asks for a Plex token
 ```
 
-- **Jellyfin**: the password is typed without echo, sent to the server only, and never saved; Beam keeps the token the server hands back. With `--api-key`, add `--user NAME` to see that user's resume points.
+- **Jellyfin**: the password is typed without echo, sent to the server only, and never saved. Beam keeps the token the server hands back. Each password sign-in has its own device identity, so adding another library keeps your earlier sign-ins working. With `--api-key`, add `--user NAME` to see that user's resume points.
 - **Plex**: Beam needs a Plex token. In Plex Web, open any movie, pick *Get Info* from its `...` menu, then *View XML*: the address that opens ends in `X-Plex-Token=...`, and that's the token ([Plex's own guide](https://support.plex.tv/articles/204059436-finding-an-authentication-token-x-plex-token/)). Plex calls a token found this way temporary: if the library stops answering (*refused Beam's sign-in*), run `beam library add plex URL` again with a fresh one. To revoke it, sign the device out under *Authorized Devices* on plex.tv.
-- `--name NAME` names the library (it defaults to `jellyfin` or `plex`), so you can add more than one. `beam library list` shows them, `beam library remove NAME` forgets one and its token (and signs a password sign-in out of Jellyfin).
+- `--name NAME` names the library (it defaults to `jellyfin` or `plex`), so you can add more than one. `beam library list` shows them, `beam library remove NAME` forgets one and its token. Beam tries to end a password sign-in when no other library uses that token. Replacing a library does the same once its new sign-in has been saved. Beam says so if it cannot sign the old session out. API keys stay yours to revoke.
 
 Then:
 
@@ -261,7 +271,7 @@ When the TV can play the file as it is, it fetches it from the server itself, so
 </p>
 
 - Only the link opens it: it carries a key, kept in `~/.local/state/beam/web-token`. `beam web --new-token` makes a new one and signs every phone out, even while `beam web` is already running in another terminal: the running server takes the new key on the next request, and the command prints the new link. Open it and add the page to the home screen again.
-- It listens on this machine's address on your network, port 8770 (`--port` to change it, `--host` for another address; with `--host 0.0.0.0` it listens on every network and the link uses this machine's address on yours). If ufw is on, allow your network, e.g. `sudo ufw allow from 192.168.1.0/24 to any port 8770 proto tcp`. On a Mac, allow Python's incoming connections when macOS asks.
+- It listens on this machine's address on your network, port 8770 (`--port` to change it, `--host` for another address; with `--host 0.0.0.0` it listens on every network and the link uses this machine's address on yours). If ufw is on, allow your network, e.g. `sudo ufw allow from 192.168.1.0/24 to any port 8770 proto tcp`. On a Mac, allow `beam-core`'s incoming connections when macOS asks.
 - `beam -t bedroom web` keeps the page on one TV; otherwise it follows the current TV and can switch.
 - Typing and YouTube search need an LG or Android TV; **Search on TV**, which shows the results on the TV itself, an LG TV. A TV over HDMI-CEC gets the D-pad, power, volume and play/pause, without the app buttons.
 
@@ -367,8 +377,9 @@ beam setup [ip]             find the TVs and speakers on the network, pair, name
 beam tvs | speakers         what's set up (* marks the TV commands go to)
 beam use <tv>               make this the TV commands go to
 beam link <speaker|none>    send the current TV's volume and mute to this speaker
-beam forget <tv>            remove a TV and its pairing key
+beam forget <tv>            remove a TV, its pairing key and its sleep timer
 beam discover [--json]      just list the TVs and speakers found on the network
+beam adapters [--json]      list this computer's HDMI-CEC adapters (Linux)
 beam status [--json]        TV power/app/volume + speaker volume (--json: for the bar widget)
 beam doctor [--json]        check the whole setup and say what to fix (changes nothing)
 beam on | off               turn the TV on (Wake-on-LAN where it needs it) or off
@@ -453,7 +464,7 @@ Every part of Beam writes one log, `~/.local/state/beam/beam.log` (under `$XDG_S
 2026-12-11T15:51:00.871+0300 web INFO [6001] POST /api/key 200 in 0.31s from 192.168.1.50
 ```
 
-The time, the part of Beam (`beam`, `beam-core`, `lgtv`, `samsungtv`, `androidtv`, `cectv`, `cast`, `dlna`, `web`, `web-page`, `mcp`, `mpris`, `sonos`, `speaker`, `sleep`, `library`, `plugin`, `mac`, ...), the level, the process and what happened. Each `beam` command gets a line as it ends, whoever ran it (you, the bar, a remote, `beam web`, an AI app through `beam mcp`): its command words, exit code and time, and its last error when it failed. Commands the bar asks every few seconds (`beam status`, `beam tv status`) get one only when they fail. The tools add their errors, crashes with their tracebacks, and events such as a cast starting or stopping; `beam web` adds a line per request (its path without the query) and errors in the page.
+The time, the part of Beam (`beam`, `beam-core`, `lgtv`, `samsungtv`, `androidtv` and `cectv` (what an LG, Samsung, Android or HDMI-CEC TV's commands log as), `cast`, `dlna`, `web`, `web-page`, `mcp`, `mpris`, `sonos`, `speaker`, `sleep`, `library`, `plugin`, `mac`, ...), the level, the process and what happened. Each `beam` command gets a line as it ends, whoever ran it (you, the bar, a remote, `beam web`, an AI app through `beam mcp`): its command words, exit code and time, and its last error when it failed. Commands the bar asks every few seconds (`beam status`, `beam tv status`) get one only when they fail. The tools add their errors, crashes with their tracebacks, and events such as a cast starting or stopping; `beam web` adds a line per request (its path without the query) and errors in the page.
 
 ```bash
 beam logs                       # the last 50 lines
@@ -471,7 +482,7 @@ DEBUG lines add detail: yt-dlp's errors, the LG connection's timings, the reques
 **Never in the log:** links, searches, text typed on the TV, file names and paths (of videos, subtitles, screenshots or anything else), library titles, quoted text, anything sent on stdin, pairing keys, tokens (the web link's included), passwords or MAC addresses. How:
 
 - A line is built from Beam's own words (a command's words, `tv youtube`, never what followed; a state; a count; the web's method and path) and, where it says why something failed, free text: an error's message, a tool's last line on stderr, what the bar or the Mac app sends.
-- Free text always goes through one redactor, the same in every part of Beam (bash, Python, Go and the Mac app, held to one table of cases in `tests/redact_corpus.json`). It replaces links (percent-encoded ones too) with "the link" and a video's id (`?v=…`, `[youtube] …:`) with "an id"; quoted text (`'…'`, `"…"`, `“…”`, `‘…’`, `«…»`) with the quotes around "…"; paths and file names with "a file"; what follows "no such file", "can't read", "can't open", "no videos in", "has no file for" and the like, up to the next `: `, with "…"; MAC addresses (any form) with "the MAC"; long keys and tokens with "a key"; the value of any `token=` or `token%3D` (a Samsung TV's connection link has its pairing token there), and a token-like value after `token:` (6 or more letters, digits, `_` or `-`, with a digit), with "…"; and, in Python and Go, the TV pairing keys and tokens kept in `~/.config/beam/keys/` (a link there to a file elsewhere, as sops-nix and agenix make, is followed) wherever they appear, even next to an escape such as `%22` or `\n`, so a Samsung TV's 8-digit token is "a key" too, while other numbers (sizes, PINs, times) stay. Media-library tokens (`keys/library/`) aren't part of that: `library.py` takes them out of its own messages, and the `token=` rule covers them in links. It keeps the text to one line (control characters and Unicode line breaks become spaces) and cuts it at 500 characters.
+- Free text always goes through one redactor, the same in every part of Beam (bash, Python, Go and the Mac app, held to one table of cases in `tests/redact_corpus.json`). It replaces links (percent-encoded ones too) with "the link" and a video's id (`?v=…`, `[youtube] …:`) with "an id"; quoted text (`'…'`, `"…"`, `“…”`, `‘…’`, `«…»`) with the quotes around "…"; paths and file names with "a file"; what follows "no such file", "can't read", "can't open", "no videos in", "has no file for" and the like, up to the next `: `, with "…"; MAC addresses (any form) with "the MAC"; long keys and tokens with "a key"; the value of any `token=` or `token%3D` (a Samsung TV's connection link has its pairing token there), and a token-like value after `token:` (6 or more letters, digits, `_` or `-`, with a digit), with "…"; and, in Python and Go, the TV pairing keys and tokens kept in `~/.config/beam/keys/` (a link there to a file elsewhere, as sops-nix and agenix make, is followed) wherever they appear, even next to an escape such as `%22` or `\n`, so a Samsung TV's 8-digit token is "a key" too, while other numbers (sizes, PINs, times) stay. Media-library tokens (`keys/library/`) aren't part of that: `beam library` takes them out of its own messages, and the `token=` rule covers them in links. It keeps the text to one line (control characters and Unicode line breaks become spaces) and cuts it at 500 characters.
 - Where Beam knows a message names a file or a video (a file it can't read, a link it can't play), the log gets fixed words instead ("can't read the file", "the link couldn't be played"); the full message is only in `beam cast status`.
 - A crash's traceback names code files (Beam's, and Python's own such as `threading.py`), lines and functions only (`trace: cast:2296 in main`), never a folder; the error's message is redacted like any other.
 - The same line again within a minute is left out, and so is the same crash (its traceback and all), so a failure that repeats every few seconds doesn't fill the log.

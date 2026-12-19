@@ -9,9 +9,18 @@ on:
   push:
     branches: [main, master]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]  # a draft runs nothing here until it's ready
+    paths-ignore: ["docs/**", "*.md"]  # documentation alone changes nothing here
 
 permissions:
   contents: read
+
+# A new push to a pull request, or marking it ready, cancels that pull request's run still going: only its latest
+# commit is tested, and the runners (macOS ones especially) aren't held by superseded runs.
+# Pushes to main each run to the end.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # Every test here runs with Beam's LAN discovery off (CONTRIBUTING.md, "Tests"): no mDNS,
 # SSDP or Cast search, and no Wake-on-LAN past loopback. The network-namespace suites
@@ -21,12 +30,21 @@ env:
 
 jobs:
   tvs:
+    # Not for a draft: marking it ready runs it (ready_for_review)
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
       - uses: cachix/install-nix-action@v31
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable   # a patched Go (go.mod's go line is only the minimum, 1.24.0)
+          cache: false
+
+      # Build the checkout's beam, as install.sh does
+      - name: Build beam
+        run: cd core && go build -o ../.local/bin/beam ./cmd/beam
 
       # Ubuntu 24.04 confines unprivileged user namespaces with AppArmor; the emulator's
       # network is one
@@ -34,17 +52,25 @@ jobs:
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
       - name: ffmpeg (to make test videos, and for cast)
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+        run: .github/apt-install.sh ffmpeg
 
       # gmrender-resurrect and its GStreamer from the flake's pinned nixpkgs
       - name: Start the TVs
+        id: start
         run: scripts/tv-emulator all start
 
       # All four must answer here: a device that died fails its tests instead of skipping them
-      - name: Beam against them
+      - name: Beam against the simulated LG, Samsung and Roku
         env:
           BEAM_EMU_REQUIRE: "1"
-        run: scripts/tv-emulator run python3 -B -m unittest -v tests/emulator/test_dlna_renderer.py tests/emulator/test_lg_sim.py tests/emulator/test_samsung_sim.py tests/emulator/test_roku_sim.py
+          BEAM_CONTRACT_STRICT: "1"
+        run: BEAM_BIN="$PWD/.local/bin/beam" scripts/tv-emulator run bash -c 'cd core && go test -race -count=1 -v ./internal/contract/emulator'
+
+      - name: Beam against the renderer
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        env:
+          BEAM_EMU_REQUIRE: "1"
+        run: scripts/tv-emulator run python3 -B -m unittest -v tests/emulator/test_dlna_renderer.py
 
       - name: Logs
         if: failure()
@@ -60,6 +86,8 @@ jobs:
   # for the runner's kernel (it has been missing for some AWS-hosted kernels). The job
   # says so and passes then; any other failure shows here without blocking the PR.
   cec:
+    # Not for a draft: marking it ready runs it (ready_for_review)
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     continue-on-error: true
@@ -70,14 +98,14 @@ jobs:
       - name: Load vivid (a virtual HDMI input and output, joined by a CEC bus)
         id: vivid
         run: |
-          sudo apt-get update -qq
+          .github/apt-install.sh   # only the lists
           # Skip only when the archive has no such package; any other install failure fails
           pkg="linux-modules-extra-$(uname -r)"
           if ! apt-cache show "$pkg" >/dev/null 2>&1; then
             echo "::notice::no $pkg in the archive; skipping the HDMI-CEC tests"
             exit 0
           fi
-          sudo apt-get install -y -qq "$pkg" v4l-utils
+          .github/apt-install.sh "$pkg" v4l-utils
           # one HDMI input (the TV's side) and one HDMI output (this computer's)
           sudo modprobe vivid n_devs=1 num_inputs=1 input_types=0x03 num_outputs=1 output_types=0x01
           sudo chmod a+rw /dev/cec*
@@ -103,10 +131,17 @@ jobs:
           cec-ctl -d "$player" --to 0 --give-device-power-status
           echo "CECTV_ADAPTER=$player" >> "$GITHUB_ENV"
 
-      # cec-client from nixpkgs: Ubuntu's libcec is built without the Linux CEC framework
-      - name: cectv against it
+      - uses: actions/setup-go@v5
+        if: steps.vivid.outputs.loaded == '1'
+        with:
+          go-version: stable
+          cache: false
+
+      - name: beam against it
         if: steps.vivid.outputs.loaded == '1'
         run: |
+          (cd core && go build -o ../.local/bin/beam ./cmd/beam)
+          # cec-client from nixpkgs: Ubuntu's libcec is built without the Linux CEC framework
           libcec=$(nix build --no-link --print-out-paths --inputs-from . "nixpkgs#libcec^bin")
           export PATH="$libcec/bin:$PATH" BEAM_CEC_VIVID=1
           cec-client -l || true

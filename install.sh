@@ -6,6 +6,9 @@
 #   ./install.sh --dev        link the plugin's files too, so edits show up live (`omarchy
 #                             plugin validate` refuses linked plugins; the bar loads them)
 #   ./install.sh --uninstall  remove what it installed (your TV settings are kept)
+#   ./install.sh --build-only build the Go program in this checkout, and nothing else: nothing in
+#                             $HOME is linked, copied or restarted (for a home-manager setup
+#                             that links the checkout's files itself, after a git pull)
 #
 # The plugin is copied because Omarchy won't validate or update a plugin folder that
 # holds symlinks. A copy carries a .installed-from file naming this checkout.
@@ -16,9 +19,10 @@ mode=install force=0 dev=0
 for arg in "$@"; do
   case "$arg" in
     --uninstall) mode=uninstall ;;
+    --build-only) mode=build ;;
     --force) force=1 ;;
     --dev) dev=1 ;;
-    -h|--help) sed -n '2,11s/^# \{0,1\}//p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,14s/^# \{0,1\}//p' "$0"; exit 0 ;;
     *) echo "install.sh: unknown option '$arg' (see --help)" >&2; exit 2 ;;
   esac
 done
@@ -26,14 +30,16 @@ done
 # The repo's files: what git tracks (so caches and scratch files aren't installed), or
 # everything but caches in a copy without .git.
 all_files() {
-  # only when this folder is itself a checkout, not an untracked copy inside some other repo
-  if [[ $(git -C "$src" rev-parse --show-toplevel 2>/dev/null) == "$src" ]]; then
-    git -C "$src" ls-files -- .local .config
-  else
-    # (not beam-core, which build_core makes here: it's run beside dlna, never linked)
-    (cd "$src" && find .local .config \( -type f -o -type l \) -not -path '*/__pycache__/*' \
-      -not -path '.local/bin/beam-core*')
-  fi | LC_ALL=C sort
+  {
+    # The generated beam is ignored by Git; its compatibility links are tracked.
+    echo .local/bin/beam
+    if [[ $(git -C "$src" rev-parse --show-toplevel 2>/dev/null) == "$src" ]]; then
+      git -C "$src" ls-files -- .local .config
+    else
+      (cd "$src" && find .local .config \( -type f -o -type l \) -not -path '*/__pycache__/*' \
+        -not -path '.local/bin/beam' -not -path '.local/bin/beam.new')
+    fi
+  } | LC_ALL=C sort -u
 }
 
 PLUGINS=.config/omarchy/plugins
@@ -55,16 +61,41 @@ link_dirs() {
   {
     repo_files | sed 's|/[^/]*$||'
     echo .local/share/media  # where the shared modules lived before the rename to Beam
+    echo .local/share/beam   # the former Python tools (stale links after upgrading)
     for d in "$HOME"/.config/omarchy/plugins/*/; do [[ -d $d ]] && d=${d%/} && echo "${d#"$HOME"/}"; done
   } | LC_ALL=C sort -ru
 }
 
-ours() { # is $1 a symlink into this repo? (relative targets resolve from the link's folder)
+ours() {
   [[ -L $1 ]] || return 1
-  local t
-  t=$(readlink -- "$1")
-  [[ $t == /* ]] || t="$(dirname -- "$1")/$t"
-  [[ $(python3 -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$t") == "$src/"* ]]
+  local remaining="$1" resolved="" component candidate target links=0
+  [[ $remaining == /* ]] || remaining="$PWD/$remaining"
+  # Walk the target one component at a time. A stale link can have missing
+  # directories, so each existing symlink must be resolved before continuing.
+  while [[ -n $remaining ]]; do
+    component=${remaining%%/*}
+    if [[ $remaining == */* ]]; then
+      remaining=${remaining#*/}
+    else
+      remaining=
+    fi
+    case $component in
+      ''|.) continue ;;
+      ..) resolved=${resolved%/*}; continue ;;
+    esac
+    candidate=$resolved/$component
+    if [[ ! -L $candidate ]]; then
+      resolved=$candidate
+      continue
+    fi
+    (( ++links <= 40 )) || return 1
+    target=$(readlink -- "$candidate") || return 1
+    if [[ $target == /* ]]; then
+      resolved=
+    fi
+    remaining=$target/$remaining
+  done
+  [[ $resolved == "$src/"* ]]
 }
 
 # Is the plugin folder $1 ours: a copy from this checkout, or (older installs and
@@ -123,37 +154,30 @@ omarchy_menu() {
   else
     [[ -e $HOME/.config/omarchy/extensions/omarchy-menu.jsonc ]] || return 0
   fi
-  command -v jq >/dev/null || return 0
   "$src/.local/bin/beam" menu "$1" || echo "couldn't update the Omarchy menu (beam menu $1)" >&2
 }
 
-# The Go beam-core: dlna and beam run it when it's built next to them (beam for the
-# commands Go has), and do it all in Python and bash when it isn't, so a machine without
-# Go still works. Built in this checkout (git ignores it); BEAM_NO_CORE=1 skips it.
-CORE="$src/.local/bin/beam-core"
-build_core() {
-  if [[ -n ${BEAM_NO_CORE:-} ]]; then
-    [[ ! -e $CORE ]] || echo "BEAM_NO_CORE is set, so beam-core wasn't rebuilt; remove $CORE to use the Python dlna" >&2
-    return 0
-  fi
+# Build Beam in this checkout before linking anything. The installed names are
+# links to this binary, so they all use the same build.
+BEAM="$src/.local/bin/beam"
+build_beam() {
   if ! command -v go >/dev/null 2>&1; then
-    if [[ -e $CORE ]] && ! "$CORE" --help 2>/dev/null | grep -q '^Tools: .*\bbeam\b'; then
-      # one from before the Go beam: beam would run it for commands it hasn't got
-      rm -f -- "$CORE"
-      echo "Go isn't installed, so the old beam-core was removed: dlna runs its Python version (with Go, run ./install.sh again)" >&2
-    elif [[ -e $CORE ]]; then
-      echo "Go isn't installed, so beam-core wasn't rebuilt; remove $CORE to use the Python dlna and beam" >&2
-    else
-      echo "Go isn't installed, so dlna runs its Python version (with Go, run ./install.sh again)"
-    fi
-    return 0
+    echo "install.sh: Beam needs Go 1.24 or newer to build Beam." >&2
+    echo "Install Go (https://go.dev/dl/, or your distribution's golang package), then run ./install.sh again. Nothing was installed." >&2
+    exit 1
   fi
-  if (cd "$src/core" && go build -trimpath -o "$CORE.new" ./cmd/beam-core) && mv -f -- "$CORE.new" "$CORE"; then
-    echo "built beam-core"
+  # Built beside it and moved over it only once built: a failed build never takes away a
+  # Beam that works
+  if (cd "$src/core" && go build -trimpath -o "$BEAM.new" ./cmd/beam) && mv -f -- "$BEAM.new" "$BEAM"; then
+    echo "built beam"
   else
-    # and the one an earlier install built: it's older than this checkout, and dlna would run it
-    rm -f -- "$CORE.new" "$CORE"
-    echo "couldn't build beam-core; dlna runs its Python version, and beam all of its bash" >&2
+    rm -f -- "$BEAM.new"
+    if [[ -x $BEAM ]]; then
+      echo "install.sh: couldn't build Beam (go's errors are above), so this update wasn't applied: the binary and the install from before stay; Beam needs Go 1.24 or newer" >&2
+    else
+      echo "install.sh: couldn't build Beam (go's errors are above), so nothing was installed; Beam needs Go 1.24 or newer" >&2
+    fi
+    exit 1
   fi
 }
 
@@ -192,6 +216,10 @@ if [[ $mode == uninstall ]]; then
   exit 0
 fi
 
+build_beam
+if [[ $mode == build ]]; then
+  exit 0
+fi
 skipped=0
 # --dev links the plugin files: first take away a copy an earlier install made
 if (( dev )); then
@@ -237,7 +265,6 @@ if (( ! dev )); then
 fi
 
 prune stale
-build_core
 
 # A plugin copied from here that the repo no longer has
 for d in "$HOME/$PLUGINS"/*/; do
@@ -253,8 +280,12 @@ if command -v omarchy-restart-shell >/dev/null 2>&1; then
   omarchy-restart-shell
 fi
 echo "Installed Beam into $HOME"
-if command -v omarchy >/dev/null 2>&1 && ! omarchy plugin list --json 2>/dev/null | jq -e 'any(.[]; .id == "eyad.beam" and (.enabled == true or .state == "enabled"))' >/dev/null 2>&1; then
-  echo "Put the remote on the bar: omarchy plugin enable eyad.beam"
+if command -v omarchy >/dev/null 2>&1; then
+  widget_status=0
+  "$BEAM" --widget-status >/dev/null 2>&1 || widget_status=$?
+  if (( widget_status == 1 )); then
+    echo "Put the remote on the bar: omarchy plugin enable eyad.beam"
+  fi
 fi
 (( dev )) || echo "After a git pull, run ./install.sh again to update the bar plugin."
 exit "$skipped"

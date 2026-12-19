@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/netdial"
 )
 
 // deadlineConn gives every read and write its own timeout, as a Python socket's
@@ -43,7 +44,7 @@ const replyLimit = 256 * 1024
 // makes an *httpError, even when its Location doesn't parse (http.Client would fail on
 // that before asking whether to follow).
 func transport(timeout time.Duration) *http.Transport {
-	dialer := &net.Dialer{Timeout: timeout}
+	dialer := netdial.Dialer{Timeout: timeout}
 	return &http.Transport{
 		Proxy: nil,
 		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
@@ -68,9 +69,15 @@ type httpError struct {
 func (e *httpError) Error() string { return fmt.Sprintf("HTTP Error %d: %s", e.code, e.reason) }
 
 // urlError is how urllib reports a failure before the reply's headers: "<urlopen error ...>".
-type urlError struct{ reason string }
+// err is what's underneath, for errors.Is (a context's end, say); it isn't said.
+type urlError struct {
+	reason string
+	err    error
+}
 
 func (e *urlError) Error() string { return "<urlopen error " + e.reason + ">" }
+
+func (e *urlError) Unwrap() error { return e.err }
 
 // reasonFor is the text Python gives the OSError behind err.
 func reasonFor(err error) string {
@@ -89,16 +96,23 @@ func reasonFor(err error) string {
 
 // fetch does one request the way urlopen does: the body of a 2xx reply (at most limit
 // bytes when limit > 0), an *httpError for any other status, an *urlError when there's
-// no reply, or the bare OSError text when the body breaks off.
-func fetch(method, url string, body []byte, headers map[string]string, timeout time.Duration,
+// no reply, or the bare OSError text when the body breaks off. A positive timeout is
+// also the budget for the whole exchange, so a TV that trickles a reply cannot keep
+// extending it. The caller's earlier deadline still wins.
+func fetch(ctx context.Context, method, url string, body []byte, headers map[string]string, timeout time.Duration,
 	limit int64) ([]byte, error) {
 	var rd io.Reader
 	if body != nil {
 		rd = bytes.NewReader(body)
 	}
-	req, err := http.NewRequest(method, url, rd)
+	req, err := http.NewRequestWithContext(ctx, method, url, rd)
 	if err != nil {
 		return nil, err
+	}
+	if timeout > 0 {
+		ctx, cancel := context.WithTimeout(ctx, timeout)
+		defer cancel()
+		req = req.WithContext(ctx)
 	}
 	req.Header["User-Agent"] = []string{"beam-core"}
 	req.Header["Accept-Encoding"] = []string{"identity"}
@@ -108,7 +122,7 @@ func fetch(method, url string, body []byte, headers map[string]string, timeout t
 	resp, err := transport(timeout).RoundTrip(req)
 	if err != nil {
 		// wrapped as http.Client.Do wraps it, for reasonFor
-		return nil, &urlError{reasonFor(&neturl.Error{Op: method, URL: url, Err: err})}
+		return nil, &urlError{reasonFor(&neturl.Error{Op: method, URL: url, Err: err}), err}
 	}
 	defer resp.Body.Close()
 	var r io.Reader = resp.Body
@@ -121,11 +135,17 @@ func fetch(method, url string, body []byte, headers map[string]string, timeout t
 		return nil, &httpError{resp.StatusCode, reason, data}
 	}
 	if rerr != nil {
-		return nil, plainError{reasonFor(rerr)}
+		return nil, plainError{reasonFor(rerr), rerr}
 	}
 	return data, nil
 }
 
-type plainError struct{ s string }
+// plainError says s; err, underneath, is for errors.Is.
+type plainError struct {
+	s   string
+	err error
+}
 
 func (e plainError) Error() string { return e.s }
+
+func (e plainError) Unwrap() error { return e.err }

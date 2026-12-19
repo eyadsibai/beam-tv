@@ -1,7 +1,4 @@
-// Package config reads Beam's settings exactly as .local/share/beam/tvcommon.py does:
-// ~/.config/beam/config (shell syntax) over ~/.local/state/beam/learned, TVs merged field
-// by field, and the keys folder beside the config. The contract tests in tests/contract
-// hold both to the same output.
+// Package config reads and writes Beam's plain settings and merges the learned and configured TV fields.
 package config
 
 import (
@@ -116,14 +113,17 @@ var errUnclosed = errors.New("no closing quotation")
 
 // shellWords splits a value the way bash reads it: '...' is literal, "..." and bare words
 // expand $VAR, backslashes escape, # at the start of a word starts a comment.
-func shellWords(text []rune) ([]string, error) {
+func shellWords(text []rune) ([]string, error) { return shellWordsWith(text, os.Getenv) }
+
+// shellWordsWith is shellWords with the variables' values from get.
+func shellWordsWith(text []rune, get func(string) string) ([]string, error) {
 	var words []string
 	var word strings.Builder
 	var lit []rune // characters waiting to be expanded (bare or in double quotes)
 	started := false
 	flush := func() {
 		if len(lit) > 0 {
-			word.WriteString(expand(string(lit)))
+			word.WriteString(expand(string(lit), get))
 			lit = lit[:0]
 		}
 	}
@@ -196,8 +196,8 @@ func shellWords(text []rune) ([]string, error) {
 	return words, nil
 }
 
-// expand replaces $VAR and ${VAR} with the environment's value (unset is empty).
-func expand(text string) string {
+// expand replaces $VAR and ${VAR} with get's value (unset is empty).
+func expand(text string, get func(string) string) string {
 	var b strings.Builder
 	for i := 0; i < len(text); {
 		if text[i] != '$' {
@@ -207,13 +207,13 @@ func expand(text string) string {
 		}
 		if i+1 < len(text) && text[i+1] == '{' {
 			if n := identLen(text[i+2:]); n > 0 && i+2+n < len(text) && text[i+2+n] == '}' {
-				b.WriteString(os.Getenv(text[i+2 : i+2+n]))
+				b.WriteString(get(text[i+2 : i+2+n]))
 				i += n + 3
 				continue
 			}
 		}
 		if n := identLen(text[i+1:]); n > 0 {
-			b.WriteString(os.Getenv(text[i+1 : i+1+n]))
+			b.WriteString(get(text[i+1 : i+1+n]))
 			i += n + 1
 			continue
 		}
@@ -332,6 +332,11 @@ func Settings() (*Dict, error) {
 	if err != nil {
 		return nil, err
 	}
+	return merged(learned, conf), nil
+}
+
+// merged is the learned file's settings under the config's.
+func merged(learned, conf *Dict) *Dict {
 	out := learned.Copy()
 	out.Update(conf)
 	for _, key := range learned.Keys() {
@@ -339,7 +344,7 @@ func Settings() (*Dict, error) {
 			out.Set(key, FormatTV(MergeTV(ParseTV(learned.Value(key)), ParseTV(conf.Value(key)))))
 		}
 	}
-	return out, nil
+	return out
 }
 
 // linkFields are speaker= and sonos=: one setting, the TV's speaker, spelled for its kind.
@@ -376,20 +381,4 @@ func Setting(name, def string) (string, error) {
 		return v, nil
 	}
 	return def, nil
-}
-
-// NeedsMigration says whether there's a settings layout from before Beam (~/.config/media,
-// lgtv or samsungtv) that tvcommon.py hasn't moved over yet. beam-core reads settings but
-// leaves that move to Python, so its commands hand over to the Python ones until it's done.
-func NeedsMigration() bool {
-	if _, err := os.Stat(filepath.Join(filepath.Dir(LearnedFile()), "migrated")); err == nil {
-		return false
-	}
-	base := filepath.Dir(ConfigDir())
-	for _, d := range []string{"media", "lgtv", "samsungtv"} {
-		if _, err := os.Stat(filepath.Join(base, d)); err == nil {
-			return true
-		}
-	}
-	return false
 }

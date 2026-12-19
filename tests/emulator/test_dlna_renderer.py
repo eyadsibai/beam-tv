@@ -7,6 +7,7 @@ the queue moving on) and RenderingControl (volume, mute). Opt-in: see livingroom
 """
 import os
 import signal
+import socket
 import subprocess
 import sys
 import unittest
@@ -26,32 +27,31 @@ class DLNARendererTest(unittest.TestCase):
         cls.home = lr.Home()
         cls.long = lr.make_clip(cls.home.dir / "long clip.mp4", 40)
         cls.short = lr.make_clip(cls.home.dir / "short.mp4", 6, tone=660)
-        cls.dlna = lr.load_tool("dlna")
-        cls.avt = cls.dlna.find_service(lr.DLNA, AVT)
-        cls.rc = cls.dlna.find_service(lr.DLNA, RC)
+        cls.avt = lr.upnp_control(lr.DLNA, AVT)
+        cls.rc = lr.upnp_control(lr.DLNA, RC)
 
     @classmethod
     def tearDownClass(cls):
         cls.home.cleanup()
 
     def setUp(self):
-        self.dlna.soap(self.avt, AVT, "Stop", {"InstanceID": 0}, soft=True)
+        lr.soap(self.avt, AVT, "Stop", {"InstanceID": 0}, soft=True)
 
     # ----- what the renderer says, asked directly -----
 
     def renderer_state(self):
-        return self.dlna.transport_state(self.avt)
+        return lr.upnp_value(lr.soap(self.avt, AVT, "GetTransportInfo", {"InstanceID": 0}, soft=True),
+                             "CurrentTransportState") or "?"
 
     def renderer_position(self):
-        return self.dlna.position(self.avt)[0] or 0
+        return lr.seconds(lr.upnp_value(lr.soap(self.avt, AVT, "GetPositionInfo", {"InstanceID": 0}, soft=True),
+                                        "RelTime")) or 0
 
     def renderer_uri(self):
-        xml = self.dlna.soap(self.avt, AVT, "GetMediaInfo", {"InstanceID": 0}, soft=True) or ""
-        start = xml.find("<CurrentURI>")
-        return xml[start + 12:xml.find("</CurrentURI>")] if start >= 0 else ""
+        return lr.upnp_value(lr.soap(self.avt, AVT, "GetMediaInfo", {"InstanceID": 0}, soft=True), "CurrentURI")
 
     def renderer_mute(self):
-        xml = self.dlna.soap(self.rc, RC, "GetMute", {"InstanceID": 0, "Channel": "Master"})
+        xml = lr.soap(self.rc, RC, "GetMute", {"InstanceID": 0, "Channel": "Master"})
         return "<CurrentMute>1</CurrentMute>" in xml or "<CurrentMute>true</CurrentMute>" in xml
 
     # ----- tv-emulator itself -----
@@ -83,6 +83,29 @@ class DLNARendererTest(unittest.TestCase):
             fcntl.flock(f, fcntl.LOCK_UN)
 
     # ----- discovery and setup -----
+
+    def test_it_answers_a_search_from_its_own_address(self):
+        # As a TV on a network does: Beam takes an answer as being from who sent it. (The
+        # renderer now and then leaves a request unanswered, so it's asked a few times.)
+        request = (b'M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: "ssdp:discover"\r\nMX: 1\r\n'
+                   b"ST: urn:schemas-upnp-org:device:MediaRenderer:1\r\n\r\n")
+        for to in (lr.DLNA, "239.255.255.250"):
+            with self.subTest(to=to), socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+                s.bind((lr.COMPUTER, 0))
+                s.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_IF, socket.inet_aton(lr.COMPUTER))
+                s.settimeout(1)
+                senders = set()
+                for _ in range(5):
+                    s.sendto(request, (to, 1900))
+                    try:
+                        while True:
+                            data, (sender, _) = s.recvfrom(4096)
+                            if f"http://{lr.DLNA}:".encode() in data:
+                                senders.add(sender)
+                    except TimeoutError:
+                        if senders:
+                            break
+                self.assertEqual(senders, {lr.DLNA})
 
     def test_discover_finds_the_renderer(self):
         import json

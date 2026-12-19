@@ -8,20 +8,24 @@ pkgdesc="Beam: control LG, Samsung, Android/Google, Chromecast and DLNA TVs, Son
 arch=('x86_64' 'aarch64')
 url="https://github.com/eyadsibai/beam-tv"
 license=('MIT')
-depends=('python' 'uv' 'jq' 'bash' 'ffmpeg' 'yt-dlp' 'iproute2')
+depends=('ffmpeg')
 optdepends=(
+  'yt-dlp: list YouTube search results and cast web links requiring extraction'
+  'iproute2: fallback neighbour MAC lookup for Wake-on-LAN and discovery'
   'avahi: find LG TVs automatically (LGwebOSTV.local)'
   'sunshine: use the TV as a wireless Hyprland monitor (tv-screen)'
   'hyprland: wireless monitor (tv-screen)'
   'ufw: beam firewall'
-  'libcec: control the TV this computer is plugged into, over HDMI-CEC (cectv)'
-  "mpv: watch the LG TV's screen (lgtv peek)"
-  "openssh: read LG Developer Mode's token (lgtv devmode)"
+  'libcec: control the TV this computer is plugged into, over HDMI-CEC'
+  "mpv: watch the LG TV's screen (beam tv peek)"
+  "openssh: read LG Developer Mode's token (beam devmode fetch)"
   'qrencode: a QR code for the phone remote (beam web)'
   'soco-cli: beam sonos commands beyond volume, mute and playback'
   'quickshell: the remote and caster windows (beam remote --window, beam cast --window)'
 )
 makedepends=('go')
+# Go parity and simulator tests still use these; the installed program does not.
+checkdepends=('python' 'jq' 'iproute2' 'openssl' 'dbus')
 conflicts=('beam-tv-git' 'beam-tv-bin')
 install=beam-tv.install
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
@@ -32,7 +36,7 @@ build() {
   # Arch's Go packaging guidelines: the system's flags, a PIE, no network
   export CGO_CPPFLAGS="${CPPFLAGS}" CGO_CFLAGS="${CFLAGS}" CGO_CXXFLAGS="${CXXFLAGS}" CGO_LDFLAGS="${LDFLAGS}"
   export GOFLAGS="-buildmode=pie -trimpath -ldflags=-linkmode=external -mod=readonly -modcacherw"
-  go build -o beam-core ./cmd/beam-core
+  go build -o beam ./cmd/beam
 }
 
 check() {
@@ -44,5 +48,5 @@ check() {
 
 package() {
   cd "$pkgname-$pkgver"
-  bash packaging/aur/install-files.sh "$pkgdir" core/beam-core "$pkgname"
+  bash packaging/aur/install-files.sh "$pkgdir" core/beam "$pkgname"
 }

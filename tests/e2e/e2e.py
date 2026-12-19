@@ -3,14 +3,14 @@ drive, and in real mode their state, saved before and put back after.
 
 The journeys (test_journeys.py, and test_speaker_journeys.py for a TV whose volume goes to
 a Sonos) run the real entry point, `beam`, as a user would, and check what a user sees:
-beam's own output, and the TV's and speaker's state. Each runs twice: with beam-core beside
-beam (the Go beam does what it has and hands the rest back), and with BEAM_NO_CORE=1 (the
-bash beam and the Python tools alone).
+beam's own output, and the TV's and speaker's state. They run the standalone Go beam from a
+scratch installation, with its compatibility links beside it. Set BEAM_E2E_BEAM to test the
+binary from a staged release; in simulator mode it can also be built from the checkout.
 
 Two targets:
 
-  the simulators (default) tests/sim/lgtv_sim.py on a loopback address of its own, as the
-                           only TV in a scratch config, and two tests/sim/sonos_sim.py
+  the simulators (default) the Go LG simulator (lg-sim) on a loopback address
+                           of its own, as the only TV in a scratch config, and two sonos-sim
                            speakers (den and kitchen), each on port 1400 of a loopback address
                            of its own; the TV is linked to den only in the speaker journeys.
                            The tests also read the simulators' state
@@ -18,11 +18,15 @@ Two targets:
                            The TV's line and pairing key are copied from your config into a
                            scratch one (no speaker, no other TV); its power, volume, mute and
                            what's on screen are saved first and put back at the end, even
-                           after a failure or Ctrl-C. State is read back through beam itself.
+                           after a failure or Ctrl-C. Add BEAM_E2E_WOL=1 for the selected LG's
+                           MAC-specific broadcast (beam on alone; no speaker). Otherwise the
+                           TV must already be on and the power-off journeys skip. Set
+                           BEAM_E2E_SKIP_DEVMODE=1 if no Developer Mode status test is planned.
+                           State is read back through beam itself.
     and a real Sonos       with BEAM_E2E_SPEAKER=<a Sonos's name in your config> as well: that
                            one speaker's address is copied too (the TV must be linked to it,
                            or to none), and the speaker journeys link the TV to it. Its
-                           volume and mute are saved first (by Beam's sonos.py), and put back
+                           volume and mute are saved first (by the speaker command), and put back
                            after each test and at the end, on a failure, at exit and on
                            SIGINT/TERM/HUP. The TV must be on already, and isn't turned
                            off or woken (HDMI-CEC would reach a soundbar). Only volume +-2 (or set to its value +-2) and
@@ -48,8 +52,10 @@ back and then ends the run at once, so no later test touches the TV.
 
   tests/e2e/run                                   the simulator, in its own network namespace
   python3 -B -m unittest discover -s tests/e2e    the same, without the namespace (no WoL)
-  BEAM_E2E_REAL=1 BEAM_E2E_HOST=192.168.1.20 python3 -B -m unittest discover -s tests/e2e -v
-  BEAM_E2E_REAL=1 BEAM_E2E_HOST=192.168.1.20 BEAM_E2E_SPEAKER=arc python3 -B -m unittest discover -s tests/e2e -v
+  BEAM_E2E_BEAM=/path/to/staged/beam BEAM_E2E_REAL=1 BEAM_E2E_WOL=1 \
+    BEAM_E2E_HOST=192.168.1.20 python3 -B tests/e2e/run-real-lg.py
+  BEAM_E2E_BEAM=/path/to/staged/beam BEAM_E2E_REAL=1 BEAM_E2E_SPEAKER=arc \
+    BEAM_E2E_HOST=192.168.1.20 python3 -B -m unittest discover -s tests/e2e -v
   python3 tests/e2e/e2e.py --dry-run-real-config  real mode's config copy, into a temp folder,
                                                   printing what it would contact; connects to nothing
 """
@@ -60,6 +66,7 @@ import os
 import pathlib
 import random
 import re
+import shlex
 import shutil
 import signal
 import socket
@@ -77,30 +84,27 @@ sys.path.insert(0, str(ROOT / "tests" / "contract"))
 import harness  # noqa: E402
 import lg_harness as lg  # noqa: E402
 
-SHARE = harness.SHARE
-BIN = ROOT / ".local" / "bin"
-sys.path.insert(0, str(SHARE))
-import tvcommon  # noqa: E402
 sys.path.insert(0, str(ROOT / "tests"))
 from sealed_network import sealed  # noqa: E402
+from sim.go_sim import sim_binary, SimBinaryError  # noqa: E402
 
 REAL_HOST = os.environ.get("BEAM_E2E_HOST", "").strip()
 REAL_SPEAKER = os.environ.get("BEAM_E2E_SPEAKER", "").strip()   # a Sonos's name in your config, in real mode
 REAL_ASKED = os.environ.get("BEAM_E2E_REAL") == "1"
 REAL = REAL_ASKED and bool(REAL_HOST)   # both, or it's the simulator
-NETNS = os.environ.get("BEAM_E2E_NETNS") == "1"     # set by tests/e2e/run, inside its namespace
-STRICT = lg.STRICT
+REAL_WOL = os.environ.get("BEAM_E2E_WOL") == "1"  # explicit, MAC-specific broadcast for beam on alone
+NETNS_ASKED = os.environ.get("BEAM_E2E_NETNS") == "1"
+NETNS = NETNS_ASKED and sealed()  # verify the runner's namespace
 SIM_MAC = "02:00:00:00:00:20"
 # Power states of a TV that's off but may still answer (Quick Start+), as beam status reports them
 STANDBY = re.compile(r"standby|suspend|^off$", re.I)   # not "Screen Off": that's on, the panel dark
 LATE_BOOT = int(os.environ.get("BEAM_E2E_LATE_BOOT", "60"))   # how long restore waits for a TV still waking
 TV_NAME = "living"
-# The simulated Sonos speakers (tests/sim/sonos_sim.py): the one the TV is linked to in the
+# The simulated Sonos speakers (sonos-sim): the one the TV is linked to in the
 # speaker journeys, and another for -s to pick. Their volume as each journey starts.
 SPEAKER_NAME = "den"
 OTHER_SPEAKER = "kitchen"
 SPEAKER_VOLUME = {SPEAKER_NAME: 25, OTHER_SPEAKER: 40}
-SONOS_SIM = ROOT / "tests" / "sim" / "sonos_sim.py"
 SOCO_CLI = "soco-cli==0.4.82"   # `beam sonos <anything else>` runs its `sonos`; the tests fetch this one with uv
 # What beam and the tools run with: nothing else from this computer is on their PATH. Not
 # systemd-run (a sleep timer would be a unit in your real user manager), notify-send, xdg-open,
@@ -111,26 +115,13 @@ TOOLS = ("bash", "sh", "env", "jq", "sed", "head", "tail", "mktemp", "cat", "rm"
          "realpath")   # realpath: uv's launcher for soco-cli uses it
 # Beam's tools for other kinds of TV: never what these tests should reach. (soco-cli's `sonos`
 # is on the PATH only as the pinned one, run by uv, and only for the simulator; see soco_cli().)
-FENCED = ("samsungtv", "androidtv", "cectv", "tv-screen", "chromecast", "systemd-run")
-IMPLS = ("go", "bash")
+FENCED = ("androidtv", "cectv", "chromecast", "systemd-run")
 
 def is_loopback(host):
     try:
         return ipaddress.ip_address(host).is_loopback
     except ValueError:
         return False
-
-
-def beam_commands():
-    """beam's own command words (its is_command), which never name a TV."""
-    m = re.search(r"is_command\(\) \{\n\s*\[\[ \$1 == @\(([^)]*)\)", (BIN / "beam").read_text())
-    return set(m.group(1).split("|"))
-
-
-def free_port():
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
 
 
 def port_free(port):
@@ -187,13 +178,19 @@ def sonos_host():
 
 
 class SonosSim:
-    """tests/sim/sonos_sim.py as a child process on a loopback address of its own, port 1400,
+    """sonos-sim as a child process on a loopback address of its own, port 1400,
     in a process group of its own, which goes when the run does."""
 
     def __init__(self, name, volume):
         self.name, self.volume = name, volume
+        try:
+            executable = sim_binary("sonos-sim")
+        except SimBinaryError as err:
+            if err.explicit:
+                raise AssertionError(str(err)) from err
+            lg.skip_or_fail(str(err))
         self.host = sonos_host()
-        self.proc = subprocess.Popen([sys.executable, "-B", str(SONOS_SIM), "--host", self.host, "--name", name.title(),
+        self.proc = subprocess.Popen([executable, "--host", self.host, "--name", name.title(),
                                       "--volume", str(volume)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                                      start_new_session=True)
         harness.reap_on_exit(self.proc)
@@ -202,9 +199,13 @@ class SonosSim:
         reader.start()
         reader.join(30)
         line = first[0] if first else None
-        if not line or "Sonos simulator on" not in line:
+        ready = f"Sonos simulator on {self.host}:1400 ({name.title()}); state on :1400/_sim/state\n"
+        if line != ready:
             self.stop()
-            raise RuntimeError(f"sonos_sim.py didn't start (exit status {self.proc.returncode}): {line!r}")
+            why = f"sonos-sim didn't start (exit status {self.proc.returncode}): {line!r}"
+            if os.environ.get("BEAM_SIM_DIR"):
+                raise AssertionError(why)
+            raise RuntimeError(why)
         self.drain = threading.Thread(target=self.proc.stdout.read, daemon=True)
         self.drain.start()
 
@@ -231,20 +232,92 @@ class SonosSim:
         self.proc.stdout.close()
 
 
-_core = None
-_core_failed = None
+_beam = None
 
 
-def beam_core():
-    """beam-core ($BEAM_CORE, or built from core/ once), or None when there's no Go here."""
-    global _core, _core_failed
-    if _core or _core_failed:
-        return _core
-    try:
-        _core = harness.core()
-    except unittest.SkipTest as e:
-        _core_failed = str(e)
-    return _core
+def beam_executable(require_staged=False):
+    """An explicitly staged executable, or the standalone Go beam built from this checkout."""
+    global _beam
+    if require_staged and not os.environ.get("BEAM_E2E_BEAM"):
+        raise RuntimeError("hardware mode needs BEAM_E2E_BEAM=/path/to/staged/beam")
+    if _beam is None:
+        supplied = os.environ.get("BEAM_E2E_BEAM")
+        if supplied:
+            path = pathlib.Path(supplied).resolve(strict=True)
+            if not path.is_file() or not os.access(path, os.X_OK):
+                raise RuntimeError("BEAM_E2E_BEAM must be an executable file")
+            with path.open("rb") as f:
+                if f.read(2) == b"#!":
+                    raise RuntimeError("BEAM_E2E_BEAM must be the actual Go executable, not a wrapper")
+            _beam = path
+        else:
+            go = shutil.which("go")
+            if not go:
+                lg.skip_or_fail("the journeys need Go or BEAM_E2E_BEAM=/path/to/beam")
+            d = pathlib.Path(tempfile.mkdtemp(prefix="beam-e2e-build-"))
+            atexit.register(shutil.rmtree, d, ignore_errors=True)
+            out = d / "beam"
+            subprocess.run([go, "build", "-trimpath", "-o", str(out), "./cmd/beam"],
+                           cwd=ROOT / "core", check=True, timeout=600, env={**os.environ, "CGO_ENABLED": "0"})
+            _beam = out
+    return _beam
+
+
+def install_beam(bin_dir, *, require_staged=False):
+    """Copy the actual release executable, so it can't use a sibling from the real install."""
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    beam = bin_dir / "beam"
+    shutil.copy2(beam_executable(require_staged), beam)
+    for name in ("beam-core", "cast", "dlna", "tv-screen"):
+        (bin_dir / name).symlink_to("beam")
+    return beam
+
+
+def home_env(root, tools):
+    """Only the scratch XDG profile and the explicitly provided PATH."""
+    env = {k: v for k, v in os.environ.items() if k in ("LANG", "LC_ALL", "TERM")}
+    env.update(PATH=str(tools), HOME=str(root), XDG_CONFIG_HOME=str(root / "config"),
+               XDG_STATE_HOME=str(root / "state"), XDG_DATA_HOME=str(root / "share"),
+               XDG_CACHE_HOME=str(root / "cache"), XDG_RUNTIME_DIR=str(root / "run"),
+               XDG_PICTURES_DIR=str(root / "Pictures"), TMPDIR=str(root / "tmp"),
+               DBUS_SESSION_BUS_ADDRESS=f"unix:path={root / 'run/bus'}",
+               DBUS_SYSTEM_BUS_ADDRESS=f"unix:path={root / 'run/bus'}")
+    for key in ("XDG_RUNTIME_DIR", "TMPDIR"):
+        pathlib.Path(env[key]).mkdir(mode=0o700, parents=True, exist_ok=True)
+    return env
+
+
+def read_profiles(beam, env):
+    """The Go program's config-only commands, with discovery and networking turned off."""
+    safe = {**env, "BEAM_NO_DISCOVERY": "1", "HTTP_PROXY": lg.DEAD_PROXY, "HTTPS_PROXY": lg.DEAD_PROXY,
+            "http_proxy": lg.DEAD_PROXY, "https_proxy": lg.DEAD_PROXY, "NO_PROXY": "", "no_proxy": ""}
+    profiles = []
+    for command in ("tvs", "speakers"):
+        p = subprocess.run([str(beam), command, "--json"], env=safe, capture_output=True,
+                           text=True, timeout=30, check=True)
+        rows = json.loads(p.stdout)
+        by_name = {row["name"]: row for row in rows}
+        if len(by_name) != len(rows):
+            raise RuntimeError(f"beam {command} --json returned duplicate profile names")
+        profiles.append(by_name)
+    return tuple(profiles)
+
+
+def read_profile_files(conf_file, learned_file=None):
+    """Parse saved settings with Go using copies. Never run Beam in someone's actual HOME."""
+    with tempfile.TemporaryDirectory(prefix="beam-e2e-profile-") as tmp:
+        root = pathlib.Path(tmp).resolve()
+        harness.reap_home_on_exit(root)
+        harness.remove_on_exit(root)
+        beam = install_beam(root / "bin", require_staged=REAL)
+        env = home_env(root, root / "bin")   # list commands need no other installed programs
+        for src, dest in ((conf_file, root / "config/beam/config"), (learned_file, root / "state/beam/learned")):
+            if src is not None and src.is_file():
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                fd = os.open(dest, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                with os.fdopen(fd, "wb") as f:
+                    f.write(src.read_bytes())
+        return read_profiles(beam, env)
 
 
 HARNESS_SIGNALS = {signal.SIGINT, signal.SIGTERM, signal.SIGHUP}
@@ -271,9 +344,30 @@ def kill_group(proc):
     harness.forget(proc)
 
 
+def real_wake_command(argv, env, info):
+    """Only this explicitly selected LG's WOL; discovery remains off in every other run.
+
+    Beam's LG Wake uses the saved host directly for its Screen Off probe, then its saved
+    MAC for the magic packet. LGTV_HOST pins that probe and prevents remembering another
+    address. The broad BEAM_NO_DISCOVERY guard also disables WOL, so relax it only here.
+    """
+    if tuple(argv[1:]) not in (("on",), ("tv", "on")) or env.get("BEAM_NO_DISCOVERY") != "1":
+        raise AssertionError("only an explicit LG wake can enable the WOL broadcast")
+    name, host, mac = info["name"], info["host"], info["mac"]
+    if ipaddress.ip_address(host).version != 4 or not re.fullmatch(r"[a-fA-F0-9]{2}(?::[a-fA-F0-9]{2}){5}", mac):
+        raise AssertionError("real LG wake needs a literal IPv4 address and a saved MAC")
+    if int(mac[:2], 16) & 1 or mac == "00:00:00:00:00:00":
+        raise AssertionError("real LG wake needs a unicast MAC address")
+    tvs, speakers = read_profiles(pathlib.Path(argv[0]), env)
+    tv = tvs.get(name, {})
+    if (list(tvs) != [name] or speakers or tv.get("kind") != "lg" or tv.get("host") != host
+            or tv.get("mac", "").lower() != mac.lower() or tv.get("speaker") or tv.get("sonos")):
+        raise AssertionError("real LG wake requires only the selected LG's unchanged address and MAC, no speaker")
+    return [argv[0], "-t", name, *argv[1:]], {**env, "LGTV_HOST": host, "BEAM_NO_DISCOVERY": "0"}
+
+
 class Install:
-    """A scratch HOME with Beam installed in it, as install.sh lays it out: bin/beam (a copy,
-    so its beam-core is the one beside it), bin/beam-core, the tools beside them, share/beam."""
+    """A scratch HOME with only the packaged Go beam, its compatibility links and test tools."""
 
     def __init__(self, target):
         self.tmp = tempfile.TemporaryDirectory(prefix="beam-e2e-")
@@ -285,6 +379,7 @@ class Install:
         # Whatever a journey started that's still running when the run ends, even killed
         # outright: a beam web, the cast service, a sleep timer (all with this HOME)
         harness.reap_home_on_exit(self.root)
+        harness.remove_on_exit(self.root)
         self.config_dir = self.root / "config" / "beam"
         self.config = self.config_dir / "config"
         self.keys = self.config_dir / "keys"
@@ -296,27 +391,11 @@ class Install:
         self.pictures.mkdir()
         inst = self.root / "install"
         self.bin_dir = inst / "bin"
-        self.bin_dir.mkdir(parents=True)
-        (inst / "share").mkdir()
-        (inst / "share" / "beam").symlink_to(SHARE)
-        self.beam_path = self.bin_dir / "beam"
-        shutil.copy2(BIN / "beam", self.beam_path)
-        os.utime(self.beam_path, (0, 0))   # beam runs a beam-core only if it's not older than beam
-        # beam-core notes each run, so a test can tell the Go beam was asked (and, with what
-        # it doesn't have, handed the command back to the bash beam); not the harness's own
-        # status checks (BEAM_E2E_HARNESS=1, from status()), which a journey never ran
-        self.core_log = self.root / "core-runs"
-        if beam_core():
-            core = self.bin_dir / "beam-core"
-            core.write_text(f'#!/bin/sh\n[ -n "$BEAM_E2E_HARNESS" ] || echo "$*" >> "{self.core_log}"\n'
-                            f'exec "{beam_core()}" "$@"\n')
-            core.chmod(0o755)
-        for tool in ("cast", "dlna"):
-            (self.bin_dir / tool).symlink_to(BIN / tool)
-        # lgtv notes each run, so a test can tell the Go beam did a command itself
+        self.beam_path = install_beam(self.bin_dir, require_staged=REAL)
+        # A tripwire: the Python lgtv is gone, so anything that still runs one is noted, and fails
         self.lgtv_log = self.root / "lgtv-runs"
         lgtv = self.bin_dir / "lgtv"
-        lgtv.write_text(f'#!/bin/sh\necho "$*" >> "{self.lgtv_log}"\nexec "{BIN / "lgtv"}" "$@"\n')
+        lgtv.write_text(f'#!/bin/sh\necho "$*" >> "{self.lgtv_log}"\necho "lgtv: gone (a test stub)" >&2\nexit 127\n')
         lgtv.chmod(0o755)
         self.tools = self.root / "tools"
         self.tools.mkdir()
@@ -330,7 +409,7 @@ class Install:
                 (self.tools / tool).symlink_to(found)
         lg.stub(self.tools / "avahi-resolve", "import sys; sys.exit(1)\n")   # mDNS finds no TV
         # soco-cli (play, pause, the queue, groups...) only for a simulated speaker: on a real
-        # one it's fenced like the tools below, so beam sonos can only reach Beam's own sonos.py
+        # one it's fenced like the tools below, so beam sonos can only reach Beam's own commands
         if not REAL and soco_cli():
             argv = " ".join(f'"{a}"' for a in soco_cli())
             (self.tools / "sonos").write_text(f'#!/bin/sh\nexec {argv} "$@"\n')
@@ -338,21 +417,16 @@ class Install:
         for tool in FENCED + (("sonos",) if REAL else ()):
             (self.tools / tool).write_text(f'#!/bin/sh\necho "{tool}: not reached in the e2e tests" >&2\nexit 99\n')
             (self.tools / tool).chmod(0o755)
-        keep = ("LANG", "LC_ALL", "TMPDIR", "TERM")
-        self.env = {k: v for k, v in os.environ.items() if k in keep}
-        self.env.update(
-            PATH=f"{self.bin_dir}{os.pathsep}{self.tools}", HOME=str(self.root),
-            XDG_CONFIG_HOME=str(self.root / "config"), XDG_STATE_HOME=str(self.root / "state"),
-            XDG_DATA_HOME=str(self.root / "share"), XDG_CACHE_HOME=str(self.root / "cache"),
-            XDG_RUNTIME_DIR=str(self.runtime), XDG_PICTURES_DIR=str(self.pictures),
-            PYTHONDONTWRITEBYTECODE="1", **lg.uv_dirs())
+        self.env = home_env(self.root, f"{self.bin_dir}{os.pathsep}{self.tools}")
+        self.env.update(PYTHONDONTWRITEBYTECODE="1", **lg.uv_dirs())
         if NETNS:
             self.env["UV_OFFLINE"] = "1"   # what uv needs was fetched before the namespace
         # No LAN discovery (mDNS, SSDP) and no Wake-on-LAN past loopback, except where nothing
         # can get out: inside tests/e2e/run's namespaces (checked by sealed(): only loopback and
         # TEST-NET dummies, and the host's mDNS and D-Bus sockets hidden), whose Wake-on-LAN
-        # journey needs the real broadcast. Real mode, asked for by hand, is as installed.
-        if not REAL and not (NETNS and sealed()):
+        # journey needs the real broadcast. Real mode is also direct-address only, with
+        # an explicit, independently checked wake exception for beam on alone.
+        if REAL or not NETNS:
             self.env["BEAM_NO_DISCOVERY"] = "1"
         self.target = target
         target.configure(self)
@@ -360,7 +434,7 @@ class Install:
     def cleanup(self):
         self.kill_running()   # a run a Ctrl-C cut short (it's in a group of its own, so it didn't get it)
         try:
-            self.run("cast", "quit", impl="bash", timeout=30)   # the cast service, if a test started it
+            self.run("cast", "quit", timeout=30)   # the cast service, if a test started it
         except (OSError, subprocess.SubprocessError) as e:
             print(f"e2e: cast quit: {e}", file=sys.stderr, flush=True)
         finally:
@@ -371,10 +445,10 @@ class Install:
 
     # Each beam run is a process group of its own (a session: no terminal, stdin /dev/null
     # unless given), so kill_running() can end it with everything it started: on a signal,
-    # nothing a journey ran (a sonos.py SetVolume) may land after the restore.
-    def run(self, *args, impl="go", env=None, input=None, timeout=90, text=True):
-        """beam <args>, as the user runs it. impl "bash" sets BEAM_NO_CORE=1."""
-        with self.popen(*args, impl=impl, env=env, stdin=subprocess.PIPE if input is not None else subprocess.DEVNULL,
+    # nothing a journey ran (a speaker's SetVolume) may land after the restore.
+    def run(self, *args, env=None, input=None, timeout=90, text=True):
+        """beam <args>, as the user runs it."""
+        with self.popen(*args, env=env, stdin=subprocess.PIPE if input is not None else subprocess.DEVNULL,
                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=text) as proc:
             try:
                 out, err = proc.communicate(input, timeout=timeout)
@@ -388,10 +462,19 @@ class Install:
                     harness.forget(proc)
         return subprocess.CompletedProcess(proc.args, proc.returncode, out, err)
 
-    def popen(self, *args, impl="go", env=None, **kw):
+    def popen(self, *args, env=None, launcher=None, **kw):
         e = {**self.env, **(env or {})}
-        if impl == "bash":
-            e["BEAM_NO_CORE"] = "1"
+        # The restoration drill can hold up a run before it reaches the packaged beam.
+        argv = [str(self.beam_path), *map(str, args)]
+        if REAL:
+            if e.get("BEAM_NO_DISCOVERY") != "1":
+                raise AssertionError("real LG journeys must not enable discovery")
+            if REAL_WOL and args in (("on",), ("tv", "on")):
+                argv, e = real_wake_command(argv, e, self.target.info)
+        if launcher is not None:
+            if REAL:
+                raise AssertionError("the restore drill's launcher is for the simulator only")
+            argv.insert(0, str(launcher))
         kw.setdefault("start_new_session", True)
         # Spawned and noted with the harness's signals held back, so on_signal's kill_running()
         # can't run between the two and miss it. The mask is inherited across exec, so the
@@ -400,7 +483,7 @@ class Install:
         try:
             with self.procs_lock:
                 self.spawning = True
-                proc = subprocess.Popen([*UNBLOCK, str(self.beam_path), *map(str, args)], env=e, cwd=self.root, **kw)
+                proc = subprocess.Popen([*UNBLOCK, *argv], env=e, cwd=self.root, **kw)
                 if kw["start_new_session"]:   # its group goes when the run does, even killed
                     harness.reap_on_exit(proc)
                 over = {p for p in self.procs if p.returncode is not None}
@@ -425,23 +508,23 @@ class Install:
         for proc in procs:
             kill_group(proc)
 
-    def core_runs(self):
-        """What beam-core was run with, one line each ("beam vol up"), since the log was cleared."""
-        try:
-            return self.core_log.read_text().splitlines()
-        except FileNotFoundError:
-            return []
-
     def lgtv_runs(self):
         try:
             return self.lgtv_log.read_text().splitlines()
         except FileNotFoundError:
             return []
 
-    def status(self, impl="go"):
-        """beam status --json's TV, or fails. Not noted in core_runs(): it's the harness's look
-        at the TV (a real TV's state(), and the restore's), not a step of the journey."""
-        p = self.run("status", "--json", impl=impl, env={"BEAM_E2E_HARNESS": "1"})
+    def assert_no_lgtv(self):
+        """A test's cleanup: nothing ran an lgtv (the tripwire's), not even in the background
+        or behind || true, where the run's own exit status wouldn't show it."""
+        runs = self.lgtv_runs()
+        self.lgtv_log.unlink(missing_ok=True)
+        if runs:
+            raise AssertionError(f"something ran lgtv, which is gone: {runs}")
+
+    def status(self):
+        """beam status --json's TV, or fails."""
+        p = self.run("status", "--json")
         if p.returncode:
             raise AssertionError(f"beam status --json: {p.returncode} {p.stderr}")
         return json.loads(p.stdout)["tv"]
@@ -450,29 +533,41 @@ class Install:
         """The scratch home is all beam can see: no real config, no real TV."""
         for k in ("BEAM_TV", "LGTV_HOST", "BEAM_SPEAKER", "BEAM_SONOS", "CAST_HOST"):
             assert k not in self.env, f"{k} leaked into the test environment"
-        for k in ("HOME", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_RUNTIME_DIR"):
+        for k in ("HOME", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME",
+                  "XDG_RUNTIME_DIR", "XDG_PICTURES_DIR", "TMPDIR"):
             assert pathlib.Path(self.env[k]).resolve().is_relative_to(self.root), f"{k} isn't in the scratch home"
-        if not REAL:
-            tvs = tvcommon.tvs(tvcommon.read_settings(self.config))
+        tvs, speakers = read_profiles(self.beam_path, self.env)
+        if REAL:
+            name = self.target.info["name"]
+            if list(tvs) != [name]:
+                raise AssertionError("scratch config must contain only the selected TV")
+            tv = tvs[name]
+            if tv.get("kind") != "lg" or tv.get("host") != REAL_HOST or tv.get("speaker") or tv.get("sonos"):
+                raise AssertionError("scratch config must point directly at the selected LG, with no linked speaker")
+            speaker = self.target.speaker
+            if list(speakers) != ([speaker["name"]] if speaker else []):
+                raise AssertionError("scratch config must contain only an explicitly selected speaker, if any")
+            if speaker:
+                spk = speakers[speaker["name"]]
+                if spk.get("kind") != "sonos" or spk.get("host") != speaker["host"]:
+                    raise AssertionError("scratch config does not match the explicitly selected Sonos")
+        else:
             assert tvs, "no TV in the scratch config"
             for tv in tvs.values():
                 assert is_loopback(tv.get("host", "")), f"the scratch config points past loopback: {tv}"
-            for spk in tvcommon.all_speakers(tvcommon.read_settings(self.config)).values():
+            for spk in speakers.values():
                 assert is_loopback(spk.get("host", "")), f"the scratch config points past loopback: {spk}"
 
 
 # ---------- the simulator ----------
 
 class SimTarget:
-    """tests/sim/lgtv_sim.py as the TV called living, with its DLNA renderer (for beam
+    """The Go LG simulator as the TV called living, with its DLNA renderer (for beam
     cast) and, inside tests/e2e/run's namespace, its Wake-on-LAN listener."""
 
     real = False
 
     def __init__(self):
-        lg.python_lgtv()   # the Python lgtv can start (or the tests skip), with what uv needs
-        if not shutil.which("jq"):
-            lg.skip_or_fail("beam needs jq")
         try:
             self.sim = lg.Sim("--dlna", "--mac", SIM_MAC, *(("--wol",) if NETNS else ()))
         except RuntimeError as e:
@@ -508,7 +603,7 @@ class SimTarget:
         # HTTPS (YouTube, developer.lge.com) goes to a proxy that isn't there, so no test reaches the
         # internet even one that goes wrong; loopback is reached directly
         inst.env.update(https_proxy=lg.DEAD_PROXY, HTTPS_PROXY=lg.DEAD_PROXY, http_proxy=lg.DEAD_PROXY,
-                        HTTP_PROXY=lg.DEAD_PROXY, DLNA_PORT=str(free_port()),
+                        HTTP_PROXY=lg.DEAD_PROXY, DLNA_PORT=str(harness.free_port()),
                         LGTV_DEVMODE_URL=f"http://{self.host}:1817")   # LG's Developer Mode server, simulated
         self.no_proxy()
         self.write_config()
@@ -529,7 +624,7 @@ class SimTarget:
         self.inst.write_config("".join(lines))
 
     def pair(self):
-        p = self.inst.run("tv", "pair", impl="bash")
+        p = self.inst.run("tv", "pair")
         if p.returncode:
             raise AssertionError(f"pairing with the simulator: {p.returncode} {p.stdout} {p.stderr}")
 
@@ -573,27 +668,21 @@ def real_settings(home=None):
     home = pathlib.Path(home or pathlib.Path.home())
     conf_dir = pathlib.Path(os.environ.get("XDG_CONFIG_HOME") or home / ".config") / "beam"
     state_dir = pathlib.Path(os.environ.get("XDG_STATE_HOME") or home / ".local" / "state") / "beam"
-    learned = tvcommon.read_settings(state_dir / "learned")
-    conf = tvcommon.read_settings(conf_dir / "config")
-    out = learned | conf
-    for key in learned.keys() & conf.keys():
-        if key.startswith("BEAM_TV_"):
-            out[key] = tvcommon.format_tv(tvcommon.merge_tv(tvcommon.parse_tv(learned[key]), tvcommon.parse_tv(conf[key])))
-    return conf_dir, out
+    tvs, speakers = read_profile_files(conf_dir / "config", state_dir / "learned")
+    return conf_dir, tvs, speakers
 
 
-def real_speaker(tv, want, settings, conf_dir):
+def real_speaker(tv, want, spk, conf_dir):
     """The Sonos called `want` in the real settings, {"name", "host"}: it must be a Sonos, and
     the TV's own speaker (or the TV must have none, when it's linked to it in the scratch
     config only)."""
-    spk = tvcommon.all_speakers(settings)
     if want not in spk:
         known = ", ".join(f"{n} ({d.get('kind')} {d.get('host')})" for n, d in spk.items()) or "none"
         raise SystemExit(f"no speaker called {want!r} in {conf_dir / 'config'} (known: {known})")
     d = spk[want]
     if d.get("kind") != "sonos":
         raise SystemExit(f"{want} is a {d.get('kind')} speaker; real-Sonos mode needs a Sonos")
-    linked = tvcommon.linked_speaker(tv)
+    linked = tv.get("speaker") or tv.get("sonos")
     if linked and linked != want:
         raise SystemExit(f"{tv['name']} sends its volume to {linked}, not {want}: name that one in BEAM_E2E_SPEAKER")
     if not d.get("host"):
@@ -601,37 +690,49 @@ def real_speaker(tv, want, settings, conf_dir):
     return {"name": want, "host": d["host"]}
 
 
-def copy_real_config(dest_config_dir, host, home=None, speaker=None):
+def copy_real_config(dest_config_dir, host, home=None, speaker=None, include_devmode=True):
     """The LG TV at host, copied from the real config into dest_config_dir: its line alone
     (kind, address, MAC; no speaker link), its pairing key and its Developer Mode token.
     With `speaker` (a Sonos's name), that one speaker's definition too, for the speaker
     journeys to link the TV to; every other TV and speaker is left out. Returns
     {"name", "host", "mac", "files", "speaker": {"name", "host"} or None}."""
-    conf_dir, s = real_settings(home)
-    tvs = tvcommon.tvs(s)
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        raise SystemExit("real LG mode needs the TV's literal IP address, not a host name") from None
+    conf_dir, tvs, speakers = real_settings(home)
     found = [tv for tv in tvs.values() if tv.get("kind") == "lg" and tv.get("host") == host]
     if not found:
-        known = ", ".join(f"{n} ({t.get('kind')} {t.get('host')})" for n, t in tvs.items()) or "none"
-        raise SystemExit(f"no LG TV at {host} in {conf_dir / 'config'} (known: {known})")
+        raise SystemExit(f"no LG TV at the selected address in {conf_dir / 'config'}")
+    if len(found) != 1:
+        raise SystemExit("real LG mode needs one saved LG profile for the selected address")
     tv = found[0]
     name = tv["name"]
-    spk = real_speaker(tv, speaker, s, conf_dir) if speaker else None
+    spk = real_speaker(tv, speaker, speakers, conf_dir) if speaker else None
+    for device_name in (name, speaker) if speaker else (name,):
+        if not re.fullmatch(r"[a-z0-9_]+", device_name):
+            raise SystemExit("unsafe device name in the selected profile")
     key = conf_dir / "keys" / f"{name}.lg-client-key"
-    if not key.is_file():
+    if not key.is_file() or not key.read_bytes().strip():
         raise SystemExit(f"{name} has no pairing key ({key}); pair it with beam first")
     dest = pathlib.Path(dest_config_dir)
     (dest / "keys").mkdir(parents=True, exist_ok=True, mode=0o700)
     line = f"lg {host}" + (f" mac={tv['mac']}" if tv.get("mac") else "")
-    (dest / "config").write_text(f'BEAM_TV={name}\nBEAM_TV_{name}="{line}"\n'
-                                 + (f"BEAM_SONOS_{spk['name']}={spk['host']}\n" if spk else ""))
+    (dest / "config").write_text(f'BEAM_TV={name}\nBEAM_TV_{name}={shlex.quote(line)}\n'
+                                 + (f"BEAM_SONOS_{spk['name']}={shlex.quote(spk['host'])}\n" if spk else ""))
+    (dest / "config").chmod(0o600)
     files = [dest / "config"]
-    for suffix in ("lg-client-key", "lg-devmode-token"):
+    suffixes = ("lg-client-key", "lg-devmode-token") if include_devmode else ("lg-client-key",)
+    for suffix in suffixes:
         src = conf_dir / "keys" / f"{name}.{suffix}"
         if src.is_file():
             out = dest / "keys" / src.name
             fd = os.open(out, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
             with os.fdopen(fd, "wb") as f:
                 f.write(src.read_bytes())
+            # The LG driver's Screen Off probe treats a recently used pairing key
+            # differently. Copying it must not make a stale key look recently used.
+            os.utime(out, ns=(src.stat().st_atime_ns, src.stat().st_mtime_ns))
             files.append(out)
     return {"name": name, "host": host, "mac": tv.get("mac", ""), "files": [str(f) for f in files], "speaker": spk}
 
@@ -648,9 +749,6 @@ class RealTarget:
     real = True
 
     def __init__(self):
-        if not shutil.which("jq"):
-            raise unittest.SkipTest("beam needs jq")
-        lg.python_lgtv()
         self.host = REAL_HOST
         self.second = None
         self.saved = None
@@ -660,7 +758,8 @@ class RealTarget:
 
     def configure(self, inst):
         self.inst = inst
-        self.info = copy_real_config(inst.config_dir, self.host, speaker=REAL_SPEAKER or None)
+        self.info = copy_real_config(inst.config_dir, self.host, speaker=REAL_SPEAKER or None,
+                                     include_devmode=os.environ.get("BEAM_E2E_SKIP_DEVMODE") != "1")
         self.speaker = self.info["speaker"]
         self.speaker_name = self.speaker["name"] if self.speaker else None
         global TV_NAME
@@ -677,8 +776,8 @@ class RealTarget:
             raise AssertionError(f"on a real TV the only speaker is {self.speaker_name}, not {link}")
         line = f"lg {self.host}" + (f" mac={self.info['mac']}" if self.info["mac"] else "") + (f" sonos={link}" if link else "")
         name = self.info["name"]
-        spk = f"BEAM_SONOS_{self.speaker['name']}={self.speaker['host']}\n" if self.speaker else ""
-        self.inst.write_config(f"BEAM_TV={current or name}\nBEAM_TV_{name}=\"{line}\"\n{spk}" + "".join(extra))
+        spk = f"BEAM_SONOS_{self.speaker['name']}={shlex.quote(self.speaker['host'])}\n" if self.speaker else ""
+        self.inst.write_config(f"BEAM_TV={current or name}\nBEAM_TV_{name}={shlex.quote(line)}\n{spk}" + "".join(extra))
 
     def pair(self):
         pass   # the key was copied
@@ -702,18 +801,28 @@ class RealTarget:
         return {"power": power, "on": self.is_on(tv), "volume": tv.get("volume"), "muted": tv.get("muted"),
                 "app": tv.get("app") or ""}
 
-    # -- the speaker (BEAM_E2E_SPEAKER), read and set by Beam's own sonos.py at its address,
+    # -- the speaker (BEAM_E2E_SPEAKER), read and set by the speaker command at its address,
     # whatever the scratch config says at the time --
 
     SONOS_COMMANDS = ("volume", "mute")   # all a real speaker is asked or told here: never play, group, queue
 
     def sonos(self, *args):
         if not args or args[0] not in self.SONOS_COMMANDS:
-            raise AssertionError(f"sonos.py {' '.join(map(str, args))}: not on a real speaker")
-        p = subprocess.run([sys.executable, "-B", str(SHARE / "sonos.py"), self.speaker["host"], *map(str, args)],
-                           capture_output=True, text=True, env=self.inst.env, timeout=30, check=False)
+            raise AssertionError(f"speaker sonos {' '.join(map(str, args))}: not on a real speaker")
+        # The restore must still reach this speaker if a journey changed the TV's config.
+        # Use a separate profile with only the saved speaker address and its explicit name.
+        with tempfile.TemporaryDirectory(prefix="speaker-", dir=self.inst.root) as tmp:
+            root = pathlib.Path(tmp)
+            conf = root / "config/beam/config"
+            conf.parent.mkdir(parents=True)
+            name, host = self.speaker["name"], self.speaker["host"]
+            conf.write_text(f"BEAM_SONOS_{name}={shlex.quote(host)}\n")
+            conf.chmod(0o600)
+            env = home_env(root, self.inst.bin_dir)
+            env["BEAM_NO_DISCOVERY"] = "1"
+            p = self.inst.run("-s", name, "sonos", *args, env=env, timeout=30)
         if p.returncode:
-            raise AssertionError(f"sonos.py {self.speaker['host']} {' '.join(map(str, args))}: {p.returncode} {p.stderr}")
+            raise AssertionError(f"speaker sonos {self.speaker['host']} {' '.join(map(str, args))}: {p.returncode} {p.stderr}")
         return p.stdout.strip()
 
     def speaker_state(self, name=None):
@@ -784,10 +893,10 @@ class RealTarget:
                 sys.stderr.flush()
                 os._exit(128 + signum)
 
-    def step(self, what, *args, timeout=90, impl="go"):
+    def step(self, what, *args, timeout=90):
         """One beam command of the restore; raises Unrestorable(what) when it fails."""
         try:
-            p = self.inst.run(*args, timeout=timeout, impl=impl)
+            p = self.inst.run(*args, timeout=timeout)
         except (OSError, subprocess.SubprocessError) as e:
             raise Unrestorable(f"{what}: {e}") from None
         if p.returncode:
@@ -831,6 +940,8 @@ class RealTarget:
             raise RuntimeError(f"real-Sonos mode stopped before any test: the TV is {tv.get('power') or 'off'}; "
                                "turn it on first (waking it, and turning it off again, would reach a soundbar "
                                "over HDMI-CEC)")
+        if REAL and not self.is_on(tv) and not REAL_WOL:
+            raise RuntimeError("real LG mode needs the TV on, or BEAM_E2E_WOL=1 to wake it explicitly")
         if self.speaker:
             self.save_speaker()
         known = bool(tv.get("reachable"))   # an off TV says nothing of its volume or app
@@ -874,11 +985,10 @@ class RealTarget:
                 self.step("wake the TV", "on")
                 self.wait_on(True)
         except Unrestorable as e:
-            print(f"e2e: after the test, couldn't wake the TV: {e}", file=sys.stderr, flush=True)
-            return
+            raise Unrestorable(f"after the test, couldn't wake the TV: {e}") from None
         failed += self.put_back(self.saved)
         if failed:
-            print("e2e: after the test, couldn't put back: " + "; ".join(failed), file=sys.stderr, flush=True)
+            raise Unrestorable("after the test, couldn't put back: " + "; ".join(failed))
 
     def unlink_speaker(self):
         """The scratch config without the TV's speaker link, if a test left it linked (a
@@ -908,6 +1018,15 @@ class RealTarget:
                 failed.append(str(e))
             except Exception as e:   # noqa: BLE001 - every step gets its try
                 failed.append(f"{what}: {e!r}")
+        if REAL and not failed:
+            def matches():
+                tv = self.tv()
+                return tv and all(tv.get(k) == s[k] for k in ("app", "volume", "muted") if s.get(k) is not None)
+
+            try:
+                wait_for(matches, timeout=30, what="the saved app, volume and mute to be read back")
+            except AssertionError as e:
+                failed.append(str(e))
         return failed
 
     def open(self, app):
@@ -956,8 +1075,8 @@ class RealTarget:
 
         # First what could act on the TV later: a sleep timer, the cast service
         attempt("cancel the sleep timer", lambda: self.step("cancel the sleep timer", "tv", "off", "--cancel",
-                                                            impl="bash", timeout=30))
-        attempt("stop casting", lambda: self.step("stop casting", "cast", "quit", impl="bash", timeout=30))
+                                                            timeout=30))
+        attempt("stop casting", lambda: self.step("stop casting", "cast", "quit", timeout=30))
         def on_now():
             """True or False from a status that worked; None (and noted) when none did."""
             try:
@@ -974,6 +1093,10 @@ class RealTarget:
                 failed += self.put_back(s)
                 if s["screen_off"]:
                     attempt("the screen off", lambda: self.step("the screen off", "tv", "screen", "off"))
+                    if REAL:
+                        attempt("verify the screen is off", lambda: wait_for(
+                            lambda: (self.tv() or {}).get("power") == "Screen Off", timeout=30,
+                            what="Screen Off to be read back"))
             elif on is False:
                 failed.append("the TV isn't on, so its app, volume and mute weren't put back")
         else:
@@ -990,8 +1113,9 @@ class RealTarget:
                 failed += self.put_back(s)
                 attempt("turn the TV off", lambda: (self.step("turn the TV off", "off"), self.wait_on(False, 30)))
         if failed:
-            print("e2e: COULDN'T PUT THE TV BACK as it was. Failed: " + "; ".join(failed) + f". It was: {s}",
-                  file=sys.stderr, flush=True)
+            message = "e2e: COULDN'T PUT THE TV BACK as it was. Failed: " + "; ".join(failed) + f". It was: {s}"
+            print(message, file=sys.stderr, flush=True)
+            raise Unrestorable(message)
         else:
             print(f"e2e: put the TV back: {s}", file=sys.stderr, flush=True)
 
@@ -1014,11 +1138,18 @@ def session():
         if REAL_ASKED and not REAL_HOST:
             raise unittest.SkipTest("BEAM_E2E_REAL=1 needs BEAM_E2E_HOST=<the TV's address> too; "
                                     "nothing ran (not even the simulator)")
+        if NETNS_ASKED and not NETNS:
+            lg.skip_or_fail("the requested e2e network namespace isn't sealed")
+        beam_executable(require_staged=REAL)
         target = RealTarget() if REAL else SimTarget()
         inst = None
         try:
             inst = Install(target)
             inst.check_sandbox()
+            if REAL and REAL_WOL:
+                # Refuse before saving or changing the TV if a wake later on could
+                # not use the selected MAC (not after a test has turned it off).
+                real_wake_command([str(inst.beam_path), "on"], inst.env, target.info)
             target.pair()
             if REAL:
                 target.save()
@@ -1055,14 +1186,16 @@ def dry_run_real_config():
     """Real mode's config copy, into a temp folder: prints what the tests would contact."""
     host = REAL_HOST
     if not host:
-        conf_dir, s = real_settings()
-        lgs = [t for t in tvcommon.tvs(s).values() if t.get("kind") == "lg"]
+        conf_dir, tvs, _ = real_settings()
+        lgs = [t for t in tvs.values() if t.get("kind") == "lg"]
         if not lgs:
             raise SystemExit(f"no LG TV in {conf_dir / 'config'}")
         host = lgs[0]["host"]
         print(f"(BEAM_E2E_HOST isn't set: using the first LG TV in the config, {host})")
     with tempfile.TemporaryDirectory(prefix="beam-e2e-dry-") as d:
-        info = copy_real_config(pathlib.Path(d) / "config" / "beam", host, speaker=REAL_SPEAKER or None)
+        root = pathlib.Path(d).resolve()
+        harness.remove_on_exit(root)
+        info = copy_real_config(root / "config" / "beam", host, speaker=REAL_SPEAKER or None, include_devmode=False)
         conf_file = pathlib.Path(d) / "config" / "beam" / "config"
         conf = conf_file.read_text()
         print(f"would test the TV called {info['name']} at {info['host']} (MAC {info['mac'] or 'not saved'})")
@@ -1074,10 +1207,8 @@ def dry_run_real_config():
             print("no speaker (BEAM_E2E_SPEAKER isn't set): the speaker journeys skip")
         print("scratch config:\n  " + conf.strip().replace("\n", "\n  "))
         print("copied: " + ", ".join(pathlib.Path(f).name for f in info["files"]))
-        settings = tvcommon.read_settings(conf_file)
-        others = [n for n in tvcommon.tvs(settings) if n != info["name"]]
-        assert not others, others
-        speakers = tvcommon.all_speakers(settings)
+        tvs, speakers = read_profile_files(conf_file)
+        assert list(tvs) == [info["name"]], tvs
         assert list(speakers) == ([spk["name"]] if spk else []), speakers
         # the TV's link is made by the speaker journeys alone, in their own scratch config
         assert "sonos=" not in conf and "speaker=" not in conf and "BEAM_SPEAKER" not in conf
@@ -1087,13 +1218,13 @@ def dry_run_real_config():
 
 
 def prepare():
-    """What tests/e2e/run does before it enters its network namespace, where there's no
-    network: uv fetches what lgtv, the LG simulator and soco-cli need."""
-    lg.python_lgtv()
+    """Before the sealed network: resolve the native LG and Sonos simulators
+    and warm soco-cli's dependencies."""
     argv = lg.sim_argv()
     p = subprocess.run([*argv, "--help"], capture_output=True, text=True, timeout=300, check=False)
     if p.returncode:
         raise SystemExit(f"the LG simulator can't start: {p.stderr.strip()}")
+    sim_binary("sonos-sim")
     if not soco_cli():
         print(f"e2e: uv couldn't fetch {SOCO_CLI}: the journeys through soco-cli will skip", file=sys.stderr)
 

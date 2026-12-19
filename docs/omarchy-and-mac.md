@@ -22,6 +22,8 @@ A link pasted into any box of the remote or the caster plays: a YouTube video op
 
 For a TV controlled over HDMI-CEC, the remote keeps what works through the cable (power, volume, the D-pad, Back, Home, play and pause) and a **Show this computer** button that switches the TV to it; the touchpad, typing, app buttons, screenshots and the Cast tab are hidden.
 
+If an LG TV drops the connection used for buttons and the touchpad, the remote reconnects automatically, even when the TV still reports that it is on.
+
 On an Android TV, which has no pointer, the remote's touchpad moves the focus instead: swipe for arrow keys, click for OK, scroll a row at a time ([more](using-beam.md#the-touchpad-on-an-android-tv)). With the TV's [network debugging](using-beam.md#android-tv-network-debugging-adb) on, the screenshot and live-view buttons work too, the panel names what's playing, and the remote shows its title and position.
 
 ## On the Omarchy bar

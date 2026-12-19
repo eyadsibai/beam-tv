@@ -1,0 +1,188 @@
+package samsung
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/eyadsibai/beam-tv/core/internal/device"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
+)
+
+// beam pair: pair with the TV again, as samsungtv pair did.
+
+// PairingHelp explains how to restore a prompt using the TV's Device List.
+const PairingHelp = "If the prompt didn't appear, remove Beam from the TV's Settings > General > External Device Manager > " +
+	"Device Connect Manager > Device List, then pair again. Deleting Beam's token doesn't clear that list."
+
+// Pair pairs with the TV (device.Pairer): it checks the TV answers REST, says to accept
+// the prompt on out, and pairs into a file of this attempt's own, which replaces the
+// TV's token only once the TV has let Beam in, so a pairing that fails leaves the old
+// token as it was. A TV that lets Beam in without issuing a token leaves none. The line
+// to print after is "paired." or "connected (this TV didn't issue a token).".
+func (d *Driver) Pair(ctx context.Context, out io.Writer) (string, error) {
+	h, err := d.address()
+	if err != nil {
+		return "", err
+	}
+	d.tighten()
+	in, ok := d.deviceInfo(ctx, h, 3*time.Second)
+	if !ok {
+		return "", device.Errorf(device.ErrUnreachable, h+" doesn't look like a Samsung TV that's on")
+	}
+	token, err := d.tokenFile()
+	if err != nil {
+		return "", device.Errorf(device.ErrCantDo, err.Error())
+	}
+	paired, err := d.pairInto(ctx, token, out)
+	if err != nil {
+		return "", err
+	}
+	d.remember(in.dev)
+	return pairedLine(paired), nil
+}
+
+func pairedLine(paired bool) string {
+	if paired {
+		return "paired."
+	}
+	return "connected (this TV didn't issue a token)."
+}
+
+// PairAt pairs with the TV at addr, whichever TV d is (device.AddressPairer), as samsungtv
+// pair <ip> did: one that says it's on, whose token goes in the file of the name it has in
+// the config, or will have. Only once it has paired is it added to the config (or found
+// there) and made the current TV, so a pairing that fails leaves the config as it was.
+func (d *Driver) PairAt(ctx context.Context, addr string, out io.Writer) (string, error) {
+	if override() != "" {
+		return "", device.Errorf(device.ErrCantDo, "SAMSUNGTV_HOST and an address to pair both name a TV; "+
+			"unset SAMSUNGTV_HOST, or run beam pair without an address")
+	}
+	return d.pairAt(ctx, addr, out)
+}
+
+// PairForSetup pairs the TV that setup found. A matching override still names that TV.
+func (d *Driver) PairForSetup(ctx context.Context, addr string, out io.Writer) (string, error) {
+	if host := override(); host != "" && host != addr {
+		return "", device.Errorf(device.ErrCantDo, "SAMSUNGTV_HOST points at a different TV; unset it, then run beam setup again")
+	}
+	return d.pairAt(ctx, addr, out)
+}
+
+func (d *Driver) pairAt(ctx context.Context, addr string, out io.Writer) (string, error) {
+	d.tighten()
+	in, ok := d.deviceInfo(ctx, addr, 3*time.Second)
+	if !ok || !in.described || !poweredOn(in.dev) {
+		return "", device.Errorf(device.ErrUnreachable, addr+" doesn't look like a Samsung TV that's on")
+	}
+	name, err := config.NameFor("samsung", addr, d.name)
+	if err != nil {
+		return "", device.Errorf(device.ErrCantDo, err.Error())
+	}
+	at := *d
+	at.name, at.host = name, addr
+	at.tighten()
+	tmp, paired, err := at.pairTemp(ctx, at.mainToken(), out)
+	if err != nil {
+		return "", err
+	}
+	defer os.Remove(tmp)
+	// Into the config before its token is put in place: if it can't be saved, no token is
+	// left behind, nor one it had replaced
+	if at.name, err = config.AdoptTV("samsung", addr, d.name); err != nil {
+		return "", device.Errorf(device.ErrCantDo, "can't save the TV in Beam's settings: "+osText(err))
+	}
+	if err := place(tmp, at.mainToken(), paired); err != nil {
+		return "", err
+	}
+	os.Setenv("BEAM_TV", at.name) // the TV this run, and remember, work on
+	at.remember(in.dev)
+	return pairedLine(paired) + stillPicks(at.name), nil
+}
+
+// stillPicks is what to add when name, just adopted, isn't the current TV after all: a
+// read-only config's own BEAM_TV wins over what Beam saves beside it. "" when it is.
+func stillPicks(name string) string {
+	conf, err := config.ReadSettings(config.ConfigFile())
+	if err != nil {
+		return ""
+	}
+	was := conf.Value("BEAM_TV")
+	if was == "" || was == name {
+		return ""
+	}
+	return fmt.Sprintf("\nyour config (%s) is read-only and still picks %s: set BEAM_TV=%s there, or name the TV (beam -t %s ...)",
+		config.ConfigFile(), was, name, name)
+}
+
+// pairInto pairs, saving the token the TV issues to token: true if it issued one (false:
+// in without one, and any old token is removed).
+func (d *Driver) pairInto(ctx context.Context, token string, out io.Writer) (bool, error) {
+	tmp, paired, err := d.pairTemp(ctx, token, out)
+	if err != nil {
+		return false, err
+	}
+	defer os.Remove(tmp)
+	return paired, place(tmp, token, paired)
+}
+
+// pairTemp pairs, saving the token the TV issues to a new file beside token, for place (the
+// caller removes it): paired is whether it issued one.
+func (d *Driver) pairTemp(ctx context.Context, token string, out io.Writer) (tmp string, paired bool, err error) {
+	dir := filepath.Dir(token)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", false, device.Errorf(device.ErrCantDo, "can't save the TV's token: "+osText(err))
+	}
+	f, err := os.CreateTemp(dir, filepath.Base(token)+".*.new") // 0600, and this run's alone
+	if err != nil {
+		return "", false, device.Errorf(device.ErrCantDo, "can't save the TV's token: "+osText(err))
+	}
+	made := f.Name()
+	f.Close()
+	defer func() {
+		if err != nil {
+			os.Remove(made)
+		}
+	}()
+	fmt.Fprintln(out, "Accept the prompt on the TV...")
+	s := &session{d: d, mode: device.PairAgain, pairInto: made}
+	_, err = s.open(ctx)
+	s.Close()
+	var re *remoteErr
+	if errors.As(err, &re) {
+		message := "pairing failed: " + re.why
+		if errors.Is(err, device.ErrNotPaired) || errors.Is(err, device.ErrNoAnswer) {
+			message += "\n" + PairingHelp
+		}
+		return "", false, device.Wrap(re.kind, message, err)
+	}
+	if err != nil {
+		return "", false, err
+	}
+	b, err := os.ReadFile(made)
+	if err != nil { // not "no token issued": the old token stays
+		return "", false, device.Errorf(device.ErrCantDo, "can't read the TV's new token: "+osText(err))
+	}
+	return made, strings.TrimSpace(string(b)) != "", nil
+}
+
+// place makes tmp the TV's token file; a TV that let Beam in without a token (not paired)
+// has none from then on: the old one goes, or it'd be sent on.
+func place(tmp, token string, paired bool) error {
+	var err error
+	if paired {
+		err = os.Rename(tmp, token)
+	} else if err = os.Remove(token); errors.Is(err, fs.ErrNotExist) {
+		err = nil
+	}
+	if err != nil {
+		return device.Errorf(device.ErrCantDo, "can't save the TV's token: "+osText(err))
+	}
+	return nil
+}

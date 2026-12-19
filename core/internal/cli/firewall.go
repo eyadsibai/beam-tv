@@ -1,0 +1,210 @@
+package cli
+
+import (
+	"bytes"
+	"cmp"
+	"context"
+	"fmt"
+	"io"
+	"net/netip"
+	"os"
+	"os/exec"
+	"regexp"
+	"runtime"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/eyadsibai/beam-tv/core/internal/device"
+	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/discover"
+)
+
+// waitTV is beam wait-tv [secs]: waits until the TV answers.
+func (b *beam) waitTV(ctx context.Context, name string, args []string) int {
+	secs := 40
+	if len(args) > 0 {
+		n, err := strconv.Atoi(args[0])
+		if err != nil || !py.IsDigits(args[0]) || n > 1<<20 {
+			return b.die("usage: beam wait-tv [seconds]")
+		}
+		secs = n
+	}
+	if !b.hasAddress(name) {
+		return b.die(fmt.Sprintf("set BEAM_TV_HOST=<ip> in %s (or run: beam setup)", config.ConfigFile()))
+	}
+	return b.stoppably(ctx, func(ctx context.Context) int {
+		fmt.Fprintf(b.stdout, "waiting for the TV (up to %ds)...\n", secs)
+		end := time.Now().Add(time.Duration(secs) * time.Second)
+		for !b.answersBy(ctx, name, end) && ctx.Err() == nil {
+			if !time.Now().Before(end) {
+				return b.die(fmt.Sprintf("TV didn't come up within %ds", secs))
+			}
+			select {
+			case <-ctx.Done():
+			case <-time.After(min(2*time.Second, time.Until(end))):
+			}
+		}
+		return 0
+	})
+}
+
+// answersBy says whether the TV name answers by end, or within five seconds where that's later:
+// a TV that takes the connection and says nothing mustn't hold up who waits.
+func (b *beam) answersBy(ctx context.Context, name string, end time.Time) bool {
+	if soonest := time.Now().Add(5 * time.Second); end.Before(soonest) {
+		end = soonest
+	}
+	ctx, cancel := context.WithDeadline(ctx, end)
+	defer cancel()
+	return b.answers(ctx, name, io.Discard)
+}
+
+// hasAddress says whether there's somewhere to ask for the TV name: only an LG TV is looked
+// for without an address, and HDMI-CEC needs none.
+func (b *beam) hasAddress(name string) bool {
+	s, err := config.Settings()
+	if err != nil {
+		return true // what's wrong is said elsewhere
+	}
+	_, all := config.TVs(s)
+	tv := all[name]
+	if tv == nil || tv.Value("host") != "" {
+		return true
+	}
+	switch tv.Value("kind") {
+	case "samsung":
+		return os.Getenv("SAMSUNGTV_HOST") != ""
+	case "dlna", "chromecast":
+		return os.Getenv("CAST_HOST") != ""
+	case "androidtv":
+		return os.Getenv("ANDROIDTV_HOST") != ""
+	}
+	return true
+}
+
+// ufwIsOn says whether ufw, the one firewall Beam knows, is on.
+func ufwIsOn(ctx context.Context) bool {
+	if _, err := exec.LookPath("ufw"); err != nil {
+		return false
+	}
+	return exec.CommandContext(ctx, "systemctl", "is-active", "-q", "ufw").Run() == nil
+}
+
+// ufwRules are the file ufw keeps its rules for ip in, and what it calls any address there.
+func ufwRules(ip netip.Addr) (file, anywhere string) {
+	if ip.Is4() {
+		return "/etc/ufw/user.rules", "0.0.0.0/0"
+	}
+	return "/etc/ufw/user6.rules", "::/0" // setup finds no such TV, but the config may have one
+}
+
+var tuples = regexp.MustCompile(`(?m)^### tuple.*$`)
+
+// firewall is beam firewall [remove] for the TV name: the rules casting needs. The TV fetches
+// files from us over TCP and answers DLNA discovery over UDP from a random port, which ufw's
+// connection tracking doesn't match. dlna and cast listen on one port for both.
+//
+// Nothing that came from the network goes to sudo: the TV's address does, and only as the
+// numbers it's parsed to. Each command is shown before sudo asks for a password.
+func (b *beam) firewall(ctx context.Context, name, action string) int {
+	s, err := config.Settings()
+	if err != nil {
+		return b.failed(err)
+	}
+	_, all := config.TVs(s)
+	tv := all[name]
+	if tv == nil {
+		tv = config.NewDict()
+	}
+	if tv.Value("kind") == "cec" {
+		fmt.Fprintf(b.stdout, "%s is controlled over HDMI-CEC, with no network, so there's nothing to let through.\n", name)
+		return 0
+	}
+	if runtime.GOOS == "darwin" {
+		fmt.Fprint(b.stdout, "On a Mac there's nothing to add. When macOS asks about incoming connections,\n"+
+			"allow beam-core for casting.\n")
+		return 0
+	}
+	if !ufwIsOn(ctx) {
+		fmt.Fprintln(b.stdout, "ufw isn't running, so nothing is blocked.")
+		return 0
+	}
+	host := tv.Value("host")
+	if k := tv.Value("kind"); k == "dlna" || k == "chromecast" {
+		host = cmp.Or(os.Getenv("CAST_HOST"), host)
+	}
+	if c := b.openTV(name); c != nil {
+		if l, ok := c.drv.(device.Locator); ok { // an LG TV's may be looked up, or LGTV_HOST
+			if host, err = l.Host(ctx); err != nil {
+				c.say(err)
+				return b.die("can't tell the TV's address")
+			}
+		}
+	}
+	if host == "" {
+		return b.die(fmt.Sprintf("set BEAM_TV_HOST=<tv ip> in %s (or run: beam setup)", config.ConfigFile()))
+	}
+	ip, err := netip.ParseAddr(host)
+	if err != nil || ip.Zone() != "" {
+		return b.die(fmt.Sprintf("%s is set up as %s; a firewall rule needs its address, in numbers (or run: beam setup)",
+			cmp.Or(name, "the TV"), discover.Clean(host)))
+	}
+	file, anywhere := ufwRules(ip)
+	rules, err := os.ReadFile(file)
+	if err != nil { // Debian and Ubuntu keep them readable only by root
+		var out bytes.Buffer
+		if !b.sudo(ctx, &out, "cat", file) {
+			return b.die("can't read " + file + " to check the rules")
+		}
+		rules = out.Bytes()
+	}
+	// Whole words: route:allow is about traffic passed on, and in_eth0 about one interface
+	lets := func(port string) bool {
+		rule := " allow any " + port + " " + anywhere + " any " + ip.String() + " in "
+		return slices.ContainsFunc(tuples.FindAllString(string(rules), -1), func(t string) bool {
+			return strings.Contains(t+" ", rule)
+		})
+	}
+	if lets("any") {
+		fmt.Fprintf(b.stdout, "the firewall already allows everything from %s\n", ip)
+		return 0
+	}
+	port := strconv.Itoa(discover.CastingPort())
+	rule := []string{"allow", "from", ip.String(), "to", "any", "port", port}
+	what := "beam cast (tcp+udp " + port + ")"
+	there := lets(port)
+	switch {
+	case action == "remove" && there:
+		fmt.Fprintln(b.stdout, "removing: "+what)
+		if !b.sudo(ctx, os.Stdout, append([]string{"ufw", "delete"}, rule...)...) {
+			return b.die("ufw didn't remove it")
+		}
+	case action == "remove":
+	case there:
+		fmt.Fprintln(b.stdout, "ok:       "+what)
+	default:
+		fmt.Fprintln(b.stdout, "adding:   "+what)
+		if !b.sudo(ctx, io.Discard, append(append([]string{"ufw"}, rule...), "comment", "beam: "+what)...) {
+			return b.die("ufw didn't add it, so the TV still can't reach this machine")
+		}
+		fmt.Fprintf(b.stdout, "done. %s can now reach this machine for casting.\n", ip)
+	}
+	return 0
+}
+
+// sudo runs a command as root, once it's been shown word for word: whether it did what it should.
+func (b *beam) sudo(ctx context.Context, out io.Writer, args ...string) bool {
+	shown := "sudo"
+	for _, a := range args {
+		shown += " " + py.ShellQuote(a)
+	}
+	fmt.Fprintln(b.stderr, "running:  "+shown)
+	return soon(ctx, func() bool {
+		cmd := exec.Command("sudo", args...)
+		cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, out, os.Stderr
+		return cmd.Run() == nil
+	})
+}

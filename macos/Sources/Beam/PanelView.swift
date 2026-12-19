@@ -49,7 +49,7 @@ struct PanelView: View {
                 Text(store.tvTitle).font(.headline)
                 Text(store.statusLine)
                     .font(.caption)
-                    .foregroundStyle(store.lastError.isEmpty ? Color.secondary : Color.red)
+                    .foregroundStyle(store.busy.isEmpty && store.failing ? Color.red : Color.secondary)
                     .lineLimit(1)
             }
             Spacer()
@@ -150,9 +150,9 @@ struct PanelView: View {
         VStack(alignment: .leading, spacing: 8) {
             Label("Beam's commands aren't installed", systemImage: "exclamationmark.triangle")
                 .font(.headline)
-            Text("This app runs the beam command. Install it with Homebrew's bash, then the repo's install.sh:")
+            Text("This app runs the beam command. Install Beam with Homebrew:")
                 .font(.callout).foregroundStyle(.secondary)
-            Text("brew install bash python uv jq ffmpeg yt-dlp\ngit clone https://github.com/eyadsibai/beam-tv\n./beam-tv/install.sh")
+            Text("brew install eyadsibai/tap/beam-tv")
                 .font(.system(.caption, design: .monospaced))
                 .textSelection(.enabled)
                 .padding(8)

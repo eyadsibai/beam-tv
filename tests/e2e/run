@@ -6,7 +6,8 @@
 # in it can reach your network or the internet: Wake-on-LAN's broadcast comes back to the
 # simulator, and to nothing else. A mount namespace hides the host's avahi, D-Bus,
 # resolved, nscd and mDNSResponder sockets, through which an mDNS lookup would still reach
-# the network. What uv and Go need is fetched before going in.
+# the network. Stage the Go LG and Sonos simulators offline and prepare soco-cli
+# before going in.
 #
 #   tests/e2e/run                  all of them
 #   tests/e2e/run -k volume        unittest's own options
@@ -14,20 +15,25 @@
 # Where unprivileged user namespaces aren't allowed (Ubuntu 24.04:
 # sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0), it runs them without
 # the namespace, and the Wake-on-LAN journey skips; with BEAM_CONTRACT_STRICT=1 (CI) it fails.
-# Never for a real TV: that's BEAM_E2E_REAL=1 BEAM_E2E_HOST=<ip> python3 -B -m unittest
-# discover -s tests/e2e -v, which needs your network.
+# Never for a real TV: use tests/e2e/run-real-lg.py with the explicit hardware opt-ins.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$(readlink -f "$0")")/../.." && pwd)"
 cd "$ROOT"
 if [[ -n ${BEAM_E2E_REAL:-} ]]; then
-  echo "tests/e2e/run is the simulator's; for a real TV run: python3 -B -m unittest discover -s tests/e2e -v" >&2
+  echo "tests/e2e/run is the simulator's; for a real LG use BEAM_E2E_BEAM, BEAM_E2E_REAL, BEAM_E2E_WOL and BEAM_E2E_HOST with python3 -B tests/e2e/run-real-lg.py" >&2
   exit 2
 fi
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
-if [[ -z ${BEAM_CORE:-} ]] && command -v go >/dev/null; then
-  (cd core && go build -o "$tmp/beam-core" ./cmd/beam-core)
-  export BEAM_CORE="$tmp/beam-core"
+if [[ -z ${BEAM_E2E_BEAM:-} ]] && command -v go >/dev/null; then
+  (cd core && CGO_ENABLED=0 go build -trimpath -o "$tmp/beam" ./cmd/beam)
+  export BEAM_E2E_BEAM="$tmp/beam"
+fi
+if [[ -z ${BEAM_SIM_DIR:-} ]] && command -v go >/dev/null; then
+  mkdir -p "$tmp/sims"
+  (cd core && CGO_ENABLED=0 GOPROXY=off GONOPROXY=none GOSUMDB=off GOTOOLCHAIN=local \
+    go build -trimpath -o "$tmp/sims/" ./cmd/lg-sim ./cmd/sonos-sim)
+  export BEAM_SIM_DIR="$tmp/sims"
 fi
 python3 -B tests/e2e/e2e.py --prepare
 
@@ -43,7 +49,7 @@ netsetup='
   # The host name services, whose sockets a network namespace does not hide: through them
   # avahi-resolve (D-Bus) or nss-mdns (avahi-daemon) would ask the real network for .local
   # names. An empty tmpfs over each, in this mount namespace only.
-  for d in /run/avahi-daemon /run/dbus /run/systemd/resolve /run/nscd /run/mdnsd; do
+  for d in /run/avahi-daemon /run/dbus /run/systemd/resolve /run/nscd /run/mdnsd /run/samba/winbindd; do
     if [ -d "$d" ]; then mount -t tmpfs tmpfs "$d"
     elif [ -e "$d" ]; then mount --bind /dev/null "$d"   # mDNSResponder: a socket, not a folder
     fi

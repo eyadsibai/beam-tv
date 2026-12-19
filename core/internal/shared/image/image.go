@@ -4,18 +4,22 @@
 package image
 
 import (
+	"bufio"
 	"bytes"
+	"compress/zlib"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"image"
+	"image/color"
 	"image/jpeg"
 	"image/png"
 	"io"
-	"net"
 	"net/http"
 	"strings"
 	"time"
 
+	"github.com/eyadsibai/beam-tv/core/internal/shared/netdial"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/ws"
 )
 
@@ -61,7 +65,17 @@ func Decode(data []byte) (*Shot, error) {
 	default:
 		for y := b.Min.Y; y < b.Max.Y; y++ {
 			for x := b.Min.X; x < b.Max.X; x++ {
-				r, g, bl, a := img.At(x, y).RGBA()
+				pixel := img.At(x, y)
+				// Non-premultiplied colors still have RGB when alpha is zero.
+				switch c := pixel.(type) {
+				case color.NRGBA:
+					s.RGB = append(s.RGB, c.R, c.G, c.B)
+					continue
+				case color.NRGBA64:
+					s.RGB = append(s.RGB, byte(c.R>>8), byte(c.G>>8), byte(c.B>>8))
+					continue
+				}
+				r, g, bl, a := pixel.RGBA()
 				// Pillow's convert("RGB") drops alpha without blending
 				if a != 0 && a != 0xffff {
 					r, g, bl = r*0xffff/a, g*0xffff/a, bl*0xffff/a
@@ -141,8 +155,9 @@ func Fetch(uri string, limit int) ([]byte, error) {
 	client := &http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{
 		Proxy:           http.ProxyFromEnvironment,
 		TLSClientConfig: ws.TLSConfig(""),
-		DialContext:     (&net.Dialer{Timeout: 5 * time.Second}).DialContext,
+		DialContext:     netdial.Dialer{Timeout: 5 * time.Second}.DialContext,
 	}}
+	defer client.CloseIdleConnections() // its own transport: no connection outlives the call (peek fetches each frame)
 	resp, err := client.Get(uri)
 	if err != nil {
 		return nil, err
@@ -170,3 +185,54 @@ func LooksBlack(s *Shot) bool { return s.Brightest() < 16 }
 
 // FromRGB is a picture of w x h pixels, three bytes (r, g, b) each, row by row.
 func FromRGB(w, h int, rgb []byte) *Shot { return &Shot{W: w, H: h, RGB: rgb} }
+
+// BlackPNG says whether a PNG file (8-bit RGB or RGBA, as Android's screencap writes) is
+// black all over, without decoding its pixels: in a picture of one colour, every filtered
+// byte is 0 but each row's filter byte and the first pixel, which is stored as it is. Any
+// other file isn't.
+func BlackPNG(data []byte) bool {
+	cfg, err := png.DecodeConfig(bytes.NewReader(data))
+	if err != nil { // (else it has its whole header, and a size above 0)
+		return false
+	}
+	w, h, bpp := cfg.Width, cfg.Height, 0
+	switch depth, colour := data[24], data[25]; {
+	case depth == 8 && colour == 2:
+		bpp = 3
+	case depth == 8 && colour == 6:
+		bpp = 4
+	}
+	if bpp == 0 || w > maxPixels/h {
+		return false
+	}
+	var idat []io.Reader
+	for pos := 8; pos+8 <= len(data); {
+		n, kind := int(binary.BigEndian.Uint32(data[pos:])), string(data[pos+4:pos+8])
+		if kind == "IEND" || n > len(data)-pos-8 {
+			break
+		}
+		if kind == "IDAT" {
+			idat = append(idat, bytes.NewReader(data[pos+8:pos+8+n]))
+		}
+		pos += 12 + n
+	}
+	z, err := zlib.NewReader(io.MultiReader(idat...))
+	if err != nil {
+		return false
+	}
+	size, most := h*(w*bpp+1), h*(1+bpp)+w*bpp
+	raw := bufio.NewReaderSize(z, 1<<16)
+	set := 0 // bytes that aren't 0
+	for i := range size {
+		b, err := raw.ReadByte()
+		if err != nil || i >= 1 && i <= 3 && b >= 16 {
+			return false
+		}
+		if b != 0 {
+			if set++; set > most {
+				return false
+			}
+		}
+	}
+	return true
+}

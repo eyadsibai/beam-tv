@@ -1,6 +1,8 @@
 package dlna
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -17,10 +19,9 @@ import (
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/netdial"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/webserve"
 )
-
-// dlnaFlags are the DLNA.ORG_FLAGS the server sends: streaming, with Range seeking.
-const dlnaFlags = "01700000000000000000000000000000"
 
 // escape is xml.sax.saxutils.escape: &, < and >.
 func escape(s string) string {
@@ -36,6 +37,10 @@ func truncateUTF8(text string, max int) string {
 }
 
 func didlVideoMetadata(title, url, mime, subsURL string) string {
+	return didlVideo(title, url, "http-get:*:"+mime+":*", subsURL)
+}
+
+func didlVideo(title, url, protocol, subsURL string) string {
 	sub := ""
 	if subsURL != "" {
 		sub = `<res protocolInfo="http-get:*:text/srt:*">` + escape(subsURL) + `</res>` +
@@ -46,7 +51,7 @@ func didlVideoMetadata(title, url, mime, subsURL string) string {
 		`xmlns:sec="http://www.sec.co.kr/">` +
 		`<item id="0" parentID="-1" restricted="1"><dc:title>` + escape(truncateUTF8(title, 110)) + `</dc:title>` +
 		`<upnp:class>object.item.videoItem</upnp:class>` +
-		`<res protocolInfo="http-get:*:` + mime + `:*">` + escape(url) + `</res>` + sub + `</item></DIDL-Lite>`
+		`<res protocolInfo="` + protocol + `">` + escape(url) + `</res>` + sub + `</item></DIDL-Lite>`
 }
 
 func isFile(path string) bool {
@@ -68,14 +73,17 @@ func findSubs(path string) string {
 	return ""
 }
 
+// findTime is how long localIPFor looks host up for (a var for tests).
+var findTime = 10 * time.Second
+
 // localIPFor is the address this machine reaches host from (no packet is sent).
-func localIPFor(host string) string {
-	c, err := net.Dial("udp4", net.JoinHostPort(host, "9"))
+func localIPFor(ctx context.Context, host string) (string, error) {
+	c, err := netdial.Dialer{Timeout: findTime}.DialContext(ctx, "udp4", net.JoinHostPort(host, "9"))
 	if err != nil {
-		die(fmt.Sprintf("can't reach %s: %s", host, reasonFor(err)))
+		return "", fmt.Errorf("can't reach %s: %s", host, reasonFor(err))
 	}
 	defer c.Close()
-	return c.LocalAddr().(*net.UDPAddr).IP.String()
+	return c.LocalAddr().(*net.UDPAddr).IP.String(), nil
 }
 
 // ---------- the HTTP server the TV fetches from ----------
@@ -86,61 +94,14 @@ type server struct {
 	fetched                   atomic.Bool
 }
 
-var errorPage = `<!DOCTYPE HTML>
-<html lang="en">
-    <head>
-        <meta charset="utf-8">
-        <style type="text/css">
-            :root {
-                color-scheme: light dark;
-            }
-        </style>
-        <title>Error response</title>
-    </head>
-    <body>
-        <h1>Error response</h1>
-        <p>Error code: %d</p>
-        <p>Message: %s.</p>
-        <p>Error code explanation: %d - %s.</p>
-    </body>
-</html>
-`
-
-var errorText = map[int][2]string{
-	403: {"Forbidden", "Request forbidden -- authorization will not help"},
-	416: {"Range Not Satisfiable", "Cannot satisfy request range"},
-	501: {"Not Implemented", "Server does not support this operation"},
-}
-
-// sendError answers as Python's BaseHTTPRequestHandler.send_error does.
-func sendError(w http.ResponseWriter, r *http.Request, code int, message string) {
-	t := errorText[code]
-	if message == "" {
-		message = t[0]
-	}
-	body := fmt.Sprintf(errorPage, code, htmlEscape(message), code, htmlEscape(t[1]))
-	h := w.Header()
-	h["Connection"] = []string{"close"}
-	h["Content-Type"] = []string{"text/html;charset=utf-8"}
-	h["Content-Length"] = []string{strconv.Itoa(len(body))}
-	w.WriteHeader(code)
-	if r.Method != "HEAD" {
-		io.WriteString(w, body)
-	}
-}
-
-func htmlEscape(s string) string {
-	return strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;").Replace(s)
-}
-
 func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.Method != "GET" && r.Method != "HEAD" {
-		sendError(w, r, 501, fmt.Sprintf("Unsupported method (%s)", py.Repr(r.Method)))
+		webserve.Error(w, r, 501, fmt.Sprintf("Unsupported method (%s)", py.Repr(r.Method)))
 		return
 	}
 	ip, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil || !s.clients[ip] {
-		sendError(w, r, 403, "") // another machine on the LAN
+		webserve.Error(w, r, 403, "") // another machine on the LAN
 		return
 	}
 	body := r.Method == "GET"
@@ -161,112 +122,7 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if body {
 		s.fetched.Store(true)
 	}
-	serveRangeFile(w, r, s.path, s.mime, body, s.subsURL)
-}
-
-// parseByteRange reads a Range header against a file of size bytes: "full", "partial"
-// (start to end) or "invalid" (416), as tvcommon.parse_byte_range.
-func parseByteRange(header string, size int64) (kind string, start, end int64) {
-	rest, ok := strings.CutPrefix(header, "bytes=")
-	if !ok {
-		return "full", 0, size - 1
-	}
-	a := leadingDigits(rest)
-	rest = rest[len(a):]
-	if !strings.HasPrefix(rest, "-") {
-		return "full", 0, size - 1
-	}
-	b := leadingDigits(rest[1:])
-	if a == "" && b == "" {
-		return "full", 0, size - 1
-	}
-	if size <= 0 {
-		return "invalid", 0, -1
-	}
-	if a != "" {
-		start = digitsValue(a)
-		end = size - 1
-		if b != "" {
-			end = digitsValue(b)
-		}
-	} else {
-		suffix := digitsValue(b)
-		if suffix <= 0 {
-			return "invalid", 0, -1
-		}
-		start = max(0, size-suffix)
-		end = size - 1
-	}
-	end = min(end, size-1)
-	if start >= size || start > end {
-		return "invalid", 0, -1
-	}
-	return "partial", start, end
-}
-
-// latin1 is a header's bytes as Python's http.server reads them (ISO-8859-1): one
-// character per byte, so a UTF-8 digit like "٣" isn't a digit there.
-func latin1(s string) string {
-	r := make([]rune, len(s))
-	for i := 0; i < len(s); i++ {
-		r[i] = rune(s[i])
-	}
-	return string(r)
-}
-
-func leadingDigits(s string) string {
-	for i, r := range s {
-		if py.DigitValue(r) < 0 {
-			return s[:i]
-		}
-	}
-	return s
-}
-
-// serveRangeFile serves path with Range seeking and the DLNA streaming headers, with
-// their names in the case TVs expect.
-func serveRangeFile(w http.ResponseWriter, r *http.Request, path, mime string, body bool, subsURL string) {
-	st, err := os.Stat(path)
-	if err != nil {
-		panic(http.ErrAbortHandler)
-	}
-	size := st.Size()
-	kind, start, end := parseByteRange(latin1(r.Header.Get("Range")), size)
-	if kind == "invalid" {
-		sendError(w, r, 416, "")
-		return
-	}
-	h := w.Header()
-	status := 200
-	if kind == "partial" {
-		status = 206
-		h["Content-Range"] = []string{fmt.Sprintf("bytes %d-%d/%d", start, end, size)}
-	}
-	length := int64(0)
-	if size != 0 {
-		length = end - start + 1
-	}
-	h["Content-Type"] = []string{mime}
-	h["Accept-Ranges"] = []string{"bytes"}
-	h["Content-Length"] = []string{strconv.FormatInt(length, 10)}
-	h["transferMode.dlna.org"] = []string{"Streaming"}
-	h["contentFeatures.dlna.org"] = []string{"DLNA.ORG_OP=01;DLNA.ORG_FLAGS=" + dlnaFlags}
-	if subsURL != "" {
-		h["CaptionInfo.sec"] = []string{subsURL}
-	}
-	w.WriteHeader(status)
-	if !body || length == 0 {
-		return
-	}
-	f, err := os.Open(path)
-	if err != nil {
-		return
-	}
-	defer f.Close()
-	if _, err := f.Seek(start, io.SeekStart); err != nil {
-		return
-	}
-	io.CopyN(w, f, length)
+	webserve.File(w, r, s.path, s.mime, s.subsURL, nil)
 }
 
 // ---------- dlna cast ----------
@@ -297,12 +153,15 @@ func dieBySignal(sig os.Signal) {
 	os.Exit(130)
 }
 
-func cast(host, path, subs string) int {
+// cast is dlna cast: it serves the file on port and plays it on the TV at host until the
+// TV stops or a signal stops it. A signal before the cast starts ends the process as the
+// signal would (dieBySignal).
+func cast(ctx context.Context, host, path, subs string, port int) error {
 	if !isFile(path) {
-		die("no such file: " + path)
+		return errors.New("no such file: " + path)
 	}
 	if subs != "" && !isFile(subs) {
-		die("no such subtitle file: " + subs)
+		return errors.New("no such subtitle file: " + subs)
 	}
 	if abs, err := filepath.Abs(path); err == nil {
 		path = abs
@@ -312,7 +171,10 @@ func cast(host, path, subs string) int {
 	}
 	// The bar widget stops a cast with SIGTERM; both it and Ctrl-C stop the TV.
 	sigs := make(chan os.Signal, 2)
-	signal.Notify(sigs, syscall.SIGINT, syscall.SIGTERM)
+	signal.Notify(sigs, syscall.SIGTERM)
+	if !signal.Ignored(syscall.SIGINT) { // one a script runs in the background ignores it
+		signal.Notify(sigs, syscall.SIGINT)
+	}
 	setupDone := make(chan struct{})
 	late := make(chan os.Signal, 1) // a signal this goroutine took after setup was done
 	handedOff := make(chan struct{})
@@ -334,7 +196,10 @@ func cast(host, path, subs string) int {
 	if mime == "" {
 		mime = "video/mp4"
 	}
-	myIP := localIPFor(host)
+	myIP, err := localIPFor(ctx, host)
+	if err != nil {
+		return err
+	}
 	name := filepath.Base(path)
 	base := "http://" + net.JoinHostPort(myIP, strconv.Itoa(port))
 	url := base + "/" + py.Quote(name)
@@ -343,7 +208,7 @@ func cast(host, path, subs string) int {
 		subsURL = base + "/subtitles.srt"
 	}
 	clients := map[string]bool{"127.0.0.1": true, "::1": true, myIP: true}
-	for a := range hostAddresses(host) {
+	for a := range hostAddresses(ctx, host) {
 		clients[a] = true
 	}
 	srv := &server{path: path, mime: mime, subs: subs, subsURL: subsURL, clients: clients}
@@ -353,18 +218,23 @@ func cast(host, path, subs string) int {
 		if !ok {
 			why = err.Error()
 		}
-		die(fmt.Sprintf("can't listen on port %d: %s", port, why))
+		return fmt.Errorf("can't listen on port %d: %s", port, why)
 	}
 	go (&http.Server{Handler: srv, ReadHeaderTimeout: time.Minute, ErrorLog: log.New(io.Discard, "", 0)}).Serve(ln)
 
 	didl := didlVideoMetadata(name, url, mime, subsURL)
-	ctrl := findService(host, AVT)
-	soap(ctrl, AVT, "Stop", []arg{{"InstanceID", "0"}}, 10*time.Second) // clear a session an earlier run left stuck
-	mustSoap(ctrl, AVT, "SetAVTransportURI", []arg{{"InstanceID", "0"}, {"CurrentURI", escape(url)},
-		{"CurrentURIMetaData", escape(didl)}})
+	ctrl, err := findService(ctx, host, AVT, port)
+	if err != nil {
+		return err
+	}
+	soap(ctx, ctrl, AVT, "Stop", []arg{{"InstanceID", "0"}}, 10*time.Second) // clear a session an earlier run left stuck
+	if _, err := soap(ctx, ctrl, AVT, "SetAVTransportURI", []arg{{"InstanceID", "0"}, {"CurrentURI", escape(url)},
+		{"CurrentURIMetaData", escape(didl)}}, 10*time.Second); err != nil {
+		return err
+	}
 	// LG holds the Play request ~30s while its player opens, then answers 500 and plays
 	// anyway, so don't wait on the reply; watch the transport state instead.
-	go soap(ctrl, AVT, "Play", []arg{{"InstanceID", "0"}, {"Speed", "1"}}, 60*time.Second)
+	go soap(ctx, ctrl, AVT, "Play", []arg{{"InstanceID", "0"}, {"Speed", "1"}}, 60*time.Second)
 	with := ""
 	if subs != "" {
 		with = " with subtitles " + filepath.Base(subs)
@@ -377,12 +247,12 @@ func cast(host, path, subs string) int {
 
 	done := make(chan struct{})
 	go func() {
-		follow(o, ctrl, host, srv, tty)
+		follow(ctx, o, ctrl, host, srv, tty, port)
 		close(done)
 	}()
 	select {
 	case <-done:
-		return 0
+		return nil
 	case <-sigs:
 	case <-late:
 	}
@@ -390,16 +260,16 @@ func cast(host, path, subs string) int {
 	o.mu.Lock()
 	o.stopped = true
 	o.mu.Unlock()
-	soap(ctrl, AVT, "Stop", []arg{{"InstanceID", "0"}}, 10*time.Second)
+	soap(ctx, ctrl, AVT, "Stop", []arg{{"InstanceID", "0"}}, 10*time.Second)
 	io.WriteString(stdout, "\nstopped.\n")
-	return 0
+	return nil
 }
 
 // follow waits for the TV to play the file, then prints its position until it stops.
-func follow(o *out, ctrl, host string, srv *server, tty bool) {
+func follow(ctx context.Context, o *out, ctrl, host string, srv *server, tty bool, port int) {
 	playing := false
 	for i := 0; i < 60; i++ {
-		if srv.fetched.Load() && transportState(ctrl) == "PLAYING" {
+		if srv.fetched.Load() && transportState(ctx, ctrl) == "PLAYING" {
 			o.print("playing on the TV.\n")
 			playing = true
 			break
@@ -415,11 +285,11 @@ func follow(o *out, ctrl, host string, srv *server, tty bool) {
 	// for a few seconds in a row, we're done.
 	idle := 0
 	for {
-		state := transportState(ctrl)
+		state := transportState(ctx, ctrl)
 		switch {
 		case state == "PLAYING" || state == "PAUSED_PLAYBACK" || state == "TRANSITIONING":
 			playing, idle = true, 0
-			pos, posOK, total, totalOK := position(ctrl)
+			pos, posOK, total, totalOK := position(ctx, ctrl)
 			if !totalOK {
 				total = 0
 			}

@@ -1,0 +1,58 @@
+{
+  "include": [
+    "tests/**",
+    "**/*_test.go",
+    "macos/Tests/**",
+    "**/*.qml",
+    "**/*.md",
+    "packaging/**/*.install"
+  ],
+  "rules": [
+    {
+      "path": "core/**/*.go",
+      "merge_system_rule": true,
+      "rule": "Beam's Go core (the Go migration of a Python tool set). In addition to the system rules, enforce:\n\n## Dependencies\n- Go standard library only. A new module in go.mod/go.sum is a blocking finding unless the PR body says the user approved it.\n\n## Parity during the port\n- A driver ported from a Python tool keeps byte parity (stdout, stderr wording including the tool's prefix, exit codes) through the parts the design calls parity parts. A deliberate change must come with its contract test changed first, and be named in the PR body.\n- Exit codes: `device.ErrUnsupported` (the TV kind can never do it) gives `beam: the <tv> (<kind>) can't <thing>` and exit 2; `ErrCantDo` (can't right now) uses the tool's own voice and exit 1. Flag a mix-up.\n\n## Devices and the network\n- Every connect, read and write to a device has a deadline or a context; a stalled TV must not hang a command.\n- Never trust a device's reply: cap sizes, validate before use, strip control characters before printing.\n- Discovery (mDNS, SSDP, scans) must respect BEAM_NO_DISCOVERY and run only when asked.\n\n## Privacy (blocking)\n- Text that came from a device (a TV, speaker, Sunshine, a media server: names, refusals, replies, titles) must never reach beam.log, BEAM_ERRFILE or the journal. Only Beam's own words and an error's type may be logged; the user may see the device's text on stderr.\n- Secrets (pairing keys, tokens, client keys, PINs, passwords, URLs with tokens) must never appear in process arguments (argv), logs, error messages or test output. They go through stdin, files opened 0600, or environment kept private.\n- Files Beam writes that hold secrets are created owner-only (0600 in a 0700 dir), atomically, never following a symlink.\n\n## Tests\n- New behaviour has a Go test that would fail without it. Tests must not use the real HOME, the real config, a LAN address or a real device: use t.TempDir, t.Setenv and loopback simulators.\n- Concurrency: shared state is guarded; flag a test that only catches a race under -race if CI doesn't run -race."
+    },
+    {
+      "path": "tests/**",
+      "merge_system_rule": true,
+      "rule": "Beam's tests. Enforce:\n- Hermetic: no real HOME, config, network, LAN address or device. BEAM_NO_DISCOVERY is set; *_HOST variables are cleared or point at loopback; HOME/XDG are temp dirs. A test that could wake a real TV is blocking (one did once).\n- A test added for a fix must fail without the fix (say so in the PR body).\n- Contract tests (tests/contract) are the yardstick for the Go port: a PR porting a driver must not weaken or delete a contract case to make Go pass; changing one needs a stated reason.\n- No sleeps used as synchronisation where a deadline-bounded wait on a condition works; flag likely flaky timing.\n- Processes started by a test are always stopped (no leaked simulators or helpers)."
+    },
+    {
+      "path": ".local/**",
+      "merge_system_rule": true,
+      "rule": "Beam's Python and bash tools, being replaced by Go. Enforce:\n- Go-only policy: new features or improvements in these Python/bash files are not accepted; only fixes for shipped regressions, leaks or security problems, kept minimal. Flag a feature added here.\n\n## Privacy (blocking)\n- Text that came from a device (a TV, speaker, Sunshine, a media server: names, refusals, replies, titles) must never reach beam.log, BEAM_ERRFILE or the journal. Only Beam's own words and an error's type may be logged; the user may see the device's text on stderr.\n- Secrets (pairing keys, tokens, client keys, PINs, passwords, URLs with tokens) must never appear in process arguments (argv), logs, error messages or test output. They go through stdin, files opened 0600, or environment kept private.\n- Files Beam writes that hold secrets are created owner-only (0600 in a 0700 dir), atomically, never following a symlink.\n\n- bash: quote expansions, no `eval` of external text, `set -e` pitfalls in command substitutions and pipelines; never `exec` user text through a shell."
+    },
+    {
+      "path": ".config/omarchy/plugins/**",
+      "merge_system_rule": true,
+      "rule": "Beam's Omarchy (Quickshell/QML) plugin. Enforce:\n- Processes it starts are bounded (a limit on concurrent helpers and a deadline) and always finished; nothing piles up while polling.\n- Arguments never carry secrets, URLs with tokens, or typed searches: they go on stdin.\n- Text from a device or the network is shown as plain text, never as rich text/markup."
+    },
+    {
+      "path": "apps/**",
+      "merge_system_rule": true,
+      "rule": "Beam's desktop apps (Linux Quickshell app, macOS Swift app). Enforce the same rules as the plugin: bounded helper processes, no secrets in argv, device text shown as plain text, and no blocking work on the UI thread."
+    },
+    {
+      "path": ".github/workflows/**",
+      "merge_system_rule": true,
+      "rule": "CI. Enforce: pinned actions (by tag or sha as the repo does), least-privilege `permissions`, the top-level `concurrency` group kept, no secrets echoed, macOS jobs only where needed (their minutes are limited), and the Go job runs gofmt, vet and `go test -race`."
+    },
+    {
+      "path": "{README.md,docs/**,skills/**,site/**}",
+      "merge_system_rule": true,
+      "rule": "Docs. Enforce: every claim is true of the code in this PR (commands, flags, env vars, what each TV supports); no claim about unfinished work (e.g. a single Go binary before the migration ends); plain, short sentences; no hype words. A behaviour change elsewhere in the PR without the matching README/docs/skills/beam update is a finding."
+    }
+  ],
+  "exclude": [
+    "**/*.png",
+    "**/*.jpg",
+    "**/*.gif",
+    "**/*.svg",
+    "assets/**",
+    "tests/sim/cast_frames.json",
+    "**/testdata/**",
+    "flake.lock",
+    "go.sum"
+  ]
+}

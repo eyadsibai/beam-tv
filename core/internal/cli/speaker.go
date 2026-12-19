@@ -1,0 +1,385 @@
+package cli
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"math"
+	"regexp"
+	"strconv"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/eyadsibai/beam-tv/core/internal/device"
+	_ "github.com/eyadsibai/beam-tv/core/internal/drivers/heos"      // registers the heos speaker driver
+	_ "github.com/eyadsibai/beam-tv/core/internal/drivers/musiccast" // registers the musiccast speaker driver
+	_ "github.com/eyadsibai/beam-tv/core/internal/drivers/sonos"     // registers the sonos speaker driver
+	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
+)
+
+// The speakers: beam vol, mute and unmute through the speaker linked to the TV (or picked
+// with -s), and beam sonos's own commands. Other Sonos commands use optional soco-cli.
+
+// tvKinds lists the supported TV kinds; an empty kind uses LG discovery.
+var tvKinds = map[string]bool{"": true, "lg": true, "samsung": true, "androidtv": true, "dlna": true,
+	"chromecast": true, "cec": true}
+
+// speakerOf is the speaker a command goes to, as the bash beam has it: the one resolved, when
+// it has an address. Its kind is sonos when the settings name none (the bash beam's
+// ${BEAM_SPEAKER_KIND:-sonos}).
+func speakerOf(spk *config.Dict) (device.SpeakerConfig, bool) {
+	if spk == nil || spk.Value("host") == "" {
+		return device.SpeakerConfig{}, false
+	}
+	c := device.SpeakerConfig{Name: spk.Value("name"), Kind: or(spk.Value("kind"), "sonos"), Host: spk.Value("host"),
+		Fields: map[string]string{}}
+	for _, k := range spk.Keys() {
+		c.Fields[k] = spk.Value(k)
+	}
+	return c, true
+}
+
+// speakerCommand is one command for one speaker.
+type speakerCommand struct {
+	*beam
+	sp    device.Speaker
+	voice speakerVoice
+	setup error // why the speaker can't be used as it's set up (sp is nil then)
+}
+
+// speakerSetupError reports a configured kind with no driver.
+func (b *beam) speakerSetupError(c device.SpeakerConfig) int {
+	return b.die(fmt.Sprintf("speaker %s has an unknown kind '%s' (sonos, heos or musiccast)", or(c.Name, c.Host), c.Kind))
+}
+
+// openSpeaker is the configured speaker with its kind's voice.
+func (b *beam) openSpeaker(c device.SpeakerConfig) (*speakerCommand, bool) {
+	v, ok := speakerVoices[c.Kind]
+	if !ok || !device.HasSpeaker(c.Kind) {
+		return nil, false
+	}
+	sp, err := device.OpenSpeaker(c)
+	return &speakerCommand{beam: b, sp: sp, voice: v, setup: err}, true
+}
+
+// fail says err in the speaker's voice: exit 1.
+func (c *speakerCommand) fail(err error) int {
+	fmt.Fprintf(c.stderr, "%s: %v\n", c.voice.tool, err)
+	c.logErr = c.logged(err, " (its message is on stderr)")
+	return 1
+}
+
+// logged is Beam's own words for what went wrong, never err's, which may quote the speaker;
+// they go to the log too (DEBUG), with more after them.
+func (c *speakerCommand) logged(err error, more string) string {
+	what := "answered something odd"
+	switch {
+	case errors.Is(err, device.ErrRefused):
+		what = "refused it"
+	case errors.Is(err, device.ErrNoAnswer), errors.Is(err, device.ErrUnreachable):
+		what = "didn't answer"
+	case errors.Is(err, device.ErrCantDo):
+		what = "can't be used as it's set up"
+	}
+	said := fmt.Sprintf("the %s %s%s", c.voice.name, what, more)
+	beamlog.LogSafe(c.voice.tool, "DEBUG", "failed", said)
+	return said
+}
+
+// usage says what a command takes, in the speaker's voice: exit code.
+func (c *speakerCommand) usage(msg string, code int) int {
+	fmt.Fprintf(c.stderr, "%s: %s\n", c.voice.tool, msg)
+	return code
+}
+
+// vol is beam vol through the speaker: the volume, a new one (N), or up or down 5.
+// Only the first argument counts, as in the bash beam.
+func (c *speakerCommand) vol(ctx context.Context, args []string) int {
+	arg := ""
+	if len(args) > 0 {
+		arg = args[0]
+	}
+	level := 0
+	if arg != "" && arg != "up" && arg != "down" {
+		var ok bool
+		if level, ok = c.voice.level(arg); !ok {
+			return c.usage(c.voice.badVolume, c.voice.badCode)
+		}
+	}
+	if c.setup != nil {
+		return c.usage(c.setup.Error(), c.voice.badCode)
+	}
+	var err error
+	switch arg {
+	case "":
+		var v device.Volume
+		if v, err = c.sp.Volume(ctx); err == nil {
+			fmt.Fprintln(c.stdout, v.Level)
+		}
+	case "up":
+		err = c.sp.SetVolume(ctx, device.VolumeChange{Step: 5})
+	case "down":
+		err = c.sp.SetVolume(ctx, device.VolumeChange{Step: -5})
+	default:
+		err = c.sp.SetVolume(ctx, device.VolumeChange{To: level})
+	}
+	if err != nil {
+		return c.fail(err)
+	}
+	return 0
+}
+
+// askSpeaker asks the speaker for beam status, on the side: its answer comes on said, empty
+// when it has none (a failure is reported as a part missing, and only logged), or when no
+// speaker is picked or linked.
+func (b *command) askSpeaker(ctx context.Context) (said <-chan device.SpeakerStatus) {
+	ch := make(chan device.SpeakerStatus, 1)
+	cfg, ok := speakerOf(b.spk)
+	var c *speakerCommand
+	if ok {
+		c, ok = b.openSpeaker(cfg) // a kind there's no driver for has no answer, as in bash
+	}
+	if ok && c.setup != nil {
+		c.logged(c.setup, "")
+	}
+	if !ok || c.setup != nil {
+		ch <- device.SpeakerStatus{}
+		return ch
+	}
+	go func() {
+		st, err := c.sp.Status(ctx)
+		if err != nil {
+			c.logged(err, "")
+		}
+		ch <- st
+	}()
+	return ch
+}
+
+// speakerLine is the speaker's line in beam status. A Sonos's always has its two parts;
+// the others' playback only when they say it, as the bash beam printed them.
+func speakerLine(kind string, st device.SpeakerStatus) string {
+	level, muted, playback := "?", "", st.Playback
+	if st.Answered.Volume {
+		level = strconv.Itoa(st.Volume.Level)
+	}
+	if st.Volume.Muted {
+		muted = ", muted"
+	}
+	if playback == "" && kind == "sonos" {
+		playback = "?"
+	}
+	if playback != "" {
+		playback = ", " + playback
+	}
+	return fmt.Sprintf("%-8s volume %s%s%s", kind+":", level, muted, playback)
+}
+
+func (c *speakerCommand) mute(ctx context.Context, on bool) int {
+	if c.setup != nil {
+		return c.usage(c.setup.Error(), c.voice.badCode)
+	}
+	if err := c.sp.Mute(ctx, on); err != nil {
+		return c.fail(err)
+	}
+	return 0
+}
+
+// sonosOwn are the beam sonos commands Beam does itself; the rest go to soco-cli.
+var sonosOwn = map[string]bool{"volume": true, "relative_volume": true, "mute": true, "playback": true}
+
+// sonos is beam sonos: the speaker picked, linked, or the only one set up, which must be a
+// Sonos; then Beam's own volume, relative_volume, mute and playback. Anything else is
+// soco-cli's.
+func (b *beam) sonos(ctx context.Context, args []string, spk *config.Dict) int {
+	name, host, kind := "", "", ""
+	if spk != nil {
+		name, host, kind = spk.Value("name"), spk.Value("host"), or(spk.Value("kind"), "sonos")
+	}
+	if host == "" { // none linked or picked: the only one set up (its kind as written)
+		names, all := config.Speakers(b.settings)
+		switch len(names) {
+		case 0:
+			return b.die("no speaker set up (beam setup finds them)")
+		case 1:
+			host, kind = all[names[0]].Value("host"), all[names[0]].Value("kind")
+		default:
+			return b.die(fmt.Sprintf("which speaker? beam -s <name> ... (%s)", strings.Join(names, ", ")))
+		}
+	}
+	if kind != "sonos" {
+		return b.die(fmt.Sprintf("%s is a %s speaker, not a Sonos; beam vol and beam mute work on it", or(name, host), kind))
+	}
+	if host == "" { // a line with no address: soco-cli would look for a speaker itself
+		return b.die("the Sonos has no address; give its BEAM_SPEAKER_ line one (\"sonos <address>\")")
+	}
+	if len(args) == 0 || args[0] == "" {
+		return b.die("usage: beam sonos volume [N] | relative_volume N | mute [on|off] | playback")
+	}
+	if !sonosOwn[args[0]] {
+		return b.soco(host, args)
+	}
+	cfg := device.SpeakerConfig{Name: name, Kind: kind, Host: host}
+	c, ok := b.openSpeaker(cfg)
+	if !ok {
+		return b.speakerSetupError(cfg)
+	}
+	if c.setup != nil {
+		return c.usage(c.setup.Error(), c.voice.badCode)
+	}
+	cmd, ok := c.sp.(device.SonosCommander)
+	if !ok {
+		return b.die("can't use the configured Sonos")
+	}
+	return c.sonosCommand(ctx, cmd, args[0], args[1:])
+}
+
+// sonosUsage gives the usage of each supported Sonos command.
+var sonosUsage = map[string]string{
+	"volume":          "beam sonos volume [N]",
+	"relative_volume": "beam sonos relative_volume N",
+	"mute":            "beam sonos mute [on|off]",
+	"playback":        "beam sonos playback",
+}
+
+// sonosCommand is one of beam sonos's own commands: its arguments checked before the
+// speaker is asked.
+func (c *speakerCommand) sonosCommand(ctx context.Context, cmd device.SonosCommander, name string, args []string) int {
+	var err error
+	switch {
+	case name == "volume" && len(args) == 0:
+		var v device.Volume
+		if v, err = c.sp.Volume(ctx); err == nil {
+			fmt.Fprintln(c.stdout, v.Level)
+		}
+	case name == "volume" && len(args) == 1:
+		level, ok := c.voice.level(args[0])
+		if !ok {
+			return c.usage(c.voice.badVolume, c.voice.badCode)
+		}
+		err = c.sp.SetVolume(ctx, device.VolumeChange{To: level})
+	case name == "relative_volume" && len(args) == 1:
+		step, ok := signedNumber(args[0])
+		if !ok {
+			return c.usage("usage: relative_volume <+/-N>", 1)
+		}
+		err = cmd.RelativeVolume(ctx, step)
+	case name == "mute" && len(args) == 0:
+		var on bool
+		if on, err = cmd.Muted(ctx); err == nil {
+			fmt.Fprintln(c.stdout, onOff(on))
+		}
+	case name == "mute" && len(args) == 1 && (args[0] == "on" || args[0] == "off"):
+		err = c.sp.Mute(ctx, args[0] == "on")
+	case name == "playback" && len(args) == 0:
+		var state string
+		if state, err = cmd.Playback(ctx); err == nil {
+			fmt.Fprintln(c.stdout, state)
+		}
+	default:
+		return c.usage("usage: "+sonosUsage[name], 1)
+	}
+	if err != nil {
+		return c.fail(err)
+	}
+	return 0
+}
+
+func onOff(on bool) string {
+	if on {
+		return "on"
+	}
+	return "off"
+}
+
+// die says msg as the bash beam's die does: "beam: <msg>", exit 1.
+func (b *beam) die(msg string) int {
+	fmt.Fprintf(b.stderr, "beam: %s\n", msg)
+	return 1
+}
+
+// speakerVoice is how a kind of speaker's Python tool worded things, kept byte for byte
+// until one wording for every speaker comes (#99's open question 2).
+type speakerVoice struct {
+	tool      string // every message is "<tool>: ...": sonos.py's "sonos", speaker.py's "speaker"
+	name      string // the speaker in the log's words: "the Sonos didn't answer"
+	badVolume string // what a vol that isn't a level says
+	badCode   int    // and its exit code
+	refuses   bool   // a vol past 100, with spaces or of more than three digits is bad too, as speaker.py had it; sonos.py held it to 100
+}
+
+// speakerPy is the voice of the kinds speaker.py drove.
+func speakerPy(name string) speakerVoice {
+	return speakerVoice{tool: "speaker", name: name, badVolume: "the volume is a number from 0 to 100", badCode: 2,
+		refuses: true}
+}
+
+// speakerVoices are the voices of the kinds of speaker Go has.
+var speakerVoices = map[string]speakerVoice{
+	"sonos":     {tool: "sonos", name: "Sonos", badVolume: "usage: volume [0-100]", badCode: 1},
+	"heos":      speakerPy("HEOS speaker"),
+	"musiccast": speakerPy("MusicCast speaker"),
+}
+
+// unsignedPattern and signedPattern are sonos.py's number(): Python's \d is any script's
+// decimal digit (\p{Nd}), and whitespace around the number is allowed.
+var (
+	unsignedPattern = regexp.MustCompile(`^\p{Nd}+$`)
+	signedPattern   = regexp.MustCompile(`^[+-]?\p{Nd}+$`)
+)
+
+// level is a volume as the kind's Python tool took it: digits only (so -5 isn't 0); held to
+// 100 by sonos.py, refused past it by speaker.py.
+func (v speakerVoice) level(s string) (int, bool) {
+	if v.refuses {
+		if !py.IsDigits(s) || utf8.RuneCountInString(s) > 3 {
+			return 0, false
+		}
+		n, _ := saturated(s, 1000)
+		return n, n <= 100
+	}
+	s = py.Strip(s)
+	if !unsignedPattern.MatchString(s) {
+		return 0, false
+	}
+	n, _ := saturated(s, 100)
+	return n, true
+}
+
+// signedNumber is a step as sonos.py took it: digits, with + or - before them or not.
+// It's sent as it is, however large, and the speaker says whether it takes it, as with
+// sonos.py; only a number past ±9223372036854775807 (what an int holds), which sonos.py
+// would send too, is refused here, as a usage error.
+func signedNumber(s string) (int, bool) {
+	s = py.Strip(s)
+	if !signedPattern.MatchString(s) {
+		return 0, false
+	}
+	neg := s[0] == '-'
+	if s[0] == '+' || s[0] == '-' {
+		s = s[1:]
+	}
+	n, over := saturated(s, math.MaxInt)
+	if over {
+		return 0, false
+	}
+	if neg {
+		n = -n
+	}
+	return n, true
+}
+
+// saturated is a string of decimal digits as a number, held to most (and true when it was).
+func saturated(digits string, most int) (int, bool) {
+	n := 0
+	for _, r := range digits {
+		d := py.DigitValue(r)
+		if n > (most-d)/10 {
+			return most, true
+		}
+		n = n*10 + d
+	}
+	return n, false
+}

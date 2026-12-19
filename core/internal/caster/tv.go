@@ -1,0 +1,330 @@
+package caster
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"time"
+
+	"github.com/eyadsibai/beam-tv/core/internal/dlna"
+	"github.com/eyadsibai/beam-tv/core/internal/drivers/chromecast"
+	"github.com/eyadsibai/beam-tv/core/internal/py"
+)
+
+// screen is a TV's player, found and answering: over DLNA, or a Google Cast device's.
+type screen interface {
+	// load hands it a video, and starts it.
+	load(v handed) error
+	stop()
+	pause()
+	// play isn't waited for: an LG TV answers it when its player has opened, some 30 s later.
+	play(wait time.Duration)
+	// seek says whether the TV took it.
+	seek(to float64) bool
+	look() looked
+	// place is where the video is and its length, as of the last look where that said so.
+	place() (at float64, known bool, length float64)
+	answers(ctx context.Context) bool
+	close()
+}
+
+// handed is a video as a TV is told of it.
+type handed struct {
+	title, url, mime, subs string
+	start                  float64 // for a Cast device, which can start further in
+	seekable, live         bool
+	app                    string          // instead of all that: a YouTube video for the TV's YouTube app
+	until                  context.Context // it isn't to be sent once this is done; nil for never
+}
+
+// looked is what a TV is doing, in DLNA's words: PLAYING, PAUSED_PLAYBACK, TRANSITIONING,
+// STOPPED, NO_MEDIA_PRESENT, or "?" with no answer.
+type looked struct {
+	state string
+	why   string // why a Cast device stopped: FINISHED, ERROR, INTERRUPTED, CANCELLED; "" when it doesn't say
+	taken bool   // by another app
+	gone  bool   // it can't be reached again on this connection
+}
+
+// clockWatch tells a TV that plays from one still getting ready by its clock, while starting:
+// one fed a stream slower than it plays (a 4K60 link converted) may say TRANSITIONING all
+// along, never PLAYING. The first position it gives only sets where it starts from; one that
+// goes back (a TV fetching from the start again) starts it over.
+type clockWatch struct {
+	from, moved float64
+	have, asked bool   // asked: where it is, this look
+	said        string // what it last said, as logged (CAST_DEBUG)
+}
+
+// movesOn is whether the screen's clock has gone on 2 s since the start, asked only of a TV
+// that says it's neither playing nor stopped.
+// loading: what a TV says may be while it gets ready to play, or while it plays without saying so
+// (an LG's TRANSITIONING, then LG_TRANSITIONING, with a 4K conversion).
+func loading(state string) bool {
+	switch state {
+	case "PLAYING", "STOPPED", "NO_MEDIA_PRESENT", "PAUSED_PLAYBACK", "?":
+		return false
+	}
+	return true
+}
+
+func (c *clockWatch) movesOn(s screen, l looked) bool {
+	if !loading(l.state) {
+		return false
+	}
+	at, known, _ := s.place()
+	c.asked = known
+	switch {
+	case !known:
+		return false
+	case !c.have || at < c.from:
+		c.moved = 0
+	default:
+		c.moved += at - c.from
+	}
+	c.from, c.have = at, true
+	return c.moved >= 2
+}
+
+// note logs recognized playback states while the TV starts. DLNA can return
+// arbitrary words, so an unknown state gets a fixed label in the log.
+func (c *clockWatch) note(l looked, log func(level, line string)) {
+	state := l.state
+	switch state {
+	case "PLAYING", "PAUSED_PLAYBACK", "TRANSITIONING", "LG_TRANSITIONING", "STOPPED", "NO_MEDIA_PRESENT", "?":
+	default:
+		state = "an unrecognized playback state"
+	}
+	said := "starting: the TV says " + state
+	if c.asked {
+		said += ", at " + clock(c.from)
+	}
+	if c.asked = false; said != c.said {
+		c.said = said
+		log("DEBUG", said)
+	}
+}
+
+// ---------- DLNA ----------
+
+type dlnaScreen struct {
+	p          *dlna.Player
+	unlessOver func(play, stop func())
+}
+
+func (s *dlnaScreen) load(v handed) error {
+	if err := s.p.Load(context.Background(), dlna.Video{Title: v.title, URL: v.url, MIME: v.mime, Subs: v.subs, Seekable: v.seekable}); err != nil {
+		return errors.New("The TV refused the video")
+	}
+	s.play(60 * time.Second)
+	return nil
+}
+
+func (s *dlnaScreen) stop()  { s.p.Stop(context.Background()) }
+func (s *dlnaScreen) pause() { s.p.Pause(context.Background()) }
+func (s *dlnaScreen) play(wait time.Duration) {
+	go s.unlessOver(func() { s.p.Play(context.Background(), wait) }, s.stop)
+}
+func (s *dlnaScreen) seek(to float64) bool             { return s.p.Seek(context.Background(), int64(to)) == nil }
+func (s *dlnaScreen) look() looked                     { return looked{state: s.p.State(context.Background())} }
+func (s *dlnaScreen) answers(ctx context.Context) bool { return s.p.Answers(ctx) }
+func (s *dlnaScreen) close()                           {}
+func (s *dlnaScreen) place() (float64, bool, float64) {
+	at, known, length := s.p.Position(context.Background())
+	return float64(at), known, float64(length)
+}
+
+// ---------- Google Cast ----------
+
+// castWait is how long a Cast device may take for a command: it waits by itself for an app
+// that has just started.
+const castWait = 25 * time.Second
+
+type castScreen struct {
+	s interface {
+		Do(wait time.Duration, req *py.Object) (*py.Object, error)
+		Gone() bool
+		Close()
+	}
+	log  func(level, line string)
+	last *py.Object // the last look's answer
+}
+
+func (c *castScreen) ask(wait time.Duration, cmd string, fields ...any) (*py.Object, error) {
+	req := py.NewObject().Set("cmd", cmd)
+	for i := 0; i < len(fields); i += 2 {
+		req.Set(fields[i].(string), fields[i+1])
+	}
+	answer, err := c.s.Do(wait, req)
+	if err != nil && cmd != "status" && cmd != "load" { // those two's are dealt with
+		c.log("WARN", "cast "+cmd+": "+withoutLinks(err.Error()))
+	}
+	return answer, err
+}
+
+func seconds(t float64) py.Number { return py.Number(py.FloatRepr(t)) }
+
+func (c *castScreen) load(v handed) error {
+	if v.app != "" {
+		_, err := c.ask(30*time.Second, "youtube", "video", v.app)
+		return err
+	}
+	if v.mime == "video/quicktime" { // the device takes a .mov's H.264 as MP4
+		v.mime = "video/mp4"
+	}
+	_, err := c.ask(45*time.Second, "load", "url", v.url, "mime", v.mime, "title", v.title, "subs", v.subs, "start", seconds(v.start), "live", v.live)
+	return err
+}
+
+func (c *castScreen) stop()                        { c.ask(castWait, "stop") }
+func (c *castScreen) pause()                       { c.ask(castWait, "pause") }
+func (c *castScreen) answers(context.Context) bool { return !c.s.Gone() }
+func (c *castScreen) close()                       { c.s.Close() }
+
+// play is waited for here: the session does one thing at a time.
+func (c *castScreen) play(wait time.Duration) { c.ask(min(wait, castWait), "play") }
+
+func (c *castScreen) seek(to float64) bool {
+	_, err := c.ask(castWait, "seek", "t", seconds(to))
+	return err == nil
+}
+
+func (c *castScreen) look() looked {
+	st, err := c.ask(10*time.Second, "status")
+	if c.last = st; err != nil {
+		return looked{state: "?", gone: c.s.Gone()}
+	}
+	return looked{state: text(st.Get("state")), why: text(st.Get("idle_reason")), taken: py.Truthy(st.Get("other_app"))}
+}
+
+func (c *castScreen) place() (float64, bool, float64) {
+	return number(c.last.Get("position")), c.last.Has("position"), number(c.last.Get("duration"))
+}
+
+// ---------- which TV ----------
+
+// tv is a TV videos are sent to. Its name, address and way are fixed; the rest is found, and
+// found again when it doesn't answer.
+type tv struct {
+	name, host, via string
+
+	screen    screen
+	model     string   // a Cast device's
+	facing    string   // this computer's address that faces it
+	addresses []string // its own: only they may fetch
+}
+
+func (t *tv) cast() bool { return t.via == "chromecast" }
+
+// finder finds a TV's player, and wakes a TV that's off.
+type finder struct {
+	port  int
+	turns turns
+	// the world, but for the tests
+	dlna   func(ctx context.Context, host string, port int) (screen, error)
+	cast   func(ctx context.Context, host string) (s screen, model string, err error)
+	beam   func(ctx context.Context, name, stdin string, wait time.Duration, args ...string) (ok bool)
+	kind   func(name string) string
+	facing func(ctx context.Context, host string) (string, error)
+	stands func(ctx context.Context, host string) []string
+	settle time.Duration // a TV that's just been woken needs a moment more
+}
+
+func newFinder(port int, log func(level, line string)) *finder {
+	return &finder{port: port, settle: 3 * time.Second, facing: dlna.Facing, stands: dlna.Addresses, beam: runBeam,
+		dlna: func(ctx context.Context, host string, port int) (screen, error) {
+			p, err := dlna.FindPlayer(ctx, host, port)
+			if err != nil {
+				return nil, err
+			}
+			return &dlnaScreen{p: p}, nil
+		},
+		cast: func(ctx context.Context, host string) (screen, string, error) {
+			s, err := chromecast.Connect(ctx, host)
+			if err != nil {
+				return nil, "", err
+			}
+			return &castScreen{s: s, log: log}, s.Model, nil
+		},
+		kind: kindOf}
+}
+
+func kindOf(name string) string {
+	if line := tvLine(name); line != nil {
+		return line.Value("kind")
+	}
+	return ""
+}
+
+// runBeam runs beam for one TV. Anything a command line shouldn't show goes on its stdin.
+func runBeam(ctx context.Context, name, stdin string, wait time.Duration, args ...string) bool {
+	r, err := runIn(ctx, beamEnv(name), wait, stdin, "beam", args...)
+	return err == nil && r.code == 0
+}
+
+// find is the TV with a screen that answers: the one it had when that still does. The TV given
+// isn't changed. note says what's going on meanwhile.
+func (f *finder) find(ctx context.Context, was tv, note func(string)) (*tv, error) {
+	t := was
+	if t.screen == nil || !t.screen.answers(ctx) {
+		t.screen = nil
+		if t.cast() {
+			note("Connecting to the Cast device…")
+		} else {
+			note("Finding the TV…")
+		}
+		open := func() (err error) {
+			if t.cast() {
+				t.screen, t.model, err = f.cast(ctx, t.host)
+			} else {
+				t.screen, err = f.dlna(ctx, t.host, f.port)
+			}
+			if err == nil {
+				t.screen = f.turns.screen(t.host, t.screen)
+			}
+			return err
+		}
+		if err := open(); err != nil {
+			if t.cast() && f.kind(t.name) == "chromecast" {
+				return nil, err // nothing to wake: a Chromecast is on while its TV is
+			}
+			if ctx.Err() != nil {
+				return nil, ctx.Err() // nor for a command that's been replaced
+			}
+			note("Waking the TV…")
+			f.beam(ctx, t.name, "", 15*time.Second, "tv", "on")
+			f.beam(ctx, t.name, "", 60*time.Second, "wait-tv", "45")
+			if !t.cast() && !pause(ctx, f.settle) || ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			if err := open(); err != nil {
+				return nil, err
+			}
+		}
+	}
+	// Each time: this computer's address can change while the service runs, and the TV's too
+	facing, err := f.facing(ctx, t.host)
+	if err == nil {
+		t.facing = facing
+	} else if t.facing == "" { // else its name doesn't resolve right now, and last time's still serves
+		if t.screen != was.screen {
+			t.screen.close()
+		}
+		return nil, err
+	}
+	// A lookup that failed gives the name alone: its own requests would be refused then
+	if found := f.stands(ctx, t.host); len(found) > 1 || t.addresses == nil || !slices.Contains(t.addresses, t.host) {
+		t.addresses = found
+	}
+	return &t, nil
+}
+
+// pause waits, and says whether ctx still goes on.
+func pause(ctx context.Context, d time.Duration) bool {
+	select {
+	case <-time.After(d):
+		return true
+	case <-ctx.Done():
+		return false
+	}
+}

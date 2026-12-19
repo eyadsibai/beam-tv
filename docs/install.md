@@ -10,7 +10,7 @@ Only the bar widget needs Omarchy. Pick the parts that match your setup:
 |---|---|
 | Any Linux and an LG, Samsung or Android/Google TV on your network | The remote, volume, apps, YouTube, scenes |
 | A Chromecast or Nest display | Casting, volume, YouTube (Google Cast) |
-| …plus `ffmpeg`, and `yt-dlp` for links | Casting files and links (most smart TVs, and Google Cast devices) |
+| …plus `ffmpeg`, and optional `yt-dlp` for web links | Casting files and links (most smart TVs, and Google Cast devices) |
 | …plus Hyprland, Sunshine, and Moonlight on an LG TV (needs LG Developer Mode) or an Android TV | `beam screen extend` and `beam screen mirror` ([setup](wireless-screen.md#the-tv-as-a-wireless-screen)) |
 | …plus `adb`, and network debugging on an Android TV | Screenshots, every app on the TV's home screen, what's playing and seeking ([network debugging](using-beam.md#android-tv-network-debugging-adb)) |
 | …plus any desktop with MPRIS (GNOME, KDE, Hyprland with playerctl) | Media keys and the desktop's player widget control the TV (`beam mpris`) |
@@ -21,10 +21,12 @@ Only the bar widget needs Omarchy. Pick the parts that match your setup:
 
 Packages:
 
-- **Required:** `python3` ≥ 3.11, [`uv`](https://docs.astral.sh/uv/) and `jq`. Beam fetches its few Python libraries itself the first time it needs them, at the versions locked in the repo (the `.lock` file beside each tool), so there is nothing to `pip install`
-- **Casting:** `ffmpeg`, and `yt-dlp` for web links and YouTube search
-- **Building from source:** [Go](https://go.dev/dl/) 1.24 or newer, optional. `install.sh` uses it to build `beam-core`, the faster Go version of `dlna`; without Go (and no `beam-core` built before), `dlna` runs its Python version. The packages (Homebrew, the AUR, Nix) build or bring it for you
+- **Required:** the standalone Go executable and FFmpeg for casting. Beam itself requires neither a Python interpreter nor jq.
+- **Optional web extraction:** `yt-dlp` for casting web links and listing YouTube search results. `beam youtube search --on-tv` searches directly in the LG TV’s YouTube app.
+- **Building from source:** [Go](https://go.dev/dl/) 1.24 or newer. `install.sh` uses it to build the Go executable `beam`; without Go, `install.sh` stops and installs nothing. The packages (Homebrew, the AUR, Nix) build or bring it for you
 - **Optional:** `avahi` (finds an LG TV by itself; macOS does this with Bonjour), `sunshine` and Moonlight (for `beam screen`), `ufw` (only if you run a firewall; see `beam firewall`), `libcec` (`cec-client`, for [a TV over HDMI-CEC](#a-tv-over-hdmi-cec), Linux only), `adb` (an Android TV's [network debugging](using-beam.md#android-tv-network-debugging-adb), from Android's platform-tools: `sudo pacman -S android-tools` on Arch, `brew install android-platform-tools` on a Mac, `nix profile install nixpkgs#android-tools`, `sudo apt install adb` on Debian and Ubuntu). A Sonos, a Denon/Marantz (HEOS) or a Yamaha MusicCast speaker needs nothing extra: Beam speaks to it itself
+
+Beam and `beam doctor` suggest how to install a missing tool on your system. If Beam can't identify your distribution, it shows the commands it knows for that tool.
 
 The Homebrew formula, the AUR package and the Nix flake install the same required programs. What each one is for:
 
@@ -32,74 +34,71 @@ The Homebrew formula, the AUR package and the Nix flake install the same require
 
 | Program | Needed for | Arch (`pacman`) | Homebrew | Nix flake |
 |---|---|---|---|---|
-| `python3` ≥ 3.11 | every tool but the bash dispatcher | `python` | `python@3.13` | `python3` |
-| `go` ≥ 1.24 | optional, building from source: `beam-core`, the faster Go `dlna` (the packages build it) | `go` (build only) | `go` (build only) | (build only) |
-| `uv` | runs `lgtv`, `samsungtv`, `androidtv` and `beam mpris`, and installs their locked Python libraries on first use | `uv` | `uv` | `uv` |
-| `jq` | JSON in `beam` and `tv-screen` | `jq` | `jq` | `jq` |
-| `bash` ≥ 4 | `beam` (macOS ships 3.2) | `bash` | `bash` | `bash` |
+| `go` ≥ 1.24 | building the standalone `beam` executable from source; the packages build it | `go` (build only) | `go` (build only) | (build only) |
+| `bash` ≥ 4 | checkout installer only (macOS ships 3.2) | `bash` | `bash` | — |
 | `ffmpeg`, `ffprobe` | casting (probing, transcoding, subtitles, thumbnails) | `ffmpeg` | `ffmpeg` | `ffmpeg-headless` |
-| `yt-dlp` | casting web links, YouTube search | `yt-dlp` | `yt-dlp` | `yt-dlp` |
-| `ip` | finding the local network, and a TV's MAC for Wake-on-LAN (Linux; macOS uses its own `ifconfig` and `arp`) | `iproute2` | built in | `iproute2` |
+| `yt-dlp` | optional: casting web links and listing YouTube search results | `yt-dlp` | `yt-dlp` | `yt-dlp` (optional) |
+| `ip` | optional: Linux neighbour lookup fallback for Wake-on-LAN | `iproute2` | built in | `iproute2` (optional) |
 | `avahi-resolve` | optional: finding an LG TV as `LGwebOSTV.local` | `avahi` | Bonjour, built in | — |
 | `cec-client` | optional: [a TV over HDMI-CEC](#a-tv-over-hdmi-cec) (Linux) | `libcec` | — | — |
 | `adb` | optional: an Android TV's [network debugging](using-beam.md#android-tv-network-debugging-adb) (installed apps, what's playing) | `android-tools` | `android-platform-tools` | — |
 | `sunshine`, `hyprctl`, `pactl` | optional: the TV as a wireless screen (Linux) | `sunshine`, `hyprland` | — | — |
 | `ufw` | optional: `beam firewall` | `ufw` | — | — |
-| `mpv` | optional: `lgtv peek`, watching the TV's screen | `mpv` | `mpv` | — |
-| `ssh` | optional: `lgtv devmode` reads LG Developer Mode's token | `openssh` | built in | — |
+| `mpv` | optional: `beam peek`, watching the TV's screen | `mpv` | `mpv` | — |
+| `ssh` | optional: `beam devmode fetch` reads LG Developer Mode's token | `openssh` | built in | — |
 | `qrencode` | optional: the QR code `beam web` shows | `qrencode` | `qrencode` | — |
 | `sonos` (soco-cli) | optional: `beam sonos` commands beyond volume, mute and playback | `soco-cli` | — | — |
 
-The AUR package lists the optional ones as optional dependencies; with Homebrew or Nix, install the ones you want alongside.
+The AUR package lists the optional ones as optional dependencies; with Homebrew or Nix, install the ones you want alongside. FFmpeg remains a default dependency and some distributions, including Arch, may bring Python through FFmpeg’s other dependencies.
+
+**Updating or rolling back on Omarchy:** When you upgrade from a release whose menu entries use jq, keep jq installed until each affected user has run `beam menu install` as their normal user. This regenerates the persisted TV menu with the new Beam and removes the jq requirement. If you roll back to an older release, reinstall jq (`sudo pacman -S --needed jq`) and run `beam menu install` with that release as your normal user to restore its predicates.
 
 On Arch / Omarchy:
 
 ```sh
-sudo pacman -S --needed python uv jq ffmpeg yt-dlp avahi go
+sudo pacman -S --needed ffmpeg avahi go
 ```
 
-On macOS, [Homebrew](https://brew.sh) installs the required and casting packages for you (see [Install](../README.md#install)). Installing from source instead, `beam` needs a newer bash than the 3.2 macOS ships:
+On macOS, [Homebrew](https://brew.sh) installs the required and casting packages for you (see [Install](../README.md#install)). Installing from source instead, `install.sh` needs a newer Bash than the 3.2 macOS ships:
 
 ```sh
-brew install bash python uv jq ffmpeg yt-dlp go
+brew install bash ffmpeg go
 ```
 
-On a Mac, however you install, the first time Beam casts a video, macOS asks whether `python3` may accept incoming connections: allow it, or the TV can't fetch the file.
+On a Mac, allow incoming connections for `beam` when macOS asks so the TV can fetch the file.
 
 ## Ubuntu, Debian, Fedora
 
 There's no `.deb` or `.rpm` yet ([#105](https://github.com/eyadsibai/beam-tv/issues/105)). Three routes work today:
 
-- **[Nix](../README.md#with-nix)**: `nix profile install github:eyadsibai/beam-tv` brings everything, casting included. Install Nix first with [its installer](https://nixos.org/download/), and turn on flakes ([Determinate's installer](https://determinate.systems/nix-installer/) does that for you).
-- **[Homebrew on Linux](https://docs.brew.sh/Homebrew-on-Linux)**: `brew install eyadsibai/tap/beam-tv` brings everything too, as on a Mac.
-- **From source, with `install.sh`**: below. Your distribution's packages, plus two things its archive doesn't have at a usable version: [`uv`](https://docs.astral.sh/uv/) (not in Ubuntu's or Debian's archive) and a current [`yt-dlp`](https://github.com/yt-dlp/yt-dlp) (apt's falls behind YouTube's changes). Both install into `~/.local/bin`, for you alone, and update with `uv self update` and `uv tool upgrade yt-dlp`.
+- **[Nix](../README.md#with-nix)**: `nix profile install github:eyadsibai/beam-tv` brings Beam and FFmpeg. Install Nix first with [its installer](https://nixos.org/download/), and turn on flakes ([Determinate's installer](https://determinate.systems/nix-installer/) does that for you).
+- **[Homebrew on Linux](https://docs.brew.sh/Homebrew-on-Linux)**: `brew install eyadsibai/tap/beam-tv` brings Beam and FFmpeg too, as on a Mac.
+- **From source, with `install.sh`**: use your distribution’s packages, as below.
 
 CI runs the two blocks below, as they are, in fresh `ubuntu:24.04`, `debian:stable` and `fedora:latest` containers on every change (`scripts/distro-check`).
 
-**Ubuntu 24.04 or newer, Debian 12 or newer:**
+**Ubuntu 24.04 or newer, Debian 13 or newer** (Debian 12: see below the block):
 
 <!-- distro-check: apt -->
 ```sh
 sudo apt update
-sudo apt install git curl ca-certificates python3 jq ffmpeg iproute2
-curl -LsSf https://astral.sh/uv/install.sh | sh     # uv, into ~/.local/bin
-. ~/.local/bin/env                                  # puts ~/.local/bin on PATH (or open a new terminal)
-uv tool install 'yt-dlp[default]'                   # a current yt-dlp; apt's is too old for YouTube
+sudo apt install git curl ca-certificates ffmpeg golang-go
 git clone https://github.com/eyadsibai/beam-tv.git ~/dev/beam-tv
 ~/dev/beam-tv/install.sh
+export PATH="$HOME/.local/bin:$PATH"
 beam setup
 ```
 
-On Ubuntu 22.04 and Debian 11, `python3` is older than the 3.11 Beam needs: use Nix or Homebrew there. If you'd rather not pipe a script into `sh`, install uv with pipx instead: in place of the `curl` and `. ~/.local/bin/env` lines, run `sudo apt install pipx`, `pipx install uv` and `export PATH="$HOME/.local/bin:$PATH"` (pipx puts uv in the same folder, and updates it with `pipx upgrade uv` rather than `uv self update`).
+Ubuntu 24.04's `golang-go` is Go 1.22; the first build fetches the Go 1.24 toolchain Beam needs by itself (Go's own `GOTOOLCHAIN`), which takes a minute once. Debian 12's `golang-go` is Go 1.19, too old to do that: leave `golang-go` out of the `apt install` line and install Go from [go.dev/dl](https://go.dev/dl/) instead: download the current `linux-amd64` archive (`linux-arm64` on a 64-bit Raspberry Pi OS, `linux-armv6l` on a 32-bit one), then, as go.dev says, `sudo rm -rf /usr/local/go && sudo tar -C /usr/local -xzf go*.linux-*.tar.gz`, and put `export PATH="/usr/local/go/bin:$PATH"` in your shell's profile, or from `bookworm-backports` (`sudo apt install -t bookworm-backports golang-go`, once backports is in your apt sources).
 
 **Fedora:**
 
 <!-- distro-check: dnf -->
 ```sh
-sudo dnf install git python3 jq uv ffmpeg-free iproute
-uv tool install 'yt-dlp[default]'                   # a current yt-dlp, into ~/.local/bin
+sudo dnf install git ffmpeg-free golang
 git clone https://github.com/eyadsibai/beam-tv.git ~/dev/beam-tv
 ~/dev/beam-tv/install.sh
+export PATH="$HOME/.local/bin:$PATH"
 beam setup
 ```
 
@@ -112,8 +111,8 @@ sudo dnf swap ffmpeg-free ffmpeg --allowerasing
 
 Either way:
 
-- **`~/.local/bin` on your `PATH`.** `install.sh` links the commands there. Fedora's, Ubuntu's and Debian's default shell setup add it once the folder exists, so open a new terminal after the first install; the uv installer also adds it to your shell's startup file.
-- **YouTube** also wants a JavaScript runtime for yt-dlp: [Deno](https://docs.deno.com/runtime/getting_started/installation/) (`curl -fsSL https://deno.land/install.sh | sh`). Without it, a YouTube link may cast in a lower quality or not at all; other sites and your own files don't need it.
+- **`~/.local/bin` on your `PATH`.** `install.sh` links the commands there. Fedora's, Ubuntu's and Debian's default shell setup add it once the folder exists, so open a new terminal after the first install.
+- **Optional web extraction and listed YouTube search.** Install a current [yt-dlp](https://github.com/yt-dlp/yt-dlp#installation) if you want these features. Arch and Homebrew offer `yt-dlp` separately. For a YouTube link processed by yt-dlp, it also needs a JavaScript runtime: [Deno](https://docs.deno.com/runtime/getting_started/installation/) (`curl -fsSL https://deno.land/install.sh | sh`). Without it, a YouTube link may cast in a lower quality or not at all; other sites and your own files don't need it.
 - **Without Omarchy, `install.sh`** links the commands and their tab completion for bash, zsh and fish. It also copies the Omarchy bar plugin into `~/.config/omarchy/plugins`, which nothing reads unless you run Omarchy, and leaves out the Omarchy menu and the bar restart when Omarchy isn't there. Nothing it installs needs Hyprland; only `beam screen` (`tv-screen`) does, with Sunshine.
 - **Optional extras** from the [table above](#what-each-program-is-for): on Ubuntu and Debian, `sudo apt install avahi-utils adb cec-utils mpv qrencode`; on Fedora, `sudo dnf install avahi-tools android-tools libcec mpv qrencode`.
 
@@ -129,7 +128,7 @@ HDMI-CEC is the channel in the HDMI cable that a TV's own remote uses to control
 3. **Permission to use the adapter.** `ls -l /dev/cec* /dev/ttyACM*` shows the group that owns it (`video` for `/dev/cec*` on most distributions; `uucp` on Arch or `dialout` on Debian and Ubuntu for the USB adapter). Add yourself to that group, then log out and in again: `sudo usermod -aG <group> $USER` (`beam doctor` prints the command with the right group).
 4. **CEC on, in the TV's settings.** Each brand names it its own way: Anynet+ (Samsung), SimpLink (LG), Bravia Sync (Sony), EasyLink (Philips), CEC (Hisense, TCL).
 
-Then `beam setup` offers it, as "HDMI-CEC", next to the TVs on your network, and saves it as `BEAM_TV_<name>="cec auto"` ([Configuration](configuration.md#configuration)). `cectv find` lists the adapters, and `beam doctor` checks the adapter's permissions.
+Then `beam setup` offers it, as "HDMI-CEC", next to the TVs on your network, and saves it as `BEAM_TV_<name>="cec auto"` ([Configuration](configuration.md#configuration)). `beam adapters` lists the adapters, and `beam doctor` checks the adapter's permissions.
 
 What works depends on the TV: power, volume and switching the TV to this computer (`beam input`) work on most, the arrows, OK and Back on many. `beam vol 20` sets a level only through a linked Sonos, or an audio system (a soundbar or receiver on the HDMI chain) that reports one, with libcec 7.1.1 or newer; `beam vol up` and `beam vol down` work either way. One program at a time can use the adapter, so Kodi, say, has to let it go.
 
@@ -137,13 +136,14 @@ This is new and hasn't been tried on real hardware yet. [Tell us how it went](ht
 
 ## install.sh
 
-To update: `git pull && ./install.sh`. The commands update with the pull; running `install.sh` again refreshes the plugin and rebuilds `beam-core` (if that build fails, it removes the old one and `dlna` runs its Python version). However Beam was installed, the caster's background service restarts on its own after an update, so a cast never runs on the old version (while something is playing, it waits for the next cast).
+To update: `git pull && ./install.sh`. This rebuilds the Go executable, refreshes the plugin and updates the checkout links. The caster's background service restarts on its own after an update once it is no longer playing.
 
-- With Go installed, it builds `beam-core` (Beam's Go core, in `core/`) into the checkout's `.local/bin`, where `dlna` finds it. Without Go it says so, and `dlna` runs its Python version, unless a `beam-core` built earlier is still there: that one stays, so remove it (`.local/bin/beam-core`) or set `BEAM_NO_CORE=1` to use Python. `BEAM_NO_CORE=1` skips the build, and makes `dlna` use Python even when `beam-core` is there.
+- First it builds `beam` into the checkout's `.local/bin`, with compatibility links `beam-core`, `cast`, `dlna` and `tv-screen`. Without Go 1.24 or newer, or if the build fails, the installer stops before installing anything. Existing checkout links to `.local/bin/beam` continue to work after rebuilding. A checkout managed by home-manager can use `./install.sh --build-only` after pulling, before using the new binary.
 - It **never overwrites** a file that isn't already its own: it skips it and tells you. `./install.sh --force` replaces such files, keeping the old one as `<file>.bak`.
 - Running it again removes files that were deleted from the repo.
 - `./install.sh --dev` links the plugin's files instead of copying them, so your edits show up on the bar as you save (for working on the plugin).
 - `./install.sh --uninstall` removes what it installed, menu entries included. Your settings in `~/.config/beam` are kept.
+- `./install.sh --build-only` only builds the Go program into the checkout's `.local/bin`, and touches nothing in your home folder: for a setup (such as home-manager) that links the checkout's files itself, to run after a `git pull`.
 
 ## Tab completion
 

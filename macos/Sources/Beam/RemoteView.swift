@@ -29,6 +29,7 @@ struct RemoteView: View {
                     } else {
                         Touchpad(session: session, padOn: $padOn) { typing = false }
                             .frame(minHeight: 140)
+                            .help(padOn ? "" : "Touchpad (c), pointer speed ([ / ])")
                     }
                     if !store.apps.isEmpty { appsRow }
                 }
@@ -39,10 +40,11 @@ struct RemoteView: View {
                 transport
             }
             .padding(18)
-            if showHelp { HelpOverlay(cec: cec, dpad: session.padKind == "dpad") { showHelp = false } }
+            if showHelp { HelpOverlay(cec: cec, dpad: session.padKind == "dpad", tvInfo: session.connected && session.tvInfo) { showHelp = false } }
         }
         .background(KeyMonitor(handle: handleKey))
         .onAppear {
+            session.store = store
             session.start()
             session.tvKind = store.tvKind
             store.watching += 1
@@ -56,27 +58,34 @@ struct RemoteView: View {
 
     // MARK: sections
 
+    /// The header's line is a failure: the remote's own, or an action's (an app that didn't open)
+    private var failed: Bool {
+        !session.error.isEmpty || !session.keyError.isEmpty || (session.connected && store.busy.isEmpty && store.failing)
+    }
+
     private var header: some View {
         HStack(spacing: 12) {
             Image(systemName: "tv").font(.system(size: 24))
                 .opacity(session.connected ? 1 : 0.5)
             VStack(alignment: .leading, spacing: 1) {
                 Text(store.tvTitle).font(.title3.bold())
-                Text(!session.error.isEmpty ? session.error : (session.connected ? store.statusLine : "Connecting…"))
+                Text(!session.error.isEmpty ? session.error : !session.keyError.isEmpty ? session.keyError
+                     : (session.connected ? store.statusLine : "Connecting…"))
                     .font(.caption)
-                    .foregroundStyle(session.error.isEmpty ? Color.secondary : Color.red)
+                    .foregroundStyle(failed ? Color.red : Color.secondary)
                     .lineLimit(1)
             }
             Spacer()
             if !cec {
-                Button { Shell.fire("beam", ["tv", "peek"], timeout: nil) } label: { Image(systemName: "eye") }
+                Button {
+                    store.newAction()
+                    Shell.fire("beam", ["tv", "peek"], timeout: nil)
+                } label: { Image(systemName: "eye") }
                     .buttonStyle(.borderless).help("See the TV's screen")
             }
             Toggle("", isOn: Binding(get: { store.tvOn }, set: { store.setPower($0) }))
                 .toggleStyle(.switch).labelsHidden()
-                .help(store.tvOn ? "Turn the TV off" : "Turn the TV on")
-            Button { showHelp.toggle() } label: { Image(systemName: "questionmark.circle") }
-                .buttonStyle(.borderless).help("Keys and touchpad (?)")
+                .help(store.tvOn ? "Turn the TV off (p)" : "Turn the TV on (p)")
         }
     }
 
@@ -86,7 +95,9 @@ struct RemoteView: View {
                 Image(systemName: store.muted ? "speaker.slash.fill" : "speaker.wave.2.fill").frame(width: 20)
             }
             .buttonStyle(.borderless)
+            .help(store.muted ? "Unmute (m)" : "Mute (m)")
             Slider(value: Binding(get: { store.volume }, set: { store.setVolume($0) }), in: 0...100)
+                .help("Volume (+ / −)")
             Text(store.volumeReachable ? "\(Int(store.volume))" : "—")
                 .font(.caption.monospacedDigit()).frame(width: 26, alignment: .trailing)
         }
@@ -133,6 +144,7 @@ struct RemoteView: View {
         TextField("Search YouTube, type on the TV, or paste a link", text: $typed)
             .textFieldStyle(.roundedBorder)
             .focused($typing)
+            .help("Type or search YouTube (/ or t)")
             .onChange(of: typed) { value in
                 // A link plays on Return: it isn't typed on the TV (what was is taken back)
                 if session.tvKeyboard { session.syncText(PastedLink.kind(value) == .notLink ? value : "") }
@@ -207,7 +219,7 @@ struct RemoteView: View {
             ForEach(rows, id: \.self) { row in
                 HStack(spacing: 6) {
                     ForEach(row) { app in
-                        Button { store.openApp(app.id) } label: {
+                        Button { store.openApp(app) } label: {
                             Text(app.label).lineLimit(1).frame(maxWidth: .infinity)
                         }
                         .help("Open \(app.label)")
@@ -220,7 +232,7 @@ struct RemoteView: View {
     private var dpad: some View {
         HStack {
             VStack {
-                RoundKey(symbol: "arrow.uturn.backward", help: "Back", lit: session.lit == "BACK") { session.key("BACK") }
+                RoundKey(symbol: "arrow.uturn.backward", help: "Back (Delete)", lit: session.lit == "BACK") { session.key("BACK") }
                 Spacer()
                 RoundKey(symbol: "gearshape", help: "Settings", lit: session.lit == "MENU") { session.key("MENU") }
             }
@@ -229,24 +241,24 @@ struct RemoteView: View {
                 Circle().fill(Color.primary.opacity(0.05))
                 Circle().strokeBorder(Color.primary.opacity(0.15))
                 VStack {
-                    RoundKey(symbol: "chevron.up", help: "Up", size: 50, flat: true, lit: session.lit == "UP") { session.key("UP") }
+                    RoundKey(symbol: "chevron.up", help: "Up (↑)", size: 50, flat: true, lit: session.lit == "UP") { session.key("UP") }
                     Spacer()
-                    RoundKey(symbol: "chevron.down", help: "Down", size: 50, flat: true, lit: session.lit == "DOWN") { session.key("DOWN") }
+                    RoundKey(symbol: "chevron.down", help: "Down (↓)", size: 50, flat: true, lit: session.lit == "DOWN") { session.key("DOWN") }
                 }
                 .padding(4)
                 HStack {
-                    RoundKey(symbol: "chevron.left", help: "Left", size: 50, flat: true, lit: session.lit == "LEFT") { session.key("LEFT") }
+                    RoundKey(symbol: "chevron.left", help: "Left (←)", size: 50, flat: true, lit: session.lit == "LEFT") { session.key("LEFT") }
                     Spacer()
-                    RoundKey(symbol: "chevron.right", help: "Right", size: 50, flat: true, lit: session.lit == "RIGHT") { session.key("RIGHT") }
+                    RoundKey(symbol: "chevron.right", help: "Right (→)", size: 50, flat: true, lit: session.lit == "RIGHT") { session.key("RIGHT") }
                 }
                 .padding(4)
-                RoundKey(label: "OK", help: "OK", size: 70, emphasized: true, lit: session.lit == "ENTER") { session.key("ENTER") }
+                RoundKey(label: "OK", help: "OK (Return)", size: 70, emphasized: true, lit: session.lit == "ENTER") { session.key("ENTER") }
             }
             .frame(width: 184, height: 184)
             VStack {
-                RoundKey(symbol: "house", help: "Home", lit: session.lit == "HOME") { session.key("HOME") }
+                RoundKey(symbol: "house", help: "Home (h)", lit: session.lit == "HOME") { session.key("HOME") }
                 Spacer()
-                RoundKey(symbol: "info.circle", help: "Info", lit: session.lit == "INFO") { session.key("INFO") }
+                RoundKey(symbol: "info.circle", help: "Keyboard shortcuts (?)") { toggleHelp() }
             }
             .frame(maxWidth: .infinity)
         }
@@ -263,12 +275,18 @@ struct RemoteView: View {
             Spacer()
             KeyPill {
                 RoundKey(symbol: "backward.fill", help: "Rewind", flat: true) { store.tvKey("rew") }
-                RoundKey(symbol: session.paused ? "play.fill" : "pause.fill", help: session.paused ? "Play" : "Pause",
+                RoundKey(symbol: session.paused ? "play.fill" : "pause.fill", help: session.paused ? "Play (Space)" : "Pause (Space)",
                          emphasized: true, lit: session.lit == "PLAYPAUSE") { session.playPause() }
                 RoundKey(symbol: "forward.fill", help: "Fast forward", flat: true) { store.tvKey("ff") }
                 RoundKey(symbol: "stop.fill", help: "Stop", flat: true) { store.tvKey("stop") }
             }
         }
+    }
+
+    private func toggleHelp() {
+        typing = false
+        NSApp.keyWindow?.makeFirstResponder(nil)
+        showHelp.toggle()
     }
 
     // MARK: keys
@@ -281,7 +299,7 @@ struct RemoteView: View {
         }
         let chars = event.charactersIgnoringModifiers ?? ""
         if event.modifierFlags.intersection([.command, .control, .option]).isEmpty == false { return false }
-        if chars == "?" { showHelp.toggle(); return true }
+        if chars == "?" { toggleHelp(); return true }
         if showHelp { showHelp = false; if event.keyCode == 53 { return true } }
         switch event.keyCode {
         case 126: session.key("UP")
@@ -298,6 +316,7 @@ struct RemoteView: View {
             if cec && ["c", "/", "t", "[", "]"].contains(chars) { return true }
             switch chars {
             case "h": session.key("HOME")
+            case "i" where session.connected && session.tvInfo: session.key("INFO")
             case "c": padOn.toggle()
             case "/", "t": typing = true
             case "[": session.stepSpeed(-1)
@@ -380,6 +399,7 @@ struct KeyPill<Content: View>: View {
 struct HelpOverlay: View {
     var cec = false
     var dpad = false    // a TV without a pointer: the touchpad moves the focus
+    var tvInfo = false
     let close: () -> Void
     private static let allKeys: [(String, String)] = [
         ("← ↑ ↓ →", "Move on the TV"), ("⏎", "OK"), ("⌫", "Back"), ("h", "Home"),
@@ -389,7 +409,8 @@ struct HelpOverlay: View {
     ]
     /// Over HDMI-CEC there's no pointer or typing
     private var keys: [(String, String)] {
-        cec ? Self.allKeys.filter { !["/  t", "c", "[  ]"].contains($0.0) } : Self.allKeys
+        let standard = cec ? Self.allKeys.filter { !["/  t", "c", "[  ]"].contains($0.0) } : Self.allKeys
+        return standard + (tvInfo ? [("i", "TV info")] : [])
     }
 
     var body: some View {
@@ -397,7 +418,7 @@ struct HelpOverlay: View {
             HStack {
                 Text("Keys").font(.title3.bold())
                 Spacer()
-                Button(action: close) { Image(systemName: "xmark") }.buttonStyle(.borderless)
+                Button(action: close) { Image(systemName: "xmark") }.buttonStyle(.borderless).help("Close (Esc)")
             }
             Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 8) {
                 ForEach(keys, id: \.0) { key in

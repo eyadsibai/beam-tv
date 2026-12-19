@@ -21,6 +21,7 @@ Item {
   property var screen: ({})
   property var scenes: []
   property string lastError: ""
+  property string heldError: ""   // the failure holdError says, which its timer may clear
   property string actionStatus: ""
   // The `beam` command didn't start (beam runs this app, so only a broken install).
   property bool missingCli: false
@@ -135,7 +136,8 @@ Item {
     loaded = true
     if (_volume >= 0 && !volumeProcess.running && !volumeDebounce.running) _volume = -1
     if (_tvPower !== -1 && (tv.on === true) === (_tvPower === 1)) _tvPower = -1
-    if (!actionProcess.running && !volumeProcess.running) lastError = ""
+    // An action's failure stays said for a while (holdError): the status doesn't clear it
+    if (!actionProcess.running && !volumeProcess.running && !errorHold.running) lastError = ""
     refreshApps(false)
     // Nothing answered: ask less and less often (see the poll timer), from home or not.
     missedPolls = anyReachable ? 0 : Math.min(missedPolls + 1, 5)
@@ -153,6 +155,7 @@ Item {
     actionKind = kind || ""
     actionStatus = strings.t("service.running").arg(runningLabel)
     lastError = ""
+    errorHold.stop()
     actionProcess.command = ["beam"].concat(args)
     actionProcess.running = true
     return true
@@ -166,6 +169,11 @@ Item {
     powerSettle.restart()
   }
   function toggleTvPower() { setTvPower(!tvOn) }
+  // An app button: opened on the TV its list was made for (refreshApps pins it the same
+  // way), and a failure said, as any action's
+  function openApp(id, label) {
+    run(tv.id ? ["-t", String(tv.id), "tv", "app", id] : ["tv", "app", id], strings.t("service.action.openApp").arg(label), "app")
+  }
   function runScene(name) { run([name], strings.t("service.action.scene").arg(name), "scene") }
   function tvKey(action) { run(["tv", action], action.charAt(0).toUpperCase() + action.slice(1), "key") }
 
@@ -185,6 +193,8 @@ Item {
     runVolume([muted ? "mute" : "unmute"])
   }
   function runVolume(args) {
+    lastError = ""   // the next action clears an earlier one's failure
+    errorHold.stop()
     if (volumeProcess.running) { _pendingVolume = args; return }
     volumeProcess.command = ["beam"].concat(args)
     volumeProcess.running = true
@@ -201,9 +211,11 @@ Item {
   // its arguments: any program on this computer can read those, and a link may carry a token.
   function castInput(args, targets) {
     if (!targets || targets.length === 0) return
+    lastError = ""   // the next action clears an earlier one's failure
+    errorHold.stop()
     // One a line: a name with a line break in it would become two (beam cast in a terminal can)
     if (targets.some(function(t) { return /[\r\n]/.test(t) })) {
-      lastError = strings.t("service.castLineBreak")
+      root.holdError(strings.t("service.castLineBreak"))
       return
     }
     var job = stdinJob.createObject(root, {
@@ -221,7 +233,7 @@ Item {
   // lists): only these are named; anything else (a title, a word of a search) is "…"
   readonly property var knownWords: [
     "--all", "--audio", "--extend", "--help", "--json", "--library", "--mirror", "--mode",
-    "--no-audio", "--pos", "--scale", "--stdin", "-f", "-h", "-n", "adb", "add", "app", "apps",
+    "--no-audio", "--pos", "--scale", "--stdin", "-f", "-h", "-n", "adapters", "adb", "add", "app", "apps",
     "audio", "cast", "clear", "close", "daemon", "devmode", "discover", "doctor", "extend",
     "fetch", "ff", "find", "firewall", "foreground", "forget", "gridtype", "gui", "headless",
     "help", "host", "input", "install", "jump", "key", "library", "link", "list", "log", "logs",
@@ -307,7 +319,7 @@ Item {
   }
 
   function cast(path) { if (path) castInput(["play"], [path]) }
-  // ---- pasted links: tvcommon.link_kind's rules; tests/test_links.py checks every copy agrees ----
+  // ---- pasted links: core/internal/shared/youtube's rules; tests/test_links.py checks every copy agrees ----
   // What a box holds: "" (not a link), "web" (any other link: cast it), "youtube" (a video:
   // the TV's YouTube app) or "youtubeNoVideo" (a YouTube link with no video in it).
   function linkKind(text) {
@@ -355,6 +367,7 @@ Item {
     }
     youtubeStatus = strings.t("remote.yt.startingLink")
     lastError = ""
+    errorHold.stop()
     youtubeProcess.input = link
     youtubeProcess.stdinEnabled = true
     youtubeProcess.running = true
@@ -487,6 +500,15 @@ Item {
     }
   }
 
+  // Why an action failed (an app that didn't open), said until the next action or for 8 s:
+  // the status that follows it doesn't clear it (#303)
+  function holdError(text) {
+    lastError = text
+    heldError = text
+    errorHold.restart()
+  }
+  Timer { id: errorHold; interval: 8000; onTriggered: if (!actionProcess.running && root.lastError === root.heldError) root.lastError = "" }
+
   Timer { id: statusClear; interval: 3000; onTriggered: root.actionStatus = "" }
   Timer { id: delayedRefresh; interval: 1500; onTriggered: root.refresh() }
 
@@ -551,7 +573,7 @@ Item {
         root.actionStatus = ""
       } else {
         let lines = String(actionErr.text || "").trim().split("\n")
-        root.lastError = lines[lines.length - 1] || strings.t("service.failed").arg(root.runningLabel)
+        root.holdError(lines[lines.length - 1] || strings.t("service.failed").arg(root.runningLabel))
         root.actionStatus = ""
         root._tvPower = -1
       }
@@ -577,7 +599,7 @@ Item {
       if (code !== 0) root.logFailure(command, code, youtubeErr.text)
       if (code !== 0) {
         let lines = String(youtubeErr.text || "").trim().split("\n")
-        root.lastError = lines[lines.length - 1] || strings.t("service.failed").arg(strings.t("service.action.youtube"))
+        root.holdError(lines[lines.length - 1] || strings.t("service.failed").arg(strings.t("service.action.youtube")))
         root.youtubeStatus = ""
       } else {
         root.youtubeStatus = strings.t("remote.yt.playing")
@@ -594,7 +616,7 @@ Item {
       if (code !== 0) root.logFailure(command, code, volumeErr.text)
       if (code !== 0) {
         let lines = String(volumeErr.text || "").trim().split("\n")
-        root.lastError = lines[lines.length - 1] || (root.hasSonos ? strings.t("service.speakerNoAnswer").arg(root.speakerBrand) : strings.t("service.tvNoAnswer"))
+        root.holdError(lines[lines.length - 1] || (root.hasSonos ? strings.t("service.speakerNoAnswer").arg(root.speakerBrand) : strings.t("service.tvNoAnswer")))
       }
       if (root._pendingVolume) {
         let next = root._pendingVolume

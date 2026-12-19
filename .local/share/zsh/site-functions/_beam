@@ -1,4 +1,4 @@
-#compdef beam lgtv samsungtv androidtv cectv cast tv-screen dlna
+#compdef beam cast tv-screen dlna
 # zsh completion for Beam: https://github.com/eyadsibai/beam-tv
 #
 # Put this folder on fpath before compinit, e.g. in ~/.zshrc:
@@ -7,17 +7,9 @@
 
 _beam_config() { print -r -- ${XDG_CONFIG_HOME:-$HOME/.config}/beam/config }
 
-# Beam's own settings tool, next to the beam on PATH, with the Python beam uses. It reads
-# the config and what the tools learned, the way beam does: _beam_settings tvs, ...
-_beam_settings() {
-  local b=${commands[beam]:A} py
-  [[ -f $b ]] || return 1
-  py=$(sed -n 's/^PYTHON=\${BEAM_PYTHON:-\([^}]*\)}.*/\1/p' $b 2>/dev/null)
-  ${BEAM_PYTHON:-${py:-python3}} -B ${b:h}/../share/beam/tvcommon.py "$@" 2>/dev/null
-}
-
-_beam_tvs() { _beam_settings tvs | awk '{ sub(/^\*/, ""); print $1 }' }
-_beam_speakers() { _beam_settings speakers | awk '{ print $1 }' }
+# The TVs and the speakers set up, as beam lists them, from the settings' text: a Tab never runs the config
+_beam_tvs() { command beam --complete tvs 2>/dev/null </dev/null | awk '{ sub(/^\*/, ""); print $1 }' }
+_beam_speakers() { command beam --complete speakers 2>/dev/null </dev/null | awk '{ print $1 }' }
 # The Jellyfin and Plex libraries set up (BEAM_LIBRARY_<name> lines)
 _beam_libraries() {
   local f
@@ -27,11 +19,11 @@ _beam_libraries() {
 }
 
 # The command for the TV `beam tv` talks to (by name, prefix or kind; or the current one),
-# given the -t and -s values: lgtv, samsungtv, androidtv, cectv, or beam_dlna / beam_chromecast
-# for a TV set up for casting only
+# given the -t value: lgtv, samsungtv, cectv or androidtv (an LG, Samsung, HDMI-CEC
+# or Android TV: beam tv), or beam_dlna / beam_chromecast for a TV set up for casting only
 _beam_tv_tool() {
-  local kind=${${(M)${(f)"$(_beam_settings env --tv "$1" --sonos "$2")"}:#BEAM_TV_KIND=*}#BEAM_TV_KIND=}
-  case ${kind//\'/} in
+  local kind=$(command beam ${1:+-t} ${1:+"$1"} --complete tvs 2>/dev/null </dev/null | awk '$1 == "*" { print $3; exit }')   # the one marked
+  case $kind in
     lg|'') print lgtv ;;
     samsung) print samsungtv ;;
     androidtv) print androidtv ;;
@@ -62,12 +54,12 @@ _beam_tool() {
       keys=(UP DOWN LEFT RIGHT ENTER BACK HOME EXIT MENU INFO VOLUMEUP VOLUMEDOWN MUTE CHANNELUP
         CHANNELDOWN RED GREEN YELLOW BLUE) ;;
     samsungtv)
-      cmds=('find:look for Samsung TVs on the network' 'pair:pair with a TV'
+      cmds=('find:look for TVs on the network' 'pair:pair with a TV'
         'status:model, power state, volume' 'on:turn the TV on' 'off:turn the TV off'
         'vol:show or set the volume' mute unmute $media 'input:source menu, or HDMI N'
         'apps:list apps' 'app:launch an app' 'open:open a URL in the TV browser'
         'youtube:play a YouTube video' 'key:press remote keys'
-        'remote:interactive remote in this terminal' 'cast:play a video file on the TV'
+        'remote:interactive remote in this terminal' 'cast:play videos on the TV'
         "host:the TV's address")
       keys=(UP DOWN LEFT RIGHT ENTER RETURN HOME EXIT MENU INFO SOURCE VOLUP VOLDOWN MUTE CHUP
         CHDOWN PLAY PAUSE STOP FF REWIND POWER RED GREEN YELLOW CYAN) ;;
@@ -178,7 +170,7 @@ _beam_main() {
   cmds=('setup:find, pair, name and save TVs and speakers' 'tvs:the TVs set up'
     'speakers:the speakers set up' 'use:make this the TV commands go to'
     "link:send the TV's volume and mute to this speaker" 'forget:remove a TV'
-    'discover:list the TVs and speakers on the network' 'doctor:check the setup and say what to fix' 'logs:what Beam did and why it failed' 'status:TV power, app and volume'
+    'discover:list the TVs and speakers on the network' 'adapters:list the HDMI-CEC adapters on this computer' 'doctor:check the setup and say what to fix' 'logs:what Beam did and why it failed' 'status:TV power, app and volume'
     'on:turn the TV on' 'off:turn the TV off' 'tv:control the TV' "apps:your favourite apps and which this TV can open" 'sonos:control the Sonos speaker' 'vol:volume: the TV, or its speaker'
     mute unmute 'app:open an app (no name: list them)' 'close:close an app, back to what was on'
     "input:list the TV's inputs, or switch to one" 'key:press remote keys' 'notify:a message on the TV'
@@ -198,13 +190,13 @@ _beam_main() {
     'youtube:play a YouTube video, or search YouTube (--on-tv: on the TV)')
 
   # beam [-t|--tv TV] [-s|--speaker|--sonos SPEAKER] <command> ...; the last -t counts, as in beam
-  local i=2 tv= sonos=
+  local i=2 tv=
   while (( i < CURRENT )); do
     case $words[i] in
       -t|--tv) tv=$words[i+1]; (( i += 2 )) ;;
       --tv=*) tv=${words[i]#*=}; (( i++ )) ;;
-      -s|--speaker|--sonos) sonos=$words[i+1]; (( i += 2 )) ;;
-      --speaker=*|--sonos=*) sonos=${words[i]#*=}; (( i++ )) ;;
+      -s|--speaker|--sonos) (( i += 2 )) ;;
+      --speaker=*|--sonos=*) (( i++ )) ;;
       -*) (( i++ )) ;;
       *) break ;;
     esac
@@ -239,7 +231,7 @@ _beam_main() {
   case $sub in
     use|forget) (( n == 1 )) && compadd -- ${(f)"$(_beam_tvs)"} ;;
     link) (( n == 1 )) && compadd -- ${(f)"$(_beam_speakers)"} none ;;
-    discover|doctor|status) compadd -- --json ;;
+    discover|adapters|doctor|status) compadd -- --json ;;
     apps) compadd -- --json --refresh --all ;;
     logs) compadd -- -f -n --component --level --bundle --keep-ips --debug-on --debug-off --path ;;
     vol) (( n == 1 )) && compadd up down ;;
@@ -250,7 +242,7 @@ _beam_main() {
     devmode) (( n == 1 )) && compadd renew status fetch set gui ;;
     shot) (( n == 1 )) && { compadd -- -; _files; } ;;
     app|close|input|key|notify|open|type|gridtype) # as beam tv <command>
-      local tool=$(_beam_tv_tool "$tv" "$sonos")
+      local tool=$(_beam_tv_tool "$tv")
       [[ -n $tool ]] || return
       words=($tool ${words[i,-1]})
       (( CURRENT -= i - 2 ))
@@ -315,7 +307,7 @@ _beam_main() {
       fi ;;
     screen|tv)
       local tool=tv-screen
-      [[ $sub == tv ]] && tool=$(_beam_tv_tool "$tv" "$sonos")
+      [[ $sub == tv ]] && tool=$(_beam_tv_tool "$tv")
       [[ -n $tool ]] || return
       if [[ $sub == tv && $tool != beam_(dlna|chromecast) && $words[i+1] == off ]]; then  # the sleep timer
         if (( n == 2 )); then

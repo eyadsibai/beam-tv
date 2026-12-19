@@ -33,6 +33,7 @@ type Server struct {
 	mu     sync.Mutex
 	got    []string
 	onText func(c *Conn, text string)
+	onOpen func(c *Conn, r *http.Request)
 	Stall  int
 	Deaf   bool
 	quit   chan struct{}
@@ -42,7 +43,11 @@ type Server struct {
 type Conn struct {
 	conn net.Conn
 	mu   sync.Mutex
+	done chan struct{}
 }
+
+// Done closes when the server has finished this connection, including its close handshake.
+func (c *Conn) Done() <-chan struct{} { return c.done }
 
 // Frame sends one frame (unmasked, as a server does).
 func (c *Conn) Frame(op byte, fin bool, payload []byte) {
@@ -106,7 +111,7 @@ func readFrame(br *bufio.Reader) (op byte, payload []byte, err error) {
 	return
 }
 
-// Handler is the server's handler, to serve from a server of the test's own (TLS, say).
+// handler is the server's handler.
 func (s *Server) handler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
@@ -131,7 +136,11 @@ func (s *Server) handler() http.Handler {
 			<-s.quit // until the test ends
 			return
 		}
-		c := &Conn{conn: conn}
+		c := &Conn{conn: conn, done: make(chan struct{})}
+		defer close(c.done)
+		if s.onOpen != nil {
+			s.onOpen(c, r)
+		}
 		for {
 			op, payload, err := readFrame(brw.Reader)
 			if err != nil {
@@ -148,6 +157,10 @@ func (s *Server) handler() http.Handler {
 			case OpClose:
 				c.Frame(OpClose, true, payload)
 				return
+			case OpPing:
+				s.mu.Lock()
+				s.got = append(s.got, "ping:"+string(payload))
+				s.mu.Unlock()
 			case OpPong:
 				s.mu.Lock()
 				s.got = append(s.got, "pong:"+string(payload))
@@ -179,10 +192,20 @@ func NewTLS(t testing.TB, onText func(c *Conn, text string)) *Server {
 	return s
 }
 
+// Handler is a server to mount in a server of the test's own (a TLS one that serves REST
+// beside it, say): its *Server (for Messages, Stall, Deaf) and the handler. open, when not
+// nil, is called once each connection is in, before any message: a server that speaks
+// first (a Samsung TV says whether the connection's in) does it there.
+func Handler(t testing.TB, open func(c *Conn, r *http.Request), onText func(c *Conn, text string)) (*Server, http.Handler) {
+	s := &Server{onText: onText, onOpen: open, quit: make(chan struct{})}
+	t.Cleanup(func() { close(s.quit) })
+	return s, s.handler()
+}
+
 // WSURL is the server's ws:// or wss:// address.
 func (s *Server) WSURL() string { return "ws" + strings.TrimPrefix(s.URL, "http") + "/" }
 
-// Messages is every text message received so far (and "pong:<data>" for each pong).
+// Messages is every text message received so far (and "ping:<data>" or "pong:<data>" for control frames).
 func (s *Server) Messages() []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()

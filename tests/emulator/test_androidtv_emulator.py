@@ -1,6 +1,11 @@
-"""`androidtv` and `beam` against a real Google TV (an emulator), checked from inside it with adb.
+"""`beam` against a real Google TV (an emulator), checked from inside it with adb.
 
 See conftest.py for how to run it. The tests share one pairing and run in file order.
+
+The contract runs the standalone Beam binary in a private install.
+
+BEAM_EMULATOR_HOME keeps the scratch config (and so the pairing) in that folder between
+runs: CI pairs once, and the second run drives the TV on the same certificate.
 """
 import json
 import os
@@ -10,6 +15,7 @@ import shutil
 import subprocess
 import tempfile
 import threading
+import sys
 import time
 
 import pytest
@@ -18,7 +24,8 @@ os.environ["BEAM_NO_DISCOVERY"] = "1"  # nothing here, or run from here, looks f
 pytestmark = pytest.mark.emulator
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-BIN = ROOT / ".local" / "bin"
+sys.path.insert(0, str(ROOT / "tests" / "contract"))
+import harness  # noqa: E402
 EMULATOR = ROOT / "scripts" / "android-tv-emulator"
 LOCAL = {"127.0.0.1", "localhost", "::1"}
 SETTINGS = "com.android.tv.settings"
@@ -50,32 +57,56 @@ def wait_until(what, fn, timeout=20, every=0.5):
 
 @pytest.fixture(scope="session")
 def env():
-    """A scratch config with the emulator as the only TV, and the worktree's tools first on PATH."""
-    base = pathlib.Path(tempfile.mkdtemp(prefix="beam-emulator-"))
+    """A scratch config with the emulator as the only TV, beam installed in a scratch folder with
+    beam-core beside it, and the worktree's tools first on PATH."""
+    keep = os.environ.get("BEAM_EMULATOR_HOME")
+    base = pathlib.Path(keep) if keep else pathlib.Path(tempfile.mkdtemp(prefix="beam-emulator-"))
     line = subprocess.run([str(EMULATOR), "config"], capture_output=True, text=True, check=True).stdout.strip()
     m = re.fullmatch(r'BEAM_TV_emulator="androidtv (\S+)(.*)"', line)
     assert m and m.group(1) in LOCAL, f"the emulator's config line must point at 127.0.0.1: {line}"
-    (base / "config" / "beam").mkdir(parents=True)
-    (base / "config" / "beam" / "config").write_text(f"BEAM_TV=emulator\n{line}\n")
+    conf = base / "config" / "beam" / "config"
+    conf.parent.mkdir(parents=True, exist_ok=True)
+    if not conf.exists():   # a kept one is the earlier run's, as pairing left it
+        conf.write_text(f"BEAM_TV=emulator\n{line}\n")
     stubs = base / "stubs"
-    stubs.mkdir()
+    stubs.mkdir(exist_ok=True)
     # beam status asks tv-screen too; it mustn't touch this machine's displays, so the stub
     # comes before BIN (which has the real tv-screen) on PATH
     (stubs / "tv-screen").write_text("#!/bin/sh\necho '{}'\n")
     (stubs / "tv-screen").chmod(0o755)
-    e = {k: v for k, v in os.environ.items()
-         if k not in ("BEAM_TV", "ANDROIDTV_HOST", "BEAM_SONOS", "CAST_HOST")}
-    e |= {"XDG_CONFIG_HOME": str(base / "config"), "XDG_STATE_HOME": str(base / "state"),
-          "PATH": f"{stubs}:{BIN}:{os.environ['PATH']}", "BEAM_NO_DISCOVERY": "1"}
+    install = base.resolve() / "install"
+    shutil.rmtree(install, ignore_errors=True)
+    beam = harness.install_beam(install / "bin" / "beam")
+    for tool in ("cast", "dlna"):
+        (beam.parent / tool).symlink_to(beam)
+    e = {k: v for k, v in os.environ.items() if not k.startswith(("XDG_", "BEAM_", "ANDROIDTV_", "CAST_"))}
+    e |= {"HOME": str(base), "XDG_CONFIG_HOME": str(base / "config"), "XDG_STATE_HOME": str(base / "state"),
+          "XDG_CACHE_HOME": str(base / "cache"), "XDG_DATA_HOME": str(base / "data"),
+          "XDG_RUNTIME_DIR": str(base / "run"), "PATH": f"{stubs}:{beam.parent}:{os.environ['PATH']}",
+          "BEAM_NO_DISCOVERY": "1", "BEAM_BIN": str(beam)}
+    (base / "run").mkdir(mode=0o700, exist_ok=True)
     yield e
-    shutil.rmtree(base, ignore_errors=True)
+    if not keep:
+        shutil.rmtree(base, ignore_errors=True)
+    else:
+        shutil.rmtree(install, ignore_errors=True)
 
 
-def atv(env, *args, **kw):
+def only_the_emulator(env):
     conf = (pathlib.Path(env["XDG_CONFIG_HOME"]) / "beam" / "config").read_text()
     tvs = re.findall(r"^BEAM_TV_\w+=[\"']?(.*?)[\"']?$", conf, re.M)
     assert tvs and all(re.fullmatch(r"androidtv 127\.0\.0\.1( .*)?", t) for t in tvs), f"only the emulator: {conf}"
-    return run([str(BIN / "androidtv"), *args], env, **kw)
+
+
+def beam(env, *args, **kw):
+    """Run the installed binary with the emulator as the only configured TV."""
+    only_the_emulator(env)
+    return run([env["BEAM_BIN"], *args], env, **kw)
+
+
+def on(r):
+    """beam status: the TV is on (beam status exits 0 in standby too, unlike beam tv status)."""
+    return r.returncode == 0 and re.search(r"^power: +Active$", r.stdout, re.M) is not None
 
 
 def adb(*args, timeout=30):
@@ -197,9 +228,13 @@ def paired(env):
     """Pair once, reading the code off the emulator's screen as a person would."""
     if wakefulness() != "Awake":
         shell("input keyevent KEYCODE_WAKEUP")
-    p = Live([str(BIN / "androidtv"), "pair"], env)
+    keys = pathlib.Path(env["XDG_CONFIG_HOME"]) / "beam" / "keys" / "androidtv-cert.pem"
+    if keys.exists() and on(beam(env, "status", check=False, timeout=90)):
+        return env   # paired by an earlier run (BEAM_EMULATOR_HOME): this one drives the TV with it
+    only_the_emulator(env)
+    p = Live([env["BEAM_BIN"], "tv", "pair"], env)
     try:
-        p.wait_for("code prompt", lambda o: "code:" in o, timeout=180)  # the first run fetches its libraries
+        p.wait_for("code prompt", lambda o: "code:" in o, timeout=60)
         code = run([str(EMULATOR), "pair-code", "30"], os.environ.copy(), timeout=60).stdout.strip()
         assert re.fullmatch(r"[0-9A-F]{6}", code), code
         p.send(code)
@@ -215,7 +250,7 @@ def paired(env):
 def test_status(paired):
     # The TV doesn't always say which app is in front on a new connection ("app: ?"); the
     # emulator sometimes never did, so the app is checked in test_app_by_name instead
-    out = atv(paired, "status").stdout
+    out = beam(paired, "status").stdout
     assert re.search(r"^tv: +.+$", out, re.M), out
     assert re.search(r"^power: +Active$", out, re.M), out
     assert re.search(r"^app: +([\w.]+|\?)$", out, re.M), out
@@ -225,14 +260,14 @@ def test_status(paired):
 def test_keys_move_focus_and_change_activity(paired):
     open_settings()
     before = wait_until("a focused view in Settings", focused)
-    atv(paired, "key", "DOWN")
+    beam(paired, "key", "DOWN")
     wait_until("DOWN to move the focus", lambda: (f := focused()) and f != before)
-    atv(paired, "key", "UP")
+    beam(paired, "key", "UP")
     wait_until("UP to move it back", lambda: focused() == before)
-    atv(paired, "key", "BACK")
+    beam(paired, "key", "BACK")
     wait_until("BACK to leave Settings", lambda: resumed() not in ("", SETTINGS))
     open_settings()
-    atv(paired, "key", "HOME")
+    beam(paired, "key", "HOME")
     wait_until("HOME to leave Settings", lambda: resumed() not in ("", SETTINGS))
 
 
@@ -248,9 +283,9 @@ def test_app_by_name(paired):
     if not wait_until_or_none(play_store_launches, timeout=45):
         pytest.skip("the Play Store doesn't take market://launch links on this emulator yet")
     home()
-    atv(paired, "app", "youtube")
+    beam(paired, "app", "youtube")
     wait_until("YouTube in front", lambda: resumed() == YOUTUBE, timeout=30)
-    wait_until("status to report it", lambda: YOUTUBE in atv(paired, "status").stdout)
+    wait_until("status to report it", lambda: YOUTUBE in beam(paired, "status").stdout)
     home()
 
 
@@ -258,7 +293,7 @@ def test_an_app_the_tv_cant_open(paired):
     """An app that isn't there: the Play Store's page for it, or, with no Play Store to take
     the link, a failure that says so (it used to print the library's log line and exit 0)."""
     home()
-    r = atv(paired, "app", "com.example.not.installed", check=False)
+    r = beam(paired, "app", "com.example.not.installed", check=False)
     if r.returncode == 0:
         wait_until("the Play Store", lambda: resumed() == "com.android.vending")
     else:
@@ -283,7 +318,7 @@ def test_type_into_a_search_field(paired):
         pytest.skip(f"no text field after SEARCH on this image (in front: {resumed()})")
     shell(f"input tap {' '.join(map(str, center(field[0]['bounds'])))}")
     time.sleep(1)
-    atv(paired, "type", "beam test")
+    beam(paired, "type", "beam test")
     wait_until("the text in the field",
                lambda: any("beam test" in n.get("text", "") for n in ui() if n.get("class") == "android.widget.EditText"))
     home()
@@ -295,33 +330,34 @@ def center(bounds):
 
 
 def test_volume_and_mute(paired):
-    start = int(atv(paired, "vol").stdout.strip())
+    start = int(beam(paired, "vol").stdout.strip())
     target = 5 if start != 5 else 8
-    assert atv(paired, "vol", str(target), timeout=90).stdout.strip() == str(target)
+    assert beam(paired, "vol", str(target), timeout=90).stdout.strip() == str(target)
     assert wait_until("the TV's volume to change", lambda: music_volume()[0] not in (None, start) and music_volume())
-    atv(paired, "vol", "up")
-    wait_until("vol up", lambda: int(atv(paired, "vol").stdout.strip()) == target + 1)
-    atv(paired, "mute")
+    beam(paired, "vol", "up")
+    wait_until("vol up", lambda: int(beam(paired, "vol").stdout.strip()) == target + 1)
+    beam(paired, "mute")
     wait_until("muted", lambda: music_volume()[1])
-    assert "(muted)" in atv(paired, "status").stdout
-    atv(paired, "unmute")
+    assert "(muted)" in beam(paired, "status").stdout
+    beam(paired, "unmute")
     wait_until("unmuted", lambda: not music_volume()[1])
-    assert "(muted)" not in atv(paired, "status").stdout
+    assert "(muted)" not in beam(paired, "status").stdout
 
 
 def test_beam_status_json(paired):
-    out = run([str(BIN / "beam"), "-t", "emulator", "status", "--json"], paired, timeout=90).stdout
-    tv = json.loads(out)["tv"]
-    st = atv(paired, "status", check=False)
-    assert (tv["id"], tv["backend"], tv["reachable"], tv["on"]) == ("emulator", "androidtv", True, True), \
-        (tv, st.returncode, st.stdout, st.stderr)
-    assert isinstance(tv["volume"], int) and tv["app"], tv
+    out = beam(paired, "-t", "emulator", "status", "--json", timeout=90).stdout
+    got = json.loads(out)["tv"]
+    st = beam(paired, "status", check=False)
+    assert (got["id"], got["backend"], got["reachable"], got["on"]) == ("emulator", "androidtv", True, True), \
+        (got, st.returncode, st.stdout, st.stderr)
+    assert isinstance(got["volume"], int) and got["app"], got
 
 
 def test_pipe(paired):
     """The bar remote's session: ready, then the power and the app, then keys as they come."""
     open_settings()
-    p = Live([str(BIN / "androidtv"), "pipe"], paired)
+    only_the_emulator(paired)
+    p = Live([paired["BEAM_BIN"], "pipe"], paired)
 
     def events():
         return [json.loads(line) for line in p.text().split("\n")[:-1] if line.strip()]
@@ -343,10 +379,10 @@ def test_pipe(paired):
 
 def test_off_and_on(paired):
     """Last: standby and back. The emulator's power state is the power manager's wakefulness."""
-    atv(paired, "off")
+    beam(paired, "off")
     wait_until("standby", lambda: wakefulness() in ("Asleep", "Dozing"), timeout=30)
-    r = atv(paired, "status", check=False)
-    assert r.returncode != 0 and "Standby" in r.stdout, (r.stdout, r.stderr)
-    atv(paired, "on", timeout=60)
+    r = beam(paired, "status", check=False)
+    assert r.returncode == 0 and re.search(r"^power: +Standby$", r.stdout, re.M), (r.stdout, r.stderr)
+    beam(paired, "on", timeout=60)
     wait_until("awake", lambda: wakefulness() == "Awake", timeout=30)
-    wait_until("status to say Active", lambda: atv(paired, "status", check=False).returncode == 0, timeout=30)
+    wait_until("status to say Active", lambda: on(beam(paired, "status", check=False)), timeout=30)

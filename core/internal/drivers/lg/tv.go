@@ -34,8 +34,8 @@ var permissions = []string{
 }
 
 // openWS opens url with a staggered second attempt, and says how it went with LGTV_DEBUG.
-func openWS(url string, deadline time.Duration, what string) (*ws.Conn, error) {
-	conn, info, err := connect.Staggered(func(ctx context.Context) (*ws.Conn, error) { return ws.Dial(ctx, url) },
+func openWS(ctx context.Context, url string, deadline time.Duration, what string) (*ws.Conn, error) {
+	conn, info, err := connect.Staggered(ctx, func(ctx context.Context) (*ws.Conn, error) { return ws.Dial(ctx, url) },
 		1500*time.Millisecond, deadline)
 	if err == nil {
 		debug(fmt.Sprintf("%s %.2fs (attempt %d of %d won)", what, info.Secs, info.Won, info.Attempts))
@@ -63,24 +63,30 @@ func (e tvError) Error() string { return e.text }
 
 // TV is an SSAP connection to the TV.
 type TV struct {
-	conf      tvConf
-	host      string
-	port      string // the TV's TLS port, 3001 (tests change it)
-	forcePair bool
-	ws        *ws.Conn
-	n         int
-	mu        sync.Mutex
-	pending   map[string]chan message
-	events    chan message // what no request waits for: subscriptions, other replies
-	done      chan struct{}
-	readErr   error
-	times     [3]time.Time
-	say       io.Writer // where prompts go (os.Stderr when nil)
+	conf        tvConf
+	host        string
+	port        string // the TV's TLS port, 3001 (tests change it)
+	forcePair   bool
+	ws          *ws.Conn
+	n           int
+	mu          sync.Mutex
+	pending     map[string]chan message
+	pipePending map[string]struct{}
+	pipeAcked   chan struct{} // closed once all outstanding pipe requests have replies
+	events      chan message  // what no request waits for: subscriptions, other replies
+	done        chan struct{}
+	readErr     error
+	times       [3]time.Time
+	say         io.Writer // where prompts go (os.Stderr when nil)
 }
 
 // connect opens wss://host:3001 and starts reading it.
 func (tv *TV) connect(deadline time.Duration) error {
-	ws, err := openWS("wss://"+net.JoinHostPort(tv.host, tv.port), deadline, "connect")
+	return tv.connectWithin(context.Background(), deadline)
+}
+
+func (tv *TV) connectWithin(ctx context.Context, deadline time.Duration) error {
+	ws, err := openWS(ctx, "wss://"+net.JoinHostPort(tv.host, tv.port), deadline, "connect")
 	if err != nil {
 		return err
 	}
@@ -110,11 +116,25 @@ func (tv *TV) read() {
 		ch := tv.pending[id]
 		if ch != nil {
 			delete(tv.pending, id)
+			// Publish the reply before releasing mu, so timeout cleanup
+			// cannot finish between claiming its entry and delivering.
+			// Each request has one empty, buffered slot; this cannot block.
+			ch <- msg
+		}
+		_, pipeReply := tv.pipePending[id]
+		pipeReply = pipeReply && (msg.Get("type") == "response" || msg.Get("type") == "error")
+		if pipeReply {
+			delete(tv.pipePending, id)
+			if len(tv.pipePending) == 0 {
+				close(tv.pipeAcked)
+			}
 		}
 		tv.mu.Unlock()
 		if ch != nil {
-			ch <- msg
 			continue
+		}
+		if pipeReply {
+			continue // an IME or wake reply only acknowledges input, even when refused
 		}
 		select {
 		case tv.events <- msg:
@@ -130,16 +150,16 @@ func (tv *TV) read() {
 
 // dial connects and pairs. A TV that doesn't answer is a device.ErrUnreachable saying
 // so as lgtv does; pairing failures are ErrNotPaired or ErrRefused.
-func (tv *TV) dial() error {
+func (tv *TV) dial(ctx context.Context) error {
 	t0 := time.Now()
-	if err := tv.connect(14 * time.Second); err != nil {
+	if err := tv.connectWithin(ctx, 14*time.Second); err != nil {
 		debug(fmt.Sprintf("connect failed after %.2fs: %v", time.Since(t0).Seconds(), err))
 		port, _ := strconv.Atoi(tv.port)
-		return device.Wrap(device.ErrUnreachable, fmt.Sprintf("TV at %s not reachable (%s). Is it on? Try: lgtv on",
+		return device.Wrap(device.ErrUnreachable, fmt.Sprintf("TV at %s not reachable (%s). Is it on? Try: beam on",
 			tv.host, connect.Describe(err, tv.host, port)), err)
 	}
 	t1 := time.Now()
-	if err := tv.register(false); err != nil {
+	if err := tv.registerWithin(ctx, false); err != nil {
 		tv.close()
 		return err
 	}
@@ -175,6 +195,67 @@ func (tv *TV) send(msg any) error {
 	return tv.ws.Send(string(data))
 }
 
+// Pipe input stays asynchronous until a command crosses to the pointer socket.
+// Keep only unanswered request IDs, bounded even if the TV never responds.
+const maxPipePending = 1024
+
+func (tv *TV) notePipeRequest(id string) error {
+	tv.mu.Lock()
+	defer tv.mu.Unlock()
+	if len(tv.pipePending) >= maxPipePending {
+		return errors.New("too many unanswered SSAP input requests")
+	}
+	if tv.pipePending == nil {
+		tv.pipePending = make(map[string]struct{})
+	}
+	if len(tv.pipePending) == 0 {
+		tv.pipeAcked = make(chan struct{})
+	}
+	tv.pipePending[id] = struct{}{}
+	return nil
+}
+
+func (tv *TV) clearPipeRequests() {
+	tv.mu.Lock()
+	tv.pipePending, tv.pipeAcked = nil, nil
+	tv.mu.Unlock()
+}
+
+// awaitPipeReplies runs on the input loop, the only producer of pipe requests.
+// One deadline covers all the outstanding replies, in whatever order they arrive.
+func (tv *TV) awaitPipeReplies(ctx context.Context, pointerDone <-chan struct{}, wait time.Duration) error {
+	tv.mu.Lock()
+	pending, acked := len(tv.pipePending), tv.pipeAcked
+	tv.mu.Unlock()
+	if pending != 0 {
+		timer := time.NewTimer(wait)
+		defer timer.Stop()
+		select {
+		case <-acked:
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-tv.done:
+			return io.ErrClosedPipe
+		case <-pointerDone:
+			return io.ErrClosedPipe
+		case <-timer.C:
+			return errNoAnswer
+		}
+	}
+	// A reply and cancellation or loss can become ready together.
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	select {
+	case <-tv.done:
+		return io.ErrClosedPipe
+	case <-pointerDone:
+		return io.ErrClosedPipe
+	default:
+		return nil
+	}
+}
+
 // next is the next message no request waits for, or nil after wait (timed=true), or when
 // the connection has gone (timed=false).
 func (tv *TV) next(wait time.Duration) (msg message, timed bool) {
@@ -206,6 +287,20 @@ func (tv *TV) stderr() io.Writer {
 // errNotPaired is register(quiet) without a key the TV takes.
 var errNotPaired = errors.New("not paired")
 
+// registerWithin closes the opening connection if its caller gives up on pairing.
+func (tv *TV) registerWithin(ctx context.Context, quiet bool) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	stop := context.AfterFunc(ctx, tv.ws.Abort)
+	err := tv.register(quiet)
+	stop()
+	if stopErr := ctx.Err(); stopErr != nil {
+		return stopErr
+	}
+	return err
+}
+
 // register pairs, or shows the saved key. quiet: only with a saved key, and errNotPaired
 // rather than a prompt on the TV. Other failures are the message to die with.
 func (tv *TV) register(quiet bool) error {
@@ -223,10 +318,20 @@ func (tv *TV) register(quiet bool) error {
 	if err := tv.send(map[string]any{"type": "register", "id": "register", "payload": payload}); err != nil {
 		return device.Wrap(device.ErrUnreachable, fmt.Sprintf("pairing failed: %v", err), err)
 	}
+	return tv.awaitRegistration(quiet, keyfile, 120*time.Second)
+}
+
+// awaitRegistration waits for the result of a sent registration request.
+func (tv *TV) awaitRegistration(quiet bool, keyfile string, wait time.Duration) error {
+	deadline := time.Now().Add(wait)
 	for {
-		msg, timed := tv.next(120 * time.Second)
-		if timed {
-			return device.Errorf(device.ErrNotPaired, "pairing prompt not accepted on the TV (timed out)")
+		left := time.Until(deadline)
+		if left <= 0 {
+			break
+		}
+		msg, timed := tv.next(left)
+		if timed || !time.Now().Before(deadline) {
+			break
 		}
 		if msg == nil {
 			if quiet {
@@ -251,25 +356,56 @@ func (tv *TV) register(quiet bool) error {
 			fmt.Fprintln(tv.stderr(), "Accept the pairing prompt on the TV...")
 		}
 	}
+	return device.Errorf(device.ErrNotPaired, "pairing prompt not accepted on the TV (timed out)")
+}
+
+func (tv *TV) dropRequest(id string) {
+	tv.mu.Lock()
+	delete(tv.pending, id)
+	tv.mu.Unlock()
+}
+
+// endedRequest deals with a request whose connection ended or whose timer fired.
+func (tv *TV) endedRequest(id string, ch <-chan message, why error) (message, error) {
+	tv.dropRequest(id)
+	// read delivers under the same lock as dropRequest. If read claimed
+	// the pending entry before dropRequest, the channel already holds it.
+	select {
+	case m := <-ch:
+		return m, nil
+	default:
+		return nil, why
+	}
 }
 
 // request sends a request with this id and waits up to wait for its answer.
 func (tv *TV) request(id, uri string, payload any, wait time.Duration) (message, error) {
+	return tv.requestWithin(context.Background(), id, uri, payload, wait)
+}
+
+func (tv *TV) requestWithin(ctx context.Context, id, uri string, payload any, wait time.Duration) (message, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	ch := make(chan message, 1)
 	tv.mu.Lock()
 	tv.pending[id] = ch
 	tv.mu.Unlock()
-	drop := func() {
-		tv.mu.Lock()
-		delete(tv.pending, id)
-		tv.mu.Unlock()
-	}
 	msg := map[string]any{"type": "request", "id": id, "uri": uri}
 	if payload != nil {
 		msg["payload"] = payload
 	}
-	if err := tv.send(msg); err != nil {
-		drop()
+	// Cancel a blocked write by closing the connection. While waiting for the reply
+	// only this request needs to be dropped.
+	stop := context.AfterFunc(ctx, tv.ws.Abort)
+	err := tv.send(msg)
+	stop()
+	if stopErr := ctx.Err(); stopErr != nil {
+		tv.dropRequest(id)
+		return nil, stopErr
+	}
+	if err != nil {
+		tv.dropRequest(id)
 		return nil, errLost{err}
 	}
 	t := time.NewTimer(wait)
@@ -278,16 +414,12 @@ func (tv *TV) request(id, uri string, payload any, wait time.Duration) (message,
 	case m := <-ch:
 		return m, nil
 	case <-tv.done:
-		drop()
-		select {
-		case m := <-ch:
-			return m, nil
-		default:
-		}
-		return nil, errLost{tv.readErr}
+		return tv.endedRequest(id, ch, errLost{tv.readErr})
 	case <-t.C:
-		drop()
-		return nil, errNoAnswer
+		return tv.endedRequest(id, ch, errNoAnswer)
+	case <-ctx.Done():
+		tv.dropRequest(id)
+		return nil, ctx.Err()
 	}
 }
 
@@ -320,11 +452,15 @@ func (tv *TV) call(uri string, payload any) (*py.Object, error) {
 }
 
 func (tv *TV) callWait(uri string, payload any, wait time.Duration) (*py.Object, error) {
+	return tv.callWithin(context.Background(), uri, payload, wait)
+}
+
+func (tv *TV) callWithin(ctx context.Context, uri string, payload any, wait time.Duration) (*py.Object, error) {
 	tv.mu.Lock()
 	tv.n++
 	id := "req" + strconv.Itoa(tv.n)
 	tv.mu.Unlock()
-	resp, err := tv.request(id, uri, payload, wait)
+	resp, err := tv.requestWithin(ctx, id, uri, payload, wait)
 	if err != nil {
 		return nil, err
 	}
@@ -369,7 +505,7 @@ func (tv *TV) buttons() (*ws.Conn, error) {
 	if strings.HasPrefix(path, "ws://") { // newer firmware only serves TLS on 3001
 		path = "wss://" + strings.Replace(path[5:], ":3000/", ":3001/", 1)
 	}
-	return openWS(path, 10*time.Second, "pointer socket")
+	return openWS(context.Background(), path, 10*time.Second, "pointer socket")
 }
 
 // buttonsCtx is buttons, given up on when ctx is done first: it returns ctx.Err() at
@@ -414,6 +550,137 @@ func click(sock *ws.Conn) error { return sock.Send("type:click\n\n") }
 
 func scroll(sock *ws.Conn, dy int) error {
 	return sock.Send(fmt.Sprintf("type:scroll\ndx:0\ndy:%d\n\n", dy))
+}
+
+// The long-lived pointer connections use the same 20-second ping and pong timeouts
+// as the original websocket client. Tests use shorter intervals.
+var pointerPingEvery, pointerPongWait = 20 * time.Second, 20 * time.Second
+
+// pointerWatch owns the reader of a long-lived pointer connection. Short commands
+// still use closeSock; the pipe and remote need this reader for Ping, Pong and Close.
+type pointerWatch struct {
+	sock        *ws.Conn
+	done        chan struct{}
+	checkpoints chan chan error
+	err         error // available once done is closed
+}
+
+func watchPointer(sock *ws.Conn) *pointerWatch {
+	p := &pointerWatch{sock: sock, done: make(chan struct{}), checkpoints: make(chan chan error)}
+	every, wait := pointerPingEvery, pointerPongWait
+	go func() {
+		defer close(p.done)
+		p.err = sock.DrainWithKeepalive(every, wait, p.checkpoints)
+	}()
+	return p
+}
+
+// flush waits for the pointer peer to acknowledge a fresh Ping following the writes
+// already made on that socket, using the same reader and deadlines as keepalive.
+func (p *pointerWatch) flush(ctx context.Context, ssapDone <-chan struct{}) error {
+	reply := make(chan error, 1)
+	select {
+	case p.checkpoints <- reply:
+	case <-p.done:
+		return p.err
+	case <-ssapDone:
+		return io.ErrClosedPipe
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	select {
+	case err := <-reply:
+		if err != nil {
+			return err
+		}
+		select {
+		case <-ssapDone:
+			return io.ErrClosedPipe
+		default:
+		}
+		return ctx.Err() // cancellation wins over a concurrent acknowledgement
+	case <-p.done:
+		return p.err
+	case <-ssapDone:
+		return io.ErrClosedPipe
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// A TV can close its pointer socket before SSAP delivers the final power report.
+// Give those already-in-flight events a short, bounded interval to arrive.
+const pointerSSAPGrace = 250 * time.Millisecond
+
+// abortOnLoss ends a write or an SSAP request in progress on cancellation or pointer
+// loss. Cancellation aborts both immediately. On pointer loss only, allow SSAP to
+// deliver its final events or close within pointerSSAPGrace. Stop the watcher before
+// closing a healthy pointer at EOF or q, when SSAP is still the caller's.
+func (p *pointerWatch) abortOnLoss(ctx context.Context, ssap *ws.Conn, ssapDone <-chan struct{}) func() {
+	stop, done := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(done)
+		select {
+		case <-ctx.Done():
+		case <-p.done:
+			timer := time.NewTimer(pointerSSAPGrace)
+			defer timer.Stop()
+			select {
+			case <-ssapDone:
+				return
+			case <-ctx.Done():
+			case <-timer.C:
+			case <-stop:
+				return
+			}
+		case <-stop:
+			return
+		}
+		select {
+		case <-stop:
+			return
+		default:
+		}
+		if ctx.Err() != nil {
+			p.sock.Abort()
+		}
+		ssap.Abort()
+	}()
+	return func() {
+		close(stop)
+		<-done
+	}
+}
+
+// gone keeps the pointer peer's arbitrary Close reason out of the command's log.
+func (p *pointerWatch) gone() errTVGone {
+	var closed ws.CloseError
+	if errors.As(p.err, &closed) {
+		return errTVGone{fmt.Sprintf(" (pointer socket closed with code %d)", closed.Code())}
+	}
+	return connectionGone(p.err)
+}
+
+func (p *pointerWatch) close() {
+	// The reader already handles the peer's Close. Don't call Conn.Close, which would
+	// read concurrently with it. Bound the write and the wait, then join the reader.
+	select {
+	case <-p.done:
+		return
+	default:
+	}
+	sent := make(chan struct{})
+	go func() {
+		defer close(sent)
+		p.sock.SendClose()
+	}()
+	select {
+	case <-p.done:
+	case <-time.After(500 * time.Millisecond):
+		p.sock.Abort()
+	}
+	<-sent
+	<-p.done
 }
 
 // closeSock closes the pointer socket, waiting at most a moment for the TV.

@@ -3,10 +3,11 @@ package cli
 import (
 	"context"
 	"fmt"
+	"io"
 	"os"
+	"syscall"
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
-	"github.com/eyadsibai/beam-tv/core/internal/drivers/lg"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/pair"
 )
@@ -16,9 +17,9 @@ import (
 
 // media is beam play, pause, stop, ff or rew: the TV's media controls.
 func (c *command) media(ctx context.Context, action string) int {
-	s, ok := c.connect(ctx, c.stderr)
-	if !ok {
-		return 1
+	s, code := c.connect(ctx, c.stderr)
+	if code != 0 {
+		return code
 	}
 	defer s.Close()
 	m, ok := s.(device.MediaKeys)
@@ -31,18 +32,95 @@ func (c *command) media(ctx context.Context, action string) int {
 	return 0
 }
 
-// pair is beam pair: pair with the TV again, even with a key it takes (the TV asks).
-func (c *command) pair(ctx context.Context) int {
-	if d, ok := c.drv.(*lg.Driver); ok {
-		d.Stderr = c.stderr
+// pair is beam pair: pair with the TV again, even with a key it takes (the TV asks). A
+// driver with its own pairing (Pairer) pairs its way; with an address, it pairs the TV
+// there and adds it to the config (AddressPairer). A kind that can't refuses the address,
+// rather than pair with the current TV instead.
+func (c *command) pair(ctx context.Context, args []string) int {
+	if p, ok := c.drv.(device.CodePairer); ok {
+		return c.pairWithCode(ctx, p, args)
+	}
+	a, at := c.drv.(device.AddressPairer)
+	if len(args) > 0 && !at {
+		name := c.tv
+		if name == "" {
+			name = "current TV"
+		}
+		how := "to set up the TV at an address: beam setup <ip>"
+		if there := c.tvAt(args[0]); there != "" {
+			how = fmt.Sprintf("the TV at %s is the %s: beam -t %s pair", args[0], there, there)
+		}
+		fmt.Fprintf(c.stderr, "beam: beam pair takes no address for the %s (%s); %s\n", name, c.drv.Info().Kind, how)
+		return 2
+	}
+	if p, ok := c.drv.(device.Pairer); ok {
+		pair := p.Pair
+		if len(args) > 0 {
+			pair = func(ctx context.Context, out io.Writer) (string, error) { return a.PairAt(ctx, args[0], out) }
+		}
+		// Ctrl-C, a SIGTERM or a SIGHUP ends the pairing, so its own clean-up runs (the
+		// file it pairs into, which may hold the new token), then beam. The next signals wait
+		// for that clean-up: one Ctrl-C can come twice (from the process group, and from the
+		// bash beam's supervisor passing it on), and the second at SIGINT's default used to end
+		// beam before it (#391)
+		ctx, catching := untilSignalWithCleanUp(ctx, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+		defer catching.stop()
+		line, err := pair(ctx, c.stdout)
+		if err != nil {
+			catching.last()
+			if ctx.Err() != nil { // ended by the signal, not the TV
+				return c.stopped(ctx)
+			}
+			return c.say(err)
+		}
+		fmt.Fprintln(c.stdout, line)
+		return 0
+	}
+	if w, ok := c.drv.(device.Prompter); ok {
+		w.PromptTo(c.stderr)
 	}
 	s, err := c.drv.Connect(ctx, device.PairAgain)
 	if err != nil {
-		fmt.Fprintf(c.stderr, "%s: %v\n", tool, err)
-		return 1
+		return c.say(err)
 	}
 	s.Close()
 	fmt.Fprintln(c.stdout, "paired.")
+	return 0
+}
+
+// tvAt is the name of another TV than this one that's set up at address, "" when there's none.
+func (c *command) tvAt(address string) string {
+	if c.settings == nil {
+		return ""
+	}
+	names, tvs := config.TVs(c.settings)
+	for _, n := range names {
+		if n != c.tv && tvs[n].Value("host") == address {
+			return n
+		}
+	}
+	return ""
+}
+
+// pairWithCode is beam pair [address] on a TV that shows a code to type (device.
+// CodePairer): the code is read from stdin. Ctrl-C, a SIGTERM or a SIGHUP ends it, then beam by the
+// signal, so that beam setup and a script's loop around it don't go on as if the TV were paired.
+func (c *command) pairWithCode(ctx context.Context, p device.CodePairer, args []string) int {
+	ctx, catching := untilSignal(ctx, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	defer catching.stop()
+	address := ""
+	if len(args) > 0 {
+		address = args[0]
+	}
+	line, err := p.PairWithCode(ctx, address, os.Stdin, c.stdout)
+	if err != nil {
+		catching.last()
+		if ctx.Err() != nil { // ended by the signal, not the TV
+			return c.stopped(ctx)
+		}
+		return c.say(err)
+	}
+	fmt.Fprintln(c.stdout, line)
 	return 0
 }
 
@@ -66,19 +144,24 @@ func (c *command) devmode(ctx context.Context, args []string) int {
 			for _, k := range tv.Keys() {
 				cfg.Fields[k] = tv.Value(k)
 			}
+			// Said as this LG TV's (lgtv's words), whatever the current TV is
+			lg := &command{beam: c.beam, tv: name, kind: "lg", spk: c.spk}
 			drv, err := device.Open(cfg)
 			if err != nil {
-				c.say(err)
-				code = 1
+				code = max(code, lg.say(err))
 				continue
 			}
-			if c.devmodeOn(ctx, drv, args) != 0 {
+			lg.drv = drv
+			if lg.devmodeOn(ctx, drv, args) != 0 {
 				code = 1
 			}
 		}
 		if found {
 			return code
 		}
+	}
+	if c.kind != "" && c.kind != "lg" {
+		return c.die("devmode is for LG webOS TVs only")
 	}
 	return c.devmodeOn(ctx, c.drv, args)
 }
@@ -89,8 +172,7 @@ func (c *command) devmodeOn(ctx context.Context, drv device.Driver, args []strin
 		return c.cantDo("renew a developer mode")
 	}
 	if err := d.DevMode(ctx, args, c.stdout); err != nil {
-		c.say(err)
-		return 1
+		return c.say(err)
 	}
 	return 0
 }

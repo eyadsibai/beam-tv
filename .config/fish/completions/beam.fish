@@ -8,23 +8,13 @@ function __beam_config
     end
 end
 
-# Beam's own settings tool, next to the beam on PATH, with the Python beam uses. It reads
-# the config and what the tools learned, the way beam does: __beam_settings tvs, ...
-function __beam_settings
-    set -l b (command -s beam); or return 1
-    set b (path resolve $b)
-    set -l py (string match -rg '^PYTHON=\$\{BEAM_PYTHON:-([^}]*)\}' <$b)
-    set -q BEAM_PYTHON; and set py $BEAM_PYTHON
-    test -n "$py"; or set py python3
-    $py -B (path dirname $b)/../share/beam/tvcommon.py $argv 2>/dev/null
-end
-
+# The TVs and the speakers set up, as beam lists them, from the settings' text: a Tab never runs the config
 function __beam_tvs
-    __beam_settings tvs | string replace -r '^\*' '' | string trim | string split -f1 ' '
+    command beam --complete tvs 2>/dev/null </dev/null | string replace -r '^\*' '' | string trim | string split -f1 ' '
 end
 
 function __beam_speakers
-    __beam_settings speakers | string trim | string split -f1 ' '
+    command beam --complete speakers 2>/dev/null </dev/null | string trim | string split -f1 ' '
 end
 
 # The Jellyfin and Plex libraries set up (BEAM_LIBRARY_<name> lines)
@@ -71,12 +61,11 @@ function __beam_at -a cmd n
 end
 
 # The command for the TV `beam tv` talks to (by name, prefix or kind; the last -t counts,
-# as in beam): lgtv, samsungtv, androidtv, cectv, or beam_dlna / beam_chromecast for a TV set
-# up for casting only
+# as in beam): __beam_lg, __beam_samsung, __beam_cec or __beam_androidtv (an LG, Samsung, HDMI-CEC
+# or Android TV's commands, below), or beam_dlna / beam_chromecast for a TV set up for casting only
 function __beam_tv_tool
     set -l t (commandline -opc)[2..-1]
     set -l name
-    set -l speaker
     while set -q t[1]
         switch $t[1]
             case -t --tv
@@ -86,10 +75,8 @@ function __beam_tv_tool
                 set name (string replace -- --tv= '' $t[1])
                 set t $t[2..-1]
             case -s --speaker --sonos
-                set -q t[2]; and set speaker $t[2]
                 set t $t[3..-1]
             case '--speaker=*' '--sonos=*'
-                set speaker (string replace -r -- '^--(speaker|sonos)=' '' $t[1])
                 set t $t[2..-1]
             case '-*'
                 set t $t[2..-1]
@@ -97,20 +84,21 @@ function __beam_tv_tool
                 break
         end
     end
-    set -l kind (__beam_settings env --tv "$name" --sonos "$speaker" | string match -rg "^BEAM_TV_KIND='?([a-z]*)")
+    set -q name[1]; and set name -t $name
+    set -l kind (command beam $name --complete tvs 2>/dev/null </dev/null | string match -rg '^\* \S+ +(\S+)') # the one marked
     switch "$kind"
         case lg ''
-            echo lgtv
+            echo __beam_lg
         case samsung
-            echo samsungtv
+            echo __beam_samsung
         case androidtv
-            echo androidtv
+            echo __beam_androidtv
         case dlna
             echo beam_dlna
         case chromecast
             echo beam_chromecast
         case cec
-            echo cectv
+            echo __beam_cec
     end
 end
 
@@ -143,6 +131,156 @@ function __beam_delegate -a tool keep
     complete -C "$line $(commandline -ct)"
 end
 
+# An LG TV's commands (beam tv <command>), for __beam_delegate: beam-core's, so no command
+# of their own has completions to borrow
+complete -c __beam_lg -f
+complete -c __beam_lg -n __fish_use_subcommand -a status -d 'Power state, app on screen, volume'
+complete -c __beam_lg -n __fish_use_subcommand -a on -d 'Turn the TV on (Wake-on-LAN)'
+complete -c __beam_lg -n __fish_use_subcommand -a off -d 'Turn the TV off'
+complete -c __beam_lg -n __fish_use_subcommand -a screen -d 'Blank the panel, keep the sound (off|on)'
+complete -c __beam_lg -n __fish_use_subcommand -a vol -d 'Show or set the volume'
+complete -c __beam_lg -n __fish_use_subcommand -a mute -d 'Mute'
+complete -c __beam_lg -n __fish_use_subcommand -a unmute -d 'Unmute'
+complete -c __beam_lg -n __fish_use_subcommand -a play -d 'Play'
+complete -c __beam_lg -n __fish_use_subcommand -a pause -d 'Pause'
+complete -c __beam_lg -n __fish_use_subcommand -a stop -d 'Stop'
+complete -c __beam_lg -n __fish_use_subcommand -a ff -d 'Fast forward'
+complete -c __beam_lg -n __fish_use_subcommand -a rew -d 'Rewind'
+complete -c __beam_lg -n __fish_use_subcommand -a input -d 'List inputs, or switch to one'
+complete -c __beam_lg -n __fish_use_subcommand -a apps -d 'List installed apps'
+complete -c __beam_lg -n __fish_use_subcommand -a app -d 'Launch an app'
+complete -c __beam_lg -n __fish_use_subcommand -a close -d 'Close an app'
+complete -c __beam_lg -n __fish_use_subcommand -a foreground -d 'The app on screen'
+complete -c __beam_lg -n __fish_use_subcommand -a open -d 'Open a URL in the TV browser'
+complete -c __beam_lg -n __fish_use_subcommand -a youtube -d 'Play a YouTube video'
+complete -c __beam_lg -n __fish_use_subcommand -a ytsearch -d 'Search YouTube'
+complete -c __beam_lg -n __fish_use_subcommand -a notify -d 'Show a toast on the TV'
+complete -c __beam_lg -n __fish_use_subcommand -a shot -d 'Save a screenshot of the TV'
+complete -c __beam_lg -n __fish_use_subcommand -a peek -d 'Watch the TV\'s screen in a window'
+complete -c __beam_lg -n __fish_use_subcommand -a key -d 'Press remote keys'
+complete -c __beam_lg -n __fish_use_subcommand -a type -d 'Type into the TV\'s keyboard'
+complete -c __beam_lg -n __fish_use_subcommand -a gridtype -d 'Type on Plex, Prime Video or Shahid\'s letter grid'
+complete -c __beam_lg -n __fish_use_subcommand -a remote -d 'Interactive remote in this terminal'
+complete -c __beam_lg -n __fish_use_subcommand -a pipe -d 'Drive one connection from stdin'
+complete -c __beam_lg -n __fish_use_subcommand -a cast -d 'Play videos on the TV'
+complete -c __beam_lg -n __fish_use_subcommand -a devmode -d 'Keep LG Developer Mode alive'
+complete -c __beam_lg -n __fish_use_subcommand -a pair -d 'Pair again'
+complete -c __beam_lg -n __fish_use_subcommand -a host -d 'The TV\'s address'
+
+complete -c __beam_lg -n '__fish_seen_subcommand_from key' -a 'UP DOWN LEFT RIGHT ENTER BACK HOME EXIT MENU INFO VOLUMEUP VOLUMEDOWN MUTE CHANNELUP CHANNELDOWN RED GREEN YELLOW BLUE'
+complete -c __beam_lg -n '__fish_seen_subcommand_from vol' -a 'up down'
+complete -c __beam_lg -n '__fish_seen_subcommand_from cast' -F
+complete -c __beam_lg -n '__fish_seen_subcommand_from screen' -a 'off on'
+complete -c __beam_lg -n '__fish_seen_subcommand_from type' -l enter -d 'Press Enter after typing'
+complete -c __beam_lg -n 'test (count (commandline -opc)) -eq 2; and __fish_seen_subcommand_from gridtype' -l replace -d 'Clear the search box first'
+complete -c __beam_lg -n '__fish_seen_subcommand_from devmode' -a 'renew status fetch set gui'
+complete -c __beam_lg -n '__fish_seen_subcommand_from shot' -F
+complete -c __beam_lg -n '__fish_seen_subcommand_from open youtube ytsearch' -l stdin -d 'Read it from stdin'
+complete -c __beam_lg -n '__fish_seen_subcommand_from ytsearch' -l on-tv -d 'Show the results on the TV'
+
+# A Samsung TV's, the same way
+complete -c __beam_samsung -f
+complete -c __beam_samsung -n __fish_use_subcommand -a find -d 'Look for TVs on the network'
+complete -c __beam_samsung -n __fish_use_subcommand -a pair -d 'Pair with a TV'
+complete -c __beam_samsung -n __fish_use_subcommand -a status -d 'Model, power state, volume'
+complete -c __beam_samsung -n __fish_use_subcommand -a on -d 'Turn the TV on (Wake-on-LAN)'
+complete -c __beam_samsung -n __fish_use_subcommand -a off -d 'Turn the TV off'
+complete -c __beam_samsung -n __fish_use_subcommand -a vol -d 'Show or set the volume'
+complete -c __beam_samsung -n __fish_use_subcommand -a mute -d 'Mute'
+complete -c __beam_samsung -n __fish_use_subcommand -a unmute -d 'Unmute'
+complete -c __beam_samsung -n __fish_use_subcommand -a play -d 'Play'
+complete -c __beam_samsung -n __fish_use_subcommand -a pause -d 'Pause'
+complete -c __beam_samsung -n __fish_use_subcommand -a stop -d 'Stop'
+complete -c __beam_samsung -n __fish_use_subcommand -a ff -d 'Fast forward'
+complete -c __beam_samsung -n __fish_use_subcommand -a rew -d 'Rewind'
+complete -c __beam_samsung -n __fish_use_subcommand -a input -d 'Source menu, or HDMI N'
+complete -c __beam_samsung -n __fish_use_subcommand -a apps -d 'List apps'
+complete -c __beam_samsung -n __fish_use_subcommand -a app -d 'Launch an app'
+complete -c __beam_samsung -n __fish_use_subcommand -a open -d 'Open a URL in the TV browser'
+complete -c __beam_samsung -n __fish_use_subcommand -a youtube -d 'Play a YouTube video'
+complete -c __beam_samsung -n __fish_use_subcommand -a key -d 'Press remote keys'
+complete -c __beam_samsung -n __fish_use_subcommand -a remote -d 'Interactive remote in this terminal'
+complete -c __beam_samsung -n __fish_use_subcommand -a cast -d 'Play videos on the TV'
+complete -c __beam_samsung -n __fish_use_subcommand -a host -d 'The TV\'s address'
+
+complete -c __beam_samsung -n '__fish_seen_subcommand_from key' -a 'UP DOWN LEFT RIGHT ENTER RETURN HOME EXIT MENU INFO SOURCE VOLUP VOLDOWN MUTE CHUP CHDOWN PLAY PAUSE STOP FF REWIND POWER RED GREEN YELLOW CYAN'
+complete -c __beam_samsung -n '__fish_seen_subcommand_from vol' -a 'up down'
+complete -c __beam_samsung -n '__fish_seen_subcommand_from cast' -F
+complete -c __beam_samsung -n '__fish_seen_subcommand_from open youtube' -l stdin -d 'Read it from stdin'
+
+# The same for a TV over HDMI-CEC
+complete -c __beam_cec -f
+complete -c __beam_cec -n __fish_use_subcommand -a find -d 'List the CEC adapters on this computer'
+complete -c __beam_cec -n __fish_use_subcommand -a status -d 'Power state and volume'
+complete -c __beam_cec -n __fish_use_subcommand -a on -d 'Turn the TV on'
+complete -c __beam_cec -n __fish_use_subcommand -a off -d 'Standby'
+complete -c __beam_cec -n __fish_use_subcommand -a input -d 'Switch the TV to this computer'
+complete -c __beam_cec -n __fish_use_subcommand -a vol -d 'Show or set the volume'
+complete -c __beam_cec -n __fish_use_subcommand -a mute -d 'Mute'
+complete -c __beam_cec -n __fish_use_subcommand -a unmute -d 'Unmute'
+complete -c __beam_cec -n __fish_use_subcommand -a play -d 'Play'
+complete -c __beam_cec -n __fish_use_subcommand -a pause -d 'Pause'
+complete -c __beam_cec -n __fish_use_subcommand -a stop -d 'Stop'
+complete -c __beam_cec -n __fish_use_subcommand -a ff -d 'Fast forward'
+complete -c __beam_cec -n __fish_use_subcommand -a rew -d 'Rewind'
+complete -c __beam_cec -n __fish_use_subcommand -a next -d 'Next'
+complete -c __beam_cec -n __fish_use_subcommand -a prev -d 'Previous'
+complete -c __beam_cec -n __fish_use_subcommand -a key -d 'Press remote keys'
+complete -c __beam_cec -n __fish_use_subcommand -a remote -d 'Interactive remote in this terminal'
+complete -c __beam_cec -n __fish_use_subcommand -a pipe -d 'Drive one connection from stdin'
+complete -c __beam_cec -n __fish_use_subcommand -a host -d 'The TV\'s adapter'
+
+complete -c __beam_cec -n '__fish_seen_subcommand_from key' -a 'UP DOWN LEFT RIGHT ENTER BACK HOME MENU INFO INPUT POWER VOLUMEUP VOLUMEDOWN MUTE PLAY PAUSE PLAYPAUSE STOP FF REW NEXT PREV CHANNELUP CHANNELDOWN GUIDE RED GREEN YELLOW BLUE'
+complete -c __beam_cec -n '__fish_seen_subcommand_from vol' -a 'up down'
+complete -c __beam_cec -n '__fish_seen_subcommand_from find' -l json -d 'As JSON'
+
+# An Android TV's, the same way
+complete -c __beam_androidtv -f
+complete -c __beam_androidtv -n __fish_use_subcommand -a pair -d 'Pair; type the code the TV shows'
+complete -c __beam_androidtv -n __fish_use_subcommand -a status -d 'Power state, app on screen, volume'
+complete -c __beam_androidtv -n __fish_use_subcommand -a on -d 'Turn the TV on'
+complete -c __beam_androidtv -n __fish_use_subcommand -a off -d 'Standby'
+complete -c __beam_androidtv -n __fish_use_subcommand -a vol -d 'Show or set the volume'
+complete -c __beam_androidtv -n __fish_use_subcommand -a mute -d 'Mute'
+complete -c __beam_androidtv -n __fish_use_subcommand -a unmute -d 'Unmute'
+complete -c __beam_androidtv -n __fish_use_subcommand -a play -d 'Play'
+complete -c __beam_androidtv -n __fish_use_subcommand -a pause -d 'Pause'
+complete -c __beam_androidtv -n __fish_use_subcommand -a stop -d 'Stop'
+complete -c __beam_androidtv -n __fish_use_subcommand -a ff -d 'Fast forward'
+complete -c __beam_androidtv -n __fish_use_subcommand -a rew -d 'Rewind'
+complete -c __beam_androidtv -n __fish_use_subcommand -a next -d 'Next'
+complete -c __beam_androidtv -n __fish_use_subcommand -a prev -d 'Previous'
+complete -c __beam_androidtv -n __fish_use_subcommand -a input -d 'Input menu, or HDMI N'
+complete -c __beam_androidtv -n __fish_use_subcommand -a apps -d 'Apps known by name'
+complete -c __beam_androidtv -n __fish_use_subcommand -a app -d 'Launch an app or open a link'
+complete -c __beam_androidtv -n __fish_use_subcommand -a open -d 'Open a link on the TV'
+complete -c __beam_androidtv -n __fish_use_subcommand -a youtube -d 'Play a YouTube video'
+complete -c __beam_androidtv -n __fish_use_subcommand -a ytsearch -d 'Search YouTube'
+complete -c __beam_androidtv -n __fish_use_subcommand -a key -d 'Press remote keys'
+complete -c __beam_androidtv -n __fish_use_subcommand -a type -d 'Type into the text field on screen'
+complete -c __beam_androidtv -n __fish_use_subcommand -a remote -d 'Interactive remote in this terminal'
+complete -c __beam_androidtv -n __fish_use_subcommand -a pipe -d 'Drive one connection from stdin'
+complete -c __beam_androidtv -n __fish_use_subcommand -a cast -d 'Play videos on the TV'
+complete -c __beam_androidtv -n __fish_use_subcommand -a host -d 'The TV\'s address'
+complete -c __beam_androidtv -n __fish_use_subcommand -a foreground -d 'The app on screen'
+complete -c __beam_androidtv -n __fish_use_subcommand -a adb -d 'Network debugging (ADB): set up, check, stop'
+complete -c __beam_androidtv -n __fish_use_subcommand -a shot -d 'Save a screenshot of the TV (ADB)'
+complete -c __beam_androidtv -n __fish_use_subcommand -a peek -d 'Watch the TV\'s screen in a window (ADB)'
+complete -c __beam_androidtv -n __fish_use_subcommand -a playing -d 'What\'s playing and where (ADB)'
+complete -c __beam_androidtv -n __fish_use_subcommand -a seek -d 'Jump in what\'s playing (ADB)'
+complete -c __beam_androidtv -n __fish_use_subcommand -a close -d 'Stop an app (ADB)'
+complete -c __beam_androidtv -n __fish_use_subcommand -a moonlight -d 'Open Moonlight (beam screen uses it)'
+
+complete -c __beam_androidtv -n '__fish_seen_subcommand_from key' -a 'UP DOWN LEFT RIGHT ENTER BACK HOME MENU INFO SEARCH SETTINGS GUIDE INPUT POWER VOLUMEUP VOLUMEDOWN MUTE PLAY PAUSE PLAYPAUSE STOP FF REW NEXT PREV CHANNELUP CHANNELDOWN RED GREEN YELLOW BLUE'
+complete -c __beam_androidtv -n '__fish_seen_subcommand_from vol' -a 'up down'
+complete -c __beam_androidtv -n '__fish_seen_subcommand_from cast' -F
+complete -c __beam_androidtv -n '__fish_seen_subcommand_from type' -l enter -d 'Press Enter after typing'
+complete -c __beam_androidtv -n '__fish_seen_subcommand_from open youtube ytsearch' -l stdin -d 'Read it from stdin'
+complete -c __beam_androidtv -n '__fish_seen_subcommand_from type' -l adb -d 'Type as key presses over ADB'
+complete -c __beam_androidtv -n '__fish_seen_subcommand_from adb' -a 'status setup pair connect off'
+complete -c __beam_androidtv -n '__fish_seen_subcommand_from apps playing' -l json -d 'As JSON'
+complete -c __beam_androidtv -n '__fish_seen_subcommand_from shot' -F
+
 # __beam_sleep_args: at beam tv off, or its --in, on a TV beam can turn off
 function __beam_sleep_args
     set -l a (__beam_args)
@@ -171,6 +309,7 @@ complete -c beam -n __beam_needs_command -a use -d 'Make this the TV commands go
 complete -c beam -n __beam_needs_command -a link -d "Send the TV's volume and mute to this speaker"
 complete -c beam -n __beam_needs_command -a forget -d 'Remove a TV'
 complete -c beam -n __beam_needs_command -a discover -d 'List the TVs and speakers on the network'
+complete -c beam -n __beam_needs_command -a adapters -d 'List the HDMI-CEC adapters on this computer'
 complete -c beam -n __beam_needs_command -a doctor -d 'Check the setup and say what to fix'
 complete -c beam -n __beam_needs_command -a logs -d 'What Beam did and why it failed'
 complete -c beam -n '__beam_at logs' -a '-f -n --component --level --bundle --keep-ips --debug-on --debug-off --path'
@@ -221,7 +360,7 @@ complete -c beam -n __beam_needs_command -a '(__beam_scenes)' -d Scene
 
 complete -c beam -n '__beam_at use 0; or __beam_at forget 0' -a '(__beam_tvs)'
 complete -c beam -n '__beam_at link 0' -a '(__beam_speakers) none'
-complete -c beam -n '__beam_at discover; or __beam_at doctor; or __beam_at status' -l json -d 'As JSON'
+complete -c beam -n '__beam_at discover; or __beam_at adapters; or __beam_at doctor; or __beam_at status' -l json -d 'As JSON'
 complete -c beam -n '__beam_at apps' -l json -d 'As JSON'
 complete -c beam -n '__beam_at apps' -l refresh -d 'Ask the TV again'
 complete -c beam -n '__beam_at apps' -l all -d 'Every app installed on the TV'
