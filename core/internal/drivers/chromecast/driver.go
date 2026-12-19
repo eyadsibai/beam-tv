@@ -84,7 +84,7 @@ func level(st castv2.ReceiverStatus) int { return int(math.RoundToEven(st.Level 
 // address), power Active (it answered), the app on it, its volume.
 func (s *session) Status(ctx context.Context) (device.Status, error) {
 	name := s.host
-	if info, ok := castv2.DeviceInfo(ctx, s.host); ok && info.Name != "" {
+	if info, ok := castv2.DeviceInfo(ctx, s.host); ok && info.NameKnown {
 		name = info.Name
 	}
 	st := s.c.Receiver()

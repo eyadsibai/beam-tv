@@ -27,9 +27,11 @@ const eurekaPath = "/setup/eureka_info?params=device_info,name"
 
 // Info is the device's own description: its name and model, as pychromecast's
 // get_device_info reads them ("Unknown Chromecast" and "Unknown model name" where it
-// leaves them out; a name that isn't text is "").
+// leaves them out; a name that isn't text is ""). NameKnown says whether the device
+// supplied a non-empty text name, even if that name equals the default.
 type Info struct {
 	Name, Model string
+	NameKnown   bool
 }
 
 // DeviceInfo is the device's name and model from its eureka_info page: over HTTPS on
@@ -55,12 +57,16 @@ type badJSON struct{ error }
 func parseInfo(st map[string]any) Info {
 	info := Info{Name: "Unknown Chromecast", Model: "Unknown model name"}
 	text := func(v any) string { s, _ := v.(string); return s }
-	if v, ok := st["name"]; ok {
+	setName := func(v any) {
 		info.Name = text(v)
+		info.NameKnown = info.Name != ""
+	}
+	if v, ok := st["name"]; ok {
+		setName(v)
 	}
 	if di, ok := st["device_info"].(map[string]any); ok {
 		if v, ok := di["name"]; ok {
-			info.Name = text(v)
+			setName(v)
 		}
 		if v, ok := di["model_name"]; ok {
 			info.Model = text(v)
