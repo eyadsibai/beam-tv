@@ -45,7 +45,6 @@ UNIT_LINUX = {
     "test_ci_plan": 5,
     "test_completions": 21,
     "test_dlna_wrapper": 1,
-    "test_links": 6,
     "test_no_discovery": 3,
     "test_plugin": 1,
     "test_stdin": 21,
@@ -55,7 +54,6 @@ UNIT_LINUX = {
 UNIT_MACOS = {
     "test_ci_plan": 8,
     "test_completions": 43,
-    "test_links": 14,
     "test_stdin": 23,
 }
 # name: (the directory discover starts at, shards, seconds per module). The shard counts must
