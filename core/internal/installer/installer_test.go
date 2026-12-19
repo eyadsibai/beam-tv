@@ -19,17 +19,19 @@ func (e fakeExit) Error() string { return fmt.Sprintf("exit %d", e) }
 func (e fakeExit) ExitCode() int { return int(e) }
 
 type fakeCommands struct {
-	t           *testing.T
-	src, home   string
-	tools       map[string]bool
-	commands    []Command
-	gitRoot     string
-	tracked     []string
-	buildErr    error
-	menuErr     error
-	restartErr  error
-	widgetErr   error
-	buildOutput string
+	t              *testing.T
+	src, home      string
+	tools          map[string]bool
+	commands       []Command
+	gitRoot        string
+	tracked        []string
+	buildErr       error
+	menuErr        error
+	restartErr     error
+	widgetErr      error
+	buildOutput    string
+	afterBuild     func()
+	afterInventory func()
 }
 
 func (f *fakeCommands) LookPath(name string) (string, error) {
@@ -49,6 +51,9 @@ func (f *fakeCommands) Run(_ context.Context, c Command) error {
 			f.t.Fatalf("build command: %+v, want %v", c, want)
 		}
 		writeFile(f.t, c.Args[3], f.buildOutput, 0o755)
+		if f.afterBuild != nil {
+			f.afterBuild()
+		}
 		return f.buildErr
 	case "/fixture-tools/git":
 		if slices.Equal(c.Args, []string{"-C", f.src, "rev-parse", "--show-toplevel"}) {
@@ -61,6 +66,9 @@ func (f *fakeCommands) Run(_ context.Context, c Command) error {
 		if slices.Equal(c.Args, []string{"-C", f.src, "ls-files", "-z", "--", ".local", ".config"}) {
 			for _, path := range f.tracked {
 				fmt.Fprint(c.Stdout, path, "\x00")
+			}
+			if f.afterInventory != nil {
+				f.afterInventory()
 			}
 			return nil
 		}
@@ -535,5 +543,49 @@ func TestPluginOwnershipAndFileSymlinkCopy(t *testing.T) {
 	info, err := os.Lstat(f.homePath(plugin + "/alias.qml"))
 	if err != nil || !info.Mode().IsRegular() {
 		t.Errorf("normal plugin install must copy a file symlink's content: %v (%v)", info, err)
+	}
+}
+
+func TestBuildCanceledAfterProducerKeepsPreviousExecutable(t *testing.T) {
+	f := newFixture(t)
+	f.wantCode(0, "--build-only")
+	f.commands.buildOutput = "newer beam\n"
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	f.commands.afterBuild = cancel
+	f.out.Reset()
+	f.err.Reset()
+	if got := Run(ctx, f.env, []string{"--build-only"}); got != 1 {
+		t.Errorf("canceled successful producer: exit %d, want 1", got)
+	}
+	wantFile(t, f.srcPath(beamRel), "new beam\n")
+	wantCapability(t, f)
+	wantAbsent(t, f.srcPath(beamRel+".new"))
+}
+
+func TestInventoryCanceledBeforeHomeMutation(t *testing.T) {
+	for _, mode := range []string{"--uninstall", "--dev"} {
+		t.Run(mode, func(t *testing.T) {
+			f := newFixture(t)
+			f.wantCode(0)
+			f.commands.tools["git"] = true
+			f.commands.gitRoot = f.src
+			f.commands.tracked = []string{plugin + "/Service.qml", plugin + "/tools/run"}
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			f.commands.afterInventory = cancel
+			f.out.Reset()
+			f.err.Reset()
+			f.commands.commands = nil
+			if got := Run(ctx, f.env, []string{mode}); got != 1 || !strings.Contains(f.err.String(), "context canceled") {
+				t.Errorf("canceled inventory: exit %d, stderr %q", got, f.err.String())
+			}
+			wantLink(t, f.homePath(beamRel), f.srcPath(beamRel))
+			wantFile(t, f.homePath(plugin+"/Service.qml"), "plugin\n")
+			wantFile(t, f.homePath(plugin+"/"+marker), f.src+"\n")
+			if slices.Contains(f.commandNames(), "beam menu remove") {
+				t.Error("canceled inventory reached menu removal")
+			}
+		})
 	}
 }

@@ -105,3 +105,15 @@ func TestUninstallDoesNotPruneCheckoutThroughHomeParentLink(t *testing.T) {
 	wantLink(t, f.srcPath(".local/bin/cast"), "beam")
 	wantLink(t, f.homePath(".local"), f.srcPath(".local"))
 }
+
+func TestForeignLoopingPluginSymlinkIsPreserved(t *testing.T) {
+	f := newFixture(t)
+	loop := f.homePath(pluginsRoot + "/loop")
+	symlink(t, "loop", loop)
+	f.wantCode(0)
+	wantLink(t, loop, "loop")
+	wantLink(t, f.homePath(beamRel), f.srcPath(beamRel))
+	f.wantCode(0, "--uninstall")
+	wantLink(t, loop, "loop")
+	wantAbsent(t, f.homePath(beamRel))
+}

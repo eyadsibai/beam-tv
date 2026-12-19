@@ -71,6 +71,12 @@ func (s *session) inventory(ctx context.Context) (fileInventory, error) {
 				if err := ctx.Err(); err != nil {
 					return err
 				}
+				if path == s.source(capabilityDir) || path == s.source(beamRel+".new") {
+					if entry.IsDir() {
+						return filepath.SkipDir
+					}
+					return nil
+				}
 				if entry.IsDir() {
 					if entry.Name() == "__pycache__" {
 						return filepath.SkipDir
@@ -95,6 +101,11 @@ func (s *session) inventory(ctx context.Context) (fileInventory, error) {
 			}
 		}
 	}
+	paths = slices.DeleteFunc(paths, func(rel string) bool {
+		// A user can place TMPDIR inside a checkout. Its running bootstrap
+		// is a build artifact too, even in an archive's fallback inventory.
+		return generatedInstallerOutput(rel) || (rel != beamRel && s.BuiltExecutable != "" && s.source(rel) == s.BuiltExecutable)
+	})
 	slices.Sort(paths)
 	paths = slices.Compact(paths)
 	var plugins []string
@@ -321,7 +332,9 @@ func (s *session) pluginDirs() ([]string, error) {
 		}
 		rel := pluginsRoot + "/" + e.Name()
 		info, err := os.Stat(s.home(rel))
-		if missing(err) {
+		// An unrelated dangling or looping plugin link is not a directory.
+		// Leave it alone, just as the legacy */ directory glob did.
+		if missing(err) || (err != nil && e.Type()&os.ModeSymlink != 0) {
 			continue
 		}
 		if err != nil {
