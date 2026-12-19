@@ -1,0 +1,191 @@
+//go:build linux || darwin
+
+package e2e
+
+import (
+	"bytes"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/eyadsibai/beam-tv/core/internal/sim/lg"
+)
+
+func (h *journey) clip() string {
+	h.t.Helper()
+	h.mediaTool("ffmpeg")
+	h.mediaTool("ffprobe")
+	// A six-second H.264/AAC MP4 made locally, the old journey's clip.
+	dir := h.Path("Videos")
+	must(h.t, os.Mkdir(dir, 0o700))
+	path := filepath.Join(dir, "beam-e2e-clip.mp4")
+	r := h.Run("ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=duration=6:size=320x240:rate=25",
+		"-f", "lavfi", "-i", "sine=frequency=440:duration=6", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+		"-c:a", "aac", "-shortest", "-movflags", "+faststart", path)
+	if r.Code != 0 {
+		h.t.Fatalf("ffmpeg: exit %d: %s", r.Code, r.Err)
+	}
+	h.t.Cleanup(func() { h.Beam("cast", "quit") })
+	return path
+}
+
+func (h *journey) castStatus() map[string]any {
+	h.t.Helper()
+	return decode[map[string]any](h.t, h.ok("cast", "status", "--json").Out)
+}
+
+func (h *journey) seePlayThenStop(title string) {
+	h.t.Helper()
+	h.Within(60*time.Second, "beam cast status: playing", func() bool { return h.castStatus()["state"] == "playing" })
+	h.waitTV("the TV to play it", 30*time.Second, func(s lg.State) bool {
+		return s.DLNA != nil && s.DLNA.State == "PLAYING" && len(s.DLNA.Fetches) > 0
+	})
+	d := h.tv.State().DLNA
+	for _, code := range d.Fetches {
+		if code != http.StatusOK && code != http.StatusPartialContent {
+			h.t.Fatalf("DLNA fetches: %v", d.Fetches)
+		}
+	}
+	if !slices.Contains(d.Actions, "SetAVTransportURI") {
+		h.t.Fatalf("DLNA actions: %v", d.Actions)
+	}
+	if title != "" {
+		contains(h.t, h.castStatus()["title"].(string), title)
+	}
+	h.ok("cast", "stop")
+	h.Within(30*time.Second, "cast stopped", func() bool {
+		state := h.castStatus()["state"]
+		return state == "stopped" || state == "idle"
+	})
+	h.Until("the TV to stop", func() bool {
+		d := h.tv.State().DLNA
+		return d != nil && d.State == "STOPPED"
+	})
+}
+
+func (h *journey) clipURL(path string) string {
+	h.t.Helper()
+	h.mediaTool("yt-dlp")
+	server := httptest.NewServer(http.FileServer(http.Dir(filepath.Dir(path))))
+	h.t.Cleanup(server.Close)
+	return server.URL + "/" + filepath.Base(path)
+}
+
+func TestCastAFileAndStop(t *testing.T) {
+	h := newJourney(t, false)
+	video := h.clip()
+	h.ok("cast", video)
+	h.seePlayThenStop("beam-e2e-clip")
+	queue, ok := h.castStatus()["queue"].([]any)
+	if !ok || len(queue) == 0 {
+		t.Fatal("no cast queue")
+	}
+	item, ok := queue[0].(map[string]any)
+	if !ok {
+		t.Fatal("bad queue item")
+	}
+	want(t, item["src"], video)
+}
+
+func TestCastALinkAndStop(t *testing.T) {
+	h := newJourney(t, false)
+	url := h.clipURL(h.clip())
+	h.ok("cast", url)
+	h.seePlayThenStop("")
+}
+
+const extensionOrigin = "chrome-extension://abcdefghijklmnopabcdefghijklmnop"
+
+func (h *journey) startWeb() (int, string) {
+	h.t.Helper()
+	port := freePort(h.t)
+	p := h.Start("web", "--host", "127.0.0.1", "--port", strconv.Itoa(port))
+	p.CloseInput()
+	h.t.Cleanup(func() {
+		if !p.Ended() {
+			p.Signal(syscall.SIGTERM)
+		}
+		p.Wait()
+	})
+	tokenPath := h.Path("state/beam/web-token")
+	h.Within(30*time.Second, "beam web to answer", func() bool {
+		if p.Ended() {
+			h.t.Fatalf("beam web exited: %s", p.Err())
+		}
+		if _, err := os.Stat(tokenPath); err != nil {
+			return false
+		}
+		response, err := direct.Get(localURL("127.0.0.1", port, "/icon.svg"))
+		if err != nil {
+			return false
+		}
+		defer response.Body.Close()
+		_, _ = io.Copy(io.Discard, response.Body)
+		return response.StatusCode == http.StatusOK
+	})
+	return port, strings.TrimSpace(string(readFile(h.t, tokenPath)))
+}
+
+func webRequest(t *testing.T, port int, method, path, token string, body any) (int, any) {
+	t.Helper()
+	var b []byte
+	var err error
+	if body != nil {
+		b, err = json.Marshal(body)
+		must(t, err)
+	}
+	request, err := http.NewRequest(method, localURL("127.0.0.1", port, path), bytes.NewReader(b))
+	must(t, err)
+	request.Header.Set("Origin", extensionOrigin)
+	if token != "" {
+		request.Header.Set("X-Beam-Token", token)
+	}
+	if body != nil {
+		request.Header.Set("Content-Type", "application/json")
+	}
+	response, err := direct.Do(request)
+	must(t, err)
+	defer response.Body.Close()
+	got, err := io.ReadAll(response.Body)
+	must(t, err)
+	if response.Header.Get("Content-Type") == "application/json" {
+		return response.StatusCode, decode[any](t, string(got))
+	}
+	return response.StatusCode, got
+}
+
+func TestWebTVsNeedsTheToken(t *testing.T) {
+	h := newJourney(t, false)
+	port, token := h.startWeb()
+	status, _ := webRequest(t, port, "GET", "/tvs", "", nil)
+	want(t, status, 403)
+	status, body := webRequest(t, port, "GET", "/tvs", token, nil)
+	want(t, status, 200)
+	want(t, body.(map[string]any)["data"].(map[string]any)["tvs"], []any{
+		map[string]any{"name": tvName, "kind": "lg", "current": true},
+	})
+	// Even on a wrong token, use a loopback URL: no test asks Beam to
+	// access an external address if the token guard breaks.
+	status, body = webRequest(t, port, "POST", "/cast", "wrong-key-wrong-key-x", map[string]any{"url": "http://127.0.0.1:9/v.mp4"})
+	want(t, status, 403)
+	want(t, body.(map[string]any)["ok"], false)
+}
+
+func TestWebCastWithTheToken(t *testing.T) {
+	h := newJourney(t, false)
+	url := h.clipURL(h.clip())
+	port, token := h.startWeb()
+	status, body := webRequest(t, port, "POST", "/cast", token, map[string]any{"url": url})
+	want(t, status, 200)
+	want(t, body, map[string]any{"ok": true, "error": "", "data": map[string]any{"tv": nil, "mode": "now"}})
+	h.seePlayThenStop("")
+}
