@@ -390,8 +390,9 @@ func fatal(err error) bool {
 	return errors.As(err, &te) || errors.As(err, &lost)
 }
 
-// gridType types units on the app's letter grid, taking each off the list once it's
-// typed: after an error, what's left is what didn't reach the TV. Returns a message
+// gridType types units on the app's letter grid, removing edits whose writes
+// succeeded even if a confirmation later fails. The remaining units are what
+// to retry after an error. Returns a message
 // saying why it stopped, or "" when all of it went; err for what failed underneath
 // (a screenshot, the connection). progress hears how many are left.
 //
@@ -399,6 +400,9 @@ func fatal(err error) bool {
 // and walks again from wherever the highlight really is if not: an app busy loading
 // results can drop or delay a press.
 func gridType(ctx context.Context, call caller, sock *ws.Conn, appID string, units *[]unit, progress func(int)) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
 	if progress == nil {
 		progress = func(int) {}
 	}
@@ -424,10 +428,29 @@ func gridType(ctx context.Context, call caller, sock *ws.Conn, appID string, uni
 		}
 	}
 	pressKey := func(k string) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if err := press(sock, k); err != nil {
 			return errLost{err}
 		}
 		return nil
+	}
+	capture := func() (*image.Shot, error) {
+		img, err := tvScreenshot(func(uri string) (*py.Object, error) {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			p, err := call(uri)
+			if stop := ctx.Err(); stop != nil {
+				return nil, stop
+			}
+			return p, err
+		})
+		if stop := ctx.Err(); stop != nil {
+			return nil, stop
+		}
+		return img, err
 	}
 
 	// where locates the highlight, stepping back onto the grid when it's in the results
@@ -437,7 +460,7 @@ func gridType(ctx context.Context, call caller, sock *ws.Conn, appID string, uni
 		var seen *located
 		for i := 0; i < 12; i++ {
 			sleep(settle)
-			img, err := tvScreenshot(call)
+			img, err := capture()
 			if err != nil {
 				return nil, err
 			}
@@ -480,34 +503,42 @@ func gridType(ctx context.Context, call caller, sock *ws.Conn, appID string, uni
 		return nil
 	}
 
-	// ok presses OK; with field, it waits after each for the typed text to change. A press
-	// that shows no change isn't repeated, nor one whose screenshot fails: it was sent.
-	okKey := func(times int, field *box) error {
-		for i := 0; i < times; i++ {
+	// okKey reports how many OKs were sent even if the later screenshot fails:
+	// they may have reached the TV. A failed send itself is unconfirmed.
+	okKey := func(times int, field *box) (int, error) {
+		sent := 0
+		for sent < times {
 			var before *image.Shot
 			if field != nil {
 				before = last
 				if before == nil {
 					var err error
-					if before, err = tvScreenshot(call); err != nil { // before the press: nothing sent
-						return err
+					if before, err = capture(); err != nil { // before this press
+						return sent, err
 					}
 				}
 			}
 			if err := pressKey("ENTER"); err != nil {
-				return err
+				return sent, err
 			}
+			sent++
 			if field == nil {
 				sleep(0.15)
+				if err := ctx.Err(); err != nil {
+					return sent, err
+				}
 				continue
 			}
 			deadline := time.Now().Add(2500 * time.Millisecond)
 			for {
 				sleep(0.2)
-				img, err := tvScreenshot(call)
+				img, err := capture()
 				if err != nil {
+					if stop := ctx.Err(); stop != nil {
+						return sent, stop
+					}
 					if fatal(err) {
-						return err
+						return sent, err
 					}
 					last, field = nil, nil // can't watch: the presses left go out unwatched
 					break
@@ -522,7 +553,18 @@ func gridType(ctx context.Context, call caller, sock *ws.Conn, appID string, uni
 				}
 			}
 		}
-		return nil
+		return sent, nil
+	}
+
+	// A partially sent multi-press unit is either grouped backspaces or a clear
+	// implemented as repeated backspaces. Retry only the remaining deletions.
+	// A nonpositive count has no presses left.
+	consume := func(sent, total int) {
+		if sent >= total {
+			*units = (*units)[1:]
+		} else if sent > 0 {
+			(*units)[0] = unit{kind: "bksp", n: total - sent}
+		}
 	}
 
 	found, err := where(0, nil)
@@ -532,6 +574,9 @@ func gridType(ctx context.Context, call caller, sock *ws.Conn, appID string, uni
 	lname, pos := found.layout, found.pos
 	memo, tries, switches := -1, 0, 0
 	for len(*units) > 0 {
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
 		progress(len(*units))
 		u, g := (*units)[0], layoutNamed(layouts, found.layout)
 		g = layoutNamed(layouts, lname)
@@ -605,15 +650,16 @@ func gridType(ctx context.Context, call caller, sock *ws.Conn, appID string, uni
 				return "", err
 			}
 			sleep(0.25)
-			img, err := tvScreenshot(call)
+			img, err := capture()
 			if err != nil {
 				return "", err
 			}
 			if hit, ok := gridLocate(img, layouts); ok && hit.pos.via && hit.pos.name == "clear" {
-				if err := okKey(1, g.field); err != nil {
+				sent, err := okKey(1, g.field)
+				consume(sent, 1)
+				if err != nil {
 					return "", err
 				}
-				*units = (*units)[1:]
 			} else {
 				(*units)[0] = unit{kind: "bksp", n: 30} // didn't find it: delete instead
 			}
@@ -629,7 +675,11 @@ func gridType(ctx context.Context, call caller, sock *ws.Conn, appID string, uni
 		if (u.kind == "char" || u.kind == "bksp" || u.kind == "clear") && switchTo == "" {
 			watch = g.field
 		}
-		if err := okKey(presses, watch); err != nil {
+		sent, err := okKey(presses, watch)
+		if switchTo == "" {
+			consume(sent, presses)
+		}
+		if err != nil {
 			return "", err
 		}
 		if switchTo != "" {
@@ -649,7 +699,6 @@ func gridType(ctx context.Context, call caller, sock *ws.Conn, appID string, uni
 		} else {
 			switches = 0
 			pos, memo = gpos{r: end.r, c: end.c}, newMemo
-			*units = (*units)[1:]
 		}
 	}
 	progress(0)

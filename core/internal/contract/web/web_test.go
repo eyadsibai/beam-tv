@@ -189,6 +189,7 @@ type remote struct {
 func newRemote(t *testing.T) *remote {
 	t.Helper()
 	h := contract.New(t).With("BEAM_DEBUG=1")
+	h.ForbidTools("adb", "avahi-resolve", "cast", "cec-client", "dlna", "sonos", "soco", "tv-screen", "uv")
 	h.File("config/beam/config", config, 0o600)
 	must(t, os.MkdirAll(h.Path("stand-in"), 0o700))
 	transport := &http.Transport{DisableKeepAlives: true}
@@ -235,6 +236,14 @@ func jsonEqual(t *testing.T, got, want any) {
 	b, err := json.Marshal(want)
 	must(t, err)
 	equals(t, string(a), string(b))
+}
+
+// absentHeader distinguishes an omitted header from one sent with an empty value.
+func absentHeader(t *testing.T, head http.Header, name string) {
+	t.Helper()
+	if _, present := head[http.CanonicalHeaderKey(name)]; present {
+		t.Errorf("sent header %s, want absent", name)
+	}
 }
 
 func contains(t *testing.T, value, part string) {

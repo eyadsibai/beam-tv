@@ -111,7 +111,7 @@ func TestSetupChecksSamsungPairing(t *testing.T) {
 			"same TV", 1, 1, "10203040", "pairing failed"},
 		{"different override", to{}, nowhere, 1, 0, "10203040", "SAMSUNGTV_HOST points at a different TV"},
 		{"unanswered prompt", to{"forget": true, "pairing": "timeout"},
-			"", 1, 1, "10203040", "timed out; run beam setup again and accept it on the TV"},
+			"", 1, 1, "10203040", "timed out; run beam setup again and accept it on the TV\n" + deviceListHelp},
 		{"closed remote", to{"power": "standby"}, "", 1, 0, "10203040", "couldn't check pairing"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

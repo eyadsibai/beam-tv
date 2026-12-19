@@ -144,6 +144,11 @@ func (h *Home) check() {
 	if b, err := os.ReadFile(h.Path("gone-runs")); err == nil {
 		h.t.Errorf("ran a tool that's gone: %s", b)
 	}
+	if b, err := os.ReadFile(h.Path("forbidden-runs")); err == nil {
+		h.t.Errorf("ran forbidden tools:\n%s", b)
+	} else if !errors.Is(err, os.ErrNotExist) {
+		h.t.Errorf("checking forbidden tools: %v", err)
+	}
 }
 
 // Path is a path in the home.
@@ -161,6 +166,17 @@ func (h *Home) Config(lines ...string) {
 func (h *Home) Stub(name, script string) {
 	h.t.Helper()
 	h.File(filepath.Join("bin", name), "#!/bin/sh\n"+script+"\n", 0o755)
+}
+
+// ForbidTools puts recording, failing stand-ins on the PATH for tools this test must
+// never run. Cleanup fails even if Beam ignores the tool's error. Tests that require
+// a tool to be absent can leave it off PATH; Stub and Install can explicitly replace
+// a forbidden tool when a test needs it.
+func (h *Home) ForbidTools(names ...string) {
+	h.t.Helper()
+	for _, name := range names {
+		h.Stub(name, `printf '%s\n' "${0##*/}" >>"$HOME/forbidden-runs"; exit 99`)
+	}
 }
 
 // Install puts one of the suite's Programs on the PATH.

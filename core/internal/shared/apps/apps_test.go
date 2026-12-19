@@ -3,7 +3,6 @@ package apps
 import (
 	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"testing"
@@ -96,34 +95,6 @@ func TestFind(t *testing.T) {
 	}
 }
 
-// pyEveryChar records the independent CPython oracle for tvapps.py's norm. Adjacent
-// assigned code points with the same category and answer are grouped into ranges.
-// A null answer means the original character; an empty string means it is discarded.
-const pyEveryChar = `import json, sys, unicodedata
-def norm(text):
-    return "".join(c for c in (text or "").casefold() if c.isalnum() or c == "+")
-out = []
-count = 0
-for cp in range(sys.maxunicode + 1):
-    cat = unicodedata.category(chr(cp))
-    if cat not in ("Cs", "Co", "Cn"):
-        want = norm(chr(cp))
-        answer = None if want == chr(cp) else want
-        count += 1
-        if out and out[-1]["end"] == cp - 1 and out[-1]["category"] == cat and out[-1]["answer"] == answer:
-            out[-1]["end"] = cp
-        else:
-            out.append({"start": cp, "end": cp, "category": cat, "answer": answer})
-print("{")
-print('  "python": ' + json.dumps(sys.version.split()[0]) + ",")
-print('  "unicode": ' + json.dumps(unicodedata.unidata_version) + ",")
-print('  "count": ' + str(count) + ",")
-print('  "ranges": [')
-print(",\n".join("    " + json.dumps(span) for span in out))
-print("  ]")
-print("}")
-`
-
 type normOracle struct {
 	Python  string `json:"python"`
 	Unicode string `json:"unicode"`
@@ -153,21 +124,10 @@ func goCategory(r rune) string {
 
 // Norm is what tvapps.py's norm was, Python's casefold and isalnum, for every code point whose
 // category Go's Unicode and the recorded Python Unicode agree on (a newer one in either is left
-// out). The testdata oracle is captured independently from CPython, so ordinary Go tests need
-// no interpreter. To refresh it with the chosen Python version, run from this package:
-// BEAM_REFRESH_NORM_ORACLE=1 go test -count=1 -run '^TestNormEveryCodePoint$'
-// Refresh casefold.go separately with casefold_gen.py when updating the Unicode table.
+// out). The independently captured CPython oracle is immutable; the offline Unicode data
+// generator can verify it (see ucdgen/README.md).
 func TestNormEveryCodePoint(t *testing.T) {
 	path := filepath.Join("testdata", "norm-codepoints.json")
-	if os.Getenv("BEAM_REFRESH_NORM_ORACLE") == "1" {
-		out, err := exec.Command("python3", "-I", "-c", pyEveryChar).Output()
-		if err != nil {
-			t.Fatalf("refresh CPython norm oracle: %v", err)
-		}
-		if err := os.WriteFile(path, out, 0644); err != nil {
-			t.Fatal(err)
-		}
-	}
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)

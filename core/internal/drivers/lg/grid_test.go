@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/image"
@@ -110,12 +111,13 @@ func TestGridWalk(t *testing.T) {
 // fakePlex is a TV showing Plex's search: its letter grid with one key highlighted,
 // moved by the arrow keys on the pointer socket, and the text OK types into the box.
 type fakePlex struct {
-	mu    sync.Mutex
-	g     *grid
-	r, c  int // the highlight; r == g.B is the bottom row, c a column of the key there
-	memo  int // the column UP from the bottom row returns to (-1: the key's first)
-	typed []rune
-	keys  []string
+	mu       sync.Mutex
+	g        *grid
+	r, c     int // the highlight; r == g.B is the bottom row, c a column of the key there
+	memo     int // the column UP from the bottom row returns to (-1: the key's first)
+	typed    []rune
+	keys     []string
+	afterKey func(string) // optional signal after the test peer applies a key
 	// An app with two alphabets (Shahid): its layouts, and when a toggle takes effect.
 	// switchAfter is how many screenshots after the press the other one shows (0: at
 	// once; <0: never, the app dropped it).
@@ -155,6 +157,8 @@ func (f *fakePlex) press(name string) {
 			f.r, f.memo = g.B, f.c
 		} else if f.r < g.B-1 {
 			f.r++
+		} else if g.clearBelow > 0 && f.r < g.B+g.clearBelow && g.bottom[g.special(f.c)].name == "bksp" {
+			f.r++ // Prime's accents and Clear keys below backspace
 		}
 	case "LEFT", "RIGHT":
 		d := 1
@@ -172,6 +176,12 @@ func (f *fakePlex) press(name string) {
 	case "ENTER":
 		if f.r < g.B {
 			f.typed = append(f.typed, g.rows[f.r][f.c])
+			return
+		}
+		if f.r > g.B {
+			if g.clearBelow > 0 && f.r == g.B+g.clearBelow {
+				f.typed = nil
+			}
 			return
 		}
 		switch g.bottom[g.special(f.c)].name {
@@ -229,6 +239,10 @@ func (f *fakePlex) draw() []byte {
 	}
 	for _, b := range g.bottom {
 		key(b.x, g.by, f.r == g.B && b.lo <= f.c && f.c <= b.hi)
+	}
+	for _, e := range g.escapes {
+		lit := f.r == g.B+1 && e.name == "accents" || f.r == g.B+g.clearBelow && e.name == "clear"
+		key(e.x, e.y, lit)
 	}
 	for i := range f.typed {
 		if g.field == nil {
@@ -314,7 +328,11 @@ func onTV(t *testing.T, tv *fakePlex, fail func(n int) bool) (caller, *ws.Conn) 
 	t.Cleanup(shots.Close)
 	sockSrv := wstest.New(t, func(c *wstest.Conn, text string) {
 		if name, ok := strings.CutPrefix(text, "type:button\nname:"); ok {
-			tv.press(strings.TrimSpace(name))
+			name = strings.TrimSpace(name)
+			tv.press(name)
+			if tv.afterKey != nil {
+				tv.afterKey(name)
+			}
 		}
 	})
 	sock, err := ws.Dial(context.Background(), sockSrv.WSURL())
@@ -407,5 +425,290 @@ func TestGridAlphabetSwitch(t *testing.T) {
 	}
 	if n := tv.enters(); n != 2 || string(tv.typed) != "ا" {
 		t.Errorf("%d OKs, typed %q (keys %v)", n, string(tv.typed), tv.keys)
+	}
+}
+
+// When a screenshot is refused after a sent edit, the pipe retries with the
+// returned units. The completed press must never be repeated.
+func TestGridRetryLeavesOnlyUnsentEdits(t *testing.T) {
+	for _, tc := range []struct {
+		name, initial, want     string
+		r, c, failAfter, enters int
+		units, remaining        []unit
+	}{
+		{
+			name: "grouped backspace", initial: "abcdef", want: "abcz",
+			r: 6, c: 0, failAfter: 2, enters: 4,
+			units:     []unit{{kind: "bksp", n: 3}, {kind: "char", ch: 'z'}},
+			remaining: []unit{{kind: "bksp", n: 1}, {kind: "char", ch: 'z'}},
+		},
+		{
+			name: "letter", want: "ab", failAfter: 1, enters: 2,
+			units:     []unit{{kind: "char", ch: 'a'}, {kind: "char", ch: 'b'}},
+			remaining: []unit{{kind: "char", ch: 'b'}},
+		},
+		{
+			name: "clear", initial: "old", want: "a", r: 6, c: 4,
+			failAfter: 1, enters: 2,
+			units:     []unit{{kind: "clear"}, {kind: "char", ch: 'a'}},
+			remaining: []unit{{kind: "char", ch: 'a'}},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tv := &fakePlex{g: layoutsOf("cdp-30")[0].g, r: tc.r, c: tc.c, memo: -1, typed: []rune(tc.initial)}
+			base, sock := onTV(t, tv, nil)
+			refusal := tvError{"capture refused"}
+			// The highlight starts on the first edit's key. Every capture after
+			// the initial one follows one ENTER, irrespective of scheduling.
+			captures := 0
+			call := func(uri string) (*py.Object, error) {
+				captures++
+				if captures > 1 {
+					want := captures - 1
+					waitUntil(t, "the sent edit to reach the TV", func() bool { return tv.enters() >= want })
+					if want == tc.failAfter {
+						return nil, refusal
+					}
+				}
+				return base(uri)
+			}
+			units := append([]unit(nil), tc.units...)
+			msg, err := gridType(t.Context(), call, sock, "cdp-30", &units, nil)
+			if msg != "" || err != refusal {
+				t.Fatalf("first attempt: %q, %v", msg, err)
+			}
+			if !reflect.DeepEqual(units, tc.remaining) {
+				t.Errorf("first attempt left %v, want %v", units, tc.remaining)
+			}
+			msg, err = gridType(t.Context(), base, sock, "cdp-30", &units, nil)
+			if msg != "" || err != nil || len(units) != 0 {
+				t.Fatalf("retry: %q, %v, left %v", msg, err, units)
+			}
+			tv.mu.Lock()
+			defer tv.mu.Unlock()
+			gotEnters := 0
+			for _, key := range tv.keys {
+				if key == "ENTER" {
+					gotEnters++
+				}
+			}
+			if string(tv.typed) != tc.want || gotEnters != tc.enters {
+				t.Errorf("after retry typed %q with %d ENTERs, want %q with %d", string(tv.typed), gotEnters, tc.want, tc.enters)
+			}
+		})
+	}
+}
+
+// A pre-press capture error cannot consume the edit that hasn't been sent.
+func TestGridRetryKeepsEditWhenPrePressCaptureFails(t *testing.T) {
+	tv := &fakePlex{g: layoutsOf("cdp-30")[0].g, memo: -1}
+	base, sock := onTV(t, tv, nil)
+	refusal := tvError{"capture refused"}
+	captures := 0
+	call := func(uri string) (*py.Object, error) {
+		captures++
+		switch captures {
+		case 2:
+			waitUntil(t, "the first letter", func() bool { return tv.enters() == 1 })
+			return py.NewObject(), nil // after first press, temporary capture failure
+		case 3:
+			return nil, refusal // pre-press capture of the second letter
+		default:
+			return base(uri)
+		}
+	}
+	units := gridUnits([]op{{kind: "text", text: "aa"}})
+	msg, err := gridType(t.Context(), call, sock, "cdp-30", &units, nil)
+	if msg != "" || err != refusal || !reflect.DeepEqual(units, []unit{{kind: "char", ch: 'a'}}) || tv.enters() != 1 {
+		t.Fatalf("pre-press failure: %q, %v, left %v, ENTERs %d", msg, err, units, tv.enters())
+	}
+	msg, err = gridType(t.Context(), base, sock, "cdp-30", &units, nil)
+	if msg != "" || err != nil || len(units) != 0 {
+		t.Fatalf("retry: %q, %v, left %v", msg, err, units)
+	}
+	tv.mu.Lock()
+	defer tv.mu.Unlock()
+	if string(tv.typed) != "aa" {
+		t.Errorf("after retry typed %q, want aa", string(tv.typed))
+	}
+}
+
+func TestGridCanceledBeforeAnyEdit(t *testing.T) {
+	tv := &fakePlex{g: layoutsOf("cdp-30")[0].g, memo: -1}
+	base, sock := onTV(t, tv, nil)
+	captures := 0
+	call := func(uri string) (*py.Object, error) {
+		captures++
+		return base(uri)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	units := gridUnits([]op{{kind: "text", text: "a"}})
+	_, err := gridType(ctx, call, sock, "cdp-30", &units, nil)
+	if err != context.Canceled || captures != 0 || tv.enters() != 0 || len(units) != 1 {
+		t.Errorf("cancelled grid: %v, captures %d, ENTERs %d, left %v", err, captures, tv.enters(), units)
+	}
+}
+
+func TestGridCancellationPreservesRemainingBackspaces(t *testing.T) {
+	tv := &fakePlex{g: layoutsOf("cdp-30")[0].g, r: 6, memo: -1, typed: []rune("abcdef")}
+	base, sock := onTV(t, tv, nil)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	captures := 0
+	call := func(uri string) (*py.Object, error) {
+		captures++
+		if captures == 2 {
+			waitUntil(t, "the first deletion", func() bool { return tv.enters() == 1 })
+			cancel()
+		}
+		return base(uri)
+	}
+	units := []unit{{kind: "bksp", n: 3}, {kind: "char", ch: 'a'}}
+	_, err := gridType(ctx, call, sock, "cdp-30", &units, nil)
+	want := []unit{{kind: "bksp", n: 2}, {kind: "char", ch: 'a'}}
+	if err != context.Canceled || !reflect.DeepEqual(units, want) || captures != 2 || tv.enters() != 1 {
+		t.Errorf("cancelled grid: %v, left %v, captures %d, ENTERs %d; want %v and one edit", err, units, captures, tv.enters(), want)
+	}
+}
+
+// Prime's Clear is two steps below backspace, unlike Plex's bottom-row Clear.
+func TestGridRetryAfterPrimeClear(t *testing.T) {
+	g := layoutsOf("amazon")[0].g
+	tv := &fakePlex{g: g, r: g.B, c: 4, memo: -1, typed: []rune("old")}
+	base, sock := onTV(t, tv, nil)
+	refusal := tvError{"capture refused after Clear"}
+	captures := 0
+	call := func(uri string) (*py.Object, error) {
+		captures++
+		switch captures {
+		case 2:
+			waitUntil(t, "Prime's Clear key", func() bool {
+				tv.mu.Lock()
+				defer tv.mu.Unlock()
+				return tv.r == g.B+g.clearBelow
+			})
+		case 3:
+			waitUntil(t, "Prime's Clear press", func() bool { return tv.enters() == 1 })
+			return nil, refusal
+		}
+		return base(uri)
+	}
+	units := []unit{{kind: "clear"}, {kind: "char", ch: 'a'}}
+	msg, err := gridType(t.Context(), call, sock, "amazon", &units, nil)
+	if msg != "" || err != refusal || !reflect.DeepEqual(units, []unit{{kind: "char", ch: 'a'}}) {
+		t.Fatalf("after Clear: %q, %v, left %v", msg, err, units)
+	}
+	msg, err = gridType(t.Context(), base, sock, "amazon", &units, nil)
+	if msg != "" || err != nil || len(units) != 0 {
+		t.Fatalf("retry: %q, %v, left %v", msg, err, units)
+	}
+	if got := tv.enters(); got != 2 {
+		t.Errorf("Prime received %d ENTERs, want one Clear and one letter", got)
+	}
+	tv.mu.Lock()
+	defer tv.mu.Unlock()
+	if string(tv.typed) != "a" {
+		t.Errorf("after Clear and retry typed %q, want a", string(tv.typed))
+	}
+}
+
+// A successfully sent alphabet toggle isn't a typed letter. Retry the letter
+// on whichever layout actually appeared, even when the next capture failed.
+func TestGridRetryKeepsLetterWhenToggleCaptureFails(t *testing.T) {
+	layouts := layoutsOf("net.mbc.shahid-lgapp")
+	en := layoutNamed(layouts, "en")
+	tv := &fakePlex{g: en, r: en.B, memo: -1, layouts: layouts}
+	base, sock := onTV(t, tv, nil)
+	refusal := tvError{"capture refused after toggle"}
+	captures := 0
+	call := func(uri string) (*py.Object, error) {
+		captures++
+		if captures == 2 {
+			waitUntil(t, "the layout toggle", func() bool { return tv.enters() == 1 })
+			return nil, refusal
+		}
+		return base(uri)
+	}
+	units := []unit{{kind: "char", ch: 'ا'}}
+	_, err := gridType(t.Context(), call, sock, "net.mbc.shahid-lgapp", &units, nil)
+	if err != refusal || !reflect.DeepEqual(units, []unit{{kind: "char", ch: 'ا'}}) {
+		t.Fatalf("after toggle: %v, left %v", err, units)
+	}
+	msg, err := gridType(t.Context(), base, sock, "net.mbc.shahid-lgapp", &units, nil)
+	if msg != "" || err != nil || len(units) != 0 {
+		t.Fatalf("retry: %q, %v, left %v", msg, err, units)
+	}
+	if got := tv.enters(); got != 2 {
+		t.Errorf("Shahid received %d ENTERs, want one toggle and one letter", got)
+	}
+	tv.mu.Lock()
+	defer tv.mu.Unlock()
+	if string(tv.typed) != "ا" {
+		t.Errorf("after toggle and retry typed %q, want ا", string(tv.typed))
+	}
+}
+
+// Shahid clears by sending thirty backspaces. If cancelled partway through,
+// retain the unsent backspaces, not the original thirty-key Clear operation.
+func TestGridCancellationPreservesUnsentFallbackClear(t *testing.T) {
+	layouts := layoutsOf("net.mbc.shahid-lgapp")
+	en := layoutNamed(layouts, "en")
+	tv := &fakePlex{g: en, r: en.B, c: 5, memo: -1, layouts: layouts, typed: []rune("abcdef")}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	tv.afterKey = func(name string) {
+		if name == "ENTER" && tv.enters() == 2 {
+			cancel()
+		}
+	}
+	call, sock := onTV(t, tv, nil)
+	units := []unit{{kind: "clear"}, {kind: "char", ch: 'a'}}
+	_, err := gridType(ctx, call, sock, "net.mbc.shahid-lgapp", &units, nil)
+	// Read the peer's Close so it has handled every preceding frame.
+	sock.Close(time.Second)
+	sent := tv.enters()
+	want := []unit{{kind: "bksp", n: 30 - sent}, {kind: "char", ch: 'a'}}
+	if err != context.Canceled || sent < 2 || sent >= 30 || !reflect.DeepEqual(units, want) {
+		t.Fatalf("cancelled fallback: %v, sent %d OKs, left %v; want %v", err, sent, units, want)
+	}
+}
+
+// A failed pointer send is different from a failed confirmation capture. The
+// first backspace reached the TV; the next write starts on an aborted socket.
+func TestGridRetryAfterPointerWriteFailure(t *testing.T) {
+	tv := &fakePlex{g: layoutsOf("cdp-30")[0].g, r: 6, memo: -1, typed: []rune("abcdef")}
+	base, sock := onTV(t, tv, nil)
+	captures := 0
+	call := func(uri string) (*py.Object, error) {
+		captures++
+		if captures == 2 {
+			waitUntil(t, "the first deletion", func() bool { return tv.enters() == 1 })
+			sock.Abort()
+		}
+		return base(uri)
+	}
+	units := []unit{{kind: "bksp", n: 3}}
+	msg, err := gridType(t.Context(), call, sock, "cdp-30", &units, nil)
+	want := []unit{{kind: "bksp", n: 2}}
+	if _, lost := err.(errLost); msg != "" || !lost || !reflect.DeepEqual(units, want) || tv.enters() != 1 {
+		t.Fatalf("failed write: %q, %v, left %v, ENTERs %d; want %v and one edit", msg, err, units, tv.enters(), want)
+	}
+}
+
+// Grouped counts are validated separately. An overflowed negative count used to
+// be skipped; the retry accounting must still finish without a press or a spin.
+func TestGridNonpositiveGroupedCountMakesNoPress(t *testing.T) {
+	tv := &fakePlex{g: layoutsOf("cdp-30")[0].g, r: 6, memo: -1}
+	call, sock := onTV(t, tv, nil)
+	units := gridUnits([]op{{kind: "del", n: int(^uint(0) >> 1)}, {kind: "del", n: 1}})
+	if len(units) != 1 || units[0].n >= 0 {
+		t.Fatalf("expected an overflowed count for this regression: %v", units)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	msg, err := gridType(ctx, call, sock, "cdp-30", &units, nil)
+	if msg != "" || err != nil || len(units) != 0 || tv.enters() != 0 {
+		t.Fatalf("overflowed grouped count: %q, %v, left %v, ENTERs %d", msg, err, units, tv.enters())
 	}
 }
