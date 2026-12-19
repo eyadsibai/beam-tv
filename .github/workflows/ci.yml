@@ -612,6 +612,23 @@ jobs:
       - name: Unit tests
         run: python3 -B .github/test-shards.py run unit-macos job:${{ strategy.job-index }}/${{ strategy.job-total }} -v
 
+      - name: Install Nix for Darwin DLNA artifact checks
+        if: strategy.job-index == 2 && needs.plan.outputs.pkg != 'false'
+        uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31
+        with:
+          extra_nix_config: |
+            sandbox = relaxed
+
+      - name: Nix-built DLNA contracts on macOS
+        if: strategy.job-index == 2 && needs.plan.outputs.pkg != 'false'
+        shell: bash
+        run: |
+          go -C core test -count=1 -v ./internal/contract -run '^TestDarwinNixWitness'
+          nix build --option sandbox relaxed -L ".#checks.$(nix eval --impure --raw --expr builtins.currentSystem).beam-darwin-dlna"
+          # Verify ordinary package builds still work with Darwin's default.
+          nix build --option sandbox false -L .#beam-tv
+          ./result/bin/beam help | grep -q 'beam setup'
+
       # These replaced Python unit cases now run natively, once, beyond the Go contract shards.
       - name: Native replacements for retired Python unit tests
         if: strategy.job-index == 0

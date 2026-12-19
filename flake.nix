@@ -151,6 +151,54 @@
             platforms = systems;
           };
         };
+
+      # macOS cannot create the private network used by Linux's Go contracts.
+      # Check the actual Nix-built executable in a dedicated local-only sandbox.
+      # It is an explicit flake check (`nix flake check --option sandbox relaxed`)
+      # and mandatory in the native Mac package CI. Ordinary wrapper builds can
+      # use the default Nix settings, without requiring a custom sandbox profile.
+      darwinDlnaCheck = { stdenvNoCC, lib, go, bashInteractive, jq, beam-core, writeText }:
+        let sandboxWitness = writeText "beam-darwin-dlna-sandbox-witness" "the sandbox must deny a new read";
+        in stdenvNoCC.mkDerivation {
+          pname = "beam-darwin-dlna-check";
+          inherit version;
+          src = lib.cleanSource ./.;
+          dontConfigure = true;
+          dontBuild = true;
+          doCheck = true;
+          nativeCheckInputs = [ go bashInteractive jq ];
+          __darwinAllowLocalNetworking = true;
+          # The contract runner checks the denied read and denied no-data UDP
+          # connect before executing Beam. With sandboxing disabled it fails
+          # closed: a Darwin builder must enable the custom profile with
+          # sandbox = relaxed (Nix rejects custom profiles in strict mode).
+          sandboxProfile = ''
+            (deny file-read-data (literal "${sandboxWitness}"))
+            (deny network-outbound)
+            (allow network-outbound (remote ip "localhost:*"))
+            (deny network-bind)
+            (allow network-bind (local ip "localhost:*"))
+            (deny network-inbound)
+            ; Nix's Darwin sandbox requires this rule for listen(). The
+            ; separate bind rule restricts listeners to local sockets.
+            (allow network-inbound (local ip "*:*"))
+            (deny mach-lookup (global-name "com.apple.mDNSResponder"))
+            ; The contract watchdog identifies its own child process groups.
+            (allow file-read* process-exec (literal "/bin/ps"))
+          '';
+          checkPhase = ''
+            runHook preCheck
+            export BEAM_NO_DISCOVERY=1 CGO_ENABLED=0 GOPROXY=off GOTOOLCHAIN=local GOCACHE="$TMPDIR/beam-go-cache"
+            BEAM_BIN=${beam-core}/bin/beam BEAM_CONTRACT_STRICT=1 BEAM_NIX_DARWIN_WITNESS=${sandboxWitness} \
+              ${go}/bin/go -C core test -count=1 -v ./internal/contract/dlna
+            runHook postCheck
+          '';
+          installPhase = ''
+            mkdir -p "$out"
+            touch "$out/passed"
+          '';
+        };
+
     in
     {
       overlays.default = final: _prev: {
@@ -174,6 +222,10 @@
 
       checks = forAllSystems (pkgs: {
         beam-tv = self.packages.${pkgs.stdenv.hostPlatform.system}.default;
+      } // pkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isDarwin {
+        beam-darwin-dlna = pkgs.callPackage darwinDlnaCheck {
+          beam-core = self.packages.${pkgs.stdenv.hostPlatform.system}.beam-core;
+        };
       });
 
       formatter = forAllSystems (pkgs: pkgs.nixpkgs-fmt);
