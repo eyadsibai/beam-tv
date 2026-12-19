@@ -242,6 +242,11 @@ func TestRuntimeDirWithoutXDG(t *testing.T) {
 			t.Errorf("%s: %v", d, st.Mode())
 		}
 	}
+	t.Cleanup(func() {
+		if err := os.Chmod(filepath.Dir(dir), 0o700); err != nil {
+			t.Error(err)
+		}
+	})
 	if err := os.Chmod(filepath.Dir(dir), 0o777); err != nil {
 		t.Fatal(err)
 	}

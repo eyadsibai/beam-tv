@@ -99,8 +99,8 @@ type Sound interface {
 	Sinks(ctx context.Context) []Sink
 	Streams(ctx context.Context) []Stream
 	NullSinks(ctx context.Context) []Module
-	SetDefault(ctx context.Context, sink string)
-	Move(ctx context.Context, stream, sink string)
+	SetDefault(ctx context.Context, sink string) error
+	Move(ctx context.Context, stream, sink string) error
 	Unload(ctx context.Context, module string)
 }
 
@@ -113,8 +113,8 @@ type Screen struct {
 	Units    Services
 	Sun      Sunshine
 	Sound    Sound
-	TV       TV     // nil for a TV Beam can't wake or open Moonlight on
-	Web      func() // opens Sunshine's page
+	TV       TV                          // nil for a TV Beam can't wake or open Moonlight on
+	Web      func(context.Context) error // opens Sunshine's page
 	Defaults Options
 	ConfDir  string // ~/.config
 	Runtime  string // the folder of what off acts on (RuntimeDir)
@@ -272,7 +272,7 @@ func (s *Screen) Run(ctx context.Context, args []string) int {
 				return 0
 			}
 		}
-		s.status(ctx, len(args) > 0 && args[0] == "--json")
+		err = s.status(ctx, len(args) > 0 && args[0] == "--json")
 	case "setup":
 		err = failure("usage: tv-screen setup") // (with no arguments it's internal/screensetup's)
 	case "pair":
@@ -280,7 +280,9 @@ func (s *Screen) Run(ctx context.Context, args []string) int {
 			err = failure("usage: tv-screen pair [--web]")
 			break
 		}
-		s.Web()
+		if err = s.Web(ctx); err != nil {
+			break
+		}
 		s.say("opened https://localhost:47990 (accept the self-signed certificate to pair Moonlight)")
 	default:
 		err = failf("unknown command '%s' (see: tv-screen --help)", cmd)
@@ -399,9 +401,11 @@ var logLine = regexp.MustCompile(`(?m)^log_path = (.*)\n`)
 // connected says whether Moonlight is: Sunshine starts a new log each run, and its last
 // CLIENT line says so.
 func (s *Screen) connected(ctx context.Context) bool {
-	if !s.running(ctx) {
-		return false
-	}
+	return s.running(ctx) && s.connectedLog()
+}
+
+// connectedLog interprets the log once Sunshine is known to be running.
+func (s *Screen) connectedLog() bool {
 	at := s.sunLog()
 	if conf, err := os.ReadFile(s.runningFile()); err == nil { // an earlier Beam's was elsewhere
 		if m := logLine.FindSubmatch(conf); m != nil {
@@ -495,7 +499,8 @@ type Status struct {
 
 // Now is how things are.
 func (s *Screen) Now(ctx context.Context) Status {
-	st := Status{Output: s.output(ctx), Audio: s.audioNow(ctx), Sunshine: s.running(ctx), Streaming: s.connected(ctx)}
+	st := Status{Output: s.output(ctx), Audio: s.audioNow(ctx), Sunshine: s.running(ctx)}
+	st.Streaming = st.Sunshine && s.connectedLog()
 	switch {
 	case st.Sunshine:
 		st.Active, st.Mode, st.Layout = true, "sunshine", "extend"
@@ -511,14 +516,13 @@ func (s *Screen) Now(ctx context.Context) Status {
 	return st
 }
 
-func (s *Screen) status(ctx context.Context, asJSON bool) {
+func (s *Screen) status(ctx context.Context, asJSON bool) error {
 	st := s.Now(ctx)
 	if asJSON {
 		e := json.NewEncoder(s.Out)
 		e.SetEscapeHTML(false)
 		e.SetIndent("", "  ")
-		e.Encode(st)
-		return
+		return e.Encode(st)
 	}
 	switch st.Mode {
 	case "":
@@ -535,6 +539,7 @@ func (s *Screen) status(ctx context.Context, asJSON bool) {
 		}
 		s.say("screen:  %s, %s, audio: %s", what, how, st.Audio)
 	}
+	return nil
 }
 
 // ---------- the runtime folder ----------
