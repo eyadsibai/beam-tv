@@ -178,6 +178,18 @@ func TestScratchWatchdogStartRejectsUnregisteredDirectory(t *testing.T) {
 	check(t, err)
 }
 
+// The Nix check environment supplies tools through its store PATH.
+// Resolve the named fixture program before starting a child with its
+// private environment.
+func fixtureTool(t *testing.T, name string) string {
+	t.Helper()
+	path, err := exec.LookPath(name)
+	check(t, err)
+	path, err = filepath.Abs(path)
+	check(t, err)
+	return path
+}
+
 func TestScratchWatchdogReadinessAndCleanup(t *testing.T) {
 	parent := t.TempDir()
 	root, w, err := newScratch(parent)
@@ -188,10 +200,11 @@ func TestScratchWatchdogReadinessAndCleanup(t *testing.T) {
 		t.Fatal("watchdog did not remove its own scratch")
 	}
 	// A caller cannot substitute a different executable for the watcher.
-	if w, err = contract.StartScratchWatchdog("/bin/true", watchdogName, parent, nil); err == nil {
+	if w, err = contract.StartScratchWatchdog(fixtureTool(t, "true"), watchdogName, parent, nil); err == nil {
 		w.Finish()
 		t.Fatal("watchdog started a different executable")
 	}
+	includes(t, err.Error(), "scratch watchdog executable is not this executable")
 }
 
 func TestProcessCancellationAndGroupStop(t *testing.T) {
@@ -201,15 +214,22 @@ func TestProcessCancellationAndGroupStop(t *testing.T) {
 	set := newProcessSet(root, w)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	env := []string{"HOME=" + root, "PATH=/usr/bin:/bin"}
-	p, err := set.start(ctx, []string{"/bin/sh", "-c", `touch "$HOME/started"; sleep 3; touch "$HOME/late"`}, env, childIO{})
+	env := []string{"HOME=" + root, "PATH="}
+	shell, touch, sleep := fixtureTool(t, "sh"), fixtureTool(t, "touch"), fixtureTool(t, "sleep")
+	// The delayed marker belongs to a descendant of the group leader.
+	// Killing only that leader must not make this test pass.
+	p, err := set.start(ctx, []string{shell, "-ec", `("$1" "$HOME/started"; "$2" 3; "$1" "$HOME/late") & wait`, "fixture", touch, sleep}, env, childIO{})
 	check(t, err)
 	check(t, waitFor(ctx, 5*time.Second, "the group to start", func(context.Context) (bool, error) {
 		_, err := os.Stat(filepath.Join(root, "started"))
+		if err != nil && p.isEnded() {
+			stderr, _ := p.stderr.text()
+			return false, fmt.Errorf("fixture group ended before its marker: %s", stderr)
+		}
 		return err == nil, nil
 	}))
 	cancel()
-	if _, err = set.start(ctx, []string{"/bin/true"}, env, childIO{}); !errors.Is(err, context.Canceled) {
+	if _, err = set.start(ctx, []string{fixtureTool(t, "true")}, env, childIO{}); !errors.Is(err, context.Canceled) {
 		t.Fatal("a canceled journey started another command")
 	}
 	check(t, set.stopAll())
