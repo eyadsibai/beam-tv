@@ -202,7 +202,7 @@ func shellWord(word string) string {
 	return "'" + strings.ReplaceAll(word, "'", "'\"'\"'") + "'"
 }
 
-// These six cases match the retained Python InstallerTests methods one for
+// These six cases preserve the former Python InstallerTests methods one for
 // one, against the same actual scratch checkout and release-style binary.
 func TestHostedCheckoutInstaller(t *testing.T) {
 	artifact := hostedInstallerArtifact(t)

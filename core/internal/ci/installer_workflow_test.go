@@ -52,7 +52,7 @@ func TestDedicatedInstallerWorkflow(t *testing.T) {
 	for _, trigger := range []string{pr, pushes} {
 		for _, changed := range []string{
 			"install.sh", "core/internal/installer/**", "core/cmd/beam/installer_entry*.go", "core/cmd/beam/main.go",
-			"core/internal/ci/installer_workflow_test.go", ".github/workflows/installer.yml", "tests/test_dlna_wrapper.py",
+			"core/internal/ci/installer_workflow_test.go", ".github/workflows/installer.yml",
 			"core/go.mod", "core/go.sum", ".local/bin/**", ".config/omarchy/plugins/**", "flake.nix", "flake.lock", "nix/**", "packaging/**",
 		} {
 			if !strings.Contains(trigger, "      - '"+changed+"'") {
@@ -102,64 +102,6 @@ func TestDedicatedInstallerWorkflow(t *testing.T) {
 			}
 			if strings.Contains(step, "        if:") || strings.Contains(step, "|| true") {
 				t.Error("the hosted installer acceptance must run and return its actual status")
-			}
-		})
-	}
-}
-
-// During retirement, require all six original methods on the same built
-// executable as the native six, and fail even if unittest silently skips one.
-// Exercise only the workflow's log/status gate with a fake Python executable.
-func TestRetainedInstallerWitnessRejectsSkippedCases(t *testing.T) {
-	job := nativeJob(t, installerWorkflow(t), "checkout")
-	const name = "      - name: Retained Python installer round trips\n"
-	before, after, found := strings.Cut(job, name)
-	if !found {
-		t.Fatal("missing retained Python installer witness")
-	}
-	if !strings.Contains(before, "      - name: Native checkout installer Go round trips\n") {
-		t.Fatal("the native and legacy installer witnesses must use the same staged artifact")
-	}
-	step, upload, _ := strings.Cut(after, "\n      - ")
-	for _, want := range []string{
-		"        shell: bash\n",
-		"          BEAM_BIN: ${{ github.workspace }}/.local/bin/beam\n",
-		`          BEAM_CONTRACT_STRICT: "1"` + "\n",
-	} {
-		if !strings.Contains(step, want) {
-			t.Errorf("legacy installer witness missing %q", want)
-		}
-	}
-	for _, want := range []string{"uses: actions/upload-artifact@v4", "if: always()", "path: ${{ runner.temp }}/installer-python.log"} {
-		if !strings.Contains(upload, want) {
-			t.Errorf("legacy installer witness log retention missing %q", want)
-		}
-	}
-	script := installerWitnessScript(t, step)
-	tools := packagingTools(t, "bash", "tee", "grep")
-	testFile(t, filepath.Join(tools, "python3"), "#!"+filepath.Join(tools, "bash")+"\n"+`[ "$*" = '-B -m unittest -v tests.test_dlna_wrapper.InstallerTests' ] || exit 64
-case "$FIXTURE_RESULT" in
-  ok) printf 'Ran 6 tests in 0.01s\n\nOK\n' >&2 ;;
-  skipped) printf 'Ran 6 tests in 0.01s\n\nOK (skipped=1)\n' >&2 ;;
-  fewer) printf 'Ran 5 tests in 0.01s\n\nOK\n' >&2 ;;
-  failure) printf 'Ran 6 tests in 0.01s\n\nFAILED (failures=1)\n' >&2; exit 7 ;;
-esac
-`, 0o700)
-	for _, tc := range []struct {
-		name, wantLog string
-		want          int
-	}{
-		{"ok", "OK", 0}, {"skipped", "OK (skipped=1)", 1}, {"fewer", "Ran 5 tests", 1}, {"failure", "FAILED (failures=1)", 7},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			root := t.TempDir()
-			got := runPackaging(t, root, tools, []string{"RUNNER_TEMP=" + root, "FIXTURE_RESULT=" + tc.name}, false, "-e", "-c", script)
-			if got.code != tc.want {
-				t.Errorf("exit %d, want %d; stdout %q; stderr %q", got.code, tc.want, got.out, got.err)
-			}
-			log, err := os.ReadFile(filepath.Join(root, "installer-python.log"))
-			if err != nil || !strings.Contains(string(log), tc.wantLog) {
-				t.Errorf("retained log %q, %v; want %q", log, err, tc.wantLog)
 			}
 		})
 	}

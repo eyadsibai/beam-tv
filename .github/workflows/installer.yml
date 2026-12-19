@@ -9,7 +9,6 @@ on:
       - 'core/cmd/beam/main.go'
       - 'core/internal/ci/installer_workflow_test.go'
       - '.github/workflows/installer.yml'
-      - 'tests/test_dlna_wrapper.py'
       - 'core/go.mod'
       - 'core/go.sum'
       - '.local/bin/**'
@@ -27,7 +26,6 @@ on:
       - 'core/cmd/beam/main.go'
       - 'core/internal/ci/installer_workflow_test.go'
       - '.github/workflows/installer.yml'
-      - 'tests/test_dlna_wrapper.py'
       - 'core/go.mod'
       - 'core/go.sum'
       - '.local/bin/**'
@@ -107,28 +105,6 @@ jobs:
         with:
           name: installer-go-${{ matrix.os }}-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/installer-go.log
-          if-no-files-found: ignore
-          retention-days: 7
-
-      # Keep the original six cases until the native witness passes beside
-      # them on both platforms, using exactly the same built executable.
-      - name: Retained Python installer round trips
-        shell: bash
-        env:
-          BEAM_BIN: ${{ github.workspace }}/.local/bin/beam
-          BEAM_CONTRACT_STRICT: "1"
-        run: |
-          set -o pipefail
-          log="$RUNNER_TEMP/installer-python.log"
-          python3 -B -m unittest -v tests.test_dlna_wrapper.InstallerTests 2>&1 | tee "$log"
-          grep -Eq '^Ran 6 tests in ' "$log"
-          grep -qx 'OK' "$log"
-      - name: Retain Python installer witness log
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: installer-python-${{ matrix.os }}-attempt-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/installer-python.log
           if-no-files-found: ignore
           retention-days: 7
 
