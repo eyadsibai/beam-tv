@@ -80,12 +80,21 @@ func pyIntOfFloat(s string) (int, bool) {
 	return int(f), true
 }
 
+type pipeSeek struct {
+	link          *youtubeLink
+	videoRevision uint64
+	revision      uint64
+	seconds       int
+}
+
 type pipeState struct {
-	mu       sync.Mutex
-	keyboard bool
-	app      string
-	power    string
-	out      *bufio.Writer
+	mu          sync.Mutex
+	keyboard    bool
+	app         string
+	appRevision uint64
+	gridCancel  context.CancelFunc // cancel typing when the foreground app changes
+	power       string
+	out         *bufio.Writer
 	// YouTube, for a playbar: its reports come at each play, pause and seek; in between,
 	// the position is counted on from the last one
 	yt struct {
@@ -95,6 +104,12 @@ type pipeState struct {
 		position, duration, rate float64
 		at                       time.Time
 		reported                 bool // the position is YouTube's word, not where a seek was sent
+		confirmedPosition        float64
+		confirmedAt              time.Time
+		videoRevision            uint64    // changes only when the video or link changes
+		seekRevision             uint64    // each seek, TV report or link change invalidates older rollbacks
+		queuedSeek               *pipeSeek // at most the latest unsent seek
+		seekRunning              bool
 	}
 	saidPlaying string // the last "playing" line, as sent
 	host        string
@@ -171,6 +186,8 @@ func (p *pipeState) ytEvent(link *youtubeLink, name string, data any) {
 	if name == "nowPlaying" && strOr(d, "videoId", "") != p.yt.id {
 		p.yt.id, p.yt.title, p.yt.channel, p.yt.st, p.yt.duration = strOr(d, "videoId", ""), "", "", "", 0
 		p.yt.rate, p.yt.reported = 1, false
+		p.yt.videoRevision++
+		p.yt.queuedSeek = nil // a seek for the previous video must not be sent to this one
 		if p.yt.id != "" {
 			vid := p.yt.id
 			go func() {
@@ -197,10 +214,80 @@ func (p *pipeState) ytEvent(link *youtubeLink, name string, data any) {
 		}
 	}
 	p.yt.st, p.yt.position, p.yt.at, p.yt.reported = stateNow, position, at, true
+	p.yt.confirmedPosition, p.yt.confirmedAt = position, at
+	p.yt.seekRevision++
 	if dur := numOf("duration"); dur != 0 {
 		p.yt.duration = dur
 	}
 	p.sayPlaying()
+}
+
+// seekWork updates the playbar immediately. One sender drains the queued seek;
+// until it starts the next command, a more recent seek replaces that command.
+func (p *pipeState) seekWork(rest string) func() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	link, dur := p.yt.link, p.yt.duration
+	if link == nil || link.isGone() || dur == 0 || p.yt.id == "" || p.yt.confirmedAt.IsZero() {
+		return nil
+	}
+	f, ok := pyFloat(rest)
+	if !ok || math.IsInf(f, -1) {
+		return nil
+	}
+	secs := max(0, min(f, dur))
+	p.yt.seekRevision++
+	p.yt.queuedSeek = &pipeSeek{link: link, videoRevision: p.yt.videoRevision, revision: p.yt.seekRevision, seconds: int(secs)}
+	// Count on from there at once; the TV's own report follows in a second or two.
+	p.yt.position, p.yt.at, p.yt.reported = secs, time.Now(), false
+	p.sayPlaying()
+	if p.yt.seekRunning {
+		return nil
+	}
+	p.yt.seekRunning = true
+	return p.sendSeeks
+}
+
+// seekCurrent checks an unsent seek's video and whether something newer is
+// queued. Called with p.mu held.
+func (p *pipeState) seekCurrent(seek *pipeSeek) bool {
+	return seek.link == p.yt.link && seek.videoRevision == p.yt.videoRevision &&
+		p.yt.queuedSeek == nil && !seek.link.isGone()
+}
+
+// sendSeeks is the only seek sender. Never hold the pipe lock through a Lounge
+// request, so fresh reports and stdin commands can update the bar meanwhile.
+func (p *pipeState) sendSeeks() {
+	for {
+		p.mu.Lock()
+		seek := p.yt.queuedSeek
+		p.yt.queuedSeek = nil
+		if seek == nil {
+			p.yt.seekRunning = false
+			p.mu.Unlock()
+			return
+		}
+		current := p.seekCurrent(seek)
+		p.mu.Unlock()
+		// The Lounge mutex can be held by a previous command. Check again
+		// after acquiring it, before the HTTP request starts, so an unsent
+		// seek cannot outlive its video or overtake the latest queued target.
+		if !current || seek.link.sendIf("seekTo", urlopen.Form{"newTime", strconv.Itoa(seek.seconds)}, func() bool {
+			p.mu.Lock()
+			defer p.mu.Unlock()
+			return p.seekCurrent(seek)
+		}) {
+			continue
+		}
+		p.mu.Lock()
+		// A failed send may restore only its own optimistic update. A newer
+		// seek or a TV report is authoritative, even if an older send failed.
+		if seek.revision == p.yt.seekRevision && !seek.link.isGone() {
+			p.yt.position, p.yt.at, p.yt.reported = p.yt.confirmedPosition, p.yt.confirmedAt, true
+			p.sayPlaying()
+		}
+		p.mu.Unlock()
+	}
 }
 
 // ytFollow keeps a link to the YouTube app while it's the app on screen. Called with p.mu held.
@@ -213,6 +300,10 @@ func (p *pipeState) ytFollow(on bool) {
 		close(p.yt.stopTick)
 	}
 	p.yt.link, p.yt.stopTick, p.yt.id, p.yt.st = nil, nil, "", ""
+	p.yt.queuedSeek = nil
+	p.yt.videoRevision++
+	p.yt.seekRevision++
+	p.yt.confirmedPosition, p.yt.confirmedAt = 0, time.Time{}
 	if on {
 		link := newYoutubeLink(p.host, p.ytEvent)
 		stop := make(chan struct{})
@@ -242,6 +333,9 @@ func (p *pipeState) ytFollow(on bool) {
 
 // The deadline for acknowledging a batch of SSAP input. Tests shorten it.
 var pipeSSAPReplyWait = 10 * time.Second
+
+// The interval for gathering adjacent grid edits. Tests hold it open.
+var pipeGridGatherWait = 350 * time.Millisecond
 
 // runPipe is the pipe on an open connection: commands from in, what changes to out. It
 // returns nil when in ends, ctx.Err() when ctx is done, and the error to say when the TV
@@ -300,14 +394,6 @@ func runPipe(ctx context.Context, tv *TV, in io.Reader, out io.Writer) error {
 			msg["payload"] = payload
 		}
 		return tv.send(msg)
-	}
-	// The grid's requests: their payload, unchecked
-	call := func(uri string) (*py.Object, error) {
-		resp, err := tv.request(nextID("w"), uri, nil, 10*time.Second)
-		if err != nil {
-			return nil, err
-		}
-		return payloadOf(resp), nil
 	}
 	lines := make(chan string)
 	stop := make(chan struct{})
@@ -375,6 +461,10 @@ func runPipe(ctx context.Context, tv *TV, in io.Reader, out io.Writer) error {
 			case "fg":
 				if payload.Has("appId") && py.Str(payload.Get("appId")) != p.app {
 					p.app = py.Str(payload.Get("appId"))
+					p.appRevision++
+					if p.gridCancel != nil {
+						p.gridCancel()
+					}
 					g := ""
 					if ga := gridApp(p.app); ga != nil {
 						g = ga.title
@@ -389,7 +479,7 @@ func runPipe(ctx context.Context, tv *TV, in io.Reader, out io.Writer) error {
 
 	// grid types on the app's letter grid: what follows within a moment is gathered, and
 	// the grid walked once. Returns a line read past the end, to handle next.
-	grid := func(first op) (string, error) {
+	grid := func(first op, app string, appRevision uint64) (string, error) {
 		if err := flushPointer(); err != nil {
 			pointerErr = err
 			return "", err
@@ -419,7 +509,7 @@ func runPipe(ctx context.Context, tv *TV, in io.Reader, out io.Writer) error {
 				}
 				pushback = nxt
 				break gather
-			case <-time.After(350 * time.Millisecond):
+			case <-time.After(pipeGridGatherWait):
 				break gather
 			case <-ctx.Done():
 				break gather
@@ -428,40 +518,65 @@ func runPipe(ctx context.Context, tv *TV, in io.Reader, out io.Writer) error {
 		if err := flushSSAP(); err != nil {
 			return "", err
 		}
+		p.mu.Lock()
+		if p.app != app || p.appRevision != appRevision {
+			p.mu.Unlock()
+			return pushback, nil // the edits belonged to the app at dispatch
+		}
+		gridCtx, cancel := context.WithCancel(ctx)
+		p.gridCancel = cancel
+		p.mu.Unlock()
+		defer func() {
+			cancel()
+			p.mu.Lock()
+			p.gridCancel = nil
+			p.mu.Unlock()
+		}()
+		// An already-sent screenshot may finish within its existing deadline.
+		// Keep SSAP open on a foreground change; gridType checks gridCtx after
+		// the request and before every later key.
+		call := func(uri string) (*py.Object, error) {
+			resp, err := tv.request(nextID("w"), uri, nil, 10*time.Second)
+			if err != nil {
+				return nil, err
+			}
+			return payloadOf(resp), nil
+		}
 		// A busy TV can miss a screenshot or lose the highlight for a moment: try what's
 		// left again rather than let the TV fall behind the box without a word
 		units := gridUnits(ops)
-		p.mu.Lock()
-		app := p.app
-		p.mu.Unlock()
 		var msg string
 		// The grid itself sends pointer keys and waits for visual feedback.
 		// Its final keys also need a checkpoint before subsequent SSAP input.
 		pointerPending = true
-		for attempt := 0; attempt < 3; attempt++ {
-			m, err := gridType(ctx, call, sock, app, &units, func(left int) {
+		for attempt := 0; attempt < 3 && gridCtx.Err() == nil; attempt++ {
+			m, err := gridType(gridCtx, call, sock, app, &units, func(left int) {
 				p.mu.Lock()
-				p.emit(obj("grid_left", intNum(left)))
+				if gridCtx.Err() == nil {
+					p.emit(obj("grid_left", intNum(left)))
+				}
 				p.mu.Unlock()
 			})
 			msg = m
 			if err != nil {
 				msg = fmt.Sprintf("couldn't read the TV's screen (%s)", pipeErr(err))
 			}
-			if ctx.Err() != nil {
-				return "", nil // Ctrl-C: stop here, saying nothing more, as Python's KeyboardInterrupt
-			}
-			if msg == "" || len(units) == 0 {
+			if gridCtx.Err() != nil || msg == "" || len(units) == 0 {
 				break
 			}
 			select {
 			case <-time.After(1500 * time.Millisecond):
-			case <-ctx.Done():
-				return "", nil
+			case <-gridCtx.Done():
 			}
 		}
 		p.mu.Lock()
-		if msg != "" {
+		if ctx.Err() != nil {
+			p.mu.Unlock()
+			return "", nil // Ctrl-C: stop here, saying nothing more, as Python's KeyboardInterrupt
+		}
+		if gridCtx.Err() != nil {
+			p.emit(obj("grid_left", intNum(0))) // the old app's remaining edits were discarded
+		} else if msg != "" {
 			p.emit(obj("grid_left", intNum(0), "grid_error", fmt.Sprintf("%s (%d typed in the box didn't reach the TV)", msg, len(units))))
 		} else {
 			p.emit(obj("grid_error", ""))
@@ -501,7 +616,8 @@ loop:
 		}
 		cmd, rest, _ := strings.Cut(strings.TrimSuffix(py.DecodeIgnore([]byte(line)), "\n"), " ")
 		p.mu.Lock()
-		onGrid := !p.keyboard && gridApp(p.app) != nil
+		app, appRevision := p.app, p.appRevision
+		onGrid := !p.keyboard && gridApp(app) != nil
 		power := p.power
 		p.mu.Unlock()
 		var err error
@@ -515,10 +631,10 @@ loop:
 		}
 		switch {
 		case onGrid && cmd == "text" && rest != "":
-			pending, err = grid(op{kind: "text", text: rest})
+			pending, err = grid(op{kind: "text", text: rest}, app, appRevision)
 		case onGrid && cmd == "del":
 			if k, ok := pipeDeleteCount(rest); ok {
-				pending, err = grid(op{kind: "del", n: k})
+				pending, err = grid(op{kind: "del", n: k}, app, appRevision)
 			}
 		case onGrid && cmd == "enter":
 			// these apps search as you type
@@ -562,18 +678,9 @@ loop:
 				}
 			}
 		case cmd == "seek":
-			p.mu.Lock()
-			link, dur := p.yt.link, p.yt.duration
-			if link != nil && dur != 0 {
-				if f, ok := pyFloat(rest); ok && !math.IsInf(f, -1) {
-					secs := max(0, min(f, dur))
-					// Count on from there at once; the TV's own report follows in a second or two
-					p.yt.position, p.yt.at, p.yt.reported = secs, time.Now(), false
-					p.sayPlaying()
-					go link.send("seekTo", urlopen.Form{"newTime", strconv.Itoa(int(secs))})
-				}
+			if work := p.seekWork(rest); work != nil {
+				go work()
 			}
-			p.mu.Unlock()
 		}
 		if err != nil {
 			lostTV, sendErr = true, err
@@ -623,6 +730,9 @@ loop:
 	if p.yt.link != nil {
 		p.yt.link.stop()
 	}
+	p.yt.queuedSeek = nil
+	p.yt.videoRevision++
+	p.yt.seekRevision++
 	p.mu.Unlock()
 	if ctx.Err() != nil {
 		return ctx.Err()
