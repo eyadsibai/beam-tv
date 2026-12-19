@@ -63,19 +63,21 @@ func (e tvError) Error() string { return e.text }
 
 // TV is an SSAP connection to the TV.
 type TV struct {
-	conf      tvConf
-	host      string
-	port      string // the TV's TLS port, 3001 (tests change it)
-	forcePair bool
-	ws        *ws.Conn
-	n         int
-	mu        sync.Mutex
-	pending   map[string]chan message
-	events    chan message // what no request waits for: subscriptions, other replies
-	done      chan struct{}
-	readErr   error
-	times     [3]time.Time
-	say       io.Writer // where prompts go (os.Stderr when nil)
+	conf        tvConf
+	host        string
+	port        string // the TV's TLS port, 3001 (tests change it)
+	forcePair   bool
+	ws          *ws.Conn
+	n           int
+	mu          sync.Mutex
+	pending     map[string]chan message
+	pipePending map[string]struct{}
+	pipeAcked   chan struct{} // closed once all outstanding pipe requests have replies
+	events      chan message  // what no request waits for: subscriptions, other replies
+	done        chan struct{}
+	readErr     error
+	times       [3]time.Time
+	say         io.Writer // where prompts go (os.Stderr when nil)
 }
 
 // connect opens wss://host:3001 and starts reading it.
@@ -115,10 +117,21 @@ func (tv *TV) read() {
 		if ch != nil {
 			delete(tv.pending, id)
 		}
+		_, pipeReply := tv.pipePending[id]
+		pipeReply = pipeReply && (msg.Get("type") == "response" || msg.Get("type") == "error")
+		if pipeReply {
+			delete(tv.pipePending, id)
+			if len(tv.pipePending) == 0 {
+				close(tv.pipeAcked)
+			}
+		}
 		tv.mu.Unlock()
 		if ch != nil {
 			ch <- msg
 			continue
+		}
+		if pipeReply {
+			continue // an IME or wake reply only acknowledges input, even when refused
 		}
 		select {
 		case tv.events <- msg:
@@ -177,6 +190,67 @@ func (tv *TV) send(msg any) error {
 		return err
 	}
 	return tv.ws.Send(string(data))
+}
+
+// Pipe input stays asynchronous until a command crosses to the pointer socket.
+// Keep only unanswered request IDs, bounded even if the TV never responds.
+const maxPipePending = 1024
+
+func (tv *TV) notePipeRequest(id string) error {
+	tv.mu.Lock()
+	defer tv.mu.Unlock()
+	if len(tv.pipePending) >= maxPipePending {
+		return errors.New("too many unanswered SSAP input requests")
+	}
+	if tv.pipePending == nil {
+		tv.pipePending = make(map[string]struct{})
+	}
+	if len(tv.pipePending) == 0 {
+		tv.pipeAcked = make(chan struct{})
+	}
+	tv.pipePending[id] = struct{}{}
+	return nil
+}
+
+func (tv *TV) clearPipeRequests() {
+	tv.mu.Lock()
+	tv.pipePending, tv.pipeAcked = nil, nil
+	tv.mu.Unlock()
+}
+
+// awaitPipeReplies runs on the input loop, the only producer of pipe requests.
+// One deadline covers all the outstanding replies, in whatever order they arrive.
+func (tv *TV) awaitPipeReplies(ctx context.Context, pointerDone <-chan struct{}, wait time.Duration) error {
+	tv.mu.Lock()
+	pending, acked := len(tv.pipePending), tv.pipeAcked
+	tv.mu.Unlock()
+	if pending != 0 {
+		timer := time.NewTimer(wait)
+		defer timer.Stop()
+		select {
+		case <-acked:
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-tv.done:
+			return io.ErrClosedPipe
+		case <-pointerDone:
+			return io.ErrClosedPipe
+		case <-timer.C:
+			return errNoAnswer
+		}
+	}
+	// A reply and cancellation or loss can become ready together.
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	select {
+	case <-tv.done:
+		return io.ErrClosedPipe
+	case <-pointerDone:
+		return io.ErrClosedPipe
+	default:
+		return nil
+	}
 }
 
 // next is the next message no request waits for, or nil after wait (timed=true), or when
