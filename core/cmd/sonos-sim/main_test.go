@@ -46,7 +46,7 @@ func state(t *testing.T, port string) string {
 }
 
 // Its options and its first line are the Python simulator's, which
-// tests/contract/speaker_harness.py waits for: with a free port, the line says which.
+// the test harness used to wait for: with a free port, the line says which.
 func TestAsThePythonOne(t *testing.T) {
 	for _, c := range []struct {
 		args               []string
