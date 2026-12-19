@@ -5,6 +5,7 @@ package emulator
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -145,31 +146,137 @@ var dlnaLocation = regexp.MustCompile(`(?im)^location:[ \t]*(\S+)`)
 var dlnaService = regexp.MustCompile(`(?s)<service>(.*?)</service>`)
 var dlnaControlURL = regexp.MustCompile(`<controlURL>(.*?)</controlURL>`)
 
+type dlnaLocationConn interface {
+	SetDeadline(time.Time) error
+	WriteToUDP([]byte, *net.UDPAddr) (int, error)
+	ReadFromUDP([]byte) (int, *net.UDPAddr, error)
+}
+
+func dlnaFindLocation(c dlnaLocationConn, service string) (string, error) {
+	const attempts = 5 // The real renderer occasionally misses a search.
+	buf := make([]byte, 4096)
+	var lastTimeout error
+	for range attempts {
+		if err := c.SetDeadline(time.Now().Add(3 * time.Second)); err != nil {
+			return "", err
+		}
+		if _, err := c.WriteToUDP(dlnaSearch(service, 2), &net.UDPAddr{IP: net.ParseIP(DLNA), Port: 1900}); err != nil {
+			return "", err
+		}
+		for {
+			n, from, err := c.ReadFromUDP(buf)
+			if err != nil {
+				var timeout net.Error
+				if errors.As(err, &timeout) && timeout.Timeout() {
+					lastTimeout = err
+					break
+				}
+				return "", fmt.Errorf("renderer didn't answer SSDP for %s: %w", service, err)
+			}
+			if from.IP.String() != DLNA {
+				continue
+			}
+			m := dlnaLocation.FindStringSubmatch(py.DecodeIgnore(buf[:n]))
+			if m == nil {
+				return "", fmt.Errorf("renderer sent no UPnP description URL")
+			}
+			return m[1], nil
+		}
+	}
+	return "", fmt.Errorf("renderer didn't answer SSDP for %s after %d attempts: %w", service, attempts, lastTimeout)
+}
+
+type dlnaLocationReply struct {
+	from, data string
+	err        error
+}
+
+type dlnaLocationFixture struct {
+	replies   []dlnaLocationReply
+	sends     []string
+	requests  []string
+	deadlines []time.Time
+}
+
+func (f *dlnaLocationFixture) SetDeadline(deadline time.Time) error {
+	f.deadlines = append(f.deadlines, deadline)
+	return nil
+}
+
+func (f *dlnaLocationFixture) WriteToUDP(data []byte, to *net.UDPAddr) (int, error) {
+	f.sends = append(f.sends, to.String())
+	f.requests = append(f.requests, string(data))
+	return len(data), nil
+}
+
+func (f *dlnaLocationFixture) ReadFromUDP(buf []byte) (int, *net.UDPAddr, error) {
+	if len(f.replies) == 0 {
+		return 0, nil, os.ErrDeadlineExceeded
+	}
+	reply := f.replies[0]
+	f.replies = f.replies[1:]
+	if reply.err != nil {
+		return 0, nil, reply.err
+	}
+	return copy(buf, reply.data), &net.UDPAddr{IP: net.ParseIP(reply.from), Port: 1900}, nil
+}
+
+func TestDLNAControlDiscoveryRetriesMissedReply(t *testing.T) {
+	const location = "http://" + DLNA + ":49494/description.xml"
+	broken := errors.New("SSDP read failed")
+	for _, tc := range []struct {
+		name     string
+		replies  []dlnaLocationReply
+		attempts int
+		want     string
+		err      error
+	}{
+		{"first search missed", []dlnaLocationReply{
+			{err: os.ErrDeadlineExceeded},
+			{from: Computer, data: "Location: http://" + Computer + "/other\r\n"},
+			{from: DLNA, data: "Location: " + location + "\r\n"},
+		}, 2, location, nil},
+		{"all searches missed", nil, 5, "", os.ErrDeadlineExceeded},
+		{"non-timeout failure", []dlnaLocationReply{{err: broken}}, 1, "", broken},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fixture := &dlnaLocationFixture{replies: tc.replies}
+			before := time.Now()
+			got, err := dlnaFindLocation(fixture, dlnaAVT)
+			after := time.Now()
+			if got != tc.want || !errors.Is(err, tc.err) {
+				t.Errorf("location = %q, %v; want %q, %v", got, err, tc.want, tc.err)
+			}
+			if len(fixture.sends) != tc.attempts || len(fixture.deadlines) != tc.attempts {
+				t.Errorf("sent %d requests with %d deadlines; want %d", len(fixture.sends), len(fixture.deadlines), tc.attempts)
+			}
+			for i, to := range fixture.sends {
+				if to != DLNA+":1900" || fixture.requests[i] != string(dlnaSearch(dlnaAVT, 2)) {
+					t.Error("SSDP retry changed the pinned destination or service")
+				}
+			}
+			for _, deadline := range fixture.deadlines {
+				if deadline.Before(before.Add(3*time.Second)) || deadline.After(after.Add(3*time.Second)) {
+					t.Error("SSDP attempt must have a three-second deadline")
+				}
+			}
+		})
+	}
+	t.Run("malformed renderer reply", func(t *testing.T) {
+		fixture := &dlnaLocationFixture{replies: []dlnaLocationReply{{from: DLNA, data: "HTTP/1.1 200 OK\r\n"}}}
+		if got, err := dlnaFindLocation(fixture, dlnaAVT); got != "" || err == nil || len(fixture.sends) != 1 {
+			t.Fatalf("malformed reply = %q, %v; requests %d", got, err, len(fixture.sends))
+		}
+	})
+}
+
 func dlnaControl(t *testing.T, service string) *url.URL {
 	t.Helper()
 	c := dlnaUDP(t)
 	defer c.Close()
-	if _, err := c.WriteToUDP(dlnaSearch(service, 2), &net.UDPAddr{IP: net.ParseIP(DLNA), Port: 1900}); err != nil {
+	location, err := dlnaFindLocation(c, service)
+	if err != nil {
 		t.Fatal(err)
-	}
-	if err := c.SetReadDeadline(time.Now().Add(3 * time.Second)); err != nil {
-		t.Fatal(err)
-	}
-	buf := make([]byte, 4096)
-	var location string
-	for location == "" {
-		n, from, err := c.ReadFromUDP(buf)
-		if err != nil {
-			t.Fatalf("renderer didn't answer SSDP for %s: %v", service, err)
-		}
-		if from.IP.String() != DLNA {
-			continue
-		}
-		m := dlnaLocation.FindStringSubmatch(py.DecodeIgnore(buf[:n]))
-		if m == nil {
-			t.Fatal("renderer sent no UPnP description URL")
-		}
-		location = m[1]
 	}
 	where, err := dlnaURL(location, nil)
 	if err != nil {

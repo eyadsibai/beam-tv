@@ -1,8 +1,8 @@
 # beam against a real Google TV: an emulator (Google's google-tv system image, which ships the
 # Android TV Remote Service), paired and driven by the real beam commands, with each result
-# checked inside the TV over adb. Each test client runs twice per boot on its own pairing,
-# inside the same private loopback-only network. Keep the Python client until the native
-# client has passed against the actual SDK emulator.
+# checked inside the TV over adb. The Python client runs twice with its saved home; the
+# native client pairs and then strictly reuses its key, in the same private loopback-only
+# network. Keep the Python client until the native client passes on the actual SDK emulator.
 name: Android TV emulator
 
 on:
@@ -142,14 +142,14 @@ jobs:
               cp "$BEAM_ATV_CACHE/emulator.log" emulator-logs/ || true
             fi
             if ((attempted)); then
-              scripts/android-tv-emulator stop || status=1
-              if pgrep -a -f 'qemu-system|emulator/(emulator|netsimd)'; then echo "left running"; status=1; fi
-              if ss -Htln 'sport = :6466 or sport = :6467' | grep .; then echo "a port still open"; status=1; fi
+              timeout --kill-after=5s 50s scripts/android-tv-emulator stop || { ((status != 0)) || status=1; }
+              if pgrep -a -f 'qemu-system|emulator/(emulator|netsimd)'; then echo "left running"; ((status != 0)) || status=1; fi
+              if ss -Htln 'sport = :6466 or sport = :6467' | grep .; then echo "a port still open"; ((status != 0)) || status=1; fi
             fi
             exit "$status"
           }
           trap cleanup EXIT
-          a() { scripts/android-tv-emulator adb "$@"; }
+          a() { timeout --kill-after=5s 20s scripts/android-tv-emulator adb "$@"; }
           (cd core && BEAM_ANDROID_EMULATOR_GUARD_CHECK=1 go test -count=1 -v ./internal/contract/androidemulator -run '^TestSealedLoopbackGuard$')
           # Missing prefetched tools or image must fail, not try to download in the seal.
           test -x "$BEAM_ATV_CACHE/sdk/emulator/emulator"
@@ -160,7 +160,7 @@ jobs:
           started=1
           ss -Htln 'sport = :6466 or sport = :6467 or sport = :5584 or sport = :5585'
           ! ss -Htln 'sport = :6466 or sport = :6467 or sport = :5584 or sport = :5585' | awk '{print $4}' | grep -vE '^(127\.0\.0\.1|\[::1\]):' || { echo "listening beyond loopback"; exit 1; }
-          scripts/android-tv-emulator status || true
+          timeout --kill-after=5s 20s scripts/android-tv-emulator status || true
           a shell getprop ro.build.fingerprint || true
           a shell dumpsys package com.google.android.tv.remote.service | grep -E 'versionName|enabled=' | head -5 || true
           a shell pm list packages | sort | tr '\n' ' ' || true
@@ -168,11 +168,12 @@ jobs:
           a shell dumpsys power | grep -E 'mWakefulness=' || true
           a shell dumpsys audio | sed -n '/- STREAM_MUSIC:/,/- STREAM_ALARM/p' || true
 
-          # Each client must pair once and then drive the same emulator on the saved key.
-          # A failed first run invalidates only its own reuse witness, not the other client.
+          # Re-run the Python client with its saved home as before (it may re-pair).
+          # The native second run requires the saved pairing. A failed first run skips
+          # only that client's second run, not the other client.
           result=0
-          if BEAM_EMULATOR=1 BEAM_EMULATOR_HOME="$RUNNER_TEMP/beam-emulator-python" uvx --offline --with pytest pytest -v -rs tests/emulator; then
-            BEAM_EMULATOR=1 BEAM_EMULATOR_HOME="$RUNNER_TEMP/beam-emulator-python" uvx --offline --with pytest pytest -v -rs tests/emulator || result=1
+          if BEAM_EMULATOR=1 BEAM_EMULATOR_HOME="$RUNNER_TEMP/beam-emulator-python" uvx --with pytest pytest -v -rs tests/emulator; then
+            BEAM_EMULATOR=1 BEAM_EMULATOR_HOME="$RUNNER_TEMP/beam-emulator-python" uvx --with pytest pytest -v -rs tests/emulator || result=1
           else
             result=1
           fi

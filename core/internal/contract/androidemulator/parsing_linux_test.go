@@ -2,9 +2,11 @@ package androidemulator
 
 import (
 	"bytes"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/eyadsibai/beam-tv/core/internal/contract"
@@ -105,6 +107,78 @@ func TestBeamArtifactRequiresNativeExecutable(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func fakeEmulatorProc(t *testing.T, procRoot string, pid int, start uint64, network string) {
+	t.Helper()
+	proc := filepath.Join(procRoot, fmt.Sprint(pid))
+	must(t, os.MkdirAll(filepath.Join(proc, "ns"), 0o700))
+	fields := []string{"S"}
+	for range 18 {
+		fields = append(fields, "0")
+	}
+	fields = append(fields, fmt.Sprint(start))
+	stat := fmt.Sprintf("%d (qemu ) with spaces) %s\n", pid, strings.Join(fields, " "))
+	must(t, os.WriteFile(filepath.Join(proc, "stat"), []byte(stat), 0o600))
+	cmdline := strings.Join([]string{"/sdk/emulator/qemu-system-x86", "-avd", "beam-atv", "-port", "5584", ""}, "\x00")
+	must(t, os.WriteFile(filepath.Join(proc, "cmdline"), []byte(cmdline), 0o600))
+	if err := os.Remove(filepath.Join(proc, "ns/net")); err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	must(t, os.Symlink(network, filepath.Join(proc, "ns/net")))
+}
+
+func TestEmulatorIdentityRejectsSameSerialReplacement(t *testing.T) {
+	cache, proc := t.TempDir(), t.TempDir()
+	const network = "net:[41]"
+	writePID := func(pid int) {
+		must(t, os.WriteFile(filepath.Join(cache, "emulator.pid"), []byte(fmt.Sprintf("%d 5584\n", pid)), 0o600))
+	}
+	fakeEmulatorProc(t, proc, 123, 100, network)
+	writePID(123)
+	want, err := inspectEmulator(cache, proc, network)
+	must(t, err)
+	if want != (emulatorIdentity{123, 100, network, "emulator-5584"}) {
+		t.Fatalf("incorrect recorded process identity: %+v", want)
+	}
+	if err := checkEmulatorIdentity(want, want); err != nil {
+		t.Fatal(err)
+	}
+	// The same console serial can be re-used by a replacement process.
+	fakeEmulatorProc(t, proc, 124, 200, network)
+	writePID(124)
+	replacement, err := inspectEmulator(cache, proc, network)
+	must(t, err)
+	if err := checkEmulatorIdentity(want, replacement); err == nil {
+		t.Error("replacement PID accepted with matching console serial")
+	}
+	// The OS can re-use the old PID too; starttime distinguishes it.
+	fakeEmulatorProc(t, proc, 123, 300, network)
+	writePID(123)
+	reused, err := inspectEmulator(cache, proc, network)
+	must(t, err)
+	if err := checkEmulatorIdentity(want, reused); err == nil {
+		t.Error("reused PID accepted with matching console serial")
+	}
+	moved := want
+	moved.network = "net:[42]"
+	if err := checkEmulatorIdentity(want, moved); err == nil {
+		t.Error("changed namespace accepted with matching console serial")
+	}
+	fakeEmulatorProc(t, proc, 123, 100, moved.network)
+	if _, err := inspectEmulator(cache, proc, network); err == nil {
+		t.Error("inspection accepted process outside the verified network")
+	}
+}
+
+func TestEmulatorProcessStartRefusesMalformedStat(t *testing.T) {
+	proc := t.TempDir()
+	for _, raw := range []string{"123 qemu S", "123 (qemu) S 0 1", "123 (qemu) S " + strings.Repeat("0 ", 19)} {
+		must(t, os.WriteFile(filepath.Join(proc, "stat"), []byte(raw), 0o600))
+		if _, err := processStart(proc); err == nil {
+			t.Errorf("accepted malformed process stat %q", raw)
+		}
 	}
 }
 

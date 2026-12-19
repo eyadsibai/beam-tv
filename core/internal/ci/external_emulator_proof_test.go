@@ -71,26 +71,33 @@ func TestAndroidExternalProofSharesOneSealedEmulator(t *testing.T) {
 	}
 	const guard = `(cd core && BEAM_ANDROID_EMULATOR_GUARD_CHECK=1 go test -count=1 -v ./internal/contract/androidemulator -run '^TestSealedLoopbackGuard$')`
 	const start = `scripts/android-tv-emulator start --headless`
+	const offline = `export UV_OFFLINE=1 GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local BEAM_CONTRACT_STRICT=1`
+	const python = `uvx --with pytest pytest -v -rs tests/emulator`
 	proofLines(t, payload,
 		`actual_net="$(readlink /proc/self/ns/net)"`,
 		`test -n "$BEAM_PROOF_PARENT_NET"`,
 		`test "$actual_net" != "$BEAM_PROOF_PARENT_NET"`,
 		`awk '/^(CapEff|CapPrm|CapInh|CapAmb):/ {if ($2 != "0000000000000000") exit 1; n++} END {if (n != 4) exit 1}' /proc/self/status`,
 		`awk '/^NoNewPrivs:/ {ok=($2==1)} END {exit !ok}' /proc/self/status`,
-		`export UV_OFFLINE=1 GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local BEAM_CONTRACT_STRICT=1`,
+		offline,
 		`export ADB_SERVER_SOCKET=tcp:127.0.0.1:5037`,
 		guard, start, `trap cleanup EXIT`,
+		`a() { timeout --kill-after=5s 20s scripts/android-tv-emulator adb "$@"; }`,
+		`timeout --kill-after=5s 20s scripts/android-tv-emulator status || true`,
 		`test -x "$BEAM_ATV_CACHE/sdk/emulator/emulator"`,
 		`test -x "$BEAM_ATV_CACHE/sdk/platform-tools/adb"`,
 		`test -f "$BEAM_ATV_CACHE/sdk/system-images/android-$BEAM_ATV_API_LEVEL/$BEAM_ATV_TAG/$BEAM_ATV_ABI/system.img"`,
-		`if BEAM_EMULATOR=1 BEAM_EMULATOR_HOME="$RUNNER_TEMP/beam-emulator-python" uvx --offline --with pytest pytest -v -rs tests/emulator; then`,
-		`BEAM_EMULATOR=1 BEAM_EMULATOR_HOME="$RUNNER_TEMP/beam-emulator-python" uvx --offline --with pytest pytest -v -rs tests/emulator || result=1`,
+		`if BEAM_EMULATOR=1 BEAM_EMULATOR_HOME="$RUNNER_TEMP/beam-emulator-python" `+python+`; then`,
+		`BEAM_EMULATOR=1 BEAM_EMULATOR_HOME="$RUNNER_TEMP/beam-emulator-python" `+python+` || result=1`,
 		`if (cd core && BEAM_ANDROID_EMULATOR_TEST=1 BEAM_EMULATOR_HOME="$RUNNER_TEMP/beam-emulator-go" go test -race -count=1 -v ./internal/contract/androidemulator -run '^TestAndroidSDKEmulator$'); then`,
 		`(cd core && BEAM_ANDROID_EMULATOR_TEST=1 BEAM_ANDROID_EMULATOR_REUSE_ONLY=1 BEAM_EMULATOR_HOME="$RUNNER_TEMP/beam-emulator-go" go test -race -count=1 -v ./internal/contract/androidemulator -run '^TestAndroidSDKEmulator$') || result=1`,
-		`scripts/android-tv-emulator stop || status=1`, `exit "$result"`,
+		`timeout --kill-after=5s 50s scripts/android-tv-emulator stop || { ((status != 0)) || status=1; }`, `exit "$result"`,
 	)
 	if strings.Index(payload, start) <= strings.Index(payload, guard) || strings.Count(payload, start) != 1 {
 		t.Error("verify the isolated loopback namespace before starting one emulator for all four runs")
+	}
+	if strings.Index(payload, offline) >= strings.Index(payload, python) || strings.Count(payload, python) != 2 {
+		t.Error("both original Python test commands must run after offline mode is exported")
 	}
 	outside := strings.Replace(job, sealed, "", 1)
 	for _, forbidden := range []string{"scripts/android-tv-emulator start", "scripts/android-tv-emulator adb", "scripts/android-tv-emulator stop", "BEAM_ANDROID_EMULATOR_TEST=1", "pytest -v -rs tests/emulator"} {
@@ -113,6 +120,7 @@ func TestVividAndRendererKeepTheirActualExternalProofs(t *testing.T) {
 	)
 	proofLines(t, proofStep(t, tvs, "Beam against the renderer"),
 		`if: ${{ !cancelled() && steps.start.outcome == 'success' }}`,
+		`BEAM_BIN: ${{ github.workspace }}/.local/bin/beam`,
 		`run: scripts/tv-emulator run python3 -B -m unittest -v tests/emulator/test_dlna_renderer.py`,
 	)
 	cec := nativeJob(t, string(workflow), "cec")

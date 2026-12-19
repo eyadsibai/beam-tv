@@ -71,6 +71,7 @@ jobs:
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
         env:
           BEAM_EMU_REQUIRE: "1"
+          BEAM_BIN: ${{ github.workspace }}/.local/bin/beam
         run: scripts/tv-emulator run python3 -B -m unittest -v tests/emulator/test_dlna_renderer.py
 
       - name: Logs

@@ -38,10 +38,25 @@ type result struct {
 }
 
 type emulator struct {
-	t                 *testing.T
-	adb, serial, beam string
-	adbEnv, beamEnv   []string
-	home, cache       string
+	t               *testing.T
+	adb, beam       string
+	adbEnv, beamEnv []string
+	home, cache     string
+	identity        emulatorIdentity
+}
+
+type emulatorIdentity struct {
+	pid     int
+	start   uint64
+	network string
+	serial  string
+}
+
+func checkEmulatorIdentity(want, got emulatorIdentity) error {
+	if want != got {
+		return fmt.Errorf("the recorded emulator changed during the test")
+	}
+	return nil
 }
 
 func must(t *testing.T, err error) {
@@ -146,34 +161,67 @@ func openBeamArtifact(binary string) (*os.File, error) {
 	return artifact, nil
 }
 
-func verifyEmulator(t *testing.T, cache string) string {
-	t.Helper()
+func processStart(proc string) (uint64, error) {
+	data, err := os.ReadFile(filepath.Join(proc, "stat"))
+	if err != nil {
+		return 0, err
+	}
+	// The process name can contain spaces and parentheses; only the last
+	// closing parenthesis ends it. starttime is field 22, after state.
+	end := strings.LastIndex(string(data), ") ")
+	if end < 0 {
+		return 0, fmt.Errorf("invalid emulator process stat")
+	}
+	fields := strings.Fields(string(data)[end+2:])
+	if len(fields) < 20 {
+		return 0, fmt.Errorf("invalid emulator process stat")
+	}
+	start, err := strconv.ParseUint(fields[19], 10, 64)
+	if err != nil || start == 0 {
+		return 0, fmt.Errorf("invalid emulator process start time")
+	}
+	return start, nil
+}
+
+func inspectEmulator(cache, procRoot, ours string) (emulatorIdentity, error) {
+	var identity emulatorIdentity
 	pidPath := filepath.Join(cache, "emulator.pid")
 	info, err := os.Lstat(pidPath)
-	must(t, err)
+	if err != nil {
+		return identity, err
+	}
 	if !info.Mode().IsRegular() {
-		t.Fatal("the recorded emulator PID is not a regular file")
+		return identity, fmt.Errorf("the recorded emulator PID is not a regular file")
 	}
 	pidFile, err := os.ReadFile(pidPath)
-	must(t, err)
+	if err != nil {
+		return identity, err
+	}
 	fields := strings.Fields(string(pidFile))
 	if len(fields) != 2 {
-		t.Fatal("the SDK emulator's recorded PID and serial are required")
+		return identity, fmt.Errorf("the SDK emulator's recorded PID and serial are required")
 	}
-	pid, console := integer(t, fields[0]), integer(t, fields[1])
-	if pid <= 1 || console < 1 || console > 65535 {
-		t.Fatal("invalid emulator PID or console port")
+	pid, pidErr := strconv.Atoi(fields[0])
+	console, consoleErr := strconv.Atoi(fields[1])
+	if pidErr != nil || consoleErr != nil || pid <= 1 || console < 1 || console > 65535 {
+		return identity, fmt.Errorf("invalid emulator PID or console port")
 	}
-	proc := filepath.Join("/proc", strconv.Itoa(pid))
-	ours, err := os.Readlink("/proc/self/ns/net")
-	must(t, err)
+	proc := filepath.Join(procRoot, strconv.Itoa(pid))
+	start, err := processStart(proc)
+	if err != nil {
+		return identity, err
+	}
 	theirs, err := os.Readlink(filepath.Join(proc, "ns/net"))
-	must(t, err)
-	if ours != theirs {
-		t.Fatal("the recorded emulator does not share the test's sealed network")
+	if err != nil {
+		return identity, err
+	}
+	if ours == "" || ours != theirs {
+		return identity, fmt.Errorf("the recorded emulator does not share the test's sealed network")
 	}
 	b, err := os.ReadFile(filepath.Join(proc, "cmdline"))
-	must(t, err)
+	if err != nil {
+		return identity, err
+	}
 	args := strings.Split(string(b), "\x00")
 	has := func(flag, value string) bool {
 		for i := 0; i+1 < len(args); i++ {
@@ -186,8 +234,29 @@ func verifyEmulator(t *testing.T, cache string) string {
 	base := filepath.Base(args[0])
 	if !(strings.Contains(base, "qemu") || strings.Contains(base, "emulator")) ||
 		!has("-avd", "beam-atv") || !has("-port", strconv.Itoa(console)) {
-		t.Fatal("the recorded process is not the Beam SDK emulator")
+		return identity, fmt.Errorf("the recorded process is not the Beam SDK emulator")
 	}
+	after, err := processStart(proc)
+	if err != nil {
+		return identity, err
+	}
+	if start != after {
+		return identity, fmt.Errorf("the recorded emulator changed during inspection")
+	}
+	return emulatorIdentity{pid, start, theirs, "emulator-" + strconv.Itoa(console)}, nil
+}
+
+func verifyEmulator(t *testing.T, cache string) emulatorIdentity {
+	t.Helper()
+	ours, err := os.Readlink("/proc/self/ns/net")
+	must(t, err)
+	identity, err := inspectEmulator(cache, "/proc", ours)
+	must(t, err)
+	return identity
+}
+
+func verifyADBServer(t *testing.T) {
+	t.Helper()
 	// Do not start a server. The caller must have brought up the emulator and its
 	// ADB server in this private network before running this suite.
 	conn, err := net.DialTimeout("tcp", "127.0.0.1:5037", time.Second)
@@ -195,7 +264,6 @@ func verifyEmulator(t *testing.T, cache string) string {
 		t.Fatal("the SDK emulator's isolated ADB server is not listening")
 	}
 	must(t, conn.Close())
-	return "emulator-" + strconv.Itoa(console)
 }
 
 func newEmulator(t *testing.T) *emulator {
@@ -208,7 +276,8 @@ func newEmulator(t *testing.T) *emulator {
 	}
 	must(t, contract.CheckAndroidEmulatorNetwork())
 	cache := explicitPath(t, "BEAM_ATV_CACHE")
-	e := &emulator{t: t, cache: cache, adb: filepath.Join(cache, "sdk/platform-tools/adb"), serial: verifyEmulator(t, cache)}
+	identity := verifyEmulator(t, cache)
+	e := &emulator{t: t, cache: cache, adb: filepath.Join(cache, "sdk/platform-tools/adb"), identity: identity}
 	e.adbEnv = []string{"PATH=/usr/bin:/bin", "HOME=" + filepath.Join(cache, "android-home"),
 		"ANDROID_USER_HOME=" + filepath.Join(cache, "android-home"), "ANDROID_EMULATOR_HOME=" + filepath.Join(cache, "android-home"),
 		"ANDROID_SDK_ROOT=" + filepath.Join(cache, "sdk"), "ANDROID_HOME=" + filepath.Join(cache, "sdk"),
@@ -412,14 +481,13 @@ func (e *emulator) checkConfig() {
 func (e *emulator) verify() {
 	e.t.Helper()
 	must(e.t, contract.CheckAndroidEmulatorNetwork())
-	if verifyEmulator(e.t, e.cache) != e.serial {
-		e.t.Fatal("the recorded emulator changed during the test")
-	}
+	must(e.t, checkEmulatorIdentity(e.identity, verifyEmulator(e.t, e.cache)))
+	verifyADBServer(e.t)
 }
 
 func (e *emulator) adbRun(args ...string) result {
 	e.verify()
-	return run(e.t, e.adbEnv, 60*time.Second, e.adb, append([]string{"-s", e.serial}, args...)...)
+	return run(e.t, e.adbEnv, 60*time.Second, e.adb, append([]string{"-s", e.identity.serial}, args...)...)
 }
 
 func (e *emulator) shell(cmd string) string {
