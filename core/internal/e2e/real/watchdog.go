@@ -71,6 +71,18 @@ func WatchdogMain(args []string, get Lookup, in io.Reader, out io.Writer) error 
 		return errors.New("invalid scratch watchdog invocation")
 	}
 	root := args[1]
+	if err := validateScratchIdentity(root, get(watchdogToken)); err != nil {
+		return err
+	}
+	if _, err := fmt.Fprintln(out, "ready"); err != nil {
+		return err
+	}
+	return contract.WatchScratch(root, in)
+}
+
+// validateScratchIdentity binds both the watchdog and the config-only
+// dry-run child to the private directory made by this executable.
+func validateScratchIdentity(root, token string) error {
 	if !filepath.IsAbs(root) || !strings.HasPrefix(filepath.Base(root), scratchPrefix) {
 		return errors.New("invalid scratch watchdog directory")
 	}
@@ -88,14 +100,10 @@ func WatchdogMain(args []string, get Lookup, in io.Reader, out io.Writer) error 
 		return errors.New("scratch watchdog marker isn't private")
 	}
 	data, err := os.ReadFile(path)
-	token := get(watchdogToken)
 	if err != nil || token == "" || subtle.ConstantTimeCompare(data, []byte(token)) != 1 {
 		return errors.New("scratch watchdog marker does not match")
 	}
-	if _, err = fmt.Fprintln(out, "ready"); err != nil {
-		return err
-	}
-	return contract.WatchScratch(root, in)
+	return nil
 }
 
 func owned(info os.FileInfo) bool {

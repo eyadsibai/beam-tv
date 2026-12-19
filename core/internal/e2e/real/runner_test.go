@@ -38,6 +38,9 @@ func TestMain(m *testing.M) {
 		}
 		os.Exit(0)
 	}
+	if isDryProfileChild(os.Args) {
+		os.Exit(dryProfileChild(os.Args, os.Getenv, os.Stderr))
+	}
 	if filepath.Base(os.Args[0]) == signalChildName {
 		os.Exit(signalFixtureChild())
 	}
@@ -92,11 +95,18 @@ func TestDirectedIntentGates(t *testing.T) {
 	intent, err := ParseIntent(lookup(valid))
 	check(t, err)
 	same(t, intent.valid, true)
+	same(t, intent.lateBoot, time.Minute)
+	valid["BEAM_E2E_LATE_BOOT"] = "75"
+	custom, err := ParseIntent(lookup(valid))
+	check(t, err)
+	same(t, custom.lateBoot, 75*time.Second)
+	delete(valid, "BEAM_E2E_LATE_BOOT")
 	for _, tc := range []struct{ key, value string }{
 		{"BEAM_E2E_REAL", "0"}, {"BEAM_E2E_WOL", "0"}, {"BEAM_E2E_SPEAKER", "den"}, {"BEAM_E2E_NETNS", "1"},
 		{"BEAM_E2E_SIM", "1"}, {"CI", "true"}, {"GITHUB_ACTIONS", "true"}, {"BEAM_E2E_HOST", ""},
 		{"BEAM_E2E_HOST", "LGwebOSTV.local"}, {"BEAM_E2E_HOST", "::1"}, {"BEAM_E2E_HOST", "0.0.0.0"},
 		{"BEAM_E2E_HOST", "224.0.0.1"}, {"BEAM_E2E_HOST", "255.255.255.255"}, {"BEAM_E2E_BEAM", "beam"},
+		{"BEAM_E2E_LATE_BOOT", "bad"}, {"BEAM_E2E_LATE_BOOT", "0"},
 	} {
 		t.Run(tc.key+"="+tc.value, func(t *testing.T) {
 			get := func(name string) string {

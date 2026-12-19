@@ -38,6 +38,7 @@ type Profile struct {
 type Profiles struct {
 	TVs      map[string]Profile
 	Speakers map[string]Profile
+	TVOrder  []string // order reported by beam tvs --json (dry-run's first LG)
 }
 
 type ReadProfiles func(beam string, env map[string]string) (Profiles, error)

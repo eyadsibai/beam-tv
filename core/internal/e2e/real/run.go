@@ -37,7 +37,7 @@ func runJourneys(ctx context.Context, intent Intent, sources Sources, parent str
 	}
 	defer func() { err = errors.Join(err, r.close()) }()
 	restorer := acceptance.NewRestorer(r, acceptance.RestoreOptions{
-		HasSpeaker: r.selection.Speaker != nil, AllowWake: intent.wake && r.selection.Speaker == nil, MAC: r.selection.TV.MAC,
+		HasSpeaker: r.selection.Speaker != nil, AllowWake: intent.wake && r.selection.Speaker == nil, MAC: r.selection.TV.MAC, LateBoot: intent.lateBoot,
 	})
 	// The journey context is canceled on a signal. Restoration always
 	// has its own context, and the final restore stops all tracked
@@ -161,6 +161,20 @@ func mainWithRun(args []string, get Lookup, in io.Reader, out, diagnostic io.Wri
 		}
 		return 0
 	}
+	if isDryProfileChild(args) {
+		return dryProfileChild(args, get, diagnostic)
+	}
+	if len(args) == 2 && args[1] == "--dry-run-real-config" {
+		sources, err := SourcePaths(get)
+		if err == nil {
+			err = dryRun(context.Background(), get, sources, scratchParent(), out)
+		}
+		if err != nil {
+			fmt.Fprintln(diagnostic, err)
+			return 1
+		}
+		return 0
+	}
 	if len(args) != 1 {
 		fmt.Fprintln(diagnostic, "the directed LG runner takes its explicit hardware opt-ins from the environment")
 		return 2
@@ -195,11 +209,7 @@ func mainWithRun(args []string, get Lookup, in io.Reader, out, diagnostic io.Wri
 		case <-finished:
 		}
 	}()
-	parent := os.TempDir()
-	if len(parent) > 20 && syscall.Access("/tmp", 2) == nil {
-		parent = "/tmp"
-	}
-	err = run(ctx, intent, sources, parent, out, diagnostic)
+	err = run(ctx, intent, sources, scratchParent(), out, diagnostic)
 	close(finished)
 	<-joined
 	signal.Stop(signals)
@@ -213,4 +223,12 @@ func mainWithRun(args []string, get Lookup, in io.Reader, out, diagnostic io.Wri
 		return 1
 	}
 	return 0
+}
+
+func scratchParent() string {
+	parent := os.TempDir()
+	if len(parent) > 20 && syscall.Access("/tmp", 2) == nil {
+		return "/tmp"
+	}
+	return parent
 }

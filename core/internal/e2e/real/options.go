@@ -10,13 +10,16 @@ import (
 	"net/netip"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
+	"time"
 )
 
 type Lookup func(string) string
 
 // Intent is the validated invocation. A caller must supply the exact
-// affirmative gates, a literal IPv4 target and an absolute staged artifact.
+// affirmative gates, a literal unicast target and an absolute staged artifact.
+// Wake-on-LAN also requires an IPv4 target.
 type Intent struct {
 	host     string
 	speaker  string
@@ -26,6 +29,7 @@ type Intent struct {
 	wake     bool
 	generic  bool
 	optional genericOptions
+	lateBoot time.Duration
 }
 
 type genericOptions struct {
@@ -41,6 +45,14 @@ func literalUnicast(host string) (netip.Addr, bool) {
 	unmapped := address.Unmap()
 	return address, err == nil && !unmapped.IsUnspecified() && !unmapped.IsMulticast() &&
 		unmapped.String() != "255.255.255.255"
+}
+
+func speakerLiteralAddress(host string) bool {
+	if strings.HasPrefix(host, "[") && strings.HasSuffix(host, "]") {
+		host = host[1 : len(host)-1]
+	}
+	_, ok := literalUnicast(host)
+	return ok
 }
 
 func ParseIntent(get Lookup) (Intent, error) {
@@ -101,6 +113,9 @@ func ParseIntent(get Lookup) (Intent, error) {
 		if speaker != "" {
 			return Intent{}, errors.New("set an absolute BEAM_E2E_BEAM path for the selected LG and Sonos")
 		}
+		if wake != "1" {
+			return Intent{}, errors.New("set an absolute BEAM_E2E_BEAM path for the selected LG")
+		}
 		return Intent{}, errors.New("set the selected LG's IPv4 address and an absolute BEAM_E2E_BEAM path")
 	}
 	if _, ok := literalUnicast(host); !ok {
@@ -109,8 +124,16 @@ func ParseIntent(get Lookup) (Intent, error) {
 		}
 		return Intent{}, errors.New("the selected LG must have a literal unicast address")
 	}
+	lateBoot := time.Minute
+	if value := get("BEAM_E2E_LATE_BOOT"); value != "" {
+		seconds, err := strconv.ParseInt(value, 10, 32)
+		if err != nil || seconds <= 0 {
+			return Intent{}, errors.New("BEAM_E2E_LATE_BOOT must be a positive number of seconds")
+		}
+		lateBoot = time.Duration(seconds) * time.Second
+	}
 	return Intent{host: host, speaker: speaker, artifact: artifact, valid: true, strict: get("BEAM_CONTRACT_STRICT") != "",
-		wake: wake == "1", generic: generic == "1", optional: optional}, nil
+		wake: wake == "1", generic: generic == "1", optional: optional, lateBoot: lateBoot}, nil
 }
 
 // Sources are explicit paths to the saved configuration and learned file.

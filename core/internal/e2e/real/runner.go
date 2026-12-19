@@ -116,11 +116,7 @@ func prepare(ctx context.Context, intent Intent, sources Sources, parent string)
 	noProxy := "127.0.0.1,localhost," + intent.host
 	if r.selection.Speaker != nil {
 		speaker := r.selection.Speaker
-		host := speaker.Host
-		if strings.HasPrefix(host, "[") && strings.HasSuffix(host, "]") {
-			host = host[1 : len(host)-1]
-		}
-		if _, ok := literalUnicast(host); !ok {
+		if !speakerLiteralAddress(speaker.Host) {
 			return r, errors.New("the selected Sonos must have a saved literal unicast address")
 		}
 		noProxy += "," + speaker.Host
@@ -278,8 +274,23 @@ func (r *runner) readProfiles(ctx context.Context, beam string, env map[string]s
 		command string
 		dest    *map[string]acceptance.Profile
 	}{{"tvs", &profiles.TVs}, {"speakers", &profiles.Speakers}} {
+		argv := []string{beam, entry.command, "--json"}
+		if beam == "" {
+			// An artifact-free dry-run uses the config-only child of this
+			// test executable, never a Beam or other program from PATH.
+			self, err := os.Executable()
+			if err != nil {
+				return acceptance.Profiles{}, err
+			}
+			token, err := os.ReadFile(filepath.Join(r.root, ownerMarker))
+			if err != nil {
+				return acceptance.Profiles{}, err
+			}
+			safe[dryProfileRoot], safe[watchdogToken] = r.root, string(token)
+			argv = []string{self, dryProfileArg, entry.command}
+		}
 		deadline, cancel := context.WithTimeout(ctx, 30*time.Second)
-		p, err := r.procs.start(deadline, []string{beam, entry.command, "--json"}, environment(safe), childIO{})
+		p, err := r.procs.start(deadline, argv, environment(safe), childIO{})
 		if err != nil {
 			cancel()
 			return acceptance.Profiles{}, err
@@ -305,6 +316,9 @@ func (r *runner) readProfiles(ctx context.Context, beam string, env map[string]s
 				return acceptance.Profiles{}, errors.New("saved profiles returned duplicate names")
 			}
 			byName[row.Name] = row
+			if entry.command == "tvs" {
+				profiles.TVOrder = append(profiles.TVOrder, row.Name)
+			}
 		}
 		*entry.dest = byName
 	}
@@ -405,7 +419,7 @@ func commandLabel(args []string) string {
 		return "(empty)"
 	}
 	switch args[0] {
-	case "tv", "youtube", "cast", "web", "vol", "volume", "mute", "unmute", "status", "wait-tv", "on", "off", "apps", "tvs", "use", "-t", "sonos", "-s":
+	case "tv", "youtube", "cast", "web", "vol", "volume", "mute", "unmute", "status", "wait-tv", "on", "off", "apps", "tvs", "use", "-t", "sonos", "-s", "devmode":
 		return args[0]
 	default:
 		return "selected TV command"
