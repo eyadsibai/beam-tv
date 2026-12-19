@@ -62,26 +62,30 @@ func allowDirectedE2EBroadcast() error {
 	if !directedSyntheticWake() {
 		return errors.New("directed E2E broadcast requires the synthetic opt-in")
 	}
-	if err := distinctE2ENetwork(); err != nil {
-		return err
-	}
+	// enterNamespace has already verified and closed the inherited
+	// parent network descriptor, before any setup or low-port write.
 	ip, err := exec.LookPath("ip")
 	if err != nil {
 		return err
 	}
-	check := func(withBroadcast bool) error {
-		links, routes, err := labRead(ip)
-		if err != nil {
-			return err
-		}
-		return checkDirectedE2ENetwork(links, routes, withBroadcast, answers)
-	}
-	if err := check(false); err != nil {
+	if err := checkDirectedE2ELayout(false); err != nil {
 		return err
 	}
 	cmd := exec.Command(ip, "route", "add", "broadcast", "255.255.255.255/32", "dev", "lo")
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("setting the local directed E2E broadcast route: %w: %s", err, out)
 	}
-	return check(true)
+	return checkDirectedE2ELayout(true)
+}
+
+func checkDirectedE2ELayout(withBroadcast bool) error {
+	ip, err := exec.LookPath("ip")
+	if err != nil {
+		return err
+	}
+	links, routes, err := labRead(ip)
+	if err != nil {
+		return err
+	}
+	return checkDirectedE2ENetwork(links, routes, withBroadcast, answers)
 }

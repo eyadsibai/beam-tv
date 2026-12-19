@@ -321,7 +321,9 @@ func (r *Restorer) RestoreSome(ctx context.Context) error {
 	if r.restored {
 		return r.restoreErr
 	}
-	stopErr := r.control.StopRuns()
+	if err := r.control.StopRuns(); err != nil {
+		return fmt.Errorf("stopping journey processes before restoration: %w", err)
+	}
 	first := r.restoreSpeaker(ctx)
 	var tvErr error
 	if r.saved != nil {
@@ -339,7 +341,7 @@ func (r *Restorer) RestoreSome(ctx context.Context) error {
 		}
 	}
 	last := r.restoreSpeaker(ctx)
-	return errors.Join(stopErr, first, tvErr, last)
+	return errors.Join(first, tvErr, last)
 }
 
 func (r *Restorer) restoreTV(ctx context.Context) error {
@@ -384,7 +386,16 @@ func (r *Restorer) restoreTV(ctx context.Context) error {
 		// for that before turning it off again.
 		if !on {
 			_, err = r.waitOn(ctx, true, r.options.LateBoot)
-			on = err == nil
+			if err == nil {
+				on = true
+			} else {
+				// A timeout can mean every status request failed. Check
+				// the actual power again before declaring it restored.
+				on, err = r.onNow(ctx)
+				if err != nil {
+					return errors.Join(append(failed, err)...)
+				}
+			}
 		}
 		if on {
 			failed = append(failed, r.putBack(ctx, s), r.control.Run(ctx, "off"))
@@ -405,10 +416,13 @@ func (r *Restorer) Restore(ctx context.Context) error {
 		return r.restoreErr
 	}
 	r.restored = true
-	stopErr := r.control.StopRuns()
+	if err := r.control.StopRuns(); err != nil {
+		r.restoreErr = fmt.Errorf("stopping journey processes before restoration: %w", err)
+		return r.restoreErr
+	}
 	first := r.restoreSpeaker(ctx)
 	tvErr := r.restoreTV(ctx)
 	last := r.restoreSpeaker(ctx)
-	r.restoreErr = errors.Join(stopErr, first, tvErr, last)
+	r.restoreErr = errors.Join(first, tvErr, last)
 	return r.restoreErr
 }
