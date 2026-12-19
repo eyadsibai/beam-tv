@@ -6,6 +6,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -83,6 +85,14 @@ type appState struct {
 	ReduceMotion    bool     `json:"reduceMotion"`
 	MotionQueryDone bool     `json:"motionQueryDone"`
 	ControlColor    string   `json:"controlColor"`
+	LastError       string   `json:"lastError"`
+	ActionStatus    string   `json:"actionStatus"`
+	ActionKind      string   `json:"actionKind"`
+	PendingActions  bool     `json:"pendingActions"`
+	YouTubeStatus   string   `json:"youtubeStatus"`
+	TVOn            bool     `json:"tvOn"`
+	Volume          int      `json:"volume"`
+	Muted           bool     `json:"muted"`
 }
 
 type smoke struct {
@@ -93,6 +103,7 @@ type smoke struct {
 	done          chan struct{}
 	result        error
 	logFile       string
+	detached      []int
 }
 
 func needQuickshell(t *testing.T) string {
@@ -367,7 +378,7 @@ accent = "#7aa2f7"
 
 // Copy just the app sources for extra test-only IPC probes; the production app
 // keeps its normal public interface and never exposes a test action.
-func (s *smoke) withProbes() {
+func (s *smoke) copyApp() {
 	s.t.Helper()
 	source := s.app
 	s.app = filepath.Join(s.home, "app")
@@ -395,6 +406,12 @@ func (s *smoke) withProbes() {
 	if err != nil {
 		s.t.Fatal(err)
 	}
+
+}
+
+func (s *smoke) withProbes() {
+	s.t.Helper()
+	s.copyApp()
 	path := filepath.Join(s.app, "shell.qml")
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -405,18 +422,24 @@ func (s *smoke) withProbes() {
 	if !strings.Contains(text, needle) {
 		s.t.Fatal("missing state IPC")
 	}
-	text = strings.Replace(text, needle, `    function testAction(kind: string): void {
+	text = strings.Replace(text, needle, `    function testFailure(kind: string): void {
       if (kind === "power") media.setTvPower(false)
       else if (kind === "volume") media.setVolume(34)
+      else if (kind === "mute") media.toggleMute()
       else if (kind === "volume-queue") { media.runVolume(["vol", "34"]); media.runVolume(["vol", "35"]) }
       else if (kind === "youtube") media.playYouTubeLink("https://youtu.be/dQw4w9WgXcQ")
       else if (kind === "cast") media.castInput(["play"], ["/videos/Holiday.mkv"])
+    }
+    function testAction(kind: string): void {
+      testFailure(kind)
       app.remoteOpen = false
       app.casterOpen = false
     }
 `+needle, 1)
 	text = strings.Replace(text, `        language: I18n.language,`, `        tint: String(Style.normalFillFor(Style.foreground, Style.accent)), reduceMotion: Style.reduceMotion,
         motionQueryDone: !Style.hyprctl.running, controlColor: String(Style.shellValues["controls.normal-color"] || ""),
+        lastError: media.lastError, actionStatus: media.actionStatus, actionKind: media.actionKind,
+        pendingActions: media.pendingActions, youtubeStatus: media.youtubeStatus, tvOn: media.tvOn, volume: media.volume, muted: media.muted,
         language: I18n.language,`, 1)
 	if err := os.WriteFile(path, []byte(text), 0600); err != nil {
 		s.t.Fatal(err)
@@ -514,54 +537,118 @@ func TestReviewReopenDuringAcceptedAction(t *testing.T) {
 	s.quit()
 }
 
-func (s *smoke) copies() []int {
+func (s *smoke) copies() ([]int, error) {
 	s.t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, s.qs, "-p", s.app, "list", "-j")
 	cmd.Env = s.env
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
 	out, err := cmd.Output()
 	if err != nil {
-		return nil
+		return nil, fmt.Errorf("Quickshell list: %w: %s", err, strings.TrimSpace(stderr.String()))
+	}
+	// Quickshell prints this message, even with -j, when no instance is running.
+	// An arbitrary parse error must not be mistaken for successful cleanup.
+	abs, err := filepath.EvalSymlinks(filepath.Join(s.app, "shell.qml"))
+	if err == nil && strings.TrimSpace(string(out)) == fmt.Sprintf("No running instances for %q\nUse --all to list all instances.", abs) {
+		return nil, nil
 	}
 	var rows []struct {
 		PID int `json:"pid"`
 	}
-	if json.Unmarshal(out, &rows) != nil {
-		return nil
+	if err := json.Unmarshal(out, &rows); err != nil {
+		return nil, fmt.Errorf("Quickshell list returned invalid JSON: %w: %q", err, out)
 	}
 	var pids []int
 	for _, row := range rows {
+		if row.PID <= 0 || slices.Contains(pids, row.PID) {
+			return nil, fmt.Errorf("Quickshell list returned invalid PID %d", row.PID)
+		}
 		pids = append(pids, row.PID)
 	}
-	return pids
+	if len(pids) > 0 {
+		s.detached = slices.Clone(pids)
+	}
+	return pids, nil
 }
 
 func (s *smoke) stopDetached() {
 	_, _ = s.ipc("close")
 	end := time.Now().Add(10 * time.Second)
 	for time.Now().Before(end) {
-		if len(s.copies()) == 0 {
+		copies, err := s.copies()
+		if err != nil {
+			s.t.Error(err)
+			break
+		}
+		if len(copies) == 0 {
 			return
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	for _, pid := range s.copies() {
-		// Only processes that belong to this test's private runtime directory.
-		env, err := os.ReadFile(filepath.Join("/proc", strconv.Itoa(pid), "environ"))
-		if err == nil && slices.Contains(strings.Split(string(env), "\x00"), "XDG_RUNTIME_DIR="+filepath.Join(s.home, "run")) {
-			_ = syscall.Kill(pid, syscall.SIGKILL)
-		} else {
-			s.t.Errorf("refused to stop an app outside the scratch runtime: %d", pid)
+	for _, pid := range s.detached {
+		if err := s.killDetached(pid); err != nil {
+			s.t.Error(err)
+		}
+	}
+	s.t.Error("detached Quickshell cleanup was not confirmed")
+}
+
+func (s *smoke) killDetached(pid int) error {
+	// Acquire the process handle first, then verify its environment, as the
+	// contract watchdog does. On Linux the handle's pidfd prevents PID reuse from
+	// redirecting the signal after verification.
+	p, err := os.FindProcess(pid)
+	if err != nil {
+		return err
+	}
+	defer p.Release()
+	env, err := os.ReadFile(filepath.Join("/proc", strconv.Itoa(pid), "environ"))
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	fields := strings.Split(string(env), "\x00")
+	if !slices.Contains(fields, "HOME="+s.home) || !slices.Contains(fields, "XDG_RUNTIME_DIR="+filepath.Join(s.home, "run")) {
+		return fmt.Errorf("refused to stop an app outside the scratch runtime: %d", pid)
+	}
+	if err := p.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
+		return err
+	}
+	return nil
+}
+
+func (s *smoke) withFixtureCommands() {
+	s.t.Helper()
+	s.copyApp()
+	// The native launcher's real tools have priority over inherited PATH. Use
+	// only differently named fixtures for this scratch QML copy, keeping the
+	// actual window lifecycle while preventing real Beam and cast actions.
+	s.write("bin/beam-fixture", fakeBeam, 0755)
+	s.write("bin/cast-fixture", fakeCast, 0755)
+	for _, name := range []string{"Service.qml", "RemoteWindow.qml", "CastWindow.qml"} {
+		path := filepath.Join(s.app, name)
+		data, err := os.ReadFile(path)
+		if err != nil {
+			s.t.Fatal(err)
+		}
+		text := strings.NewReplacer(`["beam"`, `["beam-fixture"`, `["cast"`, `["cast-fixture"`).Replace(string(data))
+		if err := os.WriteFile(path, []byte(text), 0600); err != nil {
+			s.t.Fatal(err)
 		}
 	}
 }
 
 func TestTwoOpensStartOne(t *testing.T) {
 	s := newSmoke(t)
+	s.withFixtureCommands()
 	t.Cleanup(s.stopDetached)
-	// The real built Beam starts Quickshell. Its child's PATH resolves only the
-	// fixture beam/cast for actual app actions, so no simulator or device is needed.
+	// The real built Beam starts Quickshell; the scratch app's actions still
+	// resolve only the synthetic fixtures.
 	h := contract.New(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -573,6 +660,10 @@ func TestTwoOpensStartOne(t *testing.T) {
 		out := new(bytes.Buffer)
 		cmd.Stdout, cmd.Stderr = out, out
 		if err := cmd.Start(); err != nil {
+			for _, started := range cmds {
+				_ = started.Process.Kill()
+				_ = started.Wait()
+			}
 			t.Fatal(err)
 		}
 		cmds = append(cmds, cmd)
@@ -583,8 +674,8 @@ func TestTwoOpensStartOne(t *testing.T) {
 			t.Fatalf("concurrent open: %v %s", err, outputs[i].String())
 		}
 	}
-	if got := s.copies(); len(got) != 1 {
-		t.Fatalf("want one Quickshell copy, got %v", got)
+	if got, err := s.copies(); err != nil || len(got) != 1 {
+		t.Fatalf("want one Quickshell copy, got %v (%v)", got, err)
 	}
 	state, err := s.ipc("state")
 	if err != nil {
@@ -597,6 +688,7 @@ func TestTwoOpensStartOne(t *testing.T) {
 	if !slices.Equal(parsed.Windows, []string{"remote", "cast"}) {
 		t.Errorf("both windows did not open: %s", state)
 	}
+	requireCalls(t, s, "beam status --json", "cast watch")
 }
 
 // Process launch itself can fail without emitting onExited. A failed accepted action must
@@ -618,5 +710,53 @@ func TestReviewFailedActionStartupDoesNotHoldApp(t *testing.T) {
 				t.Error("failed-start witness never attempted the missing command")
 			}
 		})
+	}
+}
+
+func TestReviewFailedActionStartupShowsErrorWhileWindowRemainsOpen(t *testing.T) {
+	for _, kind := range []string{"power", "volume", "mute", "youtube"} {
+		t.Run(kind, func(t *testing.T) {
+			s := newSmoke(t)
+			s.withProbes()
+			s.start("remote")
+			s.waitFor("connection", func(state appState) bool { return state.Connected })
+			if err := os.Remove(filepath.Join(s.home, "bin/beam")); err != nil {
+				t.Fatal(err)
+			}
+			s.call("testFailure", kind)
+			const missing = "Process failed to start, likely because the binary could not be found"
+			state := s.waitFor("failed command finished", func(state appState) bool { return !state.PendingActions && strings.Contains(s.log(), missing) })
+			if !slices.Equal(state.Windows, []string{"remote"}) || state.LastError == "" || state.ActionStatus != "" || state.ActionKind != "" || state.YouTubeStatus != "" || !state.TVOn || state.Volume != 12 || state.Muted {
+				t.Errorf("failed startup left stale state or no visible error: %#v", state)
+			}
+			s.call("close")
+			s.waitExit(missing)
+		})
+	}
+}
+
+func TestReviewDetachedListFailureIsDiagnosed(t *testing.T) {
+	s := newSmoke(t)
+	s.write("bin/broken-qs", "#!/bin/sh\necho fixture-list-failure >&2\nexit 17\n", 0755)
+	s.qs = filepath.Join(s.home, "bin/broken-qs")
+	if _, err := s.copies(); err == nil || !strings.Contains(err.Error(), "fixture-list-failure") {
+		t.Errorf("failed list was treated as no copies: %v", err)
+	}
+}
+
+func TestReviewDetachedCleanupRefusesUnownedProcess(t *testing.T) {
+	s := newSmoke(t)
+	other := t.TempDir()
+	cmd := exec.Command("sleep", "30")
+	cmd.Env = []string{"HOME=" + other, "XDG_RUNTIME_DIR=" + other, "BEAM_NO_DISCOVERY=1"}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
+	if err := s.killDetached(cmd.Process.Pid); err == nil || !strings.Contains(err.Error(), "outside the scratch runtime") {
+		t.Errorf("cleanup did not refuse the unowned child: %v", err)
+	}
+	if err := cmd.Process.Signal(syscall.Signal(0)); err != nil {
+		t.Errorf("cleanup signaled the unowned child: %v", err)
 	}
 }

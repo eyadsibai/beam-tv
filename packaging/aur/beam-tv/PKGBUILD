@@ -22,6 +22,7 @@ optdepends=(
   'qrencode: a QR code for the phone remote (beam web)'
   'soco-cli: beam sonos commands beyond volume, mute and playback'
   'quickshell: the remote and caster windows (beam remote --window, beam cast --window)'
+  'ttf-jetbrains-mono-nerd: icon glyphs in the standalone remote and caster windows'
 )
 makedepends=('go')
 # Go parity and simulator tests still use these; the installed program does not.

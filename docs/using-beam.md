@@ -410,6 +410,10 @@ beam vol [N|up|down]        volume: the TV's own, or the speaker linked to it
 beam mute | unmute
 beam remote                 a remote in this terminal: arrows, OK, back, home, volume,
                             typing where the TV takes it, and on LG its pointer (q quits)
+beam remote --window [--toggle]
+                            the remote in a window of its own (Linux, with Quickshell);
+                            --toggle closes it when it's open, and --window --check says
+                            whether it can open here
 beam pipe                   one connection driven from stdin, for the bar widget: keys,
                             pointer and text in, what changes on the TV out as JSON lines
 beam cast <file|dir|url>... play videos on the TV, with subtitles, in a queue that resumes

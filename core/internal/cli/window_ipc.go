@@ -31,7 +31,7 @@ func OpenWindow(args []string) int {
 	if filepath.Base(os.Args[0]) == "beam-core" {
 		// The multi-call compatibility command uses the ordinary app discovery,
 		// since beam-core itself is not located alongside the app's QML.
-		b := &beam{stdout: os.Stdout, stderr: os.Stderr, executable: executablePath()}
+		b := &beam{stdout: os.Stdout, stderr: os.Stderr, executable: executablePath(), startedAs: invocationPath()}
 		return b.openWindow(context.Background(), args[0], args[1:])
 	}
 	entry, err := exec.LookPath(os.Args[0])
@@ -42,14 +42,14 @@ func OpenWindow(args []string) int {
 			dir, err = filepath.Abs(dir)
 		}
 		if err == nil && hasWindowApp(dir) {
-			return launchWindow(context.Background(), dir, args[0], args[1:], os.Environ(), os.Stdout, os.Stderr)
+			return launchWindow(context.Background(), dir, args[0], args[1:], os.Environ(), windowToolBin(dir, invocationPath(), executablePath()), os.Stdout, os.Stderr)
 		}
 	}
 	fmt.Fprintln(os.Stderr, "beam: the remote app isn't installed (share/beam-tv/apps/linux); update or reinstall Beam")
 	return 5
 }
 
-func launchWindow(ctx context.Context, dir, window string, args, env []string, stdout, stderr io.Writer) int {
+func launchWindow(ctx context.Context, dir, window string, args, env []string, toolBin string, stdout, stderr io.Writer) int {
 	qs, err := exec.LookPath("qs")
 	if err != nil {
 		qs, err = exec.LookPath("quickshell")
@@ -110,7 +110,11 @@ func launchWindow(ctx context.Context, dir, window string, args, env []string, s
 	startup, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	cmd := command(startup, "--no-duplicate", "--daemonize", "-p", dir)
-	cmd.Env = append(slices.Clone(env), "BEAM_WINDOW="+window)
+	path := os.Getenv("PATH")
+	if path == "" {
+		path = "/bin:/usr/bin"
+	}
+	cmd.Env = append(slices.Clone(env), "BEAM_WINDOW="+window, "PATH="+toolBin+string(os.PathListSeparator)+path)
 	// Another launcher can win --no-duplicate when the lock was unavailable.
 	// Regardless of the daemonize status, ask an existing app to open the missing
 	// window. Repeating open is safe here; repeating toggle would close it.

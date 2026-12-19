@@ -105,6 +105,12 @@ Panel {
   // Which beam said yes last: its real path and mtime (a Nix store path changes with each
   // update, where every mtime is 1). Only a yes is kept, so a no is asked again each time.
   property string beamStamp: ""
+  // Remember a request made while a capability check is pending. Do not let an
+  // older Beam see --window before that check has succeeded.
+  property string requestedWindow: ""
+  property bool requestedToggle: false
+  property bool checkingWindows: false
+  property bool openingWindow: false
   // Fixed text; $1 is the last stamp. Exit 10: the same beam, the yes stands. Exit 3: a beam
   // from before the app (its help doesn't know --window --check), which mustn't be asked.
   readonly property string windowCheckScript: "b=$(command -v beam) || exit 0;"
@@ -115,7 +121,10 @@ Panel {
     + " case $h in *'--window --check'*) ;; *) exit 3 ;; esac;"
     + " exec beam remote --window --check"
   function checkWindows() {
-    if (!media.missingCli && !windowCheck.running) windowCheck.running = true
+    if (media.missingCli || checkingWindows || windowCheck.running) return
+    checkingWindows = true
+    windowCheck.began = false
+    windowCheck.running = true
   }
   function problemFor(code, err) {
     if (code === 0) return ""
@@ -126,24 +135,44 @@ Panel {
   }
   Process {
     id: windowCheck
+    property bool began: false
+    onStarted: began = true
+    onRunningChanged: if (!running && !began && root.checkingWindows) {
+      root.checkingWindows = false
+      root.beamStamp = ""
+      root.windowProblem = strings.t("panel.windowFailed")
+      root.openCheckedWindow()
+    }
     // While something's wrong, no stamp: asked afresh (Quickshell installed, beam updated)
     command: ["sh", "-c", root.windowCheckScript, "sh", root.windowProblem ? "" : root.beamStamp]
     stdout: StdioCollector { id: windowCheckOut; waitForEnd: true }
     stderr: StdioCollector { id: windowCheckErr; waitForEnd: true }
     onExited: function(code) {
-      if (code === 10) return
-      if (code !== 0) media.logFailure(["beam", "remote", "--window", "--check"], code, windowCheckErr.text)
-      var m = /^stamp (.*)$/m.exec(windowCheckOut.text)
-      root.beamStamp = code === 0 && m ? m[1] : ""
-      root.windowProblem = root.problemFor(code, windowCheckErr.text)
+      root.checkingWindows = false
+      if (code !== 10) {
+        if (code !== 0) media.logFailure(["beam", "remote", "--window", "--check"], code, windowCheckErr.text)
+        let m = /^stamp (.*)$/m.exec(windowCheckOut.text)
+        root.beamStamp = code === 0 && m ? m[1] : ""
+        root.windowProblem = root.problemFor(code, windowCheckErr.text)
+      }
+      root.openCheckedWindow()
     }
   }
   // Opening: when it fails (a beam or a Quickshell changed since the check), the panel comes
   // back and says why, rather than nothing happening
   Process {
     id: windowOpen
+    property bool began: false
+    onStarted: began = true
+    onRunningChanged: if (!running && !began && root.openingWindow) {
+      root.openingWindow = false
+      root.beamStamp = ""
+      root.windowProblem = strings.t("panel.windowFailed")
+      root.open()
+    }
     stderr: StdioCollector { id: windowOpenErr; waitForEnd: true }
     onExited: function(code) {
+      root.openingWindow = false
       if (code === 0) return
       media.logFailure(command, code, windowOpenErr.text)
       root.windowProblem = root.problemFor(code, windowOpenErr.text)
@@ -152,10 +181,19 @@ Panel {
     }
   }
   function openWindow(window, toggle) {
-    if (media.missingCli) return
-    if (windowProblem) { root.open(); root.checkWindows(); return }
-    if (windowOpen.running) return
+    if (media.missingCli || root.openingWindow || windowOpen.running) return
+    root.requestedWindow = window
+    root.requestedToggle = toggle
+    root.checkWindows()
+  }
+  function openCheckedWindow() {
+    let window = root.requestedWindow, toggle = root.requestedToggle
+    root.requestedWindow = ""
+    if (!window) return
+    if (root.windowProblem || !root.beamStamp || media.missingCli) { root.open(); return }
     root.close()
+    root.openingWindow = true
+    windowOpen.began = false
     windowOpen.command = ["beam", window, "--window"].concat(toggle ? ["--toggle"] : [])
     windowOpen.running = true
   }

@@ -65,12 +65,14 @@ func TestWindowAfterTVPick(t *testing.T) {
 		{[]string{"-t", "den", "remote", "--window"}, "-p APP ipc call beam open remote|den|\n"},
 		{[]string{"--tv=bedroom", "cast", "--window", "--toggle"}, "-p APP ipc call beam toggle cast|bedroom|\n"},
 		{[]string{"bed", "remote", "--window"}, "-p APP ipc call beam open remote|bedroom|\n"},
+		{[]string{"-t", "bed", "remote", "--window"}, "-p APP ipc call beam open remote|bedroom|\n"},
 		{[]string{"-t", "den", "gui"}, "-p APP ipc call beam open cast|den|\n"},
 	} {
 		wantChoices(t, h, tc.args, tc.want)
 	}
 	_ = os.Remove(h.Path("choices"))
 	h.Beam("attic", "remote", "--window").Want(1, "", "beam: no TV named attic (beam tvs lists them)\n")
+	h.Beam("-t", "attic", "remote", "--window").Want(2, "", "beam: no TV called 'attic' (known: den, bedroom)\n")
 	if _, err := os.Stat(h.Path("choices")); !os.IsNotExist(err) {
 		t.Errorf("unknown TV reached the app: %v", err)
 	}
@@ -149,5 +151,19 @@ func TestWindowMissingApp(t *testing.T) {
 		} else {
 			h.Beam(args...).Want(5, "", "beam: the remote app isn't installed (share/beam-tv/apps/linux); update or reinstall Beam\n")
 		}
+	}
+}
+
+func TestReviewWindowAvailabilityDoesNotDependOnTVSelection(t *testing.T) {
+	h := choicesHome(t)
+	// The capability probe must remain available for a first-run setup screen,
+	// even if a previously selected TV has been forgotten.
+	if runtime.GOOS == "darwin" {
+		h.Beam("-t", "attic", "remote", "--window", "--check").Want(1, "", macMessage)
+	} else {
+		h.Beam("-t", "attic", "remote", "--window", "--check").Want(0, "the remote window opens with "+h.Path("bin/qs")+"\n", "")
+	}
+	if _, err := os.Stat(h.Path("choices")); !os.IsNotExist(err) {
+		t.Errorf("capability check reached the app: %v", err)
 	}
 }

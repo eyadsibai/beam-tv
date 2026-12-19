@@ -4,7 +4,9 @@ package linuxapp
 
 import (
 	"os"
+	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -180,4 +182,92 @@ esac`)
 	if _, err := os.Stat(h.Path("remote-open")); err != nil {
 		t.Fatalf("startup never forwarded the remote request: %v", err)
 	}
+}
+
+func TestReviewNewWindowUsesTheInvokedBeamAndCaster(t *testing.T) {
+	linuxOnly(t)
+	for _, alias := range []bool{false, true} {
+		t.Run(strconv.FormatBool(alias), func(t *testing.T) {
+			h := appHome(t)
+			// An older Beam on the original PATH must not be the command that a new
+			// app resolves. The actual command under test runs from install/bin.
+			h.Stub("beam", "exit 99")
+			h.Stub("cast", "exit 99")
+			fakePathQS(h)
+			if alias {
+				if err := os.Symlink("../bin/beam", h.Path("install/app/open-window")); err != nil {
+					t.Fatal(err)
+				}
+				h.Run("../install/app/open-window", "remote").Want(0, "", "")
+			} else {
+				h.Beam("remote", "--window").Want(0, "", "")
+			}
+			for _, name := range []string{"beam", "cast"} {
+				got, err := os.ReadFile(h.Path("app-" + name))
+				if err != nil || strings.TrimSpace(string(got)) != h.Path("install/bin", name) {
+					t.Errorf("new app uses %s %q instead of the invoked installation (%v)", name, got, err)
+				}
+			}
+			path, err := os.ReadFile(h.Path("app-path"))
+			if err != nil || !strings.HasPrefix(string(path), h.Path("install/bin")+":"+h.Path("bin")) {
+				t.Errorf("the caller's PATH was not preserved after the native tool bin: %q (%v)", path, err)
+			}
+		})
+	}
+}
+
+func fakePathQS(h *contract.Home) {
+	h.Stub("qs", `case "$*" in
+  *" ipc call beam state") echo '{"windows":["remote"]}' ;;
+  *" ipc call "*) exit 255 ;;
+  *"--daemonize"*)
+    command -v beam > "$HOME/app-beam"
+    command -v cast > "$HOME/app-cast"
+    printf '%s\n' "$PATH" > "$HOME/app-path" ;;
+  *) exit 1 ;;
+esac`)
+}
+
+func TestReviewPackagedWindowUsesItsWrapperDirectory(t *testing.T) {
+	linuxOnly(t)
+	h := appHome(t)
+	prefix := h.Path("install/package")
+	app := filepath.Join(prefix, "share/beam-tv/apps/linux")
+	lib := filepath.Join(prefix, "lib/beam-tv/bin")
+	for _, dir := range []string{app, lib, filepath.Join(prefix, "bin")} {
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h.File("install/package/share/beam-tv/apps/linux/shell.qml", "// installed app\n", 0644)
+	// Nix's wrapper and share tree are a different derivation from the actual
+	// executable. The package's native lib entries associate them with it.
+	if err := os.Symlink("../../../../bin/beam", filepath.Join(lib, "beam")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("beam", filepath.Join(lib, "cast")); err != nil {
+		t.Fatal(err)
+	}
+	for _, tool := range []string{"beam", "cast"} {
+		h.File("install/package/bin/"+tool, "#!/bin/sh\nexit 99\n", 0755)
+	}
+	fakePathQS(h)
+	wantPackageTools := func(t *testing.T) {
+		t.Helper()
+		for _, tool := range []string{"beam", "cast"} {
+			got, err := os.ReadFile(h.Path("app-" + tool))
+			if err != nil || strings.TrimSpace(string(got)) != filepath.Join(prefix, "bin", tool) {
+				t.Errorf("app selected %s %q instead of package wrapper (%v)", tool, got, err)
+			}
+		}
+	}
+	h.With("BEAM_APP_DIR="+app).Beam("remote", "--window").Want(0, "", "")
+	wantPackageTools(t)
+	// Direct packaged alias: it is linked to the separate native program, but
+	// its app directory still identifies the package's stable wrapper directory.
+	if err := os.Symlink("../../../../lib/beam-tv/bin/beam", filepath.Join(app, "open-window")); err != nil {
+		t.Fatal(err)
+	}
+	h.Run("../install/package/share/beam-tv/apps/linux/open-window", "remote").Want(0, "", "")
+	wantPackageTools(t)
 }

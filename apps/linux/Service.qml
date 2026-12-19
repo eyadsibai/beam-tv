@@ -34,6 +34,7 @@ Item {
   // Optimistic values so controls react immediately; -1 / "" means "follow
   // the last status".
   property int _volume: -1
+  property int _muted: -1
   property int _tvPower: -1
 
   readonly property bool tvReachable: tv.reachable === true
@@ -46,7 +47,7 @@ Item {
   // What to call it: the brand people see on the box
   readonly property string speakerBrand: ({ heos: "HEOS", musiccast: "MusicCast" })[String(sonos.kind || "")] || "Sonos"
   readonly property bool volumeReachable: hasSonos ? sonosReachable : tvOn
-  readonly property bool muted: hasSonos ? sonosMuted : tv.muted === true
+  readonly property bool muted: _muted >= 0 ? _muted === 1 : (hasSonos ? sonosMuted : tv.muted === true)
   readonly property var _reportedVolume: hasSonos ? sonos.volume : tv.volume
   readonly property int volume: _volume >= 0 ? _volume : (_reportedVolume === undefined || _reportedVolume === null ? 0 : _reportedVolume)
   // A TV over HDMI-CEC reports a level only through an audio system (a soundbar or receiver);
@@ -146,6 +147,7 @@ Item {
     scenes = parsed.scenes || []
     loaded = true
     if (_volume >= 0 && !volumeProcess.running && !volumeDebounce.running) _volume = -1
+    if (_muted >= 0 && !volumeAccepted && !volumeProcess.running) _muted = -1
     if (_tvPower !== -1 && (tv.on === true) === (_tvPower === 1)) _tvPower = -1
     // An action's failure stays said for a while (holdError): the status doesn't clear it
     if (!actionProcess.running && !volumeProcess.running && !errorHold.running) lastError = ""
@@ -201,8 +203,7 @@ Item {
     else runVolume(["vol", delta > 0 ? "up" : "down"])
   }
   function toggleMute() {
-    if (hasSonos) sonos = Object.assign({}, sonos, { muted: !sonosMuted })
-    else tv = Object.assign({}, tv, { muted: !muted })
+    _muted = muted ? 0 : 1
     runVolume([muted ? "mute" : "unmute"])
   }
   function runVolume(args) {
@@ -591,19 +592,20 @@ Item {
     id: actionProcess
     property bool began: false
     onStarted: began = true
-    onRunningChanged: if (!running && !began) root.actionAccepted = false
+    onRunningChanged: if (!running && !began && root.actionAccepted) finish(127, true)
     stdout: StdioCollector { waitForEnd: true }
     stderr: StdioCollector { id: actionErr; waitForEnd: true }
-    onExited: function(code) {
-      if (code !== 0) root.logFailure(command, code, actionErr.text)
-      if (code === 0) {
-        root.actionStatus = ""
-      } else {
-        let lines = String(actionErr.text || "").trim().split("\n")
+    onExited: function(code) { finish(code, false) }
+    function finish(code, failedStart) {
+      if (!root.actionAccepted) return
+      let detail = failedStart ? "" : actionErr.text
+      if (code !== 0) {
+        root.logFailure(command, code, detail)
+        let lines = String(detail || "").trim().split("\n")
         root.holdError(lines[lines.length - 1] || strings.t("service.failed").arg(root.runningLabel))
-        root.actionStatus = ""
         root._tvPower = -1
       }
+      root.actionStatus = ""
       root.actionKind = ""
       root.actionAccepted = false
       delayedRefresh.restart()
@@ -616,7 +618,7 @@ Item {
     property bool began: false
     command: ["beam", "tv", "youtube", "--stdin"]
     onStarted: { began = true; write(input + "\n"); stdinEnabled = false }
-    onRunningChanged: if (!running && !began) root.youtubeAccepted = false
+    onRunningChanged: if (!running && !began && root.youtubeAccepted) finish(127, true)
     // What holds it up, as the remote shows it
     stdout: SplitParser {
       onRead: function(line) {
@@ -625,10 +627,13 @@ Item {
       }
     }
     stderr: StdioCollector { id: youtubeErr; waitForEnd: true }
-    onExited: function(code) {
-      if (code !== 0) root.logFailure(command, code, youtubeErr.text)
+    onExited: function(code) { finish(code, false) }
+    function finish(code, failedStart) {
+      if (!root.youtubeAccepted) return
+      let detail = failedStart ? "" : youtubeErr.text
+      if (code !== 0) root.logFailure(command, code, detail)
       if (code !== 0) {
-        let lines = String(youtubeErr.text || "").trim().split("\n")
+        let lines = String(detail || "").trim().split("\n")
         root.holdError(lines[lines.length - 1] || strings.t("service.failed").arg(strings.t("service.action.youtube")))
         root.youtubeStatus = ""
       } else {
@@ -644,17 +649,24 @@ Item {
     id: volumeProcess
     property bool began: false
     onStarted: began = true
-    onRunningChanged: if (!running && !began) {
-      root.volumeAccepted = false
-      root._pendingVolume = null
-      root._pendingSteps = 0
-    }
+    onRunningChanged: if (!running && !began && root.volumeAccepted) finish(127, true)
     stderr: StdioCollector { id: volumeErr; waitForEnd: true }
-    onExited: function(code) {
-      if (code !== 0) root.logFailure(command, code, volumeErr.text)
+    onExited: function(code) { finish(code, false) }
+    function finish(code, failedStart) {
+      if (!root.volumeAccepted) return
+      let detail = failedStart ? "" : volumeErr.text
+      if (code !== 0) root.logFailure(command, code, detail)
       if (code !== 0) {
-        let lines = String(volumeErr.text || "").trim().split("\n")
-        root.holdError(lines[lines.length - 1] || (root.hasSonos ? strings.t("service.speakerNoAnswer").arg(root.speakerBrand) : strings.t("service.tvNoAnswer")))
+        let lines = String(detail || "").trim().split("\n")
+        let fallback = failedStart ? strings.t("service.failed").arg(strings.t("remote.help.volume"))
+          : root.hasSonos ? strings.t("service.speakerNoAnswer").arg(root.speakerBrand) : strings.t("service.tvNoAnswer")
+        root.holdError(lines[lines.length - 1] || fallback)
+      }
+      if (failedStart) {
+        root._volume = -1
+        root._muted = -1
+        root._pendingVolume = null
+        root._pendingSteps = 0
       }
       root.volumeAccepted = false
       if (root._pendingVolume) {

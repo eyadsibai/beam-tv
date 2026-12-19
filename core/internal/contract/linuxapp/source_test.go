@@ -5,6 +5,8 @@ package linuxapp
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -148,13 +150,59 @@ func TestSourceQMLLint(t *testing.T) {
 	if ctx.Err() != nil {
 		t.Fatalf("qmllint: %v", ctx.Err())
 	}
+	if unexpected := lintFailures(string(out), err); len(unexpected) > 0 {
+		t.Fatalf("qmllint: %v\n%s", err, strings.Join(unexpected, "\n"))
+	}
+}
+
+func lintFailures(out string, err error) []string {
 	var unexpected []string
-	for _, line := range strings.Split(string(out), "\n") {
-		if (strings.HasPrefix(line, "Warning") || strings.HasPrefix(line, "Error")) && !strings.HasSuffix(line, "[unqualified]") && !strings.HasSuffix(line, "[missing-property]") {
+	knownWarning := false
+	for _, line := range strings.Split(out, "\n") {
+		if strings.HasPrefix(line, "Warning") && (strings.HasSuffix(line, "[unqualified]") || strings.HasSuffix(line, "[missing-property]")) {
+			knownWarning = true
+		} else if strings.HasPrefix(line, "Warning") || strings.HasPrefix(line, "Error") {
 			unexpected = append(unexpected, line)
 		}
 	}
-	if len(unexpected) > 0 {
-		t.Fatalf("qmllint: %v\n%s", err, strings.Join(unexpected, "\n"))
+	if err != nil {
+		var exit *exec.ExitError
+		if !errors.As(err, &exit) || exit.ExitCode() < 0 || !knownWarning && len(unexpected) == 0 {
+			unexpected = append(unexpected, fmt.Sprintf("qmllint failed without an accepted warning: %v", err))
+		}
+	}
+	return unexpected
+}
+
+func TestReviewLintRejectsSilentFailure(t *testing.T) {
+	for _, tc := range []struct {
+		name, script string
+		failed       bool
+	}{
+		{"clean", "exit 0", false},
+		{"silent failure", "exit 17", true},
+		{"allowed warning", `printf '%s\n' 'Warning: model role [unqualified]'; exit 1`, false},
+		{"unexpected error", `printf '%s\n' 'Error: unknown component'; exit 1`, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cmd := exec.Command("sh", "-c", tc.script)
+			out, err := cmd.CombinedOutput()
+			if failed := len(lintFailures(string(out), err)) > 0; failed != tc.failed {
+				t.Errorf("lint failure=%v want=%v, exit %v, %q", failed, tc.failed, err, out)
+			}
+		})
+	}
+}
+
+func TestSourceLinuxAppDocumentsIconFont(t *testing.T) {
+	for _, file := range []string{"install.md", "omarchy-and-mac.md"} {
+		if !strings.Contains(readSource(t, "docs", file), "Nerd Font") {
+			t.Errorf("%s does not explain optional standalone icon font", file)
+		}
+	}
+	for _, pkg := range []string{"beam-tv", "beam-tv-bin"} {
+		if !strings.Contains(readSource(t, "packaging", "aur", pkg, "PKGBUILD"), "ttf-jetbrains-mono-nerd:") {
+			t.Errorf("%s lacks optional icon-font dependency", pkg)
+		}
 	}
 }
