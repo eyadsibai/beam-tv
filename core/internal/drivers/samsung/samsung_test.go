@@ -52,6 +52,8 @@ type fakeTV struct {
 	ws       *wstest.Server
 	infoSrv  *httptest.Server
 	tlsSrv   *httptest.Server
+
+	beforeKey func() // test-only gate before recording a received key, with mu held
 }
 
 func newFakeTV(t *testing.T) *fakeTV {
@@ -191,6 +193,9 @@ func (tv *fakeTV) text(c *wstest.Conn, text string) {
 	tv.sent = append(tv.sent, text)
 	switch {
 	case req.Method == "ms.remote.control" && req.Params["Cmd"] == "Click":
+		if tv.beforeKey != nil {
+			tv.beforeKey()
+		}
 		tv.keys = append(tv.keys, fmt.Sprint(req.Params["DataOfCmd"]))
 		tv.keyTimes = append(tv.keyTimes, time.Now())
 	case req.Method == "ms.channel.emit" && req.Params["event"] == "ed.apps.launch":
@@ -315,11 +320,11 @@ func TestKeysPairOnce(t *testing.T) {
 	tv := newFakeTV(t)
 	ctx := context.Background()
 	s := connect(t, tv.driver())
+	var sent []time.Time
 	for _, k := range []device.Key{"up", "back", "KEY_HDMI2"} {
-		if err := s.Key(ctx, k); err != nil {
-			t.Fatal(err)
-		}
+		sent = append(sent, sendKeyAt(t, s, k))
 	}
+	wantKeyGaps(t, sent)
 	s.Close()
 	tok := filepath.Join(config.KeysDir(), "living.samsung-token")
 	st, err := os.Stat(tok)
@@ -335,14 +340,94 @@ func TestKeysPairOnce(t *testing.T) {
 	if strings.Join(keys, " ") != "KEY_UP KEY_RETURN KEY_HDMI2 KEY_DOWN" || prompts != 1 {
 		t.Errorf("keys %v, prompts %d", keys, prompts)
 	}
-	tv.mu.Lock()
-	times := tv.keyTimes
-	tv.mu.Unlock()
-	for i := 1; i < 3; i++ {
-		if gap := times[i].Sub(times[i-1]); gap < 190*time.Millisecond {
-			t.Errorf("key %d came %v after the one before", i, gap)
+}
+
+// Record the sender's timestamp, set after the actual WebSocket send returns.
+// Check the time belongs to this Key call rather than trusting a stale timestamp.
+func sendKeyAt(t *testing.T, s *session, key device.Key) time.Time {
+	t.Helper()
+	began := time.Now()
+	if err := s.Key(t.Context(), key); err != nil {
+		t.Fatal(err)
+	}
+	ended := time.Now()
+	if s.lastKey.Before(began) || s.lastKey.After(ended) {
+		t.Fatalf("key %s timestamp %v is outside its send call [%v, %v]", key, s.lastKey, began, ended)
+	}
+	return s.lastKey
+}
+
+func wantKeyGaps(t *testing.T, sent []time.Time) {
+	t.Helper()
+	for i := 1; i < len(sent); i++ {
+		if gap := sent[i].Sub(sent[i-1]); gap < 200*time.Millisecond {
+			t.Errorf("sender key %d went %v after key %d, want at least 200ms", i+1, gap, i)
 		}
 	}
+}
+
+// Delay processing of the first key until all three have been sent. Like a
+// descheduled simulator, its single reader catches up on buffered frames.
+func TestKeysPacedWithDelayedReceiver(t *testing.T) {
+	fresh(t, living)
+	tv := newFakeTV(t)
+	token := "12345678"
+	if err := config.WritePrivate(filepath.Join(config.KeysDir(), "living.samsung-token"), []byte(token)); err != nil {
+		t.Fatal(err)
+	}
+	first, allRead := make(chan struct{}), make(chan struct{})
+	gate, release := context.WithCancel(t.Context())
+	defer release()
+	var once sync.Once
+	reads := 0 // only the receiver callback, with tv.mu held
+	tv.set(func() {
+		tv.tokens[token] = true
+		tv.beforeKey = func() {
+			once.Do(func() {
+				close(first)
+				<-gate.Done()
+			})
+			reads++
+			if reads == 3 {
+				close(allRead)
+			}
+		}
+	})
+
+	s := connect(t, tv.driver())
+	var sent []time.Time
+	for _, key := range []device.Key{"up", "down", "left"} {
+		sent = append(sent, sendKeyAt(t, s, key))
+		if len(sent) == 1 {
+			select {
+			case <-first:
+			case <-time.After(5 * time.Second):
+				t.Fatal("receiver never reached the first key")
+			}
+		}
+	}
+	wantKeyGaps(t, sent)
+
+	released := time.Now()
+	release()
+	select {
+	case <-allRead:
+	case <-time.After(5 * time.Second):
+		t.Fatal("receiver did not catch up with the three keys")
+	}
+	s.Close()
+	tv.mu.Lock()
+	keys, arrived := append([]string(nil), tv.keys...), append([]time.Time(nil), tv.keyTimes...)
+	opens := tv.opens
+	tv.mu.Unlock()
+	if strings.Join(keys, " ") != "KEY_UP KEY_DOWN KEY_LEFT" || opens != 1 {
+		t.Fatalf("keys %v over %d connections", keys, opens)
+	}
+	if len(arrived) != len(sent) || arrived[0].Before(released) {
+		t.Fatalf("receiver processed a key before its gate opened: %v", arrived)
+	}
+	t.Logf("sender gaps %v, %v; receiver gaps %v, %v", sent[1].Sub(sent[0]), sent[2].Sub(sent[1]),
+		arrived[1].Sub(arrived[0]), arrived[2].Sub(arrived[1]))
 }
 
 // A refusal says the TV's event, as samsungtv did, and nothing else the TV sent; the old
