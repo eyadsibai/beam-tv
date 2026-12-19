@@ -47,28 +47,34 @@ func (s *Screen) noteSink(ctx context.Context) error {
 }
 
 // moveTo makes a sink the default, and moves what's playing to it.
-func (s *Screen) moveTo(ctx context.Context, sink string) {
+func (s *Screen) moveTo(ctx context.Context, sink string) error {
 	s.moved = true
-	s.Sound.SetDefault(ctx, sink)
-	for _, p := range s.Sound.Streams(ctx) {
-		s.Sound.Move(ctx, p.ID, sink)
+	if err := s.Sound.SetDefault(ctx, sink); err != nil {
+		return failure("couldn't set the default sound sink (pactl)")
 	}
+	for _, p := range s.Sound.Streams(ctx) {
+		if err := s.Sound.Move(ctx, p.ID, sink); err != nil {
+			return failure("couldn't move the sound stream (pactl)")
+		}
+	}
+	return ctx.Err()
 }
 
 // soundBack gives the sound back to this computer: to the sink noted, or the first there is.
-// It's false when the sound server doesn't answer.
-func (s *Screen) soundBack(ctx context.Context) bool {
+// It is false when the sound server does not answer, and returns an error when a move fails.
+func (s *Screen) soundBack(ctx context.Context) (bool, error) {
 	if !s.Sound.Up(ctx) {
-		return false
+		return false, nil
 	}
 	to := noted(s.sinkFile())
 	if to == "" || !s.hasSink(ctx, to) {
 		to = s.sink(ctx, false)
 	}
 	if to != "" {
-		s.moveTo(ctx, to)
+		err := s.moveTo(ctx, to)
+		return err == nil, err
 	}
-	return true
+	return true, nil
 }
 
 // dropSinks removes the sinks Sunshine left.
@@ -90,24 +96,35 @@ func (s *Screen) keepSound(ctx context.Context) func(context.Context) {
 		streams[p.ID] = p.Sink
 	}
 	return func(ctx context.Context) {
-		up := s.Sound.Up(ctx)
-		defer func() { s.mute = !up || ctx.Err() != nil }()
-		if !up {
-			if ctx.Err() == nil {
-				s.notBack(theSound)
+		back := s.Sound.Up(ctx)
+		var routeErr error
+		defer func() {
+			s.mute = !back || ctx.Err() != nil
+			if !back && ctx.Err() == nil {
+				if routeErr != nil {
+					s.warn("couldn't put back the sound: pactl couldn't restore routing (beam screen off tries again)")
+				} else {
+					s.notBack(theSound)
+				}
 			}
+		}()
+		if !back {
 			return
 		}
 		if ours(was) && !s.connected(ctx) { // nobody hears that one any more
-			s.soundBack(ctx)
+			back, routeErr = s.soundBack(ctx)
 			return
 		}
 		if was != "" && s.Sound.DefaultSink(ctx) != was && s.hasSink(ctx, was) {
-			s.Sound.SetDefault(ctx, was)
+			routeErr = s.Sound.SetDefault(ctx, was)
+			back = routeErr == nil
 		}
 		for _, p := range s.Sound.Streams(ctx) {
 			if sink, ok := streams[p.ID]; ok && sink != p.Sink {
-				s.Sound.Move(ctx, p.ID, sink)
+				if err := s.Sound.Move(ctx, p.ID, sink); err != nil {
+					routeErr = err
+					back = false
+				}
 			}
 		}
 	}
@@ -151,14 +168,21 @@ func (s *Screen) audio(ctx context.Context, args []string) error {
 			return ctx.Err()
 		}
 		if to == "local" {
+			undo := s.begin(ctx)
 			if err := note(s.audioFile(), to); err != nil {
 				return err
 			}
-			s.soundBack(ctx)
-			if ctx.Err() == nil {
-				s.say("audio routed to local speakers")
+			_, err := s.soundBack(ctx)
+			if err == nil {
+				err = ctx.Err()
 			}
-			return ctx.Err()
+			if err != nil {
+				s.tell(ctx, err)
+				s.undo(ctx, "couldn't send the sound to local speakers", undo)
+				return errSaid
+			}
+			s.say("audio routed to local speakers")
+			return nil
 		}
 		return s.audioToTV(ctx, letGo)
 	})
@@ -166,18 +190,28 @@ func (s *Screen) audio(ctx context.Context, args []string) error {
 
 func (s *Screen) audioToTV(ctx context.Context, letGo func()) error {
 	undo := s.begin(ctx)
+	putNotesBack := s.keepNotes(s.audioFile(), s.sinkFile())
 	if err := note(s.audioFile(), "tv"); err != nil {
+		putNotesBack(ctx)
 		return err
 	}
 	if err := s.noteSink(ctx); err != nil {
+		putNotesBack(ctx)
 		return err
 	}
-	if sink := s.sink(ctx, true); sink != "" {
-		s.moveTo(ctx, sink)
-		if ctx.Err() == nil {
-			s.say("audio routed to TV (%s)", sink)
+	sink := s.sink(ctx, true)
+	if err := ctx.Err(); err != nil {
+		putNotesBack(ctx)
+		return err
+	}
+	if sink != "" {
+		if err := s.moveTo(ctx, sink); err != nil {
+			s.tell(ctx, err)
+			s.undo(ctx, "couldn't send the sound to the TV", undo)
+			return errSaid
 		}
-		return ctx.Err()
+		s.say("audio routed to TV (%s)", sink)
+		return nil
 	}
 	out := noted(s.streamFile())
 	if out == "" {
@@ -200,6 +234,9 @@ func (s *Screen) audioToTV(ctx context.Context, letGo func()) error {
 			s.reopen(ctx, letGo)
 			return errSaid
 		}
+	} else if err := ctx.Err(); err != nil {
+		putNotesBack(ctx)
+		return err
 	}
 	s.handOver(letGo)
 	if restart {

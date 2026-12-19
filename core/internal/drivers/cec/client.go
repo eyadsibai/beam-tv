@@ -42,6 +42,10 @@ type bus interface {
 // errBusy is cectv's Busy: another command (the bar's status, the remote) has the adapter.
 var errBusy = device.Errorf(device.ErrBusy, "the adapter is busy (another Beam command is using it); try again")
 
+// ErrAdapterTimeout distinguishes a stalled cec-client operation from a TV
+// that answered with an unknown power state. It underlies device.ErrNoAnswer.
+var ErrAdapterTimeout = errors.New("cec-client timed out")
+
 // lock is the adapter's lock, $XDG_RUNTIME_DIR/cectv/adapter.lock, as the Python cectv
 // named it: one cec-client at a time on this computer, as two can't share an adapter. It waits w.lock for another to let it go.
 func lock(ctx context.Context, w waits) (unlock func(), err error) {
@@ -114,16 +118,32 @@ func (d *Driver) argv(single bool) ([]string, error) {
 // openFailure is why cec-client couldn't open the adapter, said for people; nil when
 // none of lines says it couldn't.
 func (d *Driver) openFailure(lines []string) error {
-	failed := false
-	for _, l := range lines {
-		failed = failed || openFailed.MatchString(l)
+	var failed, absent, detected bool
+	for _, line := range lines {
+		if !openFailed.MatchString(line) {
+			continue
+		}
+		failed = true
+		diagnostic := py.Strip(strings.TrimPrefix(py.Strip(line), "ERROR:"))
+		absent = absent || diagnostic == "autodetect FAILED" || diagnostic == "no serial port given. trying autodetect: FAILED"
+		// With auto, libcec names the concrete port it found when opening
+		// fails. Do not claim detection from a generic failure or "auto".
+		if port, ok := strings.CutPrefix(diagnostic, "unable to open the device on port "); ok {
+			port = py.Strip(port)
+			detected = detected || adapterRE.MatchString(port) && !strings.EqualFold(port, "auto")
+		}
 	}
 	if !failed {
 		return nil
 	}
-	where := "no HDMI-CEC adapter found"
-	if a, _ := d.adapter(); a != "auto" {
+	where := "couldn't open an HDMI-CEC adapter"
+	switch a, _ := d.adapter(); {
+	case a != "" && a != "auto":
 		where = "couldn't open the adapter " + a
+	case detected:
+		where = "couldn't open the detected HDMI-CEC adapter"
+	case absent:
+		where = "no HDMI-CEC adapter found"
 	}
 	return device.Errorf(device.ErrUnreachable, where+". Is it plugged in, and can you use it? (your user needs to be "+
 		"in the group that owns /dev/cec* or the USB adapter, often video, uucp or dialout); is another program "+
@@ -176,10 +196,10 @@ func (d *Driver) runOnce(ctx context.Context, command string, wait secs) ([]stri
 		cmd.Process.Kill()
 		<-done
 		verb, _, _ := strings.Cut(strings.TrimLeft(command, " "), " ")
-		return nil, device.Errorf(device.ErrNoAnswer, fmt.Sprintf("cec-client didn't finish %s within %ss", py.Repr(verb), limit))
+		return nil, device.Wrap(device.ErrNoAnswer, fmt.Sprintf("cec-client didn't finish %s within %ss", py.Repr(verb), limit), ErrAdapterTimeout)
 	}
 	lines := py.SplitLines(universal(stdout.String()))
-	if why := d.openFailure(lines); why != nil {
+	if why := d.openFailure(append(lines, py.SplitLines(universal(stderr.String()))...)); why != nil {
 		return nil, why
 	}
 	if err != nil {
@@ -293,7 +313,7 @@ func (c *cecClient) answer(ctx context.Context, wait secs, what string, last fun
 		case <-ctx.Done():
 			return nil, ctx.Err()
 		case <-timer.C:
-			return nil, device.Errorf(device.ErrNoAnswer, fmt.Sprintf("cec-client didn't answer (%s) within %ss", what, wait))
+			return nil, device.Wrap(device.ErrNoAnswer, fmt.Sprintf("cec-client didn't answer (%s) within %ss", what, wait), ErrAdapterTimeout)
 		case line, ok := <-c.lines:
 			if !ok {
 				if why := c.d.openFailure(out); why != nil {

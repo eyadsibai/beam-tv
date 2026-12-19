@@ -13,6 +13,10 @@ Use an LG or Android TV as a wireless 4K monitor, or mirror your screen on it (L
 
 `beam screen status` (and the bar) always says which one is on: `extra screen TV, streaming` or `mirroring eDP-1, streaming`. Switch at any time with `beam screen mirror` / `beam screen extend`, or the bar's screen row (`x` key); `beam screen off` stops streaming and puts the TV back on what it was showing. If the TV stops answering while it streams, it says so, and the next `beam screen off` tries again; if the TV won't open that app any more, it's left on its Home screen.
 
+`beam headless on` adds a virtual monitor without starting Sunshine. `beam headless off` also ends a wireless stream and restores the desktop, just like `beam screen off`.
+
+`beam screen audio tv` and `beam screen audio local` switch the sound while streaming. If PipeWire refuses a routing change or you interrupt the switch, Beam puts back the previous routing and says if it could not finish restoring it.
+
 If it can't start, or you stop it (Ctrl-C) while it's starting, your desktop goes back to how it was: the monitor, the sound, your own Sunshine, and the stream from before if you were switching. It says what it's putting back. If something doesn't answer in time, it says so and gives your terminal back; `beam screen off` tries again.
 
 ### One-time setup: `beam screen setup`
@@ -39,7 +43,7 @@ It only does a step after you say yes, and only the steps that can be undone: tu
 
 Sunshine wants its login for that: the username and password you made for its web page, <https://localhost:47990>. Beam asks for them each time it pairs and doesn't keep them: Sunshine stores only a salted hash, and Beam never changes a login you have. When Sunshine has no login yet, Beam offers to make one (Sunshine's own, for that page too). Beam talks only to Sunshine on this computer (127.0.0.1), checks that it's Sunshine answering by its own certificate before it sends anything, and never puts the PIN or the password on a command line or in a log.
 
-Forgot the login? Stop the screen (`beam screen off`), set a new one with `sunshine --creds <username> <password>`, and pair again. `beam screen pair --web` opens Sunshine's own page instead, to pair there.
+Forgot the login? Stop the screen (`beam screen off`), set a new one with `sunshine --creds <username> <password>`, and pair again. `beam screen pair --web` opens Sunshine's own page instead, to pair there. If `xdg-open` is missing or cannot start, Beam says so; open <https://localhost:47990> in your browser manually.
 
 ### By hand (LG)
 
