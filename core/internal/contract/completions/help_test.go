@@ -1,7 +1,7 @@
 //go:build linux || darwin
 
-// Package completions checks command references against Beam's help using the
-// installed standalone command in a sealed scratch home.
+// Package completions tests the real shell adapters and the skill against Beam's help,
+// using the installed standalone command in a sealed scratch home.
 package completions
 
 import (
@@ -22,6 +22,9 @@ import (
 func TestMain(m *testing.M) { contract.Main(m, nil) }
 
 const (
+	bashDir = ".local/share/bash-completion/completions"
+	fishDir = ".config/fish/completions"
+	zshDir  = ".local/share/zsh/site-functions"
 	lg      = "beam -t living_room tv"
 	samsung = "beam -t office tv"
 	android = "beam -t bedroom tv"
@@ -173,4 +176,37 @@ func helpSets(t *testing.T, h *contract.Home) map[string]set {
 	out[android] = tvHelp(t, "voice.go", "androidtvHelp")
 	out[cec] = tvHelp(t, "voice.go", "cecHelp")
 	return out
+}
+
+func subset(t *testing.T, where string, got, want set) {
+	t.Helper()
+	if missing := want.without(got); len(missing) != 0 {
+		t.Errorf("%s: missing %q in %q", where, missing.sorted(), got.sorted())
+	}
+}
+
+func TestLinuxOnlyScreenCompletionHelpOnDarwin(t *testing.T) {
+	// The source help is used for this simulated GOOS, without invoking the tool.
+	unexpected := func(string, ...string) *contract.Result {
+		t.Fatal("the Linux-only tool cannot print help on Darwin")
+		return nil
+	}
+	subset(t, "tv-screen help on Darwin", commandHelp(t, unexpected, "tv-screen", "darwin"), words("extend off status toggle headless"))
+}
+
+func TestHelpIsParsed(t *testing.T) {
+	h := contract.New(t)
+	subs := helpSets(t, h)
+	for tool, got := range subs {
+		if len(got) < 5 {
+			t.Errorf("%s help gave only %q", tool, got.sorted())
+		}
+	}
+	for tool, want := range map[string]set{
+		"beam": words("speakers"), lg: words("rew"), samsung: words("pair"),
+		cec: words("find host on off prev"), android: words("adb pair playing seek"),
+		"cast": union(words("move clear prev jump"), castInternal),
+	} {
+		subset(t, tool, subs[tool], want)
+	}
 }
