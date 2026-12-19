@@ -56,13 +56,21 @@ jobs:
 
       # gmrender-resurrect and its GStreamer from the flake's pinned nixpkgs
       - name: Start the TVs
+        id: start
         run: scripts/tv-emulator all start
 
       # All four must answer here: a device that died fails its tests instead of skipping them
-      - name: Beam against them
+      - name: Beam against the simulated LG, Samsung and Roku
         env:
           BEAM_EMU_REQUIRE: "1"
-        run: scripts/tv-emulator run python3 -B -m unittest -v tests/emulator/test_dlna_renderer.py tests/emulator/test_lg_sim.py tests/emulator/test_samsung_sim.py tests/emulator/test_roku_sim.py
+          BEAM_CONTRACT_STRICT: "1"
+        run: BEAM_BIN="$PWD/.local/bin/beam" scripts/tv-emulator run bash -c 'cd core && go test -race -count=1 -v ./internal/contract/emulator'
+
+      - name: Beam against the renderer
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        env:
+          BEAM_EMU_REQUIRE: "1"
+        run: scripts/tv-emulator run python3 -B -m unittest -v tests/emulator/test_dlna_renderer.py
 
       - name: Logs
         if: failure()
