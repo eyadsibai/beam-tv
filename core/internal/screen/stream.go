@@ -120,7 +120,9 @@ func (s *Screen) desktop(ctx context.Context, o Options, undo *undoList) (out st
 		return "", err
 	}
 	if o.Audio == "local" {
-		s.soundBack(ctx)
+		if _, err := s.soundBack(ctx); err != nil {
+			return "", err
+		}
 	}
 	// Starting one that's streaming again would drop the stream for nothing
 	conf, _ := os.ReadFile(s.confFile())
@@ -401,13 +403,20 @@ func (s *Screen) stopSunshine(ctx context.Context, users bool) error {
 	// a signal the TV, which may take longer to answer, is let be.)
 	if s.TV != nil && !late(ctx) && s.connected(ctx) {
 		fg := s.onScreen(ctx, offPatience)
-		s.closed = s.closed || fg == "" || fg == s.TV.App()
-		if users && s.closed && exists(s.appFile()) && ctx.Err() == nil { // (to be opened again)
+		closed := s.closed || fg == "" || fg == s.TV.App()
+		canClose := true
+		if closed && exists(s.appFile()) && ctx.Err() == nil {
 			if err := note(s.closedFile(), "yes"); err != nil {
-				return err
+				if users { // a switch cannot safely close Moonlight before its note
+					return err
+				}
+				canClose = false // off must still stop Sunshine, without closing the TV's app
 			}
 		}
-		s.did(ctx, offPatience, s.TV.Close)
+		if canClose {
+			s.closed = closed
+			s.did(ctx, offPatience, s.TV.Close)
+		}
 	}
 	if users {
 		for _, u := range userUnits {
@@ -527,15 +536,22 @@ func (s *Screen) tearDown(ctx context.Context) {
 		os.Remove(f)
 	}
 	did := true
+	var routeErr error
 	back := s.within(ctx, soundLimit, theSound, func(ctx context.Context) {
-		did = s.soundBack(ctx)
-		s.dropSinks(ctx)
+		did, routeErr = s.soundBack(ctx)
+		if routeErr == nil {
+			s.dropSinks(ctx)
+		}
 	})
 	if ctx.Err() != nil {
 		return
 	}
-	if back && !did && exists(s.sinkFile()) {
-		s.notBack(theSound)
+	if back && !did {
+		if routeErr != nil {
+			s.warn("couldn't put back the sound: %v (beam screen off tries again)", routeErr)
+		} else if exists(s.sinkFile()) {
+			s.notBack(theSound)
+		}
 		back = false
 	}
 	if back {

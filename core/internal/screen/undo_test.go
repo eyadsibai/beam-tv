@@ -289,11 +289,17 @@ func (w sound) NullSinks(context.Context) (l []Module) {
 	}
 	return l
 }
-func (w sound) SetDefault(ctx context.Context, sink string) {
-	w.act(ctx, "default", func() { w.def = sink })
+func (w sound) SetDefault(ctx context.Context, sink string) error {
+	if !w.act(ctx, "default", func() { w.def = sink }) {
+		return errors.New("it won't")
+	}
+	return nil
 }
-func (w sound) Move(ctx context.Context, stream, sink string) {
-	w.act(ctx, "move", func() { w.streams[stream] = sink })
+func (w sound) Move(ctx context.Context, stream, sink string) error {
+	if !w.act(ctx, "move", func() { w.streams[stream] = sink }) {
+		return errors.New("it won't")
+	}
+	return nil
 }
 func (w sound) Unload(ctx context.Context, module string) {
 	w.act(ctx, "unload", func() {
@@ -505,7 +511,9 @@ func TestEndedAtEveryStep(t *testing.T) {
 				}
 				clean, cs, _ := newWorld(t)
 				os.Remove(s.confFile())
-				w.streams = clean.streams // (off moves all that plays to the default sink)
+				for id := range clean.streams { // off moves all that plays to the restored sink
+					clean.streams[id] = clean.def
+				}
 				if got, want := look(w, s), look(clean, cs); got != want {
 					t.Errorf("%s, then off:\n%s\n--- want\n%s", what, got, want)
 				}

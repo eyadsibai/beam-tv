@@ -61,16 +61,32 @@ func installed(name string) bool {
 
 // Hyprctl is Hyprland through hyprctl, also from outside its session (over SSH).
 type Hyprctl struct {
-	once sync.Once
-	env  []string
+	mu    sync.Mutex
+	ready bool
+	env   []string
 }
 
 func (*Hyprctl) Installed() bool { return installed("hyprctl") }
 
 func (h *Hyprctl) run(ctx context.Context, args ...string) result {
-	// Found once, so a signal just then mustn't settle it: each look has a limit of its own
-	h.once.Do(func() { h.env = sessionEnv(context.WithoutCancel(ctx)) })
-	return run(ctx, limit, h.env, "hyprctl", args...)
+	// Cache a completed lookup, but let a cancelled search be tried again during recovery.
+	// Never make a concurrent caller wait for another caller's session probes.
+	h.mu.Lock()
+	env, ready := h.env, h.ready
+	h.mu.Unlock()
+	if !ready {
+		env = sessionEnv(ctx)
+		if err := ctx.Err(); err != nil {
+			return result{failed: err}
+		}
+		h.mu.Lock()
+		if !h.ready {
+			h.env, h.ready = env, true
+		}
+		env = h.env
+		h.mu.Unlock()
+	}
+	return run(ctx, limit, env, "hyprctl", args...)
 }
 
 func (h *Hyprctl) Answers(ctx context.Context) bool { return h.run(ctx, "monitors").ok() }
@@ -115,6 +131,9 @@ func sessionEnv(ctx context.Context) []string {
 	if os.Getenv("HYPRLAND_INSTANCE_SIGNATURE") == "" {
 		best := ""
 		for _, sig := range instances(filepath.Join(dir, "hypr")) {
+			if ctx.Err() != nil {
+				return nil
+			}
 			set := "HYPRLAND_INSTANCE_SIGNATURE=" + sig
 			if best == "" {
 				best = set
@@ -167,13 +186,17 @@ func instances(dir string) []string {
 }
 
 // OpenPage opens Sunshine's own page in the browser, and doesn't wait for it.
-func OpenPage() {
+func OpenPage(ctx context.Context) error {
 	c := exec.Command("xdg-open", "https://localhost:47990")
-	c.Env = append(os.Environ(), sessionEnv(context.Background())...)
-	c.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	if c.Start() == nil {
-		c.Process.Release()
+	c.Env = append(os.Environ(), sessionEnv(ctx)...)
+	if err := ctx.Err(); err != nil {
+		return err
 	}
+	c.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	if err := c.Start(); err != nil {
+		return failf("couldn't open Sunshine's page with xdg-open: %v", err)
+	}
+	return c.Process.Release()
 }
 
 // ---------- systemd and Sunshine ----------
@@ -295,9 +318,26 @@ func (p Pactl) NullSinks(ctx context.Context) (mods []Module) {
 	return mods
 }
 
-func (p Pactl) SetDefault(ctx context.Context, sink string) { p.run(ctx, "set-default-sink", sink) }
-func (p Pactl) Move(ctx context.Context, stream, sink string) {
-	p.run(ctx, "move-sink-input", stream, sink)
+func (p Pactl) SetDefault(ctx context.Context, sink string) error {
+	return p.run(ctx, "set-default-sink", sink).failed
+}
+func (p Pactl) Move(ctx context.Context, stream, sink string) error {
+	err := p.run(ctx, "move-sink-input", stream, sink).failed
+	if err == nil || ctx.Err() != nil {
+		return err
+	}
+	// An input may have stopped playing since Streams found it. Moving it is then
+	// unnecessary, but a failed lookup cannot establish that it went away.
+	r := p.run(ctx, "list", "short", "sink-inputs")
+	if !r.ok() {
+		return err
+	}
+	for _, line := range strings.Split(r.out, "\n") {
+		if fields := strings.Fields(line); len(fields) > 0 && fields[0] == stream {
+			return err
+		}
+	}
+	return nil
 }
 func (p Pactl) Unload(ctx context.Context, module string) { p.run(ctx, "unload-module", module) }
 
