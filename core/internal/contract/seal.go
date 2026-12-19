@@ -74,8 +74,8 @@ var changes = regexp.MustCompile(unseals.String() + `|\b(?:unset|export|declare|
 // with Beam's searches of the network off. A run in a lab whose check passed (lab_linux.go)
 // may search, and may be given TEST-NET-1's addresses (192.0.2.0/24) and IPv6 link-local
 // ones, which are all the lab's network has. Nothing else changes for it. Only sealed makes
-// rules for a lab, and only from the *Network that Lab(t) gives the test that asked for it:
-// no variable, file or argument can.
+// those rules: from the checked *Network that Lab(t) gives its test, or after EmulatorMain
+// checks the external emulator namespace. The environment alone cannot grant network access.
 type rules struct{ lab, localFixture bool }
 
 var ordinary rules
@@ -103,6 +103,12 @@ var realTools = sync.OnceValue(func() map[string]string {
 // environment can reach only the home and loopback.
 func sealed(home string, args []string, input string, env map[string]string, lab *Network) error {
 	r := rules{lab: lab != nil && lab.checked}
+	if emulatorMode {
+		if err := CheckEmulatorNetwork(); err != nil {
+			return fmt.Errorf("emulator network: %w", err)
+		}
+		r.lab = true
+	}
 	// Only a single fixture name is allowed, and only with a verified isolated network,
 	// exactly the in-home resolver script, and the expected environment for it.
 	r.localFixture = lab == nil && env["HOME"] == home && env["PATH"] == filepath.Join(home, "bin") &&

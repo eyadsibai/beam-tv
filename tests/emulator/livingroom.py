@@ -5,8 +5,7 @@ Those tests are opt-in: they run only inside the emulator's private network, whi
 so the ordinary test run never touches a network. Run them with:
 
     scripts/tv-emulator all start
-    scripts/tv-emulator run python3 -B -m unittest -v tests/emulator/test_dlna_renderer.py \
-        tests/emulator/test_lg_sim.py tests/emulator/test_samsung_sim.py tests/emulator/test_roku_sim.py
+    scripts/tv-emulator run python3 -B -m unittest -v tests/emulator/test_dlna_renderer.py
     scripts/tv-emulator stop
 """
 import json
