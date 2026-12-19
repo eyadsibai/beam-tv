@@ -7,7 +7,7 @@
 //
 // Where chromecast.py did something on the device that wasn't asked for, this doesn't
 // (#180): status and play, pause or stop with no media app on the device don't launch the
-// Default Media Receiver. What it says stays the same.
+// Default Media Receiver. Play and pause say when nothing is playing.
 package chromecast
 
 import (
@@ -84,7 +84,7 @@ func level(st castv2.ReceiverStatus) int { return int(math.RoundToEven(st.Level 
 // address), power Active (it answered), the app on it, its volume.
 func (s *session) Status(ctx context.Context) (device.Status, error) {
 	name := s.host
-	if info, ok := castv2.DeviceInfo(ctx, s.host); ok && info.Name != "" {
+	if info, ok := castv2.DeviceInfo(ctx, s.host); ok && info.NameKnown {
 		name = info.Name
 	}
 	st := s.c.Receiver()
@@ -147,6 +147,23 @@ func failed(what, request string, err error) error {
 	return device.Wrap(kindOf(err), fmt.Sprintf("the Cast device didn't %s (%s)", what, why(request, err)), err)
 }
 
+// mediaFailed reports a refusal using only a documented reason or the
+// protocol's response type, or says when there is no session to play or pause.
+func mediaFailed(c *castv2.Conn, transport, action, request string, err error) error {
+	if errors.Is(err, castv2.ErrNoSession) && (action == "play" || action == "pause") {
+		// An app that hasn't answered its media status isn't known to be idle.
+		_, known := c.Media(transport)
+		if c.Err() == nil && (transport == "" || known) {
+			return device.Wrap(device.ErrCantDo, "nothing is playing on the Cast device", err)
+		}
+	}
+	var re castv2.RefusedError
+	if errors.As(err, &re) {
+		return device.Wrap(device.ErrRefused, fmt.Sprintf("the Cast device's app refused to %s (%s)", action, refusal(re)), err)
+	}
+	return failed(action, request, err)
+}
+
 // why is pychromecast's message for a request that failed.
 func why(request string, err error) string {
 	var te castv2.TimeoutError
@@ -185,8 +202,8 @@ func kindOf(err error) error {
 var mediaWait = 3 * time.Second
 
 // Media is play, pause or stop on whatever the app on the device plays (its media
-// namespace). With no media session, stop has nothing to do, and play and pause fail as
-// pychromecast did ("Failed to execute play."). An app's refusal passes, as it did.
+// namespace). With no media session, stop has nothing to do, and play and pause say
+// nothing is playing. App refusals report a safe reason.
 func (s *session) Media(ctx context.Context, action string) error {
 	commands := map[string]string{"play": "PLAY", "pause": "PAUSE", "stop": "STOP"}
 	command, ok := commands[action]
@@ -203,12 +220,11 @@ func (s *session) Media(ctx context.Context, action string) error {
 		if action == "stop" {
 			return nil // nothing to stop, now that we've asked
 		}
-		return failed(action, action, castv2.ErrNoSession)
+		return mediaFailed(s.c, st.TransportID, action, action, castv2.ErrNoSession)
 	}
 	_, err := s.c.MediaCommand(ctx, st.TransportID, command, nil)
-	var re castv2.RefusedError
-	if err != nil && !errors.As(err, &re) {
-		return failed(action, action, err)
+	if err != nil {
+		return mediaFailed(s.c, st.TransportID, action, action, err)
 	}
 	return nil
 }

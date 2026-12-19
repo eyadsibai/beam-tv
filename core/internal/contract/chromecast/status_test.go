@@ -21,7 +21,8 @@ func TestStatus(t *testing.T) {
 		{"app", deviceName, "Default Media Receiver", "30", map[string]any{"app": "CC1AD845"}},
 		{"muted", deviceName, "idle", "45 (muted)", map[string]any{"volume": 45, "muted": true}},
 		{"no Eureka", "", "idle", "30", map[string]any{"no_eureka": true}},
-		{"Eureka without a name", "Unknown Chromecast", "idle", "30", map[string]any{"name": ""}},
+		{"Eureka without a name", "", "idle", "30", map[string]any{"name": ""}},
+		{"Eureka with the default name", "Unknown Chromecast", "idle", "30", map[string]any{"name": "Unknown Chromecast"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			h := newCast(t)
@@ -29,10 +30,11 @@ func TestStatus(t *testing.T) {
 				h.sim.Set(c.change)
 			}
 			display := c.display
-			if display == "" { // without Eureka the address stands in
+			if display == "" { // without a reported name the address stands in
 				display = h.sim.Host()
 			}
 			h.Beam("status").Want(0, textStatus(display, c.app, c.volume), "")
+			h.wantTypeCount("receiver", "LAUNCH", 0)
 		})
 	}
 }
@@ -103,6 +105,12 @@ func TestStatus_JSON(t *testing.T) {
 		want   []string
 	}{
 		{"default", nil, nil},
+		{"Eureka without a name", map[string]any{"name": ""}, []string{
+			`"name": "Kitchen TV"`, `"name": "CAST_HOST"`,
+		}},
+		{"Eureka with the default name", map[string]any{"name": "Unknown Chromecast"}, []string{
+			`"name": "Kitchen TV"`, `"name": "Unknown Chromecast"`,
+		}},
 		{"app and mute", map[string]any{"app": "CC1AD845", "muted": true}, []string{
 			`"app": "idle"`, `"app": "Default Media Receiver"`,
 			`"app_name": "Idle"`, `"app_name": "Default Media Receiver"`,
@@ -123,8 +131,9 @@ func TestStatus_JSON(t *testing.T) {
 			if c.change != nil {
 				h.sim.Set(c.change)
 			}
-			out := strings.NewReplacer(append(c.want, "CAST_HOST", h.sim.Host())...).Replace(golden)
+			out := strings.ReplaceAll(strings.NewReplacer(c.want...).Replace(golden), "CAST_HOST", h.sim.Host())
 			h.Beam("status", "--json").Want(0, out, "")
+			h.wantTypeCount("receiver", "LAUNCH", 0)
 		})
 	}
 }

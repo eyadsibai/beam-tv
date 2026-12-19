@@ -53,6 +53,9 @@ type Device struct {
 	NoPong    bool   // PINGs go unanswered
 	Refuse    bool   // the media app refuses PLAY, PAUSE, SEEK and STOP (INVALID_PLAYER_STATE)
 	Content   string // what it plays (the last LOAD's link)
+
+	RefuseReason string // optional reason for a refused media command
+
 	// The type and reason LOAD is refused with, "" for a LOAD that plays
 	LoadType, LoadReason string
 	Cancels              int  // how many LAUNCHes to refuse first (LAUNCH_ERROR, CANCELLED)
@@ -398,7 +401,11 @@ func (d *Device) handle(c *conn, m castv2.Message, typ string, rid int, p map[st
 			d.next++
 		case "PLAY", "PAUSE", "STOP", "SEEK":
 			if d.Refuse {
-				c.send(tid, castv2.NSMedia, map[string]any{"type": "INVALID_PLAYER_STATE", "requestId": rid})
+				reply := map[string]any{"type": "INVALID_PLAYER_STATE", "requestId": rid}
+				if d.RefuseReason != "" {
+					reply["reason"] = d.RefuseReason
+				}
+				c.send(tid, castv2.NSMedia, reply)
 				return
 			}
 			if id, _ := p["mediaSessionId"].(float64); d.Session == 0 || int(id) != d.Session {

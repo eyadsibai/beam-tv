@@ -66,6 +66,7 @@ type Sim struct {
 	dropAfter                                                                             int
 	messages, loads, screenIDs, eureka                                                    []any
 	historyBytes                                                                          int
+	refuseMedia                                                                           string // optional refusal reason for PLAY, PAUSE, STOP and SEEK
 }
 
 // Start binds all three ports before returning.
@@ -251,6 +252,7 @@ func (s *Sim) resetLocked() {
 	s.duration, s.speed = 600, 1
 	s.refuse, s.silent, s.noEureka, s.noHTTPS, s.eureka403 = false, false, false, false, false
 	s.refuseLoad, s.refuseVolume, s.noMDX, s.noPong, s.dropAfter = false, false, false, false, 0
+	s.refuseMedia = ""
 	s.clearLocked()
 }
 

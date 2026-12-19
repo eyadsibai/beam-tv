@@ -223,8 +223,11 @@ func TestMedia(t *testing.T) {
 	s := connect(t, drv)
 	for _, a := range []string{"play", "pause", "stop"} {
 		err := s.Media(context.Background(), a)
-		if want := fmt.Sprintf("the Cast device didn't %s (Failed to execute %s.)", a, a); a == "stop" && err != nil ||
-			a != "stop" && (err == nil || err.Error() != want) {
+		if a == "stop" {
+			if err != nil {
+				t.Errorf("stop: %v", err)
+			}
+		} else if !errors.Is(err, device.ErrCantDo) || err.Error() != "nothing is playing on the Cast device" {
 			t.Errorf("%s: %v", a, err)
 		}
 	}
@@ -234,7 +237,7 @@ func TestMedia(t *testing.T) {
 	// The receiver with nothing playing: asked, then the same
 	d.Launch(castv2.MediaReceiver)
 	s = connect(t, drv)
-	if err := s.Media(context.Background(), "pause"); err == nil || err.Error() != "the Cast device didn't pause (Failed to execute pause.)" {
+	if err := s.Media(context.Background(), "pause"); !errors.Is(err, device.ErrCantDo) || err.Error() != "nothing is playing on the Cast device" {
 		t.Errorf("pause: %v", err)
 	}
 	if !slices.Equal(d.Types("media"), []string{"GET_STATUS"}) {
@@ -254,17 +257,54 @@ func TestMedia(t *testing.T) {
 			t.Errorf("%s: %q", c.action, state)
 		}
 	}
-	// An app that refuses: done, as pychromecast had it
-	d.Play("PLAYING")
-	d.Mu.Lock()
-	d.Refuse = true
-	d.Mu.Unlock()
-	s = connect(t, drv)
-	if err := s.Media(context.Background(), "pause"); err != nil {
-		t.Errorf("refused pause: %v", err)
+	// On refusal, say a documented reason or the response type, and leave the
+	// media unchanged. Arbitrary reason text never appears in the error.
+	for _, refusal := range []struct{ reason, want string }{
+		{"NOT_SUPPORTED", "NOT_SUPPORTED"},
+		{"INVALID_MEDIA_SESSION_ID", "INVALID_MEDIA_SESSION_ID"},
+		{"private provider note", "INVALID_PLAYER_STATE"},
+		{"", "INVALID_PLAYER_STATE"},
+	} {
+		for _, action := range []string{"pause", "play", "stop"} {
+			before := "PLAYING"
+			if action == "play" {
+				before = "PAUSED"
+			}
+			d.Play(before)
+			set(d, func() { d.Refuse, d.RefuseReason = true, refusal.reason })
+			s = connect(t, drv)
+			err := s.Media(context.Background(), action)
+			want := fmt.Sprintf("the Cast device's app refused to %s (%s)", action, refusal.want)
+			if !errors.Is(err, device.ErrRefused) || err.Error() != want {
+				t.Errorf("refused %s: got %v, want %q", action, err, want)
+			}
+			set(d, func() {
+				if d.State != before {
+					t.Errorf("refused %s changed state to %q", action, d.State)
+				}
+			})
+		}
 	}
 	if err := s.Media(context.Background(), "ff"); !errors.Is(err, device.ErrUnsupported) {
 		t.Errorf("ff: %v", err)
+	}
+}
+
+// No status reply from an active app doesn't establish that nothing is playing.
+func TestMediaUnansweredStatus(t *testing.T) {
+	d, drv := fakeDevice(t)
+	d.Launch(castv2.MediaReceiver)
+	s := connect(t, drv)
+	old := mediaWait
+	mediaWait = 100 * time.Millisecond
+	t.Cleanup(func() { mediaWait = old })
+	set(d, func() { d.Silent = true })
+	err := s.Media(context.Background(), "pause")
+	if !errors.Is(err, device.ErrRefused) || err.Error() != "the Cast device didn't pause (Failed to execute pause.)" {
+		t.Errorf("unanswered media status: %v", err)
+	}
+	if slices.Contains(d.Types("receiver"), "LAUNCH") || slices.Contains(d.Types("media"), "PAUSE") {
+		t.Errorf("sent %v", d.Received())
 	}
 }
 

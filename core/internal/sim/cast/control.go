@@ -97,6 +97,7 @@ type parsedControl struct {
 	volume, dropAfter                        int
 	duration, speed                          float64
 	appID, playingURL, playingState, foreign string
+	refuseMedia                              string
 	playing, refuse                          bool
 }
 
@@ -144,6 +145,13 @@ func (s *Sim) parseControlLocked(p *py.Object) (parsedControl, error) {
 	}
 	if p.Has("refuse") {
 		update.refuse = py.Truthy(p.Get("refuse"))
+	}
+	if p.Has("refuse_media") {
+		reason, ok := p.Get("refuse_media").(string)
+		if !ok {
+			return update, errors.New("refuse_media is a reason string")
+		}
+		update.refuseMedia = reason
 	}
 	if v := p.Get("playing"); py.Truthy(v) {
 		playing := py.AsObject(v)
@@ -244,6 +252,9 @@ func (s *Sim) applyLocked(p *py.Object) error {
 	}
 	if p.Has("drop_after") {
 		s.dropAfter = update.dropAfter
+	}
+	if p.Has("refuse_media") {
+		s.refuseMedia = update.refuseMedia
 	}
 	s.refuse = update.refuse
 	if p.Has("refuse") && s.refuse {
