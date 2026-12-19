@@ -510,7 +510,18 @@ jobs:
       - name: User namespaces
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Flake check
-        run: nix flake check --all-systems
+        shell: bash
+        run: |
+          set -o pipefail
+          nix flake check --all-systems --print-build-logs 2>&1 | tee "$RUNNER_TEMP/nix-flake-check.log"
+      - name: Retain Nix failure log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nix-flake-check-log-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/nix-flake-check.log
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Build and run
         run: |
           nix build
