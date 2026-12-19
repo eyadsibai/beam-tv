@@ -603,3 +603,343 @@ func TestPipeSSAPLossWhileWaitingForPointerCheckpoint(t *testing.T) {
 		t.Fatal("SSAP enter was sent without a checkpoint acknowledgement")
 	}
 }
+
+// These fixtures withhold native SSAP input replies until each test releases them.
+func pipeRequests(t *testing.T, p pointerPipe, names ...string) []string {
+	t.Helper()
+	var requests []struct{ ID, URI, Type string }
+	waitUntil(t, "SSAP input requests", func() bool {
+		requests = nil
+		for _, raw := range p.ssapServer.Messages() {
+			var req struct{ ID, URI, Type string }
+			if json.Unmarshal([]byte(raw), &req) == nil && req.Type == "request" && strings.HasPrefix(req.ID, "p") {
+				requests = append(requests, req)
+			}
+		}
+		return len(requests) >= len(names)
+	})
+	if len(requests) != len(names) {
+		t.Fatalf("SSAP input requests: %+v, want %q", requests, names)
+	}
+	ids := make([]string, len(names))
+	for i, name := range names {
+		if !strings.HasSuffix(requests[i].URI, "/"+name) {
+			t.Fatalf("SSAP input requests: %+v, want %q", requests, names)
+		}
+		ids[i] = requests[i].ID
+	}
+	return ids
+}
+
+func pointerStays(t *testing.T, pointer *wstest.Server, want ...string) {
+	t.Helper()
+	for deadline := time.Now().Add(200 * time.Millisecond); time.Now().Before(deadline); {
+		if got := pointer.Messages(); !slices.Equal(got, want) {
+			t.Fatalf("pointer input overtook unanswered SSAP requests: %q, want %q", got, want)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func finishPipeInput(t *testing.T, p pointerPipe) {
+	t.Helper()
+	p.input.Close()
+	select {
+	case err := <-p.ended:
+		if err != nil {
+			t.Fatalf("stdin ended: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the pipe didn't end with stdin")
+	}
+}
+
+func TestPipePointerWaitsForIMEReply(t *testing.T) {
+	noPeriodicPointerPing(t, time.Hour)
+	pointer, opened := pointerPeer(t)
+	p := pipeWithPointer(t, pointer)
+	fmt.Fprintln(p.input, "text hello\ndel 1\nenter\nkey ENTER\nclick\nmove 2 3\nscroll -1")
+	// The TV gets all three IME requests without having to answer each in turn.
+	ids := pipeRequests(t, p, "insertText", "deleteCharacters", "sendEnterKey")
+	pointerStays(t, pointer)
+	for _, id := range []string{ids[2], ids[1], ids[2], "unrelated"} {
+		p.ssap.Text(fmt.Sprintf(`{"type":"response","id":%q,"payload":{"returnValue":true}}`, id))
+	}
+	// A later reply or an event sharing the ID isn't the earlier command's reply.
+	p.ssap.Text(fmt.Sprintf(`{"type":"event","id":%q,"payload":{}}`, ids[0]))
+	pointerStays(t, pointer)
+	p.ssap.Text(fmt.Sprintf(`{"type":"response","id":%q,"payload":{"returnValue":true}}`, ids[0]))
+	want := []string{"type:button\nname:ENTER\n\n", "type:click\n\n", "type:move\ndx:2\ndy:3\ndown:0\n\n", "type:scroll\ndx:0\ndy:-1\n\n"}
+	if got := waitMessages(t, pointer, len(want)); !slices.Equal(got, want) {
+		t.Fatalf("pointer received %q, want %q", got, want)
+	}
+
+	// Start a new batch after crossing in both directions. The old batch's
+	// completed checkpoint must not release the next pointer command.
+	fmt.Fprintln(p.input, "text again\nkey RIGHT")
+	got := waitMessages(t, pointer, len(want)+1)
+	ping, ok := strings.CutPrefix(got[len(want)], "ping:")
+	if !ok || ping == "" {
+		t.Fatalf("expected a new pointer checkpoint, got %q", got)
+	}
+	want = append(want, got[len(want)])
+	pointerSession(t, opened).Frame(wstest.OpPong, true, []byte(ping))
+	ids = pipeRequests(t, p, "insertText", "deleteCharacters", "sendEnterKey", "insertText")
+	pointerStays(t, pointer, want...)
+	p.ssap.Text(fmt.Sprintf(`{"type":"response","id":%q,"payload":{"returnValue":true}}`, ids[3]))
+	want = append(want, "type:button\nname:RIGHT\n\n")
+	if got := waitMessages(t, pointer, len(want)); !slices.Equal(got, want) {
+		t.Fatalf("next batch's pointer input: %q, want %q", got, want)
+	}
+	finishPipeInput(t, p)
+}
+
+func TestPipePointerWaitsBeforeEachPointerCommand(t *testing.T) {
+	for _, tc := range []struct{ cmd, frame string }{
+		{"move 2 3", "type:move\ndx:2\ndy:3\ndown:0\n\n"},
+		{"click", "type:click\n\n"},
+		{"scroll -1", "type:scroll\ndx:0\ndy:-1\n\n"},
+	} {
+		t.Run(tc.cmd, func(t *testing.T) {
+			noPeriodicPointerPing(t, time.Hour)
+			pointer, _ := pointerPeer(t)
+			p := pipeWithPointer(t, pointer)
+			fmt.Fprintln(p.input, "text hello\n"+tc.cmd)
+			ids := pipeRequests(t, p, "insertText")
+			pointerStays(t, pointer)
+			p.ssap.Text(fmt.Sprintf(`{"type":"response","id":%q,"payload":{"returnValue":true}}`, ids[0]))
+			if got := waitMessages(t, pointer, 1); !slices.Equal(got, []string{tc.frame}) {
+				t.Fatalf("pointer received %q, want %q", got, tc.frame)
+			}
+			finishPipeInput(t, p)
+		})
+	}
+}
+
+func TestPipePointerWaitsForRefusedIME(t *testing.T) {
+	for name, reply := range map[string]string{
+		"error":       `{"id":%q,"type":"error","error":"403 forbidden"}`,
+		"returnValue": `{"id":%q,"type":"response","payload":{"returnValue":false,"errorText":"unsupported"}}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			noPeriodicPointerPing(t, time.Hour)
+			pointer, _ := pointerPeer(t)
+			p := pipeWithPointer(t, pointer)
+			fmt.Fprintln(p.input, "text hello\nkey DOWN")
+			ids := pipeRequests(t, p, "insertText")
+			pointerStays(t, pointer)
+			p.ssap.Text(fmt.Sprintf(reply, ids[0]))
+			if got := waitMessages(t, pointer, 1); !slices.Equal(got, []string{"type:button\nname:DOWN\n\n"}) {
+				t.Fatalf("pointer received %q after refused IME", got)
+			}
+			finishPipeInput(t, p)
+		})
+	}
+}
+
+func TestPipePointerWaitsForScreenWakeReplies(t *testing.T) {
+	noPeriodicPointerPing(t, time.Hour)
+	pointer, _ := pointerPeer(t)
+	p := pipeWithPointer(t, pointer)
+	p.ssap.Text(`{"type":"response","id":"pw","payload":{"state":"Screen Off"}}`)
+	select {
+	case got := <-p.lines:
+		if got != `{"power": "Screen Off"}` {
+			t.Fatalf("screen off line %q", got)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("pipe didn't report Screen Off")
+	}
+	fmt.Fprintln(p.input, "wake\nkey UP")
+	ids := pipeRequests(t, p, "com.webos.service.tvpower/power/turnOnScreen", "com.webos.service.tv.power/turnOnScreen")
+	pointerStays(t, pointer)
+	// One webOS spelling can be unsupported. Both were sent without a round trip.
+	p.ssap.Text(fmt.Sprintf(`{"type":"error","id":%q,"error":"404 unknown service"}`, ids[0]))
+	pointerStays(t, pointer)
+	p.ssap.Text(fmt.Sprintf(`{"type":"response","id":%q,"payload":{"returnValue":true}}`, ids[1]))
+	if got := waitMessages(t, pointer, 1); !slices.Equal(got, []string{"type:button\nname:UP\n\n"}) {
+		t.Fatalf("pointer received %q after wake", got)
+	}
+	finishPipeInput(t, p)
+}
+
+func TestPipeGridWaitsForIMEReply(t *testing.T) {
+	noPeriodicPointerPing(t, time.Hour)
+	pointer, _ := pointerPeer(t)
+	p := pipeWithPointer(t, pointer)
+	fmt.Fprintln(p.input, "text hello")
+	ids := pipeRequests(t, p, "insertText")
+	p.ssap.Text(`{"type":"response","id":"fg","payload":{"appId":"cdp-30"}}`)
+	select {
+	case got := <-p.lines:
+		if got != `{"app": "cdp-30", "grid": "Plex"}` {
+			t.Fatalf("foreground app line %q", got)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("pipe didn't report Plex")
+	}
+	fmt.Fprintln(p.input, "text x")
+	// The first screenshot is the grid's entry point, before it sends pointer keys.
+	for deadline := time.Now().Add(800 * time.Millisecond); time.Now().Before(deadline); {
+		if p.sawSSAP("executeOneShot") {
+			t.Fatal("grid began before the earlier native IME request's reply")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	p.ssap.Text(fmt.Sprintf(`{"type":"response","id":%q,"payload":{"returnValue":true}}`, ids[0]))
+	waitUntil(t, "grid screenshot after the IME reply", func() bool { return p.sawSSAP("executeOneShot") })
+	p.cancel()
+	select {
+	case err := <-p.ended:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("grid cancelled: %v, want context.Canceled", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the pending grid screenshot didn't end when cancelled")
+	}
+}
+
+func TestPipeSSAPCheckpointTimesOut(t *testing.T) {
+	noPeriodicPointerPing(t, time.Hour)
+	before := pipeSSAPReplyWait
+	pipeSSAPReplyWait = 500 * time.Millisecond
+	t.Cleanup(func() { pipeSSAPReplyWait = before })
+	pointer, _ := pointerPeer(t)
+	p := pipeWithPointer(t, pointer)
+	fmt.Fprintln(p.input, "text hello\nkey ENTER")
+	pipeRequests(t, p, "insertText")
+	select {
+	case err := <-p.ended:
+		if err == nil || err.Error() != "lost the connection to the TV (the TV didn't answer)" {
+			t.Fatalf("checkpoint timeout: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the pipe stayed connected without an IME reply")
+	}
+	if got := pointer.Messages(); len(got) != 0 {
+		t.Fatalf("pointer received %q after the unanswered request", got)
+	}
+}
+
+func TestPipeCancellationWhileWaitingForSSAPCheckpoint(t *testing.T) {
+	noPeriodicPointerPing(t, time.Hour)
+	pointer, _ := pointerPeer(t)
+	p := pipeWithPointer(t, pointer)
+	fmt.Fprintln(p.input, "text hello\nkey ENTER")
+	ids := pipeRequests(t, p, "insertText")
+	pointerStays(t, pointer)
+	p.cancel()
+	p.ssap.Text(fmt.Sprintf(`{"type":"response","id":%q,"payload":{"returnValue":true}}`, ids[0]))
+	select {
+	case err := <-p.ended:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("cancelled SSAP checkpoint: %v, want context.Canceled", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("cancellation didn't interrupt the pending SSAP checkpoint")
+	}
+	if got := pointer.Messages(); len(got) != 0 {
+		t.Fatalf("pointer received %q after cancellation", got)
+	}
+}
+
+func TestPipeSSAPLossWhileWaitingForSSAPCheckpoint(t *testing.T) {
+	noPeriodicPointerPing(t, time.Hour)
+	pointer, _ := pointerPeer(t)
+	p := pipeWithPointer(t, pointer)
+	fmt.Fprintln(p.input, "text hello\nkey ENTER")
+	pipeRequests(t, p, "insertText")
+	pointerStays(t, pointer)
+	p.ssap.Frame(wstest.OpClose, true, []byte{0x03, 0xe8})
+	select {
+	case err := <-p.ended:
+		if err == nil || err.Error() != "lost the connection to the TV" {
+			t.Fatalf("SSAP closed: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("SSAP loss didn't interrupt the pending SSAP checkpoint")
+	}
+	if got := pointer.Messages(); len(got) != 0 {
+		t.Fatalf("pointer received %q after SSAP loss", got)
+	}
+}
+
+func TestPipePointerLossWhileWaitingForSSAPCheckpoint(t *testing.T) {
+	noPeriodicPointerPing(t, time.Hour)
+	pointer, opened := pointerPeer(t)
+	p := pipeWithPointer(t, pointer)
+	fmt.Fprintln(p.input, "text hello\nkey ENTER")
+	pipeRequests(t, p, "insertText")
+	pointerStays(t, pointer)
+	peer := pointerSession(t, opened)
+	peer.Frame(wstest.OpClose, true, []byte{0x03, 0xe8})
+	select {
+	case <-peer.Done():
+	case <-time.After(5 * time.Second):
+		t.Fatal("the pointer Close wasn't acknowledged")
+	}
+	// Pointer loss must not discard SSAP's final report while the checkpoint waits.
+	p.ssap.Text(`{"type":"response","id":"pw","payload":{"state":"Active Standby"}}`)
+	p.ssap.Frame(wstest.OpClose, true, []byte{0x03, 0xe8})
+	select {
+	case got := <-p.lines:
+		if got != `{"power": "Active Standby"}` {
+			t.Fatalf("final power line %q", got)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the pipe lost the final power report during the SSAP checkpoint")
+	}
+	select {
+	case err := <-p.ended:
+		if err == nil || err.Error() != "lost the connection to the TV" {
+			t.Fatalf("pointer closed: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("pointer loss didn't interrupt the pending SSAP checkpoint")
+	}
+	if got := pointer.Messages(); len(got) != 0 {
+		t.Fatalf("pointer received %q after pointer loss", got)
+	}
+}
+
+func TestPipeBoundsUnansweredSSAPRequests(t *testing.T) {
+	tv := &TV{}
+	for i := 0; i < maxPipePending; i++ {
+		if err := tv.notePipeRequest(fmt.Sprintf("p%d", i)); err != nil {
+			t.Fatalf("request %d: %v", i, err)
+		}
+	}
+	if err := tv.notePipeRequest("one more"); err == nil || err.Error() != "too many unanswered SSAP input requests" {
+		t.Fatalf("request beyond the limit: %v", err)
+	}
+	if len(tv.pipePending) != maxPipePending {
+		t.Fatalf("tracked %d unanswered requests, want %d", len(tv.pipePending), maxPipePending)
+	}
+}
+
+// A malformed deletion drops the whole gathered grid batch. No pointer crossing
+// follows the native IME request, so even an unanswered request cannot delay EOF.
+func TestPipeDroppedGridBatchDoesNotWaitForIME(t *testing.T) {
+	noPeriodicPointerPing(t, time.Hour)
+	before := pipeSSAPReplyWait
+	pipeSSAPReplyWait = 500 * time.Millisecond
+	t.Cleanup(func() { pipeSSAPReplyWait = before })
+	pointer, _ := pointerPeer(t)
+	p := pipeWithPointer(t, pointer)
+	fmt.Fprintln(p.input, "text hello")
+	pipeRequests(t, p, "insertText")
+	p.ssap.Text(`{"type":"response","id":"fg","payload":{"appId":"cdp-30"}}`)
+	select {
+	case got := <-p.lines:
+		if got != `{"app": "cdp-30", "grid": "Plex"}` {
+			t.Fatalf("foreground app line %q", got)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("pipe didn't report Plex")
+	}
+	fmt.Fprintln(p.input, "text x\ndel bad")
+	finishPipeInput(t, p)
+	if p.sawSSAP("executeOneShot") || len(pointer.Messages()) != 0 {
+		t.Fatal("the dropped grid batch reached the TV")
+	}
+}
