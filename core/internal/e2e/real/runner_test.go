@@ -1,0 +1,785 @@
+//go:build linux || darwin
+
+package real
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/netip"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/eyadsibai/beam-tv/core/internal/contract"
+	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
+	"github.com/eyadsibai/beam-tv/core/internal/sim/lg"
+	"github.com/eyadsibai/beam-tv/core/internal/sim/sonos"
+)
+
+const syntheticOptIn = "BEAM_E2E_REAL_TEST_SIM"
+const signalChildName = "beam-e2e-real-signal-child"
+
+func TestMain(m *testing.M) {
+	if IsWatchdog(os.Args) {
+		if err := WatchdogMain(os.Args, os.Getenv, os.Stdin, os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		os.Exit(0)
+	}
+	if filepath.Base(os.Args[0]) == signalChildName {
+		os.Exit(signalFixtureChild())
+	}
+	if os.Getenv(syntheticOptIn) == "1" {
+		os.Setenv("BEAM_E2E_SIM", "1")
+		contract.Main(m, nil)
+		return
+	}
+	os.Exit(m.Run())
+}
+
+func check(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+func same(t *testing.T, got, want any) {
+	t.Helper()
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %#v, want %#v", got, want)
+	}
+}
+func includes(t *testing.T, text, part string) {
+	t.Helper()
+	if !strings.Contains(text, part) {
+		t.Fatalf("%q does not contain %q", text, part)
+	}
+}
+func lookup(values map[string]string) Lookup { return func(name string) string { return values[name] } }
+
+func fakeIntentEnv(host, beam string) map[string]string {
+	return map[string]string{"BEAM_E2E_REAL": "1", "BEAM_E2E_WOL": "1", "BEAM_E2E_HOST": host, "BEAM_E2E_BEAM": beam, "BEAM_CONTRACT_STRICT": "1"}
+}
+
+func TestDirectedDefaultRefusesBeforeLookingAtSourcePaths(t *testing.T) {
+	var lookedAt []string
+	get := func(name string) string { lookedAt = append(lookedAt, name); return "" }
+	var out bytes.Buffer
+	code := mainWithRun([]string{"beam-e2e-real"}, get, strings.NewReader(""), &out, &out,
+		func(context.Context, Intent, Sources, string, io.Writer, io.Writer) error {
+			t.Fatal("runner called without opt-in")
+			return nil
+		})
+	same(t, code, 2)
+	same(t, lookedAt, []string{"BEAM_E2E_REAL"})
+	includes(t, out.String(), "set BEAM_E2E_REAL=1 and BEAM_E2E_WOL=1")
+}
+
+func TestDirectedIntentGates(t *testing.T) {
+	valid := fakeIntentEnv("127.80.1.20", "/staged/beam")
+	intent, err := ParseIntent(lookup(valid))
+	check(t, err)
+	same(t, intent.valid, true)
+	for _, tc := range []struct{ key, value string }{
+		{"BEAM_E2E_REAL", "0"}, {"BEAM_E2E_WOL", "0"}, {"BEAM_E2E_SPEAKER", "den"}, {"BEAM_E2E_NETNS", "1"},
+		{"BEAM_E2E_SIM", "1"}, {"CI", "true"}, {"GITHUB_ACTIONS", "true"}, {"BEAM_E2E_HOST", ""},
+		{"BEAM_E2E_HOST", "LGwebOSTV.local"}, {"BEAM_E2E_HOST", "::1"}, {"BEAM_E2E_HOST", "0.0.0.0"},
+		{"BEAM_E2E_HOST", "224.0.0.1"}, {"BEAM_E2E_HOST", "255.255.255.255"}, {"BEAM_E2E_BEAM", "beam"},
+	} {
+		t.Run(tc.key+"="+tc.value, func(t *testing.T) {
+			get := func(name string) string {
+				if name == tc.key {
+					return tc.value
+				}
+				return valid[name]
+			}
+			if got, err := ParseIntent(get); err == nil || got.valid {
+				t.Fatalf("unsafe invocation accepted: %s", tc.key)
+			}
+		})
+	}
+}
+
+func TestDirectedRejectsWrongArtifactBeforeScratchOrSources(t *testing.T) {
+	parent := t.TempDir()
+	fake := filepath.Join(parent, "beam")
+	check(t, os.WriteFile(fake, []byte("#!/bin/sh\nexit 0\n"), 0o700))
+	for _, artifact := range []string{fake, mustExecutable(t)} {
+		intent, err := ParseIntent(lookup(fakeIntentEnv("127.80.1.20", artifact)))
+		check(t, err)
+		_, err = prepare(context.Background(), intent, Sources{filepath.Join(parent, "nonexistent"), filepath.Join(parent, "nonexistent", "learned")}, parent)
+		if err == nil {
+			t.Fatal("accepted a wrong staged binary")
+		}
+		includes(t, err.Error(), "BEAM_E2E_BEAM must")
+		entries, err := os.ReadDir(parent)
+		check(t, err)
+		same(t, len(entries), 1)
+	}
+}
+
+func mustExecutable(t *testing.T) string {
+	t.Helper()
+	self, err := os.Executable()
+	check(t, err)
+	return self
+}
+
+func TestScratchWatchdogRefusesWrongMarker(t *testing.T) {
+	root := filepath.Join(t.TempDir(), scratchPrefix+"synthetic")
+	check(t, os.Mkdir(root, 0o700))
+	check(t, os.WriteFile(filepath.Join(root, ownerMarker), []byte("fixture"), 0o600))
+	err := WatchdogMain([]string{watchdogName, root}, lookup(map[string]string{watchdogToken: "wrong"}), strings.NewReader(""), io.Discard)
+	if err == nil {
+		t.Fatal("watchdog accepted a wrong marker")
+	}
+	if _, err = os.Stat(root); err != nil {
+		t.Fatal("watchdog deleted an unregistered directory")
+	}
+}
+
+func TestScratchWatchdogStartRejectsUnregisteredDirectory(t *testing.T) {
+	root := filepath.Join(t.TempDir(), scratchPrefix+"synthetic")
+	check(t, os.Mkdir(root, 0o700))
+	root, err := filepath.EvalSymlinks(root)
+	check(t, err)
+	check(t, os.WriteFile(filepath.Join(root, ownerMarker), []byte("fixture"), 0o600))
+	w, err := contract.StartScratchWatchdog(mustExecutable(t), watchdogName, root, []string{
+		watchdogToken + "=wrong", "PATH=/usr/bin:/bin", "HOME=/nonexistent",
+	})
+	if err == nil {
+		w.Finish()
+		t.Fatal("scratch watchdog start accepted a child that refused its directory")
+	}
+	includes(t, err.Error(), "scratch watchdog did not confirm readiness")
+	_, err = os.Stat(root)
+	check(t, err)
+}
+
+func TestScratchWatchdogReadinessAndCleanup(t *testing.T) {
+	parent := t.TempDir()
+	root, w, err := newScratch(parent)
+	check(t, err)
+	check(t, os.WriteFile(filepath.Join(root, "fake-key"), []byte("fixture"), 0o600))
+	check(t, w.Finish())
+	if _, err = os.Stat(root); !os.IsNotExist(err) {
+		t.Fatal("watchdog did not remove its own scratch")
+	}
+	// A caller cannot substitute a different executable for the watcher.
+	if w, err = contract.StartScratchWatchdog("/bin/true", watchdogName, parent, nil); err == nil {
+		w.Finish()
+		t.Fatal("watchdog started a different executable")
+	}
+}
+
+func TestProcessCancellationAndGroupStop(t *testing.T) {
+	root, w, err := newScratch(t.TempDir())
+	check(t, err)
+	t.Cleanup(func() { check(t, w.Finish()) })
+	set := newProcessSet(root, w)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	env := []string{"HOME=" + root, "PATH=/usr/bin:/bin"}
+	p, err := set.start(ctx, []string{"/bin/sh", "-c", `touch "$HOME/started"; sleep 3; touch "$HOME/late"`}, env, childIO{})
+	check(t, err)
+	check(t, waitFor(ctx, 5*time.Second, "the group to start", func(context.Context) (bool, error) {
+		_, err := os.Stat(filepath.Join(root, "started"))
+		return err == nil, nil
+	}))
+	cancel()
+	if _, err = set.start(ctx, []string{"/bin/true"}, env, childIO{}); !errors.Is(err, context.Canceled) {
+		t.Fatal("a canceled journey started another command")
+	}
+	check(t, set.stopAll())
+	if !p.isEnded() {
+		t.Fatal("stopped group still running")
+	}
+	timer := time.NewTimer(4 * time.Second)
+	<-timer.C
+	if _, err = os.Stat(filepath.Join(root, "late")); !os.IsNotExist(err) {
+		t.Fatal("a cut-short child acted after the stop pass")
+	}
+}
+
+func requireSynthetic(t *testing.T) {
+	t.Helper()
+	if os.Getenv(syntheticOptIn) != "1" {
+		t.Skip("the directed runner's integration tests require the explicit synthetic opt-in")
+	}
+	if !contract.E2ENetwork() {
+		t.Fatal("the synthetic directed runner has no verified private loopback network")
+	}
+	if contract.OneLoopback() {
+		t.Skip(contract.TwoSimulators)
+	}
+}
+
+type fakeSetup struct {
+	name                  string
+	h                     *contract.Home
+	tv, other             *lg.Sim
+	otherBefore           lg.State
+	speaker               *sonos.Sim
+	speakerBefore         sonos.State
+	intent                Intent
+	sources               Sources
+	parent                string
+	configBytes, keyBytes []byte
+}
+
+func fakeTV(t *testing.T, wol bool) *lg.Sim {
+	t.Helper()
+	s, err := lg.Start(lg.Options{Host: contract.Loopback(t, lg.Ports...), DLNA: true, WOL: wol})
+	check(t, err)
+	t.Cleanup(func() { check(t, s.Close()) })
+	return s
+}
+
+func setupFake(t *testing.T) *fakeSetup {
+	t.Helper()
+	return setupFakeNamed(t, "living")
+}
+
+func setupFakeNamed(t *testing.T, name string) *fakeSetup {
+	t.Helper()
+	requireSynthetic(t)
+	h := contract.New(t)
+	tv, other := fakeTV(t, true), fakeTV(t, false)
+	check(t, other.Set(map[string]any{"volume": 33}))
+	speaker, err := sonos.Start(sonos.Options{Host: contract.Loopback(t, sonos.DefaultPort), Name: "Den"})
+	check(t, err)
+	t.Cleanup(func() { check(t, speaker.Close()) })
+	h.Config("BEAM_TV="+name, "BEAM_TV_"+name+"="+py.ShellQuote("lg "+tv.Host()+" mac="+lg.DefaultMAC))
+	// This is the only fixture provisioning command, through the old
+	// contract seal, in the verified network.
+	result := h.Beam("tv", "pair")
+	if result.Code != 0 {
+		t.Fatalf("pairing the fake selected LG: %d %s", result.Code, result.Err)
+	}
+	check(t, tv.Set(map[string]any{"clear": true}))
+	// The directed runner must copy only living even if the synthetic
+	// saved profile had a linked speaker and another TV.
+	h.Config("BEAM_TV="+name, "BEAM_TV_"+name+"="+py.ShellQuote("lg "+tv.Host()+" mac="+lg.DefaultMAC+" sonos=den"),
+		`BEAM_TV_bedroom="lg `+other.Host()+`"`, "BEAM_SONOS_den="+speaker.Host())
+	intent, err := ParseIntent(lookup(fakeIntentEnv(tv.Host(), h.Path("install/bin/beam"))))
+	check(t, err)
+	configDir := h.Path("config/beam")
+	configBytes, err := os.ReadFile(filepath.Join(configDir, "config"))
+	check(t, err)
+	keyBytes, err := os.ReadFile(filepath.Join(configDir, "keys", name+".lg-client-key"))
+	check(t, err)
+	// Keep the real cast service's Unix control socket within the sockaddr
+	// path limit, just as the manual runner chooses a short scratch parent.
+	parent, err := os.MkdirTemp(filepath.Dir(h.Dir), "real-")
+	check(t, err)
+	t.Cleanup(func() { check(t, os.RemoveAll(parent)) })
+	return &fakeSetup{name: name, h: h, tv: tv, other: other, otherBefore: other.State(), speaker: speaker, speakerBefore: speaker.State(), intent: intent,
+		sources: Sources{configDir, h.Path("state/beam/learned")}, parent: parent, configBytes: configBytes, keyBytes: keyBytes}
+}
+
+func (f *fakeSetup) verify(t *testing.T, before lg.State) {
+	t.Helper()
+	got := f.tv.State()
+	same(t, got.Power, before.Power)
+	same(t, got.Volume, before.Volume)
+	same(t, got.Muted, before.Muted)
+	same(t, got.App, before.App)
+	same(t, f.other.State(), f.otherBefore)
+	same(t, f.speaker.State(), f.speakerBefore)
+	gotConfig, err := os.ReadFile(filepath.Join(f.sources.ConfigDir, "config"))
+	check(t, err)
+	same(t, gotConfig, f.configBytes)
+	gotKey, err := os.ReadFile(filepath.Join(f.sources.ConfigDir, "keys", f.name+".lg-client-key"))
+	check(t, err)
+	same(t, gotKey, f.keyBytes)
+	entries, err := os.ReadDir(f.parent)
+	check(t, err)
+	same(t, len(entries), 0)
+}
+
+func TestDirectedAcceptanceAllJourneysOnFakeDevices(t *testing.T) {
+	f := setupFake(t)
+	before := f.tv.State()
+	var out, diagnostic bytes.Buffer
+	err := RunDirected(context.Background(), f.intent, f.sources, f.parent, &out, &diagnostic)
+	if err != nil {
+		t.Fatalf("directed fake journeys: %v\n%s\n%s", err, out.String(), diagnostic.String())
+	}
+	same(t, strings.Count(out.String(), "PASS "), 17)
+	if strings.Contains(out.String(), "SKIP ") {
+		t.Fatalf("unexpected fake-device skip: %s", out.String())
+	}
+	includes(t, diagnostic.String(), "e2e: beam mute took ")
+	includes(t, diagnostic.String(), "e2e: beam unmute took ")
+	f.verify(t, before)
+}
+
+func TestDirectedJourneyFailureRestoresAndStops(t *testing.T) {
+	f := setupFake(t)
+	before := f.tv.State()
+	var out, diag bytes.Buffer
+	failure := errors.New("fixture journey failed")
+	later := false
+	cases := []journey{
+		{"fails", func(ctx context.Context, r *runner, _ io.Writer) error {
+			if err := r.Run(ctx, "vol", "42"); err != nil {
+				return err
+			}
+			if err := r.Run(ctx, "mute"); err != nil {
+				return err
+			}
+			return failure
+		}},
+		{"must_not_run", func(context.Context, *runner, io.Writer) error { later = true; return nil }},
+	}
+	err := runJourneys(context.Background(), f.intent, f.sources, f.parent, &out, &diag, cases)
+	if !errors.Is(err, failure) {
+		t.Fatalf("expected journey failure and successful restoration: %v, %s", err, diag.String())
+	}
+	same(t, later, false)
+	f.verify(t, before)
+}
+
+func TestDirectedProfileChangeRefusesOtherFakeTV(t *testing.T) {
+	f := setupFake(t)
+	before := f.tv.State()
+	var out, diag bytes.Buffer
+	cases := []journey{{"changed_profile", func(ctx context.Context, r *runner, _ io.Writer) error {
+		text := "BEAM_TV=living\nBEAM_TV_living=" + py.ShellQuote("lg "+f.other.Host()+" mac="+lg.DefaultMAC) + "\n"
+		if err := config.WritePrivate(filepath.Join(r.root, "config", "beam", "config"), []byte(text)); err != nil {
+			return err
+		}
+		return r.Run(ctx, "vol", "42")
+	}}}
+	err := runJourneys(context.Background(), f.intent, f.sources, f.parent, &out, &diag, cases)
+	if err == nil {
+		t.Fatal("a changed scratch profile reached a device")
+	}
+	includes(t, err.Error(), "scratch config must point directly at the selected LG alone")
+	f.verify(t, before)
+}
+
+func TestDirectedRestoresScreenOffAndInitiallyOff(t *testing.T) {
+	for _, power := range []string{"Screen Off", "off", "Active Standby"} {
+		t.Run(power, func(t *testing.T) {
+			f := setupFake(t)
+			if power == "Active Standby" {
+				check(t, f.tv.Set(map[string]any{"quick_start": true}))
+			}
+			check(t, f.tv.Set(map[string]any{"power": power, "volume": 22, "muted": true}))
+			before := f.tv.State()
+			var out, diag bytes.Buffer
+			err := runJourneys(context.Background(), f.intent, f.sources, f.parent, &out, &diag, []journey{{"notify", notify}})
+			if err != nil {
+				t.Fatalf("directed state %s: %v, %s, %s", power, err, out.String(), diag.String())
+			}
+			f.verify(t, before)
+		})
+	}
+}
+
+func TestDirectedRefusesMissingSavedMACBeforeTouch(t *testing.T) {
+	f := setupFake(t)
+	f.h.Config("BEAM_TV=living", `BEAM_TV_living="lg `+f.tv.Host()+`"`)
+	path := filepath.Join(f.sources.ConfigDir, "config")
+	var err error
+	f.configBytes, err = os.ReadFile(path)
+	check(t, err)
+	before := f.tv.State()
+	var out, diag bytes.Buffer
+	err = RunDirected(context.Background(), f.intent, f.sources, f.parent, &out, &diag)
+	if err == nil {
+		t.Fatal("missing MAC accepted")
+	}
+	includes(t, err.Error(), "saved MAC")
+	if strings.Contains(out.String(), "RUN ") {
+		t.Fatal("a journey ran before the wake guard")
+	}
+	f.verify(t, before)
+}
+
+func TestDirectedCastPortBusyLeavesOtherListenerAlone(t *testing.T) {
+	f := setupFake(t)
+	listener, err := net.Listen("tcp4", "0.0.0.0:8765")
+	check(t, err)
+	defer listener.Close()
+	before := f.tv.State()
+	var out, diag bytes.Buffer
+	err = runJourneys(context.Background(), f.intent, f.sources, f.parent, &out, &diag, []journey{{"cast", castFile}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	includes(t, out.String(), "SKIP cast: port 8765")
+	conn, err := net.DialTimeout("tcp4", "127.0.0.1:8765", time.Second)
+	check(t, err)
+	conn.Close()
+	f.verify(t, before)
+}
+
+// The child inherits the verified parent's private loopback network. The
+// synthetic source, binary, and write marker must all be inside that
+// parent's private test run. It cannot be used to direct a real TV.
+func signalFixtureChild() int {
+	own, err := os.Readlink("/proc/self/ns/net")
+	if err != nil || own != os.Getenv("TEST_PARENT_NETNS") {
+		return 10
+	}
+	links, err := net.Interfaces()
+	if err != nil || len(links) != 1 || links[0].Flags&net.FlagLoopback == 0 {
+		return 10
+	}
+	root := os.Getenv("TEST_FIXTURE_ROOT")
+	host := os.Getenv("TEST_FAKE_HOST")
+	ip, err := netip.ParseAddr(host)
+	if err != nil || !ip.IsLoopback() || !strings.Contains(filepath.Base(root), "beam-contract-") {
+		return 10
+	}
+	beam, source, parent, marker := os.Getenv("TEST_FAKE_BEAM"), os.Getenv("TEST_FAKE_SOURCE"), os.Getenv("TEST_FAKE_PARENT"), os.Getenv("TEST_READY")
+	for _, path := range []string{beam, source, parent, marker} {
+		if !filepath.IsAbs(path) || !inside(root, path) {
+			return 10
+		}
+	}
+	env := fakeIntentEnv(host, beam)
+	env["XDG_CONFIG_HOME"] = filepath.Join(source, "config")
+	env["XDG_STATE_HOME"] = filepath.Join(source, "state")
+	return mainWithRun([]string{"beam-e2e-real"}, lookup(env), os.Stdin, os.Stdout, os.Stderr,
+		func(ctx context.Context, intent Intent, sources Sources, _ string, out, diagnostic io.Writer) error {
+			caseList := []journey{{"interrupted", func(ctx context.Context, r *runner, _ io.Writer) error {
+				if err := r.Run(ctx, "vol", "42"); err != nil {
+					return err
+				}
+				if err := r.Run(ctx, "mute"); err != nil {
+					return err
+				}
+				script := "touch " + py.ShellQuote(marker) + "\nsleep 4\nexec " + py.ShellQuote(r.beam) + " vol 99"
+				p, err := r.procs.start(ctx, []string{"/bin/sh", "-c", script}, environment(r.env), childIO{})
+				if err != nil {
+					return err
+				}
+				_, err = p.wait(ctx)
+				return err
+			}}, {"must_not_run", func(context.Context, *runner, io.Writer) error {
+				return errors.New("a later journey ran after the signal")
+			}}}
+			return runJourneys(ctx, intent, sources, parent, out, diagnostic, caseList)
+		})
+}
+
+func TestDirectedSignalsStopInFlightAndRestore(t *testing.T) {
+	for _, sig := range []syscall.Signal{syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP} {
+		t.Run(sig.String(), func(t *testing.T) {
+			f := setupFake(t)
+			before := f.tv.State()
+			root := filepath.Dir(f.h.Dir)
+			marker := f.h.Path("ready-to-signal")
+			netns, err := os.Readlink("/proc/self/ns/net")
+			check(t, err)
+			cmd := exec.Command(mustExecutable(t))
+			cmd.Args[0] = signalChildName
+			cmd.Env = []string{"HOME=" + f.h.Dir, "TMPDIR=" + f.h.Dir, "PATH=" + os.Getenv("PATH"),
+				"TEST_PARENT_NETNS=" + netns, "TEST_FIXTURE_ROOT=" + root, "TEST_FAKE_HOST=" + f.tv.Host(),
+				"TEST_FAKE_BEAM=" + f.intent.artifact, "TEST_FAKE_SOURCE=" + f.h.Dir, "TEST_FAKE_PARENT=" + f.parent,
+				"TEST_READY=" + marker, "GORACE=atexit_sleep_ms=0"}
+			var out bytes.Buffer
+			cmd.Stdout, cmd.Stderr = &out, &out
+			check(t, cmd.Start())
+			defer func() {
+				if cmd.ProcessState == nil {
+					cmd.Process.Kill()
+					cmd.Wait()
+				}
+			}()
+			check(t, waitFor(context.Background(), 20*time.Second, "the interrupted journey to start",
+				func(context.Context) (bool, error) { _, err := os.Stat(marker); return err == nil, nil }))
+			check(t, cmd.Process.Signal(sig))
+			err = cmd.Wait()
+			var exited *exec.ExitError
+			if !errors.As(err, &exited) || exited.ExitCode() != 128+int(sig) {
+				t.Fatalf("signal child: %v: %s", err, out.String())
+			}
+			if strings.Contains(out.String(), "RUN must_not_run") {
+				t.Fatal("a later journey ran after restoration")
+			}
+			includes(t, out.String(), "final restoration completed")
+			timer := time.NewTimer(5 * time.Second)
+			<-timer.C
+			f.verify(t, before)
+		})
+	}
+}
+
+func TestDirectedAllowsExactPowerPipe(t *testing.T) {
+	r := &runner{root: "/private/scratch"}
+	r.selection.TV.Name = "living"
+	if !allowedArgs(r, []string{"tv", "pipe"}) {
+		t.Fatal("the directed power journey's exact pipe command is refused")
+	}
+	if allowedArgs(r, []string{"tv", "pipe", "unrelated"}) {
+		t.Fatal("unrelated pipe arguments accepted")
+	}
+}
+
+func TestDirectedReservedNameStatusArgv(t *testing.T) {
+	r := &runner{root: "/private/scratch"}
+	r.selection.TV.Name = "off"
+	if allowedArgs(r, []string{"off", "status"}) {
+		t.Fatal("reserved TV name could run the power command")
+	}
+	if !allowedArgs(r, []string{"-t", "off", "status"}) {
+		t.Fatal("explicit selector for reserved TV name refused")
+	}
+}
+
+func TestDirectedReservedNameJourney(t *testing.T) {
+	f := setupFakeNamed(t, "off")
+	before := f.tv.State()
+	var out, diag bytes.Buffer
+	err := runJourneys(context.Background(), f.intent, f.sources, f.parent, &out, &diag, []journey{{"device_first", deviceFirst}})
+	if err != nil {
+		t.Fatalf("reserved-name explicit selector failed: %v, %s", err, diag.String())
+	}
+	f.verify(t, before)
+}
+
+func TestDirectedAllowlistRefusesUnrelatedCommands(t *testing.T) {
+	r := &runner{root: "/private/scratch"}
+	r.selection.TV.Name = "living"
+	for _, args := range [][]string{
+		{"discover"}, {"setup"}, {"screen"}, {"firewall"}, {"sonos", "play"}, {"tv", "youtube", "video"},
+		{"tv", "shot"}, {"devmode", "status"}, {"tv", "off", "--in", "10m"}, {"-t", "bedroom", "vol", "20"},
+		{"tv", "app", "--host"}, {"cast", "https://example.com/video"}, {"cast", "/real/video.mp4"},
+		{"web", "--host", "0.0.0.0", "--port", "8765"},
+	} {
+		if allowedArgs(r, args) {
+			t.Fatalf("accepted unrelated command %q", args)
+		}
+	}
+	for _, args := range [][]string{{"-t", "liv", "vol", "12"}, {"tv", "screen", "off"}, {"web", "--host", "127.0.0.1", "--port", "8765"}, {"cast", "http://127.0.0.1:54321/beam-e2e-clip.mp4"}} {
+		if !allowedArgs(r, args) {
+			t.Fatalf("refused directed command %q", args)
+		}
+	}
+}
+
+func TestDirectedCancellationResetsProfileBeforeRestore(t *testing.T) {
+	f := setupFake(t)
+	before := f.tv.State()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var out, diag bytes.Buffer
+	cases := []journey{{"change_and_cancel", func(ctx context.Context, r *runner, _ io.Writer) error {
+		if err := r.Run(ctx, "vol", "42"); err != nil {
+			return err
+		}
+		text := "BEAM_TV=living\nBEAM_TV_living=" + py.ShellQuote("lg "+f.other.Host()+" mac="+lg.DefaultMAC) + "\n"
+		if err := config.WritePrivate(filepath.Join(r.root, "config", "beam", "config"), []byte(text)); err != nil {
+			return err
+		}
+		cancel()
+		return ctx.Err()
+	}}}
+	err := runJourneys(ctx, f.intent, f.sources, f.parent, &out, &diag, cases)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected cancellation: %v, %s", err, diag.String())
+	}
+	includes(t, diag.String(), "final restoration completed")
+	f.verify(t, before)
+}
+
+func TestDirectedResetRefusesLinkedProfile(t *testing.T) {
+	for _, kind := range []string{"file symlink", "directory symlink", "hard link"} {
+		t.Run(kind, func(t *testing.T) {
+			root := t.TempDir()
+			private := filepath.Join(root, "scratch")
+			configDir := filepath.Join(private, "config", "beam")
+			outside := filepath.Join(root, "other")
+			check(t, os.MkdirAll(configDir, 0o700))
+			check(t, os.Mkdir(outside, 0o700))
+			outsideFile := filepath.Join(outside, "config")
+			check(t, os.WriteFile(outsideFile, []byte("unrelated fixture"), 0o600))
+			path := filepath.Join(configDir, "config")
+			switch kind {
+			case "file symlink":
+				check(t, os.Symlink(outsideFile, path))
+			case "directory symlink":
+				check(t, os.Remove(configDir))
+				check(t, os.Symlink(outside, configDir))
+			case "hard link":
+				check(t, os.Link(outsideFile, path))
+			}
+			r := &runner{root: private}
+			r.selection.TV.Name = "living"
+			r.selection.TV.Host = "127.80.1.20"
+			if err := r.UnlinkSpeaker(); err == nil {
+				t.Fatal("the reset accepted a linked profile")
+			}
+			got, err := os.ReadFile(outsideFile)
+			check(t, err)
+			same(t, string(got), "unrelated fixture")
+		})
+	}
+}
+
+func TestLinkInterpreterOnlyForEnvPython(t *testing.T) {
+	root := t.TempDir()
+	tools := filepath.Join(root, "tools")
+	check(t, os.Mkdir(tools, 0o700))
+	dir := filepath.Join(root, "real-tools")
+	check(t, os.Mkdir(dir, 0o700))
+	interpreter := filepath.Join(dir, "python3.14")
+	check(t, os.WriteFile(interpreter, []byte("fixture executable"), 0o700))
+	check(t, os.Symlink(interpreter, filepath.Join(dir, "python3")))
+	t.Setenv("PATH", dir)
+	r := &runner{root: root, strict: true}
+	for _, tc := range []struct {
+		name, header string
+		needs        bool
+	}{
+		{"native", "standalone executable", false}, {"absolute interpreter", "#!/usr/bin/python3\n", false}, {"env interpreter", "#!/usr/bin/env python3\n", true}, {"env split interpreter", "#!/usr/bin/env -S python3 -I\n", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			check(t, os.WriteFile(filepath.Join(tools, "yt-dlp"), []byte(tc.header), 0o700))
+			link := filepath.Join(tools, "python3")
+			cleanup, err := r.linkInterpreter()
+			check(t, err)
+			if tc.needs {
+				target, err := os.Readlink(link)
+				check(t, err)
+				same(t, target, interpreter)
+			} else if _, err = os.Lstat(link); !os.IsNotExist(err) {
+				t.Fatal("an unneeded interpreter appeared")
+			}
+			check(t, cleanup())
+			if _, err = os.Lstat(link); !os.IsNotExist(err) {
+				t.Fatal("the link interpreter remained installed")
+			}
+		})
+	}
+}
+
+func TestDirectedCastLocalLinksOnFakeDevices(t *testing.T) {
+	f := setupFake(t)
+	before := f.tv.State()
+	var out, diag bytes.Buffer
+	err := runJourneys(context.Background(), f.intent, f.sources, f.parent, &out, &diag, []journey{{"cast_link", castLink}, {"web_cast", webCast}})
+	if err != nil {
+		t.Fatalf("directed local links: %v\n%s\n%s", err, out.String(), diag.String())
+	}
+	same(t, strings.Count(out.String(), "PASS "), 3)
+	f.verify(t, before)
+}
+
+func TestLinkInterpreterRefusesExecutableFIFO(t *testing.T) {
+	root := t.TempDir()
+	tools := filepath.Join(root, "tools")
+	check(t, os.Mkdir(tools, 0o700))
+	path := filepath.Join(tools, "yt-dlp")
+	check(t, syscall.Mkfifo(path, 0o700))
+	r := &runner{root: root, strict: true}
+	done := make(chan error, 1)
+	go func() {
+		cleanup, err := r.linkInterpreter()
+		if err == nil {
+			err = cleanup()
+		}
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("accepted a nonregular yt-dlp")
+		}
+	case <-time.After(time.Second):
+		// Release the planted blocking open so the regression leaves no
+		// goroutine or FIFO writer behind, even when the assertion fails.
+		writer, err := os.OpenFile(path, os.O_WRONLY|syscall.O_NONBLOCK, 0)
+		check(t, err)
+		check(t, writer.Close())
+		select {
+		case <-done:
+		case <-time.After(time.Second):
+			t.Fatal("FIFO read did not unblock after writer cleanup")
+		}
+		t.Fatal("the yt-dlp header inspection blocked on a nonregular executable")
+	}
+}
+
+func TestLinkInterpreterRefusesNonregularPython(t *testing.T) {
+	root := t.TempDir()
+	tools := filepath.Join(root, "tools")
+	check(t, os.Mkdir(tools, 0o700))
+	check(t, os.WriteFile(filepath.Join(tools, "yt-dlp"), []byte("#!/usr/bin/env python3\n"), 0o700))
+	dir := filepath.Join(root, "real-tools")
+	check(t, os.Mkdir(dir, 0o700))
+	check(t, syscall.Mkfifo(filepath.Join(dir, "python3"), 0o700))
+	t.Setenv("PATH", dir)
+	r := &runner{root: root, strict: true}
+	cleanup, err := r.linkInterpreter()
+	if err == nil {
+		check(t, cleanup())
+		t.Fatal("accepted a nonregular Python interpreter")
+	}
+}
+
+func TestLinkInterpreterSkipsVersionManagerShim(t *testing.T) {
+	root := t.TempDir()
+	tools := filepath.Join(root, "tools")
+	shims := filepath.Join(root, "shims")
+	realTools := filepath.Join(root, "bin")
+	for _, dir := range []string{tools, shims, realTools} {
+		check(t, os.Mkdir(dir, 0o700))
+	}
+	check(t, os.WriteFile(filepath.Join(tools, "yt-dlp"), []byte("#!/usr/bin/env python3\n"), 0o700))
+	manager := filepath.Join(shims, "mise")
+	check(t, os.WriteFile(manager, []byte("version manager fixture"), 0o700))
+	check(t, os.Symlink(manager, filepath.Join(shims, "python3")))
+	interpreter := filepath.Join(realTools, "python3.14")
+	check(t, os.WriteFile(interpreter, []byte("python fixture"), 0o700))
+	check(t, os.Symlink(interpreter, filepath.Join(realTools, "python3")))
+	t.Setenv("PATH", shims+string(os.PathListSeparator)+realTools)
+	r := &runner{root: root, strict: true}
+	cleanup, err := r.linkInterpreter()
+	check(t, err)
+	defer func() { check(t, cleanup()) }()
+	target, err := os.Readlink(filepath.Join(tools, "python3"))
+	check(t, err)
+	same(t, target, interpreter)
+}
+
+func TestLinkInterpreterSkipsInaccessibleExecutable(t *testing.T) {
+	root := t.TempDir()
+	tools := filepath.Join(root, "tools")
+	denied := filepath.Join(root, "denied")
+	usable := filepath.Join(root, "usable")
+	for _, dir := range []string{tools, denied, usable} {
+		check(t, os.Mkdir(dir, 0o700))
+	}
+	check(t, os.WriteFile(filepath.Join(tools, "yt-dlp"), []byte("#!/usr/bin/env python3\n"), 0o700))
+	first := filepath.Join(denied, "python3")
+	check(t, os.WriteFile(first, []byte("fixture"), 0o001))
+	if _, err := exec.LookPath(first); err == nil {
+		t.Skip("test user can execute a file with only other execute permission")
+	}
+	want := filepath.Join(usable, "python3")
+	check(t, os.WriteFile(want, []byte("fixture"), 0o700))
+	t.Setenv("PATH", denied+string(os.PathListSeparator)+usable)
+	r := &runner{root: root, strict: true}
+	cleanup, err := r.linkInterpreter()
+	check(t, err)
+	defer func() { check(t, cleanup()) }()
+	target, err := os.Readlink(filepath.Join(tools, "python3"))
+	check(t, err)
+	same(t, target, want)
+}

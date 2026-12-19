@@ -1,0 +1,553 @@
+//go:build linux || darwin
+
+package real
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+)
+
+type journey struct {
+	name string
+	run  func(context.Context, *runner, io.Writer) error
+}
+
+var directedJourneys = []journey{
+	{"volume_up_down_set", volumeUpDownSet},
+	{"mute_and_unmute", muteAndUnmute},
+	{"sleep_timer_set_and_cancel", sleepTimerCancel},
+	{"apps_list_open_and_close", appsListOpenClose},
+	{"inputs_list_switch_and_back", inputsListSwitchBack},
+	{"key_presses", keyPresses},
+	{"remote_in_a_terminal", remoteInTerminal},
+	{"notify", notify},
+	{"device_first_t_beam_tv_and_use", deviceFirst},
+	{"web_tvs_needs_the_token", webTVsNeedsToken},
+	{"youtube_search_on_tv", youtubeSearch},
+	{"power_off_then_status_and_pipe_say_off", powerOffAndWake},
+	{"power_on_with_wake_on_lan", powerOffAndWake},
+	{"cast_a_file_and_stop", castFile},
+	{"cast_a_link_and_stop", castLink},
+	{"web_cast_with_the_token", webCast},
+}
+
+type skipped struct{ reason string }
+
+func (s skipped) Error() string { return s.reason }
+
+func (r *runner) need(ok bool, reason string) error {
+	if ok {
+		return nil
+	}
+	if r.strict {
+		return errors.New(reason + " (BEAM_CONTRACT_STRICT is set)")
+	}
+	return skipped{reason}
+}
+
+func expect(ok bool, what string) error {
+	if ok {
+		return nil
+	}
+	return errors.New(what)
+}
+
+func waitFor(ctx context.Context, limit time.Duration, what string, condition func(context.Context) (bool, error)) error {
+	deadline, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
+	for deadline.Err() == nil {
+		ok, err := condition(deadline)
+		if err != nil {
+			return err
+		}
+		if ok {
+			return nil
+		}
+		timer := time.NewTimer(100 * time.Millisecond)
+		select {
+		case <-deadline.Done():
+			timer.Stop()
+		case <-timer.C:
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return fmt.Errorf("timed out after %v waiting for %s", limit, what)
+}
+
+func (r *runner) waitTV(ctx context.Context, limit time.Duration, what string, condition func(statusSnapshot) bool) error {
+	return waitFor(ctx, limit, what, func(ctx context.Context) (bool, error) {
+		tv, err := r.status(ctx)
+		return err == nil && condition(tv), err
+	})
+}
+
+func (r *runner) waitVolume(ctx context.Context, value int) error {
+	return r.waitTV(ctx, 20*time.Second, "the volume to change", func(tv statusSnapshot) bool {
+		return tv.Volume != nil && *tv.Volume == value
+	})
+}
+
+func (r *runner) waitMute(ctx context.Context, value bool) error {
+	return r.waitTV(ctx, 20*time.Second, "mute to change", func(tv statusSnapshot) bool {
+		return tv.Muted != nil && *tv.Muted == value
+	})
+}
+
+func (r *runner) waitApp(ctx context.Context, limit time.Duration, app string) error {
+	return r.waitTV(ctx, limit, "the requested app on screen", func(tv statusSnapshot) bool { return tv.App == app })
+}
+
+func volumeUpDownSet(ctx context.Context, r *runner, _ io.Writer) error {
+	tv, err := r.status(ctx)
+	if err != nil {
+		return err
+	}
+	if tv.Volume == nil {
+		return errors.New("the TV didn't report its volume")
+	}
+	original := *tv.Volume
+	base := min(max(original, 2), 98)
+	if base != original {
+		if err = r.Run(ctx, "vol", strconv.Itoa(base)); err != nil {
+			return err
+		}
+	}
+	for _, step := range []struct {
+		arg   string
+		level int
+	}{{"up", base + 1}, {"down", base}, {strconv.Itoa(base + 2), base + 2}} {
+		if err = r.Run(ctx, "vol", step.arg); err != nil {
+			return err
+		}
+		if err = r.waitVolume(ctx, step.level); err != nil {
+			return err
+		}
+	}
+	result, err := r.ok(ctx, "vol")
+	if err != nil {
+		return err
+	}
+	fields := strings.Fields(result.Out)
+	if len(fields) < 2 || fields[0] != "volume:" || fields[1] != strconv.Itoa(base+2) {
+		return errors.New("beam vol did not report the set volume")
+	}
+	tv, err = r.status(ctx)
+	if err != nil {
+		return err
+	}
+	if tv.Volume == nil || *tv.Volume != base+2 {
+		return errors.New("status did not report the set volume")
+	}
+	if err = r.Run(ctx, "vol", strconv.Itoa(original)); err != nil {
+		return err
+	}
+	return r.waitVolume(ctx, original)
+}
+
+func muteAndUnmute(ctx context.Context, r *runner, diagnostic io.Writer) error {
+	tv, err := r.status(ctx)
+	if err != nil {
+		return err
+	}
+	if tv.Muted == nil {
+		return errors.New("the TV didn't report mute")
+	}
+	original := *tv.Muted
+	started := time.Now()
+	if err = r.Run(ctx, "mute"); err != nil {
+		return err
+	}
+	fmt.Fprintf(diagnostic, "e2e: beam mute took %.3fs\n", time.Since(started).Seconds())
+	if err = r.waitMute(ctx, true); err != nil {
+		return err
+	}
+	result, err := r.ok(ctx, "vol")
+	if err != nil {
+		return err
+	}
+	if err = expect(strings.Contains(result.Out, "(muted)"), "beam vol did not say muted"); err != nil {
+		return err
+	}
+	tv, err = r.status(ctx)
+	if err != nil {
+		return err
+	}
+	if err = expect(tv.Muted != nil && *tv.Muted, "status did not say muted"); err != nil {
+		return err
+	}
+	started = time.Now()
+	if err = r.Run(ctx, "unmute"); err != nil {
+		return err
+	}
+	fmt.Fprintf(diagnostic, "e2e: beam unmute took %.3fs\n", time.Since(started).Seconds())
+	if err = r.waitMute(ctx, false); err != nil {
+		return err
+	}
+	result, err = r.ok(ctx, "vol")
+	if err != nil {
+		return err
+	}
+	if err = expect(!strings.Contains(result.Out, "muted"), "beam vol still says muted"); err != nil {
+		return err
+	}
+	if original {
+		return r.Run(ctx, "mute")
+	}
+	return nil
+}
+
+func sleepTimerCancel(ctx context.Context, r *runner, _ io.Writer) error {
+	// No timer is armed on physical equipment: an abrupt kill could
+	// otherwise leave it to fire after the acceptance run.
+	result, err := r.ok(ctx, "tv", "off", "--cancel")
+	if err != nil {
+		return err
+	}
+	if result.Out != r.selection.TV.Name+" has no sleep timer\n" {
+		return errors.New("beam did not say the selected TV has no sleep timer")
+	}
+	tv, err := r.status(ctx)
+	if err != nil {
+		return err
+	}
+	return expect(tv.SleepIn == nil, "status still has a sleep timer")
+}
+
+func appsListOpenClose(ctx context.Context, r *runner, _ io.Writer) error {
+	tv, err := r.status(ctx)
+	if err != nil {
+		return err
+	}
+	before := tv.App
+	result, err := r.ok(ctx, "tv", "apps", "--json")
+	if err != nil {
+		return err
+	}
+	var apps []struct {
+		ID   string `json:"id"`
+		Name string `json:"name"`
+	}
+	if err = json.Unmarshal([]byte(result.Out), &apps); err != nil {
+		return errors.New("beam tv apps did not return the app list")
+	}
+	name := ""
+	for _, app := range apps {
+		if app.ID == browserApp {
+			name = app.Name
+			break
+		}
+	}
+	if name == "" {
+		return skipped{"this TV has no Web Browser app (the built-in app these tests open and close)"}
+	}
+	if before == browserApp {
+		return skipped{"the TV's Web Browser is already on screen; open something else, then run this again"}
+	}
+	result, err = r.ok(ctx, "tv", "apps")
+	if err != nil {
+		return err
+	}
+	if !strings.Contains(result.Out, name) {
+		return errors.New("the browser was absent from the plain app list")
+	}
+	if err = r.Run(ctx, "apps"); err != nil {
+		return err
+	}
+	result, err = r.ok(ctx, "tv", "app", browserApp)
+	if err != nil {
+		return err
+	}
+	if result.Out != "launched "+name+"\n" {
+		return errors.New("beam did not report launching the Web Browser")
+	}
+	if err = r.waitApp(ctx, 20*time.Second, browserApp); err != nil {
+		return err
+	}
+	tv, err = r.status(ctx)
+	if err != nil {
+		return err
+	}
+	if tv.App != browserApp {
+		return errors.New("status did not show the Web Browser")
+	}
+	result, err = r.ok(ctx, "tv", "close", browserApp)
+	if err != nil {
+		return err
+	}
+	if !strings.HasPrefix(result.Out, "closed "+name+"\n") {
+		return errors.New("beam did not report closing the Web Browser")
+	}
+	return r.waitApp(ctx, 20*time.Second, before)
+}
+
+var inputLine = regexp.MustCompile(`^(HDMI_\d)\b`)
+
+func inputsListSwitchBack(ctx context.Context, r *runner, _ io.Writer) error {
+	tv, err := r.status(ctx)
+	if err != nil {
+		return err
+	}
+	before := tv.App
+	result, err := r.ok(ctx, "tv", "input")
+	if err != nil {
+		return err
+	}
+	var inputs, plugged []string
+	for line := range strings.Lines(result.Out) {
+		m := inputLine.FindStringSubmatch(line)
+		if m == nil {
+			continue
+		}
+		inputs = append(inputs, m[1])
+		if !strings.Contains(line, "nothing connected") {
+			plugged = append(plugged, m[1])
+		}
+	}
+	if len(inputs) == 0 {
+		return errors.New("the TV did not report HDMI inputs")
+	}
+	target := ""
+	for _, id := range append(plugged, inputs...) {
+		if "com.webos.app."+strings.ToLower(strings.ReplaceAll(id, "_", "")) != before {
+			target = id
+			break
+		}
+	}
+	if target == "" {
+		return errors.New("the TV did not report another HDMI input")
+	}
+	number := strings.TrimPrefix(target, "HDMI_")
+	app := hdmiApp + number
+	result, err = r.ok(ctx, "tv", "input", number)
+	if err != nil {
+		return err
+	}
+	if !strings.HasPrefix(result.Out, "switched to "+target) {
+		return errors.New("beam did not report switching input")
+	}
+	if err = r.waitApp(ctx, 20*time.Second, app); err != nil {
+		return err
+	}
+	tv, err = r.status(ctx)
+	if err != nil {
+		return err
+	}
+	if tv.App != app {
+		return errors.New("status did not report the new input")
+	}
+	if strings.HasPrefix(before, hdmiApp) {
+		err = r.Run(ctx, "tv", "input", strings.TrimPrefix(before, hdmiApp))
+	} else {
+		err = r.Run(ctx, "tv", "app", before)
+	}
+	if err != nil {
+		return err
+	}
+	return r.waitApp(ctx, 20*time.Second, before)
+}
+
+func keyPresses(ctx context.Context, r *runner, _ io.Writer) error {
+	for _, args := range [][]string{{"tv", "key", "RIGHT", "LEFT", "UP", "DOWN"}, {"tv", "key", "HOME"}, {"tv", "key", "BACK"}} {
+		if err := r.Run(ctx, args...); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func notify(ctx context.Context, r *runner, _ io.Writer) error {
+	return r.Run(ctx, "tv", "notify", "beam e2e test")
+}
+
+func deviceFirst(ctx context.Context, r *runner, _ io.Writer) error {
+	tv, err := r.status(ctx)
+	if err != nil {
+		return err
+	}
+	if tv.Volume == nil {
+		return errors.New("the TV didn't report its volume")
+	}
+	original := *tv.Volume
+	base := min(max(original, 2), 98)
+	name := r.selection.TV.Name
+	result, err := r.ok(ctx, "-t", name, "status")
+	if err != nil {
+		return err
+	}
+	if !strings.Contains(result.Out, "power:") {
+		return errors.New("named TV status did not show its power")
+	}
+	prefix := name
+	if len(prefix) > 1 {
+		prefix = prefix[:len(prefix)-1]
+	}
+	for _, step := range []struct {
+		args  []string
+		env   map[string]string
+		level int
+	}{
+		{[]string{"-t", prefix, "vol", strconv.Itoa(base + 1)}, nil, base + 1},
+		{[]string{"-t", name, "vol", strconv.Itoa(base - 1)}, nil, base - 1},
+		{[]string{"vol", strconv.Itoa(base + 2)}, map[string]string{"BEAM_TV": name}, base + 2},
+	} {
+		result, err = r.beamResult(ctx, 90*time.Second, step.env, step.args...)
+		if err != nil {
+			return err
+		}
+		if result.Code != 0 {
+			return errors.New("selected TV volume command failed")
+		}
+		if err = r.waitVolume(ctx, step.level); err != nil {
+			return err
+		}
+	}
+	result, err = r.ok(ctx, "use", name)
+	if err != nil {
+		return err
+	}
+	if result.Out != "commands now go to "+name+"\n" {
+		return errors.New("beam use did not select the saved TV")
+	}
+	if err = r.Run(ctx, "vol", strconv.Itoa(original)); err != nil {
+		return err
+	}
+	return r.waitVolume(ctx, original)
+}
+
+func youtubeSearch(ctx context.Context, r *runner, _ io.Writer) error {
+	tv, err := r.status(ctx)
+	if err != nil {
+		return err
+	}
+	before := tv.App
+	if before == youtubeApp {
+		return skipped{"YouTube is already on screen; closing it cannot restore the previous app"}
+	}
+	result, err := r.beamResult(ctx, 120*time.Second, nil, "youtube", "search", "--on-tv", searchText)
+	if err != nil {
+		return err
+	}
+	if result.Code != 0 || result.Out != "the results are on the TV: pick one with the arrows\n" {
+		return errors.New("the native YouTube search did not report results on the TV")
+	}
+	if err = r.waitApp(ctx, 30*time.Second, youtubeApp); err != nil {
+		return err
+	}
+	if err = r.Run(ctx, "tv", "close", "youtube"); err != nil {
+		return err
+	}
+	return r.waitApp(ctx, 30*time.Second, before)
+}
+
+func standbyPower(power string) bool {
+	switch strings.ToLower(power) {
+	case "active standby", "standby", "suspend", "off", "power off":
+		return true
+	default:
+		return false
+	}
+}
+
+func powerOffAndWake(ctx context.Context, r *runner, _ io.Writer) error {
+	if err := r.Run(ctx, "off"); err != nil {
+		return err
+	}
+	if err := r.waitTV(ctx, 30*time.Second, "the TV to turn off", func(tv statusSnapshot) bool { return !tv.IsOn() }); err != nil {
+		return err
+	}
+	tv, err := r.status(ctx)
+	if err != nil {
+		return err
+	}
+	if tv.On {
+		return errors.New("status still says the TV is on")
+	}
+	result, err := r.ok(ctx, "status")
+	if err != nil {
+		return err
+	}
+	if !tv.Reachable {
+		if !strings.Contains(result.Err, "not reachable") || !strings.Contains(result.Err, "Is it on?") || tv.Volume != nil {
+			return errors.New("status did not report the unreachable TV")
+		}
+	} else if !standbyPower(tv.Power) || !strings.Contains(result.Out, "power:   "+tv.reportedPower+"\n") {
+		return errors.New("status did not report the TV's standby state")
+	}
+	if err = r.pipeOff(ctx, tv.Reachable); err != nil {
+		return err
+	}
+	result, err = r.ok(ctx, "on")
+	if err != nil {
+		return err
+	}
+	if !strings.Contains(result.Out, "wake packet sent") {
+		return errors.New("beam on did not report a wake packet")
+	}
+	result, err = r.beamResult(ctx, 60*time.Second, nil, "wait-tv", "40")
+	if err != nil {
+		return err
+	}
+	if result.Code != 0 || !strings.Contains(result.Out, "waiting for the TV") {
+		return errors.New("beam wait-tv did not wait for the TV")
+	}
+	if err = r.waitTV(ctx, 40*time.Second, "the TV to come on", func(tv statusSnapshot) bool { return tv.IsOn() }); err != nil {
+		return err
+	}
+	tv, err = r.status(ctx)
+	if err != nil {
+		return err
+	}
+	if !tv.Reachable || !tv.On || tv.Power != "Active" {
+		return errors.New("status did not report the awakened TV")
+	}
+	result, err = r.ok(ctx, "status")
+	if err != nil {
+		return err
+	}
+	return expect(strings.Contains(result.Out, "power:   Active"), "beam status did not say Active")
+}
+
+func (r *runner) pipeOff(ctx context.Context, reachable bool) (err error) {
+	p, err := r.start(ctx, []string{"tv", "pipe"}, nil, childIO{keepInput: true})
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, p.stop()) }()
+	limit := 5 * time.Second
+	if reachable {
+		limit = 15 * time.Second
+	}
+	err = waitFor(ctx, limit, "the pipe's power line", func(context.Context) (bool, error) {
+		out := p.output()
+		if !reachable {
+			line, _, found := strings.Cut(out, "\n")
+			if !found {
+				return false, nil
+			}
+			var got map[string]any
+			if err := json.Unmarshal([]byte(line), &got); err != nil {
+				return false, err
+			}
+			return len(got) == 1 && got["power"] == "off", nil
+		}
+		for line := range strings.Lines(out) {
+			var data map[string]any
+			if json.Unmarshal([]byte(line), &data) == nil {
+				if power, ok := data["power"].(string); ok {
+					return standbyPower(power), nil
+				}
+			}
+		}
+		return false, nil
+	})
+	return err
+}

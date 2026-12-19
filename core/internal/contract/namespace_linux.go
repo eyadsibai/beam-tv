@@ -213,6 +213,11 @@ func enterNamespace() error {
 		if err := allowE2EWakePorts(); err != nil {
 			return err
 		}
+		if directedSyntheticWake() {
+			if err := allowDirectedE2EBroadcast(); err != nil {
+				return err
+			}
+		}
 	}
 	// Sunshine's ports (screen's port() and the ones beside it that Busy tries) are given to no
 	// connection out: beam screen won't start Sunshine while one is taken. A reservation is a
@@ -302,6 +307,9 @@ var resolverNetwork = sync.OnceValue(func() error {
 	links, routes, err := labRead(ip)
 	if err != nil {
 		return err
+	}
+	if directedSyntheticWake() {
+		return checkDirectedE2ENetwork(links, routes, true, answers)
 	}
 	if err := whyNotSealed(links, routes, answers); err != nil {
 		return err
