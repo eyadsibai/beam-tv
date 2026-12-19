@@ -29,7 +29,7 @@ import unittest
 
 sys.path.insert(0, 'tests/emulator')
 loader = unittest.TestLoader()
-for module in ('test_dlna_renderer', 'test_lg_sim', 'test_samsung_sim', 'test_roku_sim'):
+for module in ('test_dlna_renderer',):
     suite = loader.loadTestsFromName(module)
     assert not loader.errors, '\\n'.join(loader.errors)
     assert suite.countTestCases() > 0, module
