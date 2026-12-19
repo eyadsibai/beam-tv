@@ -5,6 +5,7 @@ package websend
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -12,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -23,6 +25,7 @@ import (
 const (
 	extension = "chrome-extension://abcdefghijklmnopabcdefghijklmnop"
 	video     = "https://example.com/v.mp4"
+	webPort   = 18770
 )
 
 type castCall struct {
@@ -74,13 +77,12 @@ func newWeb(t *testing.T) *web {
 			t.Errorf("unexpected tools: %q (%v)", data, err)
 		}
 	})
-	host := contract.Loopback(t)
-	listener, err := net.Listen("tcp4", net.JoinHostPort(host, "0"))
-	must(t, err)
-	addr := listener.Addr().String()
-	_, port, err := net.SplitHostPort(addr)
-	must(t, err)
-	must(t, listener.Close())
+	// The packaged web command cannot inherit a listener or bind port zero.
+	// Keep the fixed-port simulator turn until our process has been reaped,
+	// rather than releasing an ephemeral port before starting it.
+	host := contract.Loopback(t, webPort)
+	port := strconv.Itoa(webPort)
+	addr := net.JoinHostPort(host, port)
 	p := h.Start("web", "--host", host, "--port", port)
 	p.CloseInput()
 	t.Cleanup(func() {
@@ -98,23 +100,52 @@ func newWeb(t *testing.T) *web {
 	}
 	w := &web{t: t, Home: h, client: client, url: "http://" + addr}
 	h.Until("beam web to listen", func() bool {
-		if p.Ended() {
-			t.Fatalf("web exited before listening: %s", p.Err())
-		}
-		resp, err := client.Get(w.url + "/icon.svg")
-		if err != nil {
-			return false
-		}
-		resp.Body.Close()
-		return resp.StatusCode == http.StatusOK
+		ready, err := w.ready(p)
+		must(t, err)
+		return ready
 	})
-	key, err := os.ReadFile(h.Path("state/beam/web-token"))
-	must(t, err)
-	w.token = strings.TrimSpace(string(key))
-	if w.token == "" {
-		t.Fatal("beam web did not save a key")
-	}
 	return w
+}
+
+func (w *web) ready(p *contract.Process) (bool, error) {
+	// The already-running path also saves a token and prints a link. Only
+	// the process that actually bound the port says how to stop its server.
+	out := p.Out()
+	if strings.Contains(out, "beam web is already running") {
+		return false, errors.New("another beam web has the fixture port")
+	}
+	if p.Ended() {
+		return false, errors.New("web exited before listening")
+	}
+	if !strings.Contains(out, "Ctrl+C stops it.") {
+		return false, nil
+	}
+	key, err := os.ReadFile(w.Path("state/beam/web-token"))
+	if err != nil {
+		return false, err
+	}
+	token := strings.TrimSpace(string(key))
+	if token == "" {
+		return false, errors.New("beam web did not save a key")
+	}
+	// A public icon is not proof that this scratch home's web server is
+	// listening. Pair through the same authenticated path as the real tests.
+	req, err := http.NewRequest(http.MethodGet, w.url+"/tvs", nil)
+	if err != nil {
+		return false, err
+	}
+	req.Header.Set("Origin", extension)
+	req.Header.Set("X-Beam-Token", token)
+	resp, err := w.client.Do(req)
+	if err != nil {
+		return false, nil
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || p.Ended() {
+		return false, fmt.Errorf("web did not accept its own key (HTTP %d)", resp.StatusCode)
+	}
+	w.token = token
+	return true, nil
 }
 
 type response struct {
@@ -213,6 +244,47 @@ func must(t *testing.T, err error) {
 	t.Helper()
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+// Force the port selection race without relying on the kernel to choose the
+// same ephemeral port. The second real command reports "already running" and
+// makes its own key; a QR stand-in keeps it alive while readiness is checked.
+func TestReadinessRejectsAnotherWebServersPort(t *testing.T) {
+	w := newWeb(t)
+	other := contract.New(t)
+	other.Config("BEAM_TV=living", `BEAM_TV_living="lg 127.0.0.20"`)
+	other.Stub("qrencode", `cat >/dev/null; : > "$HOME/qr-blocked"
+while [ ! -e "$HOME/qr-release" ]; do sleep 0.02; done`)
+	host, port, err := net.SplitHostPort(strings.TrimPrefix(w.url, "http://"))
+	must(t, err)
+	p := other.Start("web", "--host", host, "--port", port)
+	p.CloseInput()
+	t.Cleanup(func() {
+		other.File("qr-release", "", 0o600)
+		other.Until("the second web command to exit", p.Ended)
+		if p.Wait().Code != 0 {
+			t.Error("the second web command did not report the existing server")
+		}
+	})
+	other.Until("the second web command to report the existing server", func() bool {
+		_, err := os.Stat(other.Path("qr-blocked"))
+		return err == nil && strings.HasPrefix(p.Out(), "beam web is already running.")
+	})
+	if p.Ended() {
+		t.Fatal("the second process was not held at the QR stand-in")
+	}
+	key, err := os.ReadFile(other.Path("state/beam/web-token"))
+	must(t, err)
+	loser := &web{t: t, Home: other, client: w.client, url: w.url, token: strings.TrimSpace(string(key))}
+	if loser.token == "" || loser.token == w.token {
+		t.Fatal("the second scratch home did not keep an independent key")
+	}
+	loser.cast(object{"url": "https://youtu.be/aqz-KE-bpKQ?si=abc", "start": 83}).want(t, 403,
+		`{"ok":false,"error":"pairing rejected: the key is wrong or out of date"}`)
+	w.wantCasts()
+	if ready, err := loser.ready(p); ready || err == nil {
+		t.Errorf("the rival server passed the second command's readiness check: ready=%v, err=%v", ready, err)
 	}
 }
 
