@@ -5,74 +5,87 @@ import (
 	"fmt"
 	"net"
 	"os"
-	"os/exec"
+	"path/filepath"
 	"reflect"
 	"runtime"
-	"strings"
 	"syscall"
 	"testing"
 )
 
-// The inputs every helper is checked on, against CPython itself when python3 is here.
-var samples = []string{
-	"", "a", "it's", `say "hi"`, `both ' and "`, "tab\there", "nl\n", "\x00\x1f\x7f", "caf\u00e9", "\u00ad\u200b",
-	"\U0001f4fa tv", "\u0130STANBUL", "\u039f\u0394\u039f\u03a3 \u03a3", "  spaced\u3000", "a\x1cb\x1dc\u0085d\u2028e\r\nf\rg",
-	"a@b%c+d=e:f,g.h/i-j_k", "x y", "\u0665\u0660", "\u00b2",
-	"\u00aa\u03a3", "A\u03a3\u2018A", "A\u03a3\u2019A", "A\u03a3\u0387A", "\u00ba\u03a3 x", "A\u03a3\uff0eA",
+// The frozen inputs and expected results are the independent CPython transcript from
+// the former live comparisons. The netloc section encodes every non-ASCII Unicode
+// scalar and its Boolean result compactly, with the rejected scalars listed explicitly.
+type cpythonOracle struct {
+	SourceCommit string `json:"source_commit"`
+	Oracle       struct {
+		Implementation string
+		Version        string
+		UnicodeVersion string `json:"unicode_version"`
+	}
+	Text struct {
+		Inputs   []string
+		Expected [][]any
+	}
+	URL struct {
+		Inputs   [][2]string
+		Expected [][]any
+	}
+	Values struct {
+		Inputs   []string
+		Expected [][]any
+	}
+	Netloc struct {
+		Input struct {
+			Prefix, Suffix string
+			Ranges         [][2]rune `json:"rune_ranges_inclusive"`
+		}
+		CaseCount int `json:"case_count"`
+		Expected  struct {
+			Default  bool
+			Rejected []rune `json:"rejected_codepoints"`
+		}
+	}
 }
 
-var urls = [][2]string{
-	{"http://192.0.2.10:1234/desc.xml", "/upnp/control/AVTransport1"},
-	{"http://192.0.2.10:1234/a/b/desc.xml", "ctl/rc"},
-	{"http://192.0.2.10:1234/a/b/desc.xml", "../ctl"},
-	{"http://192.0.2.10:1234/a/b/", "./x/../y/."},
-	{"http://192.0.2.10/desc.xml", "http://192.0.2.99/ctl"},
-	{"http://192.0.2.10/desc.xml", "//other/ctl"},
-	{"http://192.0.2.10/desc.xml?q=1#f", ""},
-	{"http://192.0.2.10/desc.xml?q=1#f", "?z"},
-	{"http://192.0.2.10/desc.xml", "#frag"},
-	{"HTTP://TV.Lan:80/d.xml", "ctl"},
-	{"http://[fe80::1%25eth0]:80/d", "c"},
-	{"http://user:pw@TV:1/d", "/c"},
-	{"https://tv.lan/d.xml", "file:///etc/passwd"},
-	{"http://tv/d", "ftp://tv/x"},
-	{"http://tv/a/b/c", "../../../../x"},
-	{"http://tv", "x"},
-	{"  http://tv/\td", "x\ny"},
-	{"http://[::1]:80/x", "y"},
-	{"http://[1.2.3.4]/x", "y"},
-	{"http://[bad/x", "y"},
-}
-
-func python(t *testing.T, script string, input any) []any {
+func readCPythonOracle(t *testing.T) cpythonOracle {
 	t.Helper()
-	py, err := exec.LookPath("python3")
+	b, err := os.ReadFile(filepath.Join("testdata", "cpython-helpers.json"))
 	if err != nil {
-		t.Skip("no python3 to compare with")
+		t.Fatal(err)
 	}
-	in, _ := json.Marshal(input)
-	cmd := exec.Command(py, "-I", "-c", script)
-	cmd.Stdin = strings.NewReader(string(in))
-	outb, err := cmd.Output()
+	var o cpythonOracle
+	if err := json.Unmarshal(b, &o); err != nil {
+		t.Fatal(err)
+	}
+	if o.SourceCommit == "" || o.Oracle.Implementation != "CPython" || o.Oracle.Version == "" || o.Oracle.UnicodeVersion == "" {
+		t.Fatal("missing CPython oracle provenance")
+	}
+	return o
+}
+
+// compareCPython uses the same JSON-normalized comparison as the live tests did, keeping
+// each string result and the null/empty-list distinction exact.
+func compareCPython(t *testing.T, input, got any, want []any) {
+	t.Helper()
+	gotJSON, err := json.Marshal(got)
 	if err != nil {
-		t.Fatalf("python3: %v", err)
+		t.Fatal(err)
 	}
-	var out []any
-	if err := json.Unmarshal(outb, &out); err != nil {
-		t.Fatalf("python3 output: %v: %s", err, outb)
+	var g []any
+	if err := json.Unmarshal(gotJSON, &g); err != nil {
+		t.Fatal(err)
 	}
-	return out
+	if !reflect.DeepEqual(g, want) {
+		t.Errorf("%q:\n go     %v\n CPython %v", input, g, want)
+	}
 }
 
 func TestTextHelpersMatchPython(t *testing.T) {
-	want := python(t, `
-import json, shlex, sys, urllib.parse, os.path
-out = []
-for s in json.load(sys.stdin):
-    out.append([s.strip(), s.rstrip(), s.split(), s.splitlines(), s.lower(), repr(s), shlex.quote(s),
-                json.dumps(s), urllib.parse.quote(s), list(os.path.splitext(s)), s.isdigit() and s.isdecimal()])
-print(json.dumps(out))`, samples)
-	for i, s := range samples {
+	o := readCPythonOracle(t).Text
+	if len(o.Inputs) == 0 || len(o.Inputs) != len(o.Expected) {
+		t.Fatal("incomplete CPython text transcript")
+	}
+	for i, s := range o.Inputs {
 		root, ext := Splitext(s)
 		fields := Fields(s)
 		if fields == nil {
@@ -82,34 +95,17 @@ print(json.dumps(out))`, samples)
 		if lines == nil {
 			lines = []string{}
 		}
-		got := []any{Strip(s), RStrip(s), fields, lines, Lower(s), Repr(s), ShellQuote(s), DumpsString(s), Quote(s),
-			[]string{root, ext}, IsDigits(s)}
-		gotJSON, _ := json.Marshal(got)
-		var g any
-		json.Unmarshal(gotJSON, &g)
-		if !reflect.DeepEqual(g, want[i]) {
-			t.Errorf("%q:\n go     %v\n python %v", s, g, want[i])
-		}
+		got := []any{Strip(s), RStrip(s), fields, lines, Lower(s), Repr(s), ShellQuote(s), DumpsString(s), Quote(s), []string{root, ext}, IsDigits(s)}
+		compareCPython(t, s, got, o.Expected[i])
 	}
 }
 
 func TestURLHelpersMatchPython(t *testing.T) {
-	want := python(t, `
-import json, sys, urllib.parse as u
-out = []
-for base, ref in json.load(sys.stdin):
-    try:
-        joined = u.urljoin(base, ref)
-    except ValueError:
-        joined = None
-    try:
-        p = u.urlsplit(base)
-        split = [p.scheme, p.netloc, p.path, p.query, p.fragment, p.hostname or ""]
-    except ValueError:
-        split = None
-    out.append([joined, split])
-print(json.dumps(out))`, urls)
-	for i, c := range urls {
+	o := readCPythonOracle(t).URL
+	if len(o.Inputs) == 0 || len(o.Inputs) != len(o.Expected) {
+		t.Fatal("incomplete CPython URL transcript")
+	}
+	for i, c := range o.Inputs {
 		var joined, split any
 		if j, err := Join(c[0], c[1]); err == nil {
 			joined = j
@@ -117,37 +113,34 @@ print(json.dumps(out))`, urls)
 		if u, err := SplitURL(c[0]); err == nil {
 			split = []any{u.Scheme, u.Netloc, u.Path, u.Query, u.Fragment, u.Hostname()}
 		}
-		got := []any{joined, split}
-		gotJSON, _ := json.Marshal(got)
-		var g any
-		json.Unmarshal(gotJSON, &g)
-		if !reflect.DeepEqual(g, want[i]) {
-			t.Errorf("%q:\n go     %v\n python %v", c, g, want[i])
-		}
+		compareCPython(t, c, []any{joined, split}, o.Expected[i])
 	}
 }
 
-// Every character past ASCII, in a host, as urlsplit takes it.
+// Every non-ASCII Unicode scalar in a host, as CPython's urlsplit takes it.
 func TestCheckNetlocMatchesPython(t *testing.T) {
-	var hosts []string
-	for c := rune(0x80); c <= 0x10ffff; c++ {
-		if c < 0xd800 || c > 0xdfff {
-			hosts = append(hosts, "a"+string(c)+"b")
-		}
+	o := readCPythonOracle(t).Netloc
+	ranges := [][2]rune{{0x80, 0xd7ff}, {0xe000, 0x10ffff}}
+	const count = 0x110000 - 0x80 - (0xe000 - 0xd800)
+	if o.Input.Prefix != "a" || o.Input.Suffix != "b" || !reflect.DeepEqual(o.Input.Ranges, ranges) || o.CaseCount != count || !o.Expected.Default {
+		t.Fatal("incomplete CPython netloc transcript")
 	}
-	want := python(t, `
-import json, sys, urllib.parse as u
-out = []
-for host in json.load(sys.stdin):
-    try:
-        u.urlsplit("http://" + host + "/")
-        out.append(True)
-    except ValueError:
-        out.append(False)
-print(json.dumps(out))`, hosts)
-	for i, host := range hosts {
-		if got := CheckNetloc(host) == nil; got != want[i] {
-			t.Errorf("%q: %v, python %v", host, got, want[i])
+	rejected := make(map[rune]bool, len(o.Expected.Rejected))
+	var previous rune
+	for _, r := range o.Expected.Rejected {
+		if r <= previous || r < 0x80 || r > 0x10ffff || r >= 0xd800 && r <= 0xdfff {
+			t.Fatalf("invalid rejected scalar %U", r)
+		}
+		rejected[r] = true
+		previous = r
+	}
+	for _, interval := range o.Input.Ranges {
+		for c := interval[0]; c <= interval[1]; c++ {
+			host := o.Input.Prefix + string(c) + o.Input.Suffix
+			want := !rejected[c]
+			if got := CheckNetloc(host) == nil; got != want {
+				t.Errorf("%q: %v, CPython %v", host, got, want)
+			}
 		}
 	}
 }
