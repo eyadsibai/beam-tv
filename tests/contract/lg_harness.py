@@ -1,24 +1,22 @@
 """Loopback LG simulator and Beam TV command helpers. Every command uses a scratch home and the normal beam tv entry point.
 
-The simulator (tests/sim/lgtv_sim.py) serves on the fixed ports a real TV uses (3000, 3001, 36866
-and 1817 for its /_sim/ endpoints), as Beam only ever talks to those. So it gets an address of
-its own: on Linux a free one in 127.0.0.0/8 (all of it is loopback there), so the tests run
-beside anything else on 127.0.0.1; elsewhere 127.0.0.1, when those ports are free. When they
-aren't, the tests skip; BEAM_CONTRACT_STRICT=1 (CI) fails instead.
+The Go simulator (core/cmd/lg-sim) serves on the fixed ports a real TV uses (3000, 3001, 36866
+and 1817 for its /_sim/ endpoints). It binds every required port on its own loopback address:
+on Linux a free one in 127.0.0.0/8, elsewhere 127.0.0.1. When it cannot start, the tests skip;
+BEAM_CONTRACT_STRICT=1 (CI) fails instead.
 
-beam-core tv runs with a PATH of its own (Home.bin): stubs for what it would otherwise find
+beam tv runs with a PATH of its own (Home.bin): stubs for what it would otherwise find
 on this computer. avahi-resolve answers nothing, so a test can't
 find a real TV through mDNS; mpv, yt-dlp and cast are stubs a test puts there when it needs
 them. Nothing here reaches past loopback, except the Wake-on-LAN test, which only runs where
-a broadcast can't wake anything real (see test_lg.py)."""
+a broadcast can't wake anything real (the sealed emulator/e2e namespace)."""
 import atexit
+import ipaddress
 import json
 import os
 import pathlib
 import queue
-import random
 import shutil
-import socket
 import subprocess
 import sys
 import tempfile
@@ -30,14 +28,14 @@ import urllib.request
 
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-SIM = ROOT / "tests" / "sim" / "lgtv_sim.py"
 sys.path.insert(0, str(HERE))
 import harness  # noqa: E402
+sys.path.insert(0, str(ROOT / "tests"))
+from sim.go_sim import SimBinaryError, sim_binary  # noqa: E402
 
 STRICT = bool(os.environ.get("BEAM_CONTRACT_STRICT"))
 # Where an unknown command points: beam tv's own help in Go, lgtv's in Python
 SEE_HELP = b"see: beam tv --help"
-PORTS = (3000, 3001, 1817, 36866)  # SSAP (ws, wss), the simulator's /_sim/ endpoints, and DIAL
 SCREEN = [24, 32, 48]           # the simulator's default screenshot: a dark launcher, not black
 LIVETV = "com.webos.app.livetv"
 DEAD_PROXY = "http://127.0.0.1:9"
@@ -69,48 +67,14 @@ def implementation():
     return _argv
 
 
-def ports_free(host):
-    """Whether the simulator can have its ports on host (and SSDP's 1900 for its replies)."""
-    socks = []
-    try:
-        for port in PORTS:
-            s = socket.socket()
-            socks.append(s)
-            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-            s.bind((host, port))
-        u = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        socks.append(u)
-        u.bind((host, 1900))
-        return True
-    except OSError:
-        return False
-    finally:
-        for s in socks:
-            s.close()
-
-
-def sim_host():
-    if sys.platform.startswith("linux"):
-        rnd = random.Random()
-        for _ in range(20):
-            host = f"127.{rnd.randint(64, 250)}.{rnd.randint(0, 255)}.{rnd.randint(1, 254)}"
-            if ports_free(host):
-                return host
-    if ports_free("127.0.0.1"):
-        return "127.0.0.1"
-    skip_or_fail("the LG simulator needs ports 3000, 3001, 1817 and 36866 on 127.0.0.1, and they're taken")
-
-
 def sim_argv():
+    """The test-only Go simulator, ready for e2e's preparation too."""
     try:
-        import aiohttp  # noqa: F401
-        return [sys.executable, "-B", str(SIM)]
-    except ImportError:
-        pass
-    uv = shutil.which("uv")
-    if not uv:
-        skip_or_fail("the LG simulator needs aiohttp, or uv to fetch it")
-    return [uv, "run", "-q", "--script", str(SIM)]
+        return [sim_binary("lg-sim")]
+    except SimBinaryError as e:
+        if e.explicit:
+            raise AssertionError(str(e)) from e
+        skip_or_fail(str(e))
 
 
 # The simulator is on a loopback address of its own (127.x.y.z), which NO_PROXY's 127.0.0.1
@@ -119,24 +83,39 @@ DIRECT = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
 class Sim:
-    """tests/sim/lgtv_sim.py as a child process on its own loopback address, in a process
-    group of its own (uv may run it as a child of its own), which goes when the run does."""
+    """core/cmd/lg-sim on its own loopback address, in a process group of its own,
+    which goes when the run does."""
 
     def __init__(self, *extra):
-        """extra: more of lgtv_sim.py's options (--dlna, --wol, --mac ...)."""
-        self.host = sim_host()
-        self.proc = subprocess.Popen([*sim_argv(), "--host", self.host, *extra], stdout=subprocess.PIPE,
+        """extra: more of lg-sim's options (--dlna, --wol, --mac ...)."""
+        # Let the Go simulator bind its fixed ports before exposing its address.
+        # A separate free-port check followed by launch can lose a port to another test.
+        self.proc = subprocess.Popen([*sim_argv(), *extra, "--host", ""], stdout=subprocess.PIPE,
                                      stderr=subprocess.STDOUT, text=True, start_new_session=True)
         harness.reap_on_exit(self.proc)
         first = []
         reader = threading.Thread(target=lambda: first.append(self.proc.stdout.readline()), daemon=True)
         reader.start()
-        reader.join(120)   # uv may fetch aiohttp first
+        reader.join(120)
         line = first[0] if first else None
-        if not line or "LG webOS simulator on" not in line:
+        prefix = "LG webOS simulator on "
+        host = (line or "").removeprefix(prefix).partition(":")[0]
+        try:
+            loopback = ipaddress.IPv4Address(host).is_loopback
+        except ValueError:
+            loopback = False
+        ready = (f"{prefix}{host}: SSAP 3000/3001, pointer socket, DIAL 36866, SSDP; "
+                 "state on :1817/_sim/state\n")
+        if not loopback or line != ready:
             self.stop()
-            raise RuntimeError(f"lgtv_sim.py didn't start (exit status {self.proc.returncode}): "
-                               f"{'no output in 120 s' if line is None else repr(line)}")
+            why = (f"lg-sim didn't start (exit status {self.proc.returncode}): "
+                   f"{'no output in 120 s' if line is None else repr(line)}")
+            if os.environ.get("BEAM_SIM_DIR"):
+                # A caller-supplied binary that cannot run the required simulator
+                # is a failed fixture, even outside strict mode.
+                raise AssertionError(why)
+            raise RuntimeError(why)
+        self.host = host
         self.drain = threading.Thread(target=self.proc.stdout.read, daemon=True)
         self.drain.start()
 
@@ -180,7 +159,7 @@ _sim_failed = None
 
 def sim():
     """The one simulator every LG contract test shares, started on first use. When it can't
-    start (no aiohttp, and uv can't fetch it), the tests skip, or fail under strict."""
+    start, the tests skip, or fail under strict."""
     global _sim, _sim_failed
     if _sim is None and _sim_failed is None:
         try:

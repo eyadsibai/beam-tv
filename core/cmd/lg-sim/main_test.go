@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -34,7 +35,7 @@ func command(args ...string) *exec.Cmd {
 	return cmd
 }
 
-// Its options and its first line are the Python simulator's, which the Python suites wait for.
+// The explicit host, options and readiness line of the original simulator remain supported.
 func TestAsThePythonOne(t *testing.T) {
 	simtest.Alone(t)
 	s, err := lg.Start(lg.Options{}) // for an address whose ports are free
@@ -75,6 +76,82 @@ func TestAsThePythonOne(t *testing.T) {
 	cmd.Process.Signal(syscall.SIGTERM)
 	if err := cmd.Wait(); err != nil {
 		t.Errorf("after SIGTERM: %v", err)
+	}
+}
+
+// The subprocess harness asks for a host of the simulator's own, so it can
+// read the allocated loopback address only after every required port is bound.
+func TestChoosesItsOwnLoopbackHost(t *testing.T) {
+	simtest.Alone(t)
+	count := 1
+	if runtime.GOOS == "linux" {
+		count = 2 // another test can start a second TV while the first is running
+	}
+	ports := []string{"3000", "3001", "36866", "1817"}
+	started := make(map[string]*exec.Cmd, count)
+	for range count {
+		cmd := command("--host", "")
+		out, err := cmd.StdoutPipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(simtest.StopIfRunning(cmd))
+		deadline := time.AfterFunc(15*time.Second, func() { cmd.Process.Kill() })
+		defer deadline.Stop()
+		line, err := bufio.NewReader(out).ReadString('\n')
+		if err != nil {
+			t.Fatalf("simulator didn't start: %v (%q)", err, line)
+		}
+		const suffix = ": SSAP 3000/3001, pointer socket, DIAL 36866, SSDP; state on :1817/_sim/state\n"
+		rest, prefixOK := strings.CutPrefix(line, "LG webOS simulator on ")
+		host, suffixOK := strings.CutSuffix(rest, suffix)
+		ip := net.ParseIP(host)
+		if !prefixOK || !suffixOK || ip.To4() == nil || !ip.IsLoopback() {
+			t.Fatalf("unexpected simulator address or readiness: %q", line)
+		}
+		if started[host] != nil {
+			t.Fatalf("second simulator reused %q", host)
+		}
+		started[host] = cmd
+		for _, port := range ports {
+			conn, err := net.DialTimeout("tcp4", net.JoinHostPort(host, port), time.Second)
+			if err != nil {
+				t.Fatalf("port %s isn't ready: %v", port, err)
+			}
+			conn.Close()
+		}
+		resp, err := (&http.Client{Timeout: 10 * time.Second}).Get("http://" + host + ":1817/_sim/state")
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, err := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if err != nil || resp.StatusCode != 200 || !strings.Contains(string(body), `"power": "Active"`) {
+			t.Errorf("state after readiness: HTTP %d, %q, %v", resp.StatusCode, body, err)
+		}
+	}
+	for host, cmd := range started {
+		if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
+			t.Fatalf("stop the ready simulator: %v", err)
+		}
+		if err := cmd.Wait(); err != nil {
+			t.Fatalf("after SIGTERM: %v", err)
+		}
+		for _, port := range ports {
+			listener, err := net.Listen("tcp4", net.JoinHostPort(host, port))
+			if err != nil {
+				t.Fatalf("port %s remained bound: %v", port, err)
+			}
+			listener.Close()
+		}
+		ssdp, err := net.ListenPacket("udp4", net.JoinHostPort(host, "1900"))
+		if err != nil {
+			t.Fatalf("SSDP port remained bound: %v", err)
+		}
+		ssdp.Close()
 	}
 }
 
