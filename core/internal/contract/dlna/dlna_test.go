@@ -120,6 +120,12 @@ func (r *renderer) serve(w http.ResponseWriter, req *http.Request) {
 	case "GetTransportInfo":
 		out = "<CurrentTransportState>" + r.state + "</CurrentTransportState><CurrentTransportStatus>OK" +
 			"</CurrentTransportStatus><CurrentSpeed>1</CurrentSpeed>"
+	case "SetVolume":
+		for _, m := range tag.FindAllStringSubmatch(string(body), -1) {
+			if m[1] == "DesiredVolume" && m[1] == m[3] {
+				r.volume = m[2]
+			}
+		}
 	case "GetVolume":
 		if r.volume != "" {
 			out = "<CurrentVolume>" + r.volume + "</CurrentVolume>"
