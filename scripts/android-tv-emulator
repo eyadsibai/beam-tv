@@ -99,7 +99,7 @@ ensure_helper() {
   absolute="$(cd "$HELPER_DIR" && pwd -P)" || die "can't find the Android TV emulator helper's build directory"
   HELPER_DIR="$absolute"
   ATV_HELPER="$HELPER_DIR/atv-emulator-helper"
-  (cd "$ROOT/core" && GOTOOLCHAIN=local GOPROXY=off GOSUMDB=off GOWORK=off GOENV=off GOFLAGS=-mod=readonly GOOS= GOARCH= CGO_ENABLED=0 \
+  (cd "$ROOT/core" && GOTOOLCHAIN=local GOPROXY=off GOSUMDB=off GOWORK=off GOENV=off GOFLAGS=-mod=readonly GOOS='' GOARCH='' CGO_ENABLED=0 \
     go build -o "$ATV_HELPER" ./cmd/atv-emulator-helper/main.go </dev/null) || die "couldn't build the Android TV emulator helper"
   [[ -f $ATV_HELPER && -x $ATV_HELPER ]] || die "couldn't build the Android TV emulator helper"
 }
