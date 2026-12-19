@@ -267,27 +267,28 @@ func (w sunshine) Listening(ctx context.Context) bool {
 
 type sound struct{ *world }
 
-func (w sound) Up(ctx context.Context) bool {
-	return !w.deaf && !w.hangs(ctx, "sound") && ctx.Err() == nil
+func (w sound) Up(ctx context.Context) (bool, error) {
+	up := !w.deaf && !w.hangs(ctx, "sound") && ctx.Err() == nil
+	return up, ctx.Err()
 }
-func (w sound) DefaultSink(context.Context) string { return w.def }
-func (w sound) Sinks(context.Context) (l []Sink) {
+func (w sound) DefaultSink(ctx context.Context) (string, error) { return w.def, ctx.Err() }
+func (w sound) Sinks(ctx context.Context) (l []Sink, err error) {
 	for i, s := range w.sinks {
 		l = append(l, Sink{strconv.Itoa(50 + i), s})
 	}
-	return l
+	return l, ctx.Err()
 }
-func (w sound) Streams(context.Context) (l []Stream) {
+func (w sound) Streams(ctx context.Context) (l []Stream, err error) {
 	for _, id := range slices.Sorted(maps.Keys(w.streams)) {
 		l = append(l, Stream{id, w.streams[id]})
 	}
-	return l
+	return l, ctx.Err()
 }
-func (w sound) NullSinks(context.Context) (l []Module) {
+func (w sound) NullSinks(ctx context.Context) (l []Module, err error) {
 	for id, s := range w.mods {
 		l = append(l, Module{id, s})
 	}
-	return l
+	return l, ctx.Err()
 }
 func (w sound) SetDefault(ctx context.Context, sink string) error {
 	if !w.act(ctx, "default", func() { w.def = sink }) {
@@ -301,11 +302,14 @@ func (w sound) Move(ctx context.Context, stream, sink string) error {
 	}
 	return nil
 }
-func (w sound) Unload(ctx context.Context, module string) {
-	w.act(ctx, "unload", func() {
+func (w sound) Unload(ctx context.Context, module string) error {
+	if !w.act(ctx, "unload", func() {
 		w.sinks = slices.DeleteFunc(w.sinks, func(s string) bool { return s == w.mods[module] })
 		delete(w.mods, module)
-	})
+	}) {
+		return errors.New("it won't")
+	}
+	return nil
 }
 
 type pretendTV struct{ *world }

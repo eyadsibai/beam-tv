@@ -490,9 +490,19 @@ func TestAndroidTV_NetworkDebuggingThatIsntAllowed(t *testing.T) {
 		t.Errorf("on: %q says nothing of allowing it", r.Err)
 	}
 	h.wantApp(atvMoonlight)
-	// Moonlight can't be closed, but it isn't what the TV shows
+	// Moonlight can't be closed, but it isn't what the TV shows. The foreground
+	// restore is settled independently; only the background close is still owed.
 	oneLine("off", h.Screen("off"), off)
 	h.wantApp(before)
+	if pending, files := closePendingFiles(h), h.Files(); len(pending) != 1 || len(files) != 1 {
+		t.Errorf("after foreground restoration, expected only background close: %v", files)
+	}
+	tv.adb(map[string]string{"devstate": "device", "after_connect": "device", "log": ""})
+	h.ok(off, "", "off")
+	h.wantApp(before)
+	if got := tv.am(); !slices.Equal(got, []string{forceStop}) {
+		t.Errorf("background close retry ran %q", got)
+	}
 	h.files()
 }
 

@@ -391,19 +391,32 @@ func (androidScreen) App() string { return "com.limelight" }
 // com.google.android.apps.tv.launcherx).
 func (androidScreen) AtHome(app string) bool { return strings.Contains(app, "launcher") }
 
+// BackgroundCloseTarget identifies the TV whose configured ADB close may need a retry.
+// An explicit host override pointing elsewhere has no claim on this saved TV's notes.
+func (t androidScreen) BackgroundCloseTarget() (string, bool) {
+	if t.cfg.Host == "" || (os.Getenv("ANDROIDTV_HOST") != "" && os.Getenv("ANDROIDTV_HOST") != t.cfg.Host) {
+		return "", false
+	}
+	return t.cfg.Name + "\x00" + t.cfg.Host, config.FlagOn(t.cfg.Field("adb"))
+}
+
 // Close needs network debugging. Without it Moonlight stays, behind the app or the Home
-// screen that's opened next (Open says how to set it up); one that's set up and fails is told.
-// The TV's remote is another way to it, so that one says nothing of what's asked next.
+// screen that's opened next. With it, report the actual close result: screen persists the
+// independent retry even when the foreground can be restored using the remote.
 func (t androidScreen) Close(ctx context.Context) error {
-	t.adbFailed(asked(ctx, t.drivenTV, func(c *command) error {
+	err := t.done(ctx, func(c *command) error {
 		a, adb := c.drv.(interface{ UsesADB() bool })
 		if !adb || !a.UsesADB() {
 			return nil
 		}
 		_, err := c.drv.(device.AppCloser).CloseApp(ctx, []string{t.App()})
 		return err
-	}))
-	return nil
+	})
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	t.adbFailed(err)
+	return err
 }
 
 func (t androidScreen) adbFailed(err error) {
