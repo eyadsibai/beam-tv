@@ -98,8 +98,15 @@ func watch(root string, pipe io.Reader) {
 	removeAll(root)
 }
 
-// startTime is when pid started, "" if it isn't running (macOS).
+// startTime identifies when pid started, or "" if it isn't running. Linux can exercise
+// the group watchdog's protocol without /bin/ps, which the Nix sandbox doesn't provide.
 func startTime(pid int) string {
+	if runtime.GOOS == "linux" {
+		if ticks, ok := startTicks(pid); ok {
+			return strconv.FormatUint(ticks, 10)
+		}
+		return ""
+	}
 	out, _ := exec.Command("/bin/ps", "-o", "lstart=", "-p", strconv.Itoa(pid)).Output()
 	return strings.TrimSpace(string(out))
 }
@@ -243,21 +250,35 @@ var age = sinceStart
 // sinceStart is how long ago pid started: its start in /proc/pid/stat (clock ticks since boot,
 // USER_HZ: 100 on Linux) against /proc/uptime; 0 if either can't be read.
 func sinceStart(pid int) time.Duration {
-	stat, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
+	ticks, ok := startTicks(pid)
 	up, upErr := os.ReadFile("/proc/uptime")
-	i := bytes.LastIndexByte(stat, ')')
-	if err != nil || upErr != nil || i < 0 {
+	if !ok || upErr != nil {
 		return 0
 	}
-	f, u := strings.Fields(string(stat[i+1:])), strings.Fields(string(up)) // f[19] is its start
-	if len(f) < 20 || len(u) < 1 {
+	u := strings.Fields(string(up))
+	if len(u) < 1 {
 		return 0
 	}
-	ticks, err := strconv.ParseUint(f[19], 10, 64)
 	secs, upErr := strconv.ParseFloat(u[0], 64)
-	if err != nil || upErr != nil {
+	if upErr != nil {
 		return 0
 	}
 	const userHZ = 100
 	return time.Duration(secs*float64(time.Second)) - time.Duration(ticks)*time.Second/userHZ
+}
+
+// startTicks is field 22 of /proc/pid/stat. The command name may contain spaces and
+// parentheses, so only fields after its closing parenthesis can be split safely.
+func startTicks(pid int) (uint64, bool) {
+	stat, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
+	i := bytes.LastIndexByte(stat, ')')
+	if err != nil || i < 0 {
+		return 0, false
+	}
+	f := strings.Fields(string(stat[i+1:]))
+	if len(f) < 20 {
+		return 0, false
+	}
+	ticks, err := strconv.ParseUint(f[19], 10, 64)
+	return ticks, err == nil
 }

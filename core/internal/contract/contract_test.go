@@ -31,7 +31,7 @@ const stands = "BEAM_CONTRACT_STANDS_FOR"
 
 var contractTestPrograms = Programs{"killed-run": killedRun, "which-network": whichNetwork,
 	"stand-in": func([]string) int { fmt.Println("the stand-in"); return 0 }, "greeter": greeter, "leaves-one": leavesOne, "stray": stray,
-	"sunshine-ports": holdsTheRange, "says-why-late": saysWhyLate}
+	"sunshine-ports": holdsTheRange, "says-why-late": saysWhyLate, "watchdog-echo": watchdogEcho}
 
 func TestMain(m *testing.M) {
 	if os.Getenv(stands) == "without-network" {
