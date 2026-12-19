@@ -325,3 +325,110 @@ func TestAndroidWorkflowValidatesPrivateConsoleHome(t *testing.T) {
 		})
 	}
 }
+
+// The failure-only step must not publish arbitrary data if the cache,
+// emulator home or log is replaced. All log contents in this test are dummy
+// scratch strings; no actual SDK or user token is involved.
+func TestAndroidWorkflowFailureLogsRequireOwnedPaths(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("the actual Linux workflow uses GNU realpath and stat")
+	}
+	workflow, err := os.ReadFile("../../../.github/workflows/android-tv-emulator.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	step := proofStep(t, nativeJob(t, string(workflow), "emulator"), "Emulator log on failure")
+	_, script, ok := strings.Cut(step, "        run: |\n")
+	if !ok {
+		t.Fatal("missing failure-log step")
+	}
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"regular", "symlink_log", "hardlink_log", "symlink_cache", "symlink_home", "missing_env"} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			home := filepath.Join(root, "home")
+			cache := filepath.Join(home, ".cache/beam-atv-emulator")
+			if err := os.MkdirAll(filepath.Join(home, ".cache"), 0700); err != nil {
+				t.Fatal(err)
+			}
+			actual := cache
+			if name == "symlink_cache" {
+				actual = filepath.Join(root, "foreign-cache")
+			}
+			if err := os.Mkdir(actual, 0700); err != nil {
+				t.Fatal(err)
+			}
+			if actual != cache {
+				if err := os.Symlink(actual, cache); err != nil {
+					t.Fatal(err)
+				}
+			}
+			consoleHome := filepath.Join(actual, "android-home")
+			if name == "symlink_home" {
+				foreign := filepath.Join(root, "foreign-home")
+				if err := os.Mkdir(foreign, 0700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink(foreign, consoleHome); err != nil {
+					t.Fatal(err)
+				}
+			} else if err := os.Mkdir(consoleHome, 0700); err != nil {
+				t.Fatal(err)
+			}
+			log := filepath.Join(actual, "emulator.log")
+			const contents = "synthetic fixture log\n"
+			if name == "symlink_log" || name == "hardlink_log" {
+				foreign := filepath.Join(root, "foreign-log")
+				if err := os.WriteFile(foreign, []byte(contents), 0600); err != nil {
+					t.Fatal(err)
+				}
+				if name == "symlink_log" {
+					err = os.Symlink(foreign, log)
+				} else {
+					err = os.Link(foreign, log)
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+			} else if err := os.WriteFile(log, []byte(contents), 0600); err != nil {
+				t.Fatal(err)
+			}
+			bin := filepath.Join(root, "bin")
+			if err := os.Mkdir(bin, 0700); err != nil {
+				t.Fatal(err)
+			}
+			for _, tool := range []string{"mkdir", "tail", "cp", "realpath", "stat"} {
+				path, err := exec.LookPath(tool)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink(path, filepath.Join(bin, tool)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			cmd := exec.CommandContext(ctx, bash, "--noprofile", "--norc", "-e", "-c", script)
+			cmd.Dir = root
+			cmd.Env = []string{"PATH=" + bin, "HOME=" + home}
+			if name != "missing_env" {
+				cmd.Env = append(cmd.Env, "BEAM_ATV_CACHE="+cache)
+			}
+			out, err := cmd.CombinedOutput()
+			if err != nil || ctx.Err() != nil {
+				t.Fatalf("failure-log step failed: %v %s", err, out)
+			}
+			got, err := os.ReadFile(filepath.Join(root, "emulator-logs/emulator.log"))
+			if name == "regular" {
+				if err != nil || string(got) != contents || !strings.Contains(string(out), contents) {
+					t.Errorf("valid diagnostics missing: %q, %v, %s", got, err, out)
+				}
+			} else if !os.IsNotExist(err) || strings.Contains(string(out), contents) {
+				t.Errorf("unsafe log appeared in artifact or stdout: %q, %v, %s", got, err, out)
+			}
+		})
+	}
+}

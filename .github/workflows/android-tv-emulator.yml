@@ -147,6 +147,10 @@ jobs:
           token_or_missing() {
             home_private && { [[ ! -e "$token" && ! -L "$token" ]] || token_private; }
           }
+          emulator_log="$BEAM_ATV_CACHE/emulator.log"
+          log_private() {
+            home_private && [[ -f "$emulator_log" && ! -L "$emulator_log" && -O "$emulator_log" && $(stat -c '%h' -- "$emulator_log") == 1 ]]
+          }
           if ! token_or_missing; then
             echo "invalid emulator console token metadata"
             exit 1
@@ -163,7 +167,9 @@ jobs:
                 a shell uiautomator dump /data/local/tmp/ui.xml && a exec-out cat /data/local/tmp/ui.xml > emulator-logs/ui.xml || true
                 a logcat -d > emulator-logs/logcat.txt || true
               fi
-              cp "$BEAM_ATV_CACHE/emulator.log" emulator-logs/ || true
+              if log_private && [[ -d emulator-logs && ! -L emulator-logs ]]; then
+                cp --remove-destination -- "$emulator_log" emulator-logs/emulator.log || true
+              fi
             fi
             if ((attempted)); then
               if token_or_missing; then
@@ -263,9 +269,19 @@ jobs:
       - name: Emulator log on failure
         if: failure()
         run: |
-          mkdir -p emulator-logs
-          tail -n 150 ~/.cache/beam-atv-emulator/emulator.log || echo "no emulator.log"
-          cp ~/.cache/beam-atv-emulator/emulator.log emulator-logs/ || true
+          cache="${BEAM_ATV_CACHE:-}"
+          home="$cache/android-home"
+          log="$cache/emulator.log"
+          # Do not follow an unsafe path after a failure in the private-home guard.
+          if [[ -n "$cache" && -d "$cache" && ! -L "$cache" && -O "$cache" && -d "$home" && ! -L "$home" && -O "$home" && $(realpath -e "$home") == "$home" && $(stat -c '%a' -- "$cache") == 700 && $(stat -c '%a' -- "$home") == 700 && -f "$log" && ! -L "$log" && -O "$log" && $(stat -c '%h' -- "$log") == 1 ]]; then
+            mkdir -p emulator-logs
+            if [[ -d emulator-logs && ! -L emulator-logs ]]; then
+              tail -n 150 "$log" || echo "no emulator.log"
+              cp --remove-destination -- "$log" emulator-logs/emulator.log || true
+            fi
+          else
+            echo "no owned emulator log"
+          fi
 
       - uses: actions/upload-artifact@v4
         if: failure()
