@@ -13,7 +13,7 @@ import (
 )
 
 // golden are the frames pychromecast's own protobuf encoder made (tests/sim/make_cast_frames.py),
-// which tests/sim/cast_sim.py is held to as well: two encoders written by hand, one answer.
+// which also held the former Python simulator to the same byte-for-byte contract.
 type golden struct {
 	Name    string
 	Message struct {

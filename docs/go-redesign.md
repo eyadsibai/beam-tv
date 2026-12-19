@@ -647,7 +647,7 @@ What the service asks of Beam's media libraries is in `library.go`, and of its p
 | `test_cast_service`: RealService. `test_stdin`: `beam cast --stdin`. e2e: the three that cast | nothing to do: they run `cast` from outside already |
 | `test_beam`: CastPlan, CastQueue, CastLinkStart, CastTarget, CastRobustness. `test_stdin`: CastRelay, RelaySecrets, CastClient. `test_chromecast`: CastServicePiece, CastLink, CastPlayer. `test_library`: CastLibrary, and the positions of SetupTests and BrowseTests. `test_cast_service`: ServiceFromAnotherInstall. `test_links`: CastsCopy. `test_log`: the two about `cast`. `test_broadcast`: BroadcastOnSimulators | contract cases (C1 has most) |
 | `test_broadcast`: GroupPieces, SharedStream, Client. `test_beam`: CastThumb, and the VideoToolbox plan (C2's table has it). `test_chromecast`: CastTimeout, Control | Go unit tests |
-| `test_cast_sim` | stays: it's the simulator's own |
+| `test_cast_sim` | `core/internal/shared/castv2/frame_test.go` and `frame_parity_test.go`: codec goldens and edge cases |
 
 ## Decided
 

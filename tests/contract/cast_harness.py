@@ -1,6 +1,6 @@
 """Helpers for the loopback Cast simulator and a private installation of Beam.
 
-The simulator (tests/sim/cast_sim.py, stdlib) serves on the fixed ports a real device uses
+The simulator (core/cmd/cast-sim) serves on the fixed ports a real device uses
 (8009 for CASTV2, 8443 and 8008 for eureka_info, and 8008 for its /_sim/ endpoints), so it
 gets an address of its own: on Linux a free one in 127.0.0.0/8; elsewhere 127.0.0.1, when
 those ports are free. When they aren't, the tests skip; BEAM_CONTRACT_STRICT=1 (CI) fails.
@@ -11,6 +11,7 @@ servers are never reached (the YouTube tests stop once the simulator has handed 
 screen id)."""
 import atexit
 import json
+import os
 import pathlib
 import random
 import shutil
@@ -24,11 +25,12 @@ import urllib.request
 
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-SIM = ROOT / "tests" / "sim" / "cast_sim.py"
 sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(ROOT / "tests"))
 import harness  # noqa: E402
 import lg_harness as lg  # noqa: E402
 from lg_harness import Lines, skip_or_fail, stub, wait_for  # noqa: E402,F401
+from sim.go_sim import SimBinaryError, sim_binary as native_sim_binary  # noqa: E402
 
 PORTS = (8009, 8443, 8008)   # CASTV2 (TLS), eureka_info over HTTPS, and HTTP (eureka, /_sim/)
 NAME, MODEL = "Kitchen TV", "Chromecast Ultra"
@@ -37,6 +39,16 @@ NOWHERE = "127.0.0.9"        # a loopback address nothing answers on
 # Tools the scratch install can use on PATH, besides python3 and the stubs BeamHome puts there
 TOOLS = ("bash", "sh", "env", "jq", "sed", "head", "mktemp", "cat", "rm", "readlink", "dirname", "tr", "grep",
          "ls", "sleep", "mkdir", "sort", "column")
+
+def sim_binary():
+    """Use the staged cast-sim, or the shared offline Go build."""
+    try:
+        return native_sim_binary("cast-sim")
+    except SimBinaryError as err:
+        if err.explicit:
+            raise AssertionError(str(err)) from err
+        skip_or_fail(str(err))
+
 
 def ports_free(host):
     socks = []
@@ -67,12 +79,12 @@ def sim_host():
 
 
 class Sim:
-    """tests/sim/cast_sim.py as a child process on its own loopback address, in a process group
+    """cast-sim as a child process on its own loopback address, in a process group
     of its own, which goes when the run does."""
 
     def __init__(self):
         self.host = sim_host()
-        self.proc = subprocess.Popen([sys.executable, "-B", str(SIM), "--host", self.host], stdout=subprocess.PIPE,
+        self.proc = subprocess.Popen([sim_binary(), "--host", self.host], stdout=subprocess.PIPE,
                                      stderr=subprocess.STDOUT, text=True, start_new_session=True)
         harness.reap_on_exit(self.proc)
         first = []
@@ -80,10 +92,14 @@ class Sim:
         reader.start()
         reader.join(60)
         line = first[0] if first else None
-        if not line or "Cast simulator on" not in line:
+        ready = f"Cast simulator on {self.host} (Cast 8009, eureka 8443 and 8008, /_sim/ on 8008)\n"
+        if line != ready:
             self.stop()
-            raise RuntimeError(f"cast_sim.py didn't start (exit status {self.proc.returncode}): "
-                               f"{'no output in 60 s' if line is None else repr(line)}")
+            why = (f"cast-sim didn't start (exit status {self.proc.returncode}): "
+                   f"{'no output in 60 s' if line is None else repr(line)}")
+            if os.environ.get("BEAM_SIM_DIR"):
+                raise AssertionError(why)
+            raise RuntimeError(why)
         self.drain = threading.Thread(target=self.proc.stdout.read, daemon=True)
         self.drain.start()
 
