@@ -63,7 +63,7 @@ No developer mode is needed: Moonlight is in Google Play.
 2. **Moonlight on the TV**: install *Moonlight Game Streaming* from Google Play on the TV.
 3. **Pair once.** Run `beam screen pair`. Beam opens Moonlight on the TV; pick this computer there, and type the PIN Moonlight shows. (Or by hand: open <https://localhost:47990> on the laptop, accept its self-signed certificate, and enter the PIN under *PIN*.)
 
-After that, `beam screen on` opens Moonlight and you pick this computer and *Desktop* on the TV. With the TV's [network debugging](using-beam.md#android-tv-network-debugging-adb) on, it goes straight into the stream, with nothing to pick: Beam opens Moonlight's shortcut to this computer's Desktop over ADB. `beam screen off` closes Moonlight (with network debugging) and puts back the app the TV showed before, or the home screen.
+After that, `beam screen on` opens Moonlight and you pick this computer and *Desktop* on the TV. With the TV's [network debugging](using-beam.md#android-tv-network-debugging-adb) on, it goes straight into the stream, with nothing to pick: Beam opens Moonlight's shortcut to this computer's Desktop over ADB. `beam screen off` closes Moonlight (with network debugging) and puts back the app the TV showed before, or the home screen. If network debugging fails, Beam can still restore the foreground using the remote. A later `beam screen off` retries the outstanding background close without reopening an earlier app over the one you chose. A new Beam stream or manually reopened Moonlight supersedes that old close.
 
 ### Keeping LG Developer Mode alive
 

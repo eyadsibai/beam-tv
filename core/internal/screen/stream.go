@@ -405,11 +405,12 @@ func (s *Screen) writeConf(out, audio string) error {
 func (s *Screen) stopSunshine(ctx context.Context, users bool) error {
 	// It takes some 10 s to stop while Moonlight is connected; closing that first, none. (After
 	// a signal the TV, which may take longer to answer, is let be.)
-	if s.TV != nil && !late(ctx) && s.connected(ctx) {
+	if s.TV != nil && !late(ctx) && !s.backgroundCloseHandled && s.connected(ctx) {
 		fg := s.onScreen(ctx, offPatience)
 		closed := s.closed || fg == "" || fg == s.TV.App()
 		canClose := true
-		if closed && exists(s.appFile()) && ctx.Err() == nil {
+		_, configured := s.backgroundClose()
+		if closed && !configured && exists(s.appFile()) && ctx.Err() == nil {
 			if err := note(s.closedFile(), "yes"); err != nil {
 				if users { // a switch cannot safely close Moonlight before its note
 					return err
@@ -418,8 +419,14 @@ func (s *Screen) stopSunshine(ctx context.Context, users bool) error {
 			}
 		}
 		if canClose {
-			s.closed = closed
-			s.did(ctx, offPatience, s.TV.Close)
+			if err, safe := s.closeMoonlight(ctx, configured && closed); !safe {
+				if users {
+					return err
+				}
+				s.warn("couldn't close Moonlight: %v (beam screen off tries again)", err)
+			} else {
+				s.closed = closed
+			}
 		}
 	}
 	if users {
@@ -507,6 +514,7 @@ func (s *Screen) startUsers(ctx context.Context, units []string) (failed []strin
 // a while to answer, is let be then.
 func (s *Screen) off(ctx context.Context) error {
 	if s.leaveMoonlight(ctx) {
+		s.clearCompletedBackgroundClose()
 		os.Remove(s.appFile())
 		os.Remove(s.closedFile())
 	}

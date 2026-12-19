@@ -22,8 +22,8 @@ type TV interface {
 	Wake(ctx context.Context)              // turn it on
 	Foreground(ctx context.Context) string // the app on its screen, "" when it doesn't say
 	// Close closes Moonlight, with nothing opened in its place. Like Launch and Home it says whether
-	// the TV did it: a refusal is one of package device's, and any other error is no answer. What
-	// can't be closed from here, or is told already, is none.
+	// the TV did it: a refusal is one of package device's, and any other error is no answer. An
+	// Android TV without configured network debugging cannot close Moonlight this way.
 	Close(ctx context.Context) error
 	Launch(ctx context.Context, app string) error
 	Home(ctx context.Context) error // after Close, when there's no app to go back to
@@ -159,9 +159,17 @@ func (s *Screen) openMoonlight(ctx context.Context) error {
 		return ctx.Err()
 	}
 	if fg == s.TV.App() && s.connected(ctx) {
-		os.Remove(s.closedFile())
-		s.say("Moonlight is already streaming")
-		return nil
+		return s.locked(ctx, func(func()) error {
+			if s.taken() || !exists(s.streamFile()) {
+				return nil
+			}
+			if err := s.clearBackgroundClose(); err != nil {
+				return err
+			}
+			os.Remove(s.closedFile())
+			s.say("Moonlight is already streaming")
+			return nil
+		})
 	}
 	s.shown = fg
 	if over, err := s.over(ctx); over || err != nil {
@@ -202,6 +210,10 @@ func (s *Screen) openMoonlight(ctx context.Context) error {
 		}
 		if ctx.Err() != nil {
 			return ctx.Err()
+		}
+		// This explicit new open supersedes a previous stream's pending background close.
+		if err := s.clearBackgroundClose(); err != nil {
+			return err
 		}
 		s.opened = true
 		s.tv(ctx, openPatience, func(ctx context.Context) { open, into, lines = s.TV.Open(ctx, host, appID(streamApp)) })
@@ -293,18 +305,32 @@ func (s *Screen) waitsForMoonlight() bool { return exists(s.closedFile()) && exi
 // if Moonlight was closed and isn't there again (the next off would take the Home screen for
 // something the user went to), and all of it if the screen was turned off meanwhile.
 func (s *Screen) stoppedAtTheTV(ctx context.Context) {
-	off := !exists(s.streamFile())
-	if ctx.Err() == nil || s.taken() || !s.closed && !(s.opened && off) {
+	needsRestore := func() bool { return !s.taken() && (s.closed || s.opened && !exists(s.streamFile())) }
+	if ctx.Err() == nil || !needsRestore() {
 		return
 	}
-	s.putBack(ctx, s.before, func(ctx context.Context) error {
-		if off {
-			return s.tvOff(ctx)
+	// The old command must not close Moonlight or edit the retry notes after a newer
+	// command takes over. Acquiring the lock is part of the same hurried TV deadline.
+	s.within(later(ctx), hurriedPatience, theApp, func(ctx context.Context) {
+		err := s.locked(ctx, func(func()) error {
+			if !needsRestore() {
+				return nil
+			}
+			var err error
+			off := !exists(s.streamFile())
+			if off {
+				err = s.tvOff(ctx)
+			} else if fg := s.onScreen(ctx, offPatience); fg != s.TV.App() && fg != s.before {
+				err = s.goBack(ctx, s.before)
+			}
+			if s.finishPutBack(s.before, err, ctx.Err() != nil) && off {
+				os.Remove(s.appFile())
+			}
+			return nil
+		})
+		if err != nil && ctx.Err() == nil {
+			s.notBack(theApp)
 		}
-		if fg := s.onScreen(ctx, offPatience); fg != s.TV.App() && fg != s.before {
-			return s.goBack(ctx, s.before)
-		}
-		return nil
 	})
 }
 
@@ -313,11 +339,24 @@ func (s *Screen) stoppedAtTheTV(ctx context.Context) {
 func (s *Screen) tvOff(ctx context.Context) error {
 	fg := s.onScreen(ctx, offPatience)
 	if fg == "" || fg == s.TV.App() {
-		closed := s.did(ctx, offPatience, s.TV.Close)
+		_, configured := s.backgroundClose()
+		if configured {
+			if s.before != "" {
+				if err := note(s.appFile(), s.before); err != nil {
+					return err
+				}
+			}
+		}
+		closed, safe := s.closeMoonlight(ctx, configured)
+		if !safe {
+			return closed
+		}
 		return s.goBackFrom(ctx, s.before, closed)
 	}
 	if s.opened { // it may be on its way to the screen
-		s.did(ctx, offPatience, s.TV.Close)
+		if err, safe := s.closeMoonlight(ctx, false); !safe {
+			return err
+		}
 		if fg = s.onScreen(ctx, offPatience); fg == "" {
 			return device.ErrNoAnswer
 		}
@@ -336,28 +375,88 @@ func (s *Screen) leaveMoonlight(ctx context.Context) bool {
 	}
 	streaming := s.connected(ctx) // (a TV that was turned off isn't asked again)
 	fg, app := s.onScreen(ctx, offPatience), noted(s.appFile())
+	path, configured := s.backgroundClose()
+	completed := s.closeWasCompleted()
+	pending := path != "" && exists(path) && !completed
+	forePending := s.waitsForMoonlight() || path != "" && exists(s.closedFile())
+	if completed {
+		s.backgroundCloseHandled = true
+	}
+	if completed && path != "" && exists(path) {
+		// A close completed before the marker could be removed. Keep its result
+		// while foreground recovery is still outstanding, then clear the marker.
+		if !forePending || noted(s.closedFile()) == completedCloseNote(path) {
+			if err := s.clearBackgroundClose(); err != nil {
+				s.warn("couldn't clear Moonlight's close note: %v", err)
+			}
+		}
+	}
+	if pending {
+		switch {
+		case fg == "":
+			s.backgroundCloseHandled = true
+			if ctx.Err() == nil {
+				s.warn("couldn't close Moonlight: no answer in time (beam screen off tries again)")
+			}
+			return false
+		case fg == s.TV.App() && !exists(s.streamFile()) && !forePending:
+			s.backgroundCloseHandled = true
+			// Restoration was settled, and the user has since chosen Moonlight. The
+			// old background-close intent no longer owns this foreground app.
+			if err := s.clearBackgroundClose(); err != nil {
+				s.warn("couldn't clear Moonlight's close note: %v", err)
+			}
+			return true
+		case fg != s.TV.App():
+			if configured {
+				if err, safe := s.closeMoonlight(ctx, false); !safe {
+					s.warn("couldn't close Moonlight: %v (beam screen off tries again)", err)
+				}
+			}
+		}
+	}
+	if path != "" && fg != "" && fg != s.TV.App() && (!forePending || fg == app || !s.TV.AtHome(fg) || app == "") {
+		// A foreground app the user chose must not be replaced by old restore
+		// notes, even when the background close succeeded. Home left by an
+		// incomplete restore can still need the old app.
+		return true
+	}
+	if completed && fg == s.TV.App() {
+		// The background close was settled. A fresh foreground Moonlight is the
+		// user's choice, not the app whose foreground restoration was interrupted.
+		s.backgroundCloseHandled = true
+		return true
+	}
 	var closed error
 	switch {
 	case fg == s.TV.App():
-		if app != "" { // stopped after the Close, the next off finds no Moonlight to leave
-			if err := note(s.closedFile(), "yes"); err != nil {
-				s.warn("couldn't put back %s: %v (beam screen off tries again)", theApp, err)
-				return false
-			}
+		var safe bool
+		closed, safe = s.closeMoonlight(ctx, app != "" || configured)
+		if !safe {
+			s.warn("couldn't put back %s: %v (beam screen off tries again)", theApp, closed)
+			return false
 		}
-		closed = s.did(ctx, offPatience, s.TV.Close)
-	case fg == "" && (streaming || s.waitsForMoonlight()):
+	case fg == "" && (streaming || forePending):
 		if ctx.Err() == nil {
 			s.notBack(theApp)
-			if app != "" { // Moonlight may end with the stream
+			if streaming && configured && !pending && !completed {
+				// Sunshine must still stop. Record the outstanding close before
+				// the foreground note even though the TV did not answer.
+				if err := note(path, "yes"); err != nil {
+					s.warn("couldn't save Moonlight's close note: %v (beam screen off tries again)", err)
+					return false
+				}
+			}
+			if !completed && (app != "" || configured && streaming) { // Moonlight may end with the stream
 				note(s.closedFile(), "yes")
 			}
 		}
 		return false
-	case fg == app || !s.waitsForMoonlight():
+	case fg == app || !forePending:
 		return ctx.Err() == nil // after a signal Moonlight may still be there
 	}
-	return s.putBack(ctx, app, func(ctx context.Context) error { return s.goBackFrom(ctx, app, closed) }) && ctx.Err() == nil
+	back := s.putBack(ctx, app, func(ctx context.Context) error { return s.goBackFrom(ctx, app, closed) })
+	return back && (ctx.Err() == nil || configured || pending)
 }
 
 // putBack does the TV's part of putting things back, also after a signal, with
@@ -372,7 +471,12 @@ func (s *Screen) putBack(ctx context.Context, app string, do func(ctx context.Co
 	if ctx.Err() != nil {
 		told = !s.within(later(ctx), hurriedPatience, theApp, func(ctx context.Context) { err = do(ctx) })
 	}
+	return s.finishPutBack(app, err, told)
+}
+
+func (s *Screen) finishPutBack(app string, err error, told bool) bool {
 	if err == nil && !told {
+		s.clearCompletedBackgroundClose()
 		os.Remove(s.closedFile())
 		return true
 	}
@@ -381,7 +485,9 @@ func (s *Screen) putBack(ctx context.Context, app string, do func(ctx context.Co
 	}
 	if app != "" {
 		note(s.appFile(), app)
-		note(s.closedFile(), "yes")
+		if !s.closeWasCompleted() {
+			note(s.closedFile(), "yes")
+		}
 	}
 	return false
 }

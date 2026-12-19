@@ -139,6 +139,8 @@ type Screen struct {
 	mute    bool         // the undo couldn't put the sound back in time
 	waited  bool         // it said that it waits for another command: once is enough
 
+	backgroundCloseHandled bool // this command has settled, attempted or deferred the independent close
+
 	waits atomic.Pointer[string] // what's being put back now, for Nudged
 
 	hurry float64 // the limits of undo.go, as a part of their length (tests; 0 is all of it)
