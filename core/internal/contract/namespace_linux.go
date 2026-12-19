@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"syscall"
 	"unsafe"
@@ -38,7 +39,7 @@ const (
 	sunshinePorts = "47984,47989,47990,48010"
 	// "<low> <high>": a test's narrower range of ports for connections out, in its network only
 	portRangeVar = "BEAM_CONTRACT_PORT_RANGE"
-	e2eParentNet = "BEAM_E2E_PARENT_NETNS"
+	e2eParentFD  = 3 // inherited parent network namespace for the E2E setup child
 )
 
 // runInNamespace runs this whole test binary in a network of its own and returns its exit
@@ -55,11 +56,10 @@ func runInNamespace() (code int, ran bool) {
 	switch stage {
 	case "in":
 		if os.Getenv("BEAM_E2E_SIM") == "1" {
-			if err := distinctE2ENetwork(); err != nil {
+			if err := checkE2EReadyNetwork(); err != nil {
 				noNamespace(err)
-				return withoutNamespace()
+				return 1, true
 			}
-			os.Unsetenv(e2eParentNet)
 		}
 		run.ownNetwork = true
 		fmt.Fprintln(os.Stderr, "contract: in a network of its own, with only loopback")
@@ -90,12 +90,13 @@ func runInNamespace() (code int, ran bool) {
 	cmd.Args = os.Args
 	cmd.Env = append(os.Environ(), stageVar+"=enter", parentPIDVar+"="+strconv.Itoa(os.Getpid()))
 	if os.Getenv("BEAM_E2E_SIM") == "1" {
-		parentNet, err := os.Readlink("/proc/self/ns/net")
+		parentNet, err := os.Open("/proc/self/ns/net")
 		if err != nil {
 			noNamespace(err)
 			return withoutNamespace()
 		}
-		cmd.Env = append(cmd.Env, e2eParentNet+"="+parentNet)
+		defer parentNet.Close()
+		cmd.ExtraFiles = []*os.File{parentNet}
 	}
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	cmd.SysProcAttr = &syscall.SysProcAttr{
@@ -171,8 +172,11 @@ func rearmParentDeath(parentPID int) error {
 // thread. It returns only when it can't: why.
 func enterNamespace() error {
 	if os.Getenv("BEAM_E2E_SIM") == "1" {
-		if err := distinctE2ENetwork(); err != nil {
+		if err := verifyE2ENamespaceParent(e2eParentFD); err != nil {
 			return err
+		}
+		if err := syscall.Close(e2eParentFD); err != nil {
+			return fmt.Errorf("closing the E2E parent network namespace: %w", err)
 		}
 	}
 	// What's mounted here stays here
@@ -225,30 +229,46 @@ func enterNamespace() error {
 			return fmt.Errorf("the ports for connections out: %w", err)
 		}
 	}
+	e2e := os.Getenv("BEAM_E2E_SIM") == "1"
+	if e2e {
+		if _, _, e := syscall.RawSyscall6(syscall.SYS_PRCTL, noNewPrivs, 1, 0, 0, 0, 0); e != 0 {
+			return fmt.Errorf("no_new_privs: %w", e)
+		}
+	}
 	if _, _, e := syscall.RawSyscall6(syscall.SYS_PRCTL, prAmbient, clearAll, 0, 0, 0, 0); e != 0 {
 		return fmt.Errorf("prctl: %w", e)
+	}
+	if e2e {
+		// The simulator and external test tools must not retain or regain
+		// the capabilities that set up this private network.
+		header := struct{ version, pid uint32 }{capabilityV3, 0}
+		var none [2]struct{ effective, permitted, inheritable uint32 }
+		if _, _, e := syscall.RawSyscall(syscall.SYS_CAPSET, uintptr(unsafe.Pointer(&header)), uintptr(unsafe.Pointer(&none[0])), 0); e != 0 {
+			return fmt.Errorf("capset: %w", e)
+		}
 	}
 	return syscall.Exec(self, os.Args, append(os.Environ(), stageVar+"=in"))
 }
 
-// distinctE2ENetwork independently checks that the cloned network isn't
-// the network recorded by its parent before creating the child.
-func distinctE2ENetwork() error {
-	parent := os.Getenv(e2eParentNet)
+// verifyE2ENamespaceParent proves this is a different network from the
+// parent's inherited kernel namespace descriptor before any setup or policy
+// mutation. No environment-supplied namespace name can authorize writes.
+func verifyE2ENamespaceParent(fd int) error {
+	parent, err := os.Readlink(fmt.Sprintf("/proc/self/fd/%d", fd))
+	if err != nil {
+		return fmt.Errorf("reading the E2E parent network namespace: %w", err)
+	}
 	own, err := os.Readlink("/proc/self/ns/net")
-	if err != nil || parent == "" || own == parent {
-		return fmt.Errorf("the E2E runner has no proven network of its own: parent %q, own %q, %v", parent, own, err)
+	if err != nil {
+		return fmt.Errorf("reading the E2E network namespace: %w", err)
+	}
+	if !strings.HasPrefix(parent, "net:[") || parent == own {
+		return fmt.Errorf("the E2E runner has no proven network of its own: parent %q, own %q", parent, own)
 	}
 	return nil
 }
 
-// allowE2EWakePorts runs with the setup child's capabilities only, after
-// its distinct network and covered resolver sockets have been verified.
-// This sysctl belongs to the new network namespace, never its parent.
-func allowE2EWakePorts() error {
-	if err := distinctE2ENetwork(); err != nil {
-		return err
-	}
+func checkE2ELayout() error {
 	ip, err := exec.LookPath("ip")
 	if err != nil {
 		return err
@@ -260,7 +280,27 @@ func allowE2EWakePorts() error {
 	if len(links) != 1 || links[0].Type != "loopback" {
 		return errors.New("the E2E runner has an unexpected network interface")
 	}
-	if err := whyNotSealed(links, routes, answers); err != nil {
+	return whyNotSealed(links, routes, answers)
+}
+
+// checkE2EReadyNetwork independently confirms the final network and its
+// lack of powers after the setup child execs the actual test binary.
+func checkE2EReadyNetwork() error {
+	status, err := os.ReadFile("/proc/self/status")
+	if err != nil {
+		return err
+	}
+	if err := powersLeft(string(status)); err != nil {
+		return err
+	}
+	return checkE2ELayout()
+}
+
+// allowE2EWakePorts is reached only after enterNamespace proved and closed the
+// inherited parent descriptor. The setup child's local layout is verified
+// before writing the namespaced sysctl and dropping its capabilities.
+func allowE2EWakePorts() error {
+	if err := checkE2ELayout(); err != nil {
 		return err
 	}
 	if err := os.WriteFile("/proc/sys/net/ipv4/ip_unprivileged_port_start", []byte("0"), 0); err != nil {
