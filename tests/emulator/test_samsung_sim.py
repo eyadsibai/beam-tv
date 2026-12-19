@@ -1,4 +1,4 @@
-"""beam against the Samsung Tizen simulator (tests/sim/samsungtv_sim.py).
+"""beam against the Samsung Tizen simulator (core/internal/sim/samsung).
 
 The simulator speaks the server side of the remote control WebSocket and REST API as
 samsungtvws implements it, plus the DLNA RenderingControl Samsung TVs use for volume,

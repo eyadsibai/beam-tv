@@ -9,7 +9,7 @@ binary from a staged release; in simulator mode it can also be built from the ch
 
 Two targets:
 
-  the simulators (default) the Python LG simulator (lgtv_sim.py) on a loopback address
+  the simulators (default) the Go LG simulator (lg-sim) on a loopback address
                            of its own, as the only TV in a scratch config, and two sonos-sim
                            speakers (den and kitchen), each on port 1400 of a loopback address
                            of its own; the TV is linked to den only in the speaker journeys.
@@ -562,7 +562,7 @@ class Install:
 # ---------- the simulator ----------
 
 class SimTarget:
-    """The Python LG simulator as the TV called living, with its DLNA renderer (for beam
+    """The Go LG simulator as the TV called living, with its DLNA renderer (for beam
     cast) and, inside tests/e2e/run's namespace, its Wake-on-LAN listener."""
 
     real = False
@@ -1218,8 +1218,8 @@ def dry_run_real_config():
 
 
 def prepare():
-    """Before the sealed network: warm the Python LG simulator and soco-cli's
-    dependencies, and resolve the staged native Sonos simulator."""
+    """Before the sealed network: resolve the native LG and Sonos simulators
+    and warm soco-cli's dependencies."""
     argv = lg.sim_argv()
     p = subprocess.run([*argv, "--help"], capture_output=True, text=True, timeout=300, check=False)
     if p.returncode:

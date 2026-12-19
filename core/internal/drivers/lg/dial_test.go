@@ -24,7 +24,7 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/shared/ws/wstest"
 )
 
-// fakeDIAL is a TV's DIAL server for its YouTube app, as tests/sim/lgtv_sim.py has it: one
+// fakeDIAL is a TV's DIAL server for its YouTube app, as the LG simulator has it: one
 // started over SSAP says "running" with an empty additionalData until a DIAL launch
 // re-attaches it (unless reattach is off), and DELETE .../run stops it.
 type fakeDIAL struct {
