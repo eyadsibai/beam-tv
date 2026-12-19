@@ -14,6 +14,7 @@ import (
 
 	"github.com/eyadsibai/beam-tv/core/internal/device"
 	"github.com/eyadsibai/beam-tv/core/internal/dlna"
+	"github.com/eyadsibai/beam-tv/core/internal/drivers/cec"
 	"github.com/eyadsibai/beam-tv/core/internal/drivers/lg"
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
@@ -87,19 +88,20 @@ func (c *command) failed(cmd string, err error) int { return c.report(c.stderr, 
 
 // connect opens a session, saying why when it can't: then code is the exit code.
 func (c *command) connect(ctx context.Context, stderr io.Writer) (s device.Session, code int) {
-	return c.connectBy(ctx, stderr, func(ctx context.Context) (device.Session, error) { return c.drv.Connect(ctx, device.PairIfNeeded) })
-}
-
-// connectBy is connect, the session opened by open.
-func (c *command) connectBy(ctx context.Context, stderr io.Writer, open func(context.Context) (device.Session, error)) (device.Session, int) {
-	if w, ok := c.drv.(device.Prompter); ok {
-		w.PromptTo(stderr)
-	}
-	s, err := open(ctx)
+	s, err := c.openBy(ctx, stderr, func(ctx context.Context) (device.Session, error) { return c.drv.Connect(ctx, device.PairIfNeeded) })
 	if err != nil {
 		return nil, c.report(stderr, "", err, false)
 	}
 	return s, 0
+}
+
+// openBy opens the selected session and gives its pairing prompts the command's
+// writer. The caller reports its error, retaining the original cause.
+func (c *command) openBy(ctx context.Context, stderr io.Writer, open func(context.Context) (device.Session, error)) (device.Session, error) {
+	if w, ok := c.drv.(device.Prompter); ok {
+		w.PromptTo(stderr)
+	}
+	return open(ctx)
 }
 
 // statusLines is the TV's part of beam status: what it answered, as lgtv status (and
@@ -157,6 +159,13 @@ func or(s, def string) string {
 // tvStatus asks the TV, and prints its lines to out and what went wrong to stderr; ok is
 // false when it didn't answer it all.
 func (c *command) tvStatus(ctx context.Context, out, stderr io.Writer) (device.Status, bool) {
+	st, err := c.tvStatusResult(ctx, out, stderr)
+	return st, err == nil
+}
+
+// tvStatusResult retains the error after reporting it so aggregate status can
+// distinguish an unavailable adapter from a TV that did not answer.
+func (c *command) tvStatusResult(ctx context.Context, out, stderr io.Writer) (device.Status, error) {
 	if c.voice().quietStatus {
 		stderr = io.Discard
 	}
@@ -164,9 +173,10 @@ func (c *command) tvStatus(ctx context.Context, out, stderr io.Writer) (device.S
 	if d, ok := c.drv.(device.StatusConnector); ok {
 		open = d.ConnectForStatus
 	}
-	s, code := c.connectBy(ctx, stderr, open)
-	if code != 0 {
-		return device.Status{}, false
+	s, err := c.openBy(ctx, stderr, open)
+	if err != nil {
+		c.report(stderr, "", err, false)
+		return device.Status{}, err
 	}
 	defer s.Close()
 	st, err := s.Status(ctx)
@@ -177,16 +187,16 @@ func (c *command) tvStatus(ctx context.Context, out, stderr io.Writer) (device.S
 		if !errors.Is(err, device.ErrOff) || !st.Answered.Power {
 			c.report(stderr, "status", err, true)
 		}
-		return st, false
 	}
-	return st, true
+	return st, err
 }
 
 // status is beam status: the TV, then its sleep timer, then the speaker, asked while the TV
-// is. It exits 0 whatever they say.
+// is. A busy or stalled HDMI-CEC adapter is an error after the rest is said;
+// ordinary TV and speaker failures remain informational.
 func (c *command) status(ctx context.Context) int {
 	said := c.askSpeaker(ctx)
-	c.tvStatus(ctx, c.stdout, c.stderr)
+	_, err := c.tvStatusResult(ctx, c.stdout, c.stderr)
 	for _, s := range c.timers(ctx) {
 		if s.TV == c.tv {
 			fmt.Fprintf(c.stdout, "sleep:   off in %s\n", sleeptimer.Human(s.In))
@@ -194,6 +204,9 @@ func (c *command) status(ctx context.Context) int {
 	}
 	if spk, ok := speakerOf(c.spk); ok {
 		fmt.Fprintln(c.stdout, speakerLine(spk.Kind, <-said))
+	}
+	if c.kind == "cec" && (errors.Is(err, device.ErrBusy) || errors.Is(err, cec.ErrAdapterTimeout)) {
+		return 1
 	}
 	return 0
 }
