@@ -830,3 +830,88 @@ func TestSecretsAreRandom(t *testing.T) {
 		t.Error(a, b)
 	}
 }
+
+// A watcher can observe an expired idle timestamp just before the converter
+// starts another write. Hold the actual ResponseWriter at a barrier, so the
+// stale observation is used while a new write is in flight or has completed.
+type pausedStreamWriter struct {
+	*httptest.ResponseRecorder
+	entered, resume chan struct{}
+}
+
+func (w pausedStreamWriter) Write(p []byte) (int, error) {
+	close(w.entered)
+	<-w.resume
+	return w.ResponseRecorder.Write(p)
+}
+
+func TestAQuietExpiryCannotCancelAResumedWrite(t *testing.T) {
+	const quiet = time.Hour
+	shut := time.Now().Add(-2 * quiet).UnixNano()
+	for _, completed := range []bool{false, true} {
+		name := "while sending"
+		if completed {
+			name = "after another write"
+		}
+		t.Run(name, func(t *testing.T) {
+			writer := pausedStreamWriter{httptest.NewRecorder(), make(chan struct{}), make(chan struct{})}
+			to := &watched{ResponseWriter: writer}
+			to.last.Store(shut)
+			observed := to.last.Load() // what the watcher saw before the converter resumed
+			finished := make(chan error, 1)
+			resumed := sync.OnceFunc(func() { close(writer.resume) })
+			defer resumed()
+			go func() {
+				_, err := to.Write([]byte("video"))
+				finished <- err
+			}()
+			select {
+			case <-writer.entered:
+			case <-time.After(5 * time.Second):
+				t.Fatal("the converter did not start writing")
+			}
+			waitForWrite := func() {
+				t.Helper()
+				select {
+				case err := <-finished:
+					if err != nil {
+						t.Fatal(err)
+					}
+				case <-time.After(5 * time.Second):
+					t.Fatal("the converter did not finish writing")
+				}
+			}
+			if completed {
+				resumed()
+				waitForWrite()
+			}
+			if _, expired := to.quietDelay(observed, shut, quiet); expired {
+				t.Error("the stale idle observation would cancel a resumed stream")
+			}
+			if wait, expired := to.quietDelay(to.last.Load(), shut, quiet); expired || wait <= 0 {
+				t.Errorf("the new observation should wait, got %s, expired %v", wait, expired)
+			}
+			if !completed {
+				resumed()
+				waitForWrite()
+			}
+			if got := writer.Body.String(); got != "video" {
+				t.Errorf("converter wrote %q", got)
+			}
+		})
+	}
+}
+
+func TestAQuietExpiryPreventsANewWrite(t *testing.T) {
+	const quiet = time.Hour
+	shut := time.Now().Add(-2 * quiet).UnixNano()
+	writer := httptest.NewRecorder()
+	to := &watched{ResponseWriter: writer}
+	to.last.Store(shut)
+	if _, expired := to.quietDelay(to.last.Load(), shut, quiet); !expired {
+		t.Fatal("an abandoned stream never expires")
+	}
+	if n, err := to.Write([]byte("video")); n != 0 || !errors.Is(err, errHungUp) || writer.Body.Len() != 0 {
+		t.Errorf("expired stream started another write: %d bytes, %v, body %q", n, err, writer.Body.String())
+	}
+}
