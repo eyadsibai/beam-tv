@@ -8,7 +8,7 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/sim/simtest"
 )
 
-// This simulator answers as the Python one did (tests/sim/musiccast_sim.py): testdata has what
+// This simulator answers as the Python one did (now retired): testdata has what
 // that said to the same traffic. Beyond what simtest leaves out, the two differ in this:
 //
 //   - A /_sim/set body that JSON doesn't read is refused with "send a JSON object", as one that
@@ -29,8 +29,6 @@ import (
 // A method that http.server had no handler for (HEAD, PUT, DELETE, OPTIONS) gets its 501, as
 // Python 3.14 writes it; sim_test.go has it, since the page differs between Python versions.
 var tv = simtest.TV{
-	Script:  "musiccast_sim.py",
-	Python:  []string{"--port", "8080"},
 	Start:   func() (simtest.Sim, error) { return Start(Options{Port: port}) },
 	Control: port,
 	Reset:   `{"reset": true}`,

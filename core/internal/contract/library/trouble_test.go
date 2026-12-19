@@ -14,6 +14,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/eyadsibai/beam-tv/core/internal/contract"
 )
 
 func wantNoThumbs(t *testing.T, rows []object) {
@@ -103,45 +105,17 @@ func TestTrouble_NothingAtAllIsNothingFound(t *testing.T) {
 	l.beam(l.h, "recent", "--json").Want(0, "[]\n", "")
 }
 
-// Reserve a TCP port on loopback without listening on it. Binding port zero
-// directly avoids a gap between picking a free port and holding it. The socket
-// deliberately doesn't set SO_REUSEADDR, so no other fixture can listen there.
-func reservedClosedLibraryURL(t *testing.T) string {
-	t.Helper()
-	syscall.ForkLock.RLock()
-	fd, err := syscall.Socket(syscall.AF_INET, syscall.SOCK_STREAM, 0)
-	if err == nil {
-		syscall.CloseOnExec(fd)
-	}
-	syscall.ForkLock.RUnlock()
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := syscall.Close(fd); err != nil {
-			t.Errorf("close the reserved library socket: %v", err)
-		}
-	})
-	if err := syscall.Bind(fd, &syscall.SockaddrInet4{Port: 0, Addr: [4]byte{127, 0, 0, 1}}); err != nil {
-		t.Fatal(err)
-	}
-	at, err := syscall.Getsockname(fd)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return "http://127.0.0.1:" + strconv.Itoa(at.(*syscall.SockaddrInet4).Port)
-}
-
-// A library marked down should refuse a connection, while preventing a
-// different fixture from listening on its port between two Beam commands.
-func wantReservedRefusal(t *testing.T, address string) {
+// The unavailable endpoint must have no socket holding it, as well as no
+// listener. Darwin can time out when a socket is bound but not listening.
+func wantUnboundRefusal(t *testing.T, address string) {
 	t.Helper()
 	addr := strings.TrimPrefix(address, "http://")
-	if rival, err := net.Listen("tcp4", addr); err == nil {
-		rival.Close()
-		t.Fatal("the unavailable library's port could be reused")
-	} else if !errors.Is(err, syscall.EADDRINUSE) {
-		t.Fatalf("trying to reuse the unavailable library's port: %v", err)
+	probe, err := net.Listen("tcp4", addr)
+	if err != nil {
+		t.Fatalf("the unavailable library's port is still bound: %v", err)
+	}
+	if err := probe.Close(); err != nil {
+		t.Fatal(err)
 	}
 	if conn, err := net.DialTimeout("tcp4", addr, time.Second); err == nil {
 		conn.Close()
@@ -153,17 +127,26 @@ func wantReservedRefusal(t *testing.T, address string) {
 
 func TestTrouble_OneLibraryDownStillListsTheOther(t *testing.T) {
 	l := newLibraries(t)
-	// Configure the unavailable library at a port already reserved for this
-	// test, rather than leaving its original listener's port available.
-	downURL := reservedClosedLibraryURL(t)
+	// Use a dedicated port below the normal ephemeral ranges. Loopback
+	// checks availability and holds the fixed-port fixture turn on macOS
+	// (and forced one-loopback Linux); no socket is bound during the test's
+	// requests. A bound, unlistening socket can time out on Darwin rather
+	// than refuse a connection. Other random-port fixtures won't select this
+	// port in the normal ephemeral ranges.
+	const downPort = 18771
+	host := contract.Loopback(t, downPort)
 	l.px.close()
-	l.px.URL = downURL
+	l.px.URL = "http://" + net.JoinHostPort(host, strconv.Itoa(downPort))
+	noProxy := "127.0.0.1," + host
+	l.h = l.h.With("no_proxy="+noProxy, "NO_PROXY="+noProxy)
 	l.put()
 	down := "beam: px: can't reach " + l.px.URL + " (Connection refused)\n"
+	wantUnboundRefusal(t, l.px.URL)
 	wantEqual(t, "working library rows", rowIDs(t, l.rowsWithError(l.h, down, "recent")), []string{"jf:m1", "jf:e3"})
-	wantReservedRefusal(t, l.px.URL)
+	wantUnboundRefusal(t, l.px.URL)
 	l.jf.items()
 	l.beam(l.h, "recent", "--json").Want(1, "", down)
+	wantUnboundRefusal(t, l.px.URL)
 }
 
 func TestTrouble_AServerThatDoesntAnswer(t *testing.T) {
