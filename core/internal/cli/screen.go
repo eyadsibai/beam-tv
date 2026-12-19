@@ -520,6 +520,56 @@ func waitForMPV(ctx context.Context, path string, dialer netdial.Dialer) (net.Co
 	}
 }
 
+// stopPeekViewer stops the viewer's private process group. Its session ID
+// and group ID are the PID returned by Start. Descendants keep that group
+// ID reserved until they too have gone, even after Wait reaps its leader.
+func stopPeekViewer(viewer *exec.Cmd, exited <-chan struct{}) {
+	pid := viewer.Process.Pid
+	group := -pid
+	// After reaping the leader, an existing process at its old PID
+	// would indicate ID reuse. Only a leaderless group can still be ours.
+	gone := func() bool {
+		select {
+		case <-exited:
+			exited = nil
+		default:
+		}
+		if exited == nil {
+			if _, err := syscall.Getpgid(pid); err == nil {
+				return true
+			}
+		}
+		return syscall.Kill(group, 0) == syscall.ESRCH
+	}
+	wait := func() {
+		if exited != nil {
+			<-exited
+		}
+	}
+	if gone() || syscall.Kill(group, syscall.SIGTERM) == syscall.ESRCH {
+		wait()
+		return
+	}
+	deadline := time.NewTimer(5 * time.Second)
+	defer deadline.Stop()
+	ticker := time.NewTicker(20 * time.Millisecond)
+	defer ticker.Stop()
+	for !gone() {
+		select {
+		case <-exited:
+			exited = nil
+		case <-ticker.C:
+		case <-deadline.C:
+			if !gone() {
+				syscall.Kill(group, syscall.SIGKILL)
+			}
+			wait()
+			return
+		}
+	}
+	wait()
+}
+
 // peekIn runs mpv and feeds it a frame every so often. Each screenshot is a file that mpv
 // is told to load: fed as a stream on stdin, mpv stays on the first frame, as the frames
 // carry no usable timestamps.
@@ -543,6 +593,11 @@ func (c *command) peekIn(ctx context.Context, sh peeker, mpv string, every time.
 	}
 	viewer := exec.Command(mpv, peekViewer(sockPath, sh.title)...)
 	viewer.Args[0] = "mpv"
+	// The terminal's interrupt belongs to Beam. If mpv shared its group,
+	// mpv could close the socket before Beam caught Ctrl+C, making peek
+	// mistake the interrupt for a normal window close.
+	viewer.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	viewer.WaitDelay = 5 * time.Second // even if an escaped child holds its output open
 	viewer.Stdout, viewer.Stderr = c.stdout, c.stderr
 	if err := viewer.Start(); err != nil {
 		return 0, err
@@ -554,15 +609,7 @@ func (c *command) peekIn(ctx context.Context, sh peeker, mpv string, every time.
 		stopStarting()
 		close(exited)
 	}()
-	defer func() {
-		viewer.Process.Signal(syscall.SIGTERM)
-		select { // a few seconds to go, as asked; then it's killed
-		case <-exited:
-		case <-time.After(5 * time.Second):
-			viewer.Process.Kill()
-			<-exited
-		}
-	}()
+	defer stopPeekViewer(viewer, exited)
 	conn, err := waitForMPV(starting, sockPath, netdial.Dialer{})
 	stopStarting()
 	if err != nil {
