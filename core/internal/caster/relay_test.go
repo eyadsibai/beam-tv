@@ -2,6 +2,7 @@ package caster
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -74,12 +75,24 @@ func relaying(t *testing.T, m Media, page string) (path string, get func(method,
 
 func relayServer(t *testing.T, page *Page, media ...Media) (s *Server, get func(method, path string, headers ...string) *httptest.ResponseRecorder, lines func() string) {
 	t.Helper()
+	return relayServerWithPorts(t, func() int { return freePort(t) }, page, media...)
+}
+
+func relayServerWithPorts(t *testing.T, nextPort func() int, page *Page, media ...Media) (s *Server, get func(method, path string, headers ...string) *httptest.ResponseRecorder, lines func() string) {
+	t.Helper()
 	var logged []string
-	s = &Server{Port: freePort(t), Log: func(level, line string) { logged = append(logged, level+" "+line) }}
-	t.Cleanup(s.ForgetRelays)
-	if _, err := s.Relay(media, page); err != nil {
+	err := openRelayFixture(nil, nextPort, func(port int) error {
+		s = &Server{Port: port, Log: func(level, line string) { logged = append(logged, level+" "+line) }}
+		if _, err := s.Relay(media, page); err != nil {
+			s.ForgetRelays()
+			return err
+		}
+		return nil
+	})
+	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(s.ForgetRelays)
 	here := "http://127.0.0.1:" + strconv.Itoa(s.Port)
 	get = func(method, path string, headers ...string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, strings.TrimPrefix(path, here), nil)
@@ -92,6 +105,61 @@ func relayServer(t *testing.T, page *Page, media ...Media) (s *Server, get func(
 		return w
 	}
 	return s, get, func() string { return strings.Join(logged, "\n") }
+}
+
+func TestRelayFixtureRetriesLostPort(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		look bool
+	}{{"direct bind", false}, {"wildcard preflight", true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			look(t, tc.look)
+			// A different listener took the first candidate between selection and the
+			// actual relay bind. Hold it throughout the fixture to force that failure.
+			other, err := net.Listen("tcp4", "127.0.0.1:0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { other.Close() })
+			taken := other.Addr().(*net.TCPAddr).Port
+			var relayListener net.Listener
+			if !t.Run("relay", func(t *testing.T) {
+				m := Media{URL: "https://m.example/v.mp4"}
+				onWeb(t, map[string]func(*http.Request) *http.Response{m.URL: answer(200, "the film")})
+				calls, candidate := 0, 0
+				s, get, log := relayServerWithPorts(t, func() int {
+					calls++
+					if calls == 1 {
+						return taken
+					}
+					candidate = freePort(t)
+					return candidate
+				}, nil, m)
+				if calls < 2 || s.Port != candidate || len(s.relays) != 1 {
+					t.Fatalf("opened relay on port %d after %d choices, with %d relays", s.Port, calls, len(s.relays))
+				}
+				door := s.doors["127.0.0.1"]
+				if door == nil || !listens(door.listener.Addr().String()) {
+					t.Fatal("the retry did not open a listener")
+				}
+				relayListener = door.listener
+				got := get("GET", s.relays[0].address("v", m.URL))
+				if got.Code != 200 || got.Body.String() != "the film" || log() != "" {
+					t.Fatalf("relayed %d %q, log %q", got.Code, got.Body.String(), log())
+				}
+			}) {
+				return
+			}
+			if !listens(other.Addr().String()) {
+				t.Fatal("the candidate's owner lost its listener")
+			}
+			// The child fixture's cleanup closed its actual listener. Check that
+			// listener's identity instead of racing to bind a newly freed port.
+			if err := relayListener.Close(); !errors.Is(err, net.ErrClosed) {
+				t.Fatalf("relay fixture left its listener open: %v", err)
+			}
+		})
+	}
 }
 
 // pageFor is the page a test names, or its media's own address: visited when there's a server.

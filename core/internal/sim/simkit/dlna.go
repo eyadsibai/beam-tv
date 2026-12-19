@@ -98,6 +98,7 @@ type Player struct {
 
 	mu                       sync.Mutex
 	refuse                   bool // SetAVTransportURI fails
+	clockStands              bool // test control: report the base instead of the clock
 	transport, uri, duration string
 	playedAt                 time.Time
 	base                     int // where playback was when its clock last started
@@ -138,6 +139,22 @@ func (p *Player) Refuse(on bool) {
 	p.refuse = on
 }
 
+// ClockStands freezes playback's clock at its base position. It also lets
+// in-process test callers read a stopped position set by Ends.
+func (p *Player) ClockStands(on bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.clockStands = on
+}
+
+// Ends simulates the TV stopping near the end of playback without a Stop
+// request from the caster. Its position is observable while ClockStands is on.
+func (p *Player) Ends(near int) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.transport, p.base = "STOPPED", near
+}
+
 // State is a copy of its state.
 func (p *Player) State() PlayerState {
 	p.mu.Lock()
@@ -155,6 +172,12 @@ func (p *Player) State() PlayerState {
 
 // position is where playback is, up to the duration if the metadata gave one (p.mu held).
 func (p *Player) position() int {
+	if p.clockStands {
+		if total, ok := hmsSeconds(p.duration); ok {
+			return min(p.base, total)
+		}
+		return p.base
+	}
 	if p.transport != "PLAYING" && p.transport != "PAUSED_PLAYBACK" {
 		return 0
 	}
