@@ -253,8 +253,16 @@ func TestBootstrapParentSignalWaitsForChild(t *testing.T) {
 			done := make(chan error, 1)
 			go func() { done <- cmd.Wait() }()
 			deadline := time.Now().Add(5 * time.Second)
+			workerPID := 0
 			for {
-				if _, err := os.Stat(ready); err == nil {
+				if tc.mode == "group-parent" {
+					if raw, err := os.ReadFile(ready); err == nil {
+						workerPID, _ = strconv.Atoi(string(raw))
+						if workerPID > 0 {
+							break
+						}
+					}
+				} else if _, err := os.Stat(ready); err == nil {
 					break
 				}
 				select {
@@ -287,17 +295,9 @@ func TestBootstrapParentSignalWaitsForChild(t *testing.T) {
 					t.Errorf("parent exited before the dummy child handled %v: %v", tc.sig, err)
 				}
 			} else {
-				raw, err := os.ReadFile(ready)
-				if err != nil {
-					t.Fatal(err)
-				}
-				pid, err := strconv.Atoi(string(raw))
-				if err != nil || pid <= 0 {
-					t.Fatalf("dummy worker PID %q: %v", raw, err)
-				}
 				deadline := time.Now().Add(2 * time.Second)
 				for time.Now().Before(deadline) {
-					if errors.Is(syscall.Kill(pid, 0), syscall.ESRCH) || processIsZombie(pid) {
+					if errors.Is(syscall.Kill(workerPID, 0), syscall.ESRCH) || processIsZombie(workerPID) {
 						return
 					}
 					time.Sleep(10 * time.Millisecond)
