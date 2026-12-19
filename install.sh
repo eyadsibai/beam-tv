@@ -74,7 +74,7 @@ build_failed() {
 }
 
 run_child() {
-  local directory=$1 child= pending= interrupted=0 status=0 monitor=0
+  local directory=$1 child='' pending='' interrupted=0 status=0 monitor=0
   shift
   # A wrapper-only signal must reach the child and its workers. Bash normally
   # starts background commands with SIGINT ignored. Launch in a separate job
