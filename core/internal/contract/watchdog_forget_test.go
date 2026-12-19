@@ -16,6 +16,14 @@ import (
 	"time"
 )
 
+func watchdogEcho([]string) int {
+	if _, err := io.Copy(os.Stdout, os.Stdin); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	return 0
+}
+
 // A forgotten group or a group whose registered start time is stale doesn't belong to the
 // watchdog anymore. The stand-ins' HOME is outside
 // the watched root, but still in this test run's own scratch folder, so the Linux HOME sweep
@@ -31,23 +39,45 @@ func TestWatch_ForgottenGroupIsLeftAlone(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { os.RemoveAll(outside) })
-	cat, err := exec.LookPath("cat")
-	if err != nil {
-		t.Fatal(err)
-	}
-	// Exercise the Linux /proc stat parser with spaces and parentheses in comm.
-	probe := filepath.Join(outside, "cat (group) )")
-	if err := os.Symlink(cat, probe); err != nil {
+	// Use our own echo program, whose argv[0] can select its role independently of
+	// the executable filename. Some coreutils select their command from that name.
+	// The unusual filename exercises the Linux /proc stat parser's comm field.
+	probe := filepath.Join(outside, "watch (group) )")
+	if err := os.Symlink(run.self, probe); err != nil {
 		t.Fatal(err)
 	}
 	type child struct {
-		cmd   *exec.Cmd
-		in    io.WriteCloser
-		out   io.ReadCloser
-		ended <-chan error
+		cmd    *exec.Cmd
+		in     io.WriteCloser
+		out    *os.File
+		reader *bufio.Reader
+		stderr output
+		waited bool
+		since  string
 	}
-	start := func() child {
+	reap := func(c *child) error {
+		c.waited = true
+		return c.cmd.Wait()
+	}
+	// The echo proves the owned process has reached its program before its identity
+	// is read, and later that the same process survived the watchdog sweep.
+	ask := func(c *child, text string) {
+		if _, err := io.WriteString(c.in, text); err != nil {
+			c.cmd.Process.Kill()
+			t.Fatalf("watchdog probe write %q: %v, exit %v, stderr %q", text, err, reap(c), c.stderr.String())
+		}
+		if err := c.out.SetReadDeadline(time.Now().Add(10 * time.Second)); err != nil {
+			t.Fatal(err)
+		}
+		line, err := c.reader.ReadString('\n')
+		if err != nil || line != text {
+			c.cmd.Process.Kill()
+			t.Fatalf("watchdog probe echo %q, want %q: %v, exit %v, stderr %q", line, text, err, reap(c), c.stderr.String())
+		}
+	}
+	start := func() *child {
 		cmd := exec.Command(probe)
+		cmd.Args = []string{"watchdog-echo"}
 		cmd.Env = append(os.Environ(), "HOME="+outside)
 		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 		in, err := cmd.StdinPipe()
@@ -55,61 +85,70 @@ func TestWatch_ForgottenGroupIsLeftAlone(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { in.Close() })
-		out, err := cmd.StdoutPipe()
+		out, writer, err := os.Pipe()
 		if err != nil {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { out.Close() })
+		defer writer.Close()
+		c := &child{cmd: cmd, in: in, out: out, reader: bufio.NewReader(out)}
+		cmd.Stdout, cmd.Stderr = writer, &c.stderr
 		began := time.Now()
 		if err := cmd.Start(); err != nil {
 			t.Fatal(err)
 		}
-		ended := make(chan error, 1)
-		go func() { ended <- cmd.Wait(); close(ended) }()
+		// Keep the leader unreaped until after the sweep, so its PID cannot become
+		// another process's identity even if the probe dies unexpectedly.
 		t.Cleanup(func() {
-			cmd.Process.Kill()
-			<-ended
+			if !c.waited {
+				cmd.Process.Kill()
+				reap(c)
+			}
 		})
+		if err := writer.Close(); err != nil {
+			t.Fatal(err)
+		}
+		ask(c, "ready\n")
+		if !wait(2*time.Second, func() bool {
+			c.since = startTime(cmd.Process.Pid)
+			return c.since != ""
+		}) {
+			cmd.Process.Kill()
+			t.Fatalf("watchdog probe's start time is unavailable: exit %v, stderr %q", reap(c), c.stderr.String())
+		}
 		if runtime.GOOS == "linux" {
+			comm, err := os.ReadFile(fmt.Sprintf("/proc/%d/comm", cmd.Process.Pid))
+			if err != nil || strings.TrimSuffix(string(comm), "\n") != filepath.Base(probe) {
+				t.Fatalf("watchdog probe's comm %q, want %q: %v", comm, filepath.Base(probe), err)
+			}
 			since := sinceStart(cmd.Process.Pid)
 			if since < 0 || since > time.Since(began)+time.Second {
 				t.Fatalf("the newly started child is reported to be %v old", since)
 			}
 		}
-		return child{cmd, in, out, ended}
+		return c
 	}
 	forgotten := start()
 	registered := start()
 	stale := start()
-	first, second, third := startTime(forgotten.cmd.Process.Pid), startTime(registered.cmd.Process.Pid), startTime(stale.cmd.Process.Pid)
-	if first == "" || second == "" || third == "" {
-		t.Fatal("cat's start time is unavailable")
-	}
-	text := fmt.Sprintf("+ %d %s\n- %d\n+ %d %s\n+ %d %s\n", forgotten.cmd.Process.Pid, first, forgotten.cmd.Process.Pid, registered.cmd.Process.Pid, second, stale.cmd.Process.Pid, "stale "+third)
+	text := fmt.Sprintf("+ %d %s\n- %d\n+ %d %s\n+ %d %s\n", forgotten.cmd.Process.Pid, forgotten.since, forgotten.cmd.Process.Pid, registered.cmd.Process.Pid, registered.since, stale.cmd.Process.Pid, "stale "+stale.since)
 	watch(root, strings.NewReader(text))
-	select {
-	case err := <-registered.ended:
+	if err := registered.out.SetReadDeadline(time.Now().Add(10 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := registered.reader.ReadByte(); err != io.EOF {
+		t.Fatalf("the registered group wasn't killed: %v", err)
+	}
+	if err := reap(registered); err != nil {
 		if e, ok := err.(*exec.ExitError); !ok || e.ProcessState.Sys().(syscall.WaitStatus).Signal() != syscall.SIGKILL {
 			t.Errorf("registered group ended with %v", err)
 		}
-	case <-time.After(10 * time.Second):
-		t.Fatal("the registered group wasn't killed")
+	} else {
+		t.Error("registered group exited normally")
 	}
 	// Both unowned children must still respond after the completed watchdog sweep.
-	for name, c := range map[string]child{"forgotten": forgotten, "stale": stale} {
-		if _, err := io.WriteString(c.in, "alive\n"); err != nil {
-			t.Fatalf("%s group isn't alive: %v", name, err)
-		}
-		answer := make(chan string, 1)
-		go func() { line, _ := bufio.NewReader(c.out).ReadString('\n'); answer <- line }()
-		select {
-		case line := <-answer:
-			if line != "alive\n" {
-				t.Fatalf("%s group didn't answer: %q", name, line)
-			}
-		case <-time.After(10 * time.Second):
-			t.Fatalf("%s group wasn't left running", name)
-		}
+	for name, c := range map[string]*child{"forgotten": forgotten, "stale": stale} {
+		ask(c, name+" alive\n")
 	}
 	if _, err := os.Stat(root); !os.IsNotExist(err) {
 		t.Errorf("the watched root wasn't removed: %v", err)
