@@ -11,6 +11,7 @@ import (
 	"reflect"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 	"unicode/utf8"
@@ -299,6 +300,20 @@ func TestPipeStatus(t *testing.T) {
 	old := refresh
 	refresh = time.Hour // it asks once; the rest is pushed
 	t.Cleanup(func() { refresh = old })
+	// Stop the second media status request after recording it, before the
+	// device prepares its response. Seeing a request doesn't mean it replied.
+	gate, release := context.WithCancel(t.Context())
+	defer release()
+	blocked := make(chan struct{})
+	var mediaRequests atomic.Int32
+	set(d, func() {
+		d.BeforeHandle = func(got casttest.Got) {
+			if got.NS == "media" && got.Type == "GET_STATUS" && mediaRequests.Add(1) == 2 {
+				close(blocked)
+				<-gate.Done()
+			}
+		}
+	})
 	h := start(t, d).ready()
 	idle := `{"id": 1, "ok": true, "connected": true, "app": "", "app_id": "", "volume": 30, "muted": false, "name": "", "state": "STOPPED", "position": 0, "duration": 0, "idle_reason": null, "content": "", "other_app": false}`
 	h.says(`{"id": 1, "cmd": "status"}`, idle)
@@ -308,11 +323,18 @@ func TestPipeStatus(t *testing.T) {
 	}
 	h.ask(`{"id": 1, "cmd": "load", "url": "http://h/a"}`)
 	h.ask(`{"id": 1, "cmd": "status"}`)
-	for end := time.Now().Add(5 * time.Second); len(d.Payloads("media", "GET_STATUS")) < 2; time.Sleep(5 * time.Millisecond) {
-		if time.Now().After(end) {
-			t.Fatal("never asked")
-		}
+	select {
+	case <-blocked:
+	case <-time.After(5 * time.Second):
+		t.Fatal("never asked the app for its second media status")
 	}
+	if n := len(d.Payloads("media", "GET_STATUS")); n != 2 {
+		t.Fatalf("asked for %d media statuses, want two", n)
+	}
+	// Drain both outstanding responses before injecting pushed status
+	// messages. SET_VOLUME's reply follows them on the same connection.
+	release()
+	h.says(`{"id": 1, "cmd": "volume", "level": 30}`, `{"id": 1, "ok": true, "volume": 30, "muted": false}`)
 	tid := d.Transport
 	media := func(status string) {
 		d.Say(tid, castv2.NSMedia, `{"type": "MEDIA_STATUS", "requestId": 0, "status": [`+status+`]}`)

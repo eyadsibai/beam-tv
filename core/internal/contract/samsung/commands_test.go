@@ -7,6 +7,7 @@ package samsung
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/contract"
 )
@@ -265,14 +266,19 @@ func TestKeys_RawCodesPassThrough(t *testing.T) {
 }
 
 func TestKeys_AGapBetweenKeys(t *testing.T) {
-	// 200 ms between presses, so the TV takes each one. The times are when the simulated TV
-	// read them, and a busy machine may read one late, the next on time: a gap can look 20 ms
-	// short (CI saw 0.178). Keys sent with no wait, or half of it, still fail.
+	// The whole command needs two 200ms waits. The driver's sender-side
+	// tests assert each wait independently: queued frames can be read
+	// back-to-back when the simulated TV's reader was delayed (#524).
 	h := newTV(t)
+	began := time.Now()
 	h.Beam("key", "up", "down", "left").Want(0, "", "")
-	times := h.state().KeyTimes
-	if len(times) != 3 || times[1]-times[0] < 0.12 || times[2]-times[1] < 0.12 || times[2]-times[0] < 0.35 {
-		t.Errorf("the keys came at %v", times)
+	if elapsed := time.Since(began); elapsed < 400*time.Millisecond {
+		t.Errorf("three keys took %v, want at least 400ms", elapsed)
+	}
+	h.Until("all three keys to arrive", func() bool { return len(h.state().Keys) >= 3 })
+	h.wantKeys("KEY_UP", "KEY_DOWN", "KEY_LEFT")
+	if got := h.state().Clients; len(got) != 1 || got[0] != "Beam" {
+		t.Errorf("keys used connections %q, want one", got)
 	}
 }
 

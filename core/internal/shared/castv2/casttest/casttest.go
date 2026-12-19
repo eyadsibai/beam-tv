@@ -54,7 +54,8 @@ type Device struct {
 	Refuse    bool   // the media app refuses PLAY, PAUSE, SEEK and STOP (INVALID_PLAYER_STATE)
 	Content   string // what it plays (the last LOAD's link)
 
-	RefuseReason string // optional reason for a refused media command
+	RefuseReason string    // optional reason for a refused media command
+	BeforeHandle func(Got) // test barrier after recording, called without Mu held
 
 	// The type and reason LOAD is refused with, "" for a LOAD that plays
 	LoadType, LoadReason string
@@ -302,12 +303,16 @@ func (d *Device) serve(c *conn) {
 		json.Unmarshal([]byte(m.Payload), &p)
 		typ, _ := p["type"].(string)
 		rid, _ := p["requestId"].(float64)
+		got := Got{short(m.Namespace), typ, m.Dest}
 		d.Mu.Lock()
-		d.Got = append(d.Got, Got{short(m.Namespace), typ, m.Dest})
+		d.Got = append(d.Got, got)
 		d.Sent = append(d.Sent, p)
-		silent := d.Silent
+		silent, before := d.Silent, d.BeforeHandle
 		d.Mu.Unlock()
 		if !silent {
+			if before != nil {
+				before(got)
+			}
 			d.handle(c, m, typ, int(rid), p)
 		}
 	}
