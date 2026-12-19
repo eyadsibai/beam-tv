@@ -306,21 +306,28 @@ func TestTheSameAsDesktopPy(t *testing.T) {
 func TestHang(t *testing.T) {
 	m := newMachine(t)
 	m.set(`{"hang": ["hyprctl output create", "after", 0.5]}`)
+	hanging := filepath.Join(m.dir, "hanging")
+	if code, _, _ := m.run("hyprctl", "monitors"); code != 0 {
+		t.Fatalf("a run that doesn't match: exit %d", code)
+	}
+	if _, err := os.Stat(hanging); !os.IsNotExist(err) {
+		t.Fatalf("hanging, for a run that doesn't match: %v", err)
+	}
+	st, err := Load(m.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(st.Hang, []any{"hyprctl output create", "after", 0.5}) {
+		t.Fatalf("a run that doesn't match took the hang: %v", st.Hang)
+	}
 	start := time.Now()
-	if code, _, _ := m.run("hyprctl", "monitors"); code != 0 || time.Since(start) > 400*time.Millisecond {
-		t.Fatalf("a run that doesn't match: exit %d after %s", code, time.Since(start))
-	}
-	if _, err := os.Stat(filepath.Join(m.dir, "hanging")); err == nil {
-		t.Fatal("hanging, for a run that doesn't match")
-	}
-	start = time.Now()
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
 		m.run("hyprctl", "output", "create", "headless", "TV")
 	}()
 	for end := time.Now().Add(20 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-		if _, err := os.Stat(filepath.Join(m.dir, "hanging")); err == nil {
+		if _, err := os.Stat(hanging); err == nil {
 			break
 		}
 		if time.Now().After(end) {
@@ -334,15 +341,26 @@ func TestHang(t *testing.T) {
 	if took := time.Since(start); took < 500*time.Millisecond {
 		t.Fatalf("it didn't wait: %s", took)
 	}
-	start = time.Now()
-	m.run("hyprctl", "output", "create", "headless", "TV")
-	if took := time.Since(start); took > 400*time.Millisecond {
-		t.Fatalf("it waited twice: %s", took)
+	st, err = Load(m.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(st.Hang) != 0 {
+		t.Fatalf("the matching run didn't take the hang: %v", st.Hang)
+	}
+	// Clear the first note so that a second wait would leave a new one. A
+	// successful command can take a while to start on a busy machine.
+	if err := os.Remove(hanging); err != nil {
+		t.Fatal(err)
+	}
+	if code, _, _ := m.run("hyprctl", "output", "create", "headless", "TV"); code != 0 {
+		t.Fatalf("a second matching run: exit %d", code)
+	}
+	if _, err := os.Stat(hanging); !os.IsNotExist(err) {
+		t.Fatalf("it waited twice: %v", err)
 	}
 
-	// The first hang's note goes: a note left from it would read as this one's, and the run would be
-	// killed before it got that far
-	os.Remove(filepath.Join(m.dir, "hanging"))
+	// The next marker must be from this hang, before its part.
 	m.set(`{"hang": ["systemctl --user stop", "before", 30]}`)
 	c := exec.Command("sh", "-c", `"$0" "$@" & wait`, filepath.Join(m.bin, "systemctl"), "--user", "stop", "x.service")
 	c.Env = m.env()
@@ -351,7 +369,7 @@ func TestHang(t *testing.T) {
 		t.Fatal(err)
 	}
 	for end := time.Now().Add(20 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-		if _, err := os.Stat(filepath.Join(m.dir, "hanging")); err == nil && m.read("runs") == "" {
+		if _, err := os.Stat(hanging); err == nil && m.read("runs") == "" {
 			break // waiting before: nothing done yet
 		}
 		if time.Now().After(end) {
