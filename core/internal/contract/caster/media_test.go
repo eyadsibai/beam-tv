@@ -364,8 +364,19 @@ func TestMediaFilesOnlyForTVAndComputer(t *testing.T) {
 		t.Skip("a stranger needs an address of its own")
 	}
 	for _, p := range []string{path, "/", "/relay/x/v"} {
-		code, _, _ := f.mediaRequest(p, "127.9.8.7", "GET", 0)
-		mediaEqual(t, code, 403)
+		// The listener may refuse the stranger before reading its request.
+		// Read the reply directly, as the old socket client did: http.Transport's
+		// idle read loop can discard such an early reply as unsolicited.
+		c := f.mediaConn("127.9.8.7")
+		_, err := fmt.Fprintf(c, "GET %s HTTP/1.1\r\nHost: 127.0.0.1:%d\r\n\r\n", p, f.port)
+		must(t, err)
+		r, err := http.ReadResponse(bufio.NewReader(c), nil)
+		must(t, err)
+		_, err = io.ReadAll(r.Body)
+		must(t, err)
+		must(t, r.Body.Close())
+		must(t, c.Close())
+		mediaEqual(t, r.StatusCode, 403)
 	}
 }
 
