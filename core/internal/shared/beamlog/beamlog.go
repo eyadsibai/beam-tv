@@ -350,6 +350,12 @@ func logMax() int64 {
 	return Max
 }
 
+// privateLog repairs an older or manually created regular log's permissions on the open
+// file. Other targets (such as /dev/full) keep their mode, and a failed repair skips the write.
+func privateLog(f *os.File, st os.FileInfo) bool {
+	return !st.Mode().IsRegular() || st.Mode() == 0o600 || f.Chmod(0o600) == nil
+}
+
 // rotate moves a full log to beam.log.1 under the lock every writer takes, beam.log.lock (a
 // folder: see tvcommon._rotate), looking at the size again under it.
 func rotate(path string) {
@@ -385,7 +391,16 @@ func rotate(path string) {
 		}
 	}
 	defer os.Remove(lock)
-	if st, err := os.Stat(path); err == nil && st.Size() >= logMax() {
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	if os.IsPermission(err) {
+		// The owner may have made the existing log write-only.
+		f, err = os.OpenFile(path, os.O_WRONLY|syscall.O_NONBLOCK, 0)
+	}
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	if st, err := f.Stat(); err == nil && st.Size() >= logMax() && privateLog(f, st) {
 		os.Rename(path, path+".1")
 	}
 }
@@ -394,15 +409,16 @@ var lineRe = regexp.MustCompile(`^(\S+) (\S+ \S+) \[\d+\] (.*)$`)
 var tookRe = regexp.MustCompile(` in \d+\.\d+s`)
 
 // sameAsLast says whether the entry (its lines) is the log's last entry again, but for time, pid and a
-// duration, written less than a minute ago (tvcommon._same_as_last).
+// duration, written less than a minute ago (tvcommon._same_as_last). Repair the existing log
+// here too, since a repeated entry will not open it for writing.
 func sameAsLast(path string, lines []string, now time.Time) bool {
-	f, err := os.Open(path)
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return false
 	}
 	defer f.Close()
 	st, err := f.Stat()
-	if err != nil {
+	if err != nil || !st.Mode().IsRegular() || !privateLog(f, st) {
 		return false
 	}
 	want := int64(4096)
@@ -450,11 +466,26 @@ func Write(lines ...string) {
 		b.WriteString(l)
 		b.WriteByte('\n')
 	}
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o600)
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND|os.O_CREATE|syscall.O_NONBLOCK, 0o600)
 	if err != nil {
 		return
 	}
 	defer f.Close()
+	st, err := f.Stat()
+	if err != nil || !privateLog(f, st) {
+		return
+	}
+	if !st.Mode().IsRegular() {
+		// os.File.Write may wait for a full FIFO to be drained despite O_NONBLOCK.
+		// Make one best-effort write on such targets, without waiting in Go's poller.
+		if raw, err := f.SyscallConn(); err == nil {
+			_ = raw.Write(func(fd uintptr) bool {
+				_, _ = syscall.Write(int(fd), b.Bytes())
+				return true // done even on EAGAIN; never wait for the reader
+			})
+		}
+		return
+	}
 	f.Write(b.Bytes()) // one write: lines from two programs at once don't interleave
 }
 
