@@ -58,6 +58,15 @@ func TestOldAndNew_EachStopsTheOthers(t *testing.T) {
 				notes, conf := h.Files(), runText(h)
 				other.run(h, c.line, "status")
 				h.Connect(true)
+				if c.args[0] != "headless" {
+					connected := strings.Replace(c.line, "waiting for Moonlight", "streaming", 1)
+					first.run(h, connected, "status")
+					if other.name == "old" { // the 0.7 reader only sees its own Sunshine log
+						other.run(h, c.line, "status")
+					} else {
+						other.run(h, connected, "status")
+					}
+				}
 				other.run(h, off, "off")
 				h.Untouched(usersOn)
 				noFiles(t, h)

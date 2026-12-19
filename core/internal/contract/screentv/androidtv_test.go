@@ -46,11 +46,10 @@ var identity = sync.OnceValues(func() (pems [2][]byte, err error) {
 
 // atvState is what the tests look at of the Android TV's.
 type atvState struct {
-	Power       string   `json:"power"`
-	App         string   `json:"app"`
-	Launches    []string `json:"launches"`
-	Connections int      `json:"connections"`
-	Keys        []struct {
+	Power    string   `json:"power"`
+	App      string   `json:"app"`
+	Launches []string `json:"launches"`
+	Keys     []struct {
 		Code      int `json:"code"`
 		Direction int `json:"direction"`
 	} `json:"keys"`
@@ -74,25 +73,10 @@ func (tv *atvTV) showing() string { return tv.state().App }
 func (tv *atvTV) show(app string) { tv.sim.Set(to{"app": app}) }
 
 // frozen: the TV answers one more connection, and takes the next ones without a word.
+// The simulator reserves that one connection at admission, before the foreground reply.
 func (tv *atvTV) frozen(do func()) {
-	first := tv.state().Connections
-	stop, done := make(chan struct{}), make(chan struct{})
-	go func() {
-		defer close(done)
-		for tv.state().Connections == first {
-			select {
-			case <-stop:
-				return
-			case <-time.After(10 * time.Millisecond):
-			}
-		}
-		tv.sim.Set(to{"silent": []string{"api"}}) // (that connection goes on)
-	}()
-	defer func() {
-		close(stop)
-		<-done
-		tv.sim.Set(to{"silent": []string{}})
-	}()
+	tv.sim.Set(to{"api_budget": 1})
+	defer tv.sim.Set(to{"api_budget": nil})
 	do()
 }
 
