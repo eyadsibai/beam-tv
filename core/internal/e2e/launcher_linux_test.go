@@ -29,6 +29,8 @@ func TestNativeE2ERunnerRequiresBothSealedSuites(t *testing.T) {
 		{"local native filter", "", "0", "0", "both", "", "", []string{"-run", "TestVolumeUpDownSet"}, 0, true, "TestVolumeUpDownSet"},
 		{"real refused", "true", "0", "0", "", "1", "", []string{"-v"}, 2, false, ""},
 		{"invalid empty filter", "", "0", "0", "", "", "", []string{"-k"}, 2, false, ""},
+		{"supervisor missing", "", "0", "0", "", "", "", []string{"-v"}, 1, false, ""},
+		{"supervisor probe refuses", "", "0", "0", "", "", "", []string{"-v"}, 1, false, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			bash, err := exec.LookPath("bash")
@@ -50,7 +52,7 @@ func TestNativeE2ERunnerRequiresBothSealedSuites(t *testing.T) {
 			if err := os.WriteFile(script, wrapper, 0o700); err != nil {
 				t.Fatal(err)
 			}
-			for _, tool := range []string{"readlink", "dirname", "mktemp", "chmod", "mkdir", "rm", "ln", "cat", "grep"} {
+			for _, tool := range []string{"readlink", "dirname", "mktemp", "chmod", "mkdir", "rm", "ln", "cat", "grep", "env", "true"} {
 				path, err := exec.LookPath(tool)
 				if err != nil {
 					t.Skipf("the shell launcher needs %s", tool)
@@ -98,11 +100,24 @@ if [[ "$MISSING" != native && "$MISSING" != both ]]; then
 fi
 exit "$NATIVE_EXIT"`)
 			stub("python3", "printf 'unexpected Python runner\\n' >> \"$WITNESS\"; exit 99")
-			stub("ip", "exit 88")
-			stub("unshare", "exit 88")
+			if tc.name != "supervisor missing" {
+				stub("setpriv", `
+[[ "$1" = --pdeathsig && "$2" = KILL ]]
+if [[ "$SUPERVISOR_FAIL" = 1 ]]; then exit 88; fi
+shift 2
+exec "$@"`)
+				stub("unshare", `
+[[ "$1" = --user && "$2" = --map-current-user && "$3" = --pid && "$4" = --fork && "$5" = --kill-child && "$6" = --mount-proc && "$7" = -- ]]
+shift 7
+exec "$@"`)
+			}
 			witness := filepath.Join(root, "witness")
 			cmd := exec.Command(bash, append([]string{script}, tc.args...)...)
 			expectedSoco := tc.soco
+			supervisorFail := "0"
+			if tc.name == "supervisor probe refuses" {
+				supervisorFail = "1"
+			}
 			if tc.hosted == "true" {
 				expectedSoco = ""
 			}
@@ -115,7 +130,7 @@ exit "$NATIVE_EXIT"`)
 				"BEAM_E2E_PUBLIC_YOUTUBE=1", "BEAM_E2E_DEVMODE=1", "BEAM_E2E_SKIP_DEVMODE=1",
 				"BEAM_E2E_LATE_BOOT=1", "BEAM_E2E_SOCO_CLI=" + tc.soco,
 				"EXPECTED_SOCO=" + expectedSoco, "NATIVE_EXIT=" + tc.nativeExit,
-				"DIRECTED_EXIT=" + tc.directedExit, "MISSING=" + tc.missing,
+				"DIRECTED_EXIT=" + tc.directedExit, "MISSING=" + tc.missing, "SUPERVISOR_FAIL=" + supervisorFail,
 			}
 			out, err := cmd.CombinedOutput()
 			exit := 0

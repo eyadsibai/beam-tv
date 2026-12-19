@@ -55,14 +55,20 @@ directed LG, Sonos and generic PASS markers.
 Use Linux with working unprivileged user namespaces, including a Linux
 VM or container. The old simulator fallback without a private network
 has been retired. The native suites prove their own loopback-only
-network before running the device journeys.
+network before running the device journeys. The launcher also requires
+a private PID namespace supervisor with parent-death cleanup so its Go
+build and test descendants stop if the launcher ends.
 
 Use `tests/e2e/run -k volume` for a case-insensitive match on native test
 names, or `-run <Go regexp>` to select Go tests directly. The native
 simulators run in-process, so no external simulator binary resolver is
 required. FFmpeg generates the local cast clip; the link journey uses
 the optional installed yt-dlp and, if needed, its explicitly resolved
-interpreter. To exercise the actual pinned optional SoCo CLI 0.4.82 in a
+interpreter. An env Python shebang receives an explicit `-B` to prevent
+bytecode writes, including under Python's isolated or environment-ignoring
+flags. An uncommon direct absolute Python shebang that ignores its
+environment without an explicit `-B` is refused with a tool-specific error.
+To exercise the actual pinned optional SoCo CLI 0.4.82 in a
 local verified simulator network, supply an absolute executable path in
 `BEAM_E2E_SOCO_CLI` and run
 `tests/e2e/run -run TestOptionalActualSocoCLI`.

@@ -282,7 +282,7 @@ func (h *journey) mediaTool(name string) {
 		}
 		must(h.t, err)
 		if interpreter != "" {
-			h.Stub("python3", pythonBackedToolCommand(interpreter))
+			h.Stub("python3", acceptance.PythonInterpreterCommand(interpreter))
 		}
 		h.Stub(name, pythonBackedToolCommand(path))
 		return

@@ -206,6 +206,23 @@ func TestActualYTDLPFixtureDoesNotRequireAmbientPython(t *testing.T) {
 	if strings.TrimSpace(got.Out) == "" {
 		t.Fatal("actual yt-dlp fixture didn't report its version")
 	}
+	// An env-shebang interpreter is installed only for the actual optional
+	// tool that needs it. Isolated Python ignores environment variables;
+	// importing a disposable module must still leave no bytecode cache.
+	if _, err := os.Lstat(h.Path("bin", "python3")); err == nil {
+		dir := h.Path("bytecode-module")
+		must(t, os.Mkdir(dir, 0o700))
+		h.File("bytecode-module/witness.py", "value = 7\n", 0o600)
+		got = h.Run("python3", "-I", "-c",
+			"import sys; sys.path.insert(0, sys.argv[1]); import witness; print(witness.value)", dir)
+		want(t, got.Code, 0)
+		want(t, got.Out, "7\n")
+		if _, err := os.Stat(filepath.Join(dir, "__pycache__")); !os.IsNotExist(err) {
+			t.Fatalf("isolated optional interpreter wrote a bytecode cache: %v", err)
+		}
+	} else if !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
 }
 
 // The actual optional launcher must prevent Python bytecode writes even
@@ -229,17 +246,34 @@ printf 'fixture version\n'
 		t.Fatalf("optional media launcher without ambient Python environment: exit %d %s", got.Code, got.Err)
 	}
 	want(t, got.Out, "fixture version\n")
-	// The optional pinned SoCo launcher and the explicitly resolved
-	// interpreter use the same bytecode-safe command. Exercise their
-	// environment with a shell witness, no mandatory Python executable.
-	for _, name := range []string{"sonos", "python3"} {
-		h.Stub(name, pythonBackedToolCommand(h.Path("fixture-media", "yt-dlp")))
-		got = h.Run(name, "--version")
-		want(t, got.Code, 0)
-		want(t, got.Out, "fixture version\n")
-	}
+	// The optional pinned SoCo launcher uses the same scoped environment.
+	h.Stub("sonos", pythonBackedToolCommand(h.Path("fixture-media", "yt-dlp")))
+	got = h.Run("sonos", "--version")
+	want(t, got.Code, 0)
+	want(t, got.Out, "fixture version\n")
 	h.Stub("ordinary-env", `printf '%s\n' "${PYTHONDONTWRITEBYTECODE:-}"`)
 	got = h.Run("ordinary-env")
 	want(t, got.Code, 0)
 	want(t, got.Out, "\n")
+}
+
+// A shell interpreter witness accepts the original env-split argv. It
+// does not require an actual Python program to check the explicit -B.
+func TestMediaInterpreterPreservesEnvSplitFlagsWithBytecodeGuard(t *testing.T) {
+	for _, flag := range []string{"-I", "-E", "-IE"} {
+		t.Run(flag, func(t *testing.T) {
+			h := newJourney(t, false)
+			h.Home = h.Without("PYTHONDONTWRITEBYTECODE")
+			dir := h.Path("fixture-media")
+			must(t, os.Mkdir(dir, 0o700))
+			h.File("fixture-media/yt-dlp", "#!/usr/bin/env -S python3 "+flag+"\n", 0o700)
+			h.File("fixture-media/python3.14", "#!/bin/sh\nprintf '%s\\n' \"$@\"\n", 0o700)
+			must(t, os.Symlink("python3.14", filepath.Join(dir, "python3")))
+			t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+			h.mediaTool("yt-dlp")
+			got := h.Run("yt-dlp", "--version", "space arg")
+			want(t, got.Code, 0)
+			want(t, got.Out, "-B\n"+flag+"\n"+filepath.Join(dir, "yt-dlp")+"\n--version\nspace arg\n")
+		})
+	}
 }

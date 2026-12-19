@@ -661,14 +661,22 @@ func TestLinkInterpreterOnlyForEnvPython(t *testing.T) {
 	dir := filepath.Join(root, "real-tools")
 	check(t, os.Mkdir(dir, 0o700))
 	interpreter := filepath.Join(dir, "python3.14")
-	check(t, os.WriteFile(interpreter, []byte("fixture executable"), 0o700))
+	check(t, os.WriteFile(interpreter, []byte("#!/bin/sh\nprintf '%s\\n' \"$@\"\n"), 0o700))
 	check(t, os.Symlink(interpreter, filepath.Join(dir, "python3")))
 	t.Setenv("PATH", dir)
 	for _, tc := range []struct {
 		name, header string
 		needs        bool
+		flags        []string
 	}{
-		{"native", "standalone executable", false}, {"absolute interpreter", "#!/usr/bin/python3\n", false}, {"env interpreter", "#!/usr/bin/env python3\n", true}, {"env split interpreter", "#!/usr/bin/env -S python3 -I\n", true},
+		{"native", "standalone executable", false, nil},
+		{"absolute interpreter", "#!/usr/bin/python3\n", false, nil},
+		{"absolute protected isolated", "#!/usr/bin/python3 -IB\n", false, nil},
+		{"absolute warning option", "#!/usr/bin/python3 -Wignore::ImportWarning\n", false, nil},
+		{"env interpreter", "#!/usr/bin/env python3\n", true, nil},
+		{"env split isolated", "#!/usr/bin/env -S python3 -I\n", true, []string{"-I"}},
+		{"env split ignores environment", "#!/usr/bin/env -S python3 -E\n", true, []string{"-E"}},
+		{"env split grouped flags", "#!/usr/bin/env -S python3 -IE\n", true, []string{"-IE"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := &runner{root: root, strict: true, env: map[string]string{}}
@@ -688,9 +696,14 @@ func TestLinkInterpreterOnlyForEnvPython(t *testing.T) {
 			})
 			same(t, r.env["PYTHONDONTWRITEBYTECODE"], "1")
 			if tc.needs {
-				target, err := os.Readlink(link)
+				args := append(append([]string{}, tc.flags...), "fixture-script", "space arg", "--flag")
+				output, err := exec.Command(link, args...).CombinedOutput()
 				check(t, err)
-				same(t, target, interpreter)
+				same(t, string(output), strings.Join(append([]string{"-B"}, args...), "\n")+"\n")
+				info, err := os.Lstat(link)
+				check(t, err)
+				same(t, info.Mode().IsRegular(), true)
+				same(t, info.Mode().Perm(), os.FileMode(0o700))
 			} else if _, err = os.Lstat(link); !os.IsNotExist(err) {
 				t.Fatal("an unneeded interpreter appeared")
 			}
@@ -791,9 +804,9 @@ func TestLinkInterpreterSkipsVersionManagerShim(t *testing.T) {
 	cleanup, err := r.linkInterpreter()
 	check(t, err)
 	defer func() { check(t, cleanup()) }()
-	target, err := os.Readlink(filepath.Join(tools, "python3"))
+	wrapper, err := os.ReadFile(filepath.Join(tools, "python3"))
 	check(t, err)
-	same(t, target, interpreter)
+	includes(t, string(wrapper), "exec "+py.ShellQuote(interpreter)+` -B "$@"`)
 }
 
 func TestLinkInterpreterSkipsInaccessibleExecutable(t *testing.T) {
@@ -817,7 +830,28 @@ func TestLinkInterpreterSkipsInaccessibleExecutable(t *testing.T) {
 	cleanup, err := r.linkInterpreter()
 	check(t, err)
 	defer func() { check(t, cleanup()) }()
-	target, err := os.Readlink(filepath.Join(tools, "python3"))
+	wrapper, err := os.ReadFile(filepath.Join(tools, "python3"))
 	check(t, err)
-	same(t, target, want)
+	includes(t, string(wrapper), "exec "+py.ShellQuote(want)+` -B "$@"`)
+}
+
+// Absolute Python shebangs that ignore the environment cannot receive
+// the scratch interpreter wrapper. Refuse those without an explicit -B.
+func TestLinkInterpreterRefusesAbsoluteEnvIgnoringPython(t *testing.T) {
+	for _, flag := range []string{"-I", "-E", "-IE", "-Es", "-sI"} {
+		t.Run(flag, func(t *testing.T) {
+			root := t.TempDir()
+			tools := filepath.Join(root, "tools")
+			check(t, os.Mkdir(tools, 0o700))
+			check(t, os.WriteFile(filepath.Join(tools, "yt-dlp"), []byte("#!/usr/bin/python3 "+flag+"\n"), 0o700))
+			r := &runner{root: root, strict: true, env: map[string]string{"PYTHONDONTWRITEBYTECODE": "prior"}}
+			cleanup, err := r.linkInterpreter()
+			if err == nil {
+				check(t, cleanup())
+				t.Fatal("absolute Python shebang that ignores bytecode protection was accepted")
+			}
+			includes(t, err.Error(), "absolute Python shebang")
+			same(t, r.env["PYTHONDONTWRITEBYTECODE"], "prior")
+		})
+	}
 }

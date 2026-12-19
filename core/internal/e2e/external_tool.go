@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
+
+	"github.com/eyadsibai/beam-tv/core/internal/py"
 )
 
 var ErrYTDLPInterpreterUnavailable = errors.New("the installed yt-dlp needs a resolved regular executable python3 interpreter")
@@ -40,11 +42,21 @@ func YTDLPInterpreter(tool, searchPath string) (string, error) {
 		return "", nil
 	}
 	words := strings.Fields(strings.TrimPrefix(line, "#!"))
-	if len(words) < 2 || filepath.Base(words[0]) != "env" {
+	if len(words) == 0 {
+		return "", nil
+	}
+	if filepath.Base(words[0]) != "env" {
+		// A direct absolute interpreter cannot use the scratch PATH
+		// wrapper. Refuse uncommon flags that defeat the bytecode
+		// environment guard without their own explicit -B.
+		if filepath.IsAbs(words[0]) && strings.HasPrefix(filepath.Base(words[0]), "python") &&
+			absolutePythonIgnoresBytecodeGuard(words[1:]) {
+			return "", errors.New("the installed yt-dlp uses an absolute Python shebang that ignores the bytecode environment guard without -B")
+		}
 		return "", nil
 	}
 	words = words[1:]
-	if words[0] == "-S" {
+	if len(words) > 0 && words[0] == "-S" {
 		words = words[1:]
 	}
 	if len(words) == 0 || words[0] != "python3" {
@@ -69,4 +81,45 @@ func YTDLPInterpreter(tool, searchPath string) (string, error) {
 		}
 	}
 	return "", ErrYTDLPInterpreterUnavailable
+}
+
+// Python short flags may be grouped. Options with arguments consume the
+// remainder of their own word (or the next one); their values aren't flags.
+func absolutePythonIgnoresBytecodeGuard(args []string) bool {
+	ignores, protected, consume := false, false, false
+	for _, arg := range args {
+		if consume {
+			consume = false
+			continue
+		}
+		if arg == "--" {
+			break
+		}
+		if len(arg) < 2 || arg[0] != '-' || arg[1] == '-' {
+			continue
+		}
+		options := arg[1:]
+	flags:
+		for i, option := range options {
+			switch option {
+			case 'I', 'E':
+				ignores = true
+			case 'B':
+				protected = true
+			case 'X', 'W':
+				consume = i == len(options)-1
+				break flags
+			case 'c', 'm':
+				// Program/module selection ends interpreter option parsing.
+				return ignores && !protected
+			}
+		}
+	}
+	return ignores && !protected
+}
+
+// PythonInterpreterCommand is the private interpreter wrapper's body.
+// -B is explicit because Python's -E and -I disregard environment vars.
+func PythonInterpreterCommand(interpreter string) string {
+	return "export PYTHONDONTWRITEBYTECODE=1\nexec " + py.ShellQuote(interpreter) + ` -B "$@"`
 }

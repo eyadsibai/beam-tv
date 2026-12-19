@@ -16,15 +16,16 @@ func TestE2EStartsInProcessSimulatorsInVerifiedNetwork(t *testing.T) {
 		t.Fatal(err)
 	}
 	shell := string(runner)
-	for _, retired := range []string{"python3 -B", "uv run", "./cmd/lg-sim", "./cmd/sonos-sim", "unshare --"} {
+	for _, retired := range []string{"python3 -B", "uv run", "./cmd/lg-sim", "./cmd/sonos-sim", "ip link add lan0"} {
 		if strings.Contains(shell, retired) {
 			t.Errorf("native E2E runner still invokes %q", retired)
 		}
 	}
 	for _, required := range []string{
-		"./cmd/beam", `BEAM_BIN="$tmp/native/beam"`, "BEAM_TEST_OWN_NETWORK=1", "BEAM_NO_DISCOVERY=1",
+		"./cmd/beam", `"BEAM_BIN=$tmp/native/beam"`, "BEAM_TEST_OWN_NETWORK=1", "BEAM_NO_DISCOVERY=1",
 		"BEAM_E2E_REAL_TEST_SIM=1", "BEAM_CONTRACT_STRICT=1",
 		"./internal/e2e ./internal/contract/e2e", "./internal/e2e/real",
+		"setpriv --pdeathsig KILL unshare --user --map-current-user --pid --fork --kill-child --mount-proc",
 	} {
 		if !strings.Contains(shell, required) {
 			t.Errorf("native E2E runner missing %q", required)

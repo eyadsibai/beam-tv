@@ -63,10 +63,58 @@ elif [[ -n $native ]]; then filter=(-run "$native")
 fi
 
 tmp="$(mktemp -d)"
-trap 'rm -rf "$tmp"' EXIT
+active_pid=""
+# shellcheck disable=SC2329 # invoked by the signal/exit traps
+stop_active() {
+  if [[ -n $active_pid ]]; then
+    # This is our direct, still-running child; do not signal a stale PID.
+    if [[ " $(jobs -pr) " == *" $active_pid "* ]]; then
+      kill -KILL "$active_pid" 2>/dev/null || true
+    fi
+    wait "$active_pid" 2>/dev/null || true
+    active_pid=""
+  fi
+}
+# shellcheck disable=SC2329 # invoked by the EXIT trap
+cleanup() {
+  stop_active
+  rm -rf "$tmp"
+}
+trap cleanup EXIT
+trap 'stop_active; exit 130' INT
+trap 'stop_active; exit 143' TERM
+trap 'stop_active; exit 129' HUP
+
+for tool in setpriv unshare env; do
+  if ! command -v "$tool" >/dev/null; then
+    echo "tests/e2e/run needs $tool for its private process supervisor" >&2
+    exit 1
+  fi
+done
+# The supervisor is a direct child of this shell. A parent-death signal
+# kills unshare even on SIGKILL; killing its child (PID 1) ends the whole
+# owned PID namespace. Mount proc in that namespace so the native
+# contract watchdog sees matching process identities. Each native suite
+# independently creates and verifies its own private network.
+supervisor=(setpriv --pdeathsig KILL unshare --user --map-current-user --pid --fork --kill-child --mount-proc --)
+run_supervised() {
+  local status=0
+  "${supervisor[@]}" "$@" &
+  active_pid=$!
+  wait "$active_pid" || status=$?
+  active_pid=""
+  return "$status"
+}
+if ! run_supervised true; then
+  echo "tests/e2e/run couldn't create its private process supervisor" >&2
+  exit 1
+fi
+
 if [[ -z ${BEAM_E2E_BEAM:-} ]]; then
-  (cd core && CGO_ENABLED=0 go build -trimpath -o "$tmp/beam" ./cmd/beam)
-  export BEAM_E2E_BEAM="$tmp/beam"
+  cd core
+  run_supervised env CGO_ENABLED=0 go build -trimpath -o "$tmp/beam" ./cmd/beam
+  BEAM_E2E_BEAM="$tmp/beam"
+  cd "$ROOT"
 fi
 if [[ ! -f "$BEAM_E2E_BEAM" || ! -x "$BEAM_E2E_BEAM" ]]; then
   echo "native E2E tests need the staged Beam executable" >&2
@@ -76,41 +124,43 @@ artifact="$(readlink -f "$BEAM_E2E_BEAM")"
 mkdir "$tmp/native"
 ln -s "$artifact" "$tmp/native/beam"
 optional_soco=${BEAM_E2E_SOCO_CLI:-}
+cd "$ROOT/core"
 
-run_suite() (
+run_suite() {
   local kind=$1
   shift
-  unset BEAM_E2E_REAL BEAM_E2E_HOST BEAM_E2E_SPEAKER BEAM_E2E_WOL BEAM_E2E_NETNS
-  unset BEAM_E2E_GENERIC BEAM_E2E_SCREENSHOT BEAM_E2E_PUBLIC_YOUTUBE BEAM_E2E_DEVMODE BEAM_E2E_SKIP_DEVMODE
-  unset BEAM_E2E_REAL_TEST_SIM BEAM_E2E_LATE_BOOT BEAM_E2E_SOCO_CLI BEAM_TEST_ONE_LOOPBACK BEAM_SIM_DIR
-  export BEAM_BIN="$tmp/native/beam" BEAM_E2E_SIM=1 BEAM_CONTRACT_STRICT=1
-  export BEAM_TEST_OWN_NETWORK=1 BEAM_NO_DISCOVERY=1
-  local markers
+  local -a child_env=(env
+    -u BEAM_E2E_REAL -u BEAM_E2E_HOST -u BEAM_E2E_SPEAKER -u BEAM_E2E_WOL -u BEAM_E2E_NETNS
+    -u BEAM_E2E_GENERIC -u BEAM_E2E_SCREENSHOT -u BEAM_E2E_PUBLIC_YOUTUBE -u BEAM_E2E_DEVMODE -u BEAM_E2E_SKIP_DEVMODE
+    -u BEAM_E2E_REAL_TEST_SIM -u BEAM_E2E_LATE_BOOT -u BEAM_E2E_SOCO_CLI -u BEAM_TEST_ONE_LOOPBACK -u BEAM_SIM_DIR
+    "BEAM_BIN=$tmp/native/beam" BEAM_E2E_SIM=1 BEAM_CONTRACT_STRICT=1
+    BEAM_TEST_OWN_NETWORK=1 BEAM_NO_DISCOVERY=1
+  )
+  local -a markers
   if [[ $kind == directed ]]; then
-    export BEAM_E2E_REAL_TEST_SIM=1
+    child_env+=(BEAM_E2E_REAL_TEST_SIM=1)
     markers=(TestDirectedAcceptanceAllJourneysOnFakeDevices TestDirectedSpeakerModeOnFakeDevices TestGenericAllAlreadyOnJourneysOnFakeDevices)
   else
     if [[ ${GITHUB_ACTIONS:-} != true && -n $optional_soco ]]; then
-      export BEAM_E2E_SOCO_CLI="$optional_soco"
+      child_env+=("BEAM_E2E_SOCO_CLI=$optional_soco")
     fi
     markers=(TestPowerOnWithWakeOnLAN TestSpeakerJourneySocoPassthrough)
   fi
-  cd core || exit 1
   local status=0
-  go test -race -count=1 -p 1 -v "$@" "${filter[@]}" >"$tmp/$kind.log" 2>&1 || status=$?
-  cat "$tmp/$kind.log" || exit 1
-  if ((status != 0)); then exit "$status"; fi
+  run_supervised "${child_env[@]}" go test -race -count=1 -p 1 -v "$@" "${filter[@]}" >"$tmp/$kind.log" 2>&1 || status=$?
+  cat "$tmp/$kind.log" || return 1
+  if ((status != 0)); then return "$status"; fi
   # The full suite, and every hosted run, must exercise its real synthetic
   # fixtures. A deliberately filtered local run may select other cases.
-  if [[ ${GITHUB_ACTIONS:-} != true ]] && ((${#filter[@]} != 0)); then exit 0; fi
+  if [[ ${GITHUB_ACTIONS:-} != true ]] && ((${#filter[@]} != 0)); then return 0; fi
   local test
   for test in "${markers[@]}"; do
     if ! grep -q "^--- PASS: $test (" "$tmp/$kind.log"; then
       echo "$kind synthetic E2E did not pass $test" >&2
-      exit 1
+      return 1
     fi
   done
-)
+}
 
 native_status=0
 directed_status=0

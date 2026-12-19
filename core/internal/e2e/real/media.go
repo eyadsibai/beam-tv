@@ -41,8 +41,13 @@ func (r *runner) linkInterpreter() (func() error, error) {
 	cleanupLink := nothing
 	if path != "" {
 		link := filepath.Join(r.root, "tools", "python3")
-		if err = os.Symlink(path, link); err != nil {
+		wrapper, err := os.OpenFile(link, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o700)
+		if err != nil {
 			return nothing, err
+		}
+		_, writeErr := io.WriteString(wrapper, "#!/bin/sh\n"+acceptance.PythonInterpreterCommand(path)+"\n")
+		if err = errors.Join(writeErr, wrapper.Chmod(0o700), wrapper.Close()); err != nil {
+			return nothing, errors.Join(err, os.Remove(link))
 		}
 		cleanupLink = func() error { return os.Remove(link) }
 	}
