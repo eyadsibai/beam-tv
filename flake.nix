@@ -24,6 +24,8 @@
           modRoot = "core";
           vendorHash = null;
           ldflags = [ "-s" "-w" ];
+          # Match release builds and their Linux getent resolver fallback.
+          env.CGO_ENABLED = "0";
           # The tests' simulated TVs (core/cmd/*-sim): built and tested, not shipped
           postInstall = ''
             ln -s beam $out/bin/beam-core

@@ -10,7 +10,8 @@
 #   scripts/android-tv-emulator setup                only download (the SDK tools and the system image)
 #
 # Everything lives in ~/.cache/beam-atv-emulator (BEAM_ATV_CACHE): nothing is installed system-wide,
-# and your own ~/.android is left alone. With Nix, the emulator and adb come from nixpkgs' androidenv;
+# and your own ~/.android is left alone. A checkout with Go builds a small local parser as needed.
+# With Nix, the emulator and adb come from nixpkgs' androidenv;
 # without it, from Google's own packages on dl.google.com, checked against Google's SHA-1 sums. The
 # system image always comes from dl.google.com (nixpkgs doesn't carry the Google TV images), about
 # 1 GB to download and 9 GB unpacked.
@@ -78,44 +79,38 @@ SERIAL="emulator-$CONSOLE_PORT"
 
 adb() { "$ADB" -s "$SERIAL" "$@"; }
 
+# The development-only parser belongs to this invocation. Build offline, in a
+# private temporary directory, before contacting Google or reading a live dump.
+# Commands that need no parser don't build or require Go.
+HELPER_DIR=
+ATV_HELPER=
+cleanup_helper() {
+  [[ -z $HELPER_DIR ]] || rm -rf -- "$HELPER_DIR"
+}
+ensure_helper() {
+  [[ -n $ATV_HELPER && -x $ATV_HELPER ]] && return
+  command -v go >/dev/null || die "needs Go to build the Android TV emulator helper"
+  mkdir -p "$CACHE" || die "can't create $CACHE"
+  HELPER_DIR="$(mktemp -d "$CACHE/.atv-helper.XXXXXX")" || die "can't create the Android TV emulator helper's build directory"
+  # The building shell owns this directory. Bash resets caught traps in
+  # subshells, so a command substitution reusing the binary cannot remove it.
+  trap cleanup_helper EXIT
+  local absolute
+  absolute="$(cd "$HELPER_DIR" && pwd -P)" || die "can't find the Android TV emulator helper's build directory"
+  HELPER_DIR="$absolute"
+  ATV_HELPER="$HELPER_DIR/atv-emulator-helper"
+  (cd "$ROOT/core" && GOTOOLCHAIN=local GOPROXY=off GOSUMDB=off GOWORK=off GOENV=off GOFLAGS=-mod=readonly GOOS='' GOARCH='' CGO_ENABLED=0 \
+    go build -o "$ATV_HELPER" ./cmd/atv-emulator-helper/main.go </dev/null) || die "couldn't build the Android TV emulator helper"
+  [[ -f $ATV_HELPER && -x $ATV_HELPER ]] || die "couldn't build the Android TV emulator helper"
+}
+
 # ---------- downloads ----------
 
-# Google's package catalogue: "url sha1" of the newest stable package `path` for this machine.
+# Google's package catalogue: "url sha1 size" of the newest stable package `path` for this machine.
 catalogue_pick() { # catalogue_pick <catalogue url> <package path>
+  ensure_helper
   local xml; xml="$(curl -fsSL --proto =https --retry 3 --max-time 60 "$1")" || die "couldn't fetch $1"
-  python3 -I -c '
-import platform, re, sys, xml.etree.ElementTree as ET
-want, data = sys.argv[1], sys.stdin.read()
-host = {"Linux": "linux", "Darwin": "macosx"}.get(platform.system(), "")
-arch = {"x86_64": "x64", "AMD64": "x64", "arm64": "aarch64", "aarch64": "aarch64"}.get(platform.machine(), "")
-def local(tag):
-    return tag.rsplit("}", 1)[-1]
-best = None
-for pkg in ET.fromstring(data).iter():
-    if local(pkg.tag) != "remotePackage" or pkg.get("path") != want:
-        continue
-    kids = {local(k.tag): k for k in pkg}
-    if (kids.get("channelRef") is not None and kids["channelRef"].get("ref") != "channel-0"):
-        continue
-    rev = kids.get("revision")
-    ver = tuple(int(x.text) for x in rev if local(x.tag) in ("major", "minor", "micro")) if rev is not None else ()
-    for arc in kids["archives"]:
-        a = {local(k.tag): k for k in arc.iter()}
-        if "host-os" in a and a["host-os"].text != host:
-            continue
-        if "host-arch" in a and a["host-arch"].text != arch:
-            continue
-        url, sha, size = a["url"].text.strip(), a["checksum"].text.strip(), a["size"].text.strip()
-        # a bare file name under dl.google.com, a SHA-1 and a size: nothing else is fetched
-        if not (re.fullmatch(r"[A-Za-z0-9._-]+\.zip", url) and re.fullmatch(r"[0-9a-f]{40}", sha) and size.isdigit()):
-            continue
-        cand = (ver, url, sha, size)
-        if best is None or cand[0] > best[0]:
-            best = cand
-if best is None:
-    sys.exit(f"no {want} for this machine in the catalogue")
-print(best[1], best[2], best[3])
-' "$2" <<<"$xml"
+  "$ATV_HELPER" catalogue "$2" <<<"$xml"
 }
 
 # SHA-1 of a file: sha1sum on Linux, shasum on macOS
@@ -146,8 +141,10 @@ fetch_unzip() { # fetch_unzip <url> <sha1> <size> <into dir> <name, for messages
 # The emulator and adb from nixpkgs' androidenv, pinned to this repo's flake.lock. Unfree, so the
 # Android SDK licence is accepted for this build only.
 nix_tools() {
-  local rev hash expr out
-  read -r rev hash < <(python3 -I -c 'import json,sys; n = json.load(open(sys.argv[1]))["nodes"]["nixpkgs"]["locked"]; print(n["rev"], n["narHash"])' "$ROOT/flake.lock")
+  local rev hash expr out pin
+  ensure_helper
+  pin="$("$ATV_HELPER" flake "$ROOT/flake.lock")" || { say "odd nixpkgs entry in flake.lock"; return 1; }
+  read -r rev hash <<<"$pin"
   [[ $rev =~ ^[0-9a-f]{40}$ && $hash =~ ^sha256-[A-Za-z0-9+/=]+$ ]] || { say "odd nixpkgs entry in flake.lock"; return 1; }
   # the tarball is checked against flake.lock's hash, like the flake's own nixpkgs
   expr="let p = import (builtins.fetchTarball { url = \"https://github.com/NixOS/nixpkgs/archive/$rev.tar.gz\"; sha256 = \"$hash\"; }) {
@@ -167,6 +164,7 @@ nix_tools() {
 
 ensure_tools() {
   [[ -x $EMULATOR && -x $ADB ]] && return
+  ensure_helper
   mkdir -p "$SDK"
   rm -rf "$SDK/emulator" "$SDK/platform-tools"
   if command -v nix >/dev/null 2>&1 && [[ ${BEAM_ATV_NO_NIX:-} != 1 ]] && nix_tools; then
@@ -190,6 +188,7 @@ ensure_tools() {
 
 ensure_image() {
   [[ -f $IMAGE_DIR/system.img ]] && return
+  ensure_helper
   local pick parent
   pick="$(catalogue_pick "$REPO_URL/sys-img/$TAG/sys-img2-3.xml" "system-images;android-$API;$TAG;$ABI")" || exit 1
   # shellcheck disable=SC2086 # url sha1 size
@@ -473,25 +472,15 @@ cmd_status() {
 # The pairing code the TV shows, read from the screen's view tree. The pairing dialog is a window
 # over the app in front, so every window is dumped (--windows, Android 13+), then the front one.
 code_in_dump() {
-  python3 -I -c '
-import html, re, sys
-texts = [html.unescape(t).strip() for t in re.findall(r"\btext=\"([^\"]*)\"", sys.stdin.read())]
-texts = [t for t in texts if t]
-for t in texts:  # the code in one view
-    if re.fullmatch(r"[0-9A-F]{6}", t.replace(" ", "")):
-        sys.exit(print(t.replace(" ", "")))
-run = ""  # or one character per view
-for t in texts:
-    run = run + t if re.fullmatch(r"[0-9A-F]", t) else ""
-    if len(run) == 6:
-        sys.exit(print(run))
-sys.exit(1)
-'
+  ensure_helper
+  "$ATV_HELPER" pair-code
 }
 
 cmd_pair_code() {
   [[ ${1:-30} =~ ^[0-9]{1,4}$ ]] || die "usage: android-tv-emulator pair-code [seconds]"
-  local end=$((SECONDS + 10#${1:-30})) code opt
+  local seconds=$((10#${1:-30})) code opt
+  if ((seconds > 0)); then ensure_helper; fi
+  local end=$((SECONDS + seconds))
   while ((SECONDS < end)); do
     for opt in --windows ""; do
       # shellcheck disable=SC2086 # $opt is one flag or none
