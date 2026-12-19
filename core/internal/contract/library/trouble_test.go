@@ -5,6 +5,7 @@ package library
 import (
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -105,24 +106,105 @@ func TestTrouble_NothingAtAllIsNothingFound(t *testing.T) {
 	l.beam(l.h, "recent", "--json").Want(0, "[]\n", "")
 }
 
-// The unavailable endpoint must have no socket holding it, as well as no
-// listener. Darwin can time out when a socket is bound but not listening.
+// Loopback already checked that the port was free. Leave it unbound for
+// every probe and Beam request, instead of opening another short-lived
+// listener before each dial.
 func wantUnboundRefusal(t *testing.T, address string) {
 	t.Helper()
 	addr := strings.TrimPrefix(address, "http://")
-	probe, err := net.Listen("tcp4", addr)
-	if err != nil {
-		t.Fatalf("the unavailable library's port is still bound: %v", err)
-	}
-	if err := probe.Close(); err != nil {
+	if err := checkUnavailableRefusal(addr, net.DialTimeout); err != nil {
 		t.Fatal(err)
 	}
-	if conn, err := net.DialTimeout("tcp4", addr, time.Second); err == nil {
-		conn.Close()
-		t.Fatal("the unavailable library accepted a connection")
-	} else if !errors.Is(err, syscall.ECONNREFUSED) {
-		t.Fatalf("connecting to the unavailable library: %v", err)
+}
+
+func checkUnavailableRefusal(addr string, dial func(string, string, time.Duration) (net.Conn, error)) error {
+	// Darwin can transiently reset a connect to this recently checked port.
+	// Retry only that error, and still require a definitive refusal.
+	for attempt := 1; ; attempt++ {
+		conn, err := dial("tcp4", addr, time.Second)
+		if err == nil {
+			conn.Close()
+			return errors.New("the unavailable library accepted a connection")
+		}
+		if errors.Is(err, syscall.ECONNREFUSED) {
+			return nil
+		}
+		if !errors.Is(err, syscall.ECONNRESET) || attempt == 3 {
+			return fmt.Errorf("connecting to the unavailable library: %w", err)
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
+}
+
+func TestUnavailableLibraryRequiresConnectionRefusal(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		errs  []error
+		calls int
+		want  error
+	}{
+		{"refusal", []error{syscall.ECONNREFUSED}, 1, nil},
+		{"reset then refusal", []error{syscall.ECONNRESET, syscall.ECONNREFUSED}, 2, nil},
+		{"two resets then refusal", []error{syscall.ECONNRESET, syscall.ECONNRESET, syscall.ECONNREFUSED}, 3, nil},
+		{"persistent reset", []error{syscall.ECONNRESET, syscall.ECONNRESET, syscall.ECONNRESET}, 3, syscall.ECONNRESET},
+		{"timeout", []error{os.ErrDeadlineExceeded, syscall.ECONNREFUSED}, 1, os.ErrDeadlineExceeded},
+		{"reset then timeout", []error{syscall.ECONNRESET, os.ErrDeadlineExceeded, syscall.ECONNREFUSED}, 2, os.ErrDeadlineExceeded},
+		{"other error", []error{syscall.EADDRNOTAVAIL, syscall.ECONNREFUSED}, 1, syscall.EADDRNOTAVAIL},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			const addr = "127.0.0.1:18771"
+			calls := 0
+			err := checkUnavailableRefusal(addr, func(network, address string, timeout time.Duration) (net.Conn, error) {
+				if network != "tcp4" || address != addr || timeout != time.Second || calls >= len(c.errs) {
+					t.Fatalf("unexpected dial %d: %s %s %v", calls, network, address, timeout)
+				}
+				result := c.errs[calls]
+				calls++
+				return nil, &net.OpError{Op: "dial", Net: network, Err: os.NewSyscallError("connect", result)}
+			})
+			if !errors.Is(err, c.want) || calls != c.calls {
+				t.Errorf("after %d dials: got %v, want %v after %d dials", calls, err, c.want, c.calls)
+			}
+		})
+	}
+	for _, resets := range []int{0, 1} {
+		t.Run(fmt.Sprintf("accepted after %d resets", resets), func(t *testing.T) {
+			conn, peer := net.Pipe()
+			defer conn.Close()
+			defer peer.Close()
+			// Even a broken helper must not leave the final assertion blocked.
+			if err := peer.SetWriteDeadline(time.Now().Add(time.Second)); err != nil {
+				t.Fatal(err)
+			}
+			calls := 0
+			err := checkUnavailableRefusal("127.0.0.1:18771", func(string, string, time.Duration) (net.Conn, error) {
+				calls++
+				if calls <= resets {
+					return nil, syscall.ECONNRESET
+				}
+				if calls > resets+1 {
+					t.Fatal("retried an accepted connection")
+				}
+				return conn, nil
+			})
+			if err == nil || err.Error() != "the unavailable library accepted a connection" {
+				t.Fatalf("accepted connection reported %v", err)
+			}
+			if _, err := peer.Write([]byte{1}); !errors.Is(err, io.ErrClosedPipe) {
+				t.Errorf("accepted connection was left open: %v", err)
+			}
+		})
+	}
+	t.Run("real listener", func(t *testing.T) {
+		listener, err := net.Listen("tcp4", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer listener.Close()
+		if err := checkUnavailableRefusal(listener.Addr().String(), net.DialTimeout); err == nil || err.Error() != "the unavailable library accepted a connection" {
+			t.Fatalf("live loopback listener reported %v", err)
+		}
+	})
 }
 
 func TestTrouble_OneLibraryDownStillListsTheOther(t *testing.T) {
