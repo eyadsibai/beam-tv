@@ -43,3 +43,26 @@ For a configuration-only preview, use `beam-e2e-real --dry-run-real-config`.
 and no explicitly selected real run, the test executable uses its own
 native profile-list commands in a private config copy. The preview prints
 the scratch profile and files copied and makes no device calls.
+
+## Native simulator suite
+
+From the repository root, `tests/e2e/run -v` runs the native simulator
+and directed fake-device suites against the built Beam. Set
+`BEAM_E2E_BEAM` to the absolute path to test a specific staged executable.
+An unfiltered run requires the actual native LG and Sonos simulator,
+directed LG, Sonos and generic PASS markers.
+
+Use Linux with working unprivileged user namespaces, including a Linux
+VM or container. The old simulator fallback without a private network
+has been retired. The native suites prove their own loopback-only
+network before running the device journeys.
+
+Use `tests/e2e/run -k volume` for a case-insensitive match on native test
+names, or `-run <Go regexp>` to select Go tests directly. The native
+simulators run in-process, so no external simulator binary resolver is
+required. FFmpeg generates the local cast clip; the link journey uses
+the optional installed yt-dlp and, if needed, its explicitly resolved
+interpreter. To exercise the actual pinned optional SoCo CLI 0.4.82 in a
+local verified simulator network, supply an absolute executable path in
+`BEAM_E2E_SOCO_CLI` and run
+`tests/e2e/run -run TestOptionalActualSocoCLI`.

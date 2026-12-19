@@ -11,14 +11,13 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 
+	acceptance "github.com/eyadsibai/beam-tv/core/internal/e2e"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/netdial"
 )
 
@@ -32,67 +31,35 @@ func (r *runner) tool(name string) bool {
 // local link journey runs. Standalone yt-dlp needs no interpreter.
 func (r *runner) linkInterpreter() (func() error, error) {
 	nothing := func() error { return nil }
-	f, err := os.OpenFile(filepath.Join(r.root, "tools", "yt-dlp"), os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	path, err := acceptance.YTDLPInterpreter(filepath.Join(r.root, "tools", "yt-dlp"), os.Getenv("PATH"))
+	if errors.Is(err, acceptance.ErrYTDLPInterpreterUnavailable) {
+		return nothing, r.need(false, err.Error())
+	}
 	if err != nil {
 		return nothing, err
 	}
-	stat, err := f.Stat()
-	if err != nil || !stat.Mode().IsRegular() || stat.Mode().Perm()&0o111 == 0 {
-		return nothing, errors.Join(errors.New("the installed yt-dlp must be a regular executable"), err, f.Close())
-	}
-	var header [256]byte
-	n, err := f.Read(header[:])
-	closeErr := f.Close()
-	if errors.Is(err, io.EOF) {
-		err = nil
-	}
-	if err = errors.Join(err, closeErr); err != nil {
-		return nothing, err
-	}
-	line, _, _ := strings.Cut(string(header[:n]), "\n")
-	if !strings.HasPrefix(line, "#!") {
-		return nothing, nil
-	}
-	words := strings.Fields(strings.TrimPrefix(line, "#!"))
-	if len(words) < 2 || filepath.Base(words[0]) != "env" {
-		return nothing, nil
-	}
-	words = words[1:]
-	if words[0] == "-S" {
-		words = words[1:]
-	}
-	if len(words) == 0 || words[0] != "python3" {
-		return nothing, nil
-	}
-	// A version-manager shim may be first on PATH. It is not a
-	// Python executable and can require the host HOME or extra tools.
-	// Find the first actual interpreter in an absolute PATH directory.
-	var path string
-	for _, dir := range filepath.SplitList(os.Getenv("PATH")) {
-		if !filepath.IsAbs(dir) {
-			continue
+	cleanupLink := nothing
+	if path != "" {
+		link := filepath.Join(r.root, "tools", "python3")
+		if err = os.Symlink(path, link); err != nil {
+			return nothing, err
 		}
-		resolved, err := filepath.EvalSymlinks(filepath.Join(dir, "python3"))
-		if err != nil || !strings.HasPrefix(filepath.Base(resolved), "python3") {
-			continue
-		}
-		stat, err := os.Stat(resolved)
-		if err != nil || !stat.Mode().IsRegular() {
-			continue
-		}
-		if _, err := exec.LookPath(resolved); err == nil {
-			path = resolved
-			break
-		}
+		cleanupLink = func() error { return os.Remove(link) }
 	}
-	if path == "" {
-		return nothing, r.need(false, "the installed yt-dlp needs a resolved regular executable python3 interpreter")
-	}
-	link := filepath.Join(r.root, "tools", "python3")
-	if err = os.Symlink(path, link); err != nil {
-		return nothing, err
-	}
-	return func() error { return os.Remove(link) }, nil
+	// The explicitly installed media tool may use Python via an
+	// absolute shebang as well. Scope cache-write protection to the
+	// link journey and its cast/web children, then restore the setting.
+	const bytecode = "PYTHONDONTWRITEBYTECODE"
+	previous, present := r.env[bytecode]
+	r.env[bytecode] = "1"
+	return func() error {
+		if present {
+			r.env[bytecode] = previous
+		} else {
+			delete(r.env, bytecode)
+		}
+		return cleanupLink()
+	}, nil
 }
 
 func (r *runner) video(ctx context.Context) (string, error) {

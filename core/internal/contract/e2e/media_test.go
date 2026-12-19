@@ -189,3 +189,57 @@ func TestWebCastWithTheToken(t *testing.T) {
 	want(t, body, map[string]any{"ok": true, "error": "", "data": map[string]any{"tv": nil, "mode": "now"}})
 	h.seePlayThenStop("")
 }
+
+// Real yt-dlp is an optional explicitly installed test tool. Its env
+// shebang, when present, must work without an ambient Python on Home's PATH.
+func TestActualYTDLPFixtureDoesNotRequireAmbientPython(t *testing.T) {
+	h := newJourney(t, false)
+	h.Home = h.Without("PYTHONDONTWRITEBYTECODE")
+	if err := os.Remove(h.Path("bin", "python3")); err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	h.mediaTool("yt-dlp")
+	got := h.Run("yt-dlp", "--version")
+	if got.Code != 0 {
+		t.Fatalf("actual yt-dlp fixture without ambient Python: exit %d %s", got.Code, got.Err)
+	}
+	if strings.TrimSpace(got.Out) == "" {
+		t.Fatal("actual yt-dlp fixture didn't report its version")
+	}
+}
+
+// The actual optional launcher must prevent Python bytecode writes even
+// when the generic test home no longer carries a Python environment.
+func TestMediaToolBytecodeGuardDoesNotRelyOnAmbientEnv(t *testing.T) {
+	h := newJourney(t, false)
+	h.Home = h.Without("PYTHONDONTWRITEBYTECODE")
+	dir := h.Path("fixture-media")
+	must(t, os.Mkdir(dir, 0o700))
+	h.File("fixture-media/yt-dlp", `#!/bin/sh
+if [ "${PYTHONDONTWRITEBYTECODE:-}" != 1 ]; then
+    echo 'fixture would write bytecode' >&2
+    exit 42
+fi
+printf 'fixture version\n'
+`, 0o700)
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	h.mediaTool("yt-dlp")
+	got := h.Run("yt-dlp", "--version")
+	if got.Code != 0 {
+		t.Fatalf("optional media launcher without ambient Python environment: exit %d %s", got.Code, got.Err)
+	}
+	want(t, got.Out, "fixture version\n")
+	// The optional pinned SoCo launcher and the explicitly resolved
+	// interpreter use the same bytecode-safe command. Exercise their
+	// environment with a shell witness, no mandatory Python executable.
+	for _, name := range []string{"sonos", "python3"} {
+		h.Stub(name, pythonBackedToolCommand(h.Path("fixture-media", "yt-dlp")))
+		got = h.Run(name, "--version")
+		want(t, got.Code, 0)
+		want(t, got.Out, "fixture version\n")
+	}
+	h.Stub("ordinary-env", `printf '%s\n' "${PYTHONDONTWRITEBYTECODE:-}"`)
+	got = h.Run("ordinary-env")
+	want(t, got.Code, 0)
+	want(t, got.Out, "\n")
+}

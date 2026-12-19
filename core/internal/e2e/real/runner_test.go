@@ -664,7 +664,6 @@ func TestLinkInterpreterOnlyForEnvPython(t *testing.T) {
 	check(t, os.WriteFile(interpreter, []byte("fixture executable"), 0o700))
 	check(t, os.Symlink(interpreter, filepath.Join(dir, "python3")))
 	t.Setenv("PATH", dir)
-	r := &runner{root: root, strict: true}
 	for _, tc := range []struct {
 		name, header string
 		needs        bool
@@ -672,10 +671,22 @@ func TestLinkInterpreterOnlyForEnvPython(t *testing.T) {
 		{"native", "standalone executable", false}, {"absolute interpreter", "#!/usr/bin/python3\n", false}, {"env interpreter", "#!/usr/bin/env python3\n", true}, {"env split interpreter", "#!/usr/bin/env -S python3 -I\n", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			r := &runner{root: root, strict: true, env: map[string]string{}}
 			check(t, os.WriteFile(filepath.Join(tools, "yt-dlp"), []byte(tc.header), 0o700))
 			link := filepath.Join(tools, "python3")
+			if tc.name == "absolute interpreter" {
+				r.env["PYTHONDONTWRITEBYTECODE"] = "fixture-prior"
+			}
+			prior, present := r.env["PYTHONDONTWRITEBYTECODE"]
 			cleanup, err := r.linkInterpreter()
 			check(t, err)
+			cleaned := false
+			t.Cleanup(func() {
+				if !cleaned {
+					check(t, cleanup())
+				}
+			})
+			same(t, r.env["PYTHONDONTWRITEBYTECODE"], "1")
 			if tc.needs {
 				target, err := os.Readlink(link)
 				check(t, err)
@@ -683,7 +694,12 @@ func TestLinkInterpreterOnlyForEnvPython(t *testing.T) {
 			} else if _, err = os.Lstat(link); !os.IsNotExist(err) {
 				t.Fatal("an unneeded interpreter appeared")
 			}
-			check(t, cleanup())
+			err = cleanup()
+			cleaned = true
+			check(t, err)
+			value, exists := r.env["PYTHONDONTWRITEBYTECODE"]
+			same(t, exists, present)
+			same(t, value, prior)
 			if _, err = os.Lstat(link); !os.IsNotExist(err) {
 				t.Fatal("the link interpreter remained installed")
 			}
@@ -709,7 +725,7 @@ func TestLinkInterpreterRefusesExecutableFIFO(t *testing.T) {
 	check(t, os.Mkdir(tools, 0o700))
 	path := filepath.Join(tools, "yt-dlp")
 	check(t, syscall.Mkfifo(path, 0o700))
-	r := &runner{root: root, strict: true}
+	r := &runner{root: root, strict: true, env: map[string]string{}}
 	done := make(chan error, 1)
 	go func() {
 		cleanup, err := r.linkInterpreter()
@@ -747,7 +763,7 @@ func TestLinkInterpreterRefusesNonregularPython(t *testing.T) {
 	check(t, os.Mkdir(dir, 0o700))
 	check(t, syscall.Mkfifo(filepath.Join(dir, "python3"), 0o700))
 	t.Setenv("PATH", dir)
-	r := &runner{root: root, strict: true}
+	r := &runner{root: root, strict: true, env: map[string]string{}}
 	cleanup, err := r.linkInterpreter()
 	if err == nil {
 		check(t, cleanup())
@@ -771,7 +787,7 @@ func TestLinkInterpreterSkipsVersionManagerShim(t *testing.T) {
 	check(t, os.WriteFile(interpreter, []byte("python fixture"), 0o700))
 	check(t, os.Symlink(interpreter, filepath.Join(realTools, "python3")))
 	t.Setenv("PATH", shims+string(os.PathListSeparator)+realTools)
-	r := &runner{root: root, strict: true}
+	r := &runner{root: root, strict: true, env: map[string]string{}}
 	cleanup, err := r.linkInterpreter()
 	check(t, err)
 	defer func() { check(t, cleanup()) }()
@@ -797,7 +813,7 @@ func TestLinkInterpreterSkipsInaccessibleExecutable(t *testing.T) {
 	want := filepath.Join(usable, "python3")
 	check(t, os.WriteFile(want, []byte("fixture"), 0o700))
 	t.Setenv("PATH", denied+string(os.PathListSeparator)+usable)
-	r := &runner{root: root, strict: true}
+	r := &runner{root: root, strict: true, env: map[string]string{}}
 	cleanup, err := r.linkInterpreter()
 	check(t, err)
 	defer func() { check(t, cleanup()) }()
