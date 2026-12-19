@@ -39,6 +39,7 @@ prepare_assertion_tools() {
 }
 
 check_doctor_json() {
+  local status
   # Collect the same ordered failures and last status for each tool's first
   # title word. Missing fields or extra JSON documents must fail the check.
   jq -ces '
@@ -54,7 +55,14 @@ check_doctor_json() {
                 | from_entries)}
     | if .fails == ["a TV"] and .tools == {"ffmpeg": "ok", "yt-dlp": "warn"} then .
       else error("unexpected doctor results: \(.)") end
-  ' "$1"
+  ' "$1" || {
+    status=$?
+    # Escape the report as a JSON string so malformed output cannot add
+    # untrusted lines or control characters to the hosted job's log.
+    printf 'distro-check: rejected doctor report (JSON-escaped):\n' >&2
+    jq -Rs . "$1" >&2 || :
+    return "$status"
+  }
 }
 
 check_simulator_search() (

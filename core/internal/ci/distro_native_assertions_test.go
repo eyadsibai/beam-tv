@@ -65,6 +65,8 @@ func TestDistroDoctorNativeAssertion(t *testing.T) {
 		{"empty tool title", strings.Replace(doctorProof, "ffmpeg is installed", "   ", 1), "doctor tool title"},
 		{"missing checks", `{}`, "doctor checks"},
 		{"not array", `{"checks":{}}`, "doctor checks"},
+		{"empty input", "", "one doctor JSON object"},
+		{"malformed JSON", "{\n::warning::fixture report line\n", "parse error"},
 		{"two documents", doctorProof + "\n" + doctorProof, "one doctor JSON object"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -77,6 +79,12 @@ func TestDistroDoctorNativeAssertion(t *testing.T) {
 				if result.code == 0 || !strings.Contains(result.err, tc.failure) {
 					t.Fatalf("doctor assertion = %+v, want error %q", result, tc.failure)
 				}
+				const marker = "distro-check: rejected doctor report (JSON-escaped):\n"
+				_, report, found := strings.Cut(result.err, marker)
+				var observed string
+				if err := json.Unmarshal([]byte(report), &observed); !found || err != nil || observed != tc.body {
+					t.Fatalf("missing exact escaped rejected report in %q: %v, observed %q", result.err, err, observed)
+				}
 				return
 			}
 			var proof struct {
@@ -85,6 +93,27 @@ func TestDistroDoctorNativeAssertion(t *testing.T) {
 			}
 			if err := json.Unmarshal([]byte(result.out), &proof); result.code != 0 || err != nil || !slices.Equal(proof.Fails, []string{"a TV"}) || len(proof.Tools) != 2 || proof.Tools["ffmpeg"] != "ok" || proof.Tools["yt-dlp"] != "warn" {
 				t.Fatalf("doctor assertion = %+v, decoded %+v (%v)", result, proof, err)
+			}
+		})
+	}
+}
+
+func TestDistroRejectedReportPreservesValidationExit(t *testing.T) {
+	for _, tc := range []struct {
+		name, reportExit string
+	}{
+		{"report succeeds", "0"}, {"report fails", "7"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tools := packagingTools(t, "bash")
+			distroWriteTool(t, tools, "jq", `if [ "$1" = -Rs ]; then
+    printf '%s\n' '"fixture"'; exit "$REPORT_EXIT"
+fi
+exit 42
+`)
+			got := runDistroAssertion(t, tools, []string{"REPORT_EXIT=" + tc.reportExit}, `check_doctor_json "$1"`, "fixture")
+			if got.code != 42 || !strings.Contains(got.err, "rejected doctor report") || !strings.Contains(got.err, `"fixture"`) {
+				t.Fatalf("expected escaped report and original jq exit 42: %+v", got)
 			}
 		})
 	}
