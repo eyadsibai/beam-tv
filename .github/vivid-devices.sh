@@ -47,7 +47,7 @@ case ${1:-} in
     parent=$(readlink -e "$entry/device") || die "video0 has no platform parent"
     actual_driver=$(readlink -e "$entry/device/driver") || die "video0 has no platform driver"
     [[ $parent == "$platform" && $node == "$platform/video4linux/video0" && $actual_driver == "$driver" ]] || die "refusing a non-vivid video device"
-    identity /dev/video0 "$node" >/dev/null
+    identity /dev/video0 "$node"
     ;;
   *) die "expected cec or video" ;;
 esac

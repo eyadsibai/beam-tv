@@ -250,3 +250,30 @@ func TestAndroidGuardRejectsSyntheticTVNetwork(t *testing.T) {
 		t.Fatalf("the different synthetic TV layout wasn't rejected by the Android guard: %v", err)
 	}
 }
+
+// The console's avd-name command terminates its name with CRLF, and the ADB
+// frontend prints the response bytes (including the console status) verbatim.
+func TestAVDConsoleReplyRequiresExactNameAndSuccess(t *testing.T) {
+	for _, tc := range []struct {
+		name, reply string
+		want        bool
+	}{
+		{"console_crlf", "beam-atv\r\nOK\r\n", true},
+		{"console_lf", "beam-atv\nOK\n", true},
+		{"without_final_newline", "beam-atv\nOK", true},
+		{"foreign", "some-other-avd\r\nOK\r\n", false},
+		{"prefix", "beam-atv-other\nOK\n", false},
+		{"no_status", "beam-atv\n", false},
+		{"error_status", "beam-atv\nKO: command failed\n", false},
+		{"extra_line", "beam-atv\nOK\nother\n", false},
+		{"whitespace_name", " beam-atv\nOK\n", false},
+		{"embedded_cr", "beam-\ratv\nOK\n", false},
+		{"empty", "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := beamAVDReply(tc.reply); got != tc.want {
+				t.Errorf("reply %q accepted = %v, want %v", tc.reply, got, tc.want)
+			}
+		})
+	}
+}

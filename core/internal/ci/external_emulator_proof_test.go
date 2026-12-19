@@ -152,7 +152,11 @@ func TestVividAndRendererKeepTheirActualExternalProofs(t *testing.T) {
 	proofLines(t, bus,
 		`snapshot="$(bash .github/vivid-devices.sh cec)"`,
 		`if [[ $snapshot != "$BEAM_CEC_VIVID_IDENTITIES" ]]; then`,
-		`bash .github/vivid-devices.sh video`,
+		`video_snapshot="$(bash .github/vivid-devices.sh video)"`,
+		`controls="$(sudo v4l2-ctl -d /dev/video0 --list-ctrls-menus)"`,
+		`sudo v4l2-ctl -d /dev/video0 --set-ctrl hdmi_000_0_is_connected_to=2`,
+		`grep -Fq 'REPORT_POWER_STATUS (0x90)' <<< "$probe"; then`,
+		`if (( !ready )); then`,
 	)
 	if strings.Index(loader, "bash .github/vivid-devices.sh cec") >= strings.Index(loader, "sudo chmod") ||
 		strings.Index(bus, "bash .github/vivid-devices.sh video") >= strings.Index(bus, "cec-ctl -d") {

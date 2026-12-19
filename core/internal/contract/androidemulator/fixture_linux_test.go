@@ -266,6 +266,13 @@ func verifyADBServer(t *testing.T) {
 	must(t, conn.Close())
 }
 
+func beamAVDReply(output string) bool {
+	// The console replies with CRLF and ADB prints those bytes unchanged.
+	// The console can report KO even when the ADB process exits successfully.
+	normalized := strings.ReplaceAll(output, "\r\n", "\n")
+	return strings.TrimSuffix(normalized, "\n") == "beam-atv\nOK"
+}
+
 func newEmulator(t *testing.T) *emulator {
 	t.Helper()
 	if os.Getenv("BEAM_ANDROID_EMULATOR_TEST") != "1" {
@@ -282,9 +289,12 @@ func newEmulator(t *testing.T) *emulator {
 		"ANDROID_USER_HOME=" + filepath.Join(cache, "android-home"), "ANDROID_EMULATOR_HOME=" + filepath.Join(cache, "android-home"),
 		"ANDROID_SDK_ROOT=" + filepath.Join(cache, "sdk"), "ANDROID_HOME=" + filepath.Join(cache, "sdk"),
 		"ADB_SERVER_SOCKET=tcp:127.0.0.1:5037", "BEAM_NO_DISCOVERY=1"}
-	if got := strings.TrimSpace(e.adbRun("emu", "avd", "name").ok(t)); strings.Split(got, "\n")[0] != "beam-atv" {
-		t.Fatal("the SDK console does not identify the Beam AVD")
+	avdReply := e.adbRun("emu", "avd", "name").ok(t)
+	if !beamAVDReply(avdReply) {
+		t.Fatalf("the SDK console does not identify the Beam AVD (reply %d bytes, %d CRLF lines)", len(avdReply), strings.Count(avdReply, "\r\n"))
 	}
+	// Only the fixed, validated response is printed for the hosted witness.
+	t.Logf("verified SDK console response %q", avdReply)
 	if strings.TrimSpace(e.shell("getprop ro.kernel.qemu")) != "1" && strings.TrimSpace(e.shell("getprop ro.boot.qemu")) != "1" {
 		t.Fatal("the attached transport is not an Android emulator")
 	}
