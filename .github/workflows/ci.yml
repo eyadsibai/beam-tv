@@ -296,7 +296,7 @@ jobs:
   # passes, as its macos does (below): marking it ready starts a new run, whose test is the one
   # that counts, and the required test waits for it.
   test:
-    needs: [plan, checks, unit, contract-go, contract-one-loopback]
+    needs: [plan, checks, unit, contract-go, contract-one-loopback, linux-app]
     name: ${{ github.event.pull_request.draft && 'test (the contract suites run once this is ready for review)' || 'test' }}
     if: always()
     runs-on: ubuntu-latest
@@ -311,8 +311,9 @@ jobs:
           UNIT: ${{ needs.unit.result }}
           CONTRACT: ${{ needs.contract-go.result }}
           LOOPBACK: ${{ needs.contract-one-loopback.result }}
+          LINUX_APP: ${{ needs.linux-app.result }}
         run: |
-          echo "plan, checks: $ALWAYS; unit: $UNIT, contract-one-loopback: $LOOPBACK (planned: $CODE);" \
+          echo "plan, checks: $ALWAYS; unit: $UNIT, linux-app: $LINUX_APP, contract-one-loopback: $LOOPBACK (planned: $CODE);" \
             "contract-go: $CONTRACT (planned: $FULL)"
           for r in $ALWAYS; do [ "$r" = success ] || exit 1; done
           case $DRAFT in
@@ -321,7 +322,7 @@ jobs:
             false) ;;
             *) exit 1 ;;
           esac
-          for pair in "$UNIT:$CODE" "$LOOPBACK:$CODE" "$CONTRACT:$FULL"; do
+          for pair in "$UNIT:$CODE" "$LOOPBACK:$CODE" "$LINUX_APP:$CODE" "$CONTRACT:$FULL"; do
             case ${pair#*:} in true) want=success ;; false) want=skipped ;; *) exit 1 ;; esac
             [ "${pair%%:*}" = "$want" ] || exit 1
           done
@@ -365,15 +366,25 @@ jobs:
   # (no display), with a stand-in beam and cast that answer with canned lines, so it reaches
   # no device. Then qmllint against Quickshell's own types, and the plugin's checks.
   linux-app:
+    needs: plan
+    if: ${{ !cancelled() && needs.plan.outputs.code != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     container: archlinux:latest
     steps:
-      - name: Quickshell and Python
-        run: pacman -Syu --noconfirm --needed quickshell python ttf-dejavu
+      - name: Quickshell and Go
+        run: pacman -Syu --noconfirm --needed quickshell qt6-declarative go nodejs jq git ttf-dejavu
       - uses: actions/checkout@v4
+      - name: Build beam, as the releases are
+        working-directory: core
+        run: CGO_ENABLED=0 go build -trimpath -o ../.local/bin/beam ./cmd/beam
       - name: Load the app offscreen, and lint it
-        run: python -B -m unittest tests.test_linux_app tests.test_plugin -v
+        working-directory: core
+        env:
+          BEAM_BIN: ${{ github.workspace }}/.local/bin/beam
+          BEAM_CONTRACT_STRICT: "1"
+          BEAM_LINUX_APP_QS_REQUIRED: "1"
+        run: go test -count=1 -v ./internal/contract/linuxapp ./internal/contract/plugin
 
   # The Go core (core/): format, vet, tests, and a build for every platform Beam ships on.
   # Release binaries are a later step; this only checks they build.
@@ -593,7 +604,18 @@ jobs:
           chmod +x "$home/tools/yt-dlp"
           PATH="$home/tools" ./result/bin/beam youtube search rain >"$home/search-out"
           grep -Fq '"title": "Rain"' "$home/search-out"
-          test -x ./result/share/beam-tv/apps/linux/open-window && test -f ./result/share/beam-tv/apps/linux/shell.qml
+          # The Linux app's compatibility entry is the exact packaged program. A
+          # stand-in qs proves discovery without launching it or reaching a device.
+          test -L ./result/share/beam-tv/apps/linux/open-window
+          test -x ./result/share/beam-tv/apps/linux/open-window
+          test -f ./result/share/beam-tv/apps/linux/shell.qml
+          test "$(readlink -f ./result/share/beam-tv/apps/linux/open-window)" = "$(readlink -f ./result/lib/beam-tv/bin/beam)"
+          printf '%s\n' '#!/bin/sh' 'exit 99' > "$home/tools/qs"
+          chmod +x "$home/tools/qs"
+          PATH="$home/tools" ./result/bin/beam remote --window --check >"$home/window-check"
+          grep -Fq "the remote window opens with $home/tools/qs" "$home/window-check"
+          PATH="$home/tools" ./result/share/beam-tv/apps/linux/open-window remote --check >"$home/window-check"
+          grep -Fq "the remote window opens with $home/tools/qs" "$home/window-check"
 
   # The command-line tools on a Mac: Homebrew's bash (macOS ships 3.2), the tests, beam
   # itself, and the installer (no Omarchy there, so no plugin). The unit tests and the Go
