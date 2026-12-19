@@ -107,13 +107,19 @@ Item {
     when: windowShown
     property var slider
     property var releasedValues
+    property int seekPreview
+    property int canceledCount
     function init() {
       failOnWarning(/TypeError|ReferenceError/)
       slider = createTemporaryObject(component, panel)
       verify(slider !== null)
       compare(slider.liveValue, 9)
       releasedValues = []
-      slider.released.connect(function(v) { releasedValues.push(v) })
+      seekPreview = -1
+      canceledCount = 0
+      slider.moved.connect(function(v) { seekPreview = v })
+      slider.released.connect(function(v) { releasedValues.push(v); seekPreview = -1 })
+      if (slider.canceled) slider.canceled.connect(function() { seekPreview = -1; canceledCount++ })
     }
     function xFor(v) { return slider.knobSize/2 + v*(slider.width-slider.knobSize)/100 }
     function clickAt(v) {
@@ -192,9 +198,12 @@ Item {
       compare(slider.dragging, true)
       slider.value = 11
       compare(slider.liveValue, 60)
+      compare(seekPreview, 60)
       slider.enabled = false
       compare(slider.dragging, false)
       compare(slider.liveValue, 11, "cancel restores latest report")
+      compare(seekPreview, -1, "cancel clears the caller's seek preview")
+      compare(canceledCount, 1, "notify the caller once")
       mouseRelease(slider, xFor(60), slider.height/2, Qt.LeftButton)
       compare(releasedValues.length, 1, "cancel does not send a release")
     }
@@ -238,5 +247,21 @@ Item {
 		if !strings.Contains(string(out), "PASS   : qmltestrunner::ReleasedSlider::test_"+name+"()") {
 			t.Errorf("missing passing Qt interaction %s:\n%s", name, out)
 		}
+	}
+}
+
+// Both window-level time labels maintain a preview outside the shared slider.
+func TestSeekWindowsClearCanceledPreview(t *testing.T) {
+	for _, name := range []string{"CastWindow.qml", "RemoteWindow.qml"} {
+		t.Run(name, func(t *testing.T) {
+			src := readSource(t, "apps", "linux", name)
+			_, afterMove, ok := strings.Cut(src, "onMoved: function(v) { win.seekPreview = v }")
+			if !ok {
+				t.Fatal("missing seek preview handler")
+			}
+			if next, _, _ := strings.Cut(strings.TrimSpace(afterMove), "\n"); strings.TrimSpace(next) != "onCanceled: win.seekPreview = -1" {
+				t.Error("seek cancellation must clear the preview in this slider")
+			}
+		})
 	}
 }

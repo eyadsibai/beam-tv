@@ -663,6 +663,7 @@ Item {
         root.holdError(lines[lines.length - 1] || fallback)
       }
       if (failedStart) {
+        volumeDebounce.stop()
         root._volume = -1
         root._muted = -1
         root._pendingVolume = null

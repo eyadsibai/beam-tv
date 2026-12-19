@@ -1,9 +1,9 @@
 import QtQuick
 
 // A slider for a level (volume, a position in a video): a track, its fill and a round
-// knob. `moved` while dragging, `released` when let go; the wheel steps it. Right-click
-// is a second action on the whole track (mute, for volume). In a right-to-left layout it
-// runs from the right.
+// knob. `moved` while dragging, `released` when let go, `canceled` on a lost drag.
+// The wheel steps it. Right-click is a second action on the whole track (mute, for
+// volume). In a right-to-left layout it runs from the right.
 Item {
   id: root
 
@@ -52,6 +52,7 @@ Item {
 
   signal moved(real value)
   signal released(real value)
+  signal canceled()
   signal rightClicked()
 
   implicitWidth: Style.space(200)
@@ -143,6 +144,7 @@ Item {
       reportDeadline.stop()
       root.dragging = false
       root.liveValue = root.value
+      root.canceled()
     }
     onWheel: function(wheel) {
       if (wheel.angleDelta.y === 0) return

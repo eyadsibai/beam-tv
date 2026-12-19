@@ -93,6 +93,7 @@ type appState struct {
 	TVOn            bool     `json:"tvOn"`
 	Volume          int      `json:"volume"`
 	Muted           bool     `json:"muted"`
+	VolumeCommand   []string `json:"volumeCommand"`
 }
 
 type smoke struct {
@@ -412,6 +413,19 @@ func (s *smoke) copyApp() {
 func (s *smoke) withProbes() {
 	s.t.Helper()
 	s.copyApp()
+	servicePath := filepath.Join(s.app, "Service.qml")
+	service, err := os.ReadFile(servicePath)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	needleService := "id: root"
+	if !strings.Contains(string(service), needleService) {
+		s.t.Fatal("missing service root")
+	}
+	serviceText := strings.Replace(string(service), needleService, needleService+"\n  readonly property var testVolumeCommand: volumeProcess.command", 1)
+	if err := os.WriteFile(servicePath, []byte(serviceText), 0600); err != nil {
+		s.t.Fatal(err)
+	}
 	path := filepath.Join(s.app, "shell.qml")
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -426,6 +440,7 @@ func (s *smoke) withProbes() {
       if (kind === "power") media.setTvPower(false)
       else if (kind === "volume") media.setVolume(34)
       else if (kind === "mute") media.toggleMute()
+      else if (kind === "volume-debounce") { media.setVolume(34); media.toggleMute() }
       else if (kind === "volume-queue") { media.runVolume(["vol", "34"]); media.runVolume(["vol", "35"]) }
       else if (kind === "youtube") media.playYouTubeLink("https://youtu.be/dQw4w9WgXcQ")
       else if (kind === "cast") media.castInput(["play"], ["/videos/Holiday.mkv"])
@@ -440,6 +455,7 @@ func (s *smoke) withProbes() {
         motionQueryDone: !Style.hyprctl.running, controlColor: String(Style.shellValues["controls.normal-color"] || ""),
         lastError: media.lastError, actionStatus: media.actionStatus, actionKind: media.actionKind,
         pendingActions: media.pendingActions, youtubeStatus: media.youtubeStatus, tvOn: media.tvOn, volume: media.volume, muted: media.muted,
+        volumeCommand: media.testVolumeCommand,
         language: I18n.language,`, 1)
 	if err := os.WriteFile(path, []byte(text), 0600); err != nil {
 		s.t.Fatal(err)
@@ -733,6 +749,31 @@ func TestReviewFailedActionStartupShowsErrorWhileWindowRemainsOpen(t *testing.T)
 			s.waitExit(missing)
 		})
 	}
+}
+
+func TestReviewFailedMuteCancelsQueuedVolumeDebounce(t *testing.T) {
+	s := newSmoke(t)
+	s.withProbes()
+	s.start("remote")
+	s.waitFor("connection", func(state appState) bool { return state.Connected })
+	if err := os.Remove(filepath.Join(s.home, "bin/beam")); err != nil {
+		t.Fatal(err)
+	}
+	// Debounce a new level and try a mute in the same QML event. Failing
+	// to start the mute drops the pending level and resets its sentinel.
+	s.call("testFailure", "volume-debounce")
+	const missing = "Process failed to start, likely because the binary could not be found"
+	state := s.waitFor("failed mute and pending volume finished", func(state appState) bool {
+		return !state.PendingActions && strings.Contains(s.log(), missing)
+	})
+	if !slices.Equal(state.VolumeCommand, []string{"beam", "mute"}) {
+		t.Errorf("failed mute dispatched another volume command: %q", state.VolumeCommand)
+	}
+	if state.Volume != 12 || state.Muted || state.LastError == "" {
+		t.Errorf("failed mute left incorrect state: %#v", state)
+	}
+	s.call("close")
+	s.waitExit(missing)
 }
 
 func TestReviewDetachedListFailureIsDiagnosed(t *testing.T) {

@@ -770,6 +770,7 @@ FloatingWindow {
               integer: true
               value: win.cs.position
               onMoved: function(v) { win.seekPreview = v }
+              onCanceled: win.seekPreview = -1
               onReleased: function(v) { win.seekPreview = -1; win.cast(["seek", String(Math.round(v))]) }
             }
             Text {

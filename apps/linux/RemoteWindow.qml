@@ -1369,6 +1369,7 @@ FloatingWindow {
                 integer: true
                 value: win.playPosition
                 onMoved: function(v) { win.seekPreview = v }
+                onCanceled: win.seekPreview = -1
                 onReleased: function(v) { win.seekTo(v) }
               }
               Text {
