@@ -6,8 +6,8 @@
 # in it can reach your network or the internet: Wake-on-LAN's broadcast comes back to the
 # simulator, and to nothing else. A mount namespace hides the host's avahi, D-Bus,
 # resolved, nscd and mDNSResponder sockets, through which an mDNS lookup would still reach
-# the network. Stage the Go Sonos simulator offline and prepare the Python LG simulator
-# and soco-cli before going in.
+# the network. Stage the Go LG and Sonos simulators offline and prepare soco-cli
+# before going in.
 #
 #   tests/e2e/run                  all of them
 #   tests/e2e/run -k volume        unittest's own options
@@ -32,7 +32,7 @@ fi
 if [[ -z ${BEAM_SIM_DIR:-} ]] && command -v go >/dev/null; then
   mkdir -p "$tmp/sims"
   (cd core && CGO_ENABLED=0 GOPROXY=off GONOPROXY=none GOSUMDB=off GOTOOLCHAIN=local \
-    go build -trimpath -o "$tmp/sims/" ./cmd/sonos-sim)
+    go build -trimpath -o "$tmp/sims/" ./cmd/lg-sim ./cmd/sonos-sim)
   export BEAM_SIM_DIR="$tmp/sims"
 fi
 python3 -B tests/e2e/e2e.py --prepare

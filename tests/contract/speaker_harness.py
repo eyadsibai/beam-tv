@@ -4,6 +4,7 @@ Nothing here reaches past loopback. The home has BEAM_NO_DISCOVERY=1 (harness.Ho
 goes to a proxy that isn't there, and every simulator and the TV are on loopback addresses."""
 import atexit
 import json
+import os
 import random
 import re
 import shutil
@@ -23,7 +24,8 @@ import lg_harness as lg  # noqa: E402
 from lg_harness import skip_or_fail, stub  # noqa: E402,F401
 
 ROOT = lg.ROOT
-SIMS = ROOT / "tests" / "sim"
+sys.path.insert(0, str(ROOT / "tests"))
+from sim.go_sim import SimBinaryError, sim_binary  # noqa: E402
 DIRECT = lg.DIRECT
 DEAD_PROXY = lg.DEAD_PROXY
 LOOPBACK = "127.0.0.1"
@@ -33,15 +35,21 @@ TOOLS = ("bash", "sh", "env", "jq", "sed", "head", "mktemp", "cat", "rm", "readl
 
 
 class SimProcess:
-    """tests/sim/<script> as a child process in a process group of its own, which goes when
+    """A Go speaker simulator in a process group of its own, which goes when
     the test run does. `ready` matches its first line; its groups are the ports."""
 
-    script = None
+    program = None
     ready = None
 
     def __init__(self, *args, host=LOOPBACK):
         self.host = host
-        self.proc = subprocess.Popen([sys.executable, "-B", str(SIMS / self.script), "--host", host, *args],
+        try:
+            binary = sim_binary(self.program)
+        except SimBinaryError as err:
+            if err.explicit:
+                raise
+            skip_or_fail(str(err))
+        self.proc = subprocess.Popen([binary, "--host", host, *args],
                                      stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                                      start_new_session=True)
         harness.reap_on_exit(self.proc)
@@ -53,8 +61,11 @@ class SimProcess:
         m = re.search(self.ready, line or "")
         if not m:
             self.stop()
-            raise RuntimeError(f"{self.script} didn't start (exit status {self.proc.returncode}): "
-                               f"{'no output in 60 s' if line is None else repr(line)}")
+            why = (f"{self.program} didn't start (exit status {self.proc.returncode}): "
+                   f"{'no output in 60 s' if line is None else repr(line)}")
+            if os.environ.get("BEAM_SIM_DIR"):
+                raise SimBinaryError(why, explicit=True)
+            raise RuntimeError(why)
         self.ports = [int(g) for g in m.groups()]
         self.drain = threading.Thread(target=self.proc.stdout.read, daemon=True)
         self.drain.start()
@@ -90,7 +101,7 @@ class SimProcess:
 
 
 class SonosSim(SimProcess):
-    script = "sonos_sim.py"
+    program = "sonos-sim"
     ready = r"Sonos simulator on \S+:(\d+)"
 
     def __init__(self, host=LOOPBACK, port=0, name="Den"):
@@ -107,7 +118,7 @@ class SonosSim(SimProcess):
 
 
 class HeosSim(SimProcess):
-    script = "heos_sim.py"
+    program = "heos-sim"
     ready = r"HEOS simulator on \S+: CLI (\d+), /_sim/ (\d+)"
 
     def __init__(self, host=LOOPBACK):
@@ -122,7 +133,7 @@ class HeosSim(SimProcess):
 
 
 class MusicCastSim(SimProcess):
-    script = "musiccast_sim.py"
+    program = "musiccast-sim"
     ready = r"MusicCast simulator on \S+:(\d+)"
 
     def __init__(self, host=LOOPBACK):
@@ -161,6 +172,8 @@ def shared(kind):
             _sims[kind] = sim
         except unittest.SkipTest as e:
             _sims_skipped[kind] = str(e)
+            raise
+        except SimBinaryError:  # a supplied simulator directory must be valid
             raise
         except RuntimeError as e:   # a simulator that won't start: fails under strict
             _sims_failed[kind] = str(e)

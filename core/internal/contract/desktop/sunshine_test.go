@@ -5,9 +5,28 @@ package desktop
 import (
 	"fmt"
 	"runtime"
+	"strconv"
+	"strings"
 	"sync"
 	"testing"
 )
+
+// Every candidate's four ports can appear in screen pairing diagnostics. None
+// may contain the PIN digits, which the privacy witness looks for anywhere.
+func TestSunshine_PortsNeverContainThePIN(t *testing.T) {
+	bases := sunshineBases()
+	if len(bases) == 0 {
+		t.Fatal("no candidate ports for Sunshine")
+	}
+	for _, base := range bases {
+		for _, off := range SunshineOffsets {
+			port := base + off
+			if strings.Contains(strconv.Itoa(port), PIN) {
+				t.Errorf("candidate %d has port %d containing the fixture PIN", base, port)
+			}
+		}
+	}
+}
 
 // The Python harness gives other tests ports from 20000 to 32767 (harness.free_port), and a
 // system gives connections out 32768 and up (Linux; 49152 on macOS): a port of Sunshine's in

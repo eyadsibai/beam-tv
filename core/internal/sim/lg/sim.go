@@ -40,8 +40,8 @@
 // (github.com/supersaiyanmode/PyWebOSTV) and LGWebOSRemote (github.com/klattimer/LGWebOSRemote),
 // and were checked against a real webOS TV's replies (#91; the values here are generic). This
 // tests Beam's side of the protocol; it isn't LG's firmware. It was Python first
-// (tests/sim/lgtv_sim.py), and answers as that did: testdata has the Python one's replies, and
-// parity_test.go says where this one differs on purpose.
+// and answers as that did: testdata retains the recorded Python replies, and parity_test.go
+// says where this one differs on purpose.
 package lg
 
 import (

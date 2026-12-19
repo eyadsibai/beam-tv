@@ -1,4 +1,4 @@
-"""beam tv (beam-core's LG commands) and beam against the LG webOS simulator (tests/sim/lgtv_sim.py).
+"""beam tv and beam against the LG webOS simulator (core/cmd/lg-sim).
 
 The simulator speaks the server side of SSAP as the public client libraries implement
 it, so this tests Beam's side of the protocol end to end: pairing, requests and

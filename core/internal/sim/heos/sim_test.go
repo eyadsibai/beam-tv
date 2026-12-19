@@ -253,3 +253,101 @@ func TestSet_NoJSONForm(t *testing.T) {
 		t.Errorf("it changed:\n%+v\n%+v", before, after)
 	}
 }
+
+// Control requests are the actual HTTP interface used by the retired Python
+// HEOS simulator tests, while ask above uses the separate HEOS TCP port.
+func playerControl(t *testing.T, s *Sim, method, path, body string, wantStatus int) []byte {
+	t.Helper()
+	url := "http://" + net.JoinHostPort(s.Host(), strconv.Itoa(s.ControlPort())) + path
+	req, err := http.NewRequest(method, url, strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	client := &http.Client{Timeout: 10 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	data, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.StatusCode != wantStatus {
+		t.Fatalf("%s %s: status %d, want %d: %s", method, path, resp.StatusCode, wantStatus, data)
+	}
+	return data
+}
+
+func playerState(t *testing.T, s *Sim) (state struct {
+	Players []json.RawMessage
+	Volume  map[string]int
+	Muted   map[string]bool
+}) {
+	t.Helper()
+	if err := json.Unmarshal(playerControl(t, s, "GET", "/_sim/state", "", 200), &state); err != nil {
+		t.Fatal(err)
+	}
+	return state
+}
+
+func TestRemovedPlayerIsRefusedAndLosesState(t *testing.T) {
+	simtest.Turn(t)
+	s := heosOn(t, Options{})
+	if h, _ := ask(t, s, "player/get_volume?pid=77"); h["message"] != "pid=77&level=10" {
+		t.Errorf("initial volume: %v", h)
+	}
+	playerControl(t, s, "POST", "/_sim/set", `{"players": [{"name": "Den", "pid": -1234, "ip": "127.0.0.1"}]}`, 200)
+	if h, _ := ask(t, s, "player/get_volume?pid=77"); h["result"] != "fail" || h["message"] != "eid=2&text=ID Not Valid&pid=77" {
+		t.Errorf("removed player: %v", h)
+	}
+	if h, _ := ask(t, s, "player/set_mute?pid=77&state=on"); h["result"] != "fail" {
+		t.Errorf("removed player accepted mute: %v", h)
+	}
+	st := playerState(t, s)
+	if !reflect.DeepEqual(st.Volume, map[string]int{"-1234": 30}) || !reflect.DeepEqual(st.Muted, map[string]bool{"-1234": false}) {
+		t.Errorf("removed player's state remains: %v %v", st.Volume, st.Muted)
+	}
+	_, payload := ask(t, s, "player/get_players")
+	var players []struct{ PID int }
+	if err := json.Unmarshal(payload, &players); err != nil || len(players) != 1 || players[0].PID != -1234 {
+		t.Errorf("players: %s %v", payload, err)
+	}
+}
+
+func TestAddedPlayerAnswers(t *testing.T) {
+	simtest.Turn(t)
+	s := heosOn(t, Options{})
+	players := append(playerState(t, s).Players, json.RawMessage(`{"name": "Study", "pid": 5, "ip": "192.0.2.5"}`))
+	body, err := json.Marshal(map[string]any{"players": players})
+	if err != nil {
+		t.Fatal(err)
+	}
+	playerControl(t, s, "POST", "/_sim/set", string(body), 200)
+	if h, _ := ask(t, s, "player/get_volume?pid=5"); h["message"] != "pid=5&level=20" {
+		t.Errorf("new player volume: %v", h)
+	}
+	if h, _ := ask(t, s, "player/set_volume?pid=5&level=44"); h["result"] != "success" {
+		t.Errorf("new player set volume: %v", h)
+	}
+	if h, _ := ask(t, s, "player/get_mute?pid=5"); h["message"] != "pid=5&state=off" {
+		t.Errorf("new player mute: %v", h)
+	}
+	if got := playerState(t, s).Volume; !reflect.DeepEqual(got, map[string]int{"-1234": 30, "77": 10, "5": 44}) {
+		t.Errorf("volume: %v", got)
+	}
+	playerControl(t, s, "POST", "/_sim/set", `{"volume": {"5": 7}, "muted": {"5": true}}`, 200)
+	if h, _ := ask(t, s, "player/get_mute?pid=5"); h["message"] != "pid=5&state=on" {
+		t.Errorf("new player mute after control update: %v", h)
+	}
+}
+
+func TestStateForAbsentPlayerIsRefused(t *testing.T) {
+	simtest.Turn(t)
+	s := heosOn(t, Options{})
+	playerControl(t, s, "POST", "/_sim/set", `{"volume": {"99": 5}}`, 400)
+	if _, exists := playerState(t, s).Volume["99"]; exists {
+		t.Error("absent player acquired volume")
+	}
+}

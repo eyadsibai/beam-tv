@@ -138,10 +138,8 @@ class BeamLogTests(Sandbox):
 class SpeakerTextStaysOut(Sandbox):
     """What a speaker says (a HEOS refusal's text, its players' names, a broken reply that an
     error quotes) is the device's, and may hold a terminal's escapes: with DEBUG lines on, none
-    of it reaches the log, raw or at all. The speakers are the simulators (tests/sim/heos_sim.py,
-    musiccast_sim.py, sonos_sim.py) on 127.0.0.1. Here the bash beam keeps the command
-    (BEAM_NO_CORE=1) and runs beam-core speaker for the speaker's half; beam-core is beside a
-    copy of beam, as an install has it."""
+    of it reaches the log, raw or at all. The Go HEOS, MusicCast and Sonos simulators run on
+    127.0.0.1; the standalone Beam executable is installed in the scratch home."""
 
     @classmethod
     def setUpClass(cls):
