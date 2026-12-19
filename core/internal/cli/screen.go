@@ -530,6 +530,17 @@ func (c *command) peekIn(ctx context.Context, sh peeker, mpv string, every time.
 	}
 	defer os.RemoveAll(tmp)
 	sockPath := filepath.Join(tmp, "mpv.sock")
+	// A valid TMPDIR can be too long for a Unix-domain socket address.
+	// Keep the frames in the requested temporary directory and give just
+	// the socket its own short, private directory when necessary.
+	if len(sockPath) >= len(syscall.RawSockaddrUnix{}.Path) {
+		socketDir, err := os.MkdirTemp("/tmp", "lgtv-peek-")
+		if err != nil {
+			return 0, err
+		}
+		defer os.RemoveAll(socketDir)
+		sockPath = filepath.Join(socketDir, "mpv.sock")
+	}
 	viewer := exec.Command(mpv, peekViewer(sockPath, sh.title)...)
 	viewer.Args[0] = "mpv"
 	viewer.Stdout, viewer.Stderr = c.stdout, c.stderr
