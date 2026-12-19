@@ -32,7 +32,7 @@
             rm $out/bin/*-sim $out/bin/contract-shards
           '';
           # go test compares the Python-compatible helpers with python3 itself, and runs the
-          # Go contracts; on Linux the D-Bus client's tests
+          # Go contracts; the D-Bus client's strict tests on Linux and Darwin
           # start a session bus of their own (dbus-daemon); the caster's link rules are tried
           # against the real ffmpeg; the Cast simulator makes a TLS key with openssl
           # and the discovery lab (contract.Lab) makes its network with ip
@@ -40,7 +40,7 @@
           # The Darwin caster tests inspect their own socket holders and processes.
           nativeCheckInputs = [ python3 jq ffmpeg-headless openssl gitMinimal ]
             ++ lib.optionals stdenv.hostPlatform.isLinux [ dbus iproute2 ]
-            ++ lib.optionals stdenv.hostPlatform.isDarwin [ lsof procps ];
+            ++ lib.optionals stdenv.hostPlatform.isDarwin [ lsof procps dbus ];
           # Without one of them its tests fail, rather than skip and leave the build green
           env.BEAM_CONTRACT_STRICT = "1";
           # They need a network of their own; a builder that can't give one (macOS) runs none of them

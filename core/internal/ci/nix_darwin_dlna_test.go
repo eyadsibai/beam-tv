@@ -18,8 +18,8 @@ func TestDarwinNixDLNAArtifactCoverage(t *testing.T) {
 		core, _, end := strings.Cut(core, "\n      package = ")
 		_, inputs, hasInputs := strings.Cut(core, "nativeCheckInputs = ")
 		inputs, _, hasEnd := strings.Cut(inputs, ";")
-		if !found || !end || !hasInputs || !hasEnd || !strings.Contains(inputs, `++ lib.optionals stdenv.hostPlatform.isDarwin [ lsof procps ]`) {
-			t.Error("Darwin beam-core checks require lsof and ps on the test PATH")
+		if !found || !end || !hasInputs || !hasEnd || !strings.Contains(inputs, `++ lib.optionals stdenv.hostPlatform.isDarwin [ lsof procps dbus ]`) {
+			t.Error("Darwin beam-core checks require lsof and ps and a local dbus-daemon on the test PATH")
 		}
 		_, after, found := strings.Cut(text, "      darwinDlnaCheck = ")
 		check, _, end := strings.Cut(after, "\n    in\n")
