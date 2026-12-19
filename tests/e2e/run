@@ -85,7 +85,7 @@ trap 'stop_active; exit 130' INT
 trap 'stop_active; exit 143' TERM
 trap 'stop_active; exit 129' HUP
 
-for tool in setpriv unshare env; do
+for tool in setpriv unshare env bash; do
   if ! command -v "$tool" >/dev/null; then
     echo "tests/e2e/run needs $tool for its private process supervisor" >&2
     exit 1
@@ -95,8 +95,12 @@ done
 # kills unshare even on SIGKILL; killing its child (PID 1) ends the whole
 # owned PID namespace. Mount proc in that namespace so the native
 # contract watchdog sees matching process identities. Each native suite
-# independently creates and verifies its own private network.
-supervisor=(setpriv --pdeathsig KILL unshare --user --map-current-user --pid --fork --kill-child --mount-proc --)
+# independently creates and verifies its own private network. Bash remains
+# PID 1 to reap adopted children while waiting for Go; otherwise stopped
+# Beam process groups can remain as zombies until the whole suite exits.
+# shellcheck disable=SC2016 # the inner Bash must expand its own arguments
+supervisor=(setpriv --pdeathsig KILL unshare --user --map-current-user --pid --fork --kill-child --mount-proc --
+  bash -c '"$@" & child=$!; wait "$child"' bash)
 run_supervised() {
   local status=0
   "${supervisor[@]}" "$@" &
@@ -144,7 +148,7 @@ run_suite() {
     if [[ ${GITHUB_ACTIONS:-} != true && -n $optional_soco ]]; then
       child_env+=("BEAM_E2E_SOCO_CLI=$optional_soco")
     fi
-    markers=(TestPowerOnWithWakeOnLAN TestSpeakerJourneySocoPassthrough)
+    markers=(TestPowerOnWithWakeOnLAN TestSpeakerJourneySocoPassthrough TestSigtermWithABeamRunInFlight)
   fi
   local status=0
   run_supervised "${child_env[@]}" go test -race -count=1 -p 1 -v "$@" "${filter[@]}" >"$tmp/$kind.log" 2>&1 || status=$?

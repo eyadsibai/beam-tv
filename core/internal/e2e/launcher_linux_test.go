@@ -22,6 +22,7 @@ func TestNativeE2ERunnerRequiresBothSealedSuites(t *testing.T) {
 		{"native failure", "true", "7", "0", "", "", "", []string{"-v"}, 7, true, ""},
 		{"directed failure", "true", "0", "8", "", "", "", []string{"-v"}, 8, true, ""},
 		{"native marker missing", "true", "0", "0", "native", "", "", []string{"-v"}, 1, true, ""},
+		{"restoration marker missing", "true", "0", "0", "restoration", "", "", []string{"-v"}, 1, true, ""},
 		{"directed marker missing", "true", "0", "0", "directed", "", "", []string{"-v"}, 1, true, ""},
 		{"both fail", "true", "7", "8", "", "", "", []string{"-v"}, 7, true, ""},
 		{"local full", "", "0", "0", "", "", "/chosen-soco", []string{"-v"}, 0, true, ""},
@@ -52,7 +53,7 @@ func TestNativeE2ERunnerRequiresBothSealedSuites(t *testing.T) {
 			if err := os.WriteFile(script, wrapper, 0o700); err != nil {
 				t.Fatal(err)
 			}
-			for _, tool := range []string{"readlink", "dirname", "mktemp", "chmod", "mkdir", "rm", "ln", "cat", "grep", "env", "true"} {
+			for _, tool := range []string{"bash", "readlink", "dirname", "mktemp", "chmod", "mkdir", "rm", "ln", "cat", "grep", "env", "true"} {
 				path, err := exec.LookPath(tool)
 				if err != nil {
 					t.Skipf("the shell launcher needs %s", tool)
@@ -97,6 +98,9 @@ fi
 printf 'native verified\n' >> "$WITNESS"
 if [[ "$MISSING" != native && "$MISSING" != both ]]; then
   printf '%s\n' '--- PASS: TestPowerOnWithWakeOnLAN (1.00s)' '--- PASS: TestSpeakerJourneySocoPassthrough (1.00s)'
+  if [[ "$MISSING" != restoration ]]; then
+    printf '%s\n' '--- PASS: TestSigtermWithABeamRunInFlight (1.00s)'
+  fi
 fi
 exit "$NATIVE_EXIT"`)
 			stub("python3", "printf 'unexpected Python runner\\n' >> \"$WITNESS\"; exit 99")

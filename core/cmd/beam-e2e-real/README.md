@@ -50,14 +50,15 @@ From the repository root, `tests/e2e/run -v` runs the native simulator
 and directed fake-device suites against the built Beam. Set
 `BEAM_E2E_BEAM` to the absolute path to test a specific staged executable.
 An unfiltered run requires the actual native LG and Sonos simulator,
-directed LG, Sonos and generic PASS markers.
+in-flight signal restoration drill, directed LG, Sonos and generic PASS markers.
 
 Use Linux with working unprivileged user namespaces, including a Linux
 VM or container. The old simulator fallback without a private network
 has been retired. The native suites prove their own loopback-only
 network before running the device journeys. The launcher also requires
 a private PID namespace supervisor with parent-death cleanup so its Go
-build and test descendants stop if the launcher ends.
+build and test descendants stop if the launcher ends. Bash reaps
+adopted children inside the PID namespace during each suite.
 
 Use `tests/e2e/run -k volume` for a case-insensitive match on native test
 names, or `-run <Go regexp>` to select Go tests directly. The native
