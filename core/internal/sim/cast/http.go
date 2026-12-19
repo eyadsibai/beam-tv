@@ -110,6 +110,16 @@ func (s *Sim) replyLocked(req *http.Request, host any, port int, body []byte) (i
 	encode := func(code int, v *py.Object) (int, string) { return code, py.Dumps(v, true) }
 	path := req.URL.EscapedPath()
 	if req.Method == "GET" && path == "/setup/eureka_info" {
+		// Host is the only variable request data retained by Eureka.
+		hostName, hasHost := host.(string)
+		if !s.admitHistoryLocked(len(hostName)) {
+			return encode(http.StatusServiceUnavailable, simkit.Dict("error", "simulator history full; clear or reset"))
+		}
+		if hasHost {
+			// Trimming can leave a short Host backed by a much larger header.
+			// Retain just the bytes charged to the budget.
+			host = strings.Clone(hostName)
+		}
 		s.eureka = append(s.eureka, simkit.Dict("port", port, "host", host))
 		if s.noEureka || s.noHTTPS && port == HTTPSPort {
 			return 404, "{}"

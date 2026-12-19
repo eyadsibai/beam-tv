@@ -3,6 +3,9 @@
 // Package cast is a simulated Google Cast device for Beam's tests. It provides
 // CASTV2 over TLS, Eureka over HTTPS and HTTP, and the HTTP control endpoints of
 // tests/sim/cast_sim.py. The simulator never listens outside loopback.
+// Between clears or resets it records at most 4096 Cast/Eureka requests and
+// 4 MiB of variable input bytes. Over-limit Cast requests close their sender;
+// Eureka returns 503. State and control requests remain available.
 package cast
 
 import (
@@ -25,6 +28,12 @@ const (
 	udn        = "5bb2a2d0-7c3b-11ee-b962-0242ac120002"
 	foreignApp = "CA5E8412"
 	foreignURL = "http://192.0.2.99/someone-else.mp4"
+
+	// At most one additional load or screen ID is retained per Cast
+	// message. The request limit bounds fixed per-entry overhead and the
+	// byte limit covers variable input (64 maximum-size Cast frames).
+	maxHistoryRequests = 4096
+	maxHistoryBytes    = 4 << 20
 )
 
 // Options selects the simulator's IPv4 loopback address. An empty Host chooses
@@ -56,6 +65,7 @@ type Sim struct {
 	refuse, silent, noEureka, noHTTPS, eureka403, refuseLoad, refuseVolume, noMDX, noPong bool
 	dropAfter                                                                             int
 	messages, loads, screenIDs, eureka                                                    []any
+	historyBytes                                                                          int
 }
 
 // Start binds all three ports before returning.
@@ -246,6 +256,17 @@ func (s *Sim) resetLocked() {
 
 func (s *Sim) clearLocked() {
 	s.messages, s.loads, s.screenIDs, s.eureka = []any{}, []any{}, []any{}, []any{}
+	s.historyBytes = 0
+}
+
+// Call immediately before recording a request, under mu. Reject rather than
+// evict observations that a contract test may still need to assert.
+func (s *Sim) admitHistoryLocked(bytes int) bool {
+	if len(s.messages)+len(s.eureka) >= maxHistoryRequests || bytes > maxHistoryBytes-s.historyBytes {
+		return false
+	}
+	s.historyBytes += bytes
+	return true
 }
 
 func (s *Sim) nextLocked() int { n := s.next; s.next++; return n }

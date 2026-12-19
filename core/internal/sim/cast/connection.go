@@ -231,6 +231,12 @@ func (s *Sim) handleLocked(c *connection, msg castv2.Message) bool {
 			}
 		}
 	}
+	// Charge the complete variable input, even fields that this particular
+	// command will discard. LOAD metadata and message type may be nested JSON.
+	inputBytes := len(msg.Source) + len(msg.Dest) + len(msg.Namespace) + len(msg.Payload) + len(msg.Binary)
+	if !s.admitHistoryLocked(inputBytes) {
+		return false
+	}
 	if msg.Source != "" {
 		c.peer = msg.Source
 	}
