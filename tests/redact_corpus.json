@@ -1,5 +1,5 @@
 {
-  "about": "The log's redactor, one table for all four: tvcommon.redact (Python), log_redact in .local/bin/beam (bash), beamlog.Redact (Go) and BeamLog.redact (Swift) must each turn every `in` into its `out`. Change the rules in all four, and this, together.",
+  "about": "The log's redactor, one table for both: beamlog.Redact (Go) and BeamLog.redact (Swift) must each turn every `in` into its `out`. Change the rules in both, and this, together.",
   "cases": [
     {"in": "plain text stays", "out": "plain text stays"},
     {"in": "the TV at 192.168.1.20 doesn't answer; is it on?", "out": "the TV at 192.168.1.20 doesn't answer; is it on?"},
@@ -74,6 +74,25 @@
     {"in": "token: x-token: 12345678", "out": "token: x-token: …"},
     {"in": "token: token: 12345678", "out": "token: token: …"},
     {"in": "token: 12345é and deadbeefcafé stays", "out": "token: 12345é and deadbeefcafé stays"},
+    {"in": "couldn't talk to Sunshine on port 15679: net/http: HTTP/1.x transport connection broken: malformed HTTP response \"hunter2\"", "out": "couldn't talk to Sunshine on port 15679: net/http: HTTP/1.x transport connection broken: malformed HTTP response \"…\""},
+    {"in": "the TV speaks HTTP/2, not HTTP/1.1", "out": "the TV speaks HTTP/2, not HTTP/1.1"},
+    {"in": "an answer (HTTP/1.0) and RTSP/1.0; then net/http.", "out": "an answer (HTTP/1.0) and RTSP/1.0; then net/http."},
+    {"in": "net/http: bad film.mkv", "out": "net/http: bad a file"},
+    {"in": "net/http", "out": "net/http"},
+    {"in": "HTTP/2", "out": "HTTP/2"},
+    {"in": "net/http, HTTP/0.9 RTSP/2; RTSP/9.x", "out": "net/http, HTTP/0.9 RTSP/2; RTSP/9.x"},
+    {"in": "\u0301 net/http HTTP/2", "out": "\u0301 net/http HTTP/2"},
+    {"in": "in /usr/lib/go/src/net/http: no", "out": "in a file no"},
+    {"in": "saved to ~/HTTP/1.x and media/HTTP/2", "out": "saved to a file and a file"},
+    {"in": "Videos/2 and TCP/IP and and/or", "out": "a file and a file and a file"},
+    {"in": "net/https: and HTTP/1.x/y and xHTTP/2", "out": "a file and a file and a file"},
+    {"in": "HTTP/1.xyz and HTTP/2.secret and (HTTP/1.1)) and net/http:x", "out": "a file and a file and a file and a file"},
+    {"in": "/home/user/x and ./a and ~/Videos/a", "out": "a file and a file and a file"},
+    {"in": "HTTP/10 RTSP/1.10 HTTP/1.1.1 RTSP/1.X http/1.1 Net/http", "out": "a file a file a file a file a file a file"},
+    {"in": "(src/net/http) path/RTSP/1.0 xHTTP/2 #net/http", "out": "a file a file a file a file"},
+    {"in": "quoted \"net/http\", bad token=RTSP/1.0 and https://x.test/net/http", "out": "quoted \"…\", bad token=… and the link"},
+    {"in": "no such file: net/http", "out": "no such file: …"},
+    {"in": "net\u0001http HTTP\u00012", "out": "net http HTTP 2"},
     {"in": "", "out": ""}
   ]
 }

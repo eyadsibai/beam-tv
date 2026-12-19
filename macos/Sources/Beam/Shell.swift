@@ -546,8 +546,7 @@ enum BeamLog {
         return out.joined(separator: " ")
     }
 
-    // The redactor: tvcommon.redact's rules, rule for rule (see there), held to
-    // tests/redact_corpus.json as the bash, Python and Go ones are.
+    // The redactor: held to tests/redact_corpus.json as the Go one is.
     static let exts = "m3u8|m3u|mkv|mka|mp4|m4v|m4a|m2v|mov|avi|webm|webp|wmv|wma|flv|flac|f4v|mpeg|mpg|m2ts|mts|ts|"
         + "3gp|ogv|ogg|ogm|opus|vob|iso|rmvb|divx|xvid|asf|mxf|mp3|aac|ac3|eac3|dts|ape|aiff|aif|wav|"
         + "srt|ass|ssa|vtt|sub|sup|idx|jpeg|jpg|png|gif|heic|pls|cue|nfo|txt|pdf|zip|rar|7z|part|torrent"
@@ -555,6 +554,8 @@ enum BeamLog {
     static let tail = #"(?i)(no such file or directory|no such subtitle file|no such directory|no such file|"#
         + #"has no file for|no videos in|not a file|not a video|screenshot to|can't read|cannot read|couldn't read|"#
         + #"can't open|cannot open|couldn't open|can't play|couldn't play)(:? )"#
+    // Keep the comma first: ICU reads a character class starting with [: as POSIX syntax.
+    static let protocolWord = #"[ (](?:net/http|(?:HTTP|RTSP)/[0-9](?:\.[0-9x])?)[,;:.)]? "#
     static let textMax = 500
 
     /// Every match of `pattern` in `s`, left to right, replaced by what `f` makes of it
@@ -616,9 +617,21 @@ enum BeamLog {
         }
         t = sub(t, #"[A-Za-z][A-Za-z0-9+.-]*(?:://|%3[Aa]%2[Ff]%2[Ff])[^ ]+"#, "the link")
         t = sub(t, #"([?&])[vV]=[A-Za-z0-9_-]{6,}"#) { m, ns in ns.substring(with: m.range(at: 1)) + "v=an id" }
+        // Keep these standalone protocol words through the path rules. Control characters
+        // are already gone, so the temporary slash marker cannot occur in the input.
+        let protectedSlash = "\u{1}"
+        t = " " + t + " "
+        // Two passes: the space at the end of a match can start the next word.
+        for _ in 0..<2 {
+            t = sub(t, protocolWord) { m, ns in
+                ns.substring(with: m.range).replacingOccurrences(of: "/", with: protectedSlash, options: .literal)
+            }
+        }
+        t = String(String.UnicodeScalarView(t.unicodeScalars.dropFirst().dropLast()))
         t = sub(t, #"(?i)(?:~/|/|[^ '"/]+/)[^'"]*\.(?:"# + exts + ")", "a file")
         t = sub(t, #"(?i)[^ '"/():,]+\.(?:"# + exts + ")", "a file")
         t = sub(t, #"[^ '"/]*/[^ '"]+|[^ '"/]+/"#, "a file")
+        t = t.replacingOccurrences(of: protectedSlash, with: "/", options: .literal)
         t = sub(t, #"[0-9A-Fa-f]{2}(?:[:-][0-9A-Fa-f]{2}){5}|[0-9A-Fa-f]{4}\.[0-9A-Fa-f]{4}\.[0-9A-Fa-f]{4}"#, "the MAC")
         t = sub(t, #"[A-Za-z0-9_-]{20,}"#) { m, ns in
             let k = ns.substring(with: m.range)
