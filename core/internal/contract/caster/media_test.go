@@ -19,6 +19,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/eyadsibai/beam-tv/core/internal/contract"
 )
 
 const (
@@ -176,6 +178,37 @@ func mediaTransport(source string) *http.Transport {
 		DialContext: (&net.Dialer{Timeout: 30 * time.Second, LocalAddr: &net.TCPAddr{IP: net.ParseIP(source)}}).DialContext}
 }
 
+func mediaClient(tr *http.Transport) *http.Client {
+	return &http.Client{Transport: tr, Timeout: 30 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+}
+
+func TestMediaClientDoesNotFollowRedirect(t *testing.T) {
+	for _, tc := range []struct {
+		name, target string
+	}{{"deleted file", "/gone"}, {"range", "/contents"}} {
+		t.Run(tc.name, func(t *testing.T) {
+			site := newMediaSite(t, map[string]mediaPage{
+				"/original": {redirect: tc.target},
+				"/contents": {kind: "video/mp4", data: []byte("film")},
+			})
+			tr := mediaTransport("127.0.0.1")
+			defer tr.CloseIdleConnections()
+			req, err := http.NewRequest(http.MethodGet, site.URL+"/original", nil)
+			must(t, err)
+			if tc.name == "range" {
+				req.Header.Set("Range", "bytes=0-0")
+			}
+			r, err := mediaClient(tr).Do(req)
+			must(t, err)
+			defer r.Body.Close()
+			if r.StatusCode != http.StatusFound || len(site.requests()) != 1 {
+				t.Fatalf("redirect followed: status %d, requests %v", r.StatusCode, site.requests())
+			}
+		})
+	}
+}
+
 // HTTP requests are made from the selected simulated receiver's address.
 func (f *fixture) mediaRequest(path, source, method string, port int, headers ...string) (int, http.Header, []byte) {
 	f.t.Helper()
@@ -190,7 +223,7 @@ func (f *fixture) mediaRequest(path, source, method string, port int, headers ..
 	}
 	tr := mediaTransport(source)
 	defer tr.CloseIdleConnections()
-	client := &http.Client{Transport: tr, Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	client := mediaClient(tr)
 	req, err := http.NewRequest(method, fmt.Sprintf("http://127.0.0.1:%d", port)+path, nil)
 	if err != nil {
 		f.t.Fatal(err)
@@ -305,7 +338,7 @@ func TestMediaFilesOneConnection(t *testing.T) {
 	f, path, data := newMediaFile(t)
 	tr := mediaTransport(f.mediaSource())
 	defer tr.CloseIdleConnections()
-	client := &http.Client{Transport: tr, Timeout: 30 * time.Second}
+	client := mediaClient(tr)
 	var conn net.Conn
 	for i := 0; i < 3; i++ {
 		trace := &httptrace.ClientTrace{GotConn: func(info httptrace.GotConnInfo) {
@@ -360,14 +393,21 @@ func TestMediaFilesOnlyForTVAndComputer(t *testing.T) {
 	f, path, _ := newMediaFile(t)
 	code, _, _ := f.mediaRequest(path, "127.0.0.1", "GET", 0)
 	mediaEqual(t, code, 200)
-	if runtime.GOOS != "linux" || f.mediaSource() == "127.0.0.1" {
-		t.Skip("a stranger needs an address of its own")
+	if runtime.GOOS != "linux" {
+		t.Skip("a stranger needs an address of its own in 127.0.0.0/8 (Linux)")
 	}
+	// The stranger is a client, not another simulated TV. Even when the
+	// simulator is restricted to 127.0.0.1, Linux can bind a separate client
+	// address in the loopback network. Check that capability directly.
+	const stranger = "127.9.8.7"
+	probe, err := net.Listen("tcp4", net.JoinHostPort(stranger, "0"))
+	contract.Need(t, err == nil, fmt.Sprintf("a stranger needs its own loopback address: %v", err))
+	must(t, probe.Close())
 	for _, p := range []string{path, "/", "/relay/x/v"} {
 		// The listener may refuse the stranger before reading its request.
 		// Read the reply directly, as the old socket client did: http.Transport's
 		// idle read loop can discard such an early reply as unsolicited.
-		c := f.mediaConn("127.9.8.7")
+		c := f.mediaConn(stranger)
 		_, err := fmt.Fprintf(c, "GET %s HTTP/1.1\r\nHost: 127.0.0.1:%d\r\n\r\n", p, f.port)
 		must(t, err)
 		r, err := http.ReadResponse(bufio.NewReader(c), nil)
@@ -429,7 +469,7 @@ func TestMediaFilesDisappearingFile(t *testing.T) {
 	}
 	tr := mediaTransport(f.mediaSource())
 	defer tr.CloseIdleConnections()
-	client := &http.Client{Transport: tr, Timeout: 30 * time.Second}
+	client := mediaClient(tr)
 	r, err := client.Get(fmt.Sprintf("http://127.0.0.1:%d", f.port) + path)
 	if err == nil {
 		r.Body.Close()

@@ -252,6 +252,14 @@ jobs:
             .github/apt-install.sh --no-install-recommends dbus-daemon
           fi
 
+      - name: FFmpeg and ffprobe
+        run: |
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+            .github/apt-install.sh --no-install-recommends ffmpeg
+          fi
+          command -v ffmpeg >/dev/null
+          command -v ffprobe >/dev/null
+
       - name: Go contract tests against the release-style beam
         working-directory: core
         run: |
@@ -382,13 +390,14 @@ jobs:
         run: |
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           sudo sysctl -w net.ipv4.ip_local_reserved_ports=47984,47989,47990,48010
-      # The link rules are tried against the real ffmpeg; under BEAM_CONTRACT_STRICT those tests
-      # fail without one, and the runner's image has none
+      # The link rules and real-media contracts require FFmpeg and ffprobe in strict runs.
       - name: ffmpeg
         run: |
-          if ! command -v ffmpeg >/dev/null; then
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
             .github/apt-install.sh --no-install-recommends ffmpeg
           fi
+          command -v ffmpeg >/dev/null
+          command -v ffprobe >/dev/null
       # The media keys' tests (internal/mpris, internal/shared/dbus, internal/contract/mpris)
       # give each test a session bus of its own
       - name: dbus-daemon
@@ -451,6 +460,14 @@ jobs:
           if ! command -v dbus-daemon >/dev/null; then
             .github/apt-install.sh --no-install-recommends dbus-daemon
           fi
+      - name: FFmpeg and ffprobe
+        run: |
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+            .github/apt-install.sh --no-install-recommends ffmpeg
+          fi
+          command -v ffmpeg >/dev/null
+          command -v ffprobe >/dev/null
+
       # With one address, the suites that need a TV's fixed ports take turns across packages,
       # so a package's time is mostly its wait for the others: contract/lg alone takes some 4-5
       # minutes, and passed Go's default 10 here once the LG screen suites came (#403)
@@ -617,7 +634,13 @@ jobs:
           cache: false
 
       - name: Bash 4+ and jq
-        run: brew install bash jq
+        run: |
+          brew install bash jq
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+            brew install ffmpeg
+          fi
+          command -v ffmpeg >/dev/null
+          command -v ffprobe >/dev/null
 
       - name: Dev tool versions
         id: tools

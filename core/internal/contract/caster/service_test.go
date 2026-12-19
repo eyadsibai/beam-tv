@@ -139,9 +139,12 @@ func TestServiceInvalidQueueFile(t *testing.T) {
 
 func TestServicePortTaken(t *testing.T) {
 	f := newFixture(t)
-	l, err := net.Listen("tcp4", fmt.Sprintf("127.0.0.1:%d", f.port))
+	l, err := net.Listen("tcp4", fmt.Sprintf("0.0.0.0:%d", f.port))
 	must(t, err)
 	defer l.Close()
+	if !l.Addr().(*net.TCPAddr).IP.IsUnspecified() {
+		t.Fatalf("port-conflict listener must occupy every address: %s", l.Addr())
+	}
 	f.ok("pause")
 	f.ok("play", f.video("a.mp4", nil, nil))
 	pattern := regexp.MustCompile(fmt.Sprintf(`^can't listen on \S+ port %d \(.*\)[:;] .*, or set DLNA_PORT to a free port and run: cast quit; beam firewall$`, f.port))

@@ -4,6 +4,7 @@ package caster
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -11,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/eyadsibai/beam-tv/core/internal/contract"
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 )
 
@@ -21,9 +23,7 @@ func (f *fixture) realMediaTools(tools ...string) {
 			f.t.Fatalf("real media tool is not allowed: %s", tool)
 		}
 		path, err := exec.LookPath(tool)
-		if err != nil {
-			f.t.Skipf("no %s here", tool)
-		}
+		contract.Need(f.t, err == nil, fmt.Sprintf("no %s here: %v", tool, err))
 		// A deliberate test-only wrapper for the local media binaries. The
 		// scratch home still has its dead proxy and only loopback sources.
 		f.Stub(tool, "exec "+py.ShellQuote(path)+` "$@"`)
@@ -48,9 +48,7 @@ func (f *fixture) makeMedia(dir, name string, args ...string) string {
 	prefix := []string{"-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=s=160x120:r=10:d=2", "-f", "lavfi", "-i", "sine=d=2"}
 	cmd := f.mediaCommand("ffmpeg", append(append(prefix, args...), path)...)
 	out, err := cmd.CombinedOutput()
-	if err != nil {
-		f.t.Skipf("this ffmpeg can't make a %s: %s", name, strings.TrimSpace(string(out)))
-	}
+	contract.Need(f.t, err == nil, fmt.Sprintf("this ffmpeg can't make a %s: %v: %s", name, err, strings.TrimSpace(string(out))))
 	return path
 }
 func (f *fixture) servedKind(data []byte) []any {

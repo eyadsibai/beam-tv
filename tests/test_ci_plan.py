@@ -244,7 +244,7 @@ class Workflow(unittest.TestCase):
                      "sudo sysctl -w net.ipv4.ip_local_reserved_ports=47984,47989,47990,48010\n",
                      ".github/apt-install.sh --no-install-recommends dbus-daemon\n"):
             self.assertIn(step, job)
-        for step in ("go vet", "ffmpeg", "setup-uv", "TestParity_", "go build", "-race"):
+        for step in ("go vet", "setup-uv", "TestParity_", "go build", "-race"):
             self.assertNotIn(step, job)
         self.assertIn("contract-one-loopback", re.search(r"(?m)^    needs: \[(.*)\]$", self.jobs["test"])[1].split(", "))
 
