@@ -53,6 +53,9 @@ func TestMain(m *testing.M) {
 		fmt.Fprintf(os.Stderr, "cec-client is %q (%v), not the fake: refusing to run\n", p, err)
 		os.Exit(1)
 	}
+	// The verified fake makes the Linux adapter behavior safe to exercise on
+	// any host. TestOffLinux separately checks the actual platform refusal.
+	goos = "linux"
 	code := m.Run()
 	os.RemoveAll(home)
 	os.Exit(code)
