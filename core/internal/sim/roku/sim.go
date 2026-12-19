@@ -38,7 +38,7 @@
 //
 // This tests a client's side of ECP, as Roku documents it and as client libraries see it
 // (python-rokuecp's captured responses); it isn't Roku's firmware. It was Python first
-// (tests/sim/roku_sim.py), and answers as that did: testdata has the Python one's replies, and
+// (formerly tests/sim/roku_sim.py), and answers as that did: testdata has the Python one's replies, and
 // parity_test.go says where this one differs on purpose.
 package roku
 

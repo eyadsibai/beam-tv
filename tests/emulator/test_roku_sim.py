@@ -1,6 +1,6 @@
-"""The Roku simulator (tests/sim/roku_sim.py) in scripts/tv-emulator's network, at
+"""The Roku simulator (core/internal/sim/roku) in scripts/tv-emulator's network, at
 192.0.2.40: discovery over SSDP multicast, as Roku support in `beam setup` will search,
-and ECP from this computer's address there. tests/test_roku_sim.py covers the endpoints
+and ECP from this computer's address there. core/internal/sim/roku's tests cover the endpoints
 on 127.0.0.1; this covers what only a network shows. Beam command contracts will be added
 with the native Roku driver (#13). Opt-in: see livingroom.py.
 """

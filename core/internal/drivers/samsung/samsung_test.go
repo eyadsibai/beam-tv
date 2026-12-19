@@ -24,7 +24,7 @@ import (
 )
 
 // fakeTV is a Samsung TV on 127.0.0.1: the REST device info (plain HTTP), the apps' REST
-// and the remote WebSocket (TLS), as tests/sim/samsungtv_sim.py serves them.
+// and the remote WebSocket (TLS), as the native simulator in core/internal/sim/samsung serves them.
 type fakeTV struct {
 	t        *testing.T
 	mu       sync.Mutex
