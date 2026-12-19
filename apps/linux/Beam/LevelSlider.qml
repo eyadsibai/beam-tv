@@ -21,6 +21,7 @@ Item {
   property real trackHeight: Math.max(4, Math.round(Style.spacing.controlHeight * 0.11))
   property real knobSize: Math.max(14, Math.round(Style.spacing.controlHeight * 0.38))
   property real liveValue: value
+  property bool _replacingPendingRelease: false
 
   // Reports can still describe the previous position after a seek. Keep the
   // latest request until its value arrives, or return to the reported value
@@ -34,8 +35,12 @@ Item {
     liveValue = value
   }
   function releaseValue(next) {
+    // If an earlier command is still outstanding, its report may arrive
+    // even after a new request for the currently reported value.
+    var replacing = root._replacingPendingRelease || reportDeadline.running
+    root._replacingPendingRelease = false
     root.liveValue = next
-    if (root.matchesReport()) reportDeadline.stop()
+    if (!replacing && root.matchesReport()) reportDeadline.stop()
     else reportDeadline.restart()
     root.released(next)
   }
@@ -115,6 +120,7 @@ Item {
     }
     onPressed: function(mouse) {
       if (mouse.button !== Qt.LeftButton) return
+      root._replacingPendingRelease = reportDeadline.running
       reportDeadline.stop()
       root.dragging = true
       root.liveValue = valueFromX(mouse.x)
@@ -133,6 +139,7 @@ Item {
     }
     onCanceled: {
       if (!root.dragging) return
+      root._replacingPendingRelease = false
       reportDeadline.stop()
       root.dragging = false
       root.liveValue = root.value

@@ -167,6 +167,25 @@ Item {
       slider.value = 61
       compare(slider.liveValue, 61)
     }
+    function test_returnToReportedValueSupersedesPreviousRelease() {
+      clickAt(43)
+      clickAt(9)
+      slider.value = 43
+      compare(slider.liveValue, 9, "late acknowledgment of superseded release")
+      slider.value = 9
+      slider.value = 10
+      compare(slider.liveValue, 10)
+    }
+    function test_wheelBackToReportedValueSupersedesPreviousRelease() {
+      mouseWheel(slider, xFor(9), slider.height/2, 0, 120)
+      mouseWheel(slider, xFor(11), slider.height/2, 0, -120)
+      compare(slider.liveValue, 9)
+      slider.value = 11
+      compare(slider.liveValue, 9, "late acknowledgment of superseded wheel release")
+      slider.value = 9
+      slider.value = 10
+      compare(slider.liveValue, 10)
+    }
     function test_dragAfterPendingRelease() {
       clickAt(43)
       mousePress(slider, xFor(60), slider.height/2, Qt.LeftButton)
@@ -214,7 +233,8 @@ Item {
 		t.Fatalf("native slider interaction: %v\n%s", err, out)
 	}
 	for _, name := range []string{"staleReportThenAcknowledgment", "unchangedFailedSeek", "timeoutUsesLatestReport",
-		"roundedAcknowledgment", "immediateVolumeAcknowledgment", "newerReleaseWins", "dragAfterPendingRelease", "wheel"} {
+		"roundedAcknowledgment", "immediateVolumeAcknowledgment", "newerReleaseWins", "returnToReportedValueSupersedesPreviousRelease",
+		"wheelBackToReportedValueSupersedesPreviousRelease", "dragAfterPendingRelease", "wheel"} {
 		if !strings.Contains(string(out), "PASS   : qmltestrunner::ReleasedSlider::test_"+name+"()") {
 			t.Errorf("missing passing Qt interaction %s:\n%s", name, out)
 		}
