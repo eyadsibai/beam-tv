@@ -244,7 +244,7 @@ class Workflow(unittest.TestCase):
                      "sudo sysctl -w net.ipv4.ip_local_reserved_ports=47984,47989,47990,48010\n",
                      ".github/apt-install.sh --no-install-recommends dbus-daemon\n"):
             self.assertIn(step, job)
-        for step in ("go vet", "ffmpeg", "setup-uv", "TestParity_", "go build", "-race"):
+        for step in ("go vet", "setup-uv", "TestParity_", "go build", "-race"):
             self.assertNotIn(step, job)
         self.assertIn("contract-one-loopback", re.search(r"(?m)^    needs: \[(.*)\]$", self.jobs["test"])[1].split(", "))
 
@@ -496,6 +496,106 @@ class Shards(unittest.TestCase):
                 line = r'    "([\w.]+)": "[^"]+",' if name == "ALONE" else r'    "([\w.]+)": \d+,'
                 modules = [re.fullmatch(line, text)[1] for text in body.splitlines()]
                 self.assertEqual(modules, sorted(set(modules)))
+
+
+@unittest.skipUnless(SHARDS.exists(), "a package's source without .github")
+class EmptyMacContractSlices(unittest.TestCase):
+    """Only unused direct Python contract slices can pass with no tests during the Go port."""
+
+    @classmethod
+    def setUpClass(cls):
+        spec = importlib.util.spec_from_file_location("test_shards", SHARDS)
+        cls.shards = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cls.shards)
+
+    @staticmethod
+    def discovered(*modules):
+        return unittest.TestSuite(
+            type("T", (unittest.TestCase,), {"__module__": module, "test_one": lambda self: None,
+                                             "test_two": lambda self: None})(method)
+            for module in modules for method in ("test_one", "test_two")
+        )
+
+    def test_every_remaining_module_is_in_one_slice(self):
+        suite = self.discovered("test_dlna", "test_harness")
+        with mock.patch.object(self.shards, "discover", return_value=suite):
+            for args in (("1/3", "2/3", "3/3"), ("job:0/3", "job:1/3", "job:2/3")):
+                with self.subTest(args=args):
+                    slices = [self.shards.shard_suite("contract-go-macos", arg) for arg in args]
+                    self.assertTrue(all(s is not None for s in slices))
+                    self.assertEqual([s.countTestCases() for s in slices], [2, 2, 0])
+                    self.assertCountEqual([t.id() for s in slices for t in self.shards.leaves(s)],
+                                          [t.id() for t in self.shards.leaves(suite)])
+
+    def test_check_accepts_only_the_needed_empty_slices(self):
+        unit = self.discovered("a", "b", "contract.test_dlna", "contract.test_harness")
+        contract = self.discovered("test_dlna", "test_harness")
+        with mock.patch.object(self.shards, "discover", side_effect=lambda start: (
+                unit if start == "tests" else contract)), \
+                mock.patch.object(self.shards, "load_module", side_effect=lambda start, module: self.discovered(module)), \
+                mock.patch.object(self.shards, "workflow_runs", return_value=[
+                    (name, name, self.shards.MATRIX_ARG, []) for name in self.shards.SUITES]), \
+                mock.patch("sys.stdout", new_callable=io.StringIO) as out:
+            with self.assertRaises(SystemExit) as exited:
+                self.shards.check()
+            self.assertEqual(exited.exception.code, 0, out.getvalue())
+            self.assertIn("expected empty slices: ['3/3']", out.getvalue())
+            self.assertIn("expected empty slices: ['job:2/3']", out.getvalue())
+            # A broken assignment that puts two modules together despite an
+            # unused shard must still fail the checker.
+            assign = self.shards.shard_of
+
+            def pack(name, suite):
+                where, modules = assign(name, suite)
+                if name == "contract-go-macos":
+                    where = dict.fromkeys(modules, 0)
+                return where, modules
+
+            with mock.patch.object(self.shards, "shard_of", side_effect=pack), self.assertRaises(SystemExit) as failed:
+                self.shards.check()
+            self.assertEqual(failed.exception.code, 1)
+            self.assertIn("unexpected empty shards: ['2/3']", out.getvalue())
+
+    def test_unused_slice_lists_and_runs_successfully(self):
+        with mock.patch.object(self.shards, "discover", return_value=self.discovered("test_dlna")), \
+                mock.patch.object(self.shards, "run_tests") as run_tests, \
+                mock.patch.object(self.shards, "run_parallel") as run_parallel:
+            for command in (["list"], ["run"], ["run", "--parallel=2"]):
+                with self.subTest(command=command), mock.patch("sys.stderr", new_callable=io.StringIO) as err, \
+                        mock.patch("sys.stdout", new_callable=io.StringIO) as out:
+                    args = [command[0], "contract-go-macos", "job:2/3", *command[1:]]
+                    if command[0] == "list":
+                        self.shards.main(args)
+                        self.assertEqual(out.getvalue(), "")
+                    else:
+                        with self.assertRaises(SystemExit) as exited:
+                            self.shards.main(args)
+                        self.assertEqual(exited.exception.code, 0)
+                    self.assertIn("expected empty Python contract slice", err.getvalue())
+            run_tests.assert_not_called()
+            run_parallel.assert_not_called()
+
+    def test_unit_empty_all_empty_and_missing_populated_slices_still_fail(self):
+        with mock.patch.object(self.shards, "discover", return_value=self.discovered("test_dlna")):
+            self.assertIsNone(self.shards.shard_suite("unit-macos", "job:2/3"))
+            with mock.patch.object(self.shards, "keep", return_value=unittest.TestSuite()):
+                self.assertIsNone(self.shards.shard_suite("contract-go-macos", "job:0/3"))
+        with mock.patch.object(self.shards, "discover", return_value=self.discovered()):
+            for name, (_, count, _) in self.shards.SUITES.items():
+                with self.subTest(name=name):
+                    self.assertIsNone(self.shards.shard_suite(name, f"job:0/{count}"))
+
+    def test_failed_import_is_assigned_and_fails_its_slice(self):
+        missing = "test_missing_for_empty_mac_contract_slices"
+        suite = self.discovered("test_dlna")
+        suite.addTest(unittest.TestLoader().loadTestsFromName(missing))
+        with mock.patch.object(self.shards, "discover", return_value=suite):
+            where, modules = self.shards.shard_of("contract-go-macos", suite)
+            self.assertIn(missing, modules)
+            with self.assertRaises(SystemExit) as exited, mock.patch("sys.stderr", new_callable=io.StringIO) as err:
+                self.shards.main(["run", "contract-go-macos", f"job:{where[missing]}/3"])
+            self.assertEqual(exited.exception.code, 1)
+            self.assertIn("ModuleNotFoundError", err.getvalue())
 
 
 @unittest.skipUnless(WORKFLOW.exists(), "a package's source without .github")
