@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"syscall"
 	"unsafe"
 )
@@ -25,12 +26,13 @@ import (
 // -v a run says which it is.
 
 const (
-	stageVar  = "BEAM_CONTRACT_NAMESPACE" // "": not tried; "enter": to set up; "in": there
-	notThere  = 125                       // the exit code of "enter" when it can't be set up
-	sysAdmin  = 21                        // CAP_SYS_ADMIN, for the mounts
-	netAdmin  = 12                        // CAP_NET_ADMIN, for loopback and the reserved ports
-	prAmbient = 47                        // PR_CAP_AMBIENT
-	clearAll  = 4                         // PR_CAP_AMBIENT_CLEAR_ALL
+	stageVar     = "BEAM_CONTRACT_NAMESPACE"        // "": not tried; "enter": to set up; "in": there
+	parentPIDVar = "BEAM_CONTRACT_NAMESPACE_PARENT" // wrapper PID, only for "enter"
+	notThere     = 125                              // the exit code of "enter" when it can't be set up
+	sysAdmin     = 21                               // CAP_SYS_ADMIN, for the mounts
+	netAdmin     = 12                               // CAP_NET_ADMIN, for loopback and the reserved ports
+	prAmbient    = 47                               // PR_CAP_AMBIENT
+	clearAll     = 4                                // PR_CAP_AMBIENT_CLEAR_ALL
 	// Sunshine's ports, as tests/own-network.sh and ci.yml have them
 	sunshinePorts = "47984,47989,47990,48010"
 	// "<low> <high>": a test's narrower range of ports for connections out, in its network only
@@ -42,7 +44,9 @@ const (
 // can't be.
 func runInNamespace() (code int, ran bool) {
 	stage := os.Getenv(stageVar)
+	parent := os.Getenv(parentPIDVar)
 	os.Unsetenv(stageVar)
+	os.Unsetenv(parentPIDVar)
 	if sameNetwork() { // set by somebody else: there's no network of its own here
 		stage = ""
 	}
@@ -51,6 +55,18 @@ func runInNamespace() (code int, ran bool) {
 		fmt.Fprintln(os.Stderr, "contract: in a network of its own, with only loopback")
 		return 0, false
 	case "enter":
+		parentPID, err := strconv.Atoi(parent)
+		if err != nil || parentPID <= 0 {
+			fmt.Fprintln(os.Stderr, "contract: invalid namespace parent PID")
+			return 1, true
+		}
+		// The powers and the parent-death signal are a thread's. Go can have moved us
+		// off the thread that inherited Pdeathsig, so arm the one that will exec.
+		runtime.LockOSThread()
+		if err := rearmParentDeath(parentPID); err != nil {
+			fmt.Fprintln(os.Stderr, "contract:", err)
+			return 1, true // a lost parent must not lead to fallback
+		}
 		noNamespace(enterNamespace())
 		return notThere, true
 	}
@@ -62,7 +78,7 @@ func runInNamespace() (code int, ran bool) {
 	runtime.LockOSThread()
 	cmd := exec.Command(self)
 	cmd.Args = os.Args
-	cmd.Env = append(os.Environ(), stageVar+"=enter")
+	cmd.Env = append(os.Environ(), stageVar+"=enter", parentPIDVar+"="+strconv.Itoa(os.Getpid()))
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	cmd.SysProcAttr = &syscall.SysProcAttr{
 		Cloneflags:  syscall.CLONE_NEWUSER | syscall.CLONE_NEWNET | syscall.CLONE_NEWNS,
@@ -118,10 +134,24 @@ func noNamespace(why error) {
 	fmt.Fprintln(os.Stderr, "contract: no network of its own:", why)
 }
 
-// enterNamespace sets the namespaces up and becomes the tests' process. It returns only
-// when it can't: why.
+// A parent-death signal isn't delivered retroactively. The original parent must still be
+// there both before and after arming the signal, on the locked thread that will exec.
+func rearmParentDeath(parentPID int) error {
+	if parentPID <= 0 || os.Getppid() != parentPID {
+		return errors.New("namespace parent is gone or different")
+	}
+	if _, _, e := syscall.RawSyscall6(syscall.SYS_PRCTL, syscall.PR_SET_PDEATHSIG, uintptr(syscall.SIGKILL), 0, 0, 0, 0); e != 0 {
+		return fmt.Errorf("arming namespace parent-death signal: %w", e)
+	}
+	if os.Getppid() != parentPID {
+		return errors.New("namespace parent died while arming its signal")
+	}
+	return nil
+}
+
+// enterNamespace sets the namespaces up and becomes the tests' process, on the locked
+// thread. It returns only when it can't: why.
 func enterNamespace() error {
-	runtime.LockOSThread() // the powers are a thread's
 	// What's mounted here stays here
 	if err := syscall.Mount("none", "/", "", syscall.MS_REC|syscall.MS_PRIVATE, ""); err != nil {
 		return fmt.Errorf("mount: %w", err)
