@@ -354,9 +354,16 @@ func (l *youtubeLink) follow() {
 
 // send sends the app a command; false if there's no link or YouTube refused it.
 func (l *youtubeLink) send(command string, args urlopen.Form) bool {
+	return l.sendIf(command, args, nil)
+}
+
+// sendIf checks an optional command guard under the Lounge lock, immediately
+// before the request starts. The guard may briefly lock its owner's state;
+// callers must not hold that state lock across sendIf.
+func (l *youtubeLink) sendIf(command string, args urlopen.Form, guard func() bool) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if l.q == nil {
+	if l.q == nil || l.isGone() || guard != nil && !guard() {
 		return false
 	}
 	if err := youtube.Send(l.q, l.sent, l.aid, command, args); err != nil {
