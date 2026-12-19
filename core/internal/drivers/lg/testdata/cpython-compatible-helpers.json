@@ -1,0 +1,81 @@
+{
+  "source_commit": "796bf1abc081e72e13505fa9fc138cc694466823",
+  "oracle": {
+    "implementation": "CPython",
+    "version": "3.14.10 (main, Nov  4 2026, 18:21:50) [GCC 16.2.1 20260810]",
+    "version_info": [
+      3,
+      14,
+      10,
+      "final",
+      0
+    ],
+    "unicode_version": "16.0.0",
+    "os_name": "posix"
+  },
+  "script": "\nimport json, sys, uuid\nnums, floats = json.load(sys.stdin)\ndef num(f, s):\n    try:\n        v = f(s)\n        return v if v == v and abs(v) != float(\"inf\") else str(v)\n    except ValueError:\n        return None\nprint(json.dumps([[num(int, s) for s in nums], [num(float, s) for s in floats],\n                  str(uuid.uuid5(uuid.NAMESPACE_DNS, \"host.lgtv\")), (\"ff\" * 6 + \"aabbccddeeff\" * 16)]))",
+  "stdin_sha256": "077a8fb54ccbb90b2ed6717673034c8c700b0a061b7df101f263fd5110a11118",
+  "stdout_sha256": "43943bf9fd2a4b18776824c2bac67e587bc91f9ad7aec0c43914c8115aa2f014",
+  "expected": [
+    [
+      1,
+      2,
+      -3,
+      10,
+      4,
+      null,
+      null,
+      null,
+      3,
+      null
+    ],
+    [
+      0.3,
+      2.0,
+      1000.0,
+      "inf",
+      "nan",
+      null,
+      10.5,
+      -0.0,
+      0.5,
+      5.0
+    ],
+    "33d49976-69e3-5e38-8747-ca4d34d05f11",
+    "ffffffffffffaabbccddeeffaabbccddeeffaabbccddeeffaabbccddeeffaabbccddeeffaabbccddeeffaabbccddeeffaabbccddeeffaabbccddeeffaabbccddeeffaabbccddeeffaabbccddeeffaabbccddeeffaabbccddeeffaabbccddeeffaabbccddeeff"
+  ],
+  "input": {
+    "ints": [
+      "1",
+      " 2 ",
+      "-3",
+      "1_0",
+      "+4",
+      "x",
+      "1.5",
+      "",
+      "\u0663",
+      "_1"
+    ],
+    "floats": [
+      "0.3",
+      " 2 ",
+      "1e3",
+      "inf",
+      "nan",
+      "x",
+      "1_0.5",
+      "-0",
+      ".5",
+      "5."
+    ],
+    "uuid_name": "host.lgtv",
+    "mac": "aa:BB-cc.dd:ee:ff"
+  },
+  "columns": [
+    "int (null on ValueError)",
+    "float (nonfinite string, null on ValueError)",
+    "uuid5(NAMESPACE_DNS,name)",
+    "WOL packet hex"
+  ]
+}
