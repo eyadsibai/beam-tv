@@ -65,7 +65,22 @@ jobs:
         env:
           BEAM_EMU_REQUIRE: "1"
           BEAM_CONTRACT_STRICT: "1"
-        run: BEAM_BIN="$PWD/.local/bin/beam" scripts/tv-emulator run bash -c 'cd core && go test -race -count=1 -v ./internal/contract/emulator'
+        run: |
+          set -euo pipefail
+          proof="$(mktemp "$RUNNER_TEMP/beam-emulator-helpers.XXXXXX")"
+          trap 'rm -f -- "$proof"' EXIT
+          BEAM_BIN="$PWD/.local/bin/beam" scripts/tv-emulator run bash -c 'cd core && go test -race -count=1 -v ./internal/contract/emulator' | tee "$proof"
+          for test in \
+            TestEmulatorClientHomeDropsAmbientTargets \
+            TestEmulatorClientNeedMissingDeviceVerdict \
+            TestEmulatorClientQuietOutputHasDeadline \
+            TestEmulatorClientEOFIsImmediateAndStable \
+            TestEmulatorClientFindsRequestedCompleteLine; do
+            if [[ $(grep -Ec "^--- PASS: $test \([0-9]+(\.[0-9]+)?s\)$" "$proof") != 1 ]] || grep -Eq "^--- SKIP: $test \(" "$proof"; then
+              echo "::error::missing actual helper proof for $test"
+              exit 1
+            fi
+          done
 
       - name: Beam against the renderer
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
