@@ -22,7 +22,28 @@ Item {
   property real knobSize: Math.max(14, Math.round(Style.spacing.controlHeight * 0.38))
   property real liveValue: value
 
-  onValueChanged: if (!dragging) liveValue = value
+  // Reports can still describe the previous position after a seek. Keep the
+  // latest request until its value arrives, or return to the reported value
+  // when the command fails or the device doesn't acknowledge it.
+  function matchesReport() {
+    return root.integer ? Math.round(root.value) === Math.round(root.liveValue) : Math.abs(root.value - root.liveValue) < 0.0001
+  }
+  onValueChanged: {
+    if (dragging || (reportDeadline.running && !matchesReport())) return
+    reportDeadline.stop()
+    liveValue = value
+  }
+  function releaseValue(next) {
+    root.liveValue = next
+    if (root.matchesReport()) reportDeadline.stop()
+    else reportDeadline.restart()
+    root.released(next)
+  }
+  Timer {
+    id: reportDeadline
+    interval: 2500
+    onTriggered: if (!root.dragging) root.liveValue = root.value
+  }
 
   signal moved(real value)
   signal released(real value)
@@ -94,6 +115,7 @@ Item {
     }
     onPressed: function(mouse) {
       if (mouse.button !== Qt.LeftButton) return
+      reportDeadline.stop()
       root.dragging = true
       root.liveValue = valueFromX(mouse.x)
       root.moved(root.liveValue)
@@ -107,10 +129,11 @@ Item {
     onReleased: function(mouse) {
       if (mouse.button !== Qt.LeftButton) return
       root.dragging = false
-      root.released(root.liveValue)
+      root.releaseValue(root.liveValue)
     }
     onCanceled: {
       if (!root.dragging) return
+      reportDeadline.stop()
       root.dragging = false
       root.liveValue = root.value
     }
@@ -120,7 +143,7 @@ Item {
       if (root.integer) next = Math.round(next)
       root.liveValue = next
       root.moved(next)
-      root.released(next)
+      root.releaseValue(next)
     }
   }
 }
