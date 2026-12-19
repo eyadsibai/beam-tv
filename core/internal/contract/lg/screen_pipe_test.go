@@ -80,17 +80,17 @@ func TestScreenPipeInput(t *testing.T) {
 		// .26e1 is 2.6 without looking like the short IP address 2.0.0.6 to the seal.
 		// Send all commands together. The simulator holds pointer buttons back,
 		// so SSAP must not overtake them even though it has its own connection.
-		p.send("key up", "key Back", "move 3 -4", "move .26e1 1", "click", "scroll -5", "text héllo", "del 2", "enter", "key")
+		p.send("key up", "key Back", "move 3 -4", "move .26e1 1", "click", "scroll -5", "text héllo", "del 2", "enter", "key RIGHT", "key")
 		h.Until("all pipe input", func() bool {
 			s := h.state()
-			return len(s.Keys) == 3 && len(s.Pointer) == 4 && s.Text == "hél"
+			return len(s.Keys) == 4 && len(s.Pointer) == 4 && s.Text == "hél"
 		})
 		s := h.state()
 		wantPointer := []lg.Pointer{
 			{Type: "move", DX: "3", DY: "-4", Down: "0"}, {Type: "move", DX: "2", DY: "1", Down: "0"},
 			{Type: "click"}, {Type: "scroll", DX: "0", DY: "-5"},
 		}
-		if !slices.Equal(s.Keys, []string{"UP", "BACK", "ENTER"}) || !slices.Equal(s.Pointer, wantPointer) || s.Text != "hél" {
+		if !slices.Equal(s.Keys, []string{"UP", "BACK", "ENTER", "RIGHT"}) || !slices.Equal(s.Pointer, wantPointer) || s.Text != "hél" {
 			h.t.Errorf("pipe input: keys %q, pointer %+v, text %q", s.Keys, s.Pointer, s.Text)
 		}
 		p.close()
@@ -123,8 +123,9 @@ func TestScreenPipeChanges(t *testing.T) {
 			h.sim.Set(event.values)
 			p.say(event.line)
 		}
-		p.send("wake")
+		p.send("wake", "key UP")
 		p.say("{\"power\": \"Active\"}")
+		h.Until("key after screen wake", func() bool { return slices.Equal(h.state().Keys, []string{"UP"}) })
 		p.close()
 	})
 }

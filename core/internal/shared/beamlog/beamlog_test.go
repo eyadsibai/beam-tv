@@ -380,6 +380,21 @@ func TestStoredSamsungTokenRedacted(t *testing.T) {
 	}
 }
 
+// Even a secret that happens to look exactly like a protocol word stays out of the log.
+func TestProtocolWordsStillRedactSecrets(t *testing.T) {
+	keys := keysDir(t, sandbox(t))
+	write(t, filepath.Join(keys, "samsung.samsung-token"), "RTSP/1.0")
+	NoteSecret("net/http")
+	t.Cleanup(func() {
+		secretsMu.Lock()
+		defer secretsMu.Unlock()
+		noted, notedHidden = nil, nil
+	})
+	if got := Redact("net/http RTSP/1.0 HTTP/1.1"); got != "a key a key HTTP/1.1" {
+		t.Errorf("Redact: %q, want %q", got, "a key a key HTTP/1.1")
+	}
+}
+
 // The file cmd_pair has samsungtvws write a new token into, and an override token, are known
 // as they change
 func TestTokenBeingPairedIntoKnown(t *testing.T) {
