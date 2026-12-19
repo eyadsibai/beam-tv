@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"syscall"
 	"time"
 )
@@ -88,14 +89,18 @@ func (w *ScratchWatchdog) Finish() error {
 
 // WatchScratch runs in the cleanup child after its caller has independently
 // validated the private scratch directory. It shares the contract cleanup
-// mechanism and reports a remaining directory or process as a failure.
+// mechanism and checks that the directory was removed. On Linux it also
+// verifies that no process has HOME in that directory. On Darwin the
+// watchdog can identify only registered process groups whose leaders still
+// exist; independently detached descendants or ones outliving their leaders
+// cannot be verified by the HOME scan.
 func WatchScratch(root string, pipe io.Reader) error {
 	watch(root, pipe)
 	_, err := os.Lstat(root)
 	if !os.IsNotExist(err) {
 		return fmt.Errorf("scratch cleanup did not remove its directory: %v", err)
 	}
-	if len(homed(root)) != 0 {
+	if runtime.GOOS == "linux" && len(homed(root)) != 0 {
 		return errors.New("scratch cleanup left processes running")
 	}
 	return nil
