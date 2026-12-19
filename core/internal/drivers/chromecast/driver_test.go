@@ -223,8 +223,11 @@ func TestMedia(t *testing.T) {
 	s := connect(t, drv)
 	for _, a := range []string{"play", "pause", "stop"} {
 		err := s.Media(context.Background(), a)
-		if want := fmt.Sprintf("the Cast device didn't %s (Failed to execute %s.)", a, a); a == "stop" && err != nil ||
-			a != "stop" && (err == nil || err.Error() != want) {
+		if a == "stop" {
+			if err != nil {
+				t.Errorf("stop: %v", err)
+			}
+		} else if !errors.Is(err, device.ErrCantDo) || err.Error() != "nothing is playing on the Cast device" {
 			t.Errorf("%s: %v", a, err)
 		}
 	}
@@ -234,7 +237,7 @@ func TestMedia(t *testing.T) {
 	// The receiver with nothing playing: asked, then the same
 	d.Launch(castv2.MediaReceiver)
 	s = connect(t, drv)
-	if err := s.Media(context.Background(), "pause"); err == nil || err.Error() != "the Cast device didn't pause (Failed to execute pause.)" {
+	if err := s.Media(context.Background(), "pause"); !errors.Is(err, device.ErrCantDo) || err.Error() != "nothing is playing on the Cast device" {
 		t.Errorf("pause: %v", err)
 	}
 	if !slices.Equal(d.Types("media"), []string{"GET_STATUS"}) {

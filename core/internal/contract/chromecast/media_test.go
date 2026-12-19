@@ -74,8 +74,10 @@ func TestMedia_NothingPlaying(t *testing.T) {
 	h.Beam("stop").Want(0, "", "")
 	h.wantTypeCount("media", "STOP", 0)
 	for _, verb := range []string{"play", "pause"} {
-		h.Beam(verb).Want(1, "", fmt.Sprintf("chromecast: the Cast device didn't %s (Failed to execute %s.)\n", verb, verb))
+		h.Beam(verb).Want(1, "", "chromecast: nothing is playing on the Cast device\n")
+		h.wantTypeCount("media", strings.ToUpper(verb), 0)
 	}
+	h.wantTypeCount("receiver", "LAUNCH", 0)
 }
 
 func TestMedia_Unreachable(t *testing.T) {
@@ -89,13 +91,16 @@ func TestMedia_Unreachable(t *testing.T) {
 func TestMedia_IdleDeviceLaunchesNothing(t *testing.T) {
 	h := newCast(t)
 	for _, c := range []struct {
-		verb string
-		code int
-	}{{"status", 0}, {"stop", 0}, {"play", 1}, {"pause", 1}} {
+		verb, out, err string
+		code           int
+	}{
+		{"status", textStatus(deviceName, "idle", "30"), "", 0},
+		{"stop", "", "", 0},
+		{"play", "", "chromecast: nothing is playing on the Cast device\n", 1},
+		{"pause", "", "chromecast: nothing is playing on the Cast device\n", 1},
+	} {
 		h.reset()
-		if r := h.Beam(c.verb); r.Code != c.code {
-			t.Errorf("beam %s: exit %d, want %d: %q", c.verb, r.Code, c.code, r.Err)
-		}
+		h.Beam(c.verb).Want(c.code, c.out, c.err)
 		h.wantTypeCount("receiver", "LAUNCH", 0)
 		if app := h.state().App; app != "" {
 			t.Errorf("beam %s: device opened %q", c.verb, app)

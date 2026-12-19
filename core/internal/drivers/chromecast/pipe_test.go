@@ -394,7 +394,7 @@ func TestPipeMedia(t *testing.T) {
 	h := start(t, d).ready()
 	// nothing on it: said at once, with nothing sent
 	begun := time.Now()
-	h.says(`{"id": 1, "cmd": "play"}`, `{"id": 1, "error": "the Cast device didn't play (Failed to execute play.)"}`)
+	h.says(`{"id": 1, "cmd": "play"}`, `{"id": 1, "error": "nothing is playing on the Cast device"}`)
 	h.says(`{"id": 1, "cmd": "stop"}`, `{"id": 1, "ok": true}`)
 	if len(d.Types("media")) != 0 || time.Since(begun) > 3*time.Second {
 		t.Errorf("sent %v in %v", d.Received(), time.Since(begun))
@@ -444,7 +444,7 @@ func TestPipeMedia(t *testing.T) {
 	d.Launch(castv2.MediaReceiver)
 	d.SayStatus()
 	h.until(`"state": "STOPPED"`)
-	h.says(`{"id": 1, "cmd": "pause"}`, `{"id": 1, "error": "the Cast device didn't pause (Failed to execute pause.)"}`)
+	h.says(`{"id": 1, "cmd": "pause"}`, `{"id": 1, "error": "nothing is playing on the Cast device"}`)
 }
 
 func TestPipeYouTube(t *testing.T) {
