@@ -112,6 +112,10 @@ jobs:
           trap 'rm -f -- "$payload" "$proof"' EXIT
           proof="$(mktemp "$RUNNER_TEMP/beam-atv-proof.XXXXXX")"
           export BEAM_ATV_PROOF_FILE="$proof"
+          logs="$(mktemp -d "$RUNNER_TEMP/beam-atv-logs.XXXXXX")"
+          test "$(realpath -e "$logs")" = "$logs"
+          export BEAM_ATV_LOG_DIR="$logs"
+          echo "BEAM_ATV_LOG_DIR=$logs" >> "$GITHUB_ENV"
           cat > "$payload" <<'SEALED'
           actual_net="$(readlink /proc/self/ns/net)"
           test -n "$BEAM_PROOF_PARENT_NET"
@@ -151,6 +155,12 @@ jobs:
           log_private() {
             home_private && [[ -f "$emulator_log" && ! -L "$emulator_log" && -O "$emulator_log" && $(stat -c '%h' -- "$emulator_log") == 1 ]]
           }
+          logs_private() {
+            [[ "$BEAM_ATV_LOG_DIR" == "$RUNNER_TEMP"/beam-atv-logs.* && -d "$BEAM_ATV_LOG_DIR" && ! -L "$BEAM_ATV_LOG_DIR" && -O "$BEAM_ATV_LOG_DIR" && $(realpath -e "$BEAM_ATV_LOG_DIR") == "$BEAM_ATV_LOG_DIR" && $(stat -c '%a' -- "$BEAM_ATV_LOG_DIR") == 700 ]]
+          }
+          diagnostic_target() {
+            logs_private && [[ ! -e "$BEAM_ATV_LOG_DIR/$1" && ! -L "$BEAM_ATV_LOG_DIR/$1" ]]
+          }
           if ! token_or_missing; then
             echo "invalid emulator console token metadata"
             exit 1
@@ -160,15 +170,20 @@ jobs:
           cleanup() {
             local status=$?
             trap - EXIT
-            if ((status != 0)); then
-              mkdir -p emulator-logs || true
+            if ((status != 0)) && logs_private; then
               if ((started)) && token_private; then
-                a exec-out screencap -p > emulator-logs/screen.png || true
-                a shell uiautomator dump /data/local/tmp/ui.xml && a exec-out cat /data/local/tmp/ui.xml > emulator-logs/ui.xml || true
-                a logcat -d > emulator-logs/logcat.txt || true
+                if diagnostic_target screen.png; then
+                  (set -o noclobber; a exec-out screencap -p > "$BEAM_ATV_LOG_DIR/screen.png") || true
+                fi
+                if diagnostic_target ui.xml; then
+                  (set -o noclobber; a shell uiautomator dump /data/local/tmp/ui.xml && a exec-out cat /data/local/tmp/ui.xml > "$BEAM_ATV_LOG_DIR/ui.xml") || true
+                fi
+                if diagnostic_target logcat.txt; then
+                  (set -o noclobber; a logcat -d > "$BEAM_ATV_LOG_DIR/logcat.txt") || true
+                fi
               fi
-              if log_private && [[ -d emulator-logs && ! -L emulator-logs ]]; then
-                cp --remove-destination -- "$emulator_log" emulator-logs/emulator.log || true
+              if log_private && diagnostic_target emulator.log; then
+                cp --no-clobber -- "$emulator_log" "$BEAM_ATV_LOG_DIR/emulator.log" || true
               fi
             fi
             if ((attempted)); then
@@ -267,27 +282,47 @@ jobs:
           fi
 
       - name: Emulator log on failure
+        id: emulator_logs
         if: failure()
         run: |
+          # The sealed namespace has exited. Copy only approved regular files
+          # into a newly owned upload directory, never walk the checkout.
+          upload="$(mktemp -d "$RUNNER_TEMP/beam-atv-upload.XXXXXX")"
+          test "$(realpath -e "$upload")" = "$upload"
+          safe_file() {
+            [[ -f "$1" && ! -L "$1" && -O "$1" && $(stat -c '%h' -- "$1") == 1 ]]
+          }
+          logs="${BEAM_ATV_LOG_DIR:-}"
+          if [[ "$logs" == "$RUNNER_TEMP"/beam-atv-logs.* && -d "$logs" && ! -L "$logs" && -O "$logs" && $(realpath -e "$logs") == "$logs" && $(stat -c '%a' -- "$logs") == 700 ]]; then
+            for name in screen.png ui.xml logcat.txt emulator.log; do
+              if safe_file "$logs/$name"; then
+                cp --no-clobber -- "$logs/$name" "$upload/$name" || true
+              fi
+            done
+          fi
           cache="${BEAM_ATV_CACHE:-}"
           home="$cache/android-home"
           log="$cache/emulator.log"
           # Do not follow an unsafe path after a failure in the private-home guard.
-          if [[ -n "$cache" && -d "$cache" && ! -L "$cache" && -O "$cache" && -d "$home" && ! -L "$home" && -O "$home" && $(realpath -e "$home") == "$home" && $(stat -c '%a' -- "$cache") == 700 && $(stat -c '%a' -- "$home") == 700 && -f "$log" && ! -L "$log" && -O "$log" && $(stat -c '%h' -- "$log") == 1 ]]; then
-            mkdir -p emulator-logs
-            if [[ -d emulator-logs && ! -L emulator-logs ]]; then
-              tail -n 150 "$log" || echo "no emulator.log"
-              cp --remove-destination -- "$log" emulator-logs/emulator.log || true
-            fi
-          else
-            echo "no owned emulator log"
+          if [[ -n "$cache" && -d "$cache" && ! -L "$cache" && -O "$cache" && -d "$home" && ! -L "$home" && -O "$home" && $(realpath -e "$home") == "$home" && $(stat -c '%a' -- "$cache") == 700 && $(stat -c '%a' -- "$home") == 700 ]] && safe_file "$log"; then
+            tail -n 150 "$log" || echo "no emulator.log"
+            cp --no-clobber -- "$log" "$upload/emulator.log" || true
+          fi
+          shopt -s nullglob dotglob
+          files=("$upload"/*)
+          if (( ${#files[@]} )); then
+            [[ -d "$upload" && ! -L "$upload" && -O "$upload" && $(realpath -e "$upload") == "$upload" && $(stat -c '%a' -- "$upload") == 700 ]]
+            for file in "${files[@]}"; do
+              case ${file##*/} in screen.png|ui.xml|logcat.txt|emulator.log) safe_file "$file" ;; *) exit 1 ;; esac
+            done
+            echo "path=$upload" >> "$GITHUB_OUTPUT"
           fi
 
       - uses: actions/upload-artifact@v4
-        if: failure()
+        if: ${{ failure() && steps.emulator_logs.outputs.path != '' }}
         with:
           name: emulator-logs
-          path: emulator-logs/
+          path: ${{ steps.emulator_logs.outputs.path }}
 
       - name: Verify emulator cleanup
         if: always()

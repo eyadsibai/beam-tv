@@ -346,7 +346,7 @@ func TestAndroidWorkflowFailureLogsRequireOwnedPaths(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"regular", "symlink_log", "hardlink_log", "symlink_cache", "symlink_home", "missing_env"} {
+	for _, name := range []string{"regular", "symlink_log", "hardlink_log", "symlink_cache", "symlink_home", "missing_env", "valid_diagnostics", "child_link", "inner_dir_symlink", "extra_file", "repo_destination_symlink"} {
 		t.Run(name, func(t *testing.T) {
 			root := t.TempDir()
 			home := filepath.Join(root, "home")
@@ -396,11 +396,61 @@ func TestAndroidWorkflowFailureLogsRequireOwnedPaths(t *testing.T) {
 			} else if err := os.WriteFile(log, []byte(contents), 0600); err != nil {
 				t.Fatal(err)
 			}
+			runnerTemp := filepath.Join(root, "runner-temp")
+			if err := os.Mkdir(runnerTemp, 0700); err != nil {
+				t.Fatal(err)
+			}
+			output := filepath.Join(root, "github-output")
+			if err := os.WriteFile(output, nil, 0600); err != nil {
+				t.Fatal(err)
+			}
+			var diagnostics string
+			if name == "valid_diagnostics" || name == "child_link" || name == "inner_dir_symlink" || name == "extra_file" {
+				diagnostics = filepath.Join(runnerTemp, "beam-atv-logs.fixture")
+				actualDir := diagnostics
+				if name == "inner_dir_symlink" {
+					actualDir = filepath.Join(root, "foreign-diagnostics")
+				}
+				if err := os.Mkdir(actualDir, 0700); err != nil {
+					t.Fatal(err)
+				}
+				if actualDir != diagnostics {
+					if err := os.Symlink(actualDir, diagnostics); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if err := os.WriteFile(filepath.Join(actualDir, "ui.xml"), []byte("valid diagnostic"), 0600); err != nil {
+					t.Fatal(err)
+				}
+				if name == "child_link" {
+					foreign := filepath.Join(root, "foreign-screen")
+					if err := os.WriteFile(foreign, []byte("foreign data"), 0600); err != nil {
+						t.Fatal(err)
+					}
+					if err := os.Symlink(foreign, filepath.Join(actualDir, "screen.png")); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if name == "extra_file" {
+					if err := os.WriteFile(filepath.Join(actualDir, "unknown.txt"), []byte("foreign data"), 0600); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			if name == "repo_destination_symlink" {
+				foreign := filepath.Join(root, "foreign-output")
+				if err := os.Mkdir(foreign, 0700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink(foreign, filepath.Join(root, "emulator-logs")); err != nil {
+					t.Fatal(err)
+				}
+			}
 			bin := filepath.Join(root, "bin")
 			if err := os.Mkdir(bin, 0700); err != nil {
 				t.Fatal(err)
 			}
-			for _, tool := range []string{"mkdir", "tail", "cp", "realpath", "stat"} {
+			for _, tool := range []string{"mkdir", "tail", "cp", "realpath", "stat", "mktemp"} {
 				path, err := exec.LookPath(tool)
 				if err != nil {
 					t.Fatal(err)
@@ -413,7 +463,7 @@ func TestAndroidWorkflowFailureLogsRequireOwnedPaths(t *testing.T) {
 			defer cancel()
 			cmd := exec.CommandContext(ctx, bash, "--noprofile", "--norc", "-e", "-c", script)
 			cmd.Dir = root
-			cmd.Env = []string{"PATH=" + bin, "HOME=" + home}
+			cmd.Env = []string{"PATH=" + bin, "HOME=" + home, "RUNNER_TEMP=" + runnerTemp, "GITHUB_OUTPUT=" + output, "BEAM_ATV_LOG_DIR=" + diagnostics}
 			if name != "missing_env" {
 				cmd.Env = append(cmd.Env, "BEAM_ATV_CACHE="+cache)
 			}
@@ -421,13 +471,45 @@ func TestAndroidWorkflowFailureLogsRequireOwnedPaths(t *testing.T) {
 			if err != nil || ctx.Err() != nil {
 				t.Fatalf("failure-log step failed: %v %s", err, out)
 			}
-			got, err := os.ReadFile(filepath.Join(root, "emulator-logs/emulator.log"))
-			if name == "regular" {
-				if err != nil || string(got) != contents || !strings.Contains(string(out), contents) {
-					t.Errorf("valid diagnostics missing: %q, %v, %s", got, err, out)
+			published, err := os.ReadFile(output)
+			if err != nil {
+				t.Fatal(err)
+			}
+			unsafeSource := name == "symlink_log" || name == "hardlink_log" || name == "symlink_cache" || name == "symlink_home" || name == "missing_env"
+			if unsafeSource {
+				if len(published) != 0 || strings.Contains(string(out), contents) {
+					t.Errorf("unsafe log appeared in artifact or stdout: %q, %s", published, out)
 				}
-			} else if !os.IsNotExist(err) || strings.Contains(string(out), contents) {
-				t.Errorf("unsafe log appeared in artifact or stdout: %q, %v, %s", got, err, out)
+				return
+			}
+			path, ok := strings.CutPrefix(strings.TrimSpace(string(published)), "path=")
+			if !ok || !strings.HasPrefix(path, filepath.Join(runnerTemp, "beam-atv-upload.")) {
+				t.Fatalf("missing fresh upload output: %q", published)
+			}
+			got, err := os.ReadFile(filepath.Join(path, "emulator.log"))
+			if err != nil || string(got) != contents || !strings.Contains(string(out), contents) {
+				t.Errorf("valid diagnostics missing: %q %v %s", got, err, out)
+			}
+			files, err := os.ReadDir(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := 1
+			if name == "valid_diagnostics" || name == "child_link" || name == "extra_file" {
+				want = 2
+				ui, err := os.ReadFile(filepath.Join(path, "ui.xml"))
+				if err != nil || string(ui) != "valid diagnostic" {
+					t.Errorf("valid child diagnostic missing: %q %v", ui, err)
+				}
+			}
+			if len(files) != want {
+				t.Errorf("unexpected upload contents: %v", files)
+			}
+			if name == "repo_destination_symlink" {
+				entries, err := os.ReadDir(filepath.Join(root, "foreign-output"))
+				if err != nil || len(entries) != 0 {
+					t.Errorf("checkout symlink destination was modified: %v %v", entries, err)
+				}
 			}
 		})
 	}

@@ -55,6 +55,9 @@ func TestAndroidExternalProofSharesOneSealedEmulator(t *testing.T) {
 		`proof="$(mktemp "$RUNNER_TEMP/beam-atv-proof.XXXXXX")"`,
 		`trap 'rm -f -- "$payload" "$proof"' EXIT`,
 		`export BEAM_ATV_PROOF_FILE="$proof"`,
+		`logs="$(mktemp -d "$RUNNER_TEMP/beam-atv-logs.XXXXXX")"`,
+		`export BEAM_ATV_LOG_DIR="$logs"`,
+		`echo "BEAM_ATV_LOG_DIR=$logs" >> "$GITHUB_ENV"`,
 		`cat > "$payload" <<'SEALED'`,
 		`setpriv --pdeathsig KILL unshare --user --map-root-user --net --mount --pid --fork --kill-child --mount-proc \`,
 		`mount --make-rprivate /`,
@@ -125,6 +128,13 @@ func TestAndroidExternalProofSharesOneSealedEmulator(t *testing.T) {
 	if strings.Index(payload, offline) >= strings.Index(payload, python) || strings.Count(payload, python) != 2 {
 		t.Error("both original Python test commands must run after offline mode is exported")
 	}
+	proofLines(t, job,
+		`id: emulator_logs`,
+		`upload="$(mktemp -d "$RUNNER_TEMP/beam-atv-upload.XXXXXX")"`,
+		`echo "path=$upload" >> "$GITHUB_OUTPUT"`,
+		`if: ${{ failure() && steps.emulator_logs.outputs.path != '' }}`,
+		`path: ${{ steps.emulator_logs.outputs.path }}`,
+	)
 	outside := strings.Replace(job, payload, "", 1)
 	for _, forbidden := range []string{"scripts/android-tv-emulator start", "scripts/android-tv-emulator adb", "scripts/android-tv-emulator stop", "BEAM_ANDROID_EMULATOR_TEST=1", "pytest -v -rs tests/emulator"} {
 		if strings.Contains(outside, forbidden) {
