@@ -520,60 +520,72 @@ func waitForMPV(ctx context.Context, path string, dialer netdial.Dialer) (net.Co
 	}
 }
 
-// stopPeekViewer stops the viewer's private process group. Its session ID
-// and group ID are the PID returned by Start. Descendants keep that group
-// ID reserved until they too have gone, even after Wait reaps its leader.
-func stopPeekViewer(viewer *exec.Cmd, exited <-chan struct{}) {
-	pid := viewer.Process.Pid
-	group := -pid
-	// After reaping the leader, an existing process at its old PID
-	// would indicate ID reuse. Only a leaderless group can still be ours.
-	gone := func() bool {
-		select {
-		case <-exited:
-			exited = nil
-		default:
-		}
-		if exited == nil {
-			if _, err := syscall.Getpgid(pid); err == nil {
-				return true
-			}
-		}
-		return syscall.Kill(group, 0) == syscall.ESRCH
+type peekViewerExit struct {
+	done chan struct{}
+	err  error
+}
+
+func (o *peekViewerExit) failure() error {
+	select {
+	case <-o.done:
+		return o.err
+	default:
+		return nil
 	}
-	wait := func() {
-		if exited != nil {
-			<-exited
+}
+
+func watchPeekViewer(viewer *exec.Cmd, stopStarting func()) *peekViewerExit {
+	observation := &peekViewerExit{done: make(chan struct{})}
+	go func() {
+		observation.err = waitPeekViewerExit(viewer.Process.Pid)
+		close(observation.done)
+		stopStarting()
+	}()
+	return observation
+}
+
+// stopPeekViewer stops the private viewer group before reaping its leader.
+// Even after exit the unreaped leader reserves the PID, so that the group
+// signals cannot reach a new group that reused its number. Cmd.Wait may
+// also wait for output copied from descendants; it must be last.
+func stopPeekViewer(viewer *exec.Cmd, observation *peekViewerExit) error {
+	defer viewer.Wait()
+	failed := func(err error) error {
+		// The observer failed, so do not use a numeric process group.
+		// ECHILD means the child is no longer ours to wait for or signal.
+		if !errors.Is(err, syscall.ECHILD) {
+			viewer.Process.Kill()
 		}
+		return fmt.Errorf("watching mpv exit: %w", err)
 	}
-	if gone() || syscall.Kill(group, syscall.SIGTERM) == syscall.ESRCH {
-		wait()
-		return
+	if err := observation.failure(); err != nil {
+		return failed(err)
 	}
+	group := -viewer.Process.Pid
+	syscall.Kill(group, syscall.SIGTERM)
 	deadline := time.NewTimer(5 * time.Second)
 	defer deadline.Stop()
-	ticker := time.NewTicker(20 * time.Millisecond)
-	defer ticker.Stop()
-	for !gone() {
-		select {
-		case <-exited:
-			exited = nil
-		case <-ticker.C:
-		case <-deadline.C:
-			if !gone() {
-				syscall.Kill(group, syscall.SIGKILL)
-			}
-			wait()
-			return
-		}
+	select {
+	case <-observation.done:
+	case <-deadline.C:
 	}
-	wait()
+	if err := observation.failure(); err != nil {
+		return failed(err)
+	}
+	// The leader is either still running or exited but not reaped. Its
+	// descendants may outlive it; stop the rest of its group now too.
+	syscall.Kill(group, syscall.SIGKILL)
+	<-observation.done
+	if observation.err != nil {
+		return fmt.Errorf("watching mpv exit: %w", observation.err)
+	}
+	return nil
 }
 
 // peekIn runs mpv and feeds it a frame every so often. Each screenshot is a file that mpv
 // is told to load: fed as a stream on stdin, mpv stays on the first frame, as the frames
 // carry no usable timestamps.
-func (c *command) peekIn(ctx context.Context, sh peeker, mpv string, every time.Duration) (int, error) {
+func (c *command) peekIn(ctx context.Context, sh peeker, mpv string, every time.Duration) (code int, err error) {
 	tmp, err := os.MkdirTemp("", "lgtv-peek-")
 	if err != nil {
 		return 0, err
@@ -603,21 +615,26 @@ func (c *command) peekIn(ctx context.Context, sh peeker, mpv string, every time.
 		return 0, err
 	}
 	starting, stopStarting := context.WithTimeout(ctx, mpvStartTime)
-	exited := make(chan struct{})
-	go func() {
-		viewer.Wait()
-		stopStarting()
-		close(exited)
-	}()
-	defer stopPeekViewer(viewer, exited)
+	observation := watchPeekViewer(viewer, stopStarting)
+	exited := observation.done
 	conn, err := waitForMPV(starting, sockPath, netdial.Dialer{})
 	stopStarting()
 	if err != nil {
+		// Join the viewer's output before writing the startup diagnostic.
+		stopErr := stopPeekViewer(viewer, observation)
 		if ctx.Err() != nil {
 			return 0, nil
 		}
+		if stopErr != nil {
+			return 0, stopErr
+		}
 		return c.usage("mpv didn't start"), nil
 	}
+	defer func() {
+		if stopErr := stopPeekViewer(viewer, observation); err == nil && stopErr != nil {
+			err = stopErr
+		}
+	}()
 	defer conn.Close()
 	// Ctrl-C or SIGTERM closes it at once: a write blocked on an mpv that stopped reading
 	// returns, and beam closes mpv and ends by the signal
