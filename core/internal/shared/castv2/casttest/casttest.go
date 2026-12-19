@@ -1,6 +1,6 @@
 // Package casttest is a Google Cast device for tests, in process: a TLS listener on
 // 127.0.0.1 (with a certificate made here) that answers the connection, heartbeat,
-// receiver, media and YouTube MDX namespaces the way tests/sim/cast_sim.py does, and
+// receiver, media and YouTube MDX namespaces with extra fault controls for unit tests, and
 // records what it's sent. Point castv2.CastPort at Port.
 package casttest
 

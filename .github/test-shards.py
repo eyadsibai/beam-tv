@@ -49,7 +49,6 @@ UNIT_LINUX = {
     "test_apt_install": 1,
     "test_aur_packages": 1,
     "test_beam": 66,
-    "test_cast_sim": 1,
     "test_chromecast": 8,
     "test_ci_plan": 5,
     "test_completions": 21,
