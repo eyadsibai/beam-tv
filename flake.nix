@@ -66,7 +66,6 @@
           doCheck = true;
           # The tests start HTTP servers on 127.0.0.1, which the macOS sandbox blocks otherwise
           __darwinAllowLocalNetworking = true;
-          # openssl: the Python simulators make their certificates with it (tests/sim/simcommon.py);
           # procps: test_emulator_script's StartTests look at the emulator's arguments with ps
           # bashInteractive: the completion tests require Bash's complete and compgen builtins.
           # gitMinimal: the checkout installer and CI plan tests use local Git operations.
@@ -88,8 +87,6 @@
             sh .github/stage-test-simulators.sh "$BEAM_SIM_DIR"
             export BEAM_NO_DISCOVERY=1   # no test looks for devices on a network (CONTRIBUTING.md)
             ${ownNetwork} python3 -B -m unittest discover -s tests
-            # The remaining Python test harness, against the installed Go beam
-            ${ownNetwork} python3 -B -m unittest discover -s tests/contract
             # The Go suites require a private network namespace, which they create on Linux.
             # Keep the Go suites' dbus-daemon and ip scoped to this command.
             ${lib.optionalString stdenvNoCC.hostPlatform.isLinux ''

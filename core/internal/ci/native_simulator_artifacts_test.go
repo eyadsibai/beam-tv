@@ -11,7 +11,7 @@ func TestRemainingPythonSuitesUseStagedNativeSimulators(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"unit", "contract-go", "macos-unit", "macos-contract-go"} {
+	for _, name := range []string{"unit", "macos-unit"} {
 		t.Run(name, func(t *testing.T) {
 			job := nativeJob(t, string(workflow), name)
 			stage := strings.Index(job, `sh .github/stage-test-simulators.sh "$RUNNER_TEMP/beam-simulators"`)
@@ -79,29 +79,6 @@ func TestNixWrapperPythonGoChecksRunWithoutACompiler(t *testing.T) {
 	for _, want := range []string{"CGO_ENABLED=0", "GOPROXY=off", "GOTOOLCHAIN=local"} {
 		if !exported[want] {
 			t.Errorf("Nix must export %s before the Python tests that invoke Go", want)
-		}
-	}
-}
-
-func TestCastPythonHarnessUsesNativeSimulatorResolver(t *testing.T) {
-	data, err := os.ReadFile("../../../tests/contract/cast_harness.py")
-	if err != nil {
-		t.Fatal(err)
-	}
-	text := string(data)
-	if !strings.Contains(text, "from sim.go_sim import") ||
-		!strings.Contains(text, `native_sim_binary("cast-sim")`) {
-		t.Fatal("the retained Cast harness must resolve the staged simulator or use the shared offline build")
-	}
-	if strings.Contains(text, `shutil.which("go")`) {
-		t.Fatal("the Cast harness must not bypass the shared simulator resolver")
-	}
-	for _, want := range []string{
-		`if line != ready:`,
-		"if os.environ.get(\"BEAM_SIM_DIR\"):\n                raise AssertionError(why)",
-	} {
-		if !strings.Contains(text, want) {
-			t.Errorf("a wrong explicit Cast simulator must fail startup: missing %q", want)
 		}
 	}
 }
