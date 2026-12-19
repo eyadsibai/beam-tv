@@ -15,7 +15,7 @@ Use an LG or Android TV as a wireless 4K monitor, or mirror your screen on it (L
 
 `beam headless on` adds a virtual monitor without starting Sunshine. `beam headless off` also ends a wireless stream and restores the desktop, just like `beam screen off`.
 
-`beam screen audio tv` and `beam screen audio local` switch the sound while streaming. If PipeWire refuses a routing change or you interrupt the switch, Beam puts back the previous routing and says if it could not finish restoring it.
+`beam screen audio tv` and `beam screen audio local` switch the sound while streaming. If Beam cannot read the sound outputs or playing streams, it leaves the routing alone and says so. If PipeWire refuses a routing change or you interrupt the switch, Beam puts back the previous routing and says if it could not finish restoring it.
 
 If it can't start, or you stop it (Ctrl-C) while it's starting, your desktop goes back to how it was: the monitor, the sound, your own Sunshine, and the stream from before if you were switching. It says what it's putting back. If something doesn't answer in time, it says so and gives your terminal back; `beam screen off` tries again.
 

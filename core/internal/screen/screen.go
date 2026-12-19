@@ -94,14 +94,14 @@ type Module struct{ ID, Sink string }
 
 // Sound is PipeWire (or PulseAudio).
 type Sound interface {
-	Up(ctx context.Context) bool
-	DefaultSink(ctx context.Context) string
-	Sinks(ctx context.Context) []Sink
-	Streams(ctx context.Context) []Stream
-	NullSinks(ctx context.Context) []Module
+	Up(ctx context.Context) (bool, error)
+	DefaultSink(ctx context.Context) (string, error)
+	Sinks(ctx context.Context) ([]Sink, error)
+	Streams(ctx context.Context) ([]Stream, error)
+	NullSinks(ctx context.Context) ([]Module, error)
 	SetDefault(ctx context.Context, sink string) error
 	Move(ctx context.Context, stream, sink string) error
-	Unload(ctx context.Context, module string)
+	Unload(ctx context.Context, module string) error
 }
 
 // Options are the settings (TV_SCREEN_*) a screen is started with; the command's own win.

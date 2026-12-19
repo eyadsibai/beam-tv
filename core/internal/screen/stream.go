@@ -30,7 +30,7 @@ func (s *Screen) on(ctx context.Context, args []string) error {
 // begin is the undo every change to a running or starting stream begins with. What's put on
 // it later runs first: our Sunshine, then the monitor; then, here, the sound, the files, and
 // last the user's own services, which need the ports (and the monitors) as they were.
-func (s *Screen) begin(ctx context.Context) *undoList {
+func (s *Screen) begin(before soundState) *undoList {
 	undo, noted := &undoList{}, s.users()
 	undo.add(unitsLimit+soundLimit+monitorLimit, func() string {
 		if len(s.stopped) > 0 {
@@ -53,7 +53,7 @@ func (s *Screen) begin(ctx context.Context) *undoList {
 			return theSound
 		}
 		return ""
-	}, s.keepSound(ctx))
+	}, s.keepSound(before))
 	return undo
 }
 
@@ -68,8 +68,12 @@ func (s *Screen) start(ctx context.Context, o Options, letGo func()) error {
 		return failf("sunshine isn't installed. %s", installhint.SunshineHint())
 	}
 	s.stale = !exists(s.streamFile()) && s.waitsForMoonlight()
-	undo := s.begin(ctx)
-	out, err := s.desktop(ctx, o, undo)
+	before, err := s.readSound(ctx)
+	if err != nil {
+		return err
+	}
+	undo := s.begin(before)
+	out, err := s.desktop(ctx, o, undo, before)
 	if err == nil {
 		err = ctx.Err()
 	}
@@ -99,8 +103,8 @@ func (s *Screen) start(ctx context.Context, o Options, letGo func()) error {
 }
 
 // desktop does this computer's part of on: the monitor, the sound and Sunshine.
-func (s *Screen) desktop(ctx context.Context, o Options, undo *undoList) (out string, err error) {
-	if err := s.noteSink(ctx); err != nil {
+func (s *Screen) desktop(ctx context.Context, o Options, undo *undoList, before soundState) (out string, err error) {
+	if err := s.noteSink(before); err != nil {
 		return "", err
 	}
 	if o.Layout == "mirror" {
@@ -120,7 +124,7 @@ func (s *Screen) desktop(ctx context.Context, o Options, undo *undoList) (out st
 		return "", err
 	}
 	if o.Audio == "local" {
-		if _, err := s.soundBack(ctx); err != nil {
+		if _, err := s.soundBack(ctx, before); err != nil {
 			return "", err
 		}
 	}
@@ -538,10 +542,7 @@ func (s *Screen) tearDown(ctx context.Context) {
 	did := true
 	var routeErr error
 	back := s.within(ctx, soundLimit, theSound, func(ctx context.Context) {
-		did, routeErr = s.soundBack(ctx)
-		if routeErr == nil {
-			s.dropSinks(ctx)
-		}
+		did, routeErr = s.restoreSound(ctx)
 	})
 	if ctx.Err() != nil {
 		return
