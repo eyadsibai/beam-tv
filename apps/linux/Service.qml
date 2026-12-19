@@ -335,7 +335,7 @@ Item {
   }
 
   function cast(path) { if (path) castInput(["play"], [path]) }
-  // ---- pasted links: core/internal/shared/youtube's rules; the Go frontend contract checks every copy agrees ----
+  // ---- pasted links: core/internal/shared/youtube's rules; core/internal/contract/frontend checks the JavaScript copies agree ----
   // What a box holds: "" (not a link), "web" (any other link: cast it), "youtube" (a video:
   // the TV's YouTube app) or "youtubeNoVideo" (a YouTube link with no video in it).
   function linkKind(text) {

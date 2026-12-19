@@ -209,7 +209,7 @@ const (
 	macFrontend = "../../../macos/Sources/Beam"
 )
 
-func TestPluginAndRemoteAppKeepPastedValuesOffArgv(t *testing.T) {
+func TestPluginKeepsPastedValuesOffArgv(t *testing.T) {
 	for _, dir := range []string{qmlFrontend, appFrontend, filepath.Join(appFrontend, "Beam")} {
 		for _, file := range frontendSources(t, dir, ".qml") {
 			t.Run(filepath.Base(dir)+"/"+filepath.Base(file), func(t *testing.T) {
@@ -266,7 +266,7 @@ func TestMacAppKeepsPastedValuesOffArgv(t *testing.T) {
 	sourceHas(t, empty, "Text(caster.error)")
 }
 
-func TestRemoteAppStdinJobRefusesLineBreaksAndCleansUp(t *testing.T) {
+func TestPluginStdinJobRefusesLineBreaksAndCleansUp(t *testing.T) {
 	service := frontendSource(t, appFrontend, "Service.qml")
 	body := sourceSection(t, service, "function castInput", "function cast(path)")
 	sourceOrder(t, body, `/[\r\n]/.test(t)`, "createObject")
