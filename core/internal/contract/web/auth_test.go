@@ -27,7 +27,7 @@ func TestThePageNeedsTheLink(t *testing.T) {
 		r := w.req("GET", path, nil, nil)
 		equals(t, r.code, 403)
 		lacks(t, string(r.body), w.token)
-		equals(t, r.head.Get("Set-Cookie"), "")
+		absentHeader(t, r.head, "Set-Cookie")
 	}
 	r := w.req("GET", "/?t="+w.token, nil, nil)
 	equals(t, r.code, 303)

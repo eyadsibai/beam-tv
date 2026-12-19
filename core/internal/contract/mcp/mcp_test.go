@@ -224,6 +224,7 @@ type fixture struct {
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
 	h := contract.New(t).With("BEAM_DEBUG=1")
+	h.ForbidTools("adb", "avahi-resolve", "cast", "cec-client", "dlna", "sonos", "soco", "tv-screen", "uv")
 	h.Install("mcp-beam")
 	return &fixture{t: t, Home: h}
 }
