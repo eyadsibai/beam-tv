@@ -39,10 +39,15 @@ fi
 # release-style artifact, while the original Python journeys and local
 # unittest filtering remain available during the transition.
 native_status=0
+directed_status=0
+clear_hardware_opts() {
+  unset BEAM_E2E_REAL BEAM_E2E_HOST BEAM_E2E_SPEAKER BEAM_E2E_WOL BEAM_E2E_NETNS
+  unset BEAM_E2E_GENERIC BEAM_E2E_SCREENSHOT BEAM_E2E_PUBLIC_YOUTUBE BEAM_E2E_DEVMODE BEAM_E2E_SKIP_DEVMODE
+  unset BEAM_E2E_SOCO_CLI BEAM_E2E_REAL_TEST_SIM BEAM_E2E_LATE_BOOT BEAM_TEST_ONE_LOOPBACK
+}
 if [[ ${GITHUB_ACTIONS:-} == true ]]; then
   (
-    unset BEAM_E2E_REAL BEAM_E2E_HOST BEAM_E2E_SPEAKER BEAM_E2E_WOL BEAM_E2E_NETNS
-    unset BEAM_E2E_REAL_TEST_SIM BEAM_TEST_ONE_LOOPBACK
+    clear_hardware_opts
     if [[ ! -f ${BEAM_E2E_BEAM:-} || ! -x ${BEAM_E2E_BEAM:-} ]]; then
       echo "native E2E tests need the staged Beam executable" >&2
       exit 1
@@ -55,6 +60,33 @@ if [[ ${GITHUB_ACTIONS:-} == true ]]; then
       BEAM_TEST_OWN_NETWORK=1 BEAM_NO_DISCOVERY=1 \
       go test -race -count=1 -p 1 -v ./internal/e2e ./internal/contract/e2e
   ) || native_status=$?
+  # The directed acceptance program's tests exercise its hardware guards
+  # against fake devices only, in their own verified network. Still run
+  # them if the ordinary native suite failed, and require actual journeys
+  # rather than treating a skipped synthetic fixture as coverage.
+  (
+    clear_hardware_opts
+    if [[ ! -f ${BEAM_E2E_BEAM:-} || ! -x ${BEAM_E2E_BEAM:-} ]]; then
+      echo "directed synthetic E2E tests need the staged Beam executable" >&2
+      exit 1
+    fi
+    artifact="$(readlink -f "$BEAM_E2E_BEAM")" || exit 1
+    mkdir "$tmp/directed" || exit 1
+    ln -s "$artifact" "$tmp/directed/beam" || exit 1
+    cd core || exit 1
+    result=0
+    BEAM_BIN="$tmp/directed/beam" BEAM_E2E_SIM=1 BEAM_E2E_REAL_TEST_SIM=1 BEAM_CONTRACT_STRICT=1 \
+      BEAM_TEST_OWN_NETWORK=1 BEAM_NO_DISCOVERY=1 \
+      go test -race -count=1 -p 1 -v ./internal/e2e/real >"$tmp/directed.log" 2>&1 || result=$?
+    cat "$tmp/directed.log" || exit 1
+    if (( result != 0 )); then exit "$result"; fi
+    for test in TestDirectedAcceptanceAllJourneysOnFakeDevices TestDirectedSpeakerModeOnFakeDevices TestGenericAllAlreadyOnJourneysOnFakeDevices; do
+      if ! grep -q "^--- PASS: $test (" "$tmp/directed.log"; then
+        echo "directed synthetic E2E did not pass $test" >&2
+        exit 1
+      fi
+    done
+  ) || directed_status=$?
 fi
 python3 -B tests/e2e/e2e.py --prepare
 
@@ -97,7 +129,7 @@ if [[ -z $why ]]; then
   status=0
   "${pdeath[@]}" unshare --user --map-current-user --keep-caps --net --mount --fork --kill-child -- sh -euc "$netsetup"'
     BEAM_E2E_NETNS=1 exec "$@"' sh "${run[@]}" || status=$?
-  exit "$((status != 0 ? status : native_status))"
+  exit "$((status != 0 ? status : native_status != 0 ? native_status : directed_status))"
 fi
 if [[ -n ${BEAM_CONTRACT_STRICT:-} ]]; then
   echo "tests/e2e/run: no network namespace ($why); BEAM_CONTRACT_STRICT is set" >&2
@@ -106,4 +138,4 @@ fi
 echo "tests/e2e/run: no network namespace ($why); running without it, so Wake-on-LAN skips" >&2
 status=0
 "${run[@]}" || status=$?
-exit "$((status != 0 ? status : native_status))"
+exit "$((status != 0 ? status : native_status != 0 ? native_status : directed_status))"

@@ -33,7 +33,10 @@ type labLink struct {
 
 // labRoute is a route, as `ip -j route show table all` shows it.
 type labRoute struct {
-	Dst string `json:"dst"`
+	Dst     string `json:"dst"`
+	Dev     string `json:"dev"`
+	Type    string `json:"type"`
+	Gateway string `json:"gateway"`
 }
 
 // hostSockets are the daemons that would look up a .local name for a process on the host's
