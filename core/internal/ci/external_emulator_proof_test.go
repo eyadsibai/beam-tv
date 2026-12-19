@@ -1,0 +1,138 @@
+package ci
+
+import (
+	"os"
+	"strings"
+	"testing"
+)
+
+// The external proof jobs must keep the Python witnesses until their native
+// replacements have actually run against the corresponding virtual devices.
+// Inspect complete command lines inside the relevant steps, not substrings
+// in comments or diagnostic echo commands.
+func proofStep(t *testing.T, job, name string) string {
+	t.Helper()
+	_, after, found := strings.Cut(job, "      - name: "+name+"\n")
+	if !found {
+		t.Fatalf("missing external proof step %q", name)
+	}
+	step, _, _ := strings.Cut(after, "\n      - ")
+	return step
+}
+
+func proofLines(t *testing.T, step string, want ...string) {
+	t.Helper()
+	lines := make(map[string]bool)
+	for _, line := range strings.Split(step, "\n") {
+		lines[strings.TrimSpace(line)] = true
+	}
+	for _, line := range want {
+		if !lines[line] {
+			t.Errorf("external proof step is missing the complete command or setting %q", line)
+		}
+	}
+}
+
+func TestAndroidExternalProofSharesOneSealedEmulator(t *testing.T) {
+	workflow, err := os.ReadFile("../../../.github/workflows/android-tv-emulator.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	job := nativeJob(t, string(workflow), "emulator")
+	preparation := proofStep(t, job, "Prepare SDK and test tools")
+	proofLines(t, preparation,
+		`scripts/android-tv-emulator setup`,
+		`uvx --with pytest pytest --version`,
+		`(cd core && go build -o ../.local/bin/beam ./cmd/beam)`,
+		`echo "BEAM_BIN=$GITHUB_WORKSPACE/.local/bin/beam" >> "$GITHUB_ENV"`,
+		`echo "BEAM_ATV_CACHE=$BEAM_ATV_CACHE" >> "$GITHUB_ENV"`,
+	)
+	sealed := proofStep(t, job, "Android emulator parity in sealed loopback")
+	proofLines(t, sealed,
+		`BEAM_PROOF_PARENT_NET="$(readlink /proc/self/ns/net)"`,
+		`export BEAM_PROOF_PARENT_NET`,
+		`setpriv --pdeathsig KILL unshare --user --map-root-user --net --mount --pid --fork --kill-child --mount-proc \`,
+		`mount --make-rprivate /`,
+		`ip link set lo up`,
+		`for d in /run/avahi-daemon /run/dbus /run/systemd/resolve /run/nscd /run/mdnsd /run/samba/winbindd "/run/user/$1" /dev/bus/usb; do`,
+		`if [[ -d "$d" ]]; then mount -t tmpfs none "$d"`,
+		`elif [[ -e "$d" ]]; then mount --bind /dev/null "$d"`,
+		`exec unshare --user --map-user="$1" --map-group="$2" -- setpriv --no-new-privs bash -euo pipefail -s`,
+		`' bash "$(id -u)" "$(id -g)" <<'SEALED'`,
+		`SEALED`,
+	)
+	_, payload, found := strings.Cut(sealed, `<<'SEALED'`+"\n")
+	if !found {
+		t.Fatal("the SDK and both test clients must run inside the sealed namespace payload")
+	}
+	payload, after, found := strings.Cut(payload, "\n          SEALED")
+	if !found || strings.TrimSpace(after) != "" {
+		t.Fatal("missing end of the sealed payload, or commands outside it")
+	}
+	const guard = `(cd core && BEAM_ANDROID_EMULATOR_GUARD_CHECK=1 go test -count=1 -v ./internal/contract/androidemulator -run '^TestSealedLoopbackGuard$')`
+	const start = `scripts/android-tv-emulator start --headless`
+	proofLines(t, payload,
+		`actual_net="$(readlink /proc/self/ns/net)"`,
+		`test -n "$BEAM_PROOF_PARENT_NET"`,
+		`test "$actual_net" != "$BEAM_PROOF_PARENT_NET"`,
+		`awk '/^(CapEff|CapPrm|CapInh|CapAmb):/ {if ($2 != "0000000000000000") exit 1; n++} END {if (n != 4) exit 1}' /proc/self/status`,
+		`awk '/^NoNewPrivs:/ {ok=($2==1)} END {exit !ok}' /proc/self/status`,
+		`export UV_OFFLINE=1 GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local BEAM_CONTRACT_STRICT=1`,
+		`export ADB_SERVER_SOCKET=tcp:127.0.0.1:5037`,
+		guard, start, `trap cleanup EXIT`,
+		`test -x "$BEAM_ATV_CACHE/sdk/emulator/emulator"`,
+		`test -x "$BEAM_ATV_CACHE/sdk/platform-tools/adb"`,
+		`test -f "$BEAM_ATV_CACHE/sdk/system-images/android-$BEAM_ATV_API_LEVEL/$BEAM_ATV_TAG/$BEAM_ATV_ABI/system.img"`,
+		`if BEAM_EMULATOR=1 BEAM_EMULATOR_HOME="$RUNNER_TEMP/beam-emulator-python" uvx --offline --with pytest pytest -v -rs tests/emulator; then`,
+		`BEAM_EMULATOR=1 BEAM_EMULATOR_HOME="$RUNNER_TEMP/beam-emulator-python" uvx --offline --with pytest pytest -v -rs tests/emulator || result=1`,
+		`if (cd core && BEAM_ANDROID_EMULATOR_TEST=1 BEAM_EMULATOR_HOME="$RUNNER_TEMP/beam-emulator-go" go test -race -count=1 -v ./internal/contract/androidemulator -run '^TestAndroidSDKEmulator$'); then`,
+		`(cd core && BEAM_ANDROID_EMULATOR_TEST=1 BEAM_ANDROID_EMULATOR_REUSE_ONLY=1 BEAM_EMULATOR_HOME="$RUNNER_TEMP/beam-emulator-go" go test -race -count=1 -v ./internal/contract/androidemulator -run '^TestAndroidSDKEmulator$') || result=1`,
+		`scripts/android-tv-emulator stop || status=1`, `exit "$result"`,
+	)
+	if strings.Index(payload, start) <= strings.Index(payload, guard) || strings.Count(payload, start) != 1 {
+		t.Error("verify the isolated loopback namespace before starting one emulator for all four runs")
+	}
+	outside := strings.Replace(job, sealed, "", 1)
+	for _, forbidden := range []string{"scripts/android-tv-emulator start", "scripts/android-tv-emulator adb", "scripts/android-tv-emulator stop", "BEAM_ANDROID_EMULATOR_TEST=1", "pytest -v -rs tests/emulator"} {
+		if strings.Contains(outside, forbidden) {
+			t.Errorf("device command escapes the sealed payload: %q", forbidden)
+		}
+	}
+}
+
+func TestVividAndRendererKeepTheirActualExternalProofs(t *testing.T) {
+	workflow, err := os.ReadFile("../../../.github/workflows/emulators.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tvs := nativeJob(t, string(workflow), "tvs")
+	proofLines(t, proofStep(t, tvs, "Start the TVs"), `run: scripts/tv-emulator all start`)
+	proofLines(t, proofStep(t, tvs, "Beam against the simulated LG, Samsung and Roku"),
+		`BEAM_EMU_REQUIRE: "1"`, `BEAM_CONTRACT_STRICT: "1"`,
+		`run: BEAM_BIN="$PWD/.local/bin/beam" scripts/tv-emulator run bash -c 'cd core && go test -race -count=1 -v ./internal/contract/emulator'`,
+	)
+	proofLines(t, proofStep(t, tvs, "Beam against the renderer"),
+		`if: ${{ !cancelled() && steps.start.outcome == 'success' }}`,
+		`run: scripts/tv-emulator run python3 -B -m unittest -v tests/emulator/test_dlna_renderer.py`,
+	)
+	cec := nativeJob(t, string(workflow), "cec")
+	proofLines(t, proofStep(t, cec, "Prepare Beam and libCEC"),
+		`if: steps.vivid.outputs.loaded == '1'`, `id: cec_tools`,
+		`(cd core && go build -o ../.local/bin/beam ./cmd/beam)`,
+		`libcec=$(nix build --no-link --print-out-paths --inputs-from . "nixpkgs#libcec^bin")`,
+		`echo "$libcec/bin" >> "$GITHUB_PATH"`,
+		`echo "BEAM_BIN=$GITHUB_WORKSPACE/.local/bin/beam" >> "$GITHUB_ENV"`,
+	)
+	const enabled = `if: ${{ !cancelled() && steps.cec_tools.outcome == 'success' }}`
+	pythonStep := proofStep(t, cec, "beam against it")
+	nativeStep := proofStep(t, cec, "Native vivid CEC contracts")
+	proofLines(t, pythonStep, enabled, `BEAM_CEC_VIVID: "1"`,
+		`run: python3 -B -m unittest discover -s tests/emulator -p 'test_cec*.py' -v`,
+	)
+	proofLines(t, nativeStep, enabled, `BEAM_CEC_VIVID: "1"`,
+		`run: cd core && go test -race -count=1 -v ./internal/contract/cecvivid`,
+	)
+	if !strings.Contains(cec, "    continue-on-error: true\n") || strings.Contains(pythonStep, "continue-on-error:") || strings.Contains(nativeStep, "continue-on-error:") {
+		t.Error("the advisory CEC job must retain the actual result of each test client")
+	}
+}

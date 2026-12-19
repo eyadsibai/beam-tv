@@ -59,7 +59,8 @@ jobs:
         id: start
         run: scripts/tv-emulator all start
 
-      # All four must answer here: a device that died fails its tests instead of skipping them
+      # All four must answer here, including the native external renderer contracts:
+      # a device that died fails its tests instead of skipping them.
       - name: Beam against the simulated LG, Samsung and Roku
         env:
           BEAM_EMU_REQUIRE: "1"
@@ -137,15 +138,29 @@ jobs:
           go-version: stable
           cache: false
 
-      - name: beam against it
+      - name: Prepare Beam and libCEC
+        id: cec_tools
         if: steps.vivid.outputs.loaded == '1'
         run: |
           (cd core && go build -o ../.local/bin/beam ./cmd/beam)
           # cec-client from nixpkgs: Ubuntu's libcec is built without the Linux CEC framework
           libcec=$(nix build --no-link --print-out-paths --inputs-from . "nixpkgs#libcec^bin")
-          export PATH="$libcec/bin:$PATH" BEAM_CEC_VIVID=1
+          export PATH="$libcec/bin:$PATH"
           cec-client -l || true
-          python3 -B -m unittest discover -s tests/emulator -p 'test_cec*.py' -v
+          echo "$libcec/bin" >> "$GITHUB_PATH"
+          echo "BEAM_BIN=$GITHUB_WORKSPACE/.local/bin/beam" >> "$GITHUB_ENV"
+
+      - name: beam against it
+        if: ${{ !cancelled() && steps.cec_tools.outcome == 'success' }}
+        env:
+          BEAM_CEC_VIVID: "1"
+        run: python3 -B -m unittest discover -s tests/emulator -p 'test_cec*.py' -v
+
+      - name: Native vivid CEC contracts
+        if: ${{ !cancelled() && steps.cec_tools.outcome == 'success' }}
+        env:
+          BEAM_CEC_VIVID: "1"
+        run: cd core && go test -race -count=1 -v ./internal/contract/cecvivid
 
       - name: Logs
         if: failure()
