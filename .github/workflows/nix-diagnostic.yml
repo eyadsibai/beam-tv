@@ -1,0 +1,36 @@
+name: Temporary Nix diagnostic
+
+on:
+  push:
+    branches: [lead/nix-diagnostic]
+
+permissions:
+  contents: read
+
+jobs:
+  nix-diagnostic:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 5365aa074e108053c28deb2d9a13470c7044cbcd
+      - uses: cachix/install-nix-action@v31
+      - uses: DeterminateSystems/magic-nix-cache-action@v15
+        with:
+          use-flakehub: false
+          diagnostic-endpoint: ""
+      - name: User namespaces
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Flake check with complete build output
+        shell: bash
+        run: |
+          set -o pipefail
+          nix flake check --all-systems --print-build-logs 2>&1 | tee "$RUNNER_TEMP/nix-diagnostic.log"
+      - name: Preserve build output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nix-diagnostic-5365aa07
+          path: ${{ runner.temp }}/nix-diagnostic.log
+          retention-days: 3
