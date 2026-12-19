@@ -624,10 +624,15 @@ jobs:
         shell: bash
         run: |
           go -C core test -count=1 -v ./internal/contract -run '^TestDarwinNixWitness'
-          nix build --option sandbox relaxed -L ".#checks.$(nix eval --impure --raw --expr builtins.currentSystem).beam-darwin-dlna"
-          # Verify ordinary package builds still work with Darwin's default.
+          # Build the ordinary wrapper and its core under Darwin's default first.
+          # Only the dedicated artifact contract needs the custom sandbox.
           nix build --option sandbox false -L .#beam-tv
           ./result/bin/beam help | grep -q 'beam setup'
+          packaged=$(readlink ./result/lib/beam-tv/bin/beam)
+          core="$(nix path-info .#beam-core)/bin/beam"
+          test "$packaged" = "$core"
+          printf 'Darwin wrapper uses %s\n' "$packaged"
+          nix build --option sandbox relaxed -L ".#checks.$(nix eval --impure --raw --expr builtins.currentSystem).beam-darwin-dlna"
 
       # These replaced Python unit cases now run natively, once, beyond the Go contract shards.
       - name: Native replacements for retired Python unit tests

@@ -14,6 +14,13 @@ func TestDarwinNixDLNAArtifactCoverage(t *testing.T) {
 			t.Fatal(err)
 		}
 		text := string(data)
+		_, core, found := strings.Cut(text, "      beamCore = ")
+		core, _, end := strings.Cut(core, "\n      package = ")
+		_, inputs, hasInputs := strings.Cut(core, "nativeCheckInputs = ")
+		inputs, _, hasEnd := strings.Cut(inputs, ";")
+		if !found || !end || !hasInputs || !hasEnd || !strings.Contains(inputs, `++ lib.optionals stdenv.hostPlatform.isDarwin [ lsof procps ]`) {
+			t.Error("Darwin beam-core checks require lsof and ps on the test PATH")
+		}
 		_, after, found := strings.Cut(text, "      darwinDlnaCheck = ")
 		check, _, end := strings.Cut(after, "\n    in\n")
 		if !found || !end {
@@ -22,6 +29,7 @@ func TestDarwinNixDLNAArtifactCoverage(t *testing.T) {
 		for _, want := range []string{
 			`__darwinAllowLocalNetworking = true;`,
 			`BEAM_BIN=${beam-core}/bin/beam BEAM_CONTRACT_STRICT=1 BEAM_NIX_DARWIN_WITNESS=${sandboxWitness}`,
+			`echo "Darwin DLNA artifact: ${beam-core}/bin/beam"`,
 			`${go}/bin/go -C core test -count=1 -v ./internal/contract/dlna`,
 			`touch "$out/passed"`,
 		} {
@@ -98,8 +106,20 @@ func TestDarwinNixDLNAArtifactCoverage(t *testing.T) {
 			!strings.Contains(check, `go -C core test -count=1 -v ./internal/contract -run '^TestDarwinNixWitness'`) || proofAt < 0 {
 			t.Error("the hosted step must actually build the native artifact-specific check with Nix sandboxing enabled")
 		}
-		if buildAt <= proofAt || buildAt < 0 || !strings.Contains(check[buildAt:], `./result/bin/beam help | grep -q 'beam setup'`) {
-			t.Error("the hosted step must also verify ordinary Darwin package installation with default sandbox settings")
+		if buildAt < 0 || proofAt <= buildAt {
+			t.Error("build the ordinary Darwin package before testing its exact artifact in the custom sandbox")
+			return
+		}
+		for _, want := range []string{
+			`./result/bin/beam help | grep -q 'beam setup'`,
+			`packaged=$(readlink ./result/lib/beam-tv/bin/beam)`,
+			`core="$(nix path-info .#beam-core)/bin/beam"`,
+			`test "$packaged" = "$core"`,
+			`printf 'Darwin wrapper uses %s\n' "$packaged"`,
+		} {
+			if !strings.Contains(check[buildAt:proofAt], want) {
+				t.Errorf("verify the ordinary Darwin package and its exact core artifact first: missing %q", want)
+			}
 		}
 	})
 }

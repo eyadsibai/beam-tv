@@ -16,7 +16,7 @@
 
       # The Go program (core/): one program, beam, with compatibility names. Standard library only,
       # so there's nothing to vendor.
-      beamCore = { lib, stdenv, buildGoModule, python3, jq, dbus, iproute2, ffmpeg-headless, openssl, gitMinimal }:
+      beamCore = { lib, stdenv, buildGoModule, python3, jq, dbus, iproute2, ffmpeg-headless, openssl, gitMinimal, lsof, procps }:
         buildGoModule {
           pname = "beam";
           inherit version;
@@ -37,7 +37,10 @@
           # against the real ffmpeg; the Cast simulator makes a TLS key with openssl
           # and the discovery lab (contract.Lab) makes its network with ip
           # The release gate's historical-tag fixture creates local Git history.
-          nativeCheckInputs = [ python3 jq ffmpeg-headless openssl gitMinimal ] ++ lib.optionals stdenv.hostPlatform.isLinux [ dbus iproute2 ];
+          # The Darwin caster tests inspect their own socket holders and processes.
+          nativeCheckInputs = [ python3 jq ffmpeg-headless openssl gitMinimal ]
+            ++ lib.optionals stdenv.hostPlatform.isLinux [ dbus iproute2 ]
+            ++ lib.optionals stdenv.hostPlatform.isDarwin [ lsof procps ];
           # Without one of them its tests fail, rather than skip and leave the build green
           env.BEAM_CONTRACT_STRICT = "1";
           # They need a network of their own; a builder that can't give one (macOS) runs none of them
@@ -189,6 +192,7 @@
           checkPhase = ''
             runHook preCheck
             export BEAM_NO_DISCOVERY=1 CGO_ENABLED=0 GOPROXY=off GOTOOLCHAIN=local GOCACHE="$TMPDIR/beam-go-cache"
+            echo "Darwin DLNA artifact: ${beam-core}/bin/beam"
             BEAM_BIN=${beam-core}/bin/beam BEAM_CONTRACT_STRICT=1 BEAM_NIX_DARWIN_WITNESS=${sandboxWitness} \
               ${go}/bin/go -C core test -count=1 -v ./internal/contract/dlna
             runHook postCheck
