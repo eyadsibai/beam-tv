@@ -356,7 +356,7 @@ func (l *youtubeLink) follow() {
 func (l *youtubeLink) send(command string, args urlopen.Form) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if l.q == nil {
+	if l.q == nil || l.isGone() {
 		return false
 	}
 	if err := youtube.Send(l.q, l.sent, l.aid, command, args); err != nil {
