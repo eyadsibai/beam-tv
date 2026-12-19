@@ -690,8 +690,13 @@ func TestLinkInterpreterOnlyForEnvPython(t *testing.T) {
 		flags        []string
 	}{
 		{"native", "standalone executable", false, nil},
+		{"opaque env shell wrapper", "#!/usr/bin/env sh\n", false, nil},
+		{"opaque env split shell wrapper", "#!/usr/bin/env -S sh -e\n", false, nil},
 		{"absolute interpreter", "#!/usr/bin/python3\n", false, nil},
 		{"absolute protected isolated", "#!/usr/bin/python3 -IB\n", false, nil},
+		{"env split absolute", "#!/usr/bin/env -S /usr/bin/python3\n", false, nil},
+		{"env split absolute protected isolated", "#!/usr/bin/env -S /usr/bin/python3 -IB\n", false, nil},
+		{"env split absolute protected grouped", "#!/usr/bin/env -S /usr/bin/python3 -IEB\n", false, nil},
 		{"absolute warning option", "#!/usr/bin/python3 -Wignore::ImportWarning\n", false, nil},
 		{"env interpreter", "#!/usr/bin/env python3\n", true, nil},
 		{"env split isolated", "#!/usr/bin/env -S python3 -I\n", true, []string{"-I"}},
@@ -858,20 +863,61 @@ func TestLinkInterpreterSkipsInaccessibleExecutable(t *testing.T) {
 // Absolute Python shebangs that ignore the environment cannot receive
 // the scratch interpreter wrapper. Refuse those without an explicit -B.
 func TestLinkInterpreterRefusesAbsoluteEnvIgnoringPython(t *testing.T) {
-	for _, flag := range []string{"-I", "-E", "-IE", "-Es", "-sI"} {
-		t.Run(flag, func(t *testing.T) {
+	for _, tc := range []struct{ name, prefix string }{
+		{"direct", "#!/usr/bin/python3 "},
+		{"env split absolute", "#!/usr/bin/env -S /usr/bin/python3 "},
+	} {
+		for _, flag := range []string{"-I", "-E", "-IE", "-Es", "-sI"} {
+			t.Run(tc.name+"/"+flag, func(t *testing.T) {
+				root := t.TempDir()
+				tools := filepath.Join(root, "tools")
+				check(t, os.Mkdir(tools, 0o700))
+				check(t, os.WriteFile(filepath.Join(tools, "yt-dlp"), []byte(tc.prefix+flag+"\n"), 0o700))
+				r := &runner{root: root, strict: true, env: map[string]string{"PYTHONDONTWRITEBYTECODE": "prior"}}
+				cleanup, err := r.linkInterpreter()
+				if err == nil {
+					check(t, cleanup())
+					t.Fatal("absolute Python shebang that ignores bytecode protection was accepted")
+				}
+				includes(t, err.Error(), "absolute Python shebang")
+				same(t, r.env["PYTHONDONTWRITEBYTECODE"], "prior")
+			})
+		}
+	}
+}
+
+// The optional fixture accepts literal env split arguments. Quoting,
+// expansion and env manipulation can bypass the scratch interpreter.
+func TestLinkInterpreterRefusesUnsupportedEnvShebang(t *testing.T) {
+	for _, tc := range []struct{ name, header string }{
+		{"quoted absolute", `#!/usr/bin/env -S "/usr/bin/python3" -I` + "\n"},
+		{"quoted flag", "#!/usr/bin/env -S /usr/bin/python3 '-I'\n"},
+		{"escaped token", "#!/usr/bin/env -S /usr/bin/python\\3 -I\n"},
+		{"expanded interpreter", "#!/usr/bin/env -S ${PYTHON} -I\n"},
+		{"split comment", "#!/usr/bin/env -S python3 -I # comment\n"},
+		{"env ignore", "#!/usr/bin/env -S -i /usr/bin/python3 -I\n"},
+		{"env unset", "#!/usr/bin/env -S -u PYTHONDONTWRITEBYTECODE /usr/bin/python3\n"},
+		{"env assignment", "#!/usr/bin/env -S PYTHONDONTWRITEBYTECODE=0 /usr/bin/python3\n"},
+		{"unsplit env ignore", "#!/usr/bin/env -i\n"},
+		{"alternative split option", "#!/usr/bin/env --split-string=/usr/bin/python3 -I\n"},
+		{"unsplit env assignment", "#!/usr/bin/env PYTHONDONTWRITEBYTECODE=0\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()
 			tools := filepath.Join(root, "tools")
 			check(t, os.Mkdir(tools, 0o700))
-			check(t, os.WriteFile(filepath.Join(tools, "yt-dlp"), []byte("#!/usr/bin/python3 "+flag+"\n"), 0o700))
+			check(t, os.WriteFile(filepath.Join(tools, "yt-dlp"), []byte(tc.header), 0o700))
 			r := &runner{root: root, strict: true, env: map[string]string{"PYTHONDONTWRITEBYTECODE": "prior"}}
 			cleanup, err := r.linkInterpreter()
 			if err == nil {
 				check(t, cleanup())
-				t.Fatal("absolute Python shebang that ignores bytecode protection was accepted")
+				t.Fatal("unsupported env shebang was accepted")
 			}
-			includes(t, err.Error(), "absolute Python shebang")
+			includes(t, err.Error(), "unsupported env shebang")
 			same(t, r.env["PYTHONDONTWRITEBYTECODE"], "prior")
+			if _, err := os.Lstat(filepath.Join(tools, "python3")); !os.IsNotExist(err) {
+				t.Fatal("unsupported shebang installed an interpreter")
+			}
 		})
 	}
 }

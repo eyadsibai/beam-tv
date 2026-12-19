@@ -41,25 +41,40 @@ func YTDLPInterpreter(tool, searchPath string) (string, error) {
 	if !strings.HasPrefix(line, "#!") {
 		return "", nil
 	}
-	words := strings.Fields(strings.TrimPrefix(line, "#!"))
+	words := strings.FieldsFunc(strings.TrimPrefix(line, "#!"), func(r rune) bool {
+		return r == ' ' || r == '\t'
+	})
 	if len(words) == 0 {
 		return "", nil
 	}
-	if filepath.Base(words[0]) != "env" {
-		// A direct absolute interpreter cannot use the scratch PATH
-		// wrapper. Refuse uncommon flags that defeat the bytecode
-		// environment guard without their own explicit -B.
-		if filepath.IsAbs(words[0]) && strings.HasPrefix(filepath.Base(words[0]), "python") &&
-			absolutePythonIgnoresBytecodeGuard(words[1:]) {
-			return "", errors.New("the installed yt-dlp uses an absolute Python shebang that ignores the bytecode environment guard without -B")
+	viaEnv := filepath.Base(words[0]) == "env"
+	if viaEnv {
+		words = words[1:]
+		if len(words) > 0 && words[0] == "-S" {
+			words = words[1:]
+			// GNU env -S has its own quoting and expansion rules. Only
+			// literal tokens can be validated here without evaluating them.
+			if strings.ContainsAny(strings.Join(words, " "), "'\"\\$#\r\v\f") {
+				return "", errors.New("the installed yt-dlp uses an unsupported env shebang: use literal split arguments without quoting, escapes, expansion or comments")
+			}
 		}
+		// env options and assignments can replace the private PATH or
+		// remove the bytecode environment guard before Python starts.
+		if len(words) > 0 && (strings.HasPrefix(words[0], "-") || strings.Contains(words[0], "=")) {
+			return "", errors.New("the installed yt-dlp uses an unsupported env shebang: options and assignments before the interpreter are unsupported")
+		}
+	}
+	if len(words) == 0 {
 		return "", nil
 	}
-	words = words[1:]
-	if len(words) > 0 && words[0] == "-S" {
-		words = words[1:]
+	// An absolute interpreter, including one selected through env -S,
+	// bypasses the scratch PATH wrapper. Refuse flags that defeat the
+	// bytecode environment guard without their own explicit -B.
+	if filepath.IsAbs(words[0]) && strings.HasPrefix(filepath.Base(words[0]), "python") &&
+		absolutePythonIgnoresBytecodeGuard(words[1:]) {
+		return "", errors.New("the installed yt-dlp uses an absolute Python shebang that ignores the bytecode environment guard without -B")
 	}
-	if len(words) == 0 || words[0] != "python3" {
+	if !viaEnv || words[0] != "python3" {
 		return "", nil
 	}
 	// A version-manager shim may be first on PATH. Resolve an actual

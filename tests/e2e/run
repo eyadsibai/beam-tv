@@ -40,6 +40,10 @@ while (($#)); do
         exit 2
       fi
       part="$(legacy_pattern "$2")"
+      if [[ -z $part ]]; then
+        echo "tests/e2e/run: -k pattern is empty after removing underscores" >&2
+        exit 2
+      fi
       legacy="${legacy:+$legacy|}$part"
       shift 2
       ;;

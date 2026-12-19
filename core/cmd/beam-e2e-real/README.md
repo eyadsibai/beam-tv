@@ -61,14 +61,20 @@ build and test descendants stop if the launcher ends. Bash reaps
 adopted children inside the PID namespace during each suite.
 
 Use `tests/e2e/run -k volume` for a case-insensitive match on native test
-names, or `-run <Go regexp>` to select Go tests directly. The native
+names, or `-run <Go regexp>` to select Go tests directly. Each `-k`
+pattern must remain nonempty after underscores are removed. The native
 simulators run in-process, so no external simulator binary resolver is
-required. FFmpeg generates the local cast clip; the link journey uses
-the optional installed yt-dlp and, if needed, its explicitly resolved
-interpreter. An env Python shebang receives an explicit `-B` to prevent
-bytecode writes, including under Python's isolated or environment-ignoring
-flags. An uncommon direct absolute Python shebang that ignores its
-environment without an explicit `-B` is refused with a tool-specific error.
+required. The full strict simulator run requires installed FFmpeg and
+yt-dlp for the local file, link and web cast journeys. yt-dlp is optional
+for Beam itself and for filtered tests that do not exercise those journeys.
+The link fixture uses the installed tool and, if needed, its explicitly
+resolved interpreter. A PATH-resolved env python3 shebang receives an
+explicit `-B` to prevent bytecode writes, including under Python's
+isolated or environment-ignoring flags. An absolute Python interpreter in a shebang (including via `env -S`)
+that ignores its environment without an explicit `-B` is refused with a
+tool-specific error. The fixture accepts literal `env -S` arguments and
+refuses quoting, escapes, expansion, comments and env options or assignments
+before the interpreter. Opaque non-Python wrappers retain their own behavior.
 To exercise the actual pinned optional SoCo CLI 0.4.82 in a
 local verified simulator network, supply an absolute executable path in
 `BEAM_E2E_SOCO_CLI` and run
