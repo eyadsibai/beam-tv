@@ -46,8 +46,14 @@ func (d *Driver) PromptTo(w io.Writer) { d.Stderr = w }
 // A TV in Screen Off answers, and the packet wouldn't light its panel (#131), so Wake
 // first turns such a TV's screen on, and then sends no packet, as lgtv on does.
 func (d *Driver) Wake(ctx context.Context) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
 	if !d.conf.elsewhere() && d.conf.mac != "" && d.lightScreen(ctx) {
 		return screenLit, nil
+	}
+	if err := ctx.Err(); err != nil {
+		return "", err // cancellation during the screen probe must not wake the TV
 	}
 	return d.conf.wake()
 }
@@ -220,6 +226,9 @@ func (s *session) Screen(ctx context.Context, on bool) error { return typed(setS
 // Power turns the TV off, or on: a TV that answers is on already, but its screen may be
 // off, so on sends the wake packet as lgtv on does.
 func (s *session) Power(ctx context.Context, on bool) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if on {
 		_, err := s.tv.conf.wake()
 		return err
@@ -513,6 +522,9 @@ func (s *session) Type(ctx context.Context, text string, enter bool) error {
 // GridType types on the letter grid of Plex, Prime Video or Shahid (grid.go), when one
 // of them is on screen: with replace, the search box is cleared first.
 func (s *session) GridType(ctx context.Context, text string, replace bool) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	fg, err := foregroundApp(s.tv)
 	if err != nil {
 		return typed(err)
