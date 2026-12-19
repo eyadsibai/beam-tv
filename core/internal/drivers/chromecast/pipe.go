@@ -355,7 +355,7 @@ func (s *caster) volume(ctx context.Context, c *castv2.Conn, want any) (*py.Obje
 	if want != nil {
 		n, err := toLevel(want)
 		if err != nil {
-			return nil, fmt.Errorf("the Cast device didn't change its volume (%w)", err)
+			return nil, badRequest{err.Error()}
 		}
 		if err := setVolume(ctx, c, n); err != nil {
 			return nil, err
