@@ -255,16 +255,23 @@ func sinceStart(pid int) time.Duration {
 	if !ok || upErr != nil {
 		return 0
 	}
+	return ageFromUptime(ticks, up)
+}
+
+func ageFromUptime(ticks uint64, up []byte) time.Duration {
 	u := strings.Fields(string(up))
-	if len(u) < 1 {
+	// /proc/uptime reports decimal seconds, not a duration with units.
+	if len(u) == 0 || strings.Trim(u[0], "0123456789.") != "" {
 		return 0
 	}
-	secs, upErr := strconv.ParseFloat(u[0], 64)
-	if upErr != nil {
+	uptime, err := time.ParseDuration(u[0] + "s")
+	const tick = time.Second / 100 // Linux USER_HZ
+	if err != nil || ticks > uint64((1<<63-1)/tick) {
 		return 0
 	}
-	const userHZ = 100
-	return time.Duration(secs*float64(time.Second)) - time.Duration(ticks)*time.Second/userHZ
+	// Both clocks have centisecond resolution. Parse the uptime directly as a
+	// duration and multiply by the tick duration to avoid rounding and overflow.
+	return uptime - time.Duration(ticks)*tick
 }
 
 // startTicks is field 22 of /proc/pid/stat. The command name may contain spaces and
