@@ -125,6 +125,32 @@ jobs:
           export XDG_RUNTIME_DIR="$RUNNER_TEMP/beam-atv-runtime"
           mkdir -m 700 "$XDG_RUNTIME_DIR"
           unset DBUS_SESSION_BUS_ADDRESS DBUS_SYSTEM_BUS_ADDRESS
+          # Both the emulator console and adb use HOME for their auth token.
+          # Keep the SDK and both old/native clients in the same owned home;
+          # never let the SDK use the runner's ambient console token.
+          emulator_home="$BEAM_ATV_CACHE/android-home"
+          home_owned() {
+            [[ -d "$BEAM_ATV_CACHE" && ! -L "$BEAM_ATV_CACHE" && -O "$BEAM_ATV_CACHE" && -d "$emulator_home" && ! -L "$emulator_home" && -O "$emulator_home" && $(realpath -e "$emulator_home") == "$emulator_home" ]]
+          }
+          if ! home_owned; then
+            echo "invalid emulator console home"
+            exit 1
+          fi
+          chmod 700 "$BEAM_ATV_CACHE" "$emulator_home"
+          home_private() {
+            home_owned && [[ $(stat -c '%a' -- "$BEAM_ATV_CACHE") == 700 && $(stat -c '%a' -- "$emulator_home") == 700 ]]
+          }
+          token="$emulator_home/.emulator_console_auth_token"
+          token_private() {
+            home_private && [[ -f "$token" && ! -L "$token" && -O "$token" && -s "$token" && $(stat -c '%a' -- "$token") == 600 ]]
+          }
+          token_or_missing() {
+            home_private && { [[ ! -e "$token" && ! -L "$token" ]] || token_private; }
+          }
+          if ! token_or_missing; then
+            echo "invalid emulator console token metadata"
+            exit 1
+          fi
           attempted=0
           started=0
           cleanup() {
@@ -132,7 +158,7 @@ jobs:
             trap - EXIT
             if ((status != 0)); then
               mkdir -p emulator-logs || true
-              if ((started)); then
+              if ((started)) && token_private; then
                 a exec-out screencap -p > emulator-logs/screen.png || true
                 a shell uiautomator dump /data/local/tmp/ui.xml && a exec-out cat /data/local/tmp/ui.xml > emulator-logs/ui.xml || true
                 a logcat -d > emulator-logs/logcat.txt || true
@@ -140,14 +166,21 @@ jobs:
               cp "$BEAM_ATV_CACHE/emulator.log" emulator-logs/ || true
             fi
             if ((attempted)); then
-              timeout --kill-after=5s 50s scripts/android-tv-emulator stop || { ((status != 0)) || status=1; }
-              if pgrep -a -f 'qemu-system|emulator/(emulator|netsimd)'; then echo "left running"; ((status != 0)) || status=1; fi
-              if ss -Htln 'sport = :6466 or sport = :6467' | grep .; then echo "a port still open"; ((status != 0)) || status=1; fi
+              if token_or_missing; then
+                HOME="$emulator_home" timeout --kill-after=5s 50s scripts/android-tv-emulator stop || { ((status != 0)) || status=1; }
+                if pgrep -a -f 'qemu-system|emulator/(emulator|netsimd)'; then echo "left running"; ((status != 0)) || status=1; fi
+                if ss -Htln 'sport = :6466 or sport = :6467' | grep .; then echo "a port still open"; ((status != 0)) || status=1; fi
+              else
+                # Do not let adb read an unsafe token. The enclosing PID
+                # namespace reaps the emulator and all of its children.
+                echo "unsafe console token; relying on PID namespace cleanup"
+                ((status != 0)) || status=1
+              fi
             fi
             exit "$status"
           }
           trap cleanup EXIT
-          a() { timeout --kill-after=5s 20s scripts/android-tv-emulator adb "$@"; }
+          a() { token_or_missing && HOME="$emulator_home" timeout --kill-after=5s 20s scripts/android-tv-emulator adb "$@"; }
           (cd core && BEAM_ANDROID_EMULATOR_GUARD_CHECK=1 go test -count=1 -v ./internal/contract/androidemulator -run '^TestSealedLoopbackGuard$')
           # Missing prefetched tools or image must fail, not try to download in the seal.
           test -x "$BEAM_ATV_CACHE/sdk/emulator/emulator"
@@ -159,11 +192,16 @@ jobs:
           # The native client will connect to numeric IPv4 loopback, without
           # launching a daemon. Require that listener and reject any other bind.
           ss -Htln 'sport = :5037' | awk '$4 == "127.0.0.1:5037" {local=1} $4 !~ /^(127\.0\.0\.1|\[::1\]):5037$/ {bad=1} END {exit !local || bad}'
-          scripts/android-tv-emulator start --headless
+          token_or_missing
+          HOME="$emulator_home" scripts/android-tv-emulator start --headless
+          if ! token_private; then
+            echo "the emulator did not create a private console token"
+            exit 1
+          fi
           started=1
           ss -Htln 'sport = :6466 or sport = :6467 or sport = :5584 or sport = :5585'
           ! ss -Htln 'sport = :6466 or sport = :6467 or sport = :5584 or sport = :5585' | awk '{print $4}' | grep -vE '^(127\.0\.0\.1|\[::1\]):' || { echo "listening beyond loopback"; exit 1; }
-          timeout --kill-after=5s 20s scripts/android-tv-emulator status || true
+          token_private && HOME="$emulator_home" timeout --kill-after=5s 20s scripts/android-tv-emulator status || true
           a shell getprop ro.build.fingerprint || true
           a shell dumpsys package com.google.android.tv.remote.service | grep -E 'versionName|enabled=' | head -5 || true
           a shell pm list packages | sort | tr '\n' ' ' || true
@@ -179,9 +217,11 @@ jobs:
             printf 'external client completed: %s\n' "$1"
           }
           result=0
-          if BEAM_EMULATOR=1 BEAM_EMULATOR_HOME="$RUNNER_TEMP/beam-emulator-python" uvx --with pytest pytest -v -rs tests/emulator; then
+          if ! token_private; then echo "invalid emulator console token metadata"; exit 1; fi
+          if HOME="$emulator_home" BEAM_EMULATOR=1 BEAM_EMULATOR_HOME="$RUNNER_TEMP/beam-emulator-python" uvx --with pytest pytest -v -rs tests/emulator; then
             mark python-pair
-            if BEAM_EMULATOR=1 BEAM_EMULATOR_HOME="$RUNNER_TEMP/beam-emulator-python" uvx --with pytest pytest -v -rs tests/emulator; then
+            if ! token_private; then echo "invalid emulator console token metadata"; exit 1; fi
+            if HOME="$emulator_home" BEAM_EMULATOR=1 BEAM_EMULATOR_HOME="$RUNNER_TEMP/beam-emulator-python" uvx --with pytest pytest -v -rs tests/emulator; then
               mark python-saved-home
             else
               result=1

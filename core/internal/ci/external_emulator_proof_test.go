@@ -82,7 +82,7 @@ func TestAndroidExternalProofSharesOneSealedEmulator(t *testing.T) {
 		`exit 1`,
 	)
 	const guard = `(cd core && BEAM_ANDROID_EMULATOR_GUARD_CHECK=1 go test -count=1 -v ./internal/contract/androidemulator -run '^TestSealedLoopbackGuard$')`
-	const start = `scripts/android-tv-emulator start --headless`
+	const start = `HOME="$emulator_home" scripts/android-tv-emulator start --headless`
 	const offline = `export UV_OFFLINE=1 GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local BEAM_CONTRACT_STRICT=1`
 	const python = `uvx --with pytest pytest -v -rs tests/emulator`
 	proofLines(t, payload,
@@ -97,20 +97,28 @@ func TestAndroidExternalProofSharesOneSealedEmulator(t *testing.T) {
 		`a start-server`,
 		`ss -Htln 'sport = :5037' | awk '$4 == "127.0.0.1:5037" {local=1} $4 !~ /^(127\.0\.0\.1|\[::1\]):5037$/ {bad=1} END {exit !local || bad}'`,
 		guard, start, `trap cleanup EXIT`,
-		`a() { timeout --kill-after=5s 20s scripts/android-tv-emulator adb "$@"; }`,
-		`timeout --kill-after=5s 20s scripts/android-tv-emulator status || true`,
+		`emulator_home="$BEAM_ATV_CACHE/android-home"`, `chmod 700 "$BEAM_ATV_CACHE" "$emulator_home"`,
+		`token="$emulator_home/.emulator_console_auth_token"`,
+		`home_private && [[ -f "$token" && ! -L "$token" && -O "$token" && -s "$token" && $(stat -c '%a' -- "$token") == 600 ]]`,
+		`home_private && { [[ ! -e "$token" && ! -L "$token" ]] || token_private; }`,
+		`if ! token_private; then`,
+		`a() { token_or_missing && HOME="$emulator_home" timeout --kill-after=5s 20s scripts/android-tv-emulator adb "$@"; }`,
+		`token_private && HOME="$emulator_home" timeout --kill-after=5s 20s scripts/android-tv-emulator status || true`,
 		`test -x "$BEAM_ATV_CACHE/sdk/emulator/emulator"`,
 		`test -x "$BEAM_ATV_CACHE/sdk/platform-tools/adb"`,
 		`test -f "$BEAM_ATV_CACHE/sdk/system-images/android-$BEAM_ATV_API_LEVEL/$BEAM_ATV_TAG/$BEAM_ATV_ABI/system.img"`,
-		`if BEAM_EMULATOR=1 BEAM_EMULATOR_HOME="$RUNNER_TEMP/beam-emulator-python" `+python+`; then`,
+		`if HOME="$emulator_home" BEAM_EMULATOR=1 BEAM_EMULATOR_HOME="$RUNNER_TEMP/beam-emulator-python" `+python+`; then`,
 		`mark python-pair`, `mark python-saved-home`,
 		`if (cd core && BEAM_ANDROID_EMULATOR_TEST=1 BEAM_EMULATOR_HOME="$RUNNER_TEMP/beam-emulator-go" go test -race -count=1 -v ./internal/contract/androidemulator -run '^TestAndroidSDKEmulator$'); then`,
 		`if (cd core && BEAM_ANDROID_EMULATOR_TEST=1 BEAM_ANDROID_EMULATOR_REUSE_ONLY=1 BEAM_EMULATOR_HOME="$RUNNER_TEMP/beam-emulator-go" go test -race -count=1 -v ./internal/contract/androidemulator -run '^TestAndroidSDKEmulator$'); then`,
 		`mark go-pair`, `mark go-reuse`, `if ((result == 0)); then mark complete; fi`,
 		`printf '%s\n' "$1" >> "$BEAM_ATV_PROOF_FILE"`,
-		`timeout --kill-after=5s 50s scripts/android-tv-emulator stop || { ((status != 0)) || status=1; }`, `exit "$result"`,
+		`HOME="$emulator_home" timeout --kill-after=5s 50s scripts/android-tv-emulator stop || { ((status != 0)) || status=1; }`, `exit "$result"`,
 	)
 	adbStart := strings.Index(payload, "a start-server")
+	if strings.Count(payload, `HOME="$emulator_home" BEAM_EMULATOR=1`) != 2 || strings.Contains(payload, `export HOME=`) {
+		t.Error("scope the private console home to both old clients and SDK commands, retaining the Go build environment")
+	}
 	if adbStart <= strings.Index(payload, guard) || strings.Index(payload, start) <= adbStart || strings.Index(payload, "attempted=1") >= adbStart || strings.Count(payload, start) != 1 {
 		t.Error("verify the isolated loopback namespace and own cleanup before starting its ADB daemon and one emulator for all four runs")
 	}

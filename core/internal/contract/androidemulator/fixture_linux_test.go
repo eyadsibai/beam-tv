@@ -273,6 +273,60 @@ func beamAVDReply(output string) bool {
 	return strings.TrimSuffix(normalized, "\n") == "beam-atv\nOK"
 }
 
+func beamForwardingReply(output string, api, pair int) bool {
+	// Newer emulator consoles prefix each redirection with its address family
+	// and pad both ports. Reject unexpected routes and non-success replies.
+	lines := strings.Split(strings.TrimSuffix(strings.ReplaceAll(output, "\r\n", "\n"), "\n"), "\n")
+	if api == pair || len(lines) != 3 || lines[2] != "OK" {
+		return false
+	}
+	want := map[string]string{strconv.Itoa(api): "6466", strconv.Itoa(pair): "6467"}
+	pattern := regexp.MustCompile(`^(?:ipv4[ \t]+)?tcp:([0-9]+)[ \t]+=>[ \t]+([0-9]+)[ \t]*$`)
+	for _, line := range lines[:2] {
+		fields := pattern.FindStringSubmatch(line)
+		if len(fields) != 3 || want[fields[1]] != fields[2] {
+			return false
+		}
+		delete(want, fields[1])
+	}
+	return len(want) == 0
+}
+
+func consoleHome(cache string) (string, error) {
+	cacheInfo, err := os.Lstat(cache)
+	if err != nil {
+		return "", err
+	}
+	cacheOwner, ok := cacheInfo.Sys().(*syscall.Stat_t)
+	if !cacheInfo.IsDir() || cacheInfo.Mode().Perm() != 0o700 || !ok || cacheOwner.Uid != uint32(os.Getuid()) {
+		return "", fmt.Errorf("the emulator console cache must be private and owned by this user")
+	}
+	home := filepath.Join(cache, "android-home")
+	physical, err := filepath.EvalSymlinks(home)
+	if err != nil || physical != home {
+		return "", fmt.Errorf("the emulator console home must be canonical")
+	}
+	info, err := os.Lstat(home)
+	if err != nil {
+		return "", err
+	}
+	owner, ok := info.Sys().(*syscall.Stat_t)
+	if !info.IsDir() || info.Mode().Perm() != 0o700 || !ok || owner.Uid != uint32(os.Getuid()) {
+		return "", fmt.Errorf("the emulator console home must be private and owned by this user")
+	}
+	// ADB reads the emulator's own console authentication file using HOME.
+	// Validate its metadata only; never read or print the token here.
+	token, err := os.Lstat(filepath.Join(home, ".emulator_console_auth_token"))
+	if err != nil {
+		return "", fmt.Errorf("the private emulator console token is missing")
+	}
+	owner, ok = token.Sys().(*syscall.Stat_t)
+	if !token.Mode().IsRegular() || token.Mode().Perm() != 0o600 || token.Size() == 0 || !ok || owner.Uid != uint32(os.Getuid()) {
+		return "", fmt.Errorf("the emulator console token must be a private owned nonempty regular file")
+	}
+	return home, nil
+}
+
 func newEmulator(t *testing.T) *emulator {
 	t.Helper()
 	if os.Getenv("BEAM_ANDROID_EMULATOR_TEST") != "1" {
@@ -285,8 +339,10 @@ func newEmulator(t *testing.T) *emulator {
 	cache := explicitPath(t, "BEAM_ATV_CACHE")
 	identity := verifyEmulator(t, cache)
 	e := &emulator{t: t, cache: cache, adb: filepath.Join(cache, "sdk/platform-tools/adb"), identity: identity}
-	e.adbEnv = []string{"PATH=/usr/bin:/bin", "HOME=" + filepath.Join(cache, "android-home"),
-		"ANDROID_USER_HOME=" + filepath.Join(cache, "android-home"), "ANDROID_EMULATOR_HOME=" + filepath.Join(cache, "android-home"),
+	authHome, err := consoleHome(cache)
+	must(t, err)
+	e.adbEnv = []string{"PATH=/usr/bin:/bin", "HOME=" + authHome,
+		"ANDROID_USER_HOME=" + authHome, "ANDROID_EMULATOR_HOME=" + authHome,
 		"ANDROID_SDK_ROOT=" + filepath.Join(cache, "sdk"), "ANDROID_HOME=" + filepath.Join(cache, "sdk"),
 		"ADB_SERVER_SOCKET=tcp:127.0.0.1:5037", "BEAM_NO_DISCOVERY=1"}
 	avdReply := e.adbRun("emu", "avd", "name").ok(t)
@@ -305,12 +361,8 @@ func newEmulator(t *testing.T) *emulator {
 	if api == pair {
 		t.Fatal("emulator ports must differ")
 	}
-	forwards := strings.ReplaceAll(e.adbRun("emu", "redir", "list").ok(t), "\r", "")
-	for _, portPair := range []struct{ local, guest int }{{api, 6466}, {pair, 6467}} {
-		pattern := fmt.Sprintf(`(?m)^tcp:%d\s+=>\s+%d$`, portPair.local, portPair.guest)
-		if !regexp.MustCompile(pattern).MatchString(forwards) {
-			t.Fatal("emulator forwarding does not match configured ports")
-		}
+	if !beamForwardingReply(e.adbRun("emu", "redir", "list").ok(t), api, pair) {
+		t.Fatal("emulator forwarding does not match configured ports")
 	}
 	e.home = explicitPath(t, "BEAM_EMULATOR_HOME")
 	parent, err := filepath.EvalSymlinks(filepath.Dir(e.home))
@@ -497,6 +549,10 @@ func (e *emulator) verify() {
 
 func (e *emulator) adbRun(args ...string) result {
 	e.verify()
+	if len(args) > 0 && args[0] == "emu" {
+		_, err := consoleHome(e.cache)
+		must(e.t, err)
+	}
 	return run(e.t, e.adbEnv, 60*time.Second, e.adb, append([]string{"-s", e.identity.serial}, args...)...)
 }
 

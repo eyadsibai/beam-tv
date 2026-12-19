@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -25,6 +26,7 @@ func TestAndroidWorkflowStartsLocalADBFirst(t *testing.T) {
 		t.Fatal("missing sealed payload")
 	}
 	var script strings.Builder
+	script.WriteString("token_private() { [[ -s \"$ROOT/token\" ]]; }\ntoken_or_missing() { :; }\n")
 	for _, line := range strings.Split(payload, "\n") {
 		line = strings.TrimSpace(line)
 		if strings.HasPrefix(line, "export ADB_SERVER_SOCKET=") || strings.HasPrefix(line, "a() {") {
@@ -82,12 +84,15 @@ case "${0##*/}" in
     case "$*" in
       'adb start-server')
         echo 'adb start-server' >> "$ROOT/trace"
+        [[ "$HOME" == "$ROOT" ]] || exit 24
         if [[ "$ADB_SERVER_SOCKET" != tcp:localhost:5037 ]]; then echo '* cannot start server on remote host' >&2; exit 22; fi
         [[ "$FAIL" != adb ]] || exit 23
         : > "$ROOT/started" ;;
       'start --headless')
         echo 'emulator start' >> "$ROOT/trace"
-        [[ -f "$ROOT/started" ]] || { echo '* cannot start server on remote host' >&2; exit 22; } ;;
+        [[ -f "$ROOT/started" ]] || { echo '* cannot start server on remote host' >&2; exit 22; }
+        [[ "$HOME" == "$ROOT" ]] || exit 24
+        echo fixture > "$ROOT/token" ;;
       *) exit 89 ;;
     esac ;;
   ss)
@@ -110,7 +115,7 @@ esac
 			defer cancel()
 			cmd := exec.CommandContext(ctx, bash, "--noprofile", "--norc", "-e", "-o", "pipefail", "-c", script.String())
 			cmd.Dir = root
-			cmd.Env = []string{"PATH=" + filepath.Join(root, "bin"), "ROOT=" + root, "FAIL=" + tc.failure}
+			cmd.Env = []string{"PATH=" + filepath.Join(root, "bin"), "ROOT=" + root, "emulator_home=" + root, "FAIL=" + tc.failure}
 			out, err := cmd.CombinedOutput()
 			if ctx.Err() != nil {
 				t.Fatal(ctx.Err())
@@ -178,6 +183,144 @@ func TestAndroidProofRequiresFourClientCompletions(t *testing.T) {
 			out, err := cmd.CombinedOutput()
 			if ctx.Err() != nil || (err == nil) != tc.success {
 				t.Errorf("outer check = %v, want success %v: %s", err, tc.success, out)
+			}
+		})
+	}
+}
+
+// Exercise the actual metadata guard, without opening a console or reading
+// any credentials. The SDK's private HOME is the only allowed token source.
+func TestAndroidWorkflowValidatesPrivateConsoleHome(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("the actual Linux workflow uses GNU realpath and stat")
+	}
+	workflow, err := os.ReadFile("../../../.github/workflows/android-tv-emulator.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	job := nativeJob(t, string(workflow), "emulator")
+	step := proofStep(t, job, "Android emulator parity in sealed loopback")
+	_, body, ok := strings.Cut(step, "          emulator_home=\"$BEAM_ATV_CACHE/android-home\"\n")
+	if !ok {
+		t.Fatal("missing private SDK home metadata guard")
+	}
+	preflight, _, ok := strings.Cut(body, "          attempted=0\n")
+	if !ok {
+		t.Fatal("missing end of metadata preflight")
+	}
+	_, after, ok := strings.Cut(body, "          HOME=\"$emulator_home\" scripts/android-tv-emulator start --headless\n")
+	if !ok {
+		t.Fatal("missing owned emulator start")
+	}
+	postflight, _, ok := strings.Cut(after, "          started=1\n")
+	if !ok {
+		t.Fatal("missing postboot token guard")
+	}
+	script := `emulator_home="$BEAM_ATV_CACHE/android-home"` + "\n" + preflight + postflight
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"owned", "missing_home", "symlink_home", "symlink_ancestor", "replaced_home", "missing_token", "empty_token", "open_token", "symlink_token", "token_directory"} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			cache := filepath.Join(root, "cache")
+			if err := os.Mkdir(cache, 0700); err != nil {
+				t.Fatal(err)
+			}
+			if name == "symlink_ancestor" {
+				alias := filepath.Join(root, "alias")
+				if err := os.Symlink(cache, alias); err != nil {
+					t.Fatal(err)
+				}
+				cache = alias
+			}
+			home := filepath.Join(cache, "android-home")
+			if name != "missing_home" {
+				if name == "symlink_home" {
+					target := filepath.Join(root, "other-home")
+					if err := os.Mkdir(target, 0755); err != nil {
+						t.Fatal(err)
+					}
+					if err := os.Symlink(target, home); err != nil {
+						t.Fatal(err)
+					}
+				} else if err := os.Mkdir(home, 0755); err != nil {
+					t.Fatal(err)
+				}
+				path := filepath.Join(home, ".emulator_console_auth_token")
+				switch name {
+				case "missing_token":
+				case "token_directory":
+					if err := os.Mkdir(path, 0700); err != nil {
+						t.Fatal(err)
+					}
+				case "symlink_token":
+					target := filepath.Join(root, "other-token")
+					if err := os.WriteFile(target, []byte("fixture"), 0600); err != nil {
+						t.Fatal(err)
+					}
+					if err := os.Symlink(target, path); err != nil {
+						t.Fatal(err)
+					}
+				default:
+					data := []byte("fixture")
+					mode := os.FileMode(0600)
+					if name == "empty_token" {
+						data = nil
+					}
+					if name == "open_token" {
+						mode = 0644
+					}
+					if err := os.WriteFile(path, data, mode); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			caseScript := script
+			if name == "replaced_home" {
+				foreign := filepath.Join(root, "foreign-home")
+				if err := os.Mkdir(foreign, 0700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(foreign, ".emulator_console_auth_token"), []byte("fixture"), 0600); err != nil {
+					t.Fatal(err)
+				}
+				caseScript = `emulator_home="$BEAM_ATV_CACHE/android-home"` + "\n" + preflight + `mv "$emulator_home" "$emulator_home-old"` + "\n" + `ln -s "$FOREIGN_HOME" "$emulator_home"` + "\n" + postflight
+			}
+			bin := filepath.Join(root, "bin")
+			if err := os.Mkdir(bin, 0700); err != nil {
+				t.Fatal(err)
+			}
+			for _, exe := range []string{"realpath", "stat", "chmod", "mv", "ln"} {
+				path, err := exec.LookPath(exe)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink(path, filepath.Join(bin, exe)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			cmd := exec.CommandContext(ctx, bash, "--noprofile", "--norc", "-e", "-o", "pipefail", "-c", caseScript)
+			cmd.Env = []string{"PATH=" + bin, "BEAM_ATV_CACHE=" + cache, "FOREIGN_HOME=" + filepath.Join(root, "foreign-home")}
+			out, err := cmd.CombinedOutput()
+			if ctx.Err() != nil || (err == nil) != (name == "owned") {
+				t.Errorf("metadata guard = %v, want success %v: %s", err, name == "owned", out)
+			}
+			if name == "owned" || name == "symlink_home" {
+				info, err := os.Stat(home)
+				if err != nil {
+					t.Fatal(err)
+				}
+				mode := os.FileMode(0700)
+				if name == "symlink_home" {
+					mode = 0755
+				}
+				if info.Mode().Perm() != mode {
+					t.Errorf("home permission = %o, want %o", info.Mode().Perm(), mode)
+				}
 			}
 		})
 	}

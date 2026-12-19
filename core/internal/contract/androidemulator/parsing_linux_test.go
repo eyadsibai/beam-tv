@@ -277,3 +277,82 @@ func TestAVDConsoleReplyRequiresExactNameAndSuccess(t *testing.T) {
 		})
 	}
 }
+
+// Modern emulator redir-list lines include an address-family prefix and
+// fixed-width port padding. The authenticated console also returns OK.
+func TestForwardingConsoleReplyRequiresExactTwoIPv4Pairs(t *testing.T) {
+	const legacy = "tcp:6466 => 6466\ntcp:6467 => 6467\nOK\n"
+	const modern = "ipv4 tcp:6466  => 6466 \r\nipv4 tcp:6467  => 6467 \r\nOK\r\n"
+	for _, tc := range []struct {
+		name, reply string
+		want        bool
+	}{
+		{"modern", modern, true}, {"legacy", legacy, true},
+		{"wrong_guest", strings.Replace(modern, "=> 6466", "=> 6465", 1), false},
+		{"wrong_host", strings.Replace(modern, "tcp:6466", "tcp:6465", 1), false},
+		{"ipv6", strings.Replace(modern, "ipv4", "ipv6", 1), false},
+		{"duplicate", strings.Replace(legacy, "OK\n", "tcp:6466 => 6466\nOK\n", 1), false},
+		{"extra", strings.Replace(legacy, "OK\n", "tcp:1234 => 1234\nOK\n", 1), false},
+		{"ko", strings.Replace(legacy, "OK", "KO: no auth", 1), false},
+		{"missing_status", strings.TrimSuffix(legacy, "OK\n"), false},
+		{"missing_pair", "tcp:6466 => 6466\nOK\n", false},
+		{"none", "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := beamForwardingReply(tc.reply, 6466, 6467); got != tc.want {
+				t.Errorf("reply %q accepted = %v, want %v", tc.reply, got, tc.want)
+			}
+		})
+	}
+	if !beamForwardingReply("ipv4 tcp:16467 => 6467 \r\nipv4 tcp:16466 => 6466 \r\nOK\r\n", 16466, 16467) {
+		t.Error("explicit forwarded ports must be supported in either order")
+	}
+}
+
+func TestConsoleHomeRefusesUnownedOrUnreadableToken(t *testing.T) {
+	for _, name := range []string{"private", "open_cache", "missing_home", "symlink_home", "open_home", "missing_token", "empty_token", "open_token", "symlink_token"} {
+		t.Run(name, func(t *testing.T) {
+			cache := t.TempDir()
+			must(t, os.Chmod(cache, 0o700))
+			if name == "open_cache" {
+				must(t, os.Chmod(cache, 0755))
+			}
+			home := filepath.Join(cache, "android-home")
+			if name != "missing_home" {
+				if name == "symlink_home" {
+					must(t, os.Symlink(t.TempDir(), home))
+				} else {
+					must(t, os.Mkdir(home, 0700))
+				}
+				if name == "open_home" {
+					must(t, os.Chmod(home, 0755))
+				}
+				if name != "missing_token" {
+					token := filepath.Join(home, ".emulator_console_auth_token")
+					data := []byte("fixture-token")
+					if name == "empty_token" {
+						data = nil
+					}
+					if name == "symlink_token" {
+						target := filepath.Join(cache, "outside-token")
+						must(t, os.WriteFile(target, data, 0600))
+						must(t, os.Symlink(target, token))
+					} else {
+						must(t, os.WriteFile(token, data, 0600))
+					}
+					if name == "open_token" {
+						must(t, os.Chmod(token, 0644))
+					}
+				}
+			}
+			got, err := consoleHome(cache)
+			if name == "private" {
+				if err != nil || got != home {
+					t.Errorf("private console home refused: %q %v", got, err)
+				}
+			} else if err == nil {
+				t.Errorf("unsafe %s accepted", name)
+			}
+		})
+	}
+}
