@@ -124,3 +124,119 @@ func TestRestoreAudioEvenWhenAppCannotReturn(t *testing.T) {
 		}
 	}
 }
+
+type restorePowerFixture struct {
+	tv       TV
+	status   func(context.Context) (TV, error)
+	commands []string
+	stopErr  error
+}
+
+func (f *restorePowerFixture) Status(ctx context.Context) (TV, error) {
+	if f.status != nil {
+		return f.status(ctx)
+	}
+	return f.tv, nil
+}
+
+func (f *restorePowerFixture) Run(_ context.Context, args ...string) error {
+	f.commands = append(f.commands, strings.Join(args, " "))
+	if reflect.DeepEqual(args, []string{"off"}) {
+		f.tv = TV{Power: "off"}
+		f.status = nil
+	}
+	return nil
+}
+
+func (f *restorePowerFixture) Speaker(_ context.Context, args ...string) (string, error) {
+	f.commands = append(f.commands, "speaker "+strings.Join(args, " "))
+	return "", nil
+}
+
+func (f *restorePowerFixture) UnlinkSpeaker() error {
+	f.commands = append(f.commands, "unlink")
+	return nil
+}
+
+func (f *restorePowerFixture) StopRuns() error {
+	f.commands = append(f.commands, "stop runs")
+	return f.stopErr
+}
+
+func savedPower(on bool) *SavedTV {
+	muted := false
+	return &SavedTV{On: on, App: "youtube.leanback.v4", Volume: intPtr(12), Muted: &muted}
+}
+
+// A status error is not proof of power off. At the end of the late-boot
+// window, the runner must read back off or turn off a TV that has just woken.
+func TestRestoreInitiallyOffConfirmsPowerAfterLateBoot(t *testing.T) {
+	for _, mode := range []string{"errors", "off", "woke"} {
+		t.Run(mode, func(t *testing.T) {
+			f := &restorePowerFixture{}
+			r := NewRestorer(f, RestoreOptions{Poll: time.Millisecond, Wait: time.Second, LateBoot: 5 * time.Millisecond})
+			r.saved = savedPower(false)
+			muted := false
+			f.tv = TV{Reachable: true, Power: "Active", App: r.saved.App, Volume: intPtr(12), Muted: &muted}
+			first := true
+			f.status = func(ctx context.Context) (TV, error) {
+				if first {
+					first = false
+					return TV{Power: "off"}, nil
+				}
+				if _, bounded := ctx.Deadline(); bounded {
+					<-ctx.Done()
+					return TV{}, errors.New("late boot status unavailable")
+				}
+				switch mode {
+				case "errors":
+					return TV{}, errors.New("status unavailable")
+				case "off":
+					return TV{Power: "off"}, nil
+				default:
+					f.status = nil
+					return f.tv, nil
+				}
+			}
+			err := r.Restore(context.Background())
+			if (err != nil) != (mode == "errors") {
+				t.Fatalf("restoration result for %s: %v", mode, err)
+			}
+			want := []string{"stop runs", "tv off --cancel", "cast quit"}
+			if mode == "woke" {
+				want = append(want, "unlink", "off")
+			}
+			if !reflect.DeepEqual(f.commands, want) {
+				t.Fatalf("restoration commands: %v, want %v", f.commands, want)
+			}
+		})
+	}
+}
+
+func TestRestoreStopsBeforeAnyMutationWhenGroupStopFails(t *testing.T) {
+	for _, name := range []string{"some", "final"} {
+		t.Run(name, func(t *testing.T) {
+			failure := errors.New("a journey group is still running")
+			muted := false
+			f := &restorePowerFixture{
+				stopErr: failure,
+				tv:      TV{Reachable: true, Power: "Active", App: "youtube.leanback.v4", Volume: intPtr(12), Muted: &muted},
+			}
+			r := NewRestorer(f, RestoreOptions{Poll: time.Millisecond, Wait: time.Second})
+			r.saved = savedPower(true)
+			r.speaker = &SpeakerState{Volume: 25}
+			var err error
+			if name == "final" {
+				err = r.Restore(context.Background())
+			} else {
+				err = r.RestoreSome(context.Background())
+			}
+			if !errors.Is(err, failure) {
+				t.Fatalf("stop failure lost: %v", err)
+			}
+			if !reflect.DeepEqual(f.commands, []string{"stop runs"}) {
+				t.Fatalf("mutated after stop failed: %v", f.commands)
+			}
+		})
+	}
+}

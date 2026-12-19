@@ -35,6 +35,27 @@ if [[ -z ${BEAM_SIM_DIR:-} ]] && command -v go >/dev/null; then
     go build -trimpath -o "$tmp/sims/" ./cmd/lg-sim ./cmd/sonos-sim)
   export BEAM_SIM_DIR="$tmp/sims"
 fi
+# The hosted E2E gate exercises the native suite against the same staged
+# release-style artifact, while the original Python journeys and local
+# unittest filtering remain available during the transition.
+native_status=0
+if [[ ${GITHUB_ACTIONS:-} == true ]]; then
+  (
+    unset BEAM_E2E_REAL BEAM_E2E_HOST BEAM_E2E_SPEAKER BEAM_E2E_WOL BEAM_E2E_NETNS
+    unset BEAM_E2E_REAL_TEST_SIM BEAM_TEST_ONE_LOOPBACK
+    if [[ ! -f ${BEAM_E2E_BEAM:-} || ! -x ${BEAM_E2E_BEAM:-} ]]; then
+      echo "native E2E tests need the staged Beam executable" >&2
+      exit 1
+    fi
+    artifact="$(readlink -f "$BEAM_E2E_BEAM")" || exit 1
+    mkdir "$tmp/native" || exit 1
+    ln -s "$artifact" "$tmp/native/beam" || exit 1
+    cd core || exit 1
+    BEAM_BIN="$tmp/native/beam" BEAM_E2E_SIM=1 BEAM_CONTRACT_STRICT=1 \
+      BEAM_TEST_OWN_NETWORK=1 BEAM_NO_DISCOVERY=1 \
+      go test -race -count=1 -p 1 -v ./internal/e2e ./internal/contract/e2e
+  ) || native_status=$?
+fi
 python3 -B tests/e2e/e2e.py --prepare
 
 run=(python3 -B -m unittest discover -s tests/e2e "$@")
@@ -76,7 +97,7 @@ if [[ -z $why ]]; then
   status=0
   "${pdeath[@]}" unshare --user --map-current-user --keep-caps --net --mount --fork --kill-child -- sh -euc "$netsetup"'
     BEAM_E2E_NETNS=1 exec "$@"' sh "${run[@]}" || status=$?
-  exit "$status"
+  exit "$((status != 0 ? status : native_status))"
 fi
 if [[ -n ${BEAM_CONTRACT_STRICT:-} ]]; then
   echo "tests/e2e/run: no network namespace ($why); BEAM_CONTRACT_STRICT is set" >&2
@@ -85,4 +106,4 @@ fi
 echo "tests/e2e/run: no network namespace ($why); running without it, so Wake-on-LAN skips" >&2
 status=0
 "${run[@]}" || status=$?
-exit "$status"
+exit "$((status != 0 ? status : native_status))"
