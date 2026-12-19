@@ -1,8 +1,8 @@
 //go:build linux || darwin
 
 // roku-sim runs a simulated Roku (core/internal/sim/roku) for Beam's tests. Test-only: it isn't
-// packaged. Its options and the line it prints once it listens are tests/sim/roku_sim.py's,
-// which it stands in for.
+// packaged. Its options and the line it prints once it listens preserve those of the
+// retired Python simulator (roku_sim.py).
 //
 //	roku-sim [--host 127.0.0.1] [--port 8060] [--ssdp-port 1900] [--join ADDR]
 //	         [--kind tv|stick] [--control enabled|limited|disabled]

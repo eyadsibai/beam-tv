@@ -1,13 +1,13 @@
 //go:build linux || darwin
 
 // lg-sim runs a simulated LG webOS TV (core/internal/sim/lg) for Beam's tests.
-// Test-only: it isn't packaged. Its options and the line it prints once it listens are
-// tests/sim/lgtv_sim.py's, which it stands in for.
+// Test-only: it isn't packaged. The command retains the options and readiness line
+// exercised by the simulator's original Python contracts.
 //
 //	lg-sim [--host 127.0.0.1] [--join ADDR] [--mac MAC] [--wol] [--pairing accept|deny]
 //	       [--name NAME] [--model MODEL] [--dlna] [--moonlight]
 //
-// --moonlight is tests/sim/lgtv_moonlight_sim.py: the same TV with Moonlight sideloaded on it.
+// --moonlight is the same TV with Moonlight sideloaded on it.
 // It serves until SIGINT or SIGTERM. An address past this machine needs --join or --wol.
 package main
 

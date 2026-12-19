@@ -33,7 +33,7 @@ func command(args ...string) *exec.Cmd {
 	return cmd
 }
 
-// Its options and its first line are the Python simulator's, which the Python suites wait for.
+// Its options and its first line preserve the retired Python simulator's startup contract.
 func TestAsThePythonOne(t *testing.T) {
 	simtest.Alone(t)
 	s, err := samsung.Start(samsung.Options{}) // for an address whose ports are free
