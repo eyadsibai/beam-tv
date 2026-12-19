@@ -96,18 +96,45 @@ func TestFind(t *testing.T) {
 	}
 }
 
-// pyEveryChar is tvapps.py's norm of every code point Python's Unicode has (surrogates,
-// private use and unassigned ones aside), with its category: [[cp, category, norm], ...].
+// pyEveryChar records the independent CPython oracle for tvapps.py's norm. Adjacent
+// assigned code points with the same category and answer are grouped into ranges.
+// A null answer means the original character; an empty string means it is discarded.
 const pyEveryChar = `import json, sys, unicodedata
 def norm(text):
     return "".join(c for c in (text or "").casefold() if c.isalnum() or c == "+")
 out = []
+count = 0
 for cp in range(sys.maxunicode + 1):
     cat = unicodedata.category(chr(cp))
     if cat not in ("Cs", "Co", "Cn"):
-        out.append([cp, cat, norm(chr(cp))])
-print(json.dumps(out))
+        want = norm(chr(cp))
+        answer = None if want == chr(cp) else want
+        count += 1
+        if out and out[-1]["end"] == cp - 1 and out[-1]["category"] == cat and out[-1]["answer"] == answer:
+            out[-1]["end"] = cp
+        else:
+            out.append({"start": cp, "end": cp, "category": cat, "answer": answer})
+print("{")
+print('  "python": ' + json.dumps(sys.version.split()[0]) + ",")
+print('  "unicode": ' + json.dumps(unicodedata.unidata_version) + ",")
+print('  "count": ' + str(count) + ",")
+print('  "ranges": [')
+print(",\n".join("    " + json.dumps(span) for span in out))
+print("  ]")
+print("}")
 `
+
+type normOracle struct {
+	Python  string `json:"python"`
+	Unicode string `json:"unicode"`
+	Count   int    `json:"count"`
+	Ranges  []struct {
+		Start    rune    `json:"start"`
+		End      rune    `json:"end"`
+		Category string  `json:"category"`
+		Answer   *string `json:"answer"`
+	} `json:"ranges"`
+}
 
 // categories are Unicode's general categories, in a fixed order: never "LC" (Lu, Ll and Lt
 // together), which a walk over unicode.Categories would find first half the time.
@@ -125,36 +152,70 @@ func goCategory(r rune) string {
 }
 
 // Norm is what tvapps.py's norm was, Python's casefold and isalnum, for every code point whose
-// category Go's Unicode and Python's agree on (a newer one in either is left out).
+// category Go's Unicode and the recorded Python Unicode agree on (a newer one in either is left
+// out). The testdata oracle is captured independently from CPython, so ordinary Go tests need
+// no interpreter. To refresh it with the chosen Python version, run from this package:
+// BEAM_REFRESH_NORM_ORACLE=1 go test -count=1 -run '^TestNormEveryCodePoint$'
+// Refresh casefold.go separately with casefold_gen.py when updating the Unicode table.
 func TestNormEveryCodePoint(t *testing.T) {
-	py, err := exec.LookPath("python3")
-	if err != nil {
-		if os.Getenv("BEAM_CONTRACT_STRICT") != "" {
-			t.Fatal("python3 isn't here to compare with")
+	path := filepath.Join("testdata", "norm-codepoints.json")
+	if os.Getenv("BEAM_REFRESH_NORM_ORACLE") == "1" {
+		out, err := exec.Command("python3", "-I", "-c", pyEveryChar).Output()
+		if err != nil {
+			t.Fatalf("refresh CPython norm oracle: %v", err)
 		}
-		t.Skip("python3 isn't here to compare with")
+		if err := os.WriteFile(path, out, 0644); err != nil {
+			t.Fatal(err)
+		}
 	}
-	out, err := exec.Command(py, "-I", "-c", pyEveryChar).Output()
+	raw, err := os.ReadFile(path)
 	if err != nil {
-		t.Fatalf("python3: %v", err)
-	}
-	var rows [][3]any
-	if err := json.Unmarshal(out, &rows); err != nil {
 		t.Fatal(err)
 	}
-	compared, bad := 0, 0
-	for _, row := range rows {
-		r := rune(row[0].(float64))
-		if goCategory(r) != row[1].(string) {
-			continue
+	var oracle normOracle
+	if err := json.Unmarshal(raw, &oracle); err != nil {
+		t.Fatal(err)
+	}
+	if oracle.Python == "" || oracle.Unicode == "" {
+		t.Fatal("missing CPython oracle provenance")
+	}
+	compared, assigned, bad := 0, 0, 0
+	previous := rune(-1)
+	for _, span := range oracle.Ranges {
+		if span.Start <= previous || span.End < span.Start || span.End > unicode.MaxRune {
+			t.Fatalf("invalid or overlapping code point range: %U..%U", span.Start, span.End)
 		}
-		compared++
-		if got := Norm(string(r)); got != row[2].(string) && bad < 20 {
-			bad++
-			t.Errorf("Norm(%U %q) = %q, Python says %q", r, string(r), got, row[2])
+		if span.Category == "Cs" || span.Category == "Co" || span.Category == "Cn" || unicode.Categories[span.Category] == nil {
+			t.Fatalf("invalid assigned category %q", span.Category)
 		}
+		previous = span.End
+		assigned += int(span.End-span.Start) + 1
+		for r := span.Start; r <= span.End; r++ {
+			if goCategory(r) != span.Category {
+				continue
+			}
+			compared++
+			want := string(r)
+			if span.Answer != nil {
+				want = *span.Answer
+			}
+			if got := Norm(string(r)); got != want {
+				bad++
+				if bad <= 20 {
+					t.Errorf("Norm(%U %q) = %q, Python says %q", r, string(r), got, want)
+				}
+			}
+		}
+	}
+	if assigned != oracle.Count {
+		t.Errorf("oracle contains %d code points, expected %d", assigned, oracle.Count)
 	}
 	if compared < 100000 {
 		t.Errorf("only %d code points compared", compared)
 	}
+	if bad > 20 {
+		t.Errorf("%d mismatches in total", bad)
+	}
+	t.Logf("CPython %s (Unicode %s), Go Unicode %s: compared %d of %d assigned code points",
+		oracle.Python, oracle.Unicode, unicode.Version, compared, assigned)
 }
