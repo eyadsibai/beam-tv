@@ -719,10 +719,15 @@ enum BeamLog {
     /// Whether `line` is the log's last line again, less than a minute after it (tvcommon._same_as_last).
     /// Repair the existing log here too, since a repeated entry will not open it for writing.
     static func sameAsLast(_ p: String, _ line: String, _ stamp: DateFormatter) -> Bool {
-        guard let h = FileHandle(forReadingAtPath: p) else { return false }
-        defer { try? h.close() }
+        let fd = open(p, O_RDONLY | O_NONBLOCK)
+        guard fd >= 0 else { return false }
         var info = stat()
-        guard fstat(h.fileDescriptor, &info) == 0, privateLog(h.fileDescriptor, info) else { return false }
+        guard fstat(fd, &info) == 0, (info.st_mode & mode_t(S_IFMT)) == mode_t(S_IFREG), privateLog(fd, info) else {
+            close(fd)
+            return false
+        }
+        let h = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        defer { try? h.close() }
         // The throwing calls: the old ones raise an Objective-C exception on an I/O error, which
         // would end the app. A log that can't be read is no repeat: the line is written.
         guard let end = try? h.seekToEnd(), (try? h.seek(toOffset: end > 4096 ? end - 4096 : 0)) != nil,
@@ -751,11 +756,15 @@ enum BeamLog {
             rotate(p)
         }
         if sameAsLast(p, String(line.dropLast()), f) { return }
-        let fd = open(p, O_WRONLY | O_APPEND | O_CREAT, 0o600)
+        let fd = open(p, O_WRONLY | O_APPEND | O_CREAT | O_NONBLOCK, 0o600)
         guard fd >= 0 else { return }
         defer { close(fd) }
         var info = stat()
         guard fstat(fd, &info) == 0, privateLog(fd, info) else { return }
+        // A FIFO reader may disappear between open and write. Logging must not kill the app.
+        if (info.st_mode & mode_t(S_IFMT)) == mode_t(S_IFIFO) {
+            guard fcntl(fd, F_SETNOSIGPIPE, 1) == 0 else { return }
+        }
         let data = Array(line.utf8)
         _ = data.withUnsafeBufferPointer { Darwin.write(fd, $0.baseAddress, $0.count) }
     }

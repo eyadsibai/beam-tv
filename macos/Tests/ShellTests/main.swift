@@ -2,6 +2,14 @@
 // Sources/Beam/Shell.swift by macos/test-shell.sh (CI runs it on macOS).
 import Foundation
 
+// A bounded child handles log FIFO regressions without risking a hung test runner.
+if CommandLine.arguments.count == 2 && CommandLine.arguments[1] == "--beamlog-fifo-child" {
+    var info = stat()
+    guard lstat(BeamLog.path, &info) == 0, (info.st_mode & mode_t(S_IFMT)) == mode_t(S_IFIFO) else { exit(2) }
+    BeamLog.write("mac", "INFO", "fifo record")
+    exit(0)
+}
+
 var failures = 0
 
 func check(_ ok: Bool, _ what: String) {
@@ -202,6 +210,66 @@ let writeOnlyRotated = try String(contentsOfFile: logPath + ".1", encoding: .utf
 check(logMode(logPath + ".1") == 0o600 && writeOnlyRotated == newLog,
       "rotation repairs a write-only log and keeps its records")
 unsetenv("BEAM_LOG_MAX")
+
+// A FIFO can have no other endpoint, a reader that isn't draining it, or a ready reader.
+// All three log calls must return, and the last one should still deliver the record.
+func testLogFIFO(_ name: String) async throws {
+    let home = logHome + "/fifo-\(name)"
+    let fifo = home + "/beam/beam.log"
+    try FileManager.default.createDirectory(atPath: home + "/beam", withIntermediateDirectories: true,
+                                            attributes: [.posixPermissions: 0o700])
+    guard mkfifo(fifo, 0o600) == 0, chmod(fifo, 0o644) == 0 else {
+        check(false, "could not create scratch log FIFO")
+        return
+    }
+    var reader: Int32 = -1, writer: Int32 = -1
+    defer {
+        if writer >= 0 { close(writer) }
+        if reader >= 0 { close(reader) }
+    }
+    if name != "no-peers" {
+        reader = open(fifo, O_RDONLY | O_NONBLOCK | O_CLOEXEC)
+        guard reader >= 0 else { check(false, "could not open FIFO reader"); return }
+        writer = open(fifo, O_WRONLY | O_NONBLOCK | O_CLOEXEC)
+        guard writer >= 0 else { check(false, "could not open FIFO writer"); return }
+        if name == "full" {
+            for size in [4096, 1] {
+                let bytes = [UInt8](repeating: 0, count: size)
+                while true {
+                    let (n, e) = bytes.withUnsafeBufferPointer { b in
+                        let n = Darwin.write(writer, b.baseAddress, b.count)
+                        return (n, errno)
+                    }
+                    if n < 0 && (e == EAGAIN || e == EWOULDBLOCK) { break }
+                    guard n > 0 else { check(false, "could not fill FIFO"); return }
+                }
+            }
+        }
+    }
+    let child = Process()
+    child.executableURL = URL(fileURLWithPath: CommandLine.arguments[0])
+    child.arguments = ["--beamlog-fifo-child"]
+    var env = ProcessInfo.processInfo.environment
+    env["XDG_STATE_HOME"] = home
+    child.environment = env
+    try child.run()
+    let finished = await eventually(4) { !child.isRunning }
+    if !finished { _ = kill(child.processIdentifier, SIGKILL) }
+    child.waitUntilExit()
+    check(finished && child.terminationStatus == 0, "log FIFO \(name) returns without blocking")
+    var info = stat()
+    check(lstat(fifo, &info) == 0 && (info.st_mode & mode_t(S_IFMT)) == mode_t(S_IFIFO) && (info.st_mode & 0o7777) == 0o644,
+          "log FIFO \(name) keeps its type and permissions")
+    if name == "ready" && finished && child.terminationStatus == 0 {
+        var bytes = [UInt8](repeating: 0, count: 1024)
+        let n = bytes.withUnsafeMutableBufferPointer { b in Darwin.read(reader, b.baseAddress, b.count) }
+        check(n > 0 && String(decoding: bytes.prefix(max(0, n)), as: UTF8.self).hasSuffix("] fifo record\n"),
+              "a ready log FIFO receives the record")
+    }
+}
+for name in ["no-peers", "full", "ready"] {
+    try await testLogFIFO(name)
+}
 
 // PastedLink: what a pasted link does
 for (text, want) in [("https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=1", PastedLink.youtube),

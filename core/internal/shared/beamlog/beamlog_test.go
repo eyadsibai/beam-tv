@@ -1,9 +1,11 @@
 package beamlog
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -160,6 +162,100 @@ func TestPrivateLogLeavesNonregularModeAlone(t *testing.T) {
 	}
 	if st, err := f.Stat(); err != nil || st.Mode().Perm() != 0o755 {
 		t.Fatalf("nonregular target mode changed: %v, %v", st, err)
+	}
+}
+
+// Test in a bounded child: an old blocking open or a full pipe must not hang the suite.
+func TestLogFIFODoesNotBlock(t *testing.T) {
+	const childMode = "BEAM_TEST_LOG_FIFO"
+	if mode := os.Getenv(childMode); mode != "" {
+		if st, err := os.Stat(Path()); err != nil || st.Mode()&os.ModeNamedPipe == 0 {
+			t.Fatal("child log is not a scratch FIFO")
+		}
+		switch mode {
+		case "read":
+			if sameAsLast(Path(), []string{"unused"}, time.Now()) {
+				t.Fatal("a FIFO cannot contain a seekable last entry")
+			}
+		case "write":
+			Write() // bypass repeat checking, isolating the append open
+		case "log":
+			Log("test", "INFO", "fifo record")
+		default:
+			t.Fatal("unknown FIFO child mode")
+		}
+		return
+	}
+	for _, tc := range []struct{ name, mode string }{
+		{"read-open", "read"}, {"write-open", "write"}, {"no-peers", "log"},
+		{"full", "log"}, {"ready", "log"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sandbox(t)
+			if err := os.MkdirAll(filepath.Dir(Path()), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := syscall.Mkfifo(Path(), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chmod(Path(), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			reader := -1
+			if tc.name == "full" || tc.name == "ready" {
+				reader = fifoPeer(t, syscall.O_RDONLY)
+				writer := fifoPeer(t, syscall.O_WRONLY)
+				if tc.name == "full" {
+					fillLogFIFO(t, writer)
+				}
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+			defer cancel()
+			cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestLogFIFODoesNotBlock$")
+			cmd.Env = append(os.Environ(), childMode+"="+tc.mode)
+			out, err := cmd.CombinedOutput()
+			if ctx.Err() == context.DeadlineExceeded {
+				t.Fatal("logging blocked on the FIFO")
+			}
+			if err != nil {
+				t.Fatalf("log child: %v\n%s", err, out)
+			}
+			if st, err := os.Stat(Path()); err != nil || st.Mode()&os.ModeNamedPipe == 0 || st.Mode().Perm() != 0o644 {
+				t.Fatalf("FIFO was changed: %v, %v", st, err)
+			}
+			if tc.name == "ready" {
+				var buf [1024]byte
+				n, err := syscall.Read(reader, buf[:])
+				if err != nil || n < 0 || !strings.HasSuffix(string(buf[:n]), "] fifo record\n") {
+					t.Fatalf("a ready FIFO did not receive the log: %d, %v", n, err)
+				}
+			}
+		})
+	}
+}
+
+func fifoPeer(t *testing.T, mode int) int {
+	t.Helper()
+	fd, err := syscall.Open(Path(), mode|syscall.O_NONBLOCK|syscall.O_CLOEXEC, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = syscall.Close(fd) })
+	return fd
+}
+
+func fillLogFIFO(t *testing.T, fd int) {
+	t.Helper()
+	// Fill the pipe, including any remaining space smaller than a full chunk.
+	for _, size := range []int{4096, 1} {
+		buf := make([]byte, size)
+		for {
+			if n, err := syscall.Write(fd, buf); err == syscall.EAGAIN || err == syscall.EWOULDBLOCK {
+				break
+			} else if err != nil || n <= 0 {
+				t.Fatalf("fill FIFO: %d, %v", n, err)
+			}
+		}
 	}
 }
 
