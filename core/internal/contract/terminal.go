@@ -68,20 +68,29 @@ func (h *Home) ScriptInTerminal(script string) *Terminal {
 	h.t.Helper()
 	os.Remove(h.Path("bin", leaderName))
 	h.must(os.Symlink(run.self, h.Path("bin", leaderName)))
-	tm := h.terminal(true, true, argv{"the script in a terminal", []string{h.Path("bin", leaderName), h.Path("bin/bash"), "-c", script}, true})
+	tm := h.terminal(true, true, argv{what: "the script in a terminal", args: []string{h.Path("bin", leaderName), h.Path("bin/bash"), "-c", script}, ctty: true})
 	tm.leaderChecksSettings = true
 	return tm
 }
 
+// OutputTerminal runs a program with stdout on a terminal and stderr in its own pipe.
+// Its real exit code is available through End, and Screen holds only its terminal output.
+func (h *Home) OutputTerminal(name string, args ...string) *Terminal {
+	h.t.Helper()
+	cmd := argv{what: strings.Join(append([]string{name}, args...), " "), args: append([]string{h.Path("bin", name)}, args...), separateErr: true}
+	return h.terminal(true, true, cmd)
+}
+
 // argv is what a terminal runs, and what a test calls it.
 type argv struct {
-	what string
-	args []string
-	ctty bool // the terminal is to be its controlling one
+	what        string
+	args        []string
+	ctty        bool // the terminal is to be its controlling one
+	separateErr bool // stderr stays in its own pipe
 }
 
 func beamArgv(h *Home, args []string) argv {
-	return argv{"beam " + strings.Join(args, " "), append([]string{h.Path("install/bin/beam")}, args...), false}
+	return argv{what: "beam " + strings.Join(args, " "), args: append([]string{h.Path("install/bin/beam")}, args...)}
 }
 
 // terminal starts beam in a terminal: reads is whether what's written there is read, and
@@ -103,7 +112,10 @@ func (h *Home) terminal(reads, writes bool, cmd argv) *Terminal {
 	}
 	on := files{in: tty, ctty: cmd.ctty}
 	if writes {
-		on.out, on.err = tty, tty
+		on.out = tty
+		if !cmd.separateErr {
+			on.err = tty
+		}
 	}
 	tm.Process = h.start(cmd.what, cmd.args, on)
 	tm.Process.terminalScreen = tm.Screen
