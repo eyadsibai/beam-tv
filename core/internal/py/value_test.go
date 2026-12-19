@@ -1,39 +1,25 @@
 package py
 
 import (
-	"encoding/json"
 	"strings"
 	"testing"
 )
 
 // JSON read as Python's json.loads reads it, and printed back as str(), repr() and
-// json.dumps (with and without ensure_ascii) print it: checked against python3 itself.
+// json.dumps (with and without ensure_ascii) print it: held to the recorded CPython transcript.
 func TestValuesMatchPython(t *testing.T) {
-	docs := []string{
-		`12`, `-0`, `1.0`, `1.50`, `1e2`, `1e16`, `1.5e16`, `123456789012345678`, `0.0001`, `0.00001`, `-2.5e-7`,
-		`"caf\u00e9 \"q\" it's"`, `null`, `true`, `false`, `[]`, `{}`,
-		`{"b": 1, "a": [1, "x", null, {"k": false}], "b": 2}`, `{"t": "\ud83d\udcfa", "n": "\u0007"}`,
-		`[1.25, 100.0, 3.0e-5, 12345678901234567.0]`,
+	o := readCPythonOracle(t).Values
+	if len(o.Inputs) == 0 || len(o.Inputs) != len(o.Expected) {
+		t.Fatal("incomplete CPython value transcript")
 	}
-	want := python(t, `
-import json, sys
-out = []
-for d in json.load(sys.stdin):
-    v = json.loads(d)
-    out.append([str(v), repr(v), json.dumps(v), json.dumps(v, ensure_ascii=False), bool(v)])
-print(json.dumps(out))`, docs)
-	for i, d := range docs {
+	for i, d := range o.Inputs {
 		v, err := Load([]byte(d))
 		if err != nil {
 			t.Errorf("%s: %v", d, err)
 			continue
 		}
 		got := []any{Str(v), ValueRepr(v), Dumps(v, true), Dumps(v, false), Truthy(v)}
-		gotJSON, _ := json.Marshal(got)
-		wantJSON, _ := json.Marshal(want[i])
-		if string(gotJSON) != string(wantJSON) {
-			t.Errorf("%s:\n go     %s\n python %s", d, gotJSON, wantJSON)
-		}
+		compareCPython(t, d, got, o.Expected[i])
 	}
 }
 
