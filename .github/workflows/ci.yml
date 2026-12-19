@@ -681,6 +681,25 @@ jobs:
         working-directory: core
         run: BEAM_BIN= BEAM_CONTRACT_STRICT=1 go test -count=1 -p 1 -run '^TestInstalledBinaryAndAliases$' ./internal/contract
 
+      # The default Homebrew build can encode media without the DASH demuxer
+      # required by the caster's proxy-denial witnesses. Only this shard needs it.
+      - name: DASH-capable FFmpeg for the caster's Go tests
+        if: strategy.job-index == 2
+        shell: bash
+        run: |
+          has_dash() {
+            ffmpeg -hide_banner -demuxers | awk '$1 == "D" && $2 == "dash" { found = 1 } END { exit !found }'
+          }
+          if ! has_dash; then
+            brew install ffmpeg-full
+            full_bin="$(brew --prefix ffmpeg-full)/bin"
+            test -x "$full_bin/ffmpeg"
+            test -x "$full_bin/ffprobe"
+            export PATH="$full_bin:$PATH"
+            has_dash
+            printf '%s\n' "$full_bin" >> "$GITHUB_PATH"
+          fi
+
       # The caster's own: its doors' look at every address is macOS's only.
       - name: The caster's Go tests
         if: strategy.job-index == 2
