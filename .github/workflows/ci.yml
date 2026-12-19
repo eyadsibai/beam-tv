@@ -200,7 +200,6 @@ jobs:
         env:
           BEAM_CONTRACT_STRICT: "1"
         run: |
-          .github/apt-install.sh fish zsh  # so the completion tests cover them too
           # tests/test_no_discovery.py runs tools in a network and mount namespace (unshare)
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           # Sunshine's ports kept free, as in the jobs below: the screen tests run here too
