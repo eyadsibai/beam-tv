@@ -13,7 +13,7 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/shared/library"
 )
 
-// With a server behind it, it's in the contract tests (test_caster_media.Library).
+// With a server behind it, it's covered by the media-library cases in internal/contract/caster.
 
 func TestWhatALibrarySaysOfAVideo(t *testing.T) {
 	head := http.Header{"X-Token": {"secret"}, "Accept": {"*/*"}}

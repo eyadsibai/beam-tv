@@ -17,6 +17,7 @@ const newPackageSeconds = 30
 
 // Rounded-up larger package durations from GitHub Actions run 50291646939,
 // macOS contract jobs 2/3 (source) and 3/3 (release artifact).
+// Caster is estimated from a sealed, race-enabled local run (about 355s).
 // Refresh with new native measurements after test and simulator changes.
 var seconds = map[string]int{
 	".":            12,
@@ -24,6 +25,7 @@ var seconds = map[string]int{
 	"appbuttons":   13,
 	"apps":         105,
 	"beam":         24,
+	"caster":       360,
 	"castlauncher": 2,
 	"cec":          1,
 	"chromecast":   58,
