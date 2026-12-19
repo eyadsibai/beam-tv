@@ -32,6 +32,9 @@ type Environment struct {
 	Source, Home, OmarchyPath string
 	Out, Err                  io.Writer
 	Commands                  Commands
+	// BuiltExecutable is the verified executable of a current-source
+	// bootstrap. An empty value means build Beam with Go as usual.
+	BuiltExecutable string
 }
 
 type action int
@@ -255,11 +258,15 @@ func exitCode(err error) int {
 }
 
 func (s *session) build(ctx context.Context) bool {
-	goPath, err := s.Commands.LookPath("go")
-	if err != nil {
-		fmt.Fprintln(s.Err, "install.sh: Beam needs Go 1.24 or newer to build Beam.")
-		fmt.Fprintln(s.Err, "Install Go (https://go.dev/dl/, or your distribution's golang package), then run ./install.sh again. Nothing was installed.")
-		return false
+	var goPath string
+	var err error
+	if s.BuiltExecutable == "" {
+		goPath, err = s.Commands.LookPath("go")
+		if err != nil {
+			fmt.Fprintln(s.Err, "install.sh: Beam needs Go 1.24 or newer to build Beam.")
+			fmt.Fprintln(s.Err, "Install Go (https://go.dev/dl/, or your distribution's golang package), then run ./install.sh again. Nothing was installed.")
+			return false
+		}
 	}
 	beam := s.source(beamRel)
 	stage := beam + ".new"
@@ -268,6 +275,9 @@ func (s *session) build(ctx context.Context) bool {
 	if info, statErr := os.Lstat(stage); statErr == nil {
 		if info.IsDir() {
 			err = fmt.Errorf("%s is a directory", stage)
+		} else if sourceInfo, sourceErr := os.Stat(s.BuiltExecutable); sourceErr == nil && os.SameFile(info, sourceInfo) {
+			fmt.Fprintln(s.Err, "install.sh: the bootstrap cannot be the generated beam.new path")
+			return false
 		} else {
 			err = os.Remove(stage)
 		}
@@ -275,9 +285,31 @@ func (s *session) build(ctx context.Context) bool {
 		err = statErr
 	}
 	if err == nil {
-		err = s.exec(ctx, goPath, s.source("core"), []string{"build", "-trimpath", "-o", stage, "./cmd/beam"}, s.Out, s.Err)
+		if s.BuiltExecutable != "" {
+			err = copyFile(s.BuiltExecutable, stage)
+			if err != nil {
+				fmt.Fprintln(s.Err, err)
+			}
+		} else {
+			err = s.exec(ctx, goPath, s.source("core"), []string{"build", "-trimpath", "-o", stage, "./cmd/beam"}, s.Out, s.Err)
+		}
 		if err == nil {
-			err = os.Rename(stage, beam)
+			if err = ctx.Err(); err != nil {
+				fmt.Fprintln(s.Err, err)
+			}
+		}
+		if err == nil {
+			var capability *capabilityUpdate
+			capability, err = s.publishCapability(stage)
+			if err == nil {
+				err = ctx.Err()
+				if err == nil {
+					err = os.Rename(stage, beam)
+				}
+				if finishErr := capability.finish(err == nil); finishErr != nil {
+					fmt.Fprintf(s.Err, "install.sh: %v\n", finishErr)
+				}
+			}
 			if err != nil {
 				fmt.Fprintln(s.Err, err)
 			}

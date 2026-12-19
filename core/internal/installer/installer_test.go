@@ -30,6 +30,7 @@ type fakeCommands struct {
 	restartErr  error
 	widgetErr   error
 	buildOutput string
+	afterBuild  func()
 }
 
 func (f *fakeCommands) LookPath(name string) (string, error) {
@@ -49,6 +50,9 @@ func (f *fakeCommands) Run(_ context.Context, c Command) error {
 			f.t.Fatalf("build command: %+v, want %v", c, want)
 		}
 		writeFile(f.t, c.Args[3], f.buildOutput, 0o755)
+		if f.afterBuild != nil {
+			f.afterBuild()
+		}
 		return f.buildErr
 	case "/fixture-tools/git":
 		if slices.Equal(c.Args, []string{"-C", f.src, "rev-parse", "--show-toplevel"}) {
@@ -536,4 +540,21 @@ func TestPluginOwnershipAndFileSymlinkCopy(t *testing.T) {
 	if err != nil || !info.Mode().IsRegular() {
 		t.Errorf("normal plugin install must copy a file symlink's content: %v (%v)", info, err)
 	}
+}
+
+func TestBuildCanceledAfterProducerKeepsPreviousExecutable(t *testing.T) {
+	f := newFixture(t)
+	f.wantCode(0, "--build-only")
+	f.commands.buildOutput = "newer beam\n"
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	f.commands.afterBuild = cancel
+	f.out.Reset()
+	f.err.Reset()
+	if got := Run(ctx, f.env, []string{"--build-only"}); got != 1 {
+		t.Errorf("canceled successful producer: exit %d, want 1", got)
+	}
+	wantFile(t, f.srcPath(beamRel), "new beam\n")
+	wantCapability(t, f)
+	wantAbsent(t, f.srcPath(beamRel+".new"))
 }
