@@ -116,6 +116,10 @@ func (tv *TV) read() {
 		ch := tv.pending[id]
 		if ch != nil {
 			delete(tv.pending, id)
+			// Publish the reply before releasing mu, so timeout cleanup
+			// cannot finish between claiming its entry and delivering.
+			// Each request has one empty, buffered slot; this cannot block.
+			ch <- msg
 		}
 		_, pipeReply := tv.pipePending[id]
 		pipeReply = pipeReply && (msg.Get("type") == "response" || msg.Get("type") == "error")
@@ -127,7 +131,6 @@ func (tv *TV) read() {
 		}
 		tv.mu.Unlock()
 		if ch != nil {
-			ch <- msg
 			continue
 		}
 		if pipeReply {
@@ -315,10 +318,20 @@ func (tv *TV) register(quiet bool) error {
 	if err := tv.send(map[string]any{"type": "register", "id": "register", "payload": payload}); err != nil {
 		return device.Wrap(device.ErrUnreachable, fmt.Sprintf("pairing failed: %v", err), err)
 	}
+	return tv.awaitRegistration(quiet, keyfile, 120*time.Second)
+}
+
+// awaitRegistration waits for the result of a sent registration request.
+func (tv *TV) awaitRegistration(quiet bool, keyfile string, wait time.Duration) error {
+	deadline := time.Now().Add(wait)
 	for {
-		msg, timed := tv.next(120 * time.Second)
-		if timed {
-			return device.Errorf(device.ErrNotPaired, "pairing prompt not accepted on the TV (timed out)")
+		left := time.Until(deadline)
+		if left <= 0 {
+			break
+		}
+		msg, timed := tv.next(left)
+		if timed || !time.Now().Before(deadline) {
+			break
 		}
 		if msg == nil {
 			if quiet {
@@ -343,6 +356,26 @@ func (tv *TV) register(quiet bool) error {
 			fmt.Fprintln(tv.stderr(), "Accept the pairing prompt on the TV...")
 		}
 	}
+	return device.Errorf(device.ErrNotPaired, "pairing prompt not accepted on the TV (timed out)")
+}
+
+func (tv *TV) dropRequest(id string) {
+	tv.mu.Lock()
+	delete(tv.pending, id)
+	tv.mu.Unlock()
+}
+
+// endedRequest deals with a request whose connection ended or whose timer fired.
+func (tv *TV) endedRequest(id string, ch <-chan message, why error) (message, error) {
+	tv.dropRequest(id)
+	// read delivers under the same lock as dropRequest. If read claimed
+	// the pending entry before dropRequest, the channel already holds it.
+	select {
+	case m := <-ch:
+		return m, nil
+	default:
+		return nil, why
+	}
 }
 
 // request sends a request with this id and waits up to wait for its answer.
@@ -358,11 +391,6 @@ func (tv *TV) requestWithin(ctx context.Context, id, uri string, payload any, wa
 	tv.mu.Lock()
 	tv.pending[id] = ch
 	tv.mu.Unlock()
-	drop := func() {
-		tv.mu.Lock()
-		delete(tv.pending, id)
-		tv.mu.Unlock()
-	}
 	msg := map[string]any{"type": "request", "id": id, "uri": uri}
 	if payload != nil {
 		msg["payload"] = payload
@@ -373,11 +401,11 @@ func (tv *TV) requestWithin(ctx context.Context, id, uri string, payload any, wa
 	err := tv.send(msg)
 	stop()
 	if stopErr := ctx.Err(); stopErr != nil {
-		drop()
+		tv.dropRequest(id)
 		return nil, stopErr
 	}
 	if err != nil {
-		drop()
+		tv.dropRequest(id)
 		return nil, errLost{err}
 	}
 	t := time.NewTimer(wait)
@@ -386,18 +414,11 @@ func (tv *TV) requestWithin(ctx context.Context, id, uri string, payload any, wa
 	case m := <-ch:
 		return m, nil
 	case <-tv.done:
-		drop()
-		select {
-		case m := <-ch:
-			return m, nil
-		default:
-		}
-		return nil, errLost{tv.readErr}
+		return tv.endedRequest(id, ch, errLost{tv.readErr})
 	case <-t.C:
-		drop()
-		return nil, errNoAnswer
+		return tv.endedRequest(id, ch, errNoAnswer)
 	case <-ctx.Done():
-		drop()
+		tv.dropRequest(id)
 		return nil, ctx.Err()
 	}
 }
