@@ -271,8 +271,13 @@ func TestRemoteAppStdinJobRefusesLineBreaksAndCleansUp(t *testing.T) {
 	body := sourceSection(t, service, "function castInput", "function cast(path)")
 	sourceOrder(t, body, `/[\r\n]/.test(t)`, "createObject")
 	job := sourceSection(t, service, "id: stdinJob", "\n  }")
-	if !regexp.MustCompile(`onExited: (function\(code\) \{ .*; )?destroy\(\)`).MatchString(job) {
+	if !regexp.MustCompile(`onExited: (function\(code\) \{ .*; )?finish\(\)`).MatchString(job) {
 		t.Error("stdin job does not destroy itself on exit")
 	}
-	sourceHas(t, job, "onRunningChanged: if (!running && !began) destroy()")
+	sourceHas(t, job, "onRunningChanged: if (!running && !began) finish()")
+	finish := sourceSection(t, job, "function finish()", "stdinEnabled:")
+	sourceOrder(t, finish, "if (done) return", "done = true")
+	sourceOrder(t, finish, "done = true", "root.stdinJobs = Math.max(0, root.stdinJobs - 1)")
+	sourceOrder(t, finish, "root.stdinJobs = Math.max(0, root.stdinJobs - 1)", "destroy()")
+	sourceHas(t, body, "if (job) { stdinJobs++; job.running = true }")
 }

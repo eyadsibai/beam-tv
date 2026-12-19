@@ -9,7 +9,7 @@ import (
 )
 
 // TestLinkCases runs the shared pasted-link cases (tests/link_cases.json) through these rules.
-// tests/test_links.py runs the JavaScript and (on macOS) Swift copies.
+// The Go frontend contract runs the JavaScript copies against the same fixture.
 func TestLinkCases(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "tests", "link_cases.json"))
 	if err != nil {

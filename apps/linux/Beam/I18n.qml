@@ -33,7 +33,9 @@ QtObject {
     let names = [String(Quickshell.env("LANGUAGE") || "").split(":")[0], Quickshell.env("LC_ALL"),
                  Quickshell.env("LC_MESSAGES"), Quickshell.env("LANG")]
     for (let i = 0; i < names.length; i++) {
-      let m = String(names[i] || "").match(/^([a-z]{2,3})(?:_([A-Z]{2}))?/)
+      let name = String(names[i] || "").trim()
+      if (/^(C|POSIX)(?:[.@]|$)/.test(name)) return "en"
+      let m = name.match(/^([a-z]{2,3})(?:_([A-Z]{2}))?/)
       if (m) return m[1] + (m[2] && m[1] === "pt" ? "-" + m[2] : "")
     }
     return ""

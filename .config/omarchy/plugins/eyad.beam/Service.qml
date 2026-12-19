@@ -272,8 +272,8 @@ Item {
   // (never a file, a link, a search or anything that went on its stdin), its exit code and
   // the last line it said on stderr, as a plugin line in beam's log. beam's own commands log
   // themselves too; this says the bar ran it, and catches what isn't beam.
-  // Words beam and its tools take as commands (tvcommon.COMMAND_WORDS, and beam log_name's
-  // lists): only these are named; anything else (a title, a word of a search) is "…"
+  // Words Beam recognizes as commands: only these are named; anything else (a title,
+  // a word of a search) is "…"
   readonly property var knownWords: [
     "--all", "--audio", "--extend", "--help", "--json", "--library", "--mirror", "--mode",
     "--no-audio", "--pos", "--scale", "--stdin", "-f", "-h", "-n", "adapters", "adb", "add", "app", "apps",

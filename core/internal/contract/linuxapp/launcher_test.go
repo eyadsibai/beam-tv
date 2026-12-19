@@ -124,6 +124,11 @@ func TestWindowFindsPackagedApp(t *testing.T) {
 func TestWindowFindsCheckoutApp(t *testing.T) {
 	linuxOnly(t)
 	h := choicesHome(t).Without("BEAM_APP_DIR")
+	alias := contract.Repo("apps", "linux", "open-window")
+	target, err := os.Readlink(alias)
+	if err != nil || target != "../../.local/bin/beam" {
+		t.Fatalf("checkout app lacks its native Beam alias: %q (%v)", target, err)
+	}
 	app := h.Path("apps/linux") // relative to the scratch executable in install/bin
 	if err := os.MkdirAll(app, 0700); err != nil {
 		t.Fatal(err)

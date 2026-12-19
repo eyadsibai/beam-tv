@@ -1,0 +1,622 @@
+//go:build linux
+
+package linuxapp
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/eyadsibai/beam-tv/core/internal/contract"
+)
+
+const fakeStatus = `{"tv":{"id":"living_room","backend":"lg","reachable":true,"on":true,"volume":12,"app":"com.webos.app.home","app_builtin":"home"},"speaker":{},"screen":{},"setup":{"configured":true},"scenes":[{"name":"movie","description":"Lights down"}],"tvs":[{"id":"living_room","kind":"lg","host":"127.250.250.250"}]}`
+
+const fakeBeam = `#!/bin/sh
+printf '%s\n' "beam $*" >> "$HOME/calls.log"
+case "$*" in
+  "status --json") cat "$HOME/status.json" ;;
+  *"apps --json"*) echo '{"apps":[{"id":"netflix","label":"Netflix","available":true}],"checked":true}' ;;
+  "tv pipe")
+    echo '{"ready":true,"pad":"pointer"}'
+    echo '{"power":"Active"}'
+    while IFS= read -r line; do printf 'pipe< %s\n' "$line" >> "$HOME/calls.log"; done ;;
+  "library list --json") echo '[]' ;;
+  "tv off"|"vol 34"|"vol 35")
+    if [ -e "$HOME/hold-actions" ]; then
+      : > "$HOME/action-started"
+      while [ ! -e "$HOME/release-action" ]; do sleep 0.05; done
+      : > "$HOME/action-done"
+    fi ;;
+  "tv youtube --stdin")
+    cat >/dev/null
+    if [ -e "$HOME/hold-actions" ]; then
+      : > "$HOME/action-started"
+      while [ ! -e "$HOME/release-action" ]; do sleep 0.05; done
+      : > "$HOME/action-done"
+    fi ;;
+  log*) cat >/dev/null ;;
+esac
+exit 0
+`
+
+const fakeCast = `#!/bin/sh
+printf '%s\n' "cast $*" >> "$HOME/calls.log"
+case "$1" in
+  watch) echo '{"state":"idle","queue":[],"index":-1,"position":0,"duration":0}'; exec sleep 600 ;;
+  videos) echo '[{"path":"/videos/Holiday.mkv","name":"Holiday.mkv","folder":"Videos","size":1048576,"mtime":0}]' ;;
+  thumbs) cat >/dev/null ;;
+  play|add)
+    cat >/dev/null
+    if [ -e "$HOME/hold-actions" ]; then
+      : > "$HOME/action-started"
+      while [ ! -e "$HOME/release-action" ]; do sleep 0.05; done
+      : > "$HOME/action-done"
+    fi ;;
+esac
+exit 0
+`
+
+var expectedWarnings = []string{"QFSFileEngine::open: No file name specified", "config watching disabled", "does not support setting window masks", "QString::arg: Argument missing", "Detected locale", "Quickshell was built against Qt"}
+
+type appState struct {
+	Windows         []string `json:"windows"`
+	Titles          []string `json:"titles"`
+	Language        string   `json:"language"`
+	RightToLeft     bool     `json:"rightToLeft"`
+	OmarchyTheme    bool     `json:"omarchyTheme"`
+	Background      string   `json:"background"`
+	TV              string   `json:"tv"`
+	Connected       bool     `json:"connected"`
+	Tint            string   `json:"tint"`
+	ReduceMotion    bool     `json:"reduceMotion"`
+	MotionQueryDone bool     `json:"motionQueryDone"`
+	ControlColor    string   `json:"controlColor"`
+}
+
+type smoke struct {
+	t             *testing.T
+	home, qs, app string
+	env           []string
+	proc          *exec.Cmd
+	done          chan struct{}
+	result        error
+	logFile       string
+}
+
+func needQuickshell(t *testing.T) string {
+	t.Helper()
+	qs, err := exec.LookPath("qs")
+	if err != nil {
+		qs, err = exec.LookPath("quickshell")
+	}
+	if err != nil {
+		if os.Getenv("BEAM_LINUX_APP_QS_REQUIRED") == "1" {
+			t.Fatal("the Linux app job requires Quickshell")
+		}
+		t.Skip("needs Quickshell (qs)")
+	}
+	return qs
+}
+
+func newSmoke(t *testing.T) *smoke {
+	t.Helper()
+	// Quickshell adds /quickshell/by-id/<id>/ipc.sock; keep the Unix socket
+	// path short even when a subtest has a long descriptive name.
+	home, err := os.MkdirTemp("", "beam-q-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.RemoveAll(home); err != nil {
+			t.Error(err)
+		}
+	})
+	s := &smoke{t: t, home: home, qs: needQuickshell(t), app: contract.Repo("apps", "linux"), logFile: filepath.Join(home, "qs.log")}
+	for _, dir := range []string{"bin", "config", "state", "cache", "data", "run", "tmp"} {
+		if err := os.Mkdir(filepath.Join(home, dir), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range []string{"sh", "cat", "sleep"} {
+		path, err := exec.LookPath(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(path, filepath.Join(home, "bin", name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(s.qs, filepath.Join(home, "bin", "qs")); err != nil {
+		t.Fatal(err)
+	}
+	s.write("bin/beam", fakeBeam, 0755)
+	s.write("bin/cast", fakeCast, 0755)
+	s.write("status.json", fakeStatus, 0600)
+	s.write("calls.log", "", 0600)
+	s.env = []string{"HOME=" + home, "PATH=" + filepath.Join(home, "bin"), "TMPDIR=" + filepath.Join(home, "tmp"),
+		"XDG_CONFIG_HOME=" + filepath.Join(home, "config"), "XDG_STATE_HOME=" + filepath.Join(home, "state"), "XDG_CACHE_HOME=" + filepath.Join(home, "cache"),
+		"XDG_DATA_HOME=" + filepath.Join(home, "data"), "XDG_RUNTIME_DIR=" + filepath.Join(home, "run"), "QT_QPA_PLATFORM=offscreen", "LANG=C.UTF-8",
+		"BEAM_NO_DISCOVERY=1", "OMARCHY_PATH=" + filepath.Join(home, "no-omarchy"), "DBUS_SESSION_BUS_ADDRESS=unix:path=" + filepath.Join(home, "run/bus"),
+		"DBUS_SYSTEM_BUS_ADDRESS=unix:path=" + filepath.Join(home, "run/bus"), "NO_COLOR=1"}
+	t.Cleanup(s.stop)
+	return s
+}
+
+func (s *smoke) write(name, text string, mode os.FileMode) {
+	s.t.Helper()
+	file := filepath.Join(s.home, name)
+	if err := os.MkdirAll(filepath.Dir(file), 0700); err != nil {
+		s.t.Fatal(err)
+	}
+	if err := os.WriteFile(file, []byte(text), mode); err != nil {
+		s.t.Fatal(err)
+	}
+}
+
+func (s *smoke) start(window string, extra ...string) {
+	s.t.Helper()
+	log, err := os.Create(s.logFile)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	s.proc = exec.Command(s.qs, "-p", s.app)
+	s.proc.Env = append(append(slices.Clone(s.env), "BEAM_WINDOW="+window), extra...)
+	s.proc.Stdout, s.proc.Stderr = log, log
+	s.proc.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if err := s.proc.Start(); err != nil {
+		log.Close()
+		s.t.Fatal(err)
+	}
+	s.done = make(chan struct{})
+	go func() {
+		s.result = s.proc.Wait()
+		log.Close()
+		close(s.done)
+	}()
+}
+
+func (s *smoke) stop() {
+	if s.proc == nil || s.done == nil {
+		return
+	}
+	select {
+	case <-s.done:
+		return
+	default:
+	}
+	_ = syscall.Kill(-s.proc.Process.Pid, syscall.SIGKILL)
+	select {
+	case <-s.done:
+	case <-time.After(10 * time.Second):
+		s.t.Error("Quickshell did not exit during cleanup")
+	}
+}
+
+func (s *smoke) log() string {
+	b, _ := os.ReadFile(s.logFile)
+	return string(b)
+}
+func (s *smoke) calls() string {
+	b, _ := os.ReadFile(filepath.Join(s.home, "calls.log"))
+	return string(b)
+}
+func (s *smoke) exists(file string) bool {
+	_, err := os.Stat(filepath.Join(s.home, file))
+	return err == nil
+}
+
+func (s *smoke) ipc(args ...string) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, s.qs, append([]string{"-p", s.app, "ipc", "call", "beam"}, args...)...)
+	cmd.Env = s.env
+	out, err := cmd.Output()
+	return strings.TrimSpace(string(out)), err
+}
+
+func (s *smoke) call(args ...string) {
+	s.t.Helper()
+	if out, err := s.ipc(args...); err != nil {
+		s.t.Fatalf("IPC %v: %v (%s)\n%s", args, err, out, s.log())
+	}
+}
+
+func (s *smoke) waitFor(what string, check func(appState) bool) appState {
+	s.t.Helper()
+	end := time.Now().Add(30 * time.Second)
+	var last string
+	for time.Now().Before(end) {
+		select {
+		case <-s.done:
+			s.t.Fatalf("Quickshell exited waiting for %s: %v\n%s", what, s.result, s.log())
+		default:
+		}
+		out, err := s.ipc("state")
+		last = out
+		if err == nil {
+			var state appState
+			if json.Unmarshal([]byte(out), &state) == nil && check(state) {
+				return state
+			}
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	s.t.Fatalf("no %s; last state %q\n%s", what, last, s.log())
+	return appState{}
+}
+
+func (s *smoke) waitExit(extraWarnings ...string) {
+	s.t.Helper()
+	select {
+	case <-s.done:
+		if s.result != nil {
+			s.t.Fatalf("Quickshell exited: %v\n%s", s.result, s.log())
+		}
+	case <-time.After(20 * time.Second):
+		s.t.Fatalf("Quickshell did not quit\n%s", s.log())
+	}
+	allowed := append(slices.Clone(expectedWarnings), extraWarnings...)
+	warning := regexp.MustCompile(`\b(WARN|ERROR|FATAL)\b`)
+	for _, line := range strings.Split(s.log(), "\n") {
+		if warning.MatchString(line) && !slices.ContainsFunc(allowed, func(w string) bool { return strings.Contains(line, w) }) {
+			s.t.Errorf("unexpected Quickshell output: %s", line)
+		}
+	}
+}
+
+func (s *smoke) quit() { s.t.Helper(); s.call("close"); s.waitExit() }
+
+func requireCalls(t *testing.T, s *smoke, calls ...string) {
+	t.Helper()
+	end := time.Now().Add(10 * time.Second)
+	for time.Now().Before(end) {
+		text := s.calls()
+		if slices.ContainsFunc(calls, func(c string) bool { return !slices.Contains(strings.Split(text, "\n"), c) }) {
+			time.Sleep(100 * time.Millisecond)
+			continue
+		}
+		return
+	}
+	t.Errorf("expected calls %v, got %s", calls, s.calls())
+}
+
+func TestSmokeRemoteThenCaster(t *testing.T) {
+	s := newSmoke(t)
+	s.start("remote")
+	state := s.waitFor("connection to the TV", func(state appState) bool { return state.Connected })
+	if !slices.Equal(state.Windows, []string{"remote"}) || !slices.Equal(state.Titles, []string{"TV remote"}) || state.TV != "living_room" || state.RightToLeft {
+		t.Fatalf("remote state %#v", state)
+	}
+	requireCalls(t, s, "beam status --json", "beam tv pipe", "cast watch", "beam -t living_room apps --json")
+	s.call("open", "cast")
+	state = s.waitFor("caster", func(state appState) bool { return slices.Equal(state.Windows, []string{"remote", "cast"}) })
+	if !slices.Equal(state.Titles, []string{"TV remote", "Cast"}) {
+		t.Errorf("titles %v", state.Titles)
+	}
+	requireCalls(t, s, "cast videos", "beam library list --json")
+	s.quit()
+}
+
+func TestSmokeClosingLastWindowQuits(t *testing.T) {
+	s := newSmoke(t)
+	s.start("cast")
+	s.waitFor("caster", func(state appState) bool { return slices.Equal(state.Windows, []string{"cast"}) })
+	if strings.Contains(s.calls(), "beam tv pipe") {
+		t.Error("caster alone opened TV pipe")
+	}
+	s.call("toggle", "cast")
+	s.waitExit()
+}
+
+func TestSmokeArabicAndOmarchyLanguage(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		extra   []string
+		omarchy bool
+	}{{"locale", []string{"LANGUAGE=ar"}, false}, {"omarchy", []string{"LANGUAGE=en"}, true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newSmoke(t)
+			if tc.omarchy {
+				s.write("config/omarchy/language", "ar\n", 0600)
+			}
+			s.start("remote", tc.extra...)
+			state := s.waitFor("connection", func(state appState) bool { return state.Connected })
+			var stringsAR map[string]any
+			if err := json.Unmarshal([]byte(readSource(t, "apps", "linux", "i18n", "ar.json")), &stringsAR); err != nil {
+				t.Fatal(err)
+			}
+			if state.Language != "ar" || !state.RightToLeft || !slices.Equal(state.Titles, []string{stringsAR["remote.windowTitle"].(string)}) {
+				t.Fatalf("Arabic state %#v", state)
+			}
+			s.quit()
+		})
+	}
+}
+
+func TestSmokeThemePalette(t *testing.T) {
+	s := newSmoke(t)
+	s.start("remote")
+	state := s.waitFor("connection", func(state appState) bool { return state.Connected })
+	if state.OmarchyTheme || state.Background != "#0e0c09" {
+		t.Errorf("default palette %#v", state)
+	}
+	s.quit()
+	s.write(".local/state/omarchy/current/theme/colors.toml", `foreground = "#c0caf5"
+background = "#1a1b26"
+accent = "#7aa2f7"
+`, 0600)
+	s.start("remote")
+	state = s.waitFor("connection", func(state appState) bool { return state.Connected })
+	if !state.OmarchyTheme || state.Background != "#1a1b26" {
+		t.Errorf("Omarchy palette %#v", state)
+	}
+	s.quit()
+}
+
+// Copy just the app sources for extra test-only IPC probes; the production app
+// keeps its normal public interface and never exposes a test action.
+func (s *smoke) withProbes() {
+	s.t.Helper()
+	source := s.app
+	s.app = filepath.Join(s.home, "app")
+	err := filepath.WalkDir(source, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(source, path)
+		if err != nil {
+			return err
+		}
+		dest := filepath.Join(s.app, rel)
+		if entry.IsDir() {
+			return os.MkdirAll(dest, 0700)
+		}
+		if !entry.Type().IsRegular() {
+			return nil
+		}
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(dest, b, 0600)
+	})
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	path := filepath.Join(s.app, "shell.qml")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	text := string(raw)
+	needle := `    function state(): string {`
+	if !strings.Contains(text, needle) {
+		s.t.Fatal("missing state IPC")
+	}
+	text = strings.Replace(text, needle, `    function testAction(kind: string): void {
+      if (kind === "power") media.setTvPower(false)
+      else if (kind === "volume") media.setVolume(34)
+      else if (kind === "volume-queue") { media.runVolume(["vol", "34"]); media.runVolume(["vol", "35"]) }
+      else if (kind === "youtube") media.playYouTubeLink("https://youtu.be/dQw4w9WgXcQ")
+      else if (kind === "cast") media.castInput(["play"], ["/videos/Holiday.mkv"])
+      app.remoteOpen = false
+      app.casterOpen = false
+    }
+`+needle, 1)
+	text = strings.Replace(text, `        language: I18n.language,`, `        tint: String(Style.normalFillFor(Style.foreground, Style.accent)), reduceMotion: Style.reduceMotion,
+        motionQueryDone: !Style.hyprctl.running, controlColor: String(Style.shellValues["controls.normal-color"] || ""),
+        language: I18n.language,`, 1)
+	if err := os.WriteFile(path, []byte(text), 0600); err != nil {
+		s.t.Fatal(err)
+	}
+}
+
+func TestReviewCLocaleWinsOverLowerPriority(t *testing.T) {
+	for _, name := range []string{"C.UTF-8", "POSIX"} {
+		t.Run(name, func(t *testing.T) {
+			s := newSmoke(t)
+			s.start("remote", "LANGUAGE=", "LC_ALL="+name, "LANG=ar_SA.UTF-8")
+			state := s.waitFor("connection", func(state appState) bool { return state.Connected })
+			if state.Language != "en" || state.RightToLeft {
+				t.Errorf("%s locale chose %#v", name, state)
+			}
+			s.quit()
+		})
+	}
+}
+
+func TestReviewHexThemeControlTintAndAnimation(t *testing.T) {
+	s := newSmoke(t)
+	s.withProbes()
+	s.write(".config/omarchy/shell.toml", `[controls]
+normal-color = "#aabbcc"
+normal-fill-alpha = 0.25
+`, 0600)
+	s.write("bin/hyprctl", `#!/bin/sh
+[ -n "$HOME" ] && : > "$HOME/hypr-query"
+printf '%s\n\n%s\n' '{"option":"decoration:rounding","int":8}' '{"option":"animations:enabled","int":0}'
+`, 0755)
+	s.start("remote", "HYPRLAND_INSTANCE_SIGNATURE=sim-linuxapp")
+	state := s.waitFor("connected with theme values", func(state appState) bool {
+		return state.Connected && state.MotionQueryDone && s.exists("hypr-query") && state.ControlColor == "#aabbcc"
+	})
+	if state.Tint != "#40aabbcc" {
+		t.Errorf("hex theme tint %q; want #40aabbcc", state.Tint)
+	}
+	if !state.ReduceMotion {
+		t.Error("Hyprland disabled animations, but app still animates")
+	}
+	s.quit()
+}
+
+func TestReviewThemeRemovalRestoresDefaults(t *testing.T) {
+	s := newSmoke(t)
+	theme := ".local/state/omarchy/current/theme/colors.toml"
+	s.write(theme, `background = "#1a1b26"`, 0600)
+	s.start("remote")
+	s.waitFor("theme loaded", func(state appState) bool {
+		return state.Connected && state.OmarchyTheme && state.Background == "#1a1b26"
+	})
+	if err := os.Remove(filepath.Join(s.home, theme)); err != nil {
+		t.Fatal(err)
+	}
+	s.waitFor("default theme restored", func(state appState) bool { return !state.OmarchyTheme && state.Background == "#0e0c09" })
+	s.quit()
+}
+
+func TestReviewClosingWindowsLetsAcceptedActionsFinish(t *testing.T) {
+	for _, kind := range []string{"power", "volume", "volume-queue", "youtube", "cast"} {
+		t.Run(kind, func(t *testing.T) {
+			s := newSmoke(t)
+			s.withProbes()
+			s.write("hold-actions", "", 0600)
+			s.start("remote")
+			s.waitFor("connection", func(state appState) bool { return state.Connected })
+			s.call("testAction", kind)
+			s.waitFor("last window closed, action still running", func(state appState) bool { return len(state.Windows) == 0 && s.exists("action-started") })
+			s.write("release-action", "", 0600)
+			s.waitExit()
+			if !s.exists("action-done") {
+				t.Error("app quit before accepted action finished")
+			}
+			if kind == "volume-queue" && !strings.Contains(s.calls(), "beam vol 35\n") {
+				t.Errorf("queued volume command was lost: %s", s.calls())
+			}
+		})
+	}
+}
+
+func TestReviewReopenDuringAcceptedAction(t *testing.T) {
+	s := newSmoke(t)
+	s.withProbes()
+	s.write("hold-actions", "", 0600)
+	s.start("remote")
+	s.waitFor("connection", func(state appState) bool { return state.Connected })
+	s.call("testAction", "power")
+	s.waitFor("last window closed, action still running", func(state appState) bool { return len(state.Windows) == 0 && s.exists("action-started") })
+	s.call("open", "remote")
+	s.write("release-action", "", 0600)
+	s.waitFor("reopened remote after action", func(state appState) bool {
+		return slices.Equal(state.Windows, []string{"remote"}) && s.exists("action-done")
+	})
+	s.quit()
+}
+
+func (s *smoke) copies() []int {
+	s.t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, s.qs, "-p", s.app, "list", "-j")
+	cmd.Env = s.env
+	out, err := cmd.Output()
+	if err != nil {
+		return nil
+	}
+	var rows []struct {
+		PID int `json:"pid"`
+	}
+	if json.Unmarshal(out, &rows) != nil {
+		return nil
+	}
+	var pids []int
+	for _, row := range rows {
+		pids = append(pids, row.PID)
+	}
+	return pids
+}
+
+func (s *smoke) stopDetached() {
+	_, _ = s.ipc("close")
+	end := time.Now().Add(10 * time.Second)
+	for time.Now().Before(end) {
+		if len(s.copies()) == 0 {
+			return
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	for _, pid := range s.copies() {
+		// Only processes that belong to this test's private runtime directory.
+		env, err := os.ReadFile(filepath.Join("/proc", strconv.Itoa(pid), "environ"))
+		if err == nil && slices.Contains(strings.Split(string(env), "\x00"), "XDG_RUNTIME_DIR="+filepath.Join(s.home, "run")) {
+			_ = syscall.Kill(pid, syscall.SIGKILL)
+		} else {
+			s.t.Errorf("refused to stop an app outside the scratch runtime: %d", pid)
+		}
+	}
+}
+
+func TestTwoOpensStartOne(t *testing.T) {
+	s := newSmoke(t)
+	t.Cleanup(s.stopDetached)
+	// The real built Beam starts Quickshell. Its child's PATH resolves only the
+	// fixture beam/cast for actual app actions, so no simulator or device is needed.
+	h := contract.New(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	var cmds []*exec.Cmd
+	var outputs []*bytes.Buffer
+	for _, window := range []string{"remote", "cast"} {
+		cmd := exec.CommandContext(ctx, h.Path("install/bin/beam"), window, "--window")
+		cmd.Env = append(slices.Clone(s.env), "BEAM_APP_DIR="+s.app)
+		out := new(bytes.Buffer)
+		cmd.Stdout, cmd.Stderr = out, out
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		cmds = append(cmds, cmd)
+		outputs = append(outputs, out)
+	}
+	for i, cmd := range cmds {
+		if err := cmd.Wait(); err != nil {
+			t.Fatalf("concurrent open: %v %s", err, outputs[i].String())
+		}
+	}
+	if got := s.copies(); len(got) != 1 {
+		t.Fatalf("want one Quickshell copy, got %v", got)
+	}
+	state, err := s.ipc("state")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var parsed appState
+	if err = json.Unmarshal([]byte(state), &parsed); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(parsed.Windows, []string{"remote", "cast"}) {
+		t.Errorf("both windows did not open: %s", state)
+	}
+}
+
+// Process launch itself can fail without emitting onExited. A failed accepted action must
+// release its pending flag, while the private fixture PATH forbids finding a real CLI.
+func TestReviewFailedActionStartupDoesNotHoldApp(t *testing.T) {
+	for _, tc := range []struct{ kind, tool string }{{"power", "beam"}, {"volume", "beam"}, {"youtube", "beam"}, {"cast", "cast"}} {
+		t.Run(tc.kind, func(t *testing.T) {
+			s := newSmoke(t)
+			s.withProbes()
+			s.start("remote")
+			s.waitFor("connection", func(state appState) bool { return state.Connected })
+			if err := os.Remove(filepath.Join(s.home, "bin", tc.tool)); err != nil {
+				t.Fatal(err)
+			}
+			s.call("testAction", tc.kind)
+			const missing = "Process failed to start, likely because the binary could not be found"
+			s.waitExit(missing)
+			if !strings.Contains(s.log(), missing) {
+				t.Error("failed-start witness never attempted the missing command")
+			}
+		})
+	}
+}

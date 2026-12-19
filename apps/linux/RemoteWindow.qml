@@ -744,7 +744,7 @@ FloatingWindow {
             onReleased: function(v) { win.svc.setVolume(v) }
             onRightClicked: win.svc.toggleMute()
             HoverHandler { id: volumeHover }
-            PanelToolTip {
+            Tip {
               visible: volumeHover.hovered && !volumeSlider.dragging
               text: win.shortcutTip(strings.t("remote.help.volume"), "+  −")
               fontFamily: win.fontFamily
@@ -828,7 +828,7 @@ FloatingWindow {
             placeholderText: win.typingToGrid ? strings.t("remote.type.searchApp").arg(win.tvGrid) : strings.t("remote.type.placeholder")
             onTextChanged: win.syncText(text)
             onActiveFocusChanged: if (activeFocus) win.backspaceDeletes = false
-            PanelToolTip {
+            Tip {
               visible: typeBox.hovered && !typeBox.activeFocus
               text: win.shortcutTip(strings.t("remote.help.type"), "/  t")
               fontFamily: win.fontFamily
@@ -1150,7 +1150,7 @@ FloatingWindow {
               font.pixelSize: Style.font.caption
             }
 
-            PanelToolTip {
+            Tip {
               visible: pad.containsMouse && !pad.pressed && !win.padOn
               text: win.shortcutTip(strings.t("remote.help.touchpad"), "c") + "\n" + win.shortcutTip(strings.t("remote.help.speed"), "[  ]")
               fontFamily: win.fontFamily
@@ -1530,7 +1530,7 @@ FloatingWindow {
             placeholderText: (win.svc.videos || []).length > 0
               ? strings.tn("remote.cast.search", win.svc.videos.length).arg(I18n.formatNumber(win.svc.videos.length))
               : strings.t("remote.cast.noVideos")
-            PanelToolTip {
+            Tip {
               visible: videoSearch.hovered && !videoSearch.activeFocus
               text: win.shortcutTip(strings.t("remote.help.search"), "/  t")
               fontFamily: win.fontFamily

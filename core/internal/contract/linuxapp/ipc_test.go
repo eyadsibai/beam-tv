@@ -90,7 +90,7 @@ func TestNativeWindowStartsAndWaitsForRequestedWindow(t *testing.T) {
 	fakeQS(h, false, true)
 	h.File("qs-wrong-window", "", 0600)
 	h.Beam("remote", "--window", "--toggle").Want(0, "", "")
-	if got := callLog(t, h); got != "|-p APP ipc call beam toggle remote\n|-p APP ipc call beam open remote\nremote|--no-duplicate --daemonize -p APP\n" {
+	if got := callLog(t, h); got != "|-p APP ipc call beam toggle remote\n|-p APP ipc call beam open remote\nremote|--no-duplicate --daemonize -p APP\n|-p APP ipc call beam open remote\n" {
 		t.Errorf("qs calls %q", got)
 	}
 	states, err := os.ReadFile(h.Path("qs-state-calls"))
@@ -152,10 +152,32 @@ func TestNativeWindowAlias(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.Run("../install/app/open-window", "cast").Want(0, "", "")
+	h.Run("beam-core", "open-window", "remote").Want(0, "", "")
 	for _, args := range [][]string{{"tv"}, {"remote", "--toggle", "--check"}, {"remote", "--big"}} {
 		h.Run("../install/app/open-window", args...).Want(2, "", "usage: open-window <remote|cast> [--toggle | --check]\n")
 	}
-	if got := callLog(t, h); got != "|-p APP ipc call beam open cast\n" {
+	if got := callLog(t, h); got != "|-p APP ipc call beam open cast\n|-p APP ipc call beam open remote\n" {
 		t.Errorf("qs calls %q", got)
+	}
+}
+
+func TestReviewLocklessStartupForwardsTheRequestedWindow(t *testing.T) {
+	linuxOnly(t)
+	h := appHome(t)
+	h.File("blocked", "", 0600)
+	// A competing caster wins --no-duplicate. Its IPC is available, but the remote
+	// exists only if the launcher forwards an idempotent open after startup.
+	h.Stub("qs", `case "$*" in
+  *" ipc call beam state")
+    if [ -e "$HOME/remote-open" ]; then echo '{"windows":["cast","remote"]}'; else echo '{"windows":["cast"]}'; fi ;;
+  *" ipc call beam open remote")
+    [ -e "$HOME/caster-up" ] || exit 255
+    : > "$HOME/remote-open" ;;
+  *"--daemonize"*) : > "$HOME/caster-up" ;;
+  *) exit 1 ;;
+esac`)
+	h.With("XDG_RUNTIME_DIR="+h.Path("blocked/run")).Beam("remote", "--window").Want(0, "", "")
+	if _, err := os.Stat(h.Path("remote-open")); err != nil {
+		t.Fatalf("startup never forwarded the remote request: %v", err)
 	}
 }

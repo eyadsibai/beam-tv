@@ -28,10 +28,19 @@ func OpenWindow(args []string) int {
 		fmt.Fprintln(os.Stderr, "beam: on a Mac, the remote and the caster are in the Mac app (Beam, in the menu bar)")
 		return 1
 	}
+	if filepath.Base(os.Args[0]) == "beam-core" {
+		// The multi-call compatibility command uses the ordinary app discovery,
+		// since beam-core itself is not located alongside the app's QML.
+		b := &beam{stdout: os.Stdout, stderr: os.Stderr, executable: executablePath()}
+		return b.openWindow(context.Background(), args[0], args[1:])
+	}
 	entry, err := exec.LookPath(os.Args[0])
 	if err == nil {
 		var dir string
-		dir, err = filepath.Abs(filepath.Dir(entry))
+		dir, err = filepath.EvalSymlinks(filepath.Dir(entry))
+		if err == nil {
+			dir, err = filepath.Abs(dir)
+		}
 		if err == nil && hasWindowApp(dir) {
 			return launchWindow(context.Background(), dir, args[0], args[1:], os.Environ(), os.Stdout, os.Stderr)
 		}
@@ -102,19 +111,24 @@ func launchWindow(ctx context.Context, dir, window string, args, env []string, s
 	defer cancel()
 	cmd := command(startup, "--no-duplicate", "--daemonize", "-p", dir)
 	cmd.Env = append(slices.Clone(env), "BEAM_WINDOW="+window)
-	if err := cmd.Run(); err == nil {
-		for startup.Err() == nil {
-			var state struct {
-				Windows []string `json:"windows"`
-			}
-			out, err := command(startup, "-p", dir, "ipc", "call", "beam", "state").Output()
-			if err == nil && json.Unmarshal(out, &state) == nil && slices.Contains(state.Windows, window) {
+	// Another launcher can win --no-duplicate when the lock was unavailable.
+	// Regardless of the daemonize status, ask an existing app to open the missing
+	// window. Repeating open is safe here; repeating toggle would close it.
+	_ = cmd.Run()
+	for startup.Err() == nil {
+		var state struct {
+			Windows []string `json:"windows"`
+		}
+		out, err := command(startup, "-p", dir, "ipc", "call", "beam", "state").Output()
+		if err == nil && json.Unmarshal(out, &state) == nil {
+			if slices.Contains(state.Windows, window) {
 				return 0
 			}
-			select {
-			case <-startup.Done():
-			case <-time.After(200 * time.Millisecond):
-			}
+			_ = command(startup, "-p", dir, "ipc", "call", "beam", "open", window).Run()
+		}
+		select {
+		case <-startup.Done():
+		case <-time.After(200 * time.Millisecond):
 		}
 	}
 	fmt.Fprintf(stderr, "beam: Quickshell didn't start the %s window; see: qs log -p %s\n", window, dir)

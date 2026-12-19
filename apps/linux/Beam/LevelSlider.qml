@@ -108,7 +108,6 @@ Item {
       if (mouse.button !== Qt.LeftButton) return
       root.dragging = false
       root.released(root.liveValue)
-      root.liveValue = root.value
     }
     onCanceled: {
       if (!root.dragging) return

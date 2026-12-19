@@ -59,7 +59,18 @@ Item {
   // the Mac; a webOS screen that isn't an app (Live TV, Home, ...) comes translated.
   readonly property string appName: tv.app_builtin ? strings.t("service.app." + tv.app_builtin)
       : String(tv.app_name || (tv.app && tv.app !== "?" ? tv.app : ""))
-  readonly property bool busy: actionProcess.running
+  readonly property bool busy: actionAccepted || actionProcess.running
+  // Window closure must not interrupt accepted actions. Polling and cast watching
+  // are deliberately absent: they last for the lifetime of the app.
+  readonly property bool pendingActions: busy || youtubeAccepted || youtubeProcess.running
+      || volumeAccepted || volumeProcess.running || volumeDebounce.running
+      || _pendingVolume !== null || _pendingSteps !== 0 || stdinJobs > 0
+  // Process.running becomes true asynchronously. Mark an accepted action before
+  // starting the process, so closing a window in that same event cannot kill it.
+  property bool actionAccepted: false
+  property bool youtubeAccepted: false
+  property bool volumeAccepted: false
+  property int stdinJobs: 0
   property string runningLabel: ""
   // What the running action is, for showing a spinner in the right place:
   // "power", "screen", "scene", "key", or "" when nothing runs.
@@ -146,7 +157,7 @@ Item {
   // Long-running actions (power, scenes, playback): one at a time. Returns whether it
   // started, so a caller shows its result early only for an action that's really running.
   function run(args, label, kind) {
-    if (actionProcess.running) {
+    if (busy) {
       actionStatus = strings.t("service.stillRunning").arg(runningLabel)
       statusClear.restart()
       return false
@@ -156,6 +167,8 @@ Item {
     actionStatus = strings.t("service.running").arg(runningLabel)
     lastError = ""
     errorHold.stop()
+    actionAccepted = true
+    actionProcess.began = false
     actionProcess.command = ["beam"].concat(args)
     actionProcess.running = true
     return true
@@ -184,7 +197,7 @@ Item {
   }
   function nudgeVolume(delta) {
     if (volumeLevel) setVolume(volume + delta)
-    else if (volumeProcess.running) _pendingSteps += delta > 0 ? 1 : -1   // every press counts
+    else if (volumeAccepted || volumeProcess.running) _pendingSteps += delta > 0 ? 1 : -1   // every press counts
     else runVolume(["vol", delta > 0 ? "up" : "down"])
   }
   function toggleMute() {
@@ -195,7 +208,9 @@ Item {
   function runVolume(args) {
     lastError = ""   // the next action clears an earlier one's failure
     errorHold.stop()
-    if (volumeProcess.running) { _pendingVolume = args; return }
+    if (volumeAccepted || volumeProcess.running) { _pendingVolume = args; return }
+    volumeAccepted = true
+    volumeProcess.began = false
     volumeProcess.command = ["beam"].concat(args)
     volumeProcess.running = true
   }
@@ -222,15 +237,15 @@ Item {
       command: ["cast"].concat(args, ["--stdin"]),
       input: targets.join("\n") + "\n"
     })
-    if (job) job.running = true
+    if (job) { stdinJobs++; job.running = true }
   }
   // ---- beam's log (beam logs) ----
   // A process the plugin ran failed: the words of its command that are plainly command words
   // (never a file, a link, a search or anything that went on its stdin), its exit code and
   // the last line it said on stderr, as a plugin line in beam's log. beam's own commands log
   // themselves too; this says the bar ran it, and catches what isn't beam.
-  // Words beam and its tools take as commands (tvcommon.COMMAND_WORDS, and beam log_name's
-  // lists): only these are named; anything else (a title, a word of a search) is "…"
+  // Words Beam recognizes as commands: only these are named; anything else (a title,
+  // a word of a search) is "…"
   readonly property var knownWords: [
     "--all", "--audio", "--extend", "--help", "--json", "--library", "--mirror", "--mode",
     "--no-audio", "--pos", "--scale", "--stdin", "-f", "-h", "-n", "adapters", "adb", "add", "app", "apps",
@@ -319,7 +334,7 @@ Item {
   }
 
   function cast(path) { if (path) castInput(["play"], [path]) }
-  // ---- pasted links: core/internal/shared/youtube's rules; tests/test_links.py checks every copy agrees ----
+  // ---- pasted links: core/internal/shared/youtube's rules; the Go frontend contract checks every copy agrees ----
   // What a box holds: "" (not a link), "web" (any other link: cast it), "youtube" (a video:
   // the TV's YouTube app) or "youtubeNoVideo" (a YouTube link with no video in it).
   function linkKind(text) {
@@ -361,13 +376,15 @@ Item {
   property string youtubeStatus: ""
   function playYouTubeLink(link) {
     if (!link) return false
-    if (youtubeProcess.running) {
+    if (youtubeAccepted || youtubeProcess.running) {
       youtubeStatus = strings.t("service.youtube.busy")
       return false
     }
     youtubeStatus = strings.t("remote.yt.startingLink")
     lastError = ""
     errorHold.stop()
+    youtubeAccepted = true
+    youtubeProcess.began = false
     youtubeProcess.input = link
     youtubeProcess.stdinEnabled = true
     youtubeProcess.running = true
@@ -470,10 +487,17 @@ Item {
     Process {
       property string input: ""
       property bool began: false
+      property bool done: false
+      function finish() {
+        if (done) return
+        done = true
+        root.stdinJobs = Math.max(0, root.stdinJobs - 1)
+        destroy()
+      }
       stdinEnabled: true
       onStarted: { began = true; write(input); stdinEnabled = false }
-      onExited: function(code) { if (code !== 0) root.logFailure(command, code, ""); destroy() }
-      onRunningChanged: if (!running && !began) destroy()
+      onExited: function(code) { if (code !== 0) root.logFailure(command, code, ""); finish() }
+      onRunningChanged: if (!running && !began) finish()
     }
   }
 
@@ -565,6 +589,9 @@ Item {
 
   Process {
     id: actionProcess
+    property bool began: false
+    onStarted: began = true
+    onRunningChanged: if (!running && !began) root.actionAccepted = false
     stdout: StdioCollector { waitForEnd: true }
     stderr: StdioCollector { id: actionErr; waitForEnd: true }
     onExited: function(code) {
@@ -578,6 +605,7 @@ Item {
         root._tvPower = -1
       }
       root.actionKind = ""
+      root.actionAccepted = false
       delayedRefresh.restart()
     }
   }
@@ -585,8 +613,10 @@ Item {
   Process {
     id: youtubeProcess
     property string input: ""
+    property bool began: false
     command: ["beam", "tv", "youtube", "--stdin"]
-    onStarted: { write(input + "\n"); stdinEnabled = false }
+    onStarted: { began = true; write(input + "\n"); stdinEnabled = false }
+    onRunningChanged: if (!running && !began) root.youtubeAccepted = false
     // What holds it up, as the remote shows it
     stdout: SplitParser {
       onRead: function(line) {
@@ -605,12 +635,20 @@ Item {
         root.youtubeStatus = strings.t("remote.yt.playing")
         youtubeStatusClear.restart()
       }
+      root.youtubeAccepted = false
     }
   }
   Timer { id: youtubeStatusClear; interval: 5000; onTriggered: if (!youtubeProcess.running) root.youtubeStatus = "" }
 
   Process {
     id: volumeProcess
+    property bool began: false
+    onStarted: began = true
+    onRunningChanged: if (!running && !began) {
+      root.volumeAccepted = false
+      root._pendingVolume = null
+      root._pendingSteps = 0
+    }
     stderr: StdioCollector { id: volumeErr; waitForEnd: true }
     onExited: function(code) {
       if (code !== 0) root.logFailure(command, code, volumeErr.text)
@@ -618,6 +656,7 @@ Item {
         let lines = String(volumeErr.text || "").trim().split("\n")
         root.holdError(lines[lines.length - 1] || (root.hasSonos ? strings.t("service.speakerNoAnswer").arg(root.speakerBrand) : strings.t("service.tvNoAnswer")))
       }
+      root.volumeAccepted = false
       if (root._pendingVolume) {
         let next = root._pendingVolume
         root._pendingVolume = null

@@ -41,7 +41,12 @@ QtObject {
     if (role === "accent") return accent
     if (role === "urgent") return urgent
     if (role === "transparent") return Qt.rgba(0, 0, 0, 0)
-    return /^#([0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(t) ? t : fallback
+    if (!/^#([0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(t)) return fallback
+    // QML's eight-digit hex colours put the alpha first. Convert to a colour
+    // value so callers can read its red, green and blue channels.
+    let n = parseInt(t.slice(1), 16)
+    return Qt.rgba((n >>> 16 & 255) / 255, (n >>> 8 & 255) / 255,
+                   (n & 255) / 255, t.length === 9 ? (n >>> 24) / 255 : 1)
   }
   function alpha(c, a) { return Qt.rgba(c.r, c.g, c.b, a) }
 
@@ -166,6 +171,13 @@ QtObject {
     watchChanges: true
     printErrors: false
     onLoaded: { found = true; root.loadColors(text()) }
+    onLoadFailed: {
+      found = false
+      root.foreground = root.defaults.foreground
+      root.background = root.defaults.background
+      root.accent = root.defaults.accent
+      root.urgent = root.defaults.urgent
+    }
     onFileChanged: reload()
   }
   property FileView shellFile: FileView {
@@ -197,7 +209,7 @@ QtObject {
           try {
             let o = JSON.parse(chunk)
             if (o.option === "decoration:rounding" && isFinite(Number(o.int)) && o.int >= 0) root.cornerRadius = o.int
-            else if (o.option === "animations:enabled") root.reduceMotion = o.bool === false
+            else if (o.option === "animations:enabled") root.reduceMotion = o.int === 0 || o.bool === false
           } catch (e) {}
         })
       }

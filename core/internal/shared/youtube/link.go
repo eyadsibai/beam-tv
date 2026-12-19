@@ -11,9 +11,9 @@ import (
 // A pasted YouTube link: its video id, or why it has none. Every driver that plays a
 // link reads it this way (LG's DIAL, Samsung's deep link).
 
-// These are the rules for a pasted YouTube link, which the Python tvcommon had first. The bar
-// (Service.qml), beam web's page (web.html) and the Mac app (Shell.swift) copy them, and
-// tests/test_links.py runs every copy on the same links (tests/link_cases.json).
+// These are the rules for a pasted YouTube link, which the Python tvcommon had first. The Linux app
+// (apps/linux/Service.qml) and beam web's page (web.html) copy them. The Go frontend
+// contract runs their JavaScript against the same links (tests/link_cases.json).
 // The key is matched in any case, as the host is; the id keeps its case.
 const idKey = `(?:[?&][vV]=|[yY][oO][uU][tT][uU]\.[bB][eE]/|/[sS][hH][oO][rR][tT][sS]/|/[eE][mM][bB][eE][dD]/|/[lL][iI][vV][eE]/)`
 

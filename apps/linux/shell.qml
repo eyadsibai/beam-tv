@@ -4,10 +4,10 @@ import Quickshell.Io
 import qs.Beam
 
 // Beam's remote app for Linux: the remote and the caster windows, run by Quickshell
-// (qs -p <this folder>). `beam remote --window` and `beam cast --window` open it, through
-// ./open-window; the Omarchy bar plugin's Remote and Cast buttons run those.
+// (qs -p <this folder>). `beam remote --window` and `beam cast --window` open it;
+// the Omarchy bar plugin's Remote and Cast buttons run those.
 //
-// One copy runs at a time: open-window asks a running one to show a window (the IPC
+// One copy runs at a time: Beam asks a running one to show a window (the IPC
 // below), and starts one only when there's none. BEAM_WINDOW says which window a new
 // one opens. It quits once both windows are closed.
 ShellRoot {
@@ -17,13 +17,21 @@ ShellRoot {
   property bool casterOpen: Quickshell.env("BEAM_WINDOW") === "cast"
   onRemoteOpenChanged: quitIfDone()
   onCasterOpenChanged: quitIfDone()
-  function quitIfDone() { if (!remoteOpen && !casterOpen) Qt.callLater(Qt.quit) }
+  function quitIfDone() {
+    if (remoteOpen || casterOpen || !media || media.pendingActions) return
+    // A queued volume command can follow its predecessor, and a new IPC request
+    // can reopen a window before this deferred callback. Recheck both.
+    Qt.callLater(function() {
+      if (!app.remoteOpen && !app.casterOpen && !media.pendingActions) Qt.quit()
+    })
+  }
 
   // A window is open the whole time this runs: poll fast, and follow casting
   Service {
     id: media
     fastPolling: true
     watchCast: true
+    onPendingActionsChanged: app.quitIfDone()
     Component.onCompleted: refresh()
   }
 
