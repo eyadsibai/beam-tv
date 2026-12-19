@@ -36,7 +36,7 @@ func command(args ...string) *exec.Cmd {
 }
 
 // Its options and its first line are the Python simulator's, which
-// tests/contract/speaker_harness.py waits for: free ports by default, which the line says.
+// the test harness used to wait for: free ports by default, which the line says.
 func TestAsThePythonOne(t *testing.T) {
 	cmd := command("--host", "127.0.0.1")
 	out, err := cmd.StdoutPipe()
