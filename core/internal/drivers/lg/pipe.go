@@ -81,10 +81,10 @@ func pyIntOfFloat(s string) (int, bool) {
 }
 
 type pipeSeek struct {
-	link     *youtubeLink
-	video    string
-	revision uint64
-	seconds  int
+	link          *youtubeLink
+	videoRevision uint64
+	revision      uint64
+	seconds       int
 }
 
 type pipeState struct {
@@ -106,6 +106,7 @@ type pipeState struct {
 		reported                 bool // the position is YouTube's word, not where a seek was sent
 		confirmedPosition        float64
 		confirmedAt              time.Time
+		videoRevision            uint64    // changes only when the video or link changes
 		seekRevision             uint64    // each seek, TV report or link change invalidates older rollbacks
 		queuedSeek               *pipeSeek // at most the latest unsent seek
 		seekRunning              bool
@@ -185,6 +186,7 @@ func (p *pipeState) ytEvent(link *youtubeLink, name string, data any) {
 	if name == "nowPlaying" && strOr(d, "videoId", "") != p.yt.id {
 		p.yt.id, p.yt.title, p.yt.channel, p.yt.st, p.yt.duration = strOr(d, "videoId", ""), "", "", "", 0
 		p.yt.rate, p.yt.reported = 1, false
+		p.yt.videoRevision++
 		p.yt.queuedSeek = nil // a seek for the previous video must not be sent to this one
 		if p.yt.id != "" {
 			vid := p.yt.id
@@ -235,7 +237,7 @@ func (p *pipeState) seekWork(rest string) func() {
 	}
 	secs := max(0, min(f, dur))
 	p.yt.seekRevision++
-	p.yt.queuedSeek = &pipeSeek{link: link, video: p.yt.id, revision: p.yt.seekRevision, seconds: int(secs)}
+	p.yt.queuedSeek = &pipeSeek{link: link, videoRevision: p.yt.videoRevision, revision: p.yt.seekRevision, seconds: int(secs)}
 	// Count on from there at once; the TV's own report follows in a second or two.
 	p.yt.position, p.yt.at, p.yt.reported = secs, time.Now(), false
 	p.sayPlaying()
@@ -244,6 +246,13 @@ func (p *pipeState) seekWork(rest string) func() {
 	}
 	p.yt.seekRunning = true
 	return p.sendSeeks
+}
+
+// seekCurrent checks an unsent seek's video and whether something newer is
+// queued. Called with p.mu held.
+func (p *pipeState) seekCurrent(seek *pipeSeek) bool {
+	return seek.link == p.yt.link && seek.videoRevision == p.yt.videoRevision &&
+		p.yt.queuedSeek == nil && !seek.link.isGone()
 }
 
 // sendSeeks is the only seek sender. Never hold the pipe lock through a Lounge
@@ -258,9 +267,16 @@ func (p *pipeState) sendSeeks() {
 			p.mu.Unlock()
 			return
 		}
-		current := seek.link == p.yt.link && seek.video == p.yt.id && !seek.link.isGone()
+		current := p.seekCurrent(seek)
 		p.mu.Unlock()
-		if !current || seek.link.send("seekTo", urlopen.Form{"newTime", strconv.Itoa(seek.seconds)}) {
+		// The Lounge mutex can be held by a previous command. Check again
+		// after acquiring it, before the HTTP request starts, so an unsent
+		// seek cannot outlive its video or overtake the latest queued target.
+		if !current || seek.link.sendIf("seekTo", urlopen.Form{"newTime", strconv.Itoa(seek.seconds)}, func() bool {
+			p.mu.Lock()
+			defer p.mu.Unlock()
+			return p.seekCurrent(seek)
+		}) {
 			continue
 		}
 		p.mu.Lock()
@@ -285,6 +301,7 @@ func (p *pipeState) ytFollow(on bool) {
 	}
 	p.yt.link, p.yt.stopTick, p.yt.id, p.yt.st = nil, nil, "", ""
 	p.yt.queuedSeek = nil
+	p.yt.videoRevision++
 	p.yt.seekRevision++
 	p.yt.confirmedPosition, p.yt.confirmedAt = 0, time.Time{}
 	if on {
@@ -714,6 +731,7 @@ loop:
 		p.yt.link.stop()
 	}
 	p.yt.queuedSeek = nil
+	p.yt.videoRevision++
 	p.yt.seekRevision++
 	p.mu.Unlock()
 	if ctx.Err() != nil {

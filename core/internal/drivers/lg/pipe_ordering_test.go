@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -398,4 +399,102 @@ func TestPipeGridChangeDuringScreenshotSendsNoGridKey(t *testing.T) {
 		t.Fatalf("keys from the stale grid reached the pointer: %q", got)
 	}
 	finishPipeInput(t, p)
+}
+
+// A command has left the queue, but cannot start its HTTP POST because a
+// previous Lounge operation owns the session lock. This also models a video
+// event whose aid was received before that operation acquired the lock: the
+// event callback runs without link.mu.
+func holdSeekBeforeSend(t *testing.T, p *pipeState, target string) (release func(), done <-chan struct{}) {
+	t.Helper()
+	link := p.yt.link
+	link.mu.Lock()
+	var once sync.Once
+	release = func() { once.Do(link.mu.Unlock) }
+	work := p.seekWork(target)
+	if work == nil {
+		release()
+		t.Fatal("seek has no work")
+	}
+	finished := make(chan struct{})
+	go func() { defer close(finished); work() }()
+	t.Cleanup(func() {
+		release()
+		waitSeekWorker(t, finished)
+	})
+	waitUntil(t, "seek dequeued while Lounge lock is held", func() bool {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		return p.yt.queuedSeek == nil && p.yt.seekRunning
+	})
+	return release, finished
+}
+
+func TestPipeSeekWaitingForLinkLockDoesNotReachChangedVideo(t *testing.T) {
+	for _, returnToOriginal := range []bool{false, true} {
+		t.Run(fmt.Sprint("return=", returnToOriginal), func(t *testing.T) {
+			lounge := &fakeLounge{}
+			serveLounge(t, lounge)
+			p := seekFixture(seekSession())
+			release, done := holdSeekBeforeSend(t, p, "70")
+			newVideo := func(id, position string) {
+				p.ytEvent(p.yt.link, "nowPlaying", obj("videoId", id, "state", "2", "currentTime", position, "duration", "100"))
+				waitUntil(t, "local new-video title", func() bool {
+					p.mu.Lock()
+					defer p.mu.Unlock()
+					return p.yt.title == "fixture title"
+				})
+			}
+			newVideo("next-video", "3")
+			want := 3.0
+			if returnToOriginal {
+				newVideo("fixture-video", "5")
+				want = 5
+			}
+			release()
+			waitSeekWorker(t, done)
+			if count := len(lounge.sends()); count != 0 {
+				t.Errorf("lock-waiting old seek made %d stale HTTP POSTs", count)
+			}
+			if p.yt.position != want || !p.yt.reported {
+				t.Errorf("video changed while waiting: position=%g reported=%t, want %g confirmed", p.yt.position, p.yt.reported, want)
+			}
+		})
+	}
+}
+
+func TestPipeSeekWaitingForLinkLockCoalescesNewerTarget(t *testing.T) {
+	lounge := &fakeLounge{}
+	serveLounge(t, lounge)
+	p := seekFixture(seekSession())
+	release, done := holdSeekBeforeSend(t, p, "10")
+	if p.seekWork("50") != nil || p.seekWork("70") != nil {
+		t.Fatal("newer seek started another sender")
+	}
+	release()
+	waitSeekWorker(t, done)
+	var targets []string
+	for _, sent := range lounge.sends() {
+		targets = append(targets, sent.newTime)
+	}
+	if !slices.Equal(targets, []string{"70"}) {
+		t.Errorf("lock-waiting seek targets %v, want latest unsent target only", targets)
+	}
+}
+
+func TestPipeSeekWaitingForLinkLockSurvivesFreshSameVideoReport(t *testing.T) {
+	lounge := &fakeLounge{}
+	serveLounge(t, lounge)
+	p := seekFixture(seekSession())
+	release, done := holdSeekBeforeSend(t, p, "70")
+	p.ytEvent(p.yt.link, "onStateChange", obj("state", "2", "currentTime", "33", "duration", "100"))
+	release()
+	waitSeekWorker(t, done)
+	got := lounge.sends()
+	if len(got) != 1 || got[0].newTime != "70" {
+		t.Error("same-video report suppressed a requested seek")
+	}
+	if p.yt.position != 33 || !p.yt.reported {
+		t.Errorf("sending after a fresh report changed the position to %g, reported=%t", p.yt.position, p.yt.reported)
+	}
 }
