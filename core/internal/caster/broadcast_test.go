@@ -1278,12 +1278,30 @@ func (hangsUp) Write([]byte) (int, error) { return 0, errHungUp }
 // One that no TV reads any more ends, after a while for one to come back.
 func TestAConversionNoTVReads(t *testing.T) {
 	s, _ := sharingOf(t, "head -c 8000000 /dev/zero", "a")
-	s.join, s.window, s.stuck = 0, 1<<20, 300*time.Millisecond
+	const grace = 300 * time.Millisecond
+	s.join, s.window, s.stuck = 0, 1<<20, grace
+	type retirement struct{ unread, at time.Time }
+	retired := make(chan retirement, 1)
+	s.log = func(_, line string) {
+		if line == "no TV in the broadcast reads the stream any more; ending its conversion" {
+			// room logs this under s.mu immediately before retiring. Use its
+			// actual timer and decision time; read returns after setting unread,
+			// and the test may be rescheduled after either event.
+			retired <- retirement{s.unread, time.Now()}
+		}
+	}
 	s.read(context.Background(), s.attach("a", func() {}), hangsUp{})
-	left := time.Now()
 	soon(t, "it to end", func() bool { return s.is(func() bool { return s.killed && s.buf == nil }) })
-	if took := time.Since(left); took < s.stuck {
-		t.Error("it ended without waiting:", took)
+	select {
+	case end := <-retired:
+		if end.unread.IsZero() {
+			t.Error("the no-reader timer never started")
+		}
+		if took := end.at.Sub(end.unread); took < grace {
+			t.Error("it ended without waiting:", took)
+		}
+	default:
+		t.Error("the conversion ended without a no-reader retirement decision")
 	}
 	if s.attach("a", func() {}) != nil {
 		t.Error("one that comes back reads what ended")
