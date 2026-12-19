@@ -23,7 +23,7 @@ import (
 // Commands come one per line; what changes on the TV goes to stdout as JSON lines.
 
 // pyInt is int(s) for a pipe argument: an optional sign and digits (Unicode ones too),
-// spaces around, underscores between digits.
+// spaces around, underscores between digits, within the range of a Go int.
 func pyInt(s string) (int, bool) {
 	t := py.Strip(s)
 	neg := false
@@ -33,23 +33,42 @@ func pyInt(s string) (int, bool) {
 	if t == "" || strings.HasPrefix(t, "_") || strings.HasSuffix(t, "_") || strings.Contains(t, "__") {
 		return 0, false
 	}
-	n := 0
+	limit := uint(math.MaxInt)
+	if neg {
+		limit++ // the smallest negative int has one more unit of magnitude
+	}
+	var n uint
 	for _, r := range t {
 		if r == '_' {
 			continue
 		}
 		d := py.DigitValue(r)
-		if d < 0 {
+		if d < 0 || n > (limit-uint(d))/10 {
 			return 0, false
 		}
-		if n < 1<<40 {
-			n = n*10 + d
-		}
+		n = n*10 + uint(d)
 	}
 	if neg {
-		n = -n
+		if n == limit {
+			return math.MinInt, true
+		}
+		return -int(n), true
 	}
-	return n, true
+	return int(n), true
+}
+
+// Deleting on a letter grid sends one key press per character. Bound both a
+// single deletion and the total in a gathered batch, well above a search box's
+// usual text (the grid's clear fallback presses backspace 30 times). Negative
+// counts have no deletion meaning; the remote only sends nonnegative lengths.
+const maxPipeDeletes = 1024
+
+func pipeDeleteCount(s string) (int, bool) {
+	if s == "" {
+		return 1, true
+	}
+	n, ok := pyInt(s)
+	return n, ok && n >= 0 && n <= maxPipeDeletes
 }
 
 // pyIntOfFloat is int(float(s)).
@@ -79,6 +98,7 @@ type pipeState struct {
 	}
 	saidPlaying string // the last "playing" line, as sent
 	host        string
+	lookupTitle func(string) (string, string)
 }
 
 // emit prints one JSON line (json.dumps of the fields, in order).
@@ -150,10 +170,11 @@ func (p *pipeState) ytEvent(link *youtubeLink, name string, data any) {
 	}
 	if name == "nowPlaying" && strOr(d, "videoId", "") != p.yt.id {
 		p.yt.id, p.yt.title, p.yt.channel, p.yt.st, p.yt.duration = strOr(d, "videoId", ""), "", "", "", 0
+		p.yt.rate, p.yt.reported = 1, false
 		if p.yt.id != "" {
 			vid := p.yt.id
 			go func() {
-				title, channel := youtubeTitle(vid)
+				title, channel := p.lookupTitle(vid)
 				p.mu.Lock()
 				defer p.mu.Unlock()
 				if link == p.yt.link && vid == p.yt.id {
@@ -235,7 +256,7 @@ func runPipe(ctx context.Context, tv *TV, in io.Reader, out io.Writer) error {
 	finishWatch := pointer.abortOnLoss(ctx, tv.ws, tv.done)
 	defer finishWatch()
 	defer tv.clearPipeRequests()
-	p := &pipeState{out: bufio.NewWriter(out), host: tv.host}
+	p := &pipeState{out: bufio.NewWriter(out), host: tv.host, lookupTitle: youtubeTitle}
 	p.yt.rate = 1
 	n := 0
 	var nmu sync.Mutex
@@ -374,6 +395,7 @@ func runPipe(ctx context.Context, tv *TV, in io.Reader, out io.Writer) error {
 			return "", err
 		}
 		ops, pushback := []op{first}, ""
+		deleted := first.n // the initial op is already validated (0 for text)
 	gather:
 		for {
 			select {
@@ -387,13 +409,11 @@ func runPipe(ctx context.Context, tv *TV, in io.Reader, out io.Writer) error {
 					continue
 				}
 				if c == "del" {
-					k := 1
-					if a != "" {
-						var ok bool
-						if k, ok = pyInt(a); !ok {
-							return "", nil // int() refused it: Python's ValueError drops the lot
-						}
+					k, ok := pipeDeleteCount(a)
+					if !ok || k > maxPipeDeletes-deleted {
+						return "", nil // an invalid deletion drops the gathered batch
 					}
+					deleted += k
 					ops = append(ops, op{kind: "del", n: k})
 					continue
 				}
@@ -497,14 +517,9 @@ loop:
 		case onGrid && cmd == "text" && rest != "":
 			pending, err = grid(op{kind: "text", text: rest})
 		case onGrid && cmd == "del":
-			k := 1
-			if rest != "" {
-				var ok bool
-				if k, ok = pyInt(rest); !ok {
-					break
-				}
+			if k, ok := pipeDeleteCount(rest); ok {
+				pending, err = grid(op{kind: "del", n: k})
 			}
-			pending, err = grid(op{kind: "del", n: k})
 		case onGrid && cmd == "enter":
 			// these apps search as you type
 		case cmd == "key" && rest != "":
@@ -534,14 +549,9 @@ loop:
 		case cmd == "enter":
 			err = send("ssap://com.webos.service.ime/sendEnterKey", nil)
 		case cmd == "del":
-			k := 1
-			if rest != "" {
-				var ok bool
-				if k, ok = pyInt(rest); !ok {
-					break
-				}
+			if k, ok := pipeDeleteCount(rest); ok {
+				err = send("ssap://com.webos.service.ime/deleteCharacters", map[string]any{"count": k})
 			}
-			err = send("ssap://com.webos.service.ime/deleteCharacters", map[string]any{"count": k})
 		case cmd == "wake" && power == "Screen Off":
 			// both of the URIs webOS versions use, as lgtv screen on tries (the one a TV
 			// doesn't know answers an error, which still acknowledges the request).
