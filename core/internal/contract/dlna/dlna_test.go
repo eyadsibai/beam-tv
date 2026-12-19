@@ -2,7 +2,7 @@
 
 // Package dlna is beam's contract on a TV set up for casting only (kind dlna): what each
 // command prints, its exit code, and what the TV was sent. beam cast itself is the caster's
-// (tests/contract/test_caster*.py); here is the rest: status, vol, mute, unmute, host, and
+// (core/internal/contract/caster); here is the rest: status, vol, mute, unmute, host, and
 // what such a TV can't do.
 //
 // The TV is a stand-in renderer (renderer, below) on a loopback address of its own: it
