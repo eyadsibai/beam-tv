@@ -18,8 +18,8 @@
 // skips it, or fails it under BEAM_CONTRACT_STRICT=1 (CI).
 //
 // Nothing a test runs can reach you or your TVs: see namespace.go and seal.go. Nothing
-// it starts outlives the run, however that ends: see watchdog.go. The one suite that turns
-// Beam's searches of the network on (discover) runs them in a lab of its own: see lab.go.
+// it starts outlives the run, however that ends: see watchdog.go. Tests of discovery run
+// inside a private lab (lab.go) or the verified external emulator network (emulator_network.go).
 package contract
 
 import (
@@ -56,7 +56,9 @@ var run struct {
 }
 
 // Main is a suite's TestMain.
-func Main(m *testing.M, programs Programs) {
+func Main(m *testing.M, programs Programs) { main(m, programs, false) }
+
+func main(m *testing.M, programs Programs, external bool) {
 	name := filepath.Base(os.Args[0])
 	if p, ok := programs[name]; ok {
 		os.Exit(p(os.Args[1:]))
@@ -74,7 +76,17 @@ func Main(m *testing.M, programs Programs) {
 		watch(os.Args[1], os.Stdin)
 		os.Exit(0)
 	}
-	if code, ran := runInNamespace(); ran {
+	if external {
+		if os.Getenv("BEAM_LIVINGROOM") != "1" {
+			flag.Parse()
+			os.Exit(m.Run())
+		}
+		if err := CheckEmulatorNetwork(); err != nil {
+			fmt.Fprintln(os.Stderr, "contract: emulator network:", err)
+			os.Exit(1)
+		}
+		emulatorMode = true
+	} else if code, ran := runInNamespace(); ran {
 		os.Exit(code)
 	}
 	flag.Parse()
