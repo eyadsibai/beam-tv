@@ -22,6 +22,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -314,8 +315,9 @@ func commandLines() [][]byte {
 // another program", #384).
 func sunshinePorts(t testing.TB) int {
 	t.Helper()
+	bases := sunshineBases()
 	for range 200 {
-		base := sunshineLow + 5 + mrand.IntN(sunshineHigh-sunshineLow-5-21)
+		base := bases[mrand.IntN(len(bases))]
 		locks, ok := lockPorts(base)
 		if ok && free(base) {
 			t.Cleanup(func() { unlock(locks) })
@@ -355,6 +357,23 @@ func unlock(locks []net.Listener) {
 
 // SunshineOffsets are the ports beam screen checks, from sunshine.conf's port.
 var SunshineOffsets = []int{-5, 0, 1, 21}
+
+// Pairing tests check for the synthetic PIN anywhere in output, logs and
+// command lines. Exclude its digits from every port of the stand-in so a
+// harmless diagnostic cannot resemble a leak (e.g. port 17294, #547).
+var sunshineBases = sync.OnceValue(func() []int {
+	bases := make([]int, 0, sunshineHigh-sunshineLow-5-21)
+candidate:
+	for base := sunshineLow + 5; base < sunshineHigh-21; base++ {
+		for _, off := range SunshineOffsets {
+			if strings.Contains(strconv.Itoa(base+off), PIN) {
+				continue candidate
+			}
+		}
+		bases = append(bases, base)
+	}
+	return bases
+})
 
 // free is whether each of base's ports is free, now.
 func free(base int) bool {
