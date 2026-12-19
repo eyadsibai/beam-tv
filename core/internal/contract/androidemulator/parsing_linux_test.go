@@ -1,0 +1,178 @@
+package androidemulator
+
+import (
+	"bytes"
+	"io"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/eyadsibai/beam-tv/core/internal/contract"
+)
+
+func TestUIAndPairingCodeFixtures(t *testing.T) {
+	text := `<?xml version="1.0"?><hierarchy><node class="android.widget.EditText" resource-id="box" bounds="[2,4][10,20]" focused="true" text="A&amp;B"/><node text="A9 B7 C3"/></hierarchy>`
+	nodes, err := parseUI(text)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(nodes) != 2 || nodes[0] != (uiNode{Resource: "box", Text: "A&B", Bounds: "[2,4][10,20]", Class: "android.widget.EditText", Focused: "true"}) {
+		t.Fatalf("unexpected UI nodes: %+v", nodes)
+	}
+	if got := pairCode(nodes); got != "A9B7C3" {
+		t.Errorf("paired code = %q", got)
+	}
+	for _, tc := range []struct {
+		nodes []uiNode
+		want  string
+	}{
+		{[]uiNode{{Text: "A"}, {Text: ""}, {Text: "B"}, {Text: "C"}, {Text: "1"}, {Text: "2"}, {Text: "3"}}, "ABC123"},
+		{[]uiNode{{Text: "A"}, {Text: "B"}, {Text: "C"}, {Text: "1"}, {Text: "2"}, {Text: "3"}, {Text: "FF00AB"}}, "FF00AB"},
+		{[]uiNode{{Text: "abcdef"}, {Text: "12345"}, {Text: "A"}, {Text: "other"}, {Text: "BC123"}}, ""},
+	} {
+		if got := pairCode(tc.nodes); got != tc.want {
+			t.Errorf("pairing code %q, want %q", got, tc.want)
+		}
+	}
+}
+
+func TestFocusedViewUsesOriginalIdentity(t *testing.T) {
+	last := uiNode{Resource: "menu", Text: "Network", Bounds: "[0,0][100,50]", Class: "android.widget.TextView", Focused: "true"}
+	first, ok := focusedNode([]uiNode{{Resource: "other", Focused: "true"}, last})
+	if !ok {
+		t.Fatal("focused view missing")
+	}
+	last.Class = "android.view.View"
+	same, ok := focusedNode([]uiNode{last})
+	if !ok || first != same {
+		t.Error("class-only change must not count as a focus move")
+	}
+	last.Bounds = "[0,50][100,100]"
+	moved, ok := focusedNode([]uiNode{last})
+	if !ok || moved == same {
+		t.Error("changed bounds must count as a focus move")
+	}
+	if _, ok := focusedNode([]uiNode{{Focused: "false"}}); ok {
+		t.Error("unfocused nodes must not supply the focus")
+	}
+}
+
+func TestInstalledPackageRequiresExactPackage(t *testing.T) {
+	if installedPackage("package:"+youtube+".other\n", youtube) {
+		t.Error("a similarly named package is not the installed YouTube app")
+	}
+	if !installedPackage("package:other\npackage:"+youtube+"\n", youtube) {
+		t.Error("exact installed package not found")
+	}
+}
+
+func TestBeamArtifactRequiresNativeExecutable(t *testing.T) {
+	magic := []byte("\x7fELFfixture")
+	for _, tc := range []struct {
+		name string
+		data []byte
+		mode os.FileMode
+		link bool
+		okay bool
+	}{
+		{"native", magic, 0o700, false, true},
+		{"shell", []byte("#!/bin/sh\nexit 0\n"), 0o700, false, false},
+		{"non-executable", magic, 0o600, false, false},
+		{"symlink", magic, 0o700, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, "beam")
+			if tc.link {
+				target := filepath.Join(dir, "target")
+				must(t, os.WriteFile(target, tc.data, tc.mode))
+				must(t, os.Symlink(target, path))
+			} else {
+				must(t, os.WriteFile(path, tc.data, tc.mode))
+			}
+			artifact, err := openBeamArtifact(path)
+			if artifact != nil {
+				defer artifact.Close()
+			}
+			if (err == nil) != tc.okay {
+				t.Fatalf("artifact accepted = %t, want %t: %v", err == nil, tc.okay, err)
+			}
+			if tc.okay {
+				data, err := io.ReadAll(artifact)
+				must(t, err)
+				if !bytes.Equal(data, magic) {
+					t.Error("validated artifact was not rewound before copying")
+				}
+			}
+		})
+	}
+}
+
+func TestPipeEventsRequireCompleteValidJSON(t *testing.T) {
+	ready := func(event map[string]any) bool { return event["ready"] == true }
+	for _, tc := range []struct {
+		name, output string
+		found, fail  bool
+	}{
+		{"complete", "{\"ready\":true}\n", true, false},
+		{"partial", "{\"ready\":true}", false, false},
+		{"invalid complete", "not json\n{\"ready\":true}\n", false, true},
+		{"invalid after match", "{\"ready\":true}\nnot json\n", false, true},
+		{"null event", "null\n", false, true},
+		{"blank lines", "\n{\"ready\":true}\n", true, false},
+		{"other event", "{\"power\":\"Active\"}\n{\"ready\":true}", false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			found, err := pipeEvent(tc.output, ready)
+			if found != tc.found || (err != nil) != tc.fail {
+				t.Errorf("event match = %t, %v; want match=%t error=%t", found, err, tc.found, tc.fail)
+			}
+		})
+	}
+}
+
+func TestKeptEmulatorConfigRejectsOtherTargets(t *testing.T) {
+	const good = "BEAM_TV=emulator\nBEAM_TV_emulator='androidtv 127.0.0.1 api_port=7001 pair_port=7002'\n"
+	if err := validateConfig(good, 7001, 7002); err != nil {
+		t.Fatal(err)
+	}
+	const defaults = "BEAM_TV=emulator\nBEAM_TV_emulator=\"androidtv 127.0.0.1\"\n"
+	if err := validateConfig(defaults, 6466, 6467); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{
+		good + "BEAM_TV_other='lg 192.0.2.20'\n",
+		good + "ANDROIDTV_HOST=192.0.2.20\n",
+		good + "BEAM_TV=emulator\n",
+		good + "BEAM_TV_emulator='androidtv 127.0.0.1'\n",
+		"BEAM_TV=emulator\nBEAM_TV_emulator='androidtv 127.0.0.1 api_port=7001 api_port=7001 pair_port=7002'\n",
+		"BEAM_TV=emulator\nBEAM_TV_emulator='androidtv 192.0.2.20 api_port=7001 pair_port=7002'\n",
+		"BEAM_TV=emulator\nBEAM_TV_emulator='lg 127.0.0.1 api_port=7001 pair_port=7002'\n",
+		defaults,
+	} {
+		if err := validateConfig(bad, 7001, 7002); err == nil {
+			t.Errorf("accepted unexpected config: %q", bad)
+		}
+	}
+}
+
+func TestSealedLoopbackGuard(t *testing.T) {
+	if os.Getenv("BEAM_ANDROID_EMULATOR_GUARD_CHECK") != "1" {
+		t.Skip("run explicitly inside a sealed loopback-only namespace")
+	}
+	if err := contract.CheckAndroidEmulatorNetwork(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAndroidGuardRejectsSyntheticTVNetwork(t *testing.T) {
+	if os.Getenv("BEAM_LIVINGROOM") != "1" {
+		t.Skip("run explicitly in the external synthetic TV namespace")
+	}
+	if err := contract.CheckEmulatorNetwork(); err != nil {
+		t.Fatal(err)
+	}
+	if err := contract.CheckAndroidEmulatorNetwork(); err == nil || err.Error() != "the Android emulator test needs a network with only loopback" {
+		t.Fatalf("the different synthetic TV layout wasn't rejected by the Android guard: %v", err)
+	}
+}
