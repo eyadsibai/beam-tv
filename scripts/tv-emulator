@@ -10,11 +10,11 @@
 # The devices:
 #   dlna     a real UPnP MediaRenderer, gmrender-resurrect, playing into GStreamer fakesinks
 #            at real speed (so positions, pause and seek behave as on a TV)        192.0.2.10
-#   lg       a simulator of LG webOS's SSAP WebSocket API (tests/sim/lgtv_sim.py)  192.0.2.20
+#   lg       a simulator of LG webOS's SSAP WebSocket API (core/cmd/lg-sim)  192.0.2.20
 #   samsung  a simulator of Samsung Tizen's remote WebSocket and REST API, with the
-#            DLNA volume Samsung TVs answer (tests/sim/samsungtv_sim.py)          192.0.2.30
+#            DLNA volume Samsung TVs answer (core/cmd/samsung-sim)          192.0.2.30
 #   roku     a simulator of Roku's External Control Protocol on port 8060, a Roku TV
-#            by default (tests/sim/roku_sim.py; standard library only)         192.0.2.40
+#            by default (core/cmd/roku-sim)         192.0.2.40
 #
 # The network: an unprivileged user and network namespace (`unshare`, no root), holding
 # only loopback and dummy interfaces on 192.0.2.0/24 (TEST-NET-1, which no real network
@@ -24,8 +24,8 @@
 # TV, and discovery, SSDP and Wake-on-LAN work as on a home network. gmrender-resurrect
 # (libupnp) refuses the loopback interface, which is why this isn't just 127.0.0.1.
 #
-# Needs: unshare, nsenter and flock (util-linux 2.38+), ip (iproute2), python3; uv and
-# openssl for the simulators; and for dlna gmediarender on PATH, or Nix (it's built from
+# Needs: unshare, nsenter and flock (util-linux 2.38+), ip (iproute2), timeout (coreutils);
+# Go for the simulators; and for dlna gmediarender on PATH, or Nix (it's built from
 # nixpkgs then; ~880 MB with GStreamer). Ubuntu 24.04 restricts unprivileged user
 # namespaces; allow them with
 #   sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
@@ -184,17 +184,26 @@ gmediarender_bin() {
   echo "$out/bin/gmediarender"
 }
 
-# The LG and Samsung simulators are uv scripts; fetch their libraries out here, since nothing
-# inside the namespace reaches the internet.
-warm_uv() { # warm_uv <simulator>
-  command -v uv >/dev/null || die "needs uv (https://docs.astral.sh/uv/)"
-  uv run -q --script "$ROOT/tests/sim/$1" --help >/dev/null || die "couldn't fetch $1's libraries"
-}
+# Build the checkout's native, test-only simulator before entering its private network.
+# Keep the build beside the installed copy so an interrupted or failed build cannot
+# replace a complete executable, and never use an old binary when the build fails.
+simulator_bin() ( # simulator_bin <kind>
+  local kind=$1 dir
+  command -v go >/dev/null || die "$kind needs Go"
+  own_dir
+  dir="$(readlink -f "$DIR")" || die "can't resolve $DIR"
+  build="$(mktemp -d "$dir/.$kind-sim.XXXXXX")" || die "can't create $kind-sim's build directory"
+  trap 'rm -rf -- "$build"' EXIT
+  (cd "$ROOT/core" && go build -o "$build/$kind-sim" "./cmd/$kind-sim") || die "couldn't build $kind-sim"
+  mv -fT -- "$build/$kind-sim" "$dir/$kind-sim" || die "couldn't install $kind-sim"
+  echo "$dir/$kind-sim"
+)
 
 wait_port() { # wait_port <ip> <tcp port>
   local i
   for i in $(seq 100); do
-    if inside python3 -c 'import socket,sys; socket.create_connection((sys.argv[1], int(sys.argv[2])), 0.5).close()' \
+    # shellcheck disable=SC2016 # the child bash expands its own positional arguments
+    if inside timeout 0.5 bash -c 'exec 3<>"/dev/tcp/$1/$2"' bash \
          "$1" "$2" 2>/dev/null; then return 0; fi
     ((i % 10)) || dev_alive "$3" || return 1
     sleep 0.2
@@ -205,29 +214,24 @@ wait_port() { # wait_port <ip> <tcp port>
 # start and stop run as `each`'s `"$verb" "$kind" || rc=1`, where bash ignores set -e:
 # every step that can fail there says so itself (|| die, || exit).
 start() { # start <kind>
-  local kind=$1 cmd
+  local kind=$1 cmd bin
   if dev_alive "$kind"; then echo "$kind: already running"; return; fi
   case $kind in
     dlna)
-      local bin; bin="$(gmediarender_bin)" || exit 1   # it has said why
+      bin="$(gmediarender_bin)" || exit 1   # it has said why
       ns_start
       # fakesink sync=true plays at real speed (a plain fakesink finishes a video at once)
       cmd=("$bin" -I dlna0 -p 49494 -f "Beam Test Renderer" -u "beam-test-renderer-0001"
            --gstout-audiopipe "fakesink sync=true" --gstout-videopipe "fakesink sync=true"
            --logfile stdout) ;;
-    lg)
-      warm_uv lgtv_sim.py
+    lg|samsung|roku)
+      bin="$(simulator_bin "$kind")" || exit 1
       ns_start
-      cmd=(env UV_OFFLINE=1 uv run -q --script "$ROOT/tests/sim/lgtv_sim.py" --host "$LG_IP" --join "$COMPUTER" --wol) ;;
-    samsung)
-      warm_uv samsungtv_sim.py
-      ns_start
-      cmd=(env UV_OFFLINE=1 uv run -q --script "$ROOT/tests/sim/samsungtv_sim.py" --host "$SAMSUNG_IP" --join "$COMPUTER" --wol) ;;
-    roku)
-      # Standard library only: nothing for uv to fetch (rokutv itself will be beam-core, in Go)
-      command -v python3 >/dev/null || die "roku needs python3"
-      ns_start
-      cmd=(python3 -B "$ROOT/tests/sim/roku_sim.py" --host "$ROKU_IP" --join "$COMPUTER") ;;
+      case $kind in
+        lg) cmd=("$bin" --host "$LG_IP" --join "$COMPUTER" --wol) ;;
+        samsung) cmd=("$bin" --host "$SAMSUNG_IP" --join "$COMPUTER" --wol) ;;
+        roku) cmd=("$bin" --host "$ROKU_IP" --join "$COMPUTER") ;;
+      esac ;;
     *) die "no device called $kind (dlna, lg, samsung, roku)" ;;
   esac
   own_dir
@@ -239,7 +243,7 @@ start() { # start <kind>
   local dev=$!
   if ! record "$DIR/$kind.pid" "$dev" "$(net_of "$holder")"; then
     # It exited, or its pid file couldn't be written (a full disk): then nothing could
-    # find it to stop it later, so it goes now, with what uv started
+    # find it to stop it later, so it goes now, with anything it started
     kill_tree "$dev"
     wait "$dev" 2>/dev/null || true
     rm -f "$DIR/$kind.pid"
@@ -257,7 +261,7 @@ start() { # start <kind>
   echo "$kind: running at $ip (log: $DIR/$kind.log)"
 }
 
-# A device and what it started (uv runs the simulators as its child): TERM, then KILL
+# A device and what it started: TERM, then KILL
 # whatever is left, so nothing outlives it and keeps the namespace up
 kill_tree() { # kill_tree <pid>
   local -a procs
@@ -340,7 +344,7 @@ case "${1:-}" in
     shift
     [[ ${1:-} != -- ]] || shift
     (($#)) || die "usage: scripts/tv-emulator run [--] CMD..."
-    # UV_OFFLINE: uv finds the libraries warm_uv fetched instead of trying the internet
+    # Keep any transitional test helper that uses uv offline in this network.
     mapfile -t vars < <(env_lines)
     inside env BEAM_LIVINGROOM=1 BEAM_EMULATOR_DIR="$DIR" UV_OFFLINE=1 "${vars[@]}" "$@" ;;
   status)

@@ -13,7 +13,7 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/sim/simtest"
 )
 
-// This simulator answers as the Python one did (tests/sim/samsungtv_sim.py): testdata has what
+// This simulator answers as the Python one did (formerly tests/sim/samsungtv_sim.py): testdata has what
 // that said to the same traffic. Beyond what simtest leaves out, the two differ in this:
 //
 //   - /_sim/set refuses a name it doesn't know, a power that's neither "on" nor "standby", and
@@ -41,7 +41,6 @@ import (
 //   - text that isn't base64, and params that aren't an object, end the connection with no close.
 //   - A video's link is fetched over plain HTTP, even an https one.
 var tv = simtest.TV{
-	Script:  "samsungtv_sim.py",
 	Start:   func() (simtest.Sim, error) { return Start(Options{PromptTime: 20 * time.Millisecond}) },
 	TLS:     wssPort,
 	Control: dlnaPort,

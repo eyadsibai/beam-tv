@@ -637,20 +637,46 @@ func TestAConversionForATVThatShutItsSide(t *testing.T) {
 
 // Nor one that shut its side and is paused: what it's sent waits, for as long as it likes.
 func TestAPausedTVThatShutItsSide(t *testing.T) {
-	tools(t, map[string]string{"ffmpeg": `printf %030000000d 0; echo end`})
+	dir, _ := tools(t, map[string]string{"ffmpeg": `printf %026000000d 0
+while [ ! -e "${0%/*}/resume" ]; do read -r -t 0.02 x <> <(:) || :; done
+printf %04000000d 0; echo end`})
 	v := &Sent{Convert: conversion(false)}
+	// Exercise the production quiet budget with a real conversion. The
+	// short quiet-expiry and active-write decisions are tested separately.
 	s, _, _ := serving(t, v)
-	s.quietTime = 200 * time.Millisecond
-	conn, err := net.Dial("tcp", "127.0.0.1:"+strconv.Itoa(s.Port))
+	conn, err := net.DialTimeout("tcp", "127.0.0.1:"+strconv.Itoa(s.Port), 5*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer conn.Close()
-	io.WriteString(conn, "GET "+v.StreamPath(0, 1)+" HTTP/1.1\r\nHost: x\r\n\r\n")
-	conn.(*net.TCPConn).CloseWrite()
+	if err := conn.SetDeadline(time.Now().Add(20 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.WriteString(conn, "GET "+v.StreamPath(0, 1)+" HTTP/1.1\r\nHost: x\r\n\r\n"); err != nil {
+		t.Fatal(err)
+	}
+	if err := conn.(*net.TCPConn).CloseWrite(); err != nil {
+		t.Fatal(err)
+	}
 	time.Sleep(time.Second)
-	if got, err := io.ReadAll(conn); err != nil || len(got) < 30000000 || !strings.HasSuffix(string(got), "end\n") {
-		t.Errorf("%d bytes, %v", len(got), err)
+	r := bufio.NewReader(conn)
+	for line := ""; line != "\r\n"; { // past the headers, to the video's first byte
+		if line, err = r.ReadString('\n'); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n, err := io.CopyN(io.Discard, r, 26000000); err != nil {
+		t.Fatalf("first part: %d bytes, %v", n, err)
+	}
+	// A healthy conversion can temporarily produce nothing between chunks,
+	// e.g. if descheduled on a busy runner. Hold a real producer gap before
+	// allowing the remaining bytes, independently of TCP backpressure.
+	time.Sleep(350 * time.Millisecond)
+	if err := os.WriteFile(filepath.Join(dir, "resume"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := io.ReadAll(r); err != nil || len(got) != 4000004 || !strings.HasSuffix(string(got), "end\n") || !v.Done() {
+		t.Errorf("%d resumed bytes, %v, conversion done %v", len(got), err, v.Done())
 	}
 }
 
@@ -888,7 +914,7 @@ func TestAQuietExpiryCannotCancelAResumedWrite(t *testing.T) {
 			if _, expired := to.quietDelay(observed, shut, quiet); expired {
 				t.Error("the stale idle observation would cancel a resumed stream")
 			}
-			if wait, expired := to.quietDelay(to.last.Load(), shut, quiet); expired || wait <= 0 {
+			if wait, expired := to.quietDelay(to.last.Load(), shut, quiet); expired || wait <= 0 || (!completed && wait != quiet) {
 				t.Errorf("the new observation should wait, got %s, expired %v", wait, expired)
 			}
 			if !completed {

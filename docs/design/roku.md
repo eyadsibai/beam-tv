@@ -2,7 +2,7 @@
 
 Roku support is [#13](https://github.com/eyadsibai/beam-tv/issues/13). Under the Go plan ([#81](https://github.com/eyadsibai/beam-tv/issues/81), [dependency-audit.md](../dependency-audit.md#44-migration-order)), new TV kinds go straight into `beam-core`, so there is never a Python `rokutv`. The order is:
 
-1. **Groundwork (done):** a simulator, [core/internal/sim/roku](../../core/internal/sim/roku/sim.go) (and [tests/sim/roku_sim.py](../../tests/sim/roku_sim.py), until nothing starts it), and the contract below, [The contract](#the-contract). It was `tests/contract/test_roku.py`, which skipped while there was no `rokutv` and so was removed; its cases are kept here.
+1. **Groundwork (done):** a simulator, [core/internal/sim/roku](../../core/internal/sim/roku/sim.go), and the contract below, [The contract](#the-contract). It was `tests/contract/test_roku.py`, which skipped while there was no `rokutv` and so was removed; its cases are kept here.
 2. **The Go port:** `core/internal/roku`, with `rokutv` as one more name of `beam-core`. It's done when a Go contract suite, `core/internal/contract/roku`, holds every case of [The contract](#the-contract) against the simulator.
 3. **Beam around it:** the `roku` kind in `tvcommon.py` and `beam`, discovery and `beam setup`, the app IDs in `core/internal/shared/apps`, completions, the bar remote and the Mac app, and the docs, skill and website.
 
@@ -51,7 +51,7 @@ Errors go to stderr as `rokutv: …` and exit with 1, and usage errors exit with
 
 ## Testing
 
-- `tests/test_roku_sim.py` checks the simulator itself on 127.0.0.1 in the ordinary run.
+- `core/internal/sim/roku` checks the simulator itself on 127.0.0.1 in the ordinary Go test suite. Its parity tests preserve the recorded responses from the former Python simulator.
 - The contract below becomes `core/internal/contract/roku` with the port, on the Go simulator, every case kept. It pins behaviour first; the messages get pinned byte for byte once the Go wording settles.
 - `tests/emulator/test_roku_sim.py` (in the tvs job) covers multicast discovery in `scripts/tv-emulator`'s network, with the simulator at 192.0.2.40. `rokutv find` and `beam setup` against it are added there with the port.
 

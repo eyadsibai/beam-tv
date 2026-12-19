@@ -14,8 +14,9 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/sim/simtest"
 )
 
-// This simulator answers as the Python one did (tests/sim/lgtv_sim.py): testdata has what that
-// said to the same traffic. Beyond what simtest leaves out, the two differ in this:
+// This simulator answers as the former Python one did: testdata retains its replies to the
+// same traffic, recorded and verified before retiring the Python simulator. Beyond what simtest
+// leaves out, the two differ in this:
 //
 //   - /_sim/set refuses a name, an input or a flag it doesn't know, and a value of the wrong
 //     type. The Python one passed over the first three, and turned the last into what it could.
@@ -43,7 +44,6 @@ import (
 //   - The player goes on when the TV turns off, and so does an app slow to start.
 //   - Any app closes, whether it was running or not.
 var tv = simtest.TV{
-	Script:  "lgtv_sim.py",
 	Start:   func() (simtest.Sim, error) { return Start(Options{PromptTime: 20 * time.Millisecond}) },
 	TLS:     wssPort,
 	Control: controlPort,
@@ -68,7 +68,6 @@ var tv = simtest.TV{
 // withDLNA is the same TV as it is for beam cast.
 func withDLNA() simtest.TV {
 	dlna := tv
-	dlna.Python = []string{"--dlna", "--name", "Tom & Jerry's <Den>", "--model", "X<1>"}
 	dlna.Start = func() (simtest.Sim, error) {
 		return Start(Options{PromptTime: 20 * time.Millisecond, DLNA: true, Name: "Tom & Jerry's <Den>", Model: "X<1>"})
 	}
@@ -78,7 +77,6 @@ func withDLNA() simtest.TV {
 // withMoonlight is the TV with Moonlight sideloaded, as the wireless screen's tests have it.
 func withMoonlight() simtest.TV {
 	moon := tv
-	moon.Script = "lgtv_moonlight_sim.py"
 	moon.Start = func() (simtest.Sim, error) {
 		return Start(Options{PromptTime: 20 * time.Millisecond, Moonlight: true})
 	}

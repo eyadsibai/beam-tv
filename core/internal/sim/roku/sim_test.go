@@ -5,11 +5,13 @@ package roku
 import (
 	"bufio"
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"io"
 	"math"
 	"net"
 	"net/http"
+	"os"
 	"reflect"
 	"strconv"
 	"strings"
@@ -105,7 +107,7 @@ func TestFromGo(t *testing.T) {
 	}
 }
 
-// What the Python one's own tests (tests/test_roku_sim.py) looked at, through ECP.
+// What the retired Python simulator's own tests looked at, through ECP.
 func TestECP(t *testing.T) {
 	simtest.Turn(t)
 	s := rokuOn(t, Options{})
@@ -216,13 +218,52 @@ func TestFreePorts(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer c.Close()
-	c.WriteTo([]byte("M-SEARCH * HTTP/1.1\r\nST: roku:ecp\r\n\r\n"), &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: s.SSDPPort()})
-	c.SetReadDeadline(time.Now().Add(5 * time.Second))
-	buf := make([]byte, 2048)
-	n, _, err := c.ReadFrom(buf)
-	if want := fmt.Sprintf("LOCATION: http://127.0.0.1:%d/\r\n", s.Port()); err != nil || !strings.Contains(string(buf[:n]), want) {
-		t.Errorf("%q, %v; want %s", buf[:n], err, want)
+	search := func(st string, wait time.Duration) (string, *net.UDPAddr, error) {
+		t.Helper()
+		if _, err := c.WriteToUDP([]byte("M-SEARCH * HTTP/1.1\r\nST: "+st+"\r\n\r\n"),
+			&net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: s.SSDPPort()}); err != nil {
+			t.Fatal(err)
+		}
+		if err := c.SetReadDeadline(time.Now().Add(wait)); err != nil {
+			t.Fatal(err)
+		}
+		buf := make([]byte, 2048)
+		n, from, err := c.ReadFromUDP(buf)
+		return string(buf[:n]), from, err
 	}
+	for _, service := range []string{"roku:ecp", "ssdp:all"} {
+		body, from, err := search(service, 5*time.Second)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !from.IP.Equal(net.IPv4(127, 0, 0, 1)) || from.Port != s.SSDPPort() {
+			t.Errorf("SSDP answer came from %s; want 127.0.0.1:%d", from, s.SSDPPort())
+		}
+		if !strings.HasPrefix(body, "HTTP/1.1 200 OK\r\n") {
+			t.Errorf("%s: invalid SSDP response status: %q", service, body)
+		}
+		for _, want := range []string{
+			fmt.Sprintf("LOCATION: http://127.0.0.1:%d/\r\n", s.Port()),
+			"USN: uuid:roku:ecp:X00000SIM001\r\n",
+			"ST: roku:ecp\r\n",
+			"SERVER: Roku/",
+		} {
+			if !strings.Contains(body, want) {
+				t.Errorf("%s: missing %q in %q", service, want, body)
+			}
+		}
+	}
+	noAnswer := func(service string) {
+		t.Helper()
+		if body, _, err := search(service, time.Second); err == nil || !errors.Is(err, os.ErrDeadlineExceeded) {
+			t.Errorf("%s: reply %q, error %v; want no answer", service, body, err)
+		}
+	}
+	noAnswer("urn:schemas-upnp-org:device:MediaRenderer:1")
+	if err := s.Set(map[string]any{"ssdp": false}); err != nil {
+		t.Fatal(err)
+	}
+	noAnswer("roku:ecp")
 	if st := s.State(); st.Kind != "stick" || st.Control != "limited" {
 		t.Errorf("%+v", st)
 	}

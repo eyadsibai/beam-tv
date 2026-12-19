@@ -8,7 +8,6 @@ import (
 	"net"
 	"os"
 	"runtime"
-	"strings"
 	"syscall"
 	"testing"
 
@@ -101,13 +100,9 @@ func TestPythonRetriesAReleasedHostWhenPortIsTaken(t *testing.T) {
 			return nil
 		}}, nil
 	}
-	argv := strings.Fields(os.Getenv("BEAM_PYTHON_SIM"))
-	if len(argv) == 0 {
-		argv = []string{executable, "-test.run=^TestPythonStartupBindProcess$", "--"}
-	} else {
-		// In the differential run reproduce the same collision in actual aiohttp.
-		tv.Script = "lgtv_sim.py"
-	}
+	// The actual LG Python differential was verified before retiring it.
+	// Keep the deterministic child-process bind collision on every run.
+	argv := []string{executable, "-test.run=^TestPythonStartupBindProcess$", "--"}
 	if got := tv.python(t, argv, nil); got != "" {
 		t.Errorf("unexpected empty-scenario transcript: %q", got)
 	}

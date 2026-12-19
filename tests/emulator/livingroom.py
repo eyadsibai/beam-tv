@@ -192,10 +192,6 @@ class Home:
             # they're on only inside the emulator's sealed network, which reaches no LAN
             "BEAM_NO_DISCOVERY": "" if INSIDE and why_not_sealed() is None else "1",
         }
-        # uv keeps the libraries tv-emulator fetched in the real cache; there's no internet in here
-        if "UV_CACHE_DIR" not in self.env:
-            real = os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache")
-            self.env["UV_CACHE_DIR"] = os.path.join(real, "uv")
         (self.dir / "run").mkdir(mode=0o700)
         # mDNS finds no TV: the tests give every address, and a lookup must never leave
         stubs = self.dir / "stubs"

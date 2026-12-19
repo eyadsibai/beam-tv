@@ -595,7 +595,7 @@ func TestSideBySide(t *testing.T) {
 	}
 }
 
-// Moonlight is on the TV for the wireless screen only (tests/sim/lgtv_moonlight_sim.py).
+// Moonlight is on the TV for the wireless screen only.
 func TestMoonlight(t *testing.T) {
 	simtest.Turn(t)
 	s, err := Start(Options{Moonlight: true, PromptTime: time.Millisecond})
