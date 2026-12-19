@@ -238,6 +238,14 @@ func jsonEqual(t *testing.T, got, want any) {
 	equals(t, string(a), string(b))
 }
 
+// absentHeader distinguishes an omitted header from one sent with an empty value.
+func absentHeader(t *testing.T, head http.Header, name string) {
+	t.Helper()
+	if _, present := head[http.CanonicalHeaderKey(name)]; present {
+		t.Errorf("sent header %s, want absent", name)
+	}
+}
+
 func contains(t *testing.T, value, part string) {
 	t.Helper()
 	if !strings.Contains(value, part) {

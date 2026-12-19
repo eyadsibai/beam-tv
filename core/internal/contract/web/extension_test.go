@@ -52,14 +52,14 @@ func TestAnyOtherSiteIsRefusedWhateverItSends(t *testing.T) {
 	} {
 		r := w.req("OPTIONS", "/cast", nil, headers{"Origin": origin, "Access-Control-Request-Method": "POST"})
 		equals(t, r.code, 403)
-		equals(t, r.head.Get("Access-Control-Allow-Origin"), "")
+		absentHeader(t, r.head, "Access-Control-Allow-Origin")
 		r = w.req("POST", "/cast", body, plus(w.cookie(), headers{"Origin": origin, "X-Beam-Token": w.token}))
 		equals(t, r.code, 403)
 		equals(t, r.object(t)["error"], "only the Beam extension or this server's own pages can send")
-		equals(t, r.head.Get("Access-Control-Allow-Origin"), "")
+		absentHeader(t, r.head, "Access-Control-Allow-Origin")
 		r = w.req("GET", "/tvs", nil, plus(w.cookie(), headers{"Origin": origin}))
 		equals(t, r.code, 403)
-		equals(t, r.head.Get("Access-Control-Allow-Origin"), "")
+		absentHeader(t, r.head, "Access-Control-Allow-Origin")
 	}
 	for _, path := range []string{"/api/key", "/", "/send"} {
 		equals(t, w.req("OPTIONS", path, nil, headers{"Origin": extension}).code, 403)
@@ -86,7 +86,7 @@ func TestTheSendPageUsesTheCookieFromTheSameOrigin(t *testing.T) {
 	r := w.req("POST", "/cast", body, plus(w.cookie(), same))
 	equals(t, r.code, 200)
 	equals(t, r.object(t)["ok"], true)
-	equals(t, r.head.Get("Access-Control-Allow-Origin"), "")
+	absentHeader(t, r.head, "Access-Control-Allow-Origin")
 	equals(t, w.req("GET", "/tvs", nil, w.cookie()).code, 200)
 	equals(t, w.casts(), []call{{Argv: []string{"beam", "cast", "add", "--stdin"}, In: "https://example.com/v.mp4\n"}})
 }
