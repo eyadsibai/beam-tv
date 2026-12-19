@@ -37,6 +37,37 @@ func TestMedia_PausePlayStop(t *testing.T) {
 	}
 }
 
+func TestMedia_RefusedByApp(t *testing.T) {
+	h := newCast(t)
+	for _, refusal := range []struct{ reason, want string }{
+		{"NOT_SUPPORTED", "NOT_SUPPORTED"},
+		{"INVALID_MEDIA_SESSION_ID", "INVALID_MEDIA_SESSION_ID"},
+		{"private provider note", "INVALID_REQUEST"},
+	} {
+		for _, c := range []struct{ verb, before string }{
+			{"pause", "PLAYING"}, {"play", "PAUSED"}, {"stop", "PLAYING"},
+		} {
+			h.reset()
+			h.playing(c.before)
+			h.sim.Set(map[string]any{"refuse_media": refusal.reason})
+			h.Beam("tv", c.verb).Want(1, "",
+				fmt.Sprintf("chromecast: the Cast device's app refused to %s (%s)\n", c.verb, refusal.want))
+			if media := h.state().Media; media == nil || media.State != c.before {
+				t.Errorf("refused %s changed media to %+v, want %s", c.verb, media, c.before)
+			}
+			h.wantTypeCount("media", strings.ToUpper(c.verb), 1)
+			h.wantTypeCount("receiver", "LAUNCH", 0)
+		}
+	}
+	// Reset clears the scripted refusal and allows the next media command.
+	h.reset()
+	h.playing("PLAYING")
+	h.Beam("tv", "pause").Want(0, "", "")
+	if media := h.state().Media; media == nil || media.State != "PAUSED" {
+		t.Errorf("pause after reset: %+v", media)
+	}
+}
+
 func TestMedia_NothingPlaying(t *testing.T) {
 	h := newCast(t)
 	h.sim.Set(map[string]any{"app": "CC1AD845", "clear": true})

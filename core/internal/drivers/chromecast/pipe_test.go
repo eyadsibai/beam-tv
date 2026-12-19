@@ -421,9 +421,21 @@ func TestPipeMedia(t *testing.T) {
 	if p := d.Payloads("media", "SEEK"); p[1]["currentTime"] != 0.0 {
 		t.Errorf("SEEK before the start %v", p[1])
 	}
-	set(d, func() { d.Refuse = true }) // a refusal passes, as pychromecast took any answer
 	asked := len(d.Payloads("media", "GET_STATUS"))
-	h.says(`{"id": 1, "cmd": "play"}`, `{"id": 1, "ok": true}`)
+	for _, refusal := range []struct{ reason, want string }{
+		{"NOT_SUPPORTED", "NOT_SUPPORTED"},
+		{"private provider note", "INVALID_PLAYER_STATE"},
+		{"", "INVALID_PLAYER_STATE"},
+	} {
+		set(d, func() { d.Refuse, d.RefuseReason = true, refusal.reason })
+		for _, cmd := range []string{"play", "pause", "stop", "seek"} {
+			request := `{"id": 1, "cmd": "` + cmd + `"`
+			if cmd == "seek" {
+				request += `, "t": 12.5`
+			}
+			h.says(request+"}", `{"id": 1, "error": "the Cast device's app refused to `+cmd+` (`+refusal.want+`)"}`)
+		}
+	}
 	if n := len(d.Payloads("media", "GET_STATUS")); n != asked { // it knew the session
 		t.Errorf("asked for the status %d times more", n-asked)
 	}

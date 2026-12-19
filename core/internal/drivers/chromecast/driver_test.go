@@ -254,14 +254,33 @@ func TestMedia(t *testing.T) {
 			t.Errorf("%s: %q", c.action, state)
 		}
 	}
-	// An app that refuses: done, as pychromecast had it
-	d.Play("PLAYING")
-	d.Mu.Lock()
-	d.Refuse = true
-	d.Mu.Unlock()
-	s = connect(t, drv)
-	if err := s.Media(context.Background(), "pause"); err != nil {
-		t.Errorf("refused pause: %v", err)
+	// On refusal, say a documented reason or the response type, and leave the
+	// media unchanged. Arbitrary reason text never appears in the error.
+	for _, refusal := range []struct{ reason, want string }{
+		{"NOT_SUPPORTED", "NOT_SUPPORTED"},
+		{"INVALID_MEDIA_SESSION_ID", "INVALID_MEDIA_SESSION_ID"},
+		{"private provider note", "INVALID_PLAYER_STATE"},
+		{"", "INVALID_PLAYER_STATE"},
+	} {
+		for _, action := range []string{"pause", "play", "stop"} {
+			before := "PLAYING"
+			if action == "play" {
+				before = "PAUSED"
+			}
+			d.Play(before)
+			set(d, func() { d.Refuse, d.RefuseReason = true, refusal.reason })
+			s = connect(t, drv)
+			err := s.Media(context.Background(), action)
+			want := fmt.Sprintf("the Cast device's app refused to %s (%s)", action, refusal.want)
+			if !errors.Is(err, device.ErrRefused) || err.Error() != want {
+				t.Errorf("refused %s: got %v, want %q", action, err, want)
+			}
+			set(d, func() {
+				if d.State != before {
+					t.Errorf("refused %s changed state to %q", action, d.State)
+				}
+			})
+		}
 	}
 	if err := s.Media(context.Background(), "ff"); !errors.Is(err, device.ErrUnsupported) {
 		t.Errorf("ff: %v", err)
