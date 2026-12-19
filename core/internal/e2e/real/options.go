@@ -9,6 +9,8 @@ import (
 	"errors"
 	"net/netip"
 	"path/filepath"
+	"regexp"
+	"strings"
 )
 
 type Lookup func(string) string
@@ -17,34 +19,98 @@ type Lookup func(string) string
 // affirmative gates, a literal IPv4 target and an absolute staged artifact.
 type Intent struct {
 	host     string
+	speaker  string
 	artifact string
 	valid    bool
 	strict   bool
+	wake     bool
+	generic  bool
+	optional genericOptions
+}
+
+type genericOptions struct {
+	screenshot    bool
+	publicYouTube bool
+	devmode       bool
+}
+
+var speakerName = regexp.MustCompile(`^[a-z0-9_]+$`)
+
+func literalUnicast(host string) (netip.Addr, bool) {
+	address, err := netip.ParseAddr(host)
+	unmapped := address.Unmap()
+	return address, err == nil && !unmapped.IsUnspecified() && !unmapped.IsMulticast() &&
+		unmapped.String() != "255.255.255.255"
 }
 
 func ParseIntent(get Lookup) (Intent, error) {
-	if get("BEAM_E2E_REAL") != "1" || get("BEAM_E2E_WOL") != "1" {
+	if get("BEAM_E2E_REAL") != "1" {
 		return Intent{}, errors.New("set BEAM_E2E_REAL=1 and BEAM_E2E_WOL=1 for the LG hardware journeys")
 	}
-	if get("BEAM_E2E_SPEAKER") != "" || get("BEAM_E2E_NETNS") != "" || get("BEAM_E2E_SIM") != "" {
-		return Intent{}, errors.New("the directed LG run requires no speaker or simulator namespace")
+	speaker := strings.TrimSpace(get("BEAM_E2E_SPEAKER"))
+	generic := get("BEAM_E2E_GENERIC")
+	wake := get("BEAM_E2E_WOL")
+	if (generic != "" && generic != "0" && generic != "1") || (wake != "" && wake != "0" && wake != "1") {
+		return Intent{}, errors.New("use 1 to opt in to generic LG journeys or wake, or leave the flag unset")
+	}
+	if speaker == "" && generic != "1" && wake != "1" {
+		return Intent{}, errors.New("set BEAM_E2E_REAL=1 and BEAM_E2E_WOL=1 for the LG hardware journeys, or BEAM_E2E_GENERIC=1 for an already-on TV")
+	}
+	if speaker != "" && (!speakerName.MatchString(speaker) || wake == "1" || generic == "1") {
+		return Intent{}, errors.New("the directed Sonos run needs one saved speaker name and no wake or generic LG opt-in")
+	}
+	optional := genericOptions{}
+	for _, flag := range []struct {
+		name string
+		dest *bool
+	}{
+		{"BEAM_E2E_SCREENSHOT", &optional.screenshot},
+		{"BEAM_E2E_PUBLIC_YOUTUBE", &optional.publicYouTube},
+		{"BEAM_E2E_DEVMODE", &optional.devmode},
+	} {
+		switch get(flag.name) {
+		case "", "0":
+		case "1":
+			if generic != "1" {
+				return Intent{}, errors.New(flag.name + " requires BEAM_E2E_GENERIC=1")
+			}
+			*flag.dest = true
+		default:
+			return Intent{}, errors.New(flag.name + " must be 1 to opt in, or left unset")
+		}
+	}
+	if get("BEAM_E2E_SKIP_DEVMODE") == "1" {
+		optional.devmode = false
+	}
+	if get("BEAM_E2E_NETNS") != "" || get("BEAM_E2E_SIM") != "" {
+		return Intent{}, errors.New("the directed hardware run requires no simulator namespace")
 	}
 	if get("CI") != "" || get("GITHUB_ACTIONS") == "true" {
 		return Intent{}, errors.New("the directed LG hardware runner is for an explicit local run only")
 	}
 	host := get("BEAM_E2E_HOST")
+	if speaker != "" || generic == "1" {
+		host = strings.TrimSpace(host)
+	}
 	address, err := netip.ParseAddr(host)
 	if err != nil {
 		return Intent{}, errors.New("set BEAM_E2E_HOST to the selected LG's literal address")
 	}
 	artifact := get("BEAM_E2E_BEAM")
-	if !address.Is4() || !filepath.IsAbs(artifact) {
+	if !filepath.IsAbs(artifact) || (wake == "1" && !address.Is4()) {
+		if speaker != "" {
+			return Intent{}, errors.New("set an absolute BEAM_E2E_BEAM path for the selected LG and Sonos")
+		}
 		return Intent{}, errors.New("set the selected LG's IPv4 address and an absolute BEAM_E2E_BEAM path")
 	}
-	if address.IsUnspecified() || address.IsMulticast() || address.String() == "255.255.255.255" {
-		return Intent{}, errors.New("the selected LG must have a literal unicast IPv4 address")
+	if _, ok := literalUnicast(host); !ok {
+		if wake == "1" {
+			return Intent{}, errors.New("the selected LG must have a literal unicast IPv4 address")
+		}
+		return Intent{}, errors.New("the selected LG must have a literal unicast address")
 	}
-	return Intent{host: host, artifact: artifact, valid: true, strict: get("BEAM_CONTRACT_STRICT") != ""}, nil
+	return Intent{host: host, speaker: speaker, artifact: artifact, valid: true, strict: get("BEAM_CONTRACT_STRICT") != "",
+		wake: wake == "1", generic: generic == "1", optional: optional}, nil
 }
 
 // Sources are explicit paths to the saved configuration and learned file.

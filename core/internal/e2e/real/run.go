@@ -16,12 +16,18 @@ import (
 	acceptance "github.com/eyadsibai/beam-tv/core/internal/e2e"
 )
 
-// RunDirected is the explicit native LG acceptance program. The entrypoint
+// RunDirected is the explicit native LG and optional Sonos acceptance program. The entrypoint
 // validates the intent and provides saved source paths. Tests supply fake
 // profiles in a sealed namespace instead. The legacy physical runner remains
 // available until this program can be exercised on explicitly authorized hardware.
 func RunDirected(ctx context.Context, intent Intent, sources Sources, parent string, out, diagnostic io.Writer) (err error) {
-	return runJourneys(ctx, intent, sources, parent, out, diagnostic, directedJourneys)
+	journeys := directedJourneys
+	if intent.speaker != "" {
+		journeys = directedSpeakerJourneys
+	} else if intent.generic {
+		journeys = genericJourneys
+	}
+	return runJourneys(ctx, intent, sources, parent, out, diagnostic, journeys)
 }
 
 func runJourneys(ctx context.Context, intent Intent, sources Sources, parent string, out, diagnostic io.Writer, journeys []journey) (err error) {
@@ -31,7 +37,7 @@ func runJourneys(ctx context.Context, intent Intent, sources Sources, parent str
 	}
 	defer func() { err = errors.Join(err, r.close()) }()
 	restorer := acceptance.NewRestorer(r, acceptance.RestoreOptions{
-		AllowWake: true, MAC: r.selection.TV.MAC,
+		HasSpeaker: r.selection.Speaker != nil, AllowWake: intent.wake && r.selection.Speaker == nil, MAC: r.selection.TV.MAC,
 	})
 	// The journey context is canceled on a signal. Restoration always
 	// has its own context, and the final restore stops all tracked
@@ -45,30 +51,48 @@ func runJourneys(ctx context.Context, intent Intent, sources Sources, parent str
 		if restoreErr == nil {
 			restoreErr = restorer.Restore(restoreCtx)
 		}
+		if restoreErr == nil {
+			restoreErr = r.verifySavedSpeaker(restoreCtx)
+		}
 		if restoreErr != nil {
-			fmt.Fprintln(diagnostic, "e2e: COULDN'T PUT THE TV BACK as it was")
+			if r.selection.Speaker != nil {
+				fmt.Fprintln(diagnostic, "e2e: COULDN'T PUT THE LG AND SONOS BACK as they were")
+			} else {
+				fmt.Fprintln(diagnostic, "e2e: COULDN'T PUT THE TV BACK as it was")
+			}
 		} else if saved, _ := restorer.Saved(); saved != nil {
 			fmt.Fprintln(diagnostic, "e2e: final restoration completed")
 		}
 		err = errors.Join(err, restoreErr, r.assertNoLegacy())
 	}()
-	if err = restorer.Save(ctx); err != nil {
+	err = restorer.Save(ctx)
+	r.savedTV, r.savedSpeaker = restorer.Saved()
+	if err != nil {
 		return err
 	}
-	saved, _ := restorer.Saved()
+	saved := r.savedTV
 	if saved == nil || saved.Volume == nil || saved.Muted == nil || *saved.Volume < 0 || *saved.Volume > 100 || !appID.MatchString(saved.App) {
 		return errors.New("real mode stopped before any test: the TV didn't report a safely restorable volume, mute and app")
 	}
 	fmt.Fprintf(diagnostic, "e2e: saved TV state: on=%t, screen off=%t, volume=%d, muted=%t, app=%s\n",
 		saved.On, saved.ScreenOff, *saved.Volume, *saved.Muted, saved.App)
-	fmt.Fprintln(out, "PASS real_tv_mode")
+	if r.selection.Speaker != nil {
+		fmt.Fprintf(diagnostic, "e2e: saved Sonos state: volume=%d, muted=%t\n", r.savedSpeaker.Volume, r.savedSpeaker.Muted)
+		fmt.Fprintln(out, "PASS real_sonos_mode")
+	} else {
+		fmt.Fprintln(out, "PASS real_tv_mode")
+	}
 	for _, j := range journeys {
 		if err = ctx.Err(); err != nil {
 			return err
 		}
 		// A previous journey may have used beam use. Write only the
 		// selected profile before every journey.
-		if err = r.UnlinkSpeaker(); err != nil {
+		link := ""
+		if r.selection.Speaker != nil {
+			link = r.selection.Speaker.Name
+		}
+		if err = r.setSpeakerLink(link); err != nil {
 			return err
 		}
 		fmt.Fprintf(out, "RUN %s\n", j.name)
@@ -84,6 +108,9 @@ func runJourneys(ctx context.Context, intent Intent, sources Sources, parent str
 		if cleanupErr == nil {
 			cleanupErr = errors.Join(r.Run(restoreCtx, "tv", "off", "--cancel"),
 				restorer.RestoreSome(restoreCtx), r.assertNoLegacy())
+		}
+		if cleanupErr == nil {
+			cleanupErr = r.verifySavedSpeaker(restoreCtx)
 		}
 		if cleanupErr != nil {
 			fmt.Fprintf(out, "FAIL %s\n", j.name)

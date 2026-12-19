@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -452,12 +453,23 @@ func signalFixtureChild() int {
 		}
 	}
 	env := fakeIntentEnv(host, beam)
+	if speaker := os.Getenv("TEST_FAKE_SPEAKER"); speaker != "" {
+		if speaker != "den" {
+			return 10
+		}
+		env["BEAM_E2E_SPEAKER"] = speaker
+		delete(env, "BEAM_E2E_WOL")
+	}
 	env["XDG_CONFIG_HOME"] = filepath.Join(source, "config")
 	env["XDG_STATE_HOME"] = filepath.Join(source, "state")
 	return mainWithRun([]string{"beam-e2e-real"}, lookup(env), os.Stdin, os.Stdout, os.Stderr,
 		func(ctx context.Context, intent Intent, sources Sources, _ string, out, diagnostic io.Writer) error {
 			caseList := []journey{{"interrupted", func(ctx context.Context, r *runner, _ io.Writer) error {
-				if err := r.Run(ctx, "vol", "42"); err != nil {
+				volume := "42"
+				if r.savedSpeaker != nil {
+					volume = strconv.Itoa(nearSpeaker(r.savedSpeaker.Volume))
+				}
+				if err := r.Run(ctx, "vol", volume); err != nil {
 					return err
 				}
 				if err := r.Run(ctx, "mute"); err != nil {

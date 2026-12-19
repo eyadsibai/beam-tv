@@ -458,6 +458,12 @@ func standbyPower(power string) bool {
 }
 
 func powerOffAndWake(ctx context.Context, r *runner, _ io.Writer) error {
+	if r.intent.generic && !r.intent.wake {
+		return skipped{"real LG power journeys require BEAM_E2E_WOL=1 to wake the exact saved TV"}
+	}
+	if r.intent.generic && r.selection.TV.MAC == "" {
+		return skipped{"the TV's MAC isn't saved, so it couldn't be woken again"}
+	}
 	if err := r.Run(ctx, "off"); err != nil {
 		return err
 	}

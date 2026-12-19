@@ -16,6 +16,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -23,6 +24,7 @@ import (
 
 	"github.com/eyadsibai/beam-tv/core/internal/contract"
 	acceptance "github.com/eyadsibai/beam-tv/core/internal/e2e"
+	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 )
 
@@ -34,8 +36,12 @@ type runner struct {
 	procs        *processSet
 	watcher      *contract.ScratchWatchdog
 	selection    acceptance.Selection
+	savedTV      *acceptance.SavedTV
+	savedSpeaker *acceptance.SpeakerState
+	speakerLink  string
 	castPortFree bool
 	strict       bool
+	intent       Intent
 }
 
 func prepare(ctx context.Context, intent Intent, sources Sources, parent string) (r *runner, err error) {
@@ -53,7 +59,7 @@ func prepare(ctx context.Context, intent Intent, sources Sources, parent string)
 	if err != nil {
 		return nil, err
 	}
-	r = &runner{root: root, watcher: watcher, procs: newProcessSet(root, watcher), strict: intent.strict}
+	r = &runner{root: root, watcher: watcher, procs: newProcessSet(root, watcher), strict: intent.strict, intent: intent}
 	ready := false
 	defer func() {
 		if !ready {
@@ -94,25 +100,48 @@ func prepare(ctx context.Context, intent Intent, sources Sources, parent string)
 	if err = os.Mkdir(filepath.Join(root, "config"), 0o700); err != nil {
 		return r, err
 	}
-	r.selection, err = acceptance.CopyRealConfig(filepath.Join(root, "config", "beam"), sources.ConfigDir, intent.host, "", false, profiles)
+	r.selection, err = acceptance.CopyRealConfig(filepath.Join(root, "config", "beam"), sources.ConfigDir, intent.host, intent.speaker, intent.optional.devmode, profiles)
 	if err != nil {
 		return r, err
 	}
+	// Without explicit wake permission, even an application that tries
+	// to wake a sleeping television must have no MAC in its profile.
+	if intent.generic && !intent.wake {
+		r.selection.TV.MAC = ""
+		if err = r.setSpeakerLink(""); err != nil {
+			return r, err
+		}
+	}
 	r.env["DLNA_PORT"] = "8765"
 	noProxy := "127.0.0.1,localhost," + intent.host
+	if r.selection.Speaker != nil {
+		speaker := r.selection.Speaker
+		host := speaker.Host
+		if strings.HasPrefix(host, "[") && strings.HasSuffix(host, "]") {
+			host = host[1 : len(host)-1]
+		}
+		if _, ok := literalUnicast(host); !ok {
+			return r, errors.New("the selected Sonos must have a saved literal unicast address")
+		}
+		noProxy += "," + speaker.Host
+	}
 	r.env["NO_PROXY"], r.env["no_proxy"] = noProxy, noProxy
 	// No journey, including Save's initial status, may run before the
 	// exact selected MAC and single unlinked profile have been verified.
 	if err = r.verifySelection(ctx, r.env); err != nil {
 		return r, err
 	}
-	if _, _, err = acceptance.WakeCommand([]string{r.beam, "on"}, r.env, r.selection.TV,
-		func(beam string, env map[string]string) (acceptance.Profiles, error) {
-			return r.readProfiles(ctx, beam, env)
-		}); err != nil {
-		return r, err
+	if r.selection.Speaker == nil {
+		if intent.wake && (!intent.generic || r.selection.TV.MAC != "") {
+			if _, _, err = acceptance.WakeCommand([]string{r.beam, "on"}, r.env, r.selection.TV,
+				func(beam string, env map[string]string) (acceptance.Profiles, error) {
+					return r.readProfiles(ctx, beam, env)
+				}); err != nil {
+				return r, err
+			}
+		}
+		r.castPortFree = portFree(8765)
 	}
-	r.castPortFree = portFree(8765)
 	ready = true
 	return r, nil
 }
@@ -295,9 +324,23 @@ func (r *runner) verifySelection(ctx context.Context, env map[string]string) err
 	}
 	tv := r.selection.TV
 	got, ok := profiles.TVs[tv.Name]
-	if !ok || len(profiles.TVs) != 1 || len(profiles.Speakers) != 0 || got.Kind != "lg" || got.Host != tv.Host ||
-		!strings.EqualFold(got.MAC, tv.MAC) || got.Speaker != "" || got.Sonos != "" {
-		return errors.New("scratch config must point directly at the selected LG alone, with its unchanged MAC and no speaker")
+	tvMatches := ok && len(profiles.TVs) == 1 && got.Kind == "lg" && got.Host == tv.Host &&
+		strings.EqualFold(got.MAC, tv.MAC)
+	if r.selection.Speaker == nil {
+		if !tvMatches || len(profiles.Speakers) != 0 || got.Speaker != "" || got.Sonos != "" {
+			return errors.New("scratch config must point directly at the selected LG alone, with its unchanged MAC and no speaker")
+		}
+		return nil
+	}
+	speaker := r.selection.Speaker
+	selected, ok := profiles.Speakers[speaker.Name]
+	link := got.Speaker
+	if link == "" {
+		link = got.Sonos
+	}
+	if !tvMatches || !ok || len(profiles.Speakers) != 1 || selected.Kind != "sonos" || selected.Host != speaker.Host ||
+		link != r.speakerLink || (got.Sonos != "" && got.Sonos != r.speakerLink) {
+		return errors.New("scratch config must identify only the authorized Sonos and LG at their unchanged addresses and expected speaker link")
 	}
 	return nil
 }
@@ -312,7 +355,8 @@ func (r *runner) start(ctx context.Context, args []string, overrides map[string]
 	}
 	env := maps.Clone(r.env)
 	for name, value := range overrides {
-		if name != "BEAM_TV" || value != r.selection.TV.Name {
+		if !(name == "BEAM_TV" && value == r.selection.TV.Name) &&
+			!(name == "BEAM_SPEAKER" && r.selection.Speaker != nil && value == r.selection.Speaker.Name && r.speakerLink == value) {
 			return nil, errors.New("unsafe directed journey environment override")
 		}
 		env[name] = value
@@ -333,6 +377,25 @@ func (r *runner) start(ctx context.Context, args []string, overrides map[string]
 	} else if err := r.verifySelection(ctx, env); err != nil {
 		return nil, err
 	}
+	// Do not let repeated relative-volume commands accumulate beyond the
+	// authorized saved and adjacent values, even though each step is two.
+	if r.selection.Speaker != nil && len(args) == 3 && slices.Equal(args[:2], []string{"sonos", "relative_volume"}) {
+		if step, err := strconv.Atoi(args[2]); err == nil {
+			current, err := r.speakerSound(ctx)
+			if err != nil {
+				return nil, err
+			}
+			if !speakerJourneyVolume(r, strconv.Itoa(current.Volume+step)) {
+				return nil, errors.New("relative volume would leave the authorized Sonos sound range")
+			}
+		}
+	}
+	// These two commands are the only optional public service calls.
+	// Keep proxy exceptions out of the ordinary scratch environment.
+	if domain := optionalPublicDomain(r, args); domain != "" {
+		env["NO_PROXY"] += "," + domain
+		env["no_proxy"] = env["NO_PROXY"]
+	}
 	return r.procs.start(ctx, argv, environment(env), streams)
 }
 
@@ -342,7 +405,7 @@ func commandLabel(args []string) string {
 		return "(empty)"
 	}
 	switch args[0] {
-	case "tv", "youtube", "cast", "web", "vol", "volume", "mute", "unmute", "status", "wait-tv", "on", "off", "apps", "tvs", "use", "-t":
+	case "tv", "youtube", "cast", "web", "vol", "volume", "mute", "unmute", "status", "wait-tv", "on", "off", "apps", "tvs", "use", "-t", "sonos", "-s":
 		return args[0]
 	default:
 		return "selected TV command"
@@ -360,7 +423,11 @@ func (r *runner) beamResult(ctx context.Context, limit time.Duration, env map[st
 }
 
 func (r *runner) ok(ctx context.Context, args ...string) (Result, error) {
-	result, err := r.beamResult(ctx, 90*time.Second, nil, args...)
+	return r.okWithin(ctx, 90*time.Second, args...)
+}
+
+func (r *runner) okWithin(ctx context.Context, limit time.Duration, args ...string) (Result, error) {
+	result, err := r.beamResult(ctx, limit, nil, args...)
 	if err != nil {
 		return result, err
 	}
@@ -448,6 +515,9 @@ func (r *runner) diagnostic(result Result) string {
 	if text == "" {
 		text = result.Out
 	}
+	if r.selection.Speaker != nil {
+		text = strings.ReplaceAll(text, r.selection.Speaker.Host, "<selected Sonos>")
+	}
 	for _, value := range []string{r.selection.TV.Host, r.selection.TV.MAC} {
 		if value != "" {
 			text = strings.ReplaceAll(text, value, "<selected LG>")
@@ -476,8 +546,71 @@ func (r *runner) Run(ctx context.Context, args ...string) error {
 	return err
 }
 
-func (r *runner) Speaker(context.Context, ...string) (string, error) {
-	return "", errors.New("the directed LG runner does not control a speaker")
+// Speaker is the saved Sonos's separate, explicitly addressed read/restore
+// path. A journey can change its main scratch profile, so never use that
+// profile when reading or putting back the saved speaker's audio state.
+func (r *runner) Speaker(ctx context.Context, args ...string) (string, error) {
+	speaker := r.selection.Speaker
+	if speaker == nil {
+		return "", errors.New("the directed LG runner does not control a speaker")
+	}
+	allowed := slices.Equal(args, []string{"volume"}) || slices.Equal(args, []string{"mute"})
+	if r.savedSpeaker != nil {
+		mute := "off"
+		if r.savedSpeaker.Muted {
+			mute = "on"
+		}
+		allowed = allowed || slices.Equal(args, []string{"volume", strconv.Itoa(r.savedSpeaker.Volume)}) ||
+			slices.Equal(args, []string{"mute", mute})
+	}
+	if !allowed {
+		return "", errors.New("command outside the directed Sonos restoration allowlist")
+	}
+	status, err := os.Lstat(r.root)
+	if err != nil || !status.IsDir() || status.Mode().Perm() != 0o700 || !owned(status) {
+		return "", errors.New("the directed scratch root is not private and owned")
+	}
+	root, err := os.MkdirTemp(r.root, "speaker-")
+	if err != nil {
+		return "", err
+	}
+	defer os.RemoveAll(root)
+	env, err := scratchEnv(root, filepath.Dir(r.beam))
+	if err != nil {
+		return "", err
+	}
+	env["NO_PROXY"], env["no_proxy"] = speaker.Host, speaker.Host
+	dir := filepath.Join(root, "config", "beam")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", err
+	}
+	text := "BEAM_SONOS_" + speaker.Name + "=" + py.ShellQuote(speaker.Host) + "\n"
+	if err := config.WritePrivate(filepath.Join(dir, "config"), []byte(text)); err != nil {
+		return "", err
+	}
+	profiles, err := r.readProfiles(ctx, r.beam, env)
+	if err != nil {
+		return "", err
+	}
+	found, ok := profiles.Speakers[speaker.Name]
+	if !ok || len(profiles.TVs) != 0 || len(profiles.Speakers) != 1 || found.Kind != "sonos" || found.Host != speaker.Host {
+		return "", errors.New("the separate speaker profile does not identify only the authorized Sonos")
+	}
+	deadline, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	argv := append([]string{r.beam, "-s", speaker.Name, "sonos"}, args...)
+	p, err := r.procs.start(deadline, argv, environment(env), childIO{})
+	if err != nil {
+		return "", err
+	}
+	result, err := p.wait(deadline)
+	if err != nil {
+		return "", err
+	}
+	if result.Code != 0 {
+		return "", fmt.Errorf("speaker command exited %d: %s", result.Code, r.diagnostic(result))
+	}
+	return strings.TrimSpace(result.Out), nil
 }
 
 // privateProfilePath rejects a substituted file or ancestor before a command
@@ -504,17 +637,23 @@ func (r *runner) privateProfilePath(allowMissing bool) (string, error) {
 	return path, nil
 }
 
-func (r *runner) UnlinkSpeaker() error {
+func (r *runner) setSpeakerLink(link string) error {
 	path, err := r.privateProfilePath(true)
 	if err != nil {
 		return err
 	}
-	text, err := r.selection.ConfigText("")
+	text, err := r.selection.ConfigText(link)
 	if err != nil {
 		return err
 	}
-	return config.WritePrivate(path, []byte(text))
+	if err := config.WritePrivate(path, []byte(text)); err != nil {
+		return err
+	}
+	r.speakerLink = link
+	return nil
 }
+
+func (r *runner) UnlinkSpeaker() error { return r.setSpeakerLink("") }
 
 func (r *runner) resetForRestore(ctx context.Context) error {
 	if err := r.StopRuns(); err != nil {
