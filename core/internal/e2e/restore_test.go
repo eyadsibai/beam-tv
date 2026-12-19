@@ -1,0 +1,126 @@
+//go:build linux || darwin
+
+package e2e
+
+import (
+	"context"
+	"errors"
+	"reflect"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+)
+
+type settlingAudio struct {
+	tv              TV
+	commands        []string
+	switchPending   bool
+	failVolume      int
+	permanent       bool
+	failApp         int
+	refuseApp       bool
+	allowOtherAudio bool
+}
+
+func (f *settlingAudio) Status(context.Context) (TV, error) {
+	tv := f.tv
+	if f.switchPending {
+		f.switchPending = false
+		f.tv.App = "youtube.leanback.v4"
+		f.tv.Volume = intPtr(78)
+	}
+	return tv, nil
+}
+
+func (f *settlingAudio) Run(_ context.Context, args ...string) error {
+	f.commands = append(f.commands, strings.Join(args, " "))
+	switch args[0] {
+	case "tv":
+		if f.refuseApp || f.failApp > 0 {
+			f.failApp--
+			return errors.New("app launch refused")
+		}
+		f.switchPending = true
+	case "vol":
+		if f.permanent || f.switchPending || (!f.allowOtherAudio && f.tv.App != "youtube.leanback.v4") || f.failVolume > 0 {
+			f.failVolume--
+			return errors.New("19 Invalid setVolume Parameters requested")
+		}
+		volume, _ := strconv.Atoi(args[1])
+		f.tv.Volume = &volume
+	case "mute", "unmute":
+		if f.switchPending || (!f.allowOtherAudio && f.tv.App != "youtube.leanback.v4") {
+			return errors.New("19 Invalid muteVolume Parameters requested")
+		}
+		muted := args[0] == "mute"
+		f.tv.Muted = &muted
+	}
+	return nil
+}
+
+func (*settlingAudio) Speaker(context.Context, ...string) (string, error) {
+	return "", errors.New("no speaker")
+}
+func (*settlingAudio) UnlinkSpeaker() error { return nil }
+func (*settlingAudio) StopRuns() error      { return nil }
+func intPtr(v int) *int                     { return &v }
+
+func TestRestoreAudioAfterInputSettles(t *testing.T) {
+	muted := false
+	f := &settlingAudio{tv: TV{Reachable: true, Power: "Active", App: "youtube.leanback.v4", Volume: intPtr(78), Muted: &muted}}
+	r := NewRestorer(f, RestoreOptions{Wait: time.Second, Poll: time.Millisecond})
+	ctx := context.Background()
+	if err := r.Save(ctx); err != nil {
+		t.Fatal(err)
+	}
+	f.tv.App = "com.webos.app.hdmi1"
+	f.tv.Volume = intPtr(10)
+	if err := r.RestoreSome(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"tv app youtube.leanback.v4"}; !reflect.DeepEqual(f.commands, want) {
+		t.Fatalf("wrote audio before it settled or when already restored: %v", f.commands)
+	}
+}
+
+func TestRestoreRetriesTransientAudioFailure(t *testing.T) {
+	muted, changed := false, true
+	for _, permanent := range []bool{false, true} {
+		f := &settlingAudio{tv: TV{Reachable: true, Power: "Active", App: "youtube.leanback.v4", Volume: intPtr(78), Muted: &muted}, failVolume: 1, permanent: permanent}
+		r := NewRestorer(f, RestoreOptions{Wait: 250 * time.Millisecond, Poll: time.Millisecond})
+		ctx := context.Background()
+		if err := r.Save(ctx); err != nil {
+			t.Fatal(err)
+		}
+		f.tv.Volume, f.tv.Muted = intPtr(10), &changed
+		err := r.RestoreSome(ctx)
+		if (err != nil) != permanent {
+			t.Fatalf("permanent=%v: %v", permanent, err)
+		}
+		if *f.tv.Muted || (!permanent && *f.tv.Volume != 78) {
+			t.Fatalf("audio state not restored: %+v", f.tv)
+		}
+	}
+}
+
+func TestRestoreAudioEvenWhenAppCannotReturn(t *testing.T) {
+	muted, changed := false, true
+	for _, refuse := range []bool{false, true} {
+		f := &settlingAudio{tv: TV{Reachable: true, Power: "Active", App: "youtube.leanback.v4", Volume: intPtr(78), Muted: &muted}, failApp: 1, refuseApp: refuse, allowOtherAudio: true}
+		r := NewRestorer(f, RestoreOptions{Wait: 250 * time.Millisecond, Poll: time.Millisecond})
+		ctx := context.Background()
+		if err := r.Save(ctx); err != nil {
+			t.Fatal(err)
+		}
+		f.tv.App = "com.webos.app.hdmi1"
+		f.tv.Volume, f.tv.Muted = intPtr(10), &changed
+		err := r.RestoreSome(ctx)
+		if (err != nil) != refuse {
+			t.Fatalf("app refusal permanent=%v: %v", refuse, err)
+		}
+		if *f.tv.Volume != 78 || *f.tv.Muted {
+			t.Fatalf("audio remained changed after app restore: %+v", f.tv)
+		}
+	}
+}

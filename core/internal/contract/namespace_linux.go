@@ -38,6 +38,7 @@ const (
 	sunshinePorts = "47984,47989,47990,48010"
 	// "<low> <high>": a test's narrower range of ports for connections out, in its network only
 	portRangeVar = "BEAM_CONTRACT_PORT_RANGE"
+	e2eParentNet = "BEAM_E2E_PARENT_NETNS"
 )
 
 // runInNamespace runs this whole test binary in a network of its own and returns its exit
@@ -53,6 +54,13 @@ func runInNamespace() (code int, ran bool) {
 	}
 	switch stage {
 	case "in":
+		if os.Getenv("BEAM_E2E_SIM") == "1" {
+			if err := distinctE2ENetwork(); err != nil {
+				noNamespace(err)
+				return withoutNamespace()
+			}
+			os.Unsetenv(e2eParentNet)
+		}
 		run.ownNetwork = true
 		fmt.Fprintln(os.Stderr, "contract: in a network of its own, with only loopback")
 		return 0, false
@@ -81,6 +89,14 @@ func runInNamespace() (code int, ran bool) {
 	cmd := exec.Command(self)
 	cmd.Args = os.Args
 	cmd.Env = append(os.Environ(), stageVar+"=enter", parentPIDVar+"="+strconv.Itoa(os.Getpid()))
+	if os.Getenv("BEAM_E2E_SIM") == "1" {
+		parentNet, err := os.Readlink("/proc/self/ns/net")
+		if err != nil {
+			noNamespace(err)
+			return withoutNamespace()
+		}
+		cmd.Env = append(cmd.Env, e2eParentNet+"="+parentNet)
+	}
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	cmd.SysProcAttr = &syscall.SysProcAttr{
 		Cloneflags:  syscall.CLONE_NEWUSER | syscall.CLONE_NEWNET | syscall.CLONE_NEWNS,
@@ -154,6 +170,11 @@ func rearmParentDeath(parentPID int) error {
 // enterNamespace sets the namespaces up and becomes the tests' process, on the locked
 // thread. It returns only when it can't: why.
 func enterNamespace() error {
+	if os.Getenv("BEAM_E2E_SIM") == "1" {
+		if err := distinctE2ENetwork(); err != nil {
+			return err
+		}
+	}
 	// What's mounted here stays here
 	if err := syscall.Mount("none", "/", "", syscall.MS_REC|syscall.MS_PRIVATE, ""); err != nil {
 		return fmt.Errorf("mount: %w", err)
@@ -188,6 +209,11 @@ func enterNamespace() error {
 	if err := loopbackUp(); err != nil {
 		return fmt.Errorf("loopback: %w", err)
 	}
+	if os.Getenv("BEAM_E2E_SIM") == "1" {
+		if err := allowE2EWakePorts(); err != nil {
+			return err
+		}
+	}
 	// Sunshine's ports (screen's port() and the ones beside it that Busy tries) are given to no
 	// connection out: beam screen won't start Sunshine while one is taken. A reservation is a
 	// network's own, so the runner's (ci.yml) or own-network.sh's doesn't reach this one
@@ -203,6 +229,44 @@ func enterNamespace() error {
 		return fmt.Errorf("prctl: %w", e)
 	}
 	return syscall.Exec(self, os.Args, append(os.Environ(), stageVar+"=in"))
+}
+
+// distinctE2ENetwork independently checks that the cloned network isn't
+// the network recorded by its parent before creating the child.
+func distinctE2ENetwork() error {
+	parent := os.Getenv(e2eParentNet)
+	own, err := os.Readlink("/proc/self/ns/net")
+	if err != nil || parent == "" || own == parent {
+		return fmt.Errorf("the E2E runner has no proven network of its own: parent %q, own %q, %v", parent, own, err)
+	}
+	return nil
+}
+
+// allowE2EWakePorts runs with the setup child's capabilities only, after
+// its distinct network and covered resolver sockets have been verified.
+// This sysctl belongs to the new network namespace, never its parent.
+func allowE2EWakePorts() error {
+	if err := distinctE2ENetwork(); err != nil {
+		return err
+	}
+	ip, err := exec.LookPath("ip")
+	if err != nil {
+		return err
+	}
+	links, routes, err := labRead(ip)
+	if err != nil {
+		return err
+	}
+	if len(links) != 1 || links[0].Type != "loopback" {
+		return errors.New("the E2E runner has an unexpected network interface")
+	}
+	if err := whyNotSealed(links, routes, answers); err != nil {
+		return err
+	}
+	if err := os.WriteFile("/proc/sys/net/ipv4/ip_unprivileged_port_start", []byte("0"), 0); err != nil {
+		return fmt.Errorf("allowing simulator Wake-on-LAN ports in the private namespace: %w", err)
+	}
+	return nil
 }
 
 // loopbackUp is `ip link set lo up`.
