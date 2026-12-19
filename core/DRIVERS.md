@@ -124,7 +124,7 @@ func New(c device.SpeakerConfig) (device.Speaker, error) { ... } // BEAM_SPEAKER
 - The Sonos driver differs from `sonos.py`, the Python Beam had before it, on purpose in a few places, kept to the minimum: no HTTP proxy from the environment, no redirects followed (urllib followed 301, 302 and 303 as a GET; here a 3xx is a refusal like any other status that isn't 2xx), a number past Go's `int` is refused (Python's `int()` had no limit), and a non-decimal digit in a reply (`²`) is a clean error where `sonos.py` crashed. Everything else, error wording included, is byte for byte (urllib wraps only a failure while connecting or sending in `<urlopen error ...>`; one while waiting for the reply is bare, and `soap.go` tells them apart with an `httptrace` hook).
 - A speaker needs no TV of a Go kind: `beam vol`, `mute` and `unmute` with a speaker go to it whatever the TV (`cli.run` resolves the speaker before the TV kind check), and `beam sonos` needs no TV at all. `beam status` asks the speaker while it asks the TV; a speaker that fails is a `?` in its line (`reachable: false` in the JSON) and a DEBUG line in the log, never an error. Everything else is the TV's, whatever speaker is linked.
 
-Each kind is added to `speakerVoices` (`cli/speaker.go`) in the PR that lands it, with its simulator in `tests/contract/speaker_harness.py`.
+Each kind is added to `speakerVoices` (`cli/speaker.go`) in the PR that lands it, with its Go simulator under `internal/sim` and contract coverage in `internal/contract/speakers`.
 
 ## 4. The contract tests
 
@@ -217,7 +217,7 @@ A Go test once woke a real TV through the real config, so these rules are not op
   - `discover.Off()` is on in test binaries, but it only stops searches and broadcasts (section 1): a unicast connection in a test must go to a fake on loopback.
   - `wol.Send` only reaches loopback there; set `BEAM_TEST_NO_WOL=1` to build the packet and send nothing.
   - A real broadcast runs only inside `scripts/tv-emulator run` or the sealed network (`tests/sealed_network.py`).
-- **No secrets in output.** Never put a token, key, MAC, link or a TV's raw reply in an error or a log message. Build errors from your own words plus the net/TLS error. Give TV replies to `beamlog` only as its redacted `message`. Add a case to `tests/test_log.py` that fails if any of them shows up.
+- **No secrets in output.** Never put a token, key, MAC, link or a TV's raw reply in an error or a log message. Build errors from your own words plus the net/TLS error. Give TV replies to `beamlog` only as its redacted `message`. Add a Go contract case to the relevant suite under `internal/contract` that fails if any of them shows up.
 - **Never against a real TV.** The simulators are the target. Checks on a real TV are deliberate and done by hand, never by a test.
 - `go test -race ./...`, `gofmt -l .` (empty) and `go vet ./...` must pass.
 
