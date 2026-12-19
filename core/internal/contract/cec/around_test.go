@@ -54,6 +54,20 @@ func TestSpeakerLinked_StatusAndTheTVsVolume(t *testing.T) {
 	}
 }
 
+func TestSpeakerLinked_BusyStatusStillSaysTimerAndSpeaker(t *testing.T) {
+	h := linked(t)
+	// A synthetic port name that is also loopback lets the seal read the
+	// timer's identity JSON. Both the adapter and the timer remain scratch.
+	h.Config("BEAM_TV=desk", `BEAM_TV_desk="cec 127.0.0.1 speaker=den"`, `BEAM_SPEAKER_den="heos 127.0.0.9"`)
+	h.Beam("tv", "off", "--in", "45m").WantMatch(0,
+		`^desk turns off in 45 min, at [0-9]{2}:[0-9]{2} \(cancel: beam -t desk tv off --cancel\)\n$`, "")
+	defer func() { h.Beam("tv", "off", "--cancel").Want(0, "cancelled desk's sleep timer\n", "") }()
+	release := h.holdAdapter()
+	defer release()
+	h.With(impatient).Beam("status").Want(1, "sleep:   off in 45 min\nheos:    volume ?\n", busy)
+	h.wantUntouched()
+}
+
 func TestSpeakerLinked_Keys(t *testing.T) {
 	h := linked(t)
 	h.Beam("key", "up").Want(0, "", "")

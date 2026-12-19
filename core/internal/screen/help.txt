@@ -13,7 +13,8 @@ tv-screen — use the TV as a wireless 4K second screen (Sunshine + Moonlight).
   tv-screen audio [tv|local|toggle]
                              switch PipeWire default audio between the TV (Sonos) and this machine
   tv-screen headless [on|off|toggle] [--mode WxH@Hz] [--pos POS] [--scale S]
-                             just add/remove the Hyprland virtual monitor `TV` without Sunshine
+                             on adds a Hyprland virtual monitor without Sunshine;
+                             off also stops the stream and restores the desktop
   tv-screen status [--json]  current state: off, extend or mirror, and whether Moonlight is connected
   tv-screen setup            the one-time setup, guided: checks each piece (Sunshine, the TV,
                              Moonlight, LG's Developer Mode, the pairing), says what to do next,

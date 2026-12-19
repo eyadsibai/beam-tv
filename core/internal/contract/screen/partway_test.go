@@ -54,6 +54,15 @@ func TestPartway_TheLastSunshineTakesAWhileToGo(t *testing.T) {
 	h := newHome(t)
 	h.Set(func(st *desktop.State) { st.Lingers = 45 })
 	h.Screen("on").Want(0, extended, "")
+	stops := 0
+	for _, run := range h.Lines("runs") {
+		if run == stop {
+			stops++
+		}
+	}
+	if stops != 2 {
+		t.Errorf("Sunshine was stopped %d times, want two attempts", stops)
+	}
 }
 
 func TestPartway_TheLastSunshineWontGo(t *testing.T) {
@@ -275,11 +284,26 @@ func TestPartway_AToggleWhileAnOnIsUnderWay(t *testing.T) {
 
 func TestPartway_WhatItWaitsForIsSaid(t *testing.T) {
 	h := newHome(t)
-	h.Hold("hyprctl output create", "after", 4)
-	p := h.Program("tv-screen", "on")
-	hanging(t, h, p, "the monitor")
-	h.Screen("off").Want(0, off, desktop.Waits)
-	p.Wait().Want(0, extended, "")
+	h.Screen("on").Want(0, extended, "")
+	dir, err := os.Open(h.Runtime)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dir.Close()
+	if err := syscall.Flock(int(dir.Fd()), syscall.LOCK_EX); err != nil {
+		t.Fatal(err)
+	}
+	p := h.Program("tv-screen", "off")
+	h.Within(15*time.Second, "the waiting notice", func() bool {
+		return strings.Contains(p.Err(), desktop.Waits) || p.Ended()
+	})
+	if p.Ended() || !strings.Contains(p.Err(), desktop.Waits) {
+		t.Fatalf("off did not say it was waiting: %q", p.Err())
+	}
+	if err := syscall.Flock(int(dir.Fd()), syscall.LOCK_UN); err != nil {
+		t.Fatal(err)
+	}
+	p.Wait().Want(0, off, desktop.Waits)
 }
 
 func TestPartway_StoppedWhileItWaitsItsTurn(t *testing.T) {

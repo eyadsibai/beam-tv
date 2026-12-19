@@ -297,6 +297,7 @@ func TestYoutubeSearchInterruptedBeforeIt(t *testing.T) {
 	var out, errOut bytes.Buffer
 	c := &command{beam: &beam{stdout: &out, stderr: &errOut}, kind: "lg"}
 	ctx, catching := untilSignal(context.Background())
+	t.Cleanup(catching.stop)
 	catching.ch <- os.Interrupt
 	<-ctx.Done()
 	code := c.searchOn(ctx, catching, ytTV{did: &did, line: "found"}, "rain")
