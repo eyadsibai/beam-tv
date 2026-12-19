@@ -18,6 +18,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/eyadsibai/beam-tv/core/internal/shared/netdial"
 )
 
 func (r *runner) tool(name string) bool {
@@ -270,9 +272,17 @@ const extensionOrigin = "chrome-extension://abcdefghijklmnopabcdefghijklmnop"
 // All web-client requests are directed to the test's local web service.
 // Redirects are refused rather than letting the client reach another host.
 var webClient = &http.Client{
-	Transport:     &http.Transport{Proxy: nil, DisableKeepAlives: true},
+	Transport:     &http.Transport{Proxy: nil, DisableKeepAlives: true, DialContext: dialWebLoopback},
 	Timeout:       90 * time.Second,
 	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+}
+
+func dialWebLoopback(ctx context.Context, network, address string) (net.Conn, error) {
+	host, _, err := net.SplitHostPort(address)
+	if err != nil || host != "127.0.0.1" || (network != "tcp" && network != "tcp4") {
+		return nil, errors.New("directed web client requires literal loopback 127.0.0.1")
+	}
+	return netdial.Dialer{}.DialContext(ctx, network, address)
 }
 
 func freeLocalPort() (int, error) {
