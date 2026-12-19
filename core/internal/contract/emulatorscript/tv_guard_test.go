@@ -147,6 +147,81 @@ func (p tvChild) stopped(t *testing.T) {
 	}
 }
 
+const tvSleepCmdline = "sleep\x00infinity\x00"
+
+func waitForTVCmdline(read func() ([]byte, error), done <-chan struct{}, limit time.Duration) error {
+	deadline := time.NewTimer(limit)
+	defer deadline.Stop()
+	poll := time.NewTicker(10 * time.Millisecond)
+	defer poll.Stop()
+	for {
+		select {
+		case <-done:
+			return errors.New("sleep fixture exited before its cmdline was ready")
+		default:
+		}
+		cmdline, err := read()
+		if err == nil && string(cmdline) == tvSleepCmdline {
+			return nil
+		}
+		select {
+		case <-done:
+			return errors.New("sleep fixture exited before its cmdline was ready")
+		case <-deadline.C:
+			return fmt.Errorf("timed out waiting for sleep cmdline: last %q (%v), want %q", cmdline, err, tvSleepCmdline)
+		case <-poll.C:
+		}
+	}
+}
+
+func (p tvChild) requireSleepCmdline(t *testing.T) {
+	t.Helper()
+	err := waitForTVCmdline(func() ([]byte, error) {
+		return os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", p.pid))
+	}, p.done, 2*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestTVEmulatorSleeperCmdlineReadiness(t *testing.T) {
+	t.Run("delayed exec", func(t *testing.T) {
+		f := tv(t)
+		standIn := pathIn(f.bin, "delayed-sleep")
+		f.fake(standIn, "sleep 0.2\nexec sleep infinity")
+		p := f.child(standIn)
+		p.requireSleepCmdline(t)
+		p.alive(t)
+	})
+	t.Run("transient empty cmdline", func(t *testing.T) {
+		reads := 0
+		err := waitForTVCmdline(func() ([]byte, error) {
+			reads++
+			if reads == 1 {
+				return nil, nil
+			}
+			return []byte(tvSleepCmdline), nil
+		}, make(chan struct{}), time.Second)
+		if err != nil || reads != 2 {
+			t.Fatalf("readiness after %d samples: %v", reads, err)
+		}
+	})
+	t.Run("child exits", func(t *testing.T) {
+		done := make(chan struct{})
+		close(done)
+		err := waitForTVCmdline(func() ([]byte, error) { return nil, nil }, done, time.Second)
+		if err == nil || !strings.Contains(err.Error(), "exited") {
+			t.Fatalf("want child exit error, got %v", err)
+		}
+	})
+	t.Run("deadline", func(t *testing.T) {
+		err := waitForTVCmdline(func() ([]byte, error) { return []byte("wrong"), nil }, make(chan struct{}), 50*time.Millisecond)
+		if err == nil || !strings.Contains(err.Error(), "timed out") || !strings.Contains(err.Error(), "wrong") {
+			t.Fatalf("want bounded readiness error, got %v", err)
+		}
+	})
+}
+
 func (f *tvFixture) sleeper() tvChild {
 	f.t.Helper()
 	return f.child(pathIn(f.bin, "sleep"), "infinity")
@@ -191,7 +266,7 @@ func tvRecords(t *testing.T, pid int) []string {
 func TestTVEmulatorRunRefusesOwnNetwork(t *testing.T) {
 	f := tvGuard(t)
 	p := f.sleeper()
-	exact(t, f.read(fmt.Sprintf("/proc/%d/cmdline", p.pid)), "sleep\x00infinity\x00")
+	p.requireSleepCmdline(t)
 	for _, record := range tvRecords(t, p.pid) {
 		f.record("ns", record)
 		r := f.run("run", "true")
