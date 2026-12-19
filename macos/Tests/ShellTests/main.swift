@@ -30,12 +30,24 @@ func eventually(_ seconds: Double, _ cond: () -> Bool) async -> Bool {
     return cond()
 }
 
+// Even the first failing Shell.run must write only to a scratch log.
+let logHome = NSTemporaryDirectory() + "beamlog-\(UUID().uuidString)"
+let logPath = logHome + "/beam/beam.log"
+try FileManager.default.createDirectory(atPath: logHome, withIntermediateDirectories: true,
+                                      attributes: [.posixPermissions: 0o700])
+guard setenv("XDG_STATE_HOME", logHome, 1) == 0, unsetenv("BEAM_LOG_MAX") == 0 else {
+    print("FAIL could not set up the scratch log environment")
+    exit(1)
+}
+
 // Shell.run
 var r = await Shell.run("echo", ["hello"])
 check(r.status == 0 && r.out == "hello\n", "echo: status 0, its output (got \(r.status), \(r.out.debugDescription))")
 
 r = await Shell.run("false", [])
 check(r.status == 1, "false: status 1 (got \(r.status))")
+let earlyLog = (try? String(contentsOfFile: logPath, encoding: .utf8)) ?? ""
+check(earlyLog.contains("] false: exit 1: exited with 1\n"), "the first failed command is logged in the scratch state folder")
 
 r = await Shell.run("beam-no-such-tool", [])
 check(r.status == 127, "missing tool: status 127 (got \(r.status))")
@@ -111,18 +123,16 @@ do {
 }
 
 // BeamLog: beam's log, in a scratch state folder
-let logHome = NSTemporaryDirectory() + "beamlog-\(getpid())"
-setenv("XDG_STATE_HOME", logHome, 1)
 BeamLog.write("mac", "WARN", "beam tv youtube: exit 1: no TV at https://x.test/?token=s3cret (aa:bb:cc:dd:ee:ff)")
 r = await Shell.run("sh", ["-c", "echo why >&2; exit 4"])
-let logText = (try? String(contentsOfFile: logHome + "/beam/beam.log", encoding: .utf8)) ?? ""
-check(logText.range(of: #"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}[+-]\d{4} mac WARN \[\d+\] beam tv youtube: exit 1: no TV at the link \(the MAC\)\n"#,
+let logText = (try? String(contentsOfFile: logPath, encoding: .utf8)) ?? ""
+check(logText.range(of: #"(?m)^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}[+-]\d{4} mac WARN \[\d+\] beam tv youtube: exit 1: no TV at the link \(the MAC\)\n"#,
                           options: .regularExpression) != nil && !logText.contains("s3cret"), "a log line, redacted (got \(logText.debugDescription))")
 check(logText.contains("mac WARN") && logText.contains("] sh -c: exit 4: why\n"), "a failed command is logged (got \(logText.debugDescription))")
 check(BeamLog.words("/opt/beam", ["-t", "living", "tv", "youtube", "--stdin"]) == "beam tv youtube"
       && BeamLog.words("cast", ["play", "/Users/me/secret.mkv"]) == "cast play", "a command's words, nothing past them")
 BeamLog.write("mac", "WARN", safe: "cast play: exit 1", "no such file: /Users/me/My Film.mkv")
-let logText2 = (try? String(contentsOfFile: logHome + "/beam/beam.log", encoding: .utf8)) ?? ""
+let logText2 = (try? String(contentsOfFile: logPath, encoding: .utf8)) ?? ""
 check(logText2.contains("] cast play: exit 1: no such file: …\n") && !logText2.contains("My Film"),
       "a message is redacted, its safe words kept (got \(logText2.debugDescription))")
 // The one redactor's table, which the bash, Python and Go ones run too (test-shell.sh runs
@@ -143,9 +153,55 @@ if let data = FileManager.default.contents(atPath: corpusPath),
 } else {
     check(false, "the redactor's corpus at \(corpusPath)")
 }
-let mode = (try? FileManager.default.attributesOfItem(atPath: logHome + "/beam/beam.log"))?[.posixPermissions] as? Int
-check(mode == 0o600, "the log is 0600 (got \(String(describing: mode)))")
-try? FileManager.default.removeItem(atPath: logHome)
+func logMode(_ path: String) -> Int? {
+    (try? FileManager.default.attributesOfItem(atPath: path))?[.posixPermissions] as? Int
+}
+check(logMode(logPath) == 0o600, "the new log is 0600")
+
+// Zero, negative or invalid overrides leave the normal limit in force.
+for limit in ["0", "-1", "invalid"] {
+    setenv("BEAM_LOG_MAX", limit, 1)
+    check(BeamLog.maxBytes == BeamLog.maxSize, "log limit \(limit) uses the default")
+    let before = try String(contentsOfFile: logPath, encoding: .utf8)
+    BeamLog.write("mac", "INFO", "limit \(limit)")
+    let after = try String(contentsOfFile: logPath, encoding: .utf8)
+    check(after.hasPrefix(before) && after.hasSuffix("] limit \(limit)\n"), "log limit \(limit) keeps the existing records")
+}
+check(!FileManager.default.fileExists(atPath: logPath + ".1"), "nonpositive limits do not rotate the log")
+unsetenv("BEAM_LOG_MAX")
+
+// Existing logs may have been created with looser permissions.
+let beforeAppend = try String(contentsOfFile: logPath, encoding: .utf8)
+try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: logPath)
+BeamLog.write("mac", "INFO", "permission repair")
+let afterAppend = try String(contentsOfFile: logPath, encoding: .utf8)
+check(logMode(logPath) == 0o600 && afterAppend.hasPrefix(beforeAppend) && afterAppend.hasSuffix("] permission repair\n"),
+      "appending repairs the existing log's mode and keeps its records")
+try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: logPath)
+BeamLog.write("mac", "INFO", "permission repair")
+let afterRepeat = try String(contentsOfFile: logPath, encoding: .utf8)
+check(logMode(logPath) == 0o600 && afterRepeat == afterAppend,
+      "a repeated record repairs the log's mode without appending")
+try FileManager.default.setAttributes([.posixPermissions: 0o200], ofItemAtPath: logPath)
+BeamLog.write("mac", "INFO", "write-only append")
+let afterWriteOnlyAppend = try String(contentsOfFile: logPath, encoding: .utf8)
+check(logMode(logPath) == 0o600 && afterWriteOnlyAppend.hasPrefix(afterAppend) && afterWriteOnlyAppend.hasSuffix("] write-only append\n"),
+      "appending also repairs a write-only log")
+try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: logPath)
+setenv("BEAM_LOG_MAX", "1", 1)
+check(BeamLog.maxBytes == 1, "positive log limits still take effect")
+BeamLog.write("mac", "INFO", "new log")
+let rotatedLog = try String(contentsOfFile: logPath + ".1", encoding: .utf8)
+check(logMode(logPath) == 0o600 && logMode(logPath + ".1") == 0o600 && rotatedLog == afterWriteOnlyAppend,
+      "rotation makes the existing log and the new one private")
+let newLog = try String(contentsOfFile: logPath, encoding: .utf8)
+check(newLog.hasSuffix("] new log\n"), "rotation keeps the new record")
+try FileManager.default.setAttributes([.posixPermissions: 0o200], ofItemAtPath: logPath)
+BeamLog.write("mac", "INFO", "after write-only log")
+let writeOnlyRotated = try String(contentsOfFile: logPath + ".1", encoding: .utf8)
+check(logMode(logPath + ".1") == 0o600 && writeOnlyRotated == newLog,
+      "rotation repairs a write-only log and keeps its records")
+unsetenv("BEAM_LOG_MAX")
 
 // PastedLink: what a pasted link does
 for (text, want) in [("https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=1", PastedLink.youtube),
@@ -225,5 +281,6 @@ for (line, want) in [("cectv pipe: key: unknown key 'x'", "unknown key 'x'"),
     check(pipeRefusal(line) == want, "pipeRefusal(\(line.debugDescription)) is \(String(describing: want)) (got \(String(describing: pipeRefusal(line))))")
 }
 
+try? FileManager.default.removeItem(atPath: logHome)
 print(failures == 0 ? "all passed" : "\(failures) failed")
 exit(failures == 0 ? 0 : 1)

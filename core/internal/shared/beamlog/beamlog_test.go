@@ -71,6 +71,109 @@ func TestRotation(t *testing.T) {
 	}
 }
 
+// An older or manually created log can have permissions other than 0600.
+// Repair its mode even when the next record is repeated or causes a rotation.
+func TestExistingLogMadePrivate(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		mode os.FileMode
+	}{
+		{"append", 0o644}, {"repeat", 0o644}, {"rotation", 0o644},
+		{"write-only append", 0o200}, {"write-only rotation", 0o200},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sandbox(t)
+			Log("test", "INFO", "first")
+			before := read(t, Path())
+			if err := os.Chmod(Path(), tc.mode); err != nil {
+				t.Fatal(err)
+			}
+			switch tc.name {
+			case "append", "write-only append":
+				Log("test", "INFO", "second")
+				if got := read(t, Path()); !strings.HasPrefix(got, before) || !strings.HasSuffix(got, "] second\n") {
+					t.Fatalf("appending changed the existing log: %q", got)
+				}
+			case "repeat":
+				Log("test", "INFO", "first")
+				if got := read(t, Path()); got != before {
+					t.Fatalf("a repeated log entry was appended: %q", got)
+				}
+			case "rotation", "write-only rotation":
+				t.Setenv("BEAM_LOG_MAX", "1")
+				Log("test", "INFO", "second")
+				if got := read(t, Path()+".1"); got != before {
+					t.Fatalf("rotation changed the existing log: %q", got)
+				}
+				if got := read(t, Path()); strings.HasPrefix(got, before) || !strings.HasSuffix(got, "] second\n") {
+					t.Fatalf("rotation did not start a fresh log: %q", got)
+				}
+				assertLogPrivate(t, Path()+".1")
+			}
+			assertLogPrivate(t, Path())
+		})
+	}
+}
+
+// A log redirected by a symbolic link retains that link; the open target is the log file.
+func TestLinkedLogMadePrivate(t *testing.T) {
+	home := sandbox(t)
+	target := filepath.Join(home, "redirected.log")
+	write(t, target, "existing\n")
+	if err := os.Chmod(target, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(Path()), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, Path()); err != nil {
+		t.Fatal(err)
+	}
+	Log("test", "INFO", "appended")
+	if got, err := os.Readlink(Path()); err != nil || got != target {
+		t.Fatalf("the log link was replaced: %q, %v", got, err)
+	}
+	if got := read(t, target); !strings.HasPrefix(got, "existing\n") || !strings.HasSuffix(got, "] appended\n") {
+		t.Fatalf("the redirected log lost its records: %q", got)
+	}
+	assertLogPrivate(t, target)
+}
+
+// A nonregular log target must never be chmod'd as though it were an ordinary file.
+func TestPrivateLogLeavesNonregularModeAlone(t *testing.T) {
+	dir := t.TempDir()
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	if err := os.Chmod(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !privateLog(f, st) {
+		t.Fatal("nonregular target was rejected by mode repair")
+	}
+	if st, err := f.Stat(); err != nil || st.Mode().Perm() != 0o755 {
+		t.Fatalf("nonregular target mode changed: %v, %v", st, err)
+	}
+}
+
+func assertLogPrivate(t *testing.T, path string) {
+	t.Helper()
+	st, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Mode().Perm() != 0o600 {
+		t.Errorf("%s mode = %o, want 600", filepath.Base(path), st.Mode().Perm())
+	}
+}
+
 func TestName(t *testing.T) {
 	scene := func(w string) bool { return w == "movie" }
 	for _, c := range []struct {
