@@ -765,17 +765,17 @@ func (v *Sent) serveStream(w http.ResponseWriter, r *http.Request, from string, 
 		shut := time.Now().UnixNano()
 		quiet := cmp.Or(v.server.quietTime, 30*time.Second)
 		for ctx.Err() == nil {
-			since := time.Duration(0)
-			if last := to.last.Load(); last != sending {
-				since = time.Since(time.Unix(0, max(last, shut)))
-			}
-			if since >= quiet {
+			wait, expired := to.quietDelay(to.last.Load(), shut, quiet)
+			if expired {
 				end()
 				return
 			}
+			if wait == 0 { // a newer write won; observe it before waiting
+				continue
+			}
 			select {
 			case <-ctx.Done():
-			case <-time.After(quiet - since):
+			case <-time.After(wait):
 			}
 		}
 	})()
@@ -812,16 +812,39 @@ func (v *Sent) serveStream(w http.ResponseWriter, r *http.Request, from string, 
 // watched notes when something was last sent to a TV.
 type watched struct {
 	http.ResponseWriter
-	last atomic.Int64 // or sending
+	last atomic.Int64 // a Unix timestamp, sending or quietExpired
 	took func(n int)  // for each part the TV has taken
 }
 
 // sending is while the TV takes what it's sent, which can be long when it's paused. One that has
 // gone makes the sending fail, so it needs no time limit.
-const sending = math.MaxInt64
+const (
+	sending      = math.MaxInt64
+	quietExpired = math.MinInt64
+)
+
+func (w *watched) quietDelay(last, shut int64, quiet time.Duration) (time.Duration, bool) {
+	if last == sending {
+		return quiet, false
+	}
+	if since := time.Since(time.Unix(0, max(last, shut))); since < quiet {
+		return quiet - since, false
+	}
+	// Claim expiration only for the observed idle period, before the
+	// converter can begin another write. Otherwise observe its newer state.
+	return 0, w.last.CompareAndSwap(last, quietExpired)
+}
 
 func (w *watched) Write(p []byte) (int, error) {
-	w.last.Store(sending)
+	for {
+		last := w.last.Load()
+		if last == quietExpired {
+			return 0, errHungUp
+		}
+		if w.last.CompareAndSwap(last, sending) {
+			break
+		}
+	}
 	defer func() { w.last.Store(time.Now().UnixNano()) }()
 	n, err := w.ResponseWriter.Write(p)
 	if err == nil {

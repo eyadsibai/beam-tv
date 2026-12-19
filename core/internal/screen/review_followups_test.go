@@ -256,9 +256,9 @@ type cancelledSinkLookup struct {
 	cancel context.CancelFunc
 }
 
-func (s cancelledSinkLookup) Sinks(context.Context) []Sink {
+func (s cancelledSinkLookup) Sinks(ctx context.Context) ([]Sink, error) {
 	s.cancel()
-	return nil
+	return nil, ctx.Err()
 }
 
 func TestAudioTVSignalBeforeRoutingPreservesNotes(t *testing.T) {

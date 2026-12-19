@@ -655,7 +655,14 @@ enum BeamLog {
     private static let lock = NSLock()
 
     static var maxBytes: Int {
-        Int(ProcessInfo.processInfo.environment["BEAM_LOG_MAX"] ?? "") ?? maxSize
+        guard let max = Int(ProcessInfo.processInfo.environment["BEAM_LOG_MAX"] ?? ""), max > 0 else { return maxSize }
+        return max
+    }
+
+    /// Repair a regular log's mode on the open file, leaving nonregular targets alone.
+    private static func privateLog(_ fd: Int32, _ info: stat) -> Bool {
+        guard (info.st_mode & mode_t(S_IFMT)) == mode_t(S_IFREG) else { return true }
+        return (info.st_mode & 0o7777) == 0o600 || fchmod(fd, 0o600) == 0
     }
 
     /// A full log moves to beam.log.1 under the lock every writer takes, beam.log.lock (a
@@ -689,7 +696,15 @@ enum BeamLog {
             guard mkdir(lockDir, 0o700) == 0 else { return }
         }
         defer { rmdir(lockDir) }
-        if let size = (try? FileManager.default.attributesOfItem(atPath: p))?[.size] as? Int, size >= maxBytes {
+        var fd = open(p, O_RDONLY | O_NONBLOCK)
+        if fd < 0 && (errno == EACCES || errno == EPERM) {
+            // The owner may have made the existing log write-only.
+            fd = open(p, O_WRONLY | O_NONBLOCK)
+        }
+        guard fd >= 0 else { return }
+        defer { close(fd) }
+        var info = stat()
+        if fstat(fd, &info) == 0 && info.st_size >= Int64(maxBytes) && privateLog(fd, info) {
             _ = rename(p, p + ".1")
         }
     }
@@ -701,9 +716,17 @@ enum BeamLog {
         return "\(head[1]) \(head[2]) " + sub(String(line[r.upperBound...]), #" in \d+\.\d+s"#, "")
     }
 
-    /// Whether `line` is the log's last line again, less than a minute after it (tvcommon._same_as_last)
+    /// Whether `line` is the log's last line again, less than a minute after it (tvcommon._same_as_last).
+    /// Repair the existing log here too, since a repeated entry will not open it for writing.
     static func sameAsLast(_ p: String, _ line: String, _ stamp: DateFormatter) -> Bool {
-        guard let h = FileHandle(forReadingAtPath: p) else { return false }
+        let fd = open(p, O_RDONLY | O_NONBLOCK)
+        guard fd >= 0 else { return false }
+        var info = stat()
+        guard fstat(fd, &info) == 0, (info.st_mode & mode_t(S_IFMT)) == mode_t(S_IFREG), privateLog(fd, info) else {
+            close(fd)
+            return false
+        }
+        let h = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
         defer { try? h.close() }
         // The throwing calls: the old ones raise an Objective-C exception on an I/O error, which
         // would end the app. A log that can't be read is no repeat: the line is written.
@@ -733,9 +756,15 @@ enum BeamLog {
             rotate(p)
         }
         if sameAsLast(p, String(line.dropLast()), f) { return }
-        let fd = open(p, O_WRONLY | O_APPEND | O_CREAT, 0o600)
+        let fd = open(p, O_WRONLY | O_APPEND | O_CREAT | O_NONBLOCK, 0o600)
         guard fd >= 0 else { return }
         defer { close(fd) }
+        var info = stat()
+        guard fstat(fd, &info) == 0, privateLog(fd, info) else { return }
+        // A FIFO reader may disappear between open and write. Logging must not kill the app.
+        if (info.st_mode & mode_t(S_IFMT)) == mode_t(S_IFIFO) {
+            guard fcntl(fd, F_SETNOSIGPIPE, 1) == 0 else { return }
+        }
         let data = Array(line.utf8)
         _ = data.withUnsafeBufferPointer { Darwin.write(fd, $0.baseAddress, $0.count) }
     }

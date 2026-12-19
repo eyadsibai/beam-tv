@@ -94,14 +94,14 @@ type Module struct{ ID, Sink string }
 
 // Sound is PipeWire (or PulseAudio).
 type Sound interface {
-	Up(ctx context.Context) bool
-	DefaultSink(ctx context.Context) string
-	Sinks(ctx context.Context) []Sink
-	Streams(ctx context.Context) []Stream
-	NullSinks(ctx context.Context) []Module
+	Up(ctx context.Context) (bool, error)
+	DefaultSink(ctx context.Context) (string, error)
+	Sinks(ctx context.Context) ([]Sink, error)
+	Streams(ctx context.Context) ([]Stream, error)
+	NullSinks(ctx context.Context) ([]Module, error)
 	SetDefault(ctx context.Context, sink string) error
 	Move(ctx context.Context, stream, sink string) error
-	Unload(ctx context.Context, module string)
+	Unload(ctx context.Context, module string) error
 }
 
 // Options are the settings (TV_SCREEN_*) a screen is started with; the command's own win.
@@ -138,6 +138,8 @@ type Screen struct {
 	left    string       // the virtual monitor the undo couldn't remove
 	mute    bool         // the undo couldn't put the sound back in time
 	waited  bool         // it said that it waits for another command: once is enough
+
+	backgroundCloseHandled bool // this command has settled, attempted or deferred the independent close
 
 	waits atomic.Pointer[string] // what's being put back now, for Nudged
 

@@ -308,7 +308,7 @@ func TestDeviceInfo(t *testing.T) {
 	castv2.EurekaHTTPPort = eurekaServer(t, false, func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte(`{"device_info": {}}`))
 	})
-	if info, ok := castv2.DeviceInfo(context.Background(), "127.0.0.1"); !ok || info != (castv2.Info{Name: "Kitchen", Model: "Chromecast Ultra"}) {
+	if info, ok := castv2.DeviceInfo(context.Background(), "127.0.0.1"); !ok || info != (castv2.Info{Name: "Kitchen", Model: "Chromecast Ultra", NameKnown: true}) {
 		t.Errorf("%+v %v", info, ok)
 	}
 	if len(hosts) != 2 || hosts[0] != "127.0.0.1:"+strconv.Itoa(castv2.EurekaHTTPSPort) || hosts[1] != "" {
@@ -322,6 +322,35 @@ func TestDeviceInfo(t *testing.T) {
 	castv2.EurekaHTTPPort = closedPort(t)
 	if _, ok := castv2.DeviceInfo(context.Background(), "127.0.0.1"); ok {
 		t.Error("no eureka, yet an answer")
+	}
+}
+
+func TestDeviceInfoNameKnown(t *testing.T) {
+	https, httpPort, timeout := castv2.EurekaHTTPSPort, castv2.EurekaHTTPPort, castv2.EurekaTimeout
+	t.Cleanup(func() { castv2.EurekaHTTPSPort, castv2.EurekaHTTPPort, castv2.EurekaTimeout = https, httpPort, timeout })
+	castv2.EurekaHTTPSPort = closedPort(t)
+	castv2.EurekaTimeout = time.Second
+	for _, tc := range []struct {
+		name, body, display string
+		known               bool
+	}{
+		{"omitted", `{}`, "Unknown Chromecast", false},
+		{"real default name", `{"name":"Unknown Chromecast"}`, "Unknown Chromecast", true},
+		{"empty", `{"name":""}`, "", false},
+		{"null", `{"name":null}`, "", false},
+		{"non-text", `{"name":123}`, "", false},
+		{"nested", `{"name":"Top","device_info":{"name":"Nested"}}`, "Nested", true},
+		{"nested empty", `{"name":"Top","device_info":{"name":""}}`, "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			castv2.EurekaHTTPPort = eurekaServer(t, false, func(w http.ResponseWriter, r *http.Request) {
+				w.Write([]byte(tc.body))
+			})
+			info, ok := castv2.DeviceInfo(context.Background(), "127.0.0.1")
+			if !ok || info.Name != tc.display || info.NameKnown != tc.known {
+				t.Errorf("DeviceInfo = %+v, %v; want name %q known %v", info, ok, tc.display, tc.known)
+			}
+		})
 	}
 }
 

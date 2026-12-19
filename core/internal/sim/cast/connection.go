@@ -372,6 +372,10 @@ func (s *Sim) mediaCommandLocked(c *connection, kind string, rid any, p *py.Obje
 		refuse("INVALID_MEDIA_SESSION_ID")
 		return true
 	}
+	if s.refuseMedia != "" {
+		refuse(s.refuseMedia)
+		return true
+	}
 	if kind == "STOP" {
 		s.endLocked("CANCELLED")
 		reply := s.mediaLocked(0)

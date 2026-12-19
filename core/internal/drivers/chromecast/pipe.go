@@ -319,7 +319,7 @@ var reasons = map[string]bool{"INVALID_COMMAND": true, "INVALID_PARAMS": true, "
 	"CONCURRENT_STREAM_LIMIT": true, "PARENTAL_CONTROL_RESTRICTED": true, "NOT_AVAILABLE_IN_REGION": true,
 	"CONTENT_ALREADY_PLAYING": true, "INVALID_REQUEST": true, "GENERIC_LOAD_ERROR": true}
 
-// refusal is why a load was refused: the reason given when it's one we know, else the
+// refusal is why a media request was refused: the reason given when it's one we know, else the
 // answer's type (LOAD_FAILED, ...: one of castv2's own four).
 func refusal(re castv2.RefusedError) string {
 	if reasons[re.Reason] {
@@ -330,7 +330,7 @@ func refusal(re castv2.RefusedError) string {
 
 // media sends a command for the media session of the app on the device, once it has one
 // (waiting mediaWait for it). build says what pychromecast called the request, and its
-// extra fields. An app's refusal passes, as it did.
+// extra fields. App refusals report a safe reason.
 func media(ctx context.Context, c *castv2.Conn, cmd string, build func() (string, castv2.Payload, error)) error {
 	st := c.Receiver()
 	if ms, _ := c.Media(st.TransportID); !ms.HasSession && plays(st) {
@@ -344,8 +344,8 @@ func media(ctx context.Context, c *castv2.Conn, cmd string, build func() (string
 	if errors.Is(err, castv2.ErrNoSession) && c.Err() != nil { // it can't know of one
 		err = castv2.ErrClosed
 	}
-	if err != nil && !errors.As(err, new(castv2.RefusedError)) {
-		return failed(cmd, request, err)
+	if err != nil {
+		return mediaFailed(c, st.TransportID, cmd, request, err)
 	}
 	return nil
 }
@@ -355,7 +355,7 @@ func (s *caster) volume(ctx context.Context, c *castv2.Conn, want any) (*py.Obje
 	if want != nil {
 		n, err := toLevel(want)
 		if err != nil {
-			return nil, fmt.Errorf("the Cast device didn't change its volume (%w)", err)
+			return nil, badRequest{err.Error()}
 		}
 		if err := setVolume(ctx, c, n); err != nil {
 			return nil, err

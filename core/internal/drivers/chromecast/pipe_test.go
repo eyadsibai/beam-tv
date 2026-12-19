@@ -180,10 +180,10 @@ func TestPipeBadRequests(t *testing.T) {
 		`{"id": 1, "cmd": "seek", "t": "12.5"}`:                        `{"id": 1, "error": "the Cast device didn't seek (Failed to execute seek 12.5.)"}`,
 		`{"id": 1, "cmd": "seek", "t": true}`:                          `{"id": 1, "error": "the Cast device didn't seek (Failed to execute seek 1.0.)"}`,
 		`{"id": 1, "cmd": "seek", "t": -3}`:                            `{"id": 1, "error": "the Cast device didn't seek (Failed to execute seek 0.0.)"}`,
-		`{"id": 1, "cmd": "volume", "level": "x"}`:                     `{"id": 1, "error": "the Cast device didn't change its volume (invalid literal for int() with base 10: 'x')"}`,
-		`{"id": 1, "cmd": "volume", "level": {}}`:                      `{"id": 1, "error": "the Cast device didn't change its volume (int() argument must be a string, a bytes-like object or a real number, not 'dict')"}`,
-		`{"id": 1, "cmd": "volume", "level": [1]}`:                     `{"id": 1, "error": "the Cast device didn't change its volume (int() argument must be a string, a bytes-like object or a real number, not 'list')"}`,
-		`{"id": 1, "cmd": "volume", "level": 1e999}`:                   `{"id": 1, "error": "the Cast device didn't change its volume (cannot convert float infinity to integer)"}`,
+		`{"id": 1, "cmd": "volume", "level": "x"}`:                     `{"id": 1, "error": "bad request (invalid literal for int() with base 10: 'x')"}`,
+		`{"id": 1, "cmd": "volume", "level": {}}`:                      `{"id": 1, "error": "bad request (int() argument must be a string, a bytes-like object or a real number, not 'dict')"}`,
+		`{"id": 1, "cmd": "volume", "level": [1]}`:                     `{"id": 1, "error": "bad request (int() argument must be a string, a bytes-like object or a real number, not 'list')"}`,
+		`{"id": 1, "cmd": "volume", "level": 1e999}`:                   `{"id": 1, "error": "bad request (cannot convert float infinity to integer)"}`,
 		`{"id": 1, "cmd": "load", "url": "https://h/a"}`:               `{"id": 1, "error": "only http:// links from this machine are sent"}`,
 		`{"id": 1, "cmd": "load", "url": null}`:                        `{"id": 1, "error": "only http:// links from this machine are sent"}`,
 		`{"id": 1, "cmd": "load", "url": "http://h", "subs": 5}`:       `{"id": 1, "error": "bad request ('subs' isn't text)"}`,
@@ -394,7 +394,7 @@ func TestPipeMedia(t *testing.T) {
 	h := start(t, d).ready()
 	// nothing on it: said at once, with nothing sent
 	begun := time.Now()
-	h.says(`{"id": 1, "cmd": "play"}`, `{"id": 1, "error": "the Cast device didn't play (Failed to execute play.)"}`)
+	h.says(`{"id": 1, "cmd": "play"}`, `{"id": 1, "error": "nothing is playing on the Cast device"}`)
 	h.says(`{"id": 1, "cmd": "stop"}`, `{"id": 1, "ok": true}`)
 	if len(d.Types("media")) != 0 || time.Since(begun) > 3*time.Second {
 		t.Errorf("sent %v in %v", d.Received(), time.Since(begun))
@@ -421,9 +421,21 @@ func TestPipeMedia(t *testing.T) {
 	if p := d.Payloads("media", "SEEK"); p[1]["currentTime"] != 0.0 {
 		t.Errorf("SEEK before the start %v", p[1])
 	}
-	set(d, func() { d.Refuse = true }) // a refusal passes, as pychromecast took any answer
 	asked := len(d.Payloads("media", "GET_STATUS"))
-	h.says(`{"id": 1, "cmd": "play"}`, `{"id": 1, "ok": true}`)
+	for _, refusal := range []struct{ reason, want string }{
+		{"NOT_SUPPORTED", "NOT_SUPPORTED"},
+		{"private provider note", "INVALID_PLAYER_STATE"},
+		{"", "INVALID_PLAYER_STATE"},
+	} {
+		set(d, func() { d.Refuse, d.RefuseReason = true, refusal.reason })
+		for _, cmd := range []string{"play", "pause", "stop", "seek"} {
+			request := `{"id": 1, "cmd": "` + cmd + `"`
+			if cmd == "seek" {
+				request += `, "t": 12.5`
+			}
+			h.says(request+"}", `{"id": 1, "error": "the Cast device's app refused to `+cmd+` (`+refusal.want+`)"}`)
+		}
+	}
 	if n := len(d.Payloads("media", "GET_STATUS")); n != asked { // it knew the session
 		t.Errorf("asked for the status %d times more", n-asked)
 	}
@@ -432,7 +444,23 @@ func TestPipeMedia(t *testing.T) {
 	d.Launch(castv2.MediaReceiver)
 	d.SayStatus()
 	h.until(`"state": "STOPPED"`)
+	h.says(`{"id": 1, "cmd": "pause"}`, `{"id": 1, "error": "nothing is playing on the Cast device"}`)
+}
+
+func TestPipeMediaUnansweredStatus(t *testing.T) {
+	d, _ := fakeDevice(t)
+	old := mediaWait
+	mediaWait = 100 * time.Millisecond
+	t.Cleanup(func() { mediaWait = old })
+	h := start(t, d).ready()
+	d.Launch(castv2.MediaReceiver)
+	set(d, func() { d.Silent = true })
+	d.SayStatus()
+	h.until(`"app_id": "CC1AD845"`)
 	h.says(`{"id": 1, "cmd": "pause"}`, `{"id": 1, "error": "the Cast device didn't pause (Failed to execute pause.)"}`)
+	if p := d.Payloads("media", "PAUSE"); len(p) != 0 {
+		t.Errorf("unanswered status led to a PAUSE: %v", p)
+	}
 }
 
 func TestPipeYouTube(t *testing.T) {
