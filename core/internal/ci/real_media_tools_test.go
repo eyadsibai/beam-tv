@@ -1,0 +1,53 @@
+package ci
+
+import (
+	"os"
+	"strings"
+	"testing"
+)
+
+// The caster's real-media contracts require both binaries in strict mode.
+// Check the jobs that actually run those contracts, not another job's tools.
+func TestStrictCasterContractsProvisionRealMediaTools(t *testing.T) {
+	workflow, err := os.ReadFile("../../../.github/workflows/ci.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		job, provision, execution, install string
+	}{
+		{"contract-go", "FFmpeg and ffprobe", "Go contract tests against the release-style beam", ".github/apt-install.sh --no-install-recommends ffmpeg"},
+		{"contract-one-loopback", "FFmpeg and ffprobe", "Contract tests in Go, with one loopback address, as on a Mac", ".github/apt-install.sh --no-install-recommends ffmpeg"},
+		{"go", "ffmpeg", "go test", ".github/apt-install.sh --no-install-recommends ffmpeg"},
+		{"macos-contract-go", "Bash 4+ and jq", "Sharded Go contract tests against the built beam", "brew install ffmpeg"},
+	} {
+		t.Run(tc.job, func(t *testing.T) {
+			job := nativeJob(t, string(workflow), tc.job)
+			provision := "\n      - name: " + tc.provision + "\n"
+			execution := "\n      - name: " + tc.execution + "\n"
+			before, run, found := strings.Cut(job, execution)
+			if !found || !strings.Contains(strings.SplitN(run, "\n      - ", 2)[0], "BEAM_CONTRACT_STRICT") {
+				t.Fatal("missing strict Go contract execution")
+			}
+			_, step, found := strings.Cut(before, provision)
+			if !found {
+				t.Fatal("missing FFmpeg and ffprobe provisioning before strict contracts")
+			}
+			step, _, _ = strings.Cut(step, "\n      - ")
+			for _, line := range strings.Split(step, "\n") {
+				value, continueOnError := strings.CutPrefix(line, "        continue-on-error:")
+				if strings.HasPrefix(line, "        if:") || continueOnError && strings.TrimSpace(value) != "false" {
+					t.Fatal("real-media provisioning must run and fail its job if unsuccessful")
+				}
+			}
+			want := "          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then\n" +
+				"            " + tc.install + "\n" +
+				"          fi\n" +
+				"          command -v ffmpeg >/dev/null\n" +
+				"          command -v ffprobe >/dev/null\n"
+			if !strings.Contains(step+"\n", want) {
+				t.Fatal("provision FFmpeg when either binary is missing and verify both before testing")
+			}
+		})
+	}
+}

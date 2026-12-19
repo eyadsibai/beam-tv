@@ -1430,8 +1430,8 @@ func needFFmpeg(t *testing.T) {
 	}
 }
 
-// openFFmpegRelay chooses the port on which the test's relay will listen.
-func openFFmpegRelay(avoid []int, nextPort func() int, open func(int) error) error {
+// openRelayFixture chooses the port on which the test's relay will listen.
+func openRelayFixture(avoid []int, nextPort func() int, open func(int) error) error {
 	for range 64 {
 		port := nextPort()
 		if slices.Contains(avoid, port) {
@@ -1450,7 +1450,7 @@ func openFFmpegRelay(avoid []int, nextPort func() int, open func(int) error) err
 func TestFFmpegRelayFixtureAvoidsUpstreamAndBusyPorts(t *testing.T) {
 	candidates := []int{40001, 40002, 40003, 40004}
 	var attempted []int
-	err := openFFmpegRelay([]int{40001, 40002}, func() int {
+	err := openRelayFixture([]int{40001, 40002}, func() int {
 		p := candidates[0]
 		candidates = candidates[1:]
 		return p
@@ -1480,14 +1480,14 @@ func TestFFmpegRelayFixtureAvoidsUpstreamAndBusyPorts(t *testing.T) {
 func TestFFmpegRelayFixtureRetriesOnlyPortConflicts(t *testing.T) {
 	failure := errors.New("not a port collision")
 	calls := 0
-	if err := openFFmpegRelay(nil, func() int { return 40001 }, func(int) error {
+	if err := openRelayFixture(nil, func() int { return 40001 }, func(int) error {
 		calls++
 		return failure
 	}); !errors.Is(err, failure) || calls != 1 {
 		t.Fatalf("retried an unrelated failure: %d calls, %v", calls, err)
 	}
 	calls = 0
-	if err := openFFmpegRelay(nil, func() int { return 40001 }, func(int) error {
+	if err := openRelayFixture(nil, func() int { return 40001 }, func(int) error {
 		calls++
 		return syscall.EADDRINUSE
 	}); err == nil || calls != 64 {
@@ -1523,7 +1523,7 @@ func runFFmpegWithUpstreams(t *testing.T, page *Page, upstreams []*host, media .
 		remember(h.url)
 	}
 	var at []string
-	err := openFFmpegRelay(avoid, func() int { return freePort(t) }, func(port int) (err error) {
+	err := openRelayFixture(avoid, func() int { return freePort(t) }, func(port int) (err error) {
 		s = &Server{Port: port, Log: ffmpegLog, Debug: ffmpegLog != nil}
 		at, err = s.Relay(media, page)
 		return err
