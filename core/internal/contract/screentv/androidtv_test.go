@@ -364,6 +364,17 @@ func stopped(t *testing.T, sig syscall.Signal, frozen bool) (*home, string, time
 		_, err := os.Stat(h.Desk + "/hanging")
 		return err == nil
 	})
+	// The desktop hold is reached after ADB has closed Moonlight, but the
+	// asynchronous simulator reflector may not have observed that force-stop yet.
+	// Freeze only after the TV shows its resulting launcher, so the interrupted
+	// switch leaves a closed Moonlight rather than a new foreground selection.
+	if got := h.Files()["tv-closed"]; !strings.HasPrefix(got, "closed tv-close-pending-") {
+		t.Fatalf("the switch did not record its completed ADB close: %q", got)
+	}
+	h.Within(5*time.Second, "Moonlight's reflected force-stop", func() bool {
+		ran := tv.am()
+		return len(ran) > 0 && ran[len(ran)-1] == forceStop && tv.showing() == launcher
+	})
 	over()
 	if frozen {
 		tv.sim.Set(to{"silent": []string{"api", "pair"}})
