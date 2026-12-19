@@ -2,7 +2,7 @@
 
 // heos-sim runs a simulated HEOS speaker (core/internal/sim/heos) for Beam's tests. Test-only:
 // it isn't packaged. Its options and the line it prints once it listens are
-// tests/sim/heos_sim.py's, which it stands in for.
+// those of the retired Python simulator.
 //
 //	heos-sim [--host 127.0.0.1] [--port 0] [--sim-port 0]
 //
