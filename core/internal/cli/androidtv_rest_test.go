@@ -10,7 +10,6 @@ import (
 	"image/png"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -331,9 +330,14 @@ type peekShots struct {
 	shots []func() ([]byte, error)
 	n     int
 	end   func()
+	sent  [][]byte
+	read  func(int, []byte)
 }
 
 func (d *peekShots) Shot(context.Context) (*image.Shot, error) {
+	if len(d.sent) > 0 {
+		d.read(len(d.sent), d.sent[len(d.sent)-1])
+	}
 	if d.n >= len(d.shots) {
 		d.end()
 		return nil, device.Errorf(device.ErrNoAnswer, "busy")
@@ -343,6 +347,7 @@ func (d *peekShots) Shot(context.Context) (*image.Shot, error) {
 	if err != nil {
 		return nil, err
 	}
+	d.sent = append(d.sent, data)
 	return &image.Shot{Data: data}, nil
 }
 
@@ -368,19 +373,6 @@ func (l *lockedText) String() string {
 // Peek keeps going when a frame is missed, ends on an error every frame would get, and says
 // once that the picture is black.
 func TestPeekFrames(t *testing.T) {
-	py3, err := exec.LookPath("python3")
-	if err != nil {
-		t.Skip("needs python3 for the stand-in mpv")
-	}
-	bin := t.TempDir()
-	os.WriteFile(filepath.Join(bin, "mpv"), []byte("#!/bin/sh\nexec "+py3+` -c '
-import socket, sys
-path = [a for a in sys.argv[1:] if a.startswith("--input-ipc-server=")][0].split("=", 1)[1]
-s = socket.socket(socket.AF_UNIX); s.bind(path); s.listen(1)
-c, _ = s.accept()
-while c.recv(4096): pass
-' "$@"`+"\n"), 0o755)
-	t.Setenv("PATH", bin)
 	black, white := aPNG(color.Black, 4, 4), aPNG(color.White, 4, 4)
 	frame := func(b []byte) func() ([]byte, error) { return func() ([]byte, error) { return b, nil } }
 	fails := func(kind error) func() ([]byte, error) {
@@ -396,19 +388,35 @@ while c.recv(4096): pass
 		"a frame missed":  {[]func() ([]byte, error){fails(device.ErrNoAnswer), frame(white)}, 2, 0, ""},
 		"adb not allowed": {[]func() ([]byte, error){frame(white), fails(device.ErrRefused), frame(white)}, 2, 0, "androidtv: went wrong\n"},
 	} {
-		ctx, cancel := context.WithCancel(context.Background())
-		var errOut lockedText // mpv writes to it too
-		d := &peekShots{adbDriver: adbDriver{did: new([]string)}, shots: c.shots, end: cancel}
-		code := (&command{beam: &beam{stdout: io.Discard, stderr: &errOut}, kind: "androidtv", drv: d}).peek(ctx, []string{"0"})
-		cancel()
-		if d.n != c.took || strings.Count(errOut.String(), image.BlackNote) != c.notes || !strings.HasSuffix(errOut.String(), c.said) ||
-			(c.said != "" && code != 1) {
-			t.Errorf("%s: exit %d after %d frames: %q", name, code, d.n, errOut.String())
-		}
+		t.Run(name, func(t *testing.T) {
+			mpv := newMPVStandIn(t, "read")
+			t.Setenv("PATH", filepath.Dir(mpv.exe))
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			var errOut lockedText // mpv writes to it too
+			verified := 0
+			d := &peekShots{adbDriver: adbDriver{did: new([]string)}, shots: c.shots, end: cancel,
+				read: func(n int, data []byte) {
+					mpv.wantFrame(t, n, data)
+					verified = n
+				}}
+			code := (&command{beam: &beam{stdout: io.Discard, stderr: &errOut}, kind: "androidtv", drv: d}).peek(ctx, []string{"0"})
+			if verified != len(d.sent) {
+				t.Errorf("verified %d of %d successful frames", verified, len(d.sent))
+			}
+			if d.n != c.took || strings.Count(errOut.String(), image.BlackNote) != c.notes || !strings.HasSuffix(errOut.String(), c.said) ||
+				(c.said != "" && code != 1) {
+				t.Errorf("exit %d after %d frames: %q", code, d.n, errOut.String())
+			}
+		})
 	}
+	mpv := newMPVStandIn(t, "read")
+	t.Setenv("PATH", filepath.Dir(mpv.exe))
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
 	var errOut bytes.Buffer
 	d := &adbDriver{did: new([]string)}
-	code := (&command{beam: &beam{stdout: io.Discard, stderr: &errOut}, kind: "androidtv", drv: d}).peek(context.Background(), []string{"soon"})
+	code := (&command{beam: &beam{stdout: io.Discard, stderr: &errOut}, kind: "androidtv", drv: d}).peek(ctx, []string{"soon"})
 	if code == 0 || !strings.Contains(errOut.String(), "usage: ") || len(*d.did) != 0 {
 		t.Errorf("not a number: %d %q %v", code, errOut.String(), *d.did)
 	}

@@ -1,0 +1,1100 @@
+{
+  "source_commit": "796bf1abc081e72e13505fa9fc138cc694466823",
+  "oracle": {
+    "implementation": "CPython",
+    "version": "3.14.10 (main, Nov  4 2026, 18:21:50) [GCC 16.2.1 20260810]",
+    "version_info": [
+      3,
+      14,
+      10,
+      "final",
+      0
+    ],
+    "unicode_version": "16.0.0",
+    "os_name": "posix"
+  },
+  "text": {
+    "script": "\nimport json, shlex, sys, urllib.parse, os.path\nout = []\nfor s in json.load(sys.stdin):\n    out.append([s.strip(), s.rstrip(), s.split(), s.splitlines(), s.lower(), repr(s), shlex.quote(s),\n                json.dumps(s), urllib.parse.quote(s), list(os.path.splitext(s)), s.isdigit() and s.isdecimal()])\nprint(json.dumps(out))",
+    "stdin_sha256": "c76c194ba1d591bc4d08a38e8d5c013dee752ebc5481eec99562ae778df4d410",
+    "stdout_sha256": "53a7c33afe5095b038729104ad115003a695ed3d711ed9159a3ff59960eed48e",
+    "inputs": [
+      "",
+      "a",
+      "it's",
+      "say \"hi\"",
+      "both ' and \"",
+      "tab\there",
+      "nl\n",
+      "\u0000\u001f\u007f",
+      "caf\u00e9",
+      "\u00ad\u200b",
+      "\ud83d\udcfa tv",
+      "\u0130STANBUL",
+      "\u039f\u0394\u039f\u03a3 \u03a3",
+      "  spaced\u3000",
+      "a\u001cb\u001dc\u0085d\u2028e\r\nf\rg",
+      "a@b%c+d=e:f,g.h/i-j_k",
+      "x y",
+      "\u0665\u0660",
+      "\u00b2",
+      "\u00aa\u03a3",
+      "A\u03a3\u2018A",
+      "A\u03a3\u2019A",
+      "A\u03a3\u0387A",
+      "\u00ba\u03a3 x",
+      "A\u03a3\uff0eA"
+    ],
+    "expected": [
+      [
+        "",
+        "",
+        [],
+        [],
+        "",
+        "''",
+        "''",
+        "\"\"",
+        "",
+        [
+          "",
+          ""
+        ],
+        false
+      ],
+      [
+        "a",
+        "a",
+        [
+          "a"
+        ],
+        [
+          "a"
+        ],
+        "a",
+        "'a'",
+        "a",
+        "\"a\"",
+        "a",
+        [
+          "a",
+          ""
+        ],
+        false
+      ],
+      [
+        "it's",
+        "it's",
+        [
+          "it's"
+        ],
+        [
+          "it's"
+        ],
+        "it's",
+        "\"it's\"",
+        "'it'\"'\"'s'",
+        "\"it's\"",
+        "it%27s",
+        [
+          "it's",
+          ""
+        ],
+        false
+      ],
+      [
+        "say \"hi\"",
+        "say \"hi\"",
+        [
+          "say",
+          "\"hi\""
+        ],
+        [
+          "say \"hi\""
+        ],
+        "say \"hi\"",
+        "'say \"hi\"'",
+        "'say \"hi\"'",
+        "\"say \\\"hi\\\"\"",
+        "say%20%22hi%22",
+        [
+          "say \"hi\"",
+          ""
+        ],
+        false
+      ],
+      [
+        "both ' and \"",
+        "both ' and \"",
+        [
+          "both",
+          "'",
+          "and",
+          "\""
+        ],
+        [
+          "both ' and \""
+        ],
+        "both ' and \"",
+        "'both \\' and \"'",
+        "'both '\"'\"' and \"'",
+        "\"both ' and \\\"\"",
+        "both%20%27%20and%20%22",
+        [
+          "both ' and \"",
+          ""
+        ],
+        false
+      ],
+      [
+        "tab\there",
+        "tab\there",
+        [
+          "tab",
+          "here"
+        ],
+        [
+          "tab\there"
+        ],
+        "tab\there",
+        "'tab\\there'",
+        "'tab\there'",
+        "\"tab\\there\"",
+        "tab%09here",
+        [
+          "tab\there",
+          ""
+        ],
+        false
+      ],
+      [
+        "nl",
+        "nl",
+        [
+          "nl"
+        ],
+        [
+          "nl"
+        ],
+        "nl\n",
+        "'nl\\n'",
+        "'nl\n'",
+        "\"nl\\n\"",
+        "nl%0A",
+        [
+          "nl\n",
+          ""
+        ],
+        false
+      ],
+      [
+        "\u0000\u001f\u007f",
+        "\u0000\u001f\u007f",
+        [
+          "\u0000",
+          "\u007f"
+        ],
+        [
+          "\u0000\u001f\u007f"
+        ],
+        "\u0000\u001f\u007f",
+        "'\\x00\\x1f\\x7f'",
+        "'\u0000\u001f\u007f'",
+        "\"\\u0000\\u001f\\u007f\"",
+        "%00%1F%7F",
+        [
+          "\u0000\u001f\u007f",
+          ""
+        ],
+        false
+      ],
+      [
+        "caf\u00e9",
+        "caf\u00e9",
+        [
+          "caf\u00e9"
+        ],
+        [
+          "caf\u00e9"
+        ],
+        "caf\u00e9",
+        "'caf\u00e9'",
+        "'caf\u00e9'",
+        "\"caf\\u00e9\"",
+        "caf%C3%A9",
+        [
+          "caf\u00e9",
+          ""
+        ],
+        false
+      ],
+      [
+        "\u00ad\u200b",
+        "\u00ad\u200b",
+        [
+          "\u00ad\u200b"
+        ],
+        [
+          "\u00ad\u200b"
+        ],
+        "\u00ad\u200b",
+        "'\\xad\\u200b'",
+        "'\u00ad\u200b'",
+        "\"\\u00ad\\u200b\"",
+        "%C2%AD%E2%80%8B",
+        [
+          "\u00ad\u200b",
+          ""
+        ],
+        false
+      ],
+      [
+        "\ud83d\udcfa tv",
+        "\ud83d\udcfa tv",
+        [
+          "\ud83d\udcfa",
+          "tv"
+        ],
+        [
+          "\ud83d\udcfa tv"
+        ],
+        "\ud83d\udcfa tv",
+        "'\ud83d\udcfa tv'",
+        "'\ud83d\udcfa tv'",
+        "\"\\ud83d\\udcfa tv\"",
+        "%F0%9F%93%BA%20tv",
+        [
+          "\ud83d\udcfa tv",
+          ""
+        ],
+        false
+      ],
+      [
+        "\u0130STANBUL",
+        "\u0130STANBUL",
+        [
+          "\u0130STANBUL"
+        ],
+        [
+          "\u0130STANBUL"
+        ],
+        "i\u0307stanbul",
+        "'\u0130STANBUL'",
+        "'\u0130STANBUL'",
+        "\"\\u0130STANBUL\"",
+        "%C4%B0STANBUL",
+        [
+          "\u0130STANBUL",
+          ""
+        ],
+        false
+      ],
+      [
+        "\u039f\u0394\u039f\u03a3 \u03a3",
+        "\u039f\u0394\u039f\u03a3 \u03a3",
+        [
+          "\u039f\u0394\u039f\u03a3",
+          "\u03a3"
+        ],
+        [
+          "\u039f\u0394\u039f\u03a3 \u03a3"
+        ],
+        "\u03bf\u03b4\u03bf\u03c2 \u03c3",
+        "'\u039f\u0394\u039f\u03a3 \u03a3'",
+        "'\u039f\u0394\u039f\u03a3 \u03a3'",
+        "\"\\u039f\\u0394\\u039f\\u03a3 \\u03a3\"",
+        "%CE%9F%CE%94%CE%9F%CE%A3%20%CE%A3",
+        [
+          "\u039f\u0394\u039f\u03a3 \u03a3",
+          ""
+        ],
+        false
+      ],
+      [
+        "spaced",
+        "  spaced",
+        [
+          "spaced"
+        ],
+        [
+          "  spaced\u3000"
+        ],
+        "  spaced\u3000",
+        "'  spaced\\u3000'",
+        "'  spaced\u3000'",
+        "\"  spaced\\u3000\"",
+        "%20%20spaced%E3%80%80",
+        [
+          "  spaced\u3000",
+          ""
+        ],
+        false
+      ],
+      [
+        "a\u001cb\u001dc\u0085d\u2028e\r\nf\rg",
+        "a\u001cb\u001dc\u0085d\u2028e\r\nf\rg",
+        [
+          "a",
+          "b",
+          "c",
+          "d",
+          "e",
+          "f",
+          "g"
+        ],
+        [
+          "a",
+          "b",
+          "c",
+          "d",
+          "e",
+          "f",
+          "g"
+        ],
+        "a\u001cb\u001dc\u0085d\u2028e\r\nf\rg",
+        "'a\\x1cb\\x1dc\\x85d\\u2028e\\r\\nf\\rg'",
+        "'a\u001cb\u001dc\u0085d\u2028e\r\nf\rg'",
+        "\"a\\u001cb\\u001dc\\u0085d\\u2028e\\r\\nf\\rg\"",
+        "a%1Cb%1Dc%C2%85d%E2%80%A8e%0D%0Af%0Dg",
+        [
+          "a\u001cb\u001dc\u0085d\u2028e\r\nf\rg",
+          ""
+        ],
+        false
+      ],
+      [
+        "a@b%c+d=e:f,g.h/i-j_k",
+        "a@b%c+d=e:f,g.h/i-j_k",
+        [
+          "a@b%c+d=e:f,g.h/i-j_k"
+        ],
+        [
+          "a@b%c+d=e:f,g.h/i-j_k"
+        ],
+        "a@b%c+d=e:f,g.h/i-j_k",
+        "'a@b%c+d=e:f,g.h/i-j_k'",
+        "a@b%c+d=e:f,g.h/i-j_k",
+        "\"a@b%c+d=e:f,g.h/i-j_k\"",
+        "a%40b%25c%2Bd%3De%3Af%2Cg.h/i-j_k",
+        [
+          "a@b%c+d=e:f,g.h/i-j_k",
+          ""
+        ],
+        false
+      ],
+      [
+        "x y",
+        "x y",
+        [
+          "x",
+          "y"
+        ],
+        [
+          "x y"
+        ],
+        "x y",
+        "'x y'",
+        "'x y'",
+        "\"x y\"",
+        "x%20y",
+        [
+          "x y",
+          ""
+        ],
+        false
+      ],
+      [
+        "\u0665\u0660",
+        "\u0665\u0660",
+        [
+          "\u0665\u0660"
+        ],
+        [
+          "\u0665\u0660"
+        ],
+        "\u0665\u0660",
+        "'\u0665\u0660'",
+        "'\u0665\u0660'",
+        "\"\\u0665\\u0660\"",
+        "%D9%A5%D9%A0",
+        [
+          "\u0665\u0660",
+          ""
+        ],
+        true
+      ],
+      [
+        "\u00b2",
+        "\u00b2",
+        [
+          "\u00b2"
+        ],
+        [
+          "\u00b2"
+        ],
+        "\u00b2",
+        "'\u00b2'",
+        "'\u00b2'",
+        "\"\\u00b2\"",
+        "%C2%B2",
+        [
+          "\u00b2",
+          ""
+        ],
+        false
+      ],
+      [
+        "\u00aa\u03a3",
+        "\u00aa\u03a3",
+        [
+          "\u00aa\u03a3"
+        ],
+        [
+          "\u00aa\u03a3"
+        ],
+        "\u00aa\u03c2",
+        "'\u00aa\u03a3'",
+        "'\u00aa\u03a3'",
+        "\"\\u00aa\\u03a3\"",
+        "%C2%AA%CE%A3",
+        [
+          "\u00aa\u03a3",
+          ""
+        ],
+        false
+      ],
+      [
+        "A\u03a3\u2018A",
+        "A\u03a3\u2018A",
+        [
+          "A\u03a3\u2018A"
+        ],
+        [
+          "A\u03a3\u2018A"
+        ],
+        "a\u03c3\u2018a",
+        "'A\u03a3\u2018A'",
+        "'A\u03a3\u2018A'",
+        "\"A\\u03a3\\u2018A\"",
+        "A%CE%A3%E2%80%98A",
+        [
+          "A\u03a3\u2018A",
+          ""
+        ],
+        false
+      ],
+      [
+        "A\u03a3\u2019A",
+        "A\u03a3\u2019A",
+        [
+          "A\u03a3\u2019A"
+        ],
+        [
+          "A\u03a3\u2019A"
+        ],
+        "a\u03c3\u2019a",
+        "'A\u03a3\u2019A'",
+        "'A\u03a3\u2019A'",
+        "\"A\\u03a3\\u2019A\"",
+        "A%CE%A3%E2%80%99A",
+        [
+          "A\u03a3\u2019A",
+          ""
+        ],
+        false
+      ],
+      [
+        "A\u03a3\u0387A",
+        "A\u03a3\u0387A",
+        [
+          "A\u03a3\u0387A"
+        ],
+        [
+          "A\u03a3\u0387A"
+        ],
+        "a\u03c3\u0387a",
+        "'A\u03a3\u0387A'",
+        "'A\u03a3\u0387A'",
+        "\"A\\u03a3\\u0387A\"",
+        "A%CE%A3%CE%87A",
+        [
+          "A\u03a3\u0387A",
+          ""
+        ],
+        false
+      ],
+      [
+        "\u00ba\u03a3 x",
+        "\u00ba\u03a3 x",
+        [
+          "\u00ba\u03a3",
+          "x"
+        ],
+        [
+          "\u00ba\u03a3 x"
+        ],
+        "\u00ba\u03c2 x",
+        "'\u00ba\u03a3 x'",
+        "'\u00ba\u03a3 x'",
+        "\"\\u00ba\\u03a3 x\"",
+        "%C2%BA%CE%A3%20x",
+        [
+          "\u00ba\u03a3 x",
+          ""
+        ],
+        false
+      ],
+      [
+        "A\u03a3\uff0eA",
+        "A\u03a3\uff0eA",
+        [
+          "A\u03a3\uff0eA"
+        ],
+        [
+          "A\u03a3\uff0eA"
+        ],
+        "a\u03c3\uff0ea",
+        "'A\u03a3\uff0eA'",
+        "'A\u03a3\uff0eA'",
+        "\"A\\u03a3\\uff0eA\"",
+        "A%CE%A3%EF%BC%8EA",
+        [
+          "A\u03a3\uff0eA",
+          ""
+        ],
+        false
+      ]
+    ],
+    "columns": [
+      "strip",
+      "rstrip",
+      "split",
+      "splitlines",
+      "lower",
+      "repr",
+      "shlex.quote",
+      "json.dumps",
+      "urllib.parse.quote",
+      "os.path.splitext",
+      "isdigit and isdecimal"
+    ]
+  },
+  "url": {
+    "script": "\nimport json, sys, urllib.parse as u\nout = []\nfor base, ref in json.load(sys.stdin):\n    try:\n        joined = u.urljoin(base, ref)\n    except ValueError:\n        joined = None\n    try:\n        p = u.urlsplit(base)\n        split = [p.scheme, p.netloc, p.path, p.query, p.fragment, p.hostname or \"\"]\n    except ValueError:\n        split = None\n    out.append([joined, split])\nprint(json.dumps(out))",
+    "stdin_sha256": "72d32424089ee17fc66d130a0a98046eb2dfa10e21b93e348c9082d864f25b09",
+    "stdout_sha256": "b4265cf0842ff0aea83f7c7027f3c131a667e39168f2809e91e2f4807d3683ad",
+    "inputs": [
+      [
+        "http://192.0.2.10:1234/desc.xml",
+        "/upnp/control/AVTransport1"
+      ],
+      [
+        "http://192.0.2.10:1234/a/b/desc.xml",
+        "ctl/rc"
+      ],
+      [
+        "http://192.0.2.10:1234/a/b/desc.xml",
+        "../ctl"
+      ],
+      [
+        "http://192.0.2.10:1234/a/b/",
+        "./x/../y/."
+      ],
+      [
+        "http://192.0.2.10/desc.xml",
+        "http://192.0.2.99/ctl"
+      ],
+      [
+        "http://192.0.2.10/desc.xml",
+        "//other/ctl"
+      ],
+      [
+        "http://192.0.2.10/desc.xml?q=1#f",
+        ""
+      ],
+      [
+        "http://192.0.2.10/desc.xml?q=1#f",
+        "?z"
+      ],
+      [
+        "http://192.0.2.10/desc.xml",
+        "#frag"
+      ],
+      [
+        "HTTP://TV.Lan:80/d.xml",
+        "ctl"
+      ],
+      [
+        "http://[fe80::1%25eth0]:80/d",
+        "c"
+      ],
+      [
+        "http://user:pw@TV:1/d",
+        "/c"
+      ],
+      [
+        "https://tv.lan/d.xml",
+        "file:///etc/passwd"
+      ],
+      [
+        "http://tv/d",
+        "ftp://tv/x"
+      ],
+      [
+        "http://tv/a/b/c",
+        "../../../../x"
+      ],
+      [
+        "http://tv",
+        "x"
+      ],
+      [
+        "  http://tv/\td",
+        "x\ny"
+      ],
+      [
+        "http://[::1]:80/x",
+        "y"
+      ],
+      [
+        "http://[1.2.3.4]/x",
+        "y"
+      ],
+      [
+        "http://[bad/x",
+        "y"
+      ]
+    ],
+    "expected": [
+      [
+        "http://192.0.2.10:1234/upnp/control/AVTransport1",
+        [
+          "http",
+          "192.0.2.10:1234",
+          "/desc.xml",
+          "",
+          "",
+          "192.0.2.10"
+        ]
+      ],
+      [
+        "http://192.0.2.10:1234/a/b/ctl/rc",
+        [
+          "http",
+          "192.0.2.10:1234",
+          "/a/b/desc.xml",
+          "",
+          "",
+          "192.0.2.10"
+        ]
+      ],
+      [
+        "http://192.0.2.10:1234/a/ctl",
+        [
+          "http",
+          "192.0.2.10:1234",
+          "/a/b/desc.xml",
+          "",
+          "",
+          "192.0.2.10"
+        ]
+      ],
+      [
+        "http://192.0.2.10:1234/a/b/y/",
+        [
+          "http",
+          "192.0.2.10:1234",
+          "/a/b/",
+          "",
+          "",
+          "192.0.2.10"
+        ]
+      ],
+      [
+        "http://192.0.2.99/ctl",
+        [
+          "http",
+          "192.0.2.10",
+          "/desc.xml",
+          "",
+          "",
+          "192.0.2.10"
+        ]
+      ],
+      [
+        "http://other/ctl",
+        [
+          "http",
+          "192.0.2.10",
+          "/desc.xml",
+          "",
+          "",
+          "192.0.2.10"
+        ]
+      ],
+      [
+        "http://192.0.2.10/desc.xml?q=1#f",
+        [
+          "http",
+          "192.0.2.10",
+          "/desc.xml",
+          "q=1",
+          "f",
+          "192.0.2.10"
+        ]
+      ],
+      [
+        "http://192.0.2.10/desc.xml?z",
+        [
+          "http",
+          "192.0.2.10",
+          "/desc.xml",
+          "q=1",
+          "f",
+          "192.0.2.10"
+        ]
+      ],
+      [
+        "http://192.0.2.10/desc.xml#frag",
+        [
+          "http",
+          "192.0.2.10",
+          "/desc.xml",
+          "",
+          "",
+          "192.0.2.10"
+        ]
+      ],
+      [
+        "http://TV.Lan:80/ctl",
+        [
+          "http",
+          "TV.Lan:80",
+          "/d.xml",
+          "",
+          "",
+          "tv.lan"
+        ]
+      ],
+      [
+        "http://[fe80::1%25eth0]:80/c",
+        [
+          "http",
+          "[fe80::1%25eth0]:80",
+          "/d",
+          "",
+          "",
+          "fe80::1%25eth0"
+        ]
+      ],
+      [
+        "http://user:pw@TV:1/c",
+        [
+          "http",
+          "user:pw@TV:1",
+          "/d",
+          "",
+          "",
+          "tv"
+        ]
+      ],
+      [
+        "file:///etc/passwd",
+        [
+          "https",
+          "tv.lan",
+          "/d.xml",
+          "",
+          "",
+          "tv.lan"
+        ]
+      ],
+      [
+        "ftp://tv/x",
+        [
+          "http",
+          "tv",
+          "/d",
+          "",
+          "",
+          "tv"
+        ]
+      ],
+      [
+        "http://tv/x",
+        [
+          "http",
+          "tv",
+          "/a/b/c",
+          "",
+          "",
+          "tv"
+        ]
+      ],
+      [
+        "http://tv/x",
+        [
+          "http",
+          "tv",
+          "",
+          "",
+          "",
+          "tv"
+        ]
+      ],
+      [
+        "http://tv/xy",
+        [
+          "http",
+          "tv",
+          "/d",
+          "",
+          "",
+          "tv"
+        ]
+      ],
+      [
+        "http://[::1]:80/y",
+        [
+          "http",
+          "[::1]:80",
+          "/x",
+          "",
+          "",
+          "::1"
+        ]
+      ],
+      [
+        null,
+        null
+      ],
+      [
+        null,
+        null
+      ]
+    ],
+    "columns": [
+      "urljoin",
+      "urlsplit (scheme,netloc,path,query,fragment,hostname)"
+    ]
+  },
+  "values": {
+    "script": "\nimport json, sys\nout = []\nfor d in json.load(sys.stdin):\n    v = json.loads(d)\n    out.append([str(v), repr(v), json.dumps(v), json.dumps(v, ensure_ascii=False), bool(v)])\nprint(json.dumps(out))",
+    "stdin_sha256": "bb206c8048ad9d7897f30f49334b638323f43a5411f3fb6df77ccbf0d6e0b385",
+    "stdout_sha256": "c7f7e567ca875e822b0241288a335b3c70499f8e6475720d5de95c706dfab19c",
+    "inputs": [
+      "12",
+      "-0",
+      "1.0",
+      "1.50",
+      "1e2",
+      "1e16",
+      "1.5e16",
+      "123456789012345678",
+      "0.0001",
+      "0.00001",
+      "-2.5e-7",
+      "\"caf\\u00e9 \\\"q\\\" it's\"",
+      "null",
+      "true",
+      "false",
+      "[]",
+      "{}",
+      "{\"b\": 1, \"a\": [1, \"x\", null, {\"k\": false}], \"b\": 2}",
+      "{\"t\": \"\\ud83d\\udcfa\", \"n\": \"\\u0007\"}",
+      "[1.25, 100.0, 3.0e-5, 12345678901234567.0]"
+    ],
+    "expected": [
+      [
+        "12",
+        "12",
+        "12",
+        "12",
+        true
+      ],
+      [
+        "0",
+        "0",
+        "0",
+        "0",
+        false
+      ],
+      [
+        "1.0",
+        "1.0",
+        "1.0",
+        "1.0",
+        true
+      ],
+      [
+        "1.5",
+        "1.5",
+        "1.5",
+        "1.5",
+        true
+      ],
+      [
+        "100.0",
+        "100.0",
+        "100.0",
+        "100.0",
+        true
+      ],
+      [
+        "1e+16",
+        "1e+16",
+        "1e+16",
+        "1e+16",
+        true
+      ],
+      [
+        "1.5e+16",
+        "1.5e+16",
+        "1.5e+16",
+        "1.5e+16",
+        true
+      ],
+      [
+        "123456789012345678",
+        "123456789012345678",
+        "123456789012345678",
+        "123456789012345678",
+        true
+      ],
+      [
+        "0.0001",
+        "0.0001",
+        "0.0001",
+        "0.0001",
+        true
+      ],
+      [
+        "1e-05",
+        "1e-05",
+        "1e-05",
+        "1e-05",
+        true
+      ],
+      [
+        "-2.5e-07",
+        "-2.5e-07",
+        "-2.5e-07",
+        "-2.5e-07",
+        true
+      ],
+      [
+        "caf\u00e9 \"q\" it's",
+        "'caf\u00e9 \"q\" it\\'s'",
+        "\"caf\\u00e9 \\\"q\\\" it's\"",
+        "\"caf\u00e9 \\\"q\\\" it's\"",
+        true
+      ],
+      [
+        "None",
+        "None",
+        "null",
+        "null",
+        false
+      ],
+      [
+        "True",
+        "True",
+        "true",
+        "true",
+        true
+      ],
+      [
+        "False",
+        "False",
+        "false",
+        "false",
+        false
+      ],
+      [
+        "[]",
+        "[]",
+        "[]",
+        "[]",
+        false
+      ],
+      [
+        "{}",
+        "{}",
+        "{}",
+        "{}",
+        false
+      ],
+      [
+        "{'b': 2, 'a': [1, 'x', None, {'k': False}]}",
+        "{'b': 2, 'a': [1, 'x', None, {'k': False}]}",
+        "{\"b\": 2, \"a\": [1, \"x\", null, {\"k\": false}]}",
+        "{\"b\": 2, \"a\": [1, \"x\", null, {\"k\": false}]}",
+        true
+      ],
+      [
+        "{'t': '\ud83d\udcfa', 'n': '\\x07'}",
+        "{'t': '\ud83d\udcfa', 'n': '\\x07'}",
+        "{\"t\": \"\\ud83d\\udcfa\", \"n\": \"\\u0007\"}",
+        "{\"t\": \"\ud83d\udcfa\", \"n\": \"\\u0007\"}",
+        true
+      ],
+      [
+        "[1.25, 100.0, 3e-05, 1.2345678901234568e+16]",
+        "[1.25, 100.0, 3e-05, 1.2345678901234568e+16]",
+        "[1.25, 100.0, 3e-05, 1.2345678901234568e+16]",
+        "[1.25, 100.0, 3e-05, 1.2345678901234568e+16]",
+        true
+      ]
+    ],
+    "columns": [
+      "str",
+      "repr",
+      "json.dumps (ensure_ascii=True)",
+      "json.dumps (ensure_ascii=False)",
+      "bool"
+    ]
+  },
+  "netloc": {
+    "script": "\nimport json, sys, urllib.parse as u\nout = []\nfor host in json.load(sys.stdin):\n    try:\n        u.urlsplit(\"http://\" + host + \"/\")\n        out.append(True)\n    except ValueError:\n        out.append(False)\nprint(json.dumps(out))",
+    "stdin_sha256": "4752a516623220fa8c33d166efefe2961e58a40eb9b3b74604e31d7ad3ce26e8",
+    "stdout_sha256": "49b47123b90f640ed372e68d7a45be9a28e66823884e5d5105637112c2a952c9",
+    "input": {
+      "prefix": "a",
+      "suffix": "b",
+      "rune_ranges_inclusive": [
+        [
+          128,
+          55295
+        ],
+        [
+          57344,
+          1114111
+        ]
+      ]
+    },
+    "case_count": 1111936,
+    "expected": {
+      "default": true,
+      "rejected_codepoints": [
+        8263,
+        8264,
+        8265,
+        8448,
+        8449,
+        8453,
+        8454,
+        10868,
+        65043,
+        65046,
+        65109,
+        65110,
+        65119,
+        65131,
+        65283,
+        65295,
+        65306,
+        65311,
+        65312
+      ]
+    }
+  }
+}
