@@ -2,7 +2,7 @@
 
 // sonos-sim runs a simulated Sonos speaker (core/internal/sim/sonos) for Beam's tests.
 // Test-only: it isn't packaged. Its options and the line it prints once it listens are
-// tests/sim/sonos_sim.py's, which it stands in for.
+// those of the retired Python simulator.
 //
 //	sonos-sim [--host 127.0.0.1] [--port 1400] [--name Den] [--volume 25]
 //
