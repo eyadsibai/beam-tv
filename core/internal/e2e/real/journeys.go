@@ -239,8 +239,8 @@ func sleepTimerCancel(ctx context.Context, r *runner, diagnostic io.Writer) erro
 	}
 	// The timer's own process turns the TV off when it fires, even if this
 	// run stalls before cancelling it: only with leave to wake the TV again.
-	if r.canPowerCycle() != nil {
-		return skipped{"no timer was set before; setting one needs BEAM_E2E_WOL=1, as a stalled run would leave the TV off"}
+	if err := sleepTimerAllowed(r); err != nil {
+		return err
 	}
 	result, err = r.ok(ctx, "tv", "off", "--in", "2m")
 	if err != nil {
@@ -520,6 +520,14 @@ func standbyPower(power string) bool {
 	default:
 		return false
 	}
+}
+
+func sleepTimerAllowed(r *runner) error {
+	var skip skipped
+	if err := r.canPowerCycle(); errors.As(err, &skip) {
+		return skipped{"no timer was set before, and none is set now, as a stalled run would leave the TV off: " + skip.reason}
+	}
+	return nil
 }
 
 // canPowerCycle: a generic run turns the TV off only when it may wake it again.

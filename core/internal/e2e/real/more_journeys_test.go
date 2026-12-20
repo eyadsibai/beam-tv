@@ -320,6 +320,21 @@ func TestSleepTimerNeedsWakeToSet(t *testing.T) {
 	if err := runJourneys(context.Background(), intent, f.sources, f.parent, &out, &diag, journeysNamed(t, genericJourneys, "sleep_timer_set_and_cancel")); err != nil {
 		t.Fatalf("%v\n%s\n%s", err, out.String(), diag.String())
 	}
-	includes(t, out.String(), "SKIP sleep_timer_set_and_cancel: no timer was set before; setting one needs BEAM_E2E_WOL=1")
+	includes(t, out.String(), "SKIP sleep_timer_set_and_cancel: no timer was set before, and none is set now, as a stalled run would leave the TV off: real LG power journeys require BEAM_E2E_WOL=1")
 	f.verify(t, before)
+}
+
+// The skip says why the timer isn't set: no leave to wake, or no MAC to wake by.
+func TestSleepTimerSkipReason(t *testing.T) {
+	r := &runner{intent: Intent{generic: true}}
+	if err := sleepTimerAllowed(r); err == nil || !strings.Contains(err.Error(), "require BEAM_E2E_WOL=1") {
+		t.Fatalf("without wake: %v", err)
+	}
+	r.intent.wake = true
+	err := sleepTimerAllowed(r)
+	if err == nil || strings.Contains(err.Error(), "BEAM_E2E_WOL") || !strings.Contains(err.Error(), "MAC isn't saved") {
+		t.Fatalf("with wake and no MAC: %v", err)
+	}
+	r.selection.TV.MAC = "02:00:00:00:00:20"
+	check(t, sleepTimerAllowed(r))
 }

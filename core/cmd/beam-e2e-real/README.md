@@ -90,8 +90,9 @@ check always runs first.
 In order, so that each one starts from the state the last restored: volume,
 mute, `sleep_timer_set_and_cancel` (the old no-timer check, then on Linux
 `tv off --in 2m`, `status` showing about 120 s left, and `tv off --cancel`;
-a generic run sets that timer only with `BEAM_E2E_WOL=1`, as a run that
-stalled before cancelling it would leave the TV off),
+a generic run sets that timer only when it may wake the TV, with
+`BEAM_E2E_WOL=1` and the MAC saved, as a run that stalled before
+cancelling it would leave the TV off),
 apps, inputs (switched by number, then by the id as typed, `hdmi_2`),
 `key_presses`, the terminal remote, `notify` and
 `notify_in_arabic`, `-t` and `beam use`, `beam web`'s `/tvs`,

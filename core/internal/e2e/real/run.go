@@ -59,6 +59,7 @@ type tally struct {
 	failures        []error
 	chosen, all     int
 	stoppedAfter    string
+	otherDevice     bool // it stopped as another device answered at the TV's address
 	// interrupted: a signal ended the run, during that journey if any.
 	interrupted bool
 	during      string
@@ -73,7 +74,11 @@ func (t *tally) print(out io.Writer) {
 	fmt.Fprintf(out, "summary: %d passed, %d failed, %d skipped", t.passed, len(t.failed), t.skipped)
 	if t.stoppedAfter != "" {
 		notRun := t.chosen - t.passed - len(t.failed) - t.skipped
-		fmt.Fprintf(out, ", %d not run: stopped, as the TV couldn't be checked or put back after %s", notRun, t.stoppedAfter)
+		why := "the TV couldn't be checked or put back"
+		if t.otherDevice {
+			why = "another device answered at the TV's address"
+		}
+		fmt.Fprintf(out, ", %d not run: stopped, as %s after %s", notRun, why, t.stoppedAfter)
 	} else if t.interrupted {
 		notRun := t.chosen - t.passed - len(t.failed) - t.skipped
 		if t.during != "" {
@@ -183,24 +188,33 @@ func runJourneys(ctx context.Context, intent Intent, sources Sources, parent str
 		// Each operation is attempted even after a failure. Canceling a
 		// spare sleep timer and stopping any still-running journey happen
 		// before the saved app/volume/mute is restored.
+		// A journey that met another device at the TV's address has no
+		// clean-up: it would drive that device.
 		restoreCtx := context.Background()
-		cleanupErr := r.resetForRestore(restoreCtx)
-		if cleanupErr == nil {
-			cleanupErr = errors.Join(r.Run(restoreCtx, "tv", "off", "--cancel"), r.quitCaster(restoreCtx),
-				restorer.RestoreSome(restoreCtx), r.assertNoLegacy())
+		var cleanupErr error
+		if r.identityRefused == nil {
+			cleanupErr = r.resetForRestore(restoreCtx)
+			if cleanupErr == nil {
+				cleanupErr = errors.Join(r.Run(restoreCtx, "tv", "off", "--cancel"), r.quitCaster(restoreCtx),
+					restorer.RestoreSome(restoreCtx), r.assertNoLegacy())
+			}
+			if cleanupErr == nil {
+				cleanupErr = r.verifySavedSpeaker(restoreCtx)
+			}
+			// Its own last command may have learned the MAC.
+			if cleanupErr == nil {
+				cleanupErr = r.refuseLearnedMAC(restoreCtx)
+			}
 		}
-		if cleanupErr == nil {
-			cleanupErr = r.verifySavedSpeaker(restoreCtx)
-		}
-		// Another device at the TV's address ends the run, however the
-		// clean-up went: the next journey would drive it.
+		// Another device at the TV's address ends the run: the next
+		// journey would drive it.
 		if r.identityRefused != nil {
 			fmt.Fprintf(out, "FAIL %s\n", j.name)
 			if !errors.Is(journeyErr, r.identityRefused) {
 				journeyErr = errors.Join(journeyErr, r.identityRefused)
 			}
 			results.fail(j.name, journeyErr)
-			results.stoppedAfter = j.name
+			results.stoppedAfter, results.otherDevice = j.name, true
 			results.print(out)
 			return errors.Join(results.failures...)
 		}

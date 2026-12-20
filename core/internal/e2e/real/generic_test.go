@@ -5,12 +5,15 @@ package real
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -474,4 +477,144 @@ func TestKeyFocusPutsTheFocusBack(t *testing.T) {
 		t.Fatal("a failed RIGHT RIGHT passed")
 	}
 	same(t, k.keys, []string{right})
+}
+
+// foreignMAC writes the scratch profile Beam would save on learning another
+// device's MAC at the selected LG's address; cleanMAC, the one without it.
+func foreignMAC(r *runner, host string) error {
+	return config.WritePrivate(filepath.Join(r.root, "config", "beam", "config"),
+		[]byte("BEAM_TV=living\nBEAM_TV_living="+py.ShellQuote("lg "+host+" mac=02:00:00:00:00:99")+"\n"))
+}
+
+func cleanMAC(r *runner, host string) error {
+	return config.WritePrivate(filepath.Join(r.root, "config", "beam", "config"),
+		[]byte("BEAM_TV=living\nBEAM_TV_living="+py.ShellQuote("lg "+host)+"\n"))
+}
+
+func genericWithoutWake(t *testing.T, f *fakeSetup) Intent {
+	t.Helper()
+	intent, err := ParseIntent(lookup(genericIntentEnv(f.tv.Host(), f.intent.artifact)))
+	check(t, err)
+	return intent
+}
+
+// After the refusal, no command goes to the TV even once the profile no
+// longer shows the other MAC; the run's own caster is still quit, and is
+// gone; and the refusal is reported as itself, not as a failed clean-up.
+func TestDifferentMACRefusesEveryLaterCommand(t *testing.T) {
+	f := setupFake(t)
+	before := f.tv.State()
+	var later error
+	refusedAt, quit, casterIdle := -1, false, ""
+	cases := []journey{{"refused", func(ctx context.Context, r *runner, _ io.Writer) error {
+		video, err := r.longVideo(ctx)
+		if err != nil {
+			return err
+		}
+		if err = r.Run(ctx, "cast", video); err != nil {
+			return err
+		}
+		if _, err = waitPlaying(ctx, r, 60*time.Second); err != nil {
+			return err
+		}
+		if err = foreignMAC(r, f.tv.Host()); err != nil {
+			return err
+		}
+		refused := r.Run(ctx, "vol", "42")
+		refusedAt = f.tv.State().Registrations
+		if err = cleanMAC(r, f.tv.Host()); err != nil {
+			return err
+		}
+		later = r.Run(ctx, "vol", "43")
+		// As Beam left it: the other MAC in the profile.
+		if err = foreignMAC(r, f.tv.Host()); err != nil {
+			return err
+		}
+		r.ran = func(args []string) {
+			if !slices.Equal(args, []string{"cast", "quit"}) {
+				return
+			}
+			quit = true
+			cmd := exec.Command(r.beam, "cast", "status", "--json")
+			cmd.Env = environment(r.env)
+			out, err := cmd.Output()
+			var s castSnapshot
+			if err == nil {
+				err = json.Unmarshal(out, &s)
+			}
+			casterIdle = fmt.Sprintf("%s %d %d %v", s.State, s.Index, len(s.Queue), err)
+		}
+		return refused
+	}}, {"must_not_run", func(context.Context, *runner, io.Writer) error {
+		t.Error("a journey ran after the refusal")
+		return nil
+	}}}
+	var out, diag bytes.Buffer
+	err := runJourneys(context.Background(), genericWithoutWake(t, f), f.sources, f.parent, &out, &diag, cases)
+	if err == nil || !errors.Is(err, errDifferentMAC) {
+		t.Fatalf("want the refusal: %v\n%s\n%s", err, out.String(), diag.String())
+	}
+	if !errors.Is(later, errDifferentMAC) {
+		t.Fatalf("a command after the refusal wasn't refused: %v", later)
+	}
+	if strings.Contains(err.Error(), "cleanup") {
+		t.Fatalf("the refusal was reported as a failed clean-up: %v", err)
+	}
+	same(t, f.tv.State().Registrations, refusedAt)
+	same(t, quit, true)
+	same(t, casterIdle, "idle -1 0 <nil>")
+	includes(t, out.String(), "FAIL refused\n")
+	includes(t, diag.String(), "e2e: NOT PUTTING THE TV BACK")
+	f.verify(t, before)
+}
+
+// A MAC the clean-up's own commands learned is read before the profile is
+// written again: by putBack's unlink after the first status read, and, after
+// the last one, before the next journey. The run stops, and nothing more
+// reaches the TV.
+func TestDifferentMACLearnedByTheCleanUp(t *testing.T) {
+	for _, at := range []int{1, 2} {
+		t.Run(fmt.Sprintf("after status read %d", at), func(t *testing.T) { differentMACLearnedByTheCleanUp(t, at) })
+	}
+}
+
+func differentMACLearnedByTheCleanUp(t *testing.T, at int) {
+	f := setupFake(t)
+	before := f.tv.State()
+	var commands []string
+	writtenAt := -1
+	cases := []journey{{"quiet", func(_ context.Context, r *runner, _ io.Writer) error {
+		statuses := 0
+		r.ran = func(args []string) {
+			commands = append(commands, strings.Join(args, " "))
+			// Clean-up with nothing to put back: tv off --cancel, cast
+			// quit, then RestoreSome's two status reads.
+			if slices.Equal(args, []string{"status", "--json"}) {
+				if statuses++; statuses == at {
+					check(t, foreignMAC(r, f.tv.Host()))
+					writtenAt = f.tv.State().Registrations
+				}
+			}
+		}
+		return nil
+	}}, {"must_not_run", func(context.Context, *runner, io.Writer) error {
+		t.Error("a journey ran after the refusal")
+		return nil
+	}}}
+	var out, diag bytes.Buffer
+	err := runJourneys(context.Background(), genericWithoutWake(t, f), f.sources, f.parent, &out, &diag, cases)
+	if err == nil || !errors.Is(err, errDifferentMAC) {
+		t.Fatalf("want the refusal: %v\n%s\n%s", err, out.String(), diag.String())
+	}
+	if writtenAt < 0 {
+		t.Fatalf("the clean-up's commands changed: %q", commands)
+	}
+	same(t, f.tv.State().Registrations, writtenAt)
+	includes(t, out.String(), "FAIL quiet\n")
+	includes(t, out.String(), "not run: stopped, as another device answered at the TV's address after quiet")
+	if strings.Contains(err.Error(), "cleanup") {
+		t.Fatalf("the refusal was reported as a failed clean-up: %v", err)
+	}
+	includes(t, diag.String(), "e2e: NOT PUTTING THE TV BACK")
+	f.verify(t, before)
 }

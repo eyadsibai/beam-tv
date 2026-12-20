@@ -53,6 +53,8 @@ type runner struct {
 	castQuit func(context.Context) error
 	// identityRefused is errDifferentMAC once seen: no TV command after it.
 	identityRefused error
+	// ran, for the tests, is told of each command that finished.
+	ran func(args []string)
 }
 
 func prepare(ctx context.Context, intent Intent, sources Sources, parent string) (r *runner, err error) {
@@ -398,19 +400,46 @@ func (r *runner) verifySelection(ctx context.Context, env map[string]string) err
 // again and read it back. A MAC that isn't the saved one means another
 // device answers at the selected address: refuse that.
 func (r *runner) withholdLearnedMAC(ctx context.Context, env map[string]string, profiles acceptance.Profiles) (acceptance.Profiles, error) {
-	tv := r.selection.TV
-	got, ok := profiles.TVs[tv.Name]
-	if !r.withholdMAC || tv.MAC != "" || !ok || got.MAC == "" || len(profiles.TVs) != 1 || got.Kind != "lg" || got.Host != tv.Host {
-		return profiles, nil
-	}
-	if r.savedMAC != "" && config.NormMAC(got.MAC) != config.NormMAC(r.savedMAC) {
+	learned, other := r.learnedMAC(profiles)
+	if other {
 		r.identityRefused = errDifferentMAC
 		return profiles, errDifferentMAC
 	}
-	if err := r.setSpeakerLink(r.speakerLink); err != nil {
+	if !learned {
+		return profiles, nil
+	}
+	if err := r.writeSpeakerLink(r.speakerLink); err != nil {
 		return profiles, err
 	}
 	return r.readProfiles(ctx, r.beam, env)
+}
+
+// learnedMAC: whether Beam saved a MAC into the scratch profile of a
+// generic run without wake permission, and whether it is another one.
+func (r *runner) learnedMAC(profiles acceptance.Profiles) (learned, other bool) {
+	tv := r.selection.TV
+	got, ok := profiles.TVs[tv.Name]
+	if !r.withholdMAC || tv.MAC != "" || !ok || got.MAC == "" || len(profiles.TVs) != 1 || got.Kind != "lg" || got.Host != tv.Host {
+		return false, false
+	}
+	return true, r.savedMAC != "" && config.NormMAC(got.MAC) != config.NormMAC(r.savedMAC)
+}
+
+// refuseLearnedMAC reads the scratch profile for another device's MAC, which
+// the last command may have saved, before the profile is written again. A
+// profile that can't be read is verifySelection's to refuse.
+func (r *runner) refuseLearnedMAC(ctx context.Context) error {
+	if r.identityRefused != nil || !r.withholdMAC || r.savedMAC == "" {
+		return r.identityRefused
+	}
+	profiles, err := r.readProfiles(ctx, r.beam, r.env)
+	if err != nil {
+		return nil
+	}
+	if _, other := r.learnedMAC(profiles); other {
+		r.identityRefused = errDifferentMAC
+	}
+	return r.identityRefused
 }
 
 // errDifferentMAC ends the run: another device may now have the selected
@@ -425,8 +454,13 @@ var errDifferentMAC = errors.New("the selected LG's address answered with a diff
 // selected exact profile is read back before each device command. Only an
 // explicit on command can receive WakeCommand's separate wake environment.
 func (r *runner) start(ctx context.Context, args []string, overrides map[string]string, streams childIO) (*child, error) {
-	if r.identityRefused != nil && !slices.Equal(args, []string{"cast", "quit"}) {
-		return nil, r.identityRefused
+	if r.identityRefused != nil {
+		if !slices.Equal(args, []string{"cast", "quit"}) {
+			return nil, r.identityRefused
+		}
+		// Not to the TV, which isn't verified any more: to the run's own
+		// caster, through the scratch's runtime directory.
+		return r.procs.start(ctx, []string{r.beam, "cast", "quit"}, environment(r.env), streams)
 	}
 	if !allowedArgs(r, args) {
 		return nil, fmt.Errorf("command outside the directed LG journey allowlist: %s", commandLabel(args))
@@ -497,7 +531,11 @@ func (r *runner) beamResult(ctx context.Context, limit time.Duration, env map[st
 	if err != nil {
 		return Result{}, err
 	}
-	return p.wait(deadline)
+	result, err := p.wait(deadline)
+	if r.ran != nil {
+		r.ran(args)
+	}
+	return result, err
 }
 
 func (r *runner) ok(ctx context.Context, args ...string) (Result, error) {
@@ -715,7 +753,18 @@ func (r *runner) privateProfilePath(allowMissing bool) (string, error) {
 	return path, nil
 }
 
+// setSpeakerLink writes the scratch profile again, after reading it for a
+// MAC the last command learned, which the rewrite would lose.
 func (r *runner) setSpeakerLink(link string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if err := r.refuseLearnedMAC(ctx); err != nil {
+		return err
+	}
+	return r.writeSpeakerLink(link)
+}
+
+func (r *runner) writeSpeakerLink(link string) error {
 	path, err := r.privateProfilePath(true)
 	if err != nil {
 		return err
@@ -736,13 +785,6 @@ func (r *runner) UnlinkSpeaker() error { return r.setSpeakerLink("") }
 func (r *runner) resetForRestore(ctx context.Context) error {
 	if err := r.StopRuns(); err != nil {
 		return err
-	}
-	// A MAC the journey's last command learned is read before the profile
-	// is rewritten. A profile that can't be read now is verifySelection's.
-	if profiles, err := r.readProfiles(ctx, r.beam, r.env); err == nil {
-		if _, err = r.withholdLearnedMAC(ctx, r.env, profiles); errors.Is(err, errDifferentMAC) {
-			return err
-		}
 	}
 	if err := r.UnlinkSpeaker(); err != nil {
 		return err
