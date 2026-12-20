@@ -137,6 +137,15 @@ func TestReleaseBuildsShareApprovedCommit(t *testing.T) {
 }
 
 func TestReleasePublisherGuardsPublicAssets(t *testing.T) {
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bash, err = filepath.Abs(bash)
+	if err != nil {
+		t.Fatal(err)
+	}
+	shebang := "#!" + bash + "\n"
 	w := ciWorkflowRead(t, ".github/workflows/release.yml")
 	script := ciWorkflowScript(t, proofStep(t, w.jobs["release"], "Publish verified release assets"))
 	for _, tc := range []struct {
@@ -167,18 +176,16 @@ func TestReleasePublisherGuardsPublicAssets(t *testing.T) {
 				if _, err := exec.LookPath("shasum"); err != nil {
 					t.Fatal("sha256sum or shasum is required for the release fixture")
 				}
-				testFile(t, filepath.Join(dir, "sha256sum"), "#!/bin/sh\nexec shasum -a 256 \"$@\"\n", 0700)
+				testFile(t, filepath.Join(dir, "sha256sum"), shebang+"exec shasum -a 256 \"$@\"\n", 0700)
 			}
-			testFile(t, filepath.Join(dir, "git"), `#!/bin/bash
-[[ $1 == ls-remote ]] || exit 1
+			testFile(t, filepath.Join(dir, "git"), shebang+`[[ $1 == ls-remote ]] || exit 1
 if [[ $TAG_SHA == annotated ]]; then
     printf '%s\trefs/tags/v0.10.1\n%s\trefs/tags/v0.10.1^{}\n' tag-object "$APPROVED_SHA"
 else
     printf '%s\trefs/tags/v0.10.1\n' "$TAG_SHA"
 fi
 `, 0700)
-			testFile(t, filepath.Join(dir, "gh"), `#!/bin/bash
-set -eu
+			testFile(t, filepath.Join(dir, "gh"), shebang+`set -eu
 [[ $1 == release ]] || exit 1
 case $2 in
   view)
@@ -204,7 +211,7 @@ case $2 in
   *) exit 1 ;;
 esac
 `, 0700)
-			cmd := exec.Command("bash", "-e", "-o", "pipefail", "-c", script)
+			cmd := exec.Command(bash, "-e", "-o", "pipefail", "-c", script)
 			cmd.Dir = dir
 			cmd.Env = append(os.Environ(), "PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"), "FIXTURE="+dir, "TAG=v0.10.1", "APPROVED_SHA="+macCommit, "TAG_SHA="+tc.tagSHA, "MODE="+tc.mode, "RUNNER_TEMP="+dir)
 			out, err := cmd.CombinedOutput()
