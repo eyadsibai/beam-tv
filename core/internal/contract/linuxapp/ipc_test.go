@@ -116,8 +116,10 @@ func TestNativeWindowRefusesUnresponsiveCopy(t *testing.T) {
 	linuxOnly(t)
 	h := appHome(t)
 	fakeQS(h, true, false)
-	h.Beam("cast", "--window").Want(1, "", "beam: the remote app is running but not answering; see: qs log -p "+h.Path("install/app")+"\n")
-	if got := callLog(t, h); got != "|-p APP ipc call beam open cast\n" {
+	for _, args := range [][]string{{"cast", "--window"}, {"gui"}} {
+		h.Beam(args...).Want(1, "", "beam: the remote app is running but not answering; see: qs log -p "+h.Path("install/app")+"\n")
+	}
+	if got := callLog(t, h); got != "|-p APP ipc call beam open cast\n|-p APP ipc call beam open cast\n" {
 		t.Errorf("qs calls %q", got)
 	}
 }
@@ -141,9 +143,12 @@ func TestNativeWindowMissingQuickshell(t *testing.T) {
 	}{
 		{"remote", []string{"remote", "--window"}},
 		{"cast", []string{"cast", "--window", "--check"}},
+		{"cast", []string{"gui"}},
 	} {
 		h.Beam(tc.args...).Want(4, "", "beam: the "+tc.window+" window needs Quickshell (the qs command); install it from your distribution (Arch: pacman -S quickshell)\n")
 	}
+	h.File("bin/qs", "#!/bin/sh\nexit 0\n", 0o600)
+	h.Beam("gui").Want(4, "", "beam: the cast window needs Quickshell (the qs command); install it from your distribution (Arch: pacman -S quickshell)\n")
 }
 
 func TestNativeWindowAlias(t *testing.T) {

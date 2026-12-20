@@ -78,10 +78,33 @@ func TestWindowAfterTVPick(t *testing.T) {
 	}
 }
 
+// Opening a window is a command that uses settings. It must refuse malformed
+// settings before any IPC action, while the capability probe still works.
+func TestWindowRejectsInvalidSettingsBeforeDispatch(t *testing.T) {
+	h := choicesHome(t)
+	h.Config("DLNA_PORT=8799 CAST_HWENC=vaapi")
+	want := "beam: " + h.Path("config/beam/config") + ":1: settings are plain NAME=value lines, comments and blank lines, which Beam doesn't run as shell; this one isn't\n"
+	for _, args := range [][]string{{"gui"}, {"remote", "--window"}, {"cast", "--window", "--toggle"}} {
+		h.Beam(args...).Want(2, "", want)
+	}
+	if _, err := os.Stat(h.Path("choices")); !os.IsNotExist(err) {
+		t.Errorf("invalid settings reached the app: %v", err)
+	}
+	if runtime.GOOS == "darwin" {
+		h.Beam("remote", "--window", "--check").Want(1, "", macMessage)
+	} else {
+		h.Beam("remote", "--window", "--check").Want(0, "the remote window opens with "+h.Path("bin/qs")+"\n", "")
+	}
+	if _, err := os.Stat(h.Path("choices")); !os.IsNotExist(err) {
+		t.Errorf("capability check reached the app: %v", err)
+	}
+}
+
 func TestWindowUsage(t *testing.T) {
 	h := choicesHome(t)
 	h.Beam("remote", "--window", "--big").Want(2, "", "usage: beam remote --window [--toggle | --check]\n")
 	h.Beam("cast", "--window", "--toggle", "--check").Want(2, "", "usage: beam cast --window [--toggle | --check]\n")
+	h.Beam("gui", "ignored", "extra argument").Want(1, "", "beam: usage: beam gui   (the caster window, as beam cast --window)\n")
 	if _, err := os.Stat(h.Path("choices")); !os.IsNotExist(err) {
 		t.Errorf("bad options reached the app: %v", err)
 	}

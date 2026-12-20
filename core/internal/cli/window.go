@@ -31,9 +31,10 @@ func (b *beam) windowForm(ctx context.Context, words []string) (int, bool) {
 	}
 	b.words = words
 	args := words[2:]
-	// A named window picks a TV through the same settings as the rest of Beam.
-	// An ordinary capability check never needs a TV, even if -t names a stale one.
-	if positional != "" || b.wantTV != "" && validWindowArgs(args) && !(len(args) == 1 && args[0] == "--check") {
+	// A window action reads the same validated settings as the rest of Beam.
+	// Leave the default TV to the app so it can follow later config changes.
+	// An ordinary capability check needs no settings, even if -t names a stale TV.
+	if positional != "" || validWindowArgs(args) && !(len(args) == 1 && args[0] == "--check") {
 		if config.NeedsMigration() {
 			if err := b.settingsReady(); err != nil {
 				return b.failed(err), true
@@ -49,7 +50,7 @@ func (b *beam) windowForm(ctx context.Context, words []string) (int, bool) {
 				return b.die("no TV named " + positional + " (beam tvs lists them)"), true
 			}
 			b.wantTV = name
-		} else {
+		} else if b.wantTV != "" {
 			tv, err := config.ResolveTV(b.wantTV, snapshot.Values)
 			if err == nil && tv == nil {
 				// ResolveTV permits an unset configuration for the ordinary first
