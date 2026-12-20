@@ -16,7 +16,7 @@
 
       # The Go program (core/): one program, beam, with compatibility names. Standard library only,
       # so there's nothing to vendor.
-      beamCore = { lib, stdenv, buildGoModule, python3, jq, dbus, iproute2, ffmpeg-headless, openssl, gitMinimal, lsof, procps }:
+      beamCore = { lib, stdenv, buildGoModule, bashInteractive, python3, jq, dbus, iproute2, ffmpeg-headless, openssl, gitMinimal, lsof, procps }:
         buildGoModule ({
           pname = "beam";
           inherit version;
@@ -38,7 +38,8 @@
           # and the discovery lab (contract.Lab) makes its network with ip
           # The release gate's historical-tag fixture creates local Git history.
           # The Darwin caster tests inspect their own socket holders and processes.
-          nativeCheckInputs = [ python3 jq ffmpeg-headless openssl gitMinimal ]
+          # bashInteractive: the native completion checks need complete and compgen.
+          nativeCheckInputs = [ bashInteractive python3 jq ffmpeg-headless openssl gitMinimal ]
             ++ lib.optionals stdenv.hostPlatform.isLinux [ dbus iproute2 ]
             ++ lib.optionals stdenv.hostPlatform.isDarwin [ lsof procps dbus ];
           # Without one of them its tests fail, rather than skip and leave the build green

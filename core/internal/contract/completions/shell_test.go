@@ -256,6 +256,11 @@ func fileNames(s set) set {
 
 func TestBash(t *testing.T) {
 	h := newShellHome(t)
+	// Some package builders provide a minimal Bash without programmable completion.
+	r := h.Run("bash", "-c", "type -t complete && type -t compgen")
+	if r.Code != 0 || r.Out != "builtin\nbuiltin\n" {
+		t.Fatalf("completion tests need Bash's complete and compgen builtins: exit %d, stdout %q, stderr %q", r.Code, r.Out, r.Err)
+	}
 	h.Stub("capture-bash", `cd "${COMPLETE_CWD:-$HOME/cwd}" || exit 1
 exec bash -c 'source "$BASH_COMPLETIONS/beam"; COMP_WORDS=("$@"); COMP_CWORD=$((${#COMP_WORDS[@]} - 1)); _beam; printf "%s\n" "${COMPREPLY[@]}"' _ "$@"`)
 	c := func(line string, env ...string) set {

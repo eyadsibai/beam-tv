@@ -42,13 +42,11 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # a time (the table at the end of a --parallel job's log)
 UNIT_LINUX = {
     "test_ci_plan": 5,
-    "test_completions": 21,
     "test_no_discovery": 3,
 }
 # macOS's are medians of the runs 49118506740, 49118571661, 49119684366 and 49122516858.
 UNIT_MACOS = {
     "test_ci_plan": 8,
-    "test_completions": 43,
 }
 # name: (the directory discover starts at, shards, seconds per module). The shard counts must
 # match the matrices in .github/workflows/ci.yml (a job with none is one shard): `run` refuses
