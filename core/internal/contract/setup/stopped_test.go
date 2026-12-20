@@ -76,9 +76,32 @@ func TestStopped_AtWhichTV(t *testing.T) {
 	}
 }
 
+// Answer.After matches raw PTY output. Let the harness capture the complete
+// search line, including its CRLF, before Ctrl-C can flush pending output.
+func interruptSearch() contract.Answer {
+	return asked(strings.ReplaceAll(search, "\n", "\r\n"), "\x03")
+}
+
+// Emit the search text and its line ending separately on a private terminal,
+// then wait to be interrupted. The same answer is used by the setup contract.
+func TestStopped_SearchPromptIncludesNewline(t *testing.T) {
+	t.Parallel()
+	h := contract.New(t).With("BEAM_CONTRACT_QUESTION_WAIT=5s")
+	h.File("install/bin/beam", `#!/bin/sh
+printf '%s' "$1"
+sleep 1 || exit $?
+printf '\n'
+exec sleep 30
+`, 0o755)
+	r := h.OnATerminal([]contract.Answer{interruptSearch()}, strings.TrimSuffix(search, "\n"))
+	if r.Code != 130 || strings.ReplaceAll(r.Out, "^C", "") != search {
+		t.Errorf("exit %d; the terminal shows %q, want %q before Ctrl-C (stderr %q)", r.Code, r.Out, search, r.Err)
+	}
+}
+
 func TestStopped_WhileItSearches(t *testing.T) {
 	h := newHome(t)
-	r := h.setup([]contract.Device{bravia}, []contract.Answer{asked("searching", "\x03")})
+	r := h.setup([]contract.Device{bravia}, []contract.Answer{interruptSearch()})
 	if r.Code != 130 || strings.ReplaceAll(r.Out, "^C", "") != search {
 		t.Errorf("exit %d; the terminal shows %q", r.Code, r.Out)
 	}
