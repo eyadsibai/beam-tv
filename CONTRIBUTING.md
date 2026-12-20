@@ -65,7 +65,7 @@ To add a TV or speaker driver, start from [core/DRIVERS.md](core/DRIVERS.md): th
 
 ## Tests
 
-From the repository root, run the native suite on Linux with working unprivileged user and network namespaces:
+From the repository root, run the native suite on Linux with working unprivileged user and network namespaces. The documented Linux `-race` commands require cgo enabled (`CGO_ENABLED=1`, or its enabled default) and a C compiler such as gcc or clang on `PATH`:
 
 ```sh
 BEAM_NO_DISCOVERY=1 BEAM_CONTRACT_STRICT=1 BEAM_TEST_OWN_NETWORK=1 go -C core test -race -count=1 ./...
@@ -164,15 +164,19 @@ Beam and its default native development suite have no Python or uv dependency. O
 The ordinary tests use stand-ins and in-process simulators. `scripts/tv-emulator` runs the external protocol simulators and a real DLNA renderer, so Beam can be tested end to end, on your machine (Linux) and in CI ([emulators.yml](.github/workflows/emulators.yml)). Build the release-style executable to an absolute scratch path first:
 
 ```sh
-CGO_ENABLED=0 go -C core build -trimpath -o /absolute/path/to/beam ./cmd/beam
 (
     set -e
+    CGO_ENABLED=0 go -C core build -trimpath -o /absolute/path/to/beam ./cmd/beam
+    BEAM_EMULATOR_DIR="$(mktemp -d "${TMPDIR:-/tmp}/beam-tv-emulator.XXXXXXXX")"
+    export BEAM_EMULATOR_DIR
     trap 'scripts/tv-emulator stop' EXIT
-    scripts/tv-emulator all start     # or: dlna | lg | samsung | roku, each start|stop|status
+    scripts/tv-emulator all start
     BEAM_BIN=/absolute/path/to/beam BEAM_EMU_REQUIRE=1 BEAM_CONTRACT_STRICT=1 \
         scripts/tv-emulator run bash -c 'cd core && go test -race -count=1 -v ./internal/contract/emulator'
 )
 ```
+
+This creates a separate session directory so cleanup stops only this run's emulators, even if startup fails. The unfiltered required run needs all four devices. For LG alone, replace `all start` with `lg start` and add `-run "^TestLG"` to the Go test command inside the quoted `bash -c` argument. This keeps the selected LG required while omitting the other devices' tests.
 
 | Device | What it is | What it checks | Address |
 |---|---|---|---|
