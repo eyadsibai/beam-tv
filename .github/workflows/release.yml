@@ -112,7 +112,7 @@ jobs:
         shell: bash
     steps:
       - name: Install build, test and FFmpeg tools
-        run: pacman -Syu --noconfirm --needed git openssh go github-cli jq python iproute2 openssl dbus ffmpeg
+        run: pacman -Syu --noconfirm --needed git openssh go github-cli jq iproute2 openssl dbus ffmpeg
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.tag || github.ref }}
@@ -172,6 +172,58 @@ jobs:
             cp packaging/aur/beam-tv.install /home/builder/$p/
           done
           chown -R builder: /home/builder
+      - name: Provision selected AUR package dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          arch=$(uname -m)
+          case $arch in x86_64|aarch64) ;; *) echo "unsupported AUR build architecture: $arch" >&2; exit 1;; esac
+          field='^[[:space:]]*([[:alnum:]_]+)[[:space:]]*=[[:space:]]*(.*)$'
+          declare -a deps=()
+          declare -A seen=()
+          for package in beam-tv beam-tv-bin; do
+            # Only the unprivileged builder sources the selected trusted recipe.
+            # Both directory names here are fixed literals, not tag/user input.
+            if ! info=$(su builder -c "cd /home/builder/$package && makepkg --printsrcinfo"); then
+              echo "could not read $package package metadata" >&2
+              exit 1
+            fi
+            names=0
+            while IFS= read -r line; do
+              [[ $line =~ $field ]] || continue
+              key=${BASH_REMATCH[1]}
+              value=${BASH_REMATCH[2]}
+              case $key in
+                pkgname)
+                  if [[ $value != "$package" ]]; then
+                    echo "unexpected package name: $value" >&2
+                    exit 1
+                  fi
+                  names=$((names + 1))
+                  ;;
+                depends|makedepends|checkdepends|"depends_$arch"|"makedepends_$arch"|"checkdepends_$arch")
+                  if [[ ! $value =~ ^[a-z0-9][a-z0-9@._+-]*$ ]]; then
+                    echo "unsupported dependency declaration in $package: $value" >&2
+                    exit 1
+                  fi
+                  if [[ ! ${seen[$value]+present} ]]; then
+                    seen[$value]=1
+                    deps+=("$value")
+                  fi
+                  ;;
+              esac
+            done <<<"$info"
+            if (( names != 1 )); then
+              echo "expected one $package pkgname in package metadata" >&2
+              exit 1
+            fi
+          done
+          if (( ${#deps[@]} == 0 )); then
+            echo "no mandatory package dependencies declared" >&2
+            exit 1
+          fi
+          pacman -S --needed --noconfirm -- "${deps[@]}"
+          pacman -T -- "${deps[@]}"
       - name: Build both packages
         run: |
           su builder -c 'set -e

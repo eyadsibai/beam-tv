@@ -20,22 +20,11 @@ func TestDirectPythonContractStepsRetired(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	shards, err := os.ReadFile("../../../.github/test-shards.py")
-	if err != nil {
-		t.Fatal(err)
+	if _, err := os.Lstat("../../../.github/test-shards.py"); !os.IsNotExist(err) {
+		t.Errorf("the retired Python planner must be absent: %v", err)
 	}
-	for _, suite := range []string{"contract-go", "contract-go-macos"} {
-		if strings.Contains(string(workflow), "test-shards.py run "+suite+" ") ||
-			strings.Contains(string(shards), `"`+suite+`"`) {
-			t.Errorf("retired direct Python suite %s is still scheduled", suite)
-		}
-	}
-	for _, unit := range []struct{ job, suite string }{{"unit", "unit-linux"}, {"macos-unit", "unit-macos"}} {
-		job := nativeJob(t, string(workflow), unit.job)
-		command := "python3 -B .github/test-shards.py run " + unit.suite + " job:${{ strategy.job-index }}/${{ strategy.job-total }} -v"
-		if strings.Count(job, command) != 1 {
-			t.Errorf("%s must still run its Python unit suite", unit.job)
-		}
+	if strings.Contains(string(workflow), "test-shards.py run") || strings.Contains(string(workflow), "\n  unit:\n") {
+		t.Error("the retired Python unit/direct contract commands remain scheduled")
 	}
 	for _, check := range []struct{ job, command string }{
 		{"contract-go", "go test -count=1 -v ./internal/contract/..."},
@@ -47,17 +36,8 @@ func TestDirectPythonContractStepsRetired(t *testing.T) {
 			t.Errorf("%s must retain %q", check.job, check.command)
 		}
 	}
-	phase := ciNixCheckPhase(t)
-	if strings.Contains(phase, "unittest discover -s tests/contract") {
-		t.Error("Nix still runs the retired direct Python contracts")
-	}
-	const units = "${ownNetwork} python3 -B -m unittest discover -s tests\n"
-	if strings.Count(phase, units) != 1 ||
-		!strings.Contains(phase, "${go}/bin/go -C core test -count=1 -v ./internal/contract/...") {
-		t.Error("Nix must retain its Python unit and Go contract checks")
-	}
-	// Actual hosted external witnesses have moved to the native contracts.
-	// Keep those independent checks alongside the direct loopback suite.
+	requireNixNativeChecks(t)
+	// Keep the independent external native simulator checks scheduled.
 	for _, check := range []struct{ path, command string }{
 		{"emulators.yml", "scripts/tv-emulator run bash -c 'cd core && go test -race -count=1 -v ./internal/contract/emulator'"},
 		{"emulators.yml", "go test -race -count=1 -v ./internal/contract/cecvivid"},
@@ -124,6 +104,37 @@ func TestMacRetiredPythonUnitCoverage(t *testing.T) {
 	if strings.TrimSpace(run) != strings.Join(commands, "\n          ") {
 		t.Error("the native replacement step must run every selected test, with Node and without result caching")
 	}
+	type nativeSelection struct {
+		pkg, selector string
+		count         int
+	}
+	additional := []struct {
+		name, shard string
+		selections  []nativeSelection
+	}{
+		{"Native CI policy and protocol oracle tests", "1", []nativeSelection{
+			{"./internal/ci", "^(TestCIPlanClassification|TestCIWorkflow(SchedulingPolicy|RequiredGateVerdicts|PlanStepOnMergeCommit)|TestCIExternalWorkflowsWaitForReady|TestFrozenProtocolFixtureCorpus|TestFrozenOracleCorpusRejectsMissingChangedExtraAndLinkedFiles|TestFrozenProtocolOracleScheduled|TestSwiftStdinScannerSeesArguments|TestQMLStdinScannerSeesArrayArguments|TestPluginKeepsPastedValuesOffArgv|TestMacAppKeepsPastedValuesOffArgv|TestPluginStdinJobRefusesLineBreaksAndCleansUp)$", 13},
+		}},
+		{"Native package and link policy tests", "2", []nativeSelection{
+			{"./internal/ci", "^(TestAURPackagesNeedSamePrograms|TestAURDefaultInstallKeepsFFmpegAndOptionalExtractor|TestOtherPackagesDoNotWrapOptionalOrTestTools|TestAURPackagesReplaceEachOtherAndOldGitPackage|TestAURReleaseWorkflowLinesToFillIn|TestReleaseLayoutComesFromCheckedOutTag|TestAURUpgradeMessageExplainsPersistedMenuRows|TestAURPackagesShareInstallMessage)$", 8},
+			{"./internal/shared/youtube", "^TestLinkCases$", 1},
+		}},
+	}
+	for _, selected := range additional {
+		var commands []string
+		for _, sel := range selected.selections {
+			commands = append(commands, "go test -race -count=1 -v "+sel.pkg+" -run '"+sel.selector+"'")
+			wantMacSelection(t, sel.pkg, sel.selector, sel.count)
+		}
+		want := "        if: strategy.job-index == " + selected.shard + "\n" +
+			"        working-directory: core\n" +
+			"        env:\n" +
+			"          BEAM_NO_DISCOVERY: \"1\"\n" +
+			"          BEAM_CONTRACT_STRICT: \"1\"\n" +
+			"        run: |\n          " + strings.Join(commands, "\n          ")
+		wantMacStep(t, string(workflow), job, selected.name, want)
+	}
+
 }
 
 func wantMacSelection(t *testing.T, pkg, selector string, count int) {
@@ -148,5 +159,18 @@ func wantMacSelection(t *testing.T, pkg, selector string, count int) {
 	}
 	if matched != count {
 		t.Errorf("%s: native unit selection matches %d test declarations, want %d", pkg, matched, count)
+	}
+}
+
+func wantMacStep(t *testing.T, workflow, job, step, want string) {
+	t.Helper()
+	marker := "      - name: " + step + "\n"
+	_, after, ok := strings.Cut(job, marker)
+	if !ok || strings.Count(workflow, marker) != 1 {
+		t.Fatalf("%s must run once in macos-unit", step)
+	}
+	got, _, _ := strings.Cut(after, "\n      - ")
+	if strings.TrimSpace(got) != strings.TrimSpace(want) {
+		t.Errorf("%s has the wrong shard, environment or commands: %q", step, got)
 	}
 }

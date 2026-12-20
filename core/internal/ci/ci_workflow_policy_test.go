@@ -112,7 +112,7 @@ func TestCIWorkflowSchedulingPolicy(t *testing.T) {
 	})
 	t.Run("jobs_skipped_only_by_plan", func(t *testing.T) {
 		fixed := map[string]string{"plan": "", "checks": "", "test": "always()", "macos": "always()"}
-		by := map[string]string{"unit": "code", "go": "code", "contract-one-loopback": "code", "contract-go": "full", "e2e": "full",
+		by := map[string]string{"go": "code", "contract-one-loopback": "code", "contract-go": "full", "e2e": "full",
 			"nix": "pkg", "distros": "pkg", "macos-unit": "mac", "macos-contract-go": "mac", "macos-app": "mac", "homebrew": "mac"}
 		want := maps.Clone(fixed)
 		for name, out := range by {
@@ -148,6 +148,46 @@ func TestCIWorkflowSchedulingPolicy(t *testing.T) {
 		ciWorkflowContains(t, "draft test", w.jobs["test"], "    name: "+ciDraftTestName+"\n")
 		ciWorkflowContains(t, "draft macos", w.jobs["macos"], "    name: "+ciDraftMacName+"\n")
 	})
+	t.Run("unconditional_native_source_checks", func(t *testing.T) {
+		job := w.jobs["checks"]
+		const inventoryName = "Repository requires no Python"
+		inventory := proofStep(t, job, inventoryName)
+		proofLines(t, inventory, "test -e .git", "go -C core test -count=1 ./internal/ci -run '^(TestRepositoryHasNoPython|TestNoPythonGuardFixtures)$'")
+		if strings.Count(w.raw, "      - name: "+inventoryName+"\n") != 1 || strings.Index(inventory, "test -e .git") >= strings.Index(inventory, "go -C core test") {
+			t.Error("the no-Python inventory must run once and require checkout metadata before the test")
+		}
+		ciWorkflowExcludes(t, inventoryName, inventory, "        if:", "continue-on-error:", "|| true")
+		shellcheck := proofStep(t, job, "Shellcheck")
+		const fetch = `curl -fsSL --retry 3 -o "$archive" https://github.com/koalaman/shellcheck/releases/download/v0.11.0/shellcheck-v0.11.0.linux.x86_64.tar.xz`
+		const verify = `printf '%s  %s\n' 8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198 "$archive" | sha256sum -c -`
+		const unpack = `tar -xJf "$archive" -C "$RUNNER_TEMP" shellcheck-v0.11.0/shellcheck`
+		const binary = `"$RUNNER_TEMP/shellcheck-v0.11.0/shellcheck"`
+		proofLines(t, shellcheck, `archive="$RUNNER_TEMP/shellcheck-v0.11.0.linux.x86_64.tar.xz"`, fetch, verify, unpack,
+			binary+` scripts/tv-emulator tests/e2e/run scripts/distro-check install.sh packaging/aur/install-files.sh packaging/aur/check-files.sh .local/share/bash-completion/completions/beam tests/stubs/beam-core tests/own-network.sh .github/ci-plan.sh .github/apt-install.sh`)
+		if strings.Index(shellcheck, fetch) >= strings.Index(shellcheck, verify) || strings.Index(shellcheck, verify) >= strings.Index(shellcheck, unpack) || strings.Index(shellcheck, unpack) >= strings.Index(shellcheck, binary) {
+			t.Error("native ShellCheck must verify the pinned archive before unpacking and running it")
+		}
+		ciWorkflowExcludes(t, "Shellcheck", shellcheck, "        if:", "continue-on-error:", "|| true")
+	})
+	t.Run("darwin_packaged_installer_acceptance", func(t *testing.T) {
+		macNix := proofStep(t, w.jobs["macos-unit"], "Nix-built DLNA contracts on macOS")
+		const macArtifact = `BEAM_INSTALLER_HOSTED=1 BEAM_INSTALLER_TEST_BEAM="$PWD/result/lib/beam-tv/bin/beam" \`
+		proofLines(t, macNix, `set -o pipefail`, `installer_log="$RUNNER_TEMP/installer-darwin-nix.log"`, macArtifact,
+			`go -C core test -count=1 -v ./internal/installer -run '^TestHostedCheckoutInstaller$' 2>&1 | tee "$installer_log"`,
+			`if grep -Eq '^[[:space:]]*--- SKIP: TestHostedCheckoutInstaller([ /]|$)' "$installer_log"; then`,
+			`grep -Eq '^--- PASS: TestHostedCheckoutInstaller \(' "$installer_log"`,
+			`install_and_uninstall_prune_our_folders \`, `install_removes_the_links_of_a_tool_that_is_gone \`,
+			`build_only_touches_nothing_in_home \`, `install_without_omarchy_adds_no_menu_and_restarts_nothing \`,
+			`install_on_omarchy_adds_the_menu_and_restarts_the_bar \`, `widget_hint_only_when_known_disabled; do`,
+			`grep -Eq "^[[:space:]]+--- PASS: TestHostedCheckoutInstaller/$scenario \(" "$installer_log"`)
+		identity := strings.Index(macNix, `test "$packaged" = "$core"`)
+		if identity < 0 || identity >= strings.Index(macNix, macArtifact) || strings.Index(macNix, macArtifact) >= strings.Index(macNix, "nix build --option sandbox relaxed") {
+			t.Error("the Darwin acceptance must use the verified ordinary wrapper before the relaxed artifact build replaces result")
+		}
+		proofLines(t, proofStep(t, w.jobs["macos-unit"], "Retain Darwin Nix installer witness log"),
+			`if: always() && strategy.job-index == 2 && needs.plan.outputs.pkg != 'false'`,
+			`uses: actions/upload-artifact@v4`, `path: ${{ runner.temp }}/installer-darwin-nix.log`)
+	})
 	t.Run("one_loopback_beside_go", func(t *testing.T) {
 		job := w.jobs["contract-one-loopback"]
 		ciWorkflowExcludes(t, "normal Go", w.jobs["go"], "BEAM_TEST_ONE_LOOPBACK")
@@ -160,8 +200,13 @@ func TestCIWorkflowSchedulingPolicy(t *testing.T) {
 			".github/apt-install.sh --no-install-recommends dbus-daemon\n")
 		ciWorkflowExcludes(t, "one-loopback", job, "go vet", "setup-uv", "TestParity_", "go build", "-race")
 		needs := ciNeeds.FindStringSubmatch(w.jobs["test"])
-		if needs == nil || !slices.Contains(strings.Split(needs[1], ", "), "contract-one-loopback") {
-			t.Error("required test gate does not need one-loopback")
+		if needs == nil {
+			t.Fatal("required test gate has no dependencies")
+		}
+		for _, dependency := range []string{"go", "contract-one-loopback"} {
+			if !slices.Contains(strings.Split(needs[1], ", "), dependency) {
+				t.Errorf("required test gate does not need %s", dependency)
+			}
 		}
 	})
 	t.Run("packaged_go_artifacts", func(t *testing.T) {
@@ -191,13 +236,7 @@ func TestCIWorkflowSchedulingPolicy(t *testing.T) {
 		if _, exists := w.jobs["contract-twice"]; exists {
 			t.Error("obsolete full duplicate contract job remains")
 		}
-		ciWorkflowExcludes(t, "CI", w.raw, "test-shards.py run contract-twice")
-		shards, err := os.ReadFile(filepath.Join(packagingRoot(t), ".github/test-shards.py"))
-		if err == nil {
-			ciWorkflowExcludes(t, "old shard table", string(shards), `"contract-twice":`)
-		} else if !os.IsNotExist(err) {
-			t.Fatal(err)
-		}
+		ciWorkflowExcludes(t, "CI", w.raw, "test-shards.py run")
 	})
 	t.Run("overlapping_fixed_ports", func(t *testing.T) {
 		_, tail, ok := strings.Cut(w.jobs["contract-go"], "      - name: LG and DLNA fixed ports in two overlapping runs\n")
@@ -239,15 +278,8 @@ func TestCIWorkflowSchedulingPolicy(t *testing.T) {
 			}
 		}
 	})
-	t.Run("nix_remaining_unit_artifact", func(t *testing.T) {
-		phase := ciNixCheckPhase(t)
-		artifact := strings.Index(phase, "export BEAM_BIN=${beam-core}/bin/beam")
-		units := strings.Index(phase, "unittest discover -s tests")
-		if units < 0 || artifact < 0 || artifact >= units {
-			t.Error("Nix Python units must run against the packaged Beam")
-		}
-		// The final-direct guard in #559 already requires removal of the extra
-		// direct Python run and retention of its native contract replacement.
+	t.Run("nix_native_unit_artifact", func(t *testing.T) {
+		requireNixNativeChecks(t)
 	})
 	t.Run("plan_event_and_output_bindings", func(t *testing.T) {
 		job := w.jobs["plan"]
@@ -380,14 +412,14 @@ func TestCIWorkflowRequiredGateVerdicts(t *testing.T) {
 		}
 	}
 	t.Run("linux", func(t *testing.T) {
-		ok := map[string]string{"plan": "success", "checks": "success", "unit": "success", "contract_go": "success", "contract_one_loopback": "success", "code": "true", "full": "true", "draft": "false"}
+		ok := map[string]string{"plan": "success", "checks": "success", "go": "success", "contract_go": "success", "contract_one_loopback": "success", "code": "true", "full": "true", "draft": "false"}
 		docs := maps.Clone(ok)
-		maps.Copy(docs, map[string]string{"unit": "skipped", "contract_go": "skipped", "contract_one_loopback": "skipped", "code": "false", "full": "false"})
+		maps.Copy(docs, map[string]string{"go": "skipped", "contract_go": "skipped", "contract_one_loopback": "skipped", "code": "false", "full": "false"})
 		draft := maps.Clone(ok)
 		maps.Copy(draft, map[string]string{"contract_go": "skipped", "full": "false", "draft": "true", "event_draft": "true"})
 		for _, values := range []map[string]string{ok, docs, draft} {
 			assert(t, "test", values, true)
-			for _, job := range []string{"plan", "checks", "unit", "contract_go", "contract_one_loopback"} {
+			for _, job := range []string{"plan", "checks", "go", "contract_go", "contract_one_loopback"} {
 				for _, result := range []string{"failure", "cancelled", "skipped", "success"} {
 					if result != values[job] {
 						assert(t, "test", ciGateChanged(values, job, result), false)

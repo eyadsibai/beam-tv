@@ -98,7 +98,13 @@ func TestAURDefaultInstallKeepsFFmpegAndOptionalExtractor(t *testing.T) {
 	if check == nil {
 		t.Fatal("source builds must declare their test dependencies")
 	}
-	packagingRequireAll(t, unquoteFields(check), "python", "jq", "iproute2")
+	want := []string{"jq", "iproute2", "openssl", "dbus", "git", "nodejs", "fish", "zsh", "procps-ng"}
+	if got := packagingSortedSet(unquoteFields(check)); !slices.Equal(got, packagingSortedSet(want)) {
+		t.Errorf("source checkdepends = %q, want %q", got, want)
+	}
+	if packageField(aurPKGBUILD(t, "beam-tv-bin"), "checkdepends") != nil {
+		t.Error("prebuilt package unexpectedly declares test dependencies")
+	}
 }
 
 func TestOtherPackagesDoNotWrapOptionalOrTestTools(t *testing.T) {
@@ -127,7 +133,7 @@ func TestOtherPackagesDoNotWrapOptionalOrTestTools(t *testing.T) {
 	}
 	paths := strings.Join(pathLines, "\n")
 	packagingRequireContains(t, paths, "ffmpeg-headless")
-	if regexp.MustCompile(`\b(?:python3?|uv|jq|yt-dlp|iproute2|bash)\b`).MatchString(paths) {
+	if regexp.MustCompile(`\b(?:python3?|uv|jq|yt-dlp|iproute2|bash|fish|zsh|nodejs|go)\b`).MatchString(paths) {
 		t.Errorf("Nix wrapped optional/test tool in PATH: %s", paths)
 	}
 }
