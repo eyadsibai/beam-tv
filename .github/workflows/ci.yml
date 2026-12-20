@@ -15,9 +15,9 @@ permissions:
 
 # A new push to a pull request, or marking it ready for review, cancels that pull request's
 # run still going: only its latest commit is tested, and the runners (macOS ones especially) aren't held by superseded runs.
-# Runs on main each go to the end.
+# Main and tag pushes of the same commit each have their own run and can proceed concurrently.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || format('{0}-{1}', github.event_name, github.sha) }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || format('{0}-{1}-{2}', github.event_name, github.ref, github.sha) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # Every test here runs with Beam's LAN discovery off (CONTRIBUTING.md, "Tests"): no mDNS,

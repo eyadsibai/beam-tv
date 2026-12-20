@@ -1,10 +1,13 @@
 package ci
 
 import (
+	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -21,21 +24,172 @@ func TestAURWorkflowCoversAllSourceInputs(t *testing.T) {
 }
 
 func TestCIAndReleaseUseOnePinnedGo(t *testing.T) {
-	versionPattern := regexp.MustCompile(`(?m)^\s+go-version:\s*['"]?([0-9]+\.[0-9]+\.[0-9]+)['"]?\s*(?:#.*)?$`)
+	workflows, err := os.ReadDir(filepath.Join(packagingRoot(t), ".github/workflows"))
+	if os.IsNotExist(err) {
+		t.Skip("a package's source without .github")
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
 	var version string
-	for _, path := range []string{".github/workflows/ci.yml", ".github/workflows/release.yml", ".github/workflows/emulators.yml", ".github/workflows/android-tv-emulator.yml", ".github/workflows/installer.yml"} {
-		text := ciPlanRead(t, path)
-		matches := versionPattern.FindAllStringSubmatch(text, -1)
-		if len(matches) != strings.Count(text, "uses: actions/setup-go@") {
-			t.Errorf("%s: %d exact Go pins for %d setup-go steps", path, len(matches), strings.Count(text, "uses: actions/setup-go@"))
+	for _, entry := range workflows {
+		if entry.IsDir() || !slices.Contains([]string{".yml", ".yaml"}, filepath.Ext(entry.Name())) {
+			continue
 		}
-		for _, match := range matches {
+		path := filepath.Join(".github/workflows", entry.Name())
+		for _, pin := range workflowGoPins(t, path, ciPlanRead(t, path)) {
 			if version == "" {
-				version = match[1]
-			} else if match[1] != version {
-				t.Errorf("%s uses Go %s, expected %s", path, match[1], version)
+				version = pin
+			} else if pin != version {
+				t.Errorf("%s uses Go %s, expected %s", path, pin, version)
 			}
 		}
+	}
+	if version == "" {
+		t.Fatal("no pinned Go setup step found")
+	}
+}
+
+// Each setup-go action must have its own exact pin. Walk the workflow's
+// block-style step and input indentation. Refuse unrecognized forms rather
+// than accidentally letting another step's version satisfy the check.
+func workflowGoPins(t *testing.T, path, text string) []string {
+	t.Helper()
+	versionPattern := regexp.MustCompile(`^[ \t]+['"]?go-version['"]?\s*:\s*['"]?([0-9]+\.[0-9]+\.[0-9]+)['"]?\s*(?:#.*)?$`)
+	setupPattern := regexp.MustCompile(`^(?:- )?['"]?uses['"]?\s*:\s*['"]?actions/setup-go@`)
+	alternative := regexp.MustCompile(`^['"]?go-version-file['"]?\s*:`)
+	lines := strings.Split(text, "\n")
+	var pins []string
+	indent := func(line string) int { return len(line) - len(strings.TrimLeft(line, " ")) }
+	for i, line := range lines {
+		if !strings.Contains(strings.ToLower(line), "actions/setup-go@") {
+			continue
+		}
+		if !setupPattern.MatchString(strings.TrimSpace(line)) {
+			t.Errorf("%s:%d: unrecognized setup-go step", path, i+1)
+			continue
+		}
+		start := i
+		for start >= 0 && !strings.HasPrefix(strings.TrimSpace(lines[start]), "- ") {
+			start--
+		}
+		if start < 0 {
+			t.Errorf("%s:%d: setup-go is outside a step", path, i+1)
+			continue
+		}
+		stepIndent, withIndent := indent(lines[start]), -1
+		var pin string
+		for _, setting := range lines[start+1:] {
+			trimmed := strings.TrimSpace(setting)
+			if trimmed == "" || strings.HasPrefix(trimmed, "#") {
+				continue
+			}
+			level := indent(setting)
+			if level <= stepIndent {
+				break
+			}
+			if level == stepIndent+2 && (trimmed == "with:" || trimmed == "'with':" || trimmed == `"with":`) {
+				withIndent = level
+			} else if level <= withIndent {
+				withIndent = -1
+			} else if withIndent >= 0 && level == withIndent+2 {
+				if alternative.MatchString(trimmed) {
+					t.Errorf("%s:%d: setup-go must use an exact go-version, not go-version-file", path, i+1)
+				}
+				if match := versionPattern.FindStringSubmatch(setting); len(match) == 2 {
+					if pin != "" {
+						t.Errorf("%s:%d: duplicate Go pin", path, i+1)
+					}
+					pin = match[1]
+				}
+			}
+		}
+		if pin == "" {
+			t.Errorf("%s:%d: setup-go has no exact Go version", path, i+1)
+			continue
+		}
+		pins = append(pins, pin)
+	}
+	return pins
+}
+
+// Every job and step of the release workflow must retain GitHub's implicit
+// success gate. Scan the entire source, including quoted keys, inline maps
+// and multiline expressions, instead of relying on the job/step slicer.
+// The deliberately conservative policy has no YAML/runtime dependency.
+func TestReleaseCannotIgnoreFailedJobs(t *testing.T) {
+	raw := ciPlanRead(t, ".github/workflows/release.yml")
+	for _, re := range []*regexp.Regexp{
+		regexp.MustCompile(`(?i)\bcontinue-on-error\b`),
+		regexp.MustCompile(`(?i)\b(?:always|cancelled|failure)\s*\(`),
+	} {
+		for _, m := range re.FindAllStringIndex(raw, -1) {
+			t.Errorf("release.yml:%d: failure override %q is forbidden", strings.Count(raw[:m[0]], "\n")+1, raw[m[0]:m[1]])
+		}
+	}
+}
+
+// linuxTagJobs derives the exact names GitHub reports for the Linux CI jobs.
+// The macos aggregate runs on Linux but is gated separately by macos-check.sh.
+func linuxTagJobs(t *testing.T) []string {
+	t.Helper()
+	ci := ciWorkflowRead(t, ".github/workflows/ci.yml")
+	runner := regexp.MustCompile(`(?m)^    runs-on: (\S+)$`)
+	matrixImages := regexp.MustCompile(`(?m)^      matrix:\n        image: (\[.*\])\n    [^ ]`)
+	var jobs []string
+	for name, body := range ci.jobs {
+		run := runner.FindStringSubmatch(body)
+		if len(run) != 2 {
+			t.Fatalf("CI job %s has an unrecognized runner", name)
+		}
+		if strings.HasPrefix(run[1], "macos-") || name == "macos" {
+			continue
+		}
+		if !strings.HasPrefix(run[1], "ubuntu-") {
+			t.Fatalf("CI job %s uses an unrecognized runner %s", name, run[1])
+		}
+		if name == "test" && !strings.Contains(body, "|| 'test' }}") {
+			t.Fatal("CI test gate does not use the expected name on a tag")
+		}
+		if name != "test" && strings.Contains(body, "\n    name:") {
+			t.Fatalf("CI job %s has a custom check name; update Linux tag gate derivation", name)
+		}
+		if strings.Contains(body, "\n      matrix:") {
+			// Currently the only Linux matrix is the distro image list. Fail
+			// closed on new matrix formats until their check names are covered.
+			images := matrixImages.FindStringSubmatch(body)
+			if name != "distros" || len(images) != 2 {
+				t.Fatalf("CI job %s has an unrecognized matrix", name)
+			}
+			var values []string
+			if err := json.Unmarshal([]byte(images[1]), &values); err != nil || len(values) == 0 {
+				t.Fatalf("CI distro image matrix: %v", err)
+			}
+			for _, v := range values {
+				jobs = append(jobs, fmt.Sprintf("%s (%s)", name, v))
+			}
+		} else {
+			jobs = append(jobs, name)
+		}
+	}
+	slices.Sort(jobs)
+	return jobs
+}
+
+func TestLinuxReleaseGateRequiredJobsMatchCI(t *testing.T) {
+	want := linuxTagJobs(t)
+	script := ciPlanRead(t, ".github/linux-check.sh")
+	assignment := regexp.MustCompile(`(?m)^required='([^']*)'$`).FindStringSubmatch(script)
+	if len(assignment) != 2 {
+		t.Fatal("missing Linux tag gate required job list")
+	}
+	var got []string
+	if err := json.Unmarshal([]byte(assignment[1]), &got); err != nil {
+		t.Fatal(err)
+	}
+	slices.Sort(got)
+	if !slices.Equal(got, want) {
+		t.Errorf("Linux tag gate checks %v, CI defines %v", got, want)
 	}
 }
 
@@ -61,7 +215,7 @@ func TestReleasePublishesVerifiedArtifacts(t *testing.T) {
 func TestNixWrapperIncludesLinuxGetent(t *testing.T) {
 	flake := ciPlanRead(t, "flake.nix")
 	_, wrapper, _ := strings.Cut(flake, "\n      package = ")
-	ciWorkflowContains(t, "Nix wrapper", wrapper, "lib.optionals stdenvNoCC.hostPlatform.isLinux [ glibc.getent ]", "--suffix PATH : ${lib.makeBinPath", "doInstallCheck = stdenvNoCC.hostPlatform.isLinux;", "installCheckPhase", "${glibc.getent}/bin/getent", "grep -aF")
+	ciWorkflowContains(t, "Nix wrapper", wrapper, "lib.optionals stdenvNoCC.hostPlatform.isLinux [ glibc.getent ]", "--suffix PATH : ${lib.makeBinPath", "doInstallCheck = stdenvNoCC.hostPlatform.isLinux;", "installCheckPhase", "${glibc.getent}/bin/getent", "grep -aF", "${glibc.getent}/bin/getent --version")
 }
 
 func TestAURCheckCommentMatchesNativeSuite(t *testing.T) {
@@ -78,7 +232,7 @@ func TestLinuxReleaseGateRequiresAllExactTagJobs(t *testing.T) {
 	}
 	const sha = "0123456789abcdef0123456789abcdef01234567"
 	const tag = "v0.10.1"
-	jobs := []string{"plan", "checks", "go", "contract-go", "contract-one-loopback", "e2e", "distros (ubuntu:24.04)", "distros (debian:stable)", "distros (fedora:latest)", "nix", "test"}
+	jobs := linuxTagJobs(t)
 	for _, tc := range []struct {
 		name, runTag, head, failed, conclusion string
 		pass                                   bool

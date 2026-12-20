@@ -105,7 +105,7 @@ func TestCIWorkflowSchedulingPolicy(t *testing.T) {
 	t.Run("ready_event_and_concurrency", func(t *testing.T) {
 		ciWorkflowEventTypes(t, w.head)
 		ciWorkflowContains(t, "CI header", w.head,
-			"\n  group: ${{ github.workflow }}-${{ github.event.pull_request.number || ",
+			"\n  group: ${{ github.workflow }}-${{ github.event.pull_request.number || format('{0}-{1}-{2}', github.event_name, github.ref, github.sha) }}\n",
 			"\n  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\n")
 		ciWorkflowContains(t, "plan", w.jobs["plan"], "          DRAFT: ${{ github.event.pull_request.draft }}\n")
 		ciWorkflowContains(t, "test", w.jobs["test"], "          EVENT_DRAFT: ${{ github.event.pull_request.draft }}\n")
