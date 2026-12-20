@@ -107,6 +107,9 @@ type TV struct {
 	Control int                           // the port of /_sim/
 	Reset   string                        // the recorded /_sim/set body before each test
 	Names   func(host string) [][2]string // what to call ids made from its address
+	// LiteralLoopback keeps a recorded literal 127.0.0.1 distinct from {host}
+	// in a scenario where the simulator itself has that address.
+	LiteralLoopback bool
 	// Random finds what it makes up as it goes, by what to call it: a token, say. Each is a
 	// regexp whose group 1 is one, in a frame or a reply. The first is then {token:1} in a step,
 	// and TOKEN1 in the transcript.
@@ -206,8 +209,11 @@ type player struct {
 	order []int
 	lines map[int]*lineConn
 	names *strings.Replacer
-	said  map[string]int // long replies, by the line each was first written on
-	last  *py.Object     // the state, when it was last asked
+	// When a fixed loopback literal and the simulator's host have identical
+	// spellings, the fixture uses a distinct wire address for the literal.
+	literalAlias string
+	said         map[string]int // long replies, by the line each was first written on
+	last         *py.Object     // the state, when it was last asked
 
 	mu     sync.Mutex
 	random map[string][]string // all of each of TV.Random there has been
@@ -241,7 +247,13 @@ func (tv TV) play(t *testing.T, host string, steps []Step) string {
 	for _, n := range tv.Names(host) {
 		names = append(names, n[0], n[1])
 	}
-	p.names = strings.NewReplacer(append(names, host, "HOST")...)
+	if tv.LiteralLoopback && host == "127.0.0.1" {
+		p.literalAlias = unusedLoopback(t, steps, tv.Reset)
+	}
+	if p.literalAlias == "" {
+		names = append(names, host, "HOST")
+	}
+	p.names = strings.NewReplacer(names...)
 	for _, s := range steps {
 		s.Path, s.Body, s.Text = p.fill(s.Path), p.fill(s.Body), p.fill(s.Text)
 		p.step(s)
@@ -264,7 +276,7 @@ func (tv TV) play(t *testing.T, host string, steps []Step) string {
 			} else if len(f) > 1500 {
 				p.said[f] = strings.Count(p.out.String(), "\n") + 1
 			}
-			p.say("%s", f)
+			p.sayNamed(f)
 		}
 	}
 	return p.out.String()
@@ -272,7 +284,51 @@ func (tv TV) play(t *testing.T, host string, steps []Step) string {
 
 var randomName = regexp.MustCompile(`\{([a-z]+):(\d+)\}`)
 
+// ipv4Text finds a whole dotted address rather than a prefix of another
+// address (127.0.0.1 and 127.0.0.10 must remain distinct).
+var ipv4Text = regexp.MustCompile(`[0-9]+(?:\.[0-9]+){3}`)
+
+// unusedLoopback chooses a wire address for the recorded literal that cannot
+// be confused with another address used by this scenario. Only fixtures whose
+// literal is data or a deliberately unreachable local target request it.
+func unusedLoopback(t *testing.T, steps []Step, reset string) string {
+	t.Helper()
+	used := map[string]bool{}
+	remember := func(text string) {
+		for _, address := range ipv4Text.FindAllString(text, -1) {
+			used[address] = true
+		}
+	}
+	remember(reset)
+	for _, step := range steps {
+		remember(step.Path)
+		remember(step.Body)
+		remember(step.Text)
+		for _, value := range step.Headers {
+			remember(value)
+		}
+	}
+	for i := 2; i < 255; i++ {
+		address := fmt.Sprintf("127.0.0.%d", i)
+		if !used[address] {
+			return address
+		}
+	}
+	t.Fatal("the scenario has no unused loopback address for its literal")
+	return ""
+}
+
 func (p *player) fill(s string) string {
+	if p.literalAlias != "" {
+		// Change only the fixed literal, before filling the genuine dynamic
+		// host and media placeholders.
+		s = ipv4Text.ReplaceAllStringFunc(s, func(address string) string {
+			if address == p.host {
+				return p.literalAlias
+			}
+			return address
+		})
+	}
 	s = strings.NewReplacer("{host}", p.host, "{media}", p.media).Replace(s)
 	return randomName.ReplaceAllStringFunc(s, func(m string) string {
 		p.mu.Lock()
@@ -311,6 +367,20 @@ var (
 // name gives what is never the same twice a name of its own.
 func (p *player) name(s string) string {
 	s = p.names.Replace(s)
+	if p.literalAlias != "" {
+		// Name the dynamic host and restore the recorded literal in one
+		// pass, so the restored literal cannot be renamed HOST.
+		s = ipv4Text.ReplaceAllStringFunc(s, func(address string) string {
+			switch address {
+			case p.host:
+				return "HOST"
+			case p.literalAlias:
+				return p.host
+			default:
+				return address
+			}
+		})
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	for _, r := range p.named {
@@ -322,8 +392,11 @@ func (p *player) name(s string) string {
 }
 
 func (p *player) say(format string, args ...any) {
-	p.out.WriteString(p.name(fmt.Sprintf(format, args...)) + "\n")
+	p.sayNamed(p.name(fmt.Sprintf(format, args...)))
 }
+
+// sayNamed writes text whose dynamic values have already been named.
+func (p *player) sayNamed(text string) { p.out.WriteString(text + "\n") }
 
 func (p *player) step(s Step) {
 	p.t.Helper()
@@ -489,7 +562,7 @@ func (p *player) request(s Step) {
 	if len(text) > 100 {
 		p.said[text] = strings.Count(p.out.String(), "\n") + 1
 	}
-	p.say("%s", text)
+	p.sayNamed(text)
 }
 
 // state says what changed in the TV's state since it was last asked, or all of it the first
@@ -503,12 +576,12 @@ func (p *player) state(body string) {
 	now := py.AsObject(v)
 	if now == nil || py.Dumps(now, true) != body || p.last == nil || !slices.Equal(p.last.Keys, now.Keys) {
 		p.last = now
-		p.say("%s", body)
+		p.sayNamed(body)
 		return
 	}
 	for _, k := range now.Keys {
 		if v := py.Dumps(now.Get(k), true); v != py.Dumps(p.last.Get(k), true) {
-			p.say("now %s: %s", k, v)
+			p.sayNamed("now " + k + ": " + v)
 		}
 	}
 	p.last = now
@@ -882,7 +955,7 @@ func (p *player) line(s Step) {
 			} else if len(text) > 1500 { // named, as what changes from run to run is
 				p.say("(%d bytes, SHA-256 %x)", len(text), sha256.Sum256([]byte(text)))
 			} else {
-				p.say("%s", strconv.Quote(text))
+				p.sayNamed(strconv.Quote(text))
 			}
 		}
 		var ne net.Error
