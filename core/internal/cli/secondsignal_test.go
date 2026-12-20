@@ -98,7 +98,18 @@ func TestASecondSignalWaitsForPeeksCleanUp(t *testing.T) {
 				fmt.Printf("code %d, to end by %v\n", code, c.endBy)
 				os.Exit(0)
 			}
-			bin, tmp := t.TempDir(), t.TempDir()
+			bin := t.TempDir()
+			// The nested test name and inherited TMPDIR can exceed the Unix socket
+			// address limit. Use a short, owned directory to test signal cleanup.
+			tmp, err := os.MkdirTemp("/tmp", "beam-peek-test-")
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if err := os.RemoveAll(tmp); err != nil {
+					t.Error(err)
+				}
+			})
 			if err := os.WriteFile(filepath.Join(bin, "mpv"), []byte(slowMpv), 0o755); err != nil {
 				t.Fatal(err)
 			}

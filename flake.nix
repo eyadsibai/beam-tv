@@ -16,8 +16,8 @@
 
       # The Go program (core/): one program, beam, with compatibility names. Standard library only,
       # so there's nothing to vendor.
-      beamCore = { lib, stdenv, buildGoModule, python3, jq, dbus, iproute2, ffmpeg-headless, openssl, gitMinimal }:
-        buildGoModule {
+      beamCore = { lib, stdenv, buildGoModule, python3, jq, dbus, iproute2, ffmpeg-headless, openssl, gitMinimal, lsof, procps }:
+        buildGoModule ({
           pname = "beam";
           inherit version;
           src = lib.cleanSource ./.;
@@ -32,12 +32,15 @@
             rm $out/bin/*-sim $out/bin/contract-shards
           '';
           # go test compares the Python-compatible helpers with python3 itself, and runs the
-          # Go contracts; on Linux the D-Bus client's tests
+          # Go contracts; the D-Bus client's strict tests on Linux and Darwin
           # start a session bus of their own (dbus-daemon); the caster's link rules are tried
           # against the real ffmpeg; the Cast simulator makes a TLS key with openssl
           # and the discovery lab (contract.Lab) makes its network with ip
           # The release gate's historical-tag fixture creates local Git history.
-          nativeCheckInputs = [ python3 jq ffmpeg-headless openssl gitMinimal ] ++ lib.optionals stdenv.hostPlatform.isLinux [ dbus iproute2 ];
+          # The Darwin caster tests inspect their own socket holders and processes.
+          nativeCheckInputs = [ python3 jq ffmpeg-headless openssl gitMinimal ]
+            ++ lib.optionals stdenv.hostPlatform.isLinux [ dbus iproute2 ]
+            ++ lib.optionals stdenv.hostPlatform.isDarwin [ lsof procps dbus ];
           # Without one of them its tests fail, rather than skip and leave the build green
           env.BEAM_CONTRACT_STRICT = "1";
           # They need a network of their own; a builder that can't give one (macOS) runs none of them
@@ -50,7 +53,7 @@
             mainProgram = "beam";
             platforms = systems;
           };
-        };
+        } // lib.optionalAttrs stdenv.hostPlatform.isDarwin (darwinCoreChecks procps));
 
       # ffmpeg-headless: every encoder and filter cast uses (VA-API, NVENC, x264, x265,
       # subtitles) without ffplay's GUI libraries. yt-dlp is optional and found on the user's PATH.
@@ -66,7 +69,6 @@
           doCheck = true;
           # The tests start HTTP servers on 127.0.0.1, which the macOS sandbox blocks otherwise
           __darwinAllowLocalNetworking = true;
-          # openssl: the Python simulators make their certificates with it (tests/sim/simcommon.py);
           # procps: test_emulator_script's StartTests look at the emulator's arguments with ps
           # bashInteractive: the completion tests require Bash's complete and compgen builtins.
           # gitMinimal: the checkout installer and CI plan tests use local Git operations.
@@ -88,8 +90,6 @@
             sh .github/stage-test-simulators.sh "$BEAM_SIM_DIR"
             export BEAM_NO_DISCOVERY=1   # no test looks for devices on a network (CONTRIBUTING.md)
             ${ownNetwork} python3 -B -m unittest discover -s tests
-            # The remaining Python test harness, against the installed Go beam
-            ${ownNetwork} python3 -B -m unittest discover -s tests/contract
             # The Go suites require a private network namespace, which they create on Linux.
             # Keep the Go suites' dbus-daemon and ip scoped to this command.
             ${lib.optionalString stdenvNoCC.hostPlatform.isLinux ''
@@ -154,6 +154,70 @@
             platforms = systems;
           };
         };
+
+      # Let Go select every applicable package: the standard directory walker
+      # also sees Linux-only emulator tests and stops at the first actual test
+      # failure. Keep native Mac package tests serial.
+      # The directed E2E fixture needs a ps executable visible to Nix builders.
+      darwinCoreChecks = procps: {
+        checkPhase = ''
+          runHook preCheck
+          export GOFLAGS="''${GOFLAGS//-trimpath/}"
+          export BEAM_TEST_PS="${procps}/bin/ps"
+          go test -count=1 -vet=off -p 1 -ldflags="''${ldflags[*]}" ./...
+          runHook postCheck
+        '';
+      };
+
+      # macOS cannot create the private network used by Linux's Go contracts.
+      # Check the actual Nix-built executable in a dedicated local-only sandbox.
+      # It is an explicit flake check (`nix flake check --option sandbox relaxed`)
+      # and mandatory in the native Mac package CI. Ordinary wrapper builds can
+      # use the default Nix settings, without requiring a custom sandbox profile.
+      darwinDlnaCheck = { stdenvNoCC, lib, go, bashInteractive, jq, procps, beam-core, writeText }:
+        let sandboxWitness = writeText "beam-darwin-dlna-sandbox-witness" "the sandbox must deny a new read";
+        in stdenvNoCC.mkDerivation {
+          pname = "beam-darwin-dlna-check";
+          inherit version;
+          src = lib.cleanSource ./.;
+          dontConfigure = true;
+          dontBuild = true;
+          doCheck = true;
+          nativeCheckInputs = [ go bashInteractive jq procps ];
+          __darwinAllowLocalNetworking = true;
+          # The contract runner checks the denied read and denied no-data UDP
+          # connect before executing Beam. With sandboxing disabled it fails
+          # closed: a Darwin builder must enable the custom profile with
+          # sandbox = relaxed (Nix rejects custom profiles in strict mode).
+          sandboxProfile = ''
+            (deny file-read-data (literal "${sandboxWitness}"))
+            (deny network-outbound)
+            (allow network-outbound (remote ip "localhost:*"))
+            (deny network-bind)
+            (allow network-bind (local ip "localhost:*"))
+            (deny network-inbound)
+            ; Nix's Darwin sandbox requires this rule for listen(). The
+            ; separate bind rule restricts listeners to local sockets.
+            (allow network-inbound (local ip "*:*"))
+            (deny mach-lookup (global-name "com.apple.mDNSResponder"))
+            ; Terminal timeout diagnostics can still use the system ps.
+            (allow file-read* process-exec (literal "/bin/ps"))
+          '';
+          checkPhase = ''
+            runHook preCheck
+            export BEAM_NO_DISCOVERY=1 CGO_ENABLED=0 GOPROXY=off GOTOOLCHAIN=local GOCACHE="$TMPDIR/beam-go-cache"
+            export BEAM_TEST_PS="${procps}/bin/ps"
+            echo "Darwin DLNA artifact: ${beam-core}/bin/beam"
+            BEAM_BIN=${beam-core}/bin/beam BEAM_CONTRACT_STRICT=1 BEAM_NIX_DARWIN_WITNESS=${sandboxWitness} \
+              ${go}/bin/go -C core test -count=1 -v ./internal/contract/dlna
+            runHook postCheck
+          '';
+          installPhase = ''
+            mkdir -p "$out"
+            touch "$out/passed"
+          '';
+        };
+
     in
     {
       overlays.default = final: _prev: {
@@ -177,6 +241,10 @@
 
       checks = forAllSystems (pkgs: {
         beam-tv = self.packages.${pkgs.stdenv.hostPlatform.system}.default;
+      } // pkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isDarwin {
+        beam-darwin-dlna = pkgs.callPackage darwinDlnaCheck {
+          beam-core = self.packages.${pkgs.stdenv.hostPlatform.system}.beam-core;
+        };
       });
 
       formatter = forAllSystems (pkgs: pkgs.nixpkgs-fmt);

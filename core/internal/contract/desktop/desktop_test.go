@@ -11,7 +11,6 @@ import (
 	"reflect"
 	"runtime"
 	"slices"
-	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -446,21 +445,11 @@ func TestStateRoundTrip(t *testing.T) {
 }
 
 // inGroup is the processes in the process group pgid: on Linux from /proc, as the Nix build's
-// sandbox has no pgrep; on macOS, which has no /proc, from pgrep. Never none without a word.
+// sandbox has no pgrep; on macOS, which has no /proc, from ps. Never none without a word.
 func inGroup(t *testing.T, pgid int) []int {
 	t.Helper()
 	if runtime.GOOS != "linux" {
-		out, err := exec.Command("pgrep", "-g", strconv.Itoa(pgid)).Output()
-		if err != nil {
-			t.Fatalf("pgrep -g %d: %v", pgid, err)
-		}
-		var pids []int
-		for _, field := range strings.Fields(string(out)) {
-			if pid, err := strconv.Atoi(field); err == nil {
-				pids = append(pids, pid)
-			}
-		}
-		return pids
+		return psGroup(t, pgid)
 	}
 	stats, err := filepath.Glob("/proc/[0-9]*/stat")
 	if err != nil {
@@ -481,6 +470,22 @@ func inGroup(t *testing.T, pgid int) []int {
 		var pid, ppid, group int
 		fmt.Sscan(string(b), &pid)
 		if n, _ := fmt.Sscan(string(b)[i+2:], &state, &ppid, &group); n == 3 && group == pgid {
+			pids = append(pids, pid)
+		}
+	}
+	return pids
+}
+
+func psGroup(t *testing.T, pgid int) []int {
+	t.Helper()
+	out, err := exec.Command("ps", "-ax", "-o", "pid=,pgid=").Output()
+	if err != nil {
+		t.Fatalf("ps for process group %d: %v", pgid, err)
+	}
+	var pids []int
+	for line := range strings.Lines(string(out)) {
+		var pid, group int
+		if n, _ := fmt.Sscan(line, &pid, &group); n == 2 && group == pgid {
 			pids = append(pids, pid)
 		}
 	}
