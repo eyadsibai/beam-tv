@@ -47,6 +47,7 @@ type Programs map[string]func(args []string) int
 // The run: what Main finds out before any test.
 var run struct {
 	ownNetwork bool     // the Linux namespace set up by runInNamespace
+	nixDarwin  bool     // the verified local-only Darwin Nix DLNA sandbox
 	root       string   // this run's folder: every home is in it, and it goes when the run ends
 	repo       string   // the checkout
 	self       string   // this test binary
@@ -109,7 +110,7 @@ func main(m *testing.M, programs Programs, external bool) {
 // has a limit (104 bytes on macOS) and beam makes some (beam peek's mpv) in TMPDIR.
 func shortTemp() string {
 	dir := os.TempDir()
-	if len(dir) > 20 && syscall.Access("/tmp", 2 /* W_OK */) == nil {
+	if !run.nixDarwin && len(dir) > 20 && syscall.Access("/tmp", 2 /* W_OK */) == nil {
 		return "/tmp"
 	}
 	return dir

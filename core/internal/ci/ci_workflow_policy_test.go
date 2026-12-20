@@ -91,9 +91,10 @@ func ciWorkflowEventTypes(t *testing.T, head string) {
 
 func ciNixCheckPhase(t *testing.T) string {
 	t.Helper()
-	_, after, ok := strings.Cut(ciPlanRead(t, "flake.nix"), "checkPhase = ")
+	_, wrapper, found := strings.Cut(ciPlanRead(t, "flake.nix"), "\n      package = ")
+	_, after, ok := strings.Cut(wrapper, "checkPhase = ")
 	phase, _, end := strings.Cut(after, "runHook postCheck")
-	if !ok || !end {
+	if !found || !ok || !end {
 		t.Fatal("Nix has no wrapper check phase")
 	}
 	return phase

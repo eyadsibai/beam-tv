@@ -163,7 +163,7 @@ jobs:
       - name: Android TV golden bytes
         run: uv run -q --script tests/fixtures/atvremote/make.py --check
 
-  # The unit tests (tests/, with the retained contract tests in tests/contract),
+  # The remaining Python unit tests (tests/),
   # their modules side by side, each in a process of its own, as many at once as the runner has
   # CPUs (.github/test-shards.py --parallel; the checks job above fails if a module is in no
   # shard or two). Strict: a port the contract tests need being taken, or a simulator's library
@@ -208,8 +208,7 @@ jobs:
           sudo sysctl -w net.ipv4.ip_local_reserved_ports=47984,47989,47990,48010
           python3 -B .github/test-shards.py run unit-linux job:${{ strategy.job-index }}/${{ strategy.job-total }} -v --parallel
 
-  # The contract tests against the built beam, strict, beside the unit tests: their modules side by
-  # side, as the unit tests'. Not for a draft
+  # The Go contract tests against the built beam, strict, beside the unit tests. Not for a draft.
   contract-go:
     needs: plan
     if: ${{ !cancelled() && needs.plan.outputs.full != 'false' }}
@@ -286,9 +285,6 @@ jobs:
           wait "$two" || status=1
           for n in 1 2; do echo "::group::fixed-port run $n"; cat "$RUNNER_TEMP/fixed-run$n.log"; echo "::endgroup::"; done
           exit "$status"
-
-      - name: Contract tests against the built beam
-        run: BEAM_BIN=$PWD/.local/bin/beam BEAM_CONTRACT_STRICT=1 python3 -B .github/test-shards.py run contract-go job:${{ strategy.job-index }}/${{ strategy.job-total }} -v --parallel
 
   # The check branch protection requires: Linux's checks, the unit tests and the Go contract
   # tests passed. A failed or cancelled one fails it, and so does a skipped one, unless the
@@ -618,8 +614,8 @@ jobs:
           grep -Fq "the remote window opens with $home/tools/qs" "$home/window-check"
 
   # The command-line tools on a Mac: Homebrew's bash (macOS ships 3.2), the tests, beam
-  # itself, and the installer (no Omarchy there, so no plugin). The unit tests and the Go
-  # contract tests are in shards (.github/test-shards.py); `macos` (what branch protection
+  # itself, and the installer (no Omarchy there, so no plugin). The Python unit tests and
+  # native Go contract tests have separate shard planners; `macos` (what branch protection
   # requires) passes only when every macOS job has, or the plan skipped them.
   macos-unit:
     name: macos-unit (${{ matrix.shard }}/3)
@@ -653,6 +649,44 @@ jobs:
 
       - name: Unit tests
         run: python3 -B .github/test-shards.py run unit-macos job:${{ strategy.job-index }}/${{ strategy.job-total }} -v
+
+      - name: Install Nix for Darwin DLNA artifact checks
+        if: strategy.job-index == 2 && needs.plan.outputs.pkg != 'false'
+        uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31
+        with:
+          extra_nix_config: |
+            sandbox = relaxed
+
+      - name: Nix-built DLNA contracts on macOS
+        if: strategy.job-index == 2 && needs.plan.outputs.pkg != 'false'
+        shell: bash
+        run: |
+          go -C core test -count=1 -v ./internal/contract -run '^TestDarwinNixWitness'
+          # Build the ordinary wrapper and its core under Darwin's default first.
+          # Only the dedicated artifact contract needs the custom sandbox.
+          nix build --option sandbox false -L .#beam-tv
+          ./result/bin/beam help | grep -q 'beam setup'
+          packaged=$(readlink ./result/lib/beam-tv/bin/beam)
+          core="$(nix path-info .#beam-core)/bin/beam"
+          test "$packaged" = "$core"
+          printf 'Darwin wrapper uses %s\n' "$packaged"
+          nix build --option sandbox relaxed -L ".#checks.$(nix eval --impure --raw --expr builtins.currentSystem).beam-darwin-dlna"
+
+      # These replaced Python unit cases now run natively, once, beyond the Go contract shards.
+      - name: Native replacements for retired Python unit tests
+        if: strategy.job-index == 0
+        working-directory: core
+        env:
+          BEAM_NO_DISCOVERY: "1"
+          BEAM_CONTRACT_STRICT: "1"
+        run: |
+          node --version
+          go test -race -count=1 -v ./internal/cli -run '^(TestRetiredLog(CorpusCLI|StoredSecretsCLI|WriteThenReadCLI|BundleCLI)|TestStandaloneDebugSwitchAppliesToLogAndQuietCommands|TestExampleScenesUseBeamCommands)$'
+          go test -race -count=1 -v ./internal/web -run '^TestPage_(ThePagePlaysALinkFromEitherButton|ListsAreRebuiltOnlyWhenTheyChange)$'
+          go test -race -count=1 -v ./internal/shared/castv2 -run '^(TestGoldenFrameCoverage|TestGoldenFrames|TestCodecRandomRoundTrips|TestCodecTruncatedAndFixedWidthFields|TestBadFrames|TestUnknownFieldsSkipped)$'
+          go test -race -count=1 -v ./internal/sim/heos -run '^(TestRemovedPlayerIsRefusedAndLosesState|TestAddedPlayerAnswers|TestStateForAbsentPlayerIsRefused)$'
+          go test -race -count=1 -v ./internal/sim/roku -run '^(TestParity_Recorded|TestECP|TestSet_WhatTheOtherTook)$'
+          go test -race -count=1 -v ./internal/ci -run '^(TestWorkflowEachCheckCanFail|TestWorkflowWhatCountsAsJoined|TestDistroCheck(FindsGuidesCommands|EveryMarkedBlockRuns|UnknownPackageManagerSaysSo|RefusesOutsideContainer)|TestDirectPythonContractStepsRetired|TestMacRetiredPythonUnitCoverage)$'
 
   macos-contract-go:
     name: macos-contract-go (${{ matrix.shard }}/3)
@@ -697,11 +731,6 @@ jobs:
         run: |
           sh .github/stage-test-simulators.sh "$RUNNER_TEMP/beam-simulators"
           echo "BEAM_SIM_DIR=$RUNNER_TEMP/beam-simulators" >> "$GITHUB_ENV"
-
-      - name: Contract tests against the built beam
-        env:
-          BEAM_BIN: ${{ github.workspace }}/.local/bin/beam
-        run: BEAM_CONTRACT_STRICT=1 python3 -B .github/test-shards.py run contract-go-macos job:${{ strategy.job-index }}/${{ strategy.job-total }} -v
 
       # Every native runner tests a measured shard of the exact release-style executable.
       # The planner discovers every Go contract package and runs one package at a time,

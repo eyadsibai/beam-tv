@@ -60,11 +60,9 @@ class EveryTestSetsIt(unittest.TestCase):
     ASSIGNMENT = re.compile(r'^os\.environ\["BEAM_NO_DISCOVERY"\] = "1"', re.M)
     HARNESSES = {
         "tests/contract/harness.py": re.compile(r'BEAM_NO_DISCOVERY="1"'),
-        "tests/e2e/e2e.py": re.compile(r'self\.env\["BEAM_NO_DISCOVERY"\] = "1"'),
-        "tests/emulator/livingroom.py": re.compile(r'"BEAM_NO_DISCOVERY": "" if INSIDE and why_not_sealed\(\) is None else "1"'),
     }
     # A test module that imports one of them runs every tool through it
-    USES_HARNESS = re.compile(r"^(import (harness|lg_harness|e2e|livingroom)\b|from (harness|lg_harness|e2e|livingroom) import )", re.M)
+    USES_HARNESS = re.compile(r"^(import (harness|lg_harness)\b|from (harness|lg_harness) import )", re.M)
 
     def test_every_harness_sets_the_switch(self):
         for path, pattern in self.HARNESSES.items():

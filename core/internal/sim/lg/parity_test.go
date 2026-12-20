@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/eyadsibai/beam-tv/core/internal/contract"
 	"github.com/eyadsibai/beam-tv/core/internal/sim/simkit"
 	"github.com/eyadsibai/beam-tv/core/internal/sim/simtest"
 )
@@ -68,8 +69,13 @@ var tv = simtest.TV{
 // withDLNA is the same TV as it is for beam cast.
 func withDLNA() simtest.TV {
 	dlna := tv
+	dlna.LiteralLoopback = true
 	dlna.Start = func() (simtest.Sim, error) {
-		return Start(Options{PromptTime: 20 * time.Millisecond, DLNA: true, Name: "Tom & Jerry's <Den>", Model: "X<1>"})
+		opts := Options{PromptTime: 20 * time.Millisecond, DLNA: true, Name: "Tom & Jerry's <Den>", Model: "X<1>"}
+		if contract.OneLoopback() {
+			opts.Host = "127.0.0.1"
+		}
+		return Start(opts)
 	}
 	return dlna
 }

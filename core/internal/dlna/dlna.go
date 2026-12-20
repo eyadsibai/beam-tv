@@ -4,7 +4,7 @@
 //
 // The library returns errors and never exits; an error's text is what the dlna tool says
 // after "dlna: ". Main's output, exit codes and what it sends the TV are the Python one's,
-// held to them by tests/contract/test_dlna.py.
+// held to them by core/internal/contract/dlna.
 package dlna
 
 import (

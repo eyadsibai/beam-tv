@@ -6,45 +6,38 @@ import (
 	"testing"
 )
 
-// The retained E2E journeys resolve both native simulators before entering
-// their sealed network. The LG adapter also verifies its executable with --help.
-func TestE2EPreparesTheSimulatorsItActuallyUses(t *testing.T) {
-	python, err := os.ReadFile("../../../tests/e2e/e2e.py")
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, prepare, found := strings.Cut(string(python), "\ndef prepare():\n")
-	if !found {
-		t.Fatal("missing E2E prepare entry point")
-	}
-	prepare, _, _ = strings.Cut(prepare, "\nif __name__")
-	lg := strings.Index(prepare, "argv = lg.sim_argv()")
-	warm := strings.Index(prepare, `subprocess.run([*argv, "--help"]`)
-	sonos := strings.Index(prepare, `sim_binary("sonos-sim")`)
-	if lg < 0 || warm <= lg {
-		t.Error("prepare must resolve and check the native LG simulator before the seal")
-	}
-	if sonos < 0 {
-		t.Error("prepare must resolve the native Sonos simulator")
-	}
-	adapter, err := os.ReadFile("../../../tests/contract/lg_harness.py")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(adapter), `sim_binary("lg-sim")`) {
-		t.Error("the LG adapter must use the shared native simulator resolver")
-	}
-
+// The native E2E fixtures start the native Go simulators in the
+// already-proven private network. Keep the test runner free of the
+// retired external Python adapter, its simulator staging and uv warmup;
+// the actual wrapper invocation/failure cases are in launcher_linux_test.
+func TestE2EStartsInProcessSimulatorsInVerifiedNetwork(t *testing.T) {
 	runner, err := os.ReadFile("../../../tests/e2e/run")
 	if err != nil {
 		t.Fatal(err)
 	}
 	shell := string(runner)
-	lgBuild := strings.Index(shell, "./cmd/lg-sim")
-	sonosBuild := strings.Index(shell, "./cmd/sonos-sim")
-	preflight := strings.Index(shell, "python3 -B tests/e2e/e2e.py --prepare")
-	seal := strings.Index(shell, "unshare --user --map-current-user")
-	if lgBuild < 0 || sonosBuild < 0 || preflight <= lgBuild || preflight <= sonosBuild || seal <= preflight {
-		t.Error("the runner must stage and prepare both native simulators before unshare")
+	for _, retired := range []string{"python3 -B", "uv run", "./cmd/lg-sim", "./cmd/sonos-sim", "ip link add lan0"} {
+		if strings.Contains(shell, retired) {
+			t.Errorf("native E2E runner still invokes %q", retired)
+		}
+	}
+	for _, required := range []string{
+		"./cmd/beam", `"BEAM_BIN=$tmp/native/beam"`, "BEAM_TEST_OWN_NETWORK=1", "BEAM_NO_DISCOVERY=1",
+		"BEAM_E2E_REAL_TEST_SIM=1", "BEAM_CONTRACT_STRICT=1",
+		"./internal/e2e ./internal/contract/e2e", "./internal/e2e/real",
+		"setpriv --pdeathsig KILL unshare --user --map-current-user --pid --fork --kill-child --mount-proc",
+	} {
+		if !strings.Contains(shell, required) {
+			t.Errorf("native E2E runner missing %q", required)
+		}
+	}
+	fixture, err := os.ReadFile("../contract/e2e/fixture_test.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, required := range []string{"contract.E2ENetwork()", "contract.Loopback(t,", "lg.Start(lg.Options{", "sonos.Start("} {
+		if !strings.Contains(string(fixture), required) {
+			t.Errorf("native E2E fixture missing %q", required)
+		}
 	}
 }

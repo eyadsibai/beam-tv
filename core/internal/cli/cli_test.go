@@ -468,25 +468,61 @@ func TestCtrlCAsACommandEnds(t *testing.T) {
 // only gives the exit code, and not for a context that something else ended.
 func TestStopped(t *testing.T) {
 	takeSignals(t)
-	for _, sig := range []syscall.Signal{syscall.SIGINT, syscall.SIGTERM, syscall.SIGPIPE} {
-		ctx, catching := untilSignal(context.Background(), sig)
-		inner, cancel := context.WithCancel(ctx)
-		syscall.Kill(os.Getpid(), sig)
-		select {
-		case <-inner.Done():
-		case <-time.After(5 * time.Second):
-			t.Fatalf("%v didn't end it", sig)
-		}
-		endBy := sig
-		if sig == syscall.SIGPIPE {
-			endBy = 0
-		}
-		b := &beam{}
-		if code := b.stopped(inner); code != 128+int(sig) || b.endBy != endBy {
-			t.Errorf("%v: exit %d, to end by %v", sig, code, b.endBy)
-		}
-		cancel()
-		catching.stop()
+	for _, sig := range []syscall.Signal{syscall.SIGINT, syscall.SIGTERM} {
+		t.Run(sig.String(), func(t *testing.T) {
+			ctx, catching := untilSignal(context.Background(), sig)
+			defer catching.stop()
+			inner, cancel := context.WithCancel(ctx)
+			defer cancel()
+			if err := syscall.Kill(os.Getpid(), sig); err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case <-inner.Done():
+			case <-time.After(5 * time.Second):
+				t.Fatalf("%v didn't end it", sig)
+			}
+			b := &beam{}
+			if code := b.stopped(inner); code != 128+int(sig) || b.endBy != sig {
+				t.Errorf("%v: exit %d, to end by %v", sig, code, b.endBy)
+			}
+		})
+	}
+	// An actual closed output pipe counts even when the runner has inherited an
+	// ignored or blocked SIGPIPE. A raw SIGPIPE is not beam's way to detect this.
+	for _, name := range []string{"stdout", "stderr"} {
+		t.Run(name, func(t *testing.T) {
+			r, w, err := os.Pipe()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer w.Close()
+			if err := r.Close(); err != nil {
+				t.Fatal(err)
+			}
+			b := &beam{stdout: io.Discard, stderr: io.Discard}
+			if name == "stdout" {
+				b.stdout = w
+			} else {
+				b.stderr = w
+			}
+			code := b.stoppably(context.Background(), func(ctx context.Context) int {
+				out := b.stdout
+				if name == "stderr" {
+					out = b.stderr
+				}
+				if _, err := out.Write([]byte("x")); !errors.Is(err, syscall.EPIPE) {
+					t.Fatalf("expected a broken pipe: %v", err)
+				}
+				if !errors.Is(ctx.Err(), context.Canceled) {
+					t.Fatal("the closed output didn't end the command")
+				}
+				return 7
+			})
+			if code != 128+int(syscall.SIGPIPE) || b.endBy != 0 {
+				t.Errorf("broken pipe: exit %d, to end by %v", code, b.endBy)
+			}
+		})
 	}
 	ctx, catching := untilSignal(context.Background(), syscall.SIGINT)
 	catching.stop()

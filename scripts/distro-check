@@ -24,7 +24,69 @@ update_apt() {
   "${update[@]}"
 }
 
-# The retry test sources this function without entering container setup.
+prepare_assertion_tools() {
+  local pm=$1 tool
+  local -a missing=()
+  for tool in jq curl; do
+    command -v "$tool" >/dev/null || missing+=("$tool")
+  done
+  if ((${#missing[@]} == 0)); then return 0; fi
+  if [[ $pm == apt ]]; then
+    apt-get install -qq "${missing[@]}" >/dev/null
+  else
+    dnf install -q "${missing[@]}" >/dev/null
+  fi
+}
+
+check_doctor_json() {
+  local status
+  # Collect the same ordered failures and last status for each tool's first
+  # title word. Missing fields or extra JSON documents must fail the check.
+  jq -ces '
+    if length != 1 or (.[0] | type) != "object" then
+      error("expected one doctor JSON object")
+    else .[0].checks end
+    | if type != "array" then error("doctor checks must be an array") else . end
+    | if all(.[]; type == "object" and has("status") and has("group")) then .
+      else error("doctor check missing status or group") end
+    | {fails: [.[] | select(.status == "fail") | .title],
+       tools: ([.[] | select(.group == "tools") |
+                {key: (.title | [scan("\\S+")] | .[0] // error("doctor tool title is empty")), value: .status}]
+                | from_entries)}
+    | if .fails == ["a TV"] and .tools == {"ffmpeg": "ok", "yt-dlp": "warn"} then .
+      else error("unexpected doctor results: \(.)") end
+  ' "$1" || {
+    status=$?
+    # Escape the report as a JSON string so malformed output cannot add
+    # untrusted lines or control characters to the hosted job's log.
+    printf 'distro-check: rejected doctor report (JSON-escaped):\n' >&2
+    jq -Rs . "$1" >&2 || :
+    return "$status"
+  }
+}
+
+check_simulator_search() (
+  # Only the container's loopback simulator. Do not use a curl config or
+  # proxy, follow redirects, or accept a failed or partial HTTP response.
+  local response status
+  response=$(mktemp) || return
+  trap 'rm -f "$response"' EXIT
+  status=$(curl -q --fail --silent --show-error --max-time 5 --noproxy '*' --proto '=http' \
+    --output "$response" --write-out '%{http_code}' http://127.0.0.1:1817/_sim/state) || return
+  if [[ $status != 2[0-9][0-9] ]]; then
+    echo "distro-check: simulator state HTTP $status" >&2
+    return 1
+  fi
+  jq -ces '
+    if length != 1 or (.[0] | type) != "object" then
+      error("expected one simulator state JSON object")
+    else .[0] end
+    | if .youtube_search == "rain" then .youtube_search
+      else error("unexpected simulator youtube_search: \(.youtube_search)") end
+  ' "$response"
+)
+
+# Tests use the helpers without entering container setup.
 [[ ${BASH_SOURCE[0]} == "$0" ]] || return 0
 
 set -euo pipefail
@@ -124,18 +186,9 @@ status=0
 PATH="$tools" "$tools/beam" doctor --json >/tmp/doctor.json || status=$?
 echo "doctor exited $status" >/tmp/doctor.rc'
 grep -qx 'doctor exited 1' /tmp/doctor.rc || { cat /tmp/doctor.rc; exit 1; }
-# Python is used only for the CI assertions, after the default install and
-# narrow-PATH smoke. The Go simulator below needs no interpreter or uv.
-if [[ $pm == apt ]]; then apt-get install -qq python3 >/dev/null; else dnf install -q python3; fi
-python3 - /tmp/doctor.json <<'EOF'
-import json, sys
-checks = json.load(open(sys.argv[1]))["checks"]
-fails = [c["title"] for c in checks if c["status"] == "fail"]
-tools = {c["title"].split()[0]: c["status"] for c in checks if c["group"] == "tools"}
-print("fails:", fails, "tools:", tools)
-assert fails == ["a TV"], fails
-assert tools == {"ffmpeg": "ok", "yt-dlp": "warn"}, tools
-EOF
+# jq and curl are test-only, after the default install and narrow-PATH smoke.
+prepare_assertion_tools "$pm"
+check_doctor_json /tmp/doctor.json
 echo "::endgroup::"
 
 echo "::group::an LG TV simulator on 127.0.0.1"
@@ -166,11 +219,6 @@ trap "rm -rf -- \$tools" EXIT
 ln -s "$(command -v beam)" "$tools/beam"
 PATH="$tools" LGTV_YT_SETTLE=0 "$tools/beam" youtube search --on-tv rain
 beam doctor'
-python3 - <<'EOF'
-import json, urllib.request
-with urllib.request.urlopen("http://127.0.0.1:1817/_sim/state", timeout=5) as response:
-    state = json.load(response)
-assert state["youtube_search"] == "rain", state["youtube_search"]
-EOF
+check_simulator_search
 echo "::endgroup::"
 echo "distro-check: Beam installs and runs here ($pm)"
