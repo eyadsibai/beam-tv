@@ -24,6 +24,7 @@ import (
 
 func TestLog_EveryProcessLogsHowItFailed(t *testing.T) {
 	exited := regexp.MustCompile(`(?m)^\s*onExited: (.*)`)
+	checked := 0
 	for _, path := range matchingFiles(t, "*.qml") {
 		text := read(t, path)
 		for _, at := range exited.FindAllStringSubmatchIndex(text, -1) {
@@ -31,11 +32,16 @@ func TestLog_EveryProcessLogsHowItFailed(t *testing.T) {
 			if strings.Contains(line, "primed = false") || strings.Contains(line, "never logged itself") || strings.Contains(line, "not a failure") {
 				continue
 			}
+			checked++
 			handler := []rune(text[at[0]:])
 			if !strings.Contains(string(handler[:min(len(handler), 400)]), "logFailure(command, code") {
 				t.Errorf("%s at %d: process exit does not log failure", filepath.Base(path), at[0])
 			}
 		}
+	}
+	// With no handler left to look at, this would pass with nothing checked
+	if checked == 0 {
+		t.Fatal("no onExited handler found to check")
 	}
 }
 
@@ -91,9 +97,7 @@ func ownedLogProcess(pid, group int, home string) bool {
 
 func TestLog_ABlockedLogNeverPilesUpProcesses(t *testing.T) {
 	qs, err := exec.LookPath("qs")
-	if err != nil {
-		t.Skip("needs Quickshell")
-	}
+	needQML(t, err == nil, "needs Quickshell")
 	sh, err := exec.LookPath("sh")
 	if err != nil {
 		t.Fatal(err)

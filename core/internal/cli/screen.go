@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -582,6 +583,33 @@ func stopPeekViewer(viewer *exec.Cmd, observation *peekViewerExit) error {
 	return nil
 }
 
+// headOf keeps the first n bytes written to it: enough of what mpv says to tell why it didn't
+// start.
+type headOf struct {
+	mu  sync.Mutex
+	n   int
+	buf []byte
+}
+
+func (h *headOf) Write(p []byte) (int, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if room := h.n - len(h.buf); room > 0 {
+		h.buf = append(h.buf, p[:min(room, len(p))]...)
+	}
+	return len(p), nil
+}
+
+func (h *headOf) String() string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return string(h.buf)
+}
+
+// socketFits says whether mpv can listen on a Unix-domain socket at path: the address holds
+// it with the NUL that ends it.
+func socketFits(path string) bool { return len(path) < len(syscall.RawSockaddrUnix{}.Path) }
+
 // peekIn runs mpv and feeds it a frame every so often. Each screenshot is a file that mpv
 // is told to load: fed as a stream on stdin, mpv stays on the first frame, as the frames
 // carry no usable timestamps.
@@ -595,7 +623,7 @@ func (c *command) peekIn(ctx context.Context, sh peeker, mpv string, every time.
 	// A valid TMPDIR can be too long for a Unix-domain socket address.
 	// Keep the frames in the requested temporary directory and give just
 	// the socket its own short, private directory when necessary.
-	if len(sockPath) >= len(syscall.RawSockaddrUnix{}.Path) {
+	if !socketFits(sockPath) {
 		socketDir, err := os.MkdirTemp("/tmp", "lgtv-peek-")
 		if err != nil {
 			return 0, err
@@ -619,7 +647,8 @@ func (c *command) peekIn(ctx context.Context, sh peeker, mpv string, every time.
 	// mistake the interrupt for a normal window close.
 	viewer.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	viewer.WaitDelay = 5 * time.Second // even if an escaped child holds its output open
-	viewer.Stdout, viewer.Stderr = c.stdout, c.stderr
+	said := &headOf{n: 16 << 10}
+	viewer.Stdout, viewer.Stderr = c.stdout, io.MultiWriter(said, c.stderr)
 	if err := viewer.Start(); err != nil {
 		return 0, err
 	}
@@ -638,7 +667,11 @@ func (c *command) peekIn(ctx context.Context, sh peeker, mpv string, every time.
 		if stopErr != nil {
 			return 0, stopErr
 		}
-		return c.usage("mpv didn't start; beam peek needs mpv with --input-ipc-client support"), nil
+		// An older mpv refuses the option that ends it with beam; anything else is mpv's to say
+		if strings.Contains(said.String(), "input-ipc-client") {
+			return c.usage("mpv didn't start; beam peek needs mpv with --input-ipc-client support"), nil
+		}
+		return c.usage("mpv didn't start"), nil
 	}
 	defer func() {
 		if stopErr := stopPeekViewer(viewer, observation); err == nil && stopErr != nil {

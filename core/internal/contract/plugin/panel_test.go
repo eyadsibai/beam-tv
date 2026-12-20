@@ -178,9 +178,8 @@ func TestTidy_QMLLint(t *testing.T) {
 	}
 	shell := filepath.Join(omarchy, "shell")
 	for _, path := range []string{lint, filepath.Join(shell, "Commons/qmldir")} {
-		if st, err := os.Stat(path); err != nil || !st.Mode().IsRegular() {
-			t.Skip("needs qmllint and Omarchy's shell")
-		}
+		st, err := os.Stat(path)
+		needQML(t, err == nil && st.Mode().IsRegular(), "needs qmllint and Omarchy's shell")
 	}
 	home := t.TempDir()
 	mkdir(t, filepath.Join(home, "run"))
@@ -206,4 +205,18 @@ func TestTidy_QMLLint(t *testing.T) {
 			t.Error(line)
 		}
 	}
+}
+
+// needQML skips a test that needs Quickshell, qmllint or Omarchy's shell when they aren't
+// here, or fails it under BEAM_PLUGIN_QML=1: the CI job that installs them (ci.yml, plugin-qml)
+// sets it, so they can't quietly stop running there. The other strict runs don't have them.
+func needQML(t *testing.T, ok bool, why string) {
+	t.Helper()
+	if ok {
+		return
+	}
+	if os.Getenv("BEAM_PLUGIN_QML") == "1" {
+		t.Fatalf("%s (BEAM_PLUGIN_QML is set)", why)
+	}
+	t.Skip(why)
 }

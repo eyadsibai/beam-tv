@@ -799,6 +799,111 @@ func TestPipeGridWaitsForIMEReply(t *testing.T) {
 	}
 }
 
+// Pointer input before grid typing is acknowledged before the grid's first screenshot,
+// as before any SSAP request: the screenshot must show what those keys did.
+func TestPipeGridWaitsForEarlierPointerInput(t *testing.T) {
+	noPeriodicPointerPing(t, time.Hour)
+	pointer, opened := pointerPeer(t)
+	p := pipeWithPointer(t, pointer)
+	peer := pointerSession(t, opened)
+	pipeForeground(t, p, "cdp-30", "Plex")
+	fmt.Fprintln(p.input, "key UP\ntext x")
+	waitUntil(t, "a pointer checkpoint or the grid's screenshot", func() bool {
+		return len(pointer.Messages()) > 1 || len(gridRequests(p)) > 0
+	})
+	if len(gridRequests(p)) > 0 {
+		t.Fatalf("the grid's screenshot overtook the key before it (pointer %q)", pointer.Messages())
+	}
+	got := pointer.Messages()
+	payload, ping := strings.CutPrefix(got[1], "ping:")
+	if got[0] != "type:button\nname:UP\n\n" || !ping || payload == "" {
+		t.Fatalf("expected UP and then a checkpoint Ping, got %q", got)
+	}
+	peer.Frame(wstest.OpPong, true, []byte(payload))
+	waitUntil(t, "the grid's screenshot after the Pong", func() bool { return len(gridRequests(p)) > 0 })
+}
+
+// The keys grid typing sends are pointer input too: SSAP input after the grid waits for
+// them to be acknowledged.
+func TestPipeSSAPAfterGridWaitsForItsKeys(t *testing.T) {
+	noPeriodicPointerPing(t, time.Hour)
+	plex := &fakePlex{g: gridApp("cdp-30").layouts[0].g, memo: -1}
+	opened := make(chan *wstest.Conn, 1)
+	pointer, handler := wstest.Handler(t, func(c *wstest.Conn, _ *http.Request) { opened <- c }, func(_ *wstest.Conn, text string) {
+		if name, ok := strings.CutPrefix(text, "type:button\nname:"); ok {
+			plex.press(strings.TrimSpace(name))
+		}
+	})
+	pointer.Server = httptest.NewTLSServer(handler)
+	t.Cleanup(pointer.Server.Close)
+	shots := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "image/png")
+		w.Write(plex.draw())
+	}))
+	t.Cleanup(shots.Close)
+	p := pipeWithPointer(t, pointer)
+	peer := pointerSession(t, opened)
+	// The TV answers each screenshot request with Plex's screen as it is then.
+	stop, answering := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(answering)
+		answered := map[string]bool{}
+		for {
+			select {
+			case <-stop:
+				return
+			case <-time.After(10 * time.Millisecond):
+			}
+			for _, id := range gridRequests(p) {
+				if !answered[id] {
+					answered[id] = true
+					p.ssap.Text(fmt.Sprintf(`{"type":"response","id":%q,"payload":{"imageUri":%q}}`, id, shots.URL+"/capture.png"))
+				}
+			}
+		}
+	}()
+	t.Cleanup(func() { close(stop); <-answering })
+	pipeForeground(t, p, "cdp-30", "Plex")
+	fmt.Fprintln(p.input, "text b")
+	for done := false; !done; {
+		select {
+		case got := <-p.lines:
+			if strings.HasPrefix(got, `{"grid_error"`) {
+				if got != `{"grid_error": ""}` {
+					t.Fatalf("grid typing: %q", got)
+				}
+				done = true
+			}
+		case <-time.After(10 * time.Second):
+			t.Fatal("grid typing didn't finish")
+		}
+	}
+	plex.mu.Lock()
+	typed := string(plex.typed)
+	plex.mu.Unlock()
+	if typed != "b" {
+		t.Fatalf("typed %q", typed)
+	}
+	pipeForeground(t, p, "netflix", "")
+	fmt.Fprintln(p.input, "enter")
+	pings := func() []string {
+		var out []string
+		for _, m := range pointer.Messages() {
+			if payload, ok := strings.CutPrefix(m, "ping:"); ok {
+				out = append(out, payload)
+			}
+		}
+		return out
+	}
+	waitUntil(t, "a pointer checkpoint or SSAP enter", func() bool { return len(pings()) > 0 || p.sawSSAP("sendEnterKey") })
+	if p.sawSSAP("sendEnterKey") {
+		t.Fatalf("SSAP enter overtook the grid's keys (pointer %q)", pointer.Messages())
+	}
+	peer.Frame(wstest.OpPong, true, []byte(pings()[0]))
+	waitUntil(t, "SSAP enter after the Pong", func() bool { return p.sawSSAP("sendEnterKey") })
+	finishPipeInput(t, p)
+}
+
 func TestPipeSSAPCheckpointTimesOut(t *testing.T) {
 	noPeriodicPointerPing(t, time.Hour)
 	before := pipeSSAPReplyWait

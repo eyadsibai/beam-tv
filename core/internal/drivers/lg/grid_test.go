@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -710,5 +711,34 @@ func TestGridNonpositiveGroupedCountMakesNoPress(t *testing.T) {
 	msg, err := gridType(ctx, call, sock, "cdp-30", &units, nil)
 	if msg != "" || err != nil || len(units) != 0 || tv.enters() != 0 {
 		t.Fatalf("overflowed grouped count: %q, %v, left %v, ENTERs %d", msg, err, units, tv.enters())
+	}
+}
+
+// A cancel that comes once typing has looked at the screen, before its first arrow,
+// sends no key: the press itself checks.
+func TestGridCancelledBeforeAPressSendsNoKey(t *testing.T) {
+	tv := &fakePlex{g: layoutsOf("cdp-30")[0].g, memo: -1}
+	call, sock := onTV(t, tv, nil)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	units := gridUnits([]op{{kind: "text", text: "f"}}) // five RIGHTs from a
+	// progress is told how many are left after the loop's own check, just before the walk
+	_, err := gridType(ctx, call, sock, "cdp-30", &units, func(int) { cancel() })
+	if err != context.Canceled || len(units) != 1 {
+		t.Errorf("cancelled grid: %v, left %v", err, units)
+	}
+	// A marker after anything sent: the TV has read all of it once the marker is in.
+	if err := press(sock, "MARKER"); err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, "the marker", func() bool {
+		tv.mu.Lock()
+		defer tv.mu.Unlock()
+		return slices.Contains(tv.keys, "MARKER")
+	})
+	tv.mu.Lock()
+	defer tv.mu.Unlock()
+	if !slices.Equal(tv.keys, []string{"MARKER"}) {
+		t.Errorf("keys after the cancel: %v", tv.keys)
 	}
 }

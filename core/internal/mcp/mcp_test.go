@@ -242,3 +242,23 @@ func TestLines(t *testing.T) {
 		}
 	}
 }
+
+// The answer to a message too long to read is a whole JSON-RPC 2.0 error, with no id to
+// answer and nothing of the message in it: no data.
+func TestATooLongMessagesReply(t *testing.T) {
+	var out replies
+	(&Server{Out: &out}).Serve(strings.NewReader(strings.Repeat("x", maxLine+1) + "\n"))
+	var reply map[string]json.RawMessage
+	if err := json.Unmarshal(out.bytes.Bytes(), &reply); err != nil {
+		t.Fatalf("%q: %v", out.String(), err)
+	}
+	var e map[string]json.RawMessage
+	json.Unmarshal(reply["error"], &e)
+	if string(reply["jsonrpc"]) != `"2.0"` || string(reply["id"]) != "null" || len(reply) != 3 {
+		t.Errorf("reply %q, want jsonrpc 2.0, a null id and an error", out.String())
+	}
+	if _, data := e["data"]; data || string(e["code"]) != "-32600" ||
+		string(e["message"]) != `"Invalid request: message too large"` || len(e) != 2 {
+		t.Errorf("error %s, want code and message alone", reply["error"])
+	}
+}

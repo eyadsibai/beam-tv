@@ -1,0 +1,40 @@
+package cli
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/eyadsibai/beam-tv/core/internal/drivers/samsung"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/discover"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/pair"
+	samsungsim "github.com/eyadsibai/beam-tv/core/internal/sim/samsung"
+)
+
+// A Samsung that has forgotten Beam's token asks again during setup's check; nobody answers,
+// so setup says to run it again and how to bring the prompt back: the TV's Device List (#495).
+// The token and the settings stay as they were.
+func TestSetupOfASamsungWhosePromptTimesOut(t *testing.T) {
+	tv, err := samsungsim.Start(samsungsim.Options{Pairing: "timeout"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tv.Close()
+	conf := "BEAM_TV=living\nBEAM_TV_living='samsung " + tv.Host() + " mac=" + samsungsim.DefaultMAC + "'\n"
+	setupBox(t, conf, discover.Device{IP: tv.Host(), Kind: "samsung", Name: "Hall"})
+	token := pair.Path("samsung", "living", "token")
+	if err := config.WritePrivate(token, []byte("10203040")); err != nil {
+		t.Fatal(err)
+	}
+	code, _, errs, _ := runBeam(t, "setup", tv.Host())
+	want := "beam: pairing prompt on Hall timed out; run beam setup again and accept it on the TV\n" + samsung.PairingHelp + "\n"
+	if code != 1 || !strings.HasSuffix(errs, want) {
+		t.Errorf("exit %d, stderr %q, want it to end %q", code, errs, want)
+	}
+	if got, _ := pair.Load(token); got != "10203040" {
+		t.Errorf("the token is %q", got)
+	}
+	if got := configNow(t); got != conf {
+		t.Errorf("the config is %q, want %q", got, conf)
+	}
+}

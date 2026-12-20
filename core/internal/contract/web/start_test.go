@@ -4,6 +4,7 @@ package web
 
 import (
 	"encoding/json"
+	"fmt"
 	"net"
 	"os"
 	"path/filepath"
@@ -138,9 +139,7 @@ func TestThePortFromTheConfig(t *testing.T) {
 
 func TestIPv6(t *testing.T) {
 	l, err := net.Listen("tcp6", "[::1]:0")
-	if err != nil {
-		t.Skipf("IPv6 loopback unavailable: %v", err)
-	}
+	contract.Need(t, err == nil, fmt.Sprintf("IPv6 loopback unavailable: %v", err))
 	must(t, l.Close())
 	w := newRemote(t)
 	w.start(startWeb{host: "::1"})
