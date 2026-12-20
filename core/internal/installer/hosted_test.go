@@ -90,7 +90,7 @@ func hostedInstallerFixtureFor(t *testing.T, artifact string) *hostedInstallerFi
 	}
 	// Only these local file tools can be discovered by the real bootstrap;
 	// no host Go compiler, desktop tool, package manager or downloader is on PATH.
-	for _, name := range []string{"bash", "sh", "env", "git", "find", "sort", "grep", "sed", "mkdir", "cp", "chmod", "mktemp", "mv", "rm", "dirname", "readlink", "tr", "rmdir", "ln", "touch"} {
+	for _, name := range []string{"bash", "sh", "env", "git", "find", "sort", "grep", "sed", "mkdir", "cp", "chmod", "mktemp", "mv", "rm", "dirname", "readlink", "tr", "rmdir", "ln", "touch", "ps", "sleep"} {
 		path, err := exec.LookPath(name)
 		if err != nil {
 			t.Fatalf("hosted fixture needs %s: %v", name, err)
