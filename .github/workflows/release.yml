@@ -4,7 +4,8 @@ name: Release
 # menu-bar app is built and attached, and, when the HOMEBREW_TAP_DEPLOY_KEY
 # secret is set (the private half of a deploy key with write access to
 # eyadsibai/homebrew-tap), the tap's formula and cask are updated to it.
-# Actions > Release > Run workflow redoes a release that exists, by its tag.
+# Actions > Release > Run workflow verifies an existing release by tag and
+# fills in missing assets; published assets are immutable.
 # The Linux beam builds are attached too, and, when the AUR_SSH_PRIVATE_KEY secret is
 # set, the AUR packages beam-tv (built from the source) and beam-tv-bin (prebuilt) follow.
 on:
@@ -24,15 +25,18 @@ jobs:
   linux-ci:
     runs-on: ubuntu-latest
     timeout-minutes: 100
+    outputs:
+      sha: ${{ steps.verify.outputs.sha }}
     permissions:
       actions: read
       contents: read
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.tag || github.ref }}
+          ref: ${{ inputs.tag || github.sha }}
           fetch-depth: 0
       - name: Require successful Linux CI on the tag
+        id: verify
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag || github.ref_name }}
@@ -45,9 +49,11 @@ jobs:
           trap 'rm -f -- "$checker"' EXIT
           git show "$GITHUB_WORKFLOW_SHA:.github/linux-check.sh" > "$checker"
           bash "$checker" "$target" "$TAG"
+          echo "sha=$target" >> "$GITHUB_OUTPUT"
 
   # Each tag's release runs on its own: a later tag never cancels or replaces it.
   macos:
+    needs: linux-ci
     runs-on: macos-latest
     permissions:
       actions: read
@@ -56,7 +62,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.tag || github.ref }}
+          ref: ${{ needs.linux-ci.outputs.sha }}
           fetch-depth: 0
 
       - name: Require successful macOS CI on this commit
@@ -87,6 +93,7 @@ jobs:
 
   # Both architectures test their actual release binary on a native runner.
   linux:
+    needs: linux-ci
     strategy:
       fail-fast: false
       matrix:
@@ -105,7 +112,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.tag || github.ref }}
+          ref: ${{ needs.linux-ci.outputs.sha }}
       - uses: actions/setup-go@v5
         with:
           go-version: '1.27.5'
@@ -129,14 +136,17 @@ jobs:
             exit 1
           fi
           mkdir dist
-          (cd core && CGO_ENABLED=0 GOOS=linux GOARCH=$ARCH go build -trimpath              -ldflags="-s -w -X github.com/eyadsibai/beam-tv/core/internal/version.release=${TAG#v}"              -o "../dist/$program-linux-$ARCH" "./cmd/$program")
+          (cd core && CGO_ENABLED=0 GOOS=linux GOARCH=$ARCH go build -trimpath \
+            -ldflags="-s -w -X github.com/eyadsibai/beam-tv/core/internal/version.release=${TAG#v}" \
+            -o "../dist/$program-linux-$ARCH" "./cmd/$program")
           if [ "$program" = beam ]; then
             stage=$(mktemp -d "$RUNNER_TEMP/beam-release.XXXXXX")
             trap 'rm -rf -- "$stage"' EXIT
             bash packaging/aur/install-files.sh "$stage" "$PWD/dist/$program-linux-$ARCH" beam-tv-bin
             testbin="$stage/usr/lib/beam-tv/bin/beam"
             cmp "$testbin" "dist/$program-linux-$ARCH"
-            BEAM_BIN="$testbin" BEAM_CONTRACT_STRICT=1 BEAM_TEST_OWN_NETWORK=1               go -C core test -timeout 25m -count=1 -v ./internal/contract/...
+            BEAM_BIN="$testbin" BEAM_CONTRACT_STRICT=1 BEAM_TEST_OWN_NETWORK=1 \
+              go -C core test -timeout 25m -count=1 -v ./internal/contract/...
             bash packaging/aur/check-files.sh "$stage"
             cmp "$testbin" "dist/$program-linux-$ARCH"
           else
@@ -159,6 +169,9 @@ jobs:
       contents: write
     concurrency: release-${{ inputs.tag || github.ref_name }}
     steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.workflow_sha }}
       - uses: actions/download-artifact@v4
         with:
           pattern: release-*
@@ -169,20 +182,57 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ inputs.tag || github.ref_name }}
+          APPROVED_SHA: ${{ needs.linux-ci.outputs.sha }}
         run: |
+          set -euo pipefail
           cd dist
+          require_tag() {
+            local ref="refs/tags/$TAG" target
+            target=$(git ls-remote --exit-code origin "$ref" "$ref^{}" | awk -v ref="$ref" '$2 == ref { direct=$1 } $2 == ref "^{}" { peeled=$1 } END { print (peeled ? peeled : direct) }')
+            if [ -z "$APPROVED_SHA" ] || [ "$target" != "$APPROVED_SHA" ]; then
+              echo "::error::The release tag no longer names the CI-approved commit" >&2
+              exit 1
+            fi
+          }
           if [ -f beam-linux-amd64 ]; then program=beam; else program=beam-core; fi
           test -s "$program-linux-amd64"
           test -s "$program-linux-arm64"
           test -s Beam-macOS.zip
-          sha256sum "$program-linux-amd64" "$program-linux-arm64" Beam-macOS.zip > SHA256SUMS
+          assets=("$program-linux-amd64" "$program-linux-arm64" Beam-macOS.zip SHA256SUMS)
+          sha256sum "${assets[@]:0:3}" > SHA256SUMS
           sha256sum -c SHA256SUMS
-          if ! gh release view "$TAG" >/dev/null 2>&1; then
+          require_tag
+          if ! release=$(gh release view "$TAG" --json isDraft,assets); then
             gh release create "$TAG" --verify-tag --draft --title "Beam ${TAG#v}" --generate-notes
+            release=$(gh release view "$TAG" --json isDraft,assets)
           fi
-          gh release upload "$TAG" "$program-linux-amd64" "$program-linux-arm64" Beam-macOS.zip SHA256SUMS --clobber
-          if [ "$(gh release view "$TAG" --json isDraft --jq '.isDraft')" = true ]; then
+          jq -e '(.isDraft | type) == "boolean" and (.assets | type) == "array"' >/dev/null <<<"$release"
+          if jq -e '.isDraft' >/dev/null <<<"$release"; then
+            gh release upload "$TAG" "${assets[@]}" --clobber
+            require_tag
             gh release edit "$TAG" --draft=false
+          else
+            # A public release can have clients pinning its existing hashes.
+            # Verify every existing asset before adding anything, and never
+            # replace bytes that have already been published.
+            existing=$(mktemp -d "$RUNNER_TEMP/beam-existing.XXXXXX")
+            trap 'rm -rf -- "$existing"' EXIT
+            missing=()
+            for asset in "${assets[@]}"; do
+              if jq -e --arg name "$asset" 'any(.assets[]; .name == $name)' >/dev/null <<<"$release"; then
+                gh release download "$TAG" --pattern "$asset" --dir "$existing"
+                if ! cmp -s "$asset" "$existing/$asset"; then
+                  echo "::error::Published asset $asset differs; publish a new tag instead" >&2
+                  exit 1
+                fi
+              else
+                missing+=("$asset")
+              fi
+            done
+            require_tag
+            if (( ${#missing[@]} )); then
+              gh release upload "$TAG" "${missing[@]}"
+            fi
           fi
 
   # The AUR's beam-tv and beam-tv-bin follow the latest release, as the tap does

@@ -126,3 +126,92 @@ func TestDiscoveryGuardIsUnconditionalCI(t *testing.T) {
 	ciWorkflowContains(t, "discovery guard step", step, "TestEveryGoTestPackageDisablesDiscovery", "TestDiscoveryGuardFixtures")
 	ciWorkflowExcludes(t, "discovery guard step", step, "        if:", "continue-on-error:", "|| true")
 }
+
+func TestReleaseBuildsShareApprovedCommit(t *testing.T) {
+	w := ciWorkflowRead(t, ".github/workflows/release.yml")
+	ciWorkflowContains(t, "approved commit output", w.jobs["linux-ci"], "sha: ${{ steps.verify.outputs.sha }}", "id: verify", `echo "sha=$target" >> "$GITHUB_OUTPUT"`)
+	for _, name := range []string{"linux", "macos"} {
+		ciWorkflowContains(t, name, w.jobs[name], "needs: linux-ci", "ref: ${{ needs.linux-ci.outputs.sha }}")
+	}
+	ciWorkflowContains(t, "publisher commit", w.jobs["release"], "APPROVED_SHA: ${{ needs.linux-ci.outputs.sha }}")
+}
+
+func TestReleasePublisherGuardsPublicAssets(t *testing.T) {
+	w := ciWorkflowRead(t, ".github/workflows/release.yml")
+	script := ciWorkflowScript(t, proofStep(t, w.jobs["release"], "Publish verified release assets"))
+	for _, tc := range []struct {
+		name, tagSHA, mode, want string
+		pass                     bool
+	}{
+		{"new tag", macCommit, "new", "create\nupload\nedit\n", true},
+		{"moved tag", "another-commit", "new", "", false},
+		{"public different asset", macCommit, "different", "", false},
+		{"public matching assets", macCommit, "matching", "", true},
+		{"public missing assets", macCommit, "missing", "upload\n", true},
+		{"malformed release metadata", macCommit, "malformed", "", false},
+		{"annotated tag", "annotated", "new", "create\nupload\nedit\n", true},
+		{"upload failure", macCommit, "upload-failure", "create\nupload\n", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			assets := filepath.Join(dir, "dist")
+			if err := os.Mkdir(assets, 0700); err != nil {
+				t.Fatal(err)
+			}
+			for _, name := range []string{"beam-linux-amd64", "beam-linux-arm64", "Beam-macOS.zip"} {
+				testFile(t, filepath.Join(assets, name), name, 0600)
+			}
+			// The release job is Linux, but run the shell fixture on macOS too.
+			// macOS supplies the same checksum format via shasum.
+			if _, err := exec.LookPath("sha256sum"); err != nil {
+				if _, err := exec.LookPath("shasum"); err != nil {
+					t.Fatal("sha256sum or shasum is required for the release fixture")
+				}
+				testFile(t, filepath.Join(dir, "sha256sum"), "#!/bin/sh\nexec shasum -a 256 \"$@\"\n", 0700)
+			}
+			testFile(t, filepath.Join(dir, "git"), `#!/bin/bash
+[[ $1 == ls-remote ]] || exit 1
+if [[ $TAG_SHA == annotated ]]; then
+    printf '%s\trefs/tags/v0.10.1\n%s\trefs/tags/v0.10.1^{}\n' tag-object "$APPROVED_SHA"
+else
+    printf '%s\trefs/tags/v0.10.1\n' "$TAG_SHA"
+fi
+`, 0700)
+			testFile(t, filepath.Join(dir, "gh"), `#!/bin/bash
+set -eu
+[[ $1 == release ]] || exit 1
+case $2 in
+  view)
+    if [[ $MODE == different || $MODE == missing ]]; then echo '{"isDraft":false,"assets":[{"name":"beam-linux-amd64"}]}';
+    elif [[ $MODE == malformed ]]; then echo '{"isDraft":false}';
+    elif [[ $MODE == matching ]]; then echo '{"isDraft":false,"assets":[{"name":"beam-linux-amd64"},{"name":"beam-linux-arm64"},{"name":"Beam-macOS.zip"},{"name":"SHA256SUMS"}]}';
+    elif [[ -e $FIXTURE/created ]]; then
+      if [[ $* == *--jq* ]]; then echo true; else echo '{"isDraft":true,"assets":[]}'; fi
+    else exit 1; fi ;;
+  create) echo create >> "$FIXTURE/calls"; touch "$FIXTURE/created" ;;
+  upload) echo upload >> "$FIXTURE/calls"; [[ $MODE != upload-failure ]]; if [[ $MODE == missing ]]; then [[ $* != *--clobber* ]]; fi ;;
+  edit) echo edit >> "$FIXTURE/calls" ;;
+  download)
+    shift 3
+    while (( $# )); do
+      case $1 in
+        --pattern) name=$2; shift 2 ;;
+        --dir) out=$2; shift 2 ;;
+        *) exit 1 ;;
+      esac
+    done
+    if [[ $MODE == different ]]; then echo different > "$out/$name"; else cp "$FIXTURE/dist/$name" "$out/$name"; fi ;;
+  *) exit 1 ;;
+esac
+`, 0700)
+			cmd := exec.Command("bash", "-e", "-o", "pipefail", "-c", script)
+			cmd.Dir = dir
+			cmd.Env = append(os.Environ(), "PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"), "FIXTURE="+dir, "TAG=v0.10.1", "APPROVED_SHA="+macCommit, "TAG_SHA="+tc.tagSHA, "MODE="+tc.mode, "RUNNER_TEMP="+dir)
+			out, err := cmd.CombinedOutput()
+			calls, _ := os.ReadFile(filepath.Join(dir, "calls"))
+			if (err == nil) != tc.pass || string(calls) != tc.want {
+				t.Errorf("success=%v, calls=%q, want %v %q: %s", err == nil, calls, tc.pass, tc.want, out)
+			}
+		})
+	}
+}

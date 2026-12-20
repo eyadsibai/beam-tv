@@ -95,10 +95,11 @@ func protectedTestMain(file *ast.File, dir string) bool {
 		if !ok || f.Recv != nil || f.Name.Name != "TestMain" || f.Body == nil {
 			continue
 		}
+		if f.Type.Params == nil || len(f.Type.Params.List) != 1 || len(f.Type.Params.List[0].Names) != 1 {
+			continue
+		}
+		runner := f.Type.Params.List[0].Names[0].Name
 		for _, statement := range f.Body.List {
-			if loop, ok := statement.(*ast.RangeStmt); ok && discoveryEnvironmentLoop(loop, imports) {
-				return true
-			}
 			// Detect an early test run even inside a conditional statement.
 			ran := false
 			ast.Inspect(statement, func(n ast.Node) bool {
@@ -106,7 +107,7 @@ func protectedTestMain(file *ast.File, dir string) bool {
 					return false
 				}
 				if selector, ok := n.(*ast.SelectorExpr); ok && selector.Sel.Name == "Run" {
-					if id, ok := selector.X.(*ast.Ident); ok && id.Name == "m" {
+					if id, ok := selector.X.(*ast.Ident); ok && id.Name == runner {
 						ran = true
 					}
 				}
@@ -114,6 +115,11 @@ func protectedTestMain(file *ast.File, dir string) bool {
 			})
 			if ran {
 				return false
+			}
+			// A map's iteration order is unspecified. No test may run within
+			// the environment loop, even after its per-entry setter.
+			if loop, ok := statement.(*ast.RangeStmt); ok && discoveryEnvironmentLoop(loop, imports) {
+				return true
 			}
 			// A conditional call may be skipped on the ordinary test path.
 			// Inspect unconditional statements, including os.Exit(helper.Main(m)).
@@ -228,23 +234,27 @@ func TestEveryGoTestPackageDisablesDiscovery(t *testing.T) {
 
 func TestDiscoveryGuardFixtures(t *testing.T) {
 	for _, tc := range []struct {
-		name, imports, body string
-		want                bool
+		name, param, imports, body string
+		want                       bool
 	}{
-		{"bare run", `"os"`, `os.Exit(m.Run())`, false},
-		{"comment only", `"os"`, `// os.Setenv("BEAM_NO_DISCOVERY", "1")
+		{"bare run", "m", `"os"`, `os.Exit(m.Run())`, false},
+		{"comment only", "m", `"os"`, `// os.Setenv("BEAM_NO_DISCOVERY", "1")
  os.Exit(m.Run())`, false},
-		{"wrong value", `"os"`, `os.Setenv("BEAM_NO_DISCOVERY", "0"); os.Exit(m.Run())`, false},
-		{"after run", `"os"`, `m.Run(); os.Setenv("BEAM_NO_DISCOVERY", "1")`, false},
-		{"conditional earlier run", `"os"`, `if true { m.Run() }; os.Setenv("BEAM_NO_DISCOVERY", "1"); m.Run()`, false},
-		{"conditional guard", `"os"`, `if false { os.Setenv("BEAM_NO_DISCOVERY", "1") }; m.Run()`, false},
-		{"direct", `"os"`, `os.Setenv("BEAM_NO_DISCOVERY", "1"); os.Exit(m.Run())`, true},
-		{"shared", `guard "` + testGuardImport + `"`, `guard.Main(m)`, true},
-		{"environment map", `"os"`, `for k,v:=range map[string]string{"BEAM_NO_DISCOVERY":"1"}{os.Setenv(k,v)}; m.Run()`, true},
-		{"unused map", `"os"`, `for k,v:=range map[string]string{"BEAM_NO_DISCOVERY":"1"}{_,_=k,v}; m.Run()`, false},
+		{"wrong value", "m", `"os"`, `os.Setenv("BEAM_NO_DISCOVERY", "0"); os.Exit(m.Run())`, false},
+		{"after run", "m", `"os"`, `m.Run(); os.Setenv("BEAM_NO_DISCOVERY", "1")`, false},
+		{"conditional earlier run", "m", `"os"`, `if true { m.Run() }; os.Setenv("BEAM_NO_DISCOVERY", "1"); m.Run()`, false},
+		{"conditional guard", "m", `"os"`, `if false { os.Setenv("BEAM_NO_DISCOVERY", "1") }; m.Run()`, false},
+		{"direct", "m", `"os"`, `os.Setenv("BEAM_NO_DISCOVERY", "1"); os.Exit(m.Run())`, true},
+		{"shared", "m", `guard "` + testGuardImport + `"`, `guard.Main(m)`, true},
+		{"environment map", "m", `"os"`, `for k,v:=range map[string]string{"BEAM_NO_DISCOVERY":"1"}{os.Setenv(k,v)}; m.Run()`, true},
+		{"run inside map loop", "m", `"os"`, `for k,v:=range map[string]string{"BEAM_NO_DISCOVERY":"1"}{m.Run(); os.Setenv(k,v)}`, false},
+		{"run after setter inside map loop", "m", `"os"`, `for k,v:=range map[string]string{"BEAM_NO_DISCOVERY":"1", "LANG":"C"}{os.Setenv(k,v); m.Run()}`, false},
+		{"renamed early run", "runner", `"os"`, `runner.Run(); os.Setenv("BEAM_NO_DISCOVERY", "1")`, false},
+		{"renamed protected run", "runner", `"os"`, `os.Setenv("BEAM_NO_DISCOVERY", "1"); runner.Run()`, true},
+		{"unused map", "m", `"os"`, `for k,v:=range map[string]string{"BEAM_NO_DISCOVERY":"1"}{_,_=k,v}; m.Run()`, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			source := "package fixture\nimport (\n \"testing\"\n " + tc.imports + "\n)\nfunc TestMain(m *testing.M) {\n" + tc.body + "\n}"
+			source := "package fixture\nimport (\n \"testing\"\n " + tc.imports + "\n)\nfunc TestMain(" + tc.param + " *testing.M) {\n" + tc.body + "\n}"
 			f, err := parser.ParseFile(token.NewFileSet(), "fixture_test.go", source, 0)
 			if err != nil {
 				t.Fatal(err)
