@@ -18,7 +18,7 @@ func TestExternalEmulatorRequiresActualHelperProof(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	step := proofStep(t, nativeJob(t, string(workflow), "tvs"), "Beam against the simulated LG, Samsung and Roku")
+	step := proofStep(t, nativeJob(t, string(workflow), "tvs"), "Beam against the simulated TVs and renderer")
 	_, script, ok := strings.Cut(step, "        run: ")
 	if !ok {
 		t.Fatal("missing native external TV step")

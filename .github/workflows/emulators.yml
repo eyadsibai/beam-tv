@@ -61,7 +61,7 @@ jobs:
 
       # All four must answer here, including the native external renderer contracts:
       # a device that died fails its tests instead of skipping them.
-      - name: Beam against the simulated LG, Samsung and Roku
+      - name: Beam against the simulated TVs and renderer
         env:
           BEAM_EMU_REQUIRE: "1"
           BEAM_CONTRACT_STRICT: "1"
@@ -81,13 +81,6 @@ jobs:
               exit 1
             fi
           done
-
-      - name: Beam against the renderer
-        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
-        env:
-          BEAM_EMU_REQUIRE: "1"
-          BEAM_BIN: ${{ github.workspace }}/.local/bin/beam
-        run: scripts/tv-emulator run python3 -B -m unittest -v tests/emulator/test_dlna_renderer.py
 
       - name: Logs
         if: failure()
@@ -241,12 +234,6 @@ jobs:
           cec-client -l || true
           echo "$libcec/bin" >> "$GITHUB_PATH"
           echo "BEAM_BIN=$GITHUB_WORKSPACE/.local/bin/beam" >> "$GITHUB_ENV"
-
-      - name: beam against it
-        if: ${{ !cancelled() && steps.cec_tools.outcome == 'success' }}
-        env:
-          BEAM_CEC_VIVID: "1"
-        run: python3 -B -m unittest discover -s tests/emulator -p 'test_cec*.py' -v
 
       - name: Native vivid CEC contracts
         if: ${{ !cancelled() && steps.cec_tools.outcome == 'success' }}
