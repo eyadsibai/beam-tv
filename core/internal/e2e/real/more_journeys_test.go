@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -316,5 +317,15 @@ func TestOffVolFailure(t *testing.T) {
 				t.Fatalf("got %v, want a failure with %q", err, tc.want)
 			}
 		})
+	}
+}
+
+// The README's journey counts are the lists' (#611's review found one
+// wrong).
+func TestReadmeJourneyCounts(t *testing.T) {
+	text, err := os.ReadFile(filepath.Join("..", "..", "..", "cmd", "beam-e2e-real", "README.md"))
+	check(t, err)
+	for mode, list := range map[string][]journey{"Directed LG": directedJourneys, "Directed Sonos": directedSpeakerJourneys, "Generic LG": genericJourneys} {
+		includes(t, string(text), fmt.Sprintf("| %s, %d journeys |", mode, len(list)))
 	}
 }

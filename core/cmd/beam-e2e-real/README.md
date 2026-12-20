@@ -19,7 +19,7 @@ restoration after each journey and after signals.
 | --- | --- |
 | Directed LG, 21 journeys | `BEAM_E2E_WOL=1` (IPv4 and saved unicast MAC required) |
 | Directed Sonos, 8 journeys | `BEAM_E2E_SPEAKER=<saved Sonos name>` with an already-on LG |
-| Generic LG, 30 journeys | `BEAM_E2E_GENERIC=1`; LG must already be on if WOL is not authorized |
+| Generic LG, 31 journeys | `BEAM_E2E_GENERIC=1`; LG must already be on if WOL is not authorized |
 
 The generic mode retains the simulator-only skips and additionally supports
 separately authorized journeys. Each requires its own flag:
