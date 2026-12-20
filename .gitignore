@@ -4,3 +4,4 @@ __pycache__/
 /result
 /.local/bin/beam
 /.local/bin/beam.new
+/.local/bin/.beam-installer-v1/
