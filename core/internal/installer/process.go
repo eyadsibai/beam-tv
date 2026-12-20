@@ -245,7 +245,12 @@ func runInstallerCommand(ctx context.Context, cmd *exec.Cmd, streams commandStre
 		killed = true
 		if err := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL); err != nil && !errors.Is(err, syscall.ESRCH) {
 			killErr = err
-			cmd.Process.Kill()
+		}
+		// The command may have joined a different process group. Stop the
+		// original group for its workers and the still-owned leader itself,
+		// without ever signalling the group it moved to.
+		if err := cmd.Process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
+			killErr = errors.Join(killErr, err)
 		}
 	}
 	var observeErr error
