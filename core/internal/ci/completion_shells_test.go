@@ -43,7 +43,5 @@ func TestLinuxCompletionContractsProvisionShells(t *testing.T) {
 			}
 		})
 	}
-	if strings.Contains(nativeJob(t, string(workflow), "unit"), ".github/apt-install.sh fish zsh") {
-		t.Error("the retired Python completion suite no longer needs shell provisioning")
-	}
+
 }

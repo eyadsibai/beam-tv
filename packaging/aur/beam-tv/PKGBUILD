@@ -23,8 +23,8 @@ optdepends=(
   'soco-cli: beam sonos commands beyond volume, mute and playback'
 )
 makedepends=('go')
-# Go parity and simulator tests still use these; the installed program does not.
-checkdepends=('python' 'jq' 'iproute2' 'openssl' 'dbus')
+# Native fixtures use these; the installed program does not.
+checkdepends=('jq' 'iproute2' 'openssl' 'dbus' 'git' 'nodejs' 'fish' 'zsh' 'procps-ng')
 conflicts=('beam-tv-git' 'beam-tv-bin')
 install=beam-tv.install
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")

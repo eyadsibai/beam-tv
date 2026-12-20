@@ -1,5 +1,3 @@
-__pycache__/
-.ruff_cache/
 # nix build
 /result
 /.local/bin/beam

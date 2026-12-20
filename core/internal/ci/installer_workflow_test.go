@@ -70,7 +70,7 @@ func TestDedicatedInstallerWorkflow(t *testing.T) {
 		}},
 		{"nix", "/result/lib/beam-tv/bin/beam", "      - name: Build the Nix package\n", []string{
 			"runs-on: ubuntu-latest", "uses: cachix/install-nix-action@v31", "uses: DeterminateSystems/magic-nix-cache-action@v15",
-			"sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0", "nix build", "uses: actions/setup-go@v5", "bash --version",
+			"sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0", "nix build .#checks.x86_64-linux.beam-tv", "uses: actions/setup-go@v5", "bash --version",
 		}},
 	} {
 		t.Run(check.job, func(t *testing.T) {
@@ -83,6 +83,14 @@ func TestDedicatedInstallerWorkflow(t *testing.T) {
 			step, _, _ := strings.Cut(after, "\n      - ")
 			if !strings.Contains(before, check.build) {
 				t.Error("installer acceptance must follow the artifact build")
+			}
+			if check.job == "nix" {
+				_, build, _ := strings.Cut(before, check.build)
+				step, _, _ := strings.Cut(build, "\n      - ")
+				if !strings.Contains(step+"\n", "        run: |\n          nix build .#checks.x86_64-linux.beam-tv\n") ||
+					strings.Contains(step, "nix log") || strings.Contains(step, "|| true") || strings.Contains(step, "        if:") {
+					t.Error("installer acceptance requires the exact checked artifact, including on trusted cache hits")
+				}
 			}
 			for _, want := range check.prerequisites {
 				if !strings.Contains(before, want) {
