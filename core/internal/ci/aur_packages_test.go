@@ -309,3 +309,11 @@ func TestReleaseBuildsEmbedBeamVersion(t *testing.T) {
 		}
 	}
 }
+
+func TestVersionIsDocumented(t *testing.T) {
+	for _, path := range []string{"README.md", "docs/using-beam.md", "skills/beam/SKILL.md", "site/index.html"} {
+		if text := packagingRead(t, filepath.Join(packagingRoot(t), path)); !strings.Contains(text, "beam version") {
+			t.Errorf("%s omits the installed version command", path)
+		}
+	}
+}

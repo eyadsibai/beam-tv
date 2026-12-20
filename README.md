@@ -44,7 +44,7 @@ beam tvs       # see which TV is selected
 beam status    # check its power, app and volume
 ```
 
-If setup missed your TV, try its address directly, for example `beam setup 192.168.1.20`. Run `beam doctor` to check your setup or [`beam logs`](docs/using-beam.md#the-log) to see what failed.
+If setup missed your TV, try its address directly with `beam setup <TV IP>`. Run `beam version` to identify your installed build, `beam doctor` to check your setup or [`beam logs`](docs/using-beam.md#the-log) to see what failed.
 
 ### Movie night in four lines
 
