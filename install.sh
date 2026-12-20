@@ -132,7 +132,7 @@ if [[ -L $src/.local || -L $src/.local/bin || ! -d $src/.local/bin || -L $instal
   build_failed
   exit 1
 fi
-if ! mkdir -p -m 700 "$installer_dir" ||
+if ! (umask 077; mkdir -p "$installer_dir") ||
    [[ -L $installer_dir || ! -d $installer_dir ]] ||
    ! bootstrap=$(mktemp -d "$installer_dir/bootstrap.XXXXXX"); then
   build_failed

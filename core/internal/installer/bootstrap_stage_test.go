@@ -82,6 +82,10 @@ func TestBootstrapStagesExecutableInCheckout(t *testing.T) {
 			if filepath.IsAbs(stage) {
 				wantAbsent(t, filepath.Dir(stage))
 			}
+			info, err := os.Stat(f.srcPath(capabilityDir))
+			if err != nil || info.Mode().Perm() != 0o700 {
+				t.Errorf("bootstrap capability directory must be private: %v (%v)", info, err)
+			}
 			wantFile(t, f.srcPath(beamRel), "old beam\n")
 			wantAbsent(t, f.homePath(".local"))
 		})
@@ -211,7 +215,7 @@ if [ "$FAIL_STAGE" = build ]; then exit 7; fi
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, bash, "--noprofile", "--norc", "-euo", "pipefail", "-c", script, "fixture", "--build-only")
+	cmd := exec.CommandContext(ctx, bash, "--noprofile", "--norc", "-euo", "pipefail", "-c", "umask 000\n"+script, "fixture", "--build-only")
 	cmd.Dir = caller
 	cmd.Env = []string{"PATH=" + tools, "HOME=" + f.home, "TMPDIR=" + tmp, "BEAM_NO_DISCOVERY=1",
 		"src=" + f.src, "BEAM=" + f.srcPath(beamRel), "installer_dir=" + f.srcPath(capabilityDir), "mode=build", "invocation_dir=" + caller,
