@@ -317,3 +317,11 @@ func TestVersionIsDocumented(t *testing.T) {
 		}
 	}
 }
+
+func TestNixVersionNamesRevision(t *testing.T) {
+	flake := packagingRead(t, filepath.Join(packagingRoot(t), "flake.nix"))
+	declaration := regexp.MustCompile(`(?m)^\s*version = [^;]+;`).FindString(flake)
+	if !strings.Contains(declaration, "self.shortRev") || !strings.Contains(declaration, "self.dirtyShortRev") || strings.Contains(declaration, "lastModifiedDate") {
+		t.Errorf("Nix version does not identify its commit: %q", declaration)
+	}
+}

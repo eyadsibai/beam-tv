@@ -129,3 +129,55 @@ func TestForgetCleansInterruptedCopies(t *testing.T) {
 		t.Error("forget left an interrupted settings copy")
 	}
 }
+
+func TestInterruptedCleanupSkipsReadOnlySymlinkDestination(t *testing.T) {
+	home := sandbox(t)
+	for _, readonly := range []bool{true, false} {
+		name := "writable"
+		if readonly {
+			name = "read-only"
+		}
+		t.Run(name, func(t *testing.T) {
+			if readonly && os.Getuid() == 0 {
+				t.Skip("root can write a read-only file")
+			}
+			// A store-like external directory is writable in this fixture so that
+			// touching a matching file is observable even without a real Nix store.
+			destination := filepath.Join(home, name, "config")
+			write(t, destination, "BEAM_TV_a='lg 192.0.2.1'\n")
+			if readonly {
+				if err := os.Chmod(destination, 0444); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := os.MkdirAll(ConfigDir(), 0700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(destination, ConfigFile()); err != nil {
+				t.Fatal(err)
+			}
+			defer os.Remove(ConfigFile())
+			if ConfigWritable() == readonly {
+				t.Fatal("fixture permissions are wrong")
+			}
+			write(t, LearnedFile(), "A=1\n")
+			external, err := beside(destination, "external file", 0600)
+			if err != nil {
+				t.Fatal(err)
+			}
+			learned, err := beside(LearnedFile(), "interrupted learned", 0600)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := UseTV("a"); err != nil {
+				t.Fatal(err)
+			}
+			if exists(external) != readonly {
+				t.Errorf("external copy exists=%v, want %v", exists(external), readonly)
+			}
+			if exists(learned) {
+				t.Error("learned-file copy remains")
+			}
+		})
+	}
+}

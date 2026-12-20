@@ -14,25 +14,30 @@ func Current() string {
 		return release
 	}
 	if info, ok := debug.ReadBuildInfo(); ok {
-		if info.Main.Version != "" && info.Main.Version != "(devel)" {
-			return info.Main.Version
+		return buildVersion(info)
+	}
+	return "devel"
+}
+
+func buildVersion(info *debug.BuildInfo) string {
+	if info.Main.Version != "" && info.Main.Version != "(devel)" {
+		return info.Main.Version
+	}
+	rev, modified := "", false
+	for _, setting := range info.Settings {
+		switch setting.Key {
+		case "vcs.revision":
+			rev = setting.Value[:min(len(setting.Value), 12)]
+		case "vcs.modified":
+			modified = setting.Value == "true"
 		}
-		rev, modified := "", false
-		for _, setting := range info.Settings {
-			switch setting.Key {
-			case "vcs.revision":
-				rev = setting.Value[:min(len(setting.Value), 12)]
-			case "vcs.modified":
-				modified = setting.Value == "true"
-			}
+	}
+	if rev != "" {
+		v := "devel-" + rev
+		if modified {
+			v += "+dirty"
 		}
-		if rev != "" {
-			v := "devel-" + rev
-			if modified {
-				v += "+dirty"
-			}
-			return v
-		}
+		return v
 	}
 	return "devel"
 }

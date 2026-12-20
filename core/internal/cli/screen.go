@@ -638,7 +638,7 @@ func (c *command) peekIn(ctx context.Context, sh peeker, mpv string, every time.
 		if stopErr != nil {
 			return 0, stopErr
 		}
-		return c.usage("mpv didn't start"), nil
+		return c.usage("mpv didn't start; beam peek needs mpv with --input-ipc-client support"), nil
 	}
 	defer func() {
 		if stopErr := stopPeekViewer(viewer, observation); err == nil && stopErr != nil {

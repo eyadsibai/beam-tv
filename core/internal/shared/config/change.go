@@ -62,6 +62,11 @@ func beginChange() (*change, error) {
 		return nil, err
 	}
 	for _, file := range c.files {
+		// A read-only config can resolve into a large external store. Beam
+		// never writes there, so do not enumerate it to find our temp files.
+		if file != c.sources[LearnedFile()] && !ConfigWritable() {
+			continue
+		}
 		if err := clearInterruptedWrites(file.path); err != nil {
 			return nil, err
 		}
@@ -372,6 +377,9 @@ func changeHeld(do func(*change) error) error {
 // belong to this recovery. Preserve unrelated backups, directories and links.
 func clearInterruptedWrites(path string) error {
 	dir, prefix := filepath.Dir(path), "."+filepath.Base(path)+"."
+	if !writable(dir) {
+		return nil
+	}
 	entries, err := os.ReadDir(dir)
 	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, fs.ErrPermission) {
 		return nil

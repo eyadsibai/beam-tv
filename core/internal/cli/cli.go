@@ -398,6 +398,19 @@ func isScene(word string) bool {
 	return err == nil && st.Mode().IsRegular()
 }
 
+// devmodeHelp handles help before a developer-mode operation can contact the TV,
+// renew a session, write a token or start a graphical manager.
+func (b *beam) devmodeHelp(words []string) bool {
+	if len(words) > 0 && words[0] == "tv" {
+		words = words[1:]
+	}
+	if len(words) < 2 || words[0] != "devmode" || !slices.ContainsFunc(words[1:], func(word string) bool { return word == "--help" || word == "-h" }) {
+		return false
+	}
+	fmt.Fprintln(b.stdout, "usage: beam devmode [renew [--quiet] | status | fetch | set <token> | gui]")
+	return true
+}
+
 func (b *beam) run(ctx context.Context, args []string) int {
 	words, ok := b.options(args)
 	b.words = words
@@ -414,15 +427,12 @@ func (b *beam) run(ctx context.Context, args []string) int {
 		fmt.Fprintln(b.stdout, "Beam "+version.Current())
 		return 0
 	}
-	if len(words) == 2 && (words[1] == "--help" || words[1] == "-h") {
-		switch words[0] {
-		case "menu":
-			fmt.Fprintln(b.stdout, "usage: beam menu [install|remove|print]")
-			return 0
-		case "devmode":
-			fmt.Fprintln(b.stdout, "usage: beam devmode [renew [--quiet] | status | fetch | set <token> | gui]")
-			return 0
-		}
+	if b.devmodeHelp(words) {
+		return 0
+	}
+	if len(words) == 2 && words[0] == "menu" && (words[1] == "--help" || words[1] == "-h") {
+		fmt.Fprintln(b.stdout, "usage: beam menu [install|remove|print]")
+		return 0
 	}
 	if len(words) == 1 && words[0] == "--widget-status" {
 		return b.widgetStatus(ctx)
@@ -466,6 +476,9 @@ func (b *beam) run(ctx context.Context, args []string) int {
 		}
 	}
 	b.words = words
+	if b.devmodeHelp(words) {
+		return 0
+	}
 	if len(words) > 0 && words[0] == "scenes" { // before the TV: it needs none, nor one that's there
 		return b.listScenes()
 	}

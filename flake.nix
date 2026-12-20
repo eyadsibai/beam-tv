@@ -12,7 +12,7 @@
       systems = [ "x86_64-linux" "aarch64-linux" "x86_64-darwin" "aarch64-darwin" ];
       nixpkgsFor = system: if system == "x86_64-darwin" then nixpkgs-x86_64-darwin else nixpkgs;
       forAllSystems = f: nixpkgs.lib.genAttrs systems (system: f (nixpkgsFor system).legacyPackages.${system});
-      version = "0-unstable-${nixpkgs.lib.substring 0 8 (self.lastModifiedDate or "19700101")}";
+      version = self.shortRev or (self.dirtyShortRev or "devel");
 
       # The Go program (core/): one program, beam, with compatibility names. Standard library only,
       # so there's nothing to vendor.
