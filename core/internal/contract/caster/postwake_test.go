@@ -15,7 +15,7 @@ import (
 // caster must keep looking rather than give up after its first retry.
 func TestLGCastFindsLateRendererAfterWake(t *testing.T) {
 	f := bareFixture(t)
-	sim, err := lg.Start(lg.Options{Host: contract.Loopback(t, lg.Ports...), DLNA: true, DLNAWakeDelay: 14 * time.Second})
+	sim, err := lg.Start(lg.Options{Host: contract.Loopback(t, lg.Ports...), DLNA: true, DLNAWakeDelay: 35 * time.Second})
 	must(t, err)
 	t.Cleanup(func() { must(t, sim.Close()) })
 	f.configure(tvConfig{"living", "lg " + sim.Host()})
@@ -26,14 +26,18 @@ func TestLGCastFindsLateRendererAfterWake(t *testing.T) {
 		t.Fatalf("pair LG simulator: %+v", r)
 	}
 	must(t, sim.Set(object{"power": "off"}))
+	woke := time.Now()
 	must(t, sim.Set(object{"power": "on"}))
 	if r := f.Beam("status"); r.Code != 0 || !strings.Contains(r.Out, "Active") {
 		t.Fatalf("LG must report Active after wake: %+v", r)
 	}
 	f.ok("play", f.video("postwake.mp4", nil, nil))
-	st := f.untilFor(45*time.Second, object{"state": func(v any) bool { return v == "playing" || v == "error" }})
+	st := f.untilFor(65*time.Second, object{"state": func(v any) bool { return v == "playing" || v == "error" }})
 	if st["state"] != "playing" {
 		t.Fatalf("cast did not wait for the LG renderer: %v", st)
+	}
+	if elapsed := time.Since(woke); elapsed < 35*time.Second {
+		t.Errorf("renderer accepted a cast before the simulated 35-second delay: %s", elapsed)
 	}
 	if got := count(sim.State().DLNA.Actions, "SetAVTransportURI"); got != 1 {
 		t.Errorf("renderer loaded the video %d times, want once", got)

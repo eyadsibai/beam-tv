@@ -457,7 +457,7 @@ func TestGridRetryLeavesOnlyUnsentEdits(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			tv := &fakePlex{g: layoutsOf("cdp-30")[0].g, r: tc.r, c: tc.c, memo: -1, typed: []rune(tc.initial)}
 			base, sock := onTV(t, tv, nil)
-			refusal := tvError{"capture refused"}
+			refusal := tvError{text: "capture refused"}
 			// The highlight starts on the first edit's key. Every capture after
 			// the initial one follows one ENTER, irrespective of scheduling.
 			captures := 0
@@ -503,7 +503,7 @@ func TestGridRetryLeavesOnlyUnsentEdits(t *testing.T) {
 func TestGridRetryKeepsEditWhenPrePressCaptureFails(t *testing.T) {
 	tv := &fakePlex{g: layoutsOf("cdp-30")[0].g, memo: -1}
 	base, sock := onTV(t, tv, nil)
-	refusal := tvError{"capture refused"}
+	refusal := tvError{text: "capture refused"}
 	captures := 0
 	call := func(uri string) (*py.Object, error) {
 		captures++
@@ -577,7 +577,7 @@ func TestGridRetryAfterPrimeClear(t *testing.T) {
 	g := layoutsOf("amazon")[0].g
 	tv := &fakePlex{g: g, r: g.B, c: 4, memo: -1, typed: []rune("old")}
 	base, sock := onTV(t, tv, nil)
-	refusal := tvError{"capture refused after Clear"}
+	refusal := tvError{text: "capture refused after Clear"}
 	captures := 0
 	call := func(uri string) (*py.Object, error) {
 		captures++
@@ -620,7 +620,7 @@ func TestGridRetryKeepsLetterWhenToggleCaptureFails(t *testing.T) {
 	en := layoutNamed(layouts, "en")
 	tv := &fakePlex{g: en, r: en.B, memo: -1, layouts: layouts}
 	base, sock := onTV(t, tv, nil)
-	refusal := tvError{"capture refused after toggle"}
+	refusal := tvError{text: "capture refused after toggle"}
 	captures := 0
 	call := func(uri string) (*py.Object, error) {
 		captures++

@@ -807,3 +807,37 @@ func TestSetMute_LandInOrder(t *testing.T) {
 		}
 	}
 }
+
+func TestAudioWritesRefusedUntilReadyAfterWake(t *testing.T) {
+	simtest.Turn(t)
+	for _, quick := range []bool{false, true} {
+		t.Run(strconv.FormatBool(quick), func(t *testing.T) {
+			s, err := Start(Options{AudioWakeDelay: 3 * time.Second})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer s.Close()
+			if err := s.Set(map[string]any{"power": "off", "quick_start": quick}); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.Set(map[string]any{"power": "on"}); err != nil {
+				t.Fatal(err)
+			}
+			c := dial(t, s)
+			c.Send(request("audio/getVolume", "{}"))
+			hear(t, c, `"volume": 12`)
+			for _, r := range []string{request("audio/setVolume", `{"volume":20}`), request("audio/volumeUp", "{}"), request("audio/volumeDown", "{}"), request("audio/setMute", `{"mute":true}`)} {
+				c.Send(r)
+				hear(t, c, "19 Invalid")
+			}
+			if st := s.State(); st.Volume != 12 || st.Muted {
+				t.Errorf("refused writes changed audio: %d %v", st.Volume, st.Muted)
+			}
+			eventually(t, "audio service ready", func() bool {
+				c.Send(request("audio/setVolume", `{"volume":20}`))
+				_, err := c.Recv()
+				return err == nil && s.State().Volume == 20
+			})
+		})
+	}
+}
