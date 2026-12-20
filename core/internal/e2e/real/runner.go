@@ -42,6 +42,10 @@ type runner struct {
 	castPortFree bool
 	strict       bool
 	intent       Intent
+	// withholdMAC is a generic run without wake permission: its scratch
+	// profile has no MAC, and savedMAC is the one the real profile had.
+	withholdMAC bool
+	savedMAC    string
 }
 
 func prepare(ctx context.Context, intent Intent, sources Sources, parent string) (r *runner, err error) {
@@ -107,6 +111,7 @@ func prepare(ctx context.Context, intent Intent, sources Sources, parent string)
 	// Without explicit wake permission, even an application that tries
 	// to wake a sleeping television must have no MAC in its profile.
 	if intent.generic && !intent.wake {
+		r.withholdMAC, r.savedMAC = true, r.selection.TV.MAC
 		r.selection.TV.MAC = ""
 		if err = r.setSpeakerLink(""); err != nil {
 			return r, err
@@ -336,6 +341,9 @@ func (r *runner) verifySelection(ctx context.Context, env map[string]string) err
 	if err != nil {
 		return err
 	}
+	if profiles, err = r.withholdLearnedMAC(ctx, env, profiles); err != nil {
+		return err
+	}
 	tv := r.selection.TV
 	got, ok := profiles.TVs[tv.Name]
 	tvMatches := ok && len(profiles.TVs) == 1 && got.Kind == "lg" && got.Host == tv.Host &&
@@ -357,6 +365,27 @@ func (r *runner) verifySelection(ctx context.Context, env map[string]string) err
 		return errors.New("scratch config must identify only the authorized Sonos and LG at their unchanged addresses and expected speaker link")
 	}
 	return nil
+}
+
+// withholdLearnedMAC keeps a generic run without wake permission free of a
+// MAC. After each connection Beam saves the MAC it finds in this computer's
+// neighbour table for the TV's address into the profile it used, here the
+// scratch one. When that is the only change, write the profile without it
+// again and read it back. A MAC that isn't the saved one means another
+// device answers at the selected address: refuse that.
+func (r *runner) withholdLearnedMAC(ctx context.Context, env map[string]string, profiles acceptance.Profiles) (acceptance.Profiles, error) {
+	tv := r.selection.TV
+	got, ok := profiles.TVs[tv.Name]
+	if !r.withholdMAC || tv.MAC != "" || !ok || got.MAC == "" || len(profiles.TVs) != 1 || got.Kind != "lg" || got.Host != tv.Host {
+		return profiles, nil
+	}
+	if r.savedMAC != "" && config.NormMAC(got.MAC) != config.NormMAC(r.savedMAC) {
+		return profiles, errors.New("the selected LG's address answered with a different MAC from the saved one")
+	}
+	if err := r.setSpeakerLink(r.speakerLink); err != nil {
+		return profiles, err
+	}
+	return r.readProfiles(ctx, r.beam, env)
 }
 
 // start is the only path for a journey or restore command. Its allowlist

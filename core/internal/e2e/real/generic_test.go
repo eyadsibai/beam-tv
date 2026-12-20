@@ -14,6 +14,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 	"github.com/eyadsibai/beam-tv/core/internal/sim/lg"
 )
 
@@ -239,5 +241,56 @@ func TestGenericExternalProxyExceptionIsCommandLocal(t *testing.T) {
 		r.intent.generic = false
 		same(t, optionalPublicDomain(r, tc.args), "")
 		r.intent.generic = true
+	}
+}
+
+// On a real LAN, every successful LG connection makes Beam save the MAC it
+// finds in the neighbour table into the scratch profile. The generic run
+// without wake permission withholds the MAC, so it must take that learned
+// MAC out again rather than refuse every command after the first (#611).
+func TestGenericWithoutWakeWithholdsTheLearnedMAC(t *testing.T) {
+	for _, tc := range []struct{ name, learned, refusal string }{
+		{"saved MAC", lg.DefaultMAC, ""},
+		{"saved MAC in capitals", strings.ToUpper(lg.DefaultMAC), ""},
+		{"another device's MAC", "02:00:00:00:00:99", "a different MAC"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := setupFake(t)
+			before := f.tv.State()
+			intent, err := ParseIntent(lookup(genericIntentEnv(f.tv.Host(), f.intent.artifact)))
+			check(t, err)
+			profile := ""
+			cases := []journey{{"learned_mac", func(ctx context.Context, r *runner, _ io.Writer) error {
+				path := filepath.Join(r.root, "config", "beam", "config")
+				learned := "BEAM_TV=living\nBEAM_TV_living=" + py.ShellQuote("lg "+f.tv.Host()+" mac="+tc.learned) + "\n"
+				if err := config.WritePrivate(path, []byte(learned)); err != nil {
+					return err
+				}
+				if err := r.Run(ctx, "vol", "42"); err != nil {
+					return err
+				}
+				data, err := os.ReadFile(path)
+				profile = string(data)
+				return err
+			}}}
+			var out, diag bytes.Buffer
+			err = runJourneys(context.Background(), intent, f.sources, f.parent, &out, &diag, cases)
+			if tc.refusal == "" {
+				if err != nil {
+					t.Fatalf("the learned MAC stopped the run: %v\n%s\n%s", err, out.String(), diag.String())
+				}
+				includes(t, out.String(), "PASS learned_mac")
+				if strings.Contains(strings.ToLower(profile), "mac=") {
+					t.Fatalf("the scratch profile kept the learned MAC: %q", profile)
+				}
+			} else {
+				if err == nil {
+					t.Fatal("a different device's MAC at the selected address was accepted")
+				}
+				includes(t, err.Error(), tc.refusal)
+				same(t, f.tv.State().Volume, before.Volume)
+			}
+			f.verify(t, before)
+		})
 	}
 }
