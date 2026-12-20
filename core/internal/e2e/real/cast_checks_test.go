@@ -36,6 +36,9 @@ type castFixture struct {
 	index    int
 	moveLag  time.Duration // after a load, cast status stands this long (#606's item 4)
 	noMove   bool          // cast next, prev and jump don't move the queue
+	seekLag  time.Duration // beam seek starts the seek this long after it's run
+	seekTook time.Duration // and the TV takes this long to do it, playing on from the target
+	landOff  int           // the seek lands this far off its target
 }
 
 func newCastFixture() *castFixture {
@@ -125,6 +128,7 @@ func (f *castFixture) okWithin(_ context.Context, _ time.Duration, args ...strin
 		if f.noSeek {
 			break
 		}
+		f.clock = f.clock.Add(f.seekLag)
 		at := f.position()
 		var by int
 		if _, err := fmt.Sscan(args[1], &by); err != nil {
@@ -135,7 +139,8 @@ func (f *castFixture) okWithin(_ context.Context, _ time.Duration, args ...strin
 		} else {
 			at = by
 		}
-		f.base, f.since = at, f.clock
+		f.base, f.since = at+f.landOff, f.clock
+		f.clock = f.clock.Add(f.seekTook)
 	}
 	return Result{}, nil
 }
@@ -284,5 +289,29 @@ func TestCastQueueMoves(t *testing.T) {
 				t.Fatalf("got %v, want a failure with %q", err, tc.want)
 			}
 		})
+	}
+}
+
+// A real LG's DLNA seek takes about 3 s, and beam seek starts it a moment
+// after the position was read: seekLands must still find the landing, and
+// still refuse a wrong one.
+func TestSeekLandsAfterASlowSeek(t *testing.T) {
+	ctx := context.Background()
+	slow := func() *castFixture {
+		f := newCastFixture()
+		f.state, f.base, f.since = "playing", 5, f.clock
+		f.seekLag, f.seekTook = time.Second, 3*time.Second
+		return f
+	}
+	for _, seek := range []struct {
+		where  string
+		target func(int) int
+	}{{"30", func(int) int { return 30 }}, {"+10", func(at int) int { return at + 10 }}, {"-5", func(at int) int { return at - 5 }}} {
+		check(t, seekLands(ctx, slow(), seek.where, seek.target))
+		f := slow()
+		f.landOff = 15
+		if err := seekLands(ctx, f, seek.where, seek.target); err == nil || !strings.Contains(err.Error(), "to land") {
+			t.Fatalf("beam seek %s landing 15 s off passed: %v", seek.where, err)
+		}
 	}
 }

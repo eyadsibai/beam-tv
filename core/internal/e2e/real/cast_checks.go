@@ -114,8 +114,11 @@ func followsTheClock(ctx context.Context, tv castTV, span time.Duration) error {
 }
 
 // seekLands runs beam seek and checks where cast status says it is: at
-// target, plus the time since the seek, within castSlack.
+// target, plus the time since it was read before the seek, within
+// castSlack. The clock starts before that read: the seek itself takes time
+// (about 3 s on a real LG), and the video plays on from its target meanwhile.
 func seekLands(ctx context.Context, tv castTV, where string, target func(position int) int) error {
+	sought := tv.now()
 	at, err := tv.castStatus(ctx)
 	if err != nil {
 		return err
@@ -124,7 +127,6 @@ func seekLands(ctx context.Context, tv castTV, where string, target func(positio
 	if _, err = tv.okWithin(ctx, 60*time.Second, "seek", where); err != nil {
 		return err
 	}
-	sought := tv.now()
 	_, err = pollCast(ctx, tv, 20*time.Second, "beam seek "+where+" to land", func(s castSnapshot) (bool, error) {
 		since := int(tv.now().Sub(sought) / time.Second)
 		return s.State == "playing" && s.Position >= want-castSlack && s.Position <= want+since+castSlack, nil
