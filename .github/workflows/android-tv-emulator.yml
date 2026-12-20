@@ -1,8 +1,7 @@
 # beam against a real Google TV: an emulator (Google's google-tv system image, which ships the
 # Android TV Remote Service), paired and driven by the real beam commands, with each result
-# checked inside the TV over adb. The Python client runs twice with its saved home; the
-# native client pairs and then strictly reuses its key, in the same private loopback-only
-# network. Keep the Python client until the native client passes on the actual SDK emulator.
+# checked inside the TV over adb. The native client pairs and then strictly reuses its key
+# in the same private loopback-only network.
 name: Android TV emulator
 
 on:
@@ -11,10 +10,7 @@ on:
     paths:
       - .local/bin/beam
       - core/**
-      - tests/contract/**
-      - .local/share/beam/tvcommon.py
       - scripts/android-tv-emulator
-      - tests/emulator/**
       - .github/workflows/android-tv-emulator.yml
   workflow_dispatch:
     inputs:
@@ -55,7 +51,6 @@ jobs:
       BEAM_ATV_ABI: ${{ inputs.abi || 'x86' }}
     steps:
       - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
       # beam, which does the TV's commands
       - uses: actions/setup-go@v5
         with:
@@ -85,7 +80,6 @@ jobs:
         run: |
           export BEAM_ATV_CACHE="$HOME/.cache/beam-atv-emulator"
           scripts/android-tv-emulator setup
-          uvx --with pytest pytest --version
           (cd core && go build -o ../.local/bin/beam ./cmd/beam)
           echo "BEAM_ATV_CACHE=$BEAM_ATV_CACHE" >> "$GITHUB_ENV"
           echo "BEAM_BIN=$GITHUB_WORKSPACE/.local/bin/beam" >> "$GITHUB_ENV"
@@ -98,9 +92,9 @@ jobs:
           path: ~/.cache/beam-atv-emulator/downloads
           key: atv-emulator-downloads-${{ hashFiles('scripts/android-tv-emulator') }}
 
-      # A single namespace owns the emulator and ADB server, both Python runs,
-      # both Go runs, and diagnostics/cleanup. Failure to isolate is fatal.
-      - name: Android emulator parity in sealed loopback
+      # A single namespace owns the emulator and ADB server, both native runs,
+      # and diagnostics/cleanup. Failure to isolate is fatal.
+      - name: Android emulator in sealed loopback
         id: parity
         run: |
           BEAM_PROOF_PARENT_NET="$(readlink /proc/self/ns/net)"
@@ -122,7 +116,7 @@ jobs:
           test "$actual_net" != "$BEAM_PROOF_PARENT_NET"
           awk '/^(CapEff|CapPrm|CapInh|CapAmb):/ {if ($2 != "0000000000000000") exit 1; n++} END {if (n != 4) exit 1}' /proc/self/status
           awk '/^NoNewPrivs:/ {ok=($2==1)} END {exit !ok}' /proc/self/status
-          export UV_OFFLINE=1 GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local BEAM_CONTRACT_STRICT=1
+          export GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local BEAM_CONTRACT_STRICT=1
           # ADB treats only a missing hostname or literal localhost as local
           # for daemon startup. Its numeric loopback socket cannot autostart.
           export ADB_SERVER_SOCKET=tcp:localhost:5037
@@ -130,8 +124,8 @@ jobs:
           mkdir -m 700 "$XDG_RUNTIME_DIR"
           unset DBUS_SESSION_BUS_ADDRESS DBUS_SYSTEM_BUS_ADDRESS
           # Both the emulator console and adb use HOME for their auth token.
-          # Keep the SDK and both old/native clients in the same owned home;
-          # never let the SDK use the runner's ambient console token.
+          # Keep the SDK in its owned home; never let it use the runner's
+          # ambient console token. Go keeps its separate build/test HOME.
           emulator_home="$BEAM_ATV_CACHE/android-home"
           home_owned() {
             [[ -d "$BEAM_ATV_CACHE" && ! -L "$BEAM_ATV_CACHE" && -O "$BEAM_ATV_CACHE" && -d "$emulator_home" && ! -L "$emulator_home" && -O "$emulator_home" && $(realpath -e "$emulator_home") == "$emulator_home" ]]
@@ -230,28 +224,17 @@ jobs:
           a shell dumpsys power | grep -E 'mWakefulness=' || true
           a shell dumpsys audio | sed -n '/- STREAM_MUSIC:/,/- STREAM_ALARM/p' || true
 
-          # Re-run the Python client with its saved home as before (it may re-pair).
-          # The native second run requires the saved pairing. A failed first run skips
-          # only that client's second run, not the other client.
+          # The second run strictly requires the saved pairing. Both completions
+          # must be recorded before the sealed run succeeds.
           mark() {
             printf '%s\n' "$1" >> "$BEAM_ATV_PROOF_FILE"
             printf 'external client completed: %s\n' "$1"
           }
           result=0
           if ! token_private; then echo "invalid emulator console token metadata"; exit 1; fi
-          if HOME="$emulator_home" BEAM_EMULATOR=1 BEAM_EMULATOR_HOME="$RUNNER_TEMP/beam-emulator-python" uvx --with pytest pytest -v -rs tests/emulator; then
-            mark python-pair
-            if ! token_private; then echo "invalid emulator console token metadata"; exit 1; fi
-            if HOME="$emulator_home" BEAM_EMULATOR=1 BEAM_EMULATOR_HOME="$RUNNER_TEMP/beam-emulator-python" uvx --with pytest pytest -v -rs tests/emulator; then
-              mark python-saved-home
-            else
-              result=1
-            fi
-          else
-            result=1
-          fi
           if (cd core && BEAM_ANDROID_EMULATOR_TEST=1 BEAM_EMULATOR_HOME="$RUNNER_TEMP/beam-emulator-go" go test -race -count=1 -v ./internal/contract/androidemulator -run '^TestAndroidSDKEmulator$'); then
             mark go-pair
+            if ! token_private; then echo "invalid emulator console token metadata"; exit 1; fi
             if (cd core && BEAM_ANDROID_EMULATOR_TEST=1 BEAM_ANDROID_EMULATOR_REUSE_ONLY=1 BEAM_EMULATOR_HOME="$RUNNER_TEMP/beam-emulator-go" go test -race -count=1 -v ./internal/contract/androidemulator -run '^TestAndroidSDKEmulator$'); then
               mark go-reuse
             else
@@ -275,9 +258,9 @@ jobs:
               done
               exec unshare --user --map-user="$1" --map-group="$2" -- setpriv --no-new-privs bash -euo pipefail "$3" </dev/null
             ' bash "$(id -u)" "$(id -g)" "$payload"
-          # A successful child exit cannot substitute for four completed tests.
-          if [[ $(<"$proof") != $'python-pair\npython-saved-home\ngo-pair\ngo-reuse\ncomplete' ]]; then
-            echo "::error::Android parity payload did not complete all four client runs"
+          # A successful child exit cannot substitute for both completed tests.
+          if [[ $(<"$proof") != $'go-pair\ngo-reuse\ncomplete' ]]; then
+            echo "::error::Android native payload did not complete pairing and saved-key reuse"
             exit 1
           fi
 

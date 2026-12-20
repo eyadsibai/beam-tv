@@ -61,18 +61,26 @@ jobs:
 
       # All four must answer here, including the native external renderer contracts:
       # a device that died fails its tests instead of skipping them.
-      - name: Beam against the simulated LG, Samsung and Roku
+      - name: Beam against the simulated TVs and renderer
         env:
           BEAM_EMU_REQUIRE: "1"
           BEAM_CONTRACT_STRICT: "1"
-        run: BEAM_BIN="$PWD/.local/bin/beam" scripts/tv-emulator run bash -c 'cd core && go test -race -count=1 -v ./internal/contract/emulator'
-
-      - name: Beam against the renderer
-        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
-        env:
-          BEAM_EMU_REQUIRE: "1"
-          BEAM_BIN: ${{ github.workspace }}/.local/bin/beam
-        run: scripts/tv-emulator run python3 -B -m unittest -v tests/emulator/test_dlna_renderer.py
+        run: |
+          set -euo pipefail
+          proof="$(mktemp "$RUNNER_TEMP/beam-emulator-helpers.XXXXXX")"
+          trap 'rm -f -- "$proof"' EXIT
+          BEAM_BIN="$PWD/.local/bin/beam" scripts/tv-emulator run bash -c 'cd core && go test -race -count=1 -v ./internal/contract/emulator' | tee "$proof"
+          for test in \
+            TestEmulatorClientHomeDropsAmbientTargets \
+            TestEmulatorClientNeedMissingDeviceVerdict \
+            TestEmulatorClientQuietOutputHasDeadline \
+            TestEmulatorClientEOFIsImmediateAndStable \
+            TestEmulatorClientFindsRequestedCompleteLine; do
+            if [[ $(grep -Ec "^--- PASS: $test \([0-9]+(\.[0-9]+)?s\)$" "$proof") != 1 ]] || grep -Eq "^--- SKIP: $test \(" "$proof"; then
+              echo "::error::missing actual helper proof for $test"
+              exit 1
+            fi
+          done
 
       - name: Logs
         if: failure()
@@ -226,12 +234,6 @@ jobs:
           cec-client -l || true
           echo "$libcec/bin" >> "$GITHUB_PATH"
           echo "BEAM_BIN=$GITHUB_WORKSPACE/.local/bin/beam" >> "$GITHUB_ENV"
-
-      - name: beam against it
-        if: ${{ !cancelled() && steps.cec_tools.outcome == 'success' }}
-        env:
-          BEAM_CEC_VIVID: "1"
-        run: python3 -B -m unittest discover -s tests/emulator -p 'test_cec*.py' -v
 
       - name: Native vivid CEC contracts
         if: ${{ !cancelled() && steps.cec_tools.outcome == 'success' }}
