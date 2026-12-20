@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -28,14 +29,20 @@ var directedJourneys = []journey{
 	{"key_presses", keyPresses},
 	{"remote_in_a_terminal", remoteInTerminal},
 	{"notify", notify},
+	{"notify_in_arabic", notifyArabic},
 	{"device_first_t_beam_tv_and_use", deviceFirst},
 	{"web_tvs_needs_the_token", webTVsNeedsToken},
 	{"youtube_search_on_tv", youtubeSearch},
-	{"power_off_then_status_and_pipe_say_off", powerOffAndWake},
-	{"power_on_with_wake_on_lan", powerOffAndWake},
+	{"private_input_stays_out_of_the_log", privateInput},
+	// The casts come before the power journeys: right after a wake the
+	// LG's DLNA renderer takes 30-40 s to answer (#606), which the one
+	// cast after them is for.
 	{"cast_a_file_and_stop", castFile},
 	{"cast_a_link_and_stop", castLink},
 	{"web_cast_with_the_token", webCast},
+	{"power_off_then_status_and_pipe_say_off", powerOffAndWake},
+	{"power_on_with_wake_on_lan", powerOffAndWake},
+	{"cast_right_after_wake_on_lan", castRightAfterWake},
 }
 
 type skipped struct{ reason string }
@@ -205,21 +212,68 @@ func muteAndUnmute(ctx context.Context, r *runner, diagnostic io.Writer) error {
 	return nil
 }
 
-func sleepTimerCancel(ctx context.Context, r *runner, _ io.Writer) error {
-	// No timer is armed on physical equipment: an abrupt kill could
-	// otherwise leave it to fire after the acceptance run.
+func sleepTimerCancel(ctx context.Context, r *runner, diagnostic io.Writer) error {
+	name := r.selection.TV.Name
 	result, err := r.ok(ctx, "tv", "off", "--cancel")
 	if err != nil {
 		return err
 	}
-	if result.Out != r.selection.TV.Name+" has no sleep timer\n" {
+	if result.Out != name+" has no sleep timer\n" {
 		return errors.New("beam did not say the selected TV has no sleep timer")
 	}
 	tv, err := r.status(ctx)
 	if err != nil {
 		return err
 	}
-	return expect(tv.SleepIn == nil, "status still has a sleep timer")
+	if err = expect(tv.SleepIn == nil, "status still has a sleep timer"); err != nil {
+		return err
+	}
+	// In the scratch a timer is a process of Beam's that waits, which the
+	// scratch's watchdog stops even if this run is killed. On a Mac that
+	// can't be made sure of, so a timer isn't set there.
+	if runtime.GOOS != "linux" {
+		fmt.Fprintln(diagnostic, "e2e: not setting a sleep timer: only on Linux is it sure to be stopped if this run is killed")
+		return nil
+	}
+	result, err = r.ok(ctx, "tv", "off", "--in", "2m")
+	if err != nil {
+		return err
+	}
+	if !strings.HasPrefix(result.Out, name+" turns off in 2 min") {
+		return fmt.Errorf("beam tv off --in 2m didn't say when the TV turns off: %q", r.diagnostic(result))
+	}
+	if tv, err = r.status(ctx); err != nil {
+		return err
+	}
+	if err = sleepArmed(tv, 120); err != nil {
+		return err
+	}
+	if result, err = r.ok(ctx, "tv", "off", "--cancel"); err != nil {
+		return err
+	}
+	if result.Out != "cancelled "+name+"'s sleep timer\n" {
+		return errors.New("beam tv off --cancel didn't say it cancelled the timer")
+	}
+	if tv, err = r.status(ctx); err != nil {
+		return err
+	}
+	return sleepCancelled(tv)
+}
+
+// sleepArmed: status has the timer, due within limit seconds.
+func sleepArmed(tv statusSnapshot, limit int) error {
+	if tv.SleepIn == nil || *tv.SleepIn <= 0 || *tv.SleepIn > limit {
+		return fmt.Errorf("status didn't have the sleep timer due within %ds", limit)
+	}
+	return nil
+}
+
+// sleepCancelled: status has no timer, and the TV is still on.
+func sleepCancelled(tv statusSnapshot) error {
+	if tv.SleepIn != nil {
+		return errors.New("status still has the cancelled sleep timer")
+	}
+	return expect(tv.IsOn(), "the TV isn't on after its sleep timer was cancelled")
 }
 
 func appsListOpenClose(ctx context.Context, r *runner, _ io.Writer) error {
@@ -355,7 +409,10 @@ func inputsListSwitchBack(ctx context.Context, r *runner, _ io.Writer) error {
 	return r.waitApp(ctx, 20*time.Second, before)
 }
 
-func keyPresses(ctx context.Context, r *runner, _ io.Writer) error {
+func keyPresses(ctx context.Context, r *runner, diagnostic io.Writer) error {
+	if err := r.keyFocus(ctx, diagnostic); err != nil {
+		return err
+	}
 	for _, args := range [][]string{{"tv", "key", "RIGHT", "LEFT", "UP", "DOWN"}, {"tv", "key", "HOME"}, {"tv", "key", "BACK"}} {
 		if err := r.Run(ctx, args...); err != nil {
 			return err
@@ -460,12 +517,20 @@ func standbyPower(power string) bool {
 	}
 }
 
-func powerOffAndWake(ctx context.Context, r *runner, _ io.Writer) error {
+// canPowerCycle: a generic run turns the TV off only when it may wake it again.
+func (r *runner) canPowerCycle() error {
 	if r.intent.generic && !r.intent.wake {
 		return skipped{"real LG power journeys require BEAM_E2E_WOL=1 to wake the exact saved TV"}
 	}
 	if r.intent.generic && r.selection.TV.MAC == "" {
 		return skipped{"the TV's MAC isn't saved, so it couldn't be woken again"}
+	}
+	return nil
+}
+
+func powerOffAndWake(ctx context.Context, r *runner, _ io.Writer) error {
+	if err := r.canPowerCycle(); err != nil {
+		return err
 	}
 	if err := r.Run(ctx, "off"); err != nil {
 		return err

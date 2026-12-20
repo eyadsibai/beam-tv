@@ -67,7 +67,12 @@ func (r *runner) linkInterpreter() (func() error, error) {
 	}, nil
 }
 
-func (r *runner) video(ctx context.Context) (string, error) {
+func (r *runner) video(ctx context.Context) (string, error) { return r.clip(ctx, clipName, 6) }
+
+// longVideo is long enough to seek in: beam seek stops 3 s before the end.
+func (r *runner) longVideo(ctx context.Context) (string, error) { return r.clip(ctx, longClipName, 75) }
+
+func (r *runner) clip(ctx context.Context, name string, seconds int) (string, error) {
 	if !r.castPortFree {
 		return "", skipped{"port 8765 (the one beam firewall opens for casting) is taken, probably by your own cast service: run beam cast quit, then these tests"}
 	}
@@ -75,17 +80,18 @@ func (r *runner) video(ctx context.Context) (string, error) {
 		return "", err
 	}
 	dir := filepath.Join(r.root, "Videos")
-	path := filepath.Join(dir, clipName)
+	path := filepath.Join(dir, name)
 	if stat, err := os.Stat(path); err == nil && stat.Mode().IsRegular() && stat.Size() > 0 {
 		return path, nil
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", err
 	}
-	// Exactly the directed acceptance clip: six seconds of generated
+	// Exactly the directed acceptance clips: seconds of generated
 	// H.264/AAC, no downloaded media or real-home input.
-	argv := []string{filepath.Join(r.root, "tools", "ffmpeg"), "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=duration=6:size=320x240:rate=25",
-		"-f", "lavfi", "-i", "sine=frequency=440:duration=6", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+	length := strconv.Itoa(seconds)
+	argv := []string{filepath.Join(r.root, "tools", "ffmpeg"), "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=duration=" + length + ":size=320x240:rate=25",
+		"-f", "lavfi", "-i", "sine=frequency=440:duration=" + length, "-c:v", "libx264", "-pix_fmt", "yuv420p",
 		"-c:a", "aac", "-shortest", "-movflags", "+faststart", path}
 	deadline, cancel := context.WithTimeout(ctx, 120*time.Second)
 	defer cancel()
@@ -114,9 +120,12 @@ func (r *runner) castCleanup(ctx context.Context) error {
 }
 
 type castSnapshot struct {
-	State string `json:"state"`
-	Title string `json:"title"`
-	Queue []struct {
+	State    string `json:"state"`
+	Message  string `json:"message"`
+	Title    string `json:"title"`
+	Position int    `json:"position"` // seconds
+	Duration int    `json:"duration"`
+	Queue    []struct {
 		Src string `json:"src"`
 	} `json:"queue"`
 }
@@ -170,15 +179,12 @@ func (r *runner) cast(ctx context.Context, source string) error {
 }
 
 func castFile(ctx context.Context, r *runner, _ io.Writer) (err error) {
-	video, err := r.video(ctx)
+	video, err := r.longVideo(ctx)
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, r.castCleanup(ctx)) }()
-	if err = r.cast(ctx, video); err != nil {
-		return err
-	}
-	if err = r.playThenStop(ctx, "beam-e2e-clip"); err != nil {
+	if err = castFileChecks(ctx, r, video, strings.TrimSuffix(longClipName, ".mp4")); err != nil {
 		return err
 	}
 	status, err := r.castStatus(ctx)
@@ -186,6 +192,61 @@ func castFile(ctx context.Context, r *runner, _ io.Writer) (err error) {
 		return err
 	}
 	return expect(len(status.Queue) > 0 && status.Queue[0].Src == video, "cast queue did not retain the local file")
+}
+
+// castRightAfterWake is #606's first bug: on v0.10.0 the cast fails.
+func castRightAfterWake(ctx context.Context, r *runner, _ io.Writer) (err error) {
+	if err = r.canPowerCycle(); err != nil {
+		return err
+	}
+	video, err := r.longVideo(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, r.castCleanup(ctx)) }()
+	return castAfterWake(ctx, r, video)
+}
+
+// The public links are YouTube's: the 19-second public video the YouTube
+// journey plays, and #606's 4K60 one (5 minutes), which Beam converts.
+const (
+	publicShortLink = "https://www.youtube.com/watch?v=" + publicYouTubeID
+	public4KLink    = "https://www.youtube.com/watch?v=LXb3EKWsInQ"
+)
+
+// publicLinkDomains are what yt-dlp and the caster may fetch a YouTube
+// video from; only the public cast commands get them past the dead proxy.
+const publicLinkDomains = "youtube.com,googlevideo.com,ytimg.com,ggpht.com,googleapis.com"
+
+func (r *runner) publicCast(ctx context.Context, needs4K bool, run func() error) (err error) {
+	if !r.intent.optional.publicYouTube {
+		return skipped{"set BEAM_E2E_PUBLIC_YOUTUBE=1 to authorize casting a public YouTube video"}
+	}
+	if needs4K && !r.intent.optional.fourK {
+		return skipped{"set BEAM_E2E_4K=1 to authorize the heavy converted 4K60 cast"}
+	}
+	if !r.castPortFree {
+		return skipped{"port 8765 (the one beam firewall opens for casting) is taken, probably by your own cast service: run beam cast quit, then these tests"}
+	}
+	if err = r.need(r.tool("yt-dlp") && r.tool("ffmpeg"), "casting a link needs yt-dlp and ffmpeg"); err != nil {
+		return err
+	}
+	interpreterCleanup, err := r.linkInterpreter()
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, interpreterCleanup()) }()
+	defer func() { err = errors.Join(err, r.castCleanup(ctx)) }()
+	return run()
+}
+
+func castPublicLinkToTheEnd(ctx context.Context, r *runner, _ io.Writer) error {
+	return r.publicCast(ctx, false, func() error { return castToTheEnd(ctx, r, publicShortLink) })
+}
+
+// castConverted4K is #606's second bug: on v0.10.0 the position stands still.
+func castConverted4K(ctx context.Context, r *runner, _ io.Writer) error {
+	return r.publicCast(ctx, true, func() error { return castAdvances(ctx, r, public4KLink, 15*time.Second) })
 }
 
 func serveClip(path string) (link string, stop func() error, err error) {

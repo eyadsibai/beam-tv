@@ -223,6 +223,9 @@ func (w synchronizedWriter) Write(b []byte) (int, error) {
 }
 
 func mainWithRun(args []string, get Lookup, in io.Reader, out, diagnostic io.Writer, run runFunc) int {
+	if isMPVStandIn(args) {
+		return mpvStandIn(args, get)
+	}
 	if IsWatchdog(args) {
 		if err := WatchdogMain(args, get, in, out); err != nil {
 			fmt.Fprintln(diagnostic, err)

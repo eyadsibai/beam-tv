@@ -127,14 +127,22 @@ func TestGenericAllAlreadyOnJourneysOnFakeDevices(t *testing.T) {
 	if err := RunDirected(context.Background(), intent, f.sources, f.parent, &out, &diag); err != nil {
 		t.Fatalf("generic fake journeys: %v\n%s\n%s", err, out.String(), diag.String())
 	}
-	same(t, strings.Count(out.String(), "PASS "), 16)
-	same(t, strings.Count(out.String(), "SKIP "), 8)
+	same(t, strings.Count(out.String(), "PASS "), 19)
+	same(t, strings.Count(out.String(), "SKIP "), 11)
+	includes(t, out.String(), "summary: 18 passed, 0 failed, 11 skipped\n")
+	includes(t, out.String(), "SKIP cast_right_after_wake_on_lan: real LG power journeys require BEAM_E2E_WOL=1 to wake the exact saved TV")
+	includes(t, out.String(), "SKIP cast_a_public_link_to_the_end: set BEAM_E2E_PUBLIC_YOUTUBE=1")
+	includes(t, out.String(), "SKIP cast_a_converted_4k60_link: set BEAM_E2E_PUBLIC_YOUTUBE=1")
+	includes(t, out.String(), "PASS peek_then_ctrl_c")
 	includes(t, out.String(), "SKIP power_off_then_status_and_pipe_say_off: real LG power journeys require BEAM_E2E_WOL=1 to wake the exact saved TV")
 	includes(t, out.String(), "SKIP power_on_with_wake_on_lan: real LG power journeys require BEAM_E2E_WOL=1 to wake the exact saved TV")
 	includes(t, out.String(), "PASS screenshot")
 	includes(t, out.String(), "SKIP youtube: set BEAM_E2E_PUBLIC_YOUTUBE=1")
 	includes(t, out.String(), "SKIP devmode_status_is_read_only: set BEAM_E2E_DEVMODE=1")
-	same(t, f.tv.State().Shots, before.Shots+2)
+	// The screenshot journey's two, the Arabic notice, the keys before and after, and peek's frames.
+	if shots := f.tv.State().Shots - before.Shots; shots < 7 {
+		t.Fatalf("%d screenshots, want at least 7", shots)
+	}
 	f.verify(t, before)
 }
 
@@ -181,19 +189,33 @@ type publicVideoFixture struct {
 	initial  string
 	events   []string
 	waitErr  error
-	failArgs string // the command that fails
+	failArgs string            // the command that fails
+	appAfter map[string]string // the app on screen after a command, if not the usual
+	app      string            // the app on screen, once a command changed it
 }
 
 func (f *publicVideoFixture) status(context.Context) (statusSnapshot, error) {
 	f.events = append(f.events, "status")
 	status := statusSnapshot{}
 	status.App = f.initial
+	if f.app != "" {
+		status.App = f.app
+	}
 	return status, nil
 }
 func (f *publicVideoFixture) okWithin(_ context.Context, limit time.Duration, args ...string) (Result, error) {
-	f.events = append(f.events, fmt.Sprintf("%s %s", limit, strings.Join(args, " ")))
-	if strings.Join(args, " ") == f.failArgs {
+	command := strings.Join(args, " ")
+	f.events = append(f.events, fmt.Sprintf("%s %s", limit, command))
+	if command == f.failArgs {
 		return Result{Code: 1}, errors.New("fixture command failed")
+	}
+	switch {
+	case f.appAfter[command] != "":
+		f.app = f.appAfter[command]
+	case len(args) == 2 && args[0] == "youtube":
+		f.app = youtubeApp
+	case len(args) == 3 && args[0] == "tv" && args[1] == "app":
+		f.app = args[2]
 	}
 	return Result{}, nil
 }
@@ -206,14 +228,16 @@ func TestGenericPublicVideoExactCommandsAndRestorableApp(t *testing.T) {
 	ctx := context.Background()
 	f := &publicVideoFixture{initial: "com.webos.app.livetv"}
 	check(t, playPublicVideo(ctx, f))
-	same(t, f.events, []string{"status", "2m0s tv youtube jNQXAC9IVRw", "30s wait youtube.leanback.v4",
+	same(t, f.events, []string{"status", "2m0s youtube jNQXAC9IVRw", "30s wait youtube.leanback.v4",
+		"1m30s tv pause", "status", "1m30s tv play", "status",
 		"1m30s tv close youtube", "30s wait com.webos.app.livetv"})
 	// Already on YouTube, it starts from the Web Browser, which it then
 	// closes, back to YouTube.
 	f = &publicVideoFixture{initial: youtubeApp}
 	check(t, playPublicVideo(ctx, f))
 	same(t, f.events, []string{"status", "1m30s tv app com.webos.app.browser", "20s wait com.webos.app.browser",
-		"2m0s tv youtube jNQXAC9IVRw", "30s wait youtube.leanback.v4",
+		"2m0s youtube jNQXAC9IVRw", "30s wait youtube.leanback.v4",
+		"1m30s tv pause", "status", "1m30s tv play", "status",
 		"1m30s tv close youtube", "30s wait com.webos.app.browser", "1m30s tv close com.webos.app.browser"})
 	f = &publicVideoFixture{initial: youtubeApp, failArgs: "tv app com.webos.app.browser"}
 	var skip skipped
@@ -225,7 +249,16 @@ func TestGenericPublicVideoExactCommandsAndRestorableApp(t *testing.T) {
 	if err := playPublicVideo(ctx, f); !errors.Is(err, f.waitErr) {
 		t.Fatalf("lost foreground failure: %v", err)
 	}
-	same(t, f.events, []string{"status", "2m0s tv youtube jNQXAC9IVRw", "30s wait youtube.leanback.v4"})
+	same(t, f.events, []string{"status", "2m0s youtube jNQXAC9IVRw", "30s wait youtube.leanback.v4"})
+	// Pause must leave YouTube on screen.
+	f = &publicVideoFixture{initial: "com.webos.app.livetv", appAfter: map[string]string{"tv pause": "com.webos.app.livetv"}}
+	if err := playPublicVideo(ctx, f); err == nil || !strings.Contains(err.Error(), "tv pause") {
+		t.Fatalf("YouTube leaving the screen on pause wasn't a failure: %v", err)
+	}
+	f = &publicVideoFixture{initial: "com.webos.app.livetv", failArgs: "tv play"}
+	if err := playPublicVideo(ctx, f); err == nil {
+		t.Fatal("a failed tv play wasn't a failure")
+	}
 }
 
 func TestGenericExternalProxyExceptionIsCommandLocal(t *testing.T) {

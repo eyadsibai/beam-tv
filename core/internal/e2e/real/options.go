@@ -39,6 +39,7 @@ type genericOptions struct {
 	screenshot    bool
 	publicYouTube bool
 	devmode       bool
+	fourK         bool // BEAM_E2E_4K: the heavy converted 4K60 cast, of a public video
 }
 
 var speakerName = regexp.MustCompile(`^[a-z0-9_]+$`)
@@ -82,6 +83,7 @@ func ParseIntent(get Lookup) (Intent, error) {
 		{"BEAM_E2E_SCREENSHOT", &optional.screenshot},
 		{"BEAM_E2E_PUBLIC_YOUTUBE", &optional.publicYouTube},
 		{"BEAM_E2E_DEVMODE", &optional.devmode},
+		{"BEAM_E2E_4K", &optional.fourK},
 	} {
 		switch get(flag.name) {
 		case "", "0":
@@ -96,6 +98,9 @@ func ParseIntent(get Lookup) (Intent, error) {
 	}
 	if get("BEAM_E2E_SKIP_DEVMODE") == "1" {
 		optional.devmode = false
+	}
+	if optional.fourK && !optional.publicYouTube {
+		return Intent{}, errors.New("BEAM_E2E_4K requires BEAM_E2E_PUBLIC_YOUTUBE=1: it casts a public YouTube video")
 	}
 	if get("BEAM_E2E_NETNS") != "" || get("BEAM_E2E_SIM") != "" {
 		return Intent{}, errors.New("the directed hardware run requires no simulator namespace")

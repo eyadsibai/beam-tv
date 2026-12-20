@@ -32,6 +32,9 @@ const syntheticOptIn = "BEAM_E2E_REAL_TEST_SIM"
 const signalChildName = "beam-e2e-real-signal-child"
 
 func TestMain(m *testing.M) {
+	if isMPVStandIn(os.Args) {
+		os.Exit(mpvStandIn(os.Args, os.Getenv))
+	}
 	if IsWatchdog(os.Args) {
 		if err := WatchdogMain(os.Args, os.Getenv, os.Stdin, os.Stdout); err != nil {
 			fmt.Fprintln(os.Stderr, err)
@@ -348,7 +351,8 @@ func TestDirectedAcceptanceAllJourneysOnFakeDevices(t *testing.T) {
 	if err != nil {
 		t.Fatalf("directed fake journeys: %v\n%s\n%s", err, out.String(), diagnostic.String())
 	}
-	same(t, strings.Count(out.String(), "PASS "), 17)
+	same(t, strings.Count(out.String(), "PASS "), 20)
+	includes(t, out.String(), "summary: 19 passed, 0 failed, 0 skipped\n")
 	if strings.Contains(out.String(), "SKIP ") {
 		t.Fatalf("unexpected fake-device skip: %s", out.String())
 	}
@@ -1045,7 +1049,7 @@ func TestDirectedRunSelectsJourneysByName(t *testing.T) {
 	for _, j := range selectJourneys(directedJourneys, intent.run) {
 		names = append(names, j.name)
 	}
-	same(t, names, []string{"mute_and_unmute", "cast_a_file_and_stop", "cast_a_link_and_stop", "web_cast_with_the_token"})
+	same(t, names, []string{"mute_and_unmute", "cast_a_file_and_stop", "cast_a_link_and_stop", "web_cast_with_the_token", "cast_right_after_wake_on_lan"})
 	same(t, len(selectJourneys(directedJourneys, nil)), len(directedJourneys))
 	for _, bad := range []string{"(", "[a", `\`} {
 		values["BEAM_E2E_RUN"] = bad

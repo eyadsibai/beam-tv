@@ -81,6 +81,17 @@ func prepare(ctx context.Context, intent Intent, sources Sources, parent string)
 	if err = installTools(tools); err != nil {
 		return r, err
 	}
+	// beam peek's viewer is this executable's stand-in, which shows
+	// nothing; peek itself takes screenshots, so only with their opt-in.
+	if intent.optional.screenshot {
+		self, err := os.Executable()
+		if err != nil {
+			return r, err
+		}
+		if err = os.Symlink(self, filepath.Join(tools, "mpv")); err != nil {
+			return r, err
+		}
+	}
 	r.env, err = scratchEnv(root, filepath.Dir(r.beam)+string(os.PathListSeparator)+tools)
 	if err != nil {
 		return r, err

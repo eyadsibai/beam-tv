@@ -31,6 +31,9 @@ var genericJourneys = append(append([]journey{}, directedJourneys...),
 	journey{"close_youtube_a_phone_cast_to", simulatorOnly("the phone's cast is the test sending DIAL's launch to the simulator")},
 	journey{"screenshot", screenshotJourney},
 	journey{"youtube", publicYouTubeJourney},
+	journey{"cast_a_public_link_to_the_end", castPublicLinkToTheEnd},
+	journey{"cast_a_converted_4k60_link", castConverted4K},
+	journey{"peek_then_ctrl_c", peekThenInterrupt},
 	journey{"devmode_status_is_read_only", developerModeJourney},
 )
 
@@ -99,11 +102,26 @@ func playPublicVideo(ctx context.Context, tv publicVideoTV) error {
 	if err != nil {
 		return err
 	}
-	if _, err = tv.okWithin(ctx, 120*time.Second, "tv", "youtube", publicYouTubeID); err != nil {
+	if _, err = tv.okWithin(ctx, 120*time.Second, "youtube", publicYouTubeID); err != nil {
 		return err
 	}
 	if err = tv.waitApp(ctx, 30*time.Second, youtubeApp); err != nil {
 		return err
+	}
+	// Beam can't read YouTube's playback state on an LG (status has no
+	// playing for it), so this checks the media keys work and leave
+	// YouTube on screen.
+	for _, key := range []string{"pause", "play"} {
+		if _, err = tv.okWithin(ctx, 90*time.Second, "tv", key); err != nil {
+			return err
+		}
+		now, err := tv.status(ctx)
+		if err != nil {
+			return err
+		}
+		if now.App != youtubeApp {
+			return errors.New("YouTube wasn't on screen after beam tv " + key)
+		}
 	}
 	if _, err = tv.okWithin(ctx, 90*time.Second, "tv", "close", "youtube"); err != nil {
 		return err
