@@ -27,6 +27,7 @@ type mediaPlan struct {
 		Bytes *int     `json:"bytes"`
 		Fails []string `json:"fails"`
 		Hold  bool     `json:"hold"`
+		Pace  int      `json:"pace"` // milliseconds between its 4 KB parts, as a conversion that runs in real time; 0 for all at once
 	} `json:"stream"`
 	Subs string   `json:"subs"`
 	Hold []string `json:"hold"`
@@ -120,7 +121,7 @@ func runMediaTool(dir, name string, args []string, stdin io.Reader, stdout io.Wr
 			if plan.Stream.Bytes != nil {
 				n = *plan.Stream.Bytes
 			}
-			if err := writeStream(stdout, n); err != nil {
+			if err := writeStream(pacedWriter(stdout, plan.Stream.Pace), n); err != nil {
 				return err
 			}
 			for plan.Stream.Hold { // until killed or the home is removed
@@ -161,6 +162,30 @@ func mediaAnswer(out io.Writer, answer json.RawMessage) error {
 	_, err := fmt.Fprintln(out, string(answer))
 	return err
 }
+
+// pacedWriter writes what it is given in 4 KB parts, ms milliseconds apart; w itself for 0.
+func pacedWriter(w io.Writer, ms int) io.Writer {
+	if ms <= 0 {
+		return w
+	}
+	return writerFunc(func(b []byte) (int, error) {
+		n := 0
+		for len(b) > 0 {
+			part := b[:min(len(b), 4<<10)]
+			m, err := w.Write(part)
+			if n += m; err != nil {
+				return n, err
+			}
+			b = b[len(part):]
+			time.Sleep(time.Duration(ms) * time.Millisecond)
+		}
+		return n, nil
+	})
+}
+
+type writerFunc func([]byte) (int, error)
+
+func (f writerFunc) Write(b []byte) (int, error) { return f(b) }
 
 // Each 16-byte line identifies its offset. A broken range or restart is visible
 // even when the overall number of bytes is right.

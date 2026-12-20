@@ -641,9 +641,12 @@ func TestAPausedTVThatShutItsSide(t *testing.T) {
 while [ ! -e "${0%/*}/resume" ]; do read -r -t 0.02 x <> <(:) || :; done
 printf %04000000d 0; echo end`})
 	v := &Sent{Convert: conversion(false)}
-	// Exercise the production quiet budget with a real conversion. The
-	// short quiet-expiry and active-write decisions are tested separately.
+	// A quiet budget the TV stays paused for longer than, with a write in flight all that time:
+	// one counted as quiet would end the stream. It's still well above the producer's own gap
+	// below (and the 200 ms of #513 that a busy runner's descheduling went past).
+	const quiet, paused = 2 * time.Second, 4 * time.Second
 	s, _, _ := serving(t, v)
+	s.quietTime = quiet
 	conn, err := net.DialTimeout("tcp", "127.0.0.1:"+strconv.Itoa(s.Port), 5*time.Second)
 	if err != nil {
 		t.Fatal(err)
@@ -658,7 +661,7 @@ printf %04000000d 0; echo end`})
 	if err := conn.(*net.TCPConn).CloseWrite(); err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(time.Second)
+	time.Sleep(paused) // ffmpeg's 26 MB fill the sockets, and its write waits for the TV
 	r := bufio.NewReader(conn)
 	for line := ""; line != "\r\n"; { // past the headers, to the video's first byte
 		if line, err = r.ReadString('\n'); err != nil {

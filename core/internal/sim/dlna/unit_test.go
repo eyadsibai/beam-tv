@@ -91,3 +91,52 @@ func TestExclusivePort(t *testing.T) {
 	}
 	next.Close()
 }
+
+// An LG fed 4K60 (#308): it fetches and plays the video, while it says it is loading, its clock
+// at 0:00; until it's told to stop saying so.
+func TestSaysLoading(t *testing.T) {
+	simtest.Turn(t)
+	s, err := Start(Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	media := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("movie")) }))
+	t.Cleanup(media.Close)
+	do := func(action, body string) string {
+		t.Helper()
+		status, response := s.Do(action, body)
+		if status != 200 {
+			t.Fatalf("%s: %d %s", action, status, response)
+		}
+		return response
+	}
+	s.SaysLoading("LG_TRANSITIONING")
+	do("SetAVTransportURI", `<CurrentURI>`+media.URL+`/movie</CurrentURI>`)
+	do("Play", "")
+	do("Seek", "<Unit>REL_TIME</Unit><Target>0:00:09</Target>")
+	if got := do("GetTransportInfo", ""); !strings.Contains(got, "<CurrentTransportState>LG_TRANSITIONING</CurrentTransportState>") {
+		t.Errorf("transport: %s", got)
+	}
+	if got := do("GetPositionInfo", ""); !strings.Contains(got, "<RelTime>0:00:00</RelTime>") {
+		t.Errorf("position: %s", got)
+	}
+	for end := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if f := s.State().Fetches; len(f) == 1 && f[0].Done && f[0].Bytes == 5 {
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatalf("it didn't fetch the video: %+v", s.State().Fetches)
+		}
+	}
+	if st := s.State(); st.State != "PLAYING" || st.Position < 9 { // its own clock runs
+		t.Errorf("what it does: %+v", st)
+	}
+	s.SaysLoading("")
+	if got := do("GetTransportInfo", ""); !strings.Contains(got, "<CurrentTransportState>PLAYING</CurrentTransportState>") {
+		t.Errorf("transport afterwards: %s", got)
+	}
+	if got := do("GetPositionInfo", ""); !strings.Contains(got, "<RelTime>0:00:") || strings.Contains(got, "<RelTime>0:00:00<") {
+		t.Errorf("position afterwards: %s", got)
+	}
+}
