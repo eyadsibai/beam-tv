@@ -69,7 +69,7 @@ func TestNixNativeChecks(t *testing.T) {
 	ciWorkflowContains(t, "Nix core", core,
 		"buildGoModule ({",
 		"} // lib.optionalAttrs stdenv.hostPlatform.isDarwin (darwinCoreChecks procps));",
-		"nativeCheckInputs = [ bashInteractive jq ffmpeg-headless openssl gitMinimal nodejs fish zsh ]",
+		"nativeCheckInputs = [ bashInteractive jq ffmpeg-headless openssl gitMinimal nodejs fish zsh yt-dlp ]",
 		"lib.optionals stdenv.hostPlatform.isLinux [ dbus iproute2 ]",
 		"lib.optionals stdenv.hostPlatform.isDarwin [ lsof procps dbus ]",
 		"env.BEAM_CONTRACT_STRICT = \"1\";", "env.BEAM_TEST_OWN_NETWORK = \"0\";")
