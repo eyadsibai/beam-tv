@@ -123,3 +123,33 @@ func TestDarwinNixDLNAArtifactCoverage(t *testing.T) {
 		}
 	})
 }
+
+// The pinned buildGoModule default walks filesystem directories and stops at
+// the first real test failure. Darwin must let Go select all applicable
+// packages and report every failing package from a single serial invocation.
+func TestDarwinNixCoreChecksCollectAllPackages(t *testing.T) {
+	data, err := os.ReadFile("../../../flake.nix")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, core, found := strings.Cut(string(data), "\n      beamCore = ")
+	core, _, end := strings.Cut(core, "\n      package = ")
+	if !found || !end {
+		t.Fatal("Nix's beamCore derivation is missing")
+	}
+	const darwinOnly = "} // lib.optionalAttrs stdenv.hostPlatform.isDarwin darwinCoreChecks);"
+	if strings.Count(core, darwinOnly) != 1 || strings.Contains(core, "checkPhase = ") {
+		t.Fatal("only the Darwin core may override the standard Go package check phase")
+	}
+	_, attrs, found := strings.Cut(string(data), "\n      darwinCoreChecks = {\n")
+	attrs, _, end = strings.Cut(attrs, "\n      };\n")
+	_, phase, ok := strings.Cut(attrs, "checkPhase = ''\n")
+	phase, _, closed := strings.Cut(phase, "\n        '';")
+	const want = `runHook preCheck
+          export GOFLAGS="''${GOFLAGS//-trimpath/}"
+          go test -count=1 -vet=off -p 1 -ldflags="''${ldflags[*]}" ./...
+          runHook postCheck`
+	if !found || !end || !ok || !closed || strings.TrimSpace(phase) != want {
+		t.Errorf("Darwin core must test every applicable package serially with the builder's flags and hooks; got %q", phase)
+	}
+}

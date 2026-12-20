@@ -17,7 +17,7 @@
       # The Go program (core/): one program, beam, with compatibility names. Standard library only,
       # so there's nothing to vendor.
       beamCore = { lib, stdenv, buildGoModule, python3, jq, dbus, iproute2, ffmpeg-headless, openssl, gitMinimal, lsof, procps }:
-        buildGoModule {
+        buildGoModule ({
           pname = "beam";
           inherit version;
           src = lib.cleanSource ./.;
@@ -53,7 +53,7 @@
             mainProgram = "beam";
             platforms = systems;
           };
-        };
+        } // lib.optionalAttrs stdenv.hostPlatform.isDarwin darwinCoreChecks);
 
       # ffmpeg-headless: every encoder and filter cast uses (VA-API, NVENC, x264, x265,
       # subtitles) without ffplay's GUI libraries. yt-dlp is optional and found on the user's PATH.
@@ -154,6 +154,18 @@
             platforms = systems;
           };
         };
+
+      # Let Go select every applicable package: the standard directory walker
+      # also sees Linux-only emulator tests and stops at the first actual test
+      # failure. Keep native Mac package tests serial.
+      darwinCoreChecks = {
+        checkPhase = ''
+          runHook preCheck
+          export GOFLAGS="''${GOFLAGS//-trimpath/}"
+          go test -count=1 -vet=off -p 1 -ldflags="''${ldflags[*]}" ./...
+          runHook postCheck
+        '';
+      };
 
       # macOS cannot create the private network used by Linux's Go contracts.
       # Check the actual Nix-built executable in a dedicated local-only sandbox.

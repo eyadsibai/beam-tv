@@ -33,11 +33,7 @@ func TestNativeTestExecutablesAreNotShippedByNix(t *testing.T) {
 	if !strings.Contains(text, "rm $out/bin/") || !strings.Contains(text, "$out/bin/contract-shards") {
 		t.Error("the Go contract shard planner is a test-only command")
 	}
-	_, tail, hasCheck := strings.Cut(text, "checkPhase = ")
-	checkPhase, _, hasEnd := strings.Cut(tail, "runHook postCheck")
-	if !hasCheck || !hasEnd {
-		t.Fatal("Nix's package check phase is missing")
-	}
+	checkPhase := ciNixCheckPhase(t)
 	for _, want := range []string{
 		`export BEAM_SIM_DIR="$TMPDIR/beam-simulators"`,
 		`sh .github/stage-test-simulators.sh "$BEAM_SIM_DIR"`,
@@ -55,14 +51,7 @@ func TestNativeTestExecutablesAreNotShippedByNix(t *testing.T) {
 // Go themselves now that nativeCheckInputs exposes it, so they need the same
 // compiler-free, offline toolchain settings as the explicit Go contracts.
 func TestNixWrapperPythonGoChecksRunWithoutACompiler(t *testing.T) {
-	flake, err := os.ReadFile("../../../flake.nix")
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, phase, found := strings.Cut(string(flake), "checkPhase = ")
-	if !found {
-		t.Fatal("Nix's wrapper check phase is missing")
-	}
+	phase := ciNixCheckPhase(t)
 	beforePython, _, found := strings.Cut(phase, "python3 -B -m unittest discover -s tests")
 	if !found {
 		t.Fatal("Nix's Python unit checks are missing")

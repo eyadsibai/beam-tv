@@ -47,15 +47,7 @@ func TestDirectPythonContractStepsRetired(t *testing.T) {
 			t.Errorf("%s must retain %q", check.job, check.command)
 		}
 	}
-	flake, err := os.ReadFile("../../../flake.nix")
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, after, found := strings.Cut(string(flake), "checkPhase = ")
-	phase, _, end := strings.Cut(after, "runHook postCheck")
-	if !found || !end {
-		t.Fatal("Nix's package check phase is missing")
-	}
+	phase := ciNixCheckPhase(t)
 	if strings.Contains(phase, "unittest discover -s tests/contract") {
 		t.Error("Nix still runs the retired direct Python contracts")
 	}
