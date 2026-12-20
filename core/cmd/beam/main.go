@@ -52,6 +52,9 @@ func run(argv []string) int {
 		}
 		name, args = args[0], args[1:]
 	}
+	if handled, code := checkoutInstaller(name, args); handled {
+		return code
+	}
 	if tool, ok := tools[name]; ok {
 		return tool(args)
 	}
