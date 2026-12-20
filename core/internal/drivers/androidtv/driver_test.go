@@ -1247,6 +1247,49 @@ func TestATVWithoutAFeature(t *testing.T) {
 	}
 }
 
+// On a fresh remote connection the app can be open before Android's input
+// method has handed over its focused editor. The saved pairing changes nothing.
+func TestTypingWaitsForTheFocusedEditor(t *testing.T) {
+	sim, d := aTV(t, nil)
+	settleWait = 2 * time.Second
+	set(t, sim, map[string]any{"app": "com.example.search", "ime_field": false})
+	connections := sim.State().Connections
+	ctx, cancel := context.WithTimeout(bg, 5*time.Second)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- d.TypeText(ctx, "beam test", false, false) }()
+	defer func() {
+		cancel()
+		// Wait for the command even if an assertion fails.
+		if done != nil {
+			<-done
+		}
+	}()
+	limit := time.Now().Add(time.Second)
+	for sim.State().Connections == connections && time.Now().Before(limit) {
+		time.Sleep(time.Millisecond)
+	}
+	if sim.State().Connections == connections {
+		t.Fatal("remote did not connect")
+	}
+	// The keyboard has not connected yet; give the sender more than its
+	// initial connection pause. A premature edit contains the old counters.
+	time.Sleep(100 * time.Millisecond)
+	if got := sim.State().Edits; len(got) != 0 {
+		t.Fatalf("edit sent before editor handover: %+v", got)
+	}
+	set(t, sim, map[string]any{"app": "com.example.search.editor", "ime_field": true})
+	if err := <-done; err != nil {
+		done = nil
+		t.Fatal(err)
+	}
+	done = nil
+	state := sim.State()
+	if len(state.Edits) != 1 || state.Edits[0].Text != "beam test" || state.Edits[0].FieldCounter != 1 || state.Edits[0].ImeCounter != state.IMECounter {
+		t.Fatalf("expected one edit with the announced counters: %+v (IME %d)", state.Edits, state.IMECounter)
+	}
+}
+
 // A wrong code on a pairing the TV has closed meanwhile starts another: never more than
 // three prompts.
 func TestWrongCodesOnClosedPairingsEnd(t *testing.T) {
