@@ -42,6 +42,19 @@ type runner struct {
 	castPortFree bool
 	strict       bool
 	intent       Intent
+	// withholdMAC is a generic run without wake permission: its scratch
+	// profile has no MAC, and savedMAC is the one the real profile had.
+	withholdMAC bool
+	savedMAC    string
+	// hostDefaulted: BEAM_E2E_HOST was unset, so this is the first saved LG.
+	hostDefaulted bool
+	// castQuit stands in for beam cast quit after each journey; the tests
+	// make it fail.
+	castQuit func(context.Context) error
+	// identityRefused is errDifferentMAC once seen: no TV command after it.
+	identityRefused error
+	// ran, for the tests, is told of each command that finished.
+	ran func(args []string)
 }
 
 func prepare(ctx context.Context, intent Intent, sources Sources, parent string) (r *runner, err error) {
@@ -75,6 +88,17 @@ func prepare(ctx context.Context, intent Intent, sources Sources, parent string)
 	if err = installTools(tools); err != nil {
 		return r, err
 	}
+	// beam peek's viewer is this executable's stand-in, which shows
+	// nothing; peek itself takes screenshots, so only with their opt-in.
+	if intent.optional.screenshot {
+		self, err := os.Executable()
+		if err != nil {
+			return r, err
+		}
+		if err = os.Symlink(self, filepath.Join(tools, "mpv")); err != nil {
+			return r, err
+		}
+	}
 	r.env, err = scratchEnv(root, filepath.Dir(r.beam)+string(os.PathListSeparator)+tools)
 	if err != nil {
 		return r, err
@@ -97,6 +121,12 @@ func prepare(ctx context.Context, intent Intent, sources Sources, parent string)
 	if err != nil {
 		return r, err
 	}
+	if intent.host == "" {
+		if intent.host, err = firstLG(profiles, intent.wake); err != nil {
+			return r, err
+		}
+		r.intent.host, r.hostDefaulted = intent.host, true
+	}
 	if err = os.Mkdir(filepath.Join(root, "config"), 0o700); err != nil {
 		return r, err
 	}
@@ -107,6 +137,7 @@ func prepare(ctx context.Context, intent Intent, sources Sources, parent string)
 	// Without explicit wake permission, even an application that tries
 	// to wake a sleeping television must have no MAC in its profile.
 	if intent.generic && !intent.wake {
+		r.withholdMAC, r.savedMAC = true, r.selection.TV.MAC
 		r.selection.TV.MAC = ""
 		if err = r.setSpeakerLink(""); err != nil {
 			return r, err
@@ -336,6 +367,9 @@ func (r *runner) verifySelection(ctx context.Context, env map[string]string) err
 	if err != nil {
 		return err
 	}
+	if profiles, err = r.withholdLearnedMAC(ctx, env, profiles); err != nil {
+		return err
+	}
 	tv := r.selection.TV
 	got, ok := profiles.TVs[tv.Name]
 	tvMatches := ok && len(profiles.TVs) == 1 && got.Kind == "lg" && got.Host == tv.Host &&
@@ -359,11 +393,80 @@ func (r *runner) verifySelection(ctx context.Context, env map[string]string) err
 	return nil
 }
 
+// withholdLearnedMAC keeps a generic run without wake permission free of a
+// MAC. After each connection Beam saves the MAC it finds in this computer's
+// neighbour table for the TV's address into the profile it used, here the
+// scratch one. When that is the only change, write the profile without it
+// again and read it back. A MAC that isn't the saved one means another
+// device answers at the selected address: refuse that.
+func (r *runner) withholdLearnedMAC(ctx context.Context, env map[string]string, profiles acceptance.Profiles) (acceptance.Profiles, error) {
+	learned, other := r.learnedMAC(profiles)
+	if other {
+		r.identityRefused = errDifferentMAC
+		return profiles, errDifferentMAC
+	}
+	if !learned {
+		return profiles, nil
+	}
+	if err := r.writeSpeakerLink(r.speakerLink); err != nil {
+		return profiles, err
+	}
+	return r.readProfiles(ctx, r.beam, env)
+}
+
+// learnedMAC: whether Beam saved a MAC into the scratch profile of a
+// generic run without wake permission, and whether it is another one.
+func (r *runner) learnedMAC(profiles acceptance.Profiles) (learned, other bool) {
+	tv := r.selection.TV
+	got, ok := profiles.TVs[tv.Name]
+	if !r.withholdMAC || tv.MAC != "" || !ok || got.MAC == "" || len(profiles.TVs) != 1 || got.Kind != "lg" || got.Host != tv.Host {
+		return false, false
+	}
+	return true, r.savedMAC != "" && config.NormMAC(got.MAC) != config.NormMAC(r.savedMAC)
+}
+
+// refuseLearnedMAC reads the scratch profile for another device's MAC, which
+// the last command may have saved, before the profile is written again. A
+// profile that can't be read refuses too: the rewrite would lose what it
+// holds, which may be that MAC.
+func (r *runner) refuseLearnedMAC(ctx context.Context) error {
+	if r.identityRefused != nil || !r.withholdMAC || r.savedMAC == "" {
+		return r.identityRefused
+	}
+	profiles, err := r.readProfiles(ctx, r.beam, r.env)
+	if err != nil {
+		return fmt.Errorf("reading the scratch profile for a MAC Beam learned: %w", err)
+	}
+	if _, other := r.learnedMAC(profiles); other {
+		r.identityRefused = errDifferentMAC
+	}
+	return r.identityRefused
+}
+
+// errDifferentMAC ends the run: another device may now have the selected
+// LG's address. It is kept in identityRefused, as the clean-up rewrites the
+// scratch profile that showed it, and no command goes to the TV after it, a
+// restoration's included. Only cast quit is still sent, to the run's own
+// caster, which would otherwise go on driving that address.
+var errDifferentMAC = errors.New("the selected LG's address answered with a different MAC from the saved one: stopping, as it may be another device")
+
 // start is the only path for a journey or restore command. Its allowlist
 // prevents a new test from accidentally running an unrelated command. The
 // selected exact profile is read back before each device command. Only an
 // explicit on command can receive WakeCommand's separate wake environment.
 func (r *runner) start(ctx context.Context, args []string, overrides map[string]string, streams childIO) (*child, error) {
+	if r.identityRefused != nil {
+		if !slices.Equal(args, []string{"cast", "quit"}) {
+			return nil, r.identityRefused
+		}
+		// The one message after a refusal, on purpose: the run's own
+		// caster, reached through the scratch's runtime directory, is told
+		// to quit. As it quits it stops its video on the device at that
+		// address (player.go's halt), as it was already driving it. Left
+		// running, the caster would go on driving that device after the
+		// run, and on a Mac nothing would stop it.
+		return r.procs.start(ctx, []string{r.beam, "cast", "quit"}, environment(r.env), streams)
+	}
 	if !allowedArgs(r, args) {
 		return nil, fmt.Errorf("command outside the directed LG journey allowlist: %s", commandLabel(args))
 	}
@@ -433,7 +536,11 @@ func (r *runner) beamResult(ctx context.Context, limit time.Duration, env map[st
 	if err != nil {
 		return Result{}, err
 	}
-	return p.wait(deadline)
+	result, err := p.wait(deadline)
+	if r.ran != nil {
+		r.ran(args)
+	}
+	return result, err
 }
 
 func (r *runner) ok(ctx context.Context, args ...string) (Result, error) {
@@ -651,7 +758,18 @@ func (r *runner) privateProfilePath(allowMissing bool) (string, error) {
 	return path, nil
 }
 
+// setSpeakerLink writes the scratch profile again, after reading it for a
+// MAC the last command learned, which the rewrite would lose.
 func (r *runner) setSpeakerLink(link string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if err := r.refuseLearnedMAC(ctx); err != nil {
+		return err
+	}
+	return r.writeSpeakerLink(link)
+}
+
+func (r *runner) writeSpeakerLink(link string) error {
 	path, err := r.privateProfilePath(true)
 	if err != nil {
 		return err
@@ -699,4 +817,14 @@ func portFree(port int) bool {
 	}
 	l.Close()
 	return true
+}
+
+// quitCaster ends the caster a journey may have left running. It runs in
+// a session of its own, out of StopRuns' reach, and would go on driving the
+// TV, with its proxy exceptions.
+func (r *runner) quitCaster(ctx context.Context) error {
+	if r.castQuit != nil {
+		return r.castQuit(ctx)
+	}
+	return r.Run(ctx, "cast", "quit")
 }

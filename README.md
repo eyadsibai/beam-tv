@@ -237,6 +237,7 @@ To update: `git pull && ./install.sh`; the caster's background service picks up 
 - **[The TV as a wireless screen](docs/wireless-screen.md)**: the one-time LG setup
 - **[Configuration and security](docs/configuration.md)**: every setting, and what Beam does on your network
 - **[Troubleshooting](docs/troubleshooting.md)**: `beam doctor`, and `beam logs` for what failed
+- **[Testing on a real TV](docs/testing-on-a-real-tv.md)**: the automated checks on your own TV, and what to check by eye and ear
 
 ## Contributing
 

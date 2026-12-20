@@ -87,7 +87,7 @@ fi
 [[ "$1" = test ]]
 [[ "$BEAM_E2E_SIM" = 1 && "$BEAM_CONTRACT_STRICT" = 1 && "$BEAM_TEST_OWN_NETWORK" = 1 && "$BEAM_NO_DISCOVERY" = 1 ]]
 [[ -z "${BEAM_E2E_REAL:-}${BEAM_E2E_HOST:-}${BEAM_E2E_SPEAKER:-}${BEAM_E2E_WOL:-}${BEAM_E2E_NETNS:-}${BEAM_TEST_ONE_LOOPBACK:-}" ]]
-[[ -z "${BEAM_E2E_GENERIC:-}${BEAM_E2E_SCREENSHOT:-}${BEAM_E2E_PUBLIC_YOUTUBE:-}${BEAM_E2E_DEVMODE:-}${BEAM_E2E_SKIP_DEVMODE:-}${BEAM_E2E_LATE_BOOT:-}" ]]
+[[ -z "${BEAM_E2E_GENERIC:-}${BEAM_E2E_SCREENSHOT:-}${BEAM_E2E_PUBLIC_YOUTUBE:-}${BEAM_E2E_DEVMODE:-}${BEAM_E2E_SKIP_DEVMODE:-}${BEAM_E2E_LATE_BOOT:-}${BEAM_E2E_RUN:-}${BEAM_E2E_4K:-}" ]]
 [[ "$BEAM_BIN" = /*/beam && "$(<"$BEAM_BIN")" = "release artifact" ]]
 if [[ "$*" == *"./internal/e2e/real"* ]]; then
   [[ "$BEAM_E2E_REAL_TEST_SIM" = 1 && -z "${BEAM_E2E_SOCO_CLI:-}" ]]
@@ -136,7 +136,7 @@ exec "$@"`)
 				"BEAM_TEST_ONE_LOOPBACK=1", "WITNESS=" + witness,
 				"BEAM_E2E_REAL_TEST_SIM=1", "BEAM_E2E_GENERIC=1", "BEAM_E2E_SCREENSHOT=1",
 				"BEAM_E2E_PUBLIC_YOUTUBE=1", "BEAM_E2E_DEVMODE=1", "BEAM_E2E_SKIP_DEVMODE=1",
-				"BEAM_E2E_LATE_BOOT=1", "BEAM_E2E_SOCO_CLI=" + tc.soco,
+				"BEAM_E2E_LATE_BOOT=1", "BEAM_E2E_RUN=fixture", "BEAM_E2E_4K=1", "BEAM_E2E_SOCO_CLI=" + tc.soco,
 				"EXPECTED_SOCO=" + expectedSoco, "NATIVE_EXIT=" + tc.nativeExit,
 				"DIRECTED_EXIT=" + tc.directedExit, "MISSING=" + tc.missing, "SUPERVISOR_FAIL=" + supervisorFail,
 			}
