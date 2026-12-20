@@ -83,8 +83,19 @@ func TestLinuxAppWorkflowBuildsTrustedCheckout(t *testing.T) {
 	tools := packagingTools(t, "bash", "git", "go")
 	config := filepath.Join(home, "fixture-gitconfig")
 	env := []string{"GITHUB_WORKSPACE=" + root, "GIT_CONFIG_GLOBAL=" + config, "TMPDIR=" + home,
+		"HOME=" + home, "XDG_CONFIG_HOME=" + filepath.Join(home, "config"),
 		"GIT_CONFIG_NOSYSTEM=1", "GIT_TEST_ASSUME_DIFFERENT_OWNER=1", "GIT_ALLOW_PROTOCOL=file",
 		"GOENV=off", "GOTOOLCHAIN=local", "GOCACHE=" + strings.TrimSpace(string(cache)), "GOPROXY=off", "GOSUMDB=off"}
+	// Disable local counters before any Go invocation in this scratch home.
+	// A telemetry sidecar outliving its build can race TempDir cleanup.
+	off := runPackaging(t, module, tools, env, false, "-e", "-c", "go telemetry off")
+	if off.code != 0 {
+		t.Fatalf("disable fixture telemetry: %+v", off)
+	}
+	mode := runPackaging(t, module, tools, env, false, "-e", "-c", "go env GOTELEMETRY")
+	if mode.code != 0 || mode.out != "off\n" {
+		t.Fatalf("fixture Go telemetry must be off before starting compiler children: %+v", mode)
+	}
 	// Verify the same Git ownership failure is actually active before the
 	// workflow runs. Otherwise a fixture on an ordinary owned checkout would
 	// pass even if the workflow omitted its trust step entirely.
