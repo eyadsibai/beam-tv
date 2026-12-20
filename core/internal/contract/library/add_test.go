@@ -183,6 +183,7 @@ func TestAdd_WhatsRefusedBeforeAnythingIsAsked(t *testing.T) {
 		{[]string{"plex", "myserver"}, "beam: not a server address: 'myserver'" + example},
 		{[]string{"plex", "http://"}, "beam: not a server address: 'http://'" + example},
 		{[]string{"plex", "http://["}, "beam: not a server address" + example},
+		{[]string{"plex", "http://[::1"}, "beam: not a server address" + example}, // a whole address, its ] left out
 		{[]string{"plex", "http://h:99999"}, "beam: not a server address: 'http://h:99999'\n"},
 		{[]string{"plex", "http://h:x"}, "beam: not a server address: 'http://h:x'\n"},
 		{[]string{"plex", "http://me:pw@h"}, "beam: give the server's address alone, without a user, password or ?query\n"},

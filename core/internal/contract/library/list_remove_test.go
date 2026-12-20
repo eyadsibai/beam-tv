@@ -221,3 +221,52 @@ func TestWords_AnUnknownCommand(t *testing.T) {
 	l := newLibraries(t)
 	l.beam(l.h, "zanzibar").Want(1, "", "beam: unknown command 'zanzibar' (beam library --help)\n")
 }
+
+// A removal that fails leaves the library set up, so its password session must stay too: the
+// token is still saved, and signed out it would fail on the next play. Both ways ForgetHeld can
+// fail: the token can't go, and the settings can't be saved (the token is then put back).
+func TestListAndRemove_AFailedRemoveDoesntSignOut(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root can remove a file from a read-only folder")
+	}
+	l := newLibraries(t)
+	l.add("jf")
+	l.jf.clearRequests()
+	if err := os.Chmod(l.keys(), 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(l.keys(), 0o700) })
+	l.beam(l.h, "remove", "jf").Want(1, "", "beam: couldn't remove its token ("+l.keys("jf.token")+"): Permission denied\n")
+	if err := os.Chmod(l.keys(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if paths := l.jf.paths(); len(paths) != 0 {
+		t.Errorf("a removal whose token couldn't go asked the server for %v", paths)
+	}
+
+	lock := l.h.Path("state/beam/settings.lock")
+	if err := os.Remove(lock); err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(lock, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	r := l.beam(l.h, "remove", "jf")
+	if r.Code != 1 || r.Out != "" || !strings.Contains(r.Err, "couldn't remove the library") {
+		t.Fatalf("remove with the settings unsaveable: exit %d, stdout %q, stderr %q", r.Code, r.Out, r.Err)
+	}
+	if paths := l.jf.paths(); len(paths) != 0 {
+		t.Errorf("a removal whose settings couldn't be saved asked the server for %v", paths)
+	}
+	if _, err := os.Stat(l.keys("jf.token")); err != nil {
+		t.Errorf("the token wasn't put back: %v", err)
+	}
+	if err := os.Remove(lock); err != nil {
+		t.Fatal(err)
+	}
+
+	l.beam(l.h, "remove", "jf").Want(0, "removed the library jf\n", "")
+	if paths := l.jf.paths(); len(paths) != 1 || paths[0] != "/Sessions/Logout" {
+		t.Errorf("the removal that worked asked for %v, want the sign-out alone", paths)
+	}
+}
