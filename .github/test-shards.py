@@ -41,20 +41,16 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # test modules then rarely conflict here. Linux's are run 49663837248's, modules side by side, 4 at
 # a time (the table at the end of a --parallel job's log)
 UNIT_LINUX = {
-    "test_aur_packages": 1,
     "test_ci_plan": 5,
     "test_completions": 21,
     "test_dlna_wrapper": 1,
     "test_no_discovery": 3,
-    "test_plugin": 1,
-    "test_stdin": 21,
     "test_tv_emulator": 7,
 }
 # macOS's are medians of the runs 49118506740, 49118571661, 49119684366 and 49122516858.
 UNIT_MACOS = {
     "test_ci_plan": 8,
     "test_completions": 43,
-    "test_stdin": 23,
 }
 # name: (the directory discover starts at, shards, seconds per module). The shard counts must
 # match the matrices in .github/workflows/ci.yml (a job with none is one shard): `run` refuses
