@@ -6,6 +6,7 @@ package e2e
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -21,6 +22,7 @@ import (
 	"time"
 
 	"github.com/eyadsibai/beam-tv/core/internal/contract"
+	acceptance "github.com/eyadsibai/beam-tv/core/internal/e2e"
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/sim/lg"
 	"github.com/eyadsibai/beam-tv/core/internal/sim/sonos"
@@ -28,7 +30,7 @@ import (
 
 func TestMain(m *testing.M) {
 	if os.Getenv("BEAM_E2E_REAL") != "" {
-		fmt.Fprintln(os.Stderr, "the simulator E2E suite cannot run hardware acceptance; use tests/e2e/run-real-lg.py with the explicit hardware opt-ins")
+		fmt.Fprintln(os.Stderr, "the simulator E2E suite cannot run hardware acceptance; use the explicitly built beam-e2e-real with the hardware opt-ins (see core/cmd/beam-e2e-real/README.md)")
 		os.Exit(2)
 	}
 	contract.Main(m, contract.Programs{"sonos": e2eSoco})
@@ -270,7 +272,28 @@ func (h *journey) mediaTool(name string) {
 	contract.Need(h.t, err == nil, "casting needs "+name)
 	path, err = filepath.Abs(path)
 	must(h.t, err)
+	if name == "yt-dlp" {
+		// The explicitly installed optional media tool may need an env
+		// Python shebang. Only its resolved interpreter is available in
+		// this verified fixture, rather than ambient Python in every home.
+		interpreter, err := acceptance.YTDLPInterpreter(path, os.Getenv("PATH"))
+		if errors.Is(err, acceptance.ErrYTDLPInterpreterUnavailable) {
+			contract.Need(h.t, false, err.Error())
+		}
+		must(h.t, err)
+		if interpreter != "" {
+			h.Stub("python3", acceptance.PythonInterpreterCommand(interpreter))
+		}
+		h.Stub(name, pythonBackedToolCommand(path))
+		return
+	}
 	h.Stub(name, "exec "+py.ShellQuote(path)+` "$@"`)
+}
+
+// Only the explicitly selected Python-backed external test tools inherit
+// this setting. They must not write bytecode beside host-owned packages.
+func pythonBackedToolCommand(path string) string {
+	return "export PYTHONDONTWRITEBYTECODE=1\nexec " + py.ShellQuote(path) + ` "$@"`
 }
 
 var direct = &http.Client{

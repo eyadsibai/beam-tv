@@ -43,3 +43,39 @@ For a configuration-only preview, use `beam-e2e-real --dry-run-real-config`.
 and no explicitly selected real run, the test executable uses its own
 native profile-list commands in a private config copy. The preview prints
 the scratch profile and files copied and makes no device calls.
+
+## Native simulator suite
+
+From the repository root, `tests/e2e/run -v` runs the native simulator
+and directed fake-device suites against the built Beam. Set
+`BEAM_E2E_BEAM` to the absolute path to test a specific staged executable.
+An unfiltered run requires the actual native LG and Sonos simulator,
+in-flight signal restoration drill, directed LG, Sonos and generic PASS markers.
+
+Use Linux with working unprivileged user namespaces, including a Linux
+VM or container. The old simulator fallback without a private network
+has been retired. The native suites prove their own loopback-only
+network before running the device journeys. The launcher also requires
+a private PID namespace supervisor with parent-death cleanup so its Go
+build and test descendants stop if the launcher ends. Bash reaps
+adopted children inside the PID namespace during each suite.
+
+Use `tests/e2e/run -k volume` for a case-insensitive match on native test
+names, or `-run <Go regexp>` to select Go tests directly. Each `-k`
+pattern must remain nonempty after underscores are removed. The native
+simulators run in-process, so no external simulator binary resolver is
+required. The full strict simulator run requires installed FFmpeg and
+yt-dlp for the local file, link and web cast journeys. yt-dlp is optional
+for Beam itself and for filtered tests that do not exercise those journeys.
+The link fixture uses the installed tool and, if needed, its explicitly
+resolved interpreter. A PATH-resolved env python3 shebang receives an
+explicit `-B` to prevent bytecode writes, including under Python's
+isolated or environment-ignoring flags. An absolute Python interpreter in a shebang (including via `env -S`)
+that ignores its environment without an explicit `-B` is refused with a
+tool-specific error. The fixture accepts literal `env -S` arguments and
+refuses quoting, escapes, expansion, comments and env options or assignments
+before the interpreter. Opaque non-Python wrappers retain their own behavior.
+To exercise the actual pinned optional SoCo CLI 0.4.82 in a
+local verified simulator network, supply an absolute executable path in
+`BEAM_E2E_SOCO_CLI` and run
+`tests/e2e/run -run TestOptionalActualSocoCLI`.
