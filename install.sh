@@ -38,14 +38,17 @@ parse_options() {
 # Beam with an unknown flag: it could read settings or run a scene. Require the
 # generated regular executable to be the same inode as the current binary.
 native_installer() {
+  local candidate=$1
   [[ -d $installer_dir && ! -L $installer_dir &&
-     -f $INSTALLER && ! -L $INSTALLER && -x $INSTALLER &&
-     -f $BEAM && ! -L $BEAM && -x $BEAM && $INSTALLER -ef $BEAM ]]
+     -f $candidate && ! -L $candidate && -x $candidate &&
+     -f $BEAM && ! -L $BEAM && -x $BEAM && $candidate -ef $BEAM ]]
 }
 
 installer_route() {
-  if [[ $mode == uninstall ]] && native_installer; then
+  if [[ $mode == uninstall ]] && native_installer "$INSTALLER"; then
     echo native
+  elif [[ $mode == uninstall ]] && native_installer "$INSTALLER.next"; then
+    echo native-next
   elif command -v go >/dev/null 2>&1; then
     echo build
   else
@@ -115,16 +118,31 @@ build_installer() {
 parse_options "$@"
 case "$(installer_route)" in
   native) exec "$INSTALLER" --checkout-install "$src" "$invocation_dir" "$@" ;;
+  native-next) exec "$INSTALLER.next" --checkout-install "$src" "$invocation_dir" "$@" ;;
   missing-go) missing_compiler || exit $? ;;
 esac
 
 # Compile the current source once. The running bootstrap executable becomes
 # the staged checkout binary; Go owns the atomic replacement and installation.
-if ! bootstrap=$(mktemp -d "${TMPDIR:-/tmp}/beam-installer.XXXXXX"); then
+# Stage on the checkout's executable filesystem, in the generated capability
+# directory excluded from the installation inventory. TMPDIR may be relative
+# or mounted noexec; the compiler and launcher have different directories.
+if [[ -L $src/.local || -L $src/.local/bin || ! -d $src/.local/bin || -L $installer_dir ]]; then
+  echo "install.sh: bootstrap staging requires a real checkout installer directory" >&2
+  build_failed
+  exit 1
+fi
+if ! mkdir -p -m 700 "$installer_dir" ||
+   [[ -L $installer_dir || ! -d $installer_dir ]] ||
+   ! bootstrap=$(mktemp -d "$installer_dir/bootstrap.XXXXXX"); then
   build_failed
   exit 1
 fi
 trap 'rm -rf -- "$bootstrap"' EXIT
+# Preserve the original caller's meaning of a relative compiler scratch path.
+if [[ -n ${TMPDIR:-} && ${TMPDIR:-} != /* ]]; then
+  export TMPDIR="$invocation_dir/$TMPDIR"
+fi
 build_installer || exit $?
 status=0
 run_child "$invocation_dir" "$bootstrap/beam" --checkout-install-built "$src" "$invocation_dir" "$@" || status=$?
