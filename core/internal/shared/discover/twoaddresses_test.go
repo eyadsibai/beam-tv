@@ -13,11 +13,12 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 // A TV on cable and Wi-Fi (#246): two addresses on one network, a and b. It may answer a search
 // from either, naming its description at either. The device is found at the description's
-// address once that address answers a search of its own with the same device id, and the
+// address once a search there is answered from either address with the same device id, and the
 // description there has that id too. Nothing else is asked or fetched elsewhere.
 
 const (
@@ -194,7 +195,7 @@ func TestATVWithTwoAddresses(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			l := newLab(t)
 			at := l.description(c.desc, "Two", "uuid:two")
-			l.socketsByPort(answer(at, "uuid:two"), initially(c.from), c.listensAt...)
+			l.sockets(answer(at, "uuid:two"), c.from, c.listensAt...)
 			if got, want := l.find(), []string{c.desc + " dlna Two"}; !reflect.DeepEqual(got, want) {
 				t.Errorf("found %q, want %q", got, want)
 			}
@@ -213,7 +214,7 @@ func TestAddressConfirmationUsesItsOwnSocket(t *testing.T) {
 	t.Setenv("DLNA_PORT", strconv.Itoa(casting))
 
 	at := l.description(labB, "Two", "uuid:two")
-	l.socketsByPort(answer(at, "uuid:two"), initially(always(labA)), labA, labB)
+	l.sockets(answer(at, "uuid:two"), always(labA), labA, labB)
 	if got, want := l.find(), []string{labB + " dlna Two"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("found %q, want %q", got, want)
 	}
@@ -239,15 +240,15 @@ func TestRogueCannotChangeConfirmedDevicesKind(t *testing.T) {
 	}
 }
 
-func TestConfirmationCannotComeFromOriginalAddress(t *testing.T) {
+func TestClaimantConfirmationStillRequiresDescriptionUDN(t *testing.T) {
 	l := newLab(t)
-	at := l.description(labOther, "Other", "uuid:other")
+	at := l.description(labOther, "Other", "uuid:actual")
 	// The target receives Beam's confirmation request, but only the original
 	// address sends a response, including to the fresh confirmation socket.
 	l.sockets(answer(at, "uuid:other"), always(labA), labA, labOther)
 	got := l.find()
 	fetched, asked := l.counts()
-	if len(got) != 0 || len(fetched) != 0 || asked[labOther] == 0 {
+	if len(got) != 0 || fetched[labOther+"/actual"] != 1 || asked[labOther] == 0 {
 		t.Errorf("found %q, fetched %v, asked %v", got, fetched, asked)
 	}
 }
@@ -275,12 +276,30 @@ func TestConfirmationCollectsAllOfTheTargetsOwnTypes(t *testing.T) {
 			return plain
 		}
 		if bytes.Contains(request, []byte(searchTargets[1])) {
-			return strings.ReplaceAll(plain, searchTargets[0], searchTargets[1])
+			return strings.ReplaceAll(strings.ReplaceAll(plain, searchTargets[0], searchTargets[1]), "uuid:two", "uuid:second-screen")
 		}
 		return ""
 	}, initially(always("")), labB)
 	if got, want := l.find(), []string{labB + " lg Two"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("found %q, want %q", got, want)
+	}
+}
+
+func TestConfirmationStopsAfterAllCandidatesAnswer(t *testing.T) {
+	l := newLab(t)
+	ssdpSweep.wait = 4 * time.Second
+	ssdpSweep.every = 200 * time.Millisecond
+	at := l.description(labB, "Two", "uuid:two")
+	l.sockets(answer(at, "uuid:two"), itself, labB)
+	m := &moving{n: l.n, from: netip.MustParseAddr(labA), at: netip.MustParseAddr(labB), h: &heard{id: "uuid:two", location: at}}
+	start := time.Now()
+	confirm(context.Background(), []*moving{m})
+	if elapsed := time.Since(start); elapsed >= 3*time.Second {
+		t.Errorf("confirmation took %s after all answered", elapsed)
+	}
+	_, asked := l.counts()
+	if asked[labB] != len(searchTargets) {
+		t.Errorf("sent %d requests, want just the first %d", asked[labB], len(searchTargets))
 	}
 }
 
@@ -333,7 +352,7 @@ func TestATVWithTwoAddressesIsntTakenAtItsWord(t *testing.T) {
 		l := newLab(t)
 		at := l.description(labB, "Other", "uuid:other")
 		at = strings.Replace(at, "/other", "/two", 1)
-		l.socketsByPort(answer(at, "uuid:two"), initially(always(labA)), labA, labB)
+		l.sockets(answer(at, "uuid:two"), always(labA), labA, labB)
 		got := l.find()
 		if fetched, _ := l.counts(); len(got) != 0 || fetched[labB+"/two"] != 1 {
 			t.Errorf("found %q, fetched %v", got, fetched)

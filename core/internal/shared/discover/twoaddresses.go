@@ -20,7 +20,7 @@ import (
 //  1. the address is a plain IPv4 address on the network the answer came from, and not this
 //     computer's own;
 //  2. a search sent there alone, from its own ephemeral socket, gets an answer with the same
-//     device id (USN) on that socket, from the description's address. The confirmation port is distinct
+//     device id (USN) on that socket, from either address. The confirmation port is distinct
 //     from the casting port, so late replies sent there during discovery don't count;
 //  3. the description there gives that device id too (UDN), fetched as any other is.
 
@@ -29,7 +29,9 @@ type moving struct {
 	n         Network
 	from, at  netip.Addr
 	h         *heard
-	confirmed *heard      // at's own answer to a search, with h.id (2)
+	sure      bool        // a matching answer from either address (2)
+	confirmed *heard      // all of at's own service replies
+	known     bool        // at already answered initial discovery
 	desc      description // what at says it is, once it said h.id (3)
 	moved     bool
 }
@@ -41,6 +43,7 @@ func relocate(ctx context.Context, nets []Network, said map[netip.Addr]*heard) m
 	var all []*moving
 	for from, h := range said {
 		if m := movingTo(nets, from, h); m != nil {
+			m.known = said[m.at] != nil
 			all = append(all, m)
 		}
 	}
@@ -50,7 +53,7 @@ func relocate(ctx context.Context, nets []Network, said map[netip.Addr]*heard) m
 	confirm(ctx, all)
 	var wg sync.WaitGroup
 	for _, m := range all {
-		if m.confirmed == nil {
+		if !m.sure {
 			continue
 		}
 		wg.Add(1)
@@ -73,10 +76,15 @@ func relocate(ctx context.Context, nets []Network, said map[netip.Addr]*heard) m
 				described[m.at] = m.desc
 			}
 		} else {
-			// Only the answering target can say what kind of device it is.
-			// Use its confirmation and the location and id already verified above.
-			m.confirmed.location, m.confirmed.id = m.h.location, m.h.id
-			said[m.at] = m.confirmed
+			// Prefer the target's own service replies. A two-address device
+			// that only answers from its original address uses that answer
+			// after the matching USN and description UDN checks.
+			h := m.confirmed
+			if h == nil {
+				h = m.h
+			}
+			h.location, h.id = m.h.location, m.h.id
+			said[m.at] = h
 			described[m.at] = m.desc
 		}
 		delete(said, m.from)
@@ -112,10 +120,10 @@ func movingTo(nets []Network, from netip.Addr, h *heard) *moving {
 }
 
 // confirm asks the address each device's description is at, alone, for what SSDP finds: one
-// that answers from the description's address with the device's id confirms it (2).
-// It asks from a new socket on an ephemeral port distinct from the casting port
-// and waits as long as the search does. If a firewall keeps out a reply from the other
-// address, Beam keeps the result of the original search.
+// that answers from either address with the device's id confirms it (2). It uses a
+// fresh socket, and stops asking once every candidate is confirmed. For a target
+// absent from the original search, allow one SSDP response window (MX: 1) to
+// collect its service replies, including those with other USNs.
 func confirm(ctx context.Context, all []*moving) {
 	s := ssdpSweep
 	castingPort := CastingPort()
@@ -136,34 +144,54 @@ func confirm(ctx context.Context, all []*moving) {
 			continue
 		}
 		var mu sync.Mutex
+		left := len(ms)
+		answered := make(chan struct{})
+		hearing, done := context.WithCancel(ctx)
+		collect := slices.ContainsFunc(ms, func(m *moving) bool { return !m.known })
 		wg.Add(2)
 		go func() {
 			defer wg.Done()
-			read(ctx, c, n, &mu, func(a netip.Addr, data []byte) {
+			read(hearing, c, n, &mu, func(a netip.Addr, data []byte) {
 				id := deviceID(data)
 				for _, m := range ms {
-					if id == m.h.id && a == m.at {
-						// The target may answer each search with another service type.
-						// Collect them through the bounded confirmation window.
+					if a == m.at {
 						if m.confirmed == nil {
 							m.confirmed = &heard{}
 						}
 						m.confirmed.add(data)
+					}
+					if !m.sure && id == m.h.id && (a == m.at || a == m.from) {
+						m.sure = true
+						if left--; left == 0 {
+							close(answered)
+						}
 					}
 				}
 			})
 		}()
 		go func() {
 			defer wg.Done()
+			defer done()
 			for r := range s.rounds {
-				if r > 0 && sleep(ctx, s.every) != nil {
-					return
-				}
 				until := time.Now().Add(sweepRetry)
 				for _, m := range ms {
 					for _, p := range packets {
-						send(ctx, c, p, netip.AddrPortFrom(m.at, s.group.Port()), until)
+						send(hearing, c, p, netip.AddrPortFrom(m.at, s.group.Port()), until)
 					}
+				}
+				var next <-chan time.Time
+				if r+1 < s.rounds {
+					next = time.After(s.every)
+				}
+				select {
+				case <-answered:
+					if collect {
+						_ = sleep(hearing, min(time.Second, s.wait))
+					}
+					return
+				case <-hearing.Done():
+					return
+				case <-next:
 				}
 			}
 		}()
