@@ -302,6 +302,8 @@ complete -c beam -n __beam_needs_command -s t -l tv -x -a '(__beam_tvs)' -d 'The
 complete -c beam -n __beam_needs_command -s s -l speaker -x -a '(__beam_speakers)' -d 'The speaker for this command'
 complete -c beam -n __beam_needs_command -l sonos -x -a '(__beam_speakers)' -d 'The speaker for this command (older name)'
 
+complete -c beam -n __beam_needs_command -a version -d 'Installed Beam version'
+complete -c beam -n __beam_needs_command -l version -d 'Installed Beam version'
 complete -c beam -n __beam_needs_command -a setup -d 'Find, pair, name and save TVs and speakers'
 complete -c beam -n __beam_needs_command -a tvs -d "The TVs set up"
 complete -c beam -n __beam_needs_command -a speakers -d 'The speakers set up'

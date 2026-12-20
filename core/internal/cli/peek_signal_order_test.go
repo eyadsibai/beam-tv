@@ -215,19 +215,19 @@ func peekMarker(t *testing.T, ctx context.Context, path string) string {
 func peekSignalViewer(t *testing.T) {
 	dir := os.Getenv(peekSignalDir)
 	var path string
-	var lifetime <-chan struct{}
+	var lifetime <-chan error
 	for _, arg := range os.Args {
 		if value, ok := strings.CutPrefix(arg, "--input-ipc-server="); ok {
 			path = value
 		}
 		if arg == "--input-ipc-client=fd://3" && os.Getenv("BEAM_TEST_PEEK_KILL") == "1" {
-			done := make(chan struct{})
+			done := make(chan error, 1)
 			lifetime = done
 			go func() {
 				f := os.NewFile(3, "parent lifetime")
 				defer f.Close()
-				io.Copy(io.Discard, f)
-				close(done)
+				_, err := io.Copy(io.Discard, f)
+				done <- err
 			}()
 		}
 	}
@@ -304,7 +304,10 @@ func peekSignalViewer(t *testing.T) {
 	defer timeout.Stop()
 	for {
 		select {
-		case <-lifetime:
+		case err := <-lifetime:
+			if err != nil {
+				t.Fatal(err)
+			}
 			if err := os.WriteFile(filepath.Join(dir, "viewer-parent-closed"), []byte("closed"), 0600); err != nil {
 				t.Fatal(err)
 			}
@@ -376,7 +379,7 @@ func TestKilledPeekStopsViewer(t *testing.T) {
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	defer cmd.Process.Kill()
+	defer func() { cmd.Process.Kill(); cmd.Wait() }()
 	peekMarker(t, ctx, filepath.Join(dir, "ready"))
 	defer os.WriteFile(filepath.Join(dir, "close"), nil, 0600)
 	released := peekReapLock(t, filepath.Join(dir, "viewer-lock"))

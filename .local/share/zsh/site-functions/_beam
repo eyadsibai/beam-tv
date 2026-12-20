@@ -167,7 +167,7 @@ _beam_tool() {
 
 _beam_main() {
   local -a cmds
-  cmds=('setup:find, pair, name and save TVs and speakers' 'tvs:the TVs set up'
+  cmds=('version:installed Beam version' 'setup:find, pair, name and save TVs and speakers' 'tvs:the TVs set up'
     'speakers:the speakers set up' 'use:make this the TV commands go to'
     "link:send the TV's volume and mute to this speaker" 'forget:remove a TV'
     'discover:list the TVs and speakers on the network' 'adapters:list the HDMI-CEC adapters on this computer' 'doctor:check the setup and say what to fix' 'logs:what Beam did and why it failed' 'status:TV power, app and volume'
@@ -215,7 +215,7 @@ _beam_main() {
     if [[ $PREFIX == -* ]]; then
       local -a opts
       opts=('-t:the TV for this command' '--tv:the TV for this command' '-s:the speaker for this command'
-        '--speaker:the speaker for this command' '--sonos:the speaker for this command (older name)' '--help:help')
+        '--speaker:the speaker for this command' '--sonos:the speaker for this command (older name)' '--help:help' '--version:installed Beam version')
       _describe -t options option opts
     else
       local -a scenes
