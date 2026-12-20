@@ -18,7 +18,9 @@ class BeamTv < Formula
     libexec.install ".local"
     bin_dir = libexec/".local/bin"
     cd "core" do
-      system "go", "build", *std_go_args(output: bin_dir/"beam", ldflags: "-s -w"), "./cmd/beam"
+      flags = "-s -w"
+      flags += " -X github.com/eyadsibai/beam-tv/core/internal/version.release=v#{version}" unless build.head?
+      system "go", "build", *std_go_args(output: bin_dir/"beam", ldflags: flags), "./cmd/beam"
     end
     rm bin_dir/"tv-screen" # Linux only (Hyprland, Sunshine)
     (tools + ["beam-core"]).each { |t| bin.install_symlink bin_dir/t }

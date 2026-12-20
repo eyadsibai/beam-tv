@@ -24,7 +24,7 @@ After waking an LG TV, allow time for casting and audio readiness. Beam retries 
 
 For a missing tool, use the install hint that Beam or `beam doctor` gives for this computer. If Beam lists several commands, first identify the system and then use its command.
 
-When a command fails, run `beam doctor --json` before trying anything else. It's read-only (it never wakes or shows anything on a TV) and returns `{"ok", "checks": [{"group", "status", "title", "detail", "fix"}]}`, where `status` is `ok`, `warn`, `fail` or `skip`. Tell the user what failed and its `fix`; ask before running a fix that changes something (`beam firewall`, `beam setup`). A `warn` that says it couldn't check something (LG's server didn't answer, or ufw's rules don't settle it) isn't a failure: say so, and run `beam doctor` again later rather than acting on it.
+Use `beam version` to identify the installed build when reporting a bug. When a command fails, run `beam doctor --json` before trying anything else. It's read-only (it never wakes or shows anything on a TV) and returns `{"ok", "checks": [{"group", "status", "title", "detail", "fix"}]}`, where `status` is `ok`, `warn`, `fail` or `skip`. Tell the user what failed and its `fix`; ask before running a fix that changes something (`beam firewall`, `beam setup`). A `warn` that says it couldn't check something (LG's server didn't answer, or ufw's rules don't settle it) isn't a failure: say so, and run `beam doctor` again later rather than acting on it.
 
 - Commands go to the TV marked `"current": true`. To aim one command at another TV, put its name first (`beam NAME off`) or `-t NAME` before the command (`beam -t bedroom off`); a unique prefix of the name works. A command word always wins over a TV named like it; reach such a TV with `-t`. `-s NAME` picks a speaker the same way. A TV's linked speaker is its `speaker` (or, written the older way, `sonos`) field.
 - If the user names a TV or speaker that isn't in the list, ask; don't guess.
@@ -98,6 +98,8 @@ These change more than the TV in front of the user, need a person, or can't be u
 - A scene you haven't read. A scene is a file of `beam` commands (`~/.config/beam/scenes/NAME`): read it before running it, and any scene it runs in turn (a line that's just a scene's name), and if any of them holds a command on this list, ask first.
 
 ## Don't run these
+
+`beam peek` needs an mpv with `--input-ipc-client` support.
 
 They open a window or a terminal UI, or never return, so they're for the user, not you: `beam remote` (or `beam tv remote`), `beam pipe` (or `beam tv pipe`), `beam gui`, `beam mpris`, `beam peek`, `cast watch`, `beam devmode gui`, and `beam web`, which serves a remote to the whole network until stopped. If the user wants a remote on their phone, tell them to run `beam web` and open the link it prints. If the link leaked, tell them to run `beam web --new-token`: it signs every phone out, even from a `beam web` that's already running, and prints the new link. To send pages from their browser to the TV, point them to the Send to TV extension (`extension/` in the repo; it pairs with the link `beam web` prints).
 

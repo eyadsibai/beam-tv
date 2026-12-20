@@ -90,7 +90,7 @@ jobs:
           fi
           mkdir dist
           for arch in amd64 arm64; do
-            (cd core && CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -trimpath -ldflags='-s -w' \
+            (cd core && CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -trimpath -ldflags="-s -w -X github.com/eyadsibai/beam-tv/core/internal/version.release=$TAG" \
               -o "../dist/$program-linux-$arch" "./cmd/$program")
           done
           (cd dist && sha256sum "$program"-linux-* > SHA256SUMS && cat SHA256SUMS)

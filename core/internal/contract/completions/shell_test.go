@@ -151,6 +151,7 @@ func checkShell(t *testing.T, h *shellHome, c complete) {
 	for _, tool := range append(slices.Clone(tools), lg, samsung, android, cec) {
 		subset(t, tool, c(tool+" "), h.subs[tool])
 	}
+	matches(t, c, "beam --ver", "--version")
 	exact(t, "beam -t", c("beam -t "), tvs)
 	exact(t, "beam --tv", c("beam --tv "), tvs)
 	matches(t, c, "beam link ", "arc den none")

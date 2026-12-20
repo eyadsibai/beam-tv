@@ -7,6 +7,7 @@ HDMI-CEC), speakers and casting.
   beam <tv> <command>         the same, naming the TV first: beam bedroom vol 20 (the start
                               of its name does, when no other TV's starts the same: beam bed off)
 
+  beam version | --version    installed Beam version
   beam setup [ip]             find the TVs and speakers on the network, pair, name and save them
   beam tvs | speakers         what's set up (* marks the TV commands go to)
   beam use <tv>               make this the TV commands go to
@@ -108,7 +109,7 @@ HDMI-CEC), speakers and casting.
   beam mcp                    an MCP server on stdin/stdout, so AI apps (Claude Desktop,
                               Cursor, VS Code, ...) can control the TV; the app starts it
 
-Settings: ~/.config/beam/config (shell syntax; `beam setup` writes the TV and speaker lines):
+Settings: ~/.config/beam/config (plain values; `beam setup` writes the TV and speaker lines):
   BEAM_TV=living_room                         the TV commands go to
   BEAM_TV_living_room="lg 192.168.1.20 mac=aa:bb:cc:dd:ee:ff sonos=arc"
   BEAM_TV_bedroom="androidtv 192.168.1.31 cast=<id> speaker=den"

@@ -6,12 +6,14 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 
 	"github.com/eyadsibai/beam-tv/core/internal/caster"
 	"github.com/eyadsibai/beam-tv/core/internal/cli"
 	"github.com/eyadsibai/beam-tv/core/internal/dlna"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
 	"github.com/eyadsibai/beam-tv/core/internal/sleeptimer"
 )
 
@@ -38,7 +40,24 @@ func names() string {
 	return strings.Join(n, ", ")
 }
 
-func run(argv []string) int {
+func run(argv []string) (code int) {
+	defer func() {
+		if failure := recover(); failure != nil {
+			// Panic values can contain arbitrary unquoted user input. The
+			// panicking Go function is useful evidence without that value.
+			message := "panic: unexpected internal error"
+			var pcs [1]uintptr
+			if n := runtime.Callers(3, pcs[:]); n > 0 {
+				frame, _ := runtime.CallersFrames(pcs[:n]).Next()
+				if frame.Function != "" {
+					message += " in " + frame.Function
+				}
+			}
+			beamlog.LogSafe("beam-core", "ERROR", message, "")
+			fmt.Fprintln(os.Stderr, "beam: unexpected internal error; see beam logs")
+			code = 1
+		}
+	}()
 	name := strings.TrimSuffix(filepath.Base(argv[0]), ".exe")
 	args := argv[1:]
 	if name == "beam-core" {

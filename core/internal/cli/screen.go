@@ -603,7 +603,16 @@ func (c *command) peekIn(ctx context.Context, sh peeker, mpv string, every time.
 		defer os.RemoveAll(socketDir)
 		sockPath = filepath.Join(socketDir, "mpv.sock")
 	}
-	viewer := exec.Command(mpv, peekViewer(sockPath, sh.title)...)
+	parent, lifetime, err := os.Pipe()
+	if err != nil {
+		return 0, err
+	}
+	defer lifetime.Close()
+	defer parent.Close()
+	// mpv exits on EOF of its inherited IPC client, even if Beam is killed.
+	// The normal control socket and process-group cleanup remain in use.
+	viewer := exec.Command(mpv, append(peekViewer(sockPath, sh.title), "--input-ipc-client=fd://3")...)
+	viewer.ExtraFiles = []*os.File{parent}
 	viewer.Args[0] = "mpv"
 	// The terminal's interrupt belongs to Beam. If mpv shared its group,
 	// mpv could close the socket before Beam caught Ctrl+C, making peek
@@ -614,6 +623,7 @@ func (c *command) peekIn(ctx context.Context, sh peeker, mpv string, every time.
 	if err := viewer.Start(); err != nil {
 		return 0, err
 	}
+	parent.Close()
 	starting, stopStarting := context.WithTimeout(ctx, mpvStartTime)
 	observation := watchPeekViewer(viewer, stopStarting)
 	exited := observation.done
@@ -628,7 +638,7 @@ func (c *command) peekIn(ctx context.Context, sh peeker, mpv string, every time.
 		if stopErr != nil {
 			return 0, stopErr
 		}
-		return c.usage("mpv didn't start"), nil
+		return c.usage("mpv didn't start; beam peek needs mpv with --input-ipc-client support"), nil
 	}
 	defer func() {
 		if stopErr := stopPeekViewer(viewer, observation); err == nil && stopErr != nil {
