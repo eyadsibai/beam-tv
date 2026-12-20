@@ -1036,10 +1036,10 @@ func freeBusyPort(t *testing.T) int {
 }
 
 // What ss lists counts only when the port can't be had. An occupied
-// loopback listener conflicts with the probe on both Linux and Darwin.
+// listener on the same wildcard address conflicts with the probe on both platforms.
 func TestBusy(t *testing.T) {
 	port := freeBusyPort(t)
-	l, err := net.Listen("tcp4", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
+	l, err := net.Listen("tcp4", ":"+strconv.Itoa(port))
 	if err != nil {
 		t.Fatal(err)
 	}
