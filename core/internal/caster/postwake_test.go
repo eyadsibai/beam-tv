@@ -7,6 +7,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/eyadsibai/beam-tv/core/internal/dlna"
 )
 
 // Discovery answers are not proof that a renderer will take a video. A
@@ -102,6 +104,26 @@ func TestPostWakeCasterDiscoveryRetriesOnce(t *testing.T) {
 			}
 			k.told(k.tvs[host]) // discovering a renderer never loads a video
 		})
+	}
+}
+
+func TestPostWakeLGMissingRendererHasABoundedDeadline(t *testing.T) {
+	k := newTable(t)
+	const host = "192.0.2.1"
+	var calls int
+	k.finder.kind = func(string) string { return "lg" }
+	k.finder.wakeWait = 25 * time.Millisecond
+	k.finder.dlna = func(context.Context, string, int) (screen, error) {
+		calls++
+		return nil, dlna.ErrDiscoveryTimeout
+	}
+	k.finder.beam = func(context.Context, string, string, time.Duration, ...string) bool { return true }
+	start := time.Now()
+	if got, err := k.finder.find(t.Context(), tv{name: "living", host: host, via: "dlna"}, func(string) {}); got != nil || !errors.Is(err, dlna.ErrDiscoveryTimeout) {
+		t.Fatalf("persistent missing renderer: %v, %v", got, err)
+	}
+	if calls != 2 || time.Since(start) > time.Second {
+		t.Errorf("retry deadline: %d probes in %s", calls, time.Since(start))
 	}
 }
 

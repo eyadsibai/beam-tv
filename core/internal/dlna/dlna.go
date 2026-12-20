@@ -271,6 +271,11 @@ func between(s, open, close string, sameLine bool, all bool) []string {
 // and the port is the one the firewall lets replies in to.
 var searching = make(chan struct{}, 1)
 
+// ErrDiscoveryTimeout is a missing SSDP reply, rather than an invalid description
+// or a service the TV explicitly doesn't offer.
+var ErrDiscoveryTimeout = errors.New("didn't answer DLNA discovery. Is the TV on? If it is, the firewall is\n" +
+	"probably dropping the reply. Fix it once with:  beam firewall")
+
 // search asks a TV for its description, and gives its reply.
 func search(ctx context.Context, host, st string, port int, addrs map[string]bool) ([]byte, error) {
 	dst, err := netdial.ResolveUDP4(ctx, net.JoinHostPort(host, "1900")) // may take long: not in its turn
@@ -317,8 +322,7 @@ func search(ctx context.Context, host, st string, port int, addrs map[string]boo
 				if ctxFirst { // ctx's deadline, a moment before ctx says so
 					return nil, context.DeadlineExceeded
 				}
-				return nil, errors.New(host + " didn't answer DLNA discovery. Is the TV on? If it is, the firewall is\n" +
-					"probably dropping the reply. Fix it once with:  beam firewall")
+				return nil, fmt.Errorf("%s %w", host, ErrDiscoveryTimeout)
 			}
 			continue
 		}

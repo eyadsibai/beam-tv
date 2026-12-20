@@ -22,6 +22,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/eyadsibai/beam-tv/core/internal/dlna"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/ws"
 	"github.com/eyadsibai/beam-tv/core/internal/sim/simkit"
 	"github.com/eyadsibai/beam-tv/core/internal/sim/simtest"
@@ -35,6 +36,39 @@ func tvOn(t *testing.T) *Sim {
 	}
 	t.Cleanup(func() { s.Close() })
 	return s
+}
+
+func TestRendererAppearsAfterWake(t *testing.T) {
+	simtest.Turn(t)
+	s, err := Start(Options{DLNA: true, DLNAWakeDelay: 2 * time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	find := func(wait time.Duration) (*dlna.Player, error) {
+		ctx, cancel := context.WithTimeout(t.Context(), wait)
+		defer cancel()
+		return dlna.FindPlayer(ctx, s.Host(), 0)
+	}
+	if p, err := find(time.Second); err != nil || p == nil {
+		t.Fatalf("renderer before power off: %v, %v", p, err)
+	}
+	if err := s.Set(map[string]any{"power": "off"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Set(map[string]any{"power": "on"}); err != nil {
+		t.Fatal(err)
+	}
+	if s.State().Power != active {
+		t.Fatal("SSAP TV must be on while renderer starts")
+	}
+	if p, err := find(300 * time.Millisecond); p != nil || !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("renderer answered immediately after wake: %v, %v", p, err)
+	}
+	eventually(t, "late DLNA renderer", func() bool {
+		p, err := find(300 * time.Millisecond)
+		return p != nil && err == nil
+	})
 }
 
 // dial is Beam's own WebSocket client on SSAP, over TLS, let in.

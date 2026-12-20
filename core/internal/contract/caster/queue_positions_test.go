@@ -117,7 +117,11 @@ func TestQueueClear(t *testing.T) {
 
 func TestQueueCommandsWithNothingQueued(t *testing.T) {
 	f := newFixture(t)
-	for _, word := range []string{"pause", "resume", "toggle", "next", "prev", "restart", "stop", "clear"} {
+	for _, word := range []string{"pause", "next"} {
+		f.fails("nothing is playing", word)
+		equal(t, f.status()["state"], "idle")
+	}
+	for _, word := range []string{"resume", "toggle", "prev", "restart", "stop", "clear"} {
 		f.ok(word)
 		equal(t, f.status()["state"], "idle")
 	}

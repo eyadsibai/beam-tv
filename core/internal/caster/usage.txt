@@ -9,7 +9,7 @@ cast — our own caster for the living-room TV: a queue, resume, links, transcod
   cast play|add --stdin           the same, one file, folder or link a line on stdin: keeps
                                   links (and the tokens some carry) out of the process list
   cast pause | resume | toggle
-  cast seek <secs|H:MM:SS|+N|-N>  jump to a point, or N seconds forward/back
+  cast seek <secs|M:SS|H:MM:SS|+N|-N>  jump to a point, or N seconds forward/back
   cast next | prev | jump <n>     move through the queue (n counts from 1)
   cast restart                    play the current video from the start
   cast remove <n> | move <n> <m> | clear

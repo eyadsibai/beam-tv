@@ -61,6 +61,7 @@ type queuePlayer struct {
 	seen            bool // it has played
 	idles, unknowns int  // looks in a row that found the TV stopped, or got no answer
 	graceEnd        time.Time
+	loadGrace       bool // a newly loaded video can prove its position during this grace
 	deadline        time.Time
 	clock           clockWatch // while starting
 	stuck           bool       // its TV's clock stands still as it plays, so at is the stream's own (tick)
@@ -278,11 +279,15 @@ func (p *queuePlayer) Do(cmd string, args []any, opts *py.Object) error {
 	case "play", "add":
 		return p.add(cmd == "play", args, opts)
 	case "pause":
+		if len(p.items) == 0 {
+			return refusal("nothing is playing")
+		}
 		if p.state == "playing" {
 			p.tick()
 			p.tv.screen.pause()
 			p.set("paused", "")
 			p.graceEnd = p.now().Add(graceSeek)
+			p.loadGrace, p.clock.sameSince = false, time.Time{}
 		}
 	case "resume":
 		switch {
@@ -292,6 +297,7 @@ func (p *queuePlayer) Do(cmd string, args []any, opts *py.Object) error {
 			p.set("playing", "")
 			now := p.now()
 			p.graceEnd = now.Add(graceSeek)
+			p.loadGrace, p.clock.sameSince = false, time.Time{}
 			if p.stuck {
 				p.ticked = now
 				p.flow.resumeUntil = now.Add(flowGap)
@@ -309,8 +315,14 @@ func (p *queuePlayer) Do(cmd string, args []any, opts *py.Object) error {
 		if err != nil {
 			return err
 		}
+		if len(p.items) == 0 {
+			return refusal("nothing is playing")
+		}
 		return p.seek(where)
 	case "next":
+		if len(p.items) == 0 {
+			return refusal("nothing is playing")
+		}
 		if p.index+1 < len(p.items) {
 			p.savePosition()
 			p.start(p.index+1, false, to)
@@ -706,6 +718,7 @@ func (p *queuePlayer) load() bool {
 	switch {
 	case err == nil:
 		p.graceEnd = p.now().Add(graceLoad)
+		p.loadGrace = true
 		return true
 	case v.app != "": // its YouTube app didn't take it: as any other link, then
 		again := *c
@@ -776,6 +789,7 @@ func (p *queuePlayer) seek(where string) error {
 			p.at = to
 		}
 		p.graceEnd = p.now().Add(graceSeek)
+		p.loadGrace, p.clock.sameSince = false, time.Time{}
 	}
 	return nil
 }
@@ -808,6 +822,7 @@ func (p *queuePlayer) Poll() {
 	}
 	l := p.tv.screen.look()
 	if l.state == "?" {
+		p.clock.sameSince = time.Time{}
 		if p.unknowns++; p.unknowns > looksLost || l.gone {
 			p.savePosition()
 			p.halt()
@@ -824,23 +839,51 @@ func (p *queuePlayer) Poll() {
 	switch {
 	case l.state == "PLAYING" || l.state == "PAUSED_PLAYBACK" || loading(l.state):
 		p.idles = 0
-		if !settled {
+		if !settled && !(p.loadGrace && l.state == "PLAYING") {
 			break
 		}
-		if l.state == "PLAYING" && p.state == "paused" {
-			p.set("playing", "")
-		} else if l.state == "PAUSED_PLAYBACK" && p.state == "playing" {
-			p.set("paused", "")
+		if settled {
+			p.loadGrace = false
+			if l.state == "PLAYING" && p.state == "paused" {
+				p.set("playing", "")
+			} else if l.state == "PAUSED_PLAYBACK" && p.state == "playing" {
+				p.set("paused", "")
+			}
 		}
 		at, known, length := p.tv.screen.place()
+		now = p.now()
 		if known && p.stuck && at-p.clock.from >= 2 {
 			p.stuck = false // its clock runs after all
 		}
+		follow := settled
 		if known && !p.stuck {
-			p.at = p.offset + at
+			advanced := p.clock.observe(at, now)
+			// Before the load grace expires, a clock advancing near the new
+			// video's start is evidence of the new playback. A stale position
+			// far into the previous video isn't.
+			if !settled && advanced {
+				elapsed := now.Sub(p.graceEnd.Add(-graceLoad)).Seconds()
+				follow = at <= max(0, p.at-p.offset)+elapsed+1
+			}
+			if follow {
+				p.at = p.offset + at
+			}
 		}
-		if length > 0 && p.mode != "stream" {
+		if follow && length > 0 && p.mode != "stream" {
 			p.length = length
+		}
+		if l.state != "PLAYING" || p.state != "playing" || !known {
+			p.clock.sameSince = time.Time{}
+		} else if settled && !p.stuck && p.mode == "stream" {
+			fetched := p.fetched()
+			if elapsed, ok := p.clock.stalled(now, fetched); ok {
+				p.stuck, p.ticked = true, now
+				p.flow = flowClock{until: fetched.Last.Add(flowGap)}
+				p.at += elapsed.Seconds()
+				if p.length > 0 {
+					p.at = min(p.at, p.length)
+				}
+			}
 		}
 	case l.state == "STOPPED" || l.state == "NO_MEDIA_PRESENT":
 		if !settled {
@@ -889,6 +932,13 @@ func (p *queuePlayer) pollStart(l looked) {
 			}
 			p.at = to
 			p.graceEnd = p.now().Add(graceSeek)
+			p.loadGrace, p.clock.sameSince = false, time.Time{}
+		} else if l.state == "PLAYING" {
+			// Establish the first sample without accepting a potentially stale
+			// clock from the previous video as its new position.
+			if at, known, _ := p.tv.screen.place(); known {
+				p.clock.observe(at, p.now())
+			}
 		}
 	case p.refused() != nil:
 		p.fail(p.refused())

@@ -24,7 +24,7 @@ const outOfDate = "cast: the background service is out of date (%s); it restarts
 
 func TestServiceFirstCommandStartsIt(t *testing.T) {
 	f := newFixture(t)
-	f.ok("pause")
+	f.fails("nothing is playing", "pause")
 	pid := f.pid()
 	if pid == 0 {
 		t.Fatal("no background service")
@@ -47,7 +47,7 @@ func TestServiceOldLogIsPrivate(t *testing.T) {
 	f := newFixture(t)
 	must(t, os.MkdirAll(f.Path("state/cast"), 0o700))
 	f.File("state/cast/daemon.log", "from before\n", 0o644)
-	f.ok("pause")
+	f.fails("nothing is playing", "pause")
 	info, err := os.Stat(f.Path("state/cast/daemon.log"))
 	must(t, err)
 	equal(t, info.Mode().Perm(), os.FileMode(0o600))
@@ -63,7 +63,7 @@ func TestServiceSeveralClientsStartOne(t *testing.T) {
 		clients = append(clients, f.Program("cast", "pause"))
 	}
 	for _, p := range clients {
-		p.Wait().Want(0, "", "")
+		p.Wait().Want(1, "", "cast: nothing is playing\n")
 	}
 	pid := f.pid()
 	if pid == 0 {
@@ -131,7 +131,7 @@ func TestServiceInvalidQueueFile(t *testing.T) {
 	must(t, os.MkdirAll(f.Path("state/cast"), 0o700))
 	for _, data := range []string{"not json", `{"items": [{"title": "no src"}, "x"], "index": 4}`} {
 		f.File("state/cast/queue.json", data, 0o600)
-		f.ok("pause")
+		f.fails("nothing is playing", "pause")
 		equal(t, idleFields(f.status()), idle)
 		f.ok("quit")
 	}
@@ -145,7 +145,7 @@ func TestServicePortTaken(t *testing.T) {
 	if !l.Addr().(*net.TCPAddr).IP.IsUnspecified() {
 		t.Fatalf("port-conflict listener must occupy every address: %s", l.Addr())
 	}
-	f.ok("pause")
+	f.fails("nothing is playing", "pause")
 	f.ok("play", f.video("a.mp4", nil, nil))
 	pattern := regexp.MustCompile(fmt.Sprintf(`^can't listen on \S+ port %d \(.*\)[:;] .*, or set DLNA_PORT to a free port and run: cast quit; beam firewall$`, f.port))
 	f.until(object{"state": "error", "message": func(v any) bool { return pattern.MatchString(text(v)) }})
@@ -153,7 +153,7 @@ func TestServicePortTaken(t *testing.T) {
 
 func TestServiceSocket(t *testing.T) {
 	f := newFixture(t)
-	f.ok("pause")
+	f.fails("nothing is playing", "pause")
 	equal(t, f.askRaw([]byte("not json\n")), object{"error": "bad request"})
 	equal(t, f.ask(object{"args": []any{}}), object{"error": "bad request"})
 	hello := f.ask(object{"cmd": "hello"})
@@ -182,7 +182,7 @@ func TestServiceSocket(t *testing.T) {
 
 func TestServiceSilentClientHoldsNobodyUp(t *testing.T) {
 	f := newFixture(t)
-	f.ok("pause")
+	f.fails("nothing is playing", "pause")
 	one, half := f.connect(), f.connect()
 	defer one.Close()
 	defer half.Close()
@@ -260,7 +260,7 @@ func TestServiceDropsUnreadWatcher(t *testing.T) {
 
 func TestServiceUpgradeIdle(t *testing.T) {
 	f := newFixture(t)
-	f.ok("pause")
+	f.fails("nothing is playing", "pause")
 	pid := f.pid()
 	f.upgraded()
 	f.cast("status").Want(0, "nothing queued\n", "")
@@ -272,7 +272,7 @@ func TestServiceUpgradeIdle(t *testing.T) {
 
 func TestServiceUpgradeIdleEndsByItself(t *testing.T) {
 	f := newFixture(t)
-	f.ok("pause")
+	f.fails("nothing is playing", "pause")
 	pid := f.pid()
 	f.upgraded()
 	f.Within(45*time.Second, "old service to end", func() bool { return !alive(pid) })
@@ -302,7 +302,7 @@ func TestServiceUpgradeWhilePlaying(t *testing.T) {
 
 func TestServiceItsProgram(t *testing.T) {
 	f := newFixture(t)
-	f.ok("pause")
+	f.fails("nothing is playing", "pause")
 	path, err := filepath.EvalSymlinks(f.Path("install/bin/beam"))
 	must(t, err)
 	equal(t, f.ask(object{"cmd": "hello"})["script"], path)
@@ -405,7 +405,7 @@ func (f *fixture) asked() []string {
 func TestServiceBeforeHello(t *testing.T) {
 	f := newFixture(t)
 	p := f.other("old", "idle")
-	f.ok("next")
+	f.fails("nothing is playing", "next")
 	p.Wait().Want(0, "ready\n", "")
 	equal(t, f.asked(), []string{"hello", "quit"})
 	if f.pid() == 0 {
@@ -416,7 +416,7 @@ func TestServiceBeforeHello(t *testing.T) {
 func TestServiceNeverAnswers(t *testing.T) {
 	f := newFixture(t)
 	p := f.other("silent", "idle")
-	f.ok("next")
+	f.fails("nothing is playing", "next")
 	p.Wait().Want(-int(syscall.SIGTERM), "ready\n", "")
 	if f.pid() == 0 {
 		t.Error("no new daemon")
