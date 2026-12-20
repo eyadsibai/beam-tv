@@ -33,14 +33,17 @@ type helper struct {
 	over chan struct{}
 }
 
-func start(t *testing.T, d *casttest.Device) *helper {
+func start(t *testing.T, d *casttest.Device) *helper { return startAt(t, d, "127.0.0.1") }
+
+// startAt is the pipe to host, which may be one where no device is.
+func startAt(t *testing.T, d *casttest.Device, host string) *helper {
 	in, stdin := io.Pipe()
 	stdout, out := io.Pipe()
 	ctx, stop := context.WithCancel(context.Background())
 	h := &helper{t: t, d: d, in: stdin, out: bufio.NewReader(stdout), raw: stdout, stop: stop, code: make(chan int, 1), over: make(chan struct{})}
 	go func() {
 		defer close(h.over)
-		h.code <- pipe(ctx, "127.0.0.1", in, out)
+		h.code <- pipe(ctx, host, in, out)
 		out.Close()
 	}()
 	t.Cleanup(func() { stdin.Close(); stdout.Close(); stop(); <-h.over })
@@ -147,17 +150,22 @@ func TestPipeReady(t *testing.T) {
 
 func TestPipeUnreachable(t *testing.T) {
 	d, _ := fakeDevice(t)
-	d.Close()
-	begun := time.Now()
-	h := start(t, d)
-	if got := h.line(); got != `{"ready": false, "error": "can't reach the Cast device at 127.0.0.1"}` {
-		t.Errorf("%s", got)
-	}
-	if took := time.Since(begun); took > castv2.ConnectTimeout/2 { // refused: said without waiting the timeout out
-		t.Errorf("took %v", took)
-	}
-	if code := h.ended(); code != 1 || h.line() != "" {
-		t.Errorf("exit %d", code)
+	// the device refusing, and a loopback address nothing answers on: each in its own words
+	for _, host := range []string{"127.0.0.1", "127.0.0.9"} {
+		if host == "127.0.0.1" {
+			d.Close()
+		}
+		begun := time.Now()
+		h := startAt(t, d, host)
+		if got := h.line(); got != `{"ready": false, "error": "can't reach the Cast device at `+host+`"}` {
+			t.Errorf("%s: %s", host, got)
+		}
+		if took := time.Since(begun); took > castv2.ConnectTimeout/2 { // refused: said without waiting the timeout out
+			t.Errorf("%s: took %v", host, took)
+		}
+		if code := h.ended(); code != 1 || h.line() != "" {
+			t.Errorf("%s: exit %d", host, code)
+		}
 	}
 }
 
@@ -265,6 +273,16 @@ func TestPipeLoad(t *testing.T) {
 	set(d, func() { d.Deny = map[string]string{"LAUNCH": "http://h/?token=abc"} })
 	h.says(`{"id": 5, "cmd": "load", "url": "http://h/c"}`,
 		`{"id": 5, "error": "the Cast device didn't open its media player (Failed to execute start app CC1AD845.)"}`)
+}
+
+// A refused load leaves the device's media player ours, with no session yet: its status is
+// TRANSITIONING there (chromecast.py's test_refused).
+func TestPipeRefusedLoadStatus(t *testing.T) {
+	d, _ := fakeDevice(t)
+	set(d, func() { d.LoadType = "LOAD_FAILED" })
+	h := start(t, d).ready()
+	h.says(`{"id": 1, "cmd": "load", "url": "http://h/a"}`, `{"id": 1, "error": "the Cast device refused the video (LOAD_FAILED)"}`)
+	h.says(`{"id": 2, "cmd": "status"}`, `{"id": 2, "ok": true, "connected": true, "app": "Default Media Receiver", "app_id": "CC1AD845", "volume": 30, "muted": false, "name": "", "state": "TRANSITIONING", "position": 0, "duration": 0, "idle_reason": null, "content": "", "other_app": false}`)
 }
 
 // A device that stops answering: each request says so, with the time it waited.
@@ -552,7 +570,10 @@ func TestPipeReconnects(t *testing.T) {
 	for req, want := range map[string]string{
 		`"cmd": "load", "url": "http://h/b"`: "the Cast device didn't take the video " + lost,
 		`"cmd": "pause"`:                     "the Cast device didn't pause " + lost,
+		`"cmd": "play"`:                      "the Cast device didn't play " + lost,
 		`"cmd": "volume", "level": 4`:        "the Cast device didn't change its volume " + lost,
+		`"cmd": "mute"`:                      "the Cast device didn't mute " + lost,
+		`"cmd": "mute", "on": false`:         "the Cast device didn't unmute " + lost,
 		`"cmd": "youtube", "video": "x"`:     "the YouTube app didn't take the video " + lost,
 	} {
 		h.says(`{"id": 1, `+req+`}`, `{"id": 1, "error": "`+want+`"}`)
@@ -718,10 +739,14 @@ func TestPipeUnreachableStopsAsking(t *testing.T) {
 	castv2.EurekaHTTPPort, _ = strconv.Atoi(srv.URL[strings.LastIndex(srv.URL, ":")+1:])
 	begun := time.Now()
 	h := start(t, d)
-	if got := h.line(); !strings.Contains(got, `"ready": false`) || time.Since(begun) > 3*time.Second {
+	// a device that takes the connection and never speaks: chromecast.py's test_silent
+	if got := h.line(); got != `{"ready": false, "error": "can't reach the Cast device at 127.0.0.1"}` || time.Since(begun) > 3*time.Second {
 		t.Errorf("%s after %v", got, time.Since(begun))
 	}
-	if h.ended(); len(asked) != 1 {
+	if code := h.ended(); code != 1 || h.line() != "" {
+		t.Errorf("exit %d", code)
+	}
+	if len(asked) != 1 {
 		t.Errorf("the name page was asked %d times", len(asked))
 	}
 }
@@ -853,31 +878,18 @@ func pipe(ctx context.Context, host string, in io.Reader, out io.Writer) int {
 		_, err := io.WriteString(out, py.Dumps(o, true)+"\n")
 		return err == nil
 	}
-	info := make(chan castv2.Info, 1)
-	asking, enough := context.WithCancel(ctx)
-	defer enough()
-	go func() {
-		i, _ := castv2.DeviceInfo(asking, host)
-		if i.Model == "Unknown model name" {
-			i.Model = ""
-		}
-		info <- i
-	}()
-	l, err := connectLink(ctx, host)
+	// the real Connect: the name and model it gives, and its words when it can't connect
+	sess, err := Connect(ctx, host)
 	if err != nil {
-		enough()
-		<-info
 		if ctx.Err() != nil {
 			return 130
 		}
-		// chromecast.py's words, whatever went wrong (refused, silent, dropped)
-		say(py.NewObject().Set("ready", false).Set("error", "can't reach the Cast device at "+host))
+		say(py.NewObject().Set("ready", false).Set("error", err.Error()))
 		return 1
 	}
-	defer l.close()
-	who := <-info
-	s := &caster{link: l, name: who.Name}
-	if !say(py.NewObject().Set("ready", true).Set("name", who.Name).Set("model", who.Model)) {
+	defer sess.Close()
+	s := sess.caster
+	if !say(py.NewObject().Set("ready", true).Set("name", sess.Name).Set("model", sess.Model)) {
 		return 0
 	}
 	lines := make(chan []byte)
