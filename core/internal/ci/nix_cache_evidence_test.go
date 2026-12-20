@@ -139,11 +139,13 @@ func TestNixCachedCheckedArtifactStillRuns(t *testing.T) {
 		t.Error("must propagate failing pipeline commands and build the exact checked Nix artifact before testing it")
 	}
 	ciWorkflowExcludes(t, "Nix packaged check", step, "nix log", "continue-on-error:", "        if:", " | grep -q", " | grep -Fq")
-	const calls = "beam:help\ncast:--help\nbeam-core:dlna --help\ndlna:--help\nbeam-core:beam --help\ntv-screen:--help\nbeam:--complete tvs\nbeam:--complete speakers\nbeam-core:--api\nbeam:tvs\nbeam:youtube search rain\nbeam:youtube search rain\n"
+	const oldCalls = "beam:help\ncast:--help\nbeam-core:dlna --help\ndlna:--help\nbeam-core:beam --help\ntv-screen:--help\nbeam:--complete tvs\nbeam:--complete speakers\nbeam-core:--api\nbeam:tvs\nbeam:youtube search rain\nbeam:youtube search rain\n"
+	const calls = oldCalls + "beam:remote --window --check\nopen-window:remote --check\n"
 	for _, tc := range []struct {
 		name                     string
 		build, log               int
 		missing, broken, verbose bool
+		missingApp, wrongAlias   bool
 	}{
 		{name: "cached_without_log", log: 1},
 		{name: "uncached"},
@@ -151,6 +153,8 @@ func TestNixCachedCheckedArtifactStillRuns(t *testing.T) {
 		{name: "missing_artifact", missing: true},
 		{name: "broken_artifact", broken: true},
 		{name: "verbose_help", verbose: true},
+		{name: "missing_app", missingApp: true},
+		{name: "wrong_app_alias", wrongAlias: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()
@@ -169,8 +173,7 @@ esac
 				bin, lib := filepath.Join(root, "result", "bin"), filepath.Join(root, "result", "lib", "beam-tv", "bin")
 				packagingMkdir(t, bin)
 				packagingMkdir(t, lib)
-				for _, tool := range []string{"beam", "beam-core", "cast", "dlna", "tv-screen"} {
-					testFile(t, filepath.Join(bin, tool), shell+`name=${0##*/}
+				toolScript := shell + `name=${0##*/}
 printf '%s:%s\n' "$name" "$*" >>"$RECEIPT"
 case "$name:$*" in
   beam:help)
@@ -187,13 +190,31 @@ case "$name:$*" in
   'beam:youtube search rain')
     if command -v yt-dlp >/dev/null; then printf '{"title": "Rain"}\n'
     else printf 'YouTube search needs yt-dlp\n' >&2; exit 1; fi ;;
+  'beam:remote --window --check'|'open-window:remote --check')
+    qs=$(command -v qs) || exit 1
+    printf 'the remote window opens with %s\n' "$qs" ;;
   *) exit 92 ;;
 esac
-`, 0o700)
+`
+				for _, tool := range []string{"beam", "beam-core", "cast", "dlna", "tv-screen"} {
+					testFile(t, filepath.Join(bin, tool), toolScript, 0o700)
 					if tool != "beam" {
 						if err := os.Symlink("beam", filepath.Join(lib, tool)); err != nil {
 							t.Fatal(err)
 						}
+					}
+				}
+				testFile(t, filepath.Join(lib, "beam"), toolScript, 0o700)
+				if !tc.missingApp {
+					app := filepath.Join(root, "result", "share", "beam-tv", "apps", "linux")
+					packagingMkdir(t, app)
+					testFile(t, filepath.Join(app, "shell.qml"), "// synthetic app source\n", 0o644)
+					target := "../../../../lib/beam-tv/bin/beam"
+					if tc.wrongAlias {
+						target = "../../../../bin/beam"
+					}
+					if err := os.Symlink(target, filepath.Join(app, "open-window")); err != nil {
+						t.Fatal(err)
 					}
 				}
 			}
@@ -224,6 +245,10 @@ esac
 			case tc.broken:
 				if result.code != 47 || got != buildReceipt+"beam:help\n" {
 					t.Errorf("broken artifact accepted: %+v; %q", result, got)
+				}
+			case tc.missingApp || tc.wrongAlias:
+				if result.code == 0 || got != buildReceipt+oldCalls {
+					t.Errorf("invalid Linux app package accepted or launched: %+v; %q", result, got)
 				}
 			default:
 				if result.code != 0 || got != buildReceipt+calls {
