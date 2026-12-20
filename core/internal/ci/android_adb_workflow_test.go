@@ -68,8 +68,7 @@ func TestAndroidWorkflowStartsLocalADBFirst(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			mock := `#!/bin/bash
-set -eu
+			mock := "#!" + bash + "\n" + `set -eu
 case "${0##*/}" in
   getent)
     [[ "$*" == 'ahosts localhost' ]]
