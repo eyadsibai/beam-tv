@@ -16,7 +16,7 @@
 
       # The Go program (core/): one program, beam, with compatibility names. Standard library only,
       # so there's nothing to vendor.
-      beamCore = { lib, stdenv, buildGoModule, python3, jq, dbus, iproute2, ffmpeg-headless, openssl, gitMinimal, lsof, procps }:
+      beamCore = { lib, stdenv, buildGoModule, bashInteractive, jq, dbus, iproute2, ffmpeg-headless, openssl, gitMinimal, lsof, procps, nodejs, fish, zsh }:
         buildGoModule ({
           pname = "beam";
           inherit version;
@@ -31,14 +31,15 @@
             ln -s beam $out/bin/beam-core
             rm $out/bin/*-sim $out/bin/contract-shards
           '';
-          # go test compares the Python-compatible helpers with python3 itself, and runs the
-          # Go contracts; the D-Bus client's strict tests on Linux and Darwin
+          # The Go tests replay frozen compatibility fixtures and run the native contracts.
+          # The D-Bus client's strict tests on Linux and Darwin
           # start a session bus of their own (dbus-daemon); the caster's link rules are tried
           # against the real ffmpeg; the Cast simulator makes a TLS key with openssl
           # and the discovery lab (contract.Lab) makes its network with ip
           # The release gate's historical-tag fixture creates local Git history.
           # The Darwin caster tests inspect their own socket holders and processes.
-          nativeCheckInputs = [ python3 jq ffmpeg-headless openssl gitMinimal ]
+          # bashInteractive: the native completion checks need complete and compgen.
+          nativeCheckInputs = [ bashInteractive jq ffmpeg-headless openssl gitMinimal nodejs fish zsh ]
             ++ lib.optionals stdenv.hostPlatform.isLinux [ dbus iproute2 ]
             ++ lib.optionals stdenv.hostPlatform.isDarwin [ lsof procps dbus ];
           # Without one of them its tests fail, rather than skip and leave the build green
@@ -57,7 +58,7 @@
 
       # ffmpeg-headless: every encoder and filter cast uses (VA-API, NVENC, x264, x265,
       # subtitles) without ffplay's GUI libraries. yt-dlp is optional and found on the user's PATH.
-      package = { lib, stdenvNoCC, makeBinaryWrapper, bashInteractive, python3, jq, ffmpeg-headless, gitMinimal
+      package = { lib, stdenvNoCC, makeBinaryWrapper, bashInteractive, jq, ffmpeg-headless, gitMinimal, nodejs, fish, zsh
                 , coreutils, iproute2, openssl, procps, util-linux, beam-core
                 , go, dbus }:
         stdenvNoCC.mkDerivation {
@@ -69,27 +70,40 @@
           doCheck = true;
           # The tests start HTTP servers on 127.0.0.1, which the macOS sandbox blocks otherwise
           __darwinAllowLocalNetworking = true;
-          # procps: test_emulator_script's StartTests look at the emulator's arguments with ps
+          # procps: native emulator launcher tests inspect their own process arguments with ps
           # bashInteractive: the completion tests require Bash's complete and compgen builtins.
           # gitMinimal: the checkout installer and CI plan tests use local Git operations.
-          nativeCheckInputs = [ bashInteractive python3 jq ffmpeg-headless gitMinimal openssl procps go ];
+          # Node, Fish and Zsh run the actual frontend and shell completion fixtures.
+          nativeCheckInputs = [ bashInteractive jq ffmpeg-headless gitMinimal openssl procps go nodejs fish zsh ];
           # On Linux the tests run in a network of their own, where no connection out is given
           # one of the ports Sunshine needs (beam screen refuses to start while one is taken):
           # the sandbox's own network can't be told so. unshare and ip by path, so the tests'
           # PATH stays as it was.
           checkPhase = let
             ownNetwork = lib.optionalString stdenvNoCC.hostPlatform.isLinux
-              "UNSHARE=${util-linux}/bin/unshare IP=${iproute2}/bin/ip sh tests/own-network.sh";
+              "BEAM_TEST_OWN_NETWORK=1 UNSHARE=${util-linux}/bin/unshare IP=${iproute2}/bin/ip sh tests/own-network.sh";
           in ''
             runHook preCheck
             ln -s ${beam-core}/bin/beam .local/bin/beam
             export BEAM_BIN=${beam-core}/bin/beam
-            export BEAM_SIM_DIR="$TMPDIR/beam-simulators" GOCACHE="$TMPDIR/beam-go-cache"
-            # The wrapper has no C compiler, and some Python checks run Go directly.
+            export GOCACHE="$TMPDIR/beam-go-cache"
+            # The wrapper has no C compiler. Native checks are offline.
             export CGO_ENABLED=0 GOPROXY=off GOTOOLCHAIN=local
-            sh .github/stage-test-simulators.sh "$BEAM_SIM_DIR"
-            export BEAM_NO_DISCOVERY=1   # no test looks for devices on a network (CONTRIBUTING.md)
-            ${ownNetwork} python3 -B -m unittest discover -s tests
+            export BEAM_NO_DISCOVERY=1 BEAM_CONTRACT_STRICT=1
+            command -v node >/dev/null
+            command -v fish >/dev/null
+            command -v zsh >/dev/null
+            command -v ffmpeg >/dev/null
+            command -v ffprobe >/dev/null
+            bash -c 'type complete compgen >/dev/null'
+            # The previous wrapper unit witnesses now run natively.
+            ${ownNetwork} ${go}/bin/go -C core test -count=1 -v ./internal/ci ./internal/installer
+            ${ownNetwork} ${go}/bin/go -C core test -count=1 -v ./internal/cli -run '^(TestRetiredLog(CorpusCLI|StoredSecretsCLI|WriteThenReadCLI|BundleCLI)|TestStandaloneDebugSwitchAppliesToLogAndQuietCommands|TestExampleScenesUseBeamCommands)$'
+            ${ownNetwork} ${go}/bin/go -C core test -count=1 -v ./internal/web -run '^TestPage_(ThePagePlaysALinkFromEitherButton|ListsAreRebuiltOnlyWhenTheyChange)$'
+            ${ownNetwork} ${go}/bin/go -C core test -count=1 -v ./internal/shared/castv2 -run '^(TestGoldenFrameCoverage|TestGoldenFrames|TestCodecRandomRoundTrips|TestCodecTruncatedAndFixedWidthFields|TestBadFrames|TestUnknownFieldsSkipped)$'
+            ${ownNetwork} ${go}/bin/go -C core test -count=1 -v ./internal/sim/heos -run '^(TestRemovedPlayerIsRefusedAndLosesState|TestAddedPlayerAnswers|TestStateForAbsentPlayerIsRefused)$'
+            ${ownNetwork} ${go}/bin/go -C core test -count=1 -v ./internal/sim/roku -run '^(TestParity_Recorded|TestECP|TestSet_WhatTheOtherTook)$'
+            ${ownNetwork} ${go}/bin/go -C core test -count=1 -v ./internal/shared/youtube -run '^TestLinkCases$'
             # The Go suites require a private network namespace, which they create on Linux.
             # Keep the Go suites' dbus-daemon and ip scoped to this command.
             ${lib.optionalString stdenvNoCC.hostPlatform.isLinux ''

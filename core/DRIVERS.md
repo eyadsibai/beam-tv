@@ -216,7 +216,7 @@ A Go test once woke a real TV through the real config, so these rules are not op
   - Fakes are `httptest` servers or `ws/wstest` on `127.0.0.1`, or a `127.x.y.z` address of the test's own (Linux only; skip elsewhere).
   - `discover.Off()` is on in test binaries, but it only stops searches and broadcasts (section 1): a unicast connection in a test must go to a fake on loopback.
   - `wol.Send` only reaches loopback there; set `BEAM_TEST_NO_WOL=1` to build the packet and send nothing.
-  - A real broadcast runs only inside `scripts/tv-emulator run` or the sealed network (`tests/sealed_network.py`).
+  - A real broadcast runs only inside `scripts/tv-emulator run` or the sealed network ([native lab checks](internal/contract/labcheck_test.go)).
 - **No secrets in output.** Never put a token, key, MAC, link or a TV's raw reply in an error or a log message. Build errors from your own words plus the net/TLS error. Give TV replies to `beamlog` only as its redacted `message`. Add a Go contract case to the relevant suite under `internal/contract` that fails if any of them shows up.
 - **Never against a real TV.** The simulators are the target. Checks on a real TV are deliberate and done by hand, never by a test.
 - `go test -race ./...`, `gofmt -l .` (empty) and `go vet ./...` must pass.

@@ -200,7 +200,7 @@ func checkShell(t *testing.T, h *shellHome, c complete) {
 	line := "beam cast " + h.Path("videos/mo")
 	subset(t, line, fileNames(c(line)), words("movie.mkv"))
 	matches(t, c, "beam cast --", castOptions+" --window")
-	// The standalone Linux windows get window-only options, not the cast queue's flags.
+	// The standalone Linux windows get window-only options.
 	matches(t, c, "beam remote --", "--window")
 	matches(t, c, "beam remote --window --", "--toggle --check")
 	matches(t, c, "beam -t box cast --window --", "--toggle --check")
@@ -260,8 +260,41 @@ func fileNames(s set) set {
 
 func TestBash(t *testing.T) {
 	h := newShellHome(t)
+	// Some package builders provide a minimal Bash without programmable completion.
+	r := h.Run("bash", "-c", "type -t complete && type -t compgen")
+	if r.Code != 0 || r.Out != "builtin\nbuiltin\n" {
+		t.Fatalf("completion tests need Bash's complete and compgen builtins: exit %d, stdout %q, stderr %q", r.Code, r.Out, r.Err)
+	}
 	h.Stub("capture-bash", `cd "${COMPLETE_CWD:-$HOME/cwd}" || exit 1
-exec bash -c 'source "$BASH_COMPLETIONS/beam"; COMP_WORDS=("$@"); COMP_CWORD=$((${#COMP_WORDS[@]} - 1)); _beam; printf "%s\n" "${COMPREPLY[@]}"' _ "$@"`)
+exec bash -c '
+source "$BASH_COMPLETIONS/beam" || exit 1
+declare -F _beam >/dev/null || exit 1
+COMP_WORDS=("$@")
+COMP_CWORD=$((${#COMP_WORDS[@]} - 1))
+_beam
+printf "%s\n" "${COMPREPLY[@]}"
+' _ "$@"`)
+	t.Run("capture prerequisites", func(t *testing.T) {
+		for _, tc := range []struct {
+			name, source string
+			code         int
+			out          string
+		}{
+			{"invalid script", "(\n", 1, ""},
+			{"source fails despite function", "_beam() { :; }\nfalse\n", 1, ""},
+			{"missing function", ":\n", 1, ""},
+			{"valid empty result", "_beam() { COMPREPLY=(); return 1; }\n", 0, "\n"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				dir := t.TempDir()
+				must(t, os.WriteFile(filepath.Join(dir, "beam"), []byte(tc.source), 0o600))
+				r := h.With("BASH_COMPLETIONS="+dir).Run("capture-bash", "beam", "zzzz")
+				if r.Code != tc.code || r.Out != tc.out {
+					t.Errorf("capture: exit %d, stdout %q, stderr %q; want exit %d, stdout %q", r.Code, r.Out, r.Err, tc.code, tc.out)
+				}
+			})
+		}
+	})
 	c := func(line string, env ...string) set {
 		return h.capture("bash", line, append(env, "BASH_COMPLETIONS="+contract.Repo(bashDir))...)
 	}

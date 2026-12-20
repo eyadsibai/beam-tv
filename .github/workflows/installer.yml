@@ -162,9 +162,7 @@ jobs:
       - name: Build the Nix package
         shell: bash
         run: |
-          nix build
-          log=$(nix log .#checks.x86_64-linux.beam-tv)
-          if grep 'own-network.sh:' <<<"$log"; then exit 1; fi
+          nix build .#checks.x86_64-linux.beam-tv
       - uses: actions/setup-go@v5
         with:
           go-version-file: core/go.mod

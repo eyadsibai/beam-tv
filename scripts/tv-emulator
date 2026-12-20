@@ -344,11 +344,10 @@ case "${1:-}" in
     shift
     [[ ${1:-} != -- ]] || shift
     (($#)) || die "usage: scripts/tv-emulator run [--] CMD..."
-    # Keep any transitional test helper that uses uv offline in this network.
     mapfile -t vars < <(env_lines)
     state="$DIR"
     [[ $state == /* ]] || state="$PWD/$state"
-    inside env BEAM_LIVINGROOM=1 BEAM_EMULATOR_DIR="$state" UV_OFFLINE=1 "${vars[@]}" "$@" ;;
+    inside env BEAM_LIVINGROOM=1 BEAM_EMULATOR_DIR="$state" "${vars[@]}" "$@" ;;
   status)
     if (($# == 1)); then each status all || true; exit 0; fi
     each status "$2" ;;

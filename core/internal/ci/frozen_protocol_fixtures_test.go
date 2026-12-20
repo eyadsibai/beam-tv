@@ -186,9 +186,7 @@ func TestFrozenOracleCorpusRejectsMissingChangedExtraAndLinkedFiles(t *testing.T
 	}
 }
 
-// During the transition the independent generator still checks the corpus.
-// Once it is retired from CI, the unconditional checks job must run the
-// frozen inventory guard. Requiring exactly one keeps the replacement atomic.
+// The unconditional checks job must compare the frozen independent corpus once.
 func TestFrozenProtocolOracleScheduled(t *testing.T) {
 	root := packagingRoot(t)
 	workflow, err := os.ReadFile(filepath.Join(root, ".github/workflows/ci.yml"))
@@ -199,26 +197,21 @@ func TestFrozenProtocolOracleScheduled(t *testing.T) {
 		t.Fatal(err)
 	}
 	checks := nativeJob(t, string(workflow), "checks")
-	const old = "        run: uv run -q --script tests/fixtures/atvremote/make.py --check"
 	const native = "        run: go -C core test -count=1 -v ./internal/ci -run '^(TestFrozenProtocolFixtureCorpus|TestFrozenOracleCorpusRejectsMissingChangedExtraAndLinkedFiles|TestFrozenProtocolOracleScheduled)$'"
 	found := 0
 	for _, step := range strings.Split(checks, "\n      - ") {
 		for _, line := range strings.Split(step, "\n") {
-			if line != old && line != native {
+			if line != native {
 				continue
 			}
 			found++
 			if strings.Contains(step, "\n        if:") || strings.Contains(step, "\n        continue-on-error:") {
 				t.Error("protocol oracle check must run unconditionally and propagate failures")
 			}
-			if line == old {
-				if _, err := os.Stat(filepath.Join(root, "tests/fixtures/atvremote/make.py")); err != nil {
-					t.Errorf("the scheduled historical generator is missing: %v", err)
-				}
-			}
+
 		}
 	}
 	if found != 1 {
-		t.Errorf("checks schedules %d protocol oracle checks, want exactly one independent or frozen check", found)
+		t.Errorf("checks schedules %d protocol oracle checks, want exactly one frozen check", found)
 	}
 }

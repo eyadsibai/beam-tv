@@ -40,7 +40,7 @@ jobs:
       options: --init --sysctl net.ipv4.ip_local_reserved_ports=47984,47989,47990,48010
     steps:
       - name: Install build, test and FFmpeg tools # git first, so the checkout is a git repository (for git archive)
-        run: pacman -Syu --noconfirm --needed git go jq python iproute2 openssl dbus ffmpeg
+        run: pacman -Syu --noconfirm --needed git go jq iproute2 openssl dbus ffmpeg nodejs fish zsh procps-ng
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0

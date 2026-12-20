@@ -53,8 +53,8 @@ func TestLinuxAppWorkflowGatesRequiredTest(t *testing.T) {
 		t.Fatal("missing Linux test gate")
 	}
 	for _, tc := range []struct {
-		name, code, full, draft, app, unit, loopback, contract, event string
-		want                                                          bool
+		name, code, full, draft, app, goResult, loopback, contract, event string
+		want                                                              bool
 	}{
 		{"ready", "true", "true", "false", "success", "success", "success", "success", "false", true},
 		{"failed", "true", "true", "false", "failure", "success", "success", "success", "false", false},
@@ -68,7 +68,7 @@ func TestLinuxAppWorkflowGatesRequiredTest(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			cmd := exec.Command("bash", "-e", "-c", script)
 			cmd.Env = append(os.Environ(), "ALWAYS=success success", "CODE="+tc.code, "FULL="+tc.full,
-				"DRAFT="+tc.draft, "EVENT_DRAFT="+tc.event, "UNIT="+tc.unit, "LOOPBACK="+tc.loopback,
+				"DRAFT="+tc.draft, "EVENT_DRAFT="+tc.event, "GO="+tc.goResult, "LOOPBACK="+tc.loopback,
 				"CONTRACT="+tc.contract, "LINUX_APP="+tc.app)
 			out, err := cmd.CombinedOutput()
 			if (err == nil) != tc.want {
