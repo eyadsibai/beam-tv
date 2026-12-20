@@ -84,7 +84,7 @@ func TestPeekReportsWhenMpvExitsWithoutListening(t *testing.T) {
 
 func TestPeekExplainsUnsupportedLifetimeIPC(t *testing.T) {
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "mpv"), []byte("#!/bin/sh\necho 'Error parsing option input-ipc-client (option not found)' >&2\nexit 1\n"), 0755); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "mpv"), []byte("#!/bin/sh\n# as mpv does: --really-quiet hides even this\nfor a; do [ \"$a\" = --really-quiet ] && exit 1; done\necho 'Error parsing option input-ipc-client (option not found)' >&2\nexit 1\n"), 0755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir)

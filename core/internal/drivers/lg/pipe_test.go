@@ -819,6 +819,11 @@ func TestPipeGridWaitsForEarlierPointerInput(t *testing.T) {
 	if got[0] != "type:button\nname:UP\n\n" || !ping || payload == "" {
 		t.Fatalf("expected UP and then a checkpoint Ping, got %q", got)
 	}
+	// and it waits for the Pong: nothing is asked of the TV meanwhile
+	time.Sleep(200 * time.Millisecond)
+	if len(gridRequests(p)) > 0 {
+		t.Fatal("the grid's screenshot went before the Pong")
+	}
 	peer.Frame(wstest.OpPong, true, []byte(payload))
 	waitUntil(t, "the grid's screenshot after the Pong", func() bool { return len(gridRequests(p)) > 0 })
 }
@@ -898,6 +903,10 @@ func TestPipeSSAPAfterGridWaitsForItsKeys(t *testing.T) {
 	waitUntil(t, "a pointer checkpoint or SSAP enter", func() bool { return len(pings()) > 0 || p.sawSSAP("sendEnterKey") })
 	if p.sawSSAP("sendEnterKey") {
 		t.Fatalf("SSAP enter overtook the grid's keys (pointer %q)", pointer.Messages())
+	}
+	time.Sleep(200 * time.Millisecond) // and it waits for the Pong
+	if p.sawSSAP("sendEnterKey") {
+		t.Fatal("SSAP enter went before the Pong")
 	}
 	peer.Frame(wstest.OpPong, true, []byte(pings()[0]))
 	waitUntil(t, "SSAP enter after the Pong", func() bool { return p.sawSSAP("sendEnterKey") })

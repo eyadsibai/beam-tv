@@ -158,10 +158,10 @@ func TestPeekSocketPathLimit(t *testing.T) {
 	}
 	// The longest that fits can be listened on
 	dir := t.TempDir()
-	path := filepath.Join(dir, strings.Repeat("s", limit-1-len(dir)-1))
-	if len(path) != limit-1 {
+	if len(dir)+2 > limit-1 {
 		t.Fatalf("the temporary folder is too long: %q", dir)
 	}
+	path := filepath.Join(dir, strings.Repeat("s", limit-1-len(dir)-1))
 	l, err := net.Listen("unix", path)
 	if err != nil {
 		t.Fatal(err)

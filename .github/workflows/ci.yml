@@ -152,15 +152,16 @@ jobs:
 
       # The plugin's tests that need Quickshell, Qt's qmllint and Omarchy's shell modules: Arch
       # packages the first two, and Omarchy's repository has the modules at a release's tag.
-      # BEAM_PLUGIN_QML=1 fails them, rather than skips them, when any of it is missing.
+      # BEAM_PLUGIN_QML=1 and BEAM_CONTRACT_STRICT=1 fail them, rather than skip them, when any of it is missing.
       - name: Plugin QML with Quickshell and qmllint
+        timeout-minutes: 15
         run: |
           git clone -q --depth 1 --branch v4.6.1 https://github.com/omacom/omarchy "$RUNNER_TEMP/omarchy"
           docker run --rm -v "$PWD:/src:ro" -v "$RUNNER_TEMP/omarchy:/omarchy:ro" -w /src \
-            -e GITHUB_ACTIONS=true -e CI=true -e BEAM_NO_DISCOVERY=1 -e BEAM_PLUGIN_QML=1 -e OMARCHY_PATH=/omarchy \
+            -e GITHUB_ACTIONS=true -e CI=true -e BEAM_NO_DISCOVERY=1 -e BEAM_CONTRACT_STRICT=1 -e BEAM_PLUGIN_QML=1 -e OMARCHY_PATH=/omarchy \
             -e GOFLAGS=-modcacherw -e GOCACHE=/tmp/go-cache -e GOMODCACHE=/tmp/go-mod -e GOTOOLCHAIN=local \
-            archlinux:latest bash -euc '
-              pacman -Syu --noconfirm --needed -q git go quickshell qt6-declarative >/dev/null
+            archlinux:base-20261213.0.638843 bash -euc '
+              pacman -Syu --noconfirm --needed -q git go jq quickshell qt6-declarative >/dev/null
               git config --global --add safe.directory "*"  # go build reads the commit
               go -C core mod download
               go -C core test -count=1 -v ./internal/contract/plugin -run "^(TestTidy_QMLLint|TestLog_ABlockedLogNeverPilesUpProcesses)$"'

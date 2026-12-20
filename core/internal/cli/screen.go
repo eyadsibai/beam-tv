@@ -440,9 +440,10 @@ func (c *command) driverPeek(ctx context.Context, sh device.Screenshotter, args 
 }
 
 // peekViewer is mpv, idle in its own window, taking the pictures to show over its
-// control socket.
+// control socket. It says nothing but its own errors: not --really-quiet, which also hides
+// the one an mpv without an option gives (peekIn looks for it).
 func peekViewer(sock, title string) []string {
-	return []string{"--really-quiet", "--title=" + title, "--idle=yes", "--force-window=yes",
+	return []string{"--msg-level=all=no,cplayer=error", "--title=" + title, "--idle=yes", "--force-window=yes",
 		"--image-display-duration=inf", "--keep-open=yes", "--no-osc", "--osd-level=0",
 		"--input-ipc-server=" + sock}
 }

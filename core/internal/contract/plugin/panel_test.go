@@ -208,7 +208,7 @@ func TestTidy_QMLLint(t *testing.T) {
 }
 
 // needQML skips a test that needs Quickshell, qmllint or Omarchy's shell when they aren't
-// here, or fails it under BEAM_PLUGIN_QML=1: the CI job that installs them (ci.yml, plugin-qml)
+// here, or fails it under BEAM_PLUGIN_QML=1: the checks job's step that installs them (ci.yml)
 // sets it, so they can't quietly stop running there. The other strict runs don't have them.
 func needQML(t *testing.T, ok bool, why string) {
 	t.Helper()

@@ -17,7 +17,7 @@ func TestPluginQMLRunsOnCI(t *testing.T) {
 	step, _, _ = strings.Cut(step, "\n      - ")
 	ciWorkflowContains(t, "the plugin QML step", step,
 		"-e BEAM_PLUGIN_QML=1", "-e OMARCHY_PATH=/omarchy", "--branch v4.6.1 https://github.com/omacom/omarchy",
-		"git go quickshell qt6-declarative",
+		"-e BEAM_CONTRACT_STRICT=1", "git go jq quickshell qt6-declarative",
 		`go -C core test -count=1 -v ./internal/contract/plugin -run "^(TestTidy_QMLLint|TestLog_ABlockedLogNeverPilesUpProcesses)$"`)
 	if regexp.MustCompile(`(?m)^\s+if:`).MatchString(step) || strings.Contains(step, "continue-on-error") {
 		t.Error("the plugin QML step must run every time the checks job does")
