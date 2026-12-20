@@ -132,7 +132,7 @@ func TestAndroidSDKEmulator(t *testing.T) {
 		if start == 5 {
 			target = 8
 		}
-		if integer(t, e.command("vol", strconv.Itoa(target)).ok(t)) != target {
+		if strings.TrimSpace(e.command("vol", strconv.Itoa(target)).ok(t)) != strconv.Itoa(target) {
 			t.Fatal("volume set response differs")
 		}
 		e.wait("music volume to change", 20*time.Second, func() bool { v, _ := e.musicVolume(); return v >= 0 && v != start })
