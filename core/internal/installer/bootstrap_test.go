@@ -307,6 +307,7 @@ func TestBootstrapSignalFixture(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(root, "cleaned"), nil, 0o600); err != nil {
 				t.Fatal(err)
 			}
+			fmt.Fprintln(os.Stderr, "fixture cleanup diagnostic")
 			if os.Getenv("BEAM_INSTALLER_EXIT_ZERO") != "1" {
 				os.Exit(128 + int(sig.(syscall.Signal)))
 			}
@@ -422,7 +423,12 @@ exec "$REAL_PS" "$@"
 				t.Fatal(err)
 			}
 			defer null.Close()
-			cmd.Stdout, cmd.Stderr = null, null
+			diagnostic, err := os.Create(filepath.Join(root, "stderr"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer diagnostic.Close()
+			cmd.Stdout, cmd.Stderr = null, diagnostic
 			if err := cmd.Start(); err != nil {
 				t.Fatal(err)
 			}
@@ -498,6 +504,18 @@ exec "$REAL_PS" "$@"
 			}
 			if tc.ignore {
 				wantAbsent(t, cleaned)
+			}
+			if tc.mode == "direct" && !tc.ignore {
+				data, err := os.ReadFile(diagnostic.Name())
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !strings.Contains(string(data), "fixture cleanup diagnostic\n") {
+					t.Errorf("missing child diagnostic: %q", data)
+				}
+				if strings.Contains(string(data), "Killed") && strings.Contains(string(data), "set +m") {
+					t.Errorf("wrapper dumped its supervisor job: %q", data)
+				}
 			}
 			if tc.psMode == "hang" {
 				data, err := os.ReadFile(filepath.Join(root, "ps.receipt"))

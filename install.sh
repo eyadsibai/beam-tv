@@ -219,7 +219,9 @@ run_child() {
     while :; do
       pending=0
       status=0
-      wait "$child" || status=$?
+      # Intentional group escalation is already represented by the first
+      # signal's exit status; suppress Bash's job notice, not child stderr.
+      wait "$child" 2>/dev/null || status=$?
       (( pending )) || break
     done
     trap - INT TERM HUP
