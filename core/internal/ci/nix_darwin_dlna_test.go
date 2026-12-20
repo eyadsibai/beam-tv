@@ -26,8 +26,26 @@ func TestDarwinNixDLNAArtifactCoverage(t *testing.T) {
 		if !found || !end {
 			t.Fatal("missing artifact-specific Darwin Nix DLNA check derivation")
 		}
-		if strings.Contains(check, "BEAM_TEST_PS") {
-			t.Error("the dedicated Darwin DLNA check uses its sandbox-approved /bin/ps")
+		if !strings.Contains(check, `nativeCheckInputs = [ go bashInteractive jq procps ];`) ||
+			!strings.Contains(check, `export BEAM_TEST_PS="${procps}/bin/ps"`) {
+			t.Error("the dedicated Darwin DLNA check must provide the pinned Nix process inspector")
+		}
+		namespace, err := os.ReadFile("../contract/namespace_darwin.go")
+		if err != nil {
+			t.Fatal(err)
+		}
+		const processProof = `if _, err := ProcessStartTime(os.Getpid()); err != nil {
+			fmt.Fprintln(os.Stderr, "contract: Darwin Nix sandbox: watchdog cannot identify its process:", err)
+			return 1, true
+		}`
+		const sandboxProof = `if err := verifyDarwinNixSandbox(witness, os.Getenv("BEAM_BIN")); err != nil {
+			fmt.Fprintln(os.Stderr, "contract: Darwin Nix sandbox:", err)
+			return 1, true
+		}`
+		source := string(namespace)
+		sandboxAt, processAt := strings.Index(source, sandboxProof), strings.Index(source, processProof)
+		if sandboxAt < 0 || processAt <= sandboxAt || strings.Index(source, "run.nixDarwin = true") <= processAt {
+			t.Error("the dedicated sandbox must fail closed on the kernel proof and actual process identity error before enabling contracts")
 		}
 		for _, want := range []string{
 			`__darwinAllowLocalNetworking = true;`,

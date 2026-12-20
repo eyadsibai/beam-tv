@@ -174,7 +174,7 @@
       # It is an explicit flake check (`nix flake check --option sandbox relaxed`)
       # and mandatory in the native Mac package CI. Ordinary wrapper builds can
       # use the default Nix settings, without requiring a custom sandbox profile.
-      darwinDlnaCheck = { stdenvNoCC, lib, go, bashInteractive, jq, beam-core, writeText }:
+      darwinDlnaCheck = { stdenvNoCC, lib, go, bashInteractive, jq, procps, beam-core, writeText }:
         let sandboxWitness = writeText "beam-darwin-dlna-sandbox-witness" "the sandbox must deny a new read";
         in stdenvNoCC.mkDerivation {
           pname = "beam-darwin-dlna-check";
@@ -183,7 +183,7 @@
           dontConfigure = true;
           dontBuild = true;
           doCheck = true;
-          nativeCheckInputs = [ go bashInteractive jq ];
+          nativeCheckInputs = [ go bashInteractive jq procps ];
           __darwinAllowLocalNetworking = true;
           # The contract runner checks the denied read and denied no-data UDP
           # connect before executing Beam. With sandboxing disabled it fails
@@ -200,12 +200,13 @@
             ; separate bind rule restricts listeners to local sockets.
             (allow network-inbound (local ip "*:*"))
             (deny mach-lookup (global-name "com.apple.mDNSResponder"))
-            ; The contract watchdog identifies its own child process groups.
+            ; Terminal timeout diagnostics can still use the system ps.
             (allow file-read* process-exec (literal "/bin/ps"))
           '';
           checkPhase = ''
             runHook preCheck
             export BEAM_NO_DISCOVERY=1 CGO_ENABLED=0 GOPROXY=off GOTOOLCHAIN=local GOCACHE="$TMPDIR/beam-go-cache"
+            export BEAM_TEST_PS="${procps}/bin/ps"
             echo "Darwin DLNA artifact: ${beam-core}/bin/beam"
             BEAM_BIN=${beam-core}/bin/beam BEAM_CONTRACT_STRICT=1 BEAM_NIX_DARWIN_WITNESS=${sandboxWitness} \
               ${go}/bin/go -C core test -count=1 -v ./internal/contract/dlna

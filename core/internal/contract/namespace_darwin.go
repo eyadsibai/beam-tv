@@ -20,8 +20,8 @@ func runInNamespace() (code int, ran bool) {
 			fmt.Fprintln(os.Stderr, "contract: Darwin Nix sandbox:", err)
 			return 1, true
 		}
-		if startTime(os.Getpid()) == "" {
-			fmt.Fprintln(os.Stderr, "contract: Darwin Nix sandbox: watchdog cannot identify its process")
+		if _, err := ProcessStartTime(os.Getpid()); err != nil {
+			fmt.Fprintln(os.Stderr, "contract: Darwin Nix sandbox: watchdog cannot identify its process:", err)
 			return 1, true
 		}
 		run.nixDarwin = true // use the sandbox's own TMPDIR, even if it is long
