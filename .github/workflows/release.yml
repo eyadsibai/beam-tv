@@ -137,7 +137,7 @@ jobs:
           fi
           mkdir dist
           (cd core && CGO_ENABLED=0 GOOS=linux GOARCH=$ARCH go build -trimpath \
-            -ldflags="-s -w -X github.com/eyadsibai/beam-tv/core/internal/version.release=${TAG#v}" \
+            -ldflags="-s -w -X github.com/eyadsibai/beam-tv/core/internal/version.release=$TAG" \
             -o "../dist/$program-linux-$ARCH" "./cmd/$program")
           if [ "$program" = beam ]; then
             stage=$(mktemp -d "$RUNNER_TEMP/beam-release.XXXXXX")

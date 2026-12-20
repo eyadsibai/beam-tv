@@ -349,7 +349,7 @@ Item {
   // lists): only these are named; anything else (a title, a word of a search) is "…"
   readonly property var knownWords: [
     "--all", "--audio", "--extend", "--help", "--json", "--library", "--mirror", "--mode",
-    "--no-audio", "--pos", "--scale", "--stdin", "-f", "-h", "-n", "adapters", "adb", "add", "app", "apps",
+    "--no-audio", "--pos", "--scale", "--stdin", "--version", "-f", "-h", "-n", "adapters", "adb", "add", "app", "apps",
     "audio", "cast", "clear", "close", "daemon", "devmode", "discover", "doctor", "extend",
     "fetch", "ff", "find", "firewall", "foreground", "forget", "gridtype", "gui", "headless",
     "help", "host", "input", "install", "jump", "key", "library", "link", "list", "log", "logs",
@@ -358,7 +358,7 @@ Item {
     "quit", "recent", "relative_volume", "remote", "remove", "renew", "restart", "resume",
     "resync", "rew", "scenes", "screen", "search", "seek", "set", "setup", "shot", "sonos",
     "speakers", "status", "stop", "thumbs", "toggle", "tv", "tvs", "type", "unmute", "use",
-    "videos", "vol", "volume", "wait-tv", "watch", "web", "youtube", "ytsearch"
+    "version", "videos", "vol", "volume", "wait-tv", "watch", "web", "youtube", "ytsearch"
   ]
   function commandWords(command) {
     var args = command || [], words = [String(args[0] || "").replace(/^.*\//, "")]

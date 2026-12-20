@@ -291,7 +291,7 @@ func (c *command) vol(ctx context.Context, args []string) int {
 			v.say(c.stderr, err)
 			return 1
 		}
-		io.WriteString(c.stdout, dlna.Usage())
+		fmt.Fprintln(c.stderr, "beam: DLNA volume takes a number from 0 to 100")
 		return 2
 	}
 	if len(args) > 0 && v.argsFirst && args[0] != "up" && args[0] != "+" && args[0] != "down" && args[0] != "-" {

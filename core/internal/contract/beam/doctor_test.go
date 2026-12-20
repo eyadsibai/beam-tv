@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"runtime"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/eyadsibai/beam-tv/core/internal/contract"
@@ -51,6 +52,17 @@ func readDoctorReport(t *testing.T, h *contract.Home, before ...string) []doctor
 	}
 
 	return data.Checks
+}
+
+// Read the installed artifact's version, so both packaged and development
+// binaries are held to the same diagnostic.
+func doctorVersionHeader(t *testing.T, h *contract.Home) string {
+	t.Helper()
+	r := h.Beam("version")
+	if r.Code != 0 || r.Err != "" || !strings.HasPrefix(r.Out, "Beam ") {
+		t.Fatalf("version: %+v", r)
+	}
+	return "beam:\n  ✓ version: " + strings.TrimPrefix(r.Out, "Beam ")
 }
 
 func expectDoctorCheck(t *testing.T, checks []doctor.Check, want doctor.Check) {
@@ -178,7 +190,7 @@ func TestDoctor_AllOfIt(t *testing.T) {
 		}
 		screen = "screen:\n  - wireless screen: " + detail + "  → " + fix + "\n"
 	}
-	h.Beam("doctor").Want(0, "config:\n  ✓ config: 2 TVs, 1 speaker\n  ✓ commands go to: bedroom\n"+
+	h.Beam("doctor").Want(0, doctorVersionHeader(t, h.Home)+"config:\n  ✓ config: 2 TVs, 1 speaker\n  ✓ commands go to: bedroom\n"+
 		"tools:\n  ✓ ffmpeg\n  ✓ yt-dlp\n"+
 		"tv bedroom:\n  ✓ paired\n  ✓ answers: "+h.here+"\n"+
 		"tv box:\n  - answers: "+h.here+": a casting-only TV is checked when you cast\n"+
