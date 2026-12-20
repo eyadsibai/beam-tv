@@ -294,3 +294,27 @@ func TestSoundRightAfterWakeRefused(t *testing.T) {
 		})
 	}
 }
+
+// On a real LG that's off, beam tv vol fails after the driver's 14 s
+// connect wait (#611's real run: 15 s), once, saying what to do.
+func TestOffVolFailure(t *testing.T) {
+	said := "TV at <selected LG> not reachable (no answer in 14 s). Is it on? Try: beam on\n"
+	check(t, offVolFailure(Result{Code: 1, Err: said}, 15*time.Second))
+	for _, tc := range []struct {
+		name   string
+		result Result
+		took   time.Duration
+		want   string
+	}{
+		{"a retry loop", Result{Code: 1, Err: said}, 26 * time.Second, "took 26s"},
+		{"said twice", Result{Code: 1, Err: said + said}, 15 * time.Second, "2 times: does it retry"},
+		{"another message", Result{Code: 1, Err: "TV at <selected LG> not reachable\n"}, 2 * time.Second, "Is it on? Try: beam on"},
+		{"it succeeded", Result{Code: 0, Out: "volume: 12\n"}, time.Second, "exited 0"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := offVolFailure(tc.result, tc.took); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("got %v, want a failure with %q", err, tc.want)
+			}
+		})
+	}
+}

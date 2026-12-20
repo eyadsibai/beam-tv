@@ -717,19 +717,41 @@ func soundRightAfterWakeWith(ctx context.Context, r *runner, diagnostic io.Write
 	})
 }
 
+// offVolWait is how long beam tv vol may take to fail with the TV off:
+// the LG driver waits 14 s for a connection (connectWithin in
+// drivers/lg/tv.go, which has no named constant), with a second try inside
+// that, so 25 s leaves a margin but not room for a second full wait.
+const offVolWait = 25 * time.Second
+
 // volFailsFast: a TV that's off and doesn't answer makes beam tv vol fail
-// within 10 s, saying what to do (a TV in standby that answers may answer).
+// (a TV in standby that answers may answer).
 func volFailsFast(ctx context.Context, r *runner, reachable bool) error {
 	if reachable {
 		return nil
 	}
 	started := time.Now()
-	result, err := r.beamResult(ctx, 30*time.Second, nil, "tv", "vol")
+	result, err := r.beamResult(ctx, 2*offVolWait, nil, "tv", "vol")
 	if err != nil {
 		return err
 	}
-	if took := time.Since(started); took > 10*time.Second {
-		return fmt.Errorf("beam tv vol took %v to fail with the TV off", took.Round(time.Second))
+	return offVolFailure(result, time.Since(started))
+}
+
+// offVolFailure checks how beam tv vol failed with the TV off: within
+// offVolWait, once, and saying what to do.
+func offVolFailure(result Result, took time.Duration) error {
+	const hint = "Is it on? Try: beam on"
+	if result.Code == 0 {
+		return errors.New("beam tv vol exited 0 with the TV off")
 	}
-	return expect(result.Code != 0 && strings.Contains(result.Err, "Is it on? Try: beam on"), "beam tv vol didn't say the TV is off: Is it on? Try: beam on")
+	if took > offVolWait {
+		return fmt.Errorf("beam tv vol took %v to fail with the TV off, more than the LG driver's connect wait allows: does it retry?", took.Round(time.Second))
+	}
+	switch n := strings.Count(result.Err, hint); {
+	case n == 0:
+		return errors.New("beam tv vol didn't say the TV is off: " + hint)
+	case n > 1:
+		return fmt.Errorf("beam tv vol said %q %d times: does it retry?", hint, n)
+	}
+	return nil
 }
