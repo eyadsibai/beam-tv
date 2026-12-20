@@ -48,6 +48,9 @@ type runner struct {
 	savedMAC    string
 	// hostDefaulted: BEAM_E2E_HOST was unset, so this is the first saved LG.
 	hostDefaulted bool
+	// castQuit stands in for beam cast quit after each journey; the tests
+	// make it fail.
+	castQuit func(context.Context) error
 }
 
 func prepare(ctx context.Context, intent Intent, sources Sources, parent string) (r *runner, err error) {
@@ -747,4 +750,14 @@ func portFree(port int) bool {
 	}
 	l.Close()
 	return true
+}
+
+// quitCaster ends the caster a journey may have left running. It runs in
+// a session of its own, out of StopRuns' reach, and would go on driving the
+// TV, with its proxy exceptions.
+func (r *runner) quitCaster(ctx context.Context) error {
+	if r.castQuit != nil {
+		return r.castQuit(ctx)
+	}
+	return r.Run(ctx, "cast", "quit")
 }

@@ -59,6 +59,9 @@ type tally struct {
 	failures        []error
 	chosen, all     int
 	stoppedAfter    string
+	// interrupted: a signal ended the run, during that journey if any.
+	interrupted bool
+	during      string
 }
 
 func (t *tally) fail(name string, err error) {
@@ -71,6 +74,13 @@ func (t *tally) print(out io.Writer) {
 	if t.stoppedAfter != "" {
 		notRun := t.chosen - t.passed - len(t.failed) - t.skipped
 		fmt.Fprintf(out, ", %d not run: stopped, as the TV couldn't be checked or put back after %s", notRun, t.stoppedAfter)
+	} else if t.interrupted {
+		notRun := t.chosen - t.passed - len(t.failed) - t.skipped
+		if t.during != "" {
+			fmt.Fprintf(out, ", %d not run: interrupted during %s", notRun, t.during)
+		} else {
+			fmt.Fprintf(out, ", %d not run: interrupted", notRun)
+		}
 	}
 	if t.chosen != t.all {
 		fmt.Fprintf(out, " (BEAM_E2E_RUN chose %d of %d)", t.chosen, t.all)
@@ -92,7 +102,7 @@ func runJourneys(ctx context.Context, intent Intent, sources Sources, parent str
 	}
 	defer func() { err = errors.Join(err, r.close()) }()
 	if r.hostDefaulted {
-		fmt.Fprintf(diagnostic, "e2e: BEAM_E2E_HOST isn't set: testing the first LG TV in the config, %s\n", r.selection.TV.Host)
+		fmt.Fprintf(diagnostic, "e2e: BEAM_E2E_HOST isn't set: testing the first LG TV in the config, called %s\n", r.selection.TV.Name)
 	}
 	restorer := acceptance.NewRestorer(r, acceptance.RestoreOptions{
 		HasSpeaker: r.selection.Speaker != nil, AllowWake: intent.wake && r.selection.Speaker == nil, MAC: r.selection.TV.MAC, LateBoot: intent.lateBoot,
@@ -141,9 +151,15 @@ func runJourneys(ctx context.Context, intent Intent, sources Sources, parent str
 		fmt.Fprintln(out, "PASS real_tv_mode")
 	}
 	results := tally{chosen: len(journeys), all: all}
+	// interrupted ends the run on a signal, with what it found so far.
+	interrupted := func(during string, journeyErr error) error {
+		results.interrupted, results.during = true, during
+		results.print(out)
+		return errors.Join(append(results.failures, ctx.Err(), journeyErr)...)
+	}
 	for _, j := range journeys {
-		if err = ctx.Err(); err != nil {
-			return err
+		if ctx.Err() != nil {
+			return interrupted("", nil)
 		}
 		// A previous journey may have used beam use. Write only the
 		// selected profile before every journey.
@@ -157,7 +173,7 @@ func runJourneys(ctx context.Context, intent Intent, sources Sources, parent str
 		fmt.Fprintf(out, "RUN %s\n", j.name)
 		journeyErr := j.run(ctx, r, diagnostic)
 		if ctx.Err() != nil {
-			return errors.Join(ctx.Err(), journeyErr)
+			return interrupted(j.name, journeyErr)
 		}
 		// Each operation is attempted even after a failure. Canceling a
 		// spare sleep timer and stopping any still-running journey happen
@@ -165,7 +181,7 @@ func runJourneys(ctx context.Context, intent Intent, sources Sources, parent str
 		restoreCtx := context.Background()
 		cleanupErr := r.resetForRestore(restoreCtx)
 		if cleanupErr == nil {
-			cleanupErr = errors.Join(r.Run(restoreCtx, "tv", "off", "--cancel"),
+			cleanupErr = errors.Join(r.Run(restoreCtx, "tv", "off", "--cancel"), r.quitCaster(restoreCtx),
 				restorer.RestoreSome(restoreCtx), r.assertNoLegacy())
 		}
 		if cleanupErr == nil {
@@ -181,9 +197,6 @@ func runJourneys(ctx context.Context, intent Intent, sources Sources, parent str
 			results.print(out)
 			return errors.Join(results.failures...)
 		}
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
 		var skip skipped
 		switch {
 		case errors.As(journeyErr, &skip):
@@ -197,6 +210,9 @@ func runJourneys(ctx context.Context, intent Intent, sources Sources, parent str
 			fmt.Fprintf(out, "PASS %s\n", j.name)
 			results.passed++
 		}
+	}
+	if ctx.Err() != nil {
+		return interrupted("", nil)
 	}
 	results.print(out)
 	return errors.Join(results.failures...)

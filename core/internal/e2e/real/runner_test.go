@@ -1034,7 +1034,11 @@ func TestDirectedRunWithoutHostTestsTheFirstSavedLG(t *testing.T) {
 		t.Fatalf("%v\n%s\n%s", err, out.String(), diag.String())
 	}
 	includes(t, out.String(), "PASS selected")
-	includes(t, diag.String(), "e2e: BEAM_E2E_HOST isn't set: testing the first LG TV in the config, "+f.tv.Host())
+	// By its name: people paste this into issues.
+	includes(t, diag.String(), "e2e: BEAM_E2E_HOST isn't set: testing the first LG TV in the config, called "+f.name+"\n")
+	if strings.Contains(diag.String()+out.String(), f.tv.Host()) {
+		t.Fatalf("the run printed the TV's address:\n%s%s", out.String(), diag.String())
+	}
 	f.verify(t, before)
 }
 
@@ -1099,4 +1103,57 @@ func onlyIssue606(t *testing.T, err error, out, diagnostic string) {
 	}
 	includes(t, out, "\nfailed: cast_a_queue_next_jump_and_prev\n")
 	same(t, strings.Count(out, "FAIL "), 1)
+}
+
+// A failed clean-up of the caster stops the run: it may still be driving
+// the TV, outside the journey processes the run can stop (#611's review).
+func TestDirectedFailedCastQuitStops(t *testing.T) {
+	f := setupFake(t)
+	before := f.tv.State()
+	var out, diag bytes.Buffer
+	later := false
+	cases := []journey{
+		{"caster_wont_quit", func(_ context.Context, r *runner, _ io.Writer) error {
+			r.castQuit = func(context.Context) error {
+				r.castQuit = nil // once: the final restore's goes through
+				return errors.New("cast: fixture: quit failed")
+			}
+			return nil
+		}},
+		{"must_not_run", func(context.Context, *runner, io.Writer) error { later = true; return nil }},
+	}
+	err := runJourneys(context.Background(), f.intent, f.sources, f.parent, &out, &diag, cases)
+	if err == nil {
+		t.Fatal("a failed cast quit didn't stop the run")
+	}
+	includes(t, err.Error(), "caster_wont_quit cleanup")
+	includes(t, err.Error(), "fixture: quit failed")
+	same(t, later, false)
+	includes(t, out.String(), "FAIL caster_wont_quit\n")
+	includes(t, out.String(), "1 not run: stopped")
+	f.verify(t, before)
+}
+
+// An interrupted run still says what it found before (#611's review).
+func TestDirectedInterruptedRunSummarises(t *testing.T) {
+	f := setupFake(t)
+	before := f.tv.State()
+	var out, diag bytes.Buffer
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	failure := errors.New("fixture journey failed")
+	cases := []journey{
+		{"fails", func(context.Context, *runner, io.Writer) error { return failure }},
+		{"interrupted", func(ctx context.Context, _ *runner, _ io.Writer) error { cancel(); return ctx.Err() }},
+		{"must_not_run", func(context.Context, *runner, io.Writer) error {
+			t.Error("a journey ran after the interruption")
+			return nil
+		}},
+	}
+	err := runJourneys(ctx, f.intent, f.sources, f.parent, &out, &diag, cases)
+	if !errors.Is(err, context.Canceled) || !errors.Is(err, failure) {
+		t.Fatalf("got %v, want the interruption and the earlier failure", err)
+	}
+	includes(t, out.String(), "summary: 0 passed, 1 failed, 0 skipped, 2 not run: interrupted during interrupted\nfailed: fails\n")
+	f.verify(t, before)
 }
