@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -475,7 +476,7 @@ func TestKeyFailuresNeverSayTheToken(t *testing.T) {
 	d.tlsPort = port(tv.infoSrv)
 	tv.infoSrv.Close()
 	err = connect(t, d).Key(context.Background(), "up")
-	if err == nil || !strings.Contains(err.Error(), "(Connection refused)") && !strings.Contains(err.Error(), "[Errno 111]") {
+	if !refusedKeyDiagnostic(err, "27182818", syscall.ECONNREFUSED) {
 		t.Errorf("refused: %v", err)
 	}
 	// a TV that never says anything
@@ -487,6 +488,45 @@ func TestKeyFailuresNeverSayTheToken(t *testing.T) {
 	err = connect(t, tv.driver()).Key(context.Background(), "up")
 	if !errors.Is(err, device.ErrNoAnswer) || !strings.Contains(err.Error(), "(Connection timed out)") {
 		t.Errorf("silent: %v", err)
+	}
+}
+
+// The expectation is independent of the code producing the diagnostic. Both
+// Unix errno values are exercised even when this test runs on only one OS.
+func refusedKeyDiagnostic(err error, token string, errno syscall.Errno) bool {
+	if err == nil {
+		return false
+	}
+	message := err.Error()
+	refused := fmt.Sprintf("([Errno %d] Connection refused)", int(errno))
+	return !strings.Contains(message, token) &&
+		(strings.Contains(message, refused) || strings.Contains(message, "(Connection refused)"))
+}
+
+func TestRefusedKeyDiagnosticUsesPlatformErrno(t *testing.T) {
+	const token = "27182818"
+	for _, tc := range []struct {
+		name, reason string
+		errno        syscall.Errno
+		want         bool
+	}{
+		{"Linux", "[Errno 111] Connection refused", 111, true},
+		{"Darwin", "[Errno 61] Connection refused", 61, true},
+		{"legacy refusal", "Connection refused", 61, true},
+		{"wrong platform", "[Errno 111] Connection refused", 61, false},
+		{"wrong wording", "[Errno 111] Connection timed out", 111, false},
+		{"leaked token", "[Errno 111] Connection refused) token=" + token + " (", 111, false},
+		{"unrelated error", "Connection timed out", 61, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := fmt.Errorf("TV at 127.0.0.1 didn't take the key press (%s). Is it on and paired?", tc.reason)
+			if got := refusedKeyDiagnostic(err, token, tc.errno); got != tc.want {
+				t.Errorf("refusal match = %v, want %v", got, tc.want)
+			}
+		})
+	}
+	if refusedKeyDiagnostic(nil, token, syscall.ECONNREFUSED) {
+		t.Error("accepted a missing refusal diagnostic")
 	}
 }
 
