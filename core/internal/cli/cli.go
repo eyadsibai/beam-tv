@@ -26,10 +26,11 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 	"github.com/eyadsibai/beam-tv/core/internal/sleeptimer"
+	"github.com/eyadsibai/beam-tv/core/internal/version"
 )
 
 // commandWords contains every public command, so a command is never taken for a TV name.
-var commandWords = []string{"", "-h", "--help", "help", "setup", "discover", "tvs", "speakers", "scenes",
+var commandWords = []string{"", "-h", "--help", "help", "version", "--version", "setup", "discover", "tvs", "speakers", "scenes",
 	"use", "link", "forget", "status", "tv", "on", "off", "apps", "sonos", "vol", "volume", "mute", "unmute",
 	"pipe", "remote", "app", "close", "input", "key", "notify", "open", "type", "gridtype", "shot", "peek",
 	"play", "pause", "stop", "ff", "rew", "pair", "cast", "seek", "videos", "library", "gui", "screen", "headless", "devmode", "wait-tv", "firewall",
@@ -409,6 +410,20 @@ func (b *beam) run(ctx context.Context, args []string) int {
 		fmt.Fprintf(b.stderr, "beam: %s needs a %s name\n", option, target)
 		return 2
 	}
+	if len(words) == 1 && (words[0] == "version" || words[0] == "--version") {
+		fmt.Fprintln(b.stdout, "Beam "+version.Current())
+		return 0
+	}
+	if len(words) == 2 && (words[1] == "--help" || words[1] == "-h") {
+		switch words[0] {
+		case "menu":
+			fmt.Fprintln(b.stdout, "usage: beam menu [install|remove|print]")
+			return 0
+		case "devmode":
+			fmt.Fprintln(b.stdout, "usage: beam devmode [renew [--quiet] | status | fetch | set <token> | gui]")
+			return 0
+		}
+	}
 	if len(words) == 1 && words[0] == "--widget-status" {
 		return b.widgetStatus(ctx)
 	}
@@ -504,7 +519,7 @@ func (b *beam) run(ctx context.Context, args []string) int {
 		// env), whatever the command and the TV
 		var lookup config.LookupError
 		if errors.As(err, &lookup) {
-			fmt.Fprintf(b.stderr, "beam: %s\n", strings.Trim(err.Error(), "'"))
+			fmt.Fprintf(b.stderr, "beam: %s\n", err.Error())
 			b.logErr = lookup.ForLog() // nor the speakers
 			return 2
 		}

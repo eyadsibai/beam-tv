@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"unicode/utf8"
@@ -59,6 +60,11 @@ func beginChange() (*change, error) {
 	}
 	if err := c.validate(); err != nil {
 		return nil, err
+	}
+	for _, file := range c.files {
+		if err := clearInterruptedWrites(file.path); err != nil {
+			return nil, err
+		}
 	}
 	return c, nil
 }
@@ -359,6 +365,44 @@ func changeHeld(do func(*change) error) error {
 		return err
 	}
 	return c.commit()
+}
+
+// clearInterruptedWrites runs under the same settings lock as beside and commit.
+// Only owned regular files with the random decimal suffix used by CreateTemp
+// belong to this recovery. Preserve unrelated backups, directories and links.
+func clearInterruptedWrites(path string) error {
+	dir, prefix := filepath.Dir(path), "."+filepath.Base(path)+"."
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, fs.ErrPermission) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		suffix, matches := strings.CutPrefix(entry.Name(), prefix)
+		if !matches || suffix == "" || strings.Trim(suffix, "0123456789") != "" {
+			continue
+		}
+		if _, err := strconv.ParseUint(suffix, 10, 32); err != nil {
+			continue
+		}
+		info, err := entry.Info()
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		st, ok := info.Sys().(*syscall.Stat_t)
+		if !info.Mode().IsRegular() || !ok || int(st.Uid) != os.Getuid() {
+			continue
+		}
+		if err := os.Remove(filepath.Join(dir, entry.Name())); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+	}
+	return nil
 }
 
 // readText is a settings file's text and mode: none, and a new file's mode, when it isn't

@@ -203,7 +203,13 @@ func TestToolsListNamesSchemasAndAnnotations(t *testing.T) {
 
 func TestToolsAndInstructionsWordForWord(t *testing.T) {
 	t.Parallel()
-	_, c := newTools(t)
+	f := newFixture(t)
+	ver := f.Beam("version")
+	if ver.Code != 0 || !strings.HasPrefix(ver.Out, "Beam ") {
+		t.Fatalf("version = %+v", ver)
+	}
+	release := strings.TrimSpace(strings.TrimPrefix(ver.Out, "Beam "))
+	c := f.client()
 	var words object
 	b, err := os.ReadFile(contract.Repo("core", "internal", "mcp", "mcp.json"))
 	must(t, err)
@@ -211,19 +217,19 @@ func TestToolsAndInstructionsWordForWord(t *testing.T) {
 	same(t, c.result("initialize", nil)["instructions"], words["instructions"])
 	same(t, c.result("tools/list", nil), object{"tools": words["tools"]})
 	same(t, c.result("tools/list", object{"_meta": modernParams("2026-07-28")}),
-		modernResult(object{"tools": words["tools"]}))
-	same(t, c.result("server/discover", object{"_meta": modernParams("2026-07-28")}), modernResult(object{
+		modernResult(release, object{"tools": words["tools"]}))
+	same(t, c.result("server/discover", object{"_meta": modernParams("2026-07-28")}), modernResult(release, object{
 		"supportedVersions": []string{"2026-07-28"},
 		"capabilities":      object{"tools": object{"listChanged": false}},
 		"instructions":      words["instructions"],
 	}))
 }
 
-func modernResult(extra object) object {
+func modernResult(release string, extra object) object {
 	extra["resultType"] = "complete"
 	extra["ttlMs"] = 3600000
 	extra["cacheScope"] = "public"
-	extra["_meta"] = object{"io.modelcontextprotocol/serverInfo": object{"name": "beam", "title": "Beam", "version": "1.0.0"}}
+	extra["_meta"] = object{"io.modelcontextprotocol/serverInfo": object{"name": "beam", "title": "Beam", "version": release}}
 	return extra
 }
 
@@ -300,4 +306,21 @@ func TestOversizeMessageAndSessionGoesOn(t *testing.T) {
 	same(t, r.ID, json.RawMessage("null"))
 	same(t, r.Error.Message, "Invalid request: message too large")
 	c.ping()
+}
+
+func TestServerVersionMatchesBeam(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	ver := f.Beam("version")
+	if ver.Code != 0 || !strings.HasPrefix(ver.Out, "Beam ") {
+		t.Fatalf("version = %+v", ver)
+	}
+	c := f.client()
+	r := c.result("initialize", object{"protocolVersion": "2025-11-25", "capabilities": object{}})
+	version := r["serverInfo"].(object)["version"]
+	if version == "1.0.0" || version == "" || version == nil {
+		t.Errorf("server version = %v", version)
+	}
+	same(t, version, strings.TrimSpace(strings.TrimPrefix(ver.Out, "Beam ")))
+	same(t, c.result("server/discover", object{"_meta": modernParams("2026-07-28")})["_meta"].(object)["io.modelcontextprotocol/serverInfo"].(object)["version"], version)
 }

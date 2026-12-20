@@ -12,6 +12,7 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/caster"
 	"github.com/eyadsibai/beam-tv/core/internal/cli"
 	"github.com/eyadsibai/beam-tv/core/internal/dlna"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
 	"github.com/eyadsibai/beam-tv/core/internal/sleeptimer"
 )
 
@@ -38,7 +39,14 @@ func names() string {
 	return strings.Join(n, ", ")
 }
 
-func run(argv []string) int {
+func run(argv []string) (code int) {
+	defer func() {
+		if failure := recover(); failure != nil {
+			beamlog.Log("beam-core", "ERROR", fmt.Sprintf("panic: %v", failure))
+			fmt.Fprintln(os.Stderr, "beam: unexpected internal error; see beam logs")
+			code = 1
+		}
+	}()
 	name := strings.TrimSuffix(filepath.Base(argv[0]), ".exe")
 	args := argv[1:]
 	if name == "beam-core" {

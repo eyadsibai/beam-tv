@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"os/exec"
@@ -214,9 +215,20 @@ func peekMarker(t *testing.T, ctx context.Context, path string) string {
 func peekSignalViewer(t *testing.T) {
 	dir := os.Getenv(peekSignalDir)
 	var path string
+	var lifetime <-chan struct{}
 	for _, arg := range os.Args {
 		if value, ok := strings.CutPrefix(arg, "--input-ipc-server="); ok {
 			path = value
+		}
+		if arg == "--input-ipc-client=fd://3" && os.Getenv("BEAM_TEST_PEEK_KILL") == "1" {
+			done := make(chan struct{})
+			lifetime = done
+			go func() {
+				f := os.NewFile(3, "parent lifetime")
+				defer f.Close()
+				io.Copy(io.Discard, f)
+				close(done)
+			}()
 		}
 	}
 	if filepath.Dir(filepath.Dir(path)) != dir || filepath.Base(path) != "mpv.sock" || !strings.HasPrefix(filepath.Base(filepath.Dir(path)), "lgtv-peek-") {
@@ -253,6 +265,16 @@ func peekSignalViewer(t *testing.T) {
 	if err != nil || string(frame) != "frame" {
 		t.Fatalf("viewer did not receive the fixture frame: %q %v", frame, err)
 	}
+	if os.Getenv("BEAM_TEST_PEEK_KILL") == "1" {
+		lock, err := os.OpenFile(filepath.Join(dir, "viewer-lock"), os.O_CREATE|os.O_RDWR, 0600)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer lock.Close()
+		if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if os.Getenv(peekSignalDescendant) == "true" {
 		child := exec.Command(os.Args[0], "-test.run=^TestPeekTerminalSignalOrdering$")
 		child.Env = append(os.Environ(), peekSignalRole+"=descendant")
@@ -282,6 +304,11 @@ func peekSignalViewer(t *testing.T) {
 	defer timeout.Stop()
 	for {
 		select {
+		case <-lifetime:
+			if err := os.WriteFile(filepath.Join(dir, "viewer-parent-closed"), []byte("closed"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			return
 		case sig := <-sigs:
 			if err := os.WriteFile(filepath.Join(dir, "viewer-signal"), []byte(sig.String()), 0o600); err != nil {
 				t.Fatal(err)
@@ -320,4 +347,50 @@ func peekViewerDescendant(t *testing.T) {
 	case <-time.After(4 * time.Second):
 		t.Fatal("viewer descendant was never stopped")
 	}
+}
+
+func TestKilledPeekStopsViewer(t *testing.T) {
+	if os.Getenv(peekSignalRole) != "" {
+		TestPeekTerminalSignalOrdering(t)
+		return
+	}
+	sandbox(t, "")
+	dir, err := os.MkdirTemp("/tmp", "beam-killed-peek-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(dir)
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	mpv := filepath.Join(dir, "mpv")
+	if err := os.WriteFile(mpv, []byte("#!/bin/sh\nexport "+peekSignalRole+"=viewer\nexec "+py.ShellQuote(exe)+` -test.run=^TestPeekTerminalSignalOrdering$ -- "$@"`+"\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 18*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, exe, "-test.run=^TestKilledPeekStopsViewer$")
+	cmd.Env = append(os.Environ(), peekSignalRole+"=driver", peekSignalDir+"="+dir, "BEAM_TEST_PEEK_KILL=1", "TMPDIR="+dir, "PATH="+dir+":"+os.Getenv("PATH"), "GORACE=atexit_sleep_ms=0")
+	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer cmd.Process.Kill()
+	peekMarker(t, ctx, filepath.Join(dir, "ready"))
+	defer os.WriteFile(filepath.Join(dir, "close"), nil, 0600)
+	released := peekReapLock(t, filepath.Join(dir, "viewer-lock"))
+	if released() {
+		t.Fatal("viewer fixture exited before the kill")
+	}
+	if err := cmd.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Wait(); err == nil {
+		t.Fatal("peek survived SIGKILL")
+	}
+	deadline, stop := context.WithTimeout(context.Background(), 5*time.Second)
+	defer stop()
+	peekMarker(t, deadline, filepath.Join(dir, "viewer-parent-closed"))
+	peekReapUntil(t, deadline, released, "viewer did not exit after Beam was killed")
 }

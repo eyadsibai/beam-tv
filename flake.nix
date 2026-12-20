@@ -23,7 +23,7 @@
           src = lib.cleanSource ./.;
           modRoot = "core";
           vendorHash = null;
-          ldflags = [ "-s" "-w" ];
+          ldflags = [ "-s" "-w" "-X" "github.com/eyadsibai/beam-tv/core/internal/version.release=${version}" ];
           # Match release builds and their Linux getent resolver fallback.
           env.CGO_ENABLED = "0";
           # The tests' simulated TVs (core/cmd/*-sim): built and tested, not shipped
