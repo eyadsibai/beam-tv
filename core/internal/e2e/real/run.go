@@ -96,6 +96,9 @@ func (t *tally) print(out io.Writer) {
 	}
 }
 
+// beforeJourneys, for the tests, acts once the TV's state is saved.
+var beforeJourneys func(*runner)
+
 func runJourneys(ctx context.Context, intent Intent, sources Sources, parent string, out, diagnostic io.Writer, journeys []journey) (err error) {
 	all := len(journeys)
 	if journeys = selectJourneys(journeys, intent.run); len(journeys) == 0 {
@@ -167,6 +170,10 @@ func runJourneys(ctx context.Context, intent Intent, sources Sources, parent str
 		results.print(out)
 		return errors.Join(append(results.failures, ctx.Err(), journeyErr)...)
 	}
+	if beforeJourneys != nil {
+		beforeJourneys(r)
+	}
+	previous := "saving the TV's state"
 	for _, j := range journeys {
 		if ctx.Err() != nil {
 			return interrupted("", nil)
@@ -178,7 +185,11 @@ func runJourneys(ctx context.Context, intent Intent, sources Sources, parent str
 			link = r.selection.Speaker.Name
 		}
 		if err = r.setSpeakerLink(link); err != nil {
-			return err
+			// What the last command saved can't be kept, or is another
+			// device's MAC: this journey and the rest don't run.
+			results.stoppedAfter, results.otherDevice = previous, errors.Is(err, errDifferentMAC)
+			results.print(out)
+			return errors.Join(append(results.failures, err)...)
 		}
 		fmt.Fprintf(out, "RUN %s\n", j.name)
 		journeyErr := j.run(ctx, r, diagnostic)
@@ -241,6 +252,7 @@ func runJourneys(ctx context.Context, intent Intent, sources Sources, parent str
 			fmt.Fprintf(out, "PASS %s\n", j.name)
 			results.passed++
 		}
+		previous = j.name
 	}
 	if ctx.Err() != nil {
 		return interrupted("", nil)

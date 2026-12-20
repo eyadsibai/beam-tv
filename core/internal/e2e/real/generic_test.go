@@ -618,3 +618,83 @@ func differentMACLearnedByTheCleanUp(t *testing.T, at int) {
 	includes(t, diag.String(), "e2e: NOT PUTTING THE TV BACK")
 	f.verify(t, before)
 }
+
+// unreadableMAC is a profile Beam saved, with another MAC, that beam tvs
+// can't read back (exit 2).
+func unreadableMAC(r *runner, host string) error {
+	return config.WritePrivate(filepath.Join(r.root, "config", "beam", "config"),
+		[]byte("BEAM_TV=living\nBEAM_TV_living='lg "+host+" mac=02:00:00:00:00:99\n"))
+}
+
+// A profile that can't be read after the clean-up's last command stops the
+// run before it is written again: what it hides may be another device's MAC.
+func TestUnreadableProfileAfterTheCleanUpStops(t *testing.T) {
+	f := setupFake(t)
+	before := f.tv.State()
+	writtenAt := -1
+	cases := []journey{{"quiet", func(_ context.Context, r *runner, _ io.Writer) error {
+		statuses := 0
+		r.ran = func(args []string) {
+			if slices.Equal(args, []string{"status", "--json"}) {
+				if statuses++; statuses == 2 {
+					check(t, unreadableMAC(r, f.tv.Host()))
+					writtenAt = f.tv.State().Registrations
+				}
+			}
+		}
+		return nil
+	}}, {"must_not_run", func(context.Context, *runner, io.Writer) error {
+		t.Error("a journey ran after an unreadable profile")
+		return nil
+	}}}
+	var out, diag bytes.Buffer
+	err := runJourneys(context.Background(), genericWithoutWake(t, f), f.sources, f.parent, &out, &diag, cases)
+	if err == nil || !strings.Contains(err.Error(), "--json failed with exit 2") {
+		t.Fatalf("want the failed read: %v\n%s\n%s", err, out.String(), diag.String())
+	}
+	if writtenAt < 0 {
+		t.Fatal("the clean-up's commands changed")
+	}
+	same(t, f.tv.State().Registrations, writtenAt)
+	includes(t, out.String(), "FAIL quiet\n")
+	includes(t, out.String(), "not run: stopped, as the TV couldn't be checked or put back after quiet")
+	f.verify(t, before)
+}
+
+// What the last command before a journey saved is read before the journey
+// rewrites the profile: another MAC, or a profile that can't be read, stops
+// the run there, with the journey not run and the summary.
+func TestProfileReadBeforeAJourney(t *testing.T) {
+	for _, tc := range []struct {
+		name, why string
+		write     func(*runner, string) error
+		want      error
+	}{
+		{"another MAC", "another device answered at the TV's address", foreignMAC, errDifferentMAC},
+		{"unreadable", "the TV couldn't be checked or put back", unreadableMAC, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := setupFake(t)
+			before := f.tv.State()
+			writtenAt := -1
+			beforeJourneys = func(r *runner) {
+				check(t, tc.write(r, f.tv.Host()))
+				writtenAt = f.tv.State().Registrations
+			}
+			t.Cleanup(func() { beforeJourneys = nil })
+			cases := []journey{{"must_not_run", func(context.Context, *runner, io.Writer) error { t.Error("a journey ran"); return nil }}}
+			var out, diag bytes.Buffer
+			err := runJourneys(context.Background(), genericWithoutWake(t, f), f.sources, f.parent, &out, &diag, cases)
+			if err == nil || tc.want != nil && !errors.Is(err, tc.want) {
+				t.Fatalf("want it stopped: %v\n%s\n%s", err, out.String(), diag.String())
+			}
+			same(t, writtenAt >= 0, true)
+			same(t, f.tv.State().Registrations, writtenAt)
+			if strings.Contains(out.String(), "RUN must_not_run") {
+				t.Fatal("the journey started")
+			}
+			includes(t, out.String(), "summary: 0 passed, 0 failed, 0 skipped, 1 not run: stopped, as "+tc.why+" after saving the TV's state\n")
+			f.verify(t, before)
+		})
+	}
+}

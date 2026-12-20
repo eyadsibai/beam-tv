@@ -427,14 +427,15 @@ func (r *runner) learnedMAC(profiles acceptance.Profiles) (learned, other bool) 
 
 // refuseLearnedMAC reads the scratch profile for another device's MAC, which
 // the last command may have saved, before the profile is written again. A
-// profile that can't be read is verifySelection's to refuse.
+// profile that can't be read refuses too: the rewrite would lose what it
+// holds, which may be that MAC.
 func (r *runner) refuseLearnedMAC(ctx context.Context) error {
 	if r.identityRefused != nil || !r.withholdMAC || r.savedMAC == "" {
 		return r.identityRefused
 	}
 	profiles, err := r.readProfiles(ctx, r.beam, r.env)
 	if err != nil {
-		return nil
+		return fmt.Errorf("reading the scratch profile for a MAC Beam learned: %w", err)
 	}
 	if _, other := r.learnedMAC(profiles); other {
 		r.identityRefused = errDifferentMAC
@@ -458,8 +459,12 @@ func (r *runner) start(ctx context.Context, args []string, overrides map[string]
 		if !slices.Equal(args, []string{"cast", "quit"}) {
 			return nil, r.identityRefused
 		}
-		// Not to the TV, which isn't verified any more: to the run's own
-		// caster, through the scratch's runtime directory.
+		// The one message after a refusal, on purpose: the run's own
+		// caster, reached through the scratch's runtime directory, is told
+		// to quit. As it quits it stops its video on the device at that
+		// address (player.go's halt), as it was already driving it. Left
+		// running, the caster would go on driving that device after the
+		// run, and on a Mac nothing would stop it.
 		return r.procs.start(ctx, []string{r.beam, "cast", "quit"}, environment(r.env), streams)
 	}
 	if !allowedArgs(r, args) {
