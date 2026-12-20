@@ -178,6 +178,18 @@ func TestScratchWatchdogStartRejectsUnregisteredDirectory(t *testing.T) {
 	check(t, err)
 }
 
+// The Nix check environment supplies tools through its store PATH.
+// Resolve the named fixture program before starting a child with its
+// private environment.
+func fixtureTool(t *testing.T, name string) string {
+	t.Helper()
+	path, err := exec.LookPath(name)
+	check(t, err)
+	path, err = filepath.Abs(path)
+	check(t, err)
+	return path
+}
+
 func TestScratchWatchdogReadinessAndCleanup(t *testing.T) {
 	parent := t.TempDir()
 	root, w, err := newScratch(parent)
@@ -188,10 +200,11 @@ func TestScratchWatchdogReadinessAndCleanup(t *testing.T) {
 		t.Fatal("watchdog did not remove its own scratch")
 	}
 	// A caller cannot substitute a different executable for the watcher.
-	if w, err = contract.StartScratchWatchdog("/bin/true", watchdogName, parent, nil); err == nil {
+	if w, err = contract.StartScratchWatchdog(fixtureTool(t, "true"), watchdogName, parent, nil); err == nil {
 		w.Finish()
 		t.Fatal("watchdog started a different executable")
 	}
+	includes(t, err.Error(), "scratch watchdog executable is not this executable")
 }
 
 func TestProcessCancellationAndGroupStop(t *testing.T) {
@@ -201,15 +214,22 @@ func TestProcessCancellationAndGroupStop(t *testing.T) {
 	set := newProcessSet(root, w)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	env := []string{"HOME=" + root, "PATH=/usr/bin:/bin"}
-	p, err := set.start(ctx, []string{"/bin/sh", "-c", `touch "$HOME/started"; sleep 3; touch "$HOME/late"`}, env, childIO{})
+	env := []string{"HOME=" + root, "PATH="}
+	shell, touch, sleep := fixtureTool(t, "sh"), fixtureTool(t, "touch"), fixtureTool(t, "sleep")
+	// The delayed marker belongs to a descendant of the group leader.
+	// Killing only that leader must not make this test pass.
+	p, err := set.start(ctx, []string{shell, "-ec", `("$1" "$HOME/started"; "$2" 3; "$1" "$HOME/late") & wait`, "fixture", touch, sleep}, env, childIO{})
 	check(t, err)
 	check(t, waitFor(ctx, 5*time.Second, "the group to start", func(context.Context) (bool, error) {
 		_, err := os.Stat(filepath.Join(root, "started"))
+		if err != nil && p.isEnded() {
+			stderr, _ := p.stderr.text()
+			return false, fmt.Errorf("fixture group ended before its marker: %s", stderr)
+		}
 		return err == nil, nil
 	}))
 	cancel()
-	if _, err = set.start(ctx, []string{"/bin/true"}, env, childIO{}); !errors.Is(err, context.Canceled) {
+	if _, err = set.start(ctx, []string{fixtureTool(t, "true")}, env, childIO{}); !errors.Is(err, context.Canceled) {
 		t.Fatal("a canceled journey started another command")
 	}
 	check(t, set.stopAll())
@@ -661,29 +681,63 @@ func TestLinkInterpreterOnlyForEnvPython(t *testing.T) {
 	dir := filepath.Join(root, "real-tools")
 	check(t, os.Mkdir(dir, 0o700))
 	interpreter := filepath.Join(dir, "python3.14")
-	check(t, os.WriteFile(interpreter, []byte("fixture executable"), 0o700))
+	check(t, os.WriteFile(interpreter, []byte("#!/bin/sh\nprintf '%s\\n' \"$@\"\n"), 0o700))
 	check(t, os.Symlink(interpreter, filepath.Join(dir, "python3")))
 	t.Setenv("PATH", dir)
-	r := &runner{root: root, strict: true}
 	for _, tc := range []struct {
 		name, header string
 		needs        bool
+		flags        []string
 	}{
-		{"native", "standalone executable", false}, {"absolute interpreter", "#!/usr/bin/python3\n", false}, {"env interpreter", "#!/usr/bin/env python3\n", true}, {"env split interpreter", "#!/usr/bin/env -S python3 -I\n", true},
+		{"native", "standalone executable", false, nil},
+		{"opaque env shell wrapper", "#!/usr/bin/env sh\n", false, nil},
+		{"opaque env split shell wrapper", "#!/usr/bin/env -S sh -e\n", false, nil},
+		{"absolute interpreter", "#!/usr/bin/python3\n", false, nil},
+		{"absolute protected isolated", "#!/usr/bin/python3 -IB\n", false, nil},
+		{"env split absolute", "#!/usr/bin/env -S /usr/bin/python3\n", false, nil},
+		{"env split absolute protected isolated", "#!/usr/bin/env -S /usr/bin/python3 -IB\n", false, nil},
+		{"env split absolute protected grouped", "#!/usr/bin/env -S /usr/bin/python3 -IEB\n", false, nil},
+		{"absolute warning option", "#!/usr/bin/python3 -Wignore::ImportWarning\n", false, nil},
+		{"env interpreter", "#!/usr/bin/env python3\n", true, nil},
+		{"env split isolated", "#!/usr/bin/env -S python3 -I\n", true, []string{"-I"}},
+		{"env split ignores environment", "#!/usr/bin/env -S python3 -E\n", true, []string{"-E"}},
+		{"env split grouped flags", "#!/usr/bin/env -S python3 -IE\n", true, []string{"-IE"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			r := &runner{root: root, strict: true, env: map[string]string{}}
 			check(t, os.WriteFile(filepath.Join(tools, "yt-dlp"), []byte(tc.header), 0o700))
 			link := filepath.Join(tools, "python3")
+			if tc.name == "absolute interpreter" {
+				r.env["PYTHONDONTWRITEBYTECODE"] = "fixture-prior"
+			}
+			prior, present := r.env["PYTHONDONTWRITEBYTECODE"]
 			cleanup, err := r.linkInterpreter()
 			check(t, err)
+			cleaned := false
+			t.Cleanup(func() {
+				if !cleaned {
+					check(t, cleanup())
+				}
+			})
+			same(t, r.env["PYTHONDONTWRITEBYTECODE"], "1")
 			if tc.needs {
-				target, err := os.Readlink(link)
+				args := append(append([]string{}, tc.flags...), "fixture-script", "space arg", "--flag")
+				output, err := exec.Command(link, args...).CombinedOutput()
 				check(t, err)
-				same(t, target, interpreter)
+				same(t, string(output), strings.Join(append([]string{"-B"}, args...), "\n")+"\n")
+				info, err := os.Lstat(link)
+				check(t, err)
+				same(t, info.Mode().IsRegular(), true)
+				same(t, info.Mode().Perm(), os.FileMode(0o700))
 			} else if _, err = os.Lstat(link); !os.IsNotExist(err) {
 				t.Fatal("an unneeded interpreter appeared")
 			}
-			check(t, cleanup())
+			err = cleanup()
+			cleaned = true
+			check(t, err)
+			value, exists := r.env["PYTHONDONTWRITEBYTECODE"]
+			same(t, exists, present)
+			same(t, value, prior)
 			if _, err = os.Lstat(link); !os.IsNotExist(err) {
 				t.Fatal("the link interpreter remained installed")
 			}
@@ -709,7 +763,7 @@ func TestLinkInterpreterRefusesExecutableFIFO(t *testing.T) {
 	check(t, os.Mkdir(tools, 0o700))
 	path := filepath.Join(tools, "yt-dlp")
 	check(t, syscall.Mkfifo(path, 0o700))
-	r := &runner{root: root, strict: true}
+	r := &runner{root: root, strict: true, env: map[string]string{}}
 	done := make(chan error, 1)
 	go func() {
 		cleanup, err := r.linkInterpreter()
@@ -747,7 +801,7 @@ func TestLinkInterpreterRefusesNonregularPython(t *testing.T) {
 	check(t, os.Mkdir(dir, 0o700))
 	check(t, syscall.Mkfifo(filepath.Join(dir, "python3"), 0o700))
 	t.Setenv("PATH", dir)
-	r := &runner{root: root, strict: true}
+	r := &runner{root: root, strict: true, env: map[string]string{}}
 	cleanup, err := r.linkInterpreter()
 	if err == nil {
 		check(t, cleanup())
@@ -771,13 +825,13 @@ func TestLinkInterpreterSkipsVersionManagerShim(t *testing.T) {
 	check(t, os.WriteFile(interpreter, []byte("python fixture"), 0o700))
 	check(t, os.Symlink(interpreter, filepath.Join(realTools, "python3")))
 	t.Setenv("PATH", shims+string(os.PathListSeparator)+realTools)
-	r := &runner{root: root, strict: true}
+	r := &runner{root: root, strict: true, env: map[string]string{}}
 	cleanup, err := r.linkInterpreter()
 	check(t, err)
 	defer func() { check(t, cleanup()) }()
-	target, err := os.Readlink(filepath.Join(tools, "python3"))
+	wrapper, err := os.ReadFile(filepath.Join(tools, "python3"))
 	check(t, err)
-	same(t, target, interpreter)
+	includes(t, string(wrapper), "exec "+py.ShellQuote(interpreter)+` -B "$@"`)
 }
 
 func TestLinkInterpreterSkipsInaccessibleExecutable(t *testing.T) {
@@ -797,11 +851,73 @@ func TestLinkInterpreterSkipsInaccessibleExecutable(t *testing.T) {
 	want := filepath.Join(usable, "python3")
 	check(t, os.WriteFile(want, []byte("fixture"), 0o700))
 	t.Setenv("PATH", denied+string(os.PathListSeparator)+usable)
-	r := &runner{root: root, strict: true}
+	r := &runner{root: root, strict: true, env: map[string]string{}}
 	cleanup, err := r.linkInterpreter()
 	check(t, err)
 	defer func() { check(t, cleanup()) }()
-	target, err := os.Readlink(filepath.Join(tools, "python3"))
+	wrapper, err := os.ReadFile(filepath.Join(tools, "python3"))
 	check(t, err)
-	same(t, target, want)
+	includes(t, string(wrapper), "exec "+py.ShellQuote(want)+` -B "$@"`)
+}
+
+// Absolute Python shebangs that ignore the environment cannot receive
+// the scratch interpreter wrapper. Refuse those without an explicit -B.
+func TestLinkInterpreterRefusesAbsoluteEnvIgnoringPython(t *testing.T) {
+	for _, tc := range []struct{ name, prefix string }{
+		{"direct", "#!/usr/bin/python3 "},
+		{"env split absolute", "#!/usr/bin/env -S /usr/bin/python3 "},
+	} {
+		for _, flag := range []string{"-I", "-E", "-IE", "-Es", "-sI"} {
+			t.Run(tc.name+"/"+flag, func(t *testing.T) {
+				root := t.TempDir()
+				tools := filepath.Join(root, "tools")
+				check(t, os.Mkdir(tools, 0o700))
+				check(t, os.WriteFile(filepath.Join(tools, "yt-dlp"), []byte(tc.prefix+flag+"\n"), 0o700))
+				r := &runner{root: root, strict: true, env: map[string]string{"PYTHONDONTWRITEBYTECODE": "prior"}}
+				cleanup, err := r.linkInterpreter()
+				if err == nil {
+					check(t, cleanup())
+					t.Fatal("absolute Python shebang that ignores bytecode protection was accepted")
+				}
+				includes(t, err.Error(), "absolute Python shebang")
+				same(t, r.env["PYTHONDONTWRITEBYTECODE"], "prior")
+			})
+		}
+	}
+}
+
+// The optional fixture accepts literal env split arguments. Quoting,
+// expansion and env manipulation can bypass the scratch interpreter.
+func TestLinkInterpreterRefusesUnsupportedEnvShebang(t *testing.T) {
+	for _, tc := range []struct{ name, header string }{
+		{"quoted absolute", `#!/usr/bin/env -S "/usr/bin/python3" -I` + "\n"},
+		{"quoted flag", "#!/usr/bin/env -S /usr/bin/python3 '-I'\n"},
+		{"escaped token", "#!/usr/bin/env -S /usr/bin/python\\3 -I\n"},
+		{"expanded interpreter", "#!/usr/bin/env -S ${PYTHON} -I\n"},
+		{"split comment", "#!/usr/bin/env -S python3 -I # comment\n"},
+		{"env ignore", "#!/usr/bin/env -S -i /usr/bin/python3 -I\n"},
+		{"env unset", "#!/usr/bin/env -S -u PYTHONDONTWRITEBYTECODE /usr/bin/python3\n"},
+		{"env assignment", "#!/usr/bin/env -S PYTHONDONTWRITEBYTECODE=0 /usr/bin/python3\n"},
+		{"unsplit env ignore", "#!/usr/bin/env -i\n"},
+		{"alternative split option", "#!/usr/bin/env --split-string=/usr/bin/python3 -I\n"},
+		{"unsplit env assignment", "#!/usr/bin/env PYTHONDONTWRITEBYTECODE=0\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			tools := filepath.Join(root, "tools")
+			check(t, os.Mkdir(tools, 0o700))
+			check(t, os.WriteFile(filepath.Join(tools, "yt-dlp"), []byte(tc.header), 0o700))
+			r := &runner{root: root, strict: true, env: map[string]string{"PYTHONDONTWRITEBYTECODE": "prior"}}
+			cleanup, err := r.linkInterpreter()
+			if err == nil {
+				check(t, cleanup())
+				t.Fatal("unsupported env shebang was accepted")
+			}
+			includes(t, err.Error(), "unsupported env shebang")
+			same(t, r.env["PYTHONDONTWRITEBYTECODE"], "prior")
+			if _, err := os.Lstat(filepath.Join(tools, "python3")); !os.IsNotExist(err) {
+				t.Fatal("unsupported shebang installed an interpreter")
+			}
+		})
+	}
 }

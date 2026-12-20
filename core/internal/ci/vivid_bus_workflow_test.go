@@ -58,8 +58,7 @@ func TestVividWorkflowRequiresConnectedBus(t *testing.T) {
 				}
 			}
 			const pins = "/dev/cec0=1:101:ed:0 /dev/cec1=1:102:ed:1"
-			helper := `#!/bin/bash
-set -eu
+			helper := "#!" + bash + "\n" + `set -eu
 case "$1" in
   cec) printf '%s\n' "$PINS" ;;
   video)
@@ -78,8 +77,7 @@ esac
 			if err := os.WriteFile(filepath.Join(root, ".github/vivid-devices.sh"), []byte(helper), 0700); err != nil {
 				t.Fatal(err)
 			}
-			mock := `#!/bin/bash
-set -eu
+			mock := "#!" + bash + "\n" + `set -eu
 name=${0##*/}
 printf '%s %s\n' "$name" "$*" >> "$ROOT/trace"
 case "$name" in

@@ -36,13 +36,14 @@ func TestOptionalActualSocoCLI(t *testing.T) {
 		t.Fatal("BEAM_E2E_SOCO_CLI must identify a regular executable")
 	}
 	h := newSpeakerJourney(t)
+	h.Home = h.Without("PYTHONDONTWRITEBYTECODE")
 	before := tvSound(h)
 	// The cached uv executable's shell trampoline also uses realpath.
 	// Keep the scratch PATH restricted to the test's explicitly named tools.
 	if realpath, err := exec.LookPath("realpath"); err == nil {
 		h.Stub("realpath", "exec "+py.ShellQuote(realpath)+` "$@"`)
 	}
-	h.Stub("sonos", "exec "+py.ShellQuote(path)+` "$@"`)
+	h.Stub("sonos", pythonBackedToolCommand(path))
 	version := h.Run("sonos", "--version")
 	if version.Code != 0 || !regexp.MustCompile(`\b0\.4\.82\b`).MatchString(version.Out) {
 		t.Fatalf("the optional SoCo witness requires pinned 0.4.82: exit %d %q %q", version.Code, version.Out, version.Err)

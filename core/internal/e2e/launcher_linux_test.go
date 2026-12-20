@@ -8,24 +8,34 @@ import (
 	"testing"
 )
 
-// Exercise the actual shell runner with a private PATH. No network command
-// ever reaches the host: unshare and ip are fixtures, and go/python only
-// record their invocations and return the chosen test results.
-func TestHostedE2ERunnerRetainsAllSuites(t *testing.T) {
+// Exercise the actual shell runner with a private PATH. Go only records
+// invocations, and the old Python entrypoint is a failure tripwire.
+func TestNativeE2ERunnerRequiresBothSealedSuites(t *testing.T) {
 	for _, tc := range []struct {
-		name, hosted, nativeExit, directedExit, legacyExit, missingMarker, real string
-		args                                                                    []string
-		wantExit                                                                int
-		wantNative, wantDirected, wantLegacy                                    bool
+		name, hosted, nativeExit, directedExit, missing, real, soco string
+		args                                                        []string
+		wantExit                                                    int
+		wantRun                                                     bool
+		filter                                                      string
 	}{
-		{"hosted", "true", "0", "0", "0", "", "", []string{"-v"}, 0, true, true, true},
-		{"native failure", "true", "7", "0", "0", "", "", []string{"-v"}, 7, true, true, true},
-		{"directed failure", "true", "0", "8", "0", "", "", []string{"-v"}, 8, true, true, true},
-		{"directed missing marker", "true", "0", "0", "0", "1", "", []string{"-v"}, 1, true, true, true},
-		{"legacy failure", "true", "0", "0", "9", "", "", []string{"-v"}, 9, true, true, true},
-		{"all fail", "true", "7", "8", "9", "", "", []string{"-v"}, 9, true, true, true},
-		{"local filter", "", "7", "8", "0", "", "", []string{"-k", "volume"}, 0, false, false, true},
-		{"real refused", "true", "0", "0", "0", "", "1", []string{"-v"}, 2, false, false, false},
+		{"hosted", "true", "0", "0", "", "", "/unused-soco", []string{"-v"}, 0, true, ""},
+		{"native failure", "true", "7", "0", "", "", "", []string{"-v"}, 7, true, ""},
+		{"directed failure", "true", "0", "8", "", "", "", []string{"-v"}, 8, true, ""},
+		{"native marker missing", "true", "0", "0", "native", "", "", []string{"-v"}, 1, true, ""},
+		{"restoration marker missing", "true", "0", "0", "restoration", "", "", []string{"-v"}, 1, true, ""},
+		{"directed marker missing", "true", "0", "0", "directed", "", "", []string{"-v"}, 1, true, ""},
+		{"both fail", "true", "7", "8", "", "", "", []string{"-v"}, 7, true, ""},
+		{"local full", "", "0", "0", "", "", "/chosen-soco", []string{"-v"}, 0, true, ""},
+		{"local k filter", "", "0", "0", "both", "", "", []string{"-k", "vol_ume"}, 0, true, "(?i)(volume)"},
+		{"local combined k filter", "", "0", "0", "both", "", "", []string{"-k", "vol", "-k", "mute"}, 0, true, "(?i)(vol|mute)"},
+		{"invalid normalized k", "", "0", "0", "", "", "", []string{"-k", "_"}, 2, false, ""},
+		{"invalid normalized trailing k", "", "0", "0", "", "", "", []string{"-k", "vol", "-k", "_"}, 2, false, ""},
+		{"invalid normalized leading k", "", "0", "0", "", "", "", []string{"-k", "_", "-k", "vol"}, 2, false, ""},
+		{"local native filter", "", "0", "0", "both", "", "", []string{"-run", "TestVolumeUpDownSet"}, 0, true, "TestVolumeUpDownSet"},
+		{"real refused", "true", "0", "0", "", "1", "", []string{"-v"}, 2, false, ""},
+		{"invalid empty filter", "", "0", "0", "", "", "", []string{"-k"}, 2, false, ""},
+		{"supervisor missing", "", "0", "0", "", "", "", []string{"-v"}, 1, false, ""},
+		{"supervisor probe refuses", "", "0", "0", "", "", "", []string{"-v"}, 1, false, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			bash, err := exec.LookPath("bash")
@@ -47,7 +57,7 @@ func TestHostedE2ERunnerRetainsAllSuites(t *testing.T) {
 			if err := os.WriteFile(script, wrapper, 0o700); err != nil {
 				t.Fatal(err)
 			}
-			for _, tool := range []string{"readlink", "dirname", "mktemp", "chmod", "mkdir", "rm", "ln", "cat", "grep"} {
+			for _, tool := range []string{"bash", "readlink", "dirname", "mktemp", "chmod", "mkdir", "rm", "ln", "cat", "grep", "env", "true"} {
 				path, err := exec.LookPath(tool)
 				if err != nil {
 					t.Skipf("the shell launcher needs %s", tool)
@@ -65,47 +75,60 @@ func TestHostedE2ERunnerRetainsAllSuites(t *testing.T) {
 			stub("go", `
 printf 'go %s\n' "$*" >> "$WITNESS"
 if [[ "$1" == build ]]; then
-  if [[ "${*: -1}" == ./cmd/beam ]]; then
-    [[ "$CGO_ENABLED" = 0 && "$2" = -trimpath ]]
-    printf 'release artifact\n' > "$4"
-    chmod +x "$4"
+  if [[ "${*: -1}" != ./cmd/beam ]]; then
+    printf 'unexpected simulator build\n' >> "$WITNESS"
+    exit 0
   fi
+  [[ "$CGO_ENABLED" = 0 && "$2" = -trimpath ]]
+  printf 'release artifact\n' > "$4"
+  chmod +x "$4"
   exit 0
 fi
-if [[ "$1" != test ]]; then exit 88; fi
+[[ "$1" = test ]]
 [[ "$BEAM_E2E_SIM" = 1 && "$BEAM_CONTRACT_STRICT" = 1 && "$BEAM_TEST_OWN_NETWORK" = 1 && "$BEAM_NO_DISCOVERY" = 1 ]]
-[[ -z "${BEAM_E2E_REAL:-}${BEAM_E2E_HOST:-}${BEAM_E2E_SPEAKER:-}${BEAM_E2E_WOL:-}${BEAM_TEST_ONE_LOOPBACK:-}" ]]
+[[ -z "${BEAM_E2E_REAL:-}${BEAM_E2E_HOST:-}${BEAM_E2E_SPEAKER:-}${BEAM_E2E_WOL:-}${BEAM_E2E_NETNS:-}${BEAM_TEST_ONE_LOOPBACK:-}" ]]
+[[ -z "${BEAM_E2E_GENERIC:-}${BEAM_E2E_SCREENSHOT:-}${BEAM_E2E_PUBLIC_YOUTUBE:-}${BEAM_E2E_DEVMODE:-}${BEAM_E2E_SKIP_DEVMODE:-}${BEAM_E2E_LATE_BOOT:-}" ]]
 [[ "$BEAM_BIN" = /*/beam && "$(<"$BEAM_BIN")" = "release artifact" ]]
-[[ -z "${BEAM_E2E_GENERIC:-}${BEAM_E2E_SCREENSHOT:-}${BEAM_E2E_PUBLIC_YOUTUBE:-}${BEAM_E2E_DEVMODE:-}${BEAM_E2E_SKIP_DEVMODE:-}${BEAM_E2E_SOCO_CLI:-}${BEAM_E2E_LATE_BOOT:-}" ]]
-if [[ "${*: -1}" == ./internal/e2e/real ]]; then
-  [[ "$BEAM_E2E_REAL_TEST_SIM" = 1 ]]
+if [[ "$*" == *"./internal/e2e/real"* ]]; then
+  [[ "$BEAM_E2E_REAL_TEST_SIM" = 1 && -z "${BEAM_E2E_SOCO_CLI:-}" ]]
   printf 'directed verified\n' >> "$WITNESS"
-  printf '%s\n' '--- PASS: TestDirectedAcceptanceAllJourneysOnFakeDevices (1.00s)' '--- PASS: TestDirectedSpeakerModeOnFakeDevices (1.00s)'
-  if [[ -z "$MISSING_MARKER" ]]; then
-    printf '%s\n' '--- PASS: TestGenericAllAlreadyOnJourneysOnFakeDevices (1.00s)'
+  if [[ "$MISSING" != directed && "$MISSING" != both ]]; then
+    printf '%s\n' '--- PASS: TestDirectedAcceptanceAllJourneysOnFakeDevices (1.00s)' '--- PASS: TestDirectedSpeakerModeOnFakeDevices (1.00s)' '--- PASS: TestGenericAllAlreadyOnJourneysOnFakeDevices (1.00s)'
   fi
   exit "$DIRECTED_EXIT"
 fi
-[[ -z "${BEAM_E2E_REAL_TEST_SIM:-}" ]]
+[[ -z "${BEAM_E2E_REAL_TEST_SIM:-}" && "${BEAM_E2E_SOCO_CLI:-}" = "$EXPECTED_SOCO" ]]
+[[ "$*" == *"./internal/e2e ./internal/contract/e2e"* ]]
 printf 'native verified\n' >> "$WITNESS"
+if [[ "$MISSING" != native && "$MISSING" != both ]]; then
+  printf '%s\n' '--- PASS: TestPowerOnWithWakeOnLAN (1.00s)' '--- PASS: TestSpeakerJourneySocoPassthrough (1.00s)'
+  if [[ "$MISSING" != restoration ]]; then
+    printf '%s\n' '--- PASS: TestSigtermWithABeamRunInFlight (1.00s)'
+  fi
+fi
 exit "$NATIVE_EXIT"`)
-			stub("python3", `
-printf 'python %s\n' "$*" >> "$WITNESS"
-if [[ "${*: -1}" == --prepare ]]; then exit 0; fi
-[[ "$1" = -B && "$2" = -m && "$3" = unittest && "$BEAM_E2E_NETNS" = 1 ]]
-printf 'legacy verified\n' >> "$WITNESS"
-exit "$LEGACY_EXIT"`)
-			stub("ip", "exit 88")
-			stub("setpriv", `shift 2; if [[ "$1" = true ]]; then exit 0; fi; exec "$@"`)
-			stub("unshare", `
-launch=0
-for arg in "$@"; do if [[ "$arg" = --fork ]]; then launch=1; fi; done
-if [[ "$launch" = 0 ]]; then exit 0; fi
-while [[ "$1" != -- ]]; do shift; done
-shift 5
-BEAM_E2E_NETNS=1 exec "$@"`)
+			stub("python3", "printf 'unexpected Python runner\\n' >> \"$WITNESS\"; exit 99")
+			if tc.name != "supervisor missing" {
+				stub("setpriv", `
+[[ "$1" = --pdeathsig && "$2" = KILL ]]
+if [[ "$SUPERVISOR_FAIL" = 1 ]]; then exit 88; fi
+shift 2
+exec "$@"`)
+				stub("unshare", `
+[[ "$1" = --user && "$2" = --map-current-user && "$3" = --pid && "$4" = --fork && "$5" = --kill-child && "$6" = --mount-proc && "$7" = -- ]]
+shift 7
+exec "$@"`)
+			}
 			witness := filepath.Join(root, "witness")
 			cmd := exec.Command(bash, append([]string{script}, tc.args...)...)
+			expectedSoco := tc.soco
+			supervisorFail := "0"
+			if tc.name == "supervisor probe refuses" {
+				supervisorFail = "1"
+			}
+			if tc.hosted == "true" {
+				expectedSoco = ""
+			}
 			cmd.Env = []string{
 				"PATH=" + tools, "HOME=" + root, "TMPDIR=" + root,
 				"GITHUB_ACTIONS=" + tc.hosted, "BEAM_CONTRACT_STRICT=1", "BEAM_E2E_REAL=" + tc.real,
@@ -113,9 +136,9 @@ BEAM_E2E_NETNS=1 exec "$@"`)
 				"BEAM_TEST_ONE_LOOPBACK=1", "WITNESS=" + witness,
 				"BEAM_E2E_REAL_TEST_SIM=1", "BEAM_E2E_GENERIC=1", "BEAM_E2E_SCREENSHOT=1",
 				"BEAM_E2E_PUBLIC_YOUTUBE=1", "BEAM_E2E_DEVMODE=1", "BEAM_E2E_SKIP_DEVMODE=1",
-				"BEAM_E2E_SOCO_CLI=/not-the-test-binary", "BEAM_E2E_LATE_BOOT=1",
-				"NATIVE_EXIT=" + tc.nativeExit, "DIRECTED_EXIT=" + tc.directedExit,
-				"LEGACY_EXIT=" + tc.legacyExit, "MISSING_MARKER=" + tc.missingMarker,
+				"BEAM_E2E_LATE_BOOT=1", "BEAM_E2E_SOCO_CLI=" + tc.soco,
+				"EXPECTED_SOCO=" + expectedSoco, "NATIVE_EXIT=" + tc.nativeExit,
+				"DIRECTED_EXIT=" + tc.directedExit, "MISSING=" + tc.missing, "SUPERVISOR_FAIL=" + supervisorFail,
 			}
 			out, err := cmd.CombinedOutput()
 			exit := 0
@@ -130,29 +153,22 @@ BEAM_E2E_NETNS=1 exec "$@"`)
 				t.Errorf("exit = %d, want %d: %s", exit, tc.wantExit, out)
 			}
 			data, err := os.ReadFile(witness)
-			if err != nil && !(os.IsNotExist(err) && !tc.wantNative && !tc.wantLegacy) {
+			if err != nil && !(os.IsNotExist(err) && !tc.wantRun) {
 				t.Fatal(err)
 			}
 			got := string(data)
-			if strings.Contains(got, "native verified") != tc.wantNative ||
-				strings.Contains(got, "directed verified") != tc.wantDirected ||
-				strings.Contains(got, "legacy verified") != tc.wantLegacy {
-				t.Errorf("unexpected suite execution: %s", got)
+			if strings.Contains(got, "native verified") != tc.wantRun ||
+				strings.Contains(got, "directed verified") != tc.wantRun {
+				t.Errorf("unexpected native suite execution: %s", got)
 			}
-			if tc.wantNative && !strings.Contains(got, "./internal/e2e ./internal/contract/e2e") {
-				t.Errorf("native suite selection missing: %s", got)
+			if tc.filter != "" && strings.Count(got, "-run "+tc.filter) != 2 {
+				t.Errorf("filter missing from independent native suites: %s", got)
 			}
-			if tc.wantDirected && !strings.Contains(got, "./internal/e2e/real") {
-				t.Errorf("directed synthetic suite selection missing: %s", got)
+			if strings.Contains(got, "unexpected ") {
+				t.Errorf("obsolete simulator/Python task invoked: %s", got)
 			}
-			if !tc.wantNative && strings.Contains(got, "go test ") {
-				t.Errorf("runtime unexpectedly started native suite: %s", got)
-			}
-			if tc.name == "local filter" && !strings.Contains(got, "unittest discover -s tests/e2e -k volume") {
-				t.Errorf("local filter missing: %s", got)
-			}
-			if !tc.wantLegacy && got != "" {
-				t.Errorf("hardware refusal reached a tool: %s", got)
+			if !tc.wantRun && got != "" {
+				t.Errorf("invalid/real invocation reached a tool: %s", got)
 			}
 		})
 	}

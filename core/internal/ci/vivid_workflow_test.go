@@ -96,8 +96,7 @@ func TestVividWorkflowFindsTheRunningKernelsModule(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			mock := `#!/bin/bash
-set -eu
+			mock := "#!" + bash + "\n" + `set -eu
 name=${0##*/}
 printf '%s %s\n' "$name" "$*" >> "$ROOT/trace"
 case "$name" in
@@ -316,8 +315,7 @@ func TestVividWorkflowRechecksAdaptersBeforeControl(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			mock := `#!/bin/bash
-set -eu
+			mock := "#!" + bash + "\n" + `set -eu
 name=${0##*/}
 printf '%s %s\n' "$name" "$*" >> "$ROOT/trace"
 case "$name" in
