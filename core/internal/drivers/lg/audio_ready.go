@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/eyadsibai/beam-tv/core/internal/device"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 )
 
@@ -90,14 +91,24 @@ func (s *session) audioWrite(ctx context.Context, uri string, payload any, super
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
+			if superseded != nil && superseded() {
+				return errAudioSuperseded
+			}
 			return typed(last)
 		}
 		if superseded != nil && superseded() {
 			return errAudioSuperseded
 		}
 		_, err = s.tv.callWithin(wait, uri, payload, 15*time.Second)
-		if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
-			return typed(last)
+		if errors.Is(err, context.DeadlineExceeded) {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			if superseded != nil && superseded() {
+				return errAudioSuperseded
+			}
+			// A write whose reply was lost may already have taken effect.
+			return device.Wrap(device.ErrNoAnswer, "the TV didn't answer", err)
 		}
 		if !audioNotReady(err) {
 			return typed(err)

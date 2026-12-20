@@ -7,6 +7,7 @@ import (
 	"os"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -67,6 +68,9 @@ func (p *postWakeAudioPeer) answer(c *wstest.Conn, text string) {
 		response = map[string]any{"type": "error", "id": request.ID, "error": "unexpected URI"}
 	}
 	p.mu.Unlock()
+	if response == nil {
+		return // the peer applied the request but lost the reply
+	}
 	data, _ := json.Marshal(response)
 	c.Text(string(data))
 }
@@ -260,4 +264,70 @@ func TestPostWakeAudioIgnoresExpiredWake(t *testing.T) {
 		t.Errorf("expired wake: %v", err)
 	}
 	postWakeURIs(t, srv, 0, "ssap://audio/setVolume")
+}
+
+func TestPostWakeAudioDeadlineKeepsSupersessionAndUncertainty(t *testing.T) {
+	for _, tc := range []struct {
+		name                 string
+		inFlight, superseded bool
+		want                 error
+	}{
+		{"expiry between writes", false, false, device.ErrRefused},
+		{"superseded during last sleep", false, true, errAudioSuperseded},
+		{"applied retry loses reply", true, false, device.ErrNoAnswer},
+		{"superseded during in-flight retry", true, true, errAudioSuperseded},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := &postWakeAudioPeer{volume: 12}
+			var replaced atomic.Bool
+			attempts := 0
+			p.refuse = func(id string) map[string]any {
+				attempts++
+				if tc.inFlight && attempts == 2 {
+					p.volume = 20
+					replaced.Store(tc.superseded)
+					return nil
+				}
+				return map[string]any{"type": "error", "id": id, "error": "19 Invalid Parameters requested"}
+			}
+			s, srv := postWakeAudioSession(t, p)
+			noteTestWake(t, s)
+			remaining := 400 * time.Millisecond
+			if tc.inFlight {
+				remaining += audioRetryEvery
+			}
+			stamp := time.Now().Add(-audioWakeWindow + remaining)
+			if err := os.Chtimes(s.tv.conf.wakeMarker(), stamp, stamp); err != nil {
+				t.Fatal(err)
+			}
+			var changedAt time.Time
+			superseded := func() bool {
+				if tc.inFlight {
+					return replaced.Load()
+				}
+				if changedAt.IsZero() {
+					changedAt = time.Now().Add(50 * time.Millisecond)
+				}
+				return tc.superseded && !time.Now().Before(changedAt)
+			}
+			err := s.audioWrite(t.Context(), "ssap://audio/setVolume", map[string]any{"volume": 20}, superseded)
+			if !errors.Is(err, tc.want) {
+				t.Errorf("deadline returned %v, want %v", err, tc.want)
+			}
+			want := []string{"ssap://audio/setVolume"}
+			if tc.inFlight {
+				want = append(want, want[0])
+			}
+			postWakeURIs(t, srv, 0, want...)
+			p.mu.Lock()
+			defer p.mu.Unlock()
+			wantVolume := 12
+			if tc.inFlight {
+				wantVolume = 20
+			}
+			if p.volume != wantVolume {
+				t.Errorf("fixture volume %d, want %d", p.volume, wantVolume)
+			}
+		})
+	}
 }

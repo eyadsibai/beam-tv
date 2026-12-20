@@ -348,7 +348,7 @@ func (f *finder) find(ctx context.Context, was tv, note func(string)) (*tv, erro
 				if ctx.Err() != nil {
 					return nil, ctx.Err()
 				}
-				if lg && ready.Err() != nil && errors.Is(err, context.DeadlineExceeded) {
+				if lg && ready.Err() != nil {
 					return nil, last
 				}
 				if !lg || !errors.Is(err, dlna.ErrDiscoveryTimeout) {
