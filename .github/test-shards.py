@@ -45,7 +45,6 @@ UNIT_LINUX = {
     "test_completions": 21,
     "test_dlna_wrapper": 1,
     "test_no_discovery": 3,
-    "test_tv_emulator": 7,
 }
 # macOS's are medians of the runs 49118506740, 49118571661, 49119684366 and 49122516858.
 UNIT_MACOS = {

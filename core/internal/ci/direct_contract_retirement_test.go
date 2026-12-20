@@ -64,11 +64,12 @@ func TestDirectPythonContractStepsRetired(t *testing.T) {
 		!strings.Contains(phase, "${go}/bin/go -C core test -count=1 -v ./internal/contract/...") {
 		t.Error("Nix must retain its Python unit and Go contract checks")
 	}
-	// The external gmrender test and Android emulator jobs are still Python clients.
-	// Retiring direct loopback contracts must not retire those independent checks.
+	// Actual hosted external witnesses have moved to the native contracts.
+	// Keep those independent checks alongside the direct loopback suite.
 	for _, check := range []struct{ path, command string }{
-		{"emulators.yml", "scripts/tv-emulator run python3 -B -m unittest -v tests/emulator/test_dlna_renderer.py"},
-		{"android-tv-emulator.yml", "uvx --with pytest pytest -v -rs tests/emulator"},
+		{"emulators.yml", "scripts/tv-emulator run bash -c 'cd core && go test -race -count=1 -v ./internal/contract/emulator'"},
+		{"emulators.yml", "go test -race -count=1 -v ./internal/contract/cecvivid"},
+		{"android-tv-emulator.yml", "go test -race -count=1 -v ./internal/contract/androidemulator -run '^TestAndroidSDKEmulator$'"},
 	} {
 		body, err := os.ReadFile(filepath.Join("../../../.github/workflows", check.path))
 		if err != nil {
