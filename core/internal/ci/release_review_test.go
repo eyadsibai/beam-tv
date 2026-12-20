@@ -61,7 +61,7 @@ func TestReleasePublishesVerifiedArtifacts(t *testing.T) {
 func TestNixWrapperIncludesLinuxGetent(t *testing.T) {
 	flake := ciPlanRead(t, "flake.nix")
 	_, wrapper, _ := strings.Cut(flake, "\n      package = ")
-	ciWorkflowContains(t, "Nix wrapper", wrapper, "lib.optionals stdenvNoCC.hostPlatform.isLinux [ glibc.bin ]", "--suffix PATH : ${lib.makeBinPath", "doInstallCheck = stdenvNoCC.hostPlatform.isLinux;", "installCheckPhase", "${glibc.bin}/bin/getent", "grep -aF")
+	ciWorkflowContains(t, "Nix wrapper", wrapper, "lib.optionals stdenvNoCC.hostPlatform.isLinux [ glibc.getent ]", "--suffix PATH : ${lib.makeBinPath", "doInstallCheck = stdenvNoCC.hostPlatform.isLinux;", "installCheckPhase", "${glibc.getent}/bin/getent", "grep -aF")
 }
 
 func TestAURCheckCommentMatchesNativeSuite(t *testing.T) {

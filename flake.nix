@@ -128,7 +128,7 @@
               [ "$t" = beam ] || ln -s beam $lib/bin/$t
               makeWrapper "$lib/bin/$t" "$out/bin/$t" \
                 --prefix PATH : $out/bin:${lib.makeBinPath [ ffmpeg-headless ]} \
-                --suffix PATH : ${lib.makeBinPath ([ coreutils ] ++ lib.optionals stdenvNoCC.hostPlatform.isLinux [ glibc.bin ])}
+                --suffix PATH : ${lib.makeBinPath ([ coreutils ] ++ lib.optionals stdenvNoCC.hostPlatform.isLinux [ glibc.getent ])}
             done
 
             # Tab completion (bash-completion loads a file per command, so each links to beam's)
@@ -163,11 +163,11 @@
           doInstallCheck = stdenvNoCC.hostPlatform.isLinux;
           installCheckPhase = lib.optionalString stdenvNoCC.hostPlatform.isLinux ''
             runHook preInstallCheck
-            test -x ${glibc.bin}/bin/getent
+            test -x ${glibc.getent}/bin/getent || { echo "glibc getent executable is missing" >&2; exit 1; }
             # makeBinaryWrapper embeds the actual suffix in the executable.
-            grep -aFq ${glibc.bin}/bin "$out/bin/beam"
-            # Exercise the libc NSS lookup without discovering anything on the LAN.
-            ${glibc.bin}/bin/getent hosts localhost >/dev/null
+            grep -aFq ${glibc.getent}/bin "$out/bin/beam" || { echo "getent is missing from Beam wrapper PATH" >&2; exit 1; }
+            # Exercise getaddrinfo without relying on /etc/hosts or contacting the LAN.
+            ${glibc.getent}/bin/getent ahostsv4 127.0.0.1 >/dev/null
             runHook postInstallCheck
           '';
 
