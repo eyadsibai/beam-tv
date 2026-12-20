@@ -78,9 +78,13 @@ func TestQueueStatusFollowsNewVideoClockDuringLoadGrace(t *testing.T) {
 		var textOut bytes.Buffer
 		(&command{stdout: &textOut}).printStatus(st)
 		if text(st.Get("title")) != title || number(st.Get("index")) != float64(index) ||
-			number(st.Get("position")) != 2 || number(st.Get("duration")) != 123 ||
-			!strings.HasPrefix(textOut.String(), "playing  0:02 / 2:03\n") {
+			number(st.Get("position")) != 2 || number(st.Get("duration")) != 600 ||
+			!strings.HasPrefix(textOut.String(), "playing  0:02 / 10:00\n") {
 			t.Errorf("status after loading %s: %s", title, textOut.String())
+		}
+		k.after(graceLoad + time.Second)
+		if k.length != 123 {
+			t.Errorf("duration after load grace: %g, want 123", k.length)
 		}
 	}
 	k.do("next", nil)
@@ -96,22 +100,26 @@ func TestQueueStatusFollowsNewVideoClockDuringLoadGrace(t *testing.T) {
 }
 
 func TestLoadGraceRejectsThePreviousVideosClock(t *testing.T) {
-	k := newTable(t)
-	tv := k.plays(on("192.0.2.1"), k.film("a.mp4"), k.film("b.mp4"))
-	k.do("next", nil)
-	k.settle()
-	tv.say, tv.at = looked{state: "PLAYING"}, 300
-	k.after(time.Second)
-	tv.at = 301
-	k.after(time.Second)
-	if k.at != 0 {
-		t.Errorf("accepted the previous video's position: %g", k.at)
-	}
-	tv.at = 0
-	k.after(time.Second)
-	tv.at = 1
-	k.after(time.Second)
-	if k.at != 1 {
-		t.Errorf("did not follow the new video's clock: %g", k.at)
+	for _, state := range []string{"PLAYING", "TRANSITIONING"} {
+		t.Run(state, func(t *testing.T) {
+			k := newTable(t)
+			tv := k.plays(on("192.0.2.1"), k.film("a.mp4"), k.film("b.mp4"))
+			k.do("next", nil)
+			k.settle()
+			tv.say, tv.at = looked{state: "PLAYING"}, 300
+			k.after(time.Second)
+			tv.say, tv.at = looked{state: state}, 301
+			k.after(time.Second)
+			if k.at != 0 {
+				t.Errorf("accepted the previous video's position: %g", k.at)
+			}
+			tv.at = 0
+			k.after(time.Second)
+			tv.at = 1
+			k.after(time.Second)
+			if k.at != 1 {
+				t.Errorf("did not follow the new video's clock: %g", k.at)
+			}
+		})
 	}
 }

@@ -71,7 +71,7 @@ func TestWordsAsThePythonCast(t *testing.T) {
 				t.Errorf("cast %q: the help doesn't describe when the service starts:\n%s", args, got)
 			}
 			got = strings.Replace(got, helpNow, helpWas, 1)
-			want = strings.Replace(want, "cast seek <secs|H:MM:SS|+N|-N>", "cast seek <secs|M:SS|H:MM:SS|+N|-N>", 1)
+			want = strings.Replace(want, "cast seek <secs|H:MM:SS|+N|-N>  jump", "cast seek <secs|M:SS|H:MM:SS|+N|-N>\n                                  jump", 1)
 		}
 		if got != want {
 			t.Errorf("cast %q %q %q\nGo:     %s\nPython: %s", args, env, stdin, got, want)

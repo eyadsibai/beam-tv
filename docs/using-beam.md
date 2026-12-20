@@ -421,7 +421,8 @@ beam cast --library <id>... play from a Jellyfin or Plex library (ids from beam 
 beam cast <file|url> --to A,B | --all
                             one video on several TVs at once, or on every TV, of any make;
                             pause, seek, stop then go to all of them, and resync lines them up
-beam seek <secs|M:SS|H:MM:SS>    jump to a point in what's being cast
+beam seek <secs|M:SS|H:MM:SS>
+                            jump to a point in what's being cast
 beam videos                 recent videos to cast, as JSON (for the bar widget)
 beam gui                    open the caster window (library, queue, links)
 beam library add <jellyfin|plex> <url>

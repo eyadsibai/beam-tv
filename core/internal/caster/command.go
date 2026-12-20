@@ -135,9 +135,6 @@ func (c *command) run(args []string, play func(*Service, string) player) error {
 		return err
 	}
 	if answer == nil {
-		if slices.Contains([]string{"seek", "next", "pause"}, cmd) {
-			return errors.New("nothing is playing")
-		}
 		if cmd == "stop" {
 			// One started where the runtime folder is another, or whose socket was cleaned away,
 			// may well be playing

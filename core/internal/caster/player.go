@@ -839,7 +839,7 @@ func (p *queuePlayer) Poll() {
 	switch {
 	case l.state == "PLAYING" || l.state == "PAUSED_PLAYBACK" || loading(l.state):
 		p.idles = 0
-		if !settled && !(p.loadGrace && l.state == "PLAYING") {
+		if !settled && !(p.loadGrace && (l.state == "PLAYING" || loading(l.state))) {
 			break
 		}
 		if settled {
@@ -859,7 +859,8 @@ func (p *queuePlayer) Poll() {
 		if known && !p.stuck {
 			advanced := p.clock.observe(at, now)
 			// Before the load grace expires, a clock advancing near the new
-			// video's start is evidence of the new playback. A stale position
+			// video's start is evidence of new playback, even while the TV
+			// reports a transition. A stale position
 			// far into the previous video isn't.
 			if !settled && advanced {
 				elapsed := now.Sub(p.graceEnd.Add(-graceLoad)).Seconds()
@@ -869,7 +870,7 @@ func (p *queuePlayer) Poll() {
 				p.at = p.offset + at
 			}
 		}
-		if follow && length > 0 && p.mode != "stream" {
+		if settled && length > 0 && p.mode != "stream" {
 			p.length = length
 		}
 		if l.state != "PLAYING" || p.state != "playing" || !known {
