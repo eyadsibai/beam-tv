@@ -21,6 +21,7 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/netdial"
+	"github.com/eyadsibai/beam-tv/core/internal/version"
 )
 
 const (
@@ -130,6 +131,7 @@ func New() *Doctor {
 // Run makes every check.
 func (d *Doctor) Run(ctx context.Context) *Report {
 	r := &Report{}
+	r.add("beam", OK, "version", version.Current(), "")
 	logPath := beamlog.Path() // before DevMode, which may set what the config sets, XDG_STATE_HOME too
 	h := d.checkConfig(r)
 	d.checkTools(r)

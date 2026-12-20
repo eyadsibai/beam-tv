@@ -595,6 +595,13 @@ enum BeamLog {
         t = sub(t, #"(?i)(token["']?:[ \t]*)(?=[A-Za-z0-9_-]*[0-9])[A-Za-z0-9_-]{6,}(?![A-Za-z0-9_-])"#) { m, ns in
             ns.substring(with: m.range(at: 1)) + "…"
         }
+        t = sub(t, #"your config \([^\r\n]*?\) is read-only"#, "your config is read-only")
+        // Only the complete diagnostic for a standard DRM render node can
+        // keep its system device path, as in the Go redactor.
+        if t.range(of: #"^hardware encoder: (?:h264|hevc|av1)_vaapi /dev/dri/renderD[0-9]{1,4}$"#,
+                   options: .regularExpression) != nil {
+            return t
+        }
         // After each word that names a file, the text up to ": " (or the end) is "…"
         if let re = try? NSRegularExpression(pattern: tail) {
             var out = ""

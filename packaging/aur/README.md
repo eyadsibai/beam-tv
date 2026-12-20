@@ -2,7 +2,7 @@
 
 | Package | Builds | Published by |
 |---|---|---|
-| [`beam-tv-bin`](https://aur.archlinux.org/packages/beam-tv-bin) | the latest release, prebuilt: its source plus the `beam-core` the release attached | the [release workflow](../../.github/workflows/release.yml), for each tag |
+| [`beam-tv-bin`](https://aur.archlinux.org/packages/beam-tv-bin) | the latest release, prebuilt: its source plus the `beam-linux-*` executable the release attached | the [release workflow](../../.github/workflows/release.yml), for each tag |
 | [`beam-tv`](https://aur.archlinux.org/packages/beam-tv) | the latest release, from its source | the release workflow, for each tag |
 
 Each folder holds a package's `PKGBUILD`. They share `beam-tv.install` (the message after

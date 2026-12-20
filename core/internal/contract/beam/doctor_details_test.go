@@ -102,8 +102,8 @@ func doctorGroup(checks []doctor.Check, group string) (rows []doctor.Check) {
 func TestDoctor_WhatToFixAndItsLog(t *testing.T) {
 	t.Parallel()
 	h := doctorHome(t)
+	prefix := doctorVersionHeader(t, h.Home) + "config:\n  ✗ a TV: no TV set up in " + h.Path("config/beam/config") + "  → beam setup\ntools:\n"
 	r := h.Beam("doctor")
-	prefix := "config:\n  ✗ a TV: no TV set up in " + h.Path("config/beam/config") + "  → beam setup\ntools:\n"
 	if r.Code != 1 || r.Err != "" || !strings.HasPrefix(r.Out, prefix) || !strings.HasSuffix(r.Out, "\n1 to fix\n") ||
 		strings.Contains(r.Out, "casting:") || strings.Contains(r.Out, "screen:") {
 		t.Fatalf("doctor: exit %d, stdout %q, stderr %q", r.Code, r.Out, r.Err)

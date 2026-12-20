@@ -16,6 +16,7 @@ import (
 
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
+	"github.com/eyadsibai/beam-tv/core/internal/version"
 )
 
 // The log for a bug report (beam logs --bundle): tvcommon.log_bundle's replacements, and what it
@@ -284,9 +285,9 @@ func Bundle(out string, keepIPs bool) (string, error) {
 	}
 	system := strings.ToUpper(runtime.GOOS[:1]) + runtime.GOOS[1:]
 	goVersion, _, _ := strings.Cut(strings.TrimPrefix(runtime.Version(), "go"), " ")
-	head := fmt.Sprintf("# Beam log bundle, %s\n# %s %s, Go %s\n# Messages redacted again; the home folder is ~; "+
+	head := fmt.Sprintf("# Beam log bundle, %s\n# %s %s, Go %s\n# Beam version: %s\n# Messages redacted again; the home folder is ~; "+
 		"your user name, %s, host names and TV and speaker names are replaced%s.\n",
-		time.Now().Format("2006-01-02T15:04:05.000-0700"), system, osRelease(), goVersion, addresses, kept)
+		time.Now().Format("2006-01-02T15:04:05.000-0700"), system, osRelease(), goVersion, version.Current(), addresses, kept)
 	if unread != nil {
 		head += "# The settings couldn't be read: the names of TVs and speakers, and host names of one word, are NOT replaced\n"
 	}

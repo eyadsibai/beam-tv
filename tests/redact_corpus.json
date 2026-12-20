@@ -93,6 +93,12 @@
     {"in": "quoted \"net/http\", bad token=RTSP/1.0 and https://x.test/net/http", "out": "quoted \"…\", bad token=… and the link"},
     {"in": "no such file: net/http", "out": "no such file: …"},
     {"in": "net\u0001http HTTP\u00012", "out": "net http HTTP 2"},
+    {"in": "your config (/home/u/.config/beam/config) is read-only", "out": "your config is read-only"},
+    {"in": "hardware encoder: h264_vaapi /dev/dri/renderD128", "out": "hardware encoder: h264_vaapi /dev/dri/renderD128"},
+    {"in": "hardware encoder: hevc_vaapi /dev/dri/renderD129", "out": "hardware encoder: hevc_vaapi /dev/dri/renderD129"},
+    {"in": "hardware encoder: h264_vaapi /dev/dri/private", "out": "hardware encoder: h264_vaapi a file"},
+    {"in": "hardware encoder: h264_vaapi /dev/dri/renderD128/private", "out": "hardware encoder: h264_vaapi a file"},
+    {"in": "hardware encoder: h264_vaapi /home/u/renderD128", "out": "hardware encoder: h264_vaapi a file"},
     {"in": "", "out": ""}
   ]
 }

@@ -560,3 +560,10 @@ func TestUnitsThatRunACommandThatsGone(t *testing.T) {
 		}
 	}
 }
+
+func TestDoctorReportsBeamVersion(t *testing.T) {
+	l := newLab(t, "")
+	if c := l.check("beam", "version"); c.Status != OK || c.Detail == "" {
+		t.Errorf("missing Beam version: %+v", c)
+	}
+}

@@ -218,7 +218,7 @@ func TestScreenPeek(t *testing.T) {
 		h.mpv(2).Beam(screenCommand(peek, "0.3")...).Want(0, "", peeking+black)
 		seen := h.mpvFrames(2)
 		want := []string{"--really-quiet", "--title=LG TV", "--idle=yes", "--force-window=yes",
-			"--image-display-duration=inf", "--keep-open=yes", "--no-osc", "--osd-level=0", "--input-ipc-server=SOCK"}
+			"--image-display-duration=inf", "--keep-open=yes", "--no-osc", "--osd-level=0", "--input-ipc-server=SOCK", "--input-ipc-client=fd://3"}
 		if !slices.Equal(seen.Args, want) {
 			h.t.Errorf("mpv args = %q, want %q", seen.Args, want)
 		}

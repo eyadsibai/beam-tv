@@ -30,6 +30,7 @@ import (
 
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
+	"github.com/eyadsibai/beam-tv/core/internal/version"
 )
 
 var (
@@ -70,7 +71,7 @@ var mcpJSON []byte
 type object = map[string]any
 
 var (
-	serverInfo   = object{"name": "beam", "title": "Beam", "version": "1.0.0"}
+	serverInfo   = object{"name": "beam", "title": "Beam", "version": version.Current()}
 	capabilities = object{"tools": object{"listChanged": false}}
 )
 
