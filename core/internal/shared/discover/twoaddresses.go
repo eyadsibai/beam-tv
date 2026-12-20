@@ -20,18 +20,18 @@ import (
 //  1. the address is a plain IPv4 address on the network the answer came from, and not this
 //     computer's own;
 //  2. a search sent there alone, from its own ephemeral socket, gets an answer with the same
-//     device id (USN) on that socket, from either address. The confirmation port is distinct
+//     device id (USN) on that socket, from the description's address. The confirmation port is distinct
 //     from the casting port, so late replies sent there during discovery don't count;
 //  3. the description there gives that device id too (UDN), fetched as any other is.
 
 // moving is a device that answered from one address and named its description at another.
 type moving struct {
-	n        Network
-	from, at netip.Addr
-	h        *heard
-	sure     bool        // at answered a search of its own with h.id (2)
-	desc     description // what at says it is, once it said h.id (3)
-	moved    bool
+	n         Network
+	from, at  netip.Addr
+	h         *heard
+	confirmed *heard      // at's own answer to a search, with h.id (2)
+	desc      description // what at says it is, once it said h.id (3)
+	moved     bool
 }
 
 // relocate moves each device in said that answered from one address and named its description at
@@ -50,7 +50,7 @@ func relocate(ctx context.Context, nets []Network, said map[netip.Addr]*heard) m
 	confirm(ctx, all)
 	var wg sync.WaitGroup
 	for _, m := range all {
-		if !m.sure {
+		if m.confirmed == nil {
 			continue
 		}
 		wg.Add(1)
@@ -69,15 +69,14 @@ func relocate(ctx context.Context, nets []Network, said map[netip.Addr]*heard) m
 			continue // it stays where it answered from, as it was
 		}
 		if had := said[m.at]; had != nil { // it answered from there too: that's its own word
-			had.webOS, had.samsung, had.act = had.webOS || m.h.webOS, had.samsung || m.h.samsung, had.act || m.h.act
-			if had.server == "" {
-				had.server = m.h.server
-			}
 			if had.location == m.h.location {
 				described[m.at] = m.desc
 			}
 		} else {
-			said[m.at] = m.h
+			// Only the answering target can say what kind of device it is.
+			// Use its confirmation and the location and id already verified above.
+			m.confirmed.location, m.confirmed.id = m.h.location, m.h.id
+			said[m.at] = m.confirmed
 			described[m.at] = m.desc
 		}
 		delete(said, m.from)
@@ -113,8 +112,8 @@ func movingTo(nets []Network, from netip.Addr, h *heard) *moving {
 }
 
 // confirm asks the address each device's description is at, alone, for what SSDP finds: one
-// that answers with the device's id, from that address or the one it answered from before, is
-// sure (2). It asks from a new socket on an ephemeral port distinct from the casting port
+// that answers from the description's address with the device's id confirms it (2).
+// It asks from a new socket on an ephemeral port distinct from the casting port
 // and waits as long as the search does. If a firewall keeps out a reply from the other
 // address, Beam keeps the result of the original search.
 func confirm(ctx context.Context, all []*moving) {
@@ -138,15 +137,16 @@ func confirm(ctx context.Context, all []*moving) {
 		}
 		var mu sync.Mutex
 		left := len(ms)
-		heard, done := context.WithCancel(ctx)
+		waiting, done := context.WithCancel(ctx)
 		wg.Add(2)
 		go func() {
 			defer wg.Done()
-			read(heard, c, n, &mu, func(a netip.Addr, data []byte) {
+			read(waiting, c, n, &mu, func(a netip.Addr, data []byte) {
 				id := deviceID(data)
 				for _, m := range ms {
-					if !m.sure && id == m.h.id && (a == m.at || a == m.from) {
-						m.sure = true
+					if m.confirmed == nil && id == m.h.id && a == m.at {
+						m.confirmed = &heard{}
+						m.confirmed.add(data)
 						if left--; left == 0 {
 							done()
 						}
@@ -158,17 +158,17 @@ func confirm(ctx context.Context, all []*moving) {
 			defer wg.Done()
 			defer done()
 			for r := range s.rounds {
-				if r > 0 && sleep(heard, s.every) != nil {
+				if r > 0 && sleep(waiting, s.every) != nil {
 					return
 				}
 				until := time.Now().Add(sweepRetry)
 				for _, m := range ms {
 					for _, p := range packets {
-						send(heard, c, p, netip.AddrPortFrom(m.at, s.group.Port()), until)
+						send(waiting, c, p, netip.AddrPortFrom(m.at, s.group.Port()), until)
 					}
 				}
 			}
-			<-heard.Done()
+			<-waiting.Done()
 		}()
 	}
 	wg.Wait()
