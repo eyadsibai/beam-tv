@@ -86,6 +86,11 @@ func (l *lab) sockets(answer string, from func(asked string) string, ips ...stri
 
 func (l *lab) socketsByPort(answer string, from func(asked string, port int) string, ips ...string) {
 	l.t.Helper()
+	l.socketsReply(func([]byte) string { return answer }, from, ips...)
+}
+
+func (l *lab) socketsReply(answer func([]byte) string, from func(asked string, port int) string, ips ...string) {
+	l.t.Helper()
 	conns := map[string]*net.UDPConn{}
 	for _, ip := range ips {
 		c, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.ParseIP(ip), Port: l.port})
@@ -112,7 +117,9 @@ func (l *lab) socketsByPort(answer string, from func(asked string, port int) str
 				}
 				l.mu.Unlock()
 				if out := conns[from(ip, to.Port)]; out != nil {
-					out.WriteToUDP([]byte(answer), to)
+					if reply := answer(buf[:n]); reply != "" {
+						out.WriteToUDP([]byte(reply), to)
+					}
 				}
 			}
 		}()
@@ -252,6 +259,27 @@ func TestRogueCannotClassifyADeviceThatOnlyConfirms(t *testing.T) {
 	l.sockets(rogue, itself, labA)
 	l.socketsByPort(answer(at, "uuid:other"), initially(always("")), labOther)
 	if got, want := l.find(), []string{labOther + " dlna Other"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("found %q, want %q", got, want)
+	}
+}
+
+func TestConfirmationCollectsAllOfTheTargetsOwnTypes(t *testing.T) {
+	l := newLab(t)
+	at := l.description(labB, "Two", "uuid:two")
+	plain := answer(at, "uuid:two")
+	l.sockets(plain, itself, labA)
+	// The target answers its AVTransport search first, then its webOS search.
+	// It did not answer the initial discovery, so both packets are needed.
+	l.socketsReply(func(request []byte) string {
+		if bytes.Contains(request, []byte(searchTargets[0])) {
+			return plain
+		}
+		if bytes.Contains(request, []byte(searchTargets[1])) {
+			return strings.ReplaceAll(plain, searchTargets[0], searchTargets[1])
+		}
+		return ""
+	}, initially(always("")), labB)
+	if got, want := l.find(), []string{labB + " lg Two"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("found %q, want %q", got, want)
 	}
 }

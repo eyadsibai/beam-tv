@@ -136,39 +136,36 @@ func confirm(ctx context.Context, all []*moving) {
 			continue
 		}
 		var mu sync.Mutex
-		left := len(ms)
-		waiting, done := context.WithCancel(ctx)
 		wg.Add(2)
 		go func() {
 			defer wg.Done()
-			read(waiting, c, n, &mu, func(a netip.Addr, data []byte) {
+			read(ctx, c, n, &mu, func(a netip.Addr, data []byte) {
 				id := deviceID(data)
 				for _, m := range ms {
-					if m.confirmed == nil && id == m.h.id && a == m.at {
-						m.confirmed = &heard{}
-						m.confirmed.add(data)
-						if left--; left == 0 {
-							done()
+					if id == m.h.id && a == m.at {
+						// The target may answer each search with another service type.
+						// Collect them through the bounded confirmation window.
+						if m.confirmed == nil {
+							m.confirmed = &heard{}
 						}
+						m.confirmed.add(data)
 					}
 				}
 			})
 		}()
 		go func() {
 			defer wg.Done()
-			defer done()
 			for r := range s.rounds {
-				if r > 0 && sleep(waiting, s.every) != nil {
+				if r > 0 && sleep(ctx, s.every) != nil {
 					return
 				}
 				until := time.Now().Add(sweepRetry)
 				for _, m := range ms {
 					for _, p := range packets {
-						send(waiting, c, p, netip.AddrPortFrom(m.at, s.group.Port()), until)
+						send(ctx, c, p, netip.AddrPortFrom(m.at, s.group.Port()), until)
 					}
 				}
 			}
-			<-waiting.Done()
 		}()
 	}
 	wg.Wait()
