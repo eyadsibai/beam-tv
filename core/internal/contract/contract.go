@@ -245,7 +245,7 @@ var beamBinary = sync.OnceValues(func() (string, error) {
 	cmd := exec.Command("go", "build", "-o", out, "./cmd/beam")
 	cmd.Dir = filepath.Join(run.repo, "core")
 	// Not a packager's GOFLAGS: -linkmode=external (the AUR's) needs cgo
-	cmd.Env = append(run.hostEnv, "CGO_ENABLED=0", "GOFLAGS=-mod=readonly", "GOPROXY=off")
+	cmd.Env = append(run.hostEnv, "CGO_ENABLED=0", "GOFLAGS=-mod=vendor", "GOPROXY=off")
 	if msg, err := cmd.CombinedOutput(); err != nil {
 		return "", fmt.Errorf("building beam: %v\n%s", err, msg)
 	}

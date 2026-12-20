@@ -331,7 +331,7 @@ func TestGoOnly_ACurrentTVThatsGoneIsNoMatter(t *testing.T) {
 
 func TestGoOnly_TheLogSaysWhyWithoutALibrarysName(t *testing.T) {
 	l := newLibraries(t)
-	l.write(l.configPath(), "BEAM_LIBRARY_kids_films='plex http://127.0.0.1:1'\n")
+	l.write(l.configPath(), "[library.kids_films]\nkind = 'plex'\nurl = 'http://127.0.0.1:1'\n")
 	l.beam(l.h, "recent").WantMatch(1, "", `.*no token for the library kids_films.*\n`)
 	l.beam(l.h, "recent", "--library", "x").Want(1, "", "beam: no library called 'x' (known: kids_films)\n")
 	l.putOnly("px")

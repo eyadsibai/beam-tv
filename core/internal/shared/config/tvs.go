@@ -62,7 +62,7 @@ func TVs(s *Dict) (names []string, tvs map[string]*Dict) {
 			name := k[len(TVPrefix):]
 			tv := NewDict()
 			tv.Set("name", name)
-			tv.Update(ParseTV(s.Value(k)))
+			tv.Update(s.Record(k))
 			names = append(names, name)
 			tvs[name] = tv
 		}
@@ -108,7 +108,7 @@ func Speakers(s *Dict) (names []string, spk map[string]*Dict) {
 				d.Set("kind", "sonos")
 				d.Set("host", s.Value(k))
 			} else {
-				d.Update(ParseSpeaker(s.Value(k)))
+				d.Update(s.Record(k))
 			}
 			if _, seen := spk[name]; !seen {
 				names = append(names, name)

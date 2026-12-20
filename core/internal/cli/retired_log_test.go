@@ -217,7 +217,7 @@ func TestRetiredLogWriteThenReadCLI(t *testing.T) {
 }
 
 func TestRetiredLogBundleCLI(t *testing.T) {
-	home := retiredLogSandbox(t, `BEAM_TV_den="lg 10.0.0.7"`+"\n")
+	home := retiredLogSandbox(t, "[tv.den]\nkind = 'lg'\nhost = '10.0.0.7'\n")
 	t.Setenv("USER", "pat")
 	t.Setenv("LOGNAME", "pat")
 	log := filepath.Join(home, "state/beam/beam.log")

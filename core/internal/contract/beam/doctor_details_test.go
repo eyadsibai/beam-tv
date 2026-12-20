@@ -20,7 +20,10 @@ import (
 )
 
 const (
-	doctorTV  = `BEAM_TV_living="dlna HERE"`
+	doctorTV = `[tv.living]
+kind = 'dlna'
+host = 'HERE'
+`
 	doctorFix = "beam use <tv>   (see: beam tvs)"
 )
 
@@ -61,7 +64,7 @@ func (h *docHome) config(lines ...string) {
 	for i, line := range lines {
 		at[i] = strings.ReplaceAll(line, "HERE", h.here)
 	}
-	h.Config(at...)
+	h.ConfigTOML(strings.Join(at, "\n"))
 }
 
 // doctorHome is a docHome with ffmpeg and yt-dlp (failing if they're run), a keys folder,
@@ -102,7 +105,7 @@ func doctorGroup(checks []doctor.Check, group string) (rows []doctor.Check) {
 func TestDoctor_WhatToFixAndItsLog(t *testing.T) {
 	t.Parallel()
 	h := doctorHome(t)
-	prefix := doctorVersionHeader(t, h.Home) + "config:\n  ✗ a TV: no TV set up in " + h.Path("config/beam/config") + "  → beam setup\ntools:\n"
+	prefix := doctorVersionHeader(t, h.Home) + "config:\n  ✗ a TV: no TV set up in " + h.Path("config/beam/config.toml") + "  → beam setup\ntools:\n"
 	r := h.Beam("doctor")
 	if r.Code != 1 || r.Err != "" || !strings.HasPrefix(r.Out, prefix) || !strings.HasSuffix(r.Out, "\n1 to fix\n") ||
 		strings.Contains(r.Out, "casting:") || strings.Contains(r.Out, "screen:") {
@@ -116,7 +119,10 @@ func TestDoctor_WhatToFixAndItsLog(t *testing.T) {
 
 func TestDoctor_TVSelection(t *testing.T) {
 	t.Parallel()
-	h := doctorHome(t, "BEAM_TV=kitchen", doctorTV, `BEAM_TV_bed="dlna HERE"`)
+	h := doctorHome(t, "default = 'kitchen'", doctorTV, `[tv.bed]
+kind = 'dlna'
+host = 'HERE'
+`)
 	const gone = "no TV called 'kitchen' (known: living, bed)"
 	checkDoctor(t, readDoctorReport(t, h.Home), "config", "commands go to", doctor.Fail, gone, doctorFix)
 	for _, rows := range [][]doctor.Check{readDoctorReport(t, h.With("BEAM_TV=kitchen")), readDoctorReport(t, h.Home, "-t", "kitchen")} {
@@ -129,31 +135,67 @@ func TestDoctor_TVSelection(t *testing.T) {
 
 func TestDoctor_ConfigLinesThatCantWork(t *testing.T) {
 	t.Parallel()
-	h := doctorHome(t, "BEAM_TV=living",
-		`BEAM_TV_living="lg HERE cast=yes sonos=gone"`, `BEAM_TV_odd="bose HERE"`,
-		`BEAM_TV_bare="samsung"`, `BEAM_TV_droid="androidtv HERE cast=yes api_port=70000"`,
-		`BEAM_TV_droid2="androidtv HERE pair_port=²"`, `BEAM_TV_quiet="lg HERE cast=no"`,
-		`BEAM_SPEAKER_a="heos HERE port=0"`, `BEAM_SPEAKER_b="bose HERE"`, `BEAM_SPEAKER_c="sonos"`)
+	h := doctorHome(t, "default = 'living'",
+		`[tv.living]
+kind = 'lg'
+host = 'HERE'
+cast = 'yes'
+speaker = 'gone'
+`, `[tv.odd]
+kind = 'bose'
+host = 'HERE'
+`,
+		`[tv.bare]
+kind = 'samsung'
+`,
+		`[tv.quiet]
+kind = 'lg'
+host = 'HERE'
+cast = 'no'
+`,
+		`[speaker.b]
+kind = 'bose'
+host = 'HERE'
+`, `[speaker.c]
+kind = 'sonos'
+`)
+	// The machine's learned file retains its existing format and may contain
+	// stale fields that would be rejected by the typed user config.
+	must(t, os.MkdirAll(h.Path("state/beam"), 0o700))
+	h.File("state/beam/learned", strings.ReplaceAll("BEAM_TV_droid='androidtv HERE cast=yes api_port=70000'\nBEAM_TV_droid2='androidtv HERE pair_port=²'\nBEAM_SPEAKER_a='heos HERE port=0'\n", "HERE", h.here), 0o600)
+
 	rows := readDoctorReport(t, h.Home)
-	ports := " to a port from 1 to 65535 in " + h.Path("config/beam/config") + ", or remove it for the usual one"
+	ports := " to a port from 1 to 65535 in " + h.Path("config/beam/config.toml")
 	want := []doctor.Check{
-		{Group: "config", Title: "living", Status: doctor.Warn, Detail: "cast= is ignored on a lg TV (only androidtv takes it)", Fix: "remove cast= from BEAM_TV_living"},
+		{Group: "config", Title: "living", Status: doctor.Warn, Detail: "cast= is ignored on a lg TV (only androidtv takes it)", Fix: `remove cast from [tv.living] or set cast = "no" there`},
 		{Group: "config", Title: "living", Status: doctor.Fail, Detail: "linked to a speaker that isn't set up: gone", Fix: "beam -t living link <speaker|none>"},
 		{Group: "config", Title: "odd", Status: doctor.Fail, Detail: "unknown kind 'bose'", Fix: "use lg, samsung, androidtv, chromecast, dlna or cec"},
 		{Group: "config", Title: "bare", Status: doctor.Fail, Detail: "no address", Fix: "beam setup"},
-		{Group: "config", Title: "droid", Status: doctor.Fail, Detail: "api_port=70000 isn't a port number, so beam won't connect", Fix: "set api_port=" + ports},
-		{Group: "config", Title: "droid2", Status: doctor.Fail, Detail: "pair_port=² isn't a port number, so beam won't connect", Fix: "set pair_port=" + ports},
-		{Group: "config", Title: "speaker a", Status: doctor.Fail, Detail: "port=0 isn't a port (1-65535)", Fix: "fix or remove port= in BEAM_SPEAKER_a"},
+		{Group: "config", Title: "droid", Status: doctor.Fail, Detail: "api_port=70000 isn't a port number, so beam won't connect", Fix: "set tv.droid.api_port" + ports},
+		{Group: "config", Title: "droid2", Status: doctor.Fail, Detail: "pair_port=² isn't a port number, so beam won't connect", Fix: "set tv.droid2.pair_port" + ports},
+		{Group: "config", Title: "speaker a", Status: doctor.Fail, Detail: "port=0 isn't a port (1-65535)", Fix: "set kind, host and a port from 1 to 65535 in [speaker.a] in " + h.Path("config/beam/config.toml")},
 		{Group: "config", Title: "speaker b", Status: doctor.Fail, Detail: "unknown kind 'bose'", Fix: "use sonos, heos or musiccast"},
 		{Group: "config", Title: "speaker c", Status: doctor.Fail, Detail: "no address", Fix: "beam setup"},
 	}
 	cfg := doctorGroup(rows, "config")
-	if len(cfg) < 2 || !slices.Equal(cfg[2:], want) {
+	if len(cfg) != len(want)+2 {
 		t.Errorf("config checks %v, want these after the first two: %v", cfg, want)
+	}
+	for _, expected := range want {
+		if !slices.Contains(cfg, expected) {
+			t.Errorf("missing config check %+v in %+v", expected, cfg)
+		}
 	}
 	for _, group := range []string{"speaker a", "speaker b", "speaker c", "tv odd", "tv bare"} {
 		noDoctorCheck(t, rows, group, "answers")
 	}
+}
+
+func TestDoctor_InvalidTypedConfig(t *testing.T) {
+	t.Parallel()
+	h := doctorHome(t, "[tv.droid]\nkind = 'androidtv'\nhost = 'HERE'\napi_port = 70000\n")
+	checkDoctor(t, readDoctorReport(t, h.Home), "config", "TOML settings", doctor.Fail,
+		"line 4 of "+h.Path("config/beam/config.toml")+": invalid or unknown TOML setting 'tv.droid.api_port'", "edit config.toml")
 }
 
 func TestDoctor_UnreadableConfig(t *testing.T) {
@@ -162,7 +204,7 @@ func TestDoctor_UnreadableConfig(t *testing.T) {
 	}
 	t.Parallel()
 	h := doctorHome(t, doctorTV)
-	cfg := h.Path("config/beam/config")
+	cfg := h.Path("config/beam/config.toml")
 	must(t, os.Chmod(cfg, 0))
 	checks := readDoctorReport(t, h.Home)
 	checkDoctor(t, checks, "config", "config", doctor.Fail, cfg+" isn't readable", "chmod u+r "+cfg)
@@ -171,18 +213,24 @@ func TestDoctor_UnreadableConfig(t *testing.T) {
 
 func TestDoctor_PermissionsAndOnlyLooks(t *testing.T) {
 	t.Parallel()
-	h := doctorHome(t, `BEAM_TV_living="lg HERE mac=aa:bb:cc:dd:ee:ff"`, `BEAM_TV_box="dlna HERE"`)
+	h := doctorHome(t, `[tv.living]
+kind = 'lg'
+host = 'HERE'
+mac = 'aa:bb:cc:dd:ee:ff'
+`, `[tv.box]
+kind = 'dlna'
+host = 'HERE'
+`)
 	for n, mode := range map[string]os.FileMode{"b.lg-client-key": 0o640, "a.samsung-token": 0o604, "living.lg-client-key": 0o600} {
 		h.File("config/beam/keys/"+n, "k\n", mode)
 	}
-	must(t, os.Chmod(h.Path("config/beam/config"), 0o644))
+	must(t, os.Chmod(h.Path("config/beam/config.toml"), 0o644))
 	must(t, os.Mkdir(h.Path("config/media"), 0o700))
 	h.File("config/media/config", "MEDIA_TV=lg\n", 0o600)
 	before := doctorFiles(t, h.Home)
 	rows := readDoctorReport(t, h.Home)
 	checkDoctor(t, rows, "config", "pairing keys", doctor.Fail, "others can read a.samsung-token, b.lg-client-key", "chmod 600 "+h.Path("config/beam/keys")+"/*")
-	checkDoctor(t, rows, "config", "old settings", doctor.Warn, "~/.config/media, lgtv or samsungtv haven't been brought over to "+h.Path("config/beam")+" yet, so what's below may be missing TVs or keys",
-		"beam tvs   (copies them over once; the old files stay)")
+	noDoctorCheck(t, rows, "config", "old settings")
 	checkDoctor(t, rows, "config", "commands go to", doctor.OK, "living", "")
 	if after := doctorFiles(t, h.Home); !reflect.DeepEqual(after, before) {
 		t.Error("doctor changed files outside its log")
@@ -295,8 +343,18 @@ func TestDoctor_UnitsRunningToolsThatAreGone(t *testing.T) {
 
 func TestDoctor_DevicesOff(t *testing.T) {
 	t.Parallel()
-	h := doctorHome(t, `BEAM_TV_living="lg HERE mac=aa:bb:cc:dd:ee:ff"`, `BEAM_TV_bedroom="samsung HERE"`,
-		`BEAM_TV_cast="chromecast HERE"`, "BEAM_SONOS_arc=HERE")
+	h := doctorHome(t, `[tv.living]
+kind = 'lg'
+host = 'HERE'
+mac = 'aa:bb:cc:dd:ee:ff'
+`, `[tv.bedroom]
+kind = 'samsung'
+host = 'HERE'
+`,
+		`[tv.cast]
+kind = 'chromecast'
+host = 'HERE'
+`, "[speaker.arc]\nkind = 'sonos'\nhost = 'HERE'\n")
 	host := h.here
 	rows := readDoctorReport(t, h.Home)
 	for _, tv := range []string{"living", "bedroom"} {
@@ -316,8 +374,18 @@ func TestDoctor_DevicesOff(t *testing.T) {
 func TestDoctor_KeysAndWake(t *testing.T) {
 	t.Parallel()
 	h := doctorHome(t)
-	h.config(`BEAM_TV_living="lg HERE"`, `BEAM_TV_bed="samsung HERE"`,
-		fmt.Sprintf(`BEAM_TV_droid="androidtv HERE api_port=%d"`, answeringPort(t, h.here)))
+	h.config(`[tv.living]
+kind = 'lg'
+host = 'HERE'
+`, `[tv.bed]
+kind = 'samsung'
+host = 'HERE'
+`,
+		fmt.Sprintf(`[tv.droid]
+kind = 'androidtv'
+host = 'HERE'
+api_port = %d
+`, answeringPort(t, h.here)))
 	for _, n := range []string{"living.lg-client-key", "bed.samsung-token", "androidtv-cert.pem"} {
 		h.File("config/beam/keys/"+n, "k\n", 0o600)
 	}
@@ -335,13 +403,18 @@ func TestDoctor_KeysAndWake(t *testing.T) {
 	noDoctorCheck(t, rows, "config", "droid")
 	h.File("config/beam/keys/androidtv-key.pem", "k\n", 0o600)
 	checkDoctor(t, readDoctorReport(t, h.Home), "tv droid", "paired", doctor.OK, "", "")
-	h.config(`BEAM_TV_droid="androidtv HERE api_port=x"`)
+	h.config("[tv.droid]\nkind = 'androidtv'\nhost = 'HERE'\n")
+	must(t, os.MkdirAll(h.Path("state/beam"), 0o700))
+	h.File("state/beam/learned", "BEAM_TV_droid='androidtv "+h.here+" api_port=x'\n", 0o600)
 	checkDoctor(t, readDoctorReport(t, h.Home), "tv droid", "answers", doctor.Skip, "its api_port= isn't a port number (see config)", "")
 }
 
 func TestDoctor_CastServiceAndFirewall(t *testing.T) {
 	t.Parallel()
-	h := doctorHome(t, doctorTV, `BEAM_TV_desk="cec auto"`)
+	h := doctorHome(t, doctorTV, `[tv.desk]
+kind = 'cec'
+host = 'auto'
+`)
 	dir := h.Path("run/cast")
 	must(t, os.Mkdir(dir, 0o700))
 	sock := filepath.Join(dir, "control.sock")

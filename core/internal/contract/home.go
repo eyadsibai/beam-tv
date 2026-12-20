@@ -156,10 +156,11 @@ func (h *Home) Path(elem ...string) string {
 	return filepath.Join(append([]string{h.Dir}, elem...)...)
 }
 
-// Config is beam's config file, these lines.
-func (h *Home) Config(lines ...string) {
+// ConfigTOML writes a native configuration fixture, including intentionally
+// invalid TOML for the refusal tests.
+func (h *Home) ConfigTOML(text string) {
 	h.t.Helper()
-	h.File("config/beam/config", strings.Join(lines, "\n")+"\n", 0o600)
+	h.File("config/beam/config.toml", text, 0o600)
 }
 
 // Stub puts a program on the PATH: a shell script.

@@ -11,7 +11,7 @@ import (
 // A setting can be changed by an editor after the CLI's initial plain-file check.
 // The mutation itself must reject that new input without running it or writing a setting.
 func TestMutationRefusesFilesChangedAfterPreflight(t *testing.T) {
-	const config = "BEAM_TV=a\nBEAM_TV_a='lg 192.0.2.1'\nBEAM_TV_b='lg 192.0.2.2'\n"
+	const config = "default = 'a'\n[tv.a]\nkind = 'lg'\nhost = '192.0.2.1'\n[tv.b]\nkind = 'lg'\nhost = '192.0.2.2'\n"
 	const learned = "A=1\n"
 	for _, tc := range []struct {
 		name string
@@ -30,7 +30,7 @@ func TestMutationRefusesFilesChangedAfterPreflight(t *testing.T) {
 			}
 			write(t, tc.path(), read(t, tc.path())+"printf R >> \"$RAN\"\n")
 			beforeConf, beforeLearned := read(t, ConfigFile()), read(t, LearnedFile())
-			line := 4
+			line := strings.Count(config, "\n") + 1
 			if tc.name == "learned" {
 				line = 2
 			}
@@ -55,7 +55,7 @@ func TestMutationRejectsChangedUntouchedFile(t *testing.T) {
 	home := sandbox(t)
 	marker := filepath.Join(home, "ran")
 	t.Setenv("RAN", marker)
-	const config = "A=1\n"
+	const config = "[environment]\nA = '1'\n"
 	const edited = "B=1\nprintf R >> \"$RAN\"\n"
 	write(t, ConfigFile(), config)
 	write(t, LearnedFile(), "B=1\n")
@@ -80,22 +80,30 @@ func TestMutationRejectsChangedUntouchedFile(t *testing.T) {
 
 func TestMutationRejectsGeneratedNonplainValue(t *testing.T) {
 	sandbox(t)
-	const config = "A=1\n"
-	write(t, ConfigFile(), config)
+	const learned = "A=1\n"
+	write(t, LearnedFile(), learned)
 	var refused NotPlain
-	if err := saveSetting("A", "line1\nline2"); !errors.As(err, &refused) {
-		t.Errorf("multiline setting = %v, want NotPlain", err)
+	err := changeSettings(func(c *change) error {
+		f, err := c.file(LearnedFile())
+		if err != nil {
+			return err
+		}
+		f.set("A", "line1\nline2")
+		return nil
+	})
+	if !errors.As(err, &refused) {
+		t.Errorf("multiline learned setting = %v, want NotPlain", err)
 	}
-	if read(t, ConfigFile()) != config {
-		t.Error("wrote a setting that the next command cannot read")
+	if read(t, LearnedFile()) != learned {
+		t.Error("wrote an unreadable learned setting")
 	}
 }
 
 func TestMutationRejectsRetargetedLink(t *testing.T) {
 	home := sandbox(t)
 	first, second := filepath.Join(home, "first"), filepath.Join(home, "second")
-	write(t, first, "A=1\n")
-	write(t, second, "A=1\n")
+	write(t, first, "[environment]\nA = '1'\n")
+	write(t, second, "[environment]\nA = '1'\n")
 	if err := os.MkdirAll(ConfigDir(), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -111,14 +119,14 @@ func TestMutationRejectsRetargetedLink(t *testing.T) {
 		}
 		return os.Symlink(second, ConfigFile())
 	})
-	if !errors.As(err, new(Unsafe)) || read(t, first) != "A=1\n" || read(t, second) != "A=1\n" {
+	if !errors.As(err, new(Unsafe)) || read(t, first) != "[environment]\nA = '1'\n" || read(t, second) != "[environment]\nA = '1'\n" {
 		t.Errorf("retargeted change: %v; first %q second %q", err, read(t, first), read(t, second))
 	}
 }
 
 func TestMutationRejectsGeneratedInvalidUTF8(t *testing.T) {
 	sandbox(t)
-	const config = "A=1\n"
+	const config = "[environment]\nA = '1'\n"
 	write(t, ConfigFile(), config)
 	var refused NotUTF8
 	if err := saveSetting("A", "invalid\xffbyte"); !errors.As(err, &refused) {

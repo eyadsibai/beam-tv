@@ -128,7 +128,7 @@ func TestLGPublicApps_AllRefusedOrOff(t *testing.T) {
 
 func TestLGPublicApps_AllOfAnUnsupportedTV(t *testing.T) {
 	h := newTV(t)
-	h.tvs("living", "living", "lg "+h.host, "box", "dlna 127.0.0.9", "cc", "chromecast 127.0.0.9", "desk", "cec auto")
+	h.tvs("living", tvSettings("living", "lg", h.host), tvSettings("box", "dlna", "127.0.0.9"), tvSettings("cc", "chromecast", "127.0.0.9"), tvSettings("desk", "cec", "auto"))
 	for _, c := range []struct{ name, kind string }{{"box", "dlna"}, {"cc", "chromecast"}, {"desk", "cec"}} {
 		h.Home.Beam(c.name, "apps", "--all").Want(2, "", "beam: the "+c.name+" ("+c.kind+") can't list its apps\n")
 	}
@@ -370,14 +370,14 @@ func TestLGPublicApps_ChooseTV(t *testing.T) {
 	}
 	h.Home.Beam("bed", "apps", "--all").Want(0, baseApps, "")
 	h.Home.Beam("-t", "bedroom", "apps", "--all", "--json").Want(0, lastAppsAllJSON, "")
-	h.tvs("living", "living", "lg "+h.host, "input", "lg "+h.host2)
+	h.tvs("living", tvSettings("living", "lg", h.host), tvSettings("input", "lg", h.host2))
 	h.Home.Beam("input").Want(0, lastInputs, "")
 	h.baseWantApp(liveTV)
 }
 
 func TestLGPublicApps_CastingOnlyTV(t *testing.T) {
 	h := newTV(t)
-	h.tvs("living", "living", "lg "+h.host, "box", "dlna 127.0.0.9")
+	h.tvs("living", tvSettings("living", "lg", h.host), tvSettings("box", "dlna", "127.0.0.9"))
 	for _, args := range [][]string{{"box", "app", "netflix"}, {"-t", "box", "input"}, {"box", "key", "up"}, {"box", "notify", "x"}, {"box", "close", "netflix"}} {
 		p := h.Home.Beam(args...)
 		if p.Code != 1 || !strings.Contains(p.Err, "is set up for casting only") {

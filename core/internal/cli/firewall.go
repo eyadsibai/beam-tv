@@ -33,7 +33,7 @@ func (b *beam) waitTV(ctx context.Context, name string, args []string) int {
 		secs = n
 	}
 	if !b.hasAddress(name) {
-		return b.die(fmt.Sprintf("set BEAM_TV_HOST=<ip> in %s (or run: beam setup)", config.ConfigFile()))
+		return b.die(fmt.Sprintf("set the TV's host in %s (or run: beam setup)", config.ConfigFile()))
 	}
 	return b.stoppably(ctx, func(ctx context.Context) int {
 		fmt.Fprintf(b.stdout, "waiting for the TV (up to %ds)...\n", secs)
@@ -145,7 +145,7 @@ func (b *beam) firewall(ctx context.Context, name, action string) int {
 		}
 	}
 	if host == "" {
-		return b.die(fmt.Sprintf("set BEAM_TV_HOST=<tv ip> in %s (or run: beam setup)", config.ConfigFile()))
+		return b.die(fmt.Sprintf("set the TV's host in %s (or run: beam setup)", config.ConfigFile()))
 	}
 	ip, err := netip.ParseAddr(host)
 	if err != nil || ip.Zone() != "" {

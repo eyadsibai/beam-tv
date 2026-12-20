@@ -2,7 +2,7 @@
 
 package status
 
-// beam apps: the favourites (BEAM_APPS), and which of them the TV can open. (beam apps --all
+// beam apps: the favourites (apps), and which of them the TV can open. (beam apps --all
 // is each TV's own.)
 
 import (
@@ -14,8 +14,7 @@ import (
 
 func newApps(t *testing.T) *home {
 	h := newTV(t)
-	h.config(`BEAM_APPS="Netflix, nosuchapp ,Prime"`+"\n"+others+`BEAM_TV_bed="androidtv 127.0.0.30"`+"\n"+
-		`BEAM_TV_desk="cec auto"`+"\n", "")
+	h.config("apps = [\"Netflix\", \"nosuchapp\", \"Prime\"]\n"+others+"tv.bed.kind = 'androidtv'\ntv.bed.host = '127.0.0.30'\ntv.desk.kind = 'cec'\ntv.desk.host = 'auto'\n", "")
 	return h
 }
 
@@ -93,7 +92,7 @@ func TestApps_WhichTheTVCanOpen(t *testing.T) {
 	if !reflect.DeepEqual(raw[1], want) {
 		t.Errorf("nosuchapp is %#v, want %#v", raw[1], want)
 	}
-	h.Beam("apps").WantMatch(0, `favourites \(BEAM_APPS\) on living \(lg\)\n  ok  Netflix +netflix\n  --  nosuchapp +not installed on `+
+	h.Beam("apps").WantMatch(0, `favourites \(apps\) on living \(lg\)\n  ok  Netflix +netflix\n  --  nosuchapp +not installed on `+
 		`the TV\n  (ok|--)  Prime Video +\S.*\n`, "")
 }
 
@@ -108,7 +107,7 @@ func TestApps_TheListIsKeptForAWhile(t *testing.T) {
 	if stale.Checked || !stale.Apps[0].Available {
 		t.Errorf("refreshed with the TV off: checked %v, Netflix available %v", stale.Checked, stale.Apps[0].Available)
 	}
-	h.Beam("apps", "--refresh").WantMatch(0, `favourites \(BEAM_APPS\) on living \(lg\), not checked with the TV\n(?s:.*)`, "")
+	h.Beam("apps", "--refresh").WantMatch(0, `favourites \(apps\) on living \(lg\), not checked with the TV\n(?s:.*)`, "")
 }
 
 func TestApps_OtherKinds(t *testing.T) {
@@ -117,7 +116,7 @@ func TestApps_OtherKinds(t *testing.T) {
 		tv   string
 		want []string
 	}{{"box", three("this TV is for casting only")}, {"desk", three("HDMI-CEC can't open apps")},
-		{"bed", []string{"com.netflix.ninja", "not an app Beam knows on Android TV; put its package name in BEAM_APPS",
+		{"bed", []string{"com.netflix.ninja", "not an app Beam knows on Android TV; add its package name to apps in config.toml",
 			"com.amazon.amazonvideo.livingroom"}}} {
 		if got := h.reasons(c.tv); !slices.Equal(got, c.want) {
 			t.Errorf("%s: %q, want %q", c.tv, got, c.want)

@@ -21,11 +21,11 @@ func TestCheckoutInstallerPrivateDispatch(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(root, "config"))
 	t.Setenv("XDG_STATE_HOME", filepath.Join(root, "state"))
 	t.Setenv("BEAM_NO_DISCOVERY", "1")
-	settings := filepath.Join(root, "config", "beam", "config")
+	settings := filepath.Join(root, "config", "beam", "config.toml")
 	if err := os.MkdirAll(filepath.Dir(settings), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(settings, []byte("return 99\n"), 0o600); err != nil {
+	if err := os.WriteFile(settings, []byte("default = [\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"cast", "dlna", "tv-screen", "beam-core"} {
@@ -39,7 +39,7 @@ func TestCheckoutInstallerPrivateDispatch(t *testing.T) {
 	if handled, code := checkoutInstaller("beam", []string{installer.ProtocolFlag}); !handled || code != 0 {
 		t.Fatalf("protocol: %v, %d", handled, code)
 	}
-	if got, err := os.ReadFile(settings); err != nil || string(got) != "return 99\n" {
+	if got, err := os.ReadFile(settings); err != nil || string(got) != "default = [\n" {
 		t.Errorf("probe changed settings: %q (%v)", got, err)
 	}
 	if _, err := os.Stat(filepath.Join(root, "state")); !os.IsNotExist(err) {
@@ -76,13 +76,13 @@ func TestCheckoutInstallerIntegratedDispatch(t *testing.T) {
 		t.Fatal(err)
 	}
 	home, source := filepath.Join(root, "home"), filepath.Join(root, "checkout")
-	settings := filepath.Join(home, ".config/beam/config")
+	settings := filepath.Join(home, ".config/beam/config.toml")
 	for _, dir := range []string{filepath.Dir(settings), filepath.Join(home, ".local/bin"), filepath.Join(source, ".local/bin")} {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := os.WriteFile(settings, []byte("return 99\n"), 0o600); err != nil {
+	if err := os.WriteFile(settings, []byte("default = [\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	beam := filepath.Join(source, ".local/bin/beam")
@@ -109,7 +109,7 @@ func TestCheckoutInstallerIntegratedDispatch(t *testing.T) {
 	if _, err := os.Lstat(link); !os.IsNotExist(err) {
 		t.Errorf("private uninstall left the owned link: %v", err)
 	}
-	if got, err := os.ReadFile(settings); err != nil || string(got) != "return 99\n" {
+	if got, err := os.ReadFile(settings); err != nil || string(got) != "default = [\n" {
 		t.Errorf("private dispatch changed settings: %q (%v)", got, err)
 	}
 	if _, err := os.Stat(filepath.Join(home, "state")); !os.IsNotExist(err) {

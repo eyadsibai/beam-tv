@@ -34,7 +34,9 @@ func newTwoTVs(t *testing.T) *twoTVs {
 }
 
 // both is the config: living (current) and bedroom.
-func (h *twoTVs) both() { h.tvs("living", "living", "lg "+h.host, "bedroom", "lg "+h.host2) }
+func (h *twoTVs) both() {
+	h.tvs("living", tvSettings("living", "lg", h.host), tvSettings("bedroom", "lg", h.host2))
+}
 
 // reset puts bedroom back as it was.
 func (h *twoTVs) reset() { h.sim2.Set(to{"volume": 12, "muted": false, "clear": true}) }
@@ -90,7 +92,7 @@ func TestWhichTV_TAndBeamTV(t *testing.T) {
 
 func TestWhichTV_TheOnlyTV(t *testing.T) {
 	h := newTwoTVs(t)
-	h.tvs("", "bedroom", "lg "+h.host2)
+	h.tvs("", tvSettings("bedroom", "lg", h.host2))
 	h.Beam("vol", "24").Want(0, "", "")
 	h.wantVols(12, 24)
 }
@@ -120,7 +122,7 @@ func TestWhichTV_StatusJSONSaysWhich(t *testing.T) {
 func TestWhichTV_AWordThatNamesNoTVIsAnUnknownCommand(t *testing.T) {
 	// Not a name, a prefix of two (bedroom, bed2), or a kind: beam doesn't know the word
 	h := newTwoTVs(t)
-	h.tvs("living", "living", "lg "+h.host, "bedroom", "lg "+h.host2, "bed2", "lg "+nowhere)
+	h.tvs("living", tvSettings("living", "lg", h.host), tvSettings("bedroom", "lg", h.host2), tvSettings("bed2", "lg", nowhere))
 	for _, word := range []string{"kitchen", "be", "lg"} {
 		h.Beam(word, "vol").Want(1, "", "beam: unknown command or scene '"+word+"' (beam --help, beam scenes)\n")
 	}
@@ -130,7 +132,7 @@ func TestWhichTV_AWordThatNamesNoTVIsAnUnknownCommand(t *testing.T) {
 func TestWhichTV_ACommandWinsOverATVNamedLikeIt(t *testing.T) {
 	// A TV called status: beam status is the current TV's; -t, BEAM_TV and beam use reach it
 	h := newTwoTVs(t)
-	h.tvs("living", "living", "lg "+h.host, "status", "lg "+h.host2)
+	h.tvs("living", tvSettings("living", "lg", h.host), tvSettings("status", "lg", h.host2))
 	h.sim.Set(to{"volume": 30})
 	h.Beam("status").Want(0, "power:   Active\napp:     "+liveTV+"\nvolume:  30 \n", "")
 	for _, c := range []struct {
@@ -156,7 +158,7 @@ func TestWhichTV_BeamUseRefusesATVThatsNotSetUp(t *testing.T) {
 	// as -t does: the TVs there are, exit 2, and the current TV stays
 	h := newTwoTVs(t)
 	h.Beam("use", "kitchen").Want(2, "", "beam: no TV called 'kitchen' (known: living, bedroom)\n")
-	h.tvs("living", "living", "lg "+h.host, "bedroom", "lg "+h.host2, "bed2", "lg "+nowhere)
+	h.tvs("living", tvSettings("living", "lg", h.host), tvSettings("bedroom", "lg", h.host2), tvSettings("bed2", "lg", nowhere))
 	h.Beam("use", "be").Want(2, "", "beam: no TV called 'be' (several match: bedroom, bed2)\n")
 	h.Beam("vol", "27").Want(0, "", "")
 	h.wantVols(27, 12)
@@ -164,7 +166,7 @@ func TestWhichTV_BeamUseRefusesATVThatsNotSetUp(t *testing.T) {
 
 func TestWhichTV_BeamUsePutsRightACurrentTVThatsGone(t *testing.T) {
 	h := newTwoTVs(t)
-	h.tvs("attic", "living", "lg "+h.host, "bedroom", "lg "+h.host2)
+	h.tvs("attic", tvSettings("living", "lg", h.host), tvSettings("bedroom", "lg", h.host2))
 	h.Beam("vol", "28").Want(2, "", "beam: no TV called 'attic' (known: living, bedroom)\n")
 	h.Beam("use", "bedroom").Want(0, "commands now go to bedroom\n", "")
 	h.Beam("vol", "28").Want(0, "", "")

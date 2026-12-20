@@ -29,7 +29,7 @@ const head = `# Beam log bundle, \d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}\+0000\n` 
 // names, and IPv4 addresses that aren't loopback (a LAN's own, 192.168.x, 10.x, ...).
 func withBundle(t *testing.T) *home {
 	h := newHome(t)
-	h.Config(`BEAM_TV_living="lg 127.0.0.20"`, `BEAM_TV_den="lg 127.0.0.30"`, "BEAM_SONOS_arc=127.0.0.40")
+	h.ConfigTOML("[tv.living]\nkind = 'lg'\nhost = '127.0.0.20'\n[tv.den]\nkind = 'lg'\nhost = '127.0.0.30'\n[speaker.arc]\nkind = 'sonos'\nhost = '127.0.0.40'\n")
 	h.put([]string{entry(2, "beam", "ERROR", "living at 127.0.0.20 doesn't answer"),
 		entry(3, "cast", "INFO", "crashed in "+h.Dir+"/Videos at 12:30:45"),
 		entry(4, "web", "INFO", "POST /api/key 200 in 0.01s from 127.0.0.9"),

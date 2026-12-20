@@ -145,17 +145,16 @@ func startSpeakerWithOptions(t *testing.T, options sonos.Options) *sonos.Sim {
 
 func (h *journey) writeConfig(link string, extra ...string) {
 	h.t.Helper()
-	line := "lg " + h.tv.Host() + " mac=" + mac
+	lines := []string{fmt.Sprintf("default = %q\n[tv.%s]\nkind = 'lg'\nhost = %q\nmac = %q", tvName, tvName, h.tv.Host(), mac)}
 	if link != "" {
-		line += " sonos=" + link
+		lines = append(lines, "speaker = "+strconv.Quote(link))
 	}
-	lines := []string{"BEAM_TV=" + tvName, "BEAM_TV_" + tvName + "=" + py.ShellQuote(line)}
 	hosts := []string{"127.0.0.1", "localhost", h.tv.Host()}
 	if h.den != nil {
-		lines = append(lines, "BEAM_SONOS_den="+h.den.Host(), "BEAM_SONOS_kitchen="+h.kitchen.Host())
+		lines = append(lines, fmt.Sprintf("[speaker.den]\nkind = 'sonos'\nhost = %q", h.den.Host()), fmt.Sprintf("[speaker.kitchen]\nkind = 'sonos'\nhost = %q", h.kitchen.Host()))
 		hosts = append(hosts, h.den.Host(), h.kitchen.Host())
 	}
-	h.Config(append(lines, extra...)...)
+	h.ConfigTOML(strings.Join(append(lines, extra...), "\n") + "\n")
 	h.Home = h.With("no_proxy="+strings.Join(hosts, ","), "NO_PROXY="+strings.Join(hosts, ","))
 }
 

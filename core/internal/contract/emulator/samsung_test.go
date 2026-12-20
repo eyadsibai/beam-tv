@@ -81,7 +81,7 @@ func TestSamsungSetupPairedWithAPrivateToken(t *testing.T) {
 	if value := samsungRead(t, token); !regexp.MustCompile(`^\d{8}\n?$`).MatchString(value) {
 		t.Fatal("pairing token is not eight digits")
 	}
-	samsungContains(t, samsungRead(t, h.Path("config/beam/config")), "samsung "+Samsung+" mac=02:00:00:00:00:30")
+	samsungContains(t, samsungRead(t, h.Path("config/beam/config.toml")), "[tv.samsung]\nkind = 'samsung'\nhost = '"+Samsung+"'\nmac = '02:00:00:00:00:30'")
 	prompts, ok := samsungState(t)["prompts"].(float64)
 	if !ok {
 		t.Fatal("simulator did not report a numeric prompt count before using the saved token")

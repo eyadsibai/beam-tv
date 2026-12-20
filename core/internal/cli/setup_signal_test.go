@@ -36,7 +36,7 @@ func TestSetupAnnouncesRollbackWhenPairingCancelsBeforeTheSignalWatcher(t *testi
 		t.Fatal(err)
 	}
 	defer tv.Close()
-	conf := fmt.Sprintf("BEAM_TV_attic='androidtv %s api_port=%d pair_port=%d speaker=den'\n", tv.Host(), tv.APIPort(), tv.PairPort())
+	conf := fmt.Sprintf("[tv.attic]\nkind = 'androidtv'\nhost = '%s'\napi_port = %d\npair_port = %d\nspeaker = 'den'\n", tv.Host(), tv.APIPort(), tv.PairPort())
 	setupBox(t, conf)
 	t.Setenv("BEAM_TV_KIND", "")
 	t.Setenv("BEAM_TV_HOST", "")
@@ -55,7 +55,7 @@ func TestSetupAnnouncesRollbackWhenPairingCancelsBeforeTheSignalWatcher(t *testi
 	if _, err := b.setUpTV(ctx, d, "attic", nil); !errors.Is(err, context.Canceled) {
 		t.Fatalf("setup returned %v before the code prompt; terminal shows %q", err, terminal.String())
 	}
-	if readErr != nil || !strings.Contains(string(staged), "\nBEAM_TV=attic\n") {
+	if readErr != nil || !strings.Contains(string(staged), "default = 'attic'\n") {
 		t.Fatalf("the config did not stage the current TV: %q (%v)", staged, readErr)
 	}
 	if got := configNow(t); got != conf {

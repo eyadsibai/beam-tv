@@ -239,8 +239,7 @@ func TestPairAsksAgain(t *testing.T) {
 // beam devmode renew with no TV named renews every LG TV with a token saved; named, or
 // with another subcommand, only that one. LG's server is a stand-in here.
 func TestDevmodeRenewsEveryLGTV(t *testing.T) {
-	home := sandbox(t, "BEAM_TV=living\nBEAM_TV_living=\"lg 127.0.0.8\"\nBEAM_TV_box=\"samsung 127.0.0.9\"\n"+
-		"BEAM_TV_den=\"lg 127.0.0.7\"\nBEAM_TV_attic=\"lg 127.0.0.6\"\n")
+	home := sandbox(t, "default = 'living'\n[tv.living]\nkind = 'lg'\nhost = '127.0.0.8'\n[tv.box]\nkind = 'samsung'\nhost = '127.0.0.9'\n[tv.den]\nkind = 'lg'\nhost = '127.0.0.7'\n[tv.attic]\nkind = 'lg'\nhost = '127.0.0.6'\n")
 	keys := filepath.Join(home, "config", "beam", "keys")
 	os.MkdirAll(keys, 0o700)
 	for name, tok := range map[string]string{"living": "livingToken1", "den": "denToken123", "box": "boxToken123", "attic": ""} {

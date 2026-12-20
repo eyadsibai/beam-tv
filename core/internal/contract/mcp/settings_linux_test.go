@@ -14,9 +14,9 @@ import (
 func TestProtocolRequestsDoNotRereadSettings(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	f.Config("BEAM_TV=living", `BEAM_TV_living="lg 127.0.0.9"`)
+	f.ConfigTOML("default = 'living'\n[tv.living]\nkind = 'lg'\nhost = '127.0.0.9'\n")
 	c := f.client()
-	path := f.Path("config/beam/config")
+	path := f.Path("config/beam/config.toml")
 	fd, err := syscall.InotifyInit1(syscall.IN_NONBLOCK | syscall.IN_CLOEXEC)
 	must(t, err)
 	t.Cleanup(func() { must(t, syscall.Close(fd)) })

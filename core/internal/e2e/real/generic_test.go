@@ -18,7 +18,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 	"github.com/eyadsibai/beam-tv/core/internal/sim/lg"
 )
@@ -323,10 +322,11 @@ func TestGenericWithoutWakeWithholdsTheLearnedMAC(t *testing.T) {
 			before := f.tv.State()
 			intent, err := ParseIntent(lookup(genericIntentEnv(f.tv.Host(), f.intent.artifact)))
 			check(t, err)
-			profile, refusedAt, later := "", -1, false
+			var profile *config.Dict
+			refusedAt, later := -1, false
 			cases := []journey{{"learned_mac", func(ctx context.Context, r *runner, _ io.Writer) error {
-				path := filepath.Join(r.root, "config", "beam", "config")
-				learned := "BEAM_TV=living\nBEAM_TV_living=" + py.ShellQuote("lg "+f.tv.Host()+" mac="+tc.learned) + "\n"
+				path := filepath.Join(r.root, "config", "beam", "config.toml")
+				learned := testProfile("living", f.tv.Host(), tc.learned, "")
 				if err := config.WritePrivate(path, []byte(learned)); err != nil {
 					return err
 				}
@@ -339,8 +339,7 @@ func TestGenericWithoutWakeWithholdsTheLearnedMAC(t *testing.T) {
 				if err != nil {
 					return err
 				}
-				data, err := os.ReadFile(path)
-				profile = string(data)
+				profile, err = config.ReadSettings(path)
 				return err
 			}}, {"must_not_run", func(context.Context, *runner, io.Writer) error { later = true; return nil }}}
 			var out, diag bytes.Buffer
@@ -350,8 +349,8 @@ func TestGenericWithoutWakeWithholdsTheLearnedMAC(t *testing.T) {
 					t.Fatalf("the learned MAC stopped the run: %v\n%s\n%s", err, out.String(), diag.String())
 				}
 				includes(t, out.String(), "PASS learned_mac")
-				if strings.Contains(strings.ToLower(profile), "mac=") {
-					t.Fatalf("the scratch profile kept the learned MAC: %q", profile)
+				if profile == nil || profile.Record(config.TVPrefix+"living").Has("mac") {
+					t.Fatal("the scratch profile was not read or kept the learned MAC")
 				}
 			} else {
 				if err == nil {
@@ -482,13 +481,13 @@ func TestKeyFocusPutsTheFocusBack(t *testing.T) {
 // foreignMAC writes the scratch profile Beam would save on learning another
 // device's MAC at the selected LG's address; cleanMAC, the one without it.
 func foreignMAC(r *runner, host string) error {
-	return config.WritePrivate(filepath.Join(r.root, "config", "beam", "config"),
-		[]byte("BEAM_TV=living\nBEAM_TV_living="+py.ShellQuote("lg "+host+" mac=02:00:00:00:00:99")+"\n"))
+	return config.WritePrivate(filepath.Join(r.root, "config", "beam", "config.toml"),
+		[]byte(testProfile("living", host, "02:00:00:00:00:99", "")))
 }
 
 func cleanMAC(r *runner, host string) error {
-	return config.WritePrivate(filepath.Join(r.root, "config", "beam", "config"),
-		[]byte("BEAM_TV=living\nBEAM_TV_living="+py.ShellQuote("lg "+host)+"\n"))
+	return config.WritePrivate(filepath.Join(r.root, "config", "beam", "config.toml"),
+		[]byte(testProfile("living", host, "", "")))
 }
 
 func genericWithoutWake(t *testing.T, f *fakeSetup) Intent {
@@ -622,8 +621,8 @@ func differentMACLearnedByTheCleanUp(t *testing.T, at int) {
 // unreadableMAC is a profile Beam saved, with another MAC, that beam tvs
 // can't read back (exit 2).
 func unreadableMAC(r *runner, host string) error {
-	return config.WritePrivate(filepath.Join(r.root, "config", "beam", "config"),
-		[]byte("BEAM_TV=living\nBEAM_TV_living='lg "+host+" mac=02:00:00:00:00:99\n"))
+	return config.WritePrivate(filepath.Join(r.root, "config", "beam", "config.toml"),
+		[]byte(testProfile("living", host, "", "")+"mac = '02:00:00:00:00:99\n"))
 }
 
 // A profile that can't be read after the clean-up's last command stops the

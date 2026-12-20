@@ -43,7 +43,7 @@ const (
 	searching = "searching the network...\n"
 	uid       = "0123456789abcdef0123456789abcdef"
 	castID    = "01234567-89ab-cdef-0123-456789abcdef"
-	config    = "config/beam/config"
+	config    = "config/beam/config.toml"
 	logFile   = "state/beam/beam.log"
 )
 

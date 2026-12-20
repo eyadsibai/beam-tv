@@ -83,10 +83,10 @@ func TestWordsAsThePythonCast(t *testing.T) {
 		{"play", "--library=x", a}, {"status"}, {"status", "--json"}, {"status", "x"}, {"quit"}, {"quit", "x"}, {"videos"}, {"thumbs"}, {"videos"}, {"thumbs"}} {
 		env := []string{"TV_x="}
 		if slices.Contains(args, "desk") || slices.Contains(args, "desk,desk,empty") {
-			h.write("config/beam/config", "BEAM_TV_desk=\"cec\"\nBEAM_TV_empty=\"samsung\"\n", 0o600)
+			h.write("config/beam/config.toml", "tv.desk.kind = \"cec\"\ntv.empty.kind = \"samsung\"\n", 0o600)
 		}
 		check(env, "", args...)
-		h.write("config/beam/config", "BEAM_TV_living=\"dlna 192.0.2.7\"\nBEAM_TV_kitchen=\"chromecast 192.0.2.8\"\n", 0o600)
+		h.write("config/beam/config.toml", "tv.living.kind = \"dlna\"\ntv.living.host = \"192.0.2.7\"\ntv.kitchen.kind = \"chromecast\"\ntv.kitchen.host = \"192.0.2.8\"\n", 0o600)
 	}
 	for _, in := range []string{"", "\n \n", a + "\n/secret/gone.mp4\n", "\xff\n", strings.Repeat("x", 17000), strings.Repeat("x\n", 600_000), "empty\r\n", " gone \n"} {
 		check(nil, in, "play", "--stdin")
@@ -102,7 +102,7 @@ func TestWordsAsThePythonCast(t *testing.T) {
 	if lines := strings.Split(strings.TrimSpace(string(data)), "\n"); len(lines) != 2+3*2 || lines[2] != lines[5] {
 		t.Errorf("ffmpeg ran %d times:\n%s", len(lines), data)
 	}
-	h.write("config/beam/config", "", 0o600)
+	h.write("config/beam/config.toml", "", 0o600)
 	check(nil, "", "play", "--all", a)
 	if h.pid() != 0 {
 		t.Error("one of these started the service")
@@ -329,7 +329,7 @@ func TestWhereTheTVIs(t *testing.T) {
 		k, v, _ := strings.Cut(e, "=")
 		t.Setenv(k, v)
 	}
-	h.write("config/beam/config", "BEAM_TV_living=\"dlna 192.0.2.7\"\nBEAM_TV_den=\"androidtv 192.0.2.9\"\nBEAM_TV_nest=chromecast\n", 0o600)
+	h.write("config/beam/config.toml", "tv.living.kind = \"dlna\"\ntv.living.host = \"192.0.2.7\"\ntv.den.kind = \"androidtv\"\ntv.den.host = \"192.0.2.9\"\ntv.nest.kind = \"chromecast\"\n", 0o600)
 	const no = "can't find the address of the TV "
 	for _, c := range []struct{ beam, tv, env, host, err string }{
 		{"echo 192.0.2.50", "living", "", "192.0.2.50", ""},

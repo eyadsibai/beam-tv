@@ -1,50 +1,145 @@
 # Configuration and security
 
-The settings file, every setting, and what Beam does on your network.
-
 ## Configuration
 
-Everything lives in one file, `~/.config/beam/config`, of plain `NAME=value` lines (see [`examples/config`](../examples/config)):
+Beam reads `~/.config/beam/config.toml` (or `$XDG_CONFIG_HOME/beam/config.toml`). `beam setup` writes TV and speaker tables, and you can edit the file by hand. See [the example](../examples/config.toml).
 
-```sh
-BEAM_TV=living_room                                          # the current TV
-BEAM_TV_living_room="lg 192.168.1.20 mac=aa:bb:cc:dd:ee:ff sonos=arc"
-BEAM_TV_bedroom="androidtv 192.168.1.31 cast=01234567-89ab-cdef-0123-456789abcdef speaker=den"
-BEAM_TV_kitchen="chromecast 192.168.1.32"
-BEAM_TV_desk="cec auto"                                      # plugged into this computer (HDMI-CEC)
-BEAM_SONOS_arc=192.168.1.40                                  # a Sonos
-BEAM_SPEAKER_den="heos 192.168.1.41"                         # a Denon or Marantz (HEOS)
-BEAM_SPEAKER_study="musiccast 192.168.1.42"                  # a Yamaha (MusicCast)
+```toml
+default = "living_room"
+apps = ["Netflix", "YouTube", "Shahid", "Plex"]
+
+[tv.living_room]
+kind = "lg"
+host = "<ip>"
+mac = "aa:bb:cc:dd:ee:ff"
+speaker = "arc"
+
+[tv.bedroom]
+kind = "androidtv"
+host = "<ip>"
+speaker = "den"
+# cast = "<cast-id>"
+
+[tv.kitchen]
+kind = "chromecast"
+host = "<ip>"
+
+[tv.desk]
+kind = "cec"
+host = "auto"
+
+[speaker.arc]
+kind = "sonos"
+host = "<ip>"
+
+[speaker.den]
+kind = "heos"
+host = "<ip>"
+
+[speaker.study]
+kind = "musiccast"
+host = "<ip>"
+zone = "main"
 ```
 
-- `beam setup` writes the TV and speaker lines, and the tools update a TV's address and MAC there when they change.
-- The settings are plain values, which Beam reads and never runs: each line is `NAME=value` (`export` in front, and a comment after it, are fine), a comment or a blank line. A value with spaces goes in quotes, `"..."` or `'...'`. A value can't use a variable (`$HOME`, `${TV}`, `~/`), a command (`$(...)`, backticks) or a backslash escape (`a\ b`, `"say \"hi\""`; one inside single quotes is the value's own, `'C:\x'`), a line can't be any other shell (an `if`, `source`, two settings on one line), and what the environment holds for every program (`HOME`, `PATH`, `XDG_CACHE_HOME`) is set there, not here. Settings' names are in capitals: a name in small letters is a shell's own variable, and the line goes. The proxies are settings in small letters too, as curl and Python read them: `http_proxy`, `https_proxy`, `ftp_proxy`, `all_proxy` and `no_proxy` (or in capitals, `HTTPS_PROXY`), which what Beam runs gets as written. One in mixed case, `Https_Proxy`, which nothing reads, stops Beam with `write it as https_proxy or HTTPS_PROXY`. Beam stops at such a line and says which, with the line to write instead for a local command when it can work it out: `beam: ~/.config/beam/config:4: settings are plain values, which Beam doesn't run as shell: write it as CAST_DIR=/home/you/films`. It exits 2, and `beam doctor` names the line too. The web remote, MCP and sleep timer give a correction without the value. A value that came from a shell command (a password manager's, say) can come from the environment, with its line left out of the config, except for per-name TV, speaker and library settings, which need a literal value in the config or learned file. The Go dispatcher refuses nonplain settings before acting.
-- Settings changes use atomic replacement. If a write is interrupted, the next settings change removes Beam's abandoned temporary copies while holding the settings lock.
-- Pairing keys are in `~/.config/beam/keys/`, one per TV and readable only by you, so keep them out of your dotfiles and commit just `config`.
-- If `config` is a link to a file you can write (in your dotfiles, say), Beam writes through the link and it stays a link. If it's read-only (a home-manager link into the Nix store, say), what the tools learn goes to `~/.local/state/beam/learned` instead, and your file still wins (field by field; a TV's `speaker=` or `sonos=` there replaces a learned link either way it is spelled); `beam use` and `beam forget` then refuse to change what your file sets, so edit it there.
-- Most settings can also come from the environment. Named TVs (`BEAM_TV_<name>`), speakers (`BEAM_SPEAKER_<name>`, `BEAM_SONOS_<name>`) and libraries (`BEAM_LIBRARY_<name>`) are read from the config and learned files, so an environment-only entry does not appear in `beam tvs`, `beam speakers` or `beam library list`. Run on its own, a tool (`cast`, `tv-screen`, ...) lets the environment win over both files. `beam` reads the files after the environment, so through `beam` a setting written in `config` wins. The exceptions are the TV and the speaker: `BEAM_TV` and `BEAM_SPEAKER` (or `BEAM_SONOS`) from the environment beat `config`, like `beam -t NAME` and `beam -s NAME`, for that command and the steps of any scene it runs.
-- The caster runs in the background, so after changing its settings stop it with `beam cast quit`; it restarts with them on the next cast. After an upgrade (or moving the checkout) there's nothing to do: `cast` notices its background service is from another install and restarts it, waiting for the next cast if one is playing.
+Use literal TOML strings, numbers, booleans and arrays. `#` starts a comment outside strings. Beam never runs shell code from settings or expands shell expressions such as `$HOME` and `$(...)`. Use full paths in settings when needed. Put root keys such as `default`, `apps` and `video_dirs` before the first table. Beam validates the document before settings-dependent commands proceed. Invalid TOML names the file and line and exits 2. `beam doctor` also identifies the problem.
 
-| Setting | Default | Meaning |
-|---|---|---|
-| `BEAM_TV` | the first TV | The current TV, by name. In the environment (or `beam -t NAME`), it picks a TV for one command |
-| `BEAM_TV_<name>` | set by `beam setup` | A TV: `<kind> <address> [mac=...] [speaker=<speaker>] [cast=<id>]`, kind `lg`, `samsung`, `androidtv`, `chromecast` (a Chromecast or Nest display: casting, volume, YouTube), `dlna` (casting only) or `cec`. `cast=` sends `beam cast` to the TV over Google Cast instead of DLNA; `beam setup` adds it to an Android/Google TV with Chromecast built-in, and `cast=no` goes back to DLNA. Only an `androidtv` line takes it: on any other kind it's ignored, with a warning (a `chromecast` TV always goes over Google Cast). A `cec` TV is the one this computer is plugged into, controlled over HDMI-CEC (Linux): its address is the CEC adapter (`auto` for the first one found, or a port from `beam adapters`, like `/dev/cec0` or `/dev/ttyACM0`), and `addr=<n>` gives its CEC logical address when it isn't 0, the TV's usual one (`"cec /dev/cec0 addr=4"`). An Android TV with [network debugging](using-beam.md#android-tv-network-debugging-adb) also has `adb=1` (and `adbport=<port>` for Wireless debugging's port), written by `beam tv adb setup`. LG TVs are also found by mDNS if their address changes (when the MAC matches, so another LG TV isn't taken for this one); for others, reserve the TV's IP in your router or run `beam setup` again. When another TV of the same kind gets a saved TV's old address, `beam setup` tells them apart by the MAC address and sets the new one up under its own name. An Android TV also takes `api_port=` and `pair_port=` when its remote isn't on 6466 and 6467 (the [test emulator](../CONTRIBUTING.md#the-android-tv-emulator) behind other local ports, say) |
-| `BEAM_SPEAKER_<name>` | set by `beam setup` | A speaker: `<kind> <address> [zone=...] [pid=...] [port=...]`, kind `sonos`, `heos` (Denon, Marantz) or `musiccast` (Yamaha). `zone` is a MusicCast zone (`main`, the default, or `zone2` to `zone4`); `pid` is a HEOS player id, needed only when the speaker at that address hosts several players and none is at that address. A TV's `speaker=<name>` plays its volume there |
-| `BEAM_SONOS_<name>` | set by `beam setup` for a Sonos | A Sonos speaker's address: the same as `BEAM_SPEAKER_<name>="sonos <address>"`, and still how setup saves a Sonos. A TV's `sonos=<name>` is the older spelling of `speaker=` and still works. If both lines name one speaker, `BEAM_SPEAKER_` wins |
-| `BEAM_SPEAKER` (or `BEAM_SONOS`) | the TV's `speaker=` | Environment only (or `beam -s NAME`): a speaker by name, address, or `kind:address` (`heos:192.168.1.41`; a bare address that isn't set up is taken for a Sonos) for one command |
-| `BEAM_LIBRARY_<name>` | set by `beam library add` | A Jellyfin or Plex server to cast from: `<jellyfin\|plex> <url> [user=<id>] [server=<id>]`. Its token is in `keys/library/<name>.token`, with the address it's for. `server=<id>` is the server's own id: an item queued from one server isn't played from another one later given the same name |
-| `BEAM_VIDEO_DIRS` | `~/Videos:~/Downloads:~/Movies` | Where the caster looks for videos |
-| `BEAM_APPS` | `Netflix, YouTube, Prime Video, Plex` | Your favourite apps, comma-separated, any case: the app buttons on the Omarchy remote, the Mac app and `beam web`. Each remote shows only the ones the current TV can open; `beam apps` says which and why ([more](using-beam.md#app-buttons-your-favourites)) |
-| `CAST_HWENC` | `auto` | `auto`, `vaapi`, `nvenc`, `videotoolbox` (on a Mac), or `off` (CPU `libx264`) |
-| `DLNA_PORT` | `8765` | Port the caster serves video on |
-| `TV_SCREEN_LAYOUT` | `extend` | What `beam screen on` does: `extend` or `mirror` |
-| `TV_SCREEN_MODE` / `_SCALE` / `_POS` / `_AUDIO` | `3840x2160@60` / `2` / `auto-right` / `tv` | The extra screen's mode, scale and position, and where its audio plays |
-| `LGTV_HOST`, `SAMSUNGTV_HOST`, `ANDROIDTV_HOST`, `CECTV_ADAPTER`, `CAST_HOST` | — | Meant for the environment: an address (for `CECTV_ADAPTER`, a CEC adapter) for one command, bypassing the config. Don't put them in `config`: `beam` would then send every command to that address, whichever TV is picked |
-| `BEAM_NO_DISCOVERY` | unset | `1` stops Beam looking for devices it wasn't given the address of: no mDNS (`LGwebOSTV.local`, adb), no `beam discover`/`beam setup` search, and no Wake-on-LAN broadcast beyond this machine (`beam tv on` then says it didn't wake the TV). TVs and speakers at an address from the config or the environment still work, and so does `beam setup` with a loopback address (`127.0.0.1`, a simulated TV's), as nothing sent there leaves the computer. It isn't a network sandbox: those explicit addresses, and soco-cli's `sonos` behind `beam sonos <command>`, are not limited. Tests turn it on by default; the sealed end-to-end and emulator suites turn it back off ([CONTRIBUTING.md](../CONTRIBUTING.md#tests)) |
-| `LGTV_DEBUG` | unset | `1` makes `beam` on an LG TV print how long connecting, pairing and the command took to stderr, and which connection attempt got through. Meant for the environment, for one command |
-| `BEAM_LOG_DEBUG` | unset | `1` adds DEBUG lines to [the log](using-beam.md#the-log) (`beam logs --debug-on` sets it). `BEAM_DEBUG=1` in the environment does the same for one command |
-| `CAST_PROXY_DNS` | unset | `1` gives a proxy the names that this computer's DNS has no answer for, fails to look up, or answers with a made-up address, for the proxy to look up itself. Beam can't check where those go. Other names still go to the proxy as the address Beam checked: see [troubleshooting](troubleshooting.md) |
-| `CAST_DEBUG` | unset | `1` logs the TV's requests and recognized playback states while a video starts to `~/.local/state/cast/daemon.log`. Stop the caster with `beam cast quit` first. Set in `config`, it applies to casts started with `beam cast`; for `cast` on its own, export it in the environment |
+Settings changes preserve unrelated comments and use atomic replacement. If an edit cannot preserve the document safely, Beam asks you to edit it yourself. After an interrupted write, the next settings change removes Beam's abandoned temporary copies while holding the settings lock.
+
+### Upgrading to v0.11.0
+
+Convert the previous plain user settings file explicitly. The original `config` remains untouched as your backup.
+
+```sh
+beam settings migrate
+```
+
+If your configuration is managed by home-manager or is read-only, generate the converted TOML separately and install it with your configuration manager.
+
+```sh
+umask 077
+beam settings migrate --print > "$HOME/config.toml.review"
+```
+
+The converter reads only the former user file. It ignores the process environment and the learned file. It keeps old comments in the untouched backup because they may contain secrets, so review and restore any comments you want in the new file. It refuses shell expressions, reserved process-only keys and saved secrets and reports the offending line without revealing the value. Put secrets in their existing private key storage or the process environment. The converter cannot overwrite existing TOML or write through a managed directory link. Ordinary commands use TOML exclusively. If only the former file exists, ordinary settings-dependent commands exit 78 with conversion instructions. `beam doctor` reports them in its configuration check. Help, version and the converter still work. Background workers can use this exit status to stop without a restart loop. If a service has stopped with exit 78, start it again after conversion. **The converter and old-file message will be removed in v0.12.0.**
+
+### Settings and precedence
+
+The following table maps the former setting names to TOML keys. Existing environment overrides keep their names.
+
+| Old key | TOML key | Type | Default / behavior |
+|---|---|---|---|
+| `BEAM_TV` | `default` | string | First known TV if absent; preserve the saved selector |
+| `BEAM_TV_<name>` | `[tv.<name>]` | table | See TV fields below |
+| `BEAM_SPEAKER_<name>` | `[speaker.<name>]` | table | See speaker fields below |
+| `BEAM_SONOS_<name>` | `[speaker.<name>]` | table | `kind = "sonos"`, `host` from the old value |
+| `BEAM_LIBRARY_<name>` | `[library.<name>]` | table | See library fields below |
+| `BEAM_APPS` | `apps` | array of strings | Netflix, YouTube, Prime Video, Plex when absent; app names are case-insensitive and shown in your order |
+| `BEAM_VIDEO_DIRS` | `video_dirs` | array of strings | Videos, Downloads and Movies under your home folder when absent |
+| `CAST_HWENC` | `cast.hwenc` | string | `auto` (default), `vaapi`, `nvenc`, `videotoolbox` (Mac), or `off` (CPU libx264) |
+| `DLNA_PORT` | `cast.dlna_port` | integer | 8765; a value of 0 requests a kernel-selected port |
+| `CAST_PROXY_DNS` | `cast.proxy_dns` | boolean | false; see the proxy and debugging notes below |
+| `CAST_DEBUG` | `cast.debug` | boolean | false; logs the TV’s requests and playback states while a video starts |
+| `TV_SCREEN_LAYOUT` | `screen.layout` | string | `extend` (default) or `mirror` |
+| `TV_SCREEN_MODE` | `screen.mode` | string | `3840x2160@60`; mode syntax remains the screen tool's |
+| `TV_SCREEN_SCALE` | `screen.scale` | number (integer or finite float) | 2; positive scale |
+| `TV_SCREEN_POS` | `screen.pos` | string | `auto-right`; retain other position forms |
+| `TV_SCREEN_AUDIO` | `screen.audio` | string | `tv` (default) or `local` |
+| `BEAM_NO_DISCOVERY` | `discovery.disabled` | boolean | false; see the discovery notes below |
+| `BEAM_LOG_DEBUG` | `log.debug` | boolean | false; `beam logs --debug-on/off` changes it |
+| `BEAM_LOG_MAX` | `log.max_bytes` | integer | 1048576; positive maximum log size, from `shared/beamlog` |
+| `BEAM_WEB_PORT` | `web.port` | integer | 8770; 1–65535; `beam web --port` still wins |
+| `http_proxy`, `https_proxy`, `ftp_proxy`, `all_proxy`, `no_proxy` and their exact uppercase forms | `environment.<exact key>` | string | Preserve distinct casing and values, including when both cases are supplied |
+
+### Named TV fields
+
+| Old TV word | TOML key under `tv.<name>` | Type | Meaning |
+|---|---|---|---|
+| first bare word | `kind` | string | Canonical `lg`, `samsung`, `androidtv`, `chromecast`, `dlna`, `cec`; accept existing aliases and preserve unknown kinds for existing unsupported-kind diagnostics |
+| second bare word | `host` | string | Hostname, IPv4/IPv6 text, or CEC adapter (`auto`, device path). Keep provider-specific address syntax |
+| `mac=` | `mac` | string | MAC address as text |
+| `speaker=`, `sonos=` | `speaker` | string | A named speaker; the newer spelling wins when both are nonempty |
+| `cast=` | `cast` | string | Android TV's Cast ID or `"no"` to select DLNA; preserve existing disabling aliases and warning on non-Android kinds |
+| `addr=` | `addr` | integer | CEC logical address 0–14 (default 0) |
+| `adb=` | `adb` | boolean | Android TV network debugging flag, saved by `beam tv adb setup` |
+| `adbport=` | `adbport` | integer | Android wireless-debugging port, absent for default behavior |
+| `api_port=` | `api_port` | integer | Remote API port, default 6466 |
+| `pair_port=` | `pair_port` | integer | Pairing port, default 6467 |
+| `sdb=` | `sdb` | boolean | Samsung app inventory via Tizen Studio |
+| any other `word=value` | `extra.<word>` | string | Losslessly preserve other old fields, using quoted keys as needed. Do not give these fields new behavior |
+
+The table name supplies the device name (lowercase letters, digits and underscores). `kind` and `host` can be absent when the learned file supplies them. An explicit `false` overrides a learned `true`. Use `speaker = ""` or `beam link none` to clear a learned speaker link. An explicitly specified `adbport`, `api_port`, `pair_port` or speaker port must be 1–65535.
+
+An Android TV can use Google Cast instead of DLNA when `cast` contains its Cast ID. Set `cast = "no"` to use DLNA. A Chromecast device always uses Google Cast. With HDMI-CEC on Linux, `host = "auto"` selects the first adapter; use an adapter listed by `beam adapters` (for example `/dev/cec0`) to select another. The optional logical address `addr` is 0 for a normal TV. LG TVs can be found again by mDNS if their address changes and the MAC matches. Reserve the address in your router for other kinds, or run `beam setup` again. When another TV of the same kind gets the saved TV's old address, setup checks its MAC and sets up the new TV under its own name.
+
+### Speakers and library servers
+
+| Old word | TOML key | Type | Meaning |
+|---|---|---|---|
+| speaker first word (or legacy bare Sonos address) | `speaker.<name>.kind` | string | `sonos`, `heos`, `musiccast`, existing aliases normalized |
+| speaker address | `speaker.<name>.host` | string | Host or literal address |
+| speaker `zone=` | `speaker.<name>.zone` | string | MusicCast `main` or `zone2`–`zone4`; default main |
+| speaker `pid=` | `speaker.<name>.pid` | string | HEOS player identifier as text, needed when the receiver hosts several players and none is at its address |
+| speaker `port=` | `speaker.<name>.port` | integer | Per-speaker port when the driver supports it |
+| other speaker words | `speaker.<name>.extra.<word>` | string | Preserve unknown words |
+| library first word | `library.<name>.kind` | string | `jellyfin` or `plex` |
+| library second word | `library.<name>.url` | string | Server URL |
+| library `user=` | `library.<name>.user` | string | User identifier |
+| library `server=` | `library.<name>.server` | string | Server identity guard for queued items |
+| other library words | `library.<name>.extra.<word>` | string | Preserve the original text, even where the present library reader ignores it |
+
+- Missing `apps` or `video_dirs` uses the defaults. An explicit empty array selects no app buttons or video directories.
+- `learned` at `~/.local/state/beam/learned` keeps its machine-written plain format. Your TOML values win field by field for TVs and replace the whole named speaker or library record. If a learned Sonos and a named speaker have the same name, the user’s TOML entry wins. An explicit speaker link replaces either learned spelling. If the TOML is read-only, learned values are saved in `learned`; commands changing a value owned by that TOML ask you to edit it there. Writable TOML links retain their link-preserving edits.
+- Ordinary `beam` exports the saved values over its original environment. Standalone compatibility tools use nonempty environment values first. Explicit `-t` and `-s` selections and environment `BEAM_TV`, `BEAM_SPEAKER` or `BEAM_SONOS` still choose the TV or speaker for an invocation. A process with discovery disabled remains disabled even if the saved setting differs. Named devices and libraries appear in lists only when saved in the settings files. `BEAM_SPEAKER` (or `BEAM_SONOS`) also accepts a speaker address or `kind:<ip>` for a command. A bare address that is not set up is treated as a Sonos.
+- Address overrides such as `LGTV_HOST`, `SAMSUNGTV_HOST`, `ANDROIDTV_HOST`, `CECTV_ADAPTER` and `CAST_HOST` are intended for individual commands. Existing permitted extension keys can be kept as strings in `[environment]`, including unknown plain settings and proxy variables with their exact (uppercase or lowercase) names. Saved address overrides apply regardless of the selected TV; the converter warns about them and lists preserved extension keys by name. Test and authorization variables and operating-system variables such as `HOME`, `PATH` and `XDG_*` belong in the process environment.
+- Pairing keys and library tokens remain in the private `keys/` directory next to the user config. Keep them out of dotfiles. Restart a running caster with `beam cast quit` to apply changed caster settings. After upgrading or moving the checkout, the caster notices its old service and restarts when safe.
+
+### Discovery, debugging and proxies
+
+- Set `disabled = true` under `[discovery]` or run a command with `BEAM_NO_DISCOVERY=1` to disable discovery. This stops mDNS, searches by `beam discover` and undirected `beam setup`, and Wake-on-LAN broadcast beyond this computer. TVs and speakers explicitly addressed in settings or the process environment still work, as does directed setup against a loopback simulator. This setting is not a network sandbox and does not restrict explicitly addressed devices or external tools such as soco-cli. Tests set it by default and use [sealed networks](../CONTRIBUTING.md#tests) for discovery tests.
+- `LGTV_DEBUG=1 beam tv status` prints LG connection, pairing and command timings to stderr for one invocation. Use `BEAM_DEBUG=1 beam <command>` for one invocation's detailed log. For persistent DEBUG logging, run `beam logs --debug-on` or set `debug = true` under `[log]`. Use `beam logs --debug-off` to turn it off.
+- Proxy variables are `http_proxy`, `https_proxy`, `ftp_proxy`, `all_proxy`, `no_proxy` or their uppercase forms. Keep credentials in the private process environment. When only the proxy can resolve a name (for instance split DNS), use `proxy_dns = true` under `[cast]` or the environment override `CAST_PROXY_DNS=1`. Beam gives those names to the proxy and cannot check where they resolve. Other names still use the addresses Beam checked. See [troubleshooting](troubleshooting.md) for the restrictions.
+- To log the TV's requests and recognized playback states during cast startup to `~/.local/state/cast/daemon.log`, set `debug = true` under `[cast]` (or `CAST_DEBUG=1` in the environment). Stop the caster with `beam cast quit` first so the next command starts it with the changed settings.
 
 ## Security notes
 
@@ -58,4 +153,4 @@ BEAM_SPEAKER_study="musiccast 192.168.1.42"                  # a Yamaha (MusicCa
 - Volume on a Denon or Marantz speaker goes over the HEOS CLI (TCP port 1255), and on a Yamaha over its Extended Control HTTP API (port 80), both on your network only, with short timeouts, size limits on the replies, and no redirects followed.
 - A link can carry an access token, and any program on your computer can read another's command line (`ps`, `/proc`). So the Omarchy remote and caster, the Mac app, `beam web` and `beam mcp` never put a pasted link, a file path or a YouTube search in one (nor `beam web` and `beam mcp` the text to type): they hand it over on stdin (`beam cast --stdin`, `cast play|add --stdin`, `beam tv youtube|ytsearch|open --stdin`, `beam youtube search --on-tv --stdin`), at most 16 KB a line and 1 MB for a list (a file whose name has a line break in it can only be cast from a terminal). Beam passes a link on to yt-dlp the same way (`--batch-file -`), and ffmpeg reads the video through the cast service at a loopback address with a random key, which fetches it with the link's headers (checking the server's certificate, and following redirects only to web addresses); an HLS playlist comes back rewritten so its segments go that way too. Errors say "the link" instead of quoting it, and the cast queue and remembered positions, which hold the links, are readable only by you. What still shows in a command line: that random loopback address (another program on the computer, yours or another user's, could watch the video through it while it plays, but never learn the link), and a local file's path, which ffprobe and ffmpeg are given as it is. Typing in the terminal (`beam cast URL`) still works, and puts the link in that command's line, as any command does.
 - Jellyfin and Plex (`beam library`): Beam keeps the server's token in `~/.config/beam/keys/library/<name>.token` (`0600`). New Jellyfin password sessions also store their anonymous device identity in that file. Your password goes to the server once and is never saved. Requests to the server carry the token in a header. To play a video directly, the TV gets the server's address with the token in it (`ApiKey=` for Jellyfin, `X-Plex-Token=` for Plex): that address goes only to the TV, in the cast request, and is never printed, logged or saved in the queue; `--json` output gives the address without it. When a video is converted, `ffmpeg` reads it from the caster on `127.0.0.1` at an unguessable address, and the caster fetches it from the server with the token in a header, so no command line or environment on this machine holds the token. That relay address is in `ffmpeg`'s arguments, so another program on this machine could watch the video through it while it plays, but never learn the token; the address stops working a few videos later. When Beam itself asks the server (to browse, or for the relay), the token goes only to the same server (same host and port, and `https` never down to `http`): a redirect to another host goes without it, and so does any address an HLS playlist names on another server (a segment, a key, another playlist), which also loses a token in its query. A link's cookies and `Authorization` header are kept to the link's server the same way. When the TV plays a video directly, the token is in the address the TV fetches, and the TV follows any redirect from there on its own, beyond Beam's reach. Anyone with the token (or that address) can play from your server: on a TV you don't trust, revoke it (Jellyfin: *Dashboard > Devices* or *API Keys*; Plex: *Authorized Devices*).
-- `beam devmode` talks to LG's developer servers to renew the session. Besides installing, and the few Python libraries Beam downloads the first time it needs them, nothing else leaves your LAN except the YouTube and web-video requests you ask for, and requests to a Jellyfin or Plex server you set up. While the remote window is open and an LG TV is showing YouTube, Beam links to YouTube the way a phone's cast button does, to show what's playing and where.
+- `beam devmode` talks to LG's developer servers to renew the session. Besides installing, nothing else leaves your LAN except the YouTube and web-video requests you ask for, and requests to a Jellyfin or Plex server you set up. While the remote window is open and an LG TV is showing YouTube, Beam links to YouTube the way a phone's cast button does, to show what's playing and where.

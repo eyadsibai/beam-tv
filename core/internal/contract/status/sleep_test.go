@@ -366,7 +366,7 @@ func TestSleep_TurningTheTVOffYourselfCancelsIt(t *testing.T) {
 
 func TestSleep_OneTheTVDidntHearKeepsIt(t *testing.T) {
 	h := newSleep(t)
-	h.config(others+`BEAM_TV_gone="lg 127.0.0.9"`+"\n", "")
+	h.config(others+"tv.gone.kind = 'lg'\ntv.gone.host = '127.0.0.9'\n", "")
 	h.Beam("-t", "gone", "tv", "off", "--in", "1h").WantMatch(0, "gone(?s:.*)", "")
 	if r := h.Beam("-t", "gone", "tv", "off"); r.Code == 0 {
 		t.Error("beam -t gone tv off exited 0")
@@ -376,7 +376,7 @@ func TestSleep_OneTheTVDidntHearKeepsIt(t *testing.T) {
 
 func TestSleep_AnotherTVsOffLeavesIt(t *testing.T) {
 	h := newSleep(t)
-	h.config(others+`BEAM_TV_gone="lg 127.0.0.9"`+"\n", "")
+	h.config(others+"tv.gone.kind = 'lg'\ntv.gone.host = '127.0.0.9'\n", "")
 	h.Beam("-t", "gone", "tv", "off", "--in", "1h").WantMatch(0, "gone(?s:.*)", "")
 	if r := h.Beam("tv", "off"); r.Code != 0 {
 		t.Errorf("beam tv off: exit %d, %q", r.Code, r.Err)
@@ -386,7 +386,7 @@ func TestSleep_AnotherTVsOffLeavesIt(t *testing.T) {
 
 func TestSleep_ForgettingTheTVStopsIt(t *testing.T) {
 	h := newSleep(t)
-	h.config(`BEAM_TV_liv="lg 127.0.0.77"`+"\n"+others, "")
+	h.config("tv.liv.kind = 'lg'\ntv.liv.host = '127.0.0.77'\n"+others, "")
 	h.Beam("-t", "liv", "tv", "off", "--in", "30m").WantMatch(0, "liv turns off(?s:.*)", "")
 	name, _ := h.unit()
 	h.Beam("forget", "liv").Want(0, "forgot liv\n", "")
@@ -403,7 +403,7 @@ func TestSleep_ForgettingTheTVStopsIt(t *testing.T) {
 
 func TestSleep_ATVWhoseNameStartsTheSameIsntIt(t *testing.T) {
 	h := newSleep(t)
-	h.config(`BEAM_TV_liv="lg 127.0.0.77"`+"\n"+others, "")
+	h.config("tv.liv.kind = 'lg'\ntv.liv.host = '127.0.0.77'\n"+others, "")
 	h.Beam("-t", "liv", "tv", "off", "--in", "30m").WantMatch(0, "liv turns off(?s:.*)", "")
 	h.config(others, "") // taken out by hand
 	h.nothingSent("living", "127.0.0.77")
@@ -411,7 +411,7 @@ func TestSleep_ATVWhoseNameStartsTheSameIsntIt(t *testing.T) {
 
 func TestSleep_NorIsTheOnlyOneOfItsKind(t *testing.T) {
 	h := newSleep(t)
-	h.config(`BEAM_TV_lg="lg 127.0.0.77"`+"\n"+others, "")
+	h.config("tv.lg.kind = 'lg'\ntv.lg.host = '127.0.0.77'\n"+others, "")
 	h.Beam("-t", "lg", "tv", "off", "--in", "30m").WantMatch(0, "lg turns off(?s:.*)", "")
 	h.config(others, "")
 	h.nothingSent("127.0.0.77")
@@ -419,9 +419,11 @@ func TestSleep_NorIsTheOnlyOneOfItsKind(t *testing.T) {
 
 func TestSleep_NorIsAnotherTVWithItsName(t *testing.T) {
 	h := newSleep(t)
-	for _, c := range []struct{ was, now string }{{"127.0.0.77", ""}, {"127.0.0.77 mac=aa:bb:cc:dd:ee:ff", " mac=aa:bb:cc:dd:ee:00"},
-		{h.host + " mac=aa:bb:cc:dd:ee:ff", " mac=aa:bb:cc:dd:ee:00"}} {
-		h.write(`BEAM_TV_living="lg ` + c.was + `"` + "\n" + others)
+	for _, c := range []struct{ was, fields, now string }{
+		{"127.0.0.77", "", ""},
+		{"127.0.0.77", "tv.living.mac = 'aa:bb:cc:dd:ee:ff'\n", "tv.living.mac = 'aa:bb:cc:dd:ee:00'\n"},
+		{h.host, "tv.living.mac = 'aa:bb:cc:dd:ee:ff'\n", "tv.living.mac = 'aa:bb:cc:dd:ee:00'\n"}} {
+		h.write("tv.living.kind = 'lg'\ntv.living.host = '" + c.was + "'\n" + c.fields + others)
 		h.Beam("-t", "living", "tv", "off", "--in", "30m").WantMatch(0, "living turns off(?s:.*)", "")
 		h.config(others, c.now)
 		h.wantNone("living") // nor is it shown as this one's
@@ -431,8 +433,8 @@ func TestSleep_NorIsAnotherTVWithItsName(t *testing.T) {
 
 func TestSleep_ANewAddressDoesntMakeItAnotherTV(t *testing.T) {
 	h := newSleep(t)
-	const mac = " mac=aa:bb:cc:dd:ee:ff"
-	h.write(`BEAM_TV_living="lg 127.0.0.77` + mac + `"` + "\n" + others)
+	const mac = "tv.living.mac = 'aa:bb:cc:dd:ee:ff'\n"
+	h.write("tv.living.kind = 'lg'\ntv.living.host = '127.0.0.77'\n" + mac + others)
 	h.Beam("-t", "living", "tv", "off", "--in", "30m").WantMatch(0, "living turns off(?s:.*)", "")
 	h.config(others, mac)
 	h.wantFired(0)
@@ -442,8 +444,8 @@ func TestSleep_ANewAddressDoesntMakeItAnotherTV(t *testing.T) {
 func TestSleep_TheCurrentTVStaysAsItWas(t *testing.T) {
 	// What the TV's driver learns as it turns it off is this TV's, not the default one's
 	h := newSleep(t)
-	bed := "BEAM_TV=bed\nBEAM_TV_bed=\"lg 127.0.0.77 mac=aa:bb:cc:dd:ee:01\"\n"
-	h.write(bed + "BEAM_TV_living=\"lg " + h.host + "\"\n")
+	bed := "default = 'bed'\ntv.bed.kind = 'lg'\ntv.bed.host = '127.0.0.77'\ntv.bed.mac = 'aa:bb:cc:dd:ee:01'\n"
+	h.write(bed + "tv.living.kind = 'lg'\ntv.living.host = '" + h.host + "'\n")
 	h.Beam("-t", "living", "tv", "off", "--in", "30m").WantMatch(0, "living turns off(?s:.*)", "")
 	h.wantFired(0)
 	h.untilOff()
@@ -461,9 +463,9 @@ func TestSleep_SettingsThatArentPlain(t *testing.T) {
 	h := newSleep(t)
 	path, err := filepath.EvalSymlinks(h.Path(config))
 	must(t, err)
-	plain := "BEAM_TV_living=\"lg " + h.host + "\"\n" + others
+	plain := "tv.living.kind = 'lg'\ntv.living.host = '" + h.host + "'\n" + others
 	shell := "WHERE=$(echo " + h.host + ")\n" + plain
-	why := "beam: " + path + ":1: settings are plain values, which Beam doesn't run as shell: write the value out, as WHERE=value\n"
+	why := "beam: " + path + ":1: invalid TOML settings\n"
 	h.write(shell)
 	h.Beam("-t", "living", "tv", "off", "--in", "30m").Want(2, "", why)
 	if units, _ := os.ReadDir(h.Path("units")); len(units) > 0 {
@@ -523,7 +525,7 @@ func TestSleep_OneSetBeforeTheUpdate(t *testing.T) {
 func TestSleep_OneSetBeforeTheUpdateThatStillWaits(t *testing.T) {
 	// Without systemd the old sleep.py waits on, and runs this beam: for exactly that name
 	h := newSleep(t)
-	h.config(`BEAM_TV_bed_2="lg 127.0.0.77"`+"\n"+others, "")
+	h.config("tv.bed_2.kind = 'lg'\ntv.bed_2.host = '127.0.0.77'\n"+others, "")
 	firing := h.with("BEAM_SLEEP_FIRING=1")
 	for _, gone := range []string{"liv", "bed", "lg"} {
 		if r := firing.Beam("-t", gone, "tv", "off"); r.Code != 2 {
@@ -561,7 +563,7 @@ func TestSleep_WithoutSystemdItWaitsByItself(t *testing.T) {
 func TestSleep_LegacyConfigSettingDoesNotDisableTimer(t *testing.T) {
 	h := newSleep(t)
 	h.Stub("systemd-run", "exit 1")
-	h.config(others+"BEAM_NO_CORE=1\n", "")
+	h.config(others+"environment.BEAM_NO_CORE = '1'\n", "")
 	h.Beam("tv", "off", "--in", "2s").WantMatch(0, "living turns off in 2 s,(?s:.*)", "")
 	waiter := h.waiter()
 	h.Within(30*time.Second, "the TV to turn off", h.off)

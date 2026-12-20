@@ -26,7 +26,7 @@ import (
 func TestMain(m *testing.M) { contract.Main(m, nil) }
 
 const (
-	config  = "config/beam/config"
+	config  = "config/beam/config.toml"
 	scenes  = "config/beam/scenes"
 	learned = "state/beam/learned"
 	log     = "state/beam/beam.log"
@@ -34,8 +34,16 @@ const (
 )
 
 // others are TVs and speakers besides living, that nothing answers at.
-const others = `BEAM_TV_box="dlna 127.0.0.40"` + "\n" + `BEAM_TV_kitchen="chromecast 127.0.0.45"` + "\n" +
-	"BEAM_SONOS_arc=127.0.0.50\n" + `BEAM_SPEAKER_den="heos 127.0.0.51 pid=5"` + "\n"
+const others = `tv.box.kind = "dlna"
+tv.box.host = "127.0.0.40"
+tv.kitchen.kind = "chromecast"
+tv.kitchen.host = "127.0.0.45"
+speaker.arc.kind = "sonos"
+speaker.arc.host = "127.0.0.50"
+speaker.den.kind = "heos"
+speaker.den.host = "127.0.0.51"
+speaker.den.pid = "5"
+`
 
 // deviceTools are what a TV or a speaker is reached with: none of these commands runs one
 // (the harness's own tripwires have the old TV tools).
@@ -88,7 +96,7 @@ func newTV(t *testing.T) *home {
 // config is the config: living, the simulator (with fields on its line), and more lines.
 func (h *home) config(more, fields string) {
 	h.t.Helper()
-	h.write("BEAM_TV=living\nBEAM_TV_living=\"lg " + h.host + fields + "\"\n" + more)
+	h.write("default = 'living'\ntv.living.kind = 'lg'\ntv.living.host = '" + h.host + "'\n" + fields + more)
 }
 
 func (h *home) write(text string) {

@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/eyadsibai/beam-tv/core/internal/contract"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 )
 
 // With a speaker linked to the TV, beam status has its line too, and beam vol and mute are the
@@ -19,7 +20,7 @@ import (
 // linked is a home whose TV is linked to a speaker nobody answers at.
 func linked(t *testing.T) *home {
 	h := newTV(t, "auto")
-	h.Config("BEAM_TV=desk", `BEAM_TV_desk="cec auto speaker=den"`, `BEAM_SPEAKER_den="heos 127.0.0.9"`)
+	h.ConfigTOML("default = 'desk'\n[tv.desk]\nspeaker = 'den'\nkind = 'cec'\nhost = 'auto'\n[speaker.den]\nkind = 'heos'\nhost = '127.0.0.9'\n")
 	return h
 }
 
@@ -58,7 +59,7 @@ func TestSpeakerLinked_BusyStatusStillSaysTimerAndSpeaker(t *testing.T) {
 	h := linked(t)
 	// A synthetic port name that is also loopback lets the seal read the
 	// timer's identity JSON. Both the adapter and the timer remain scratch.
-	h.Config("BEAM_TV=desk", `BEAM_TV_desk="cec 127.0.0.1 speaker=den"`, `BEAM_SPEAKER_den="heos 127.0.0.9"`)
+	h.ConfigTOML("default = 'desk'\n[tv.desk]\nspeaker = 'den'\nkind = 'cec'\nhost = '127.0.0.1'\n[speaker.den]\nkind = 'heos'\nhost = '127.0.0.9'\n")
 	h.Beam("tv", "off", "--in", "45m").WantMatch(0,
 		`^desk turns off in 45 min, at [0-9]{2}:[0-9]{2} \(cancel: beam -t desk tv off --cancel\)\n$`, "")
 	defer func() { h.Beam("tv", "off", "--cancel").Want(0, "cancelled desk's sleep timer\n", "") }()
@@ -130,12 +131,11 @@ func TestCommands_WaitTV(t *testing.T) {
 		"beam: TV didn't come up within 1s\n")
 }
 
-// Settings that aren't plain values: the Go beam says which line, and nothing reaches the TV
+// Invalid TOML settings: Beam says which line, and nothing reaches the TV
 func TestSettingsThatArentPlain(t *testing.T) {
 	h := newTV(t, "auto")
-	h.Config("A=desk", "BEAM_TV=$A", `BEAM_TV_desk="cec /dev/cec0 addr=4"`)
-	h.Beam("on").Want(2, "", "beam: "+h.Path("config/beam/config")+":2: settings are plain values, which Beam "+
-		"doesn't run as shell: write it as BEAM_TV=desk\n")
+	h.ConfigTOML("default = 'desk'\n[tv.desk]\nkind = 'cec'\nhost = 'auto'\naddr = $A\n")
+	h.Beam("on").Want(2, "", "beam: "+h.Path("config/beam/config.toml")+":5: invalid TOML settings\n")
 	h.wantRuns()
 }
 
@@ -144,7 +144,7 @@ func TestCommands_TheOtherNamesOfItsKind(t *testing.T) {
 	for _, kind := range []string{"hdmi", "HDMICEC", "cec"} {
 		t.Run(kind, func(t *testing.T) {
 			h := newTV(t, "auto")
-			h.Config("BEAM_TV=desk", `BEAM_TV_desk="`+kind+` auto"`)
+			h.ConfigTOML("default = 'desk'\n[tv.desk]\nkind = '" + (kind) + "'\nhost = 'auto'\n")
 			h.Beam("tv", "key", "up").Want(0, "", "")
 			h.wantSent(keyed("01")...)
 		})
@@ -182,9 +182,9 @@ func TestAdaptersCommand_WhateverIsSetUp(t *testing.T) {
 	h := newTV(t, "auto")
 	h.Beam("desk", "adapters").Want(0, usb, "")
 	h.Beam("-t", "nosuch", "adapters").Want(0, usb, "")
-	for _, config := range []string{"", "BEAM_TV=gone\nBEAM_TV_desk=\"cec auto\"", `BEAM_TV_den="lg 127.250.250.250"`,
-		"BEAM_TV_desk=\"cec auto\"\nX=$HOME"} {
-		h.Config(config)
+	for _, config := range []string{"", "default = 'gone'\n[tv.desk]\nkind = 'cec'\nhost = 'auto'\n", "[tv.den]\nkind = 'lg'\nhost = '127.250.250.250'\n",
+		"[tv.desk]\nkind = 'cec'\nhost = 'auto'\nX=$HOME"} {
+		h.ConfigTOML(config)
 		h.Beam("adapters").Want(0, usb, "")
 	}
 	h.Beam("-t", "nosuch", "adapters").Want(0, usb, "")
@@ -220,21 +220,22 @@ func TestAdaptersCommand_ItsLineInTheLog(t *testing.T) {
 // toSetUp is a home with nothing set up. (With BEAM_NO_DISCOVERY the network isn't searched.)
 func toSetUp(t *testing.T) *home {
 	h := newTV(t, "auto")
-	h.Config("")
+	h.ConfigTOML("")
 	return h
 }
 
 // wantSaved checks what beam setup saved for the TV it calls name ("": it saved none).
 func (h *home) wantSaved(name, value string) {
 	h.t.Helper()
-	b, err := os.ReadFile(h.Path("config/beam/config"))
+	settings, err := config.ReadSettings(h.Path("config/beam/config.toml"))
 	must(h.t, err)
+	_, tvs := config.TVs(settings)
 	saved := ""
-	if m := regexp.MustCompile(`(?m)^BEAM_TV_` + name + `=['"]?([^'"\n]*)['"]?$`).FindSubmatch(b); m != nil {
-		saved = string(m[1])
+	if tv := tvs[name]; tv != nil {
+		saved = config.FormatTV(tv)
 	}
 	if saved != value {
-		h.t.Errorf("BEAM_TV_%s is %q, want %q, in %q", name, saved, value, b)
+		h.t.Errorf("tv.%s is %q, want %q", name, saved, value)
 	}
 }
 
@@ -254,7 +255,7 @@ func TestSetup_ItOffersTheTVOnTheAdapter(t *testing.T) {
 func TestSetup_WithAnotherTVCurrent(t *testing.T) {
 	// The one it has just set up is the one it asks, not the current one (which answers nothing)
 	h := toSetUp(t)
-	h.Config("BEAM_TV=bed", `BEAM_TV_bed="samsung 127.250.250.250"`)
+	h.ConfigTOML("default = 'bed'\n[tv.bed]\nkind = 'samsung'\nhost = '127.250.250.250'\n")
 	h.Beam("setup").WantMatch(0, anything, contains("the TV answers over HDMI-CEC"))
 	h.wantSaved("cec", "cec auto")
 }
@@ -275,11 +276,10 @@ func TestSetup_TheFirewallIsntItsBusiness(t *testing.T) {
 func TestSetup_OneSetUpBeforeThatDoesntAnswer(t *testing.T) {
 	// It keeps its line, what's on it and its place
 	h := toSetUp(t)
-	const config = "BEAM_TV=desk\nBEAM_TV_desk='cec auto addr=4 speaker=den'\nBEAM_TV_bed='samsung 127.250.250.250'\n" +
-		"BEAM_SPEAKER_den='heos 127.250.250.251'\n"
-	h.File("config/beam/config", config, 0o600)
+	const config = "default = 'desk'\n[tv.desk]\nkind = 'cec'\nhost = 'auto'\naddr = 4\nspeaker = 'den'\n[tv.bed]\nkind = 'samsung'\nhost = '127.250.250.250'\n[speaker.den]\nkind = 'heos'\nhost = '127.250.250.251'\n"
+	h.File("config/beam/config.toml", config, 0o600)
 	h.With("CEC_STUB_POWER=unknown").Beam("setup").WantMatch(0, contains("[set up as desk]"), contains("turn on CEC in its settings"))
-	b, err := os.ReadFile(h.Path("config/beam/config"))
+	b, err := os.ReadFile(h.Path("config/beam/config.toml"))
 	must(t, err)
 	if string(b) != config {
 		t.Errorf("the config is %q, want %q", b, config)

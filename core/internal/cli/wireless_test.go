@@ -8,6 +8,7 @@ import (
 	"net"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -48,7 +49,11 @@ func TestTVScreenDiscoveryGuard(t *testing.T) {
 		{"no saved guard", "", "", "", false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			sandbox(t, "BEAM_TV=box\nBEAM_TV_box='"+kind+" 127.0.0.9'\nBEAM_NO_DISCOVERY="+c.saved+"\n")
+			text := "default = 'box'\n[tv.box]\nkind = '" + kind + "'\nhost = '127.0.0.9'\n"
+			if c.saved != "" {
+				text += "[discovery]\ndisabled = " + strconv.FormatBool(c.saved == "1") + "\n"
+			}
+			sandbox(t, text)
 			t.Setenv("BEAM_NO_DISCOVERY", c.env)
 			if c.unset {
 				if err := os.Unsetenv("BEAM_NO_DISCOVERY"); err != nil {
@@ -74,7 +79,7 @@ func TestTVScreenDiscoveryGuard(t *testing.T) {
 // as long as it meant to, not the LG driver's 14 seconds.
 func TestTheScreenStopsWaitingForAnLGTV(t *testing.T) {
 	const host = "127.250.250.77"
-	sandbox(t, "BEAM_TV_living=\"lg "+host+"\"\n")
+	sandbox(t, "[tv.living]\nkind = 'lg'\nhost = '"+host+"'\n")
 	l, err := net.Listen("tcp", net.JoinHostPort(host, "3001"))
 	if err != nil {
 		t.Skip(err) // (macOS has one loopback address)

@@ -25,6 +25,38 @@ func indentedBlock(t *testing.T, text, start string) string {
 	return ""
 }
 
+func TestStatusError_OnlyTheMigrationDiagnosticIsShown(t *testing.T) {
+	service := qml(t, "Service")
+	process := indentedBlock(t, service, "  Process {\n    id: statusProcess\n")
+	contains(t, process, "stderr: StdioCollector { id: statusErr; waitForEnd: true }",
+		"else root.statusFailure(code, statusErr.text)",
+		`root.logFailure(command, code, "")`,
+		"root.applyStatus(statusOut.text)")
+	failure := indentedBlock(t, service, "  function statusFailure(code, text) {")
+	contains(t, failure, `var migration = "beam: the old settings format is no longer read; run: beam settings migrate (or: beam settings migrate --print)"`)
+	contains(t, failure, `lastError = code === 78 && text.trim() === migration ? migration : strings.t("service.statusFailed")`)
+	contains(t, failure, "missedPolls = Math.min(missedPolls + 1, 5)")
+}
+
+func TestStatusError_MigrationStopsBackgroundWorkersUntilStatusSucceeds(t *testing.T) {
+	service := qml(t, "Service")
+	contains(t, service, "property bool migrationPending: false",
+		"pollIntervalSec: fastPolling && !migrationPending ? 5")
+	failure := indentedBlock(t, service, "  function statusFailure(code, text) {")
+	contains(t, failure, "if (code === 78) migrationPending = true")
+	status := indentedBlock(t, service, "  function applyStatus(text) {")
+	contains(t, status, "migrationPending = false")
+	for _, name := range []string{"mprisProcess", "castWatch"} {
+		t.Run(name, func(t *testing.T) {
+			process := indentedBlock(t, service, "  Process {\n    id: "+name+"\n")
+			contains(t, lineWith(t, process, "running:"), "!root.migrationPending")
+			matches(t, process, `(?s)if \(code === 78\) \{\s*root\.migrationPending = true.*?return\s*\}`)
+			contains(t, process, "if (root.migrationPending) return")
+		})
+	}
+	contains(t, service, "return root.watchCast && !root.migrationPending")
+}
+
 func TestActionError_TheStatusLeavesAnActionsErrorBe(t *testing.T) {
 	status := indentedBlock(t, qml(t, "Service"), "  function applyStatus(text) {")
 	clear := regexp.MustCompile(`\blastError = ""`)

@@ -164,10 +164,14 @@ func TestAndroidTV_ForegroundRetryPreservesUserAppAfterSuccessfulClose(t *testin
 			}
 			tv.show(c.chosen)
 			if c.disableADB {
-				path := h.Path("config", "beam", "config")
+				path := h.Path("config", "beam", "config.toml")
 				text, err := os.ReadFile(path)
 				must(t, err)
-				must(t, os.WriteFile(path, []byte(strings.ReplaceAll(string(text), " adb=1", "")), 0o600))
+				before, after, ok := strings.Cut(string(text), "tv.living.adb = true\n")
+				if !ok {
+					t.Fatal("the test TV must have ADB enabled before disabling it")
+				}
+				must(t, os.WriteFile(path, []byte(before+after), 0o600))
 			}
 			tv.adb(map[string]string{"log": ""})
 			launches, keys := slices.Clone(tv.state().Launches), slices.Clone(tv.keys())

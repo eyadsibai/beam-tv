@@ -227,25 +227,25 @@ func (b *beam) logs(args []string) int {
 // the config only, so the learned file (where a read-only config's settings go) would change
 // nothing: it says which file to edit instead.
 func (b *beam) logDebug(on bool) int {
-	state, v := "off", 0
+	if err := config.LegacyPending(); err != nil {
+		return b.failed(err)
+	}
+	state := "off"
 	if on {
-		state, v = "on", 1
+		state = "on"
 	}
 	if !config.ConfigWritable() {
-		return b.die(fmt.Sprintf("the config is read-only: set BEAM_LOG_DEBUG=%d in %s (or where it comes from) yourself",
-			v, config.ConfigFile()))
+		return b.die(fmt.Sprintf("the config is read-only: set log.debug = %t in %s (or where it comes from) yourself",
+			on, config.ConfigFile()))
 	}
-	err := config.Migrate(b.stderr)
-	if err == nil {
-		err = config.Plain() // a change to settings that aren't plain values isn't made: every command stops at them
-	}
+	err := config.Plain()
 	if err == nil {
 		err = config.SetLogDebug(on)
 	}
 	if err != nil {
 		return b.failed(err)
 	}
-	fmt.Fprintf(b.stdout, "DEBUG lines are now %s (BEAM_LOG_DEBUG in %s)\n", state, config.ConfigFile())
+	fmt.Fprintf(b.stdout, "DEBUG lines are now %s (log.debug in %s)\n", state, config.ConfigFile())
 	return 0
 }
 

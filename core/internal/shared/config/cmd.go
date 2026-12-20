@@ -22,6 +22,11 @@ func ListSpeakers(asJSON bool, out io.Writer) error {
 	if err != nil {
 		return err
 	}
+	return ListSpeakersFrom(s, asJSON, out)
+}
+
+// ListSpeakersFrom prints speakers from the caller's validated snapshot.
+func ListSpeakersFrom(s *Dict, asJSON bool, out io.Writer) error {
 	names, spk := Speakers(s)
 	if asJSON {
 		rows := make([][]py.Item, 0, len(names))
@@ -49,6 +54,11 @@ func ListTVs(asJSON bool, out io.Writer) error {
 	if err != nil {
 		return err
 	}
+	return ListTVsFrom(s, asJSON, out)
+}
+
+// ListTVsFrom prints TVs from the caller's validated snapshot.
+func ListTVsFrom(s *Dict, asJSON bool, out io.Writer) error {
 	current, hasCurrent := "", false
 	if tv, err := ResolveTV("", s); err == nil && tv != nil {
 		current, hasCurrent = tv.Value("name"), true

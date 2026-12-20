@@ -344,7 +344,7 @@ func TestDeviceFirstTBeamTVAndUse(t *testing.T) {
 	}
 	h := newJourney(t, false)
 	bed := startTV(t, false, false)
-	h.writeConfig("", `BEAM_TV_bedroom="lg `+bed.Host()+`"`)
+	h.writeConfig("", "[tv.bedroom]\nkind = 'lg'\nhost = '"+bed.Host()+"'")
 	noProxy := strings.Join([]string{"127.0.0.1", "localhost", h.tv.Host(), bed.Host()}, ",")
 	h.Home = h.With("NO_PROXY="+noProxy, "no_proxy="+noProxy)
 	h.ok("-t", "bedroom", "tv", "pair")

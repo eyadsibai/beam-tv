@@ -37,8 +37,8 @@ func TestInstallerPrivateBuildUsesActualDummyToolAndNoConfigDiscovery(t *testing
 	}
 	symlink(t, testExecutable(t), filepath.Join(tools, "go"))
 	receipt := filepath.Join(filepath.Dir(f.src), "receipt")
-	settings := f.homePath(".config/beam/config")
-	writeFile(t, settings, "return 99\n", 0o600)
+	settings := f.homePath(".config/beam/config.toml")
+	writeFile(t, settings, "default = [\n", 0o600)
 	env := []string{helperMode + "=build", "PATH=" + tools, "HOME=" + f.home, "BEAM_INSTALLER_RECEIPT=" + receipt, "BEAM_NO_DISCOVERY=0"}
 	args := []string{InstallFlag, f.src, caller, "--build-only"}
 	var out, diagnostic bytes.Buffer
@@ -47,7 +47,7 @@ func TestInstallerPrivateBuildUsesActualDummyToolAndNoConfigDiscovery(t *testing
 	}
 	wantFile(t, receipt, f.srcPath("core")+"\n"+f.srcPath("core")+"\n"+f.home+"\n")
 	wantFile(t, f.srcPath(beamRel), "dummy beam\n")
-	wantFile(t, settings, "return 99\n")
+	wantFile(t, settings, "default = [\n")
 	wantAbsent(t, f.homePath(".local"))
 	wantAbsent(t, f.srcPath(beamRel+".new"))
 	out.Reset()
@@ -63,15 +63,15 @@ func TestInstallerPrivateUninstallNeedsNoGo(t *testing.T) {
 	f := newFixture(t)
 	writeFile(t, f.srcPath(beamRel), "beam\n", 0o755)
 	symlink(t, f.srcPath(beamRel), f.homePath(beamRel))
-	settings := f.homePath(".config/beam/config")
-	writeFile(t, settings, "mine\n", 0o600)
+	settings := f.homePath(".config/beam/config.toml")
+	writeFile(t, settings, "# mine\n", 0o600)
 	var out, diagnostic bytes.Buffer
 	args := []string{InstallFlag, f.src, filepath.Dir(f.src), "--uninstall"}
 	if handled, code := Dispatch(t.Context(), args, []string{"HOME=" + f.home, "PATH="}, "", nil, &out, &diagnostic); !handled || code != 0 || diagnostic.Len() != 0 || !strings.Contains(out.String(), "Uninstalled Beam") {
 		t.Fatalf("uninstall without compiler: %v, %d, %q, %q", handled, code, out.String(), diagnostic.String())
 	}
 	wantAbsent(t, f.homePath(beamRel))
-	wantFile(t, settings, "mine\n")
+	wantFile(t, settings, "# mine\n")
 	wantFile(t, f.srcPath(beamRel), "beam\n")
 }
 
@@ -107,14 +107,14 @@ func TestInstallerNativeCapabilityRunsWithoutGo(t *testing.T) {
 	}
 	wantCapability(t, f)
 	symlink(t, f.srcPath(beamRel), f.homePath(beamRel))
-	writeFile(t, f.homePath(".config/beam/config"), "mine\n", 0o600)
+	writeFile(t, f.homePath(".config/beam/config.toml"), "# mine\n", 0o600)
 	cmd := exec.Command(f.srcPath(expectedCapability), InstallFlag, f.src, filepath.Dir(f.src), "--uninstall")
 	cmd.Env = []string{helperMode + "=native-entry", "HOME=" + f.home, "PATH="}
 	if result, err := cmd.CombinedOutput(); err != nil || !strings.Contains(string(result), "Uninstalled Beam") {
 		t.Fatalf("capability uninstall without Go: %q (%v)", result, err)
 	}
 	wantAbsent(t, f.homePath(beamRel))
-	wantFile(t, f.homePath(".config/beam/config"), "mine\n")
+	wantFile(t, f.homePath(".config/beam/config.toml"), "# mine\n")
 	wantCapability(t, f)
 }
 

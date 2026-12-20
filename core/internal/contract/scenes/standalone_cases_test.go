@@ -11,6 +11,7 @@ import (
 	"path"
 	"regexp"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 
@@ -28,9 +29,7 @@ func TestSceneSpeakerOverridesSavedDefault(t *testing.T) {
 	must(t, err)
 	t.Cleanup(func() { sim.Close() })
 	h = h.With(fmt.Sprintf("BEAM_SONOS_PORT=%d", sim.Port()))
-	h.Config("BEAM_TV=den", `BEAM_TV_den="lg 127.0.0.9"`,
-		"BEAM_SONOS=arc", "BEAM_SONOS_arc=127.0.0.9",
-		"BEAM_SONOS_bedroom=127.0.0.1")
+	h.ConfigTOML("default = 'den'\n[tv.den]\nkind = 'lg'\nhost = '127.0.0.9'\n[environment]\nBEAM_SONOS = 'arc'\n[speaker.arc]\nkind = 'sonos'\nhost = '127.0.0.9'\n[speaker.bedroom]\nkind = 'sonos'\nhost = '127.0.0.1'\n")
 	scene(t, h, "movie", "vol 20\n")
 
 	for _, tc := range []struct {
@@ -61,8 +60,7 @@ func TestSceneLaunchAndLinkedSpeakerSelection(t *testing.T) {
 	must(t, err)
 	t.Cleanup(func() { spk.Close() })
 	h = h.With(fmt.Sprintf("BEAM_SONOS_PORT=%d", spk.Port()))
-	h.Config("BEAM_TV=den", `BEAM_TV_den="lg `+tv.Host()+` speaker=bar"`,
-		`BEAM_SPEAKER_bar="sonos 127.0.0.1"`)
+	h.ConfigTOML("default = 'den'\n[tv.den]\nspeaker = 'bar'\nkind = 'lg'\nhost = '" + (tv.Host()) + "'\n[speaker.bar]\nkind = 'sonos'\nhost = '127.0.0.1'\n")
 	h.Beam("tv", "vol").Want(0, "volume:  12 \n", "Accept the pairing prompt on the TV...\n")
 	tv.Set(map[string]any{"clear": true})
 
@@ -122,9 +120,9 @@ func TestSceneDevModeRenewSelectsOnlyLGs(t *testing.T) {
 		return out
 	}
 	configure := func(defaultTV, other string) {
-		h.Config("BEAM_TV="+defaultTV, `BEAM_TV_den="`+other+`"`,
-			`BEAM_TV_lounge="lg 127.0.0.9"`, `BEAM_TV_office="lg 127.0.0.10"`,
-			`BEAM_TV_attic="lg 127.0.0.12"`, "BEAM_SONOS_kitchen=127.0.0.13")
+		kind, host, _ := strings.Cut(other, " ")
+		h.ConfigTOML(fmt.Sprintf("default = %q\n[tv.den]\nkind = %q\nhost = %q\n", defaultTV, kind, host) +
+			"[tv.lounge]\nkind = 'lg'\nhost = '127.0.0.9'\n[tv.office]\nkind = 'lg'\nhost = '127.0.0.10'\n[tv.attic]\nkind = 'lg'\nhost = '127.0.0.12'\n[speaker.kitchen]\nkind = 'sonos'\nhost = '127.0.0.13'\n")
 	}
 	const renewal = "Developer Mode session renewed (512:00:00 remaining)\n"
 	want := []string{"ResetDevModeSession.dev loungeToken1", "CheckDevModeSession.dev loungeToken1",
@@ -161,7 +159,7 @@ func TestSceneDevModeRenewSelectsOnlyLGs(t *testing.T) {
 func TestSceneSleepTimerForms(t *testing.T) {
 	t.Parallel()
 	h := contract.New(t)
-	h.Config("BEAM_TV=living", `BEAM_TV_living="lg 127.0.0.9"`)
+	h.ConfigTOML("default = 'living'\n[tv.living]\nkind = 'lg'\nhost = '127.0.0.9'\n")
 	h.Stub("systemd-run", "exit 0")
 	h.Stub("systemctl", "exit 0")
 	record := h.Path("run/beam-sleep/living.json")

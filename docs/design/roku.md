@@ -1,5 +1,7 @@
 # Roku: the plan for `rokutv`
 
+> This proposal predates the completed Go redesign and v0.11.0 TOML configuration. For a future implementation, use the current [driver guide](../../core/DRIVERS.md) and [TOML schema](../configuration.md); the protocol and simulator contract below remain historical design material.
+
 Roku support is [#13](https://github.com/eyadsibai/beam-tv/issues/13). Under the Go plan ([#81](https://github.com/eyadsibai/beam-tv/issues/81), [dependency-audit.md](../dependency-audit.md#44-migration-order)), new TV kinds go straight into `beam-core`, so there is never a Python `rokutv`. The order is:
 
 1. **Groundwork (done):** a simulator, [core/internal/sim/roku](../../core/internal/sim/roku/sim.go), and the contract below, [The contract](#the-contract). It was `tests/contract/test_roku.py`, which skipped while there was no `rokutv` and so was removed; its cases are kept here.

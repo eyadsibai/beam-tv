@@ -1,0 +1,338 @@
+package config
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"unicode/utf8"
+)
+
+// Legacy settings support is intentionally limited to the v0.11.0 converter.
+func legacyFile() string { return filepath.Join(ConfigDir(), "config") }
+
+// LegacyConfigExit signals a settings migration is required (EX_CONFIG).
+const LegacyConfigExit = 78
+
+type LegacyConfig struct{}
+
+func (LegacyConfig) Error() string {
+	return "the old settings format is no longer read; run: beam settings migrate (or: beam settings migrate --print)"
+}
+
+func requireTOML() error { return LegacyPendingAt(ConfigFile()) }
+
+// LegacyPendingAt checks an explicit logical user-config location, for profile readers.
+func LegacyPendingAt(path string) error {
+	old := filepath.Join(filepath.Dir(path), "config")
+	if _, err := os.Lstat(path); err == nil {
+		return nil
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return Unreadable{path, err}
+	}
+	if _, err := os.Lstat(old); err == nil {
+		return LegacyConfig{}
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return Unreadable{old, err}
+	}
+	return nil
+}
+
+// LegacyPending reports the temporary v0.11.0 conversion boundary.
+func LegacyPending() error { return requireTOML() }
+
+func legacySecretName(key string) bool {
+	upper := strings.ToUpper(key)
+	for _, part := range []string{"TOKEN", "PASSWORD", "PASSWD", "PASSPHRASE", "SECRET", "PRIVATE_KEY", "CLIENT_KEY", "ACCESS_KEY", "API_KEY", "APIKEY", "CREDENTIAL", "AUTHORIZATION", "SSH_PASS", "BEARER"} {
+		if strings.Contains(upper, part) {
+			return true
+		}
+	}
+	return upper == "KEY" || upper == "PIN" || upper == "PASS" || upper == "COOKIE" || strings.HasSuffix(upper, "_PIN")
+}
+
+func legacySecret(key, value string) bool {
+	if legacySecretName(key) {
+		return true
+	}
+	for _, word := range strings.Fields(value) {
+		if name, _, ok := strings.Cut(word, "="); ok && legacySecretName(name) {
+			return true
+		}
+		u, err := url.Parse(word)
+		if err != nil {
+			if strings.Contains(word, "://") {
+				return true
+			}
+			continue
+		}
+		if u.Host == "" {
+			continue
+		}
+		if u.User != nil {
+			return true
+		}
+		query, err := url.ParseQuery(u.RawQuery)
+		if err != nil {
+			return true
+		}
+		for k := range query {
+			if legacySecretName(k) || strings.Contains(strings.ToUpper(k), "KEY") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// convertLegacy is used only by the explicit converter. Test fixtures for
+// ordinary commands use TOML directly. The old source is never executed.
+func convertLegacy(path, text string) (string, []string, error) {
+	if !utf8.ValidString(text) {
+		return "", nil, NotUTF8{path, []byte(text)}
+	}
+	lines := map[string]int{}
+	for i, line := range linesAsRead(text) {
+		key, uses, ok := plainLine(line)
+		if !ok || len(uses) > 0 {
+			return "", nil, NotPlain{path, i + 1, "write the setting as a plain value before migrating"}
+		}
+		if key == "" {
+			continue
+		}
+		_, raw, _ := assignment([]rune(line))
+		if escapes(raw) {
+			return "", nil, NotPlain{path, i + 1, "write the setting as a plain value before migrating"}
+		}
+		lines[key] = i + 1
+	}
+	old := ParseSettings(text)
+	result := "# Converted by beam settings migrate. The original config is kept as a backup.\n"
+	// Arbitrary old comments can carry credentials or pairing codes.
+	// They remain in the untouched backup and are never sent to stdout.
+
+	var warnings []string
+	for _, key := range typedKeys(old) {
+		value := old.Value(key)
+		fail := func(why string) (string, []string, error) {
+			return "", nil, NotPlain{path, lines[key], why + ": " + key}
+		}
+		if legacySecret(key, value) {
+			return fail("move the secret to the environment or keys before migrating")
+		}
+		if _, ok := specFor(key); !ok && !environmentKey(key) {
+			return fail("move this process-only setting to the environment")
+		}
+		if spec, ok := specFor(key); ok {
+			if value == "" {
+				continue
+			}
+			if spec.kind == "apps" {
+				v, _ := legacyScalar(spec.kind, key, value)
+				if len(v.([]string)) == 0 {
+					continue
+				}
+			}
+		} else if parent, ok := namedPath(key); ok {
+			record := old.Record(key)
+			if record.Has("name") {
+				return fail("ambiguous named entry")
+			}
+			if parent[0] == "tv" && record.Value("speaker") == "" && record.Value("sonos") == "" {
+				record.Delete("speaker")
+				record.Delete("sonos")
+			}
+			if record.Has("sonos") {
+				if record.Value("speaker") == "" {
+					record.Set("speaker", record.Value("sonos"))
+				}
+				record.Delete("sonos")
+			}
+			for _, k := range record.Keys() {
+				if record.Value(k) == "" && fieldKind(parent[0], k) != "string" {
+					record.Delete(k)
+				}
+			}
+			next, err := checkedTOMLRecord(result, parent, NewDict(), record, false)
+			if err != nil {
+				return fail("cannot represent the setting as TOML")
+			}
+			result = next
+			continue
+		} else {
+			if environmentAlias(key) {
+				return fail("invalid named setting")
+			}
+			warnings = append(warnings, "kept "+key+" in [environment]")
+			switch key {
+			case "LGTV_HOST", "SAMSUNGTV_HOST", "ANDROIDTV_HOST", "CECTV_ADAPTER", "CAST_HOST", "BEAM_TV_HOST":
+				warnings = append(warnings, "saved address override "+key+" applies to directed commands; prefer setting it for one command")
+			}
+		}
+		next, err := editTOMLSetting(result, key, value, false)
+		if err != nil {
+			return fail("cannot represent the setting as TOML")
+		}
+		result = next
+	}
+	if _, err := parseTOML(path, result); err != nil {
+		return "", nil, err
+	}
+	return result, warnings, nil
+}
+
+// The file itself is created at the logical location. A managed directory
+// link would make that write land beside the managed source, so use --print.
+func legacyDestinationSafe(dest string) bool {
+	dir := filepath.Dir(dest)
+	if inNixStore(dir) {
+		return false
+	}
+	// HOME may have a system-managed alias (e.g. /var on macOS).
+	// Everything below it must be a real directory. For XDG locations
+	// outside HOME, inspect all their ancestors.
+	base, err := filepath.Abs(home())
+	if err != nil {
+		return false
+	}
+	dir, err = filepath.Abs(dir)
+	if err != nil {
+		return false
+	}
+	for dir != base && dir != filepath.Dir(dir) {
+		if isLink(dir) {
+			return false
+		}
+		dir = filepath.Dir(dir)
+	}
+	return true
+}
+
+func readLegacySource(source string) (string, fs.FileMode, error) {
+	// O_NONBLOCK prevents a non-regular source from hanging migration.
+	f, err := os.OpenFile(source, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return "", 0, err
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		return "", 0, err
+	}
+	if !st.Mode().IsRegular() {
+		return "", 0, fmt.Errorf("old settings at %s must be a regular file", source)
+	}
+	data, err := io.ReadAll(f)
+	if err != nil {
+		return "", 0, err
+	}
+	return string(data), st.Mode().Perm(), nil
+}
+
+// legacyPublish is the no-replacement publication boundary.
+var legacyPublish = os.Link
+
+// MigrateLegacy converts the old user config explicitly. Print mode has no
+// lock or filesystem writes and only reads that user's source file.
+func MigrateLegacy(printOnly bool, out, say io.Writer) error {
+	source, dest := legacyFile(), ConfigFile()
+	read := func() (string, fs.FileMode, error) {
+		return readLegacySource(source)
+	}
+
+	if !printOnly {
+		if !legacyDestinationSafe(dest) {
+			return fmt.Errorf("the destination is read-only; run: beam settings migrate --print")
+		}
+		unlock, err := lockSettings()
+		if err != nil {
+			return err
+		}
+		defer unlock()
+		if !legacyDestinationSafe(dest) {
+			return fmt.Errorf("the destination is read-only; run: beam settings migrate --print")
+		}
+		// Recover a staged file even if the interrupted converter had
+		// already published its complete document before being stopped.
+		if err := clearInterruptedWrites(dest); err != nil {
+			return err
+		}
+		if _, err := os.Lstat(dest); err == nil {
+			return fmt.Errorf("%s already exists; it is the settings file", dest)
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+	}
+	target := resolve(source)
+	before, mode, err := read()
+	if err != nil {
+		return err
+	}
+	if resolve(source) != target {
+		return fmt.Errorf("old settings changed meanwhile; try again")
+	}
+	result, warnings, err := convertLegacy(source, before)
+	if err != nil {
+		return err
+	}
+	if printOnly {
+		_, err = io.WriteString(out, result)
+		if err != nil {
+			return err
+		}
+	} else {
+		if err := os.MkdirAll(filepath.Dir(dest), 0o700); err != nil {
+			return fmt.Errorf("cannot write %s; run: beam settings migrate --print", dest)
+		}
+		if !legacyDestinationSafe(dest) {
+			return fmt.Errorf("the destination is read-only; run: beam settings migrate --print")
+		}
+		if err := clearInterruptedWrites(dest); err != nil {
+			return err
+		}
+		tmp, err := beside(dest, result, 0o600)
+		if err != nil {
+			return fmt.Errorf("cannot write %s; run: beam settings migrate --print", dest)
+		}
+		defer os.Remove(tmp)
+		f, err := os.OpenFile(tmp, os.O_WRONLY, 0)
+		if err != nil {
+			return err
+		}
+		syncErr := f.Sync()
+		closeErr := f.Close()
+		if syncErr != nil {
+			return syncErr
+		}
+		if closeErr != nil {
+			return closeErr
+		}
+		now, nowMode, err := read()
+		if err != nil || now != before || nowMode != mode || resolve(source) != target {
+			return fmt.Errorf("old settings changed meanwhile; try again")
+		}
+		if !legacyDestinationSafe(dest) {
+			return fmt.Errorf("the destination is read-only; run: beam settings migrate --print")
+		}
+		if err := legacyPublish(tmp, dest); err != nil {
+			return fmt.Errorf("cannot create %s without replacing it: %w", dest, err)
+		}
+		if dir, err := os.Open(filepath.Dir(dest)); err == nil {
+			_ = dir.Sync()
+			_ = dir.Close()
+		}
+		fmt.Fprintf(say, "beam: wrote %s; kept the old settings as a backup\n", dest)
+		if isLink(source) {
+			fmt.Fprintf(say, "beam: update your managed settings to use config.toml; the old link and its target are unchanged\n")
+		}
+	}
+	for _, warning := range warnings {
+		fmt.Fprintln(say, "beam: "+warning)
+	}
+	return nil
+}

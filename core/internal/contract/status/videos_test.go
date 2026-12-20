@@ -77,7 +77,7 @@ func TestVideos_TheFoldersInTheConfig(t *testing.T) {
 	h := newVideos(t)
 	h.video("Elsewhere/x.mkv", 1000, 3)
 	h.video("Videos/y.mkv", 2000, 3)
-	h.write(`BEAM_VIDEO_DIRS="` + h.Path("Elsewhere") + `:/nowhere"` + "\n")
+	h.write(fmt.Sprintf("video_dirs = [%q, '/nowhere']\n", h.Path("Elsewhere")))
 	if got, want := h.videoNames(), []string{"x.mkv"}; !slices.Equal(got, want) {
 		t.Errorf("%q, want %q", got, want)
 	}

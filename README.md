@@ -37,6 +37,8 @@ Beam is free and open source. It talks straight to your TVs and speakers over yo
 
 Install Beam with `brew install eyadsibai/tap/beam-tv` on macOS, `yay -S beam-tv-bin` on Arch or `nix profile install github:eyadsibai/beam-tv` with Nix. See [Install](#install) for other Linux distributions, the Mac app and building from source.
 
+If you are upgrading from an earlier version with a plain config, [convert it once](docs/configuration.md#upgrading-to-v0110) with `beam settings migrate` before using settings-dependent commands. The converter is available in v0.11.0 and will be removed in v0.12.0.
+
 Turn on your TVs and run `beam setup`: it finds your TVs and speakers in about 4 seconds, then pairs and names the one you pick. Run it again for each of the others. Then check which TV Beam controls when you don't name one.
 
 ```sh
@@ -48,7 +50,7 @@ If setup missed your TV, try its address directly with `beam setup <TV IP>`. Run
 
 ### Movie night in four lines
 
-Beam keeps your TV and speaker names in [one settings file](docs/configuration.md#configuration). A [scene](docs/using-beam.md#scenes) is a separate text file with one Beam command per line.
+Beam keeps your TV and speaker names in [one TOML settings file](docs/configuration.md#configuration), `~/.config/beam/config.toml`. A [scene](docs/using-beam.md#scenes) is a separate text file with one Beam command per line.
 
 For a TV with Plex installed, save these four lines in `~/.config/beam/scenes/movie`. Create the directory if needed and pick a comfortable volume for your room.
 
@@ -92,7 +94,7 @@ The same remote window on both desktops, and one in the terminal (`beam remote`)
 
 - **A touchpad for the TV's pointer** (LG). Drag to move, click to select. On Android TV, which has no pointer, swipes move the focus and a click is OK.
 - **Type on the TV from a real keyboard** (LG, Android TV), into the TV's search boxes. On LG, `gridtype` also types on Plex's, Prime Video's and Shahid's own letter grids by computer vision, in English and Arabic.
-- **Your favourite apps, one tap away** (LG, Samsung, Android TV). Pick them once (`BEAM_APPS="Netflix, YouTube, Shahid, Plex"`) and the Omarchy remote, the Mac app and `beam web` show the same buttons, only for the apps the current TV can open. `beam apps` says which; `beam apps --all` lists the apps on the TV (on Android TV, with network debugging set up; without it, only the apps Beam knows by name). [More](docs/using-beam.md#app-buttons-your-favourites).
+- **Your favourite apps, one tap away** (LG, Samsung, Android TV). Pick them once (`apps = ["Netflix", "YouTube", "Shahid", "Plex"]`) and the Omarchy remote, the Mac app and `beam web` show the same buttons, only for the apps the current TV can open. `beam apps` says which; `beam apps --all` lists the apps on the TV (on Android TV, with network debugging set up; without it, only the apps Beam knows by name). [More](docs/using-beam.md#app-buttons-your-favourites).
 - **YouTube** (LG, Samsung, Android TV). Play any video on the TV. The remote window searches YouTube, and a YouTube link pasted into any of its boxes (or the caster's, or `beam web`'s) opens in the TV's YouTube app (from its `t=` start time, on LG and Android TV), and on LG you also get the live position and seeking, and can show a search's results on the TV itself, full screen, to pick with the arrows (Shift+Enter in the remote, or `beam youtube search --on-tv "query"`). On an Android TV with network debugging, the position of whatever plays, in any app, and seeking.
 - **See the TV's screen from your desk** (LG, Android TV with network debugging). `beam shot` saves a screenshot of the TV, and `beam peek` opens a window that follows its screen.
 - **A sleep timer**. `beam tv off --in 45m` turns the TV off later, even after you close the terminal; the bar widget, the Mac app and the phone remote show it and can cancel it.

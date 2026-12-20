@@ -414,6 +414,6 @@ func TestPairs_ATVThatCant(t *testing.T) {
 	if acts := h.Acts(); len(acts) > 0 {
 		t.Errorf("done on the desktop: %q", acts)
 	}
-	h.Config("# none yet")
+	h.ConfigTOML("# none yet\n")
 	h.fed(nil, "pair").Want(1, "", "beam screen: no TV set up yet; run: beam setup\n")
 }

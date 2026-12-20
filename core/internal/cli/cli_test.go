@@ -41,7 +41,7 @@ func sandbox(t *testing.T, config string) string {
 	if err := os.MkdirAll(filepath.Join(dir, "scenes"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "config"), []byte(config), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "config.toml"), []byte(config), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	return home
@@ -185,7 +185,7 @@ func TestVolumeLevel(t *testing.T) {
 
 // Each formerly delegated command is resolved directly by the standalone dispatcher.
 func TestStandaloneDispatch(t *testing.T) {
-	setupBox(t, "BEAM_TV_sam=\"samsung 127.0.0.5\"\nBEAM_TV_kit=\"chromecast 127.0.0.4\"\nBEAM_TV_box=\"dlna 127.0.0.3\"\n")
+	setupBox(t, "[tv.sam]\nkind = 'samsung'\nhost = '127.0.0.5'\n[tv.kit]\nkind = 'chromecast'\nhost = '127.0.0.4'\n[tv.box]\nkind = 'dlna'\nhost = '127.0.0.3'\n")
 	bin := t.TempDir()
 	if err := os.WriteFile(filepath.Join(bin, "cast"), []byte("#!/bin/sh\nprintf '%s|%s|%s\\n' \"$BEAM_TV\" \"$1\" \"${2:-}\"\n"), 0o755); err != nil {
 		t.Fatal(err)
@@ -212,7 +212,7 @@ func TestStandaloneDispatch(t *testing.T) {
 
 // Both spellings of discovery must see the validated settings before searching.
 func TestDiscoverSettingsGuard(t *testing.T) {
-	setupBox(t, "BEAM_TV=sam\nBEAM_TV_sam='samsung 127.0.0.5'\nBEAM_NO_DISCOVERY=1\n")
+	setupBox(t, "default = 'sam'\n[tv.sam]\nkind = 'samsung'\nhost = '127.0.0.5'\n[discovery]\ndisabled = true\n")
 	// No network is used: setupBox replaces the search, and this stand-in only
 	// observes its environment. Model a caller relying on the saved guard.
 	t.Setenv("BEAM_NO_DISCOVERY", "")
@@ -264,9 +264,7 @@ func TestBeamPathSurvivesAnUpgrade(t *testing.T) {
 
 // beam tv uses the selected TV's command set and voice.
 func TestTVCommandByKind(t *testing.T) {
-	sandbox(t, "BEAM_TV=sam\nBEAM_TV_sam=\"samsung 127.0.0.5\"\nBEAM_TV_living=\"lg 127.0.0.8\"\n"+
-		"BEAM_TV_box=\"dlna 127.0.0.4\"\nBEAM_TV_lounge=\"androidtv 127.0.0.9\"\nBEAM_TV_kit=\"chromecast 127.0.0.3\"\n"+
-		"BEAM_TV_nowhere=\"chromecast\"\n")
+	sandbox(t, "default = 'sam'\n[tv.sam]\nkind = 'samsung'\nhost = '127.0.0.5'\n[tv.living]\nkind = 'lg'\nhost = '127.0.0.8'\n[tv.box]\nkind = 'dlna'\nhost = '127.0.0.4'\n[tv.lounge]\nkind = 'androidtv'\nhost = '127.0.0.9'\n[tv.kit]\nkind = 'chromecast'\nhost = '127.0.0.3'\n[tv.nowhere]\nkind = 'chromecast'\n")
 	t.Setenv("CAST_HOST", "")
 	cant := func(verb string) string {
 		return "beam: kit is a Google Cast device (kind chromecast): beam cast, vol, mute, and beam tv play, pause, " +
@@ -300,7 +298,7 @@ func TestTVCommandByKind(t *testing.T) {
 		{"kit", []string{"devmode"}, 1, "", cant("devmode")},
 		{"kit", []string{"frob"}, 1, "", cant("frob")},
 		{"kit", []string{"youtube"}, 1, "", "beam: usage: beam tv youtube <url|id>\n"},
-		{"nowhere", []string{"host"}, 1, "", "beam: set BEAM_TV_HOST=<ip> in " + config.ConfigFile() + " (or run: beam setup)\n"},
+		{"nowhere", []string{"host"}, 1, "", "beam: set the TV's host in " + config.ConfigFile() + " (or run: beam setup)\n"},
 	} {
 		t.Setenv("BEAM_TV", c.tv)
 		code, out, errs, _ := runBeam(t, append([]string{"tv"}, c.args...)...)
@@ -349,7 +347,7 @@ func TestStatusHelpers(t *testing.T) {
 
 // A command gets its line in the log, preserving the existing component and redaction.
 func TestMainLogsTheCommand(t *testing.T) {
-	home := sandbox(t, "BEAM_TV_living=\"lg 127.0.0.1 mac=aa:bb:cc:dd:ee:ff\"\n")
+	home := sandbox(t, "[tv.living]\nmac = 'aa:bb:cc:dd:ee:ff'\nkind = 'lg'\nhost = '127.0.0.1'\n")
 	log := filepath.Join(home, "state", "beam", "beam.log")
 	stderr := os.Stderr
 	devnull, _ := os.Open(os.DevNull)

@@ -31,13 +31,17 @@ func TestSetupOfAnotherSamsungAtTheAddress(t *testing.T) {
 			if c.mac != "" {
 				den += " mac=" + c.mac
 			}
-			setupBox(t, "BEAM_TV=den\nBEAM_TV_den='"+den+"'\n", discover.Device{IP: tv.Host(), Kind: "samsung", Name: "Hall"})
+			conf := "default = 'den'\n[tv.den]\nkind = 'samsung'\nhost = '" + tv.Host() + "'\n"
+			if c.mac != "" {
+				conf += "mac = '" + c.mac + "'\n"
+			}
+			setupBox(t, conf, discover.Device{IP: tv.Host(), Kind: "samsung", Name: "Hall"})
 			code, out, errs, _ := runBeam(t, "setup")
 			if code != 0 || !strings.Contains(errs, "setting up Hall ("+tv.Host()+") as "+c.as+"\n") ||
 				strings.Contains(errs, otherTV) != (c.as != "den") {
 				t.Errorf("exit %d\n%s\n%s", code, out, errs)
 			}
-			_, all := config.TVs(config.ParseSettings(configNow(t)))
+			_, all := config.TVs(readTestSettings(t, configNow(t)))
 			got := map[string]string{}
 			for n, tv := range all {
 				got[n] = config.FormatTV(tv)
@@ -49,7 +53,7 @@ func TestSetupOfAnotherSamsungAtTheAddress(t *testing.T) {
 			if len(got) != len(want) || got["den"] != want["den"] || got[c.as] != want[c.as] {
 				t.Errorf("the TVs saved: %q, not %q\n%s", got, want, configNow(t))
 			}
-			if s := config.ParseSettings(configNow(t)); s.Value("BEAM_TV") != c.as {
+			if s := readTestSettings(t, configNow(t)); s.Value("BEAM_TV") != c.as {
 				t.Errorf("the current TV is %q", s.Value("BEAM_TV"))
 			}
 		})
@@ -66,7 +70,7 @@ func TestSavedAsNeverAsksALineOfAnotherKind(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer tv.Close()
-	s := config.ParseSettings("BEAM_TV_hall='samsung " + tv.Host() + " mac=02:00:00:00:00:31'\n")
+	s := readTestSettings(t, "[tv.hall]\nkind = 'samsung'\nhost = '"+tv.Host()+"'\nmac = '02:00:00:00:00:31'\n")
 	got, others := savedAs(t.Context(), s, discover.Device{IP: tv.Host(), Kind: "lg"})
 	if got != "hall" || others != nil {
 		t.Errorf("%q %q", got, others)

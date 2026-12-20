@@ -54,8 +54,13 @@ func Main(args []string, library Library, play func(s *Service, stateDir string)
 	c := &command{stdin: os.Stdin, stdout: os.Stdout, stderr: os.Stderr, library: library, stateDir: stateDir()}
 	if err := c.run(args, play); err != nil {
 		fmt.Fprintf(os.Stderr, "cast: %s\n", beamlog.HideSecrets(err.Error()))
-		tool.End(1, err.Error())
-		return 1
+		code := 1
+		var legacy config.LegacyConfig
+		if errors.As(err, &legacy) {
+			code = config.LegacyConfigExit
+		}
+		tool.End(code, err.Error())
+		return code
 	}
 	tool.End(0, "")
 	return 0
@@ -91,6 +96,11 @@ func (c *command) run(args []string, play func(*Service, string) player) error {
 		return nil
 	}
 	cmd, args := args[0], args[1:]
+	if cmd != "quit" {
+		if err := config.LegacyPending(); err != nil {
+			return err
+		}
+	}
 	switch cmd {
 	case "videos":
 		return c.videos()

@@ -15,7 +15,7 @@ import (
 func TestBeamCastAndAddKeepTheLinkOnStdin(t *testing.T) {
 	t.Parallel()
 	h := contract.New(t)
-	h.Config("BEAM_TV=living", `BEAM_TV_living="lg 127.0.0.20"`)
+	h.ConfigTOML("default = 'living'\n[tv.living]\nkind = 'lg'\nhost = '127.0.0.20'\n")
 	const link = "https://example.com/watch?v=dQw4w9WgXcQ&token=s3cret-t0ken"
 	h.Stub("cast", `printf 'cast %s|%s\n' "$*" "$(cat)" >>"$HOME/calls"`)
 	for _, action := range []string{"play", "add"} {

@@ -10,7 +10,7 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 )
 
-// The favourites (BEAM_APPS), which of them a TV can open, and what to call the app on its
+// The favourites (apps in config.toml), which of them a TV can open, and what to call the app on its
 // screen: beam apps and the status's app_name. tvapps.py's, which this replaced.
 
 // DefaultFavourites are the favourites when BEAM_APPS is unset or empty.
@@ -19,17 +19,23 @@ var DefaultFavourites = []string{"Netflix", "YouTube", "Prime Video", "Plex"}
 // ParseFavourites is BEAM_APPS ("Netflix, YouTube, Shahid") as a list: split at commas, its
 // spacing tidied, the same app (any case) once; with none, DefaultFavourites.
 func ParseFavourites(text string) []string {
-	var out []string
+	out := NormalizeFavourites(strings.Split(text, ","))
+	if len(out) == 0 {
+		return append([]string(nil), DefaultFavourites...)
+	}
+	return out
+}
+
+// NormalizeFavourites keeps a typed TOML list in order, including an explicit empty list.
+func NormalizeFavourites(names []string) []string {
+	out := []string{}
 	seen := map[string]bool{}
-	for _, part := range strings.Split(text, ",") {
+	for _, part := range names {
 		name := strings.Join(py.Fields(part), " ")
 		if key := py.Lower(name); name != "" && !seen[key] {
 			seen[key] = true
 			out = append(out, name)
 		}
-	}
-	if out == nil {
-		return append([]string(nil), DefaultFavourites...)
 	}
 	return out
 }
@@ -141,7 +147,7 @@ func Check(names []string, tv *TV, listed []Listed, checked bool) *py.Object {
 			case LooksLikePackage(name):
 				can(name)
 			default:
-				row.Set("reason", "not an app Beam knows on Android TV; put its package name in BEAM_APPS")
+				row.Set("reason", "not an app Beam knows on Android TV; add its package name to apps in config.toml")
 			}
 		case listed != nil:
 			var ids []string

@@ -20,7 +20,7 @@ func TestAnAddressTheConfigCantTakeIsInTheLog(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(config.ConfigFile()), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	const conf = "if false; then\nBEAM_TV_a='androidtv 192.0.2.1'\nfi\n"
+	const conf = "unknown_setting = 'fixture-private-value'\n"
 	if err := os.WriteFile(config.ConfigFile(), []byte(conf), 0o600); err != nil {
 		t.Fatal(err)
 	}

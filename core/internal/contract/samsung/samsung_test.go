@@ -76,19 +76,19 @@ func newUnpaired(t *testing.T) *home {
 // tv is the config: living, the current TV, at this address, with the simulator's MAC saved.
 func (h *home) tv(host string) {
 	h.t.Helper()
-	h.Config("BEAM_TV=living", `BEAM_TV_living="samsung `+host+" mac="+mac+`"`)
+	h.ConfigTOML("default = 'living'\n[tv.living]\nmac = '" + (mac) + "'\nkind = 'samsung'\nhost = '" + (host) + "'\n")
 }
 
 // noMAC is the config before the TV's MAC was saved.
 func (h *home) noMAC() {
 	h.t.Helper()
-	h.Config("BEAM_TV=living", `BEAM_TV_living="samsung `+h.host+`"`)
+	h.ConfigTOML("default = 'living'\n[tv.living]\nkind = 'samsung'\nhost = '" + (h.host) + "'\n")
 }
 
 // speaker is the config with a speaker linked to the TV, which nobody answers at.
 func (h *home) speaker() {
 	h.t.Helper()
-	h.Config("BEAM_TV=living", `BEAM_TV_living="samsung `+h.host+" mac="+mac+` speaker=den"`, `BEAM_SPEAKER_den="heos `+nowhere+`"`)
+	h.ConfigTOML("default = 'living'\n[tv.living]\nmac = '" + (mac) + "'\nspeaker = 'den'\nkind = 'samsung'\nhost = '" + (h.host) + "'\n[speaker.den]\nkind = 'heos'\nhost = '" + (nowhere) + "'\n")
 }
 
 // with is the home with these variables set too, and input with this to read on stdin.
@@ -154,7 +154,7 @@ func (h *home) read(path string) string {
 	return string(b)
 }
 
-const config = "config/beam/config"
+const config = "config/beam/config.toml"
 
 // token is where a TV's token is kept.
 func token(tv string) string { return "config/beam/keys/" + tv + ".samsung-token" }

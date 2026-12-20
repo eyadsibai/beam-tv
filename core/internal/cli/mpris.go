@@ -12,6 +12,8 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
 )
 
+var runMpris = mpris.Run
+
 // beam mpris: the media keys (internal/mpris), for the TV beam means (-t, BEAM_TV) and the
 // speaker linked to it. It runs beam and the sibling caster executable.
 func (b *beam) mpris(args []string) int {
@@ -27,7 +29,8 @@ func (b *beam) mpris(args []string) int {
 	}
 	// Settings that aren't plain values: said, as by every command (never run as shell)
 	var notPlain config.NotPlain
-	if err := b.settingsReady(); err != nil {
+	snapshot, err := config.ReadDispatchSettings()
+	if err != nil {
 		if errors.As(err, &notPlain) {
 			fmt.Fprintln(b.stderr, "beam mpris: "+err.Error())
 			b.logErr = notPlain.ForLog()
@@ -44,22 +47,21 @@ func (b *beam) mpris(args []string) int {
 		os.Setenv("BEAM_SONOS", b.wantSp)
 	}
 	kind, speaker := "lg", false // lg with no TV set up, as tvcommon.tv_brand
-	if s, err := config.Settings(); err == nil {
-		tv, err := config.ResolveTV(b.wantTV, s)
-		if err == nil && tv != nil && tv.Value("kind") != "" {
-			kind = tv.Value("kind")
+	s := snapshot.Values
+	tv, err := config.ResolveTV(b.wantTV, s)
+	if err == nil && tv != nil && tv.Value("kind") != "" {
+		kind = tv.Value("kind")
+	}
+	if err == nil {
+		wantSp := b.wantSp
+		if wantSp == "" {
+			wantSp = s.Value("BEAM_SPEAKER")
 		}
-		if err == nil {
-			wantSp := b.wantSp
-			if wantSp == "" {
-				wantSp = s.Value("BEAM_SPEAKER")
-			}
-			if wantSp == "" {
-				wantSp = s.Value("BEAM_SONOS")
-			}
-			spk, err := config.ResolveSpeaker(wantSp, tv, s, false)
-			speaker = err == nil && spk != nil && spk.Value("host") != ""
+		if wantSp == "" {
+			wantSp = s.Value("BEAM_SONOS")
 		}
+		spk, err := config.ResolveSpeaker(wantSp, tv, s, false)
+		speaker = err == nil && spk != nil && spk.Value("host") != ""
 	}
 	if k, ok := map[string]string{"lgtv": "lg", "samsungtv": "samsung", "other": "dlna"}[kind]; ok {
 		kind = k
@@ -72,7 +74,7 @@ func (b *beam) mpris(args []string) int {
 	if st, err := os.Stat(cast); err != nil || st.IsDir() || st.Mode()&0o111 == 0 {
 		cast = lookPath("cast")
 	}
-	return mpris.Run(args, mpris.Options{Stdout: b.stdout, Stderr: b.stderr, Beam: beam, Cast: cast, Kind: kind,
+	return runMpris(args, mpris.Options{Stdout: b.stdout, Stderr: b.stderr, Beam: beam, Cast: cast, Kind: kind,
 		Speaker: speaker})
 }
 

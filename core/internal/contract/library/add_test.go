@@ -60,24 +60,24 @@ func TestAdd_APasswordIsSentAsTyped(t *testing.T) {
 func TestAdd_JellyfinWithTheUserGiven(t *testing.T) {
 	l := newLibraries(t)
 	l.beam(l.h.Input(password+"\n"), "add", "jellyfin", l.jf.URL+"/", "--user", user, "--name", "films").Want(0, added("Home", "films", l.configPath()), "")
-	wantEqual(t, "config", l.config(), "BEAM_LIBRARY_films='jellyfin "+l.jf.URL+" user=u1 server=jf-1'\n")
+	wantEqual(t, "config", l.config(), libraryTOML("films", "jellyfin", l.jf.URL, "u1", "jf-1"))
 }
 
 func TestAdd_JellyfinWithAnAPIKey(t *testing.T) {
 	l := newLibraries(t)
 	l.beam(l.h.Input(paste), "add", "jellyfin", l.jf.URL, "--api-key").Want(0, added("Home", "jellyfin", l.configPath()), keyAsks)
-	wantEqual(t, "config", l.config(), "BEAM_LIBRARY_jellyfin='jellyfin "+l.jf.URL+" server=jf-1'\n")
+	wantEqual(t, "config", l.config(), libraryTOML("jellyfin", "jellyfin", l.jf.URL, "", "jf-1"))
 	l.wantToken("jellyfin", object{"url": l.jf.URL, "token": token})
 	wantEqual(t, "requests for API key", l.jf.paths(), []string{"/System/Info"})
 	l.beam(l.h.Input(paste), "add", "jellyfin", l.jf.URL, "--api-key", "--user", "ALICE").Want(0, added("Home", "jellyfin", l.configPath()), keyAsks)
-	wantEqual(t, "config for named user", l.config(), "BEAM_LIBRARY_jellyfin='jellyfin "+l.jf.URL+" user=u1 server=jf-1'\n")
+	wantEqual(t, "config for named user", l.config(), libraryTOML("jellyfin", "jellyfin", l.jf.URL, "", "jf-1")+"user = 'u1'\n")
 	l.beam(l.h.Input(paste), "add", "jellyfin", l.jf.URL, "--api-key", "--user", "carol").Want(1, "", keyAsks+"beam: no user called 'carol' on that server\n")
 }
 
 func TestAdd_Plex(t *testing.T) {
 	l := newLibraries(t)
 	l.beam(l.h.Input(paste), "add", "plex", l.px.URL+"/").Want(0, added("Plexy", "plex", l.configPath()), plexAsks)
-	wantEqual(t, "config", l.config(), "BEAM_LIBRARY_plex='plex "+l.px.URL+" server=px-1'\n")
+	wantEqual(t, "config", l.config(), libraryTOML("plex", "plex", l.px.URL, "", "px-1"))
 	requests := l.px.requests()
 	var addresses []string
 	for _, r := range requests {
@@ -109,7 +109,7 @@ func TestAdd_AServerUnderAPathWithNoNameOrID(t *testing.T) {
 	l.jf.say("/jelly/System/Info", reply{status: 200, body: object{}})
 	l.jf.say("/jelly/Users/AuthenticateByName", reply{status: 200, body: object{"AccessToken": token}})
 	l.beam(l.h.Input(signIn), "add", "jellyfin", l.jf.URL+"/jelly/").Want(0, added("Jellyfin", "jellyfin", l.configPath()), "")
-	wantEqual(t, "config", l.config(), "BEAM_LIBRARY_jellyfin='jellyfin "+l.jf.URL+"/jelly'\n")
+	wantEqual(t, "config", l.config(), libraryTOML("jellyfin", "jellyfin", l.jf.URL+"/jelly", "", ""))
 }
 
 func TestAdd_WhatTheServerRefusesSavesNothing(t *testing.T) {
@@ -210,7 +210,7 @@ func TestAdd_AgainForTheSameServerKeepsItsPlaces(t *testing.T) {
 	l.writeJSON(l.positionsPath(), all)
 	l.add("px")
 	wantEqual(t, "positions", decodeObject(t, l.read(l.positionsPath())), all)
-	l.h.Config("BEAM_LIBRARY_px='plex " + l.px.URL + "'")
+	l.h.ConfigTOML("[library.px]\nkind = 'plex'\nurl = '" + (l.px.URL) + "'\n")
 	l.add("px")
 	wantEqual(t, "positions for pre-ID library", decodeObject(t, l.read(l.positionsPath())), all)
 	l.px.say("/", reply{body: func(a asked) any {
@@ -225,7 +225,7 @@ func TestAdd_AgainForTheSameServerKeepsItsPlaces(t *testing.T) {
 	if err != nil || info.Mode().Perm() != 0o600 {
 		t.Errorf("positions should have mode 0600 (%v)", err)
 	}
-	wantEqual(t, "new server config", l.config(), "BEAM_LIBRARY_px='plex "+l.px.URL+" server=px-2'\n")
+	wantEqual(t, "new server config", l.config(), libraryTOML("px", "plex", l.px.URL, "", "px-2"))
 }
 
 func TestAdd_AReadOnlyConfigThatSetsIt(t *testing.T) {
@@ -233,7 +233,7 @@ func TestAdd_AReadOnlyConfigThatSetsIt(t *testing.T) {
 		t.Skip("root can write a read-only file")
 	}
 	l := newLibraries(t)
-	line := "BEAM_LIBRARY_px='plex " + l.px.URL + " server=px-1'\n"
+	line := libraryTOML("px", "plex", l.px.URL, "", "px-1")
 	store := l.h.Path("store/config")
 	l.write(store, line)
 	for path, mode := range map[string]os.FileMode{store: 0o444, filepath.Dir(store): 0o555} {

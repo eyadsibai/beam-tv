@@ -865,7 +865,7 @@ func TestPairWithAnAddress(t *testing.T) {
 		t.Errorf("not an AddressPairer: exit %d, %q", code, errOut.String())
 	}
 	// the address of another TV that's set up: how to pair that one
-	sandbox(t, "BEAM_TV=living\nBEAM_TV_living=\"samsung 127.0.0.8\"\nBEAM_TV_bedroom=\"androidtv 127.0.0.9\"\n")
+	sandbox(t, "default = 'living'\n[tv.living]\nkind = 'samsung'\nhost = '127.0.0.8'\n[tv.bedroom]\nkind = 'androidtv'\nhost = '127.0.0.9'\n")
 	s, err := config.Settings()
 	if err != nil {
 		t.Fatal(err)
@@ -885,7 +885,7 @@ func TestPairWithAnAddress(t *testing.T) {
 // TV's alone) and beam apps (the favourites) are beam's own. beam launch is no beam command,
 // whatever the TV: Go says so.
 func TestCECNotTheToolsCommands(t *testing.T) {
-	sandbox(t, "BEAM_TV=desk\nBEAM_TV_desk=\"cec auto\"\n")
+	sandbox(t, "default = 'desk'\n[tv.desk]\nkind = 'cec'\nhost = 'auto'\n")
 	var launchOut, launchErr bytes.Buffer
 	b := &beam{stdout: &launchOut, stderr: &launchErr}
 	if code := b.run(context.Background(), []string{"launch", "x"}); code != 1 || launchOut.String() != "" ||
@@ -899,7 +899,7 @@ func TestCECNotTheToolsCommands(t *testing.T) {
 	}{
 		{[]string{"youtube", "search", "--on-tv", "x"}, 2, "", "beam: YouTube search on the TV isn't supported for cec TVs " +
 			"(LG only); without --on-tv it lists the results here\n"},
-		{[]string{"desk", "apps"}, 0, "favourites (BEAM_APPS) on desk (cec)\n" +
+		{[]string{"desk", "apps"}, 0, "favourites (apps) on desk (cec)\n" +
 			"  --  Netflix          HDMI-CEC can't open apps\n  --  YouTube          HDMI-CEC can't open apps\n" +
 			"  --  Prime Video      HDMI-CEC can't open apps\n  --  Plex             HDMI-CEC can't open apps\n", ""},
 	} {

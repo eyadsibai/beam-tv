@@ -119,7 +119,7 @@ func TestStartedForATVAndSpeaker(t *testing.T) {
 func TestTVNameBeforeMCP(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	f.Config("BEAM_TV=living", `BEAM_TV_living="lg 127.0.0.1"`, `BEAM_TV_bedroom="lg 127.0.0.2"`)
+	f.ConfigTOML("default = 'living'\n[tv.living]\nkind = 'lg'\nhost = '127.0.0.1'\n[tv.bedroom]\nkind = 'lg'\nhost = '127.0.0.2'\n")
 	c := f.client("bed")
 	c.ok("power_off", nil)
 	f.last("-t", "bedroom", "tv", "off")
@@ -141,14 +141,14 @@ func TestTVNamedInCallBeatsOneThatIsGone(t *testing.T) {
 func TestStartsWithABrokenConfig(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	f.Config("if then (")
+	f.ConfigTOML("if then (")
 	f.client().ok("list_tvs", nil)
 }
 
 func TestOneRequestThenEOFStillGetsTheReply(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	f.Config(`BEAM_TV_a="lg 127.0.0.1"`)
+	f.ConfigTOML("[tv.a]\nkind = 'lg'\nhost = '127.0.0.1'\n")
 	msg := string(encode(t, object{"jsonrpc": rpcVersion, "id": 1, "method": "tools/call", "params": object{"name": "list_tvs"}}))
 	for _, suffix := range []string{"\n", ""} {
 		r := f.Input(msg + suffix).Beam("mcp")
@@ -263,7 +263,7 @@ func realLG(t *testing.T, f *fixture, current string) *contract.Sim {
 	sim := contract.NewSim(t, func() (contract.Simulator, error) {
 		return lg.Start(lg.Options{Host: contract.Loopback(t, lg.Ports...)})
 	})
-	f.Config("BEAM_TV="+current, `BEAM_TV_living="lg `+sim.Host()+`"`, `BEAM_TV_bedroom="lg 127.0.0.9"`)
+	f.ConfigTOML("default = '" + (current) + "'\n[tv.living]\nkind = 'lg'\nhost = '" + (sim.Host()) + "'\n[tv.bedroom]\nkind = 'lg'\nhost = '127.0.0.9'\n")
 	return sim
 }
 
@@ -324,7 +324,7 @@ func TestGoneCurrentTVDoesNotStopANamedTVOrScene(t *testing.T) {
 func TestMCPActualToolFailuresStayPrivateInTheLog(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	f.Config("BEAM_TV_living='lg 127.0.0.1'")
+	f.ConfigTOML("[tv.living]\nkind = 'lg'\nhost = '127.0.0.1'\n")
 	f.Stub("yt-dlp", `IFS= read -r query; printf 'ERROR: %s\n' "$query" >&2; exit 1`)
 	c := f.launch(f.Home)
 	same(t, c.result("initialize", object{

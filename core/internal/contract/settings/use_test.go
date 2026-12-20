@@ -19,7 +19,7 @@ func TestUse_ItChangesOneLineAndKeepsTheRest(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.Beam("use", "bedroom").Want(0, "commands now go to bedroom\n", "")
-	h.wantConf(strings.Replace(usual, "BEAM_TV=living\n", "BEAM_TV=bedroom\n", 1))
+	h.wantConf(strings.Replace(usual, "default = 'living'\n", "default = 'bedroom'\n", 1))
 	if m := h.mode(configFile); m != 0o640 {
 		t.Errorf("the config's mode is %o, want 640", m)
 	}
@@ -27,7 +27,7 @@ func TestUse_ItChangesOneLineAndKeepsTheRest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(entries) != 1 || entries[0].Name() != "config" { // no half-written file left
+	if len(entries) != 1 || entries[0].Name() != "config.toml" { // no half-written file left
 		t.Errorf("config/beam has %v", entries)
 	}
 	if h.exists(learnedFile) {
@@ -40,15 +40,15 @@ func TestUse_ItChangesOneLineAndKeepsTheRest(t *testing.T) {
 
 func TestUse_TheStartOfANameOrTheNameAsPeopleWriteIt(t *testing.T) {
 	h := newHome(t)
-	h.write(strings.Replace(usual, "BEAM_TV_bed2", "BEAM_TV_living_room", 1), nil)
+	h.write(strings.Replace(usual, "[tv.bed2]", "[tv.living_room]", 1), nil)
 	for _, c := range []struct{ word, name string }{{"bedr", "bedroom"}, {"Living Room", "living_room"},
 		{"living", "living"}, {"LIVING_R", "living_room"}} {
 		h.Beam("use", c.word).Want(0, "commands now go to "+c.name+"\n", "")
-		if !strings.Contains(h.conf(), "\nBEAM_TV="+c.name+"\n") {
+		if !strings.Contains(h.conf(), "\ndefault = '"+c.name+"'\n") {
 			t.Errorf("beam use %q: the config is %q", c.word, h.conf())
 		}
 	}
-	h.write(`BEAM_TV_the_television_in_the_lo="lg 127.0.0.20"`+"\n", nil) // setup cuts a name at 24 letters
+	h.write("[tv.the_television_in_the_lo]\nkind = 'lg'\nhost = '127.0.0.20'\n", nil) // setup cuts a name at 24 letters
 	h.Beam("use", "The television in the lobby").Want(0, "commands now go to the_television_in_the_lo\n", "")
 }
 
@@ -76,9 +76,9 @@ func TestUse_Usage(t *testing.T) {
 func TestUse_ItPutsRightACurrentTVThatsGone(t *testing.T) {
 	// Every other command stops with a current TV that's gone
 	h := newHome(t)
-	h.write(strings.Replace(usual, "BEAM_TV=living", "BEAM_TV=garage", 1), nil)
+	h.write(strings.Replace(usual, "default = 'living'", "default = 'garage'", 1), nil)
 	h.Beam("use", "bed2").Want(0, "commands now go to bed2\n", "")
-	h.wantConf(strings.Replace(usual, "BEAM_TV=living", "BEAM_TV=bed2", 1))
+	h.wantConf(strings.Replace(usual, "default = 'living'", "default = 'bed2'", 1))
 	h.Beam("-t", "garage", "use", "living").Want(0, "commands now go to living\n", "")
 	h.wantConf(usual)
 	h.With("BEAM_TV=garage").Beam("use", "living").Want(0, "commands now go to living\n", "")
@@ -86,25 +86,19 @@ func TestUse_ItPutsRightACurrentTVThatsGone(t *testing.T) {
 
 func TestUse_ASettingWrittenTwiceOrCommentedOut(t *testing.T) {
 	h := newHome(t)
-	tvAB := `BEAM_TV_a="lg 127.0.0.20"` + "\n" + `BEAM_TV_b="lg 127.0.0.21"` + "\n"
+	tvAB := "[tv.a]\nkind = 'lg'\nhost = '127.0.0.20'\n[tv.b]\nkind = 'lg'\nhost = '127.0.0.21'\n"
+	invalid := "default = 'a'\ndefault = 'a'\n" + tvAB
+	h.write(invalid, nil)
+	h.Beam("use", "b").WantMatch(2, "", ".*invalid TOML settings\n")
+	h.wantConf(invalid)
 	for _, c := range []struct{ before, after string }{
-		{"BEAM_TV=a\nX=1\n  export BEAM_TV=a\n", "BEAM_TV=b\nX=1\n"}, // every one counts
-		{"# BEAM_TV=a\nX=1\n", "BEAM_TV=b\nX=1\n"},                   // an example: used in its place
-		{"# BEAM_TV=x\nBEAM_TV=a\n", "# BEAM_TV=x\nBEAM_TV=b\n"},
-		{"X=1", "X=1\nBEAM_TV=b\n"}, // no line of it: the last one
+		{"# default = 'a'\n", "# default = 'a'\ndefault = 'b'\n"},
+		{"# default = 'x'\ndefault = 'a'\n", "# default = 'x'\ndefault = 'b'\n"},
+		{"", "default = 'b'\n"},
 	} {
-		ends := strings.HasSuffix(c.before, "\n")
-		if ends {
-			h.write(c.before+tvAB, nil)
-		} else {
-			h.write(tvAB+c.before, nil)
-		}
+		h.write(c.before+tvAB, nil)
 		h.Beam("use", "b").Want(0, "commands now go to b\n", "")
-		if ends {
-			h.wantConf(c.after + tvAB)
-		} else {
-			h.wantConf(tvAB + c.after)
-		}
+		h.wantConf(c.after + tvAB)
 	}
 }
 
@@ -119,7 +113,7 @@ func TestUse_ALinkedConfigIsWrittenThrough(t *testing.T) {
 	if fi, err := os.Lstat(h.Path(configFile)); err != nil || fi.Mode()&os.ModeSymlink == 0 {
 		t.Errorf("the config isn't a link any more: %v", err)
 	}
-	if got, want := h.read("dotfiles"), strings.Replace(usual, "BEAM_TV=living", "BEAM_TV=bed2", 1); got != want {
+	if got, want := h.read("dotfiles"), strings.Replace(usual, "default = 'living'", "default = 'bed2'", 1); got != want {
 		t.Errorf("the file linked to is %q, want %q", got, want)
 	}
 }
@@ -130,15 +124,15 @@ func TestUse_WithoutAConfigItMakesOne(t *testing.T) {
 	h.mkdir("state/beam", 0o700)
 	h.File(learnedFile, `BEAM_TV_den="dlna 127.0.0.50"`+"\n", 0o600)
 	h.Beam("use", "den").Want(0, "commands now go to den\n", "")
-	h.wantConf("BEAM_TV=den\n")
-	if m := h.mode(configFile); m != 0o644 {
-		t.Errorf("the config's mode is %o, want 644", m)
+	h.wantConf("default = 'den'\n")
+	if m := h.mode(configFile); m != 0o600 {
+		t.Errorf("the config's mode is %o, want 600", m)
 	}
 }
 
 func TestUse_AReadOnlyConfigLearnsBesideIt(t *testing.T) {
 	h := newHome(t)
-	text := strings.Replace(usual, "BEAM_TV=living\n", "", 1)
+	text := strings.Replace(usual, "default = 'living'\n", "", 1)
 	real := h.readOnly(text, nil)
 	h.Beam("use", "bed2").Want(0, "commands now go to bed2\n", "")
 	if got := readAbs(t, real); got != text {
@@ -196,7 +190,7 @@ func TestUse_OneChangeAtATime(t *testing.T) {
 	h.wantConf(usual)
 	must(t, syscall.Flock(int(lock.Fd()), syscall.LOCK_UN))
 	p.Wait().Want(0, "commands now go to bed2\n", "")
-	h.wantConf(strings.Replace(usual, "BEAM_TV=living", "BEAM_TV=bed2", 1))
+	h.wantConf(strings.Replace(usual, "default = 'living'", "default = 'bed2'", 1))
 }
 
 func TestUse_ChangesSideBySideAllLand(t *testing.T) {
@@ -214,8 +208,8 @@ func TestUse_ChangesSideBySideAllLand(t *testing.T) {
 		}
 	}
 	text := h.conf()
-	for _, line := range []string{"BEAM_TV=bedroom", "BEAM_TV_bed2='samsung 127.0.0.31 speaker=den'",
-		"BEAM_TV_living='lg 127.0.0.20 mac=aa:bb:cc:dd:ee:ff'", "BEAM_LOG_DEBUG=1", "DLNA_PORT=8765"} {
+	for _, line := range []string{"default = 'bedroom'", "[tv.bed2]\nkind = 'samsung'\nhost = '127.0.0.31'\n# [tv.attic]\nspeaker = 'den'",
+		"[tv.living]\nmac = 'aa:bb:cc:dd:ee:ff' # the big one\nkind = 'lg'\nhost = '127.0.0.20'", "debug = true", "dlna_port = 8765"} {
 		if !strings.Contains(text, "\n"+line+"\n") {
 			t.Errorf("the config has no %q line: %q", line, text)
 		}

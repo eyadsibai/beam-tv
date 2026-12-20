@@ -51,10 +51,6 @@ type voice struct {
 	// noAppList is a kind the bash beam's apps --all knew can't list its apps: it said so
 	// without connecting.
 	noAppList bool
-	// noHost is what the wrapper's "set BEAM_TV_HOST=<...>" names, for a TV with no address:
-	// "" is "ip".
-	noHost string
-
 	// The rest is for a kind whose function ran the dlna tool (dlna_tv), which said nothing
 	// of its own but what the tool said.
 
@@ -134,7 +130,6 @@ var voices = map[string]voice{
 		wrapper: "%[1]s is set up for casting only (kind dlna): beam cast, vol, mute work; '%[2]s' doesn't",
 		wraps: map[string]bool{"status": true, "host": true, "vol": true, "volume": true, "mute": true, "unmute": true,
 			"cast": true},
-		noHost:       "tv ip",
 		noAppList:    true,
 		levelOnly:    true,
 		joinedVolume: true,
@@ -243,7 +238,7 @@ Network debugging is Android's developer interface over Wi-Fi. Turn on Developer
 It needs adb (platform-tools). Beam keeps adb=1 on the TV's line; adb keeps its key in ~/.android.
 
 Not available on Android TV: notify (Android TV shows no pop-up for a notification posted
-from outside an app), screen on/off, gridtype. Works on the current TV in ~/.config/beam/config
+from outside an app), screen on/off, gridtype. Works on the current TV in ~/.config/beam/config.toml
 (BEAM_TV=<name> picks another); the pairing certificate is in ~/.config/beam/keys/.
 ANDROIDTV_HOST overrides the address (ADB stays with the configured TV). The remote's ports
 are 6466 and 6467; a TV line's api_port= and pair_port= change them (for an emulator, say).`

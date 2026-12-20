@@ -10,6 +10,7 @@
 package lg
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -31,7 +32,7 @@ const (
 	noMAC   = "lgtv: no MAC address saved yet; run any beam command once while the TV is on\n"
 	noWOL   = "BEAM_TEST_NO_WOL=1" // the wake packet is made, not sent
 	nowhere = "127.0.0.9"          // a loopback address nothing answers on
-	config  = "config/beam/config"
+	config  = "config/beam/config.toml"
 	scenes  = "config/beam/scenes"
 )
 
@@ -58,7 +59,7 @@ func newTV(t *testing.T) *home {
 	h.sim = h.newSim()
 	h.host = h.sim.Host()
 	h.Stub("avahi-resolve", "exit 1") // mDNS finds no TV
-	h.tvs("living", "living", "lg "+h.host)
+	h.tvs("living", tvSettings("living", "lg", h.host))
 	h.pair("living", h.sim)
 	return h
 }
@@ -77,26 +78,28 @@ func (h *home) pair(name string, sim *contract.Sim) {
 	sim.Set(to{"clear": true})
 }
 
-// tvs is the config: BEAM_TV=current ("": no such line), then each name and its value.
+// tvSettings builds a native TV table for the test's scratch home.
+func tvSettings(name, kind, host string, fields ...string) string {
+	return fmt.Sprintf("[tv.%s]\nkind = '%s'\nhost = '%s'\n", name, kind, host) + strings.Join(fields, "\n") + "\n"
+}
+
+// tvs sets the default and the given TV tables, in order.
 func (h *home) tvs(current string, tvs ...string) {
 	h.t.Helper()
-	var lines []string
+	text := ""
 	if current != "" {
-		lines = append(lines, "BEAM_TV="+current)
+		text = "default = '" + current + "'\n"
 	}
-	for i := 0; i < len(tvs); i += 2 {
-		lines = append(lines, "BEAM_TV_"+tvs[i]+`="`+tvs[i+1]+`"`)
-	}
-	h.File(config, strings.Join(lines, "\n")+strings.Repeat("\n", min(len(lines), 1)), 0o600)
+	h.ConfigTOML(text + strings.Join(tvs, ""))
 }
 
 // withMAC is the config with the simulator's MAC saved.
-func (h *home) withMAC() { h.tvs("living", "living", "lg "+h.host+" mac="+mac) }
+func (h *home) withMAC() { h.tvs("living", tvSettings("living", "lg", h.host, "mac = '"+mac+"'")) }
 
 // speaker is the config with a speaker linked to the TV, which nobody answers at.
 func (h *home) speaker() {
 	h.t.Helper()
-	h.Config("BEAM_TV=living", `BEAM_TV_living="lg `+h.host+` speaker=den"`, `BEAM_SPEAKER_den="heos `+nowhere+`"`)
+	h.ConfigTOML("default = 'living'\n[tv.living]\nspeaker = 'den'\nkind = 'lg'\nhost = '" + (h.host) + "'\n[speaker.den]\nkind = 'heos'\nhost = '" + (nowhere) + "'\n")
 }
 
 // appendConfig adds lines to the config.

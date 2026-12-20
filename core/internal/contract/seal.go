@@ -22,6 +22,7 @@ import (
 
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
+	"github.com/pelletier/go-toml/v2"
 )
 
 // The seal, a second layer. What keeps a run from your TVs is that it has a network of its own,
@@ -170,8 +171,14 @@ func sealed(home string, args []string, input string, env map[string]string, lab
 
 // sealedFiles checks what's in the home: the config, and what beam has learned and kept.
 func (r rules) sealedFiles(home string) error {
+	// macOS commonly exposes the scratch root through a /var symlink.
+	if resolved, err := filepath.EvalSymlinks(home); err == nil {
+		home = resolved
+	}
 	programs := []string{filepath.Join(home, "bin"), filepath.Join(home, "install")} // checked above, or the checkout's
-	return filepath.WalkDir(home, func(path string, d os.DirEntry, err error) error {
+	path := filepath.Join(home, "config", "beam", "config.toml")
+	target, _ := filepath.EvalSymlinks(path)
+	err := filepath.WalkDir(home, func(path string, d os.DirEntry, err error) error {
 		switch {
 		case os.IsNotExist(err) || os.IsPermission(err): // gone since, or a test of one that can't be read
 			return nil
@@ -186,6 +193,11 @@ func (r rules) sealedFiles(home string) error {
 			}
 			return nil
 		case !d.Type().IsRegular():
+			return nil
+		}
+		// TOML table and dotted keys are names, not hostnames. Check
+		// parsed values below, including the target of an in-home link.
+		if path == target {
 			return nil
 		}
 		b, err := os.ReadFile(path)
@@ -210,6 +222,106 @@ func (r rules) sealedFiles(home string) error {
 		}
 		return nil
 	})
+	if err != nil {
+		return err
+	}
+	// The active TOML may itself be a symlink within the scratch home.
+	// Read its typed records even when the target has another filename.
+	if info, err := os.Stat(path); err == nil && !info.Mode().IsRegular() && !info.IsDir() {
+		return fmt.Errorf("%s is not a regular settings file", path)
+	}
+	settings, err := config.ReadSettings(path)
+	if err != nil {
+		// A malformed fixture tests refusal, but the seal is independent
+		// of Beam's schema validation. Do not permit real-network values
+		// just because another setting in the document was rejected.
+		data, readErr := os.ReadFile(path)
+		if os.IsNotExist(readErr) || os.IsPermission(readErr) {
+			return nil
+		}
+		if readErr != nil {
+			// A directory in place of config is also an unreadable fixture.
+			if info, statErr := os.Stat(path); statErr == nil && info.IsDir() {
+				return nil
+			}
+			return readErr
+		}
+		return r.safeMalformedTOML(data)
+	}
+	for _, key := range settings.Keys() {
+		value := settings.Value(key)
+		if err := r.onlyLoopback(value); err != nil {
+			return fmt.Errorf("%s: %w", key, err)
+		}
+		switch {
+		case config.IsTVKey(key), strings.HasPrefix(key, config.SpeakerPrefix):
+			record := settings.Record(key)
+			safe := r.safeHost
+			if record.Value("kind") == "cec" {
+				safe = r.safeAdapter
+			}
+			if host := record.Value("host"); host != "" {
+				if err := safe(host); err != nil {
+					return fmt.Errorf("%s: %w", key, err)
+				}
+			}
+		case strings.HasPrefix(key, config.LibraryPrefix):
+			if address := settings.Record(key).Value("url"); address != "" {
+				if err := r.safeURL(address); err != nil {
+					return fmt.Errorf("%s: %w", key, err)
+				}
+			}
+		default:
+			if err := r.safeSetting(key, value); err != nil {
+				return fmt.Errorf("%s: %w", key, err)
+			}
+		}
+	}
+	return nil
+}
+
+// Remove only the named table/key prefixes before scanning malformed text.
+var tomlNamedKey = regexp.MustCompile(`(?m)^[ \t]*(?:\[(?:tv|speaker|library)\.[a-z0-9_]+(?:\.extra)?\]|(?:tv|speaker|library)\.[a-z0-9_]+\.)`)
+
+func (r rules) safeMalformedTOML(data []byte) error {
+	if err := r.onlyLoopback(tomlNamedKey.ReplaceAllString(string(data), "")); err != nil {
+		return err
+	}
+	var doc map[string]any
+	if toml.Unmarshal(data, &doc) != nil {
+		// Syntax-invalid documents cannot be read by Beam; the raw scan
+		// above still protects numeric addresses and local-name suffixes.
+		return nil
+	}
+	for _, table := range []string{"tv", "speaker", "library"} {
+		records, _ := doc[table].(map[string]any)
+		for _, value := range records {
+			record, _ := value.(map[string]any)
+			if host, ok := record["host"].(string); ok && host != "" {
+				safe := r.safeHost
+				if record["kind"] == "cec" {
+					safe = r.safeAdapter
+				}
+				if err := safe(host); err != nil {
+					return err
+				}
+			}
+			if address, ok := record["url"].(string); ok && address != "" {
+				if err := r.safeURL(address); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	environment, _ := doc["environment"].(map[string]any)
+	for name, value := range environment {
+		if text, ok := value.(string); ok {
+			if err := r.safeSetting(name, text); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // inside is whether path is in home, links followed (as far as the path exists).

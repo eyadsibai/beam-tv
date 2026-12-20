@@ -236,13 +236,13 @@ func fresh(t *testing.T, config string) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "config"), []byte(config), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "config.toml"), []byte(config), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("SAMSUNGTV_HOST", "")
 }
 
-const living = "BEAM_TV=living\nBEAM_TV_living=\"samsung 127.0.0.1\"\n"
+const living = "default = \"living\"\ntv.living.kind = \"samsung\"\ntv.living.host = \"127.0.0.1\"\n"
 
 func connect(t *testing.T, d *Driver) *session {
 	t.Helper()
@@ -274,7 +274,7 @@ func TestStatus(t *testing.T) {
 		t.Errorf("on: %+v, %v", st, err)
 	}
 	// it saved the MAC
-	if b, _ := os.ReadFile(config.ConfigFile()); !strings.Contains(string(b), "mac=02:00:00:00:00:30") {
+	if b, _ := os.ReadFile(config.ConfigFile()); !strings.Contains(string(b), "mac = '02:00:00:00:00:30'") {
 		t.Errorf("config after status: %q", b)
 	}
 	tv.set(func() { tv.power = "standby" })
@@ -302,7 +302,7 @@ func TestStatus(t *testing.T) {
 }
 
 func TestStatusUnderAnOverrideSavesNothing(t *testing.T) {
-	fresh(t, "BEAM_TV=living\nBEAM_TV_living=\"samsung 127.0.0.9\"\n")
+	fresh(t, "default = \"living\"\ntv.living.kind = \"samsung\"\ntv.living.host = \"127.0.0.9\"\n")
 	tv := newFakeTV(t)
 	t.Setenv("SAMSUNGTV_HOST", "127.0.0.1")
 	before, _ := os.ReadFile(config.ConfigFile())
@@ -663,7 +663,7 @@ func TestWakeAndTurnOff(t *testing.T) {
 // SAMSUNGTV_HOST at another address has a token of its own, which moves to the TV's own
 // file once that address is the one set up.
 func TestOverrideToken(t *testing.T) {
-	fresh(t, "BEAM_TV=living\nBEAM_TV_living=\"samsung 127.0.0.9\"\n")
+	fresh(t, "default = \"living\"\ntv.living.kind = \"samsung\"\ntv.living.host = \"127.0.0.9\"\n")
 	d := New(device.Config{Name: "living", Kind: "samsung", Host: "127.0.0.9"}).(*Driver)
 	t.Setenv("SAMSUNGTV_HOST", "127.0.0.1")
 	own := filepath.Join(config.KeysDir(), "override-127.0.0.1.token")

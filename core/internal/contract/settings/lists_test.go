@@ -33,7 +33,7 @@ func TestLists_ACurrentTVThatsGoneMarksNone(t *testing.T) {
 	// beam mcp and beam web check a name against this list, so it answers whatever BEAM_TV says
 	h := newHome(t)
 	none := strings.Replace(tvs, "* living", "  living", 1)
-	h.write(strings.Replace(usual, "BEAM_TV=living", "BEAM_TV=garage", 1), nil)
+	h.write(strings.Replace(usual, "default = 'living'", "default = 'garage'", 1), nil)
 	h.Beam("tvs").Want(0, none, "")
 	h.Beam("tvs", "--json").Want(0, strings.ReplaceAll(tvsJSON, "true", "false"), "")
 	h.Beam("speakers", "--json").Want(0, speakersJSON, "")
@@ -59,14 +59,14 @@ func TestLists_NothingSetUp(t *testing.T) {
 
 func TestLists_TheOrderOfATVsFields(t *testing.T) {
 	h := newHome(t)
-	h.write(`BEAM_TV_living="lg 127.0.0.20 cast=abc-1 speaker=den sonos=arc mac=aa:bb:cc:dd:ee:ff"`+"\n"+`BEAM_TV_odd=""`+"\n", nil)
-	h.Beam("tvs").Want(0, "* living         lg         127.0.0.20       mac=aa:bb:cc:dd:ee:ff  sonos=arc  speaker=den  cast=abc-1\n"+
+	h.write("[tv.living]\ncast = 'abc-1'\nspeaker = 'den'\nmac = 'aa:bb:cc:dd:ee:ff'\nkind = 'lg'\nhost = '127.0.0.20'\n[tv.odd]\n", nil)
+	h.Beam("tvs").Want(0, "* living         lg         127.0.0.20       mac=aa:bb:cc:dd:ee:ff  speaker=den  cast=abc-1\n"+
 		"  odd            ?\n", "")
 }
 
 func TestLists_JSONIsASCII(t *testing.T) {
 	h := newHome(t)
-	h.write(`BEAM_TV_living="lg 127.0.0.20 room=télé"`+"\n", nil)
+	h.write("[tv.living]\nextra.room = 'télé'\nkind = 'lg'\nhost = '127.0.0.20'\n", nil)
 	h.Beam("tvs", "--json").Want(0, "[{\"name\": \"living\", \"room\": \"t\\u00e9l\\u00e9\", \"kind\": \"lg\", \"host\": \"127.0.0.20\", "+
 		`"current": true}]`+"\n", "")
 }
@@ -81,7 +81,7 @@ func TestLists_AnythingAfterThemIsRefused(t *testing.T) {
 
 func TestLists_AConfigThatIsntTextIsSaid(t *testing.T) {
 	h := newHome(t)
-	h.File(configFile, "BEAM_TV=\xff\n", 0o600)
+	h.File(configFile, "default = \xff\n", 0o600)
 	why := "can't read " + h.Path(configFile) + ": it isn't UTF-8 text (byte 0xff on line 1)"
 	for _, args := range [][]string{{"tvs"}, {"tvs", "--json"}, {"speakers", "--json"}} {
 		h.Beam(args...).Want(2, "", "beam: "+why+"\n")
@@ -90,7 +90,7 @@ func TestLists_AConfigThatIsntTextIsSaid(t *testing.T) {
 
 func TestLists_WhatWasLearnedIsUnderTheConfig(t *testing.T) {
 	h := newHome(t)
-	h.write(`BEAM_TV_living="lg 127.0.0.20"`+"\n",
+	h.write("[tv.living]\nkind = 'lg'\nhost = '127.0.0.20'\n",
 		ptr(`BEAM_TV_living="lg 127.0.0.77 mac=aa:bb:cc:dd:ee:ff"`+"\n"+`BEAM_TV_den="dlna 127.0.0.50"`+"\nBEAM_TV=den\n"))
 	h.Beam("tvs").Want(0, "  living         lg         127.0.0.20       mac=aa:bb:cc:dd:ee:ff\n"+
 		"* den            dlna       127.0.0.50\n", "")

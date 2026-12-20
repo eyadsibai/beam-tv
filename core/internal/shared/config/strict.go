@@ -1,7 +1,6 @@
 package config
 
 import (
-	"errors"
 	"fmt"
 	"os"
 	"regexp"
@@ -49,24 +48,8 @@ var startsAssignment = regexp.MustCompile(`^[ \t]*(?:export[ \t]+)?([A-Za-z_][A-
 // Plain says the first line of the learned file and then the config that isn't a plain value.
 // A file that isn't there has none.
 func Plain() error {
-	values := map[string]string{} // the settings so far, for the line a variable's makes
-	for _, path := range []string{LearnedFile(), ConfigFile()} {
-		text, _, err := readText(path)
-		if err != nil {
-			var notText NotUTF8
-			if errors.As(err, &notText) {
-				return err
-			}
-			return Unreadable{Path: path, Err: err}
-		}
-		if text == "" {
-			continue
-		}
-		if i, why := firstNotPlain(text, values); why != "" {
-			return NotPlain{path, i + 1, why}
-		}
-	}
-	return nil
+	_, err := ReadDispatchSettings()
+	return err
 }
 
 // firstNotPlain is the first line of a settings file's text that isn't a plain value (counted

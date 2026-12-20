@@ -195,14 +195,14 @@ func TestRotationKeepsAFreshLockAndReclaimsAStaleOne(t *testing.T) {
 
 func TestCheckingDebugSettingsDoesNotMigrateOldConfig(t *testing.T) {
 	home := sandbox(t)
-	conf := filepath.Join(home, "config", "beam", "config")
+	conf := filepath.Join(home, "config", "beam", "config.toml")
 	legacy := filepath.Join(home, "config", "media", "config")
 	for _, dir := range []string{filepath.Dir(conf), filepath.Dir(legacy)} {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			t.Fatal(err)
 		}
 	}
-	const confText = "BEAM_LOG_DEBUG=1\n"
+	const confText = "[log]\ndebug = true\n"
 	const legacyText = "MEDIA_SONOS=127.0.0.1\n"
 	write(t, conf, confText)
 	write(t, legacy, legacyText)
@@ -223,11 +223,11 @@ func TestCheckingDebugSettingsDoesNotMigrateOldConfig(t *testing.T) {
 
 func TestBundleConfiguredHostnamesStayAnonymousWithKeepIPs(t *testing.T) {
 	home := sandbox(t)
-	conf := filepath.Join(home, "config", "beam", "config")
+	conf := filepath.Join(home, "config", "beam", "config.toml")
 	if err := os.MkdirAll(filepath.Dir(conf), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	write(t, conf, "BEAM_TV_den=\"lg Receiver\"\nBEAM_SONOS_arc=192.0.2.40\nBEAM_SPEAKER_amp=\"heos amp:1255\"\nBEAM_TV_emu=\"lg localhost\"\n")
+	write(t, conf, "tv.den.kind = \"lg\"\ntv.den.host = \"Receiver\"\nspeaker.arc.kind = \"sonos\"\nspeaker.arc.host = \"192.0.2.40\"\nspeaker.amp.kind = \"heos\"\nspeaker.amp.host = \"amp:1255\"\ntv.emu.kind = \"lg\"\ntv.emu.host = \"localhost\"\n")
 	const text = "receiver doesn't answer; arc at 192.0.2.40; AMP too; localhost is fine"
 	for _, keep := range []bool{false, true} {
 		addr := "ip1"

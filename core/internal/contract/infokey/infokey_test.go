@@ -139,8 +139,7 @@ func androidTV(t *testing.T, afterKey func(code, direction int)) (*contract.Home
 		return atvremote.Start(atvremote.Options{Host: contract.Loopback(t), Paired: []*x509.Certificate{cert}, AfterKey: afterKey})
 	})
 	s := sim.Simulator.(*atvremote.Sim)
-	h.Config(`BEAM_TV_living="androidtv ` + sim.Host() + ` api_port=` + strconv.Itoa(s.APIPort()) + ` pair_port=` +
-		strconv.Itoa(s.PairPort()) + ` mac=` + atvremote.DefaultMAC + `"`)
+	h.ConfigTOML("[tv.living]\napi_port = " + (strconv.Itoa(s.APIPort())) + "\npair_port = " + (strconv.Itoa(s.PairPort())) + "\nmac = '" + (atvremote.DefaultMAC) + "'\nkind = 'androidtv'\nhost = '" + (sim.Host()) + "'\n")
 	if err := os.MkdirAll(h.Path("config/beam/keys"), 0o700); err != nil {
 		t.Fatal(err)
 	}

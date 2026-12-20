@@ -112,7 +112,10 @@ func TestAndroidPortsOutOfRange(t *testing.T) {
 	f.env["BEAM_ATV_PAIR_PORT"] = "6467"
 	r := f.run("config")
 	r.success(t)
-	exact(t, strings.TrimSpace(r.out), `BEAM_TV_emulator="androidtv 127.0.0.1 api_port=9000"`)
+	exact(t, strings.TrimSpace(r.out), `[tv.emulator]
+kind = "androidtv"
+host = "127.0.0.1"
+api_port = 9000`)
 }
 
 func TestAndroidPortsMustDiffer(t *testing.T) {
@@ -125,7 +128,7 @@ func TestAndroidPortsMustDiffer(t *testing.T) {
 	f.env["BEAM_ATV_PAIR_PORT"] = "9001"
 	r = f.run("config")
 	r.success(t)
-	contains(t, r.out, "api_port=9000 pair_port=9001")
+	contains(t, r.out, "api_port = 9000\npair_port = 9001")
 }
 
 func TestAndroidUnzipFailureLeavesNoToolBehind(t *testing.T) {

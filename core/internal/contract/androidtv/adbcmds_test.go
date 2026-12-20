@@ -108,7 +108,7 @@ func TestADB_Connect(t *testing.T) {
 	h := newTV(t)
 	h.Beam("tv", "adb", "connect").Want(0, "network debugging is set up ("+h.serial()+"). Now: beam -t living tv "+
 		"shot, peek, apps, playing, seek\n", "")
-	h.wantFile(config, "BEAM_TV=living\nBEAM_TV_living='"+h.line(line{adb: true})+"'\n")
+	h.wantFile(config, "default = 'living'\n"+h.table("living", line{adb: true}))
 	h.wantADB([]string{"devices"}, []string{"connect", h.serial()}, []string{"devices"})
 }
 
@@ -116,17 +116,16 @@ func TestADB_ConnectOnAPort(t *testing.T) {
 	h := newTV(t)
 	h.Beam("tv", "adb", "connect", "37123").Want(0, "network debugging is set up ("+h.host+":37123). Now: beam -t "+
 		"living tv shot, peek, apps, playing, seek\n", "")
-	h.wantFile(config, "BEAM_TV=living\nBEAM_TV_living='"+h.line(line{adb: true})+" adbport=37123'\n")
+	h.wantFile(config, "default = 'living'\n"+h.table("living", line{adb: true})+"adbport = 37123\n")
 }
 
 func TestADB_ConnectRefused(t *testing.T) {
 	h := newTV(t)
 	h.adb(map[string]string{"connect": "failed to connect to '" + h.serial() + "': Connection refused"})
+	before := h.read(config)
 	h.Beam("tv", "adb", "connect").Want(1, "", errf("couldn't connect to adb at %s: failed to connect to '%s': "+
 		"Connection refused. Is network debugging on? (beam -t living tv adb setup)", h.serial(), h.serial()))
-	if strings.Contains(h.read(config), "adb=1") {
-		t.Errorf("the config is %q", h.read(config))
-	}
+	h.wantFile(config, before)
 }
 
 func TestADB_ConnectRefusedWithEscapes(t *testing.T) {
@@ -168,7 +167,7 @@ func TestADB_Off(t *testing.T) {
 	h.withADB(nil)
 	h.Beam("tv", "adb", "off").Want(0, "Beam no longer uses network debugging on this TV; turn it off on the TV "+
 		"too (Developer options), if nothing else uses it\n", "")
-	h.wantFile(config, "BEAM_TV=living\nBEAM_TV_living='"+h.line(line{})+"'\n")
+	h.wantFile(config, "default = 'living'\n"+h.table("living", line{}))
 	h.wantADB([]string{"disconnect", h.serial()})
 }
 

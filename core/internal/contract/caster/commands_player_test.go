@@ -90,7 +90,7 @@ func TestWordsTVWithNoAddress(t *testing.T) {
 func TestWordsBroadcast(t *testing.T) {
 	f := wordsFixture(t)
 	a, b := f.video("a.mp4", nil, nil), f.video("b.mp4", nil, nil)
-	f.configure(tvConfig{"living", "dlna " + f.tv.Host()}, tvConfig{"desk", "cec"})
+	f.configure(tvConfig{"living", "dlna", f.tv.Host()}, tvConfig{"desk", "cec", ""})
 	for _, args := range [][]string{{"play", a, "--to"}, {"play", "--to", "--all", a}, {"play", "--to", " , ", a}} {
 		f.fails(toUsage, args...)
 	}
@@ -133,7 +133,7 @@ func TestThroughBeamCommandWinsOverFile(t *testing.T) {
 func TestThroughBeamCECRefusal(t *testing.T) {
 	f := wordsFixture(t)
 	film := f.video("a film.mp4", nil, nil)
-	f.configure(tvConfig{"desk", "cec"}, tvConfig{"living", "dlna " + f.tv.Host()})
+	f.configure(tvConfig{"desk", "cec", ""}, tvConfig{"living", "dlna", f.tv.Host()})
 	f.beamCast(film).Want(1, "", "beam: desk is controlled over HDMI-CEC, which can't cast; cast to another TV: beam -t <tv> cast ...\n")
 }
 
@@ -342,7 +342,7 @@ func TestPlayerWakesOffTV(t *testing.T) {
 
 func TestPlayerTVStaysOff(t *testing.T) {
 	f := newFixture(t)
-	f.configure(tvConfig{"living", "dlna " + offHost})
+	f.configure(tvConfig{"living", "dlna", offHost})
 	f.ok("play", f.video("a.mp4", nil, nil))
 	st := f.until(object{"state": "error"})
 	equal(t, st["message"], offHost+" didn't answer DLNA discovery. Is the TV on? If it is, the firewall is\nprobably dropping the reply. Fix it once with:  beam firewall")

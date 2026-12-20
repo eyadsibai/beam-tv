@@ -118,11 +118,11 @@ func TestToolPortConfigAndEnvironment(t *testing.T) {
 	for other == h.port {
 		other = freePort(t)
 	}
-	// The standalone tool reads settings through config.Setting. The Go parser expands
-	// this port from the environment without running a shell.
-	h.Config("# casting", `export DLNA_PORT="${PORT_FROM_ENV}"  # comment`)
-	h.With("DLNA_PORT=", "PORT_FROM_ENV="+strconv.Itoa(other)).Run("dlna", "state", h.r.host).Want(0, "STOPPED\n", "")
-	h.With("PORT_FROM_ENV="+strconv.Itoa(other)).Run("dlna", "state", h.r.host).Want(0, "STOPPED\n", "")
+	// The standalone tool reads settings through config.Setting. The typed value applies
+	// when the environment is unset; the standalone environment takes precedence.
+	h.ConfigTOML(fmt.Sprintf("# casting\n[cast]\ndlna_port = %d # comment\n", other))
+	h.With("DLNA_PORT=").Run("dlna", "state", h.r.host).Want(0, "STOPPED\n", "")
+	h.Run("dlna", "state", h.r.host).Want(0, "STOPPED\n", "")
 	searches, _, _, _, _ := h.r.recorded()
 	if len(searches) != 2 || searches[0].Port != other || searches[1].Port != h.port {
 		t.Errorf("ports in %+v, want %d then %d", searches, other, h.port)

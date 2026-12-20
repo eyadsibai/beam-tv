@@ -220,7 +220,7 @@ func TestSound_WhileOffTheConfigSaysWhere(t *testing.T) {
 	// (not in test_screen.py: a planted bug that took the sound to the TV whatever the config
 	// said got through)
 	h := newHome(t)
-	h.Reset(append(append([]string{}, desktop.OtherTV...), "TV_SCREEN_AUDIO=local")...)
+	h.Reset(append(append([]string{}, desktop.OtherTV...), "screen.audio = 'local'")...)
 	status(t, h, "screen:  off", screenStatus{Audio: "local"})
 	h.Screen("on").Want(0, local(extended), "")
 }

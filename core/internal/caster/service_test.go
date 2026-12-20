@@ -183,7 +183,7 @@ func newHome(t *testing.T) *home {
 		}
 	}
 	h.write("bin/beam", "#!/bin/sh\n[ \"$*\" = 'tv host' ] && echo 192.0.2.7\n", 0o755)
-	h.write("config/beam/config", "BEAM_TV_living=\"dlna 192.0.2.7\"\nBEAM_TV_kitchen=\"chromecast 192.0.2.8\"\n", 0o600)
+	h.write("config/beam/config.toml", "tv.living.kind = \"dlna\"\ntv.living.host = \"192.0.2.7\"\ntv.kitchen.kind = \"chromecast\"\ntv.kitchen.host = \"192.0.2.8\"\n", 0o600)
 	h.write("a.mp4", "x", 0o600)
 	h.write("b.mp4", "x", 0o600)
 	h.env = []string{"CASTER_TEST_CAST=1", "HOME=" + dir, "XDG_RUNTIME_DIR=" + filepath.Join(dir, "r"), "XDG_STATE_HOME=" + filepath.Join(dir, "state"),

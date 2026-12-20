@@ -207,10 +207,15 @@ func (b *beam) setUp(ctx context.Context, want string) error {
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
-		fmt.Fprintf(b.stdout, "\n%s is managed by another tool, so this was saved in %s.\nTo keep it with your config, add these lines there:\n",
-			config.ConfigFile(), config.LearnedFile())
-		for _, l := range strings.Split(strings.TrimSuffix(string(learned), "\n"), "\n") {
-			fmt.Fprintln(b.stdout, "  "+l)
+		fmt.Fprintf(b.stdout, "\n%s is managed by another tool, so this was saved in %s.\n", config.ConfigFile(), config.LearnedFile())
+		native, err := config.EncodeSettings(config.ParseSettings(string(learned)))
+		if err != nil {
+			fmt.Fprintln(b.stdout, "Review the learned devices with beam tvs and beam speakers before adding their tables to your config.")
+		} else {
+			fmt.Fprintln(b.stdout, "To keep it with your config, put root keys before the first table and merge these fields into any existing tables:")
+			for _, l := range strings.Split(strings.TrimSuffix(native, "\n"), "\n") {
+				fmt.Fprintln(b.stdout, "  "+l)
+			}
 		}
 	}
 	if err := b.offerWidget(ctx); err != nil {
@@ -315,8 +320,8 @@ func (b *beam) cantSave(err error, lines ...string) error {
 	}
 	code := b.failed(err)
 	fmt.Fprintf(b.stderr, "Add this to %s yourself, then run beam setup again:\n", config.ConfigFile())
-	for _, l := range lines {
-		fmt.Fprintln(b.stderr, "  "+l)
+	if text, convertErr := config.EncodeSettings(config.ParseSettings(strings.Join(lines, "\n"))); convertErr == nil {
+		fmt.Fprint(b.stderr, text)
 	}
 	return exitCode(code)
 }

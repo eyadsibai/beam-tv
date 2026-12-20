@@ -9,24 +9,23 @@ import (
 	"testing"
 )
 
-// livingAs is usual with living's line rewritten as Beam writes it: its fields, quoted once.
-func livingAs(t *testing.T, fields string) string {
-	t.Helper()
-	line := `BEAM_TV_living="lg 127.0.0.20 mac=aa:bb:cc:dd:ee:ff sonos=arc"   # the big one`
-	if !strings.Contains(usual, line) {
-		t.Fatal("usual has no living line")
-	}
-	return strings.Replace(usual, line, "BEAM_TV_living='lg 127.0.0.20 mac=aa:bb:cc:dd:ee:ff"+fields+"'", 1)
-}
-
 func TestLink_ASpeakerOfEitherSpellingOrNone(t *testing.T) {
-	// A Sonos is written sonos=, as always, the others speaker=; a new link replaces both
 	h := newHome(t)
 	h.write(usual, nil)
-	for _, c := range []struct{ word, fields string }{{"den", " speaker=den"}, {"arc", " sonos=arc"},
-		{"de", " speaker=den"}, {"none", ""}, {"Arc", " sonos=arc"}, {"-", ""}, {"", ""}} {
+	for _, c := range []struct{ word, speaker string }{{"den", "den"}, {"arc", "arc"},
+		{"de", "den"}, {"none", ""}, {"Arc", "arc"}, {"-", ""}, {"", ""}} {
 		h.Beam("link", c.word).Want(0, "", "")
-		h.wantConf(livingAs(t, c.fields))
+		replacement := ""
+		if c.speaker != "" {
+			replacement = "speaker = '" + c.speaker + "'\n"
+		}
+		// Only the link changes (after removing it, reinsertion goes at the end of the table).
+		want := strings.Replace(usual, "speaker = 'arc'\n", replacement, 1)
+		if c.word == "Arc" {
+			want = strings.Replace(usual, "speaker = 'arc'\n", "", 1)
+			want = strings.Replace(want, "host = '127.0.0.20'\n\n", "host = '127.0.0.20'\n\nspeaker = 'arc'\n", 1)
+		}
+		h.wantConf(want)
 	}
 }
 
@@ -34,10 +33,9 @@ func TestLink_TheTVIsTheCurrentOneOrTheOneNamed(t *testing.T) {
 	h := newHome(t)
 	h.write(usual, nil)
 	h.Beam("-t", "bedr", "link", "den").Want(0, "", "")
-	h.wantConf(strings.Replace(usual, `export BEAM_TV_bedroom="androidtv 127.0.0.30 cast=abc-1"`,
-		"BEAM_TV_bedroom='androidtv 127.0.0.30 cast=abc-1 speaker=den'", 1))
+	h.wantConf(strings.Replace(usual, bedroomTable, bedroomTable+"speaker = 'den'\n", 1))
 	h.With("BEAM_TV=bed2").Beam("link", "arc").Want(0, "", "")
-	if !strings.Contains(h.conf(), "\nBEAM_TV_bed2='samsung 127.0.0.31 sonos=arc'\n") {
+	if !strings.Contains(h.conf(), "\n[tv.bed2]\nkind = 'samsung'\nhost = '127.0.0.31'\n# [tv.attic]\nspeaker = 'arc'\n") {
 		t.Errorf("the config is %q", h.conf())
 	}
 }
@@ -51,13 +49,13 @@ func TestLink_WhatsRefused(t *testing.T) {
 		h.Beam(args...).Want(1, "", "beam: usage: beam link <speaker|none>   (see: beam speakers)\n")
 	}
 	h.wantConf(usual)
-	h.write("BEAM_SONOS_arc=127.0.0.40\n", nil)
+	h.write("[speaker.arc]\nkind = 'sonos'\nhost = '127.0.0.40'\n", nil)
 	h.Beam("link", "arc").Want(1, "", "beam: no TV set up yet; run: beam setup\n")
 }
 
 func TestLink_AReadOnlyConfig(t *testing.T) {
 	h := newHome(t)
-	text := strings.Replace(usual, " sonos=arc", "", 1)
+	text := strings.Replace(usual, "speaker = 'arc'\n", "", 1)
 	real := h.readOnly(text, nil)
 	h.Beam("link", "den").Want(0, "", "") // the config says nothing of a speaker: it's learned
 	if got := h.read(learnedFile); got != "BEAM_TV_living='lg 127.0.0.20 mac=aa:bb:cc:dd:ee:ff speaker=den'\n" {
@@ -121,7 +119,7 @@ func TestForget_ItsLineAndItsKeysGo(t *testing.T) {
 	h := forgetHome(t)
 	h.write(usual, nil)
 	h.Beam("forget", "bedr").Want(0, "forgot bedroom\n", "")
-	h.wantConf(strings.Replace(usual, `export BEAM_TV_bedroom="androidtv 127.0.0.30 cast=abc-1"`+"\n", "", 1))
+	h.wantConf(strings.Replace(usual, bedroomTable, "", 1))
 	h.wantKeys("bed2.samsung-token", "living.lg-client-key", "living.lg-devmode-token", "living_room.lg-client-key")
 }
 
@@ -129,16 +127,15 @@ func TestForget_ForgettingTheCurrentOneMovesOnAndTheLastLeavesNone(t *testing.T)
 	h := forgetHome(t)
 	h.write(usual, nil)
 	h.Beam("forget", "living").Want(0, "forgot living\n", "")
-	if !strings.Contains(h.conf(), "BEAM_TV=bedroom\n") {
+	if !strings.Contains(h.conf(), "default = 'bedroom'\n") {
 		t.Errorf("the config is %q", h.conf())
 	}
 	h.Beam("forget", "bedroom").Want(0, "forgot bedroom\n", "")
-	if !strings.Contains(h.conf(), "BEAM_TV=bed2\n") {
+	if !strings.Contains(h.conf(), "default = 'bed2'\n") {
 		t.Errorf("the config is %q", h.conf())
 	}
 	h.Beam("forget", "bed2").Want(0, "forgot bed2\n", "")
-	h.wantConf("# The TVs at home\n\n#BEAM_TV_attic=\"lg 127.0.0.99\"\nBEAM_SONOS_arc=127.0.0.40\n" +
-		"BEAM_SPEAKER_den=\"heos 127.0.0.41 pid=5\"\nDLNA_PORT=8765\n")
+	h.wantConf("# The TVs at home\n# the big one\n\n# [tv.attic]\n[speaker.arc]\nkind = 'sonos'\nhost = '127.0.0.40'\n[speaker.den]\npid = '5'\nkind = 'heos'\nhost = '127.0.0.41'\n[cast]\ndlna_port = 8765\n")
 	h.wantKeys("living_room.lg-client-key")
 	h.Beam("tvs", "--json").Want(0, "[]\n", "")
 }
@@ -159,9 +156,9 @@ func TestForget_WhatsRefusedChangesNothing(t *testing.T) {
 
 func TestForget_ACurrentTVThatsGoneDoesntStopIt(t *testing.T) {
 	h := forgetHome(t)
-	h.write(strings.Replace(usual, "BEAM_TV=living", "BEAM_TV=garage", 1), nil)
+	h.write(strings.Replace(usual, "default = 'living'", "default = 'garage'", 1), nil)
 	h.Beam("forget", "bed2").Want(0, "forgot bed2\n", "")
-	if !strings.Contains(h.conf(), "\nBEAM_TV=garage\n") { // nothing but the TV asked for changed
+	if !strings.Contains(h.conf(), "\ndefault = 'garage'\n") { // nothing but the TV asked for changed
 		t.Errorf("the config is %q", h.conf())
 	}
 }
@@ -186,12 +183,45 @@ func TestForget_AReadOnlyConfigKeepsTheKeysToo(t *testing.T) {
 func TestForget_ALearnedTVAReadOnlyConfigMakesTheCurrentOne(t *testing.T) {
 	h := forgetHome(t)
 	learned := "BEAM_TV_living='lg 127.0.0.20'\n"
-	h.readOnly("BEAM_TV=living\n", &learned)
+	h.readOnly("default = 'living'\n", &learned)
 	h.Beam("forget", "living").Want(2, "", h.readOnlyWhy("sets this"))
 	if got := h.read(learnedFile); got != learned {
 		t.Errorf("learned %q", got)
 	}
 	if !strings.Contains(strings.Join(h.keyFiles(), " "), "living.lg-client-key") {
 		t.Errorf("living's key went: %q", h.keyFiles())
+	}
+}
+
+// Clearing a TV's link must leave an explicit empty MAC alone: it masks the
+// previously learned MAC and is not a field owned by the link command.
+func TestLink_PreservesAnExplicitEmptyMAC(t *testing.T) {
+	h := newHome(t)
+	text := "default = 'den'\n[tv.den]\nkind = 'lg'\nhost = '127.0.0.50'\nmac = ''\nspeaker = 'arc'\n[speaker.arc]\nkind = 'sonos'\nhost = '127.0.0.60'\n"
+	learned := "BEAM_TV_den='lg 127.0.0.50 mac=aa:bb:cc:dd:ee:ff'\n"
+	h.write(text, &learned)
+	h.Beam("link", "none").Want(0, "", "")
+	h.wantConf(strings.Replace(text, "speaker = 'arc'\n", "", 1))
+	h.Beam("tvs", "--json").WantMatch(0, `(?s).*"mac": "".*`, "")
+	if h.read(learnedFile) != learned {
+		t.Error("unlink changed an unrelated learned value")
+	}
+}
+
+// A managed TOML file can explicitly select the TV's own audio. A named
+// Sonos learned as the legacy sonos= spelling cannot replace that choice.
+func TestLink_AReadOnlyConfigThatExplicitlyClearsSpeaker(t *testing.T) {
+	h := newHome(t)
+	text := "default = 'den'\n[tv.den]\nkind = 'lg'\nhost = '127.0.0.50'\nspeaker = ''\n[speaker.arc]\nkind = 'sonos'\nhost = '127.0.0.60'\n"
+	real := h.readOnly(text, nil)
+	got := h.Beam("link", "arc")
+	if got.Code != 2 || !strings.Contains(got.Err, "read-only") {
+		t.Errorf("link accepted an overridden speaker: exit %d, %q", got.Code, got.Err)
+	}
+	if h.exists(learnedFile) {
+		t.Error("learned a link that cannot take effect")
+	}
+	if readAbs(t, real) != text {
+		t.Error("managed config changed")
 	}
 }

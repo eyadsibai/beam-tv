@@ -510,6 +510,13 @@ FloatingWindow {
       win.tvGrid = ""
       win.gridLeft = 0
       win.playing = null
+      if (code === 78) {
+        // Settings migration needs the user. Do not attempt to wake or reconnect.
+        win.restarting = false
+        reconnect.stop()
+        win.error = "Run beam settings migrate (or: beam settings migrate --print)"
+        return
+      }
       if (win.restarting) { win.restarting = false; if (win.visible) pipe.running = true; return }
       if (code !== 0) {
         let lines = String(win.pipeErrors || "").trim().split("\n")

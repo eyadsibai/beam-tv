@@ -61,6 +61,10 @@ func Main(args []string) int {
 			return 2
 		}
 		fmt.Fprintf(os.Stderr, "dlna: %s\n", err)
+		var legacy config.LegacyConfig
+		if errors.As(err, &legacy) {
+			return config.LegacyConfigExit
+		}
 		return 1
 	}
 	return 0
@@ -70,6 +74,9 @@ func Main(args []string) int {
 var errUsage = errors.New("usage")
 
 func run(ctx context.Context, a []string) error {
+	if len(a) > 0 && (a[0] == "-h" || a[0] == "--help") {
+		return errUsage
+	}
 	// the port is read first, whatever the command, as the Python one reads it on import
 	port, err := readPort()
 	if err != nil {
