@@ -85,31 +85,146 @@ build_failed() {
 }
 
 run_child() {
-  local directory=$1 child='' pending='' interrupted=0 status=0 monitor=0
+  local directory=$1 child='' pending=0 interrupted=0 status=0 monitor=0 control group
   shift
-  # A wrapper-only signal must reach the child and its workers. Bash normally
-  # starts background commands with SIGINT ignored. Launch in a separate job
-  # group so even a compiler without its own signal handler can be interrupted.
-  # Restore the caller's monitor mode before waiting to avoid job notices.
-  [[ $- != *m* ]] || monitor=1
-  trap 'pending=INT; (( interrupted )) || interrupted=130; [[ -z $child ]] || kill -INT -- "-$child" 2>/dev/null || :' INT
-  trap 'pending=TERM; (( interrupted )) || interrupted=143; [[ -z $child ]] || kill -TERM -- "-$child" 2>/dev/null || :' TERM
-  trap 'pending=HUP; (( interrupted )) || interrupted=129; [[ -z $child ]] || kill -HUP -- "-$child" 2>/dev/null || :' HUP
-  set -m
-  (cd "$directory" && exec "$@") <&0 &
-  child=$!
-  if (( ! monitor )); then set +m; fi
-  if [[ -n $pending ]]; then kill -s "$pending" -- "-$child" 2>/dev/null || :; fi
-  while :; do
-    pending=
-    status=0
-    wait "$child" || status=$?
-    # An interrupted wait can return before the child has cleaned up.
-    if [[ -z $pending ]] || ! kill -0 "$child" 2>/dev/null; then break; fi
-  done
-  trap - INT TERM HUP
-  # A child may handle a signal and finish with an ordinary status. Preserve
-  # the wrapper's interruption so a cancelled build cannot start installation.
+  control=$(mktemp -d "$bootstrap/child.XXXXXX") || return 1
+  if ! command -v ps >/dev/null || ! command -v sleep >/dev/null; then
+    echo "install.sh: supervising the compiler requires ps and sleep" >&2
+    return 1
+  fi
+  mkfifo "$control/events" || return 1
+  # One short FIFO event determines whether cancellation or ordinary command
+  # completion won. The parent never sends signals to a numerical child PID.
+  # Opening both ends before starting the job also makes traps nonblocking.
+  {
+    [[ $- != *m* ]] || monitor=1
+    trap 'pending=1; if (( ! interrupted )); then interrupted=130; printf "INT\n" >&9; fi' INT
+    trap 'pending=1; if (( ! interrupted )); then interrupted=143; printf "TERM\n" >&9; fi' TERM
+    trap 'pending=1; if (( ! interrupted )); then interrupted=129; printf "HUP\n" >&9; fi' HUP
+    if ! set -m || [[ $- != *m* ]]; then
+      trap - INT TERM HUP
+      return 1
+    fi
+    (
+      set +m
+      # Retain the group leader until the parent confirms its private group.
+      # No compiler or watcher can start on a failed ownership check.
+      trap ':' INT TERM HUP
+      cancelled=0
+      while :; do
+        if read -r -t 1 event leader <&9; then
+          case "$event" in
+            START) (( ! cancelled )) || exit 1; break ;;
+            REFUSED) exit 1 ;;
+            INT|TERM|HUP) cancelled=1 ;;
+            *) exit 1 ;;
+          esac
+        else
+          kill -0 "$$" 2>/dev/null || exit 1
+        fi
+      done
+      trap 'again=1' INT TERM HUP
+      (
+        # The watcher stays alive even if the compiler exits before workers.
+        trap '' INT TERM HUP
+        read -r event <&9 || exit 1
+        [[ $event != DONE ]] || exit 0
+        case "$event" in INT|TERM|HUP) ;; *) exit 1 ;; esac
+        : > "$control/cancelled" || :
+        deadline=$((SECONDS + 3))
+        # Cancellation during startup either prevents the command or reaches
+        # its foreground subshell after that subshell resets its traps.
+        while [[ ! -e $control/ready && ! -e $control/done ]]; do
+          (( SECONDS < deadline )) || kill -KILL 0
+          sleep 0.05
+        done
+        [[ -e $control/ready ]] || exit 0
+        kill -s "$event" 0
+        read -r watcher < "$control/watcher" || kill -KILL 0
+        while (( SECONDS < deadline )); do
+          # Keep ps itself bounded by the same deadline, including a stalled
+          # process table utility. Await its FIFO receipt without a polling
+          # subprocess that would itself appear in the group's snapshot.
+          (
+            ps -ax -o pid= -o pgid= -o stat= > "$control/processes" &
+            probe=$!
+            result=0
+            wait "$probe" || result=$?
+            printf 'SCAN %s %s\n' "$result" "$probe" >&9
+          ) &
+          scanner=$!
+          scan_event=''
+          while (( SECONDS < deadline )); do
+            read -r -t "$((deadline - SECONDS))" scan_event result probe <&9 || kill -KILL 0
+            # The compiler's eventual completion may already be queued.
+            [[ $scan_event != SCAN ]] || break
+          done
+          [[ $scan_event == SCAN ]] || kill -KILL 0
+          wait "$scanner" || :
+          if [[ $result == 0 && $probe =~ ^[0-9]+$ && -s $control/processes ]]; then
+            active=0
+            seen_leader=0
+            seen_watcher=0
+            while read -r pid pgid state; do
+              [[ $pgid == "$leader" && -n $state && $state != Z* ]] || continue
+              if [[ $pid == "$leader" ]]; then
+                seen_leader=1
+              elif [[ $pid == "$watcher" ]]; then
+                seen_watcher=1
+              elif [[ $pid != "$scanner" && $pid != "$probe" ]]; then
+                active=1
+              fi
+            done < "$control/processes"
+            # The interrupted group is still anchored. A final group signal
+            # closes the snapshot/fork race. Missing anchor rows do not prove
+            # cleanup finished; allow the remaining bounded grace in that case.
+            if (( seen_leader && seen_watcher && ! active )); then kill -KILL 0; fi
+          fi
+          sleep 0.05
+        done
+        kill -KILL 0
+      ) &
+      watcher=$!
+      status=1
+      if printf '%s\n' "$watcher" > "$control/watcher"; then
+        status=0
+        (
+          trap - INT TERM HUP
+          exec 9>&-
+          [[ ! -e $control/cancelled ]] || exit 1
+          : > "$control/ready" || exit 1
+          cd "$directory" && exec "$@"
+        ) || status=$?
+      fi
+      : > "$control/done" || :
+      printf 'DONE\n' >&9
+      while :; do
+        again=0
+        wait "$watcher" 2>/dev/null || :
+        (( again )) || break
+      done
+      exit "$status"
+    ) <&0 &
+    child=$!
+    # Bash's tracked job group and a zero-signal kernel check agree while the
+    # unreleased anchor is still alive. No numeric group operations follow.
+    group=$(jobs -p %+ 2>/dev/null) || group=''
+    if [[ $group == "$child" ]] && kill -0 -- "-$child" 2>/dev/null; then
+      printf 'START %s\n' "$child" >&9
+    else
+      echo "install.sh: couldn't supervise the compiler process group" >&2
+      printf 'REFUSED\n' >&9
+    fi
+    if (( ! monitor )); then set +m; fi
+    while :; do
+      pending=0
+      status=0
+      wait "$child" || status=$?
+      (( pending )) || break
+    done
+    trap - INT TERM HUP
+  } 9<> "$control/events" || return 1
+  # Preserve the wrapper's first interruption even when cleanup required KILL.
   if (( interrupted )); then return "$interrupted"; fi
   return "$status"
 }

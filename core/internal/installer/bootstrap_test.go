@@ -5,9 +5,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -174,6 +174,7 @@ func TestBootstrapCompilerFailureAndAtomicOldBinary(t *testing.T) {
 printf 'dummy bootstrap\n' > "$4"
 if [ "$FAIL_BUILD" = 1 ]; then printf 'dummy compiler failure\n' >&2; exit 7; fi
 `, 0o755)
+	bootstrapFixtureTools(t, filepath.Dir(f.src), "mktemp", "mkfifo", "ps", "sleep")
 	source := bootstrapSource(t)
 	script := bootstrapFunction(t, source, "build_failed") + bootstrapFunction(t, source, "run_child") + bootstrapFunction(t, source, "build_installer") + "\nbuild_installer"
 	beam := f.srcPath(beamRel)
@@ -236,65 +237,250 @@ func TestBootstrapMissingCompilerDiagnosticsAndDispatch(t *testing.T) {
 	}
 }
 
+// TestBootstrapSignalFixture is a separate process only when explicitly
+// selected by the parent test. The receipt is written after signal.Notify, and
+// the cleanup receipt only after the test-controlled release.
+const bootstrapSignalFixture = "BEAM_BOOTSTRAP_SIGNAL_FIXTURE"
+
+func TestBootstrapSignalFixture(t *testing.T) {
+	mode := os.Getenv(bootstrapSignalFixture)
+	if mode == "" {
+		t.Skip("subprocess fixture")
+	}
+	root := os.Getenv("BEAM_BOOTSTRAP_SIGNAL_ROOT")
+	if mode == "leader" || strings.HasPrefix(mode, "leader-detached") {
+		if err := os.WriteFile(filepath.Join(root, "leader"), []byte(strconv.Itoa(os.Getpid())+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		child := exec.Command(testExecutable(t), "-test.run=^TestBootstrapSignalFixture$")
+		child.Env = append(os.Environ(), bootstrapSignalFixture+"=worker")
+		if mode != "leader" {
+			child.Env = append(child.Env, bootstrapSignalFixture+"=detached")
+			child.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+		}
+		if err := child.Start(); err != nil {
+			t.Fatal(err)
+		}
+		if mode == "leader-detached-normal" {
+			return
+		}
+		if err := child.Wait(); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	interrupts := make(chan os.Signal, 1)
+	signal.Notify(interrupts, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
+	defer signal.Stop(interrupts)
+	if err := os.WriteFile(filepath.Join(root, "ready"), []byte(strconv.Itoa(os.Getpid())+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if mode == "detached" {
+		deadline := time.Now().Add(8 * time.Second)
+		for time.Now().Before(deadline) {
+			select {
+			case <-interrupts:
+				writeFile(t, filepath.Join(root, "ack"), "unexpected signal\n", 0o600)
+				t.Fatal("detached fixture was signalled")
+			default:
+			}
+			if _, err := os.Stat(filepath.Join(root, "release")); err == nil {
+				writeFile(t, filepath.Join(root, "cleaned"), "released\n", 0o600)
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		t.Fatal("detached fixture was never released")
+	}
+	var sig os.Signal
+	select {
+	case sig = <-interrupts:
+	case <-time.After(8 * time.Second):
+		t.Fatal("fixture did not receive forwarded signal")
+	}
+	if err := os.WriteFile(filepath.Join(root, "ack"), []byte(strconv.Itoa(int(sig.(syscall.Signal)))+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(8 * time.Second)
+	for time.Now().Before(deadline) {
+		if _, err := os.Stat(filepath.Join(root, "release")); err == nil {
+			if err := os.WriteFile(filepath.Join(root, "cleaned"), nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if os.Getenv("BEAM_INSTALLER_EXIT_ZERO") != "1" {
+				os.Exit(128 + int(sig.(syscall.Signal)))
+			}
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("fixture cleanup was never released")
+}
+
+func bootstrapFixtureTools(t *testing.T, root string, names ...string) string {
+	t.Helper()
+	tools := filepath.Join(root, "tools")
+	for _, name := range names {
+		path, err := exec.LookPath(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		symlink(t, path, filepath.Join(tools, name))
+	}
+	return tools
+}
+
+func bootstrapStopped(pid int) bool {
+	return errors.Is(syscall.Kill(pid, 0), syscall.ESRCH) || processIsZombie(pid)
+}
+
+func waitBootstrapStopped(t *testing.T, pid int) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for !bootstrapStopped(pid) {
+		if time.Now().After(deadline) {
+			t.Fatalf("fixture process %d is still running", pid)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
 func TestBootstrapParentSignalWaitsForChild(t *testing.T) {
 	bash, err := exec.LookPath("bash")
 	if err != nil {
 		t.Fatal(err)
 	}
-	script := bootstrapFunction(t, bootstrapSource(t), "run_child") + "\nrun_child \"$directory\" \"$child_tool\""
+	script := bootstrapFunction(t, bootstrapSource(t), "run_child") + "\nrun_child \"$directory\" \"$child_tool\" '-test.run=^TestBootstrapSignalFixture$'"
 	for _, tc := range []struct {
 		name, mode, returnZero string
-		sig                    syscall.Signal
+		sig, second            syscall.Signal
+		ignore, defaultWorker  bool
+		psMode                 string
 	}{
-		{"term", "bootstrap-child", "", syscall.SIGTERM},
-		{"hup", "bootstrap-child", "", syscall.SIGHUP},
-		{"int", "bootstrap-child", "", syscall.SIGINT},
-		{"child-exits-zero", "bootstrap-child", "1", syscall.SIGTERM},
-		{"non-notifying-compiler-and-worker", "group-parent", "", syscall.SIGINT},
+		{name: "term", mode: "direct", sig: syscall.SIGTERM},
+		{name: "hup", mode: "direct", sig: syscall.SIGHUP},
+		{name: "int", mode: "direct", sig: syscall.SIGINT},
+		{name: "child-exits-zero", mode: "direct", returnZero: "1", sig: syscall.SIGTERM},
+		{name: "first-signal-preserved", mode: "direct", sig: syscall.SIGTERM, second: syscall.SIGINT},
+		{name: "worker-outlives-compiler", mode: "leader", sig: syscall.SIGTERM},
+		{name: "ignoring-worker-bounded", mode: "leader", sig: syscall.SIGTERM, ignore: true},
+		{name: "ignoring-compiler-bounded", mode: "direct", sig: syscall.SIGTERM, ignore: true},
+		{name: "ps-failure-bounded", mode: "leader", sig: syscall.SIGTERM, ignore: true, psMode: "fail"},
+		{name: "ps-hang-bounded", mode: "leader", sig: syscall.SIGTERM, ignore: true, psMode: "hang"},
+		{name: "ps-malformed-keeps-grace", mode: "leader", sig: syscall.SIGTERM, psMode: "malformed"},
+		{name: "non-notifying-compiler-and-worker", sig: syscall.SIGINT, defaultWorker: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()
 			ready, cleaned, release := filepath.Join(root, "ready"), filepath.Join(root, "cleaned"), filepath.Join(root, "release")
-			t.Cleanup(func() { _ = os.WriteFile(release, nil, 0o600) })
+			tools := bootstrapFixtureTools(t, root, "mktemp", "mkfifo", "ps", "sleep")
+			realPS := ""
+			if tc.psMode != "" {
+				realPS, err = exec.LookPath("ps")
+				if err != nil {
+					t.Fatal(err)
+				}
+				sh, err := exec.LookPath("sh")
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Remove(filepath.Join(tools, "ps")); err != nil {
+					t.Fatal(err)
+				}
+				writeFile(t, filepath.Join(tools, "ps"), "#!"+sh+"\n"+`if [ "$1" = -ax ]; then
+  [ "$PS_MODE" != fail ] || exit 7
+  if [ "$PS_MODE" = malformed ]; then printf '1 0 S\n'; exit 0; fi
+  printf '%s\n' "$$" > "$PS_RECEIPT"
+  n=0
+  while [ "$n" -lt 120 ]; do sleep 0.1; n=$((n + 1)); done
+  exit 7
+fi
+exec "$REAL_PS" "$@"
+`, 0o755)
+			}
+			workerPID := 0
+			t.Cleanup(func() {
+				_ = os.WriteFile(release, nil, 0o600)
+				if workerPID > 0 {
+					waitBootstrapStopped(t, workerPID)
+				}
+			})
 			ctx, cancel := context.WithTimeout(t.Context(), 12*time.Second)
 			defer cancel()
 			cmd := exec.CommandContext(ctx, bash, "--noprofile", "--norc", "-euo", "pipefail", "-c", script, "fixture")
-			cmd.Env = []string{"PATH=", "directory=" + root, "child_tool=" + testExecutable(t), helperMode + "=" + tc.mode,
-				"BEAM_INSTALLER_EXIT_ZERO=" + tc.returnZero, "BEAM_INSTALLER_RECEIPT=" + ready, "BEAM_INSTALLER_CLEANED=" + cleaned, "BEAM_INSTALLER_RELEASE=" + release}
-			cmd.Stdout, cmd.Stderr = io.Discard, io.Discard
+			cmd.Env = []string{"PATH=" + tools, "HOME=" + root, "bootstrap=" + root, "directory=" + root, "child_tool=" + testExecutable(t),
+				bootstrapSignalFixture + "=" + tc.mode, "BEAM_BOOTSTRAP_SIGNAL_ROOT=" + root,
+				"BEAM_INSTALLER_EXIT_ZERO=" + tc.returnZero, "BEAM_INSTALLER_RECEIPT=" + ready, "BEAM_INSTALLER_CLEANED=" + cleaned, "BEAM_INSTALLER_RELEASE=" + release,
+				"REAL_PS=" + realPS, "PS_MODE=" + tc.psMode, "PS_RECEIPT=" + filepath.Join(root, "ps.receipt")}
+			if tc.defaultWorker {
+				cmd.Env = append(cmd.Env, helperMode+"=group-parent")
+			}
+			// Direct file descriptors make Wait observe the wrapper's real exit;
+			// copied output pipes would keep Wait blocked on surviving workers.
+			null, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer null.Close()
+			cmd.Stdout, cmd.Stderr = null, null
 			if err := cmd.Start(); err != nil {
 				t.Fatal(err)
 			}
 			done := make(chan error, 1)
 			go func() { done <- cmd.Wait() }()
-			deadline := time.Now().Add(5 * time.Second)
-			workerPID := 0
-			for {
-				if tc.mode == "group-parent" {
-					if raw, err := os.ReadFile(ready); err == nil {
-						workerPID, _ = strconv.Atoi(string(raw))
-						if workerPID > 0 {
-							break
+			readReceipt := func(path string) int {
+				t.Helper()
+				deadline := time.Now().Add(5 * time.Second)
+				for {
+					if raw, err := os.ReadFile(path); err == nil {
+						n, err := strconv.Atoi(strings.TrimSpace(string(raw)))
+						if err == nil && n > 0 {
+							return n
 						}
 					}
-				} else if _, err := os.Stat(ready); err == nil {
-					break
+					select {
+					case err := <-done:
+						t.Fatalf("wrapper returned before receipt %s: %v", filepath.Base(path), err)
+					default:
+					}
+					if time.Now().After(deadline) {
+						t.Fatalf("fixture did not write %s", filepath.Base(path))
+					}
+					time.Sleep(10 * time.Millisecond)
 				}
-				select {
-				case err := <-done:
-					t.Fatalf("dummy bootstrap child did not start: %v", err)
-				default:
-				}
-				if time.Now().After(deadline) {
-					t.Fatal("dummy bootstrap child did not become ready")
-				}
-				time.Sleep(10 * time.Millisecond)
 			}
-			// Deliberately send the signal only to the Bash parent, never to
-			// the process group. The child must receive the forwarding and
-			// finish its cleanup before the parent returns.
+			workerPID = readReceipt(ready)
+			leaderPID := 0
+			if tc.mode == "leader" {
+				leaderPID = readReceipt(filepath.Join(root, "leader"))
+			}
+			// Signal only the wrapper, never its process group.
 			if err := cmd.Process.Signal(tc.sig); err != nil {
 				t.Fatal(err)
+			}
+			if !tc.defaultWorker {
+				if got := readReceipt(filepath.Join(root, "ack")); got != int(tc.sig) {
+					t.Fatalf("worker received %d, want %d", got, tc.sig)
+				}
+				if leaderPID != 0 {
+					waitBootstrapStopped(t, leaderPID)
+				}
+				// The fixture has acknowledged the signal but cannot finish
+				// cleanup. For a compiler worker its direct leader is gone.
+				// Returning now is precisely the original race.
+				select {
+				case err := <-done:
+					t.Fatalf("wrapper returned while signal cleanup was blocked: %v", err)
+				case <-time.After(200 * time.Millisecond):
+				}
+				if tc.second != 0 {
+					if err := cmd.Process.Signal(tc.second); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if !tc.ignore {
+					writeFile(t, release, "release\n", 0o600)
+				}
 			}
 			select {
 			case err := <-done:
@@ -302,23 +488,191 @@ func TestBootstrapParentSignalWaitsForChild(t *testing.T) {
 				if !errors.As(err, &exited) || exited.ExitCode() != 128+int(tc.sig) {
 					t.Errorf("parent status after %v: %v", tc.sig, err)
 				}
-			case <-time.After(3 * time.Second):
+			case <-time.After(5 * time.Second):
 				t.Fatal("bootstrap parent did not finish after signal")
 			}
-			if tc.mode == "bootstrap-child" {
+			if !tc.ignore && !tc.defaultWorker {
 				if _, err := os.Stat(cleaned); err != nil {
-					t.Errorf("parent exited before the dummy child handled %v: %v", tc.sig, err)
+					t.Errorf("wrapper returned before cleanup completed: %v", err)
 				}
-			} else {
-				deadline := time.Now().Add(2 * time.Second)
-				for time.Now().Before(deadline) {
-					if errors.Is(syscall.Kill(workerPID, 0), syscall.ESRCH) || processIsZombie(workerPID) {
-						return
-					}
-					time.Sleep(10 * time.Millisecond)
-				}
-				t.Fatal("bootstrap left the dummy compiler worker running")
 			}
+			if tc.ignore {
+				wantAbsent(t, cleaned)
+			}
+			if tc.psMode == "hang" {
+				data, err := os.ReadFile(filepath.Join(root, "ps.receipt"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				pid, err := strconv.Atoi(strings.TrimSpace(string(data)))
+				if err != nil || pid <= 0 {
+					t.Fatalf("bad ps receipt: %q (%v)", data, err)
+				}
+				waitBootstrapStopped(t, pid)
+			}
+			waitBootstrapStopped(t, workerPID)
 		})
+	}
+}
+
+func TestBootstrapCancellationBeforeGroupLaunch(t *testing.T) {
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sh, err := exec.LookPath("sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	tools := bootstrapFixtureTools(t, root, "mktemp", "mkfifo", "ps", "sleep")
+	ready, release, ran := filepath.Join(root, "ready"), filepath.Join(root, "release"), filepath.Join(root, "ran")
+	seen := filepath.Join(root, "signal-seen")
+	compiler := filepath.Join(root, "compiler")
+	writeFile(t, compiler, "#!"+sh+"\n: > \"$ran\"\n", 0o755)
+	// Pause exactly after the wrapper installed its signal handlers, before
+	// it enables job control and spawns the private group. No production hook.
+	script := `set() {
+  if [[ $1 == -m ]]; then
+    : > "$ready"
+    while [[ ! -e $release ]]; do
+      if (( interrupted )); then : > "$seen"; fi
+      sleep 0.02
+    done
+  fi
+  builtin set "$@"
+}
+
+` + bootstrapFunction(t, bootstrapSource(t), "run_child") + "\nrun_child \"$directory\" \"$compiler\""
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, bash, "--noprofile", "--norc", "-euo", "pipefail", "-c", script, "fixture")
+	cmd.Env = []string{"PATH=" + tools, "HOME=" + root, "bootstrap=" + root, "directory=" + root, "compiler=" + compiler,
+		"ready=" + ready, "release=" + release, "ran=" + ran, "seen=" + seen}
+	var diagnostic bytes.Buffer
+	cmd.Stderr = &diagnostic
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	t.Cleanup(func() { _ = os.WriteFile(release, nil, 0o600) })
+	waitFor := func(check func() bool) {
+		t.Helper()
+		deadline := time.Now().Add(4 * time.Second)
+		for !check() {
+			select {
+			case err := <-done:
+				t.Fatalf("wrapper exited before startup barrier: %v, %s", err, diagnostic.String())
+			default:
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("wrapper did not reach startup barrier")
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+	waitFor(func() bool { _, err := os.Stat(ready); return err == nil })
+	if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(func() bool { _, err := os.Stat(seen); return err == nil })
+	writeFile(t, release, "release\n", 0o600)
+	select {
+	case err := <-done:
+		var exited *exec.ExitError
+		if !errors.As(err, &exited) || exited.ExitCode() != 143 {
+			t.Errorf("startup cancellation status: %v, %s", err, diagnostic.String())
+		}
+	case <-time.After(4 * time.Second):
+		t.Fatal("canceled startup did not finish")
+	}
+	wantAbsent(t, ran)
+}
+
+func TestBootstrapLeavesDetachedGroupsAlone(t *testing.T) {
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := bootstrapFunction(t, bootstrapSource(t), "run_child") + "\nrun_child \"$directory\" \"$child_tool\" '-test.run=^TestBootstrapSignalFixture$'"
+	for _, mode := range []string{"leader-detached", "leader-detached-normal"} {
+		t.Run(mode, func(t *testing.T) {
+			root := t.TempDir()
+			tools := bootstrapFixtureTools(t, root, "mktemp", "mkfifo", "ps", "sleep")
+			pid := 0
+			defer func() {
+				writeFile(t, filepath.Join(root, "release"), "release\n", 0o600)
+				if pid > 0 {
+					waitBootstrapStopped(t, pid)
+				}
+			}()
+			ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
+			defer cancel()
+			cmd := exec.CommandContext(ctx, bash, "--noprofile", "--norc", "-euo", "pipefail", "-c", script, "fixture")
+			cmd.Env = []string{"PATH=" + tools, "HOME=" + root, "bootstrap=" + root, "directory=" + root, "child_tool=" + testExecutable(t),
+				bootstrapSignalFixture + "=" + mode, "BEAM_BOOTSTRAP_SIGNAL_ROOT=" + root}
+			if err := cmd.Start(); err != nil {
+				t.Fatal(err)
+			}
+			done := make(chan error, 1)
+			go func() { done <- cmd.Wait() }()
+			deadline := time.Now().Add(4 * time.Second)
+			for pid == 0 {
+				if data, err := os.ReadFile(filepath.Join(root, "ready")); err == nil {
+					pid, _ = strconv.Atoi(strings.TrimSpace(string(data)))
+				}
+				if time.Now().After(deadline) {
+					t.Fatal("detached worker did not become ready")
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+			if mode == "leader-detached" {
+				if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
+					t.Fatal(err)
+				}
+			}
+			select {
+			case err := <-done:
+				if mode == "leader-detached" {
+					var exited *exec.ExitError
+					if !errors.As(err, &exited) || exited.ExitCode() != 143 {
+						t.Errorf("detached case exit: %v", err)
+					}
+				} else if err != nil {
+					t.Errorf("ordinary command exit: %v", err)
+				}
+			case <-time.After(4 * time.Second):
+				t.Fatal("wrapper waited for an unrelated process group")
+			}
+			if bootstrapStopped(pid) {
+				t.Error("wrapper stopped a detached process group")
+			}
+			wantAbsent(t, filepath.Join(root, "ack"))
+		})
+	}
+}
+
+func TestBootstrapRefusesUnverifiedProcessGroup(t *testing.T) {
+	for _, mock := range []string{
+		`jobs() { printf '0\n'; }`,
+		`kill() { if [[ $1 == -0 && $2 == -- ]]; then return 1; fi; builtin kill "$@"; }`,
+	} {
+		root := t.TempDir()
+		tools := bootstrapFixtureTools(t, root, "mktemp", "mkfifo", "sleep", "ps")
+		sh, err := exec.LookPath("sh")
+		if err != nil {
+			t.Fatal(err)
+		}
+		child := filepath.Join(root, "child")
+		writeFile(t, child, "#!"+sh+"\n: > \"$ran\"\n", 0o755)
+		ran := filepath.Join(root, "ran")
+		script := mock + "\n" + bootstrapFunction(t, bootstrapSource(t), "run_child") + "\nrun_child \"$directory\" \"$child_tool\""
+		code, out, diagnostic := bootstrapCall(t, script, []string{"PATH=" + tools, "HOME=" + root, "bootstrap=" + root,
+			"directory=" + root, "child_tool=" + child, "ran=" + ran}, nil)
+		if code != 1 || out != "" || !strings.Contains(diagnostic, "couldn't supervise the compiler process group") {
+			t.Errorf("unverified group: %d, %q, %q", code, out, diagnostic)
+		}
+		wantAbsent(t, ran)
 	}
 }
